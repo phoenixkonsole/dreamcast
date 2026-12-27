@@ -5,13 +5,41 @@
 #include <cmath>
 #include <chrono>
 #include <malloc.h>
+#include <robottools.h>
 #include "race.h"
 #include "tc_race.h"
 
+extern tTrack *TrackBuildv1(const char *);
+extern void gfParamInit(void);
+
+/* what the catalogue of the disc has to know of a track: length, width, pits, 64 places along its middle */
+static int map_of(const char *xml) {
+    gfParamInit();
+    tTrack *t = TrackBuildv1(xml);
+    if (!t || !t->seg) return 1;
+    printf("MAP %s %.1f %.1f %d", t->internalname, t->length, t->width, t->pits.type == TR_PIT_NONE ? 0 : t->pits.nMaxPits);
+    tTrackSeg *s = t->seg->next;
+    for (int i = 0; i < 64; i++) {
+        float at = t->length * i / 64, x, y;
+        while (s->lgfromstart + s->length < at) s = s->next;
+        tTrkLocPos p = {};
+        p.seg = s;
+        p.toStart = (at - s->lgfromstart) / (s->type == TR_STR ? 1 : s->radius);
+        p.toRight = s->width / 2;
+        RtTrackLocal2Global(&p, &x, &y, TR_TORIGHT);
+        printf(" %.0f %.0f", x, y);
+    }
+    puts("");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "-map")) return map_of(argv[2]);
     int laps = argc > 1 ? atoi(argv[1]) : 1, cars = argc > 2 ? atoi(argv[2]) : 4, seconds = argc > 3 ? atoi(argv[3]) : 400;
     bool player = argc > 4 && atoi(argv[4]);
-    if (argc > 5) {     /* through the interface of the TORCS port, twice, with a wrong track between: race LAPS CARS SECONDS PLAYERS TRACK */
+    static char xml[128] = "tracks/circuit/espie/espie.xml";
+    if (argc == 7) snprintf(xml, sizeof xml, "tracks/%s/%s/%s.xml", argv[6], argv[5], argv[5]);
+    if (argc == 6) {     /* through the interface of the TORCS port, twice, with a wrong track between: race LAPS CARS SECONDS PLAYERS TRACK */
         for (int turn = 0; turn < 5; turn++) {
             tc_setup = {};
             strcpy(tc_setup.category, "circuit");
@@ -33,7 +61,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     RaceSetup s = {};
-    s.track = "tracks/circuit/espie/espie.xml";
+    s.track = xml;
     s.laps = laps;
     s.type = RM_TYPE_RACE;
     s.skill = 5;
@@ -41,6 +69,7 @@ int main(int argc, char **argv) {
     s.damage = s.fuel = 1;
     for (int i = 0; i < cars; i++) { s.grid[i].player = -1; s.grid[i].driver = i + 1; }
     if (player) { s.players = 1; s.grid[0].player = 0; s.grid[0].car = "sc-cavallo-360"; s.autogear[0] = s.helps[0] = true; }
+    if (getenv("SD_STEP")) race_dt = atof(getenv("SD_STEP"));
     size_t before = mallinfo2().uordblks;
     auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     double t0 = now();
@@ -51,7 +80,7 @@ int main(int argc, char **argv) {
     tSituation *st = ReInfo->s;
     int n = 0;
     double said = -5;
-    for (; n < seconds * 500 && st->_raceState != RM_RACE_ENDED; n++) {
+    for (; n < seconds / race_dt && st->_raceState != RM_RACE_ENDED; n++) {
         if (player) {
             tCarElt *c = race_player(0);
             tTrackSeg *g = c->_trkPos.seg;

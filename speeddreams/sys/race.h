@@ -29,9 +29,10 @@ struct RaceSetup {
 struct RaceMsg { char text[64]; double until; bool big; };
 
 bool race_init(const RaceSetup &s, void (*progress)(int, int) = nullptr);
-void race_step();                      /* one step of RCM_MAX_DT_SIMU */
+void race_step();                      /* one step of race_dt */
 void race_end();
 
+extern double race_dt;                 /* 2 ms as in the original; up to 4 ms when there are many cars */
 extern RacePad race_pad[4];
 extern tRmInfo *ReInfo;
 extern RaceMsg race_msg;

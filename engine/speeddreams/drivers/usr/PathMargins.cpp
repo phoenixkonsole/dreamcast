@@ -44,6 +44,7 @@ void PathMargins::read(const std::string &datafile)
     }
     else
     {
+        mDefault = true;
         sect.fromstart = 0.0;
         sect.left = 1.2;
         sect.right = 1.2;

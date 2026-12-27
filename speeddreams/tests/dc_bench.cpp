@@ -18,7 +18,7 @@ int main() {
     mem("start");
     for (int cars = 4; cars <= BENCH_CARS; cars += 2) {
         tc_setup = {};
-        strcpy(tc_setup.category, "circuit");
+        strcpy(tc_setup.category, "road");
         strcpy(tc_setup.track, BENCH_TRACK);
         tc_setup.humans = 1; tc_setup.rivals = cars - 1; tc_setup.laps = 2; tc_setup.type = RM_TYPE_RACE; tc_setup.skill = 3;
         strcpy(tc_setup.car[0], "sc-lynx-220");

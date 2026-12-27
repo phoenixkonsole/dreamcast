@@ -22,6 +22,7 @@
 #include "Vec3d.h"
 
 #include <track.h>
+#include <memory>
 #include <vector>
 
 class MyTrack
@@ -33,7 +34,7 @@ public:
   double curvature(double fromstart) const;
   const  MyTrackSeg& seg(int idx) const;
   double yaw(int idx) const { return seg(idx).yaw; }
-  int    nrOfSegs() const { return mTrack.size(); }
+  int    nrOfSegs() const { return mTrack->size(); }
   double segLenMid() const { return mSegLenMid; }
   tTrack* torcsTrack() const { return mTorcsTrack; }
   char*  name() const { return mTorcsTrack->internalname; }
@@ -45,7 +46,8 @@ private:
   void   calcPtAndNormal(tTrackSeg* seg, double toStart, Vec3d& pt, Vec3d& norm);
 
   tTrack* mTorcsTrack;
-  std::vector<MyTrackSeg> mTrack;
+  // Dreamcast: one for all drivers of a race
+  std::shared_ptr<std::vector<MyTrackSeg>> mTrack;
   double mSegLenMid;
 };
 

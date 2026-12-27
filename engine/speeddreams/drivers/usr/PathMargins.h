@@ -29,11 +29,13 @@ public:
     PathMargins();
     void read(const std::string &datafile);
     PathMarginsSect margins(double fromstart) const;
+    bool isDefault() const { return mDefault; }
 
 private:
     int sectIdx(double fromstart) const;
 
     std::vector<PathMarginsSect> mPathMargin;
+    bool mDefault = false;
 };
 
 #endif // _PATHMARGINS_H_

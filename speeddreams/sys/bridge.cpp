@@ -67,8 +67,9 @@ void tc_race_step(float dt) {
         if (q.down) p.down = true;
         q.up = q.down = 0;
     }
-    while (left >= RCM_MAX_DT_SIMU && ReInfo->s->_raceState != RM_RACE_ENDED) {
-        left -= RCM_MAX_DT_SIMU;
+    race_dt = tc_step;
+    while (left >= tc_step && ReInfo->s->_raceState != RM_RACE_ENDED) {
+        left -= tc_step;
         tc_steps++;
         const double was = ReInfo->_reLastRobTime;
         race_step();

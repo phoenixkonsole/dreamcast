@@ -22,6 +22,7 @@ extern void gfParamInit(void);
 extern void TrackShutdown(void);
 void SimUpdate(tSituation *s, float dt);   /* double is float in there, see compat/single.h */
 static const float simdt = (float)RCM_MAX_DT_SIMU;
+double race_dt = RCM_MAX_DT_SIMU;
 
 tRmInfo *ReInfo;
 RacePad race_pad[4];
@@ -256,7 +257,7 @@ bool race_init(const RaceSetup &s, void (*progress)(int, int)) {
 
 void race_step() {
     tSituation *s = ReInfo->s;
-    const double dt = RCM_MAX_DT_SIMU;
+    const double dt = race_dt;
     race_startlight = s->currentTime < -1 ? 2 : s->currentTime < 0 ? 1 : 0;
     ReInfo->_reCurTime += dt;
     s->currentTime += dt;
@@ -267,7 +268,7 @@ void race_step() {
         ReInfo->_reLastRobTime = 0;
     }
     s->accelTime = s->currentTime;
-    if (s->currentTime - ReInfo->_reLastRobTime >= RCM_MAX_DT_ROBOTS) {
+    if (s->currentTime - ReInfo->_reLastRobTime >= RCM_MAX_DT_ROBOTS - 1e-6) {
         s->deltaTime = s->currentTime - ReInfo->_reLastRobTime;
         for (int i = 0; i < s->_ncars; i++) {
             tRobotItf *r = s->cars[i]->robot;
@@ -279,7 +280,7 @@ void race_step() {
         }
         ReInfo->_reLastRobTime = s->currentTime;
     }
-    SimUpdate(s, simdt);
+    SimUpdate(s, (float)dt);
     bool best = false;
     for (int i = 0; i < s->_ncars; i++) ReCarsManageCar(s->cars[i], best);
     ReCarsSortCars();

@@ -33,6 +33,33 @@ Path::Path(MyTrack* track, const std::string& datadir, const double clothfactor,
     std::string marginsfile = datadir + track->name() + "_margins.dat";
     mMargins.read(marginsfile);
 
+    // Dreamcast: most drivers have the same setup, and to find the line takes seconds
+    static struct
+    {
+        std::weak_ptr<std::vector<PathSeg>> path;
+        const MyTrackSeg* track;
+        double factors[3];
+    } made[3];
+    auto& same = made[mPathType];
+    const bool common = mMargins.isDefault();
+
+    if (common && (mPath = same.path.lock()) && same.track == &mTrack->seg(0) && (int)mPath->size() == mNSEG &&
+        same.factors[0] == mClothFactor && same.factors[1] == mVMaxK && same.factors[2] == mVMaxKFactor)
+    {
+        return;
+    }
+
+    mPath = std::make_shared<std::vector<PathSeg>>();
+
+    if (common)
+    {
+        same.path = mPath;
+        same.track = &mTrack->seg(0);
+        same.factors[0] = mClothFactor;
+        same.factors[1] = mVMaxK;
+        same.factors[2] = mVMaxKFactor;
+    }
+
     initPath();
     generatePath();
     calcCurvaturesXY();
@@ -49,16 +76,16 @@ Path::Path(MyTrack* track, const std::string& datadir, const double clothfactor,
     {
         for (int i = 0; i < mNSEG; i++)
         {
-            //      std::cout << mPath[i].pt.x << " " << mPath[i].pt.y << std::endl;
-            //      std::cout << mPath[i].fromStart << " " << 1000*mPath[i].k << " " << mPath[i].yaw << std::endl;
+            //      std::cout << (*mPath)[i].pt.x << " " << (*mPath)[i].pt.y << std::endl;
+            //      std::cout << (*mPath)[i].fromStart << " " << 1000*(*mPath)[i].k << " " << (*mPath)[i].yaw << std::endl;
         }
     }
 }
 
 void Path::initPath()
 {
-    mPath.clear();
-    mPath.reserve(mNSEG);   // Dreamcast: no memory to waste
+    mPath->clear();
+    mPath->reserve(mNSEG);   // Dreamcast: no memory to waste
 
     for (int i = 0; i < mNSEG; i++)
     {
@@ -69,7 +96,7 @@ void Path::initPath()
         seg.kz = 0.0;
         seg.toMid = 0.0;
         seg.pt = calcPt(seg);
-        mPath.push_back(seg);
+        mPath->push_back(seg);
     }
 }
 
@@ -254,8 +281,8 @@ void Path::generatePath()
 
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].toMid = points[i].t;
-        mPath[i].pt = calcPt(mPath[i]);
+        (*mPath)[i].toMid = points[i].t;
+        (*mPath)[i].pt = calcPt((*mPath)[i]);
     }
 }
 
@@ -266,7 +293,7 @@ double Path::pathLength() const
 
 const PathSeg& Path::seg(int idx) const
 {
-    return mPath[(idx + mNSEG) % mNSEG];
+    return (*mPath)[(idx + mNSEG) % mNSEG];
 }
 
 int Path::segIdx(double fromstart) const
@@ -278,7 +305,7 @@ void Path::calcCurvaturesXY()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].k = Utils::calcCurvatureXY(seg(i - 2).pt, seg(i - 1).pt, seg(i).pt, seg(i + 1).pt, seg(i + 2).pt);
+        (*mPath)[i].k = Utils::calcCurvatureXY(seg(i - 2).pt, seg(i - 1).pt, seg(i).pt, seg(i + 1).pt, seg(i + 2).pt);
     }
 }
 
@@ -289,7 +316,7 @@ void Path::calcCurvaturesZ()
         int i = (count) % mNSEG;
         int ip = (i - 1 + mNSEG) % mNSEG;
         int in = (i + 1) % mNSEG;
-        mPath[i].kz = Utils::CalcCurvatureZ(mPath[ip].pt, mPath[i].pt, mPath[in].pt);
+        (*mPath)[i].kz = Utils::CalcCurvatureZ((*mPath)[ip].pt, (*mPath)[i].pt, (*mPath)[in].pt);
     }
 
     // Filter
@@ -298,7 +325,7 @@ void Path::calcCurvaturesZ()
         int i = (count) % mNSEG;
         int ip = (i - 1 + mNSEG) % mNSEG;
         int in = (i + 1) % mNSEG;
-        mPath[ip].kz = (mPath[i].kz + mPath[in].kz) / 2.0;
+        (*mPath)[ip].kz = ((*mPath)[i].kz + (*mPath)[in].kz) / 2.0;
     }
 }
 
@@ -306,17 +333,17 @@ void Path::calcSeglen()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].segLen = (seg(i + 1).pt - seg(i).pt).len();
+        (*mPath)[i].segLen = (seg(i + 1).pt - seg(i).pt).len();
     }
 }
 
 void Path::calcPathDistFromStart()
 {
-    mPath[0].pathDistFromStart = 0.0;
+    (*mPath)[0].pathDistFromStart = 0.0;
 
     for (int i = 1; i < mNSEG; i++)
     {
-        mPath[i].pathDistFromStart = seg(i - 1).pathDistFromStart + seg(i - 1).segLen;
+        (*mPath)[i].pathDistFromStart = seg(i - 1).pathDistFromStart + seg(i - 1).segLen;
     }
 }
 
@@ -324,16 +351,16 @@ void Path::calcDirection()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        if ( i < (int)mPath.size() - 1 )
+        if ( i < (int)mPath->size() - 1 )
         {
-            mPath[i].direction = seg(i + 1).pt - seg(i).pt;
+            (*mPath)[i].direction = seg(i + 1).pt - seg(i).pt;
         }
         else
         {
-            mPath[i].direction = seg(1).pt - seg(i - 1).pt;
+            (*mPath)[i].direction = seg(1).pt - seg(i - 1).pt;
         }
 
-        mPath[i].direction.normalize();
+        (*mPath)[i].direction.normalize();
     }
 }
 
@@ -341,8 +368,8 @@ void Path::calcYawAndAngleToTrack()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].yaw = Utils::calcYaw(seg(i - 1).pt, seg(i).pt, seg(i + 1).pt);
-        mPath[i].angleToTrack = Utils::normPiPi(mPath[i].yaw - mTrack->yaw(i));
+        (*mPath)[i].yaw = Utils::calcYaw(seg(i - 1).pt, seg(i).pt, seg(i + 1).pt);
+        (*mPath)[i].angleToTrack = Utils::normPiPi((*mPath)[i].yaw - mTrack->yaw(i));
     }
 }
 
@@ -350,7 +377,7 @@ void Path::calcPitchAngle()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].pitchAngle = asin((seg(i + 1).pt.z - seg(i).pt.z) / mPath[i].segLen);
+        (*mPath)[i].pitchAngle = asin((seg(i + 1).pt.z - seg(i).pt.z) / (*mPath)[i].segLen);
     }
 }
 
@@ -358,7 +385,7 @@ void Path::calcRollAngle()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].rollAngle = atan2(seg(i).trackSeg->normLR.z, 1) * copysign(1.0, mPath[i].k);
+        (*mPath)[i].rollAngle = atan2(seg(i).trackSeg->normLR.z, 1) * copysign(1.0, (*mPath)[i].k);
     }
 }
 
@@ -366,7 +393,7 @@ void Path::reverseToMidSign()
 {
     for (int i = 0; i < mNSEG; i++)
     {
-        mPath[i].toMid = -mPath[i].toMid;
+        (*mPath)[i].toMid = -(*mPath)[i].toMid;
     }
 }
 

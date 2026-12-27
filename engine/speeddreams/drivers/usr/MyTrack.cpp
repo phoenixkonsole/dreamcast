@@ -29,15 +29,29 @@ void MyTrack::init(tTrack* track, double roughseglen)
 {
     if (mTorcsTrack != track)
     {
-        mTrack.clear();
+        mTrack.reset();
     }
 
     mTorcsTrack = track;
 
-    if (mTrack.empty())
+    if (!mTrack)
     {
         int NSEG = (int)floor(track->length / roughseglen);
         mSegLenMid = track->length / NSEG;
+
+        // Dreamcast: another driver may have it already
+        static std::weak_ptr<std::vector<MyTrackSeg>> made;
+        static const tTrack* madeof;
+        mTrack = made.lock();
+
+        if (mTrack && madeof == track && nrOfSegs() == NSEG)
+        {
+            return;
+        }
+
+        mTrack = std::make_shared<std::vector<MyTrackSeg>>();
+        made = mTrack;
+        madeof = track;
         tTrackSeg* torcsseg = track->seg;
 
         while (torcsseg->lgfromstart > 0.0)
@@ -47,7 +61,7 @@ void MyTrack::init(tTrack* track, double roughseglen)
 
         double tsend = torcsseg->lgfromstart + torcsseg->length;
 
-        mTrack.reserve(NSEG);   // Dreamcast: no memory to waste
+        mTrack->reserve(NSEG);   // Dreamcast: no memory to waste
         for (int i = 0; i < NSEG; i++)
         {
             double fromstart = i * mSegLenMid;
@@ -61,7 +75,7 @@ void MyTrack::init(tTrack* track, double roughseglen)
             MyTrackSeg seg;
             seg.fromStart = fromstart;
             seg.torcsSeg = torcsseg;
-            mTrack.push_back(seg);
+            mTrack->push_back(seg);
         }
 
         // Calc point and normal
@@ -69,14 +83,14 @@ void MyTrack::init(tTrack* track, double roughseglen)
         {
             torcsseg = seg(i).torcsSeg;
             double fromstart = seg(i).fromStart;
-            calcPtAndNormal(torcsseg, fromstart - torcsseg->lgfromstart, mTrack[i].midPnt, mTrack[i].normLR);
+            calcPtAndNormal(torcsseg, fromstart - torcsseg->lgfromstart, (*mTrack)[i].midPnt, (*mTrack)[i].normLR);
         }
 
         // Calc yaw and curvature
         for (int i = 0; i < NSEG; i++)
         {
-            mTrack[i].yaw = Utils::normPiPi(mTrack[i].normLR.getVec2().angle() + PI / 2);
-            mTrack[i].k = Utils::CalcCurvatureXY(seg(i-1).midPnt, seg(i).midPnt, seg(i+1).midPnt);
+            (*mTrack)[i].yaw = Utils::normPiPi((*mTrack)[i].normLR.getVec2().angle() + PI / 2);
+            (*mTrack)[i].k = Utils::CalcCurvatureXY(seg(i-1).midPnt, seg(i).midPnt, seg(i+1).midPnt);
         }
     }
 
@@ -221,7 +235,7 @@ double MyTrack::curvature(double fromstart) const
 
 const MyTrackSeg& MyTrack::seg(int idx) const
 {
-    return mTrack[(idx + nrOfSegs()) % nrOfSegs()];
+    return (*mTrack)[(idx + nrOfSegs()) % nrOfSegs()];
 }
 
 int MyTrack::segIdx(double fromstart) const

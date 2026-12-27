@@ -18,6 +18,8 @@
 #ifndef _PATH_H_
 #define _PATH_H_
 
+#include <memory>
+#include <vector>
 #include "MyTrack.h"
 #include "PathSeg.h"
 #include "PathType.h"
@@ -60,7 +62,8 @@ private:
   void reverseToMidSign();
 
   PathMargins mMargins;
-  std::vector<PathSeg> mPath;
+  // Dreamcast: drivers with the same setup share it, nobody changes it later
+  std::shared_ptr<std::vector<PathSeg>> mPath;
 
   MyTrack* mTrack;
   PathType mPathType;
