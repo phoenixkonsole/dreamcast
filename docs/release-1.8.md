@@ -62,7 +62,7 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - A street racing game made for this project: a city at night, three cars, twelve nights of racing, and a garage with parts and tuning. Circuit, knockout, time trial, drift and drag
 - **Split screen for two players**
 - If you have the PC demo of Need for Speed Underground, its city, cars, parts, sounds and song come along. The creator does not download it, and such a disc is only for yourself
-- About 60 frames per second in Flycast, a little over 55 with two players
+- About 60 frames per second in Flycast, about 50 with two players
 
 ### Doom 3
 
@@ -219,7 +219,7 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht, drei Autos, zwölf Nächte Karriere und eine Garage mit Teilen und Tuning. Rundkurs, Knockout, Zeitfahren, Drift und Drag
 - **Geteilter Bildschirm für zwei Spieler**
 - Hast du die PC-Demo von Need for Speed Underground, kommen Stadt, Autos, Teile, Klänge und Musik daraus mit. Der Creator lädt sie nicht herunter, und so eine Disc ist nur für dich
-- In Flycast rund 60 Bilder pro Sekunde, zu zweit gut 55
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit rund 50
 
 ### Doom 3
 
