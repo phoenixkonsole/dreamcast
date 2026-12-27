@@ -39,7 +39,7 @@ make -C racer test                   # Physik, Gegner und Umsetzer auf dem PC (b
 
 ## Eigene Autos und Strecken
 
-Ausprobiert mit 17 Autos und 12 Strecken aus dem Netz, für Racer 0.5 bis 0.9:
+Ausprobiert mit 18 Autos und 12 Strecken aus dem Netz, für Racer 0.5 bis 0.9:
 
 * Normale Straßen- und Rennwagen fahren so, wie es ihre Dateien vorgeben. Mit Fahrzeugen, die anders gebaut sind (Motorrad, Bus,
   Golfwagen), kommt die Physik von 0.5 oft nicht zurecht: Sie kippen um oder kommen kaum vom Fleck
