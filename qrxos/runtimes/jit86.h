@@ -409,6 +409,14 @@ static uint32_t j86c_carry(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
     }
     return 0;
 }
+/* BT where the other flags are still wanted: bit k of a to the carry */
+static uint32_t j86c_bt(x86cpu *c, uint32_t a, uint32_t b, uint32_t k)
+{
+    (void)b; a = a >> k & 1u;
+    x86_get_flags(c);
+    c->eflags = (c->eflags & ~X86_CF) | (a ? X86_CF : 0);
+    return a;
+}
 static uint32_t j86c_shift(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { J86_COUNT(shift[(k & 7) | (k >> 8 == 32 ? 0 : k >> 8 == 16 ? 8 : 16)]); return shift(c, (int)(k & 7), a, b, (int)(k >> 8)); }
 static uint32_t j86c_shd(x86cpu *c, uint32_t a, uint32_t b, uint32_t k) { return shld(c, a, b, k & 31, 32, (int)(k >> 8)); }
 /* a product: flags as the interpreter leaves them. k: bit 0 signed */
