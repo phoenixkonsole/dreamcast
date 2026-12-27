@@ -59,6 +59,8 @@ void Q_Pad( int buttons, int ms )
 		cls.key_dest = key_game;        /* nobody types here */
 	menu = cls.key_dest == key_menu || cls.key_dest == key_console || cls.state != ca_active || cl.cinematictime > 0;
 	buttons |= q_padTest;
+	if ( cls.disable_screen || ( cls.state != ca_active && cls.state != ca_disconnected ) )
+		buttons = 0;            /* a menu that opens while a level loads would leave the screen dark */
 	if ( buttons & PAD_L )
 	{
 		if ( !layer )
