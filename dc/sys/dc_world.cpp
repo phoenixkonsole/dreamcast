@@ -28,6 +28,7 @@ bool DC_PreloadGui( idUserInterface *gui );
 #include "renderer/Model_local.h"
 #include "cm/CollisionModel.h"
 
+#include <kos/dbglog.h>
 #include <dc/pvr.h>
 #include <dc/matrix.h>
 #include <arch/cache.h>
@@ -296,8 +297,12 @@ void ReportVideo() {
 
 pvr_ptr_t AllocVideo( int size ) {
 	pvr_ptr_t mem;
+	// Full is nothing special here. KOS writes a line for it each time, 6 ms
+	// where the serial port is on.
+	dbglog_set_level( DBG_CRITICAL );
 	while ( !( mem = pvr_mem_malloc( size ) ) && DropOldest() ) {
 	}
+	dbglog_set_level( DBG_INFO );
 #ifdef DC_FRAMESTATS
 	if ( !mem ) {
 		statNoVideo++;
@@ -4996,6 +5001,7 @@ struct GuiRecord {
 	int			time;			// when it was evaluated
 	int			cost;			// us it took
 	int			lastUsed;		// frame
+	int			made;			// the frame it was evaluated in
 	float		pixels;			// up to this size on the screen, what is too small is left out
 	float		cursorX, cursorY;
 	bool		valid;			// not overwritten, all of its textures were there
@@ -5302,7 +5308,8 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	}
 	const int age = time - g->time, wait = Max( pixels > 300.0f ? 50 : pixels > 120.0f ? 100 : pixels > 60.0f ? 250 : 1000, g->cost >> 7 );
 	bool again = g->valid && age >= 0 && pixels <= g->pixels && gui->CursorX() == g->cursorX && gui->CursorY() == g->cursorY;
-	if ( again && age >= wait ) {
+	// two players: at least three pictures long, as their HUDs, see HudHook
+	if ( again && age >= wait && !( half >= 0 && frame - g->made < 6 && age < 1000 ) ) {
 		const float waited = (float)age / wait;
 		if ( waited > guis.wait ) {
 			guis.wait = waited;
@@ -5338,6 +5345,7 @@ GuiRecord *RecordOf( idUserInterface *gui, float pixels ) {
 	g->valid = !missing;
 	missing |= before;
 	g->time = Max( time, 1 );
+	g->made = frame;
 	g->cursorX = gui->CursorX();
 	g->cursorY = gui->CursorY();
 #ifdef DC_FRAMESTATS

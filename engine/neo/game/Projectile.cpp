@@ -2150,7 +2150,7 @@ idDebris::Launch
 =================
 */
 #ifdef ID_DREAMCAST_PORT
-// only so many of them, the oldest makes room
+// only so many of them, the oldest makes room; two pictures of a fight leave less time
 static void KeepFewDebris( idDebris *debris ) {
 	static idEntityPtr<idDebris> list[8];
 	static int next;
@@ -2160,7 +2160,7 @@ static void KeepFewDebris( idDebris *debris ) {
 		}
 	}
 	list[next] = debris;
-	next = ( next + 1 ) % 8;
+	next = ( next + 1 ) % ( gameLocal.Coop() ? 4 : 8 );
 }
 #endif
 
