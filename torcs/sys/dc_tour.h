@@ -43,7 +43,7 @@ static void tour(float dt) {
     opt.humans = 1; opt.rivals = 5; opt.laps = TC_TOUR == 4 ? 1 : 5;
     for (int i = 0; i < TC_MAXHUMAN; i++) { { static const uint8_t first[4] = { 0, 3, 1, 9 }; opt.who[i].car = (at + first[i]) % base.ncar; } opt.who[i].paint = 0; opt.who[i].view = 0; }
     if (TC_TOUR == 1) { opt.track = at; opt.who[0].view = at % NVIEW; }
-    else if (TC_TOUR == 4) { opt.track = 29; opt.humans = 1 + at; opt.rivals = 2; }
+    else if (TC_TOUR == 4) { opt.track = 0; opt.humans = 1 + 3 * at; opt.rivals = 2; }
     else { opt.track = stops[at].track; opt.humans = stops[at].humans; opt.rivals = stops[at].rivals; for (int i = 0; i < 4; i++) opt.who[i].view = stops[at].view; }
     demo = practice = 0;
     start_race();

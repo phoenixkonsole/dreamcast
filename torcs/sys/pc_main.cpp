@@ -1,4 +1,5 @@
 /* The simulation on the PC, for tests: pc DATA CATEGORY TRACK SECONDS HUMANS RIVALS. (c) 2026 Pascal Papara, GPL v2 or later like TORCS */
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,12 +41,12 @@ int main(int n, char **a) {
     if (n > 7) tc_step = atof(a[7]);
     static const char *const rob[] = { "bt", "olethros", "berniw", "inferno" };
     for (int i = 0; i < 4; i++) { snprintf(tc_setup.car[i], 32, "car%d-trb1", i + 1); snprintf(tc_setup.name[i], 32, "Player %d", i + 1); }
-    for (int i = 0; i < tc_setup.rivals; i++) { strcpy(tc_setup.rival[i].module, rob[i % 4]); tc_setup.rival[i].index = 3 + i; }
+    for (int i = 0; i < tc_setup.rivals; i++) { strcpy(tc_setup.rival[i].module, getenv("TORCS_ROBOT") ? getenv("TORCS_ROBOT") : rob[i % 4]); tc_setup.rival[i].index = 3 + i; }
     tc_os_init();
     for (int race = n > 8 ? atoi(a[8]) : 1; race--; ) {              /* one after the other: what stays behind? */
     double t = now();
     int r = tc_race_start();
-    printf("start %d in %.2f s\n", r, now() - t);
+    printf("start %d in %.2f s, %zu KB\n", r, now() - t, (mallinfo2().uordblks + mallinfo2().hblkhd) / 1024);
     if (r) return 1;
     tSituation *s = ReInfo->s; int secs = atoi(a[4]);
     t = now();

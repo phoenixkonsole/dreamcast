@@ -207,6 +207,8 @@ static int choose_rivals(int want, const char *kind, uint32_t *paints, int *slot
     for (int i = n - 1; i > 0; i--) { int j = roll(i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n && k < want; i++) {
         const RobotRec *r = &robots[order[i]];
+        /* these two keep up to 200 bytes for each metre: too much for the 22 km of spring */
+        if (here->length > 10000 && (!strcmp(r->module, "berniw") || !strcmp(r->module, "inferno"))) continue;
         if (!strcmp(cars[r->car].category, kind) != !pass) continue;
         strcpy(tc_setup.rival[k].module, r->module);
         tc_setup.rival[k].index = r->index;
