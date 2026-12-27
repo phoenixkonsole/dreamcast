@@ -208,24 +208,33 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
             number = number_of((bump,)) if bump else 0
             entries.append((path_hash(name), name, where, over, base[1] | (glow[1] if glow else 0) << 4,
                             base[2] | (glow[2] if glow else 0) << 4, number))
-        images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
-                        if i["kind"] in ("gui", "font", "diffuse"))
+        images: dict[int, int] = {}
+        sources: dict[int, str] = {}
+        for n, i in textures.items():
+            if i["kind"] in ("gui", "font", "diffuse"):
+                h = image_hash(i["source"])
+                if h in images:
+                    print(f"warning: the image {i['source']} has the hash of {sources[h]}, which stands for both")
+                else:
+                    images[h], sources[h] = place((n,)), i["source"]
         size = f.tell()
-    if len({i[0] for i in images}) != len(images):
-        raise ValueError("two images with the same hash")
     with open(os.path.join(out, "images.dct"), "wb") as f:
         f.write(b"DCI1" + struct.pack("<I", len(images)))
-        for i in images:
+        for i in sorted(images.items()):
             f.write(struct.pack("<II", *i))
-    entries.sort()
-    if len({e[0] for e in entries}) != len(entries):
-        raise ValueError("two materials with the same hash")
+    every, entries = sorted(entries), []
+    index = {}
+    for e in every:
+        if entries and entries[-1][0] == e[0]:
+            print(f"warning: the material {e[1]} has the hash of {entries[-1][1]}, which stands for both")
+        else:
+            entries.append(e)
+        index[e[1]] = len(entries) - 1
     with open(os.path.join(out, "materials.dct"), "wb") as f:
         f.write(b"DCM3" + struct.pack("<I", len(entries)))
         for e in entries:
             f.write(struct.pack("<III2BH", e[0], *e[2:]))
         f.write(struct.pack(f"<I{len(bumps)}I", len(bumps), *bumps))
-        index = {e[1]: i for i, e in enumerate(entries)}
         f.write(struct.pack("<I", len(broken)))
         for a, b in broken:
             f.write(struct.pack("<2H", index[a], index[b]))
@@ -1053,9 +1062,10 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
 
 def pack(blobs: list[tuple[int, bytes]]) -> bytes:
     """the DCW1 container"""
-    blobs = sorted(blobs)
-    if len({b[0] for b in blobs}) != len(blobs):
-        raise ValueError("two models with the same hash")
+    every = sorted(blobs)
+    blobs = [b for i, b in enumerate(every) if not i or b[0] != every[i - 1][0]]
+    if len(blobs) != len(every):
+        print(f"warning: {len(every) - len(blobs)} models are left out, their hash is that of another one")
     head = b"DCW1" + struct.pack("<I", len(blobs))
     pos = (len(head) + 12 * len(blobs) + 2047) & ~2047
     table, body = b"", bytearray()
