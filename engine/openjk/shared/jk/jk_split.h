@@ -25,6 +25,13 @@ qboolean JK_SkyWanted( void );          /* somebody saw the sky just now; if not
 void JK_DrawSkies( void );              /* what lies behind the level, for each picture */
 void JK_SkyChecked( int n );            /* after the picture of the level */
 void JK_SplitFrame( void );
+/* saved games: player 2 is not among the figures there, only what it owns */
+int JK_SaveSkip( struct gentity_s *ent );   /* 1: player 2, 2: its saber */
+qboolean JK_SaveBusy( void );
+void JK_SaveLocals( void );
+void JK_LoadLocals( void );
+void JK_SaveAnims( void );
+void JK_LoadAnims( int *now );
 qboolean JK_LocalThink( struct gentity_s *self );
 qboolean JK_PlayerDead( struct gentity_s *self );       /* player 1: qtrue if it goes on */
 void JK_LocalDied( struct gentity_s *self, struct gentity_s *attacker );

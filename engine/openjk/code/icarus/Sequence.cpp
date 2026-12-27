@@ -515,7 +515,11 @@ int CSequence::LoadCommand( CBlock *block, CIcarus *icarus )
 
 		case CIcarus::TK_VECTOR:
 		case CIcarus::TK_VECTOR_START:
-			block->Write( CIcarus::TK_VECTOR, *(vec3_t *) bData, icarus );
+			{
+				vec3_t v = { 0, 0, 0 };		// a vector of a script begins with 4 bytes, the numbers follow
+				memcpy( v, bData, bSize < (int)sizeof( v ) ? bSize : (int)sizeof( v ) );
+				block->Write( CIcarus::TK_VECTOR, v, icarus );
+			}
 			break;
 
 		case CIcarus::ID_TAG:

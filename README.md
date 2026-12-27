@@ -32,7 +32,12 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Descent 3](docs/DESCENT3.md) | der Level der freien Demo, dazu ein Netzwerkspiel |
 | [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
 | [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
-| [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus Need for Speed II bis Brennender Asphalt von dir dazu |
+| [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus zwei kostenlosen Demos oder aus Need for Speed II bis Brennender Asphalt von dir dazu |
+| [Sodium Nights](sodium/README.md) | eigenes Straßenrennspiel bei Nacht, mit Drift, Drag, Garage und zwei Spielern; nimmt Stadt, Autos und Klänge aus deiner PC-Demo von Need for Speed Underground dazu |
+| [Speed Dreams](speeddreams/README.md) | freier Rennsimulator mit Originalphysik, 14 Strecken, bis zu vier Spieler an einem Bildschirm |
+| [Racer](racer/README.md) | Fahrsimulator von Ruud van Gaal mit Originalphysik, geteilter Bildschirm für zwei; nur nicht kommerziell |
+| [Stunt Rally](stuntrally/README.md) | freies Rallyespiel mit Loopings und Röhren: 18 Strecken, 13 Fahrzeuge, Originalphysik |
+| [TORCS](torcs/README.md) | die freie Rennsimulation mit 36 Strecken und geteiltem Bildschirm für bis zu vier Spieler |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |

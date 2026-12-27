@@ -124,7 +124,7 @@ void NORETURN QDECL Sys_Error( const char *fmt, ... ) {
 void NORETURN Sys_Quit( void ) {
 	printf( "[JK] quit\n" );
 	fflush( stdout );
-	exit( 0 );
+	_exit( 0 );      /* without destructors: fresh() set back what they would free */
 }
 cvar_t *com_unfocused, *com_minimized, *com_maxfps, *com_maxfpsUnfocused, *com_maxfpsMinimized;
 void Sys_Init( void ) {
@@ -306,7 +306,7 @@ void JK_Memory( const char *what ) {
 }
 
 /* ---- commands of the menus (tools/jkdata/menus.py) */
-static void JK_Start_f( void ) { Cbuf_AddText( va( "map %s\n", Cvar_VariableString( "jk_map" ) ) ); }
+static void JK_Start_f( void ) { JK_SaveForget(); Cbuf_AddText( va( "map %s\n", Cvar_VariableString( "jk_map" ) ) ); }
 static void JK_Leave_f( void ) { Cbuf_AddText( "disconnect\n" ); }
 static void JK_Commands( void ) {
 #ifdef JK2_MODE
@@ -364,11 +364,13 @@ int main( int argc, char **argv ) {
 		in_joystick = Cvar_Get( "in_joystick", "0", CVAR_ROM );
 	}
 	JK_Commands();
+	JK_SaveInit();
 	IN_Init( NULL );
 	NET_Init();
 	JK_Memory( "engine ready" );
 	for ( i = 1;; i++ ) {
 		IN_Frame();
+		JK_SaveFrame();
 		Com_Frame();
 		if ( i == 1 || i == 60 || !( i % 600 ) ) {
 			if ( jk_testing ) { JK_Memory( va( "frame %i", i ) ); }

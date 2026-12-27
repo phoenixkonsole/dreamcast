@@ -31,6 +31,77 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "tr_local.h"	// this isn't actually needed other than getting rid of warnings via pragmas
 #include "tr_stl.h"
 
+#ifdef JK_PORT	// a check sum in place of each name: 13 KB, with the names 150
+#include <stdlib.h>
+typedef struct { unsigned int name; const char *p; } entry_t;
+static entry_t	*entries;
+static int		numEntries, maxEntries;
+static qboolean	sorted;
+
+static unsigned int NameSum( const char *s )
+{
+	unsigned int h = 2166136261u;
+	while ( *s )
+	{
+		h = ( h ^ (byte)*s++ ) * 16777619u;
+	}
+	return h;
+}
+static int ByName( const void *a, const void *b )
+{
+	const entry_t *x = (const entry_t *)a, *y = (const entry_t *)b;
+	return x->name != y->name ? ( x->name < y->name ? -1 : 1 ) : x->p < y->p ? -1 : 1;	// the first one counts
+}
+void ShaderEntryPtrs_Clear(void)
+{
+	free( entries );
+	entries = NULL;
+	numEntries = maxEntries = 0;
+}
+int ShaderEntryPtrs_Size(void)
+{
+	return numEntries;
+}
+void ShaderEntryPtrs_Insert(const char *token, const char *p)
+{
+	if ( numEntries == maxEntries )
+	{
+		entry_t *more = (entry_t *)realloc( entries, ( maxEntries + 256 ) * sizeof( entry_t ) );
+		if ( !more )
+		{
+			return;
+		}
+		entries = more;
+		maxEntries += 256;
+	}
+	entries[numEntries].name = NameSum( token );
+	entries[numEntries++].p = p;
+	sorted = qfalse;
+}
+const char *ShaderEntryPtrs_Lookup(const char *psShaderName)
+{
+	const unsigned int name = NameSum( psShaderName );
+	int low = 0, high = numEntries;
+	if ( !sorted )
+	{
+		qsort( entries, numEntries, sizeof( entry_t ), ByName );
+		sorted = qtrue;
+	}
+	while ( low < high )
+	{
+		const int mid = ( low + high ) / 2;
+		if ( entries[mid].name < name )
+		{
+			low = mid + 1;
+		}
+		else
+		{
+			high = mid;
+		}
+	}
+	return low < numEntries && entries[low].name == name ? entries[low].p : NULL;
+}
+#else
 #include <map>
 #include "../qcommon/sstring.h"	// #include <string>
 
@@ -76,3 +147,4 @@ const char *ShaderEntryPtrs_Lookup(const char *psShaderName)
 
 	return NULL;
 }
+#endif

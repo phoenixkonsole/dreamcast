@@ -98,6 +98,9 @@ static void Fetch( int h, bool force ) {
 	}
 }
 
+/* The sound chip adds all voices up and cuts off what is too loud: in a large fight all effects become quieter */
+enum { ROOM = 380 };
+static float room = 1;
 /* as S_SpatializeOrigin(), for the one of the players who hears it best */
 static void Mix( const voice_t &v, int &volume, int &pan ) {
 	bool voice = v.channel == CHAN_VOICE || v.channel == CHAN_VOICE_ATTEN || v.channel == CHAN_VOICE_GLOBAL;
@@ -119,7 +122,7 @@ static void Mix( const voice_t &v, int &volume, int &pan ) {
 		}
 		if ( loud > best ) { best = loud; side = where; }
 	}
-	volume = (int)( best * v.master * ( voice ? s_volumeVoice->value : s_volume->value ) );
+	volume = (int)( best * v.master * ( voice ? s_volumeVoice->value : s_volume->value * room ) );
 	volume = Com_Clampi( 0, 255, volume );
 	pan = v.channel == CHAN_VOICE_GLOBAL || listeners > 1 ? 128 : 128 + (int)( 110 * side );
 }
@@ -391,6 +394,12 @@ void S_Update( void ) {
 	int time = JKS_Now(), passed = Com_Clampi( 0, 200, time - now );
 	now = time;
 	memset( s_entityWavVol, 0, sizeof( s_entityWavVol ) );
+	float sum = 0;
+	for ( const voice_t &v : voices ) {
+		if ( v.sound && v.plays && v.channel != CHAN_VOICE && v.channel != CHAN_VOICE_ATTEN && v.channel != CHAN_VOICE_GLOBAL ) sum += v.volume;
+	}
+	sum /= room;
+	room = sum * room > ROOM ? ROOM / sum : Q_min( sum > ROOM ? ROOM / sum : 1.f, room + passed * 0.0005f );
 	for ( int i = 0; i < VOICES; i++ ) {
 		voice_t &v = voices[i];
 		if ( !v.sound ) continue;

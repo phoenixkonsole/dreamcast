@@ -9,6 +9,7 @@
 #include "wp_saber.h"
 #include "../cgame/cg_local.h"
 #include "../../shared/jk/jk_split.h"
+#include "../../code/qcommon/ojk_saved_game_helper.h"
 
 #define BACK 4000           /* ms until a dead player is back */
 #define SAVE 1000           /* ms between two copies of what a player owns */
@@ -22,6 +23,11 @@ typedef struct {
 } local_t;
 static local_t local[JK_PLAYERS];
 static int nextTry, away;
+typedef struct {                    /* in a saved game */
+	int there, score, power, item, health, armor, weapon, weapons, force, ammo[AMMO_MAX], inventory[INV_MAX];
+	float origin[3], yaw;
+} saved_t;
+static saved_t saved[JK_PLAYERS];   /* there: it waits for player 2 to come back */
 gentity_t *jk_cmdSelf;
 
 extern void SetNPCGlobals( gentity_t *ent );
@@ -201,13 +207,34 @@ static void equip( gentity_t *ent, int n ) {
 #endif
 	}
 	WP_SaberInitBladeData( ent );
-	arm( ent, from->weapon );
+	if ( saved[n].there ) {
+		const saved_t *s = &saved[n];
+		ent->health = ps->stats[STAT_HEALTH] = s->health;
+		ps->stats[STAT_ARMOR] = s->armor;
+		ps->stats[STAT_WEAPONS] = s->weapons;
+		ps->forcePower = s->force;
+		memcpy( ps->ammo, s->ammo, sizeof( ps->ammo ) );
+		memcpy( ps->inventory, s->inventory, sizeof( ps->inventory ) );
+	}
+	arm( ent, saved[n].there ? saved[n].weapon : from->weapon );
 	saberOff( ent );
 	look( ent, n, player->client->ps.viewangles[YAW] );
 	local[n].power = cg.forcepowerSelect;
 	local[n].item = INV_BACTA_CANISTER;
 	local[n].savedAt = local[n].diedAt = 0;
 	local[n].ready = qtrue;
+	if ( saved[n].there ) {
+		static const vec3_t mins = { -16, -16, -24 }, maxs = { 16, 16, 40 };
+		trace_t tr;
+		local[n].power = saved[n].power;
+		local[n].item = saved[n].item;
+		gi.trace( &tr, saved[n].origin, mins, maxs, saved[n].origin, ent->s.number, MASK_PLAYERSOLID, (EG2_Collision)0, 0 );
+		if ( !tr.startsolid ) {
+			moveTo( ent, n, player, saved[n].origin );
+			look( ent, n, saved[n].yaw );
+		}
+		saved[n].there = 0;
+	}
 	gi.linkentity( ent );
 	gi.Printf( "player %i is there\n", n + 1 );
 }
@@ -391,7 +418,7 @@ qboolean JK_PlayerDead( gentity_t *self ) {
 	}
 	if ( !dead( self, 0 ) && !again ) {         /* nobody is left */
 		again = 1;
-		gi.SendConsoleCommand( "jk_start\n" );
+		gi.SendConsoleCommand( "load *respawn\n" );
 	}
 	return qtrue;
 }
@@ -595,4 +622,103 @@ qboolean JK_LocalThink( gentity_t *self ) {
 		jk_view[n][PITCH] = AngleNormalize180( client->ps.viewangles[PITCH] );
 	}
 	return qtrue;
+}
+
+/* ---- saved games */
+int JK_SaveSkip( gentity_t *ent ) {
+	int n;
+	for ( n = 1; n < JK_PLAYERS; n++ ) {
+		if ( local[n].ent && ent == local[n].ent ) {
+			return 1;
+		}
+		if ( local[n].ent && ent->owner == local[n].ent && ent->classname && !Q_stricmp( ent->classname, "lightsaber" ) ) {
+			return 2;
+		}
+	}
+	return 0;
+}
+/* somebody holds player 2 or is held: that would be half of it */
+qboolean JK_SaveBusy( void ) {
+	int n;
+	for ( n = 1; n < JK_PLAYERS; n++ ) {
+		const gentity_t *e = JK_Local( n );
+		if ( e && e->client && ( e->client->ps.saberLockTime > level.time || ( e->client->ps.eFlags & EF_FORCE_GRIPPED ) ||
+			( e->client->ps.forcePowersActive & ( 1 << FP_GRIP ) ) ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+void JK_SaveLocals( void ) {
+	ojk::SavedGameHelper game( gi.saved_game );
+	static saved_t all[JK_PLAYERS];
+	int n;
+	memset( all, 0, sizeof( all ) );
+	for ( n = 0; n < JK_PLAYERS; n++ ) {
+		const gentity_t *e = JK_Local( n );
+		saved_t *s = &all[n];
+		s->score = local[n].score;
+		if ( n && e && e->client && e->health > 0 ) {
+			const playerState_t *ps = &e->client->ps;
+			s->there = 1;
+			s->power = local[n].power;
+			s->item = local[n].item;
+			s->health = e->health;
+			s->armor = ps->stats[STAT_ARMOR];
+			s->weapon = ps->weapon;
+			s->weapons = ps->stats[STAT_WEAPONS];
+			s->force = ps->forcePower;
+			memcpy( s->ammo, ps->ammo, sizeof( s->ammo ) );
+			memcpy( s->inventory, ps->inventory, sizeof( s->inventory ) );
+			VectorCopy( e->currentOrigin, s->origin );
+			s->yaw = ps->viewangles[YAW];
+		}
+	}
+	game.write_chunk( INT_ID( 'J', 'K', 'P', '2' ), (const uint8_t *)all, (int)sizeof( all ) );
+}
+void JK_LoadLocals( void ) {
+	ojk::SavedGameHelper game( gi.saved_game );
+	int n;
+	game.read_chunk( INT_ID( 'J', 'K', 'P', '2' ), (uint8_t *)saved, (int)sizeof( saved ) );
+	for ( n = 0; n < JK_PLAYERS; n++ ) {
+		local[n].score = saved[n].score;
+	}
+}
+/* The tables of the animations are too large to be saved. Some are read only when a figure
+ * appears, so after loading they can be missing or have another number. */
+char jk_animOf[MAX_ANIM_FILES][MAX_QPATH];
+#ifdef JK2_MODE
+extern qboolean G_ParseAnimFileSet( const char *filename, const char *animCFG, int *animFileIndex );
+#else
+extern int G_ParseAnimFileSet( const char *skeletonName, const char *modelName );
+#endif
+typedef struct { char name[MAX_QPATH], of[MAX_QPATH]; } anims_t;
+void JK_SaveAnims( void ) {
+	ojk::SavedGameHelper game( gi.saved_game );
+	int i;
+	game.write_chunk<int32_t>( INT_ID( 'J', 'K', 'A', 'N' ), level.numKnownAnimFileSets );
+	for ( i = 0; i < level.numKnownAnimFileSets; i++ ) {
+		anims_t a;
+		memset( &a, 0, sizeof( a ) );
+		Q_strncpyz( a.name, level.knownAnimFileSets[i].filename, MAX_QPATH );
+		Q_strncpyz( a.of, jk_animOf[i], MAX_QPATH );
+		game.write_chunk( INT_ID( 'J', 'K', 'A', 'F' ), (const uint8_t *)&a, (int)sizeof( a ) );
+	}
+}
+void JK_LoadAnims( int *now ) {
+	ojk::SavedGameHelper game( gi.saved_game );
+	int i, n = 0;
+	game.read_chunk<int32_t>( INT_ID( 'J', 'K', 'A', 'N' ), n );
+	for ( i = 0; i < MAX_ANIM_FILES; i++ ) {
+		now[i] = i;
+	}
+	for ( i = 0; i < n && i < MAX_ANIM_FILES; i++ ) {
+		anims_t a;
+		game.read_chunk( INT_ID( 'J', 'K', 'A', 'F' ), (uint8_t *)&a, (int)sizeof( a ) );
+#ifdef JK2_MODE
+		G_ParseAnimFileSet( a.name, a.of, &now[i] );
+#else
+		now[i] = G_ParseAnimFileSet( a.name, a.of[0] ? a.of : NULL );
+#endif
+	}
 }
