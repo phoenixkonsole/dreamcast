@@ -67,9 +67,9 @@ static void tour(float dt) {
     t = 0;
     printf("TC scene %s %d\n", shot[at].track, shot[at].humans);
 #else
-    static const struct { uint8_t track, humans, rivals, view; } stops[] = { { 0, 4, 4, 0 }, { 0, 2, 6, 1 }, { 10, 3, 5, 0 }, { 0, 1, 7, 0 }, { 15, 4, 4, 1 }, { 8, 2, 4, 2 }, { 29, 4, 0, 0 }, { 28, 1, 7, 3 } };
+    static const struct { uint8_t track, humans, rivals, view; } stops[] = { { 14, 4, 4, 0 }, { 9, 4, 4, 0 }, { 12, 4, 4, 0 }, { 14, 1, 7, 0 }, { 12, 2, 6, 0 }, { 0, 4, 4, 0 }, { 0, 2, 6, 1 }, { 10, 3, 5, 0 }, { 0, 1, 7, 0 }, { 15, 4, 4, 1 }, { 8, 2, 4, 2 }, { 29, 4, 0, 0 }, { 28, 1, 7, 3 } };
     const int n = TC_TOUR == 1 ? (int)base.ntrack : TC_TOUR == 4 ? 2 : (int)(sizeof stops / sizeof *stops);
-    const float stay = TC_TOUR == 1 ? 6 : TC_TOUR == 4 ? 400 : 22;
+    const float stay = TC_TOUR == 1 ? 6 : TC_TOUR == 4 ? 400 : 14;
     touring = 1;
     if (begun && t < stay && !(TC_TOUR == 4 && state == S_RESULT && idle > 6)) return;
     if (!begun && t < 2) return;

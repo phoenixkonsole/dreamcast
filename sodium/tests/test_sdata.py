@@ -10,7 +10,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..", "redline", "tools")]
-from sdata import bundle, cars, city, make, own, pack, pictures, sound  # noqa: E402
+from sdata import bundle, cars, city, fx, make, own, pack, pictures, sound, town  # noqa: E402
 from sdata.source import Source  # noqa: E402
 
 
@@ -219,3 +219,72 @@ def test_choose():
     cells, sums = town.choose(seen, count, np.zeros((6, 3)), np.zeros(3, bool), False, budget=1000)
     assert [0 in dict(c) for c in cells] == [False, True, True, True, True, True]
     assert all({1, 2} <= set(dict(c)) for c in cells) and max(sums) <= 1000
+
+
+def test_stream_goes_on():
+    """a block of a stream is told from the end of the one before: without that each edge clicks"""
+    rng, blocks = np.random.default_rng(4), []
+    for _ in range(3):
+        blocks.append(b"".join(bytes([0x16]) + rng.integers(0, 256, 14, np.uint8).tobytes() for _ in range(10)))
+    whole, _ = sound._xa(b"".join(blocks) + bytes(80), 0, 840)
+    parts, last = [], (0, 0)
+    for b in blocks:
+        x, last = sound._xa(b + bytes(80), 0, 280, last)
+        parts.append(x)
+    assert np.array_equal(whole, np.concatenate(parts))
+    assert not np.array_equal(whole[280:560], sound._xa(blocks[1] + bytes(80), 0, 280)[0])
+
+
+def test_sounds_that_end_are_packed():
+    x = np.sin(np.arange(6400) / 9)
+    b = sound.record([(3, 22050, x, -1), (4, 22050, x, 0)])
+    a, c = (struct.unpack_from("<5I", b, 8 + 20 * k) for k in range(2))
+    assert a[1] == 22050 | sound.PACKED and a[3] == 3200 and c[1] == 22050 and c[3] == 12800 and len(b) == c[2] + c[3]
+
+
+def test_effects():
+    b = fx.make()
+    assert b[:4] == b"SNF1"
+    end = 64
+    for k, (kind, (side, sheet)) in enumerate(((pictures.THROUGH, fx.COVER), (pictures.LIGHT, fx.SHINE))):
+        q = struct.unpack_from("<4I", b, 8 + 16 * k)
+        assert q[:2] == (kind, side) and q[2] == end and q[3] == pictures.size_of(side)
+        end = q[2] + (q[3] + 31 & ~31)
+        used = np.zeros((side, side), int)
+        for _, x, y, w, h, _nx, _ny in sheet:
+            assert x + w <= side and y + h <= side
+            used[y:y + h, x:x + w] += 1
+        assert used.max() == 1
+    assert end == len(b)
+
+
+def test_signs_stand_alone():
+    """two signs and a wall far off in one shape: each sign for itself"""
+    def post(x, z):
+        return [(x, z, 0), (x + .1, z, 0), (x + .1, z, 2), (x, z, 2)]
+    v = np.array(post(4, 5) + post(4, 25) + [(60, 0, 0), (60, 30, 0), (60, 30, 3), (60, 0, 3)], float)
+    q = [(4 * i + a, 4 * i + b, 4 * i + c) for i in range(3) for a, b, c in ((0, 1, 2), (0, 2, 3))]
+
+    class Shape:
+        pass
+    s, t, r = Shape(), city.Thing(), Shape()
+    s.n, s.name, s.pics, s.v, s.uv, s.col, s.tris, s.tex = None, "XO_SPEED45", [], v, np.zeros((12, 2)), np.zeros((12, 4)), np.array(q), np.zeros(6, int)
+    t.section, t.flags, t.name, t.shapes, t.at, t.turn = 0, 0, s.name, [s, None, None], np.zeros(3), np.eye(3)
+    here = town.placed(t, s)[0]
+    way = here[:8].mean(0) - (0, 1, 0)
+    r.pos = np.array([way + (0, 0, d) for d in range(-40, 41, 5)])
+    r.right = np.tile((1.0, 0, 0), (17, 1))
+    r.left_w = r.right_w = np.full(17, 7.0)
+    out = town.loosen(t, r)
+    assert [u.flags >> 20 for u in out] == [1, 1, 0] and [len(u.shapes[0].tris) for u in out] == [2, 2, 2]
+    t.name = "XB_HOUSE"
+    assert town.loosen(t, r) == [t]
+
+
+def test_calls():
+    for n in make.VOICES:
+        b = make._voice(n)
+        assert b[:4] == b"SNS1" and struct.unpack_from("<I", b, 4)[0] == 17
+        for k in range(17):
+            i, rate, at, size, _ = struct.unpack_from("<5I", b, 8 + 20 * k)
+            assert i == k and rate == 16000 | sound.PACKED and at + size <= len(b) and .2 < size * 2 / 16000 < 2.5

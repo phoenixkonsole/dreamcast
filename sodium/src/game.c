@@ -11,6 +11,7 @@ static int ticks; static uint32_t dice = 9001;
 static int chance(int n) { dice = dice * 1103515245 + 12345; return (dice >> 16) % n; }
 
 /* -------------------------------------------------------------- road */
+static int shape_of(const ThingRec *t) { for (int k = 0; k < 3; k++) if (t->shape[k] != NOSHAPE) return t->shape[k]; return NOSHAPE; }
 int town_check(const void *file, uint32_t size) {
     const TownHead *h = file; const char *f = file;
     if (size < sizeof *h || memcmp(h->magic, "SNT1", 4) || h->size > size || h->nnode < 8 || h->nnode > MAXNODE || !h->ncell || !h->percell || h->ncell & 1 || h->ncell / 2 * h->percell < h->nnode) return -1;
@@ -18,6 +19,7 @@ int town_check(const void *file, uint32_t size) {
     if (!FITS(h->nodes, h->nnode, sizeof(NodeRec)) || !FITS(h->things, h->nthing, sizeof(ThingRec)) || !FITS(h->cells, h->ncell, sizeof(CellRec)) || !FITS(h->shapes, h->nshape, sizeof(ShapeRec)) ||
         !FITS(h->lamps, h->nlamp, sizeof(LampRec)) || !FITS(h->textable, h->ntex, sizeof(TexRec)) || !FITS(h->texdata, h->texbytes, 1) || h->nthing > 16384 || (h->sky != 0xffffffff && h->sky >= h->nshape)) return -1;
     const ThingRec *t = (const void *)(f + h->things); const CellRec *c = (const void *)(f + h->cells); const uint16_t *l = (const void *)(f + h->lists); const ShapeRec *s = (const void *)(f + h->shapes); const BatchRec *b = (const void *)(f + h->batches);
+    for (uint32_t i = 0; i < h->nthing; i++) if (t[i].flags & 1 && (t[i].flags >> 4 < 1 || t[i].flags >> 4 > NPROP || shape_of(&t[i]) == NOSHAPE)) return -1;
     const uint32_t nl = (h->shapes - h->lists) / 2, nb = (h->index - h->batches) / sizeof *b, ni = (h->verts - h->index) / 2, nv = (h->lamps - h->verts) / sizeof(VertRec);
     if (((h->lists | h->batches | h->index | h->verts) & 3) || h->shapes < h->lists || h->index < h->batches || h->verts < h->index || h->lamps < h->verts || h->lamps > size) return -1;
     for (uint32_t i = 0; i < h->nthing; i++) for (int k = 0; k < 3; k++) if (t[i].shape[k] != NOSHAPE && t[i].shape[k] >= h->nshape) return -1;
@@ -26,6 +28,7 @@ int town_check(const void *file, uint32_t size) {
     for (uint32_t i = 0; i < h->nshape; i++) for (int k = 0; k < s[i].nbatch; k++) if (b[s[i].batch + k].tex >= h->ntex || b[s[i].batch + k].index > ni || b[s[i].batch + k].n > ni - b[s[i].batch + k].index) return -1;
     return 0;
 }
+static void props_of(void);
 static void plan(void) {                                 /* how fast every bend can be taken with grip 1 */
     for (int i = 0; i < nnode; i++) {
         int a = wrapn(i - 2), b = wrapn(i + 2); float bend = fabsf(wrap(atan2f(dirx[b], dirz[b]) - atan2f(dirx[a], dirz[a]))), len = 0;
@@ -43,7 +46,7 @@ void town_use(const void *file) {
         dirx[i] = -r[2] / l; dirz[i] = r[0] / l; start_of[i + 1] = start_of[i] + sqrtf((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]));
     }
     tracklen = start_of[nnode]; if (!g.dir) g.dir = 1;
-    plan();
+    plan(); props_of();
 }
 int node_from(int seg, int way, float dist) {
     for (int k = 0; dist > 0 && k < nnode; k++) { int e = way > 0 ? seg : wrapn(seg - 1); dist -= start_of[e + 1] - start_of[e]; seg = wrapn(seg + way); }
@@ -230,7 +233,7 @@ static void traffic(float dt) {
 
 /* ----------------------------------------------------- points of style */
 static const Car *seen_by(int h) { for (int i = 0; i < g.ncar; i++) if (cars[i].human == h + 1) return &cars[i]; return NULL; }
-void say(int h, const char *s, float t) { for (int i = 0; i < NHUMAN; i++) if (h < 0 || h == i) { snprintf(g.text[i], sizeof g.text[i], "%s", s); g.message[i] = t; } }
+void say(int h, const char *s, float t) { g.said++; for (int i = 0; i < NHUMAN; i++) if (h < 0 || h == i) { snprintf(g.text[i], sizeof g.text[i], "%s", s); g.message[i] = t; } }
 static void award(Car *c, const char *what, int points) {
     int h = c->human - 1; if (h < 0 || g.attract || c->done) return;
     c->chain = c->combo > 0 ? fminf(c->chain + 1, 5) : 1; c->combo = 4; points = (int)(points * (.75f + .25f * c->chain)); c->style += points; c->tank = fminf(1, c->tank + points * .00022f); g.points[h] = points; g.award[h] = 1.8f; g.events |= E_STYLE; snprintf(g.what[h], sizeof g.what[h], "%s", what);
@@ -262,6 +265,45 @@ static void collide(Car *a, Car *b) {
     float wa = b->s.mass / (a->s.mass + b->s.mass), wb = 1 - wa; a->x -= nx * o * wa; a->z -= nz * o * wa; b->x += nx * o * wb; b->z += nz * o * wb;
     float rel = (b->vx - a->vx) * nx + (b->vz - a->vz) * nz; if (rel >= 0) return;
     float j = -rel * 1.25f; a->vx -= nx * j * wa; a->vz -= nz * j * wa; b->vx += nx * j * wb; b->vz += nz * j * wb; if (-rel > 2) { hit_wall(a, rel); hit_wall(b, rel); }
+}
+/* signs, barriers and bins: they fly when a car hits them, and lie where they fall until the next race */
+Prop props[NPROP]; int nprop; static uint16_t by_node[MAXNODE + 1], sorted[NPROP];
+static void props_of(void) {
+    const char *f = (const char *)town; const ThingRec *t = (const void *)(f + town->things); const ShapeRec *s = (const void *)(f + town->shapes); const VertRec *v = (const void *)(f + town->verts); nprop = 0; memset(props, 0, sizeof props);
+    for (uint32_t i = 0; i < town->nthing; i++) {
+        if (!(t[i].flags & 1)) continue;
+        const int k = (t[i].flags >> 4) - 1; Prop *p = &props[k]; if (k >= nprop) nprop = k + 1; const ShapeRec *q = &s[shape_of(&t[i])]; float d, best = 1e30f; p->thing = i; memcpy(p->at, t[i].at, sizeof p->at);
+        for (int n = 0; n < nnode; n++) { d = (node[n].p[0] - p->at[0]) * (node[n].p[0] - p->at[0]) + (node[n].p[2] - p->at[2]) * (node[n].p[2] - p->at[2]); if (d < best) { best = d; p->seg = n; } }
+        for (int n = 0; n < q->nvert; n++) for (int a = 0; a < 3; a++) { const int16_t *c = v[q->vert + n].p; float w = fabsf(t[i].turn[a] * c[0] + t[i].turn[3 + a] * c[1] + t[i].turn[6 + a] * c[2]) * q->scale; if (w > p->half[a]) p->half[a] = w; }
+    }
+    int n = 0; for (int i = 0; i < nnode; i++) { by_node[i] = n; for (int k = 0; k < nprop; k++) if (props[k].half[1] > 0 && props[k].seg == i) sorted[n++] = k; } by_node[nnode] = n;
+}
+static void props_up(void) { for (int k = 0; k < nprop; k++) { Prop *p = &props[k]; p->hit = p->still = 0; p->x = p->at[0]; p->y = p->at[1]; p->z = p->at[2]; p->vx = p->vy = p->vz = p->tilt = p->tiltv = p->yaw = p->yawv = 0; } }
+static void knock(Car *c) {
+    const float fx = sinf(c->yaw), fz = cosf(c->yaw), v = hypotf(c->vx, c->vz); if (v < 1) return;
+    for (int o = -1; o < 2; o++) {
+        const int s = c->seg + o; if (s < 0 || s >= nnode) continue;
+        for (int n = by_node[s]; n < by_node[s + 1]; n++) {
+            Prop *p = &props[sorted[n]]; if (p->hit && !p->still) continue;
+            const float dx = p->x - c->x, dz = p->z - c->z, r = p->hit ? .1f : clampf(fminf(p->half[0], p->half[2]), .1f, .6f); if (fabsf(dx) + fabsf(dz) > 6 || fabsf(p->y - p->half[1] - c->y) > 1.6f) continue;
+            const float a = dx * fx + dz * fz, b = dx * fz - dz * fx; if (fabsf(a) > c->s.len * .5f + r || fabsf(b) > c->s.wid * .5f + r || p->hit) continue;      /* what lies already is driven over */
+            const float heavy = clampf(p->half[0] * p->half[1] * p->half[2] * 8, .05f, 2), take = clampf(1.15f - heavy * .25f, .5f, 1.1f), d = v + .01f; p->hit = 1; p->still = 0; p->dx = c->vx / d; p->dz = c->vz / d;
+            p->vx = c->vx * take + fz * b * 2.2f; p->vz = c->vz * take - fx * b * 2.2f; p->vy = fminf(1.6f + v * .13f, 7); p->tiltv = clampf(3 + v * .22f, 3, 11); p->yawv = clampf(b * 4, -5, 5);
+            const float slow = 1 - clampf(heavy * .035f, .003f, .06f); c->vx *= slow; c->vz *= slow; c->clean = 0; if (c->human) g.events |= E_KNOCK;
+        }
+    }
+}
+static void props_fly(float dt) {
+    for (int k = 0; k < nprop; k++) {
+        Prop *p = &props[k]; if (!p->hit || p->still) continue;
+        p->vy -= G * dt; p->x += p->vx * dt; p->y += p->vy * dt; p->z += p->vz * dt; p->tilt += p->tiltv * dt; p->yaw += p->yawv * dt;
+        int s = p->seg; float lat, along, lim[2]; const float y = ground_at(p->x, p->z, &s, &lat, &along, lim), up = fabsf(cosf(p->tilt)), side = fabsf(sinf(p->tilt)), wide = fminf(p->half[0], p->half[2]) + .02f, low = y + p->half[1] * up + wide * side;       /* as high as the middle has to be */
+        if (lat < -lim[0] - 1 || lat > lim[1] + 1) { const float o = lat < 0 ? 1 : -1, rx = dirz[s] * o, rz = -dirx[s] * o, in = p->vx * rx + p->vz * rz; if (in < 0) { p->vx -= rx * in * 1.4f; p->vz -= rz * in * 1.4f; } }
+        if (p->y < low) {
+            p->y = low; const float hard = -p->vy; p->vy = hard > 1.5f ? hard * .32f : 0; const float k_ = hard > 1.5f ? .72f : 1 - 3.5f * dt; p->vx *= k_; p->vz *= k_; p->yawv *= k_;
+            if (hard > 1.5f) p->tiltv *= .7f; else { const float want = (floorf(p->tilt / PI) + .5f) * PI, d = want - p->tilt; p->tiltv = clampf(d * 9, -6, 6); if (fabsf(d) < .03f && p->vx * p->vx + p->vz * p->vz < .04f) { p->tilt = want; p->still = 1; } }
+        }
+    }
 }
 static float goal(void) { return town->closed ? tracklen : g.distance; }
 static void rank(void) {
@@ -299,7 +341,7 @@ void game_start(const Build *build, const CarNum *const *num, int n, const CarNu
     g.dir = g.reverse && town->closed ? -1 : 1; if (!town->closed) { g.distance = fminf(g.mode == M_DRAG && g.laps < 2 ? 1000 : tracklen - 160, tracklen - 160); if (g.mode == M_CIRCUIT || g.mode == M_KNOCKOUT) g.mode = M_DRAG; }
     plan(); if (g.mode == M_TRIAL || g.mode == M_DRIFT) n = g.party > 1 ? g.party : 1;
     if (n > NRACER) n = NRACER;
-    g.ncar = n; memset(cars, 0, sizeof cars); const float line = town->closed ? 0 : 42; int from = town->closed ? 0 : node_from(0, 1, line);
+    props_up(); g.ncar = n; memset(cars, 0, sizeof cars); const float line = town->closed ? 0 : 42; int from = town->closed ? 0 : node_from(0, 1, line);
     for (int i = 0; i < n; i++) {
         Car *c = &cars[i]; int slot = i < g.party ? n - g.party + i : i - g.party; c->b = build[i]; c->s = spec_of(num[i], &build[i]); c->on = 1; c->way = g.dir; c->gear = 1; c->human = i < g.party && !g.attract ? i + 1 : 0; c->manual = c->human && build[i].manual; c->tank = c->s.nitro > 0; c->clean = 0; c->rpm = c->s.n->idle;
         float back = 5 + slot * 6.5f, lat = slot & 1 ? 2.4f : -2.4f; if (g.mode == M_DRAG) { back = 4; lat = (slot - (n - 1) * .5f) * fminf(3.4f, (node[from].left + node[from].right - 3) / n); }
@@ -327,7 +369,8 @@ static void tick(const Input *in) {
         c->before = c->progress; if (c->human && !c->done && !c->out && !g.attract) { drive(c, &in[c->human - 1], TICK); styles(c, TICK); } else if (c->out) { Input stop = { .brake = 1 }; if (c->vf < 1) stop.brake = 0; drive(c, &stop, TICK); } else think(c, TICK);
         c->laptime += TICK; float w = goal(); if (town->closed) { if (c->progress >= c->lap * w && c->before < c->lap * w) lap_done(c); } else if (!c->done && c->progress >= w) finish(c);
     }
-    traffic(TICK);
+    traffic(TICK); for (int i = 0; i < NCAR; i++) if (cars[i].on) knock(&cars[i]);
+    props_fly(TICK);
     for (int i = 0; i < NCAR; i++) if (cars[i].on) for (int k = i + 1; k < NCAR; k++) if (cars[k].on) collide(&cars[i], &cars[k]);
     if (g.mode == M_DRIFT && g.state == S_DRIVE && g.t >= g.limit) for (int i = 0; i < g.ncar; i++) if (!cars[i].done) { if (cars[i].drifttime > .45f) award(&cars[i], "LAST SLIDE", (int)cars[i].drift); finish(&cars[i]); }
     rank();

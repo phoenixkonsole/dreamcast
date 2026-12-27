@@ -15,7 +15,7 @@ typedef struct {
     char name[28];
 } TrackFile;
 typedef struct { float x, y, z, r, scale; uint32_t batch; uint16_t nbatch, zero; } Cell;
-typedef struct { uint16_t pic, detail; uint32_t corner, index; uint16_t ncorner, nindex; } Batch;     /* detail: 2 large things, 1, 0 small ones */
+typedef struct { uint16_t pic, detail; uint32_t corner, index; uint16_t ncorner, nindex; } Batch;     /* detail: 0 small things, 1 middle, 2 large, 3 large and near, 4 the same from far away */
 typedef struct { int16_t p[3]; uint16_t c; int16_t uv[2]; } Corner;                 /* place: * scale + middle; picture: / 1024 */
 typedef struct { uint32_t at; uint16_t side, holes; } PicRec;
 
@@ -25,7 +25,7 @@ typedef struct {
     char magic[4];                      /* DCC1 */
     uint32_t npaint, side, paintbytes, rimside, rimbytes, pics;
     float lo[3], hi[3];
-    MeshRec body[3], wheel[2];
+    MeshRec body[3], wheel[2], dot;     /* dot: the body when it is only some pixels; empty in older files */
 } CarFile;
 typedef struct { int16_t p[3]; int8_t n[3], z; int16_t uv[2]; } CarCorner;          /* / 4096 */
 

@@ -13,7 +13,7 @@
 #define INL static inline __attribute__((always_inline))
 int stat_tris, stat_corners; Model models[NCAR], rims[NRACER]; const Catalog *catalog; float showyaw, showfar = 6.2f;
 static const ThingRec *things; static const CellRec *cells; static const uint16_t *lists; static const ShapeRec *shapes; static const BatchRec *batches; static const uint16_t *indices; static const VertRec *verts; static const LampRec *lights_; static const TexRec *texs;
-static pvr_ptr_t texmem, fontmem, glowmem, envmem; static pvr_poly_hdr_t *h_tex, h_flat, h_flat_tr, h_font, h_glow, h_add, h_mark, h_beam, h_env; static uint8_t widths[192];
+static pvr_ptr_t texmem, fontmem, glowmem, envmem; static pvr_poly_hdr_t *h_tex, h_flat, h_flat_tr, h_font, h_glow, h_add, h_mark, h_beam, h_env, h_cover, h_skid, h_shine, h_smear, h_ghost, h_bloom; static pvr_ptr_t fxmem[2], smem; static int fx_ok; static uint8_t widths[192];
 static matrix_t view __attribute__((aligned(32))); static float F, cam[3], R[3], U[3], D[3], far_ = 330;
 static float X0 = 0, X1 = 640, Y0 = 0, Y1 = 480, CX = 320, CY = 240, FS = 1; static uint32_t cut; static int eye_no, split; static const Car *me = &cars[0]; static int garage;
 typedef struct { float w, x, y, z, u, v; uint32_t c, s; } TV; static TV *cache; static uint32_t ncache;
@@ -23,9 +23,10 @@ typedef struct { pvr_vertex_t *at, *from; int most; } Held; static Held holes, t
 static inline void vert(uint32_t flags, float x, float y, float z, float u, float v, uint32_t c) {
     pvr_vertex_t *o = pvr_dr_target(); stat_corners++; o->flags = flags; o->x = x; o->y = y; o->z = z; o->u = u; o->v = v; o->argb = c; o->oargb = 0; pvr_dr_commit(o);
 }
-static void head(const pvr_poly_hdr_t *h) { uint32_t w[8] __attribute__((aligned(32))); memcpy(w, h, 32); w[0] |= cut; pvr_prim(w, 32); }
+static uint32_t softer; static float smear;               /* how much coarser the chip takes the pictures, in quarters, 4: as they are; how fast it looks */
+static void head(const pvr_poly_hdr_t *h) { uint32_t w[8] __attribute__((aligned(32))); memcpy(w, h, 32); w[0] |= cut; if (softer) w[2] = (w[2] & ~(15u << 8)) | softer << 8; pvr_prim(w, 32); }
 INL pvr_vertex_t *hold(Held *h) { return h->at < h->from + h->most ? h->at++ : h->from + h->most; }
-static void head_to(Held *to, const pvr_poly_hdr_t *h) { if (!to) { head(h); return; } uint32_t w[8]; memcpy(w, h, 32); w[0] |= cut; memcpy(hold(to), w, 32); }
+static void head_to(Held *to, const pvr_poly_hdr_t *h) { if (!to) { head(h); return; } uint32_t w[8]; memcpy(w, h, 32); w[0] |= cut; if (softer) w[2] = (w[2] & ~(15u << 8)) | softer << 8; memcpy(hold(to), w, 32); }
 INL void put(Held *to, uint32_t flags, const TV *t) {
     pvr_vertex_t *o = to ? hold(to) : pvr_dr_target(); stat_corners++; o->flags = flags; o->x = t->x; o->y = t->y; o->z = t->z; o->u = t->u; o->v = t->v; o->argb = t->c; o->oargb = t->s; if (!to) pvr_dr_commit(o);
 }
@@ -152,6 +153,12 @@ APART void thing(const ThingRec *t, const ShapeRec *s, int whole, int lit) {
         if (!to) { if (whole) rows(NULL, cache, indices + b->index, b->n, 1); else rows(NULL, cache, indices + b->index, b->n, 0); if (wet_now && texs[b->tex].wet > 40) wet_road(t, s, b); } else if (whole) rows(to, cache, indices + b->index, b->n, 1); else rows(to, cache, indices + b->index, b->n, 0);
     }
 }
+APART const ThingRec *fallen(const ThingRec *t, ThingRec *o) {      /* a sign that a car has hit: turned round the line across its way, then round itself */
+    const Prop *p = &props[(t->flags >> 4) - 1]; *o = *t; o->at[0] = p->x; o->at[1] = p->y; o->at[2] = p->z;
+    const float s = sinf(p->tilt), c = cosf(p->tilt), sy = sinf(p->yaw), cy = cosf(p->yaw), ax = p->dz, az = -p->dx;
+    for (int i = 0; i < 3; i++) { float *v = o->turn + 3 * i, d = (v[0] * ax + v[2] * az) * (1 - c), x = v[0] * c + az * -v[1] * s + ax * d, y = v[1] * c + (az * v[0] - ax * v[2]) * s, z = v[2] * c + ax * v[1] * s + az * d; v[0] = x * cy + z * sy; v[1] = y; v[2] = z * cy - x * sy; }
+    return o;
+}
 APART void city(void) {
 #ifdef SKYONLY
     return;
@@ -159,10 +166,13 @@ APART void city(void) {
     int s = me->seg; float l, a; ground_at(cam[0], cam[2], &s, &l, &a, NULL); const CellRec *c = &cells[s / town->percell + (split ? town->ncell / 2 : 0)]; const uint16_t *e = lists + c->first; const int wrong = g.dir > 0 ? 8 : 4, most = (int)(c->n * detail);        /* two players have lists of their own, the second half */
     for (int n = 0; n < most; n++, e++) {
         const ThingRec *t = &things[*e & 0x3fff]; __builtin_prefetch(&things[e[1] & 0x3fff]); if (t->flags & wrong) continue;
+        ThingRec lying; if (t->flags & 1 && props[(t->flags >> 4) - 1].hit) t = fallen(t, &lying);
         int in = seen(t->at, t->r); if (!in) continue;
-        float dx = t->at[0] - me->x, dz = t->at[2] - me->z; const int lit = nbeam && dx * dx + dz * dz < (t->r + 40) * (t->r + 40) && dx * beam[eye_no][3] + dz * beam[eye_no][4] > -t->r; wet_now = !split && dx * dx + dz * dz < (t->r + WETFAR - 10) * (t->r + WETFAR - 10); thing(t, &shapes[t->shape[*e >> 14]], in > 1, lit);
+        float dx = t->at[0] - me->x, dz = t->at[2] - me->z; const int lit = nbeam && dx * dx + dz * dz < (t->r + 40) * (t->r + 40) && dx * beam[eye_no][3] + dz * beam[eye_no][4] > -t->r; wet_now = !split && dx * dx + dz * dz < (t->r + WETFAR - 10) * (t->r + WETFAR - 10);
+        if (smear > .03f) { const float d = sqrtf(dx * dx + dz * dz) + 1, side = fabsf(dx * R[0] + dz * R[2]) / d; softer = 4 + (uint32_t)(smear * clampf(t->r > 25 ? .5f : .25f + side * 1.3f, 0, 1) * clampf(70 / d, 0, 1) * 7.9f); }      /* what rushes past at the side smears */
+        thing(t, &shapes[t->shape[*e >> 14]], in > 1, lit);
     }
-    mat_load(&view);
+    softer = 0; mat_load(&view);
 }
 APART void sky(void) {
     if (town && town->sky != 0xffffffff && !garage) {
@@ -240,19 +250,45 @@ APART void draw_car(int i, const Car *c) {
 }
 
 /* ------------------------------------------------- marks, light, smoke */
-#define NPUFF 72
+#define NPUFF 96
+#define NLEAF 48
+/* the places on the two sheets, as in tools/sdata/fx.py */
+typedef struct { float u, v, w, h; int nx, ny; } Pic;
+enum { P_SMOKE, P_TYRE, P_LEAF, P_LEAF2, P_DUST, P_SKID, P_FIRE, P_SPARK, P_BURST, P_GLOW, P_STAR, P_RING, P_SHAFT, P_SHAFT2, P_CONE, P_DROP, P_DOT };
+#define COVER(x, y, w, h, nx, ny) { x / 256.0f, y / 256.0f, w / 256.0f / nx, h / 256.0f / ny, nx, ny }
+#define SHINE(x, y, w, h, nx, ny) { x / 512.0f, y / 512.0f, w / 512.0f / nx, h / 512.0f / ny, nx, ny }
+static const Pic pics[] = { COVER(0, 0, 128, 128, 4, 4), COVER(128, 0, 128, 128, 4, 4), COVER(0, 128, 128, 64, 4, 2), COVER(0, 192, 128, 64, 4, 2), COVER(128, 128, 128, 64, 4, 2), COVER(128, 192, 64, 32, 1, 1),
+    SHINE(0, 0, 256, 128, 4, 2), SHINE(256, 0, 256, 128, 4, 2), SHINE(0, 128, 128, 128, 2, 2), SHINE(128, 128, 128, 128, 1, 1), SHINE(256, 128, 128, 128, 1, 1), SHINE(384, 128, 128, 128, 1, 1), SHINE(0, 256, 64, 256, 1, 1), SHINE(64, 256, 64, 256, 1, 1), SHINE(128, 256, 128, 128, 1, 1), SHINE(256, 256, 128, 64, 4, 2), SHINE(384, 256, 128, 128, 1, 1) };
+static struct { float x, y, z, vx, vy, vz, a, va; int kind, on; } leaves[NLEAF]; static struct { float x, y, z, r, turn; uint32_t c; int pic; } shines[96]; static int nshine; static struct { float x, y, z, low; uint32_t c; } shafts[14]; static int nshaft; static float bang[NCAR], waited[NCAR]; static uint8_t flew[NCAR];
 #define NMARK 160
-static struct { float x, y, z, r, t, vx, vy, vz; uint32_t c; int spark; } puffs[NPUFF]; static int npuff;
+static struct { float x, y, z, r, t, vx, vy, vz; float a; uint32_t c; int spark; } puffs[NPUFF];      /* spark: 0 smoke, 1 a spark, 2 dust */
+ static int npuff;
 static struct { float p[4][3], a; } marks[NMARK]; static int nmark; static float lastmark[NCAR][2][3]; static uint8_t marking[NCAR];
-void render_reset(void) { memset(puffs, 0, sizeof puffs); memset(marks, 0, sizeof marks); memset(marking, 0, sizeof marking); memset(rush, 0, sizeof rush); memset(jolt, 0, sizeof jolt); }
-static void puff(float x, float y, float z, float vx, float vy, float vz, float r, uint32_t c, int spark) { typeof(*puffs) *p = &puffs[npuff++ % NPUFF]; p->x = x; p->y = y; p->z = z; p->vx = vx; p->vy = vy; p->vz = vz; p->r = r; p->t = 1; p->c = c; p->spark = spark; }
+void render_reset(void) { memset(puffs, 0, sizeof puffs); memset(marks, 0, sizeof marks); memset(marking, 0, sizeof marking); memset(leaves, 0, sizeof leaves); memset(bang, 0, sizeof bang); memset(waited, 0, sizeof waited); memset(flew, 0, sizeof flew); memset(rush, 0, sizeof rush); memset(jolt, 0, sizeof jolt); }
+static void puff(float x, float y, float z, float vx, float vy, float vz, float r, uint32_t c, int spark) { typeof(*puffs) *p = &puffs[npuff++ % NPUFF]; p->x = x; p->y = y; p->z = z; p->vx = vx; p->vy = vy; p->vz = vz; p->r = r; p->t = 1; p->c = c; p->spark = spark; p->a = (npuff * 37 & 255) * .0245f; }
+APART void leaves_fly(float dt) {                          /* where trees stand: some lie, some fall, all of them flee from a car */
+    const Car *c = &cars[0]; const float v = hypotf(c->vx, c->vz); static int turn; turn++;
+    for (int i = 0; i < NLEAF; i++) {
+        typeof(*leaves) *l = &leaves[i]; const float dx = l->x - c->x, dz = l->z - c->z, d2 = dx * dx + dz * dz;
+        if (!l->on || d2 > 60 * 60 || (dx * c->vx + dz * c->vz < 0 && d2 > 14 * 14)) {
+            l->on = 0; if ((i + turn) & 3) continue;
+            const int s = node_from(c->seg, c->vf < 0 ? -g.dir : g.dir, 12 + (rand() % 460) * .1f); if (rand() % 8 >= node[s].leaves) continue;
+            const float lat = (rand() % 1000 * .001f) * (node[s].left + node[s].right + 4) - node[s].left - 2; l->x = node[s].p[0] + dirz[s] * lat; l->z = node[s].p[2] - dirx[s] * lat; l->y = node[s].p[1] + (rand() & 1 ? .05f : (rand() % 600) * .01f); l->vx = l->vy = l->vz = 0; l->a = rand() % 628 * .01f; l->va = (rand() % 200 - 100) * .02f; l->kind = rand() % 16; l->on = 1; continue;
+        }
+        if (v > 6) for (int k = 0; k < g.ncar; k++) { const Car *o = &cars[k]; const float ex = l->x - o->x, ez = l->z - o->z, e2 = ex * ex + ez * ez; if (e2 < 9 && l->y < o->y + 1.6f) { const float w = hypotf(o->vx, o->vz) * dt * 2.2f; l->vx += o->vx * dt * 2 + ex * w * .5f; l->vz += o->vz * dt * 2 + ez * w * .5f; l->vy += w * 1.5f; l->va += w * (i & 1 ? 1 : -1); } }
+        int s = c->seg; float a, b; const float y = ground_at(l->x, l->z, &s, &a, &b, NULL) + .06f, k = 1 - fminf(1, 1.6f * dt); l->vx *= k; l->vz *= k; l->vy = l->vy * k - 1.5f * dt; l->va *= k;
+        l->x += (l->vx + sinf(g.t * 1.7f + i) * .35f * (l->y > y + .05f)) * dt; l->z += (l->vz + cosf(g.t * 1.3f + i * 2) * .35f * (l->y > y + .05f)) * dt; l->y += l->vy * dt; if (l->y <= y) { l->y = y; if (l->vy < 0) l->vy = 0; l->va = 0; } else l->a += (l->va + 1.2f) * dt;
+    }
+}
 APART void tyres(float dt) {
-    static float wait; wait += dt; const int now = wait > .035f; if (now) wait = 0;
+    static float wait; leaves_fly(dt); wait += dt; const int now = wait > .035f; if (now) wait = 0;
     for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0) { typeof(*puffs) *p = &puffs[i]; p->x += p->vx * dt; p->y += p->vy * dt; p->z += p->vz * dt; if (p->spark) { p->vy -= 9 * dt; p->t -= dt * 2.6f; } else { p->r += dt * 1.9f; p->t -= dt * 1.1f; } }
     if (!now) return;
     for (int i = 0; i < NCAR; i++) {
         const Car *c = &cars[i]; const float fx = sinf(c->yaw), fz = cosf(c->yaw); if (!c->on) { marking[i] = 0; continue; }
         if (c->scrape > .5f) { float s = c->lat < 0 ? -1 : 1; for (int k = 0; k < 2; k++) puff(c->x + dirz[c->seg] * s * c->s.wid * .5f, c->y + .4f, c->z - dirx[c->seg] * s * c->s.wid * .5f, c->vx * .6f + (rand() % 100 - 50) * .04f, 1 + (rand() % 100) * .03f, c->vz * .6f + (rand() % 100 - 50) * .04f, .05f, 0xffd080, 1); }
+        bang[i] = fmaxf(0, bang[i] - .034f * 7); if (c->shift > waited[i] + .01f && c->rpm > c->s.n->red * .7f && c->b.up[U_ENGINE] + c->b.up[U_TURBO] > 0) bang[i] = 1;      /* the exhaust bangs when it shifts */
+        waited[i] = c->shift; if (!c->ground) flew[i] = flew[i] < 200 ? flew[i] + 1 : 200; else { if (flew[i] > 8) for (int k = 0; k < 6; k++) puff(c->x + (rand() % 100 - 50) * .02f, c->y + .2f, c->z + (rand() % 100 - 50) * .02f, c->vx * .3f + (rand() % 100 - 50) * .03f, .4f, c->vz * .3f + (rand() % 100 - 50) * .03f, .5f, 0xb0a890, 2); flew[i] = 0; }
         if (c->skid < .25f || !c->ground) { marking[i] = 0; continue; }
         const float *w = c->s.n->wheel[2];
         for (int k = 0; k < 2; k++) {
@@ -274,8 +310,31 @@ static void streak(float x, float y, float z, float r, uint32_t c, float floor_)
     TV t; project(x, floor_ - h, z, &t); if (t.w < 1 || t.w > far_) return;
     float s = r * F / t.w, k = e / (e + h), tall = clampf(1.8f + h * .36f, 1.8f, 6.5f); sprite_at(&t, s, tall, t.z / k * 1.004f, c);
 }
+/* one of the pictures on a sheet, turned */
+static void pic_at(const TV *t, int which, int frame, float r, float turn, uint32_t c, float nearer) {
+    const Pic *q = &pics[which]; const float s = r * F / t->w * 1.414f, x = t->x, y = t->y, z = t->z * nearer; if (x < X0 - s || x > X1 + s || y < Y0 - s || y > Y1 + s) return;
+    const float u = q->u + frame % q->nx * q->w, v = q->v + frame / q->nx % q->ny * q->h, a = sinf(turn + .7854f) * s, b = cosf(turn + .7854f) * s;
+    vert(PVR_CMD_VERTEX, x - b, y + a, z, u, v + q->h, c); vert(PVR_CMD_VERTEX, x - a, y - b, z, u, v, c); vert(PVR_CMD_VERTEX, x + a, y + b, z, u + q->w, v + q->h, c); vert(PVR_CMD_VERTEX_EOL, x + b, y - a, z, u + q->w, v, c);
+}
+static void picture(float x, float y, float z, int which, int frame, float r, float turn, uint32_t c, float nearer) { TV t; project(x, y, z, &t); if (t.w < .6f || t.w > far_) return; pic_at(&t, which, frame, r, turn, c, nearer); }
+/* stretched from one place to another: v runs along */
+static void ribbon(const float *a, const float *b, int which, int frame, float ra, float rb, uint32_t ca, uint32_t cb, float nearer) {
+    TV s, t; project(a[0], a[1], a[2], &s); project(b[0], b[1], b[2], &t); if (s.w < .6f || t.w < .6f || s.w > far_) return;
+    const Pic *q = &pics[which]; float dx = t.x - s.x, dy = t.y - s.y, l = sqrtf(dx * dx + dy * dy); if (l < 1) return; dx /= l; dy /= l; const float u = q->u + frame % q->nx * q->w, v = q->v + frame / q->nx % q->ny * q->h; ra *= F / s.w; rb *= F / t.w;
+    if (fmaxf(s.x, t.x) < X0 - ra - rb || fminf(s.x, t.x) > X1 + ra + rb || fmaxf(s.y, t.y) < Y0 || fminf(s.y, t.y) > Y1) return;
+    vert(PVR_CMD_VERTEX, s.x - dy * ra, s.y + dx * ra, s.z * nearer, u, v + q->h, ca); vert(PVR_CMD_VERTEX, t.x - dy * rb, t.y + dx * rb, t.z * nearer, u, v, cb); vert(PVR_CMD_VERTEX, s.x + dy * ra, s.y - dx * ra, s.z * nearer, u + q->w, v + q->h, ca); vert(PVR_CMD_VERTEX_EOL, t.x + dy * rb, t.y - dx * rb, t.z * nearer, u + q->w, v, cb);
+}
+static void shine(float x, float y, float z, int pic, float r, float turn, uint32_t c) { if (nshine < 96) { typeof(*shines) *s = &shines[nshine++]; s->x = x; s->y = y; s->z = z; s->pic = pic; s->r = r; s->turn = turn; s->c = c; } }
+/* a light at speed: drawn out away from the middle of the picture */
+static void trail(const typeof(*shines) *l) {
+    TV t; project(l->x, l->y, l->z, &t); if (t.w < 1 || t.w > 90) return; float dx = t.x - CX, dy = t.y - CY; const float d = sqrtf(dx * dx + dy * dy), r = l->r * F / t.w * .55f, far = d * .30f * smear; if (d < 40 || t.x < X0 - 60 || t.x > X1 + 60 || t.y < Y0 - 60 || t.y > Y1 + 60) return; dx /= d; dy /= d;
+    const Pic *q = &pics[P_GLOW]; const float ax = t.x - dx * r, ay = t.y - dy * r, bx = t.x + dx * (r + far), by = t.y + dy * (r + far), z = t.z * 1.02f; const uint32_t c = faded(l->c, clampf(smear * 1.4f, 0, 1));
+    vert(PVR_CMD_VERTEX, ax - dy * r, ay + dx * r, z, q->u, q->v, c); vert(PVR_CMD_VERTEX, bx - dy * r, by + dx * r, z, q->u, q->v + q->h, c); vert(PVR_CMD_VERTEX, ax + dy * r, ay - dx * r, z, q->u + q->w, q->v, c); vert(PVR_CMD_VERTEX_EOL, bx + dy * r, by - dx * r, z, q->u + q->w, q->v + q->h, c);
+}
+static float flat_uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+static void flat_as(const Pic *q, int across) { for (int i = 0; i < 4; i++) { float a = i == 1 || i == 2, b = i > 1; if (across) { float o = a; a = b; b = o; } flat_uv[i][0] = q ? q->u + a * q->w : a; flat_uv[i][1] = q ? q->v + b * q->h : b; } }
 APART void flat(const float p[4][3], uint32_t c, float lift) {
-    TV t[4]; static const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+    TV t[4]; const float (*uv)[2] = (const float (*)[2])flat_uv;
     for (int i = 0; i < 4; i++) { project(p[i][0], p[i][1], p[i][2], &t[i]); if (t[i].z != 0) t[i].z /= lift; else { t[i].x *= lift; t[i].y *= lift; } t[i].w *= lift; t[i].u = uv[i][0]; t[i].v = uv[i][1]; t[i].c = c; t[i].s = 0; }
     quad(&t[0], &t[1], &t[2], &t[3]);
 }
@@ -286,34 +345,62 @@ static const uint32_t neons[] = { 0, 0xff2090ff, 0xffff2048, 0xff20ff60, 0xffb03
 static int see_car(int i) { return cars[i].on && models[i].ok && !(i == me - cars && g.view == V_BUMPER && !(g.look >> eye_no & 1) && !garage); }
 APART void lamp_pair(int i, const Car *c, int back, float size, uint32_t col, float floor_) {
     float X[3], Y[3], Z[3]; axes(c->yaw, c->pitch, c->roll, X, Y, Z); const float *q = models[i].lights[back]; float lift = c->s.n->wheel[2][3] - c->s.n->wheel[2][1];
-    for (int s = -1; s < 2; s += 2) { float x = c->x + X[0] * q[0] * s + Y[0] * (q[1] + lift) + Z[0] * q[2], y = c->y + X[1] * q[0] * s + Y[1] * (q[1] + lift) + Z[1] * q[2], z = c->z + X[2] * q[0] * s + Y[2] * (q[1] + lift) + Z[2] * q[2]; sprite(x, y, z, size, col, 1.03f); if (!garage) streak(x, y, z, size * .6f, faded(col, c == me ? .22f : .5f), floor_); }
+    for (int s = -1; s < 2; s += 2) { float x = c->x + X[0] * q[0] * s + Y[0] * (q[1] + lift) + Z[0] * q[2], y = c->y + X[1] * q[0] * s + Y[1] * (q[1] + lift) + Z[1] * q[2], z = c->z + X[2] * q[0] * s + Y[2] * (q[1] + lift) + Z[2] * q[2]; sprite(x, y, z, size, col, 1.03f); const float near = clampf((fabsf(x - cam[0]) + fabsf(z - cam[2])) / 30, .3f, 1); if (fx_ok && !back) { const float k = size > .55f ? (size - .55f) * 2.2f : 0; if (!garage) shine(x, y, z, P_GLOW, (.5f + size * .9f) * near, 0, faded(col, .55f)); if (k > 0) shine(x, y, z, P_STAR, (.6f + k * 1.6f) * near, 0, faded(col, k)); if (k > .8f && c == me + 1) shine(x, y, z, P_RING, 1.3f, 0, faded(0xffffffff, .10f)); } if (fx_ok && back && !garage) shine(x, y, z, P_GLOW, (.55f + size * 1.1f) * near, 0, faded(col, c == me ? .45f : .8f)); if (!garage) streak(x, y, z, size * .6f, faded(col, c == me ? .22f : .5f), floor_); }
 }
+typedef struct { float a[3], b[3]; int frame; uint32_t c; float k; } Flame; static Flame flames[12]; static int nflame;
 APART void lamps(void) {
     head(&h_add); int shown = 0; const int most = split ? 40 : 90;
     if (town && !garage) for (uint32_t i = 0; i < town->nlamp && shown < most; i++) {
         const LampRec *l = &lights_[i]; float dx = l->x - cam[0], dz = l->z - cam[2], d = dx * D[0] + dz * D[2]; if (d < 1 || d > 210 || fabsf(dx * R[0] + dz * R[2]) > d * .95f + 6) continue;
         int s = me->seg; float a, b, y; if (l->r == 0) sprite(l->x, l->y, l->z, 1.5f, faded(l->c, .85f), 1.01f);
-        shown++; int far = node_from(me->seg, g.look >> eye_no & 1 ? -g.dir : g.dir, d * .9f); s = far; y = ground_at(l->x, l->z, &s, &a, &b, NULL); if (fabsf(a) > 32 || l->y - y > 24 || l->y < y) continue;
+        shown++; if (fx_ok && l->r == 0 && d < 120) { const float n = clampf((120 - d) / 60, 0, 1); shine(l->x, l->y, l->z, P_GLOW, 2.3f, 0, faded(l->c, .75f * n)); if (!split && nshaft < 14 && d > 5 && l->y - me->y < 14) { typeof(*shafts) *q = &shafts[nshaft++]; q->x = l->x; q->y = l->y; q->z = l->z; q->low = 0; q->c = faded(l->c, .34f * n * clampf((d - 5) / 10, 0, 1)); } }
+        int far = node_from(me->seg, g.look >> eye_no & 1 ? -g.dir : g.dir, d * .9f); s = far; y = ground_at(l->x, l->z, &s, &a, &b, NULL); if (fabsf(a) > 32 || l->y - y > 24 || l->y < y) { if (nshaft && shafts[nshaft - 1].low == 0) nshaft--; continue; }
+        if (nshaft && shafts[nshaft - 1].low == 0) shafts[nshaft - 1].low = y;
         streak(l->x, l->y, l->z, l->r == 0 ? .8f : l->r, faded(l->c, clampf(1.2f - d / 190, 0, 1) * clampf(d / 26, .25f, 1) * (l->r == 0 ? .32f : .30f)), y);
     }
     for (int i = 0; i < NCAR; i++) {
         const Car *c = &cars[i]; float p[3] = { c->x, c->y + .6f, c->z }; if (!see_car(i) || !seen(p, 5)) continue;
         float dx = cam[0] - c->x, dz = cam[2] - c->z, f = (dx * sinf(c->yaw) + dz * cosf(c->yaw)) / (hypotf(dx, dz) + .1f);
         if (f > -.2f) lamp_pair(i, c, 0, garage ? .22f + clampf(f, 0, 1) * .25f : .25f + clampf(f, 0, 1) * .75f, 0xe0f4f8ff, c->y); else lamp_pair(i, c, 1, c->brake > .1f ? .62f : .34f, c->brake > .1f ? 0xffff2818 : 0xa0ff2010, c->y);
-        if (c->burn > 0) { float fx = sinf(c->yaw), fz = cosf(c->yaw), l = c->s.len * .5f; for (int k = 0; k < 4; k++) { float o = l + k * .22f; sprite(c->x - fx * o + fz * .45f, c->y + .32f, c->z - fz * o - fx * .45f, (.34f - k * .06f) * c->burn, k ? 0xc03060ff : 0xffb0d0ff, 1.02f); } }
+        if (fx_ok && (c->burn > 0 || bang[i] > 0)) {      /* fire from the pipe: blue with nitrous, yellow when it bangs */
+            const float fx = sinf(c->yaw), fz = cosf(c->yaw), l = c->s.len * .5f, k = fmaxf(c->burn, bang[i] * .8f); const int fr = (int)(g.t * 30) + i * 3; const uint32_t col = c->burn > 0 ? 0xff78a8ff : 0xffffd8a0;
+            for (int s = -1; s < 2; s += 2) if (s > 0 || c->burn > 0) { const float o = s * .45f, a[3] = { c->x - fx * l + fz * o, c->y + .32f, c->z - fz * l - fx * o }, b[3] = { a[0] - fx * (1.5f * k), a[1] + .05f, a[2] - fz * (1.5f * k) }; flames[nflame % 12] = (Flame){ { a[0], a[1], a[2] }, { b[0], b[1], b[2] }, fr + s, col, k }; nflame++; }
+        } else if (c->burn > 0) { float fx = sinf(c->yaw), fz = cosf(c->yaw), l = c->s.len * .5f; for (int k = 0; k < 4; k++) { float o = l + k * .22f; sprite(c->x - fx * o + fz * .45f, c->y + .32f, c->z - fz * o - fx * .45f, (.34f - k * .06f) * c->burn, k ? 0xc03060ff : 0xffb0d0ff, 1.02f); } }
     }
-    for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && puffs[i].spark) sprite(puffs[i].x, puffs[i].y, puffs[i].z, .07f, 0xffffd080, 1.01f);
+    if (fx_ok) {
+        head(&h_shine); for (int i = 0; i < nshaft; i++) if (shafts[i].low != 0) { const float a[3] = { shafts[i].x, shafts[i].y + .1f, shafts[i].z }, b[3] = { shafts[i].x, shafts[i].low, shafts[i].z }; ribbon(a, b, i & 1 ? P_SHAFT : P_SHAFT2, 0, .35f, 2.6f, shafts[i].c, faded(shafts[i].c, .5f), 1); }
+        if (smear > .03f && !garage) for (int i = 0; i < nshine; i++) if (shines[i].pic == P_GLOW) trail(&shines[i]);
+        for (int i = 0; i < nshine; i++) picture(shines[i].x, shines[i].y, shines[i].z, shines[i].pic, 0, shines[i].r, shines[i].turn, shines[i].c, 1.02f);
+        for (int i = 0; i < nflame && i < 12; i++) { const Flame *f = &flames[i]; ribbon(f->a, f->b, P_FIRE, f->frame & 7, .22f * f->k, .30f * f->k, f->c, faded(f->c, .8f), 1.01f); picture(f->a[0], f->a[1], f->a[2], P_BURST, f->frame & 3, .36f * f->k, f->frame * .7f, f->c, 1.02f); picture(f->a[0], f->a[1], f->a[2], P_GLOW, 0, .9f * f->k, 0, faded(f->c, .7f), 1.02f); }
+        for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && puffs[i].spark == 1) { const typeof(*puffs) *p = &puffs[i]; const float b[3] = { p->x - p->vx * .035f, p->y - p->vy * .035f, p->z - p->vz * .035f }; ribbon(&p->x, b, P_DROP, 1, .05f, .02f, 0xffffe0a0, 0xffffa040, 1.01f); if (i % 3 == 0) picture(p->x, p->y, p->z, P_SPARK, (int)((1 - p->t) * 7.9f), .55f, p->a, 0xffffffff, 1.01f); }
+        nshine = nshaft = nflame = 0; return;
+    }
+    for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && puffs[i].spark == 1) sprite(puffs[i].x, puffs[i].y, puffs[i].z, .07f, 0xffffd080, 1.01f);
 }
 APART void beneath(void) {                               /* shadow, then the light of the tubes under the car */
     head(&h_glow); for (int i = 0; i < NCAR; i++) { float p[3] = { cars[i].x, cars[i].y, cars[i].z }; if (see_car(i) && seen(p, 5)) { under(&cars[i], .66f, .78f, 0xff000000, .997f); under(&cars[i], .60f, .66f, 0xc0000000, .9965f); } }
     head(&h_add); for (int i = 0; i < NCAR; i++) { const Car *c = &cars[i]; float p[3] = { c->x, c->y, c->z }; if (!see_car(i) || c->civil || !c->b.neon || !seen(p, 6)) continue; uint32_t col = neons[c->b.neon % 9]; float k = .82f + .18f * sinf(g.t * 5 + i); under(c, .98f, 1.45f, faded(col, .75f * k), .995f); under(c, .72f, 1.0f, faded(col, .8f * k), .994f); }
 }
+APART void cones(void) {                                   /* what the headlights throw on the road */
+    head(&h_shine); flat_as(&pics[P_CONE], 0); const Pic *q = &pics[P_CONE];
+    for (int i = 0; i < g.ncar; i++) {
+        const Car *c = &cars[i]; float p[3] = { c->x, c->y, c->z }; if (!c->on || (c != me && split) || (c != me && fabsf(c->x - cam[0]) + fabsf(c->z - cam[2]) > 60) || !seen(p, 16)) continue;
+        const float fx = sinf(c->yaw), fz = cosf(c->yaw); float r[4][2][3];
+        for (int k = 0; k < 4; k++) for (int s = 0; s < 2; s++) { const float f = c->s.len * .5f - 3.4f + k * 5.2f, o = (s ? 1 : -1) * 5.2f; int seg = c->seg; float a, b; r[k][s][0] = c->x + fx * f + fz * o; r[k][s][2] = c->z + fz * f - fx * o; r[k][s][1] = ground_at(r[k][s][0], r[k][s][2], &seg, &a, &b, NULL) + .04f; }
+        for (int k = 0; k < 3; k++) { float a[4][3]; memcpy(a[0], r[k][0], 12); memcpy(a[1], r[k][1], 12); memcpy(a[2], r[k + 1][1], 12); memcpy(a[3], r[k + 1][0], 12); for (int j = 0; j < 4; j++) flat_uv[j][1] = q->v + q->h * (k + (j > 1)) / 3; flat((const float (*)[3])a, c == me ? 0x70fff4e0 : 0x58fff4e0, .996f); }
+    }
+    flat_as(NULL, 0);
+}
 APART void see_through(float dt) {
-    (void)dt; mat_load(&view); head(&h_mark); for (int i = 0; i < NMARK; i++) if (marks[i].a > 0 && fabsf(marks[i].p[0][0] - cam[0]) + fabsf(marks[i].p[0][2] - cam[2]) < 100) flat((const float (*)[3])marks[i].p, (uint32_t)(marks[i].a * 140) << 24 | 0x08080c, .998f);
-    beneath();
+    (void)dt; mat_load(&view); head(fx_ok ? &h_skid : &h_mark); if (fx_ok) flat_as(&pics[P_SKID], 1); for (int i = 0; i < NMARK; i++) if (marks[i].a > 0 && fabsf(marks[i].p[0][0] - cam[0]) + fabsf(marks[i].p[0][2] - cam[2]) < 100) flat((const float (*)[3])marks[i].p, fx_ok ? (uint32_t)(clampf(marks[i].a * 1.7f, 0, 1) * 255) << 24 | 0x909090 : (uint32_t)(marks[i].a * 140) << 24 | 0x08080c, .998f);
+    flat_as(NULL, 0);
+    beneath(); if (fx_ok && !garage) cones();
 }
 APART void see_light(void) {
-    mat_load(&view); lamps(); head(&h_glow); for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && !puffs[i].spark) sprite(puffs[i].x, puffs[i].y, puffs[i].z, puffs[i].r, (uint32_t)(puffs[i].t * 70) << 24 | puffs[i].c, 1);
+    mat_load(&view); lamps(); if (fx_ok && !garage) {
+        head(&h_cover); for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && puffs[i].spark != 1) { const typeof(*puffs) *p = &puffs[i]; const float s = 1 - p->t; if (p->spark) picture(p->x, p->y, p->z, P_DUST, (int)(s * 7.9f), p->r * 1.5f, p->a, (uint32_t)(p->t * 170) << 24 | p->c, 1); else picture(p->x, p->y, p->z, i & 1 ? P_TYRE : P_SMOKE, (int)(s * 15.9f), p->r * 1.25f, p->a + s * (i & 2 ? 1.2f : -1.2f), (uint32_t)(fminf(1, p->t * 1.5f) * 185) << 24 | p->c, 1); }
+        for (int i = 0; i < NLEAF; i += split ? 2 : 1) if (leaves[i].on) picture(leaves[i].x, leaves[i].y, leaves[i].z, leaves[i].kind & 8 ? P_LEAF : P_LEAF2, (leaves[i].kind + (leaves[i].vy > .1f || leaves[i].vy < -.1f ? (int)(g.t * 14) : 0)) & 7, .24f, leaves[i].a, 0xffb0a8a0, 1);
+    } else { head(&h_glow); for (int i = 0; i < NPUFF; i++) if (puffs[i].t > 0 && !puffs[i].spark) sprite(puffs[i].x, puffs[i].y, puffs[i].z, puffs[i].r, (uint32_t)(puffs[i].t * 70) << 24 | puffs[i].c, 1); }
     float k = rush[eye_no]; if (k > .05f && !garage) {    /* lines that rush past */
         head(&h_beam); for (int i = 0; i < 26; i++) { float a = i * 2.39996f, t = fmodf(g.t * (2.2f + (i % 5) * .4f) + i * .37f, 1), r0 = (170 + t * 260) * FS, r1 = r0 + (30 + 90 * t) * FS, w = 1.2f + t * 2, x = cosf(a), y = sinf(a) * .8f; uint32_t c = (uint32_t)(k * 90 * t) << 24 | 0xa0c8ff; vert(PVR_CMD_VERTEX, CX + x * r0, CY + y * r0, 5, 0, 0, c & 0xffffff); vert(PVR_CMD_VERTEX, CX + x * r1 - y * w, CY + y * r1 + x * w, 5, 0, 0, c); vert(PVR_CMD_VERTEX_EOL, CX + x * r1 + y * w, CY + y * r1 - x * w, 5, 0, 0, c); }
     }
@@ -400,11 +487,21 @@ static void did(int k) { uint64_t t = timer_us_gettime64(); if (k >= 0) part[k] 
 #define did(k) ((void)0)
 #endif
 void render_time(uint32_t us) { detail = clampf(detail + (us > 15800 ? -.02f : us < 14600 ? .006f : 0), split ? .8f : .6f, 1); }
+/* a picture of the picture: at speed the world is drawn into the memory first, then onto the screen with larger copies of itself over it, so that its rim smears and what is bright glows */
+void render_smear(int on) { if (smem && !on) { pvr_wait_ready(); pvr_wait_render_done(); pvr_mem_free(smem); smem = NULL; } if (!smem && on) { if (pvr_mem_available() > 640 * 480 * 2 + 16384) smem = pvr_mem_malloc(640 * 480 * 2); printf("SN smear: %s, texture memory free %d KB\n", smem ? "on" : "no room", (int)pvr_mem_available() / 1024);
+    if (smem) { pvr_poly_cxt_t c; pvr_txr_set_stride(640); for (int i = 0; i < 3; i++) { pvr_poly_cxt_txr(&c, i ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_X32_STRIDE, 1024, 512, smem, PVR_FILTER_BILINEAR); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.txr.env = i ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_REPLACE; c.depth.write = i ? PVR_DEPTHWRITE_DISABLE : PVR_DEPTHWRITE_ENABLE; if (i == 2) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; } pvr_poly_compile(i == 0 ? &h_smear : i == 1 ? &h_ghost : &h_bloom, &c); } } } }
+static void copy_of(float larger, float z, uint32_t c) {  /* the middle, where the car is, stays clear */
+    static const float xs[6] = { 0, 110, 240, 400, 530, 640 }, ys[5] = { 0, 110, 200, 330, 480 }; const float k = 1 / larger;
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 6; x++) for (int i = 1; i >= 0; i--) { const float px = xs[x], py = ys[y + i], dx = (px - 320) / 320, dy = (py - 235) / 240, a = larger > 1 ? clampf((dx * dx + dy * dy) * 1.5f - .12f, 0, 1) : 1; vert(x == 5 && !i ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, px, py, z, (320 + (px - 320) * k) / 1024, (235 + (py - 235) * k) / 512, faded(c, a)); }
+}
 void render_frame(void (*overlay)(void), float dt, int scene) {
     stat_tris = stat_corners = 0; garage = scene == 2; if (scene == 1 && !town) scene = 0;
     split = scene == 1 && g.party > 1 && !g.attract; const int many = split ? g.party : 1; did(-1);
     if (scene) { road_run += cars[0].vf * dt * .045f; road_run -= floorf(road_run); if (scene == 1) tyres(dt); nbeam = 0; if (scene == 1) for (int i = 0; i < g.party + (g.attract ? 1 : 0) && nbeam < 2; i++) { const Car *c = &cars[i]; float *b = beam[nbeam++]; b[0] = c->x; b[1] = c->y; b[2] = c->z; b[3] = sinf(c->yaw); b[4] = cosf(c->yaw); } }
-    pvr_scene_begin(); pvr_list_begin(PVR_LIST_OP_POLY); if (!scene) { cut = 0; head(&h_flat); vert(PVR_CMD_VERTEX, 0, 480, .001f, 0, 0, 0xff020306); vert(PVR_CMD_VERTEX, 0, 0, .001f, 0, 0, 0xff10141c); vert(PVR_CMD_VERTEX, 640, 480, .001f, 0, 0, 0xff020306); vert(PVR_CMD_VERTEX_EOL, 640, 0, .001f, 0, 0, 0xff201408); }
+    const Car *mine = &cars[0]; const float fast_ = scene == 1 && !split && !g.attract && g.blur ? clampf((mine->vf - 36) / 34, 0, .55f) + mine->burn * .6f : 0; smear += (fminf(fast_, 1) - smear) * fminf(1, dt * 4); if (fast_ == 0 && smear < .03f) smear = 0;
+    const int twice = smear > .03f && g.blur > 1 && smem && scene == 1 && !split;
+    if (twice) pvr_scene_begin_rtt(smem, 640, 480, 640); else pvr_scene_begin();
+    pvr_list_begin(PVR_LIST_OP_POLY); if (!scene) { cut = 0; head(&h_flat); vert(PVR_CMD_VERTEX, 0, 480, .001f, 0, 0, 0xff020306); vert(PVR_CMD_VERTEX, 0, 0, .001f, 0, 0, 0xff10141c); vert(PVR_CMD_VERTEX, 640, 480, .001f, 0, 0, 0xff020306); vert(PVR_CMD_VERTEX_EOL, 640, 0, .001f, 0, 0, 0xff201408); }
     else for (int v = 0; v < many; v++) {
         view_of(v); camera(dt); Eye *e = &eyes[v]; memcpy(e->view, view, sizeof view); e->F = F; memcpy(e->cam, cam, 12); memcpy(e->R, R, 12); memcpy(e->U, U, 12); memcpy(e->D, D, 12); if (split) { view_cut(NULL); view_cut(&holes); view_cut(&through); }
         mat_load(&view); did(0); sky(); if (garage) hall(); else city(); did(1);
@@ -416,7 +513,13 @@ void render_frame(void (*overlay)(void), float dt, int scene) {
         view_of(v); const Eye *e = &eyes[v]; memcpy(view, e->view, sizeof view); F = e->F; memcpy(cam, e->cam, 12); memcpy(R, e->R, 12); memcpy(U, e->U, 12); memcpy(D, e->D, 12); if (split) view_cut(NULL);
         see_through(dt); if (through_to[v] > from) pvr_prim(through.from + from, (through_to[v] - from) * 32); from = through_to[v]; see_light();
     }
-    through.at = through.from; cut = 0; X0 = Y0 = 0; X1 = 640; Y1 = 480; CX = 320; CY = 240; FS = 1; me = &cars[0]; eye_no = 0; did(4); now = NULL; zed = 10; if (overlay) overlay();
+    through.at = through.from; cut = 0; X0 = Y0 = 0; X1 = 640; Y1 = 480; CX = 320; CY = 240; FS = 1; me = &cars[0]; eye_no = 0; did(4); now = NULL; zed = 10;
+    if (twice) {
+        pvr_list_finish(); pvr_scene_finish(); pvr_wait_ready();
+        pvr_scene_begin(); pvr_list_begin(PVR_LIST_OP_POLY); head(&h_smear); copy_of(1, .01f, 0xffffffff); pvr_list_finish(); pvr_list_begin(PVR_LIST_TR_POLY);
+        head(&h_ghost); copy_of(1 + .035f * smear, .02f, (uint32_t)(150 * smear) << 24 | 0xffffff); copy_of(1 + .08f * smear, .03f, (uint32_t)(125 * smear) << 24 | 0xffffff); head(&h_bloom); copy_of(1 + .05f * smear, .04f, (uint32_t)(60 * smear) << 24 | 0xffffff);
+    }
+    if (overlay) overlay();
     pvr_list_finish(); did(5); pvr_scene_finish();
 }
 
@@ -442,6 +545,13 @@ int render_init(const uint8_t *ui) {
     header(&h_flat, PVR_LIST_OP_POLY, NULL, 0, 0, 0, 0, 0, 0); header(&h_flat_tr, PVR_LIST_TR_POLY, NULL, 0, 0, 0, 0, 0, 0); header(&h_mark, PVR_LIST_TR_POLY, NULL, 0, 0, 0, 1, 0, 0); header(&h_beam, PVR_LIST_TR_POLY, NULL, 0, 0, 0, 0, 1, 0);
     header(&h_font, PVR_LIST_TR_POLY, fontmem, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_4BPP_PAL(0) | PVR_TXRFMT_TWIDDLED, 512, 0, 0, 0, 0); header(&h_glow, PVR_LIST_TR_POLY, glowmem, f4, 32, 0, 0, 0, 0); header(&h_add, PVR_LIST_TR_POLY, glowmem, f4, 32, 0, 0, 1, 0); header(&h_env, PVR_LIST_TR_POLY, envmem, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 0, 0, 1, 0);
     pvr_set_bg_color(.03f, .035f, .07f); pvr_fog_table_color(1, .05f, .05f, .085f); pvr_fog_table_linear(90, 420); return 0;
+}
+static int format_of(int kind); static int list_of(int kind);
+int render_fx(const uint8_t *f, uint32_t size) {
+    const uint32_t *w = (const uint32_t *)f; if (!f || size < 64 || memcmp(f, "SNF1", 4) || w[1] != 2) return -1;
+    static const uint16_t sides[2] = { 256, 512 }; static const uint8_t kinds[2] = { T_THROUGH, T_LIGHT };
+    for (int i = 0; i < 2; i++) { const uint32_t *r = w + 2 + 4 * i; if (r[0] != kinds[i] || r[1] != sides[i] || r[2] & 31 || r[2] > size || r[3] > size - r[2]) return -1; if (!(fxmem[i] = pvr_mem_malloc(r[3]))) return -1; pvr_txr_load(f + r[2], fxmem[i], r[3]); }
+    header(&h_cover, PVR_LIST_TR_POLY, fxmem[0], format_of(T_THROUGH), 256, PVR_MIPMAP_ENABLE, 0, 0, 0); header(&h_skid, PVR_LIST_TR_POLY, fxmem[0], format_of(T_THROUGH), 256, PVR_MIPMAP_ENABLE, 1, 0, 0); header(&h_shine, PVR_LIST_TR_POLY, fxmem[1], format_of(T_LIGHT), 512, PVR_MIPMAP_ENABLE, 0, 1, 0); fx_ok = 1; return 0;
 }
 static int format_of(int kind) { return (kind == T_HOLES ? PVR_TXRFMT_ARGB1555 : kind == T_THROUGH ? PVR_TXRFMT_ARGB4444 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE; }
 static int list_of(int kind) { return kind == T_PLAIN ? PVR_LIST_OP_POLY : kind == T_HOLES ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY; }

@@ -22,6 +22,8 @@ from .bundle import FormatError
 
 RATE = 22050
 SKID, WIND, CRASH, MENU, THUD, NITRO, SHIFT, SCRAPE, BLOW, NITROHIT, TURBO = 1, 2, 3, 6, 11, 12, 13, 14, 15, 16, 17
+DRIFT, SLIDE, ROAD, HUM, PASS, KNOCK, BIN = 18, 19, 20, 21, 22, 23, 24
+PACKED = 1 << 31                                # with the rate: 4 bits a sample
 MOST = 65000                                    # samples the sound chip can repeat
 
 
@@ -49,8 +51,11 @@ def record(sounds) -> bytes:
     head, body, at = b"", b"", (8 + 20 * len(sounds) + 31) & ~31
     for i, rate, x, base in sounds:
         x = x[:MOST & ~15]
-        x = np.concatenate([x, np.zeros(-len(x) % 16)]) if len(x) % 16 and base < 0 else x[:len(x) // 16 * 16]
-        b = (np.clip(x, -1, 1) * 32000).astype("<i2").tobytes()
+        x = np.concatenate([x, np.zeros(-len(x) % 64)]) if len(x) % 64 and base < 0 else x[:len(x) // 16 * 16]
+        if base < 0:                            # what is heard once takes a quarter of the room
+            b, rate = own.adpcm(x), rate | PACKED
+        else:
+            b = (np.clip(x, -1, 1) * 32000).astype("<i2").tobytes()
         b += bytes(-len(b) % 32)
         head += struct.pack("<5I", i, rate, at + len(body), len(b), max(base, 0))
         body += b
@@ -63,7 +68,8 @@ def loud(x, to):
 
 def effects(source) -> bytes | None:
     plan = ((SKID, r"skid_pav_mb\.abk", 1, .3), (WIND, r"wind_00_mb\.abk", 1, .3), (CRASH, r"impact_mb\.abk", 2, .4), (THUD, r"impact_mb\.abk", 5, .35), (MENU, r"fe_common_mb\.abk", 1, .2), (NITRO, r"nitrous_00_mb\.abk", 1, .3),
-            (NITROHIT, r"nitrous_00_mb\.abk", 3, .25), (SHIFT, r"shifting_sml_mb\.abk", 1, .25), (SCRAPE, r"scrape_mb\.abk", 1, .3), (BLOW, r"sparkchatter_00\.abk", 4, .3), (TURBO, r"turbo_00_mb\.abk", 3, .16))
+            (NITROHIT, r"nitrous_00_mb\.abk", 3, .25), (SHIFT, r"shifting_sml_mb\.abk", 1, .25), (SCRAPE, r"scrape_mb\.abk", 1, .3), (BLOW, r"sparkchatter_00\.abk", 4, .3), (TURBO, r"turbo_00_mb\.abk", 3, .16),
+            (DRIFT, r"skids_drift_mb\.abk", 1, .3), (SLIDE, r"skids_drift2_mb\.abk", 5, .3), (ROAD, r"roadnoise_00_mb\.abk", 6, .3), (HUM, r"roadnoise_00_mb\.abk", 7, .3), (PASS, r"env_common_mb\.abk", 9, .3), (KNOCK, r"impact_mb\.abk", 26, .32), (BIN, r"impact_mb\.abk", 30, .32))
     out, banks = [], {}
     for i, name, number, level in plan:
         if name not in banks:
@@ -73,6 +79,69 @@ def effects(source) -> bytes | None:
             x, rate = at_rate(s.samples, s.rate)
             out.append((i, rate, loud(x, level), 0 if s.loop else -1))
     return record(out) if out else None
+
+
+def turbos(source) -> dict:
+    """TURBsv.BIN: stage 1 to 3, each in five kinds: how it spins, and three ways to let the air out"""
+    out = {}
+    for stage in range(3):
+        for kind, letter in enumerate(("", "a", "b", "c", "d")):
+            b, sounds = bank(source.one(rf"turbo_0{stage}{letter}_mb\.abk")), []
+            for i in range(4):
+                if s := b.get(i + 1):
+                    x, rate = at_rate(s.samples, s.rate)
+                    sounds.append((i, rate, loud(x, .3 if s.loop else .2), 0 if s.loop else -1))
+            if len(sounds) == 4:
+                out[f"TURB{stage + 1}{kind}.BIN"] = record(sounds)
+    return out
+
+
+def _far(job):
+    data, s = job
+    x, rate = at_rate(*piece(data, s))
+    return np.asarray(x, np.float32), rate
+
+
+BEDS = (0, 1, 2, 3, 4, 5), (30, 33, 31, 34, 32, 35)      # what is heard all over the city, for the first and for each other one
+
+
+def around(source, cities) -> dict:
+    """AMBnn.BIN: the air of a city as one round without an end. POINTS.BIN: single places beside the road"""
+    from .town import spread
+    out, beds = {}, source.names(r".*strm_amb_stereo.*\.ast")
+    points = source.names(r".*strm_amb_monopoint.*\.ast")
+    if beds:
+        data = source.read(beds[0])
+        all_ = streams(data)
+        for city in range(min(cities, 2)):
+            jobs = [(data, all_[k]) for k in BEDS[city] if k < len(all_)]
+            parts = [_far(j) for j in jobs]
+            parts = [(loud(x, .16), rate) for x, rate in parts if len(x) > 4 * rate]
+            if not parts:
+                continue
+            rate, fade = parts[0][1], int(parts[0][1] * 1.5)
+            ramp, x = np.sqrt(np.linspace(0, 1, fade)), np.zeros(0)
+            for p, _ in parts:                  # each into the next, the last into the first
+                x = np.concatenate((x[:-fade], x[-fade:] * ramp[::-1] + p[:fade] * ramp, p[fade:])) if len(x) else p.copy()
+            x[:fade] = x[:fade] * ramp + x[-fade:] * ramp[::-1]
+            x = x[:-fade]
+            out[f"AMB{city:02d}.BIN"] = own.song(x[:len(x) // 64 * 64], rate)
+    if points:
+        data = source.read(points[0])
+        good = [s for s in streams(data) if 3 * s[0] < sum(n for n, _ in s[2]) < 11 * s[0]]
+        body, table, rate = b"", b"", RATE
+        for s in [good[int(k)] for k in np.linspace(0, len(good) - 1, 12)] if len(good) >= 12 else []:
+            x, r = _far((data, s))
+            x = np.interp(np.arange(int(len(x) * rate / r)) * r / rate, np.arange(len(x)), x) if r != rate else x
+            x = loud(x, .2)
+            x[:1000] *= np.linspace(0, 1, 1000)
+            x[-3000:] *= np.linspace(1, 0, 3000)
+            b = own.adpcm(x[:len(x) // 64 * 64])
+            table += struct.pack("<II", len(body), len(b))
+            body += b
+        if body:
+            out["POINTS.BIN"] = (b"SNP1" + struct.pack("<II", len(table) // 8, rate) + table).ljust(128, b"\0") + body
+    return out
 
 
 def _centre(x):
@@ -103,9 +172,11 @@ def engine(source, car, level) -> bytes | None:
 
 
 # --------------------------------------------------------------- streams
-def _xa(data, at, n):
-    """one channel of n samples: groups of 28, each with a byte that says how it is packed, 0xEE: not at all"""
-    out, now, before, k = np.empty(n + 28), 0, 0, 0
+def _xa(data, at, n, last=(0, 0)):
+    """one channel of n samples and its last two: groups of 28, each with a byte that says how it is packed, 0xEE: not at all.
+    Each is told from the two before it, also from one part of a stream to the next"""
+    out, k = np.empty(n + 28), 0
+    now, before = last
     pair = tuple((int(audio.COEF[i]), int(audio.COEF[i + 4])) for i in range(4))
     while k < n:
         c = data[at]
@@ -127,7 +198,7 @@ def _xa(data, at, n):
             at += 15
             continue
         k += 28
-    return out[:n] / 32768
+    return out[:n] / 32768, (now, before)
 
 
 def streams(data) -> list:
@@ -152,9 +223,13 @@ def streams(data) -> list:
     return out
 
 
-def _part(job):
-    raw, channels, n = job
-    return sum(_xa(raw, 4 * channels + struct.unpack_from("<I", raw, 4 * c)[0], n) for c in range(channels)) / channels
+def _channel(job):
+    raw, parts, c, channels = job
+    out, last = [], (0, 0)
+    for at, n in parts:
+        x, last = _xa(raw, at + 4 * channels + struct.unpack_from("<I", raw, at + 4 * c)[0], n, last)
+        out.append(x)
+    return np.concatenate(out)
 
 
 def _nothing(_):
@@ -165,14 +240,17 @@ def piece(data, s, most=240):
     """one stream as mono samples"""
     from .town import spread
     rate, channels, parts = s
-    jobs, total = [], 0
+    use, total = [], 0
     for n, a in parts:
         if n > 48000 or total > most * rate:
             break
-        jobs.append((data[a:a + (61 * 3 + 15 * (n // 28 + 3)) * channels + 16], channels, n))
+        use.append((a, n))
         total += n
     try:
-        return np.concatenate(spread(_part, jobs, _nothing, None)), rate
+        first = use[0][0]
+        raw = data[first:use[-1][0] + (61 * 3 + 15 * (use[-1][1] // 28 + 3)) * channels + 16]
+        jobs = [(raw, [(a - first, n) for a, n in use], c, channels) for c in range(channels)]
+        return sum(spread(_channel, jobs, _nothing, None)) / channels, rate
     except (IndexError, struct.error, ValueError):
         raise FormatError("damaged music") from None
 

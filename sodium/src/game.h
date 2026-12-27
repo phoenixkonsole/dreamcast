@@ -12,7 +12,7 @@
 #define TICK (1 / 120.0f)
 enum { M_CIRCUIT, M_KNOCKOUT, M_TRIAL, M_DRIFT, M_DRAG, NMODE };
 enum { S_MENU, S_GRID, S_DRIVE, S_FINISH, S_PAUSE };
-enum { E_BEEP = 1, E_GO = 2, E_LAP = 4, E_CRASH = 8, E_MENU = 16, E_OUT = 32, E_THUD = 64, E_STYLE = 128, E_SHIFT = 256, E_NITRO = 512, E_BLOWN = 1024, E_PERFECT = 2048, E_CASH = 4096, E_SCRAPE = 8192 };
+enum { E_BEEP = 1, E_GO = 2, E_LAP = 4, E_CRASH = 8, E_MENU = 16, E_OUT = 32, E_THUD = 64, E_STYLE = 128, E_SHIFT = 256, E_NITRO = 512, E_BLOWN = 1024, E_PERFECT = 2048, E_CASH = 4096, E_SCRAPE = 8192, E_KNOCK = 16384 };
 enum { U_ENGINE, U_TURBO, U_GEARS, U_TYRES, U_BRAKES, U_WEIGHT, U_NITRO, NUPGRADE };       /* each 0..3 */
 typedef struct { float steer, gas, brake; int hand, nitro, up_shift, down_shift, look, view, start, a, b, x, y, up, down, left, right; } Input;
 typedef struct {                                         /* a car as its owner left it */
@@ -27,8 +27,11 @@ typedef struct {
     float drift, drifttime, style, combo, lastdrift, air, draft, clean, chain;   /* points of the slide that goes on, all points */
     Spec s; Build b;
 } Car;
+#define NPROP 1000
+typedef struct { float at[3], half[3], x, y, z, vx, vy, vz, tilt, tiltv, yaw, yawv, dx, dz; uint16_t thing, seg; uint8_t hit, still; } Prop;      /* a sign: where it stood, half its size; how it lies: tilt round (dz, 0, -dx), then yaw */
+extern Prop props[NPROP]; extern int nprop;
 typedef struct {
-    int state, mode, laps, reverse, dir, ncar, town, party, view, look, traffic, attract; uint32_t events;
+    int state, mode, laps, reverse, dir, ncar, town, party, view, look, traffic, attract, blur; uint32_t events, said;
     float t, count, camyaw[NHUMAN], message[NHUMAN], distance, limit, level; char text[NHUMAN][48], what[NHUMAN][48]; float award[NHUMAN]; int points[NHUMAN];
     int order[NCAR];
 } Game;                                                  /* distance: of a race from here to there; limit: seconds of a drift */
