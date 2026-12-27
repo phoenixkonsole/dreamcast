@@ -555,10 +555,12 @@ int render_fx(const uint8_t *f, uint32_t size) {
 }
 static int format_of(int kind) { return (kind == T_HOLES ? PVR_TXRFMT_ARGB1555 : kind == T_THROUGH ? PVR_TXRFMT_ARGB4444 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE; }
 static int list_of(int kind) { return kind == T_PLAIN ? PVR_LIST_OP_POLY : kind == T_HOLES ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY; }
-void render_drop_town(void) { if (texmem) pvr_mem_free(texmem); free(h_tex); texmem = NULL; h_tex = NULL; town = NULL; }
+static uint32_t texroom;                                 /* the pictures of the greatest city: one place for all of them */
+int render_room(uint32_t bytes) { if (texmem) pvr_mem_free(texmem); texroom = bytes; return (texmem = pvr_mem_malloc(bytes)) ? 0 : -1; }
+void render_drop_town(void) { free(h_tex); h_tex = NULL; town = NULL; }
 int render_town(uint8_t *f, int (*more)(void *to, uint32_t n)) {
     render_drop_town(); town_use(f); things = (void *)(f + town->things); cells = (void *)(f + town->cells); lists = (void *)(f + town->lists); shapes = (void *)(f + town->shapes); batches = (void *)(f + town->batches); indices = (void *)(f + town->index); verts = (void *)(f + town->verts); lights_ = (void *)(f + town->lamps); texs = (void *)(f + town->textable);
-    h_tex = memalign(32, town->ntex * sizeof *h_tex); texmem = pvr_mem_malloc(town->texbytes); if (!h_tex || !texmem || town->biggest > ncache) { printf("SN no room for the city\n"); render_drop_town(); return -1; }
+    h_tex = memalign(32, town->ntex * sizeof *h_tex); if (!h_tex || !texmem || town->texbytes > texroom || town->biggest > ncache) { printf("SN no room for the city\n"); render_drop_town(); return -1; }
     static uint8_t some[65536] __attribute__((aligned(32))); for (uint32_t at = 0; at < town->texbytes; ) { uint32_t n = town->texbytes - at < sizeof some ? town->texbytes - at : sizeof some; if (more(some, n)) { render_drop_town(); return -1; } pvr_txr_load(some, (char *)texmem + at, n); at += n; }
     for (uint32_t i = 0; i < town->ntex; i++) header(&h_tex[i], list_of(texs[i].kind), (pvr_ptr_t)((char *)texmem + texs[i].at), format_of(texs[i].kind), texs[i].side, PVR_MIPMAP_ENABLE, texs[i].kind != T_LIGHT, texs[i].kind == T_LIGHT, 0);
     float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f }; for (int i = 0; i < 96; i++) for (int k = 0; k < 2; k++) { float v = node[i * nnode / 96].p[k * 2]; lo[k] = fminf(lo[k], v); hi[k] = fmaxf(hi[k], v); }        /* as make.py does it */
