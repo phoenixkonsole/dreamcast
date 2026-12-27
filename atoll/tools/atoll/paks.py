@@ -5,7 +5,7 @@ import os
 import zipfile
 import zlib
 
-BIGGEST = 64 << 20
+BIGGEST = 96 << 20
 
 
 class Files:
