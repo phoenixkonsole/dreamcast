@@ -65,7 +65,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, spaltzeit, spearhead
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, spaltzeit, spearhead, speeddreams
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -96,6 +96,9 @@ def run():
         assert all(racer._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENSE"))
         from racerdata import convert as racer_convert, disc as racer_disc
         assert racer_convert.track and racer_disc.build
+        assert all(speeddreams._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT"))
+        from sddata import convert as sd_convert
+        assert len(sd_convert.maps()) == 15 and sd_convert.letters() and sd_convert.base.encode
         from rendata import convert         # with all its parts
         assert len(convert.FILES) == 7
         assert all(game._read(name) for game in (mohaa, spearhead) for name in ("1ST_READ.BIN", "IP.BIN"))

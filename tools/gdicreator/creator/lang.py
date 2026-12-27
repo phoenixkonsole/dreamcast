@@ -209,6 +209,16 @@ GERMAN = {
         "In diesem Ordner ist kein Racer 0.5: racer.ini und data/tracks fehlen.",
     "Converting cars and tracks": "Autos und Strecken umwandeln",
     "Racer: {}": "Racer: {}",
+    # Speed Dreams
+    "Racing simulator with 15 tracks, for up to four players": "Rennsimulator mit 15 Strecken, für bis zu vier Spieler",
+    "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
+    "Races against up to seven opponents, practice, and one to four players on one screen.":
+        "Der freie Simulator mit seiner Originalphysik, seinen Fahrern und Strecken: neun Sportwagen, Rundkurse, Landstraßen und "
+        "Ovale. Rennen gegen bis zu sieben Gegner, Training und ein bis vier Spieler an einem Bildschirm.",
+    "Folder of the source archives of Speed Dreams 2.3.0": "Ordner mit den Quelltext-Archiven von Speed Dreams 2.3.0",
+    "There is no Speed Dreams 2.3.0 in this folder: data/tracks, data/cars or data/drivers is missing.":
+        "In diesem Ordner ist kein Speed Dreams 2.3.0: data/tracks, data/cars oder data/drivers fehlt.",
+    "Speed Dreams: {}": "Speed Dreams: {}",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",

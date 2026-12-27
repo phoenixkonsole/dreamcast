@@ -37,6 +37,11 @@ $(B)/sys/%.o: sys/%.cpp Makefile
 $(B)/torcs/%.o: $(TORCS)/sys/%.cpp Makefile
 	@mkdir -p $(@D); echo "$*"
 	@kos-c++ $(CXXF) -Wall -fsingle-precision-constant -include compat/kosfirst.h -c -o $@ $<
+$(B)/torcs/dc_main.o: $(B)/torcs/dc_main.cpp $(B)/torcs/dc_tour.h Makefile
+	@kos-c++ $(CXXF) -Wall -fsingle-precision-constant -include compat/kosfirst.h -c -o $@ $<
+$(B)/torcs/dc_main.cpp $(B)/torcs/dc_tour.h: $(B)/torcs/%: $(TORCS)/sys/% tools/names.py
+	@mkdir -p $(@D)
+	python3 tools/names.py $< $@
 $(B)/tests/%.o: tests/%.cpp Makefile
 	@mkdir -p $(@D); echo "$*"
 	@kos-c++ $(CXXF) -Wall -include compat/kosfirst.h -c -o $@ $<
@@ -60,3 +65,13 @@ clean:
 .PHONY: all bench clean
 -include $(shell find $(B) -name '*.d' 2>/dev/null)
 $(B)/s/libs/robottools/rttrack.o: CXXF += -fno-unsafe-math-optimizations   # the compiler (GCC 15.2) breaks off otherwise
+
+# what the image creator ships
+CREATOR := ../tools/gdicreator/resources/speeddreams
+creator: $(B)/speeddreams.elf
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $< $(CREATOR)/1ST_READ.BIN
+	cp LICENCE.TXT $(CREATOR)/
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SPEED DREAMS" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
+.PHONY: creator

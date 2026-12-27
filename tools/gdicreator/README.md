@@ -15,6 +15,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -280,6 +281,21 @@ python tools/gdicreator/gdicreator.py --racer OUTPUT --gdi
 
 After changes to the program: `make -C racer creator`.
 
+### Speed Dreams
+
+The free racing simulator with its original physics, opponents and tracks: nine sports cars, 15 tracks, up to seven
+opponents, and one to four players on one screen. The creator shows the licence, downloads two source archives (950 MB) from
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 4 GB of
+space while it works; converting takes about a minute. With the first archive alone (`…-src-base-…`), unpacked in your own folder,
+there is one track. Tested in Flycast only, not on a real console. Controls and state:
+[speeddreams/README.md](../../speeddreams/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams OUTPUT --gdi
+```
+
+After changes to the program: `make -C speeddreams creator`.
+
 ### Web browser
 
 A disc with a web browser (NetSurf with JavaScript). It needs no game data. The console
@@ -351,6 +367,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -620,6 +637,21 @@ python tools/gdicreator/gdicreator.py --racer ZIEL --gdi
 ```
 
 Nach Änderungen am Programm: `make -C racer creator`.
+
+### Speed Dreams
+
+Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 15 Strecken, bis zu sieben
+Gegner und ein bis vier Spieler an einem Bildschirm. Der Creator zeigt die Lizenz, lädt danach zwei Quelltext-Archive (950 MB) von
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 4 GB Platz, das
+Umwandeln dauert etwa eine Minute. Mit dem ersten Archiv allein (`…-src-base-…`), ausgepackt in deinem eigenen Ordner, gibt es
+eine Strecke. Getestet nur in Flycast, nicht auf einer echten Konsole. Steuerung und Stand:
+[speeddreams/README.md](../../speeddreams/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C speeddreams creator`.
 
 ### Webbrowser
 
