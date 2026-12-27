@@ -208,7 +208,8 @@ c_mq3:	.word	0x0300
 	.align 2
 c_pending:	.long	_jit_pending_at
 
-! Memory outside of high work RAM.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
+! Memory outside of what was expected.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
+! jit_pages has two words for each megabyte: where it is here, 0: no RAM, and the marks of translated code.
 #define SAVE \
 	mov.l	r2,@-r15 ;\
 	mov.l	r3,@-r15 ;\
@@ -232,11 +233,32 @@ c_pending:	.long	_jit_pending_at
 	mov.l	@r15+,r5 ;\
 	mov.l	@r15+,r4 ;\
 	mov.l	@r15+,r3
-#define LOAD(name, cname) \
+#define PAGE \
+	mov	r0,r1 ;\
+	shlr16	r1 ;\
+	shlr2	r1 ;\
+	shlr2	r1 ;\
+	shll2	r1 ;\
+	add	r1,r1 ;\
+	add	r2,r1
+#define LOAD(name, cname, access, last) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
+	mov.l	r2,@-r15 ;\
 	sub	r10,r0 ;\
+	mov.l	2f,r2 ;\
+	PAGE ;\
+	mov.l	@r1,r1 ;\
+	not	r11,r2 ;\
+	tst	r1,r1 ;\
+	bt	3f ;\
+	and	r2,r0 ;\
+	mov.l	@r15+,r2 ;\
+	access ;\
+	rts ;\
+	last ;\
+3:	mov.l	@r15+,r2 ;\
 	SAVE ;\
 	mov.l	1f,r1 ;\
 	mov	r14,r4 ;\
@@ -247,14 +269,42 @@ name: ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
+2:	.long	_jit_pages ;\
 1:	.long	cname
 ! the value has been pushed, it is taken off; what the store costs beyond the instruction comes back
-#define STORE(name, cname) \
+#define STORE(name, cname, access) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
-	mov.l	@r15+,r1 ;\
+	mov.l	r2,@-r15 ;\
 	sub	r10,r0 ;\
+	mov.l	2f,r2 ;\
+	mov.l	r0,@-r15 ;\
+	PAGE ;\
+	mov.l	@r1+,r2 ;\
+	tst	r2,r2 ;\
+	bt	3f ;\
+	mov.l	@r1,r1 ;\
+	shll8	r0 ;\
+	shll2	r0 ;\
+	shll2	r0 ;\
+	shlr16	r0 ;\
+	shlr2	r0 ;\
+	shlr2	r0 ;\
+	mov.b	@(r0,r1),r1 ;\
+	tst	r1,r1 ;\
+	bf	3f ;\
+	not	r11,r1 ;\
+	mov.l	@r15+,r0 ;\
+	and	r1,r0 ;\
+	mov.l	@(4,r15),r1 ;\
+	access ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#4,r15 ;\
+3:	mov.l	@r15+,r0 ;\
+	mov.l	@r15+,r2 ;\
+	mov.l	@r15+,r1 ;\
 	SAVE ;\
 	mov	r1,r6 ;\
 	mov.l	1f,r1 ;\
@@ -267,14 +317,22 @@ name: ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
+2:	.long	_jit_pages ;\
 1:	.long	cname
 
-	LOAD(_jit_rb, _jit_c_rb)
-	LOAD(_jit_rw, _jit_c_rw)
-	LOAD(_jit_rl, _jit_c_rl)
-	STORE(_jit_wb, _jit_c_wb)
-	STORE(_jit_ww, _jit_c_ww)
-	STORE(_jit_wl, _jit_c_wl)
+#define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
+#define WORD_R mov.w @(r0,r1),r0
+#define LONG_R mov.l @(r0,r1),r0
+#define SWAP_R swap.w r0,r0
+#define WORD_W mov.w r1,@(r0,r2)
+#define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
+#define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop)
+	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop)
+	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R)
+	STORE(_jit_wb, _jit_c_wb, BYTE_W)
+	STORE(_jit_ww, _jit_c_ww, WORD_W)
+	STORE(_jit_wl, _jit_c_wl, LONG_W)
 
 ! host address for a base register: r9, and T = 1 when it is in RAM.  r1: 1 when it is for writing
 	.align 5
@@ -297,3 +355,20 @@ _jit_ptr:
 	tst	r0,r0
 	.align 2
 1:	.long	_jit_c_ptr
+
+! a counter in memory: r0 its address, r9 how, the number of rounds has been pushed and stays there
+	.align 5
+	.global _jit_count
+_jit_count:
+	mov.l	@r15,r1
+	SAVE
+	mov	r0,r4
+	mov	r1,r5
+	mov.l	1f,r1
+	jsr	@r1
+	mov	r9,r6
+	RESTORE
+	rts
+	mov.l	@r15+,r2
+	.align 2
+1:	.long	_jit_c_count

@@ -30,10 +30,11 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
+struct { u8 *host, *marks; } jit_pages[4096] __attribute__((aligned(32)));
 
 #define CODE_SIZE (2 << 20)
 #define BLOCKS 12000
@@ -495,8 +496,15 @@ static int near_base(int i, const Info *f, int off, int store) {
 	jit_stats.pointers++;
 	return add[g] + off - ptr_add;
 }
+/* memory past the cache has to be waited for */
+static void waiting(const Info *f, int off) {
+	if (!known[f->base].k || (f->index && !known[0].k)) return;
+	u32 a = known[f->base].v + add[f->base] + off + (f->index ? known[0].v + add[0] : 0);
+	if (a >> 29 == 1) cyc += f->store ? 2 : host_page(a) ? 5 : 12;
+}
 static void load(int i, const Info *f, int off, int rd) {   /* rd: register of the host, 1 or a Saturn one */
 	const int g = f->base, size = f->size;
+	waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 0);
 	if (d >= 0) {
 		use_r0();
@@ -531,7 +539,7 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 }
 static void store(int i, const Info *f, int off, int val) { /* val: register of the Saturn or TMP */
 	const int g = f->base, size = f->size;
-	settle(val);
+	settle(val); waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
 	if (d >= 0) {
 		if (r < 0) LDS(SLOT(val), r = 1);
@@ -719,17 +727,31 @@ static void one(int i, u32 pc) {
 
 /* ---- a block */
 static struct { u8 reg; s8 by; } counter[2]; static int counters;   /* registers that only count the rounds of the loop */
+static struct { u32 at; s8 by; u8 size; } tally;   /* and a counter in memory: load, add, store */
 static int waits(int last) {                 /* does the loop from the start to this jump only wait for something? */
 	u32 written = 0, later = 0, once = 0, more = 0, count = 0;
-	counters = 0;
+	counters = 0; tally.size = 0;
+	int skip = -1; u32 used = 0;
+	for (int i = 0; i + 3 <= last; i++) {     /* mov.l =address,Ra; mov @Ra,Rb; add #n,Rb; mov Rb,@Ra */
+		const Info *f = ops + i; const u16 a = peek(start_pc + i * 2 + 4);
+		if (f->kind != LITERAL || f[1].kind != MEM || f[1].store || f[1].post || f[1].index || f[1].disp || a >> 12 != 7 || f[3].kind != MEM || !f[3].store || f[3].post || f[3].index || f[3].disp) continue;
+		const int ra = f[1].base, rb = f[1].val; const u16 op = peek(start_pc + i * 2);
+		if (ra == rb || f->wr != 1u << ra || (a >> 8 & 15) != rb || f[3].base != ra || f[3].val != rb || f[3].size != f[1].size || op >> 12 != 13) continue;
+		tally.at = peek_long(((start_pc + i * 2) & ~3) + 4 + (op & 255) * 4); tally.by = a; tally.size = 1 << f[1].size;
+		if (host_page(tally.at) && tally.at < 0x40000000) { skip = i; used = 1u << ra | 1u << rb; } else tally.size = 0;
+		break;
+	}
 	for (int i = 0; i <= last; i++) {
+		if (skip >= 0 && i >= skip && i < skip + 4) continue;
 		const int n = peek(start_pc + i * 2) >> 8 & 15, adds = peek(start_pc + i * 2) >> 12 == 7;
 		if (adds && !((once | more) >> n & 1)) once |= 1 << n; else more |= ops[i].rd | ops[i].wr;
 	}
 	count = once & ~more;
 	for (int i = 0; i <= last; i++) later |= ops[i].wr;
 	later &= ~count;
+	if (count & used) return 0;
 	for (int i = 0; i <= last; i++) {
+		if (skip >= 0 && i >= skip && i < skip + 4) { written |= ops[i].wr; continue; }
 		const Info *f = ops + i;
 		if (f->kind == INTERP || f->kind == MACS || f->kind == SETSR || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
 		if (f->kind == BRANCH && i != last && i != last - 1) return 0;
@@ -747,8 +769,9 @@ static int waits(int last) {                 /* does the loop from the start to 
 	return !(written & 1 << PR);
 }
 static void put_idle_exit(u32 target, u32 at, int cycles) {      /* the counters get what they would have got until the time is up */
-	if (counters) {
+	if (counters || tally.size) {
 		add_to(13, -cycles); literal(65536 / cycles, 0); call(jit_rounds); use_r0();
+		if (tally.size) { literal((u8)tally.by << 8 | tally.size, 9); ptr_reg = -1; PUSH(0); literal(tally.at, 0); call(jit_count); E(0x60F6); }
 		for (int i = 0; i < counters; i++) {
 			const int g = counter[i].reg, by = counter[i].by, size = by < 0 ? -by : by;
 			if (size == 2) E(0x4000); else if (size == 4) E(0x4008);
@@ -863,7 +886,8 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	u32 p = pc;
 	int slots[MOST + 2], live = 1;
 	memset(slots, 0, sizeof slots);
-	/* read it */
+	/* read it. A loaded value costs a cycle when it is used at once; the memory another one when the next instructions
+	 * are fetched at the same time, which is so for every second place */
 	for (nops = 0; nops < most; ) {
 		Info *f = ops + nops;
 		if (!host_page(p)) break;
@@ -875,9 +899,11 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			if (f[1].kind == LITERAL || f[1].kind == BRANCH || f[1].kind == COND || f[1].kind == INTERP || f[1].kind == SETSR
 			    || (peek(p + 2) & 0xFF00) == 0xC700) f->kind = INTERP, has_slot = 0;
 		}
+		if (nops && ops[nops - 1].kind == MEM && !ops[nops - 1].store && ops[nops - 1].val >= 0 && f->rd >> ops[nops - 1].val & 1) f->cycles++;
+		if (f->kind == MEM && p & 2) f->cycles++;
 		nops++; p += 2;
 		if (f->kind == INTERP) break;
-		if (has_slot) { slots[nops++] = 1; p += 2; }
+		if (has_slot) { if (ops[nops].kind == MEM && p & 2) ops[nops].cycles++; slots[nops++] = 1; p += 2; }
 		if (f->kind == BRANCH) break;
 	}
 	if (!nops) return NULL;
@@ -940,7 +966,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				taken = cyc + 1; i++;
 			} else { taken = cyc + 3; cyc += 1; }
 			const int save = !separate && !t_mem && t_live_at(target);
-			const int alone = target == pc && waits(i), idle = target <= at && (alone || (!(counters = 0) && spins(target, at)));
+			const int alone = target == pc && waits(i), idle = target <= at && (alone || (!(counters = tally.size = 0) && spins(target, at)));
 			if (idle) jit_stats.idle++;
 			if (target <= at) {                    /* a loop: straight on is the way back */
 				u16 *over = o; E(when ? BF : BT);
@@ -1066,6 +1092,11 @@ u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
 	T2WriteLong(p, a & 0xFFFFC, v); if (marked(a)) written(a, 4);
 	return 0;
 }
+void jit_c_count(u32 a, u32 rounds, u32 how) { /* a counter in memory gets what the loop would have added */
+	u8 *p = host_page(a); const u32 v = (s8)(how >> 8) * rounds, i = a & 0xFFFFF; const int size = how & 255;
+	if (size == 1) p[i ^ 1] += v; else if (size == 2) *(u16 *)(p + (i & ~1)) += v; else T2WriteLong(p, i & ~3, T2ReadLong(p, i & ~3) + v);
+	if (marked(a)) written(a, size);
+}
 u8 *jit_c_ptr(u32 a, int write) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	return !p || (write && marked(a)) ? NULL : p + (a & 0xFFFFF);
@@ -1082,6 +1113,7 @@ static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
 	if (!code_base || !blocks || !nodes) return -1;
+	for (u32 k = 0; k < 0x400; k++) { jit_pages[k].host = host_page(k << 20); jit_pages[k].marks = (k & ~0x200) == 2 ? low_mark : MARK(0); }
 	jit_flush();
 	return 0;
 }

@@ -38,19 +38,24 @@ u8 * Vdp1FrameBuffer;
 
 VideoInterface_struct *VIDCore=NULL;
 u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
-void VideoTouched(u32 addr, u32 size)
+/* before a transfer to a Saturn address: notes what will be different. swap: the bytes of the words change places */
+static int differs(const u8 *to, const u8 *from, u32 n, int swap)
 {
-   u32 a = addr & 0x1FFFFFFF, end;
-   if (!size) return;
-   if (a >= 0x05C00000 && a < 0x05C80000) {
-      for (a &= 0x7FFFF, end = a + size - 1, a >>= 7, end >>= 7; a <= end && a < 4096; a++) vdp1_time[a] = video_now;
-      vdp1_last = video_now;
-   } else if (a >= 0x05E00000 && a < 0x05F00000) {
-      for (a &= 0x7FFFF, end = a + size - 1, a >>= 5, end >>= 5; a <= end && a < 16384; a++) vdp2_time[a] = video_now;
-      vdp2_last = video_now;
-   } else if (a >= 0x05F00000 && a < 0x05F80000) {
-      for (a &= 0xFFF, end = a + size - 1, a >>= 5, end >>= 5; a <= end && a < 128; a++) cram_time[a] = video_now;
-      cram_last = video_now;
+   const u16 *a = (const u16 *)to, *b = (const u16 *)from;
+   if (!swap) return memcmp(to, from, n);
+   for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return 1;
+   return 0;
+}
+void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap)
+{
+   u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
+   if (a >= 0x05C00000 && a < 0x05C80000) { a &= 0x7FFFF; shift = 7; time = vdp1_time; last = &vdp1_last; }
+   else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; }
+   else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
+   else return;
+   for (; size; size -= n, a += n, to += n, from += n) {
+      n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
+      if (time[a >> shift] != video_now && differs(to, from, n, swap)) time[a >> shift] = *last = video_now;
    }
 }
 extern VideoInterface_struct *VIDCoreList[];
@@ -81,7 +86,7 @@ u32 FASTCALL Vdp1RamReadLong(u32 addr) {
 
 void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
    addr &= 0x7FFFF;
-   VDP1_TOUCH(addr);
+   if (T1ReadByte(Vdp1Ram, addr) != val) VDP1_TOUCH(addr);
    T1WriteByte(Vdp1Ram, addr, val);
 }
 
@@ -89,7 +94,7 @@ void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
    addr &= 0x7FFFF;
-   VDP1_TOUCH(addr);
+   if (T1ReadWord(Vdp1Ram, addr) != val) VDP1_TOUCH(addr);
    T1WriteWord(Vdp1Ram, addr, val);
 }
 
@@ -97,7 +102,7 @@ void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp1RamWriteLong(u32 addr, u32 val) {
    addr &= 0x7FFFF;
-   VDP1_TOUCH(addr);
+   if (T1ReadLong(Vdp1Ram, addr) != val) VDP1_TOUCH(addr);
    T1WriteLong(Vdp1Ram, addr, val);
 }
 

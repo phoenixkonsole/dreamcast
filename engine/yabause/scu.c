@@ -298,7 +298,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
          // if possible.
          const u8 *source_ptr = DMAMemoryPointer(ReadAddress);
          u8 *dest_ptr = DMAMemoryPointer(WriteAddress);
-         if (dest_ptr && source_ptr) VideoTouched(WriteAddress, TransferSize);
+         if (dest_ptr && source_ptr) VideoCopies(WriteAddress, TransferSize, dest_ptr, source_ptr, (source_type | dest_type) >> 4 == 3);
 # ifdef WORDS_BIGENDIAN
          if ((source_type & 0x30) && (dest_type & 0x30)) {
             // Source and destination are both directly accessible.

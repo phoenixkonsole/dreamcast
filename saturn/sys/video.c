@@ -100,18 +100,19 @@ static void make_colors(const Vdp2 *r) {
 		for (int b = 0; b < 128; b++) {
 			int src = color_mode == 2 ? (b * 2) & 127 : color_mode ? b : b & 63, t = cram_time[src];
 			if (color_mode == 2 && cram_time[src + 1] > t) t = cram_time[src + 1];
-			if (!again && t < cram_done && colors_time[v][b] >= t) continue;
-			u16 *to = colors[v] + b * 16;
+			if (!again && t < cram_done) continue;
+			u16 *to = colors[v] + b * 16, c16; int other = again;
+#define SET(i, c) (c16 = (c), other |= to[i] != c16, to[i] = c16)
 			if (color_mode == 2) for (int i = 0; i < 16; i++) {
 				u32 c = T2ReadLong(Vdp2ColorRam, ((b * 16 + i) * 4) & 0xFFC);
 				color_msb[b * 16 + i] = c >> 31;
-				to[i] = rgb(v, (c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10);
+				SET(i, rgb(v, (c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10));
 			} else for (int i = 0; i < 16; i++) {
 				u32 c = ((u16 *)Vdp2ColorRam)[(b * 16 + i) & (color_mode ? 2047 : 1023)];
 				color_msb[b * 16 + i] = c >> 15;
-				to[i] = rgb(v, c);
+				SET(i, rgb(v, c));
 			}
-			colors_time[v][b] = big_time[v][b >> 4] = video_now;
+			colors_time[v][b] = other || !colors_time[v][b] ? video_now : colors_time[v][b]; if (other) big_time[v][b >> 4] = video_now;
 		}
 	}
 	cram_done = video_now;

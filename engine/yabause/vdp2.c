@@ -80,7 +80,7 @@ u32 FASTCALL Vdp2RamReadLong(u32 addr) {
 
 void FASTCALL Vdp2RamWriteByte(u32 addr, u8 val) {
    addr &= 0x7FFFF;
-   VDP2_TOUCH(addr);
+   if (T1ReadByte(Vdp2Ram, addr) != val) VDP2_TOUCH(addr);
    T1WriteByte(Vdp2Ram, addr, val);
 }
 
@@ -88,7 +88,7 @@ void FASTCALL Vdp2RamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp2RamWriteWord(u32 addr, u16 val) {
    addr &= 0x7FFFF;
-   VDP2_TOUCH(addr);
+   if (T1ReadWord(Vdp2Ram, addr) != val) VDP2_TOUCH(addr);
    T1WriteWord(Vdp2Ram, addr, val);
 }
 
@@ -96,7 +96,7 @@ void FASTCALL Vdp2RamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp2RamWriteLong(u32 addr, u32 val) {
    addr &= 0x7FFFF;
-   VDP2_TOUCH(addr);
+   if (T1ReadLong(Vdp2Ram, addr) != val) VDP2_TOUCH(addr);
    T1WriteLong(Vdp2Ram, addr, val);
 }
 
@@ -125,7 +125,7 @@ u32 FASTCALL Vdp2ColorRamReadLong(u32 addr) {
 
 void FASTCALL Vdp2ColorRamWriteByte(u32 addr, u8 val) {
    addr &= 0xFFF;
-   CRAM_TOUCH(addr);
+   if (T2ReadByte(Vdp2ColorRam, addr) != val) CRAM_TOUCH(addr);
    T2WriteByte(Vdp2ColorRam, addr, val);
 }
 
@@ -133,7 +133,7 @@ void FASTCALL Vdp2ColorRamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp2ColorRamWriteWord(u32 addr, u16 val) {
    addr &= 0xFFF;
-   CRAM_TOUCH(addr);
+   if (T2ReadWord(Vdp2ColorRam, addr) != val) CRAM_TOUCH(addr);
    T2WriteWord(Vdp2ColorRam, addr, val);
 //   if (Vdp2Internal.ColorMode == 0)
 //      T1WriteWord(Vdp2ColorRam, addr + 0x800, val);
@@ -143,7 +143,7 @@ void FASTCALL Vdp2ColorRamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp2ColorRamWriteLong(u32 addr, u32 val) {
    addr &= 0xFFF;
-   CRAM_TOUCH(addr);
+   if (T2ReadLong(Vdp2ColorRam, addr) != val) CRAM_TOUCH(addr);
    T2WriteLong(Vdp2ColorRam, addr, val);
 }
 

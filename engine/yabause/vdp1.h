@@ -100,7 +100,7 @@ extern u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now, vdp1_la
 #define VDP1_TOUCH(a) (vdp1_time[(a) >> 7] = vdp1_last = video_now)
 #define VDP2_TOUCH(a) (vdp2_time[(a) >> 5] = vdp2_last = video_now)
 #define CRAM_TOUCH(a) (cram_time[(a) >> 5] = cram_last = video_now)
-void VideoTouched(u32 addr, u32 size);      /* the same after a transfer to a Saturn address */
+void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap);   /* the same for a transfer that follows */
 
 u8 FASTCALL	Vdp1RamReadByte(u32);
 u16 FASTCALL	Vdp1RamReadWord(u32);
