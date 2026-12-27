@@ -43,6 +43,7 @@ hidden += ["rendata." + f[:-3] for f in os.listdir(os.path.join(renegade, "renda
 datas += [(os.path.join(here, "resources", "mohaa", f), os.path.join("resources", "mohaa")) for f in ("1ST_READ.BIN", "IP.BIN")]
 datas += [(os.path.join(here, "resources", "spearhead", "IP.BIN"), os.path.join("resources", "spearhead"))]
 datas += [(os.path.join(mohaa, "mohdata", f + ".txt"), "mohdata") for f in ("m3l3", "mp_malta_dm", "mp_druckkammern_tow")]
+datas += [(os.path.join(mohaa, "mohdata", f + ".looks"), "mohdata") for f in ("mp_malta_dm", "mp_druckkammern_tow")]
 hidden += ["creator.mohaa", "creator.spearhead", "mohdata"]
 hidden += ["mohdata." + f[:-3] for f in os.listdir(os.path.join(mohaa, "mohdata")) if f.endswith(".py") and f != "__init__.py"]
 for key in ("jk2", "ja"):

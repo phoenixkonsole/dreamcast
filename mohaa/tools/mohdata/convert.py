@@ -139,8 +139,9 @@ def text(raw):
 
 
 class Textures:
-    def __init__(self, files, shaders, pool, room=None):
-        """room: bytes for all of them, the largest ones become smaller until they fit. None: as they are"""
+    def __init__(self, files, shaders, pool, room=None, looks=None):
+        """room: bytes for all of them, shared out by fit(). None: as they are. looks: see looks.py"""
+        self.looks, self.kept = looks or {}, set()      # kept: numbers of those that have their size
         self.files, self.shaders, self.pool, self.room = files, shaders, pool, room
         self.waiting = {}           # number -> what pvrtex.encode() needs, while there is a limit
         self.index, self.blobs, self.info = {}, [], []
@@ -154,11 +155,15 @@ class Textures:
                 return image.convert('RGBA')
         return None
 
-    def get(self, shader_name, limit=128):
-        """Material number of a shader."""
+    def get(self, shader_name, limit=None):
+        """Material number of a shader. limit: points at most, None: as fit() likes, if it has a say"""
         key = pk3.clean(shader_name)
         if key in self.index:
+            if limit:
+                self.kept.add(self.index[key])
             return self.index[key]
+        free = self.room and not limit
+        limit = limit or 128
         shader = self.shaders.get(key)
         image = self.load(shader.image if shader and shader.image else key)
         kind = shader.alpha if shader else 'opaque'
@@ -169,6 +174,8 @@ class Textures:
             kind = 'opaque'         # no holes in this picture: cheaper, and with mipmaps
         if kind == 'test' or max(image.size) >= 512:
             limit = 256             # holes and the ground need the finer texture
+        if free:
+            limit = 512
         size = 8
         while size < min(limit, max(image.size)):
             size *= 2
@@ -179,6 +186,8 @@ class Textures:
         form = {'opaque': pvrtex.RGB565, 'filter': pvrtex.RGB565}.get(kind, pvrtex.ARGB4444)
         self.add(pixels, size, form, KINDS[kind], bool(shader and shader.two_sided), True)
         self.index[key] = len(self.info) - 1
+        if not free:
+            self.kept.add(self.index[key])
         return self.index[key]
 
     def add(self, pixels, size, form, kind, two_sided, mipmaps):
@@ -197,25 +206,53 @@ class Textures:
         self.blobs.append(data)
 
     def fit(self):
-        """Halves the largest pictures with mipmaps (not the light of the walls, not the sky)"""
-        size = lambda n: 2048 + sum((s // 2) ** 2 for s in (self.info[n][0] >> k for k in range(9 if self.info[n][3] & 2 else 1)) if s)
-        total = sum(size(n) if n in self.waiting else len(self.blobs[n]) for n in range(len(self.blobs)))
-        heap = [(-size(n), n) for n in self.waiting if self.info[n][3] & 2]
+        """Shares out the room. Every picture starts small, and always the one becomes larger that gains most for its bytes:
+        how often it is seen so close that the finer points show (looks), times how much there is to see in them."""
+        bytes_of = lambda side: 2048 + sum((side >> k) ** 2 // 4 for k in range(side.bit_length() - 1)) + 1
+        names = {n: key for key, n in self.index.items()}
+        stages, gains, total = {}, [], 0        # stages: number -> side: picture
+        for n in range(len(self.blobs)):
+            if n not in self.waiting:
+                total += len(self.blobs[n])
+            elif n in self.kept or n not in names:
+                side, mipmaps = self.info[n][0], self.info[n][3] & 2
+                total += bytes_of(side) if mipmaps else 2048 + side * side // 4
+            else:
+                pixels, _, _, holes = self.waiting[n]
+                own = stages[n] = {len(pixels): pixels}
+                while min(own) > SMALLEST:
+                    own[min(own) // 2] = pvrtex.halve(own[min(own)], holes)
+                total += bytes_of(min(own))
+        now = {n: min(own) for n, own in stages.items()}
+
+        def step(n):
+            """The best next size of a picture: (gain for each byte, size)"""
+            shares, gain, best = self.looks.get(names[n], ()), 0, None
+            side = now[n]
+            while side * 2 in stages[n] and shares:
+                fine, coarse = (stages[n][k][..., :4 if self.waiting[n][3] else 3] for k in (side * 2, side))   # edges of holes count too
+                wanted = sum(share for k, share in enumerate(shares) if 8 << k > side)
+                gain += wanted * float(np.sqrt(np.mean((fine - np.repeat(np.repeat(coarse, 2, 0), 2, 1)) ** 2)))
+                side *= 2
+                best = max(best or (0, 0), (gain / (bytes_of(side) - bytes_of(now[n])), side))
+            return best
+
+        heap = [(-found[0], n, found[1]) for n in stages for found in [step(n)] if found]
         heapq.heapify(heap)
-        halved, before = collections.Counter(), total
-        while total > self.room and heap:
-            large, n = heapq.heappop(heap)
-            side, *rest = self.info[n]
-            if side <= 32:
-                break
-            pixels, form, mipmaps, holes = self.waiting[n]
-            self.info[n] = side // 2, *rest
-            self.waiting[n] = pvrtex.halve(pixels, holes), form, mipmaps, holes
-            total += large + size(n)
-            halved[side] += 1
-            heapq.heappush(heap, (-size(n), n))
-        if halved:
-            print(f'textures: {before} -> {total} bytes, halved: {dict(halved)}')
+        while heap:
+            _, n, side = heapq.heappop(heap)
+            more = bytes_of(side) - bytes_of(now[n])
+            if total + more > self.room:
+                continue
+            total += more
+            now[n] = side
+            found = step(n)
+            if found:
+                heapq.heappush(heap, (-found[0], n, found[1]))
+        for n, side in now.items():
+            self.info[n] = side, *self.info[n][1:]
+            self.waiting[n] = stages[n][side], *self.waiting[n][1:]
+        print(f'textures: {total} of {self.room} bytes, sizes of the map: {dict(sorted(collections.Counter(now.values()).items()))}')
         for n, work in self.waiting.items():
             self.blobs[n] = self.pool.submit(pvrtex.encode, *work)
         self.waiting = {}
@@ -426,7 +463,8 @@ def reduce_mesh(index, collapse, target):
     return index[good]
 
 
-PARTY_ROOM = 3300000         # bytes of video memory for all textures, beside pictures and lists of sys/moh_draw.cpp
+SMALLEST = 32                # points: a texture nobody sees
+PARTY_ROOM = 3330000         # bytes of video memory for all textures, beside pictures and lists of sys/moh_draw.cpp
 STATIC = 900        # vertices of a model at most
 
 
@@ -552,11 +590,12 @@ def sky(files, textures, bsp, names):
     return [-1] * 6
 
 
-def build(files, level, log, out, pool, progress=lambda done, total: None, party=False):
-    """writes map.dat and map.tex; pool: concurrent.futures executor; party: for several players at one console"""
+def build(files, level, log, out, pool, progress=lambda done, total: None, party=False, looks=None):
+    """writes map.dat and map.tex; pool: concurrent.futures executor; party: for several players at one console;
+    looks: how large its textures ought to be (looks.py)"""
     data = files.read(f'maps/{level}.bsp')
     bsp = Bsp(joined(data) if party else data)
-    textures = Textures(files, pk3.parse_shaders(files), pool, PARTY_ROOM if party else None)
+    textures = Textures(files, pk3.parse_shaders(files), pool, *((PARTY_ROOM, looks) if party else ()))
     pages = np.frombuffer(bsp.lightmaps, 'u1').reshape(-1, 128, 128, 3)
     light = functools.partial(brighten, gamma=PARTY_GAMMA if party else GAMMA)
     pages = light(np.minimum(pages, 127), 127)
