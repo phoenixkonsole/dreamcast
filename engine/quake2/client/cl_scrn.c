@@ -538,8 +538,15 @@ void SCR_DrawConsole (void)
 
 	if (cls.state != ca_active || !cl.refresh_prepped)
 	{	// connected, but can't render
-		Con_DrawConsole (0.5);
-		re.DrawFill (0, viddef.height/2, viddef.width, viddef.height/2, 0);
+		int w, h;
+#ifdef KINGPIN
+		char *pic = "processing";
+#else
+		char *pic = "loading";
+#endif
+		re.DrawStretchPic (0, 0, viddef.width, viddef.height, "conback");
+		re.DrawGetPicSize (&w, &h, pic);
+		re.DrawPic ((viddef.width-w)/2, (viddef.height-h)/2, pic);
 		return;
 	}
 

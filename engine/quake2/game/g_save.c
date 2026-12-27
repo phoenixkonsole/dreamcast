@@ -578,29 +578,98 @@ WriteEdict
 All pointer variables (except function pointers) must be handled specially.
 ==============
 */
-void WriteEdict (FILE *f, edict_t *ent)
+/* A saved game has to fit on a memory card: first comes one variable of all entities, then the next one,
+ * because that packs best. Left out is what is found out again: by linkentity, and the way of the people */
+#define WORDS (sizeof(edict_t)/4)
+static byte	kind[WORDS];		/* 0: as it is, 1: left out, 2 + n: fields[n] */
+static void Kinds (void)
 {
 	field_t		*field;
-	edict_t		temp;
+	int			i, a = FOFS(area)/4, b = FOFS(svflags)/4;
 
-	// all of the ints, floats, and vectors stay as they are
-	temp = *ent;
+	memset (kind, 0, sizeof(kind));
+	for (i=a ; i<b ; i++)
+		kind[i] = 1;
+	for (i=FOFS(absmin)/4 ; i<FOFS(solid)/4 ; i++)
+		kind[i] = 1;
+#ifdef KINGPIN
+	for (i=FOFS(kp.path)/4 ; i<FOFS(kp.at)/4+1 ; i++)
+		kind[i] = 1;
+	kind[FOFS(kp.pathAt)/4] = 1;
+#endif
+	for (field=fields, i=0 ; field->name ; field++, i++)
+		if (!(field->flags & FFL_SPAWNTEMP) && field->type != F_INT && field->type != F_FLOAT && field->type != F_VECTOR
+			&& field->type != F_ANGLEHACK && field->type != F_IGNORE)
+			kind[field->ofs/4] = 2 + i;
+}
+static void WriteEdicts (FILE *f)
+{
+	static edict_t	temp;
+	int			w, i, n = 0;
+	int			out[256];
 
-	// change the pointers to lengths or indexes
-	for (field=fields ; field->name ; field++)
+	Kinds ();
+	for (w=0 ; w<WORDS ; w++)
 	{
-		WriteField1 (f, field, (byte *)&temp);
+		if (kind[w] == 1)
+			continue;
+		for (i=0 ; i<globals.num_edicts ; i++)
+		{
+			if (!g_edicts[i].inuse)
+				continue;
+			((int *)&temp)[w] = ((int *)&g_edicts[i])[w];
+			if (kind[w])
+				WriteField1 (f, &fields[kind[w]-2], (byte *)&temp);
+			out[n++] = ((int *)&temp)[w];
+			if (n == 256)
+			{
+				fwrite (out, sizeof(out), 1, f);
+				n = 0;
+			}
+		}
 	}
+	fwrite (out, 4, n, f);
+}
+static void ReadEdicts (FILE *f)
+{
+	int			w, i, n = 0, have = 0, left = 0;
+	int			in[256];
 
-	// write the block
-	fwrite (&temp, sizeof(temp), 1, f);
-
-	// now write any allocated data following the edict
-	for (field=fields ; field->name ; field++)
+	Kinds ();
+	for (w=0 ; w<WORDS ; w++)
+		if (kind[w] != 1)
+			for (i=0 ; i<globals.num_edicts ; i++)
+				left += g_edicts[i].inuse != 0;
+	for (w=0 ; w<WORDS ; w++)
 	{
+		if (kind[w] == 1)
+			continue;
+		for (i=0 ; i<globals.num_edicts ; i++)
+		{
+			if (!g_edicts[i].inuse)
+				continue;
+			if (n == have)
+			{
+				have = left < 256 ? left : 256;
+				left -= have;
+				n = 0;
+				if (fread (in, 4, have, f) != have)
+				{
+					fclose (f);
+					gi.error ("ReadLevel: the saved game ends too early");
+				}
+			}
+			((int *)&g_edicts[i])[w] = in[n++];
+		}
+	}
+}
+/* the texts of all come after the last one */
+static void WriteTexts (FILE *f, edict_t *ent)
+{
+	field_t		*field;
+
+	for (field=fields ; field->name ; field++)
 		WriteField2 (f, field, (byte *)ent);
-	}
-
 }
 
 /*
@@ -642,16 +711,12 @@ ReadEdict
 All pointer variables (except function pointers) must be handled specially.
 ==============
 */
-void ReadEdict (FILE *f, edict_t *ent)
+static void ReadTexts (FILE *f, edict_t *ent)
 {
 	field_t		*field;
 
-	fread (ent, sizeof(*ent), 1, f);
-
 	for (field=fields ; field->name ; field++)
-	{
 		ReadField (f, field, (byte *)ent);
-	}
 }
 
 /*
@@ -708,10 +773,13 @@ void WriteLevel (char *filename)
 		if (!ent->inuse)
 			continue;
 		fwrite (&i, sizeof(i), 1, f);
-		WriteEdict (f, ent);
 	}
 	i = -1;
 	fwrite (&i, sizeof(i), 1, f);
+	WriteEdicts (f);
+	for (i=0 ; i<globals.num_edicts ; i++)
+		if (g_edicts[i].inuse)
+			WriteTexts (f, &g_edicts[i]);
 
 	fclose (f);
 }
@@ -792,8 +860,15 @@ void ReadLevel (char *filename)
 		if (entnum >= globals.num_edicts)
 			globals.num_edicts = entnum+1;
 
-		ent = &g_edicts[entnum];
-		ReadEdict (f, ent);
+		g_edicts[entnum].inuse = true;
+	}
+	ReadEdicts (f);
+	for (i=0 ; i<globals.num_edicts ; i++)
+	{
+		ent = &g_edicts[i];
+		if (!ent->inuse)
+			continue;
+		ReadTexts (f, ent);
 
 		// let the server rebuild world links for this ent
 		memset (&ent->area, 0, sizeof(ent->area));

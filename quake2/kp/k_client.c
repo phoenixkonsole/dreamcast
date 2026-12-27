@@ -335,6 +335,7 @@ static void End_f (void)
 static void Title_f (void)
 {
 	end = "logo";
+	SCR_EndLoadingPlaque ();
 	M_PushMenu (EndDraw, EndKey);
 }
 void KC_Init (void) { Cmd_AddCommand ("kp_end", End_f); Cmd_AddCommand ("kp_title", Title_f); }

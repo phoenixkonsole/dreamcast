@@ -244,6 +244,10 @@ static byte *Join( int slot, int *size )
 	for ( i = 0, p = o + 16 ; i < FILES ; i++ )
 		if ( files[i].p && !strncmp( files[i].name, part, strlen( part ) ) )
 		{
+#ifndef __DREAMCAST__
+			if ( getenv( "RT_SAVESIZES" ) )
+				printf( "[Q2]   %s: %d of %d\n", files[i].name, files[i].p->size, files[i].p->raw );
+#endif
 			memcpy( p, files[i].name, 48 );
 			memcpy( p + 48, &files[i].p->size, 4 );
 			memcpy( p + 52, &files[i].p->raw, 4 );

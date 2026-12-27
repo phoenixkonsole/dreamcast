@@ -11,7 +11,7 @@
 #define TOP ( 1u << 24 )
 typedef uint16_t prob_t;
 typedef struct {
-	prob_t match[3], rep[3], literal[8][256], length[256], slot[16], low[16];
+	prob_t match[3], rep[3], literal[32][256], length[256], slot[16], low[16];
 } model_t;
 typedef struct {
 	model_t m;
@@ -157,7 +157,7 @@ static void packChunk( pack_t *p ) {
 			n = best;
 		} else {
 			putBit( p, &p->m.match[p->state], 0 );
-			putTree( p, p->m.literal[p->last >> 5], 8, *d );
+			putTree( p, p->m.literal[( pos & 3 ) << 3 | p->last >> 5], 8, *d );    // most of it are numbers of 4 bytes
 			p->state = 0;
 			n = 1;
 		}
@@ -266,7 +266,7 @@ static void unpackRead( unpack_t *u, uint8_t *out, int n ) {
 	while ( n > 0 ) {
 		if ( !u->left ) {
 			if ( !getBit( u, &u->m.match[u->state] ) ) {
-				u->last = getTree( u, u->m.literal[u->last >> 5], 8 );
+				u->last = getTree( u, u->m.literal[( u->at & 3 ) << 3 | u->last >> 5], 8 );
 				u->ring[u->at++ & ( WINDOW - 1 )] = u->last;
 				u->state = 0;
 				if ( out ) {

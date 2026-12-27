@@ -405,6 +405,8 @@ void M_Main_Draw (void)
 	y = (viddef.height - h) / 2;
 	re.DrawPic (x, y, "main");
 	re.DrawPic (x + lines[m_main_cursor].x / 2, y + lines[m_main_cursor].y / 2, va("%s%d", lines[m_main_cursor].name, 2 + (cls.realtime / 300 & 1)));
+	M_DrawCharacter (viddef.width / 2 - 70, y + lines[m_main_cursor].y / 2 + 2, '>');
+	M_DrawCharacter (viddef.width / 2 + 58, y + lines[m_main_cursor].y / 2 + 2, '<');
 }
 #else
 
