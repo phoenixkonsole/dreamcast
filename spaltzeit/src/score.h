@@ -7,6 +7,7 @@
 #include "city.h"
 #include "war.h"
 #include "impact.h"
+#include "neon.h"
 
 namespace score {
 // null heißt Stille
@@ -24,6 +25,9 @@ inline const char *track(const Game &g) {
         case Game::DOOMSDAY:                                // nach dem Blitz ist es still, bis die Bodenwelle da ist
             if (g.fate == last::IMPACT) return g.stageTime < last::STRIKE - .3f ? "omen.snm" : g.stageTime < last::QUAKE ? nullptr : "einschlag.snm";
             return g.fate <= last::HERDS || g.fate == last::WEAPON ? "omen.snm" : g.fate >= last::CARGO && g.fate <= last::ENGINES ? "schiff.snm" : g.fate == last::DONE ? nullptr : "fremde.snm";
+        case Game::NEON:                                    // beim Umsturz bricht die Musik ab, auf dem Dach ist es erst still
+            if (g.era <= neon::SUPPER) return g.stageTime > neon::WAR_AT - 3 && g.era == neon::SUPPER ? nullptr : "regen.snm";
+            return g.era == neon::RIDE || g.era == neon::SUMMIT ? "jagd.snm" : g.era == neon::FALLOUT ? g.stageTime < 4 ? nullptr : "asche.snm" : g.era == neon::DONE ? nullptr : "aufstand.snm";
         default: return nullptr;
     }
 }

@@ -147,8 +147,23 @@ Testspieler braucht fünf bis sieben Minuten.
 
 Der Testspieler braucht knapp fünf Minuten.
 
+## Kapitel 8: Neonregen
+
+1. 9. November 2187, es regnet seit elf Jahren. Zu Fuß durch Hof, Lampiongasse und
+   Markt zur Nudelbar, zwischen über hundert Passanten und ihren Maschinen
+2. Beim Essen erklärt Mira, wer die Stadt lenkt. Dann geht das Licht aus, und
+   alle Augen werden rot: der vierte Weltkrieg beginnt
+3. Mit dem Schienengewehr über den Markt und durch die Gassen zur Allee
+4. An der Barrikade der Garde: 150 Maschinen im Marsch, dahinter noch mehr
+5. Der Läufer auf vier Beinen: sein Auge ist nur offen, solange es glüht
+6. Flug über die brennende Stadt, aus der offenen Tür gegen Drohnen
+7. Auf VESTAs Dach die drei Relais zerstören
+8. Es war zu spät: Aus jedem Dach steigen Raketen. In den Spalt, bevor die erste einschlägt
+
+Der Testspieler braucht fünf Minuten.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 7.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 8.
 
 ## Steuerung
 
@@ -209,7 +224,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
-| `tools/make_music.py`, `adpcm.cpp` | Die 18 Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
+| `tools/make_music.py`, `adpcm.cpp` | Die Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
 | `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
@@ -221,12 +236,14 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_war.py`, `make_crowd.py` | Karte, Bauten und Uniformen von Kapitel 5; Bilder des fernen Fußvolks |
 | `tools/make_shore.py` | Karte, Boote, Bunker, Graben, Uniformen und Töne von Kapitel 6; liest `src/shore.h` |
 | `tools/make_impact.py` | Karte, Mutterschiff, Räume, Käfige, Farben der Figuren und Töne von Kapitel 7; liest `src/impact.h` |
+| `tools/make_neon.py` | Stadt, Reklame, Licht, Regen, Texturen und Töne von Kapitel 8; liest `src/neon.h` |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
 | `src/war.*`, `src/field.inc` | Kapitel 5: Orte, Texte, Ablauf, Kompanien, Muskete, Geschütz, Dragoner; Zeichnen |
 | `src/shore.*`, `src/strand.inc` | Kapitel 6: Orte, Texte, Ablauf, Boote, MG-Nester, Landung, Gegenangriff; Zeichnen |
 | `src/impact.*`, `src/impact.inc` | Kapitel 7: Orte, Texte, Ablauf, das kleine Volk, Plasma, Zeitplan des Einschlags; Zeichnen |
+| `src/neon.*`, `src/neon.inc` | Kapitel 8: Orte, Texte, Ablauf, Passanten, Maschinen, Läufer, Drohnen; Zeichnen mit Spiegelungen auf nassem Boden |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |

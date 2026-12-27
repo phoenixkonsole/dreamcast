@@ -6,7 +6,7 @@
 using namespace city;
 
 namespace city {
-Plan plan;
+Plan plan, plans[2];
 
 bool Plan::load(const uint8_t *d, size_t size) {
     int h[8];
@@ -118,12 +118,13 @@ Vec foot(int k) { return {STAIR[k].x - (STAIR[k].x < GATE.x ? 1 : -1) * .9f, STA
 
 bool Game::sight(Vec a, Vec b) const {
     if (fabsf(a.z - b.z) > 2.2f) return false;
-    if (upstairs(a) && upstairs(b)) return true;
+    if (act != NEON && upstairs(a) && upstairs(b)) return true;
     return clearWay(a, b);
 }
 
 // Nächster Punkt auf dem Weg von `from` nach `to`; über die Treppen, wenn die Höhe wechselt
 Vec Game::steer(Vec from, Vec to, bool toPlayer_) const {
+    if (act == NEON) return flat(from, to) < 14 && clearWay(from, to) ? to : ::follow(toPlayer_ ? toPlayer[current] : toGoal, from);
     const bool high = upstairs(from), up = upstairs(to) || (to.z > 6 && to.y < 103);
     for (int k = 0; k < 2; ++k) if (onStair(from, k)) return up ? landing(k) : foot(k);
     if (high && up) return {to.x, clamp(to.y, 97.2f, 99), LEVEL};
@@ -142,6 +143,28 @@ Vec Game::steer(Vec from, Vec to, bool toPlayer_) const {
     const Field &f = toPlayer_ ? toPlayer[current] : toGoal;
     return ::follow(f, from);
 }
+
+// Wegfelder nachführen: das Ziel, wenn es wechselt, der Spieler immer wieder
+void Game::pathfind() {
+    static bool growing;
+    Field &next = toPlayer[current ^ 1];
+    if (toPlayer[current].from < 0 || next.from < 0) growing = false;
+    if (!growing) {
+        const Vec goal = target();
+        if (toGoal.from != nearOpen(goal)) { sow(toGoal, goal); grow(toGoal, SIDE * SIDE); }
+        else if (toPlayer[current].from != nearOpen(me.pos)) { sow(next, me.pos); growing = true; }
+    } else if (grow(next, 1500)) { growing = false; current ^= 1; }
+}
+
+void Game::plotFields() {
+    sow(toPlayer[0], me.pos); grow(toPlayer[0], SIDE * SIDE);
+    toPlayer[1].from = -1;
+    current = 0;
+    toGoal.from = -1;
+}
+
+int Game::stepsAway(Vec p) const { return toPlayer[current].d[nearOpen(p)]; }
+bool Game::walkable(Vec p) const { return openAt(p); }
 
 Vec Game::route() const { return steer(me.pos, target(), false); }
 
@@ -209,10 +232,7 @@ void Game::beginCity(Stage s) {
     me.pos = grounded(at);
     me.yaw = s == ARRIVE || s >= STREET ? PI / 2 : s == ALARM ? 0 : -PI / 2;
     for (int k = 0; k < 2; ++k) { sow(toStair[k], foot(k)); grow(toStair[k], SIDE * SIDE); }
-    sow(toPlayer[0], me.pos); grow(toPlayer[0], SIDE * SIDE);
-    toPlayer[1].from = -1;
-    current = 0;
-    toGoal.from = -1;
+    plotFields();
     Soldier &w = squad[WHITLOCK];
     w.active = true;
     w.kind = Soldier::AXE;
@@ -514,15 +534,7 @@ void Game::stepCity(const Input &in, float dt) {
     world.doors = door;
     world.doorCount = doors;
 
-    // Wegfelder nachführen
-    static bool growing;
-    Field &next = toPlayer[current ^ 1];
-    if (toPlayer[current].from < 0 || next.from < 0) growing = false;
-    if (!growing) {
-        const Vec goal = target();
-        if (toGoal.from != nearOpen(goal)) { sow(toGoal, goal); grow(toGoal, SIDE * SIDE); }
-        else if (toPlayer[current].from != nearOpen(me.pos)) { sow(next, me.pos); growing = true; }
-    } else if (grow(next, 1500)) { growing = false; current ^= 1; }
+    pathfind();
 
     const Vec before = me.pos;
     const bool held = town == MERLIN && !freed && stageTime < 9;
