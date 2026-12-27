@@ -44,6 +44,7 @@ extern TcSetup tc_setup;
 extern char tc_msg[64], tc_bigmsg[64];
 
 int tc_race_start(void);                /* 0: ready to run */
+extern void (*tc_loaded)(float);        /* called while tc_race_start works: 0 .. 1 */
 void tc_race_step(float dt);            /* moves the race on by that much time */
 void tc_race_end(void);
 extern double tc_step;                  /* length of one step of the simulation */

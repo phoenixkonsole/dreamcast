@@ -172,13 +172,17 @@ static int8_t line_[64][2];
 
 /* ---------------------------------------------------------------- loading */
 static const char *what_loads = "";
+static float how_far;
 static void draw_loading(void) {
     picture(&menupic, 0, 0, 640, 640, 0xffa0a0a0);
     box(0, 380, 640, 480, 0x00000000, 0xf0000000);
     text(32, 408, .9f, WHITE, "%s", what_loads);
     text(32, 444, .5f, PALE, "%s", T("wird geladen", "is loading"));
+    box(32, 468, 608, 472, 0x60ffffff, 0x60ffffff);
+    if (how_far > 0) box(32, 468, 32 + 576 * how_far, 472, 0xffc02820, 0xffc02820);
 }
 static void show(void (*what)(void)) { for (int i = 0; i < 3; i++) { pvr_wait_ready(); rd_frame(NULL, 0, 0, what); snd_poll(); } pvr_wait_ready(); }
+static void loaded(float f) { how_far = f; pvr_wait_ready(); rd_frame(NULL, 0, 0, draw_loading); snd_poll(); }
 static void load_picture(Pic *p, const char *name) { uint8_t *f = (uint8_t *)file_load(name, NULL); if (f) rd_picture(p, f); free(f); }
 static int load_model(int car, uint32_t which) {
     char b[16];
@@ -238,7 +242,9 @@ static int race_begin(void) {
     snd_music(0);
     snd_race(NULL, 0, NULL, NULL);
     drop_models();
+    how_far = 0;
     show(draw_loading);
+    tc_loaded = loaded;
     memset(&tc_setup, 0, sizeof tc_setup);
     memset(tc_pads, 0, sizeof tc_pads);
     strcpy(tc_setup.category, here->category);
@@ -766,6 +772,7 @@ static void race_step(float dt) {
 #endif
 
 static void *game(void *) {
+    setvbuf(stdout, NULL, _IOLBF, 256);
     size_t n;
     uint8_t *b;
     vid_set_mode(vid_check_cable() == CT_VGA ? DM_640x480_VGA : DM_640x480_NTSC_IL, PM_RGB565);

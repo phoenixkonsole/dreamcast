@@ -42,6 +42,7 @@ int main(int n, char **a) {
     for (int i = 0; i < 4; i++) { snprintf(tc_setup.car[i], 32, "car%d-trb1", i + 1); snprintf(tc_setup.name[i], 32, "Player %d", i + 1); }
     for (int i = 0; i < tc_setup.rivals; i++) { strcpy(tc_setup.rival[i].module, rob[i % 4]); tc_setup.rival[i].index = 3 + i; }
     tc_os_init();
+    for (int race = n > 8 ? atoi(a[8]) : 1; race--; ) {              /* one after the other: what stays behind? */
     double t = now();
     int r = tc_race_start();
     printf("start %d in %.2f s\n", r, now() - t);
@@ -57,5 +58,6 @@ int main(int n, char **a) {
     printf("%.2f s for %d steps\n", now() - t, tc_steps);
     for (int i = 0; i < s->_ncars; i++) printf("%d %s best %.2f\n", i + 1, s->cars[i]->_name, s->cars[i]->_bestLapTime);
     tc_race_end();
+    }
     return 0;
 }

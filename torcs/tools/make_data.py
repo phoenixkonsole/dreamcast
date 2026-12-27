@@ -17,14 +17,15 @@ from PIL import Image  # noqa: E402
 
 from tdata import base, cars, texts, world  # noqa: E402
 
+# only what is under the Free Art License as a whole: brondehach comes from another game, the model of acura-nsx-sz has no licence
 TRACKS = {
     "road": ("g-track-1", "g-track-2", "g-track-3", "e-track-1", "e-track-2", "e-track-3", "e-track-4", "e-track-6", "alpine-1", "alpine-2",
-             "aalborg", "brondehach", "eroad", "forza", "ole-road-1", "ruudskogen", "spring", "street-1", "wheel-1", "wheel-2"),
+             "aalborg", "eroad", "forza", "ole-road-1", "ruudskogen", "spring", "street-1", "wheel-1", "wheel-2"),
     "oval": ("a-speedway", "b-speedway", "c-speedway", "d-speedway", "e-speedway", "e-track-5", "f-speedway", "g-speedway", "michigan"),
     "dirt": ("dirt-1", "dirt-2", "dirt-3", "dirt-4", "dirt-5", "dirt-6", "mixed-1", "mixed-2"),
 }
 CARS = ("car1-trb1", "car2-trb1", "car3-trb1", "car4-trb1", "car5-trb1", "car6-trb1", "car7-trb1", "car8-trb1", "car1-trb3",
-        "car1-stock1", "car1-stock2", "car1-ow1", "acura-nsx-sz", "baja-bug")
+        "car1-stock1", "car1-stock2", "car1-ow1", "baja-bug")
 ROBOTS = ("bt", "olethros", "berniw", "inferno")
 
 

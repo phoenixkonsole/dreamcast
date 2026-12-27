@@ -143,7 +143,7 @@ void Trajectory::Optimise(SegmentList track, int max_iter, float alpha, const ch
                     float dnorm = sqrt(dnorm2);
                     float dxdynorm = d.x * d.y / dnorm;
 #ifdef EXP_COST
-                    float tmp = exp(a_cur.x*a_cur.x + a_cur.y*a_cur.y);
+                    float tmp = expf(a_cur.x*a_cur.x + a_cur.y*a_cur.y);
                     dCdw += tmp * a_cur.x * lr.x * (dnorm + d.x/dnorm + dxdynorm);
                     dCdw += tmp *a_cur.y * lr.y * (dnorm + d.y/dnorm + dxdynorm);
 #else
@@ -158,7 +158,7 @@ void Trajectory::Optimise(SegmentList track, int max_iter, float alpha, const ch
                     float dnorm = sqrt(dnorm2);
                     float dxdynorm = d.x * d.y / dnorm;
 #ifdef EXP_COST
-                    float tmp = exp(a_cur.x*a_cur.x + a_cur.y*a_cur.y);
+                    float tmp = expf(a_cur.x*a_cur.x + a_cur.y*a_cur.y);
                     dCdw += tmp * a_cur.x * lr.x * (dnorm + d.x/dnorm + dxdynorm);
                     dCdw += tmp *a_cur.y * lr.y * (dnorm + d.y/dnorm + dxdynorm);
 #else
@@ -176,7 +176,7 @@ void Trajectory::Optimise(SegmentList track, int max_iter, float alpha, const ch
                     float dnorm = sqrt(dnorm2);
                     float dxdynorm = d.x * d.y / dnorm;
 #ifdef EXP_COST
-                    float tmp = exp(a_nxt.x*a_nxt.x + a_nxt.y*a_nxt.y);
+                    float tmp = expf(a_nxt.x*a_nxt.x + a_nxt.y*a_nxt.y);
                     dCdw -= tmp * a_nxt.x * lr.x * (dnorm + d.x/dnorm + dxdynorm);
                     dCdw -= tmp * a_nxt.y * lr.y * (dnorm + d.y/dnorm + dxdynorm);
 #else
@@ -194,7 +194,7 @@ void Trajectory::Optimise(SegmentList track, int max_iter, float alpha, const ch
                     float dnorm = sqrt(dnorm2);
                     float dxdynorm = d.x * d.y / dnorm;
 #ifdef EXP_COST
-                    float tmp = exp(a_prv.x*a_prv.x + a_prv.y*a_prv.y);
+                    float tmp = expf(a_prv.x*a_prv.x + a_prv.y*a_prv.y);
                     dCdw -= tmp*a_prv.x * lr.x * (dnorm + d.x/dnorm + dxdynorm);
                     dCdw -= tmp*a_prv.y * lr.y * (dnorm + d.y/dnorm + dxdynorm);
 #else
@@ -204,7 +204,7 @@ void Trajectory::Optimise(SegmentList track, int max_iter, float alpha, const ch
                 }
             }
             float K = 10.0;
-            float penalty = 0.0;//K*(0.5f - w[i])*(exp(fabs(0.5-w[i]))-1);
+            float penalty = 0.0;//K*(0.5f - w[i])*(expf(fabs(0.5-w[i]))-1);
             if (1) {
                 float b = 0.1f;
                 if (w[i] < b) {

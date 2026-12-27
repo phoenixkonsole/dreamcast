@@ -9,6 +9,7 @@
 
 TcPad tc_pads[TC_MAXHUMAN];
 TcSetup tc_setup;
+void (*tc_loaded)(float);
 char tc_msg[64], tc_bigmsg[64];
 double tc_step = RCM_MAX_DT_SIMU;
 int tc_steps;
@@ -80,10 +81,12 @@ int tc_race_start(void) {
     snprintf(path, sizeof path, "tracks/%s/%s/%s.xml", t->category, t->track, t->track);
     ReInfo->track = ReInfo->_reTrackItf.trkBuild(path);
     if (!ReInfo->track) return -2;
+    if (tc_loaded) tc_loaded(.1f);
     if (ReInitCars()) return -3;
     if (ReInfo->s->_ncars != n) printf("TC only %d of %d cars\n", ReInfo->s->_ncars, n);
     ReInfo->_reCarInfo = (tReCarInfo *)calloc(s->_ncars, sizeof(tReCarInfo));
     for (int i = 0; i < s->_ncars; i++) {
+        if (tc_loaded) tc_loaded(.6f + .4f * i / s->_ncars);
         ReInfo->_reCarInfo[i].prevTrkPos = s->cars[i]->_trkPos;
         s->cars[i]->robot->rbNewRace(s->cars[i]->robot->index, s->cars[i], s);
     }

@@ -26,6 +26,9 @@
 
 /* Race initialization routines */
 
+#ifdef DC_PORT
+extern void (*tc_loaded)(float);
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <tgfclient.h>
@@ -662,6 +665,9 @@ ReInitCars(void)
 						}
 						carhdle = GfParmMergeHandles(cathdle, carhdle,
 										GFPARM_MMODE_SRC | GFPARM_MMODE_DST | GFPARM_MMODE_RELSRC | GFPARM_MMODE_RELDST);
+#ifdef DC_PORT
+										if (tc_loaded) tc_loaded(.1f + .5f * i / nCars);
+#endif
 										curRobot->rbNewTrack(robotIdx, ReInfo->track, carhdle, &handle, ReInfo->s);
 						if (handle != NULL) {
 							if (GfParmCheckHandle(carhdle, handle)) {

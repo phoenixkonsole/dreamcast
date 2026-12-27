@@ -312,6 +312,10 @@ int GfCreateDir(char *path)
 		return GF_DIR_CREATION_FAILED;
 	}
 
+#ifdef DC_PORT
+	return GF_DIR_CREATION_FAILED;	/* a disc; below it would call itself for ever, as "drivers" cannot be made */
+#endif
+
 	const int BUFSIZE = 1024;
 	char buf[BUFSIZE];
 	strncpy(buf, path, BUFSIZE);

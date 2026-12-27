@@ -20,7 +20,7 @@ DEFS  := $(PASSES) -DDC_PORT=1 -DHAVE_STRNDUP=1 -DDLLEXT='"so"' -DUSE_POLYTOPES=
 FLAGS  = $(DEFS) $(INC) -w -MMD -MP -fno-strict-aliasing -fsigned-char -fcommon
 CXXF  := -std=gnu++14 -fno-exceptions -fno-rtti
 
-.PHONY: all dc host clean data
+.PHONY: all dc host clean data disc creator
 .SECONDARY:
 all: dc
 
@@ -85,6 +85,24 @@ tour%: $(OUT)/dc/torcs-tour%.elf ;
 $(OUT)/dc/torcs-tour%.elf: $(dc_OBJ) sys/dc_tour.h
 	kos-c++ -c $(dc_OPT) $(FLAGS) $(CXXF) -DTC_TOUR=$* $(PROF:1=-DTC_PROF) sys/dc_main.cpp -o $(OUT)/dc/tour$*.o
 	kos-c++ -Wl,--gc-sections -o $@ $(OUT)/dc/tour$*.o $(filter-out %/dc_main.o,$(dc_OBJ)) -lm
+
+# TORCS := folder of torcs-1.3.7 with its data; takes ten minutes. BASE=--base only the tables, texts, letters and sounds
+DATA := $(OUT)/data
+data: host
+	python3 tools/make_data.py $(TORCS) $(DATA) $(BASE)
+disc: dc
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/torcs.elf $(OUT)/1ST_READ.BIN
+	python3 tools/make_disc.py $(OUT)/1ST_READ.BIN $(CREATOR) $(OUT)/disc
+
+# what the image creator ships. The data stay as they are when DATA is empty.
+CREATOR := ../tools/gdicreator/resources/torcs
+creator: dc
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/torcs.elf $(CREATOR)/1ST_READ.BIN
+	if ls $(DATA)/*.BIN >/dev/null 2>&1; then cp $(DATA)/*.BIN $(CREATOR)/; fi
+	cp CREDITS.md $(CREATOR)/CREDITS.TXT
+	$(KOS_BASE)/utils/makeip/makeip -f -g "TORCS" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*
 
 clean:
 	rm -rf $(OUT)
