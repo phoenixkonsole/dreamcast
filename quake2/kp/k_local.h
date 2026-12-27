@@ -31,6 +31,7 @@ void K_Act (edict_t *self, int act);
 void K_Angry (edict_t *self, edict_t *enemy, qboolean friends);
 qboolean K_Hostile (edict_t *self, edict_t *other);
 void K_Noise (edict_t *who, float radius);
+void K_TalkForget (void);
 void K_Frame (void);                /* once per picture of the server */
 void K_CastUse (edict_t *self, edict_t *other, edict_t *activator);
 void K_GangSave (edict_t *player);

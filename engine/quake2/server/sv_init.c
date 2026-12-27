@@ -175,6 +175,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 		Cvar_Set ("paused", "0");
 
 	Com_Printf ("------- Server Initialization -------\n");
+	CL_LevelEnds ();
 
 	Com_DPrintf ("SpawnServer: %s\n",server);
 	if (sv.demofile)

@@ -119,6 +119,23 @@ qboolean K_Command (edict_t *e, const char *cmd)
 		gi.linkentity (e);
 		return true;
 	}
+	if (!strcmp (cmd, "into"))
+	{	/* into a trigger, by its target or its kind */
+		edict_t *t = G_Find (NULL, FOFS(target), gi.argv (1));
+		if (!t)
+			t = G_Find (NULL, FOFS(classname), gi.argv (1));
+		if (t)
+		{
+			for (i=0 ; i<3 ; i++)
+				e->s.origin[i] = (t->absmin[i] + t->absmax[i]) / 2;
+			e->s.origin[2] = t->absmin[2] + 34;
+			VectorClear (e->velocity);
+			gi.linkentity (e);
+		}
+		else
+			gi.dprintf ("no %s\n", gi.argv (1));
+		return true;
+	}
 	if (!strcmp (cmd, "cash"))
 	{
 		e->client->pers.kp.cash += atoi (gi.argv (1));

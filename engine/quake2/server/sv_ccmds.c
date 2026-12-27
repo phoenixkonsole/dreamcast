@@ -553,6 +553,14 @@ void SV_Savegame_f (void)
 		return;
 	}
 
+#ifdef KINGPIN
+	if (svs.clients[0].edict->client->ps.pmove.pm_type == PM_FREEZE)
+	{
+		Com_Printf ("\nCan't save now\n");
+		return;
+	}
+#endif
+
 	dir = Cmd_Argv(1);
 	if (strstr (dir, "..") || strstr (dir, "/") || strstr (dir, "\\") )
 	{

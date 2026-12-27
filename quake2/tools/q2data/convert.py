@@ -98,7 +98,7 @@ def convert(job):
         if ext == ".md2":
             return [(name, models.md2(data))], [], warn
         if ext == ".mdx":
-            return [(name, models.mdx(data, name)), (base + ".anm", models.movements(data))], [], warn
+            return [(name, models.mdx(data, name, more)), (base + ".anm", models.movements(data))], [], warn
         if ext == ".nav":
             return [(name, models.nav(data))], [], warn
         if ext == ".wav":
@@ -160,11 +160,15 @@ def _convert(source, target, pool, progress, line, change):
     # a TGA wins over a PCX or WAL of the same name
     names = [n for n in names if not (n.endswith((".pcx", ".wal")) and n[:-4] + ".tga" in have)]
     sizes = {}
+    near = {}               # pictures by the last part of their name, for models that name a place that is not there
+    for n in names:
+        if n.startswith("models/") and n.endswith((".tga", ".pcx")):
+            near.setdefault(n.rsplit("/", 1)[1][:-4], []).append(n)
 
     def jobs():
         for n in names:
             data = source.read(n)
-            more = palette
+            more = near if n.endswith(".mdx") else palette
             if n.endswith(".bsp"):
                 more = {}
                 for t in levels.names(data):

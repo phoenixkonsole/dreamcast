@@ -25,7 +25,7 @@ static void Play (edict_t *e, const char *name, int state)
 	c->kp_state = state;
 	c->kp_first = m ? m->first : 0;
 	c->kp_last = m ? m->last : 0;
-	c->ps.gunframe = state == S_UP ? c->kp_last : c->kp_first;
+	c->ps.gunframe = c->kp_first;
 }
 void K_WeaponUp (edict_t *e)       /* at the end of ChangeWeapon() */
 {
@@ -38,7 +38,7 @@ void K_WeaponUp (edict_t *e)       /* at the end of ChangeWeapon() */
 		e->client->kp_state = S_READY;
 		return;
 	}
-	Play (e, Kind (e) == W_SILENCED ? "s_putaway" : "putaway", S_UP);
+	Play (e, Kind (e) == W_SILENCED ? "attach" : "active", S_UP);
 }
 static int MaxClip (edict_t *e) { return PERS(e)->mods & M_RELOAD ? 20 : 10; }
 static qboolean Hold (edict_t *e, vec3_t start, vec3_t f)
@@ -282,7 +282,7 @@ void K_WeaponThink (edict_t *e)
 	switch (c->kp_state)
 	{
 	case S_UP:
-		if (--c->ps.gunframe <= c->kp_first)
+		if (++c->ps.gunframe >= c->kp_last)
 			c->kp_state = S_READY;
 		else
 			return;
@@ -378,10 +378,10 @@ void K_WeaponThink (edict_t *e)
 	}
 	moving = e->groundentity && fabs (e->velocity[0]) + fabs (e->velocity[1]) > 60;
 	{
-		const move_t *m = K_Move (K_Moves (c->pers.weapon->view_model), moving || kind == W_SILENCED ? kind == W_SILENCED ? "s_walk" : "walk" : "active");
+		const move_t *m = K_Move (K_Moves (c->pers.weapon->view_model), kind == W_SILENCED ? "s_walk" : "walk");
 		if (!m)
 			return;
-		if (kind == W_SILENCED && !moving)
+		if (!moving)
 			c->ps.gunframe = m->first;
 		else if (c->ps.gunframe < m->first || c->ps.gunframe >= m->last)
 			c->ps.gunframe = m->first;

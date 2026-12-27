@@ -414,7 +414,7 @@ static void Model_Parts (model_t *m)
 		return;
 	}
 	for (i=0 ; i<sizeof(of)/sizeof(of[0]) ; i++)
-		if (strstr (path, of[i][0]))
+		if (strlen (path) > strlen (of[i][0]) && !strcmp (path + strlen (path) - strlen (of[i][0]), of[i][0]))
 		{
 			for (k=0 ; k<PARTS && of[i][k+1] ; k++)
 			{
@@ -1053,6 +1053,14 @@ static void Mesh_Light (const entity_t *e, float *l)
 	}
 	if ((e->flags & RF_MINLIGHT) && l[0] <= 0.1f && l[1] <= 0.1f && l[2] <= 0.1f)
 		l[0] = l[1] = l[2] = 0.1f;
+#ifdef KINGPIN
+	if (e->flags & RF_MINLIGHT && l[0] < 0.18f && l[1] < 0.18f && l[2] < 0.18f)
+		for (i=0 ; i<3 ; i++)
+			l[i] = 0.14f + l[i] * 0.4f;
+	if (e->flags & RF_WEAPONMODEL && l[0] < 0.25f && l[1] < 0.25f && l[2] < 0.25f)
+		for (i=0 ; i<3 ; i++)
+			l[i] = 0.25f + l[i] * 0.3f;      /* the levels are darker than those of Quake II */
+#endif
 	if (e->flags & RF_GLOW)
 		for (i=0 ; i<3 ; i++)
 		{

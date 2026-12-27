@@ -67,6 +67,26 @@ static void M_Banner( char *name )
 {
 	int w, h;
 
+#ifdef KINGPIN
+	static const char *text[][2] = { { "m_banner_load_game", "Load game" }, { "m_banner_save_game", "Save game" } };
+	int i;
+	if (!Com_ServerState ())
+		re.DrawStretchPic (0, 0, viddef.width, viddef.height, "backround");
+	if (!strcmp (name, "m_banner_game"))
+		name = "m_game2";
+	else if (!strcmp (name, "m_banner_options"))
+		name = "m_option2";
+	for (i=0 ; i<2 ; i++)
+		if (!strcmp (name, text[i][0]))
+		{
+			Menu_DrawString (viddef.width / 2 - 36, viddef.height / 2 - 84, text[i][1]);
+			return;
+		}
+	re.DrawGetPicSize (&w, &h, name);
+	re.DrawPic (viddef.width / 2 - w / 2, viddef.height / 2 - 84, name);
+	return;
+#endif
+
 	re.DrawGetPicSize (&w, &h, name );
 	re.DrawPic( viddef.width / 2 - w / 2, viddef.height / 2 - 110, name );
 }
@@ -372,6 +392,22 @@ MAIN MENU
 */
 #define	MAIN_ITEMS	3
 
+#ifdef KINGPIN
+/* the picture has all the lines; two of them are not for the Dreamcast */
+void M_Main_Draw (void)
+{
+	static const struct { char *name; int x, y; } lines[] = { { "m_game", 110, 66 }, { "m_option", 55, 154 }, { "m_exit", 97, 237 } };
+	int w, h, x, y;
+	if (!Com_ServerState ())
+		re.DrawStretchPic (0, 0, viddef.width, viddef.height, "backround");
+	re.DrawGetPicSize (&w, &h, "main");
+	x = (viddef.width - w) / 2;
+	y = (viddef.height - h) / 2;
+	re.DrawPic (x, y, "main");
+	re.DrawPic (x + lines[m_main_cursor].x / 2, y + lines[m_main_cursor].y / 2, va("%s%d", lines[m_main_cursor].name, 2 + (cls.realtime / 300 & 1)));
+}
+#else
+
 
 void M_Main_Draw (void)
 {
@@ -418,6 +454,7 @@ void M_Main_Draw (void)
 
 	re.DrawPic( xoffset - 30 - w, ystart + h + 5, "m_main_logo" );
 }
+#endif
 
 
 const char *M_Main_Key (int key)
@@ -892,8 +929,10 @@ void Game_MenuInit( void )
 	Menu_AddItem( &s_game_menu, ( void * ) &s_blankline );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_load_game_action );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_save_game_action );
+#ifndef KINGPIN
 	Menu_AddItem( &s_game_menu, ( void * ) &s_blankline );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_credits_action );
+#endif
 
 	Menu_Center( &s_game_menu );
 }
@@ -1113,6 +1152,7 @@ const char *M_Quit_Key (int key)
 		M_PopMenu ();
 		break;
 
+	case K_ENTER:
 	case 'Y':
 	case 'y':
 		cls.key_dest = key_console;
@@ -1134,6 +1174,7 @@ void M_Quit_Draw (void)
 
 	re.DrawGetPicSize (&w, &h, "quit");
 	re.DrawPic ( (viddef.width-w)/2, (viddef.height-h)/2, "quit");
+	Menu_DrawString (viddef.width / 2 - 56, (viddef.height + h) / 2 + 8, "A: yes   B: no");
 }
 
 

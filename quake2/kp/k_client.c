@@ -313,7 +313,12 @@ void KC_Frame (void)
 }
 
 /* ---- the end */
-static void EndDraw (void) { re.DrawStretchPic (0, 0, viddef.width, viddef.height, "end"); }
+static char *end;
+static void EndDraw (void)
+{
+	re.DrawFill (0, 0, viddef.width, viddef.height, 0);
+	re.DrawStretchPic (end[0] == 'l' ? 40 : 0, 0, end[0] == 'l' ? viddef.width - 80 : viddef.width, viddef.height, end);
+}
 static const char *EndKey (int k)
 {
 	M_ForceMenuOff ();
@@ -324,6 +329,12 @@ static void End_f (void)
 {
 	Cbuf_ExecuteText (EXEC_NOW, "killserver\n");
 	CL_Disconnect ();
+	end = "end";
 	M_PushMenu (EndDraw, EndKey);
 }
-void KC_Init (void) { Cmd_AddCommand ("kp_end", End_f); }
+static void Title_f (void)
+{
+	end = "logo";
+	M_PushMenu (EndDraw, EndKey);
+}
+void KC_Init (void) { Cmd_AddCommand ("kp_end", End_f); Cmd_AddCommand ("kp_title", Title_f); }

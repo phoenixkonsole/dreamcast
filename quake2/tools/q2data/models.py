@@ -74,14 +74,23 @@ WANTED = re.compile(r"(amb_?stand|stand$|boreda|leanlook|talk[1-6]$|handwave|nod
 UNWANTED = re.compile(r"nw_pain|c_pain|crouch|crch_(?!grab)|sg_|tg_run|shg_run|walk_nw|run_nw")
 
 
-def mdx(data, name):
+def picture(skin, name, near):
+    """the skin itself, or one of the same name next to the model or elsewhere"""
+    folder, last = name.rsplit("/", 1)[0], skin.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    have = near.get(last, [])
+    if not have or any(h[:-4] == skin.rsplit(".", 1)[0] for h in have):
+        return skin
+    return next((h for h in have if h.rsplit("/", 1)[0] == folder), have[0])
+
+
+def mdx(data, name, near={}):
     """the kind of model of Kingpin: like MD2, with groups of surfaces"""
     h = struct.unpack_from("<4s22i", data)
     if h[0] != b"IDPX" or h[1] != 4:
         raise ValueError("unknown kind of model")
     framesize, nskins, nverts, ntris, _, nframes = h[4:10]
     at_skins, at_tris, at_frames, at_commands, end = h[13:18]
-    skins = [data[at_skins + 64 * i:at_skins + 64 * i + 64].split(b"\0")[0].decode("latin-1").lower() for i in range(nskins)]
+    skins = [picture(data[at_skins + 64 * i:at_skins + 64 * i + 64].split(b"\0")[0].decode("latin-1").lower(), name, near) for i in range(nskins)]
     frames, names = [], []
     for i in range(nframes):
         at = at_frames + framesize * i

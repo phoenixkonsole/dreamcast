@@ -462,6 +462,10 @@ void SCR_DrawPause (void)
 
 	if (!cl_paused->value)
 		return;
+#ifdef KINGPIN
+	if (cls.key_dest == key_menu)
+		return;
+#endif
 
 	re.DrawGetPicSize (&w, &h, "pause");
 	re.DrawPic ((viddef.width-w)/2, viddef.height/2 + 8, "pause");

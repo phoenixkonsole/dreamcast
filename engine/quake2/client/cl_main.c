@@ -725,6 +725,12 @@ Just sent as a hint to the client that they should
 drop to full console
 =================
 */
+/* the server frees the level that both share: no more prediction in it */
+void CL_LevelEnds (void)
+{
+	if (cls.state == ca_active)
+		cls.state = ca_connected;
+}
 void CL_Changing_f (void)
 {
 	//ZOID

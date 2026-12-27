@@ -1473,7 +1473,11 @@ void Qcommon_Init (int argc, char **argv)
 	if (!Cbuf_AddLateCommands ())
 	{	// if the user didn't give any commands, run default action
 		if (!dedicated->value)
+#ifdef KINGPIN
+			Cbuf_AddText ("kp_title\n");
+#else
 			Cbuf_AddText ("d1\n");
+#endif
 		else
 			Cbuf_AddText ("dedicated_start\n");
 		Cbuf_Execute ();

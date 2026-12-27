@@ -814,6 +814,7 @@ CLIENT / SERVER SYSTEMS
 
 void CL_Init (void);
 void CL_Drop (void);
+void CL_LevelEnds (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);
 void Con_Print (char *text);

@@ -491,6 +491,10 @@ void ReadClient (FILE *f, gclient_t *client)
 	{
 		ReadField (f, field, (byte *)client);
 	}
+#ifdef KINGPIN
+	client->kp_cut = NULL;
+	client->kp_shop.keeper = NULL;
+#endif
 }
 
 /*
@@ -744,6 +748,9 @@ void ReadLevel (char *filename)
 	// free any dynamic memory allocated by loading the level
 	// base state
 	gi.FreeTags (TAG_LEVEL);
+#ifdef KINGPIN
+	K_TalkForget ();
+#endif
 
 	// wipe all the entities
 	memset (g_edicts, 0, game.maxentities*sizeof(g_edicts[0]));

@@ -285,7 +285,7 @@ struct sfx_s *S_FindName (char *name, qboolean create)
 	s = &sounds[count++];
 	memset (s, 0, sizeof(*s));
 	strcpy (s->name, name);
-	if (name[0] == '*')
+	if (name[0] == '*' || name[0] == '-')
 	{
 		s->missing = 1;         /* the voice of a player: S_Sexed() */
 		return s;
@@ -360,6 +360,9 @@ void S_EndRegistration (void)
 }
 static sfx_t *S_Sexed (entity_state_t *ent, char *name)
 {
+#ifdef KINGPIN
+	return S_RegisterSound (va("actors/player/male/%s", name+1));
+#endif
 	char model[MAX_QPATH] = "", *p;
 	int n = CS_PLAYERSKINS + ent->number - 1;
 	sfx_t *s;
@@ -435,6 +438,20 @@ void S_StartSound (vec3_t origin, int entity, int channel, sfx_t *s, float volum
 	float fall;
 	if (!started || !s)
 		return;
+#ifdef KINGPIN
+	if (s->name[0] == '-')
+	{	/* silence: ends what the channel plays */
+		RT_ChipLock ();
+		for (i=0 ; i<VOICES ; i++)
+			if (voices[i].sound && !voices[i].loop && voices[i].entity == entity && voices[i].channel == (channel & 7))
+				Voice_Stop (&voices[i]);
+		RT_ChipUnlock ();
+		for (i=0 ; i<WAITING ; i++)
+			if (waiting[i].entity == entity && waiting[i].channel == (channel & 7))
+				waiting[i].sound = NULL;
+		return;
+	}
+#endif
 	if (s->name[0] == '*')
 		s = S_Sexed (&cl_entities[entity].current, s->name);
 	if (!s || s->missing)

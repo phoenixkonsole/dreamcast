@@ -379,11 +379,12 @@ static void Give (edict_t *p, const char *item)
 	p->client->pers.inventory[ITEM_INDEX(it)]++;
 	if (it->use && it->flags & IT_WEAPON)
 		it->use (p, it);
-	K_Text (p, it->pickup_name);
+	p->client->ps.stats[STAT_PICKUP_STRING] = CS_ITEMS + ITEM_INDEX(it);
 	p->client->ps.stats[STAT_PICKUP_ICON] = gi.imageindex (it->icon);
 	p->client->pickup_msg_time = level.time + 3;
 	gi.sound (p, CHAN_ITEM, gi.soundindex ("world/pickups/generic.wav"), 1, ATTN_NORM, 0);
 }
+void K_TalkForget (void) { memset (later, 0, sizeof(later)); }
 /* what they are about to say or do */
 void K_Frame (void)
 {

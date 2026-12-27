@@ -595,7 +595,7 @@ void K_CutEnd (edict_t *p)
 	p->client->kp_cut = NULL;
 	p->client->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;
 	p->flags &= ~FL_NOTARGET;
-	gi.sound (p, CHAN_NO_PHS_ADD+CHAN_ITEM, gi.soundindex ("misc/null.wav"), 1, ATTN_NONE, 0);
+	gi.sound (p, CHAN_NO_PHS_ADD+CHAN_ITEM, gi.soundindex ("-"), 1, ATTN_NONE, 0);
 	if (Intro ())
 		for (i=0 ; i<3 ; i++)
 			if ((e = Person (who[i])))
