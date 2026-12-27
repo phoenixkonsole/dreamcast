@@ -1501,6 +1501,7 @@ functions:
       CTString strLine;
       CPlayer *penPlayer = _apenPlayers[iPlayer];
       INDEX iPing = ceil(penPlayer->en_tmPing*1000.0f);
+      if (_pNetwork->IsPlayerLocal(penPlayer)) { iPing = 0; }    // never measured, so any number
       INDEX iScore = bFragMatch ? penPlayer->m_psLevelStats.ps_iKills : penPlayer->m_psLevelStats.ps_iScore;
       CTString strName = penPlayer->GetPlayerName();
 

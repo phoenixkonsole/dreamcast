@@ -734,7 +734,9 @@ void CServer::ServerLoop(void)
   BOOL bPaused = srv_bPause || _pNetwork->ga_bLocalPause || _pNetwork->IsWaitingForPlayers() || 
     srv_bGameFinished || ser_bWaitFirstPlayer;
   if (_pNetwork->ga_sesSessionState.ses_bKeepingUpWithTime
+#ifndef SAM_PORT   // timer and main loop take turns, see Timer.cpp
     &&(_pTimer->GetRealTimeTick()-_pNetwork->ga_sesSessionState.ses_tmLastUpdated<=_pTimer->TickQuantum*2.01f)
+#endif
     && !bPaused ) {
 
     // advance time

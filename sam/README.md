@@ -27,7 +27,8 @@ Speichererweiterung. Größere Level der Vollversion können daran scheitern:
 | Aufgezeichnete Spiele im Titel | ✅ mit denen der Demo |
 | NETRICSA | ✅ Texte, Bilder, drehende Modelle, Karte und Statistik; auch am Ende eines Levels und des Spiels |
 | Spiegel und Teleporter | ✅ zeigen, was dahinter liegt; Bildzeit dabei 25 bis 53 ms in `TechTest` |
-| Mehrspieler | fehlt |
+| Mehrspieler auf geteiltem Bildschirm | ✅ zwei bis vier Spieler, siehe unten |
+| Mehrspieler über Netzwerk | fehlt |
 | The Second Encounter | geht nicht |
 
 Bildzeit in Flycast: `KarnakDemo` am Start etwa 17 ms, `DesertTemple` etwa 30 ms.
@@ -65,6 +66,29 @@ Schatten berechnet. Speichern und Fortsetzen mitten im Kampf geht, mit 50 Gegner
 Skelett-Modelle und Gelände der Engine kamen erst nach diesem Spiel. Sie sind nicht im
 Programm; was der Rest davon aufruft, steht in `notthere.txt`.
 
+### Mehrspieler
+
+„Split screen“ im Titelmenü, mit einem Controller je Spieler. Gemeinsam („Cooperative“)
+durch die Level des Spiels, oder gegeneinander nach Punkten („Scorematch“) oder
+Abschüssen („Fragmatch“) in den Leveln unter `Levels/Deathmatch`. Wer stirbt, macht mit R
+weiter. Gespeichert wird nicht, ein Spielstand für einen Spieler bleibt erhalten.
+NETRICSA gibt es dabei nur als Endwertung.
+
+Gemessen in Flycast, 16 MB:
+
+| Spiel | Bildzeit |
+|---|---|
+| zwei Spieler, `DesertTemple`, drinnen | 16 ms |
+| zwei Spieler, `KarnakDemo` am Anfang | 28 ms |
+| zwei Spieler, `KarnakDemo`, Kämpfe im Freien | 40 bis 70 ms |
+| drei Spieler, `DesertTemple`, zwei sehen ins Freie | 78 ms |
+| vier Spieler, `KarnakDemo` am Anfang | 52 bis 68 ms |
+| vier Spieler, `KarnakDemo`, Kämpfe | 105 bis 128 ms |
+
+Zu viert ruckelt es in den großen Kämpfen also deutlich. Die Spielzeit läuft trotzdem
+richtig weiter. Ab drei Spielern fallen Glanz, Spiegelungen auf Modellen und die dritte
+Texturschicht weg, und Modelle werden früher gröber. Belegt sind dabei bis 12,4 MB.
+
 ## Image erstellen
 
 Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md): Spielordner
@@ -91,7 +115,7 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 | L | Springen, schwimmen nach oben |
 | Steuerkreuz oben / unten | Benutzen, sonst NETRICSA / ducken |
 | Steuerkreuz links / rechts | Vorige / nächste Waffe |
-| Start | Pause, dort auch „Save game“ |
+| Start | Pause, dort auch „Save game“; zu mehreren hält jeder Controller das Spiel an |
 
 In NETRICSA:
 
