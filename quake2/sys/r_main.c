@@ -427,7 +427,7 @@ static void Model_Parts (model_t *m)
 		}
 }
 /* the clothes: body.. of 6 bits for head, body, legs, then 2 bits each for how hurt they are */
-static image_t *Actor_Skin (int actor, int part, int skin)
+static image_t *Actor_Find (int actor, int part, int skin)
 {
 	static const char *name[3] = { "head", "body", "legs" };
 	static byte use[5][3][64];      /* not everybody's clothes are in the demo: 1 + the number to take */
@@ -444,6 +444,19 @@ static image_t *Actor_Skin (int actor, int part, int skin)
 			*u = m + 1;
 	}
 	return i;
+}
+/* the same ones are asked for in every picture, so they are remembered until the next level (sequence) */
+static struct { int key; image_t *image; } worn[64];
+static image_t *Actor_Skin (int actor, int part, int skin)
+{
+	int key = sequence << 15 | actor << 12 | part << 8 | (skin >> (18 + part*2) & 3 ? 64 : 0) | (skin >> part*6 & 63);
+	int at = (key ^ key >> 6 ^ key >> 10) & 63;
+	if (worn[at].key != key || !worn[at].image)
+	{
+		worn[at].image = Actor_Find (actor, part, skin);
+		worn[at].key = key;
+	}
+	return worn[at].image;
 }
 void R_ActorSkins (int actor, int skin)     /* loads them before the level starts */
 {

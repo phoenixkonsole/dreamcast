@@ -67,6 +67,7 @@ void Snd_Read (void)
 	static byte buffer[16384] __attribute__((aligned(32)));
 	if (job.state == 1)
 		job.state = Read (job.sound, buffer) ? 2 : 3;
+	Music_Read ();
 }
 
 /* ---- volume */
@@ -520,7 +521,7 @@ static void Loops (int now)
 		if (!s || s->missing)
 			continue;
 		CL_GetEntitySoundOrigin (e->number, at);
-		Place (at, 0.6f, 0.003f, &left, &right);
+		Place (at, 0.4f, 0.003f, &left, &right);
 		if (left + right <= 0)
 			continue;
 		if (s->stamp != picture)
@@ -528,8 +529,9 @@ static void Loops (int now)
 			s->stamp = picture;
 			s->left = s->right = 0;
 		}
-		s->left += left;
-		s->right += right;
+		/* many of the same kind are not louder than half: the chip adds all that plays and has no room above */
+		s->left = fminf (s->left + left, 0.45f);
+		s->right = fminf (s->right + right, 0.45f);
 	}
 	RT_ChipLock ();
 	for (i=0 ; i<VOICES ; i++)
@@ -645,6 +647,7 @@ void RT_SoundFeed (void)
 				Ring_Fill (v, room & ~31);
 		}
 	}
+	Music_Feed ();
 	RT_ChipUnlock ();
 }
 void S_StopAllSounds (void)
@@ -661,8 +664,8 @@ void S_StopAllSounds (void)
 void S_Activate (qboolean active) { }
 void S_Init (void)
 {
-	int size;
-	s_volume = Cvar_Get ("s_volume", "0.7", CVAR_ARCHIVE);
+	int size, i;
+	s_volume = Cvar_Get ("s_volume", "0.55", CVAR_ARCHIVE);
 	size = FS_LoadFile ("sounds.bin", (void **)&list);
 	if (!list || !RT_ChipInit (&base, &memory))
 	{
@@ -673,6 +676,9 @@ void S_Init (void)
 	ringBase = base;
 	base += RINGS * RING;
 	memory -= RINGS * RING;
+	i = Music_Init (base);
+	base += i;
+	memory -= i;
 	Com_Printf ("%d KB for sounds\n", memory / 1024);
 	started = true;
 }

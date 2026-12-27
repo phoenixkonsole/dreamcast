@@ -217,6 +217,38 @@ static void Show (int kind, const vec3_t at, float w, float h, float roll, int c
 	e.owner = owner;
 	V_AddEntity (&e);
 }
+/* ---- steps sound like the ground: what the flags of a texture say, as far as the demo shows it */
+static const struct { int flag; const char *name; } grounds[] = { { 0, "pavement" }, { 0x800000, "metal heavy" }, { 0x1000000, "metal light" },
+	{ 0x8000000, "wood" }, { 0x4000000, "gravel" }, { 0x200000, "rug" }, { 0x400000, "marble" }, { 0x80000, "puddle" }, { 0, "water" } };
+#define GROUNDS (sizeof(grounds)/sizeof(grounds[0]))
+static struct sfx_s *steps[GROUNDS][4];
+void KC_Steps (void)
+{
+	int i, k;
+	for (i=0 ; i<GROUNDS ; i++)
+		for (k=0 ; k<4 ; k++)
+			steps[i][k] = S_RegisterSound (va("actors/player/step %s/step%d.wav", grounds[i].name, k+1));
+}
+struct sfx_s *KC_Step (vec3_t at)
+{
+	vec3_t to;
+	trace_t t;
+	int i, kind = 0;
+	VectorCopy (at, to);
+	to[2] -= 40;
+	if (CM_PointContents (to, 0) & MASK_WATER || (to[2] += 18, CM_PointContents (to, 0) & MASK_WATER))
+		kind = GROUNDS - 1;
+	else
+	{
+		to[2] = at[2] - 60;
+		t = CM_BoxTrace (at, to, vec3_origin, vec3_origin, 0, MASK_SOLID);
+		for (i=1 ; t.fraction < 1 && t.surface && i<GROUNDS-1 ; i++)
+			if (t.surface->flags & grounds[i].flag)
+				kind = i;
+	}
+	return steps[kind][rand () & 3];
+}
+
 /* the lights of the level that this player sees, and his flashlight */
 void KC_View (int viewer, qboolean light)
 {

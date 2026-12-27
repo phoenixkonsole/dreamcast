@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from . import levels, models, sounds, textures
+from . import levels, models, music, sounds, textures
 from .order import KINGPIN, ORDER
 
 SECTOR = 2048
@@ -101,6 +101,10 @@ def convert(job):
             return [(name, models.mdx(data, name, more)), (base + ".anm", models.movements(data))], [], warn
         if ext == ".nav":
             return [(name, models.nav(data))], [], warn
+        if ext == ".piece":
+            return [("music/" + os.path.basename(base) + ".mus", music.piece(more, int(base[-1]) - 1))], [], warn
+        if ext == ".wav" and name.startswith("music/"):
+            return [(base + ".mus", music.own(data))], [], warn
         if ext == ".wav":
             d, samples, rate = sounds.sound(name, data)
             return [(name, d)], [(name, samples, rate)], warn
@@ -166,6 +170,8 @@ def _convert(source, target, pool, progress, line, change):
             near.setdefault(n.rsplit("/", 1)[1][:-4], []).append(n)
 
     def jobs():
+        for i in (1, 2, 3):
+            yield f"music/piece{i}.piece", b"", "kingpin" if own else "quake2"
         for n in names:
             data = source.read(n)
             more = near if n.endswith(".mdx") else palette
@@ -181,7 +187,7 @@ def _convert(source, target, pool, progress, line, change):
     own = "maps/sr1.bsp" in have        # the pictures of Kingpin have colours of their own
     names.sort(key=lambda n: not n.endswith(".bsp"))        # the long ones first
     files, heard = {"palette.bin": palette}, []
-    total = len(names)
+    total = len(names) + 3
     for done, (made, sound, warnings) in enumerate(pool.map(convert, jobs(), chunksize=2)):
         progress(done, total)
         for w in warnings:

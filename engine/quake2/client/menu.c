@@ -528,6 +528,7 @@ static menuframework_s	s_options_menu;
 static struct { char *name, *cvar; float min, max, factor; const char **names; } s_options[] =
 {
 	{ "effects volume", "s_volume", 0, 10, 10 },
+	{ "music volume", "s_music", 0, 10, 10 },
 	{ "brightness", "vid_bright", 0, 10, 10 },
 	{ "turn speed", "look_x", 4, 20, 0.05f },
 	{ "look speed", "look_y", 2, 14, 0.05f },
@@ -564,12 +565,12 @@ void Options_MenuInit( void )
 		float v = Cvar_VariableValue( s_options[i].cvar ) * s_options[i].factor;
 		menucommon_s *g = &s_option_items[i].generic;
 		v = v < s_options[i].min ? s_options[i].min : v > s_options[i].max ? s_options[i].max : v;
-		g->type = i < 4 ? MTYPE_SLIDER : MTYPE_SPINCONTROL;
+		g->type = i < 5 ? MTYPE_SLIDER : MTYPE_SPINCONTROL;
 		g->x = 0;
-		g->y = i * 10 + ( i > 3 ? 10 : 0 );
+		g->y = i * 10 + ( i > 4 ? 10 : 0 );
 		g->name = s_options[i].name;
 		g->callback = OptionFunc;
-		if ( i < 4 )
+		if ( i < 5 )
 		{
 			s_option_items[i].slider.minvalue = s_options[i].min;
 			s_option_items[i].slider.maxvalue = s_options[i].max;
@@ -577,7 +578,7 @@ void Options_MenuInit( void )
 		}
 		else
 		{
-			s_option_items[i].list.itemnames = i == 6 ? crosshair_names : i == 7 ? hand_names : yesno_names;
+			s_option_items[i].list.itemnames = i == 7 ? crosshair_names : i == 8 ? hand_names : yesno_names;
 			s_option_items[i].list.curvalue = v;
 		}
 		Menu_AddItem( &s_options_menu, g );

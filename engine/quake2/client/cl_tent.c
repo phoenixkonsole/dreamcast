@@ -122,6 +122,7 @@ struct model_s	*cl_mod_explo4_big;
 CL_RegisterTEntSounds
 =================
 */
+void KC_Steps (void);
 void CL_RegisterTEntSounds (void)
 {
 	int		i;
@@ -131,8 +132,7 @@ void CL_RegisterTEntSounds (void)
 //	Com_Printf ("%s\n", ROGUE_VERSION_STRING);
 	// PMM
 #ifdef KINGPIN
-	for (i=0 ; i<4 ; i++)
-		cl_sfx_footsteps[i] = S_RegisterSound (va("actors/player/step pavement/step%i.wav", i+1));
+	KC_Steps ();
 	return;
 #endif
 	cl_sfx_ric1 = S_RegisterSound ("world/ric1.wav");

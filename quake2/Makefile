@@ -10,7 +10,7 @@ SERVER := $(basename $(notdir $(wildcard $(Q)/server/*.c)))
 QCOMMON := $(basename $(notdir $(wildcard $(Q)/qcommon/*.c)))
 GAME   := $(basename $(notdir $(wildcard $(Q)/game/*.c)))
 KP     := $(basename $(notdir $(wildcard kp/*.c)))
-SYS    := q_files q_sys q_pad q_save r_main r_texture s_main q_split q_view q_net q_multi
+SYS    := q_files q_sys q_pad q_save r_main r_texture s_main s_music q_split q_view q_net q_multi
 
 DEFS  := -D_GNU_SOURCE -DC_ONLY -DNDEBUG $(EXTRA)
 FLAGS  = $(DEFS) -include sys/q_port.h -MMD -MP -w -fpermissive -std=gnu99 -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections

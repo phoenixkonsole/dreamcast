@@ -21,9 +21,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 #ifdef KINGPIN
-#define LAND "actors/player/step pavement/land1.wav"
+#define AGAIN "world/pickups/generic.wav"
+#define THERE AGAIN
+#define LAND KC_Step (ent->origin)
 #else
-#define LAND "player/land1.wav"
+#define AGAIN "items/respawn1.wav"
+#define THERE "misc/tele1.wav"
+#define LAND S_RegisterSound ("player/land1.wav")
 #endif
 
 void CL_LogoutEffect (vec3_t org, int type);
@@ -2258,26 +2262,31 @@ An entity has just been parsed that has an event value
 the female events are there for backwards compatability
 ==============
 */
+#ifdef KINGPIN
+struct sfx_s *KC_Step (vec3_t at);
+#else
 extern struct sfx_s	*cl_sfx_footsteps[4];
+#define KC_Step(at) cl_sfx_footsteps[rand()&3]
+#endif
 
 void CL_EntityEvent (entity_state_t *ent)
 {
 	switch (ent->event)
 	{
 	case EV_ITEM_RESPAWN:
-		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound("items/respawn1.wav"), 1, ATTN_IDLE, 0);
+		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound(AGAIN), 1, ATTN_IDLE, 0);
 		CL_ItemRespawnParticles (ent->origin);
 		break;
 	case EV_PLAYER_TELEPORT:
-		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound("misc/tele1.wav"), 1, ATTN_IDLE, 0);
+		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound(THERE), 1, ATTN_IDLE, 0);
 		CL_TeleportParticles (ent->origin);
 		break;
 	case EV_FOOTSTEP:
 		if (cl_footsteps->value)
-			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[rand()&3], 1, ATTN_NORM, 0);
+			S_StartSound (NULL, ent->number, CHAN_BODY, KC_Step (ent->origin), 1, ATTN_NORM, 0);
 		break;
 	case EV_FALLSHORT:
-		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound (LAND), 1, ATTN_NORM, 0);
+		S_StartSound (NULL, ent->number, CHAN_AUTO, LAND, 1, ATTN_NORM, 0);
 		break;
 	case EV_FALL:
 		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound ("*fall2.wav"), 1, ATTN_NORM, 0);

@@ -6,7 +6,6 @@ void RT_ChipShutdown( void );
 void RT_ChipPut( int at, const void *data, int size );
 void RT_ChipGet( int at, void *data, int size );
 void RT_ChipPlay( int ch, int at, int samples, int how, int rate, int volume, int pan );
-void RT_ChipPair( int left, int right, int samples, int rate, int volume );     /* channels 0 and 1, rings; right 0 = one side */
 void RT_ChipSet( int ch, int volume, int pan );
 void RT_ChipStop( int ch );
 int  RT_ChipPos( int ch );                      /* sample that plays now */
@@ -16,4 +15,7 @@ void RT_ChipUnlock( void );
 void RT_SoundFeed( void );                      /* call it every 40 ms */
 void Snd_Read( void );          /* call it after RT_ReadSoon() */
 void RT_ReadSoon( void );
+int  Music_Init( int base );    /* s_music.c */
+void Music_Feed( void );
+void Music_Read( void );
 void RT_ReadWait( void );       /* gives it time */

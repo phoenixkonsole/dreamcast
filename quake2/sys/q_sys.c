@@ -112,14 +112,6 @@ void VID_Init( void )
 }
 void VID_Shutdown( void ) { re.Shutdown(); }
 void VID_CheckChanges( void ) { }
-/* no CD music in the demos */
-int CDAudio_Init( void ) { return 0; }
-void CDAudio_Shutdown( void ) { }
-void CDAudio_Play( int track, qboolean looping ) { }
-void CDAudio_Stop( void ) { }
-void CDAudio_Update( void ) { }
-void CDAudio_Activate( qboolean active ) { }
-
 /* ---- the loop */
 void Q_Loop( char *commands )
 {
