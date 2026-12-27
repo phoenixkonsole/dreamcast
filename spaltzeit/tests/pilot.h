@@ -532,6 +532,58 @@ inline Input playNeon(const Game &g) {
     return in;
 }
 
+// Kapitel 9: redet mit dem Bewahrer, kämpft sich zur Brücke, hält die Linien und stellt sich ans Geschütz
+inline Input playRing(const Game &g) {
+    Input in;
+    using namespace ring;
+    const Player &m = g.me;
+    const Vec eye = g.eye();
+    auto turn = [&](Vec p, float rate) { const Vec d = p - eye; in.turn = clamp(-wrap(atan2f(d.y, d.x) - m.yaw) * rate, -1, 1); in.look = clamp((atan2f(d.z, sqrtf(d.x * d.x + d.y * d.y)) - m.pitch) * rate, -1, 1); };
+    if (g.arc == COUNCIL) { turn(SPEAKER + Vec{0, 0, world.height(SPEAKER.x, SPEAKER.y) + 1.4f}, 3); return in; }
+    if (g.arc == TORN) { turn(g.stageTime < 9 ? Vec{144, 0, 80} : g.stageTime < 26 ? g.foe[KEEPER_].pos + Vec{0, 0, 1.6f} : g.foe[KESH].pos + Vec{0, 0, 1.6f}, 3); return in; }
+    if (g.arc == CHAINS || g.arc == ARENA) { const float a = wrap((g.arc == CHAINS ? -PI / 2 : PI / 2) + .5f * sinf(g.stageTime * .4f) - m.yaw); in.turn = clamp(-a * 3, -1, 1); return in; }
+    Vec aim{};
+    float best = 60;
+    bool enemy = false;
+    if (m.armed) for (int k = CIVIL; k < UNITS; ++k) {
+        const Extra &e = g.extra[k];
+        const Unit &u = g.soul[k];
+        if (!e.active || e.fall > 0 || !(u.alien() || (g.arc < TORN && u.kind == Unit::RIM))) continue;
+        const Vec p = e.pos + Vec{0, 0, u.kind == Unit::IMP ? .6f : u.kind == Unit::BEAST ? .75f : u.kind == Unit::SHEPHERD ? 1.7f : 1.25f}, d = p - eye;
+        const float l = length(d) * (u.kind == Unit::BEAST ? .6f : 1);
+        if (l < best && world.trace(eye, unit(d), length(d)) > length(d) - 1.2f) { best = l; aim = p; enemy = true; }
+    }
+    const Vec next = g.route();
+    if (enemy) {
+        turn(aim, 8);
+        const Vec d = aim - eye;
+        in.fire = fabsf(wrap(atan2f(d.y, d.x) - m.yaw)) < .05f && m.reload <= 0;
+        in.aim = best > 25;
+        in.crouch = m.reload > 0 && g.arc >= LINE1;
+        in.side = g.arc >= LINE1 ? 0 : sinf(g.time * 1.7f) > 0 ? .7f : -.7f;
+    } else {
+        const bool hold = g.arc >= LINE1 || g.arc == REVOLT;
+        in.turn = clamp(-wrap((hold ? -PI / 2 : atan2f(next.y - m.pos.y, next.x - m.pos.x)) - m.yaw) * 5, -1, 1);
+        in.look = clamp((.02f - m.pitch) * 4, -1, 1);
+        in.reload = m.clip < 18;
+    }
+    Vec to = next;
+    bool go = g.arc == ARRIVE || (g.arc == FRONT && !(enemy && (best < 14 || m.health < 45)));
+    if (g.arc >= LINE1) {
+        const Vec post = g.arc == LINE1 ? SENTRY[0] + Vec{0, 1.9f} : g.arc == LINE2 ? Vec{141, 162} : g.stageTime > LAST_WORDS - 6 && g.stageTime < LAST_WORDS + 8 ? Vec{142, 221} : SENTRY[2] + Vec{0, 1.9f};
+        to = flat(m.pos, post) < 12 ? post : next;
+        go = flat(m.pos, post) > (g.arc == LINE2 ? 1.5f : .5f);
+    }
+    if (g.arc == FRONT && m.health < 40 && !enemy) go = false;
+    if (go) {
+        const float a = wrap(atan2f(to.y - m.pos.y, to.x - m.pos.x) - m.yaw), near = fminf(1, flat(m.pos, to) * .8f + .2f);
+        in.forward = cosf(a) * near;
+        in.side = -sinf(a) * near;
+        in.run = g.arc != ARRIVE;
+    }
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
@@ -542,6 +594,7 @@ inline Input play(const Game &g) {
     if (g.act == Game::WAR) return playWar(g);
     if (g.act == Game::DDAY) return playShore(g);
     if (g.act == Game::NEON) return playNeon(g);
+    if (g.act == Game::RING) return playRing(g);
     if (g.act == Game::DOOMSDAY) return playLast(g);
     const Dino *enemy = nullptr;
     float best = 34;

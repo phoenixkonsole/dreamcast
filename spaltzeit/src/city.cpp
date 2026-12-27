@@ -6,7 +6,7 @@
 using namespace city;
 
 namespace city {
-Plan plan, plans[2];
+Plan plan, plans[3];
 
 bool Plan::load(const uint8_t *d, size_t size) {
     int h[8];
@@ -118,13 +118,13 @@ Vec foot(int k) { return {STAIR[k].x - (STAIR[k].x < GATE.x ? 1 : -1) * .9f, STA
 
 bool Game::sight(Vec a, Vec b) const {
     if (fabsf(a.z - b.z) > 2.2f) return false;
-    if (act != NEON && upstairs(a) && upstairs(b)) return true;
+    if (act == CITY && upstairs(a) && upstairs(b)) return true;
     return clearWay(a, b);
 }
 
 // Nächster Punkt auf dem Weg von `from` nach `to`; über die Treppen, wenn die Höhe wechselt
 Vec Game::steer(Vec from, Vec to, bool toPlayer_) const {
-    if (act == NEON) return flat(from, to) < 14 && clearWay(from, to) ? to : ::follow(toPlayer_ ? toPlayer[current] : toGoal, from);
+    if (act != CITY) return flat(from, to) < 14 && clearWay(from, to) ? to : ::follow(toPlayer_ ? toPlayer[current] : toGoal, from);
     const bool high = upstairs(from), up = upstairs(to) || (to.z > 6 && to.y < 103);
     for (int k = 0; k < 2; ++k) if (onStair(from, k)) return up ? landing(k) : foot(k);
     if (high && up) return {to.x, clamp(to.y, 97.2f, 99), LEVEL};
