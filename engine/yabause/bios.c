@@ -62,6 +62,14 @@ void BiosInit(void)
    MappedMemoryWriteLongNocache(MSH2, 0x06000608, 0x400E8BFE); // ldc r0, sr; bf
    MappedMemoryWriteLongNocache(MSH2, 0x0600060C, 0x00090009); // nop
    MappedMemoryWriteLongNocache(MSH2, 0x06000610, 0x000B0009); // rts, nop
+   // Three routines in the ROM that programs find through its table: the start area of a disc (which demo discs
+   // run again for each demo) has them draw the licence message. There is no ROM, so they do nothing.
+   T2WriteLong(BiosRom, 0x5E4, 0x06000610);
+   T2WriteLong(BiosRom, 0x5E8, 0x06000610);
+   T2WriteLong(BiosRom, 0x5EC, 0x06000610);
+   // A work area the start area may use: 288 bytes of video registers, later its own
+   // routine for 0x060002DC (demo discs keep the number of the demo's folder at 0x06000CCE, so not there)
+   MappedMemoryWriteLongNocache(MSH2, 0x06000260, 0x06000D00);
 
    for (i = 0; i < 0x200; i+=4)
    {
