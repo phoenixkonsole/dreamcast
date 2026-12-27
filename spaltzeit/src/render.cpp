@@ -482,6 +482,19 @@ uint32_t *smallFrom;                    // je Kachel: ab hier nur noch Kleinpfla
 uint8_t *shaded;                        // je Geländezelle: liegt hier Schatten?
 struct Prepared { Tile *tiles; uint32_t *smallFrom, *farColor; uint8_t *shaded; } prepared[Game::ACTS];
 bool setAgain;                          // neues Kapitel: setScene muss alles neu greifen
+// GCC 15.2 bricht mit -mfsca an manchen großen Funktionen intern ab. Mit eigenen
+// Einstellungen wird nichts Fremdes mehr hineingezogen, dann geht es.
+#define ALONE __attribute__((noinline))
+inline float smooth(float t) { return t * t * (3 - 2 * t); }
+inline float smooth(float a, float b, float x) { return smooth(clamp((x - a) / (b - a), 0, 1)); }
+bool inDoom, within;                    // Kapitel 7; within: im Schiff, draußen ist nur durch das Fenster etwas zu sehen
+float strikeTime = -1;                  // Sekunden in der Szene des Einschlags, sonst -1
+float quakeY, quakeH;                   // Bodenwelle: wo ihr Kamm liegt und wie hoch er ist
+float gustY = 1e9f;                     // Druckwelle: bis hierher liegt schon alles flach
+float heave(float y) {
+    const float d = (y - quakeY) * (1 / 15.f), e = d - 2.6f;
+    return quakeH * (expf(-d * d) + .5f * expf(-e * e));
+}
 uint32_t *farColor;                     // Boden, Gras und Fels zu einer Farbe gemischt
 
 // In Kapitel 3 treten Eis und Schnee an die Stelle von Sand und Gras
@@ -563,6 +576,7 @@ void drawTile(int ci, int cj) {
             const Ground &A = world.ground[gj * row + gi];
             q = {{}, 0, 0, 0, A.h * (1 / 512.f) - 16, 0, A.ground, A.top, farColor[gj * row + gi], float(A.grass), float(A.rock)};
         }
+        if (quakeH > 0) q.z += heave(gj * cell);
         q.s = project({gi * cell, gj * cell, q.z});
         if (q.s.d >= NEAR) { q.pz = frsqrt(q.s.d * q.s.d); q.px = q.s.x * q.pz; q.py = q.s.y * q.pz; }
         if (atNight) {
@@ -662,7 +676,7 @@ void drawWater(int ci, int cj, float time) {
     for (int y = 0; y <= m; ++y) for (int x = 0; x <= m; ++x) {
         int gi = ci * C + x * step, gj = cj * C + y * step;
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
-        float wave = (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
+        float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
         uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
@@ -722,7 +736,7 @@ float horizon[STEPS + 1][COLS];
 bool hiding;                            // Verdeckung in diesem Bild benutzbar
 
 void coverBegin() {
-    hiding = culling && fabsf(view.r.z) < .001f;
+    hiding = culling && fabsf(view.r.z) < .001f && strikeTime < 0;
     for (auto &row : horizon) for (float &y : row) y = 480;
 }
 
@@ -816,6 +830,8 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         float s = p.scale * .01f, r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
         bool tall = p.kind == TREE || p.kind == GIANT;
         Vec at{p.x, p.y, p.z - (tall ? .5f * s : .05f)};
+        if (quakeH > 0) at.z += heave(p.y);
+        if (p.y > gustY + 12) continue;                 // steckt schon in der Wolke
         Screen b = project(at);
         float side = fabsf(b.x - 320 * b.d), wide = 320 * b.d, margin = r * view.focal * 1.25f;
         if (b.d < -r || side > wide + margin) continue;
@@ -824,6 +840,10 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         if (p.kind == BROADLEAF || p.kind == SHRUB) grow *= clamp(d * .35f - .4f, .15f, 1);
         bool model = d < t.near * ease;
         Screen top = project({at.x, at.y, at.z + t.height * s * grow});
+        if (p.y > gustY - 45) {                         // der Wind davor legt den Wald um
+            const float a = smooth((p.y - gustY + 45) * (1 / 45.f)) * 1.42f, h = t.height * s * grow;
+            top = project({at.x, at.y - sinf(a) * h, at.z + cosf(a) * h});
+        }
         if (!model && (b.d < NEAR || top.d < NEAR || top.y > 480 * top.d || b.y < 0)) continue;
         const Candidate found{&p, b, top, grow, r, model, b.d > r + NEAR && side + margin < wide};
         if (direct) { drawPlant(found); continue; }
@@ -874,7 +894,7 @@ void drawNearby(float time) {
         float s = p.scale * .01f * nearby[k].grow, wind = sinf(time * 1.3f + p.x * .3f + p.y * .2f) * t.sway;
         bool tall = p.kind == TREE || p.kind == GIANT;
         meshInside = nearby[k].inside && t.height * s < 3;      // hohe Bäume ragen oben oft hinaus
-        place(*t.mesh, {p.x, p.y, p.z - (tall ? .5f * s : 0)}, p.rot * (2 * PI / 255), s, p.light + 1, wind, wind * .6f);
+        place(*t.mesh, {p.x, p.y, p.z - (tall ? .5f * s : 0) + (quakeH > 0 ? heave(p.y) : 0)}, p.rot * (2 * PI / 255), s, p.light + 1, wind, wind * .6f);
     }
     meshInside = false;
 }
@@ -1314,17 +1334,18 @@ void drawWarfare(const Game &g) {
 }
 
 // Der Spalt am Nachthimmel: derselbe Riss, haushoch; am Strand mannshoch
-void drawTear(const Game &g, float scale = 1) {
+void drawTear(const Game &g, float scale = 1, const Vec *where = nullptr) {
     if (g.tearSize <= 0) return;
+    const Vec tear = where ? *where : g.tear;
     constexpr int R = 9;
     float t = g.time, k0 = g.tearSize * scale;
     Vec side = unit(Vec{view.r.x, view.r.y, 0});
-    billboard(M_GLOW, g.tear, 75 * k0, 0xa060c8ff);
+    billboard(M_GLOW, tear, 75 * k0, 0xa060c8ff);
     for (int layer = 0; layer < 2; ++layer) {
         Point p[2 * R];
         for (int k = 0; k < R; ++k) {
             float v = float(k) / (R - 1), w = (sinf(v * PI) * (layer ? 8 : 13) * (1 + .12f * sinf(t * 3 + k * 2.1f)) + .3f) * k0;
-            Vec c = g.tear + side * ((3.5f * sinf(k * 2.7f) + sinf(t * 7 + k * 5)) * k0) + Vec{0, 0, (v - .5f) * 62 * k0};
+            Vec c = tear + side * ((3.5f * sinf(k * 2.7f) + sinf(t * 7 + k * 5)) * k0) + Vec{0, 0, (v - .5f) * 62 * k0};
             uint32_t col = layer ? 0xffffffff : 0xff70b8d8;
             p[k * 2] = {project(c - side * w), t * .07f, v * 2 - t * .3f, col};
             p[k * 2 + 1] = {project(c + side * w), 1 + t * .07f, v * 2 - t * .3f, col};
@@ -1333,9 +1354,9 @@ void drawTear(const Game &g, float scale = 1) {
     }
     for (int k = 0; k < 8; ++k) {                      // Blitze aus dem Riss
         float a = k * .785f + floorf(t * 9 + k * .4f) * 1.9f, l = (18 + 22 * fabsf(sinf(a * 5))) * k0;
-        Vec d = side * cosf(a) + Vec{0, 0, sinf(a)}, m = g.tear + d * (l * .5f) + side * (sinf(t * 31 + k * 4) * 3 * k0);
-        segment(M_GLOW, g.tear, m, .6f * scale, 0xffffffff, 0xffa0e8ff);
-        segment(M_GLOW, m, g.tear + d * l, .5f * scale, 0xffa0e8ff, 0x0060b0ff);
+        Vec d = side * cosf(a) + Vec{0, 0, sinf(a)}, m = tear + d * (l * .5f) + side * (sinf(t * 31 + k * 4) * 3 * k0);
+        segment(M_GLOW, tear, m, .6f * scale, 0xffffffff, 0xffa0e8ff);
+        segment(M_GLOW, m, tear + d * l, .5f * scale, 0xffa0e8ff, 0x0060b0ff);
     }
 }
 
@@ -1787,7 +1808,9 @@ void subtitle(const Game &g) {
     }
 }
 
-const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot", "Kapitel 5: Rauch und Musketen", "Kapitel 6: Der Strand"};
+#include "impact.inc"
+
+const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot", "Kapitel 5: Rauch und Musketen", "Kapitel 6: Der Strand", "Kapitel 7: Der letzte Tag"};
 
 void hud(const Game &g) {
     const Player &m = g.me;
@@ -1802,6 +1825,11 @@ void hud(const Game &g) {
     if (g.white > 0) rect(M_FILL, 0, 0, 640, 480, 95, uint32_t(g.white * 255) << 24 | 0xf0fffa);
     if (g.black > 0) rect(M_FILL, 0, 0, 640, 480, 96, uint32_t(clamp(g.black, 0, 1) * 255) << 24);
     if (onBeach && g.beach == shore::LANDING && (g.sunk > 0 || g.stageTime < shore::THROWN)) { subtitle(g); return; }      // wie im Film: nichts im Bild
+    if (strikeTime >= 0) {                              // der Einschlag gehört ganz dem Bild
+        if (shot) { rect(M_FILL, 0, 0, 640, 46, 94, 0xff000000); rect(M_FILL, 0, 434, 640, 46, 94, 0xff000000); }
+        subtitle(g);
+        return;
+    }
     if (g.riding()) {
         if (g.stage == night::FLY) {
             text(36, 408, "Rumpf", 0xc0e8e4c8, .7f);
@@ -1911,13 +1939,14 @@ void hud(const Game &g) {
         rect(M_FILL, 200, 434, 240, 10, 100, 0x80101410);
         rect(M_FILL, 202, 436, 236 * clamp((mabon.health - 90) / 730, 0, 1), 6, 101, 0xff9048d0);
     }
-    const char *goal = onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
+    if (inDoom) drawBarsAndClock(g);
+    const char *goal = inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
     Vec to = g.target() - m.pos;
     float dist = sqrtf(to.x * to.x + to.y * to.y);
-    if (dist > 6 && !m.gunner && !(inField && g.field == war::HOLD) && !(onBeach && g.beach <= shore::BOAT) && !(g.act == Game::CITY && (g.town == city::FEAST || g.town == city::RAMPART || g.town == city::COURT || (g.town == city::MERLIN && !g.freed))) && !(g.act == Game::VALLEY && g.vale == valley::PRIEST) && !(g.act == Game::ICE && (g.lake == ice::LANDING || g.lake == ice::MELEE || g.lake == ice::BREAKING || g.lake == ice::DUEL))) {
+    if (dist > 6 && !m.gunner && !(inDoom && (g.fate == last::LOOSE || g.fate == last::LIFT)) && !(inField && g.field == war::HOLD) && !(onBeach && g.beach <= shore::BOAT) && !(g.act == Game::CITY && (g.town == city::FEAST || g.town == city::RAMPART || g.town == city::COURT || (g.town == city::MERLIN && !g.freed))) && !(g.act == Game::VALLEY && g.vale == valley::PRIEST) && !(g.act == Game::ICE && (g.lake == ice::LANDING || g.lake == ice::MELEE || g.lake == ice::BREAKING || g.lake == ice::DUEL))) {
         float a = wrap(m.yaw - atan2f(to.y, to.x)), x = 320 + clamp(a / .65f, -1, 1) * 190;
         text(x, 62, fabsf(a) > .65f ? a > 0 ? ">" : "<" : "v", 0xffffd060, .9f, true);
         snprintf(line, sizeof line, "%d m", int(dist));
@@ -1928,12 +1957,12 @@ void hud(const Game &g) {
 
 void cards(const Game &g) {
     uint32_t a = uint32_t(clamp(fminf(g.screenTime * 2, (4.2f - g.screenTime) * 2), 0, 1) * 255) << 24;
-    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4, five = g.chapter == 5, six = g.chapter == 6;
-    bool last = g.screen == Game::OUTRO && g.card == int(six ? sizeof shore::OUTRO / sizeof *shore::OUTRO : five ? sizeof war::OUTRO / sizeof *war::OUTRO : four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
-    if (last) a = 0xff000000;
+    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4, five = g.chapter == 5, six = g.chapter == 6, seven = g.chapter == 7;
+    bool final = g.screen == Game::OUTRO && g.card == int(seven ? sizeof last::OUTRO / sizeof *last::OUTRO : six ? sizeof shore::OUTRO / sizeof *shore::OUTRO : five ? sizeof war::OUTRO / sizeof *war::OUTRO : four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
+    if (final) a = 0xff000000;
     bool light = g.screen == Game::OUTRO;
     rect(M_FILL, 0, 0, 640, 480, 90, light ? 0xffe8f4f2 : 0xff060806);
-    const char *s = (light ? six ? shore::OUTRO : five ? war::OUTRO : four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : six ? shore::INTRO : five ? war::INTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
+    const char *s = (light ? seven ? last::OUTRO : six ? shore::OUTRO : five ? war::OUTRO : four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : seven ? last::INTRO : six ? shore::INTRO : five ? war::INTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
     text(320, 196, s, a | (light ? 0x203438 : 0xe8e4c8), 1.1f, true);
 }
 
@@ -1978,22 +2007,25 @@ void setScene(const Game &g) {
     static int hour = -1;
     inTown = g.act == Game::CITY;
     inField = sabres = g.act == Game::WAR;
-    onBeach = modern = g.act == Game::DDAY;
+    onBeach = g.act == Game::DDAY;
+    modern = onBeach || inDoom;
     submerged = onBeach && g.screen == Game::PLAY && g.eye().z < 0;
     bled = !onBeach || g.beach < shore::LANDING ? 0 : g.beach == shore::LANDING ? clamp((g.stageTime - .8f) * .35f, 0, 1) : 1;
-    crowded = g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
+    crowded = inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
     atNight = g.act == Game::NIGHT || inTown;
     const bool moved = !setAgain;
     if (inTown && hour != int(g.dusk * 24)) { hour = int(g.dusk * 24); setAgain = true; }
     if (inField && hour != int(g.mist * 40)) { hour = int(g.mist * 40); setAgain = true; }
-    const Air *now = submerged ? &MURK : onBeach ? &OVERCAST : inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
+    const Air *now = inDoom ? within ? &INSIDE7 : &OUTSIDE7 : submerged ? &MURK : onBeach ? &OVERCAST : inField ? &LATE : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
+    if (inDoom && hour != hourOf()) { hour = hourOf(); setAgain = true; }
     if (was == now && !setAgain) return;
-    const bool drifts = was == now && moved;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
+    const bool drifts = (was == now && moved) || strikeTime >= 0;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
     was = now;
     setAgain = false;
     air = *now;
     ambient = {.40f, .48f, .64f};
     if (inField) air = fieldAir(g.mist);
+    if (inDoom) air = doomAir();
     if (inTown) {
         const float k = g.dusk;
         air = {blend(SIEGE.horizon, DUSK.horizon, k), mix(SIEGE.fog, DUSK.fog, k), mix(SIEGE.far, DUSK.far, k), mix(SIEGE.key, DUSK.key, k), mix(SIEGE.sky, DUSK.sky, k)};
@@ -2034,6 +2066,7 @@ void strip(Mat m, const Corner *c, int n) {
 }
 
 float lightAt(Vec p) {
+    if (within) return .97f;
     if (atNight) return inTown ? 1 : .9f;
     if (world.mound && p.z > world.land(p.x, p.y) + .8f && world.onMound(p.x, p.y)) return 1;
     float dark = 0;
@@ -2321,8 +2354,25 @@ void frame(const Game &g) {
     budget = VERTEX_BUFFER / 32 - 64 - (bare ? 0 : HUD_SHARE);          // bei der Landung gibt es keine Anzeige
     for (List &l : lists) { l.used = 0; l.mat = -1; }
     ++frameCount;
+    inDoom = g.act == Game::DOOMSDAY;
+    strikeTime = inDoom && g.screen == Game::PLAY && g.fate == last::IMPACT ? g.stageTime : -1;
+    shot = strikeTime >= 0 ? shotAt(strikeTime) : 0;
+    within = inDoom && g.aboard && !shot;
+    quakeH = 0;
+    gustY = 1e9f;
+    if (inDoom) heat = heatOf(g);
+    vista = within && (strikeTime >= 0 || (g.screen == Game::PLAY && g.me.pos.y > 172 && sinf(g.me.yaw) > -.4f));
+    if (vista || strikeTime >= 0) {
+        flight = last::flightAt(fmaxf(strikeTime, 0));
+        hull7 = axesOf(flight);
+        if (strikeTime > last::QUAKE && strikeTime < last::QUAKE + 6) { quakeY = last::quakeAt(strikeTime); quakeH = 6.5f; }
+        if (strikeTime > last::WALL_AT - 3) gustY = last::wallAt(strikeTime);
+    }
     setScene(g);
     lookAt(g);
+    const View inside = view;
+    if (shot) lookShot();
+    else if (vista) lookOutside();
     if (atNight) {
         flicker = .86f + .09f * sinf(g.time * 11) + .05f * sinf(g.time * 23.7f);
         flash = g.flare * .55f;
@@ -2333,7 +2383,7 @@ void frame(const Game &g) {
     mark(PREPARE);
     bool scene = g.screen != Game::INTRO && g.screen != Game::OUTRO;
     if (scene) {
-        const int N = world.chunks;
+        const int N = inDoom && !overLand() ? 0 : world.chunks;
         const float s = world.cell * World::CHUNK;
         cramped = onBeach && g.beach <= shore::LANDING && flat(g.me.pos, g.boat[0].pos) < 9;
         int count = 0;
@@ -2343,6 +2393,7 @@ void frame(const Game &g) {
             float d = flat(c, view.o);
             t.step = d < (inTown ? 35 : 42) ? 1 : d < 96 ? 2 : 4;
             if (cramped) t.step = t.hi < -.4f || d >= 96 ? 4 : 2;           // Meeresgrund, und davor steht die Bordwand
+            if (strikeTime >= 0) { t.step = d < 100 ? 2 : 4; if (j * s > gustY + 30) continue; }
             if (d > air.far + s || !visible(c, s * .72f + (t.hi - t.lo) * .5f)) continue;
             seen[count++] = {short(i), short(j), d};
         }
@@ -2380,14 +2431,16 @@ void frame(const Game &g) {
         if (inTown) { loadMatrix(view); drawLots(g); }
         mark(MODELS);
 
-        drawSky(g.time);
+        if (!inDoom) drawSky(g.time);
+        else if (!within || vista) { drawDoomSky(g); drawLastDay(g); }
+        if (within) { view = inside; camera = view.o; quakeH = 0; drawAboard(g); }
         if (inTown) drawTownSky(g);
         using namespace story;
         if (inTown) drawTown(g);
         else if (atNight) { drawHomes(); drawTraps(g); }
         else if (g.act == Game::BAY || onBeach) drawSea(g.time);
         if (g.act == Game::NIGHT || g.stage == night::FALL) drawHeli(g);
-        const bool vale = g.act == Game::VALLEY, cold = g.act == Game::ICE, bay = !g.prologue() && !vale && !cold && !inTown && !inField && !onBeach;
+        const bool vale = g.act == Game::VALLEY, cold = g.act == Game::ICE, bay = !g.prologue() && !vale && !cold && !inTown && !inField && !onBeach && !inDoom;
         if (vale) drawValley(g);
         if (cold) drawIce(g);
         if (inField) drawSites(g);
@@ -2407,7 +2460,8 @@ void frame(const Game &g) {
         if ((cold || inTown) && g.me.blade && g.screen == Game::PLAY) drawBlade(g);        // zuerst: die eigene Hand darf nie fehlen
         if (inField && g.me.musket && g.screen == Game::PLAY) drawMusket(g);
         if (onBeach && g.screen == Game::PLAY) { if (g.me.gunner) drawGun(g); else drawArm(g); }
-        for (const Soldier &m : g.squad) if (m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
+        if (inDoom && g.screen == Game::PLAY && strikeTime < 0) drawArm(g);
+        for (const Soldier &m : g.squad) if (!shot && m.active && (m.ride || flat(m.pos, view.o) < air.far)) drawSoldier(m, g.time, g.heli);
         float least = 1e9f;
         closest = nullptr;
         for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < least) { least = flat(m.pos, view.o); closest = &m; }
@@ -2422,7 +2476,7 @@ void frame(const Game &g) {
         if (cold || inTown || inField || onBeach) for (const Soldier &m : g.foe) if (m.active) rank(m.pos);
         if (cold) for (const Rider &r : g.rider) if (r.active) rank(r.pos);
         fine = third[2];
-        shadowReach = inTown ? 5 + 20 * ease : inField || onBeach ? 6 + 26 * ease : 40;
+        shadowReach = inTown ? 5 + 20 * ease : inField || onBeach ? 6 + 26 * ease : inDoom ? 8 + 26 * ease : 40;
         // Im Geschützbunker verdecken die Wände fast alle: Kopf und beide Seiten müssen dahinter liegen
         const bool boxed = onBeach && fabsf(view.o.x - shore::GUN_AT.x) < 9 && fabsf(view.o.y - 319) < 8;
         auto walled = [&](Vec p) {
@@ -2442,6 +2496,13 @@ void frame(const Game &g) {
         was = boxed;
         if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inTown && distant(m)) && !(boxed && (visible(m.pos + Vec{0, 0, 1}, 1.6f) ? behind[&m - g.foe] : true))) drawSoldier(m, g.time, g.heli);
 
+        if (inDoom && !shot) drawSwarm(g);
+        if (inDoom && !shot) for (int k = 0; k < last::IMPS; ++k) {
+            const last::Imp &q = g.imp[k];
+            if (!q.active || (within ? fabsf(q.pos.y - view.o.y) > 48 || q.pos.z < 20 : flat(q.pos, view.o) > fminf(air.far, 150))) continue;
+            drawImp(q, g.time, k == last::CHIEF && q.big ? 1.18f : 1);
+        }
+        if (inDoom && !shot) for (const Dino &d : g.dino) if (d.active && (within ? d.pos.z > 20 && view.o.y < 98 : flat(d.pos, view.o) < fminf(air.far, FAR))) drawDino(d, g.time);
         for (const Dino &d : g.dino) if ((bay || vale) && d.active && flat(d.pos, view.o) < FAR) drawDino(d, g.time);
         if (cold) drawHosts(g);
         if (inField) { drawStandins(g); drawRanks(g); }
@@ -2461,12 +2522,13 @@ void frame(const Game &g) {
         else if (vale) { drawWarfare(g); drawShafts(g); drawRift(g); }
         else if (inField) { drawWarfare(g); drawSmoke(g); drawRift(g); }
         else if (onBeach) { drawGore(g); drawWarfare(g); if (!submerged) drawFountains(g); drawTear(g, .07f); }
+        else if (inDoom) { if (!shot) { loadMatrix(view); if (strikeTime < 0) drawWarfare(g); drawPlasma(g); } }
         else if (bay) drawRift(g);
         else if (cold) { drawWarfare(g); drawWinter(g); }
 
         if (g.screen == Game::PLAY) {
             if (g.stage == night::FLY || g.stage == night::HIT) { if (atNight && !inTown) drawGun(g); }
-            else if (g.stage != night::FALL) { if (g.me.blade || inField || onBeach) {} else if (g.me.bow) drawBow(g); else drawRifle(g); }
+            else if (g.stage != night::FALL) { if (g.me.blade || inField || onBeach || inDoom) {} else if (g.me.bow) drawBow(g); else drawRifle(g); }
             if (!bare) budget += HUD_SHARE;
             hud(g);
         }
@@ -2670,6 +2732,12 @@ static void openMeshes() {
         {&beachMesh[shore::GUN][0], "fieldgun0.msh"}, {&beachMesh[shore::GUN][1], "fieldgun1.msh"}, {&beachMesh[shore::SIGN][0], "shsign0.msh"}, {&beachMesh[shore::POST][0], "shpost0.msh"}, {&beachMesh[shore::STEELGATE][0], "steelgate0.msh"}, {&beachMesh[shore::STEELGATE][1], "steelgate1.msh"},
         {&casemate[0], "casemate0.msh"}, {&casemate[1], "casemate1.msh"}, {&casemate[2], "casemate2.msh"}, {&craft[0], "craft0.msh"}, {&craft[1], "craft1.msh"}, {&craft[2], "craft2.msh"}, {&bowRamp, "bowramp0.msh"}, {&plane[0], "p470.msh"}, {&plane[1], "p471.msh"},
         {&props[P_BESS], "brownbess0.msh"}, {&props[P_BESS + 1], "brownbess1.msh"}, {&props[P_BESS + 2], "brownbess2.msh"}, {&props[P_BESS + 3], "brownbess3.msh"}, {&props[P_BESS_L], "brownbess_l.msh"}, {&props[P_BESS_R], "brownbess_r.msh"},
+        {&mother[0], "mother0.msh"}, {&mother[1], "mother1.msh"}, {&mother[2], "mother2.msh"}, {&heart, "reactor0.msh"}, {&hoop, "ring0.msh"},
+        {&gear[last::CAGE][0], "cage0.msh"}, {&gear[last::BIGCAGE][0], "bigcage0.msh"}, {&gear[last::LAMP][0], "lamp0.msh"}, {&gear[last::CHEST][0], "chest0.msh"}, {&gear[last::POD][0], "pod0.msh"}, {&gear[last::DESK][0], "desk0.msh"},
+        {&gear[last::CAGE][1], "cage0.msh"}, {&gear[last::BIGCAGE][1], "bigcage0.msh"}, {&gear[last::LAMP][1], "lamp0.msh"}, {&gear[last::CHEST][1], "chest0.msh"}, {&gear[last::POD][1], "pod1.msh"}, {&gear[last::DESK][1], "desk1.msh"},
+        {&chamber[0], "room0.msh"}, {&chamber[1], "room1.msh"}, {&chamber[2], "room2.msh"}, {&chamber[3], "room3.msh"}, {&chamber[4], "room4.msh"}, {&chamber[5], "room5.msh"}, {&chamber[6], "room6.msh"},
+        {&bird[0][0], "flyer0.msh"}, {&bird[0][1], "flyer1.msh"}, {&bird[1][0], "wingl0.msh"}, {&bird[1][1], "wingl1.msh"}, {&bird[2][0], "wingr0.msh"}, {&bird[2][1], "wingr1.msh"},
+        {&props[P_PLASMA], "plasma0.msh"}, {&props[P_PLASMA_FAR], "plasma1.msh"}, {&props[P_PLASMA_L], "plasma_l.msh"}, {&props[P_PLASMA_R], "plasma_r.msh"},
         {&engine[0], "treb0.msh"}, {&engine[1], "treb1.msh"}, {&engine[2], "treb2.msh"}, {&sweep[0], "trebarm0.msh"}, {&sweep[1], "trebarm1.msh"}, {&sweep[2], "trebarm2.msh"},
         {&wares[0][0], "stall0.msh"}, {&wares[0][1], "stall1.msh"}, {&wares[1][0], "haycart0.msh"}, {&wares[1][1], "haycart1.msh"}, {&wares[1][2], "haycart2.msh"},
         {&wares[2][0], "anvil0.msh"}, {&wares[2][1], "anvil1.msh"}, {&wares[3][0], "brazier0.msh"}, {&wares[3][1], "brazier1.msh"}, {&wares[3][2], "brazier2.msh"},

@@ -184,7 +184,7 @@ void drawRanks(const Game &g) {
     }
 }
 
-void drawSmoke(const Game &g) {
+__attribute__((optimize("O2"))) void drawSmoke(const Game &g) {
     // Pulverdampf: große, langsame Wolken, die mit dem Wind über das Feld ziehen
     for (const war::Bank &b : g.bank) if (b.age < b.life) {
         const float t = b.age / b.life, d = length(b.pos - view.o), s = b.size * (.55f + 1.1f * sqrtf(t));
