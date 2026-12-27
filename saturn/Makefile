@@ -8,7 +8,7 @@ OUT  := ../build/saturn
 Y    := ../engine/yabause
 OBJ  := $(OUT)/obj
 KEY  := saturn
-DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(SUMS),-DSUMS=$(SUMS))
+DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(SUMS),-DSUMS=$(SUMS)) $(if $(VAR),-DVAR=$(VAR))
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
          -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec

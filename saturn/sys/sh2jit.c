@@ -40,10 +40,15 @@ struct { u8 *host, *marks; } jit_pages[4096] __attribute__((aligned(32)));
 #define BLOCKS 12000
 #define NODES 40000
 #define LOOK 8192
-#define MOST 60                     /* instructions in a block */
+#ifndef VAR
+#define VAR 0
+#endif
+#define MOST (VAR == 3 ? 60 : 96)                     /* instructions in a block */
+#define PARTS 5                     /* pieces of the program in a block */
 typedef struct Exit { void *literal; u32 target; struct Exit *next; } Exit;
 typedef struct {
-	u32 pc, end, lit_lo, lit_hi;
+	u32 pc;
+	struct { u32 lo, hi; } part[2 * PARTS]; int parts;     /* first the pieces, then their constants */
 	u16 *code;
 	Exit *in;
 	u16 next, flags;
@@ -247,8 +252,9 @@ static int ptr_reg, ptr_add, ptr_parity;   /* r9 = host address of ptr_reg's sto
 static int r0_is;                          /* this register's value is in r0, too */
 static int t_native, t_mem, t_after;       /* where T is; whether anybody needs it after this instruction */
 static struct { u8 k; u32 v; } known[32];  /* 1: probably, 2: for sure */
-static Block *cur;
-static Info ops[MOST + 2]; static int nops; static u32 start_pc;
+static Block *cur; static int cur_part;
+static Info ops[MOST + 2]; static int nops; static u32 start_pc, op_at[MOST + 2];   /* where each instruction is */
+static u8 goes_on[MOST + 2];               /* a jump the block follows: what comes next is its target */
 
 static void literal(u32 v, int reg) {
 	if ((s32)v >= -128 && (s32)v < 128) { MOVI(v, reg); return; }
@@ -456,7 +462,7 @@ static int run(int i, int g, int *lo, int *hi, int *store, int *parity) {
 		}
 		if (f->kind == MACS && f->wr >> g & 1) break;
 		if (f->wr >> g & 1) {
-			u16 op = peek(start_pc + i * 2);
+			u16 op = peek(op_at[i]);
 			if (op >> 12 != 7) break;
 			off += (s8)op;
 			if (off > 110 || off < -110) break;
@@ -588,8 +594,8 @@ static void one(int i, u32 pc) {
 	case LITERAL: {
 		u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4;
 		u32 v = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at);
-		if (at < cur->lit_lo) cur->lit_lo = at;
-		if (at + 4 > cur->lit_hi) cur->lit_hi = at + 4;
+		__typeof__(cur->part[0]) *lit = cur->part + cur->parts + cur_part;
+		if (at < lit->lo) lit->lo = at; if (at + 4 > lit->hi) lit->hi = at + 4;
 		literal(v, dst(n)); done(n);
 		known[n].k = 2; known[n].v = v;
 		return;
@@ -732,19 +738,20 @@ static struct { u32 at; s8 by; u8 size; } tally;   /* and a counter in memory: l
 static int waits(int last) {                 /* does the loop from the start to this jump only wait for something? */
 	u32 written = 0, later = 0, once = 0, more = 0, count = 0;
 	counters = 0; tally.size = 0;
+	for (int i = 0; i <= last; i++) if (goes_on[i]) return 0;
 	int skip = -1; u32 used = 0;
 	for (int i = 0; i + 3 <= last; i++) {     /* mov.l =address,Ra; mov @Ra,Rb; add #n,Rb; mov Rb,@Ra */
-		const Info *f = ops + i; const u16 a = peek(start_pc + i * 2 + 4);
+		const Info *f = ops + i; const u16 a = peek(op_at[i + 2]);
 		if (f->kind != LITERAL || f[1].kind != MEM || f[1].store || f[1].post || f[1].index || f[1].disp || a >> 12 != 7 || f[3].kind != MEM || !f[3].store || f[3].post || f[3].index || f[3].disp) continue;
-		const int ra = f[1].base, rb = f[1].val; const u16 op = peek(start_pc + i * 2);
+		const int ra = f[1].base, rb = f[1].val; const u16 op = peek(op_at[i]);
 		if (ra == rb || f->wr != 1u << ra || (a >> 8 & 15) != rb || f[3].base != ra || f[3].val != rb || f[3].size != f[1].size || op >> 12 != 13) continue;
-		tally.at = peek_long(((start_pc + i * 2) & ~3) + 4 + (op & 255) * 4); tally.by = a; tally.size = 1 << f[1].size;
+		tally.at = peek_long((op_at[i] & ~3) + 4 + (op & 255) * 4); tally.by = a; tally.size = 1 << f[1].size;
 		if (host_page(tally.at) && tally.at < 0x40000000) { skip = i; used = 1u << ra | 1u << rb; } else tally.size = 0;
 		break;
 	}
 	for (int i = 0; i <= last; i++) {
 		if (skip >= 0 && i >= skip && i < skip + 4) continue;
-		const int n = peek(start_pc + i * 2) >> 8 & 15, adds = peek(start_pc + i * 2) >> 12 == 7;
+		const int n = peek(op_at[i]) >> 8 & 15, adds = peek(op_at[i]) >> 12 == 7;
 		if (adds && !((once | more) >> n & 1)) once |= 1 << n; else more |= ops[i].rd | ops[i].wr;
 	}
 	count = once & ~more;
@@ -761,7 +768,7 @@ static int waits(int last) {                 /* does the loop from the start to 
 		written |= f->wr;
 		if (f->wr & count && f->kind == ALU) {
 			if (counters == 2) return 0;
-			const u16 op = peek(start_pc + i * 2);
+			const u16 op = peek(op_at[i]);
 			int by = (s8)op, size = by < 0 ? -by : by;
 			if (!size || size & (size - 1) || size > 4) return 0;
 			counter[counters].reg = op >> 8 & 15; counter[counters++].by = by;
@@ -860,6 +867,7 @@ static void kill_block(Block *k) {
 	k->in = NULL;
 	jit_stats.killed++;
 }
+static int hits(const Block *k, u32 a, u32 b) { for (int i = 0; i < 2 * k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1; return 0; }
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
 	u32 page = a & 0x07F00000, b;
@@ -871,8 +879,7 @@ static void written(u32 a, u32 size) {
 		u16 *link = &granule[g];
 		while (*link) {
 			Block *k = blocks + nodes[*link].block;
-			u32 off = k->pc & 0x20000000;                    /* blocks can be from the uncached addresses */
-			if (!(k->flags & DEAD) && ((a < k->end - off && b > k->pc - off) || (k->lit_hi && a < k->lit_hi - off && b > k->lit_lo - off))) kill_block(k);
+			if (!(k->flags & DEAD) && hits(k, a, b)) kill_block(k);
 			if (k->flags & DEAD) *link = nodes[*link].next;
 			else { link = &nodes[*link].next; left++; }
 		}
@@ -883,19 +890,43 @@ static void written(u32 a, u32 size) {
 	}
 }
 
+/* Is there a small function without calls and loops at pc? Its number of instructions, 0: no */
+static int small(u32 pc) {
+	static Info f;
+	if (!host_page(pc) || pc & 1) return 0;
+	for (int n = 0; n < 40; n++, pc += 2) {
+		const u16 op = peek(pc); info(op, &f);
+		if (op == 0x000B) { info(peek(pc + 2), &f); return f.wr >> PR & 1 || f.kind == INTERP ? 0 : n + 2; }
+		if (f.kind == INTERP || f.kind == BRANCH || f.wr >> PR & 1 || (f.kind == COND && (s8)op < 0)) return 0;
+	}
+	return 0;
+}
+/* where the call at p goes to, when that is a constant of the block */
+static u32 callee(u16 op, u32 p) {
+	if (op >> 12 == 11) return p + 4 + ((s16)(op << 4) >> 3);
+	if ((op & 0xF0FF) != 0x400B) return 0;
+	const int n = op >> 8 & 15;
+	for (int i = nops - 1; i >= 0; i--) if (ops[i].wr >> n & 1) {
+		const u16 q = peek(op_at[i]);
+		return ops[i].kind == LITERAL && q >> 12 == 13 ? peek_long((op_at[i] & ~3) + 4 + (q & 255) * 4) : 0;
+	}
+	return 0;
+}
 static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
-	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 300 || code_end - o < 4096) flush_wanted = 1;
+	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 100 || code_end - o < 4096) flush_wanted = 1;
 	if (flush_wanted) jit_flush();
 	u32 p = pc;
 	int slots[MOST + 2], live = 1;
-	memset(slots, 0, sizeof slots);
+	memset(slots, 0, sizeof slots); memset(goes_on, 0, sizeof goes_on);
+	u32 back = 0, piece = pc; int parts = 0; struct { u32 lo, hi; } part[2 * PARTS] = { };
+#define NEXT(to) (part[parts].lo = piece, part[parts++].hi = p, p = piece = (to))
 	/* read it. A loaded value costs a cycle when it is used at once; the memory another one when the next instructions
 	 * are fetched at the same time, which is so for every second place */
 	for (nops = 0; nops < most; ) {
 		Info *f = ops + nops;
 		if (!host_page(p)) break;
-		u16 op = peek(p);
-		info(op, f);
+		u16 op = peek(p); const u32 here = p; int size;
+		info(op, f); op_at[nops] = p;
 		int has_slot = f->kind == BRANCH || (f->kind == COND && op & 0x0400);
 		if (has_slot) {
 			info(peek(p + 2), f + 1);
@@ -906,21 +937,30 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		if (f->kind == MEM && p & 2) f->cycles++;
 		nops++; p += 2;
 		if (f->kind == INTERP) break;
-		if (has_slot) { if (ops[nops].kind == MEM && p & 2) ops[nops].cycles++; slots[nops++] = 1; p += 2; }
-		if (f->kind == BRANCH) break;
+		if (has_slot) { if (ops[nops].kind == MEM && p & 2) ops[nops].cycles++; op_at[nops] = p; slots[nops++] = 1; p += 2; }
+		if (f->kind == BRANCH) {                 /* on into a small function, back out of it, along a jump */
+			const int i = f - ops; u32 to;
+			if (parts >= PARTS - 1) break;
+			if (op == 0x000B && back) { goes_on[i] = 1; NEXT(back); back = 0; continue; }
+			if (back) break;
+			if (VAR != 1 && (to = callee(op, here)) && parts < PARTS - 2 && (size = small(to)) && nops + size < most - 8 && !(f[1].wr >> PR & 1)) { goes_on[i] = 1; back = here + 4; NEXT(to); continue; }
+			if (VAR != 2 && op >> 12 == 10 && (to = here + 4 + ((s16)(op << 4) >> 3)) > here && nops < most / 2 && host_page(to)) { goes_on[i] = 1; NEXT(to); continue; }
+			break;
+		}
 	}
 	if (!nops) return NULL;
+	NEXT(p);
 	/* where is T needed? */
 	u8 after[MOST + 2];
 	const Info *last = ops + nops - 1 - slots[nops - 1];
 	if (last->kind == BRANCH) {
-		u16 op = peek(pc + (last - ops) * 2);
-		live = op >> 12 == 10 || op >> 12 == 11 ? t_live_at(pc + (last - ops) * 2 + 4 + ((s16)(op << 4) >> 3)) : 1;
+		const u32 at = op_at[last - ops]; u16 op = peek(at);
+		live = op >> 12 == 10 || op >> 12 == 11 ? t_live_at(at + 4 + ((s16)(op << 4) >> 3)) : 1;
 	} else live = last->kind == INTERP ? 1 : t_live_at(p);
 	for (int i = nops - 1; i >= 0; i--) {
 		const int c = slots[i] ? i - 1 : i;
-		if (ops[c].kind == COND && (slots[i] || !(peek(pc + i * 2) & 0x0400))) {
-			int t = pc + c * 2 + 4 + (s8)peek(pc + c * 2) * 2;
+		if (ops[c].kind == COND && (slots[i] || !(peek(op_at[i]) & 0x0400))) {
+			u32 t = op_at[c] + 4 + (s8)peek(op_at[c]) * 2;
 			live |= t_live_at(t);
 		}
 		after[i] = live;
@@ -930,7 +970,8 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if ((u32)o & 31) o = (u16 *)(((u32)o + 31) & ~31);
 	Block *k = cur = blocks + ++nblocks;
 	memset(k, 0, sizeof *k);
-	k->pc = start_pc = pc; k->end = p; k->code = o; k->lit_lo = ~0u;
+	k->pc = start_pc = pc; k->parts = parts; memcpy(k->part, part, sizeof k->part); k->code = o; cur_part = 0;
+	for (int i = 0; i < parts; i++) k->part[parts + i].lo = ~0u;
 	memset(add, 0, sizeof add);
 	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
@@ -938,7 +979,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	nstubs = npool = stub_bytes = s_known = 0;
 	int i = 0, ended = 0;
 	for (; i < nops; i++) {
-		const u32 at = pc + i * 2;
+		const u32 at = op_at[i];
 		const Info *f = ops + i;
 		const u16 op = peek(at);
 		room(0);
@@ -989,6 +1030,12 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		}
 		if (f->kind == BRANCH) {
 			const int n = op >> 8 & 15, top = op >> 12;
+			if (goes_on[i]) {
+				t_after = after[i + 1];
+				if (f->wr >> PR & 1) { literal(at + 4, 0); use_r0(); STS(0, SLOT(PR)); changed(PR); }
+				cyc += f->cycles; slot(i + 1, at + 2); i++; cur_part++;
+				continue;
+			}
 			u32 target = 0; int direct = 0, reg = -1;
 			t_after = after[i + 1];
 			if (top == 10 || top == 11) { target = at + 4 + ((s16)(op << 4) >> 3); direct = 1; }
@@ -1030,12 +1077,14 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
 	icache_sync_range((uintptr_t)k->code, (o - k->code) * 2);
 	/* where it came from */
-	for (int part = 0; part < 2; part++) {
-		u32 a = part ? k->lit_lo : k->pc, b = part ? k->lit_hi : k->end;
-		if (a >= b) continue;
+	for (int n = 0; n < 2 * k->parts; n++) {
+		u32 a = k->part[n].lo, b = k->part[n].hi;
+		if (a >= b) { k->part[n].lo = k->part[n].hi = 0; continue; }
+		b -= a; a &= 0x07FFFFFF; if ((a & 0x07F00000) != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);      /* all mirrors are one */
+		b += a; k->part[n].lo = a; k->part[n].hi = b;
 		for (u32 q = a & ~255u; q < b; q += 256) {
 			int g = granule_of(q);
-			if (part && q + 256 > (k->pc & ~255u) && q < k->end) continue;
+			if (granule[g] && nodes[granule[g]].block == nblocks) continue;
 			nodes[++nnodes].block = nblocks; nodes[nnodes].next = granule[g]; granule[g] = nnodes;
 		}
 		mark(a, b, 1);
