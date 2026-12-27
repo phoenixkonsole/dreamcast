@@ -549,6 +549,7 @@ void run(const char *name, bool night) {
         game.me.pos = grounded(TRAIL[0]);
         game.squad[WHITLOCK].pos = grounded(TRAIL[0] + Vec{2, -2});
     }
+    gfx::adapt = TOUR == 9;
     unsigned frames = 0, over = 0, worst = 0, slow[gfx::PARTS] = {};
     uint64_t sum = 0, part[gfx::PARTS] = {};
     float most = 0;

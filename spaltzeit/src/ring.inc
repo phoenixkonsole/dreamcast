@@ -228,12 +228,14 @@ shore::Dog dogOf[STANDINS];
 
 void pick9(const Game &g, int most) {
     stood = 0;
+    const bool battle = g.arc >= ring::LINE1 && g.arc <= ring::STEPS;      // jeder Ausgeformte kostet gut 1 ms
+    if (battle) most = ease > .6f ? 4 : 3;
     for (int k = 0; k < ring::UNITS; ++k) {
         const Extra &e = g.extra[k];
         if (!e.active) continue;
         const auto kind = g.soul[k].kind;
         const bool huge = kind == ring::Unit::SHEPHERD;
-        const float dx = e.pos.x - view.o.x, dy = e.pos.y - view.o.y, d2 = dx * dx + dy * dy, near = huge ? 70 : fmaxf((kind == ring::Unit::BEAST ? 16 : kind == ring::Unit::WARDEN ? 15 : 11) * ease, 5);
+        const float dx = e.pos.x - view.o.x, dy = e.pos.y - view.o.y, d2 = dx * dx + dy * dy, near = huge ? 70 : fmaxf((kind == ring::Unit::BEAST ? 16 : kind == ring::Unit::WARDEN ? 15 : 11) * ease, battle ? 4 : 5);
         if (d2 > near * near || !visible(e.pos + Vec{0, 0, 1}, huge ? 2.2f : 1.3f)) continue;
         const float d = (sqrtf(d2) + (e.fall > 1 ? 5 : 0)) * (huge ? .2f : kind == ring::Unit::BEAST ? .7f : 1);
         int at = stood < most ? stood++ : most;
