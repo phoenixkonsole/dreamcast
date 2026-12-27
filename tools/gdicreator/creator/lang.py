@@ -213,12 +213,12 @@ GERMAN = {
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
     # Quake II and Kingpin
     "Alone against the Strogg": "Allein gegen die Strogg",
-    "The three levels of the free demo, which follow each other. Save in the middle of a level on the memory card.":
-        "Die drei Level der kostenlosen Demo, die aufeinander folgen. Speichert mitten im Level auf die Memory Card.",
+    "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.":
+        "Die drei Level der kostenlosen Demo, die aufeinander folgen, auch für bis zu vier Spieler. Speichert mitten im Level auf die Memory Card.",
     "Gangs, pipes and pistols, for adults only": "Banden, Rohre und Pistolen, nur für Erwachsene",
-    "The levels of the demo in Skidrow: talk, hire people, trade and fight. "
+    "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
     "For adults only: brutal violence and very coarse language.":
-        "Die Level der Demo in Skidrow: reden, Leute anheuern, handeln und kämpfen. "
+        "Die Level der Demo in Skidrow: reden, Leute anheuern, handeln und kämpfen, auch mit bis zu vier Spielern. "
         "Nur für Erwachsene: brutale Gewalt und sehr derbe Sprache.",
     "Folder of the demo (pak0.pak)": "Ordner der Demo (pak0.pak)",
     "This is the full version of Quake II. Only the free demo works.":

@@ -21,18 +21,26 @@ Beide laufen mit den **16 MB einer unveränderten Dreamcast**, geprüft im Emula
 - Kingpin: alle sieben Karten der Demo (Vorspann, Straßen, Kanal, Bar, Pfandleihe, Motorradfahrt am Ende).
   Vom Vorspann bis zum Schlussbild geht alles: mit Leuten reden, Leute anheuern und mitnehmen, einkaufen,
   Schlüssel, Kämpfe mit Rohr, Pistole und Schrotflinte, Taschenlampe, Speichern und Laden.
-- Meist 60 Bilder je Sekunde in Flycast.
+- **Bis zu vier Spieler an einer Konsole** mit geteiltem Bildschirm: gegeneinander oder zusammen durch die Demo.
+- **Spiel über das Netz** im Menü „Multiplayer“ (Kingpin: „Gang Bang“): eines eröffnen, im eigenen Netz suchen oder
+  eine Adresse eingeben. Mehrere Spieler an einer Konsole können ein Spiel eröffnen, dem andere über das Netz beitreten.
+- **Musik**: In keiner der beiden Demos ist welche. Deshalb gibt es je drei neue Stücke, die der Umwandler berechnet
+  (`tools/q2data/music.py`), nicht die Musik der Originale. Die Lautstärke steht im Menü „Options“.
+- Meist 60 Bilder je Sekunde in Flycast. Zu viert gemessen: Quake II 27, Kingpin 22 bis 27.
 
 Noch offen:
 
 - **Auf echter Hardware nicht ausprobiert.** Flycast rechnet nicht taktgenau, die Konsole kann langsamer sein.
 - Mit nachgeahmtem Laufwerk (150 ms je Sprung, 1 MB/s, geschätzt) lädt ein Level von Quake II etwa 7,
   eines von Kingpin 11 bis 15 Sekunden.
-- Der Ton ist nur gemessen, nicht angehört. Die Musik von Quake II lag auf CD-Spuren und ist nicht in der Demo.
+- Der Ton ist nur gemessen, nicht angehört.
+- Netz: Ausprobiert ist eine Konsole in Flycast mit Broadband-Adapter, die einem Spiel auf dem PC-Testprogramm beitritt.
+  **Nicht ausprobiert** sind LAN-Adapter, Modem, zwei Konsolen und eine Konsole, die das Spiel eröffnet.
+  Mitspieler brauchen dieses Programm: Die Verbindung passt nicht zu den Originalen.
 - Ein Mensch hat noch keines der beiden durchgespielt, die Tasten sind per Skript gedrückt worden.
 - Kingpin ist eine Nachbildung: Verhalten und Schaden der Gegner sind nach Gefühl eingestellt, nicht wie im Original.
-  Nicht nachgebildet sind Schritte je nach Boden und der Regen. „Gang Bang“ (mehrere Spieler) fehlt.
-- Kein Spiel für mehrere Spieler. Die Vollversionen gehen nicht.
+  Der Regen ist nicht nachgebildet. Welcher Boden wie klingt, ist aus den Texturen erschlossen.
+- Die Vollversionen gehen nicht.
 
 ## Steuerung
 
@@ -70,8 +78,8 @@ Die Belegung steht in `quake2/sys/q_pad.c`.
 
 ## Spielstände
 
-Ein Stand wächst mit den besuchten Leveln: bei Quake II 25 bis 80 Blöcke, bei Kingpin 24 bis etwa 100, wenn man
-überall war. **Erst ausschalten, wenn oben „Saved on memory card“ steht.** Bei jedem neuen Level speichert das
+Ein Stand wächst mit den besuchten Leveln: etwa 21 bis 80 Blöcke, wenn man
+überall war. Er ist mit XZ gepackt. **Erst ausschalten, wenn oben „Saved on memory card“ steht.** Bei jedem neuen Level speichert das
 Spiel von allein.
 
 ## Bauen
@@ -96,9 +104,12 @@ schreibt den Ton. `DISC=1` macht das Lesen in einem Emulator so langsam wie auf 
 
 | Ordner | Inhalt |
 |---|---|
-| `quake2/sys` | Grafik (`r_*.c`), Ton (`s_main.c`), Controller, Memory Card, Lesen von der Disc |
+| `quake2/sys` | Grafik (`r_*.c`), Ton (`s_main.c`, Musik `s_music.c`), geteilter Bildschirm (`q_split.c`, `q_view.c`), Netz (`q_net.c`, `q_multi.c`), Controller, Memory Card, Lesen von der Disc |
 | `quake2/kp` | Regeln und Anzeige von Kingpin |
 | `quake2/tools` | Umwandlung der Daten; `make-order.py` legt fest, in welcher Reihenfolge sie auf der Disc liegen |
 | `engine/quake2` | Quelltext von id Software mit den nötigen Änderungen |
+
+Eigene Musik: `music/track02.wav` und so weiter in den Ordner der Demo legen, bevor man mit `convert.py` umwandelt; die Zahl
+ist die CD-Spur, die ein Level verlangt.
 
 Der größte Speicherblock, die Geometrie eines Levels, ist fest reserviert: Sonst zerstückeln viele Levelwechsel den Speicher.

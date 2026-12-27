@@ -52,10 +52,10 @@ ENTRIES = (
           "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
           118, "Folder of the demo (pak0.pk3)"),
     Entry("quake2", "Quake II", DEMO, "Alone against the Strogg",
-          "The three levels of the free demo, which follow each other. Save in the middle of a level on the memory card.",
+          "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.",
           39, "Folder of the demo (pak0.pak)"),
     Entry("kingpin", "Kingpin: Life of Crime", DEMO, "Gangs, pipes and pistols, for adults only",
-          "The levels of the demo in Skidrow: talk, hire people, trade and fight. "
+          "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
           "For adults only: brutal violence and very coarse language.",
           110, "Folder of the demo (pak0.pak)"),
     Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",

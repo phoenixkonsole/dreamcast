@@ -138,6 +138,7 @@ or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), 
 former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
 in the installer is run. Converting takes about two minutes.
 
+Up to four players share the screen, or play through a network. The music is new, not that of the original.
 Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
 id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
 
@@ -153,8 +154,9 @@ The creator downloads the demo (39 MB) from [Yamagi](https://deponie.yamagi.org/
 [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), checks its SHA-256, shows the licence in it
 and goes on after you have accepted it. Nothing in the installer is run. Converting takes about a minute.
 
-Tested in Flycast only, not on a real console. No music, no game for several players, and the full version does not
-work. The images contain data by id Software and are only for yourself. Controls and state:
+Up to four players share the screen, or play through a network. The demo has no music, so the converter makes three new
+pieces of its own. Tested in Flycast only, not on a real console, and the full version does not work. The images contain
+data by id Software and are only for yourself. Controls and state:
 [quake2/README.md](../../quake2/README.md) (German).
 
 ```sh
@@ -169,6 +171,7 @@ program is on it. People may act differently from the original. The creator down
 [Internet Archive](https://archive.org/details/KingpinLifeOfCrime), checks its SHA-256 and shows the licence in it.
 Converting takes about two minutes.
 
+Up to four players share the screen, or play through a network. The music is new, not that of the original.
 Tested in Flycast only, not on a real console. The full version does not work. The images contain data by Xatrix and
 Interplay and are only for yourself. Controls and state: [quake2/README.md](../../quake2/README.md) (German).
 
@@ -580,6 +583,7 @@ oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf
 früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
 zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
 
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Musik ist neu, nicht die des Originals.
 Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
 von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
 
@@ -596,8 +600,8 @@ Der Creator lädt die Demo (39 MB) von [Yamagi](https://deponie.yamagi.org/quake
 Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert
 etwa eine Minute.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole. Ohne Musik, ohne Spiel für mehrere, und die Vollversion geht
-nicht. Die Images enthalten Daten von id Software und sind nur für dich selbst. Steuerung und Stand:
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Demo hat keine Musik, deshalb berechnet der
+Umwandler drei neue Stücke. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von id Software und sind nur für dich selbst. Steuerung und Stand:
 [quake2/README.md](../../quake2/README.md).
 
 ```sh
@@ -612,6 +616,7 @@ nichts darauf. Die Leute können sich anders verhalten als im Original. Der Crea
 [Internet Archive](https://archive.org/details/KingpinLifeOfCrime), prüft ihre SHA-256 und zeigt die enthaltene Lizenz.
 Das Umwandeln dauert etwa zwei Minuten.
 
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Musik ist neu, nicht die des Originals.
 Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von
 Xatrix und Interplay und sind nur für dich selbst. Steuerung und Stand: [quake2/README.md](../../quake2/README.md).
 
