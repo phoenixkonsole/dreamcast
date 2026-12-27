@@ -1791,6 +1791,9 @@ BOOL CGame::AddPlayers(void)
     }
   } catch (char *strError) {
     CPrintF(TRANSV("Cannot add player:\n%s\n"), strError);
+#ifdef SAM_PORT
+    printf("[SAM] cannot add a player: %s\n", strError);
+#endif
     return FALSE;
   }
 
@@ -1980,6 +1983,25 @@ static void MakeSplitDrawports(enum CGame::SplitScreenCfg ssc, INDEX iCount, CDr
   apdpDrawPorts[4] = NULL;
   apdpDrawPorts[5] = NULL;
   apdpDrawPorts[6] = NULL;
+
+#ifdef SAM_PORT
+  // The PowerVR cuts at tiles of 32 pixels; between the halves one row stays black.
+  if (ssc>=CGame::SSC_PLAY2 && ssc<=CGame::SSC_PLAY4) {
+    static const PIX aapixViews[3][4][3] = {        // left, top, width
+      {{  96, 0, 448 }, {   0, 0,   0 }},
+      {{ 160, 0, 320 }, {   0, 1, 320 }, { 320, 1, 320 }},
+      {{   0, 0, 320 }, { 320, 0, 320 }, {   0, 1, 320 }, { 320, 1, 320 }} };
+    const INDEX ct = INDEX(ssc-CGame::SSC_PLAY1)+1;
+    for (INDEX i=0; i<ct; i++) {
+      const PIX *ppix = aapixViews[ct-2][ct==2 ? 0 : i];
+      const PIX pixTop = (ct==2 ? i : ppix[1])*256;
+      adpDrawPorts[i] = CDrawPort( pdp, PIXaabbox2D( PIX2D(ppix[0], pixTop), PIX2D(ppix[0]+ppix[2], pixTop+224)));
+      apdpDrawPorts[i] = &adpDrawPorts[i];
+    }
+    iFirstObserver = ct;
+    return;
+  }
+#endif
 
   // if observer
   if (ssc==CGame::SSC_OBSERVER) {
@@ -2295,6 +2317,10 @@ void CGame::GameRedrawView( CDrawPort *pdpDrawPort, ULONG ulFlags)
         // if there is a viewer
         if (apenViewers[i]!=NULL) {
           bHadViewers = TRUE;
+#ifdef SAM_PORT
+          extern void SamR_NextView(void);
+          SamR_NextView();
+#endif
           // if predicted
           if (apenViewers[i]->IsPredicted()) {
             // use predictor instead

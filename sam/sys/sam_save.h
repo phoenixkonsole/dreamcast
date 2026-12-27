@@ -27,9 +27,14 @@ struct SamNext {
   int kind;                      // CHANGE: with what is in samSave, from the marker of the group on
   char level[80];
   int link;                      // CHANGE: WorldLinkType, DEMO and NO_NEXT: the number of the next demo
-  float place[6];                // and the player as seen from the link
+  float place[4][6];             // and the players as seen from the link
+  int difficulty;
+  int players;                   // more than one: on a split screen, nothing is saved
+  int mode, limit, minutes;      // see SamGame
+  SamSave things[4];             // CHANGE with several players: what they have, empty magic: they were dead, only the score counts
 };
 extern SamNext samNext;
+int Sam_KeptPlayers(void);       // of the start that comes, before Sam_Restarted
 extern bool samLeave;            // the player is at an exit, samNext says where it leads
 
 bool Sam_Restart(void);          // with samNext and samSave; returns if it cannot
@@ -42,6 +47,7 @@ const char *Sam_SaveGame(void);  // with the state of the level
 extern bool samStateFailed;      // loading ended in the middle
 struct XzWork;
 void Sam_BeginState(bool bLoad);
+void Sam_NoState(void);            // the level that begins cannot be saved
 void Sam_AfterTick(void);
 bool Sam_StateBegins(void);        // the level is there, but not the state that saved games go by
 void Sam_StateLoaded(void);

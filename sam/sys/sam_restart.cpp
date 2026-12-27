@@ -40,6 +40,13 @@ void timer_shutdown(void);
 unsigned char *Sam_FirstData(unsigned &at, unsigned &size);
 }
 
+int Sam_KeptPlayers(void) {
+    if (getenv("SAM_PLAYERS")) return atoi(getenv("SAM_PLAYERS"));
+    Kept k;
+    memcpy(&k, kept, sizeof(k));
+    return !memcmp(k.magic, "SAMNEXT", 8) && k.sum == Sum(k) ? k.next.players : 0;
+}
+
 bool Sam_Restarted(void) {
     Kept k;
     memcpy(&k, kept, sizeof(k));

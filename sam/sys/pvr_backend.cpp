@@ -3,6 +3,7 @@
 // list is closed. GNU GPL v2.
 #ifdef _arch_dreamcast
 #include "sam_render.h"
+#include "sam_save.h"
 
 #include <kos.h>
 #include <dc/pvr.h>
@@ -12,7 +13,7 @@
 
 namespace {
 
-const int VERTEX_MEMORY = 768 * 1024;
+const int VERTEX_MEMORY = 768 * 1024, VERTEX_MEMORY_SPLIT = 1152 * 1024;
 const size_t SPARE_MEMORY = 1024 * 1024;   // of video memory, for shadows and effects
 
 struct Buffer {               // polygon headers and vertices, 32 bytes each
@@ -35,6 +36,15 @@ struct Buffer {               // polygon headers and vertices, 32 bytes each
 Buffer waiting[SAM_LISTS];    // the opaque one stays empty
 bool headerPending[SAM_LISTS];
 pvr_poly_hdr_t pending[SAM_LISTS];
+
+// Parts of the screen, for several players: the chip leaves out whole tiles of 32 x 32
+// pixels, so views begin and end at these.
+struct Tiles {
+    uint32_t left, top, right, bottom;
+    bool operator==(const Tiles &t) const { return left == t.left && top == t.top && right == t.right && bottom == t.bottom; }
+};
+const Tiles WHOLE = { 0, 0, 19, 14 };
+Tiles wanted[SAM_LISTS], current[SAM_LISTS];   // for the pending header; what the list says at last
 
 const int kosBlend[] = { PVR_BLEND_ZERO, PVR_BLEND_ONE, PVR_BLEND_DESTCOLOR, PVR_BLEND_INVDESTCOLOR,
                          PVR_BLEND_SRCALPHA, PVR_BLEND_INVSRCALPHA };
@@ -109,7 +119,7 @@ void SamB_Init() {
     params.opb_sizes[PVR_LIST_OP_MOD] = PVR_BINSIZE_0;
     params.opb_sizes[PVR_LIST_TR_MOD] = PVR_BINSIZE_0;
     params.opb_sizes[PVR_LIST_PT_POLY] = PVR_BINSIZE_16;
-    params.vertex_buf_size = VERTEX_MEMORY;
+    params.vertex_buf_size = Sam_KeptPlayers() > 1 ? VERTEX_MEMORY_SPLIT : VERTEX_MEMORY;
     params.autosort_disabled = 1;      // the engine draws blended surfaces in order
     params.opb_overflow_count = 2;
     vid_set_mode(DM_640x480, PM_RGB565);
@@ -127,10 +137,22 @@ void SamB_BeginFrame() {
     pvr_wait_ready();
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
-    for (int i = 0; i < SAM_LISTS; ++i) waiting[i].count = 0;
+    for (int i = 0; i < SAM_LISTS; ++i) {
+        waiting[i].count = 0;
+        current[i] = WHOLE;
+    }
 }
 
-void SamB_State(SamList list, const SamState &s, const int *, bool culling) {
+void SamB_State(SamList list, const SamState &s, const int *scissor, bool culling) {
+    const int left = scissor[0] < 0 ? 0 : scissor[0], top = scissor[1] < 0 ? 0 : scissor[1];
+    const int right = scissor[2] > 640 ? 640 : scissor[2], bottom = scissor[3] > 480 ? 480 : scissor[3];
+    Tiles &t0 = wanted[list];
+    if (right > left && bottom > top) {
+        t0.left = left >> 5;
+        t0.top = top >> 5;
+        t0.right = (right - 1) >> 5;
+        t0.bottom = (bottom - 1) >> 5;
+    } else t0 = WHOLE;
     pvr_poly_cxt_t c;
     const SamTexture *t = s.textured ? SamR_GetTexture(s.texture) : NULL;
     if (t && t->data) {
@@ -144,6 +166,7 @@ void SamB_State(SamList list, const SamState &s, const int *, bool culling) {
     // most is done already
     c.gen.culling = !culling || !s.cull ? PVR_CULLING_NONE : s.cull > 0 ? PVR_CULLING_CCW : PVR_CULLING_CW;
     c.gen.alpha = list == SAM_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
+    c.gen.clip_mode = t0 == WHOLE ? PVR_USERCLIP_DISABLE : PVR_USERCLIP_INSIDE;
     c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     c.depth.write = s.depthWrite || list != SAM_BLENDED ? PVR_DEPTHWRITE_ENABLE : PVR_DEPTHWRITE_DISABLE;
     if (list == SAM_BLENDED) {
@@ -154,7 +177,18 @@ void SamB_State(SamList list, const SamState &s, const int *, bool culling) {
     headerPending[list] = true;              // batches without a visible triangle cost nothing
 }
 
+// The chip keeps the part of the screen until the next one is named.
+static void PutTiles(SamList list) {
+    const Tiles &t = wanted[list];
+    if (t == WHOLE || t == current[list]) return;
+    current[list] = t;
+    uint32_t line[8] __attribute__((aligned(32))) = { PVR_CMD_USERCLIP, 0, 0, 0, t.left, t.top, t.right, t.bottom };
+    if (list == SAM_OPAQUE) Submit(line);
+    else if (pvr_vertex_t *to = waiting[list].Next()) memcpy(to, line, 32);
+}
+
 void SamB_Strip(SamList list, const SamVertex *const *v, int count) {
+    if (headerPending[list]) PutTiles(list);
     if (list == SAM_OPAQUE) {
         if (headerPending[list]) {
             Submit(&pending[list]);
@@ -302,6 +336,7 @@ void PutStrips(Target &target, const SamStrips &s, const pvr_poly_hdr_t *header)
 }
 
 void SamB_Strips(SamList list, const SamStrips &s) {
+    PutTiles(list);
     if (list == SAM_OPAQUE) {
         Direct direct;
         PutStrips(direct, s, &pending[list]);

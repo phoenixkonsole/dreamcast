@@ -150,7 +150,15 @@ void CTimer_TimerFunc_internal(void)
     if (t < _pTimer->TickQuantum)  // not time to do an update, yet.
         return;
 
+#ifdef SAM_PORT
+    // One tick for a long picture made the game slower than the time, and a picture of more
+    // than two ticks stopped it. What was missed is made up for, but not after a long pause.
+    INDEX ctMissed = 0;
+#endif
     while (t >= _pTimer->TickQuantum) {
+#ifdef SAM_PORT
+      ctMissed++;
+#endif
       _pTimer->tm_InitialTimerUpkeep += highResQuantum;
       _pTimer->tm_RealTimeTimer += _pTimer->TickQuantum;
       t -= _pTimer->TickQuantum;
@@ -174,6 +182,9 @@ void CTimer_TimerFunc_internal(void)
     // if we are keeping up to time (more or less)
 //    if (tmTimeDelay>=_pTimer->TickQuantum*0.9f) {
 
+#ifdef SAM_PORT
+      for (INDEX iMissed=ctMissed<3 ? ctMissed : 3; iMissed>0; iMissed--)
+#endif
       // for all hooked handlers
       FOREACHINLIST(CTimerHandler, th_Node, _pTimer->tm_lhHooks, itth) {
         // handle
