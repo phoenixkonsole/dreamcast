@@ -19,6 +19,9 @@
   `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
 - **OpenJK**, The OpenJK contributors, based on the source code of Jedi Outcast and Jedi Academy by Raven Software and Activision: GPL v2.
   `jk2/1ST_READ.BIN` and `ja/1ST_READ.BIN`, programs of their own. Source code: this repository, `engine/openjk` and `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis and others: GPL v2 or later, with
+  **SOLID** 2.0 (LGPL v2) and **Expat** (MIT). Tracks and cars: Free Art License, authors in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Source code: this repository, `engine/torcs` and `torcs`.
 - **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
 - **Stunt Rally** 2.7, CryHam and others, with the driving physics of **VDrift** by Joe Venzon and others: GPL v3 or later.
   `stuntrally/1ST_READ.BIN`, a program of its own; license `stuntrally/LICENSE.TXT`. Cars, objects, pictures and sounds by many
@@ -35,7 +38,7 @@
   The source of Racer comes from racer.nl, that of the port is in this repository, `racer` (MIT license).
   Car and track are not included, the creator downloads them.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -84,6 +87,9 @@
   `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
 - **OpenJK**, die Mitwirkenden an OpenJK, auf Grundlage des Quelltexts von Jedi Outcast und Jedi Academy von Raven Software und Activision: GPL v2.
   `jk2/1ST_READ.BIN` und `ja/1ST_READ.BIN`, eigene Programme. Quelltext: dieses Repository, `engine/openjk` und `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis und andere: GPL v2 oder neuer, mit
+  **SOLID** 2.0 (LGPL v2) und **Expat** (MIT). Strecken und Autos: Free Art License, Urheber in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/torcs` und `torcs`.
 - **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
 - **Stunt Rally** 2.7, CryHam und andere, mit der Fahrphysik von **VDrift**, Joe Venzon und andere: GPL v3 oder später.
   `stuntrally/1ST_READ.BIN`, ein eigenes Programm; Lizenz `stuntrally/LICENSE.TXT`. Autos, Gegenstände, Bilder und Töne vieler
@@ -100,7 +106,7 @@
   Bedingungen: `racer/LICENSE`. Der Quelltext von Racer kommt von racer.nl, der der Portierung liegt in diesem Repository, `racer`
   (MIT-Lizenz). Auto und Strecke sind nicht enthalten, der Creator lädt sie.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

@@ -17,7 +17,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
+| [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -235,6 +235,19 @@ python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 
 After changes: `make -C redline creator`.
 
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 with 36 tracks and 13 cars, for one to four players on one screen and up to eight cars
+in all. It needs no data and is finished in a second. Only tracks and cars under the Free Art License are included; the list
+of their authors is on the disc ([CREDITS.md](../../torcs/CREDITS.md)). Tested in Flycast only.
+More: [torcs/README.md](../../torcs/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs OUTPUT --gdi
+```
+
+After changes: `make -C torcs creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
@@ -365,7 +378,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
+| [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
@@ -588,6 +601,19 @@ python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C redline creator`.
+
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 mit 36 Strecken und 13 Autos, für einen bis vier Spieler auf einem Bildschirm und
+höchstens acht Autos. Es braucht keine Daten und ist in einer Sekunde fertig. Enthalten sind nur Strecken und Autos unter der
+Free Art License; die Liste der Urheber liegt auf der Disc ([CREDITS.md](../../torcs/CREDITS.md)). Nur in Flycast getestet.
+Mehr: [torcs/README.md](../../torcs/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs ZIEL --gdi
+```
+
+Nach Änderungen: `make -C torcs creator`.
 
 ### Dullsville Drift und SPALTZEIT
 

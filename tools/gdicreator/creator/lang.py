@@ -120,6 +120,11 @@ GERMAN = {
     "of the free original. You race against the ghosts of its record drives.":
         "18 Strecken vom Dschungel bis zum Mars, fünf Pokale und 13 Fahrzeuge vom Rallyewagen bis zum Schwebegleiter, mit der "
         "Fahrphysik des freien Originals. Du fährst gegen die Geister seiner Rekordfahrten.",
+    "A racing simulation for up to four players": "Eine Rennsimulation für bis zu vier Spieler",
+    "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
+    "against up to seven computer drivers.":
+        "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
+        "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
     "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
     "Contains drastic violence.":

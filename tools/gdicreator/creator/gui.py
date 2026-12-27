@@ -653,7 +653,7 @@ class App(tk.Tk):
         if kind == "error":
             messagebox.showerror(TITLE, made)
         elif kind == "done" and made:
-            note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
+            note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "qrx": tr("Only pass on images with software that you may pass on.")}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])
