@@ -62,8 +62,9 @@ static const u8 *channel(int v, int c) {     /* a channel of 5 bits with the off
 	if (have[v][c] != o) { have[v][c] = o; for (int i = 0; i < 32; i++) { int x = (i << 3 | i >> 2) + o; t[v][c][i] = x < 0 ? 0 : x > 255 ? 31 : x >> 3; } }
 	return t[v][c];
 }
+static inline u16 plain(u32 c) { return 0x8000 | (c & 0x1F) << 10 | (c & 0x3E0) | (c >> 10 & 0x1F); }
 static inline u16 rgb(int v, u32 c) {        /* the Saturn has red below, the texture blue */
-	if (!v) return 0x8000 | (c & 0x1F) << 10 | (c & 0x3E0) | (c >> 10 & 0x1F);
+	if (!v) return plain(c);
 	return 0x8000 | channel(v, 0)[c & 31] << 10 | channel(v, 1)[c >> 5 & 31] << 5 | channel(v, 2)[c >> 10 & 31];
 }
 static int signed9(int v) { return (v & 0xFF) - (v & 0x100); }
@@ -96,7 +97,10 @@ static void make_colors(const Vdp2 *r) {
 	}
 	cram_done = video_now;
 }
-static int offset_of(const Vdp2 *r, int bit) { return !(r->CLOFEN >> bit & 1) ? 0 : r->CLOFSL >> bit & 1 ? 2 : 1; }
+static int offset_of(const Vdp2 *r, int bit) {
+	int v = !(r->CLOFEN >> bit & 1) ? 0 : r->CLOFSL >> bit & 1 ? 2 : 1;
+	return offset_now[v][0] | offset_now[v][1] | offset_now[v][2] ? v : 0;
+}
 
 /* ---- what goes to the PowerVR: three lists in memory, sent at the end */
 typedef struct { u32 flags; float x, y, z, u, v; u32 argb, oargb; } Vert;
@@ -255,6 +259,8 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 	u16 line[64]; u32 any = 0, all = 0x8000;
 	const u8 *v = Vdp2Ram;
 	u16 zero = clear ? 0 : 0xFFFF;
+	const u8 *red = NULL, *green = NULL, *blue = NULL;
+	if (l->colors && l->i.colornumber == 3) { red = channel(l->colors, 0); green = channel(l->colors, 1); blue = channel(l->colors, 2); }
 	video_stats.cells++;
 	for (int y = 0; y < 8; y++, base += pitch) {
 		u16 *o = line + ((y ^ fy) << 3);
@@ -270,7 +276,11 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 			for (int x = 0; x < 8; x++, s += 2) { int b = (s[0] << 8 | s[1]) & 2047; o[x ^ fx] = b ? colors[l->colors][b] : zero & colors[l->colors][0]; }
 			break;
 		case 3:
-			for (int x = 0; x < 8; x++, s += 2) { int b = s[0] << 8 | s[1]; o[x ^ fx] = b & 0x8000 || !clear ? rgb(l->colors, b) : 0; }
+			for (int x = 0; x < 8; x += 2, s += 4) {     /* two dots at once, the first one is above */
+				u32 b = __builtin_bswap32(*(const u32 *)s), t = red ? 0 : (b & 0x001F001F) << 10 | (b & 0x03E003E0) | (b >> 10 & 0x001F001F);
+				if (red) t = (red[b >> 16 & 31] << 10 | green[b >> 21 & 31] << 5 | blue[b >> 26 & 31]) << 16 | red[b & 31] << 10 | green[b >> 5 & 31] << 5 | blue[b >> 10 & 31];
+				o[x ^ fx] = (s32)b < 0 || !clear ? 0x8000 | t >> 16 : 0; o[(x + 1) ^ fx] = b & 0x8000 || !clear ? 0x8000 | t : 0;
+			}
 			break;
 		default:
 			for (int x = 0; x < 8; x++, s += 4) o[x ^ fx] = s[0] & 0x80 || !clear ? rgb(l->colors, s[3] >> 3 | (s[2] >> 3) << 5 | (s[1] >> 3) << 10) : 0;

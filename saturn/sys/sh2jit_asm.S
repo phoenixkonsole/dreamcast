@@ -144,6 +144,56 @@ _jit_link:
 	bra	_jit_leave
 	mov	#LEAVE_LINK,r1
 
+! the status register without T: r0. r1 and r9 change
+	.global _jit_stc
+_jit_stc:
+	mov.l	@(J_SR,r14),r0
+	mov.w	c_srmask,r1
+	and	r1,r0
+	stc	sr,r9
+	mov.w	c_mq3,r1
+	and	r1,r9
+	rts
+	or	r9,r0
+c_srmask:	.word	0xFCFE
+! r0 goes to the status register, T is right afterwards. This returns behind the next instruction,
+! or to it with T = 1 when that is not for us. r0, r1 and r9 change
+	.global _jit_ldc
+_jit_ldc:
+	mov.w	c_srbits,r1
+	and	r0,r1
+	mov.l	c_pending,r9
+	mov.l	@r9,r0
+	mov.l	@(r0,r14),r0
+	tst	r0,r0
+	bt	2f
+	mov	r1,r0                ! some wait: only when the level does not go down
+	and	#0xF0,r0
+	mov	r0,r9
+	mov.l	@(J_SR,r14),r0
+	and	#0xF0,r0
+	cmp/hs	r0,r9
+	bf	3f
+2:	mov.l	r1,@(J_SR,r14)
+	stc	sr,r0
+	mov.w	c_nmq3,r9
+	and	r9,r0
+	mov.w	c_mq3,r9
+	and	r1,r9
+	or	r9,r0
+	ldc	r0,sr
+	sts	pr,r0
+	add	#2,r0
+	jmp	@r0
+	shlr	r1
+3:	rts
+	sett
+c_nmq3:	.word	0xFCFF
+c_srbits:	.word	0x03F3
+c_mq3:	.word	0x0300
+	.align 2
+c_pending:	.long	_jit_pending_at
+
 ! Memory outside of high work RAM.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
 #define SAVE \
 	mov.l	r2,@-r15 ;\

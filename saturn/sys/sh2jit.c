@@ -13,6 +13,7 @@
  * work RAM looks whether its 256 bytes hold translated code, except pushes on the stack.
  *
  * (c) 2026 Pascal Papara. GPL v2 or later, like Yabause, whose interpreter does the rare instructions. */
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <kos.h>
@@ -29,7 +30,8 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[];
+const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
 
@@ -45,7 +47,7 @@ typedef struct {
 	Exit *in;
 	u16 next, flags;
 } Block;
-enum { DEAD = 1, MAC = 2 };
+enum { DEAD = 1 };
 static u8 *arena;                   /* both contexts and the marks of high work RAM, see sh2jit.h */
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
 static u8 low_mark[4096];
@@ -54,7 +56,7 @@ static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes;
 static u16 look[LOOK], granule[8192];
 static u8 io_site[4096];            /* here a base register was no RAM once */
-static int mac_s;                   /* the S bit blocks with mac are made for */
+static int s_known;                 /* the block has made sure that S is 0, for mac */
 static int flush_wanted;
 
 /* ---- which registers live where */
@@ -70,7 +72,7 @@ typedef struct {
 	/* memory */
 	s8 base, val; u8 size, store, index; s8 post; u16 disp;
 } Info;
-enum { ALU, MEM, LITERAL, BRANCH, COND, INTERP, RMW, MACS };
+enum { ALU, MEM, LITERAL, BRANCH, COND, INTERP, RMW, MACS, SETSR };
 
 static void info(u16 op, Info *f) {
 	const int n = op >> 8 & 15, m = op >> 4 & 15, d = op & 15, i = op & 255;
@@ -84,7 +86,7 @@ static void info(u16 op, Info *f) {
 	switch (op >> 12) {
 	case 0:
 		switch (d) {
-		case 2: if (m == 1) { R(1 << GBR); W(N); } else f->kind = INTERP; break;           /* stc: sr and vbr are rare */
+		case 2: if (m == 1) { R(1 << GBR); W(N); } else if (m == 0) { f->tr = 1; W(N); } else f->kind = INTERP; break;
 		case 3: if (m == 0 || m == 2) { f->kind = BRANCH; R(N); if (!m) W(1 << PR); f->cycles = 2; } else f->kind = INTERP; break;
 		case 4: case 5: case 6: ST(n, m, d - 4, 0); f->index = 1; R(N | M | 1); break;
 		case 7: R(N | M); f->cycles = 2; break;
@@ -122,6 +124,7 @@ static void info(u16 op, Info *f) {
 		break;
 	case 4:
 		switch (i) {
+		case 0x0E: f->kind = SETSR; R(N); f->tw = 1; break;
 		case 0x00: case 0x20: case 0x01: case 0x21: case 0x04: case 0x05: case 0x10: R(N); W(N); f->tw = 1; break;
 		case 0x24: case 0x25: R(N); W(N); f->tw = f->tr = 1; break;
 		case 0x11: case 0x15: R(N); f->tw = 1; break;
@@ -230,7 +233,7 @@ typedef struct {
 	u32 pc, value; int cycles;
 	s8 add[18];
 } Stub;
-enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME };
+enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP };
 static Stub stubs[24]; static int nstubs, stub_bytes;
 
 /* the state while a block is made */
@@ -338,6 +341,7 @@ static void put_stubs(void) {
 			put_exit(s->pc, s->value, s->cycles);
 			break;
 		case S_TIME: leave_to(s->pc, jit_leave_time); break;
+		case S_INTERP: settle_from(s->add); add_to(13, -s->cycles); leave_to(s->pc, jit_leave_interp); break;
 		}
 	}
 	nstubs = 0; stub_bytes = 0;
@@ -616,6 +620,11 @@ static void one(int i, u32 pc) {
 	}
 	case MACS: {                              /* with S = 0 both are the same after the values have been fetched */
 		Info g = { .base = n, .size = f->size, .kind = MEM };
+		if (!s_known) {                       /* saturating is for the interpreter */
+			lose_t(); LDS(15, 0); use_r0(); E(0xC802);
+			Stub *s = stub(S_INTERP, 44); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof add0); E(BF);
+			s_known = 1;
+		}
 		load(MOST + 1, &g, 0, 1); PUSH(1);
 		settle(n); a = src(n, 1); ADDI(1 << f->size, a); if (host_of[n] < 0) STS(a, SLOT(n));
 		changed(n); if (a == 0) use_r0();
@@ -624,7 +633,13 @@ static void one(int i, u32 pc) {
 		settle(m); a = src(m, 1); ADDI(1 << f->size, a); if (host_of[m] < 0) STS(a, SLOT(m));
 		changed(m); if (a == 0) use_r0();
 		E(0x0FFF);
-		cur->flags |= MAC;
+		return;
+	}
+	case SETSR: {                             /* interrupts are waiting and may come now, or S changes: the interpreter */
+		settle_all(); a = src(n, 0); if (a) MOV(a, 0);
+		use_r0(); ptr_reg = -1; call(jit_ldc);
+		Stub *s = stub(S_INTERP, 20); s->pc = pc; s->cycles = cyc; E(BT);
+		new_t(); s_known = 0;
 		return;
 	}
 	}
@@ -633,6 +648,10 @@ static void one(int i, u32 pc) {
 	case 0:
 		if (op == 9) return;
 		if (d == 7) { settle(m); settle(n); a = src(m, 0); b = src(n, 1); E(0x0007 | b << 8 | a << 4); return; }
+		if (op >> 4 == n << 4 && d == 2) {       /* stc sr: all but T comes from there */
+			use_r0(); ptr_reg = -1; call(jit_stc); E(0x0129); E(0x201B);
+			a = dst(n); MOV(0, a); done(n); return;
+		}
 		if (d == 2) { LDS(SLOT(GBR), dst(n)); a = known[GBR].k; done(n); if (a) known[n] = known[GBR]; return; }
 		if (op == 0x0008 || op == 0x0018 || op == 0x0019) { E(op); new_t(); return; }
 		if (op == 0x0028) { E(op); return; }
@@ -704,7 +723,7 @@ static int waits(int last) {                 /* does the loop from the start to 
 	for (int i = 0; i <= last; i++) later |= ops[i].wr;
 	for (int i = 0; i <= last; i++) {
 		const Info *f = ops + i;
-		if (f->kind == INTERP || f->kind == MACS || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
+		if (f->kind == INTERP || f->kind == MACS || f->kind == SETSR || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
 		if (f->kind == BRANCH && i != last && i != last - 1) return 0;
 		if (f->rd & later & ~written) return 0;
 		if (i == 0 && f->tr) return 0;
@@ -726,7 +745,7 @@ static int spins(u32 start, u32 jump) {
 			return !stack && !(rd_first & written & ~(1 << 15));
 		}
 		info(op, &f);
-		if (f.kind == INTERP || f.kind == MACS || (f.kind == RMW && !f.tw)) return 0;
+		if (f.kind == INTERP || f.kind == MACS || f.kind == SETSR || (f.kind == RMW && !f.tw)) return 0;
 		if (f.kind == MEM && (f.store || f.post)) {
 			if (f.base != 15) return 0;
 			stack += f.post;
@@ -821,11 +840,10 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		if (!host_page(p)) break;
 		u16 op = peek(p);
 		info(op, f);
-		if (f->kind == MACS && sh->regs.SR.part.S) f->kind = INTERP;
 		int has_slot = f->kind == BRANCH || (f->kind == COND && op & 0x0400);
 		if (has_slot) {
 			info(peek(p + 2), f + 1);
-			if (f[1].kind == LITERAL || f[1].kind == BRANCH || f[1].kind == COND || f[1].kind == INTERP || (f[1].kind == MACS && sh->regs.SR.part.S)
+			if (f[1].kind == LITERAL || f[1].kind == BRANCH || f[1].kind == COND || f[1].kind == INTERP || f[1].kind == SETSR
 			    || (peek(p + 2) & 0xFF00) == 0xC700) f->kind = INTERP, has_slot = 0;
 		}
 		nops++; p += 2;
@@ -859,7 +877,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
-	nstubs = npool = stub_bytes = 0;
+	nstubs = npool = stub_bytes = s_known = 0;
 	int i = 0, ended = 0;
 	for (; i < nops; i++) {
 		const u32 at = pc + i * 2;
@@ -1047,10 +1065,16 @@ static void interrupts(SH2_struct *c) {
 	c->regs.PC = jit_c_rl(c, c->regs.VBR + (i->vector << 2));
 	c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0;
 }
+#ifdef STATS
+u32 jit_often[65536];                         /* what the interpreter had to do */
+#endif
 static void step(SH2_struct *c) {
 	c->instruction = fetchlist[c->regs.PC >> 20 & 0xFF](c, c->regs.PC);
 	opcodes[c->instruction](c);
 	jit_stats.interpreted++;
+#ifdef STATS
+	jit_often[c->instruction]++;
+#endif
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	Exit *link = NULL;
@@ -1071,7 +1095,6 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 			u32 s = c->regs.SR.all;
 			step(c);
 			if ((s ^ c->regs.SR.all) & 0xF2) {
-				if ((s ^ c->regs.SR.all) & 2 && c->regs.SR.part.S != mac_s) { mac_s ^= 1; jit_flush(); }
 				interrupts(c);
 			}
 			break;

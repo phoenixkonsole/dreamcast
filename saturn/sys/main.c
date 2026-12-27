@@ -411,6 +411,11 @@ int main(void) {
 			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
 			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);
+			if (jit_stats.interpreted > 20000) {
+				extern u32 jit_often[]; printf("SAT interpreted");
+				for (int k = 0; k < 10; k++) { int b = 0; for (int i = 1; i < 65536; i++) if (jit_often[i] > jit_often[b]) b = i; printf(" %04x %lu", b, (unsigned long)jit_often[b]); jit_often[b] = 0; }
+				printf("\n"); memset(jit_often, 0, 4 * 65536);
+			}
 			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = 0;
 		}
 #endif

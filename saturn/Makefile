@@ -20,7 +20,7 @@ vpath %.c $(Y) $(Y)/c68k sys tests
 vpath %.S sys
 
 all: $(ELF)
-MAIN := $(addprefix $(OBJ)/,$(filter-out saturn.o main.o,$(addsuffix .o,$(notdir $(CORE)) $(MACH) $(DC)))) $(OBJ)/dc$(NAME)/saturn.o $(OBJ)/dc$(NAME)/main.o
+MAIN := $(addprefix $(OBJ)/,$(filter-out saturn.o main.o sh2jit.o,$(addsuffix .o,$(notdir $(CORE)) $(MACH) $(DC)))) $(OBJ)/dc$(NAME)/saturn.o $(OBJ)/dc$(NAME)/main.o $(OBJ)/dc$(NAME)/sh2jit.o
 $(ELF): $(MAIN)
 	kos-cc -o $@ $^ -lkosfat -lm
 	@$(KOS_SIZE) $@ 2>/dev/null || true

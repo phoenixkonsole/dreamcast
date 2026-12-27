@@ -31,7 +31,7 @@ static int ptr(void) { return ptrs[in(5)]; }
 
 static int simple(int slot) {              /* one instruction, or a few outside of a delay slot */
 	int n = val(), m = in(4) ? val() : ptr(), p = ptr(), s = in(3), k;
-	switch (in(40)) {
+	switch (in(42)) {
 	case 0: w(0x300C | n << 8 | m << 4); break;
 	case 1: w(0x3008 | n << 8 | m << 4); break;
 	case 2: w(0x7000 | n << 8 | in(256)); break;
@@ -69,6 +69,8 @@ static int simple(int slot) {              /* one instruction, or a few outside 
 	case 37: if (slot) { w(9); break; } k = ptr(); w(0x400F | p << 8 | k << 4); w(0x7000 | p << 8 | 2); w(0x7000 | k << 8 | 2); break;
 	case 38: w(0x0012 | n << 8); break;
 	case 39: w(9); break;
+	case 40: w(0x0002 | n << 8); break;
+	case 41: if (slot) { w(0x0002 | n << 8); break; } if (in(4)) { w(0xE000 | (in(256) & 0xF1)); n = 0; } w(0x400E | n << 8); break;
 	}
 	return 0;
 }
