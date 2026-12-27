@@ -4,7 +4,7 @@
 #
 #   FLYCAST=scripts/flycast-flatpak.sh renegade/tools/tour.sh disc.gdi OUTDIR [seconds]
 #
-# Lines of tour.txt: "at x y z yaw pitch", "play seconds" (a bot plays), "soldier n", "menu", "buy".
+# Lines of tour.txt: "at x y z yaw pitch", "play seconds" (a bot plays), "soldier n", "menu", "buy", "along" (in a carrier).
 # Needs Xvfb and ImageMagick.
 set -eu
 image=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); limit=${3:-60}
