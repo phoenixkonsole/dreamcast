@@ -120,6 +120,27 @@ def skin(b) -> Skin:
                 w / np.maximum(w.sum(1), 1e-6)[:, None], names[0] if names else "", sk)
 
 
+def _small(b, n, kind, at):
+    """turns of which the largest part is left out"""
+    if kind == 5:
+        m = np.frombuffer(b, "<u2", 3 * n, at).reshape(-1, 3).astype(np.int64)
+        v = m[:, 0] | m[:, 1] << 16 | m[:, 2] << 32
+        big, sizes = v >> 46, (15, 15, 15)
+    else:
+        v = np.frombuffer(b, "<u8", n, at)
+        big, v, sizes = (v >> np.uint64(62)).astype(int), (v & np.uint64((1 << 62) - 1)).astype(np.int64), (21, 21, 20)
+    parts, shift = [], 0
+    for s in sizes:
+        parts.append((v >> shift & (1 << s) - 1) / {15: 23170., 20: 741454., 21: 1482910.}[s] - .5 ** .5)
+        shift += s
+    three = np.stack(parts, 1)
+    q = np.zeros((n, 4))
+    rest = np.array([[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]])[big]
+    np.put_along_axis(q, rest, three, 1)
+    q[np.arange(n), big] = np.sqrt(np.maximum(0, 1 - (three ** 2).sum(1)))
+    return q                                   # x y z w
+
+
 class Movements:
     """all movements of a .dba"""
     @_guard
@@ -172,24 +193,8 @@ class Movements:
         return np.frombuffer(self.b, "<f4", 3 * n, at).reshape(-1, 3).astype(float)
 
     def _turns(self, i):
-        (n, kind, at) = (int(x[i]) for x in self.tracks[2])
-        if kind == 5:
-            m = np.frombuffer(self.b, "<u2", 3 * n, at).reshape(-1, 3).astype(np.int64)
-            v = m[:, 0] | m[:, 1] << 16 | m[:, 2] << 32
-            big, sizes = v >> 46, (15, 15, 15)
-        else:
-            v = np.frombuffer(self.b, "<u8", n, at)
-            big, v, sizes = (v >> np.uint64(62)).astype(int), (v & np.uint64((1 << 62) - 1)).astype(np.int64), (21, 21, 20)
-        parts, shift = [], 0
-        for s in sizes:
-            parts.append((v >> shift & (1 << s) - 1) / {15: 23170., 20: 741454., 21: 1482910.}[s] - .5 ** .5)
-            shift += s
-        three = np.stack(parts, 1)
-        q = np.zeros((n, 4))
-        rest = np.array([[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]])[big]
-        np.put_along_axis(q, rest, three, 1)
-        q[np.arange(n), big] = np.sqrt(np.maximum(0, 1 - (three ** 2).sum(1)))
-        return q                                   # x y z w
+        n, kind, at = (int(x[i]) for x in self.tracks[2])
+        return _small(self.b, n, kind, at)
 
     @_guard
     def read(self, name):
@@ -208,6 +213,45 @@ class Movements:
         return max(last - first, 0), tick, out
 
 
+@_guard
+def single(b):
+    """one movement that has a file of its own (.caf), as Movements.read gives it"""
+    end, out = 0, {}
+    for kind, version, at, _ in _table(b):
+        if kind == 0xCCCC000E and version == 0x918:
+            end = max(struct.unpack_from("<2i", b, at + 16 + 8 + 32)[1], end)
+        if kind != TRACKS or version != 0x829:
+            continue
+        bone, nq, np_, fq, tq, fp, own, tp = struct.unpack_from("<I2H5B", b, at + 16)
+        at += 32
+
+        def times(form, n):
+            nonlocal at
+            if form not in (0, 1, 2):
+                raise FormatError("times of an unknown format")
+            size = {0: 4, 1: 2, 2: 1}[form]
+            a = np.frombuffer(b, {0: "<f4", 1: "<u2", 2: "u1"}[form], n, at).astype(float)
+            at += n * size
+            return a
+        t = q = u = p = None
+        if nq:
+            if fq not in (5, 8):
+                raise FormatError("turns of an unknown format")
+            q = _small(b, nq, fq, at)
+            at += nq * (6 if fq == 5 else 8)
+            t = times(tq, nq)
+        if np_:
+            if fp != 2:
+                raise FormatError("places of an unknown format")
+            p = np.frombuffer(b, "<f4", 3 * np_, at).reshape(-1, 3).astype(float)
+            at += 12 * np_
+            u = times(tp, np_) if own else t
+        out[bone] = u, p, t, q
+    if not out:
+        raise FormatError("no movement in it")
+    return max(end, max((x[k][-1] for x in out.values() for k in (0, 2) if x[k] is not None and len(x[k])), default=0) if not end else 0), 1 / 30, out
+
+
 def matrices(q):
     x, y, z, w = np.moveaxis(q, -1, 0)
     return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
@@ -215,27 +259,35 @@ def matrices(q):
                      np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
 
 
-def pose(sk: Skeleton, tracks, t, still=True):
-    """bone to world at a time; still: without the way that the figure walks"""
-    world = np.zeros_like(sk.rest)
+def poses(sk: Skeleton, tracks, times, still=True):
+    """bone to world at many times, [times, bones, 4, 4]; still: without the way that the figure walks"""
+    t = np.asarray(times, float)
+    world = np.zeros((len(t), len(sk.ids), 4, 4))
     for i, (key, up) in enumerate(zip(sk.ids, sk.parent)):
-        local = sk.rest[i] if up < 0 else np.linalg.inv(sk.rest[up]) @ sk.rest[i]
+        local = np.repeat((sk.rest[i] if up < 0 else np.linalg.inv(sk.rest[up]) @ sk.rest[i])[None], len(t), 0)
         tp, p, tr, q = tracks.get(key, (None,) * 4)
         if q is not None and len(q):
             k = np.clip(np.searchsorted(tr, t, "right") - 1, 0, len(q) - 1)
-            m = min(k + 1, len(q) - 1)
-            f = 0 if m == k else np.clip((t - tr[k]) / max(tr[m] - tr[k], 1e-6), 0, 1)
-            b = q[m] if q[k] @ q[m] >= 0 else -q[m]
+            m = np.minimum(k + 1, len(q) - 1)
+            gap = tr[m] - tr[k]
+            f = np.where(gap > 0, np.clip((t - tr[k]) / np.maximum(gap, 1e-6), 0, 1), 0)[:, None]
+            b = np.where((q[k] * q[m]).sum(1, keepdims=True) < 0, -q[m], q[m])
             c = q[k] * (1 - f) + b * f
-            local = local.copy()
-            local[:3, :3] = matrices(c / np.linalg.norm(c))
+            local[:, :3, :3] = matrices(c / np.maximum(np.linalg.norm(c, axis=1, keepdims=True), 1e-9))
         if p is not None and len(p):
-            local = local.copy()
-            local[:3, 3] = [np.interp(t, tp[:len(p)], p[:len(tp), k]) for k in range(3)]
+            for c in range(3):
+                local[:, c, 3] = np.interp(t, tp[:len(p)], p[:len(tp), c])
         if up < 0:
-            local = np.eye(4) if still else local
-        world[i] = local if up < 0 else world[up] @ local
+            if still:
+                local[:] = np.eye(4)
+            world[:, i] = local
+        else:
+            world[:, i] = world[:, up] @ local
     return world
+
+
+def pose(sk: Skeleton, tracks, t, still=True):
+    return poses(sk, tracks, [t], still)[0]
 
 
 def bend(s: Skin, sk: Skeleton, world):

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import shutil
+import subprocess
 import wave
 
 import numpy as np
@@ -74,3 +76,38 @@ def make() -> dict[str, bytes]:
     out = {"SHOT": shot, "BOLT": bolt, "HIT": hit, "BOOM": boom, "STEP": step, "HURT": hurt, "LOAD": load, "ALERT": alert,
            "PULSE": pulse, "DONE": done}
     return {**{k + ".WAV": _wav(v, r) for k, v in out.items()}, "SEA.WAV": _wav(sea, low, .7)}
+
+
+# ---------------------------------------------- what the people of a mission say
+VOICE = 16000
+
+
+def spoken(raw):
+    """seconds of a .mp2 or .mp3; 0 if it is none. Looks at the first piece only: they are all alike"""
+    at = 0
+    if raw[:3] == b"ID3" and len(raw) > 10:
+        at = 10 + (raw[6] << 21 | raw[7] << 14 | raw[8] << 7 | raw[9])
+    while at + 4 < min(len(raw), at + 4096) and not (raw[at] == 255 and raw[at + 1] >> 5 == 7):
+        at += 1
+    if at + 4 >= len(raw):
+        return 0.
+    version, layer, k = raw[at + 1] >> 3 & 3, 4 - (raw[at + 1] >> 1 & 3), raw[at + 2] >> 4
+    if version == 1 or layer not in (2, 3) or not 0 < k < 15:
+        return 0.
+    table = {(1, 2): (32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384), (1, 3): (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+             (2, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
+    table[2, 3] = table[2, 2]
+    return (len(raw) - at) / (table[1 if version == 3 else 2, layer][k - 1] * 125)
+
+
+def can_speak():
+    return shutil.which("ffmpeg") is not None
+
+
+def voice(raw):
+    """-> 4 bits a sample as the sound chip likes them, one channel"""
+    p = subprocess.run(["ffmpeg", "-v", "quiet", "-i", "pipe:0", "-ac", "1", "-ar", str(VOICE), "-af", "alimiter=level=1", "-c:a", "adpcm_yamaha", "-f", "wav", "pipe:1"], input=raw, stdout=subprocess.PIPE)
+    b = p.stdout
+    at = b.find(b"data")
+    b = b[at + 8:] if at > 0 else b""
+    return b + bytes(-len(b) % 32)

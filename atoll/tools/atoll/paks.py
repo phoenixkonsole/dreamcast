@@ -56,4 +56,6 @@ def _clean(n):
     n = n.replace("\\", "/").lower().lstrip("/")
     while n.startswith("./"):
         n = n[2:]
-    return n[5:] if n.startswith("game/") else n
+    n = n[5:] if n.startswith("game/") else n
+    parts = n.split("/", 2)
+    return parts[2] if len(parts) == 3 and parts[0] == "levels" else n              # a level.pak holds its files without the way to it

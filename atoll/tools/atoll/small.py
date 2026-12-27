@@ -1,0 +1,284 @@
+"""Makes shapes and pictures small: fewer triangles, strips of them, pictures of 2 by 2 blocks from a list of 256. (c) 2026 Pascal Papara. GPL v3."""
+from __future__ import annotations
+
+import heapq
+import struct
+
+import numpy as np
+
+
+# ---------------------------------------------------------------- shapes
+def reduce(p, uv, tri, mat, most, keep_uv=.02):
+    """-> (places, uv, corners of triangles, which corner it was); one end of an edge moves to the other, the cheapest first"""
+    size = max(float(np.ptp(p, axis=0).max()), 1e-6)
+    key = np.rint((p - p.min(0)) / size * 20000).astype(np.int64) @ np.array([1, 1 << 16, 1 << 32])
+    _, first, at = np.unique(key, return_index=True, return_inverse=True)          # places, however many corners share them
+    at = at.reshape(-1)
+    q = p[first] / size
+    face = [tuple(t) for t in tri.tolist()]
+    place = at.tolist()
+    faces = {}
+    for i, t in enumerate(face):
+        a, b, c = (place[k] for k in t)
+        if a == b or b == c or a == c:
+            face[i] = None
+        else:
+            for k in (a, b, c):
+                faces.setdefault(k, set()).add(i)
+    alive = sum(t is not None for t in face)
+    pos, tex, mats = [tuple(x) for x in q.tolist()], uv.tolist(), mat.tolist()
+
+    def plane(i):
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (pos[place[k]] for k in face[i])
+        bx, by, bz, cx, cy, cz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+        x, y, z = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
+        area = (x * x + y * y + z * z) ** .5
+        return (x / area, y / area, z / area, area) if area > 1e-14 else (0., 0., 0., 0.)
+    quad = [[0.] * 10 for _ in pos]
+
+    def add(k, x, y, z, w, by):
+        s = quad[k]
+        for i, v in enumerate((x * x, x * y, x * z, x * w, y * y, y * z, y * w, z * z, z * w, w * w)):
+            s[i] += v * by
+    sides = {}
+    for i, t in enumerate(face):
+        if t is None:
+            continue
+        x, y, z, area = plane(i)
+        a, b, c = (place[k] for k in t)
+        w = -(x * pos[a][0] + y * pos[a][1] + z * pos[a][2])
+        for k in (a, b, c):
+            add(k, x, y, z, w, area)
+        for u, v in ((a, b), (b, c), (c, a)):
+            sides.setdefault((min(u, v), max(u, v)), []).append(i)
+    for (u, v), l in sides.items():
+        if len(l) == 1 or len({mats[i] for i in l}) > 1:                             # an edge of the shape: do not eat into it
+            n = plane(l[0])
+            d = [pos[v][k] - pos[u][k] for k in range(3)]
+            x, y, z = n[1] * d[2] - n[2] * d[1], n[2] * d[0] - n[0] * d[2], n[0] * d[1] - n[1] * d[0]
+            l2 = x * x + y * y + z * z
+            if l2 > 1e-16:
+                s = l2 ** -.5
+                x, y, z = x * s, y * s, z * s
+                w = -(x * pos[u][0] + y * pos[u][1] + z * pos[u][2])
+                add(u, x, y, z, w, l2 * 4)
+                add(v, x, y, z, w, l2 * 4)
+    age = [0] * len(pos)
+
+    def cost(u, v):
+        x, y, z = pos[v]
+        e = 0.
+        for s in (quad[u], quad[v]):
+            e += s[0] * x * x + 2 * s[1] * x * y + 2 * s[2] * x * z + 2 * s[3] * x + s[4] * y * y + 2 * s[5] * y * z + 2 * s[6] * y + s[7] * z * z + 2 * s[8] * z + s[9]
+        ux, uy, uz = pos[u]
+        return e + 1e-6 * ((ux - x) ** 2 + (uy - y) ** 2 + (uz - z) ** 2)
+
+    def near(u):
+        return {place[k] for i in faces.get(u, ()) for k in face[i]} - {u}
+
+    def wedges(u, v):
+        """where the corners at u go: {corner: corner at v} and how far that pulls the picture"""
+        to, off = {}, 0.
+        there = {}
+        for i in faces[u]:
+            t = face[i]
+            m = [k for k in t if place[k] == u][0]
+            n = [k for k in t if place[k] == v]
+            if n:
+                there[m] = n[0]
+        for i in faces[u]:
+            for k in face[i]:
+                if place[k] == u and k not in to:
+                    if k in there:
+                        to[k] = there[k]
+                    else:
+                        n = min(there.values(), key=lambda j: abs(tex[j][0] - tex[k][0]) + abs(tex[j][1] - tex[k][1]))
+                        off += abs(tex[n][0] - tex[k][0]) + abs(tex[n][1] - tex[k][1])
+                        to[k] = n
+        return to, off
+
+    def turns(u, v):
+        for i in faces[u]:
+            t = face[i]
+            if any(place[k] == v for k in t):
+                continue
+            a = plane(i)
+            q = [pos[v] if place[k] == u else pos[place[k]] for k in t]
+            bx, by, bz = (q[1][k] - q[0][k] for k in range(3))
+            cx, cy, cz = (q[2][k] - q[0][k] for k in range(3))
+            x, y, z = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
+            l = (x * x + y * y + z * z) ** .5
+            if l < 1e-12 or x * a[0] + y * a[1] + z * a[2] < .25 * l:
+                return True
+        return False
+    heap = []
+    for u in list(faces):
+        for v in near(u):
+            heap.append((cost(u, v), u, v, 0, 0))
+    heapq.heapify(heap)
+    for hard in (0, 1, 2):
+        later = []
+        while alive > most and heap:
+            e, u, v, au, av = heapq.heappop(heap)
+            if age[u] != au or age[v] != av or u not in faces or v not in faces:
+                continue
+            to, off = wedges(u, v) if not set(faces[u]).isdisjoint(faces[v]) else (None, 0)
+            if to is None:
+                continue
+            if hard < 2 and (off > keep_uv * (1 + 20 * hard) or turns(u, v)):
+                later.append((e, u, v, au, av))
+                continue
+            for i in list(faces[u]):
+                t = tuple(to.get(k, k) for k in face[i])
+                if len({place[k] for k in t}) < 3:
+                    for k in face[i]:
+                        s = faces.get(place[k])
+                        if s:
+                            s.discard(i)
+                    face[i] = None
+                    alive -= 1
+                else:
+                    face[i] = t
+                    faces[v].add(i)
+            faces.pop(u, None)
+            quad[v] = [a + b for a, b in zip(quad[u], quad[v])]
+            age[v] += 1
+            for w in near(v):
+                heapq.heappush(heap, (cost(v, w), v, w, age[v], age[w]))
+                heapq.heappush(heap, (cost(w, v), w, v, age[w], age[v]))
+        heap = [h for h in later if age[h[1]] == h[3] and age[h[2]] == h[4]]
+        heapq.heapify(heap)
+        if alive <= most:
+            break
+    keep = [i for i, t in enumerate(face) if t is not None]
+    if not keep:
+        return tri[:0], mat[:0]
+    return np.array([face[i] for i in keep]), mat[keep]
+
+
+def strips(tri):
+    """-> list of lists of corners; every second triangle of a strip turns the other way, nobody looks at that here"""
+    tri = [tuple(t) for t in np.asarray(tri).tolist()]
+    side = {}
+    for i, t in enumerate(tri):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            side.setdefault(frozenset((t[a], t[b])), []).append(i)
+    used, out = [False] * len(tri), []
+
+    def along(i, a, b, take):
+        """from triangle i over its edge a b"""
+        line, done = [], {i}
+        while True:
+            n = next((j for j in side.get(frozenset((a, b)), ()) if not used[j] and j not in done), None)
+            if n is None:
+                break
+            done.add(n)
+            c = next((k for k in tri[n] if k != a and k != b), None)
+            if c is None:
+                break
+            line.append(c)
+            a, b = b, c
+        if take:
+            for j in done:
+                used[j] = True
+        return line
+    order = sorted(range(len(tri)), key=lambda i: sum(len(side[frozenset((tri[i][a], tri[i][b]))]) - 1 for a, b in ((0, 1), (1, 2), (2, 0))))
+    for i in order:
+        if used[i]:
+            continue
+        a, b, c = tri[i]
+        best = max(((x, y, z) for x, y, z in ((a, b, c), (b, c, a), (c, a, b), (b, a, c), (a, c, b), (c, b, a))), key=lambda e: len(along(i, e[1], e[2], False)))
+        out.append(list(best) + along(i, best[1], best[2], True))
+        used[i] = True
+    return out
+
+
+# -------------------------------------------------------------- pictures
+def _order(n):
+    r = np.zeros(n, int)
+    for b in range(11):
+        r |= (np.arange(n) >> b & 1) << 2 * b
+    return r[:, None] | r[None, :] << 1
+
+
+def _blocks(a):
+    n = len(a) // 2
+    b = a.reshape(n, 2, n, 2, -1).transpose(0, 2, 3, 1, 4).reshape(n * n, -1)          # the four of a block: down first, then across
+    o = np.zeros(n * n, int)
+    o[_order(n).ravel()] = np.arange(n * n)
+    return b[o]
+
+
+def words(a, alpha):
+    c = np.clip(np.rint(a * 255), 0, 255).astype(np.uint16)
+    if alpha:
+        return (c[..., 3] > 127).astype(np.uint16) << 15 | (c[..., 0] >> 3) << 10 | (c[..., 1] >> 3) << 5 | c[..., 2] >> 3
+    return (c[..., 0] >> 3) << 11 | (c[..., 1] >> 2) << 5 | c[..., 2] >> 3
+
+
+def _nearest(x, c):
+    out = np.zeros(len(x), int)
+    c2 = (c * c).sum(1)
+    for i in range(0, len(x), 8192):
+        out[i:i + 8192] = (c2 - 2 * x[i:i + 8192] @ c.T).argmin(1)
+    return out
+
+
+def vq(a, alpha=False, mips=True, turns=6, seed=1):
+    """a: [side, side, 3 or 4], 0 .. 1 -> list of 256 blocks, then one byte for every block; the smallest picture first"""
+    a = np.asarray(a, np.float32)
+    levels = [a]
+    while mips and len(levels[-1]) > 2:
+        b = levels[-1]
+        n = len(b) // 2
+        if alpha:                                  # colours only of what can be seen, and leaves must not vanish far away
+            w = b[..., 3:] + 1e-3
+            c = (b[..., :3] * w).reshape(n, 2, n, 2, 3).sum((1, 3)) / w.reshape(n, 2, n, 2, 1).sum((1, 3))
+            b = np.concatenate([c, np.minimum(b[..., 3:].reshape(n, 2, n, 2, 1).mean((1, 3)) * 1.15, 1)], -1)
+        else:
+            b = b.reshape(n, 2, n, 2, -1).mean((1, 3))
+        levels.append(b)
+    x = [_blocks(b) for b in levels]
+    every = np.concatenate(x)
+    if alpha:
+        every = every.reshape(len(every), 4, 4).copy()
+        every[..., 3] = every[..., 3] > .5
+        every[..., :3] *= .15 + .85 * every[..., 3:]
+        every = every.reshape(len(every), -1)
+    rng = np.random.default_rng(seed)
+    some = every[rng.permutation(len(every))[:6000]]
+    code = some[np.linspace(0, len(some) - 1, 256).astype(int)[np.argsort(rng.random(256))]] if len(some) >= 256 else np.resize(some, (256, every.shape[1]))
+    code = code + rng.normal(0, 1e-4, code.shape).astype(np.float32)
+    for _ in range(turns):
+        k = _nearest(some, code)
+        n = np.bincount(k, minlength=256)
+        new = np.stack([np.bincount(k, some[:, i], 256) for i in range(some.shape[1])], 1) / np.maximum(n, 1)[:, None]
+        far = ((some - code[k]) ** 2).sum(1)
+        empty = np.flatnonzero(n == 0)
+        empty = empty[:len(some)]
+        new[empty] = some[np.argsort(-far)[:len(empty)]]        # the worst ones get a place of their own
+        code = new.astype(np.float32)
+    k, out, at = _nearest(every, code), [], 0
+    for b in x:
+        out.append(k[at:at + len(b)].astype("u1").tobytes())
+        at += len(b)
+    c = code.reshape(256, 4, -1)
+    if alpha:
+        c = c.copy()
+        c[..., :3] /= .15 + .85 * np.clip(c[..., 3:], 0, 1)
+    return words(c, alpha).astype("<u2").tobytes() + (b"\0" if mips else b"") + b"".join(reversed(out))
+
+
+def vq_size(side, mips):
+    return 2048 + (sum(4 ** i for i in range(side.bit_length() - 1)) + 1 if mips else side * side // 4)
+
+
+def unvq(b, side, alpha=False):
+    """the largest picture again, for looking at it"""
+    n = side // 2
+    code = np.frombuffer(b, "<u2", 1024).reshape(256, 4)
+    i = np.frombuffer(b, "u1", n * n, len(b) - n * n)[_order(n)]
+    w = code[i].reshape(n, n, 2, 2).transpose(0, 3, 1, 2).reshape(side, side).astype(int)
+    if alpha:
+        return np.stack([(w >> 10 & 31) / 31, (w >> 5 & 31) / 31, (w & 31) / 31, w >> 15], -1)
+    return np.stack([(w >> 11) / 31, (w >> 5 & 63) / 63, (w & 31) / 31], -1)

@@ -1,33 +1,19 @@
 /* Atoll Nord: drawing with the PowerVR2. The land is a square of squares, coarser the further away; everything else is boxes and
    cards. The matrix unit turns places on the island into places on the screen. (c) 2026 Pascal Papara, GPL v3 */
-#include <kos.h>
-#include <dc/fmath.h>
 #include <stdlib.h>
 #include <string.h>
-#include "render.h"
-#define APART static __attribute__((noinline))        /* else the compiler gives up: too much for one function */
-#define NEARZ .25f
-#define W 640
-#define H 480
+#include "draw.h"
 #define SIDE 16                                          /* squares of heights a side in one piece of land */
 #define FOGCOLOUR 0xffb9d3e2
 #define SEACOLOUR 0xff2b6f8c
-enum { T_GROUND, T_WATER, T_METAL, T_FROND, T_PALM, T_BUSH, T_GLOW, T_FONT, NTEX };
 int stat_tris;
-typedef struct { float w, x, y, z, u, v; uint32_t c; } V;
 static struct { pvr_ptr_t mem; int side, kind, mips; } tex[NTEX]; static uint8_t wide[128];
-static pvr_poly_hdr_t h_ground, h_metal, h_model, h_sky, h_frond, h_palm, h_bush, h_water, h_glow, h_font, h_slab, h_soft;
-static matrix_t view __attribute__((aligned(32))); static float F = 400, FAR = 900, cam[3], R[3], U[3], D[3], now;
+static pvr_poly_hdr_t h_ground, h_metal, h_frond, h_palm, h_bush, h_font; pvr_poly_hdr_t h_model, h_sky, h_water, h_glow, h_slab, h_soft;
+matrix_t view __attribute__((aligned(32))); float nearest = .25f, F = 400, FAR = 900, cam[3], R[3], U[3], D[3], now;
 static uint8_t *tint; static uint32_t shade[256]; static int npiece; static float (*span)[2];
 
 /* ------------------------------------------------------------ output */
-static inline void put(uint32_t flags, const V *t) { pvr_vertex_t *o = pvr_dr_target(); o->flags = flags; o->x = t->x; o->y = t->y; o->z = t->z; o->u = t->u; o->v = t->v; o->argb = t->c; o->oargb = 0; pvr_dr_commit(o); }
-static void head(const pvr_poly_hdr_t *h) { pvr_prim(h, sizeof *h); }
-static inline void project(float x, float y, float z, V *t) {
-    float w = 1; mat_trans_nodiv(x, y, z, w); (void)z; t->w = w; if (w < NEARZ) { t->x = x; t->y = y; t->z = 0; return; }
-    const float k = frsqrt(w * w); t->x = x * k; t->y = y * k; t->z = k;
-}
-static uint32_t mix(uint32_t a, uint32_t b, float t) { uint32_t r = 0; for (int s = 0; s < 32; s += 8) { const float p = (float)(a >> s & 255), q = (float)(b >> s & 255); r |= (uint32_t)(p + (q - p) * t) << s; } return r; }
+uint32_t mix(uint32_t a, uint32_t b, float t) { uint32_t r = 0; for (int s = 0; s < 32; s += 8) { const float p = (float)(a >> s & 255), q = (float)(b >> s & 255); r |= (uint32_t)(p + (q - p) * t) << s; } return r; }
 static uint32_t lit(uint32_t c, float k) { uint32_t r = c & 0xff000000; for (int s = 0; s < 24; s += 8) { const float p = (float)(c >> s & 255) * k; r |= (uint32_t)(p > 255 ? 255 : p) << s; } return r; }
 APART void clipped(const V *const *t, int n) {        /* some of it is behind the eye */
     V p[4], o[8]; int k = 0; for (int i = 0; i < n; i++) { p[i] = *t[i]; if (p[i].z != 0) { p[i].x *= p[i].w; p[i].y *= p[i].w; } }
@@ -39,27 +25,27 @@ APART void clipped(const V *const *t, int n) {        /* some of it is behind th
     for (int i = 2; i < k; i++) { put(PVR_CMD_VERTEX, &o[0]); put(PVR_CMD_VERTEX, &o[i - 1]); put(PVR_CMD_VERTEX_EOL, &o[i]); stat_tris++; }
 }
 static inline int outside(const V *a, const V *b, const V *c) { return (a->x < 0 && b->x < 0 && c->x < 0) || (a->x > W && b->x > W && c->x > W) || (a->y < 0 && b->y < 0 && c->y < 0) || (a->y > H && b->y > H && c->y > H); }
-APART void tri(const V *a, const V *b, const V *c) {
+SHARED void tri(const V *a, const V *b, const V *c) {
     if (a->z != 0 && b->z != 0 && c->z != 0) { if (outside(a, b, c)) return; put(PVR_CMD_VERTEX, a); put(PVR_CMD_VERTEX, b); put(PVR_CMD_VERTEX_EOL, c); stat_tris++; } else if (a->z != 0 || b->z != 0 || c->z != 0) { const V *t[3] = { a, b, c }; clipped(t, 3); }
 }
-APART void quad(const V *a, const V *b, const V *c, const V *d) {       /* round the edge */
+SHARED void quad(const V *a, const V *b, const V *c, const V *d) {       /* round the edge */
     if (a->z != 0 && b->z != 0 && c->z != 0 && d->z != 0) { if (outside(a, b, c) && outside(b, c, d)) return; put(PVR_CMD_VERTEX, a); put(PVR_CMD_VERTEX, b); put(PVR_CMD_VERTEX, d); put(PVR_CMD_VERTEX_EOL, c); stat_tris += 2; }
     else if (a->z != 0 || b->z != 0 || c->z != 0 || d->z != 0) { const V *t[4] = { a, b, c, d }; clipped(t, 4); }
 }
 
 /* ------------------------------------------------------------- start */
-enum { FOG = 1, SMOOTH = 2, ADD = 4, SHARP = 8, CLAMP = 16, BEHIND = 32 };
-static void make_header(pvr_poly_hdr_t *h, pvr_list_t list, int t, int how) {
+void make_header(pvr_poly_hdr_t *h, pvr_list_t list, int t, int how) {
     pvr_poly_cxt_t c; if (t < 0) pvr_poly_cxt_col(&c, list); else pvr_poly_cxt_txr(&c, list, (tex[t].kind ? PVR_TXRFMT_ARGB4444 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_TWIDDLED, tex[t].side, tex[t].side, tex[t].mem, how & SHARP ? PVR_FILTER_NONE : PVR_FILTER_BILINEAR);
     c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = how & FOG ? PVR_FOG_TABLE : PVR_FOG_DISABLE; c.gen.shading = how & SMOOTH ? PVR_SHADE_GOURAUD : PVR_SHADE_FLAT;
     if (t >= 0) { c.txr.mipmap = tex[t].mips ? PVR_MIPMAP_ENABLE : PVR_MIPMAP_DISABLE; c.txr.env = tex[t].kind ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; if (list == PVR_LIST_TR_POLY && !tex[t].kind) c.txr.env = PVR_TXRENV_MODULATEALPHA; if (how & CLAMP) c.txr.uv_clamp = PVR_UVCLAMP_UV; }
     if (list == PVR_LIST_TR_POLY) { c.gen.alpha = PVR_ALPHA_ENABLE; c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = how & ADD ? PVR_BLEND_ONE : PVR_BLEND_INVSRCALPHA; c.depth.write = PVR_DEPTHWRITE_DISABLE; }
+    if (how & TIMES) { c.blend.src = PVR_BLEND_DESTCOLOR; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
     if (how & BEHIND) c.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(h, &c);
 }
 int render_init(const uint8_t *art, uint32_t size) {
     if (size < 8 + 8 * NTEX + 128 || memcmp(art, "ART1", 4) || *(const uint32_t *)(art + 4) != NTEX) return -1;
-    pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, .vertex_buf_size = 1536 * 1024, .opb_overflow_count = 3 }; if (pvr_init(&p) < 0) return -1;
+    pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, .vertex_buf_size = 1152 * 1024, .opb_overflow_count = 3 }; if (pvr_init(&p) < 0) return -1;
     for (int i = 0; i < NTEX; i++) {
         const uint8_t *e = art + 8 + 8 * i; const uint32_t at = *(const uint32_t *)(e + 4); tex[i].side = *(const uint16_t *)e; tex[i].kind = e[2]; tex[i].mips = e[3]; const uint32_t n = (uint32_t)(tex[i].side * tex[i].side);
         const uint32_t bytes = (tex[i].mips ? 6 + (n * 4 - 1) / 3 * 2 : n * 2) + 31 & ~31u; if (at + bytes > size) return -1;
@@ -94,13 +80,16 @@ APART void camera(void) {
     const float p = g.pitch + g.kick * .008f, roll = g.state == G_LOST ? fminf(g.over, .7f) : sinf(g.bob) * .004f, sy = sinf(g.yaw), cy = cosf(g.yaw), sp = sinf(p), cp = cosf(p), sr = sinf(roll), cr = cosf(roll);
     cam[0] = g.x; cam[1] = g.y + g.eye + fabsf(sinf(g.bob)) * .06f; cam[2] = g.z; if (cam[1] < .35f) cam[1] = .35f + .05f * sinf(now * 2);
     D[0] = sy * cp; D[1] = sp; D[2] = -cy * cp; const float r[3] = { cy, 0, sy }, u[3] = { -sy * sp, cp, cy * sp }; for (int k = 0; k < 3; k++) { R[k] = r[k] * cr + u[k] * sr; U[k] = u[k] * cr - r[k] * sr; }
+    look();
+}
+SHARED void look(void) {
     float dc = 0, rc = 0, uc = 0; for (int k = 0; k < 3; k++) { dc += D[k] * cam[k]; rc += R[k] * cam[k]; uc += U[k] * cam[k]; }
     for (int k = 0; k < 3; k++) { view[k][0] = W / 2 * D[k] + F * R[k]; view[k][1] = H / 2 * D[k] - F * U[k]; view[k][2] = 0; view[k][3] = D[k]; }
     view[3][0] = -(W / 2 * dc + F * rc); view[3][1] = -(H / 2 * dc - F * uc); view[3][2] = 0; view[3][3] = -dc;
 }
-static int seen(float x, float y, float z, float r) {    /* 2: nothing of it is behind the eye */
+int seen(float x, float y, float z, float r) {    /* 2: nothing of it is behind the eye */
     x -= cam[0]; y -= cam[1]; z -= cam[2]; const float d = x * D[0] + y * D[1] + z * D[2]; if (d < -r || d > FAR + r) return 0;
-    if (fabsf(x * R[0] + y * R[1] + z * R[2]) > d * (W / 2 / 400.f) + r * 1.29f || fabsf(x * U[0] + y * U[1] + z * U[2]) > d * (H / 2 / 400.f) + r * 1.17f) return 0;
+    if (fabsf(x * R[0] + y * R[1] + z * R[2]) > d * (W / 2 / F) + r * 1.29f || fabsf(x * U[0] + y * U[1] + z * U[2]) > d * (H / 2 / F) + r * 1.17f) return 0;
     return d - r > NEARZ ? 2 : 1;
 }
 int on_screen(float x, float y, float z, float *sx, float *sy) { V t; mat_load(&view); project(x, y, z, &t); if (t.z == 0) return 0; *sx = t.x; *sy = t.y; return t.x > 0 && t.x < W && t.y > 0 && t.y < H; }
@@ -217,7 +206,7 @@ APART void solid_plants(void) {
         else if (q->p.kind == P_PALM && q->d < MESH) { place(q->p.x, q->p.y, q->p.z, q->p.yaw, q->p.size); lamp(q->p.yaw); float x = 0; for (int i = 0; i < 3; i++) { const float lean = .22f + (float)i * .06f; box(&(Box){ x, .7f + (float)i * 1.7f, 0, .17f - (float)i * .025f, .87f, .17f - (float)i * .025f }, .84f, lean, 0, i & 1 ? 0xffa08460 : 0xff8f7554); x += lean; } }
     }
 }
-APART void card(float x, float y, float z, float wide, float high, uint32_t c) {        /* stands upright and faces the eye */
+SHARED void card(float x, float y, float z, float wide, float high, uint32_t c) {        /* stands upright and faces the eye */
     V t[4]; const float l = 1 / (fsqrt(R[0] * R[0] + R[2] * R[2]) + 1e-4f), a = R[0] * l * wide, b = R[2] * l * wide; project(x - a, y, z - b, &t[0]); project(x + a, y, z + b, &t[1]); project(x + a, y + high, z + b, &t[2]); project(x - a, y + high, z - b, &t[3]);
     for (int i = 0; i < 4; i++) { t[i].c = c; t[i].u = i == 1 || i == 2; t[i].v = i < 2; } quad(&t[0], &t[1], &t[2], &t[3]);
 }
@@ -248,7 +237,7 @@ APART void water(void) {
 }
 
 /* ----------------------------------------------------------- effects */
-APART void glow(float x, float y, float z, float size, uint32_t c) {
+SHARED void glow(float x, float y, float z, float size, uint32_t c) {
     V m; project(x, y, z, &m); if (m.z == 0 || m.w > 400) return; const float s = size * F * m.z, d = m.z * 1.01f; V t[4] = { { m.w, m.x - s, m.y - s, d, 0, 0, c }, { m.w, m.x + s, m.y - s, d, 1, 0, c }, { m.w, m.x + s, m.y + s, d, 1, 1, c }, { m.w, m.x - s, m.y + s, d, 0, 1, c } }; quad(&t[0], &t[1], &t[2], &t[3]);
 }
 APART void lights(void) {
@@ -281,6 +270,7 @@ void text(float x, float y, float size, uint32_t colour, const char *s) {
 }
 void slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom) { const float d = depth += .5f; head(&h_slab); const V t[4] = { { 1, x0, y0, d, 0, 0, top }, { 1, x1, y0, d, 0, 0, top }, { 1, x1, y1, d, 0, 0, bottom }, { 1, x0, y1, d, 0, 0, bottom } }; quad(&t[0], &t[1], &t[2], &t[3]); }
 
+void letters_first(void) { depth = 10; }
 void render_frame(void (*over)(void), int playing) {
     now = g.t; stat_tris = 0; depth = 10; camera(); find_plants(); pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY); sky(); lands(); things(); scenery(); solid_plants(); if (playing && g.state == G_PLAY) tool(); pvr_list_finish();

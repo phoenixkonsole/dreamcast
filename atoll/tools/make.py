@@ -2,7 +2,7 @@
 """Writes the files of the disc to OUT/data and, with the program, atoll.cdi and gdi/disc.gdi.
 
 PLACE: folder of an installed PC game made with CryEngine 2, such as Crysis or its demo, or one of its .pak files. Land and sea of the
-levels come along; models, tools, scripts and logic only if you choose them."""
+levels come along; models, tools, scripts and logic only if you choose them; with --demo the mission of the demo for the demo mode."""
 import argparse
 import os
 import shutil
@@ -10,7 +10,7 @@ import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [here, os.path.join(here, "../../tools/gdicreator")]
-from atoll import art, content, cry, flow, paks, sounds, world  # noqa: E402
+from atoll import art, content, cry, demo, flow, paks, shapes, sounds, world  # noqa: E402
 
 MOST = 9                    # islands on a disc
 
@@ -24,10 +24,11 @@ def main():
     for what in ("models", "tools", "scripts"):
         a.add_argument("--" + what, default="", help=f"{what} to take along: parts of names or patterns with *, with commas between")
     a.add_argument("--logic", help="XML with a <FlowGraph> to run instead of our own")
+    a.add_argument("--demo", action="store_true", help="the mission of the demo, from its own files; takes some minutes")
     o = a.parse_args()
     out, rest, boot, only = o.out, o.place, o.boot, o.only and o.only.lower()
     wanted = {k: [w for w in getattr(o, k).split(",") if w] for k in ("models", "tools", "scripts")}
-    if any(wanted.values()) and not rest:
+    if (any(wanted.values()) or o.demo) and not rest:
         a.error("there is nothing to choose from without a PLACE")
     graph = None
     if o.logic:
@@ -59,6 +60,14 @@ def main():
                 print(f"{name}: left out, {e}")
     if rest and len(islands) == 1 and not any(wanted.values()):
         sys.exit("No level could be used.")
+    if o.demo:
+        try:
+            if not sounds.can_speak():
+                print("ffmpeg is not installed: the mission will have no voices, only what they say in writing")
+            with shapes.workers() as w:
+                data |= demo.Demo(paks.Files(*rest)).make(lambda *x: w.map(*x, chunksize=4))
+        except (cry.FormatError, KeyError) as e:
+            sys.exit(f"The mission could not be read: {e}")
     data |= {f"ISLAND{i}.BIN": b for i, b in enumerate(islands)}
     folder = os.path.join(out, "data")
     shutil.rmtree(folder, ignore_errors=True)

@@ -38,6 +38,7 @@ class Model:
     material: str = ""
     colours: np.ndarray = field(default=None)      # one for each triangle, 0 .. 1
     uv: np.ndarray = field(default=None)           # where its middle lies on the picture, one for each triangle
+    tex: np.ndarray = field(default=None)          # the same, one for each corner
 
 
 def read(b: bytes) -> Model:
@@ -71,8 +72,11 @@ def _read(b):
         return a.reshape(count, width) if width > 1 else a
     nodes = {key: at for key, (kind, v, at) in chunks.items() if kind == NODE and v == 0x823}
     out, corners = [], 0
+    whole = any(_name(b, at + 16, 64).lower().startswith("main") for at in nodes.values())
     for key, at in nodes.items():
         name = _name(b, at + 16, 64).lower()
+        if whole and name.startswith(("piece", "remain")):
+            continue                               # what is left of it once it is broken
         obj, = struct.unpack_from("<i", b, at + 80)
         kind, v, mesh = chunks.get(obj, (0, 0, 0))
         if kind != MESH or v != 0x800 or name.startswith("$") or "_proxy" in name or "physic" in name or name[:4] == "phys":
@@ -91,24 +95,25 @@ def _read(b):
         # rows are axes, the last one the place; only that one is in centimetres
         q = p @ turn[:3, :3] + turn[3, :3] / 100
         m = (normal if normal is not None and len(normal) == len(p) else np.zeros_like(p) + (0, 0, 1)) @ turn[:3, :3]
-        uv = stream(ids[9], 8, "<f4", 2)
-        uv = uv[index].reshape(-1, 3, 2).mean(1) if uv is not None and len(uv) == len(p) else np.zeros((len(index) // 3, 2)) + .5
+        tex = stream(ids[9], 8, "<f4", 2)
+        tex = np.where(np.abs(tex) < 1e4, tex, 0) if tex is not None and len(tex) == len(p) else np.zeros((len(p), 2)) + .5
+        uv = tex[index].reshape(-1, 3, 2).mean(1)
         mat = np.zeros(len(index) // 3, int)
         kind, v, at = chunks.get(ids[5], (0, 0, 0))
         if kind == SUBSETS and v == 0x800:
             for i in range(struct.unpack_from("<I", b, at + 20)[0]):
                 first, many, _, _, which = struct.unpack_from("<5i", b, at + 32 + 36 * i)
                 mat[max(first, 0) // 3:(first + many) // 3] = which
-        out.append((q, m, index.reshape(-1, 3).astype(int) + corners, mat, uv))
+        out.append((q, m, index.reshape(-1, 3).astype(int) + corners, mat, uv, tex))
         corners += len(p)
     if not out:
         raise FormatError("no shape in it")
-    p, normal, tri, mat, uv = (np.concatenate(a) for a in zip(*out))
+    p, normal, tri, mat, uv, tex = (np.concatenate(a) for a in zip(*out))
     if not (np.abs(p) < 1e5).all() or not (np.abs(normal) < 1e5).all():
         raise FormatError("damaged")
     normal = normal / np.maximum(np.linalg.norm(normal, axis=1), 1e-6)[:, None]
     swap = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], np.float32)          # their z is up, y north
-    return Model(p @ swap, normal @ swap, tri, mat, material, uv=np.where(np.abs(uv) < 1e4, uv, 0))
+    return Model(p @ swap, normal @ swap, tri, mat, material, uv=uv, tex=tex)
 
 
 def _name(b, at, most):

@@ -33,7 +33,7 @@ class FormatError(Exception):
 def read_terrain(b: bytes):
     """-> heights in metres as [y, x] with one more than the units on a side, metres per unit, level of the sea"""
     try:
-        return _read(b)
+        return _read(b)[:3]
     except struct.error:
         raise FormatError("the terrain is cut off") from None
 
@@ -77,10 +77,10 @@ def _read(b):
             for _ in range(4):
                 at = node(at, level + 1)
         return at
-    node(at, 0)
+    at = node(at, 0)
     if not np.isfinite(land).all():
         raise FormatError("heights that are no numbers")
-    return land, unit, float(sea)
+    return land, unit, float(sea), at
 
 
 def _finer(h, k):

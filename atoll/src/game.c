@@ -11,7 +11,7 @@ static float wrap(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 
 /* -------------------------------------------------------------- land */
 int island_use(const void *file, uint32_t size) {
     const IslandHead *h = file; if (size < sizeof *h || memcmp(h->magic, "ATL1", 4)) return -1;
-    if (h->n < 32 || h->n > 1024 || h->n & (h->n - 1) || h->nmast < 1 || h->nmast > NMAST || h->nmob > NMOB || !(h->cell >= 1 && h->cell <= 64)) return -1;
+    if (h->n < 32 || h->n > 1024 || h->n & 31 || h->nmast < 1 || h->nmast > NMAST || h->nmob > NMOB || !(h->cell >= 1 && h->cell <= 64)) return -1;
     if (size < sizeof *h + h->nmast * 8 + h->nmob * sizeof(PlaceRec) + (h->n + 1) * (h->n + 1) * 2) return -1;
     land.h = *h; land.h.name[23] = 0; land.masts = (const float *)(h + 1); land.mobs = (const PlaceRec *)(land.masts + 2 * h->nmast); land.height = (const uint16_t *)(land.mobs + h->nmob);
     land.row = (int)h->n + 1; land.inv = 1 / h->cell; land.size = (float)h->n * h->cell; return 0;
