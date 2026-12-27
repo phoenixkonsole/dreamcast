@@ -88,6 +88,10 @@ def one_track(job):
         if os.path.exists(g) and key not in CHANGED:
             data, par[i] = ghost(g)
             _write(f"{out}/T{n:02d}.GH{i}", data)
+        elif key in CHANGED and i == 0:                  # one of our own instead: a clean lap of the test driver on the road as it is now
+            data = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shore.gh0"), "rb").read()
+            par[i] = struct.unpack_from("<f", data, len(data) - 32)[0]
+            _write(f"{out}/T{n:02d}.GH{i}", data)
     return n, s.road._sum[-1], par, f"{key}: {info['bytes'] // 1024} + {info['texbytes'] // 1024} KB, missing {sorted(s.missing)}"
 
 

@@ -35,10 +35,11 @@ int tc_race_start(void) {
     s.damage = harm[k];
     s.fuel = 1;
     /* robots start in front: the players have something to overtake, and see each other */
-    for (int i = 0; i < t.rivals && s.ncars < RACE_CARS; i++) { auto &g = s.grid[s.ncars++]; g.player = -1; g.driver = t.rival[i].index; }
-    for (int i = 0; i < t.humans && s.ncars < RACE_CARS; i++) {
+    for (int k = 0; k < t.rivals + t.humans && s.ncars < RACE_CARS; k++) {
         auto &g = s.grid[s.ncars++];
-        g.player = i;
+        const int who = t.ngrid ? t.grid[k] : k, i = who - t.rivals;
+        g.player = i < 0 ? -1 : i;
+        if (i < 0) { g.driver = t.rival[who].index; continue; }
         g.car = t.car[i];
         s.autogear[i] = !t.manual[i];
         s.helps[i] = !t.noaids[i];

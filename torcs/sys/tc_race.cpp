@@ -53,15 +53,11 @@ int tc_race_start(void) {
     ReInfo->_reRaceName = "Race";
     int n = 0;
     /* robots start in front: the players have something to overtake, and see each other */
-    for (int i = 0; i < t->rivals; i++) {
+    for (int k = 0; k < t->rivals + t->humans; k++) {
+        const int i = t->ngrid ? t->grid[k] : k;
         snprintf(path, sizeof path, "%s/%d", RM_SECT_DRIVERS_RACING, ++n);
-        GfParmSetStr(p, path, RM_ATTR_MODULE, t->rival[i].module);
-        GfParmSetNum(p, path, RM_ATTR_IDX, NULL, t->rival[i].index);
-    }
-    for (int i = 0; i < t->humans; i++) {
-        snprintf(path, sizeof path, "%s/%d", RM_SECT_DRIVERS_RACING, ++n);
-        GfParmSetStr(p, path, RM_ATTR_MODULE, "human");
-        GfParmSetNum(p, path, RM_ATTR_IDX, NULL, i + 1);
+        GfParmSetStr(p, path, RM_ATTR_MODULE, i < t->rivals ? t->rival[i].module : "human");
+        GfParmSetNum(p, path, RM_ATTR_IDX, NULL, i < t->rivals ? t->rival[i].index : i - t->rivals + 1);
     }
     tSituation *s = ReInfo->s;
     s->_ncars = n;

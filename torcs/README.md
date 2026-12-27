@@ -8,8 +8,8 @@ Speicherkarte.
 
 - 36 Strecken: 19 Straßenkurse, 9 Ovale, 8 mit Schotter
 - 13 Autos, höchstens acht in einem Rennen, Spieler und Computerfahrer zusammen
-- Rennen und Training, vier Stufen der Schwierigkeit, Automatik oder Handschaltung, Fahrhilfen an oder aus
-- Deutsch und Englisch. Einstellungen und Bestzeiten stehen auf der VMU
+- Rennen, Meisterschaft und Training, vier Stufen der Schwierigkeit, Automatik oder Handschaltung, Fahrhilfen an oder aus
+- Deutsch und Englisch. Einstellungen, Bestzeiten und die laufende Meisterschaft stehen auf der VMU
 
 ## Disc
 
@@ -32,6 +32,18 @@ python tools/gdicreator/gdicreator.py --torcs ZIEL --gdi --cdi
 | Start | Pause |
 
 Unter „Spieler und Autos“ tritt jeder mit A an seinem eigenen Controller bei und wählt dort Auto, Lackierung, Getriebe und Fahrhilfen.
+
+## Meisterschaft
+
+Für einen bis vier Spieler, mit den Strecken, der Reihenfolge und den Punkten des Originals (`champ.xml`: 10, 8, 6, 5, 4, 3, 2, 1).
+Von den 17 Strecken fehlen Corkscrew und Brondehach, deren Lizenz nicht frei ist. Einstellbar sind 1 bis 15 Rennen, Runden, Gegner,
+Können und ob es eine Qualifikation gibt. Anders als im Original:
+
+- In der Qualifikation fahren alle zugleich drei Runden, nicht einer nach dem anderen. Die beste Runde bestimmt den Startplatz.
+- Das Rennen endet, sobald alle Spieler im Ziel oder ausgeschieden sind. Für die übrigen zählt der Platz, den sie dann haben.
+- Die Länge steht in Runden, nicht in Kilometern (im Original 180 km).
+
+Wer mitten im Rennen aufhört, fährt es später neu. Nach jedem Lauf wird gespeichert.
 
 ## Stand
 
@@ -56,7 +68,7 @@ Damit das auf dem SH4 geht, ist einiges anders als auf dem PC:
 - Auf „Spring“ (22 km) fahren nur `bt` und `olethros`, die Daten der anderen passen dort nicht in den Speicher.
 - Wird die Zeit knapp, zeichnet das Programm die Umgebung weniger weit.
 
-Es fehlen Meisterschaften, Wiederholungen, die Autos der Pakete `kc-*` und `pw-*` sowie die Strecken Corkscrew und Brondehach
+Wiederholungen gibt es auch im Original nicht. Es fehlen das DTM- und das Langstreckenrennen als eigene Einträge, die Autos der Pakete `kc-*` und `pw-*` sowie die Strecken Corkscrew und Brondehach
 und der `acura-nsx-sz`: Ihre Daten stehen nicht oder nicht ganz unter einer freien Lizenz.
 
 ## Bauen
@@ -70,7 +82,7 @@ make -C torcs disc                                     # build/torcs/disc mit to
 ```
 
 `make -C torcs host` baut den Kern für den PC: ein Rennen ohne Bild, zum Prüfen von Physik und Fahrern. `make -C torcs tour1`
-baut ein Programm, das im Emulator von selbst alle Strecken abfährt; was `tour2` bis `tour10` tun, steht in `sys/dc_tour.h`.
+baut ein Programm, das im Emulator von selbst alle Strecken abfährt; was `tour2` bis `tour12` tun, steht in `sys/dc_tour.h`.
 
 | Ordner | |
 |---|---|

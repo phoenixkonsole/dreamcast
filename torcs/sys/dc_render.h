@@ -38,5 +38,6 @@ void box(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom);
 void line(float x0, float y0, float x1, float y1, float w, uint32_t c);
 void dot(float x, float y, float r, uint32_t c);
 void picture(const Pic *p, float x0, float y0, float x1, float y1, uint32_t c);
+void picture_behind(const Pic *p, uint32_t c);
 void clock_text(char *b, double t);
 #endif

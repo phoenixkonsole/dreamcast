@@ -99,6 +99,15 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Jagdbomber (Kapitel 6) | [Republic P-47 Thunderbolt](https://sketchfab.com/3d-models/republic-p-47-thunderbolt-8abfbb19897e4c4caa53a2d1c9642b9f) | [mudroljub](https://sketchfab.com/mudroljub) |
 | Munitionskisten (Kapitel 6) | [Ammo Crate PBR](https://sketchfab.com/3d-models/ammo-crate-pbr-4c1ae64a96934083b0250752cac78595) | [avhatar](https://sketchfab.com/avhatar) |
 | Wachhund (Kapitel 6) | [dog](https://sketchfab.com/3d-models/dog-2f9986e6ba4345fdabf71ed43c1086dd) | [Paleo Modelist](https://sketchfab.com/victory_) |
+| Kleine Außerirdische (Kapitel 7) | [Fantasy creature](https://sketchfab.com/3d-models/fantasy-creature-0155b64dca2245b59714c3d0df0ad8a0) | [ArtistForge16](https://sketchfab.com/danielcr677) |
+| Aufseher und Kapitän (Kapitel 7) | [Lizardman](https://sketchfab.com/3d-models/lizardman-a710eb3eaeab4200a2ff83abc9b0c4db) | [DJMaesen](https://sketchfab.com/bumstrum) |
+| Triceratops (Kapitel 7) | [Triceratops dinosaur](https://sketchfab.com/3d-models/triceratops-dinosaur-87527079bad44917ab1b98a456b46c7e) | [wojciechmiedziocha](https://sketchfab.com/wojciechmiedziocha) |
+| Flugsaurier (Kapitel 7) | [Pteranodon (Animated)](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) | [Chistodrako._.](https://sketchfab.com/oscar.lopez.riviello) |
+| Plasmagewehr (Kapitel 7) | [Quad Barrel Plasma Gun](https://sketchfab.com/3d-models/quad-barrel-plasma-gun-11d18396863242a19e29e0259755bfa9) | [curichenkow](https://sketchfab.com/curichenkow) |
+| Waffe der Kleinen (Kapitel 7) | [Weapon Alien](https://sketchfab.com/3d-models/weapon-alien-885353be210e4b9ebdc6bd54aaf9901d) | [Artem Goyko](https://sketchfab.com/Artem.Goyko) |
+| Brutkapsel (Kapitel 7) | [Alien Egg](https://sketchfab.com/3d-models/alien-egg-992502e791184bc686f11c9f3bfef655) | [Idmenthal](https://sketchfab.com/idmental.id) |
+| Steuerpult (Kapitel 7) | [Computer Round](https://sketchfab.com/3d-models/computer-round-13b816921c7c4f5f8d09e60116d7e16b) | [Inditrion Dradnon](https://sketchfab.com/dradnon) |
+| Fähre (Kapitel 7) | [Stealth Ship - Vehicle Design](https://sketchfab.com/3d-models/stealth-ship-vehicle-design-7e2d1b5b9f0249cfb3111a00bf48237b) | [Michael Wright](https://sketchfab.com/rawer) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -143,5 +152,5 @@ den Instrumenten der SoundFont FluidR3 GM, Copyright © 2000-2002, 2008 Frank We
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

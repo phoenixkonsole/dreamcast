@@ -526,7 +526,7 @@ class Scene:
             for k in range(max(1, int(r.seglen(i) / 12))):
                 line.append(r.at(i, k / max(1, int(r.seglen(i) / 12))))
         line = zup(np.array(line))
-        t.game = struct.pack("<4i", len(checks), first, r.dir, int(r.closed)) + struct.pack("<8f", *r.box, r._sum[-1], float(self.tag("sky").get("windAmt", 0)), len(line), float(self.tag("car").get("tires", 0)), 0) + b"".join(surf) + struct.pack("<4f8I", *dmg, *dust) \
+        t.game = struct.pack("<4i", len(checks), first, r.dir, int(r.closed)) + struct.pack("<8f", *r.box, r._sum[-1], float(self.tag("sky").get("windAmt", 0)), len(line), float(self.tag("car").get("tires", 0)), 0) + b"".join(surf) + struct.pack("<4f8I4f", *dmg, *dust, float(self.tag("car").get("gravity", 9.81)), float(self.tag("car").get("damage", 1)), float(self.tag("car").get("noWrongChks", 0)), 0) \
             + np.array(checks, "<f4").tobytes() + line.astype("<f4").tobytes()
         self._map(line)
 

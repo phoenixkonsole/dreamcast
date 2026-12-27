@@ -45,10 +45,11 @@ bool COLLISION_WORLD::CastRay(const MATHVECTOR<float, 3> &o, const MATHVECTOR<fl
 
 /* one step of the chassis: gravity and what pulled at it, contacts with friction (sequential impulses as in Bullet), then it moves */
 static float friction_of(uint8_t surf) { switch (surf & RK_KIND) { case RK_WALL: return .1f; case RK_POST: return .5f; default: return .8f; } }
+float sim_gravity = 9.81f;                                 /* of the track: less on the moon */
 void sim_step(CARDYNAMICS &cd, const COLLISION_WORLD &world, float dt) {
     btRigidBody &b = *cd.chassis; const btVector3 before = b.vel;
     cd.velPrev = b.vel;
-    b.vel += b.force * (dt / b.mass) + btVector3(0, 0, -9.81f * dt); b.omega += b.spin(b.torque) * dt; b.omega = b.omega * powf(1 - (b.damping < 1 ? b.damping : .99f), dt);
+    b.vel += b.force * (dt / b.mass) + btVector3(0, 0, -sim_gravity * dt); b.omega += b.spin(b.torque) * dt; b.omega = b.omega * powf(1 - (b.damping < 1 ? b.damping : .99f), dt);
     struct Contact { btVector3 n, t, at, st, sn; float bias, mn, mt, jn, jt, mu; uint8_t surf; } c[24]; int n = 0;
     btVector3 at[14]; float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     for (int i = 0; i < b.nball; i++) { at[i] = b.turn(b.ball[i]) + b.pos; for (int k = 0; k < 3; k++) { lo[k] = fminf(lo[k], at[i][k] - b.radius[i]); hi[k] = fmaxf(hi[k], at[i][k] + b.radius[i]); } }

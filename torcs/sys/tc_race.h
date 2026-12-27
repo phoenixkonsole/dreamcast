@@ -39,6 +39,7 @@ typedef struct {
     char track[32], category[16];
     int laps, type;                     /* RM_TYPE_RACE or RM_TYPE_PRACTICE */
     int skill;                          /* 0 rookie: no penalties and less damage .. 3 pro */
+    int ngrid, grid[TC_MAXCARS];        /* who starts where: robots are 0 .. rivals - 1, then the players. ngrid 0: in this order */
 } TcSetup;
 extern TcSetup tc_setup;
 extern char tc_msg[64], tc_bigmsg[64];
