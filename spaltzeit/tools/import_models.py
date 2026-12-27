@@ -1259,6 +1259,131 @@ def simplify(o, count, keep):
     bpy.ops.object.modifier_apply(modifier="d")
 
 
+def collapse(o, count, keep):
+    """Vereinfachen über Nähte und lose Stücke hinweg: Kanten nach dem quadratischen Fehler
+    zusammenziehen, immer auf einen der beiden Punkte. Die Lage auf der Textur wandert je
+    Ecke mit: bleibt sie im selben Stück, gilt der neue Punkt, sonst wird sie fortgesetzt."""
+    import heapq
+    me = o.data
+    uv = me.uv_layers["pack"].data
+    spot, P, V = {}, [], []
+    for v in me.vertices:
+        k = tuple(round(c / .004) for c in v.co)
+        if k not in spot:
+            spot[k] = len(P)
+            P.append(np.array(v.co, float))
+        V.append(spot[k])
+    F, UV, mat = [], [], []
+    for f in me.polygons:
+        t = [V[k] for k in f.vertices]
+        if len(set(t)) == 3:
+            F.append(t)
+            UV.append([np.array(uv[k].uv, float) for k in f.loop_indices])
+            mat.append(f.material_index)
+    Q, near = np.zeros((len(P), 4, 4)), [set() for _ in P]
+    edge = {}
+    for k, t in enumerate(F):
+        a, b, c = (P[q] for q in t)
+        n = np.cross(b - a, c - a)
+        size = np.linalg.norm(n)
+        for q in t:
+            near[q].add(k)
+        if size < 1e-12:
+            continue
+        n /= size
+        plane = np.append(n, -n @ a)
+        for q in t:
+            Q[q] += np.outer(plane, plane) * size
+        for q in range(3):
+            edge.setdefault(tuple(sorted((t[q], t[q - 2]))), []).append((n, size))
+    for (a, b), fs in edge.items():                          # offene Kanten halten ihre Linie
+        if len(fs) == 1:
+            n = np.cross(P[b] - P[a], fs[0][0])
+            w = np.linalg.norm(n)
+            if w > 1e-9:
+                n /= w
+                plane = np.append(n, -n @ P[a])
+                for q in (a, b):
+                    Q[q] += np.outer(plane, plane) * w * w * .5
+    held = [1 + 6 * keep(p) for p in P]
+    stamp = [0] * len(P)
+
+    def price(a, b):                                         # Punkt a wandert auf b
+        x = np.append(P[b], 1)
+        return max(float(x @ (Q[a] + Q[b]) @ x), 0) * held[a] + 1e-7 * float(np.sum((P[a] - P[b]) ** 2))
+
+    heap = []
+
+    def push(a, b):
+        heapq.heappush(heap, (price(a, b), a, b, stamp[a], stamp[b]))
+        heapq.heappush(heap, (price(b, a), b, a, stamp[b], stamp[a]))
+    for a, b in edge:
+        push(a, b)
+    alive = len(F)
+    while alive > count and heap:
+        _, a, b, sa, sb = heapq.heappop(heap)
+        if stamp[a] != sa or stamp[b] != sb:
+            continue
+        gone = near[a] & near[b]
+        rest = near[a] - gone
+        if not gone:
+            continue
+        bad = False
+        for k in rest:                                       # kein Dreieck darf umklappen
+            t = F[k]
+            old = [P[q] for q in t]
+            new = [P[b] if q == a else P[q] for q in t]
+            n0, n1 = np.cross(old[1] - old[0], old[2] - old[0]), np.cross(new[1] - new[0], new[2] - new[0])
+            if n0 @ n1 < .15 * np.linalg.norm(n0) * np.linalg.norm(n1):
+                bad = True
+                break
+        if bad:
+            continue
+        for k in rest:
+            t, w = F[k], UV[k]
+            at = t.index(a)
+            found = None
+            for g in gone:
+                if np.abs(UV[g][F[g].index(a)] - w[at]).max() < 1e-4:
+                    found = UV[g][F[g].index(b)]
+            if found is None:                                # über die Naht: die Abbildung des Dreiecks fortsetzen, höchstens ein Stück
+                e1, e2, d = P[t[at - 2]] - P[a], P[t[at - 1]] - P[a], P[b] - P[a]
+                m = np.array([[e1 @ e1, e1 @ e2], [e1 @ e2, e2 @ e2]])
+                q = np.linalg.solve(m + np.eye(2) * 1e-9, np.array([e1 @ d, e2 @ d]))
+                q = np.clip(q, -.35, 1)
+                found = w[at] + (w[at - 2] - w[at]) * q[0] + (w[at - 1] - w[at]) * q[1]
+            w[at] = found
+            t[at] = b
+            near[b].add(k)
+        for k in gone:
+            for q in F[k]:
+                near[q].discard(k)
+            F[k] = None
+            alive -= 1
+        near[a] = set()
+        Q[b] += Q[a]
+        stamp[a] += 1
+        stamp[b] += 1
+        for q in {q for k in near[b] for q in F[k]} - {b}:
+            push(b, q)
+    live = [k for k, t in enumerate(F) if t]
+    use = sorted({q for k in live for q in F[k]})
+    at = {q: k for k, q in enumerate(use)}
+    new = bpy.data.meshes.new("klein")
+    new.from_pydata([tuple(P[q]) for q in use], [], [[at[q] for q in F[k]] for k in live])
+    for m in me.materials:
+        new.materials.append(m)
+    layer = new.uv_layers.new(name="pack").data
+    for f, k in zip(new.polygons, live):
+        f.material_index = mat[k]
+        f.use_smooth = True
+        for l, w in zip(f.loop_indices, UV[k]):
+            layer[l].uv = w
+    new.attributes.new("tooth", "INT", "POINT")
+    new.update()
+    o.data = new
+
+
 def helmet(q):
     """Den Helm aus dem Netz lösen; nur die Außenseite, etwas geweitet, damit der Kopf nicht durchscheint."""
     names = [m.name for m in q.data.materials]
@@ -1629,26 +1754,10 @@ def main(name):
                 parts.append((t, h))
                 want -= cfg["helm"][level]
                 keep = [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices]
-            if cfg.get("fuse") and level >= 2:      # viele lose Stücke halten das Vereinfachen auf: Kleinkram weg, Nachbarn verschweißen, bis es reicht
-                whole, best = q.data, None
-                for size, dist in ((.02, 0), (.03, 0), (.04, 0), (.03, .004), (.04, .014)):      # mehr kostet Füße und Helm
-                    q.data = whole.copy()
-                    bm = bmesh.new()
-                    bm.from_mesh(q.data)
-                    loose(bm, size)
-                    if dist:
-                        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=dist)
-                    bm.to_mesh(q.data)
-                    bm.free()
-                    for g in list(q.vertex_groups):
-                        q.vertex_groups.remove(g)
-                    simplify(q, want, [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices])
-                    if not best or len(q.data.polygons) < len(best[0].polygons):
-                        best = q.data, (size, dist)
-                    if len(best[0].polygons) < want * 1.35:
-                        break
-                q.data = best[0]
-                print(f"  verschweißt bei {best[1]}: {len(q.data.polygons)} von {want}")
+            if cfg.get("fuse") and level:           # viele lose Stücke: Blender käme nicht weit genug hinunter und risse sie auf
+                simplify(q, cfg["levels"][0], keep)
+                collapse(q, want, lambda c: sum(b for a, b in weights(Vector(c), 0) if a in cfg["keep"]))
+                print(f"  zusammengezogen: {len(q.data.polygons)} von {want}")
                 parts.append((t, q))
                 continue
             simplify(q, want, keep)

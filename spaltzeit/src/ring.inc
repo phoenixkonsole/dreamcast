@@ -23,7 +23,7 @@ void setMood9(const Game &g) {
     const float d = steps9(g.gloom, 16), b = steps9(g.blaze, 16), pit = g.arc == ring::ARENA ? .95f : 1;
     warm8 = 0;
     moody = d > 0 || b > 0;
-    moodAll = uint32_t(256 * mix(mix(1, .56f, d), .60f, b) * pit);
+    moodAll = uint32_t(256 * mix(mix(1, .68f, d), .66f, b) * pit);
     moodS = uint32_t(256 * mix(1, .62f, d));
     moodR = uint32_t(256 * .26f * b);
     moodG = uint32_t(256 * mix(mix(1, .74f, d), .60f, b));
