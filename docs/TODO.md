@@ -486,9 +486,9 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 - ✅ Zu zweit dachte die Hälfte der Gegner nicht: Ein Schritt umfasst dann zwei Takte,
   die Einteilung nach Taktnummern (`dc_rates.h`) übersprang alle ungeraden. Betroffen
   waren auch das Nachziehen der Waffe und die Taschenlampe, die Gegner weckt
-- 🟠 Volle Kämpfe zu zweit: 5 bis 25 Bilder pro Sekunde. Ein Schritt der Spiellogik kostet
-  15 bis 20 von 33 ms (Spieler 5, lebende Gegner 4, gefallene 4, Trümmer und Geschosse 3).
-  Gefallene kommen zu zweit jetzt früher zur Ruhe
+- 🟠 Volle Kämpfe zu zweit: im vollsten Testraum rund 12 statt 9 Bilder pro Sekunde, in
+  einem mittleren rund 21. Ein Bild kostet dort noch etwa 45 ms Zeichnen und 45 ms
+  Spiellogik, verteilt auf viele kleine Teile (docs/PERFORMANCE.md, „Kämpfe zu zweit“)
 - 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
 
 ## Werkzeuge und Tests

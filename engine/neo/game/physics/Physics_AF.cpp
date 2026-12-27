@@ -66,7 +66,7 @@ static int DC_LateStep( int entity, int elapsed, unsigned char &pending ) {
 	if ( waiting == entity ) {
 		waiting = -1;
 	}
-	elapsed += pending;
+	elapsed = Min( elapsed + pending, 67 );
 	pending = 0;
 	return elapsed;
 }
