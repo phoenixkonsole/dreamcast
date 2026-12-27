@@ -144,6 +144,20 @@ _jit_link:
 	bra	_jit_leave
 	mov	#LEAVE_LINK,r1
 
+! r0: how many rounds of 65536 / r0 cycles there is still time for
+	.global _jit_rounds
+_jit_rounds:
+	cmp/pl	r13
+	bf	1f
+	sts	macl,r1
+	mul.l	r0,r13
+	sts	macl,r0
+	lds	r1,macl
+	rts
+	shlr16	r0
+1:	rts
+	mov	#0,r0
+
 ! the status register without T: r0. r1 and r9 change
 	.global _jit_stc
 _jit_stc:

@@ -30,7 +30,7 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
@@ -718,9 +718,17 @@ static void one(int i, u32 pc) {
 }
 
 /* ---- a block */
+static struct { u8 reg; s8 by; } counter[2]; static int counters;   /* registers that only count the rounds of the loop */
 static int waits(int last) {                 /* does the loop from the start to this jump only wait for something? */
-	u32 written = 0, later = 0;
+	u32 written = 0, later = 0, once = 0, more = 0, count = 0;
+	counters = 0;
+	for (int i = 0; i <= last; i++) {
+		const int n = peek(start_pc + i * 2) >> 8 & 15, adds = peek(start_pc + i * 2) >> 12 == 7;
+		if (adds && !((once | more) >> n & 1)) once |= 1 << n; else more |= ops[i].rd | ops[i].wr;
+	}
+	count = once & ~more;
 	for (int i = 0; i <= last; i++) later |= ops[i].wr;
+	later &= ~count;
 	for (int i = 0; i <= last; i++) {
 		const Info *f = ops + i;
 		if (f->kind == INTERP || f->kind == MACS || f->kind == SETSR || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
@@ -728,8 +736,29 @@ static int waits(int last) {                 /* does the loop from the start to 
 		if (f->rd & later & ~written) return 0;
 		if (i == 0 && f->tr) return 0;
 		written |= f->wr;
+		if (f->wr & count && f->kind == ALU) {
+			if (counters == 2) return 0;
+			const u16 op = peek(start_pc + i * 2);
+			int by = (s8)op, size = by < 0 ? -by : by;
+			if (!size || size & (size - 1) || size > 4) return 0;
+			counter[counters].reg = op >> 8 & 15; counter[counters++].by = by;
+		}
 	}
 	return !(written & 1 << PR);
+}
+static void put_idle_exit(u32 target, u32 at, int cycles) {      /* the counters get what they would have got until the time is up */
+	if (counters) {
+		add_to(13, -cycles); literal(65536 / cycles, 0); call(jit_rounds); use_r0();
+		for (int i = 0; i < counters; i++) {
+			const int g = counter[i].reg, by = counter[i].by, size = by < 0 ? -by : by;
+			if (size == 2) E(0x4000); else if (size == 4) E(0x4008);
+			int h = host_of[g]; if (h < 0) LDS(SLOT(g), h = 1);
+			E((by < 0 ? 0x3008 : 0x300C) | h << 8);
+			if (h == 1) STS(1, SLOT(g));
+			if (size == 2) E(0x4001); else if (size == 4) E(0x4009);
+		}
+	}
+	put_exit(target, at, -1);
 }
 /* The same for a jump back to anywhere, through functions that are called on the way: from the target on, is there
  * nothing but waiting until this jump comes again? Where a function pointer in memory points to is taken from now. */
@@ -911,13 +940,13 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				taken = cyc + 1; i++;
 			} else { taken = cyc + 3; cyc += 1; }
 			const int save = !separate && !t_mem && t_live_at(target);
-			const int idle = target <= at && ((target == pc && waits(i)) || spins(target, at));
+			const int alone = target == pc && waits(i), idle = target <= at && (alone || (!(counters = 0) && spins(target, at)));
 			if (idle) jit_stats.idle++;
 			if (target <= at) {                    /* a loop: straight on is the way back */
 				u16 *over = o; E(when ? BF : BT);
 				settle_from(add);
 				if (save) { MOVI(when, 0); STS(0, SLOT(G_T)); }
-				put_exit(target, at, idle ? -1 : taken);
+				if (idle) put_idle_exit(target, at, taken); else put_exit(target, at, taken);
 				/* the check of the clock waits in the list, its branch is before 'over' */
 				branch_to(over, o);
 				if (r0_is >= 0) r0_is = -1;
@@ -950,7 +979,8 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			slot(i + 1, at + 2);
 			if (t_native && !t_mem && after[i + 1]) save_t();
 			settle_all();
-			if (direct) put_exit(target, at, (target == pc && waits(i + 1)) || (target <= at && top == 10 && spins(target, at)) ? -1 : cyc);
+			if (direct && target == pc && waits(i + 1)) put_idle_exit(target, at, cyc);
+			else if (direct) put_exit(target, at, target <= at && top == 10 && spins(target, at) ? -1 : cyc);
 			else {
 				add_to(13, -cyc);
 				int h = host_of[reg];
