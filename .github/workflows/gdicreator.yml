@@ -41,7 +41,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -r tools/gdicreator/requirements.txt pytest pyinstaller
-      - run: python -m pytest -q tools/gdicreator/tests
+      # names every test and says where one hangs
+      - run: python -u -m pytest -v -o faulthandler_timeout=60 tools/gdicreator/tests
+        timeout-minutes: 10
       - run: pyinstaller --noconfirm tools/gdicreator/gdicreator.spec
       - name: Test the finished program
         shell: bash
