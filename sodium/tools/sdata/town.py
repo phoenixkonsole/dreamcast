@@ -27,6 +27,74 @@ class Town:
     small: the same for two players"""
 
 
+LOOSE = re.compile(r"X[OW]_.*(SIGN|SPEED|AHEAD|ROADBARRIER|P[YI]L[AO]?ON|PYLON|PILON|BANNER|GARBAGE|HYD|GARDENLIGHT|NOSTOP|CONSTRUC(?!WALL)|CART|CONE|NEWS|MAILBOX|BENCH|TRASH|BOX)")
+MOSTLOOSE = 1000
+
+
+def _together(v, tris):
+    """which things that do not touch lie in one shape: lists of triangles. What nearly touches belongs together"""
+    _, k = np.unique(np.round(v, 2), axis=0, return_inverse=True)
+    k = k.reshape(-1)[tris]
+    parent = list(range(int(k.max()) + 1))
+
+    def root(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a, b, c in k.tolist():
+        a = root(a)
+        parent[root(b)] = a
+        parent[root(c)] = a
+    of = np.array([root(a) for a in k[:, 0].tolist()])
+    parts = [np.flatnonzero(of == a) for a in np.unique(of)]
+    if len(parts) > 400:
+        return parts
+    low = np.array([v[tris[p]].reshape(-1, 3).min(0) for p in parts]) - .06
+    high = np.array([v[tris[p]].reshape(-1, 3).max(0) for p in parts]) + .06
+    parent[:] = range(len(parts))
+    for i in range(len(parts)):
+        for j in np.flatnonzero((low[i] < high).all(1) & (high[i] > low).all(1)):
+            parent[root(int(j))] = root(i)
+    out = {}
+    for i, p in enumerate(parts):
+        out.setdefault(root(i), []).append(p)
+    return [np.concatenate(p) for p in out.values()]
+
+
+def loosen(t, r):
+    """a thing with signs, barriers or bins that stand where one drives: each of them for itself, and what is left. A car can knock them over"""
+    s, out = t.shapes[0], []
+    if s is None or not 0 < len(s.tris) < 3000 or not LOOSE.match(t.name):
+        return [t]
+    v = placed(t, s)[0]
+    if np.hypot(*(r.pos[:, None, [0, 2]] - v[None, ::7, [0, 2]]).transpose(2, 0, 1)).min() > 25:
+        return [t]
+    rest = []
+    for part in _together(v, s.tris):
+        w = v[s.tris[part]].reshape(-1, 3)
+        low, high = w.min(0), w.max(0)
+        mid = (low + high) / 2
+        k = int(np.hypot(r.pos[:, 0] - mid[0], r.pos[:, 2] - mid[2]).argmin())
+        lat = float((mid - r.pos[k])[[0, 2]] @ r.right[k][[0, 2]])
+        size = high - low
+        if -r.left_w[k] - 1.2 < lat < r.right_w[k] + 1.2 and -1 < low[1] - r.pos[k, 1] < 1 and .3 < size[1] < 4.5 and max(size[0], size[2]) < 3.6 and len(part) <= 150:
+            u = Thing()
+            u.section, u.flags, u.name, u.at, u.turn = t.section, t.flags | 1 << 20, t.name, t.at, t.turn
+            u.shapes = [Piece(s, part), None, None]
+            out.append(u)
+        else:
+            rest.append(part)
+    if not out:
+        return [t]
+    if rest:
+        u = Thing()
+        u.section, u.flags, u.name, u.at, u.turn = t.section, t.flags, t.name, t.at, t.turn
+        u.shapes = [Piece(s, np.concatenate(rest)), None, None]
+        out.append(u)
+    return out
+
+
 def _keep(t, race):
     m = re.match(r"ZPM_(\d+)", t.name)
     return not (m and int(m[1]) != race)
@@ -81,6 +149,34 @@ def pieces(s, most=70, size=28.0):
         a = int(span.argmax())
         order = k[np.argsort(mid[k, a], kind="stable")]
         todo += [order[:len(k) // 2], order[len(k) // 2:]]
+    return out
+
+
+def kerb(r, things, tris, of, road, most=1.4):
+    """how much further out one can drive: onto the pavement as far as nothing stands there and there is ground"""
+    n, fixed = len(r.pos), np.array([not (t.flags >> 20 & 1 or t.name.startswith("TRS")) for t in things])
+    w = tris[fixed[of]]
+    mid = w.mean(1)
+    k = np.concatenate([np.hypot(r.pos[None, :, 0] - m[:, None, 0], r.pos[None, :, 2] - m[:, None, 2]).argmin(1) for m in np.array_split(mid, len(mid) // 4000 + 1)])
+    along = np.stack((-r.right[:, 2], 0 * r.right[:, 0], r.right[:, 0]), 1)
+    out = []
+    for side, width in ((-1, r.left_w), (1, r.right_w)):
+        free = np.full(n, most)
+        for d in (-1, 0, 1):                    # what is long reaches past its own place
+            j = np.clip(k + d, 0, n - 1)
+            v = w - r.pos[j][:, None]
+            lat = (v * r.right[j][:, None]).sum(2) * side - width[j][:, None]
+            s, y = (v * along[j][:, None]).sum(2), v[..., 1]
+            hit = (y.max(1) > .35) & (y.min(1) < 1.7) & (lat.max(1) > -.3) & (lat.min(1) < most + .4) & (s.max(1) > -4.5) & (s.min(1) < 4.5)
+            np.minimum.at(free, j[hit], np.maximum(lat.min(1)[hit] - .3, 0))
+        for d in (.5, 1.0, most):               # ground must go on without a step
+            h, known = ground(r.pos, r.right, r.left_w + (d if side < 0 else 0), r.right_w + (d if side > 0 else 0), road)
+            e, i = (0, 1) if side < 0 else (-1, -2)
+            bad = ~known[:, e] | (np.abs(h[:, e] - h[:, i]) > .45)
+            free[bad] = np.minimum(free[bad], max(d - .5, 0) if d > .5 else 0)
+        pad = np.pad(free, 2, "wrap" if r.city_closed else "edge")
+        free = np.min([pad[a:a + n] for a in range(5)], 0)
+        out.append(width + free)
     return out
 
 
@@ -222,7 +318,7 @@ def lap_of(city, race, step=7.0, say=print) -> Town:
                     things.append(u)
             continue
         things.append(t)
-    for t in things:
+    for t in [u for t in things for u in (loosen(t, r) if _keep(t, race) else [])]:
         s = t.shapes[0]
         if not _keep(t, race) or not len(s.tris):
             continue
@@ -254,6 +350,10 @@ def lap_of(city, race, step=7.0, say=print) -> Town:
             road.append(w)
     if not chosen or not road:
         raise FormatError("nothing stands along this race")
+    r.city_closed = city.closed
+    wide = r.left_w + r.right_w
+    r.left_w, r.right_w = kerb(r, chosen, np.concatenate(tris), np.concatenate(of), np.concatenate(road))
+    say(f"  the kerb gives {(r.left_w + r.right_w - wide).mean():.2f} m more")
     r.height, r.known = ground(r.pos, r.right, r.left_w, r.right_w, np.concatenate(road))
     say(f"  {len(chosen)} things near the road, ground known at {r.known.mean():.0%}")
     scene = view.Scene(np.concatenate(tris), np.concatenate(of), np.concatenate(solid), np.array(centre), np.array(radius))
@@ -272,6 +372,7 @@ def lap_of(city, race, step=7.0, say=print) -> Town:
     seen = spread(_see, jobs, _start, scene)
     # --- the best of it
     seen = np.array(seen)
+    seen[:, :, [t.flags >> 20 & 1 == 1 for t in chosen]] *= 4     # a sign one can hit should be there
     far = [np.linalg.norm(scene.centre - eyes[1], axis=1) - scene.radius for eyes, _, _ in jobs]
     whole = np.bincount(scene.of, scene.solid, scene.count) > .8 * np.bincount(scene.of, minlength=scene.count)
     large = simple(chosen, seen.max((0, 1)), whole)
@@ -285,5 +386,9 @@ def lap_of(city, race, step=7.0, say=print) -> Town:
     r.things = [chosen[i] for i in used]
     r.centre, r.radius = scene.centre[used], scene.radius[used]
     r.closed, r.city, r.race = city.closed, city, race
+    r.loose = [i for i, t in enumerate(r.things) if t.flags >> 20 & 1][:MOSTLOOSE]
+    trees = np.array([c for c, t in zip(r.centre, r.things) if re.match("XT_|XO_(TREE|PALM)", t.name)]).reshape(-1, 3)
+    r.leaves = [min(int((np.hypot(trees[:, 0] - p[0], trees[:, 2] - p[2]) < 30).sum()), 255) for p in r.pos]
+    say(f"  {len(r.loose)} of them can be knocked over")
     say(f"  {len(used)} things seen, {np.mean([len(c) for c in r.cells]):.0f} from one place, triangles ahead: median {int(np.median(sums))}, most {max(sums)}")
     return r

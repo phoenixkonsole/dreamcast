@@ -10,7 +10,7 @@ from .city import SWAP
 from .town import CELL, PROFILE, spread
 
 END = 0x8000
-TEXTURES = 3_300_000                    # bytes of the video memory for one city
+TEXTURES = 3_130_000                    # bytes of the video memory for one city
 
 
 def strips(tris) -> list[int]:
@@ -167,6 +167,8 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
         rec[i]["turn"], rec[i]["r"], rec[i]["flags"] = w.ravel(), t.radius[i], x.flags & 12
         rec[i]["at"] = t.centre[i]
         rec[i]["shape"] = [number.get(id(s), 0xFFFF) if s is not None else 0xFFFF for s in x.shapes]
+    for k, i in enumerate(t.loose):             # what a car can knock over: which one
+        rec[i]["flags"] |= 1 | (k + 1) << 4
     cells, lists = b"", []
     at = 0
     for c in t.cells + t.small:
@@ -180,6 +182,7 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
     node = np.zeros(n, [("p", "<f4", 3), ("r", "<f4", 3), ("w", "<f4", 2), ("h", "<i2", PROFILE), ("z", "<u2", 3)])
     node["p"], node["r"], node["w"] = t.pos, t.right, np.stack((t.left_w, t.right_w), 1)
     node["h"] = np.rint((t.height - t.pos[:, 1:2]) * 100).clip(-32000, 32000)
+    node["z"][:, 0] = t.leaves
     light = b"".join(struct.pack("<4fI", *x) for x in lamps)
     parts = [node.tobytes(), rec.tobytes(), cells, np.array(lists, "<u2").tobytes(), heads, batches, b"".join(index), b"".join(verts), light, table, body]
     at, offsets = 160, []

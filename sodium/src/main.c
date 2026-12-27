@@ -36,7 +36,7 @@ static const Night nights[NEVENTS] = {
     { "Last Man Out", M_KNOCKOUT, 3, 0, 1, 3, 1, 0, 3000 }, { "Clockwork", M_TRIAL, 1, 0, 0, 0, 1, 0, 3000 }, { "Against the Grain", M_CIRCUIT, 2, 1, 1, 3, 1, 0, 3500 }, { "Long Straight", M_DRAG, 2, 0, 1, 3, 2, 0, 4000 },
     { "Smoke Signals", M_DRIFT, 1, 1, 0, 0, 2, 0, 4500 }, { "Rush Hour", M_CIRCUIT, 3, 0, 1, 3, 2, 0, 5500 }, { "No Mercy", M_KNOCKOUT, 3, 1, 1, 3, 3, 0, 7000 }, { "Sodium King", M_CIRCUIT, 4, 0, 1, 3, 3, 0, 12000 } };
 #define NOWN 8
-typedef struct { char magic[4]; uint32_t cash; uint8_t done, car, lang, music, effects, manual, view, started, track, mode, laps, reverse, traffic, rivals, level, song; uint32_t own[NOWN]; Build build[NOWN]; struct { uint32_t id; float lap; } best[16]; } Save;
+typedef struct { char magic[4]; uint32_t cash; uint8_t done, car, lang, music, effects, manual, view, started, track, mode, laps, reverse, traffic, rivals, level, song; uint32_t own[NOWN]; Build build[NOWN]; struct { uint32_t id; float lap; } best[16]; uint8_t quiet, blur, more[2]; } Save;      /* quiet: nobody calls; blur: 0 light, 1 full, 2 off */
 static Save opt = { .magic = { 'S', 'N', 'S', '1' }, .cash = 3000, .music = 7, .effects = 10, .laps = 2, .traffic = 1, .rivals = 3 };
 static int dirty; static volatile int saving;
 #define SAVEFILE "SODIUM.S"
@@ -49,8 +49,8 @@ static void fresh(int car) { Build b = { .car = car, .rim = 1, .paint = paints[(
 static void vmu_load(void) {
     maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD); void *b = NULL; int n = 0; vmu_pkg_t p;
     if (!vmu || vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) return;
-    if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)sizeof opt && !memcmp(p.data, "SNS1", 4)) {
-        memcpy(&opt, p.data, sizeof opt); opt.lang %= NLANG; opt.music %= 11; opt.effects %= 11; opt.manual &= 1; opt.view %= NVIEW; opt.done = opt.done > NEVENTS ? NEVENTS : opt.done; opt.mode %= NMODE; opt.reverse &= 1; opt.traffic &= 1; opt.rivals = opt.rivals > 3 ? 3 : opt.rivals; opt.level &= 3; if (opt.laps < 1 || opt.laps > 9) opt.laps = 2;
+    if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)offsetof(Save, quiet) && !memcmp(p.data, "SNS1", 4)) {
+        memcpy(&opt, p.data, p.data_len < (int)sizeof opt ? p.data_len : (int)sizeof opt); opt.quiet &= 1; opt.blur %= 3; opt.lang %= NLANG; opt.music %= 11; opt.effects %= 11; opt.manual &= 1; opt.view %= NVIEW; opt.done = opt.done > NEVENTS ? NEVENTS : opt.done; opt.mode %= NMODE; opt.reverse &= 1; opt.traffic &= 1; opt.rivals = opt.rivals > 3 ? 3 : opt.rivals; opt.level &= 3; if (opt.laps < 1 || opt.laps > 9) opt.laps = 2;
         if (opt.track >= catalog->ntown) opt.track = 0;
         if (opt.car >= catalog->ncar) opt.car = 0;
         if (opt.song > catalog->nsong) opt.song = 0;
@@ -75,11 +75,12 @@ static void autosave(void) { static Save s; if (!dirty || saving) return; dirty 
 static float *best_of(int t, int rev, int make) { uint32_t id = id_of(town_entry(t)->name, rev); for (int i = 0; i < 16; i++) if (opt.best[i].id == id) return &opt.best[i].lap; if (make) for (int i = 0; i < 16; i++) if (!opt.best[i].id) { opt.best[i].id = id; return &opt.best[i].lap; } return NULL; }
 
 /* --------------------------------------------------------------- sound */
-enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_NITRO, SND_SHIFT, SND_SCRAPE, SND_BLOW, SND_NITROHIT, SND_TURBO, NSND };       /* the first twelve are ours */
+enum { SND_ENGINE, SND_SKID, SND_WIND, SND_CRASH, SND_BEEP, SND_GO, SND_MENU, SND_LAP, SND_SIREN, SND_RADIO, SND_COIN, SND_THUD, SND_NITRO, SND_SHIFT, SND_SCRAPE, SND_BLOW, SND_NITROHIT, SND_TURBO, SND_DRIFT, SND_SLIDE, SND_ROAD, SND_HUM, SND_PASS, SND_KNOCK, SND_BIN, NSND };       /* the first twelve are ours */
 #define NOWNSND 12
 #define SND_RATE 22050
 static sfxhnd_t snd[NSND]; static int rate_of[NSND], base_of[NSND];
-typedef struct { int ch; sfxhnd_t s; int rate; } Loop; static Loop l_engine[NHUMAN][2] = { { { .ch = -1 }, { .ch = -1 } }, { { .ch = -1 }, { .ch = -1 } } }, l_skid = { .ch = -1 }, l_wind = { .ch = -1 }, l_nitro = { .ch = -1 }, l_scrape = { .ch = -1 }, l_other = { .ch = -1 };
+typedef struct { int ch; sfxhnd_t s; int rate; } Loop; static Loop l_engine[NHUMAN][2] = { { { .ch = -1 }, { .ch = -1 } }, { { .ch = -1 }, { .ch = -1 } } }, l_skid = { .ch = -1 }, l_wind = { .ch = -1 }, l_nitro = { .ch = -1 }, l_scrape = { .ch = -1 }, l_other = { .ch = -1 }, l_drift = { .ch = -1 }, l_slide = { .ch = -1 }, l_road = { .ch = -1 }, l_hum = { .ch = -1 }, l_turbo[NHUMAN] = { { .ch = -1 }, { .ch = -1 } };
+enum { NCALL = 17 }; static sfxhnd_t blow[NHUMAN][4], calls[NCALL]; static int blow_rate[NHUMAN][4], blow_base[NHUMAN][4], turbo_of[NHUMAN], calls_of = -1;
 static sfxhnd_t car_snd[NHUMAN][2]; static int car_rate[NHUMAN][2], car_base[NHUMAN][2], sound_car[NHUMAN] = { -1, -1 };
 static snd_stream_hnd_t stream = SND_STREAM_INVALID; static uint8_t *songfile; static const uint8_t *song; static uint32_t songbytes, songat; static int songvol = -1, song_now = -1;
 static void *music_cb(snd_stream_hnd_t h, int want, int *got) {
@@ -87,7 +88,17 @@ static void *music_cb(snd_stream_hnd_t h, int want, int *got) {
     for (int k = 0; k < n; ) { uint32_t m = songbytes - songat; if (m > (uint32_t)(n - k)) m = n - k; memcpy(b + k, song + songat, m); k += m; songat += m; if (songat >= songbytes) songat = 0; }
     *got = n; return b;
 }
-static void music_poll(void) { if (stream != SND_STREAM_INVALID && song) snd_stream_poll(stream); }
+/* two more streams from the memory: the air of the city, and single places beside the road */
+typedef struct { snd_stream_hnd_t h; uint8_t *file; const uint8_t *from; uint32_t bytes, at; int vol, now; } Air; static Air bed = { SND_STREAM_INVALID, NULL, NULL, 0, 0, -1, -1 }, spot = { SND_STREAM_INVALID, NULL, NULL, 0, 0, -1, -1 };
+static void *air_cb(snd_stream_hnd_t h, int want, int *got) {
+    static uint8_t b[16384] __attribute__((aligned(32))); Air *a = h == bed.h ? &bed : &spot; int n = want < (int)sizeof b ? want : (int)sizeof b; *got = n; if (!a->from) { memset(b, 0, n); return b; }
+    for (int k = 0; k < n; ) { uint32_t m = a->bytes - a->at; if (m > (uint32_t)(n - k)) m = n - k; memcpy(b + k, a->from + a->at, m); k += m; a->at += m; if (a->at >= a->bytes) a->at = 0; }
+    return b;
+}
+static void air_stop(Air *a) { if (a->from) snd_stream_stop(a->h); a->from = NULL; a->now = a->vol = -1; }
+static void air_start(Air *a, const uint8_t *from, uint32_t bytes, uint32_t rate, int now) { air_stop(a); if (a->h == SND_STREAM_INVALID || bytes < 4096) return; a->from = from; a->bytes = bytes & ~31u; a->at = 0; a->now = now; snd_stream_start_adpcm(a->h, rate, 0); snd_stream_volume(a->h, a->vol = 0); }
+static void air_volume(Air *a, int vol) { vol = clampf(vol * opt.effects / 10, 0, 255); if (!a->from) return; if (vol != a->vol) snd_stream_volume(a->h, a->vol = vol); snd_stream_poll(a->h); }
+static void music_poll(void) { if (stream != SND_STREAM_INVALID && song) snd_stream_poll(stream); if (bed.from) snd_stream_poll(bed.h); if (spot.from) snd_stream_poll(spot.h); }
 static void music_play(int n) {
     if (n == song_now || n < 0 || n >= (int)catalog->nsong || stream == SND_STREAM_INVALID) return;
     if (song) snd_stream_stop(stream);
@@ -111,17 +122,42 @@ static void sounds_from(const char *name, sfxhnd_t *to, int *rate, int *base, in
     uint32_t many; memcpy(&many, f + 4, 4); const SoundRec *r = (const SoundRec *)(f + 8);
     if (size > 8 && !memcmp(f, "SNS1", 4) && many < 64 && 8 + many * sizeof *r <= size) for (uint32_t i = 0; i < many; i++, r++) {
         if (r->id >= (uint32_t)n || r->at > size || r->bytes > size - r->at || r->at & 31) continue;
-        sfxhnd_t h = snd_sfx_load_raw_buf(f + r->at, r->bytes, r->rate, 16, 1); if (h == SFXHND_INVALID) { printf("SN no room for sound %d\n", (int)r->id); continue; }
+        sfxhnd_t h = snd_sfx_load_raw_buf(f + r->at, r->bytes, r->rate & 0xffff, r->rate >> 31 ? 4 : 16, 1); if (h == SFXHND_INVALID) { printf("SN no room for sound %d\n", (int)r->id); continue; }
         if (to[r->id]) snd_sfx_unload(to[r->id]);
-        to[r->id] = h; rate[r->id] = r->rate; base[r->id] = r->loop;
+        to[r->id] = h; rate[r->id] = r->rate & 0xffff; base[r->id] = r->loop;
     }
     free(f);
 }
+static int points(size_t size) { const uint32_t *w = (const uint32_t *)spot.file; if (!w[1] || w[1] > 14) return 0; for (uint32_t i = 0; i < w[1]; i++) if (w[3 + 2 * i] > size - 128 || w[4 + 2 * i] > size - 128 - w[3 + 2 * i]) return 0; return 1; }
+/* the voice: our own, spoken by a machine before, in the language of the player */
+static const struct { const char *s; uint8_t call, vol; } called[] = { { "GO", 3, 220 }, { "LAST LAP", 4, 210 }, { "BEST LAP", 5, 200 }, { "PLACE 1", 6, 220 }, { "PLACE 2", 7, 210 }, { "PLACE 3", 8, 210 }, { "PLACE 4", 9, 210 }, { "YOU ARE OUT", 10, 210 }, { " CARS LEFT", 11, 200 }, { "PERFECT START", 13, 210 }, { "FINISH", 16, 210 } };
+static float hush;
+static void call(int n, int vol) {
+    if (opt.quiet || g.attract) return;
+    if (calls_of != opt.lang) { int r[NCALL] = { 0 }, b[NCALL] = { 0 }; calls_of = opt.lang; sounds_from(opt.lang == GERMAN ? "VOICE_D.BIN" : "VOICE_E.BIN", calls, r, b, NCALL); }
+    if (calls[n]) { snd_sfx_play(calls[n], vol * opt.effects / 10, 128); hush = 1.1f; }
+}
+static void calling(float dt) {
+    static uint32_t heard; static float rest, wrong; hush -= dt; rest -= dt; if (g.attract) { heard = g.said; return; }
+    if (g.events & E_BEEP && g.count >= 1 && g.count < 4) call(3 - (int)g.count, 200);
+    if (g.said != heard) { heard = g.said; const char *s = NULL; for (int h = 0; h < g.party && !s; h++) if (g.message[h] > 0) s = g.text[h]; for (unsigned i = 0; s && i < sizeof called / sizeof *called; i++) if (!strcmp(s, called[i].s) || (called[i].s[0] == ' ' && strstr(s, called[i].s))) { call(called[i].call, called[i].vol); rest = 2.5f; break; } }
+    if (g.events & E_STYLE && rest < 0) for (int h = 0; h < g.party; h++) if (g.award[h] > 1.7f) { if (!strcmp(g.what[h], "ENDLESS SLIDE")) { call(14, 200); rest = 9; } else if (!strcmp(g.what[h], "CLOSE CALL, HEAD ON")) { call(15, 200); rest = 9; } }
+    const Car *c = &cars[0]; wrong = g.state == S_DRIVE && c->vf > 5 && !c->done && (sinf(c->yaw) * dirx[c->seg] + cosf(c->yaw) * dirz[c->seg]) * g.dir < -.35f ? wrong + dt : 0; if (wrong > .8f && rest < 0) { call(12, 210); rest = 6; }
+}
+static void turbo_for(int h, const Build *b) {           /* the sound follows the stage and the engine */
+    const int want = b && b->up[U_TURBO] ? b->up[U_TURBO] * 10 + (b->car * 2 + b->up[U_ENGINE]) % 5 : 0; if (want == turbo_of[h]) return;
+    loop_set(&l_turbo[h], 0, 0); for (int i = 0; i < 4; i++) if (blow[h][i]) { snd_sfx_unload(blow[h][i]); blow[h][i] = 0; }
+    turbo_of[h] = want; if (!want) return; char n[24]; snprintf(n, sizeof n, "TURB%02d.BIN", want); sounds_from(n, blow[h], blow_rate[h], blow_base[h], 4); loop_set(&l_turbo[h], blow[h][0], blow_rate[h][0]);
+}
+static void city_air(int n) { static int have = -1; if (have == n) return; have = n; air_stop(&bed); air_stop(&spot); free(bed.file); size_t size; char b[24]; snprintf(b, sizeof b, "AMB%02d.BIN", n & 1); bed.file = load(b, &size); uint32_t w[2]; if (!bed.file) return; memcpy(w, bed.file + 4, 8); if (size < 96 || memcmp(bed.file, "RLM1", 4) || w[1] > size - 32) return; air_start(&bed, bed.file + 32, w[1], w[0], 0); }
 static void sound_init(char *ui) {
     snd_stream_init(); const uint32_t *t = (const uint32_t *)(ui + 8); char *body = ui + 128 + 224 + 512 * 512 * 2;
     for (int i = 0; i < NOWNSND; i++) { rate_of[i] = SND_RATE; if (i == SND_SIREN || i == SND_RADIO) continue; if ((snd[i] = snd_sfx_load_raw_buf(body + t[2 * i], t[2 * i + 1], SND_RATE, 16, 1)) == SFXHND_INVALID) snd[i] = 0; }
     sounds_from("SOUNDS.BIN", snd, rate_of, base_of, NSND); loop_set(&l_other, snd[SND_ENGINE], SND_RATE); loop_set(&l_skid, snd[SND_SKID], rate_of[SND_SKID]); loop_set(&l_wind, snd[SND_WIND], rate_of[SND_WIND]); loop_set(&l_nitro, snd[SND_NITRO], rate_of[SND_NITRO]); loop_set(&l_scrape, snd[SND_SCRAPE], rate_of[SND_SCRAPE]);
-    stream = snd_stream_alloc(music_cb, 16384); printf("SN sound memory free: %d KB\n", (int)snd_mem_available() / 1024);
+    loop_set(&l_drift, snd[SND_DRIFT], rate_of[SND_DRIFT]); loop_set(&l_slide, snd[SND_SLIDE], rate_of[SND_SLIDE]); loop_set(&l_road, snd[SND_ROAD], rate_of[SND_ROAD]); loop_set(&l_hum, snd[SND_HUM], rate_of[SND_HUM]);
+    stream = snd_stream_alloc(music_cb, 16384); bed.h = snd_stream_alloc(air_cb, 8192); spot.h = snd_stream_alloc(air_cb, 8192);
+    size_t n; spot.file = load("POINTS.BIN", &n); if (spot.file && (n < 128 || memcmp(spot.file, "SNP1", 4) || !points(n))) { free(spot.file); spot.file = NULL; }
+    printf("SN sound memory free: %d KB\n", (int)snd_mem_available() / 1024);
 }
 static void sound_for(int h, int car, int level) {
     const int want = car < 0 ? -1 : car * 4 + level; if (want == sound_car[h] && l_engine[h][0].s) return;
@@ -133,17 +169,28 @@ static void play(int s, int vol) { if (snd[s]) snd_sfx_play(snd[s], vol * opt.ef
 static void sound_frame(void) {
     static const struct { uint16_t e; uint8_t s, vol; } map[] = { { E_CRASH, SND_CRASH, 180 }, { E_THUD, SND_THUD, 160 }, { E_BEEP, SND_BEEP, 190 }, { E_GO, SND_GO, 220 }, { E_LAP, SND_LAP, 190 }, { E_OUT, SND_LAP, 170 }, { E_CASH, SND_COIN, 200 }, { E_SHIFT, SND_SHIFT, 120 }, { E_NITRO, SND_NITROHIT, 190 }, { E_BLOWN, SND_BLOW, 220 }, { E_PERFECT, SND_COIN, 110 }, { E_MENU, SND_MENU, 170 } };
     for (unsigned i = 0; i < sizeof map / sizeof *map; i++) if ((g.events & map[i].e) && !(g.attract && map[i].e != E_MENU && map[i].e != E_CASH)) play(map[i].s, map[i].vol);
-    if (g.events & E_SHIFT && !g.attract && cars[0].b.up[U_TURBO]) play(SND_TURBO, 130);
-    const int on = !g.attract && (g.state == S_GRID || g.state == S_DRIVE || g.state == S_FINISH); float skid = 0, wind = 0, burn = 0, scrape = 0; static float load_[NHUMAN];
+    static float gas_[NHUMAN]; static int turn_; for (int h = 0; h < g.party && !g.attract; h++) { const Car *p = &cars[h]; if (p->b.up[U_TURBO] && gas_[h] > .5f && (p->gas < .2f || (h == 0 && g.events & E_SHIFT)) && p->rpm > p->s.n->red * .55f) { const int k = 1 + turn_++ % 3; if (blow[h][k]) snd_sfx_play(blow[h][k], 150 * opt.effects / 10, g.party > 1 ? h ? 170 : 86 : 128); else play(SND_TURBO, 130); gas_[h] = 0; } gas_[h] += clampf(p->gas - gas_[h], -1, .06f); }
+    if (g.events & E_KNOCK && !g.attract) { play(++turn_ & 1 ? SND_KNOCK : SND_BIN, 190); if (!snd[SND_KNOCK]) play(SND_THUD, 110); }
+    const int on = !g.attract && (g.state == S_GRID || g.state == S_DRIVE || g.state == S_FINISH); float skid = 0, wind = 0, burn = 0, scrape = 0, slide = 0, road = 0, longest = 0; static float load_[NHUMAN];
     for (int h = 0; h < NHUMAN; h++) {
-        const Car *p = &cars[h]; const int here = on && h < g.party; if (!here) { channel_at(&l_engine[h][0], 1, 0, 128); channel_at(&l_engine[h][1], 1, 0, 128); continue; }
+        const Car *p = &cars[h]; const int here = on && h < g.party; if (!here) { channel_at(&l_engine[h][0], 1, 0, 128); channel_at(&l_engine[h][1], 1, 0, 128); channel_at(&l_turbo[h], 1, 0, 128); continue; }
         load_[h] += (p->gas - load_[h]) * (p->gas > load_[h] ? .3f : .1f); const int pan = g.party > 1 ? h ? 170 : 86 : 128; const float v = fabsf(p->vf), k = g.party > 1 ? .75f : 1;
         for (int i = 0; i < 2; i++) { float pitch = clampf(p->rpm / (car_base[h][i] ? car_base[h][i] : 3500), .2f, 3.2f); channel_at(&l_engine[h][i], pitch, l_engine[h][i].s ? (int)(k * (i ? 26 + 84 * load_[h] : 74 + 26 * (1 - load_[h]))) : 0, pan); }
-        skid = fmaxf(skid, p->skid); wind = fmaxf(wind, clampf((v - 14) * 1.7f, 0, 110)); burn = fmaxf(burn, p->burn); scrape = fmaxf(scrape, p->scrape);
+        const float spin = clampf(p->rpm / p->s.n->red, 0, 1.1f); channel_at(&l_turbo[h], .55f + .6f * spin, (int)(k * 85 * load_[h] * spin * spin), pan);
+        if (fabsf(p->slip) > .16f && p->ground && v > 7 && snd[SND_DRIFT]) { slide = fmaxf(slide, clampf(fabsf(p->slip) * 2.4f, 0, 1) * fminf(1, .35f + p->skid)); longest = fmaxf(longest, p->drifttime); } else skid = fmaxf(skid, p->skid);
+        if (p->ground) road = fmaxf(road, v);
+        wind = fmaxf(wind, clampf((v - 14) * 1.7f, 0, 110)); burn = fmaxf(burn, p->burn); scrape = fmaxf(scrape, p->scrape);
+    }
+    static float gap_[NCAR]; for (int i = 0; on && i < NCAR; i++) { const Car *c = &cars[i]; if (i < g.party || !c->on) { gap_[i] = 0; continue; } const float d = gap_to(&cars[0], c), rel = fabsf(c->vf * c->way - cars[0].vf * g.dir); if (d * gap_[i] < 0 && fabsf(d) < 12 && fabsf(c->lat - cars[0].lat) < 6 && rel > 13) { const float s = (c->lat - cars[0].lat) * g.dir; if (snd[SND_PASS]) snd_sfx_play(snd[SND_PASS], (int)clampf(rel * 4, 60, 190) * opt.effects / 10, s > 0 ? 190 : 66); } gap_[i] = d; }
+    static float slide_; slide_ += (slide - slide_) * .3f; const float deep = clampf((longest - 1) * .7f, 0, 1); channel_at(&l_drift, .92f + .16f * slide_, on ? (int)(slide_ * (125 - 50 * deep)) : 0, 128); channel_at(&l_slide, 1, on ? (int)(slide_ * 110 * deep) : 0, 128);
+    channel_at(&l_road, clampf(.55f + road * .012f, .5f, 1.5f), on ? (int)clampf(road * 1.5f, 0, 62) : 0, 128); channel_at(&l_hum, clampf(.6f + road * .009f, .5f, 1.4f), on ? (int)clampf((road - 16) * 1.3f, 0, 48) : 0, 128);
+    air_volume(&bed, on ? 90 : 0); if (spot.file && town) {  /* one of its places every 160 m, by turns left and right of the road */
+        const uint32_t *w = (const uint32_t *)spot.file; const int n = (int)(cars[0].along / 160); const float d = fabsf(cars[0].along - (n + .5f) * 160); const int k = (n * 5 + g.town * 3) % w[1]; if (on && d < 78 && spot.now != n) air_start(&spot, spot.file + 128 + w[3 + 2 * k], w[4 + 2 * k], w[2], n);
+        if (spot.from) { static int side_; const int side = ((n & 1) ? 1 : -1) * g.dir; if (side != side_ || spot.vol < 1) { side_ = side; snd_stream_pan(spot.h, side > 0 ? 190 : 66, side > 0 ? 190 : 66); } air_volume(&spot, on ? (int)(240 * clampf(1.15f - d / 78, 0, 1)) : 0); }
     }
     float near = 1e9f, rpm = 0; if (on) for (int i = g.party; i < NCAR; i++) if (cars[i].on && !cars[i].civil) { float d = hypotf(cars[i].x - cars[0].x, cars[i].z - cars[0].z); if (d < near) { near = d; rpm = cars[i].rpm; } }
     channel_at(&l_other, clampf(rpm / 3000, .3f, 3), near < 50 ? (int)(60 * (1 - near / 50)) : 0, 128); channel_at(&l_skid, 1, on ? (int)(skid * 125) : 0, 128); channel_at(&l_wind, 1, on ? (int)wind : 0, 128); channel_at(&l_nitro, 1, on ? (int)(burn * 130) : 0, 128); channel_at(&l_scrape, 1, on ? (int)(scrape * 120) : 0, 128);
-    int want = (on ? 120 : 170) * opt.music / 10; if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
+    int want = (on ? 120 : 170) * opt.music / 10; if (hush > 0) want = want * 6 / 10; if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
 }
 
 /* ---------------------------------------------------------- controller */
@@ -202,6 +249,7 @@ static void rival_build(Build *b, int level, int salt) {
     for (int k = 0; k < NUPGRADE; k++) b->up[k] = clampf(level + (roll(3) == 0) - (roll(3) == 0), 0, 3); b->up[U_NITRO] = level > 0 ? level : salt & 1;
 }
 static void begin(int attract, int rivals) {             /* the cars of the players are in grid[] already */
+    render_smear(0);
     show_loading(town_entry(opt.track)->name); if (!use_town(opt.track)) { night = -1; menu = S_MAIN; g.attract = 1; return; }
     g.town = opt.track; g.attract = attract; if (attract) { g.party = 1; for (int i = 0; i < NRACER; i++) rival_build(&grid[i], 1, i); rivals = 3; }
     const int n = g.party + rivals > NRACER ? NRACER : g.party + rivals; dice ^= (uint32_t)timer_us_gettime64(); if (!attract) for (int i = g.party; i < n; i++) rival_build(&grid[i], (int)g.level, i);
@@ -209,7 +257,8 @@ static void begin(int attract, int rivals) {             /* the cars of the play
     drop_file(); for (int i = 0; i < n; i++) num[i] = &car_entry(grid[i].car)->num;
     static const CarNum *civil[NCIVIL]; int nciv = 0; if (g.traffic) for (int i = 0; i < NCIVIL && catalog->ncivil; i++) { const int k = roll(catalog->ncivil), slot = NRACER + i; if (held_civil[slot] == 0 || roll(3) == 0) { size_t s; uint8_t *f = load(civil_entry(k)->file, &s); held_civil[slot] = f && !render_civil(slot, f, s, roll(4)) ? k + 1 : 0; free(f); } civil[i] = &civil_entry(held_civil[slot] ? held_civil[slot] - 1 : 0)->num; nciv++; }
     render_reset(); game_start(grid, num, n, civil, nciv); g.view = opt.view; g.look = 0; settled = won = paid = styled = 0;
-    if (!attract) { for (int h = 0; h < g.party; h++) sound_for(h, grid[h].car, grid[h].up[U_ENGINE]); if (g.party < 2) sound_for(1, -1, 0); goal_time = par_time(&cars[0].s) * (1.16f - .035f * g.level); goal_points = (int)(town->closed ? 9000 + 5000 * g.level : 6000); if (catalog->nsong) music_play(opt.song ? opt.song - 1 : catalog->nsong > 1 ? 1 + roll(catalog->nsong - 1) : 0); }
+    if (!attract) { for (int h = 0; h < g.party; h++) sound_for(h, grid[h].car, grid[h].up[U_ENGINE]), turbo_for(h, &grid[h]); if (g.party < 2) sound_for(1, -1, 0), turbo_for(1, NULL); city_air(g.town); goal_time = par_time(&cars[0].s) * (1.16f - .035f * g.level); goal_points = (int)(town->closed ? 9000 + 5000 * g.level : 6000); if (catalog->nsong) music_play(opt.song ? opt.song - 1 : catalog->nsong > 1 ? 1 + roll(catalog->nsong - 1) : 0); }
+    render_smear(!attract && g.party < 2 && g.blur > 1);
     printf("SN start: %s, mode %d, %d cars, texture memory free %d KB, goal %.1f s\n", town->name, g.mode, n, (int)pvr_mem_available() / 1024, (double)goal_time);
 }
 static void begin_night(int n) {
@@ -222,7 +271,7 @@ static void begin_quick(int players) {
 }
 /* the garage: one car on a floor of our own */
 static Build shown;
-static void show_car(const Build *b) { shown = *b; pvr_wait_ready(); pvr_wait_render_done(); use_car(0, b); memset(cars, 0, sizeof cars); Car *c = &cars[0]; c->on = 1; c->b = *b; c->s = spec_of(&car_entry(b->car)->num, b); g.attract = 1; g.state = S_MENU; }
+static void show_car(const Build *b) { shown = *b; render_smear(0); pvr_wait_ready(); pvr_wait_render_done(); use_car(0, b); memset(cars, 0, sizeof cars); Car *c = &cars[0]; c->on = 1; c->b = *b; c->s = spec_of(&car_entry(b->car)->num, b); g.attract = 1; g.state = S_MENU; }
 static int in_garage(void) { return g.attract && menu >= S_MAIN; }
 static void to_menu(int m) { menu = m; pick = 0; menu_t = 0; night = m == S_NIGHTS ? opt.done < NEVENTS ? opt.done : NEVENTS - 1 : -1; g.party = 1; if (m == S_TITLE) { g.mode = M_CIRCUIT; g.laps = 9; g.traffic = 1; g.level = 1; g.reverse = 0; opt.track = find_town(1) < 0 ? 0 : find_town(1); begin(1, 3); } else { if (!opt.started) opt.car = opt.car % catalog->ncar; Build b = *build_of(opt.car); if (!owned(opt.car)) { b = (Build){ .car = opt.car, .rim = 1, .paint = paints[(opt.car * 5 + 1) % NPAINT], .stripe = 0xffffff }; } show_car(&b); } if (catalog->nsong) music_play(0); }
 static void settle(void) {
@@ -287,7 +336,7 @@ static void overlay(void) {
     case S_TUNE: { heading(car_entry(opt.car)->name); panel(24, 60, 286, 438); for (int r = 0; r < NROW; r++) { char v[24]; float y = 66 + r * 22.8f; const char *w = row_value(r, v); item(38, y, 236, pick == r, rows_[r], w, r < R_UP); if (r == R_PAINT || r == R_STRIPE) box(236, y + 2, 254, y + 17, 0xff000000 | (r == R_PAINT ? trial.paint : trial.stripe), 0xff000000 | (r == R_PAINT ? trial.paint : trial.stripe)); } sheet(&trial, 430, 320); if (changed(pick)) { sprintf(b, "$ %d", row_price(pick)); text(430, 284, .6f, row_price(pick) > (int)opt.cash ? 0xffff5040 : 0xff70ff90, "%s", b); } foot("left and right: change    A buy    B back"); break; }
     case S_QUICK: case S_DUO: { const int duo_ = menu == S_DUO; heading(duo_ ? "TWO PLAYERS" : "QUICK RACE"); panel(24, 66, 350, 356); static const char *const level[] = { "easy", "normal", "hard", "NIGHTS" }; const TownEntry *t = town_entry(opt.track); const char *w[10]; char n1[8], n2[8]; sprintf(n1, "%d", opt.laps); sprintf(n2, "%d", opt.rivals); w[0] = t->name; w[1] = modes[opt.mode]; w[2] = n1; w[3] = opt.reverse ? "reverse" : "normal"; w[4] = opt.traffic ? "on" : "off"; w[5] = n2; w[6] = level[opt.level]; w[7] = duo_ ? car_entry(duo[0])->name : opt.song ? song_entry(opt.song - 1)->name : "any"; w[8] = duo_ ? car_entry(duo[1])->name : NULL; static const char *const l[] = { "Track", "Mode", "Laps", "Direction", "Traffic", "Rivals", "Level" };
         const int n = duo_ ? 10 : 9; for (int i = 0; i < n; i++) item(40, 76 + i * 27, 296, pick == i, i < 7 ? l[i] : i == n - 1 ? "START" : duo_ ? i == 7 ? "Car" : "Car 2" : "Song", i == n - 1 ? NULL : w[i], 1); text(40, 366, .42f, ICE, "%s", hints[opt.mode]); minimap(t, 490, 150, 170, 0); float *q = best_of(opt.track, opt.reverse, 0); if (q && *q > 0) { clock_text(b, *q); text(430, 244, .42f, GREY, "best lap"); text(520, 243, .46f, WHITE, "%s", b); } foot("left and right: change    A start    B back"); break; }
-    case S_OPT: { heading("OPTIONS"); panel(24, 66, 350, 230); static const char *const l[] = { "Language", "Music", "Effects", "Gears", "Camera" }, *const cam_[] = { "near", "far", "bumper" }; char m[8], e[8]; sprintf(m, "%d", opt.music); sprintf(e, "%d", opt.effects); const char *w[] = { "ENGLISH", m, e, opt.manual ? "manual" : "automatic", cam_[opt.view % 3] }; for (int i = 0; i < 5; i++) item(40, 78 + i * 28, 296, pick == i, l[i], w[i], 1); foot("A change    B back"); break; }
+    case S_OPT: { heading("OPTIONS"); panel(24, 66, 350, 286); static const char *const l[] = { "Language", "Music", "Effects", "Voice", "Blur", "Gears", "Camera" }, *const cam_[] = { "near", "far", "bumper" }; char m[8], e[8]; sprintf(m, "%d", opt.music); sprintf(e, "%d", opt.effects); const char *w[] = { "ENGLISH", m, e, opt.quiet ? "off" : "on", (const char *[]){ "light", "full", "off" }[opt.blur], opt.manual ? "manual" : "automatic", cam_[opt.view % 3] }; for (int i = 0; i < 7; i++) item(40, 78 + i * 28, 296, pick == i, l[i], w[i], 1); foot("A change    B back"); break; }
     }
 }
 static void warn(const char *s) { warning = s; warn_t = 2; }
@@ -310,7 +359,7 @@ static void menu_frame(Input *in, float dt) {
         const int n = menu == S_DUO ? 10 : 9; pick = cycle(pick, down, n); int by = side ? side : in->a && pick < n - 1; if (by) { switch (pick) { case 0: opt.track = cycle(opt.track, by, catalog->ntown); break; case 1: opt.mode = cycle(opt.mode, by, NMODE); break; case 2: opt.laps = cycle(opt.laps - 1, by, 9) + 1; break; case 3: opt.reverse ^= 1; break; case 4: opt.traffic ^= 1; break; case 5: opt.rivals = cycle(opt.rivals, by, menu == S_DUO ? 3 : 4); break; case 6: opt.level = cycle(opt.level, by, 4); break; case 7: if (menu == S_DUO) duo[0] = cycle(duo[0], by, catalog->ncar); else opt.song = cycle(opt.song, by, catalog->nsong + 1); break; case 8: duo[1] = cycle(duo[1], by, catalog->ncar); break; }
             if (pick < 2) { const int closed = town_entry(opt.track)->closed; if (!closed && (opt.mode == M_CIRCUIT || opt.mode == M_KNOCKOUT)) { if (pick) { int t = find_town(1); if (t >= 0) opt.track = t; } else opt.mode = M_DRAG; } if (closed && opt.mode == M_DRAG) { int t = find_town(0); if (pick && t >= 0) opt.track = t; else opt.mode = pick ? M_CIRCUIT : M_CIRCUIT; } } dirty = 1; }
         if (in->start || (in->a && pick == n - 1)) { begin_quick(menu == S_DUO ? 2 : 1); return; } if (in->b) { int d = menu == S_DUO; to_menu(S_MAIN); pick = d ? 2 : 1; } break; }
-    case S_OPT: { pick = cycle(pick, down, 5); int by = side ? side : in->a; if (by) { switch (pick) { case 0: opt.lang = lang = cycle(opt.lang, by, NLANG); break; case 1: opt.music = cycle(opt.music, by, 11); break; case 2: opt.effects = cycle(opt.effects, by, 11); break; case 3: opt.manual ^= 1; break; case 4: opt.view = cycle(opt.view, by, NVIEW); break; } dirty = 1; } if (in->b || in->start) { menu = S_MAIN; pick = 4; } break; }
+    case S_OPT: { pick = cycle(pick, down, 7); int by = side ? side : in->a; if (by) { switch (pick) { case 0: opt.lang = lang = cycle(opt.lang, by, NLANG); break; case 1: opt.music = cycle(opt.music, by, 11); break; case 2: opt.effects = cycle(opt.effects, by, 11); break; case 3: opt.quiet ^= 1; break; case 4: opt.blur = cycle(opt.blur, by, 3); g.blur = (opt.blur + 1) % 3; break; case 5: opt.manual ^= 1; break; case 6: opt.view = cycle(opt.view, by, NVIEW); break; } dirty = 1; } if (in->b || in->start) { menu = S_MAIN; pick = 4; } break; }
     }
 }
 static void after_race(void) { if (night >= 0) { int k = night; to_menu(S_NIGHTS); if (!won) night = k; } else { const int d = g.party > 1; to_menu(d ? S_DUO : S_QUICK); pick = d ? 9 : 8; } }
@@ -321,7 +370,7 @@ int main(void) {
     size_t cs; catalog = load("CATALOG.BIN", &cs); if (!catalog || memcmp(catalog->magic, "SNK1", 4) || !catalog->ntown || !catalog->ncar || sizeof *catalog + catalog->ntown * sizeof(TownEntry) + (catalog->ncar + catalog->ncivil) * sizeof(CarEntry) + catalog->nsong * sizeof(FileEntry) > cs) fail("Cannot read CATALOG.BIN from the CD");
     if (render_init((uint8_t *)ui) < 0) fail("Not enough video memory");
     flashrom_syscfg_t sys; if (flashrom_get_syscfg(&sys) >= 0 && sys.language == FLASHROM_LANG_GERMAN) opt.lang = GERMAN;
-    vmu_load(); lang = opt.lang; g.dir = 1; sound_init(ui); free(ui); rimfile = load("WHEELS.BIN", &rimsize); to_menu(S_TITLE); if (!town) fail("Cannot read the city from the CD");
+    vmu_load(); lang = opt.lang; g.dir = 1; g.blur = (opt.blur + 1) % 3; sound_init(ui); free(ui); { size_t n; uint8_t *f = load("FX.BIN", &n); if (render_fx(f, n)) printf("SN no FX.BIN\n"); free(f); } rimfile = load("WHEELS.BIN", &rimsize); to_menu(S_TITLE); if (!town) fail("Cannot read the city from the CD");
     printf("SN ready: %d cities, %d cars, %d civil, %d rims, %d songs\n", (int)catalog->ntown, (int)catalog->ncar, (int)catalog->ncivil, (int)catalog->nrim, (int)catalog->nsong); malloc_stats();
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0, worst = 0; int frames = 0, maxt = 0, most = 0, was = S_DRIVE;
     for (;;) {
@@ -348,7 +397,7 @@ int main(void) {
             if (g.state == S_FINISH && g.count > 2) { settle(); if (in.a || in.start) { if (night >= 0 && won) after_race(); else if (night >= 0) begin_night(night); else begin_quick(g.party); } else if (in.b) after_race(); }
             else if ((in.start || gone) && g.state != S_FINISH) { was = g.state; g.state = S_PAUSE; pick = 0; }
         }
-        sound_frame(); if (g.attract) autosave();
+        sound_frame(); calling(dt); if (g.attract) autosave();
         uint64_t a = timer_us_gettime64(); pvr_wait_ready(); uint64_t b = timer_us_gettime64(); render_frame(overlay, g.state == S_PAUSE ? 0 : dt, in_garage() ? 2 : 1); uint64_t used = (a - t) + (timer_us_gettime64() - b); if (!in_garage()) render_time(used); busy += used; if (used > worst) worst = used;
         if (stat_tris > maxt) maxt = stat_tris;
         if (stat_corners > most) most = stat_corners;

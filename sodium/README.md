@@ -58,7 +58,10 @@ python -m pytest sodium/tests                # Importer; mit NFSU_DEMO=/ordner a
 - **Stil** gibt es für Drifts, knappes Vorbeifahren, Windschatten, Sprünge und saubere Abschnitte.
 - **Nächte**: zwölf Rennen, die nacheinander aufgehen. Preisgeld kauft Autos und Umbauten.
 - **Garage**: Lack, Folie, Anbauteile, Haube, Spoiler, Dach, Felgen, Neon, dazu sieben Umbauten für die Leistung.
+- **Schilder, Hütchen, Absperrungen und Mülltonnen** fallen um, wenn ein Auto sie trifft, und bleiben bis zum nächsten Rennen liegen. Wo Platz ist, geht es über den Bordstein.
 - **Zwei Spieler**: oben und unten auf einem Bildschirm, jeder mit eigenem Controller und Auto, dazu zwei Gegner.
+
+- **Ansagen** und **Unschärfe** stehen in den Optionen. „leicht“ kostet keine Bilder je Sekunde, „voll“ zeichnet das Bild bei hohem Tempo und mit Lachgas doppelt und wird dabei langsamer; zu zweit gilt immer „leicht“.
 
 Geld, Garage, Bestzeiten und Einstellungen kommen auf die Speicherkarte.
 
@@ -70,7 +73,8 @@ Geld, Garage, Bestzeiten und Einstellungen kommen auf die Speicherkarte.
 | `Cars/*/GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN` | Autos mit Anbauteilen und Folien, Verkehr | getestet |
 | `Cars/WHEELS` | Felgen | getestet |
 | `Global/GlobalB` | Fahrwerte: Drehmoment, Gänge, Gewicht, Radstand | getestet |
-| `Sound/*.abk`, `Sndstreams/*.ast` | Motor, Reifen, Lachgas, Aufprall, Musik | getestet, der Klang nur gemessen, nicht gehört |
+| `Global/InGameB`, `Global/GlobalB` | Bilder für Rauch, Funken, Feuer, Staub, Blätter, Reifenspuren, Lampenschein und Lichtkegel | getestet |
+| `Sound/*.abk`, `Sndstreams/*.ast` | Motor, 15 Turbos, Reifen, Driften, Fahrbahn, Lachgas, Aufprall, Stadtgeräusche, Musik | getestet, der Klang nur gemessen, nicht gehört |
 
 Getestet heißt: mit einer Demo, im Emulator. Das Vollspiel hat andere Rennen und Autos im selben Format; das hat niemand geprüft.
 
@@ -79,11 +83,14 @@ Getestet heißt: mit einer Demo, im Emulator. Das Vollspiel hat andere Rennen un
 - Aus den Shadern des PC wurde Eigenes: nasse Straße als zweite, spiegelnde Schicht, Lichtstreifen unter Lampen und Leuchtschrift,
   Umgebungsspiegelung im Lack.
 - Texturen werden verkleinert (meist bis 128 Punkte), Modelle nach Entfernung vereinfacht, damit alles in 16 MB passt.
+- Die **Unschärfe** ist ein eigenes Verfahren, die Filter der Demo wurden nicht gelesen.
+- **Ansagen** hat die Demo nicht: In ihr stehen nur Verzeichnisse dafür, keine Aufnahmen. Die Stimme im Spiel stammt aus `tools/voice.py`,
+  gesprochen von SVOX Pico (Apache-Lizenz 2.0), auf Deutsch und Englisch.
 - **Nicht übernommen** werden Filme, Menüs, Schrift und Texte, die Figuren und der Aufbau der Karriere.
 
 ## Stand
 
-Läuft im Emulator Flycast mit rund 60 Bildern je Sekunde, zu zweit mit gut 55. Auf einer echten Dreamcast hat es noch niemand probiert.
+Läuft im Emulator Flycast mit rund 60 Bildern je Sekunde, zu zweit mit etwa 45. Auf einer echten Dreamcast hat es noch niemand probiert.
 
 ## Aufbau
 
@@ -94,6 +101,6 @@ Läuft im Emulator Flycast mit rund 60 Bildern je Sekunde, zu zweit mit gut 55. 
 | `src/main.c` | Menüs, Garage, Karriere, Klang, Speicherkarte |
 | `src/lang.c` | Deutsch |
 | `src/data.h` | die Dateien auf der Disc |
-| `tools/sdata` | Importer (`source`, `bundle`, `city`, `cars`, `sound`), Vereinfachen und Packen (`town`, `pack`, `pictures`), eigene Inhalte (`own`) |
+| `tools/sdata` | Importer (`source`, `bundle`, `city`, `cars`, `sound`), Vereinfachen und Packen (`town`, `pack`, `pictures`), Effektbilder (`fx`), eigene Inhalte (`own`) |
 
 GPL v3. Schrift: DejaVu Sans.

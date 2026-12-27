@@ -1301,10 +1301,22 @@ void G_ArchiveEdict(Archiver& arc, gentity_t *edict)
     arc.ArchiveInteger(&edict->s.eType);
     arc.ArchiveInteger(&edict->s.eFlags);
 
+#ifdef MOHAA_PORT
+    arc.Hint(&edict->entity->origin, sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->s.netorigin);
+#ifdef MOHAA_PORT
+    arc.Hint(&edict->entity->origin, sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->s.origin);
     arc.ArchiveVec3(edict->s.origin2);
+#ifdef MOHAA_PORT
+    arc.Hint(&edict->entity->angles, sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->s.netangles);
+#ifdef MOHAA_PORT
+    arc.Hint(&edict->entity->angles, sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->s.angles);
 
     arc.ArchiveInteger(&edict->s.constantLight);
@@ -1359,6 +1371,11 @@ void G_ArchiveEdict(Archiver& arc, gentity_t *edict)
     arc.ArchiveFloat(&edict->s.alpha);
     arc.ArchiveInteger(&edict->s.renderfx);
     arc.ArchiveVec4(edict->s.quat);
+#ifdef MOHAA_PORT
+    vec3_t boxes[3];
+    AngleVectorsLeft(edict->s.angles, boxes[0], boxes[1], boxes[2]);
+    arc.Hint(boxes, sizeof(boxes));
+#endif
     arc.ArchiveRaw(&edict->mat, sizeof(edict->mat));
 
     arc.ArchiveInteger(&edict->r.svFlags);
@@ -1366,14 +1383,43 @@ void G_ArchiveEdict(Archiver& arc, gentity_t *edict)
     arc.ArchiveVec3(edict->r.mins);
     arc.ArchiveVec3(edict->r.maxs);
     arc.ArchiveInteger(&edict->r.contents);
+#ifdef MOHAA_PORT
+    if (edict->s.angles[0] || edict->s.angles[1] || edict->s.angles[2]) { // like SV_LinkEntity
+        VectorCopy(edict->r.mins, boxes[0]);
+        VectorCopy(edict->r.maxs, boxes[1]);
+        CalculateRotatedBounds2(edict->mat, boxes[0], boxes[1]);
+        VectorAdd(edict->s.origin, boxes[0], boxes[0]);
+        VectorAdd(edict->s.origin, boxes[1], boxes[1]);
+    } else {
+        VectorAdd(edict->s.origin, edict->r.mins, boxes[0]);
+        VectorAdd(edict->s.origin, edict->r.maxs, boxes[1]);
+    }
+    for (i = 0; i < 3; i++) {
+        boxes[0][i] -= 1;
+        boxes[1][i] += 1;
+    }
+    arc.Hint(boxes[0], sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->r.absmin);
+#ifdef MOHAA_PORT
+    arc.Hint(boxes[1], sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->r.absmax);
     arc.ArchiveFloat(&edict->r.radius);
     if (!arc.Saving()) {
         edict->radius2 = edict->r.radius * edict->r.radius;
     }
 
+#ifdef MOHAA_PORT
+    for (i = 0; i < 3; i++) {
+        boxes[0][i] = edict->s.origin[i] + (edict->r.mins[i] + edict->r.maxs[i]) * 0.5f;
+    }
+    arc.Hint(boxes[0], sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->r.centroid);
+#ifdef MOHAA_PORT
+    arc.Hint(&edict->entity->angles, sizeof(vec3_t));
+#endif
     arc.ArchiveVec3(edict->r.currentAngles);
 
     arc.ArchiveInteger(&edict->r.ownerNum);

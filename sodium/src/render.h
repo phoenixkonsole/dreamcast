@@ -14,6 +14,8 @@ static inline const CarEntry *car_entry(int i) { return (const CarEntry *)town_e
 static inline const CarEntry *civil_entry(int i) { return car_entry(catalog->ncar) + i; }
 static inline const FileEntry *song_entry(int i) { return (const FileEntry *)civil_entry(catalog->ncivil) + i; }
 int  render_init(const uint8_t *ui);
+int  render_fx(const uint8_t *file, uint32_t size);     /* smoke, sparks, fire, light, leaves */
+void render_smear(int on);                               /* room for the picture before the picture: only while there is one to spare */
 int  render_town(uint8_t *file, int (*more)(void *to, uint32_t n));        /* file: what stands before the pictures, it has to stay; more: brings the pictures */
 void render_drop_town(void);
 int  render_car(int slot, const uint8_t *file, uint32_t size, const Build *b);        /* takes what it needs from the file; b NULL: other traffic, colour: which skin */

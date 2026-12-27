@@ -48,7 +48,8 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 
 - The Open Racing Car Simulator 1.3.7 with its original physics and drivers: 36 tracks and 13 cars, up to eight in a race. Nothing to download
 - **Split screen for one to four players**, together with computer drivers; race, championship and practice
-- In Flycast 46 to 60 frames per second alone, 34 to 45 with four players
+- Cars keep their windows at a distance, and tracks fade in instead of popping up
+- In Flycast mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
 - Only tracks and cars under the Free Art License are included
 
 ### New: Speed Dreams
@@ -62,7 +63,10 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - A street racing game made for this project: a city at night, three cars, twelve nights of racing, and a garage with parts and tuning. Circuit, knockout, time trial, drift and drag
 - **Split screen for two players**
 - If you have the PC demo of Need for Speed Underground, its city, cars, parts, sounds and song come along. The creator does not download it, and such a disc is only for yourself
-- About 60 frames per second in Flycast, about 50 with two players
+- Signs, cones and barriers fall over when a car hits them, and you can drive onto the pavement where there is room
+- Smoke, sparks, fire, leaves and cones of light, blur at high speed and spoken calls in English and German; blur and calls can be turned off
+- With the demo come its effect pictures, city, road and drift sounds and turbos as well
+- About 60 frames per second in Flycast, about 45 with two players
 
 ### Doom 3
 
@@ -82,7 +86,10 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
+- **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to 150 blocks). At the start of the game, Y goes on from there
+- **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
+- **Subtitles** in English when somebody speaks nearby, with a switch in the menu
+- About 0.4 MB of memory is left during the game. The picture stops for about 1.7 seconds while the game saves
 
 ### Return to Castle Wolfenstein
 
@@ -205,7 +212,8 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 
 - The Open Racing Car Simulator 1.3.7 mit seiner Originalphysik und seinen Fahrern: 36 Strecken und 13 Autos, bis zu acht in einem Rennen. Nichts herunterzuladen
 - **Geteilter Bildschirm für einen bis vier Spieler**, zusammen mit Computerfahrern; Rennen, Meisterschaft und Training
-- In Flycast allein 46 bis 60 Bilder pro Sekunde, zu viert 34 bis 45
+- Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
+- In Flycast allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
 - Enthalten sind nur Strecken und Autos unter der Free Art License
 
 ### Neu: Speed Dreams
@@ -219,7 +227,10 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht, drei Autos, zwölf Nächte Karriere und eine Garage mit Teilen und Tuning. Rundkurs, Knockout, Zeitfahren, Drift und Drag
 - **Geteilter Bildschirm für zwei Spieler**
 - Hast du die PC-Demo von Need for Speed Underground, kommen Stadt, Autos, Teile, Klänge und Musik daraus mit. Der Creator lädt sie nicht herunter, und so eine Disc ist nur für dich
-- In Flycast rund 60 Bilder pro Sekunde, zu zweit rund 50
+- Schilder, Hütchen und Absperrungen fallen um, wenn ein Auto sie trifft, und wo Platz ist, geht es über den Bordstein
+- Rauch, Funken, Feuer, Blätter und Lichtkegel, Unschärfe bei hohem Tempo und Ansagen auf Deutsch und Englisch; Unschärfe und Ansagen lassen sich abschalten
+- Mit der Demo kommen auch ihre Effektbilder, Stadtgeräusche, Fahrbahn- und Driftgeräusche und Turbos mit
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit etwa 45
 
 ### Doom 3
 
@@ -239,7 +250,10 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+- **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis 150 Blöcke). Beim Start des Spiels geht es mit Y dort weiter
+- **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
+- **Untertitel** auf Englisch, wenn jemand in der Nähe spricht, im Menü abschaltbar
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Beim Speichern steht das Bild etwa 1,7 Sekunden
 
 ### Return to Castle Wolfenstein
 

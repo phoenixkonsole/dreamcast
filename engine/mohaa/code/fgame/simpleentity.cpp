@@ -550,6 +550,9 @@ void SimpleEntity::SimpleArchive(Archiver& arc)
 
     Listener::Archive(arc);
 
+#ifdef MOHAA_PORT
+    arc.Mark(1);
+#endif
     arc.ArchiveVector(&angles);
 
     arc.ArchiveString(&target);
@@ -574,7 +577,13 @@ void SimpleEntity::Archive(Archiver& arc)
 {
     SimpleEntity::SimpleArchive(arc);
 
+#ifdef MOHAA_PORT
+    arc.Mark(2);
+#endif
     arc.ArchiveVector(&origin);
+#ifdef MOHAA_PORT
+    arc.Hint(&origin, sizeof(origin));
+#endif
     arc.ArchiveVector(&centroid);
 }
 
