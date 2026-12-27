@@ -1,6 +1,6 @@
 # SPALTZEIT: die ganze Geschichte
 
-Vorspiel und Kapitel 1 bis 6 sind spielbar. Alles ab Kapitel 7 ist geplant. Der
+Vorspiel und Kapitel 1 bis 7 sind spielbar. Alles ab Kapitel 8 ist geplant. Der
 Ablauf ist vorgegeben; Punkte unter „Vorschlag“ sind Ideen zur Umsetzung und
 können sich ändern.
 
@@ -13,7 +13,7 @@ können sich ändern.
 | 4 | Camelot (fertig) | Mittelalter | – | böser Magier und sein Heer | Merlin führt zum nächsten Spalt |
 | 5 | Rauch und Musketen (fertig) | Unabhängigkeitskrieg | Muskete, Bajonett, Kanone | Linieninfanterie | Spalt |
 | 6 | Der Strand (fertig) | Normandie, 6. Juni 1944 | M1 Garand, Thompson, MG 42 | Wehrmacht | Spalt |
-| 7 | Der letzte Tag | kurz vor dem Einschlag | Waffen der Fremden | Dinosaurier, Außerirdische | Flucht ins Mutterschiff, Sprung |
+| 7 | Der letzte Tag (fertig) | kurz vor dem Einschlag | Waffen der Fremden | Dinosaurier, Außerirdische | Flucht ins Mutterschiff, Sprung |
 | 8 | Neonregen | Erde der Zukunft | Energiewaffen | Maschinen | Der 4. Weltkrieg bricht aus, Sprung |
 | 9 | Der Ring | in 3,5 Milliarden Jahren | – | Bürgerkrieg, dann die Rückkehrer | kein Entkommen |
 
@@ -61,7 +61,7 @@ Himmel. Zugleich sind Außerirdische da: viele kleine, laute, feige Truppen mit
 eigener Gestalt. Um zu überleben, muss man in ihr Mutterschiff. Der Einschlag ist
 der Höhepunkt des Spiels: Blitz, Feuerball, Bodenwelle, Druckwelle, die den Wald
 umlegt, glühender Auswurf, und das Schiff hebt davor ab. Mit ihm springt man in
-die Zukunft.
+die Zukunft. Das ist gebaut und spielbar.
 
 **8 Neonregen.** Eine riesige, nasse, leuchtende Stadt voller Reklame. Dort
 bricht der vierte Weltkrieg los, Maschinen gegen Menschen.

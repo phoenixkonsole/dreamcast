@@ -28,7 +28,7 @@ def code(name):
 
 
 lines, cards, goals, other = set(), set(), set(), set()
-for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shore.h"):
+for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shore.h", "impact.h"):
     s = re.sub(r"(?m)^#include.*$", "", code(name))
     found = set(strings(s))
     names = {value(m[0]) for m in re.findall(rf'\{{({STRING}), ({STRING})\}}', s)}
@@ -40,7 +40,7 @@ for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shor
     other |= names
     rest = found - names - lines - goals - cards
     assert not rest, f"{name}: nicht zugeordnet {rest}"
-for name in ("render.cpp", "town.inc", "field.inc", "strand.inc", "main.cpp"):
+for name in ("render.cpp", "town.inc", "field.inc", "strand.inc", "impact.inc", "main.cpp"):
     s = code(name)
     for m in re.findall(r"(?:\btext\(|\btr\(|\bloading\(|CHAPTERS\[\] = |TITLES\[\] = |says\[\] = |\bs = \")[^;]*;", s):
         other |= set(strings(m))

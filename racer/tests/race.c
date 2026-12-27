@@ -32,7 +32,11 @@ int main(int argc,char **argv)
       driver_think(d+i,i,cars,d,20,&in);
       if(t<2000)in.throttle=in.up=0;
       sim_input(i,&in);
-      if(d[i].stuck>5990||d[i].off>5990)rescues++;
+      if(d[i].stuck>5990||d[i].off>5990)
+      {
+        const SimCar *c=sim_car(i);
+        printf("%6.1fs #%d rescued at %.0f %.0f %.0f, %.0f m\n",t/1000.0,i,c->m[12],c->m[13],c->m[14],d[i].at); rescues++;
+      }
       if(fabsf(d[i].side)>far[i])far[i]=fabsf(d[i].side);
       if(sim_car(i)->touches!=15)off[i]+=.02f;
     }
@@ -41,7 +45,7 @@ int main(int argc,char **argv)
       for(i=0;i<cars;i++)
       {
         const SimCar *c=sim_car(i);
-        printf("%s%6.1fs #%d %5.0fm side %5.1f aim %4.1f %5.1fm/s g%d %4.0f stuck %d hits %d lap %d line %d best %.2f\n",i?"        ":"",i?0:t/1000.0,i,d[i].total,d[i].side,d[i].aim,c->speed,c->gear,c->rpm,d[i].stuck,c->hits,c->lap,c->line,c->best_lap/1000.0);
+        printf("%s%6.1fs #%d %5.0fm side %5.1f aim %4.1f %5.1fm/s g%d %4.0f stuck %d hits %d lap %d line %d best %.2f touch %x slip %.2f at %.0f %.0f %.0f up %.2f\n",i?"        ":"",i?0:t/1000.0,i,d[i].total,d[i].side,d[i].aim,c->speed,c->gear,c->rpm,d[i].stuck,c->hits,c->lap,c->line,c->best_lap/1000.0,c->touches,c->slip,c->m[12],c->m[13],c->m[14],c->m[5]);
       }
   }
   for(i=0;i<cars;i++)

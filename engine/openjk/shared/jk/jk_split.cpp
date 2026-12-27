@@ -56,7 +56,12 @@ int JK_LocalPower( int n ) { return n ? local[n].power : cg.forcepowerSelect; }
 int JK_LocalItem( int n ) { return n ? local[n].item : cg.inventorySelect; }
 int JK_Score( int n ) { return local[n].score; }
 qboolean JK_Split( void ) {
-	return (qboolean)( !in_camera && ( JK_Local( 1 ) || JK_Local( 2 ) || JK_Local( 3 ) ) );
+	for ( int n = 1; n < JK_PLAYERS; n++ ) {
+		if ( JK_Local( n ) ) {
+			return (qboolean)!in_camera;
+		}
+	}
+	return qfalse;
 }
 static qboolean living( int n ) {
 	gentity_t *e = JK_Local( n );
@@ -236,7 +241,7 @@ static void equip( gentity_t *ent, int n ) {
 		saved[n].there = 0;
 	}
 	gi.linkentity( ent );
-	gi.Printf( "player %i is there\n", n + 1 );
+	printf( "player %i is there\n", n + 1 );
 }
 static void spawn( int n ) {
 	gentity_t *s, *ent = NULL;

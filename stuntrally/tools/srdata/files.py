@@ -30,6 +30,41 @@ def nums(text, n=3):
     return (v + [0.0] * n)[:n]
 
 
+def _boards(pos, tris, step):
+    """the boards that lie across a bridge along z become one strip; and the triangles that are left"""
+    p = np.arange(len(pos))
+    while True:                                         # which corners hang together
+        q, m = p.copy(), p[tris].min(1)
+        for k in range(3):
+            np.minimum.at(q, tris[:, k], m)
+        q = q[q]
+        if (q == p).all():
+            break
+        p = q
+    used = np.unique(tris)
+    ids, inv = np.unique(p[used], return_inverse=True)
+    lo, hi = np.full((len(ids), 3), 1e9), np.full((len(ids), 3), -1e9)
+    np.minimum.at(lo, inv, pos[used])
+    np.maximum.at(hi, inv, pos[used])
+    size = hi - lo
+    board = (size[:, 0] > 4.4) & (size[:, 1] < 1) & (size[:, 2] < 1.6)
+    if board.sum() < 6:
+        return None, tris
+    b0, b1 = lo[board], hi[board]
+    z0, z1 = b0[:, 2].min(), b1[:, 2].max()
+    n = max(1, int(np.ceil((z1 - z0) / step)))
+    z = np.linspace(z0, z1, n + 1)
+    mid = (b0[:, 2] + b1[:, 2]) / 2
+    order = np.argsort(mid)
+    top = np.array([np.median(b1[np.argsort(np.abs(mid - at))[:4], 1]) for at in z])
+    top[[0, -1]] = b1[order[:2], 1].max(), b1[order[-2:], 1].max()
+    x = np.median(b0[:, 0]), np.median(b1[:, 0])
+    new = np.array([(e, y, at) for y, at in zip(top, z) for e in x], np.float32)
+    uv = np.array([(u, at * .042) for at in z for u in (.01, .43)], np.float32)
+    i = np.arange(n)[:, None] * 2
+    return (new, uv, np.concatenate((i + (0, 2, 1), i + (1, 2, 3)))), tris[~np.isin(p[tris[:, 0]], ids[board])]
+
+
 class Data:
     def __init__(self, root, tracks):
         self.root, self.tracks, self.where, self.mats = root, tracks, {}, {}
@@ -98,7 +133,13 @@ class Data:
             return None
         total = sum(len(p.tris) for p in parts)
         for p in parts:
-            pos, uv, tris = mesh.fewer(p.pos, p.uv, p.tris, max(8, round(want * len(p.tris) / total)))
+            left, share = p.tris, max(8, round(want * len(p.tris) / total))
+            if p.material == "pier_planks":             # a road of single boards: with fewer triangles it would have holes
+                deck, left = _boards(p.pos, p.tris, 2.0 if want > 100 else 6.0)
+                if deck:
+                    out.append((p.material, *deck, mesh.normals(deck[0], deck[2])))
+                    share = max(8, share // 2)
+            pos, uv, tris = mesh.fewer(p.pos, p.uv, left, share)
             out.append((p.material, pos, uv, tris, mesh.normals(pos, tris)))
         return out
 

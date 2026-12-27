@@ -32,8 +32,10 @@ $(H)/rk_world.c.o: ../racekit/rk_world.c
 	cc -std=gnu11 $(HF) -c $< -o $@
 $(H)/game_test: $(HOBJ)
 	c++ -o $@ $^
+$(H)/relay_test: tests/relay_test.cpp tests/game_test.cpp $(filter-out $(H)/game_test.cpp.o,$(HOBJ))
+	c++ -std=gnu++17 $(HF) -Itests -o $@ $(filter-out tests/game_test.cpp,$^)
 $(H)/way_test: tests/way_test.cpp $(H)/rk_world.c.o
 	c++ $(HF) -o $@ $^
-test: $(H)/game_test $(H)/way_test $(D)/CATALOG.BIN
+test: $(H)/game_test $(H)/way_test $(H)/relay_test $(D)/CATALOG.BIN
 	$(H)/way_test $(D)
-	@for t in 0 1 2 3 5 6 7 9 10 11 12 15; do echo $$t 0 0; done | xargs -P 4 -L 1 $(H)/game_test $(D)
+	python3 tests/drive_all.py $(H) $(D)

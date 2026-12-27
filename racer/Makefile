@@ -16,14 +16,15 @@ FAST := -O2 -ffast-math -fno-finite-math-only -fsingle-precision-constant
 CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -fexec-charset=ISO-8859-1 -Wall -Wextra -Wno-missing-field-initializers \
         -ffunction-sections -fdata-sections -MMD -MP $(if $(TEST),-DRACER_TEST=$(TEST) -DRACER_TEST_MODE=$(or $(MODE),0))
 ODE   = $(notdir $(basename $(wildcard $(O)/source/src/libs/ode/*.cpp $(O)/source/src/libs/ode/*.c)))
-OBJ   = $(addprefix $(1)/,$(addsuffix .o,$(CARS) $(D3) $(QLIB) $(addprefix ode/,$(ODE)) sim world driver))
+OBJ   = $(addprefix $(1)/,$(addsuffix .o,$(CARS) $(D3) $(QLIB) $(addprefix ode/,$(ODE)) sim world driver replay))
 GOT  := $(O)/source/.got $(O)/data/.got
 
 ifeq ($(wildcard $(GOT)),$(GOT))
 all: $(B)/racer.cdi
-test: $(B)/host/drive $(B)/host/race $(B)/data/INDEX.TXT
+test: $(B)/host/drive $(B)/host/race $(B)/host/replay $(B)/data/INDEX.TXT
 	$(B)/host/drive $(B)/data 20
 	$(B)/host/race $(B)/data 200 4
+	$(B)/host/replay $(B)/data
 	cd tests && python3 -m pytest -q
 else
 all test: $(GOT)
@@ -54,6 +55,9 @@ $(B)/racer.elf: $(call OBJ,$(B)) $(addprefix $(B)/,gfx.o sound.o main.o)
 $(B)/host/drive: $(call OBJ,$(B)/host) tests/drive.cpp
 	g++ -m32 -g -o $@ $^ -Wl,--gc-sections -lm
 $(B)/host/race: $(call OBJ,$(B)/host) tests/race.c
+	g++ -m32 -g -o $@ $^ -Wl,--gc-sections -lm
+
+$(B)/host/replay: $(call OBJ,$(B)/host) tests/replay.c
 	g++ -m32 -g -o $@ $^ -Wl,--gc-sections -lm
 
 $(B)/data/INDEX.TXT: $(wildcard tools/racerdata/*.py)

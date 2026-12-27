@@ -109,13 +109,13 @@ static void sound_car(int car) {
 static void play(int s, int vol) { if (snd[s]) snd_sfx_play(snd[s], vol * opt.effects / 10, 128); }
 static void sound_frame(const Shown *c, int n, int on) {
     static float load_; const CarState *p = n ? c[0].car : NULL; on = on && p; if (on) load_ += (p->gas - load_) * .2f;
-    channel(&l_motor, on ? p->turns > 1 ? p->turns / motor_base : .8f + p->speed * .008f : 1, on ? (int)(62 + 62 * load_) : 0, 128);
+    channel(&l_motor, on ? p->turns > 1 ? p->turns / motor_base : .8f + p->speed * .008f : 1, on ? (int)(42 + 46 * load_) : 0, 128);
     channel(&l_skid, on ? .8f + .2f * clampf(p->speed / 20, 0, 1) : 1, on ? (int)(p->skid * 95) : 0, 128); int touch = 0; for (int i = 0; on && i < p->nwheel; i++) touch += p->wheel[i].on;
     channel(&l_roll, on ? .6f + clampf(p->speed / 40, 0, .7f) : 1, on && touch ? (int)clampf(p->speed * 2.2f, 0, 75) : 0, 128); channel(&l_wind, on ? .7f + p->speed * .006f : 1, on ? (int)clampf((p->speed - 12) * 1.5f, 0, 90) : 0, 128);
     channel(&l_water, 1, on && p->inwater > .05f ? (int)clampf(30 + p->speed * 5, 0, 130) : 0, 128); channel(&l_boost, 1, on && p->boosting > 0 ? 150 : 0, 128);
     float near = 1e9f; const CarState *o = NULL; for (int i = 1; on && i < n; i++) if (c[i].ghost <= 0) { float d = 0; for (int k = 0; k < 3; k++) d += (c[i].car->pos[k] - cam[k]) * (c[i].car->pos[k] - cam[k]); if (d < near) { near = d; o = c[i].car; } }
     near = sqrtf(near); channel(&l_other, o ? o->turns / motor_base * .94f : 1, o && near < 70 ? (int)(90 * (1 - near / 70)) : 0, 128);
-    int want = (on ? 95 : 150) * opt.music / 10; if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
+    int want = (on ? 115 : 150) * opt.music / 10; if (stream != SND_STREAM_INVALID && song) { if (want != songvol) snd_stream_volume(stream, songvol = want); snd_stream_poll(stream); }
 }
 
 /* ---------------------------------------------------------- controller */
@@ -267,8 +267,8 @@ static void drive(float dt) {
 #endif
     if (in.up && !race.finished) { game_back(); eye_new = 1; }
     const CarState *me = nshown ? shown[0].car : NULL; if (me && me->m[2][2] < .25f && me->speed < 3) d.flip = in.steer;      /* it lies on its side or roof: the stick turns it back */
-    game_step(dt, &d); int e = race.events; if (e & EV_COUNT) play(S_BEEP, 190); if (e & EV_GO) { play(S_GO, 220); say(W("Go!", "Los!"), 0xff60e070); } if (e & EV_CHECK) play(S_CHECK, 200); if (e & EV_WRONG) { play(S_WRONG, 200); wrong_t = 1.5f; } if (e & EV_BACK) play(S_BACK, 160);
-    static float hit_t; hit_t -= dt; if (e & EV_HIT && hit_t <= 0) { play(S_HIT, 190); hit_t = .25f; }
+    game_step(dt, &d); int e = race.events; if (e & EV_COUNT) play(S_BEEP, 125); if (e & EV_GO) { play(S_GO, 145); say(W("Go!", "Los!"), 0xff60e070); } if (e & EV_CHECK) play(S_CHECK, 150); if (e & EV_WRONG) { play(S_WRONG, 150); wrong_t = 1.5f; } if (e & EV_BACK) play(S_BACK, 160);
+    static float hit_t; hit_t -= dt; if (e & EV_HIT && hit_t <= 0) { play(S_HIT, 150); hit_t = .25f; }
     if (e & EV_LAP) { char t[24]; clock_text(t, race.last); play(e & EV_BEST ? S_BEST : S_LAP, 220); say(t, e & EV_BEST ? GOLD : WHITE); if (e & EV_BEST) { float *b = best_of(race.track, race.reverse, 1); if (b && (*b <= 0 || race.best < *b)) { *b = race.best; dirty = 1; new_best = 1; } } }
     if (e & EV_FINISH) { waited = 0; last_points = race.points; if (cup_on >= 0) cup_points += race.points; }
     if (race.finished && (waited += dt) > 1.6f && state == ST_RACE) state = ST_RESULT;

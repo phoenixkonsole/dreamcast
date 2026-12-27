@@ -53,8 +53,8 @@ typedef struct
 typedef struct { int32_t type; float grip,roll; } Surface;      // SURF
 enum { HIT_WHEEL=1,HIT_BODY=2 };
 typedef struct { uint16_t v[3]; uint8_t surface,flags; } HitTri;  // HTRI; the corners are HVER, three floats each
-typedef struct { float x,z,cell; int32_t nx,nz; uint32_t start[]; } HitGrid;    // HGRI; HLIS: uint16_t
-#define HIT_SPLINE 0x8000               // in HLIS: triangle of the spline
+typedef struct { float x,z,cell; int32_t nx,nz; uint32_t start[]; } HitGrid;    // HGRI; HLIS: uint32_t
+#define HIT_SPLINE 0x40000000               // in HLIS: triangle of the spline
 typedef struct { float p[3],left,right,bend,speed,at; } PathNode;       // PATH: the line to take
 
 // ---- cars
@@ -64,7 +64,8 @@ typedef struct
 {
   float x,y,w,h,px,py;                  // middle on a screen of 800x600, up from the bottom; px, py: pivot
   float from,to,angle_from,angle_to;
-  int32_t what,tex,view;
+  int32_t what,tex,inside;     // inside: in the dashboard, in metres
+  float z,tilt;                // only there
 } Gauge;                                                // GAUG
 typedef struct { char name[48],maker[48]; float shadow[2]; int32_t shadow_tex,env_tex; } CarInfo;       // INFO
 

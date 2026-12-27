@@ -170,7 +170,7 @@ void driver_think(Driver *d,int car,int cars,Driver *all,int ms,SimInput *in)
   if(d->aim<-room)d->aim=-room;
 
   part=d->at-path[d->node].at;
-  look=4.5f+(v>0?v:0)*.42f;
+  look=4.5f+(v>0?v:0)*.42f+(v>30?(v-30)*.9f:0);  // calmer when it is fast
   spot(d->node,part,look,p,left,&bend,0);
   x=p[0]+left[0]*d->aim-c->m[12]; z=p[2]+left[1]*d->aim-c->m[14];
   // in the eyes of the driver
@@ -182,7 +182,8 @@ void driver_think(Driver *d,int car,int cars,Driver *all,int ms,SimInput *in)
     // the tail comes round: steer against it
     {
       float s=c->vel[0]*c->m[0]+c->vel[2]*c->m[2];
-      if(v>5)angle+=.55f*atanf(s/v)*(fabsf(s/v)>.06f);
+      float drift=atanf(s/(v>5?v:5));
+      if(v>5&&fabsf(drift)>.04f)angle+=.7f*(drift-(drift>0?.04f:-.04f));
     }
     steer=-angle/lock*1000;
   }
@@ -201,6 +202,8 @@ void driver_think(Driver *d,int car,int cars,Driver *all,int ms,SimInput *in)
   {
     float b=(v-want)*260;
     in->brakes=b>850?850:(int)b;
+    // locked wheels do not steer
+    if(v>4&&c->lock<-.12f)in->brakes=(int)(in->brakes*(c->lock<-.3f?.1f:.1f+(c->lock+.3f)*5));
   } else in->throttle=250;
 
   if(d->side>path[d->node].left+9||-d->side>path[d->node].right+9)
