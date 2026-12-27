@@ -61,26 +61,28 @@ static maple_device_t *card( int n ) { return maple_enum_type( n, MAPLE_FUNC_MEM
 typedef struct { vmu_dir_t entry[2]; uint32_t number[2]; char label[2][LABEL + 1]; } found_t;
 /* A slot is written under a new name before the old one is deleted, when there is room: so there are two names */
 static void cardName( char *to, int slot, int which ) { sprintf( to, CARDNAME "%d%c", slot + 1, 'A' + which ); }
-static int look( maple_device_t *d, int slot, found_t *f ) {
+static int look( maple_device_t *d, int first, int slots, found_t *f ) {       /* f: one for each slot; the directory is slow to read */
 	static uint8_t block[512] __attribute__( ( aligned( 32 ) ) );
 	vmu_dir_t *dir = NULL;
 	int n = 0, i, k;
-	memset( f, 0, sizeof( *f ) );
+	memset( f, 0, sizeof( *f ) * slots );
 	if ( vmufs_readdir( d, &dir, &n ) < 0 ) {
 		return 0;
 	}
 	for ( i = 0; i < n; i++ ) {
-		for ( k = 0; k < 2; k++ ) {
+		for ( k = 0; dir[i].filetype && k < 2 * slots; k++ ) {
 			char name[13];
-			cardName( name, slot, k );
-			if ( dir[i].filetype && !strncmp( dir[i].filename, name, 12 ) && vmu_block_read( d, dir[i].firstblk, block ) == MAPLE_EOK ) {
+			cardName( name, first + k / 2, k & 1 );
+			if ( !strncmp( dir[i].filename, name, 12 ) && vmu_block_read( d, dir[i].firstblk, block ) == MAPLE_EOK ) {
 				char id[17];
 				memcpy( id, block + 48, 16 );   /* the head of a file: 16 letters, 32 letters, 16 of the program */
 				id[16] = 0;
-				f->entry[k] = dir[i];
-				f->number[k] = strtoul( id + 5, NULL, 16 );
-				memcpy( f->label[k], block + 16, LABEL );
-				for ( int e = LABEL - 1; e >= 0 && ( f->label[k][e] == ' ' || !f->label[k][e] ); e-- ) { f->label[k][e] = 0; }
+				found_t *g = f + k / 2;
+				char *l = g->label[k & 1];
+				g->entry[k & 1] = dir[i];
+				g->number[k & 1] = strtoul( id + 5, NULL, 16 );
+				memcpy( l, block + 16, LABEL );
+				for ( int e = LABEL - 1; e >= 0 && ( l[e] == ' ' || !l[e] ); e-- ) { l[e] = 0; }
 			}
 		}
 	}
@@ -89,24 +91,26 @@ static int look( maple_device_t *d, int slot, found_t *f ) {
 }
 static void scan( void ) {
 	maple_device_t *d;
-	int i, s, k, have = 0;
-	for ( s = 0; s < SLOTS; s++ ) {
-		found_t f;
-		char best[LABEL + 1] = "";
-		uint32_t number = 0;
-		for ( i = 0; ( d = card( i ) ); i++ ) {
-			have = 1;
-			for ( k = 0; look( d, s, &f ) && k < 2; k++ ) {
-				if ( f.entry[k].filetype && f.number[k] >= number ) {
-					number = f.number[k];
-					strcpy( best, f.label[k] );
+	int i, s, k;
+	found_t f[SLOTS];
+	char best[SLOTS][LABEL + 1] = {};
+	uint32_t number[SLOTS] = {};
+	for ( i = 0; ( d = card( i ) ); i++ ) {
+		if ( !look( d, 0, SLOTS, f ) ) {
+			continue;
+		}
+		for ( s = 0; s < SLOTS; s++ ) {
+			for ( k = 0; k < 2; k++ ) {
+				if ( f[s].entry[k].filetype && f[s].number[k] >= number[s] ) {
+					number[s] = f[s].number[k];
+					strcpy( best[s], f[s].label[k] );
 				}
 			}
 		}
-		strcpy( labels[s], best );
-		numbers[s] = number;
 	}
-	cards = have;
+	memcpy( labels, best, sizeof( labels ) );
+	memcpy( numbers, number, sizeof( numbers ) );
+	cards = i > 0;
 	labelsNew = 1;
 }
 /* a blade on dark blue */
@@ -152,7 +156,7 @@ static void cardWrite( int slot, uint8_t *data, int size, const char *label ) {
 			found_t f;
 			char name[13], old[13];
 			had = 1;
-			if ( !look( d, slot, &f ) ) {
+			if ( !look( d, slot, 1, &f ) ) {
 				continue;
 			}
 			const int used[2] = { f.entry[0].filetype ? f.entry[0].filesize : 0, f.entry[1].filetype ? f.entry[1].filesize : 0 };
@@ -197,7 +201,10 @@ static void *cardRead( int slot, uint8_t **data, int *size, int which ) {
 	found_t f;
 	int i, k, n = 0;
 	for ( i = 0; ( d = card( i ) ); i++ ) {
-		for ( k = 0; look( d, slot, &f ) && k < 2; k++ ) {
+		if ( !look( d, slot, 1, &f ) ) {
+			continue;
+		}
+		for ( k = 0; k < 2; k++ ) {
 			if ( f.entry[k].filetype && ( ( f.number[k] >= best ) != which || !from ) ) {
 				best = f.number[k];
 				entry = f.entry[k];
@@ -397,7 +404,7 @@ static void beginWrite( void *place ) {
 }
 enum { PLACE = sizeof( pack_t ) + sizeof( fields_t ) + MOST };
 qboolean JK_SaveCreate( void ) {
-	if ( busy && job.slot == SLOTS ) {
+	if ( busy && ( job.slot == SLOTS || ( !job.data && !record.data ) ) ) {     /* only a checkpoint, or it looks what is there */
 		waitForWork();
 	}
 	if ( busy ) {               /* two of them would be in memory */

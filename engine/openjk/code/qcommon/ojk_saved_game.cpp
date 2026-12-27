@@ -20,6 +20,7 @@ int JK_SaveWrite( const void *from, int size, fileHandle_t f );
 int JK_SaveRead( void *to, int size, fileHandle_t f );
 qboolean JK_SaveWriteChunk( uint32_t id, void *data, int size );
 qboolean JK_SaveReadChunk( uint32_t id, void *data, int size );
+#define Com_Printf Com_DPrintf		// jk_save.cpp tells it
 #define FS_Read JK_SaveRead
 #define FS_Write JK_SaveWrite
 #endif
