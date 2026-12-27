@@ -457,6 +457,45 @@ THINGS.update({
     "mk2": dict(file="54af0de4", turn=0, scale=1, unit=1, origin=(0, 0, 0), size=128, gain=1.3, saturation=.9, levels=(240, 60), centre=True),
 })
 
+# Kapitel 7: das kleine Volk, sein Aufseher, Waffen und das Schiff
+K_LEG = [(.02, .09, .24), (.045, .09, .14), (0, .09, .05), (.13, .09, .02)]
+K_ARM = [(0, .13, .55), (.01, .29, .55), (.01, .42, .57), (.01, .62, .55)]
+T3_HIND = [(-.38, .42, 1.05), (-.30, .50, .55), (-.45, .52, .20), (-.40, .52, .03)]
+T3_FORE = [(.45, .45, .95), (.30, .52, .50), (.45, .52, .18), (.52, .52, .03)]
+WING = dict(file="7d7683df", turn=90, scale=3.5, unit=2, origin=(0, 0, .28), size=128, gain=1.5, saturation=1.0)
+MODELS.update({
+    "yapper": dict(
+        spread=True, file="0155b64d", turn=0, tip=(2, 0, 1), scale=1, unit=1.15, origin=(0, 0, 0), size=512, drop=[], rest=True, teeth={},
+        levels=(2600, 1100, 420, 130), keep=(4,), voxel=.012, gain=1.25, saturation=1.1, lift=(.23, .20, .27), emit=.8,
+        bones=person([(0, 0, .22), (0, 0, .30), (.02, 0, .42), (.02, 0, .585), (.02, 0, .67), (.04, 0, .93)], K_ARM, K_LEG)
+        + [((-.09, 0, .27), (-.38, 0, .265), UP), ((-.38, 0, .265), (-.68, 0, .26), UP), ((-.68, 0, .26), (-1.09, 0, .26), UP)], mouth=None),
+    # dreihörnig, mit dem Skelett des Langhalses
+    "trike": dict(
+        file="87527079", turn=90, scale=1, unit=1, origin=(0, 0, 0), size=512, drop=[], teeth={}, levels=(2400, 1000, 340, 110), keep=(5,), voxel=.025, gain=2.1, saturation=1.25, tint=(1.06, 1.0, .88),
+        bones=[((-.40, 0, 1.25), (.10, 0, 1.25), UP), ((.10, 0, 1.25), (.80, 0, 1.15), UP), ((.80, 0, 1.12), (.95, 0, 1.10), UP), ((.95, 0, 1.10), (1.08, 0, 1.08), UP),
+               ((1.08, 0, 1.08), (1.20, 0, 1.06), UP), ((1.20, 0, 1.06), (1.85, 0, .80), UP),
+               ((-.55, 0, 1.30), (-.95, 0, 1.32), UP), ((-.95, 0, 1.32), (-1.30, 0, 1.25), UP), ((-1.30, 0, 1.25), (-1.65, 0, 1.13), UP), ((-1.65, 0, 1.13), (-2.05, 0, 1.02), UP), ((-2.05, 0, 1.02), (-2.5, 0, 1.08), UP)]
+        + [(c[k], c[k + 1], FRONT) for c in (T3_HIND, mirror(T3_HIND), T3_FORE, mirror(T3_FORE)) for k in range(3)], mouth=None),
+    "warden": dict(
+        spread=True, file="a710eb3e", turn=90, scale=.01, unit=.95, origin=(0, 0, 0), size=512, drop=[], rest=True, teeth={},
+        levels=(3000, 1300, 500, 160), keep=(4, 7, 10), voxel=.018, gain=1.5, saturation=1.1,
+        bones=person([(.06, 0, 1.30), (.07, 0, 1.50), (.04, 0, 1.83), (-.02, 0, 2.10), (.06, 0, 2.27), (.22, 0, 2.38)],
+                     [(-.10, .29, 1.97), (-.19, .53, 1.72), (.09, .72, 1.37), (.26, .80, 1.08)],
+                     [(.06, .14, 1.28), (.08, .25, .68), (-.10, .24, .15), (.12, .27, .03)]), mouth=None),
+})
+THINGS.update({
+    # Flugsaurier in drei Stücken, damit die Flügel schlagen
+    "flyer": dict(WING, levels=(170, 60), cut=lambda c: abs(c.y) > .5),
+    "wingl": dict(WING, levels=(70, 26), cut=lambda c: c.y < .5),
+    "wingr": dict(WING, levels=(70, 26), cut=lambda c: c.y > -.5),
+    "plasma": dict(file="11d18396", turn=90, scale=1, unit=.0051, origin=(-75.5, 0, -8.8), cut=lambda c: c.x < -.095 and c.z > .025, size=512, gain=1.6, saturation=1.1, emit=1.0, levels=(1500, 420)),
+    "spitter": dict(file="885353be", turn=90, scale=1, unit=.24, origin=(0, 0, 0), size=128, gain=1.2, saturation=1.2, lift=(.16, .15, .19), emit=1.0, levels=(420, 110, 40), centre=True),
+    "brood": dict(file="992502e7", turn=0, scale=1, unit=1.5, origin=(0, 0, 0), size=256, gain=1.4, saturation=1.1, levels=(620, 200, 60), centre=True),
+    "desk": dict(file="13b81692", turn=0, scale=1, unit=.12, origin=(0, 0, 0), size=256, gain=1.3, saturation=1.1, lift=(.14, .14, .17), emit=1.0, levels=(380, 120), centre=True),
+    "core": dict(file="f717683d", turn=0, scale=1, unit=.03, origin=(0, 0, 0), size=256, gain=1.2, saturation=1.1, lift=(.14, .14, .17), emit=1.0, levels=(1000, 300), centre=True, drop=["forcefield"]),
+    "sickle": dict(file="7e2d1b5b", turn=0, tip=(1, 2, 0), scale=1, unit=4.6, origin=(0, 0, 0), size=512, gain=1.5, saturation=1.0, levels=(2400, 700, 160), centre=True),
+})
+
 
 def load(cfg):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -469,6 +508,8 @@ def load(cfg):
     if cfg.get("retouch"):
         cfg["retouch"](next(i for i in bpy.data.images if i.size[0] == 1024))
     M = Matrix.Translation(cfg.get("shift", (0, 0, 0))) @ Matrix.Scale(cfg["scale"], 4) @ Matrix.Rotation(math.radians(cfg["turn"]), 4, "Z")
+    if "tip" in cfg:                                # Vorlage liegt anders im Raum: welche Achse nach vorn, links und oben zeigt
+        M = M @ Matrix([[float(k == q) for k in range(3)] for q in cfg["tip"]]).to_4x4()
     if "axis" in cfg:                               # Langes gerade auf +x legen, `axis` sagt ungefähr, wo vorn ist
         P = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in bpy.data.objects if o.type == "MESH" and not any(d in o.name for d in cfg["drop"])])
         c = P.mean(0)
@@ -766,7 +807,9 @@ def bake(o, cfg, name):
         for t in targets:
             t.image = im
         sc.cycles.samples = samples
-        if kind == "DIFFUSE":
+        if kind == "EMIT":
+            pass
+        elif kind == "DIFFUSE":
             b.use_pass_direct = b.use_pass_indirect = False
             b.use_pass_color = True
         else:
@@ -804,7 +847,12 @@ def bake(o, cfg, name):
         spots = ndimage.gaussian_filter(np.random.default_rng(3).standard_normal(up.shape), 5) * 2.2
         white = ndimage.zoom(np.clip((up + spots * .3 - cfg["snow"]) / .12, 0, 1), 2, order=1)[..., None]
         a = a * (1 - white) + np.array((.80, .85, .92)) / cfg["gain"] ** (1 / 2.2) * white
+    if "lift" in cfg:                           # fast schwarze Vorlage: Grundton dazu, sonst sähe man keine Form
+        a = np.array(cfg["lift"]) + a * (1 - np.array(cfg["lift"]))
     a = a * light[..., None]
+    if "emit" in cfg:                           # was in der Vorlage leuchtet
+        e = take(img, "EMIT", 1)
+        a = a + fill(np.clip(e[..., :3], 0, 1), rim(e[..., 3] < .5)) * cfg["emit"]
     print("  gebacken", flush=True)
     a = a * cfg["gain"] ** (1 / 2.2) * np.array(cfg.get("tint", (1, 1, 1)))
     grey = (a @ (.3, .59, .11))[..., None]

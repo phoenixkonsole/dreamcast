@@ -400,24 +400,28 @@ void drawPlanes(const Game &g) {
 void drawArm(const Game &g) {
     const Player &m = g.me;
     if (!m.armed || m.gunner || g.sunk > 0) return;
-    const bool garand = m.arm == shore::GARAND;
+    const bool garand = m.arm == shore::GARAND, alien = m.arm == shore::PLASMA;
+    const int slot = alien ? 2 : !garand;
     const float whole = shore::ARMS[m.arm].reload;
     const float z = m.zoom * m.zoom * (3 - 2 * m.zoom), t = m.reload > 0 ? clamp(1 - m.reload / whole, 0, 1) : 0, re = m.reload > 0 ? sinf(clamp(m.reload / whole, 0, 1) * PI) : 0;
     const float bx = sinf(m.bob) * .012f * (1 - z), bz = -fabsf(cosf(m.bob)) * .012f * (1 - z);
     View v = view, keep = view;
     v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
     v.focal = 430;
-    static constexpr Vec HIP[2] = {{.36f, -.135f, -.165f}, {.45f, -.135f, -.175f}}, EYE[2] = {{.40f, 0, -.082f}, {.46f, 0, -.098f}};
-    const Vec at = mix(HIP[!garand], EYE[!garand], z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
+    static constexpr Vec HIP[3] = {{.36f, -.135f, -.165f}, {.45f, -.135f, -.175f}, {.44f, -.15f, -.19f}}, EYE[3] = {{.40f, 0, -.082f}, {.46f, 0, -.098f}, {.48f, 0, -.135f}};
+    const Vec at = mix(HIP[slot], EYE[slot], z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
     const float yaw = mix(.05f, 0, z) + m.sway * .05f, pitch = m.kick * (garand ? .05f : .02f) - re * .40f + mix(.03f, 0, z);
     const Vec ax = unit(Vec{1, yaw, pitch}), top = unit(Vec{0, -re * .55f, 1}), ay = unit(cross(top, ax)), az = cross(ax, ay);
     const float light = clamp(lightAt(m.pos) + (m.flash > 0 ? .3f : 0), 0, 1);
     view = v;
     auto part = [&](Prop p, Vec o) { loadMatrix(view, ax, ay, az, o); drawMesh(props[p], uint32_t(256 * light)); };
-    part(garand ? P_BESS : P_SWORD, at);
+    part(alien ? P_PLASMA : garand ? P_BESS : P_SWORD, at);
     // Beim Garand drückt die Rechte den Rahmen von oben hinein, bei der Thompson holt die Linke das Magazin
     const float reach = sinf(clamp((t - .12f) / .3f, 0, 1) * PI) + .8f * sinf(clamp((t - .46f) / .34f, 0, 1) * PI);
-    if (garand) {
+    if (alien) {                                        // beim Laden streicht die Linke über die Zelle, bis sie wieder summt
+        part(P_PLASMA_R, at);
+        part(P_PLASMA_L, at + (az * .13f - ax * .16f) * reach);
+    } else if (garand) {
         part(P_BESS_R, at + (az * .12f + ax * .13f - ay * .05f) * reach);
         part(P_BESS_L, at);
     } else {
@@ -425,10 +429,10 @@ void drawArm(const Game &g) {
         part(P_SHIELD_L, at + (az * -.24f - ax * .10f + ay * .06f) * reach);
     }
     if (m.flash > 0) {
-        const Vec tip = at + ax * (garand ? .82f : .42f) + az * .03f;
+        const Vec tip = at + ax * (alien ? .56f : garand ? .82f : .42f) + az * .03f;
         for (int k = 0; k < 2; ++k) {
             const float q = k ? .05f : .13f;
-            const uint32_t c = k ? 0xfffff8d8 : 0xffffa040;
+            const uint32_t c = alien ? k ? 0xffe8ffff : 0xff50d8ff : k ? 0xfffff8d8 : 0xffffa040;
             const Point p[4] = {{project(tip + Vec{0, q, -q}), 0, 1, c}, {project(tip + Vec{0, q, q}), 0, 0, c}, {project(tip + Vec{0, -q, -q}), 1, 1, c}, {project(tip + Vec{0, -q, q}), 1, 0, c}};
             emit(M_GLOW, p, 4);
         }

@@ -106,6 +106,18 @@ GERMAN = {
         "Drei eigene Strecken und drei eigene Autos, ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die "
         "Polizei bist. Zwei Strecken, ein Auto, Klänge, Sprache und Musik kommen aus den kostenlosen Demos von Need for Speed II und "
         "III dazu, oder mehr aus deiner eigenen Kopie davon oder von Brennender Asphalt für den PC.",
+    "Street racing through a city at night": "Straßenrennen durch eine Stadt bei Nacht",
+    "A city, three cars and a drag strip of its own, twelve nights of circuit, knockout, drift and drag, a garage with paint, vinyls, "
+    "body kits, rims, neon and tuning, and two players on one screen. City, cars, sounds and song come along from your own copy of the "
+    "PC demo of Need for Speed Underground.":
+        "Eine eigene Stadt, drei Autos und eine Drag-Strecke, zwölf Nächte mit Rundkurs, Knockout, Drift und Drag, eine Garage mit Lack, "
+        "Folien, Anbauteilen, Felgen, Neon und Tuning, dazu zwei Spieler auf einem Bildschirm. Stadt, Autos, Klänge und Song kommen aus "
+        "deiner eigenen PC-Demo von Need for Speed Underground dazu.",
+    "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …":
+        "Ordner mit der Demo: entpackt, als .exe, als .zip oder in Teilen .001, .002 …",
+    "Converting the city and the cars": "Stadt und Autos werden umgewandelt",
+    "No city that {} can read was found here. It reads the PC demo of Need for Speed Underground.":
+        "Hier ist keine Stadt, die {} lesen kann. Es liest die PC-Demo von Need for Speed Underground.",
     "Folder with the game or demo, or with its .zip": "Ordner mit dem Spiel oder der Demo oder mit deren .zip",
     "Only what belongs to the game": "Nur was zum Spiel gehört",
     "with {}: only what belongs to the game, no download": "mit {}: nur was zum Spiel gehört, kein Download",
@@ -115,6 +127,16 @@ GERMAN = {
     "No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III and High Stakes for the PC.":
         "Hier sind keine Strecken oder Autos, die {} lesen kann. Es liest die von Need for Speed II, II SE, III und Brennender "
         "Asphalt für den PC.",
+    "Rally with jumps, loops and glass pipes": "Rallye mit Sprüngen, Loopings und Glasröhren",
+    "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+    "of the free original. You race against the ghosts of its record drives.":
+        "18 Strecken vom Dschungel bis zum Mars, fünf Pokale und 13 Fahrzeuge vom Rallyewagen bis zum Schwebegleiter, mit der "
+        "Fahrphysik des freien Originals. Du fährst gegen die Geister seiner Rekordfahrten.",
+    "A racing simulation for up to four players": "Eine Rennsimulation für bis zu vier Spieler",
+    "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
+    "against up to seven computer drivers.":
+        "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
+        "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
     "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
     "Contains drastic violence.":
@@ -196,6 +218,29 @@ GERMAN = {
         "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
+    # Racer
+    "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
+    "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
+    "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+    "For non-commercial use only.":
+        "Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Fahr gegen "
+        "drei Gegner, gegen die Uhr oder zu zweit an einem Bildschirm. Andere Autos und Strecken für Racer 0.5 kommen aus deinem "
+        "Ordner mit. Nur für nicht kommerzielle Zwecke.",
+    "Folder of Racer 0.5 (racer.ini)": "Ordner von Racer 0.5 (racer.ini)",
+    "There is no Racer 0.5 in this folder: racer.ini and data/tracks are missing.":
+        "In diesem Ordner ist kein Racer 0.5: racer.ini und data/tracks fehlen.",
+    "Converting cars and tracks": "Autos und Strecken umwandeln",
+    "Racer: {}": "Racer: {}",
+    # Speed Dreams
+    "Racing simulator with 14 tracks, for up to four players": "Rennsimulator mit 14 Strecken, für bis zu vier Spieler",
+    "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
+    "Races against up to seven opponents, practice, and one to four players on one screen.":
+        "Der freie Simulator mit seiner Originalphysik, seinen Fahrern und Strecken: neun Sportwagen, Rundkurse, Landstraßen und "
+        "Ovale. Rennen gegen bis zu sieben Gegner, Training und ein bis vier Spieler an einem Bildschirm.",
+    "Folder of the source archives of Speed Dreams 2.3.0": "Ordner mit den Quelltext-Archiven von Speed Dreams 2.3.0",
+    "There is no Speed Dreams 2.3.0 in this folder: data/tracks, data/cars or data/drivers is missing.":
+        "In diesem Ordner ist kein Speed Dreams 2.3.0: data/tracks, data/cars oder data/drivers fehlt.",
+    "Speed Dreams: {}": "Speed Dreams: {}",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",

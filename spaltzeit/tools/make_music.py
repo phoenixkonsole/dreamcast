@@ -429,7 +429,92 @@ def strand():
     return p
 
 
-PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch, ebbe, strand)}
+def omen():
+    """Der letzte Morgen: das Hauptmotiv, ausgedünnt, darunter ein Ton, der nicht weggeht."""
+    p = Piece(54, 40, 19)
+    f, s, c, l, w, t, b = p.voice(PAN, 84, 76, 115), p.voice(SLOW, 86, 54, 90), p.voice(CELLO, 86, 44, 80), p.voice(CONTRA, 98, 62, 60), p.voice(CHOIR, 58, 72, 115), p.voice(TAIKO, 88, 60, 110), p.voice(BELLS, 50, 84, 110)
+    p.pad(s, 0, "Dm Dm Bb Gm Dm Eb Bb A Dm Dm", 4, 3, 56)
+    p.pad(w, 16, "Dm Eb Bb A Dm Dm", 4, 4, 48)
+    p.line(l, 0, "D2:8 Bb1:4 G1 D2 Eb2 Bb1 A1 D2:8", 78)
+    p.line(f, 0, "-:2 D5:1 A5 | Bb5:1.5 A5:.5 -:2 | F5:1 E5 D5:2 | -:4 | -:2 D5:1 A5 | Bb5:3 A5:1 | F5:1.5 E5:.5 D5:2 | C#5:4 | D5:4 | -:4", 66)
+    p.line(c, 16, "A2:2 D3 | Eb3:3 D3:1 | D3:2 F3 | E3:4 | D3:4 | -:4", 62)
+    for n in range(10):
+        p.line(t, n * 4, "D2:.5_ D2:3.5_" if n % 2 else "D2:2_ D2:.5_ D2:1.5_", 54)
+        if n % 3 == 0:
+            p.line(b, n * 4 + 2.5, "D4:1.5", 44)
+    return p
+
+
+def fremde():
+    """Die Kleinen: hastig, schief, fünf Schläge im Takt, Marimba und gestopftes Blech."""
+    p = Piece(148, 80, 20)
+    m, s, c, h, b, l, t, d = p.voice(MARIMBA, 104, 78, 50), p.voice(STRINGS, 88, 40, 50), p.voice(CELLO, 100, 54, 50), p.voice(HORN, 104, 76, 80), p.voice(TROMBONE, 92, 48, 70), p.voice(CONTRA, 108, 64, 40), p.voice(TAIKO, 110, 60, 70), p.kit(80, 60)
+    names = "Dm Dm Eb Dm Dm Bb Eb A Gm Gm Eb Dm Bb Gm A A"
+    p.run(m, 0, names, 5, 4, (0, 2, 1, 3, 2, 0, 1, 2, 4, 3), .5, 78, .5, 5)
+    p.run(s, 20, names[len("Dm Dm Eb Dm "):], 5, 3, (0, 0, 2, 0, 1), .5, 66, .5, 5)
+    roots = [{"Dm": "D2", "Eb": "Eb2", "Bb": "Bb1", "A": "A1", "Gm": "G1"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:1.5^ {n}:1.5 {n}:1 {n}" for n in roots), 90, .6)
+    p.line(h, 20, "D4:3^ A4:2 | Bb4:3 A4:2 | G4:3 Eb4:2 | E4:5 | G4:3 D4:2 | Bb4:3 G4:2 | Bb4:2 A4 G4:1 | F4:5 | D5:3^ Bb4:2 | G4:3 Bb4:2 | A4:3 C#5:2 | E5:5^", 92)
+    p.line(c, 0, "D3:3 Eb3:2 | D3:5 | Eb3:3 G3:2 | D3:5", 84)
+    p.pad(b, 40, "G4 G4 Eb4 D4 Bb4 G4 A4 A4".replace("4", "5"), 5, 2, 76, .8)
+    for n in range(16):
+        p.line(t, n * 5, "D2:1.5^ D2:1.5 D2:1^ D2:.5 D2:.5" if n % 4 != 3 else "D2:.5^ D2 D2 D2^ D2 D2 D2^ D2 D2^ D2^", 90)
+        p.beat(d, n * 5, 1, 5, {SHAKE: "xoxoxoxoxo", LOW: "x..x..x.x.", SNARE: "......x.oo" if n % 2 else "......x..."}, 74)
+        if n % 4 == 0:
+            p.add(d, n * 5, 1, CRASH, 72)
+    return p
+
+
+def schiff():
+    """An Bord: ein Puls wie ein Herz, Glas und Hauch, kaum Melodie."""
+    p = Piece(92, 64, 21)
+    e, s, w, c, l, t, v = p.voice(CELESTA, 78, 82, 115), p.voice(TREMOLO, 84, 48, 80), p.voice(CHOIR, 66, 70, 115), p.voice(CELLO, 94, 56, 60), p.voice(CONTRA, 106, 64, 50), p.voice(TAIKO, 104, 62, 90), p.voice(SWEEP, 66, 50, 110)
+    names = "Dm Dm Ebm Dm Bbm Dm Ebm A Dm Bb Ebm Dm Gm Bbm A A"
+    p.run(e, 0, names, 4, 5, (0, None, 2, None, 1, None, None, 2), .5, 56, .9, 8)
+    p.pad(s, 0, names, 4, 3, 58)
+    p.pad(v, 0, "Dm Ebm Bbm A Dm Ebm Gm A", 8, 3, 50)
+    p.pad(w, 32, names.split(" ", 8)[8], 4, 4, 54)
+    roots = [{"Dm": "D2", "Ebm": "Eb2", "Bbm": "Bb1", "Bb": "Bb1", "A": "A1", "Gm": "G1"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:.5^ {n}:3.5" for n in roots), 86)
+    p.line(c, 16, "D3:1.5 F3:.5 E3:2 | D3:4 | Eb3:2 Gb3 | E3:4 | A3:3 G#3:1 | A3:4 | Bb3:2 Gb3 | F3:4 | G3:2 Bb3 | Bb3:3 F3:1 | A3:4 | C#3:4", 76)
+    for n in range(16):
+        p.line(t, n * 4, "D2:.5^ D2:1.5_ D2:.5 D2:1.5_", 82)
+    return p
+
+
+def einschlag():
+    """Ab der Bodenwelle, 50 Sekunden: Trommeln, Wand (Schlag 11), Steigflug (16), All (40), Spalt (54)."""
+    p = Piece(74, 64, 22)
+    w, a, h, b, s, c, l, t, k, d = p.voice(CHOIR, 116, 64, 90), p.voice(OOH, 84, 74, 115), p.voice(HORN, 116, 78, 80), p.voice(BRASS, 104, 52, 70), p.voice(STRINGS, 104, 40, 60), p.voice(CELLO, 100, 54, 60), p.voice(CONTRA, 112, 64, 50), p.voice(TAIKO, 120, 60, 80), p.voice(TIMPANI, 112, 66, 80), p.kit(100, 80)
+    for n in range(12):                                      # es kommt näher
+        p.line(t, n, "D2:.5 D2:.25_ D2" if n < 8 else "D2:.25^ D2 D2 D2", 52 + 5 * n)
+        p.line(k, n, "D2:.5 A1" if n % 2 else "D2:1", 48 + 5 * n)
+    p.pad(s, 0, "Dm Eb Dm", 4, 3, 74)
+    p.line(l, 0, "D2:4 Eb2 D2", 84)
+    names = "Dm Bb Gm A Dm Bb Eb A"
+    p.pad(w, 12, names, 3.5, 4, 104)
+    p.pad(b, 12, names, 3.5, 3, 96, .95)
+    p.run(s, 12, names, 3.5, 4, (0, 1, 2, 1, 3, 2, 1), .25, 82, .7, 7)
+    p.line(l, 12, "D2:3.5^ Bb1^ G1^ A1^ D2^ Bb1^ Eb2^ A1^", 104)
+    p.line(h, 12, "D4:1 A4:2.5 | Bb4:1 A4:2.5 | G4:1 D5:2.5 | C#5:3.5 | D5:1 A5:2.5 | Bb5:1 A5:2.5 | G5:1 F5 Eb5:1.5 | E5:3.5", 110)
+    for n in range(8):
+        p.line(t, 12 + n * 3.5, "D2:.5^ D2 D2:.25 D2 D2:.5^ D2 D2:.5^ D2:.25 D2", 104)
+        p.line(k, 12 + n * 3.5, "D2:1.75^ A1:1.75", 104)
+        p.add(d, 12 + n * 3.5, 1.5, CRASH, 100 if n % 2 == 0 else 70)
+    p.pad(a, 40, "Dm Bb Gm", 4, 4, 62)                         # der Planet brennt, lautlos
+    p.pad(s, 40, "Dm Bb Gm", 4, 3, 50)
+    p.line(c, 40, "D3:1 A3:3 | Bb3:1 A3:3 | F3:1.5 E3:.5 D3:2", 74)
+    p.line(l, 40, "D2:4 Bb1 G1", 66)
+    p.pad(w, 52, "Bb C", 4, 4, 84)
+    p.pad(w, 60, "D", 4, 4, 100)
+    p.pad(s, 52, "Bb C D", 4, 4, 84)
+    p.line(h, 52, "D4:2 F4 | E4 G4 | F#4:1 A4 D5:2^", 96)
+    p.line(l, 52, "Bb1:4 C2 D2^", 92)
+    p.line(k, 58, "D2:.25_ D2_ D2_ D2_ D2 D2 D2 D2^ D2:4^", 92)
+    return p
+
+
+PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch, ebbe, strand, omen, fremde, schiff, einschlag)}
 
 
 def render(name, out, tools):

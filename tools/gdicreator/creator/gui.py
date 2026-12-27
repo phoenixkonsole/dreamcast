@@ -297,7 +297,7 @@ class App(tk.Tk):
 
     def draw_source(self, box, entry, plan):
         look = self.look
-        way = tk.StringVar(value="own" if plan.own else "bare" if plan.bare else "load")
+        way = tk.StringVar(value="own" if plan.own else "bare" if plan.bare or not entry.size else "load")
 
         def change():
             plan.own, plan.bare = way.get() == "own", way.get() == "bare"
@@ -312,7 +312,8 @@ class App(tk.Tk):
         note = tr("From a public archive, checked and never run.")
         if entry.space:
             note += " " + tr("Needs {} of free space.", entry.space.replace(".", "," if lang.current == "de" else "."))
-        Choice(box, look, way, what.format(size), note, "load", change).pack(fill="x")
+        if entry.size:
+            Choice(box, look, way, what.format(size), note, "load", change).pack(fill="x")
         if entry.bare:
             Choice(box, look, way, tr("Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
         Choice(box, look, way, tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
@@ -509,7 +510,7 @@ class App(tk.Tk):
             if not self.take(plan.folder) or self.entry is not entry:
                 return
         self.stop.clear()
-        self.running, self.results, self.lines, self.used = entry.key, [], [], not plan.bare
+        self.running, self.results, self.lines, self.used = entry.key, [], [], plan.own or not plan.bare and entry.size > 0
         self.log["state"] = "normal"
         self.log.delete("1.0", "end")
         self.log["state"] = "disabled"
@@ -653,7 +654,8 @@ class App(tk.Tk):
         if kind == "error":
             messagebox.showerror(TITLE, made)
         elif kind == "done" and made:
-            note = {"browser": "", "dullsville": "", "spaltzeit": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
+            note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
+                    "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
                     "qrx": tr("Only pass on images with software that you may pass on.")}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])

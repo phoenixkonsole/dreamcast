@@ -141,7 +141,7 @@ void legs4(Skeleton &k, const Dino &d, const Frame &b, const Frame &hips, const 
         float x = ph < duty ? stride * (.5f - ph / duty) : stride * (sw - .5f), lift = sinf(sw * PI) * go;
         const Vec sole = k.bind[at + 2].tail;
         Vec root = (front ? chest : hips).at((k.bind[at].head - k.bind[front ? CHEST : PELVIS].head) * s);
-        float middle = front ? .47f : -.22f;
+        float middle = d.species == TRIKE ? sole.x : front ? .47f : -.22f;
         Vec foot = b.at(Vec{middle + x, sole.y, 0} * s);
         foot.z = world.height(foot.x, foot.y) + lift * .14f * s;
         Frame shin = bend({foot, b.f, b.l, {0, 0, 1}}, 0, -lift * .5f);
@@ -154,7 +154,7 @@ void legs4(Skeleton &k, const Dino &d, const Frame &b, const Frame &hips, const 
 }
 
 void neck(Skeleton &k, const Dino &d, const Frame &chest, float time, float stoop, float go) {
-    bool four = d.species == LONGNECK;
+    const bool horned = d.species == TRIKE, four = d.species == LONGNECK || horned;
     float alive = 1 - d.dead, beat = d.phase * 2 * PI;
     float breath = sinf(time * 2.1f + d.orbit * 2);
     // Hals und Kopf: gerade nach vorn, dann dem Blick nach
@@ -163,10 +163,11 @@ void neck(Skeleton &k, const Dino &d, const Frame &chest, float time, float stoo
     float was = 0;
     for (int q = NECK; q <= top; ++q) {
         float bent = four ? yawOf(k.bone(q)) : 0, share = 1.f / (top - NECK + 1), pitch = 0;
-        if (four) pitch = sinf(time * .17f + d.scale * 20 + q * .5f) * .09f - .02f;
+        if (horned) pitch = sinf(time * .4f + d.scale * 20) * .03f - .03f + sinf(beat * 2) * .015f * go;
+        else if (four) pitch = sinf(time * .17f + d.scale * 20 + q * .5f) * .09f - .02f;
         else if (q == NECK) pitch = -.42f * stoop - d.flinch * .2f;
         else if (q == HEAD) pitch = .40f * stoop + d.flinch * .25f + breath * .02f + sinf(beat * 2 + 1) * .03f * go;
-        float yaw = d.neck * share * .8f * alive + (four ? .07f * sinf(time * .31f + d.scale * 9 + q * .6f) : 0);
+        float yaw = d.neck * share * .8f * alive + (four ? (horned ? .03f : .07f) * sinf(time * .31f + d.scale * 9 + q * .6f) : 0);
         a = k.hang(a, from, q, was - bent + yaw, pitch * alive - d.dead * .08f);
         was = bent;
         from = q;
@@ -176,7 +177,7 @@ void neck(Skeleton &k, const Dino &d, const Frame &chest, float time, float stoo
 }
 
 void tail(Skeleton &k, const Dino &d, const Frame &hips, float time, float stoop, float go) {
-    bool four = d.species == LONGNECK;
+    bool four = d.species == LONGNECK || d.species == TRIKE;
     float alive = 1 - d.dead, beat = d.phase * 2 * PI;
     // Schwanz schwingt nach, Knochen für Knochen später
     Frame a = hips;
@@ -196,10 +197,11 @@ void tail(Skeleton &k, const Dino &d, const Frame &hips, float time, float stoop
 }  // namespace
 
 void drawDino(const Dino &d, float time) {
-    bool raptor = d.species == RAPTOR, tyrant = d.species == TYRANT, four = d.species == LONGNECK;
-    float s = d.scale * (raptor ? 1 : tyrant ? 3.4f : 4.2f), wide = s * (raptor ? 2.2f : tyrant ? 2.6f : 2.4f);
-    if (!gfx::visible(d.pos + Vec{0, 0, s}, wide) || gfx::hidden(d.pos, wide, s * (four ? 2.8f : 1.9f))) return;
-    Skeleton k(raptor ? gfx::G_RAPTOR : tyrant ? gfx::G_TYRANT : gfx::G_LONGNECK, s);
+    const bool raptor = d.species == RAPTOR, tyrant = d.species == TYRANT, horned = d.species == TRIKE, four = d.species == LONGNECK || horned;
+    float s = d.scale * (raptor ? 1 : tyrant ? 3.4f : horned ? 1.65f : 4.2f), wide = s * (raptor ? 2.2f : tyrant ? 2.6f : 2.4f);
+    if (!gfx::visible(d.pos + Vec{0, 0, s}, wide) || gfx::hidden(d.pos, wide, s * (d.species == LONGNECK ? 2.8f : 1.9f))) return;
+    const gfx::Model model = raptor ? gfx::G_RAPTOR : tyrant ? gfx::G_TYRANT : horned ? gfx::G_HORSE : gfx::G_LONGNECK;
+    Skeleton k(model, s);
 
     float fall = d.dead * d.dead, c = cosf(d.yaw), si = sinf(d.yaw);
     float go = clamp(d.speed / (raptor ? 3.f : 1.f), 0, 1), beat = d.phase * 2 * PI;
@@ -232,7 +234,7 @@ void drawDino(const Dino &d, float time) {
     }
     ground(&d, d.pos, k, b.f, {-si, c, 0}, s * 1.15f, s * .42f);
     float far = length(d.pos - gfx::camera) / s;
-    gfx::skin(raptor ? M_RAPTOR : tyrant ? M_TYRANT : M_LONGNECK, raptor ? gfx::G_RAPTOR : tyrant ? gfx::G_TYRANT : gfx::G_LONGNECK,
+    gfx::skin(raptor ? M_RAPTOR : tyrant ? M_TYRANT : horned ? M_HORSE : M_LONGNECK, model,
               far < 3.6f * gfx::ease ? 0 : far < 11 * gfx::ease ? 1 : 2, k.pose, gfx::lightAt(d.pos), gfx::inFront(d.pos + Vec{0, 0, s}, wide));
 }
 
@@ -925,4 +927,116 @@ void drawRider(const Rider &r, float time) {
     m.cut = 2;
     m.look = uint8_t(r.phase * 4);
     drawSoldier(m, time, saddle);
+}
+
+// Das kleine Volk und seine Aufseher in Kapitel 7. Knochen wie beim Menschen,
+// die Kleinen haben dahinter noch drei für den Schwanz. `size`: der Kapitän ist größer.
+void drawImp(const last::Imp &m, float time, float size) {
+    const bool big = m.big, dead = m.health <= 0;
+    const float seed = m.look * 1.7f + m.side * 3, s = (big ? 1.f : 1.14f) * size, tall = big ? 2.4f * s : 1.1f * s;
+    if (!gfx::visible(m.pos + Vec{0, 0, tall * .5f}, tall) || gfx::hidden(m.pos, tall * .6f, tall)) return;
+    const gfx::Model model = big ? gfx::G_NORMAN : gfx::G_KNIGHT;
+    Skeleton k(model, s);
+    const float c = cosf(m.yaw), n = sinf(m.yaw), beat = m.phase * 2 * PI;
+    const float go = clamp(m.speed / (big ? 1.2f : .9f), 0, 1), run = clamp((m.speed - 2) / 2.4f, 0, 1);
+    const float down = dead ? smooth(clamp(m.fall * 2.6f, 0, 1)) : m.trip > 0 ? smooth(clamp(fminf(1.45f - m.trip, m.trip) * 5, 0, 1)) : 0;
+    const bool panic = !dead && (m.mode == last::Imp::PANIC || m.mode == last::Imp::FLEE), serve = m.mode == last::Imp::SERVE;
+    const float ready = m.ready * (1 - down), land = world.height(m.pos.x, m.pos.y), hop = m.lift > 0 && m.lift < .38f ? sinf(m.lift / .38f * PI) * .32f : 0;
+    const bool flying = m.pos.z > land + .3f;            // im Strahl nach oben
+    const float crouch = !dead && !panic && m.awake && !big && m.speed < .4f ? .5f * (1 - m.ready) : 0, tremble = serve || panic ? sinf(time * 31 + seed) * .012f : 0;
+    const Vec flatForward{c, n, 0};
+    Frame b{m.pos + Vec{0, 0, hop}, flatForward, {-n, c, 0}, {0, 0, 1}};
+    b = roll(b, sinf(beat) * (big ? .025f : .10f) * go + tremble);       // watschelt
+    if (flying) b = roll(bend(b, 0, .35f * sinf(time * 1.7f + seed)), .5f * sinf(time * 2.3f + seed * 2));
+    if (down > 0) {
+        const float side = dead ? m.side : -1;           // wer stolpert, fällt aufs Gesicht
+        b = bend(b, 0, side * down * 1.5f);
+        b.o = b.o - flatForward * (side * down * .25f * tall) + Vec{0, 0, (big ? .24f : .17f) * s * down};
+        b = roll(b, down * .3f * sinf(seed * 5));
+    }
+    const float leg0 = k.bind[THIGH].head.z * s, breath = sinf(time * (panic ? 9 : 2.4f) + seed);
+    Frame hips = b;
+    hips.o = b.at(Vec{k.bind[HIPS].head.x, 0, k.bind[HIPS].head.z} * s - Vec{0, 0, crouch * leg0 * .5f + (big ? .05f : .015f) - fabsf(sinf(beat)) * .10f * leg0 * go});
+    const float lean = down > 0 ? 0 : -(big ? .04f : .06f) - (big ? .16f : .24f) * run - crouch * .3f - (serve ? .10f : 0) + (m.flash > 0 ? .06f : 0);
+    const float turn = big ? -.40f * ready : -.18f * ready;
+    hips = bend(hips, turn * .4f + sinf(beat) * .12f * go, lean * .5f);
+    k.set(HIPS, hips);
+    Frame a = k.hang(hips, HIPS, SPINE, turn * .3f - sinf(beat) * .12f * go, lean * .3f + breath * .008f);
+    k.set(SPINE, a);
+    const Frame ribs = k.hang(a, SPINE, RIBS, turn * .3f - sinf(beat) * .10f * go, lean * .2f + breath * .012f);
+    k.set(RIBS, ribs);
+    // Die Kleinen schauen ruckartig umher und werfen beim Schnattern den Kopf
+    const float glance = floorf(time * 1.3f + seed), look = down > 0 ? .4f * sinf(seed * 7) * down : ready > .5f ? -turn * .8f : (big ? .35f * sinf(time * .6f + seed) : .55f * sinf(glance * 12.9f)) * (panic ? 1.3f : 1);
+    const float yell = !dead && !big ? fmaxf(sinf(time * 13 + seed * 3), 0) * (panic ? .22f : m.voice > 2.4f && m.awake ? .12f : .03f) : 0, nod = down > 0 ? .2f * down : -lean * .8f + yell;
+    a = k.hang(ribs, RIBS, THROAT, look * .4f, nod * .5f);
+    k.set(THROAT, a);
+    a = k.hang(a, THROAT, FACE, look * .6f, nod * .5f);
+    k.set(FACE, a);
+
+    const float cycle = big ? 1.9f : m.speed > 2.5f ? 1.15f : .8f, duty = big ? mix(.58f, .42f, run) : mix(.46f, .30f, run);
+    for (int q = 0; q < 2; ++q) {
+        const int l = THIGH + q * 3;
+        const float sgn = q ? -1.f : 1.f;
+        const Vec root = hips.at((k.bind[l].head - k.bind[HIPS].head) * s), rest = k.bind[l + 2].head * s;
+        if (down > 0 || flying) {                       // strampelt noch ein wenig
+            const float kick = flying || !dead ? sinf(time * 14 + q * PI) : sinf(time * 17 + q * 2) * clamp(1.2f - m.fall, 0, 1);
+            leg(k, l, root, b.at({rest.x + (.10f + .22f * kick) * leg0, rest.y * 1.3f, rest.z + .15f * leg0}), b.f, bend(b, sgn * .3f, -.4f));
+            continue;
+        }
+        float ph = m.phase + q * .5f;
+        ph -= floorf(ph);
+        const float sw = ph < duty ? 0 : (ph - duty) / (1 - duty), up = sinf(sw * PI) * go;
+        const float x = (ph < duty ? .5f - ph / duty : sw - .5f) * cycle * duty * go + (1 - go) * sgn * (big ? .16f * ready : .05f);
+        Vec foot = b.at({rest.x + x, rest.y, 0});
+        foot.z = world.height(foot.x, foot.y) + hop + rest.z + up * leg0 * mix(.22f, .42f, run);
+        const float toe = ph < duty ? clamp(ph / duty - .6f, 0, 1) * go : (1 - sw * 1.3f) * .7f * go;
+        leg(k, l, root, foot, b.f, bend(b, sgn * .2f * (1 - go), -toe));
+    }
+
+    const float far = length(m.pos - gfx::camera), light = gfx::lightAt(m.pos);
+    const Vec shoulder[2] = {ribs.at((k.bind[LEFT].head - k.bind[RIBS].head) * s), ribs.at((k.bind[RIGHT].head - k.bind[RIBS].head) * s)};
+    const float palm_ = k.bind[LEFT + 2].length * s * .55f;
+    auto reach = [&](int q, Vec at, Vec dir, Vec up, Vec elbow) { dir = unit(dir); armTo(k, q ? RIGHT : LEFT, shoulder[q], at - dir * palm_, dir, up, elbow); };
+    if (m.armed && !panic && down <= 0 && !flying) {
+        const float lower = 1 - ready;
+        const Vec f = unit(mix(b.f * .7f + b.l * .55f - b.u * .45f, flatForward + b.u * .02f, ready)), l = unit(cross({0, 0, 1}, f)), u = cross(f, l);
+        const float kick = m.flash * (big ? .9f : .6f);
+        const Vec o = ribs.at((big ? Vec{.46f, -.16f, .02f} : Vec{.30f, -.06f, -.10f}) * s) - f * kick - Vec{0, 0, lower * (big ? .16f : .05f)};
+        if (big) {
+            reach(1, o - u * .04f - f * .02f, f + u * .25f, l * -1, b.l * -1 - b.u * .7f);
+            reach(0, o + f * .24f - u * .05f, f + l * -.35f, l, b.l * .7f - b.u);
+            if (far < 40) gfx::piece(far < 5 ? gfx::P_PLASMA : gfx::P_PLASMA_FAR, o, f * 1.35f, l * 1.5f, u * 1.35f, light);
+        } else {
+            reach(1, o + u * .05f - f * .06f, f + u * .2f, l * -1, b.l * -1 - b.u * .5f);
+            reach(0, o + f * .13f + u * .05f, f - l * .3f, l, b.l * .8f - b.u * .6f);
+            if (far < 30) gfx::prop(far < 4 ? gfx::P_AK : gfx::P_AK_FAR, o, f, u, light);
+        }
+        if (m.flash > 0) gfx::glow(o + f * (big ? .75f : .30f) + u * .1f, big ? .85f : .5f, big ? 0xffe060ff : 0xff70ffa0);
+    } else for (int q = 0; q < 2; ++q) {
+        const float sgn = q ? -1.f : 1.f, wave = sinf(time * 15 + q * 2.1f + seed), swing = sinf(beat + (q ? 0 : PI)) * go;
+        const float w = big ? .34f : .30f, arm = (k.bind[LEFT].length + k.bind[LEFT + 1].length) * s;
+        if (down > 0) reach(q, shoulder[q] + b.l * (sgn * arm * .9f) + b.u * (arm * .5f) + Vec{0, 0, dead ? 0 : .05f * wave}, b.l * sgn + b.u * .4f, b.f, b.f * -1);
+        else if (serve) {                                // drückt zitternd Knöpfe
+            const float tap = fmaxf(sinf(time * 4.1f + q * 2.6f), 0);
+            reach(q, b.at({.46f, sgn * (.16f + .08f * sinf(time * 1.7f + q)), .56f + .09f * tap}), b.f - b.u * .3f, b.u, b.l * sgn - b.u * .4f);
+        } else if (panic || flying) reach(q, shoulder[q] + b.u * (arm * (.85f + .1f * wave)) + b.l * (sgn * w * (.5f + .3f * wave)) + b.f * .06f, b.u + b.l * (sgn * .4f * wave), b.f * -1, b.l * sgn);
+        else reach(q, shoulder[q] - b.u * (arm * .85f) + b.f * (.05f + .16f * swing) * s + b.l * (sgn * .10f * s), b.f * (.4f + .3f * swing) - b.u, b.l * sgn, b.l * (sgn * .5f) - b.f);
+    }
+    if (dead && m.armed && far < 18) {                   // die Waffe liegt daneben
+        Vec p = m.pos + b.l * (.7f * tall);
+        p.z = world.height(p.x, p.y) + .05f;
+        gfx::prop(big ? gfx::P_PLASMA_FAR : gfx::P_AK_FAR, p, unit(flatForward + Vec{-n, c, 0} * .7f), Vec{n, -c, .2f}, light);
+    }
+
+    int from = HIPS;
+    a = down > 0 ? bend(hips, 0, (dead ? m.side : -1) * down * -1.45f) : hips;      // wer liegt, dem liegt auch der Schwanz
+    for (int q = 17; q < k.n; ++q) {                     // Schwanz: hält das Gleichgewicht, peitscht in der Angst
+        a = k.hang(a, from, q, sinf(time * (panic ? 9 : 2.2f) + beat * go - (q - 17) * .8f + seed) * (panic ? .30f : .16f) * (1 - (dead ? down : 0)), (q == 17 ? -lean * .6f - .12f * crouch : .04f) + (down > 0 ? 0 : .03f * breath));
+        from = q;
+        k.set(q, a);
+    }
+    if (!flying) ground(&m, m.pos, k, flatForward, {-n, c, 0}, big ? .7f * s : .5f * s, big ? .5f * s : .30f * s, down * m.side * -.4f * tall, dead && m.fall > 1.4f);
+    const float near = far / size;
+    const int level = big ? near < 2.6f * gfx::ease ? 0 : near < 8 * gfx::ease ? 1 : near < 19 * gfx::ease ? 2 : 3 : near < 1.7f * gfx::ease ? 0 : near < 5 * gfx::ease ? 1 : near < 12 * gfx::ease ? 2 : 3;
+    gfx::skin(big ? M_NORMAN : M_KNIGHT, model, level, k.pose, light, gfx::inFront(m.pos + Vec{0, 0, tall * .5f}, tall));
 }

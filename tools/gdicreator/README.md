@@ -15,8 +15,11 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
+| [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
+| [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
+| [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -234,6 +237,34 @@ python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 
 After changes: `make -C redline creator`.
 
+### Sodium Nights
+
+A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
+with parts and tuning, and two players on one screen. If you have the PC demo of Need for Speed Underground, give the creator its folder:
+unpacked, the `.exe` as it was distributed, a .zip or the parts `.001`, `.002` … Then its city, cars, parts, vinyls, rims, traffic, sounds
+and song come along; that takes one to two minutes. The creator downloads nothing for this game, and nothing in the demo is run. Keep such a
+disc to yourself. The import was tested with one demo, the disc in Flycast only. More: [sodium/README.md](../../sodium/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER_WITH_THE_DEMO --sodium OUTPUT --gdi
+```
+
+After changes: `make -C sodium creator`.
+
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 with 36 tracks and 13 cars, for one to four players on one screen and up to eight cars
+in all. It needs no data and is finished in a second. Only tracks and cars under the Free Art License are included; the list
+of their authors is on the disc ([CREDITS.md](../../torcs/CREDITS.md)). Tested in Flycast only.
+More: [torcs/README.md](../../torcs/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs OUTPUT --gdi
+```
+
+After changes: `make -C torcs creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
@@ -247,6 +278,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit OUTPUT --gdi
 ```
 
 After changes: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
+### Stunt Rally
+
+The free rally game by CryHam and others: 18 tracks, 13 vehicles, five cups, with the driving physics of the original. Nothing to
+convert, finished in seconds. All authors are in `CREDITS.TXT` on the disc. Tested in Flycast only.
+More: [stuntrally/README.md](../../stuntrally/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally OUTPUT --gdi
+```
+
+After changes: `make -C stuntrally creator`.
 
 ### Command & Conquer: Renegade
 
@@ -264,6 +307,35 @@ python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
 ```
 
 After changes to the program: `make -C renegade creator`.
+
+### Racer
+
+The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
+[racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
+all cars in `data/cars` and tracks in `data/tracks` come along. Only the car and track of the download were tested, in Flycast,
+not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+[racer/README.md](../../racer/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer OUTPUT --gdi
+```
+
+After changes to the program: `make -C racer creator`.
+
+### Speed Dreams
+
+The free racing simulator with its original physics, opponents and tracks: nine sports cars, 14 tracks, up to seven
+opponents, and one to four players on one screen. The creator shows the licence, downloads two source archives (950 MB) from
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 4 GB of
+space while it works; converting takes about a minute. With the first archive alone (`…-src-base-…`), unpacked in your own folder,
+there is one track. Tested in Flycast only, not on a real console. Controls and state:
+[speeddreams/README.md](../../speeddreams/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams OUTPUT --gdi
+```
+
+After changes to the program: `make -C speeddreams creator`.
 
 ### Web browser
 
@@ -336,8 +408,11 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
+| [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
+| [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
+| [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
@@ -561,6 +636,35 @@ python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 
 Nach Änderungen: `make -C redline creator`.
 
+### Sodium Nights
+
+Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht mit Rundkurs und Drag-Strecke, drei Autos, zwölf Nächte Karriere, eine Garage
+mit Teilen und Tuning, dazu zwei Spieler auf einem Bildschirm. Hast du die PC-Demo von Need for Speed Underground, gib dem Creator ihren Ordner:
+entpackt, die `.exe`, wie sie verteilt wurde, eine ZIP oder die Teile `.001`, `.002` … Dann kommen Stadt, Autos, Anbauteile, Folien, Felgen,
+Verkehr, Klänge und Musik daraus mit; das dauert ein bis zwei Minuten. Der Creator lädt für dieses Spiel nichts herunter, und aus der Demo wird
+nichts gestartet. Behalte so eine Disc für dich. Der Import ist mit einer Demo getestet, die Disc nur in Flycast. Mehr:
+[sodium/README.md](../../sodium/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER_MIT_DEMO --sodium ZIEL --gdi
+```
+
+Nach Änderungen: `make -C sodium creator`.
+
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 mit 36 Strecken und 13 Autos, für einen bis vier Spieler auf einem Bildschirm und
+höchstens acht Autos. Es braucht keine Daten und ist in einer Sekunde fertig. Enthalten sind nur Strecken und Autos unter der
+Free Art License; die Liste der Urheber liegt auf der Disc ([CREDITS.md](../../torcs/CREDITS.md)). Nur in Flycast getestet.
+Mehr: [torcs/README.md](../../torcs/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs ZIEL --gdi
+```
+
+Nach Änderungen: `make -C torcs creator`.
+
 ### Dullsville Drift und SPALTZEIT
 
 Zwei Spiele aus diesem Projekt, ein Rennspiel und ein Shooter. Sie brauchen keine Daten und sind in einer Sekunde
@@ -574,6 +678,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
+### Stunt Rally
+
+Das freie Rallyespiel von CryHam und anderen: 18 Strecken, 13 Fahrzeuge, fünf Pokale, mit der Fahrphysik des Originals. Nichts
+umzuwandeln, in Sekunden fertig. Alle Urheber stehen in `CREDITS.TXT` auf der Disc. Nur in Flycast getestet.
+Mehr: [stuntrally/README.md](../../stuntrally/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally ZIEL --gdi
+```
+
+Nach Änderungen: `make -C stuntrally creator`.
 
 ### Command & Conquer: Renegade
 
@@ -590,6 +706,35 @@ python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
 ```
 
 Nach Änderungen am Programm: `make -C renegade creator`.
+
+### Racer
+
+Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
+Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
+Autos in `data/cars` und Strecken in `data/tracks` mit. Getestet sind nur Auto und Strecke aus dem Download, in Flycast,
+nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
+Steuerung und Stand: [racer/README.md](../../racer/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C racer creator`.
+
+### Speed Dreams
+
+Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 14 Strecken, bis zu sieben
+Gegner und ein bis vier Spieler an einem Bildschirm. Der Creator zeigt die Lizenz, lädt danach zwei Quelltext-Archive (950 MB) von
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 4 GB Platz, das
+Umwandeln dauert etwa eine Minute. Mit dem ersten Archiv allein (`…-src-base-…`), ausgepackt in deinem eigenen Ordner, gibt es
+eine Strecke. Getestet nur in Flycast, nicht auf einer echten Konsole. Steuerung und Stand:
+[speeddreams/README.md](../../speeddreams/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C speeddreams creator`.
 
 ### Webbrowser
 
