@@ -76,7 +76,7 @@ und der `acura-nsx-sz`: Ihre Daten stehen nicht oder nicht ganz unter einer frei
 ```sh
 source $KOS_BASE/environ.sh
 make -C torcs                                          # build/torcs/dc/torcs.elf
-make -C torcs data TORCS=/pfad/zu/torcs-1.3.7          # Strecken, Autos und Töne umwandeln, etwa zehn Minuten
+make -C torcs data TORCS=/pfad/zu/torcs-1.3.7          # Strecken, Autos und Töne umwandeln, ein bis zwei Minuten (braucht g++)
 make -C torcs creator                                  # Programm und Daten für den Creator
 make -C torcs disc                                     # build/torcs/disc mit torcs.cdi und gdi/disc.gdi
 ```

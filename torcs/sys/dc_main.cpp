@@ -784,6 +784,7 @@ static void menu_scenery(int on) {
     if (on && !title.mem) load_picture(&title, "TITLE.BIN");
 }
 static void start_race(void) {
+    rd_quality = .4f;                                      /* opens up within a second or two where there is time for it */
     dirty = 1;
     autosave();
     while (saving) thd_sleep(10);
@@ -996,12 +997,12 @@ static void *game(void *) {
         sim += u - t; busy += e - d;
         if (state == S_RACE) {
             const float ms = ((u - t) + (e - d)) / 1000.0f, goal = nviews == 1 ? 15.5f : nviews == 2 ? 24 : 31;
-            rd_quality = clampf(rd_quality + (ms > goal ? -.02f : ms < goal * .85f ? .006f : 0), .4f, 1);
+            rd_quality = clampf(rd_quality + (ms > goal || stat_tris > 35000 ? -.02f : ms < goal * .85f ? .006f : 0), nviews == 1 ? .35f : nviews == 2 ? .2f : .05f, 1);
         }
         if (stat_tris > most) most = stat_tris;
         if ((was != S_RACE || dt == .1f) && state == S_RACE) { mark = e; frames = most = 0; busy = sim = 0; }        /* not what loading took */
         if (++frames == 240) {
-            if (state >= S_RACE) printf("TC fps %.1f sim %.1f ms draw %.1f ms corners %d held %d step %.1f quality %.2f\n", 240e6 / (double)(e - mark), sim / 240e3, busy / 240e3, most, stat_corners, tc_step * 1000, (double)rd_quality);
+            if (state >= S_RACE) printf("TC fps %.1f sim %.1f ms draw %.1f ms corners %d held %d soft %d cars %d step %.1f quality %.2f\n", 240e6 / (double)(e - mark), sim / 240e3, busy / 240e3, most, stat_corners, stat_soft, stat_cars, tc_step * 1000, (double)rd_quality);
             mark = e; frames = most = 0; busy = sim = 0;
         }
     }

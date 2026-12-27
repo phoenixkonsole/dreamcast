@@ -47,6 +47,17 @@ int main(int n, char **a) {
     double t = now();
     int r = tc_race_start();
     printf("start %d in %.2f s, %zu KB\n", r, now() - t, (mallinfo2().uordblks + mallinfo2().hblkhd) / 1024);
+    if (getenv("TORCS_LINE")) {                             /* the middle of the road every 20 m, for tools/views.py */
+        const tTrackSeg *g = ReInfo->track->seg->next;
+        for (float at = 0; at < ReInfo->track->length; at += 20) {
+            while (g->lgfromstart + g->length < at) g = g->next;
+            tTrkLocPos q; memset(&q, 0, sizeof q);
+            q.seg = (tTrackSeg *)g; q.toStart = (at - g->lgfromstart) / (g->type == TR_STR ? 1 : g->radius); q.toRight = g->width / 2;
+            float x, y; RtTrackLocal2Global(&q, &x, &y, TR_TORIGHT);
+            printf("LINE %.2f %.2f %.2f %.4f\n", x, y, RtTrackHeightL(&q), RtTrackSideTgAngleL(&q));
+        }
+        return 0;
+    }
     if (r) return 1;
     tSituation *s = ReInfo->s; int secs = atoi(a[4]);
     t = now();
