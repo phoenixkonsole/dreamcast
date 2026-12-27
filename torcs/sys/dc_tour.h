@@ -31,6 +31,11 @@ static void tour(float dt) {
     if (begun && t < stay && !(TC_TOUR == 4 && state == S_RESULT && idle > 6)) return;
     if (!begun && t < 2) return;
     t = 0;
+    if (begun && ReInfo) {
+        printf("TC cars after %.1f s:", ReInfo->s->currentTime);
+        for (int i = 0; i < ReInfo->s->_ncars; i++) { const tCarElt *c = ReInfo->s->cars[i]; printf(" %s %d m%s,", c->_name, (int)c->_distRaced, c->_state & RM_CAR_STATE_NO_SIMU ? " out" : c->_distRaced != c->_distRaced ? " NAN" : ""); }
+        printf("\n");
+    }
     if (begun) race_end();
     begun = 1;
     if (at + 1 == TC_FROM + TC_STOPS) { printf("TC tour done\n"); at = TC_FROM - 1; }

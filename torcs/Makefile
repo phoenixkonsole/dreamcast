@@ -64,6 +64,8 @@ dc_US    := _
 dc_OPT   ?= -O2 -fno-math-errno -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -ffunction-sections -fdata-sections
 # GCC 15 stops with an internal error at some sines when it may use fsca; inferno multiplies vectors of double by constants
 $(addprefix $(OUT)/dc/,$(addsuffix .o,libs/robottools/rttrack modules/simu/simuv2/simu modules/simu/simuv2/wheel)): dc_OPT += -fno-unsafe-math-optimizations
+# a*a - b*b as one fmac can end just below zero, and its root is not a number: the drivers would stop
+$(OUT)/dc/drivers/% $(OUT)/dc/libs/% $(OUT)/dc/modules/%: dc_OPT += -ffp-contract=off
 dc_SYS   := dc_main dc_render dc_sound dc_files
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
