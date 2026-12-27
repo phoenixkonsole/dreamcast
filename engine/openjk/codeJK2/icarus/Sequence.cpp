@@ -616,7 +616,11 @@ int CSequence::Load( void )
 
 			case TK_VECTOR:
 			case TK_VECTOR_START:
-				block->Write( TK_VECTOR, *(vec3_t *) bData );
+				{
+					vec3_t v = { 0, 0, 0 };		// a vector of a script begins with 4 bytes, the numbers follow
+					memcpy( v, bData, bSize < (int)sizeof( v ) ? bSize : (int)sizeof( v ) );
+					block->Write( TK_VECTOR, v );
+				}
 				break;
 
 			case ID_TAG:

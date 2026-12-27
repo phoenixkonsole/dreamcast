@@ -672,7 +672,8 @@ qboolean CM_DeleteCachedMap(qboolean bGuaranteedOkToDelete)
 
 #ifdef JK_PORT
 /* A level never has to be in memory as a whole: see BSP_SPLIT in qfiles.h. */
-static struct { void *data[4]; int count; } parts;
+static struct { void *data[4]; int count, scratch; } parts;
+void *JK_GetScratch( int *size );		// jediknight/sys/jk_save.cpp: what the renderer does not need while loading
 static void CM_PartName( char *part, int size, const char *name, int num ) {
 	COM_StripExtension( name, part, size - 3 );
 	sprintf( part + strlen( part ), "/%02i", num );		// not va(), the name may be from there
@@ -683,8 +684,25 @@ lump_t *CM_Part( const char *name, dheader_t *header, int num ) {
 	l->fileofs = 0;
 	if ( l->filelen ) {
 		void *data;
+		int size, length;
+		byte *scratch = (byte *)JK_GetScratch( &size );
 		CM_PartName( part, sizeof( part ), name, num );
-		if ( FS_ReadFile( part, &data ) != l->filelen ) {
+		if ( scratch && parts.scratch + l->filelen + 32 <= size ) {
+			fileHandle_t f;
+			data = scratch + parts.scratch;
+			length = FS_FOpenFileRead( part, &f, qfalse );
+			if ( length == l->filelen ) {
+				FS_Read( data, length, f );
+				( (byte *)data )[length] = 0;
+				parts.scratch += ( length + 32 ) & ~31;
+			}
+			if ( f ) {
+				FS_FCloseFile( f );
+			}
+		} else {
+			length = FS_ReadFile( part, &data );
+		}
+		if ( length != l->filelen ) {
 			Com_Error( ERR_DROP, "%s: missing or of the wrong size", part );
 		}
 		parts.data[parts.count++] = data;
@@ -693,9 +711,15 @@ lump_t *CM_Part( const char *name, dheader_t *header, int num ) {
 	return l;
 }
 void CM_PartsDone( void ) {
+	int size;
+	byte *scratch = (byte *)JK_GetScratch( &size );
 	while ( parts.count ) {
-		FS_FreeFile( parts.data[--parts.count] );
+		byte *data = (byte *)parts.data[--parts.count];
+		if ( !scratch || data < scratch || data >= scratch + size ) {
+			FS_FreeFile( data );
+		}
 	}
+	parts.scratch = 0;
 }
 /* what the renderer uses as well */
 packedVerts_t *CM_Verts( void ) { return cmVerts; }
@@ -861,7 +885,7 @@ static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *check
 
 #ifdef JK_PORT
 		cmod_base = NULL;
-		parts.count = 0;
+		parts.count = parts.scratch = 0;
 		CMod_LoadShaders( LUMP( LUMP_SHADERS ), cm );
 		CM_PartsDone();
 		CMod_LoadLeafs( LUMP( LUMP_LEAFS ), cm );

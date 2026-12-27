@@ -530,6 +530,9 @@ void SCR_UnprecacheScreenshot()
 
 void SCR_PrecacheScreenshot()
 {
+#ifdef JK_PORT	// saved games have no picture
+	return;
+#endif
 	// No screenshots unless connected to single player local server...
 	//
 //	char *psInfo = cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SERVERINFO ];

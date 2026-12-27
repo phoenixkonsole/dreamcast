@@ -40,6 +40,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "qcommon/ojk_saved_game.h"
 #include "qcommon/ojk_saved_game_helper.h"
+#ifdef JK_PORT	// jk_save.cpp tells it, not the console in the middle of the picture
+#define Com_Printf Com_DPrintf
+#endif
 
 
 static char	saveGameComment[iSG_COMMENT_SIZE];
@@ -183,10 +186,6 @@ qboolean SV_TryLoadTransition( const char *mapname )
 qboolean gbAlreadyDoingLoad = qfalse;
 void SV_LoadGame_f(void)
 {
-#ifdef JK_PORT	/* no saved games on the Dreamcast: a level begins again */
-	Cbuf_AddText( "jk_start\n" );
-	return;
-#endif
 	if (gbAlreadyDoingLoad)
 	{
 		Com_DPrintf ("( Already loading, ignoring extra 'load' commands... )\n");
@@ -208,6 +207,18 @@ void SV_LoadGame_f(void)
 	}
 
 	const char *psFilename = Cmd_Argv(1);
+#ifdef JK_PORT
+	if (!Q_stricmp(psFilename, "*respawn"))
+	{
+		extern const char *JK_SaveLast( void );
+		psFilename = JK_SaveLast();
+		if (!psFilename)
+		{
+			Cbuf_AddText( "jk_start\n" );
+			return;
+		}
+	}
+#endif
 	if (strstr (psFilename, "..") || strstr (psFilename, "/") || strstr (psFilename, "\\") )
 	{
 		Com_Printf (S_COLOR_RED "Bad loadgame name.\n");
@@ -293,9 +304,6 @@ qboolean SG_GameAllowedToSaveHere(qboolean inCamera);
 //	save game will be in charge of creating a new directory
 void SV_SaveGame_f(void)
 {
-#ifdef JK_PORT	// a memory card is too small
-	return;
-#endif
 	// check server is running
 	//
 	if ( !com_sv_running->integer )
@@ -359,6 +367,13 @@ void SV_SaveGame_f(void)
 		return;
 	}
 
+#ifdef JK_PORT
+	if (!SG_GameAllowedToSaveHere(qfalse) && Q_stricmp(filename, "auto"))
+	{
+		extern void JK_SaveNotNow( void );
+		JK_SaveNotNow();
+	}
+#endif
 	if (!SG_GameAllowedToSaveHere(qfalse))	//full check
 		return;	// this prevents people saving via quick-save now during cinematics.
 
@@ -815,7 +830,7 @@ int SG_GetSaveGameComment(
 		}
 	}
 
-#ifdef JK2_MODE
+#if defined(JK2_MODE) && !defined(JK_PORT)	// no picture: room on the memory card
 	// Read screenshot
 	//
 
@@ -991,6 +1006,9 @@ qboolean SG_GetSaveImage(
 	const char* base_name,
 	void* image_ptr)
 {
+#ifdef JK_PORT
+	return qfalse;
+#endif
 	if (!base_name)
 	{
 		return qfalse;
@@ -1158,7 +1176,8 @@ qboolean SG_GameAllowedToSaveHere(qboolean inCamera)
 qboolean SG_WriteSavegame(const char *psPathlessBaseName, qboolean qbAutosave)
 {
 #ifdef JK_PORT
-	return qfalse;
+	if (qbAutosave)
+		return qfalse;	// the start of a level: "jk_start" does the same
 #endif
 	if (!qbAutosave && !SG_GameAllowedToSaveHere(qfalse))	//full check
 		return qfalse;	// this prevents people saving via quick-save now during cinematics
@@ -1198,7 +1217,7 @@ qboolean SG_WriteSavegame(const char *psPathlessBaseName, qboolean qbAutosave)
 	Q_strncpyz( sMapCmd,psMapName, sizeof(sMapCmd));	// need as array rather than ptr because const strlen needed for MPCM chunk
 
 	SG_WriteComment(qbAutosave, sMapCmd);
-#ifdef JK2_MODE
+#if defined(JK2_MODE) && !defined(JK_PORT)	// no picture: room on the memory card
 	SG_WriteScreenshot(qbAutosave, sMapCmd);
 #endif
 
@@ -1315,7 +1334,7 @@ qboolean SG_ReadSavegame(
 	sgh.read_chunk(
 		INT_ID('C', 'M', 'T', 'M'));
 
-#ifdef JK2_MODE
+#if defined(JK2_MODE) && !defined(JK_PORT)	// no picture: room on the memory card
 	::SG_ReadScreenshot(
 		true,
 		nullptr);
