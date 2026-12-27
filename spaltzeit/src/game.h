@@ -4,6 +4,7 @@
 #include "city.h"
 #include "ice.h"
 #include "impact.h"
+#include "neon.h"
 #include "night.h"
 #include "shore.h"
 #include "story.h"
@@ -136,7 +137,7 @@ struct Player {
     float stab = 0;                     // Stoß mit dem Bajonett, von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, YAP, SHRIEK, GROWL, ZAP, PLASMASHOT, KLAXON, GATEHUM, HUM, FALLIN, THUNDER, RUMBLE, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, YAP, SHRIEK, GROWL, ZAP, PLASMASHOT, KLAXON, GATEHUM, HUM, FALLIN, THUNDER, RUMBLE, RAILSHOT, LASER, SERVO, BEAMSHOT, SCRAP, CHIME, CHARGE8, GROAN, HOVER, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -145,8 +146,8 @@ struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 extern void (*fetch)(int chapter);
 
 struct Game {
-    static constexpr int CHAPTERS = 7, DINOS = 16, PUFFS = 80, CRUMBS = 32;
-    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, DOOMSDAY, ACTS } act = BAY;
+    static constexpr int CHAPTERS = 8, DINOS = 16, PUFFS = 80, CRUMBS = 32;
+    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, DOOMSDAY, NEON, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
     enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE } row = CHAPTER;     // Zeile auf dem Titelbild
     Mark saved;                         // Spielstand von der Memory Card
@@ -183,7 +184,7 @@ struct Game {
     Vec tear;                           // Spalt am Nachthimmel
     float tearSize = 0;
     int fires = 0, nextBlast = 0, nextTracer = 0, wave = 0, camp = 0, saidLines = 0, shots = 0, foesDown = 0, mateHits = 0;
-    bool riding() const { return stage >= night::FLY && stage <= night::FALL; }
+    bool riding() const { return (stage >= night::FLY && stage <= night::FALL) || era == neon::RIDE; }
     bool prologue() const { return act == NIGHT || stage == night::FALL; }
     // Kapitel 2, siehe valley.cpp
     static constexpr int SHAFTS = 48, HIGH = FOES - 1;     // HIGH: Platz des Hohepriesters
@@ -251,6 +252,19 @@ struct Game {
     int nextBolt = 0, nextRock = 0, leg = 0, gates = 0, frameless = 0;      // gates: offene Sperren im Schiff
     float doom = 0;                     // Sekunden bis das Schiff abhebt
     bool aboard = false;
+    // Kapitel 8, siehe neon.cpp
+    static constexpr int8_t RANKS = -5, TOWERING = -6;       // Ziele in Soldier::mark: Kolonne, Läufer
+    neon::Stage era = neon::NONE;
+    neon::Walker walker[neon::PEDS];     // gehört zu extra[0..PEDS), dahinter marschiert die Kolonne
+    neon::Strider strider[neon::STRIDERS];
+    neon::Drone drone[neon::DRONES];
+    neon::Missile missile[neon::MISSILES];
+    float relay[neon::RELAYS] = {};
+    float crimson = 0, outage = 0, wakeAt = 0;      // 1: VESTA hat die Stadt übernommen; 1: alle Lichter aus
+    short aimAt[FOES + 1] = {};
+    int nextMissile = 0;
+    int stepsAway(Vec p) const;         // Zellen bis zum Spieler
+    bool walkable(Vec p) const;
     int rabble(int group) const;        // wie viele dieser Gruppe stehen noch
     bool sight(Vec a, Vec b) const;                 // freier Weg auf gleicher Höhe?
     Vec route() const;                              // nächster Punkt auf dem Weg zum Ziel, durch die Gassen
@@ -280,6 +294,7 @@ struct Game {
     void beginWar(war::Stage s);        // Kapitel 5 ab einem Abschnitt
     void beginShore(shore::Stage s);    // Kapitel 6 ab einem Abschnitt
     void beginLast(last::Stage s);      // Kapitel 7 ab einem Abschnitt
+    void beginNeon(neon::Stage s);      // Kapitel 8 ab einem Abschnitt
     void beginStorm();                  // ab dem Bajonettangriff auf die Brücke
     Vec onRoad(float s, float side) const;
     bool exposed(Vec from) const;       // trifft eine Kugel von dort den Spieler?
@@ -405,6 +420,24 @@ private:
     void embers(float dt);
     void beasts(float dt);
     void comrade7(const Input &in, float dt);
+    // neon.cpp
+    void enterNeon(neon::Stage s);
+    void stepNeon(const Input &in, float dt);
+    int machine(Vec at, bool fight);
+    bool stroll(int k, bool first);
+    void sparks(Vec at, int count);
+    void scrap(Soldier &f, bool mine);
+    void volley8(Vec o, Vec dir);
+    void trooper8(Soldier &f, int self, float dt);
+    void townsfolk(float dt);
+    void horde8(float dt);
+    void striders(float dt);
+    void drones8(float dt);
+    void swarm(int count);
+    void comrade8(const Input &in, float dt);
+    void ride8(const Input &in, float dt);
+    void pathfind();                    // city.cpp: Wegfelder nachführen
+    void plotFields();
     // war.cpp
     void enterWar(war::Stage s);
     void stepWar(const Input &in, float dt);

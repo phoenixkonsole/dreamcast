@@ -79,7 +79,8 @@ void load(int chapter) {
     size_t size;
     for (int act = 0; ok && act < Game::ACTS; ++act)
         if (const uint8_t *data = asset(file[act], size)) ok = maps[act].load(data, size);
-    if (const uint8_t *data = ok ? asset("city.dat", size) : nullptr) ok = city::plan.load(data, size);
+    if (const uint8_t *data = ok ? asset("city.dat", size) : nullptr) ok = city::plans[0].load(data, size);
+    if (const uint8_t *data = ok ? asset("neon.dat", size) : nullptr) ok = city::plans[1].load(data, size);
     if (!ok) for (;;) gfx::loading("Die Disc lässt sich nicht lesen.\nBitte neu starten.", 0);
     gfx::chapter();
     const struct mallinfo mem = mallinfo();
