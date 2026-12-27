@@ -19,11 +19,13 @@ enum { A_SHORE, A_JUNGLE, A_MOTOR, NLOOP }; static int chan[NLOOP] = { -1, -1, -
 static void change(int ch, int vol, int freq) {
     AICA_CMDSTR_CHANNEL(tmp, cmd, c); cmd->cmd = AICA_CMD_CHAN; cmd->timestamp = 0; cmd->size = AICA_CMDSTR_CHANNEL_SIZE; cmd->cmd_id = (uint32_t)ch; c->cmd = AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_VOL | (freq ? AICA_CH_UPDATE_SET_FREQ : 0); c->vol = (uint32_t)vol; c->freq = (uint32_t)freq; snd_sh4_to_aica(tmp, cmd->size);
 }
+static float busy;
 static void loop_begin(int k, int kind) { if (chan[k] >= 0 || kind >= nkind || !kinds[kind][1]) return; const int i = kinds[kind][0]; chan[k] = snd_sfx_chn_alloc(); if (chan[k] < 0) return; sfx_play_data_t p = { .chn = chan[k], .idx = hnd[i], .vol = 1, .pan = 128, .loop = 1, .freq = rec[i].rate }; snd_sfx_play_ex(&p); vol_[k] = 0; }
 static void loop_end(int k) { if (chan[k] < 0) return; snd_sfx_stop(chan[k]); snd_sfx_chn_free(chan[k]); chan[k] = -1; }
 static void loop_set(int k, float v, int freq) { if (chan[k] < 0) return; const int n = (int)(clampf(v, 0, 1) * 200); if (n == vol_[k] && !freq) return; vol_[k] = n; change(chan[k], n, freq); }
 static void one(int kind, float loud, int pan, float pitch) {
-    if (kind < 0 || kind >= nkind || !kinds[kind][1] || loud < .02f) return; const int i = kinds[kind][0] + rand() % kinds[kind][1]; sfx_play_data_t p = { .chn = -1, .idx = hnd[i], .vol = (int)(clampf(loud, 0, 1) * rec[i].loud), .pan = pan, .loop = 0, .freq = (int)((float)rec[i].rate * pitch * (.97f + (float)(rand() & 63) * .001f)) }; if (hnd[i] != SFXHND_INVALID) snd_sfx_play_ex(&p);
+    if (kind < 0 || kind >= nkind || !kinds[kind][1] || loud < .02f) return; loud = fminf(loud, 1); const float room = loud * .55f / fsqrt(1 + busy * .9f); busy += loud;       /* many at once: each of them lower, or the sum is cut off */
+    const int i = kinds[kind][0] + rand() % kinds[kind][1]; sfx_play_data_t p = { .chn = -1, .idx = hnd[i], .vol = (int)(room * rec[i].loud), .pan = pan, .loop = 0, .freq = (int)((float)rec[i].rate * pitch * (.97f + (float)(rand() & 63) * .001f)) }; if (hnd[i] != SFXHND_INVALID) snd_sfx_play_ex(&p);
 }
 static void around(float dt) {                           /* sea and jungle, birds, the motor */
     if (chan[A_SHORE] < 0) { loop_begin(A_SHORE, H_SHORE); loop_begin(A_JUNGLE, H_JUNGLE); }
@@ -83,7 +85,7 @@ static void music_frame(float dt, int talking) {
     else if (th != theme_ || (th && d.mood != mood_)) { const int now = find_mood(th, d.mood); theme_ = th; mood_ = d.mood; next_piece = 0; next_mood = now; going = 1; d.tune_end = 0; } else if (d.tune_end) { if (d.tune_end == 1 && !th) { next_piece = 0; next_mood = -1; going = 1; } d.tune_end = 0; }
     if (going) { fade -= dt * (next_piece || next_mood < 0 ? .7f : .9f); if (fade <= 0 || !playing) { stop_line(); ask_for(next_mood, next_piece); going = 0; fade = 0; } } else fade = fminf(1, fade + dt * 1.5f);
     if (!going && !playing && served == order && (written - eaten >= ENOUGH || (dry && written != eaten))) { playing = 3; snd_stream_start_adpcm(line, 32000, 1); level = -1; }
-    if (playing) { snd_stream_poll(line); if (!playing) snd_stream_stop(line); else { const float v = fade * d.mvol * loudness * (talking ? .55f : 1) * .62f; if (fabsf(v - level) > .012f) { level = v; snd_stream_volume(line, (int)(clampf(v, 0, 1) * 255)); } } }
+    if (playing) { snd_stream_poll(line); if (!playing) snd_stream_stop(line); else { const float v = fade * d.mvol * loudness * (talking ? .55f : 1) * .48f; if (fabsf(v - level) > .012f) { level = v; snd_stream_volume(line, (int)(clampf(v, 0, 1) * 255)); } } }
 }
 static void music_begin(void) {
     disc = fs_open("/cd/DMUSIC.BIN", O_RDONLY); if (disc == FILEHND_INVALID) return; uint32_t h[4]; if (fs_read(disc, h, 16) != 16 || memcmp(h, "DMU1", 4) || h[1] < 1 || h[1] > 2000 || h[2] > 2000 || h[3] > 20000) goto bad; npiece = h[1]; nmood = h[2]; nplace = h[3];
@@ -97,4 +99,4 @@ static void music_end(void) { stop_line(); if (player) { leave_ = 1; thd_join(pl
 int ears_begin(void) { static int once; if (!once) { once = 1; snd_stream_init(); } music_begin(); return sounds_begin(); }
 void ears_end(void) { music_end(); for (int k = 0; k < NLOOP; k++) loop_end(k); if (there) { snd_sfx_stop_all(); snd_sfx_unload_all(); } there = 0; free(hnd); free(rec); free(kinds); free(last); hnd = NULL; rec = NULL; kinds = NULL; last = NULL; nrec = nkind = 0; }
 void ears_quiet(int on) { if (!there && !player) return; if (on) { for (int k = 0; k < NLOOP; k++) loop_end(k); if (playing) { snd_stream_stop(line); playing = 0; } } }
-void ears_frame(float dt, int talking) { if (there) sounds_frame(dt); music_frame(dt, talking); }
+void ears_frame(float dt, int talking) { busy -= busy * fminf(1, dt * 5); if (there) sounds_frame(dt); music_frame(dt, talking); }

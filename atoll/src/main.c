@@ -147,7 +147,7 @@ int main(void) {
 #if TOUR < 20
         tour();
 #else
-        { static int begun; float x = 0, y = 0; if (!begun) { begun = 1; german = 1; begin_mission(TOUR == 43 && card_there() >= 0); continue; } there = 1; if (mission) mission_tour(&held, &pressed, &left, &right, &x, &y); sx = (int)(x * 127); sy = (int)(y * 127); }
+        { static int begun; float x = 0, y = 0; if (!begun) { begun = 1; german = TOUR < 30; begin_mission(TOUR == 43 && card_there() >= 0); continue; } there = 1; if (mission) mission_tour(&held, &pressed, &left, &right, &x, &y); sx = (int)(x * 127); sy = (int)(y * 127); }
 #endif
 #endif
         if (menu || paused) move_menu(dt);
