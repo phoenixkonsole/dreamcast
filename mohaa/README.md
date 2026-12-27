@@ -194,6 +194,18 @@ Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Plat
 von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.
 
+Ein echtes Laufwerk braucht für jeden Sprung an eine andere Stelle viel länger als
+zum Lesen, Emulatoren lesen ohne Wartezeit. `make -f game.mk dc EXTRA=-DMOH_DISC`
+ahmt das nach (150 ms je Sprung, 1 MB/s, geschätzt), `[disc]` in der Ausgabe zählt
+Sprünge und Wartezeiten. Damit lädt die Mission in 37 s; vorher sprang das Spiel für
+jede der 700 Dateien zum Verzeichnis des Archivs und zurück, 1100-mal, und war nach
+über einer Minute noch nicht mit der Karte fertig. Das Verzeichnis bleibt jetzt beim
+Laden im Speicher (`sys/moh_disc.cpp`).
+Fehlt im Spiel eine Bewegung, behält die Figur ihre letzte Haltung, bis der Faden der
+Stimmen sie gelesen hat (`MOH_Posture` in `sys/moh_anim.cpp`). Das Spiel wartet nur
+noch, wenn eine Figur zum ersten Mal auftaucht. Auf dem PC schreibt `MOH_DISCLOG=datei`
+jeden Zugriff auf.
+
 Stimmen und Musik liest ein eigener Faden in Stücken von 8 und 14 KB und schreibt
 sie per DMA in Ringe im Speicher des Soundchips (`sys/moh_stream.cpp`). In Flycast
 kostet das keine messbare Zeit. Eine echte Disc muss dafür aber öfter den Lesekopf

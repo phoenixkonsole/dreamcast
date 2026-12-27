@@ -1155,6 +1155,12 @@ PF_SetPoseInternal
 void PF_SetPoseInternal( dtiki_t *tiki, int entnum, const frameInfo_t *frameInfo, int *bone_tag, vec4_t *bone_quat, float actionWeight )
 {
 	assert(tiki);
+#ifdef MOHAA_PORT
+	{
+		extern void MOH_Posture( int who, dtiki_t *tiki, const frameInfo_t **frames, float *action );
+		MOH_Posture( entnum, tiki, &frameInfo, &actionWeight );
+	}
+#endif
 	TIKI_SetPoseInternal( TIKI_GetSkeletor( tiki, entnum ), frameInfo, bone_tag, bone_quat, actionWeight );
 }
 

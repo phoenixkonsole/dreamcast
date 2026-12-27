@@ -117,6 +117,13 @@ SkelVec3 skelAnimDataGameHeader_s::GetDeltaOverTime(float time1, float time2)
     int      currFrame;
     float    s, d;
 
+#ifdef MOHAA_STREAM
+    if (Even(time1, time2, s)) {
+        VectorScale(totalDelta, s, delta);
+        return delta;
+    }
+#endif
+
     deltaWeight1 = time1 / frameTime;
     deltaWeight2 = time2 / frameTime;
     frameNum1    = ceil(deltaWeight1);
@@ -165,6 +172,12 @@ float skelAnimDataGameHeader_s::GetAngularDeltaOverTime(float time1, float time2
     float delta;
     int   currFrame;
     float s, d;
+
+#ifdef MOHAA_STREAM
+    if (Even(time1, time2, s)) {
+        return totalAngleDelta * s;
+    }
+#endif
 
     deltaWeight1 = time1 / frameTime;
     deltaWeight2 = time2 / frameTime;
