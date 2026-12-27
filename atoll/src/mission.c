@@ -4,10 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "card.h"
 #include "demo.h"
+#include "ears.h"
 #include "mission.h"
 #include "render.h"
-static uint8_t *kept[4]; static DemoPad pad; static int choosing;
+static uint8_t *kept[5]; static DemoPad pad; static int choosing, loud, level_, saved;
 
 /* ------------------------------------------------------------ voices */
 #define MOST (192 << 10)
@@ -22,7 +24,7 @@ static void *more(snd_stream_hnd_t h, int ask, int *got) {
 static void hush(void) { if (talking && stream != SND_STREAM_INVALID) snd_stream_stop(stream); talking = 0; ready = 0; want = 0; }
 static void voices_begin(void) {
     speech = fs_open("/cd/DVOICE.BIN", O_RDONLY); if (speech == FILEHND_INVALID) return; uint32_t h[2]; if (fs_read(speech, h, 8) != 8 || memcmp(h, "DVX1", 4) || h[1] < 1 || h[1] > 5000) goto bad; where = malloc(h[1] * 8); words = memalign(32, MOST + 32); if (!where || !words || fs_read(speech, where, h[1] * 8) != (ssize_t)(h[1] * 8)) goto bad;
-    nvoice = (int)h[1]; static int once; if (!once) { once = 1; snd_stream_init(); } if (stream == SND_STREAM_INVALID) stream = snd_stream_alloc(more, SND_STREAM_BUFFER_MAX / 4); leave_ = want = ready = 0; if (stream != SND_STREAM_INVALID && (reader = thd_create(0, reads, NULL))) return;
+    nvoice = (int)h[1]; if (stream == SND_STREAM_INVALID) stream = snd_stream_alloc(more, SND_STREAM_BUFFER_MAX / 4); leave_ = want = ready = 0; if (stream != SND_STREAM_INVALID && (reader = thd_create(0, reads, NULL))) return;
 bad: fs_close(speech); speech = FILEHND_INVALID; free(where); free(words); where = NULL; words = NULL; nvoice = 0;
 }
 static void voices_end(void) { hush(); if (reader) { leave_ = 1; thd_join(reader, NULL); reader = NULL; } if (speech != FILEHND_INVALID) fs_close(speech); speech = FILEHND_INVALID; free(where); free(words); where = NULL; words = NULL; nvoice = 0; }
@@ -30,17 +32,17 @@ static void voices_frame(void) {
     if (d.say < 0) hush(); else if (d.say > 0 && d.say <= nvoice) { hush(); want = d.say; } d.say = 0;
     if (ready && !reading) { ready = 0; spoken = 0; talking = 3; snd_stream_start_adpcm(stream, 16000, 0); snd_stream_volume(stream, 230); } if (talking) { snd_stream_poll(stream); if (!talking) snd_stream_stop(stream); }
 }
-void mission_quiet(void) { hush(); }
+void mission_quiet(void) { hush(); ears_quiet(1); }
 int mission_film(void) { return d.film_eye; }
 
 /* ------------------------------------------------------------- files */
 int mission_there(void) { const file_t f = fs_open("/cd/DEMO.BIN", O_RDONLY); if (f == FILEHND_INVALID) return 0; fs_close(f); return 1; }
 static void picture_loading(void) { static float k; k += .125f; pvr_wait_ready(); pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); slab(0, 0, 640, 480, 0xff060c10, 0xff0c1c24); middle(214, 1, WHITE, say("Loading the mission", "Mission wird geladen")); bar(220, 262, 200, fmodf(k, 1.001f), 0xff60a8d0); pvr_list_finish(); pvr_scene_finish(); }
-void mission_end(void) { voices_end(); stage_end(); demo_free(); for (int i = 0; i < 4; i++) { free(kept[i]); kept[i] = NULL; } }
-int mission_begin(int level, int german) {
+void mission_end(void) { card_wait(); ears_end(); if (loud) own_sounds(); loud = 0; guns = NULL; voices_end(); stage_end(); demo_free(); for (int i = 0; i < 5; i++) { free(kept[i]); kept[i] = NULL; } }
+int mission_begin(int level, int german, int again) {
     static const char *const names[4] = { "DLAND.BIN", "DMODELS.BIN", "DFIGURE.BIN", "DEMO.BIN" }; mission_end(); const char *what = "DPICS.BIN"; uint32_t n; picture_loading(); uint8_t *b = load(what, &n); if (!b || stage_pictures(b, n)) goto bad; free(b);    picture_loading(); b = load(what = "DCOLOUR.BIN", &n); if (!b || stage_colours(b, n)) goto bad; free(b); b = NULL;
     for (int i = 0; i < 4; i++) { picture_loading(); kept[i] = load(what = names[i], &n); printf("AN read %s %d at %p\n", what, (int)n, kept[i]); if (!kept[i] || (i == 0 ? island_use(kept[i], n) : i == 1 ? demo_models(kept[i], n) : i == 2 ? demo_figures(kept[i], n) : demo_use(kept[i], n))) goto bad; }
-    what = "memory"; if (stage_begin()) goto bad; d.german = german; voices_begin(); memset(&pad, 0, sizeof pad); demo_start(level); printf("AN mission: %d things, %d people, %d voices\n", d.nthing, d.nman, nvoice); malloc_stats(); return 0;
+    picture_loading(); kept[4] = load("DHANDS.BIN", &n); if (kept[4] && demo_hands(kept[4], n)) { printf("AN hands do not fit\n"); free(kept[4]); kept[4] = NULL; } what = "memory"; if (stage_begin()) goto bad; d.german = german; picture_loading(); loud = ears_begin(); voices_begin(); memset(&pad, 0, sizeof pad); level_ = level; if (!again || card_read()) demo_start(level); else level_ = card_there(); saved = d.checkpoint; printf("AN mission: %d things, %d people, %d voices\n", d.nthing, d.nman, nvoice); malloc_stats(); return 0;
 bad: printf("AN mission: cannot use %s\n", what); free(b); mission_end(); return -1;
 }
 
@@ -49,13 +51,18 @@ void mission_frame(uint32_t held, uint32_t pressed, int left, int right, float x
     static float down_t, left_t, right_t; static int fired; memset(&pad, 0, sizeof pad); Pad *p = &pad.p; const float zoom = 1 - d.zoom * .3f;
     p->movex = (float)(!!(held & CONT_B) - !!(held & CONT_X)); p->movez = (float)(!!(held & CONT_Y) - !!(held & CONT_A)); p->turn = x * 2.9f * dt * zoom; p->look = y * 1.8f * dt * zoom; p->fire = right; p->run = left && (held & CONT_Y); pad.aim = left && !(held & (CONT_Y | CONT_A | CONT_X | CONT_B)); pad.skip = !!(pressed & (CONT_A | CONT_START));
     p->jump = !!(pressed & CONT_DPAD_UP); if (pressed & CONT_DPAD_DOWN) { if (g.low || d.prone) { p->crouch = 0; if (d.prone) p->crouch = 1; else { g.low = 0; } } else p->crouch = 1; down_t = 0; } else if (held & CONT_DPAD_DOWN) { const float was = down_t; down_t += dt; if (was < .4f && down_t >= .4f && !d.prone) { if (!g.low) g.low = 1; p->crouch = 1; } }
-    if (held & CONT_DPAD_LEFT) { const float was = left_t; left_t += dt; if (was < .4f && left_t >= .4f) p->next = 1; } else if (left_t > 0) { if (left_t < .4f) { if (d.use >= 0) pad.use = 1; else p->load = 1; } left_t = 0; }
+    if (held & CONT_DPAD_LEFT) { const float was = left_t; left_t += dt; if (was < .4f && left_t >= .4f) (void)0; } else if (left_t > 0) { if (left_t < .4f) { if (d.use >= 0) pad.use = 1; else p->load = 1; } left_t = 0; }
+    if (held & CONT_DPAD_LEFT && left_t > .2f && d.car < 0) {          /* what can be done with the weapon */
+        choosing = 2; const uint32_t k = pressed; if (k & CONT_Y) p->next = 1; else if (k & CONT_A) pad.mode = 1; else if (k & CONT_X) pad.fit = 2; else if (k & CONT_B) pad.fit = 1; { static int was; if (left && !was) pad.fit = 4; was = left; } if (k & (CONT_A | CONT_B | CONT_X | CONT_Y)) left_t = 9; p->movex = p->movez = 0; p->run = pad.aim = 0; if (g.state == G_PLAY) pressed &= ~(uint32_t)(CONT_A | CONT_B | CONT_X | CONT_Y);
+    } else if (choosing == 2) choosing = 0;
     if (held & CONT_DPAD_RIGHT) {                        /* the suit, as in the original: hold and choose */
-        right_t += dt; choosing = right_t > .2f; const int k = pressed & CONT_Y ? SUIT_SPEED : pressed & CONT_B ? SUIT_STRENGTH : pressed & CONT_X ? SUIT_CLOAK : pressed & CONT_A ? SUIT_ARMOUR : -1; if (k >= 0) { pad.suit = k + 1; right_t = 9; } p->movex = p->movez = 0; p->run = pad.aim = 0; if (g.state == G_PLAY) pressed &= ~(uint32_t)(CONT_A | CONT_B | CONT_X | CONT_Y);
-    } else { if (right_t > 0 && right_t < .25f) pad.nade = 1; right_t = 0; choosing = 0; }
+        right_t += dt; choosing = right_t > .2f; const int k = pressed & CONT_Y ? SUIT_SPEED : pressed & CONT_B ? SUIT_STRENGTH : pressed & CONT_X ? SUIT_CLOAK : pressed & CONT_A ? SUIT_ARMOUR : -1; if (k >= 0) { pad.suit = k + 1; right_t = 9; } { static int was; if (left && !was) { pad.night = 1; right_t = 9; } was = left; } p->movex = p->movez = 0; p->run = pad.aim = 0; if (g.state == G_PLAY) pressed &= ~(uint32_t)(CONT_A | CONT_B | CONT_X | CONT_Y);
+    } else { if (right_t > 0 && right_t < .25f) pad.nade = 1; right_t = 0; if (choosing == 1) choosing = 0; }
     if (right && !fired && d.car < 0) for (int i = 0; i < d.nman; i++) { const Man *m = &men[i]; const float dx = m->x - g.x, dz = m->z - g.z; if (!m->friend_ && m->state != A_DEAD && m->state != A_OFF && dx * dx + dz * dz < 1.9f * 1.9f && dx * sinf(g.yaw) - dz * cosf(g.yaw) > .4f) { pad.melee = 1; p->fire = 0; break; } } fired = right;
     if (g.state == G_LOST && g.over > 1.5f && pressed & (CONT_A | CONT_START)) demo_again();
-    demo_frame(&pad, dt); voices_frame();
+    demo_frame(&pad, dt); voices_frame(); ears_frame(dt, talking > 0);
+    if (d.checkpoint != saved && g.state == G_PLAY && !d.film_eye && d.talk < 0) { saved = d.checkpoint; card_write(level_); }
+    if (loud) return;                                    /* no sounds of the game: our own */
     /* what is heard */
     static float foe; foe -= dt; if (g.events & E_SHOT) play(S_SHOT, 190, 128); if (g.events & E_FOE && foe <= 0) { foe = .07f; play(S_SHOT, 90, 128); } if (g.events & E_BANG) play(S_BOOM, 235, 128); if (g.events & E_BREAK) play(S_BOLT, 150, 128); if (g.events & E_HIT) play(S_HIT, 90, 128); if (g.events & E_STEP) play(S_STEP, 60, 128); if (g.events & E_HURT) play(S_HURT, 180, 128);
     if (g.events & (E_LOAD | E_PICK | E_KNIFE | E_EMPTY)) play(S_LOAD, 140, 128); if (g.events & E_ALERT) play(S_ALERT, 90, 128); if (g.events & E_SUIT) play(S_PULSE, 110, 128); if (g.events & E_DONE) play(S_DONE, 180, 128); if (g.events & E_CLINK) play(S_HIT, 60, 128); if (g.events & E_SPLASH) play(S_BOLT, 60, 128);
@@ -86,7 +93,14 @@ void mission_over(void) {
         static const char *const suits[2][4] = { { "ARMOR", "STRENGTH", "SPEED", "CLOAK" }, { "PANZERUNG", "STÄRKE", "TEMPO", "TARNUNG" } }; static const uint32_t sc[4] = { 0xff70b8ff, 0xffff7050, 0xffffd050, 0xffc0d8e0 };
         text(40, 408, .65f, sc[d.suit], suits[d.german != 0][d.suit]); bar(40, 430, 130, g.hp * .01f, g.hp < 30 ? 0xffff4030 : 0xff60d070); bar(40, 446, 130, d.energy * .01f, sc[d.suit]); if (d.alarm > .05f) bar(180, 446, 50, clampf(d.alarm, 0, 1), d.alarm > .95f ? 0xffff3020 : d.alarm > .5f ? 0xffffb030 : 0xff80d060);
         if (d.car < 0) { const int k = g.clip[g.tool]; snprintf(s, sizeof s, "%d", k); const char *const c = g.load > 0 ? "..." : s; text(548 - text_width(1.4f, c), 410, 1.4f, k * 5 <= (int)tools[g.tool].clip ? 0xffff7050 : WHITE, c); snprintf(s, sizeof s, "%d", d.spare[g.tool]); text(556, 422, .8f, GREY, s); snprintf(s, sizeof s, "%s   %s %d", tools[g.tool].name, say("Grenades", "Granaten"), d.nades); text(600 - text_width(.6f, s), 446, .6f, SAND, s); }
-        if (choosing) {
+        { static const char *const modes[2][4][2] = { { { "rapid", "single" }, { "rapid", "single" }, { "spread", "narrow" }, { "single", "burst" } }, { { "Dauerfeuer", "Einzel" }, { "Dauerfeuer", "Einzel" }, { "Streuung", "eng" }, { "Einzel", "Salve" } } }; if (d.car < 0) { const char *const m = modes[d.german != 0][g.tool][d.mode[g.tool]]; text(600 - text_width(.55f, m), 392, .55f, GREY, m); }
+          const int c = card_state(); if (c) text(40, 384, .55f, c < 0 ? 0xffff9070 : GREY, c == 1 ? say("saving ...", "speichert ...") : c == 2 ? say("saved", "gespeichert") : say("not saved: no room on the card", "nicht gespeichert: Karte voll")); }
+        if (choosing == 2) {
+            const int f = demo_fits(g.tool), on = d.part[g.tool]; slab(150, 130, 490, 350, 0xa0081418, 0xa0081418); static const float at[5][2] = { { 320, 318 }, { 408, 238 }, { 232, 238 }, { 320, 158 }, { 320, 198 } };
+            const char *const w[5] = { say("A  fire mode", "A  Feuermodus"), say("B  silencer", "B  Dämpfer"), say("X  sight", "X  Visier"), say("Y  next weapon", "Y  nächste Waffe"), say("L  light", "L  Lampe") }; static const int bit[5] = { 0, 1, 2, 0, 4 };
+            for (int i = 0; i < 5; i++) text(at[i][0] - text_width(.65f, w[i]) * .5f, at[i][1], .65f, bit[i] && !(f & bit[i]) ? 0xff506068 : bit[i] && on & bit[i] ? 0xff80ffb0 : 0xffc0d8e0, w[i]);
+        } else if (choosing) {
+            text(320 - text_width(.6f, say("L  night vision", "L  Nachtsicht")) * .5f, 238, .6f, d.night ? 0xff80ff90 : 0xffa0c0a8, say("L  night vision", "L  Nachtsicht"));
             static const float at[4][2] = { { 320, 318 }, { 400, 238 }, { 240, 238 }, { 320, 158 } }; static const int what[4] = { SUIT_ARMOUR, SUIT_STRENGTH, SUIT_CLOAK, SUIT_SPEED }; static const char *const key[4] = { "A", "B", "X", "Y" }; slab(170, 130, 470, 350, 0xa0081418, 0xa0081418);
             for (int i = 0; i < 4; i++) { snprintf(s, sizeof s, "%s  %s", key[i], suits[d.german != 0][what[i]]); text(at[i][0] - text_width(.65f, s) * .5f, at[i][1], .65f, d.suit == what[i] ? WHITE : sc[what[i]], s); }
         }
@@ -100,6 +114,11 @@ void mission_over(void) {
 void mission_tour(uint32_t *held, uint32_t *pressed, int *left, int *right, float *x, float *y) {      /* TOUR 20: the films; 21 .. : the places, one after another */
     static int f, n, last; f++; static const float at[10][2] = { { 1124, 2056 }, { 1200, 1950 }, { 1465, 1751 }, { 1356, 1584 }, { 1326, 1259 }, { 1479, 1109 }, { 1193, 643 }, { 808, 617 }, { 1143, 461 }, { 966, 319 } }; *held = *pressed = 0; *left = *right = 0; *x = *y = 0;
     if (d.film != last) { last = d.film; printf("AN film %d at %.1f\n", d.film, (double)g.t); } if (TOUR == 20) return; static int films, at_; if (TOUR > 30 && TOUR < 40) { if (d.film != at_) { at_ = d.film; films++; } if (films > TOUR - 30) return; if (f % 20 == 0) *pressed = CONT_A; return; } if (d.film_eye) { if (f % 20 == 0) *pressed = CONT_A; n = 0; return; }
+    if (TOUR == 43) { static int said; if (g.t > 12 && !said) { said = 1; printf("AN before: clock %.2f at %.1f %.1f checkpoint %d talk %d film %d state %d card %d\n", d.clock, g.x, g.z, d.checkpoint, d.talk, d.film_eye != 0, g.state, card_state()); d.checkpoint++; } return; }
+    if (TOUR == 42) {                                    /* what is held, and what can be done with it */
+        static float t0; if (!t0) t0 = g.t; const float t = g.t - t0; const int k = (int)(t / 3.4f), gun = k / 5 & 3, in = k % 5; static int was = -1; for (int i = 0; i < 4; i++) { d.have[i] = 1; d.spare[i] = 90; } g.x = 1210; g.z = 1930; g.y = demo_floor(g.x, 900, g.z, 1, NULL); g.vx = g.vz = 0; g.yaw = 2; g.pitch = 0; g.hp = 100; g.state = G_PLAY; d.fade = d.note_t = 0; for (int i = 0; i < d.nman; i++) men[i].sense = 0; for (int i = 0; i < d.nthing; i++) if (d.things[i].kind == C_AREA || d.things[i].kind == C_NEAR) d.things[i].on = 0;
+        d.clock = in == 3 || in == 4 ? 1 : 9; if (k != was) { was = k; printf("AN show %d %d\n", gun, in); g.tool = gun; d.part[gun] = in == 1 ? 7 : in == 2 ? 2 : in == 3 ? 4 : 0; d.night = in == 4; if (in == 1) { g.clip[gun] = 1; *held = CONT_DPAD_LEFT; } } *left = in == 2; *right = in == 0 && t > 4 && (int)(t * 8) % 3 == 0; if (in == 1) { g.clip[gun] = 1; if ((int)(t * 30) % 100 == 20) g.load = 0; pad.p.load = 1; if (g.load <= 0) { *held = (int)(t * 60) % 8 < 3 ? CONT_DPAD_LEFT : 0; } } return;
+    }
     if (TOUR >= 40) {                                    /* the same views every time, to compare */
         static const float see[12][4] = { { 1083, 2129, .7f, 0 }, { 1117, 2062, .6f, 0 }, { 1210, 1930, 2.0f, .02f }, { 1356, 1584, .3f, 0 }, { 1479, 1109, -.5f, .03f }, { 1440, 1125, .9f, .03f }, { 1330, 1200, 3.3f, .02f }, { 1225, 690, -.7f, 0 }, { 830, 640, -.9f, .02f }, { 1143, 461, -1.0f, -.06f }, { 1250, 700, 2.6f, 0 }, { 966, 319, 2.2f, 0 } };
         static float t0; static int view = -1; const int v = (int)((g.t - t0) / 3.5f); if (view < 0) { t0 = g.t; view = 100; } else if (v != view) { view = v; printf("AN view %d\n", (v + (TOUR - 40) * 6) % 12); }

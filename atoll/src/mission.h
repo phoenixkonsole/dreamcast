@@ -15,8 +15,9 @@ enum { S_SHOT, S_BOLT, S_HIT, S_BOOM, S_STEP, S_HURT, S_LOAD, S_ALERT, S_PULSE, 
 #define GREY 0xffb8c4c8
 /* mission.c */
 int   mission_there(void);                               /* is there one on the disc? */
-int   mission_begin(int level, int german);              /* 0: it runs; else nothing has changed but the island in use */
+int   mission_begin(int level, int german, int again);              /* 0: it runs; else nothing has changed but the island in use */
 void  mission_end(void);
+void  own_sounds(void);                                  /* main.c: those of our own game again */
 void  mission_frame(uint32_t held, uint32_t pressed, int left, int right, float x, float y, float dt);       /* x, y: -1 .. 1 of the stick */
 void  mission_over(void);
 int   mission_film(void);                                /* one is being shown that cannot be paused, only left out */

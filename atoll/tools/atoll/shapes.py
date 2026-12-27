@@ -18,7 +18,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 
-from . import cgf, small
+from . import bank, cgf, small
 from .cgf import FormatError
 
 GROUP = struct.Struct("<2HI2H")
@@ -53,7 +53,8 @@ def materials(files, name, path):
             leaves = glass = False
         def also(what):
             return next((t.get("File", "").replace("\\", "/").lower() for t in m.iter("Texture") if t.get("Map") == what), None)
-        out.append((picture, cgf._floats(m.get("Diffuse"), (.7, .7, .7)), leaves, shader == "nodraw" or glass or "decal" in shader, also("Bumpmap"), also("Specular")))
+        # surface last
+        out.append((picture, cgf._floats(m.get("Diffuse"), (.7, .7, .7)), leaves, shader == "nodraw" or glass or "decal" in shader, also("Bumpmap"), also("Specular"), (m.get("SurfaceType") or "").lower()))
     return out
 
 
@@ -340,7 +341,7 @@ def shrink(job):
 
 class Shapes:
     def __init__(self, files, pictures):
-        self.files, self.pictures, self.number, self.jobs, self.problems, self.radius, self.used, self.relief = files, pictures, {}, [], {}, [], [], []
+        self.files, self.pictures, self.number, self.jobs, self.problems, self.radius, self.used, self.relief, self.feel, self.parts = files, pictures, {}, [], {}, [], [], [], [], []
 
     def add(self, path, material="", most=None, far=None, lift=0):
         """-> number, None if there is nothing to be seen"""
@@ -395,6 +396,8 @@ class Shapes:
         near = most or budget(radius, len(tri))
         self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near // 3, 8), max((far or near // 3) // 3, 6)), len(self.jobs), bool(lift)))
         self.radius.append(radius)
+        most_ = max(np.unique(mat), key=lambda k: int((mat == k).sum()))
+        self.feel.append(next((v for v in (bank.feel(mats[most_][6]), bank.feel((mats[most_][0] or "").rsplit("/", 1)[-1]), bank.feel(path)) if v is not None), 3) if most_ < len(mats) else 3)
         self.relief.append([(k, self.pictures.relief(k)) for k in sorted({g[0] for g in groups.values() if g[0] is not None})] if lift else [])
         self.used.append({g[0] for g in groups.values() if g[0] is not None})
         return len(self.jobs) - 1
@@ -405,7 +408,7 @@ class Shapes:
             self.pictures.todo[k][6] += min(self.radius[model], 14) * many ** .5
 
     def pack(self, run=map):
-        parts = list(run(shrink, self.jobs))
+        parts = self.parts = list(run(shrink, self.jobs))
         at, places = 8 + 4 * len(parts), []
         for b in parts:
             places.append(at)

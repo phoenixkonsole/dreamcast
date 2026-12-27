@@ -17,7 +17,7 @@ int story_use(const StoryNode *n, uint32_t nn, const StoryInput *in, uint32_t ni
     for (uint32_t k = 0; k < ni; k++) if (in[k].port >= I_PORTS) return -1;
     for (uint32_t k = 0; k < ne; k++) if (e[k].from >= nn || e[k].to >= nn || e[k].out >= I_PORTS || e[k].in >= I_PORTS || (k && e[k].from < e[k - 1].from)) return -1;
     /* what comes along a wire needs a place in the inputs, too: one more for each wire whose end has none */
-    inputs = malloc((ni + ne + 1) * sizeof *inputs); first = calloc(nn + 2, sizeof *first); st = calloc(nn + 1, sizeof *st); queue = malloc(NQUEUE * sizeof *queue); tokens = malloc((nt + 1) * sizeof *tokens); wired = calloc(nn + 1, 1);
+    inputs = calloc(ni + ne + 1, sizeof *inputs); first = calloc(nn + 2, sizeof *first); st = calloc(nn + 1, sizeof *st); queue = calloc(NQUEUE, sizeof *queue); tokens = malloc((nt + 1) * sizeof *tokens); wired = calloc(nn + 1, 1);
     uint32_t asking = 0; for (uint32_t k = 0; k < nn; k++) asking += n[k].kind == S_MISSION_GAMETOKEN || n[k].kind == S_TIME_DELAY || n[k].kind == S_TIME_RANDOMDELAY || n[k].kind == S_TIME_TIMER || n[k].kind == S_INTERPOL_FLOAT;
     asks = malloc((asking + 1) * sizeof *asks); if (!inputs || !first || !st || !queue || !tokens || !asks || !wired) { story_free(); return -1; }
     nask = 0; for (uint32_t k = 0; k < nn; k++) if (n[k].kind == S_MISSION_GAMETOKEN || n[k].kind == S_TIME_DELAY || n[k].kind == S_TIME_RANDOMDELAY || n[k].kind == S_TIME_TIMER || n[k].kind == S_INTERPOL_FLOAT) asks[nask++] = (uint16_t)k;
@@ -86,9 +86,16 @@ static void arrive(uint32_t n, int port, Val v) {
     default: if (nodes[n].kind) world_arrive(i, nodes[n].kind, nodes[n].thing, port, v.v); (void)x;
     }
 }
+int story_parts(void *to) {
+    if (!nnode) return 0;
+    for (uint32_t k = 0; k < NQUEUE; k++) if ((k - qout) % NQUEUE >= qin - qout) memset(&queue[k], 0, sizeof *queue);
+    const struct { void *at; uint32_t bytes; const void *was; } p[] = { { inputs, ninput * sizeof *inputs, given }, { inputs + ninput, nedge * sizeof *inputs, NULL }, { st, nnode * sizeof *st, NULL }, { queue, NQUEUE * sizeof *queue, NULL }, { tokens, ntoken * sizeof *tokens, tokens0 }, { &nextra, 4, NULL }, { &qin, 4, NULL }, { &qout, 4, NULL }, { &seed, 4, NULL }, { &beat, 4, NULL } };
+    memcpy(to, p, sizeof p); return (int)(sizeof p / sizeof *p);
+}
+uint32_t story_size(void) { return nnode * 31 + ninput * 17 + nedge * 7 + ntoken; }
 void story_start(void) {
     if (!nnode) return;
-    memset(st, 0, nnode * sizeof *st); memcpy(inputs, given, ninput * sizeof *inputs); memcpy(tokens, tokens0, ntoken * sizeof *tokens); extra = inputs + ninput; nextra = 0; qin = qout = 0; seed = 99; beat = 0; story_steps = story_lost = 0;
+    memset(st, 0, nnode * sizeof *st); memcpy(inputs, given, ninput * sizeof *inputs); memcpy(tokens, tokens0, ntoken * sizeof *tokens); extra = inputs + ninput; nextra = 0; memset(extra, 0, nedge * sizeof *extra); memset(queue, 0, NQUEUE * sizeof *queue); qin = qout = 0; seed = 99; beat = 0; story_steps = story_lost = 0;
     for (uint32_t n = 0; n < nnode; n++) switch (nodes[n].kind) {
         case S_LOGIC_GATE: st[n].on = story_number((int)n, I_CLOSED, 0) == 0; break;
         case S_GAME_LOCALPLAYER: out(n, I_ENTITYID, WHO_PLAYER); break;

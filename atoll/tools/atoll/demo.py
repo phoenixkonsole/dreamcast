@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageFilter
 
-from . import bodies, cgf, cry, figure, shapes, small, sounds, stage, tools_, world
+from . import bank, bodies, cgf, cry, figure, hands, shapes, small, sounds, stage, tools_, world
 from .cgf import FormatError
 from .story import KINDS, PORTS
 
@@ -40,7 +40,7 @@ SIDE, CELL = 2560, 4
 SPARKLE = [("clouds/compact_distant_02", 128, "cloud"), ("clouds/compact_distant_10", 128, "cloud"), ("clouds/compact_distant_03", 128, "cloud"), ("sprites/grenadeexplo1/fireball1_tiled_hq", 256, "add"), ("sprites/dirt_smoke", 128, "alpha"),
            ("sprites/muzzleflash/aa_ak4muzzle_00", 64, "add"), ("defaults/water_foam", 128, "grey"), ("lights/sun_big", 64, "add"), ("lights/flare8", 64, "add")]
 ROOM = 2900 << 10                                  # for pictures in the memory of the chip, beside those of the land
-LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys", "soils", "surface"]
+LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys", "soils", "surface", "feel"]
 CLASSES = ["point", "prop", "still", "break", "blast", "loose", "man", "area", "near", "car", "boat", "effect", "goal", "pickup", "anchor", "spawn", "help", "use", "scout", "door", "animal", "wreck"]
 C = {n: i for i, n in enumerate(CLASSES)}
 SHEET = "{urn:schemas-microsoft-com:office:spreadsheet}"
@@ -157,6 +157,7 @@ class Demo:
         self.things, self.values, self.index = [], [], {}
         self.lost, self.films, self.said, self.voices, self.clips = {}, {}, {}, [], {}
         self.loud = sounds.can_speak()
+        self.hands, self.music, self.calls = hands.Hands(self.shapes), bank.Music(files), []
         self._movie()
 
     # ------------------------------------------------------------ where
@@ -209,7 +210,7 @@ class Demo:
         step, i, j = CELL // int(self.level.unit), int(self.x0 / self.level.unit), int(self.y0 / self.level.unit)
         n = SIDE // CELL
         s = self.level.soil[j:j + n * step + 1:step, i:i + n * step + 1:step][::-1]
-        out, number, have = [], np.full(256, 15, "u1"), {}
+        out, number, have, self.ground_feel = [], np.full(256, 15, "u1"), {}, []
         for k in np.argsort(-np.bincount(s.ravel(), minlength=256)[:len(kinds)]):
             if not (s == k).any() or len(out) > 14:
                 continue
@@ -229,6 +230,7 @@ class Demo:
                 a = a * .55 + a.mean(-1, keepdims=True) * .45
                 a = np.clip(.5 + (a - a.mean((0, 1))) * .78, 0, 1)
                 have[m[0][0]] = len(out)
+                self.ground_feel.append(next((v for v in map(bank.feel, (m[0][6], kinds[k][0].lower(), m[0][0].rsplit("/", 1)[-1])) if v is not None), 2))
                 out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a.reshape(256, 2, 256, 2, 3).mean((1, 3)) * 255).astype("u1")), False), 0, 5. if "cliff" in m[0][0] else 3.2))
             number[k] = have[m[0][0]]
         for kind, (name, side, how) in enumerate(SPARKLE, 1):
@@ -481,7 +483,9 @@ class Demo:
             t["name"], t["model"] = name, name
             m = re.search(r'firstperson name="([^"]+)"', (raw or b"").decode("latin1"))
             far = self._gun(i)
-            near = self.shapes.add(m[1].replace("\\", "/").lower(), most=620, far=60, lift=1.25) if m else None
+            near = self.hands.add(name)
+            if near is None and m:
+                near = self.shapes.add(m[1].replace("\\", "/").lower(), most=620, far=60, lift=1.25)
             models[name] = (near if near is not None else -1) | (far if far is not None else 0x7fff) << 16
             out.append(t)
         return tools_.pack(out, models)[8:]
@@ -639,6 +643,9 @@ class Demo:
                 for k, v in (at.attrib if at is not None else {}).items():
                     k = k.lower()
                     k = {"gametoken_token": "token", "dialog_dialog": "text", "message": "text", "soaction_action": "text", "path_name": "text", "fadeintime": "fadetime", "color_fadecolor": "fadecolor", "seq_sequence_file": "text", "item": "text"}.get(k, k)
+                    if kind == "sound:playsoundevent" and k == "sound_soundevent":
+                        inputs.append((port["text"], 0, *self.call(v), 0))
+                        continue
                     if k not in port or kind == "?":
                         continue
                     if k == "token":
@@ -667,6 +674,8 @@ class Demo:
                             inputs.append((port[k], 1, *(self.point(*a) if k in ("pos", "targetpos", "destination", "position") else a)))
                     elif number(v):
                         inputs.append((port[k], 0, number(v), 0, 0))
+                if kind.startswith("entity:music") and key in self.placed:
+                    inputs += [(port[a], 0, b, 0, 0) for a, b in self.tune(self.placed[key][0].find("Properties"))]
                 nodes.append((KINDS.index(kind), len(inputs) - first, first, thing))
             for e in g.iter("Edge"):
                 a, b = here.get(e.get("nodeOut")), here.get(e.get("nodeIn"))
@@ -675,6 +684,25 @@ class Demo:
                     edges.append((a, port[out], b, port[to]))
         self.paths(spots)
         return nodes, inputs, sorted(edges), start, talks, lines
+
+    def call(self, name):
+        """something that is to be heard once -> number, 1: a voice"""
+        name = name.replace("\\", "/").lower()
+        if name.startswith("languages/"):
+            return self.voice(name)[1], 1
+        if "loop" in name or not name:
+            return 0, 0
+        name = name.removeprefix("sounds/")
+        if name not in self.calls:
+            self.calls.append(name)
+        return len(bank.SOUNDS) + self.calls.index(name), 0
+
+    def tune(self, p):
+        """what an entity of the music does -> [(port, number)]"""
+        p = p.attrib if p is not None else {}
+        out = [("text", self.music.theme(p["sTheme"]) if p.get("sTheme") else self.music.pattern(p.get("sPattern", ""))), ("value", self.music.name(p.get("sMood", ""))), ("delay", _num(p, "nDelayInSec")), ("a", _num(p, "bKeepMood")),
+               ("stop", _num(p, "bStopAtOnce")), ("play", _num(p, "bPlayEnd"))]
+        return [(k, v) for k, v in out if v]
 
     def film(self, name):
         """films: see make"""
@@ -902,7 +930,7 @@ class Demo:
             "edges": [struct.pack("<4H", *e) for e in edges], "tokens": [struct.pack("<f", v) for v in tokens], "talks": [struct.pack("<2H", *t) for t in talks],
             "lines": [struct.pack("<2H2f2H", *t) for t in lines], "texts": [struct.pack("<I", v) for v in texts], "chars": (len(chars), chars), "walk": (SIDE // 2, self.walk()), "tools": (len(ARMS), tools),
             "films": [struct.pack("<f2I", *f) for f in films], "tracks": [struct.pack("<i2H2I", *t) for t in tracks], "keys": [struct.pack("<5f", *k) for k in keys],
-            "soils": soils, "surface": (len(surface), surface)}
+            "soils": soils, "surface": (len(surface), surface), "feel": [bytes([v]) for v in (self.ground_feel + self.shapes.feel)]}
         out["DEMO.BIN"] = assemble(parts)
         at = 8 + 8 * len(self.voices)
         at += -at % 2048
@@ -915,6 +943,15 @@ class Demo:
         out["DVOICE.BIN"] = head + bytes(-len(head) % 2048) + b"".join(body)
         out["DFIGURE.BIN"] = self.bodies.pack(run)
         out["DMODELS.BIN"] = self.shapes.pack(run)
+        held = self.hands.pack([n for n, _ in ARMS], self.shapes.parts)
+        if held:
+            out["DHANDS.BIN"] = held
+        if self.loud:
+            heard, silent = bank.sounds(self.files, run, self.calls)
+            out |= {"DSOUND.BIN": heard} if heard else {}
+            self.note("not found: " + ", ".join(silent)) if silent and heard else None
+            tunes = self.music.pack(run)
+            out |= {"DMUSIC.BIN": tunes} if tunes else {}
         many = {}
         for t in self.things:
             if t[2] >= 0 and t[0] not in (C["man"], C["wreck"]):

@@ -5,7 +5,7 @@
 #   make GAME="folder" DEMO=1               -> and the mission of its level, with its people, films and voices, for the demo mode
 #   make test                               -> rules, islands and importer on this PC, needs no KallistiOS
 B   := ../build/atoll$(if $(TOUR),-tour$(TOUR))
-OBJ := $(addprefix $(B)/,game.o render.o main.o flow.o script.o story.o demo.o stage.o mission.o)
+OBJ := $(addprefix $(B)/,game.o render.o main.o flow.o script.o story.o demo.o stage.o mission.o ears.o keep.o card.o)
 CF  := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-parentheses -MMD -MP $(if $(TOUR),-DTOUR=$(TOUR))
 
 # Lua 5.1.5, MIT licence
@@ -25,7 +25,10 @@ $(B)/%.o: src/%.c Makefile
 # names of the nodes and ports of a mission, the same for both sides
 src/story_names.h: tools/atoll/story.py
 	python3 -c "import sys; sys.path.insert(0, 'tools'); from atoll import story; open('$@', 'w').write(story.header())"
-$(B)/story.o $(B)/demo.o: src/story_names.h
+src/sound_names.h: tools/atoll/bank.py tools/atoll/hands.py
+	python3 -c "import sys; sys.path.insert(0, 'tools'); from atoll import bank; open('$@', 'w').write(bank.header())"
+$(B)/story.o $(B)/demo.o $(B)/keep.o: src/story_names.h
+$(B)/demo.o $(B)/mission.o $(B)/stage.o $(B)/ears.o $(B)/keep.o $(B)/main.o: src/story_names.h src/sound_names.h
 $(LUA)/src/lua.h:
 	@mkdir -p ../build
 	curl -fsSL https://www.lua.org/ftp/lua-5.1.5.tar.gz -o ../build/lua.tgz
@@ -48,7 +51,7 @@ test: $(LUA)/src/lua.h
 	cc -std=gnu11 -O2 -g -w -fsanitize=undefined,address -fno-sanitize-recover -I$(LUA)/src src/game.c src/flow.c src/script.c tests/logic.c $(addprefix $(LUA)/src/,$(notdir $(LUAOBJ:.o=.c))) -lm -o $(B)-test/logic
 	$(B)-test/logic $(B)-test/data
 	python3 tests/demo.py $(B)-test/demo-data
-	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers -fsanitize=undefined,address -fno-sanitize-recover src/game.c src/demo.c src/story.c tests/demo.c -lm -o $(B)-test/demo
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers -fsanitize=undefined,address -fno-sanitize-recover src/game.c src/demo.c src/story.c src/keep.c tests/demo.c -lm -o $(B)-test/demo
 	$(B)-test/demo $(B)-test/demo-data
 clean:
 	rm -rf $(B) $(B)-test

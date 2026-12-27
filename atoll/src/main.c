@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "flow.h"
+#include "card.h"
 #include "mission.h"
 #include "render.h"
 #include "script.h"
@@ -52,10 +53,10 @@ static void use_island(int i) {
 
 /* ------------------------------------------------------------- sound */
 static sfxhnd_t sounds[NSOUND];
-static void sound_init(void) { static const char *const n[NSOUND] = { "SHOT", "BOLT", "HIT", "BOOM", "STEP", "HURT", "LOAD", "ALERT", "PULSE", "DONE", "SEA" }; snd_init(); for (int i = 0; i < NSOUND; i++) { char p[24]; snprintf(p, sizeof p, "/cd/%s.WAV", n[i]); sounds[i] = snd_sfx_load(p); if (sounds[i] == SFXHND_INVALID) printf("AN no sound %s\n", p); } }
+static int sea = -1; void own_sounds(void) { sea = -1; static const char *const n[NSOUND] = { "SHOT", "BOLT", "HIT", "BOOM", "STEP", "HURT", "LOAD", "ALERT", "PULSE", "DONE", "SEA" }; for (int i = 0; i < NSOUND; i++) { char p[24]; snprintf(p, sizeof p, "/cd/%s.WAV", n[i]); sounds[i] = snd_sfx_load(p); if (sounds[i] == SFXHND_INVALID) printf("AN no sound %s\n", p); } }
 void play(int s, int vol, int pan) { if (sounds[s] != SFXHND_INVALID) snd_sfx_play(sounds[s], vol, pan); }
 static void sound_frame(void) {
-    static int sea = -1; if (sea < 0 && sounds[S_SEA] != SFXHND_INVALID) { sfx_play_data_t d = { .chn = -1, .idx = sounds[S_SEA], .vol = 90, .pan = 128, .loop = 1, .freq = 11025 }; sea = snd_sfx_play_ex(&d); if (sea < 0) sea = 1000; }
+    if (sea < 0 && sounds[S_SEA] != SFXHND_INVALID) { sfx_play_data_t d = { .chn = -1, .idx = sounds[S_SEA], .vol = 90, .pan = 128, .loop = 1, .freq = 11025 }; sea = snd_sfx_play_ex(&d); if (sea < 0) sea = 1000; }
     static const uint8_t loud[10] = { 150, 110, 120, 210, 60, 190, 150, 130, 200, 200 }; for (int i = 0; i < 10; i++) if (g.events >> i & 1) play(i, loud[i], 128);
     if (g.events & E_TOOL) play(S_LOAD, 90, 128);
 }
@@ -74,10 +75,12 @@ static void read_pad(float dt) {
 void middle(float y, float size, uint32_t c, const char *s) { text(320 - text_width(size, s) * .5f, y, size, c, s); }
 void bar(float x, float y, float w, float k, uint32_t c) { slab(x - 2, y - 2, x + w + 2, y + 10, 0x80081418, 0x80081418); if (k > .01f) slab(x, y, x + w * k, y + 8, c, c); }
 void row(float y, int n, const char *what, const char *value) { const int on = pick == n; if (on) slab(150, y - 4, 490, y + 26, 0xc0d98a2b, 0x80d98a2b); text(164, y, .9f, on ? WHITE : GREY, what); if (value) text(476 - text_width(.9f, value), y, .9f, on ? WHITE : SAND, value); }
+static int more(void) { return has_mission + (has_mission && card_there() >= 0); }
 static void show_menu(void) {
     slab(0, 0, 640, 480, 0x60081c28, 0xa0081c28); middle(62, 2.2f, WHITE, "ATOLL NORD"); middle(120, .8f, SAND, say("The machines keep the radio masts. Take them back.", "Die Maschinen halten die Funkmasten. Hol sie zurück."));
-    const char *const l[3] = { say("easy", "leicht"), say("normal", "normal"), say("hard", "schwer") }; row(176, 0, say("Start", "Start"), NULL); row(210, 1, say("Island", "Insel"), names[island]); row(244, 2, say("Machines", "Maschinen"), l[level]); row(278, 3, say("Language", "Sprache"), german ? "Deutsch" : "English"); if (has_mission) row(312, 4, say("Mission of the demo", "Mission der Demo"), failed ? say("does not fit", "passt nicht") : NULL);
-    slab(110, 344, 530, 470, 0x90081418, 0x90081418); static const char *const e[5] = { "Stick: look     Y A X B: walk", "R: fire     L: run", "Pad up: jump     Pad down: crouch", "Pad left: reload, next tool     right: pulse", "Stand at a mast until it is yours" }, *const d[5] = { "Stick: umsehen     Y A X B: gehen", "R: schießen     L: rennen", "Kreuz hoch: springen     runter: ducken", "Kreuz links: laden, Werkzeug     rechts: Impuls", "Bleib an einem Mast, bis er dir gehört" }; for (int i = 0; i < 5; i++) middle(346 + (float)i * 23, .75f, i < 4 ? GREY : SAND, german ? d[i] : e[i]);
+    const char *const l[3] = { say("easy", "leicht"), say("normal", "normal"), say("hard", "schwer") }; row(176, 0, say("Start", "Start"), NULL); row(210, 1, say("Island", "Insel"), names[island]); row(244, 2, say("Machines", "Maschinen"), l[level]); row(278, 3, say("Language", "Sprache"), german ? "Deutsch" : "English"); if (has_mission) row(312, 4, say("Mission of the demo", "Mission der Demo"), failed ? say("does not fit", "passt nicht") : NULL); if (more() > 1) row(346, 5, say("Go on with the mission", "Mission fortsetzen"), NULL);
+const float low = more() > 1 ? 14 : 0;
+    slab(110, 344 + low * 2.4f, 530, 476, 0x90081418, 0x90081418); static const char *const e[5] = { "Stick: look     Y A X B: walk", "R: fire     L: run", "Pad up: jump     Pad down: crouch", "Pad left: reload, next tool     right: pulse", "Stand at a mast until it is yours" }, *const d[5] = { "Stick: umsehen     Y A X B: gehen", "R: schießen     L: rennen", "Kreuz hoch: springen     runter: ducken", "Kreuz links: laden, Werkzeug     rechts: Impuls", "Bleib an einem Mast, bis er dir gehört" }; for (int i = 0; i < 5; i++) middle(346 + low * 2.4f + (float)i * (low ? 19 : 23), low ? .65f : .75f, i < 4 ? GREY : SAND, german ? d[i] : e[i]);
 }
 static void show_pause(void) { slab(0, 0, 640, 480, 0xa0081c28, 0xa0081c28); middle(130, 1.6f, WHITE, say("Pause", "Pause")); row(210, 0, say("Go on", "Weiter"), NULL); row(244, 1, say("Start again", "Neu beginnen"), NULL); row(278, 2, say("Menu", "Menü"), NULL); }
 static void show_game(void) {
@@ -106,16 +109,16 @@ static int cycle(int v, int by, int n) { return (v + by + n) % n; }
 
 /* ------------------------------------------------------------- frame */
 static void own_tools(void) { uint32_t n; uint8_t *b = load("TOOLS.BIN", &n); if (!b || tools_use(b, n)) printf("AN no tools\n"); free(b); }
-static void back(void) { if (mission) { mission_end(); own_tools(); mission = 0; } menu = 1; pick = 0; use_island(island); }
-static void begin_mission(void) { have = -1; free(file); file = NULL; if (mission_begin(level, german)) { failed = 1; mission = 1; back(); } else { mission = 1; menu = 0; } }
+static void back(void) { if (mission) { mission_end(); own_tools(); mission = 0; card_look(); } menu = 1; pick = 0; use_island(island); }
+static void begin_mission(int again) { have = -1; free(file); file = NULL; if (mission_begin(level, german, again)) { failed = 1; mission = 1; back(); } else { mission = 1; menu = 0; } }
 static void move_menu(float dt) {
     static int tilt; const int t = sy > 70 ? 1 : sy < -70 ? -1 : 0, down = (t != tilt ? t : 0) + !!(pressed & CONT_DPAD_DOWN) - !!(pressed & CONT_DPAD_UP); tilt = t; const int side = !!(pressed & CONT_DPAD_RIGHT) - !!(pressed & CONT_DPAD_LEFT); const int go = !!(pressed & (CONT_A | CONT_START));
     if (down || side || go) play(S_STEP, 200, 128);
     if (menu) {
-        menu_t += dt; pick = cycle(pick, down, 4 + has_mission); const int by = side ? side : go; if (pick == 0 && go) { menu = 0; use_island(island); return; } if (pick == 4 && go) { begin_mission(); return; }
+        menu_t += dt; pick = cycle(pick, down, 4 + more()); const int by = side ? side : go; if (pick == 0 && go) { menu = 0; use_island(island); return; } if (pick == 4 && go) { begin_mission(0); return; } if (pick == 5 && go) { begin_mission(1); return; }
         if (by && pick == 1) { const int was = island; island = cycle(island, by, nisland); if (was != island) use_island(island); } else if (by && pick == 2) level = cycle(level, by, 3); else if (by && pick == 3) german ^= 1;
         g.yaw += dt * .06f; g.pitch = -.06f; g.y = ground(g.x, g.z) + 9; g.t += dt; g.eye = 1.7f;
-    } else { pick = cycle(pick, down, 3); if (pressed & CONT_START || (go && pick == 0)) paused = 0; else if (go) { paused = 0; const int p = pick; pick = 0; if (p == 2) back(); else if (mission) begin_mission(); else use_island(island); } }
+    } else { pick = cycle(pick, down, 3); if (pressed & CONT_START || (go && pick == 0)) paused = 0; else if (go) { paused = 0; const int p = pick; pick = 0; if (p == 2) back(); else if (mission) begin_mission(0); else use_island(island); } }
 }
 #ifdef TOUR
 static void __attribute__((unused)) tour(void) {                                 /* shows the game by itself, for the emulator */
@@ -134,9 +137,9 @@ static void __attribute__((unused)) tour(void) {                                
 #endif
 int main(void) {
     printf("AN start\n"); vid_set_mode(DM_640x480, PM_RGB565); flashrom_syscfg_t sys; if (flashrom_get_syscfg(&sys) >= 0 && sys.language == FLASHROM_LANG_GERMAN) german = 1;
-    uint32_t n; uint8_t *art = load("ART.BIN", &n); if (!art) fail("Cannot read ART.BIN"); if (render_init(art, n)) fail("Cannot use ART.BIN"); free(art); sound_init();
+    uint32_t n; uint8_t *art = load("ART.BIN", &n); if (!art) fail("Cannot read ART.BIN"); if (render_init(art, n)) fail("Cannot use ART.BIN"); free(art); snd_init(); own_sounds();
     { static const FlowOut out = { flow_message, flow_token_set, wake_machines, add_pulses }; uint8_t *b = load("MODELS.BIN", &n); if (!b || (nmodels = render_models(b, n)) < 0) { nmodels = 0; printf("AN no models\n"); } own_tools(); b = load("LOGIC.BIN", &n); if (!b || flow_use(b, n, &out)) printf("AN no logic\n"); scripts = load("SCRIPTS.BIN", &scripts_size); }
-    has_mission = mission_there(); find_islands(); if (!nisland) fail("No island on the disc"); use_island(0); printf("AN ready: %d islands, %d models, %d tools, scripts use %d KB\n", nisland, nmodels, ntool, script_kbytes());
+    has_mission = mission_there(); if (has_mission) card_look(); find_islands(); if (!nisland) fail("No island on the disc"); use_island(0); printf("AN ready: %d islands, %d models, %d tools, scripts use %d KB\n", nisland, nmodels, ntool, script_kbytes());
     uint64_t last = timer_us_gettime64(), mark = last, busy = 0; int frames = 0, most = 0;
     for (;;) {
         const uint64_t t = timer_us_gettime64(); const float dt = clampf((float)(t - last) * 1e-6f, .001f, .07f); last = t; read_pad(dt); g.events = 0;
@@ -144,7 +147,7 @@ int main(void) {
 #if TOUR < 20
         tour();
 #else
-        { static int begun; float x = 0, y = 0; if (!begun) { begun = 1; german = 1; begin_mission(); continue; } there = 1; if (mission) mission_tour(&held, &pressed, &left, &right, &x, &y); sx = (int)(x * 127); sy = (int)(y * 127); }
+        { static int begun; float x = 0, y = 0; if (!begun) { begun = 1; german = 1; begin_mission(TOUR == 43 && card_there() >= 0); continue; } there = 1; if (mission) mission_tour(&held, &pressed, &left, &right, &x, &y); sx = (int)(x * 127); sy = (int)(y * 127); }
 #endif
 #endif
         if (menu || paused) move_menu(dt);

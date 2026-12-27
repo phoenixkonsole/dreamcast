@@ -19,4 +19,6 @@ extern int story_steps, story_lost;
 float story_number(int node, int port, float other); const float *story_vector(int node, int port); int story_who(int node, int port);
 void world_arrive(int node, int kind, int thing, int port, const float *v);
 void world_place(int who, float *p, float *ahead);       /* where somebody is and looks */
+int  story_parts(void *part);                            /* struct Part of demo.h */
+uint32_t story_size(void);
 #endif

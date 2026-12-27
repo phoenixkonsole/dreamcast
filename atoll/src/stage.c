@@ -66,7 +66,7 @@ static void daylight(void) {
         { 16.5f, 1.02f, .99f, .92f, .75f, .84f, .90f, .17f, .40f, .67f }, { 18.8f, .95f, .72f, .52f, .92f, .60f, .38f, .25f, .30f, .50f }, { 20.5f, .45f, .48f, .70f, .16f, .20f, .33f, .05f, .08f, .20f }, { 24, .42f, .48f, .72f, .10f, .15f, .27f, .03f, .06f, .16f } };
     int k = 0; while (k < 6 && d.clock >= at[k + 1][0]) k++; const float t = clampf((d.clock - at[k][0]) / (at[k + 1][0] - at[k][0]), 0, 1); float v[9]; for (int i = 0; i < 9; i++) v[i] = at[k][i + 1] + (at[k + 1][i + 1] - at[k][i + 1]) * t;
 #define RGB(p) (0xff000000 | (uint32_t)(clampf((p)[0], 0, 1) * 255) << 16 | (uint32_t)(clampf((p)[1], 0, 1) * 255) << 8 | (uint32_t)(clampf((p)[2], 0, 1) * 255))
-    for (int i = 0; i < 3; i++) dayk[i] = v[i];
+    if (d.night && !d.film_eye) for (int i = 0; i < 9; i++) v[i] = fmaxf(v[i], i < 3 ? .8f : .3f); for (int i = 0; i < 3; i++) dayk[i] = v[i];
     day = RGB(v); high = RGB(v + 6); const uint32_t h = RGB(v + 3); static float far; if (h != haze || far != FAR) { haze = h; far = FAR; pvr_fog_table_color(1, v[3], v[4], v[5]); pvr_fog_table_linear(150, FAR); }
     for (int i = 0; i < 32; i++) {                       /* from the side away from the sun to the one towards it: blue of the sky, then the warm sun */
         const float s = (float)i * (2 / 31.f) - 1, sun = s > 0 ? s * .74f : 0, sky = .50f + .09f * (s + 1); float c[3]; for (int k = 0; k < 3; k++) c[k] = v[k] * sun * (k == 0 ? 1.06f : k == 2 ? .90f : 1) + (v[k] * .62f + (v[3 + k] * .6f + v[6 + k] * .4f) * .62f) * sky * (k == 2 ? 1.08f : 1); lamp[i] = RGB(c); }
@@ -240,6 +240,18 @@ APART void people(int leaf) {
     for (int i = 0; i < d.nactor; i++) { const Actor *a = &d.actors[i]; const Thing *t = &d.things[a->thing]; if (!(d.shown[a->thing] & 1)) continue; const float dx = t->m[3] - cam[0], dy = t->m[7] - cam[1], dz = t->m[11] - cam[2], l = fsqrt(dx * dx + dy * dy + dz * dz) * (400 / F); if (l > 200 || (l > 17 && !seen(t->m[3], t->m[7], t->m[11], 14))) continue; pose(a->move, a->t, 0, 0, 0, t->m); body(t->model, l > 26, 0, leaf, WHITE); }
 }
 static int turn_of(float y, float x) { const float a = fabsf(x), b = fabsf(y), k = a > b ? b / (a + 1e-9f) : a / (b + 1e-9f); float t = k * (1.055f - .27f * k) * (256 / 6.2832f); if (b > a) t = 64 - t; if (x < 0) t = 128 - t; return (int)(y < 0 ? 256 - t : t) & 255; }
+/* the corners of what is held, moved to where the hands are now: the pose of the moment (aimed or not), and what a movement adds to it */
+static float fit_at[4][12];
+static void grip(const Gun *e) {
+    const int aim = d.part[g.tool] & 2 ? HM_REFLEX : HM_IRON, a = e->moves[HM_IDLE].first, b = e->moves[aim].first, m = d.hand; const float z = clampf(d.zoom, 0, 1), y = z * z * (3 - 2 * z); int p = a, q = a; float s = 0, add = 0;
+    if (m != HM_IDLE) { const float f = clampf(d.hand_t, 0, .999f) * (float)(e->moves[m].many - 1); p = e->moves[m].first + (int)f; q = p + (e->moves[m].many > 1); s = f - (float)(int)f; const float in = d.hand_t * e->moves[m].len * 9, out = (1 - d.hand_t) * e->moves[m].len * 7; add = m == HM_FIRE ? 1 - .6f * y : m == HM_SELECT ? fminf(out, 1) : fminf(fminf(in, out), 1); }
+    const float wa = 1 - y - add, wp = add * (1 - s), wq = add * s; static int16_t at[2048][3]; for (int i = 0; i < 2; i++) {
+        if (e->mesh[i] < 0) continue; const int n = (int)e->spots[i], nv = (int)e->corners[i]; const uint16_t *which = (const uint16_t *)(hands + e->at[i]); const int16_t *c = (const int16_t *)which + ((nv + 1) & ~1), *A = c + a * n * 3, *B = c + b * n * 3, *P = c + p * n * 3, *Q = c + q * n * 3; Mesh *mesh = (Mesh *)demo_mesh(e->mesh[i]); MeshVertex *v = (MeshVertex *)(mesh + 1); const float k = 1 / (8192 * mesh->scale); const float o[3] = { mesh->mid[0] / mesh->scale, mesh->mid[1] / mesh->scale, mesh->mid[2] / mesh->scale };
+        for (int j = 0; j < n; j++, A += 3, B += 3, P += 3, Q += 3) { __builtin_prefetch(A + 48); for (int x = 0; x < 3; x++) at[j][x] = (int16_t)clampf(((float)A[x] * wa + (float)B[x] * y + (float)P[x] * wp + (float)Q[x] * wq) * k - o[x], -32700, 32700); }
+        for (int j = 0; j < nv; j++) { const int16_t *w = at[which[j]]; v[j].p[0] = w[0]; v[j].p[1] = w[1]; v[j].p[2] = w[2]; }
+    }
+    const float (*t)[4][12] = (const float (*)[4][12])(hands + e->places); for (int i = 0; i < 4; i++) for (int k = 0; k < 12; k++) fit_at[i][k] = t[a][i][k] * wa + t[b][i][k] * y + t[p][i][k] * wp + t[q][i][k] * wq;
+}
 static void bumps(int which, const float *t) {            /* the same once more: the light on each bump, as the sun stands to it now */
     static V o[4096]; static uint32_t how[4096]; const Mesh *m = demo_mesh(which); const MeshVertex *v = (const MeshVertex *)(m + 1); const MeshGroup *e = (const MeshGroup *)(v + m->nv); const uint16_t *s = (const uint16_t *)(e + m->ng + m->nfar + m->nlow); const uint16_t (*span_)[2] = (const uint16_t (*)[2])part + part_at[which]; matrix(t, m->mid, m->scale);
     const float sun[3] = { sunward[0] * R[0] + sunward[1] * R[1] + sunward[2] * R[2], sunward[0] * U[0] + sunward[1] * U[1] + sunward[2] * U[2], -(sunward[0] * D[0] + sunward[1] * D[1] + sunward[2] * D[2]) }, l = 1 / fsqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]), x = sun[0] * l, y = sun[1] * l, z = sun[2] * l;
@@ -250,7 +262,15 @@ static void bumps(int which, const float *t) {            /* the same once more:
 }
 APART void in_hand(int again) {                              /* before the eye, in a small space of its own */
     const int k = tools[g.tool].model & 0xffff; if (k >= d.nmodel || d.car >= 0 || d.swim) return; const Mesh *q = demo_mesh(k); const float sway = sinf(g.bob) * .010f, dip = fabsf(cosf(g.bob)) * .008f + (g.load > 0 ? sinf(clampf(g.load / tools[g.tool].reload, 0, 1) * PI) * .28f : 0), z = d.zoom, x = .15f * (1 - z) + sway * (1 - z), y = -.17f - dip + z * .075f, w = -(q->mid[2] + .06f) - .34f + g.kick * .03f;
+    const Gun *e = guns && guns[g.tool].mesh[0] >= 0 ? &guns[g.tool] : NULL; if (e && !again) grip(e);
     nearest = .06f; static matrix_t keep; memcpy(keep, view, sizeof keep); const float f = 430; memset(view, 0, sizeof view); view[0][0] = f; view[1][1] = -f; view[2][0] = -W / 2; view[2][1] = -H / 2; view[2][3] = -1;
+    if (e) {
+        const float s = 1 - z * .8f, roll = g.kick * .010f, m[12] = { 1, 0, 0, sway * s, 0, 1, 0, -fabsf(cosf(g.bob)) * .008f * s, 0, 0, 1, roll }; const uint32_t c = d.cloaked ? 0xff788890 : WHITE; bare = 1; for (int i = 0; i < 2; i++) { own = e->mesh[i]; if (own < 0) continue; if (again) bumps(own, m); else draw(own, m, 0, 0, 0, c); } own = -1; bare = 0;
+        if (!again) for (int i = 0; i < 3; i++) if (e->fit[i] >= 0 && d.part[g.tool] >> i & 1) { float t[12]; memcpy(t, fit_at[i], sizeof t); for (int k = 0; k < 3; k++) t[4 * k + 3] += m[4 * k + 3]; own = e->fit[i]; draw(own, t, 0, 1, 0, c); }
+        own = -1; if (again && d.hand == HM_FIRE && d.hand_t * e->moves[HM_FIRE].len < .05f && !(d.part[g.tool] & 1 && e->fit[0] >= 0) && fx[X_MUZZLE]) {       /* the flash, turned another way each time */
+            const float *t = fit_at[3], r = (g.tool == 2 ? .20f : .14f) * (1 - .5f * z), a = (float)(g.clip[g.tool] * 7 % 13), sa = sinf(a) * r, ca = cosf(a) * r, p[3] = { t[3] + m[3], t[7] + m[7], t[11] + m[11] - .04f }, h[3] = { ca, sa, 0 }, v[3] = { -sa, ca, 0 }; mat_load(&view); head(&h_soil[fx[X_MUZZLE] - d.soils]); sprite(p, h, v, 0, 0, 1, WHITE); }
+        memcpy(view, keep, sizeof keep); nearest = .25f; bare = 0; return;
+    }
     const float m[12] = { 1, 0, 0, x - q->mid[0], 0, 1, 0, y - q->mid[1], 0, 0, 1, w }; if (again) bumps(k, m); else { bare = 1; own = k; draw(k, m, 0, 0, 0, d.cloaked ? 0xff788890 : WHITE); } memcpy(view, keep, sizeof keep); nearest = .25f; bare = 0; own = -1;
 }
 
@@ -285,11 +305,23 @@ APART void effects(void) {
     head(&h_glow); for (int i = 0; i < NNADE; i++) if (nades[i].live) { glow(nades[i].x, nades[i].y, nades[i].z, .10f, 0xff405030); glow(nades[i].x, nades[i].y, nades[i].z, .3f, fmodf(nades[i].t, .5f) < .15f ? 0xffff4020 : 0x40ff4020); }
 }
 
+/* the goggles: everything brighter, then only green is left of it; the lamp: what is before it, brighter */
+static void all_over(pvr_poly_hdr_t *h, uint32_t c, float z) { head(h); const V t[4] = { { 1, 0, 0, z, 0, 0, c }, { 1, W, 0, z, 0, 0, c }, { 1, W, H, z, 0, 0, c }, { 1, 0, H, z, 0, 0, c } }; quad(&t[0], &t[1], &t[2], &t[3]); }
+static void goggles(void) {
+    static pvr_poly_hdr_t more, only, lamp_; static int made; if (!made) { made = 1; pvr_poly_cxt_t c; pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY); c.gen.fog_type = PVR_FOG_DISABLE; c.gen.culling = PVR_CULLING_NONE; c.depth.write = PVR_DEPTHWRITE_DISABLE; c.depth.comparison = PVR_DEPTHCMP_ALWAYS; c.gen.shading = PVR_SHADE_GOURAUD; c.blend.src = PVR_BLEND_DESTCOLOR; c.blend.dst = PVR_BLEND_ONE; pvr_poly_compile(&more, &c); pvr_poly_compile(&lamp_, &c); c.blend.src = PVR_BLEND_DESTCOLOR; c.blend.dst = PVR_BLEND_ZERO; pvr_poly_compile(&only, &c); }
+    if (d.part[g.tool] & 4 && d.car < 0 && !d.swim && demo_fits(g.tool) & 4 && dayk[0] < .97f) { const float dark = clampf((1 - dayk[0]) * 2.2f, .25f, 1); head(&lamp_); static const float rad[5] = { 0, 70, 120, 170, 225 }, much[5] = { 1, .85f, .5f, .17f, 0 }; static V ring_[5][17];
+        for (int k = 0; k < 5; k++) for (int i = 0; i < 17; i++) { const float a = (float)i * PI / 8; const uint32_t c = (uint32_t)(dark * much[k] * 250); ring_[k][i] = (V){ 1, 320 + cosf(a) * rad[k], 240 + sinf(a) * rad[k], 17, 0, 0, 0xff000000 | c << 16 | c << 8 | c }; }
+        for (int pass = 0; pass < 2; pass++) for (int k = 0; k < 4; k++) for (int i = 0; i < 16; i++) quad(&ring_[k][i], &ring_[k][i + 1], &ring_[k + 1][i + 1], &ring_[k + 1][i]); }
+    letters_from(20); if (!d.night) return; if (dayk[0] < .7f) { all_over(&more, WHITE, 17.5f); all_over(&more, WHITE, 18); } all_over(&more, 0xff909090, 18.5f); all_over(&only, 0xff48ff58, 19);
+    const float r = (float)((int)(now * 50) % 7); for (int i = 0; i < 40; i++) { const float y = (float)i * 12 + r; slab(0, y, W, y + 2, 0x18000000, 0x18000000); }        /* lines and a dark rim, as goggles have */
+    slab(0, 0, W, 70, 0xa0000800, 0x00000800); slab(0, H - 70, W, H, 0x00000800, 0xa0000800);
+}
+
 /* ------------------------------------------------------------- frame */
 static void eye(void) {
     float s = d.shake; if (d.film_eye) {
         for (int k = 0; k < 3; k++) { cam[k] = d.eye[k]; D[k] = d.look[k]; U[k] = d.up[k]; } R[0] = D[1] * U[2] - D[2] * U[1]; R[1] = D[2] * U[0] - D[0] * U[2]; R[2] = D[0] * U[1] - D[1] * U[0]; const float w = d.fov > 5 && d.fov < 150 ? d.fov : 60; F = 240 / tanf(w * PI / 360); FAR = 1500; look(); return; }
-    FAR = 1000; F = 400 * (1 + d.zoom * (tools[g.tool].automatic ? 1.3f : .5f)); const float p = g.pitch + g.kick * .008f + s * sinf(now * 47) * .1f, yaw = g.yaw + s * sinf(now * 39) * .08f, roll = g.state == G_LOST ? fminf(g.over, .7f) : sinf(g.bob) * .003f, sy = sinf(yaw), cy = cosf(yaw), sp = sinf(p), cp = cosf(p), sr = sinf(roll), cr = cosf(roll);
+    FAR = 1000; F = 400 * (1 + d.zoom * (tools[g.tool].automatic ? d.part[g.tool] & 2 ? 1.0f : .8f : .5f)); const float p = g.pitch + g.kick * .008f + s * sinf(now * 47) * .1f, yaw = g.yaw + s * sinf(now * 39) * .08f, roll = g.state == G_LOST ? fminf(g.over, .7f) : sinf(g.bob) * .003f, sy = sinf(yaw), cy = cosf(yaw), sp = sinf(p), cp = cosf(p), sr = sinf(roll), cr = cosf(roll);
     cam[0] = g.x; cam[1] = g.y + g.eye + fabsf(sinf(g.bob)) * .05f; cam[2] = g.z; D[0] = sy * cp; D[1] = sp; D[2] = -cy * cp; const float r[3] = { cy, 0, sy }, u[3] = { -sy * sp, cp, cy * sp }; for (int k = 0; k < 3; k++) { R[k] = r[k] * cr + u[k] * sr; U[k] = u[k] * cr - r[k] * sr; }
     if (d.car >= 0) { const Thing *c = &d.things[d.car]; const float back = 7 + d.balls[d.car].r * .5f; float o[3] = { c->m[3], c->m[7] + 2.4f, c->m[11] }, v[3] = { -D[0], .16f - D[1] * .8f, -D[2] }; const float l = 1 / fsqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (int k = 0; k < 3; k++) v[k] *= l; float far = back; for (float a = 1; a < back; a += 1) if (ground(o[0] + v[0] * a, o[2] + v[2] * a) > o[1] + v[1] * a - .5f) { far = a; break; } for (int k = 0; k < 3; k++) cam[k] = o[k] + v[k] * far; }
     look();
@@ -311,5 +343,5 @@ void stage_frame(void (*over)(void)) {
     if (clocked == 58) memset(cost, 0, sizeof cost); if (clocked == 59) { int all = 0, n = 0; for (int k = 0; k < 700; k++) { all += cost[k][0]; n += cost[k][1] + cost[k][2]; } printf("AN models %d of %d:", n, all); for (int i = 0; i < 12; i++) { int b = 0; for (int k = 0; k < 700; k++) if (cost[k][0] > cost[b][0]) b = k; printf(" %d:%d/%d+%d", b, cost[b][0], cost[b][1], cost[b][2]); cost[b][0] = 0; } printf("\n"); }
     if (++clocked == 60) { static const char *const what[13] = { "", "find", "sky", "land", "scene", "trees", "men", "hand", "leaf", "men2", "grain", "water", "fx" }; printf("AN us"); for (int k = 1; k < 13; k++) { printf(" %s %d/%d", what[k], (int)(spent[k] / 60), (int)(count[k] / 60)); spent[k] = count[k] = 0; } printf(" all %d reach %.2f last %.1f\n", stat_tris, (double)reach, (double)last_); clocked = 0; }
 #endif
-    DONE(0); over(); DONE(12); pvr_list_finish(); pvr_scene_finish(); last_ = last_ * .7f + (float)(timer_us_gettime64() - t0) * .0003f;
+    if (!d.film_eye && g.state == G_PLAY) goggles(); DONE(0); over(); DONE(12); pvr_list_finish(); pvr_scene_finish(); last_ = last_ * .7f + (float)(timer_us_gettime64() - t0) * .0003f;
 }

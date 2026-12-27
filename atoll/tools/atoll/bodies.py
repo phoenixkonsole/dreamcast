@@ -250,7 +250,7 @@ class Bodies:
             if not mats:
                 mats = shapes.materials(self.files, "", where)
             for i in np.unique(k):
-                pic, colour, leaves, hidden, bump, gloss = mats[i] if i < len(mats) else (None, np.array([.5, .5, .5]), False, False, None, None)
+                pic, colour, leaves, hidden, bump, gloss = mats[i][:6] if i < len(mats) else (None, np.array([.5, .5, .5]), False, False, None, None)
                 if hidden:
                     continue
                 num = self.pictures.add(pic, leaves, 128 if any(x in where for x in ("body", "torso", "base", "head", "face")) else 64, bump, gloss) if pic else None

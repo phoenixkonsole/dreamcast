@@ -28,4 +28,5 @@ void  make_header(pvr_poly_hdr_t *h, pvr_list_t list, int t, int how);
 void  card(float x, float y, float z, float wide, float high, uint32_t c);
 void  glow(float x, float y, float z, float size, uint32_t c);
 void  letters_first(void);                               /* what is written comes before everything else, later things before earlier ones */
+void  letters_from(float z);
 #endif

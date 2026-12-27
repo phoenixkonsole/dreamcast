@@ -271,6 +271,7 @@ void text(float x, float y, float size, uint32_t colour, const char *s) {
 void slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom) { const float d = depth += .5f; head(&h_slab); const V t[4] = { { 1, x0, y0, d, 0, 0, top }, { 1, x1, y0, d, 0, 0, top }, { 1, x1, y1, d, 0, 0, bottom }, { 1, x0, y1, d, 0, 0, bottom } }; quad(&t[0], &t[1], &t[2], &t[3]); }
 
 void letters_first(void) { depth = 10; }
+void letters_from(float z) { depth = z; }
 void render_frame(void (*over)(void), int playing) {
     now = g.t; stat_tris = 0; depth = 10; camera(); find_plants(); pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY); sky(); lands(); things(); scenery(); solid_plants(); if (playing && g.state == G_PLAY) tool(); pvr_list_finish();

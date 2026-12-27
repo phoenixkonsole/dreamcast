@@ -38,7 +38,7 @@ python3 atoll/tools/inspect_.py "/pfad/zum/Spiel"   # wie viel davon die Leser v
 `GAME` ist der Ordner des **installierten** Spiels oder eine `level.pak`. Auf eine Disc passen neun Inseln.
 **Discs mit fremden Inhalten sind nur für dich**, gib sie nicht weiter. Im Image Creator gibt es das Spiel noch nicht.
 
-Für die Stimmen im Demo-Modus braucht der PC `ffmpeg`. Ohne läuft die Mission nur mit Untertiteln.
+Für Stimmen, Klänge und Musik im Demo-Modus braucht der PC `ffmpeg`. Ohne läuft die Mission nur mit Untertiteln.
 
 ## Demo-Modus
 
@@ -47,14 +47,16 @@ Auf der Disc liegt die Mission der Einzelspieler-Demo, umgerechnet für die Drea
 | | Was aus deiner Demo kommt | Was vereinfacht ist |
 |---|---|---|
 | Land | Der gespielte Teil der Insel, 2,56 × 2,56 km mit einer Höhe alle 4 m, die Bodenfarben mit 1 m je Punkt | Weiter weg grober, Höhlen nur als Modelle |
-| Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Texturen mit 64 oder 128 Punkten Kantenlänge, kein Bump-Mapping, keine Schatten |
+| Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Texturen mit 64 oder 128 Punkten Kantenlänge, Bump-Mapping nur an der Waffe in der Hand, sonst ist das Relief in die Textur gerechnet; keine Schatten |
 | Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, Gras und Farne werden mit dem Abstand dünner |
 | Figuren | Koreaner und das eigene Team mit Skelett und den Bewegungen des Spiels | 17 Knochen, zwei je Punkt, keine Mimik |
-| Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten für Bildeffekte, Musik und Radar tun nichts |
+| Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten für Bildeffekte und Radar tun nichts |
 | Filme | Vorspann, Flug in der C-17, Fallschirmsprung und die Szenen im Spiel, mit Kamera, Darstellern, englischen Stimmen und Untertiteln | Bewegungen mit 6 Bildern je Sekunde gespeichert und dazwischen berechnet |
-| Regeln | Nanosuit mit vier Betriebsarten, vier Waffen mit ihren Werten, Granaten, Nahkampf, Fahrzeuge und Boote, zerstörbare Dinge | Physik nur für lose Gegenstände, keine Zusatzteile für Waffen, keine Nachtsicht, kein Fernglas |
+| Waffen | Vier Waffen mit den Händen des Nanosuits und den Bewegungen des Spiels; Feuermodi, Schalldämpfer, Reflexvisier und Lampe | Bewegungen mit 6 bis 15 Bildern je Sekunde. Zubehör ist von Anfang an dabei. Zielfernrohr, Laser und Granatwerfer fehlen |
+| Regeln | Nanosuit mit vier Betriebsarten, Nachtsicht, Granaten, Nahkampf, Fahrzeuge und Boote, zerstörbare Dinge | Physik nur für lose Gegenstände, kein Fernglas |
 | Gegner | Plätze, Gruppen, Wege und Werte | **Eigene KI:** hören, sehen, suchen, Deckung nehmen, Granaten werfen, Verstärkung. Sie verhalten sich ähnlich, nicht gleich |
-| Klang | Die Stimmen | Schüsse, Schritte und Meer kommen aus Atoll Nord, Musik fehlt |
+| Klang | Stimmen, Schüsse, Einschläge, Schritte je Untergrund, Fahrzeuge, Umgebung | Je Klang nur wenige Varianten, kein Hall |
+| Musik | Die Stücke der Mission; der Graph wählt das Thema, die Lage die Stimmung | Wechsel mit kurzer Blende statt im Takt |
 
 Eine andere Mission oder ein anderes Spiel ist nicht vorgesehen: `DEMO=1` ist auf den Level `island` der Demo zugeschnitten und nur damit getestet.
 
@@ -65,11 +67,13 @@ Eine andere Mission oder ein anderes Spiel ist nicht vorgesehen: `DEMO=1` ist au
 | L | beim Vorwärtsgehen rennen, im Stehen zielen |
 | Steuerkreuz hoch | springen |
 | Steuerkreuz runter | ducken; halten: hinlegen |
-| Steuerkreuz links | benutzen, einsteigen, nehmen, sonst laden; halten: nächste Waffe |
-| Steuerkreuz rechts | Granate; halten und A, B, X oder Y: Panzerung, Stärke, Tarnung, Tempo |
+| Steuerkreuz links | benutzen, einsteigen, nehmen, sonst laden; halten und Y: nächste Waffe, A: Feuermodus, X: Visier, B: Schalldämpfer, L: Lampe |
+| Steuerkreuz rechts | Granate; halten und A, B, X oder Y: Panzerung, Stärke, Tarnung, Tempo; halten und L: Nachtsicht |
 | Start | Pause mit Aufträgen; im Film: weiter (auch A) |
 
-Nach dem Tod geht es am letzten Speicherpunkt weiter. Beim Ausschalten geht der Stand verloren.
+Nach dem Tod geht es am letzten Speicherpunkt weiter. Mit einer Speicherkarte (VMU) bleibt der Stand auch beim Ausschalten
+erhalten: Er wird an jedem Speicherpunkt geschrieben und braucht 30 bis 45 Blöcke. Im Menü steht dann „Mission fortsetzen“.
+Während „speichert ...“ zu sehen ist, die Konsole nicht ausschalten.
 
 ## Welche Versionen der Importer liest
 
@@ -129,7 +133,7 @@ Was das **nicht** heißt:
 - **Auf einer echten Dreamcast noch nicht getestet**, der Klang wurde nicht angehört, auch die Stimmen nicht.
 - Ein Testläufer gewinnt das Spiel auf allen drei Inseln (`tests/sim.c`); die Interpreter prüft `tests/logic.c`,
   den Demo-Modus `tests/demo.c` mit einer kleinen eigenen Mission, beide auch mit beschädigten Dateien.
-- Es fehlen Spielstände auf der VMU, Vibration und ein Mehrspielermodus.
+- Es fehlen Spielstände für Atoll Nord selbst (der Demo-Modus speichert), Vibration und ein Mehrspielermodus.
 
 ## Aufbau
 
@@ -140,8 +144,10 @@ Was das **nicht** heißt:
 | `src/flow.c`, `src/script.c` | Logik-Graphen, Lua |
 | `src/demo.c`, `src/story.c` | Demo-Modus: Welt, Leute, Regeln; Graph der Mission. Laufen auch auf dem PC |
 | `src/stage.c`, `src/mission.c` | Demo-Modus: Bild; Dateien, Controller, Anzeigen, Stimmen |
+| `src/ears.c` | Demo-Modus: Klänge und Musik |
+| `src/keep.c`, `src/card.c` | Demo-Modus: Spielstand packen; Speicherkarte |
 | `content` | eigene Werkzeuge, Skript, Missionsgraph und das, was fremde Skripte vorfinden (`compat.lua`) |
 | `src/main.c` | Menü, Anzeigen, Klang, Controller |
-| `tools/atoll` | Importer (`cry`), Inseln (`world`), Bilder (`art`), Klänge (`sounds`), Modelle (`cgf`), Waffen (`tools_`), Logik (`flow`), Auswahl (`content`); für den Demo-Modus Zusammenbau (`demo`, `stage`), Graph (`story`), Modelle und Texturen (`shapes`, `small`), Figuren (`figure`, `bodies`) |
+| `tools/atoll` | Importer (`cry`), Inseln (`world`), Bilder (`art`), Klänge (`sounds`), Modelle (`cgf`), Waffen (`tools_`), Logik (`flow`), Auswahl (`content`); für den Demo-Modus Zusammenbau (`demo`, `stage`), Graph (`story`), Modelle und Texturen (`shapes`, `small`), Figuren (`figure`, `bodies`), Hände und Waffen (`hands`), Klänge und Musik (`bank`) |
 
 GPL v3. Schrift: DejaVu Sans. Lua 5.1.5, © 1994–2012 Lua.org, PUC-Rio, MIT-Lizenz; `make` lädt es von lua.org und prüft die Prüfsumme.
