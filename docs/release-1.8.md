@@ -48,7 +48,8 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 
 - The Open Racing Car Simulator 1.3.7 with its original physics and drivers: 36 tracks and 13 cars, up to eight in a race. Nothing to download
 - **Split screen for one to four players**, together with computer drivers; race, championship and practice
-- In Flycast 46 to 60 frames per second alone, 34 to 45 with four players
+- Cars keep their windows at a distance, and tracks fade in instead of popping up
+- In Flycast mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
 - Only tracks and cars under the Free Art License are included
 
 ### New: Speed Dreams
@@ -205,7 +206,8 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 
 - The Open Racing Car Simulator 1.3.7 mit seiner Originalphysik und seinen Fahrern: 36 Strecken und 13 Autos, bis zu acht in einem Rennen. Nichts herunterzuladen
 - **Geteilter Bildschirm für einen bis vier Spieler**, zusammen mit Computerfahrern; Rennen, Meisterschaft und Training
-- In Flycast allein 46 bis 60 Bilder pro Sekunde, zu viert 34 bis 45
+- Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
+- In Flycast allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
 - Enthalten sind nur Strecken und Autos unter der Free Art License
 
 ### Neu: Speed Dreams

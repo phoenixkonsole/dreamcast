@@ -64,7 +64,7 @@ fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mi
 | `../engine/speeddreams/` | Quelltext von Speed Dreams, mit „Dreamcast:“ gekennzeichneten Änderungen |
 | `sys/` | der Rennablauf, die Fahrer an den Controllern, Anschluss an den Rahmen der TORCS-Portierung |
 | `../torcs/sys/` | Grafik, Klang, Menü; `tools/names.py` setzt den Namen des Spiels ein |
-| `tools/sddata/` | macht aus den Archiven die Dateien für die Disc, mit den Wandlern in `../torcs/tools/tdata` |
+| `tools/sddata/` | macht aus den Archiven die Dateien für die Disc, mit den Wandlern in `tools/sdworld/`, einem älteren Stand von `../torcs/tools/tdata`, der ohne Compiler auskommt |
 | `compat/` | Header für den Compiler der Konsole |
 
 ## Lizenz

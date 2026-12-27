@@ -1,5 +1,5 @@
 """Turns the tracks and cars of Speed Dreams 2.3.0 into the files of the disc. The folders: the unpacked source archives (base, hq, more-hq).
-The files are those of the TORCS port and its tools make them (torcs/tools/tdata); here is only what is different in Speed Dreams.
+The files are those of the TORCS port, sdworld makes them; here is only what is different in Speed Dreams.
 (c) 2026 Pascal Papara, GPL v3."""
 import os
 import re
@@ -10,11 +10,11 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from types import SimpleNamespace
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-sys.path.insert(0, os.environ.get("TORCS_TOOLS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../torcs/tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from tdata import ac3d, base, cars, texts, world  # noqa: E402
+from sdworld import ac3d, base, cars, texts, world  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = ("sc-boxer-96", "sc-cavallo-360", "sc-deckard-conejo", "sc-fmc-gt4", "sc-kanagawa-z35gts", "sc-kongei-kk8s", "sc-lynx-220", "sc-murasama-nsx", "sc-spirit-300")
@@ -72,9 +72,23 @@ def find_tracks(dirs):
     return [(c, n, f) for (c, n), f in sorted(out.items(), key=lambda x: (("road", "oval", "dirt").index(x[0][0]), x[0][1]))]
 
 
+def sample(pic, uv, _grey={}):
+    """world.sample, but the one shadow picture is made grey only once, not for each of a thousand parts"""
+    if id(pic) not in _grey:
+        _grey[id(pic)] = pic, pic[..., :3].mean(-1, dtype=np.float32) / 255
+    g = _grey[id(pic)][1]
+    h, w = g.shape
+    u, v = uv[..., 0] % 1 * w - .5, uv[..., 1] % 1 * h - .5
+    x, y = np.floor(u).astype(int), np.floor(v).astype(int)
+    a, b = u - x, v - y
+    at = lambda i, j: g[(y + j) % h, (x + i) % w]  # noqa: E731
+    return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b
+
+
 def do_track(dirs, out, name, folder, number):
     x = text(f"{folder}/{name}.xml")
     f = world.Finder([folder] + [p for d in dirs for p in (f"{d}/data/textures", f"{d}/data/objects") if os.path.isdir(p)])
+    world.sample = sample
     data = world.pack(f"{folder}/{first(x, '3d description', name + '.acc')}", f, x, f.get(first(x, "background image", "background.png")), name)
     with open(f"{out}/TR{number:02d}.BIN", "wb") as o:
         o.write(data)
