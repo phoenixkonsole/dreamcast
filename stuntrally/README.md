@@ -38,7 +38,7 @@ make -C stuntrally test              # fährt auf dem PC, ohne KallistiOS
 ```
 
 Der Umsetzer in `tools/srdata` rechnet Gelände, Straßen, Röhren, Pflanzen, Gebäude und Autos des Originals für die Konsole um.
-Grafik, Menü und Klang liegen in [`racekit`](../racekit), das sich mehrere Rennspiele teilen; die Physik in `engine/stuntrally`.
+Grafik, Menü und Klang liegen in [`racekit`](../racekit), das auch für andere Rennspiele gedacht ist; die Physik in `engine/stuntrally`.
 
 ## Was fehlt und was geprüft ist
 
