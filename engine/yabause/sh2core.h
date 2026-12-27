@@ -465,6 +465,7 @@ void SH1DeInit(void);
 void SH2DeInit(void);
 void SH2Reset(SH2_struct *context);
 void SH2PowerOn(SH2_struct *context);
+#define SATURN_YIELD 0x100000   /* on top of the cycles: the time slice ends early, see run_both() in saturn.c */
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles);
 void SH2SendInterrupt(SH2_struct *context, u8 vector, u8 level);
 void SH2NMI(SH2_struct *context);

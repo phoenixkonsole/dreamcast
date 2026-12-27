@@ -20,6 +20,7 @@
 #include "vdp2.h"
 #include "yabause.h"
 #include "saturn.h"
+#include "disc.h"
 
 yabsys_struct yabsys;
 int saturn_skip;
@@ -343,9 +344,9 @@ int saturn_init(int region, int sh2core) {
 	if (!(BiosRom = T2MemoryInit(0x80000)) || !(BupRam = T1MemoryInit(0x10000))) return -1;
 	FormatBackupRam(BupRam, 0x10000);
 	if (CartInit(NULL, CART_NONE) || VideoInit(-1) || PerInit(-1) || Cs2Init(CART_NONE, -1, "", NULL, NULL, NULL) || ScuInit() ||
-	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region, 0, 0)) return -1;
+	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region = region ? region : disc.region, 0, 0)) return -1;
 	MappedMemoryInit(MSH2, SSH2, NULL);
-	yabsys.MaxLineCount = 263; yabsys.IsPal = 0;
+	yabsys.IsPal = region == 10 || region >= 12; yabsys.MaxLineCount = yabsys.IsPal ? 313 : 263;
 	YabauseChangeTiming(CLKTYPE_26MHZ);
 	SH2Reset(MSH2); YabauseStopSlave();
 	Cs2Reset(); ScuReset(); ScspReset(); Vdp1Reset(); Vdp2Reset(); SmpcReset(); SH2PowerOn(MSH2);
@@ -364,6 +365,23 @@ u64 YabauseGetTicks(void) { return (u64)clock(); }
 void yabsys_sound_reset(void) { }
 void SaturnError(const char *s) { static char keep[160]; strncpy(keep, s, sizeof keep - 1); saturn_error = keep; }
 
+/* Both processors for some cycles, one after the other. When one signals the other, that one catches up to
+ * this moment first: the libraries send two signals in a row and count on both being seen. */
+static int slice(SH2_struct *c, u32 n) {
+	c->core->Exec(c, n);
+	if (c->cycles < SATURN_YIELD) return 0;
+	c->cycles %= SATURN_YIELD;
+	return 1;
+}
+static void run_both(u32 n) {
+	while (slice(MSH2, n) && MSH2->cycles < n)
+		if (yabsys.IsSSH2Running) while (slice(SSH2, MSH2->cycles)) ;
+	SH2Exec(MSH2, n);
+	if (!yabsys.IsSSH2Running) return;
+	while (slice(SSH2, n)) ;
+	SH2Exec(SSH2, n);
+}
+
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
@@ -375,11 +393,9 @@ void saturn_frame(void) {
 		yabsys.SH2CycleFrac += line;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1, blank = all / 10;
 		yabsys.SH2CycleFrac &= 2047;
-		SH2Exec(MSH2, all - blank);
-		if (yabsys.IsSSH2Running) SH2Exec(SSH2, all - blank);
+		run_both(all - blank);
 		Vdp2HBlankIN();
-		SH2Exec(MSH2, blank);
-		if (yabsys.IsSSH2Running) SH2Exec(SSH2, blank);
+		run_both(blank);
 		ScuExec(all);
 		Vdp2HBlankOUT();
 		yabsys.LineCount++;

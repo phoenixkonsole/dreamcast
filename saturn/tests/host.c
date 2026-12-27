@@ -47,6 +47,7 @@ void disc_music(const DiscTrack *t, u32 fad, u32 end) { static int last; if (ver
 void disc_music_stop(void) { }
 int disc_tray(void) { return 0; }
 
+SH2_struct *sh2_context(int slave) { return calloc(1, sizeof(SH2_struct)); }
 /* no threads */
 int YabThreadStart(unsigned id, void (*f)(void *), void *a) { return -1; } void YabThreadSleep(void) { } void YabThreadWake(unsigned id) { } void YabThreadWait(unsigned id) { } void YabThreadYield(void) { } void YabThreadRemoteSleep(unsigned id) { }
 
@@ -68,7 +69,7 @@ int main(int n, char **a) {
 		else if (!strcmp(a[i], "-v")) verbose = 1;
 	}
 	folder = a[1];
-	int r = saturn_init(1, -1);
+	int r = saturn_init(0, -1);
 	printf("start: %d %s\n", r, saturn_error ? saturn_error : "");
 	if (r) return 1;
 	PerPad_struct *pad = PerPadAdd(&PORTDATA1);

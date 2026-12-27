@@ -955,20 +955,23 @@ static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_
 s32 jit_c_rb(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
 s32 jit_c_rw(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
 u32 jit_c_rl(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
-void jit_c_wb(SH2_struct *sh, u32 a, u32 v) {
+u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
-	if (!p) { MappedMemoryWriteByteNocache(sh, a, v); return; }
+	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	p[(a & 0xFFFFF) ^ 1] = v; if (marked(a)) written(a, 1);
+	return 0;
 }
-void jit_c_ww(SH2_struct *sh, u32 a, u32 v) {
+u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
-	if (!p) { MappedMemoryWriteWordNocache(sh, a, v); return; }
+	if (!p) { u32 t = sh->cycles; MappedMemoryWriteWordNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	*(u16 *)(p + (a & 0xFFFFE)) = v; if (marked(a)) written(a, 2);
+	return 0;
 }
-void jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
+u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
-	if (!p) { MappedMemoryWriteLongNocache(sh, a, v); return; }
+	if (!p) { u32 t = sh->cycles; MappedMemoryWriteLongNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
 	T2WriteLong(p, a & 0xFFFFC, v); if (marked(a)) written(a, 4);
+	return 0;
 }
 u8 *jit_c_ptr(u32 a, int write) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;

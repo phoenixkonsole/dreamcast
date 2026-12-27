@@ -78,6 +78,7 @@ def _content(path: str) -> tuple[int, int]:
 
 
 def _cue(path: str) -> list[Track]:
+    late = 0                                    # a gap behind a track counts for the next one
     found, current, track = [], None, None      # [number, mode, sector size, file, index 1, start of the track in the file, pregap]
     for line in _text(path).splitlines():
         words = re.findall(r'"[^"]*"|\S+', line)
@@ -95,13 +96,16 @@ def _cue(path: str) -> list[Track]:
                 mode, size = int(mode[4]), int(size)
             else:
                 raise DataError(tr("{}: this kind of track is not known: {}", os.path.basename(path), kind))
-            track = [int(words[1]), mode, size, current, None, None, 0]
+            track = [int(words[1]), mode, size, current, None, None, late]
+            late = 0
             found.append(track)
-        elif key in ("INDEX", "PREGAP") and track:
+        elif key in ("INDEX", "PREGAP", "POSTGAP") and track:
             m, s, f = map(int, words[-1].split(":"))
             at = (m * 60 + s) * 75 + f
             if key == "PREGAP":
-                track[6] = at
+                track[6] += at
+            elif key == "POSTGAP":
+                late = at
             else:
                 if track[5] is None:
                     track[5] = at

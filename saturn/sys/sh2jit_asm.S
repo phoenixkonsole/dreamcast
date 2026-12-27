@@ -184,7 +184,7 @@ name: ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
 1:	.long	cname
-! the value has been pushed, it is taken off
+! the value has been pushed, it is taken off; what the store costs beyond the instruction comes back
 #define STORE(name, cname) \
 	.align 5 ;\
 	.global name ;\
@@ -198,6 +198,7 @@ name: ;\
 	mov	r0,r5 ;\
 	jsr	@r1 ;\
 	add	#-J_REGS,r4 ;\
+	sub	r0,r13 ;\
 	RESTORE ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\

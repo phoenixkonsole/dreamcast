@@ -209,6 +209,8 @@ void M68KExec(s32 cycles) {
 	u32 w = 0;
 	while (S.m68k_debt > 0) {
 		if (!nap.valid) { snapshot(); w = m68k_writes; nap_touch = scsp_touch; }
+		u32 pc = C68K.PC - C68K.BasePC;         /* a lost program can run out of the RAM */
+		if (pc >= 0x7FFC0) C68k_Set_PC(&C68K, pc & 0x7FFFF);
 		S.m68k_debt -= M68K->Exec(S.m68k_debt > 96 ? 96 : S.m68k_debt);
 		if (w != m68k_writes || nap_touch != scsp_touch) nap.valid = 0;
 		else if (C68K.PC == nap.pc && !memcmp(nap.regs, C68K.D, sizeof nap.regs)) { nap.idle = 1; S.m68k_debt = 0; break; }
