@@ -179,9 +179,9 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 | Töne im Speicher des Soundchips | 333 Töne, 1,72 MB, dazu 0,14 MB für das, was von der Disc kommt |
 | Stimmen und Musik auf der Disc | 732 Stimmen (11 Minuten), 5 Musikstücke, 21 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
-| Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
+| Ein Spielschritt (20 je Sekunde) | auf dem Weg ins Dorf 5 bis 10 ms, im Dorf und am Ende 20 bis 50 ms |
 | Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
-| Bilder je Sekunde | fest 30; in den dichtesten Kämpfen 0 bis 5 von 300 zu spät |
+| Bilder je Sekunde | fest 30, ab dem Dorf in Kämpfen 20 bis 27, einzelne kurz darunter |
 
 Das Bild kommt immer nach zwei Bildschirmbildern. Ist eins schnell fertig, fängt
 das nächste bis zu 12 ms früher an, so gleichen sich Bilder mit und ohne
@@ -198,6 +198,11 @@ Skeletts für jede Figur gehen 48 Skelette reihum (`TIKI_GetSkeletor` in
 nennen nur noch ihr Ziel; Anfang, Ende und Richtung ergeben sich aus den Wegpunkten
 (`PATHWAY_START` in `fgame/navigate.h`, 700 KB weniger). Vorher war der Speicher nach fünf
 Minuten im Dorf voll.
+
+Die Skripte und Gegner fordern in jedem Schritt Hunderte kleiner Stücke Speicher an. Während
+gespielt wird, kommen sie aus Seiten mit gleich großen Stücken (`sys/moh_small.cpp`) statt
+aus `malloc` von KallistiOS, das jedes Mal eine Sperre nimmt. Ein Schritt im Dorf braucht
+damit ein Drittel weniger Zeit.
 
 Die Bewegungen teilen sich einen festen Platz von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.
