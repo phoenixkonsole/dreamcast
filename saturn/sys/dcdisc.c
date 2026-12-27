@@ -153,7 +153,7 @@ static int fetch(u32 s, u32 offset, u8 *to, u32 n) {
 		u8 *p;
 		for (int t = 0; !(p = here(s)); t++) {
 			drive_stats.waits++;
-			if (!blocking || t > 1000 || tray) return 0;
+			if (!(blocking || disc_patient) || t > 1000 || tray) return 0;
 			sem_wait_timed(&came, 10);
 		}
 		u32 k = raw - offset < n ? raw - offset : n;

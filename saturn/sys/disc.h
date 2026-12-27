@@ -25,3 +25,4 @@ void disc_ahead(u32 sector);                   /* will be wanted soon */
 void disc_music(const DiscTrack *t, u32 fad, u32 end);  /* called as long as music plays, with the position */
 void disc_music_stop(void);
 int disc_tray(void);                           /* 0: closed */
+extern int disc_patient;         /* 1: disc_data waits for the drive, for directories */

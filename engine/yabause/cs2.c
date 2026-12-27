@@ -30,6 +30,7 @@
 #include "scsp.h"
 #include "scu.h"
 #include "smpc.h"
+extern int disc_patient;                     /* disc.c */
 
 #define CDB_HIRQ_CMOK      0x0001
 #define CDB_HIRQ_DRDY      0x0002
@@ -3849,14 +3850,16 @@ partition_struct * Cs2ReadUnFilteredSector(u32 rufsFAD) {
 
   if ((rufspartition = Cs2GetPartition(Cs2Area->outconcddev)) != NULL && !Cs2Area->isbufferfull)
   {
+     // read a sector using cd interface function. A directory is needed at once: this waits for the drive
+     int read;
+     disc_patient = 1; read = Cs2Area->cdi->ReadSectorFAD(rufsFAD, Cs2Area->workblock.data); disc_patient = 0;
+     if (!read)
+        return NULL;
+
      // Allocate Block
      rufspartition->block[rufspartition->numblocks] = Cs2AllocateBlock(&rufspartition->blocknum[rufspartition->numblocks], Cs2Area->getsectsize);
 
      if (rufspartition->block[rufspartition->numblocks] == NULL)
-        return NULL;
-
-     // read a sector using cd interface function
-     if (!Cs2Area->cdi->ReadSectorFAD(rufsFAD, Cs2Area->workblock.data))
         return NULL;
 
      // convert raw sector to type specified in getsectsize

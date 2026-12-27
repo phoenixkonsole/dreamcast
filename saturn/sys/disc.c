@@ -2,6 +2,7 @@
 #include <string.h>
 #include "cdbase.h"
 #include "disc.h"
+int disc_patient;
 
 DiscIndex disc;
 static int music;

@@ -399,6 +399,13 @@ int main(void) {
 		profile();
 #endif
 #ifdef STATS
+		static int lost;
+		if (!lost && (MSH2->regs.PC & ~0xFu) == 0x06000600 && MSH2->regs.SR.all & 0xF0) {   /* the program took a wrong turn */
+			lost = 1; printf("SAT lost in picture %lu: PR %08lx, R", (unsigned long)frames, (unsigned long)MSH2->regs.PR);
+			for (int i = 0; i < 16; i++) printf(" %08lx", (unsigned long)MSH2->regs.R[i]);
+			printf(", stack"); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)MSH2->MappedMemoryReadLong(MSH2, MSH2->regs.R[15] + i * 4));
+			printf("\n");
+		}
 		if (++of == 60) {
 			u32 t = timer_ms_gettime64();
 			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
