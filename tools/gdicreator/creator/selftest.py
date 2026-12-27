@@ -65,7 +65,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, sodium, spaltzeit, spearhead
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -96,6 +96,9 @@ def run():
         assert all(racer._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENSE"))
         from racerdata import convert as racer_convert, disc as racer_disc
         assert racer_convert.track and racer_disc.build
+        assert all(speeddreams._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT"))
+        from sddata import convert as sd_convert
+        assert len(sd_convert.maps()) == 14 and sd_convert.letters() and sd_convert.base.encode
         from rendata import convert         # with all its parts
         assert len(convert.FILES) == 7
         assert all(game._read(name) for game in (mohaa, spearhead) for name in ("1ST_READ.BIN", "IP.BIN"))
@@ -103,6 +106,8 @@ def run():
         assert installer and os.path.getsize(make.NAMES) > 1000
         assert all(os.path.getsize(make.names_of(level)) > 1000 for level, _, _ in make.SPEARHEAD)
         assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
+        assert len(stuntrally.build("", os.path.join(tmp, "own"))) == 2
+        assert len(torcs.build("", os.path.join(tmp, "torcs"))) == 2
         assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)

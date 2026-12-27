@@ -127,6 +127,16 @@ GERMAN = {
     "No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III and High Stakes for the PC.":
         "Hier sind keine Strecken oder Autos, die {} lesen kann. Es liest die von Need for Speed II, II SE, III und Brennender "
         "Asphalt für den PC.",
+    "Rally with jumps, loops and glass pipes": "Rallye mit Sprüngen, Loopings und Glasröhren",
+    "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+    "of the free original. You race against the ghosts of its record drives.":
+        "18 Strecken vom Dschungel bis zum Mars, fünf Pokale und 13 Fahrzeuge vom Rallyewagen bis zum Schwebegleiter, mit der "
+        "Fahrphysik des freien Originals. Du fährst gegen die Geister seiner Rekordfahrten.",
+    "A racing simulation for up to four players": "Eine Rennsimulation für bis zu vier Spieler",
+    "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
+    "against up to seven computer drivers.":
+        "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
+        "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
     "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
     "Contains drastic violence.":
@@ -221,6 +231,16 @@ GERMAN = {
         "In diesem Ordner ist kein Racer 0.5: racer.ini und data/tracks fehlen.",
     "Converting cars and tracks": "Autos und Strecken umwandeln",
     "Racer: {}": "Racer: {}",
+    # Speed Dreams
+    "Racing simulator with 14 tracks, for up to four players": "Rennsimulator mit 14 Strecken, für bis zu vier Spieler",
+    "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
+    "Races against up to seven opponents, practice, and one to four players on one screen.":
+        "Der freie Simulator mit seiner Originalphysik, seinen Fahrern und Strecken: neun Sportwagen, Rundkurse, Landstraßen und "
+        "Ovale. Rennen gegen bis zu sieben Gegner, Training und ein bis vier Spieler an einem Bildschirm.",
+    "Folder of the source archives of Speed Dreams 2.3.0": "Ordner mit den Quelltext-Archiven von Speed Dreams 2.3.0",
+    "There is no Speed Dreams 2.3.0 in this folder: data/tracks, data/cars or data/drivers is missing.":
+        "In diesem Ordner ist kein Speed Dreams 2.3.0: data/tracks, data/cars oder data/drivers fehlt.",
+    "Speed Dreams: {}": "Speed Dreams: {}",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",

@@ -12,9 +12,9 @@ A game is a module with
 
 from __future__ import annotations
 
-from . import descent3, et, ja, jk2, mohaa, racer, redline, renegade, rtcw, sam, sodium, spearhead
+from . import descent3, et, ja, jk2, mohaa, racer, redline, renegade, rtcw, sam, sodium, spearhead, speeddreams
 
-GAMES = (sam, descent3, rtcw, et, renegade, mohaa, spearhead, jk2, ja, sodium, redline, racer)
+GAMES = (sam, descent3, rtcw, et, renegade, mohaa, spearhead, jk2, ja, sodium, redline, racer, speeddreams)
 
 
 def detect(path: str):

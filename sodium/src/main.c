@@ -330,7 +330,7 @@ int main(void) {
         static float tt = 1e9f; static int step = SN_TOUR - 2; const float len = step < 6 ? 4 : 22; tt += dt; there[0] = there[1] = 1;
         if (tt > len) {
             tt = 0; step++; printf("SN step %d\n", step); opt.cash = 25000; opt.manual = 0;
-            if (step == 0) to_menu(S_TITLE); else if (step == 1) { if (!owned(0)) fresh(0); opt.started = 1; opt.car = 0; to_menu(S_MAIN); } else if (step == 2) { opt.done = 3; to_menu(S_NIGHTS); } else if (step == 3) { menu = S_CARS; choice = catalog->ncar - 1; show_choice(); }
+            if (step == 0) to_menu(S_TITLE); else if (step == 1) { if (!owned(0)) fresh(0); opt.started = 1; opt.car = 0; dirty = 1; to_menu(S_MAIN); } else if (step == 2) { opt.done = 3; to_menu(S_NIGHTS); } else if (step == 3) { menu = S_CARS; choice = catalog->ncar - 1; show_choice(); }
             else if (step == 4) { trial = *build_of(0); opt.car = 0; const CarEntry *e = car_entry(0); trial.vinyl = 3; trial.kit = e->nkit > 2 ? e->kits[2] : 0; trial.spoiler = e->nspoiler > 1 ? e->spoilers[1] : 0; trial.rim = 5; trial.neon = 1; trial.up[U_NITRO] = 2; trial.up[U_ENGINE] = 1; *build_of(0) = trial; show_car(&trial); menu = S_TUNE; pick = R_VINYL; }
             else if (step == 5) { to_menu(S_QUICK); } else { static const uint8_t md[] = { M_CIRCUIT, M_DRAG, M_DRIFT, M_CIRCUIT, M_KNOCKOUT }; int k = (step - 6) % 5; opt.lang = lang = k & 1; opt.mode = md[k]; opt.track = md[k] == M_DRAG && find_town(0) >= 0 ? find_town(0) : find_town(1); opt.laps = 2; opt.reverse = k == 4; opt.traffic = k != 1; opt.level = 1; opt.rivals = k == 3 ? 2 : 3; opt.view = k == 2 ? V_FAR : V_CHASE; duo[1] = catalog->ncar - 1; begin_quick(k == 3 ? 2 : 1); g.count = 1.8f; }
         }
