@@ -24,9 +24,19 @@ LONG = 65534
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "gdicreator", "wasm")
 
 
+def sound_key(name: str) -> str:
+    """without the extension, but only that: reload.st.ogg is not reload.ogg"""
+    return os.path.splitext(name.replace("\\", "/").lower())[0]
+
+
 def name_hash(name: str) -> int:
+    """of a file name with its extension, as NameHash in engine/neo/sound/snd_dc.cpp"""
+    return key_hash(sound_key(name))
+
+
+def key_hash(key: str) -> int:
     h = 0x811c9dc5
-    for c in os.path.splitext(name.replace("\\", "/").lower())[0].encode("latin-1", "replace"):
+    for c in key.encode("latin-1", "replace"):
         h = ((h ^ c) * 0x01000193) & 0xffffffff
     return h
 
@@ -103,12 +113,15 @@ def write_bank(vfs, path: str, progress=None) -> dict:
     # the game asks for .wav and takes the .ogg if there is none
     names = {}
     for e in vfs.files("", (".ogg", ".wav")):
-        key = os.path.splitext(e.name.replace("\\", "/").lower())[0]
+        key = sound_key(e.name)
         if key not in names or e.name.lower().endswith(".wav"):
             names[key] = e.name
-    keys = sorted(names, key=name_hash)
-    if len({name_hash(k) for k in keys}) != len(keys):
-        raise ValueError("two sound names have the same hash")
+    kept: dict[int, str] = {}
+    for k in sorted(names):
+        first = kept.setdefault(key_hash(k), k)
+        if first != k:
+            print(f"warning: the sound {names[k]} is left out, its hash is that of {names[first]}")
+    keys = list(kept.values())
     sounds = encode([vfs.read(names[k]) or b"\0" for k in keys], progress=progress)
     failed = [names[k] for k, s in zip(keys, sounds) if not s[0]]
     good = [(k, s) for k, s in zip(keys, sounds) if s[0]]
@@ -119,7 +132,7 @@ def write_bank(vfs, path: str, progress=None) -> dict:
         f.seek(sector * SECTOR)
         # in the order of the names: what belongs together is close on the disc
         for k, (rate, samples, curve, data) in sorted(good):
-            entries.append((name_hash(k), sector, samples, rate))
+            entries.append((key_hash(k), sector, samples, rate))
             block = _pad(_pad(curve, SECTOR if samples > LONG else 32) + data, SECTOR)
             f.write(block)
             sector += len(block) // SECTOR

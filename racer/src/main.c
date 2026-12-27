@@ -14,12 +14,28 @@
 #include "gfx.h"
 #include "sound.h"
 #include "replay.h"
+#include "net.h"
+#include "line.h"
+#include <stddef.h>
+#ifdef RACER_TEST_HOST
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#endif
 
 #define PI 3.14159265f
 #define TRACKS 32
 #define CARS 32
 #ifndef RACER_TEST_MODE
 #define RACER_TEST_MODE 0
+#endif
+#ifndef RACER_TEST_CONSOLES
+#define RACER_TEST_CONSOLES 2
+#endif
+#ifndef RACER_TEST_RACES
+#define RACER_TEST_RACES 1
+#endif
+#ifndef RACER_TEST_IP
+#define RACER_TEST_IP 0,0,0,0
 #endif
 #define SEEN 4                          // cars in a race
 #define DISC "/cd"
@@ -35,9 +51,11 @@ typedef struct
   uint32_t id;
   int track,car[2],mode,laps,rivals,level,gears,camera[2],wide;
   struct { char name[24]; int lap,race; } best[TRACKS];
+  uint8_t host[4];                      // newer than the rest
 } Saved;
 static Saved saved={ 0x31435253 };
-enum { MODE_RACE,MODE_TIME,MODE_TWO,MODES };
+enum { MODE_RACE,MODE_TIME,MODE_TWO,MODE_NET,MODES };
+static uint32_t disc_id;                // what is on the disc
 
 static const char *say(const char *en,const char *de){ return german?de:en; }
 
@@ -66,8 +84,8 @@ static void card_load(void)
   card_path(path);
   if(!path[0]||(f=fs_open(path,O_RDONLY))<0)return;
   n=fs_total(f); data=malloc(n);
-  if(data&&fs_read(f,data,n)==n&&!vmu_pkg_parse(data,n,&pkg)&&pkg.data_len==sizeof saved&&((Saved *)pkg.data)->id==saved.id)
-    memcpy(&saved,pkg.data,sizeof saved);
+  if(data&&fs_read(f,data,n)==n&&!vmu_pkg_parse(data,n,&pkg)&&(pkg.data_len==sizeof saved||pkg.data_len==(int)offsetof(Saved,host))&&((Saved *)pkg.data)->id==saved.id)
+    memcpy(&saved,pkg.data,pkg.data_len);
   free(data); fs_close(f);
 }
 static void card_save(void)
@@ -155,7 +173,7 @@ static void loading(const char *what)
   {
     only_flat();
     gfx_flat(&art,picture(&art,"loading.tga"),320,240,640,640,0,WHITE,10);
-    gfx_text(what,320,440,26,WHITE,0);
+    gfx_box(0,0,640,48,0xB0000000,11); gfx_text(what,320,11,26,WHITE,0);
     gfx_end();
   }
 }
@@ -168,7 +186,8 @@ static void time_text(char *s,int ms)
 // ---------------------------------------------------------------- race
 typedef struct
 {
-  int person;                           // which controller, -1 the computer
+  int person;                           // which controller, -1 the computer or another console
+  int far;                              // another console drives it
   int kind,skin,lap_before,done,finish; // kind: which model
   float steer; int scratches,starts,shifts,hits,reverse;
   float behind[3],look[3]; int fresh;   // camera
@@ -176,11 +195,11 @@ typedef struct
   Driver *d;
 } Racer;
 static Racer racers[SEEN]; static Driver drivers[SEEN];
-static int racer_count,people,order[SEEN];
+static int racer_count,people,order[SEEN],me,seats;     // people: at this console; me: the first car of them; seats: people in all
 static Model world,models[2]; static Pack *world_pack,*car_packs[2]; static int kinds;
 static const TrackInfo *info;
 static float sun[3];
-static int race_time,go_at,laps,mode,finished,watching;     // watching: camera of the replay
+static int race_time,go_at,laps,mode,finished,watching,hush;        // watching: camera of the replay; hush: no sounds
 static float map_box[4]; static float map_line[2*256]; static int map_points;
 
 static int part_count(const Model *m){ int n; pack_part(m->pic.pack,TAG('P','A','R','T'),&n); return n; }
@@ -621,13 +640,14 @@ static int race_open(void)
   static const float skill[]={ .72f,.82f,.9f,.97f };
   char path[64]; int i,k,n; const PathNode *way; const Entry *t=tracks+saved.track;
   loading(t->name);
-  mode=saved.mode; laps=saved.laps; people=mode==MODE_TWO?2:1;
+  mode=saved.mode; laps=saved.laps; people=mode==MODE_TWO?2:1; seats=people; me=0;
+  if(net.stage){ mode=MODE_RACE; seats=net.players; me=net.me; }
   snprintf(path,sizeof path,DISC "/%s/DATA.PAK",t->dir);
   if(!(world_pack=load(path)))return 0;
   info=pack_part(world_pack,TAG('I','N','F','O'),0);
   snprintf(path,sizeof path,DISC "/%s/DATA.TEX",t->dir);
   model_open(&world,world_pack,path,0);
-  kinds=people>1&&saved.car[1]!=saved.car[0]?2:1;
+  kinds=(people>1||net.stage)&&saved.car[1]!=saved.car[0]?2:1;
   if(!sim_open(world_pack,DISC))return 0;
   driver_open(world_pack);
   for(i=0;i<kinds;i++)
@@ -638,7 +658,7 @@ static int race_open(void)
     snprintf(path,sizeof path,DISC "/data/cars/%s/DATA.TEX",c->dir);
     model_open(models+i,car_packs[i],path,1);
   }
-  racer_count=people+(mode==MODE_TIME||!driver_has_path()||!t->race?0:saved.rivals);
+  racer_count=seats+(mode==MODE_TIME||!driver_has_path()||!t->race?0:saved.rivals);
   if(racer_count>SEEN)racer_count=SEEN;
   if(!t->race&&mode!=MODE_TWO)mode=MODE_TIME;
   memset(racers,0,sizeof racers);
@@ -646,11 +666,13 @@ static int race_open(void)
   {
     Racer *r=racers+i;
     r->d=drivers+i;
-    r->person=i<people?i:-1; r->kind=i<kinds?i:0; r->skin=i; r->fresh=1;
+    r->person=i>=me&&i<me+people?i-me:-1; r->kind=i<kinds?i:0;
+    if(net.stage){ r->kind=i<seats&&kinds>1?net.choice[i]:0; r->far=i<seats?i!=me:!net.host; }
+     r->skin=i; r->fresh=1;
     sim_add(cars[saved.car[r->kind]].dir,car_packs[r->kind]);
     // the people start behind the computer
     sim_place(i,racer_count-1-i);
-    driver_reset(r->d,i,skill[saved.level]-.02f*(i-people));
+    driver_reset(r->d,i,skill[saved.level]-.02f*(i-seats));
     find_parts(i,models+r->kind);
   }
   for(i=0;i<racer_count;i++)
@@ -663,14 +685,16 @@ static int race_open(void)
   for(i=0;i<kinds;i++)
   { // the biggest picture of the body is the paint
     int big=-1; const CarPart *p; const Model *m=models+i;
-    n=sim_part(i,"body");
-    if(n<0)continue;
+    int one=0;
+    while(one<racer_count-1&&racers[one].kind!=i)one++;         // a car of this kind
+    n=sim_part(one,"body");
+    if(n<0||racers[one].kind!=i)continue;
     p=part_of(m,n);
     for(k=p->first;k<p->first+p->count;k++)
       if((int16_t)m->batch[k].tex>=0&&m->batch[k].list==LIST_SOLID&&(big<0||m->batch[k].icount>m->batch[big].icount))big=k;
     if(big>=0&&racer_count>1)model_skins(models+i,m->pic.names[m->batch[big].tex]);
     snprintf(path,sizeof path,DISC "/data/cars/%s",cars[saved.car[i]].dir);
-    sound_car(i,path,sim_number(i,"engine.sample_rpm"));
+    sound_car(i,path,sim_number(one,"engine.sample_rpm"));
   }
   // light as in tools/racerdata/convert.py
   {
@@ -704,7 +728,7 @@ static int race_open(void)
 static void race_frame(int ms,int tv,int only)          // only: this car on the whole screen, or -1
 {
   static const Window windows[3]={ { 0,0,640,480 },{ 0,0,640,224 },{ 0,256,640,224 } };
-  View v[2]; int inside[2],i,k,list,n=only<0?people:1,at[2]={ only<0?0:only,1 };
+  View v[2]; int inside[2],i,k,list,n=only<0?people:1,at[2]={ only<0?me:only,1 };
   float fog[3];
   for(i=0;i<n;i++)inside[i]=camera(at[i],only>=0?watching:tv?CAM_TV:saved.camera[i],v+i,ms/1000.0f);
   for(i=0;i<3;i++)fog[i]=info->fog[i];
@@ -724,7 +748,7 @@ static void race_frame(int ms,int tv,int only)          // only: this car on the
       }
       for(k=0;k<racer_count;k++)if(k!=at[i]||inside[i]!=2)draw_car(k,k==at[i]&&inside[i]==1,list);
       if(list==LIST_CLEAR&&inside[i]==1)dashboard(at[i]);
-      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv&&only<0)glass(i,w,saved.camera[i]); }
+      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv&&only<0)glass(at[i],w,saved.camera[i]); }
     }
     if(list==LIST_CLEAR)
     {
@@ -733,7 +757,12 @@ static void race_frame(int ms,int tv,int only)          // only: this car on the
       if(info->closed&&!tv&&only<0)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
     }
   }
-  world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:0);
+  if(!hush)world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:me);
+}
+
+static void name_of(int n,char *s)
+{
+  if(n<seats)sprintf(s,"%s %d",say("Player","Spieler"),n+1); else sprintf(s,"Computer %d",n-seats+1);
 }
 
 // ------------------------------------------------------------ once more
@@ -755,6 +784,7 @@ static void replay(void)
     if(ms>66)ms=66;
     if(ms<1)ms=1;
     read_pads();
+    if(net.stage){ net_poll(); if(net.stage==NET_LOST)break; }
     if(menu_hit(CONT_START|CONT_B))break;
     if(menu_hit(CONT_A))stopped=!stopped;
     if(menu_hit(CONT_X)){ slow=!slow; stopped=0; }
@@ -781,13 +811,14 @@ static void replay(void)
     if(stopped&&!fast&&at>=length&&menu_hit(CONT_A)){ at=0; stopped=0; replay_jump(); racers[shown].fresh=1; }
     replay_show((int)at,(int)step,braking);
     for(i=0;i<racer_count;i++)racers[i].braking=braking[i];
+    hush=stopped||fast||slow;
+    if(hush)sound_quiet();
     race_frame(ms,0,shown);
-    if(stopped||fast||slow)sound_quiet();
     // the bar below
     gfx_box(0,436,640,44,0xA0000000,31);
     gfx_box(150,452,340,8,0xFF405060,32); gfx_box(150,452,340*at/length,8,GOLD,33);
     p=racers[shown].person;
-    if(p>=0)sprintf(s,"%s %d",say("Player","Spieler"),p+1); else sprintf(s,"Computer %d",shown-people+1);
+    name_of(shown,s);
     gfx_text(s,14,444,20,p>=0?GOLD:WHITE,-1);
     time_text(t,at<1?1:(int)at); t[strlen(t)-2]=0; gfx_text(t,626,444,20,WHITE,1);
     gfx_text(say("REPLAY","WIEDERHOLUNG"),14,12,26,stopped||slow||fast?GREY:GOLD,-1);
@@ -798,16 +829,48 @@ static void replay(void)
     if(stopped)gfx_text(say("A play  X slow  L/R wind  Y camera  up/down car  B back","A Start  X Zeitlupe  L/R spulen  Y Kamera  hoch/runter Auto  B zurück"),320,408,16,WHITE,0);
     gfx_end();
   }
-  sound_quiet();
+  sound_quiet(); hush=0;
   replay_jump(); sim_refresh();
   for(i=0;i<racer_count;i++){ racers[i].braking=kept[i]; racers[i].fresh=1; racers[i].shifts=sim_car(i)->shifts; racers[i].scratches=sim_car(i)->scratches; racers[i].starts=sim_car(i)->starts; }
 }
 
 enum { PLAY,PAUSE,RESULT };
+static SimInput inputs[SEEN];
+static const char *net_message;
+#ifdef RACER_TEST
+static int test_races;
+#endif
+int net_now(void){ return (int)timer_ms_gettime64(); }
+static void with_others(int ms)
+{ // takes what the others say about their cars and tells them about ours
+  int i;
+  for(i=0;i<racer_count;i++)
+  {
+    Racer *r=racers+i; NetCar n;
+    if(r->far)
+    {
+      net_after(i,ms,&n);
+      r->braking=n.flags&1;
+      if((n.flags&2)&&!r->done&&race_time>go_at){ r->done=1; r->finish=n.finish; }
+    } else
+    {
+      memset(&n,0,sizeof n);
+      n.flags=(r->braking?1:0)|(r->done?2:0); n.finish=r->finish;
+      net_tell(i,race_time,inputs+i,&n);
+    }
+  }
+  net_send(race_time);
+}
 static void panel(const char *title,float h)
 {
   gfx_box(130,90,380,h,0xC0081020,50); gfx_box(130,90,380,44,0xE0184080,51);
   gfx_text(title,320,98,28,WHITE,0);
+}
+static int everyone(void)
+{ // are all people through?
+  int i;
+  for(i=0;i<seats;i++)if(!racers[i].done&&!(net.stage&&net.gone[i]))return 0;
+  return 1;
 }
 static void result(void)
 {
@@ -816,14 +879,14 @@ static void result(void)
   for(i=0;i<racer_count;i++)
   {
     Racer *r=racers+order[i]; const SimCar *c=sim_car(order[i]); uint32_t color=r->person>=0?GOLD:WHITE;
-    if(r->person>=0)sprintf(s,"%d. %s %d",i+1,say("Player","Spieler"),r->person+1); else sprintf(s,"%d. %s %d",i+1,say("Computer","Computer"),order[i]-people+1);
+    sprintf(s,"%d. ",i+1); name_of(order[i],s+strlen(s));
     gfx_text(s,150,148+i*32,22,color,-1);
     if(r->done)time_text(t,r->finish);
     else strcpy(t,say("on track","unterwegs"));
     gfx_text(t,400,148+i*32,22,color,1);
     time_text(t,c->best_lap); gfx_text(t,496,150+i*32,18,GREY,1);
   }
-  gfx_text(replay_length()?say("A: continue   Y: replay","A: weiter   Y: Wiederholung"):say("A: continue","A: weiter"),320,160+racer_count*32,20,WHITE,0);
+  gfx_text(net.stage&&!everyone()?say("The others are still driving. Start: leave","Die anderen fahren noch. Start: verlassen"):replay_length()?say("A: continue   Y: replay","A: weiter   Y: Wiederholung"):say("A: continue","A: weiter"),320,160+racer_count*32,20,WHITE,0);
 }
 
 #ifdef RACER_TEST
@@ -844,13 +907,30 @@ static void test_pad(int n,Pad *p,int ms)
 }
 #endif
 
+static int waiting(void)
+{ // until every console has read its disc
+  int began=timer_ms_gettime64();
+  net_loaded();
+  for(;;)
+  {
+    read_pads(); net_poll();
+    if(net.stage==NET_RACE)return 1;
+    if(net.stage!=NET_LOAD||menu_hit(CONT_B)||net_now()-began>70000)return 0;
+    only_flat();
+    gfx_flat(&art,picture(&art,"loading.tga"),320,240,640,640,0,WHITE,10);
+    gfx_box(0,0,640,48,0xB0000000,11); gfx_text(say("Waiting for the others","Warte auf die anderen"),320,11,26,WHITE,0);
+    gfx_end();
+  }
+}
 static void race(void)
 {
-  int state=PLAY,choice=0,left=0,since=0; uint64_t before=timer_ms_gettime64(); int frames=0; uint64_t count_from=before,busy=0;
+  int state=PLAY,choice=0,left=0,since=0,asking=0; uint64_t before=timer_ms_gettime64(); int frames=0; uint64_t count_from=before,busy=0;
 #ifdef RACER_TEST
   int shot=0;
 #endif
-  if(!race_open()){ race_close(); return; }
+  int mode_was_net=net.stage!=0;
+  net_message=0;
+  if(!race_open()||(net.stage&&!waiting())){ race_close(); if(net.stage)net_close(); return; }
   before=timer_ms_gettime64();
   for(;;)
   {
@@ -859,14 +939,30 @@ static void race(void)
     if(ms>66)ms=66;
     if(ms<1)ms=1;
     read_pads();
+    if(net.stage)
+    {
+      net_poll();
+      if(net.stage==NET_LOST)break;
+      if(net.stage!=NET_RACE&&state!=RESULT){ state=RESULT; since=0; asking=0; }       // the host has ended it
+      for(i=0;i<seats;i++)if(net.host&&net.gone[i])racers[i].far=0;                    // the computer drives on
+      if(asking)
+      { // the race does not wait
+        if(menu_hit(CONT_DPAD_UP|CONT_DPAD_DOWN))choice=!choice;
+        if(menu_hit(CONT_A)&&choice)break;
+        if(menu_hit(CONT_START|CONT_A|CONT_B))asking=0;
+        memset(&pads[0].x,0,offsetof(Pad,held)-offsetof(Pad,x)); pads[0].hit=0;
+      } else if(state==PLAY&&menu_hit(CONT_START)){ asking=1; choice=0; }
+    }
     if(state==PLAY)
     {
       int run=(ms+left)/5*5; left=ms+left-run;
-      if(menu_hit(CONT_START)){ state=PAUSE; choice=0; sound_quiet(); }
+      if(net.stage)run=net_pace(run,&race_time);
+      else if(menu_hit(CONT_START)){ state=PAUSE; choice=0; sound_quiet(); }
       for(i=0;i<racer_count;i++)
       {
         SimInput in; Racer *r=racers+i;
         driver_watch(r->d,i,run);
+        if(r->far){ net_follow(i,race_time,run,inputs+i); sim_input(i,inputs+i); continue; }
         if(r->person<0||(r->done&&mode!=MODE_TIME))
         {
           driver_think(r->d,i,racer_count,drivers,run,&in);
@@ -884,13 +980,14 @@ static void race(void)
           { driver_rescue(r->d,i); r->fresh=1; r->reverse=0; }
         }
         r->braking=in.brakes>150&&(race_time>go_at)&&sim_car(i)->gear!=1;
-        sim_input(i,&in);
+        sim_input(i,&in); inputs[i]=in;
       }
       t0=timer_us_gettime64();
       sim_run(run);
       busy+=timer_us_gettime64()-t0;
-      { int b[SEEN]; for(i=0;i<racer_count;i++)b[i]=racers[i].braking; replay_add(run,b); }
       race_time+=run;
+      if(net.stage)with_others(run);
+      { int b[SEEN]; for(i=0;i<racer_count;i++)b[i]=racers[i].braking; replay_add(run,b); }
       for(i=0;i<racer_count;i++)
       {
         const SimCar *c=sim_car(i); Racer *r=racers+i; int *best=best_of(info->name);
@@ -898,7 +995,7 @@ static void race(void)
         {
           if(r->person>=0&&c->last_lap>0&&(!best[0]||c->last_lap<best[0]))best[0]=c->last_lap;
           r->lap_before=c->lap;
-          if(!r->done&&c->lap>=laps&&mode!=MODE_TIME){ r->done=1; r->finish=race_time-go_at; }
+          if(!r->far&&!r->done&&c->lap>=laps&&mode!=MODE_TIME){ r->done=1; r->finish=race_time-go_at; }
         }
       }
       rank();
@@ -925,19 +1022,22 @@ static void race(void)
     } else
     { // the cars go on behind the result
       int run=(ms+left)/5*5; left=ms+left-run;
+      if(net.stage)run=net_pace(run,&race_time);
       since+=ms;
       for(i=0;i<racer_count;i++)
       {
         SimInput in; Racer *r=racers+i;
         driver_watch(r->d,i,run);
-        driver_think(r->d,i,racer_count,drivers,run,&in);
-        sim_input(i,&in);
+        if(r->far)net_follow(i,race_time,run,&in);
+        else driver_think(r->d,i,racer_count,drivers,run,&in);
+        sim_input(i,&in); inputs[i]=in;
       }
       sim_run(run); race_time+=run;
-      for(i=0;i<racer_count;i++)if(!racers[i].done&&sim_car(i)->lap>=laps){ racers[i].done=1; racers[i].finish=race_time-go_at; }
+      if(net.stage)with_others(run);
+      for(i=0;i<racer_count;i++)if(!racers[i].far&&!racers[i].done&&sim_car(i)->lap>=laps){ racers[i].done=1; racers[i].finish=race_time-go_at; }
       rank();
-      if(since>800&&menu_hit(CONT_A|CONT_START))break;
-      if(since>800&&menu_hit(CONT_Y)){ replay(); before=timer_ms_gettime64(); }
+      if(since>800&&(menu_hit(CONT_START)||(menu_hit(CONT_A)&&(!net.stage||net.stage!=NET_RACE||everyone()))))break;
+      if(since>800&&menu_hit(CONT_Y)&&(!net.stage||everyone())){ replay(); before=timer_ms_gettime64(); }
     }
     race_frame(ms,state==RESULT&&people<2,-1);
     if(state==PAUSE)
@@ -948,6 +1048,11 @@ static void race(void)
       for(i=0;i<4;i++)gfx_text(s[i],320,150+i*40,26,i==choice?GOLD:WHITE,0);
     }
     if(state==RESULT)result();
+    if(asking)
+    {
+      panel(say("Leave the race?","Rennen verlassen?"),150);
+      gfx_text(say("Continue","Weiter"),320,150,26,choice?WHITE:GOLD,0); gfx_text(say("Leave","Verlassen"),320,190,26,choice?GOLD:WHITE,0);
+    }
     gfx_end();
     frames++;
     if(now-count_from>=2000)
@@ -964,12 +1069,14 @@ static void race(void)
       if(shot==8&&since>2500){ replay(); printf("[QUIT]\n"); break; }
       if(shot==6&&race_time>at[5]+1000)for(i=0;i<racer_count;i++)if(!racers[i].done&&i!=2){ racers[i].done=1; racers[i].finish=race_time-go_at+i*2310; }
       if(shot<6&&race_time>at[shot]){ saved.camera[0]=shot==2?CAM_INSIDE:shot==3?CAM_FAR:shot==4?CAM_BUMPER:CAM_NEAR; printf("[SHOT] race%d\n",shot++); }
-      else if(race_time>RACER_TEST*1000){ printf("[QUIT]\n"); break; }
+      else if(race_time>RACER_TEST*1000){ if(++test_races>=RACER_TEST_RACES)printf("[QUIT]\n"); break; }
     }
 #endif
   }
   sound_quiet();
   race_close();
+  if(net.stage==NET_LOST||asking)net_close(); else if(net.stage)net_lobby();
+  if(!net.stage)net_message=asking?0:mode_was_net?say("The connection is lost","Die Verbindung ist weg"):0;
   card_save();
 }
 
@@ -980,6 +1087,7 @@ static void read_index(void)
   if(f<0)return;
   n=fs_total(f); s=calloc(1,n+1);
   fs_read(f,s,n); fs_close(f);
+  for(disc_id=5381,line=s;*line;line++)disc_id=disc_id*33+(uint8_t)*line;
   for(line=strtok(s,"\r\n");line;line=strtok(0,"\r\n"))
   {
     Entry *e;
@@ -997,7 +1105,7 @@ enum { M_START,M_MODE,M_TRACK,M_CAR,M_CAR2,M_LAPS,M_RIVALS,M_LEVEL,M_GEARS,M_ITE
 static int shown(int i)
 {
   const Entry *t=tracks+saved.track;
-  if(i==M_CAR2)return saved.mode==MODE_TWO&&car_count>1;
+  if(i==M_CAR2)return saved.mode>=MODE_TWO&&car_count>1;
   if(i==M_LAPS)return saved.mode!=MODE_TIME&&t->race;
   if(i==M_RIVALS)return saved.mode!=MODE_TIME&&t->race;
   if(i==M_LEVEL)return saved.mode!=MODE_TIME&&t->race&&saved.rivals>0;
@@ -1023,16 +1131,16 @@ static void menu(void)
       case M_CAR: saved.car[0]=wrap(saved.car[0],d,car_count); break;
       case M_CAR2: saved.car[1]=wrap(saved.car[1],d,car_count); break;
       case M_LAPS: saved.laps+=d; if(saved.laps<1)saved.laps=20; if(saved.laps>20)saved.laps=1; break;
-      case M_RIVALS: saved.rivals=wrap(saved.rivals,d,SEEN-(saved.mode==MODE_TWO)); break;
+      case M_RIVALS: saved.rivals=wrap(saved.rivals,d,SEEN-(saved.mode>=MODE_TWO)); break;
       case M_LEVEL: saved.level=wrap(saved.level,d,4); break;
       case M_GEARS: saved.gears=!saved.gears; break;
     }
     if(menu_hit(CONT_START)||(menu_hit(CONT_A)&&at==M_START))return;
 #ifdef RACER_TEST
-    { static int n; saved.mode=RACER_TEST_MODE; saved.laps=1; if(++n==90)printf("[SHOT] menu\n"); if(n>150)return; }
+    { static int n; saved.mode=RACER_TEST_MODE; saved.laps=1; if(saved.mode==MODE_NET)saved.car[1]=car_count-1; if(++n==90)printf("[SHOT] menu\n"); if(n>150)return; }
 #endif
     name[M_START]=say("Drive","Fahren"); name[M_MODE]=say("Mode","Modus"); name[M_TRACK]=say("Track","Strecke");
-    name[M_CAR]=saved.mode==MODE_TWO?say("Car 1","Auto 1"):say("Car","Auto"); name[M_CAR2]=say("Car 2","Auto 2");
+    name[M_CAR]=saved.mode>=MODE_TWO?say("Car 1","Auto 1"):say("Car","Auto"); name[M_CAR2]=say("Car 2","Auto 2");
     name[M_LAPS]=say("Laps","Runden"); name[M_RIVALS]=say("Opponents","Gegner"); name[M_LEVEL]=say("Skill","Stärke");
     name[M_GEARS]=say("Gears","Schaltung");
     t=tracks+saved.track;
@@ -1048,7 +1156,7 @@ static void menu(void)
       v[0]=0;
       switch(i)
       {
-        case M_MODE: strcpy(v,saved.mode==MODE_RACE?say("Race","Rennen"):saved.mode==MODE_TIME?say("Time trial","Zeitfahren"):say("Two players","Zwei Spieler")); break;
+        case M_MODE: strcpy(v,saved.mode==MODE_RACE?say("Race","Rennen"):saved.mode==MODE_TIME?say("Time trial","Zeitfahren"):saved.mode==MODE_TWO?say("Two players","Zwei Spieler"):say("Network","Netzwerk")); break;
         case M_TRACK: snprintf(v,sizeof v,"%.22s",t->name); break;
         case M_CAR: snprintf(v,sizeof v,"%.22s",cars[saved.car[0]].name); break;
         case M_CAR2: snprintf(v,sizeof v,"%.22s",cars[saved.car[1]].name); break;
@@ -1073,6 +1181,225 @@ static void menu(void)
   }
 }
 
+// ------------------------------------------------------------- network
+static int menu_back;
+static void screen(const char *title)
+{
+  only_flat();
+  gfx_flat(&art,menu_back,320,240,640,640,0,0xFFC0C0C0,5);
+  gfx_box(0,0,640,96,0xC0000000,6);
+  gfx_text("RACER",34,16,64,GOLD,-1); gfx_text(title,290,48,24,GREY,-1);
+  gfx_box(24,116,592,310,0xA0081020,6);
+}
+static void ip_text(char *s,const uint8_t *ip){ sprintf(s,"%d.%d.%d.%d",ip[0],ip[1],ip[2],ip[3]); }
+static void message(const char *a,const char *b)
+{
+  for(;;)
+  {
+    read_pads();
+    if(menu_hit(CONT_A|CONT_B|CONT_START))return;
+    screen(say("Network","Netzwerk"));
+    gfx_text(a,320,210,28,WHITE,0); if(b)gfx_text(b,320,254,20,GREY,0);
+    gfx_text("A",320,390,24,GOLD,0);
+    gfx_end();
+#ifdef RACER_TEST
+    printf("racer: %s\n",a); return;
+#endif
+  }
+}
+static int connect_line(void)
+{
+  int began=net_now(),s;
+  line_open();
+  while((s=line_state())==LINE_BUSY)
+  {
+    char t[8]; int n=(net_now()-began)/500%4;
+    read_pads();
+    memcpy(t,"...",4); t[n]=0;
+    screen(say("Network","Netzwerk"));
+    gfx_text(line_modem()?say("Dialling","Wähle"):say("Looking for the network","Suche das Netzwerk"),320,220,28,WHITE,0);
+    gfx_text(t,320,256,28,WHITE,0);
+    gfx_text(say("This can take a minute","Das kann eine Minute dauern"),320,330,20,GREY,0);
+    gfx_end();
+  }
+  if(s==LINE_NOTHING)message(say("No adapter and no modem found","Kein Adapter und kein Modem gefunden"),say("A broadband adapter, LAN adapter or modem is needed","Nötig ist ein Breitband-, LAN-Adapter oder Modem"));
+  if(s==LINE_FAILED)message(say("No connection","Keine Verbindung"),say("The modem reached nobody","Das Modem hat niemanden erreicht"));
+  return s==LINE_UP;
+}
+static int ask_ip(void)
+{ // twelve digits
+  int d[12],at=0,i; uint8_t ip[4];
+  for(i=0;i<12;i++)d[i]=saved.host[i/3]/(i%3==0?100:i%3==1?10:1)%10;
+  for(;;)
+  {
+    int bad=0;
+    read_pads();
+#ifdef RACER_TEST_GERMAN
+    { static int n; if(++n==60)printf("[SHOT] address\n"); if(n>120)return 1; }
+#endif
+    if(menu_hit(CONT_B))return 0;
+    if(menu_hit(CONT_DPAD_LEFT))at=(at+11)%12;
+    if(menu_hit(CONT_DPAD_RIGHT))at=(at+1)%12;
+    if(menu_hit(CONT_DPAD_UP))d[at]=(d[at]+1)%10;
+    if(menu_hit(CONT_DPAD_DOWN))d[at]=(d[at]+9)%10;
+    for(i=0;i<4;i++){ int v=d[i*3]*100+d[i*3+1]*10+d[i*3+2]; if(v>255)bad=1; ip[i]=v; }
+    if(!ip[0])bad=1;
+    if(menu_hit(CONT_A|CONT_START)&&!bad){ memcpy(saved.host,ip,4); return 1; }
+    screen(say("Address of the host","Adresse des Gastgebers"));
+    for(i=0;i<12;i++)
+    {
+      char s[2]={ '0'+d[i],0 }; float x=110+i*32+i/3*18;
+      if(i==at)gfx_box(x-15,204,30,48,0xC0205090,7);
+      gfx_text(s,x,208,38,i==at?GOLD:WHITE,0);
+      if(i%3==2&&i<11)gfx_text(".",x+25,208,38,WHITE,0);
+    }
+    gfx_text(bad?say("No such address","So eine Adresse gibt es nicht"):say("A: search   B: back","A: suchen   B: zurück"),320,330,22,bad?GREY:WHITE,0);
+    gfx_text(say("The host sees the own address in the lobby.","Der Gastgeber sieht seine Adresse vor dem Rennen."),320,374,18,GREY,0);
+    gfx_text(say("Over the internet: the public one, with UDP port 24305 open.","Übers Internet: die öffentliche, mit offenem UDP-Port 24305."),320,398,18,GREY,0);
+    gfx_end();
+  }
+}
+static void race_of(NetRace *r)
+{
+  r->track=saved.track; r->laps=saved.laps; r->rivals=saved.rivals; r->level=saved.level; r->car[0]=saved.car[0]; r->car[1]=saved.car[1];
+}
+static void lobby(void)
+{ // until the race starts, again and again
+  int note=0;
+#ifdef RACER_TEST
+  int shot=0,began=net_now();
+#endif
+  for(;;)
+  {
+    int i,ready=1,y; char s[96],t[32]; uint8_t ip[4]; NetRace *r=&net.race;
+    read_pads(); net_poll();
+    if(net.stage==NET_LOST||!net.stage){ net_close(); message(say("The connection is lost","Die Verbindung ist weg"),0); return; }
+    for(i=0;i<net.players;i++)if(net.away[i]&&i!=net.me)ready=0;
+    if(menu_hit(CONT_B)){ net_close(); return; }
+    if(menu_hit(CONT_DPAD_LEFT|CONT_DPAD_RIGHT)&&r->car[0]!=r->car[1])net_choose(!net.choice[net.me]);
+    if(net.host&&menu_hit(CONT_A|CONT_START))note=net_start()?0:net_now();
+#ifdef RACER_TEST
+    if(net.host&&net.players>=RACER_TEST_CONSOLES&&net_now()-began>4000&&ready)net_start();
+    if(!net.host&&!shot)net_choose(1);
+#ifdef RACER_TEST_HOST
+    { // opens the way through the network of the emulator
+      static int last; static const uint8_t ip[4]={ RACER_TEST_IP }; struct sockaddr_in to;
+      if(net_now()-last>500)
+      {
+        last=net_now(); memset(&to,0,sizeof to); to.sin_family=AF_INET; to.sin_port=htons(NET_PORT); memcpy(&to.sin_addr.s_addr,ip,4);
+        sendto(net_socket(),"knock",5,0,(struct sockaddr *)&to,sizeof to);
+      }
+    }
+#endif
+#ifdef RACER_TEST_GERMAN
+    if(net_now()-began>5000){ printf("[QUIT]\n"); net_close(); return; }
+    if(!shot&&net_now()-began>1500){ shot=1; printf("[SHOT] lobby\n"); }
+#endif
+    if(!shot&&net.players>1&&net_now()-began>2500){ shot=1; printf("[SHOT] lobby\n"); }
+#endif
+    if(net.stage==NET_LOAD)
+    {
+      saved.track=r->track; saved.laps=r->laps; saved.rivals=r->rivals; saved.level=r->level; saved.car[0]=r->car[0]; saved.car[1]=r->car[1];
+      race();
+#ifdef RACER_TEST
+      if(test_races>=RACER_TEST_RACES){ net_close(); return; }
+      began=net_now(); shot=0;
+#endif
+      if(!net.stage){ if(net_message)message(net_message,0); return; }
+      continue;
+    }
+    screen(net.host?say("You are the host","Du bist Gastgeber"):say("Lobby","Vor dem Rennen"));
+    snprintf(s,sizeof s,"%.30s",tracks[r->track].name); gfx_text(s,44,128,28,GOLD,-1);
+    i=r->rivals; if(net.players+i>SEEN)i=SEEN-net.players;
+    sprintf(s,r->laps==1?say("%d lap, %d computer cars","%d Runde, %d Computergegner"):say("%d laps, %d computer cars","%d Runden, %d Computergegner"),r->laps,i); gfx_text(s,44,162,20,WHITE,-1);
+    i=picture(&art,tracks[r->track].dir);
+    if(i>=0){ gfx_box(470,126,136,136,0xFF000000,7); gfx_flat(&art,i,538,194,130,130,0,WHITE,8); }
+    if(!net.players)gfx_text(say("Joining...","Melde mich an..."),44,206,24,WHITE,-1);
+    for(i=0,y=202;i<net.players;i++,y+=34)
+    {
+      if(i==net.me)gfx_box(34,y-3,426,32,0xC0205090,7);
+      sprintf(s,"%s %d%s",say("Player","Spieler"),i+1,i?"":say(" (host)"," (Gastgeber)")); gfx_text(s,44,y,22,i==net.me?GOLD:WHITE,-1);
+      snprintf(s,sizeof s,"%.18s",net.away[i]&&i!=net.me?say("still in the race","noch im Rennen"):cars[r->car[net.choice[i]]].name); gfx_text(s,452,y+1,20,GREY,1);
+    }
+    if(net.host)
+    {
+      line_ip(ip); ip_text(t,ip); sprintf(s,"%s %s",say("Your address:","Deine Adresse:"),t); gfx_text(s,44,352,20,WHITE,-1);
+      gfx_text(net.players<2?say("Waiting for players","Warte auf Mitspieler"):!ready?say("Not everyone is back yet","Noch sind nicht alle zurück"):say("A: start the race","A: Rennen starten"),320,388,24,note&&net_now()-note<1500?0xFFFF6040:GOLD,0);
+    } else
+    {
+      if(net.delay){ sprintf(s,"%s %d ms",say("Way there and back:","Hin und zurück:"),net.delay); gfx_text(s,44,352,20,WHITE,-1); }
+      gfx_text(say("The host starts the race","Der Gastgeber startet das Rennen"),320,388,24,GOLD,0);
+    }
+    gfx_text(r->car[0]!=r->car[1]?say("left/right: car   B: leave","links/rechts: Auto   B: verlassen"):say("B: leave","B: verlassen"),320,444,18,WHITE,0);
+    gfx_end();
+  }
+}
+static void together(void)
+{
+  int at=0,wanted=0; NetRace r;
+  menu_back=picture(&art,"menu_bgr.tga");
+  if(!connect_line())return;
+  race_of(&r);
+  for(;;)
+  {
+    int i,n,y; char s[96],t[32];
+    if(!net.stage&&!net_open(0,0,disc_id,track_count,car_count,line_modem())){ message(say("The network does not work","Das Netzwerk geht nicht"),0); break; }
+    net_look(wanted?saved.host:0);
+    read_pads(); net_poll();
+    n=net.host_count+2;
+    if(at>=n)at=n-1;
+    if(menu_hit(CONT_B))break;
+    if(menu_hit(CONT_DPAD_UP))at=(at+n-1)%n;
+    if(menu_hit(CONT_DPAD_DOWN))at=(at+1)%n;
+#ifdef RACER_TEST_GERMAN
+    { static int n; if(++n==1){ ask_ip(); wanted=1; } if(n==60)printf("[SHOT] list\n"); if(n==120){ at=0; pads[0].hit=CONT_A; } if(n>120)break; }
+#elif defined RACER_TEST
+    { static int once; if(once)break;
+#ifdef RACER_TEST_HOST
+      once=1; at=0; pads[0].hit=CONT_A;
+#else
+      { static const uint8_t ip[4]={ RACER_TEST_IP }; memcpy(saved.host,ip,4); wanted=1; if(net.host_count&&!net.hosts[0].busy&&!net.hosts[0].other){ once=1; at=2; pads[0].hit=CONT_A; } }
+#endif
+    }
+#endif
+    if(menu_hit(CONT_A|CONT_START))
+    {
+      if(at==0)
+      {
+        if(!tracks[saved.track].race)message(say("This track is only for one car","Diese Strecke ist nur für ein Auto"),say("Choose another one in the menu","Wähle im Menü eine andere"));
+        else if(!net_open(1,&r,disc_id,track_count,car_count,line_modem()))message(say("The network does not work","Das Netzwerk geht nicht"),0);
+        else lobby();
+      } else if(at==1){ if(ask_ip())wanted=1; }
+      else
+      {
+        const NetHost *h=net.hosts+at-2;
+        if(h->other)message(say("The host has another disc","Der Gastgeber hat eine andere Disc"),say("Both need the same cars and tracks","Beide brauchen dieselben Autos und Strecken"));
+        else if(!h->busy){ net_join(at-2); lobby(); }
+      }
+      if(net.stage&&net.stage!=NET_SEARCH)net_close();
+      continue;
+    }
+    screen(say("Network","Netzwerk"));
+    for(i=0,y=134;i<n;i++,y+=i==2?48:36)
+    {
+      if(i==at)gfx_box(34,y-3,572,34,0xC0205090,7);
+      if(i==0)gfx_text(say("Invite to a race","Zum Rennen einladen"),44,y,24,i==at?GOLD:WHITE,-1);
+      else if(i==1)gfx_text(say("Enter an address","Adresse eingeben"),44,y,24,i==at?GOLD:WHITE,-1);
+      else
+      {
+        const NetHost *h=net.hosts+i-2;
+        snprintf(s,sizeof s,"%.20s",h->other?say("another disc","andere Disc"):tracks[h->race.track].name); gfx_text(s,44,y,22,i==at?GOLD:WHITE,-1);
+        ip_text(t,h->ip); snprintf(s,sizeof s,"%s  %d/%d",h->busy&&h->players<NET_CARS?say("driving","fährt"):t,h->players,NET_CARS); gfx_text(s,596,y+1,20,GREY,1);
+      }
+    }
+    if(!net.host_count)gfx_text(say("Looking for hosts...","Suche Gastgeber..."),44,232,22,GREY,-1);
+    if(wanted){ ip_text(t,saved.host); sprintf(s,"%s %s",say("also at","auch bei"),t); gfx_text(s,596,232+net.host_count*36,18,GREY,1); }
+    gfx_text(say("A: choose   B: back","A: wählen   B: zurück"),320,444,18,WHITE,0);
+    gfx_end();
+  }
+  net_close(); line_close();
+}
+
 static void failed(const char *what)
 { // nothing to draw with, so the letters of the console
   for(;;)
@@ -1088,6 +1415,9 @@ int main(int argc,char **argv)
   (void)argc; (void)argv;
   vid_set_mode(vid_check_cable()==CT_VGA?DM_640x480_VGA:DM_640x480_NTSC_IL,PM_RGB565);
   if(!flashrom_get_syscfg(&cfg))german=cfg.language==FLASHROM_LANG_GERMAN;
+#ifdef RACER_TEST_GERMAN
+  german=1;
+#endif
   common=load(DISC "/COMMON.PAK");
   read_index();
   if(!common||!track_count||!car_count)failed("Racer: no data on this disc");
@@ -1102,7 +1432,13 @@ int main(int argc,char **argv)
   for(;;)
   {
     menu();
-    race();
+    if(saved.mode==MODE_NET)
+    {
+      Saved mine=saved;
+      together();
+      saved.track=mine.track; saved.laps=mine.laps; saved.rivals=mine.rivals; saved.level=mine.level; memcpy(saved.car,mine.car,sizeof mine.car);
+      card_save();
+    } else race();
 #ifdef RACER_TEST
     break;
 #endif

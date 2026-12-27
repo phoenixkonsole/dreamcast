@@ -99,7 +99,7 @@ void Triangle(const Batch &batch, const SamVertex *v, bool test) {
 void SamB_Init() {}
 void SamB_BeginFrame() { for (int i = 0; i < SAM_LISTS; ++i) lists[i].clear(); }
 
-void SamB_State(SamList list, const SamState &state, const int scissor[4]) {
+void SamB_State(SamList list, const SamState &state, const int scissor[4], bool) {
     lists[list].push_back(Batch());
     lists[list].back().state = state;
     memcpy(lists[list].back().scissor, scissor, 4 * sizeof(int));
@@ -108,6 +108,33 @@ void SamB_State(SamList list, const SamState &state, const int scissor[4]) {
 void SamB_Strip(SamList list, const SamVertex *const *v, int count) {
     std::vector<SamVertex> &out = lists[list].back().triangles;
     for (int i = 0; i + 2 < count; ++i) for (int k = 0; k < 3; ++k) out.push_back(*v[i + k]);
+}
+
+void SamB_Strips(SamList list, const SamStrips &s) {
+    std::vector<SamVertex> &out = lists[list].back().triangles;
+    const int cull = lists[list].back().state.cull;
+    for (const uint16_t *k = s.strips; k < s.end; ) {
+        const int count = *k++;
+        for (int i = 0; i + 2 < count; ++i) {
+            SamVertex v[3];
+            for (int n = 0; n < 3; ++n) {
+                const int c = k[i + n];
+                const SamPoint &p = s.screen[s.points[c]];
+                memset(&v[n], 0, sizeof(v[n]));
+                v[n].x = p.x; v[n].y = p.y; v[n].z = p.z; v[n].outcode = p.outcode;
+                if (s.texcoords) { v[n].u = s.texcoords[c * 2]; v[n].v = s.texcoords[c * 2 + 1]; }
+                v[n].color = !s.colors ? s.one : SamArgb(s.colors[c]);
+            }
+            ++samStats.triangles;
+            if (v[0].outcode & v[1].outcode & v[2].outcode) continue;
+            float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x);
+            if (i & 1) area = -area;
+            if (cull > 0 ? area <= 0 : cull < 0 ? area >= 0 : false) continue;
+            ++samStats.drawn;
+            for (int n = 0; n < 3; ++n) out.push_back(v[n]);
+        }
+        k += count;
+    }
 }
 
 void SamB_EndFrame(uint32_t background) {

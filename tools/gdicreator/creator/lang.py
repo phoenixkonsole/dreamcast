@@ -16,6 +16,7 @@ current = "en"
 
 GERMAN = {
     # window
+    "Buy me a coffee, coke or pizza": "Spendier mir Kaffee, Cola oder Pizza",
     "Open folder": "Ordner öffnen",
     "Details": "Details",
     "Hide details": "Details ausblenden",
@@ -138,9 +139,9 @@ GERMAN = {
         "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
         "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
-    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
     "Contains drastic violence.":
-        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und zwei Kapitel. "
+        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und acht Kapitel. "
         "Enthält drastische Gewalt.",
     "Web browser": "Webbrowser",
     "Web pages and YouTube on the Dreamcast": "Webseiten und YouTube auf der Dreamcast",
@@ -210,6 +211,18 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Cro-Mag Rally
+    "Cavemen race for up to four players": "Steinzeitrennen für bis zu vier Spieler",
+    "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+    "split screen for two to four players, tournament and battles.":
+        "Das vollständige Spiel von Pangea Software in seiner freien Neuauflage: neun Strecken, acht Arenen, "
+        "geteilter Bildschirm für zwei bis vier Spieler, Turnier und Kämpfe.",
+    "Folder of Cro-Mag Rally (with the folder Data)": "Ordner von Cro-Mag Rally (mit dem Ordner Data)",
+    "Downloading {}": "{} wird heruntergeladen",
+    "Downloading the game from {}": "Das Spiel wird von {} heruntergeladen",
+    "The game could not be downloaded: {}": "Das Spiel konnte nicht heruntergeladen werden: {}",
+    "The game data is damaged: {}": "Die Spieldaten sind beschädigt: {}",
+    "This is not the folder of {}: {}": "Das ist nicht der Ordner von {}: {}",
     # Wolfenstein: Enemy Territory
     "Unpacking the game": "Spiel auspacken",
     "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
@@ -221,10 +234,10 @@ GERMAN = {
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
-    "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+    "opponents, against the clock, with two on one screen or with up to four consoles over the network. Other cars and tracks for Racer come along from your folder. "
     "For non-commercial use only.":
         "Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Fahr gegen "
-        "drei Gegner, gegen die Uhr oder zu zweit an einem Bildschirm. Andere Autos und Strecken für Racer 0.5 kommen aus deinem "
+        "drei Gegner, gegen die Uhr, zu zweit an einem Bildschirm oder mit bis zu vier Konsolen übers Netzwerk. Andere Autos und Strecken für Racer kommen aus deinem "
         "Ordner mit. Nur für nicht kommerzielle Zwecke.",
     "Folder of Racer 0.5 (racer.ini)": "Ordner von Racer 0.5 (racer.ini)",
     "There is no Racer 0.5 in this folder: racer.ini and data/tracks are missing.":
@@ -317,6 +330,8 @@ GERMAN = {
     # command line
     "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars":
         "erstellt in diesem Ordner eine Disc mit {}; lädt zwei Demos, wenn GAMEDATA kein Ordner mit Strecken und Autos ist",
+    "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder":
+        "eine Disc mit {} in diesem Ordner erstellen; lädt das freie Spiel, wenn SPIELDATEN nicht sein Ordner ist",
     "make a disc with {} in this folder, no game data needed": "eine Disc mit {} in diesem Ordner erstellen, ohne Spieldaten",
     "make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von {} in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA nicht ihr Ordner ist",

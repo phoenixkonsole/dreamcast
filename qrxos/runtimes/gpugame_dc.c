@@ -7,7 +7,11 @@
  * Daytona USA (1996), DAYTONAD.EXE and its like:
  *   458490 opaque, 458C60 with holes (texel 0x0020): (picture, pitch, corners[4] = y << 16 | x, texture)
  *   texture: turn 0..3, -, height << 16 | width, address of RGB565 texels in rows of width
- *   44FEF0 goes through the sorted list and calls 44F4B0 for each, 44F3F0 for the shadows; done at 44FFA0 */
+ *   44FEF0 goes through the sorted list and calls 44F4B0 for each, 44F3F0 for the shadows; done at 44FFA0
+ *
+ * Sega Rally Championship (1996), RALLY.EXE:
+ *   487200 opaque, 4CCCB0 with holes (texel 0xFFFF), 452B60 every other pixel: the same arguments;
+ *   459290, 459440 and 459750 go through a list of commands as the Saturn's VDP1 has them */
 #include "qrxwin.h"
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +19,8 @@
 
 uint32_t qw_thunk_dyn(qwin *w, const qhle *e, const char *name);
 void qw_api_jump(void);
+int x86_peek(x86cpu *c, uint32_t a, void *to, uint32_t n);
+uint32_t x86_asleep(x86cpu *c, uint32_t a, uint32_t n);
 #define C (&w->cpu)
 #define NQ 2048
 #define NT 256
@@ -22,10 +28,11 @@ void qw_api_jump(void);
 #define CLIP_H 0x4E61B8u
 #define SCRATCH 0xBEE8F0u                       /* where the program puts together some textures */
 typedef uint32_t __attribute__((may_alias)) pair;
-typedef struct { uint32_t a, wh, sum; int keyed, used, seen; short next; } Tex;
+typedef struct { uint32_t a, wh, sum, zip; int keyed, used, seen; short next; } Tex;
 static struct { QFlatQuad q[NQ]; Tex t[NT]; short head[128]; uint8_t px[128 * 128 * 2]; } *g;
 static int nq, batch = 1, frame = 1, off, gw, gh, gpitch;
-static uint32_t gpic;
+static uint32_t gpic, scratch = SCRATCH, hole = 0x20;
+static const char *title = "Daytona USA";
 static uint32_t st_q, st_up, st_own, st_ms, st_run, st_scr;
 
 static uint32_t sum_of(const uint8_t *p, uint32_t n)
@@ -35,10 +42,12 @@ static uint32_t sum_of(const uint8_t *p, uint32_t n)
     for (n /= 4; n; n--) h = (h << 5 | h >> 27) + (h ^ *d++);
     return h;
 }
-static uint32_t sum_some(qwin *w, uint32_t a, uint32_t n)       /* has a texture changed? Some of its texels tell */
+/* has a texture changed? Some of its texels tell. One that is packed as a whole stays so; one that is packed in part
+ * is in use, and unpacking the same page for every picture costs more than having it */
+static uint32_t sum_some(qwin *w, uint32_t a, uint32_t n, int asleep)
 {
     uint32_t h = n, i, step = (n / 12u + 4u) & ~3u;
-    for (i = 0; i + 4u <= n; i += step) h = (h << 5 | h >> 27) + (h ^ x86_rd32(C, a + i));
+    for (i = 0; i + 4u <= n; i += step) { uint32_t v = 0; if (asleep) x86_peek(C, a + i, &v, 4); else v = x86_rd32(C, a + i); h = (h << 5 | h >> 27) + (h ^ v); }
     return h;
 }
 static void flush(qwin *w)
@@ -79,7 +88,7 @@ static int texture(qwin *w, uint32_t a, uint32_t wh, int keyed)
     int i, tries;
     Tex *t;
     if (!tw || !th || tw > 128 || th > 128) return -1;
-    if (a == SCRATCH) {                         /* its texels are its name */
+    if (a == scratch) {                         /* its texels are its name */
         if (!x86_read_mem(C, a, g->px, n)) return -1;
         a = sum_of(g->px, n) | 1u;
         st_scr++;
@@ -89,11 +98,13 @@ static int texture(qwin *w, uint32_t a, uint32_t wh, int keyed)
         t = &g->t[i];
         if (t->a == a && t->wh == wh && t->keyed == keyed) {
             if (!(a & 1u) && t->seen != frame) {
-                t->seen = frame; sum = sum_some(w, a, n);
+                uint32_t z = x86_asleep(C, a, n);
+                t->seen = frame; sum = z && z == t->zip ? t->sum : sum_some(w, a, n, z != 0);
+                t->zip = z;
                 if (sum != t->sum) {
                     if (t->used == batch) flush(w);
                     t->sum = sum;
-                    if (!x86_read_mem(C, a, g->px, n) || !qflat_texture(i, g->px, (int)tw * 2, (int)tw, (int)th, keyed, 0x20)) { t->wh = 0; return -1; }
+                    if (!x86_peek(C, a, g->px, n) || !qflat_texture(i, g->px, (int)tw * 2, (int)tw, (int)th, keyed, hole)) { t->wh = 0; return -1; }
                     st_up++;
                 }
             }
@@ -101,7 +112,7 @@ static int texture(qwin *w, uint32_t a, uint32_t wh, int keyed)
             return i;
         }
     }
-    if (!(a & 1u)) { if (!x86_read_mem(C, a, g->px, n)) return -1; sum = sum_some(w, a, n); }
+    if (!(a & 1u)) { if (!x86_peek(C, a, g->px, n)) return -1; sum = sum_some(w, a, n, x86_asleep(C, a, n) != 0); }
     for (tries = 0; tries < NT; tries++) {      /* the slot longest out of use; its memory too when there is no other */
         int best = 0, j;
         short *p;
@@ -113,9 +124,9 @@ static int texture(qwin *w, uint32_t a, uint32_t wh, int keyed)
             if (*p == best) *p = (short)t->next;
         }
         t->a = t->wh = 0;
-        if (qflat_texture(best, g->px, (int)tw * 2, (int)tw, (int)th, keyed, 0x20)) {
+        if (qflat_texture(best, g->px, (int)tw * 2, (int)tw, (int)th, keyed, hole)) {
             st_up++;
-            t->a = a; t->wh = wh; t->keyed = keyed; t->sum = sum; t->used = batch; t->seen = frame;
+            t->a = a; t->wh = wh; t->keyed = keyed; t->sum = sum; t->used = batch; t->seen = frame; t->zip = a & 1u ? 0 : x86_asleep(C, a, n);
             t->next = g->head[k]; g->head[k] = (short)best;
             return best;
         }
@@ -128,34 +139,34 @@ static int texture(qwin *w, uint32_t a, uint32_t wh, int keyed)
     }
     return -1;
 }
-static uint32_t quad(qwin *w, uint32_t *a, int keyed)
+/* A quad for the next run, with the program's arguments. keyed 2: every other pixel. 0: it does not fit, the program may draw. */
+static int gather(qwin *w, uint32_t *a, int keyed, int cw, int ch)
 {
     static const uint8_t turn[4][4] = { { 3, 2, 1, 0 }, { 2, 3, 0, 1 }, { 0, 1, 2, 3 }, { 1, 0, 3, 2 } };
-    uint32_t sp = C->r[X86_ESP], from = x86_rd32(C, sp + 128u), kind, d[4], c[4];
-    int cw, ch, i, t;
+    uint32_t kind, d[4], c[4];
+    int i, t;
     QFlatQuad *q;
-    if (off || (from != 0x44FF36u && from != 0x44FF91u)) goto own;
-    cw = (int)x86_rd32(C, CLIP_W); ch = (int)x86_rd32(C, CLIP_H);
     if (nq && (a[0] != gpic || (int)a[1] != gpitch || cw != gw || ch != gh)) flush(w);
-    if (!g) {
-        g = calloc(1, sizeof *g);
-        if (!g) { off = 1; goto own; }
-        for (i = 0; i < 128; i++) g->head[i] = -1;
-    }
+    if (!g) { off = 1; return 0; }
     if (cw != gw || ch != gh) {
-        qflat_close();
+        if (gw) qflat_close();
         memset(g->t, 0, sizeof g->t);
         for (i = 0; i < 128; i++) g->head[i] = -1;
         gw = gh = 0;
-        if (!qflat_open(cw, ch)) { qw_log(w, "no texture memory for a picture of %d x %d: the program draws", cw, ch); off = 1; goto own; }
+        if (!qflat_open((cw + 31) & ~31, ch)) { qw_log(w, "no texture memory for a picture of %d x %d: the program draws", cw, ch); off = 1; return 0; }
         gw = cw; gh = ch;
-        qw_log(w, "Daytona USA: the PowerVR2 draws the quads, %d x %d", cw, ch);
+        qw_log(w, "%s: the PowerVR2 draws the quads, %d x %d", title, cw, ch);
     }
-    if (!x86_read_mem(C, a[3], d, 16) || !x86_read_mem(C, a[2], c, 16)) goto own;
+    if (!x86_read_mem(C, a[3], d, 16) || !x86_read_mem(C, a[2], c, 16)) return 0;
     kind = d[0] & 0xFFu;
-    t = texture(w, d[3], d[2], keyed);
-    if (t < 0) { flush(w); goto own; }
-    if (nq == NQ) { flush(w); if (off) goto own; }
+    if (keyed == 2) {
+        if (x86_rd32(C, d[3]) & 0xFFFFu) { flush(w); return 0; }        /* only black ones */
+        t = -1;
+    } else {
+        t = texture(w, d[3], d[2], keyed);
+        if (t < 0) { flush(w); return 0; }
+    }
+    if (nq == NQ) { flush(w); if (off) return 0; }
     gpic = a[0]; gpitch = (int)a[1];
     q = &g->q[nq++];
     q->tex = t;
@@ -163,8 +174,14 @@ static uint32_t quad(qwin *w, uint32_t *a, int keyed)
         uint32_t v = c[turn[kind > 3u ? 3 : kind][i]];
         q->x[i] = (short)v; q->y[i] = (short)(v >> 16);
     }
-    return C->r[X86_EAX];                       /* the routine keeps all registers */
-own:                                            /* its first instructions, which the jump replaced: push ebp; mov ebp, esp; push eax; push ebx */
+    return 1;
+}
+static uint32_t quad(qwin *w, uint32_t *a, int keyed)
+{
+    uint32_t sp = C->r[X86_ESP], from = x86_rd32(C, sp + 128u);
+    if (!off && (from == 0x44FF36u || from == 0x44FF91u) && gather(w, a, keyed, (int)x86_rd32(C, CLIP_W), (int)x86_rd32(C, CLIP_H)))
+        return C->r[X86_EAX];                   /* the routine keeps all registers */
+    /* its first instructions, which the jump replaced: push ebp; mov ebp, esp; push eax; push ebx */
     st_own++;
     x86_wr32(C, sp - 4u, C->r[X86_EBP]);
     C->r[X86_EBP] = sp - 4u;
@@ -235,21 +252,86 @@ static uint32_t g_sky(qwin *w, uint32_t *a)
     }
     return C->r[X86_EAX];
 }
+static void tell(qwin *w)
+{
+    if (!(frame & 31)) {
+        static int say = -1;
+        if (say < 0) say = getenv("QRX_FPS") != NULL;
+        if (say) qw_log(w, "PowerVR2: in 32 pictures %u quads in %u runs, %u ms; %u textures loaded, %u looked at, %u quads by the program", st_q, st_run, st_ms, st_up, st_scr, st_own);
+        st_q = st_run = st_ms = st_up = st_scr = st_own = 0;
+    }
+}
 static uint32_t g_done(qwin *w, uint32_t *a)    /* in place of mov eax, [11C8D28] */
 {
     (void)a;
     flush(w);
     frame++;
-    if (!(frame & 31)) {
-        static int tell = -1;
-        if (tell < 0) tell = getenv("QRX_FPS") != NULL;
-        if (tell)
-        qw_log(w, "PowerVR2: in 32 pictures %u quads in %u runs, %u ms; %u textures loaded, %u looked at, %u quads by the program", st_q, st_run, st_ms, st_up, st_scr, st_own);
-        st_q = st_run = st_ms = st_up = st_scr = st_own = 0;
-    }
+    tell(w);
     return x86_rd32(C, 0x11C8D28u);
 }
 
+/* Sega Rally. The three routines begin with push ebp; mov ebp, esp; sub esp, n. */
+static int inlist;
+static uint32_t back;
+static uint32_t rally(qwin *w, uint32_t *a, int keyed)
+{
+    static const uint32_t to[3] = { 0x487209u, 0x4CCCB9u, 0x452B69u };
+    uint32_t sp = C->r[X86_ESP];
+    if (inlist && !off && gather(w, a, keyed, (int)x86_rd32(C, 0x5954D8u), (int)x86_rd32(C, 0x5954DCu))) return 0;
+    if (inlist) flush(w);
+    st_own++;
+    x86_wr32(C, sp - 4u, C->r[X86_EBP]);
+    C->r[X86_EBP] = sp - 4u;
+    C->r[X86_ESP] = sp - 4u - (keyed == 2 ? 0xE4u : 0xE0u);
+    C->eip = to[keyed];
+    qw_api_jump();
+    return 0;
+}
+static uint32_t r_opaque(qwin *w, uint32_t *a) { return rally(w, a, 0); }
+static uint32_t r_keyed(qwin *w, uint32_t *a) { return rally(w, a, 1); }
+static uint32_t r_mesh(qwin *w, uint32_t *a) { return rally(w, a, 2); }
+static uint32_t r_done(qwin *w, uint32_t *a)    /* where the list's routine returns to */
+{
+    (void)a;
+    inlist = 0;
+    flush(w);
+    frame++;
+    tell(w);
+    C->eip = back;
+    qw_api_jump();
+    return 0;
+}
+static const qhle done_e = { "gpugame", "ListDone", -1, r_done };
+static void begin(qwin *w)
+{
+    uint32_t sp = C->r[X86_ESP];
+    back = x86_rd32(C, sp);
+    x86_wr32(C, sp, qw_thunk_dyn(w, &done_e, done_e.name));
+    inlist = 1;
+}
+static uint32_t r_list(qwin *w, uint32_t *a)    /* 459290: push esi; mov eax, [A43998] */
+{
+    (void)a;
+    begin(w);
+    C->r[X86_ESP] -= 4u;
+    x86_wr32(C, C->r[X86_ESP], C->r[X86_ESI]);
+    C->r[X86_EAX] = x86_rd32(C, 0xA43998u);
+    C->eip = 0x459296u; qw_api_jump();
+    return 0;
+}
+static uint32_t half(qwin *w, uint32_t to)      /* 459440, 459750: sub esp, 4; push ebx; push esi */
+{
+    begin(w);
+    C->r[X86_ESP] -= 12u;
+    x86_wr32(C, C->r[X86_ESP] + 4u, C->r[X86_EBX]);
+    x86_wr32(C, C->r[X86_ESP], C->r[X86_ESI]);
+    C->eip = to; qw_api_jump();
+    return 0;
+}
+static uint32_t r_list2(qwin *w, uint32_t *a) { (void)a; return half(w, 0x459445u); }
+static uint32_t r_list3(qwin *w, uint32_t *a) { (void)a; return half(w, 0x459755u); }
+
+typedef struct { uint32_t va; uint8_t was[11]; } Know;
 static uint8_t *at(uint8_t *b, uint32_t n, uint32_t va)         /* a place in the program's file */
 {
     uint32_t pe = *(uint32_t *)(void *)(b + 60), i, k;
@@ -261,9 +343,20 @@ static uint8_t *at(uint8_t *b, uint32_t n, uint32_t va)         /* a place in th
     }
     return NULL;
 }
+static int hook(qwin *w, uint8_t *b, uint32_t n, const Know *k, const qhle *fn, int cnt, int jumps)
+{
+    int i;
+    for (i = 0; i < cnt; i++) { uint8_t *p = at(b, n, k[i].va); if (!p || memcmp(p, k[i].was, 11)) return 0; }
+    for (i = 0; i < cnt; i++) {                 /* the first ones become jumps, the others calls */
+        uint8_t *p = at(b, n, k[i].va);
+        uint32_t d = qw_thunk_dyn(w, &fn[i], fn[i].name) - (k[i].va + 5u);
+        p[0] = i < jumps ? 0xE9 : 0xE8; p[1] = (uint8_t)d; p[2] = (uint8_t)(d >> 8); p[3] = (uint8_t)(d >> 16); p[4] = (uint8_t)(d >> 24);
+    }
+    return 1;
+}
 void qw_gpugame(qwin *w, uint8_t *b, uint32_t n)
 {
-    static const struct { uint32_t va; uint8_t was[11]; } know[] = {
+    static const Know know[] = {
         { 0x458490, { 0x55, 0x8B, 0xEC, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x8B, 0x45 } },
         { 0x458C60, { 0x55, 0x8B, 0xEC, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x8B, 0x45 } },
         { 0x44FFA0, { 0xA1, 0x28, 0x8D, 0x1C, 0x01, 0xA9, 0x00, 0x80, 0x2A, 0x20, 0x74 } },
@@ -272,16 +365,24 @@ void qw_gpugame(qwin *w, uint8_t *b, uint32_t n)
         { 0x428338, { 0xE8, 0x93, 0x00, 0x00, 0x00, 0xEB, 0x5C, 0x8B, 0x46, 0x30, 0x8B } } };
     static const qhle fn[] = { { "gpugame", "Opaque", -1, g_opaque }, { "gpugame", "Keyed", -1, g_keyed }, { "gpugame", "Done", -1, g_done },
                                { "gpugame", "Shadow", -1, g_shadow }, { "gpugame", "Lines", -1, g_lines }, { "gpugame", "Sky", 8, g_sky } };
+    static const Know rknow[] = {
+        { 0x487200, { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xE0, 0x00, 0x00, 0x00, 0x53, 0x56 } },
+        { 0x4CCCB0, { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xE0, 0x00, 0x00, 0x00, 0x53, 0x56 } },
+        { 0x452B60, { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xE4, 0x00, 0x00, 0x00, 0xC7, 0x45 } },
+        { 0x459290, { 0x56, 0xA1, 0x98, 0x39, 0xA4, 0x00, 0x57, 0x33, 0xF6, 0xC7, 0x05 } },
+        { 0x459440, { 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57, 0x33, 0xDB, 0x55, 0x33, 0xFF } },
+        { 0x459750, { 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57, 0x33, 0xDB, 0x55, 0x33, 0xFF } } };
+    static const qhle rfn[] = { { "gpugame", "Opaque", -1, r_opaque }, { "gpugame", "Keyed", -1, r_keyed }, { "gpugame", "Mesh", -1, r_mesh },
+                                { "gpugame", "List", -1, r_list }, { "gpugame", "List2", -1, r_list2 }, { "gpugame", "List3", -1, r_list3 } };
     const char *e = getenv("QRX_GPUGAME");
-    uint32_t pe, i;
+    uint32_t pe;
     if ((e && *e == '0') || n < 0x200 || b[0] != 'M' || b[1] != 'Z') return;
     pe = L(b + 60);
-    if (pe > n - 0x100u || memcmp(b + pe, "PE\0\0", 4) || L(b + pe + 24 + 28) != 0x400000u || L(b + pe + 24 + 56) < 0xDCA000u) return;
-    for (i = 0; i < 6; i++) { uint8_t *p = at(b, n, know[i].va); if (!p || memcmp(p, know[i].was, 11)) return; }
-    for (i = 0; i < 6; i++) {
-        uint8_t *p = at(b, n, know[i].va);
-        uint32_t d = qw_thunk_dyn(w, &fn[i], fn[i].name) - (know[i].va + 5u);
-        p[0] = i < 2 ? 0xE9 : 0xE8; p[1] = (uint8_t)d; p[2] = (uint8_t)(d >> 8); p[3] = (uint8_t)(d >> 16); p[4] = (uint8_t)(d >> 24);
-    }
-    qw_log(w, "Daytona USA: its quads go to the PowerVR2");
+    if (pe > n - 0x100u || memcmp(b + pe, "PE\0\0", 4) || L(b + pe + 24 + 28) != 0x400000u) return;
+    if (hook(w, b, n, know, fn, 6, 2)) ;
+    else if (hook(w, b, n, rknow, rfn, 6, 6)) { title = "Sega Rally"; scratch = 0xE362D0u; hole = 0xFFFF; }
+    else return;
+    g = calloc(1, sizeof *g);                   /* now: these programs leave no piece of this size */
+    if (!g || !qflat_reserve()) { off = 1; return; }
+    qw_log(w, "%s: its quads go to the PowerVR2", title);
 }

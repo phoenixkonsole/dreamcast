@@ -15,6 +15,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include "Engine/StdH.h"
 
+#include <Engine/Base/Memory.h>
 #include <Engine/Base/Relations.h>
 
 #include <Engine/Base/ListIterator.inl>
@@ -90,9 +91,11 @@ CRelationDst &CRelationLnk::GetDst(void)
 }
 
 // Global functions for creating relations.
+// (this one while a level is read, for links that mostly stay)
 void AddRelationPair(CRelationSrc &rsSrc, CRelationDst &rdDst)
 {
   // create a new link
+  CUseArena ua;
   CRelationLnk &lnk = *new CRelationLnk;
   lnk.rl_prsSrc = &rsSrc;
   lnk.rl_prdDst = &rdDst;

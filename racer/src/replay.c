@@ -98,32 +98,29 @@ void replay_add(int ms,const int *braking)
   count++;
 }
 
-static void effects(int at)
-{
-  int i,k,j;
-  for(i=0;i<cars;i++)
+void replay_trail(int i,int at)
+{ // marks and smoke of a car that is only shown
+  int k,j;
+  const SimCar *c=sim_car(i); float v[3];
+  for(j=0;j<3;j++)v[j]=c->vel[j];
+  for(k=0;k<4;k++)
   {
-    const SimCar *c=sim_car(i); float v[3];
-    for(j=0;j<3;j++)v[j]=c->vel[j];
-    for(k=0;k<4;k++)
+    float p[3],d=0;
+    for(j=0;j<3;j++)p[j]=c->m[12+j]+c->m[j]*c->wheel[k][0]+c->m[8+j]*c->wheel[k][2];
+    p[1]=c->ground[k];
+    if(c->marks&1<<k)
     {
-      float p[3],d=0;
-      for(j=0;j<3;j++)p[j]=c->m[12+j]+c->m[j]*c->wheel[k][0]+c->m[8+j]*c->wheel[k][2];
-      p[1]=c->ground[k];
-      if(c->marks&1<<k)
+      if(marking[i]&1<<k)
       {
-        if(marking[i]&1<<k)
-        {
-          for(j=0;j<3;j++)d+=(p[j]-mark[i][k][j])*(p[j]-mark[i][k][j]);
-          if(d<.16f)continue;
-          if(d<100)sim_mark(mark[i][k],p);
-        }
-        memcpy(mark[i][k],p,sizeof p);
-        marking[i]|=1<<k;
-        if(c->turns[k]>1)sim_puff(p,v,0);
-      } else marking[i]&=~(1<<k);
-      if(k>1&&(c->dust&1<<k)&&fabsf(c->speed)>6&&!((at/50+i+k)&1))sim_puff(p,v,1);
-    }
+        for(j=0;j<3;j++)d+=(p[j]-mark[i][k][j])*(p[j]-mark[i][k][j]);
+        if(d<.16f)continue;
+        if(d<100)sim_mark(mark[i][k],p);
+      }
+      memcpy(mark[i][k],p,sizeof p);
+      marking[i]|=1<<k;
+      if(c->turns[k]>1)sim_puff(p,v,0);
+    } else marking[i]&=~(1<<k);
+    if(k>1&&(c->dust&1<<k)&&fabsf(c->speed)>6&&!((at/50+i+k)&1))sim_puff(p,v,1);
   }
 }
 
@@ -179,5 +176,5 @@ void replay_show(int at,int passed,int *braking)
   if(!passed)return;
   if(passed<0)passed=-passed;
   sim_age(passed);
-  if((effect+=passed)>=STEP){ effect=0; effects(at); }
+  if((effect+=passed)>=STEP){ effect=0; for(i=0;i<cars;i++)replay_trail(i,at); }
 }

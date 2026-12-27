@@ -79,6 +79,10 @@ ENTRIES = (
           276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("cromag", "Cro-Mag Rally", FREE, "Cavemen race for up to four players",
+          "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+          "split screen for two to four players, tournament and battles.",
+          144, "Folder of Cro-Mag Rally (with the folder Data)"),
     Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
           "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
           "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
@@ -91,7 +95,7 @@ ENTRIES = (
           0, "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …", bare=True),
     Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
           "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
-          "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+          "opponents, against the clock, with two on one screen or with up to four consoles over the network. Other cars and tracks for Racer come along from your folder. "
           "For non-commercial use only.",
           8, "Folder of Racer 0.5 (racer.ini)"),
     Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 14 tracks, for up to four players",
@@ -105,7 +109,7 @@ ENTRIES = (
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
-          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
           "Contains drastic violence."),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "

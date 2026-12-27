@@ -86,6 +86,7 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
 typedef struct { short x[4], y[4]; int tex; } QFlatQuad;        /* corners at the texels (0,0) (w,0) (w,h) (0,h); texture -1: black in every other pixel */
 #define QFLAT_KEY 0xF81F                                        /* what no quad covers */
 int  qflat_open(int w, int h);
+int  qflat_reserve(void);                         /* the main memory for it, before the program fills it */
 void qflat_close(void);
 int  qflat_texture(int id, const void *pix, int pitch, int w, int h, int keyed, unsigned key);      /* id 0..255 */
 void qflat_drop(int id);

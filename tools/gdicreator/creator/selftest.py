@@ -53,6 +53,22 @@ def _jedi(folder):
     assert len(jk2.build(folder, folder + "-disc", line=problems.append)) == 2 and not problems, problems
 
 
+def _cromag(folder):
+    """a model, a sound, a picture and a piece of ground, all made here"""
+    from PIL import Image
+    from . import cromag
+    data = cromag.example()
+    for name, content in data.items():
+        path = os.path.join(folder, "Data", *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, Image.Image):
+            content.save(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(content)
+    assert len(cromag.build(folder, folder + "-disc")) == 2
+
+
 def _enemy_territory(folder):
     """an archive whose level is none: the converter starts, finds its parts and says so"""
     import zipfile
@@ -119,6 +135,7 @@ def run():
         _jedi(os.path.join(tmp, "jk2"))
         _enemy_territory(os.path.join(tmp, "et"))
         _serious_sam(os.path.join(tmp, "sam"))
+        _cromag(os.path.join(tmp, "cromag"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")

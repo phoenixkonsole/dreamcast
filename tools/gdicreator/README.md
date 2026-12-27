@@ -15,6 +15,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
 | [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
@@ -217,6 +218,19 @@ python tools/gdicreator/gdicreator.py --ja OUTPUT --gdi
 
 After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 
+### Cro-Mag Rally
+
+The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
+split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
+licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
+It runs at an even 60 frames per second there; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race. More: [cromag/README.md](../../cromag/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
+```
+
+After changes: `make -C cromag creator`.
+
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
@@ -312,8 +326,8 @@ After changes to the program: `make -C renegade creator`.
 
 The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
 [racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
-all cars in `data/cars` and tracks in `data/tracks` come along. Only the car and track of the download were tested, in Flycast,
-not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+all cars in `data/cars` and tracks in `data/tracks` come along, many for later versions of Racer too; very large tracks are left out.
+It has a split screen for two, replays and a network game for up to four consoles. Tested in Flycast, not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
 [racer/README.md](../../racer/README.md) (German).
 
 ```sh
@@ -408,6 +422,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
 | [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
@@ -614,6 +629,21 @@ python tools/gdicreator/gdicreator.py --ja ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`).
 
+### Cro-Mag Rally
+
+Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
+und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
+angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
+verkaufen. Nur in Flycast getestet, dort sind es gleichmäßige 60 Bilder pro Sekunde, zu viert auf etwa der Hälfte der 17 Strecken und
+Arenen zeitweise oder ganz gleichmäßige 30. Mehr:
+[cromag/README.md](../../cromag/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag ZIEL --gdi
+```
+
+Nach Änderungen: `make -C cromag creator`.
+
 ### Redline Atlas
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
@@ -711,7 +741,8 @@ Nach Änderungen am Programm: `make -C renegade creator`.
 
 Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
 Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
-Autos in `data/cars` und Strecken in `data/tracks` mit. Getestet sind nur Auto und Strecke aus dem Download, in Flycast,
+Autos in `data/cars` und Strecken in `data/tracks` mit, auch viele für neuere Versionen von Racer; sehr große Strecken bleiben weg.
+Es gibt einen geteilten Bildschirm für zwei, Wiederholungen und ein Netzwerkspiel für bis zu vier Konsolen. In Flycast getestet,
 nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
 Steuerung und Stand: [racer/README.md](../../racer/README.md).
 

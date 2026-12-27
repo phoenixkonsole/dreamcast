@@ -35,6 +35,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #if USE_GETTIMEOFDAY
 #include <sys/time.h>
+#ifdef _arch_dreamcast
+extern unsigned long long Sam_Microseconds(void);   // sam_main.cpp, the header of KallistiOS wants C++11
+#endif
 #endif
 
 #if PLATFORM_FREEBSD
@@ -45,7 +48,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 // Read the Pentium TimeStampCounter (or something like that).
 static inline __int64 ReadTSC(void)
 {
-#if USE_GETTIMEOFDAY
+#ifdef _arch_dreamcast
+  // since it was switched on: seconds since 1970 are too many for the floats made of them
+  return Sam_Microseconds();
+#elif USE_GETTIMEOFDAY
 #ifdef PLATFORM_PANDORA
   struct timespec tp;
   clock_gettime(CLOCK_MONOTONIC, &tp);

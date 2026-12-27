@@ -14,6 +14,7 @@ int replay_length(void);                        // ms
 // Sets sim_car() to that time. passed: ms since the last picture, for wheels and smoke.
 // sim_refresh() brings the cars of the race back.
 void replay_jump(void);                         // before a time that does not follow: no smoke and marks from before
+void replay_trail(int car,int at);               // smoke and marks of a car that is only shown, every 50 ms
 void replay_show(int at,int passed,int *braking);
 #ifdef __cplusplus
 }

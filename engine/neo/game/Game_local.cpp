@@ -2382,9 +2382,17 @@ int DC_PdaPlayer( void );		// Player.cpp
 void DC_SecondUsercmd( usercmd_t &cmd, int msec );		// dc/sys/dc_input.cpp
 
 // With two players there is no time for 60 steps a second: 30 of twice the
-// length, for Session.cpp as well.
+// length, for Session.cpp as well. With 20 pictures a second or less they are
+// of three times the length: only the last step of a picture is seen, and
+// catching up in small ones takes the time that puts the game further behind.
+static int ticsPerStep = 2;
+
 int DC_TicsPerStep( void ) {
-	return gameLocal.Coop() ? 2 : 1;
+	return gameLocal.Coop() ? ticsPerStep : 1;
+}
+
+void DC_TicsBehind( int tics ) {
+	ticsPerStep = tics >= 3 ? 3 : 2;
 }
 
 void idGameLocal::SetUsercmds( const usercmd_t *clientCmds ) {
