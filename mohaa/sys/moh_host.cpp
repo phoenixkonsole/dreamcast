@@ -16,6 +16,7 @@
 #include "../../engine/mohaa/code/tiki/tiki_cache.h"
 #include <unistd.h>
 extern "C" void MOH_Profile(const char *file);
+void look(const char *mapFile);            // moh_look.cpp
 
 static bool matchOver;      // like moh_dc.cpp: a limit is reached, there is no second map in memory
 
@@ -37,6 +38,7 @@ int main(int argc, char **argv) {
         if (!i && players > 1) for (const char *name : {"gamemap", "map", "restart"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { matchOver = true; }); }
         if (matchOver) { printf("[moh] the match is over at frame %d\n", i); break; }
         if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
+        if (i == 2 && getenv("MOH_LOOK")) { look(getenv("MOH_LOOK")); fflush(stdout); _exit(0); }
         if (i == 2) for (int n = 0; n < players; ++n) printf("[moh] player joined: %d\n", playJoin());
         if (players > 1 && i > 20) {
             for (int n = 0; n < players; ++n) {

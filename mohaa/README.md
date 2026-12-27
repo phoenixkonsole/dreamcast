@@ -104,10 +104,13 @@ MOH_PLAYERS=2 build/mohaa/host/mohgame 3000 +set dedicated 1 +set com_target_gam
 Damit die Karten in 16 MB passen, ist für sie manches anders als bei der Mission:
 
 - Wände, die Spearhead in kleine Stücke zerlegt, werden wieder zusammengefügt.
-  Krümmungen haben weniger Stufen, große Texturen die halbe Größe.
+  Krümmungen haben weniger Stufen.
 - Jede Seite hat eine Figur (US-Armee, Wehrmacht). Die Waffen der Briten und
   der Russen fehlen, denn nur deren Figuren bekämen sie.
-- Der Film am Rundenende von Druckkammern mit den Offizieren fehlt.
+- Der Film am Rundenende von Druckkammern mit den Offizieren fehlt, samt ihren Figuren.
+- Wände, denen man oft nahe kommt, haben ihre volle Größe (bis 512 Punkte), was kaum
+  jemand sieht, nur 32. `fit()` in `convert.py` verteilt den Videospeicher nach
+  `*.looks`: wie oft eine Textur aus allen begehbaren Orten welche Größe bräuchte.
 - Reicht der Platz für die Eckpunkte nicht oder braucht ein Bild länger als
   32 ms, rückt der Nebel näher.
 - Hat sich eine Kamera kaum bewegt, zeigt jedes zweite Bild die Wände des
@@ -124,7 +127,17 @@ Flycast 2.7, zwei Spieler, die von selbst umhergehen und schießen (`: run` in `
 |---|---:|---:|
 | Laden | 7,0 s | 9,3 s |
 | Bilder je Sekunde | 30 | 30, höchstens 4 von 300 zu spät |
-| Speicher frei | 3,3 MB | 1,3 MB |
+| Speicher frei | 3,3 MB | 1,4 MB |
+
+Die `*.looks` entstehen auf dem PC (`sys/moh_look.cpp`), etwa eine Minute je Karte:
+
+```sh
+MOH_LOOK=out/spearhead/dm-mp_malta_dm/map.dat MOH_PLAYERS=2 build/mohaa/host/mohgame 5 +set dedicated 1 +set com_target_game 1 \
+    +set com_target_demo 1 +set g_gametype 1 +set sv_maxclients 2 +set fs_basepath out/spearhead +map dm/mp_malta_dm > look.txt
+PYTHONPATH=mohaa/tools python3 -m mohdata.looks out/spearhead/full dm/mp_malta_dm look.txt
+```
+
+`map.dat` muss dafür mit demselben Stand von `convert.py` und den Namenslisten gebaut sein.
 
 Mehr als zwei Spieler sind nicht vorgesehen: Zu viert waren es etwa 24 und 17
 Bilder je Sekunde.

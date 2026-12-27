@@ -19,7 +19,7 @@ import sys
 # one process per core: no further threads inside of them
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 
-from . import anims, convert, pack, pk3, sounds, sprites, streams
+from . import anims, convert, looks, pack, pk3, sounds, sprites, streams
 
 LEVEL = 'm3l3'
 FILES = ('title.565', 'briefing.565', 'map.dat', 'map.tex', 'sounds.dat', 'streams.dat', 'main/pak0.pk3', 'main/anims.dat')
@@ -37,8 +37,10 @@ SPEARHEAD_FILES = ('title.565', 'games.txt', 'streams.dat', 'main/pak0.pk3', 'ma
 
 
 def unused(path):
-    """Figures nobody can choose, and the weapons of the British and the Russians, whom only their own figures would get"""
+    """Figures nobody can choose, and the weapons of the British and the Russians, whom only their own figures would get.
+    And the officers of the film at the end of Druckkammern, see changed()"""
     return bool(re.match(r'models/player/(?!(american_army|german_wehrmacht_soldier)(_fps)?\.tik)[^/]*\.tik', path) or
+                re.match(r'models/human/german_(waffenss_officer|misc_worker|wehrmact_officer|elite_gestapo|wehrmact_colonel|elite_sentry)\.tik', path) or
                 re.match(r'models/(weapons|projectiles|fx|ammo)/.*(enfield|sten\b|webley|mills|mosin|nagant|ppsh|rdg-?1|russian|f1_grenade|svt)', path))
 
 
@@ -126,7 +128,7 @@ def spearhead(files, out, step):
             folder, at = os.path.join(out, level.replace('/', '-')), .35 * i
             os.makedirs(folder, exist_ok=True)
             sprites.save_screen(sprites.photo(files, picture), os.path.join(folder, 'briefing.565'))
-            convert.build(files, level, log, folder, pool, step(at, at + .32), True)
+            convert.build(files, level, log, folder, pool, step(at, at + .32), True, looks.read(level))
             step(at + .32, at + .35)(0, 1)
             write(folder, 'sounds.dat', sounds.build(files, level, silent(level)))
         step(.7, .75)(0, 1)
