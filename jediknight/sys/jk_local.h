@@ -23,6 +23,10 @@ void JK_Steps( void );
 void JK_Memory( const char *what );
 
 #include "jk_slow.h"
+/* ---- jk_save.cpp */
+void JK_SaveInit( void );
+void JK_SaveFrame( void );
+void JK_SaveForget( void );
 extern int jk_piecesRead, jk_piecesMs;
 
 /* ---- the controllers: jk_pad.cpp. Up to two, player 0 is that of the game */

@@ -1708,6 +1708,9 @@ R_Init
 ===============
 */
 extern void R_InitWorldEffects();
+#ifdef JK_PORT
+void JK_SetScratch( void *at, int size );	// jediknight/sys/jk_save.cpp
+#endif
 void R_Init( void ) {
 	int	err;
 	int i;
@@ -1760,6 +1763,9 @@ void R_Init( void ) {
 	R_Register();
 
 	backEndData = (backEndData_t *) R_Hunk_Alloc( sizeof( backEndData_t ), qtrue );
+#ifdef JK_PORT	// free between two pictures: saving a game borrows it
+	JK_SetScratch( backEndData, offsetof( backEndData_t, commands ) );
+#endif
 	R_InitNextFrame();
 
 	const color4ub_t color = {0xff, 0xff, 0xff, 0xff};
@@ -1794,6 +1800,9 @@ RE_Shutdown
 */
 extern void R_ShutdownWorldEffects(void);
 void RE_Shutdown( qboolean destroyWindow, qboolean restarting ) {
+#ifdef JK_PORT
+	JK_SetScratch( NULL, 0 );
+#endif
 	for ( size_t i = 0; i < numCommands; i++ )
 		ri.Cmd_RemoveCommand( commands[i].cmd );
 

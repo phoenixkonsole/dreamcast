@@ -29,8 +29,12 @@
 - **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
   license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
   other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
+- **Racer** 0.5, Ruud van Gaal / Dolphinity: **not free software, for non-commercial use only.** `racer/1ST_READ.BIN`, a program of
+  its own that must not be sold, with the **Open Dynamics Engine** by Russell L. Smith (LGPL 2.1 or later). Terms: `racer/LICENSE`.
+  The source of Racer comes from racer.nl, that of the port is in this repository, `racer` (MIT license).
+  Car and track are not included, the creator downloads them.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -89,8 +93,12 @@
 - **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
   Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
   was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
+- **Racer** 0.5, Ruud van Gaal / Dolphinity: **keine freie Software, nur für nicht kommerzielle Zwecke.** `racer/1ST_READ.BIN`, ein
+  eigenes Programm, das nicht verkauft werden darf, mit der **Open Dynamics Engine** von Russell L. Smith (LGPL 2.1 oder neuer).
+  Bedingungen: `racer/LICENSE`. Der Quelltext von Racer kommt von racer.nl, der der Portierung liegt in diesem Repository, `racer`
+  (MIT-Lizenz). Auto und Strecke sind nicht enthalten, der Creator lädt sie.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

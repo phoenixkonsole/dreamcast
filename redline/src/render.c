@@ -437,7 +437,7 @@ APART void sky(void) {
 }
 /* the pictures of what is far away stand in a ring; near the ground they fade into the haze */
 APART void panorama(void) {
-    held = &holes;
+    held = &holes; mat_load(&view);                      /* what is there is still that of the view before */
     static const float tint[NTIME][3] = { { 1, 1, 1 }, { 1, .70f, .60f }, { .26f, .29f, .42f } }, haze[NTIME] = { .62f, .66f, .5f }; const float r = 9000; int n = trk->npanel;
     TV t[4]; const float *w = tint[lit_time]; float k = haze[lit_time];
     for (int i = 0; i < n; i++) {
@@ -453,7 +453,7 @@ APART void panorama(void) {
 }
 APART void clouds(void) {
     static const float light[NTIME][3] = { { .85f, .87f, .9f }, { .85f, .5f, .4f }, { .10f, .12f, .18f } }, ring[4] = { 0, 14000, 30000, 62000 }, fade[4] = { 1, 1, .7f, 0 };
-    static float drift; drift += 0.00004f; if (drift > 1) drift -= 1;
+    static float drift; if (!eye_no) drift += 0.00004f; if (drift > 1) drift -= 1;
     const float *c = light[lit_time]; head(&h_cloud);
     for (int i = 0; i < 10; i++) for (int k = 0; k < 3; k++) {
         TV t[4];

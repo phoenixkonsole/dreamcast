@@ -62,6 +62,8 @@ bool hidden(Vec c, float r, float height); // Säule ab c ganz hinter Büschen o
 int castBegin(const void *who, Vec foot, bool still = false);
 void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
+extern bool modern;                     // Kapitel 6: Uniformen und Gewehre von 1944
+extern bool cramped;                // Kapitel 6: ein Boot voller Leute, da reicht weniger je Mann
 extern bool sabres;                     // Kapitel 5: Reiter tragen Säbel statt Lanzen
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem
 extern float shadowReach;                              // bis hier werfen Figuren Schatten
@@ -73,3 +75,5 @@ bool visible(Vec center, float radius);
 void drawDino(const Dino &d, float time);
 void drawSoldier(const Soldier &m, float time, const Heli &heli);
 void drawRider(const Rider &r, float time);
+void drawDog(const shore::Dog &d, float time);
+void drawLimb(Vec at, Vec x, Vec z, int kind, float light);     // 0 Unterschenkel, 1 Unterarm

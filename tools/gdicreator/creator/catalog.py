@@ -30,6 +30,7 @@ class Entry(NamedTuple):
     folder: str = ""    # below the output folder, for what is downloaded; "": the module knows
     keep: bool = False  # can keep intermediate files
     space: str = ""     # needed for the download
+    bare: bool = False  # complete without the download
 
     @property
     def module(self):
@@ -80,9 +81,14 @@ ENTRIES = (
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
     Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
           "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
-          "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
-          "folder of yours.",
-          own="Folder with the game or demo, or with its .zip"),
+          "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
+          "your own copy of these or of High Stakes for the PC.",
+          24, "Folder with the game or demo, or with its .zip", bare=True),
+    Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
+          "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
+          "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+          "For non-commercial use only.",
+          8, "Folder of Racer 0.5 (racer.ini)"),
     Entry("torcs", "TORCS", FREE, "A racing simulation for up to four players",
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
