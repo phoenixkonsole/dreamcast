@@ -1,7 +1,7 @@
 /*
  * Saved games. The original keeps a folder of files for each, half a megabyte and more. Here they are
  * packed while they are written and stay packed in memory. A finished game (save/save0 ...) goes to
- * the memory card as one file. The settings (config.cfg) go there, too.
+ * the memory card as one file, a real .xz behind a short head (q_xz.h). The settings (config.cfg) go there, too.
  * On the PC a folder takes the place of the card: RT_SAVES=folder. GPL-3.0-or-later.
  */
 #define _GNU_SOURCE
@@ -14,7 +14,9 @@
 #endif
 #include <ctype.h>
 #include <malloc.h>
+#include <stddef.h>
 #include "q_pack.h"
+#include "q_xz.h"
 #include "../../engine/quake2/qcommon/qcommon.h"
 #include "q_local.h"
 
@@ -26,7 +28,7 @@
 #define CARDNAME "QUAK2"
 #define TITLE "Quake II"
 #endif
-typedef struct { byte *data; int size, raw, users; } packed_t;     /* copies share it */
+typedef struct { byte *data; int size, raw, plain, users; } packed_t;     /* copies share it */
 typedef struct { char name[48]; packed_t *p; } file_t_;
 static file_t_ files[FILES];
 static int changed[16];         /* slot + 1: has to go to the card; 15: settings */
@@ -63,7 +65,7 @@ static file_t_ *Place( const char *name )
 			return &files[i];
 	return NULL;
 }
-static qboolean Store( const char *name, byte *data, int size, int raw )
+static qboolean Store( const char *name, byte *data, int size, int raw, int plain )
 {
 	file_t_ *f = Place( name );
 	packed_t *p = f ? malloc( sizeof( *p ) ) : NULL;
@@ -75,6 +77,7 @@ static qboolean Store( const char *name, byte *data, int size, int raw )
 	p->data = data;
 	p->size = size;
 	p->raw = raw;
+	p->plain = plain;
 	p->users = 1;
 	strncpy( f->name, name, sizeof( f->name ) - 1 );
 	f->p = p;
@@ -83,21 +86,100 @@ static qboolean Store( const char *name, byte *data, int size, int raw )
 	return true;
 }
 
-/* ---- as files of the C library */
-typedef struct { char name[48]; pack_t *w; unpack_t u; packed_t *p; int raw, at; } stream_t;
+/* ---- as files of the C library. Most words are the same as the one before: what is packed is, again and
+ * again, how many are, how many follow that are not, and these. That is a tenth, and packs better. */
+#define LITS 512
+typedef struct {
+	char name[48];
+	pack_t *w;
+	unpack_t u;
+	packed_t *p;
+	int raw, at, plain;
+	uint32_t before;
+	unsigned short same, lits;
+	union { uint32_t w; byte b[4]; } word;
+	int have;
+	uint32_t lit[LITS];
+} stream_t;
+static void Lits( stream_t *s )
+{
+	unsigned short h[2] = { s->same, s->lits };
+	packWrite( s->w, (const uint8_t *)h, 4 );
+	packWrite( s->w, (const uint8_t *)s->lit, s->lits * 4 );
+	s->plain += 4 + s->lits * 4;
+	s->same = s->lits = 0;
+}
+static void Word( stream_t *s, uint32_t w )
+{
+	int n = s->lits;
+	if ( w == s->before && ( !n || ( n > 2 && s->lit[n - 2] == w ) ) )
+	{	/* two of them wait with the others, a third one makes it worth it */
+		if ( n )
+		{
+			s->lits -= 1;
+			s->lit[s->lits] = 0;
+			Lits( s );
+			s->same = 1;
+		}
+		if ( ++s->same == 0xffff )
+			Lits( s );
+		return;
+	}
+	s->lit[s->lits++] = s->before = w;
+	if ( s->lits == LITS )
+		Lits( s );
+}
 static ssize_t Stream_Write( void *c, const char *d, size_t n )
 {
 	stream_t *s = c;
-	packWrite( s->w, (const uint8_t *)d, n );
+	size_t i;
+	for ( i = 0 ; i < n ; i++ )
+	{
+		s->word.b[s->have++] = d[i];
+		if ( s->have == 4 )
+		{
+			Word( s, s->word.w );
+			s->have = 0;
+		}
+	}
 	s->raw += n;
 	return s->w->failed ? 0 : (ssize_t)n;
 }
 static ssize_t Stream_Read( void *c, char *d, size_t n )
 {
 	stream_t *s = c;
+	size_t i;
 	if ( n > (size_t)( s->p->raw - s->at ) )
 		n = s->p->raw - s->at;
-	unpackRead( &s->u, (uint8_t *)d, n );
+	for ( i = 0 ; i < n ; i++ )
+	{
+		if ( !s->have )
+		{
+			while ( !s->same && !s->lits )
+			{
+				unsigned short h[2];
+				if ( s->plain + 4 > s->p->plain )
+					return i;
+				unpackRead( &s->u, (uint8_t *)h, 4 );
+				s->plain += 4;
+				s->same = h[0];
+				s->lits = h[1];
+			}
+			if ( s->same )
+				s->same--;
+			else
+			{
+				if ( s->plain + 4 > s->p->plain )
+					return i;
+				unpackRead( &s->u, (uint8_t *)&s->before, 4 );
+				s->plain += 4;
+				s->lits--;
+			}
+			s->word.w = s->before;
+			s->have = 4;
+		}
+		d[i] = s->word.b[4 - s->have--];
+	}
 	s->at += n;
 	return n;
 }
@@ -107,6 +189,14 @@ static int Stream_Close( void *c )
 	int ok = 1;
 	if ( s->w )
 	{
+		while ( s->have )
+		{
+			static const char zero;
+			Stream_Write( s, &zero, 1 );
+			s->raw--;
+		}
+		if ( s->same || s->lits )
+			Lits( s );
 		packEnd( s->w );
 		if ( s->w->failed )
 		{
@@ -114,7 +204,7 @@ static int Stream_Close( void *c )
 			ok = 0;
 		}
 		else
-			ok = Store( s->name, realloc( s->w->out, s->w->size ), s->w->size, s->raw );
+			ok = Store( s->name, realloc( s->w->out, s->w->size ), s->w->size, s->raw, s->plain );
 		free( s->w );
 	}
 	free( s );
@@ -218,8 +308,12 @@ void SV_CopySaveGame( char *from, char *to )
 		changed[n] = 1;
 }
 
-/* ---- one file for the card: head, then for each file its name, two sizes, its data */
-#define MAGIC 0x31533251        /* "Q2S1" */
+/* ---- one file for the card: head (what it is, its size, a sum, the size of what is packed), then .xz:
+ * for each file its name, its size, its size as words, these. Without memory for that the packed files
+ * follow as they are. All of it is done by the thread, with files that only it holds. */
+#define MAGIC 0x33533251        /* "Q2S3" */
+#define MAGIC_XZ 0x32533251     /* "Q2S2" */
+#define HEAD 60
 static uint32_t Sum( const byte *d, int n )
 {
 	uint32_t s = 2166136261u;
@@ -227,64 +321,153 @@ static uint32_t Sum( const byte *d, int n )
 		s = ( s ^ *d++ ) * 16777619u;
 	return s;
 }
-static byte *Join( int slot, int *size )
+static file_t_ held[40];
+static int holds;
+static qboolean Hold( int slot )
 {
+	static const char *ends[] = { ".cfg", ".sav", ".ssv", ".sv2" };       /* the same kinds together */
 	char part[32];
-	int i, n = 16;
-	byte *o, *p;
+	int i, k;
 	if ( slot == 15 )
 		strcpy( part, "config.cfg" );
 	else
 		Com_sprintf( part, sizeof( part ), "save/save%d/", slot );
-	for ( i = 0 ; i < FILES ; i++ )
-		if ( files[i].p && !strncmp( files[i].name, part, strlen( part ) ) )
-			n += 56 + ( ( files[i].p->size + 3 ) & ~3 );
-	if ( n == 16 || !( o = calloc( 1, n ) ) )
-		return NULL;
-	for ( i = 0, p = o + 16 ; i < FILES ; i++ )
-		if ( files[i].p && !strncmp( files[i].name, part, strlen( part ) ) )
+	holds = 0;
+	for ( k = 0 ; k < 4 ; k++ )
+		for ( i = 0 ; i < FILES && holds < 40 ; i++ )
 		{
-#ifndef __DREAMCAST__
-			if ( getenv( "RT_SAVESIZES" ) )
-				printf( "[Q2]   %s: %d of %d\n", files[i].name, files[i].p->size, files[i].p->raw );
-#endif
-			memcpy( p, files[i].name, 48 );
-			memcpy( p + 48, &files[i].p->size, 4 );
-			memcpy( p + 52, &files[i].p->raw, 4 );
-			memcpy( p + 56, files[i].p->data, files[i].p->size );
-			p += 56 + ( ( files[i].p->size + 3 ) & ~3 );
+			int n = strlen( files[i].name );
+			if ( files[i].p && !strncmp( files[i].name, part, strlen( part ) ) && n > 4 && !strcmp( files[i].name + n - 4, ends[k] ) )
+			{
+				held[holds] = files[i];
+				held[holds++].p->users++;
+			}
 		}
-	( (uint32_t *)o )[0] = MAGIC;
-	( (uint32_t *)o )[1] = n;
-	( (uint32_t *)o )[2] = Sum( o + 16, n - 16 );
-	( (uint32_t *)o )[3] = slot;
+	return holds > 0;
+}
+static void Let_Go( void )
+{
+	while ( holds )
+		Drop( &held[--holds] );
+}
+static void Entry( byte *p, const file_t_ *f )
+{
+	memcpy( p, f->name, 48 );
+	memcpy( p + 48, &f->p->size, 4 );
+	memcpy( p + 52, &f->p->raw, 4 );
+	memcpy( p + 56, &f->p->plain, 4 );
+}
+static byte *Join( int *size )
+{
+	int i, n = 16, plain = 0, packed = 0;
+	byte *o, *all, *p;
+	uint32_t h[4] = { MAGIC_XZ };
+	unpack_t *u;
+	for ( i = 0 ; i < holds ; i++ )
+	{
+		n += HEAD + ( ( held[i].p->size + 3 ) & ~3 );
+		plain += HEAD + held[i].p->plain;
+	}
+	if ( !( o = malloc( n ) ) )
+		return NULL;
+	all = malloc( plain );
+	u = malloc( sizeof( *u ) );
+	if ( all && u )
+	{
+		for ( i = 0, p = all ; i < holds ; i++ )
+		{
+			Entry( p, &held[i] );
+			memset( p + 48, 0, 4 );
+			unpackStart( u, held[i].p->data, held[i].p->size );
+			unpackRead( u, p + HEAD, held[i].p->plain );
+			p += HEAD + held[i].p->plain;
+		}
+		free( u );
+		u = NULL;
+		packed = xzPack( all, plain, o + 16, n - 16 );
+	}
+	free( u );
+	free( all );
+	if ( packed > 0 )
+		n = 16 + packed;
+	else
+	{
+		h[0] = MAGIC;
+		for ( i = 0, p = o + 16 ; i < holds ; i++ )
+		{
+			int z = ( held[i].p->size + 3 ) & ~3;
+			Entry( p, &held[i] );
+			memset( p + HEAD + z - 4, 0, 4 );
+			memcpy( p + HEAD, held[i].p->data, held[i].p->size );
+			p += HEAD + z;
+		}
+	}
+	h[1] = n;
+	h[2] = Sum( o + 16, n - 16 );
+	h[3] = plain;
+	memcpy( o, h, 16 );
 	*size = n;
+	printf( "[Q2] saved game: %d files, %d KB as words, %d KB %s\n", holds, plain / 1024, n / 1024, packed > 0 ? "as .xz" : "without .xz" );
 	return o;
 }
 static qboolean Split( const byte *d, int size )
 {
 	uint32_t h[4];
-	int at;
+	byte *all = NULL;
+	const byte *from = d + 16;
+	int at, end;
 	if ( size < 16 )
 		return false;
 	memcpy( h, d, 16 );
-	if ( h[0] != MAGIC || h[1] < 16 || h[1] > (uint32_t)size || Sum( d + 16, h[1] - 16 ) != h[2] )
+	if ( ( h[0] != MAGIC && h[0] != MAGIC_XZ ) || h[1] < 16 || h[1] > (uint32_t)size || Sum( d + 16, h[1] - 16 ) != h[2] )
 		return false;
-	for ( at = 16 ; at + 56 <= (int)h[1] ; )
+	end = h[1] - 16;
+	if ( h[0] == MAGIC_XZ )
+	{
+		if ( h[3] < 1 || h[3] > 4 << 20 || !( all = malloc( h[3] ) ) || !xzUnpack( d + 16, end, all, h[3] ) )
+		{
+			free( all );
+			return false;
+		}
+		from = all;
+		end = h[3];
+	}
+	for ( at = 0 ; at + HEAD <= end ; )
 	{
 		char name[49] = "";
-		int n, raw;
-		byte *copy;
-		memcpy( name, d + at, 48 );
-		memcpy( &n, d + at + 48, 4 );
-		memcpy( &raw, d + at + 52, 4 );
-		if ( n < 0 || n > (int)h[1] - at - 56 || !( copy = malloc( n + 1 ) ) )
-			return false;
-		memcpy( copy, d + at + 56, n );
-		Store( name, copy, n, raw );
-		at += 56 + ( ( n + 3 ) & ~3 );
+		int n, raw, plain, there;
+		byte *copy = NULL;
+		memcpy( name, from + at, 48 );
+		memcpy( &n, from + at + 48, 4 );
+		memcpy( &raw, from + at + 52, 4 );
+		memcpy( &plain, from + at + 56, 4 );
+		at += HEAD;
+		there = all ? plain : n;
+		if ( there < 0 || there > end - at || raw < 0 || plain < 0 )
+			break;
+		if ( all )
+		{
+			pack_t *w = packStart();
+			if ( !w )
+				break;
+			packWrite( w, from + at, plain );
+			packEnd( w );
+			n = w->size;
+			if ( w->failed )
+				free( w->out );
+			else
+				copy = realloc( w->out, n );
+			free( w );
+		}
+		else if ( ( copy = malloc( n + 1 ) ) )
+			memcpy( copy, from + at, n );
+		if ( !copy )
+			break;
+		Store( name, copy, n, raw, plain );
+		at += all ? plain : ( n + 3 ) & ~3;
 	}
-	return true;
+	free( all );
+	return at >= end;
 }
 #define SAY( ... ) Com_sprintf( message, sizeof( message ), __VA_ARGS__ )
 
@@ -316,14 +499,18 @@ static int Card_Blocks( maple_device_t *d, const char *name )
 	free( dir );
 	return blocks;
 }
-static struct { byte *data; int size, slot; volatile int state; } job;   /* 1: for the thread, 2: done */
+static struct { int slot; volatile int state; } job;   /* 1: for the thread, 2: done */
 static void Card_Write( void )
 {
 	vmu_pkg_t p = { 0 };
 	byte bits[512] = { 0 }, *file = NULL;
 	char name[13];
 	maple_device_t *d;
-	int bytes = 0, need, i, done = 0;
+	int bytes = 0, need, i, done = 0, size;
+	byte *data = Join( &size );
+	SAY( "Not enough memory to save\n" );
+	if ( !data )
+		return;
 	Com_sprintf( name, sizeof( name ), CARDNAME "_%02d", job.slot );
 	strcpy( p.desc_short, TITLE );
 	if ( job.slot == 15 )
@@ -332,9 +519,11 @@ static void Card_Write( void )
 		sprintf( p.desc_long, TITLE " game %d", job.slot );
 	strcpy( p.app_id, TITLE );
 	Icon( &p, bits );
-	p.data = job.data;
-	p.data_len = job.size;
-	if ( vmu_pkg_build( &p, &file, &bytes ) < 0 )
+	p.data = data;
+	p.data_len = size;
+	i = vmu_pkg_build( &p, &file, &bytes );
+	free( data );
+	if ( i < 0 )
 		return;
 	need = ( bytes + 511 ) / 512;
 	for ( i = 0 ; !done && ( d = maple_enum_type( i, MAPLE_FUNC_MEMCARD ) ) ; i++ )
@@ -395,7 +584,7 @@ void Q_SaveIdle( void )
 	int i;
 	if ( job.state == 2 )
 	{
-		free( job.data );
+		Let_Go();
 		Com_Printf( "%s", message );
 		job.state = 0;
 	}
@@ -404,7 +593,7 @@ void Q_SaveIdle( void )
 		{
 			changed[i] = 0;
 			job.slot = i;
-			if ( ( job.data = Join( i, &job.size ) ) )
+			if ( Hold( i ) )
 				job.state = 1;
 		}
 }
@@ -439,7 +628,11 @@ void Q_SaveIdle( void )
 		if ( !changed[i] )
 			continue;
 		changed[i] = 0;
-		if ( !( d = Join( i, &size ) ) )
+		if ( !Hold( i ) )
+			continue;
+		d = Join( &size );
+		Let_Go();
+		if ( !d )
 			continue;
 		printf( "[Q2] saved game %d: %d KB\n", i, size / 1024 );
 		if ( getenv( "RT_SAVES" ) )
