@@ -512,6 +512,12 @@ qboolean G_ParseAnimFileSet( const char *filename, const char *animCFG, int *ani
 
 	//set index and increment
 	*animFileIndex = level.numKnownAnimFileSets++;
+#ifdef JK_PORT
+	{
+		extern char jk_animOf[MAX_ANIM_FILES][MAX_QPATH];
+		Q_strncpyz( jk_animOf[*animFileIndex], animCFG, MAX_QPATH );
+	}
+#endif
 
 	CG_ParseAnimationSndFile( strippedName, *animFileIndex );
 

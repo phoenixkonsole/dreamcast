@@ -2324,6 +2324,15 @@ qboolean Script_SetFocus(itemDef_t *item, const char **args)
 	if (String_Parse(args, &name))
 	{
 		focusItem = (itemDef_s *) Menu_FindItemByName((menuDef_t *) item->parent, name);
+#ifdef JK_PORT	// from here the cursor goes on, without a mouse
+		for ( int i = 0; focusItem && i < ( (menuDef_t *) item->parent )->itemCount; i++ )
+		{
+			if ( ( (menuDef_t *) item->parent )->items[i] == focusItem )
+			{
+				( (menuDef_t *) item->parent )->cursorItem = i;
+			}
+		}
+#endif
 		if (focusItem && !(focusItem->window.flags & WINDOW_DECORATION) && !(focusItem->window.flags & WINDOW_HASFOCUS))
 		{
 			Menu_ClearFocus((menuDef_t *) item->parent);

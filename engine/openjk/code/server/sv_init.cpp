@@ -201,6 +201,12 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	int			i;
 	int			checksum;
 
+#ifdef JK_PORT	// what stays lies about in the memory: nothing large would fit between it
+	if ( eForceReload == eForceReload_NOTHING )
+	{
+		eForceReload = eForceReload_MODELS;
+	}
+#endif
 	re.RegisterMedia_LevelLoadBegin( server, eForceReload, bAllowScreenDissolve );
 
 
@@ -234,6 +240,9 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	G2VertSpaceServer->ResetHeap();
 
 	Hunk_Clear();
+#ifdef JK_PORT	// the pictures of the last level: now, not when this one is there, too
+	re.RegisterImages_LevelLoadEnd();
+#endif
 
 	// wipe the entire per-level structure
 	// Also moved up, trying to do all freeing before new allocs

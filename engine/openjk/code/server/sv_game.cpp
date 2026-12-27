@@ -412,6 +412,9 @@ void SV_ShutdownGameProgs (qboolean shutdownCin) {
 
 	ge = NULL;
 	cgvm.entryPoint = 0;
+#ifdef JK_PORT	// now, not when the next level is in memory between these small pieces
+	Z_TagFree( TAG_G_ALLOC );
+#endif
 }
 
 // this is a compile-helper function since Z_Malloc can now become a macro with __LINE__ etc
