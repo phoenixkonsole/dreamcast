@@ -507,6 +507,7 @@ void picture(const Pic *p, float x0, float y0, float x1, float y1, uint32_t c) {
     use(p->h);
     vert(PVR_CMD_VERTEX, x0, y1, zed, 0, 1, c, 0); vert(PVR_CMD_VERTEX, x0, y0, zed, 0, 0, c, 0); vert(PVR_CMD_VERTEX, x1, y1, zed, 1, 1, c, 0); vert(PVR_CMD_VERTEX_EOL, x1, y0, zed, 1, 0, c, 0);
 }
+void picture_behind(const Pic *p, uint32_t c) { const float z = zed; zed = 2e-5f; picture(p, 0, 0, 640, 640, c); zed = z; }     /* the cars of the players stand in front of it */
 void box(float x0, float y0, float x1, float y1, uint32_t a, uint32_t b) {
     use(&h_flat_tr);
     vert(PVR_CMD_VERTEX, x0, y1, zed, 0, 0, b, 0); vert(PVR_CMD_VERTEX, x0, y0, zed, 0, 0, a, 0); vert(PVR_CMD_VERTEX, x1, y1, zed, 0, 0, b, 0); vert(PVR_CMD_VERTEX_EOL, x1, y0, zed, 0, 0, a, 0);
@@ -540,6 +541,7 @@ void rd_frame(View *v, int n, float dt, void (*overlay)(void)) {
         pvr_fog_table_linear(far_ * .45f, far_ - 30);
         fog_for = n;
     }
+    if (show && fog_for) { pvr_fog_table_linear(500, 900); fog_for = 0; }                 /* none in the menu */
     if (scene) traces(dt);
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);

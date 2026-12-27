@@ -45,6 +45,10 @@ GRIPS = {
     "mg42": dict(solid=[((-.36, -1, -1), (-.16, 1, .06)), ((-.10, -.03, -.14), (.0, .03, -.02))],
                  r=dict(at=(-.052, -.012, -.070), dir=(.92, .10, -.14), back=(-.35, -1, .05), thumb=(.3, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.8, -1), shoulder=(-.48, -.16, -.20)),
                  l=dict(at=(-.255, .012, -.022), dir=(.42, -.86, .12), back=(-.10, .45, -1), thumb=(.3, -1, .5), elbow=(-.1, .7, -1), shoulder=(-.56, .32, -.26))),
+    # Plasmawaffe: die Rechte am Kolbenhals, die Linke unter dem dicken Leib
+    "plasma": dict(solid=[((.05, -1, -1), (.32, 1, .02)), ((-.17, -1, -1), (-.075, 1, .02))],
+                   r=dict(at=(-.105, -.012, -.050), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.44, -.14, -.28)),
+                   l=dict(at=(.175, .010, -.056), dir=(.60, -.79, .10), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.20))),
     # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
     "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
                 l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),

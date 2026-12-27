@@ -434,6 +434,61 @@ static void sixth(Game &g, int only) {
     }
 }
 
+// Kapitel 7: Wege draußen und an Bord, die Sperren, und dreimal ganz durch
+static void seventh(Game &g, int only) {
+    using namespace last;
+    g.reset();
+    g.beginLast(ARRIVE);
+    auto road = [&](Vec a, Vec b, float room) {
+        Vec at{a.x, a.y, world.height(a.x, a.y)};
+        for (int k = 1; k <= 60; ++k) {
+            const Vec p = mix(a, b, k / 60.f);
+            Vec q{p.x, p.y, world.height(p.x, p.y)};
+            world.push(q, .4f);
+            if (!world.passable(at, q) || flat(p, q) > room || q.z < -.2f) { printf("bei %.1f %.1f: Höhe %.2f nach %.2f, geschoben %.1f\n", p.x, p.y, at.z, q.z, flat(p, q)); check(false, "Kapitel 7: Weg versperrt"); }
+            at = q;
+        }
+    };
+    for (int i = 0; i + 1 < PATHS; ++i) road(PATH[i], PATH[i + 1], 1.2f);
+    for (Vec p : {ARMS_AT, LEVER}) { Vec q{p.x, p.y, world.height(p.x, p.y)}; world.push(q, .4f); check(flat(p, q) < .8f, "Kapitel 7: Ziel steckt fest"); }
+    g.beginLast(BRIDGE);
+    for (float x : {407.6f, 412.4f}) for (float y : {90.f, 132.f, 176.f}) road({x, y - 6}, {x, y + 6}, .3f);
+    for (const Post &p : POSTS) if (p.group >= 3) { Vec q{p.x, p.y, DECK}; world.push(q, .3f); check(flat(q, {p.x, p.y}) < .3f && world.height(p.x, p.y) == DECK, "Kapitel 7: Wache steht in der Wand"); }
+    for (int k = 0; k < 3; ++k) {                       // die Sperre hält, bis der Raum leer ist
+        g.beginLast(Stage(CARGO + k));
+        const float y = ROOMS[k * 2].y1;
+        Vec p{410, y - .3f, DECK};
+        for (int n = 0; n < 60; ++n) { p.y += .06f; world.push(p, .4f); }
+        check(p.y < y + .3f, "Kapitel 7: Sperre hält nicht");
+        check(world.trace({410, y - 3, DECK + 1.4f}, {0, 1, 0}, 20) < 4, "Kapitel 7: Kugel fliegt durch die Sperre");
+    }
+    for (int run = 1; run < 4; ++run) if (!only || only == run) {
+        const float dt = run == 1 ? 1 / 60.f : run == 2 ? 1 / 30.f : 1 / 20.f;
+        g.reset();
+        g.embark(7);
+        int fate = -1, most = 0;
+        float t = 0, since = 0;
+        while (g.screen != Game::OUTRO) {
+            if (g.fate != fate) { printf("  %5.1f s  Abschnitt %d  Leben %.0f  Munition %d+%d  %d erlegt  %d Neustarts\n", t, fate = g.fate, g.me.health, g.me.clip, g.me.spare, g.foesDown, g.deaths); since = t; }
+            g.step(heard(g), dt);
+            t += dt;
+            if (g.screen == Game::INTRO) continue;
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
+            int awake = 0;
+            for (const Imp &q : g.imp) if (q.active) { check(std::isfinite(q.pos.x + q.pos.y + q.pos.z + q.yaw + q.phase), "Kläffer ungültig"); awake += q.health > 0 && q.awake; }
+            most = awake > most ? awake : most;
+            for (const Dino &d : g.dino) check(!d.active || std::isfinite(d.pos.x + d.pos.y + d.pos.z + d.yaw), "Dino ungültig");
+            check(flat(g.squad[WHITLOCK].pos, g.me.pos) < 60, "Whitlock verloren");
+            check(!g.aboard || (g.me.pos.x > 392 && g.me.pos.x < 428 && g.me.pos.y > 44 && g.me.pos.y < 202 && g.me.pos.z > DECK - .1f), "durch die Schiffswand gefallen");
+            if (t - since > 240) { printf("steht bei %.1f %.1f, Abschnitt %d, noch %d, Leben %.0f, Ziel %.1f %.1f\n", g.me.pos.x, g.me.pos.y, g.fate, g.rabble(g.fate < CARGO ? 2 : 3 + g.fate - CARGO), g.me.health, g.target().x, g.target().y); check(false, "Kapitel 7 nicht geschafft"); }
+        }
+        check(g.fate == DONE && most > 10, "Kapitel 7: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 7 %.0f s, %d Neustarts, %d erlegt, höchstens %d wach\n", dt, t, g.deaths, g.foesDown, most);
+    }
+}
+
+
 // Spielstand: Von jedem Abschnitt aus lässt sich das Kapitel zu Ende spielen, Unsinn wird abgelehnt
 static void resumed(Game &g, int chapter) {
     int good = 0;
@@ -464,7 +519,7 @@ static void resumed(Game &g, int chapter) {
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
     }
-    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : 0), "Zahl der Abschnitte");
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : chapter == 7 ? 11 : 0), "Zahl der Abschnitte");
 }
 
 // Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
@@ -477,7 +532,7 @@ static void menu(Game &g) {
     check(g.row == Game::CHAPTER, "Weiterspielen ohne Spielstand");
     press(-1, 0, false);
     check(g.pick == 1, "Kapitel 0");
-    for (int k = 0; k < 6; ++k) press(1, 0, false);
+    for (int k = 0; k < Game::CHAPTERS; ++k) press(1, 0, false);
     check(g.pick == Game::CHAPTERS, "Kapitel jenseits des letzten");
     press(0, 1, false);
     const bool was = text::english;
@@ -507,9 +562,9 @@ static void menu(Game &g) {
 }
 
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[7];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin", "/shore.bin"};
-    for (int act = 0; act < 7; ++act) {
+    static std::vector<uint8_t> data[8];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin", "/shore.bin", "/impact.bin"};
+    for (int act = 0; act < 8; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -539,6 +594,7 @@ int main(int argc, char **argv) {
         printf("Spielstand Kapitel %d bestanden\n", c);
         return 0;
     }
+    if (argc > 2 && *argv[2] == '7') { seventh(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 7 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '6') { sixth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 6 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '5') { fifth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 5 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '4') { fourth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 4 bestanden"); return 0; }

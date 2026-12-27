@@ -11,6 +11,7 @@ Hauptspeicher bleibt. Aufbau, alles je 4 Byte:
     "SPP1", Zahl der Dateien, davon flüchtig, Anfang und Größe des Blocks,
     größte flüchtige Datei; dann je Datei Name (24 Byte), Ort, Größe
 """
+import os
 import struct
 import sys
 from pathlib import Path
@@ -55,13 +56,25 @@ SIXTH = """things6.tex:things.tex concrete.tex:rubble.tex boards.tex:house.tex h
     kar980.msh:ak.msh kar981.msh:ak_far.msh garand0.msh:brownbess0.msh garand1.msh:brownbess1.msh garand2.msh:brownbess2.msh garand2.msh:brownbess3.msh garand_l.msh:brownbess_l.msh garand_r.msh:brownbess_r.msh
     thompson0.msh:sword0.msh thompson1.msh:sword1.msh thompson1.msh:sword2.msh thompson_r.msh:sword_r.msh thompson_l.msh:heater_l.msh mg420.msh:m60.msh mg42_l.msh:m60_l.msh mg42_r.msh:m60_r.msh
     garandshot.wav ping.wav tommyshot.wav karshot.wav mgburst.wav rampfall.wav plane.wav shell.wav brandung.wav:wind.wav diesel.wav:rotor.wav din6.wav:din.wav agony.wav agony2.wav shout.wav horn.wav creak.wav bolts.wav tearing.wav splash.wav boom.wav ebbe.snm strand.snm""".split()
+# nur in Kapitel 7
+SEVENTH = """things7.tex:things.tex hull.tex:rubble.tex vein.tex:house.tex shadow7.tex:shadow.tex crowd7.tex:crowd.tex yapper.tex:knight.tex warden.tex:norman.tex trike.tex:horse.tex
+    yapper.skn:knight.skn warden.skn:norman.skn trike.skn:horse.skn tyrant.tex tyrant.skn longneck.tex longneck.skn impact.bin
+    mother0.msh mother1.msh mother2.msh cage0.msh bigcage0.msh lamp0.msh chest0.msh pod0.msh pod1.msh desk0.msh desk1.msh reactor0.msh ring0.msh
+    room0.msh room1.msh room2.msh room3.msh room4.msh room5.msh room6.msh flyer0.msh flyer1.msh wingl0.msh wingl1.msh wingr0.msh wingr1.msh
+    plasma0.msh plasma1.msh plasma_l.msh plasma_r.msh spitter0.msh:ak.msh spitter1.msh:ak_far.msh garand0.msh:brownbess0.msh garand1.msh:brownbess1.msh garand2.msh:brownbess2.msh garand2.msh:brownbess3.msh garand_l.msh:brownbess_l.msh garand_r.msh:brownbess_r.msh
+    thompson0.msh:sword0.msh thompson1.msh:sword1.msh thompson1.msh:sword2.msh thompson_r.msh:sword_r.msh thompson_l.msh:heater_l.msh
+    garandshot.wav ping.wav tommyshot.wav shell.wav boom.wav tearing.wav bolts.wav
+    yap.wav shriek.wav growl.wav zap.wav plasmashot.wav klaxon.wav gatehum.wav shiphum.wav fallin.wav thunder.wav rumble.wav inside.wav:din.wav
+    omen.snm fremde.snm schiff.snm einschlag.snm""".split()
 # Vorstufen, die kein Kapitel braucht
-SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh mg421.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh""".split()
+SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh mg421.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh spitter2.msh brood0.msh brood1.msh brood2.msh sickle0.msh sickle1.msh sickle2.msh""".split()
 BOTH = """longneck.tex longneck.skn boom.wav""".split()
 
 
 def pack(name, files, room=0):
     """room: so viel Speicher am Stück braucht das größte Kapitel, steht im gemeinsamen Paket."""
+    if "STUMM" in os.environ:
+        files = [f for f in files if not f.endswith(".snm")]
     passing = [f for f in files if f.endswith((".tex", ".wav")) and not f.endswith("shadow.tex")]
     staying = [f for f in files if f not in passing]
     entries, body, at = [], [], -(-(28 + 32 * len(files)) // SECTOR) * SECTOR
@@ -96,9 +109,10 @@ third = [f.split(":")[0] for f in THIRD]
 fourth = [f.split(":")[0] for f in FOURTH]
 fifth = [f.split(":")[0] for f in FIFTH]
 sixth = [f.split(":")[0] for f in SIXTH]
-missing = [f for f in COMMON + second + third + fourth + fifth + sixth + SPARE + BOTH if f not in every]
+seventh = [f.split(":")[0] for f in SEVENTH]
+missing = [f for f in COMMON + second + third + fourth + fifth + sixth + seventh + SPARE + BOTH if f not in every]
 assert not missing, missing
-ALSO = "agony.wav agony2.wav boom.wav stump.msh head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn".split()      # auch in Kapitel 1
-own = [f for f in third + fourth + fifth + sixth if f not in ALSO]              # was sonst kein Kapitel hat
+ALSO = "agony.wav agony2.wav boom.wav stump.msh head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn tyrant.tex tyrant.skn longneck.tex longneck.skn".split()      # auch in Kapitel 1
+own = [f for f in third + fourth + fifth + sixth + seventh if f not in ALSO]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH)))
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH), pack("kapitel7", SEVENTH)))

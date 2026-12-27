@@ -106,6 +106,18 @@ GERMAN = {
         "Drei eigene Strecken und drei eigene Autos, ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die "
         "Polizei bist. Zwei Strecken, ein Auto, Klänge, Sprache und Musik kommen aus den kostenlosen Demos von Need for Speed II und "
         "III dazu, oder mehr aus deiner eigenen Kopie davon oder von Brennender Asphalt für den PC.",
+    "Street racing through a city at night": "Straßenrennen durch eine Stadt bei Nacht",
+    "A city, three cars and a drag strip of its own, twelve nights of circuit, knockout, drift and drag, a garage with paint, vinyls, "
+    "body kits, rims, neon and tuning, and two players on one screen. City, cars, sounds and song come along from your own copy of the "
+    "PC demo of Need for Speed Underground.":
+        "Eine eigene Stadt, drei Autos und eine Drag-Strecke, zwölf Nächte mit Rundkurs, Knockout, Drift und Drag, eine Garage mit Lack, "
+        "Folien, Anbauteilen, Felgen, Neon und Tuning, dazu zwei Spieler auf einem Bildschirm. Stadt, Autos, Klänge und Song kommen aus "
+        "deiner eigenen PC-Demo von Need for Speed Underground dazu.",
+    "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …":
+        "Ordner mit der Demo: entpackt, als .exe, als .zip oder in Teilen .001, .002 …",
+    "Converting the city and the cars": "Stadt und Autos werden umgewandelt",
+    "No city that {} can read was found here. It reads the PC demo of Need for Speed Underground.":
+        "Hier ist keine Stadt, die {} lesen kann. Es liest die PC-Demo von Need for Speed Underground.",
     "Folder with the game or demo, or with its .zip": "Ordner mit dem Spiel oder der Demo oder mit deren .zip",
     "Only what belongs to the game": "Nur was zum Spiel gehört",
     "with {}: only what belongs to the game, no download": "mit {}: nur was zum Spiel gehört, kein Download",
