@@ -26,6 +26,7 @@ GAP, TILE = 18, 270         # between the cards, and how wide one is at least
 class Plan:
     """what the player has chosen for a game; stays while the window is open"""
     own: bool = False                                   # a folder of the player instead of the download
+    bare: bool = False                                  # neither, only what belongs to the game
     folder: str = ""
     known: str = ""                                     # the folder that maps belongs to
     maps: list = part(default_factory=list)
@@ -296,25 +297,25 @@ class App(tk.Tk):
 
     def draw_source(self, box, entry, plan):
         look = self.look
-        own = tk.BooleanVar(value=plan.own)
+        way = tk.StringVar(value="own" if plan.own else "bare" if plan.bare else "load")
 
         def change():
-            plan.own = own.get()
+            plan.own, plan.bare = way.get() == "own", way.get() == "bare"
             if plan.own and not plan.folder:
                 self.pick(entry)
             if self.entry is entry:
                 self.draw_page()
                 self.show_state()
-        if not entry.size:          # needs nothing from others
-            Choice(box, look, own, tr("Only what belongs to the game"), "", False, change).pack(fill="x")
-        what = tr("Download the free game ({})") if entry.group == catalog.FREE else tr("Download the free demo ({})")
+        what = tr("Download the free demos ({})") if entry.bare else tr("Download the free game ({})") \
+            if entry.group == catalog.FREE else tr("Download the free demo ({})")
         size = f"{entry.size} MB" if entry.size < 1000 else f"{entry.size / 1000:.1f} GB".replace(".", "," if lang.current == "de" else ".")
         note = tr("From a public archive, checked and never run.")
         if entry.space:
             note += " " + tr("Needs {} of free space.", entry.space.replace(".", "," if lang.current == "de" else "."))
-        if entry.size:
-            Choice(box, look, own, what.format(size), note, False, change).pack(fill="x")
-        Choice(box, look, own, tr("Use my own folder"), tr(entry.own), True, change).pack(fill="x", pady=(look.px(8), 0))
+        Choice(box, look, way, what.format(size), note, "load", change).pack(fill="x")
+        if entry.bare:
+            Choice(box, look, way, tr("Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
+        Choice(box, look, way, tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
         if plan.own:
             row = tk.Frame(box, bg=CARD)
             row.pack(fill="x", padx=(look.px(26), 0), pady=(look.px(8), 0))
@@ -417,7 +418,7 @@ class App(tk.Tk):
         if not entry:
             return False
         plan = self.plans[key]
-        plan.own, plan.folder, plan.known, plan.maps = True, found, found, maps
+        plan.own, plan.bare, plan.folder, plan.known, plan.maps = True, False, found, found, maps
         plan.chosen = maps[:1] if key == "tdm" else []          # one mission makes one image
         if self.entry is entry:
             self.draw_page()
@@ -508,7 +509,7 @@ class App(tk.Tk):
             if not self.take(plan.folder) or self.entry is not entry:
                 return
         self.stop.clear()
-        self.running, self.results, self.lines, self.used = entry.key, [], [], plan.own
+        self.running, self.results, self.lines, self.used = entry.key, [], [], not plan.bare
         self.log["state"] = "normal"
         self.log.delete("1.0", "end")
         self.log["state"] = "disabled"
@@ -548,7 +549,7 @@ class App(tk.Tk):
             if key in ("doom3", "tdm"):
                 made = build.build(source, target, formats, plan.chosen or None, keep, line=line, missions=plan.missions, **more)
             else:
-                if "accept" in inspect.signature(module.build).parameters:
+                if not plan.bare and "accept" in inspect.signature(module.build).parameters:
                     more["accept"] = lambda text: self.accept(text, tr("Licence of the demo"))
                 made = module.build(source, target, formats, plan.chosen or None, line=line, **more)
         put(("done", made, warnings))

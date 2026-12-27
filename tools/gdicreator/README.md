@@ -15,7 +15,8 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
-| [Redline Atlas](#redline-atlas) | none needed; tracks, cars, sounds and music of your own racing games if you like |
+| [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
+| [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
@@ -204,7 +205,7 @@ accepted it. Nothing in the installer is run. Converting takes one to two minute
 The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
 keep the images to yourself: they contain data by LucasArts and Raven Software.
 
-Tested in Flycast only, not on a real console. Mostly about 30 frames per second: alone 46 in Jedi Outcast and 28 to 38 in Jedi Academy (23 where there is much to see), with two players 23 to 29, but only 17 to 18 outside on Tatooine. No saved games.
+Tested in Flycast only, not on a real console. Mostly about 30 frames per second: alone 46 in Jedi Outcast and 28 to 38 in Jedi Academy (23 where there is much to see), with two players 23 to 29, but only 17 to 18 outside on Tatooine. Save in the pause menu: three places on a memory card in port A1, for which a card has room for three saves of Jedi Academy (about 52 blocks each) or two of Jedi Outcast (about 88).
 The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
 
 ```sh
@@ -217,13 +218,18 @@ After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
-traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
-them, and their tracks, horizons, cars, sounds, music, speech, pictures and films come along (films need FFmpeg on your computer). The creator does not download these. Keep such discs to
-yourself. The import was tested with files of a demo of the third game, music, films, moving objects and the other games only with test files of our
-own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
+traffic and police. The creator adds two tracks, the Corvette, a police car, dials, sounds, speech and a song from the free PC demos of
+Need for Speed III and Need for Speed II SE. It downloads them from the Internet Archive (24 MB, [III](https://archive.org/details/need-for-speed-demo-coll-windows),
+[II SE](https://archive.org/details/NFS2SEA)), checks their SHA-256, shows the note of the maker in them and goes on after you have accepted it. Nothing in them is run.
+"Only what belongs to the game" (`--without-demos`) leaves them out.
+
+Or give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, and their tracks, horizons, cars, sounds, music,
+speech, pictures and films come along (films need FFmpeg on your computer). Keep all such discs to yourself. The import was tested with these
+two demos; films, moving objects and High Stakes only with test files of our own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi --without-demos
 python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 ```
 
@@ -259,6 +265,20 @@ python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
 ```
 
 After changes to the program: `make -C renegade creator`.
+
+### Racer
+
+The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
+[racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
+all cars in `data/cars` and tracks in `data/tracks` come along. Only the car and track of the download were tested, in Flycast,
+not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+[racer/README.md](../../racer/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer OUTPUT --gdi
+```
+
+After changes to the program: `make -C racer creator`.
 
 ### Web browser
 
@@ -331,7 +351,8 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
-| [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken, Autos, Klänge und Musik deiner Rennspiele |
+| [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
+| [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -524,7 +545,7 @@ angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandel
 Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
 annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
 
-Nur in Flycast getestet, nicht auf einer echten Konsole. Meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im Freien auf Tatooine aber nur 17 bis 18. Kein Speichern.
+Nur in Flycast getestet, nicht auf einer echten Konsole. Meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im Freien auf Tatooine aber nur 17 bis 18. Speichern geht im Pausemenü: drei Plätze auf einer Memory Card in Anschluss A1; auf eine leere passen drei Spielstände von Jedi Academy (je etwa 52 Blöcke) oder zwei von Jedi Outcast (je etwa 88).
 Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
 
 ```sh
@@ -537,14 +558,20 @@ Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`
 ### Redline Atlas
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
-und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
-einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Der Creator lädt sie nicht herunter.
-Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik, Filme, bewegte Objekte und die anderen Teile
-nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
+und Polizei. Aus den kostenlosen PC-Demos von Need for Speed III und Need for Speed II SE nimmt der Creator zwei Strecken, die Corvette, einen
+Polizeiwagen, Instrumente, Klänge, Sprache und ein Musikstück dazu. Er lädt sie aus dem Internet Archive (24 MB,
+[III](https://archive.org/details/need-for-speed-demo-coll-windows), [II SE](https://archive.org/details/NFS2SEA)), prüft ihre SHA-256, zeigt den Hinweis des Herstellers darin
+und macht weiter, sobald du ihn angenommen hast. Ausgeführt wird daraus nichts. „Nur was zum Spiel gehört“ (`--without-demos`) lässt sie weg.
+
+Oder gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC, dann kommen deren Strecken,
+Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Behalte alle solchen Discs für dich.
+Der Import ist mit diesen beiden Demos getestet, Filme, bewegte Objekte und Brennender Asphalt nur mit eigenen Testdateien; die Disc nur in
+Flycast. Mehr:
 [redline/README.md](../../redline/README.md).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline ZIEL --gdi
+python tools/gdicreator/gdicreator.py --redline ZIEL --gdi --without-demos
 python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
@@ -579,6 +606,20 @@ python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
 ```
 
 Nach Änderungen am Programm: `make -C renegade creator`.
+
+### Racer
+
+Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
+Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
+Autos in `data/cars` und Strecken in `data/tracks` mit. Getestet sind nur Auto und Strecke aus dem Download, in Flycast,
+nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
+Steuerung und Stand: [racer/README.md](../../racer/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C racer creator`.
 
 ### Webbrowser
 

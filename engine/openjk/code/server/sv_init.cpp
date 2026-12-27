@@ -188,6 +188,9 @@ void SV_Startup( void ) {
 qboolean CM_SameMap(const char *server);
 void Cvar_Defrag(void);
 
+#ifdef JK_PORT
+void JK_SaveWait( void );
+#endif
 /*
 ================
 SV_SpawnServer
@@ -201,6 +204,12 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	int			i;
 	int			checksum;
 
+#ifdef JK_PORT	// what stays lies about in the memory: nothing large would fit between it
+	if ( eForceReload == eForceReload_NOTHING )
+	{
+		eForceReload = eForceReload_MODELS;
+	}
+#endif
 	re.RegisterMedia_LevelLoadBegin( server, eForceReload, bAllowScreenDissolve );
 
 
@@ -212,6 +221,10 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 
 	Com_Printf ("------ Server Initialization ------\n%s\n", com_version->string);
 	Com_Printf ("Server: %s\n",server);
+#ifdef JK_PORT	// what "Start the level again" starts
+	JK_SaveWait();
+	Cvar_Set( "jk_map", server );
+#endif
 
 	// Moved up from below to help reduce fragmentation
 	if (svs.snapshotEntities)
@@ -234,6 +247,9 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	G2VertSpaceServer->ResetHeap();
 
 	Hunk_Clear();
+#ifdef JK_PORT	// the pictures of the last level: now, not when this one is there, too
+	re.RegisterImages_LevelLoadEnd();
+#endif
 
 	// wipe the entire per-level structure
 	// Also moved up, trying to do all freeing before new allocs

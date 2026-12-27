@@ -249,7 +249,11 @@ public:
 	};
 
 	// Used by the new Icarus Save code.
+#ifdef JK_PORT
+	enum { MAX_BUFFER_SIZE = 24000 };	// 7000 are used
+#else
 	enum { MAX_BUFFER_SIZE = 100000 };
+#endif
 	unsigned long m_ulBufferCurPos;
 	unsigned long m_ulBytesRead;
 	unsigned char *m_byBuffer;

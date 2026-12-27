@@ -394,7 +394,42 @@ def marsch():
     return p
 
 
-PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch)}
+def ebbe():
+    """Boot und Ufer: ein Choral, der nicht zur Ruhe kommt. Darunter ein Pochen."""
+    p = Piece(60, 40, 17)
+    h, s, c, l, w, t = p.voice(HORN, 96, 74, 110), p.voice(SLOW, 92, 52, 90), p.voice(CELLO, 88, 44, 80), p.voice(CONTRA, 96, 62, 60), p.voice(OOH, 54, 76, 110), p.voice(TIMPANI, 84, 64, 90)
+    p.pad(s, 0, "Dm Bb F C Gm Dm Bb A Dm Dm", 4, 3, 58)
+    p.pad(w, 16, "Gm Dm Bb A Dm Dm", 4, 4, 46)
+    p.line(l, 0, "D2:4 Bb1 F1 C2 G1 D2 Bb1 A1 D2:8", 78)
+    p.line(h, 0, "D4:3 F4:1 | F4:2 D4 | A4:3 G4:1 | E4:4 | G4:2 Bb4 | A4:3 F4:1 | D4:2 F4 | E4:4 | D4:6 -:2", 66)
+    p.line(c, 16, "Bb2:2 D3 | F3:3 E3:1 | D3:2 Bb2 | C#3:4 | D3:3 A2:1 | D3:4", 64)
+    for n in range(10):
+        p.line(t, n * 4, "D2:.5_ D2:3.5_" if n % 2 == 0 else "D2:.5_ D2:1.5_ A1:2_", 52)
+    return p
+
+
+def strand():
+    """Unter Feuer: gehetzte Streicher, Blech in kleinen Sekunden, keine Fanfare."""
+    p = Piece(138, 96, 18)
+    s, c, h, b, l, t, k, d = p.voice(STRINGS, 100, 42, 50), p.voice(CELLO, 104, 56, 50), p.voice(HORN, 108, 78, 80), p.voice(TROMBONE, 92, 50, 70), p.voice(CONTRA, 108, 64, 40), p.voice(TAIKO, 110, 60, 70), p.voice(TIMPANI, 104, 66, 70), p.kit(74, 60)
+    names = "Dm Dm Eb Dm Dm Dm Bb A Dm F Eb A Gm Gm Eb A Dm Dm Eb Dm Bb Gm A A"
+    p.run(s, 0, names, 4, 3, (0, 0, 1, 0, 2, 0, 1, 0), .5, 78, .5, 8)
+    roots = [{"Dm": "D2", "Eb": "Eb2", "Bb": "Bb1", "A": "A1", "F": "F1", "Gm": "G1"}[n] for n in names.split()]
+    p.line(l, 0, " ".join(f"{n}:1.5^ {n}:.5 {n}:1 {n}:.5 {n}" for n in roots), 90, .6)
+    p.line(c, 0, "D3:1.5 D3:.5 Eb3:2 | D3:4 | Eb3:1.5 Eb3:.5 F3:2 | D3:4 | D3:1.5 F3:.5 A3:2 | G#3:4 | Bb3:2 G3 | A3:4", 86)
+    p.line(h, 32, "D4:3^ C4:1 | A4:4 | G4:3 F4:1 | E4:4 | D4:2 G4 | Bb4:3 A4:1 | G4:2 Eb4 | C#4:4", 92)
+    p.line(h, 64, "A4:3^ G#4:1 | A4:4 | Bb4:3 G4:1 | F4:4 | D5:3 Bb4:1 | G4:4 | A4:2 C#5 | E5:4^", 98)
+    p.pad(b, 32, "D5 A5 Eb5 A5 G5 G5 Eb5 A5 D5 D5 Eb5 D5 Bb5 G5 A5 A5", 4, 2, 78, .85)
+    for n in range(24):
+        p.line(t, n * 4, "D2:.75^ D2:.75 D2:.5 D2:1^ D2:.5_ D2:.5" if n % 4 != 3 else "D2:.5^ D2 D2 D2 D2:.5^ D2 D2 D2^", 90)
+        p.beat(d, n * 4, 1, 4, {SNARE: "....o.o.....oxxx" if n % 4 == 3 else "............o.o.", LOW: "x..x..x.x..x..x."}, 78)
+        if n % 4 == 0:
+            p.line(k, n * 4, ("D2" if roots[n] in ("D2", "Bb1") else "A1") + ":1^ -:3", 96)
+            p.add(d, n * 4, 1, CRASH, 70)
+    return p
+
+
+PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch, ebbe, strand)}
 
 
 def render(name, out, tools):
