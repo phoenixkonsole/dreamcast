@@ -38,13 +38,7 @@ int mission_there(void) { const file_t f = fs_open("/cd/DEMO.BIN", O_RDONLY); if
 static void picture_loading(void) { static float k; k += .125f; pvr_wait_ready(); pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); slab(0, 0, 640, 480, 0xff060c10, 0xff0c1c24); middle(214, 1, WHITE, say("Loading the mission", "Mission wird geladen")); bar(220, 262, 200, fmodf(k, 1.001f), 0xff60a8d0); pvr_list_finish(); pvr_scene_finish(); }
 void mission_end(void) { voices_end(); stage_end(); demo_free(); for (int i = 0; i < 4; i++) { free(kept[i]); kept[i] = NULL; } }
 int mission_begin(int level, int german) {
-    static const char *const names[4] = { "DLAND.BIN", "DMODELS.BIN", "DFIGURE.BIN", "DEMO.BIN" }; mission_end(); const char *what = "DPICS.BIN"; uint32_t n; picture_loading(); uint8_t *b = load(what, &n); if (!b || stage_pictures(b, n)) goto bad;
-#ifdef TOUR
-    extern void stage_keep(const uint8_t *); stage_keep(b);
-#else
-    free(b);
-#endif
-    picture_loading(); b = load(what = "DCOLOUR.BIN", &n); if (!b || stage_colours(b, n)) goto bad; free(b); b = NULL;
+    static const char *const names[4] = { "DLAND.BIN", "DMODELS.BIN", "DFIGURE.BIN", "DEMO.BIN" }; mission_end(); const char *what = "DPICS.BIN"; uint32_t n; picture_loading(); uint8_t *b = load(what, &n); if (!b || stage_pictures(b, n)) goto bad; free(b);    picture_loading(); b = load(what = "DCOLOUR.BIN", &n); if (!b || stage_colours(b, n)) goto bad; free(b); b = NULL;
     for (int i = 0; i < 4; i++) { picture_loading(); kept[i] = load(what = names[i], &n); printf("AN read %s %d at %p\n", what, (int)n, kept[i]); if (!kept[i] || (i == 0 ? island_use(kept[i], n) : i == 1 ? demo_models(kept[i], n) : i == 2 ? demo_figures(kept[i], n) : demo_use(kept[i], n))) goto bad; }
     what = "memory"; if (stage_begin()) goto bad; d.german = german; voices_begin(); memset(&pad, 0, sizeof pad); demo_start(level); printf("AN mission: %d things, %d people, %d voices\n", d.nthing, d.nman, nvoice); malloc_stats(); return 0;
 bad: printf("AN mission: cannot use %s\n", what); free(b); mission_end(); return -1;
@@ -106,6 +100,11 @@ void mission_over(void) {
 void mission_tour(uint32_t *held, uint32_t *pressed, int *left, int *right, float *x, float *y) {      /* TOUR 20: the films; 21 .. : the places, one after another */
     static int f, n, last; f++; static const float at[10][2] = { { 1124, 2056 }, { 1200, 1950 }, { 1465, 1751 }, { 1356, 1584 }, { 1326, 1259 }, { 1479, 1109 }, { 1193, 643 }, { 808, 617 }, { 1143, 461 }, { 966, 319 } }; *held = *pressed = 0; *left = *right = 0; *x = *y = 0;
     if (d.film != last) { last = d.film; printf("AN film %d at %.1f\n", d.film, (double)g.t); } if (TOUR == 20) return; static int films, at_; if (TOUR > 30 && TOUR < 40) { if (d.film != at_) { at_ = d.film; films++; } if (films > TOUR - 30) return; if (f % 20 == 0) *pressed = CONT_A; return; } if (d.film_eye) { if (f % 20 == 0) *pressed = CONT_A; n = 0; return; }
+    if (TOUR >= 40) {                                    /* the same views every time, to compare */
+        static const float see[12][4] = { { 1083, 2129, .7f, 0 }, { 1117, 2062, .6f, 0 }, { 1210, 1930, 2.0f, .02f }, { 1356, 1584, .3f, 0 }, { 1479, 1109, -.5f, .03f }, { 1440, 1125, .9f, .03f }, { 1330, 1200, 3.3f, .02f }, { 1225, 690, -.7f, 0 }, { 830, 640, -.9f, .02f }, { 1143, 461, -1.0f, -.06f }, { 1250, 700, 2.6f, 0 }, { 966, 319, 2.2f, 0 } };
+        static float t0; static int view = -1; const int v = (int)((g.t - t0) / 3.5f); if (view < 0) { t0 = g.t; view = 100; } else if (v != view) { view = v; printf("AN view %d\n", (v + (TOUR - 40) * 6) % 12); }
+        const float *q = see[((view > 99 ? 0 : view) + (TOUR - 40) * 6) % 12]; g.x = q[0]; g.z = q[1]; g.y = fmaxf(demo_floor(g.x, 900, g.z, 1, NULL), -1.35f); g.vx = g.vy = g.vz = 0; g.yaw = q[2]; g.pitch = q[3]; g.hp = 100; g.state = G_PLAY; d.fade = d.note_t = 0; d.clock = TOUR == 40 ? 6 : 9.5f; for (int i = 0; i < d.nman; i++) men[i].sense = 0; for (int i = 0; i < d.nthing; i++) if (d.things[i].kind == C_AREA || d.things[i].kind == C_NEAR) d.things[i].on = 0; return;
+    }
     const int leg = 240, k = (n / leg + TOUR - 21) % 10, in = n % leg; n++; if (in == 0) { g.x = at[k][0]; g.z = at[k][1]; g.y = demo_floor(g.x, 900, g.z, 1, NULL); g.vx = g.vy = g.vz = 0; g.hp = 100; g.state = G_PLAY; g.pitch = 0; d.suit = SUIT_ARMOUR; int t[8]; const int m = demo_goals(t, 8); if (m) g.yaw = atan2f(d.things[t[m - 1]].m[3] - g.x, -(d.things[t[m - 1]].m[11] - g.z)); printf("AN place %d\n", k); }
     g.hp = fmaxf(g.hp, 60); int best = -1; float near = 70; for (int i = 0; i < d.nman; i++) if (!men[i].friend_ && men[i].state != A_DEAD && men[i].state != A_OFF) { const float l = hypotf(men[i].x - g.x, men[i].z - g.z); if (l < near) { near = l; best = i; } }
     if (best >= 0) { float a = atan2f(men[best].x - g.x, -(men[best].z - g.z)) - g.yaw; while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; *x = clampf(a * 3, -1, 1); *y = clampf((atan2f(men[best].y + 1.2f - g.y - g.eye, near) - g.pitch) * 4, -1, 1); *right = fabsf(a) < .1f && in > 100 && in / 8 & 1; } else if (in > 60) { *held = CONT_Y; *left = in > 150; *x = in > 110 && in < 150 ? .4f : 0; }

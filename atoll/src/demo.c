@@ -23,9 +23,9 @@ int demo_models(const void *file, uint32_t size) {
     const uint32_t *h = file; d.nmodel = 0; if (size < 8 || memcmp(file, "DMD1", 4) || h[1] > 4096 || size < 8 + 4 * h[1]) return -1;
     for (uint32_t k = 0; k < h[1]; k++) {
         const uint32_t at = h[2 + k]; if (at & 3 || at > size || size - at < sizeof(Mesh)) return -1;
-        const Mesh *m = (const Mesh *)((const uint8_t *)file + at); const uint32_t need = (uint32_t)(sizeof(Mesh) + m->nv * sizeof(MeshVertex) + (size_t)(m->ng + m->nfar) * sizeof(MeshGroup) + m->ns * 2u); if (size - at < need || m->nv > 8192) return -1;
-        const MeshGroup *g_ = (const MeshGroup *)((const MeshVertex *)(m + 1) + m->nv); const uint16_t *s = (const uint16_t *)(g_ + m->ng + m->nfar);
-        for (int i = 0; i < m->ng + m->nfar; i++) if (g_[i].first + g_[i].many > m->ns || (g_[i].many && !(s[g_[i].first + g_[i].many - 1] & 0x8000))) return -1;
+        const Mesh *m = (const Mesh *)((const uint8_t *)file + at); const uint32_t need = (uint32_t)(sizeof(Mesh) + m->nv * sizeof(MeshVertex) + (size_t)(m->ng + m->nfar + m->nlow) * sizeof(MeshGroup) + m->ns * 2u); if (size - at < need || m->nv > 8192) return -1;
+        const MeshGroup *g_ = (const MeshGroup *)((const MeshVertex *)(m + 1) + m->nv); const uint16_t *s = (const uint16_t *)(g_ + m->ng + m->nfar + m->nlow);
+        for (int i = 0; i < m->ng + m->nfar + m->nlow; i++) if (g_[i].first + g_[i].many > m->ns || (g_[i].many && !(s[g_[i].first + g_[i].many - 1] & 0x8000))) return -1;
         for (int i = 0; i < m->ns; i++) if ((s[i] & 0x7fff) >= m->nv) return -1;
     }
     d.models = file; d.model_at = h + 2; d.nmodel = (int)h[1]; return 0;
@@ -53,14 +53,14 @@ static void ball_of(int t) {
 static int solid(int t) { const int k = d.things[t].kind; return d.things[t].model >= 0 && (k == C_PROP || k == C_STILL || k == C_BREAK || k == C_BLAST || k == C_LOOSE || k == C_CAR || k == C_BOAT || k == C_USE || k == C_DOOR); }
 void demo_free(void) { free(gfirst); free(gitem); free(d.balls); free(d.shown); free(inside); free(values0); free(things0); gfirst = NULL; gitem = NULL; d.balls = NULL; d.shown = NULL; inside = NULL; values0 = NULL; things0 = NULL; d.nthing = 0; story_free(); }
 int demo_use(void *file, uint32_t size) {
-    enum { L_THINGS, L_VALUES, L_AREAS, L_POINTS, L_KINDS, L_CELLS, L_PLANTS, L_NODES, L_INPUTS, L_EDGES, L_TOKENS, L_TALKS, L_LINES, L_TEXTS, L_CHARS, L_WALK, L_TOOLS, L_FILMS, L_TRACKS, L_KEYS, NLIST };
-    static const uint16_t each[NLIST] = { sizeof(Thing), 4, sizeof(Area), 8, sizeof(PlantKind), 4, sizeof(DemoPlant), sizeof(StoryNode), sizeof(StoryInput), sizeof(StoryEdge), 4, 4, sizeof(Line), 4, 1, WALK / 8, sizeof(Tool), sizeof(Film), sizeof(Track), sizeof(Key) };
-    _Static_assert(sizeof(Thing) == 64 && sizeof(PlantKind) == 24 && sizeof(DemoPlant) == 10 && sizeof(Mesh) == 40 && sizeof(MeshVertex) == 16 && sizeof(MeshGroup) == 12 && sizeof(BodyVertex) == 16 && sizeof(Move) == 32 && sizeof(StoryInput) == 16, "as in the files");
+    enum { L_THINGS, L_VALUES, L_AREAS, L_POINTS, L_KINDS, L_CELLS, L_PLANTS, L_NODES, L_INPUTS, L_EDGES, L_TOKENS, L_TALKS, L_LINES, L_TEXTS, L_CHARS, L_WALK, L_TOOLS, L_FILMS, L_TRACKS, L_KEYS, L_SOILS, L_SURFACE, NLIST };
+    static const uint16_t each[NLIST] = { sizeof(Thing), 4, sizeof(Area), 8, sizeof(PlantKind), 4, sizeof(DemoPlant), sizeof(StoryNode), sizeof(StoryInput), sizeof(StoryEdge), 4, 4, sizeof(Line), 4, 1, WALK / 8, sizeof(Tool), sizeof(Film), sizeof(Track), sizeof(Key), sizeof(struct Soil), 1 };
+    _Static_assert(sizeof(Thing) == 64 && sizeof(PlantKind) == 24 && sizeof(DemoPlant) == 10 && sizeof(Mesh) == 44 && sizeof(MeshVertex) == 16 && sizeof(MeshGroup) == 12 && sizeof(BodyVertex) == 16 && sizeof(Move) == 32 && sizeof(StoryInput) == 16, "as in the files");
     demo_free(); if (size < 4 + 8 * NLIST || memcmp(file, "DEM1", 4)) return -1;
     uint8_t *b = file; const uint32_t *h = (const uint32_t *)(b + 4); uint32_t n[NLIST]; void *p[NLIST]; for (int k = 0; k < NLIST; k++) { n[k] = h[2 * k]; if (h[2 * k + 1] & 3 || h[2 * k + 1] > size || n[k] > (size - h[2 * k + 1]) / each[k]) return -1; p[k] = b + h[2 * k + 1]; }
     if (n[L_THINGS] > 20000 || n[L_CELLS] != 1601 || n[L_WALK] != WALK || n[L_TOOLS] != 4 || n[L_CHARS] < 1 || n[L_KINDS] > 256 || n[L_TEXTS] < 2) return -1;
     d.things = p[L_THINGS]; d.nthing = (int)n[L_THINGS]; d.values = p[L_VALUES]; nvalue = (int)n[L_VALUES]; areas = p[L_AREAS]; narea = (int)n[L_AREAS]; points = p[L_POINTS]; d.kinds = p[L_KINDS]; d.nkind = (int)n[L_KINDS]; d.cells = p[L_CELLS]; d.plants = p[L_PLANTS]; d.nplant = (int)n[L_PLANTS]; talks = p[L_TALKS]; ntalk = (int)n[L_TALKS]; lines = p[L_LINES]; nline = (int)n[L_LINES]; d.texts = p[L_TEXTS]; d.ntext = (int)n[L_TEXTS] / 2; d.chars = p[L_CHARS]; walkable = p[L_WALK]; films = p[L_FILMS]; nfilm = (int)n[L_FILMS]; tracks = p[L_TRACKS]; keys = p[L_KEYS];
-    if (d.chars[n[L_CHARS] - 1]) return -1;
+    if (d.chars[n[L_CHARS] - 1] || n[L_SOILS] > 64) return -1; d.soils = p[L_SOILS]; d.nsoil = (int)n[L_SOILS]; d.surface = n[L_SURFACE] >= (uint32_t)(land.row * land.row + 1) / 2 ? p[L_SURFACE] : NULL;
     for (int k = 0; k < d.nthing; k++) { const Thing *t = &d.things[k]; const int figure = t->kind == C_MAN || t->kind == C_WRECK; if (t->kind >= NCLASS || t->model >= (figure ? d.nfigure : d.nmodel) || (figure && t->model < 0) || t->up >= d.nthing || t->first > n[L_VALUES] || t->nval > n[L_VALUES] - t->first) return -1; for (int i = 0; i < 12; i++) if (!(fabsf(t->m[i]) < 1e5f)) return -1; }
     for (int k = 0; k < narea; k++) if (areas[k].thing >= d.nthing || areas[k].first + (uint32_t)areas[k].many > n[L_POINTS] || areas[k].many < 2) return -1;
     for (int k = 0; k < 1600; k++) if (d.cells[k] > d.cells[k + 1]) return -1;
@@ -96,7 +96,7 @@ static float turned_back(const float *m, float *r) {     /* the other way round,
     r[0] = a * k; r[1] = (m[2] * m[9] - m[1] * m[10]) * k; r[2] = (m[1] * m[6] - m[2] * m[5]) * k; r[3] = b * k; r[4] = (m[0] * m[10] - m[2] * m[8]) * k; r[5] = (m[2] * m[4] - m[0] * m[6]) * k; r[6] = c * k; r[7] = (m[1] * m[8] - m[0] * m[9]) * k; r[8] = (m[0] * m[5] - m[1] * m[4]) * k; return k;
 }
 static void times(const float *r, float x, float y, float z, float *o) { o[0] = r[0] * x + r[1] * y + r[2] * z; o[1] = r[3] * x + r[4] * y + r[5] * z; o[2] = r[6] * x + r[7] * y + r[8] * z; }
-#define TRIANGLES(m, ...) do { const MeshVertex *v_ = (const MeshVertex *)((m) + 1); const MeshGroup *g_ = (const MeshGroup *)(v_ + (m)->nv); const uint16_t *s_ = (const uint16_t *)(g_ + (m)->ng + (m)->nfar); \
+#define TRIANGLES(m, ...) do { const MeshVertex *v_ = (const MeshVertex *)((m) + 1); const MeshGroup *g_ = (const MeshGroup *)(v_ + (m)->nv); const uint16_t *s_ = (const uint16_t *)(g_ + (m)->ng + (m)->nfar + (m)->nlow); \
     for (int i_ = 0; i_ < (m)->ng; i_++) { if (g_[i_].how & G_SOFT) continue; const uint16_t *e_ = s_ + g_[i_].first, *f_ = e_ + g_[i_].many; const int16_t *A = NULL, *B = NULL; for (; e_ < f_; e_++) { const int16_t *C = v_[*e_ & 0x7fff].p; if (A) { __VA_ARGS__ } A = B; B = C; if (*e_ & 0x8000) A = B = NULL; } } } while (0)
 static float ray_thing(int t, const float *o, const float *v, float len, float *normal) {
     const Thing *q = &d.things[t]; const Mesh *m = demo_mesh(q->model); float r[9], a[3], b[3]; if (turned_back(q->m, r) == 0) return len;

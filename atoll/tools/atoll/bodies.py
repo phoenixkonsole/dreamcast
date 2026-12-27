@@ -250,10 +250,10 @@ class Bodies:
             if not mats:
                 mats = shapes.materials(self.files, "", where)
             for i in np.unique(k):
-                pic, colour, leaves, hidden = mats[i] if i < len(mats) else (None, np.array([.5, .5, .5]), False, False)
+                pic, colour, leaves, hidden, bump, gloss = mats[i] if i < len(mats) else (None, np.array([.5, .5, .5]), False, False, None, None)
                 if hidden:
                     continue
-                num = self.pictures.add(pic, leaves, 128 if "body" in where or "torso" in where or "base" in where else 64) if pic else None
+                num = self.pictures.add(pic, leaves, 128 if any(x in where for x in ("body", "torso", "base", "head", "face")) else 64, bump, gloss) if pic else None
                 c = np.clip(np.clip(colour, 0, 1) ** (1 / 2.2) * 1.15, 0, 1)
                 g = num, shapes.LEAVES if leaves else 0, int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
                 if g not in groups:
@@ -303,6 +303,8 @@ def _cut(job):
             two = np.argsort(-weight[used], axis=1)[:, :2]
             w = np.take_along_axis(weight[used], two, 1)
             v["b"], v["w"] = two, np.rint(255 * w[:, 0] / np.maximum(w.sum(1), 1e-6))
+            order = np.lexsort((v["b"][:, 1], v["w"] < 250, v["b"][:, 0]))          # what hangs on the same bone comes together: that saves the console time
+            v, local = v[order], np.argsort(order)[local.reshape(-1)]
             first = len(strips)
             for s in small.strips(local.reshape(-1, 3) + corners):
                 strips += s[:-1] + [s[-1] | 0x8000]

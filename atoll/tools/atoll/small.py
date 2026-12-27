@@ -63,6 +63,19 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
                 w = -(x * pos[u][0] + y * pos[u][1] + z * pos[u][2])
                 add(u, x, y, z, w, l2 * 4)
                 add(v, x, y, z, w, l2 * 4)
+    ring, open_ = list(range(len(pos))), {}          # an open end, as of a trunk, must not close to a point
+
+    def root(k):
+        while ring[k] != k:
+            ring[k] = ring[ring[k]]
+            k = ring[k]
+        return k
+    edge = {e for e, l in sides.items() if len(l) == 1}
+    for u, v in edge:
+        ring[root(u)] = root(v)
+    for u, v in edge:
+        open_[root(u)] = open_.get(root(u), 0) + 1
+    rim = {k for e in edge for k in e}
     age = [0] * len(pos)
 
     def cost(u, v):
@@ -128,6 +141,14 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
             if hard < 2 and (off > keep_uv * (1 + 20 * hard) or turns(u, v)):
                 later.append((e, u, v, au, av))
                 continue
+            if u in rim and v in rim and root(u) == root(v):
+                if open_[root(u)] <= 4 and hard < 2:
+                    later.append((e, u, v, au, av))
+                    continue
+                open_[root(u)] -= 1
+            elif u in rim and hard < 2:
+                later.append((e, u, v, au, av))
+                continue
             for i in list(faces[u]):
                 t = tuple(to.get(k, k) for k in face[i])
                 if len({place[k] for k in t}) < 3:
@@ -187,9 +208,10 @@ def strips(tri):
         if used[i]:
             continue
         a, b, c = tri[i]
-        best = max(((x, y, z) for x, y, z in ((a, b, c), (b, c, a), (c, a, b), (b, a, c), (a, c, b), (c, b, a))), key=lambda e: len(along(i, e[1], e[2], False)))
-        out.append(list(best) + along(i, best[1], best[2], True))
+        best = max(((x, y, z) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))), key=lambda e: len(along(i, e[1], e[2], False)) + len(along(i, e[1], e[0], False)))
         used[i] = True
+        after = along(i, best[1], best[2], True)
+        out.append(along(i, best[1], best[0], True)[::-1] + list(best) + after)          # it grows at both ends
     return out
 
 
@@ -210,9 +232,14 @@ def _blocks(a):
 
 
 def words(a, alpha):
+    if alpha == 2:                                  # bumps: how steep and which way
+        n = a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-6)
+        s = np.rint(np.arcsin(np.clip(n[..., 2], 0, 1)) / (np.pi / 2) * 255).astype(np.uint16)
+        return s << 8 | (np.rint(np.arctan2(n[..., 1], n[..., 0]) / (2 * np.pi) * 256).astype(int) & 255).astype(np.uint16)
     c = np.clip(np.rint(a * 255), 0, 255).astype(np.uint16)
     if alpha:
-        return (c[..., 3] > 127).astype(np.uint16) << 15 | (c[..., 0] >> 3) << 10 | (c[..., 1] >> 3) << 5 | c[..., 2] >> 3
+        c = np.minimum(c + 8, 255) >> 4             # four bits: soft edges are worth more to leaves than fine colours
+        return c[..., 3] << 12 | c[..., 0] << 8 | c[..., 1] << 4 | c[..., 2]
     return (c[..., 0] >> 3) << 11 | (c[..., 1] >> 2) << 5 | c[..., 2] >> 3
 
 
@@ -231,7 +258,7 @@ def vq(a, alpha=False, mips=True, turns=6, seed=1):
     while mips and len(levels[-1]) > 2:
         b = levels[-1]
         n = len(b) // 2
-        if alpha:                                  # colours only of what can be seen, and leaves must not vanish far away
+        if alpha == 1:                             # colours only of what can be seen, and leaves must not vanish far away
             w = b[..., 3:] + 1e-3
             c = (b[..., :3] * w).reshape(n, 2, n, 2, 3).sum((1, 3)) / w.reshape(n, 2, n, 2, 1).sum((1, 3))
             b = np.concatenate([c, np.minimum(b[..., 3:].reshape(n, 2, n, 2, 1).mean((1, 3)) * 1.15, 1)], -1)
@@ -240,9 +267,8 @@ def vq(a, alpha=False, mips=True, turns=6, seed=1):
         levels.append(b)
     x = [_blocks(b) for b in levels]
     every = np.concatenate(x)
-    if alpha:
+    if alpha == 1:
         every = every.reshape(len(every), 4, 4).copy()
-        every[..., 3] = every[..., 3] > .5
         every[..., :3] *= .15 + .85 * every[..., 3:]
         every = every.reshape(len(every), -1)
     rng = np.random.default_rng(seed)
@@ -263,7 +289,7 @@ def vq(a, alpha=False, mips=True, turns=6, seed=1):
         out.append(k[at:at + len(b)].astype("u1").tobytes())
         at += len(b)
     c = code.reshape(256, 4, -1)
-    if alpha:
+    if alpha == 1:
         c = c.copy()
         c[..., :3] /= .15 + .85 * np.clip(c[..., 3:], 0, 1)
     return words(c, alpha).astype("<u2").tobytes() + (b"\0" if mips else b"") + b"".join(reversed(out))
@@ -280,5 +306,5 @@ def unvq(b, side, alpha=False):
     i = np.frombuffer(b, "u1", n * n, len(b) - n * n)[_order(n)]
     w = code[i].reshape(n, n, 2, 2).transpose(0, 3, 1, 2).reshape(side, side).astype(int)
     if alpha:
-        return np.stack([(w >> 10 & 31) / 31, (w >> 5 & 31) / 31, (w & 31) / 31, w >> 15], -1)
+        return np.stack([(w >> 8 & 15) / 15, (w >> 4 & 15) / 15, (w & 15) / 15, (w >> 12) / 15], -1)
     return np.stack([(w >> 11) / 31, (w >> 5 & 63) / 63, (w & 31) / 31], -1)

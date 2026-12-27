@@ -2,13 +2,14 @@
 
 pictures: "DTX1", u32 n, n * (u16 side, u8 alpha, u8 smaller ones, u32 place, 3 u8 mean colour, u8), then the lists of small.vq
 models: "DMD1", u32 n, n * u32 place; each
-  f32 scale, 3 f32 middle, 3 f32 half the size, f32 radius, u16 corners, groups, groups far away, strips
+  f32 scale, 3 f32 middle, 3 f32 half the size, f32 radius, u16 corners, groups, groups farther away, strips, groups far away, u16
   corners * (3 s16 place, 2 s16 picture in 256ths, 3 s8 normal, u8, 2 of nothing)
   groups * (u16 picture or 65535, u16 how: 1 leaves, 2 from both sides, 4 nothing to bump into, 8 not to be seen, u32 colour, u16 first, u16 many)
   strips * u16: number of a corner, the highest bit at the last one of a strip
 """
 from __future__ import annotations
 
+import heapq
 import io
 import struct
 import xml.etree.ElementTree as ET
@@ -21,7 +22,7 @@ from . import cgf, small
 from .cgf import FormatError
 
 GROUP = struct.Struct("<2HI2H")
-HEAD = struct.Struct("<8f4H")
+HEAD = struct.Struct("<8f6H")
 VERTEX = np.dtype([("p", "<i2", 3), ("uv", "<i2", 2), ("n", "i1", 3), ("a", "u1"), ("x", "<i2")])
 LEAVES, BOTH, SOFT, UNSEEN = 1, 2, 4, 8
 
@@ -50,7 +51,9 @@ def materials(files, name, path):
             glass = float(m.get("Opacity", 1)) < .3
         except ValueError:
             leaves = glass = False
-        out.append((picture, cgf._floats(m.get("Diffuse"), (.7, .7, .7)), leaves, shader == "nodraw" or glass or "decal" in shader))
+        def also(what):
+            return next((t.get("File", "").replace("\\", "/").lower() for t in m.iter("Texture") if t.get("Map") == what), None)
+        out.append((picture, cgf._floats(m.get("Diffuse"), (.7, .7, .7)), leaves, shader == "nodraw" or glass or "decal" in shader, also("Bumpmap"), also("Specular")))
     return out
 
 
@@ -68,11 +71,12 @@ def picture(files, name):
 
 
 class Pictures:
-    """gives every picture a number; the same file with leaves and without counts twice"""
+    """gives every picture a number; the same file with leaves and without counts twice. todo: [picture, leaves, least side, by how much brighter,
+    normals, gloss, weight]; what weighs most becomes largest, until the room is used up"""
     def __init__(self, files):
-        self.files, self.number, self.todo = files, {}, []
+        self.files, self.number, self.todo, self.bumps = files, {}, [], {}
 
-    def add(self, name, leaves=False, side=64):
+    def add(self, name, leaves=False, side=32, bump=None, gloss=None):
         key = name, bool(leaves)
         if key not in self.number:
             im = picture(self.files, name)
@@ -80,7 +84,7 @@ class Pictures:
                 self.number[key] = None
                 return None
             self.number[key] = len(self.todo)
-            self.todo.append([im, bool(leaves), side])
+            self.todo.append([im, bool(leaves), side, 0, bump and picture(self.files, bump), gloss and picture(self.files, gloss), 0.])
         k = self.number[key]
         if k is not None:
             self.todo[k][2] = max(self.todo[k][2], side)
@@ -89,15 +93,46 @@ class Pictures:
     def lift(self, name, by):
         for leaves in (False, True):
             k = self.number.get((name, leaves))
-            if k is not None and len(self.todo[k]) == 3:
-                self.todo[k].append(by)
+            if k is not None:
+                self.todo[k][3] = by
 
     def drawn(self, im, leaves=True):
         """one that was made here"""
-        self.todo.append([im, leaves, im.width])
+        self.todo.append([im, leaves, im.width, -1, None, None, 0.])
         return len(self.todo) - 1
 
-    def pack(self, run=map):
+    def share(self, room):
+        """how large each one gets: those that are seen most and largest first"""
+        side = [e[2] for e in self.todo]
+        most = [max(min(max(e[0].width, e[0].height), 256), s) if e[3] >= 0 else s for e, s in zip(self.todo, side)]
+        left = room - sum(small.vq_size(s, True) + 32 for s in side)
+        heap = [(-e[6] / s ** 2, k) for k, (e, s) in enumerate(zip(self.todo, side)) if s < most[k]]
+        heapq.heapify(heap)
+        while heap:
+            _, k = heapq.heappop(heap)
+            more = small.vq_size(side[k] * 2, True) - small.vq_size(side[k], True)
+            if more <= left:
+                left -= more
+                side[k] *= 2
+                if side[k] < most[k]:
+                    heapq.heappush(heap, (-self.todo[k][6] / side[k] ** 2, k))
+        for e, s in zip(self.todo, side):
+            e[2] = s
+
+    def relief(self, k):
+        """the bumps of picture k for the chip itself -> number"""
+        e = self.todo[k]
+        if e[4] is None:
+            return None
+        if k not in self.bumps:
+            self.bumps[k] = len(self.todo)
+            self.todo.append([e[4], 2, 256, -1, None, None, 0.])
+            e[4] = None                             # so they are not painted on as well
+        return self.bumps[k]
+
+    def pack(self, run=map, room=0):
+        if room:
+            self.share(room)
         out, table, at = [], [], 8 + 12 * len(self.todo)
         for (b, side, alpha, mean) in run(_picture, self.todo):
             at += -at % 32
@@ -112,29 +147,77 @@ class Pictures:
         return bytes(file)
 
 
+SUN = np.array([-.42, -.50, .76])                   # as the light falls on a picture that hangs on a wall: from the left above
+
+
+def lit(a, bump, gloss, how=.85, sun=SUN):
+    """a: [y, x, 3 ..] with the light of its normals and what it mirrors put into it, for that costs nothing later"""
+    size = a.shape[1], a.shape[0]
+    n = np.asarray(bump.convert("RGB").resize(size, Image.LANCZOS)).astype(np.float32)[..., :2] / 127.5 - 1
+    z = np.sqrt(np.clip(1 - (n ** 2).sum(-1), .05, 1))
+    light = np.clip((n[..., 0] * sun[0] + n[..., 1] * sun[1] + z * sun[2]) / sun[2], .25, 1.9)
+    a = a.copy()
+    a[..., :3] *= (1 + (light - 1) * how)[..., None]
+    if gloss is not None:
+        g = np.asarray(gloss.convert("RGB").resize(size, Image.BILINEAR)).astype(np.float32) / 255
+        h = SUN + (0, 0, 1)
+        h = h / np.linalg.norm(h)
+        a[..., :3] += g * (np.clip(n[..., 0] * h[0] + n[..., 1] * h[1] + z * h[2], 0, 1) ** 24)[..., None] * .30
+    return np.clip(a, 0, 1)
+
+
 def _picture(e):
-    im, leaves, side, *lift = e
+    im, leaves, side, lift, bump, gloss, _ = e
+    if leaves == 2:
+        n = np.asarray(im.convert("RGB").resize((side, side), Image.LANCZOS)).astype(np.float32)[..., :2] / 127.5 - 1
+        n = np.concatenate([n * 1.3, np.sqrt(np.clip(1 - (n ** 2).sum(-1, keepdims=True), .05, 1))], -1)
+        return small.vq(n / np.linalg.norm(n, axis=-1, keepdims=True), 2), side, 2, [128, 128, 128]
     if not leaves:
         im = im.convert("RGB")                      # what looks like a hole is how much it shines, and Pillow would make it black there
     side = max(min(side, 1 << max(im.width, im.height).bit_length() - 1), 8)
-    a = np.asarray(im.resize((side, side), Image.BOX if im.width >= side else Image.BICUBIC)).astype(np.float32) / 255
+    big = min(max(im.width, im.height, side), side * 4)
+    a = np.asarray(im.resize((big, big), Image.BOX if im.width >= big else Image.BICUBIC)).astype(np.float32) / 255
+    if bump is not None:
+        a = lit(a, bump, gloss, 1.1 if lift > 0 else .85)
     if leaves:
-        full = np.asarray(im).astype(np.float32) / 255              # what lies under the holes must not shine through
-        w = full[..., 3:]
-        mean = (full[..., :3] * w).sum((0, 1)) / max(w.sum(), 1)
-        a = a.copy()
-        a[..., 3] = np.clip(a[..., 3] * 1.25, 0, 1)
-        a[..., :3] = np.where(a[..., 3:] > .3, a[..., :3], mean)
+        w = a[..., 3:]                              # what lies under the holes must not shine through
+        mean = (a[..., :3] * w).sum((0, 1)) / max(w.sum(), 1)
+        k = big // side
+        cover = a[..., 3:].reshape(side, k, side, k, 1).mean((1, 3))
+        a = np.concatenate([(a[..., :3] * w).reshape(side, k, side, k, 3).sum((1, 3)) / np.maximum(w.reshape(side, k, side, k, 1).sum((1, 3)), 1e-3), np.clip(cover * 1.15, 0, 1)], -1)
+        for _ in range(6):                          # and grows into the holes
+            hole = a[..., 3:] < .12
+            if not hole.any():
+                break
+            v = np.where(hole, 0, 1).astype(np.float32)
+            n = sum(np.roll(a[..., :3] * v, s, x) for s in (1, -1) for x in (0, 1))
+            m = sum(np.roll(v, s, x) for s in (1, -1) for x in (0, 1))
+            fill = np.where(m > 0, n / np.maximum(m, 1), mean)
+            a[..., :3] = np.where(hole, fill, a[..., :3])
+            a[..., 3:] = np.where(hole & (m > 0), np.maximum(a[..., 3:], .121), a[..., 3:])
+        a[..., 3] = np.where(a[..., 3] <= .1211, 0, a[..., 3])
     else:
         a = a[..., :3]
+        if big > side:                              # small and sharp
+            k = big // side
+            b = a.reshape(side, k, side, k, 3).mean((1, 3))
+            soft = sum(np.roll(b, s, x) for s in (1, -1) for x in (0, 1)) / 4
+            a = np.clip(b + (b - soft) * .45, 0, 1)
         mean = a.mean((0, 1))
-    if lift:                                       # one's own weapon fills a quarter of the screen, black it would be a hole
+    if lift > 0:                                    # one's own weapon fills a quarter of the screen, black it would be a hole
         g = a[..., :3].mean(-1, keepdims=True)
-        a[..., :3] = np.clip((a[..., :3] * .6 + g * .4) ** .7 * lift[0], 0, 1)
+        a[..., :3] = np.clip((a[..., :3] * .7 + g * .3) ** .72 * lift, 0, 1)
         mean = a[..., :3].mean((0, 1))
-    elif mean[:3].max() < .2:                        # metal lives from what it mirrors, and here is nothing to mirror
+    elif lift == 0 and mean[:3].max() < .2:          # metal lives from what it mirrors, and here is nothing to mirror
         a[..., :3] = a[..., :3] * min(.24 / max(mean[:3].max(), .02), 2.5)
     return small.vq(a, leaves), side, int(leaves), [int(v * 255) for v in np.clip(mean[:3], 0, 1)]
+
+
+def grass(im):
+    """some grass is grey in its picture, for it takes the colour of the land it grows on"""
+    a = np.asarray(im.resize((32, 32), Image.BOX)).astype(np.float32) / 255
+    m = (a[..., :3] * a[..., 3:]).sum((0, 1)) / max(a[..., 3].sum(), 1e-3)
+    return np.array([.60, .62, .36]) if m.max() - m.min() < .10 and m.max() > .42 else np.ones(3)
 
 
 def budget(radius, triangles):
@@ -189,7 +272,7 @@ def thin(m, most, rng):
 
 def shrink(job):
     """(places, normals, uv, triangles, groups, (most near, most far), seed) -> bytes; groups: for each material (picture, how, colour)"""
-    p, n, uv, tri, mat, groups, most, seed = job
+    p, n, uv, tri, mat, groups, most, seed, relief = job
     rng = np.random.default_rng(seed)
     lo, hi = p[np.unique(tri)].min(0), p[np.unique(tri)].max(0)
     mid, half = (lo + hi) / 2, (hi - lo) / 2
@@ -204,7 +287,7 @@ def shrink(job):
             t = leaves == part
             if not t.any():
                 continue
-            share = max(int(want * (t.sum() / whole if want < whole else 1)), 8)
+            share = max(int(want * (t.sum() / whole if want < whole else 1)), 8 if leaves.all() or not leaves.any() or part else 12 if want < 40 else 24 if want < 150 else 70)      # a trunk stays round
             if t.sum() <= share and want >= whole:
                 tt.append((tri[t], p, uv, n)), mm.append(mat[t])
                 continue
@@ -224,6 +307,21 @@ def shrink(job):
                 v["p"] = np.rint((q[used] - mid) / max(half.max(), 1e-3) * 32000 / 1.6)
                 v["uv"] = np.clip(np.rint((u[used] - shift) * (256 if span < 126 else 126 / span * 256)), -32768, 32767)
                 v["n"] = np.rint(np.clip(nn[used], -1, 1) * 127)
+                if relief:                          # which way the picture runs over it: that is what bumps are told in
+                    e = q[t[ma == g]]
+                    d = u[t[ma == g]]
+                    e1, e2, d1, d2 = e[:, 1] - e[:, 0], e[:, 2] - e[:, 0], d[:, 1] - d[:, 0], d[:, 2] - d[:, 0]
+                    det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]
+                    along = (e1 * d2[:, 1:] - e2 * d1[:, 1:]) * np.sign(det)[:, None]
+                    sum_, hand = np.zeros((len(used), 3)), np.zeros(len(used))
+                    for c in range(3):
+                        np.add.at(sum_, local.reshape(-1, 3)[:, c], along)
+                        np.add.at(hand, local.reshape(-1, 3)[:, c], np.sign(det))
+                    w = nn[used]
+                    sum_ -= w * (sum_ * w).sum(1, keepdims=True)
+                    sum_ = np.rint(sum_ / np.maximum(np.linalg.norm(sum_, axis=1, keepdims=True), 1e-9) * 126).astype(int)
+                    sum_[:, 0] = (sum_[:, 0] & ~1) | (hand < 0)      # mirrored or not
+                    v["a"], v["x"] = sum_[:, 0] & 255, ((sum_[:, 1] & 255) | (sum_[:, 2] & 255) << 8).astype("u2").astype("i2")
                 first = len(strips)
                 for s in small.strips(local.reshape(-1, 3) + corners):
                     strips += s[:-1] + [s[-1] | 0x8000]
@@ -235,14 +333,14 @@ def shrink(job):
     v = np.concatenate(verts)
     if len(v) >= 0x7fff or len(strips) > 65535:
         raise FormatError("too much in one shape")
-    b = HEAD.pack(max(half.max(), 1e-3) * 1.6 / 32000, *mid, *half, radius, len(v), many[0], sum(many[1:]), len(strips)) + v.tobytes()
+    b = HEAD.pack(max(half.max(), 1e-3) * 1.6 / 32000, *mid, *half, radius, len(v), many[0], many[1], len(strips), many[2], 0) + v.tobytes()
     b += b"".join(GROUP.pack(65535 if pic is None else pic, how, c, f, m) for pic, how, c, f, m in table) + np.array(strips, "<u2").tobytes()
     return b + bytes(-len(b) % 4)
 
 
 class Shapes:
     def __init__(self, files, pictures):
-        self.files, self.pictures, self.number, self.jobs, self.problems, self.radius = files, pictures, {}, [], {}, []
+        self.files, self.pictures, self.number, self.jobs, self.problems, self.radius, self.used, self.relief = files, pictures, {}, [], {}, [], [], []
 
     def add(self, path, material="", most=None, far=None, lift=0):
         """-> number, None if there is nothing to be seen"""
@@ -268,7 +366,7 @@ class Shapes:
         self.number[key] = self.put(m, path, material, most, far, lift)
         return self.number[key]
 
-    def put(self, m, path, material="", most=None, far=None, lift=0):
+    def put(self, m, path, material="", most=None, far=None, lift=0, grown=False):
         mats = materials(self.files, material or m.material, path) or materials(self.files, m.material, path)
         tri, mat = m.tri, m.mat
         hidden = np.array([k < len(mats) and mats[k][3] for k in mat], bool)
@@ -284,17 +382,27 @@ class Shapes:
         groups = {}
         for k in np.unique(mat):
             pic, colour, leaves = (mats[k][:3] if k < len(mats) else (None, np.array([.6, .6, .6]), False))
-            n = self.pictures.add(pic, leaves, 128 if radius > 2.5 or lift else 64) if pic else None
+            bump, gloss = mats[k][4:6] if k < len(mats) else (None, None)
+            n = self.pictures.add(pic, leaves, 256 if lift else 32, bump, gloss) if pic else None
             if pic and lift:
                 self.pictures.lift(pic, lift)
             c = np.clip(np.clip(colour, 0, 1) ** (1 / 2.2) * (1.15 if n is not None else 1), 0, 1)
+            if grown and leaves and n is not None:
+                c = c * grass(self.pictures.todo[n][0])
             if wall:
                 n, leaves = None, False
             groups[int(k)] = n, UNSEEN if wall else (LEAVES | SOFT if leaves else 0), int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
         near = most or budget(radius, len(tri))
-        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near // 4, 8)), len(self.jobs)))
+        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near // 3, 8), max((far or near // 3) // 3, 6)), len(self.jobs), bool(lift)))
         self.radius.append(radius)
+        self.relief.append([(k, self.pictures.relief(k)) for k in sorted({g[0] for g in groups.values() if g[0] is not None})] if lift else [])
+        self.used.append({g[0] for g in groups.values() if g[0] is not None})
         return len(self.jobs) - 1
+
+    def weigh(self, model, many):
+        """so often it stands there: its pictures deserve room"""
+        for k in self.used[model]:
+            self.pictures.todo[k][6] += min(self.radius[model], 14) * many ** .5
 
     def pack(self, run=map):
         parts = list(run(shrink, self.jobs))
@@ -310,7 +418,7 @@ def workers():
 
 
 # ------------------------------------------------- how a plant looks from far
-def portrait(m, mats, pics, side):
+def portrait(m, mats, pics, side, tints=None):
     """drawn from the side -> picture with alpha, half the width, height"""
     r = float(np.hypot(m.p[:, 0], m.p[:, 2])[np.unique(m.tri)].max())
     top = max(float(m.p[m.tri].reshape(-1, 3)[:, 1].max()), .05)
@@ -344,7 +452,7 @@ def portrait(m, mats, pics, side):
             s = pic[(u[1] % 1 * n).astype(int).clip(0, n - 1), (u[0] % 1 * n).astype(int).clip(0, n - 1)]
             if mats[k][2]:
                 inside &= s[..., 3] > .35
-            colour = s[..., :3] * colour
+            colour = s[..., :3] * colour * (tints.get(mats[k][0], 1) if tints else 1)
         w = out[y0:y1, x0:x1]
         near = inside & (d > depth[y0:y1, x0:x1])
         light = .72 + .38 * abs(float(m.n[m.tri[t]].mean(0) @ sun))

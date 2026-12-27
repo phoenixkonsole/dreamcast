@@ -7,7 +7,7 @@ from atoll import shapes
 
 def test_picture_keeps_colour_under_gloss():
     im = Image.new("RGBA", (128, 128), (200, 100, 50, 2))       # the fourth is how much it shines
-    b, side, alpha, mean = shapes._picture([im, False, 64])
+    b, side, alpha, mean = shapes._picture([im, False, 64, -1, None, None, 1.])
     assert (side, alpha) == (64, 0) and np.allclose(mean, (200, 100, 50), atol=2)
     assert len(b) == 2048 + 1 + sum((64 >> k) ** 2 // 4 for k in range(6)) or len(b) % 32 == 0
 
@@ -18,3 +18,10 @@ def test_loose_parts_go():
     p = np.r_[box, box * .1 + (.5, .5, 1.01), box * .1 + (.5, .5, 3)]          # one touches, one lies beside
     keep = shapes.body_only(p, np.r_[tri, tri + 8, tri + 16])
     assert keep.tolist() == [True] * 12 + [False] * 6
+
+
+def test_bumps_as_the_chip_reads_them():
+    flat = np.zeros((2, 2, 3), np.float32) + (0, 0, 1)
+    assert (np.asarray(shapes.small.words(flat, 2)) >> 8 == 255).all()       # straight up
+    side = np.zeros((2, 2, 3), np.float32) + (0, 1, 0)
+    assert (np.asarray(shapes.small.words(side, 2)) == 64).all()             # a quarter around, not up at all

@@ -43,6 +43,7 @@ class Level:
     plants: list = field(default_factory=list)     # (kind, x, y, z, size)
     kinds: list = field(default_factory=list)      # names of the models of the plants
     roads: list = field(default_factory=list)
+    soil: np.ndarray = None                        # as the land: number of the kind of surface, 255: none
 
 
 def read(b: bytes) -> Level:
@@ -53,13 +54,14 @@ def read(b: bytes) -> Level:
 
 
 def _read(b):
-    land, unit, sea, at = cry._read(b)
+    kinds = np.full((struct.unpack_from("<6i", b)[2] + 1,) * 2, 255, "u1")
+    land, unit, sea, at = cry._read(b, kinds)
     tables, q = [], cry.HEAD.size
     for each in (332, 260, 260):
         n, = struct.unpack_from("<I", b, q)
         tables.append([b[q + 4 + each * i + 4:][:250].split(b"\0")[0].decode("latin1").replace("\\", "/").lower() for i in range(n)])
         q += 4 + each * n
-    out = Level(land, float(unit), sea, kinds=tables[0])
+    out = Level(land, float(unit), sea, kinds=tables[0], soil=kinds)
 
     def node(p, deep):
         v, *_, size, mask = struct.unpack_from("<I6fiB", b, p)
@@ -113,7 +115,7 @@ def cover(b: bytes, side: float, x0: float, y0: float, metres: int, per: int = 1
         d = b[first + i * picture:][:65536]
         h = b"DDS " + struct.pack("<7I44x", 124, 0x1007, 256, 256, 65536, 0, 1) + struct.pack("<2I4s5I", 32, 4, b"DXT5", 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
         a = np.asarray(Image.open(io.BytesIO(h + d)).convert("RGBA")).astype(np.float32) / 255
-        c = np.clip(a[..., :3] / .68, 0, 1) ** (1 / 2.2) * (.35 + .65 * a[..., 3:] ** .7)
+        c = np.clip(a[..., :3] / .68, 0, 1) ** (1 / 2.2) * (.52 + .48 * a[..., 3:] ** .7)
         return (c * .8 + c.mean(-1, keepdims=True) * .2).transpose(1, 0, 2)          # the details on top are greyer
 
     def walk(x, y, s):

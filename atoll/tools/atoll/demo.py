@@ -30,13 +30,17 @@ import struct
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from PIL import Image, ImageFilter
 
 from . import bodies, cgf, cry, figure, shapes, small, sounds, stage, tools_, world
 from .cgf import FormatError
 from .story import KINDS, PORTS
 
 SIDE, CELL = 2560, 4
-LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys"]
+SPARKLE = [("clouds/compact_distant_02", 128, "cloud"), ("clouds/compact_distant_10", 128, "cloud"), ("clouds/compact_distant_03", 128, "cloud"), ("sprites/grenadeexplo1/fireball1_tiled_hq", 256, "add"), ("sprites/dirt_smoke", 128, "alpha"),
+           ("sprites/muzzleflash/aa_ak4muzzle_00", 64, "add"), ("defaults/water_foam", 128, "grey"), ("lights/sun_big", 64, "add"), ("lights/flare8", 64, "add")]
+ROOM = 2900 << 10                                  # for pictures in the memory of the chip, beside those of the land
+LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys", "soils", "surface"]
 CLASSES = ["point", "prop", "still", "break", "blast", "loose", "man", "area", "near", "car", "boat", "effect", "goal", "pickup", "anchor", "spawn", "help", "use", "scout", "door", "animal", "wreck"]
 C = {n: i for i, n in enumerate(CLASSES)}
 SHEET = "{urn:schemas-microsoft-com:office:spreadsheet}"
@@ -198,6 +202,103 @@ class Demo:
         self.h = h
         return head + np.clip(np.rint((h - low) / scale), 0, 65535).astype("<u2").tobytes()
 
+    def soils(self):
+        """what one sees of the land from near: for each kind of surface its picture, all as bright as each other -> (list for DEMO.BIN, 4 bits for each corner)"""
+        root = ET.fromstring(self.files.read("leveldata.xml") or b"<x/>")
+        kinds = [(s.get("Name", ""), s.get("DetailMaterial", "").replace("\\", "/").lower()) for s in root.iter("SurfaceType")]
+        step, i, j = CELL // int(self.level.unit), int(self.x0 / self.level.unit), int(self.y0 / self.level.unit)
+        n = SIDE // CELL
+        s = self.level.soil[j:j + n * step + 1:step, i:i + n * step + 1:step][::-1]
+        out, number, have = [], np.full(256, 15, "u1"), {}
+        for k in np.argsort(-np.bincount(s.ravel(), minlength=256)[:len(kinds)]):
+            if not (s == k).any() or len(out) > 14:
+                continue
+            m = shapes.materials(self.files, kinds[k][1], "")
+            if not m or not m[0][0]:
+                continue
+            if m[0][0] not in have:
+                im = shapes.picture(self.files, m[0][0])
+                if im is None:
+                    continue
+                bump = shapes.picture(self.files, m[0][4]) if m[0][4] else None
+                a = np.asarray(im.convert("RGB").resize((512, 512), Image.LANCZOS)).astype(np.float32) / 255
+                if bump is not None:
+                    a = shapes.lit(a, bump, None, .9, np.array([.45, .53, .72]))
+                wide = np.asarray(Image.fromarray((a * 255).astype("u1")).resize((16, 16), Image.BOX).resize((512, 512), Image.BICUBIC)).astype(np.float32) / 255
+                a = a / np.maximum(wide.mean(-1, keepdims=True), .02) * .5       # no large spots: they would show how it repeats
+                a = a * .55 + a.mean(-1, keepdims=True) * .45
+                a = np.clip(.5 + (a - a.mean((0, 1))) * .78, 0, 1)
+                have[m[0][0]] = len(out)
+                out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a.reshape(256, 2, 256, 2, 3).mean((1, 3)) * 255).astype("u1")), False), 0, 5. if "cliff" in m[0][0] else 3.2))
+            number[k] = have[m[0][0]]
+        for kind, (name, side, how) in enumerate(SPARKLE, 1):
+            im = shapes.picture(self.files, "textures/" + name + ".dds")
+            if im is None:
+                continue
+            a = np.asarray(im.resize((side, side), Image.LANCZOS if im.width > side else Image.BICUBIC)).astype(np.float32) / 255
+            if how == "cloud":                     # bright is thick
+                g = np.clip(a[..., :3].max(-1) * 1.5, 0, 1)
+                a = np.stack([.72 + .28 * g] * 3 + [g], -1)
+            elif how == "grey":
+                a = np.repeat(np.clip(.5 + (a[..., :3].mean(-1, keepdims=True) - a[..., :3].mean()) * .8, 0, 1), 3, -1)
+            leaves = how in ("cloud", "alpha")
+            if how == "add":
+                a = a[..., :3]
+            out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a * 255).astype("u1")), leaves), kind, 1.))
+        k = number[s].ravel()
+        k = np.append(k, 0) if len(k) & 1 else k
+        return out, (k[::2] | k[1::2] << 4).astype("u1").tobytes()
+
+    def shadows(self):
+        """[metre, metre] 0 .. 1: how much of the sun is gone behind what stands there, and in the corners under things"""
+        sun = np.array([.45, .72, .53])
+        dark, deep = np.zeros((SIDE, SIDE), np.float32), np.zeros((SIDE, SIDE), np.float32)
+        h = self.h
+        rng = np.random.default_rng(3)
+        for t in self.things[:self.still]:
+            if self.shapes.radius[t[2]] < .4:
+                continue
+            p, tri = self.shapes.jobs[t[2]][0], self.shapes.jobs[t[2]][3]
+            q = p[tri] @ t[3][:, :3].T + t[3][:, 3]
+            area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) / 2
+            many = int(min(max(area.sum() * 5, 40), 60000))
+            k = rng.choice(len(q), many, p=area / max(area.sum(), 1e-9)) if area.sum() > 0 else np.zeros(1, int)
+            a, b = rng.random((2, len(k), 1))
+            flip = a + b > 1
+            a, b = np.where(flip, 1 - a, a), np.where(flip, 1 - b, b)
+            q = q[k, 0] * (1 - a - b) + q[k, 1] * a + q[k, 2] * b
+            for goal, way in ((dark, sun), (deep, None)):
+                x, z = q[:, 0], q[:, 2]
+                for _ in range(2):
+                    up = q[:, 1] - h[(z / CELL).astype(int).clip(0, len(h) - 1), (x / CELL).astype(int).clip(0, len(h) - 1)]
+                    if way is not None:
+                        x, z = q[:, 0] - np.clip(up, 0, 40) * way[0] / way[1], q[:, 2] - np.clip(up, 0, 40) * way[2] / way[1]
+                good = up > -.3 if way is not None else (up > -.5) & (up < 1.2)
+                i, j = x[good].astype(int), z[good].astype(int)
+                in_ = (i >= 0) & (j >= 0) & (i < SIDE) & (j < SIDE)
+                goal[j[in_], i[in_]] = 1
+        l = self.level
+        size = {}
+        for k, x, y, z, s in l.plants:                                              # round spots under the trees
+            if l.kinds[k] not in self.crowns or not (4 <= x - self.x0 < SIDE - 4 and 4 <= y - self.y0 < SIDE - 4):
+                continue
+            r, top = self.crowns[l.kinds[k]]
+            r, top = r * s * .8, top * s
+            if r < .5:
+                continue
+            px, _, pz = self.point(x, y)
+            px, pz = px - top * .55 * sun[0] / sun[1], pz - top * .55 * sun[2] / sun[1]
+            i0, i1, j0, j1 = max(int(px - r), 0), min(int(px + r) + 2, SIDE), max(int(pz - r), 0), min(int(pz + r) + 2, SIDE)
+            if i1 <= i0 or j1 <= j0:
+                continue
+            gx, gz = np.arange(i0, i1) + .5 - px, np.arange(j0, j1) + .5 - pz
+            k = np.clip(1.25 - (gx[None] ** 2 + gz[:, None] ** 2) / (r * r), 0, 1) * .40
+            w = dark[j0:j1, i0:i1]
+            np.maximum(w, np.minimum(1 - (1 - w) * (1 - k), .62), out=w)
+        def soft(a, r):
+            return np.asarray(Image.fromarray((a * 255).astype("u1")).filter(ImageFilter.GaussianBlur(r))).astype(np.float32) / 255
+        return np.clip(soft(dark, .8), 0, 1), np.clip(soft(deep, 1.3), 0, 1)
+
     def colours(self, run=map):
         """"DLC1", u32 tiles a side, then for each a number or -1, then for each number a picture of 256 by 256 (small.vq without smaller ones)"""
         c = stage.cover(self.cover, (len(self.level.land) - 1) * self.level.unit, self.x0, self.y0, SIDE)[::-1]
@@ -206,6 +307,8 @@ class Demo:
         deep = np.kron(self.h[:-1, :-1], np.ones((CELL, CELL)))
         k = np.clip(-deep / 9, 0, 1)[..., None]
         c = np.where(deep[..., None] < 0, c * (1 - k) + np.array([.42, .60, .56]) * k, c) * .92
+        dark, corner = self.shadows()
+        c = c * (1 - dark[..., None] * (1 - np.array([.50, .56, .68]))) * (1 - corner[..., None] * .30)
         jobs, number = [], []
         for j in range(n):
             for i in range(n):
@@ -414,6 +517,7 @@ class Demo:
     # ----------------------------------------------------------- plants
     def plants(self):
         l, number, kinds, done = self.level, {}, [], {}
+        self.crowns, self.grown = {}, {}
         per = SIDE // 64
         cells = [[] for _ in range(per * per)]
         for k, name in enumerate(l.kinds):
@@ -427,19 +531,21 @@ class Demo:
                 self.shapes.problems[name] = str(e)
                 continue
             mats = shapes.materials(self.files, m.material, name)
-            pics = {}
+            pics, tints = {}, {}
             for pic in {x[0] for x in mats if x[0]}:
                 im = shapes.picture(self.files, pic)
                 if im is not None:
                     pics[pic] = np.asarray(im.resize((128, 128))).astype(np.float32) / 255
+                    tints[pic] = shapes.grass(im)
             stone, tall = "rock" in name, float(np.ptp(m.p[:, 1]))
             low = "underwater" in name or tall < 1.6
             side = 128 if tall > 5 and not stone else 64
-            im, r, top = shapes.portrait(m, mats, pics, side)
+            im, r, top = shapes.portrait(m, mats, pics, side, tints)
             tree = "/trees/" in name and "branches" not in name
-            lots = 260 if tree and tall > 4 else 110 if stone else 70 if not low else 26
-            model = self.shapes.put(m, name, m.material, lots, 60 if stone else 24)
+            lots = 380 if tree and tall > 4 else 150 if stone else 110 if not low else 40
+            model = self.shapes.put(m, name, m.material, lots, lots // 3, grown=True)
             trunk = min(r * .8, 30) if stone else .28 if tree else 0
+            self.crowns[name], self.grown[name] = (r, top), model
             kinds.append(struct.pack("<hHfffII", -1 if model is None else model, self.pictures.drawn(im), r, top, trunk, 0xffffffff, stone | low << 1))
             number[k] = done[name] = len(kinds) - 1
         rng = np.random.default_rng(5)
@@ -785,6 +891,8 @@ class Demo:
             self.texts.add(name)
         films, tracks, keys = self.screen()
         texts, chars = self.texts.pack()
+        soils, surface = self.soils()
+        soils += [struct.pack("<2Hf", b, 100, a) for a, b in sorted({x for l in self.shapes.relief for x in l if x[1] is not None})]          # the bumps of pictures
         parts = {
             "things": [struct.pack("<2Bh12fiI2H", c, f, m, *q.ravel(), up, first, n, 0) for c, f, m, q, up, first, n, _ in self.things],
             "values": [struct.pack("<f", v) for v in self.values], "areas": [struct.pack("<i2f2H", *a) for a in areas], "points": [struct.pack("<2f", *p) for p in points],
@@ -793,7 +901,8 @@ class Demo:
             "inputs": [struct.pack("<2H", a, t) + (struct.pack("<I8x", int(x)) if t == 2 else struct.pack("<3f", x, y, z)) for a, t, x, y, z in inputs],
             "edges": [struct.pack("<4H", *e) for e in edges], "tokens": [struct.pack("<f", v) for v in tokens], "talks": [struct.pack("<2H", *t) for t in talks],
             "lines": [struct.pack("<2H2f2H", *t) for t in lines], "texts": [struct.pack("<I", v) for v in texts], "chars": (len(chars), chars), "walk": (SIDE // 2, self.walk()), "tools": (len(ARMS), tools),
-            "films": [struct.pack("<f2I", *f) for f in films], "tracks": [struct.pack("<i2H2I", *t) for t in tracks], "keys": [struct.pack("<5f", *k) for k in keys]}
+            "films": [struct.pack("<f2I", *f) for f in films], "tracks": [struct.pack("<i2H2I", *t) for t in tracks], "keys": [struct.pack("<5f", *k) for k in keys],
+            "soils": soils, "surface": (len(surface), surface)}
         out["DEMO.BIN"] = assemble(parts)
         at = 8 + 8 * len(self.voices)
         at += -at % 2048
@@ -806,7 +915,17 @@ class Demo:
         out["DVOICE.BIN"] = head + bytes(-len(head) % 2048) + b"".join(body)
         out["DFIGURE.BIN"] = self.bodies.pack(run)
         out["DMODELS.BIN"] = self.shapes.pack(run)
-        out["DPICS.BIN"] = self.pictures.pack(run)
+        many = {}
+        for t in self.things:
+            if t[2] >= 0 and t[0] not in (C["man"], C["wreck"]):
+                many[t[2]] = many.get(t[2], 0) + 1
+        for k, n in many.items():
+            self.shapes.weigh(k, n)
+        count = np.bincount([p[0] for p in self.level.plants], minlength=len(self.level.kinds))
+        for name, model in self.grown.items():
+            if model is not None:
+                self.shapes.weigh(model, int(sum(count[k] for k, n in enumerate(self.level.kinds) if n == name)))
+        out["DPICS.BIN"] = self.pictures.pack(run, ROOM)
         out["DCOLOUR.BIN"] = self.colours(run)
         return out
 

@@ -38,7 +38,7 @@ def read_terrain(b: bytes):
         raise FormatError("the terrain is cut off") from None
 
 
-def _read(b):
+def _read(b, kinds=None):
     version, size, units, unit, sector, table, _, sea = HEAD.unpack_from(b)
     if version != 22:
         raise FormatError(f"terrain version {version} is unknown, 22 was expected")
@@ -71,6 +71,12 @@ def _read(b):
             if not (0 <= x <= units - per and 0 <= y <= units - per):
                 raise FormatError("a sector outside of the land")
             land[y:y + per + 1, x:x + per + 1] = _finer(h, per // (side - 1))
+            if kinds is not None:                  # [units + 1, units + 1] u1: the number of what lies there
+                own = np.frombuffer(b, "u1", surfaces, at + 2 * side * side + errors)
+                k = np.frombuffer(b, "<u2", side * side, at).reshape(side, side).T & 15
+                k = np.concatenate([own, np.full(16, 255, "u1")])[np.where(k < len(own), k, len(own))]
+                f = per // (side - 1)
+                kinds[y:y + per + 1, x:x + per + 1] = k[(np.arange(per + 1) + f // 2) // f][:, (np.arange(per + 1) + f // 2) // f]
             at += 2 * side * side
         at += errors + surfaces
         if level < depth:

@@ -45,7 +45,7 @@ void make_header(pvr_poly_hdr_t *h, pvr_list_t list, int t, int how) {
 }
 int render_init(const uint8_t *art, uint32_t size) {
     if (size < 8 + 8 * NTEX + 128 || memcmp(art, "ART1", 4) || *(const uint32_t *)(art + 4) != NTEX) return -1;
-    pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, .vertex_buf_size = 1152 * 1024, .opb_overflow_count = 3 }; if (pvr_init(&p) < 0) return -1;
+    pvr_init_params_t p = { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, .vertex_buf_size = 896 * 1024, .opb_overflow_count = 3 }; if (pvr_init(&p) < 0) return -1;
     for (int i = 0; i < NTEX; i++) {
         const uint8_t *e = art + 8 + 8 * i; const uint32_t at = *(const uint32_t *)(e + 4); tex[i].side = *(const uint16_t *)e; tex[i].kind = e[2]; tex[i].mips = e[3]; const uint32_t n = (uint32_t)(tex[i].side * tex[i].side);
         const uint32_t bytes = (tex[i].mips ? 6 + (n * 4 - 1) / 3 * 2 : n * 2) + 31 & ~31u; if (at + bytes > size) return -1;
