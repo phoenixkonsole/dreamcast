@@ -191,8 +191,8 @@ SH2R(u8, ScspReadByte) SH2R(u16, ScspReadWord) SH2R(u32, ScspReadLong)
 SH2T(u8, ScspWriteByte) SH2T(u16, ScspWriteWord) SH2T(u32, ScspWriteLong)
 
 /* ---- 68000 */
-static u32 FASTCALL rb(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? 0xFF : ScspReadByte(a); }
-static u32 FASTCALL rw(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? 0xFFFF : ScspReadWord(a); }
+static u32 FASTCALL rb(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? SoundRamReadByte(a) : ScspReadByte(a); }
+static u32 FASTCALL rw(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? SoundRamReadWord(a) : ScspReadWord(a); }
 static void FASTCALL wb(const u32 a, u32 v) { m68k_writes += 8; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteByte(a, v); }
 static void FASTCALL ww(const u32 a, u32 v) { m68k_writes += 8; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteWord(a, v); }
 
