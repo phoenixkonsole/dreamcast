@@ -1,4 +1,4 @@
-"""Writes the files the console loads: tracks (RLT1) and cars (RLC1). src/data.h describes both.
+"""Writes the files the console loads: tracks (RLT1) and cars (RLC3). src/data.h describes both.
 
 (c) 2026 Pascal Papara. GPL v3.
 """
@@ -9,6 +9,7 @@ import struct
 import numpy as np
 from PIL import Image
 
+from . import drive
 from .scene import Car, Mesh, Quads, Track
 
 PROFILE = 9                             # heights across the road
@@ -176,7 +177,7 @@ def pack_track(track: Track, closed=True) -> bytes:
     _along(track)
     track.left_w, track.right_w = (np.clip(np.nan_to_num(w), 1, 200) for w in (track.left_w, track.right_w))
     n, nb = len(track.pos), len(track.blocks)
-    used = sorted({int(t) for b in track.blocks for q in (b.high, b.low) for t in np.unique(q.tex)})
+    used = sorted({int(t) for b in track.blocks + [m.block for m in track.movers] for q in (b.high, b.low) for t in np.unique(q.tex)})
     if not 8 <= n <= NODE_LIMIT or not 1 <= nb <= BLOCK_LIMIT or len(used) > TEX_LIMIT - 20:
         raise ValueError("this track is too large or empty")
     height, rough = _ground(track)
@@ -186,8 +187,8 @@ def pack_track(track: Track, closed=True) -> bytes:
     more = (around.panels + ([around.clouds] if around.clouds is not None else [])) if around else []
     pics = _textures([track.textures[t] for t in used] + more, 128, 3_400_000)
     heads, verts, batches, quads, nv, nbatch, nq, biggest = b"", [], [], [], 0, 0, 0, 0
-    for b in track.blocks:
-        centre = (b.verts.max(0) + b.verts.min(0)) / 2
+    for i, b in enumerate(track.blocks + [m.block for m in track.movers]):
+        centre = (b.verts.max(0) + b.verts.min(0)) / 2 if i < nb else np.zeros(3)        # what moves turns round its own middle
         rel = b.verts - centre
         scale = max(float(np.abs(rel).max()) / 32000, 1 / 256)
         rec = np.zeros(len(rel), [("p", "<i2", 3), ("c", "<u2")])
@@ -217,19 +218,58 @@ def pack_track(track: Track, closed=True) -> bytes:
         parts[5] += data + bytes(-len(data) % 32)
         at = len(parts[5])
     parts.insert(5, table)
+    moves, keys = b"", b""
+    for m in track.movers:
+        moves += struct.pack("<IfII", len(m.keys), m.step, 16 * len(track.movers) + len(keys), 0)
+        keys += np.asarray(m.keys, "<f4").tobytes()
+    parts.append(moves + keys)
     at, offsets = 128, []
     for k, p in enumerate(parts):
         parts[k] = p + bytes(-len(p) % 32)
         offsets.append(at)
         at += len(parts[k])
-    head = b"RLT2" + struct.pack("<7I", at, nb, n, len(pics), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets) \
+    head = b"RLT3" + struct.pack("<7I", at, nb, n, len(pics), biggest, int(closed), len(parts[6])) + struct.pack("<7I", *offsets[:7]) \
         + struct.pack("<2I", *(_rgb(c) for c in track.sky)) + track.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    if not around:
+        head += bytes(20)
     if around:                                  # pad: first and number of the panels, the clouds or 0, angle, lower and upper edge
         head += struct.pack("<2HI3f", len(used), len(around.panels), len(pics) - 1 if around.clouds is not None else 0, around.angle, around.low, around.high)
+    head += struct.pack("<2I", len(track.movers), offsets[7])
     return head.ljust(128, b"\0") + b"".join(parts)
 
 
 # ----------------------------------------------------------------- cars
+END = 0x8000
+
+
+def strips(tris) -> list[int]:
+    """rows of triangles in which each shares two corners with the one before; the last corner of a row has END. Which way round does not matter"""
+    tris = [tuple(map(int, t)) for t in tris if len(set(map(int, t))) == 3]
+    edges, free, out = {}, [True] * len(tris), []
+    for i, t in enumerate(tris):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.setdefault(frozenset((t[a], t[b])), []).append(i)
+
+    def follow(i, order):
+        row, used = [tris[i][k] for k in order], [i]
+        while True:
+            nxt = next((j for j in edges[frozenset(row[-2:])] if free[j] and j not in used), None)
+            if nxt is None:
+                return row, used
+            used.append(nxt)
+            row.append(next(v for v in tris[nxt] if v not in row[-2:]))
+
+    def alone(i):
+        return sum(free[j] for a, b in ((0, 1), (1, 2), (2, 0)) for j in edges[frozenset((tris[i][a], tris[i][b]))])
+    for i in sorted(range(len(tris)), key=alone):           # those with few neighbours first, or they stay alone
+        if free[i]:
+            row, used = max((follow(i, o) for o in ((0, 1, 2), (1, 2, 0), (2, 0, 1))), key=lambda x: len(x[0]))
+            for j in used:
+                free[j] = False
+            out += row[:-1] + [row[-1] | END]
+    return out
+
+
 def _mesh(m: Mesh | None):
     """corners with the same place, normal and picture are one"""
     if m is None or not len(m.tris):
@@ -242,8 +282,8 @@ def _mesh(m: Mesh | None):
     v, index = np.unique(rec.reshape(-1), return_inverse=True)
     if len(v) > 8000:
         raise ValueError("this car has too many corners")
-    t = index.reshape(-1).astype("<u2").tobytes()
-    return len(v), len(m.tris), v.tobytes() + bytes(-len(v) * 14 % 4) + t + bytes(-len(t) % 4)
+    t = np.array(strips(index.reshape(-1, 3)), "<u2").tobytes()
+    return len(v), len(t) // 2, v.tobytes() + bytes(-len(v) * 14 % 4) + t + bytes(-len(t) % 4)
 
 
 def _quiet(x, n):
@@ -279,15 +319,16 @@ def pack_car(car: Car) -> bytes:
     meshes = [car.body, car.body_low] + [w[1] for w in car.wheels[:4]] + [None] * (4 - len(car.wheels))
     centres = [w[0] for w in car.wheels[:4]] + [(0, 0, 0)] * (4 - len(car.wheels))
     span = np.ptp(car.body.verts, axis=0)
-    head = b"RLC1" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
+    head = b"RLC3" + struct.pack("<3I", len(skins), skins[0][1], len(skins[0][0])) + car.name.encode("ascii", "replace")[:31].ljust(32, b"\0")
     head += struct.pack("<7f", car.mass, car.top, car.accel, car.grip, *(float(x) / 2 for x in span))
     head += np.array(centres, "<f4").tobytes()
-    at, body = len(head) + 6 * 8, b""
+    how = (car.drive or drive.made(car.top, car.accel, car.grip)).pack()
+    at, body = len(head) + 6 * 8 + len(how), b""
     table = b""
     for m in meshes:
         nv, nt, data = _mesh(m)
         table += struct.pack("<HHI", nv, nt, at + len(body))
         body += data
-    out = head + table + body
+    out = head + table + how + body
     out += bytes(-len(out) % 32)
     return out + b"".join(s[0] + bytes(-len(s[0]) % 32) for s in skins)

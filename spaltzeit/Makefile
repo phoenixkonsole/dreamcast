@@ -3,16 +3,16 @@
 #   make          build/spaltzeit/spaltzeit.elf (KallistiOS-Umgebung nötig)
 #   make tour     dasselbe mit festen Ansichten für Bilder und Messungen
 #   make offen    Rundreise ohne Verdeckung, zum Bildvergleich
-#   make pilot    das Spiel mit Testspieler, für den Lauf in Flycast; mit KAP=2 bis 4 ab dort
+#   make pilot    das Spiel mit Testspieler, für den Lauf in Flycast; mit KAP=2 bis 8 ab dort
 # Das Spiel liest seine Pakete von der Disc (scripts/make-disc.sh). Rundreise und
-# offen tragen sie bei sich, mit KAP=2 bis 4 die von dort.
+# offen tragen sie bei sich, mit KAP=2 bis 8 die von dort.
 #   make test     spielt das Kapitel auf dem PC durch
 OUT  := ../build/spaltzeit
 RD   := $(OUT)/romdisk
 PK   := $(OUT)/pakete
 KAP  := 1
-SRC  := main game night valley ice city world render creature assets
-HDR  := $(wildcard src/*.h) src/town.inc
+SRC  := main game night valley ice city war shore impact neon world render creature assets music text save
+HDR  := $(wildcard src/*.h) src/town.inc src/field.inc src/strand.inc src/impact.inc src/neon.inc
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
 FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -Wextra -Wno-missing-field-initializers
@@ -39,13 +39,28 @@ $(RD)/ice.bin: tools/make_ice.py src/ice.h $(RD)/world.bin
 $(RD)/city.bin: tools/make_city.py src/city.h $(RD)/world.bin
 	python3 tools/make_city.py $(RD)
 
-$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
+$(RD)/war.bin: tools/make_war.py src/war.h art/crowd5.png $(RD)/world.bin
+	python3 tools/make_war.py $(RD)
+
+$(RD)/shore.bin: tools/make_shore.py tools/make_war.py src/shore.h $(wildcard art/crowd6.png) $(RD)/world.bin
+	python3 tools/make_shore.py $(RD)
+
+$(RD)/impact.bin: tools/make_impact.py tools/make_war.py src/impact.h $(wildcard art/crowd7.png) $(RD)/world.bin
+	python3 tools/make_impact.py $(RD)
+
+$(RD)/neon.bin: tools/make_neon.py tools/make_city.py src/neon.h art/neon.png art/noren.png $(wildcard art/crowd8.png) $(RD)/world.bin
+	python3 tools/make_neon.py $(RD)
+
+$(PK)/gemein.pak: tools/make_packs.py $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin $(RD)/war.bin $(RD)/shore.bin $(RD)/impact.bin $(RD)/neon.bin
 	python3 tools/make_packs.py $(RD) $(PK)
 
+# Rundreisen haben alles im Programm; damit der Speicher reicht, ohne Musik
 $(OUT)/romdisk%.o: $(PK)/gemein.pak
-	rm -rf $(OUT)/rd$*
+	rm -rf $(OUT)/rd$* $(OUT)/still$*
 	mkdir -p $(OUT)/rd$*
-	cp $(PK)/gemein.pak $(PK)/kapitel$*.pak $(OUT)/rd$*
+	STUMM=1 python3 tools/make_packs.py $(RD) $(OUT)/still$* > /dev/null
+	mv $(OUT)/still$*/gemein.pak $(OUT)/still$*/kapitel$*.pak $(OUT)/rd$*
+	rm -rf $(OUT)/still$*
 	$(KOS_GENROMFS) -a 32 -f $(OUT)/romdisk$*.img -d $(OUT)/rd$*
 	$(KOS_BASE)/utils/bin2o/bin2o $(OUT)/romdisk$*.img romdisk $@
 	rm -rf $(OUT)/romdisk$*.img $(OUT)/rd$*
@@ -54,6 +69,8 @@ $(OUT)/%.o: src/%.cpp $(HDR)
 	kos-c++ $(FLAGS) -c $< -o $@
 # GCC 15.2 bricht an dieser Datei mit -mfsca intern ab
 $(OUT)/creature.o: FLAGS += -mno-fsca
+# der Testspieler ebenso
+$(OUT)/main-tour%.o $(OUT)/main-offen%.o $(OUT)/main-pilot%.o: FLAGS += -mno-fsca
 $(OUT)/start.o: src/start.c
 	kos-cc -c $< -o $@
 $(OUT)/start-rd.o: src/start.c
@@ -67,7 +84,7 @@ $(OUT)/main-offen%.o: src/main.cpp $(HDR)
 	kos-c++ $(FLAGS) -O1 -DTOUR=$* $(if $(VIEW),-DVIEW='"$(VIEW)"') -DOFFEN -c $< -o $@
 
 $(OUT)/main-pilot%.o: src/main.cpp $(HDR) tests/pilot.h
-	kos-c++ $(FLAGS) -DPILOT=$* -c $< -o $@
+	kos-c++ $(FLAGS) -DPILOT=$* $(EXTRA) -c $< -o $@
 
 $(OUT)/spaltzeit.elf: $(OBJ) $(OUT)/start.o | $(PK)/gemein.pak
 	kos-c++ -o $@ $^ -lm
@@ -80,11 +97,17 @@ $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk
 	kos-c++ -o $@ $^ -lm
 .PRECIOUS: $(OUT)/main-pilot%.o $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
-# Alle Kapitel zugleich, die Ausgabe von 2 bis 4 folgt am Ende
-test: $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin
-	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/city.cpp src/world.cpp -o $(OUT)/playthrough
-	for k in 2 3 4; do $(OUT)/playthrough $(RD) $$k > $(OUT)/kapitel$$k.txt 2>&1 || touch $(OUT)/misslungen; done & \
-	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel2.txt $(OUT)/kapitel3.txt $(OUT)/kapitel4.txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
+# Alle Kapitel zugleich, die Ausgabe von 2 bis 8 folgt am Ende
+test: texts $(RD)/world.bin $(RD)/night.bin $(RD)/valley.bin $(RD)/ice.bin $(RD)/city.bin $(RD)/war.bin $(RD)/shore.bin $(RD)/impact.bin $(RD)/neon.bin
+	g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined tests/playthrough.cpp src/game.cpp src/night.cpp src/valley.cpp src/ice.cpp src/city.cpp src/war.cpp src/shore.cpp src/impact.cpp src/neon.cpp src/world.cpp src/text.cpp -o $(OUT)/playthrough
+	rm -f $(OUT)/misslungen; \
+	for k in "2 0" "3 0" "4 0" "s1 0" "s2 0" "s3 0" "s4 0" "s5 0" "s6 0" "s7 0" "s8 0" "5 1" "5 2" "5 3" "6 1" "6 2" "6 3" "7 1" "7 2" "7 3" "8 1" "8 2" "8 3"; do echo "$$k"; done | xargs -P 3 -I{} sh -c 'set -- {}; $(OUT)/playthrough $(RD) $$1 $$2 > $(OUT)/kapitel$$1-$$2.txt 2>&1 || touch $(OUT)/misslungen' & \
+	$(OUT)/playthrough $(RD); ok=$$?; wait; cat $(OUT)/kapitel[2-8]-[0-3].txt $(OUT)/kapitels[1-8]-0.txt; ! rm $(OUT)/misslungen 2>/dev/null && exit $$ok
+
+# Ist jeder Text übersetzt, und passt er auf den Bildschirm?
+texts: $(RD)/world.bin
+	python3 tests/texts.py $(RD)/font.tab
+.PHONY: texts
 
 clean:
 	rm -rf $(OUT)

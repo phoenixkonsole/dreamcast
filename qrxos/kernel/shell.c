@@ -168,6 +168,7 @@ void open_file(const char *path)
     const char *n = strrchr(path, '/');
     n = n ? n + 1 : path;
     if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) { open_files(path); return; }
+    if (ends(path, ".mid") || ends(path, ".midi") || ends(path, ".rmi")) { if (!midi_play_file(path)) shell_error(n, "This is not a MIDI file."); return; }
     if (ends(path, ".wav")) { if (!qsnd_play_wav(path)) shell_error(n, "Only WAV files with PCM sound can be played."); return; }
     if (ends(path, ".565")) { video_load_wallpaper(path); return; }
     if (ends(path, ".txt") || ends(path, ".c") || ends(path, ".h") || ends(path, ".md") || ends(path, "readme")) {

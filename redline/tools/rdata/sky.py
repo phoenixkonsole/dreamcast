@@ -95,6 +95,11 @@ def sky3(track_file: str, pics) -> Sky:
                 one("Bottom of horizon pixmap"), one("The angle of rotation"), False, _after(t, "r,g,b value at top of Gourad shaded SKY", 3), low)
 
 
+def balls(track_file: str) -> str | None:
+    """the file with what a car reflects there"""
+    return _file(os.path.dirname(track_file) or ".", "sky.fsh", "sky.qfs")
+
+
 def sky4(track_file: str) -> Sky:
     """fourth game: SKY.QFS with everything, the numbers in TR0.INI"""
     folder = os.path.dirname(track_file)

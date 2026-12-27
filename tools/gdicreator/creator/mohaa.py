@@ -122,6 +122,12 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
     if not source:
         start = .4
         source = fetch(target, accept, lambda part, text: progress(start * part, text), line, cancelled)
+    return images(source, target, formats, progress, cancelled, start, make.FILES, "MedalOfHonor", "MOHAA_DC", NOTE, _read)
+
+
+def images(source, target, formats, progress, cancelled, start, names, title, label, note, _read) -> list[str]:
+    """also for Spearhead. start: the part of the progress already done, names: the files on the disc"""
+    from mohdata import make
     os.makedirs(target, exist_ok=True)
     boot, ip_bin = _read("1ST_READ.BIN"), _read("IP.BIN")
 
@@ -137,19 +143,19 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         text = tr("Converting textures, models and sounds")
         with contextlib.redirect_stdout(io.StringIO()):
             make.main(source, work, step=lambda a, b: step(start + (.9 - start) * a, start + (.9 - start) * b, text))
-        files = {name: os.path.join(work, *name.split("/")) for name in make.FILES}
-        base = os.path.join(target, "MedalOfHonor")
+        files = {name: os.path.join(work, *name.split("/")) for name in names}
+        base = os.path.join(target, title)
         formats = [f for f in FORMATS if f in formats]
         made = []
         for n, fmt in enumerate(formats):
             part = .1 / len(formats)
             report = step(.9 + n * part, .9 + (n + 1) * part, tr("Writing {}", fmt.upper()))
             if fmt == "gdi":
-                made.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report, "MOHAA_DC", NOTE))
+                made.append(image.write_gdi(base + "_GDI", files, boot, ip_bin, report, label, note))
             elif fmt == "cdi":
-                made.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, "MOHAA_DC"))
+                made.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, label))
             else:
-                made += image.write_cd_tracks(base, files, boot, ip_bin, report, "MOHAA_DC")
+                made += image.write_cd_tracks(base, files, boot, ip_bin, report, label)
     except (ValueError, zipfile.BadZipFile) as e:
         raise DataError(str(e))
     finally:

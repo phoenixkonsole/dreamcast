@@ -543,10 +543,10 @@ void Game::shootGun() {
 
 void Game::flight(const Input &in, float dt) {
     float rate = mix(1.9f, 1.0f, in.aim ? 1 : 0);
-    me.yaw = clamp(me.yaw - in.turn * rate * dt, -1.05f, 1.05f);
-    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt, -1.0f, .3f);
+    me.yaw = clamp(me.yaw - in.turn * rate * dt - in.turnBy * rate / 1.9f, -1.05f, 1.05f);
+    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt + in.lookBy * rate / 1.9f, -1.0f, .3f);
     me.zoom = approach(me.zoom, in.aim ? 1 : 0, dt * 6);
-    me.sway = mix(me.sway, in.turn, clamp(dt * 8, 0, 1));
+    me.sway = mix(me.sway, clamp(in.turn + in.turnBy * 8, -1, 1), clamp(dt * 8, 0, 1));
     me.hurt = fmaxf(me.hurt - dt * 1.4f, 0);
     me.kick = fmaxf(me.kick - dt * 9, 0);
     me.flash = fmaxf(me.flash - dt, 0);

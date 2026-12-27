@@ -104,7 +104,8 @@ private:
 	idList<byte>		flags;				// per name, SEG_*
 	idList<char *>		states;				// per name, NULL = as in the map
 	idList<queued_t>	queue;
-	idVec3				lastInside;
+	idVec3				lastInside[2];		// per player
+	int					leader;				// the player who goes to the next segment
 	struct call_t {
 		unsigned short	entity;				// index of the name
 		unsigned short	segment;
@@ -122,6 +123,8 @@ private:
 	void				BeforeSpawn( const idDict &state, idDict &args ) const;
 	void				Apply( idEntity *ent, const idDict &state ) const;
 	void				RunQueue( void );
+	class idPlayer *	Player( int n ) const;
+	void				GatherPlayers( void );
 #if defined( DC_HOST_ANALYSIS ) || defined( DC_SEGTOUR )
 public:
 	void				PrintStates( const char *what ) const;

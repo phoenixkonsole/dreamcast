@@ -55,13 +55,13 @@ for _ in range(20):
 tex["WATER"] = p.done()
 
 # --- facades: white walls take the colour of the building; one tile is 16 m
-def windows(nx, ny, wall, glass, shine, wx, wy, lit=0.15, sill=None):
+def windows(nx, ny, wall, glass, shine, wx, wy, lit=0.15, sill=None, rng=rng, on_=((255, 236, 130),)):
     p = Pic(128, 128, wall); sx, sy = 128 / nx, 128 / ny
     for i in range(nx):
         for j in range(ny):
             x, y = i * sx + sx * (1 - wx) / 2, j * sy + sy * (1 - wy) / 2; w, h = sx * wx, sy * wy
             on = rng.random() < lit
-            p.box(x, y, x + w, y + h, (255, 236, 130) if on else glass, 1.6)
+            p.box(x, y, x + w, y + h, on_[i * 7 % len(on_) if len(on_) == 1 else rng.integers(len(on_))] if on else glass, 1.6)
             if not on: p.poly([(x + w * .2, y + h - 2), (x + w * .55, y + 2), (x + w * .8, y + 2), (x + w * .45, y + h - 2)], shine)
             if sill: p.box(x - 2, y + h, x + w + 2, y + h + 3, sill, .8)
     return p
@@ -79,6 +79,18 @@ tex["PLASTER"] = p.done()
 p = Pic(128, 128, (245, 245, 245))
 for x in range(0, 128, 16): p.box(x, 0, x + 2, 128, (150, 150, 165)); p.box(x + 2, 0, x + 6, 128, (212, 212, 222))
 tex["SHED"] = p.done()
+# the same walls at night: dark, some windows lit; these are drawn at full brightness
+nr = np.random.default_rng(23); warm, cool, pink = (255, 214, 110), (120, 230, 255), (255, 120, 210)
+tex["GLASSN"] = windows(4, 4, (16, 16, 44), (26, 34, 84), (44, 60, 128), .94, .86, .42, rng=nr, on_=(warm, warm, cool, cool, pink)).done()
+tex["OFFICEN"] = windows(5, 5, (44, 40, 84), (22, 24, 58), (40, 48, 100), .66, .5, .5, rng=nr, on_=(warm, warm, warm, cool)).done()
+tex["BRICKN"] = windows(4, 4, (66, 42, 88), (24, 24, 60), (44, 48, 100), .48, .56, .45, (110, 90, 150), rng=nr, on_=(warm, (255, 170, 80))).done()
+p = windows(4, 4, (64, 56, 108), (24, 24, 60), (44, 48, 100), .4, .6, .5, (120, 70, 110), rng=nr, on_=(warm, warm, pink))
+for i in range(4):
+    for j in range(4):
+        for sx in (-1, 1): x = i * 32 + 16 + sx * 10.5; p.box(x - 3.5, j * 32 + 6, x + 3.5, j * 32 + 26, (34, 70, 100), 1)
+tex["PLASTERN"] = p.done()
+g_ = np.hypot(*np.meshgrid(np.arange(64) - 31.5, np.arange(64) - 31.5)) / 31.5; g_ = np.clip(1 - g_, 0, 1) ** 1.7 * 255
+tex["GLOW"] = Image.fromarray(np.repeat(np.clip(g_, 0, 255).astype(np.uint8)[..., None], 3, 2))
 # ground floor shops, 32 m x 5 m
 p = Pic(256, 64, (70, 62, 84)); names = ["BEIGE & CO", "PAPER CLIPS", "WAITING RM", "GREY PAINT"]; cols = [(232, 72, 60), (40, 160, 160), (250, 180, 40), (120, 90, 200)]
 for i in range(4):
@@ -88,6 +100,13 @@ for i in range(4):
     p.box(x + 1, 3, x + 63, 16, cols[i], 1.5); p.text(x + 32, 9.7, names[i], 7.6, (255, 255, 255))
     for k in range(8): p.poly([(x + 2 + k * 7.5, 16), (x + 9.5 + k * 7.5, 16), (x + 9.5 + k * 7.5, 22), (x + 2 + k * 7.5, 22)], cols[i] if k % 2 else (255, 250, 240))
 tex["SHOP"] = p.done()
+p = Pic(256, 64, (30, 24, 58)); neon = [(255, 70, 90), (40, 240, 240), (255, 190, 40), (200, 110, 255)]
+for i in range(4):
+    x = i * 64
+    p.box(x + 3, 24, x + 40, 58, (255, 232, 150), 2); p.poly([(x + 10, 56), (x + 24, 26), (x + 32, 26), (x + 18, 56)], (255, 250, 214)); p.box(x + 8, 44, x + 34, 57, (190, 120, 90))
+    p.box(x + 44, 24, x + 60, 64, (90, 60, 110), 2); p.box(x + 1, 3, x + 63, 16, (18, 14, 40), 1.5); p.box(x + 2.5, 4.5, x + 61.5, 14.5, None); p.d.rectangle([(x + 3) * SS, 5 * SS, (x + 61) * SS, 14 * SS], outline=neon[i], width=int(1.2 * SS)); p.text(x + 32, 9.7, names[i], 7.2, tuple(min(255, c + 90) for c in neon[i]))
+    for k in range(8): p.poly([(x + 2 + k * 7.5, 16), (x + 9.5 + k * 7.5, 16), (x + 9.5 + k * 7.5, 22), (x + 2 + k * 7.5, 22)], tuple(c // 2 for c in neon[i]) if k % 2 else (120, 110, 160))
+tex["SHOPN"] = p.done()
 p = Pic(64, 64, (222, 206, 214)); p.box(10, 12, 28, 30, (170, 160, 184), 1.6); p.box(40, 38, 54, 52, (196, 120, 90), 1.6); tex["ROOF"] = p.done()
 p = Pic(256, 128, (255, 196, 40)); p.poly([(0, 128), (110, 0), (170, 0), (60, 128)], (232, 72, 60)); p.box(0, 0, 256, 128, None, 5)
 p.text(128, 40, "DULLSVILLE", 34, (255, 255, 255), 4); p.text(128, 74, "TWINNED WITH", 19, (255, 240, 200), 3); p.text(128, 100, "NOWHERE", 26, (40, 190, 190), 4); tex["SIGN"] = p.done()
@@ -172,7 +191,7 @@ p.d.rounded_rectangle([68 * SS, 66 * SS, 124 * SS, 126 * SS], 14 * SS, fill=(26,
 tex["FX"] = p.done()
 
 # --- letters: slanted, white with an ink border
-chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊÎàâçèéêîôùû")
+chars = [chr(c) for c in range(33, 127) if chr(c) not in "\"#$&;<=>@[\\]^_`{|}~"] + list("ÄÖÜäöüßÀÇÈÉÊÎÏàâçèéêîôùû")
 import re
 lang = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/lang.h"), encoding="utf-8").read().split("#define TEXTS")[1].split("enum {")[0]
 missing = set("".join(re.findall(r'"([^"]*)"', lang))) - set(chars) - {" "}
@@ -256,10 +275,18 @@ t = T(.24); sfx["HORN"] = low(np.where((t * 415) % 1 < .5, 1., -1.) + np.where((
 sfx["DING"] = (tone(1319, .9, 5) + .5 * tone(2638, .9, 8) + .6 * np.concatenate([np.zeros(int(R * .18)), tone(1047, .9, 5)])[:len(T(.9))]) * .4
 t = T(.32); w = noise(.32); sfx["TUNE"] = (w - low(w, 6)) * .5 * np.minimum(1, (.32 - t) * 20) + .3 * np.sin(2 * np.pi * (900 * t + 2600 * t * t)) * np.exp(-9 * t)
 sfx["SIREN"] = np.concatenate([low(np.where((T(.5) * f) % 1 < .5, 1., -1.), 5) * np.minimum(1, np.minimum(T(.5), .5 - T(.5)) * 50) for f in (392, 330)]) * .5
+t = T(.16); sfx["SHIFT"] = np.tanh(low(noise(.16), 3) * 4 * np.exp(-40 * t) + np.sin(2 * np.pi * 150 * t) * np.exp(-26 * t) + low(noise(.16), 9) * 5 * np.sin(np.pi * t / .16) * .5)
+t = T(.75); sfx["STOMP"] = np.tanh(np.sin(2 * np.pi * (34 * t + 5 * (1 - np.exp(-9 * t)))) * np.exp(-5 * t) * 2.2 + low(noise(.75), 9) * 7 * np.exp(-9 * t))
+def growl(s, f, wob, form): t = T(s); ph = np.cumsum(f(t / s)) / R; return np.tanh(low(sum(np.sin(2 * np.pi * ph * k) / k ** .7 for k in range(1, 9)) * (1 + .6 * np.sin(2 * np.pi * wob * t)) + low(noise(s), 3) * 1.5, form) * 1.3) * np.minimum(1, t * 14) * np.minimum(1, (s - t) * 4)
+sfx["ROAR"] = growl(1.5, lambda q: 92 + 70 * np.sin(np.pi * q ** .6) - 30 * q, 27, 7) * .95          # a newt that has seen the canal
+sfx["YAWN"] = growl(1.8, lambda q: 150 + 120 * np.sin(np.pi * q ** .8) - 60 * q, 5, 10) * .8          # a sloth on a Monday
+sfx["GROAN"] = growl(1.1, lambda q: 118 - 34 * q + 6 * np.sin(q * 20), 11, 13) * .9
+t = T(1.2); sfx["ZAP"] = np.sin(2 * np.pi * (420 * t + 18 * np.sin(2 * np.pi * 7 * t) + 160 * t * t)) * .45 * np.minimum(1, t * 9) * np.minimum(1, (1.2 - t) * 3)
+t = np.arange(17600) / 17600; sfx["HUM"] = (np.sin(2 * np.pi * 176 * t + 5 * np.sin(2 * np.pi * 4 * t)) + .5 * np.sin(2 * np.pi * 264 * t + 3 * np.sin(2 * np.pi * 6 * t))) * .45        # whole periods
 sfx["MENU"] = tone(880, .06, 20, .5) * .5
 sblob, stable = b"", []
 for name, x in sfx.items():
-    d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST") else np.pad(d, (0, -len(d) % 16))
+    d = (np.clip(x, -1, 1) * 30000).astype("<i2"); d = d[:len(d) // 16 * 16] if name in ("ENGINE", "SKID", "BOOST", "HUM") else np.pad(d, (0, -len(d) % 16))
     assert len(d) < 65000; stable.append((name, len(sblob), len(d) * 2)); sblob += d.tobytes()
 open(out + "/SFX.BIN", "wb").write(sblob)
 

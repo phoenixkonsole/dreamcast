@@ -16,6 +16,7 @@ current = "en"
 
 GERMAN = {
     # window
+    "Buy me a coffee, coke or pizza": "Spendier mir Kaffee, Cola oder Pizza",
     "Open folder": "Ordner öffnen",
     "Details": "Details",
     "Hide details": "Details ausblenden",
@@ -28,6 +29,9 @@ GERMAN = {
     "All games": "Alle Spiele",
     "Tested in the Flycast emulator, not on a real Dreamcast.": "Getestet im Emulator Flycast, nicht auf einer echten Dreamcast.",
     "Download the free demo ({})": "Kostenlose Demo herunterladen ({})",
+    "Download the free demos ({})": "Kostenlose Demos herunterladen ({})",
+    "The demos contain no licence by Electronic Arts, only this note:":
+        "Die Demos enthalten keine Lizenz von Electronic Arts, nur diesen Hinweis:",
     "Download the free game ({})": "Kostenloses Spiel herunterladen ({})",
     "From a public archive, checked and never run.": "Aus einem öffentlichen Archiv, geprüft und nie ausgeführt.",
     "Needs {} of free space.": "Braucht {} freien Platz.",
@@ -55,10 +59,23 @@ GERMAN = {
     "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.":
         "Die ganze Kampagne aus deiner eigenen Kopie oder der Anfang aus der kostenlosen Demo. Mit Licht und Schatten in Echtzeit.",
     "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)": "Ordner von Doom 3 oder der Demo (pak000.pk4 oder demo00.pk4)",
+    "Kyle Katarn against the Empire, for one or two": "Kyle Katarn gegen das Imperium, für einen oder zwei",
+    "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.":
+        "Das Level der kostenlosen Demo mit Waffen, Lichtschwert und der Macht. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "A student of the Force, for one or two": "Schülerin der Macht, für einen oder zwei",
+    "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.":
+        "Die zwei Level der kostenlosen Demo, Tatooine und Corellia. Ein oder zwei Spieler an einem Bildschirm, miteinander oder gegeneinander.",
+    "Folder of the demo (assets0.pk3)": "Ordner der Demo (assets0.pk3)",
     "A mission in Normandy, 1944": "Ein Einsatz in der Normandie, 1944",
     "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.":
         "Die Mission der kostenlosen Demo: ein Dorf hinter der Front, mit den Soldaten, Skripten und Waffen des Originals.",
     "Folder of the demo (its .pk3 files)": "Ordner der Demo (die .pk3-Dateien)",
+    "Split screen for two soldiers": "Geteilter Bildschirm für zwei Soldaten",
+    "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
+    "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.":
+        "Die Karten Malta und Druckkammern der kostenlosen Demo für mehrere Spieler. Ihr spielt zu zweit an einem "
+        "Bildschirm, jeder gegen jeden, in Teams oder als Tauziehen. Es gibt keine Bots, es braucht also Mitspieler.",
+    "Folder of the demo (pak1.pk3)": "Ordner der Demo (pak1.pk3)",
     "Escape from the castle": "Flucht aus der Burg",
     "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.":
         "Die ersten Level der Kampagne aus der kostenlosen Demo, mit Filmszenen, Musik und Speichern auf der Memory Card.",
@@ -85,23 +102,46 @@ GERMAN = {
         "mit zehn Sendern.",
     "Road racing by day, dusk and night": "Straßenrennen bei Tag, Dämmerung und Nacht",
     "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
-    "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
-    "folder of yours.":
+    "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
+    "your own copy of these or of High Stakes for the PC.":
         "Drei eigene Strecken und drei eigene Autos, ein Road Book mit 24 Prüfungen, Verkehr, Polizei und Streifen, in denen du die "
-        "Polizei bist. Strecken, Autos, Klänge und Musik aus Need for Speed II, III und Brennender Asphalt für den PC oder ihren "
-        "Demos kommen aus einem Ordner von dir dazu.",
+        "Polizei bist. Zwei Strecken, ein Auto, Klänge, Sprache und Musik kommen aus den kostenlosen Demos von Need for Speed II und "
+        "III dazu, oder mehr aus deiner eigenen Kopie davon oder von Brennender Asphalt für den PC.",
+    "Street racing through a city at night": "Straßenrennen durch eine Stadt bei Nacht",
+    "A city, three cars and a drag strip of its own, twelve nights of circuit, knockout, drift and drag, a garage with paint, vinyls, "
+    "body kits, rims, neon and tuning, and two players on one screen. City, cars, sounds and song come along from your own copy of the "
+    "PC demo of Need for Speed Underground.":
+        "Eine eigene Stadt, drei Autos und eine Drag-Strecke, zwölf Nächte mit Rundkurs, Knockout, Drift und Drag, eine Garage mit Lack, "
+        "Folien, Anbauteilen, Felgen, Neon und Tuning, dazu zwei Spieler auf einem Bildschirm. Stadt, Autos, Klänge und Song kommen aus "
+        "deiner eigenen PC-Demo von Need for Speed Underground dazu.",
+    "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …":
+        "Ordner mit der Demo: entpackt, als .exe, als .zip oder in Teilen .001, .002 …",
+    "Converting the city and the cars": "Stadt und Autos werden umgewandelt",
+    "No city that {} can read was found here. It reads the PC demo of Need for Speed Underground.":
+        "Hier ist keine Stadt, die {} lesen kann. Es liest die PC-Demo von Need for Speed Underground.",
     "Folder with the game or demo, or with its .zip": "Ordner mit dem Spiel oder der Demo oder mit deren .zip",
     "Only what belongs to the game": "Nur was zum Spiel gehört",
+    "with {}: only what belongs to the game, no download": "mit {}: nur was zum Spiel gehört, kein Download",
     "Unpacking the archives": "Archive werden entpackt",
     "Converting tracks and cars": "Strecken und Autos werden umgewandelt",
     "This archive is too large: {}": "Dieses Archiv ist zu groß: {}",
     "No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III and High Stakes for the PC.":
         "Hier sind keine Strecken oder Autos, die {} lesen kann. Es liest die von Need for Speed II, II SE, III und Brennender "
         "Asphalt für den PC.",
+    "Rally with jumps, loops and glass pipes": "Rallye mit Sprüngen, Loopings und Glasröhren",
+    "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+    "of the free original. You race against the ghosts of its record drives.":
+        "18 Strecken vom Dschungel bis zum Mars, fünf Pokale und 13 Fahrzeuge vom Rallyewagen bis zum Schwebegleiter, mit der "
+        "Fahrphysik des freien Originals. Du fährst gegen die Geister seiner Rekordfahrten.",
+    "A racing simulation for up to four players": "Eine Rennsimulation für bis zu vier Spieler",
+    "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
+    "against up to seven computer drivers.":
+        "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
+        "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
-    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
     "Contains drastic violence.":
-        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und zwei Kapitel. "
+        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und acht Kapitel. "
         "Enthält drastische Gewalt.",
     "Web browser": "Webbrowser",
     "Web pages and YouTube on the Dreamcast": "Webseiten und YouTube auf der Dreamcast",
@@ -115,6 +155,10 @@ GERMAN = {
     # Medal of Honor
     "Only the free demo of Medal of Honor: Allied Assault works, not the full game.":
         "Es geht nur die kostenlose Demo von Medal of Honor: Allied Assault, nicht das ganze Spiel.",
+    # Jedi Knight
+    "Only the free demo of {} works, not the full game.": "Es geht nur die kostenlose Demo von {}, nicht das ganze Spiel.",
+    "Converting textures and models": "Texturen und Modelle umwandeln",
+    "Converting sounds and music": "Klänge und Musik umwandeln",
     # Serious Sam
     "The game data in {} is damaged.": "Die Spieldaten in {} sind beschädigt.",
     "This is Serious Sam: The Second Encounter. Only The First Encounter works.":
@@ -153,6 +197,7 @@ GERMAN = {
     "Unpacking the demo": "Demo auspacken",
     "the checksum is wrong": "die Prüfsumme stimmt nicht",
     "the connection broke off": "die Verbindung ist abgebrochen",
+    "the server sends whole files only": "der Server schickt nur ganze Dateien",
     "The demo could not be downloaded: {}": "Die Demo ließ sich nicht herunterladen: {}",
     "Please choose an output folder and at least one output.": "Bitte Zielordner und mindestens eine Ausgabe wählen.",
     # Serious Sam's demo
@@ -166,6 +211,18 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Cro-Mag Rally
+    "Cavemen race for up to four players": "Steinzeitrennen für bis zu vier Spieler",
+    "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+    "split screen for two to four players, tournament and battles.":
+        "Das vollständige Spiel von Pangea Software in seiner freien Neuauflage: neun Strecken, acht Arenen, "
+        "geteilter Bildschirm für zwei bis vier Spieler, Turnier und Kämpfe.",
+    "Folder of Cro-Mag Rally (with the folder Data)": "Ordner von Cro-Mag Rally (mit dem Ordner Data)",
+    "Downloading {}": "{} wird heruntergeladen",
+    "Downloading the game from {}": "Das Spiel wird von {} heruntergeladen",
+    "The game could not be downloaded: {}": "Das Spiel konnte nicht heruntergeladen werden: {}",
+    "The game data is damaged: {}": "Die Spieldaten sind beschädigt: {}",
+    "This is not the folder of {}: {}": "Das ist nicht der Ordner von {}: {}",
     # Wolfenstein: Enemy Territory
     "Unpacking the game": "Spiel auspacken",
     "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
@@ -174,6 +231,29 @@ GERMAN = {
         "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
+    # Racer
+    "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
+    "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
+    "opponents, against the clock, with two on one screen or with up to four consoles over the network. Other cars and tracks for Racer come along from your folder. "
+    "For non-commercial use only.":
+        "Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Fahr gegen "
+        "drei Gegner, gegen die Uhr, zu zweit an einem Bildschirm oder mit bis zu vier Konsolen übers Netzwerk. Andere Autos und Strecken für Racer kommen aus deinem "
+        "Ordner mit. Nur für nicht kommerzielle Zwecke.",
+    "Folder of Racer 0.5 (racer.ini)": "Ordner von Racer 0.5 (racer.ini)",
+    "There is no Racer 0.5 in this folder: racer.ini and data/tracks are missing.":
+        "In diesem Ordner ist kein Racer 0.5: racer.ini und data/tracks fehlen.",
+    "Converting cars and tracks": "Autos und Strecken umwandeln",
+    "Racer: {}": "Racer: {}",
+    # Speed Dreams
+    "Racing simulator with 14 tracks, for up to four players": "Rennsimulator mit 14 Strecken, für bis zu vier Spieler",
+    "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
+    "Races against up to seven opponents, practice, and one to four players on one screen.":
+        "Der freie Simulator mit seiner Originalphysik, seinen Fahrern und Strecken: neun Sportwagen, Rundkurse, Landstraßen und "
+        "Ovale. Rennen gegen bis zu sieben Gegner, Training und ein bis vier Spieler an einem Bildschirm.",
+    "Folder of the source archives of Speed Dreams 2.3.0": "Ordner mit den Quelltext-Archiven von Speed Dreams 2.3.0",
+    "There is no Speed Dreams 2.3.0 in this folder: data/tracks, data/cars or data/drivers is missing.":
+        "In diesem Ordner ist kein Speed Dreams 2.3.0: data/tracks, data/cars oder data/drivers fehlt.",
+    "Speed Dreams: {}": "Speed Dreams: {}",
     # Command & Conquer: Renegade
     "Only the free demo of Renegade for several players works, not another version.":
         "Es geht nur die kostenlose Mehrspieler-Demo von Renegade, keine andere Version.",
@@ -248,6 +328,10 @@ GERMAN = {
     "{} textures failed, for example {}": "{} Texturen fehlerhaft, zum Beispiel {}",
     "This is not an address of a web page: {}": "Das ist keine Adresse einer Webseite: {}",
     # command line
+    "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars":
+        "erstellt in diesem Ordner eine Disc mit {}; lädt zwei Demos, wenn GAMEDATA kein Ordner mit Strecken und Autos ist",
+    "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder":
+        "eine Disc mit {} in diesem Ordner erstellen; lädt das freie Spiel, wenn SPIELDATEN nicht sein Ordner ist",
     "make a disc with {} in this folder, no game data needed": "eine Disc mit {} in diesem Ordner erstellen, ohne Spieldaten",
     "make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von {} in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA nicht ihr Ordner ist",

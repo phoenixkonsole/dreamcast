@@ -11,12 +11,16 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
-| [Redline Atlas](#redline-atlas) | none needed; tracks, cars, sounds and music of your own racing games if you like |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
+| [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
+| [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
+| [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
+| [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
+| [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
+| [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
    switch it at the top right, or on the command line with `--lang en` or `de`.
@@ -177,25 +181,108 @@ python tools/gdicreator/gdicreator.py --mohaa OUTPUT --gdi
 
 After changes to the engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+The two maps of the free demo for several players, Malta and Druckkammern, with **split screen for two players**
+at one console: every one for himself, in teams, or in Tug of War on Druckkammern. There are no bots and there is no
+network game. The demo lies on the CD of a magazine in the
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); the creator downloads only its
+installer (149 MB), checks its SHA-256 and shows the terms in the demo before. Nothing in the installer is run. Converting
+takes about a minute.
+
+Tested in Flycast only, not on a real console: about 30 pictures per second, with a few late ones on
+Druckkammern. The full version does not work. The images contain data by Electronic Arts and are only for yourself.
+Controls and state: [mohaa/README.md](../../mohaa/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead OUTPUT --gdi
+```
+
+### Jedi Outcast and Jedi Academy
+
+Two discs, each from the free demo for a single player: Star Wars Jedi Knight II: Jedi Outcast (70 MB, one level) and
+Star Wars Jedi Knight: Jedi Academy (196 MB, two levels). **New here: split screen for two players**, together or against each other.
+The creator downloads the demo from the Internet Archive, checks its SHA-256, shows the licence in it and goes on after you have
+accepted it. Nothing in the installer is run. Converting takes one to two minutes.
+
+The licence of the Jedi Outcast demo does not allow changing it or making works derived from it. Read it before you accept it, and
+keep the images to yourself: they contain data by LucasArts and Raven Software.
+
+Tested in Flycast only, not on a real console. Mostly about 30 frames per second: alone 46 in Jedi Outcast and 28 to 38 in Jedi Academy (23 where there is much to see), with two players 23 to 29, but only 17 to 18 outside on Tatooine. Save in the pause menu: three places on a memory card in port A1, for which a card has room for three saves of Jedi Academy (about 52 blocks each) or two of Jedi Outcast (about 88).
+The full versions do not work. Controls and state: [jediknight/README.md](../../jediknight/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --jk2 OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --ja OUTPUT --gdi
+```
+
+After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
+
+### Cro-Mag Rally
+
+The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
+split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
+licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
+It runs at an even 60 frames per second there; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race. More: [cromag/README.md](../../cromag/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
+```
+
+After changes: `make -C cromag creator`.
+
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
-traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
-them, and their tracks, horizons, cars, sounds and music come along. The creator does not download these. Keep such discs to
-yourself. The import was tested with files of a demo of the third game, music and the other games only with test files of our
-own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
+traffic and police. The creator adds two tracks, the Corvette, a police car, dials, sounds, speech and a song from the free PC demos of
+Need for Speed III and Need for Speed II SE. It downloads them from the Internet Archive (24 MB, [III](https://archive.org/details/need-for-speed-demo-coll-windows),
+[II SE](https://archive.org/details/NFS2SEA)), checks their SHA-256, shows the note of the maker in them and goes on after you have accepted it. Nothing in them is run.
+"Only what belongs to the game" (`--without-demos`) leaves them out.
+
+Or give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, and their tracks, horizons, cars, sounds, music,
+speech, pictures and films come along (films need FFmpeg on your computer). Keep all such discs to yourself. The import was tested with these
+two demos; films, moving objects and High Stakes only with test files of our own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi --without-demos
 python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 ```
 
 After changes: `make -C redline creator`.
 
+### Sodium Nights
+
+A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
+with parts and tuning, and two players on one screen. If you have the PC demo of Need for Speed Underground, give the creator its folder:
+unpacked, the `.exe` as it was distributed, a .zip or the parts `.001`, `.002` … Then its city, cars, parts, vinyls, rims, traffic, sounds
+and song come along; that takes one to two minutes. The creator downloads nothing for this game, and nothing in the demo is run. Keep such a
+disc to yourself. The import was tested with one demo, the disc in Flycast only. More: [sodium/README.md](../../sodium/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER_WITH_THE_DEMO --sodium OUTPUT --gdi
+```
+
+After changes: `make -C sodium creator`.
+
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 with 36 tracks and 13 cars, for one to four players on one screen and up to eight cars
+in all. It needs no data and is finished in a second. Only tracks and cars under the Free Art License are included; the list
+of their authors is on the disc ([CREDITS.md](../../torcs/CREDITS.md)). Tested in Flycast only.
+More: [torcs/README.md](../../torcs/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs OUTPUT --gdi
+```
+
+After changes: `make -C torcs creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
-SPALTZEIT is in German; it uses free models of others, the list of their authors is on the disc
+SPALTZEIT is in English and German; it uses free models of others, the list of their authors is on the disc
 ([CREDITS.md](../../spaltzeit/CREDITS.md)). Both were tested in Flycast only. More: [dullsville/README.md](../../dullsville/README.md),
 [spaltzeit/README.md](../../spaltzeit/README.md) (German).
 
@@ -205,6 +292,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit OUTPUT --gdi
 ```
 
 After changes: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
+### Stunt Rally
+
+The free rally game by CryHam and others: 18 tracks, 13 vehicles, five cups, with the driving physics of the original. Nothing to
+convert, finished in seconds. All authors are in `CREDITS.TXT` on the disc. Tested in Flycast only.
+More: [stuntrally/README.md](../../stuntrally/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally OUTPUT --gdi
+```
+
+After changes: `make -C stuntrally creator`.
 
 ### Command & Conquer: Renegade
 
@@ -222,6 +321,35 @@ python tools/gdicreator/gdicreator.py --renegade OUTPUT --gdi
 ```
 
 After changes to the program: `make -C renegade creator`.
+
+### Racer
+
+The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
+[racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
+all cars in `data/cars` and tracks in `data/tracks` come along, many for later versions of Racer too; very large tracks are left out.
+It has a split screen for two, replays and a network game for up to four consoles. Tested in Flycast, not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+[racer/README.md](../../racer/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer OUTPUT --gdi
+```
+
+After changes to the program: `make -C racer creator`.
+
+### Speed Dreams
+
+The free racing simulator with its original physics, opponents and tracks: nine sports cars, 14 tracks, up to seven
+opponents, and one to four players on one screen. The creator shows the licence, downloads two source archives (950 MB) from
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 4 GB of
+space while it works; converting takes about a minute. With the first archive alone (`…-src-base-…`), unpacked in your own folder,
+there is one track. Tested in Flycast only, not on a real console. Controls and state:
+[speeddreams/README.md](../../speeddreams/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams OUTPUT --gdi
+```
+
+After changes to the program: `make -C speeddreams creator`.
 
 ### Web browser
 
@@ -290,12 +418,16 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
-| [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken, Autos, Klänge und Musik deiner Rennspiele |
-| [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
+| [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
+| [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
+| [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
+| [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
+| [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
+| [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
    sich oben rechts umschalten, in der Kommandozeile mit `--lang de` oder `en`.
@@ -460,21 +592,108 @@ python tools/gdicreator/gdicreator.py --mohaa ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C mohaa creator`.
 
+### Medal of Honor: Spearhead
+
+Die beiden Karten der kostenlosen Mehrspieler-Demo, Malta und Druckkammern, mit **geteiltem Bildschirm für zwei
+Spieler** an einer Konsole: jeder gegen jeden, in Teams oder als Tauziehen auf Druckkammern. Es gibt keine Bots und kein
+Netzwerkspiel. Die Demo liegt auf der CD einer Zeitschrift im
+[Internet Archive](https://archive.org/details/PC_Gamer_Issue_118_January_2003_Disc_1); der Creator lädt nur ihren
+Installer (149 MB), prüft seine SHA-256 und zeigt vorher die Bedingungen aus der Demo. Aus dem Installer wird nichts
+ausgeführt. Das Umwandeln dauert etwa eine Minute.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole: etwa 30 Bilder pro Sekunde, vereinzelt langsamer auf
+Druckkammern. Die Vollversion geht nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst.
+Steuerung und Stand: [mohaa/README.md](../../mohaa/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --spearhead ZIEL --gdi
+```
+
+### Jedi Outcast und Jedi Academy
+
+Zwei Discs, jede aus der kostenlosen Demo für einen Spieler: Star Wars Jedi Knight II: Jedi Outcast (70 MB, ein Level) und
+Star Wars Jedi Knight: Jedi Academy (196 MB, zwei Level). **Neu dabei: geteilter Bildschirm für zwei Spieler**, zusammen oder gegeneinander.
+Der Creator lädt die Demo aus dem Internet Archive, prüft ihre SHA-256, zeigt die Lizenz darin und macht weiter, wenn du sie
+angenommen hast. Vom Installationsprogramm wird nichts ausgeführt. Das Umwandeln dauert ein bis zwei Minuten.
+
+Die Lizenz der Demo von Jedi Outcast erlaubt nicht, sie zu verändern oder abgeleitete Werke zu erstellen. Lies sie, bevor du sie
+annimmst, und behalte die Images für dich: Sie enthalten Daten von LucasArts und Raven Software.
+
+Nur in Flycast getestet, nicht auf einer echten Konsole. Meist etwa 30 Bilder pro Sekunde: allein 46 in Jedi Outcast und 28 bis 38 in Jedi Academy (23, wo viel zu sehen ist), zu zweit 23 bis 29, im Freien auf Tatooine aber nur 17 bis 18. Speichern geht im Pausemenü: drei Plätze auf einer Memory Card in Anschluss A1; auf eine leere passen drei Spielstände von Jedi Academy (je etwa 52 Blöcke) oder zwei von Jedi Outcast (je etwa 88).
+Die Vollversionen laufen nicht. Tasten und Stand: [jediknight/README.md](../../jediknight/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --jk2 ZIEL --gdi
+python tools/gdicreator/gdicreator.py --ja ZIEL --gdi
+```
+
+Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`).
+
+### Cro-Mag Rally
+
+Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
+und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
+angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
+verkaufen. Nur in Flycast getestet, dort sind es gleichmäßige 60 Bilder pro Sekunde, zu viert auf etwa der Hälfte der 17 Strecken und
+Arenen zeitweise oder ganz gleichmäßige 30. Mehr:
+[cromag/README.md](../../cromag/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag ZIEL --gdi
+```
+
+Nach Änderungen: `make -C cromag creator`.
+
 ### Redline Atlas
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
-und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
-einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge und Musik dazu. Der Creator lädt sie nicht herunter.
-Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik und die anderen Teile
-nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
+und Polizei. Aus den kostenlosen PC-Demos von Need for Speed III und Need for Speed II SE nimmt der Creator zwei Strecken, die Corvette, einen
+Polizeiwagen, Instrumente, Klänge, Sprache und ein Musikstück dazu. Er lädt sie aus dem Internet Archive (24 MB,
+[III](https://archive.org/details/need-for-speed-demo-coll-windows), [II SE](https://archive.org/details/NFS2SEA)), prüft ihre SHA-256, zeigt den Hinweis des Herstellers darin
+und macht weiter, sobald du ihn angenommen hast. Ausgeführt wird daraus nichts. „Nur was zum Spiel gehört“ (`--without-demos`) lässt sie weg.
+
+Oder gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC, dann kommen deren Strecken,
+Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Behalte alle solchen Discs für dich.
+Der Import ist mit diesen beiden Demos getestet, Filme, bewegte Objekte und Brennender Asphalt nur mit eigenen Testdateien; die Disc nur in
+Flycast. Mehr:
 [redline/README.md](../../redline/README.md).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline ZIEL --gdi
+python tools/gdicreator/gdicreator.py --redline ZIEL --gdi --without-demos
 python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C redline creator`.
+
+### Sodium Nights
+
+Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht mit Rundkurs und Drag-Strecke, drei Autos, zwölf Nächte Karriere, eine Garage
+mit Teilen und Tuning, dazu zwei Spieler auf einem Bildschirm. Hast du die PC-Demo von Need for Speed Underground, gib dem Creator ihren Ordner:
+entpackt, die `.exe`, wie sie verteilt wurde, eine ZIP oder die Teile `.001`, `.002` … Dann kommen Stadt, Autos, Anbauteile, Folien, Felgen,
+Verkehr, Klänge und Musik daraus mit; das dauert ein bis zwei Minuten. Der Creator lädt für dieses Spiel nichts herunter, und aus der Demo wird
+nichts gestartet. Behalte so eine Disc für dich. Der Import ist mit einer Demo getestet, die Disc nur in Flycast. Mehr:
+[sodium/README.md](../../sodium/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER_MIT_DEMO --sodium ZIEL --gdi
+```
+
+Nach Änderungen: `make -C sodium creator`.
+
+### TORCS
+
+The Open Racing Car Simulator 1.3.7 mit 36 Strecken und 13 Autos, für einen bis vier Spieler auf einem Bildschirm und
+höchstens acht Autos. Es braucht keine Daten und ist in einer Sekunde fertig. Enthalten sind nur Strecken und Autos unter der
+Free Art License; die Liste der Urheber liegt auf der Disc ([CREDITS.md](../../torcs/CREDITS.md)). Nur in Flycast getestet.
+Mehr: [torcs/README.md](../../torcs/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --torcs ZIEL --gdi
+```
+
+Nach Änderungen: `make -C torcs creator`.
 
 ### Dullsville Drift und SPALTZEIT
 
@@ -489,6 +708,18 @@ python tools/gdicreator/gdicreator.py --spaltzeit ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C dullsville creator`, `make -C spaltzeit creator`.
+
+### Stunt Rally
+
+Das freie Rallyespiel von CryHam und anderen: 18 Strecken, 13 Fahrzeuge, fünf Pokale, mit der Fahrphysik des Originals. Nichts
+umzuwandeln, in Sekunden fertig. Alle Urheber stehen in `CREDITS.TXT` auf der Disc. Nur in Flycast getestet.
+Mehr: [stuntrally/README.md](../../stuntrally/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --stuntrally ZIEL --gdi
+```
+
+Nach Änderungen: `make -C stuntrally creator`.
 
 ### Command & Conquer: Renegade
 
@@ -505,6 +736,36 @@ python tools/gdicreator/gdicreator.py --renegade ZIEL --gdi
 ```
 
 Nach Änderungen am Programm: `make -C renegade creator`.
+
+### Racer
+
+Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
+Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
+Autos in `data/cars` und Strecken in `data/tracks` mit, auch viele für neuere Versionen von Racer; sehr große Strecken bleiben weg.
+Es gibt einen geteilten Bildschirm für zwei, Wiederholungen und ein Netzwerkspiel für bis zu vier Konsolen. In Flycast getestet,
+nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
+Steuerung und Stand: [racer/README.md](../../racer/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --racer ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C racer creator`.
+
+### Speed Dreams
+
+Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 14 Strecken, bis zu sieben
+Gegner und ein bis vier Spieler an einem Bildschirm. Der Creator zeigt die Lizenz, lädt danach zwei Quelltext-Archive (950 MB) von
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 4 GB Platz, das
+Umwandeln dauert etwa eine Minute. Mit dem ersten Archiv allein (`…-src-base-…`), ausgepackt in deinem eigenen Ordner, gibt es
+eine Strecke. Getestet nur in Flycast, nicht auf einer echten Konsole. Steuerung und Stand:
+[speeddreams/README.md](../../speeddreams/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --speeddreams ZIEL --gdi
+```
+
+Nach Änderungen am Programm: `make -C speeddreams creator`.
 
 ### Webbrowser
 

@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "dc_rates.h"
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"
@@ -1454,14 +1455,15 @@ void idPlayer::Spawn( void ) {
 
 	skin = renderEntity.customSkin;
 
-	// only the local player needs guis
-	if ( !gameLocal.isMultiplayer || entityNumber == gameLocal.localClientNum ) {
+	// only the local player needs guis, on the Dreamcast that can be two
+	const bool own = !gameLocal.isMultiplayer && entityNumber > 0;
+	if ( entityNumber == gameLocal.localClientNum || own ) {
 
 		// load HUD
 		if ( gameLocal.isMultiplayer ) {
 			hud = uiManager->FindGui( "guis/mphud.gui", true, false, true );
 		} else if ( spawnArgs.GetString( "hud", "", temp ) ) {
-			hud = uiManager->FindGui( temp, true, false, true );
+			hud = uiManager->FindGui( temp, true, own, !own );
 		}
 		if ( hud ) {
 			hud->Activate( true, gameLocal.time );
@@ -1469,7 +1471,7 @@ void idPlayer::Spawn( void ) {
 
 		// load cursor
 		if ( spawnArgs.GetString( "cursor", "", temp ) ) {
-			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer, gameLocal.isMultiplayer );
+			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer || own, gameLocal.isMultiplayer );
 		}
 		if ( cursor ) {
 			// DG: make it scale to 4:3 so crosshair looks properly round
@@ -1659,7 +1661,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	inventory.Save( savefile );
 	weapon.Save( savefile );
 
-	savefile->WriteUserInterface( hud, false );
+	savefile->WriteUserInterface( entityNumber > 0 ? NULL : hud, false );		// room on the memory card, see Restore
 	savefile->WriteUserInterface( objectiveSystem, false );
 	savefile->WriteBool( objectiveSystemOpen );
 #ifdef ID_DREAMCAST_PORT
@@ -1807,7 +1809,7 @@ void idPlayer::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( talkCursor );
 	savefile->WriteInt( focusTime );
 	savefile->WriteObject( focusVehicle );
-	savefile->WriteUserInterface( cursor, false );
+	savefile->WriteUserInterface( entityNumber > 0 ? NULL : cursor, false );
 
 	savefile->WriteInt( oldMouseX );
 	savefile->WriteInt( oldMouseY );
@@ -2052,6 +2054,13 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( focusTime );
 	savefile->ReadObject( reinterpret_cast<idClass *&>( focusVehicle ) );
 	savefile->ReadUserInterface( cursor );
+	if ( entityNumber > 0 ) {		// the second player starts with new ones, UpdateHudStats fills them
+		hud = uiManager->FindGui( spawnArgs.GetString( "hud" ), true, true );
+		hud->Activate( true, gameLocal.time );
+		UpdateHudWeapon( false );
+		cursor = uiManager->FindGui( spawnArgs.GetString( "cursor" ), true, true );
+		cursor->Activate( true, gameLocal.time );
+	}
 
 	// DG: make it scale to 4:3 so crosshair looks properly round
 	//     yes, like so many scaling-related things this is a bit hacky
@@ -2208,7 +2217,84 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	idAngles	spawn_angles;
 
 	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+	if ( !gameLocal.isMultiplayer && entityNumber > 0 ) {
+		spawn_origin = PlaceBeside( static_cast<idPlayer *>( gameLocal.entities[ 0 ] ), spawn_angles.yaw );
+	}
 	SpawnToPoint( spawn_origin, spawn_angles );
+}
+
+/*
+===========
+idPlayer::PlaceBeside
+
+Two players: a free place next to the other one that can be reached from there
+and has a floor. If there is none both share the place until one leaves.
+============
+*/
+idVec3 idPlayer::PlaceBeside( const idPlayer *other, float yaw ) {
+	// to the right, to the left, behind; in front at last
+	static const float turn[] = { -90.0f, 90.0f, -135.0f, 135.0f, 180.0f, -45.0f, 45.0f, 0.0f };
+	const idVec3 origin = other->physicsObj.GetOrigin();
+	const idVec3 from = origin + idVec3( 0.0f, 0.0f, 20.0f );
+	const idClipModel *shape = other->physicsObj.GetClipModel();
+	idVec3 place = origin;
+	bool found = false;
+	physicsObj.DisableClip();		// this player is not in the way
+	for ( int ring = 0; ring < 3 && !found; ring++ ) {
+		for ( int i = 0; i < 8 && !found; i++ ) {
+			trace_t tr;
+			const idVec3 to = from + idAngles( 0.0f, yaw + turn[i], 0.0f ).ToForward() * ( 40.0f + ring * 16.0f );
+			gameLocal.clip.Translation( tr, from, to, shape, mat3_identity, MASK_PLAYERSOLID, other );
+			if ( tr.fraction < 1.0f ) {
+				continue;
+			}
+			gameLocal.clip.Translation( tr, to, to - idVec3( 0.0f, 0.0f, 60.0f ), shape, mat3_identity, MASK_PLAYERSOLID, other );
+			if ( tr.fraction < 1.0f ) {
+				place = tr.endpos;
+				found = true;
+			}
+		}
+	}
+	physicsObj.EnableClip();
+	return place;
+}
+
+idPlayer *idPlayer::Partner( void ) const {
+	return gameLocal.Coop() ? static_cast<idPlayer *>( gameLocal.entities[ entityNumber ^ 1 ] ) : NULL;
+}
+
+// a dead player is back next to the other one, with everything collected
+void idPlayer::Revive( const idPlayer *beside ) {
+	health = 100;
+	SavePersistantInfo();
+	SpawnToPoint( PlaceBeside( beside, beside->viewAngles.yaw ), idAngles( 0.0f, beside->viewAngles.yaw, 0.0f ) );
+	if ( hud ) {
+		hud->SetStateBool( "dc_dead", false );
+		hud->StateChanged( gameLocal.time );
+	}
+}
+
+// instead of Think while the partner reads the PDA: what the controller does
+// meanwhile must neither turn the view nor come in afterwards
+void idPlayer::Wait( void ) {
+	usercmd = gameLocal.usercmds[ entityNumber ];
+	oldButtons = usercmd.buttons;
+	oldFlags = usercmd.flags;
+	UpdateDeltaViewAngles( viewAngles );
+}
+
+void idPlayer::FadeView( const idVec4 &color, int time ) {
+	playerView.Fade( color, time );
+	if ( idPlayer *partner = Partner() ) {
+		partner->playerView.Fade( color, time );
+	}
+}
+
+void idPlayer::JoinPartner( const idPlayer *beside ) {
+	const idAngles angles( 0.0f, beside->viewAngles.yaw, 0.0f );
+	Teleport( PlaceBeside( beside, angles.yaw ), angles, NULL );
+	gameLocal.DPrintf( "[DC] player %d to player %d: %s, yaw %g, beside %s\n", entityNumber + 1, beside->entityNumber + 1,
+		physicsObj.GetOrigin().ToString( 0 ), angles.yaw, beside->physicsObj.GetOrigin().ToString( 0 ) );
 }
 
 /*
@@ -2291,7 +2377,7 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
 	}
 
 	// kill anything at the new position
-	if ( !spectating ) {
+	if ( !spectating && ( gameLocal.isMultiplayer || entityNumber == 0 ) ) {
 		physicsObj.SetClipMask( MASK_PLAYERSOLID ); // the clip mask is usually maintained in Move(), but KillBox requires it
 		gameLocal.KillBox( this );
 	}
@@ -2332,7 +2418,7 @@ void idPlayer::SavePersistantInfo( void ) {
 
 	playerInfo.Clear();
 	inventory.GetPersistantData( playerInfo );
-	playerInfo.SetInt( "health", health );
+	playerInfo.SetInt( "health", gameLocal.Coop() && health <= 0 ? 50 : health );		// died while the other one left the map
 	playerInfo.SetInt( "current_weapon", currentWeapon );
 }
 
@@ -2658,6 +2744,7 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 	if ( keep && dc_hud( gameLocal.realClientTime, false ) ) {
 		return;
 	}
+	dc_hudPart = 1;
 #endif
 
 	UpdateHudStats( _hud );
@@ -2675,11 +2762,15 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 
 	// weapon targeting crosshair
 	if ( !GuiActive() ) {
+#ifdef ID_DREAMCAST_PORT
+		dc_hudPart = 2;
+#endif
 		if ( cursor && weapon.GetEntity()->ShowCrosshair() ) {
 			cursor->Redraw( gameLocal.realClientTime );
 		}
 	}
 #ifdef ID_DREAMCAST_PORT
+	dc_hudPart = 0;
 	if ( keep ) {
 		dc_hud( gameLocal.realClientTime, true );
 	}
@@ -3297,6 +3388,20 @@ void idPlayer::UpdateObjectiveInfo( void ) {
 
 /*
 ===============
+idPlayer::CopyObjective
+
+The map tells player 1 what to do, on a split screen both have to see it.
+===============
+*/
+void idPlayer::CopyObjective( const idPlayer *from ) {
+	static const char *const keys[] = { "screenshot", "objective", "objectivetext", "objectivetitle" };
+	for ( int i = 0; hud && from->hud && i < 4; i++ ) {
+		hud->SetStateString( keys[i], from->hud->State().GetString( keys[i] ) );
+	}
+}
+
+/*
+===============
 idPlayer::GiveObjective
 ===============
 */
@@ -3306,6 +3411,10 @@ void idPlayer::GiveObjective( const char *title, const char *text, const char *s
 	info.text = text;
 	info.screenshot = screenshot;
 	inventory.objectiveNames.Append( info );
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->CopyObjective( this );
+		Partner()->GiveObjective( title, text, screenshot );
+	}
 	ShowObjective( "newObjective" );
 	if ( hud ) {
 		hud->HandleNamedEvent( "newObjective" );
@@ -3324,6 +3433,10 @@ void idPlayer::CompleteObjective( const char *title ) {
 			inventory.objectiveNames.RemoveIndex( i );
 			break;
 		}
+	}
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->CopyObjective( this );
+		Partner()->CompleteObjective( title );
 	}
 	ShowObjective( "newObjectiveComplete" );
 
@@ -3362,7 +3475,11 @@ idPlayer::GiveSecurity
 ===============
 */
 void idPlayer::GiveSecurity( const char *security ) {
-	GetPDA()->SetSecurity( security );
+	GetPDA()->SetSecurity( security );		// both players have the same one
+	if ( entityNumber == 0 && Partner() && Partner()->hud ) {
+		Partner()->hud->SetStateString( "pda_security", "1" );
+		Partner()->hud->HandleNamedEvent( "securityPickup" );
+	}
 	if ( hud ) {
 		hud->SetStateString( "pda_security", "1" );
 		hud->HandleNamedEvent( "securityPickup" );
@@ -3382,6 +3499,12 @@ void idPlayer::GiveEmail( const char *emailName ) {
 
 	inventory.emails.AddUnique( emailName );
 	GetPDA()->AddEmail( emailName );
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->inventory.emails.AddUnique( emailName );
+		if ( Partner()->hud ) {
+			Partner()->hud->HandleNamedEvent( "emailPickup" );
+		}
+	}
 
 	if ( hud ) {
 		hud->HandleNamedEvent( "emailPickup" );
@@ -3952,9 +4075,11 @@ void idPlayer::Weapon_Combat( void ) {
 	// update our ammo clip in our inventory
 	if ( ( currentWeapon >= 0 ) && ( currentWeapon < MAX_WEAPONS ) ) {
 		inventory.clip[ currentWeapon ] = weapon.GetEntity()->AmmoInClip();
+#ifndef ID_DREAMCAST_PORT		// DrawHUD does it when it needs it, this took a quarter of the player
 		if ( hud && ( currentWeapon == idealWeapon ) ) {
 			UpdateHudAmmo( hud );
 		}
+#endif
 	}
 }
 
@@ -4979,6 +5104,11 @@ void idPlayer::UpdateViewAngles( void ) {
 
 	// save in the log for analyzing weapon angle offsets
 	loggedViewAngles[ gameLocal.framenum & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+#ifdef ID_DREAMCAST_PORT
+	for ( int i = dcRates::ticsPerStep() - 1; i > 0; i-- ) {		// those this step skipped
+		loggedViewAngles[ ( gameLocal.framenum - i ) & (NUM_LOGGED_VIEW_ANGLES-1) ] = viewAngles;
+	}
+#endif
 }
 
 /*
@@ -5412,8 +5542,12 @@ idPlayer::TogglePDA
 */
 void idPlayer::TogglePDA( void ) {
 #ifdef ID_DREAMCAST_PORT
+	if ( !hud || ( Partner() && Partner()->objectiveSystemOpen ) ) {
+		return;		// it takes the whole screen, see DC_PdaPlayer
+	}
 	if ( objectiveSystem == NULL && !gameLocal.isMultiplayer && inventory.pdas.Num() > 0 && !objectiveSystemOpen ) {
 		objectiveSystem = uiManager->FindGui( "guis/pda.gui", true, false, true );
+		inventory.pdaOpened = false;		// UpdatePDAInfo has to set up its first page again
 	}
 #endif
 	if ( objectiveSystem == NULL ) {
@@ -5656,6 +5790,12 @@ void idPlayer::PerformImpulse( int impulse ) {
 		case IMPULSE_19: {
 			// when we're not in single player, IMPULSE_19 is used for showScores
 			// otherwise it opens the pda
+#ifdef ID_DREAMCAST_PORT
+			if ( gameLocal.Coop() && inventory.pdas.Num() == 0 && !objectiveSystemOpen ) {
+				ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_noPDA" ), true );
+				break;
+			}
+#endif
 			if ( !gameLocal.isMultiplayer ) {
 				if ( objectiveSystemOpen ) {
 					TogglePDA();
@@ -5700,6 +5840,12 @@ bool idPlayer::HandleESC( void ) {
 	if ( gameLocal.inCinematic ) {
 		return SkipCinematic();
 	}
+#ifdef ID_DREAMCAST_PORT
+	if ( Partner() && Partner()->objectiveSystemOpen ) {
+		Partner()->TogglePDA();
+		return true;
+	}
+#endif
 
 	if ( objectiveSystemOpen ) {
 		TogglePDA();
@@ -5730,6 +5876,13 @@ void idPlayer::EvaluateControls( void ) {
 	}
 
 	// in MP, idMultiplayerGame decides spawns
+	if ( forceRespawn && gameLocal.Coop() ) {
+		const idPlayer *other = Partner();
+		if ( other && other->health > 0 ) {
+			Revive( other );
+			return;
+		}
+	}
 	if ( forceRespawn && !gameLocal.isMultiplayer && !g_testDeath.GetBool() ) {
 		// in single player, we let the session handle restarting the level or loading a game
 		gameLocal.sessionCommand = "died";
@@ -6046,8 +6199,10 @@ void idPlayer::Move( void ) {
 		// Only the collision of one map segment is loaded. Until the next one
 		// is there (Segments_dc.cpp) stop at the edge instead of falling out
 		// of the world; not in a real shaft and not after a teleport.
-		static idVec3 lastGood;
-		static int lastGoodTime = -1000;
+		static idVec3 lastGoodOf[2];
+		static int lastGoodTimeOf[2] = { -1000, -1000 };
+		idVec3 &lastGood = lastGoodOf[entityNumber & 1];
+		int &lastGoodTime = lastGoodTimeOf[entityNumber & 1];
 		trace_t down;
 		const idVec3 org = physicsObj.GetOrigin();
 		down.fraction = 0.0f;
@@ -6067,6 +6222,9 @@ void idPlayer::Move( void ) {
 #endif
 
 	// update our last valid AAS location for the AI
+#ifdef ID_DREAMCAST_PORT
+	if ( dc_stepsLeft == 0 )		// once per picture is enough for them
+#endif
 	SetAASLocation();
 
 	if ( spectating ) {
@@ -6281,10 +6439,37 @@ idPlayer::Think
 Called every tic for each player
 ==============
 */
+#ifdef ID_DREAMCAST_PORT
+static int joinWanted = -1;
+
+// from the pause menu: the way to the partner, after a missed lift for example
+void DC_JoinPartner( int player ) {
+	joinWanted = player;
+}
+#endif
+
 void idPlayer::Think( void ) {
 	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
+
+#ifdef ID_DREAMCAST_PORT
+	// GetLocalPlayer() is the one who thinks
+	struct Local {
+		int before;
+		Local( int now ) : before( gameLocal.localClientNum ) { if ( gameLocal.Coop() ) gameLocal.localClientNum = now; }
+		~Local() { gameLocal.localClientNum = before; }
+	} local( entityNumber );
+#endif
+
+#ifdef ID_DREAMCAST_PORT
+	if ( joinWanted == entityNumber ) {
+		joinWanted = -1;
+		if ( Partner() && health > 0 && Partner()->health > 0 && !gameLocal.inCinematic ) {
+			JoinPartner( Partner() );
+		}
+	}
+#endif
 
 	// latch button actions
 	oldButtons = usercmd.buttons;
@@ -6301,6 +6486,22 @@ void idPlayer::Think( void ) {
 
 	// clear the ik before we do anything else so the skeleton doesn't get updated twice
 	walkIK.ClearJointMods();
+
+#ifdef ID_DREAMCAST_PORT
+	// The cameras and scripts know the first player only: after a cutscene the
+	// second one is where the first one is. For the parts of the map see
+	// idSegments::Switch.
+	if ( gameLocal.Coop() && entityNumber > 0 && !gameLocal.inCinematic ) {
+		const idPlayer *first = Partner();
+		if ( health > 0 && first->health > 0 && gameLocal.cinematicStopTime && gameLocal.time < gameLocal.cinematicStopTime + 1000
+				&& ( physicsObj.GetOrigin() - first->physicsObj.GetOrigin() ).LengthSqr() > Square( 300.0f ) ) {
+			JoinPartner( first );
+		}
+		// they walk and shoot through each other: no door is too narrow for
+		// two, see idClip::GetTraceClipModels for the owner
+		physicsObj.GetClipModel()->SetOwner( const_cast<idPlayer *>( first ) );
+	}
+#endif
 
 	// if this is the very first frame of the map, set the delta view angles
 	// based on the usercmd angles
@@ -6367,7 +6568,8 @@ void idPlayer::Think( void ) {
 	if ( !af.IsActive() ) {
 		AdjustBodyAngles();
 #ifdef ID_DREAMCAST_PORT
-		if ( pm_thirdPerson.GetBool() )		// nobody sees the own head
+		// nobody sees the own head, and nobody any between two pictures
+		if ( dc_stepsLeft == 0 && ( pm_thirdPerson.GetBool() || gameLocal.Coop() ) )
 #endif
 		CopyJointsFromBodyToHead();
 	}
@@ -6570,6 +6772,10 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 	float delay;
 
 	assert( !gameLocal.isClient );
+
+	if ( hud && Partner() ) {
+		hud->SetStateBool( "dc_dead", true );		// see Revive
+	}
 
 	// stop taking knockback once dead
 	fl.noknockback = true;
@@ -6822,6 +7028,10 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	}
 	if ( !attacker ) {
 		attacker = gameLocal.world;
+	}
+
+	if ( gameLocal.Coop() && attacker != this && attacker->IsType( idPlayer::Type ) ) {
+		return;		// they are on the same side
 	}
 
 	if ( attacker->IsType( idAI::Type ) ) {
@@ -8428,6 +8638,9 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	if ( entityNumber == 0 && Partner() ) {
+		Partner()->ShowTip( title, tip, autoHide );
+	}
 	if ( tipUp ) {
 		return;
 	}
@@ -8446,6 +8659,9 @@ idPlayer::HideTip
 ===============
 */
 void idPlayer::HideTip( void ) {
+	if ( entityNumber == 0 && Partner() && Partner()->tipUp ) {
+		Partner()->HideTip();
+	}
 	hud->HandleNamedEvent( "tipWindowDown" );
 	tipUp = false;
 }
@@ -8475,6 +8691,9 @@ idPlayer::HideObjective
 ===============
 */
 void idPlayer::HideObjective( void ) {
+	if ( entityNumber == 0 && Partner() && Partner()->objectiveUp ) {
+		Partner()->HideObjective();
+	}
 	hud->HandleNamedEvent( "closeObjective" );
 	objectiveUp = false;
 }
@@ -8634,6 +8853,35 @@ What the local player sees, including cinematic cameras; NULL while no map
 runs. For dc/sys/dc_world.cpp.
 ===============
 */
+bool DC_CoopGame( void ) {
+	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop();
+}
+
+// Co-op: who reads the PDA, on the whole screen; -1: nobody. The world waits
+// meanwhile, as the other player sees nothing of it.
+int DC_PdaPlayer( void ) {
+	for ( int i = 0; gameLocal.Coop() && i < 2; i++ ) {
+		const idPlayer *p = static_cast<const idPlayer *>( gameLocal.entities[ i ] );
+		if ( p && p->objectiveSystemOpen ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+bool DC_TwoPlayers( void ) {
+	return gameLocal.GameState() == GAMESTATE_ACTIVE && gameLocal.Coop() && gameLocal.entities[ 1 ] && !gameLocal.GetCamera() && DC_PdaPlayer() < 0;
+}
+
+void DC_PlayerStatus( int num, int status[4] ) {
+	const idPlayer *p = static_cast<const idPlayer *>( gameLocal.entities[ num ] );
+	const idWeapon *w = p->weapon.GetEntity();
+	status[0] = Max( p->health, 0 );
+	status[1] = p->inventory.armor;
+	status[2] = w ? w->AmmoInClip() : -1;		// less than 0: the weapon needs none
+	status[3] = w ? w->AmmoAvailable() - Max( status[2], 0 ) : -1;
+}
+
 const renderView_t *DC_PlayerView( void ) {
 	if ( gameLocal.GameState() != GAMESTATE_ACTIVE ) {
 		return NULL;

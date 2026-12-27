@@ -9,7 +9,7 @@
 enum { U_ENGINE, U_TYRES, U_GEARS, NUP };
 typedef struct { uint32_t id; uint8_t up[NUP], skin; } Owned;           /* id: from the name, a disc may have other cars */
 typedef struct { uint32_t money; uint8_t medal[NEVENT]; Owned own[NOWN]; uint8_t nown, sel, event, pad; } Career;    /* medal: 3 gold, 2 silver, 1 bronze */
-typedef struct { char title[24]; int track, mode, laps, time, reverse, traffic, police, prize; float level; } Event;
+typedef struct { char title[24]; int track, mode, laps, time, reverse, traffic, police, prize, rain; float level; } Event;
 uint32_t text_id(const char *s, uint32_t start);
 Event career_event(int n, int ntrack);
 int  career_points(const Career *c);                    /* of all medals */

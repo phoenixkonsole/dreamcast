@@ -22,8 +22,8 @@ struct Music { const Stream *stream, *next; float gain, volume; int volumeSet; b
 struct Report { uint32_t end; int entity, channel; char name[64]; bool used; } reports[kReports];
 int count;
 uint32_t memory;
-Vec listener;
-float right[2];
+struct Listener { Vec at; float right[2]; } listeners[4];
+int listening = 1;
 
 const Sound *find(const char *file) {
     uint32_t hash = nameHash(file);
@@ -69,13 +69,17 @@ void stop(int voice) {
 float everything = 1;
 constexpr float kEffects = 0.6f;           // a fight is many sounds at once: louder than this, the chip cuts them off
 void mix(const SoundPlace &p, int &volume, int &pan, float loudest = kEffects) {
-    Vec d = p.at - listener;
+    // with several players the one who is closest hears it
+    const Listener *who = listeners;
+    Vec d = p.at - who->at;
+    for (int i = 1; i < listening; ++i) { Vec o = p.at - listeners[i].at; if (dot(o, o) < dot(d, d)) { d = o; who = &listeners[i]; } }
     float distance = sqrtf(dot(d, d)), nearest = p.nearest > 1 ? p.nearest : 1, farthest = p.farthest > nearest ? p.farthest : 8000;
     float gain = distance <= nearest ? 1 : distance >= farthest ? 0 : nearest / distance;
     if (distance > farthest * 0.75f && gain > 0) gain *= (farthest - distance) / (farthest * 0.25f);
     if (nearest >= 9999) { gain = 1; distance = 0; }                    // everywhere in the level
     volume = int(255 * fminf(1, gain * p.volume) * loudest * everything);
-    pan = distance > 8 ? 128 + int(110 * (d.x * right[0] + d.y * right[1]) / distance) : 128;
+    // left and right only mean something when all look at one picture
+    pan = distance > 8 && listening == 1 ? 128 + int(110 * (d.x * who->right[0] + d.y * who->right[1]) / distance) : 128;
 }
 
 void begin(const Sound *s, const SoundPlace &place, bool loop) {
@@ -235,11 +239,10 @@ void soundLoop(const char *file, const SoundPlace &place) {
     begin(s, place, true);
 }
 
-void soundTick(Vec ears, float yaw, Vec (*where)(int entity)) {
+void soundTick(const Ears *ears, int number, Vec (*where)(int entity)) {
     uint32_t time = now();
-    listener = ears;
-    right[0] = sinf(yaw * float(M_PI) / 180);
-    right[1] = -cosf(yaw * float(M_PI) / 180);
+    listening = number;
+    for (int i = 0; i < number; ++i) listeners[i] = {ears[i].at, {sinf(ears[i].yaw * float(M_PI) / 180), -cosf(ears[i].yaw * float(M_PI) / 180)}};
     for (int i = 0; i < kAll; ++i) {
         Voice &v = voices[i];
         if (!v.sound) continue;

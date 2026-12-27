@@ -207,6 +207,15 @@ typedef int					cmVertexIndex_t;
 
 #endif
 
+// what CM_S returns
+#ifdef CM_COMPACT
+typedef cm_scratch_t	cmVertexState_t;
+typedef cm_scratch_t	cmEdgeState_t;
+#else
+typedef cm_vertex_t		cmVertexState_t;
+typedef cm_edge_t		cmEdgeState_t;
+#endif
+
 typedef struct cm_polygonBlock_s {
 	int						bytesRemaining;
 	byte *					next;
@@ -510,7 +519,7 @@ private:			// CollisionMap_translate.cpp
 	void			TranslateTrmEdgeThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmEdge_t *trmEdge );
 	void			TranslateTrmVertexThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v, int bitNum );
 	void			TranslatePointThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *poly, cm_trmVertex_t *v );
-	void			TranslateVertexThroughTrmPolygon( cm_traceWork_t *tw, cm_trmPolygon_t *trmpoly, cm_polygon_t *poly, cm_vertex_t *v, idVec3 &endp, idPluecker &pl );
+	void			TranslateVertexThroughTrmPolygon( cm_traceWork_t *tw, cm_trmPolygon_t *trmpoly, cm_polygon_t *poly, cm_vertex_t *v, cmVertexState_t &state, idVec3 &endp, idPluecker &pl );
 	bool			TranslateTrmThroughPolygon( cm_traceWork_t *tw, cm_polygon_t *p );
 	void			SetupTranslationHeartPlanes( cm_traceWork_t *tw );
 	void			SetupTrm( cm_traceWork_t *tw, const idTraceModel *trm );

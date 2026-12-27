@@ -86,6 +86,7 @@ void qwin_blit8(QWin *w, int x, int y, const uint8_t *src, int pitch, const uint
 typedef struct { short x[4], y[4]; int tex; } QFlatQuad;        /* corners at the texels (0,0) (w,0) (w,h) (0,h); texture -1: black in every other pixel */
 #define QFLAT_KEY 0xF81F                                        /* what no quad covers */
 int  qflat_open(int w, int h);
+int  qflat_reserve(void);                         /* the main memory for it, before the program fills it */
 void qflat_close(void);
 int  qflat_texture(int id, const void *pix, int pitch, int w, int h, int keyed, unsigned key);      /* id 0..255 */
 void qflat_drop(int id);
@@ -119,6 +120,17 @@ int  qsnd_play_wav(const char *path);                        /* 1 when it plays 
 void qsnd_beep(int hz, int ms);
 void qsnd_master(int percent, int mute);
 int  qsnd_get_master(int *mute);
+/* General MIDI on the voices of the sound chip; messages as for midiOutShortMsg: status | data1 << 8 | data2 << 16 */
+int  qmidi_open(void);                                       /* 0 when there is no synthesizer */
+void qmidi_short(uint32_t msg);
+void qmidi_reset(void);
+void qmidi_volume(int v);                                    /* 0..256 */
+typedef struct QMidiSong QMidiSong;                          /* a Standard MIDI File */
+QMidiSong *qmidi_song_open(const char *path);
+void qmidi_song_play(QMidiSong *s, int on, int loop);
+void qmidi_song_seek(QMidiSong *s, uint32_t ms);
+int  qmidi_song_state(QMidiSong *s, uint32_t *ms, uint32_t *total_ms);     /* 1 while it plays */
+void qmidi_song_close(QMidiSong *s);
 
 /* ------------------------------------------------------------------ consoles and programs */
 typedef struct QConsole QConsole;

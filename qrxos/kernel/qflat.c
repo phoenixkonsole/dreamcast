@@ -30,6 +30,24 @@ static void shut(void)                          /* locked */
 }
 void qflat_proc_gone(QProc *p) { qrx_lock(); if (f.proc == p) shut(); qrx_unlock(); }
 void qflat_close(void) { qflat_proc_gone(proc_current()); }
+static int bufs(QProc *p)                       /* locked: what qflat needs of the main memory */
+{
+    if (f.proc && f.proc != p) return 0;
+    if (!f.t) f.t = calloc(MAXT, sizeof *f.t);
+    if (!f.tmp) f.tmp = memalign(32, 256 * 256 * 2);
+    f.proc = p;
+    return f.t && f.tmp;
+}
+/* For the start of a program that is going to fill the memory: later there may be no 128 KB in one piece */
+int qflat_reserve(void)
+{
+    int ok;
+    qrx_lock();
+    ok = bufs(proc_current());
+    if (!ok && f.proc == proc_current()) shut();
+    qrx_unlock();
+    return ok;
+}
 /* A picture of w x h. One program at a time; 0: no memory, or another program has it. */
 int qflat_open(int w, int h)
 {
@@ -37,12 +55,11 @@ int qflat_open(int w, int h)
     int ok = 0;
     if (w < 32 || h < 32 || w > 640 || h > 480 || (w & 31)) return 0;
     qrx_lock();
-    if (f.proc == p && (f.w != w || f.h != h)) shut();
-    if (!f.proc) {
+    if (f.proc == p && f.w && (f.w != w || f.h != h)) shut();
+    if (!f.proc || (f.proc == p && !f.w)) {
         pvr_poly_cxt_t c;
         int i;
-        f.proc = p; f.w = w; f.h = h;
-        f.t = calloc(MAXT, sizeof *f.t); f.tmp = memalign(32, 256 * 256 * 2); f.pic = sheet_alloc(w, h);
+        bufs(p); f.w = w; f.h = h; f.pic = sheet_alloc(w, h);
         f.net = pvr_mem_malloc(8 * 8 * 2);
         if (!f.t || !f.tmp || !f.pic || !f.net) shut();
         else {

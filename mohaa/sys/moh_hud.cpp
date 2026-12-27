@@ -6,6 +6,7 @@
 #include "../../engine/mohaa/code/fgame/bg_public.h"
 #include "moh_hud.h"
 #include "moh_draw.h"
+#include "moh_party.h"
 
 Options options = {false, false, 5, 10, 8};
 
@@ -198,21 +199,28 @@ void menu() {
 void hudInit(const Map &m) {
     static const char *const names[PICTURES] = {"compassback", "compassface", "compassneedle", "compassobjarrow", "compassobjball", "healthback", "healthmeter", "crosshair", "zoomoverlay", "white"};
     map = &m;
+    partyInit(m);
     for (int i = 0; i < PICTURES; ++i) pictures[i] = m.sprite(names[i]);
     rifle = m.sprite("clip_rifle"); pistol = m.sprite("clip_pistol"); shotgun = m.sprite("clip_shotgun"); bazooka = m.sprite("clip_bazooka");
     schreck = m.sprite("clip_panzerschreck"); frag = m.sprite("clip_fraggrenade"); stiel = m.sprite("clip_steilhandgranate");
 }
 
-void hudCommand(const char *text) {
+void hudCommand(int player, const char *text) {
+    auto message = [&](const char *t, bool special) { if (partyOn()) partyMessage(player, t, special); else ::message(t, special); };
     Cmd_TokenizeString(text);
     const char *what = Cmd_Argv(0);
     // the first character says how the message is shown
-    if (!strcmp(what, "print") || !strcmp(what, "printdeathmsg")) { const char *t = Cmd_Argv(1); if (*t) message(t, uint8_t(*t) < ' ' && *t != '\n'); }
+    if (!strcmp(what, "printdeathmsg") && strchr("sSpPwW", *Cmd_Argv(5))) {      // what, with what ("x": nothing), who, whom, kind
+        const bool other = tolower(*Cmd_Argv(5)) == 'p';
+        const char *with = *Cmd_Argv(2) == 'x' || !other ? "" : Cmd_Argv(2);
+        message(va("%s %s%s%s%s", Cmd_Argv(4), Cmd_Argv(1), other ? " " : "", other ? Cmd_Argv(3) : "", with), false);
+    } else if (!strcmp(what, "print") || !strcmp(what, "printdeathmsg")) { const char *t = Cmd_Argv(1); if (*t) message(t, uint8_t(*t) < ' ' && *t != '\n'); }
     else if (!strcmp(what, "cp")) message(Cmd_Argv(1), true);
     else if (!strcmp(what, "stats")) readStats();
 }
 
 void hudOver(bool won) {
+    if (partyOn()) { partyOver(); return; }
     if (over) return;
     over = won ? 2 : 1;
     overTime = svs.time;
@@ -242,7 +250,10 @@ bool hudMenu(unsigned pressed) {
     return shown;
 }
 
-void hudDraw() {
+void hudShared() { partyShared(); }
+
+void hudDraw(int view) {
+    if (partyOn()) { partyDraw(view); return; }
     const playerState_t *ps = SV_GameClientNum(0);
     const int *stat = ps->stats;
     bool alive = stat[STAT_HEALTH] > 0, camera = ps->pm_flags & PMF_CAMERA_VIEW;

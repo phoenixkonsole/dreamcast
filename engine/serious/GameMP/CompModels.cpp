@@ -109,6 +109,24 @@ static CModelObject *AddAttachment_t(CModelObject *pmoParent, INDEX iPosition,
   return &pamo->amo_moModelObject;
 }
 
+#ifdef SAM_PORT
+// the memory is needed for the game
+void ForgetCompModel(void)
+{
+  _moModel.SetData(NULL);
+  _moFloor.SetData(NULL);
+  CModelObject *apmo[] = { &_moModel, &_moFloor };
+  for (INDEX i=0; i<2; i++) {
+    apmo[i]->mo_toTexture.SetData(NULL);
+    apmo[i]->mo_toReflection.SetData(NULL);
+    apmo[i]->mo_toSpecular.SetData(NULL);
+    apmo[i]->mo_toBump.SetData(NULL);
+  }
+  _strLastModel = "";
+  _bModelOK = FALSE;
+}
+#endif
+
 extern void SetupCompModel_t(const CTString &strName)
 {
   CModelObject *pmo = &_moModel;
@@ -930,6 +948,10 @@ extern void SetupCompModel_t(const CTString &strName)
   }
 }
 
+#ifdef SAM_PORT
+extern void SamR_Window(bool on);
+#endif
+
 void RenderMessageModel(CDrawPort *pdp, const CTString &strModel)
 {
   // if new model
@@ -980,6 +1002,9 @@ void RenderMessageModel(CDrawPort *pdp, const CTString &strModel)
     CAnyProjection3D apr;
     apr = pr;
     BeginModelRenderingView(apr, pdp);
+#ifdef SAM_PORT
+    SamR_Window(true);
+#endif
     rm.rm_vLightDirection = _vLightDir;
     const FLOAT fDistance = 1.0f+ 10.f*(1.0f/(_fMsgAppearFade+0.01f) - 1.0f/(1.0f+0.01f));
 
@@ -1035,6 +1060,9 @@ void RenderMessageModel(CDrawPort *pdp, const CTString &strModel)
     }
 #endif
     EndModelRenderingView();
+#ifdef SAM_PORT
+    SamR_Window(false);
+#endif
   }
   Stereo_SetBuffer(STEREO_BOTH);
 }

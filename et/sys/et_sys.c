@@ -326,8 +326,10 @@ void RT_Memory( const char *what ) {
 	{
 		void RT_SoundLog( void );
 		int RT_HeapLeft( void );
+		void RT_DiscUse( void );
 		RT_SoundLog();
 		printf( "[RT] %i KB left outside of the hunk\n", RT_HeapLeft() / 1024 );
+		RT_DiscUse();
 	}
 #endif
 	fflush( stdout );

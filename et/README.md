@@ -45,6 +45,9 @@ Noch offen:
   | 3 und 4 | etwa 4 bis 8 |
 
   Direkt nach dem Laden ist es noch langsamer.
+- Eine Karte zu laden dauert mit den nachgeahmten Wartezeiten eines echten Laufwerks (`make DISC=1`: 150 ms je
+  Sprung, 1 MB je Sekunde) etwa 70 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
+  kurz, wenn eine Bewegung zum ersten Mal vorkommt.
 - Mit mehreren Spielern fallen entfernte Teile der Karte weg, und Modelle sind
   gröber; auch Äste und Nadeln der Bäume verschwinden dann.
 - Gras und Bodenpflanzen des Originals fehlen immer.
@@ -110,3 +113,7 @@ zeichnet, hat dafür vier Ansichten (`cgViews` in `engine/et/cgame/`).
 
 Startbefehle wie `+set et_players 4 +devmap goldrush` gehen auf dem PC und bei
 selbst gebauten Discs.
+
+Die Dateien liegen auf der Disc in der Reihenfolge, in der das Spiel sie liest (`tools/etdata/order.py`, aus
+Protokollen mit `+set fs_debug 1`), und werden ohne Umweg über das Verzeichnis des Archivs geöffnet: Jeder Sprung
+kostet ein echtes Laufwerk mehr Zeit als das Lesen.

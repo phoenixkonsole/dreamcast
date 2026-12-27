@@ -1,8 +1,14 @@
 #pragma once
 namespace dcRates {
 // Authoritative simulation remains at 60 Hz. Spread work across entity IDs.
+// A step can be several tics long (two players): then the frame number skips
+// some, and what was due in one of those is due now.
+inline unsigned &ticsPerStep() {
+    static unsigned tics=1;
+    return tics;
+}
 inline bool due(unsigned frame,unsigned divisor,unsigned id=0) {
-    return (frame+id)%divisor==0;
+    return (frame+id)%divisor<ticsPerStep();
 }
 inline unsigned aiPeriod(float distanceSquared) {
     return distanceSquared>1024.0f*1024.0f ? 12 : 4;

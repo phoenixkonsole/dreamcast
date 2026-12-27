@@ -1288,3 +1288,146 @@ Schritt, abwechselnd durch die Mitte und daneben.
 
 Danach kosten auf der Spielseite die Kollisionsabfragen der Bewegung am meisten
 (`TranslateTrm…`, zusammen rund 12 %).
+
+## Wechsel des Kartenteils: ein Blick in den Speicher statt vier
+
+Zwischen zwei Teilen sucht `DC_FreeUnusedMedia`, worauf noch jemand zeigt: Modelle,
+Definitionen, Materialien und Bilder, jedes Mal ein Lauf über den ganzen Heap. Jetzt
+sagen alle vier Suchen zuerst, was sie suchen, ein Lauf merkt sich die Stellen
+(bis 64k Einträge, 128 KB, danach wieder frei), und die Suchen lesen nur noch diese.
+`-DDC_SCANCHECK` vergleicht beide Wege. Abweichungen gab es nur bei
+einzelnen Objekten, und keine war ein echter Zeiger: Freiliste von `malloc`, die
+gemerkten Stellen selbst, der Stapel der Suche.
+
+`idStrPool` schob beim Löschen eines Textes alle folgenden nach und ging die ganze
+Hashtabelle durch. Jetzt rückt der letzte Text an die Stelle.
+
+`demo_mc_underground`, Teile 19 und 8, Mess-Build in Flycast:
+
+| | vorher | nachher |
+|---|---|---|
+| Unbenutztes freigeben | 1.000–1.070 ms | 360–400 ms |
+| Wechsel im Ganzen | 2.400–2.700 ms | 1.530–1.800 ms |
+
+Meldungen auf der seriellen Schnittstelle: KOS wartet auf jedes Zeichen, auch ohne
+Kabel. Bis zur ersten Karte sind es 30 KB, bei 115.200 Baud gerechnet 2,7 s, je Wechsel
+3 KB oder 0,3 s. Flycast bildet das Warten nicht ab. Geschrieben wird jetzt nur
+noch mit `SERIAL.TXT` auf der Disc, in Mess-Builds und nach einem Absturz.
+
+## Figuren: ein Matrixbefehl für Punkte mit einem Gelenk
+
+54 % der Punkte aller Figuren der Demo hängen an nur einem Gelenk, bei 87 % davon ist
+es dasselbe wie beim vorigen. `SkinPositions` lädt dessen Matrix nach XMTRX und
+rechnet den Punkt mit einem `ftrv` statt mit drei Zeilen. Die Winkel zu den Lichtern
+kommen in einem zweiten Lauf (`SkinAngles`), auch dort ein Befehl für alle vier.
+`SetupJoints` rechnet die Matrizen der Gelenke spaltenweise genauso.
+
+Verglichen mit der alten Rechnung im selben Programm: 1,1 Mio. Punkte, kein
+Unterschied. `demo_mc_underground`, zwei Zombies direkt vor dem Spieler, Mess-Build
+in Flycast, je 60 Bilder:
+
+| | vorher | nachher |
+|---|---|---|
+| Figuren zeichnen, pro Bild | 7,2–8,5 ms | 6,6–7,6 ms |
+| am Ende, beide Zombies nah | 8,1–8,2 ms | 6,9–7,1 ms |
+
+Die Kollisionsabfragen machen hier noch rund 6 % aus. Vorausladen der Gewichte
+(`pref`) ist eingebaut, der Nutzen zeigt sich erst auf echter Hardware: Flycast
+bildet den Cache nicht ab.
+
+## Koop: beide Bildhälften teilen sich die Figuren
+
+Beide Spieler sehen oft dieselben Figuren. Was die obere Hälfte an Punkten und
+Farben berechnet, übernimmt die untere: Vor der Division durch die Tiefe folgt der
+Platz auf dem einen Bild mit einer Matrix aus dem auf dem anderen, ein `ftrv` je Punkt
+(`ShareFigures`, `TakeShared`, 96 KB, nur zu zweit belegt). Dazu gehen Figuren früher
+auf die gröbere Fassung, und das Relief auf ihnen entfällt.
+
+Mess-Build in Flycast, je 60 Bilder, Zeit pro Bild:
+
+| | vorher | nachher |
+|---|---|---|
+| `demo_mc_underground`, zwei Zombies direkt davor | 41,5 ms | 31,8 ms |
+| `demo_mars_city2`, Halle | 36,7–37,6 ms | 32,7–35,4 ms |
+
+Verworfen: die Bodensuche der Schatten für die zweite Hälfte merken (0,1 ms) und eine
+noch gröbere Karte (kein Gewinn, andere Schattierung).
+
+Das Bild der oberen Hälfte (300 KB Videospeicher) bleibt in Zwischensequenzen belegt.
+Freigegeben fand es danach im Intro keinen zusammenhängenden Platz mehr.
+
+## Hangar am Ende des Intros
+
+Die teuerste Stelle der Demo: rund 23.000 Dreiecke je Ansicht. Mess-Build in Flycast,
+Zeit pro Bild nach einem ganzen Durchlauf des Intros:
+
+| | vorher | nachher |
+|---|---|---|
+| allein | 77 ms | 68 ms |
+| zu zweit | 241 ms | 112 ms |
+
+Der Wert 241 ms täuscht: Zu zweit war der Grafikspeicher voll, und KallistiOS meldete
+das bis zu 18-mal pro Bild über die serielle Schnittstelle. Normale Discs schalten sie
+ab. Der Fehler selbst war echt, Texturen und die Zahlen der Anzeige fehlten.
+
+- **Voller Grafikspeicher:** Die größten Texturen verlieren ihre feinste Stufe
+  (`ShrinkTextures`), bis wieder Platz ist. Bilder der Anzeige und der Monitore nicht.
+- **Nebel:** Eine Farbe je Bild mischt die PVR (`FOG_BLENDED`).
+- **Statische Modelle:** Beim Ablegen im Grafikspeicher entstehen Strips
+  (`StripMaker`). Modelle 25,5 → 21,8 ms zu zweit.
+- **Polygon-Header** bleiben von Bild zu Bild erhalten (`headers`), zu zweit 2,5 ms.
+- **Partikel:** Stufen, die ganz außerhalb des Bildes liegen, entfallen
+  (`StageCulled`), 6,7 → 4,0 ms. Die Ausdehnung aus der Engine taugt dafür nicht, sie
+  beruht auf einem einzigen Partikel. Ein Prüf-Build fand unter 13.181 aussortierten
+  Stufen keine mit sichtbarem Partikel.
+- **Anzeige zu zweit:** Eine Aufzeichnung gilt mindestens drei Bilder, 4,8 → 3,3 ms.
+
+Verworfen: die Dekoration der Karte zusammenfassen (`--statics`). Das bringt hier nur
+2 % und kostet 390 KB freien Grafikspeicher. Auch gröbere Modelle lohnen nicht, die
+Vorlagen haben kaum Dreiecke übrig.
+
+### Zweiter Durchgang: Spiellogik und ferne Kleinteile
+
+Zu zweit 112 → 104 ms, allein 68 → 67 ms. Rund 70 % der Spiellogik waren die beiden
+Spieler selbst, je knapp 2 ms pro Schritt, auch im Stehen:
+
+- **Munitionsanzeige:** Jeder Schritt setzte ihre Werte (0,5 ms), das Zeichnen der
+  Anzeige danach noch einmal. Jetzt nur noch dort.
+- **Fußstellung, Kopfgelenke und der Ort für die Gegner-KI** entstehen nur im letzten
+  Schritt vor dem Bild, wie bei den Gegnern schon länger.
+- **Bodenprüfung im Stehen:** einmal statt zweimal pro Bild.
+- **Ferne Kleinteile, nur zu zweit** (`r_dcSmall`, 0 schaltet es ab): Gegenstände unter
+  10 Pixel Radius und Stücke der Karte unter 4,5 entfallen. Lampen, Bildschirme und
+  Figuren bleiben. Rund 2,5 ms. Mit 12 Pixeln fehlten sichtbar Fässer, und größere
+  Schwellen für die Karte rissen Löcher in ferne Decken.
+
+### Kämpfe zu zweit
+
+Zwei Räume mit nachrückenden Gegnern, automatische Spieler, je Stand vier Kämpfe mit
+verschiedenem Beginn (Flycast, nicht auf echter Hardware gemessen):
+
+| Mittel im Kampf | Vorher | Nachher |
+|---|---|---|
+| `demo_mc_underground`, voll | 8,6 Bilder/s | 11,8 Bilder/s |
+| `demo_mars_city2`, mittel | 20,9 Bilder/s | 21,7 Bilder/s |
+
+Einzelne Kämpfe weichen um ein Drittel davon ab, weil jeder anders verläuft. Der zweite
+Raum ist damit praktisch gleich geblieben.
+
+- **Längere Schritte bei Rückstand:** Ab 3 Takten Rückstand (20 Bilder/s und weniger)
+  rechnet die Spiellogik Schritte von 50 statt 33 ms. Zu sehen ist ohnehin nur der letzte
+  Schritt vor dem Bild. Allein bleibt es bei 16 ms.
+- **Kollision:** `TranslateTrmThroughPolygon` sucht den Zustand von Kanten und Ecken einmal
+  pro Polygon statt bei jedem Zugriff und hört auf, sobald alle Ecken außen an einer Kante
+  vorbeigehen. Rund 20 % schneller, auf dem PC gemessen. `DC_TRACETEST` liefert dieselben Prüfsummen wie zuvor.
+  Das hilft auch allein.
+- **Trümmer:** zu zweit höchstens 4 Hülsen und Splitter (sonst 8) und 6 Fleischstücke.
+- **Bildschirme:** zu zweit mindestens drei Bilder lang gültig. Ihre Wartezeit zählt in
+  Spielzeit, bei langsamen Bildern war sonst in jedem einer fällig.
+
+Verworfen: Figuren zu zweit noch gröber (`r_dcCoarse 3`). Das spart 1,6 ms, und Gesichter
+werden sichtbar kantig.
+
+Falle beim Messen: KOS schreibt für jede vergebliche Suche im Videospeicher eine Zeile auf
+die serielle Leitung, je 6 ms. Auf Test-Discs gab das Bilder von über 400 ms. `AllocVideo`
+schaltet das ab; fertige Discs haben keine serielle Ausgabe.

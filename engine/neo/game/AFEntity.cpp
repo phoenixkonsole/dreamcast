@@ -1097,6 +1097,28 @@ void idAFEntity_Gibbable::Damage( idEntity *inflictor, idEntity *attacker, const
 	}
 }
 
+#ifdef ID_DREAMCAST_PORT
+/*
+================
+KeepFewGibs
+
+  A burst body leaves about ten parts that all fall and collide. For two players
+  only the newest six stay, a second body takes the place of the first.
+================
+*/
+static void KeepFewGibs( idEntity *gib ) {
+	static idEntityPtr<idEntity> list[6];
+	static int next;
+	idEntity *old = list[next].GetEntity();
+	if ( old && old != gib ) {
+		old->Hide();
+		old->PostEventMS( &EV_Remove, 0 );
+	}
+	list[next] = gib;
+	next = ( next + 1 ) % 6;
+}
+#endif
+
 /*
 =====================
 idAFEntity_Gibbable::SpawnGibs
@@ -1141,6 +1163,11 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 		list[i]->GetRenderEntity()->noShadow = true;
 		list[i]->GetRenderEntity()->shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
 		list[i]->PostEventSec( &EV_Remove, 4.0f );
+#ifdef ID_DREAMCAST_PORT
+		if ( gameLocal.Coop() ) {
+			KeepFewGibs( list[i] );
+		}
+#endif
 	}
 }
 

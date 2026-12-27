@@ -3,8 +3,9 @@
 #pragma once
 #include "moh_map.h"
 void hudInit(const Map &map);
-void hudCommand(const char *text);          // a text of the server for the player
-void hudDraw();                             // between the layers of drawEnd()
+void hudCommand(int player, const char *text);          // a text of the server for a player
+void hudDraw(int view);                     // between the layers of drawEnd()
+void hudShared();                           // once for all views
 // Buttons that were just pressed. False: the game goes on.
 enum { HUD_START = 1, HUD_UP = 2, HUD_DOWN = 4, HUD_LEFT = 8, HUD_RIGHT = 16, HUD_YES = 32, HUD_NO = 64 };
 bool hudMenu(unsigned pressed);

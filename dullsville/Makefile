@@ -1,9 +1,9 @@
 # Dullsville Drift for the Dreamcast
 #   source $KOS_BASE/environ.sh && make        -> ../build/dullsville/dullsville.cdi and .gdi
 #   make test                                  -> the simulation on this PC, needs no KallistiOS
-B    := ../build/dullsville$(if $(TOUR),-tour)
+B    := ../build/dullsville$(if $(TOUR),-tour)$(if $(LAPS),-laps)
 OBJ  := $(addprefix $(B)/,game.o city.o intro.o render.o main.o)
-CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP -I$(B)/data $(if $(TOUR),-DDD_TOUR)
+CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP -I$(B)/data $(if $(TOUR),-DDD_TOUR) $(if $(LAPS),-DDD_LAPS)
 
 all: $(B)/dullsville.cdi
 
@@ -43,6 +43,6 @@ CREATOR := ../tools/gdicreator/resources/dullsville
 .PHONY: creator
 creator: all
 	@mkdir -p $(CREATOR)
-	cp $(B)/1ST_READ.BIN $(B)/data/TEX.BIN $(B)/data/SFX.BIN $(B)/data/MUS??.BIN $(CREATOR)/
+	cp $(B)/1ST_READ.BIN $(B)/data/TEX.BIN $(B)/data/SFX.BIN $(B)/data/MUS[0-9][0-9].BIN $(CREATOR)/
 	$(KOS_BASE)/utils/makeip/makeip -f -g "DULLSVILLE DRIFT" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	chmod 644 $(CREATOR)/*

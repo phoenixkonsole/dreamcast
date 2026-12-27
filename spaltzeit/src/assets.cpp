@@ -7,7 +7,7 @@
 #include <malloc.h>
 
 namespace {
-struct Head { char magic[4]; uint32_t files, passing, block, size, most; };
+struct Head { char magic[4]; uint32_t files, passing, block, size, most, room; };
 struct Entry { char name[24]; uint32_t at, size; };
 struct Pack {
     Entry *entry = nullptr;
@@ -15,6 +15,10 @@ struct Pack {
     uint8_t *block = nullptr;           // eigener Speicher, nur von der Disc
     const uint8_t *data = nullptr;
 } packs[SHELVES];
+// Ein fester Platz für das jeweilige Kapitel, so groß wie das größte. Würde er bei jedem Wechsel
+// neu geholt, fände sich nach einigen Kapiteln kein so großes Stück mehr.
+uint8_t *room = nullptr;
+uint32_t roomSize = 0;
 
 bool readAll(file_t f, uint8_t *to, size_t size, size_t &sofar, size_t total, void (*progress)(float)) {
     while (size) {
@@ -26,9 +30,9 @@ bool readAll(file_t f, uint8_t *to, size_t size, size_t &sofar, size_t total, vo
     return true;
 }
 
-bool load(Pack &p, file_t f, void (*pass)(const char *, const uint8_t *, size_t), void (*progress)(float)) {
+bool load(Shelf shelf, Pack &p, file_t f, void (*pass)(const char *, const uint8_t *, size_t), void (*progress)(float)) {
     alignas(32) static uint8_t sector[2048];
-    if (fs_read(f, sector, sizeof sector) != sizeof sector || memcmp(sector, "SPP1", 4)) return false;
+    if (fs_read(f, sector, sizeof sector) != sizeof sector || memcmp(sector, "SPP2", 4)) return false;
     Head h;
     memcpy(&h, sector, sizeof h);
     if (!h.files || h.files > 400 || h.passing > h.files) return false;
@@ -58,9 +62,19 @@ bool load(Pack &p, file_t f, void (*pass)(const char *, const uint8_t *, size_t)
     }
     free(buffer);
     if (!ok) return false;
-    p.block = static_cast<uint8_t *>(memalign(32, h.size + 32));
+    if (h.room) {
+        room = static_cast<uint8_t *>(memalign(32, h.room + 32));
+        roomSize = room ? h.room : 0;
+    }
+    if (shelf == CHAPTER && h.size <= roomSize) p.block = room;
+    else p.block = static_cast<uint8_t *>(memalign(32, h.size + 32));
     p.data = p.block;
     return p.block && readAll(f, p.block, h.size, sofar, total, progress);
+}
+void release(Pack &p) {
+    free(p.entry);
+    if (p.block != room) free(p.block);
+    p = Pack{};
 }
 }  // namespace
 
@@ -75,21 +89,17 @@ const uint8_t *asset(const char *name, size_t &size) {
 
 bool openPack(Shelf shelf, const char *name, void (*pass)(const char *, const uint8_t *, size_t), void (*progress)(float)) {
     Pack &p = packs[shelf];
-    free(p.entry);
-    free(p.block);
-    p = Pack{};
+    release(p);
     for (const char *root : {"/rd", "/cd"}) {
         char path[40];
         snprintf(path, sizeof path, "%s/%s.pak", root, name);
         for (int again = 0; again < 3; ++again) {      // Lesefehler: noch einmal ansetzen
             file_t f = fs_open(path, O_RDONLY);
             if (f == FILEHND_INVALID) break;
-            const bool ok = load(p, f, pass, progress);
+            const bool ok = load(shelf, p, f, pass, progress);
             fs_close(f);
             if (ok) return true;
-            free(p.entry);
-            free(p.block);
-            p = Pack{};
+            release(p);
         }
     }
     printf("[spaltzeit] Paket %s fehlt oder ist beschädigt\n", name);

@@ -8,15 +8,26 @@
                                                     disc with QRX OS One and these programs
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
+    gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --ja FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --racer FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
-                                                    disc with the free demo of this game (et: the free game)
+    gdicreator.py --spearhead FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --speeddreams FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with the free demo of this game (et, racer, speeddreams: the free game)
     gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
+    gdicreator.py --stuntrally FOLDER [--gdi] [--cdi]
+    gdicreator.py --torcs FOLDER [--gdi] [--cdi]
                                                     disc with this free game
+    gdicreator.py --cromag FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with this free game, which is downloaded
     gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
-                                                    the same, with the tracks and cars in a folder or .zip of yours
+    gdicreator.py [DEMO] --sodium FOLDER [--gdi] [--cdi]
+                                                    the same, with tracks and cars of two free demos or of a folder or .zip of yours;
+                                                    --without-demos: neither
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -27,7 +38,8 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "mohaa", "renegade", "rtcw"), ("dullsville", "redline", "spaltzeit")
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+LOADED = ("cromag",)
 
 
 def main():
@@ -71,7 +83,14 @@ def main():
                        help=tr("make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder", names[key]))
     for key in FREE:
         if key in names:
-            p.add_argument("--" + key, metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", names[key]))
+            text = "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars" \
+                if key == "redline" else "make a disc with {} in this folder, no game data needed"
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(text, names[key]))
+    for key in LOADED:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder", names[key]))
+    p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
         p.add_argument("--" + system, action="append", default=[], metavar="PATH",
@@ -85,7 +104,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    single = next((key for key in DEMOS + FREE if getattr(a, key, None)), None)
+    single = next((key for key in DEMOS + FREE + LOADED if getattr(a, key, None)), None)
     if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
@@ -122,7 +141,7 @@ def main():
             return
         if single:
             module = importlib.import_module("creator." + single)
-            more = {"accept": accept} if "accept" in inspect.signature(module.build).parameters else {}
+            more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return

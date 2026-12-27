@@ -3,6 +3,7 @@
 // multiplied layer in the blended list ("destination times two").
 #include "moh_draw.h"
 #include "moh_disc.h"
+#include <initializer_list>
 #include <kos.h>
 #include <dc/pvr.h>
 #include <dc/matrix.h>
@@ -12,14 +13,26 @@
 #include <cstring>
 
 DrawStats drawStats;
+#ifdef MOH_COMPARE
+bool compareOff;
+unsigned compareTime[4];
+uint64_t compareClock() { return timer_us_gettime64(); }
+#endif
 int (*drawMark)();
 
 namespace {
-constexpr float kNear = 4, kWidth = 640, kHeight = 480;
-constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 64, kMaxBones = 1100, kMaxParts = 160, kVertexBuffer = 1472 * 1024;
-constexpr int kHeaders = 1500, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
+constexpr float kNear = 4;
+constexpr int kViews = 2;
+constexpr int kCache = 16000, kMaxSurfaces = 3500, kMaxModels = 400, kMaxMovers = 128, kMaxBones = 1600, kMaxParts = 256, kVertexBuffer = 1472 * 1024;
+constexpr int kHeaders = 1500, kMoreHeaders = 700, kLayers = 1500;     // parts of it: headers, and vertices kept for effects and displays
 constexpr float kCoarseModel = 60;      // points on the screen: smaller models get the coarse picture
 constexpr float kLightmapFar = 2200;    // beyond: the light at the corners will do
+constexpr float kLightmapFarSmall = 1100;   // the same for half of the screen
+
+constexpr unsigned kPace = 32000;       // microseconds a picture may take before the fog comes nearer
+constexpr float kNearestFog = 1200, kNearestPace = 2400;    // so near when corners run out, and when it is slow
+
+constexpr float kTurned = 0.045f, kMoved = 16;   // so far (radians, units) the surfaces of the last picture will do
 
 constexpr float kBehind = 32768;
 // On the screen, z = 1/w. In front of the near plane: position times w, and w - kBehind.
@@ -48,6 +61,7 @@ int partCount, boneCount;
 float nearBy = kNear, depth = 1;        // for the weapon in the hands
 Vec normals[256];
 const Map *scene;
+int boneRoom;
 Vec viewer;
 int16_t *first;                         // per material: chain of surfaces
 uint32_t *surfaceFrame, *modelFrame;    // the last one that showed it; surfaces: times two, 1: flat, seen from one side
@@ -57,8 +71,60 @@ Vec cameraAxis[3];
 pvr_poly_hdr_t *spriteHeaders;           // per page: blend, add, filter, screen
 const void *lastHeader;
 float focus;                            // points on the screen for one unit at distance one
-float farAway;
+Plane narrow[5];                        // the frustum without the margin
+// What a view showed last.
+struct Shown { Vec eye, ahead, up; float focus; int cluster, surfaces, models; bool again; uint16_t *surface; VisibleModel model[kMaxModels / 2]; } *shown;
+float pace;                             // microseconds for a picture, smoothed
+float farAway, farthest;                // what is seen now, and what the map allows
+int needed[kViews], lost[kViews];        // corners the views wanted in the last picture, and those left out
 matrix_t camera __attribute__((aligned(32)));
+
+// What belongs to one of the views. The variables above are those of the open one.
+struct View {
+    matrix_t camera;
+    Vec viewer, axis[3];
+    float focus;
+    Part2D part;
+    int16_t *first;
+    int surfaces[2], models[2], parts[2];       // from, to
+    int budget, forLight, had;
+} views[kViews] __attribute__((aligned(32)));
+int viewCount = 1, viewNow = -1;
+Part2D area = {0, 0, 640, 480};
+int16_t *firsts;                        // of all views
+uint32_t clipBits;                      // "only inside of the rectangle", for every header
+float cornerX, cornerY;                 // of the view, for pictures on the screen
+
+void closeView() {
+    if (viewNow < 0) return;
+    View &v = views[viewNow];
+    v.surfaces[1] = visibleCount; v.models[1] = modelCount; v.parts[1] = partCount;
+    viewNow = -1;
+}
+
+// Takes up a view again to draw it; its rectangle goes to every list anew.
+void enter(int number) {
+    const View &v = views[number];
+    memcpy(camera, v.camera, sizeof(camera));
+    viewer = v.viewer;
+    memcpy(cameraAxis, v.axis, sizeof(cameraAxis));
+    focus = v.focus;
+    first = v.first;
+    budget = v.budget;
+    forLight = v.forLight;
+    area = v.part;
+    viewNow = number;
+}
+void leave() { views[viewNow].budget = budget; views[viewNow].forLight = forLight; }
+
+void clipTo(const Part2D &p) {
+    if (viewCount == 1) return;
+    uint32_t *to = reinterpret_cast<uint32_t *>(pvr_dr_target());
+    to[0] = PVR_CMD_USERCLIP;
+    to[1] = to[2] = to[3] = 0;
+    to[4] = p.x / 32; to[5] = p.y / 32; to[6] = (p.x + p.w) / 32 - 1; to[7] = (p.y + p.h) / 32 - 1;
+    pvr_dr_commit(to);
+}
 
 int format(const Material &m) {
     static const int forms[] = {PVR_TXRFMT_ARGB1555, PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444};
@@ -106,6 +172,7 @@ inline uint32_t colour(uint16_t c) {
 inline void send(const pvr_poly_hdr_t &h) {
     pvr_poly_hdr_t *to = static_cast<pvr_poly_hdr_t *>(pvr_dr_target());
     *to = h;
+    *reinterpret_cast<uint32_t *>(to) |= clipBits;
     pvr_dr_commit(to);
 }
 
@@ -215,9 +282,11 @@ void setCamera(const Camera &c) {
     float cy = cosf(c.yaw * k), sy = sinf(c.yaw * k), cp = cosf(c.pitch * k), sp = -sinf(c.pitch * k), cr = cosf(c.roll * k), sr = sinf(c.roll * k);
     Vec eye = c.eye, ahead{cp * cy, cp * sy, sp}, right0{sy, -cy, 0}, up0{-sp * cy, -sp * sy, cp};
     Vec right = right0 * cr - up0 * sr, up = up0 * cr + right0 * sr;
-    float side = tanf(c.fov * k / 2), height = side * kHeight / kWidth;
-    focus = kWidth / 2 / side;
-    Vec x = right * focus + ahead * (kWidth / 2), y = up * -focus + ahead * (kHeight / 2);
+    float side = tanf(c.fov * k / 2);
+    if (area.w > area.h * 2) side *= 1.4f;      // two players: wide and low, or little would be seen above and below
+    float height = side * area.h / area.w;
+    focus = area.w * 0.5f / side;
+    Vec x = right * focus + ahead * (area.x + area.w * 0.5f), y = up * -focus + ahead * (area.y + area.h * 0.5f);
     // columns: x, y (times w), unused, w
     float m[4][4] = {{x.x, y.x, 0, ahead.x}, {x.y, y.y, 0, ahead.y}, {x.z, y.z, 0, ahead.z},
                      {-dot(x, eye), -dot(y, eye), 1, -dot(ahead, eye)}};
@@ -261,7 +330,8 @@ Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, 
 // Only for flat ones: do we look at the side that is not drawn?
 bool fromBehind(const Surface &s) {
     Vec a = corner(s, 0), n = cross(corner(s, 1) - a, corner(s, 2) - a);
-    return dot(n, viewer - a) > 0;
+    const float d = dot(n, viewer - a);
+    return d > 0 && (viewCount < 2 || d * d > kMoved * kMoved * dot(n, n));     // also from where it may be used again
 }
 
 bool flat(const Surface &s) {
@@ -310,7 +380,8 @@ const Point *project(const Map &map, Visible &v, const Surface &s) {
 
 bool lightmapped(const Surface &s, const Point *p) {
     if (s.page < 0) return false;
-    for (int i = 0; i < s.verts; ++i) if (p[i].z > 1 / kLightmapFar || p[i].z <= 0) return true;
+    const float least = 1 / (viewCount > 1 ? kLightmapFarSmall : kLightmapFar);
+    for (int i = 0; i < s.verts; ++i) if (p[i].z > least || p[i].z <= 0) return true;
     return false;
 }
 
@@ -333,6 +404,7 @@ void drawSurfaces(const Map &map, int list) {
             else strips(&map.indexes[s.index], s.indexes, p, visible[n].near, [=](int k) { return Look{v[k].t[0] * (1 / 256.f), v[k].t[1] * (1 / 256.f), colour(v[k].c)}; });
             visible[n].lit = lit;
             if (lit) { forLight += before - budget; budget -= before - budget; }
+            else if (visible[n].point + s.verts == usedPoints) usedPoints = visible[n].point;      // only the light needs them again
         }
     }
 }
@@ -340,13 +412,13 @@ void drawSurfaces(const Map &map, int list) {
 void drawLight(const Map &map) {
     int page = -1;
     budget += forLight;
-    for (int n = 0; n < visibleCount; ++n) {
+    for (int n = views[viewNow].surfaces[0]; n < views[viewNow].surfaces[1]; ++n) {
         if (!visible[n].lit) continue;
         const Surface &s = map.surfaces[visible[n].surface];
         if (page != s.page) send(lightHeaders[page = s.page]);
         const Vertex *v = map.vertex(s.vert);
         strips(&map.indexes[s.index], s.indexes, points + visible[n].point, visible[n].near, [=](int k) {
-            return Look{v[k].l[0] * (1 / 65536.f), v[k].l[1] * (1 / 65536.f), 0xffffffffu};
+            return Look{v[k].l[0] * (1 / 256.f), v[k].l[1] * (1 / 256.f), 0xffffffffu};
         });
     }
 }
@@ -355,7 +427,7 @@ void drawModels(const Map &map, int list) {
     static_assert(sizeof(Point) == 12);
     Point *local = points + usedPoints;          // the rest of the memory for corners
     int room = kCache - usedPoints;
-    for (int n = 0; n < modelCount; ++n) {
+    for (int n = views[viewNow].models[0]; n < views[viewNow].models[1]; ++n) {
         const Placed &m = map.placed[models[n].placed];
         bool loaded = false;
         for (int k = 0; k < m.parts; ++k) {
@@ -397,7 +469,7 @@ void drawFigureParts(const Map &map, int list) {
     Point *local = points + usedPoints;
     static uint8_t shade[1000];
     int room = kCache - usedPoints;
-    for (int n = 0; n < partCount; ++n) {
+    for (int n = views[viewNow].parts[0]; n < views[viewNow].parts[1]; ++n) {
         const FigurePart &f = parts[n];
         const FigureSurface &s = map.figureSurfaces[f.surface];
         if (listOf(map.materials[f.material]) != list || s.verts > room || s.verts > sizeof(shade)) continue;
@@ -470,7 +542,7 @@ void drawSky(const Map &map, Vec eye) {
 }
 }
 
-bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
+bool drawInit(const Map &map, const char *textureFile, void (*cleared)(), int players) {
     pvr_init_params_t params = {};
     params.opb_sizes[PVR_LIST_OP_POLY] = PVR_BINSIZE_32;
     params.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_32;
@@ -485,7 +557,8 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
         float z = 1 - (2 * i + 1) / 256.f, a = i * 2.399963229728653f, r = sqrtf(1 - z * z);
         normals[i] = {r * cosf(a), r * sinf(a), z};
     }
-    bones = static_cast<matrix_t *>(aligned_alloc(32, kMaxBones * sizeof(matrix_t)));
+    boneRoom = players > 1 ? kMaxBones : 1100;
+    bones = static_cast<matrix_t *>(aligned_alloc(32, boneRoom * sizeof(matrix_t)));
     if (!bones) return false;
     size_t n = map.materials.count;
     memory = static_cast<pvr_ptr_t *>(calloc(n, sizeof(*memory)));
@@ -493,7 +566,11 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     lightHeaders = headers + map.info[0].page;
     points = static_cast<Point *>(malloc(kCache * sizeof(*points)));
     visible = static_cast<Visible *>(malloc(kMaxSurfaces * sizeof(*visible)));
-    first = static_cast<int16_t *>(malloc(n * sizeof(*first)));
+    if (players > 1) {
+        shown = static_cast<Shown *>(calloc(players, sizeof(*shown)));
+        for (int i = 0; i < players; ++i) shown[i].surface = static_cast<uint16_t *>(malloc(kMaxSurfaces / players * sizeof(uint16_t)));
+    }
+    firsts = static_cast<int16_t *>(malloc(n * players * sizeof(*firsts)));
     surfaceFrame = static_cast<uint32_t *>(calloc(map.surfaces.count, sizeof(uint32_t)));
     modelFrame = static_cast<uint32_t *>(calloc(map.placed.count + 1, sizeof(uint32_t)));
     uint32_t most = 0;
@@ -501,13 +578,14 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     uint8_t *buffer = static_cast<uint8_t *>(aligned_alloc(32, (most + 63) & ~31u));
     Disc f;
     bool found = discOpen(f, textureFile);
-    if (!memory || !headers || !points || !visible || !first || !surfaceFrame || !modelFrame || !buffer || !found) return false;
+    if (!memory || !headers || !points || !visible || !firsts || !surfaceFrame || !modelFrame || !buffer || !found) return false;
     for (size_t i = 0; i < n; ++i) {
         const Material &m = map.materials[i];
         uint32_t bytes = (m.bytes + 31) & ~31u;
         memory[i] = pvr_mem_malloc(bytes);
-        if (!memory[i] || discRead(f, buffer, bytes) != bytes) {
-            printf("[moh] texture %d of %d does not fit or is cut off\n", int(i), int(n));
+        const size_t got = memory[i] ? discRead(f, buffer, bytes) : 0;
+        if (got != bytes) {
+            printf("[moh] texture %d of %d %s: %u of %u bytes, %u bytes of video memory free\n", int(i), int(n), memory[i] ? "is cut off" : "does not fit", unsigned(got), unsigned(bytes), unsigned(pvr_mem_available()));
             return false;
         }
         pvr_txr_load(buffer, memory[i], bytes);
@@ -548,7 +626,9 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
         pvr_poly_compile(&headers[side], &c);
     }
     const Info &info = map.info[0];
-    farAway = info.far > 0 ? info.far : 12000;
+    farAway = farthest = info.far > 0 ? info.far : 12000;
+    memset(needed, 0, sizeof(needed));
+    memset(lost, 0, sizeof(lost));
     pvr_set_bg_color(info.fog[0], info.fog[1], info.fog[2]);
     if (info.far > 0) {
         pvr_fog_table_color(1, info.fog[0], info.fog[1], info.fog[2]);
@@ -558,15 +638,43 @@ bool drawInit(const Map &map, const char *textureFile, void (*cleared)()) {
     return true;
 }
 
-void drawBegin(const Map &map, const Camera &c) {
+Part2D drawPart(int view, int count) {
+    if (count == 1) return {0, 0, 640, 480};
+    return {0, view ? kBandTop + kBandHigh : 0, 640, kBandTop};      // one above the other
+}
+
+void drawStart(const Map &map, int count) {
     scene = &map;
-    viewer = c.eye;
     drawStats = {};
     visibleCount = modelCount = usedPoints = moverCount = partCount = boneCount = 0;
+    viewCount = 0;
+    viewNow = -1;
+    for (int i = 0; i < count; ++i) views[i].part = drawPart(i, count);
+}
+
+void drawBegin(const Map &map, const Camera &c) {
+    closeView();
+    View &v = views[viewNow = viewCount++];
+    area = v.part;
+    first = v.first = firsts + (v.part.w == 640 && v.part.h == 480 ? 0 : viewNow * map.materials.count);
+    v.surfaces[0] = visibleCount; v.models[0] = modelCount; v.parts[0] = partCount;
+    viewer = v.viewer = c.eye;
     ++frame;
     memset(first, -1, map.materials.count * sizeof(*first));
     setCamera(c);
+    memcpy(v.camera, camera, sizeof(camera));
+    memcpy(v.axis, cameraAxis, sizeof(cameraAxis));
+    v.focus = focus;
+    memcpy(narrow, frustum, sizeof(narrow));
+    if (viewCount < 2) return;
+    for (int i = 0; i < 5; ++i) {
+        Plane &p = frustum[i];
+        if (i < 4) p.n = p.n + cameraAxis[0] * kTurned;     // not quite of length 1 any more, a little wider for it
+        p.d = i < 4 ? dot(p.n, viewer) - kMoved * 1.1f : p.d - 2 * kMoved - farAway * kTurned * 0.6f;
+    }
 }
+
+void drawPace(unsigned us) { pace += (float(us > 80000 ? 80000 : us) - pace) * 0.1f; }     // one long picture says nothing
 
 int drawBoxSides(const int16_t *low, const int16_t *high, int sides) { return boxSides(low, high, 1, sides); }
 bool drawBallInside(Vec at, float radius) { return ballInside(at, radius); }
@@ -574,6 +682,36 @@ float drawSize(Vec at, float radius) {
     Vec d = at - viewer;
     float far = dot(d, d);
     return radius * radius >= far ? 1e6f : radius * focus / sqrtf(far);
+}
+
+bool drawAgain(int cluster) {
+    if (viewCount < 2) return false;
+    Shown &h = shown[viewNow];
+    const Vec way = viewer - h.eye;
+    const float turn = 1 - kTurned * kTurned * 0.18f;     // in the corners of the picture a turn moves less of the margin
+    if (!DRAW_USES(1) || !h.again || h.cluster != cluster || h.focus != focus || dot(way, way) > kMoved * kMoved
+        || dot(h.ahead, cameraAxis[0]) < turn || dot(h.up, cameraAxis[2]) < turn) return false;
+    h.again = false;
+    for (int i = 0; i < h.surfaces; ++i) add(h.surface[i], -1);
+    for (int i = 0; i < h.models && modelCount < kMaxModels; ++i) models[modelCount++] = h.model[i];
+    memcpy(frustum, narrow, sizeof(narrow));
+    return true;
+}
+
+void drawKept(int cluster) {
+    if (viewCount < 2) return;
+    Shown &h = shown[viewNow];
+    const View &v = views[viewNow];
+    const int count = visibleCount - v.surfaces[0], count2 = modelCount - v.models[0];
+    h.again = count <= kMaxSurfaces / viewCount && count2 <= kMaxModels / 2;
+    h.eye = viewer; h.ahead = cameraAxis[0]; h.up = cameraAxis[2]; h.focus = focus;
+    h.cluster = cluster;
+    if (h.again) {
+        h.surfaces = count; h.models = count2;
+        for (int i = 0; i < count; ++i) h.surface[i] = visible[v.surfaces[0] + i].surface;
+        memcpy(h.model, models + v.models[0], count2 * sizeof(*models));
+    }
+    memcpy(frustum, narrow, sizeof(narrow));
 }
 
 void drawSurface(int number, int sides) {
@@ -622,14 +760,13 @@ void drawFigure(const Vec axis[3], Vec o, bool near, bool coarse) {
 }
 
 int drawBones(int count) {
-    if (boneCount + count > kMaxBones) return -1;
+    if (boneCount + count > boneRoom) return -1;
     int first = boneCount;
     boneCount += count;
     return first;
 }
 
-void drawBone(int number, const float b[4][3]) {
-    constexpr float s = 1 / 32.f;           // SCALE in tools/mohdata/figures.py
+void drawBone(int number, const float b[4][3], float s) {
     matrix_t own __attribute__((aligned(32))) = {
         {b[0][0] * s, b[0][1] * s, b[0][2] * s, 0}, {b[1][0] * s, b[1][1] * s, b[1][2] * s, 0}, {b[2][0] * s, b[2][1] * s, b[2][2] * s, 0}, {b[3][0], b[3][1], b[3][2], 1}};
     matrix_t &to = bones[number];
@@ -675,6 +812,8 @@ void screen(int page) {
 void drawPicture(const Sprite &s, float x, float y, float w, float h, uint32_t argb, float turn, float from, float to) {
     if (budget < 100) return;
     screen(s.page);
+    x += cornerX;
+    y += cornerY;
     float cx = x + w / 2, cy = y + h / 2, a = turn * F_PI / 180, c = cosf(a), n = sinf(a);
     for (int k = 0; k < 4; ++k) {
         float dx = k & 1 ? w / 2 : -w / 2, dy = h * ((k & 2 ? to : from) - 0.5f);
@@ -685,13 +824,15 @@ void drawPicture(const Sprite &s, float x, float y, float w, float h, uint32_t a
 void drawPictureMirrored(const Sprite &s, float x, float y, float w, float h, uint32_t argb, bool right, bool down) {
     if (budget < 100) return;
     screen(s.page);
+    x += cornerX;
+    y += cornerY;
     for (int k = 0; k < 4; ++k)
         send(x + (k & 1 ? w : 0), y + (k & 2 ? h : 0), 100, (s.u + (((k & 1) != 0) != right ? s.w : 0)) / 256.f, (s.v + (((k & 2) != 0) != down ? s.h : 0)) / 256.f, argb, k == 3);
 }
 
 float drawText(const char *text, float x, float y, uint32_t argb, bool really) {
+    if (really) { screen(1); x += cornerX; y += cornerY; }
     float start = x;
-    if (really) screen(1);
     for (; *text; ++text) {
         const Letter &l = scene->letters[uint8_t(*text)];
         if (really && l.w && *text != ' ' && budget > 100)
@@ -721,47 +862,84 @@ void mark(unsigned number) {
 }
 }
 
-void drawEnd(void (*layers)(const Vec camera[3], Vec eye), void (*handOver)()) {
+namespace {
+// Several players: who looks at a wall leaves room for who looks over the harbour.
+void shareOut(int all) {
+    int want[kViews], sum = 0;
+    for (int i = 0; i < viewCount; ++i) sum += want[i] = (needed[i] + lost[i]) * 5 / 4 + 1000;
+    for (int i = 0; i < viewCount; ++i)
+        views[i].had = views[i].budget = sum > all ? int(float(all) * want[i] / sum) : want[i] + (all - sum) / viewCount;
+}
+
+// When it is still too much, the fog comes nearer until everything in front of it can be drawn.
+void reach() {
+    if (viewCount < 2 || scene->info[0].far <= 0) return;
+    int missing = 0;
+    for (int i = 0; i < viewCount; ++i) missing += lost[i];
+    const float limit = farthest < kNearestPace ? farthest : kNearestPace;
+    float now = missing > 600 ? farAway * 0.93f : missing > 0 ? farAway * 0.98f
+        : pace > kPace && farAway > limit ? fmaxf(farAway * 0.99f, limit) : pace > kPace * 0.9f ? farAway : farAway * 1.004f;
+    now = now > farthest ? farthest : now < kNearestFog ? kNearestFog : now;
+    if (now == farAway) return;
+    farAway = now;
+    pvr_fog_table_linear(farAway * 0.3f, farAway);
+}
+}
+
+void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over)(), void (*handOver)()) {
     const Map &map = *scene;
-    budget = kVertexBuffer / 32 - kHeaders - kLayers;
+    closeView();
+    const int layerRoom = kLayers / viewCount;
+    const int share = (kVertexBuffer / 32 - kHeaders - kMoreHeaders * (viewCount - 1)) / viewCount - layerRoom;
+    shareOut(share * viewCount);
+    for (int i = 0; i < viewCount; ++i) views[i].forLight = lost[i] = 0;
     drawStats.surfaces = visibleCount;
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
     uint64_t t0 = timer_us_gettime64();
-    forLight = 0;
     pvr_wait_ready();
     drawStats.waited = timer_us_gettime64() - t0;
-    int last = 0;
-    auto part = [&](int k) { int used = (kVertexBuffer / 32 - kHeaders - kLayers) - budget; drawStats.part[k] += used - last; last = used; };
+    clipBits = viewCount > 1 ? 2u << 16 : 0;        // PVR_USERCLIP_INSIDE
     pvr_scene_begin();
-    int before = budget;
 
-    pvr_list_begin(PVR_LIST_OP_POLY);
-    if (map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
-    drawSurfaces(map, PVR_LIST_OP_POLY); part(0);
-    drawModels(map, PVR_LIST_OP_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_OP_POLY); part(2);
-    pvr_list_finish();
-
-    pvr_list_begin(PVR_LIST_PT_POLY);
-    drawSurfaces(map, PVR_LIST_PT_POLY); part(0);
-    drawModels(map, PVR_LIST_PT_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_PT_POLY); part(2);
-    pvr_list_finish();
-
-    pvr_list_begin(PVR_LIST_TR_POLY);
-    drawLight(map); part(3);
-    drawSurfaces(map, PVR_LIST_TR_POLY); part(0);
-    drawModels(map, PVR_LIST_TR_POLY); part(1);
-    drawFigureParts(map, PVR_LIST_TR_POLY); part(2);
-    lastHeader = nullptr;
-    budget += kLayers;                      // a full scene never hides the displays
-    if (layers) layers(cameraAxis, viewer);
-    if (drawMark) mark(drawMark());
-    pvr_list_finish();
+    for (int list : {PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY}) {
+        pvr_list_begin(pvr_list_t(list));
+        for (int i = 0; i < viewCount; ++i) {
+            enter(i);
+            clipTo(area);
+            int last = budget, before = drawStats.dropped;
+            auto part = [&](int k) { drawStats.part[k] += last - budget; last = budget; };
+            if (list == PVR_LIST_OP_POLY && map.info[0].far <= 0) drawSky(map, viewer);      // otherwise the fog closes the view
+            if (list == PVR_LIST_TR_POLY) { last += forLight; drawLight(map); part(3); }
+            drawSurfaces(map, list); part(0);
+            drawModels(map, list); part(1);
+            drawFigureParts(map, list); part(2);
+            if (list == PVR_LIST_TR_POLY) {
+                lastHeader = nullptr;
+                needed[i] = views[i].had - budget;
+                budget += layerRoom;            // a full scene never hides the displays
+                cornerX = area.x;
+                cornerY = area.y;
+                if (layers) layers(i, cameraAxis, viewer);
+                cornerX = cornerY = 0;
+            }
+            lost[i] += drawStats.dropped - before;
+            leave();
+        }
+        if (list == PVR_LIST_TR_POLY) {
+            clipBits = 0;
+            lastHeader = nullptr;
+            if (over) { budget = 800; over(); }
+            if (drawMark) mark(drawMark());
+        }
+        pvr_list_finish();
+    }
+    viewNow = -1;
     t0 = timer_us_gettime64();
     handOver();
     drawStats.held = timer_us_gettime64() - t0;
     pvr_scene_finish();
-    drawStats.vertices = before + kLayers - budget;
+    for (int i = 0; i < viewCount; ++i) drawStats.vertices += views[i].had + layerRoom - views[i].budget;
+    reach();
+    drawStats.far = int(farAway);
 }

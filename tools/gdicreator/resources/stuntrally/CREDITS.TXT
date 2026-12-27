@@ -1,0 +1,1265 @@
+STUNT RALLY for the Dreamcast
+
+Stunt Rally 2.7: (c) 2010-2022 Crystal Hammer (CryHam) and others, GPL v3 or later, https://stuntrally.tuxfamily.org/
+Driving physics from VDrift: (c) Joe Venzon and others, GPL v3 or later. Tracks: CryHam and others, GPL v3.
+Dreamcast version: (c) 2026 Pascal Papara, GPL v3. Models, pictures and sounds were converted and made smaller.
+
+
+======================================================================
+Car ES
+======================================================================
+Author: VeTi (wklimas.weebly.com)
+License: CC-BY-SA
+https://www.blendswap.com/3D-models/vehicles/mitsubshi-lancer-evo-9/
+	
+Retopology, import, settings & textures by: scrawl
+Low poly version
+https://www.blendswap.com/blends/view/24668
+
+======================================================================
+Car HI
+======================================================================
+Author: ANDREO12
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/hyundai-i20-c1f8bb74d4ef4ec9aa56a6ad159476c3
+
+Import, fixes and settings by CryHam
+
+======================================================================
+Car S8
+======================================================================
+Author: lubomircenovsky
+License: CC-BY-SA 3.0
+https://www.blendswap.com/blends/view/47523
+
+======================================================================
+Car SX
+======================================================================
+Author: Socksthecat
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/subaru-brz-varis-8fecd93279644ada9111c5bfa2226327
+
+Sort & merge parts, UV unwrap, AO bake,
+import, fixes and car settings by CryHam
+
+Wheel modified from this:
+
+Author: Socksthecat
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/nissan-silvia-s15-custom-2c3481e502c24d818d23a5eb2be8dac9
+
+======================================================================
+Car XZ
+======================================================================
+Author: Neubi
+License: CC Zero
+https://www.blendswap.com/blends/view/19869
+	
+Import, settings and interior by CryHam
+
+======================================================================
+Car LK4
+======================================================================
+Author: clarabox
+License: CC Zero
+https://www.blendswap.com/blends/view/18708
+	
+Import, settings and interior by CryHam
+
+======================================================================
+Car U6
+======================================================================
+Bike model - SR vehicle BV
+Author: gakpoenya
+License: CC-BY
+https://www.blendswap.com/blends/view/60751
+
+Modified model for 3 axles by CryHam
+
+Rear tires from - SR vehicle TU
+Authors: carlospanganiban, Chris Kuhn (KuhnIndustries)
+License: CC-BY
+https://www.blendswap.com/blends/view/51751
+
+Import, settings and code for 6 wheeled by CryHam
+
+======================================================================
+Car UV
+======================================================================
+Author: greyoxide
+License: CC-BY
+https://www.blendswap.com/blends/view/18430
+	
+Low poly, unwrapping, import and settings by CryHam
+
+======================================================================
+Car BV
+======================================================================
+Author: gakpoenya
+License: CC-BY
+http://www.blendswap.com/blends/view/60751
+
+Import and settings by CryHam
+
+======================================================================
+Car MO
+======================================================================
+Author: aleksandr.yatsenco
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/drunk-monster-truck-82b67c22d68343d399439342ab935e0a
+	
+Import, fixes and settings by CryHam
+
+======================================================================
+Car U8
+======================================================================
+Author: stundif
+License: CC-BY
+https://www.blendswap.com/blend/6408
+
+Import, tweaks and settings by CryHam
+
+======================================================================
+Car V1
+======================================================================
+Author: benja
+License: CC-0
+https://www.blendswap.com/blends/view/66541
+
+Import and settings by CryHam.
+
+======================================================================
+Car O
+======================================================================
+Author: CryHam
+License: CC-BY
+https://github.com/stuntrally/blendfiles/tree/master/cars/O
+
+Model, settings and vehicle code by CryHam
+
+======================================================================
+fonts/_fonts.txt
+======================================================================
+LiberationSans-BoldItalic.ttf
+Designer: Steve Matteson  
+License: OFL (SIL Open Font License)
+https://fontlibrary.org/en/font/liberation-sans
+
+
+DejaVuSans.ttf DejaVuLGCSans.ttf
+License: https://dejavu-fonts.github.io/License.html
+Bitstream Vera Fonts Copyright, Arev Fonts Copyright, Public Domain
+https://dejavu-fonts.github.io/Download.html
+
+
+Vera.ttf
+Bitstream Vera Sans
+by The Gnome Project
+nearly identical to: Open Font License
+https://en.wikipedia.org/wiki/Bitstream_Vera
+
+======================================================================
+objects/_readme.txt
+======================================================================
+----  big_tire.mesh
+Big Tire
+Author: Clint Bellanger
+License: CC-BY 3.0
+https://opengameart.org/content/big-tire
+
+----  fuel_can.mesh
+Fuel Can
+Author: Nobiax.
+License: Absolutely free to use or to modify in any kind of work (personal, commercial or else).
+https://nobiax.deviantart.com/art/Free-Fuel-Can-Pack-146561906
+
+----  concrete_bar.mesh
+Low Poly Worn Construction Barrier
+By: cr0wb4r
+License: CC-BY-SA
+https://www.blendswap.com/blends/game-engine/low-poly-worn-construction-barrier/
+
+----  crate2*.mesh
+Simple but nice looking Crates
+Author: Veich
+Lincense: CC0
+https://www.blendswap.com/blends/misc-objects/simple-but-nice-looking-crates/
+
+----  crate.mesh
+Wooden Crate
+Author: mtalhalodhi
+License: CC0
+https://www.blendswap.com/blends/misc-objects/wooden-crate/
+
+----  plastic_barrel.mesh
+Author: Nobiax (yughues)
+License: CC0
+https://opengameart.org/content/plastic-barrel-pack
+
+----  cone.mesh
+Road Block Set
+Author: timzero4
+License: CC-BY
+https://www.blendswap.com/blends/misc-objects/road-block-set/
+
+----  wood_block.mesh
+Wood parts
+Author: B65ISP
+License: CC0
+https://www.blendswap.com/blends/architecture/wood-parts/
+
+
+----  watchtower.mesh
+wooden watch tower
+Author: DennisH2010
+License: CC-BY
+https://www.blendswap.com/blends/view/61653
+
+----  watchtower2.mesh
+Watchtower-Wood
+Author: atze
+License: CC0
+https://opengameart.org/content/watchtower-wood
+
+----  mayan.mesh
+Mayan Temple fixed
+Author: admin
+Licence: CC BY
+https://www.blender-models.com/model-downloads/architecture/id/mayan-temple-fixed/
+modified by CryHam: texture from 0AD pyramid_big, added AO baked
+
+
+---- wooden_barrel.mesh _big
+Barrel
+Author: ahedov
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/69152
+updated and retextured by rubberduck
+
+---- gas_tank.mesh
+model:
+Rusted Gas Tank
+Author: MrBlenderModels
+License: CC0
+https://www.blendswap.com/blends/view/41282
+
+texture:
+Author: yughues
+License: CC0
+https://opengameart.org/content/free-tiling-textures-42
+
+
+---- atomic_barrel.mesh
+---- pallet.mesh
+License: CC0
+
+---- Crate_1.mesh and 2
+Game Crates
+Author: Quandtum
+License: CC0
+https://opengameart.org/content/game-crates
+
+---- woodBox1.mesh and 2
+Wood Boxes
+Author: groemk
+License: CC0
+https://opengameart.org/content/wood-boxes
+
+
+---- gate_01.mesh
+Author: rubberduck
+License: CC0
+texture:
+https://opengameart.org/content/metalstone-textures
+
+---- house_1.mesh (1..4)
+Author: Daniel74
+License: CC0
+https://www.blendswap.com/blends/view/56205
+
+---- well.mesh
+Author: ahedov
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/69148
+
+
+---- water_plane_big.mesh
+Plane Martin m 130 Cycles
+Author: noenmaster
+License: CC0
+https://www.blendswap.com/blends/view/66829
+
+---- balloon1.mesh
+Author: assiscezar
+License: CC0
+https://www.blendswap.com/blends/view/69727
+
+---- balloon2.mesh
+Author: dvachib
+License: CC0
+https://www.blendswap.com/blends/view/70780
+
+
+---- statue_buddha.mesh
+Buddha Statue
+Author: GiovanniLucca
+License: CC-BY
+https://www.blendswap.com/blends/view/38409
+
+---- chapel.mesh
+Graveyard chapel
+Author: ahedov
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/69364
+
+---- statue_woman.mesh
+Photorealistic Statue
+Author: farly
+License: CC-BY
+https://www.blendswap.com/blends/view/68706
+
+---- statue_angel.mesh
+Angel statue
+Author: Aye
+License: CC-0
+https://www.blendswap.com/blends/view/60795
+texture: baked A0 and 214 from nobiax CC0 packs
+
+
+---- tree_trunks.mesh
+Tree trunks
+Author: ahedov
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/69221
+
+---- container_big
+Blue Shipping Crate
+Author: SparkGamingCo
+License: CC-0
+https://www.blendswap.com/blends/view/60310
+
+---- windmill
+Windmill
+Author: ahedov
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/69174
+
+
+---- structure* and ring*
+Author: rubberduck
+License: CC0
+
+
+---- can rusted
+Can Rusted
+Author: Rahul Chaudhary
+License: CC0
+https://polyhaven.com/a/can_rusted
+
+---- garbage bin (blue and green)
+Garbage Bin
+Author: kubassa
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/garbage-bin-f2d30a742e3243b5b702512246376ee8
+
+---- garbage bags
+Low Poly | Plastic Garbage Bags
+Author: Den1121
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/low-poly-plastic-garbage-bags-51cb07645ffa494e9bb67b292f4df86e
+
+---- branches
+Author: Rico Cilliers
+License: CC0
+https://polyhaven.com/a/dry_branches_medium_01
+
+---- *_anomaly
+Author: Various
+Licenses: Various
+based on their original variants
+
+---- barrel oil (red original, green modified)
+Oil barrel
+Author: farsmok
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/oil-barrel-ec37cc2a844f4f0ca0873d85a8b3b976
+
+---- concrete postapo buildings
+Ruined buildings pack
+Author: tobiasherbers
+License: CC-BY 4.0 (model only, texture CC0)
+https://sketchfab.com/3d-models/ruined-buildings-pack-free-download-690edb7d64b84df7bfeee3b54746d6eb
+texture replaced with
+https://ambientcg.com/view?id=Concrete043C
+
+---- plastic canister
+#2 Plastic Canister
+Author: hoxsvl
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/2-plastic-canister-lowpoly-eec75982101b4a32874b491892f43984
+
+---- oil pump
+Oil Pump Jack
+Author: Machine Meza
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/oil-pump-jack-73e9e419df5748ceb1bbbd333c5ce8d1
+
+---- tree_dead (01 - 03)
+Mountain Trees
+Author: Jagobo
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/mountain-trees-b914384f931d4b3585bd4f0bf48f0da3
+
+---- tree_dead (04)
+Oak tree
+Author: evolveduk
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/oak-tree-6468dd4d3eb240ef902b9057d9913606
+
+======================================================================
+objects0/_readme 0 A.D.txt
+======================================================================
+License: CC-BY-SA
+Import and model fixes by CryHam
+
+-----
+From:  0 A.D.\binaries\data\mods\public\art\LICENSE.txt
+-----
+
+The files in this directory are Copyright (C) 2009 Wildfire Games.
+
+These files are licensed under the Creative Commons Attribution-Share Alike 3.0
+(CC-by-sa) license, available at https://creativecommons.org/licenses/by-sa/3.0/
+
+Briefly, this means:
+
+* You may use, modify and distribute these files, for commercial and
+  non-commercial purposes.
+
+* If you distribute one of these files, you must include attribution (e.g.
+  in the credits screen of a game or a video, or in a text file accompanying
+  the files). The attribution must include:
+  * A link to https://creativecommons.org/licenses/by-sa/3.0/
+  * The name "Wildfire Games" as the original author
+  * A link to https://www.wildfiregames.com/
+
+* If you distribute one of these files, you must release it (and any
+  modifications you have made to it) under the CC-by-sa license.
+
+======================================================================
+objects2/_readme2.txt
+======================================================================
+----  satellite1.mesh
+antenne_sattelite_1
+Author: michael50
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/antenne-sattelite-1-f85863264c664eb896ca5f1375adb890
+
+----  satellite2.mesh
+Satellite Ground Station
+Author: Harri Snellman
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/satellite-ground-station-29d734a56a4340048a659bccedad73dd
+
+----  satellite3.mesh
+Satellite Comms
+Author: Duane's Mind
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/satellite-comms-4be56951da39429a963ee12140bbff57
+
+----  obstacle*.mesh (including anomaly)
+New Pipe Obstacles
+Author: rubberduck
+License: CC0
+
+Ancient Ruins (Modular)
+Author: zacharykozak
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/ancient-ruins-modular-c277e5acad5849bc913e76d3fdbf32a3
+
+wooden pier
+Author: Rico Cilliers
+License: CC0
+https://polyhaven.com/a/modular_wooden_pier
+
+bridge wooden based on wooden pier
+Author: Rico Cilliers (original) and rubberduck
+License: CC0
+
+----  mining_truck.mesh
+mining_truck / Caterpillar 789c
+Author: Sinh Nguyễn
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/caterpillar-789c-60d5ff8cf56747fba0864be02022ef84
+
+----  radio_tower.mesh
+Old soviet radio tower
+Author: Ashkelon
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/old-soviet-radio-tower-ebcc913f5a5e42f2845b252603fe6401
+
+----  house_05.mesh
+House
+Author: Mateusz Woliński
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/house-e70c4aebc911429ba9a894b38146892c
+
+----  storage_tank.mesh
+Rusted Tank storage
+Author: ixMkc1
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/rusted-tank-storage-57be2eaf4d6b4d2980bcee4ccb35f780
+
+----  storage_tank_2.mesh
+Rust pipe tank
+Author: Fruit_Route
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/rust-pipe-tank-771fcf3c9d7b450b9eaa763902b41622
+
+----  gas_tank_02*.mesh
+Gas Tank
+Author: Herr Wolf
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/gas-tank-fcff049c431041a4889b836be5e93c93
+
+----  log_cabin_01.mesh
+Log Cabin Wooden
+Author: Tyler Regnart
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/log-cabin-wooden-94ed8fca6efa48eaabe37b62da2fd333
+
+----  log_cabin_02.mesh
+Author: Tyler Regnart, rubberduck
+License: CC-BY 4.0
+based on log_cabin_01
+
+----  wagon.mesh
+Wagon
+Author: FlukierJupiter
+License: CC-BY 4.0
+https://sketchfab.com/3d-models/wagon-f491eb62aaa24fdeb6dc52a1aab54d0c
+
+
+---- concrete_bar_anomaly
+based on original by: cr0wb4r
+License: CC-BY-SA
+https://www.blendswap.com/blends/game-engine/low-poly-worn-construction-barrier/
+
+======================================================================
+objectsC/_readme.txt
+======================================================================
+----  city_house1.mesh
+old building from the fifties no. 3
+Author: DennisH2010
+License: CC-BY
+https://www.blendswap.com/blends/view/67727
+
+----  city_house2
+Old building from the fifties no. 2
+Author: DennisH2010
+License: CC-BY
+https://www.blendswap.com/blends/view/67817
+
+----  city_house3, _big
+City Building
+Author: victorbied1
+License: CC-BY
+https://www.blendswap.com/blends/view/71056
+
+----  city_house4, _tall
+NYC apartment building 
+Author: Reino
+License: CC-BY-SA
+https://www.blendswap.com/blends/view/73728
+
+----  city_shop
+Supermarket
+Author: KainEden
+License: CC-BY 3.0
+https://opengameart.org/content/supermarket
+
+----  skyscraper1..12
+12 Buildings
+Author: raytrace
+License: CC-BY
+https://www.blendswap.com/blends/view/69593
+
+textures used:
+Calinou's high-resolution texture pack (with normal maps)
+Author: Calinou
+License: CC-BY-SA 3.0
+https://opengameart.org/content/calinous-high-resolution-texture-pack-with-normal-maps
+
+----  alien_*
+Alien-building/base set
+Author: rubberduck
+License: CC0
+https://opengameart.org/content/alien-buildingbase-set
+
+----  Textures
+Author: nobiax/yughues
+License: CC0
+https://opengameart.org/users/yughues
+
+Used also for road,wall,pipe,column etc.
+space_*  in terrain/about.txt
+
+139  metal_01   .
+140  metal_02   -
+141  metal_03_red
+37   metal_04   x
+38   metal_05   bars
+41   metal_06   plates
+
+241  metal_241  diam
+212  metal_212  scr
+213  metal_213  rust  
+4    metal_4a   box
+40   metal_40   grid
+29   metal_29   inst
+
+======================================================================
+road/about.txt
+======================================================================
+Dirt, Gravel, Mud, PackedDirt ..
+Roof1_N = concrete_norm
+from
+
+Dim's enviromental and architectural textures
+Author: Dim
+License(s): CC-BY 3.0
+https://opengameart.org/content/dims-enviromental-and-architectural-textures
+
+
+100_1450_seamless = concrete1w
+from
+
+Seamless textures
+Author: arikel
+License(s): CC0
+https://opengameart.org/content/seamless-textures
+
+
+old road based on VDrift asphalt
+
+
+roadGlass_crystal.png
+by rubberduck, hex pattern from openclipart
+License: CC0
+
+wall_spring.jpg
+by rubberduck, CC0
+
+roadSpring*
+by rubberduck
+based on roadJDark.jpg mixed with own
+CC-By 3.0 ?
+
+
+new anomaly:
+
+HI_WheelWall*
+based on HI Car texture
+License: CC-BY 4.0,  see cars/HI/about.txt for more detail
+
+pipeGlass_space_anomaly.png
+based on Spc2-SpaceMine track terrain preview (terrain.jpg)
+
+roadAsphaltAnomaly, roadDesertAnomaly, roadMossAnomaly, 
+roadSavannahAnomaly, roadGlass*_anomaly, roadMetal1Anomaly, roadMetal2Anomaly
+based on their original
+
+wall_lava_anomaly based on lava terrain texture
+
+======================================================================
+rocks/_rocks.txt
+======================================================================
+Models:     cave_* and rock_*.mesh
+made by rubberduck from these:
+
+5 Models:	rock_n1 - n5.mesh
+Url:		https://opengameart.org/content/rocks-0
+Artist:		yughues
+License:	CC0
+Date:		29/08/2012
+and also made more color variants from them
+
+
+Model:		rock.mesh  1rock*.png
+Url:		https://www.blendswap.com/blends/landscapes/toddmcintosh_nature_rocks2/
+Artist:		tmcintosh
+License:	CC-BY
+Date:		02/08/2012
+Notes:		Texture by yughues (OpenGameArt user) [under CC0]
+
+
+Model:		crystal
+Low Poly Rock Formation
+Url:		https://www.blendswap.com/blend/11024
+Artist:		OliverMH
+License:    CC-BY
+Date:		05/12/2013
+including color variants
+
+Low Poly Rock Formation 2
+Url:		https://www.blendswap.com/blend/11147
+Artist:		OliverMH
+License:    CC-0
+Date:		16/12/2013
+including color variants
+
+
+Models:		rock01* - rock46*.mesh
+Lowpoly Rocks - 1
+Url:		https://sketchfab.com/3d-models/lowpoly-rocks-1-d9ffac943bb24a609c1082c1aa118d76
+Artist:		Loïc Norgeot
+License:    CC BY 4.0
+Date:		08/05/2018
+
+
+Models:		hexcave* - hexrock*.mesh
+Artist:		rubberduck
+License:    CC0
+Date:		29/05/2023
+
+models self made,
+textured with own textures and CC0 textures from https://ambientcg.com and https://polyhaven.com
+
+https://ambientcg.com/view?id=Rock023
+https://ambientcg.com/view?id=Rock025
+https://ambientcg.com/view?id=Pipe004
+https://ambientcg.com/view?id=Tiles064
+https://ambientcg.com/view?id=Tiles070
+https://polyhaven.com/a/rock_06
+
+Models: 	*_anomaly.mesh
+Artists: 	Various (edited by rubberduck)
+Licenses: 	same as original used in SR 
+Date: 		29/10/2023
+
+
+Model:		crystal3
+Url:		https://sketchfab.com/3d-models/crystal-dc521f0925fb4f67b969d53e001d5bfe
+Artist:		SebastianSosnowski
+License:    CC-BY 4.0
+including color variants
+
+Model:		crystal_flower
+Url:		https://sketchfab.com/3d-models/crystal-flowers-2d8bcf463c9d4128bdc1a7abc7096d4d
+Artist:		C.anton
+License:    CC-BY 4.0
+including color variants
+
+
+crystal 4 based on crystal model (crystal1.mesh)
+
+======================================================================
+skies/_skies-new.txt
+======================================================================
+---- NEW skies 1 ----
+
+DaySkyHDRI004B*.jpg
+https://ambientcg.com/view?id=DaySkyHDRI004B
+
+DaySkyHDRI011B*.jpg
+https://ambientcg.com/view?id=DaySkyHDRI011B
+
+DaySkyHDRI020B*.jpg
+https://ambientcg.com/view?id=DaySkyHDRI020B
+
+DaySkyHDRI026B*.jpg
+https://ambientcg.com/view?id=DaySkyHDRI026B
+
+DaySkyHDRI031B*.jpg
+https://ambientcg.com/view?id=DaySkyHDRI031B
+
+Rest *_2 etc colored versions from them
+
+License: CC0
+https://docs.ambientcg.com/license/
+More:
+https://ambientcg.com/list?type=HDRI
+
+---- NEW skies 2 ----
+aristea_wreck01.jpg
+https://polyhaven.com/a/aristea_wreck_puresky
+
+belfast_sunset01.jpg  belfast_sunset02.jpg
+https://polyhaven.com/a/belfast_sunset_puresky
+
+farm_field01.jpg
+https://polyhaven.com/a/farm_field_puresky
+
+kloofendal01.jpg
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+
+kloppenheim01.jpg
+https://polyhaven.com/a/kloppenheim_07_puresky
+
+kloppenheim02_a.jpg  kloppenheim02_b.jpg
+https://polyhaven.com/a/kloppenheim_02_puresky
+
+mud_road01.jpg  mud_road02.jpg
+https://polyhaven.com/a/mud_road_puresky
+
+License: CC0
+More:
+https://polyhaven.com/hdris
+
+
+------------ HDRI based
+
+skies from CC0 HDRIs above, more or less modified
+
+sky_anomaly_*.jpg
+modified using G'MIC
+
+
+-------------- procedural
+
+space_nebula_01.jpg
+
+Self created in Blender, with big thanks to Samuel Krug VFX
+https://www.youtube.com/watch?v=v6pULIv8sZA
+and with a noise from Simon Thommes Noise Pack (CC0)
+https://simonthommes.gumroad.com/l/NOISE-P
+
+For fairness licensed under CC-BY-SA 4.0 to credit Samuel Krug VFX for the wonderful nebula tutorial
+
+======================================================================
+skies/_skies-old.txt
+======================================================================
+---- OLD skies ----
+360x90 degree spherical Skybox textures, UV map them to a hemisphere for best result.
+
+- (old)  sky_*.jpg also d* m*
+Free high res skymaps (Massive 07 update!) 
+by: 0ptikz
+https://blenderartists.org/forum/showthread.php?24038-Free-high-res-skymaps-%28Massive-07-update
+
+- (new)  gen_*.jpg, sky-*.jpg
+New High resolution sky pack for Blender
+by: 0ptikz
+https://blenderartists.org/forum/showthread.php?224065-New-High-resolution-sky-pack-for-Blender
+
+Released under an 'I don't give an damn' license.
+Meaning you can use them for anything you want, including commercial work.
+The only thing I ask is that you don't sell them. That's it.
+
+======================================================================
+sounds/_crash.txt
+======================================================================
+**  01..12.wav
+crash hits, made from smaller cuts:
+
+-- Author: halleck
+-- License:  CC BY SA 3.0
+
+metal medium hit
+https://www.freesound.org/people/Halleck/sounds/121668/
+
+metal hits medium 1
+https://www.freesound.org/people/Halleck/sounds/121665/
+
+metal hits light 1
+https://www.freesound.org/people/Halleck/sounds/121664/
+
+metal thump
+https://www.freesound.org/people/Halleck/sounds/121685/
+
+big metal side impact 1
+https://www.freesound.org/people/Halleck/sounds/121621/
+
+big metal side impact 2
+https://www.freesound.org/people/Halleck/sounds/121622/
+
+metal crash 1
+https://www.freesound.org/people/Halleck/sounds/121655/
+
+**  scrap.wav
+metal roll cage hits heavy
+https://www.freesound.org/people/Halleck/sounds/121669/
+
+**  screech.wav
+metal screech and scraping
+https://www.freesound.org/people/Halleck/sounds/121677/
+
+
+-- Author: sagetyrtle
+-- License:  CC 0
+
+crash
+https://www.freesound.org/people/sagetyrtle/sounds/40158/
+
+======================================================================
+sounds/_sounds.txt
+======================================================================
+-- sounds from  https://www.freesound.org/
+
+| dir/files     | author       | sound name |
+--------------------------------------------------
+
+water* mud*   cgeffex     large splashes
+
+mud_cont      justinbw    water spigget onto mud 2
+water_cont    justinbw    water spigget onto mud 1
+
+
+hit/terrain   halleck   hit with dirt spray 1
+hit/dirt      halleck   hit with dirt spray 1 body
+              halleck   hit with dirt spray 2 body
+              halleck   hit with dirt spray 3
+
+vehicle/boost    nathanshadow   thruster level ii
+
+hud*
+
+
+-- sounds from VDrift
+
+vehicle/bump_front*
+vehicle/bump_rear*
+surface/grass_*
+surface/gravel_*
+surface/tire_squeal_*
+vehicle/wind
+
+======================================================================
+terrain/_terrain.txt
+======================================================================
+------ Info
+_d - diffuse
+_s - specular amount (not color)
+	if not present, will be black (no specular)
+
+_n - normal map
+_h - height (optional, if none will be white)
+
+
+------ Original textures by Nobiax/yughues
+A big thank you for your work man, you are the best.
+
+From archives: "Free tiling textures pack" 1..55
+License: CC-0 (Public Domain)
+
+https://nobiax.deviantart.com
+https://opengameart.org/users/yughues
+
+
+------ Edited by CryHam
+number - is the original texture name from packs
+org - means it was not recolored, same as original
+Most were colored using Curves and HSV change.
+My license is also  CC-0
+------
+
+69  desert_mntn  adesert_mntn
+75  desert_mntn2  adesert_mntn2  adesert_mntn2o
+45  desert_sand  island_sand  island_sandw
+111 desert_sand2  adesert_sand2  island_sand2  island_sand2w
+196 desert_sand_big  desert_sand_bigx
+46  desert_mud  desert_rocky  adesert_rocky  ground_mud2
+113 desert_cracks  adesert_cracks  desert_cracksv  desert_crackso
+217 adesert_mntn4  adesert_mntn4v
+198 desert_wet
+
+92,163,168 combined
+    grass_green  grass_green2y
+89,90 combined
+    moss_plants
+91  grass_ground  org  grass_ground2y  moss_ground
+216 grass_mix  org  grass_mix_ylw
+104 grass_rocky  org
+85  grass_autumn_orn  grass_autumn_red
+
+279 ground_dry
+265 ground_dry2
+267 ground_crackedo  ground_crackedv  lava2
+
+92  ground_ferns
+88  ground_leaves
+105 ground_mud
+109 ground_white
+
+70  jungle_mntn2
+72  jungle_mntn  org  ground_yellow
+73  mntn_white  org  jungle_stone  mntn_yellow  mntn_white2
+
+219 mntn_dark  org  amntn_dark  mntn_gray  mntn_darkx
+76  mntn_black  org  mntn_canyon
+71  mntn_forest  org  mntn_brown
+78  mntn_green
+79  mntn_canyon2o
+80  mntn_x1
+86  mntn_x2
+
+81  lava  lava_mars
+127 lava_black
+276 snow_grass3
+77  snow_mntn2
+
+42  savanna_yellow
+43  savanna_dry
+44  savanna_green
+
+52  stones_gray
+112 stones_color
+218 stones_brown
+
+9   space_diam
+240 space_dots
+10  space_gray
+128 space_metal
+space_octagons
+1   space_x
+
+245 ycrystals_fine
+249 ycrystals_med
+124 ycrystals_big
+
+
+------
+From archives: "50 free textures"  2, 3
+Author: rubberduck
+License(s): CC-0
+
+https://opengameart.org/content/50-free-textures -2 -3
+
+024 ground_cracksv  ground_cracksy
+062 adesert_stone
+
+121 snow_1
+060 snow_2  snow_2ice
+059 snow_bumpy
+063 snow_rough
+snow_grass  from grass_green and snow_1
+snow_grass2 from grass_ground_d and snow_bumpy
+snow_mud    from desert_mud and snow_1
+
+------
+Author: Mysteryem (Submitted by qubodup)
+mysteryemwarzone2100textures
+License(s):  GPL 2.0   GPL 3.0   CC-BY-SA 3.0
+https://opengameart.org/content/29-grounds-and-walls-and-water-1024x1024
+
+snow_mntn  from violetRocks
+
+New:
+pink and white marble terrain based on CC0 textures from https://ambientcg.com
+pink crystals based original blue
+
+grass_rocky_spring_d, grass_ground_spring_d, grass_green_spring_d based on original from SR
+
+anomaly textures based from their original
+for example: desert_mntn2_anomaly from desert_mntn2
+
+exceptions
+space_diam_anomaly2 from original, but uses binary number pattern from openclipart
+space_metal_grid from https://ambientcg.com/view?id=MetalPlates006, CC0
+
+-----
+mntn_dark2
+https://ambientcg.com/view?id=Rock037
+
+ground_mud3, ground_mud3_oil
+https://ambientcg.com/view?id=Ground050
+
+ground_dirty, ground_dirty_toxic
+https://ambientcg.com/view?id=Ground047
+
+======================================================================
+trees/_trees.txt
+======================================================================
+Model:		gum_tree.mesh
+Url:		https://www.opengameart.org/content/gum-tree
+Artist:		lattice (OpenGameArt user)
+License:	CC-BY 3.0
+Date:		04/11/2010
+
+Model:		palm2.mesh
+Url: 		https://opengameart.org/content/palm-tree-v2
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		12/23/2011
+
+
+Model:		fern.mesh
+Url: 		https://opengameart.org/content/fern-v21-double-sided-pack
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		02/04/2012
+
+Model:		fern2.mesh
+Url:		https://opengameart.org/content/fern-pack
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		02/05/2012
+
+
+Model:		jungle_tree.mesh
+License: 	CC0 (Public domain)
+Link: 		https://www.blendswap.com/blends/plants/bge-tree/
+			https://blendswap.com/blend/2196
+Artist:		Bardes
+Notes:		Bark texture by OpenGameArt user yughues, licensed CC0
+			low-polying, baked textures & normals in blender by scrawl
+
+Model:		palm_plant.mesh
+Url:		https://opengameart.org/content/palm-plant
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		02/05/2012
+
+Model:		plant_tropical.mesh
+Url:		https://opengameart.org/content/tropical-plant-02-0
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		19/04/2012
+
+
+9 Models:	pine1_full.mesh  pine2_tall_full  pine3_fat_full  and _half, _norm variants
+Model:		cactus.mesh
+Url:		https://opengameart.org/content/freebies-mundo-commissions
+Artist:		yughues (OpenGameArt user)
+License:	CC0 (Public Domain)
+Date:		18/08/2012
+
+======================================================================
+trees-old/_3D_Diggers.txt
+======================================================================
+//////////////////////////////////////////////////////////
+// "Veggies for the people"				//
+// (c) 3D-Diggers 2008					//
+// Author: Christian Herzog				//
+// Web: www.3d-diggers.de				//
+//////////////////////////////////////////////////////////
+
++--------------------------------------------------------+
+| License: 						 |
++--------------------------------------------------------+
+"Do what you want"
+
+This is a free give away from the 3D-Diggers.
+You can use it in any project you want (commercial, non-commercial, etc.).
+
+
+I'd be happy though, if anybody using it, could send me a link to the project or so! (just to know IF this is actually being used... ;) )
+But again, you don't have to.
+My email is Giggsy@gmx.at.
+
+If you want to see more, drop by on our homepage: www.3d-diggers.de.
+(you get the full fir pack there, which can easily be exported for OGRE as you can see)
+
+======================================================================
+trees-old/_DragonSnail.txt
+======================================================================
+Artifex Terra 3D, DragonSnail Model License 1.0
+=========================================================================================
+All models, textures and material files in this folder / archive
+are part of the model pack coming with Artifex Terra 3D
+- Easy and sophisticated Terrain Editor & Painter -
+Free download at: https://www.artifexterra3d.com
+
+The free modelpack is consisting of the following mesh-files:
+hang.bridge.01.mesh, highlanderhouse.01.mesh, plant.02.mesh,
+plant.03.mesh, rock.05.mesh, rock.07.mesh, tower.01.mesh,
+tree.05.mesh, tree.07.mesh, tree.09.mesh including texture and
+sample .material files.
+
+Copyright (c) 2008, 2009 
+Karolina Sefyrin alias DragonSnail (https://www.dragonsnail.com) - 3D modeling / texturing
+Thomas Gradl alias Nauk (https://www.artifexterra3d.com)
+
+The modelpack is free of charge and can be used and redistributed for any purpose, 
+as long as this copyright and credit notice is unmodified passed along with it and
+it is part of an Ogre3d (www.ogre3d.org) based software. It or parts of it may not 
+be redistributed standalone or as part of another standalone model- or texturepack.
+
+Note: if you should be unsecure wether you are entitled to use the free model-pack 
+for your work, please don't hesitate to contact us for clarification.
+
+Thanks to Carl Frank alias Vigdis for the Vikinghouse design of the 
+model highlanderhouse.01.mesh.
+
+THE PRODUCT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, 
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR 
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE 
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR 
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE PRODUCT OR THE USE OR OTHER 
+DEALINGS IN THE PRODUCT.
+
+THE AUTHOR(S) DOES EXPLICITELY NOT WARRANT THAT THE PRODUCT WILL MEET YOUR REQUIREMENTS AND 
+EXPECTATIONS OR THAT ANY OF THE MATERIALS CONTAINED WITHIN THE PRODUCT ARE ERROR FREE.
+
+You agree that if parts of the above written license agreement are not legally valid in 
+your country the rest of the license will still be valid and binding.
+=========================================================================================
+
+======================================================================
+trees-old/_stats-all.txt
+======================================================================
+num vertices, triangles, submeshes
+
+farn1	 120, 60
+farn2	 192, 96
+plant1	 188, 172
+plant2	 122, 104
+
+rock.05	 387, 768
+rock.07	 387, 768
+
+fir05	 1233, 1008, 2
+fir06	 1234, 1015, 2
+fir14	 1113,  908, 2
+palm	  732,  456, 1
+tree.07  1150,  554, 4!
+tree.09	 1041, 1106, 5!
+
+shroom1_1	116, 168
+shroom1_2	437, 624
+shroom1_3	999, 984
+shroom2_1	 89, 120
+shroom2_2	355, 408
+shroom2_3	653, 888
+
+======================================================================
+trees2/__CH_Trees.txt
+======================================================================
+The new trees made using SnappyTree (web generator tool).
+
+Author: Crystal Hammer
+
+License: CC-BY-SA
+https://creativecommons.org/licenses/by-sa/3.0/
+
+
+Applies to all meshes starting with tree*.mesh (no . in name).
+eg. treeAO-25oakWMed.mesh etc.
+
+
+Textures used:
+
+----  twig (leaves)
+Branches textures pack 01, 02, 03
+Author: yughues
+License: CC0
+https://opengameart.org/content/branches-textures-pack-01
+https://opengameart.org/content/branches-textures-pack-02
+https://opengameart.org/content/branches-textures-pack-03
+
+Edited to have different colors, all are now: twig*.png
+
+----  trunk (bark)
+
+5 Tiling Bark Textures
+Author: bart
+License: CC-BY 3.0
+https://opengameart.org/content/5-tiling-bark-textures
+
+Edited to 512x512, all are now: trunk?m.png
+
+Tilling Texture Pack 22, 30
+Author: yughues
+License: CC0
+https://opengameart.org/content/tilling-texture-pack-22
+https://opengameart.org/content/tilling-textures-pack-30

@@ -94,4 +94,17 @@ int main() {
         far+=dcRates::due(frame,dcRates::aiPeriod(2048*2048));
     }
     assert(total==1000 && poses==30 && near==15 && far==5);
+    // two players: steps of two tics, from an even or an odd one on. Everybody
+    // has as many turns as before.
+    dcRates::ticsPerStep()=2;
+    for (unsigned first=0;first<2;++first) for (unsigned id=0;id<12;++id) {
+        unsigned half=0,quarter=0,twelfth=0;
+        for (unsigned frame=first+2;frame<=first+240;frame+=2) {
+            half+=dcRates::due(frame,2,id);
+            quarter+=dcRates::due(frame,4,id);
+            twelfth+=dcRates::due(frame,12,id);
+        }
+        assert(half==120 && quarter==60 && twelfth==20);
+    }
+    dcRates::ticsPerStep()=1;
 }

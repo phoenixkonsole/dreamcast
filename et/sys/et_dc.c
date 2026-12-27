@@ -117,9 +117,39 @@ static struct { int archive; uint32_t at, used; } piece[PIECES];
 static uint8_t pieceData[PIECES][PIECE] __attribute__( ( aligned( 32 ) ) );
 typedef struct { int archive; uint32_t at; int bad; } archiveFile_t;
 
+/* A real drive needs a moment for every jump, an emulator does not: make DISC=1 waits like one,
+ * 150 ms for another place and 1 MB a second. */
+static int discJumps, discKB;
+static int discRead( int a, uint32_t at, void *buf, int want ) {
+	static uint32_t end;
+	static int last = -1;
+	int got = 0, n = last != a || end != at;
+	discJumps += n;
+	discKB += want / 1024;
+#ifdef RT_DISC
+	thd_sleep( ( n ? 150 : 1 ) + want / 1024 );
+#endif
+	if ( fs_seek( archive[a].f, at, SEEK_SET ) == at ) {
+		while ( got < want && ( n = fs_read( archive[a].f, (byte *)buf + got, want - got ) ) > 0 ) {
+			got += n;
+		}
+	}
+	last = a;
+	end = at + got;
+	return got;
+}
+
+void RT_DiscUse( void ) {
+	static uint32_t was;
+	uint32_t now = Sys_Milliseconds();
+	printf( "[RT] disc: %d jumps, %d KB, %u ms\n", discJumps, discKB, (unsigned)( now - was ) );
+	discJumps = discKB = 0;
+	was = now;
+}
+
 static uint8_t *archivePiece( int a, uint32_t at ) {
 	static uint32_t clock;
-	int i, old = 0, got = 0, n, want = PIECE;
+	int i, old = 0, got, want = PIECE;
 	for ( i = 0; i < PIECES; i++ ) {
 		if ( piece[i].used && piece[i].archive == a && piece[i].at == at ) {
 			piece[i].used = ++clock;
@@ -133,12 +163,7 @@ static uint8_t *archivePiece( int a, uint32_t at ) {
 	if ( want > archive[a].size - at ) {
 		want = ( archive[a].size - at + 2047 ) & ~2047;
 	}
-	if ( fs_seek( archive[a].f, at, SEEK_SET ) != at ) {
-		return NULL;
-	}
-	while ( got < want && ( n = fs_read( archive[a].f, pieceData[old] + got, want - got ) ) > 0 ) {
-		got += n;
-	}
+	got = discRead( a, at, pieceData[old], want );
 	if ( got < want && at + got < archive[a].size ) {
 		printf( "[RT] %s: read error at %lu\n", archive[a].name, (unsigned long)at );
 		return NULL;

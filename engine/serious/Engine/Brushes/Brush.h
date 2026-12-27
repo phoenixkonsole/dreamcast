@@ -420,20 +420,49 @@ struct CBrushPolygonProperties {
   }
 };
 // The textures of a polygon. Many have one or two of the three possible ones:
-// after loading only these are kept, the others read as an empty one.
+// after loading only these are kept, the others read as an empty one. Most
+// polygons have the same as many others: they share them, see Share.
 class CPolygonTextures {
 private:
-  CBrushPolygonTexture *pt_abpt;
-  INDEX pt_ct;
+  struct Set {
+    Set *psNext;                  // in the list of the shared ones
+    ULONG ctTextures:3, ctUsers:29;  // no users: belongs to one polygon only
+    CBrushPolygonTexture abpt[1];
+  };
+  Set *pt_ps;
   CPolygonTextures(const CPolygonTextures &);
+  static Set *Make(INDEX ct, BOOL bShared);
+  static Set **List(const Set *ps);
 public:
-  CPolygonTextures(void) : pt_abpt(NULL), pt_ct(0) {};
+  CPolygonTextures(void) : pt_ps(NULL) {};
   ~CPolygonTextures(void) { Clear(); };
-  void Clear(void) { delete[] pt_abpt;  pt_abpt = NULL;  pt_ct = 0; };
-  void New(INDEX ct) { Clear();  if (ct>0) pt_abpt = new CBrushPolygonTexture[ct];  pt_ct = ct; };
-  INDEX Count(void) const { return pt_ct; };
+  void Clear(void);
+  void New(INDEX ct) { Clear();  if (ct>0) pt_ps = Make(ct, FALSE); };
+  void Share(void);               // no more changes
+  void Own(void);                 // before a change after that
+  INDEX Count(void) const { return pt_ps!=NULL ? pt_ps->ctTextures : 0; };
   static CBrushPolygonTexture pt_bptNone;
-  inline CBrushPolygonTexture &operator[](INDEX i) { return i<pt_ct ? pt_abpt[i] : pt_bptNone; };
+  inline CBrushPolygonTexture &operator[](INDEX i) { return i<Count() ? pt_ps->abpt[i] : pt_bptNone; };
+};
+
+// The triangles of a polygon, as numbers of its corners. There are only some
+// hundred different ones, each is kept once after Share.
+class CTriangleElements {
+private:
+  struct List { List *plNext;  UWORD ct, bShared;  UWORD auw[2]; };
+  List *te_pl;
+  CTriangleElements(const CTriangleElements &);
+public:
+  CTriangleElements(void) : te_pl(NULL) {};
+  ~CTriangleElements(void) { Clear(); };
+  void Clear(void);
+  void New(INDEX ct);
+  void Share(void);               // no more changes
+  void Own(void);                 // before a change after that
+  void MoveArray(CTriangleElements &te) { Clear();  te_pl = te.te_pl;  te.te_pl = NULL; };
+  CTriangleElements &operator=(const CTriangleElements &te);
+  INDEX Count(void) const { return te_pl!=NULL ? te_pl->ct : 0; };
+  UWORD &operator[](INDEX i) { return te_pl->auw[i]; };
 };
 
 class ENGINE_API CBrushPolygon {
@@ -464,13 +493,13 @@ public:
   CBrushPlane *bpo_pbplPlane;                 // plane of this polygon
   CStaticArray<CBrushPolygonEdge> bpo_abpePolygonEdges;   // edges in this polygon
   CStaticArray<CBrushVertex *> bpo_apbvxTriangleVertices; // triangle vertices
-  CStaticArray<UWORD> bpo_aiTriangleElements; // element indices inside vertex arrays
+  CTriangleElements bpo_aiTriangleElements;   // element indices inside vertex arrays
   CPolygonTextures bpo_abptTextures;          // textures on this polygon, up to 3
   static COLOR bpo_colColor;                  // for the editor only, so one is enough for all
   COLOR bpo_colShadow;                        // color of shadow on this polygon
   ULONG bpo_ulFlags;                          // flags
   CBrushShadowMap bpo_smShadowMap;            // shadow map of this polygon
-  CMappingDefinition bpo_mdShadow;            // mapping of shadow on polygon
+  static CMappingDefinition bpo_mdShadow;     // mapping of shadow on polygon: the default for all of them
   CBrushPolygonProperties bpo_bppProperties;  // additional properties
   static class CScreenPolygon *bpo_pspoScreenPolygon;  // never read
 

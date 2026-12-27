@@ -14,12 +14,12 @@ Startmenü, Dateifenster und Terminal, dazu Programme für AROS, AmigaOS 3.x, Wi
 | Kern | KallistiOS, darauf eigener Fenstermanager auf der PowerVR2, nachladbare SH-4-Programme |
 | AROS | AROS-API (exec, dos, intuition, graphics, gadtools, layers, diskfont …) mit den originalen Strukturen; Programme werden aus ihrem Quelltext mit `sdk/qrx-cc` gebaut |
 | AmigaOS 3.x | 68k-JIT (`runtimes/jit68.h`) und HLE-Bibliotheken aus QRX OS One (`QRXOS3`) mit MUI (Zune), ReAction, BOOPSI, bsdsocket und Paula-Nachbildung |
-| Windows | x86-JIT (`runtimes/jit86.h`) und Win32-HLE aus QRX OS One (`qrx-win32`) mit GDI, DirectDraw, DirectSound, waveOut, Threads, Kindprozessen |
+| Windows | x86-JIT (`runtimes/jit86.h`) und Win32-HLE aus QRX OS One (`qrx-win32`) mit GDI, DirectDraw, DirectSound, waveOut, MIDI, Threads, Kindprozessen |
 | Linux | i386-Programme (derselbe JIT) über Systemaufruf-HLE (`qrx-i386`), einfache X11-Programme |
 | 3D | `qgl`: Dreiecke, Texturen und Tiefenpuffer der PowerVR2 im Fenster (Cube 3D: 50 Bilder/s); Direct3D, OpenGL und Glide für Windows-Programme |
 | Eingabe | Maus, Tastatur (mehrere Belegungen), Controller (Stick = Zeiger, A/B = Tasten, Start = Menü) |
 | Netz | Modem mit PPP, Breitband- und LAN-Adapter mit DHCP; `ping` und `wget` (HTTP ohne TLS) |
-| Ton | gemischte Stimmen auf dem AICA, WAV-Wiedergabe |
+| Ton | gemischte Stimmen auf dem AICA, WAV-Wiedergabe; General MIDI auf 24 Stimmen des Soundchips (`kernel/midi.c`) |
 
 MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
 
@@ -29,8 +29,9 @@ MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
   Dieser Port ist quelltextkompatibel und hat ein eigenes Programmformat (ELF).
 - **Speicher:** 16 MB insgesamt (32 MB auf umgebauten Konsolen werden erkannt, nur im Emulator geprüft), auf dem Desktop sind gut 14 MB frei. Die Windows-Laufzeit belegt davon
   2 bis 3 MB. Wird es eng, nutzt sie unbelegten Texturspeicher der PowerVR2 für das Programm
-  mit. Reicht auch das nicht, packt sie Seiten, die das Programm länger nicht benutzt hat. So
-  laufen Daytona USA und Road Rash; große Spiele wie Need for Speed II SE brauchen trotzdem 32 MB. Amiga-Programme
+  mit. Reicht auch das nicht, packt sie Seiten, die das Programm länger nicht benutzt hat; was sich
+  nicht packen lässt, wandert in den Texturspeicher. So
+  laufen Daytona USA, Sega Rally und Road Rash; große Spiele wie Need for Speed II SE brauchen trotzdem 32 MB. Amiga-Programme
   bekommen je nach Größe 2, 4 oder 8 MB, mehr mit `QRXOS3 --mem MB programm`.
 - **Tempo:** Der JIT übersetzt x86 und 68k in SH-4-Code und ist in Rechenschleifen rund 39-mal (x86)
   und 11-mal (68k) so schnell wie der Interpreter. Gleitkomma läuft über Hilfsroutinen.
@@ -88,7 +89,7 @@ Bildschirmfoto: [docs/kompatibilitaet.md](docs/kompatibilitaet.md).
 ## Bedienen
 
 Ein Doppelklick startet Programme aller vier Welten; das passende Laufzeitprogramm wird am
-Dateiformat erkannt. `.wav` und `.mod` werden abgespielt. Im Terminal zeigt `help` die Befehle,
+Dateiformat erkannt. `.wav`, `.mid` und `.mod` werden abgespielt. Im Terminal zeigt `help` die Befehle,
 `dial` wählt sich ein (Nummer, Name und Kennwort: Einstellungen, Network). „Save“ in den
 Einstellungen sichert sie auf der VMU.
 

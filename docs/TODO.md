@@ -14,7 +14,7 @@ Erledigtes und Messwerte stehen in [ROADMAP.md](ROADMAP.md),
 | Sichtbarkeitsberechnung mittels PVS | Hoch | 🔴 | Prototyp: Raumsichtbarkeit (DCP3) im Viewer. Echte Karten: Portale zur Laufzeit. Fehlt: vorberechnetes PVS, Nutzung auch für KI und Entity-Updates |
 | LOD für Modelle und Geometrie | Hoch | 🟠 | Figuren haben zwei gröbere Fassungen (`skinlod.py`), eingerechnete Dekoration eine. Fehlt: einzelne statische Modelle (LWO) |
 | Komprimierte Skelettanimationen | Hoch | ✅ | 16 Bit je Komponente (`.md5anim.dca`), Bilddaten in einem Zwischenspeicher mit fester Größe |
-| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Fehlt: Hall über den DSP, Test auf echter Hardware |
+| ADPCM-Audio über AICA | Hoch | ✅ | Konverter (`convert.py sounds`), Backend mit 28 Stimmen und 6 Streams, Menümusik. Hall über den DSP. Fehlt: Test auf echter Hardware |
 | Speicherpools gegen Fragmentierung | Mittel | 🟠 | Teilweise: blockweise Skriptanweisungen, malloc statt idHeap. Beim Laden gemessen: unter 1 % des Heaps in Löchern. Offen für Segmentwechsel: Pool pro Segment, der beim Segmentwechsel komplett freigegeben wird |
 | DMA-Streaming vom GD-ROM | Mittel | 🟠 | Teilweise: KOS-Lesethread mit Vorhersage für VQ-Panels. Fehlt: DMA-Lesen direkt in Zielpuffer, Segmentdaten im Hintergrund |
 | Dynamische Renderauflösung | Mittel | 🟠 | Nicht begonnen. PVR-Ausgabe kleiner rendern und skalieren, wenn die Bildzeit über 33 ms steigt |
@@ -95,6 +95,9 @@ Die Messwerte der erledigten Punkte sind der Stand, als sie entstanden.
   - Dieselbe Rundreise auf der Dreamcast (Build mit `-DDC_SEGTOUR`, Flycast):
     alle drei Karten zweimal, 194 Wechsel, kein Abbruch, kein Zustand weicht
     ab, 1,8–6,5 s je Wechsel.
+  - [x] Suche nach Unbenutztem in einem Lauf statt vier, keine serielle
+    Ausgabe ohne `SERIAL.TXT`: 1,5–1,8 s statt 2,4–2,7 s (Flycast),
+    siehe `PERFORMANCE.md`. Offen: `.gui`-Dateien lose auf die Disc
   - Speicher: Skriptanweisungen liegen seitenweise im Tonspeicher (~540 KB),
     Dateinamen der PC-Bilder und -Töne werden nicht mehr gemerkt,
     statische Modelle (`.dsm`) und ihre Kollision (`.lwo.dcm`) kommen fertig von
@@ -397,8 +400,8 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 
 - [x] Kampf im Licht der Taschenlampe: 20–27 → 30–35 FPS mit einem Zombie direkt
   vor dem Spieler, siehe [PERFORMANCE.md](PERFORMANCE.md)
-- 🟠 Kämpfe: Kollisionsabfragen der Bewegung (rund 12 %) und Zeichnen naher
-  Figuren (`DrawSkinChunk`, 12 %)
+- [x] Zeichnen naher Figuren: rund 14 % schneller, siehe [PERFORMANCE.md](PERFORMANCE.md)
+- 🟠 Kämpfe: Kollisionsabfragen der Bewegung (noch rund 6 %)
 - [x] Spiellogik beschleunigt: Posen und Blickrichtung nur einmal pro Bild,
   siehe [PERFORMANCE.md](PERFORMANCE.md)
 - 🟠 The Dark Mod: Räume mit vielen Figuren (sieben Gäste: rund 33 FPS, vorher 17)
@@ -435,12 +438,58 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
 - [x] `dc/sys/dc_sound.cpp`: Klänge über 3 s laufen direkt von der Disc,
   gelesen von einem eigenen Thread. Kurze liegen im Sound-RAM (rund 1,1 MB neben den
   Skriptseiten), die am längsten unbenutzten weichen
-- 🟠 Hall (EFX) über den DSP des AICA
-- 🟠 Beim Wechsel des Kartenteils schweigt der Ton bis zum Weiterspielen
+- [x] Hall über den DSP des AICA (`dc_reverb.cpp`): 8 Rückkopplungen, 32 KB
+  Sound-RAM, keine Rechenzeit der CPU. Missionen mit `efxs/<karte>.efx` geben
+  die Räume vor, sonst entscheidet die Raumgröße. `s_dcReverb 0` schaltet ab.
+  Fehlt: Test auf echter Hardware
+- [x] Beim Wechsel des Kartenteils laufen Dauergeräusche weiter und gehen in
+  dieselben des neuen Teils über (`DC_HoldSounds`)
 - 🟠 Vollversion: Größe von `dcsound.bnk` messen. Die Datei kommt ganz auf jede
   Disc, für CD-R wäre eine Auswahl je Karte besser
 - 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die
   Engine gleichzeitig liest?
+
+## Koop am geteilten Bildschirm
+
+Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
+
+- [x] Etappe 1: zwei Spieler, zwei Bildhälften, Leben und Munition
+- [x] Etappe 2, in Flycast mit zwei Controllern getestet:
+  - Jeder behält den Anschluss seines Controllers. Fehlt einer, steht das in
+    seiner Bildhälfte. Start öffnet das Menü von beiden aus, jeder spürt nur
+    seine eigenen Treffer und Schüsse
+  - Wer zuerst über die Grenze eines Kartenteils geht, löst den Wechsel aus, der
+    andere kommt mit, auch ein toter (`idSegments::GatherPlayers`)
+  - Pausenmenü, „Go to partner“: zum Partner, etwa nach einem verpassten
+    Aufzug; es wechselt, wer den Knopf drückt
+  - PDA (L + hoch wie allein) für beide, über den ganzen Bildschirm. Immer
+    nur einer liest, die Welt steht solange still, auch der Partner. Zu geht
+    er mit derselben Taste oder mit Start von beiden. Seine Startseite mit
+    Zielen und Videos fehlte ab dem zweiten Öffnen, auch allein: behoben
+  - Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und
+    behält alles. Sind beide tot, geht es ins Hauptmenü
+  - Türen öffnen für beide. Nach einer Zwischensequenz stehen beide zusammen
+- [x] Etappe 3, in Flycast auf allen drei Karten der Demo getestet:
+  - Jeder hat das HUD des Originals, in drei Vierteln der Größe und an den Rändern
+    seiner Bildhälfte (`PlaceHud`). Beide zusammen kosten 2 ms je Bild, weil sie
+    abwechselnd und nur halb so oft neu entstehen
+  - Aufträge, Tipps, E-Mails, Funksprüche und Schlüssel gehen an beide
+  - Speichern und Laden mit beiden Spielern: 3 KB mehr auf der VMU. Größter
+    gemessener Stand 84 KB von 100 KB
+  - Beide nehmen Gesundheit und Waffen auf die nächste Karte mit
+- 🟠 Obere Bildhälfte auf echter Hardware ansehen: in Flycast wird sie grünlich, wo
+  viele durchsichtige Schichten übereinander liegen, etwa bei Rauch. Vermutlich
+  rundet der Emulator nach jeder Schicht auf 16 Bit, die Konsole erst am Ende
+- 🟠 Hangar am Ende des Intros: zu zweit rund 9,5 Bilder pro Sekunde, allein 15
+  (vorher 13). Zu zweit war der Grafikspeicher voll, Texturen und Teile der Anzeige
+  fehlten; das ist behoben. Messwerte in `docs/PERFORMANCE.md`
+- ✅ Zu zweit dachte die Hälfte der Gegner nicht: Ein Schritt umfasst dann zwei Takte,
+  die Einteilung nach Taktnummern (`dc_rates.h`) übersprang alle ungeraden. Betroffen
+  waren auch das Nachziehen der Waffe und die Taschenlampe, die Gegner weckt
+- 🟠 Volle Kämpfe zu zweit: im vollsten Testraum rund 12 statt 9 Bilder pro Sekunde, in
+  einem mittleren rund 21. Ein Bild kostet dort noch etwa 45 ms Zeichnen und 45 ms
+  Spiellogik, verteilt auf viele kleine Teile (docs/PERFORMANCE.md, „Kämpfe zu zweit“)
+- 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
 
 ## Werkzeuge und Tests
 

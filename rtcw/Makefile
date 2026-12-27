@@ -84,7 +84,7 @@ dc_US    := _
 # the SH4 has a fast root and is slow with double
 dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
 dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh tr_marks tr_backend tr_model) \
-  $(addprefix main/qcommon/,cm_trace cm_test q_math) sys/rt_gl sys/rt_pvr
+  $(addprefix main/qcommon/,cm_trace cm_test q_math vm) $(addprefix main/,server/sv_world server/sv_game client/cl_cgame) sys/rt_gl sys/rt_pvr
 dc_SYS   := rt_sys rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_sound rt_dc
 $(eval $(call platform,host))
 $(eval $(call platform,dc))

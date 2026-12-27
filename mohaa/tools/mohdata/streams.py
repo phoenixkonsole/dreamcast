@@ -85,15 +85,15 @@ def moods(files, level):
     return [(f'{name}/{mood}', path, volume.get(mood, 1)) for mood, path in tracks.items()]
 
 
-def build(files, level, pool):
-    """the content of streams.dat; b'' when the data has neither voices nor music"""
-    level = level.lower()
-    names = [n for n in sounds.wanted(files, level) if files.beside(n) and n.endswith('.wav')]
+def build(files, levels, pool):
+    """the content of streams.dat for these maps; b'' when the data has neither voices nor music"""
+    levels = [level.lower() for level in levels]
+    names = [n for n in sorted({n for level in levels for n in sounds.wanted(files, level)}) if files.beside(n) and n.endswith('.wav')]
     voices = [sounds.samples(files.read(n)) for n in names]
     voices = [sounds.resampled(s, r, VOICE) for s, r in voices]
     pieces = [(n, len(p) * 2, 200, p) for n, p in zip(names, sounds.adpcm(voices))] if names else []
-    script = files.text(f'maps/{level}.scr') if f'maps/{level}.scr' in files else ''
-    around = moods(files, level)
+    script = '\n'.join(files.text(f'maps/{level}.scr') for level in levels if f'maps/{level}.scr' in files)
+    around = [mood for level in levels for mood in moods(files, level.rsplit('/', 1)[-1])]
     music = [(pk3.clean(n), pk3.clean(n), 1) for n in sorted(set(re.findall(r'sound/music/\S+?\.mp3', script, re.I)) | {MENU})]
     wanted = {path: channels for some, channels in ((around, 1), (music, 2)) for _, path, _ in some if path in files}
     coded = {path: [pool.submit(encode, c) for c in decoded(files.read(path), channels)] for path, channels in wanted.items()}

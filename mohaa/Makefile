@@ -10,13 +10,21 @@ DATA := ../out/mohaa
 FULL := $(DATA)/full
 PROGRAMS := ../build/mohaa
 TOUR :=
-.PHONY: data names check disc program creator
+.PHONY: data names check disc program creator spearhead
 
 data:
 	@test -d "$(DEMO)" || { echo "DEMO=folder with the unpacked demo is missing"; exit 1; }
 	@mkdir -p $(FULL)/main $(DATA)
 	find "$(realpath $(DEMO))" \( -iname '*.pk3' -o -iname '*.wav' -o -iname '*.mp3' \) -exec ln -sf {} $(abspath $(FULL)/main)/ \;
 	PYTHONPATH=tools python3 -m mohdata.make $(FULL) $(DATA)
+
+# the same with the files of Spearhead's demo; the lists of names of its maps come from "mohgame" as below, with MOH_ARMS=1
+SPEARHEAD := ../out/spearhead
+spearhead:
+	@test -d "$(DEMO)" || { echo "DEMO=folder with the unpacked demo is missing"; exit 1; }
+	@mkdir -p $(SPEARHEAD)/full/demota
+	find "$(realpath $(DEMO))" \( -iname '*.pk3' -o -iname '*.wav' -o -iname '*.mp3' -o -iname '*.mus' \) -exec ln -sf {} $(abspath $(SPEARHEAD)/full/demota)/ \;
+	PYTHONPATH=tools python3 -m mohdata.make $(SPEARHEAD)/full $(SPEARHEAD)
 
 # which files, figures and weapons the map uses: needed again when the game logic or the map changes
 names:
@@ -42,4 +50,6 @@ creator: program
 	@mkdir -p $(CREATOR)
 	sh-elf-objcopy -O binary -R .stack $(PROGRAMS)/dc/mohgame.elf $(CREATOR)/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "MEDAL OF HONOR AA" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
-	chmod 644 $(CREATOR)/*
+	@mkdir -p $(dir $(CREATOR))spearhead
+	$(KOS_BASE)/utils/makeip/makeip -f -g "MOH SPEARHEAD" -c "PASCAL PAPARA" $(dir $(CREATOR))spearhead/IP.BIN
+	chmod 644 $(CREATOR)/* $(dir $(CREATOR))spearhead/*

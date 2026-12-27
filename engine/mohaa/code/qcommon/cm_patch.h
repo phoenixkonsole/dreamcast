@@ -72,9 +72,20 @@ properly.
 
 typedef struct {
 	float	plane[4];
+#ifndef MOHAA_PORT
 	int		signbits;		// signx + (signy<<1) + (signz<<2), used as lookup during collision
+#endif
 } patchPlane_t;
 
+#ifdef MOHAA_PORT
+typedef struct { // a third of the memory, there are thousands of them
+	short		surfacePlane;
+	short		numBorders;
+	short		borderPlanes[4+6+16];
+	byte		borderInward[4+6+16];
+	byte		borderNoAdjust[4+6+16];
+} facet_t;
+#else
 typedef struct {
 	int			surfacePlane;
 	int			numBorders;		// 3 or four + 6 axial bevels + 4 or 3 * 4 edge bevels
@@ -82,14 +93,26 @@ typedef struct {
 	int			borderInward[4+6+16];
 	qboolean	borderNoAdjust[4+6+16];
 } facet_t;
+#endif
 
 typedef struct patchCollide_s {
 	vec3_t	bounds[2];
 	int		numPlanes;			// surface planes plus edge planes
 	patchPlane_t	*planes;
 	int		numFacets;
+#ifdef MOHAA_PORT
+	// One after the other: surface plane, number of borders, borders: plane, and PATCH_INWARD. A quarter of
+	// the memory of facet_t, which has room for 26 borders and is only used to make them.
+	const unsigned short	*facets;
+#else
 	facet_t	*facets;
+#endif
 } patchCollide_t;
+
+#ifdef MOHAA_PORT
+#define PATCH_INWARD	0x8000		// planes are below MAX_PATCH_PLANES
+#define PATCH_PLANE		0x7fff
+#endif
 
 
 #define	MAX_GRID_SIZE	129

@@ -1,4 +1,5 @@
-"""Reads the CD image of the demo and the archives of its installer (InstallShield 6).
+"""Reads the CD image of the demo and the archives of its installer (InstallShield 6);
+of Spearhead's demo the program that holds this installer.
 
 Nothing of the installer is ever run."""
 import hashlib
@@ -85,3 +86,68 @@ class Cabinets:
             step(part)
         if written != size or check.digest() != md5:
             raise ValueError(f'{name} is damaged')
+
+
+class Parts:
+    """Pieces of a file by name, like Iso"""
+
+    def __init__(self, file, files):
+        self.file, self.files = file, files
+
+    read = Iso.read
+
+
+# in the program of Spearhead's demo: a packed stream with a second program, and in there a cabinet
+STREAM, CABINET = 0x1e5fe, 283964
+
+
+def setup(path, target, step=lambda size: None):
+    """Writes the files of the installer in Spearhead's demo one after the other to target -> Parts"""
+    with open(path, 'rb') as f:
+        f.seek(STREAM)
+        unpack, skip, rest, head = zlib.decompressobj(-15), CABINET, b'', None
+        files, left, last, written = {}, [], b'', 0
+        while not unpack.eof and (left or head is None):
+            block = f.read(1 << 18)
+            if not block:
+                raise ValueError('the demo is cut off')
+            step(len(block))
+            try:
+                rest += unpack.decompress(block)
+            except zlib.error as e:
+                raise ValueError(f'the demo is damaged: {e}')
+            if skip:
+                cut = min(skip, len(rest))
+                rest, skip = rest[cut:], skip - cut
+            if head is None and not skip and (len(rest) > 65536 or unpack.eof):
+                head = 1
+                if rest[:4] != b'MSCF':
+                    raise ValueError('no cabinet in the demo')
+                at, folders, count, flags = *struct.unpack_from('<I', rest, 16), *struct.unpack_from('<HHH', rest, 26)
+                start, blocks, kind = struct.unpack_from('<IHH', rest, 36)
+                if folders != 1 or flags or kind & 15 != 1:
+                    raise ValueError('unknown cabinet')
+                for _ in range(count):
+                    size, first = struct.unpack_from('<II', rest, at)
+                    end = rest.index(b'\0', at + 16)
+                    files[rest[at + 16:end].decode('latin1').split('\\')[-1].upper()] = first, size
+                    at = end + 1
+                rest, left = rest[start:], range(blocks)
+            at = 0
+            while left and at + 8 <= len(rest):     # every block: check sum, packed and full size, "CK"
+                packed, full = struct.unpack_from('<4xHH', rest, at)
+                if at + 8 + packed > len(rest):
+                    break
+                if rest[at + 8:at + 10] != b'CK':
+                    raise ValueError('the cabinet is damaged')
+                last = zlib.decompressobj(-15, zdict=last).decompress(rest[at + 10:at + 8 + packed])
+                if len(last) != full:
+                    raise ValueError('the cabinet is damaged')
+                target.write(last)
+                written += full
+                at += 8 + packed
+                left = left[1:]
+            rest = rest[at:]
+    if left or head is None or any(first + size > written for first, size in files.values()):
+        raise ValueError('the demo is cut off')
+    return Parts(target, files)

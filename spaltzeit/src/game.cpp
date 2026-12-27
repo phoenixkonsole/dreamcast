@@ -1,4 +1,5 @@
 #include "game.h"
+#include "text.h"
 
 using namespace story;
 
@@ -28,7 +29,7 @@ void Game::spawn(int slot, Species s, Vec at, Mood m) {
     d.orbit = random() < .5f ? -1 : 1;
     d.timer = random() * 3;
     d.health = s == RAPTOR ? 60 : s == TYRANT ? 900 : 5000;
-    d.scale = s == RAPTOR ? .92f + random() * .2f : s == TYRANT ? 1 : .8f + random() * .35f;
+    d.scale = s == RAPTOR ? .92f + random() * .2f : s == TYRANT ? 1 : s == TRIKE ? .9f + random() * .25f : .8f + random() * .35f;
 }
 
 int Game::alive(Species s) const {
@@ -39,7 +40,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[ACTS][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT];
+    static Block block[NEON + 1][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT > war::SITE_COUNT + 8 ? valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT : war::SITE_COUNT + 8];
     act = a;
     world = maps[a];
     int n = 0;
@@ -56,8 +57,8 @@ void Game::travel(Act a) {
     } else if (a == ICE) {
         static constexpr float half[][3] = {{2.6f, 2.6f, 3}, {2.3f, 2.3f, 2.6f}, {.12f, .12f, 5}, {.12f, .12f, 5}, {2.0f, .9f, 1.4f}, {1.9f, 1.6f, 2.4f}, {.9f, .4f, 1.2f}, {.6f, .6f, .4f}};
         for (const ice::Site &s : ice::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
-    } else if (a == CITY) {
-        const city::Plan &p = city::plan;
+    } else if (a == CITY || a == NEON) {
+        const city::Plan &p = city::plan = city::plans[a == NEON];
         world.blocks = p.block;
         world.blockCount = p.blocks;
         world.blockFirst = p.first;
@@ -65,13 +66,67 @@ void Game::travel(Act a) {
         world.decks = p.deck;
         world.deckCount = p.decks;
         return;
+    } else if (a == WAR) {
+        // halbe Seiten und Höhe je Art; 0: hält niemanden auf
+        static constexpr float half[war::KINDS][3] = {{4.7f, 7.0f, 7}, {7.6f, 5.7f, 7}, {2.7f, 3.7f, 7}, {7.4f, 4.4f, 9}, {}, {3.05f, .38f, 1.12f}, {1.6f, .09f, 1.0f}, {.75f, .65f, 1.1f}, {1.5f, .8f, 1.3f},
+                                                         {1.0f, 1.0f, 1.2f}, {.75f, .6f, .85f}, {.08f, .08f, 5}, {.08f, .08f, 5}, {.6f, .6f, .4f}, {1.6f, .45f, .7f}};
+        for (const war::Site &q : war::SITES) {
+            const float *h = half[q.kind];
+            if (h[0] > 0 && q.kind != war::CHURCH_) add(q.x, q.y, q.yaw, h[0], h[1], h[2]);
+        }
+        for (float x : {-1.75f, 1.75f}) add(war::BRIDGE.x + x, war::BRIDGE.y, PI / 2, 8.4f, .08f, 1.0f);          // Geländer
+        for (const war::Site &q : war::SITES) if (q.kind == war::CHURCH_) add(q.x, q.y, q.yaw, half[q.kind][0], half[q.kind][1], half[q.kind][2]);      // zuletzt: sie fliegt in die Luft
+        static Deck bridge{war::BRIDGE.x, war::BRIDGE.y, 0, 1, 8.6f, 1.75f, 0, 0};
+        bridge.z0 = maps[a].land(war::BRIDGE.x, war::BRIDGE.y - 8.6f) + .12f;
+        bridge.z1 = maps[a].land(war::BRIDGE.x, war::BRIDGE.y + 8.6f) + .12f;
+        world.decks = &bridge;
+        world.deckCount = 1;
+    } else if (a == DDAY) {
+        using namespace shore;
+        static Block built[SITE_COUNT + 16];
+        static constexpr float half[KINDS][3] = {{.8f, .8f, 1.3f}, {}, {3.1f, 1.35f, 2.3f}, {.95f, .36f, .85f}, {2.5f, .35f, 1.35f}, {2.5f, .5f, .3f}, {3.4f, 2.2f, 3.5f}, {2.5f, 1.2f, .75f}, {}, {.6f, .4f, .5f}, {1.3f, 1.0f, 1.6f}, {5.4f, 1.7f, 1.7f}, {}, {}, {1.5f, .45f, 2.4f}};
+        auto put = [&](float x, float y, float yaw, float along, float across, float h, float top = 1e9f) { built[n++] = {x, y, cosf(yaw), sinf(yaw), along, across, h, top}; };
+        const Site *last = nullptr;
+        for (const Site &q : SITES) {
+            const float *h = half[q.kind];
+            if (h[0] <= 0) continue;
+            if (q.kind == shore::WIRE && fabsf(q.x - BREACH.x) < 1) { last = &q; continue; }
+            if (q.kind == REVET) put(q.x - sinf(q.yaw) * 1.25f, q.y + cosf(q.yaw) * 1.25f, q.yaw, h[0], h[1], h[2], maps[a].land(MG.x, MG.y) + .3f);
+            else put(q.x, q.y, q.yaw, h[0], h[1], h[2]);
+        }
+        // Geschützbunker: vier Wände, vorn die Scharte, hinten die Tür
+        put(188.8f, 318, PI / 2, 7, .8f, 5); put(203.2f, 318, PI / 2, 7, .8f, 5);
+        put(192.95f, 324.2f, 0, 4.95f, .8f, 5); put(202.05f, 324.2f, 0, 1.95f, .8f, 5);
+        put(191.15f, 311.8f, 0, 3.15f, .8f, 5); put(200.85f, 311.8f, 0, 3.15f, .8f, 5); put(196, 311.8f, 0, 1.7f, .8f, .95f);
+        // das Boot des Spielers am Strand
+        for (float x : {-1.45f, 1.45f}) put(BEACHED.x + x, BEACHED.y, PI / 2, HALF, .2f, 3.0f, FLOOR + 1.5f);
+        put(BEACHED.x, BEACHED.y - 4.3f, 0, 1.6f, 1.1f, 3.0f, FLOOR + 1.5f);
+        put(last->x, last->y, last->yaw, half[shore::WIRE][0], half[shore::WIRE][1], half[shore::WIRE][2]);      // zuletzt: diesen Draht sprengt der Spieler
+        static constexpr Deck hull{BEACHED.x, BEACHED.y, 0, 1, HALF, 1.25f, FLOOR, FLOOR};
+        world.decks = &hull;
+        world.deckCount = 1;
+        world.blocks = built;
+        world.blockCount = n;
+        return;
+    } else if (a == DOOMSDAY) {
+        static constexpr float half[last::KINDS][3] = {{1.5f, 1.5f, 2.6f}, {4.4f, 3.4f, 5}, {.2f, .2f, 4}, {.62f, .5f, .95f}, {}, {5.2f, 3.0f, 3.2f}, {}};
+        for (const last::Site &q : last::SITES) add(q.x, q.y, q.yaw, half[q.kind][0], half[q.kind][1], half[q.kind][2]);
+        aboard = false;
     } else add(WRECK.x, WRECK.y, WRECK_YAW, 2.9f, 1.2f, 2.3f);
     world.blocks = block[a];
     world.blockCount = n;
 }
 
 void Game::reset() {
+    const Mark was = saved;             // gehört wie die Meldung zum Programm, nicht zum Durchgang
+    const Notice told = notice;
+    const float since = noticeTime;
+    const bool typed = keys;
     *this = Game{};
+    saved = was;
+    notice = told;
+    noticeTime = since;
+    keys = typed;
     travel(BAY);
     settle();
 }
@@ -83,6 +138,7 @@ void Game::title() {                    // das Spiel verrät am Anfang nichts vo
     pick = last;
     beginNight(night::MUSTER);
     screen = TITLE;
+    row = resumable() ? CONTINUE : CHAPTER;
     lineTime = 0;
 }
 
@@ -124,7 +180,7 @@ void Game::embark(int c) {
     if (c == 1) { start(); return; }
     if (fetch) fetch(c);
     chapter = pick = c;
-    if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
+    if (c == 8) beginNeon(neon::ARRIVE); else if (c == 7) beginLast(last::ARRIVE); else if (c == 6) beginShore(shore::BOAT); else if (c == 5) beginWar(war::WAKE); else if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
     screen = INTRO;
     screenTime = 0;
     card = 0;
@@ -163,6 +219,88 @@ void Game::enter(Goal g) {
 }
 
 Vec Game::target() const {
+    if (act == NEON) switch (era) {
+        case neon::ARRIVE: return neon::STOOL;
+        case neon::ALLEYS: return {160.5f, 130};
+        case neon::WALKERS: return phase ? neon::PAD : strider[0].pos;
+        case neon::FALLOUT: return neon::RIFT;
+        case neon::SUMMIT: {
+            int best = -1;
+            for (int k = 0; k < neon::RELAYS; ++k) if (relay[k] > 0 && (best < 0 || flat(neon::RELAY[k], me.pos) < flat(neon::RELAY[best], me.pos))) best = k;
+            return best < 0 ? me.pos : neon::RELAY[best];
+        }
+        case neon::TURN: {
+            int best = -1;
+            for (int k = 0; k < FOES; ++k) if (foe[k].active && foe[k].health > 0 && !foe[k].ours && (best < 0 || flat(foe[k].pos, me.pos) < flat(foe[best].pos, me.pos))) best = k;
+            return best < 0 ? me.pos : foe[best].pos;
+        }
+        default: return me.pos;
+    }
+    if (act == DOOMSDAY) switch (fate) {
+        case last::WEAPON: return last::ARMS_AT;
+        case last::LANDING_FIELD: return last::LEVER;
+        case last::LOOSE: case last::LIFT: case last::IMPACT: case last::DONE: return me.pos;
+        case last::CARGO: case last::BROOD: case last::ENGINES: case last::BRIDGE: {       // wer noch steht, sonst die Tür
+            const last::Imp *best = nullptr;
+            const int group = 3 + fate - last::CARGO;
+            for (const last::Imp &q : imp) if (q.active && q.health > 0 && q.group == group && (!best || flat(q.pos, me.pos) < flat(best->pos, me.pos))) best = &q;
+            const float door = last::ROOMS[group * 2 - 6].y0 + 3;
+            return best && me.pos.y > door - 3 ? best->pos : Vec{410, door, last::DECK};
+        }
+        default: return last::PATH[leg < last::PATHS ? leg : last::PATHS - 1];
+    }
+    if (act == DDAY) switch (beach) {
+        case shore::LANDING: return shore::RAMP + Vec{0, 4};
+        case shore::BEACH: return Vec{234, 212.4f};
+        case shore::WALL: return carrying ? shore::BREACH + Vec{0, -3.4f} : shore::TORPEDO;
+        case shore::BLOW: return Vec{227, 212.6f};
+        case shore::GAP: {
+            if (me.arm != shore::THOMPSON && me.pos.y > 234 && me.pos.y < 247) return shore::DROP;
+            for (int k = 1; k < shore::PATHS; ++k) if (me.pos.y < shore::PATH[k].y - 1.6f) return shore::PATH[k];
+            return shore::PATH[shore::PATHS - 1];
+        }
+        case shore::TRENCHES_: {                        // der nächste Verteidiger im Graben
+            int best = -1;
+            for (int k = 0; k < FOES; ++k) if (foe[k].active && foe[k].health > 0 && !foe[k].ours && (best < 0 || flat(foe[k].pos, me.pos) < flat(foe[best].pos, me.pos))) best = k;
+            return best < 0 ? me.pos : foe[best].pos;
+        }
+        case shore::BUNKER: return fuse >= 0 ? Vec{272, 306.25f} : me.pos.x < 283 ? Vec{284.5f, 306.25f} : shore::NEST_BACK;
+        case shore::BATTERY: {
+            if (foe[HIGH].active && foe[HIGH].health > 0 && flat(me.pos, shore::DOOR) < 7) return foe[HIGH].pos;
+            if (me.pos.x < 204 && me.pos.y < 324) return shore::CHARGE;
+            int k = 0;                                  // das Stück Graben, in dem er steht, bis zu dessen Ende
+            float least = 1e9f;
+            for (int i = 0; i + 1 < shore::TRENCHES; ++i) {
+                const Vec a = shore::TRENCH[i], d = shore::TRENCH[i + 1] - a;
+                const float t = clamp(((me.pos.x - a.x) * d.x + (me.pos.y - a.y) * d.y) / (d.x * d.x + d.y * d.y), 0, 1), r = flat(me.pos, a + d * t);
+                if (r < least - .01f) { least = r; k = i; }
+            }
+            if (flat(me.pos, shore::TRENCH[k + 1]) < 1.6f) ++k;
+            return k + 1 < shore::TRENCHES ? shore::TRENCH[k + 1] : shore::CHARGE;
+        }
+        case shore::FUSE: return me.pos.y < 325 ? shore::DOOR : shore::MG;
+        case shore::HOLD: return shore::MG;
+        case shore::OPEN: return me.pos.y > 327.4f ? shore::DOOR : me.pos.y > 323 ? Vec{199, 322} : shore::RIFT;
+        default: return me.pos;
+    }
+    if (act == WAR) switch (field) {
+        case war::WAKE: {                               // von Punkt zu Punkt durch den Mais
+            constexpr int n = sizeof war::PATH / sizeof *war::PATH;
+            for (int k = 1; k < n; ++k) if (me.pos.y < war::PATH[k].y - 3) return war::PATH[k];
+            return war::CHEST;
+        }
+        case war::MUSTER: return war::CHEST;
+        case war::WOODS: case war::BATTERY: {
+            int k = 0;
+            for (int i = 0; i < war::FLANKS; ++i) if (flat(war::FLANK[i], me.pos) < flat(war::FLANK[k], me.pos)) k = i;
+            return k + 1 < war::FLANKS ? war::FLANK[k + 1] : war::PIECE;
+        }
+        case war::GUNS: return war::PIECE;
+        case war::ADVANCE: return phase >= 3 ? me.pos.y < 340 ? war::BRIDGE + Vec{0, -9} : Vec{182, 366} : Vec{182, company[4].pos.y + 2};
+        case war::VILLAGE: return foe[HIGH].pos;
+        case war::POWDER: return ruin > 4 ? war::RIFT : ruin > 0 ? me.pos : Vec{184, 362};
+        default: return me.pos;
+    }
     if (act == CITY) switch (town) {
         case city::ARRIVE: return city::TABLE + Vec{4.6f, 0};
         case city::ALARM: return Vec{me.pos.x < 144 ? 137.5f : 150.5f, 98, 8};
@@ -205,6 +343,33 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (act == NEON) { screen = PLAY; beginNeon(era); return; }
+    if (act == DOOMSDAY) {
+        screen = PLAY;
+        beginLast(fate == last::WEAPON ? last::STRANGERS : fate == last::LOOSE ? last::LANDING_FIELD : fate == last::LIFT ? last::RUN : fate);
+        return;
+    }
+    if (act == DDAY) {
+        using namespace shore;
+        screen = PLAY;
+        const int now = wave;
+        const Stage at = beach == BLOW ? WALL : beach == FUSE ? BATTERY : beach;
+        beginShore(at);
+        if (at == HOLD && now > 0) wave = now;          // das MG hält ab der laufenden Welle
+        return;
+    }
+    if (act == WAR) {
+        screen = PLAY;
+        if (field == war::ADVANCE && phase >= 3) beginStorm();
+        else if (field == war::HOLD && wave > 0) {          // an der Mauer geht es mit der laufenden Welle weiter
+            const int now = wave;
+            beginWar(war::HOLD);
+            wave = now;
+            if (wave >= 3) phase = 3;
+        }
+        else beginWar(field <= war::MUSTER ? war::WAKE : field == war::POWDER ? war::VILLAGE : field);
+        return;
+    }
     if (act == CITY) { screen = PLAY; beginCity(town); return; }
     if (act == ICE) {
         screen = PLAY;
@@ -239,20 +404,75 @@ void Game::checkpoint() {
     me.yaw = atan2f(to.y, to.x);
 }
 
+Mark Game::mark() const {
+    if (screen == OUTRO) return {uint8_t(chapter + 1), 0, Mark::FRESH};         // nach dem letzten Kapitel wartet das nächste
+    Mark m{uint8_t(chapter), uint8_t(act), Mark::FRESH};
+    switch (act) {
+        case NIGHT: if (stage >= night::TRAIL_RUN) m.stage = stage < night::FLY ? night::TRAIL_RUN : night::FLY; break;
+        case BAY: m.stage = goal <= GET_RIFLE ? GET_RIFLE : goal; break;
+        case VALLEY: if (vale > valley::HUNTERS) m.stage = vale >= valley::PRIEST ? valley::PRIEST : vale; break;
+        case ICE: if (lake > ice::CHOOSE) m.stage = lake == ice::BREAKING ? ice::RETREAT : lake; break;
+        case CITY: if (town > city::FEAST) m.stage = town; break;
+        case WAR: if (field > war::MUSTER) m.stage = field == war::POWDER ? war::VILLAGE : field; break;
+        case DDAY: if (beach > shore::BOAT) m.stage = beach == shore::BLOW ? shore::WALL : beach == shore::FUSE ? shore::BATTERY : beach; break;
+        case NEON: if (era > neon::ARRIVE) m.stage = era; break;
+        case DOOMSDAY: if (fate > last::ARRIVE) m.stage = fate == last::WEAPON ? last::STRANGERS : fate == last::LOOSE ? last::LANDING_FIELD : fate == last::LIFT ? last::RUN : fate; break;
+        default: break;
+    }
+    return m;
+}
+
+bool Game::resume(Mark m) {
+    if (m.chapter < 1 || m.chapter > CHAPTERS) return false;
+    if (m.stage == Mark::FRESH) { embark(m.chapter); return true; }
+    // Nur was es gibt: Die Karte kann beschädigt oder von einer anderen Fassung sein
+    const bool good = m.chapter == 1 ? (m.act == NIGHT && (m.stage == night::TRAIL_RUN || m.stage == night::FLY)) || (m.act == BAY && m.stage >= GET_RIFLE && m.stage < story::DONE)
+                    : m.chapter == 2 ? m.act == VALLEY && m.stage > valley::HUNTERS && m.stage <= valley::PRIEST
+                    : m.chapter == 3 ? m.act == ICE && m.stage > ice::CHOOSE && m.stage < ice::DONE && m.stage != ice::BREAKING
+                    : m.chapter == 4 ? m.act == CITY && m.stage > city::FEAST && m.stage < city::DONE
+                    : m.chapter == 5 ? m.act == WAR && m.stage > war::MUSTER && m.stage < war::POWDER
+                    : m.chapter == 8 ? m.act == NEON && m.stage > neon::ARRIVE && m.stage < neon::DONE
+                    : m.chapter == 7 ? m.act == DOOMSDAY && m.stage > last::ARRIVE && m.stage < last::DONE && m.stage != last::WEAPON && m.stage != last::LOOSE && m.stage != last::LIFT
+                                     : m.act == DDAY && m.stage > shore::BOAT && m.stage < shore::DONE && m.stage != shore::BLOW && m.stage != shore::FUSE;
+    if (!good) return false;
+    if (fetch) fetch(m.chapter);
+    reset();
+    chapter = pick = m.chapter;
+    if (m.act == NIGHT) stage = night::Stage(m.stage);
+    if (m.act == VALLEY) vale = valley::Stage(m.stage);
+    if (m.act == ICE) lake = ice::Stage(m.stage);
+    if (m.act == CITY) town = city::Stage(m.stage);
+    if (m.act == WAR) field = war::Stage(m.stage);
+    if (m.act == DDAY) beach = shore::Stage(m.stage);
+    if (m.act == DOOMSDAY) fate = last::Stage(m.stage);
+    if (m.act == NEON) era = neon::Stage(m.stage);
+    act = Act(m.act);
+    if (act == BAY) {
+        stage = night::OVER;
+        goal = Goal(m.stage);
+        me.armed = goal > GET_RIFLE;
+        me.spare = 100;
+    }
+    checkpoint();
+    deaths = 0;
+    black = 1;
+    return true;
+}
+
 // ------------------------------------------------------------------ Spieler
 
 void Game::movePlayer(const Input &in, float dt) {
     me.zoom = approach(me.zoom, in.aim && me.armed && me.reload <= 0 ? 1 : 0, dt * 6);
     float rate = mix(2.6f, 1.2f, me.zoom);
-    me.yaw = wrap(me.yaw - in.turn * rate * dt);
-    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt, -1.3f, 1.3f);
-    me.sway = mix(me.sway, in.turn, clamp(dt * 8, 0, 1));
+    me.yaw = wrap(me.yaw - in.turn * rate * dt - in.turnBy * rate / 2.6f);
+    me.pitch = clamp(me.pitch + in.look * rate * .7f * dt + in.lookBy * rate / 2.6f, -1.3f, 1.3f);
+    me.sway = mix(me.sway, clamp(in.turn + in.turnBy * 8, -1, 1), clamp(dt * 8, 0, 1));
     me.crouched = in.crouch && me.grounded;
     me.eye = approach(me.eye, eyeHeight(me), dt * 4);
 
     float wade = clamp(-me.pos.z / 1.2f, 0, 1);
     bool running = in.run && in.forward > .5f && !me.crouched && !in.aim;
-    float speed = (me.crouched ? 1.7f : running ? 6.4f : in.aim ? 2.2f : 4.0f) * (1 - .55f * wade);
+    float speed = (me.crouched ? 1.7f : me.musket && me.reload > 0 ? 2.6f : running ? 6.4f : in.aim ? 2.2f : 4.0f) * (1 - .55f * wade);
     float c = cosf(me.yaw), s = sinf(me.yaw), l = sqrtf(in.forward * in.forward + in.side * in.side);
     if (l > 1) l = 1 / l; else l = 1;
     Vec move{(c * in.forward + s * in.side) * l * speed * dt, (s * in.forward - c * in.side) * l * speed * dt};
@@ -267,6 +487,7 @@ void Game::movePlayer(const Input &in, float dt) {
     }
     world.push(next, .4f);
     float moved = flat(next, me.pos), floor = world.height(next.x, next.y);
+    if (act == DDAY) floor = fmaxf(floor, -1.2f);      // im tiefen Wasser schwimmt er
     me.pos.x = next.x;
     me.pos.y = next.y;
     if (me.grounded && in.jump) { me.fall = 4.6f; me.grounded = false; }
@@ -290,38 +511,47 @@ void Game::movePlayer(const Input &in, float dt) {
     me.kick = fmaxf(me.kick - dt * 7, 0);
     me.flash = fmaxf(me.flash - dt, 0);
     me.cool -= dt;
-    if (me.hurt <= 0 && me.health < 60) me.health += 4 * dt;      // erholt sich nur teilweise
+    if (act == DDAY || act == DOOMSDAY || act == NEON) { if (me.hurt <= 0 && me.health < 80) me.health += 7 * dt; }
+    else if (me.hurt <= 0 && me.health < 60) me.health += 4 * dt;      // erholt sich nur teilweise
     if (me.reload > 0 && (me.reload -= dt) <= 0) {
-        int take = 20 - me.clip < me.spare ? 20 - me.clip : me.spare;
+        const int full = me.musket ? 1 : shore::ARMS[me.arm].clip, take = full - me.clip < me.spare ? full - me.clip : me.spare;
         me.clip += take;
         me.spare -= take;
     }
     bool empty = me.clip == 0 && in.fire;
-    if (me.armed && me.reload <= 0 && me.clip < 20 && me.spare > 0 && (in.reload || empty)) {
-        me.reload = 1.7f;
+    if (me.musket) {                                    // Pulver, Kugel, Ladestock: dauert, und wer rennt, lädt nicht
+        if (me.armed && me.reload <= 0 && me.clip < 1 && me.spare > 0 && me.stab <= 0 && me.cool <= 0) { me.reload = war::RELOAD_TIME; sound(RAMROD, me.pos, .8f, false); }
+        if (me.armed && me.pull && me.clip > 0 && me.stab <= 0 && me.cool <= 0) fireMusket();
+        return;
+    }
+    if (me.armed && me.reload <= 0 && me.clip < shore::ARMS[me.arm].clip && me.spare > 0 && (in.reload || empty)) {
+        me.reload = shore::ARMS[me.arm].reload;
         sound(RELOAD, me.pos, .8f, false);
     }
     if (me.armed && !me.bow && in.fire && me.clip > 0 && me.reload <= 0 && me.cool <= 0) shoot();
 }
 
 void Game::shoot() {
+    const shore::Gun &gun = shore::ARMS[me.arm];
     --me.clip;
-    me.cool = .14f;
+    me.cool = gun.pace;
     me.kick = 1;
     me.flash = .05f;
     noise = 95;
-    sound(SHOT, me.pos, .9f, false);
-    float wide = mix(.022f, .004f, me.zoom);
+    sound(me.arm == shore::GARAND ? GARANDSHOT : me.arm == shore::THOMPSON ? TOMMYSHOT : me.arm == shore::RAIL ? RAILSHOT : me.arm == shore::PLASMA ? PLASMASHOT : SHOT, me.pos, .9f, false);
+    if (me.arm == shore::GARAND && !me.clip) sound(PING, me.pos, .7f, false);
+    float wide = mix(gun.wide, gun.wide * .18f, me.zoom);
     Vec dir = forward(), right{sinf(me.yaw), -cosf(me.yaw), 0}, o = eye();
     dir = unit(dir + right * ((random() - .5f) * wide) + Vec{0, 0, (random() - .5f) * wide});
-    me.pitch = clamp(me.pitch + .012f, -1.3f, 1.3f);
+    me.pitch = clamp(me.pitch + (me.arm == shore::GARAND ? .02f : .012f), -1.3f, 1.3f);
+    if (act == NEON) { volley8(o, dir); return; }
     float hit = world.trace(o, dir, 140);
     Dino *struck = nullptr;
     bool head = false;
     for (Dino &d : dino) {
         if (!d.active || d.mood == DEAD) continue;
         // drei Kugeln: Hüfte, Brust, Kopf
-        float s = d.scale * (d.species == RAPTOR ? 1 : d.species == TYRANT ? 3.4f : 4.2f);
+        float s = d.scale * (d.species == RAPTOR ? 1 : d.species == TYRANT ? 3.4f : d.species == TRIKE ? 1.7f : 4.2f);
         Vec f{cosf(d.yaw), sinf(d.yaw), 0};
         struct { float along, up, r; } ball[3] = {{0, .85f, .34f}, {.42f, .98f, .30f}, {.95f, 1.52f, .24f}};
         if (d.species == TYRANT) ball[2] = {1.15f, .90f, .24f};
@@ -333,7 +563,7 @@ void Game::shoot() {
         }
     }
     Soldier *man = nullptr;
-    for (Soldier &f : foe) if (f.active && f.health > 0) {
+    for (Soldier &f : foe) if (f.active && f.health > 0 && !(act == DDAY && f.ours)) {
         float tall = 1.62f - f.crouch * .55f;
         struct { float up, r; } ball[3] = {{.55f, .34f}, {tall - .45f, .36f}, {tall, .17f}};
         for (int k = 0; k < 3; ++k) {
@@ -342,11 +572,44 @@ void Game::shoot() {
             if (along > 0 && along < hit && length(c - o - dir * along) < ball[k].r) { hit = along; man = &f; head = k == 2; }
         }
     }
+    Extra *far = nullptr;
+    if (act == DDAY) for (int k = shore::GIS; k < shore::GIS + shore::GRENADIERS; ++k) {
+        Extra &e = extra[k];
+        if (!e.active || e.fall > 0) continue;
+        const Vec c = e.pos + Vec{0, 0, e.mode == 2 ? .4f : .95f};
+        const float along = dot(c - o, dir);
+        if (along > 0 && along < hit && length(c - o - dir * along) < .45f) { hit = along; far = &e; man = nullptr; }
+    }
+    shore::Dog *beast = act == DDAY ? dogHit(o, dir, hit, 0) : nullptr;
+    last::Imp *small = nullptr;
+    if (act == DOOMSDAY) for (last::Imp &q : imp) if (q.active && q.health > 0 && q.mode != last::Imp::SERVE) {
+        struct { float up, r; } ball[3] = {{.45f, .30f}, {.82f, .30f}, {1.12f, .22f}};
+        if (q.big) { ball[0] = {.7f, .40f}; ball[1] = {1.35f, .46f}; ball[2] = {1.95f, .26f}; }
+        if (q.trip > 0) ball[0] = ball[1] = ball[2] = {.25f, .5f};
+        for (int k = 0; k < 3; ++k) {
+            const Vec c = q.pos + Vec{0, 0, ball[k].up};
+            const float along = dot(c - o, dir);
+            if (along > 0 && along < hit && length(c - o - dir * along) < ball[k].r) { hit = along; small = &q; struck = nullptr; head = k == 2; }
+        }
+    }
     Vec at = o + dir * hit;
+    if (act == DOOMSDAY && (me.arm == shore::PLASMA || ++shots % 3 == 0)) streak(o + dir * 2, at, true);
+    if (small) {
+        const bool held = shield > .4f && small == &imp[last::CHIEF];
+        smoke(at, {0, 0, .4f}, .35f, .35f, held ? 0xff70c8f0 : 0xff5a3a78);
+        if (held) return;
+        small->health -= head ? gun.power * 1.8f : gun.power;
+        if (!small->awake) rouse(small->group);
+        if (small->health <= 0) felledImp(*small, me.pos, true);
+        return;
+    }
+    if (beast) { beast->health -= gun.power; smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418); return; }
+    if (far) { far->fall = .01f; ++foesDown; smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418); return; }
+    if (act == DDAY && ++shots % 3 == 0) streak(o + dir * 2, at, true);
     if (act == NIGHT && ++shots % 3 == 0) streak(o + dir * 2, at, true);
     if (man) {
         smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418);
-        man->health -= head ? 60 : 34;
+        man->health -= head ? gun.power * 60 / 34 : gun.power;
         if (man->health <= 0) { ++foesDown; man->side = dot(dir, {cosf(man->yaw), sinf(man->yaw)}) < 0 ? 1 : -1; }
         return;
     }
@@ -357,6 +620,7 @@ void Game::shoot() {
     smoke(at, {0, 0, .4f}, .35f, .3f, 0xff8a2418);
     struck->health -= head ? 60 : 26;
     struck->flinch = 1;
+    if (act == DOOMSDAY) return;                          // hier flieht ohnehin alles
     if (struck->species == LONGNECK) { struck->mood = FLEE; struck->timer = 8; struck->aim = struck->pos + dir * 60; return; }
     if (struck->health <= 0) {
         struck->mood = DEAD;
@@ -686,13 +950,17 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
+        const int cards = chapter == 8 ? screen == INTRO ? int(sizeof neon::INTRO / sizeof *neon::INTRO) : int(sizeof neon::OUTRO / sizeof *neon::OUTRO)
+                        : chapter == 7 ? screen == INTRO ? int(sizeof last::INTRO / sizeof *last::INTRO) : int(sizeof last::OUTRO / sizeof *last::OUTRO)
+                        : chapter == 6 ? screen == INTRO ? int(sizeof shore::INTRO / sizeof *shore::INTRO) : int(sizeof shore::OUTRO / sizeof *shore::OUTRO)
+                        : chapter == 5 ? screen == INTRO ? int(sizeof war::INTRO / sizeof *war::INTRO) : int(sizeof war::OUTRO / sizeof *war::OUTRO)
+                        : chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
                         : chapter == 3 ? screen == INTRO ? int(sizeof ice::INTRO / sizeof *ice::INTRO) : int(sizeof ice::OUTRO / sizeof *ice::OUTRO)
                         : screen == INTRO ? (chapter == 2 ? int(sizeof valley::INTRO / sizeof *valley::INTRO) : int(sizeof night::INTRO / sizeof *night::INTRO))
                                           : chapter == 2 ? int(sizeof valley::OUTRO / sizeof *valley::OUTRO) : int(sizeof story::OUTRO / sizeof *story::OUTRO);
-        if (screenTime > 4.2f || (in.use && screenTime > .4f)) {
+        if (screenTime > 4.2f || ((in.use || in.ok) && screenTime > .4f)) {
             if (screen == OUTRO && card == cards - 1) {
-                if (chapter < CHAPTERS) embark(chapter + 1); else if (in.use) { pick = 1; title(); }
+                if (chapter < CHAPTERS) embark(chapter + 1); else if (in.use || in.ok) { pick = 1; title(); }
                 return;
             }
             screenTime = 0;
@@ -701,10 +969,11 @@ void Game::step(const Input &in, float dt) {
         return;
     }
     if (screen == TITLE) {
-        const int side = in.side > .5f ? 1 : in.side < -.5f ? -1 : 0;
-        if (side && !nudged) pick = side > 0 ? pick < CHAPTERS ? pick + 1 : CHAPTERS : pick > 1 ? pick - 1 : 1;
-        nudged = side;
-        if (in.use) embark(pick);
+        const int top = resumable() ? CONTINUE : CHAPTER;
+        if (in.dy) row = Row(int(clamp(float(row + in.dy), float(top), float(LANGUAGE))));
+        if (row == CHAPTER && in.dx) pick = int(clamp(float(pick + in.dx), 1, CHAPTERS));
+        if (row == LANGUAGE) { if (in.dx || in.ok || in.use) text::english = !text::english; }
+        else if (in.use || in.ok) { if (row != CONTINUE || !resume(saved)) embark(pick); }
         return;
     }
     lineTime -= dt;
@@ -714,7 +983,7 @@ void Game::step(const Input &in, float dt) {
     }
     if (screen == FALLEN) {
         me.eye = approach(me.eye, .35f, dt * 2);
-        if (screenTime > 1.5f && in.use) checkpoint();
+        if (screenTime > 1.5f && (in.use || in.ok)) checkpoint();
         return;
     }
     if (!riding()) black = fmaxf(black - dt * .7f, 0);
@@ -731,6 +1000,26 @@ void Game::step(const Input &in, float dt) {
     }
     if (act == CITY) {
         stepCity(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == NEON) {
+        stepNeon(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == DOOMSDAY) {
+        stepLast(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == DDAY) {
+        stepShore(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == WAR) {
+        stepWar(in, dt);
         if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
         return;
     }

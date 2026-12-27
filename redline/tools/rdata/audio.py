@@ -9,6 +9,7 @@ import struct
 
 import numpy as np
 
+from . import speech
 from .archive import FormatError
 
 COEF = np.array((0, 240, 460, 392, 0, 0, -208, -220, 0, 1, 3, 4, 7, 8, 10, 11, 0, -1, -3, -4) + (0,) * 4)
@@ -78,15 +79,15 @@ def _expand(nibbles, predictor, shift, now, before):
     return out / 32768
 
 
-def read_bank(data: bytes) -> dict[int, Sound]:
-    """number -> sound. Of a sound with variants the first; what is packed in another way is left out"""
+def read_bank(data: bytes, only=None) -> dict[int, Sound]:
+    """number -> sound (of those in ONLY, if given). Of a sound with variants the first; what is packed in another way is left out"""
     if data[:4] != b"BNKl" or len(data) < 20 or data[4] not in (2, 4, 5):
         raise FormatError("not a BNK bank")
     count, table, out = struct.unpack_from("<H", data, 6)[0], 12 if data[4] == 2 else 20, {}
     if table + 4 * count > len(data):
         raise FormatError("damaged BNK bank")
     for i, rel in enumerate(struct.unpack_from(f"<{count}I", data, table)):
-        if not rel:
+        if not rel or (only is not None and i not in only):
             continue
         try:
             h = _headers(data, table + 4 * i + rel)[0]
@@ -105,8 +106,10 @@ def read_bank(data: bytes) -> dict[int, Sound]:
                     p, s = np.stack((g[:, 0] >> 4, g[:, 0] & 15)), np.stack((g[:, 1] >> 4, g[:, 1] & 15))
                     n = np.stack(((g[:, 2:] >> 4).reshape(-1), (g[:, 2:] & 15).reshape(-1)))
                 x = _expand(n[:, :frames], p, s, np.zeros(channels, np.int64), np.zeros(channels, np.int64)).mean(0)
+            elif codec == 9 and channels == 1:
+                x = speech.decode(data[at:at + frames], frames)        # never more than a byte for a sample
             else:
-                continue                        # speech of another kind
+                continue
         except FormatError:
             continue
         loop = (h.get(0x86, 0), min(h[0x87] + 1, frames)) if 0x87 in h else None

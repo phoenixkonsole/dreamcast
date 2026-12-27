@@ -1,6 +1,8 @@
 /* Saved games. They have 200 KB, too much for a memory card and for keeping several in memory.
  * So they are packed while the game writes them (to about 45 KB) and unpacked while it reads
- * them, and stay in memory in this form. A thread copies them to the memory card (VMU).
+ * them, and stay in memory in this form. Packing takes half a second, so when there is enough
+ * memory the game only writes them down, and the thread packs them while the game waits for the
+ * next picture. The thread also copies them to the memory card (VMU).
  * On the PC the same code works with a folder in place of the card: RT_SAVES=folder.
  * GPL-3.0-or-later. */
 #define _GNU_SOURCE
@@ -352,10 +354,13 @@ int RT_Unpack( const void *packed, int packedSize, void *data, int size ) {
 #define KEY 32
 #define MAGIC 0x31565352        // "RSV1"
 typedef struct { uint32_t magic, raw, sum; } packed_t;      // in front of the packed data
+#define BLOCK 16384
+#define BLOCKS 32
+typedef struct { uint32_t raw; uint8_t *block[BLOCKS]; } plain_t;       // not packed yet
 typedef struct {
 	char key[KEY];              // "autosave/escape1.svg"
-	uint8_t *data;
-	int size, users;
+	uint8_t *data;              // packed_t and so on, or a plain_t
+	int size, users, plain;
 	volatile int toCard, offCard;
 } save_t;
 static save_t saves[SAVES];
@@ -402,8 +407,97 @@ static save_t *find( const char *key ) {
 static int forCard( const char *key ) {     // these two are only for handing over
 	return strcasecmp( key, "current.svg" ) && strcasecmp( key, "temp.svg" );
 }
+static void freeData( uint8_t *data, int plain ) {
+	int i;
+	if ( data && plain ) {
+		for ( i = 0; i < BLOCKS; i++ ) {
+			free( ( (plain_t *)data )->block[i] );
+		}
+	}
+	free( data );
+}
+static uint32_t sumOf( uint32_t s, const uint8_t *d, int n ) {
+	while ( n-- > 0 ) {
+		s = ( s ^ *d++ ) * 16777619u;
+	}
+	return s;
+}
+/* 0: no memory */
+static int plainWrite( plain_t *p, const uint8_t *d, int n ) {
+	while ( n > 0 ) {
+		int b = p->raw / BLOCK, at = p->raw % BLOCK, k = BLOCK - at < n ? BLOCK - at : n;
+		if ( b >= BLOCKS || ( !p->block[b] && !( p->block[b] = malloc( BLOCK ) ) ) ) {
+			return 0;
+		}
+		memcpy( p->block[b] + at, d, k );
+		p->raw += k;
+		d += k;
+		n -= k;
+	}
+	return 1;
+}
+static void plainRead( const plain_t *p, uint32_t at, uint8_t *d, int n ) {
+	while ( n > 0 ) {
+		int from = at % BLOCK, k = BLOCK - from < n ? BLOCK - from : n;
+		memcpy( d, p->block[at / BLOCK] + from, k );
+		at += k;
+		d += k;
+		n -= k;
+	}
+}
+static pack_t *packFile( void ) {       // with room for the packed_t
+	pack_t *p = packStart();
+	unsigned i;
+	for ( i = 0; p && i < sizeof( packed_t ); i++ ) {
+		putByte( p, 0 );
+	}
+	return p;
+}
+static uint8_t *packFileEnd( pack_t *p, uint32_t raw, uint32_t sum, int *size ) {
+	packed_t h = { MAGIC, raw, sum };
+	uint8_t *d = NULL;
+	packEnd( p );
+	if ( p->failed ) {
+		free( p->out );
+	} else {
+		if ( !( d = realloc( p->out, p->size ) ) ) {
+			d = p->out;
+		}
+		memcpy( d, &h, sizeof( h ) );
+		*size = p->size;
+	}
+	free( p );
+	return d;
+}
+/* packs the first bytes of a plain_t; NULL: no memory */
+static pack_t *packPlain( const plain_t *q, uint32_t raw, uint32_t *sum ) {
+	pack_t *p = packFile();
+	uint32_t at, k;
+	*sum = 2166136261u;
+	for ( at = 0; p && at < raw; at += k ) {
+		k = raw - at < BLOCK ? raw - at : BLOCK;
+		packWrite( p, q->block[at / BLOCK], k );
+		*sum = sumOf( *sum, q->block[at / BLOCK], k );
+	}
+	return p;
+}
+/* for the thread, with the lock */
+static void packSaved( save_t *s ) {
+	if ( s->data && s->plain && !s->users && strcasecmp( s->key, "temp.svg" ) ) {
+		uint32_t sum, raw = ( (plain_t *)s->data )->raw;
+		pack_t *p = packPlain( (plain_t *)s->data, raw, &sum );
+		int size;
+		uint8_t *d = p ? packFileEnd( p, raw, sum, &size ) : NULL;
+		if ( d ) {                  // else later
+			freeData( s->data, 1 );
+			s->data = d;
+			s->size = size;
+			s->plain = 0;
+		}
+	}
+}
 /* takes over data; 0 when there is no place */
-static int store( const char *key, uint8_t *data, int size, int toCard ) {
+static int store( const char *key, uint8_t *data, int size, int plain, int toCard ) {
 	save_t *s;
 	int i;
 	LOCK();
@@ -415,15 +509,16 @@ static int store( const char *key, uint8_t *data, int size, int toCard ) {
 	}
 	if ( !s || s->users ) {
 		UNLOCK();
-		free( data );
+		freeData( data, plain );
 		return 0;
 	}
-	free( s->data );
+	freeData( s->data, s->plain );
 	if ( s->key != key ) {
 		snprintf( s->key, KEY, "%s", key );
 	}
 	s->data = data;
 	s->size = size;
+	s->plain = plain;
 	s->toCard = toCard;
 	s->offCard = 0;
 	UNLOCK();
@@ -433,25 +528,47 @@ static int store( const char *key, uint8_t *data, int size, int toCard ) {
 /* ---- as files of the C library */
 typedef struct {
 	char key[KEY];
-	pack_t *p;
+	pack_t *p;                  // writing: one of these two
+	plain_t *w;
 	uint32_t raw, sum;
 	save_t *s;
 	unpack_t u;
 	uint32_t at, size, want;
+	int writing, failed;
 } stream_t;
 
 static ssize_t streamWrite( void *c, const char *d, size_t n ) {
 	stream_t *f = c;
-	size_t i;
-	packWrite( f->p, (const uint8_t *)d, n );
-	for ( i = 0; i < n; i++ ) {
-		f->sum = ( f->sum ^ (uint8_t)d[i] ) * 16777619u;
+	if ( f->w ) {
+		if ( plainWrite( f->w, (const uint8_t *)d, n ) ) {
+			f->raw += n;
+			return n;
+		}
+		f->p = packPlain( f->w, f->raw, &f->sum );      // no memory left: so pack at once
+		freeData( (uint8_t *)f->w, 1 );
+		f->w = NULL;
+		if ( !f->p ) {
+			f->failed = 1;
+		}
 	}
+	if ( f->failed ) {
+		return 0;
+	}
+	packWrite( f->p, (const uint8_t *)d, n );
+	f->sum = sumOf( f->sum, (const uint8_t *)d, n );
 	f->raw += n;
 	return f->p->failed ? 0 : (ssize_t)n;
 }
 static ssize_t streamRead( void *c, char *d, size_t n ) {
 	stream_t *f = c;
+	if ( f->s->plain ) {
+		if ( n > f->size - f->want ) {
+			n = f->size - f->want;
+		}
+		plainRead( (plain_t *)f->s->data, f->want, (uint8_t *)d, n );
+		f->want += n;
+		return n;
+	}
 	if ( f->want != f->at ) {
 		if ( f->want < f->at ) {
 			unpackStart( &f->u, f->s->data + sizeof( packed_t ), f->s->size - sizeof( packed_t ) );
@@ -469,8 +586,8 @@ static ssize_t streamRead( void *c, char *d, size_t n ) {
 }
 static int streamSeek( void *c, saveOffset_t *to, int how ) {
 	stream_t *f = c;
-	int64_t t = *to + ( how == SEEK_CUR ? ( f->p ? f->raw : f->want ) : how == SEEK_END ? ( f->p ? f->raw : f->size ) : 0 );
-	if ( t < 0 || ( f->p ? t != f->raw : t > f->size ) ) {
+	int64_t t = *to + ( how == SEEK_CUR ? ( f->writing ? f->raw : f->want ) : how == SEEK_END ? ( f->writing ? f->raw : f->size ) : 0 );
+	if ( t < 0 || ( f->writing ? t != f->raw : t > f->size ) ) {
 		return -1;
 	}
 	f->want = t;
@@ -480,17 +597,14 @@ static int streamSeek( void *c, saveOffset_t *to, int how ) {
 static int streamClose( void *c ) {
 	stream_t *f = c;
 	int ok = 1;
-	if ( f->p ) {
-		packed_t h = { MAGIC, f->raw, f->sum };
-		packEnd( f->p );
-		if ( ( ok = !f->p->failed ) ) {
-			uint8_t *d = realloc( f->p->out, f->p->size );
-			memcpy( d ? d : f->p->out, &h, sizeof( h ) );
-			ok = store( f->key, d ? d : f->p->out, f->p->size, forCard( f->key ) );
-		} else {
-			free( f->p->out );
-		}
-		free( f->p );
+	if ( f->w ) {
+		ok = store( f->key, (uint8_t *)f->w, f->raw, 1, forCard( f->key ) );
+	} else if ( f->p ) {
+		int size;
+		uint8_t *d = packFileEnd( f->p, f->raw, f->sum, &size );
+		ok = d && store( f->key, d, size, 0, forCard( f->key ) );
+	} else if ( f->writing ) {
+		ok = 0;
 	} else {
 		f->s->users--;
 	}
@@ -499,11 +613,17 @@ static int streamClose( void *c ) {
 }
 
 /* 0: this is no saved game */
+#ifdef __DREAMCAST__
+int RT_HeapLeft( void );
+#else
+static int heapLeft = 1 << 30;
+#define RT_HeapLeft() heapLeft
+#endif
+#define PLAIN_KB 650           // 200 KB for it, 160 KB for packing it, the rest for others
 int RT_SaveOpen( const char *path, const char *mode, FILE **out ) {
 	const char *key = keyOf( path );
 	cookie_io_functions_t io = { 0 };
 	stream_t *f;
-	int i;
 	*out = NULL;
 	if ( !key ) {
 		return 0;
@@ -525,18 +645,23 @@ int RT_SaveOpen( const char *path, const char *mode, FILE **out ) {
 			free( f );
 			return 1;
 		}
-		memcpy( &h, f->s->data, sizeof( h ) );
-		f->size = h.raw;
-		unpackStart( &f->u, f->s->data + sizeof( h ), f->s->size - sizeof( h ) );
+		if ( f->s->plain ) {
+			f->size = f->s->size;
+		} else {
+			memcpy( &h, f->s->data, sizeof( h ) );
+			f->size = h.raw;
+			unpackStart( &f->u, f->s->data + sizeof( h ), f->s->size - sizeof( h ) );
+		}
 		io.read = streamRead;
 	} else {
-		if ( !( f->p = packStart() ) ) {
+		f->writing = 1;
+		f->sum = 2166136261u;
+		if ( RT_HeapLeft() > PLAIN_KB * 1024 ) {
+			f->w = calloc( 1, sizeof( plain_t ) );
+		}
+		if ( !f->w && !( f->p = packFile() ) ) {
 			free( f );
 			return 1;
-		}
-		f->sum = 2166136261u;
-		for ( i = 0; i < (int)sizeof( packed_t ); i++ ) {
-			putByte( f->p, 0 );
 		}
 		io.write = streamWrite;
 	}
@@ -549,7 +674,7 @@ int RT_SaveRename( const char *from, const char *to ) {
 	const char *a = keyOf( from ), *b = keyOf( to );
 	save_t *s;
 	uint8_t *d;
-	int n;
+	int n, plain;
 	if ( !a || !b ) {
 		return rename( from, to );
 	}
@@ -561,10 +686,11 @@ int RT_SaveRename( const char *from, const char *to ) {
 	}
 	d = s->data;
 	n = s->size;
+	plain = s->plain;
 	s->data = NULL;
 	s->toCard = 0;
 	UNLOCK();
-	return store( b, d, n, forCard( b ) ) ? 0 : -1;
+	return store( b, d, n, plain, forCard( b ) ) ? 0 : -1;
 }
 int RT_SaveRemove( const char *path ) {
 	const char *key = keyOf( path );
@@ -576,7 +702,7 @@ int RT_SaveRemove( const char *path ) {
 	LOCK();
 	s = find( key );
 	if ( s && !s->users ) {
-		free( s->data );
+		freeData( s->data, s->plain );
 		s->data = NULL;
 		s->toCard = 0;
 		s->offCard = forCard( key );
@@ -767,7 +893,7 @@ static void readCards( void ) {
 				}
 				key[KEY - 1] = 0;
 				memcpy( data, p.data, p.data_len );
-				if ( store( key, data, p.data_len, 0 ) ) {
+				if ( store( key, data, p.data_len, 0, 0 ) ) {
 					printf( "[RT] from the memory card: %s\n", key );
 				}
 			}
@@ -785,8 +911,9 @@ static void *cards( void *unused ) {
 			uint8_t *copy = NULL;
 			int size = 0, gone = 0;
 			LOCK();
+			packSaved( &saves[i] );
 			memcpy( key, saves[i].key, KEY );
-			if ( saves[i].data && saves[i].toCard ) {
+			if ( saves[i].data && saves[i].toCard && !saves[i].plain ) {
 				size = saves[i].size;
 				if ( ( copy = malloc( size ) ) ) {      // else later
 					memcpy( copy, saves[i].data, size );
@@ -853,7 +980,7 @@ void RT_SaveInit( void ) {
 		size = fread( data, 1, 1 << 20, f );
 		fclose( f );
 		if ( good( data, size ) ) {
-			store( key, data, size, 0 );
+			store( key, data, size, 0, 0 );
 			printf( "[RT] from the memory card: %s\n", key );
 		} else {
 			printf( "[RT] %s is damaged\n", path );
@@ -869,7 +996,8 @@ void RT_SaveIdle( void ) {
 	for ( i = 0; i < SAVES; i++ ) {
 		char path[512];
 		FILE *f;
-		if ( saves[i].data && saves[i].toCard ) {
+		packSaved( &saves[i] );
+		if ( saves[i].data && saves[i].toCard && !saves[i].plain ) {
 			saves[i].toCard = 0;
 			fileName( path, sizeof( path ), saves[i].key );
 			if ( ( f = fopen( path, "wb" ) ) ) {
@@ -889,19 +1017,23 @@ void RT_SaveIdle( void ) {
 #ifdef RT_SAVE_TEST
 /* cc -DRT_SAVE_TEST rt_save.c && ./a.out FILE... : packs, unpacks in uneven steps, compares */
 int main( int argc, char **argv ) {
-	int i, bad = 0;
+	int i, way, bad = 0;
 	setenv( "RT_SAVES", "/nonexistent", 1 );
-	for ( i = 1; i < argc; i++ ) {
+	for ( i = 1; i < argc; i++ ) for ( way = 0; way < 3; way++ ) {      // packed at once, later, never before reading
 		FILE *f = fopen( argv[i], "rb" ), *g;
 		static uint8_t a[1 << 22], b[1 << 22];
 		int n = fread( a, 1, sizeof( a ), f ), at = 0, k, step = 1;
 		fclose( f );
+		heapLeft = way ? 1 << 30 : 0;
 		RT_SaveOpen( "x/save/t.svg", "wb", &g );
 		for ( at = 0; at < n; at += k, step = step * 7 % 9973 ) {
 			k = step < n - at ? step : n - at;
 			fwrite( a + at, 1, k, g );
 		}
 		k = fclose( g );
+		if ( way == 1 ) {
+			packSaved( find( "t.svg" ) );
+		}
 		RT_SaveOpen( "x/save/t.svg", "rb", &g );
 		fseek( g, 0, SEEK_END );
 		k |= ftell( g ) != n;
@@ -913,8 +1045,9 @@ int main( int argc, char **argv ) {
 			k |= memcmp( a + n / 3, b, n / 3 < 5000 ? n / 3 : 5000 );
 		}
 		fclose( g );
+		packSaved( find( "t.svg" ) );
 		k |= !good( find( "t.svg" )->data, find( "t.svg" )->size );
-		printf( "%s %8d -> %7d %s\n", k ? "FAIL" : "ok  ", n, find( "t.svg" )->size, argv[i] );
+		printf( "%s %d %8d -> %7d %s\n", k ? "FAIL" : "ok  ", way, n, find( "t.svg" )->size, argv[i] );
 		bad |= k != 0;
 	}
 	return bad;

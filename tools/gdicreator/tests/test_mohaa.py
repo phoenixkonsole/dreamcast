@@ -123,7 +123,7 @@ def test_streams(tmp_path):
             w.writeframes(np.sin(np.arange(22050) * .1).__mul__(9000).astype("<i2").tobytes())
     files = pk3.Files(str(tmp_path))
     assert "sound/x/said.wav" in files and "x/said.wav" not in files
-    data = streams.build(files, "M3L3", None)
+    data = streams.build(files, ["M3L3"], None)
     assert data[:4] == b"MOHV" and struct.unpack_from("<I", data, 4) == (1,)
     name, place, count = struct.unpack_from("<3I", data, 16)
     assert name == name_hash("sound/x/said") and place == 200 << 24 | 1 and count == 16000 and len(data) == 2048 * 5

@@ -16,6 +16,10 @@ oder `03 final.mp3`. Für jeden Titel ohne Aufnahme spielt das Spiel ein selbst 
 | 8 | Mamie Airlines | Strand und Flughafen |
 | 9 | Grey Paint Dries | Werkstatt, Büro und Aufzug |
 | 10 | Back by Monday | Ergebnis |
+| 11 | Sideways Promotion | Drift |
+| 12 | Quarter Mile Report | Drag Race |
+| 13 | Loophole | Stuntrennen |
+| 14 | Any Other Business | seltsame Ereignisse |
 
 Aufnahmen werden auf gleiche Lautheit gebracht und in Mono mit 44,1 kHz umgewandelt, etwa 1,3 MB je Minute.
 

@@ -353,6 +353,7 @@ void RTB_EndFrame( void ) {
 		lastPicture = t;
 		longest = ms > longest ? ms : longest;
 		over += ms > 66;
+		if ( ms > 150 ) { printf( "[RT] picture %d took %d ms\n", frames + 1, ms ); }
 	}
 	if ( ++frames % 120 == 0 ) {
 		printf( "[RT] picture %d: %d triangles (%d waiting), %d corners, %d dropped, %d ms, textures %d KB, %u KB video memory free\n", frames,

@@ -95,21 +95,104 @@ Steuerkreuz rechts. Der Testspieler braucht gut zwei Minuten.
 Die Stadt hat 144 Häuser und 109 Fackeln und Feuer. Der Testspieler braucht gut
 vier Minuten.
 
+## Kapitel 5: Rauch und Musketen
+
+1. Oktober 1777: geduckt an der Marschkolonne der Rotröcke vorbei und durch den
+   Mais zur Farm
+2. Muskete nehmen: ein Schuss, dann rund vier Sekunden laden, ganz nah das
+   Bajonett
+3. Die Steinmauer gegen drei Wellen halten. Die Rotröcke halten, legen an und
+   feuern auf Befehl: Wer sich beim „Legt an!“ duckt, überlebt die Salve. Fällt
+   der Offizier, geraten sie durcheinander
+4. Durch den Herbstwald den Kanonen auf dem Hügel in die Flanke
+5. Mit der eroberten Kanone die Kompanien brechen
+6. Vormarsch mit drei eigenen Kompanien, Dragoner von der Seite, Bajonettangriff
+   über die Brücke
+7. Colonel Ashcombe im Dorf stellen, dann weg von der Kirche: Das Pulver brennt
+
+Auf dem Feld stehen bis zu 420 Soldaten in Kompanien. Der Testspieler braucht elf
+bis vierzehn Minuten, es ist das längste Kapitel. Wer an der Mauer fällt, steigt
+bei der laufenden Welle wieder ein.
+
+## Kapitel 6: Der Strand
+
+1. Omaha Beach, 6. Juni 1944: im Landungsboot auf den Strand zu. Die Rampe fällt,
+   und das MG mäht die ersten Reihen nieder. Der Spieler geht über Bord, sinkt
+   zwischen die Toten und kämpft sich zurück an die Oberfläche
+2. Zwischen Stahlsperren und Drahtverhauen von Deckung zu Deckung bis zur
+   Ufermauer. Das MG feuert in Stößen: Wer beim
+   Nachladen läuft, kommt durch; Wasser und Mulden schützen geduckt
+3. Die Sprengladung vom Strand holen und unter den Draht schieben
+4. Durch das Minenfeld, das weiße Band zeigt den sicheren Weg; oben lassen die
+   Deutschen die Hunde los
+5. Schützengraben, MG-Nest und Geschützbunker mit Leutnant Falk
+6. Den Gegenangriff mit dem eroberten MG 42 aufhalten, bis der Spalt offen ist
+
+An der Landung sind elf Boote mit 286 Mann beteiligt, am Gegenangriff bis zu 96. Der
+Testspieler braucht fünf bis sieben Minuten.
+
+## Kapitel 7: Der letzte Tag
+
+1. Zurück bei den Dinosauriern. Am Himmel steht eine zweite Sonne, die wächst.
+   Über die Ebene, während die Herden losstürmen
+2. Im Lager der Fremden: kleine, laute Truppen fangen Tiere ein. Sie kämpfen nur,
+   solange ein Aufseher hinter ihnen steht; fällt er, rennen sie
+3. Mit ihrer Plasmawaffe durch den Wald, die ersten Brocken schlagen ein
+4. Auf dem Landeplatz den Riegel des großen Käfigs ziehen und dem Tyrannosaurus
+   das Feld überlassen
+5. Der Countdown läuft: zwischen fliehenden Fremden zum Strahl unter dem Mutterschiff
+6. Durch Frachtraum, Brutkammer und Antrieb zur Brücke, dort wartet der Kapitän
+7. Der Einschlag, 68 Sekunden in Spielgrafik: Blitz, Stille, Bodenwelle, die Wand
+   aus Staub und Feuer, Steigflug, der brennende Planet, der Sprung
+
+Der Testspieler braucht knapp fünf Minuten.
+
+## Kapitel 8: Neonregen
+
+1. 9. November 2187, es regnet seit elf Jahren. Zu Fuß durch Hof, Lampiongasse und
+   Markt zur Nudelbar, zwischen über hundert Passanten und ihren Maschinen
+2. Beim Essen erklärt Mira, wer die Stadt lenkt. Dann geht das Licht aus, und
+   alle Augen werden rot: der vierte Weltkrieg beginnt
+3. Mit dem Schienengewehr über den Markt und durch die Gassen zur Allee
+4. An der Barrikade der Garde: 150 Maschinen im Marsch, dahinter noch mehr
+5. Der Läufer auf vier Beinen: sein Auge ist nur offen, solange es glüht
+6. Flug über die brennende Stadt, aus der offenen Tür gegen Drohnen
+7. Auf VESTAs Dach die drei Relais zerstören
+8. Es war zu spät: Aus jedem Dach steigen Raketen. In den Spalt, bevor die erste einschlägt
+
+Der Testspieler braucht fünf Minuten.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 4.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 8.
 
 ## Steuerung
 
-| Taste | Wirkung |
-|---|---|
-| Stick | Umsehen |
-| Y / A / X / B | vor / zurück / links / rechts |
-| R / L | schießen / zielen, auch am Maschinengewehr; Bogen: R halten spannt, loslassen schießt; Schwert: schlagen / Schild heben |
-| Steuerkreuz unten | ducken und aufstehen |
-| Steuerkreuz oben | springen |
-| Steuerkreuz links | laufen an und aus |
-| Steuerkreuz rechts | nachladen, mit dem Schwert Schildstoß |
-| Start | weiter, Pause |
+| Controller | Tastatur und Maus | Wirkung |
+|---|---|---|
+| Stick | Maus oder Pfeiltasten | Umsehen |
+| Y / A / X / B | W / S / A / D | vor / zurück / links / rechts |
+| R | linke Maustaste | schießen, auch am Maschinengewehr; Bogen: halten spannt, loslassen schießt; Schwert: schlagen; Muskete: schießen, ganz nah zustechen; Kanone: feuern |
+| L | rechte Maustaste | zielen, Schild heben |
+| Steuerkreuz unten | C | ducken und aufstehen |
+| Steuerkreuz oben | Leertaste | springen |
+| Steuerkreuz links | Umschalt halten | laufen (Controller: an und aus) |
+| Steuerkreuz rechts | R | nachladen, mit dem Schwert Schildstoß |
+| Start | Esc | Pause |
+| Steuerkreuz und A | Pfeiltasten und Enter | Menü |
+
+Alle Geräte gelten zugleich, umschalten muss man nichts.
+
+## Sprache und Spielstand
+
+Texte gibt es auf Deutsch und Englisch, umgestellt wird auf dem Titelbild. Beim
+ersten Start gilt die Sprache der Konsole, Englisch bei allen anderen als
+Deutsch.
+
+Das Spiel sichert von selbst auf der Memory Card, sobald ein neuer Abschnitt
+beginnt, in der einen Datei `SPALTZEIT.SAV` (2 Blöcke). „Weiterspielen“ setzt am
+Anfang dieses Abschnitts ein. Wer ein anderes Kapitel anwählt, behält seinen
+Stand, bis dort der zweite Abschnitt erreicht ist. Ohne Karte oder bei voller
+Karte läuft das Spiel normal weiter und sagt es; fremde Dateien rührt es nie an.
 
 ## Bauen
 
@@ -132,6 +215,8 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 
 | Datei | Inhalt |
 |---|---|
+| `src/text.cpp` | Englische Fassung; `tests/texts.py` prüft, dass kein Text fehlt und jede Zeile passt |
+| `src/save.cpp` | Spielstand auf der Memory Card, im Hintergrund geschrieben und danach zurückgelesen |
 | `tools/make_assets.py` | Insel (480 × 480 m), Pflanzen, eingerechnetes Licht, Texturen, Modelle, Töne |
 | `tools/import_models.py` | Macht aus den 3D-Vorlagen `art/*.skn` und `*.msh`: backt Farbe und Licht in eine Textur, vereinfacht, bindet ans Skelett (braucht Blender als Python-Modul `bpy`, nur bei neuen Vorlagen) |
 | `tools/import_heads.py` | Köpfe aus den Daten von MakeHuman: Form mischen, Haut, Augen, Brauen, Bart und Schmutz in eine eigene Textur je Gesicht backen |
@@ -139,6 +224,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
+| `tools/make_music.py`, `adpcm.cpp` | Die Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
 | `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
@@ -147,9 +233,17 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_crowd.py`, `figures.cpp` | Zeichnet Ritter mit den Haltungen aus `creature.cpp` auf dem PC und macht daraus die Bilder des fernen Fußvolks |
 | `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
 | `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
+| `tools/make_war.py`, `make_crowd.py` | Karte, Bauten und Uniformen von Kapitel 5; Bilder des fernen Fußvolks |
+| `tools/make_shore.py` | Karte, Boote, Bunker, Graben, Uniformen und Töne von Kapitel 6; liest `src/shore.h` |
+| `tools/make_impact.py` | Karte, Mutterschiff, Räume, Käfige, Farben der Figuren und Töne von Kapitel 7; liest `src/impact.h` |
+| `tools/make_neon.py` | Stadt, Reklame, Licht, Regen, Texturen und Töne von Kapitel 8; liest `src/neon.h` |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
+| `src/war.*`, `src/field.inc` | Kapitel 5: Orte, Texte, Ablauf, Kompanien, Muskete, Geschütz, Dragoner; Zeichnen |
+| `src/shore.*`, `src/strand.inc` | Kapitel 6: Orte, Texte, Ablauf, Boote, MG-Nester, Landung, Gegenangriff; Zeichnen |
+| `src/impact.*`, `src/impact.inc` | Kapitel 7: Orte, Texte, Ablauf, das kleine Volk, Plasma, Zeitplan des Einschlags; Zeichnen |
+| `src/neon.*`, `src/neon.inc` | Kapitel 8: Orte, Texte, Ablauf, Passanten, Maschinen, Läufer, Drohnen; Zeichnen mit Spiegelungen auf nassem Boden |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
@@ -158,6 +252,8 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `src/game.*` | Spieler, Waffe, Dinosaurier, Handlung; läuft auch auf dem PC |
 | `src/creature.cpp` | Haltung der Figuren, jedes Bild neu berechnet, Arme und Beine mit inverser Kinematik |
 | `src/render.cpp` | PVR: Gelände mit drei Detailstufen, Wasser, Pflanzen, Himmel, Anzeige |
+| `src/score.h` | Welches Stück wann spielt und wie laut |
+| `src/music.*`, `adpcm.h` | Spielt die Musik aus dem Hauptspeicher, blendet zwischen Stücken über |
 | `src/main.cpp` | Start, Eingabe, Ton, Zeitmessung |
 
 ## Stand und Messung
@@ -172,10 +268,19 @@ lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
 Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
-Kapitel 1 31,8 ms, in Kapitel 2 30,2 ms, in Kapitel 3 31,0 ms, in Kapitel 4
-34,3 ms (Einschlag in der Torgasse; fünf Bilder über 30,5 ms), nichts verworfen.
-In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet jedes
-Bild über 30,5 ms mit seinen Anteilen als `[teuer]`.
+Kapitel 1 30,4 ms, in Kapitel 2 29,5 ms, in Kapitel 3 29,8 ms, in Kapitel 4
+32,1 ms und in Kapitel 5 31,5 ms (je ein Bild über 30,5 ms), nichts verworfen.
+Zu spät kamen 2, 3, 3, 11 und 14 Bildschirmtakte; ein einzelnes teures Bild
+fängt die Warteschlange meist ab. In Kapitel 5 bleiben 0,18 MB Texturspeicher
+frei.
+In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
+300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
+zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas
+ausgeben: Eine Zeile auf die serielle Konsole dauert selbst 10 ms und mehr.
+Die Spielzeit läuft im Takt der gezeigten Bilder (`stats.beat`), nicht nach der
+Uhr, sonst zittern gleichmäßige Bewegungen. Häuser rechnen nur die Wände, die
+zur Kamera zeigen; Gefallene behalten Haltung und Schatten, bis sich etwas an
+ihnen ändert.
 In Kapitel 3 zeigen nur die drei vordersten Kämpfer alle Feinheiten (`fine`),
 und `skin` nimmt eine gröbere Stufe, bevor der Eckpunktspeicher voll ist. Ohne
 `ease`, also in der Rundreise, überschreiten einzelne Bilder dort 33 ms.
@@ -251,12 +356,23 @@ Texturspeicher. `creature.cpp` wird mit `-mno-fsca` übersetzt, weil GCC 15.2
 sonst intern abbricht. Die Zahl „verworfen“ der Rundreise muss 0 sein, sonst ist
 eine Eckpunktliste voll und Teile des Bildes fehlen.
 
+Musik liegt als IMA-ADPCM (22.050 Hz, Mitte voll, Seite mit halber Rate) im
+Paket des Kapitels und wird aus dem Hauptspeicher gespielt, die Disc bleibt
+während des Spiels still. Ein eigener Faden füllt einen Puffer von 0,37 s. Das
+kostet rund 2 % Rechenzeit. Beim Kapitelwechsel muss `music::drop` vor dem
+Freigeben des alten Pakets laufen. Jedes Stück ist auf dieselbe Lautheit
+gebracht, die Töne haben Zielwerte am Ende von `sounds()` in `make_assets.py`.
+
+Das Kapitel im Speicher hat einen festen Platz, so groß wie das größte (steht im
+Kopf von `gemein.pak`). Nach Änderungen am Speicher `src/main.cpp` mit
+`-DPILOT=1 -DWECHSEL` bauen: das lädt nacheinander alle Kapitelwechsel. Mit
+`-DPILOT=1 -DDURCH` spielt der Testspieler vom Vorspiel bis Camelot am Stück.
+
 Offen:
 
 - Test auf einer echten Dreamcast, vor allem Füllrate bei Laub und Rauch
 - Schwierigkeit: bisher nur vom Testspieler gespielt, der sehr genau zielt
-- Ton ist eingebunden und nach Messwerten ausgesucht, aber noch von niemandem angehört
-- Musik, Speichern auf der VMU, Tastatur und Maus
+- Musik und Ton sind nach Messwerten abgestimmt, aber noch von niemandem angehört
 - Ruiz bleibt an seinem Ort und kämpft nicht mit
 - Gesichter bewegen sich nicht, auch nicht beim Sprechen
 - Weitere Kapitel hinter dem Spalt

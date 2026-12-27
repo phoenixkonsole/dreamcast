@@ -712,9 +712,9 @@ def convert_pack(source, target, jobs=None, progress=lambda done, total: None, l
             raise
 
 
-def in_order(path):
+def in_order(path, order=ORDER):
     """Puts the files of an archive into the order in which the game reads them."""
-    place = {n: i for i, n in enumerate(ORDER)}
+    place = {n: i for i, n in enumerate(order)}
     with zipfile.ZipFile(path) as src, open(path, "rb") as data, zipfile.ZipFile(path + ".new", "w") as dst:
         files = sorted(src.infolist(), key=lambda f: f.header_offset)
         ends = [f.header_offset for f in files[1:]] + [src.start_dir]

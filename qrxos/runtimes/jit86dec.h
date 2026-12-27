@@ -85,7 +85,6 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
     switch (op) {
     case 0x00 ... 0x03: case 0x08 ... 0x0B: case 0x10 ... 0x13: case 0x18 ... 0x1B: case 0x20 ... 0x23: case 0x28 ... 0x2B: case 0x30 ... 0x33: case 0x38 ... 0x3B:
         p = j86_modrm(p, o); o->k = J_ALU; o->alu = op >> 3; o->dir = op >> 1 & 1; if (!(op & 1)) o->z = 0;
-        if ((o->alu == 2 || o->alu == 3) && o->rm == J_NONE && !o->dir) goto exec;
         break;
     case 0x04: case 0x05: case 0x0C: case 0x0D: case 0x14: case 0x15: case 0x1C: case 0x1D: case 0x24: case 0x25: case 0x2C: case 0x2D: case 0x34: case 0x35: case 0x3C: case 0x3D:
         o->k = J_ALU; o->alu = op >> 3; o->rm = 0; o->imm = 1;
@@ -107,13 +106,12 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
         p = j86_modrm(p, o); o->k = J_ALU; o->alu = o->reg; o->imm = 1;
         if (op == 0x80) { o->z = 0; o->val = *p++; } else if (op == 0x83) o->val = (uint32_t)(int32_t)(int8_t)*p++;
         else if (z == 1) { o->val = ld16(p); p += 2; } else { o->ip = p; o->val = ld32(p); p += 4; }
-        if ((o->alu == 2 || o->alu == 3) && o->rm == J_NONE) goto exec;
         break;
     case 0x84: case 0x85: p = j86_modrm(p, o); o->k = J_TEST; if (op == 0x84) o->z = 0; break;
     case 0x86: case 0x87: p = j86_modrm(p, o); if (op == 0x86 || z != 2 || o->rm == J_NONE) { exec_fr = 0; goto exec; } o->k = J_XCHG; break;
     case 0x88 ... 0x8B: p = j86_modrm(p, o); o->k = J_MOV; o->dir = op >> 1 & 1; if (!(op & 1)) o->z = 0; break;
     case 0x8D: p = j86_modrm(p, o); if (o->rm != J_NONE) goto bad; o->seg = J_NONE; if (z != 2) { exec_fr = 0; goto exec; } o->k = J_LEA; break;
-    case 0x8F: p = j86_modrm(p, o); exec_fr = 0; goto exec;
+    case 0x8F: p = j86_modrm(p, o); if (z != 2 || o->rm != J_NONE || o->base == X86_ESP || o->reg) { exec_fr = 0; goto exec; } o->k = J_POP; break;
     case 0x90: o->k = J_NOP; break;
     case 0x91 ... 0x97: if (z != 2) { exec_fr = 0; goto exec; } o->k = J_XCHG; o->rm = op & 7; o->reg = 0; break;
     case 0x98: if (z != 2) { exec_fr = 0; goto exec; } o->k = J_CWDE; break;
@@ -178,7 +176,7 @@ static void j86_decode(const uint8_t *p, uint32_t eip, j86_op *o)
         switch (o->reg) {
         case 0: case 1: o->k = J_TEST; o->imm = 1; if (!o->z) o->val = *p++; else if (z == 1) { o->val = ld16(p); p += 2; } else { o->ip = p; o->val = ld32(p); p += 4; } break;
         case 2: if (o->z != 2 || o->rm == J_NONE) { exec_fr = 0; goto exec; } o->k = J_NOT; break;
-        case 3: if (o->z != 2 || o->rm == J_NONE) goto exec; o->k = J_NEG; break;
+        case 3: if (o->z != 2) goto exec; o->k = J_NEG; break;
         case 4: case 5: if (o->z != 2) goto exec; o->k = J_MUL; o->alu = o->reg & 1; break;
         default: if (o->z != 2) { exec_fr = 0; goto exec; } o->k = J_DIV; o->alu = o->reg & 1;
         }

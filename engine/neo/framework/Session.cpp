@@ -39,6 +39,16 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
+
+#ifdef ID_DREAMCAST_PORT
+#ifdef DC_TDM
+static int DC_TicsPerStep( void ) { return 1; }
+static void DC_TicsBehind( int ) { }
+#else
+int DC_TicsPerStep( void );		// game/Game_local.cpp
+void DC_TicsBehind( int tics );
+#endif
+#endif
 #include "framework/File_Lzma.h"
 
 static idCVar com_compressSaveGames( "com_compressSaveGames", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE, "store savegames LZMA compressed" );
@@ -1209,6 +1219,7 @@ void idSessionLocal::StartNewGame( const char *mapName, bool devmap ) {
 	// clear the userInfo so the player starts out with the defaults
 	mapSpawnData.userInfo[0].Clear();
 	mapSpawnData.persistentPlayerInfo[0].Clear();
+	mapSpawnData.persistentPlayerInfo[1].Clear();
 	mapSpawnData.userInfo[0] = *cvarSystem->MoveCVarsToDict( CVAR_USERINFO );
 
 	mapSpawnData.serverInfo.Clear();
@@ -1689,6 +1700,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		game->SetUserInfo( i, mapSpawnData.userInfo[i], idAsyncNetwork::client.IsActive(), false );
 		game->SetPersistentPlayerInfo( i, mapSpawnData.persistentPlayerInfo[i] );
 	}
+#ifdef ID_DREAMCAST_PORT
+	game->SetPersistentPlayerInfo( 1, mapSpawnData.persistentPlayerInfo[1] );		// see SpawnPlayer
+#endif
 
 	// load and spawn all other entities ( from a savegame possibly )
 	if ( loadingSaveGame && savegameFile ) {
@@ -2943,6 +2957,10 @@ void idSessionLocal::Frame() {
 
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
+#ifdef ID_DREAMCAST_PORT
+	DC_TicsBehind( gameTicsToRun );
+	gameTicsToRun /= DC_TicsPerStep();
+#endif
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
 #ifdef ID_DREAMCAST_PORT
 		dc_stepsLeft = gameTicsToRun - 1 - i;
@@ -3006,7 +3024,11 @@ void idSessionLocal::RunGameTic() {
 	if ( !cmdDemoFile ) {
 		// get a locally created command
 		cmd = usercmdGen->GetDirectUsercmd();
+#ifdef ID_DREAMCAST_PORT
+		lastGameTic += DC_TicsPerStep();
+#else
 		lastGameTic++;
+#endif
 	}
 
 	// run the game logic every player move
@@ -3049,7 +3071,7 @@ void idSessionLocal::RunGameTic() {
 
 		if ( !idStr::Icmp( args.Argv(0), "map" ) ) {
 			// get current player states
-			for ( int i = 0 ; i < numClients ; i++ ) {
+			for ( int i = 0 ; i < Max( numClients, 2 ) ; i++ ) {		// two at one console
 				mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
 			}
 			// clear the devmap key on serverinfo, so player spawns

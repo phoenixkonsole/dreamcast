@@ -368,7 +368,22 @@ struct qwin; uint32_t qw_flat_free(void *w);
                   ('#include <ucontext.h>', ''), ('#elif defined(__m68k64__)', '#elif defined(QRX_DC)\n#include "co_dc.h"\n#elif defined(__m68k64__)'),
                   ('#define QT_CSTACK (256u * 1024u)', '#define QT_CSTACK (64u * 1024u)'), ('#define QT_GUEST_STACK (1024u * 1024u)', '#define QT_GUEST_STACK (256u * 1024u)'),
                   ('if (!stack_bytes || stack_bytes < 64u * 1024u) stack_bytes', 'if (stack_bytes < 64u * 1024u || stack_bytes > 256u * 1024u) stack_bytes')],
-    'compat.c': [('            char buf[65536];', '            char buf[4096];'), ('{ "shell32", "SHGetFileInfoA", 5, c_ok0 },', '{ "shell32", "SHGetFileInfoA", 5, c_ok0 }, { "shell32", "SHAddToRecentDocs", 2, c_ok0 }, { "kernel32", "SetFileApisToOEM", 0, c_ok0 }, { "kernel32", "OpenProcess", 3, c_ok0 }, { "user32", "ValidateRgn", 2, c_ok1 }, { "kernel32", "SetFileApisToANSI", 0, c_ok0 }, { "kernel32", "GetSystemTimeAdjustment", 3, c_GetSystemTimeAdjustment },'),
+    'compat.c': [('#define MIDI_MAXQ 32', '#define MIDI_MAXQ 512                   /* Road Rash queues all blocks of a song at once */'),
+                 ('static uint32_t midi_send(qwin *w, uint32_t op, uint32_t msg, uint32_t data, uint32_t len)\n{', '''int qmidi_open(void);
+void qmidi_short(uint32_t), qmidi_reset(void), qmidi_volume(int);
+static uint32_t midi_send(qwin *w, uint32_t op, uint32_t msg, uint32_t data, uint32_t len)
+{
+    if (op == 1) qmidi_short(msg);
+    else if (op == 3 || (op == 2 && len >= 6 && x86_rd8(C, data) == 0xF0 && (x86_rd8(C, data + 1) == 0x7E || x86_rd8(C, data + 1) == 0x41 || x86_rd8(C, data + 1) == 0x43))) qmidi_reset();
+    return 0;
+}
+static uint32_t midi_send_host(qwin *w, uint32_t op, uint32_t msg, uint32_t data, uint32_t len)
+{'''),
+                 ('return C->door ? 1u : 0u; }\nFN(c_midiOutGetDevCapsA)', 'return 1; }\nFN(c_midiOutGetDevCapsA)'),
+                 ('FN(c_midiOutOpen) {\n    if (!C->door) return 2;', 'FN(c_midiOutOpen) {\n    (void)midi_send_host;\n    if (!qmidi_open()) return 2;'),
+                 ('FN(c_midiStreamOpen) {\n    if (!C->door) return 2;', 'FN(c_midiStreamOpen) {\n    if (!qmidi_open()) return 2;'),
+                 ('    for (ch = 0; ch < 16; ch++) midi_send(w, MD_SHORT, 0xB0u | ch | (7u << 8) | (v << 16), 0, 0);', '    qmidi_volume((int)((v & 127) * 256 / 127)); (void)ch;'),
+                 ('            char buf[65536];', '            char buf[4096];'), ('{ "shell32", "SHGetFileInfoA", 5, c_ok0 },', '{ "shell32", "SHGetFileInfoA", 5, c_ok0 }, { "shell32", "SHAddToRecentDocs", 2, c_ok0 }, { "kernel32", "SetFileApisToOEM", 0, c_ok0 }, { "kernel32", "OpenProcess", 3, c_ok0 }, { "user32", "ValidateRgn", 2, c_ok1 }, { "kernel32", "SetFileApisToANSI", 0, c_ok0 }, { "kernel32", "GetSystemTimeAdjustment", 3, c_GetSystemTimeAdjustment },'),
                  ('FN(c_timeSetEvent) {', 'FN(c_GetSystemTimeAdjustment) { if (a[0]) WR32(a[0], 100000); if (a[1]) WR32(a[1], 100000); if (a[2]) WR32(a[2], 1); return 1; }\nFN(c_timeSetEvent) {'),
                  ('#elif defined(__linux__)\n    /* a host build', '#elif defined(QRX_DC)\n    { char cmd[120], err[160]; extern void *qrx_launch(const char *, const char *, void *, char *, int); extern void *qcon_current(void);\n    snprintf(cmd, sizeof cmd, "-P \\"%s\\"", p->file);\n    if (!qrx_launch("/cd/Runtimes/qrx-win32", cmd, qcon_current(), err, sizeof err)) { qw_log(w, "%s", err); return 0; }\n    p->started = 1; return 1; }\n#elif defined(__linux__)\n    /* a host build'),
                  ('"qrxp.%ld.%d", (long)getpid()', '"/ram/qrxp.%lx.%d", (long)(uintptr_t)&g_p'),
@@ -551,7 +566,11 @@ FN(u_AppendMenuW) {'''), ('    U("InsertMenuItemA", u_InsertMenuItemA, 4),', '  
                ('#define TV_MAX 4096', '#define TV_MAX 256'), ('#define LVX_ROWS 128', '#define LVX_ROWS 48'),
                ('static uint8_t g_vga[4][65536];', 'static uint8_t (*g_vga)[65536];'),
                ('x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);', 'if (!g_vga) g_vga = calloc(4, 65536);\n    if (g_vga) x86_map_ext(C, 0xA0000u, 0x10000u, g_vga[k], 1);')],
-    'gdi.c': [('FN(g_SelectClipRgn) {', '''FN(g_GetRgnBox) {
+    'gdi.c': [('FN(g_StretchDIBits) {                    /* (hdc, x, y, w, h, xsrc, ysrc, wsrc, hsrc, bits, info, usage, rop) */\n', '''FN(g_StretchDIBits) {                    /* (hdc, x, y, w, h, xsrc, ysrc, wsrc, hsrc, bits, info, usage, rop) */
+    int bh = a[10] ? (int)RD32(a[10] + 8) : 0;           /* ysrc counts from the bottom of a bottom-up picture (Space Cadet) */
+    if (bh > 0) a[6] = (uint32_t)(bh - (int32_t)a[6] - (int32_t)a[8]);
+'''),
+              ('FN(g_SelectClipRgn) {', '''FN(g_GetRgnBox) {
     qobj *r = O(w, a[0], GO_RGN);
     int full = r && r->w > r->x && r->h > r->y;
     if (!r || !a[1]) return 0;
@@ -673,6 +692,18 @@ static int blit_row(qwin *w, dxobj *d, int dx, int dy, int dw, dxobj *s, int sx,
                 for (k = 0; k < 256; k++) WR32(s->pal_mirror + k * 4, DXO(s->pal).ent[k]);
         }'''),
              ('FN(s_GetDC) {', '/* a row of a surface as 0RGB, with the colours s_GetDC noted */\nstatic void dc_row(qwin *w, dxobj *s, int y, uint32_t *to)\n{\n    int x, n = s->sw;\n    x86_read_mem(C, s->mem + (uint32_t)(y * s->pitch), to, (uint32_t)(n * (s->bpp / 8)));\n    if (s->bpp == 8) { const uint8_t *p = (const uint8_t *)to; for (x = n; x--; ) to[x] = s->dcorig[p[x]]; }\n    else if (s->bpp == 16) { const uint16_t *p = (const uint16_t *)(const void *)to; for (x = n; x--; ) { uint32_t v = p[x]; to[x] = (v & 0xF800u) << 8 | (v & 0x7E0u) << 5 | (v & 31u) << 3; } }\n    else for (x = 0; x < n; x++) to[x] &= 0xFFFFFFu;\n}\nFN(s_GetDC) {'), ('    free(s->dcorig);\n    s->dcorig = (uint32_t *)malloc((size_t)s->sw * (size_t)s->sh * 4u);\n    for (y = 0; y < s->sh; y++) for (x = 0; x < s->sw; x++) {\n        uint32_t v = get_px(w, s, x, y), c32;\n        if (s->bpp == 8) c32 = pal ? pal[v & 0xFF] : (v & 0xFF) * 0x010101u;\n        else if (s->bpp == 16) c32 = ((v >> 11 & 31) << 19) | ((v >> 5 & 63) << 10) | ((v & 31) << 3);\n        else c32 = v & 0xFFFFFF;\n        o->bmp.pix[(size_t)y * (size_t)s->sw + (size_t)x] = c32;\n        if (s->dcorig) s->dcorig[(size_t)y * (size_t)s->sw + (size_t)x] = c32;\n    }\n', '    free(s->dcorig);                                     /* the colours as they are now, and room for a row */\n    s->dcorig = (uint32_t *)malloc((256u + (size_t)s->sw) * 4u);\n    if (!s->dcorig || !o->bmp.pix) return E_FAIL_;\n    for (x = 0; x < 256; x++) s->dcorig[x] = pal ? pal[x] : (uint32_t)x * 0x010101u;\n    late_mem(w, s);\n    for (y = 0; y < s->sh; y++) dc_row(w, s, y, o->bmp.pix + (size_t)y * (size_t)s->sw);\n'), ('    if (o && o->bmp.pix && s->dcorig) {\n        uint32_t lastc = 0xFFFFFFFFu; uint8_t lasti = 0;\n        for (y = 0; y < s->sh; y++) for (x = 0; x < s->sw; x++) {\n            uint32_t c32 = o->bmp.pix[(size_t)y * (size_t)s->sw + (size_t)x];\n            if (c32 == s->dcorig[(size_t)y * (size_t)s->sw + (size_t)x]) continue;\n            if (s->bpp == 8) { if (c32 != lastc) { lastc = c32; lasti = pal ? nearest(pal, c32) : (uint8_t)(c32 & 255); } put_px(w, s, x, y, lasti); }\n            else if (s->bpp == 16) put_px(w, s, x, y, ((c32 >> 19 & 31) << 11) | ((c32 >> 10 & 63) << 5) | (c32 >> 3 & 31));\n            else put_px(w, s, x, y, c32);\n        }\n    }\n', '    if (o && o->bmp.pix && s->dcorig) {\n        uint32_t lastc = 0xFFFFFFFFu, *was = s->dcorig + 256; uint8_t lasti = 0;\n        for (y = 0; y < s->sh; y++) {\n            const uint32_t *now = o->bmp.pix + (size_t)y * (size_t)s->sw;\n            dc_row(w, s, y, was);                           /* nobody else draws while GDI does */\n            if (!memcmp(now, was, (size_t)s->sw * 4u)) continue;\n            for (x = 0; x < s->sw; x++) {\n                uint32_t c32 = now[x];\n                if (c32 == was[x]) continue;\n                if (s->bpp == 8) { if (c32 != lastc) { lastc = c32; lasti = pal ? nearest(pal, c32) : (uint8_t)(c32 & 255); } put_px(w, s, x, y, lasti); }\n                else if (s->bpp == 16) put_px(w, s, x, y, ((c32 >> 19 & 31) << 11) | ((c32 >> 10 & 63) << 5) | (c32 >> 3 & 31));\n                else put_px(w, s, x, y, c32);\n            }\n        }\n    }\n'),
+             ('    x86_read_mem(C, at, to, (uint32_t)((x1 - x0) * bpp));\n    if (bpp == 1) BLIT_ROW',
+              '    if (!key && dw != sw && bpp == 2) {     /* stretched without holes: two pixels at a time, and the row that was there does not matter */\n'
+              '        const uint16_t *in = (const uint16_t *)from + (sx - first);\n'
+              '        uint32_t step = (uint32_t)(((uint64_t)(uint32_t)sw << 16) / (uint32_t)dw), p = (uint32_t)x0 * step + 1u, *o = to;\n'
+              '        if (sx + (int)(p >> 16) >= first && sx + (int)((p + (uint32_t)(x1 - x0 - 1) * step) >> 16) < first + have) {\n'
+              '            for (x = x1 - x0; x > 1; x -= 2) { uint32_t v = in[p >> 16]; p += step; v |= (uint32_t)in[p >> 16] << 16; p += step; *o++ = v; }\n'
+              '            if (x) *(uint16_t *)(void *)o = in[p >> 16];\n'
+              '            x86_write_mem(C, at, to, (uint32_t)((x1 - x0) * bpp));\n'
+              '            return 1;\n'
+              '        }\n'
+              '    }\n'
+              '    x86_read_mem(C, at, to, (uint32_t)((x1 - x0) * bpp));\n    if (bpp == 1) BLIT_ROW'),
              ('    if (w->verbose) flip_stat(w);', '    if (w->verbose || getenv("QRX_FPS")) flip_stat(w);'),
              ('    memcpy(d->drawn, dr, sizeof(d->drawn));\n    if (fl & 0x10000) blit_rt', '    memcpy(d->drawn, dr, sizeof(d->drawn));\n    if (d->primary && (dr[2] - dr[0]) * (dr[3] - dr[1]) >= 60000 && (w->verbose || getenv("QRX_FPS"))) flip_stat(w);      /* a whole picture for a window */\n    if (fl & 0x10000) blit_rt'),
              ('        qw_log(w, "Flips: %u in 5 s', '        fprintf(stderr, "Flips: %u in 5 s'),
@@ -684,7 +715,50 @@ static int blit_row(qwin *w, dxobj *d, int dx, int dy, int dw, dxobj *s, int sx,
             return;
         }
         if (n > framen) { free(frame);'''), ('#define DX_CHUNK 1024', '#define DX_CHUNK 8'), ('if (prim->drawn[2] > prim->drawn[0] && (prim->drawn[2] <= cx', 'if (prim->drawn[2] > prim->drawn[0] && ((prim->drawn[2] - prim->drawn[0] == cw && prim->drawn[3] - prim->drawn[1] == ch) || prim->drawn[2] <= cx'), ('!dd->exclusive && prim->sw >= 1024)', '!dd->exclusive && prim->sw >= 640 && t->cw < prim->sw)'), ('#define DX_MAX 32768', '#define DX_MAX 4096'), ('dd->exclusive ? 640 : 1024; dd->mh = dd->exclusive ? 480 : 768;', '640; dd->mh = 480;'), late('char', 'g_names', '[NIFACES][VMAX][64]')],
-    'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]')],
+    'mcifile.c': [late('mfdev', 'g_mf', '[MF_N]'),
+                  ('static void mf_halt(qwin *w, mfdev *d, uint32_t code)\n{', '''#include <qrx/qrx.h>
+static QMidiSong *g_song[MF_N];                         /* kind 4: a MIDI file, its frames are milliseconds */
+static void mf_halt(qwin *w, mfdev *d, uint32_t code)
+{
+    if (d->kind == 4 && d->playing) {
+        uint32_t ms;
+        qmidi_song_state(g_song[d - g_mf], &ms, NULL); qmidi_song_play(g_song[d - g_mf], 0, 0);
+        d->srcpos = ms > d->to ? d->to : ms; d->playing = 0;
+    }'''),
+                  ('    if (!d->playing) return d->srcpos;\n', '    if (!d->playing) return d->srcpos;\n    if (d->kind == 4) return mf_song_now(d);\n'),
+                  ('static uint64_t mf_now(qwin *w, mfdev *d)\n{', 'static uint64_t mf_song_now(mfdev *d);\nstatic uint64_t mf_now(qwin *w, mfdev *d)\n{'),
+                  ('static void mf_fill(qwin *w, mfdev *d)\n{', 'static uint64_t mf_song_now(mfdev *d) { uint32_t ms; qmidi_song_state(g_song[d - g_mf], &ms, NULL); return ms > d->to ? d->to : ms; }\nstatic void mf_fill(qwin *w, mfdev *d)\n{'),
+                  ('    if (!d->ring) d->ring = qw_alloc(w, MF_RING + 16);', '''    if (d->kind == 4) {
+        uint32_t ms;
+        qmidi_song_state(g_song[d - g_mf], &ms, NULL);
+        if (from + 20 < ms || from > ms + 20) qmidi_song_seek(g_song[d - g_mf], (uint32_t)from);
+        d->playing = 1; qw_service_start(w); qmidi_song_play(g_song[d - g_mf], 1, 0);
+        return 0;
+    }
+    if (!d->ring) d->ring = qw_alloc(w, MF_RING + 16);'''),
+                  ('        if (!d->used || !d->playing) continue;\n', '''        if (!d->used || !d->playing) continue;
+        if (d->kind == 4) {
+            uint32_t ms;
+            if (!qmidi_song_state(g_song[i], &ms, NULL) || ms >= d->to) { qmidi_song_play(g_song[i], 0, 0); d->srcpos = d->to; d->playing = 0; mf_post(w, d, 1); }
+            continue;
+        }
+'''),
+                  ('    free(d->data); free(d->pcm);\n    { uint32_t ring', '    if (d->kind == 4) { qmidi_song_close(g_song[d - g_mf]); g_song[d - g_mf] = NULL; }\n    free(d->data); free(d->pcm);\n    { uint32_t ring'),
+                  ('    if (!strcasecmp(type, "waveaudio")', '    if (!strcasecmp(type, "sequencer") || (!*type && (ends_with(file, ".mid") || ends_with(file, ".midi") || ends_with(file, ".rmi")))) kind = 4;\n    else if (!strcasecmp(type, "waveaudio")'),
+                  ('    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);\n    d->data', '''    if (kind == 4) {
+        uint32_t total;
+        fclose(f);
+        if (!(g_song[i] = qmidi_song_open(host))) return 0x113;
+        qmidi_song_state(g_song[i], NULL, &total);
+        d->kind = 4; d->rate = 1000; d->nfr = total; d->used = 1; d->fmt = 0; d->srcpos = 0;
+        snprintf(d->alias, sizeof(d->alias), "%s", alias && *alias ? alias : file);
+        *id = MF_DEV0 + (uint32_t)i;
+        if (w->verbose) qw_log(w, "MCI: opened %s as device %u (sequencer, %u ms)", file, *id, total);
+        return 0;
+    }
+    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);\n    d->data'''),
+                  ('t == 522 ? "waveaudio"', 't == 523 ? "sequencer" : t == 522 ? "waveaudio"'),
+                  ('v = d->kind == 1 ? 522u : 524u;', 'v = d->kind == 4 ? 523u : d->kind == 1 ? 522u : 524u;')],
     'storage.c': [('#define SOBJ_MAX 1024', '#define SOBJ_MAX 64')],
 })
 for f in ('backend_dc.c', 'gpugame_dc.c', 'flat_dc.h', 'co_dc.h', 'sound_dc.h'):

@@ -1054,7 +1054,7 @@ class CSSStyleSheet {
 lib('CSSStyleSheet', CSSStyleSheet);
 var CSS = { escape: s => String(s).replace(/[^\w\u0080-\uffff-]/g, '\\$&').replace(/^-?\d/, c => '\\' + c.charCodeAt(c.length - 1).toString(16) + ' '), supports: (a, b) => {
 	var p = b === undefined ? String(a).replace(/^\(|\)$/g, '') : a + ':' + b;
-	return !/grid|sticky|backdrop|--|filter|clip-path|aspect|container/.test(p);
+	return !/subgrid|masonry|sticky|backdrop|filter|clip-path|aspect|container/.test(p);
 } };
 def(W, 'CSS', CSS);
 

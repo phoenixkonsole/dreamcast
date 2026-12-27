@@ -3,19 +3,33 @@
 #include <cstdint>
 #include "city.h"
 #include "ice.h"
+#include "impact.h"
+#include "neon.h"
 #include "night.h"
+#include "shore.h"
 #include "story.h"
 #include "valley.h"
 #include "vec.h"
+#include "war.h"
 #include "world.h"
 
 struct Input {
     float turn = 0, look = 0;           // -1..1
     float forward = 0, side = 0;
     bool fire = false, aim = false, crouch = false, jump = false, reload = false, run = false, use = false;
+    float turnBy = 0, lookBy = 0;       // Weg der Maus in diesem Bild, im Bogenmaß
+    int dx = 0, dy = 0;                 // Menü: gerade gedrückte Richtung
+    bool ok = false;                    // Menü: bestätigen
 };
 
-enum Species : uint8_t { RAPTOR, LONGNECK, TYRANT };
+// Stelle, an der es weitergeht: Kapitel und Abschnitt, wie ihn ein Neustart aufstellt
+struct Mark {
+    static constexpr uint8_t FRESH = 255;       // Anfang des Kapitels, mit den Karten davor
+    uint8_t chapter = 0, act = 0, stage = FRESH; // chapter 0: kein Spielstand
+    bool operator==(const Mark &) const = default;
+};
+
+enum Species : uint8_t { RAPTOR, LONGNECK, TYRANT, TRIKE };
 enum Mood : uint8_t { ROAM, STALK, CHARGE, BITE, FLEE, SEARCH, DEAD };
 
 struct Dino {
@@ -46,7 +60,7 @@ struct Soldier {
     Vec aim;                            // Gegner: Feuerstellung
     int burst = 0;
     // Kapitel 2
-    enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST, SWORD, AXE, PIKE, KING, MAGE, FOLK } kind = RIFLEMAN;
+    enum Kind : uint8_t { RIFLEMAN, ARCHER, SPEAR, PRIEST, SWORD, AXE, PIKE, KING, MAGE, FOLK, MUSKET, OFFICER } kind = RIFLEMAN;
     uint8_t group = 0;
     float watch = 0;                    // Blickrichtung auf Wache
     bool fight = false, struck = false;
@@ -65,11 +79,11 @@ constexpr int8_t PLAYER = 100, MATE = 101;
 
 // Reiter auf dem Eis und das Fußvolk im Hintergrund
 struct Rider { Vec pos; float yaw = 0, speed = 0, phase = 0, sink = 0, side = 1; bool active = false, king = false, hit = false; };
-struct Extra { Vec pos, post; float phase = 0, speed = 0, sink = 0, fall = 0; bool ours = false, active = false; };      // fall: liegt seit so vielen Sekunden
+struct Extra { Vec pos, post; float phase = 0, speed = 0, sink = 0, fall = 0; bool ours = false, active = false; uint8_t mode = 0; float wait = 0; };      // fall: liegt seit so vielen Sekunden
 // Ein Pfeilhagel: jeder Pfeil fliegt seine Bahn von a nach b, gezeichnet nur aus der Zeit
 struct Hail { Vec a, b; float age = 9, time = 1, wide = 8; bool fire = false; };
 // Brennendes Geschoss eines Katapults
-struct Stone { Vec pos, vel; float age = 0; bool live = false; };
+struct Stone { Vec pos, vel; float age = 0; bool live = false, ours = false; };
 struct Spark { Vec pos; float age = 9; };
 
 // Pfeile, Speere und die Blitze des Priesters. Was steckt, bleibt liegen.
@@ -117,9 +131,13 @@ struct Player {
     bool blade = false, held = false;
     uint8_t cut = 0;                    // 0 von rechts, 1 von links, 2 von oben, 3 Stoß mit dem Schild
     float swing = 0, load = 0, guard = 0, guarded = 0, stamina = 100, stagger = 0;    // swing läuft von 0 bis 1
+    // Muskete und Kanone
+    bool musket = false, gunner = false, pull = false;      // pull: Abzug in diesem Bild gedrückt
+    uint8_t arm = 0;                    // shore::Arm: M16, Garand, Thompson
+    float stab = 0;                     // Stoß mit dem Bajonett, von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, YAP, SHRIEK, GROWL, ZAP, PLASMASHOT, KLAXON, GATEHUM, HUM, FALLIN, THUNDER, RUMBLE, RAILSHOT, LASER, SERVO, BEAMSHOT, SCRAP, CHIME, CHARGE8, GROAN, HOVER, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -128,10 +146,16 @@ struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 extern void (*fetch)(int chapter);
 
 struct Game {
-    static constexpr int CHAPTERS = 4, DINOS = 16, PUFFS = 80, CRUMBS = 32;
-    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, ACTS } act = BAY;
+    static constexpr int CHAPTERS = 8, DINOS = 16, PUFFS = 80, CRUMBS = 32;
+    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, DOOMSDAY, NEON, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
-    bool nudged = false;
+    enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE } row = CHAPTER;     // Zeile auf dem Titelbild
+    Mark saved;                         // Spielstand von der Memory Card
+    enum Notice : uint8_t { NO_NOTICE, NO_CARD, WRITING, WRITTEN, CARD_FULL, WRITE_FAILED } notice = NO_NOTICE;
+    float noticeTime = 0;
+    bool keys = false;                  // zuletzt mit Tastatur oder Maus gespielt
+    int choice = 0;                     // Pause: 0 weiter, 1 zum Titelbild
+    bool resumable() const { return saved.chapter >= 1 && saved.chapter <= CHAPTERS; }
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;
     Player me;
@@ -160,7 +184,7 @@ struct Game {
     Vec tear;                           // Spalt am Nachthimmel
     float tearSize = 0;
     int fires = 0, nextBlast = 0, nextTracer = 0, wave = 0, camp = 0, saidLines = 0, shots = 0, foesDown = 0, mateHits = 0;
-    bool riding() const { return stage >= night::FLY && stage <= night::FALL; }
+    bool riding() const { return (stage >= night::FLY && stage <= night::FALL) || era == neon::RIDE; }
     bool prologue() const { return act == NIGHT || stage == night::FALL; }
     // Kapitel 2, siehe valley.cpp
     static constexpr int SHAFTS = 48, HIGH = FOES - 1;     // HIGH: Platz des Hohepriesters
@@ -193,6 +217,55 @@ struct Game {
     float merlin = 0;
     bool gateBroken = false, freed = false;
     int lead = 0, reflected = 0;
+    // Kapitel 5, siehe war.cpp
+    static constexpr int BANKS = 26;
+    static constexpr float GUN_YAW = -2.86f, LOADING = 4.4f;
+    war::Stage field = war::NONE;
+    war::Company company[war::COMPANIES];
+    war::Bank bank[BANKS];
+    float mist = 1, gunLoad = 0, gunYaw = GUN_YAW, ruin = 0;      // Nebel 0..1; ruin: Zeit seit der Explosion der Kirche
+    int nextBank = 0, breaks = 0;
+    // Kapitel 6, siehe shore.cpp
+    static constexpr int WAKES = 20, SHELLS_ = 3;
+    shore::Stage beach = shore::NONE;
+    shore::Boat boat[shore::BOATS];
+    shore::Nest nest[shore::NESTS];
+    shore::Fount fount[shore::FOUNTS];
+    shore::Shell mortar[SHELLS_];
+    Vec wakes[WAKES];                    // Spur des Spielers, der die Gruppe folgt
+    bool mined[shore::MINE_COUNT] = {};
+    shore::Spurt spurt[shore::SPURTS];
+    shore::Trail trails[shore::TRAILS];
+    shore::Chunk chunk[shore::CHUNKS];
+    shore::Dog dog[shore::DOGS];
+    float sunk = 0, tilt = 0, deaf = 0, cue = 0;        // sunk: Zeit seit dem Sturz über Bord; tilt: Kopf schräg; deaf: Ohren taub, 0..1
+    int nextSpurt = 0, nextTrail = 0, nextChunk = 0;
+    float belt = 0, aimed = 0, spray = 0, breach = 0, fuse = -1;      // belt: Takt der MG; aimed: wie nah die Garbe ist; breach: Zeit seit der Sprengung des Drahts
+    int wakeCount = 0, nextFount = 0, sweep = 0;
+    bool carrying = false;              // trägt die Sprengladung
+    bool firing() const { return belt < 6.5f; }
+    // Kapitel 7, siehe impact.cpp
+    last::Stage fate = last::NONE;
+    last::Imp imp[last::IMPS];
+    last::Bolt bolts[last::PLASMAS];
+    last::Rock rocks[last::ROCKS];
+    int nextBolt = 0, nextRock = 0, leg = 0, gates = 0, frameless = 0;      // gates: offene Sperren im Schiff
+    float doom = 0;                     // Sekunden bis das Schiff abhebt
+    bool aboard = false;
+    // Kapitel 8, siehe neon.cpp
+    static constexpr int8_t RANKS = -5, TOWERING = -6;       // Ziele in Soldier::mark: Kolonne, Läufer
+    neon::Stage era = neon::NONE;
+    neon::Walker walker[neon::PEDS];     // gehört zu extra[0..PEDS), dahinter marschiert die Kolonne
+    neon::Strider strider[neon::STRIDERS];
+    neon::Drone drone[neon::DRONES];
+    neon::Missile missile[neon::MISSILES];
+    float relay[neon::RELAYS] = {};
+    float crimson = 0, outage = 0, wakeAt = 0;      // 1: VESTA hat die Stadt übernommen; 1: alle Lichter aus
+    short aimAt[FOES + 1] = {};
+    int nextMissile = 0;
+    int stepsAway(Vec p) const;         // Zellen bis zum Spieler
+    bool walkable(Vec p) const;
+    int rabble(int group) const;        // wie viele dieser Gruppe stehen noch
     bool sight(Vec a, Vec b) const;                 // freier Weg auf gleicher Höhe?
     Vec route() const;                              // nächster Punkt auf dem Weg zum Ziel, durch die Gassen
     Heard heard[24];
@@ -218,7 +291,17 @@ struct Game {
     void beginValley(valley::Stage s);  // Kapitel 2 ab einem Abschnitt
     void beginIce(ice::Stage s);        // Kapitel 3 ab einem Abschnitt
     void beginCity(city::Stage s);      // Kapitel 4 ab einem Abschnitt
+    void beginWar(war::Stage s);        // Kapitel 5 ab einem Abschnitt
+    void beginShore(shore::Stage s);    // Kapitel 6 ab einem Abschnitt
+    void beginLast(last::Stage s);      // Kapitel 7 ab einem Abschnitt
+    void beginNeon(neon::Stage s);      // Kapitel 8 ab einem Abschnitt
+    void beginStorm();                  // ab dem Bajonettangriff auf die Brücke
+    Vec onRoad(float s, float side) const;
+    bool exposed(Vec from) const;       // trifft eine Kugel von dort den Spieler?
+    int foesLeft() const;
     void embark(int c);                 // in ein Kapitel, mit Karten davor
+    Mark mark() const;                  // wo ein Neustart jetzt beginnen würde
+    bool resume(Mark m);                // dort weiterspielen
     void explode(Vec at, float size);
     void ignite(Vec at, float size);
 
@@ -299,6 +382,80 @@ private:
     void shed(Vec at, float size);      // Feuer genau hier, auch auf einem Dach
     Vec steer(Vec from, Vec to, bool toPlayer) const;
 
+    // shore.cpp
+    void enterShore(shore::Stage s);
+    void stepShore(const Input &in, float dt);
+    void rifleman(Soldier &f, int self, float dt);
+    void squad6(float dt);
+    void comrade6(const Input &in, float dt);
+    void boats(float dt);
+    void ashore(float dt);
+    void grenadiers(float dt);
+    void nests(float dt);
+    void mortars(float dt);
+    void burst(Vec at, float size);
+    void spatter(Vec at);               // eine Kugel schlägt ein
+    void pierce(Vec chest);             // eine MG-Kugel geht durch einen Mann hindurch
+    void fling(Vec at, int count);      // was eine Granate übrig lässt
+    void mangle(Soldier &f, int lost);
+    void massacre(float dt);
+    void overboard(const Input &in, float dt);
+    void carnage(float dt);
+    void release(Vec at, float yaw);
+    void dogs(float dt);
+    shore::Dog *dogHit(Vec o, Vec dir, float &hit, float slack);     // Einschlag im Sand oder Wasser
+    void defender(Vec p, float watch, bool guard = false);
+    void turret(const Input &in, float dt);
+    bool clear(Vec from, Vec to) const;
+    // impact.cpp
+    void enterLast(last::Stage s);
+    void stepLast(const Input &in, float dt);
+    void embarkShip(int opened);
+    void muster(int group, bool awake);
+    void rouse(int group);
+    void rabbleMind(last::Imp &q, float dt);
+    void felledImp(last::Imp &q, Vec from, bool mine);
+    void spit(last::Imp &q, Vec at);
+    void plasma(float dt);
+    void embers(float dt);
+    void beasts(float dt);
+    void comrade7(const Input &in, float dt);
+    // neon.cpp
+    void enterNeon(neon::Stage s);
+    void stepNeon(const Input &in, float dt);
+    int machine(Vec at, bool fight);
+    bool stroll(int k, bool first);
+    void sparks(Vec at, int count);
+    void scrap(Soldier &f, bool mine);
+    void volley8(Vec o, Vec dir);
+    void trooper8(Soldier &f, int self, float dt);
+    void townsfolk(float dt);
+    void horde8(float dt);
+    void striders(float dt);
+    void drones8(float dt);
+    void swarm(int count);
+    void comrade8(const Input &in, float dt);
+    void ride8(const Input &in, float dt);
+    void pathfind();                    // city.cpp: Wegfelder nachführen
+    void plotFields();
+    // war.cpp
+    void enterWar(war::Stage s);
+    void stepWar(const Input &in, float dt);
+    void arrange(int c, Vec at, float yaw, bool ours, int men, int files = war::FILES);
+    void companies(float dt);
+    void salvo(int c);
+    void rout(int c);
+    void musketeer(Soldier &f, int self, float dt);
+    void discharge(Soldier &f, Vec at);
+    void fireMusket();
+    void bayonet(const Input &in, float dt);
+    void gunnery(const Input &in, float dt);
+    void shell(Vec from, Vec to, bool ours);
+    void shells(float dt);
+    void blow(Vec at, bool ours);
+    void dragoons(float dt);
+    void veil(Vec at, float size, float life);
+    void comrade5(const Input &in, float dt);
     void follow(Soldier &w, const Input &in, float want, float gap, bool busy, float dt);
     void trail();
     void enter(story::Goal g);

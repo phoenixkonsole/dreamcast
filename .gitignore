@@ -8,6 +8,7 @@ __pycache__/
 /build/
 *.elf
 *.bin
+!speeddreams/tools/sddata/letters.bin
 *.cdi
 *.gdi
 *.iso

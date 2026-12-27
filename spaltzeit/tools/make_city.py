@@ -1052,11 +1052,17 @@ def bake(b):
         g = np.rint(k * 255).astype("u4")
         rec["c"] = np.rint(glow * 255).astype("u4") << 24 | g << 16 | g << 8 | g
         blob += rec.tobytes()
+        first = 0
         for normal, d, strips in f:
             w = [q for s_ in strips for q in (len(s_), *s_)] + [0]
             w += [0] * (len(w) % 2)
-            blob += struct.pack("<ffffI", *normal, d, len(w)) + np.array(w, "<u2").tobytes()
+            # Jede Wand hat ihre eigenen Punkte, der Reihe nach: abgewandte überspringt das Spiel ganz
+            own = {q for s_ in strips for q in s_}
+            assert own == set(range(first, first + len(own))), "Wände teilen sich Punkte"
+            first += len(own)
+            blob += struct.pack("<ffffHH", *normal, d, len(w), len(own)) + np.array(w, "<u2").tobytes()
             words += len(w)
+        assert first == len(v), "Punkte ohne Wand"
         verts += len(v)
         assert len(v) < 5000, "Bau zu groß"
     return blob, verts, p

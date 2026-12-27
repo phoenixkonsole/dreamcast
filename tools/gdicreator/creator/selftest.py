@@ -40,6 +40,35 @@ def _wolfenstein(folder):
     assert len(rtcw.build(folder, folder + "-disc")) == 2
 
 
+def _jedi(folder):
+    """an archive without figures: the converter starts and finds its parts"""
+    import zipfile
+    from d3dc import sounds
+    from . import jk2
+    os.mkdir(folder)
+    with zipfile.ZipFile(os.path.join(folder, "assets0.pk3"), "w") as z:
+        z.writestr("sound/test.wav", sounds.test_wave())
+        z.writestr("music/test.mp3", sounds.test_wave())
+    problems = []
+    assert len(jk2.build(folder, folder + "-disc", line=problems.append)) == 2 and not problems, problems
+
+
+def _cromag(folder):
+    """a model, a sound, a picture and a piece of ground, all made here"""
+    from PIL import Image
+    from . import cromag
+    data = cromag.example()
+    for name, content in data.items():
+        path = os.path.join(folder, "Data", *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, Image.Image):
+            content.save(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(content)
+    assert len(cromag.build(folder, folder + "-disc")) == 2
+
+
 def _enemy_territory(folder):
     """an archive whose level is none: the converter starts, finds its parts and says so"""
     import zipfile
@@ -52,7 +81,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, mohaa, qrx, redline, renegade, rtcw, spaltzeit
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -77,21 +106,36 @@ def run():
         assert all(descent3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", *descent3.OVERLAYS))
         assert all(rtcw._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
         assert all(renegade._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        assert all(game._read(name) for game in (jk2, ja) for name in ("1ST_READ.BIN", "IP.BIN"))
+        from jkdata import installer as jedi_installer
+        assert jedi_installer
+        assert all(racer._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENSE"))
+        from racerdata import convert as racer_convert, disc as racer_disc
+        assert racer_convert.track and racer_disc.build
+        assert all(speeddreams._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT"))
+        from sddata import convert as sd_convert
+        assert len(sd_convert.maps()) == 14 and sd_convert.letters() and sd_convert.base.encode
         from rendata import convert         # with all its parts
         assert len(convert.FILES) == 7
-        assert all(mohaa._read(name) for name in ("1ST_READ.BIN", "IP.BIN"))
+        assert all(game._read(name) for game in (mohaa, spearhead) for name in ("1ST_READ.BIN", "IP.BIN"))
         from mohdata import installer, make         # with all its parts
         assert installer and os.path.getsize(make.NAMES) > 1000
+        assert all(os.path.getsize(make.names_of(level)) > 1000 for level, _, _ in make.SPEARHEAD)
         assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
+        assert len(stuntrally.build("", os.path.join(tmp, "own"))) == 2
+        assert len(torcs.build("", os.path.join(tmp, "torcs"))) == 2
         assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
+        assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image
         for e in catalog.entries():
             if os.path.isfile(e.picture):
                 Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
+        _jedi(os.path.join(tmp, "jk2"))
         _enemy_territory(os.path.join(tmp, "et"))
         _serious_sam(os.path.join(tmp, "sam"))
+        _cromag(os.path.join(tmp, "cromag"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")
