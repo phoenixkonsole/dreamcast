@@ -400,7 +400,7 @@ static float reach_used(void) {                          /* what is there to be 
         const Ball *b = &d.balls[t]; const float dx = b->x - g.x, dy = b->y - g.y - 1, dz = b->z - g.z; float l = sqrtf(dx * dx + dy * dy + dz * dz); if (q->kind == C_CAR || q->kind == C_BOAT) l -= b->r * .75f; if (l < best && (l < 1 || (dx * sinf(g.yaw) - dz * cosf(g.yaw)) > 0)) { best = l; d.use = t; } }
     return best;
 }
-static void note(int text, float time) { d.note = text; d.note_t = time; }
+static void note(int text, float time) { const char *t = strstr(demo_text(text), "[ "); if (t && t[2] >= 'a' && t[2] <= 'z') return; d.note = text; d.note_t = time; }        /* a key that has no button here: nothing to teach */
 static void take(int t) {
     const int k = (int)value(t, 0, 0); g.events |= E_PICK; d.shown[t] &= (uint8_t)~1; if (k < 4) { if (d.have[k]) d.spare[k] += (int)tools[k].clip; else { d.have[k] = 1; d.spare[k] += 2 * (int)tools[k].clip; g.clip[k] = (int)tools[k].clip; g.tool = k; } } else if (k == 9) d.nades += 2; else for (int i = 0; i < 4; i++) if (d.have[i]) d.spare[i] += (int)tools[i].clip * 2;
 }
