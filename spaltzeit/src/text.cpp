@@ -492,7 +492,7 @@ constexpr Pair TABLE[] = {
     {"Dreieinhalb Milliarden Jahre nach uns.\nDie Sonne ist rot geworden\nund hat ihre Kinder verschlungen.", "Three and a half billion years after us.\nThe sun has turned red\nand devoured her children."},
     {"Was von den Menschen übrig ist,\nlebt auf einem Band aus Stahl und Gärten.\nEs hat keinen Anfang und kein Ende.", "What is left of humankind\nlives on a band of steel and gardens.\nIt has no beginning and no end."},
     {"Diese Reise hat ein Ende.", "This journey has an end."},
-    {"@Die Treppe hielt\n%d Minuten und %02d Sekunden.\nNiemand hat es aufgeschrieben.", "@The stairs held for\n%d minutes and %02d seconds.\nNobody wrote it down."},
+    {"@Die Treppe hielt %d:%02d Minuten.\nNiemand hat es aufgeschrieben.", "@The stairs held for %d:%02d minutes.\nNobody wrote it down."},
     {"Vorlagen in Kapitel 9 (CC BY 4.0, verändert):\nDM-913, tnnv, deecube1,\nBatuhan13, seangorman, nofaced3d,\nGetDeadEntertainment, Scarecrow_original", "Models in chapter 9 (CC BY 4.0, modified):\nDM-913, tnnv, deecube1,\nBatuhan13, seangorman, nofaced3d,\nGetDeadEntertainment, Scarecrow_original"},
     {"SPALTZEIT\nvom Dschungel bis zum Ring", "SPALTZEIT\nfrom the jungle to the ring"},
     {"Danke fürs Spielen.", "Thank you for playing."},

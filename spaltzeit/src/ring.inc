@@ -14,7 +14,7 @@ Air ringAir(const Game &g) {
     const float d = steps9(g.gloom, 16), b = steps9(g.blaze, 16);
     a.horizon = blend(blend(RING_AIR.horizon, 0xff34303c, d), 0xff5c2c1c, b * .85f);
     a.fog = mix(mix(62, 40, d), 26, b);
-    a.far = mix(mix(232, 205, d), 178, b);
+    a.far = mix(mix(232, 205, d), 146, b);
     if (g.arc == ring::ARENA) { a.horizon = 0xff141018; a.fog = 20; a.far = 70; }
     return a;
 }
@@ -173,7 +173,7 @@ ALONE void drawRing(const Game &g) {
         return;
     }
     const Vec s{STATUE.x, STATUE.y, SOIL + 1.6f};
-    if (const float d = flat(s, view.o); d < air.far && visible(s + Vec{0, 0, 4.5f}, 5.5f) && !hidden(s, 1.6f, 9)) vehicle(statue9[d < 18 * ease ? 0 : d < 45 ? 1 : 2], s, {0, -1, 0}, {1, 0, 0}, {0, 0, 1}, 1);
+    if (const float d = flat(s, view.o); d < air.far && visible(s + Vec{0, 0, 4.5f}, 5.5f) && !hidden(s, 1.6f, 9)) vehicle(statue9[d < 18 * ease ? 0 : d < 45 * fmaxf(ease, .5f) ? 1 : 2], s, {0, -1, 0}, {1, 0, 0}, {0, 0, 1}, 1);
     for (int k = 0; k < SENTRIES; ++k) {
         if (g.arc < REVOLT || (g.arc > LINE1 && k < 2)) continue;
         const Vec o{SENTRY[k].x, SENTRY[k].y, world.height(SENTRY[k].x, SENTRY[k].y)};
@@ -229,7 +229,7 @@ shore::Dog dogOf[STANDINS];
 void pick9(const Game &g, int most) {
     stood = 0;
     const bool battle = g.arc >= ring::LINE1 && g.arc <= ring::STEPS;      // jeder Ausgeformte kostet gut 1 ms
-    if (battle) most = ease > .6f ? 4 : 3;
+    if (battle) most = ease > .6f ? 4 : ease > .48f ? 3 : 2;
     for (int k = 0; k < ring::UNITS; ++k) {
         const Extra &e = g.extra[k];
         if (!e.active) continue;
