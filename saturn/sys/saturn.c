@@ -1,0 +1,433 @@
+/* The machine: memory, the order in which its parts run, and the start of a disc without a BIOS.
+ *
+ * The start-up code comes from Yabause (yabause.c), © Guillaume Duhamel, Theo Berkau, Andrew Church and others.
+ * Part of the Saturn emulator, GPL v2 or later. */
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "bios.h"
+#include "cs0.h"
+#include "cs2.h"
+#include "memory.h"
+#include "m68kcore.h"
+#include "m68kc68k.h"
+#include "peripheral.h"
+#include "scsp.h"
+#include "scu.h"
+#include "sh2core.h"
+#include "smpc.h"
+#include "vdp1.h"
+#include "vdp2.h"
+#include "yabause.h"
+#include "saturn.h"
+
+yabsys_struct yabsys;
+int saturn_skip;
+const char *saturn_error;
+
+void YabauseStartSlave(void) {
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFE0, 0xA55A03F1); // BCR1
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFE4, 0xA55A00FC); // BCR2
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFE8, 0xA55A5555); // WCR
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFEC, 0xA55A0070); // MCR
+
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFEE0, 0x0000); // ICR
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFEE2, 0x0000); // IPRA
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFE60, 0x0F00); // VCRWDT
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFE62, 0x6061); // VCRA
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFE64, 0x6263); // VCRB
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFE66, 0x6465); // VCRC
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFE68, 0x6600); // VCRD
+      SSH2->MappedMemoryWriteWord(SSH2, 0xFFFFFEE4, 0x6869); // VCRWDT
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFA8, 0x0000006C); // VCRDMA1
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFA0, 0x0000006D); // VCRDMA0
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFF0C, 0x0000006E); // VCRDIV
+      SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFE10, 0x00000081); // TIER
+
+      SH2GetRegisters(SSH2, &SSH2->regs);
+      SSH2->regs.R[15] = Cs2GetSlaveStackAdress();
+      SSH2->regs.VBR = 0x06000400;
+      SSH2->regs.PC = MSH2->MappedMemoryReadLong(MSH2, 0x06000250);
+      if (MSH2->MappedMemoryReadLong(MSH2, 0x060002AC) != 0)
+         SSH2->regs.R[15] = MSH2->MappedMemoryReadLong(MSH2, 0x060002AC);
+      SH2SetRegisters(SSH2, &SSH2->regs);
+
+   yabsys.IsSSH2Running = 1;
+}
+
+void YabauseStopSlave(void) {
+   SH2Reset(SSH2);
+   yabsys.IsSSH2Running = 0;
+}
+
+void YabauseSpeedySetup(void)
+{
+   u32 data;
+   int i;
+
+   BiosInit();
+
+   // Set the cpu's, etc. to sane states
+
+   // Set CD block to a sane state
+   Cs2Area->reg.HIRQ = 0xFC1;
+   Cs2Area->isdiskchanged = 0;
+   Cs2Area->reg.CR1 = (Cs2Area->status << 8) | ((Cs2Area->options & 0xF) << 4) | (Cs2Area->repcnt & 0xF);
+   Cs2Area->reg.CR2 = (Cs2Area->ctrladdr << 8) | Cs2Area->track;
+   Cs2Area->reg.CR3 = (Cs2Area->index << 8) | ((Cs2Area->FAD >> 16) & 0xFF);
+   Cs2Area->reg.CR4 = (u16) Cs2Area->FAD; 
+   Cs2Area->satauth = 4;
+
+   // Set Master SH2 registers accordingly
+   SH2GetRegisters(MSH2, &MSH2->regs);
+   for (i = 0; i < 15; i++)
+      MSH2->regs.R[i] = 0x00000000;
+   MSH2->regs.R[15] = 0x06002000;
+   MSH2->regs.SR.all = 0x00000000;
+   MSH2->regs.GBR = 0x00000000;
+   MSH2->regs.VBR = 0x06000000;
+   MSH2->regs.MACH = 0x00000000;
+   MSH2->regs.MACL = 0x00000000;
+   MSH2->regs.PR = 0x00000000;
+   SH2SetRegisters(MSH2, &MSH2->regs);
+
+   // Set SCU registers to sane states
+   ScuRegs->D1AD = ScuRegs->D2AD = 0;
+   ScuRegs->D0EN = 0x101;
+   ScuRegs->IST = 0x2006;
+   ScuRegs->AIACK = 0x1;
+   ScuRegs->ASR0 = ScuRegs->ASR1 = 0x1FF01FF0;
+   ScuRegs->AREF = 0x1F;
+   ScuRegs->RSEL = 0x1;
+
+   // Set SMPC registers to sane states
+   SmpcRegs->COMREG = 0x10;
+   SmpcInternalVars->resd = 0;
+
+   // Set VDP1 registers to sane states
+   Vdp1Regs->EDSR = 3;
+   Vdp1Regs->localX = 160;
+   Vdp1Regs->localY = 112;
+   Vdp1Regs->systemclipX2 = 319;
+   Vdp1Regs->systemclipY2 = 223;
+
+   // Set VDP2 registers to sane states
+   memset(Vdp2Regs, 0, sizeof(Vdp2));
+   Vdp2Regs->TVMD = 0x8000;
+   Vdp2Regs->TVSTAT = 0x020A;
+   Vdp2Regs->CYCA0L = 0x0F44;
+   Vdp2Regs->CYCA0U = 0xFFFF;
+   Vdp2Regs->CYCA1L = 0xFFFF;
+   Vdp2Regs->CYCA1U = 0xFFFF;
+   Vdp2Regs->CYCB0L = 0xFFFF;
+   Vdp2Regs->CYCB0U = 0xFFFF;
+   Vdp2Regs->CYCB1L = 0xFFFF;
+   Vdp2Regs->CYCB1U = 0xFFFF;
+   Vdp2Regs->BGON = 0x0001;
+   Vdp2Regs->PNCN0 = 0x8000;
+   Vdp2Regs->MPABN0 = 0x0303;
+   Vdp2Regs->MPCDN0 = 0x0303;
+   Vdp2Regs->ZMXN0.all = 0x00010000;
+   Vdp2Regs->ZMYN0.all = 0x00010000;
+   Vdp2Regs->ZMXN1.all = 0x00010000;
+   Vdp2Regs->ZMYN1.all = 0x00010000;
+   Vdp2Regs->BKTAL = 0x4000;
+   Vdp2Regs->SPCTL = 0x0020;
+   Vdp2Regs->PRINA = 0x0007;
+   Vdp2Regs->CLOFEN = 0x0001;
+   Vdp2Regs->COAR = 0x0200;
+   Vdp2Regs->COAG = 0x0200;
+   Vdp2Regs->COAB = 0x0200;
+}
+
+int YabauseQuickLoadGame(void)
+{
+   partition_struct * lgpartition;
+   u8 *buffer;
+   u32 addr;
+   u32 size;
+   u32 blocks;
+   unsigned int i, i2;
+   dirrec_struct dirrec;
+
+   Cs2Area->outconcddev = Cs2Area->filter + 0;
+   Cs2Area->outconcddevnum = 0;
+
+   // read in lba 0/FAD 150
+   if ((lgpartition = Cs2ReadUnFilteredSector(150)) == NULL)
+      return -1;
+
+   // Make sure we're dealing with a saturn game
+   buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
+
+   YabauseSpeedySetup();
+
+   if (memcmp(buffer, "SEGA SEGASATURN", 15) == 0)
+   {
+      // figure out how many more sectors we need to read
+      size = (buffer[0xE0] << 24) |
+             (buffer[0xE1] << 16) |
+             (buffer[0xE2] << 8) |
+              buffer[0xE3];
+      blocks = size >> 11;
+      if ((size % 2048) != 0) 
+         blocks++;
+
+
+      // Figure out where to load the first program
+      addr = (buffer[0xF0] << 24) |
+             (buffer[0xF1] << 16) |
+             (buffer[0xF2] << 8) |
+              buffer[0xF3];
+
+      // Free Block
+      lgpartition->size = 0;
+      Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+      lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+      lgpartition->numblocks = 0;
+
+      // Copy over ip to 0x06002000
+      for (i = 0; i < blocks; i++)
+      {
+         if ((lgpartition = Cs2ReadUnFilteredSector(150+i)) == NULL)
+            return -1;
+
+         buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
+
+         if (size >= 2048)
+         {
+            for (i2 = 0; i2 < 2048; i2++)
+               MappedMemoryWriteByteNocache(MSH2, 0x06002000 + (i * 0x800) + i2, buffer[i2]);
+         }
+         else
+         {
+            for (i2 = 0; i2 < size; i2++)
+               MappedMemoryWriteByteNocache(MSH2, 0x06002000 + (i * 0x800) + i2, buffer[i2]);
+         }
+
+         size -= 2048;
+
+         // Free Block
+         lgpartition->size = 0;
+         Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+         lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+         lgpartition->numblocks = 0;
+      }
+
+      SH2WriteNotify(0x6002000, blocks<<11);
+
+      // Ok, now that we've loaded the ip, now it's time to load the
+      // First Program
+
+      // Figure out where the first program is located
+      if ((lgpartition = Cs2ReadUnFilteredSector(166)) == NULL)
+         return -1;
+
+      // Figure out root directory's location
+
+      // Retrieve directory record's lba
+      Cs2CopyDirRecord(lgpartition->block[lgpartition->numblocks - 1]->data + 0x9C, &dirrec);
+
+      // Free Block
+      lgpartition->size = 0;
+      Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+      lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+      lgpartition->numblocks = 0;
+
+      // Now then, fetch the root directory's records
+      if ((lgpartition = Cs2ReadUnFilteredSector(dirrec.lba+150)) == NULL)
+         return -1;
+
+      buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
+
+      // Skip the first two records, read in the last one
+      for (i = 0; i < 3; i++)
+      {
+         Cs2CopyDirRecord(buffer, &dirrec);
+         buffer += dirrec.recordsize;
+      }
+
+      size = dirrec.size;
+      blocks = size >> 11;
+      if ((dirrec.size % 2048) != 0)
+         blocks++;
+
+      // Free Block
+      lgpartition->size = 0;
+      Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+      lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+      lgpartition->numblocks = 0;
+
+      // Copy over First Program to addr
+      for (i = 0; i < blocks; i++)
+      {
+         if ((lgpartition = Cs2ReadUnFilteredSector(150+dirrec.lba+i)) == NULL)
+            return -1;
+
+         buffer = lgpartition->block[lgpartition->numblocks - 1]->data;
+
+         if (size >= 2048)
+         {
+            for (i2 = 0; i2 < 2048; i2++)
+               MappedMemoryWriteByteNocache(MSH2, addr + (i * 0x800) + i2, buffer[i2]);
+         }
+         else
+         {
+            for (i2 = 0; i2 < size; i2++)
+               MappedMemoryWriteByteNocache(MSH2, addr + (i * 0x800) + i2, buffer[i2]);
+         }
+
+         size -= 2048;
+
+         // Free Block
+         lgpartition->size = 0;
+         Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+         lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+         lgpartition->numblocks = 0;
+      }
+
+      SH2WriteNotify(addr, blocks<<11);
+
+      // Now setup SH2 registers to start executing at ip code
+      SH2GetRegisters(MSH2, &MSH2->regs);
+      MSH2->regs.PC = 0x06002E00;
+      MSH2->regs.R[15] = Cs2GetMasterStackAdress();
+      SH2SetRegisters(MSH2, &MSH2->regs);
+   }
+   else
+   {
+      // Ok, we're not. Time to bail!
+
+      // Free Block
+      lgpartition->size = 0;
+      Cs2FreeBlock(lgpartition->block[lgpartition->numblocks - 1]);
+      lgpartition->blocknum[lgpartition->numblocks - 1] = 0xFF;
+      lgpartition->numblocks = 0;
+
+      return -1;
+   }
+
+   return 0;
+}
+
+void YabauseChangeTiming(int freqtype) {
+   // Setup all the variables related to timing
+
+   const double freq_base = yabsys.IsPal ? 28437500.0
+      : (39375000.0 / 11.0) * 8.0;  // i.e. 8 * 3.579545... = 28.636363... MHz
+   const double freq_mult = (freqtype == CLKTYPE_26MHZ) ? 15.0/16.0 : 1.0;
+   const double freq_shifted = (freq_base * freq_mult) * (1 << YABSYS_TIMING_BITS);
+   const double usec_shifted = 1.0e6 * (1 << YABSYS_TIMING_BITS);
+   const double deciline_time = yabsys.IsPal ? 1.0 /  50        / 313 / 10
+                                             : 1.0 / (60/1.001) / 263 / 10;
+
+   yabsys.DecilineCount = 0;
+   yabsys.LineCount = 0;
+   yabsys.CurSH2FreqType = freqtype;
+   yabsys.DecilineStop = (u32) (freq_shifted * deciline_time + 0.5);
+   yabsys.SH2CycleFrac = 0;
+   yabsys.DecilineUsec = (u32) (usec_shifted * deciline_time + 0.5);
+   yabsys.UsecFrac = 0;
+}
+
+
+/* ---- the machine */
+extern u8 *saturn_ram(void);     /* 2 MB, aligned to 1 MB: high work RAM, then low work RAM */
+
+int saturn_init(int region, int sh2core) {
+	memset(&yabsys, 0, sizeof yabsys);
+	yabsys.emulatebios = 1; yabsys.usequickload = 1;
+	u8 *ram = saturn_ram();
+	HighWram = ram; LowWram = ram + 0x100000;
+	if (!ram || SH2Init(sh2core)) return -1;
+	if (!(BiosRom = T2MemoryInit(0x80000)) || !(BupRam = T1MemoryInit(0x10000))) return -1;
+	FormatBackupRam(BupRam, 0x10000);
+	if (CartInit(NULL, CART_NONE) || VideoInit(-1) || PerInit(-1) || Cs2Init(CART_NONE, -1, "", NULL, NULL, NULL) || ScuInit() ||
+	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region, 0, 0)) return -1;
+	MappedMemoryInit(MSH2, SSH2, NULL);
+	yabsys.MaxLineCount = 263; yabsys.IsPal = 0;
+	YabauseChangeTiming(CLKTYPE_26MHZ);
+	SH2Reset(MSH2); YabauseStopSlave();
+	Cs2Reset(); ScuReset(); ScspReset(); Vdp1Reset(); Vdp2Reset(); SmpcReset(); SH2PowerOn(MSH2);
+	return YabauseQuickLoadGame();
+}
+void YabauseSetVideoFormat(int pal) {
+	yabsys.IsPal = pal; yabsys.MaxLineCount = pal ? 313 : 263;
+	Vdp2Regs->TVSTAT = (Vdp2Regs->TVSTAT & ~1) | (pal & 1);
+	YabauseChangeTiming(yabsys.CurSH2FreqType);
+}
+void YabauseResetNoLoad(void) { }
+void YabauseReset(void) { }
+int saturn_saved;                  /* counts what programs write to the backup memory */
+void YabFlushBackups(void) { saturn_saved++; }
+u64 YabauseGetTicks(void) { return (u64)clock(); }
+void yabsys_sound_reset(void) { }
+void SaturnError(const char *s) { static char keep[160]; strncpy(keep, s, sizeof keep - 1); saturn_error = keep; }
+
+/* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
+void saturn_frame(void) {
+	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
+	const u32 usec = yabsys.DecilineUsec * 10;
+	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 65536 / 50 / 313) : (u32)(44100.0 * 65536 / 59.94 / 263);
+	const u32 m68k = yabsys.IsPal ? (u32)(11289600.0 * 256 / 50 / 313) : (u32)(11289600.0 * 256 / 59.94 / 263);
+	static u32 m68k_frac;
+	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
+		yabsys.SH2CycleFrac += line;
+		u32 all = (yabsys.SH2CycleFrac >> 11) << 1, blank = all / 10;
+		yabsys.SH2CycleFrac &= 2047;
+		SH2Exec(MSH2, all - blank);
+		if (yabsys.IsSSH2Running) SH2Exec(SSH2, all - blank);
+		Vdp2HBlankIN();
+		SH2Exec(MSH2, blank);
+		if (yabsys.IsSSH2Running) SH2Exec(SSH2, blank);
+		ScuExec(all);
+		Vdp2HBlankOUT();
+		yabsys.LineCount++;
+		if (yabsys.LineCount == yabsys.VBlankLineCount) { SmpcINTBACKEnd(); Vdp2VBlankIN(); }
+		else if (yabsys.LineCount == yabsys.MaxLineCount) Vdp2VBlankOUT();
+		yabsys.UsecFrac += usec;
+		SmpcExec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
+		Cs2Exec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
+		yabsys.UsecFrac &= YABSYS_TIMING_MASK;
+		scsp_run(samples);
+		m68k_frac += m68k;
+		M68KExec(m68k_frac >> 8); m68k_frac &= 255;
+	}
+	snd_frame();
+}
+
+/* ---- save states: everything a program can see. Pictures and voices are made again from it. */
+#define STATE_ID 0x31545353
+static int state_io(STATE *f, int load) {
+	struct { void *p; u32 n; } mem[] = {
+		{ HighWram, 0x100000 }, { LowWram, 0x100000 }, { BupRam, 0x10000 }, { BiosRom, 0x1000 }, { &yabsys, sizeof yabsys },
+	};
+	u32 id = STATE_ID;
+	if (load) { st_read(&id, 4, 1, f); if (id != STATE_ID) return -1; } else st_write(&id, 4, 1, f);
+	for (int i = 0; i < 5; i++) if ((load ? st_read(mem[i].p, 1, mem[i].n, f) : st_write(mem[i].p, 1, mem[i].n, f)) != mem[i].n) return -1;
+	int version, size;
+#define PART(name, save, loadit) \
+	if (load) { if (StateCheckRetrieveHeader(f, name, &version, &size) != 0) return -1; size_t at = f->pos; loadit; f->pos = at + size; } else save;
+	PART("CART", CartSaveState(f), CartLoadState(f, version, size))
+	PART("CS2 ", Cs2SaveState(f), Cs2LoadState(f, version, size))
+	PART("MSH2", SH2SaveState(MSH2, f), SH2LoadState(MSH2, f, version, size))
+	PART("SSH2", SH2SaveState(SSH2, f), SH2LoadState(SSH2, f, version, size))
+	PART("SCU ", ScuSaveState(f), ScuLoadState(f, version, size))
+	PART("SMPC", SmpcSaveState(f), SmpcLoadState(f, version, size))
+	PART("VDP1", Vdp1SaveState(f), Vdp1LoadState(f, version, size))
+	PART("VDP2", Vdp2SaveState(f), Vdp2LoadState(f, version, size))
+	if (load ? SoundLoadState(f) : SoundSaveState(f)) return -1;
+	return 0;
+}
+int saturn_save(void **data, size_t *size) {
+	STATE f = { data ? *data : NULL, 0, 0, data ? *size : (size_t)-1 };
+	int r = state_io(&f, 0);
+	*size = f.size;
+	return r;
+}
+int saturn_load(void *data, size_t size) {
+	STATE f = { data, 0, size, size };
+	int r = state_io(&f, 1);
+	if (!r) { SH2WriteNotify(0x06000000, 0x100000); SH2WriteNotify(0x00200000, 0x100000); }
+	return r;
+}
