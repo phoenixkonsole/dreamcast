@@ -105,11 +105,11 @@ static void make_colors(const Vdp2 *r) {
 #define SET(i, c) (c16 = (c), other |= to[i] != c16, to[i] = c16)
 			if (color_mode == 2) for (int i = 0; i < 16; i++) {
 				u32 c = T2ReadLong(Vdp2ColorRam, ((b * 16 + i) * 4) & 0xFFC);
-				color_msb[b * 16 + i] = c >> 31;
+				other |= color_msb[b * 16 + i] != c >> 31; color_msb[b * 16 + i] = c >> 31;
 				SET(i, rgb(v, (c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10));
 			} else for (int i = 0; i < 16; i++) {
 				u32 c = ((u16 *)Vdp2ColorRam)[(b * 16 + i) & (color_mode ? 2047 : 1023)];
-				color_msb[b * 16 + i] = c >> 15;
+				other |= color_msb[b * 16 + i] != c >> 15; color_msb[b * 16 + i] = c >> 15;
 				SET(i, rgb(v, c));
 			}
 			colors_time[v][b] = other || !colors_time[v][b] ? video_now : colors_time[v][b]; if (other) big_time[v][b >> 4] = video_now;
@@ -312,6 +312,15 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 	const u8 *red = NULL, *green = NULL, *blue = NULL;
 	if (l->colors && l->i.colornumber == 3) { red = channel(l->colors, 0); green = channel(l->colors, 1); blue = channel(l->colors, 2); }
 	video_stats.cells++;
+	if (cc) {                                 /* the colours say what mixes: most of the dots decide for the square */
+		int yes = 0, no = 0, first = l->i.colornumber == 2 ? 0 : pal - colors[l->colors]; u32 at = base;
+		for (int y = 0; y < 8; y++, at += pitch) for (int x = 0; x < 8; x++) {
+			const u8 *s = v + (at & 0x7FFFF);
+			int p = l->i.colornumber == 0 ? s[x >> 1] >> (x & 1 ? 0 : 4) & 15 : l->i.colornumber == 1 ? s[x] : (s[x * 2] << 8 | s[x * 2 + 1]) & 2047;
+			if (p || !clear) { if (color_msb[(first + p) & 2047]) yes++; else no++; }
+		}
+		*cc = yes > no;
+	}
 	for (int y = 0; y < 8; y++, base += pitch) {
 		u16 *o = line + ((y ^ fy) << 3);
 		const u8 *s = v + (base & 0x7FFFF);
@@ -397,9 +406,10 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			int p = (pal + i->coloroffset) & 0x7FF;
 			if (!stale) stale = i->colornumber == 0 ? stamps[p >> 4] >= q->time : i->colornumber == 1 ? big[p >> 8] >= q->time : newest_color >= q->time;
 			if (!stale) continue;
-			int cc = 0, kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, &cc);
+			const int asks = l->cc && i->specialcolormode == 3 && i->colornumber < 3;
+			int cc = 0, kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL);
 			if (i->specialprimode && special) kind |= 4;
-			if (i->specialcolormode == 0 || specialc) kind |= 8;
+			if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
 			q->key = key; q->time = now + 1; q->kind = kind;
 			if (kind & 3) put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
@@ -542,6 +552,9 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	}
 	update(l, g, (int)floorf(minx) >> 3, (int)floorf(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3);
 	int kind = common_kind(l);
+	/* squares that differ in how they mix or how near they are */
+	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
+#define PART(x0, y0, x1, y1, u, v, du) do { if (differ && (du) == 1 && incy == 1) squares(l, g, 1, (Rect){ x0, y0, x1, y1 }, (int)floorf(u) & 2047, (int)floorf(v) & 2047); else piece(l, g, kind, 1, x0, y0, x1, y1, u, v, du, incy); } while (0)
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (cells) {
@@ -549,14 +562,14 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 			for (int c = 0; c < cells + 1; c++) {
 				int p = c * 8 - fine, q = p + 8;
 				if (p < a.x0) p = a.x0; if (q > a.x1) q = a.x1;
-				if (p < q) piece(l, g, kind, 1, p, a.y0, q, a.y1, lx[a.y0] + p * lz[a.y0], ly[a.y0] + cy[c], lz[a.y0], incy);
+				if (p < q) PART(p, a.y0, q, a.y1, lx[a.y0] + p * lz[a.y0], ly[a.y0] + cy[c], lz[a.y0]);
 			}
 			continue;
 		}
 		for (int j = a.y0; j < a.y1; ) {
 			int e = j + 1;
 			while (e < a.y1 && lx[e] == lx[j] && lz[e] == lz[j] && fabsf(ly[e] - ly[j] - (e - j) * incy) < 0.01f) e++;
-			piece(l, g, kind, 1, a.x0, j, a.x1, e, lx[j] + a.x0 * lz[j], ly[j], lz[j], incy);
+			PART(a.x0, j, a.x1, e, lx[j] + a.x0 * lz[j], ly[j], lz[j]);
 			j = e;
 		}
 	}
