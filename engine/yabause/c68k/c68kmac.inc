@@ -31,12 +31,19 @@
 #ifndef C68K_GEN
 extern u8 *SoundRam;
 extern u8 scsp_dirty[512];
+/* the last values that were changed, see scsp.c */
 extern u32 m68k_writes;
+#define HUNT(D, N) if ((s32)(D) < -20 && CPU->hunt) { CPU->hunt = 2; CCnt -= (N); goto C68k_Exec_Really_End; }
 #define C68K_IN_RAM(A) (!((A) & 0xF80000))
 static inline __attribute__((always_inline)) u32 C68K_RB(u32 a) { return C68K_IN_RAM(a) ? SoundRam[(a & 0x7FFFF) ^ 1] : C68K.Read_Byte(a); }
 static inline __attribute__((always_inline)) u32 C68K_RW(u32 a) { return C68K_IN_RAM(a) ? *(u16 *)(SoundRam + (a & 0x7FFFE)) : C68K.Read_Word(a); }
-static inline __attribute__((always_inline)) void C68K_WB(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFF; m68k_writes++; SoundRam[a ^ 1] = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Byte(a, d); }
-static inline __attribute__((always_inline)) void C68K_WW(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFE; m68k_writes++; *(u16 *)(SoundRam + a) = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Word(a, d); }
+static inline __attribute__((always_inline)) void C68K_WB(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFF;
+	u8 *p = SoundRam + (a ^ 1); if (*p == (u8)d) return;
+	m68k_writes += 8; *p = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Byte(a, d); }
+static inline __attribute__((always_inline)) void C68K_WW(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFE;
+	u16 *p = (u16 *)(SoundRam + a); int by = (s16)(d - *p); if (!by) return;
+	struct M68kChange *c = m68k_change + (m68k_writes++ & 3); c->at = a; c->by = by;
+	*p = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Word(a, d); }
 #endif
 
 #define ROL_9(A, C)     (LSL(A, C) | LSR(A, 9-(C)))

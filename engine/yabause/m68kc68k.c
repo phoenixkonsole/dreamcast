@@ -197,7 +197,7 @@ static void C68k_Save_State(c68k_struc *mcpu, STATE * fp)
    ywrite(&check, (void *)&mcpu->CycleToDo, sizeof(s32), 1, fp);
    ywrite(&check, (void *)&mcpu->CycleIO, sizeof(s32), 1, fp);
    ywrite(&check, (void *)&mcpu->CycleSup, sizeof(s32), 1, fp);
-   ywrite(&check, (void *)&mcpu->dirty1, sizeof(u32), 1, fp);
+   ywrite(&check, (void *)&mcpu->hunt, sizeof(u32), 1, fp);
 }
 
 static void M68KC68KSaveState(STATE *fp) {
@@ -237,7 +237,7 @@ static void C68k_Load_State(c68k_struc *mcpu, STATE * fp)
    yread(&check, (void *)&mcpu->CycleToDo, sizeof(s32), 1, fp);
    yread(&check, (void *)&mcpu->CycleIO, sizeof(s32), 1, fp);
    yread(&check, (void *)&mcpu->CycleSup, sizeof(s32), 1, fp);
-   yread(&check, (void *)&mcpu->dirty1, sizeof(u32), 1, fp);
+   yread(&check, (void *)&mcpu->hunt, sizeof(u32), 1, fp);
 }
 
 static void M68KC68KLoadState(STATE *fp) {

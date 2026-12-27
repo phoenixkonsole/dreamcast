@@ -712,6 +712,51 @@ static int waits(int last) {                 /* does the loop from the start to 
 	}
 	return !(written & 1 << PR);
 }
+/* The same for a jump back to anywhere, through functions that are called on the way: from the target on, is there
+ * nothing but waiting until this jump comes again? Where a function pointer in memory points to is taken from now. */
+static int spins(u32 start, u32 jump) {
+	static Info f; u32 v[18], pc = start, back[4], written = 0, rd_first = 0; int depth = 0, stack = 0, delay = -1; u32 k = 0, to = 0;
+	if (jump - start > 200) return 0;
+	v[GBR] = known[GBR].v; if (known[GBR].k) k |= 1 << GBR;
+	for (int n = 0; n < 80; n++) {
+		if (!host_page(pc)) return 0;
+		const u16 op = peek(pc); const int rn = op >> 8 & 15, rm = op >> 4 & 15;
+		if (pc == jump && !depth) {
+			if (op >> 12 == 10 || (op >> 12 == 8 && op & 0x0400)) { info(peek(pc + 2), &f); if (f.kind != ALU) return 0; rd_first |= f.rd & ~written; written |= f.wr; }
+			return !stack && !(rd_first & written & ~(1 << 15));
+		}
+		info(op, &f);
+		if (f.kind == INTERP || f.kind == MACS || (f.kind == RMW && !f.tw)) return 0;
+		if (f.kind == MEM && (f.store || f.post)) {
+			if (f.base != 15) return 0;
+			stack += f.post;
+		} else if (f.wr >> 15 & 1) { if (op >> 12 != 7) return 0; stack += (s8)op; }
+		rd_first |= f.rd & ~written; written |= f.wr;
+		if (f.kind == COND) {
+			u32 t = pc + 4 + (s8)op * 2;
+			if (depth || op & 0x0400 || (t >= start && t <= jump)) return 0;
+		} else if (f.kind == BRANCH) {
+			if (delay >= 0) return 0;
+			delay = 1;
+			if (op >> 12 == 10) to = pc + 4 + ((s16)(op << 4) >> 3);
+			else if (op >> 12 == 11) { to = pc + 4 + ((s16)(op << 4) >> 3); if (depth == 4) return 0; back[depth++] = pc + 4; }
+			else if (op == 0x000B) { if (!depth) return 0; to = back[--depth]; }
+			else if ((op & 0xF0FF) == 0x400B) { if (!(k >> rn & 1) || depth == 4) return 0; to = v[rn]; back[depth++] = pc + 4; }
+			else return 0;
+			pc += 2; continue;
+		}
+		/* what is in the registers, as far as it is easy */
+		u32 kn = 0, val = 0;
+		if (f.kind == LITERAL) { u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4; val = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at); kn = 1; }
+		else if (f.kind == MEM && !f.store && !f.index && f.size == 2 && k >> f.base & 1 && f.base < 18 && host_page(v[f.base] + f.disp)) { val = peek_long(v[f.base] + f.disp); kn = 1; }
+		else if (op >> 12 == 6 && (op & 15) == 3 && k >> rm & 1) { val = v[rm]; kn = 1; }
+		else if (op >> 12 == 14) { val = (s32)(s8)op; kn = 1; }
+		k &= ~(f.wr & 0x3FFFF);
+		if (kn) for (int g = 0; g < 18; g++) if (f.wr >> g & 1 && g != f.base) { v[g] = val; k |= 1 << g; }
+		if (delay == 1) { pc = to; delay = -1; } else pc += 2;
+	}
+	return 0;
+}
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
@@ -848,7 +893,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				taken = cyc + 1; i++;
 			} else { taken = cyc + 3; cyc += 1; }
 			const int save = !separate && !t_mem && t_live_at(target);
-			const int idle = target == pc && waits(i);
+			const int idle = target <= at && ((target == pc && waits(i)) || spins(target, at));
 			if (idle) jit_stats.idle++;
 			if (target <= at) {                    /* a loop: straight on is the way back */
 				u16 *over = o; E(when ? BF : BT);
@@ -887,7 +932,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			slot(i + 1, at + 2);
 			if (t_native && !t_mem && after[i + 1]) save_t();
 			settle_all();
-			if (direct) put_exit(target, at, target == pc && waits(i + 1) ? -1 : cyc);
+			if (direct) put_exit(target, at, (target == pc && waits(i + 1)) || (target <= at && top == 10 && spins(target, at)) ? -1 : cyc);
 			else {
 				add_to(13, -cyc);
 				int h = host_of[reg];

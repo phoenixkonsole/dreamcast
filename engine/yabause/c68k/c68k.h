@@ -121,6 +121,10 @@ typedef void FASTCALL C68K_WRITE(const u32 adr, u32 data);
 typedef s32  FASTCALL C68K_INT_CALLBACK(s32 level);
 typedef void FASTCALL C68K_RESET_CALLBACK(void);
 
+/* the last values in sound RAM that were changed, see scsp.c */
+struct M68kChange { u32 at; s32 by; };
+extern struct M68kChange m68k_change[4];
+
 typedef struct {
     u32 D[8];       // 32 bytes aligned
     u32 A[8];       // 16 bytes aligned
@@ -144,7 +148,7 @@ typedef struct {
     s32 CycleToDo;  // 16 bytes aligned
     s32 CycleIO;
     s32 CycleSup;
-    u32 dirty1;
+    u32 hunt;       /* 1: stop at the next long jump back, 2: stopped there */
     
     C68K_READ *Read_Byte;                   // 32 bytes aligned
     C68K_READ *Read_Word;

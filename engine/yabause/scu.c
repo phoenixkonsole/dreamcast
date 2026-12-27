@@ -1409,9 +1409,8 @@ void scu_dma_tick_all(u32 cycles)
 {
    int i = 0;
 
-   for (i = 0; i < cycles; i++)
+   for (i = 0; i < cycles && scu_dma_queue[0].status == DMA_ACTIVE; i++)
    {
-      if (scu_dma_queue[0].status == DMA_ACTIVE)
          scu_dma_tick(&scu_dma_queue[0]);
    }
 }

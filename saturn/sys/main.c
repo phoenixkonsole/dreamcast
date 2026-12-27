@@ -316,6 +316,35 @@ static void fail(const char *s) {
 	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
 }
 
+#ifdef STATS
+static void watch(u32 code, void *a) {         /* a picture takes longer than 4 seconds: where is the program? */
+	static u32 was, n; if (frames != was) { was = frames; n = 0; return; }
+	if (++n < 240 || n % 20 || n > 440) return;
+	irq_context_t *c = irq_get_context();
+	dbgio_printf("SAT stuck in picture %lu line %d: pc %08lx pr %08lx sr %08lx r0 %08lx r1 %08lx r13 %08lx r14 %08lx r15 %08lx, SH-2 %08lx %08lx\n", (unsigned long)frames, (int)yabsys.LineCount, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)c->sr,
+	             (unsigned long)c->r[0], (unsigned long)c->r[1], (unsigned long)c->r[13], (unsigned long)c->r[14], (unsigned long)c->r[15], (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);
+}
+#endif
+
+#ifdef PROFILE
+/* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
+#include <arch/timer.h>
+static u16 *hits; static u32 hits_all, hits_jit; extern u8 *code_base; extern char _executable_start, _etext;
+static void sample(irq_t c, irq_context_t *x, void *a) {
+	timer_clear(TMU1);
+	u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000;
+	hits_all++;
+	if (pc < 0x200000) hits[pc >> 4]++; else hits_jit++;
+}
+static void profile(void) {
+	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames != PROFILE) return;
+	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
+	for (int i = 0; i < 0x20000; i++) if (hits[i] * 1500 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	printf("PROF end\n");
+}
+#endif
+
 int main(void) {
 	dbgio_dev_select("scif");
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
@@ -336,6 +365,9 @@ int main(void) {
 	pad[0] = PerPadAdd(&PORTDATA1); pad[1] = NULL;
 	while (r) { fail(T("This disc cannot be started", "Diese Disc startet nicht")); while (drive_state() != DRIVE_READY) swap_disc(1); drive_block(1); r = saturn_restart(); drive_block(0); }
 	bup_load();
+#ifdef STATS
+	vblank_handler_add(watch, NULL);
+#endif
 	u64 due = timer_us_gettime64(); int skipped = 0; u32 second = 0, drawn = 0, of = 0; u64 busy = 0; (void)second; (void)of; (void)busy;
 	for (;;) {
 		u32 b = held(0) | scripted();
@@ -360,8 +392,12 @@ int main(void) {
 		if (late > 200000) due = now;
 		due += step;
 		if (!saturn_skip) { show_note(); drawn++; }
+		if (frames < 4 || frames < 100 && frames % 10 == 0) printf("SAT picture %d at %d ms, %d blocks %d flushes\n", (int)frames, (int)timer_ms_gettime64(), jit_stats.blocks, jit_stats.flushes);
 		saturn_frame(); drive_frame(); bup_frame();
 		busy += timer_us_gettime64() - now;
+#ifdef PROFILE
+		profile();
+#endif
 #ifdef STATS
 		if (++of == 60) {
 			u32 t = timer_ms_gettime64();

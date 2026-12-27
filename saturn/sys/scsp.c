@@ -34,10 +34,10 @@ struct {
 } S;
 
 /* ---- idle 68000: a driver that waits for the timer goes through the same few states again and again */
-static struct { c68k_struc *c; u32 regs[16 + 7]; pointer pc; int valid, idle; } nap;
+static struct { u32 regs[16 + 7]; pointer pc; int valid, idle, tries; u32 writes; s32 spent, length, credit; int counters; struct M68kChange count[4]; } nap;
 u32 scsp_touch;                 /* counts everything that can end the waiting */
 static u32 nap_touch;
-u32 m68k_writes;
+u32 m68k_writes; struct M68kChange m68k_change[4];
 
 static void sound_irq(void) {
 	u16 act = S.scipd & S.scieb;
@@ -136,6 +136,7 @@ static u16 com_r(int r) {
 	case 2: { u16 v = S.midi_n ? S.midi[0] | 0x200 : 0x900 & ~0x100;
 			if (S.midi_n) { S.midi_n--; memmove(S.midi, S.midi + 1, 3); } return v; }
 	case 4: {
+		m68k_writes += 8;                     /* who looks at a position waits for time to pass */
 		int n = S.com[4] >> 11;
 		u32 ca = (S.pos[n] >> 24) & 15;   /* in units of 4096 samples */
 		u32 sgc = S.on[n] == 1 ? (S.slot[n][5] & 0x3E0 ? 2 : 1) : 3, eg = S.on[n] == 1 ? 0 : 0x1F;
@@ -192,35 +193,54 @@ SH2T(u8, ScspWriteByte) SH2T(u16, ScspWriteWord) SH2T(u32, ScspWriteLong)
 /* ---- 68000 */
 static u32 FASTCALL rb(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? 0xFF : ScspReadByte(a); }
 static u32 FASTCALL rw(const u32 a) { return (a & 0xFFFFFF) < 0x100000 ? 0xFFFF : ScspReadWord(a); }
-static void FASTCALL wb(const u32 a, u32 v) { m68k_writes++; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteByte(a, v); }
-static void FASTCALL ww(const u32 a, u32 v) { m68k_writes++; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteWord(a, v); }
+static void FASTCALL wb(const u32 a, u32 v) { m68k_writes += 8; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteByte(a, v); }
+static void FASTCALL ww(const u32 a, u32 v) { m68k_writes += 8; if ((a & 0xFFFFFF) >= 0x100000) ScspWriteWord(a, v); }
 
 static void snapshot(void) {
-	memcpy(nap.regs, C68K.D, sizeof nap.regs); nap.pc = C68K.PC; nap.valid = 1;
+	memcpy(nap.regs, C68K.D, sizeof nap.regs); nap.pc = C68K.PC; nap.valid = 1; nap.writes = m68k_writes; nap.spent = 0;
+}
+/* The interpreter stops at long jumps back. Is everything as it was the last time there? Then this is what it will do
+ * until something happens. Drivers count the rounds: up to four numbers may have changed, and go on changing. */
+static int same_again(void) {
+	u32 n = m68k_writes - nap.writes;
+	if (!nap.valid || C68K.PC != nap.pc || n > 4 || nap.spent <= 0 || memcmp(nap.regs, C68K.D, sizeof nap.regs)) return 0;
+	nap.counters = n; nap.length = nap.spent; nap.credit = 0;
+	for (u32 i = 0; i < n; i++) {
+		nap.count[i] = m68k_change[(nap.writes + i) & 3];
+		if (nap.count[i].by < 1 || nap.count[i].by > 4) return 0;
+	}
+	return 1;
 }
 void M68KExec(s32 cycles) {
 	if (!S.m68k_on) return;
 	S.m68k_debt += cycles;
-	if (nap.idle) {
-		if (nap_touch == scsp_touch) { S.m68k_debt = 0; return; }
-		nap.idle = 0;
-	}
-	nap.valid = 0;
-	u32 w = 0;
+	if (nap_touch != scsp_touch) { nap_touch = scsp_touch; nap.idle = nap.valid = nap.tries = 0; }
 	while (S.m68k_debt > 0) {
-		if (!nap.valid) { snapshot(); w = m68k_writes; nap_touch = scsp_touch; }
+		if (nap.idle) {
+			nap.credit += S.m68k_debt; S.m68k_debt = 0;
+			if (nap.counters && nap.credit >= nap.length) {
+				int rounds = nap.credit / nap.length; nap.credit -= rounds * nap.length;
+				for (int i = 0; i < nap.counters; i++) *(u16 *)(SoundRam + nap.count[i].at) += nap.count[i].by * rounds;
+			}
+			return;
+		}
 		u32 pc = C68K.PC - C68K.BasePC;         /* a lost program can run out of the RAM */
 		if (pc >= 0x7FFC0) C68k_Set_PC(&C68K, pc & 0x7FFFF);
-		S.m68k_debt -= M68K->Exec(S.m68k_debt > 96 ? 96 : S.m68k_debt);
-		if (w != m68k_writes || nap_touch != scsp_touch) nap.valid = 0;
-		else if (C68K.PC == nap.pc && !memcmp(nap.regs, C68K.D, sizeof nap.regs)) { nap.idle = 1; S.m68k_debt = 0; break; }
+#ifdef NAP_TEST
+		{ extern u32 nap_pc[]; nap_pc[(pc & 0x7FFFF) >> 1]++; }
+#endif
+		C68K.hunt = nap.tries < 36;
+		int n = M68K->Exec(S.m68k_debt > 256 ? 256 : S.m68k_debt);
+		S.m68k_debt -= n; nap.spent += n;
+		if (nap_touch != scsp_touch) { nap_touch = scsp_touch; nap.valid = nap.tries = 0; }
+		else if (C68K.hunt == 2) { if (same_again()) nap.idle = 1; else if (!nap.valid || ++nap.tries % 12 == 0) snapshot(); }
 	}
 }
 void M68KStart(void) {
-	M68K->Reset(); S.m68k_on = 1; S.m68k_debt = 0; nap.idle = 0;
+	M68K->Reset(); S.m68k_on = 1; S.m68k_debt = 0; nap.idle = nap.valid = 0;
 	yabsys_sound_reset();
 }
-void M68KStop(void) { S.m68k_on = 0; nap.idle = 0; }
+void M68KStop(void) { S.m68k_on = 0; nap.idle = nap.valid = 0; }
 void M68KWriteNotify(u32 a, u32 n) {
 	if (!n) return;
 	for (u32 k = a >> 10; k <= (a + n - 1) >> 10 && k < 512; k++) scsp_dirty[k] = 3;
@@ -254,7 +274,7 @@ int ScspInit(int core) {
 }
 void ScspDeInit(void) { voice_exit(); M68K->DeInit(); T2MemoryDeInit(SoundRam); SoundRam = NULL; }
 void ScspReset(void) {
-	memset(&S, 0, sizeof S); memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = 0;
+	memset(&S, 0, sizeof S); memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0;
 	for (int n = 0; n < 32; n++) voice_stop(n);
 }
 int ScspChangeVideoFormat(int type) { return 0; }
@@ -271,7 +291,7 @@ int SoundLoadState(STATE *f) {
 	st_read(&id, 2, 1, f); if (id != 0x5343) return -1;
 	st_read(&S, sizeof S, 1, f); st_read(SoundRam, 0x80000, 1, f);
 	M68K->LoadState(f);
-	memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = 0; scsp_touch++;
+	memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0; scsp_touch++;
 	voice_master(S.com[0] & 15);
 	for (int n = 0; n < 32; n++) { voice_stop(n); if (S.on[n] == 1 && ((S.slot[n][0] >> 5) & 3)) voice_key_on(n, S.slot[n]); }
 	return 0;

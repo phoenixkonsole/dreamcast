@@ -1335,6 +1335,7 @@ static void GenBCC()
         wf_op("\tif %s\n", get_cond_as_cond(cond, 0));
         wf_op("\t{\n");
             wf_op("\t\tPC += (s32)(s8)Opcode;\n");     // no rebase needed for 8 bits deplacement
+            wf_op("\t\tHUNT((s8)Opcode, 10)\n");
             add_CCnt(2);
         wf_op("\t}\n");
 
@@ -1358,11 +1359,12 @@ static void GenBCC16()
         // op
         wf_op("\tif %s\n", get_cond_as_cond(cond, 0));
         wf_op("\t{\n");
-            wf_op("\t\tPC += (s32)(s16)FETCH_WORD;\n");
+            wf_op("\t\ts32 by = (s16)FETCH_WORD; PC += by;\n");
             // unbase PC
             wf_op("\t\tPC -= CPU->BasePC;\n");
             // rebase PC
             wf_op("\t\tSET_PC(PC);\n");
+            wf_op("\t\tHUNT(by, 10)\n");
             quick_terminate_op(10);
         wf_op("\t}\n");
         
@@ -1382,6 +1384,7 @@ static void GenBRA()
     start_op(base + 0x01, 0);
 
     wf_op("\tPC += (s32)(s8)Opcode;\n");     // no rebase needed for 8 bits deplacement
+    wf_op("\tHUNT((s8)Opcode, 10)\n");
 
     terminate_op(10);
 }
@@ -1395,11 +1398,12 @@ static void GenBRA16()
     // generate label & declarations
     start_op(base + 0x00, 0);
 
-    wf_op("\tPC += (s32)(s16)FETCH_WORD;\n");
+    wf_op("\ts32 by = (s16)FETCH_WORD; PC += by;\n");
     // unbase PC
     wf_op("\tPC -= CPU->BasePC;\n");
     // rebase PC
     wf_op("\tSET_PC(PC);\n");
+    wf_op("\tHUNT(by, 10)\n");
 
     terminate_op(10);
 }
