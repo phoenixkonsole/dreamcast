@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: three new games, split screen for Doom 3, and sound, music and speed in five others.
+Everything new since v1.7: three new games, split screen for Doom 3, and sound, music and speed in six others.
 
 ## English
 
@@ -66,6 +66,16 @@ Everything new since v1.7: three new games, split screen for Doom 3, and sound, 
 - Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
 - Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
 
+### SPALTZEIT
+
+- **Two new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, and the landing on Omaha Beach in 1944. The game now has a prologue and six chapters
+- In English and German; the language is that of the console at first and can be changed on the title screen
+- Saves by itself on the memory card at the start of every section (2 blocks)
+- 18 pieces of music of its own, new sounds and evened-out volumes
+- Keyboard and mouse
+- About 30 pictures per second in Flycast. The way from chapter 3 to 4 no longer fails, and the siege of chapter 4 no longer jerks
+- **Contains drastic violence**, above all in the prologue and on Omaha Beach. Nobody has checked the sound by ear yet
+
 ### Please note
 
 - **Everything was tested in the emulator Flycast only, not on a real console.** The sound was measured, but hardly anybody has listened to it. Reports are welcome
@@ -76,7 +86,7 @@ Everything new since v1.7: three new games, split screen for Doom 3, and sound, 
 
 ## Deutsch
 
-Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in fünf anderen.
+Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in sechs anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -139,6 +149,16 @@ Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Regen mit weniger Haftung, Gischt und Scheibenwischern, Rückspiegel, Blendenflecke, Mond und Spiegelungen im Lack
 - Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
 - Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
+
+### SPALTZEIT
+
+- **Zwei neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, und die Landung am Omaha Beach 1944. Das Spiel hat jetzt ein Vorspiel und sechs Kapitel
+- Auf Deutsch und Englisch; zuerst gilt die Sprache der Konsole, umstellen lässt sie sich auf dem Titelbild
+- Speichert von selbst auf der Memory Card, sobald ein Abschnitt beginnt (2 Blöcke)
+- 18 eigene Musikstücke, neue Geräusche und angeglichene Lautstärken
+- Tastatur und Maus
+- In Flycast etwa 30 Bilder pro Sekunde. Der Wechsel von Kapitel 3 zu 4 scheitert nicht mehr, und die Belagerung in Kapitel 4 ruckelt nicht mehr
+- **Enthält drastische Gewalt**, vor allem im Vorspiel und am Omaha Beach. Den Ton hat noch niemand angehört
 
 ### Bitte beachten
 
