@@ -58,9 +58,9 @@ def directory(num_areas: int, segs, start: int, bounds, names, seg_names, calls=
     for n, s in enumerate(segs):
         for a in s.areas:
             area[a] = n
+    # Two names with the same hash share a bit: the game takes both to be in a
+    # segment where one is.
     hashes = sorted({name_hash(n) for n in names})
-    if len(hashes) != len({n.lower() for n in names}):
-        raise ValueError("two entity names with the same hash")
     place = {h: i for i, h in enumerate(hashes)}
     bits = []
     for own in seg_names:
