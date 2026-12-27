@@ -306,10 +306,10 @@ int main(void) {
         } else {
             const CarHead *h = model[0]; turntable += dt * .5f; nshown = 0; gate.on = 0; if (h && (state == ST_CAR || state == ST_MENU || state == ST_TITLE)) {
                 dummy.nwheel = h->nwheel; for (int i = 0; i < 8; i++) memcpy(dummy.wheel[i].pos, h->wheel[i], 12);
-                shown[0] = (Shown){ &dummy, 0, 0 }; nshown = 1; float r = fmaxf(h->r, 1.7f) * 2.3f, side = state == ST_MENU ? .55f : 0, f[3] = { cosf(turntable) * r, sinf(turntable) * r, h->r * .55f }, to[3] = { -sinf(turntable) * -side * h->r, cosf(turntable) * -side * h->r, state == ST_CAR ? -.3f * h->r : .0f }, up[3] = { 0, 0, 1 }; draw_look(f, to, up, 1.15f); }
+                shown[0] = (Shown){ &dummy, 0, 0 }; nshown = 1; float r = fmaxf(h->r, 1.7f) * (state == ST_MENU ? 2.8f : 2.3f), side = state == ST_MENU ? .85f : 0, f[3] = { cosf(turntable) * r, sinf(turntable) * r, h->r * .55f }, to[3] = { -sinf(turntable) * -side * h->r, cosf(turntable) * -side * h->r, state == ST_CAR ? -.3f * h->r : .0f }, up[3] = { 0, 0, 1 }; draw_look(f, to, up, 1.15f); }
             sound_frame(NULL, 0, 0); autosave();
         }
         draw_frame(racing ? race_overlay : menu_overlay, state == ST_PAUSE ? 0 : dt, racing);
-        static uint32_t frames, us1, us2, tris; static uint64_t since; uint64_t t2 = timer_us_gettime64(); frames++; us1 += t1 - t0; us2 += t2 - t1; tris += stat_tris; if (t2 - since > 5000000) { if (since) printf("RK %d.%d frames a second, driving %d us, drawing %d us, %d triangles\n", (int)(frames * 10000000ull / (t2 - since)) / 10, (int)(frames * 10000000ull / (t2 - since)) % 10, (int)(us1 / frames), (int)(us2 / frames), (int)(tris / frames)); frames = us1 = us2 = tris = 0; since = t2; }
+        static uint32_t frames, us1, us2, tris; static uint64_t since; uint64_t t2 = timer_us_gettime64(); if (racing) { static float work; work += ((t2 - t0) * .001f - work) * .1f; detail = clampf(detail + clampf((work - 29) * .003f, -.006f, .02f), 1, 2.2f); } frames++; us1 += t1 - t0; us2 += t2 - t1; tris += stat_tris; if (t2 - since > 5000000) { if (since) printf("RK %d.%d frames a second, driving %d us, drawing %d us, %d triangles, detail %d\n", (int)(frames * 10000000ull / (t2 - since)) / 10, (int)(frames * 10000000ull / (t2 - since)) % 10, (int)(us1 / frames), (int)(us2 / frames), (int)(tris / frames), (int)(detail * 100)); frames = us1 = us2 = tris = 0; since = t2; }
     }
 }

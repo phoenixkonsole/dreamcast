@@ -20,12 +20,20 @@ static float tour(float dt) {
 #else
 #if RK_TOUR == 2                                            /* all cars, one after the other */
     static const char keys[] = "sddaRRRRRRRRRRRRRRRRRRRRRR"; static float wait = 1;
+#elif RK_TOUR == 3                                          /* settings, about, then a whole cup: F is the finish */
+    static const char keys[] = "sddda.Lbda.bdda.da.F..a.F..a.F..a.F..a.F..a...b..."; static float wait = 1;
 #else
     static const char keys[] = "s.ddaRRRRdab.a.aR.dddd.b.dda.b.uuaRRa......."; static float wait = 2;
 #endif
+#if RK_TOUR == 3
+    if (state == ST_RACE && race.count <= 0 && keys[at] == 'F') { race.finished = 1; race.place = 2; at++; wait = 3; }
+    if (state == ST_RACE) { if (keys[at] == '.') at++; return dt; }
+#else
     if (state == ST_RACE || state == ST_RESULT) return dt;
+#endif
     if ((wait -= dt) > 0 || !keys[at]) return dt;
-    wait = 1.6f; switch (keys[at++]) { case 's': in.start = 1; break; case 'a': in.a = 1; break; case 'b': in.b = 1; break; case 'u': in.up = 1; break; case 'd': in.down = 1; break; case 'L': in.left = 1; break; case 'R': in.right = 1; break; }
+    wait = 1.6f; if (keys[at] == 'F') at--;
+    switch (keys[at++]) { case 's': in.start = 1; break; case 'a': in.a = 1; break; case 'b': in.b = 1; break; case 'u': in.up = 1; break; case 'd': in.down = 1; break; case 'L': in.left = 1; break; case 'R': in.right = 1; break; }
 #endif
     return dt;
 }

@@ -19,7 +19,7 @@ typedef struct { float pos[3], m[3][3], vel[3];                                 
     int nwheel; struct { float pos[3], spin, steer, r, slip, down[3]; uint8_t on, surf; } wheel[8];
     float speed, rpm, turns, gas, brake, skid, damage, boost, boosting, hit, inwater; int gear, round; float way[3]; } CarState;      /* way: where the eye behind it looks */ /* rpm: 0 .. 1 of the most; turns: per minute; round: a ball */
 typedef struct { void *mem; pvr_poly_hdr_t h; int w, high; } Pic;
-extern const TrackHead *trk; extern const CarHead *model[NSLOT]; extern rkWorld world; extern int stat_tris; extern float cam[3], camF[3], camU[3];
+extern const TrackHead *trk; extern const CarHead *model[NSLOT]; extern rkWorld world; extern int stat_tris; extern float detail; extern float cam[3], camF[3], camU[3];
 float clampf(float v, float a, float b);
 int  draw_init(const uint8_t *font);
 int  draw_track(uint8_t *f, const uint8_t *pictures);     /* 0: fine; the file has to stay, the pictures not */

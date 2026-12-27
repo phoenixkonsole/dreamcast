@@ -20,7 +20,7 @@ static const Option options[] = {
 extern "C" { const GameInfo game_info = { "STUNT RALLY", "STUNTRAL.S", "STUNTRALLY", "Stunt Rally", 0xff58b8ff, { "for the Dreamcast", "für die Dreamcast" },
     { "Original game by CryHam and others, GPL v3", "Originalspiel von CryHam und anderen, GPL v3" }, options, 4, 0 }; Race race; }
 
-struct Extra { int32_t nchk, first, dir, closed; float box[3], length, wind, nline, tires, pad; char surf[8][20]; float dmg[4]; };      /* K_GAME of tools/srdata/track.py, then the places to pass and the middle of the road */
+struct Extra { int32_t nchk, first, dir, closed; float box[3], length, wind, nline, tires, pad; char surf[8][20]; float dmg[4]; uint32_t dust[8]; };      /* K_GAME of tools/srdata/track.py, then the places to pass and the middle of the road */
 struct Ghost { float t, p[3], q[4]; };
 static GAME game; static Scene scene; static FluidsXml fluid_kinds; static COLLISION_WORLD cw; static SETTINGS set; static CARDYNAMICS *car; static std::vector<Ghost> own, record, best; static const Ghost *ghost; static int nghost;
 static const Extra *ex; static const float (*chk)[4]; static const float (*mid)[3]; static float posL[3], rotL[4], pos0[3], rot0[4], dmgL, left_over, start_m[3][3], ghost_lap; static int put_back, next_chk, cur_chk, num_chk, in_wrong; static CarState state, spirit; static float spin[8], rec_t; static uint8_t *ghostfile; static int nwheel_ghost;
@@ -56,8 +56,7 @@ static void look_at_car(float dt) {
     if (d.numWheels == 2 && s.nwheel) for (int w = 0; w < 2; w++) s.wheel[w].steer = w ? 0 : -d.GetSteering() * d.GetMaxSteeringAngle() * PI / 180;
 }
 static void dust_colours(void) {
-    static const struct { const char *n; uint32_t c; } know[] = { { "Asphalt", 0x30b0b0b0 }, { "Concrete", 0x30b8b8b8 }, { "Gravel", 0x88b0a088 }, { "Grass", 0x58807858 }, { "Sand", 0x90d8c090 }, { "Snow", 0x90f4f8ff }, { "Ice", 0x50e8f4ff }, { "Mud", 0x78605038 }, { "Dirt", 0x889c8060 }, { "Jungle", 0x58706048 }, { "Volcano", 0x80605048 } };
-    memset(rk_dust, 0, sizeof rk_dust); for (int i = 0; i < 8; i++) { uint32_t c = 0x60a09080; for (auto &k : know) if (strstr(ex->surf[i], k.n)) { c = k.c; break; } rk_dust[i < 4 ? 8 + i : i - 4] = c; }
+    memset(rk_dust, 0, sizeof rk_dust); for (int i = 0; i < 8; i++) rk_dust[i < 4 ? 8 + i : i - 4] = ex->dust[i];
 }
 extern "C" int game_load(const uint8_t *f, const char *carfile) {
     delete car; car = nullptr; ex = (const Extra *)(f + trk->at[K_GAME]); chk = (const float (*)[4])(ex + 1); mid = (const float (*)[3])(chk + ex->nchk); scene.td.layerRoad.clear(); scene.td.layersAll.clear(); scene.td.layers.clear(); scene.fluids.clear(); scene.windAmt = ex->wind;

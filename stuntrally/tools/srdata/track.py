@@ -175,6 +175,7 @@ class Scene:
             soft = rgba[..., :3] / 255 / np.maximum(m, .02) * MEAN
             pic = np.dstack(((soft.clip(0, 1) * 255).astype(np.uint8), np.full(rgba.shape[:2], 255, np.uint8)))
             self.out.layers.append((self.out.picture(pic, 256), 0, 1 / max(1.0, f(l, "scale", 8))))
+        self.mean = mean
         self.shade = self._shadow()
         albedo = w @ np.array(mean)
         self.colour = albedo * self.lit(self.normal, shade=self.shade)
@@ -228,6 +229,13 @@ class Scene:
                 self.missing.add(material)
             return self.out.picture(np.full((8, 8, 4), [int(x * 255) for x in fall] + [255], np.uint8), 8, key=("plain", fall)), holes, amb, dif
         return self.out.picture(lambda: self.data.image(pic), limit, holes=holes, key=(pic, limit, holes)), holes, amb, dif
+
+    def _dust(self, layer, mean):
+        """colour of what the wheels throw up: that of the ground, a little lighter"""
+        c = ((np.ones(3) * mean) ** .8 * self.lit(np.array((0, 0, 1.0)))).clip(0, 1)
+        much = max(float(layer.get("dust", 0)), float(layer.get("dustS", 0)) * .6, float(layer.get("mud", 0)) * .4) if layer else .3
+        a, (r, g, b) = int(min(.12 + .5 * much, .6) * 255), (int(x * 255) for x in c)
+        return a << 24 | r << 16 | g << 8 | b
 
     def _strip(self, rows, tex, kind, amb, dif, near, far, alpha=255, pick=None, cell=48.0):
         """rows of corners become triangles"""
@@ -511,12 +519,14 @@ class Scene:
                 checks.append((c[0], -c[2], c[1], rad))
         surf = [l.get("surf", "Default").encode()[:19].ljust(20, b"\0") for l in (self.roadlay + [{}] * 4)[:4]] + [l.get("surf", "Default").encode()[:19].ljust(20, b"\0") for l in (self.lay + [{}] * 4)[:4]]
         dmg = [float(l.get("dmg", 0)) for l in (self.lay + [{}] * 4)[:4]]
+        dust = [self._dust(l, self.out.pics[self._pic(r.roads[k] or "roadJungle")[0]][0][..., :3].reshape(-1, 3).mean(0) / 255 if k < len(r.roads) else .5) for k, l in enumerate((self.roadlay + [{}] * 4)[:4])] \
+            + [self._dust(l, self.mean[k] if k < len(self.mean) else .5) for k, l in enumerate((self.lay + [{}] * 4)[:4])]
         line = []                                       # the middle of the road for the map and for who falls off
         for i in range(r.nseg):
             for k in range(max(1, int(r.seglen(i) / 12))):
                 line.append(r.at(i, k / max(1, int(r.seglen(i) / 12))))
         line = zup(np.array(line))
-        t.game = struct.pack("<4i", len(checks), first, r.dir, int(r.closed)) + struct.pack("<8f", *r.box, r._sum[-1], float(self.tag("sky").get("windAmt", 0)), len(line), float(self.tag("car").get("tires", 0)), 0) + b"".join(surf) + struct.pack("<4f", *dmg) \
+        t.game = struct.pack("<4i", len(checks), first, r.dir, int(r.closed)) + struct.pack("<8f", *r.box, r._sum[-1], float(self.tag("sky").get("windAmt", 0)), len(line), float(self.tag("car").get("tires", 0)), 0) + b"".join(surf) + struct.pack("<4f8I", *dmg, *dust) \
             + np.array(checks, "<f4").tobytes() + line.astype("<f4").tobytes()
         self._map(line)
 

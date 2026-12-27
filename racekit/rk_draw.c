@@ -12,7 +12,8 @@
 #define NEARZ 0.3f
 #define APART static __attribute__((noinline))            /* all in one is too much for the registers of the SH4 */
 #define INL static inline __attribute__((always_inline))
-const TrackHead *trk; const CarHead *model[NSLOT]; rkWorld world; int stat_tris; float cam[3], camF[3], camU[3]; Shown shown[NSLOT]; int nshown; uint32_t rk_dust[256]; __typeof__(gate) gate;
+const TrackHead *trk; const CarHead *model[NSLOT]; rkWorld world; int stat_tris; float detail = 1;         /* above 1 everything counts as that much further away, so that a frame takes less time */
+ float cam[3], camF[3], camU[3]; Shown shown[NSLOT]; int nshown; uint32_t rk_dust[256]; __typeof__(gate) gate;
 static float camR[3], F = 320, far_ = 800; static matrix_t view __attribute__((aligned(32)));
 static const BlockRec *blocks; static const BatchRec *batches; static const VertRec *verts; static const uint16_t *indices; static const TexRec *texs; static const LayerRec *layers; static const TreeRec *trees; static const TreeKind *kinds; static const uint32_t *treestart; static const FluidRec *fluids; static const uint16_t *ground;
 static pvr_ptr_t texmem, fontmem, softmem; static pvr_poly_hdr_t *h_tex, *h_glass, *h_layer, h_sky, h_flat, h_flat_tr, h_add, h_mark, h_font, h_soft, h_water, h_gate; static Pic mappic; static uint8_t widths[192];
@@ -167,7 +168,7 @@ APART void draw_ground(void) {
     mat_load(&view); const float side = CH * world.hcell, half = side / 2;
     for (int y = 0; y < nchunk; y++) for (int x = 0; x < nchunk; x++) {
         const __typeof__(chunk) c = &chunk[y * nchunk + x]; float mx = world.hx + x * side + half, my = world.hy + y * side + half, mz = (c->low + c->high) / 2, h = (c->high - c->low) / 2, r = sqrtf(2 * half * half + h * h); int in = seen(mx, my, mz, r); if (!in) continue;
-        float dx = fmaxf(fabsf(cam[0] - mx) - half, 0), dy = fmaxf(fabsf(cam[1] - my) - half, 0), dz = fmaxf(fabsf(cam[2] - mz) - h, 0), d = sqrtf(dx * dx + dy * dy + dz * dz) / (F / 320); if (d > far_) continue;
+        float dx = fmaxf(fabsf(cam[0] - mx) - half, 0), dy = fmaxf(fabsf(cam[1] - my) - half, 0), dz = fmaxf(fabsf(cam[2] - mz) - h, 0), d = sqrtf(dx * dx + dy * dy + dz * dz) / (F / 320); if (d > far_) continue; d *= detail;
         if (in == 1) ground_1e(x, y); else if (d < 34) ground_1(x, y); else if (d < 95) ground_2(x, y); else ground_far(x, y, d < 230 ? 4 : d < 520 ? 8 : 16);
     }
 }
@@ -176,9 +177,9 @@ APART void draw_ground(void) {
 typedef struct { int b, all; float d; } Near; static Near see[1200]; static int nsee;
 static int nearer(const void *a, const void *b) { float d = ((const Near *)a)->d - ((const Near *)b)->d; return d < 0 ? -1 : d > 0; }
 APART void find_blocks(void) {
-    nsee = 0; const float zoom = 320 / F;
+    nsee = 0; const float zoom = 320 / F * detail;
     for (int i = 0, n = trk->n[K_BLOCK]; i < n; i++) {
-        const BlockRec *b = &blocks[i]; __builtin_prefetch(b + 2); float dx = b->x - cam[0], dy = b->y - cam[1], d = sqrtf(dx * dx + dy * dy) * zoom; if (d < b->near || d >= b->far || d > far_ + b->r) continue;
+        const BlockRec *b = &blocks[i]; __builtin_prefetch(b + 2); float dx = b->x - cam[0], dy = b->y - cam[1], d = sqrtf(dx * dx + dy * dy) * zoom; if (d < b->near || d >= b->far || d > (far_ + b->r) * detail) continue;
         int in = seen(b->x, b->y, b->z, b->r); if (in && nsee < 1200) see[nsee++] = (Near){ i, in > 1, d };
     }
     qsort(see, nsee, sizeof *see, nearer);
@@ -214,7 +215,7 @@ APART void draw_trees(void) {
         uint32_t a = treestart[j * trk->treenx + i], e = treestart[j * trk->treenx + i + 1]; if (a == e) continue;
         const float mx = trk->treex + (i + .5f) * cell, my = trk->treey + (j + .5f) * cell; if (!seen(mx, my, trees[a].z, cell * .71f + 40)) continue;
         for (const TreeRec *t = trees + a, *z = trees + e; t < z; t++) {
-            __builtin_prefetch(t + 2); const TreeKind *k = &kinds[t->kind]; float dx = t->x - cam[0], dy = t->y - cam[1], dz = t->z - cam[2], d = dx * camF[0] + dy * camF[1] + dz * camF[2], s = t->size * (1 / 256.0f), w = k->w * .5f * s; if (d > k->far * s || d < .5f || d > far_) continue;
+            __builtin_prefetch(t + 2); const TreeKind *k = &kinds[t->kind]; float dx = t->x - cam[0], dy = t->y - cam[1], dz = t->z - cam[2], d = dx * camF[0] + dy * camF[1] + dz * camF[2], s = t->size * (1 / 256.0f), w = k->w * .5f * s; if (d * detail > k->far * s || d < .5f || d > far_) continue;
             float side = dx * camR[0] + dy * camR[1] + dz * camR[2]; if (fabsf(side) - w > d * 320 / F + 1) continue;
             TV q[4]; uint32_t c = tree_light; float bend = gust * s * .15f * sinf(t->x + gust), lo = t->z + k->low * s, hi = t->z + k->high * s;
             project(t->x - rx * w, t->y - ry * w, lo, &q[0]); project(t->x - rx * w + bend, t->y - ry * w, hi, &q[1]); project(t->x + rx * w, t->y + ry * w, lo, &q[2]); project(t->x + rx * w + bend, t->y + ry * w, hi, &q[3]);
@@ -282,7 +283,7 @@ APART void draw_car(const Shown *s) {
 #define NPUFF 110
 #define NMARK 220
 static struct { float p[3], v[3], r, grow, t, life; uint32_t c; } puffs[NPUFF]; static int npuff;
-static struct { float p[4][3]; uint8_t a; } marks[NMARK]; static int nmark; static float lastmark[NSLOT][8][2][3]; static uint8_t marking[NSLOT][8];
+static struct { float p[4][3]; uint8_t a, surf; } marks[NMARK]; static int nmark; static float lastmark[NSLOT][8][2][3]; static uint8_t marking[NSLOT][8];
 void draw_effects_reset(void) { memset(puffs, 0, sizeof puffs); memset(marks, 0, sizeof marks); memset(marking, 0, sizeof marking); }
 static float chance(void) { static uint32_t s = 7; s = s * 1103515245 + 12345; return (float)(s >> 16 & 0x7fff) / 32768; }
 static void puff(const float *p, const float *v, float r, float grow, float life, uint32_t c) {
@@ -300,7 +301,7 @@ void draw_effects(const CarState *c, int slot, float dt) {
         if (slip > .7f) {
             float *l = lastmark[slot][w][0], dx = p[0][0] - l[0], dy = p[0][1] - l[1], dz = p[0][2] - l[2], d = dx * dx + dy * dy + dz * dz;
             if (!marking[slot][w]) { memcpy(l, p, 24); marking[slot][w] = 1; }
-            else if (d > .36f) { if (d < 25) { __typeof__(marks[0]) *m = &marks[nmark++ % NMARK]; memcpy(m->p, l, 24); memcpy(m->p[2], p, 24); m->a = (uint8_t)clampf(slip * 60, 30, 120); } memcpy(l, p, 24); }
+            else if (d > .36f) { if (d < 25) { __typeof__(marks[0]) *m = &marks[nmark++ % NMARK]; memcpy(m->p, l, 24); memcpy(m->p[2], p, 24); m->a = (uint8_t)clampf(slip * 60, 25, 90); m->surf = q->surf; } memcpy(l, p, 24); }
         } else marking[slot][w] = 0;
     }
     if (c->boosting > 0 && now) for (int k = 0; k < 2; k++) { float p[3], v[3]; for (int i = 0; i < 3; i++) { p[i] = c->pos[i] - c->m[0][i] * 2.1f + c->m[1][i] * (k ? .4f : -.4f); v[i] = c->vel[i] * .8f - c->m[0][i] * 6; } puff(p, v, .22f, .5f, .22f, 0x01000000 | 0xff50a0ff); }
@@ -368,7 +369,7 @@ APART void draw_gate(void) {                               /* a ring of light ar
     }
 }
 APART void see_through(float dt) {
-    head(PLAIN, &h_mark); for (int i = 0; i < NMARK; i++) if (marks[i].a) { const float *p = marks[i].p[0]; float dx = p[0] - cam[0], dy = p[1] - cam[1]; if (dx * dx + dy * dy < 90 * 90 && seen(p[0], p[1], p[2], 3)) flat_quad(NULL, marks[i].p, (uint32_t)marks[i].a << 24 | 0x141210, NULL); }
+    head(PLAIN, &h_mark); for (int i = 0; i < NMARK; i++) if (marks[i].a) { const float *p = marks[i].p[0]; float dx = p[0] - cam[0], dy = p[1] - cam[1]; if (dx * dx + dy * dy < 90 * 90 && seen(p[0], p[1], p[2], 3)) flat_quad(NULL, marks[i].p, (uint32_t)marks[i].a << 24 | (rk_dust[marks[i].surf] >> 2 & 0x3f3f3f), NULL); }
     for (int i = 0; i < nshown; i++) if (model[shown[i].slot] && shown[i].ghost <= 0) shadow(shown[i].car, model[shown[i].slot]);
     draw_water(); give(&clear); draw_gate(); mat_load(&view);
     head(PLAIN, &h_soft);
