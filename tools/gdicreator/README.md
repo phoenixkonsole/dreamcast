@@ -15,7 +15,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
-| [Redline Atlas](#redline-atlas) | none needed; tracks, cars, sounds and music of your own racing games if you like |
+| [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
@@ -217,13 +217,18 @@ After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
-traffic and police. Give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, or with a demo of
-them, and their tracks, horizons, cars, sounds, music, speech, pictures and films come along (films need FFmpeg on your computer). The creator does not download these. Keep such discs to
-yourself. The import was tested with files of a demo of the third game, music, films, moving objects and the other games only with test files of our
-own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
+traffic and police. The creator adds two tracks, the Corvette, a police car, dials, sounds, speech and a song from the free PC demos of
+Need for Speed III and Need for Speed II SE. It downloads them from the Internet Archive (24 MB, [III](https://archive.org/details/need-for-speed-demo-coll-windows),
+[II SE](https://archive.org/details/NFS2SEA)), checks their SHA-256, shows the note of the maker in them and goes on after you have accepted it. Nothing in them is run.
+"Only what belongs to the game" (`--without-demos`) leaves them out.
+
+Or give it a folder or .zip with Need for Speed II, II SE, III or High Stakes for the PC, and their tracks, horizons, cars, sounds, music,
+speech, pictures and films come along (films need FFmpeg on your computer). Keep all such discs to yourself. The import was tested with these
+two demos; films, moving objects and High Stakes only with test files of our own; the disc in Flycast only. More: [redline/README.md](../../redline/README.md) (German).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --redline OUTPUT --gdi --without-demos
 python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 ```
 
@@ -331,7 +336,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
-| [Redline Atlas](#redline-atlas-1) | keine nötig; auf Wunsch Strecken, Autos, Klänge und Musik deiner Rennspiele |
+| [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -537,14 +542,20 @@ Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`
 ### Redline Atlas
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
-und Polizei. Gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC oder mit
-einer Demo davon, dann kommen deren Strecken, Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Der Creator lädt sie nicht herunter.
-Behalte solche Discs für dich. Der Import ist mit Dateien einer Demo des dritten Teils getestet, Musik, Filme, bewegte Objekte und die anderen Teile
-nur mit eigenen Testdateien; die Disc nur in Flycast. Mehr:
+und Polizei. Aus den kostenlosen PC-Demos von Need for Speed III und Need for Speed II SE nimmt der Creator zwei Strecken, die Corvette, einen
+Polizeiwagen, Instrumente, Klänge, Sprache und ein Musikstück dazu. Er lädt sie aus dem Internet Archive (24 MB,
+[III](https://archive.org/details/need-for-speed-demo-coll-windows), [II SE](https://archive.org/details/NFS2SEA)), prüft ihre SHA-256, zeigt den Hinweis des Herstellers darin
+und macht weiter, sobald du ihn angenommen hast. Ausgeführt wird daraus nichts. „Nur was zum Spiel gehört“ (`--without-demos`) lässt sie weg.
+
+Oder gib ihm einen Ordner oder ein .zip mit Need for Speed II, II SE, III oder Brennender Asphalt für den PC, dann kommen deren Strecken,
+Himmel, Autos, Klänge, Musik, Sprache, Bilder und Filme dazu (Filme brauchen FFmpeg auf deinem PC). Behalte alle solchen Discs für dich.
+Der Import ist mit diesen beiden Demos getestet, Filme, bewegte Objekte und Brennender Asphalt nur mit eigenen Testdateien; die Disc nur in
+Flycast. Mehr:
 [redline/README.md](../../redline/README.md).
 
 ```sh
 python tools/gdicreator/gdicreator.py --redline ZIEL --gdi
+python tools/gdicreator/gdicreator.py --redline ZIEL --gdi --without-demos
 python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 

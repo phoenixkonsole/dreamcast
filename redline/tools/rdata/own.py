@@ -498,6 +498,38 @@ class _Model:
         return Mesh(p, n, np.arange(len(p)).reshape(-1, 3), np.array(self.uv, np.float32).reshape(-1, 3, 2))
 
 
+def _afar(c) -> Mesh:
+    """the same car with a sixth of the corners; its wheels are pictures on the sides"""
+    m, shape = _Model(), c["shape"]
+    rings = [[(w * .97, .24, z), (w * .97, belt, z), (rw, roof + .01, z)] for z, w, belt, rw, roof in shape]
+    keep = [0] + [i for i in range(1, len(shape) - 1) if abs((shape[i + 1][4] - shape[i][4]) / (shape[i + 1][0] - shape[i][0]) - (shape[i][4] - shape[i - 1][4]) / (shape[i][0] - shape[i - 1][0])) > .12] + [len(shape) - 1]
+    for i, j in zip(keep, keep[1:]):
+        a, b, sa, sb = rings[i], rings[j], shape[i], shape[j]
+        cabin, steep = sa[4] - sa[2] > .2 or sb[4] - sb[2] > .2, abs(sa[4] - sb[4]) > .16
+        if sb[0] <= c.get("blind", -99):
+            cabin = steep = False
+        for side in (-1, 1):
+            f = [[(x * side, y, z) for x, y, z in r] for r in (a, b)]
+            m.face([f[0][0], f[0][1], f[1][1], f[1][0]], "stripe" if c.get("bar") else "paint", (side, 0, 0))
+            m.face([f[0][1], f[0][2], f[1][2], f[1][1]], "glass" if cabin else "paint", (side, .5, 0))
+        m.face([(-a[2][0], *a[2][1:]), a[2], b[2], (-b[2][0], *b[2][1:])], "glass" if steep else "paint", (0, 1, 0))
+    for k, z in ((-1, 1), (0, -1)):
+        (x0, y0, zz), (x1, y1, _), (x2, y2, _) = rings[k]
+        lo, hi = y0 + (y1 - y0) * .55, y0 + (y1 - y0) * .9
+        m.face([(-x0, y0, zz), (-x1, y1, zz), (x1, y1, zz), (x0, y0, zz)], "paint", (0, 0, z))
+        m.face([(-x1, y1, zz), (-x2, y2, zz), (x2, y2, zz), (x1, y1, zz)], "paint", (0, 0, z))
+        for side in (-1, 1):
+            m.face([(side * x, y, zz + z * .02) for x, y in ((x0 * .5, lo), (x0 * .5, hi), (x0, hi), (x0, lo))], "lamp" if z > 0 else "tail", (0, 0, z))
+        m.face([(x, y, zz + z * .02) for x, y in ((-x0 * .5, y0), (-x0 * .5, lo), (x0 * .5, lo), (x0 * .5, y0))], "grille" if z > 0 else "plate", (0, 0, z))
+    r, x = c["wheel"], max(s[1] for s in shape) + .03
+    for z in (shape[-1][0] - .78, shape[0][0] + .78):
+        for side in (-1, 1):
+            m.face([(side * x, y, zz) for y, zz in ((0, z - r), (2 * r, z - r), (2 * r, z + r), (0, z + r))], "rim", (side, 0, 0))
+    if c.get("bar"):
+        m.face([(-.55, 1.33, -.55), (-.55, 1.47, -.55), (.55, 1.47, -.55), (.55, 1.33, -.55)], "bar", (0, 0, -1))
+    return m.mesh()
+
+
 def _wheel(r, w, sides, out):
     m, a = _Model(), np.linspace(0, 2 * np.pi, sides, endpoint=False)
     ring = np.stack((np.zeros(sides), np.sin(a) * r, np.cos(a) * r), -1)
@@ -554,7 +586,7 @@ def car(c) -> Car:
             m.face([a[i], a[i + 2], a[i + 3], a[i + 1]], "dark", (x, 0, 0))
     r, track_w, front, rear = c["wheel"], max(s[1] for s in shape) - .1, shape[-1][0] - .78, shape[0][0] + .78
     wheels = [(np.array((s * track_w, r, z), np.float32), _wheel(r, .12, 12, s)) for z in (front, rear) for s in (-1, 1)]
-    return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, None, c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS",
+    return Car(c["name"], [_skin(p) for p in c["paints"]], m.mesh(), wheels, _afar(c), c["mass"], c["top"], c["accel"], c["grip"], "REDLINE ATLAS",
                lightbar=bool(c.get("bar")), drive=drive.made(c["top"], c["accel"], c["grip"], **c.get("how", {})))
 
 

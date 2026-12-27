@@ -35,6 +35,16 @@ GRIPS = {
     "brownbess": dict(solid=[((.18, -1, -1), (.60, 1, .03)), ((-.115, -1, -1), (-.045, 1, 0))],
                       r=dict(at=(-.075, -.012, -.052), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.42, -.14, -.28)),
                       l=dict(at=(.340, .008, -.034), dir=(.64, -.76, .12), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
+    # Garand wie die Muskete, Thompson mit Pistolengriff, am MG 42 stützt die Linke den Kolben
+    "garand": dict(solid=[((.10, -1, -1), (.42, 1, .02)), ((-.115, -1, -1), (-.045, 1, 0))],
+                   r=dict(at=(-.075, -.012, -.050), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.42, -.14, -.28)),
+                   l=dict(at=(.255, .008, -.040), dir=(.64, -.76, .12), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
+    "thompson": dict(solid=[((.13, -1, -1), (.34, 1, .02)), ((-.12, -.03, -.14), (-.02, .03, -.03))],
+                     r=dict(at=(-.082, -.010, -.066), dir=(.92, .12, -.16), back=(-.30, -1, .06), thumb=(.2, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.42, -.12, -.26)),
+                     l=dict(at=(.235, .010, -.018), dir=(.64, -.76, .12), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
+    "mg42": dict(solid=[((-.36, -1, -1), (-.16, 1, .06)), ((-.10, -.03, -.14), (.0, .03, -.02))],
+                 r=dict(at=(-.052, -.012, -.070), dir=(.92, .10, -.14), back=(-.35, -1, .05), thumb=(.3, 1, -.1), fixed={1: (14, 40, 30)}, spread={1: -10}, elbow=(-.1, -.8, -1), shoulder=(-.48, -.16, -.20)),
+                 l=dict(at=(-.255, .012, -.022), dir=(.42, -.86, .12), back=(-.10, .45, -1), thumb=(.3, -1, .5), elbow=(-.1, .7, -1), shoulder=(-.56, .32, -.26))),
     # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
     "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
                 l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),

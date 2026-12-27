@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: three new games, and sound, music and speed in five others.
+Everything new since v1.7: three new games, split screen for Doom 3, and sound, music and speed in six others.
 
 ## English
 
@@ -16,7 +16,17 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 - The maps Malta and Druckkammern from the free PC demo for several players, which the creator downloads (149 MB)
 - **Split screen for two players:** every one for himself, in teams, or Tug of War. Each has a controller, a view, a menu and displays of their own
 - About 30 pictures per second in Flycast, on Druckkammern a few late ones where much is in sight. When there is too much to draw, the fog comes nearer
+- Walls you often come close to have the full resolution of the original
 - No bots. One figure for each side, without the weapons of the British and Russians. Nobody has played a whole round with others yet or checked the sound by ear
+
+### Doom 3
+
+- **Split screen for two players:** play the campaign together, under MULTIPLAYER in the main menu. Each has a controller, a view and the display of the original
+- Whoever dies comes back next to the partner with the right trigger and keeps everything. When both are dead, the game is over
+- When one of you reaches the next part of a map, the other comes along. "Go to partner" in the pause menu takes you to your partner
+- Saved games hold both players, and both keep health and weapons on the way to the next map. The PDA takes the whole screen, and the game waits meanwhile
+- About 30 pictures per second in Flycast with two zombies close by, but only 9 to 10 in the hangar at the end of the intro (alone 15)
+- Tested on the three maps of the demo, not with the full version. In thick smoke the upper half of the screen turns greenish in Flycast
 
 ### Medal of Honor: Allied Assault
 
@@ -53,8 +63,19 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 - **Split screen for two to four players**, each as a racer or as the police: race, knockout, or a chase in which the police needs enough arrests before a racer is through
 - Spike strips and a police helicopter with a searchlight that drops spikes and exploding barrels; on patrol you call them yourself
 - Rain with less grip, spray and wipers, a rear-view mirror, lens flares, a moon, and reflections in the paint
-- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
-- Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
+- **With data of two free demos:** the creator downloads the PC demos of Need for Speed III and II SE (24 MB) and adds two tracks, the Corvette, a police car, dials, sounds, speech and a song. "Only what belongs to the game" leaves them out
+- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
+- Tested with these two demos; films, moving objects and High Stakes only with test files of our own
+
+### SPALTZEIT
+
+- **Two new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, and the landing on Omaha Beach in 1944. The game now has a prologue and six chapters
+- In English and German; the language is that of the console at first and can be changed on the title screen
+- Saves by itself on the memory card at the start of every section (2 blocks)
+- 18 pieces of music of its own, new sounds and evened-out volumes
+- Keyboard and mouse
+- About 30 pictures per second in Flycast. The way from chapter 3 to 4 no longer fails, and the siege of chapter 4 no longer jerks
+- **Contains drastic violence**, above all in the prologue and on Omaha Beach. Nobody has checked the sound by ear yet
 
 ### Please note
 
@@ -66,7 +87,7 @@ Everything new since v1.7: three new games, and sound, music and speed in five o
 
 ## Deutsch
 
-Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf anderen.
+Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in sechs anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -80,7 +101,17 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 - Die Karten Malta und Druckkammern aus der kostenlosen PC-Demo für mehrere Spieler, die der Creator lädt (149 MB)
 - **Geteilter Bildschirm für zwei Spieler:** jeder gegen jeden, in Teams oder als Tauziehen. Jeder hat Controller, Ansicht, Menü und Anzeigen für sich
 - In Flycast etwa 30 Bilder pro Sekunde, auf Druckkammern vereinzelt langsamer, wo viel zu sehen ist. Ist zu viel zu zeichnen, rückt der Nebel näher
+- Wände, denen man oft nahe kommt, haben die volle Auflösung des Originals
 - Keine Bots. Eine Figur je Seite, ohne die Waffen der Briten und Russen. Noch hat niemand eine ganze Runde mit anderen gespielt oder den Ton angehört
+
+### Doom 3
+
+- **Geteilter Bildschirm für zwei Spieler:** die Kampagne zusammen spielen, im Hauptmenü unter MULTIPLAYER. Jeder hat Controller, Ansicht und die Anzeige des Originals für sich
+- Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und behält alles. Sind beide tot, ist das Spiel vorbei
+- Erreicht einer den nächsten Teil einer Karte, kommt der andere mit. „Go to partner“ im Pausenmenü bringt dich zum Partner
+- Spielstände enthalten beide Spieler, und beide nehmen Gesundheit und Waffen auf die nächste Karte mit. Der PDA nutzt den ganzen Bildschirm, das Spiel wartet solange
+- In Flycast etwa 30 Bilder pro Sekunde mit zwei Zombies direkt davor, aber nur 9 bis 10 im Hangar am Ende des Intros (allein 15)
+- Getestet auf den drei Karten der Demo, nicht mit der Vollversion. In dichtem Rauch wird die obere Bildhälfte in Flycast grünlich
 
 ### Medal of Honor: Allied Assault
 
@@ -117,8 +148,19 @@ Alles Neue seit v1.7: drei neue Spiele, dazu Ton, Musik und Tempo in fünf ander
 - **Geteilter Bildschirm für zwei bis vier Spieler**, jeder als Raser oder als Polizei: Rennen, Knockout oder eine Verfolgung, in der die Polizei genug Festnahmen braucht, bevor ein Raser durch ist
 - Nagelstreifen und ein Polizeihubschrauber mit Suchscheinwerfer, der Nägel und explodierende Fässer abwirft; auf Streife rufst du sie selbst
 - Regen mit weniger Haftung, Gischt und Scheibenwischern, Rückspiegel, Blendenflecke, Mond und Spiegelungen im Lack
-- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
-- Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
+- **Mit Daten aus zwei kostenlosen Demos:** Der Creator lädt die PC-Demos von Need for Speed III und II SE (24 MB) und nimmt zwei Strecken, die Corvette, einen Polizeiwagen, Instrumente, Klänge, Sprache und ein Musikstück dazu. „Nur was zum Spiel gehört“ lässt sie weg
+- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
+- Mit diesen beiden Demos getestet; Filme, bewegte Objekte und Brennender Asphalt nur mit eigenen Testdateien
+
+### SPALTZEIT
+
+- **Zwei neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, und die Landung am Omaha Beach 1944. Das Spiel hat jetzt ein Vorspiel und sechs Kapitel
+- Auf Deutsch und Englisch; zuerst gilt die Sprache der Konsole, umstellen lässt sie sich auf dem Titelbild
+- Speichert von selbst auf der Memory Card, sobald ein Abschnitt beginnt (2 Blöcke)
+- 18 eigene Musikstücke, neue Geräusche und angeglichene Lautstärken
+- Tastatur und Maus
+- In Flycast etwa 30 Bilder pro Sekunde. Der Wechsel von Kapitel 3 zu 4 scheitert nicht mehr, und die Belagerung in Kapitel 4 ruckelt nicht mehr
+- **Enthält drastische Gewalt**, vor allem im Vorspiel und am Omaha Beach. Den Ton hat noch niemand angehört
 
 ### Bitte beachten
 
