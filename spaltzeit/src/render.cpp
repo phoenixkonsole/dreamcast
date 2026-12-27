@@ -2586,7 +2586,7 @@ void frame(const Game &g) {
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
         const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
-        ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
+        ease = clamp(ease + step, .35f, surf || dug ? .4f : crowd || cramped ? .7f : 1);
     }
 }
 
