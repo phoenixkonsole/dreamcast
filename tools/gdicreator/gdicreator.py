@@ -19,6 +19,7 @@
                                                     disc with the free demo of this game (et, racer, speeddreams: the free game)
     gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
     gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
+    gdicreator.py --stuntrally FOLDER [--gdi] [--cdi]
     gdicreator.py --torcs FOLDER [--gdi] [--cdi]
                                                     disc with this free game
     gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
@@ -34,7 +35,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "spaltzeit", "torcs")
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "spaltzeit", "stuntrally", "torcs")
 
 
 def main():

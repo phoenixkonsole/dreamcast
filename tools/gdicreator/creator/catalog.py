@@ -93,6 +93,9 @@ ENTRIES = (
           "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
           "Races against up to seven opponents, practice, and one to four players on one screen.",
           950, "Folder of the source archives of Speed Dreams 2.3.0", space="4 GB"),
+    Entry("stuntrally", "Stunt Rally", FREE, "Rally with jumps, loops and glass pipes",
+          "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
+          "of the free original. You race against the ghosts of its record drives."),
     Entry("torcs", "TORCS", FREE, "A racing simulation for up to four players",
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
