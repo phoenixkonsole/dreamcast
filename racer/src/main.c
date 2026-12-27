@@ -199,7 +199,7 @@ static int racer_count,people,order[SEEN],me,seats;     // people: at this conso
 static Model world,models[2]; static Pack *world_pack,*car_packs[2]; static int kinds;
 static const TrackInfo *info;
 static float sun[3];
-static int race_time,go_at,laps,mode,finished,watching;     // watching: camera of the replay
+static int race_time,go_at,laps,mode,finished,watching,hush;        // watching: camera of the replay; hush: no sounds
 static float map_box[4]; static float map_line[2*256]; static int map_points;
 
 static int part_count(const Model *m){ int n; pack_part(m->pic.pack,TAG('P','A','R','T'),&n); return n; }
@@ -757,7 +757,7 @@ static void race_frame(int ms,int tv,int only)          // only: this car on the
       if(info->closed&&!tv&&only<0)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
     }
   }
-  world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:me);
+  if(!hush)world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:me);
 }
 
 static void name_of(int n,char *s)
@@ -811,8 +811,9 @@ static void replay(void)
     if(stopped&&!fast&&at>=length&&menu_hit(CONT_A)){ at=0; stopped=0; replay_jump(); racers[shown].fresh=1; }
     replay_show((int)at,(int)step,braking);
     for(i=0;i<racer_count;i++)racers[i].braking=braking[i];
+    hush=stopped||fast||slow;
+    if(hush)sound_quiet();
     race_frame(ms,0,shown);
-    if(stopped||fast||slow)sound_quiet();
     // the bar below
     gfx_box(0,436,640,44,0xA0000000,31);
     gfx_box(150,452,340,8,0xFF405060,32); gfx_box(150,452,340*at/length,8,GOLD,33);
@@ -828,7 +829,7 @@ static void replay(void)
     if(stopped)gfx_text(say("A play  X slow  L/R wind  Y camera  up/down car  B back","A Start  X Zeitlupe  L/R spulen  Y Kamera  hoch/runter Auto  B zurück"),320,408,16,WHITE,0);
     gfx_end();
   }
-  sound_quiet();
+  sound_quiet(); hush=0;
   replay_jump(); sim_refresh();
   for(i=0;i<racer_count;i++){ racers[i].braking=kept[i]; racers[i].fresh=1; racers[i].shifts=sim_car(i)->shifts; racers[i].scratches=sim_car(i)->scratches; racers[i].starts=sim_car(i)->starts; }
 }
