@@ -29,4 +29,7 @@ void  card(float x, float y, float z, float wide, float high, uint32_t c);
 void  glow(float x, float y, float z, float size, uint32_t c);
 void  letters_first(void);                               /* what is written comes before everything else, later things before earlier ones */
 void  letters_from(float z);
+float letters_next(void);
+extern float screen;                                     /* how large the picture is that is being drawn, 1: the whole */
+extern float lean_x, lean_z;                             /* see card */
 #endif

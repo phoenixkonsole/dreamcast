@@ -222,7 +222,7 @@ def grass(im):
 
 
 def budget(radius, triangles):
-    return min(triangles, 20 if radius < .2 else 44 if radius < .5 else 90 if radius < 1.2 else 150 if radius < 3 else 230 if radius < 8 else 420)
+    return min(triangles, 24 if radius < .2 else 56 if radius < .5 else 140 if radius < 1.2 else 230 if radius < 3 else 340 if radius < 8 else 560)
 
 
 def body_only(p, tri, gap=.03):
@@ -295,8 +295,12 @@ def shrink(job):
             m = cgf.Model(p, n, tri[t], mat[t], "", tex=uv)
             if part:
                 m = thin(m, share, rng)
-            a, b = small.reduce(m.p, m.tex, m.tri, m.mat, share)
-            tt.append((a, m.p, uv, n)), mm.append(b)
+            if part or (most[1] <= 8 and most[0] > 40):      # what the player holds is seen from so near that boxes will not do
+                a, b = small.reduce(m.p, m.tex, m.tri, m.mat, share)
+                tt.append((a, m.p, uv, n)), mm.append(b)
+            else:
+                q, nn, u, a, b = small.simple(m.p, m.n, m.tex, m.tri, m.mat, share)
+                tt.append((a, q, u, nn)), mm.append(b)
         k = 0
         for (t, q, u, nn), ma in zip(tt, mm):
             for g in np.unique(ma):
@@ -332,7 +336,7 @@ def shrink(job):
                 k += 1
         many.append(k)
     v = np.concatenate(verts)
-    if len(v) >= 0x7fff or len(strips) > 65535:
+    if len(v) > 16384 or len(strips) > 65535:
         raise FormatError("too much in one shape")
     b = HEAD.pack(max(half.max(), 1e-3) * 1.6 / 32000, *mid, *half, radius, len(v), many[0], many[1], len(strips), many[2], 0) + v.tobytes()
     b += b"".join(GROUP.pack(65535 if pic is None else pic, how, c, f, m) for pic, how, c, f, m in table) + np.array(strips, "<u2").tobytes()
@@ -394,7 +398,7 @@ class Shapes:
                 n, leaves = None, False
             groups[int(k)] = n, UNSEEN if wall else (LEAVES | SOFT if leaves else 0), int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
         near = most or budget(radius, len(tri))
-        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near // 3, 8), max((far or near // 3) // 3, 6)), len(self.jobs), bool(lift)))
+        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near * 2 // 5, 8), max((far or near * 2 // 5) * 2 // 5, 6)), len(self.jobs), bool(lift)))
         self.radius.append(radius)
         most_ = max(np.unique(mat), key=lambda k: int((mat == k).sum()))
         self.feel.append(next((v for v in (bank.feel(mats[most_][6]), bank.feel((mats[most_][0] or "").rsplit("/", 1)[-1]), bank.feel(path)) if v is not None), 3) if most_ < len(mats) else 3)

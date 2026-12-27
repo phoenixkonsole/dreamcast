@@ -18,4 +18,5 @@ int   stage_colours(const uint8_t *file, uint32_t size);
 int   stage_begin(void);                                 /* after demo_use */
 void  stage_end(void);
 void  stage_frame(void (*over)(void));
+void  stage_radar(float x, float y, float r);            /* among what is written */
 #endif

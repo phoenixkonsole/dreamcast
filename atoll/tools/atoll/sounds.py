@@ -75,6 +75,8 @@ def make() -> dict[str, bytes]:
         sea[at:at + m] += .10 * np.sin(2 * np.pi * (up * q + 25 * np.sin(q * 60))) * np.sin(np.pi * np.arange(m) / m) ** 2
     out = {"SHOT": shot, "BOLT": bolt, "HIT": hit, "BOOM": boom, "STEP": step, "HURT": hurt, "LOAD": load, "ALERT": alert,
            "PULSE": pulse, "DONE": done}
+    for v in out.values():                                   # to rest, or it cracks
+        v[-160:] *= np.linspace(1, 0, 160)
     return {**{k + ".WAV": _wav(v, r) for k, v in out.items()}, "SEA.WAV": _wav(sea, low, .7)}
 
 
@@ -105,9 +107,6 @@ def can_speak():
 
 
 def voice(raw):
-    """-> 4 bits a sample as the sound chip likes them, one channel"""
-    p = subprocess.run(["ffmpeg", "-v", "quiet", "-i", "pipe:0", "-ac", "1", "-ar", str(VOICE), "-af", "alimiter=level=1", "-c:a", "adpcm_yamaha", "-f", "wav", "pipe:1"], input=raw, stdout=subprocess.PIPE)
-    b = p.stdout
-    at = b.find(b"data")
-    b = b[at + 8:] if at > 0 else b""
-    return b + bytes(-len(b) % 32)
+    """-> what is said, one channel, as 16-bit samples"""
+    p = subprocess.run(["ffmpeg", "-v", "quiet", "-i", "pipe:0", "-ac", "1", "-ar", str(VOICE), "-af", "alimiter=level=1", "-f", "s16le", "pipe:1"], input=raw, stdout=subprocess.PIPE)
+    return p.stdout[:len(p.stdout) // 2 * 2]

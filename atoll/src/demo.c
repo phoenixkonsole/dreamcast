@@ -33,7 +33,7 @@ int demo_models(const void *file, uint32_t size) {
     const uint32_t *h = file; d.nmodel = 0; if (size < 8 || memcmp(file, "DMD1", 4) || h[1] > 4096 || size < 8 + 4 * h[1]) return -1;
     for (uint32_t k = 0; k < h[1]; k++) {
         const uint32_t at = h[2 + k]; if (at & 3 || at > size || size - at < sizeof(Mesh)) return -1;
-        const Mesh *m = (const Mesh *)((const uint8_t *)file + at); const uint32_t need = (uint32_t)(sizeof(Mesh) + m->nv * sizeof(MeshVertex) + (size_t)(m->ng + m->nfar + m->nlow) * sizeof(MeshGroup) + m->ns * 2u); if (size - at < need || m->nv > 8192) return -1;
+        const Mesh *m = (const Mesh *)((const uint8_t *)file + at); const uint32_t need = (uint32_t)(sizeof(Mesh) + m->nv * sizeof(MeshVertex) + (size_t)(m->ng + m->nfar + m->nlow) * sizeof(MeshGroup) + m->ns * 2u); if (size - at < need || m->nv > 16384) return -1;
         const MeshGroup *g_ = (const MeshGroup *)((const MeshVertex *)(m + 1) + m->nv); const uint16_t *s = (const uint16_t *)(g_ + m->ng + m->nfar + m->nlow);
         for (int i = 0; i < m->ng + m->nfar + m->nlow; i++) if (g_[i].first + g_[i].many > m->ns || (g_[i].many && !(s[g_[i].first + g_[i].many - 1] & 0x8000))) return -1;
         for (int i = 0; i < m->ns; i++) if ((s[i] & 0x7fff) >= m->nv) return -1;
@@ -101,14 +101,17 @@ int demo_use(void *file, uint32_t size) {
 int demo_hands(const void *file, uint32_t size) {
     guns = NULL; hands = file; const uint32_t *h = file; const Gun *q = (const Gun *)(h + 2); if (size < 8 + 4 * sizeof(Gun) || memcmp(file, "DHN1", 4) || h[1] != 4) return -1;
     for (int k = 0; k < 4; k++) {
-        const Gun *e = &q[k]; if (e->mesh[0] < 0) continue; if (e->pictures < 1 || e->pictures > 1000 || e->places & 3 || e->places > size || e->pictures * 192 > size - e->places) return -1;
+        const Gun *e = &q[k]; if (e->mesh[0] < 0) continue; if (e->pictures < 1 || e->pictures > 1000 || e->places & 3 || e->places > size || e->pictures * 240 > size - e->places) return -1;
         for (int i = 0; i < 2; i++) { if (e->mesh[i] < 0) continue; if (e->mesh[i] >= d.nmodel || e->corners[i] != demo_mesh(e->mesh[i])->nv || e->at[i] & 3 || e->at[i] > size || e->spots[i] > 2048 || e->corners[i] * 2ull + 2 + (uint64_t)e->pictures * e->spots[i] * 6 > size - e->at[i]) return -1; const uint16_t *w = (const uint16_t *)((const uint8_t *)file + e->at[i]); for (uint32_t j = 0; j < e->corners[i]; j++) if (w[j] >= e->spots[i]) return -1; }
-        for (int i = 0; i < 3; i++) if (e->fit[i] >= d.nmodel) return -1;
+        for (int i = 0; i < 6; i++) if (e->fit[i] >= d.nmodel) return -1;
         for (int i = 0; i < HM_MOVES; i++) if (!e->moves[i].many || e->moves[i].first + e->moves[i].many > e->pictures || !(e->moves[i].len > .01f)) return -1;
     }
     guns = q; return 0;
 }
-int demo_fits(int t) { if (!guns || guns[t].mesh[0] < 0) return t == 2 ? 6 : 7; int m = 0; for (int i = 0; i < 3; i++) if (guns[t].fit[i] >= 0) m |= 1 << i; return m; }
+float demo_magnifies(void) { static const float glass[3] = { 2, 4, 8 }; const int p = d.part[g.tool]; if (d.glass) return glass[d.stage % 3]; return p & 32 ? d.stage & 1 ? 10 : 4 : p & 16 ? 3.5f : tools[g.tool].automatic ? p & 2 ? 2 : 1.8f : 1.5f; }       /* as their weapons have it */
+int demo_fits(int t) { if (!guns || guns[t].mesh[0] < 0) return t == 2 ? 70 : 71; int m = 0; for (int i = 0; i < 6; i++) if (guns[t].fit[i] >= 0) m |= 1 << i; return m & 4 ? m | 64 : m; }
+/* how much what one holds before the eye sways: more to see, steadier after a moment, and when one lies */
+void demo_sway(float *a, float *b) { const float m = demo_magnifies(), k = (d.glass || d.part[g.tool] & 48 ? (d.glass ? 1 : clampf(d.zoom * 2 - 1, 0, 1)) : 0) * (d.prone ? .5f : g.low ? .75f : 1) * (1 + fmaxf(0, 1.5f - d.steady)) * (m > 5 ? .5f : 1); *a = .0052f * k * (sinf(g.t * .9f) + .4f * sinf(g.t * 2.3f + 1)); *b = .0062f * k * (sinf(g.t * 1.3f + 2) + .35f * sinf(g.t * 2.9f)); }
 const char *demo_text(int n) { return n > 0 && n < d.ntext ? d.chars + d.texts[2 * n + (d.german != 0)] : ""; }
 
 /* ---------------------------------------------------- what is in the way */
@@ -234,7 +237,7 @@ void demo_boom(float x, float y, float z, float r, float harm, int by) {
         DemoPlant *p = &d.plants[k]; const float dx = (float)p->x * (2560 / 65535.f) - x, dz = (float)p->z * (2560 / 65535.f) - z; if (p->gone || d.kinds[p->kind].flags & 1 || dx * dx + dz * dz > reach * reach || fabsf((float)p->y / 64 - y) > r) continue;
         p->gone = 1; for (int q = 0; q < 3; q++) bit(B_CHIP, x + dx, (float)p->y / 64 + rnd() * 2, z + dz, dx + (rnd() - .5f) * 3, 2 + rnd() * 3, dz + (rnd() - .5f) * 3, 1.5f, .12f, 0, 0xff405a28); } }
     noise(x, z, 160, -1); for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->state == A_OFF || m->state == A_DEAD) continue; const float dx = m->x - x, dy = m->y + .9f - y, dz = m->z - z, l = sqrtf(dx * dx + dy * dy + dz * dz); if (l < r) hurt_man(m, harm * (1 - l / r) * 1.3f, x, z, by); }
-    { const float dx = g.x - x, dy = g.y + .9f - y, dz = g.z - z, l = sqrtf(dx * dx + dy * dy + dz * dz); if (l < r) hurt_player(harm * (1 - l / r) * .45f, x - g.x, z - g.z); }
+    { const float dx = g.x - x, dy = g.y + .9f - y, dz = g.z - z, l = sqrtf(dx * dx + dy * dy + dz * dz); if (l < r * 1.8f) d.daze = fmaxf(d.daze, clampf(1.7f - l / r, .2f, 1)); if (l < r) hurt_player(harm * (1 - l / r) * .45f, x - g.x, z - g.z); }
     for (int t = 0; t < d.nthing; t++) { const int k = d.things[t].kind; if ((k != C_BREAK && k != C_BLAST && k != C_LOOSE && k != C_CAR && k != C_BOAT) || GONE(t)) continue; const Ball *b = &d.balls[t]; const float dx = b->x - x, dy = b->y - y, dz = b->z - z, l = sqrtf(dx * dx + dy * dy + dz * dz); if (l < r + b->r * .5f) { const float f = clampf(1.2f - l / r, .1f, 1), i = 1 / (l + .1f), v[3] = { dx * i, dy * i + .5f, dz * i }, p[3] = { x, y, z }; hit_thing(t, harm * f, p, v); } }
     deep--;
 }
@@ -294,23 +297,36 @@ static int sees(const Man *m, float x, float y, float z, float range) {
     const float o[3] = { m->x, ey, m->z }, v[3] = { dx / l, dy / l, dz / l }; if (demo_ray(o, v, l - .4f, NULL, NULL) < l - .45f) return 0;
     return 1;
 }
+static struct { float signal, shout, checked; } team[256]; static float grenade_wait, voice_wait; static int looks;
+/* what he calls out: only one at a time, and not again before some time is over */
+static void shout(const Man *m, int kind, float chance, float block) {
+    if (m->friend_) return; const int hard_ = kind == H_SAY_PAIN || kind == H_SAY_DEATH; const float x = m->x - g.x, z = m->z - g.z, far = kind == H_SAY_CHAT ? 26 : 75; if (x * x + z * z > far * far || d.film_eye || rnd() >= chance) return;
+    if (!hard_ && (voice_wait > 0 || team[m->group & 255].shout > 0)) return; hear(kind, 1.25f, m->x, m->y + 1.6f, m->z); if (!hard_) { voice_wait = .8f; team[m->group & 255].shout = block; }
+}
+enum { P_DECIDE, P_RUN, P_COVER, P_PEEK, P_HIDE, P_FLEE, P_SPRAY, P_SEEK, P_CLOSE };
+static void go(Man *m, int phase, float t) { m->phase = (uint8_t)phase; m->phase_t = t; m->npath = 0; }
 static void group_alarm(int group, int level) {          /* 1: something is wrong, 2: they fight */
     const int k = group & 255; if (alarmed[k] >= level) return; alarmed[k] = (uint8_t)level; StoryNode n; for (int i = 0; !story_node(i, &n); i++) if (n.kind == S_AI_AIGROUPALERTNESS && (int)story_number(i, I_GROUPID, -1) == group) { story_out(i, I_ALERTNESS, (float)level); story_out(i, level > 1 ? I_RED : I_ORANGE, 1); }
     if (level < 2) return;
     for (int t = 0; t < d.nthing; t++) if (d.things[t].kind == C_HELP && d.things[t].on && (int)value(t, 0, 0) == group) { d.things[t].on = 0; story_event(t, I_GROUPID, (float)group); story_event(t, I_CALLED, 1); }
 }
-static void fights(Man *m, int foe, float x, float z) { if (m->state == A_DEAD || m->state == A_OFF || m->state == A_RIDE || m->ignore) return; m->foe = (int16_t)foe; m->seenx = x; m->seenz = z; if (m->state != A_FIGHT) { if (m->friend_ && m->state == A_ORDER) return; m->state = A_FIGHT; m->t = 0; m->think = rnd() * .4f; m->cool = .35f + rnd() * .8f; m->cover = -1; m->npath = 0; m->order = -1; } if (!m->friend_) group_alarm(m->group, 2); }
+static void fights(Man *m, int foe, float x, float z) { if (m->state == A_DEAD || m->state == A_OFF || m->state == A_RIDE || m->ignore) return; m->foe = (int16_t)foe; m->seenx = x; m->seenz = z; if (m->state != A_FIGHT) { if (m->friend_ && m->state == A_ORDER) return; m->state = A_FIGHT; m->t = 0; m->think = rnd() * .4f; m->cool = .35f + rnd() * .8f; m->cover = -1; m->npath = 0; m->order = -1; m->lost = 0; m->react = 9; m->tries = 0; m->stance = 0; go(m, P_DECIDE, .1f + rnd() * .5f); } if (!m->friend_) group_alarm(m->group, 2); }
 static void warn_group(const Man *who, int foe, float x, float z) { for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m != who && m->group == who->group && m->friend_ == who->friend_ && m->state != A_FIGHT) { const float dx = m->x - who->x, dz = m->z - who->z; if (dx * dx + dz * dz < 60 * 60) fights(m, foe, x + (rnd() - .5f) * 8, z + (rnd() - .5f) * 8); } } }
 static void noise(float x, float z, float far, int foe) {
     for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->friend_ || (m->state != A_IDLE && m->state != A_SEARCH && m->state != A_SUSPECT && m->state != A_ORDER) || m->ignore) continue; const float dx = m->x - x, dz = m->z - z, l = dx * dx + dz * dz; if (l > far * far) continue;
-        if (foe >= 0 && l < far * far * .2f) { fights(m, foe, x, z); continue; } if (m->state == A_ORDER && m->hold) continue; m->state = A_SUSPECT; m->t = 0; m->seenx = x; m->seenz = z; m->npath = 0; m->aware = fmaxf(m->aware, .5f); group_alarm(m->group, 1); }
+        if (foe >= 0 && l < far * far * .2f) { fights(m, foe, x, z); continue; } if (m->state == A_ORDER && m->hold) continue; const int before = m->state == A_SUSPECT; m->threat = foe >= 0 || (before && m->threat); m->state = A_SUSPECT; m->t = 0; m->seenx = x; m->seenz = z; m->aware = fmaxf(m->aware, .5f); if (!before) { go(m, 0, .2f + rnd() * .8f); shout(m, m->threat ? H_SAY_THREAT : H_SAY_HEAR, .8f, 5); } group_alarm(m->group, 1); }
+}
+/* it whistles past him, or somebody beside him falls: into cover first of all */
+static void ducks(Man *m) { if (m->state != A_FIGHT || m->react < 3 || m->mounted || m->phase == P_FLEE) return; m->react = 0; shout(m, H_SAY_RAIN, .5f, 4); go(m, P_HIDE, 3); m->hold = 0; }
+static void one_down(const Man *w) {
+    int near = -1; float l = 25 * 25; for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m == w || m->friend_ != w->friend_ || m->group != w->group || m->state == A_DEAD || m->state == A_OFF) continue; const float x = m->x - w->x, z = m->z - w->z, e = x * x + z * z; if (e > 25 * 25) continue; if (e < l) { l = e; near = i; } if (m->state == A_FIGHT && e < 15 * 15) ducks(m); } if (near >= 0) shout(&men[near], H_SAY_DOWN, 1, 4);
 }
 static void hurt_man(Man *m, float by, float fx, float fz, int mine) {
     if (m->state == A_DEAD || m->state == A_OFF || m->friend_) return;
     m->hp -= by; m->flinch = .35f; g.events |= E_HIT; hear(H_HIT_FLESH, .8f, m->x, m->y + 1, m->z); if (m->state != A_FIGHT) { fights(m, mine ? 1000 : m->foe, mine ? g.x : fx, mine ? g.z : fz); warn_group(m, 1000, fx, fz); }
-    if (m->hp > 0) { if (m->state != A_RIDE && by > 20 && rnd() < .5f && !m->once) play_move(m, MV_FLINCH, 1); return; }
+    if (m->hp > 0) { shout(m, H_SAY_PAIN, .6f, 0); if (rnd() < .5f) ducks(m); if (m->state != A_RIDE && by > 20 && rnd() < .5f && !m->once) play_move(m, MV_FLINCH, 1); return; }
     const float a = wrap(atan2f(fx - m->x, -(fz - m->z)) - m->yaw); if (m->state == A_RIDE && m->car >= 0) { m->x += 1.6f; }
-    hear(H_FALL, .8f, m->x, m->y, m->z); m->state = A_DEAD; m->t = 0; m->car = -1; m->npath = 0; m->order = -1; play_move(m, fabsf(a) < 1.6f ? MV_BACK : MV_FRONT, 1); if (mine) { d.killed++; g.kills++; } story_event(m->thing, I_DEAD, 1);
+    hear(H_FALL, .8f, m->x, m->y, m->z); shout(m, H_SAY_DEATH, by > 900 ? .3f : .9f, 0); if (m->state != A_IDLE || !mine) m->found = 1; if (m->found) one_down(m); m->state = A_DEAD; m->t = 0; m->car = -1; m->npath = 0; m->order = -1; play_move(m, fabsf(a) < 1.6f ? MV_BACK : MV_FRONT, 1); if (mine) { d.killed++; g.kills++; } story_event(m->thing, I_DEAD, 1);
 }
 static void shot_trace(float x, float y, float z, const float *v, float len, uint32_t colour) { Bit *b = bit(B_TRACE, x + v[0] * 1.5f, y + v[1] * 1.5f, z + v[2] * 1.5f, v[0] * 260, v[1] * 260, v[2] * 260, clampf((len - 1.5f) / 260, .02f, .5f), .035f, 0, colour); (void)b; }
 static void mark(const float *p, const float *n, int thing) {
@@ -325,11 +341,20 @@ static void man_shoots(Man *m, float x, float y, float z, int at) {
         if (good && free_ >= l - .5f) { if (at == 1000) hurt_player((m->gun == 2 ? 9 : m->gun == 3 ? 8 : 10), m->x - g.x, m->z - g.z); else if (at >= 0 && at < d.nman) hurt_man(&men[at], 28, m->x, m->z, 0); } else if (free_ < 119) { const float q[3] = { o[0] + w[0] * free_, o[1] + w[1] * free_, o[2] + w[2] * free_ }; mark(q, n, t); if (k == 0) hit_thing(t, 12, q, w); }
     }
 }
-static int find_cover(const Man *m, float fx, float fz) {
-    int best = -1; float most = 1e9f; const float now = (m->x - fx) * (m->x - fx) + (m->z - fz) * (m->z - fz); for (int t = 0; t < d.nthing; t++) {
-        const Thing *q = &d.things[t]; if (q->kind != C_ANCHOR || value(t, 0, 0) != 1) continue; const float dx = q->m[3] - m->x, dz = q->m[11] - m->z, l = dx * dx + dz * dz; if (l > 28 * 28 || l > most) continue;
-        const float ex = q->m[3] - fx, ez = q->m[11] - fz, e = ex * ex + ez * ez; if (e < 8 * 8 || e > now + 400) continue; int used = 0; for (int i = 0; i < d.nman; i++) if (men[i].cover == t && &men[i] != m && men[i].state == A_FIGHT) used = 1; if (used) continue; most = l; best = t; }
-    return best;
+/* a place to hide from (fx, fz), behind what stands there: spots of the mission, trunks, rocks, crates, walls. way 0: the next one, 3: the next, but another one, 1: one that is nearer to the enemy, 2: anywhere round (fx, fz).
+   side: a way round is wanted. -> 1, 0: none, -1: ask again, others look already */
+static int find_cover(const Man *m, float fx, float fz, int way, float side, float far, float *ox, float *oz) {
+    if (looks >= 1) return -1; looks++; float most = 1e9f; int found = 0; const float mx = way == 2 ? fx : m->x, mz = way == 2 ? fz : m->z, tx = fx - m->x, tz = fz - m->z, now = sqrtf(tx * tx + tz * tz) + .01f, sa = sinf(side), ca = cosf(side), wx = (tx * ca - tz * sa) / now, wz = (tx * sa + tz * ca) / now;
+#define TRY(X, Z, R) do { const float x_ = (X), z_ = (Z), ex = x_ - fx, ez = z_ - fz, e = sqrtf(ex * ex + ez * ez) + .01f, k_ = way == 2 ? 0 : (R) + .55f, px = x_ + ex / e * k_, pz = z_ + ez / e * k_, dx = px - m->x, dz = pz - m->z, l = sqrtf(dx * dx + dz * dz), on = (dx * wx + dz * wz) / (l + .01f); \
+        float v = way == 2 ? rnd() * 100 : l + (way == 1 ? (1 - on) * 6 : 0); if (v >= most || (way < 2 && e < 9) || (way == 3 && (e < 6 || l < 3)) || (way == 1 && (l < 2.5f || on < .1f)) || !demo_can_walk(px, pz)) break; \
+        int used = 0; for (int i = 0; i < d.nman && !used; i++) if (&men[i] != m && men[i].state == A_FIGHT) { const float ux = men[i].cx - px, uz = men[i].cz - pz; used = ux * ux + uz * uz < 2.5f * 2.5f; } if (used) break; most = v; found = 1; *ox = px; *oz = pz; } while (0)
+    for (int t = 0; t < d.nthing; t++) {
+        const Thing *q = &d.things[t]; const float *b = q->kind == C_ANCHOR ? NULL : &d.balls[t].x, X = b ? b[0] : q->m[3], Z = b ? b[2] : q->m[11], dx = X - mx, dz = Z - mz; if (dx * dx + dz * dz > far * far) continue;
+        if (!b) { if (value(t, 0, 0) == 1) TRY(X, Z, -.55f); continue; } const float r = d.balls[t].r; if (!solid(t) || !(d.shown[t] & 1) || d.shown[t] & 4 || r < .7f || r > 3.5f || fabsf(b[1] - m->y - r * .5f) > 1.6f) continue; TRY(X, Z, r * .75f); }
+    const int i0 = (int)((mx - far) / 64), i1 = (int)((mx + far) / 64), j0 = (int)((mz - far) / 64), j1 = (int)((mz + far) / 64); for (int j = j0 < 0 ? 0 : j0; j <= j1 && j < 40; j++) for (int i = i0 < 0 ? 0 : i0; i <= i1 && i < 40; i++) for (uint32_t k = d.cells[j * 40 + i]; k < d.cells[j * 40 + i + 1]; k++) {
+        const DemoPlant *p = &d.plants[k]; const PlantKind *q = &d.kinds[p->kind]; if (p->gone || (q->trunk <= .1f && !(way == 2 && q->high > 1.4f))) continue; const float s = (float)p->size * (1 / 32.f), X = (float)p->x * (2560 / 65535.f), Z = (float)p->z * (2560 / 65535.f), dx = X - mx, dz = Z - mz; if (dx * dx + dz * dz > far * far || (q->flags & 1 && q->high * s < .8f)) continue; TRY(X, Z, q->trunk * s); }
+#undef TRY
+    return found;
 }
 static void later(int node, float t) { for (int i = 0; i < 64; i++) if (soon[i].t <= 0) { soon[i].node = (int16_t)node; soon[i].t = t; return; } }
 static void done(Man *m) { if (m->order >= 0) { const int o = m->order; m->order = -1; story_out(o, I_SUCCEED, 1); story_out(o, I_DONE, 1); } }
@@ -344,6 +369,61 @@ static int steer(Man *m, float x, float z, float speed, float dt) {       /* 1: 
     return 0;
 }
 static void look_at(Man *m, float x, float z, float dt) { m->yaw = wrap(m->yaw + clampf(wrap(atan2f(x - m->x, -(z - m->z)) - m->yaw), -5 * dt, 5 * dt)); }
+/* What the soldiers do is what their scripts say (scripts/ai: Cover2, Camper, Sneaker, Leader and their goal pipes), with the same times and distances */
+static void home_again(Man *m) { shout(m, H_SAY_RELAX, .7f, 6); m->state = A_SUSPECT; m->threat = 0; m->t = 0; m->stance = 0; go(m, 4, 40); }
+static void suspects(Man *m, float dt) {                 /* Cover2Interested, Cover2Threatened: he goes and looks */
+    const float x = m->seenx - m->x, z = m->seenz - m->z, l = sqrtf(x * x + z * z); m->phase_t -= dt; switch (m->phase) {
+    case 0: look_at(m, m->seenx, m->seenz, dt); m->hold = 0; if (m->phase_t <= 0) go(m, l > 20 && m->threat ? 1 : 2, 10); break;
+    case 1: if (l < 20 || m->phase_t <= 0) go(m, 2, 12); else steer(m, m->seenx, m->seenz, 4.4f, dt); break;                      /* run, but not all the way */
+    case 2: if (l < (m->threat ? 5 : 3) || m->phase_t <= 0 || steer(m, m->seenx, m->seenz, 1.7f, dt)) { m->tries = 3; go(m, 3, 0); } break;      /* the rest quietly */
+    case 3: if (m->phase_t <= 0) { if (!m->tries--) { if (m->threat) { m->state = A_SEARCH; m->t = 0; m->tries = 0; go(m, 0, 0); } else home_again(m); break; } m->phase_t = 1 + rnd() * 2; m->want = 0; const float a = m->yaw + (rnd() - .5f) * 4.2f; m->lookx = m->x + sinf(a) * 9; m->lookz = m->z - cosf(a) * 9; } look_at(m, m->lookx, m->lookz, dt * .5f); break;
+    default: if (steer(m, m->homex, m->homez, 1.6f, dt) || m->phase_t <= 0) { m->state = A_IDLE; m->aware = 0; m->threat = 0; m->lookx = m->x + sinf(m->homeyaw) * 9; m->lookz = m->z - cosf(m->homeyaw) * 9; m->looktime = 1.5f; if (alarmed[m->group & 255] == 1) alarmed[m->group & 255] = 0; }
+    }
+}
+static void seeks(Man *m, float dt) {                    /* Cover2Search: from one hiding place to the next round where he was last, looks about at each */
+    m->phase_t -= dt; switch (m->phase) {
+    case 0: { if (m->t == dt || m->tries == 0) shout(m, H_SAY_SEARCH, .6f, 7); const int k = find_cover(m, m->seenx, m->seenz, 2, 0, 25, &m->tx, &m->tz); if (k < 0) break; if (!k) { m->tx = m->seenx + (rnd() - .5f) * 24; m->tz = m->seenz + (rnd() - .5f) * 24; if (!demo_can_walk(m->tx, m->tz)) break; } m->tries++; m->stance = 0; go(m, 1, 14); break; }
+    case 1: if (steer(m, m->tx, m->tz, 1.8f, dt) || m->phase_t <= 0) { go(m, 2, 1 + rnd() * 2); m->hold = 2; } break;
+    default: if (m->phase_t <= 0) { if (m->hold) { m->hold--; m->phase_t = 1 + rnd() * 1.5f; const float a = m->yaw + (rnd() - .5f) * 4.2f; m->lookx = m->x + sinf(a) * 9; m->lookz = m->z - cosf(a) * 9; } else if (m->t > 38) home_again(m); else go(m, 0, 0); } else look_at(m, m->lookx, m->lookz, dt * .5f);
+    }
+}
+static int others(const Man *m) { int n = 0; for (int i = 0; i < d.nman; i++) n += &men[i] != m && men[i].group == m->group && men[i].state == A_FIGHT && men[i].friend_ == m->friend_; return n; }
+static void decides(Man *m, float fx, float fz, float l) {        /* COVER_NORMALATTACK */
+    const int k_ = m->group & 255, camper = m->role == 1 || m->friend_; m->stance = 0; m->hold = 0; m->cx = m->cz = -99;
+    if (m->foe == 1000 && m->lost > 5) {                 /* they have lost him: the nearest goes straight there, the others come after */
+        int nearest_ = 1; for (int i = 0; i < d.nman; i++) if (men[i].group == m->group && &men[i] != m && men[i].state == A_FIGHT) { const float x = men[i].x - fx, z = men[i].z - fz; if (x * x + z * z < l * l) nearest_ = 0; }
+        if (++m->quiet > 2 || l < 4 || m->lost > 25) { m->quiet = 0; m->state = A_SEARCH; m->t = 0; m->tries = 0; m->aware = .6f; go(m, 0, 0); return; } shout(m, nearest_ ? H_SAY_TAUNT : H_SAY_LOST, .5f, 5);
+        const float stop = nearest_ ? 2 : l > 30 ? 29 : l - 15; m->tx = fx; m->tz = fz; if (stop > 2) { m->tx = m->x + (fx - m->x) * (1 - stop / l); m->tz = m->z + (fz - m->z) * (1 - stop / l); } go(m, P_SEEK, nearest_ ? 15 : 9); return; }
+    if (l > 10 && l < 45 && m->nades && m->foe == 1000 && grenade_wait <= 0 && !d.cloaked && rnd() < .30f + .1f * (float)hard && !m->once) for (int i = 0; i < NNADE; i++) if (!nades[i].live) {        /* one in nine seconds, whoever it is */
+            m->nades--; grenade_wait = 9; shout(m, H_SAY_GRENADE, 1, 3); const float t = .9f + l * .022f; nades[i] = (Nade){ m->x, m->y + 1.7f, m->z, (fx - m->x) / t, 4.9f * t - 1, (fz - m->z) / t, 3.2f, 1, 0, 0 }; play_move(m, MV_THROW, 1); g.events |= E_NOTE; hear(H_THROW, .8f, m->x, m->y, m->z); go(m, P_PEEK, 1.6f); return; }
+    if (!m->friend_ && team[k_].signal <= 0 && (m->role == 3 || rnd() < .25f) && !m->once && l > 15 && others(m) >= 2) { team[k_].signal = 9 + rnd() * 5; shout(m, H_SAY_MOVE, 1, 3); play_move(m, MV_SIGNAL, 1); int n = 0; for (int i = 0; i < d.nman; i++) if (men[i].group == m->group && &men[i] != m && men[i].state == A_FIGHT) men[i].side = (uint8_t)(1 + (n++ & 1)); go(m, P_PEEK, 1.4f); return; }      /* he sends them round both sides */
+    const float ax = m->x - g.x, az = m->z - g.z; if (m->foe == 1000 && l < 20 && ax * sinf(g.yaw) - az * cosf(g.yaw) < l * .86f) shout(m, H_SAY_TAUNT, .33f, 5); else shout(m, H_SAY_COMBAT, .33f, 5);
+    if (m->tries && m->tries < (camper ? 6 : 3)) { m->tries++; go(m, P_COVER, .3f + rnd() * .5f); return; } m->tries = 0;      /* still good where he is */
+    const float side = m->side ? (m->side == 1 ? .95f : -.95f) : m->role == 2 ? (m->thing & 1 ? .7f : -.7f) : 0; const int way = camper ? 0 : l < 14 ? 3 : 1, k = find_cover(m, fx, fz, way, side, m->role == 2 ? 22 : 17, &m->tx, &m->tz); if (k < 0) { go(m, P_DECIDE, .03f); return; } m->side = 0;
+    if (k) { m->cx = m->tx; m->cz = m->tz; m->tries = 1; m->hold = 1; go(m, P_RUN, 8); if (way == 1 && others(m) > 1) shout(m, H_SAY_COVER, .2f, 6); return; }
+    const float a = atan2f(fx - m->x, -(fz - m->z)) + (l > 20 ? side + (rnd() - .5f) * .7f : rnd() < .5f ? 1.5f : -1.5f), s = l > 20 ? fminf(18, l - 14) : 5; m->tx = m->x + sinf(a) * s; m->tz = m->z - cosf(a) * s; if (camper || !demo_can_walk(m->tx, m->tz)) { m->stance = rnd() < .6f; go(m, P_PEEK, 1.2f + rnd()); return; } m->hold = 1; go(m, P_RUN, 6);
+}
+static void fight(Man *m, int me, float dt) {
+    float fx = m->seenx, fy, fz = m->seenz; if (m->foe == 1000) fy = g.y + g.eye * .6f; else if (m->foe >= 0 && m->foe < d.nman && men[m->foe].state != A_DEAD && men[m->foe].state != A_OFF) { fx = m->seenx = men[m->foe].x; fz = m->seenz = men[m->foe].z; fy = men[m->foe].y + 1.1f; m->sees = 1; } else { m->foe = m->friend_ ? -1 : 1000; fy = g.y + 1; }
+    if (m->sees) { if (m->foe == 1000) { fx = g.x; fz = g.z; } if (m->lost > 5) shout(m, H_SAY_COMBAT, .6f, 4); m->lost = 0; m->t = 0; m->quiet = 0; } else m->lost += dt; m->react += dt; m->phase_t -= dt;
+    const float dx = fx - m->x, dz = fz - m->z, l = sqrtf(dx * dx + dz * dz); int shoots = 0; m->hold = 0;
+    if (!m->friend_ && !m->mounted && m->phase != P_FLEE) for (int i = 0; i < NNADE; i++) if (nades[i].live && nades[i].mine && !nades[i].flat && nades[i].t < 2.6f) { const float x = m->x - nades[i].x, z = m->z - nades[i].z, e = sqrtf(x * x + z * z) + .01f; if (e < 8) { shout(m, H_SAY_INCOMING, 1, 3); m->tx = m->x + x / e * 11; m->tz = m->z + z / e * 11; m->tries = 0; m->stance = 0; go(m, P_FLEE, 2.4f); break; } }
+    if (m->mounted) { look_at(m, fx, fz, dt); shoots = 1; if (m->lost > 16) { m->state = A_IDLE; m->aware = .4f; return; } }
+    else switch (m->phase) {
+    case P_DECIDE: if (m->phase_t <= 0) decides(m, fx, fz, l); shoots = 1; break;
+    case P_RUN: m->hold = 1; shoots = 1; if (steer(m, m->tx, m->tz, m->role == 2 ? 5.6f : 5, dt) || m->phase_t <= 0) { if (m->tries) go(m, P_COVER, .3f + rnd() * .4f); else { m->stance = rnd() < .5f; go(m, P_PEEK, 1.2f + rnd() * .8f); } } break;
+    case P_COVER: m->stance = 1; if (m->phase_t <= 0) { m->stance = 0; go(m, P_PEEK, 1.2f + rnd() * 1.2f); } break;
+    case P_PEEK: shoots = m->lost < 5; if (!m->sees && m->tries && m->lost < 5) { const float a = atan2f(dx, -dz) + (me & 1 ? 1.2f : -1.2f); m->hold = 1; if (demo_can_walk(m->x + sinf(a) * 2, m->z - cosf(a) * 2)) { m->x += sinf(a) * 1.3f * dt; m->z -= cosf(a) * 1.3f * dt; m->vx = sinf(a) * 1.3f; m->vz = -cosf(a) * 1.3f; } } if (m->phase_t <= 0) go(m, P_DECIDE, 0); break;      /* a step out of the cover until he sees him */
+    case P_HIDE: { if (!m->tries) { float x, z; const int k = find_cover(m, fx, fz, 0, 0, 15, &x, &z); if (k < 0) break; m->tries = 1; m->tx = k ? x : m->x; m->tz = k ? z : m->z; m->cx = m->tx; m->cz = m->tz; m->npath = 0; } m->hold = 1; const float x = m->tx - m->x, z = m->tz - m->z; if (x * x + z * z < 2.2f * 2.2f || steer(m, m->tx, m->tz, 5.5f, dt)) { m->hold = 0; m->stance = 1; if (m->phase_t > .7f) m->phase_t = .4f + rnd() * .9f; } else m->stance = 0; if (m->phase_t <= 0) go(m, P_DECIDE, 0); break; }
+    case P_FLEE: m->hold = 1; if (steer(m, m->tx, m->tz, 6, dt) || m->phase_t <= 0) go(m, P_DECIDE, .3f); break;
+    case P_SPRAY: shoots = 2; m->stance = me & 1; if (m->phase_t <= 0) go(m, P_HIDE, 3); break;      /* he was there a moment ago */
+    case P_SEEK: shoots = 1; if (steer(m, m->tx, m->tz, l > 10 ? 5 : 1.9f, dt) || m->phase_t <= 0 || (m->sees && m->phase_t < 13)) go(m, P_DECIDE, .2f); break;
+    }
+    if (m->foe == 1000 && d.cloaked && !m->sees && m->lost > .3f && m->lost < .3f + dt * 2 && l < 30 && !m->mounted) { shout(m, H_SAY_BLIND, 1, 4); go(m, P_SPRAY, 1 + rnd() * 2); }
+    if ((!m->hold && m->phase != P_SEEK) || m->want < 2) look_at(m, fx, fz, dt);
+    if ((m->cool -= dt) > 0) return; m->cool = .15f; const float off = fabsf(wrap(atan2f(dx, -dz) - m->yaw)); if (!shoots || m->once || l > 85 || (off > .4f && !m->hold) || (!m->sees && shoots < 2 && !(m->lost < 1.6f && m->burst)) || (m->hold && m->want > 3 && off > 1.9f)) return;
+    if (shoots == 2) { const float a = (rnd() - .5f) * l * .35f; man_shoots(m, fx + a, fy, fz + (rnd() - .5f) * l * .35f, -1); } else man_shoots(m, fx, fy, fz, m->foe); m->burst++; const int n = m->gun == 3 || m->gun == 2 ? 1 : 3 + (int)(rnd() * 3); if (m->burst >= n) { m->burst = 0; m->wounded = 0; m->cool = (m->gun == 2 ? 1.2f : m->gun == 3 ? .55f : .55f + l * .008f) + rnd() * (1.1f - .3f * (float)hard); if (++m->threat > (m->gun == 1 ? 7 : 6)) { m->threat = 0; shout(m, H_SAY_RELOAD, .7f, 4); if (!m->hold) play_move(m, MV_RELOAD, 1); m->cool = 2.6f; if (m->tries) go(m, P_COVER, 2.4f); } } else m->cool = m->gun == 3 ? .3f : .1f;
+}
 static void ride(int car, int who);
 static void man_frame(Man *m, float dt) {
     if (m->state == A_OFF) return;
@@ -358,32 +438,24 @@ static void man_frame(Man *m, float dt) {
         const float range = m->sight * (m->state == A_FIGHT ? 1.35f : 1) * (d.clock > 6.5f && d.clock < 19 ? 1 : .7f) * m->sense; if (far < range && (off < .75f || (off < 2.1f && far < range * .45f) || far < 2.5f) && g.state == G_PLAY && !d.film_eye) {
             const float hide = d.cloaked ? (far < 4 ? .5f : .04f) : 1, low = d.car >= 0 ? 1.4f : d.prone ? .35f : g.low ? .6f : 1; if (hide > .1f || far < 4) if (sees(m, g.x, g.y + g.eye * .85f, g.z, range + 5)) { const float v = sqrtf(g.vx * g.vx + g.vz * g.vz); see = hide * low * (off < .75f ? 1 : .5f) * (.6f + v * .08f) * (1.25f - far / range); m->sees = see > .05f; } }
         if (see > 0) { m->aware = fminf(1.2f, m->aware + see * long_ * (2.2f + (float)hard * .8f)); if (m->sees) { m->seenx = g.x; m->seenz = g.z; } } else m->aware = fmaxf(0, m->aware - long_ * .12f);
-        if (m->aware > 1 && m->sees) { if (m->state != A_FIGHT) { g.events |= E_ALERT; fights(m, 1000, g.x, g.z); warn_group(m, 1000, g.x, g.z); } m->foe = 1000; } else if (m->aware > .45f && m->sees && m->state == A_IDLE) { m->state = A_SUSPECT; m->t = 0; m->npath = 0; group_alarm(m->group, 1); }
+        if (m->aware > 1 && m->sees) { if (m->state != A_FIGHT) { g.events |= E_ALERT; shout(m, H_SAY_CONTACT, 1, 4); fights(m, 1000, g.x, g.z); warn_group(m, 1000, g.x, g.z); } m->foe = 1000; } else if (m->aware > .45f && m->sees && m->state == A_IDLE) { m->state = A_SUSPECT; m->t = 0; m->threat = 0; go(m, 0, .4f + rnd() * .6f); shout(m, H_SAY_SEE, .9f, 5); group_alarm(m->group, 1); }
+        if (m->state != A_FIGHT) { const int i = (int)(rnd() * (float)d.nman); Man *w = &men[i < d.nman ? i : 0]; if (w->state == A_DEAD && !w->found && !w->friend_) { const float x = w->x - m->x, z = w->z - m->z; if (x * x + z * z < 22 * 22 && fabsf(wrap(atan2f(x, -z) - m->yaw)) < 1.2f && sees(m, w->x, w->y + .4f, w->z, 24)) { w->found = 1; shout(m, H_SAY_BODY, 1, 5); m->state = A_SUSPECT; m->threat = 1; m->t = 0; m->seenx = w->x; m->seenz = w->z; m->aware = .7f; go(m, 0, .5f); group_alarm(m->group, 1); } } }        /* somebody lies there */
         if (m->aware > d.alarm) d.alarm = m->aware;
         if (!m->sees && m->state != A_FIGHT) for (int i = 0; i < d.nman; i++) if (men[i].friend_ && men[i].state != A_OFF && men[i].state != A_ORDER) { const float x = men[i].x - m->x, z = men[i].z - m->z; if (x * x + z * z < 35 * 35 && men[i].state == A_FIGHT && sees(m, men[i].x, men[i].y + 1.3f, men[i].z, 40)) { fights(m, i, men[i].x, men[i].z); break; } }
     } else if (m->friend_ && (m->step -= dt) <= 0) {     /* friends shoot at who fights */
         m->step = .5f; if (m->state != A_ORDER && m->state != A_RIDE) { int best = -1; float near = 45; for (int i = 0; i < d.nman; i++) if (!men[i].friend_ && men[i].state == A_FIGHT) { const float x = men[i].x - m->x, z = men[i].z - m->z, l = sqrtf(x * x + z * z); if (l < near && sees(m, men[i].x, men[i].y + 1.2f, men[i].z, 50)) { near = l; best = i; } } m->sees = best >= 0; if (best >= 0) { if (m->state != A_FIGHT) { m->state = A_FIGHT; m->t = 0; } m->foe = (int16_t)best; m->seenx = men[best].x; m->seenz = men[best].z; } else if (m->state == A_FIGHT) m->state = m->leader ? A_FOLLOW : A_IDLE; }
     }
     switch (m->state) {
-    case A_IDLE: if (m->looktime > 0) { m->looktime -= dt; look_at(m, m->lookx, m->lookz, dt); } break;
+    case A_IDLE: if (!m->friend_ && far < 25 && (m->peace -= dt) < 0) { m->peace = 14 + rnd() * 24; for (int i = 0; i < d.nman; i++) if (i != me && men[i].state == A_IDLE && !men[i].friend_ && (men[i].x - m->x) * (men[i].x - m->x) + (men[i].z - m->z) * (men[i].z - m->z) < 64) { shout(m, H_SAY_CHAT, .8f, 9); break; } } if (m->looktime > 0) { m->looktime -= dt; look_at(m, m->lookx, m->lookz, dt); } break;
     case A_ORDER: {
         const int kind = m->orderport; if (kind == 2) { if (m->t > m->speed) { m->state = A_IDLE; done(m); } else if (m->looktime > 0) look_at(m, m->lookx, m->lookz, dt); break; }      /* wait */
         if (kind == 3) { look_at(m, m->lookx, m->lookz, dt); if ((m->cool -= dt) <= 0 && m->t > .4f) { man_shoots(m, m->lookx, m->vy, m->lookz, -1); m->cool = m->burst++ % 5 == 4 ? .8f : .11f; } if (m->t > m->speed) { m->vy = 0; m->state = A_IDLE; done(m); } break; }
         if (kind == 4 && m->way >= 0) { const Area *a = &areas[m->way]; const float *p = points + 2 * (a->first + (uint32_t)m->wayat); if (steer(m, p[0], p[1], m->speed, dt)) { if (++m->wayat >= a->many) { m->way = -1; m->state = A_IDLE; done(m); } } break; }
         if (steer(m, m->tx, m->tz, m->speed, dt)) { m->state = m->friend_ && m->leader ? A_FOLLOW : A_IDLE; done(m); } break; }
-    case A_SUSPECT: if (m->t < 1.2f) { look_at(m, m->seenx, m->seenz, dt); m->hold = 0; } else if (steer(m, m->seenx, m->seenz, 1.4f, dt) || m->t > 25) { m->state = A_SEARCH; m->t = 0; } break;
-    case A_SEARCH: if ((m->think -= dt) <= 0) { m->think = 3 + rnd() * 3; m->tx = m->seenx + (rnd() - .5f) * 22; m->tz = m->seenz + (rnd() - .5f) * 22; if (!demo_can_walk(m->tx, m->tz)) { m->tx = m->x; m->tz = m->z; } m->npath = 0; } steer(m, m->tx, m->tz, 1.5f, dt); if (m->t > 30) { m->state = A_IDLE; m->aware = 0; } break;
+    case A_SUSPECT: suspects(m, dt); break;
+    case A_SEARCH: seeks(m, dt); break;
     case A_FOLLOW: { float x = g.x, z = g.z; if (m->leader > 0 && m->leader <= d.nman) { x = men[m->leader - 1].x; z = men[m->leader - 1].z; } const float l = (x - m->x) * (x - m->x) + (z - m->z) * (z - m->z); if (l > 60 * 60 && !d.film_eye) { const float a = g.yaw + PI, tx = x + sinf(a) * 14, tz = z - cosf(a) * 14; if (demo_can_walk(tx, tz)) { m->x = tx; m->z = tz; m->y = ground(tx, tz); m->npath = 0; } } else if (l > 8 * 8 || (m->hold && l > 4 * 4)) { m->hold = 1; steer(m, x, z, l > 18 * 18 ? 6 : l > 11 * 11 ? 4.2f : 1.9f, dt); } else { m->hold = 0; look_at(m, m->x + (m->x - x), m->z + (m->z - z), dt * .2f); } break; }
-    case A_FIGHT: {
-        float fx = m->seenx, fy, fz = m->seenz; if (m->foe == 1000) fy = g.y + g.eye * .6f; else if (m->foe >= 0 && m->foe < d.nman && men[m->foe].state != A_DEAD && men[m->foe].state != A_OFF) { fx = m->seenx = men[m->foe].x; fz = m->seenz = men[m->foe].z; fy = men[m->foe].y + 1.1f; m->sees = 1; } else { m->foe = m->friend_ ? -1 : 1000; fy = g.y + 1; }
-        if (m->foe == 1000 && m->sees) { fx = g.x; fz = g.z; m->t = 0; } const float dx = fx - m->x, dz = fz - m->z, l = sqrtf(dx * dx + dz * dz); if (m->foe == 1000 && !m->sees && m->t > 16) { m->state = A_SEARCH; m->t = 0; m->think = 0; m->aware = .6f; m->cover = -1; break; }
-        if (m->mounted) { look_at(m, fx, fz, dt); }
-        else if ((m->think -= dt) <= 0) { m->think = 2.5f + rnd() * 3; m->hold = 0; if (m->cover >= 0 && rnd() < .55f) { m->stance = (uint8_t)(rnd() < .5f); } else { m->cover = (int16_t)find_cover(m, fx, fz); if (m->cover >= 0 && !m->quiet) { m->tx = d.things[m->cover].m[3]; m->tz = d.things[m->cover].m[11]; m->hold = 1; m->stance = 0; } else if (l > 28 || !m->sees) { const float a = atan2f(dx, -dz) + (rnd() - .5f) * 1.6f; m->tx = m->x + sinf(a) * 11; m->tz = m->z - cosf(a) * 11; m->hold = demo_can_walk(m->tx, m->tz); m->stance = 0; } else { const float a = atan2f(dx, -dz) + (rnd() < .5f ? 1.5f : -1.5f); m->tx = m->x + sinf(a) * 5; m->tz = m->z - cosf(a) * 5; m->hold = rnd() < .5f && demo_can_walk(m->tx, m->tz); m->stance = (uint8_t)(!m->hold && rnd() < .5f); } m->npath = 0; }
-            if (m->nades && m->foe == 1000 && l > 12 && l < 34 && rnd() < .16f + .06f * (float)hard && !m->once) { for (int i = 0; i < NNADE; i++) if (!nades[i].live) { m->nades--; const float t = .9f + l * .022f; nades[i] = (Nade){ m->x, m->y + 1.7f, m->z, dx / t, 4.9f * t - 1, dz / t, 3.2f, 1, 0 }; play_move(m, MV_THROW, 1); g.events |= E_NOTE; hear(H_THROW, .8f, m->x, m->y, m->z); break; } } }
-        if (m->hold && steer(m, m->tx, m->tz, 5, dt)) { m->hold = 0; m->stance = (uint8_t)(m->cover >= 0 || rnd() < .4f); }
-        if (!m->hold || m->want < 2) look_at(m, fx, fz, dt);
-        if ((m->cool -= dt) <= 0) { const float off = fabsf(wrap(atan2f(dx, -dz) - m->yaw)); if (m->sees && l < 75 && (off < .35f || m->hold) && !m->once) { man_shoots(m, fx, fy, fz, m->foe); m->burst++; const int n = m->gun == 3 || m->gun == 2 ? 1 : 3 + (int)(rnd() * 3); if (m->burst >= n) { m->burst = 0; m->quiet++; m->cool = (m->gun == 2 ? 1.3f : m->gun == 3 ? .7f : 1.1f) + rnd() * (1.5f - .4f * (float)hard); if (m->quiet > 5) { m->quiet = 0; if (!m->hold) play_move(m, MV_RELOAD, 1); m->cool = 2.8f; } } else m->cool = m->gun == 3 ? .3f : .1f; } else m->cool = .2f; }
-        break; }
+    case A_FIGHT: fight(m, me, dt); break;
     default: break;
     }
     /* on the ground */
@@ -423,7 +495,7 @@ static float reach_used(void) {                          /* what is there to be 
 }
 static void note(int text, float time) { const char *t = strstr(demo_text(text), "[ "); if (t && t[2] >= 'a' && t[2] <= 'z') return; d.note = text; d.note_t = time; }        /* a key that has no button here: nothing to teach */
 static void take(int t) {
-    const int k = (int)value(t, 0, 0); g.events |= E_PICK; own(H_PICK, .8f); d.shown[t] &= (uint8_t)~1; if (k < 4) { if (d.have[k]) d.spare[k] += (int)tools[k].clip; else { d.have[k] = 1; d.spare[k] += 2 * (int)tools[k].clip; g.clip[k] = (int)tools[k].clip; g.tool = k; } } else if (k == 9) d.nades += 2; else for (int i = 0; i < 4; i++) if (d.have[i]) d.spare[i] += (int)tools[i].clip * 2;
+    const int k = (int)value(t, 0, 0); g.events |= E_PICK; own(H_PICK, .8f); d.shown[t] &= (uint8_t)~1; if (k < 4) { if (d.have[k]) d.spare[k] += (int)tools[k].clip; else { d.have[k] = 1; d.spare[k] += 2 * (int)tools[k].clip; g.clip[k] = (int)tools[k].clip; g.tool = k; } } else if (k == 9) d.nades += 2; else for (int i = 0; i < 4; i++) if (d.have[i]) d.spare[i] += (int)tools[i].clip * 2; if (k < 2 || k > 9) d.shells = d.shells < 8 ? d.shells + 2 : 10;
 }
 static void use(void) {
     const int t = d.use; if (t < 0) return; Thing *q = &d.things[t];
@@ -456,26 +528,43 @@ static void walk(const DemoPad *q, float dt) {
     const float went = sqrtf((g.x - ox) * (g.x - ox) + (g.z - oz) * (g.z - oz)), was = g.bob; if (g.ground) g.bob += went * 1.5f; if (!d.swim && !d.prone && (int)(was / PI) != (int)(g.bob / PI)) { g.events |= E_STEP; int on; demo_floor(g.x, g.y, g.z, .4f, &on); own(H_STEP_SAND + feels(g.x, g.y, g.z, on), g.low ? .35f : run ? 1 : .65f); if (run) noise(g.x, g.z, fast ? 14 : 10, -1); }
     g.eye += ((d.prone ? .42f : g.low ? 1.02f : 1.68f) - g.eye) * fminf(1, dt * 8);
 }
+/* who is looked at for a moment through a glass stays on the radar */
+static void spots(const float *e, const float *f, float dt) {
+    if (!d.glass && !(d.zoom > .8f && d.part[g.tool] & 48)) return; static int turn; for (int n = 0; n < 6 && n < d.nman; n++) { turn = (turn + 1) % d.nman; Man *m = &men[turn]; if (m->tag || m->state == A_OFF || m->state == A_DEAD || m->friend_) continue; const float x = m->x - e[0], y = m->y + 1.1f - e[1], z = m->z - e[2], l = sqrtf(x * x + y * y + z * z) + .01f; if (l > 400 || (x * f[0] + y * f[1] + z * f[2]) / l < cosf(.16f / demo_magnifies())) { m->seen_by = 0; continue; }
+        const float v[3] = { x / l, y / l, z / l }; if (demo_ray(e, v, l - .6f, NULL, NULL) < l - .7f) continue; m->seen_by += dt * (float)d.nman / 6; if (m->seen_by > .45f) { m->tag = 1; own(H_TAGGED, .8f); } }
+}
 static void bang(const DemoPad *q, float dt) {
-    const Pad *p = &q->p; const Tool *t = &tools[g.tool]; int *clip = &g.clip[g.tool], *spare = &d.spare[g.tool]; g.cool = fmaxf(-dt, g.cool - dt); g.kick *= fmaxf(0, 1 - dt * 10); d.spread = fmaxf(0, d.spread - dt * 2.4f); if (d.rounds > 0 && (g.load > 0 || g.clip[g.tool] <= 0)) d.rounds = 0; const int fire = (p->fire && ((t->automatic && !d.mode[g.tool]) || !g.held)) || d.rounds > 0; if (!p->fire) { if (g.held && d.tail > 2.5f && g.load <= 0) own(H_TAIL, .7f); d.tail = 0; g.held = 0; }
-    const int fits = demo_fits(g.tool), low = d.part[g.tool] & 1 & fits, single = d.mode[g.tool], burst_ = g.tool == 3 && single; d.hand_t += dt / (guns && guns[g.tool].mesh[0] >= 0 && d.hand != HM_LOAD ? guns[g.tool].moves[d.hand].len : t->reload); if (d.hand_t >= 1) { d.hand = HM_IDLE; d.hand_t = 0; }
-    if (q->fit && g.load <= 0 && fits & q->fit) { d.part[g.tool] ^= q->fit; own(q->fit == 4 ? H_CLICK : H_ATTACH, .8f); d.hand = HM_MODE; d.hand_t = 0; g.cool = .5f; g.held = 1; if (d.part[g.tool] & q->fit) story_kind(S_WEAPON_ACCESSORYCHANGED, -1, I_ACCESSORYADDED, 1); }
-    if (q->mode && g.load <= 0) { d.mode[g.tool] ^= 1; own(H_MODE, .9f); d.hand = HM_MODE; d.hand_t = 0; g.cool = .3f; g.held = 1; }
+    const Pad *p = &q->p; const Tool *t = &tools[g.tool]; int *clip = &g.clip[g.tool], *spare = &d.spare[g.tool]; g.cool = fmaxf(-dt, g.cool - dt); g.kick *= fmaxf(0, 1 - dt * 10); d.spread = fmaxf(0, d.spread - dt * 2.4f); if (d.rounds > 0 && (g.load > 0 || g.clip[g.tool] <= 0)) d.rounds = 0; if (d.mode[g.tool] > 1 && !(d.part[g.tool] & 8)) d.mode[g.tool] = 0; const int tube = d.mode[g.tool] == 2, fire = (p->fire && ((t->automatic && !d.mode[g.tool]) || !g.held)) || d.rounds > 0; if (!p->fire) { if (g.held && d.tail > 2.5f && g.load <= 0) own(H_TAIL, .7f); d.tail = 0; g.held = 0; }
+    const int fits = demo_fits(g.tool), low = d.part[g.tool] & 1 & fits, single = d.mode[g.tool], burst_ = g.tool == 3 && single; d.hand_t += dt / fmaxf(guns && guns[g.tool].mesh[0] >= 0 && d.hand != HM_LOAD ? guns[g.tool].moves[d.hand].len : t->reload, .05f); if (d.hand_t >= 1) { d.hand = HM_IDLE; d.hand_t = 0; }
+    if (q->fit && g.load <= 0 && fits & q->fit) {        /* 2, 4: the next of those that go to the same place */
+        int *o = &d.part[g.tool]; const int was = *o; static const int tops[4] = { 0, 2, 16, 32 }, sides[3] = { 0, 4, 64 }; const int top = q->fit == 2, all = top ? 50 : 68, n = top ? 4 : 3; const int *w = top ? tops : sides;
+        if (top || q->fit == 4) { int k = 0; while (k < n && w[k] != (*o & all)) k++; do k = (k + 1) % n; while (w[k] && !(fits & w[k])); *o = (*o & ~all) | w[k]; d.stage = 0; } else *o ^= q->fit;
+        own(q->fit == 4 ? H_CLICK : H_ATTACH, .8f); d.hand = HM_MODE; d.hand_t = 0; g.cool = .5f; g.held = 1; if (*o & ~was) story_kind(S_WEAPON_ACCESSORYCHANGED, -1, I_ACCESSORYADDED, 1); }
+    if (q->mode && g.load <= 0) { d.mode[g.tool] = (d.mode[g.tool] + 1) % (d.part[g.tool] & 8 ? 3 : 2); own(H_MODE, .9f); d.hand = HM_MODE; d.hand_t = 0; g.cool = .3f; g.held = 1; }
     if (q->night) { d.night ^= 1; own(d.night ? H_NIGHT_ON : H_NIGHT_OFF, .9f); if (!d.night) story_kind(S_HUD_NIGHTVISION, -1, I_DEACTIVATED, 1); }
-    d.zoom += ((q->aim && g.load <= 0 ? 1 : 0) - d.zoom) * fminf(1, dt * 9);
-    if (p->next) { for (int i = 1; i < 4; i++) { const int k = (g.tool + i) & 3; if (d.have[k]) { g.tool = k; g.load = 0; g.cool = .55f; g.held = 1; d.rounds = 0; g.events |= E_TOOL; own(H_SELECT, .8f); d.hand = HM_SELECT; d.hand_t = 0; return; } } }
+    if (d.swim || d.car >= 0) d.glass = 0; else if (q->glass) { d.glass ^= 1; d.stage = 0; d.steady = 0; own(d.glass ? H_GLASS_ON : H_GLASS_OFF, .8f); g.held = 1; }
+    if (q->zoom && (d.glass || (d.zoom > .5f && d.part[g.tool] & 32))) { d.stage = (d.stage + 1) % (d.glass ? 3 : 2); d.steady = 0; own(H_ZOOM, .8f); } if (!d.glass && d.zoom < .1f) d.steady = 0; else if (g.vx * g.vx + g.vz * g.vz < .2f) d.steady = fminf(d.steady + dt, 1.5f); else d.steady = 0;
+    d.zoom += ((q->aim && g.load <= 0 && !d.glass ? 1 : 0) - d.zoom) * fminf(1, dt * 9);
+    if (p->next) { d.glass = 0; for (int i = 1; i < 4; i++) { const int k = (g.tool + i) & 3; if (d.have[k]) { g.tool = k; g.load = 0; g.cool = .55f; g.held = 1; d.rounds = 0; g.events |= E_TOOL; own(H_SELECT, .8f); d.hand = HM_SELECT; d.hand_t = 0; return; } } }
     if (g.load > 0) { g.load -= dt; if (g.load <= 0) { const int n = (int)t->clip - *clip, m = n < *spare ? n : *spare; *clip += m; *spare -= m; } } else if (*spare > 0 && ((p->load && *clip < (int)t->clip) || (*clip == 0 && p->fire))) { g.load = t->reload; g.events |= E_LOAD; own(H_LOAD_SCAR + g.tool, .9f); d.hand = HM_LOAD; d.hand_t = 0; } else if (p->fire && !*clip && !g.held) { g.held = 1; g.events |= E_EMPTY; own(H_DRY, .8f); }
-    if (q->nade && d.nades > 0) for (int i = 0; i < NNADE; i++) if (!nades[i].live) { const float cp = cosf(g.pitch), v = d.suit == SUIT_STRENGTH ? 24 : 15; nades[i] = (Nade){ g.x, g.y + g.eye - .1f, g.z, sinf(g.yaw) * cp * v + g.vx, sinf(g.pitch) * v + 3, -cosf(g.yaw) * cp * v + g.vz, 3.2f, 1, 1 }; d.nades--; g.events |= E_TOOL; own(H_THROW, .8f); break; }
-    const float cp = cosf(g.pitch), f[3] = { sinf(g.yaw) * cp, sinf(g.pitch), -cosf(g.yaw) * cp }, e[3] = { g.x, g.y + g.eye, g.z };
+    if (q->nade && d.nades > 0) for (int i = 0; i < NNADE; i++) if (!nades[i].live) { const float cp = cosf(g.pitch), v = d.suit == SUIT_STRENGTH ? 24 : 15; nades[i] = (Nade){ g.x, g.y + g.eye - .1f, g.z, sinf(g.yaw) * cp * v + g.vx, sinf(g.pitch) * v + 3, -cosf(g.yaw) * cp * v + g.vz, 3.2f, 1, 1, 0 }; d.nades--; g.events |= E_TOOL; own(H_THROW, .8f); break; }
+    float sx, sy; demo_sway(&sx, &sy); const float cp = cosf(g.pitch + sy), f[3] = { sinf(g.yaw + sx) * cp, sinf(g.pitch + sy), -cosf(g.yaw + sx) * cp }, e[3] = { g.x, g.y + g.eye, g.z };
+    spots(e, f, dt);
     if (q->melee && g.cool <= 0) { g.cool = .7f; g.kick = 2; g.events |= E_KNIFE; own(H_KNIFE, .8f); d.hand = HM_MELEE; d.hand_t = 0; const int strong = d.suit == SUIT_STRENGTH && d.energy > 15; if (strong) { d.energy -= 15; d.tired = 1; } for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; const float x = m->x - g.x, z = m->z - g.z, l = sqrtf(x * x + z * z); if (l < 2.3f && (x * f[0] + z * f[2]) > .5f * l && fabsf(m->y - g.y) < 1.6f) { own(H_PUNCH, .9f); hurt_man(m, strong ? 400 : m->state == A_FIGHT ? 70 : 220, g.x, g.z, 1); } } int k; float n[3]; const float l = demo_ray(e, f, 2.4f, &k, n); if (l < 2.4f) { const float h[3] = { e[0] + f[0] * l, e[1] + f[1] * l, e[2] + f[2] * l }; hit_thing(k, strong ? 260 : 60, h, f); mark(h, n, k); } return; }
-    if (!fire || g.load > 0 || g.cool > 0 || *clip <= 0) return;
-    float a[3] = { f[0], f[1], f[2] }; float best = d.zoom > .5f ? .9994f : .9975f; for (int i = 0; i < d.nman; i++) { const Man *m = &men[i]; if (m->state == A_DEAD || m->state == A_OFF || m->friend_) continue; const float x = m->x - e[0], y = m->y + (m->stance == 2 ? .3f : m->stance ? .9f : 1.25f) - e[1], z = m->z - e[2], l = sqrtf(x * x + y * y + z * z); if (l > 120 || l < .5f) continue; const float k = (x * f[0] + y * f[1] + z * f[2]) / l; if (k > best) { best = k; a[0] = x / l; a[1] = y / l; a[2] = z / l; } }        /* a thumb is no mouse */
-    const float move = sqrtf(g.vx * g.vx + g.vz * g.vz), wide = (t->spread * .5f + .004f + d.spread * .02f + move * .0016f) * (d.zoom > .5f ? d.part[g.tool] & 2 & fits ? .18f : .3f : 1) * (g.tool == 2 && single ? .45f : 1) * (burst_ ? .8f : 1) * (d.prone ? .5f : g.low ? .7f : 1); d.ammo_shot++;
+    if (d.launch_t > 0) { const float was = d.launch_t; d.launch_t -= dt; if (was > 2.6f && d.launch_t <= 2.6f && d.shells > 0 && tube) { own(H_LOAD_LAUNCHER, .9f); d.hand = HM_RELOAD; d.hand_t = 0; } }
+    if (tube) {                                          /* the launcher: one at a time, straight on and with a curve */
+        if (!p->fire || g.held || g.load > 0 || g.cool > 0 || d.launch_t > 0 || d.glass) return; g.held = 1; if (d.shells <= 0) { own(H_DRY, .8f); return; }
+        for (int i = 0; i < NNADE; i++) if (!nades[i].live) { nades[i] = (Nade){ e[0] - f[2] * .1f, e[1] - .1f, e[2] + f[0] * .1f, f[0] * 60, f[1] * 60 + 1.2f, f[2] * 60, 5, 1, 1, 1 }; d.shells--; d.launch_t = 3.2f; own(H_LAUNCH, 1); d.hand = HM_LAUNCH; d.hand_t = 0; g.kick = 2; g.events |= E_SHOT; noise(g.x, g.z, 60, 1000); if (d.suit == SUIT_CLOAK) { d.energy = 0; d.tired = 1; } break; }
+        return; }
+    if (!fire || g.load > 0 || g.cool > 0 || *clip <= 0 || d.glass) return;
+    float a[3] = { f[0], f[1], f[2] }; float much = demo_magnifies(), best = d.zoom > .5f ? 1 - .0018f / (much * much) : .9975f; for (int i = 0; i < d.nman; i++) { const Man *m = &men[i]; if (m->state == A_DEAD || m->state == A_OFF || m->friend_) continue; const float x = m->x - e[0], y = m->y + (m->stance == 2 ? .3f : m->stance ? .9f : 1.25f) - e[1], z = m->z - e[2], l = sqrtf(x * x + y * y + z * z); if (l > (much > 3 ? 240 : 120) || l < .5f) continue; const float k = (x * f[0] + y * f[1] + z * f[2]) / l; if (k > best) { best = k; a[0] = x / l; a[1] = y / l; a[2] = z / l; } }        /* a thumb is no mouse */
+    const float move = sqrtf(g.vx * g.vx + g.vz * g.vz), wide = (t->spread * .5f + .004f + d.spread * .02f + move * .0016f) * (d.zoom > .5f ? d.part[g.tool] & 32 ? .05f : d.part[g.tool] & 16 ? .10f : d.part[g.tool] & 2 & fits ? .18f : .3f : d.part[g.tool] & 64 ? .6f : 1) * (g.tool == 2 && single ? .45f : 1) * (burst_ ? .8f : 1) * (d.prone ? .5f : g.low ? .7f : 1); d.ammo_shot++;
     for (uint32_t n = 0; n < t->shots; n++) {
         float v[3]; for (int k = 0; k < 3; k++) v[k] = a[k] + (rnd() - .5f) * 2 * wide; const float vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (int k = 0; k < 3; k++) v[k] *= vl; int thing; float nn[3] = { 0, 1, 0 }; float len = demo_ray(e, v, 260, &thing, nn); Man *who = NULL; float where = 0;
         for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->state == A_DEAD || m->state == A_OFF) continue; const float high = m->stance == 2 ? .6f : m->stance ? 1.3f : 1.8f, x = m->x - e[0], z = m->z - e[2], h = v[0] * v[0] + v[2] * v[2], k = h > 1e-6f ? (x * v[0] + z * v[2]) / h : 0; if (k < 0 || k > len) continue; const float dx = e[0] + v[0] * k - m->x, dz = e[2] + v[2] * k - m->z, y = e[1] + v[1] * k - m->y; if (dx * dx + dz * dz < .3f * .3f && y > -.05f && y < high) { len = k; who = m; where = y / high; } }
         shot_trace(e[0] + f[2] * -.12f, e[1] - .12f, e[2] + f[0] * .12f, v, len, 0xffffe0a0); const float h[3] = { e[0] + v[0] * len, e[1] + v[1] * len, e[2] + v[2] * len }; if (who) { hurt_man(who, t->damage * (where > .86f ? 6 : where < .45f ? .7f : 1) * (len > 60 ? .7f : 1), g.x, g.z, 1); for (int k = 0; k < 4; k++) bit(B_BLOOD, h[0], h[1], h[2], (rnd() - .5f) * 2 - v[0], rnd() * 2, (rnd() - .5f) * 2 - v[2], .35f, .07f, .1f, 0xc0701810); } else if (len < 260) { mark(h, nn, thing); hit_thing(thing, t->damage * .8f, h, v); }
-        if (len < 260 || who) for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->friend_ || m->state == A_FIGHT || m->state == A_DEAD || m->state == A_OFF) continue; const float x = m->x - h[0], z = m->z - h[2]; if (x * x + z * z < 6 * 6) { m->seenx = g.x; m->seenz = g.z; fights(m, 1000, g.x, g.z); } } }
+        if (len < 260 || who) for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->friend_ || m->state == A_FIGHT || m->state == A_DEAD || m->state == A_OFF) continue; const float x = m->x - h[0], z = m->z - h[2]; if (x * x + z * z < 6 * 6) { m->seenx = g.x; m->seenz = g.z; fights(m, 1000, g.x, g.z); } }
+        for (int i = 0; i < d.nman; i++) { Man *m = &men[i]; if (m->friend_ || m->state != A_FIGHT || m == who) continue; const float x = m->x - e[0], y = m->y + 1.2f - e[1], z = m->z - e[2], k = clampf(x * v[0] + y * v[1] + z * v[2], 0, len), ax = x - v[0] * k, ay = y - v[1] * k, az = z - v[2] * k; if (ax * ax + ay * ay + az * az < 1.6f * 1.6f && rnd() < .35f) ducks(m); } }
     --*clip; if (burst_) { d.rounds = d.rounds > 0 ? d.rounds - 1 : 2; g.cool += d.rounds ? .07f : .35f; } else g.cool += 1 / t->rate * (t->automatic && single ? 1.25f : g.tool == 2 && single ? 1.15f : 1); g.held = 1; d.tail += t->automatic && !single && !low; own((low ? H_SCAR_LOW : H_SCAR) + g.tool, low ? .7f : 1); d.hand = HM_FIRE; d.hand_t = 0; g.kick = fminf(g.kick + (t->automatic ? .45f : 1.4f), 2); d.spread = fminf(d.spread + .35f, 1.5f); g.pitch = clampf(g.pitch + (t->automatic ? .0035f : .012f), -1.4f, 1.4f); g.events |= E_SHOT; noise(g.x, g.z, low ? 14 : 95, 1000); if (d.suit == SUIT_CLOAK) { d.energy = 0; d.tired = 1; }
 }
 static void suit(const DemoPad *q, float dt) {
@@ -483,7 +572,9 @@ static void suit(const DemoPad *q, float dt) {
     if (d.energy < 0) d.energy = 0; if (g.state == G_PLAY && g.wait > (d.suit == SUIT_ARMOUR ? 3 : 5)) g.hp = fminf(100, g.hp + (d.suit == SUIT_ARMOUR ? 16 : 9) * dt);
 }
 static void nades_frame(float dt) {
-    for (int i = 0; i < NNADE; i++) { Nade *n = &nades[i]; if (!n->live) continue; n->t -= dt; n->vy -= 9.8f * dt; float v[3] = { n->vx, n->vy, n->vz }; const float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 1e-4f, o[3] = { n->x, n->y, n->z }; for (int k = 0; k < 3; k++) v[k] /= s; float m[3] = { 0, 1, 0 }; const float l = demo_ray(o, v, s * dt + .08f, NULL, m); if (l < s * dt + .08f) { const float k = n->vx * m[0] + n->vy * m[1] + n->vz * m[2]; n->x += v[0] * (l - .08f); n->y += v[1] * (l - .08f); n->z += v[2] * (l - .08f); if (k < -1.5f) { g.events |= E_CLINK; hear(H_CLINK, .8f, n->x, n->y, n->z); } n->vx = (n->vx - 1.45f * k * m[0]) * .72f; n->vy = (n->vy - 1.45f * k * m[1]) * .72f; n->vz = (n->vz - 1.45f * k * m[2]) * .72f; } else { n->x += n->vx * dt; n->y += n->vy * dt; n->z += n->vz * dt; } const float h = ground(n->x, n->z) + .06f; if (n->y < h) { n->y = h; if (n->vy < 0) n->vy *= -.3f; } if (n->t <= 0) { n->live = 0; demo_boom(n->x, n->y + .2f, n->z, 9, 320, n->mine); } }
+    for (int i = 0; i < NNADE; i++) { Nade *n = &nades[i]; if (!n->live) continue; n->t -= dt; n->vy -= 9.8f * dt; float v[3] = { n->vx, n->vy, n->vz }; const float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 1e-4f, o[3] = { n->x, n->y, n->z }; for (int k = 0; k < 3; k++) v[k] /= s; float m[3] = { 0, 1, 0 }; const float l = demo_ray(o, v, s * dt + .08f, NULL, m); int man = -1; if (n->flat) for (int j = 0; j < d.nman; j++) { const Man *q = &men[j]; if (q->state == A_OFF || q->state == A_DEAD || (n->mine && q->friend_)) continue; const float x = q->x - o[0], y = q->y + .95f - o[1], z = q->z - o[2], c = clampf(x * v[0] + y * v[1] + z * v[2], 0, fminf(l, s * dt)), ax = x - v[0] * c, ay = y - v[1] * c, az = z - v[2] * c; if (ax * ax + az * az < .2f && fabsf(ay) < 1) man = j; }
+        if (n->flat && (man >= 0 || l < s * dt + .08f || n->y < 0 || n->y < ground(n->x, n->z) || n->t <= 0)) { n->live = 0; const float k = l < s * dt + .08f ? l - .15f : 0; demo_boom(n->x + v[0] * k, fmaxf(n->y + v[1] * k, .1f), n->z + v[2] * k, 9, 300, n->mine); continue; }
+        if (l < s * dt + .08f) { const float k = n->vx * m[0] + n->vy * m[1] + n->vz * m[2]; n->x += v[0] * (l - .08f); n->y += v[1] * (l - .08f); n->z += v[2] * (l - .08f); if (k < -1.5f) { g.events |= E_CLINK; hear(H_CLINK, .8f, n->x, n->y, n->z); } n->vx = (n->vx - 1.45f * k * m[0]) * .72f; n->vy = (n->vy - 1.45f * k * m[1]) * .72f; n->vz = (n->vz - 1.45f * k * m[2]) * .72f; } else { n->x += n->vx * dt; n->y += n->vy * dt; n->z += n->vz * dt; } const float h = ground(n->x, n->z) + .06f; if (n->y < h) { n->y = h; if (n->vy < 0) n->vy *= -.3f; } if (n->t <= 0) { n->live = 0; demo_boom(n->x, n->y + .2f, n->z, 9, 320, n->mine); } }
 }
 
 /* ----------------------------------------------------------- the story */
@@ -521,7 +612,8 @@ static void film_at(const Film *f, float t, float was) {
         else { const float size = sqrtf(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]), r[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y) }; for (int c = 0; c < 9; c++) m[c / 3 * 4 + c % 3] = r[c] * size; if (man) man->yaw = atan2f(-m[2], m[10]); }
         if (solid(who)) moves_now(who); else ball_of(who); }
 }
-static void end_film(void) { const int n = film_node; film_at(&films[d.film - 1], films[d.film - 1].len + .01f, 1e9f); d.say = d.said_t > 0 ? -1 : 0; d.said_t = 0; d.fov = 0; d.film = 0; d.film_eye = 0; film_node = -1; story_out(n, I_DONE, 1); }
+static void end_film(void) { if (d.film_eye) { d.blur = d.radial = d.dof = d.grain = d.alien = d.rain = d.breath = d.frost = d.dark = 0; d.bright = 1; memset(d.tint, 0, sizeof d.tint); }       /* what was done to the picture was for the film */
+    const int n = film_node; film_at(&films[d.film - 1], films[d.film - 1].len + .01f, 1e9f); d.say = d.said_t > 0 ? -1 : 0; d.said_t = 0; d.fov = 0; d.film = 0; d.film_eye = 0; film_node = -1; story_out(n, I_DONE, 1); }
 static void films_frame(float dt) {
     if (d.film) { d.film_t += dt; const Film *f = &films[d.film - 1]; if (d.film_t >= f->len) end_film(); else film_at(f, d.film_t, d.film_t - dt); }
     for (int i = 0; i < 6; i++) if (small[i].film) { const Film *f = &films[small[i].film - 1]; small[i].t += dt; film_at(f, fminf(small[i].t, f->len), small[i].t - dt); if (small[i].t >= f->len) { small[i].film = 0; story_out(small[i].node, I_DONE, 1); } }
@@ -560,6 +652,16 @@ void world_arrive(int node, int kind, int thing, int port, const float *v) {
     case S_HUD_PROGRESSBAR: if (port == I_PROGRESS) d.progress = v[0]; else if (port == I_SHOW) d.progress_t = 1; else if (port == I_HIDE) d.progress_t = 0; break;
     case S_SYSTEM_SAVEGAME: if (port == I_SAVE && !d.film_eye) { d.save[0] = g.x; d.save[1] = g.y; d.save[2] = g.z; d.save[3] = g.yaw; d.checkpoint++; } break;
     case S_CRYSISFX_SCREENFADER: if (port == I_FADEOUT || port == I_FADEIN) { { const float *q = story_vector(node, I_FADECOLOR); d.fade_white = q[0] > .5f; } d.fade_to = port == I_FADEOUT; d.fade_rate = 1 / fmaxf(story_number(node, I_FADETIME, 1), .05f); if (d.fade_to > 0) story_out(node, I_FADEDOUT, 1); } break;
+    case S_IMAGE_FILTERBLUR: case S_IMAGE_FILTERRADIALBLUR: case S_IMAGE_DEPTHOFFIELD: case S_IMAGE_FILTERGRAIN: case S_IMAGE_ALIENINTERFERENCE: case S_IMAGE_RAINDROPS: case S_IMAGE_EFFECTCONDENSATION: case S_IMAGE_EFFECTFROST: case S_IMAGE_COLORCORRECTION: {
+        const int is = story_number(node, I_ENABLED, 1) != 0; const float k = is ? clampf(story_number(node, I_VALUE, 1), 0, 10) : 0; switch (kind) {
+        case S_IMAGE_FILTERBLUR: d.blur = fminf(k, 3); break; case S_IMAGE_FILTERRADIALBLUR: d.radial = fminf(d.film_eye ? k : fmaxf(k - 1, 0), 2);      /* outside of films 1 is where it comes to rest */ break; case S_IMAGE_DEPTHOFFIELD: d.dof = is && story_number(node, I_ON, 1) != 0 ? fminf(k, 1) : 0; d.dof_at = fmaxf(story_number(node, I_A, 10) + story_number(node, I_B, 10), 2); break; case S_IMAGE_FILTERGRAIN: d.grain = fminf(k, 1); break; case S_IMAGE_ALIENINTERFERENCE: d.alien = fminf(k, 1); break;
+        case S_IMAGE_RAINDROPS: d.rain = fminf(k, 1); break; case S_IMAGE_EFFECTCONDENSATION: d.breath = fminf(k, 1); break; case S_IMAGE_EFFECTFROST: d.frost = fminf(k, 1); break;
+        default: d.dark = is ? clampf(story_number(node, I_RADIUS, 0), 0, 1) : 0; d.bright = is ? clampf(story_number(node, I_A, 1), 0, 3) : 1; for (int i = 0; i < 3; i++) d.tint[i] = is ? clampf(story_number(node, I_X + i, 0), 0, 1) : 0; } break; }
+    case S_HUD_INTERFERENCEEFFECT: if (port == I_TRIGGER) { d.jam = clampf(story_number(node, I_VALUE, 100) * .01f, .3f, 1); d.jam_t = 1.6f; } break;
+    case S_HUD_HUDCONTROL: if (port == I_BREAKSEQ || port == I_BOOTSEQ) { d.jam = 1; d.jam_t = port == I_BOOTSEQ ? 2.2f : 1.2f; } if (port == I_HIDE || port == I_BREAKSEQ) d.hud_off = 1; else if (port == I_SHOW || port == I_BOOTSEQ) d.hud_off = 0; break;
+    case S_HUD_RADARJAMMER: if (on) d.jammer = node; else if (off && d.jammer == node) d.jammer = -1; break;
+    case S_HUD_RADARCONTROL: { const int w = who - 1; if (w < 0) break; uint16_t *l = port == I_ADDTORADAR ? d.marks : d.mates; if (port == I_REMOVETEAMMATE) { for (int i = 0; i < 8; i++) if (l[i] == w) l[i] = 65535; } else if (port == I_ADDTEAMMATE || port == I_ADDTORADAR) for (int i = 0; i < 8; i++) if (l[i] == w || l[i] == 65535) { l[i] = (uint16_t)w; break; } } break;
+    case S_AI_AIFORMATION: if (port == I_SINK) { story_out(node, I_SUCCEED, 1); story_out(node, I_DONE, 1); } break;
     case S_CAMERA_VIEWSHAKE: if (port == I_TRIGGER) d.shake = fminf(d.shake + .2f, .5f); break;
     case S_ANIMATIONS_PLAYSEQUENCE: if (port == I_TRIGGER) { const int k = (int)story_number(node, I_TEXT, 0); int eye = 0; if (k > 0 && k <= nfilm) for (uint32_t i = 0; i < films[k - 1].many; i++) if (tracks[films[k - 1].first + i].thing < 0) eye = 1; if (eye) { if (d.film) end_film(); begin_film(k, node); } else { int i = 0; while (i < 6 && small[i].film) i++; story_out(node, I_STARTED, 1); if (i < 6 && k > 0 && k <= nfilm) { small[i].film = k; small[i].node = node; small[i].t = 0; } else story_out(node, I_DONE, 1); } } else if (port == I_STOP) { if (d.film && film_node == node) end_film(); for (int i = 0; i < 6; i++) if (small[i].film && small[i].node == node) small[i].film = 0; } break;
     case S_SOUND_MUSICVOLUME: if (port == I_STARTFADE) { d.mvol_to = clampf(story_number(node, I_TARGETVALUE, 0), 0, 1); d.mvol_rate = 1 / fmaxf(story_number(node, I_FADETIME, 1), .05f); story_out(node, I_DONE, 1); } break;
@@ -588,6 +690,7 @@ static void triggers(float dt) {
     for (int t = 0; t < d.nthing; t++) if (d.things[t].kind == C_NEAR && d.things[t].on) { const float *m = d.things[t].m; const int in = fabsf(g.x - m[3]) < value(t, 1, 4) * .5f && fabsf(g.y + .5f - m[7]) < value(t, 3, 4) * .5f + 1 && fabsf(g.z - m[11]) < value(t, 2, 4) * .5f; if (in != d.things[t].group) { d.things[t].group = (uint16_t)in; story_event(t, in ? I_ENTER : I_LEAVE, WHO_PLAYER); if (in && value(t, 0, 0) != 0) d.things[t].on = 0; } }
 }
 int demo_goals(int *out, int most) { int n = 0; for (int t = 0; t < d.nthing && n < most; t++) if (d.things[t].kind == C_GOAL && d.things[t].group == 1) out[n++] = t; return n; }
+float demo_jammed(void) { if (d.jammer < 0) return 0; float p[3] = { 0 }; const int w = story_who(d.jammer, I_ENTITYID); if (!w) return 0; world_place(w, p, NULL); const float x = p[0] - g.x, z = p[2] - g.z, r = story_number(d.jammer, I_RADIUS, 275); return clampf((r - sqrtf(x * x + z * z)) / (r * .3f), 0, 1); }
 int demo_goal_text(int t) { return (int)value(t, 0, 0); }
 static void talk_frame(float dt) {
     if (d.said_t > 0) d.said_t -= dt;
@@ -600,14 +703,14 @@ static void talk_frame(float dt) {
 /* ------------------------------------------------------------- start */
 void demo_start(int level) {
     if (!d.nthing) return;
-    memcpy(d.values, values0, (size_t)nvalue * 4); memcpy(d.things, things0, (size_t)d.nthing * sizeof(Thing)); memset(d.shown, 0, (size_t)d.nthing); memset(inside, 0, (size_t)narea); for (int k = 0; k < d.nplant; k++) d.plants[k].gone = 0; nmoved = 0; memset(&g, 0, sizeof g); memset(men, 0, sizeof men); memset(bits, 0, sizeof bits); memset(nades, 0, sizeof nades); memset(small, 0, sizeof small); memset(alarmed, 0, sizeof alarmed); memset(sensed, 0, sizeof sensed); for (int i = 0; i < NLOOSE; i++) loose[i].thing = -1; memset(puffs, 0, sizeof puffs); memset(bolts, 0, sizeof bolts);
-    nheard = 0; memset(&d.energy, 0, sizeof d - offsetof(Demo, energy)); hard = level; seed = 4242; d.mvol = d.mvol_to = d.mvol_rate = 1; memset(soon, 0, sizeof soon); d.nactor = 0; d.progress = d.progress_t = d.safe = d.say = 0; d.fov = 0; g.hp = 100; g.eye = 1.68f; g.ground = 1; g.wait = 99; d.energy = 100; d.tired = d.swim = d.spread = d.zoom = d.alarm = d.shake = d.fade = d.fade_to = d.over = d.progress = d.note_t = 0; d.fade_rate = 1; d.suit = 0; d.nades = 4; d.car = d.use = d.talk = d.goal = -1; d.film = d.film_eye = d.checkpoint = d.wrecked = d.killed = d.cloaked = d.prone = d.prop_hits = d.ammo_shot = 0; d.clock = 8; d.clock_speed = 0; talk_node = film_node = -1;
+    memcpy(d.values, values0, (size_t)nvalue * 4); memcpy(d.things, things0, (size_t)d.nthing * sizeof(Thing)); memset(d.shown, 0, (size_t)d.nthing); memset(inside, 0, (size_t)narea); for (int k = 0; k < d.nplant; k++) d.plants[k].gone = 0; nmoved = 0; memset(&g, 0, sizeof g); memset(men, 0, sizeof men); memset(bits, 0, sizeof bits); memset(nades, 0, sizeof nades); memset(small, 0, sizeof small); memset(alarmed, 0, sizeof alarmed); memset(team, 0, sizeof team); grenade_wait = voice_wait = 0; memset(sensed, 0, sizeof sensed); for (int i = 0; i < NLOOSE; i++) loose[i].thing = -1; memset(puffs, 0, sizeof puffs); memset(bolts, 0, sizeof bolts);
+    nheard = 0; memset(&d.energy, 0, sizeof d - offsetof(Demo, energy)); hard = level; seed = 4242; d.mvol = d.mvol_to = d.mvol_rate = 1; memset(soon, 0, sizeof soon); d.nactor = 0; d.progress = d.progress_t = d.safe = d.say = 0; d.fov = 0; g.hp = 100; g.eye = 1.68f; g.ground = 1; g.wait = 99; d.energy = 100; d.tired = d.swim = d.spread = d.zoom = d.alarm = d.shake = d.fade = d.fade_to = d.over = d.progress = d.note_t = 0; d.fade_rate = 1; d.suit = 0; d.nades = 4; d.shells = 4; d.jammer = -1; d.bright = 1; memset(d.mates, 255, sizeof d.mates); memset(d.marks, 255, sizeof d.marks); d.car = d.use = d.talk = d.goal = -1; d.film = d.film_eye = d.checkpoint = d.wrecked = d.killed = d.cloaked = d.prone = d.prop_hits = d.ammo_shot = 0; d.clock = 8; d.clock_speed = 0; talk_node = film_node = -1;
     for (int k = 0; k < 4; k++) { d.have[k] = k == 0 || k == 3; g.clip[k] = (int)tools[k].clip; d.spare[k] = d.have[k] ? 3 * (int)tools[k].clip : 0; } g.tool = 0; d.nman = 0; ncar = 0; int first = -1;
     for (int t = 0; t < d.nthing; t++) {
         Thing *q = &d.things[t]; ball_of(t); if (q->on || q->kind == C_STILL) d.shown[t] |= 1; if ((q->kind == C_CAR || q->kind == C_BOAT) && ncar < 64) { car_speed[ncar] = 0; cars[ncar++] = (int16_t)t; } if (q->kind == C_SPAWN && q->on) first = t;
         if (q->kind == C_WRECK && d.nactor < NACTOR) d.actors[d.nactor++] = (Actor){ (int16_t)t, MV_BACK, 99 };
         if (q->kind != C_MAN || d.nman >= NMAN) continue;
-        Man *m = &men[d.nman++]; m->thing = (int16_t)t; m->figure = q->model; m->x = q->m[3]; m->y = q->m[7]; m->z = q->m[11]; m->yaw = atan2f(-q->m[2], q->m[10]); m->hp = value(t, 0, 180); m->gun = (uint8_t)clampf(value(t, 1, 1), 0, 3); m->group = (int16_t)value(t, 2, 0); m->friend_ = value(t, 3, 0) != 0; m->sight = clampf(value(t, 4, 70), 10, 120); m->reach = clampf(value(t, 6, 1), .2f, 1.5f); m->mounted = value(t, 8, 0) != 0; m->nades = value(t, 9, 0) != 0 ? 2 : 0; m->state = value(t, 10, 0) != 0 ? A_OFF : A_IDLE; m->foe = m->cover = m->order = m->car = m->way = -1; m->sense = 1; m->step = rnd() * .3f; m->anim_t = rnd() * 3; m->anim = m->old = MV_IDLE;
+        Man *m = &men[d.nman++]; m->thing = (int16_t)t; m->figure = q->model; m->x = q->m[3]; m->y = q->m[7]; m->z = q->m[11]; m->yaw = atan2f(-q->m[2], q->m[10]); m->hp = value(t, 0, 180); m->gun = (uint8_t)clampf(value(t, 1, 1), 0, 3); m->group = (int16_t)value(t, 2, 0); m->friend_ = value(t, 3, 0) != 0; m->sight = clampf(value(t, 4, 70), 10, 120); m->reach = clampf(value(t, 6, 1), .2f, 1.5f); m->mounted = value(t, 8, 0) != 0; m->nades = value(t, 9, 0) != 0 ? 2 : 0; m->state = value(t, 10, 0) != 0 ? A_OFF : A_IDLE; m->foe = m->cover = m->order = m->car = m->way = -1; m->sense = 1; m->role = (uint8_t)clampf(value(t, 11, 0), 0, 3); m->homex = m->x; m->homez = m->z; m->homeyaw = m->yaw; m->cx = m->cz = -99; m->peace = 3 + rnd() * 15; m->step = rnd() * .3f; m->anim_t = rnd() * 3; m->anim = m->old = MV_IDLE;
     }
     if (first >= 0) { const float *m = d.things[first].m; g.x = m[3]; g.z = m[11]; g.yaw = atan2f(-m[2], m[10]); g.y = fmaxf(demo_floor(g.x, m[7], g.z, 1, NULL), -1.35f); } else { g.x = g.z = land.size * .5f; g.y = ground(g.x, g.z); }
     d.save[0] = g.x; d.save[1] = g.y; d.save[2] = g.z; d.save[3] = g.yaw; memcpy(men0, men, sizeof men0); story_start();
@@ -615,7 +718,7 @@ void demo_start(int level) {
 int demo_parts(Part *p) {
 #define P(x, w) p[n++] = (Part){ &(x), sizeof(x), w }
     int n = 0; p[n++] = (Part){ &d.energy, sizeof d - offsetof(Demo, energy), NULL }; p[n++] = (Part){ d.values, (uint32_t)nvalue * 4, values0 }; p[n++] = (Part){ d.things, (uint32_t)d.nthing * sizeof(Thing), things0 }; p[n++] = (Part){ d.shown, (uint32_t)d.nthing, NULL }; p[n++] = (Part){ inside, (uint32_t)narea, NULL };
-    P(g, NULL); P(men, men0); P(nades, NULL); P(loose, NULL); P(moved, NULL); P(nmoved, NULL); P(alarmed, NULL); P(sensed, NULL); P(soon, NULL); P(small, NULL); P(hard, NULL); P(seed, NULL); P(talk_node, NULL); P(film_node, NULL); P(car_speed, NULL); memset(fallen, 0, (size_t)d.nplant / 8 + 1); for (int k = 0; k < d.nplant; k++) if (d.plants[k].gone) fallen[k >> 3] |= (uint8_t)(1 << (k & 7)); p[n++] = (Part){ fallen, (uint32_t)d.nplant / 8 + 1, NULL }; return n + story_parts(p + n);
+    P(g, NULL); P(men, men0); P(nades, NULL); P(loose, NULL); P(moved, NULL); P(nmoved, NULL); P(alarmed, NULL); P(team, NULL); P(grenade_wait, NULL); P(sensed, NULL); P(soon, NULL); P(small, NULL); P(hard, NULL); P(seed, NULL); P(talk_node, NULL); P(film_node, NULL); P(car_speed, NULL); memset(fallen, 0, (size_t)d.nplant / 8 + 1); for (int k = 0; k < d.nplant; k++) if (d.plants[k].gone) fallen[k >> 3] |= (uint8_t)(1 << (k & 7)); p[n++] = (Part){ fallen, (uint32_t)d.nplant / 8 + 1, NULL }; return n + story_parts(p + n);
 #undef P
 }
 uint32_t demo_key(void) { return (uint32_t)(d.nthing * 7919 + nvalue * 31 + d.nplant * 3 + narea) + story_size() * 101 + (uint32_t)sizeof(Demo) * 13 + (uint32_t)sizeof(men) + (uint32_t)sizeof(Game); }
@@ -629,7 +732,7 @@ static void tunes(float dt) {                           /* what the music should
     d.mood = want; d.mood_t = want == MOOD_ACTION ? 14 : want == MOOD_MIDDLE ? 10 : 6; d.tune_end = 1;
 }
 void demo_frame(const DemoPad *p, float dt) {
-    static const DemoPad none; g.events = 0; nheard = 0; g.t += dt; searches = 0; if (g.state != G_PLAY) { g.over += dt; p = &none; if (g.state == G_LOST) g.eye += (.35f - g.eye) * fminf(1, dt * 3); }
+    static const DemoPad none; g.events = 0; nheard = 0; g.t += dt; { static int swam; if (swam && !d.swim) d.wet = 1; swam = d.swim > 0; } d.wet = fmaxf(0, d.wet - dt * .3f); d.daze = fmaxf(0, d.daze - dt * .7f); if (d.jam_t > 0 && (d.jam_t -= dt) <= 0) d.jam = 0; searches = looks = 0; grenade_wait -= dt; voice_wait -= dt; for (int i = 0; i < 256; i++) { if (team[i].signal > 0) team[i].signal -= dt; if (team[i].shout > 0) team[i].shout -= dt; } if (g.state != G_PLAY) { g.over += dt; p = &none; if (g.state == G_LOST) g.eye += (.35f - g.eye) * fminf(1, dt * 3); }
     const int skip = p->skip; if (d.film_eye) p = &none;
     d.alarm = fmaxf(0, d.alarm - dt * .25f); if (g.state != G_LOST && !d.film_eye) { reach_used(); if (p->use) use(); walk(p, dt); if (d.car < 0) bang(p, dt); suit(p, dt); }
     for (int i = 0; i < d.nman; i++) man_frame(&men[i], dt);

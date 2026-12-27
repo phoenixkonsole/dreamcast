@@ -43,11 +43,18 @@ static void sounds_frame(float dt) {
     }
     around(dt);
 }
-static int sounds_begin(void) {
-    uint32_t n; uint8_t *b = load("DSOUND.BIN", &n); if (!b) return 0; const uint32_t *h = (const uint32_t *)b; if (n < 8 || memcmp(b, "DSD1", 4) || h[1] < 1 || h[1] > 600 || n < 8 + h[1] * sizeof(Rec)) { free(b); return 0; }
-    nrec = (int)h[1]; rec = malloc((size_t)nrec * sizeof *rec); hnd = malloc((size_t)nrec * sizeof *hnd); if (!rec || !hnd) { free(b); return 0; } memcpy(rec, h + 2, (size_t)nrec * sizeof *rec); nkind = 0; for (int i = 0; i < nrec; i++) if (rec[i].what >= nkind) nkind = rec[i].what + 1; kinds = calloc((size_t)nkind, sizeof *kinds); last = calloc((size_t)nkind, sizeof *last); if (!kinds || !last) { free(b); return 0; }
-    snd_sfx_stop_all(); snd_sfx_unload_all(); int bad = 0; for (int i = 0; i < nrec; i++) { const Rec *r = &rec[i]; hnd[i] = SFXHND_INVALID; if (!kinds[r->what][1]++) kinds[r->what][0] = (uint16_t)i; if (r->at & 31 || r->at > n || r->bytes > n - r->at || r->bytes < 32) { bad++; continue; } hnd[i] = snd_sfx_load_raw_buf((char *)b + r->at, r->bytes, r->rate, 4, 1); if (hnd[i] == SFXHND_INVALID) bad++; }
-    free(b); printf("AN sounds: %d, %d of them not usable, room left %d KB\n", nrec, bad, (int)(snd_mem_available() >> 10)); there = 1; return 1;
+static int sounds_begin(void) {                          /* one after another: there is no room for all of them beside the mission */
+    const file_t f = fs_open("/cd/DSOUND.BIN", O_RDONLY); if (f == FILEHND_INVALID) return 0; const uint32_t n = (uint32_t)fs_total(f); uint32_t h[2]; uint8_t *b = NULL; int bad = 0; nrec = 0;
+    if (fs_read(f, h, 8) != 8 || memcmp(h, "DSD1", 4) || h[1] < 1 || h[1] > 600 || n < 8 + h[1] * sizeof(Rec)) goto no; const size_t size = h[1] * sizeof(Rec);
+    rec = malloc(size); hnd = malloc(h[1] * sizeof *hnd); b = memalign(32, 65536); if (!rec || !hnd || !b || fs_read(f, rec, size) != (ssize_t)size) goto no; nkind = 0; for (uint32_t i = 0; i < h[1]; i++) { hnd[i] = SFXHND_INVALID; if (rec[i].what >= 1000) goto no; if (rec[i].what >= nkind) nkind = rec[i].what + 1; }
+    kinds = calloc((size_t)nkind, sizeof *kinds); last = calloc((size_t)nkind, sizeof *last); if (!kinds || !last) goto no; nrec = (int)h[1]; snd_sfx_stop_all(); snd_sfx_unload_all();
+    for (int i = 0; i < nrec; i++) {
+        const Rec *r = &rec[i]; if (!kinds[r->what][1]++) kinds[r->what][0] = (uint16_t)i; if (r->at & 31 || r->at > n || r->bytes > n - r->at || r->bytes < 32 || r->bytes > 65536) { bad++; continue; }
+        uint32_t got = 0; if (fs_seek(f, (off_t)r->at, SEEK_SET) >= 0) while (got < r->bytes) { const uint32_t left = r->bytes - got; const ssize_t k = fs_read(f, b + got, left); if (k <= 0) break; got += (uint32_t)k; }
+        if (got == r->bytes) hnd[i] = snd_sfx_load_raw_buf((char *)b, r->bytes, r->rate, 4, 1); if (hnd[i] == SFXHND_INVALID) bad++;
+    }
+    fs_close(f); free(b); printf("AN sounds: %d, %d of them not usable, room left %d KB\n", nrec, bad, (int)(snd_mem_available() >> 10)); there = 1; return 1;
+no: fs_close(f); free(b); free(rec); free(hnd); free(kinds); free(last); rec = NULL; hnd = NULL; kinds = NULL; last = NULL; nrec = nkind = 0; return 0;
 }
 
 /* ------------------------------------------------------------- music */
@@ -59,9 +66,12 @@ static file_t disc = FILEHND_INVALID; static Piece *pieces; static Mood *moods; 
 static volatile uint32_t written, eaten, order, served; static volatile int wish, want_mood = -1, want_piece, let_end, leave_, dry; static volatile float loudness; static int playing; static float level; static int theme_, mood_;
 static uint32_t dice = 77; static uint32_t roll(uint32_t n) { dice = dice * 1664525u + 1013904223u; return n ? (dice >> 9) % n : 0; }
 static int choose(const Mood *m, int from, int many, int not_) { if (!many) return 0; int k = 0; for (int t = 0; t < 4; t++) { k = places[m->first + from + (int)roll((uint32_t)many)]; if (k != not_) break; } return k; }
+/* where in the ring pieces begin */
+#define NSEAM 32
+static volatile uint32_t seam[NSEAM], seams; static uint32_t seen_;
 static void *plays(void *x) {                            /* fills the ring, piece after piece */
     (void)x; uint32_t mine = 0; int piece = 0, was = 0, begun = 0; uint32_t at = 0; float rest = 0; while (!leave_) {
-        if (mine != order) { mine = order; piece = want_piece; was = 0; begun = 0; at = 0; rest = 0; written = eaten = 0; dry = 0; if (piece) loudness = pieces[piece - 1].loud; served = mine; }
+        if (mine != order) { mine = order; piece = want_piece; was = 0; begun = 0; at = 0; rest = 0; written = eaten = 0; seams = seen_ = 0; dry = 0; if (piece) loudness = pieces[piece - 1].loud; served = mine; }
         if (!piece) {                                    /* what comes next */
             const int k = want_mood; if (dry || k < 0 || (uint32_t)k >= nmood) { dry = 1; thd_sleep(40); continue; } const Mood *m = &moods[k]; if (let_end) { piece = choose(m, m->main + m->starts, m->ends, -1); if (!piece || begun > 1000) { dry = 1; continue; } begun = 2000; }
             else if (m->main) { piece = !begun && m->starts ? choose(m, m->main, m->starts, -1) : choose(m, 0, m->main, was); begun = 1; }
@@ -69,11 +79,29 @@ static void *plays(void *x) {                            /* fills the ring, piec
             if (!piece) { dry = 1; continue; } was = piece; at = 0; if (!written) loudness = pieces[piece - 1].loud; }
         const Piece *p = &pieces[piece - 1]; const uint32_t left = p->bytes - at, room = RING - (written - eaten); if (room < 16384) { thd_sleep(25); continue; }
         uint32_t n = left < 16384 ? left : 16384; const uint32_t o = written % RING; if (n > RING - o) n = RING - o; if (at == 0 || n < 16384 || 1) if (fs_seek(disc, (off_t)(p->at + at), SEEK_SET) < 0) { dry = 1; piece = 0; continue; }
-        const ssize_t r = fs_read(disc, ring + o, n); if (r <= 0) { piece = 0; dry = 1; continue; } if (mine != order) continue; written += (uint32_t)r; at += (uint32_t)r; if (at >= p->bytes) piece = 0; if (left > 65536 && written - eaten > ENOUGH) thd_sleep(10); else thd_pass(); }
+        const ssize_t r = fs_read(disc, ring + o, n); if (r <= 0) { piece = 0; dry = 1; continue; } if (mine != order) continue; if (at == 0) { seam[seams % NSEAM] = written; seams++; } written += (uint32_t)r; at += (uint32_t)r; if (at >= p->bytes) piece = 0; if (left > 65536 && written - eaten > ENOUGH) thd_sleep(10); else thd_pass(); }
     return NULL;
 }
+/* The chip goes on from where the last sample was, and a step of it is never larger than 32767. The pieces are written as if each began at rest and without
+   that limit, so what is heard would be off by a little more after each seam and each loud beat, up to a crackle. So all is reckoned here once more, against what the chip really does. */
+typedef struct { int at, step; } Tone; static Tone in_[2], out_[2];
+static inline int next_step(int s, int q) { static const short k[8] = { 230, 230, 230, 230, 307, 409, 512, 614 }; s = s * k[q & 7] >> 8; return s < 127 ? 127 : s > 24576 ? 24576 : s; }
+static inline int held(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
+static inline int hear(Tone *t, int q) { const int far = t->step * (2 * (q & 7) + 1) >> 3; t->at = held(q & 8 ? t->at - far : t->at + far); t->step = next_step(t->step, q); return t->at; }
+static inline int nearest(Tone *t, int x) {
+    int d = x - t->at, q = 0, s = t->step; const int down = d < 0; if (down) d = -d; if (d >= s) { q = 4; d -= s; } if (d >= s >> 1) { q |= 2; d -= s >> 1; } if (d >= s >> 2) q |= 1;
+    while (s * (2 * q + 1) >> 3 > 32767) q--; const int far = s * (2 * q + 1) >> 3; t->at = held(down ? t->at - far : t->at + far); t->step = next_step(s, q); return down ? q | 8 : q;
+}
+static int rise;                                        /* a stream begins as loud as it can and is told its volume a moment later: until then it is silent, and comes up softly */
+static void rest(void) { rise = 0; for (int k = 0; k < 2; k++) out_[k] = (Tone){ 0, 127 }; }       /* the chip begins anew */
 static void *feed(snd_stream_hnd_t h, int ask, int *got) {
-    (void)h; static uint8_t part[SND_STREAM_BUFFER_MAX] __attribute__((aligned(32))); const uint32_t have = written - eaten; uint32_t n = have < (uint32_t)ask ? have : (uint32_t)ask; const uint32_t o = eaten % RING, a = n < RING - o ? n : RING - o; memcpy(part, ring + o, a); memcpy(part + a, ring, n - a); memset(part + n, 0, (uint32_t)ask - n); eaten += n; *got = ask; if (n == 0) playing = playing > 1 ? playing - 1 : 0; else playing = 3; return part;
+    (void)h; static uint8_t part[SND_STREAM_BUFFER_MAX] __attribute__((aligned(32))); const uint32_t have = written - eaten, n = have < (uint32_t)ask ? have : (uint32_t)ask; uint32_t i = 0;
+    while (i < n) {
+        uint32_t end = n; if (seen_ != seams) { const uint32_t far = seam[seen_ % NSEAM] - eaten; if (far == i) { in_[0] = in_[1] = (Tone){ 0, 127 }; seen_++; continue; } if (far < end) end = far; }
+        for (; i < end; i++) { const int b = ring[(eaten + i) % RING]; int l = hear(&in_[0], b & 15), r = hear(&in_[1], b >> 4); if (rise < 2048) { const int up = rise > 512 ? rise - 512 : 0; l = l * up / 1536; r = r * up / 1536; rise++; } part[i] = (uint8_t)(nearest(&out_[0], l) | nearest(&out_[1], r) << 4); }
+    }
+    for (; i < (uint32_t)ask; i++) part[i] = (uint8_t)(nearest(&out_[0], out_[0].at * 63 / 64) | nearest(&out_[1], out_[1].at * 63 / 64) << 4);        /* nothing there: softly to rest */
+    eaten += n; *got = ask; if (n == 0) playing = playing > 1 ? playing - 1 : 0; else playing = 3; return part;
 }
 static int find_mood(int theme, int name) { int best = -1; for (uint32_t k = 0; k < nmood; k++) if (moods[k].theme == theme) { if (moods[k].name == name) return (int)k; if (best < 0) best = (int)k; } return name == MOOD_SILENCE || (name == MOOD_NONE && best < 0) ? -1 : best; }
 static void ask_for(int mood, int piece) { printf("AN music: mood %d, piece %d\n", mood, piece); want_mood = mood; want_piece = piece; let_end = 0; order++; }
@@ -84,7 +112,7 @@ static void music_frame(float dt, int talking) {
     const int th = d.theme_t > 0 ? theme_ : d.theme; if (d.tune) { next_piece = d.tune <= (int)npiece ? d.tune : 0; next_mood = th ? find_mood(th, d.mood) : -1; theme_ = th; mood_ = d.mood; d.tune = 0; d.tune_end = 0; going = 1; }
     else if (th != theme_ || (th && d.mood != mood_)) { const int now = find_mood(th, d.mood); theme_ = th; mood_ = d.mood; next_piece = 0; next_mood = now; going = 1; d.tune_end = 0; } else if (d.tune_end) { if (d.tune_end == 1 && !th) { next_piece = 0; next_mood = -1; going = 1; } d.tune_end = 0; }
     if (going) { fade -= dt * (next_piece || next_mood < 0 ? .7f : .9f); if (fade <= 0 || !playing) { stop_line(); ask_for(next_mood, next_piece); going = 0; fade = 0; } } else fade = fminf(1, fade + dt * 1.5f);
-    if (!going && !playing && served == order && (written - eaten >= ENOUGH || (dry && written != eaten))) { playing = 3; snd_stream_start_adpcm(line, 32000, 1); level = -1; }
+    if (!going && !playing && served == order && (written - eaten >= ENOUGH || (dry && written != eaten))) { playing = 3; rest(); snd_stream_start_adpcm(line, 32000, 1); level = -1; }
     if (playing) { snd_stream_poll(line); if (!playing) snd_stream_stop(line); else { const float v = fade * d.mvol * loudness * (talking ? .55f : 1) * .48f; if (fabsf(v - level) > .012f) { level = v; snd_stream_volume(line, (int)(clampf(v, 0, 1) * 255)); } } }
 }
 static void music_begin(void) {

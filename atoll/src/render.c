@@ -82,10 +82,11 @@ APART void camera(void) {
     D[0] = sy * cp; D[1] = sp; D[2] = -cy * cp; const float r[3] = { cy, 0, sy }, u[3] = { -sy * sp, cp, cy * sp }; for (int k = 0; k < 3; k++) { R[k] = r[k] * cr + u[k] * sr; U[k] = u[k] * cr - r[k] * sr; }
     look();
 }
+float screen = 1;
 SHARED void look(void) {
     float dc = 0, rc = 0, uc = 0; for (int k = 0; k < 3; k++) { dc += D[k] * cam[k]; rc += R[k] * cam[k]; uc += U[k] * cam[k]; }
-    for (int k = 0; k < 3; k++) { view[k][0] = W / 2 * D[k] + F * R[k]; view[k][1] = H / 2 * D[k] - F * U[k]; view[k][2] = 0; view[k][3] = D[k]; }
-    view[3][0] = -(W / 2 * dc + F * rc); view[3][1] = -(H / 2 * dc - F * uc); view[3][2] = 0; view[3][3] = -dc;
+    const float w = W / 2 * screen, h = H / 2 * screen, f = F * screen; for (int k = 0; k < 3; k++) { view[k][0] = w * D[k] + f * R[k]; view[k][1] = h * D[k] - f * U[k]; view[k][2] = 0; view[k][3] = D[k]; }
+    view[3][0] = -(w * dc + f * rc); view[3][1] = -(h * dc - f * uc); view[3][2] = 0; view[3][3] = -dc;
 }
 int seen(float x, float y, float z, float r) {    /* 2: nothing of it is behind the eye */
     x -= cam[0]; y -= cam[1]; z -= cam[2]; const float d = x * D[0] + y * D[1] + z * D[2]; if (d < -r || d > FAR + r) return 0;
@@ -206,8 +207,9 @@ APART void solid_plants(void) {
         else if (q->p.kind == P_PALM && q->d < MESH) { place(q->p.x, q->p.y, q->p.z, q->p.yaw, q->p.size); lamp(q->p.yaw); float x = 0; for (int i = 0; i < 3; i++) { const float lean = .22f + (float)i * .06f; box(&(Box){ x, .7f + (float)i * 1.7f, 0, .17f - (float)i * .025f, .87f, .17f - (float)i * .025f }, .84f, lean, 0, i & 1 ? 0xffa08460 : 0xff8f7554); x += lean; } }
     }
 }
+float lean_x, lean_z;                             /* where the top of a card is blown to */
 SHARED void card(float x, float y, float z, float wide, float high, uint32_t c) {        /* stands upright and faces the eye */
-    V t[4]; const float l = 1 / (fsqrt(R[0] * R[0] + R[2] * R[2]) + 1e-4f), a = R[0] * l * wide, b = R[2] * l * wide; project(x - a, y, z - b, &t[0]); project(x + a, y, z + b, &t[1]); project(x + a, y + high, z + b, &t[2]); project(x - a, y + high, z - b, &t[3]);
+    V t[4]; const float l = 1 / (fsqrt(R[0] * R[0] + R[2] * R[2]) + 1e-4f), a = R[0] * l * wide, b = R[2] * l * wide; project(x - a, y, z - b, &t[0]); project(x + a, y, z + b, &t[1]); project(x + a + lean_x, y + high, z + b + lean_z, &t[2]); project(x - a + lean_x, y + high, z - b + lean_z, &t[3]);
     for (int i = 0; i < 4; i++) { t[i].c = c; t[i].u = i == 1 || i == 2; t[i].v = i < 2; } quad(&t[0], &t[1], &t[2], &t[3]);
 }
 APART void leaves(void) {
@@ -238,7 +240,7 @@ APART void water(void) {
 
 /* ----------------------------------------------------------- effects */
 SHARED void glow(float x, float y, float z, float size, uint32_t c) {
-    V m; project(x, y, z, &m); if (m.z == 0 || m.w > 400) return; const float s = size * F * m.z, d = m.z * 1.01f; V t[4] = { { m.w, m.x - s, m.y - s, d, 0, 0, c }, { m.w, m.x + s, m.y - s, d, 1, 0, c }, { m.w, m.x + s, m.y + s, d, 1, 1, c }, { m.w, m.x - s, m.y + s, d, 0, 1, c } }; quad(&t[0], &t[1], &t[2], &t[3]);
+    V m; project(x, y, z, &m); if (m.z == 0 || m.w > 400) return; const float s = size * F * screen * m.z, d = m.z * 1.01f; V t[4] = { { m.w, m.x - s, m.y - s, d, 0, 0, c }, { m.w, m.x + s, m.y - s, d, 1, 0, c }, { m.w, m.x + s, m.y + s, d, 1, 1, c }, { m.w, m.x - s, m.y + s, d, 0, 1, c } }; quad(&t[0], &t[1], &t[2], &t[3]);
 }
 APART void lights(void) {
     mat_load(&view); head(&h_soft); for (int i = 0; i < NPUFF; i++) { const Puff *p = &puffs[i]; if (p->t < p->len && p->colour >> 24 != 255) { const float k = p->t / p->len; glow(p->x, p->y + k * 1.5f, p->z, p->size * (.4f + k * .6f), (p->colour & 0xffffff) | (uint32_t)((float)(p->colour >> 24) * (1 - k)) << 24); } }
@@ -272,6 +274,7 @@ void slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom)
 
 void letters_first(void) { depth = 10; }
 void letters_from(float z) { depth = z; }
+float letters_next(void) { return depth += .5f; }
 void render_frame(void (*over)(void), int playing) {
     now = g.t; stat_tris = 0; depth = 10; camera(); find_plants(); pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY); sky(); lands(); things(); scenery(); solid_plants(); if (playing && g.state == G_PLAY) tool(); pvr_list_finish();

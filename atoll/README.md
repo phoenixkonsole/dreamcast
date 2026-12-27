@@ -47,14 +47,15 @@ Auf der Disc liegt die Mission der Einzelspieler-Demo, umgerechnet für die Drea
 | | Was aus deiner Demo kommt | Was vereinfacht ist |
 |---|---|---|
 | Land | Der gespielte Teil der Insel, 2,56 × 2,56 km mit einer Höhe alle 4 m, die Bodenfarben mit 1 m je Punkt | Weiter weg grober, Höhlen nur als Modelle |
-| Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Texturen mit 64 oder 128 Punkten Kantenlänge, Bump-Mapping nur an der Waffe in der Hand, sonst ist das Relief in die Textur gerechnet; keine Schatten |
-| Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, Gras und Farne werden mit dem Abstand dünner |
+| Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Schiffe bis 3200; was aus vielen Teilen besteht (Sandsäcke, Masten), wird zu einfachen Körpern; Texturen mit 64 oder 128 Punkten Kantenlänge, Bump-Mapping nur an der Waffe in der Hand, sonst ist das Relief in die Textur gerechnet; Schatten nur als dunkler Boden |
+| Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, Gras und Farne werden mit dem Abstand dünner; wie weit sie reichen, richtet sich nach der Rechenzeit |
 | Figuren | Koreaner und das eigene Team mit Skelett und den Bewegungen des Spiels | 17 Knochen, zwei je Punkt, keine Mimik |
-| Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten für Bildeffekte und Radar tun nichts |
+| Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten ohne Entsprechung bleiben still |
 | Filme | Vorspann, Flug in der C-17, Fallschirmsprung und die Szenen im Spiel, mit Kamera, Darstellern, englischen Stimmen und Untertiteln | Bewegungen mit 6 Bildern je Sekunde gespeichert und dazwischen berechnet |
-| Waffen | Vier Waffen mit den Händen des Nanosuits und den Bewegungen des Spiels; Feuermodi, Schalldämpfer, Reflexvisier und Lampe | Bewegungen mit 6 bis 15 Bildern je Sekunde. Zubehör ist von Anfang an dabei. Zielfernrohr, Laser und Granatwerfer fehlen |
-| Regeln | Nanosuit mit vier Betriebsarten, Nachtsicht, Granaten, Nahkampf, Fahrzeuge und Boote, zerstörbare Dinge | Physik nur für lose Gegenstände, kein Fernglas |
-| Gegner | Plätze, Gruppen, Wege und Werte | **Eigene KI:** hören, sehen, suchen, Deckung nehmen, Granaten werfen, Verstärkung. Sie verhalten sich ähnlich, nicht gleich |
+| Bildeffekte | Unschärfe, Bewegungsunschärfe, Körnung, Störung, Frost, Atem, Regen auf dem Visier, Farbe und Helligkeit, ausgelöst vom Graphen der Mission | Unscharfe Bilder werden mit 256 × 192 Punkten berechnet, Tiefenschärfe ist nur ein Dunst |
+| Waffen | Vier Waffen mit den Händen des Nanosuits und den Bewegungen des Spiels; Feuermodi, Schalldämpfer, Reflexvisier, Zielfernrohr, Fernvisier, Lampe, Laser und Granatwerfer | Bewegungen mit 6 bis 15 Bildern je Sekunde. Zubehör ist von Anfang an dabei |
+| Regeln | Nanosuit mit vier Betriebsarten, Nachtsicht, Fernglas, Radar mit Störsender, Granaten, Nahkampf, Fahrzeuge und Boote, zerstörbare Dinge | Physik nur für lose Gegenstände; das Fernglas markiert Gegner, solange man sie ansieht, danach bleiben sie auf dem Radar |
+| Gegner | Plätze, Gruppen, Wege, Werte und Rollen; 22 Arten von Zurufen in den Stimmen der Demo | **Eigene KI nach den Skripten der Demo:** Verdacht, gemeinsame Suche, Deckungswechsel, Umgehen, Handzeichen des Anführers, Granaten nach festen Pausen, Rückkehr auf den Posten. Die Verhaltensbäume der CryEngine laufen nicht selbst, das Verhalten ist also ähnlich, nicht gleich |
 | Klang | Stimmen, Schüsse, Einschläge, Schritte je Untergrund, Fahrzeuge, Umgebung | Je Klang nur wenige Varianten, kein Hall |
 | Musik | Die Stücke der Mission; der Graph wählt das Thema, die Lage die Stimmung | Wechsel mit kurzer Blende statt im Takt |
 
@@ -67,8 +68,9 @@ Eine andere Mission oder ein anderes Spiel ist nicht vorgesehen: `DEMO=1` ist au
 | L | beim Vorwärtsgehen rennen, im Stehen zielen |
 | Steuerkreuz hoch | springen |
 | Steuerkreuz runter | ducken; halten: hinlegen |
-| Steuerkreuz links | benutzen, einsteigen, nehmen, sonst laden; halten und Y: nächste Waffe, A: Feuermodus, X: Visier, B: Schalldämpfer, L: Lampe |
-| Steuerkreuz rechts | Granate; halten und A, B, X oder Y: Panzerung, Stärke, Tarnung, Tempo; halten und L: Nachtsicht |
+| Steuerkreuz links | benutzen, einsteigen, nehmen, sonst laden; halten und Y: nächste Waffe, A: Feuermodus, A auch: Granatwerfer, X: Kimme/Reflexvisier/Zielfernrohr/Fernvisier, B: Schalldämpfer, L: Lampe/Laser, R: Granatwerfer anbringen |
+| Steuerkreuz rechts | Granate; halten und A, B, X oder Y: Panzerung, Stärke, Tarnung, Tempo; halten und L: Nachtsicht, R: Fernglas |
+| Mit Fernglas | R: 2-, 4-, 8-fach; L: weglegen. Mit dem Fernvisier zielen und Steuerkreuz hoch: 4- oder 10-fach |
 | Start | Pause mit Aufträgen; im Film: weiter (auch A) |
 
 Nach dem Tod geht es am letzten Speicherpunkt weiter. Mit einer Speicherkarte (VMU) bleibt der Stand auch beim Ausschalten

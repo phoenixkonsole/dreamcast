@@ -21,6 +21,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+from . import adpcm
+
 STEP = np.array([7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
                  494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442,
                  11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767])
@@ -29,6 +31,9 @@ MUSIC = 32000
 
 # what the console plays: name, how many different ones, rate, how loud, seconds at most, events (all of them in one after another: "+", with a pause: ">seconds")
 G, F, I = "physics:bullet_impact:mat_", "physics:footstep_walk:mat_", "interface:suit:"
+# what the soldiers shout, as their game has it (libs/readability): of each soldier in turn
+SHOUTS = [("HEAR", 3, "alerthearsolo"), ("SEE", 2, "alertseegroup"), ("THREAT", 2, "alertthreatheargroup"), ("CONTACT", 4, "contactgroup"), ("COMBAT", 4, "combatgroup"), ("RAIN", 3, "bulletrain"), ("DOWN", 3, "aidowngroup"), ("GRENADE", 2, "grenade"), ("INCOMING", 2, "incominggrenade"),
+          ("RELOAD", 2, "reloading"), ("SEARCH", 3, "searching"), ("LOST", 2, "lost"), ("MOVE", 2, "movecommand"), ("COVER", 2, "supressingfire"), ("TAUNT", 3, "taunt"), ("RELAX", 2, "relaxgroup"), ("PAIN", 4, "pain"), ("DEATH", 4, "death"), ("BODY", 2, "checkbody"), ("HELP", 2, "callinghelp"), ("CHAT", 4, "idlechatter_close"), ("BLIND", 1, "confused")]
 SOUNDS = [
     ("SCAR", 3, 22050, 1., 1., "weapons:scar:fire_fp_single_outdoor"), ("FY71", 3, 22050, 1., 1., "weapons:fy71:fire_fp_single_outdoor"),
     ("SHOTGUN", 1, 22050, 1., 1.9, "weapons:shotgun:fire_outdoor_fp"), ("SOCOM", 2, 22050, 1., 1.2, "weapons:socom:fire_outdoor_fp weapons:socom:fire_fp"),
@@ -54,6 +59,9 @@ SOUNDS = [
     ("BIRD", 4, 16000, .7, 3., "environment:random_oneshots_natural:animals_birds_dawn environment:random_oneshots_natural:animal_birds_tropic_3d environment:random_oneshots_natural:oneshot_animals_scared_nobattle_3d"),
     ("SHORE", 1, 11025, .9, -5.9, "environment:amb_natural_no_battle:ambience_beach_2"), ("JUNGLE", 1, 11025, .9, -5.9, "environment:amb_natural_animals:ambience_in_the_jungle_02"),
     ("CAR", 1, 11025, .9, -2., "vehicles:us_ltv:run"), ("BOAT", 1, 11025, .9, -2., "vehicles:us_smallboat:run"),
+    ("LAUNCH", 1, 22050, .9, 1., "weapons:scar:fire_grenademode_fp"), ("LOAD_LAUNCHER", 1, 22050, .8, 1.5, "weapons:scar:scar_reload_10_grenadein"),
+    ("GLASS_ON", 1, 22050, .7, .8, I + "binocular_select"), ("GLASS_OFF", 1, 22050, .7, .8, I + "binocular_deselect"), ("ZOOM", 1, 22050, .7, .6, I + "binocular_zoom_in"), ("TAGGED", 1, 22050, .7, .6, I + "binocular_tagged"),
+    *((f"SAY_{n}", v, 11025, .95, 1.9, "say:" + e) for n, v, e in SHOUTS),
     *((f"STEP_{n}", 3, 16000, .8, .45, F + a + "_fp") for n, a in (("SAND", "sand_dry"), ("GRASS", "grass"), ("DIRT", "dirt"), ("STONE", "concrete"), ("WOOD", "wood_hollow"), ("METAL", "metal_grate"), ("WATER", "water_shallow"), ("LEAVES", "vegetation"))),
     *((f"HIT_{n}", 2, 22050, .8, .5, G + a) for n, a in (("SAND", "sand"), ("GRASS", "grass"), ("DIRT", "dirt"), ("STONE", "concrete"), ("WOOD", "wood_solid"), ("METAL", "metal_sheet"), ("WATER", "water"), ("LEAVES", "vegetation"), ("FLESH", "flesh"))),
 ]
@@ -149,6 +157,14 @@ class Banks:
 
     def event(self, name, k):
         """the k-th way it can sound; name#2: heard from afar"""
+        if name.startswith("say:"):                 # the k-th thing that is said, each time by another
+            for who in (k % 3 + 1, 1):
+                for n in (f"{k:02}", f"{k:02}a"):
+                    b = self.files.read(f"languages/dialog/ai_korean_soldier_{who}/{name[4:]}_{n}.mp2")
+                    if b:
+                        b = subprocess.run(["ffmpeg", "-v", "quiet", "-i", "pipe:0", "-ac", "1", "-ar", "22050", "-f", "s16le", "pipe:1"], input=b, stdout=subprocess.PIPE).stdout
+                        return np.frombuffer(b[:len(b) & ~1], "<i2") / 32768., 22050
+            return None
         if "/" in name:                             # no event, just a file
             return self.sound(*name.split("/")) if not k else None
         name, _, layer = name.partition("#")
@@ -185,12 +201,13 @@ class Banks:
             return None
         n = int(min(abs(long) * rate, 65000))
         if long < 0:                                # runs on and on: the end goes over into the start
-            n = min(n, len(out) * 4 // 5) // 32 * 32
+            n = min(n, len(out) * 4 // 5) // 64 * 64
             soft = min(n // 5, len(out) - n)
             w = np.linspace(0, 1, soft)
             start = out[:n].copy()
             start[:soft] = start[:soft] * np.sqrt(w) + out[n:n + soft] * np.sqrt(1 - w)
-            return start
+            calm = np.abs(start) + np.abs(np.roll(start, -1)) + np.abs(np.roll(start, -2))
+            return np.roll(start, -int(calm.argmin()))        # each time round the chip begins at rest
         loud = np.flatnonzero(abs(out) > .004)
         if not len(loud):
             return None
@@ -211,25 +228,11 @@ def sample(a, rate, to):
     return np.fft.irfft(f, n) * n / len(a)
 
 
-def pack4(a, rate):
-    """as the sound chip likes it"""
-    f = io.BytesIO()
-    with wave.open(f, "wb") as w:
-        w.setparams((1, 2, rate, 0, "NONE", ""))
-        w.writeframes((np.clip(a, -1, 1) * 32767).astype("<i2").tobytes())
-    return _ffmpeg(f.getvalue(), "-ac", "1")
-
-
 def _ffmpeg(raw, *how):
     b = subprocess.run(["ffmpeg", "-v", "quiet", "-i", "pipe:0", *how, "-c:a", "adpcm_yamaha", "-f", "wav", "pipe:1"], input=raw, stdout=subprocess.PIPE).stdout
     at = b.find(b"data")
     b = b[at + 8:] if at > 0 else b""
-    return b + bytes(-len(b) % 32)
-
-
-def _one(job):
-    a, rate, loud = job
-    return pack4(a / max(abs(a).max(), 1e-6) * .95, rate)
+    return b + bytes([adpcm.REST]) * (-len(b) % 32)
 
 
 def sounds(files, run=map, more=()):
@@ -241,7 +244,7 @@ def sounds(files, run=map, more=()):
             a = banks.make(s, k)
             if a is None:
                 break
-            jobs.append((a, s[2], s[3]))
+            jobs.append(a)
             what.append((i, s))
             seen += 1
         if not seen:
@@ -250,7 +253,7 @@ def sounds(files, run=map, more=()):
         return None, banks.missing
     at, head, body = 8 + 20 * len(jobs), [], []
     at += -at % 32
-    for (i, s), b in zip(what, run(_one, jobs)):
+    for (i, s), b in zip(what, adpcm.encode([a / max(abs(a).max(), 1e-6) * .95 for a in jobs])):
         head.append(struct.pack("<2H2I2HI", i, int(s[3] * 255), at, len(b), s[2], s[4] < 0, 0))
         body.append(b)
         at += len(b)

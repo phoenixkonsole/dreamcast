@@ -7,7 +7,7 @@ DEMO.BIN: "DEM1", then u32 how many and u32 where for each of these, in this ord
   values  f32
   areas   i32 thing, f32 low, high, u16 first point, u16 points
   points  2 f32
-  kinds   of plants, 24 bytes: i16 model, u16 picture, f32 half the width, height, radius of the trunk, u32 colour, u32 flags (1: a stone, 2: small)
+  kinds   of plants, 24 bytes: i16 model, u16 picture, f32 half the width, height, radius of the trunk, u32 colour, u32 flags (1: a stone, 2: small, 4, 8: may cover meadows, the ground of the wood)
   cells   u32 first plant of each square of 64 m, one more at the end
   plants  u16 x, u16 z (65536ths of the side), i16 y (64ths), u8 kind, u8 size (32nds), u8 turn, u8
   nodes   u16 kind, u16 inputs, u32 first input, i32 thing
@@ -32,14 +32,16 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageFilter
 
-from . import bank, bodies, cgf, cry, figure, hands, shapes, small, sounds, stage, tools_, world
+from . import adpcm, bank, bodies, cgf, cry, figure, hands, shapes, small, sounds, stage, tools_, world
 from .cgf import FormatError
 from .story import KINDS, PORTS
+from .story import port as port_of
 
 SIDE, CELL = 2560, 4
 SPARKLE = [("clouds/compact_distant_02", 128, "cloud"), ("clouds/compact_distant_10", 128, "cloud"), ("clouds/compact_distant_03", 128, "cloud"), ("sprites/grenadeexplo1/fireball1_tiled_hq", 256, "add"), ("sprites/dirt_smoke", 128, "alpha"),
-           ("sprites/muzzleflash/aa_ak4muzzle_00", 64, "add"), ("defaults/water_foam", 128, "grey"), ("lights/sun_big", 64, "add"), ("lights/flare8", 64, "add")]
-ROOM = 2900 << 10                                  # for pictures in the memory of the chip, beside those of the land
+           ("sprites/muzzleflash/aa_ak4muzzle_00", 64, "add"), ("defaults/water_foam", 128, "grey"), ("lights/sun_big", 64, "add"), ("lights/flare8", 64, "add"),
+           ("=objects/weapons/attachments/scope_assault/textures/crosshair", 256, "alpha"), ("=libs/ui/hud_binoculars_texture1", 256, "alpha"), ("=objects/weapons/fx/laser_beam_new", 64, "lit"), ("=libs/ui/hud_radarcompassstealth_texture01", 64, "add")]
+ROOM = 2790 << 10                                  # for pictures in the memory of the chip, beside those of the land
 LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys", "soils", "surface", "feel"]
 CLASSES = ["point", "prop", "still", "break", "blast", "loose", "man", "area", "near", "car", "boat", "effect", "goal", "pickup", "anchor", "spawn", "help", "use", "scout", "door", "animal", "wreck"]
 C = {n: i for i, n in enumerate(CLASSES)}
@@ -138,6 +140,9 @@ class Texts:
         return at, bytes(chars)
 
 
+ROLES = {"camper": 1, "sneaker": 2, "leader": 3}      # what kind of fighter he is, else one who goes from cover to cover
+
+
 class Demo:
     def __init__(self, files, note=print):
         self.files, self.note = files, note
@@ -234,7 +239,7 @@ class Demo:
                 out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a.reshape(256, 2, 256, 2, 3).mean((1, 3)) * 255).astype("u1")), False), 0, 5. if "cliff" in m[0][0] else 3.2))
             number[k] = have[m[0][0]]
         for kind, (name, side, how) in enumerate(SPARKLE, 1):
-            im = shapes.picture(self.files, "textures/" + name + ".dds")
+            im = shapes.picture(self.files, (name[1:] if name[0] == "=" else "textures/" + name) + ".dds")
             if im is None:
                 continue
             a = np.asarray(im.resize((side, side), Image.LANCZOS if im.width > side else Image.BICUBIC)).astype(np.float32) / 255
@@ -244,6 +249,8 @@ class Demo:
             elif how == "grey":
                 a = np.repeat(np.clip(.5 + (a[..., :3].mean(-1, keepdims=True) - a[..., :3].mean()) * .8, 0, 1), 3, -1)
             leaves = how in ("cloud", "alpha")
+            if how == "lit":                       # what is seen of it is in the alpha
+                a = np.clip(a[..., :3] * a[..., 3:] * 1.6, 0, 1)
             if how == "add":
                 a = a[..., :3]
             out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a * 255).astype("u1")), leaves), kind, 1.))
@@ -280,7 +287,7 @@ class Demo:
                 in_ = (i >= 0) & (j >= 0) & (i < SIDE) & (j < SIDE)
                 goal[j[in_], i[in_]] = 1
         l = self.level
-        size = {}
+        leaves = np.clip(np.asarray(Image.fromarray(rng.integers(0, 256, (1100, 1100), "u1")).filter(ImageFilter.GaussianBlur(1.1))).astype(np.float32) / 255 * 5 - 1.55, .35, 1)
         for k, x, y, z, s in l.plants:                                              # round spots under the trees
             if l.kinds[k] not in self.crowns or not (4 <= x - self.x0 < SIDE - 4 and 4 <= y - self.y0 < SIDE - 4):
                 continue
@@ -294,12 +301,21 @@ class Demo:
             if i1 <= i0 or j1 <= j0:
                 continue
             gx, gz = np.arange(i0, i1) + .5 - px, np.arange(j0, j1) + .5 - pz
-            k = np.clip(1.25 - (gx[None] ** 2 + gz[:, None] ** 2) / (r * r), 0, 1) * .40
+            k = np.clip(1.25 - (gx[None] ** 2 + gz[:, None] ** 2) / (r * r), 0, 1) * .55
+            k = k * leaves[j0 % 512:, i0 % 512:][:k.shape[0], :k.shape[1]]           # light falls through
             w = dark[j0:j1, i0:i1]
-            np.maximum(w, np.minimum(1 - (1 - w) * (1 - k), .62), out=w)
+            np.maximum(w, np.minimum(1 - (1 - w) * (1 - k), .74), out=w)
         def soft(a, r):
             return np.asarray(Image.fromarray((a * 255).astype("u1")).filter(ImageFilter.GaussianBlur(r))).astype(np.float32) / 255
-        return np.clip(soft(dark, .8), 0, 1), np.clip(soft(deep, 1.3), 0, 1)
+        grown = np.zeros((SIDE, SIDE), np.float32)                                    # where something grows the ground is darker and greener
+        for k, x, y, z, s in l.plants:
+            if l.kinds[k] in self.crowns and self.crowns[l.kinds[k]][1] * s < 6:
+                px, _, pz = self.point(x, y)
+                i, j = int(px), int(pz)
+                if 2 <= i < SIDE - 2 and 2 <= j < SIDE - 2 and "rock" not in l.kinds[k]:
+                    r = int(min(max(self.crowns[l.kinds[k]][0] * s, .5), 3))
+                    grown[j - r + 1:j + r, i - r + 1:i + r] += .5
+        return np.clip(soft(dark, .7), 0, 1), np.clip(soft(deep, 1.3), 0, 1), np.clip(soft(np.clip(grown, 0, 1), 1.2) * 1.3, 0, 1)
 
     def colours(self, run=map):
         """"DLC1", u32 tiles a side, then for each a number or -1, then for each number a picture of 256 by 256 (small.vq without smaller ones)"""
@@ -309,8 +325,21 @@ class Demo:
         deep = np.kron(self.h[:-1, :-1], np.ones((CELL, CELL)))
         k = np.clip(-deep / 9, 0, 1)[..., None]
         c = np.where(deep[..., None] < 0, c * (1 - k) + np.array([.42, .60, .56]) * k, c) * .92
-        dark, corner = self.shadows()
+        dark, corner, grown = self.shadows()
+        rng = np.random.default_rng(9)                                                # large and small spots: no meadow has one colour
+        spots = sum(np.asarray(Image.fromarray(rng.integers(0, 256, (SIDE // q, SIDE // q), "u1")).resize((SIDE, SIDE), Image.BICUBIC)).astype(np.float32)[..., None] / 255 * a - a / 2 for q, a in ((32, .13), (8, .14), (2, .16)))
+        dry = np.clip(deep * 2, 0, 1)[..., None]
+        green = np.clip((c[..., 1:2] - c[..., 2:3]) * 4, 0, 1)
+        c = c * (1 + spots * dry * (.45 + .75 * green)) * (1 - grown[..., None] * dry * np.array([.42, .30, .44]))
         c = c * (1 - dark[..., None] * (1 - np.array([.50, .56, .68]))) * (1 - corner[..., None] * .30)
+        gz, gx = np.gradient(self.h[:-1, :-1], CELL)                                  # steep: layers of stone, not smooth green
+        steep = np.kron(np.hypot(gx, gz), np.ones((CELL, CELL), np.float32))[..., None]
+        level = np.kron(self.h[:-1, :-1], np.ones((CELL, CELL), np.float32))
+        layers = level[..., None]
+        streak = np.asarray(Image.fromarray(rng.integers(0, 256, (SIDE // 2, SIDE // 2), "u1")).resize((SIDE, SIDE), Image.BICUBIC)).astype(np.float32)[..., None] / 255
+        stone = (.5 + .13 * np.sin(layers * 1.9 + streak * 3) + (streak - .5) * .42) * np.array([.86, .80, .72]) * .92
+        k = np.clip((steep - .75) * 1.6, 0, .72) * dry
+        c = c * (1 - k) + stone * k * (1 - dark[..., None] * .45)
         jobs, number = [], []
         for j in range(n):
             for i in range(n):
@@ -399,7 +428,7 @@ class Demo:
                 gun = 3 if "pistol" in arm else 2 if "shotgun" in arm else 0 if friend else 1
                 job = p.get("aibehavior_behaviour", "").lower()
                 self.thing("man", q, figure, 1, [_num(p, "health", 180), gun, _num(p, "groupid"), int(friend), _num(p, "sightrange", 70), _num(p, "attackrange", 70), _num(p, "accuracy", 1), _num(p, "bautodisable", 1),
-                                                 int("mounted" in job), int("gren" in arm), int(p.get("bspawnonstart", "1") == "0")], key)
+                                                 int("mounted" in job), int("gren" in arm), int(p.get("bspawnonstart", "1") == "0"), ROLES.get(p.get("aicharacter_character", "").lower(), 0)], key)
             elif what in ("ParticleEffect",):
                 n = (p.get("particleeffect") or "").lower()
                 kind = 1 if re.search("fire|flame|burn|torch", n) else 2 if re.search("smoke|steam|exhaust|dust|fog|mist", n) else 3 if re.search("splash|water|foam|wave|drip", n) else 4 if re.search("expl", n) else 0
@@ -550,7 +579,7 @@ class Demo:
             model = self.shapes.put(m, name, m.material, lots, lots // 3, grown=True)
             trunk = min(r * .8, 30) if stone else .28 if tree else 0
             self.crowns[name], self.grown[name] = (r, top), model
-            kinds.append(struct.pack("<hHfffII", -1 if model is None else model, self.pictures.drawn(im), r, top, trunk, 0xffffffff, stone | low << 1))
+            kinds.append(struct.pack("<hHfffII", -1 if model is None else model, self.pictures.drawn(im), r, top, trunk, 0xffffffff, stone | low << 1 | (4 if re.search("nicegrass|beach_bush_small_[ab]", name) else 8 if re.search("ground_fern_bush_small|small_leaves_bunch|green_fern_bush_c", name) else 0)))
             number[k] = done[name] = len(kinds) - 1
         rng = np.random.default_rng(5)
         for k, x, y, z, s in l.plants:
@@ -560,6 +589,12 @@ class Demo:
             if py < -9:
                 continue
             cells[min(int(pz / 64), per - 1) * per + min(int(px / 64), per - 1)].append(struct.pack("<2Hh4B", int(px / SIDE * 65535), int(pz / SIDE * 65535), int(np.clip(py * 64, -32768, 32767)), number[k], int(np.clip(round(s * 32), 1, 255)), int(rng.integers(256)), 0))
+        def far(b):                                # from how far away it is seen: the largest first, so that the game can stop looking in a cell that is far off
+            kind = struct.unpack("<hHfffII", kinds[b[6]])
+            h = kind[3] * b[7] / 32
+            return -(16 + h * 26 if kind[6] & 2 else 60 + h * 30)
+        for c in cells:
+            c.sort(key=far)
         first = np.cumsum([0] + [len(c) for c in cells])
         self.trunks = [(self.point(x, y)[0], self.point(x, y)[2], struct.unpack_from("<f", kinds[number[k]], 12)[0] * s) for k, x, y, z, s in l.plants if number.get(k) is not None]
         return kinds, first, b"".join(b"".join(c) for c in cells)
@@ -622,7 +657,7 @@ class Demo:
         for g in self.root.iter("FlowGraph"):
             if id(g) not in home or home[id(g)] not in self.placed:
                 continue
-            owner, here = home[id(g)], {}
+            owner, here, sort = home[id(g)], {}, {}
             if g.get("enabled") == "0" or self.placed[owner][0].get("Layer", "").lower().startswith("dev"):
                 continue
             for n in g.iter("Node"):
@@ -638,10 +673,10 @@ class Demo:
                 if kind not in KINDS:
                     self.lost[n.get("Class", "")] = self.lost.get(n.get("Class", ""), 0) + 1
                     kind = "ai:?" if kind.startswith("ai:") else "?"
-                here[n.get("Id")] = len(nodes)
+                here[n.get("Id")], sort[n.get("Id")] = len(nodes), kind
                 first, at = len(inputs), n.find("Inputs")
                 for k, v in (at.attrib if at is not None else {}).items():
-                    k = k.lower()
+                    k = port_of(k, kind)
                     k = {"gametoken_token": "token", "dialog_dialog": "text", "message": "text", "soaction_action": "text", "path_name": "text", "fadeintime": "fadetime", "color_fadecolor": "fadecolor", "seq_sequence_file": "text", "item": "text"}.get(k, k)
                     if kind == "sound:playsoundevent" and k == "sound_soundevent":
                         inputs.append((port["text"], 0, *self.call(v), 0))
@@ -679,7 +714,7 @@ class Demo:
                 nodes.append((KINDS.index(kind), len(inputs) - first, first, thing))
             for e in g.iter("Edge"):
                 a, b = here.get(e.get("nodeOut")), here.get(e.get("nodeIn"))
-                out, to = e.get("portOut", "").lower(), e.get("portIn", "").lower()
+                out, to = port_of(e.get("portOut", ""), sort.get(e.get("nodeOut"), "")), port_of(e.get("portIn", ""), sort.get(e.get("nodeIn"), ""))
                 if a is not None and b is not None and out in port and to in port and e.get("enabled") != "0":
                     edges.append((a, port[out], b, port[to]))
         self.paths(spots)
@@ -935,7 +970,7 @@ class Demo:
         at = 8 + 8 * len(self.voices)
         at += -at % 2048
         head, body = [], []
-        for v in run(sounds.voice, self.voices):   # each at the start of a sector
+        for v in adpcm.encode([np.frombuffer(v, "<i2") / 32767 for v in run(sounds.voice, self.voices)]):   # each at the start of a sector
             head.append(struct.pack("<2I", at, len(v)))
             body.append(v + bytes(-len(v) % 2048))
             at += len(body[-1])
