@@ -1197,6 +1197,16 @@ const RingStop RING_STOPS[] = {
 };
 
 void visitRing() {
+    static constexpr const char *ends[] = {"ende1", "ende2", "ende3", "ende4", "ende5", "ende6"};       // die Tafeln am Schluss
+    for (int k = 0; k < 6; ++k) if (wanted(ends[k])) {
+        game.reset();
+        game.beginRing(ring::ARENA);
+        game.chapter = 9;
+        game.screen = Game::OUTRO;
+        game.card = k;
+        game.held = 107;
+        measure(ends[k], [&](int, bool) { game.screenTime = 2.5f; });
+    }
     for (const RingStop &s : RING_STOPS) if (wanted(s.name)) {
         game.reset();
         game.screen = Game::PLAY;
