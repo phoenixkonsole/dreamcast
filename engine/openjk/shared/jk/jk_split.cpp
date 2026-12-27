@@ -418,7 +418,7 @@ qboolean JK_PlayerDead( gentity_t *self ) {
 	}
 	if ( !dead( self, 0 ) && !again ) {         /* nobody is left */
 		again = 1;
-		gi.SendConsoleCommand( "jk_start\n" );
+		gi.SendConsoleCommand( "load *respawn\n" );
 	}
 	return qtrue;
 }

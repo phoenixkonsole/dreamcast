@@ -983,7 +983,18 @@ private:
 	int			mParticleCountRender;
 	int			mGLModeEnum;
 
-	bool		mPopulated;
+#ifdef JK_PORT	/* split screen: one half of the particles for each view, or all fall twice as fast and jump between the players */
+	int			mPopulated;
+	int			mPart, mFirst, mEnd;
+	void		PickPart()
+	{
+		const bool split = backEnd.viewParms.viewportHeight < glConfig.vidHeight || backEnd.viewParms.viewportWidth < glConfig.vidWidth;
+		const bool second = split && !( backEnd.viewParms.viewportX | backEnd.viewParms.viewportY );
+		mPart	= split ? (second ? 2 : 1) : 3;
+		mFirst	= second ? mParticleCount / 2 : 0;
+		mEnd	= split && !second ? mParticleCount / 2 : mParticleCount;
+	}
+#endif
 
 
 public:
@@ -1242,6 +1253,8 @@ public:
 		}
 
 
+		PickPart();
+
 		// Update Range
 		//--------------
 		{
@@ -1293,11 +1306,11 @@ public:
 		// Now Update All Particles
 		//--------------------------
 		mParticleCountRender = 0;
-		for (particleNum=0; particleNum<mParticleCount; particleNum++)
+		for (particleNum=mFirst; particleNum<mEnd; particleNum++)
 		{
 			part			= &(mParticles[particleNum]);
 
-			if (!mPopulated)
+			if (!(mPopulated & (particleNum < mParticleCount / 2 ? 1 : 2)))
 			{
 				mRange.Pick(part->mPosition);		// First Time Spawn Location
 			}
@@ -1428,7 +1441,7 @@ public:
 				mParticleCountRender ++;
 			}
 		}
-		mPopulated = true;
+		mPopulated |= mPart;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////
@@ -1465,7 +1478,7 @@ public:
 		// Begin
 		//-------
 		qglBegin(mGLModeEnum);
-		for (particleNum=0; particleNum<mParticleCount; particleNum++)
+		for (particleNum=mFirst; particleNum<mEnd; particleNum++)
 		{
 			part = &(mParticles[particleNum]);
 			if (!part->mFlags.get_bit(WFXParticle::FLAG_RENDER))

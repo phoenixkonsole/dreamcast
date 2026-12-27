@@ -188,6 +188,9 @@ void SV_Startup( void ) {
 qboolean CM_SameMap(const char *server);
 void Cvar_Defrag(void);
 
+#ifdef JK_PORT
+void JK_SaveWait( void );
+#endif
 /*
 ================
 SV_SpawnServer
@@ -218,6 +221,10 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 
 	Com_Printf ("------ Server Initialization ------\n%s\n", com_version->string);
 	Com_Printf ("Server: %s\n",server);
+#ifdef JK_PORT	// what "Start the level again" starts
+	JK_SaveWait();
+	Cvar_Set( "jk_map", server );
+#endif
 
 	// Moved up from below to help reduce fragmentation
 	if (svs.snapshotEntities)

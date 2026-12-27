@@ -271,17 +271,25 @@ static void *cardRead( int slot, uint8_t **data, int *size, int which ) {
 
 /* ---- work for the thread */
 static struct { int slot, size; uint8_t *data; char label[LABEL + 1]; } job;
-static volatile int busy;
+static volatile int busy, hurry;
+/* Where there is room, what is to be saved is only copied and packed while the game goes on. */
+enum { RECORD = 1300 * 1024, PACKS = 150 * 1024 };
+static struct { uint8_t *data; int size; } record;
+static void packRecord( void );
 static void *work( void *unused ) {
+	if ( record.data ) {
+		packRecord();
+	}
 	if ( job.data ) {
 		const int began = Sys_Milliseconds2();
 		cardWrite( job.slot, job.data, job.size, job.label );
 		free( job.data );
 		job.data = NULL;
 		printf( "[JK] the memory card took %d ms\n", Sys_Milliseconds2() - began );
-	} else {
+	} else if ( job.slot < SLOTS ) {
 		scan();
 	}
+	job.slot = 0;
 	busy = 0;
 	return NULL;
 }
@@ -301,7 +309,15 @@ static void startWork( void ) {
 	work( NULL );
 }
 static void waitForWork( void ) {
+	hurry = 1;
 	while ( busy ) { Sys_Sleep( 10 ); }
+	hurry = 0;
+}
+/* a level that starts needs the memory */
+void JK_SaveWait( void ) {
+	hurry = 1;
+	while ( busy && record.data ) { Sys_Sleep( 10 ); }
+	hurry = 0;
 }
 
 /* ---- one saved game on its way out or in */
@@ -372,23 +388,46 @@ static void dropCheckpoint( void ) {
 	}
 }
 static void endWrite( void ) { memset( &w, 0, sizeof( w ) ); }
-qboolean JK_SaveCreate( void ) {
-	endWrite();
-	if ( busy ) {               /* two of them would be in memory */
-		say( "Wait, the memory card is still busy" );
-		return qfalse;
-	}
-	began = Sys_Milliseconds2();
-	if ( JK_HeapLeft() < NEEDED || !scratch || scratchSize < (int)( sizeof( pack_t ) + sizeof( fields_t ) + MOST ) ) {
-		say( "Not enough memory to save here" );
-		return qfalse;
-	}
-	w.p = (pack_t *)scratch;
+static void beginWrite( void *place ) {
+	w.p = (pack_t *)place;
 	w.f = (fields_t *)( w.p + 1 );
 	w.out = (uint8_t *)( w.f + 1 );
 	startFields( w.f );
 	packStart( w.p, put, NULL );
+}
+enum { PLACE = sizeof( pack_t ) + sizeof( fields_t ) + MOST };
+qboolean JK_SaveCreate( void ) {
+	if ( busy && job.slot == SLOTS ) {
+		waitForWork();
+	}
+	if ( busy ) {               /* two of them would be in memory */
+		say( "Wait, the memory card is still busy" );
+		return qfalse;
+	}
+	endWrite();
+	began = Sys_Milliseconds2();
+	record.size = 0;
+	if ( JK_HeapLeft() > RECORD + PACKS + 2 * NEEDED && ( record.data = (uint8_t *)malloc( RECORD ) ) ) {
+		return qtrue;
+	}
+	if ( JK_HeapLeft() < NEEDED || !scratch || scratchSize < PLACE ) {
+		say( "Not enough memory to save here" );
+		return qfalse;
+	}
+	beginWrite( scratch );
 	return qtrue;
+}
+static int keepRecord( uint32_t id, const void *data, int size ) {
+	const int all = 8 + ( ( size + 3 ) & ~3 );
+	if ( w.failed || record.size + all > RECORD ) {
+		w.failed = 1;
+		return 0;
+	}
+	memcpy( record.data + record.size, &id, 4 );
+	memcpy( record.data + record.size + 4, &size, 4 );
+	memcpy( record.data + record.size + 8, data, size );
+	record.size += all;
+	return size;
 }
 static void writeByte( uint8_t b ) { packWrite( w.p, &b, 1 ); }
 static void writeZeros( void ) {
@@ -399,7 +438,7 @@ static void writeZeros( void ) {
 	}
 }
 /* most of it is 0: these as a 0 and their number */
-int JK_SaveWrite( const void *from, int size, fileHandle_t f ) {
+static int writePlain( const void *from, int size ) {
 	const uint8_t *d = (const uint8_t *)from;
 	int i, k;
 	for ( i = 0; i < size; i = k ) {
@@ -417,6 +456,9 @@ int JK_SaveWrite( const void *from, int size, fileHandle_t f ) {
 	}
 	w.raw += size;
 	return w.failed ? 0 : size;
+}
+int JK_SaveWrite( const void *from, int size, fileHandle_t f ) {
+	return record.data ? keepRecord( 0, from, size ) : writePlain( from, size );
 }
 int JK_SaveRead( void *to, int size, fileHandle_t f ) {
 	uint8_t *d = (uint8_t *)to, b;
@@ -482,7 +524,7 @@ static qboolean writeChunk( uint32_t id, void *data, int size );
 qboolean JK_SaveWriteChunk( uint32_t id, void *data, int size ) {
 	allOut = ( w.first ? allOut * 31 : 0 ) + sum( data, size );
 	w.first = 1;
-	return writeChunk( id, data, size );
+	return record.data ? (qboolean)( keepRecord( id, data, size ) == size ) : writeChunk( id, data, size );
 }
 qboolean JK_SaveReadChunk( uint32_t id, void *data, int size ) {
 	const qboolean ok = readChunk( id, data, size );
@@ -490,14 +532,18 @@ qboolean JK_SaveReadChunk( uint32_t id, void *data, int size ) {
 	r.first = 1;
 	return ok;
 }
-#define JK_SaveWriteChunk writeChunk
 #define JK_SaveReadChunk readChunk
-#endif
+#else
+static qboolean writeChunk( uint32_t id, void *data, int size );
 qboolean JK_SaveWriteChunk( uint32_t id, void *data, int size ) {
+	return record.data ? (qboolean)( keepRecord( id, data, size ) == size ) : writeChunk( id, data, size );
+}
+#endif
+static qboolean writeChunk( uint32_t id, void *data, int size ) {
 	uint32_t *d = (uint32_t *)data;
 	int i, n = 0, was = 0;
 	if ( !isEntity( id, size ) ) {
-		return (qboolean)( JK_SaveWrite( data, size, 0 ) == size );
+		return (qboolean)( writePlain( data, size ) == size );
 	}
 	writeZeros();
 	packSome( w.p );
@@ -561,60 +607,122 @@ static const char *levelName( const char *map ) {
 static int slotOf( const char *name ) {
 	return !Q_stricmpn( name, "slot", 4 ) && name[4] >= '1' && name[4] < '1' + SLOTS && !name[5] ? name[4] - '1' : !Q_stricmp( name, "auto" ) ? SLOTS : -1;
 }
-/* the end of it; name: where it goes, NULL: nowhere */
-qboolean JK_SaveKeep( const char *name ) {
-	const int slot = name ? slotOf( name ) : -1;
-	head_t h;
-	uint8_t *copy = NULL;
-	if ( !w.p || slot < 0 ) {
-		endWrite();
-		return qfalse;
-	}
+static head_t head;
+static int copied;
+/* all is in w: closes it and puts it where the thread finds it, or into the checkpoint */
+static qboolean finish( int slot ) {
+	uint8_t *copy;
 	writeZeros();
 	packEnd( w.p );
-	memset( &h, 0, sizeof( h ) );
-	h.size = w.size;
 	if ( w.failed ) {
-		endWrite();
 		say( "Not enough memory to save here" );
 		return qfalse;
 	}
-	h.magic = MAGIC;
-	h.format = FORMAT;
-	h.raw = w.raw;
-	Q_strncpyz( h.map, sv_mapname->string, sizeof( h.map ) );
-	printf( "[JK] saved %s: %d KB, packed %d bytes in %d ms, heap %d KB left\n", name, (int)( w.raw / 1024 ), (int)h.size, Sys_Milliseconds2() - began, JK_HeapLeft() / 1024 );
-	Q_strncpyz( last.map, h.map, sizeof( last.map ) );
+	head.size = w.size;
+	head.raw = w.raw;
+	printf( "[JK] saved slot%d: %d KB, packed %d bytes in %d ms, the game waited %d ms, heap %d KB left\n", slot + 1, (int)( w.raw / 1024 ), (int)head.size,
+		Sys_Milliseconds2() - began, copied, JK_HeapLeft() / 1024 );
 	if ( slot == SLOTS ) {
 		dropCheckpoint();
 		if ( JK_HeapLeft() > 2 * NEEDED && ( checkpoint.data = (uint8_t *)malloc( w.size ) ) ) {        /* it stays there */
 			memcpy( checkpoint.data, w.out, w.size );
-			checkpoint.head = h;
+			checkpoint.head = head;
 			last.slot = SLOTS;
 		}
-		endWrite();
 		return qtrue;
 	}
-	if ( !( copy = (uint8_t *)malloc( sizeof( h ) + w.size ) ) ) {
-		endWrite();
+	if ( !( copy = (uint8_t *)malloc( sizeof( head ) + w.size ) ) ) {
 		say( "Not enough memory to save here" );
 		return qfalse;
 	}
-	memcpy( copy + sizeof( h ), w.out, w.size );
-	endWrite();
-	h.sum = sum( copy + sizeof( h ), h.size );
-	memcpy( copy, &h, sizeof( h ) );
-	{
+	memcpy( copy + sizeof( head ), w.out, w.size );
+	head.sum = sum( copy + sizeof( head ), head.size );
+	memcpy( copy, &head, sizeof( head ) );
+	job.data = copy;
+	job.size = sizeof( head ) + head.size;
+	last.slot = slot;
+	return qtrue;
+}
+/* in the thread: a quarter of the time is for this */
+static void packRecord( void ) {
+	void *place = malloc( PLACE );
+	int at = 0, since = Sys_Milliseconds2();
+	if ( !place ) {
+		say( "Not enough memory to save here" );
+	} else {
+		beginWrite( place );
+		while ( at < record.size ) {
+			uint32_t id;
+			int size;
+			memcpy( &id, record.data + at, 4 );
+			memcpy( &size, record.data + at + 4, 4 );
+			at += 8;
+			for ( int done = 0; done < size || !size; ) {   /* large ones in pieces */
+				const int n = id && isEntity( id, size ) ? size : size - done < 2048 ? size - done : 2048;
+				if ( n == size ) {
+					writeChunk( id, record.data + at, size );
+				} else {
+					writePlain( record.data + at + done, n );
+				}
+				done += n;
+				if ( !hurry && Sys_Milliseconds2() - since >= 5 ) {
+					Sys_Sleep( 15 );
+					since = Sys_Milliseconds2();
+				}
+				if ( !size ) {
+					break;
+				}
+			}
+			at += ( size + 3 ) & ~3;
+		}
+		finish( job.slot );
+		endWrite();
+		free( place );
+	}
+	free( record.data );
+	record.data = NULL;
+}
+/* the end of it; name: where it goes, NULL: nowhere */
+qboolean JK_SaveKeep( const char *name ) {
+	const int slot = name ? slotOf( name ) : -1;
+	if ( busy ) {
+		return qfalse;
+	}
+	if ( ( !w.p && !record.data ) || slot < 0 || ( record.data && w.failed ) ) {
+		if ( w.failed ) {
+			say( "Not enough memory to save here" );
+		}
+		free( record.data );
+		record.data = NULL;
+		endWrite();
+		return qfalse;
+	}
+	memset( &head, 0, sizeof( head ) );
+	head.magic = MAGIC;
+	head.format = FORMAT;
+	Q_strncpyz( head.map, sv_mapname->string, sizeof( head.map ) );
+	Q_strncpyz( last.map, head.map, sizeof( last.map ) );
+	copied = Sys_Milliseconds2() - began;
+	job.slot = slot;
+	if ( slot < SLOTS ) {
 		const time_t now = time( NULL );
 		const struct tm *t = localtime( &now );
 		static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-		snprintf( job.label, sizeof( job.label ), "%s, %d %.3s %02d:%02d", levelName( h.map ), t->tm_mday, months + t->tm_mon * 3, t->tm_hour, t->tm_min );
+		snprintf( job.label, sizeof( job.label ), "%s, %d %.3s %02d:%02d", levelName( head.map ), t->tm_mday, months + t->tm_mon * 3, t->tm_hour, t->tm_min );
 	}
-	job.slot = slot;
-	job.data = copy;
-	job.size = sizeof( h ) + h.size;
-	last.slot = slot;
-	say( "Saving, leave the memory card in" );
+	if ( record.data ) {
+		endWrite();
+	} else {
+		const qboolean ok = finish( slot );
+		endWrite();
+		if ( !ok || slot == SLOTS ) {
+			job.slot = 0;
+			return ok;
+		}
+	}
+	if ( slot < SLOTS ) {
+		say( "Saving, leave the memory card in" );
+	}
 	startWork();
 	return qtrue;
 }
