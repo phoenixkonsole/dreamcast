@@ -85,6 +85,7 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - Fights overdrive the sound much less
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
+- **Made for a real drive:** the mission loads in 37 seconds with an imitated drive; before, it had not finished after more than a minute. During the game the picture hardly ever waits for the disc
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
 - **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to 150 blocks). At the start of the game, Y goes on from there
 - **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
@@ -249,6 +250,7 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - In Gefechten übersteuert der Ton viel seltener
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
+- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt die Mission in 37 Sekunden, vorher war sie nach über einer Minute nicht fertig. Im Spiel wartet das Bild fast nie mehr auf die Disc
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
 - **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis 150 Blöcke). Beim Start des Spiels geht es mit Y dort weiter
 - **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
