@@ -661,7 +661,7 @@ static qboolean InTerritory (int group)
 static void Think (edict_t *self)
 {
 	kp_t *k = KP(self);
-	edict_t *p = PLAYER;
+	edict_t *p = K_Near (self);
 	float d;
 
 	self->nextthink = level.time + FRAMETIME;
@@ -1002,7 +1002,7 @@ static void DeadThink (edict_t *self)
 	if (k->frame >= k->last)
 	{
 		self->nextthink = level.time + 3;
-		if (level.time - k->born > 90 && (Far (self, PLAYER) > 1200 || !K_See (self, PLAYER)))
+		if (level.time - k->born > 90 && (Far (self, K_Near (self)) > 1200 || !K_See (self, K_Near (self))))
 			G_FreeEdict (self);         /* they get dragged off after a while */
 	}
 }
@@ -1052,9 +1052,9 @@ static void Die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 		DropThing (self, k->item, 0);
 	else if (k->arm == ARM_PISTOL)
 		DropThing (self, "ammo_bullets", 5 + rand () % 6);
-	if (k->arm == ARM_PISTOL && !PLAYER->client->pers.inventory[ITEM_INDEX(FindItem ("Pistol"))] && rand () % 3 == 0)
+	if (k->arm == ARM_PISTOL && !K_Near (self)->client->pers.inventory[ITEM_INDEX(FindItem ("Pistol"))] && rand () % 3 == 0)
 		DropThing (self, "weapon_pistol", 0);
-	if (k->arm == ARM_SHOTGUN && k->kind == K_PUNK && !PLAYER->client->pers.inventory[ITEM_INDEX(FindItem ("Shotgun"))] && rand () % 2 == 0)
+	if (k->arm == ARM_SHOTGUN && k->kind == K_PUNK && !K_Near (self)->client->pers.inventory[ITEM_INDEX(FindItem ("Shotgun"))] && rand () % 2 == 0)
 		DropThing (self, "weapon_shotgun", 0);
 	if (self->deathtarget)
 	{
@@ -1104,6 +1104,8 @@ static const char *Weapon (int kind, int arm)
 		return "pipe";
 	return kind == K_BITCH ? "gun" : "r_pstl";
 }
+const char *K_Body (int kind) { return Body (kind); }
+const char *K_WeaponModel (int kind, int arm) { return va("models/actors/%s/%s.mdx", k_kinds[kind], Weapon (kind, arm)); }
 static void Appear (edict_t *self)
 {
 	kp_t *k = KP(self);
@@ -1157,6 +1159,11 @@ void K_CastSpawn (edict_t *self)
 	kp_t *k = KP(self);
 	const char *w;
 	int a = 1, b = 1, c = 1, i;
+	if (deathmatch->value)
+	{
+		G_FreeEdict (self);
+		return;
+	}
 	if (!k->kind)
 	{
 		static const char *const names[K_KINDS] = { "", "cast_thug", "cast_punk", "cast_runt", "cast_bitch", "cast_thug_sit", "cast_dog" };
@@ -1285,10 +1292,16 @@ void K_GangLoad (edict_t *player)
 }
 
 /* the client asks for it while it loads a level */
+int Com_ServerState (void);
 void R_ActorSkins (int actor, int skin);
 void K_Skins (void)
 {
 	int i;
+	if (!Com_ServerState ())
+		return;                 /* somebody else has the game: they load when they are seen */
+	for (i=1 ; globals.edicts && i<=maxclients->value ; i++)
+		if (g_edicts[i].inuse && g_edicts[i].client->kp_body)
+			R_ActorSkins (g_edicts[i].client->kp_body, g_edicts[i].kp.clothes);
 	for (i=1 ; i<globals.num_edicts ; i++)
 		if (g_edicts[i].inuse && g_edicts[i].kp.kind && g_edicts[i].kp.kind != K_DOG)
 			R_ActorSkins (g_edicts[i].kp.kind, g_edicts[i].kp.clothes);

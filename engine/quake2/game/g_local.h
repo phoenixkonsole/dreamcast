@@ -975,6 +975,7 @@ struct gclient_s
 #ifdef KINGPIN
 	int			kp_state, kp_first, kp_last, kp_holster, kp_mood, kp_skip;	// k_weapon.c
 	float		kp_talk, kp_pull, kp_textTime, kp_cutTime;
+	int			kp_body;			// what he looks like to the others
 	edict_t		*kp_cut;			// the camera of a cut scene
 	kshop_t		kp_shop;
 #endif

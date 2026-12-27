@@ -178,7 +178,11 @@ PROTOCOL
 
 // protocol.h -- communications protocols
 
-#define	PROTOCOL_VERSION	34
+#ifdef KINGPIN		// the console only plays with its like
+#define	PROTOCOL_VERSION	1034
+#else
+#define	PROTOCOL_VERSION	1035
+#endif
 
 //=========================================
 
@@ -525,7 +529,8 @@ NET
 
 #define	PORT_ANY	-1
 
-#define	MAX_MSGLEN		1400		// max length of a message
+#define	MAX_MSGLEN		4000		// max length of a message inside of the console
+#define	MAX_NETMSG		1400		// and through a network
 #define	PACKET_HEADER	10			// two ints and a short
 
 typedef enum {NA_LOOPBACK, NA_BROADCAST, NA_IP, NA_IPX, NA_BROADCAST_IPX} netadrtype_t;

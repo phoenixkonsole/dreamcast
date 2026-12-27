@@ -528,11 +528,15 @@ void SV_BuildClientFrame (client_t *client)
 	client_frame_t	*frame;
 	entity_state_t	*state;
 	int		l;
-	int		clientarea, clientcluster;
+	int		clientcluster;
 	int		leafnum;
 	int		c_fullsend;
-	byte	*clientphs;
+	byte	*clientphs[SPLITS];
 	byte	*bitvector;
+	edict_t	*who[SPLITS];		// everybody who looks at the screen of this client
+	int		areas[SPLITS], eyes = 1, k;
+	vec3_t	at[SPLITS];
+	static byte	seen[65536/8], phs[SPLITS][65536/8];
 
 	clent = client->edict;
 	if (!clent->client)
@@ -551,19 +555,43 @@ void SV_BuildClientFrame (client_t *client)
 	for (i=0 ; i<3 ; i++)
 		org[i] = clent->client->ps.pmove.origin[i]*0.125 + clent->client->ps.viewoffset[i];
 
-	leafnum = CM_PointLeafnum (org);
-	clientarea = CM_LeafArea (leafnum);
-	clientcluster = CM_LeafCluster (leafnum);
+	who[0] = clent;
+	VectorCopy (org, at[0]);
+	if (client == svs.clients)
+		for (k=1 ; k<SPLITS && k<maxclients->value ; k++)
+			if (svs.clients[k].split && svs.clients[k].state == cs_spawned)
+			{
+				who[eyes] = svs.clients[k].edict;
+				for (i=0 ; i<3 ; i++)
+					at[eyes][i] = who[eyes]->client->ps.pmove.origin[i]*0.125 + who[eyes]->client->ps.viewoffset[i];
+				eyes++;
+			}
+	for (k=0 ; k<eyes ; k++)
+	{
+		leafnum = CM_PointLeafnum (at[k]);
+		areas[k] = CM_LeafArea (leafnum);
+		clientcluster = CM_LeafCluster (leafnum);
+		clientphs[k] = CM_ClusterPHS (clientcluster);
+		if (eyes > 1)
+			clientphs[k] = memcpy (phs[k], clientphs[k], (CM_NumClusters()+7)>>3);
+	}
 
 	// calculate the visible areas
-	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
+	frame->areabytes = CM_WriteAreaBits (frame->areabits, areas[0]);
 
 	// grab the current player_state_t
 	frame->ps = clent->client->ps;
 
 
 	SV_FatPVS (org);
-	clientphs = CM_ClusterPHS (clientcluster);
+	for (k=1 ; k<eyes ; k++)
+	{
+		int		n = (CM_NumClusters()+31)>>5;
+		memcpy (seen, fatpvs, n<<2);
+		SV_FatPVS (at[k]);
+		while (--n >= 0)
+			((long *)fatpvs)[n] |= ((long *)seen)[n];
+	}
 
 	// build up the list of visible entities
 	frame->num_entities = 0;
@@ -585,22 +613,22 @@ void SV_BuildClientFrame (client_t *client)
 			continue;
 
 		// ignore if not touching a PV leaf
-		if (ent != clent)
+		for (k=0 ; k<eyes && ent != who[k] ; k++) ;
+		if (k == eyes)
 		{
 			// check area
-			if (!CM_AreasConnected (clientarea, ent->areanum))
-			{	// doors can legally straddle two areas, so
-				// we may need to check another one
-				if (!ent->areanum2
-					|| !CM_AreasConnected (clientarea, ent->areanum2))
-					continue;		// blocked by a door
-			}
+			for (k=0 ; k<eyes ; k++)
+				if (CM_AreasConnected (areas[k], ent->areanum) || (ent->areanum2 && CM_AreasConnected (areas[k], ent->areanum2)))
+					break;
+			if (k == eyes)
+				continue;		// blocked by a door
 
 			// beams just check one point for PHS
 			if (ent->s.renderfx & RF_BEAM)
 			{
 				l = ent->clusternums[0];
-				if ( !(clientphs[l >> 3] & (1 << (l&7) )) )
+				for (k=0 ; k<eyes && !(clientphs[k][l >> 3] & (1 << (l&7) )) ; k++) ;
+				if (k == eyes)
 					continue;
 			}
 			else
@@ -637,9 +665,14 @@ void SV_BuildClientFrame (client_t *client)
 					vec3_t	delta;
 					float	len;
 
-					VectorSubtract (org, ent->s.origin, delta);
-					len = VectorLength (delta);
-					if (len > 400)
+					for (k=0 ; k<eyes ; k++)
+					{
+						VectorSubtract (at[k], ent->s.origin, delta);
+						len = VectorLength (delta);
+						if (len <= 400)
+							break;
+					}
+					if (k == eyes)
 						continue;
 				}
 			}

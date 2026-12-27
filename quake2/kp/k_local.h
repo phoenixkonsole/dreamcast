@@ -78,6 +78,17 @@ extern const char k_statusbar[];
 #define KP(e) (&(e)->kp)
 #define PLAYER (&g_edicts[1])
 #define MODEL(k) (kinds[k])
+/* k_multi.c */
+edict_t *K_Near (edict_t *self);
+void K_PlayerBody (edict_t *player);
+void K_PlayerFrame (edict_t *player);
+void K_MultiSpawn (void);
+qboolean K_Begin (edict_t *player, vec3_t at);
+const char *K_Body (int kind);
+const char *K_WeaponModel (int kind, int arm);
+int K_NavCount (void);
+void K_NavPlace (int n, vec3_t at);
+enum { S_READY, S_FIRE, S_RELOAD, S_DOWN, S_UP };       /* what a weapon does */
 extern const char *const k_kinds[K_KINDS];
 qboolean K_NoWeapons (void);        /* a bar or the shop */
 void K_Text (edict_t *player, const char *text);

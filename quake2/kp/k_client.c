@@ -17,12 +17,13 @@ typedef struct { vec3_t at, vel; float born, life, size, grow, roll, turn, alpha
 #define BITS 96
 static bit_t bits[BITS];
 static int nextBit;
-typedef struct { vec3_t at; short size, kind; int colour; float seen; } flare_t;
+typedef struct { vec3_t at; short size, kind; int colour; float seen[SPLITS]; } flare_t;
 #define FLARES 400
 static flare_t *flares;
 static int flareCount, check;
 static struct { vec3_t at; float until; } flash[4];
 static float now;
+static int owner;               /* of several players only this one sees it: 0 or -1 to -4 */
 
 static bit_t *Bit (int kind, const vec3_t at, float life, float size)
 {
@@ -213,20 +214,20 @@ static void Show (int kind, const vec3_t at, float w, float h, float roll, int c
 	e.skinnum = colour;
 	e.alpha = alpha > 1 ? 1 : alpha;
 	e.frame = shines;
+	e.owner = owner;
 	V_AddEntity (&e);
 }
-/* once per picture, with the view known */
-void KC_Frame (void)
+/* the lights of the level that this player sees, and his flashlight */
+void KC_View (int viewer, qboolean light)
 {
-	static const byte shines[P_COUNT] = { 1, 1, 0, 0, 1, 1, 1, 1 };
-	int i;
+	int i, n = viewer > 0 ? viewer - 1 : 0;
 	float dt = cls.frametime, *eye = cl.refdef.vieworg;
 	vec3_t v;
-	now = cls.realtime * 0.001f;
-	check++;
+	owner = -viewer;
 	for (i=0 ; i<flareCount ; i++)
 	{
 		flare_t *f = &flares[i];
+		float *seen = &f->seen[n];
 		float d, front;
 		VectorSubtract (f->at, eye, v);
 		front = DotProduct (v, cl.v_forward);
@@ -242,22 +243,22 @@ void KC_Frame (void)
 			VectorMA (f->at, -4 / d, v, to);
 			t = CM_BoxTrace (eye, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
 			if (t.fraction == 1)
-				f->seen = f->seen > 0 ? f->seen : 0.01f;
+				*seen = *seen > 0 ? *seen : 0.01f;
 			else
-				f->seen = f->seen < 0 ? f->seen : -0.01f;
+				*seen = *seen < 0 ? *seen : -0.01f;
 		}
-		if (f->seen > 0)
-			f->seen = f->seen + dt * 5 > 1 ? 1 : f->seen + dt * 5;
+		if (*seen > 0)
+			*seen = *seen + dt * 5 > 1 ? 1 : *seen + dt * 5;
 		else
-			f->seen = f->seen - dt * 5 < -1 ? -1 : f->seen - dt * 5;
+			*seen = *seen - dt * 5 < -1 ? -1 : *seen - dt * 5;
 		if (f->kind == P_CORONA)
 		{
-			float a = f->seen > 0 ? f->seen : 1 + f->seen < 0 || f->seen == 0 ? 0 : 1 + f->seen;
+			float a = *seen > 0 ? *seen : 1 + *seen < 0 || *seen == 0 ? 0 : 1 + *seen;
 			if (d < 100)
 				a *= d / 100;
 			Show (P_CORONA, f->at, f->size * 0.8f, f->size * 0.8f, 0, f->colour, a * 0.55f, 1);
 		}
-		else if (f->seen > 0 && f->kind == P_FIRE)
+		else if (*seen > 0 && f->kind == P_FIRE)
 		{
 			int k;
 			for (k=0 ; k<3 ; k++)
@@ -269,7 +270,7 @@ void KC_Frame (void)
 				Show (P_FIRE, p, f->size * (1 - t * 0.5f), f->size * (1 - t * 0.5f), k * 120 + t * 60, 0xffffff, (1 - t) * (t < 0.2f ? t * 5 : 1), 1);
 			}
 		}
-		else if (f->seen > 0)
+		else if (*seen > 0)
 		{
 			int k;
 			for (k=0 ; k<2 && d < 900 ; k++)
@@ -282,6 +283,26 @@ void KC_Frame (void)
 			}
 		}
 	}
+	if (light)
+	{
+		vec3_t to;
+		trace_t t;
+		VectorMA (eye, 700, cl.v_forward, to);
+		t = CM_BoxTrace (eye, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
+		VectorMA (t.endpos, -24, cl.v_forward, to);
+		V_AddLight (to, 110 + 130 * t.fraction, 0.9f, 0.9f, 0.75f);
+	}
+	owner = 0;
+}
+/* once per picture, with the view known */
+void KC_Frame (void)
+{
+	static const byte shines[P_COUNT] = { 1, 1, 0, 0, 1, 1, 1, 1 };
+	int i;
+	float dt = cls.frametime;
+	now = cls.realtime * 0.001f;
+	check++;
+	KC_View (split_view, cl.frame.playerstate.stats[26] != 0);
 	for (i=0 ; i<BITS ; i++)
 	{
 		bit_t *b = &bits[i];
@@ -301,15 +322,6 @@ void KC_Frame (void)
 	for (i=0 ; i<4 ; i++)
 		if (flash[i].until > now)
 			V_AddLight (flash[i].at, 160 + rand () % 40, 1, 0.8f, 0.45f);
-	if (cl.frame.playerstate.stats[26])
-	{	/* the flashlight */
-		vec3_t to;
-		trace_t t;
-		VectorMA (eye, 700, cl.v_forward, to);
-		t = CM_BoxTrace (eye, to, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
-		VectorMA (t.endpos, -24, cl.v_forward, to);
-		V_AddLight (to, 110 + 130 * t.fraction, 0.9f, 0.9f, 0.75f);
-	}
 }
 
 /* ---- the end */

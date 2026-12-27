@@ -13,7 +13,7 @@ enum { W = 640, H = 480, MAXTEX = 1024 };
 static uint32_t *color;
 static float *depth;
 static struct { int used, w, h, size; uint32_t *px; } tex[MAXTEX];
-static struct { rtState_t s; int n; rtVertex_t *v; } *blend;
+static struct { rtState_t s; int n; rtVertex_t *v; int clip[4]; } *blend;
 static int nblend, ablend, frame, shots, every, triangles;
 
 /* RT_PIXEL="x y": say what is drawn there in the pictures that are saved */
@@ -98,14 +98,16 @@ static int wrap( float f, int n, int clamp ) {
 	if ( clamp ) { return i < 0 ? 0 : i >= n ? n - 1 : i; }
 	return i & ( n - 1 );
 }
+static int cx0, cy0, cx1 = W, cy1 = H;
+void RTB_Clip( int x0, int y0, int x1, int y1 ) { cx0 = x0; cy0 = y0; cx1 = x1; cy1 = y1; }
 static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b, const rtVertex_t *c ) {
 	float area = ( b->x - a->x ) * ( c->y - a->y ) - ( c->x - a->x ) * ( b->y - a->y );
 	int x, y, k, x0, x1, y0, y1;
 	if ( area == 0 || !isfinite( area ) ) { return; }
-	x0 = fmaxf( 0, fminf( a->x, fminf( b->x, c->x ) ) );
-	x1 = fminf( W - 1, fmaxf( a->x, fmaxf( b->x, c->x ) ) );
-	y0 = fmaxf( 0, fminf( a->y, fminf( b->y, c->y ) ) );
-	y1 = fminf( H - 1, fmaxf( a->y, fmaxf( b->y, c->y ) ) );
+	x0 = fmaxf( cx0, fminf( a->x, fminf( b->x, c->x ) ) );
+	x1 = fminf( cx1 - 1, fmaxf( a->x, fmaxf( b->x, c->x ) ) );
+	y0 = fmaxf( cy0, fminf( a->y, fminf( b->y, c->y ) ) );
+	y1 = fminf( cy1 - 1, fmaxf( a->y, fmaxf( b->y, c->y ) ) );
 	for ( y = y0; y <= y1; y++ ) {
 		for ( x = x0; x <= x1; x++ ) {
 			float px = x + 0.5f, py = y + 0.5f, z, o[4], d[4], sc[4];
@@ -170,6 +172,10 @@ void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *
 					if ( nblend == ablend ) { blend = realloc( blend, ( ablend = ablend * 2 + 64 ) * sizeof( *blend ) ); }
 					blend[nblend].s = *s;
 					blend[nblend].n = 3;
+					blend[nblend].clip[0] = cx0;
+					blend[nblend].clip[1] = cy0;
+					blend[nblend].clip[2] = cx1;
+					blend[nblend].clip[3] = cy1;
 					blend[nblend].v = malloc( 3 * sizeof( *v ) );
 					for ( k = 0; k < 3; k++ ) { blend[nblend].v[k] = *c[k]; }
 					nblend++;
@@ -190,6 +196,7 @@ void RTB_Screenshot( const char *name ) {
 void RTB_EndFrame( void ) {
 	int i, k;
 	for ( i = 0; i < nblend; i++ ) {
+		RTB_Clip( blend[i].clip[0], blend[i].clip[1], blend[i].clip[2], blend[i].clip[3] );
 		for ( k = 0; k < blend[i].n; k += 3 ) { raster( &blend[i].s, &blend[i].v[k], &blend[i].v[k + 1], &blend[i].v[k + 2] ); }
 		free( blend[i].v );
 	}

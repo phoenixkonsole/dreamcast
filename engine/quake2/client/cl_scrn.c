@@ -1393,6 +1393,8 @@ void SCR_UpdateScreen (void)
 
 			V_RenderView ( separation[i] );
 
+			if (split_shown < 2)
+			{
 			SCR_DrawStats ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
 				SCR_DrawLayout ();
@@ -1401,6 +1403,7 @@ void SCR_UpdateScreen (void)
 
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
+			}
 
 			if (scr_timegraph->value)
 				SCR_DebugGraph (cls.frametime*300, 0);

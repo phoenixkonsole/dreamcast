@@ -22,7 +22,9 @@ void Q_Pad( int buttons, int ms );
 void Q_PadLook( float x, float y );     /* -1 to 1, for the test script */
 void Q_PadStick( float x, float y );
 void Q_Mouse( int x, int y );
+void Q_PadOther( int player, int buttons, float x, float y, int ms );      /* 1 to 3: players 2 to 4 */
 extern int q_padTest;
+extern struct pad_s { int buttons; float x, y; } q_padOther[4];     /* the test script */
 /* q_dc.c or q_pc.c */
 void Q_Init( void );
 void Q_Input( int ms );

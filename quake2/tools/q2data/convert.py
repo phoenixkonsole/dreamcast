@@ -169,6 +169,8 @@ def _convert(source, target, pool, progress, line, change):
         for n in names:
             data = source.read(n)
             more = near if n.endswith(".mdx") else palette
+            if own and n.endswith(".pcx"):
+                more = data[-768:] if len(data) > 897 and data[-769] == 12 else palette
             if n.endswith(".bsp"):
                 more = {}
                 for t in levels.names(data):
@@ -176,6 +178,7 @@ def _convert(source, target, pool, progress, line, change):
                         sizes[t] = size_of(source, t)
                     more[t] = sizes[t]
             yield n, data, more
+    own = "maps/sr1.bsp" in have        # the pictures of Kingpin have colours of their own
     names.sort(key=lambda n: not n.endswith(".bsp"))        # the long ones first
     files, heard = {"palette.bin": palette}, []
     total = len(names)

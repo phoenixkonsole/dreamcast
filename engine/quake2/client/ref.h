@@ -23,9 +23,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define	MAX_DLIGHTS		32
 #ifdef KINGPIN
-#define	MAX_ENTITIES	256
+#define	MAX_ENTITIES	400
 #else
-#define	MAX_ENTITIES	128
+#define	MAX_ENTITIES	192
 #endif
 #define	MAX_PARTICLES	4096
 #define	MAX_LIGHTSTYLES	256
@@ -81,6 +81,7 @@ typedef struct entity_s
 
 	struct image_s	*skin;			// NULL for inline skin
 	int		flags;
+	int		owner;					// more than 0: this player does not see it (himself); less: only he (his weapon)
 
 } entity_t;
 
@@ -115,6 +116,7 @@ typedef struct
 	float		blend[4];			// rgba 0-1 full screen blend
 	float		time;				// time is uesed to auto animate
 	int			rdflags;			// RDF_UNDERWATER, etc
+	int			viewer;				// which of several players, 0 = there is only one
 
 	byte		*areabits;			// if not NULL, only areas with set bits will be drawn
 

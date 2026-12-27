@@ -31,6 +31,8 @@ void K_NavLoad (void)
 	node = (node_t *)(file + 8);
 	Com_DPrintf ("%d places to walk\n", nodes);
 }
+int K_NavCount (void) { return nodes; }
+void K_NavPlace (int n, vec3_t at) { VectorCopy (node[n].at, at); }
 static qboolean Free (edict_t *self, const vec3_t from, const vec3_t to)
 {	/* as wide as a figure, above steps */
 	static vec3_t mins = { -14, -14, -4 }, maxs = { 14, 14, 24 };

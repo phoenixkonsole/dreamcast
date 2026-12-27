@@ -44,6 +44,12 @@ void PF_Unicast (edict_t *ent, qboolean reliable)
 		return;
 
 	client = svs.clients + (p-1);
+	if (client->split)
+	{
+		Split_Message (p-1, sv.multicast.data, sv.multicast.cursize);
+		SZ_Clear (&sv.multicast);
+		return;
+	}
 
 	if (reliable)
 		SZ_Write (&client->netchan.message, sv.multicast.data, sv.multicast.cursize);

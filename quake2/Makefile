@@ -10,7 +10,7 @@ SERVER := $(basename $(notdir $(wildcard $(Q)/server/*.c)))
 QCOMMON := $(basename $(notdir $(wildcard $(Q)/qcommon/*.c)))
 GAME   := $(basename $(notdir $(wildcard $(Q)/game/*.c)))
 KP     := $(basename $(notdir $(wildcard kp/*.c)))
-SYS    := q_files q_sys q_pad q_save r_main r_texture s_main
+SYS    := q_files q_sys q_pad q_save r_main r_texture s_main q_split q_view q_net q_multi
 
 DEFS  := -D_GNU_SOURCE -DC_ONLY -DNDEBUG $(EXTRA)
 FLAGS  = $(DEFS) -include sys/q_port.h -MMD -MP -w -fpermissive -std=gnu99 -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
@@ -26,6 +26,9 @@ $(1)_$(2)_OBJ := $$(CLIENT:%=$(OUT)/$(1)/$(2)/client/%.o) $$(SERVER:%=$(OUT)/$(1
 $(OUT)/$(1)/$(2)/sys/%.o: sys/%.c
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $(2) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $$($(2)_DEFS) $$< -o $$@
+$(OUT)/$(1)/$(2)/sys/line.o: ../racer/src/line.c
+	@mkdir -p $$(dir $$@)
+	$$($(1)_CC) -c -Os -std=gnu11 $$< -o $$@
 $(OUT)/$(1)/$(2)/kp/%.o: kp/%.c
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $(2) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $$($(2)_DEFS) $$< -o $$@
@@ -46,7 +49,7 @@ dc_CC    := kos-cc
 # the SH4 has a fast root and is slow with double
 dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
 dc_HOT   := $(addprefix sys/,r_main r_pvr) $(addprefix qcommon/,cmodel pmove) server/sv_world client/cl_ents client/cl_fx game/q_shared
-dc_SYS   := r_pvr q_dc
+dc_SYS   := r_pvr q_dc line
 $(foreach p,host dc,$(foreach g,quake2 kingpin,$(eval $(call program,$(p),$(g)))))
 
 $(foreach g,quake2 kingpin,$(dc_HOT:%=$(OUT)/dc/$(g)/%.o)): FLAGS += -O2
@@ -55,13 +58,14 @@ host: $(PROGRAMS:%=$(OUT)/host/%.bin)
 $(OUT)/host/quake2.bin: $(host_quake2_OBJ)
 $(OUT)/host/kingpin.bin: $(host_kingpin_OBJ)
 $(OUT)/host/%.bin:
-	$(host_CC) -Wl,--gc-sections -o $@ $^ -lm
+	$(host_CC) -Wl,--gc-sections -o $@ $^ $(LIBS) -lm
 
+$(OUT)/dc/quake2.elf $(OUT)/dc/kingpin.elf: LIBS := -lppp
 dc: $(PROGRAMS:%=$(OUT)/dc/%.elf)
 $(OUT)/dc/quake2.elf: $(dc_quake2_OBJ)
 $(OUT)/dc/kingpin.elf: $(dc_kingpin_OBJ)
 $(OUT)/dc/%.elf:
-	kos-cc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	kos-cc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ $(LIBS) -lm
 	@sh-elf-size $@
 
 # what the image creator ships

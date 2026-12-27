@@ -352,7 +352,11 @@ void SV_InitGame (void)
 
 	svs.spawncount = rand();
 	svs.clients = Z_Malloc (sizeof(client_t)*maxclients->value);
+	Split_Reserve ();
 	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64;
+	for (i=1 ; i<maxclients->value ; i++)
+		if (svs.clients[i].split)		// nothing is kept for them, but player 1 is sent more
+			svs.num_client_entities -= UPDATE_BACKUP*32;
 	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 
 	// init network stuff

@@ -336,7 +336,7 @@ void SVC_DirectConnect (void)
 	// if there is already a slot for this ip, reuse it
 	for (i=0,cl=svs.clients ; i<maxclients->value ; i++,cl++)
 	{
-		if (cl->state == cs_free)
+		if (cl->state == cs_free || cl->split)
 			continue;
 		if (NET_CompareBaseAdr (adr, cl->netchan.remote_address)
 			&& ( cl->netchan.qport == qport 
@@ -357,7 +357,7 @@ void SVC_DirectConnect (void)
 	newcl = NULL;
 	for (i=0,cl=svs.clients ; i<maxclients->value ; i++,cl++)
 	{
-		if (cl->state == cs_free)
+		if (cl->state == cs_free && !cl->split)
 		{
 			newcl = cl;
 			break;
@@ -733,7 +733,7 @@ void SV_RunGameFrame (void)
 	sv.time = sv.framenum*100;
 
 	// don't run if paused
-	if (!sv_paused->value || maxclients->value > 1)
+	if (!sv_paused->value || (maxclients->value > 1 && !Split_Alone ()))
 	{
 		ge->RunFrame ();
 
@@ -775,6 +775,7 @@ void SV_Frame (int msec)
 
 	// get packets from clients
 	SV_ReadPackets ();
+	Split_Think (msec);
 
 	// move autonomous things around if enough time has passed
 	if (!sv_timedemo->value && svs.realtime < sv.time)
@@ -961,6 +962,7 @@ void SV_Init (void)
 	zombietime = Cvar_Get ("zombietime", "2", 0);
 	sv_showclamp = Cvar_Get ("showclamp", "0", 0);
 	sv_paused = Cvar_Get ("paused", "0", 0);
+	Split_Init ();
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "0", CVAR_ARCHIVE);
@@ -1009,12 +1011,12 @@ void SV_FinalMessage (char *message, qboolean reconnect)
 	// stagger the packets to crutch operating system limited buffers
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected)
+		if (cl->state >= cs_connected && !cl->split)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected)
+		if (cl->state >= cs_connected && !cl->split)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 }

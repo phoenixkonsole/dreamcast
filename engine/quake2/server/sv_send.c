@@ -73,6 +73,11 @@ void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...)
 	va_start (argptr,fmt);
 	vsprintf (string, fmt,argptr);
 	va_end (argptr);
+	if (cl->split)
+	{
+		Split_Note (cl - svs.clients, string);
+		return;
+	}
 	
 	MSG_WriteByte (&cl->netchan.message, svc_print);
 	MSG_WriteByte (&cl->netchan.message, level);
@@ -114,7 +119,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 	{
 		if (level < cl->messagelevel)
 			continue;
-		if (cl->state != cs_spawned)
+		if (cl->state != cs_spawned || cl->split)
 			continue;
 		MSG_WriteByte (&cl->netchan.message, svc_print);
 		MSG_WriteByte (&cl->netchan.message, level);
@@ -166,6 +171,7 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 	int			j;
 	qboolean	reliable;
 	int			area1, area2;
+	qboolean	heard = false;		// player 1 gets once what anybody at his console may hear
 
 	reliable = false;
 
@@ -231,6 +237,20 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 				continue;
 			if ( mask && (!(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
 				continue;
+		}
+		if (client->split || !j)
+		{
+			if (heard || svs.clients[0].state == cs_free)
+				continue;
+			heard = true;
+			if (client->split)
+			{
+				if (reliable)
+					SZ_Write (&svs.clients[0].netchan.message, sv.multicast.data, sv.multicast.cursize);
+				else
+					SZ_Write (&svs.clients[0].datagram, sv.multicast.data, sv.multicast.cursize);
+				continue;
+			}
 		}
 
 		if (reliable)
@@ -403,7 +423,7 @@ qboolean SV_SendClientDatagram (client_t *client)
 
 	SV_BuildClientFrame (client);
 
-	SZ_Init (&msg, msg_buf, sizeof(msg_buf));
+	SZ_Init (&msg, msg_buf, client->netchan.remote_address.type == NA_LOOPBACK ? sizeof(msg_buf) : MAX_NETMSG - 10);
 	msg.allowoverflow = true;
 
 	// send over all the relevant entity_state_t
@@ -537,6 +557,11 @@ void SV_SendClientMessages (void)
 	{
 		if (!c->state)
 			continue;
+		if (c->split)
+		{
+			Split_Sent (i);
+			continue;
+		}
 		// if the reliable message overflowed,
 		// drop the client
 		if (c->netchan.message.overflowed)

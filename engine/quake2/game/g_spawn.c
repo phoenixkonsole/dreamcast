@@ -853,12 +853,12 @@ void SP_worldspawn (edict_t *ent)
 	gi.configstring (CS_MAXCLIENTS, va("%i", (int)(maxclients->value) ) );
 
 	// status bar program
+#ifdef KINGPIN
+	gi.configstring (CS_STATUSBAR, (char *)k_statusbar);
+#else
 	if (deathmatch->value)
 		gi.configstring (CS_STATUSBAR, dm_statusbar);
 	else
-#ifdef KINGPIN
-		gi.configstring (CS_STATUSBAR, (char *)k_statusbar);
-#else
 		gi.configstring (CS_STATUSBAR, single_statusbar);
 #endif
 

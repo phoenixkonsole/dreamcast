@@ -235,6 +235,7 @@ void ChangeWeapon (edict_t *ent)
 	}
 #ifdef KINGPIN
 	K_WeaponUp (ent);
+	K_PlayerBody (ent);
 #endif
 }
 

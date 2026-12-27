@@ -550,7 +550,11 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	self->client->enviro_framenum = 0;
 	self->flags &= ~FL_POWER_ARMOR;
 
+#ifdef KINGPIN
+	if (0)
+#else
 	if (self->health < -40)
+#endif
 	{	// gib
 		gi.sound (self, CHAN_BODY, gi.soundindex ("misc/udeath.wav"), 1, ATTN_NORM, 0);
 		for (n= 0; n < 4; n++)
@@ -622,6 +626,15 @@ void InitClientPersistant (gclient_t *client)
 	client->pers.inventory[client->pers.selected_item] = 1;
 
 	client->pers.weapon = item;
+#ifdef KINGPIN
+	if (deathmatch->value)
+	{
+		client->pers.weapon = FindItem ("Pistol");
+		client->pers.inventory[ITEM_INDEX(client->pers.weapon)] = 1;
+		client->pers.inventory[ITEM_INDEX(FindItem("Bullets"))] = 40;
+		client->pers.kp.clip = 10;
+	}
+#endif
 
 	client->pers.health			= 100;
 	client->pers.max_health		= 100;
@@ -872,6 +885,44 @@ edict_t *SelectCoopSpawnPoint (edict_t *ent)
 }
 
 
+/* playing together: many levels have too few places, so the others stand around the first */
+static qboolean Taken (edict_t *ent, vec3_t at)
+{
+	int i;
+	for (i=1 ; i<=maxclients->value ; i++)
+	{
+		edict_t *e = &g_edicts[i];
+		if (e != ent && e->inuse && e->client && e->health > 0 && fabs (e->s.origin[0] - at[0]) < 34 && fabs (e->s.origin[1] - at[1]) < 34
+			&& fabs (e->s.origin[2] - at[2]) < 58)
+			return true;
+	}
+	return false;
+}
+static void Beside (edict_t *ent, vec3_t origin)
+{
+	static vec3_t mins = {-16, -16, -24}, maxs = {16, 16, 32};
+	int i;
+	if (!Taken (ent, origin))
+		return;
+	for (i=0 ; i<24 ; i++)
+	{
+		vec3_t at, down;
+		trace_t t;
+		float r = 44 + (i >> 3) * 34, a = (i & 7) * (M_PI/4);
+		VectorSet (at, origin[0] + cos (a) * r, origin[1] + sin (a) * r, origin[2]);
+		t = gi.trace (origin, mins, maxs, at, ent, MASK_SOLID);
+		if (t.fraction < 1 || t.startsolid || Taken (ent, at))
+			continue;
+		VectorCopy (at, down);
+		down[2] -= 64;
+		t = gi.trace (at, mins, maxs, down, ent, MASK_PLAYERSOLID);
+		if (t.startsolid || t.fraction == 1)
+			continue;
+		VectorCopy (at, origin);
+		return;
+	}
+}
+
 /*
 ===========
 SelectSpawnPoint
@@ -917,6 +968,15 @@ void	SelectSpawnPoint (edict_t *ent, vec3_t origin, vec3_t angles)
 	VectorCopy (spot->s.origin, origin);
 	origin[2] += 9;
 	VectorCopy (spot->s.angles, angles);
+#ifdef KINGPIN
+	if (deathmatch->value)
+	{
+		K_Begin (ent, origin);
+		angles[YAW] = rand () % 360;
+	}
+#endif
+	if (coop->value)
+		Beside (ent, origin);
 }
 
 //======================================================================
@@ -1259,6 +1319,9 @@ void PutClientInServer (edict_t *ent)
 
 #ifdef KINGPIN
 	K_GangLoad (ent);
+	memset (client->resp.coop_respawn.kp.gang, 0, sizeof(client->resp.coop_respawn.kp.gang));
+	client->pers.kp.gang[0].kind = client->pers.kp.gang[1].kind = 0;
+	memset (&ent->kp, 0, sizeof(ent->kp));
 #endif
 	// force the current weapon up
 	client->newweapon = client->pers.weapon;
@@ -1632,8 +1695,10 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 
 		if (ent->movetype == MOVETYPE_NOCLIP)
 			client->ps.pmove.pm_type = PM_SPECTATOR;
+#ifndef KINGPIN
 		else if (ent->s.modelindex != 255)
 			client->ps.pmove.pm_type = PM_GIB;
+#endif
 		else if (ent->deadflag)
 			client->ps.pmove.pm_type = PM_DEAD;
 		else

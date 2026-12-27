@@ -552,14 +552,21 @@ static void SP_Camera (edict_t *self)
 qboolean K_CutStart (edict_t *camera)
 {
 	edict_t *p = PLAYER, *a, *b, *c;
+	int i;
 	if (!p->inuse || !p->client)
 		return false;
-	p->client->kp_cut = camera;
-	p->client->kp_cutTime = level.time;
-	p->client->kp_skip = 0;
-	p->client->kp_shop.keeper = NULL;
-	VectorClear (p->velocity);
-	p->flags |= FL_NOTARGET;
+	for (i=1 ; i<=maxclients->value ; i++)
+	{	/* everybody watches */
+		edict_t *e = &g_edicts[i];
+		if (!e->inuse || !e->client)
+			continue;
+		e->client->kp_cut = camera;
+		e->client->kp_cutTime = level.time;
+		e->client->kp_skip = 0;
+		e->client->kp_shop.keeper = NULL;
+		VectorClear (e->velocity);
+		e->flags |= FL_NOTARGET;
+	}
 	if (KP(camera)->name)
 		gi.sound (p, CHAN_NO_PHS_ADD+CHAN_ITEM, gi.soundindex (KP(camera)->name), 1, ATTN_NONE, 0);
 	if (Intro () && camera->targetname && !strncmp (camera->targetname, "cam_", 4))
@@ -592,9 +599,16 @@ void K_CutEnd (edict_t *p)
 	static const char *const who[] = { "ToughGuy1", "ToughGuy2", "IntroGuy" };
 	int i;
 	edict_t *e;
-	p->client->kp_cut = NULL;
-	p->client->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;
-	p->flags &= ~FL_NOTARGET;
+	for (i=1 ; i<=maxclients->value ; i++)
+	{
+		e = &g_edicts[i];
+		if (!e->inuse || !e->client || !e->client->kp_cut)
+			continue;
+		e->client->kp_cut = NULL;
+		e->client->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;
+		e->client->ps.gunindex = e->client->kp_holster || !e->client->pers.weapon ? 0 : gi.modelindex (e->client->pers.weapon->view_model);
+		e->flags &= ~FL_NOTARGET;
+	}
 	gi.sound (p, CHAN_NO_PHS_ADD+CHAN_ITEM, gi.soundindex ("-"), 1, ATTN_NONE, 0);
 	if (Intro ())
 		for (i=0 ; i<3 ; i++)
@@ -700,6 +714,7 @@ qboolean K_NoWeapons (void)
 void K_WorldSpawn (void)
 {
 	K_NavLoad ();
+	K_MultiSpawn ();
 	K_WeaponPrecache ();
 	level.pic_health = gi.imageindex ("h_man100");
 }

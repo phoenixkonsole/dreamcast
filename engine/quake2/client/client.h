@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 
 #include "ref.h"
+#include "../../../quake2/sys/q_split.h"
 
 #include "vid.h"
 #include "screen.h"

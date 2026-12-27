@@ -860,6 +860,10 @@ void G_SetClientFrame (edict_t *ent)
 	gclient_t	*client;
 	qboolean	duck, run;
 
+#ifdef KINGPIN
+	K_PlayerFrame (ent);
+	return;
+#endif
 	if (ent->s.modelindex != 255)
 		return;		// not in the player model
 

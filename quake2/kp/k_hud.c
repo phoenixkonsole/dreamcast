@@ -16,7 +16,8 @@ const char k_statusbar[] =
 	"if 24 xl 36 yt 4 pic 24 xl 36 yt 38 num 3 25 endif "
 	"if 27 xr -58 yb -80 pic 27 endif "
 	"if 7 xv 90 yb -60 pic 7 xv 120 yb -52 stat_string 8 endif "
-	"if 10 xv 0 yv 150 stat_string 10 endif ";
+	"if 10 xv 0 yv 150 stat_string 10 endif "
+	"if 29 xv 138 yt 4 num 3 14 endif ";
 
 static int Man (int health, int max)
 {
@@ -71,8 +72,12 @@ void K_SetStats (edict_t *e)
 			}
 	s[STAT_LIGHT] = p->light;
 	s[STAT_LAYOUTS] = c->kp_shop.keeper || c->showhelp ? 1 : 0;
+	if (c->showscores || level.intermissiontime)
+		s[STAT_LAYOUTS] = 1;
 	if (level.time < c->kp_textTime)
-		s[10] = CS_GENERAL;
+		s[10] = CS_GENERAL + (e - g_edicts - 1);
+	s[29] = deathmatch->value != 0;
+	s[STAT_FRAGS] = c->resp.score;
 }
 void K_Text (edict_t *p, const char *text)
 {
@@ -83,7 +88,7 @@ void K_Text (edict_t *p, const char *text)
 	for (i=0 ; i<(40 - n) / 2 ; i++)
 		s[i] = ' ';
 	Com_sprintf (s + i, n + 1, "%s", text);
-	gi.configstring (CS_GENERAL, s);
+	gi.configstring (CS_GENERAL + (p - g_edicts - 1), s);
 	p->client->kp_textTime = level.time + 3;
 }
 static void Things (edict_t *p)

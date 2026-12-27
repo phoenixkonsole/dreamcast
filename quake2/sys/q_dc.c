@@ -173,22 +173,33 @@ static void keyboard( void )
 			Key_Event( mod[i], s->last_modifiers.raw >> i & 1, now );
 	bits = s->last_modifiers.raw;
 }
+static int controller( int n, float *x, float *y )
+{
+	maple_device_t *dev = maple_enum_type( n, MAPLE_FUNC_CONTROLLER );
+	cont_state_t *c = dev ? (cont_state_t *)maple_dev_status( dev ) : NULL;
+	int i, pad = 0;
+	*x = *y = 0;
+	if ( !c )
+		return 0;
+	for ( i = 0; i < (int)( sizeof( buttons ) / sizeof( buttons[0] ) ); i++ )
+		pad |= c->buttons & buttons[i].button ? buttons[i].pad : 0;
+	*x = curve( c->joyx );
+	*y = curve( c->joyy );
+	return pad | ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
+}
 void Q_Input( int ms )
 {
-	maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER );
-	cont_state_t *c = dev ? (cont_state_t *)maple_dev_status( dev ) : NULL;
-	float x = 0, y = 0;
-	int i, pad = 0;
-	if ( c )
+	maple_device_t *dev;
+	float x, y;
+	int i, pad;
+	for ( i = 1; i < 4; i++ )
 	{
-		for ( i = 0; i < (int)( sizeof( buttons ) / sizeof( buttons[0] ) ); i++ )
-			pad |= c->buttons & buttons[i].button ? buttons[i].pad : 0;
-		pad |= ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
-		x = curve( c->joyx );
-		y = curve( c->joyy );
-		if ( cls.key_dest == key_menu )
-			pad |= ( y < -0.5f ? PAD_UP : y > 0.5f ? PAD_DOWN : 0 ) | ( x < -0.5f ? PAD_LEFT : x > 0.5f ? PAD_RIGHT : 0 );
+		pad = controller( i, &x, &y );
+		Q_PadOther( i, pad | q_padOther[i].buttons, x + q_padOther[i].x, y + q_padOther[i].y, ms );
 	}
+	pad = controller( 0, &x, &y );
+	if ( cls.key_dest == key_menu )
+		pad |= ( y < -0.5f ? PAD_UP : y > 0.5f ? PAD_DOWN : 0 ) | ( x < -0.5f ? PAD_LEFT : x > 0.5f ? PAD_RIGHT : 0 );
 	Q_PadStick( x, y );
 	Q_Pad( pad, ms );
 	if ( ( dev = maple_enum_type( 0, MAPLE_FUNC_MOUSE ) ) )

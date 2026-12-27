@@ -267,7 +267,7 @@ void K_Talk (edict_t *p, qboolean friendly)
 void K_TalkIdle (edict_t *self)
 {
 	kp_t *k = KP(self);
-	edict_t *p = PLAYER;
+	edict_t *p = K_Near (self);
 	kpers_t *s;
 	vec3_t v;
 	float d;
@@ -389,7 +389,7 @@ void K_TalkForget (void) { memset (later, 0, sizeof(later)); }
 void K_Frame (void)
 {
 	int i;
-	edict_t *p = PLAYER, *e;
+	edict_t *p, *e;
 	if (level.time < 0.3f)
 		memset (later, 0, sizeof(later));
 	for (i=0 ; i<8 ; i++)
@@ -398,6 +398,7 @@ void K_Frame (void)
 		if (!e || level.time < later[i].time)
 			continue;
 		later[i].who = NULL;
+		p = K_Near (e);
 		if (!e->inuse || e->health <= 0 || !p->inuse || !e->kp.kind)
 			continue;
 		if (e->kp.state != DO_FIGHT)

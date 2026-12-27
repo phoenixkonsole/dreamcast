@@ -312,7 +312,7 @@ void CL_ParseServerData (void)
 	cls.serverProtocol = i;
 
 	// BIG HACK to let demos from release work with the 3.0x patch!!!
-	if (Com_ServerState() && PROTOCOL_VERSION == 34)
+	if (Com_ServerState() && 1)
 	{
 	}
 	else if (i != PROTOCOL_VERSION)

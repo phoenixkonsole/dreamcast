@@ -1386,6 +1386,8 @@ static void Entities_Draw (qboolean blended)
 		entity_t *e = &view.entities[i];
 		if (((e->flags & RF_TRANSLUCENT) != 0) != blended)
 			continue;
+		if (view.viewer && e->owner && (e->owner > 0 ? e->owner == view.viewer : -e->owner != view.viewer))
+			continue;
 		if (e->flags & RF_BEAM)
 			Beam_Draw (e);
 #ifdef KINGPIN
@@ -1496,10 +1498,19 @@ static void Sky_Draw (void)
 }
 
 /* ----------------------------------------------------------- the whole view */
-#define SCALE (640.0f / viddef.width)
+static float windowX, windowY, SCALE = 2;
+void R_Window (int x, int y, int w, int h, float scale)
+{
+	windowX = x;
+	windowY = y;
+	SCALE = scale;
+	viddef.width = w / scale;
+	viddef.height = h / scale;
+	RTB_Clip (x, y, x + w, y + h);
+}
 static void View_Setup (void)
 {
-	float x = view.x * SCALE, y = view.y * SCALE, w = view.width * SCALE * 0.5f, h = view.height * SCALE * 0.5f;
+	float x = windowX + view.x * SCALE, y = windowY + view.y * SCALE, w = view.width * SCALE * 0.5f, h = view.height * SCALE * 0.5f;
 	float tx = w / tan (view.fov_x * (M_PI/360)), ty = h / tan (view.fov_y * (M_PI/360));
 	int i, k;
 	AngleVectors (view.viewangles, vfwd, vright, vup);
@@ -1572,8 +1583,8 @@ static void Rect (const rtState_t *st, float x, float y, float w, float h, float
 	zNow += 1;
 	for (i=0 ; i<4 ; i++)
 	{
-		v[i].x = (i == 1 || i == 2 ? x + w : x) * s;
-		v[i].y = (i >= 2 ? y + h : y) * s;
+		v[i].x = windowX + (i == 1 || i == 2 ? x + w : x) * s;
+		v[i].y = windowY + (i >= 2 ? y + h : y) * s;
 		v[i].z = zNow;
 		v[i].u = i == 1 || i == 2 ? u1 : u0;
 		v[i].v = i >= 2 ? v1 : v0;
@@ -1692,6 +1703,7 @@ static void R_BeginFrame (float separation)
 	if (!inFrame)
 		RTB_BeginFrame ();
 	inFrame = true;
+	R_Window (0, 0, 640, 480, 2);
 	zNow = 100;
 	left = top = 0;
 	right = 640;

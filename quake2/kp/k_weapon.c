@@ -3,7 +3,6 @@
 #include "k_fx.h"
 #include "../../engine/quake2/game/m_player.h"
 
-enum { S_READY, S_FIRE, S_RELOAD, S_DOWN, S_UP };
 static qboolean firstHand;
 #define PERS(e) (&(e)->client->pers.kp)
 #define INV(e, name) ((e)->client->pers.inventory[ITEM_INDEX(FindItem (name))])

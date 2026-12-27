@@ -39,7 +39,9 @@ static int count, level, base, memory, ringBase;
 static voice_t voices[VOICES];
 static byte ringUsed[RINGS], picture;
 static qboolean started;
-static vec3_t ear, earRight;
+static vec3_t ear, earRight, ears[SPLITS];
+static int nears = 1;           /* so many players sit before the screen */
+static qboolean Own (int entity) { return entity == cl.playernum + 1 || (entity > 0 && entity <= nears); }
 static byte part[16384 + 64] __attribute__((aligned(32)));
 cvar_t *s_volume;
 int snd_loads, snd_dropped;
@@ -84,6 +86,21 @@ static void Place (const vec3_t origin, float loud, float fall, float *left, flo
 {
 	vec3_t to;
 	float dist, side, l;
+	if (nears > 1)
+	{	/* the nearest one hears it, from the middle */
+		int i;
+		dist = 1e9f;
+		for (i=0 ; i<nears ; i++)
+		{
+			VectorSubtract (origin, ears[i], to);
+			l = VectorLength (to);
+			dist = l < dist ? l : dist;
+		}
+		dist = (dist - NEARBY) * fall;
+		l = (1 - (dist < 0 ? 0 : dist)) * loud;
+		*left = *right = l < 0 ? 0 : fall ? l * 0.5f : l;
+		return;
+	}
 	VectorSubtract (origin, ear, to);
 	dist = VectorNormalize (to) - NEARBY;
 	if (dist < 0)
@@ -393,9 +410,9 @@ static void Start (sfx_t *s, const float *origin, int entity, int channel, float
 	vec3_t at;
 	if (origin)
 		VectorCopy (origin, at);
-	else if (entity != cl.playernum + 1)
+	else if (!Own (entity))
 		CL_GetEntitySoundOrigin (entity, at);
-	if (entity == cl.playernum + 1 && !origin)
+	if (Own (entity) && !origin)
 		left = right = loud;
 	else
 		Place (at, loud, fall, &left, &right);
@@ -413,7 +430,7 @@ static void Start (sfx_t *s, const float *origin, int entity, int channel, float
 	if (!v || (v->sound && !(i < VOICES)))
 	{	/* the one that ends first, not one of the player */
 		for (i=0, v=NULL ; i<VOICES ; i++)
-			if (!voices[i].loop && voices[i].entity != cl.playernum + 1 && (!v || voices[i].end < v->end))
+			if (!voices[i].loop && !Own (voices[i].entity) && (!v || voices[i].end < v->end))
 				v = &voices[i];
 		snd_dropped++;
 	}
@@ -559,6 +576,7 @@ void S_Update (vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	now = RT_ChipTime ();
 	VectorCopy (origin, ear);
 	VectorCopy (right, earRight);
+	nears = Split_Ears (ears);
 	if (!++picture)
 		picture = 1;
 	Job_Done ();
@@ -587,7 +605,7 @@ void S_Update (vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 		vec3_t at;
 		if (!v->sound || v->loop)
 			continue;
-		if (v->entity == cl.playernum + 1 && !v->fixed)
+		if (Own (v->entity) && !v->fixed)
 		{
 			Voice_Volume (v, v->loud, v->loud);
 			continue;

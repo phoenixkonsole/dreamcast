@@ -160,7 +160,7 @@ void Netchan_Setup (netsrc_t sock, netchan_t *chan, netadr_t adr, int qport)
 	chan->incoming_sequence = 0;
 	chan->outgoing_sequence = 1;
 
-	SZ_Init (&chan->message, chan->message_buf, sizeof(chan->message_buf));
+	SZ_Init (&chan->message, chan->message_buf, adr.type == NA_LOOPBACK ? sizeof(chan->message_buf) : MAX_NETMSG-16);
 	chan->message.allowoverflow = true;
 }
 
@@ -238,7 +238,7 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 
 
 // write the packet header
-	SZ_Init (&send, send_buf, sizeof(send_buf));
+	SZ_Init (&send, send_buf, chan->remote_address.type == NA_LOOPBACK ? sizeof(send_buf) : MAX_NETMSG);
 
 	w1 = ( chan->outgoing_sequence & ~(1<<31) ) | (send_reliable<<31);
 	w2 = ( chan->incoming_sequence & ~(1<<31) ) | (chan->incoming_reliable_sequence<<31);

@@ -459,6 +459,9 @@ void V_RenderView( float stereo_separation )
 		cl.timedemo_frames++;
 	}
 
+	if (Split_Render ())
+		return;
+
 	// an invalid frame will just use the exact previous refdef
 	// we can't use the old frame if the video mode has changed, though...
 	if ( cl.frame.valid && (cl.force_refdef || !cl_paused->value) )

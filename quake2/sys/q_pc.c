@@ -13,7 +13,14 @@ void Q_Memory( const char *what ) { printf( "[Q2] %s: %d KB of heap used\n", wha
 void Q_Init( void ) { }
 void Q_Fatal( const char *text ) { exit( 1 ); }
 static void listen( int ms );
-void Q_Input( int ms ) { Q_Pad( 0, ms ); listen( ms ); }
+void Q_Input( int ms )
+{
+	int i;
+	for ( i = 1; i < 4; i++ )
+		Q_PadOther( i, q_padOther[i].buttons, q_padOther[i].x, q_padOther[i].y, ms );
+	Q_Pad( 0, ms );
+	listen( ms );
+}
 void RT_FrameLog( int frames ) { }
 int main( int argc, char **argv )
 {

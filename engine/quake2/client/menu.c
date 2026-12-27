@@ -95,7 +95,7 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
 	int		i;
 
-	if (Cvar_VariableValue ("maxclients") == 1 
+	if ((Cvar_VariableValue ("maxclients") == 1 || Split_Alone ())
 		&& Com_ServerState ())
 		Cvar_Set ("paused", "1");
 
@@ -390,13 +390,14 @@ MAIN MENU
 
 =======================================================================
 */
-#define	MAIN_ITEMS	3
+void M_Menu_Multiplayer_f (void);
+#define	MAIN_ITEMS	4
 
 #ifdef KINGPIN
-/* the picture has all the lines; two of them are not for the Dreamcast */
+/* the picture has all the lines; one of them is not for the Dreamcast */
 void M_Main_Draw (void)
 {
-	static const struct { char *name; int x, y; } lines[] = { { "m_game", 110, 66 }, { "m_option", 55, 154 }, { "m_exit", 97, 237 } };
+	static const struct { char *name; int x, y; } lines[] = { { "m_game", 110, 66 }, { "m_gang", 74, 110 }, { "m_option", 55, 154 }, { "m_exit", 97, 237 } };
 	int w, h, x, y;
 	if (!Com_ServerState ())
 		re.DrawStretchPic (0, 0, viddef.width, viddef.height, "backround");
@@ -423,6 +424,7 @@ void M_Main_Draw (void)
 	char *names[] =
 	{
 		"m_main_game",
+		"m_main_multiplayer",
 		"m_main_options",
 		"m_main_quit",
 		0
@@ -492,10 +494,14 @@ const char *M_Main_Key (int key)
 			break;
 
 		case 1:
-			M_Menu_Options_f ();
+			M_Menu_Multiplayer_f ();
 			break;
 
 		case 2:
+			M_Menu_Options_f ();
+			break;
+
+		case 3:
 			M_Menu_Quit_f ();
 			break;
 		}
@@ -828,6 +834,8 @@ static void StartGame( void )
 	M_ForceMenuOff ();
 	Cvar_SetValue( "deathmatch", 0 );
 	Cvar_SetValue( "coop", 0 );
+	Cvar_SetValue( "split", 1 );
+	Cvar_SetValue( "net_game", 0 );
 
 	Cvar_SetValue( "gamerules", 0 );		//PGM
 

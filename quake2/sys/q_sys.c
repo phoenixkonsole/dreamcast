@@ -120,48 +120,6 @@ void CDAudio_Stop( void ) { }
 void CDAudio_Update( void ) { }
 void CDAudio_Activate( qboolean active ) { }
 
-/* ---- the network inside of the console */
-#define QUEUE 4
-static struct { struct { byte data[MAX_MSGLEN]; int size; } m[QUEUE]; int get, send; } loop[2];
-netadr_t net_local_adr;
-void NET_Init( void ) { }
-void NET_Shutdown( void ) { }
-void NET_Config( qboolean multiplayer ) { }
-void NET_Sleep( int ms ) { }
-qboolean NET_GetPacket( netsrc_t sock, netadr_t *from, sizebuf_t *m )
-{
-	int i;
-	if ( loop[sock].send - loop[sock].get > QUEUE )
-		loop[sock].get = loop[sock].send - QUEUE;
-	if ( loop[sock].get >= loop[sock].send )
-		return false;
-	i = loop[sock].get++ & ( QUEUE - 1 );
-	memcpy( m->data, loop[sock].m[i].data, loop[sock].m[i].size );
-	m->cursize = loop[sock].m[i].size;
-	memset( from, 0, sizeof( *from ) );
-	from->type = NA_LOOPBACK;
-	return true;
-}
-void NET_SendPacket( netsrc_t sock, int length, void *data, netadr_t to )
-{
-	int i;
-	if ( to.type != NA_LOOPBACK )
-		return;
-	i = loop[sock ^ 1].send++ & ( QUEUE - 1 );
-	memcpy( loop[sock ^ 1].m[i].data, data, length );
-	loop[sock ^ 1].m[i].size = length;
-}
-qboolean NET_CompareAdr( netadr_t a, netadr_t b ) { return a.type == b.type && a.type == NA_LOOPBACK; }
-qboolean NET_CompareBaseAdr( netadr_t a, netadr_t b ) { return NET_CompareAdr( a, b ); }
-qboolean NET_IsLocalAddress( netadr_t a ) { return a.type == NA_LOOPBACK; }
-char *NET_AdrToString( netadr_t a ) { return a.type == NA_LOOPBACK ? "loopback" : "none"; }
-qboolean NET_StringToAdr( char *s, netadr_t *a )
-{
-	memset( a, 0, sizeof( *a ) );
-	a->type = NA_LOOPBACK;
-	return !strcmp( s, "localhost" );
-}
-
 /* ---- the loop */
 void Q_Loop( char *commands )
 {
@@ -200,12 +158,13 @@ void Q_Loop( char *commands )
 #ifdef __DREAMCAST__
 #define STEPS_FILE Q_BASE "/q2.steps"
 #endif
+struct pad_s q_padOther[4];
 void Q_Steps( void )
 {
 	static int frame;
 	static char *next;
 	float x, y;
-	int a;
+	int a, n;
 	if ( !frame++ )
 	{
 #ifdef STEPS_FILE
@@ -233,6 +192,8 @@ void Q_Steps( void )
 		next = e ? e + 1 : NULL;
 		if ( sscanf( cmd, "pad %d", &a ) == 1 )
 			q_padTest = a;
+		else if ( sscanf( cmd, "pad%d %d %f %f", &n, &a, &x, &y ) == 4 && n > 1 && n < 5 )
+			q_padOther[n - 1] = (struct pad_s){ a, x, y };
 		else if ( sscanf( cmd, "look %f %f", &x, &y ) == 2 )
 			Q_PadLook( x, y );
 		else

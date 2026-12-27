@@ -9,6 +9,12 @@ void Drop_General (edict_t *ent, gitem_t *item);
 void Drop_Ammo (edict_t *ent, gitem_t *item);
 void K_WeaponThink (edict_t *ent);
 
+static qboolean Again (edict_t *ent)     /* against each other the things come back */
+{
+	if (deathmatch->value && !(ent->spawnflags & DROPPED_ITEM))
+		SetRespawn (ent, 20);
+	return true;
+}
 static qboolean Cash (edict_t *ent, edict_t *other)
 {
 	int n = ent->kp.cash ? ent->kp.cash : ent->count ? ent->count : 10;
@@ -22,9 +28,9 @@ static qboolean Health (edict_t *ent, edict_t *other)
 	other->health += ent->item->quantity;
 	if (other->health > other->max_health)
 		other->health = other->max_health;
-	return true;
+	return Again (ent);
 }
-static qboolean Ammo (edict_t *ent, edict_t *other) { return Add_Ammo (other, ent->item, ent->count ? ent->count : ent->item->quantity); }
+static qboolean Ammo (edict_t *ent, edict_t *other) { return Add_Ammo (other, ent->item, ent->count ? ent->count : ent->item->quantity) && Again (ent); }
 static qboolean Thing (edict_t *ent, edict_t *other)
 {
 	other->client->pers.inventory[ITEM_INDEX(ent->item)]++;

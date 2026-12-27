@@ -30,6 +30,8 @@ typedef struct {
 void RTB_Init( void );
 void RTB_BeginFrame( void );
 void RTB_EndFrame( void );
+/* what follows is seen only inside; the borders are multiples of 32 */
+void RTB_Clip( int x0, int y0, int x1, int y1 );
 void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *strip, int n );
 int RTB_NewTexture( void );
 void RTB_FreeTexture( int t );

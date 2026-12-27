@@ -24,6 +24,7 @@ static uint32_t *buffer, *bufferEnd;
 static int frames, dropped, triangles, blendTris, corners;
 static rtState_t last[3];       /* every list has its own */
 static int begun[3];
+static uint32_t clip;           /* the four borders as squares, 0: the whole screen */
 static pvr_dr_state_t dr;
 static uint64_t started, busy;
 
@@ -33,7 +34,7 @@ void RTB_Init( void ) {
 	if ( !ready ) {
 		pvr_init_params_t p = {
 			{ PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-			640 * 1024, 0, 0, 1 /* no sorting */, 3, 0
+			960 * 1024, 0, 0, 1 /* no sorting */, 3, 0
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
@@ -180,6 +181,7 @@ static void newHeader( pvr_poly_hdr_t *out, const rtState_t *s ) {
 		pvr_poly_cxt_col( &c, lists[s->list] );
 	}
 	c.gen.alpha = s->list == RT_LIST_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
+	c.gen.clip_mode = PVR_USERCLIP_INSIDE;
 	c.gen.culling = PVR_CULLING_NONE;       /* rt_gl.c has done it */
 	c.gen.shading = PVR_SHADE_GOURAUD;
 	c.gen.specular = s->fog ? PVR_SPECULAR_ENABLE : PVR_SPECULAR_DISABLE;
@@ -230,10 +232,20 @@ void RTB_BeginFrame( void ) {
 	wait[0] = buffer;
 	wait[1] = bufferEnd;
 	memset( begun, 0, sizeof( begun ) );
+	clip = 0;
 	triangles = blendTris = corners = 0;
 }
 
 #define LAST RT_LAST
+/* The chip shows only the squares of 32 points inside of this. Every list needs the order. */
+static void clipOrder( uint32_t *o, uint32_t c ) {
+	o[0] = PVR_CMD_USERCLIP;
+	o[1] = o[2] = o[3] = 0;
+	o[4] = c & 255;
+	o[5] = c >> 8 & 255;
+	o[6] = c >> 16 & 255;
+	o[7] = c >> 24;
+}
 /* What waits is packed to six words. The depth is never negative: its sign marks the end of a strip,
  * depth 0 a header. */
 #define PACK 6
@@ -258,6 +270,25 @@ static void packHeader( uint32_t *o, const rtState_t *s ) {
 
 /* The two waiting lists share one buffer. Blended triangles have to keep their
  * order, so they are written downwards as whole packets and sent from the top. */
+void RTB_Clip( int x0, int y0, int x1, int y1 ) {
+	uint32_t c = x0 >> 5 | y0 >> 5 << 8 | ( ( x1 >> 5 ) - 1 ) << 16 | (uint32_t)( ( y1 >> 5 ) - 1 ) << 24, *o;
+	int i;
+	if ( c == clip ) { return; }
+	clip = c;
+	memset( begun, 0, sizeof( begun ) );
+	o = (uint32_t *)pvr_dr_target( dr );
+	clipOrder( o, c );
+	pvr_dr_commit( o );
+	if ( wait[0] + 2 * PACK > wait[1] ) { return; }
+	for ( i = 0; i < 2; i++ ) {
+		if ( i ) { wait[1] -= PACK; }
+		o = i ? wait[1] : wait[0];
+		if ( !i ) { wait[0] += PACK; }
+		o[0] = 0;
+		o[1] = PVR_CMD_USERCLIP;
+		o[2] = c;
+	}
+}
 void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *strip, int n ) {
 	int i, fresh = !begun[s->list] || memcmp( s, &last[s->list], sizeof( *s ) );
 	if ( n < 3 ) { return; }
@@ -303,7 +334,9 @@ void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *
 static void submit( const uint32_t *p ) {
 	static int fog;
 	uint32_t *o = (uint32_t *)pvr_dr_target( dr );
-	if ( !p[0] ) {
+	if ( !p[0] && p[1] == PVR_CMD_USERCLIP ) {
+		clipOrder( o, p[2] );
+	} else if ( !p[0] ) {
 		o[0] = p[1];
 		o[1] = p[2];
 		o[2] = p[3];

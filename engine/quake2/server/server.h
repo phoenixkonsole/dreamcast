@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "../qcommon/qcommon.h"
 #include "../game/game.h"
+#include "../../../quake2/sys/q_split.h"
 
 //=============================================================================
 
@@ -95,6 +96,7 @@ typedef struct
 typedef struct client_s
 {
 	client_state_t	state;
+	qboolean		split;				// a player at this console, see quake2/sys/q_split.h
 
 	char			userinfo[MAX_INFO_STRING];		// name, etc
 

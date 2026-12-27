@@ -860,6 +860,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		s1 = &cl_parse_entities[(frame->parse_entities+pnum)&(MAX_PARSE_ENTITIES-1)];
 
 		cent = &cl_entities[s1->number];
+		ent.owner = split_view && s1->number <= SPLITS ? s1->number : 0;
 
 		effects = s1->effects;
 		renderfx = s1->renderfx;
@@ -1024,7 +1025,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
-		if (s1->number == cl.playernum+1)
+		if (s1->number == cl.playernum+1 && !split_view)
 		{
 			ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
 			// FIXME: still pass to refresh
@@ -1339,6 +1340,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 			gun.oldframe = ops->gunframe;
 	}
 
+	gun.owner = -split_view;
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all

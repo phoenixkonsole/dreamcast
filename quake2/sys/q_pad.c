@@ -96,3 +96,62 @@ void Q_Pad( int buttons, int ms )
 		layer = 0;
 	}
 }
+
+/* the controllers of players 2 to 4: the same buttons, but nothing goes through the keys */
+void Q_PadOther (int n, int buttons, float x, float y, int ms)
+{
+	static const struct { const char *name; int bit; } acts[] = { { "+forward", SPLIT_FORWARD }, { "+back", SPLIT_BACK }, { "+moveleft", SPLIT_LEFT },
+		{ "+moveright", SPLIT_RIGHT }, { "+moveup", SPLIT_UP }, { "+movedown", SPLIT_DOWN }, { "+attack", SPLIT_ATTACK }, { "+use", SPLIT_USE } };
+	static struct { const char *held[BUTTONS]; int layer, time, was; } pads[SPLITS];
+	split_t *s = &splits[n];
+	int i, k, away = cls.key_dest != key_game;
+	s->lookX = away ? 0 : x;
+	s->lookY = away ? 0 : y;
+	s->act = 0;
+	if (away)
+		buttons = 0;
+	if (buttons & PAD_L)
+	{
+		if (!pads[n].layer)
+		{
+			pads[n].layer = 1;
+			pads[n].time = 0;
+		}
+		else if ((pads[n].time += ms) > TAP)
+			pads[n].layer = 2;
+	}
+	for (i=0 ; i<BUTTONS ; i++)
+	{
+		int down = (buttons & map[i].button) != 0;
+		const char *c;
+		if (!down)
+		{
+			pads[n].held[i] = NULL;
+			continue;
+		}
+		if (!pads[n].held[i])
+		{
+			if (map[i].button == PAD_START)
+			{
+				key (K_ESCAPE, true);
+				key (K_ESCAPE, false);
+				return;
+			}
+			c = pads[n].held[i] = pads[n].layer ? map[i].doesSecond : map[i].does;
+			if (c && c[0] != '+')
+				Split_Command (n, !strncmp (c, "cmd ", 4) ? c + 4 : c);
+			if (pads[n].layer)
+				pads[n].layer = 2;
+		}
+		c = pads[n].held[i];
+		for (k=0 ; c && k<sizeof(acts)/sizeof(acts[0]) ; k++)
+			if (!strcmp (c, acts[k].name))
+				s->act |= acts[k].bit;
+	}
+	if (pads[n].layer && !(buttons & PAD_L))
+	{
+		if (pads[n].layer == 1 && !away)
+			Split_Command (n, "weapnext");
+		pads[n].layer = 0;
+	}
+}
