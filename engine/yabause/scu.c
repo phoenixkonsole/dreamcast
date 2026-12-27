@@ -291,11 +291,14 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
 #ifdef OPTIMIZED_DMA
       int source_type = DMAMemoryType[(ReadAddress  & 0x1FF80000) >> 19];
       int dest_type   = DMAMemoryType[(WriteAddress & 0x1FF80000) >> 19];
-      if (WriteAdd == ((dest_type & 0x2) ? 2 : 4)) {
+      if (WriteAdd == ((dest_type & 0x2) ? 2 : 4) &&        // and not over the end of a memory
+          (ReadAddress & 0x7FFFF) + TransferSize <= 0x80000 && (WriteAddress & 0x7FFFF) + TransferSize <= 0x80000 &&
+          (dest_type != 0x23 || (WriteAddress & 0xFFF) + TransferSize <= 0x1000)) {
          // Writes don't skip any bytes, so use an optimized copy algorithm
          // if possible.
          const u8 *source_ptr = DMAMemoryPointer(ReadAddress);
          u8 *dest_ptr = DMAMemoryPointer(WriteAddress);
+         if (dest_ptr && source_ptr) VideoTouched(WriteAddress, TransferSize);
 # ifdef WORDS_BIGENDIAN
          if ((source_type & 0x30) && (dest_type & 0x30)) {
             // Source and destination are both directly accessible.
@@ -329,7 +332,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
                const u16 *source_16 = (u16 *)source_ptr;
                u16 *dest_16 = (u16 *)dest_ptr;
                u32 counter;
-               for (counter = 0; counter < TransferSize-6;
+               for (counter = 0; counter + 6 < TransferSize;
                      counter += 8, source_16 += 4, dest_16 += 4) {
                   // Use "unsigned int" rather than "u16" because some
                   // compilers try too hard to keep the high bits zero,
@@ -352,7 +355,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
                const u32 *source_32 = (u32 *)source_ptr;
                u32 *dest_32 = (u32 *)dest_ptr;
                u32 counter;
-               for (counter = 0; counter < TransferSize-12;
+               for (counter = 0; counter + 12 < TransferSize;
                      counter += 16, source_32 += 4, dest_32 += 4) {
                   u32 val0 = BSWAP16(source_32[0]);
                   u32 val1 = BSWAP16(source_32[1]);
@@ -363,10 +366,8 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
                   dest_32[2] = val2;
                   dest_32[3] = val3;
                }
-               for (; counter < TransferSize;
-                     counter += 4, source_32++, dest_32++) {
-                  *dest_32 = BSWAP16(*source_32);
-               }
+               const u16 *rest = (const u16 *)source_32; u16 *to = (u16 *)dest_32;
+               for (; counter < TransferSize; counter += 2, rest++, to++) *to = BSWAP16(*rest) & 0xFFFF;
             }
             return;
          }

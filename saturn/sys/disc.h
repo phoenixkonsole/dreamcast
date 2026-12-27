@@ -10,7 +10,7 @@ typedef struct {
 } DiscTrack;
 typedef struct {
 	char id[4];                   /* SAT1 */
-	u16 size;                     /* of a sector in SATURN.DAT: 2048, or 2336 (from the subheader on) */
+	u16 size;                     /* of a sector in SATURN.DAT: 2048, or 2336 (from the subheader on); 2352: a real CD */
 	u8 tracks, region;            /* region of the console: 1 Japan, 4 America, 12 Europe */
 	u32 leadout, sectors;         /* sectors in SATURN.DAT */
 	char product[16], title[112];

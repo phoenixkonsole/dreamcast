@@ -375,14 +375,24 @@ typedef struct {
 extern Vdp2Internal_struct Vdp2Internal;
 extern u64 lastticks;
 extern int vdp2_is_odd_frame;
+#ifdef DREAMCAST
+#define VDP2_BANDS 240
+typedef struct { int line; Vdp2 regs; } Vdp2Band;
+extern Vdp2Band vdp2_band[VDP2_BANDS];
+extern int vdp2_bands, vdp2_touched;
+extern Vdp2 Vdp2Lines[1];
+#else
 extern Vdp2 Vdp2Lines[270];
+#endif
 
 struct CellScrollData
 {
    u32 data[88];//(352/8) * 2 screens
 };
 
+#ifndef DREAMCAST
 extern struct CellScrollData cell_scroll_data[270];
+#endif
 
 // struct for Vdp2 part that shouldn't be saved
 typedef struct {

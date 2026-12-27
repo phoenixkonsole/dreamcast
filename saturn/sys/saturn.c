@@ -21,6 +21,10 @@
 #include "yabause.h"
 #include "saturn.h"
 #include "disc.h"
+#include "pack.h"
+#ifdef PLATFORM_VIDEO
+#include "video.h"
+#endif
 
 yabsys_struct yabsys;
 int saturn_skip;
@@ -333,6 +337,7 @@ void YabauseChangeTiming(int freqtype) {
 
 
 /* ---- the machine */
+void YabauseSetVideoFormat(int pal);
 extern u8 *saturn_ram(void);     /* 2 MB, aligned to 1 MB: high work RAM, then low work RAM */
 
 int saturn_init(int region, int sh2core) {
@@ -347,6 +352,18 @@ int saturn_init(int region, int sh2core) {
 	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region = region ? region : disc.region, 0, 0)) return -1;
 	MappedMemoryInit(MSH2, SSH2, NULL);
 	yabsys.IsPal = region == 10 || region >= 12; yabsys.MaxLineCount = yabsys.IsPal ? 313 : 263;
+	YabauseChangeTiming(CLKTYPE_26MHZ);
+	SH2Reset(MSH2); YabauseStopSlave();
+	Cs2Reset(); ScuReset(); ScspReset(); Vdp1Reset(); Vdp2Reset(); SmpcReset(); SH2PowerOn(MSH2);
+	return YabauseQuickLoadGame();
+}
+/* from the beginning, with the disc that is in the drive now */
+int saturn_restart(void) {
+	memset(HighWram, 0, 0x100000); memset(LowWram, 0, 0x100000); SH2WriteNotify(0x06000000, 0x100000); SH2WriteNotify(0x00200000, 0x100000);
+	memset(Vdp1Ram, 0, 0x80000); memset(Vdp2Ram, 0, 0x80000); memset(Vdp2ColorRam, 0, 0x1000); memset(SoundRam, 0, 0x80000);
+	M68KStop(); saturn_error = NULL;
+	SmpcInternalVars->regionid = disc.region;
+	YabauseSetVideoFormat(disc.region == 10 || disc.region >= 12);
 	YabauseChangeTiming(CLKTYPE_26MHZ);
 	SH2Reset(MSH2); YabauseStopSlave();
 	Cs2Reset(); ScuReset(); ScspReset(); Vdp1Reset(); Vdp2Reset(); SmpcReset(); SH2PowerOn(MSH2);
@@ -433,8 +450,12 @@ static int state_io(STATE *f, int load) {
 	PART("VDP1", Vdp1SaveState(f), Vdp1LoadState(f, version, size))
 	PART("VDP2", Vdp2SaveState(f), Vdp2LoadState(f, version, size))
 	if (load ? SoundLoadState(f) : SoundSaveState(f)) return -1;
+#ifdef PLATFORM_VIDEO
+	return load ? video_load(f) : video_save(f);
+#endif
 	return 0;
 }
+static int state_load(STATE *f);
 int saturn_save(void **data, size_t *size) {
 	STATE f = { data ? *data : NULL, 0, 0, data ? *size : (size_t)-1 };
 	int r = state_io(&f, 0);
@@ -443,7 +464,53 @@ int saturn_save(void **data, size_t *size) {
 }
 int saturn_load(void *data, size_t size) {
 	STATE f = { data, 0, size, size };
-	int r = state_io(&f, 1);
+	return state_load(&f);
+}
+static int state_load(STATE *f) {
+	int r = state_io(f, 1);
 	if (!r) { SH2WriteNotify(0x06000000, 0x100000); SH2WriteNotify(0x00200000, 0x100000); }
 	return r;
+}
+
+/* the same packed: big parts straight from and to their place, the rest through a small buffer at the end */
+static u8 *pk_at, *pk_end;
+static int pk_put(void *mem, size_t n, int load) {
+	u32 k = 0;
+	if (load) {
+		if (pk_end - pk_at < 4) return -1;
+		memcpy(&k, pk_at, 4); pk_at += 4;
+		if (k > (size_t)(pk_end - pk_at) || unpack(pk_at, k, mem, n)) return -1;
+	} else {
+		if (pk_end - pk_at < 8 || !(k = pack(mem, n, pk_at + 4, pk_end - pk_at - 4))) return -1;
+		memcpy(pk_at, &k, 4); pk_at += 4;
+	}
+	pk_at += k;
+	return 0;
+}
+static u8 pk_small[160 << 10];
+static u32 sum(const u8 *p, size_t n) { u32 a = 1, b = 0; while (n) { size_t k = n < 4096 ? n : 4096; n -= k; while (k--) b += a += *p++; a %= 65521; b %= 65521; } return b << 16 | a; }
+size_t saturn_pack(void *to, size_t room) {        /* bytes, 0: does not fit */
+	u32 h[4] = { 0x32505353 };                     /* id, size, checksum, bytes in the small part */
+	STATE f = { pk_small, 0, 0, sizeof pk_small, pk_put };
+	pk_at = (u8 *)to + 16; pk_end = (u8 *)to + room;
+	if (room < 4096 || state_io(&f, 0)) return 0;
+	u8 *big = pk_at; h[3] = f.size;
+	if (pk_put(pk_small, f.size, 0)) return 0;
+	u32 at = big - (u8 *)to; if (pk_end - pk_at < 4) return 0;
+	memcpy(pk_at, &at, 4); pk_at += 4;
+	h[1] = pk_at - (u8 *)to; h[2] = sum((u8 *)to + 16, h[1] - 16);
+	memcpy(to, h, 16);
+	return h[1];
+}
+int saturn_unpack(const void *from, size_t n) {
+	u32 h[4], at; u8 *p = (u8 *)from;
+	if (n < 32) return -1;
+	memcpy(h, p, 16);
+	if (h[0] != 0x32505353 || h[1] > n || h[1] < 32 || h[3] > sizeof pk_small || sum(p + 16, h[1] - 16) != h[2]) return -1;
+	pk_end = p + h[1] - 4; memcpy(&at, pk_end, 4);
+	if (at > h[1] - 8) return -1;
+	pk_at = p + at; if (pk_put(pk_small, h[3], 1)) return -1;
+	pk_at = p + 16; pk_end = p + at;
+	STATE f = { pk_small, 0, h[3], h[3], pk_put };
+	return state_load(&f);
 }

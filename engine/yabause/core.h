@@ -139,9 +139,11 @@ typedef struct {
 	unsigned int done;
 } IOCheck_struct;
 
-typedef struct { u8 *data; size_t pos, size, limit; } STATE;  /* a save state in memory */
+/* a save state in memory. big, if set, takes over everything of 2 KB or more, to pack it from its place */
+typedef struct STATE { u8 *data; size_t pos, size, limit; int (*big)(void *mem, size_t bytes, int load); } STATE;
 static INLINE size_t st_write(const void *p, size_t s, size_t n, STATE *f) {
    size_t b = s * n;
+   if (f->big && b >= 2048) return f->big((void *)p, b, 0) ? 0 : n;
    if (f->pos + b > f->limit) return 0;
    if (f->data) memcpy(f->data + f->pos, p, b);
    f->pos += b; if (f->pos > f->size) f->size = f->pos;
@@ -149,6 +151,7 @@ static INLINE size_t st_write(const void *p, size_t s, size_t n, STATE *f) {
 }
 static INLINE size_t st_read(void *p, size_t s, size_t n, STATE *f) {
    size_t b = s * n;
+   if (f->big && b >= 2048) return f->big(p, b, 1) ? 0 : n;
    if (f->pos + b > f->size) return 0;
    memcpy(p, f->data + f->pos, b); f->pos += b;
    return n;

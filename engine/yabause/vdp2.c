@@ -38,8 +38,16 @@ Vdp2 * Vdp2Regs;
 Vdp2Internal_struct Vdp2Internal;
 Vdp2External_struct Vdp2External;
 
+#ifdef DREAMCAST
+/* the registers are kept for the lines where a program has changed them, not for every line */
+struct CellScrollData cell_scroll_data[1];
+Vdp2 Vdp2Lines[1];
+Vdp2Band vdp2_band[VDP2_BANDS];
+int vdp2_bands, vdp2_touched;
+#else
 struct CellScrollData cell_scroll_data[270];
 Vdp2 Vdp2Lines[270];
+#endif
 
 static int autoframeskipenab=0;
 static int throttlespeed=0;
@@ -72,6 +80,7 @@ u32 FASTCALL Vdp2RamReadLong(u32 addr) {
 
 void FASTCALL Vdp2RamWriteByte(u32 addr, u8 val) {
    addr &= 0x7FFFF;
+   VDP2_TOUCH(addr);
    T1WriteByte(Vdp2Ram, addr, val);
 }
 
@@ -79,6 +88,7 @@ void FASTCALL Vdp2RamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp2RamWriteWord(u32 addr, u16 val) {
    addr &= 0x7FFFF;
+   VDP2_TOUCH(addr);
    T1WriteWord(Vdp2Ram, addr, val);
 }
 
@@ -86,6 +96,7 @@ void FASTCALL Vdp2RamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp2RamWriteLong(u32 addr, u32 val) {
    addr &= 0x7FFFF;
+   VDP2_TOUCH(addr);
    T1WriteLong(Vdp2Ram, addr, val);
 }
 
@@ -114,6 +125,7 @@ u32 FASTCALL Vdp2ColorRamReadLong(u32 addr) {
 
 void FASTCALL Vdp2ColorRamWriteByte(u32 addr, u8 val) {
    addr &= 0xFFF;
+   CRAM_TOUCH(addr);
    T2WriteByte(Vdp2ColorRam, addr, val);
 }
 
@@ -121,6 +133,7 @@ void FASTCALL Vdp2ColorRamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp2ColorRamWriteWord(u32 addr, u16 val) {
    addr &= 0xFFF;
+   CRAM_TOUCH(addr);
    T2WriteWord(Vdp2ColorRam, addr, val);
 //   if (Vdp2Internal.ColorMode == 0)
 //      T1WriteWord(Vdp2ColorRam, addr + 0x800, val);
@@ -130,6 +143,7 @@ void FASTCALL Vdp2ColorRamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp2ColorRamWriteLong(u32 addr, u32 val) {
    addr &= 0xFFF;
+   CRAM_TOUCH(addr);
    T2WriteLong(Vdp2ColorRam, addr, val);
 }
 
@@ -326,6 +340,7 @@ void Vdp2Reset(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void Vdp2VBlankIN(void) {
+   if (Vdp1External.manualchange) Vdp1External.changed = 1;
    VIDCore->Vdp2DrawEnd();
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
@@ -358,6 +373,19 @@ void Vdp2HBlankOUT(void) {
    int i;
    Vdp2Regs->TVSTAT &= ~0x0004;
 
+#ifdef DREAMCAST
+   if (vdp2_touched && yabsys.LineCount + 1 < yabsys.VBlankLineCount)
+   {
+      vdp2_touched = 0;
+      /* what the program does when a picture begins counts for all of it */
+      if (yabsys.LineCount < 4) vdp2_bands = 0;
+      if (vdp2_bands < VDP2_BANDS)
+      {
+         vdp2_band[vdp2_bands].line = vdp2_bands ? yabsys.LineCount + 1 : 0;
+         vdp2_band[vdp2_bands++].regs = *Vdp2Regs;
+      }
+   }
+#else
    if (yabsys.LineCount < 270)
    {
       u32 cell_scroll_table_start_addr = (Vdp2Regs->VCSTA.all & 0x7FFFE) << 1;
@@ -368,12 +396,17 @@ void Vdp2HBlankOUT(void) {
          cell_scroll_data[yabsys.LineCount].data[i] = T1ReadLong(Vdp2Ram, cell_scroll_table_start_addr + i * 4);
       }
    }
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 Vdp2 * Vdp2RestoreRegs(int line, Vdp2* lines) {
+#ifdef DREAMCAST
+   return NULL;
+#else
    return line > 270 ? NULL : lines + line;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -403,15 +436,17 @@ void Vdp2VBlankOUT(void) {
 
    VIDCore->Vdp2DrawStart();
 
-   if (Vdp2Regs->TVMD & 0x8000) {
+   if (Vdp2Regs->TVMD & 0x8000)
       VIDCore->Vdp2DrawScreens();
-      if (Vdp1Regs->PTMR == 2) Vdp1Draw();
-   }
    else
-   {
       VIDCore->Vdp2DispOff();
-      if (Vdp1Regs->PTMR == 2) Vdp1Draw();
-   }
+
+   /* plotting starts by itself only when the frame buffers have been changed */
+   if (Vdp1Regs->PTMR == 2 && ((Vdp1Regs->FBCR & 2) == 0 || Vdp1External.changed)) Vdp1Draw();
+   Vdp1External.changed = 0;
+#ifdef DREAMCAST
+   vdp2_bands = 0; vdp2_touched = 1;
+#endif
 
    if ((Vdp1Regs->FBCR & 2) && (Vdp1Regs->TVMR & 8))
       Vdp1External.manualerase = 1;
@@ -510,6 +545,9 @@ void FASTCALL Vdp2WriteByte(u32 addr, UNUSED u8 val) {
 
 void FASTCALL Vdp2WriteWord(u32 addr, u16 val) {
    addr &= 0x1FF;
+#ifdef DREAMCAST
+   vdp2_touched = 1;
+#endif
 
    switch (addr)
    {

@@ -94,6 +94,14 @@ extern VideoInterface_struct VIDDummy;
 
 extern u8 * Vdp1Ram;
 
+/* When video memory was written last, in pictures: 128 bytes (VDP1), 32 bytes (VDP2) and 16 colours (CRAM)
+ * share a stamp. The renderer of the Dreamcast only makes textures again whose memory has changed. */
+extern u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now, vdp1_last, vdp2_last, cram_last;
+#define VDP1_TOUCH(a) (vdp1_time[(a) >> 7] = vdp1_last = video_now)
+#define VDP2_TOUCH(a) (vdp2_time[(a) >> 5] = vdp2_last = video_now)
+#define CRAM_TOUCH(a) (cram_time[(a) >> 5] = cram_last = video_now)
+void VideoTouched(u32 addr, u32 size);      /* the same after a transfer to a Saturn address */
+
 u8 FASTCALL	Vdp1RamReadByte(u32);
 u16 FASTCALL	Vdp1RamReadWord(u32);
 u32 FASTCALL	Vdp1RamReadLong(u32);
@@ -130,6 +138,7 @@ typedef struct {
    int disptoggle;
    int manualerase;
    int manualchange;
+   int changed;
 } Vdp1External_struct;
 
 extern Vdp1External_struct Vdp1External;

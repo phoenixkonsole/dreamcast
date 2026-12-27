@@ -4,9 +4,12 @@
 
 /* saturn.c */
 int saturn_init(int region, int sh2core);  /* 0 when a disc was started */
+int saturn_restart(void);                  /* the same with another disc or from the beginning */
 void saturn_frame(void);
 int saturn_save(void **data, size_t *size);   /* size only when data is NULL */
 int saturn_load(void *data, size_t size);
+size_t saturn_pack(void *to, size_t room);         /* the same packed: bytes, 0 when it does not fit */
+int saturn_unpack(const void *from, size_t n);
 extern int saturn_skip;                    /* 1: this picture is not drawn */
 extern const char *saturn_error;
 extern int saturn_saved;                   /* counts writes to the backup memory */

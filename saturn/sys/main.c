@@ -1,0 +1,375 @@
+/* The Saturn emulator on the Dreamcast: start, controllers, menu, memory cards and save states.
+ * GPL v2 or later.
+ *
+ * For tests: KEYS="60:start 300:a" presses buttons by the picture, STATS=1 prints what a second costs,
+ * STATE=n saves in picture n and loads 60 pictures later. */
+#include <kos.h>
+#include <dc/vmu_pkg.h>
+#include <dc/vmufs.h>
+#include <dc/sd.h>
+#include <dc/flashrom.h>
+#include <kos/blockdev.h>
+#include <fat/fs_fat.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sh2core.h"
+#include "sh2int.h"
+#include "vdp1.h"
+#include "vdp2.h"
+#include "cs2.h"
+#include "cdbase.h"
+#include "m68kc68k.h"
+#include "peripheral.h"
+#include "scsp.h"
+#include "yabause.h"
+#include "saturn.h"
+#include "disc.h"
+#include "dcdisc.h"
+#include "video.h"
+#include "pack.h"
+#include "sh2jit.h"
+#ifndef KEYS
+#define KEYS ""
+#endif
+
+KOS_INIT_FLAGS(INIT_DEFAULT);
+
+extern VideoInterface_struct VIDPowerVR;
+SH2Interface_struct *SH2CoreList[] = { &SH2Jit, &SH2DebugInterpreter, NULL };
+VideoInterface_struct *VIDCoreList[] = { &VIDPowerVR, NULL };
+CDInterface *CDCoreList[] = { &SaturnDisc, NULL };
+PerInterface_struct *PERCoreList[] = { &PERDummy, NULL };
+M68K_struct *M68KCoreList[] = { &M68KC68K, NULL };
+void YuiSwapBuffers(void) { }
+void YuiErrorMsg(const char *s) { printf("SAT error: %s\n", s); }
+int YabThreadStart(unsigned id, void (*f)(void *), void *a) { return -1; } void YabThreadSleep(void) { } void YabThreadWake(unsigned id) { } void YabThreadWait(unsigned id) { } void YabThreadYield(void) { } void YabThreadRemoteSleep(unsigned id) { }
+u8 *saturn_ram(void) { u8 *p = memalign(0x100000, 0x200000); if (p) memset(p, 0, 0x200000); return p; }
+void sound_pause(int on);
+
+static int german;
+#define T(en, de) (german ? de : en)
+#define WHITE 0xFFFFFFFF
+#define GREY  0xFFA0A8B8
+#define GOLD  0xFFFFC040
+
+/* ---- a message for some seconds, over the picture */
+static char note[80]; static u64 note_until;
+static void say(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(note, sizeof note, f, a); va_end(a); note_until = timer_ms_gettime64() + 2500; printf("SAT %s\n", note); }
+static void show_note(void) {
+	if (timer_ms_gettime64() >= note_until) return;
+	int w = video_text_width(note);
+	video_box(320 - w / 2 - 12, 436, w + 24, 32, 0xC0101828); video_text(320 - w / 2, 440, WHITE, note);
+}
+
+/* ---- settings, the same for all discs */
+enum { LAYOUTS = 4 };
+static const char *const pad_name[] = { "-", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
+static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, 0, { 1, 2, 4, 3, 7, 8 } };
+static const u8 layout[LAYOUTS - 1][6] = {    /* A B X Y L R of the Dreamcast */
+	{ 1, 2, 3, 4, 7, 8 },                     /* adventures: A does, B goes back */
+	{ 1, 2, 4, 5, 3, 6 },                     /* six buttons: C and Z on the triggers */
+	{ 3, 2, 1, 5, 7, 8 },                     /* driving: C is the pedal, below the thumb */
+};
+static const char *layout_name(int n) { return n == 0 ? "Adventure" : n == 1 ? T("Six buttons", "Sechs Tasten") : n == 2 ? T("Driving", "Rennspiel") : T("Own", "Eigene"); }
+static const u8 *keys_of(void) { return set.layout < LAYOUTS - 1 ? layout[set.layout] : set.own; }
+
+/* ---- memory cards */
+static u8 icon[512];
+static const u16 icon_pal[4] = { 0x0000, 0xF248, 0xF8BF, 0xFFFF };
+static void make_icon(void) {                 /* a planet with its ring */
+	for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+		int dx = 2 * x - 31, dy = 2 * y - 31, d = dx * dx + dy * dy, r = dx * dx / 4 + (dy + dx / 3) * (dy + dx / 3) * 5;
+		int c = d < 330 ? dx + dy < -10 ? 2 : 1 : 0;
+		if (r > 160 && r < 235 && (d >= 330 || dy + dx / 3 > 0)) c = 3;
+		icon[y * 16 + x / 2] |= x & 1 ? c : c << 4;
+	}
+}
+static maple_device_t *card_with(const char *file, void **b, int *n) {
+	maple_device_t *d, *first = NULL;
+	for (int i = 0; (d = maple_enum_type(i, MAPLE_FUNC_MEMCARD)); i++) { if (!first) first = d; if (b && vmufs_read(d, file, b, n) >= 0 && *b) return d; }
+	return first;
+}
+static void *card_load(const char *file, int *size) {
+	void *b = NULL, *r = NULL; int n = 0; vmu_pkg_t p;
+	card_with(file, &b, &n);
+	if (b && !vmu_pkg_parse(b, n, &p) && (r = malloc(p.data_len + 1))) { memcpy(r, p.data, p.data_len); *size = p.data_len; }
+	free(b);
+	return r;
+}
+static int card_save(const char *file, const char *text, const void *data, int size) {      /* blocks that it takes, or -1 */
+	static vmu_pkg_t p; void *old = NULL; u8 *b = NULL; int n = 0, r = -1;
+	maple_device_t *d = card_with(file, &old, &n); free(old);
+	if (!d) return -1;
+	memset(&p, 0, sizeof p); strcpy(p.desc_short, "Sega Saturn"); snprintf(p.desc_long, sizeof p.desc_long, "%.31s", text); strcpy(p.app_id, "SATURNDC");
+	memcpy(p.icon_pal, icon_pal, sizeof icon_pal); p.icon_cnt = 1; p.icon_data = icon; p.data = data; p.data_len = size;
+	if (vmu_pkg_build(&p, &b, &n) >= 0) r = vmufs_write(d, file, b, n, VMUFS_OVERWRITE);
+	free(b);
+	return r < 0 ? -1 : (n + 511) / 512;
+}
+static const char *file_of(const char *kind) {       /* 12 characters: the kind and the product number */
+	static char f[16]; int n = sprintf(f, "%s", kind);
+	for (const char *p = disc.product; *p && p < disc.product + 10 && n < 12; p++) if ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z')) f[n++] = *p;
+	f[n] = 0;
+	return f;
+}
+static void set_load(void) { int n; void *p = card_load("SATURN_SET", &n); if (p && n >= (int)sizeof set && !memcmp(p, "SAC1", 4)) memcpy(&set, p, sizeof set); free(p); set.layout %= LAYOUTS; set.filter %= FILTERS; set.place %= 3; }
+static void set_save(void) { card_save("SATURN_SET", T("Settings", "Einstellungen"), &set, sizeof set); }
+
+/* the backup memory of the Saturn; it is written on the side, two seconds after the program's last write */
+static u8 bup_copy[0x10000], bup_packed[0x8000 + 600]; static char bup_file[16]; static volatile int bup_busy;
+static void bup_load(void) {
+	int n; u8 *p = card_load(file_of("SB"), &n);
+	if (p && !unpack(p, n, bup_copy, 0x10000)) { memcpy(BupRam, bup_copy, 0x10000); printf("SAT backup memory: loaded\n"); }
+	free(p);
+}
+static void *bup_thread(void *a) {
+	int n = pack(bup_copy, 0x10000, bup_packed, sizeof bup_packed), r = n ? card_save(bup_file, disc.title, bup_packed, n) : -1;
+	if (r < 0) say(T("No memory card with free space: the game cannot save", "Keine Speicherkarte mit Platz: Spielstand nicht gesichert"));
+	else say(T("Saved on the memory card, %d blocks", "Auf der Speicherkarte gesichert, %d Bl\xF6""cke"), r);
+	bup_busy = 0;
+	return NULL;
+}
+static void bup_frame(void) {
+	static int seen, quiet;
+	if (saturn_saved != seen) { seen = saturn_saved; quiet = 120; return; }
+	if (!quiet || --quiet) return;
+	if (bup_busy) { quiet = 30; return; }
+	memcpy(bup_copy, BupRam, 0x10000); strcpy(bup_file, file_of("SB")); bup_busy = 1;
+	thd_create(1, bup_thread, NULL);
+}
+
+/* ---- save states: always in memory, and on a card if that is wanted */
+enum { P_MEMORY, P_SD, P_VMU };
+#define SLOTS 3
+static struct { u8 *data; u32 packed; } slot[SLOTS]; static int slot_now;
+static const char *place_name(int p) { return p == P_MEMORY ? T("Console, until it is switched off", "Konsole, bis zum Ausschalten") : p == P_SD ? T("SD card", "SD-Karte") : T("Memory card (VMU)", "Speicherkarte (VMU)"); }
+static int sd_ready(void) {
+	static int ok; static kos_blockdev_t dev; uint8_t type;
+	if (ok) return 1;
+	if (sd_init() || sd_blockdev_for_partition(0, &dev, &type)) return 0;
+	fs_fat_init();
+	return ok = !fs_fat_mount("/sd", &dev, FS_FAT_MOUNT_READWRITE);
+}
+static const char *sd_name(int s) { static char n[64]; snprintf(n, sizeof n, "/sd/%s.%d", file_of("SS"), s + 1); return n; }
+static void state_save(int s) {
+	free(slot[s].data); slot[s].data = NULL;
+	/* the older ones give way before this one fails */
+	u32 room = 0; u8 *to = NULL; size_t n = 0;
+	for (int k = 0; ; ) {
+		for (room = 3 << 20; room >= 512 << 10 && !(to = malloc(room)); room -= 256 << 10) ;
+		if (to && (n = saturn_pack(to, room))) break;
+		free(to); to = NULL;
+		while (k < SLOTS && !slot[k].data) k++;
+		if (k == SLOTS) { say(T("The state could not be saved", "Speichern nicht m\xF6glich")); return; }
+		free(slot[k].data); slot[k].data = NULL;
+	}
+	u8 *less = realloc(to, n); if (less) to = less;
+	slot[s].data = to; slot[s].packed = n;
+	say(T("State %d saved", "Stand %d gespeichert"), s + 1);
+	if (set.place == P_SD) {
+		FILE *f = sd_ready() ? fopen(sd_name(s), "wb") : NULL; int ok = f && fwrite(to, n, 1, f) == 1;
+		if (f && fclose(f)) ok = 0;
+		if (ok) fs_fat_sync("/sd");
+		say(ok ? T("State %d saved on the SD card", "Stand %d auf der SD-Karte gespeichert") : T("State %d: only in the console, no SD card", "Stand %d: nur in der Konsole, keine SD-Karte"), s + 1);
+	} else if (set.place == P_VMU) {
+		int r = n < 100 << 10 ? card_save(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), disc.title, to, n) : -1;
+		say(r > 0 ? T("State %d saved on the memory card", "Stand %d auf der Speicherkarte gespeichert") : T("State %d: only in the console, it needs %d blocks", "Stand %d: nur in der Konsole, er braucht %d Bl\xF6""cke"), s + 1, (int)(n + 1200) / 512);
+	}
+	printf("SAT state: %u bytes\n", (unsigned)n);
+}
+static void state_load(int s) {
+	if (!slot[s].data && set.place) {             /* from the card */
+		u8 *b = NULL; int n = 0;
+		if (set.place == P_VMU) b = card_load(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), &n);
+		else if (sd_ready()) {
+			FILE *f = fopen(sd_name(s), "rb");
+			if (f) { fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 32 && n < 4 << 20 && (b = malloc(n)) && fread(b, n, 1, f) != 1) n = 0; fclose(f); }
+		}
+		if (b && n > 32) { slot[s].data = b; slot[s].packed = n; b = NULL; }
+		free(b);
+	}
+	if (!slot[s].data) { say(T("State %d is empty", "Stand %d ist leer"), s + 1); return; }
+	if (saturn_unpack(slot[s].data, slot[s].packed)) { say(T("This state cannot be loaded", "Dieser Stand ist nicht lesbar")); return; }
+	say(T("State %d loaded", "Stand %d geladen"), s + 1);
+}
+
+/* ---- controllers */
+static PerPad_struct *pad[2];
+static u32 held(int port) {                    /* buttons of a controller, triggers and stick as buttons */
+	maple_device_t *d = maple_enum_type(port, MAPLE_FUNC_CONTROLLER); cont_state_t *c = d ? maple_dev_status(d) : NULL;
+	if (!c) return 0;
+	u32 b = c->buttons;
+	if (c->ltrig > 90) b |= 1 << 16;
+	if (c->rtrig > 90) b |= 1 << 17;
+	/* a stick has no edges: eight directions, a slant counts from 22 degrees */
+	int x = c->joyx, y = c->joyy, ax = abs(x), ay = abs(y);
+	if (ax * ax + ay * ay > 48 * 48) { if (ax * 5 > ay * 2) b |= x < 0 ? CONT_DPAD_LEFT : CONT_DPAD_RIGHT; if (ay * 5 > ax * 2) b |= y < 0 ? CONT_DPAD_UP : CONT_DPAD_DOWN; }
+	return b;
+}
+static const struct { u8 i, m; } bit[10] = { { 0, 0 }, { 0, 4 }, { 0, 1 }, { 0, 2 }, { 1, 0x40 }, { 1, 0x20 }, { 1, 0x10 }, { 1, 8 }, { 1, 0x80 }, { 0, 8 } };
+static const u32 dc_button[6] = { CONT_A, CONT_B, CONT_X, CONT_Y, 1 << 16, 1 << 17 };
+static void press(PerPad_struct *p, u32 b) {
+	p->padbits[0] = p->padbits[1] = 0xFF;
+	const u8 *k = keys_of();
+	for (int i = 0; i < 6; i++) if (b & dc_button[i]) p->padbits[bit[k[i]].i] &= ~bit[k[i]].m;
+	if (b & CONT_START) p->padbits[0] &= ~8;
+	if (b & CONT_DPAD_RIGHT) p->padbits[0] &= ~0x80; if (b & CONT_DPAD_LEFT) p->padbits[0] &= ~0x40;
+	if (b & CONT_DPAD_DOWN) p->padbits[0] &= ~0x20; if (b & CONT_DPAD_UP) p->padbits[0] &= ~0x10;
+}
+static u32 frames;
+static u32 scripted(void) {
+	static const struct { const char *n; u32 b; } B[] = { { "right", CONT_DPAD_RIGHT }, { "left", CONT_DPAD_LEFT }, { "down", CONT_DPAD_DOWN }, { "up", CONT_DPAD_UP }, { "start", CONT_START }, { "a", CONT_A }, { "b", CONT_B }, { "c", CONT_X }, { "x", CONT_Y }, { "l", 1 << 16 }, { "r", 1 << 17 }, { "menu", CONT_START | 3 << 16 } };
+	u32 r = 0; int len = 0, at = 0; char b[16];
+	for (const char *k = KEYS; *k && sscanf(k, " %d:%15[a-z]%n", &at, b, &len) == 2; k += len)
+		if (frames >= (u32)at && frames < (u32)at + 6) for (int i = 0; i < 12; i++) if (!strcmp(b, B[i].n)) r |= B[i].b;
+	return r;
+}
+
+/* ---- menu */
+static int swap_disc(int first);
+static void wait_release(void) { while (held(0) & ~(CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) thd_sleep(10); }
+static u32 again_key(void) {                   /* a new press, or a held direction that repeats */
+	static u32 last; static int n; u32 b = held(0) | held(1), r = b & ~last;
+	if (b == last && b & 0xF0) { if (++n > 20 && n % 5 == 0) r = b & 0xF0; } else n = 0;
+	last = b;
+	return r;
+}
+static void menu(void) {
+	enum { GO, SAVE, LOAD, PLACE, LAYOUT, OWN, LOOK, SIZE, AGAIN, SWAP, ITEMS };
+	int at = 0, change = 0, leave = 0, own = 0; char v[80];
+	sound_pause(1); video_dim = 1; again_key();
+	while (!leave) {
+		video_text(60, 34, GOLD, "SEGA SATURN"); video_text(220, 34, GREY, disc.title[0] ? disc.title : "");
+		for (int i = 0, y = 78; i < ITEMS; i++, y += 32) {
+			const char *n = "", *val = "";
+			switch (i) {
+			case GO: n = T("Continue", "Weiter"); break;
+			case SAVE: n = T("Save state", "Stand speichern"); sprintf(v, "< %d >%s", slot_now + 1, slot[slot_now].data ? T("  used", "  belegt") : ""); val = v; break;
+			case LOAD: n = T("Load state", "Stand laden"); sprintf(v, "< %d >", slot_now + 1); val = v; break;
+			case PLACE: n = T("States are kept in", "St\xE4nde liegen in"); val = place_name(set.place); break;
+			case LAYOUT: n = T("Buttons", "Tasten"); val = layout_name(set.layout); break;
+			case OWN: { static char w[90]; const u8 *k = keys_of(); int p = 0; static const char *dn[] = { "A", "B", "X", "Y", "L", "R" };
+				for (int j = 0; j < 6; j++) p += sprintf(w + p, at == OWN && own == j ? "[%s:%s] " : "%s:%s ", dn[j], pad_name[k[j]]); n = T("  Dreamcast:Saturn", "  Dreamcast:Saturn"); val = w; } break;
+			case LOOK: n = T("Picture", "Bild"); val = set.filter == 0 ? T("Sharp", "Scharf") : set.filter == 1 ? T("Smooth", "Weich") : set.filter == 2 ? T("Scan lines", "Bildzeilen") : T("Smooth, scan lines", "Weich, Bildzeilen"); break;
+			case SIZE: n = T("Size", "Gr\xF6\xDF""e"); val = set.full ? T("Whole screen", "Ganzer Schirm") : T("Exact lines", "Genaue Zeilen"); break;
+			case AGAIN: n = T("Restart the game", "Spiel neu starten"); break;
+			case SWAP: n = T("Another disc", "Andere Disc einlegen"); break;
+			}
+			if (i == at) video_box(48, y - 3, 544, 30, 0xC0304878);
+			video_text(60, y, i == at ? WHITE : GREY, n); video_text(300, y, i == at ? GOLD : GREY, val);
+		}
+		video_text(60, 414, GREY, T("L+R+Start: menu   L+R+X: save   L+R+Y: load", "L+R+Start: Men\xFC   L+R+X: speichern   L+R+Y: laden"));
+		show_note();
+		video_filter = set.filter; video_full = set.full;
+		video_again(); vid_waitvbl();
+		u32 b = again_key(); int d = b & CONT_DPAD_RIGHT ? 1 : b & CONT_DPAD_LEFT ? -1 : 0, ok = b & CONT_A;
+		if (b & CONT_DPAD_DOWN) at = (at + 1) % ITEMS;
+		if (b & CONT_DPAD_UP) at = (at + ITEMS - 1) % ITEMS;
+		if (b & (CONT_B | CONT_START)) leave = 1;
+		if (!d && !ok) continue;
+		switch (at) {
+		case GO: if (ok) leave = 1; break;
+		case SAVE: if (ok) state_save(slot_now); else slot_now = (slot_now + d + SLOTS) % SLOTS; break;
+		case LOAD: if (ok) { state_load(slot_now); leave = 1; } else slot_now = (slot_now + d + SLOTS) % SLOTS; break;
+		case PLACE: set.place = (set.place + (d ? d : 1) + 3) % 3; change = 1; break;
+		case LAYOUT: set.layout = (set.layout + (d ? d : 1) + LAYOUTS) % LAYOUTS; change = 1; break;
+		case OWN: if (set.layout != LAYOUTS - 1) { memcpy(set.own, keys_of(), 6); set.layout = LAYOUTS - 1; }
+			if (d) own = (own + d + 6) % 6; else set.own[own] = (set.own[own] + 1) % 9; change = 1; break;
+		case LOOK: set.filter = (set.filter + (d ? d : 1) + FILTERS) % FILTERS; change = 1; break;
+		case SIZE: set.full ^= 1; change = 1; break;
+		case AGAIN: if (ok) { drive_block(1); if (saturn_restart()) say(T("The disc cannot be started", "Die Disc startet nicht")); drive_block(0); leave = 1; } break;
+		case SWAP: if (ok) leave = swap_disc(0) + 1; break;
+		}
+	}
+	if (change) set_save();
+	wait_release();
+	video_dim = 0; sound_pause(0);
+}
+
+/* ---- another disc: one of the creator or a real one of the Saturn */
+static int swap_disc(int first) {              /* 1: there is a disc to start, 0: back */
+	int opened = 0;
+	for (;;) {
+		int s = drive_state();
+		if (s == DRIVE_OPEN) opened = 1;
+		if (s == DRIVE_READY && (opened || first)) {
+			if (first) return 1;
+			/* the same program asks for its next disc: it goes on; anything else starts */
+			static char was[16]; (void)was;
+			return 1;
+		}
+		video_text(152, 120, GOLD, "SEGA SATURN");
+		video_text(152, 176, WHITE, T("Open the lid of the Dreamcast,", "Deckel der Dreamcast \xF6""ffnen,"));
+		video_text(152, 208, WHITE, T("put in a Saturn disc and", "eine Saturn-Disc einlegen und"));
+		video_text(152, 240, WHITE, T("close the lid.", "den Deckel schlie\xDF""en."));
+		video_text(152, 304, GREY, s == DRIVE_OPEN ? T("The lid is open", "Der Deckel ist offen") : s == DRIVE_WAIT ? T("Reading ...", "Lese ...") : s == DRIVE_WRONG ? T("This is no Saturn disc", "Das ist keine Saturn-Disc") : s == DRIVE_EMPTY ? T("No Saturn disc", "Keine Saturn-Disc") : "");
+		if (!first) video_text(152, 360, GREY, T("B: back", "B: zur\xFC""ck"));
+		video_again(); vid_waitvbl();
+		u32 b = again_key();
+		if (!first && b & CONT_B) return 0;
+		if (b & CONT_A && s != DRIVE_WAIT) drive_look(0);
+	}
+}
+
+static void fail(const char *s) {
+	printf("SAT stop: %s\n", s);
+	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
+}
+
+int main(void) {
+	dbgio_dev_select("scif");
+	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
+	vid_set_mode(DM_640x480, PM_RGB565);
+	make_icon();
+	if (video_init() || drive_init()) { printf("SAT no memory\n"); return 1; }
+	set_load(); video_filter = set.filter; video_full = set.full;
+	drive_look(1);
+	while (drive_state() == DRIVE_WAIT) thd_sleep(10);
+	static u8 black[sizeof(Vdp2)] __attribute__((aligned(4))); Vdp2 *real = Vdp2Regs; Vdp2Regs = (Vdp2 *)black;
+	if (drive_state() != DRIVE_READY) swap_disc(1);
+	Vdp2Regs = real;
+	drive_block(1);
+	int r = saturn_init(0, -1);
+	drive_block(0);
+	printf("SAT start %d %s\n", r, saturn_error ? saturn_error : "");
+	printf("SAT memory: %u KB left\n", (unsigned)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10);
+	pad[0] = PerPadAdd(&PORTDATA1); pad[1] = NULL;
+	while (r) { fail(T("This disc cannot be started", "Diese Disc startet nicht")); while (drive_state() != DRIVE_READY) swap_disc(1); drive_block(1); r = saturn_restart(); drive_block(0); }
+	bup_load();
+	u64 due = timer_us_gettime64(); int skipped = 0; u32 second = 0, drawn = 0, of = 0; u64 busy = 0; (void)second; (void)of; (void)busy;
+	for (;;) {
+		u32 b = held(0) | scripted();
+		frames++;
+#ifdef STATE_TEST
+		if (frames == STATE_TEST) state_save(0);
+		if (frames == STATE_TEST + 60) state_load(0);
+#endif
+		if (b >> 16 == 3) {                       /* both triggers and a button are for the emulator */
+			if (b & CONT_START) { wait_release(); menu(); due = timer_us_gettime64(); continue; }
+			if (b & CONT_X) { state_save(slot_now); wait_release(); due = timer_us_gettime64(); }
+			else if (b & CONT_Y) { state_load(slot_now); wait_release(); due = timer_us_gettime64(); }
+		}
+		press(pad[0], b);
+		if (!pad[1] && maple_enum_type(1, MAPLE_FUNC_CONTROLLER)) pad[1] = PerPadAdd(&PORTDATA2);
+		if (pad[1]) press(pad[1], held(1));
+		/* behind: the machine goes on, pictures are left out, at most three in a row */
+		u64 now = timer_us_gettime64(), step = yabsys.IsPal ? 20000 : 16683;
+		if (now + 1000 < due) thd_sleep((due - now) / 1000);
+		s64 late = now - due;
+		saturn_skip = late > (s64)step && skipped < 3; skipped = saturn_skip ? skipped + 1 : 0;
+		if (late > 200000) due = now;
+		due += step;
+		if (!saturn_skip) { show_note(); drawn++; }
+		saturn_frame(); drive_frame(); bup_frame();
+		busy += timer_us_gettime64() - now;
+#ifdef STATS
+		if (++of == 60) {
+			u32 t = timer_ms_gettime64();
+			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
+			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
+			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);
+			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = 0;
+		}
+#endif
+	}
+}

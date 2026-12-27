@@ -8,14 +8,29 @@ OUT  := ../build/saturn
 Y    := ../engine/yabause
 OBJ  := $(OUT)/obj
 KEY  := saturn
+DEFS := $(if $(STATS),-DSTATS) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(KEYS),'-DKEYS="$(KEYS)"')
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
-         -DVERSION='"DC"' -DHAVE_C68K -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
+         -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec
-MACH := saturn scsp disc sh2jit sh2jit_asm
+MACH := saturn scsp disc pack sh2jit sh2jit_asm
 OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,$(notdir $(CORE)) $(MACH)))
+DC   := video dcdisc sound main
+ELF  := $(OUT)/saturn$(NAME).elf
 vpath %.c $(Y) $(Y)/c68k sys tests
 vpath %.S sys
 
+all: $(ELF)
+MAIN := $(addprefix $(OBJ)/,$(filter-out saturn.o main.o,$(addsuffix .o,$(notdir $(CORE)) $(MACH) $(DC)))) $(OBJ)/dc$(NAME)/saturn.o $(OBJ)/dc$(NAME)/main.o
+$(ELF): $(MAIN)
+	kos-cc -o $@ $^ -lkosfat -lm
+	@$(KOS_SIZE) $@ 2>/dev/null || true
+$(OBJ)/dc$(NAME)/%.o: %.c Makefile $(OBJ)/c68k_ini.inc
+	@mkdir -p $(dir $@)
+	$(KOS_CC) $(FLAGS) -DPLATFORM_VIDEO $(DEFS) -c $< -o $@
+creator: all
+	mkdir -p ../tools/gdicreator/resources/$(KEY)
+	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/$(KEY)/1ST_READ.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SATURN EMULATOR" -c "YABAUSE, P. PAPARA" ../tools/gdicreator/resources/$(KEY)/IP.BIN
 jit-test: $(OUT)/jit.elf
 $(OUT)/jit.elf: $(OBJS) $(OBJ)/jit.o
 	kos-cc -o $@ $^ -lm
@@ -30,5 +45,5 @@ $(OBJ)/%.o: %.S Makefile sys/sh2jit.h | $(OBJ)/c68k_ini.inc
 	$(KOS_CC) $(FLAGS) -c $< -o $@
 clean:
 	rm -rf $(OUT)/obj $(OUT)/*.elf
-.PHONY: jit-test clean
--include $(OBJS:.o=.d)
+.PHONY: all creator jit-test clean
+-include $(OBJS:.o=.d) $(MAIN:.o=.d)

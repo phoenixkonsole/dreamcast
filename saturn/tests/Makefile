@@ -2,9 +2,9 @@
 Y := ../../engine/yabause
 O := ../../build/saturn/host
 CC := gcc
-F := -std=gnu11 -O2 -g -w -DVERSION='"DC"' -DHAVE_C68K -DHAVE_STRCASECMP -I$(Y) -I../sys -I$(O)
+F := -std=gnu11 -O2 -g -w -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -I$(Y) -I../sys -I$(O)
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared vidsoft memory sh2core sh2int sh2d error debug m68kcore m68kc68k titan/titan c68k/c68k c68k/c68kexec
-OBJ := $(addprefix $(O)/,$(addsuffix .o,$(notdir $(CORE)) saturn scsp disc host))
+OBJ := $(addprefix $(O)/,$(addsuffix .o,$(notdir $(CORE)) saturn scsp disc pack host))
 vpath %.c $(Y) $(Y)/titan $(Y)/c68k ../sys .
 $(O)/host: $(OBJ)
 	$(CC) -o $@ $(OBJ) -lm -lpthread

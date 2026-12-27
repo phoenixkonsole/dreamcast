@@ -221,7 +221,11 @@ void M68KStart(void) {
 	yabsys_sound_reset();
 }
 void M68KStop(void) { S.m68k_on = 0; nap.idle = 0; }
-void M68KWriteNotify(u32 a, u32 n) { }
+void M68KWriteNotify(u32 a, u32 n) {
+	if (!n) return;
+	for (u32 k = a >> 10; k <= (a + n - 1) >> 10 && k < 512; k++) scsp_dirty[k] = 3;
+	scsp_touch++;
+}
 void M68KSync(void) { }
 
 /* ---- time; called once a line */
@@ -274,3 +278,4 @@ int SoundLoadState(STATE *f) {
 }
 /* for the AICA side: which voices need their sound RAM kept up to date */
 const u16 *scsp_voice(int n) { return S.on[n] ? S.slot[n] : NULL; }
+const u16 *scsp_slot(int n) { return S.slot[n]; }

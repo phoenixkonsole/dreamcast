@@ -37,6 +37,22 @@ u8 * Vdp1Ram;
 u8 * Vdp1FrameBuffer;
 
 VideoInterface_struct *VIDCore=NULL;
+u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
+void VideoTouched(u32 addr, u32 size)
+{
+   u32 a = addr & 0x1FFFFFFF, end;
+   if (!size) return;
+   if (a >= 0x05C00000 && a < 0x05C80000) {
+      for (a &= 0x7FFFF, end = a + size - 1, a >>= 7, end >>= 7; a <= end && a < 4096; a++) vdp1_time[a] = video_now;
+      vdp1_last = video_now;
+   } else if (a >= 0x05E00000 && a < 0x05F00000) {
+      for (a &= 0x7FFFF, end = a + size - 1, a >>= 5, end >>= 5; a <= end && a < 16384; a++) vdp2_time[a] = video_now;
+      vdp2_last = video_now;
+   } else if (a >= 0x05F00000 && a < 0x05F80000) {
+      for (a &= 0xFFF, end = a + size - 1, a >>= 5, end >>= 5; a <= end && a < 128; a++) cram_time[a] = video_now;
+      cram_last = video_now;
+   }
+}
 extern VideoInterface_struct *VIDCoreList[];
 int VideoUseGL = 1;
 
@@ -65,6 +81,7 @@ u32 FASTCALL Vdp1RamReadLong(u32 addr) {
 
 void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
    addr &= 0x7FFFF;
+   VDP1_TOUCH(addr);
    T1WriteByte(Vdp1Ram, addr, val);
 }
 
@@ -72,6 +89,7 @@ void FASTCALL Vdp1RamWriteByte(u32 addr, u8 val) {
 
 void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
    addr &= 0x7FFFF;
+   VDP1_TOUCH(addr);
    T1WriteWord(Vdp1Ram, addr, val);
 }
 
@@ -79,6 +97,7 @@ void FASTCALL Vdp1RamWriteWord(u32 addr, u16 val) {
 
 void FASTCALL Vdp1RamWriteLong(u32 addr, u32 val) {
    addr &= 0x7FFFF;
+   VDP1_TOUCH(addr);
    T1WriteLong(Vdp1Ram, addr, val);
 }
 
