@@ -67,6 +67,30 @@ def test_every_page_in_every_language(app):
         app.show(None)
 
 
+def test_cards_are_laid_out_once(app, monkeypatch):
+    from creator import gui
+    widths, arrange = [], gui.App.arrange
+    monkeypatch.setattr(gui.App, "arrange", lambda self, width: widths.append(width) or len(widths) < 20 and arrange(self, width))
+    for code in lang.NAMES:
+        widths.clear()
+        app.speak(code)
+        app.update()
+        assert 1 <= len(widths) <= 3 and len(set(widths)) <= 2, widths
+        assert all(grid.winfo_children() for grid, _ in app.groups)
+
+
+def test_width_of_a_page_does_not_depend_on_its_height(app):
+    """else the cards are laid out again and again, on a Mac for ever"""
+    app.update()
+    page = app.page
+    before = page.canvas.winfo_width()
+    assert before < page.winfo_width() and page.canvas.yview() != (0.0, 1.0)
+    for child in page.inner.winfo_children()[1:]:
+        child.pack_forget()
+    app.update()
+    assert page.canvas.yview() == (0.0, 1.0) and page.canvas.winfo_width() == before
+
+
 def test_support_opens_the_page_in_the_browser(app, monkeypatch):
     from creator import gui
     opened = []

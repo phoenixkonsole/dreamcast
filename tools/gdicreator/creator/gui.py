@@ -239,7 +239,9 @@ class App(tk.Tk):
         label(page, look, f"{COPYRIGHT}   ·   GPL v3   ·   " + tr("Tested in the Flycast emulator, not on a real Dreamcast."), "small", SOFT).pack(
             fill="x", pady=(0, look.px(14)))
         self.columns = 0
-        page.bind("<Configure>", lambda e: self.arrange(e.width - 2 * look.px(24)), add="+")
+        # The width of the window counts, never that of the page: before the window is there, the page is as wide
+        # as its cards, and those would be made after their own width again and again (on a Mac for ever)
+        self.page.canvas.bind("<Configure>", lambda e: self.arrange(e.width - 2 * look.px(24)), add="+")
 
     def arrange(self, width):
         """as many cards beside each other as the window has room for"""

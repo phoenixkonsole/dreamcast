@@ -9,6 +9,7 @@
 
 // A script in SAM_PAD, "from-to:buttons[,x,y];..." with times in frames,
 // for example SAM_PAD="60-62:16;100-200:1024,0,-1". The only pad on the PC.
+// SAM_PAD2 to SAM_PAD4 are those of the other players.
 extern unsigned long samFrame;
 
 static void Script( SamPad &pad, const char *str)
@@ -25,6 +26,12 @@ static void Script( SamPad &pad, const char *str)
   if( pad.buttons&SAM_R) pad.r = 1;
 }
 
+static const char *Scripted( int iPad)
+{
+  static const char *const astr[] = { getenv("SAM_PAD"), getenv("SAM_PAD2"), getenv("SAM_PAD3"), getenv("SAM_PAD4") };
+  return astr[iPad];
+}
+
 #ifdef _arch_dreamcast
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
@@ -37,12 +44,19 @@ static float Dead( int i)
   return 0;
 }
 
-bool Sam_ReadPad( SamPad &pad)
+int Sam_PadCount(void)
+{
+  if( Scripted(0)) return 4;
+  int ct = 0;
+  while( ct<4 && maple_enum_type( ct, MAPLE_FUNC_CONTROLLER)!=NULL) ct++;
+  return ct;
+}
+
+bool Sam_ReadPad( SamPad &pad, int iPad)
 {
   memset( &pad, 0, sizeof(pad));
-  static const char *const strScript = getenv("SAM_PAD");
-  if( strScript) { Script( pad, strScript);  return true; }
-  maple_device_t *dev = maple_enum_type( 0, MAPLE_FUNC_CONTROLLER);
+  if( Scripted(0)) { Script( pad, Scripted(iPad));  return true; }
+  maple_device_t *dev = maple_enum_type( iPad, MAPLE_FUNC_CONTROLLER);
   cont_state_t *st = dev ? (cont_state_t*)maple_dev_status(dev) : NULL;
   if( st==NULL) return false;
   static const struct { unsigned dc, sam; } map[] = {
@@ -58,10 +72,12 @@ bool Sam_ReadPad( SamPad &pad)
 
 #else
 
-bool Sam_ReadPad( SamPad &pad)
+int Sam_PadCount(void) { return 4; }
+
+bool Sam_ReadPad( SamPad &pad, int iPad)
 {
   memset( &pad, 0, sizeof(pad));
-  Script( pad, getenv("SAM_PAD"));
+  Script( pad, Scripted(iPad));
   return true;
 }
 #endif
@@ -84,7 +100,7 @@ BOOL CInput::PlatformSetKeyNames(void)
   return TRUE;
 }
 
-LONG CInput::PlatformGetJoystickCount(void) { return 1; }
+LONG CInput::PlatformGetJoystickCount(void) { return 4; }
 
 BOOL CInput::CheckJoystick( INDEX iJoy)
 {
@@ -107,17 +123,21 @@ void CInput::GetInput( BOOL bPreScan)
   if( !bPreScan) memset( inp_ubButtonsBuffer, 0, sizeof(inp_ubButtonsBuffer));
   for( INDEX i=0; i<FIRST_JOYAXIS; i++) inp_caiAllAxisInfo[i].cai_fReading = 0;
   inp_bLastPrescan = bPreScan;
-  ScanJoystick( 0, bPreScan);
+  for( INDEX iJoy=0; iJoy<4; iJoy++) ScanJoystick( iJoy, bPreScan);
 }
 
 BOOL CInput::ScanJoystick( INDEX iJoy, BOOL bPreScan)
 {
   SamPad pad;
-  if( iJoy!=0 || !Sam_ReadPad(pad)) return FALSE;
-  ControlAxisInfo *acai = &inp_caiAllAxisInfo[FIRST_JOYAXIS];
+  ControlAxisInfo *acai = &inp_caiAllAxisInfo[FIRST_JOYAXIS+iJoy*MAX_AXES_PER_JOYSTICK];
+  if( !Sam_ReadPad( pad, iJoy)) {
+    for( INDEX i=0; i<4; i++) acai[i].cai_fReading = 0;
+    return FALSE;
+  }
   // This runs for each picture and for each tick, all of them add up: so many
   // degrees since the last time. Slow near the middle, to aim.
-  static CTimerValue tvLast( (__int64)0);
+  static CTimerValue atvLast[4] = { (__int64)0, (__int64)0, (__int64)0, (__int64)0 };
+  CTimerValue &tvLast = atvLast[iJoy];
   const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
   FLOAT fPassed = (tvNow-tvLast).GetSeconds();
   if( fPassed>0.1f) fPassed = 0.1f;
@@ -132,7 +152,7 @@ BOOL CInput::ScanJoystick( INDEX iJoy, BOOL bPreScan)
     { 0, SAM_A }, { 1, SAM_B }, { 2, SAM_X }, { 3, SAM_Y }, { 4, SAM_START }, { 5, SAM_L }, { 6, SAM_R },
     { 32, SAM_UP }, { 33, SAM_RIGHT }, { 34, SAM_DOWN }, { 35, SAM_LEFT } };
   for( INDEX i=0; i<ARRAYCOUNT(map); i++) {
-    if( pad.buttons & map[i].ulMask) inp_ubButtonsBuffer[FIRST_JOYBUTTON+map[i].iButton] = 0xFF;
+    if( pad.buttons & map[i].ulMask) inp_ubButtonsBuffer[FIRST_JOYBUTTON+iJoy*MAX_BUTTONS_PER_JOYSTICK+map[i].iButton] = 0xFF;
   }
   return TRUE;
 }

@@ -47,6 +47,8 @@ void SamR_Mirror(bool inside); // what follows is seen in a mirror; the view its
 // Solid things in a part of the screen, over what was drawn there without depth: a
 // model in NETRICSA. They are cut at the borders of the viewport.
 void SamR_Window(bool on);
+// Another picture on a part of the screen begins, with its own mirrors.
+void SamR_NextView(void);
 void SamR_Viewport(int x, int y, int w, int h);     // y counts from the bottom
 void SamR_Scissor(int x, int y, int w, int h);
 void SamR_ClearColor(float r, float g, float b);
