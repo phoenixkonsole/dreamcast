@@ -7,7 +7,7 @@ Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](..
 * **Rennen** gegen bis zu sieben Gegner in vier Stärken und **freies Training**
 * **ein bis vier Spieler** an einem Bildschirm, mit bis zu acht Autos auf der Strecke
 * neun Sportwagen mit bis zu sechs Lackierungen; Automatik oder Schaltung von Hand, Fahrhilfen abschaltbar
-* 15 Strecken: Alicante, Allondaz, Auriac, Brondehach, Charmey, Chemisay, Corkscrew, Espie, Forza, Hidden Valley, Karwada,
+* 14 Strecken: Alicante, Allondaz, Auriac, Charmey, Chemisay, Corkscrew, Espie, Forza, Hidden Valley, Karwada,
   Melbourne und die Ovale Arizona, Manton und Mile
 * mehrere Kameras, Einstellungen und Rundenrekorde auf der Speicherkarte, Deutsch oder Englisch
 
@@ -33,7 +33,8 @@ python3 speeddreams/tools/make_data.py DATEN speed-dreams-src-base speed-dreams-
 make -C speeddreams DATA=/ordner/DATEN          # build/speeddreams/speeddreams.cdi und gdi/
 ```
 
-Im Grundpaket (`base`) liegt nur die Strecke Espie, die anderen 14 stehen in `hq-cars-and-tracks`.
+Im Grundpaket (`base`) liegt nur die Strecke Espie, die anderen 13 stehen in `hq-cars-and-tracks`. Dessen Strecke
+Brondehach fehlt hier: Sie stammt aus einem kommerziellen Spiel und hat keine klare Lizenz.
 
 ## Tests
 
@@ -46,7 +47,7 @@ make -C speeddreams bench DATA=...              # Disc, die nur die Rechenzeit m
 
 ## Stand
 
-Getestet nur in Flycast, **nicht auf einer echten Konsole**. Auf allen 15 Strecken kommen sechs Computerfahrer ins Ziel. Mit
+Getestet nur in Flycast, **nicht auf einer echten Konsole**. Auf allen 14 Strecken kommen sechs Computerfahrer ins Ziel. Mit
 fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mit etwa 35. Das Laden einer Strecke dauert dort 2 bis
 4 Sekunden, von einer CD länger.
 
@@ -67,5 +68,6 @@ fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mi
 
 ## Lizenz
 
-Speed Dreams: GPL, Version 2 oder später; Strecken, Autos, Bilder und Klänge Freie Kunst Lizenz oder GPL; SOLID 2.0: LGPL. Die
+Speed Dreams: GPL, Version 2 oder später; Strecken, Autos, Bilder und Klänge Freie Kunst Lizenz, GPL oder CC-BY (die
+Urheber stehen auf der Disc in `CREDITS.TXT`); SOLID 2.0: LGPL. Die
 Dateien in diesem Ordner: © 2026 Pascal Papara, GPL v3. Siehe [LICENCE.TXT](LICENCE.TXT).

@@ -14,7 +14,7 @@ with open(sys.argv[1], "rb") as f:
 data, out = sys.argv[2:4]
 files = {}
 for n in sorted(os.listdir(data)):
-    if n.endswith(".BIN"):
+    if n.endswith((".BIN", ".TXT")):
         with open(os.path.join(data, n), "rb") as f:
             files[n] = f.read()
 with open(os.path.join(gdi, "resources/IP.BIN"), "rb") as f:

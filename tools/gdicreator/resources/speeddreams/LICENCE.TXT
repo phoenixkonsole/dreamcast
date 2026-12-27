@@ -7,8 +7,9 @@ Public License, version 2 or (at your option) any later version:
 www.gnu.org/licenses
 
 Tracks, cars, pictures, sounds and music are by many authors and are under
-the Free Art License (artlibre.org/licence/lal/en) or the GNU General Public
-License. The authors are named in the files of each track and each car.
+the Free Art License (artlibre.org/licence/lal/en), the GNU General Public
+License or Creative Commons Attribution. The authors and the licence of each
+track and each car are in CREDITS.TXT.
 
 Collisions: SOLID 2.0 by Gino van den Bergen (GNU Library General Public
 License). XML: expat by James Clark.

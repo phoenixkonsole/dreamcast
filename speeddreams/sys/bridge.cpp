@@ -17,6 +17,9 @@ tCarElt *tc_human_car(int k) { return ReInfo && k >= 0 && k < 4 ? race_player(k)
 void tc_os_init(void) {}
 FILE *tc_open(const char *path) { return sd_fopen(path, "r"); }
 
+void (*tc_loaded)(float);
+static void loaded(int k, int n) { if (tc_loaded) tc_loaded(.1f + .9f * k / n); }
+
 int tc_race_start(void) {
     const TcSetup &t = tc_setup;
     static char path[128];
@@ -43,7 +46,7 @@ int tc_race_start(void) {
     s.players = t.humans;
     tc_msg[0] = tc_bigmsg[0] = 0;
     left = 0;
-    if (!race_init(s)) { printf("SD the race cannot start\n"); race_end(); return -1; }
+    if (!race_init(s, loaded)) { printf("SD the race cannot start\n"); race_end(); return -1; }
     for (int i = 0; i < t.humans; i++) if (tCarElt *c = race_player(i)) if (t.name[i][0]) strlcpy(c->_name, t.name[i], sizeof c->_name);
     return 0;
 }

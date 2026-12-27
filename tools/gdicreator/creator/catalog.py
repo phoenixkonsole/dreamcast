@@ -89,7 +89,7 @@ ENTRIES = (
           "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
           "For non-commercial use only.",
           8, "Folder of Racer 0.5 (racer.ini)"),
-    Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 15 tracks, for up to four players",
+    Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 14 tracks, for up to four players",
           "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
           "Races against up to seven opponents, practice, and one to four players on one screen.",
           950, "Folder of the source archives of Speed Dreams 2.3.0", space="4 GB"),

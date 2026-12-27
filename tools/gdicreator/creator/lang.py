@@ -210,7 +210,7 @@ GERMAN = {
     "Converting cars and tracks": "Autos und Strecken umwandeln",
     "Racer: {}": "Racer: {}",
     # Speed Dreams
-    "Racing simulator with 15 tracks, for up to four players": "Rennsimulator mit 15 Strecken, für bis zu vier Spieler",
+    "Racing simulator with 14 tracks, for up to four players": "Rennsimulator mit 14 Strecken, für bis zu vier Spieler",
     "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
     "Races against up to seven opponents, practice, and one to four players on one screen.":
         "Der freie Simulator mit seiner Originalphysik, seinen Fahrern und Strecken: neun Sportwagen, Rundkurse, Landstraßen und "

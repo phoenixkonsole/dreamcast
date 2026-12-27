@@ -1,4 +1,4 @@
-"""Speed Dreams, the free racing simulator, with fifteen tracks and nine cars.
+"""Speed Dreams, the free racing simulator, with fourteen tracks and nine cars.
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the program.
 
@@ -25,7 +25,7 @@ NAME = "Speed Dreams"
 FOLDER = os.path.join(RESOURCES, "speeddreams")
 NOTE = b"Speed Dreams for Dreamcast. Free software: GPL, tracks and cars Free Art License or GPL. See LICENCE.TXT.\r\n"
 PLACE = "https://downloads.sourceforge.net/project/speed-dreams/2.3.0/"
-ARCHIVES = (                                    # name, bytes, SHA-256: cars, drivers, sounds and a track; fourteen more tracks
+ARCHIVES = (                                    # name, bytes, SHA-256: cars, drivers, sounds and a track; thirteen more tracks
     ("speed-dreams-src-base-2.3.0-r8786.tar.xz", 250870100, "0d4c8cb3d1ebd4f62098d570058fdeeac9d578697d197d009d9ed2f9314004a4"),
     ("speed-dreams-src-hq-cars-and-tracks-2.3.0-r8786.tar.xz", 698564396, "593f96eaebb0e014526c5d42c35db7ab7bfda920af050ed3710fd8d1157fec9b"),
 )

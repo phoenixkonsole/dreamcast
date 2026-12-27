@@ -283,7 +283,7 @@ After changes to the program: `make -C racer creator`.
 
 ### Speed Dreams
 
-The free racing simulator with its original physics, opponents and tracks: nine sports cars, 15 tracks, up to seven
+The free racing simulator with its original physics, opponents and tracks: nine sports cars, 14 tracks, up to seven
 opponents, and one to four players on one screen. The creator shows the licence, downloads two source archives (950 MB) from
 [SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 4 GB of
 space while it works; converting takes about a minute. With the first archive alone (`…-src-base-…`), unpacked in your own folder,
@@ -640,7 +640,7 @@ Nach Änderungen am Programm: `make -C racer creator`.
 
 ### Speed Dreams
 
-Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 15 Strecken, bis zu sieben
+Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 14 Strecken, bis zu sieben
 Gegner und ein bis vier Spieler an einem Bildschirm. Der Creator zeigt die Lizenz, lädt danach zwei Quelltext-Archive (950 MB) von
 [SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 4 GB Platz, das
 Umwandeln dauert etwa eine Minute. Mit dem ersten Archiv allein (`…-src-base-…`), ausgepackt in deinem eigenen Ordner, gibt es

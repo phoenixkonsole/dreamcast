@@ -98,7 +98,7 @@ def run():
         assert racer_convert.track and racer_disc.build
         assert all(speeddreams._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT"))
         from sddata import convert as sd_convert
-        assert len(sd_convert.maps()) == 15 and sd_convert.letters() and sd_convert.base.encode
+        assert len(sd_convert.maps()) == 14 and sd_convert.letters() and sd_convert.base.encode
         from rendata import convert         # with all its parts
         assert len(convert.FILES) == 7
         assert all(game._read(name) for game in (mohaa, spearhead) for name in ("1ST_READ.BIN", "IP.BIN"))

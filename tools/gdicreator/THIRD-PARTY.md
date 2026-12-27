@@ -33,7 +33,7 @@
 - **Speed Dreams** 2.3.0, the Speed Dreams team, from **TORCS** by Eric Espié, Christophe Guionneau, Bernhard Wymann and others: GPL v2
   or later. `speeddreams/1ST_READ.BIN`, with **SOLID** 2.0 by Gino van den Bergen (LGPL 2 or later) and **Expat** by James Clark.
   Terms: `speeddreams/LICENCE.TXT`. Source code: this repository, `speeddreams`, `torcs/sys` and `engine/speeddreams`. Tracks and cars
-  (Free Art License or GPL) are not included, the creator downloads them.
+  (Free Art License, GPL or CC-BY) are not included, the creator downloads them.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
@@ -98,7 +98,7 @@
 - **Speed Dreams** 2.3.0, das Speed-Dreams-Team, aus **TORCS** von Eric Espié, Christophe Guionneau, Bernhard Wymann und anderen: GPL v2
   oder später. `speeddreams/1ST_READ.BIN`, mit **SOLID** 2.0 von Gino van den Bergen (LGPL 2 oder später) und **Expat** von James Clark.
   Bedingungen: `speeddreams/LICENCE.TXT`. Quelltext: dieses Repository, `speeddreams`, `torcs/sys` und `engine/speeddreams`. Strecken und
-  Autos (Freie Kunst Lizenz oder GPL) sind nicht enthalten, der Creator lädt sie.
+  Autos (Freie Kunst Lizenz, GPL oder CC-BY) sind nicht enthalten, der Creator lädt sie.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
   `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.

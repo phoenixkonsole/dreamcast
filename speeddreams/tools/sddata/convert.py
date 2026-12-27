@@ -164,10 +164,28 @@ def music(path, seconds=150):
     return (b"DCM1" + struct.pack("<2I", base.RATE, len(data))).ljust(2048, b"\0") + data
 
 
+def credits(d, tracks):
+    """CREDITS.TXT: the notes the authors put beside each track and each car, unchanged"""
+    out = ["Speed Dreams 2.3.0: who made the tracks and cars, and their licences.\nFor the Dreamcast they were converted: pictures are smaller, models are simpler.\n"]
+    for n, folder in [(n, f) for _, n, f in tracks] + [(n, f"{d}/cars/models/{n}") for n in CARS]:
+        notes = [f"{folder}/{x}" for x in sorted(os.listdir(folder)) if x.lower() in ("readme", "readme.txt")] or [f"{folder}/{n}.xml"]
+        for p in notes:
+            with open(p, "rb") as f:
+                x = f.read()
+            try:
+                x = x.decode("utf-8")
+            except UnicodeDecodeError:
+                x = x.decode("latin-1")
+            if p.endswith(".xml"):                      # no note: what the head of the file says
+                x = "\n".join(re.findall(r"<!--(.*?)-->", x[:x.find("<params")], re.S))
+            out.append(f"{'=' * 70}\n{n}\n{'=' * 70}\n{x.strip()}\n")
+    return "\n".join(out).replace("\r", "").encode("utf-8")
+
+
 def do_base(dirs, out, tracks):
     d, files = dirs[0], collect(dirs, tracks)
     for n, b in {"TEXTS.BIN": texts.pack(files), "BASE.BIN": catalogue(d, files, tracks), "TITLE.BIN": picture(f"{d}/data/img/splash.jpg", True),
-                 "MENU.BIN": picture(f"{d}/data/img/splash-main.jpg", False), "MUSIC.BIN": music(f"{d}/data/music/main.ogg")}.items():
+                 "MENU.BIN": picture(f"{d}/data/img/splash-main.jpg", False), "MUSIC.BIN": music(f"{d}/data/music/main.ogg"), "CREDITS.TXT": credits(d, tracks)}.items():
         with open(f"{out}/{n}", "wb") as o:
             o.write(b)
         print(n, len(b) // 1024, "KB")
@@ -266,4 +284,4 @@ def convert(roots, out, only=None, basis=False, step=lambda done, total: None, w
         except BaseException:
             pool.shutdown(cancel_futures=True)
             raise
-    return sorted(n for n in os.listdir(out) if n.endswith(".BIN"))
+    return sorted(n for n in os.listdir(out) if n.endswith((".BIN", ".TXT")))

@@ -6,10 +6,10 @@ import re
 import sys
 
 ABOUT = """        "Speed Dreams 2.3.0", "vom Speed-Dreams-Team  (speed-dreams.net),", "aus TORCS von Eric Espié, Christophe Guionneau und anderen", "",
-        "Strecken, Autos, Bilder und Musik: Freie Kunst Lizenz", "(artlibre.org) und GPL, von den Leuten, die in den", "Dateien jeder Strecke und jedes Autos stehen.", "Kollisionen: SOLID 2.0, Gino van den Bergen.", "",
+        "Strecken, Autos, Bilder und Musik: Freie Kunst Lizenz", "(artlibre.org), GPL, CC-BY. Wer was gemacht hat,", "steht auf der Disc in CREDITS.TXT.", "Kollisionen: SOLID 2.0, Gino van den Bergen.", "",
         "Dreamcast-Fassung 2026: Pascal Papara, mit KallistiOS.", "Freie Software: GPL. Den Quelltext gibt es bei", "github.com/phoenixkonsole/dreamcast" }, {
         "Speed Dreams 2.3.0", "by the Speed Dreams team  (speed-dreams.net),", "from TORCS by Eric Espié, Christophe Guionneau and others", "",
-        "Tracks, cars, pictures and music: Free Art License", "(artlibre.org) and GPL, by the people named in the", "files of each track and car.", "Collisions: SOLID 2.0 by Gino van den Bergen.", "",
+        "Tracks, cars, pictures and music: Free Art License", "(artlibre.org), GPL, CC-BY. Who made what is", "on the disc in CREDITS.TXT.", "Collisions: SOLID 2.0 by Gino van den Bergen.", "",
         "Dreamcast version 2026: Pascal Papara, with KallistiOS.", "Free software: GPL. The source is at", "github.com/phoenixkonsole/dreamcast" } };"""
 with open(sys.argv[1], encoding="utf-8") as f:
     s = f.read()
@@ -22,6 +22,6 @@ if sys.argv[1].endswith("dc_main.cpp"):
     s = head + "\n" + "\n".join(x if x.lstrip().startswith("#include") else x.replace("TORCS", "Speed Dreams") if '"' in x and "from TORCS" not in x and "aus TORCS" not in x else x
                                 for x in rest.split("\n"))
 else:                                                       # the places of the test ride: this game has fewer tracks
-    s = s.replace("opt.track = stops[at].track;", "opt.track = stops[at].track % base.ntrack;").replace("opt.track = 29;", "opt.track = 14;")
+    s = s.replace("opt.track = stops[at].track;", "opt.track = stops[at].track % base.ntrack;").replace("opt.track = 29;", "opt.track = base.ntrack - 1;")
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(s)
