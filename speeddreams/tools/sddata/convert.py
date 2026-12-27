@@ -16,10 +16,13 @@ from PIL import Image  # noqa: E402
 
 from tdata import ac3d, base, cars, texts, world  # noqa: E402
 
+from . import forms  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = ("sc-boxer-96", "sc-cavallo-360", "sc-deckard-conejo", "sc-fmc-gt4", "sc-kanagawa-z35gts", "sc-kongei-kk8s", "sc-lynx-220", "sc-murasama-nsx", "sc-spirit-300")
 ROBOT = "usr_sc"
 PAINTS = 6
+FORMS = forms.Forms                     # tdata would ask a compiler for simpler forms, which not every PC has
 NOT_A_PAINT = re.compile(r"-(int|preview|rpm|speed|n|shadow)$")
 
 
@@ -72,12 +75,19 @@ def find_tracks(dirs):
     return [(c, n, f) for (c, n), f in sorted(out.items(), key=lambda x: (("road", "oval", "dirt").index(x[0][0]), x[0][1]))]
 
 
+def note(name, simpler):
+    if getattr(simpler, "missed", 0):
+        print(f"{name}: {simpler.missed} of {simpler.at} forms are not in forms.bin")
+
+
 def do_track(dirs, out, name, folder, number):
     x = text(f"{folder}/{name}.xml")
     f = world.Finder([folder] + [p for d in dirs for p in (f"{d}/data/textures", f"{d}/data/objects") if os.path.isdir(p)])
+    world.simplify = simpler = FORMS(name)
     data = world.pack(f"{folder}/{first(x, '3d description', name + '.acc')}", f, x, f.get(first(x, "background image", "background.png")), name)
     with open(f"{out}/TR{number:02d}.BIN", "wb") as o:
         o.write(data)
+    note(name, simpler)
 
 
 def engine_file(d, car, x):
@@ -210,9 +220,11 @@ def do_car(d, out, name, number):
     wheel = f.get("wheel3d.png")
     wheel = wheel[:, :wheel.shape[0]]           # the rim at four speeds; the tread beside it is left out
     cars.ac3d = SimpleNamespace(load=lambda p: body(p, name))
+    cars.simplify = simpler = FORMS(name)
     data = cars.pack(f"{folder}/{name}.acc", f, skins, wheel, name)
     with open(f"{out}/CAR{number:02d}.BIN", "wb") as o:
         o.write(data)
+    note(name, simpler)
 
 
 def collect(dirs, tracks):
