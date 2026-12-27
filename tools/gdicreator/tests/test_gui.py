@@ -67,6 +67,19 @@ def test_every_page_in_every_language(app):
         app.show(None)
 
 
+def test_support_opens_the_page_in_the_browser(app, monkeypatch):
+    from creator import gui
+    opened = []
+    monkeypatch.setattr(gui.webbrowser, "open", opened.append)
+    monkeypatch.setattr(gui, "outside", lambda command: opened.append(command[-1]))
+    for code, text in (("en", "Buy me a coffee, coke or pizza"), ("de", "Spendier mir Kaffee, Cola oder Pizza")):
+        app.speak(code)
+        app.update()
+        head = app.frame.winfo_children()[0]
+        next(b for b in head.winfo_children() if b["text"] == text).press()
+    assert opened == [gui.SUPPORT] * 2
+
+
 def test_every_game_has_a_module_and_a_picture():
     for e in catalog.entries():
         assert callable((build if e.key in ("doom3", "tdm") else e.module).build)

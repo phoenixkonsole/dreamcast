@@ -16,6 +16,7 @@ current = "en"
 
 GERMAN = {
     # window
+    "Buy me a coffee, coke or pizza": "Spendier mir Kaffee, Cola oder Pizza",
     "Open folder": "Ordner öffnen",
     "Details": "Details",
     "Hide details": "Details ausblenden",
