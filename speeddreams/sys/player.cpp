@@ -16,10 +16,10 @@ enum { RWD, FWD, AWD };
 
 static void new_track(int n, tTrack *track, void *car, void **own, tSituation *s) {
     pl[n].track = track;
-    /* enough fuel for the race, as the original counts it */
+    /* enough fuel for the race, as the original counts it, and 6 l: below 5 the display warns */
     *own = GfParmReadBuf((char *)"<?xml version=\"1.0\"?><params name=\"player\" type=\"template\"></params>");
     float lap = track->length * .0008f * GfParmGetNum(car, SECT_ENGINE, PRM_FUELCONS, NULL, 1);
-    GfParmSetNum(*own, SECT_CAR, PRM_FUEL, NULL, MIN(lap * (s->_totLaps + 1), GfParmGetNum(car, SECT_CAR, PRM_TANK, NULL, 100)));
+    GfParmSetNum(*own, SECT_CAR, PRM_FUEL, NULL, MIN(lap * (s->_totLaps + 1) + 6, GfParmGetNum(car, SECT_CAR, PRM_TANK, NULL, 100)));
 }
 
 static void new_race(int n, tCarElt *car, tSituation *) {
