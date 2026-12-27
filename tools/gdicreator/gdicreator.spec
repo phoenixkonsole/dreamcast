@@ -65,8 +65,8 @@ datas += [(os.path.join(here, "resources", "racer", f), os.path.join("resources"
 hidden += ["creator.racer", "racerdata"]
 datas += [(os.path.join(here, "resources", "speeddreams", f), os.path.join("resources", "speeddreams")) for f in ("1ST_READ.BIN", "IP.BIN", "LICENCE.TXT")]
 datas += [(os.path.join(speeddreams, "sddata", f), "sddata") for f in ("maps.txt", "letters.bin")]
-hidden += ["creator.speeddreams", "sddata", "sddata.convert", "tdata"]
-hidden += ["tdata." + f[:-3] for f in os.listdir(os.path.join(torcs, "tdata")) if f.endswith(".py") and f != "__init__.py"]
+hidden += ["creator.speeddreams", "sddata", "sddata.convert", "sdworld"]
+hidden += ["sdworld." + f[:-3] for f in os.listdir(os.path.join(speeddreams, "sdworld")) if f.endswith(".py") and f != "__init__.py"]
 hidden += ["racerdata." + f[:-3] for f in os.listdir(os.path.join(racer, "racerdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "shots", f), os.path.join("resources", "shots"))
           for f in os.listdir(os.path.join(here, "resources", "shots"))]

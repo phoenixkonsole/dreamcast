@@ -9,9 +9,10 @@ import numpy as np
 from PIL import Image
 
 from . import ac3d
+from .simple import CORNER, simplify
 from .tex import encode, strips
 
-CELL = 90.0                             # metres; the console looks at these squares as a whole
+CELL = 60.0                             # metres; the console looks at these squares as a whole
 HOLES = ("tree", "trans-", "arbor")     # as in grtexture.cpp: these pictures have holes
 
 
@@ -57,13 +58,12 @@ class Finder:
         return self.pics[name]
 
 
-def sample(pic, uv):
-    """brightness of the shadow picture at these places, 0..1"""
-    h, w = pic.shape[:2]
+def sample(g, uv):
+    """brightness of the grey shadow picture at these places, 0..1"""
+    h, w = g.shape
     u, v = uv[..., 0] % 1 * w - .5, uv[..., 1] % 1 * h - .5
     x, y = np.floor(u).astype(int), np.floor(v).astype(int)
     a, b = u - x, v - y
-    g = pic[..., :3].mean(-1) / 255
     at = lambda i, j: g[(y + j) % h, (x + i) % w]  # noqa: E731
     return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b
 
@@ -84,11 +84,45 @@ def light_of(xml_text):
     return amb, dif, way / np.linalg.norm(way), sky, int(get("background type", 0))
 
 
+def settle(ids, uv):
+    """the picture repeats: what hangs together moves by whole pictures to where the numbers are small. ids: n, 3 places"""
+    root = list(range(int(ids.max()) + 1)) if len(ids) else []
+
+    def top(a):
+        while root[a] != a:
+            root[a] = root[root[a]]
+            a = root[a]
+        return a
+    for a, b, c in ids.tolist():
+        root[top(b)] = top(a)
+        root[top(c)] = top(a)
+    part = np.array([top(a) for a in ids[:, 0].tolist()])
+    out = uv.copy()
+    for p in np.unique(part):
+        k = part == p
+        w = uv[k]
+        lo, hi = w.reshape(-1, 2).min(0), w.reshape(-1, 2).max(0)
+        if (hi - lo).max() < 60:
+            out[k] = w - np.floor((lo + hi) / 2)
+        else:                                               # too long: each triangle by itself
+            out[k] = w - np.floor(w.mean(1, keepdims=True))
+    return out
+
+
+# how far a form may be from the original: metres, light, pictures
+NEAR, FAR = (.03, .03, .01), (.35, .14, .12)
+
+
+def form(c, tex, limits):
+    m, l, u = limits
+    return simplify(c, tex, 0, lock=True, worst=m, wcol=(m / l) ** 2, wuv=(m / u) ** 2, step=6)[:2]
+
+
 def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
     parts = ac3d.load(model)
     amb, dif, sun, sky, kind = light_of(xml_text)
     pos, uv, col, tex, size = [], [], [], [], []
-    names, missing = {}, set()
+    names, missing, grey = {}, set(), {}
     for p in parts:
         if len(p.pos) == 0:
             continue
@@ -100,7 +134,9 @@ def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
         up = np.clip(p.norm @ sun, 0, 1)[..., None]
         c = emis + ma * amb + rgb * dif * up
         if p.shade and (s := finder.get(p.shade)) is not None:
-            c = c * sample(s, p.uv2)[..., None]
+            if p.shade not in grey:
+                grey[p.shade] = s[..., :3].mean(-1) / 255
+            c = c * sample(grey[p.shade], p.uv2)[..., None]
         pos.append(p.pos)
         col.append(np.clip(c, 0, 1))
         uv.append(p.uv)
@@ -132,25 +168,35 @@ def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
     code = cell[:, 0] * 10000 + cell[:, 1]
     heads, verts, batches, index, nv, nb, ni, most = b"", [], [], [], 0, 0, 0, 0
     cells = np.unique(code)
+    total = [0, 0, 0]
     for c in cells:
         m = np.flatnonzero(code == c)
-        p = pos[m].reshape(-1, 3)
-        centre = (p.max(0) + p.min(0)) / 2
-        rel = p - centre
-        scale = max(np.abs(rel).max() / 32000, 1 / 256)
-        t = np.repeat(tex[m], 3)
-        # the picture repeats: each triangle can move by whole pictures so that the numbers stay small
-        w = uv[m] - np.floor(uv[m].mean(1, keepdims=True))
-        rec = np.zeros(len(p), [("p", "<i2", 3), ("c", "<u2"), ("uv", "<i2", 2)])
-        rec["p"], rec["c"] = np.rint(rel / scale), rgb565(col[m].reshape(-1, 3))
-        rec["uv"] = np.rint(w.reshape(-1, 2) * 1024).clip(-32767, 32767)
-        # kinds of detail: what is small ends sooner
-        s = np.repeat(np.digitize(size[m], (6, 25)), 3)          # 0 small, 1 middle, 2 large
+        full = np.zeros((len(m), 3), CORNER)
+        full["p"], full["uv"], full["c"] = pos[m], uv[m], col[m]
+        # kinds of detail: 0 small, 1 middle, 2 large and always, 3 large and near, 4 the same from far away
+        big = np.digitize(size[m], (6, 25))
+        forms = [(d, full[big == d], tex[m][big == d]) for d in (1, 0)]
+        near = form(full[big == 2], tex[m][big == 2], NEAR)
+        far = form(*near, FAR)
+        forms = [(3, *near), *forms, (4, *far)] if len(far[0]) < .85 * len(near[0]) else [(2, *near), *forms]
+        total[0] += (big == 2).sum()
+        total[1] += len(near[0])
+        total[2] += len(far[0])
+        p = np.concatenate([f[1]["p"].reshape(-1, 3) for f in forms]).astype(float)
+        # one grid for all squares, or the sky shines through the seams between them
+        scale = 1 / 256
+        while (p.max(0) - p.min(0)).max() / 2 > 32700 * scale - 1:
+            scale *= 2
+        centre = np.rint((p.max(0) + p.min(0)) / 2 / scale) * scale
         first, cv = nb, 0
-        for d in (2, 1, 0):
-            for x in np.unique(t[s == d]):
-                k = np.flatnonzero((s == d) & (t == x))
-                v, inv = np.unique(rec[k], return_inverse=True)
+        for d, f, t in forms:
+            for x in np.unique(t):
+                g = f[t == x]
+                rec = np.zeros(g.shape, [("p", "<i2", 3), ("c", "<u2"), ("uv", "<i2", 2)])
+                rec["p"], rec["c"] = np.rint((g["p"] - centre) / scale), rgb565(g["c"])
+                ids = np.unique(np.concatenate((rec["p"], np.rint(g["uv"] % 1 * 512) % 512), -1).reshape(-1, 5), axis=0, return_inverse=True)[1].reshape(-1, 3)
+                rec["uv"] = np.rint(settle(ids, g["uv"].astype(float)) * 1024).clip(-32767, 32767)
+                v, inv = np.unique(rec.reshape(-1), return_inverse=True)
                 # the corners of a batch follow each other, so only those of what is drawn are turned
                 row = np.array(strips(inv.reshape(-1, 3)), "<u2")
                 if not len(row):
@@ -162,7 +208,7 @@ def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
                 ni += len(row)
                 nb += 1
                 most = max(most, len(v))
-        heads += struct.pack("<5fIHH", *centre, float(np.linalg.norm(rel, axis=1).max()), scale, first, nb - first, 0)
+        heads += struct.pack("<5fIHH", *centre, float(np.linalg.norm(p - centre, axis=1).max()), scale, first, nb - first, 0)
         nv += cv
     table, blob = b"", b""
     for k, (data, side, alpha) in enumerate(done):
@@ -180,6 +226,6 @@ def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
         sky = background[int(row - n * .06):int(row), :, :3].reshape(-1, 3).mean(0) / 255
     head = b"DCT1" + struct.pack("<8I", at, len(cells), nb, nv, ni, len(done), most, len(parts[5])) + struct.pack("<6I", *off)
     head += struct.pack("<2i3f3f", len(done) - 1 if background is not None else -1, kind, *sky, *sun) + name.encode()[:27].ljust(28, b"\0")
-    print(f"{name}: {len(pos)} triangles, {nv} corners, {ni} in strips, {len(cells)} squares, {nb} batches, {len(done)} pictures up to {limit}: "
+    print(f"{name}: {len(pos)} triangles, large {total}, {nv} corners, {ni} in strips, {len(cells)} squares, {nb} batches, {len(done)} pictures up to {limit}: "
           f"{len(blob) // 1024} KB, all {at // 1024} KB, missing {sorted(missing)}")
     return head.ljust(128, b"\0") + b"".join(parts)

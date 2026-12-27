@@ -1,6 +1,7 @@
 /* Drawing with the PowerVR2. The matrix unit turns the whole numbers of the files straight into places on the screen; what is near comes
    first, so the hidden parts cost no picture. (c) 2026 Pascal Papara, GPL v3 */
 #include "dc_kos.h"
+#include <arch/cache.h>
 #include <malloc.h>
 #include <math.h>
 #include <stdarg.h>
@@ -17,7 +18,7 @@
 #define NEARZ 0.35f
 #define APART static __attribute__((noinline))             /* all in one is too much for the registers of the SH4 */
 #define INL static inline __attribute__((always_inline))
-int stat_tris, stat_corners;
+int stat_tris, stat_corners, stat_soft, stat_cars;
 float rd_quality = 1;
 
 typedef struct { float w, x, y, z, u, v; uint32_t c, s; } TV;       /* in front: x, y on the screen, z = 1 / w; else x and y still times w and z 0 */
@@ -36,7 +37,7 @@ static const Corner *corners;
 static const uint16_t *indices;
 static const PicRec *pics;
 static pvr_ptr_t trackmem;
-static pvr_poly_hdr_t *h_pic, h_back;
+static pvr_poly_hdr_t *h_pic, *h_soft, h_back;
 static uint32_t fog_colour;
 static float sun[3] = { .4f, -.5f, .77f };
 
@@ -49,7 +50,8 @@ static pvr_ptr_t fontmem, puffmem, shadowmem;
 static uint8_t widths[192];
 
 typedef struct { pvr_vertex_t *at, *from; int most; } Held;
-static Held holes;                                         /* waits in the main memory for its list */
+static Held holes, soft;                                   /* wait in the main memory for their lists: pictures with holes, and what fades in far away */
+enum { NOW, HOLES, SOFT };                                 /* where a row goes */
 
 /* ------------------------------------------------------------ output */
 static inline void vert(uint32_t flags, float x, float y, float z, float u, float v, uint32_t c, uint32_t s) {
@@ -57,21 +59,22 @@ static inline void vert(uint32_t flags, float x, float y, float z, float u, floa
     o->flags = flags; o->x = x; o->y = y; o->z = z; o->u = u; o->v = v; o->argb = c; o->oargb = s;
     pvr_dr_commit(o);
 }
-INL pvr_vertex_t *hold(void) { return holes.at < holes.from + holes.most ? holes.at++ : holes.from + holes.most; }     /* the last place is for what is too much */
+INL pvr_vertex_t *hold(const int to) { Held *h = to == SOFT ? &soft : &holes; return h->at < h->from + h->most ? h->at++ : h->from + h->most; }     /* the last place is for what is too much */
 INL void header_to(const int held, const pvr_poly_hdr_t *h) {
     uint32_t w[8] __attribute__((aligned(32)));
     memcpy(w, h, 32);
     w[0] |= cut;
-    if (held) memcpy(hold(), w, 32); else pvr_prim(w, 32);
+    stat_tris++;
+    if (held) memcpy(hold(held), w, 32); else pvr_prim(w, 32);
 }
 INL void put(const int held, uint32_t flags, const TV *t) {
-    pvr_vertex_t *o = held ? hold() : (pvr_vertex_t *)pvr_dr_target();
+    pvr_vertex_t *o = held ? hold(held) : (pvr_vertex_t *)pvr_dr_target();
     o->flags = flags; o->x = t->x; o->y = t->y; o->z = t->z; o->u = t->u; o->v = t->v; o->argb = t->c; o->oargb = t->s;
     if (!held) pvr_dr_commit(o);
 }
 static void view_cut(int held) {                           /* from here on the chip knows this part of the screen */
     uint32_t w[8] __attribute__((aligned(32))) = { PVR_CMD_USERCLIP, 0, 0, 0, (uint32_t)X0 / 32, (uint32_t)Y0 / 32, (uint32_t)X1 / 32 - 1, (uint32_t)Y1 / 32 - 1 };
-    if (held) memcpy(hold(), w, 32); else pvr_prim(w, 32);
+    if (held) memcpy(hold(held), w, 32); else pvr_prim(w, 32);
 }
 static uint32_t mixc(uint32_t a, uint32_t b, float t) {
     uint32_t r = 0;
@@ -114,6 +117,7 @@ APART void clipped(const int held, const TV *const *t, int n) {
     for (int i = 2; i < k; i++) { put(held, PVR_CMD_VERTEX, &o[0]); put(held, PVR_CMD_VERTEX, &o[i - 1]); put(held, PVR_CMD_VERTEX_EOL, &o[i]); }
     stat_tris += k - 2;
 }
+INL int clear(const TV *t, const uint16_t *i, const uint16_t *e) { uint32_t a = 0; for (; i < e; i++) a |= t[*i & 0x7fff].c; return a < 0x4000000; }
 /* rows of triangles. whole: all of it is on the screen */
 INL void rows(const int held, const int whole, const TV *t, const uint16_t *i, int n) {
     const uint16_t *end = i + n;
@@ -131,10 +135,23 @@ INL void rows(const int held, const int whole, const TV *t, const uint16_t *i, i
             if (a->z != 0) { front++; out &= (a->x < X0) | (a->x > X1) << 1 | (a->y < Y0) << 2 | (a->y > Y1) << 3; } else out = 0;
         } while (!(k & ENDSTRIP) && e < end);
         if (front == e - i) {
-            if (!out) for (; i < e; i++) put(held, *i & ENDSTRIP ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[*i & 0x7fff]);
-        } else if (front) for (const uint16_t *a = i; a + 2 < e; a++) {     /* reaches behind the eye: each triangle by itself */
-            const TV *p[3] = { &t[a[0] & 0x7fff], &t[a[1] & 0x7fff], &t[a[2] & 0x7fff] };
-            if (p[0]->z != 0 || p[1]->z != 0 || p[2]->z != 0) clipped(held, p, 3);
+            if (!out && !(held == SOFT && clear(t, i, e))) for (; i < e; i++) put(held, *i & ENDSTRIP ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[*i & 0x7fff]);
+        } else if (front) {                                /* reaches behind the eye: what is in front stays a row, the others one by one */
+            int kind = 0, open = 0;
+            const TV *p[3] = { NULL, &t[i[0] & 0x7fff], &t[i[1] & 0x7fff] };
+            for (const uint16_t *a = i + 2; a <= e; a++) {
+                const TV *q = NULL;
+                kind = 0;
+                if (a < e) {
+                    q = &t[*a & 0x7fff];
+                    kind = (p[1]->z != 0) + (p[2]->z != 0) + (q->z != 0);
+                    if (kind == 3 && ((p[1]->x < X0 && p[2]->x < X0 && q->x < X0) || (p[1]->x > X1 && p[2]->x > X1 && q->x > X1) || (p[1]->y < Y0 && p[2]->y < Y0 && q->y < Y0) || (p[1]->y > Y1 && p[2]->y > Y1 && q->y > Y1))) kind = 0;
+                }
+                if (open) { put(held, kind == 3 ? PVR_CMD_VERTEX : PVR_CMD_VERTEX_EOL, p[2]); open = kind == 3; }
+                else if (kind == 3) { put(held, PVR_CMD_VERTEX, p[1]); put(held, PVR_CMD_VERTEX, p[2]); open = 1; }
+                if (kind == 1 || kind == 2) { const TV *c[3] = { p[1], p[2], q }; clipped(held, c, 3); }
+                p[1] = p[2]; p[2] = q;
+            }
         }
         i = e;
     }
@@ -219,6 +236,7 @@ static int seen(float x, float y, float z, float r) {
 static struct Near { int c, all; float d; } shown[1024];
 static int nshown;
 static int nearer(const void *a, const void *b) { float d = ((const Near *)a)->d - ((const Near *)b)->d; return d < 0 ? -1 : d > 0; }
+static float reach;                                        /* as far as anything is seen; follows the time a picture takes */
 APART void find_cells(void) {
     nshown = 0;
     for (uint32_t i = 0; i < trk->ncell; i++) {
@@ -226,37 +244,53 @@ APART void find_cells(void) {
         int in = seen(c->x, c->y, c->z, c->r);
         if (!in) continue;
         float dx = c->x - cam[0], dy = c->y - cam[1], dz = c->z - cam[2], d = sqrtf(dx * dx + dy * dy + dz * dz) - c->r;
-        if (d < far_ && nshown < 1024) { Near n = { (int)i, in > 1, d }; shown[nshown++] = n; }
+        if (d < reach && nshown < 1024) { Near n = { (int)i, in > 1, d }; shown[nshown++] = n; }
     }
     qsort(shown, nshown, sizeof *shown, nearer);
 }
+/* Nothing jumps into the picture: each kind of thing has a distance up to which it is seen, and over the last part of the way to there each
+   corner becomes clearer by itself. That needs the list for what is seen through, so only the squares there go into it. */
 APART void draw_cells(int budget) {
     static matrix_t m __attribute__((aligned(32)));
-    static const float ends[4][3] = { { 170, 330, 1e9f }, { 110, 240, 1e9f }, { 70, 170, 1e9f }, { 70, 170, 1e9f } };
-    const float *end = ends[nview - 1];
+    static const float small[4] = { 420, 330, 230, 230 }, form[4] = { 160, 110, 45, 45 };
+    const float shape = form[nview - 1] * (.6f + .4f * rd_quality), ends[3] = { small[nview - 1] * (.6f + .4f * rd_quality), reach, reach * (.6f + .4f * rd_quality) };       /* the last: woods */
     const int stop = stat_tris + budget;
     for (int i = 0; i < nshown && stat_tris < stop; i++) {
         const Cell *c = &cells[shown[i].c];
+        const float d = shown[i].d;
         memset(m, 0, sizeof m);
         m[0][0] = m[1][1] = m[2][2] = c->scale; m[3][0] = c->x; m[3][1] = c->y; m[3][2] = c->z; m[3][3] = 1;
         mat_load(&view);
         mat_apply(&m);
         const Batch *b = batches + c->batch;
         for (int n = c->nbatch; n--; b++) {
-            if (shown[i].d > end[b->detail] * rd_quality) continue;
+            if (b->detail > 2 && (b->detail == 4) != (d > shape)) continue;
+            const float end = ends[!b->detail ? 0 : pics[b->pic].holes ? 2 : 1], from = end * .8f;
+            if (d > end) continue;
             const Corner *v = corners + b->corner;
+            const int fades = d + 2 * c->r > from && soft.at + b->nindex + 1 < soft.from + soft.most, to = fades ? SOFT : pics[b->pic].holes ? HOLES : NOW;
             TV *t = cache;
             for (int k = b->ncorner; k--; v++, t++) {
                 __builtin_prefetch(v + 6);
+                arch_dcache_alloc_line(t);
                 project(v->p[0], v->p[1], v->p[2], t);
                 uint32_t c16 = v->c;
                 t->c = 0xff000000 | (c16 & 0xf800) << 8 | (c16 & 0x7e0) << 5 | (c16 & 31) << 3;
                 t->u = v->uv[0] * (1 / 1024.0f); t->v = v->uv[1] * (1 / 1024.0f); t->s = 0;
             }
-            const int held = pics[b->pic].holes;
-            header_to(held, &h_pic[b->pic]);
-            if (held) { if (shown[i].all) rows(1, 1, cache, indices + b->index, b->nindex); else rows(1, 0, cache, indices + b->index, b->nindex); }
-            else if (shown[i].all) rows(0, 1, cache, indices + b->index, b->nindex); else rows(0, 0, cache, indices + b->index, b->nindex);
+            if (fades) {                                   /* by the way there, not by the depth, or things would fade when the eye turns */
+                const float f = 1 / F, k255 = 255 / (end - from);
+                TV *q = cache;
+                for (int k = b->ncorner; k--; q++) if (q->z != 0) {
+                    const float x = (q->x - CX) * f, y = (q->y - CY) * f, a = (end - q->w * sqrtf(1 + x * x + y * y)) * k255;
+                    if (a < 255) q->c = (q->c & 0xffffff) | (a > 0 ? (uint32_t)a << 24 : 0);
+                }
+            }
+            header_to(to, to == SOFT ? &h_soft[b->pic] : &h_pic[b->pic]);
+            const uint16_t *x = indices + b->index;
+            if (to == SOFT) rows(SOFT, 0, cache, x, b->nindex);
+            else if (to == HOLES) { if (shown[i].all) rows(HOLES, 1, cache, x, b->nindex); else rows(HOLES, 0, cache, x, b->nindex); }
+            else if (shown[i].all) rows(NOW, 1, cache, x, b->nindex); else rows(NOW, 0, cache, x, b->nindex);
         }
     }
     mat_load(&view);
@@ -302,6 +336,7 @@ APART void mesh(const CarFile *f, const MeshRec *r, const float *l, const float 
     TV *o = cache;
     for (int i = r->nv; i--; v++, o++) {
         __builtin_prefetch(v + 3);
+        arch_dcache_alloc_line(o);                         /* all of it is written, so nothing need be read */
         project(v->p[0], v->p[1], v->p[2], o);
         float a = v->n[0], b = v->n[1], c = v->n[2];
         int light = (int)(a * lx + b * ly + c * lz), shiny = (int)(a * hx + b * hy + c * hz);
@@ -326,14 +361,15 @@ APART void car_at(int car, int paint, const float m[4][4], const tCarElt *c) {
     for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) mine[k][j] *= 1 / 4096.0f;
     mine[0][3] = mine[1][3] = mine[2][3] = 0; mine[3][3] = 1;
     mat_load(&view); mat_apply(&mine);
-    const float near = (nview > 2 ? .38f : nview > 1 ? .6f : 1) * (.4f + .6f * rd_quality);
+    const float fine = nview > 2 ? 5 : nview > 1 ? 7.2f : 10 + 12 * rd_quality, rough = nview > 2 ? 8 + 6 * rd_quality : nview > 1 ? 18 + 12 * rd_quality : 28 + 24 * rd_quality,
+        tiny = nview > 2 ? 24 + 10 * rd_quality : nview > 1 ? 50 + 20 * rd_quality : 100;       /* the second form differs only in small things */
     header_to(0, &q->h_paint[q->paint[paint] ? paint : 0]);
-    const MeshRec *body = &f->body[d < 16 * near ? 0 : d < 45 * near ? 1 : 2];
+    const MeshRec *body = d > tiny && f->dot.ni ? &f->dot : &f->body[d < fine ? 0 : d < rough ? 1 : 2];
     if (!body->ni) body = &f->body[0];
     mesh(f, body, l, h, whole, 1);
-    if (d < 110 * near) {
+    if (d < (nview > 2 ? 50 : nview > 1 ? 120 : 200)) {     /* then they are two dots each */
         header_to(0, &q->h_rim);
-        const MeshRec *w = &f->wheel[d < 14 * near ? 0 : 1];
+        const MeshRec *w = &f->wheel[d < (nview > 2 ? 7.2f : fine) ? 0 : 1];
         for (int i = 0; i < 4 && c; i++) {
             const tPosd *p = &c->priv.wheel[i].relPos;
             const float rad = c->_wheelRadius(i), wide = c->_tireWidth(i) * .5f, st = sinf(p->az), ct = cosf(p->az), sr = sinf(p->ay), cr = cosf(p->ay), cb = p->ax;
@@ -532,7 +568,7 @@ static void sit_down(const View *v) {
 typedef struct { matrix_t view; float F, cam[3], R[3], U[3], D[3]; int eyeless; } Eye;
 static Eye eyes[MAXVIEW] __attribute__((aligned(32)));
 void rd_frame(View *v, int n, float dt, void (*overlay)(void)) {
-    stat_tris = 0;
+    stat_tris = stat_cars = 0;
     nview = n ? n : 1;
     const int show = n && v[0].mode == V_SHOW, scene = n && !show && trk && ReInfo;
     static int fog_for = -1;
@@ -545,15 +581,18 @@ void rd_frame(View *v, int n, float dt, void (*overlay)(void)) {
     if (scene) traces(dt);
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
-    holes.at = holes.from;
+    holes.at = holes.from; soft.at = soft.from;
     if (scene || show) for (int i = 0; i < n; i++) {
         sit_down(&v[i]);
-        if (cut) { view_cut(0); view_cut(1); }
+        if (cut) { view_cut(NOW); view_cut(HOLES); view_cut(SOFT); }
         camera(&v[i], dt);
         if (scene) {
+            reach = far_ * (.4f + .6f * rd_quality);
             find_cells();
+            const int before = stat_tris, share = (39000 - stat_tris) / (n - i);          /* the memory of the chip takes about 34 bytes for each and needs some for the overlay; the same for each player */
             draw_cars();
-            draw_cells((int)((n > 2 ? 5000 : n > 1 ? 8000 : 16000) * rd_quality));
+            stat_cars += stat_tris - before;
+            draw_cells(share - (stat_tris - before));
             background();
             Eye *e = &eyes[i];
             memcpy(e->view, view, sizeof view); e->F = F; memcpy(e->cam, cam, 12); memcpy(e->R, R, 12); memcpy(e->U, U, 12); memcpy(e->D, D, 12); e->eyeless = eyeless;
@@ -576,8 +615,9 @@ void rd_frame(View *v, int n, float dt, void (*overlay)(void)) {
     if (!scene) { pvr_prim(&h_flat, 32); vert(PVR_CMD_VERTEX, 0, 480, 1e-5f, 0, 0, 0xff080a10, 0); vert(PVR_CMD_VERTEX, 0, 0, 1e-5f, 0, 0, 0xff202a3c, 0); vert(PVR_CMD_VERTEX, 640, 480, 1e-5f, 0, 0, 0xff080a10, 0); vert(PVR_CMD_VERTEX_EOL, 640, 0, 1e-5f, 0, 0, 0xff202a3c, 0); }
     pvr_list_finish();
     if (holes.at > holes.from) { pvr_list_begin(PVR_LIST_PT_POLY); pvr_prim(holes.from, (holes.at - holes.from) * 32); pvr_list_finish(); }
-    stat_corners = holes.at - holes.from;
+    stat_corners = holes.at - holes.from; stat_soft = soft.at - soft.from;
     pvr_list_begin(PVR_LIST_TR_POLY);
+    if (soft.at > soft.from) pvr_prim(soft.from, (soft.at - soft.from) * 32);
     if (scene) for (int i = 0; i < n; i++) {
         sit_down(&v[i]);
         if (cut) view_cut(0);
@@ -618,13 +658,15 @@ static int room(uint32_t need) {
     return cache ? 0 : -1;
 }
 int rd_init(const uint8_t *f) {
-    pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1280 * 1024, 0, 0, 1, 3, 0 };
+    pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1536 * 1024, 0, 0, 1, 3, 0 };
     if (pvr_init(&p) < 0) return -1;
     pvr_set_zclip(0.000001f);
     holes.most = 9000;
     holes.at = holes.from = (pvr_vertex_t *)memalign(32, (holes.most + 1) * 32);
+    soft.most = 9000;
+    soft.at = soft.from = (pvr_vertex_t *)memalign(32, (soft.most + 1) * 32);
     fontmem = pvr_mem_malloc(512 * 512 * 2); puffmem = pvr_mem_malloc(32 * 32 * 2); shadowmem = pvr_mem_malloc(32 * 32 * 2);
-    if (!holes.from || !fontmem || !puffmem || !shadowmem || room(3000)) return -1;
+    if (!holes.from || !soft.from || !fontmem || !puffmem || !shadowmem || room(3000)) return -1;
     memcpy(widths, f + 4, 192);
     pvr_txr_load_ex(f + 224, fontmem, 512, 512, PVR_TXRLOAD_16BPP);
     static uint16_t b[32 * 32] __attribute__((aligned(32)));
@@ -656,18 +698,21 @@ int rd_picture(Pic *p, const uint8_t *f) {
 int rd_track(uint8_t *f, size_t bytes) {
     if (trackmem) pvr_mem_free(trackmem);
     free(h_pic); free(trk);
-    trackmem = NULL; h_pic = NULL; trk = NULL;
+    free(h_soft);
+    trackmem = NULL; h_pic = h_soft = NULL; trk = NULL;
     if (!f) return 0;
     TrackFile *t = (TrackFile *)f;
     if (bytes < sizeof *t || memcmp(t->magic, "DCT1", 4) || t->bytes != bytes) { free(f); return -1; }
     trackmem = pvr_mem_malloc(t->picbytes);
     h_pic = (pvr_poly_hdr_t *)memalign(32, t->npic * sizeof *h_pic);
-    if (!trackmem || !h_pic || room(t->most)) { printf("TC no room for the track: %u KB of pictures, free %u KB\n", (unsigned)t->picbytes / 1024, (unsigned)pvr_mem_available() / 1024); free(f); return -1; }
+    h_soft = (pvr_poly_hdr_t *)memalign(32, t->npic * sizeof *h_soft);
+    if (!trackmem || !h_pic || !h_soft || room(t->most)) { printf("TC no room for the track: %u KB of pictures, free %u KB\n", (unsigned)t->picbytes / 1024, (unsigned)pvr_mem_available() / 1024); free(f); return -1; }
     pvr_txr_load(f + t->picdata, trackmem, t->picbytes);
     trk = t = (TrackFile *)realloc(f, t->picdata);         /* their memory is needed elsewhere */
     f = (uint8_t *)t;
     cells = (const Cell *)(f + t->cells); batches = (const Batch *)(f + t->batches); corners = (const Corner *)(f + t->corners); indices = (const uint16_t *)(f + t->index); pics = (const PicRec *)(f + t->pics);
     for (uint32_t i = 0; i < t->npic; i++) header(&h_pic[i], pics[i].holes ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY, (pvr_ptr_t)((char *)trackmem + pics[i].at), pics[i].holes ? VQ1555 : VQ565, pics[i].side, PVR_MIPMAP_ENABLE, 1, 0);
+    for (uint32_t i = 0; i < t->npic; i++) header(&h_soft[i], PVR_LIST_TR_POLY, (pvr_ptr_t)((char *)trackmem + pics[i].at), pics[i].holes ? VQ1555 : VQ565, pics[i].side, PVR_MIPMAP_ENABLE, 1, 0);
     if (t->back >= 0) { const PicRec *b = &pics[t->back]; header(&h_back, PVR_LIST_OP_POLY, (pvr_ptr_t)((char *)trackmem + b->at), b->holes ? VQ1555 : VQ565, b->side, PVR_MIPMAP_ENABLE, 0, 0); }
     fog_colour = rgb(t->sky[0], t->sky[1], t->sky[2]);
     pvr_set_bg_color(t->sky[0], t->sky[1], t->sky[2]);
