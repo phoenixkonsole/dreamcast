@@ -13,6 +13,7 @@
 #include "driver.h"
 #include "gfx.h"
 #include "sound.h"
+#include "replay.h"
 
 #define PI 3.14159265f
 #define TRACKS 32
@@ -179,7 +180,7 @@ static int racer_count,people,order[SEEN];
 static Model world,models[2]; static Pack *world_pack,*car_packs[2]; static int kinds;
 static const TrackInfo *info;
 static float sun[3];
-static int race_time,go_at,laps,mode,finished;
+static int race_time,go_at,laps,mode,finished,watching;     // watching: camera of the replay
 static float map_box[4]; static float map_line[2*256]; static int map_points;
 
 static int part_count(const Model *m){ int n; pack_part(m->pic.pack,TAG('P','A','R','T'),&n); return n; }
@@ -204,6 +205,11 @@ static void draw_part(const Racer *r,int part,int level,const float *place,float
 typedef struct { int body,steer,wheel[4],brakes,inside; float wheel_place[3],tilt,eye[3],eye_down,fov,shadow[2]; int shadow_tex; } Parts;
 static Parts parts[SIM_CARS];
 
+static int has_word(const char *s,const char *w)
+{
+  for(;*s;s++)if(!strncasecmp(s,w,strlen(w)))return 1;
+  return 0;
+}
 static void find_parts(int n,const Model *m)
 {
   Parts *p=parts+n; int i; char key[40],s[8];
@@ -218,15 +224,23 @@ static void find_parts(int n,const Model *m)
   p->wheel_place[0]=sim_number(n,"steer.x"); p->wheel_place[1]=sim_number(n,"steer.y"); p->wheel_place[2]=sim_number(n,"steer.z");
   p->tilt=sim_number(n,"steer.xa")*PI/180;
   p->eye[0]=p->wheel_place[0]; p->eye[1]=p->wheel_place[1]+.22f; p->eye[2]=p->wheel_place[2]-.46f; p->eye_down=.1f; p->fov=65;
-  for(i=0;i<10;i++)
-  { // the camera of the driver
-    sprintf(key,"camera%d.model",i);
-    if(sim_text(n,key,s,sizeof s)&&s[0]=='1')
+  for(i=0;i<20;i++)
+  { // the camera of the driver: first the one that says so, then by its name
+    int k=i%10,yes; char name[32]="";
+    sprintf(key,"camera%d.model",k);
+    yes=sim_text(n,key,s,sizeof s)&&s[0]=='1';
+    if(i>=10)
     {
-      static const char *k[]={ "camera%d.offset.x","camera%d.offset.y","camera%d.offset.z","camera%d.angle.x","camera%d.fov" };
+      sprintf(key,"camera%d.name",k); sim_text(n,key,name,sizeof name);
+      yes=has_word(name,"driver")||has_word(name,"inside")||has_word(name,"cockpit");
+    }
+    if(yes)
+    {
+      static const char *part[]={ "camera%d.offset.x","camera%d.offset.y","camera%d.offset.z","camera%d.angle.x","camera%d.fov" };
       float v[5]; int q;
-      for(q=0;q<5;q++){ sprintf(key,k[q],i); v[q]=sim_number(n,key); }
-      p->eye[0]=v[0]; p->eye[1]=-v[1]; p->eye[2]=v[2]; p->eye_down=v[3]*PI/180;
+      for(q=0;q<5;q++){ sprintf(key,part[q],k); v[q]=sim_number(n,key); }
+      // version 0.5 counted down from the car, later ones up; nobody sits below its middle
+      p->eye[0]=v[0]; p->eye[1]=fabsf(v[1]); p->eye[2]=v[2]; p->eye_down=v[3]*PI/180;
       if(v[4]>20)p->fov=v[4];
       break;
     }
@@ -386,30 +400,61 @@ static int camera(int n,int which,View *v,float dt)
 }
 
 // ---------------------------------------------------- what is on the glass
-static void needle(const Pictures *p,const Gauge *g,float value,float x,float y,float k)
+static float angle_of(const Gauge *g,const SimCar *c)
 {
-  float t=(value-g->from)/(g->to-g->from),a;
-  float s,c;
+  float t=((g->what==GAUGE_RPM?c->rpm:fabsf(c->speed))-g->from)/(g->to-g->from);
   t=t<0?0:t>1?1:t;
-  a=(g->angle_from+t*(g->angle_to-g->angle_from))*PI/180;
+  return (g->angle_from+t*(g->angle_to-g->angle_from))*PI/180;
+}
+static void needle(const Pictures *p,const Gauge *g,float a,float x,float y,float k)
+{
+  float s,c;
   s=sinf(a); c=cosf(a);
   // turned round the pivot; up on the glass is less y
   gfx_flat(p,g->tex,x+(-g->px*c+g->py*s)*k,y+(g->px*s+g->py*c)*k,g->w*k*1.3f,g->h*k,a,WHITE,40);
 }
-static void gauges(int n,const Window *w,float k)
+static void dashboard(int n)
+{ // dials and needles in the car, as the original drew them
+  const Model *m=models+racers[n].kind; const SimCar *c=sim_car(n); int count,i,k,j;
+  const Gauge *g=pack_part(m->pic.pack,TAG('G','A','U','G'),&count);
+  for(i=0;i<count;i++,g++)
+  {
+    float a=g->what?-angle_of(g,c):0,s=sinf(a),o=cosf(a),ts=sinf(g->tilt),tc=cosf(g->tilt); Corner q[4];
+    if(!g->inside)continue;
+    for(k=0;k<4;k++)
+    {
+      float x=(k&2?-.5f:.5f)*g->w-g->px,y=(k&1?.5f:-.5f)*g->h-g->py,l[3],u;
+      u=g->px+x*o-y*s; y=g->py+x*s+y*o; x=u;
+      l[0]=g->x+x; l[1]=g->y+y*tc; l[2]=g->z+y*ts;
+      for(j=0;j<3;j++)q[k].p[j]=c->m[12+j]+c->m[j]*l[0]+c->m[4+j]*l[1]+c->m[8+j]*l[2];
+      q[k].u=k&2?1:0; q[k].v=k&1?0:1; q[k].color=WHITE;
+    }
+    gfx_quad(&m->pic,g->tex,q,1.002f+.001f*i);
+  }
+}
+static void gauges(int n,const Window *w,float k,int inside)
 {
   const Model *m=models+racers[n].kind; const SimCar *c=sim_car(n); int count,i; char s[16];
   const Gauge *g=pack_part(m->pic.pack,TAG('G','A','U','G'),&count);
   float rx=0,ry=0;
+  for(i=0;inside&&i<count;i++)
+    if(g[i].inside)
+    { // it is in the dashboard; does the driver see it?
+      const Parts *p=parts+n; float far=g[i].z-p->eye[2],down=p->eye[1]-g[i].y;
+      if(far>.1f&&atan2f(down,far)-p->eye_down<p->fov*.36f*PI/180)count=0;
+    }
   for(i=0;i<count;i++)
   {
-    float x,y;
-    if(g[i].what==GAUGE_STILL&&g[i].w<140)continue;     // the name plate
+    float x,y; int side,q;
+    if(g[i].y>300||g[i].inside)continue;                // the name plate
     x=g[i].x+(g[i].what?g[i].px:0); y=g[i].y+(g[i].what?g[i].py:0);
-    // all of them sit in the corners on the right and left
-    x=x<400?w->x+x*k:w->x+w->w-(800-x)*k; y=w->y+w->h-y*k;
+    // all of them sit in the corners on the right and left, a needle where its dial is
+    side=g[i].x<400;
+    for(q=0;q<count;q++)
+      if(g[q].what==GAUGE_STILL&&!g[q].inside&&fabsf(g[q].x-g[i].x)<g[q].w*.5f&&fabsf(g[q].y-g[i].y)<g[q].h*.5f)side=g[q].x<400;
+    x=side?w->x+x*k:w->x+w->w-(800-x)*k; y=w->y+w->h-y*k;
     if(g[i].what==GAUGE_STILL)gfx_flat(&m->pic,g[i].tex,x,y,g[i].w*k,g[i].h*k,0,0xE8FFFFFF,30);
-    else needle(&m->pic,g+i,g[i].what==GAUGE_RPM?c->rpm:fabsf(c->speed),x,y,k);
+    else needle(&m->pic,g+i,angle_of(g+i,c),x,y,k);
     if(g[i].what==GAUGE_RPM){ rx=x; ry=y; }
   }
   if(!rx)
@@ -457,8 +502,7 @@ static void glass(int n,const Window *w,int cam)
 {
   const SimCar *c=sim_car(n); const Racer *r=racers+n; char s[48],t[16]; float k=people>1?.62f:.8f,x=w->x+w->w-14,y=w->y+(people>1?4:12);
   int now=c->lap>=0?sim_time()-c->lap_start:0,*best=best_of(info->name);
-  (void)cam;
-  gauges(n,w,k);
+  gauges(n,w,k,cam==CAM_INSIDE);
   if(info->closed)
   {
     if(mode!=MODE_TIME)
@@ -565,6 +609,7 @@ static void world_sounds(const View *v,int own)
 static void race_close(void)
 {
   int i;
+  replay_close();
   sound_free();
   sim_close();
   model_close(&world); free(world_pack); world_pack=0;
@@ -645,16 +690,23 @@ static int race_open(void)
   }
   gfx_far=people>1?450:900;
   race_time=0; go_at=4000; finished=0;
+  for(i=3<<20;i>=1<<18;i/=2)            // a race of 10 minutes needs 3 MB, longer ones are written down less often
+  {
+    void *rest=malloc(1<<20);           // the rest of the race needs some memory too
+    int yes=rest&&replay_open(racer_count,i);
+    free(rest);
+    if(yes)break;
+  }
   printf("racer: %s, %d cars, %u KB for pictures free\n",t->name,racer_count,(unsigned)pvr_mem_available()/1024);
   return 1;
 }
 
-static void race_frame(int ms,int tv)
+static void race_frame(int ms,int tv,int only)          // only: this car on the whole screen, or -1
 {
   static const Window windows[3]={ { 0,0,640,480 },{ 0,0,640,224 },{ 0,256,640,224 } };
-  View v[2]; int inside[2],i,k,list,n=people;
+  View v[2]; int inside[2],i,k,list,n=only<0?people:1,at[2]={ only<0?0:only,1 };
   float fog[3];
-  for(i=0;i<n;i++)inside[i]=camera(i,tv?CAM_TV:saved.camera[i],v+i,ms/1000.0f);
+  for(i=0;i<n;i++)inside[i]=camera(at[i],only>=0?watching:tv?CAM_TV:saved.camera[i],v+i,ms/1000.0f);
   for(i=0;i<3;i++)fog[i]=info->fog[i];
   gfx_begin(info->sky,fog,info->fog_density);
   for(list=0;list<3;list++)
@@ -668,19 +720,87 @@ static void race_frame(int ms,int tv)
       if(list==LIST_CLEAR)
       {
         draw_marks(v[i].eye);
-        for(k=0;k<racer_count;k++)if(k!=i||inside[i]!=2)draw_shadow(k);
+        for(k=0;k<racer_count;k++)if(k!=at[i]||inside[i]!=2)draw_shadow(k);
       }
-      for(k=0;k<racer_count;k++)if(k!=i||inside[i]!=2)draw_car(k,k==i&&inside[i]==1,list);
-      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv)glass(i,w,saved.camera[i]); }
+      for(k=0;k<racer_count;k++)if(k!=at[i]||inside[i]!=2)draw_car(k,k==at[i]&&inside[i]==1,list);
+      if(list==LIST_CLEAR&&inside[i]==1)dashboard(at[i]);
+      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv&&only<0)glass(i,w,saved.camera[i]); }
     }
     if(list==LIST_CLEAR)
     {
       gfx_view(&whole,v);
       if(n>1)gfx_box(0,224,640,32,0xFF101418,31);
-      if(info->closed&&!tv)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
+      if(info->closed&&!tv&&only<0)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
     }
   }
-  world_sounds(v,tv?-1:n>1?-1:0);
+  world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:0);
+}
+
+// ------------------------------------------------------------ once more
+static void replay(void)
+{
+  int length=replay_length(),shown=0,stopped=0,slow=0,braking[SIM_CARS],i,kept[SEEN]; float at=0; uint64_t before=timer_ms_gettime64(); char s[64],t[16];
+#ifdef RACER_TEST
+  int shot=0;
+#endif
+  if(length<500)return;
+  for(i=0;i<racer_count;i++){ kept[i]=racers[i].braking; racers[i].fresh=1; }
+  watching=CAM_TV;
+  replay_jump(); replay_show(0,0,braking);
+  for(;;)
+  {
+    uint64_t now=timer_ms_gettime64(); int ms=(int)(now-before),fast,p; const Pad *a=pads; float step;
+    static const char *en[]={ "Trackside","Near","Far","Driver","Bumper" };
+    before=now;
+    if(ms>66)ms=66;
+    if(ms<1)ms=1;
+    read_pads();
+    if(menu_hit(CONT_START|CONT_B))break;
+    if(menu_hit(CONT_A))stopped=!stopped;
+    if(menu_hit(CONT_X)){ slow=!slow; stopped=0; }
+    if(menu_hit(CONT_Y)){ watching=watching==CAM_TV?0:watching+1==CAMS?CAM_TV:watching+1; racers[shown].fresh=1; }
+    if(menu_hit(CONT_DPAD_UP|CONT_DPAD_DOWN)){ shown=(shown+(menu_hit(CONT_DPAD_UP)?1:racer_count-1))%racer_count; racers[shown].fresh=1; }
+    fast=a->gas>.2f||a->x>.5f?1:a->brake>.2f||a->x<-.5f?-1:0;
+    step=fast?fast*ms*(a->gas>.8f||a->brake>.8f?16:5):stopped?0:slow?ms*.25f:ms;
+#ifdef RACER_TEST
+    { // looks at it by itself
+      static const int when[]={ 3000,6500,9000,11500,14000 }; static int run;
+      run+=ms;
+      if(shot<5&&run>when[shot])
+      {
+        printf("[SHOT] replay%d, %.1f of %.1f s\n",shot,at/1000,length/1000.0);
+        watching=shot==0?CAM_TV:shot==1?CAM_NEAR:shot==2?CAM_INSIDE:CAM_FAR; shown=shot==1?1%racer_count:0; racers[shown].fresh=1; slow=shot==2; shot++;
+      }
+      if(shot==5)break;
+    }
+#endif
+    at+=step;
+    if(at>=length){ at=length; if(!fast)stopped=1; }
+    if(at<0)at=0;
+    if(fast)replay_jump();
+    if(stopped&&!fast&&at>=length&&menu_hit(CONT_A)){ at=0; stopped=0; replay_jump(); racers[shown].fresh=1; }
+    replay_show((int)at,(int)step,braking);
+    for(i=0;i<racer_count;i++)racers[i].braking=braking[i];
+    race_frame(ms,0,shown);
+    if(stopped||fast||slow)sound_quiet();
+    // the bar below
+    gfx_box(0,436,640,44,0xA0000000,31);
+    gfx_box(150,452,340,8,0xFF405060,32); gfx_box(150,452,340*at/length,8,GOLD,33);
+    p=racers[shown].person;
+    if(p>=0)sprintf(s,"%s %d",say("Player","Spieler"),p+1); else sprintf(s,"Computer %d",shown-people+1);
+    gfx_text(s,14,444,20,p>=0?GOLD:WHITE,-1);
+    time_text(t,at<1?1:(int)at); t[strlen(t)-2]=0; gfx_text(t,626,444,20,WHITE,1);
+    gfx_text(say("REPLAY","WIEDERHOLUNG"),14,12,26,stopped||slow||fast?GREY:GOLD,-1);
+    {
+      static const char *de[]={ "Strecke","Nah","Weit","Fahrer","Stoßstange" }; int c=watching==CAM_TV?0:watching+1;
+      gfx_text(german?de[c]:en[c],626,14,20,GREY,1);
+    }
+    if(stopped)gfx_text(say("A play  X slow  L/R wind  Y camera  up/down car  B back","A Start  X Zeitlupe  L/R spulen  Y Kamera  hoch/runter Auto  B zurück"),320,408,16,WHITE,0);
+    gfx_end();
+  }
+  sound_quiet();
+  replay_jump(); sim_refresh();
+  for(i=0;i<racer_count;i++){ racers[i].braking=kept[i]; racers[i].fresh=1; racers[i].shifts=sim_car(i)->shifts; racers[i].scratches=sim_car(i)->scratches; racers[i].starts=sim_car(i)->starts; }
 }
 
 enum { PLAY,PAUSE,RESULT };
@@ -703,7 +823,7 @@ static void result(void)
     gfx_text(t,400,148+i*32,22,color,1);
     time_text(t,c->best_lap); gfx_text(t,496,150+i*32,18,GREY,1);
   }
-  gfx_text(say("A: continue","A: weiter"),320,160+racer_count*32,20,WHITE,0);
+  gfx_text(replay_length()?say("A: continue   Y: replay","A: weiter   Y: Wiederholung"):say("A: continue","A: weiter"),320,160+racer_count*32,20,WHITE,0);
 }
 
 #ifdef RACER_TEST
@@ -769,6 +889,7 @@ static void race(void)
       t0=timer_us_gettime64();
       sim_run(run);
       busy+=timer_us_gettime64()-t0;
+      { int b[SEEN]; for(i=0;i<racer_count;i++)b[i]=racers[i].braking; replay_add(run,b); }
       race_time+=run;
       for(i=0;i<racer_count;i++)
       {
@@ -791,13 +912,14 @@ static void race(void)
     } else if(state==PAUSE)
     {
       if(menu_hit(CONT_START))state=PLAY;
-      if(menu_hit(CONT_DPAD_UP))choice=(choice+2)%3;
-      if(menu_hit(CONT_DPAD_DOWN))choice=(choice+1)%3;
+      if(menu_hit(CONT_DPAD_UP))choice=(choice+3)%4;
+      if(menu_hit(CONT_DPAD_DOWN))choice=(choice+1)%4;
       if(menu_hit(CONT_A))
       {
         if(choice==0)state=PLAY;
-        if(choice==1){ race_close(); if(!race_open()){ race_close(); return; } state=PLAY; left=0; }
-        if(choice==2)break;
+        if(choice==1){ replay(); before=timer_ms_gettime64(); }
+        if(choice==2){ race_close(); if(!race_open()){ race_close(); return; } state=PLAY; left=0; }
+        if(choice==3)break;
       }
       if(state==PLAY)before=timer_ms_gettime64();
     } else
@@ -815,14 +937,15 @@ static void race(void)
       for(i=0;i<racer_count;i++)if(!racers[i].done&&sim_car(i)->lap>=laps){ racers[i].done=1; racers[i].finish=race_time-go_at; }
       rank();
       if(since>800&&menu_hit(CONT_A|CONT_START))break;
+      if(since>800&&menu_hit(CONT_Y)){ replay(); before=timer_ms_gettime64(); }
     }
-    race_frame(ms,state==RESULT&&people<2);
+    race_frame(ms,state==RESULT&&people<2,-1);
     if(state==PAUSE)
     {
-      const char *s[3]={ say("Continue","Weiter"),say("Restart","Neu starten"),say("Menu","Zum Menü") };
+      const char *s[4]={ say("Continue","Weiter"),say("Replay","Wiederholung"),say("Restart","Neu starten"),say("Menu","Zum Menü") };
       sound_quiet();
-      panel(say("Pause","Pause"),190);
-      for(i=0;i<3;i++)gfx_text(s[i],320,150+i*40,26,i==choice?GOLD:WHITE,0);
+      panel(say("Pause","Pause"),230);
+      for(i=0;i<4;i++)gfx_text(s[i],320,150+i*40,26,i==choice?GOLD:WHITE,0);
     }
     if(state==RESULT)result();
     gfx_end();
@@ -837,7 +960,8 @@ static void race(void)
     {
       static const int at[]={ 2500,7000,12000,17000,24000,30000,80000,103000 };
       if(shot==6&&state==RESULT){ shot=7; since=0; }
-      if(shot==7&&since>1500){ printf("[SHOT] result\n[QUIT]\n"); break; }
+      if(shot==7&&since>1500){ printf("[SHOT] result\n"); shot=8; }
+      if(shot==8&&since>2500){ replay(); printf("[QUIT]\n"); break; }
       if(shot==6&&race_time>at[5]+1000)for(i=0;i<racer_count;i++)if(!racers[i].done&&i!=2){ racers[i].done=1; racers[i].finish=race_time-go_at+i*2310; }
       if(shot<6&&race_time>at[shot]){ saved.camera[0]=shot==2?CAM_INSIDE:shot==3?CAM_FAR:shot==4?CAM_BUMPER:CAM_NEAR; printf("[SHOT] race%d\n",shot++); }
       else if(race_time>RACER_TEST*1000){ printf("[QUIT]\n"); break; }

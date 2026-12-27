@@ -8,11 +8,13 @@ Neu für die Konsole sind Grafik, Klang, Menü, Kameras, die Computergegner (Rac
 Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
 
 * **Rennen** gegen bis zu drei Gegner in vier Stärken, **Zeitfahren** und **zwei Spieler** auf geteiltem Bildschirm
-* Automatik oder Schaltung von Hand; vier Kameras, darunter der Platz am Steuer; nach dem Rennen die Fernsehkameras der Strecke
+* Automatik oder Schaltung von Hand; vier Kameras, darunter der Platz am Steuer mit Zeigern im Armaturenbrett; nach dem Rennen die Fernsehkameras der Strecke
+* **Wiederholung** nach dem Rennen (Y) oder aus der Pause: von der Strecke, von hinten oder vom Fahrersitz jedes Autos, mit
+  Zeitlupe und Spulen. Sie bleibt nur bis zum Verlassen des Rennens erhalten
 * Bremsspuren, Rauch, Staub, Spiegelungen auf dem Lack, Vibration
 * Einstellungen und Rundenrekorde auf der Speicherkarte
-* Dabei sind die Strecke Carlswood und der Renault Alpine A110. **Andere Autos und Strecken für Racer 0.5** nimmt der
-  Umsetzer mit, wenn sie in `data/cars` und `data/tracks` des Racer-Ordners liegen
+* Dabei sind die Strecke Carlswood und der Renault Alpine A110. **Andere Autos und Strecken** nimmt der
+  Umsetzer mit, wenn sie in `data/cars` und `data/tracks` des Racer-Ordners liegen, auch viele für neuere Versionen von Racer
 
 ## Steuerung
 
@@ -27,6 +29,8 @@ Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
 | Zurück auf die Strecke | unten | unten |
 | Pause | Start | Start |
 
+In der Wiederholung: A hält an, X Zeitlupe, L und R spulen (ganz gedrückt schneller), Y Kamera, hoch und runter anderes Auto, B zurück.
+
 ## Disc bauen
 
 Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md), Eintrag „Racer“. Selbst übersetzen, mit KallistiOS:
@@ -36,6 +40,18 @@ make -C racer                        # build/racer/racer.cdi und gdi/; holt Quel
 make -C racer DATA=/ordner/racer     # mit deinen Autos und Strecken
 make -C racer test                   # Physik, Gegner und Umsetzer auf dem PC (braucht g++ -m32)
 ```
+
+## Eigene Autos und Strecken
+
+Ausprobiert mit 18 Autos und 12 Strecken aus dem Netz, für Racer 0.5 bis 0.9:
+
+* Normale Straßen- und Rennwagen fahren so, wie es ihre Dateien vorgeben. Mit Fahrzeugen, die anders gebaut sind (Motorrad, Bus,
+  Golfwagen), kommt die Physik von 0.5 oft nicht zurecht: Sie kippen um oder kommen kaum vom Fleck
+* Neuere Autos und Strecken stellen Bilder in `car.shd` und `track.shd` ein. Davon werden Bild, Durchsicht und Glanz übernommen,
+  aber keine Spiegelungen der Umgebung und keine Reliefs
+* Zu große Bilder werden verkleinert, bis sie in den Speicher passen. Strecken mit mehr als etwa 100.000 Dreiecken lässt der Umsetzer
+  aus und sagt es
+* Gegner gibt es nur auf Rundkursen mit einer `spline.ini`, sonst bleibt das Zeitfahren
 
 ## Lizenz: nicht für kommerzielle Zwecke
 
@@ -51,6 +67,7 @@ Alles Weitere steht in [LICENSE](LICENSE).
 | --- | --- |
 | `src/sim.cpp`, `src/world.cpp` | führen die Autos von Racer; finden den Boden unter den Rädern und Hindernisse |
 | `src/driver.c` | die Computerfahrer |
+| `src/replay.c` | zeichnet das Rennen auf und spielt es ab |
 | `src/gfx.c`, `src/sound.c`, `src/main.c` | Grafik, Klang, Rennen und Menü |
 | `compat/` | ersetzt Header von Racer, die OpenGL, Fenster, Netz und Klang des PCs brauchen |
 | `tools/racerdata/` | macht aus einem Racer-Ordner die Dateien für die Disc |
@@ -58,5 +75,6 @@ Alles Weitere steht in [LICENSE](LICENSE).
 
 ## Stand
 
-Im Emulator Flycast getestet, dort meist mit 60 Bildern pro Sekunde und zu zweit mit 50 bis 60. Auf einer echten Konsole wurde es noch nicht
-ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlen: Wiederholungen, Netzwerkspiel und die 3D-Zeiger am Armaturenbrett.
+Im Emulator Flycast getestet, dort meist mit 60 Bildern pro Sekunde und zu zweit mit 50 bis 60; auf
+großen fremden Strecken sind es 30 bis 60. Auf einer echten Konsole wurde es noch nicht
+ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlt: Netzwerkspiel.

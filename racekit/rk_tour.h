@@ -1,4 +1,4 @@
-/* Only for tests (make TOUR=...): goes through the menus and drives by itself. RK_TOUR: 1 menus, then races; 2 all cars; 100: TOUR.TXT on the disc says track, car, view, laps, backward */
+/* Only for tests (make TOUR=...): goes through the menus and drives by itself. RK_TOUR: 1 menus, then races; 2 all cars; 100: TOUR.TXT on the disc says track, car, view, laps, backward and, if you like, how loud music and effects are */
 void tour_drive(Drive *d, float dt) { (void)dt; game_pilot(d); }
 static float tour(float dt) {
     static float t; static int at; t += dt; memset(&in, 0, sizeof in);
@@ -11,8 +11,8 @@ static float tour(float dt) {
     return dt;
 #endif
     static int begun; if (!begun) {
-        int v[5] = { 0, 0, 0, 1, 0 }; begun = 1; char *f = rk_load("TOUR.TXT", NULL, 1), *q = f; for (int i = 0; f && i < 5; i++) v[i] = strtol(q, &q, 10);
-        free(f); opt.track = v[0]; opt.car = v[1]; opt.view = v[2]; opt.laps = v[3]; opt.reverse = v[4]; if (!begin(opt.track)) printf("RK tour: track failed\n");
+        int v[7] = { 0, 0, 0, 1, 0, opt.music, opt.effects }; begun = 1; char *f = rk_load("TOUR.TXT", NULL, 1), *q = f; for (int i = 0; f && i < 7; i++) { char *z; int w = strtol(q, &z, 10); if (z == q) break; v[i] = w; q = z; }
+        opt.music = v[5]; opt.effects = v[6]; free(f); opt.track = v[0]; opt.car = v[1]; opt.view = v[2]; opt.laps = v[3]; opt.reverse = v[4]; if (!begin(opt.track)) printf("RK tour: track failed\n");
         return .016f; }
     if (state == ST_RESULT) { static int told; if (!told++) printf("RK tour: finished in %d ms\n", (int)(race.time * 1000)); }
     static float say_; if ((say_ -= dt) <= 0 && nshown) { say_ = 5; const CarState *c = shown[0].car; printf("RK tour: %d s, at %d %d %d, %d km/h, check %d of %d, behind %d ms\n", (int)race.time, (int)c->pos[0], (int)c->pos[1], (int)c->pos[2], (int)(c->speed * 3.6f), race.check, race.checks, race.ahead < 1e8f ? (int)(race.ahead * 1000) : 99999); }

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 
-GRIP, BRAKE, PUSH, TOP = 9.0, 7.5, 4.0, 62.0            # m/s^2 and m/s
+GRIP, BRAKE, PUSH, TOP, CREST = 9.0, 7.5, 4.0, 62.0, 5.0            # m/s^2 and m/s
 EDGE = 1.7                                              # metres from the middle of the car to the side of the road
 
 
@@ -44,16 +44,30 @@ def path(edges: np.ndarray) -> np.ndarray:
     speed = np.minimum(np.sqrt(GRIP / np.maximum(np.abs(bend), 1e-5)), TOP)
     n = len(p)
     step = np.linalg.norm(after - p, axis=1)
+    speed = np.minimum(speed, np.sqrt(CREST / np.maximum(crests(p[:, 1], step, ring), 1e-5)))
     for i in range(2 * n - 1, -1, -1):
         i, k = i % n, (i + 1) % n
         if ring or k:
-            speed[i] = min(speed[i], np.sqrt(speed[k] ** 2 + 2 * BRAKE * step[i]))
+            side = min(speed[k] ** 2 * abs(bend[k]) / GRIP, .95)        # tyres that hold a bend cannot brake as well
+            speed[i] = min(speed[i], np.sqrt(speed[k] ** 2 + 2 * BRAKE * np.sqrt(1 - side * side) * step[i]))
     for i in range(2 * n):
         i, k = i % n, (i + 1) % n
         if ring or k:
             speed[k] = min(speed[k], np.sqrt(speed[i] ** 2 + 2 * PUSH * step[i]))
     at = np.concatenate([[0], np.cumsum(step)[:-1]])
     return np.column_stack([p, a * wide, (1 - a) * wide, bend, speed, at]).astype("<f4")
+
+
+def crests(high, step, ring, reach=9.0):
+    """how much the road falls away in front of the car: over a hilltop it would take off"""
+    at = np.concatenate([[0], np.cumsum(step)])
+    if ring:
+        s, h, n = at[:-1], np.append(high, high[0]), at[-1]
+        far = lambda d: np.interp((s + d) % n, at, h)
+    else:
+        s = at[:-1]
+        far = lambda d: np.interp(s + d, s, high)
+    return np.maximum(2 * high - far(-reach) - far(reach), 0) / reach ** 2
 
 
 def crossing(way: np.ndarray, line: np.ndarray) -> float | None:

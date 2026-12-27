@@ -22,7 +22,7 @@ Konsole sind Grafik, Kollision, Klang und Menü. Deutsch oder Englisch.
 | Schub | X |
 | Blick wechseln | Y |
 | Zurückschauen | Steuerkreuz runter |
-| Zurück zur letzten Stelle | Steuerkreuz hoch |
+| Zurück zur letzten Stelle, gleich noch einmal: eine weiter zurück | Steuerkreuz hoch |
 | Pause | Start |
 
 Liegt das Auto auf dem Dach, dreht der Stick es wieder um.
@@ -45,9 +45,16 @@ Grafik, Menü und Klang liegen in [`racekit`](../racekit), das auch für andere 
 * Nicht dabei: die übrigen Strecken und Autos, mehrere Spieler, Regen und Schnee, der Editor. Computergegner hat auch das Original
   nicht, dort wie hier fährt man gegen Geister.
 * Die Aufnahmen der Rekordfahrten des Originals dienen als Prüfung: Auf allen Strecken mit Geist liegt unter ihrem Weg Boden, und
-  nichts steht darin. „Shore“ wurde im Original nach der Aufnahme umgebaut, sein Geist fehlt deshalb.
-* Ein einfacher Testfahrer kommt auf zwölf Strecken bis ins Ziel. An Shore, First Loops, Crystal Moon, Infinity, Green Star und
-  Spring Rise scheitert er; ob das nur an ihm liegt, muss ein Mensch ausprobieren.
+  nichts steht darin. Ein Testfahrer beginnt außerdem alle fünf Sekunden ihres Weges mit ihrem Tempo und bleibt fast überall auf
+  der Bahn (mindestens 96 von 100 Stücken je Strecke). Sprünge und Loopings gehen also mit der Physik der Konsole auf.
+* „Shore“ wurde im Original nach der Aufnahme umgebaut. Der Geist dort ist deshalb nicht der des Originals, sondern eine saubere
+  Runde des Testfahrers; rückwärts gibt es keinen. Auch „Infinity“ hat wie im Original keinen.
+* Ganze Rennen schafft der Testfahrer auf 13 Strecken in beide Richtungen, auf Infinity, Spring Rise und Shore vorwärts. Auf Mars
+  und Green Star fährt er nur die Stücke. Infinity rückwärts ist nicht nachgewiesen.
+* Anders als im Original: Wer kurz nach dem Zurücksetzen noch einmal zurücksetzt, kommt eine Stelle weiter zurück und hat mehr
+  Anlauf (das Original kann dafür die Zeit zurückdrehen). Stellen, an denen das Auto kopfüber hing, zählen nicht.
+* Der Ton wurde aus dem Emulator aufgenommen und mit den Dateien verglichen: Musik, Motor und Signale stimmen. Einstellungen und
+  Rekorde wurden gespeichert und nach einem Neustart von der Speicherkarte geladen.
 * Getestet nur in Flycast: Menüs 60, Rennen etwa 35 bis 55 Bilder in der Sekunde. Braucht ein Bild zu lange, werden ferne Dinge gröber.
   Auf einer echten Konsole wurde das Spiel noch nicht gestartet, sie kann langsamer sein.
 

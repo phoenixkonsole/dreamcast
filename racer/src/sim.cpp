@@ -21,7 +21,8 @@ struct Slot
   SimCar out;
   RModel *model;
   float up_rpm,down_rpm,lock;
-  int shift_wait,lift,contact,knock;
+  int shift_wait,lift,contact,knock,calm;
+  RCarPos safe;                 // where the car stood well last
 };
 static Slot slot[SIM_CARS];
 static int cars,cur,fx_time;
@@ -108,6 +109,12 @@ bool RModel::Load(QInfo *info,cstring path,cstring tag)
 struct Strip { DVector3 last,mid; bool used,begun; };
 static Strip strips[SIM_CARS*SIM_WHEELS+4];
 
+void sim_mark(const float *a,const float *b)
+{
+  SkidMark *m=sim_marks+sim_mark_count++%SKID_MARKS;
+  for(int i=0;i<3;i++){ m->a[i]=a[i]; m->b[i]=b[i]; }
+  m->shade=.6f;
+}
 int RSkidMarkManager::StartStrip()
 {
   for(unsigned i=0;i<sizeof strips/sizeof *strips;i++)
@@ -122,22 +129,20 @@ int RSkidMarkManager::AddPoint(int n,DVector3 *v)
   if(d<.16f)return n;
   if(d<25)
   {
-    SkidMark *m=sim_marks+sim_mark_count++%SKID_MARKS;
-    for(int i=0;i<3;i++){ m->a[i]=(&s->last.x)[i]; m->b[i]=(&v->x)[i]; }
-    m->shade=.6f;
+    sim_mark(&s->last.x,&v->x);
   }
   s->last=*v;
   return n;
 }
 void RSkidMarkManager::EndStrip(int n){ strips[n].used=false; }
 
-static void puff(const float *p,const DVector3 *v,int kind)
+void sim_puff(const float *p,const float *v,int kind)
 {
   Puff *f=sim_puffs+next_puff++%PUFFS;
-  for(int i=0;i<3;i++){ f->p[i]=p[i]; f->v[i]=(&v->x)[i]*.15f; }
+  for(int i=0;i<3;i++){ f->p[i]=p[i]; f->v[i]=v[i]*.15f; }
   f->v[1]=.6f; f->age=0; f->life=kind?1.2f:1.6f; f->kind=kind;
 }
-void DParticleGroup::Spawn(DVector3 *pos,DVector3 *vel,int){ puff(&pos->x,vel,0); }
+void DParticleGroup::Spawn(DVector3 *pos,DVector3 *vel,int){ sim_puff(&pos->x,&vel->x,0); }
 
 // ---------------------------------------------------------------- laps
 void RScene::TimeLineCrossed(RCar *car)
@@ -268,13 +273,28 @@ int sim_add(const char *name,const Pack *pack)
 
 static void fill(Slot *s);
 
+struct Shift : RGearBox
+{
+  static void stop(RGearBox *g){ g->*(&Shift::autoShiftStart)=0; }
+};
+
 static void settle(Slot *s,RCarPos *pos)
 { // the heights in special.ini are those of the line that was drawn, not of the ground
   RCarPos p=*pos;
   p.from.y=sim_height(p.from.x,p.from.y+2,p.from.z,0);
   p.to.y=sim_height(p.to.x,p.to.y+2,p.to.z,0);
   s->car->Warp(&p);
+  // Warp forgets what turns between the engine and the wheels: the clutch would slip from then on
+  s->car->GetGearBox()->SetRotationVel(0);
+  s->car->GetGearBox()->SetRotationAcc(0);
+  for(int i=0;i<s->car->GetDifferentials();i++)
+  {
+    s->car->GetDifferential(i)->SetRotationVel(0);
+    s->car->GetDifferential(i)->SetRotationAcc(0);
+  }
+  Shift::stop(s->car->GetGearBox());
   s->car->GetGearBox()->SetGear(0);
+  s->safe=*pos;
   s->car->GetBody()->PostIntegrate();
   s->shift_wait=s->lift=0;
 }
@@ -299,6 +319,8 @@ void sim_place(int n,int where)
 void sim_input(int n,const SimInput *in){ slot[n].in=*in; }
 int sim_time(void){ return RMGR->time->GetSimTime(); }
 const SimCar *sim_car(int n){ return &slot[n].out; }
+SimCar *sim_edit(int n){ return &slot[n].out; }
+void sim_refresh(void){ for(int i=0;i<cars;i++)fill(slot+i); }
 
 int sim_part(int n,const char *what)
 {
@@ -363,6 +385,7 @@ static void fill(Slot *s)
     o->vel[i]=(&b->GetVelocity()->x)[i];
   }
   o->m[15]=1;
+  o->lock=0; o->marks=o->dust=0;
   for(i=0,o->touches=0;i<c->GetWheels()&&i<SIM_WHEELS;i++)
   {
     RWheel *w=c->GetWheel(i);
@@ -371,8 +394,12 @@ static void fill(Slot *s)
     o->spin[i]=w->GetRotation();
     o->turn[i]=w->GetHeading();
     o->ground[i]=si->y;
+    o->turns[i]=w->GetRotationV();
+    if(fabsf(w->GetSlipRatio())>.2f&&w->IsOnSurface())o->marks|=1<<i;
+    if(si->surfaceType&&si->surfaceType->rollingResistanceFactor>2)o->dust|=1<<i;
     o->surface[i]=si->surfaceType?si->surfaceType->baseType:0;
     if(w->IsOnSurface())o->touches|=1<<i;
+    if(w->GetSlipRatio()<o->lock)o->lock=w->GetSlipRatio();
   }
   o->steer=c->GetSteer()->GetAngle();
   o->rpm=c->GetEngine()->GetRPM();
@@ -386,7 +413,7 @@ static void fill(Slot *s)
   o->starts=c->GetRAPStarter()->GetSample()->plays;
 }
 
-static void effects(int ms)
+void sim_age(int ms)
 {
   int i,k;
   for(i=0;i<PUFFS;i++)
@@ -396,6 +423,11 @@ static void effects(int ms)
     p->age+=ms/1000.0f;
     for(k=0;k<3;k++)p->p[k]+=p->v[k]*ms/1000.0f;
   }
+}
+static void effects(int ms)
+{
+  int i,k;
+  sim_age(ms);
   fx_time+=ms;
   if(fx_time<50)return;
   fx_time=0;
@@ -409,7 +441,7 @@ static void effects(int ms)
       {
         RSurfaceInfo *s=c->GetWheel(k)->GetSurfaceInfo();
         if(s->surfaceType&&s->surfaceType->rollingResistanceFactor>2&&(rand()&3)<(v>15?2:1))
-          puff(&s->x,c->GetVelocity(),1);
+          sim_puff(&s->x,&c->GetVelocity()->x,1);
       }
   }
 }
@@ -449,6 +481,34 @@ static void bump(void)
   }
 }
 
+static bool sane(RCar *c)
+{ // numbers of some cars run away when they lie on their roof or the settings are odd
+  DVector3 *p=c->GetBody()->GetPosition(),*v=c->GetBody()->GetVelocity();
+  float f=fabsf(p->x)+fabsf(p->y)+fabsf(p->z),g=fabsf(v->x)+fabsf(v->y)+fabsf(v->z);
+  if(!(f<1e5f&&g<400&&fabsf(c->GetEngine()->GetRPM())<1e5f))return false;
+  for(int i=0;i<c->GetWheels();i++)
+    if(!(fabsf(c->GetWheel(i)->GetRotationV())<3000))return false;
+  return true;
+}
+static void watch(Slot *s,int ms)
+{
+  if(!sane(s->car))
+  {
+    RCarPos p=s->safe;
+    settle(s,&p);
+    fill(s);
+    s->calm=0;
+    return;
+  }
+  if(s->out.touches!=15||s->out.m[5]<.9f){ s->calm=0; return; }
+  if((s->calm+=ms)<1000)return;
+  s->calm=0;
+  DVector3 *p=s->car->GetBody()->GetPosition();
+  float z=s->car->GetBody()->GetSize()->z*.5f;
+  s->safe.from=DVector3(p->x+s->out.m[8]*z,p->y+s->out.m[9]*z,p->z+s->out.m[10]*z);
+  s->safe.to=DVector3(p->x-s->out.m[8]*z,p->y-s->out.m[9]*z,p->z-s->out.m[10]*z);
+}
+
 static void step(void)
 {
   for(cur=0;cur<cars;cur++)
@@ -467,7 +527,11 @@ static void step(void)
   bump();
   dWorldStep(RMGR->odeWorld,RR_TIMESTEP);
   dJointGroupEmpty(RMGR->odeJointGroup);
-  for(cur=0;cur<cars;cur++)slot[cur].car->PostIntegrate();
+  for(cur=0;cur<cars;cur++)
+  {
+    slot[cur].car->PostIntegrate();
+    if(!sane(slot[cur].car))watch(slot+cur,0);
+  }
   RMGR->time->AddSimTime(RMGR->time->GetSpanMS());
 }
 
@@ -483,6 +547,7 @@ void sim_run(int ms)
     s->car->OnGfxFrame();
     s->in.up=s->in.down=0;
     fill(s);
+    watch(s,ms);
     if(s->contact==20&&!s->knock){ s->out.hits++; s->knock=15; }
     if(s->contact>0)s->contact--;
     if(s->knock>0)s->knock--;

@@ -56,6 +56,17 @@ class _Reader:
         self.at += n
         return s.split(b"\0")[0].decode("latin-1")
 
+    def gap(self):
+        """later versions write a length after the end marks as well"""
+        if self.data[self.at:self.at + 4] == bytes(4):
+            self.at += 4
+
+    def skip(self, tag, size):
+        """something this program does not need"""
+        if not tag.isalnum() or not 0 <= size <= len(self.data) - self.at:
+            raise ValueError(f"unknown part {tag!r} in a model")
+        self.at += size
+
     def array(self, kind, count):
         a = np.frombuffer(self.data, kind, count, self.at)
         self.at += a.nbytes
@@ -70,8 +81,9 @@ def _material(r: _Reader) -> Material:
     while True:
         tag = r.tag()
         if tag == b"MEND":
+            r.gap()
             return m
-        r.int()                                         # length
+        size = r.int()
         if tag == b"MCOL":
             c = r.get("17f")
             m.diffuse, m.emission, m.shininess = c[4:8], c[12:16], c[16]
@@ -88,7 +100,7 @@ def _material(r: _Reader) -> Material:
         elif tag == b"MSUB":
             m.parts = [_material(r) for _ in range(r.int())]
         else:
-            raise ValueError(f"unknown part {tag!r} in a model")
+            r.skip(tag, size)
 
 
 def _geob(r: _Reader, materials) -> list[Part]:
@@ -100,8 +112,9 @@ def _geob(r: _Reader, materials) -> list[Part]:
     while True:
         tag = r.tag()
         if tag == b"GEND":
+            r.gap()
             break
-        r.int()
+        size = r.int()
         if tag == b"GHDR":
             _, _, ref = r.get("3i")
         elif tag == b"INDI":
@@ -116,7 +129,7 @@ def _geob(r: _Reader, materials) -> list[Part]:
             start, count, which, _ = (r.array("<i4", n) for _ in range(4))
             bursts = list(zip(start, count, which))
         else:
-            raise ValueError(f"unknown part {tag!r} in a model")
+            r.skip(tag, size)
     if not len(index) or not len(pos):
         return []
     base = materials[ref] if 0 <= ref < len(materials) else Material()
@@ -146,13 +159,13 @@ def read(data: bytes) -> list[Part]:
             tag = r.tag()
             if tag in (b"EDOF", b""):
                 return parts
-            r.int()
+            size = r.int()
             if tag == b"MATS":
                 materials = [_material(r) for _ in range(r.int())]
             elif tag == b"GEOB":
                 for _ in range(r.int()):
                     parts += _geob(r, materials)
             else:
-                raise ValueError(f"unknown part {tag!r} in a model")
+                r.skip(tag, size)
     except (struct.error, IndexError) as e:
         raise ValueError("this model is damaged") from e
