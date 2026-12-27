@@ -4,6 +4,8 @@
 #include "game.h"
 extern int stat_tris;
 int   render_init(const uint8_t *art, uint32_t size);
+int   render_models(const uint8_t *file, uint32_t size); /* the file stays in use; how many can stand around, -1: unusable */
+const float *render_radii(void);
 int   render_land(void);                                 /* light and colour of the island in use; 0: there was room */
 void  render_frame(void (*over)(void), int playing);
 void  text(float x, float y, float size, uint32_t colour, const char *s);

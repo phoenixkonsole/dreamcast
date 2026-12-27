@@ -1,34 +1,48 @@
 #!/usr/bin/env python3
-"""usage: make.py OUTDIR [1ST_READ.BIN] [FOLDER or level.pak ...] [--only NAME]
-Writes the files of the disc to OUTDIR/data and, with the program, atoll.cdi and gdi/disc.gdi.
-FOLDER: an installed PC game with levels of CryEngine 2, such as Crysis or its demo. Only land and sea are taken from it."""
+"""Writes the files of the disc to OUT/data and, with the program, atoll.cdi and gdi/disc.gdi.
+
+PLACE: folder of an installed PC game made with CryEngine 2, such as Crysis or its demo, or one of its .pak files. Land and sea of the
+levels come along; models, tools, scripts and logic only if you choose them."""
+import argparse
 import os
 import shutil
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [here, os.path.join(here, "../../tools/gdicreator")]
-from atoll import art, cry, sounds, world  # noqa: E402
+from atoll import art, content, cry, flow, paks, sounds, world  # noqa: E402
 
 MOST = 9                    # islands on a disc
 
 
-def main(argv):
-    only = None
-    if "--only" in argv:
-        i = argv.index("--only")
-        only = argv[i + 1].lower()
-        del argv[i:i + 2]
-    if not argv:
-        sys.exit(__doc__)
-    out, rest = argv[0], argv[1:]
-    boot = rest.pop(0) if rest and rest[0].upper().endswith("1ST_READ.BIN") else None
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("out")
+    a.add_argument("place", nargs="*")
+    a.add_argument("--boot", help="the program, 1ST_READ.BIN")
+    a.add_argument("--only", help="only this level")
+    for what in ("models", "tools", "scripts"):
+        a.add_argument("--" + what, default="", help=f"{what} to take along: parts of names or patterns with *, with commas between")
+    a.add_argument("--logic", help="XML with a <FlowGraph> to run instead of our own")
+    o = a.parse_args()
+    out, rest, boot, only = o.out, o.place, o.boot, o.only and o.only.lower()
+    wanted = {k: [w for w in getattr(o, k).split(",") if w] for k in ("models", "tools", "scripts")}
+    if any(wanted.values()) and not rest:
+        a.error("there is nothing to choose from without a PLACE")
+    graph = None
+    if o.logic:
+        with open(o.logic, "rb") as f:
+            graph = f.read()
     data = {"ART.BIN": art.make(), **sounds.make()}
+    try:
+        data |= content.make(paks.Files(*rest) if any(wanted.values()) else None, wanted["models"], wanted["tools"], wanted["scripts"], graph)
+    except flow.FormatError as e:
+        sys.exit(f"{o.logic}: {e}")
     h, cell = world.own()
     islands = [world.pack("Atoll Nord", h, cell)]
     for place in rest:
         found = cry.find(place)
-        if not found:
+        if not found and not any(wanted.values()):
             sys.exit(f"{place}: no level.pak found")
         for name, path in found:
             if only and name.lower() != only:
@@ -43,7 +57,7 @@ def main(argv):
                 print(f"{name}: {(len(h) - 1) * cell / 1000:g} km a side, a height every {cell:g} m")
             except (cry.FormatError, world.NoLand) as e:
                 print(f"{name}: left out, {e}")
-    if rest and len(islands) == 1:
+    if rest and len(islands) == 1 and not any(wanted.values()):
         sys.exit("No level could be used.")
     data |= {f"ISLAND{i}.BIN": b for i, b in enumerate(islands)}
     folder = os.path.join(out, "data")
@@ -56,11 +70,11 @@ def main(argv):
         from creator import image
         ip = bytearray(open(os.path.join(here, "../../tools/gdicreator/resources/IP.BIN"), "rb").read())
         ip[0x80:0x100] = b"ATOLL NORD".ljust(128)
-        note = b"Atoll Nord for Dreamcast. With the land of another game on it: do not distribute.\r\n"
+        note = b"Atoll Nord for Dreamcast. With parts of another game on it: do not distribute.\r\n"
         program = open(boot, "rb").read()
         shutil.rmtree(os.path.join(out, "gdi"), ignore_errors=True)
         print(image.write_cdi(os.path.join(out, "atoll.cdi"), data, program, bytes(ip), label="ATOLL"))
         print(image.write_gdi(os.path.join(out, "gdi"), data, program, bytes(ip), label="ATOLL", note=note))
 
 
-main(sys.argv[1:])
+main()

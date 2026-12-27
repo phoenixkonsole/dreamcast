@@ -1,0 +1,30 @@
+<FlowGraph Description="Atoll Nord: what happens while the masts come back">
+ <Nodes>
+  <Node Id="1" Class="Atoll:Mast"/>
+  <Node Id="2" Class="Math:Equal"><Inputs A="0" B="2"/></Node>
+  <Node Id="3" Class="Logic:Once"/>
+  <Node Id="4" Class="HUD:OverlayMsg"><Inputs Message="Two masts on the air. The others have noticed.|Zwei Masten senden. Die anderen haben es bemerkt." Timeout="5"/></Node>
+  <Node Id="5" Class="Time:Delay"><Inputs delay="4"/></Node>
+  <Node Id="6" Class="Atoll:Wake"/>
+  <Node Id="7" Class="Math:Equal"><Inputs A="0" B="4"/></Node>
+  <Node Id="8" Class="Mission:SetGameToken"><Inputs gametoken_Token="atoll.last" Value="1"/></Node>
+  <Node Id="9" Class="Atoll:Kill"/>
+  <Node Id="10" Class="Math:Counter"><Inputs max="10"/></Node>
+  <Node Id="11" Class="Math:Equal"><Inputs A="0" B="9"/></Node>
+  <Node Id="12" Class="Atoll:Pulses"><Inputs value="1"/></Node>
+  <Node Id="13" Class="HUD:OverlayMsg"><Inputs Message="Salvaged a pulse cell|Eine Impulszelle geborgen" Timeout="3"/></Node>
+ </Nodes>
+ <Edges>
+  <Edge nodeOut="1" portOut="freed" nodeIn="2" portIn="A"/>
+  <Edge nodeOut="2" portOut="true" nodeIn="3" portIn="Input1"/>
+  <Edge nodeOut="3" portOut="Out" nodeIn="4" portIn="Show"/>
+  <Edge nodeOut="3" portOut="Out" nodeIn="5" portIn="in"/>
+  <Edge nodeOut="5" portOut="out" nodeIn="6" portIn="Trigger"/>
+  <Edge nodeOut="1" portOut="freed" nodeIn="7" portIn="A"/>
+  <Edge nodeOut="7" portOut="true" nodeIn="8" portIn="Trigger"/>
+  <Edge nodeOut="9" portOut="out" nodeIn="10" portIn="in"/>
+  <Edge nodeOut="10" portOut="count" nodeIn="11" portIn="A"/>
+  <Edge nodeOut="11" portOut="true" nodeIn="12" portIn="Trigger"/>
+  <Edge nodeOut="11" portOut="true" nodeIn="13" portIn="Show"/>
+ </Edges>
+</FlowGraph>

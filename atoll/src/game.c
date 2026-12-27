@@ -2,7 +2,8 @@
 #include <math.h>
 #include <string.h>
 #include "game.h"
-Game g; Island land; Mob mobs[NMOB]; Mast masts[NMAST]; Bolt bolts[NBOLT]; Puff puffs[NPUFF];
+Game g; Island land; Mob mobs[NMOB]; Mast masts[NMAST]; Bolt bolts[NBOLT]; Puff puffs[NPUFF]; Prop props[NPROP]; int nprop;
+Tool tools[NTOOL] = { { "Nailer", 8, 12, 130, .006f, 1.3f, 0, 30, 1, 1, -1 } }; int ntool = 1;
 static int hard; static uint32_t seed = 1;
 static float rnd(void) { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) * (1 / 16777216.0f); }
 static float wrap(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
@@ -38,19 +39,36 @@ int plant_at(int ix, int iz, Plant *p) {
     return p->kind;
 }
 
+/* ------------------------------------------------- tools and scenery */
+int tools_use(const void *file, uint32_t size) {
+    const uint32_t *h = file; if (size < 8 || memcmp(h, "TOL1", 4) || h[1] < 1 || h[1] > NTOOL || size < 8 + h[1] * sizeof(Tool)) return -1;
+    Tool t[NTOOL]; memcpy(t, h + 2, h[1] * sizeof(Tool)); for (uint32_t i = 0; i < h[1]; i++) { t[i].name[19] = 0; if (!(t[i].rate > 0 && t[i].rate <= 50 && t[i].damage >= 0 && t[i].speed >= 5 && t[i].speed <= 2000 && t[i].reload > 0 && t[i].reload <= 10 && t[i].spread >= 0 && t[i].spread < 1 && t[i].fall >= 0 && t[i].fall <= 30) || t[i].clip < 1 || t[i].clip > 999 || t[i].shots < 1 || t[i].shots > 12) return -1; }
+    memcpy(tools, t, sizeof t); ntool = (int)h[1]; return 0;
+}
+void props_place(const float *radius, int n) {           /* round every mast, on ground that is flat enough and out of the way */
+    nprop = 0; seed = 4711; for (int m = 0; n > 0 && m < (int)land.h.nmast; m++) for (int k = 0, put = 0; k < 60 && put < 5 && nprop < NPROP; k++) {
+        const int w = (nprop + m) % n; const float r = radius[w], a = rnd() * 2 * PI, d = 7 + r + rnd() * 16, x = land.masts[2 * m] + sinf(a) * d, z = land.masts[2 * m + 1] + cosf(a) * d; 
+        if (x < 20 || z < 20 || x > land.size - 20 || z > land.size - 20 || ground(x, z) < .8f || slope(x, z) > .35f) continue;
+        int free_ = 1; for (int i = 0; i < nprop; i++) { const float dx = x - props[i].x, dz = z - props[i].z, s = r + props[i].r + 1.6f; if (dx * dx + dz * dz < s * s) free_ = 0; }
+        for (int i = 0; i < (int)land.h.nmast; i++) { const float dx = x - land.masts[2 * i], dz = z - land.masts[2 * i + 1]; if (dx * dx + dz * dz < (r + 5) * (r + 5)) free_ = 0; }
+        if (!free_) continue;
+        props[nprop++] = (Prop){ x, fminf(ground(x, z), fminf(ground(x + r * .6f, z), ground(x, z + r * .6f))), z, rnd() * 6, r, w }; put++;
+    }
+}
+
 /* ----------------------------------------------------------- effects */
 static void puff(float x, float y, float z, float size, float len, uint32_t colour) {
     int k = 0; for (int i = 1; i < NPUFF; i++) if (puffs[i].len - puffs[i].t < puffs[k].len - puffs[k].t) k = i;
     puffs[k] = (Puff){ x, y, z, 0, len, size, colour };
 }
-static void bolt(float x, float y, float z, const float *d, float speed, int mine) {
-    for (int i = 0; i < NBOLT; i++) if (!bolts[i].live) { bolts[i] = (Bolt){ x, y, z, d[0] * speed, d[1] * speed, d[2] * speed, mine ? 1.2f : 3, 1, (uint8_t)mine }; return; }
+static void bolt(float x, float y, float z, const float *d, float speed, float fall, float harm, int mine) {
+    for (int i = 0; i < NBOLT; i++) if (!bolts[i].live) { bolts[i] = (Bolt){ x, y, z, d[0] * speed, d[1] * speed, d[2] * speed, mine ? 1.2f : 3, fall, harm, 1, (uint8_t)mine }; return; }
 }
 
 /* ------------------------------------------------------------- start */
 void game_start(int level) {
     memset(&g, 0, sizeof g); memset(bolts, 0, sizeof bolts); memset(puffs, 0, sizeof puffs); memset(mobs, 0, sizeof mobs); memset(masts, 0, sizeof masts); hard = level; seed = 12345;
-    g.x = land.h.sx; g.z = land.h.sz; g.y = ground(g.x, g.z); g.eye = 1.7f; g.hp = g.breath = 100; g.clip = CLIP; g.pulses = 2; g.ground = 1;
+    g.x = land.h.sx; g.z = land.h.sz; g.y = ground(g.x, g.z); g.eye = 1.7f; g.hp = g.breath = 100; for (int i = 0; i < ntool; i++) g.clip[i] = (int)tools[i].clip; g.pulses = 2; g.ground = 1;
     for (int i = 0; i < (int)land.h.nmast; i++) { Mast *m = &masts[i]; m->x = land.masts[2 * i]; m->z = land.masts[2 * i + 1]; m->y = ground(m->x, m->z); }
     g.yaw = atan2f(masts[0].x - g.x, -(masts[0].z - g.z));
     for (int i = 0; i < (int)land.h.nmob; i++) {
@@ -62,6 +80,7 @@ void game_start(int level) {
 /* ---------------------------------------------------------- machines */
 static void wake(Mob *m) { if (m->state != M_IDLE) return; m->state = M_FIGHT; m->cool = 1 + rnd(); m->t = 0; g.events |= E_ALERT; }
 static void wake_all(int mast) { for (int i = 0; i < NMOB; i++) if (mobs[i].mast == mast) wake(&mobs[i]); }
+void wake_machines(int mast) { for (int i = 0; i < NMOB; i++) if (mast < 0 || mobs[i].mast == mast) { wake(&mobs[i]); if (mobs[i].state == M_FIGHT) mobs[i].t = 0; } }
 static void harm(Mob *m, float by) {
     m->hp -= by; m->flash = .12f; g.events |= E_HIT; if (m->state == M_IDLE) wake_all(m->mast);
     if (m->hp > 0) return;
@@ -101,7 +120,7 @@ static void machine(Mob *m, float dt) {
             m->charge -= dt; if (m->charge <= 0) {
                 const float sy = m->kind == CRAB ? y + 1.35f : m->y - .3f, speed = 34 + (float)hard * 6, lead = d / speed * .55f, spread = .045f - (float)hard * .012f;
                 float v[3] = { g.x + g.vx * lead - m->x, g.y + g.eye * .7f - sy, g.z + g.vz * lead - m->z }; const float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + .01f; for (int k = 0; k < 3; k++) v[k] = v[k] / l + (rnd() - .5f) * 2 * spread;
-                bolt(m->x + v[0] * 1.2f, sy, m->z + v[2] * 1.2f, v, speed, 0); g.events |= E_BOLT; m->cool = (m->kind == CRAB ? 1.9f : 1.3f) - (float)hard * .3f + rnd() * .8f;
+                bolt(m->x + v[0] * 1.2f, sy, m->z + v[2] * 1.2f, v, speed, 0, 11, 0); g.events |= E_BOLT; m->cool = (m->kind == CRAB ? 1.9f : 1.3f) - (float)hard * .3f + rnd() * .8f;
             }
         } else if (m->cool <= 0 && m->sees && d < 75) m->charge = .45f;
     }
@@ -113,11 +132,11 @@ static void hurt(float by, float fromx, float fromz) {
 }
 static void fly(Bolt *b, float dt) {
     b->t -= dt; if (b->t <= 0) { b->live = 0; return; }
-    const float ox = b->x, oy = b->y, oz = b->z, dx = b->vx * dt, dy = b->vy * dt, dz = b->vz * dt; b->x += dx; b->y += dy; b->z += dz; const float l2 = dx * dx + dy * dy + dz * dz + 1e-6f;
+    const float ox = b->x, oy = b->y, oz = b->z, dx = b->vx * dt, dy = b->vy * dt, dz = b->vz * dt; b->x += dx; b->y += dy; b->z += dz; b->vy -= b->fall * dt; const float l2 = dx * dx + dy * dy + dz * dz + 1e-6f;
 #define NEAREST(X, Y, Z, out) do { const float k_ = clampf((((X) - ox) * dx + ((Y) - oy) * dy + ((Z) - oz) * dz) / l2, 0, 1), a_ = ox + dx * k_ - (X), b_ = oy + dy * k_ - (Y), c_ = oz + dz * k_ - (Z); out = a_ * a_ + b_ * b_ + c_ * c_; } while (0)
     float d; if (b->mine) {
-        for (int i = 0; i < NMOB; i++) { Mob *m = &mobs[i]; if (m->state == M_DEAD) continue; const float y = m->y + (m->kind == CRAB ? .9f : 0); NEAREST(m->x, y, m->z, d); if (d < (m->kind == CRAB ? 1.15f : 1.3f)) { harm(m, m->stun > 0 ? 24 : 12); puff(m->x, y, m->z, .8f, .15f, 0xffffe0a0); b->live = 0; return; } }
-    } else { NEAREST(g.x, g.y + g.eye * .55f, g.z, d); if (d < .55f) { hurt(11, -b->vx, -b->vz); b->live = 0; return; } }
+        for (int i = 0; i < NMOB; i++) { Mob *m = &mobs[i]; if (m->state == M_DEAD) continue; const float y = m->y + (m->kind == CRAB ? .9f : 0); NEAREST(m->x, y, m->z, d); if (d < (m->kind == CRAB ? 1.15f : 1.3f)) { harm(m, m->stun > 0 ? b->harm * 2 : b->harm); puff(m->x, y, m->z, .8f, .15f, 0xffffe0a0); b->live = 0; return; } }
+    } else { NEAREST(g.x, g.y + g.eye * .55f, g.z, d); if (d < .55f) { hurt(b->harm, -b->vx, -b->vz); b->live = 0; return; } }
     const float h = fmaxf(ground(b->x, b->z), 0); if (b->y < h) { puff(b->x, h + .1f, b->z, b->mine ? .5f : .9f, .25f, h > 0 ? 0xc0d8c090 : 0xc0e0f0ff); b->live = 0; }
 #undef NEAREST
 }
@@ -142,6 +161,7 @@ static void walk(const Pad *p, float dt) {
         const float r = kind == P_PALM ? .5f : 1.1f * q.size + .3f, ax = nx - q.x, az = nz - q.z, d2 = ax * ax + az * az; if (d2 < r * r && d2 > 1e-6f && g.y < q.y + (kind == P_PALM ? 5 : 1.1f)) { const float f = r / sqrtf(d2); nx = q.x + ax * f; nz = q.z + az * f; }
     }
     for (int i = 0; i < (int)land.h.nmast; i++) { const float ax = nx - masts[i].x, az = nz - masts[i].z, d2 = ax * ax + az * az; if (d2 < 1.44f && d2 > 1e-6f) { const float f = 1.2f / sqrtf(d2); nx = masts[i].x + ax * f; nz = masts[i].z + az * f; } }
+    for (int i = 0; i < nprop; i++) { const float r = props[i].r * .8f + .3f, ax = nx - props[i].x, az = nz - props[i].z, d2 = ax * ax + az * az; if (d2 < r * r && d2 > 1e-6f) { const float f = r / sqrtf(d2); nx = props[i].x + ax * f; nz = props[i].z + az * f; } }
     const float ox = g.x, oz = g.z; g.x = clampf(nx, 8, land.size - 8); g.z = clampf(nz, 8, land.size - 8); const float h = fmaxf(ground(g.x, g.z), -1.1f);
     if (g.ground && p->jump && !swim) { g.vy = 5.2f; g.ground = 0; g.low = 0; }
     if (g.ground) { if (g.y - h > .6f) { g.ground = 0; g.vy = 0; } else g.y = h; }
@@ -151,16 +171,17 @@ static void walk(const Pad *p, float dt) {
     g.eye += ((g.low ? .95f : 1.7f) - g.eye) * fminf(1, dt * 9);
 }
 static void shoot(const Pad *p, float dt) {
-    g.cool -= dt; g.kick *= fmaxf(0, 1 - dt * 11);
-    if (g.load > 0) { g.load -= dt; if (g.load <= 0) g.clip = CLIP; } else if ((p->load && g.clip < CLIP) || (g.clip == 0 && p->fire)) { g.load = 1.3f; g.events |= E_LOAD; }
-    if (p->fire && g.load <= 0 && g.cool <= 0 && g.clip > 0) {
+    const Tool *t = &tools[g.tool]; int *clip = &g.clip[g.tool]; g.cool = fmaxf(-dt, g.cool - dt); g.kick *= fmaxf(0, 1 - dt * 11); const int fire = p->fire && (t->automatic || !g.held); if (!p->fire) g.held = 0;
+    if (p->next && ntool > 1) { g.tool = (g.tool + 1) % ntool; g.load = 0; g.cool = .35f; g.held = 1; g.events |= E_TOOL; return; }
+    if (g.load > 0) { g.load -= dt; if (g.load <= 0) *clip = (int)t->clip; } else if ((p->load && *clip < (int)t->clip) || (*clip == 0 && p->fire)) { g.load = t->reload; g.events |= E_LOAD; }
+    if (fire && g.load <= 0 && g.cool <= 0 && *clip > 0) {
         const float cp = cosf(g.pitch), f[3] = { sinf(g.yaw) * cp, sinf(g.pitch), -cosf(g.yaw) * cp }, ex = g.x, ey = g.y + g.eye, ez = g.z; float best = .9965f, d[3] = { f[0], f[1], f[2] };
         for (int i = 0; i < NMOB; i++) {                 /* a little help: a thumb is no mouse */
             const Mob *m = &mobs[i]; if (m->state == M_DEAD) continue; const float x = m->x - ex, y = m->y + (m->kind == CRAB ? .9f : 0) - ey, z = m->z - ez, l = sqrtf(x * x + y * y + z * z); if (l > 90 || l < .1f) continue;
             const float k = (x * f[0] + y * f[1] + z * f[2]) / l; if (k > best) { best = k; d[0] = x / l; d[1] = y / l; d[2] = z / l; }
         }
-        const float wide = (g.low ? .002f : .006f) + g.kick * .006f; for (int k = 0; k < 3; k++) d[k] += (rnd() - .5f) * 2 * wide;
-        bolt(ex + d[0] * .6f, ey - .12f + d[1] * .6f, ez + d[2] * .6f, d, 130, 1); g.clip--; g.cool = .125f; g.kick = fminf(g.kick + .5f, 2); g.events |= E_SHOT;
+        const float wide = t->spread * (g.low ? .5f : 1) + (t->automatic ? g.kick * .006f : 0); for (uint32_t n = 0; n < t->shots; n++) { float e[3]; for (int k = 0; k < 3; k++) e[k] = d[k] + (rnd() - .5f) * 2 * wide; bolt(ex + d[0] * .6f, ey - .12f + d[1] * .6f, ez + d[2] * .6f, e, t->speed, t->fall, t->damage, 1); }
+        --*clip; g.cool += 1 / t->rate; g.held = 1; g.kick = fminf(g.kick + (t->automatic ? .5f : 1.6f), 2); g.events |= E_SHOT;
         for (int i = 0; i < NMOB; i++) if (mobs[i].state == M_IDLE) { const float x = mobs[i].x - g.x, z = mobs[i].z - g.z; if (x * x + z * z < 45 * 45) wake_all(mobs[i].mast); }
     }
     if (g.pulse_t > 0) g.pulse_t -= dt;

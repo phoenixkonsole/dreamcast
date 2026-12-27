@@ -16,7 +16,7 @@ enum { T_GROUND, T_WATER, T_METAL, T_FROND, T_PALM, T_BUSH, T_GLOW, T_FONT, NTEX
 int stat_tris;
 typedef struct { float w, x, y, z, u, v; uint32_t c; } V;
 static struct { pvr_ptr_t mem; int side, kind, mips; } tex[NTEX]; static uint8_t wide[128];
-static pvr_poly_hdr_t h_ground, h_metal, h_plain, h_sky, h_frond, h_palm, h_bush, h_water, h_glow, h_font, h_slab, h_soft;
+static pvr_poly_hdr_t h_ground, h_metal, h_model, h_sky, h_frond, h_palm, h_bush, h_water, h_glow, h_font, h_slab, h_soft;
 static matrix_t view __attribute__((aligned(32))); static float F = 400, FAR = 900, cam[3], R[3], U[3], D[3], now;
 static uint8_t *tint; static uint32_t shade[256]; static int npiece; static float (*span)[2];
 
@@ -67,7 +67,7 @@ int render_init(const uint8_t *art, uint32_t size) {
         pvr_txr_load(art + at, tex[i].mem, bytes);
     }
     memcpy(wide, art + 8 + 8 * NTEX, 128);
-    make_header(&h_ground, PVR_LIST_OP_POLY, T_GROUND, FOG | SMOOTH); make_header(&h_metal, PVR_LIST_OP_POLY, T_METAL, FOG); make_header(&h_plain, PVR_LIST_OP_POLY, -1, FOG); make_header(&h_sky, PVR_LIST_OP_POLY, -1, SMOOTH | BEHIND);
+    make_header(&h_ground, PVR_LIST_OP_POLY, T_GROUND, FOG | SMOOTH); make_header(&h_metal, PVR_LIST_OP_POLY, T_METAL, FOG); make_header(&h_model, PVR_LIST_OP_POLY, -1, FOG | SMOOTH); make_header(&h_sky, PVR_LIST_OP_POLY, -1, SMOOTH | BEHIND);
     make_header(&h_frond, PVR_LIST_PT_POLY, T_FROND, FOG | CLAMP | SMOOTH); make_header(&h_palm, PVR_LIST_PT_POLY, T_PALM, FOG | CLAMP); make_header(&h_bush, PVR_LIST_PT_POLY, T_BUSH, FOG | CLAMP | SMOOTH);
     make_header(&h_water, PVR_LIST_TR_POLY, T_WATER, FOG | SMOOTH); make_header(&h_glow, PVR_LIST_TR_POLY, T_GLOW, ADD | CLAMP); make_header(&h_soft, PVR_LIST_TR_POLY, T_GLOW, CLAMP);
     make_header(&h_font, PVR_LIST_TR_POLY, T_FONT, CLAMP | SHARP); make_header(&h_slab, PVR_LIST_TR_POLY, -1, SMOOTH);
@@ -175,6 +175,30 @@ APART void things(void) {
     for (int i = 0; i < (int)land.h.nmast; i++) if (seen(masts[i].x, masts[i].y + 4.4f, masts[i].z, 5)) mast(&masts[i], i);
 }
 
+/* ------------------------------------------------------------ models */
+#define NMODEL 24
+typedef struct { char name[24]; uint16_t nv, nt; float scale, radius; } ModelRec; typedef struct { int16_t p[3], a; int8_t n[3], b; } Corner; typedef struct { uint16_t i[3], c; } Tri;
+static const ModelRec *models[NMODEL]; static int nmodel; static float radii[NMODEL];
+const float *render_radii(void) { return radii; }
+int render_models(const uint8_t *file, uint32_t size) {
+    const uint32_t *h = (const uint32_t *)file; nmodel = 0; if (size < 12 || memcmp(file, "MDL1", 4) || h[1] > NMODEL || h[2] > h[1] || size < 12 + 4 * h[1]) return -1;
+    for (uint32_t k = 0; k < h[1]; k++) {
+        const uint32_t at = h[3 + k]; if (at & 3 || at > size || size - at < sizeof(ModelRec)) return -1;
+        const ModelRec *m = (const ModelRec *)(file + at); if (m->nv > 4096 || size - at < sizeof *m + m->nv * sizeof(Corner) + m->nt * sizeof(Tri)) return -1;
+        const Tri *t = (const Tri *)((const Corner *)(m + 1) + m->nv); for (int i = 0; i < m->nt; i++) for (int j = 0; j < 3; j++) if (t[i].i[j] >= m->nv) return -1;
+        models[k] = m; radii[k] = m->radius;
+    }
+    nmodel = (int)h[1]; return (int)h[2];
+}
+APART void model(int k) {                                /* after place() and lamp(); a colour for each triangle, light for each corner */
+    static V t[4096]; static uint8_t light[4096]; const ModelRec *m = models[k]; const Corner *v = (const Corner *)(m + 1); const Tri *f = (const Tri *)(v + m->nv); const float s = m->scale;
+    for (int i = 0; i < m->nv; i++) { project((float)v[i].p[0] * s, (float)v[i].p[1] * s, (float)v[i].p[2] * s, &t[i]); t[i].u = t[i].v = 0; const float l = ((float)v[i].n[0] * sun2[0] + (float)v[i].n[1] * sun2[1] + (float)v[i].n[2] * sun2[2]) * (1 / 127.f); light[i] = (uint8_t)(120 + (l > 0 ? l * 130 : l * 40)); }
+    for (int i = 0; i < m->nt; i++) { V q[3]; const uint32_t c = f[i].c, r = c >> 8 & 0xf8, e = c >> 3 & 0xfc, b = c << 3 & 0xf8; for (int j = 0; j < 3; j++) { q[j] = t[f[i].i[j]]; const uint32_t l = light[f[i].i[j]]; q[j].c = 0xff000000 | (r * l >> 8) << 16 | (e * l >> 8) << 8 | b * l >> 8; } tri(&q[0], &q[1], &q[2]); }
+}
+APART void scenery(void) {
+    head(&h_model); for (int i = 0; i < nprop; i++) { const Prop *p = &props[i]; const float x = p->x - cam[0], z = p->z - cam[2]; if (p->model >= nmodel || x * x + z * z > 280 * 280 || !seen(p->x, p->y + p->r * .5f, p->z, p->r * 1.6f + 1)) continue; place(p->x, p->y, p->z, p->yaw, 1); lamp(p->yaw); model(p->model); }
+}
+
 /* ------------------------------------------------------------ plants */
 typedef struct { Plant p; float d; int in; } Near; static Near near[640]; static int nnear;
 APART void find_plants(void) {
@@ -240,6 +264,7 @@ APART void lights(void) {
 APART void tool(void) {                                 /* the nailer in the hand; its own small space before the eye, so nothing cuts into it */
     static matrix_t m __attribute__((aligned(32))); memset(m, 0, sizeof m); const float sway = sinf(g.bob) * .012f, dip = fabsf(cosf(g.bob)) * .010f + (g.load > 0 ? sinf(g.load / 1.3f * PI) * .22f : 0), F2 = 430;
     m[0][0] = F2; m[2][0] = W / 2; m[1][1] = -F2; m[2][1] = H / 2; m[2][3] = 1; m[3][0] = F2 * (.24f + sway); m[3][1] = F2 * (.22f + dip); m[3][3] = -g.kick * .025f; mat_load(&m); lamp(g.yaw + PI);        /* z ahead */
+    const int k = tools[g.tool].model; if (k >= 0 && k < nmodel) { mat_translate(0, 0, .85f);        /* models lie round their middle */ head(&h_model); model(k); return; }
     head(&h_metal); box(&(Box){ 0, 0, .75f, .05f, .055f, .26f }, .8f, 0, 0, 0xffd98a2b); box(&(Box){ 0, .01f, 1.1f, .018f, .018f, .14f }, 1, 0, 0, 0xff5a6066); box(&(Box){ 0, -.12f, .72f, .03f, .09f, .05f }, 1.1f, 0, 0, 0xff3c4246); box(&(Box){ 0, .075f, .7f, .014f, .02f, .10f }, .8f, 0, 0, 0xff3c4246); box(&(Box){ .075f, -.01f, .72f, .032f, .05f, .12f }, .9f, 0, 0, 0xff6c7a40);
 }
 
@@ -258,7 +283,7 @@ void slab(float x0, float y0, float x1, float y1, uint32_t top, uint32_t bottom)
 
 void render_frame(void (*over)(void), int playing) {
     now = g.t; stat_tris = 0; depth = 10; camera(); find_plants(); pvr_scene_begin();
-    pvr_list_begin(PVR_LIST_OP_POLY); sky(); lands(); things(); solid_plants(); if (playing && g.state == G_PLAY) tool(); pvr_list_finish();
+    pvr_list_begin(PVR_LIST_OP_POLY); sky(); lands(); things(); scenery(); solid_plants(); if (playing && g.state == G_PLAY) tool(); pvr_list_finish();
     pvr_list_begin(PVR_LIST_PT_POLY); leaves(); pvr_list_finish();
     pvr_list_begin(PVR_LIST_TR_POLY); water(); lights(); over(); pvr_list_finish(); pvr_scene_finish();
 }

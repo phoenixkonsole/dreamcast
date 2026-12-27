@@ -1,0 +1,27 @@
+<!-- The tools of Atoll Nord, in the form in which the importer reads those of others -->
+<tools>
+	<item name="Nailer" class="Weapon">
+		<firemodes><firemode name="nail" type="automatic">
+			<fire><param name="ammo_type" value="nail"/><param name="rate" value="480"/><param name="damage" value="12"/><param name="clip_size" value="30"/><param name="reload_time" value="1.3"/></fire>
+			<spread><param name="min" value="0.35"/></spread>
+		</firemode></firemodes>
+	</item>
+	<item name="Riveter" class="Weapon">
+		<geometry><thirdperson name="own/riveter"/></geometry>
+		<firemodes><firemode name="rivets" type="shotgun">
+			<fire><param name="ammo_type" value="rivet"/><param name="rate" value="75"/><param name="damage" value="9"/><param name="clip_size" value="6"/><param name="reload_time" value="1.8"/></fire>
+			<spread><param name="min" value="2.4"/></spread>
+			<shotgun><param name="pellets" value="8"/></shotgun>
+		</firemode></firemodes>
+	</item>
+	<item name="Line thrower" class="Weapon">
+		<geometry><thirdperson name="own/thrower"/></geometry>
+		<firemodes><firemode name="line" type="single">
+			<fire><param name="ammo_type" value="hook"/><param name="rate" value="50"/><param name="damage" value="65"/><param name="clip_size" value="4"/><param name="reload_time" value="2.2"/></fire>
+			<spread><param name="min" value="0.05"/></spread>
+		</firemode></firemodes>
+	</item>
+	<ammo name="nail"><physics><param name="speed" value="130"/><param name="gravity" value="0, 0, 0"/></physics></ammo>
+	<ammo name="rivet"><physics><param name="speed" value="95"/><param name="gravity" value="0, 0, -4"/></physics></ammo>
+	<ammo name="hook"><physics><param name="speed" value="160"/><param name="gravity" value="0, 0, -3"/></physics></ammo>
+</tools>
