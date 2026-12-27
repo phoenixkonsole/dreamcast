@@ -1,0 +1,126 @@
+"""Triangles: rows of them for the chip, fewer of them, light on them.
+
+(c) 2026 Pascal Papara. GPL v3.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+END = 0x8000
+
+
+def strips(tris) -> list[int]:
+    """rows in which each triangle shares two corners with the one before; the last corner of a row has END.
+    Which way round does not matter: the chip shows both sides"""
+    tris = [tuple(t) for t in np.asarray(tris).tolist() if len(set(t)) == 3]
+    edges, free, out = {}, [True] * len(tris), []
+    for i, (a, b, c) in enumerate(tris):
+        for e in ((a, b), (b, c), (c, a)):
+            edges.setdefault(e if e[0] < e[1] else e[::-1], []).append(i)
+
+    def follow(i, order):
+        row, used = [tris[i][k] for k in order], {i: 1}
+        while True:
+            a, b = row[-2:]
+            for j in edges[(a, b) if a < b else (b, a)]:
+                if free[j] and j not in used:
+                    break
+            else:
+                return row, used
+            used[j] = 1
+            row.append(next(v for v in tris[j] if v != a and v != b))
+    todo = list(range(len(tris)))
+    for i in todo:
+        if free[i]:
+            row, used = max((follow(i, o) for o in ((0, 1, 2), (1, 2, 0), (2, 0, 1))), key=lambda x: len(x[0]))
+            back, more = follow(i, (2, 1, 0)) if len(used) == 1 else (row, used)
+            if len(more) > len(used):
+                row, used = back, more
+            for j in used:
+                free[j] = False
+            out += row[:-1] + [row[-1] | END]
+    return out
+
+
+def fewer(pos, uv, tris, want):
+    """a model with about so many triangles. Corners that meet with another picture place stay two corners, as the picture would tear"""
+    pos, uv, tris = np.asarray(pos, np.float32), np.asarray(uv, np.float32), np.asarray(tris, int)
+    if len(tris) <= want:
+        return pos, uv, tris
+    import fast_simplification as fs
+    size = np.ptp(pos, 0).max() + 1e-9
+    key, first, inv = np.unique(np.rint(pos / size * 4000).astype(int), axis=0, return_index=True, return_inverse=True)
+    t = inv.reshape(-1)[tris]
+    t0 = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+    keep = np.flatnonzero((t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0]))
+    if len(t0) <= want:
+        return pos, uv, tris[keep]
+    p, q = fs.simplify(pos[first], t0.astype(np.int32), target_count=int(want), agg=8)
+    if len(q) > want * 1.25:                            # it keeps every edge of what is not closed: then corners near each other become one
+        p, q = _clump(p, q, want)
+    if not len(q):
+        p, q = _clump(pos[first], t0, max(want, 12))
+    return _paint(p, q, pos, uv, tris[keep])
+
+
+def _clump(p, q, want):
+    size, low, best = np.ptp(p, 0).max() + 1e-9, p.min(0), None
+    a, b = 1.5, 64.0                                    # squares along the longest side
+    for _ in range(9):
+        n = (a * b) ** .5
+        _, inv = np.unique(np.floor((p - low) / size * n + .25).astype(int), axis=0, return_inverse=True)
+        inv = inv.reshape(-1)
+        t = inv[q]
+        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+        if len(t):
+            _, once = np.unique(np.sort(t, 1), axis=0, return_index=True)
+            t = t[np.sort(once)]
+        if len(t) <= want:
+            many = np.bincount(inv)
+            if len(t) >= 4 or best is None:
+                best = np.stack([np.bincount(inv, p[:, k]) / many for k in range(3)], 1).astype(np.float32), t
+            a = n
+        else:
+            b = n
+    return best
+
+
+def _paint(p, q, pos, uv, tris):
+    """picture places of the new triangles: from the nearest old one that looks the same way"""
+    a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
+    n = np.cross(b - a, c - a)
+    area = np.linalg.norm(n, axis=1) + 1e-12
+    n, mid = n / area[:, None], (a + b + c) / 3
+    P = p[q]
+    m = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    m /= np.linalg.norm(m, axis=1, keepdims=True) + 1e-12
+    centre, size = P.mean(1), np.ptp(pos, 0).max()
+    out_uv = np.zeros((len(q), 3, 2), np.float32)
+    for i in range(len(q)):
+        d = np.linalg.norm(mid - centre[i], axis=1) - np.sqrt(area) * .5 + size * .15 * (1 - n @ m[i])
+        k = int(np.argmin(d))
+        e, f, g = b[k] - a[k], c[k] - a[k], P[i] - a[k]
+        ee, ef, ff = e @ e, e @ f, f @ f
+        det = ee * ff - ef * ef
+        if det < 1e-14:
+            out_uv[i] = uv[tris[k]].mean(0)
+            continue
+        ge, gf = g @ e, g @ f
+        u, v = (ff * ge - ef * gf) / det, (ee * gf - ef * ge) / det
+        u, v = u.clip(-.6, 1.6), v.clip(-.6, 1.6)
+        A, B, C = uv[tris[k]]
+        out_uv[i] = A + u[:, None] * (B - A) + v[:, None] * (C - A)
+    return P.reshape(-1, 3), out_uv.reshape(-1, 2), np.arange(len(q) * 3).reshape(-1, 3)
+
+
+def normals(pos, tris, smooth=True):
+    """of each corner, from the triangles around the same place"""
+    p = pos[tris]
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    key, inv = np.unique(np.rint(pos / (np.ptp(pos, 0).max() + 1e-9) * 4000).astype(int), axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    s = np.zeros((len(key), 3))
+    for k in range(3):
+        np.add.at(s, inv[tris[:, k]], n)
+    s = s[inv]
+    return s / (np.linalg.norm(s, axis=1, keepdims=True) + 1e-12)
