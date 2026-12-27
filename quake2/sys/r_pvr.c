@@ -38,6 +38,7 @@ void RTB_Init( void ) {
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
+		PVR_SET( PVR_PT_ALPHA_REF, 0x80 );      /* half is enough to be seen, as on the PC */
 		pvr_set_bg_color( 0, 0, 0 );
 		pvr_set_zclip( 1e-20f );        /* the sky is further away than the usual background */
 		buffer = memalign( 32, RT_BLEND_KB * 1024 );

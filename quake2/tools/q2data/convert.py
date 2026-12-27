@@ -90,6 +90,8 @@ def convert(job):
                 p = textures.paletted(textures.pcx(data)[0], more, name.startswith("pics/"))
             else:
                 p = textures.tga(data)
+                if name.startswith("models/") and p[..., 3].min() >= 64:
+                    p[..., 3] = 255     # not holes but how much it shines
             how = textures.wall if wall else textures.picture if name.startswith("pics/") else textures.sky if name.startswith("env/") \
                 else textures.skin
             return [(base + ".rtx", how(p))], [], warn
