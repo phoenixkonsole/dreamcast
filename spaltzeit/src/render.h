@@ -48,7 +48,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
 enum Prop { P_RIFLE, P_RIFLE_FAR, P_RADIO, P_BANDAGE, P_RIFLE_L, P_RIFLE_R, P_M60, P_M60_L, P_M60_R, P_AK, P_AK_FAR, P_STUMP, P_WHIP,
             P_BOW, P_BOW_FAR, P_ARROW, P_ARROW_FAR, P_SPEAR, P_SPEAR_FAR, P_QUIVER, P_HEADDRESS, P_HEADDRESS_FAR, P_FEATHER, P_BOW_L, P_NOCK_R,
             P_SWORD, P_AXE = P_SWORD + 3, P_KITE_R = P_AXE + 3, P_KITE_B = P_KITE_R + 3, P_HEATER = P_KITE_B + 3, P_LANCE = P_HEATER + 2, P_HELM = P_LANCE + 2,       // je Stufe eins
-            P_CROWN = P_HELM + 2, P_CROWN2, P_CROWN2_FAR, P_SWORD_R, P_SHIELD_L, P_SHIELD, P_BESS, P_BESS_L = P_BESS + 4, P_BESS_R, P_COUNT };
+            P_CROWN = P_HELM + 2, P_CROWN2, P_CROWN2_FAR, P_SWORD_R, P_SHIELD_L, P_SHIELD, P_BESS, P_BESS_L = P_BESS + 4, P_BESS_R, P_PLASMA, P_PLASMA_FAR, P_PLASMA_L, P_PLASMA_R, P_COUNT };
 void piece(Prop p, Vec at, Vec x, Vec y, Vec z, float light);      // wie prop, Achsen dürfen gestreckt sein
 void glow(Vec at, float size, uint32_t color);
 void prop(Prop p, Vec at, Vec f, Vec u, float light);
@@ -62,6 +62,8 @@ bool hidden(Vec c, float r, float height); // Säule ab c ganz hinter Büschen o
 int castBegin(const void *who, Vec foot, bool still = false);
 void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
+extern bool modern;                     // Kapitel 6: Uniformen und Gewehre von 1944
+extern bool cramped;                // Kapitel 6: ein Boot voller Leute, da reicht weniger je Mann
 extern bool sabres;                     // Kapitel 5: Reiter tragen Säbel statt Lanzen
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem
 extern float shadowReach;                              // bis hier werfen Figuren Schatten
@@ -72,4 +74,7 @@ bool visible(Vec center, float radius);
 
 void drawDino(const Dino &d, float time);
 void drawSoldier(const Soldier &m, float time, const Heli &heli);
+void drawImp(const last::Imp &m, float time, float size = 1);
 void drawRider(const Rider &r, float time);
+void drawDog(const shore::Dog &d, float time);
+void drawLimb(Vec at, Vec x, Vec z, int kind, float light);     // 0 Unterschenkel, 1 Unterarm

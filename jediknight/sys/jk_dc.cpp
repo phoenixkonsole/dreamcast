@@ -68,9 +68,8 @@ int JK_StackFree( void ) {
 	return n * 4;
 }
 /* what malloc() can still get: never used, and given back */
-int JK_HeapLeft( void ) {
-	return (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) ) + mallinfo().fordblks;
-}
+int JK_HeapAbove( void );       /* jk_small.cpp: small pieces are apart */
+int JK_HeapLeft( void ) { return JK_HeapAbove() + mallinfo().fordblks; }
 int JK_HeapUsed( void ) { return mallinfo().uordblks; }
 void JK_Fatal( void ) {
 	int n = JK_HeapLeft();

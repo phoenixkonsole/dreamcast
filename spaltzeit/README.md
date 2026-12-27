@@ -114,8 +114,41 @@ Auf dem Feld stehen bis zu 420 Soldaten in Kompanien. Der Testspieler braucht el
 bis vierzehn Minuten, es ist das längste Kapitel. Wer an der Mauer fällt, steigt
 bei der laufenden Welle wieder ein.
 
+## Kapitel 6: Der Strand
+
+1. Omaha Beach, 6. Juni 1944: im Landungsboot auf den Strand zu. Die Rampe fällt,
+   und das MG mäht die ersten Reihen nieder. Der Spieler geht über Bord, sinkt
+   zwischen die Toten und kämpft sich zurück an die Oberfläche
+2. Zwischen Stahlsperren und Drahtverhauen von Deckung zu Deckung bis zur
+   Ufermauer. Das MG feuert in Stößen: Wer beim
+   Nachladen läuft, kommt durch; Wasser und Mulden schützen geduckt
+3. Die Sprengladung vom Strand holen und unter den Draht schieben
+4. Durch das Minenfeld, das weiße Band zeigt den sicheren Weg; oben lassen die
+   Deutschen die Hunde los
+5. Schützengraben, MG-Nest und Geschützbunker mit Leutnant Falk
+6. Den Gegenangriff mit dem eroberten MG 42 aufhalten, bis der Spalt offen ist
+
+An der Landung sind elf Boote mit 286 Mann beteiligt, am Gegenangriff bis zu 96. Der
+Testspieler braucht fünf bis sieben Minuten.
+
+## Kapitel 7: Der letzte Tag
+
+1. Zurück bei den Dinosauriern. Am Himmel steht eine zweite Sonne, die wächst.
+   Über die Ebene, während die Herden losstürmen
+2. Im Lager der Fremden: kleine, laute Truppen fangen Tiere ein. Sie kämpfen nur,
+   solange ein Aufseher hinter ihnen steht; fällt er, rennen sie
+3. Mit ihrer Plasmawaffe durch den Wald, die ersten Brocken schlagen ein
+4. Auf dem Landeplatz den Riegel des großen Käfigs ziehen und dem Tyrannosaurus
+   das Feld überlassen
+5. Der Countdown läuft: zwischen fliehenden Fremden zum Strahl unter dem Mutterschiff
+6. Durch Frachtraum, Brutkammer und Antrieb zur Brücke, dort wartet der Kapitän
+7. Der Einschlag, 68 Sekunden in Spielgrafik: Blitz, Stille, Bodenwelle, die Wand
+   aus Staub und Feuer, Steigflug, der brennende Planet, der Sprung
+
+Der Testspieler braucht knapp fünf Minuten.
+
 Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 5.
+[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 7.
 
 ## Steuerung
 
@@ -176,7 +209,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `art/` | Ergebnis der beiden, Eingabe für `make_assets.py` |
 | `tools/import_hands.py`, `grasp.py` | Legt die Hände an die Waffen: Handteller anfahren, dann jedes Fingerglied schließen, bis es aufliegt |
 | `tools/import_sounds.py` | Schneidet freie Aufnahmen zu (`art/sfx/`), sie ersetzen errechnete Töne |
-| `tools/make_music.py`, `adpcm.cpp` | Die 13 Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
+| `tools/make_music.py`, `adpcm.cpp` | Die 18 Musikstücke als Noten, spielt sie mit fluidsynth und packt sie nach `art/music/` (nur bei neuen Noten nötig) |
 | `tools/make_night.py` | Karte des Vorspiels, liest Pfad, Dorf und Flugroute aus `src/night.h` |
 | `tools/make_valley.py` | Karte von Kapitel 2, liest Orte und Pfad aus `src/valley.h` |
 | `tools/make_ice.py` | Karte von Kapitel 3, liest Orte, Weg und Lager aus `src/ice.h` |
@@ -186,10 +219,14 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_pyramid.py` | Pyramide mit Treppe und Tor, Mauerwerk, eingerechnetes Licht |
 | `tools/import_warriors.py` | Krieger und Hohepriester aus den Daten von MakeHuman, samt Rock, Umhang und Bemalung |
 | `tools/make_war.py`, `make_crowd.py` | Karte, Bauten und Uniformen von Kapitel 5; Bilder des fernen Fußvolks |
+| `tools/make_shore.py` | Karte, Boote, Bunker, Graben, Uniformen und Töne von Kapitel 6; liest `src/shore.h` |
+| `tools/make_impact.py` | Karte, Mutterschiff, Räume, Käfige, Farben der Figuren und Töne von Kapitel 7; liest `src/impact.h` |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
 | `src/war.*`, `src/field.inc` | Kapitel 5: Orte, Texte, Ablauf, Kompanien, Muskete, Geschütz, Dragoner; Zeichnen |
+| `src/shore.*`, `src/strand.inc` | Kapitel 6: Orte, Texte, Ablauf, Boote, MG-Nester, Landung, Gegenangriff; Zeichnen |
+| `src/impact.*`, `src/impact.inc` | Kapitel 7: Orte, Texte, Ablauf, das kleine Volk, Plasma, Zeitplan des Einschlags; Zeichnen |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |

@@ -165,3 +165,30 @@ def test_programs_for_qrx(app, tmp_path):
     assert app.plans["qrx"].items == [("linux", str(amiga))]
     app.remove_programs()
     assert not app.plans["qrx"].items
+
+
+def test_demos_or_only_the_game(app, tmp_path, monkeypatch):
+    from creator import redline
+    seen = []
+    monkeypatch.setattr(redline, "build", lambda source, target, formats, maps, accept=None, **_: seen.append((source, bool(accept))) or ["r.cdi"])
+    app.show(entry(app, "redline"))
+    for text in ("Download the free demos (24 MB)", "Only what belongs to the game"):
+        app.update()
+        next(w for w in every(app) if type(w).__name__ == "Choice" and any(getattr(c, "keys", None) and "text" in c.keys() and c["text"] == text
+                                                                          for c in w.winfo_children())).press()
+        app.start()
+        wait(app)
+    assert seen == [("", True), ("", False)]
+    assert "contains game data" in app.said[0][1] and "contains game data" not in app.said[1][1]
+
+
+def test_own_game_with_optional_folder(app, tmp_path, monkeypatch):
+    from creator import sodium
+    seen = []
+    monkeypatch.setattr(sodium, "build", lambda source, target, formats, maps, **_: seen.append(source) or ["s.cdi"])
+    app.show(entry(app, "sodium"))
+    app.update()
+    assert not any("Download" in t for t in texts(app.page))
+    app.start()
+    wait(app)
+    assert seen == [""] and "contains game data" not in app.said[0][1]

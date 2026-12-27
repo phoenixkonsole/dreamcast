@@ -6,6 +6,7 @@
 #include "ice.h"
 #include "city.h"
 #include "war.h"
+#include "impact.h"
 
 namespace score {
 // null heißt Stille
@@ -19,6 +20,10 @@ inline const char *track(const Game &g) {
         case Game::ICE: return g.lake == ice::DUEL ? "zweikampf.snm" : g.lake >= ice::MELEE && g.lake <= ice::BREAKING ? "schlacht.snm" : "schnee.snm";
         case Game::CITY: return g.town <= city::FEAST ? "stadt.snm" : g.town <= city::STREET ? "sturm.snm" : g.town == city::COURT || g.merlin < .5f ? "mabon.snm" : "merlin.snm";
         case Game::WAR: return g.ruin > 0 && g.ruin < 5 ? nullptr : g.field <= war::MUSTER || g.field == war::WOODS || g.field == war::POWDER ? "nebel.snm" : g.field >= war::ADVANCE ? "marsch.snm" : "linie.snm";
+        case Game::DDAY: return g.ruin > 0 && g.ruin < 5 ? nullptr : g.beach >= shore::LANDING && g.beach <= shore::BLOW && g.beach != shore::WALL ? "strand.snm" : g.beach == shore::TRENCHES_ || g.beach == shore::FUSE || g.beach == shore::HOLD ? "strand.snm" : "ebbe.snm";
+        case Game::DOOMSDAY:                                // nach dem Blitz ist es still, bis die Bodenwelle da ist
+            if (g.fate == last::IMPACT) return g.stageTime < last::STRIKE - .3f ? "omen.snm" : g.stageTime < last::QUAKE ? nullptr : "einschlag.snm";
+            return g.fate <= last::HERDS || g.fate == last::WEAPON ? "omen.snm" : g.fate >= last::CARGO && g.fate <= last::ENGINES ? "schiff.snm" : g.fate == last::DONE ? nullptr : "fremde.snm";
         default: return nullptr;
     }
 }

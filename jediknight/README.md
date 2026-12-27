@@ -29,6 +29,20 @@ und baut die Disc.
 - Beide Demos sind Einzelspieler. Der geteilte Bildschirm ist hier neu gebaut:
   Der zweite Spieler läuft im Spielcode für Einzelspieler mit.
 
+## Speichern
+
+Im Pausemenü „Save“, geladen wird dort oder im Hauptmenü. Es gibt drei Plätze
+auf einer Memory Card (VMU) in Anschluss A1.
+
+- Ein Spielstand braucht etwa 52 Blöcke (Jedi Academy) oder 88 (Jedi Outcast).
+  Auf eine leere Karte passen also drei oder zwei.
+- Das Schreiben dauert 7 bis 13 Sekunden, das Spiel läuft dabei weiter. Karte
+  so lange stecken lassen, bis „Saved on memory card“ erscheint.
+- Nach dem Tod geht es beim letzten Spielstand oder Kontrollpunkt des Levels
+  weiter, sonst am Anfang. Kontrollpunkte liegen nur im Speicher der Konsole und
+  sind nach dem Ausschalten weg. Ist wenig Speicher frei, entfallen sie.
+- Zu zweit wird auch Spieler 2 gespeichert.
+
 ## Tasten
 
 | Taste | Funktion |
@@ -64,7 +78,6 @@ Flycast.
 - Die Tasten hat im Emulator ein Skript gedrückt, auch zu zweit. Niemand hat
   bisher einen Level bis zum Ende gespielt.
 - Den Ton hat noch niemand angehört.
-- Kein Speichern und Laden.
 - Es fehlen: nachgebende Körper (Ragdolls) und Brandspuren an Wänden. Was
   weit weg ist, hat weniger Ecken, bei vollem Speicher des Grafikchips noch
   weniger. Zu zweit fallen Glanz und bewegtes Licht weg.
@@ -96,6 +109,8 @@ mit Bildern als Dateien: gut zum Suchen von Fehlern.
 |---|---|
 | `sys/jk_gl.cpp`, `jk_pvr.cpp` | OpenGL 1.1, wie der Renderer es braucht, für die PowerVR2 |
 | `sys/jk_pad.cpp`, `jk_stream.cpp` | Controller, Ton und Musik |
+| `sys/jk_save.cpp`, `jk_pack.h` | Spielstände packen und auf die Memory Card schreiben |
+| `sys/jk_small.cpp` | eigener Bereich für kleine Speicherstücke |
 | `tools/jkdata/` | Umwandlung von Leveln, Texturen, Figuren und Tönen, Auspacken der Demos |
 | `../engine/openjk/shared/jk/` | Mitspieler, Ansichten, Menü |
 

@@ -222,6 +222,22 @@ static char *GetStringPtr(int iStrlen, char *psOriginal/*may be NULL*/)
 /////////// gentity_t * ////////
 //
 //
+#ifdef JK_PORT	// player 2 is not saved with the others, but comes back by himself (shared/jk/jk_split.cpp)
+#include "../../shared/jk/jk_split.h"
+#define SAVED( e )	( ( e )->inuse && !JK_SaveSkip( e ) )
+static int jk_animNow[MAX_ANIM_FILES];	// number in the saved game -> number now
+static void JK_AnimNow( gclient_t *c )
+{
+	int &i = c->clientInfo.animFileIndex;
+	if ( i >= 0 && i < MAX_ANIM_FILES )
+	{
+		i = jk_animNow[i];
+	}
+}
+#else
+#define SAVED( e )	( ( e )->inuse )
+#endif
+
 static intptr_t GetGEntityNum(gentity_t* ent)
 {
 	assert( ent != (gentity_t *) 0xcdcdcdcd);
@@ -230,6 +246,12 @@ static intptr_t GetGEntityNum(gentity_t* ent)
 	{
 		return -1;
 	}
+#ifdef JK_PORT
+	if ( ent > g_entities && ent < g_entities + MAX_GENTITIES && ent->inuse && JK_SaveSkip( ent ) )
+	{
+		return JK_SaveSkip( ent ) == 1 ? 0 : -1;	// player 1 instead of player 2
+	}
+#endif
 
 	// note that I now validate the return value (to avoid triggering asserts on re-load) because of the
 	//	way that the level_locals_t alertEvents struct contains a count of which ones are valid, so I'm guessing
@@ -880,6 +902,9 @@ static void ReadLevelLocals ()
 	level_locals_t *temp = (level_locals_t *)gi.Malloc(sizeof(level_locals_t), TAG_TEMP_WORKSPACE, qfalse);
 	*temp = level;	// struct copy
 	EvaluateFields(savefields_LevelLocals, temp, (byte *)&level, INT_ID('L','V','L','C'));
+#ifdef JK_PORT
+	temp->numKnownAnimFileSets = level.numKnownAnimFileSets;	// these were made by JK_LoadAnims
+#endif
 	level = *temp;					// struct copy
 
 	level.clients = pClients;				// restore clients
@@ -895,7 +920,7 @@ static void WriteGEntities(qboolean qbAutosave)
 	{
 		gentity_t* ent = &g_entities[i];
 
-		if ( ent->inuse )
+		if ( SAVED( ent ) )
 		{
 			iCount++;
 		}
@@ -912,7 +937,7 @@ static void WriteGEntities(qboolean qbAutosave)
 	{
 		gentity_t* ent = &g_entities[i];
 
-		if ( ent->inuse)
+		if ( SAVED( ent ) )
 		{
 			saved_game.write_chunk<int32_t>(
 				INT_ID('E', 'D', 'N', 'M'),
@@ -1107,6 +1132,9 @@ static void ReadGEntities(qboolean qbAutosave)
 
 			// copy over the one we've just loaded....
 			//
+#ifdef JK_PORT
+			JK_AnimNow( &tempGClient );
+#endif
 			*pEnt->client = tempGClient;	// struct copy
 
 			if ( pEnt->s.number )
@@ -1254,6 +1282,10 @@ static void ReadGEntities(qboolean qbAutosave)
 
 void WriteLevel(qboolean qbAutosave)
 {
+#ifdef JK_PORT
+	JK_SaveAnims();
+	JK_SaveLocals();
+#endif
 	if (!qbAutosave) //-always save the client
 	{
 		// write out one client - us!
@@ -1291,6 +1323,10 @@ void WriteLevel(qboolean qbAutosave)
 
 void ReadLevel(qboolean qbAutosave, qboolean qbLoadTransition)
 {
+#ifdef JK_PORT
+	JK_LoadAnims( jk_animNow );
+	JK_LoadLocals();
+#endif
 	ojk::SavedGameHelper saved_game(
 		::gi.saved_game);
 
@@ -1331,6 +1367,9 @@ void ReadLevel(qboolean qbAutosave, qboolean qbLoadTransition)
 
 			gclient_t GClient;
 			EvaluateFields(savefields_gClient, &GClient, (byte *)&level.clients[0], INT_ID('G','C','L','I'));
+#ifdef JK_PORT
+			JK_AnimNow( &GClient );
+#endif
 			level.clients[0] = GClient;	// struct copy
 			ReadLevelLocals();	// level_locals_t level
 		}
@@ -1363,6 +1402,12 @@ void ReadLevel(qboolean qbAutosave, qboolean qbLoadTransition)
 extern int killPlayerTimer;
 qboolean GameAllowedToSaveHere(void)
 {
+#ifdef JK_PORT
+	if ( JK_SaveBusy() )
+	{
+		return qfalse;
+	}
+#endif
 	return (qboolean)(!in_camera&&!killPlayerTimer);
 }
 

@@ -5,7 +5,7 @@
 void JK_Init( void ) { }
 void JK_Fatal( void ) { exit( 1 ); }
 int JK_StackFree( void ) { return 0; }
-int JK_HeapLeft( void ) { return 0; }
+int JK_HeapLeft( void ) { return 1 << 30; }
 void IN_Init( void *w ) { JK_PadInit(); }
 void IN_Frame( void ) { JK_Steps(); JK_Pad( 50 ); }
 void IN_Shutdown( void ) { }

@@ -1,0 +1,19 @@
+Speed Dreams 2.3.0 for the Dreamcast
+
+Speed Dreams is free software by the Speed Dreams team, www.speed-dreams.net,
+made from TORCS by Eric Espie, Christophe Guionneau, Bernhard Wymann and
+others. You may use, share and change it under the terms of the GNU General
+Public License, version 2 or (at your option) any later version:
+www.gnu.org/licenses
+
+Tracks, cars, pictures, sounds and music are by many authors and are under
+the Free Art License (artlibre.org/licence/lal/en), the GNU General Public
+License or Creative Commons Attribution. The authors and the licence of each
+track and each car are in CREDITS.TXT.
+
+Collisions: SOLID 2.0 by Gino van den Bergen (GNU Library General Public
+License). XML: expat by James Clark.
+Dreamcast version 2026 by Pascal Papara (GPL version 3), with KallistiOS.
+Source code: github.com/phoenixkonsole/dreamcast
+
+This comes without any warranty.

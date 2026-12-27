@@ -17,7 +17,7 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Raptor | [Velociraptor](https://sketchfab.com/3d-models/velociraptor-b227da6c817043ab9a249dbbd127db67) | [Tomas Ibar](https://sketchfab.com/tomasibar) |
 | Großer Räuber | [Tyrannosaurus Rex](https://sketchfab.com/3d-models/tyrannosaurus-rex-a3384b114989470fb60f0500aeaae903) | [Arion Digital](https://sketchfab.com/andrewswihart) |
 | Langhals | [Diplodocus carnegii](https://sketchfab.com/3d-models/diplodocus-carnegii-4ed60cd612e64dd492eea45a516f17ca) | [gutaro](https://sketchfab.com/gutaro) |
-| Soldaten beider Seiten | [WW2 US Army Ranger](https://sketchfab.com/3d-models/ww2-us-army-ranger-dcbe89cd5de243af8e4677b769a831c6) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
+| Soldaten beider Seiten, in Kapitel 6 mit eigenen Uniformfarben auch die GIs | [WW2 US Army Ranger](https://sketchfab.com/3d-models/ww2-us-army-ranger-dcbe89cd5de243af8e4677b769a831c6) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
 | Gewehr | [Battle-Worn M14 Rifle](https://sketchfab.com/3d-models/battle-worn-m14-rifle-108f19f0f641425daa3a55e54639188e) | [A Rem](https://sketchfab.com/ajrem1) |
 | Eigene Hände und Arme | [First Person arms](https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987) | [DJMaesen](https://sketchfab.com/bumstrum) |
 | Maschinengewehr | [M-60 Machine gun (PIG)](https://sketchfab.com/3d-models/m-60-machine-gun-pig-e052e7fdde71407aa8ea25206dc88c3e) | [jesamabin](https://sketchfab.com/jesamabin) |
@@ -87,6 +87,27 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Ahorn (Kapitel 5) | [Maple tree](https://sketchfab.com/3d-models/maple-tree-4b27adcf92f644bdabf8ecc6c5bef399) | [atrodler](https://sketchfab.com/atrodler) |
 | Birke (Kapitel 5) | [Birch tree](https://sketchfab.com/3d-models/birch-tree-aa842dffd9654d33b8b91170ce83c172) | [evolveduk](https://sketchfab.com/evolveduk) |
 | Mais (Kapitel 5) | [Maize Corn Plant](https://sketchfab.com/3d-models/maize-corn-plant-5fd3b104d8104519b061469c365d4974) | [gilles.schaeck](https://sketchfab.com/gilles.schaeck) |
+| Deutscher Soldat und Leutnant Falk (eigene Uniformfarben) (Kapitel 6) | [Afrika korps officer](https://sketchfab.com/3d-models/afrika-korps-officer-719093edec5a40a9a2267d7b16f31281) | [Herdyn](https://sketchfab.com/Tomrs) |
+| Stahlhelm (Kapitel 6) | [Stahlhelm M40 (Feldgrau)](https://sketchfab.com/3d-models/stahlhelm-m40-feldgrau-2a6bcfe1c1d848bea7db428ca06d0ef4) | [Armored Wave](https://sketchfab.com/armoredwave) |
+| Garand (Kapitel 6) | [Realistic M1 Garand](https://sketchfab.com/3d-models/realistic-m1-garand-8d639aed01a94c8bb6e8cb58070a71f3) | [Raymond](https://sketchfab.com/rookieray) |
+| Thompson (Kapitel 6) | [Thompson Submachine Gun](https://sketchfab.com/3d-models/thompson-submachine-gun-fad89d93472b4146ade0701ff4173d0e) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
+| MG 42 (Kapitel 6) | [MG 42 (Lowpoly)](https://sketchfab.com/3d-models/mg-42-lowpoly-df8abf62b9844522b94b0b768bf143c8) | [L. Virolainen](https://sketchfab.com/LVirolainen) |
+| Karabiner (Kapitel 6) | [Kar98k Free Model](https://sketchfab.com/3d-models/kar98k-free-model-e88c90c8e203401fa28e8f4ef03e657f) | [Danya](https://sketchfab.com/dsamuta) |
+| Panzersperre (Kapitel 6) | [Tank Trap](https://sketchfab.com/3d-models/tank-trap-483a5b9634b541c18180936ef434a522) | [Killian_Delias](https://sketchfab.com/Killian_Delias) |
+| MG-Nest (Kapitel 6) | [German Bunker](https://sketchfab.com/3d-models/german-bunker-65a0b82826f440d9aef3181946881c2b) | [Tactical_Beard](https://sketchfab.com/Tactical_Beard) |
+| Panzer (Ketten ergänzt) (Kapitel 6) | [Hybrid Sherman Firefly](https://sketchfab.com/3d-models/hybrid-sherman-firefly-67d31315d8ef40e1bc115931ecfc9c4d) | [Kelisei Ventura](https://sketchfab.com/frankestudios71) |
+| Jagdbomber (Kapitel 6) | [Republic P-47 Thunderbolt](https://sketchfab.com/3d-models/republic-p-47-thunderbolt-8abfbb19897e4c4caa53a2d1c9642b9f) | [mudroljub](https://sketchfab.com/mudroljub) |
+| Munitionskisten (Kapitel 6) | [Ammo Crate PBR](https://sketchfab.com/3d-models/ammo-crate-pbr-4c1ae64a96934083b0250752cac78595) | [avhatar](https://sketchfab.com/avhatar) |
+| Wachhund (Kapitel 6) | [dog](https://sketchfab.com/3d-models/dog-2f9986e6ba4345fdabf71ed43c1086dd) | [Paleo Modelist](https://sketchfab.com/victory_) |
+| Kleine Außerirdische (Kapitel 7) | [Fantasy creature](https://sketchfab.com/3d-models/fantasy-creature-0155b64dca2245b59714c3d0df0ad8a0) | [ArtistForge16](https://sketchfab.com/danielcr677) |
+| Aufseher und Kapitän (Kapitel 7) | [Lizardman](https://sketchfab.com/3d-models/lizardman-a710eb3eaeab4200a2ff83abc9b0c4db) | [DJMaesen](https://sketchfab.com/bumstrum) |
+| Triceratops (Kapitel 7) | [Triceratops dinosaur](https://sketchfab.com/3d-models/triceratops-dinosaur-87527079bad44917ab1b98a456b46c7e) | [wojciechmiedziocha](https://sketchfab.com/wojciechmiedziocha) |
+| Flugsaurier (Kapitel 7) | [Pteranodon (Animated)](https://sketchfab.com/3d-models/pteranodon-animated-7d7683df41d1405283f160e81a5dff1b) | [Chistodrako._.](https://sketchfab.com/oscar.lopez.riviello) |
+| Plasmagewehr (Kapitel 7) | [Quad Barrel Plasma Gun](https://sketchfab.com/3d-models/quad-barrel-plasma-gun-11d18396863242a19e29e0259755bfa9) | [curichenkow](https://sketchfab.com/curichenkow) |
+| Waffe der Kleinen (Kapitel 7) | [Weapon Alien](https://sketchfab.com/3d-models/weapon-alien-885353be210e4b9ebdc6bd54aaf9901d) | [Artem Goyko](https://sketchfab.com/Artem.Goyko) |
+| Brutkapsel (Kapitel 7) | [Alien Egg](https://sketchfab.com/3d-models/alien-egg-992502e791184bc686f11c9f3bfef655) | [Idmenthal](https://sketchfab.com/idmental.id) |
+| Steuerpult (Kapitel 7) | [Computer Round](https://sketchfab.com/3d-models/computer-round-13b816921c7c4f5f8d09e60116d7e16b) | [Inditrion Dradnon](https://sketchfab.com/dradnon) |
+| Fähre (Kapitel 7) | [Stealth Ship - Vehicle Design](https://sketchfab.com/3d-models/stealth-ship-vehicle-design-7e2d1b5b9f0249cfb3111a00bf48237b) | [Michael Wright](https://sketchfab.com/rawer) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -117,6 +138,9 @@ Von [OpenGameArt](https://opengameart.org), dort als CC0 angeboten: Schüsse aus
 Für Kapitel 3 ebenfalls von dort und CC0: Schwertklirren und Aufschläge von
 StarNinjas, „100 CC0 SFX“ und „40 CC0 water / splash / slime SFX“ von rubberduck,
 „War Horns“ von Eldritch Grim, Wind von Luke.RUSTLTD.
+Für Kapitel 6 ebenso: die Hunde aus [Dog sounds](https://opengameart.org/content/dog-sounds)
+von pauliuw, [Dog snarl grunt grumble](https://opengameart.org/content/dog-snarl-grunt-grumble)
+von qubodup und [Dog growl](https://opengameart.org/content/dog-growl) von bonebrah.
 
 ## Musik
 
@@ -128,5 +152,5 @@ den Instrumenten der SoundFont FluidR3 GM, Copyright © 2000-2002, 2008 Frank We
 
 DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

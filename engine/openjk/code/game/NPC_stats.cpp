@@ -1070,6 +1070,12 @@ int		G_ParseAnimFileSet(const char *skeletonName, const char *modelName=0)
 		//---------------------------------------------------------
 		fileIndex = level.numKnownAnimFileSets;
 		level.numKnownAnimFileSets++;
+#ifdef JK_PORT
+		{
+			extern char jk_animOf[MAX_ANIM_FILES][MAX_QPATH];
+			Q_strncpyz( jk_animOf[fileIndex], modelName ? modelName : "", MAX_QPATH );
+		}
+#endif
 		strcpy(level.knownAnimFileSets[fileIndex].filename, skeletonName);
 
 		level.knownAnimFileSets[fileIndex].torsoAnimEventCount = 0;
