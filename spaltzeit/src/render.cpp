@@ -2268,7 +2268,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     if (level >= r.levels) level = r.levels - 1;
     // Wird der Eckpunktspeicher knapp, lieber gröber als gar nicht
     const int left = budget - lists[0].used - lists[1].used - lists[2].used;
-    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (inTown || crowded ? 5500 : 2500)) ++level;
+    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (onBeach ? 7500 : inTown || crowded ? 5500 : 2500)) ++level;
     const Level &l = r.level[level];
     const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
@@ -2586,7 +2586,7 @@ void frame(const Game &g) {
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
         const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
-        ease = clamp(ease + step, .35f, surf || dug ? .4f : crowd || cramped ? .7f : 1);
+        ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
     }
 }
 
