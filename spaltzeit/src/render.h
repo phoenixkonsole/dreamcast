@@ -7,10 +7,10 @@
 
 enum Tex : uint8_t { T_GROUND, T_GRASS, T_ROCK, T_BARK, T_FOLIAGE, T_WATER, T_METAL,
                      T_RAPTOR, T_LONGNECK, T_TYRANT, T_SOLDIER, T_RUIZ, T_RIFLE, T_BILLBOARD, T_SMOKE, T_GLOW, T_RIFT, T_FONT, T_FOLIAGE2, T_SHADOW, T_ENEMY, T_HANDS, T_THINGS, T_M60, T_AK, T_FIRE,
-                     T_STONE, T_WARRIOR, T_WARRIOR2, T_PRIEST, T_KNIGHT, T_NORMAN, T_ARTUS, T_MORCANT, T_HORSE, T_SNOW, T_ICE, T_FIR, T_CROWD, T_SHIELD, T_MAN, T_WOMAN, T_MABON, T_MERLIN, T_RUBBLE, T_HOUSE, T_HEAD, T_COUNT = T_HEAD + 10 };
-enum Mat : uint8_t { M_GROUND, M_GRASS, M_ROCK, M_BARK, M_METAL, M_RAPTOR, M_LONGNECK, M_TYRANT, M_SOLDIER, M_RUIZ, M_RIFLE, M_ENEMY, M_HANDS, M_THINGS, M_M60, M_AK, M_STONE, M_WARRIOR, M_WARRIOR2, M_PRIEST, M_KNIGHT, M_NORMAN, M_ARTUS, M_MORCANT, M_HORSE, M_MAN, M_WOMAN, M_MABON, M_MERLIN, M_SHIELD, M_RUBBLE, M_HOUSE, M_HEAD, M_PLAIN = M_HEAD + 10, M_SKY, M_SEA,
+                     T_STONE, T_WARRIOR, T_WARRIOR2, T_PRIEST, T_KNIGHT, T_NORMAN, T_ARTUS, T_MORCANT, T_HORSE, T_SNOW, T_ICE, T_FIR, T_CROWD, T_SHIELD, T_MAN, T_WOMAN, T_MABON, T_MERLIN, T_RUBBLE, T_HOUSE, T_NEON, T_HEAD, T_COUNT = T_HEAD + 10 };
+enum Mat : uint8_t { M_GROUND, M_GRASS, M_ROCK, M_BARK, M_METAL, M_RAPTOR, M_LONGNECK, M_TYRANT, M_SOLDIER, M_RUIZ, M_RIFLE, M_ENEMY, M_HANDS, M_THINGS, M_M60, M_AK, M_STONE, M_WARRIOR, M_WARRIOR2, M_PRIEST, M_KNIGHT, M_NORMAN, M_ARTUS, M_MORCANT, M_HORSE, M_MAN, M_WOMAN, M_MABON, M_MERLIN, M_SHIELD, M_RUBBLE, M_HOUSE, M_HEAD, M_PLAIN = M_HEAD + 10, M_SKY, M_SEA, M_TOWERS,
                      M_FOLIAGE, M_BILLBOARD, M_FOLIAGE2, M_FIR, M_CROWD,
-                     M_GRASS_T, M_ROCK_T, M_SHADE, M_CAST, M_CAST_END = M_CAST + 6, M_WATER = M_CAST_END, M_SMOKE, M_GLOW, M_FIRE, M_BEAM, M_BLUR, M_SHADOW, M_RIFT, M_TEXT, M_FILL, M_COUNT };
+                     M_GRASS_T, M_ROCK_T, M_SHADE, M_CAST, M_CAST_END = M_CAST + 6, M_WATER = M_CAST_END, M_SMOKE, M_GLOW, M_FIRE, M_BEAM, M_BLUR, M_SHADOW, M_RIFT, M_NEON, M_HOLO, M_TEXT, M_FILL, M_COUNT };
 
 struct Corner { Vec p; float u, v; uint32_t c; };
 
@@ -63,6 +63,8 @@ int castBegin(const void *who, Vec foot, bool still = false);
 void cast(Vec a, float ra, Vec b, float rb);
 void castEnd();
 extern bool modern;                     // Kapitel 6: Uniformen und Gewehre von 1944
+extern bool future;                     // Kapitel 8: Diener, Garde und Leute der Stadt
+extern float giant;                     // über 0: die nächste Figur wird als Lichtbild so viel größer gezeichnet
 extern bool cramped;                // Kapitel 6: ein Boot voller Leute, da reicht weniger je Mann
 extern bool sabres;                     // Kapitel 5: Reiter tragen Säbel statt Lanzen
 extern bool pale;                       // die nächste Figur ist tot und läuft trotzdem
@@ -74,6 +76,7 @@ bool visible(Vec center, float radius);
 
 void drawDino(const Dino &d, float time);
 void drawSoldier(const Soldier &m, float time, const Heli &heli);
+void drawStrider(const neon::Strider &w, float time);
 void drawImp(const last::Imp &m, float time, float size = 1);
 void drawRider(const Rider &r, float time);
 void drawDog(const shore::Dog &d, float time);

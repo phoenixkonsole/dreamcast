@@ -723,6 +723,78 @@ def bake(b):
     return blob, verts
 
 
+def sounds():
+    """Waffen, Maschinen, Regen und das Gemurmel der Straße. Alles errechnet."""
+    r = np.random.default_rng(88)
+    RATE = 11025
+    T = lambda s: np.arange(int(RATE * s)) / RATE
+    white = lambda t: r.standard_normal(len(t))
+    fall = lambda t, at, l: np.where(t > at, np.exp(-np.maximum(t - at, 0) * l), 0)
+
+    def band(a, lo, hi):
+        f = np.fft.rfftfreq(len(a), 1 / RATE)
+        return np.fft.irfft(np.fft.rfft(a) / (1 + (lo / np.maximum(f, 1)) ** 4) / (1 + (f / hi) ** 4), len(a))
+
+    def sweep(t, f0, f1, l):
+        return np.sin(2 * np.pi * np.cumsum(f1 + (f0 - f1) * np.exp(-t * l)) / RATE)
+
+    def save(name, a, goal, fade=.04):
+        """Gleiche Lautheit für alle, oben weich begrenzt, wie in make_shore.py."""
+        w = band(a, 120, 5000)
+        k = min(int(.12 * RATE), len(a))
+        a = a * 10 ** (goal / 20) / np.sqrt(np.convolve(w * w, np.ones(k) / k, "valid").max())
+        hot = np.abs(a) > .6
+        a = np.where(hot, np.sign(a) * (.6 + .36 * np.tanh((np.abs(a) - .6) / .36)), a)
+        if fade:
+            n = int(fade * RATE)
+            a[-n:] *= np.linspace(1, 0, n)
+        d = np.rint(np.clip(a, -1, 1) * 32700).astype("<i2").tobytes()
+        (A.OUT / f"{name}.wav").write_bytes(b"RIFF" + struct.pack("<I", 36 + len(d)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16) + b"data" + struct.pack("<I", len(d)) + d)
+
+    def loop(a, x=.3):
+        """Ende in den Anfang überblenden, damit die Schleife keine Naht hat."""
+        x = int(x * RATE)
+        q, w = a[:-x].copy(), np.sqrt(np.linspace(0, 1, x))
+        q[:x] = q[:x] * w + a[-x:] * w[::-1]
+        return q
+
+    t = T(.46)                                               # Schienengewehr: Peitsche, Metall, tiefer Stoß
+    save("railshot", band(white(t), 1200, 5200) * np.exp(-t * 42) * 2.6 + band(white(t), 50, 300) * 6 * np.exp(-t * 17) + sweep(t, 3200, 180, 34) * np.exp(-t * 15) * 1.3 + np.sin(2 * np.pi * 1730 * t) * np.exp(-t * 19) * .3, -10)
+    t = T(.30)
+    save("laser", (np.sign(sweep(t, 1900, 330, 13)) * .5 + sweep(t, 2850, 495, 13)) * np.exp(-t * 11) + band(white(t), 1500, 5000) * np.exp(-t * 50) * .8, -15)
+    t = T(.34)                                               # Hundert Gelenke im Gleichschritt
+    save("servo", (np.sin(2 * np.pi * np.cumsum(420 + 260 * np.sin(np.pi * np.clip(t / .2, 0, 1))) / RATE) * .35 + band(white(t), 700, 1900) * .5) * np.sin(np.pi * np.clip(t / .2, 0, 1)) + (band(white(t), 60, 420) * 6 + np.sin(2 * np.pi * 610 * t) * .5) * fall(t, .2, 34), -15)
+    t = T(1.25)
+    save("beamshot", band(np.tanh(4 * np.sin(2 * np.pi * np.cumsum(96 + 40 * np.exp(-t * 4)) / RATE + 2.4 * np.sin(2 * np.pi * 53 * t))), 60, 3200) * np.minimum(t * 40, 1) * np.exp(-np.maximum(t - .85, 0) * 9) + band(white(t), 900, 4500) * .7 * np.exp(-t * 2), -9, .2)
+    t = T(.75)                                               # Blech bricht zusammen
+    save("scrap", sum(np.sin(2 * np.pi * f * t + f) * fall(t, at, l) for f, at, l in ((523, 0, 16), (1190, .02, 20), (1711, .05, 23), (377, .19, 14), (880, .21, 19), (2210, .33, 26), (290, .36, 15))) * .5 + band(white(t), 300, 3500) * (fall(t, 0, 26) + .8 * fall(t, .19, 24) + .6 * fall(t, .35, 28)) * 1.7, -13)
+    t = T(2.2)                                               # VESTA meldet sich: drei Töne, der letzte liegt falsch
+    save("chime", sum((np.sin(2 * np.pi * f * t) + .4 * np.sin(2 * np.pi * f * 2.01 * t) + .15 * np.sin(2 * np.pi * f * 3.98 * t)) * fall(t, at, 2.6) * np.minimum(np.maximum(t - at, 0) * 90, 1) for f, at in ((587.3, 0), (880, .28), (830.6, .60))), -14, .3)
+    t = T(2.3)                                               # der Läufer sammelt Licht
+    save("charge", (np.sin(2 * np.pi * np.cumsum(120 * 2 ** (t * 1.55)) / RATE) + .5 * np.sin(2 * np.pi * np.cumsum(181 * 2 ** (t * 1.55)) / RATE)) * (t / 2.3) ** .8 * (.75 + .25 * np.sin(2 * np.pi * np.cumsum(6 + 9 * t) / RATE)) + band(white(t), 1500, 4500) * .4 * (t / 2.3) ** 2, -13, .02)
+    t = T(2.4)                                               # Stahl, der nachgibt
+    ph = np.cumsum(74 - 22 * t / 2.4 + 9 * np.sin(2 * np.pi * 1.3 * t) + band(white(t), 4, 20) * 40) / RATE
+    save("groan", band(np.tanh(3 * np.sin(2 * np.pi * ph)) + .7 * np.sin(2 * np.pi * ph * 3.97) + .5 * np.sin(2 * np.pi * ph * 7.1), 60, 1800) * np.sin(np.pi * np.clip(t / 2.4, 0, 1)) ** .5, -10, .3)
+    t = T(2.6)                                               # der Wagen kommt herunter
+    save("hover", (np.sin(2 * np.pi * np.cumsum(210 - 90 * t / 2.6) / RATE) + .6 * np.sin(2 * np.pi * np.cumsum(317 - 130 * t / 2.6) / RATE) + band(white(t), 200, 1500) * 1.8) * np.sin(np.pi * np.clip(t / 2.6, 0, 1)) ** .7, -12, .3)
+    t = T(4.3)                                               # Regen auf Asphalt, dazwischen einzelne Tropfen
+    a = band(white(t), 900, 4600) * (.9 + .1 * np.sin(2 * np.pi * t / 2)) + band(white(t), 150, 600) * .5
+    for _ in range(90):
+        i = int(r.uniform(0, 4.1) * RATE)
+        q = T(.03)
+        a[i:i + len(q)] += np.sin(2 * np.pi * r.uniform(900, 2600) * q) * np.exp(-q * 160) * r.uniform(.5, 2.2)
+    save("rain", loop(a), -21, 0)
+    t = T(6.3)                                               # Stimmen, ein Zug, eine Ansage, die keiner versteht
+    a = band(white(t), 200, 900) * .35
+    for k in range(26):
+        at, l, f = r.uniform(0, 5.4), r.uniform(.25, .8), r.choice((118, 140, 176, 210, 236))
+        w = np.where((t > at) & (t < at + l), np.sin(np.pi * np.clip((t - at) / l, 0, 1)) * (.6 + .4 * np.sin(2 * np.pi * r.uniform(3, 6) * t)), 0)
+        src = (2 * ((np.cumsum(f * (1 + .06 * np.sin(2 * np.pi * r.uniform(1, 3) * t))) / RATE) % 1) - 1) ** 3
+        m = r.uniform(420, 900)
+        a += (band(src, m * .8, m * 1.2) + .6 * band(src, m * 2.1, m * 2.7)) * w * r.uniform(.6, 1.6)
+    save("murmur", loop(a, .5), -21, 0)
+
+
 def main():
     ground_textures()
     windows("flats", 512, 6, 12, 851, (.13, .125, .15), .30, .16)
@@ -730,6 +802,8 @@ def main():
     front()
     neon_sheet()
     things()
+    A.texture("crowd8", Image.open(A.ART / "crowd8.png").convert("RGBA"), 1, vq=True)
+    sounds()
     lots()
     for k in range(len(HOUSES)):
         for o, d, l, out, low, kind in runs(k):

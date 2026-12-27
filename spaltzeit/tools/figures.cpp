@@ -70,7 +70,8 @@ static void strips(const std::vector<Dot> &v, const uint16_t *w, const Picture *
 namespace gfx {
 Vec camera;
 const Soldier *closest;
-bool pale, sabres, modern, cramped;
+bool pale, sabres, modern, cramped, future;
+float giant = 0;
 float shadowReach = 40;
 float fine = 1e9f;
 float ease = 1;
@@ -91,9 +92,10 @@ void line(Vec a, Vec b, float w, uint32_t c) {
 }
 static const char *const RIGS[G_COUNT] = {"raptor", "tyrant", "longneck", "soldier", "enemy", "warrior", "priest", "knight", "norman", "artus", "morcant", "horse", "man", "woman", "mabon", "merlin",
     "head_whitlock", "head_ruiz", "head_kowalski", "head_dale", "head_miller", "head_enemy_a", "head_enemy_b", "head_warrior_a", "head_warrior_b", "head_priest"};
-static const bool landing = getenv("LANDUNG"), doomed = getenv("ENDZEIT");      // Kapitel 6 und 7
+static const bool landing = getenv("LANDUNG"), doomed = getenv("ENDZEIT"), future_ = getenv("NEON");      // Kapitel 6, 7 und 8
+static const char *citizens(int m) { return m == G_KNIGHT ? "servant" : m == G_NORMAN ? "guard" : m == G_ARTUS ? "drifter" : m == G_MAN ? "clerk" : m == G_WOMAN ? "mira" : "strider"; }
 static bool coated;                     // Kapitel 5: das Netz des Ritters ist dort der Rotrock
-static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (doomed && m == G_KNIGHT ? "yapper" : doomed && m == G_NORMAN ? "warden" : doomed && m == G_HORSE ? "trike" : landing && m == G_KNIGHT ? "landser" : landing && m == G_ARTUS ? "gi" : landing && m == G_HORSE ? "hund" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
+static std::vector<uint8_t> &rigData(Model m) { static std::vector<uint8_t> d[G_COUNT]; if (d[m].empty()) d[m] = read(RD + "/" + (future_ ? citizens(m) : doomed && m == G_KNIGHT ? "yapper" : doomed && m == G_NORMAN ? "warden" : doomed && m == G_HORSE ? "trike" : landing && m == G_KNIGHT ? "landser" : landing && m == G_ARTUS ? "gi" : landing && m == G_HORSE ? "hund" : landing && m == G_NORMAN ? "leutnant" : coated && m == G_KNIGHT ? "redcoat" : RIGS[m]) + ".skn"); return d[m]; }
 const Bind *skeleton(Model m, int &bones) { auto &d = rigData(m); memcpy(&bones, &d[4], 4); return reinterpret_cast<const Bind *>(&d[12]); }
 void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
     auto &d = rigData(m);
@@ -118,13 +120,14 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool) {
                 n[in->point] += dot(unit(p.x) * float(in->nx) + unit(p.y) * float(in->ny) + unit(p.z) * float(in->nz), SUN) / 127;
             }
             for (uint32_t i = 0; i < points; ++i) { v[i].u = uv[i * 2]; v[i].v = uv[i * 2 + 1]; v[i].l = fminf((fmaxf(n[i] * .8f + .12f, 0) + .5f + .1f * n[i]) * light, 1.3f); }
-            strips(v, s, &picture(doomed && mat == M_KNIGHT ? "yapper" : doomed && mat == M_NORMAN ? "warden" : doomed && mat == M_HORSE ? "trike" : landing && mat == M_KNIGHT ? "landser" : landing && mat == M_ARTUS ? "gi" : landing && mat == M_HORSE ? "hund" : coated && m == G_KNIGHT ? mat == M_KNIGHT ? "redcoat" : mat == M_ARTUS ? "militia" : "continental" : RIGS[m]));
+            strips(v, s, &picture(future_ ? citizens(m) : doomed && mat == M_KNIGHT ? "yapper" : doomed && mat == M_NORMAN ? "warden" : doomed && mat == M_HORSE ? "trike" : landing && mat == M_KNIGHT ? "landser" : landing && mat == M_ARTUS ? "gi" : landing && mat == M_HORSE ? "hund" : coated && m == G_KNIGHT ? mat == M_KNIGHT ? "redcoat" : mat == M_ARTUS ? "militia" : "continental" : RIGS[m]));
             return;
         }
         w = reinterpret_cast<const uint32_t *>(s + words);
     }
 }
 static const char *mesh(Prop p) {
+    if (future_) return p == P_AK ? "rail1" : p == P_AK_FAR ? "rail2" : p == P_PLASMA ? "rail0" : p == P_PLASMA_FAR ? "rail1" : p == P_PLASMA_L ? "rail_l" : "rail_r";
     if (doomed) return p == P_AK ? "spitter0" : p == P_AK_FAR ? "spitter1" : p == P_PLASMA ? "plasma0" : p == P_PLASMA_FAR ? "plasma1" : p == P_PLASMA_L ? "plasma_l" : "plasma_r";
     if (landing) {
         if (p == P_AK || p == P_AK_FAR) return p == P_AK ? "kar980" : "kar981";
@@ -151,7 +154,7 @@ void piece(Prop p, Vec at, Vec x, Vec y, Vec z, float light) {
     const uint16_t *t = reinterpret_cast<const uint16_t *>(q);
     std::vector<uint16_t> loose;                    // einfache Netze stehen als einzelne Dreiecke da
     if (!(head[3] >> 31)) { for (uint32_t i = 0; i < head[3]; ++i) loose.insert(loose.end(), {3, t[i * 3], t[i * 3 + 1], t[i * 3 + 2]}); loose.push_back(0); t = loose.data(); }
-    strips(v, t, &picture(doomed ? p > P_PLASMA_FAR ? "hands" : "things7" : landing ? "things6" : p >= P_BESS && p < P_BESS_L ? "things5" : p >= P_SWORD_R ? "hands" : "things3"));
+    strips(v, t, &picture(future_ ? p > P_PLASMA_FAR ? "hands" : "things8" : doomed ? p > P_PLASMA_FAR ? "hands" : "things7" : landing ? "things6" : p >= P_BESS && p < P_BESS_L ? "things5" : p >= P_SWORD_R ? "hands" : "things3"));
 }
 void prop(Prop p, Vec at, Vec f, Vec u, float light) { const Vec l = unit(cross(u, f)); piece(p, at, f, l, cross(f, l), light); }
 }  // namespace gfx
@@ -166,6 +169,7 @@ int main(int argc, char **argv) {
     world = maps[Game::ICE];
     FILE *out = fopen(argv[3], "wb");
     gfx::modern = landing;
+    gfx::future = future_;
     gfx::sabres = gfx::coated = getenv("KRIEG");
     for (int k = 7; k < argc; ++k) {
         char kind[16];
@@ -194,6 +198,18 @@ int main(int argc, char **argv) {
             Dino d;
             d.active = true; d.pos = at; d.species = n == "horn" ? TRIKE : LONGNECK; d.speed = v[7]; d.phase = v[8];
             drawDino(d, 3);
+        } else if (n == "laeufer") {
+            neon::Strider w;
+            w.active = true; w.pos = at; w.health = 1; w.fall = v[9]; w.burst = v[2];
+            for (int q = 0; q < 4; ++q) w.foot[q] = at + Vec{q & 2 ? -2.3f : 2.3f, q & 1 ? -2.3f : 2.3f, 0};
+            drawStrider(w, 3);
+        } else if (future_) {                              // c Leute mit hängenden Armen, s unter Waffen; dahinter neon::Walker::look
+            const int look = n[1] - '0';
+            m.look = uint8_t(look);
+            m.fight = n[0] == 's';
+            m.kind = !m.fight ? Soldier::FOLK : look == 3 ? Soldier::OFFICER : Soldier::RIFLEMAN;
+            m.ours = look != neon::SERVANT; m.woman = look == 2; m.crouch = v[2]; m.draw = 0;
+            drawSoldier(m, 3, Heli{});
         } else if (doomed) {                            // klein, gross; dahinter a Angst, w Arbeit, d dient
             last::Imp q;
             q.active = q.awake = true; q.pos = at; q.big = n[0] == 'g'; q.health = v[9] > 0 ? 0 : 40; q.fall = v[9];

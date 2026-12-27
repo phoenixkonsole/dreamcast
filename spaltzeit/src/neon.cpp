@@ -9,6 +9,11 @@ static bool living(const Soldier &f) { return f.active && f.health > 0; }
 static float angle(Vec from, Vec to) { return atan2f(to.y - from.y, to.x - from.x); }
 static Vec heading(float a) { return {cosf(a), sinf(a)}; }
 constexpr int MIRA = 0, GARDE = 1, GARDES = 6, THEIRS = 7;      // Plätze in foe
+// Vier Füße unter den Rumpf: vorn links, vorn rechts, hinten links, hinten rechts
+static void plant(Strider &w) {
+    const Vec f = heading(w.yaw), l{-f.y, f.x};
+    for (int k = 0; k < 4; ++k) w.foot[k] = w.from[k] = w.to[k] = grounded(w.pos + f * (k & 2 ? -2.3f : 2.3f) + l * (k & 1 ? -2.3f : 2.3f));
+}
 constexpr float SPARK_LIFE = .35f;
 
 namespace neon {
@@ -199,7 +204,7 @@ void Game::enterNeon(Stage s) {
             w.pos = grounded({160.5f, 232});
             w.yaw = -PI / 2;
             w.cool = 8;
-            for (int k = 0; k < 4; ++k) w.foot[k] = w.from[k] = w.to[k] = grounded(w.pos + Vec{k & 1 ? 2.3f : -2.3f, k & 2 ? 2.3f : -2.3f});
+            plant(w);
             me.spare = me.spare < 270 ? 270 : me.spare;
             break;
         }
@@ -224,7 +229,7 @@ void Game::enterNeon(Stage s) {
                 w.health = 1e6f;
                 w.pos = grounded({160.5f, 205.f - k * 36});
                 w.yaw = -PI / 2;
-                for (int q = 0; q < 4; ++q) w.foot[q] = w.from[q] = w.to[q] = grounded(w.pos + Vec{q & 1 ? 2.3f : -2.3f, q & 2 ? 2.3f : -2.3f});
+                plant(w);
             }
             break;
         case SUMMIT:
@@ -868,7 +873,7 @@ void Game::stepNeon(const Input &in, float dt) {
                     w.pos = grounded({n == 1 ? 155.5f : 165.5f, 226.f + n * 6});
                     w.yaw = -PI / 2;
                     w.cool = 9 + n * 3;
-                    for (int k = 0; k < 4; ++k) w.foot[k] = w.from[k] = w.to[k] = grounded(w.pos + Vec{k & 1 ? 2.3f : -2.3f, k & 2 ? 2.3f : -2.3f});
+                    plant(w);
                 }
                 heli = Heli{};
                 heli.here = true;

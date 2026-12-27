@@ -538,7 +538,7 @@ MODELS.update({
                      [(0, .09, 1.0), (-.03, .13, .60), (-.08, .12, .17), (.08, .13, .02)]), mouth=None),
 })
 THINGS.update({
-    "rail": dict(file="eb154eac", turn=180, scale=1, unit=.00092, origin=(-75, -1021, -12), size=256, gain=1.7, saturation=1.2, lift=(.07, .07, .08), levels=(900, 300, 60)),
+    "rail": dict(file="eb154eac", turn=180, scale=1, unit=.0015, origin=(-75, -1021, -12), size=256, gain=1.7, saturation=1.2, lift=(.07, .07, .08), levels=(900, 300, 60)),
     "drone": dict(file="dccc3772", turn=90, scale=1, unit=.03, origin=(0, 0, 0), size=256, gain=1.5, saturation=1.1, emit=.8, crumbs=(.05, .08, .2), levels=(700, 220, 70), centre=True),
     "car8": dict(file="7d7f9ca7", turn=90, scale=1, unit=.95, origin=(0, 0, 0), size=256, gain=1.7, saturation=1.2, lift=(.05, .05, .06), emit=1.0, levels=(420, 120, 40), centre=True),
     "atra": dict(file="891bc0a3", turn=180, scale=1, unit=.0125, origin=(0, 0, 0), size=256, gain=1.1, saturation=1.2, emit=1.0, levels=(420, 120, 40), centre=True),
