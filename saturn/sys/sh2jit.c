@@ -66,6 +66,10 @@ static u8 io_site[4096];            /* here a base register was no RAM once */
 static int s_known;                 /* the block has made sure that S is 0, for mac */
 static int flush_wanted;
 
+#define WATCH 10                    /* what a processor that sleeps waits for, see consider() */
+typedef struct { u32 pc, sp, pr; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
+static Nap nap[2], trial;
+
 /* ---- which registers live where */
 enum { PR = 16, GBR, G_T, G_COND, TMP, MACH = 30, MACL };
 #define SLOT(g) ((g) - 7)
@@ -846,7 +850,7 @@ static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and aft
 	}
 }
 void jit_flush(void) {
-	flush_wanted = 0;
+	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = 0;
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(fine, 0, sizeof fine); memset(low_mark, 0, sizeof low_mark); memset(MARK(0), 0, 4096); memset(MARK(1), 0, 4096);
@@ -1191,9 +1195,86 @@ static void step(SH2_struct *c) {
 	jit_often[c->instruction]++;
 #endif
 }
+/* ---- waiting in general
+ * When the time is up in the middle of a loop, the interpreter plays the program on without touching anything. If all
+ * registers come back to where they were, the program only waits for one of the values it has read. The processor then
+ * sleeps until one of them is another one or an interrupt comes, whatever functions the loop calls. */
+static SH2_struct *awake, *dream;             /* the real one, and the one that plays */
+static struct { u32 at, val; } pushed[24]; static int pushes, spoiled;
+static u32 real(u32 a, int size) { return size == 1 ? (u8)MappedMemoryReadByteNocache(awake, a) : size == 2 ? (u16)MappedMemoryReadWordNocache(awake, a) : MappedMemoryReadLongNocache(awake, a); }
+static int harmless(u32 a) {                  /* registers that may be looked at any number of times */
+	if ((a & ~1u) == 0xFFFFFE10) return 1;
+	a &= 0x1FFFFFFF;
+	return (a & ~1u) == 0x05890008 || (a & ~1u) == 0x05F80004 || (a & ~1u) == 0x05D00010 || a == 0x00100063;
+}
+static u32 watched(u32 a, int size) {
+	const u8 *p = a < 0x40000000 ? host_page(a) : NULL;
+	for (int i = pushes - 1; i >= 0; i--) if (pushed[i].at == (a & ~3u)) { if (size != 4) spoiled = 1; return pushed[i].val; }
+	if (!p && !harmless(a)) { spoiled = 1; return 0; }
+	for (int i = 0; i < trial.n; i++) if (trial.w[i].at == a && trial.w[i].size == size) return trial.w[i].val;
+	if (trial.n == WATCH) { spoiled = 1; return 0; }
+	u32 v = real(a, size), o = a & 0xFFFFF; int n = trial.n++;
+	trial.w[n].at = a; trial.w[n].size = size; trial.w[n].val = v; trial.w[n].ram = p ? p + (size == 1 ? o ^ 1 : o) : NULL;
+	return v;
+}
+static u8 FASTCALL d_rb(SH2_struct *s, u32 a) { return watched(a, 1); }
+static u16 FASTCALL d_rw(SH2_struct *s, u32 a) { return watched(a, 2); }
+static u32 FASTCALL d_rl(SH2_struct *s, u32 a) { return watched(a, 4); }
+static void FASTCALL d_w(SH2_struct *s, u32 a, u32 v) { spoiled = 1; }
+static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) { spoiled = 1; }
+static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
+static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {     /* on the stack it does no harm: what lies there is not used any more */
+	const u32 sp = awake->regs.R[15];
+	if (a >= sp || a < sp - 256 || pushes == 24) { spoiled = 1; return; }
+	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
+	pushed[pushes].at = a; pushed[pushes++].val = v;
+}
+static void consider(SH2_struct *c) {
+	static u8 failed[256]; static u32 turn;
+	u8 *f = &failed[(c->regs.PC >> 1 ^ c->regs.PC >> 9 ^ (c == SSH2 ? 85 : 0)) & 255];
+	if (*f >= 3 && (++turn & 63)) return;
+	if (!dream) {
+		if (!(dream = calloc(1, sizeof *dream))) return;
+		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
+		dream->MappedMemoryWriteByte = (void *)d_wb; dream->MappedMemoryWriteWord = (void *)d_ww; dream->MappedMemoryWriteLong = (void *)d_wl;
+	}
+	awake = c; dream->regs = c->regs; dream->isslave = c->isslave; dream->cycles = 0;
+	trial.n = pushes = spoiled = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
+	for (int n = 0; n < 100 && !spoiled; n++) {
+		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
+		const u16 op = peek(pc);
+		if (op != 0x001B) {
+			dream->instruction = op; opcodes[op](dream);
+			if (dream->regs.PC != trial.pc) continue;
+			if (memcmp(dream->regs.R, c->regs.R, sizeof c->regs.R) || dream->regs.SR.all != c->regs.SR.all || dream->regs.PR != trial.pr
+			    || dream->regs.GBR != c->regs.GBR || dream->regs.MACH != c->regs.MACH || dream->regs.MACL != c->regs.MACL) break;
+		} else if (pc != trial.pc) break;
+		if (spoiled) break;
+		nap[c == SSH2] = trial; *f = 0; jit_stats.naps++;
+		return;
+	}
+	if (*f < 255) ++*f;
+}
+static int asleep(SH2_struct *c) {
+	Nap *k = nap + (c == SSH2);
+	if (!k->pc) return 0;
+	if (k->pc == c->regs.PC && k->sp == c->regs.R[15] && k->pr == c->regs.PR) {
+		int i = 0;
+		for (; i < k->n; i++) {
+			const void *p = k->w[i].ram; const int size = k->w[i].size;
+			if (!p) awake = c;
+			if ((p ? size == 1 ? *(u8 *)p : size == 2 ? *(u16 *)p : T2ReadLong((u8 *)p, 0) : real(k->w[i].at, size)) != k->w[i].val) break;
+		}
+		if (i == k->n) return 1;
+	}
+	k->pc = 0;
+	return 0;
+}
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	Exit *link = NULL;
 	interrupts(c);
+	if (asleep(c)) { if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
 		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; continue; }
@@ -1218,9 +1299,10 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 		case LEAVE_LINK: link = (Exit *)c->jit[1]; break;
 		}
 	}
+	if (c->jit[0] == LEAVE_TIME) consider(c);
 }
 static void notify(u32 a, u32 size) { if (size) written(a, size); }
-static void reset(SH2_struct *c) { SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
+static void reset(SH2_struct *c) { nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
 
 SH2Interface_struct SH2Jit = {
 	2, "SH-4", init, SH2InterpreterDeInit, reset, jit_exec,
