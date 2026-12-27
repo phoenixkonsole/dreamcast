@@ -4,7 +4,7 @@
 RT  := ../engine/torcs
 OUT := ../build/torcs
 TGF     := $(addprefix libs/tgf/,directory hash module os params profiler tgf trace)
-XML     := $(addprefix libs/txml/,hashtable xmlparse xmlrole xmltok)
+XML     := $(addprefix libs/txml/,xmlparse xmlrole xmltok)
 TOOLS   := libs/robottools/rttelem libs/robottools/rttrack
 ENGINE  := libs/raceengineclient/raceengine libs/raceengineclient/raceinit
 TRACK   := $(addprefix modules/track/,track track3 track4 trackitf trackutil)
@@ -32,7 +32,7 @@ $(OUT)/$(1)/%.o: $(RT)/%.cpp
 	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXF) $$< -o $$@
 $(OUT)/$(1)/%.o: $(RT)/%.c
 	@mkdir -p $$(dir $$@)
-	@echo "$(1) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -std=gnu89 $$< -o $$@
+	@echo "$(1) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) -std=gnu11 $$< -o $$@
 $(OUT)/$(1)/sys/%.o: sys/%.cpp
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $$*"; $$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) -Wall $$(CXXF) $$< -o $$@

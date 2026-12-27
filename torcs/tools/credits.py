@@ -33,7 +33,7 @@ def note(folder):
 root = sys.argv[1]
 out = ["# TORCS für Dreamcast: Urheber / credits", "",
        "The Open Racing Car Simulator 1.3.7, <https://torcs.org>. Programm / program: GPL v2 or later,", "Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis, Rémi Coulom and others.",
-       "SOLID 2.0: Gino van den Bergen (LGPL v2). Expat: James Clark (MPL 1.1 / GPL).", "Quelltext / source: <https://github.com/phoenixkonsole/dreamcast>, `torcs` and `engine/torcs`.", "",
+       "SOLID 2.0: Gino van den Bergen (LGPL v2). Expat 2.6.4: Expat maintainers (MIT).", "Quelltext / source: <https://github.com/phoenixkonsole/dreamcast>, `torcs` and `engine/torcs`.", "",
        "Strecken, Autos und Räder sind freie Kunst unter der **Free Art License** (Licence Art Libre), <https://artlibre.org>:",
        "Man darf sie kopieren, verbreiten und verändern. Hier sind sie verändert: Texturen verkleinert und gepackt, Modelle vereinfacht,",
        "Dateien umgewandelt (Pascal Papara, 2026). Die Originale stehen auf torcs.org.", "",

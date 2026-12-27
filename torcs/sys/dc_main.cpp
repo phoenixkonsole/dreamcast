@@ -802,6 +802,7 @@ static void *game(void *) {
         float dt = clampf((t - last) / 1e6f, .001f, .1f);
         last = t;
         idle += dt;
+        const int was = state;
         read_pads();
         const int racing = state >= S_RACE;
         if (racing) race_step(dt); else menu_step(dt);
@@ -825,6 +826,7 @@ static void *game(void *) {
             rd_quality = clampf(rd_quality + (ms > goal ? -.02f : ms < goal * .85f ? .006f : 0), .4f, 1);
         }
         if (stat_tris > most) most = stat_tris;
+        if ((was != S_RACE || dt == .1f) && state == S_RACE) { mark = e; frames = most = 0; busy = sim = 0; }        /* not what loading took */
         if (++frames == 240) {
             if (state >= S_RACE) printf("TC fps %.1f sim %.1f ms draw %.1f ms corners %d held %d step %.1f quality %.2f\n", 240e6 / (double)(e - mark), sim / 240e3, busy / 240e3, most, stat_corners, tc_step * 1000, (double)rd_quality);
             mark = e; frames = most = 0; busy = sim = 0;

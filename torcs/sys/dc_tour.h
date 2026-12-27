@@ -1,7 +1,7 @@
 /* Goes through the program by itself, for tests in the emulator: make EXTRA=-DTC_TOUR=1 all tracks, 2 one to four players, 3 the menus, 4 the end of a race,
-   5 to 8 a quarter of the tracks each.
+   5 to 10 six tracks each.
    Each stop is a line "TC tour ..." in the log. (c) 2026 Pascal Papara, GPL v3 */
-enum { TC_FROM = TC_TOUR >= 5 ? (TC_TOUR - 5) * 10 : 0, TC_STOPS = TC_TOUR >= 5 ? 10 : 99 };
+enum { TC_FROM = TC_TOUR >= 5 ? (TC_TOUR - 5) * 6 : 0, TC_STOPS = TC_TOUR >= 5 ? 6 : 99 };
 #if TC_TOUR >= 5
 #undef TC_TOUR
 #define TC_TOUR 1

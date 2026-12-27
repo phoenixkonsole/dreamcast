@@ -83,6 +83,9 @@ ENTRIES = (
           "Tracks, cars, sounds and music of Need for Speed II, III and High Stakes for the PC, or of their demos, come along from a "
           "folder of yours.",
           own="Folder with the game or demo, or with its .zip"),
+    Entry("torcs", "TORCS", FREE, "A racing simulation for up to four players",
+          "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
+          "against up to seven computer drivers."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
           "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
           "Contains drastic violence."),
