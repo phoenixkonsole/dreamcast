@@ -40,11 +40,12 @@ Zahlen aus Flycast; echte Hardware kann langsamer sein:
 
 | | Bilder je Sekunde |
 |---|---|
-| 1 Spieler, 5 bis 7 Gegner | meist 50 bis 60 |
-| 2 Spieler, 6 Gegner | 40 bis 59 |
-| 4 Spieler, 4 Gegner | 37 bis 43 |
+| 1 Spieler, 5 bis 7 Gegner | 46 bis 60, meist 60 |
+| 2 Spieler, 4 bis 6 Gegner | 45 bis 60 |
+| 3 Spieler, 5 Gegner | 37 bis 60 |
+| 4 Spieler, bis 4 Gegner | 34 bis 45 |
 
-Beim Start mit vielen Autos sinkt die Bildrate für ein paar Sekunden. Das Laden eines Rennens dauert 2 bis 8 Sekunden.
+Das Laden eines Rennens dauert meist 2 bis 6 Sekunden, auf langen Strecken bis 13.
 
 Damit das auf dem SH4 geht, ist einiges anders als auf dem PC:
 
@@ -52,6 +53,7 @@ Damit das auf dem SH4 geht, ist einiges anders als auf dem PC:
 - `berniw` und `inferno` rechnen mit `float` statt `double`. Sie und `olethros` suchen die Ideallinie mit weniger Durchgängen und
   fahren auf manchen Strecken etwas langsamer.
 - Die Fahrer merken sich nichts von Rennen zu Rennen.
+- Auf „Spring“ (22 km) fahren nur `bt` und `olethros`, die Daten der anderen passen dort nicht in den Speicher.
 - Wird die Zeit knapp, zeichnet das Programm die Umgebung weniger weit.
 
 Es fehlen Meisterschaften, Wiederholungen, die Autos der Pakete `kc-*` und `pw-*` sowie die Strecken Corkscrew und Brondehach
