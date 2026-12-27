@@ -2,7 +2,7 @@
 
 Eine Portierung des freien Rennsimulators **Speed Dreams 2.3.0** ([speed-dreams.net](https://www.speed-dreams.net)), einer
 Weiterentwicklung von TORCS. Physik (Simu V4), Streckenmodell, Kollisionen und Computerfahrer (USR) sind die des Originals.
-Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](../torcs) in diesem Repository.
+Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](../torcs/README.md) in diesem Repository.
 
 * **Rennen** gegen bis zu sieben Gegner in vier Stärken und **freies Training**
 * **ein bis vier Spieler** an einem Bildschirm, mit bis zu acht Autos auf der Strecke

@@ -19,6 +19,9 @@
   `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
 - **OpenJK**, The OpenJK contributors, based on the source code of Jedi Outcast and Jedi Academy by Raven Software and Activision: GPL v2.
   `jk2/1ST_READ.BIN` and `ja/1ST_READ.BIN`, programs of their own. Source code: this repository, `engine/openjk` and `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis and others: GPL v2 or later, with
+  **SOLID** 2.0 (LGPL v2) and **Expat** (MIT). Tracks and cars: Free Art License, authors in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Source code: this repository, `engine/torcs` and `torcs`.
 - **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
 - **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
   from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
@@ -35,7 +38,7 @@
   Terms: `speeddreams/LICENCE.TXT`. Source code: this repository, `speeddreams`, `torcs/sys` and `engine/speeddreams`. Tracks and cars
   (Free Art License, GPL or CC-BY) are not included, the creator downloads them.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -84,6 +87,9 @@
   `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
 - **OpenJK**, die Mitwirkenden an OpenJK, auf Grundlage des Quelltexts von Jedi Outcast und Jedi Academy von Raven Software und Activision: GPL v2.
   `jk2/1ST_READ.BIN` und `ja/1ST_READ.BIN`, eigene Programme. Quelltext: dieses Repository, `engine/openjk` und `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis und andere: GPL v2 oder neuer, mit
+  **SOLID** 2.0 (LGPL v2) und **Expat** (MIT). Strecken und Autos: Free Art License, Urheber in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/torcs` und `torcs`.
 - **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
 - **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
   aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
@@ -100,7 +106,7 @@
   Bedingungen: `speeddreams/LICENCE.TXT`. Quelltext: dieses Repository, `speeddreams`, `torcs/sys` und `engine/speeddreams`. Strecken und
   Autos (Freie Kunst Lizenz, GPL oder CC-BY) sind nicht enthalten, der Creator lädt sie.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

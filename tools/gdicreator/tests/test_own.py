@@ -6,10 +6,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
-from creator import build, dullsville, image, spaltzeit  # noqa: E402
+from creator import build, dullsville, image, spaltzeit, torcs  # noqa: E402
 
 
-@pytest.mark.parametrize("game, name, file", [(dullsville, "DullsvilleDrift", "TEX.BIN"), (spaltzeit, "Spaltzeit", "CREDITS.TXT")])
+@pytest.mark.parametrize("game, name, file", [(dullsville, "DullsvilleDrift", "TEX.BIN"), (spaltzeit, "Spaltzeit", "CREDITS.TXT"),
+                                              (torcs, "TORCS", "TEXTS.BIN")])
 def test_disc(tmp_path, game, name, file):
     seen = []
     made = game.build("", str(tmp_path), ["cdi", "gdi"], progress=lambda p, t: seen.append(p))
