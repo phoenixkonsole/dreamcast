@@ -20,6 +20,28 @@
 extern "C" void MOH_Profile(const char *file);
 void look(const char *mapFile);            // moh_look.cpp
 
+// The PC test has no sounds, but the scripts wait for the ends of some: every one takes a second.
+static void silentSounds() {
+    static struct { int end, entity, channel; char name[64]; } waiting[32];
+    for (auto &w : waiting) if (w.end && svs.time >= w.end) { w.end = 0; SV_SoundCallback(w.entity, w.channel, w.name); }
+    for (int n = 0; n < playCount; ++n) {
+        client_t &c = svs.clients[n];
+        for (int i = 0; i < c.number_of_server_sounds && !n; ++i) {
+            const server_sound_t &s = c.server_sounds[i];
+            if (s.stop_flag || !(s.entity_number & S_FLAG_DO_CALLBACK)) continue;
+            for (auto &w : waiting) if (!w.end) {
+                w.end = svs.time + 1000;
+                w.entity = s.entity_number & ~S_FLAG_DO_CALLBACK;
+                w.channel = s.channel;
+                Q_strncpyz(w.name, sv.configstrings[CS_SOUNDS + s.sound_index], sizeof(w.name));
+                break;
+            }
+        }
+        c.number_of_server_sounds = 0;
+    }
+}
+
+static bool played;         // the walk is at its end
 static bool matchOver;      // like moh_dc.cpp: a limit is reached, there is no second map in memory
 
 int main(int argc, char **argv) {
@@ -38,6 +60,12 @@ int main(int argc, char **argv) {
     for (int i = 0; i < frames; ++i) {
         Com_Frame();
         if (!i && players > 1) for (const char *name : {"gamemap", "map", "restart"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { matchOver = true; }); }
+        if (!i && players == 1) for (const char *name : {"gamemap", "map", "spmap", "devmap", "restart", "loadlastgame", "loadgame", "savegame"}) {
+            Cmd_RemoveCommand(name);
+            Cmd_AddCommand(name, [] { printf("[moh] at %d ms the game says: %s %s\n", svs.time, Cmd_Argv(0), Cmd_Argv(1)); });
+        }
+        silentSounds();
+        if (played) { printf("[moh] played to the end, %d ms\n", svs.time); break; }
         if (matchOver) { printf("[moh] the match is over at frame %d\n", i); break; }
         if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
         if (i == 2 && getenv("MOH_LOOK")) { look(getenv("MOH_LOOK")); fflush(stdout); _exit(0); }
@@ -71,7 +99,7 @@ int main(int argc, char **argv) {
                 playMove(n, walkOther(n, 0.05f), svs.time);
             }
         }
-        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, nullptr); }
+        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, [](bool last) { played = last; MOH_Memory("place"); fflush(stdout); }); }
         if (players > 1) ;
         else if (i > 20 && walk) playMove(0, walkInput(0.05f), svs.time);
         else if (i > 20) playMove(0, {i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);

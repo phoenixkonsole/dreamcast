@@ -5649,7 +5649,7 @@ void Entity::DisconnectPaths(void)
         for (j = node->virtualNumChildren - 1; j >= 0; j--) {
             pathway = &node->Child[j];
 
-            if (!gi.SightTraceEntity(collision_ent, pathway->pos1, mins, maxs, pathway->pos2, MASK_PATHSOLID, qtrue)) {
+            if (!gi.SightTraceEntity(collision_ent, PATHWAY_START(node, pathway), mins, maxs, PATHWAY_END(pathway), MASK_PATHSOLID, qtrue)) {
                 paths[m_iNumBlockedPaths].from = node->nodenum;
                 paths[m_iNumBlockedPaths].to   = pathway->node;
                 m_iNumBlockedPaths++;

@@ -42,7 +42,9 @@ struct pchar {
 
 con_map<pchar, dtikianim_t *> *tikianimcache;
 con_map<pchar, dtiki_t *>     *tikicache;
+#ifndef MOHAA_PORT
 static skeletor_c             *skel_entity_cache[TIKI_MAX_ENTITY_CACHE];
+#endif
 
 template<>
 int HashCode<pchar>(const pchar& key)
@@ -302,6 +304,81 @@ TIKI_GetSkeletor
 */
 static qboolean tiki_started;
 
+#ifdef MOHAA_PORT
+// Every figure is posed anew in every frame of the server before anybody asks for its bones
+// (G_UpdatePoseInternal), and the picture poses what it draws. So a few skeletons go round: best of all
+// one of the same kind that this frame did not use, else the one that was not used for the longest time.
+// One for each figure took 550 KB at the end of a mission.
+extern "C" {
+int tiki_skelFrame; // sv_main.c counts it
+int tiki_skelMade;
+}
+void (*tiki_poseLost)(int entnum); // g_main.cpp
+static struct Pooled { skeletor_c *skel; int entnum, frame, used; } skel_pool[48];
+static int skel_count, skel_used;
+
+void *TIKI_GetSkeletor(dtiki_t *tiki, int entnum)
+{
+    static int last;
+    Pooled    *same = NULL, *oldest = NULL;
+
+    skel_used++;
+    if (last < skel_count && skel_pool[last].entnum == entnum && skel_pool[last].skel->m_Tiki == tiki) {
+        skel_pool[last].frame = tiki_skelFrame;
+        skel_pool[last].used  = skel_used;
+        return skel_pool[last].skel;
+    }
+    for (int i = 0; i < skel_count; i++) {
+        Pooled& p = skel_pool[i];
+        if (p.skel->m_Tiki == tiki) {
+            if (p.entnum == entnum) {
+                p.frame = tiki_skelFrame;
+                p.used  = skel_used;
+                last    = i;
+                return p.skel;
+            }
+            if (p.frame != tiki_skelFrame && (!same || p.used - same->used < 0)) {
+                same = &p;
+            }
+        }
+        if (!oldest || p.used - oldest->used < 0) {
+            oldest = &p;
+        }
+    }
+    if (!same && skel_count < ARRAY_LEN(skel_pool)) {
+        same       = &skel_pool[skel_count++];
+        same->skel = NULL;
+    } else if (!same) {
+        same = oldest;
+        if (same->frame == tiki_skelFrame && same->entnum != ENTITYNUM_NONE && tiki_poseLost) {
+            tiki_poseLost(same->entnum);
+        }
+        if (same->skel->m_Tiki != tiki) {
+            delete same->skel;
+            same->skel = NULL;
+        }
+    }
+    if (!same->skel) {
+        same->skel = new skeletor_c(tiki);
+        tiki_skelMade++;
+    }
+    same->entnum = entnum;
+    same->frame  = tiki_skelFrame;
+    same->used   = skel_used;
+    last         = same - skel_pool;
+    return same->skel;
+}
+
+static void TIKI_DeleteSkeletor(int entnum)
+{
+    for (int i = skel_count - 1; i >= 0; i--) {
+        if (skel_pool[i].entnum == entnum) {
+            delete skel_pool[i].skel;
+            skel_pool[i] = skel_pool[--skel_count];
+        }
+    }
+}
+#else
 void *TIKI_GetSkeletor(dtiki_t *tiki, int entnum)
 {
     skeletor_c *skel;
@@ -369,6 +446,8 @@ static void TIKI_DeleteSkeletor(int entnum)
     }
 }
 
+#endif
+
 /*
 ===============
 TIKI_Begin
@@ -378,9 +457,11 @@ void TIKI_Begin(void)
 {
     int i;
 
+#ifndef MOHAA_PORT
     for (i = 0; i < TIKI_MAX_ENTITY_CACHE; i++) {
         skel_entity_cache[i] = 0;
     }
+#endif
 
     tiki_started = true;
 }

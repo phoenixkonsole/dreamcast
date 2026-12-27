@@ -1009,6 +1009,15 @@ SV_SetFrameNumber
 ==================
 */
 void SV_SetFrameNumber(int frameNumber) {
+#ifdef MOHAA_PORT
+	extern int tiki_skelFrame;
+	static int last;
+
+	if (frameNumber != last) {
+		last = frameNumber;
+		tiki_skelFrame++;
+	}
+#endif
 	if (ge) {
 		ge->SetFrameNumber(frameNumber);
 	}

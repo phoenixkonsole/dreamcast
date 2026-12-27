@@ -398,7 +398,7 @@ void sounds() {
         bool told = false;
         for (int k = 0; n && k < one->number_of_server_sounds && !told; ++k) told = same(s, one->server_sounds[k]);
         if (told) continue;
-        int entity = s.entity_number & (MAX_GENTITIES - 1);
+        int entity = s.entity_number & ~S_FLAG_DO_CALLBACK;
         if (s.stop_flag) { soundStop(entity, s.channel); continue; }
 #ifdef MOH_SOUNDLOG
         printf("[sound] server, %d: %s\n", entity, soundName(s.sound_index));
