@@ -13,7 +13,7 @@ from test_creator import read_iso  # noqa: E402  (also sets the path)
 from test_mohaa import cabinets, pak  # noqa: E402
 
 from creator import build, demo, games, image, mohaa, spearhead  # noqa: E402
-from mohdata import convert, installer, make, pack  # noqa: E402
+from mohdata import convert, installer, looks, make, pack  # noqa: E402
 
 
 def program(files):
@@ -163,3 +163,32 @@ def test_end_of_the_round():
     assert make.changed("maps/dm/mp_malta_dm.scr", text) == text
     with pytest.raises(ValueError):
         make.changed("maps/obj/mp_druckkammern_tow.scr", "main:\nend\n")
+
+
+class Pictures(dict):
+    def read(self, name):
+        return self[name]
+
+
+class Now:
+    def submit(self, function, *arguments):
+        return function(*arguments)
+
+
+def test_room_for_textures():
+    noise = np.random.default_rng(1).integers(0, 255, (256, 256, 3), "u1")
+    file = io.BytesIO()
+    convert.Image.fromarray(noise).save(file, "TGA")
+    files = Pictures({f"{name}.tga": file.getvalue() for name in ("near", "far", "weapon", "hidden")})
+    seen = {"near": [0, 0, 0, 0, 10, 900, 0, 0, 0], "far": [0, 10, 900, 10, 0, 0, 0, 0, 0]}
+    textures = convert.Textures(files, {}, Now(), 40000, seen)
+    numbers = [textures.get("near"), textures.get("far"), textures.get("weapon", 128), textures.get("hidden")]
+    textures.finish(lambda done, total: None)
+    assert [textures.info[n][0] for n in numbers] == [256, 64, 128, 32]
+    assert sum(map(len, textures.blobs)) <= 40000 + 32 * 4
+
+
+@pytest.mark.parametrize("level", [level for level, _, _ in make.SPEARHEAD])
+def test_looks(level):
+    table = looks.read(level)
+    assert len(table) > 100 and all(len(shares) == 9 for shares in table.values())

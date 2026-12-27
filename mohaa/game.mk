@@ -56,7 +56,7 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_host moh_profile
+host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_host moh_profile moh_map moh_look
 bake_CC  := $(host_CC) -DMOHAA_BAKE
 bake_CXX := $(host_CXX) -DMOHAA_BAKE
 bake_LD  := $(host_LD)
