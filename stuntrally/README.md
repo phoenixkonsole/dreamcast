@@ -46,6 +46,8 @@ Grafik, Menü und Klang liegen in [`racekit`](../racekit), das auch für andere 
   nicht, dort wie hier fährt man gegen Geister.
 * Die Aufnahmen der Rekordfahrten des Originals dienen als Prüfung: Auf allen Strecken mit Geist liegt unter ihrem Weg Boden, und
   nichts steht darin. „Shore“ wurde im Original nach der Aufnahme umgebaut, sein Geist fehlt deshalb.
+* Ein einfacher Testfahrer kommt auf zwölf Strecken bis ins Ziel. An Shore, Loop Basic, Crystal Moon, Infinity, Green Star und
+  Spring Rise scheitert er; ob das nur an ihm liegt, muss ein Mensch ausprobieren.
 * Getestet nur in Flycast: Menüs 60, Rennen etwa 35 bis 55 Bilder in der Sekunde. Braucht ein Bild zu lange, werden ferne Dinge gröber.
   Auf einer echten Konsole wurde das Spiel noch nicht gestartet, sie kann langsamer sein.
 

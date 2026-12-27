@@ -345,7 +345,7 @@ class Scene:
             if row.up[1] < .8:                          # it would come out of the road of a loop
                 return
             p = row.mid + o
-            p[1] += row.up[1] * (1.5 if q.onpipe == 2 else -.8)
+            p[1] += row.up[1] * 1.5 if q.onpipe == 2 else -.8 - (row.up[0] * o[0] + row.up[2] * o[2]) / row.up[1]       # the head is as steep as the road
             g = row.mid + o
             g[1] = float(self.height(g[0], g[2])) - .3
             if p[1] < g[1] + .3:

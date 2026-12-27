@@ -36,4 +36,4 @@ $(H)/way_test: tests/way_test.cpp $(H)/rk_world.c.o
 	c++ $(HF) -o $@ $^
 test: $(H)/game_test $(H)/way_test $(D)/CATALOG.BIN
 	$(H)/way_test $(D)
-	@for t in 0 1 2 3 5 6 7 10 11 12 15; do echo $$t 0 0; done | xargs -P 4 -L 1 $(H)/game_test $(D)
+	@for t in 0 1 2 3 5 6 7 9 10 11 12 15; do echo $$t 0 0; done | xargs -P 4 -L 1 $(H)/game_test $(D)
