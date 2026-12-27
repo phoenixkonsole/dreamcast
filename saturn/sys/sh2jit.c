@@ -52,6 +52,7 @@ enum { DEAD = 1 };
 static u8 *arena;                   /* both contexts and the marks of high work RAM, see sh2jit.h */
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
 static u8 low_mark[4096];
+static u8 fine[8192];              /* a bit for every 32 bytes with translated code */
 static u16 *code_base, *code_end, *o;
 static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes;
@@ -831,6 +832,7 @@ static int spins(u32 start, u32 jump) {
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
+	for (u32 q = a & ~31u; q < b; q += 32) fine[granule_of(q)] |= 1 << (q >> 5 & 7);
 	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
 		int g = granule_of(q);
 		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
@@ -840,7 +842,7 @@ void jit_flush(void) {
 	flush_wanted = 0;
 	o = code_base; nblocks = nnodes = 0;
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
-	memset(low_mark, 0, sizeof low_mark); memset(MARK(0), 0, 4096); memset(MARK(1), 0, 4096);
+	memset(fine, 0, sizeof fine); memset(low_mark, 0, sizeof low_mark); memset(MARK(0), 0, 4096); memset(MARK(1), 0, 4096);
 	jit_stats.flushes++;
 }
 static void kill_block(Block *k) {
@@ -874,6 +876,7 @@ static void written(u32 a, u32 size) {
 			if (k->flags & DEAD) *link = nodes[*link].next;
 			else { link = &nodes[*link].next; left++; }
 		}
+		if (!left) fine[g] = 0;
 		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
@@ -1071,31 +1074,32 @@ static void link_exit(Exit *e, Block *k) {
 
 /* ---- memory for translated code: everything but the common case */
 static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
+static inline int is_code(u32 a) { return fine[granule_of(a)] >> (a >> 5 & 7) & 1; }
 s32 jit_c_rb(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
 s32 jit_c_rw(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
 u32 jit_c_rl(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
-	p[(a & 0xFFFFF) ^ 1] = v; if (marked(a)) written(a, 1);
+	p[(a & 0xFFFFF) ^ 1] = v; if (is_code(a)) written(a, 1);
 	return 0;
 }
 u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteWordNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
-	*(u16 *)(p + (a & 0xFFFFE)) = v; if (marked(a)) written(a, 2);
+	*(u16 *)(p + (a & 0xFFFFE)) = v; if (is_code(a)) written(a, 2);
 	return 0;
 }
 u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteLongNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
-	T2WriteLong(p, a & 0xFFFFC, v); if (marked(a)) written(a, 4);
+	T2WriteLong(p, a & 0xFFFFC, v); if (is_code(a)) written(a, 4);
 	return 0;
 }
 void jit_c_count(u32 a, u32 rounds, u32 how) { /* a counter in memory gets what the loop would have added */
 	u8 *p = host_page(a); const u32 v = (s8)(how >> 8) * rounds, i = a & 0xFFFFF; const int size = how & 255;
 	if (size == 1) p[i ^ 1] += v; else if (size == 2) *(u16 *)(p + (i & ~1)) += v; else T2WriteLong(p, i & ~3, T2ReadLong(p, i & ~3) + v);
-	if (marked(a)) written(a, size);
+	if (is_code(a)) written(a, size);
 }
 u8 *jit_c_ptr(u32 a, int write) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;

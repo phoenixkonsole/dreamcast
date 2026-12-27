@@ -781,7 +781,11 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		}
 		if (!stale && mode < 5) {
 			if (mode == 0) stale = colors_time[sprite_colors][decode(c->CMDCOLR | 1).index >> 4] >= t->time;
-			else for (int b = 0; b < 8 && !stale; b++) stale = big_time[sprite_colors][b] >= t->time;
+			else if (mode == 1) for (int b = 0; b < 8 && !stale; b++) stale = big_time[sprite_colors][b] >= t->time;
+			else {                                 /* the 4, 8 or 16 lines of colours it uses */
+				static const u16 mask[5] = { 0, 0, 0xFFC0, 0xFF80, 0xFF00 }, lines[5] = { 0, 0, 4, 8, 16 };
+				for (int b = 0; b < lines[mode] && !stale; b++) stale = colors_time[sprite_colors][decode((c->CMDCOLR & mask[mode]) | b << 4 | 1).index >> 4] >= t->time;
+			}
 		}
 		t->used = frame_no;
 #ifdef STATS
