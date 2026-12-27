@@ -9,6 +9,8 @@ Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
 
 * **Rennen** gegen bis zu drei Gegner in vier Stärken, **Zeitfahren** und **zwei Spieler** auf geteiltem Bildschirm
 * Automatik oder Schaltung von Hand; vier Kameras, darunter der Platz am Steuer mit Zeigern im Armaturenbrett; nach dem Rennen die Fernsehkameras der Strecke
+* **Wiederholung** nach dem Rennen (Y) oder aus der Pause: von der Strecke, von hinten oder vom Fahrersitz jedes Autos, mit
+  Zeitlupe und Spulen. Sie bleibt nur bis zum Verlassen des Rennens erhalten
 * Bremsspuren, Rauch, Staub, Spiegelungen auf dem Lack, Vibration
 * Einstellungen und Rundenrekorde auf der Speicherkarte
 * Dabei sind die Strecke Carlswood und der Renault Alpine A110. **Andere Autos und Strecken** nimmt der
@@ -26,6 +28,8 @@ Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
 | Kamera | Y | Y |
 | Zurück auf die Strecke | unten | unten |
 | Pause | Start | Start |
+
+In der Wiederholung: A hält an, X Zeitlupe, L und R spulen (ganz gedrückt schneller), Y Kamera, hoch und runter anderes Auto, B zurück.
 
 ## Disc bauen
 
@@ -63,6 +67,7 @@ Alles Weitere steht in [LICENSE](LICENSE).
 | --- | --- |
 | `src/sim.cpp`, `src/world.cpp` | führen die Autos von Racer; finden den Boden unter den Rädern und Hindernisse |
 | `src/driver.c` | die Computerfahrer |
+| `src/replay.c` | zeichnet das Rennen auf und spielt es ab |
 | `src/gfx.c`, `src/sound.c`, `src/main.c` | Grafik, Klang, Rennen und Menü |
 | `compat/` | ersetzt Header von Racer, die OpenGL, Fenster, Netz und Klang des PCs brauchen |
 | `tools/racerdata/` | macht aus einem Racer-Ordner die Dateien für die Disc |
@@ -72,4 +77,4 @@ Alles Weitere steht in [LICENSE](LICENSE).
 
 Im Emulator Flycast getestet, dort meist mit 60 Bildern pro Sekunde und zu zweit mit 50 bis 60; auf
 großen fremden Strecken sind es 30 bis 60. Auf einer echten Konsole wurde es noch nicht
-ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlen: Wiederholungen und Netzwerkspiel.
+ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlt: Netzwerkspiel.

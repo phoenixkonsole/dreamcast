@@ -22,7 +22,8 @@ Everything new since v1.7: four new games, split screen for Doom 3, and sound, m
 ### New: Racer
 
 - The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. The creator downloads both from racer.nl (8 MB)
-- Race against three opponents, against the clock, or **two players on a split screen**. Automatic or manual gears, four cameras, lap records on the memory card, in English and German
+- Race against three opponents, against the clock, or **two players on a split screen**. Automatic or manual gears, four cameras with working needles in the dashboard, lap records on the memory card, in English and German
+- **Replay** after the race or from the pause: trackside or from any car, with slow motion and winding
 - With your own folder of Racer, its other cars and tracks come along, many for later versions too: tried with 18 cars and 12 tracks. Very large tracks are left out, and motorbikes, buses and the like hardly drive
 - About 60 frames per second in Flycast, mostly 50 to 60 with two players. Not tested on a real console, and nobody has checked the sound by ear yet
 - **For non-commercial use only:** Racer is not free software, neither the program nor the discs may be sold
@@ -115,7 +116,8 @@ Alles Neue seit v1.7: vier neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 ### Neu: Racer
 
 - Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Der Creator lädt beides von racer.nl (8 MB)
-- Rennen gegen drei Gegner, Zeitfahren oder **zwei Spieler auf geteiltem Bildschirm**. Automatik oder Handschaltung, vier Kameras, Rundenrekorde auf der Memory Card, auf Deutsch und Englisch
+- Rennen gegen drei Gegner, Zeitfahren oder **zwei Spieler auf geteiltem Bildschirm**. Automatik oder Handschaltung, vier Kameras mit beweglichen Zeigern im Armaturenbrett, Rundenrekorde auf der Memory Card, auf Deutsch und Englisch
+- **Wiederholung** nach dem Rennen oder aus der Pause: von der Strecke oder aus jedem Auto, mit Zeitlupe und Spulen
 - Aus deinem eigenen Racer-Ordner kommen weitere Autos und Strecken mit, auch viele für neuere Versionen: ausprobiert mit 18 Autos und 12 Strecken. Sehr große Strecken bleiben weg, und Motorräder, Busse und Ähnliches fahren kaum
 - In Flycast etwa 60 Bilder pro Sekunde, zu zweit meist 50 bis 60. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft
 - **Nur für nicht kommerzielle Zwecke:** Racer ist keine freie Software, weder das Programm noch die Discs dürfen verkauft werden

@@ -109,6 +109,12 @@ bool RModel::Load(QInfo *info,cstring path,cstring tag)
 struct Strip { DVector3 last,mid; bool used,begun; };
 static Strip strips[SIM_CARS*SIM_WHEELS+4];
 
+void sim_mark(const float *a,const float *b)
+{
+  SkidMark *m=sim_marks+sim_mark_count++%SKID_MARKS;
+  for(int i=0;i<3;i++){ m->a[i]=a[i]; m->b[i]=b[i]; }
+  m->shade=.6f;
+}
 int RSkidMarkManager::StartStrip()
 {
   for(unsigned i=0;i<sizeof strips/sizeof *strips;i++)
@@ -123,22 +129,20 @@ int RSkidMarkManager::AddPoint(int n,DVector3 *v)
   if(d<.16f)return n;
   if(d<25)
   {
-    SkidMark *m=sim_marks+sim_mark_count++%SKID_MARKS;
-    for(int i=0;i<3;i++){ m->a[i]=(&s->last.x)[i]; m->b[i]=(&v->x)[i]; }
-    m->shade=.6f;
+    sim_mark(&s->last.x,&v->x);
   }
   s->last=*v;
   return n;
 }
 void RSkidMarkManager::EndStrip(int n){ strips[n].used=false; }
 
-static void puff(const float *p,const DVector3 *v,int kind)
+void sim_puff(const float *p,const float *v,int kind)
 {
   Puff *f=sim_puffs+next_puff++%PUFFS;
-  for(int i=0;i<3;i++){ f->p[i]=p[i]; f->v[i]=(&v->x)[i]*.15f; }
+  for(int i=0;i<3;i++){ f->p[i]=p[i]; f->v[i]=v[i]*.15f; }
   f->v[1]=.6f; f->age=0; f->life=kind?1.2f:1.6f; f->kind=kind;
 }
-void DParticleGroup::Spawn(DVector3 *pos,DVector3 *vel,int){ puff(&pos->x,vel,0); }
+void DParticleGroup::Spawn(DVector3 *pos,DVector3 *vel,int){ sim_puff(&pos->x,&vel->x,0); }
 
 // ---------------------------------------------------------------- laps
 void RScene::TimeLineCrossed(RCar *car)
@@ -315,6 +319,8 @@ void sim_place(int n,int where)
 void sim_input(int n,const SimInput *in){ slot[n].in=*in; }
 int sim_time(void){ return RMGR->time->GetSimTime(); }
 const SimCar *sim_car(int n){ return &slot[n].out; }
+SimCar *sim_edit(int n){ return &slot[n].out; }
+void sim_refresh(void){ for(int i=0;i<cars;i++)fill(slot+i); }
 
 int sim_part(int n,const char *what)
 {
@@ -379,7 +385,7 @@ static void fill(Slot *s)
     o->vel[i]=(&b->GetVelocity()->x)[i];
   }
   o->m[15]=1;
-  o->lock=0;
+  o->lock=0; o->marks=o->dust=0;
   for(i=0,o->touches=0;i<c->GetWheels()&&i<SIM_WHEELS;i++)
   {
     RWheel *w=c->GetWheel(i);
@@ -388,6 +394,9 @@ static void fill(Slot *s)
     o->spin[i]=w->GetRotation();
     o->turn[i]=w->GetHeading();
     o->ground[i]=si->y;
+    o->turns[i]=w->GetRotationV();
+    if(fabsf(w->GetSlipRatio())>.2f&&w->IsOnSurface())o->marks|=1<<i;
+    if(si->surfaceType&&si->surfaceType->rollingResistanceFactor>2)o->dust|=1<<i;
     o->surface[i]=si->surfaceType?si->surfaceType->baseType:0;
     if(w->IsOnSurface())o->touches|=1<<i;
     if(w->GetSlipRatio()<o->lock)o->lock=w->GetSlipRatio();
@@ -404,7 +413,7 @@ static void fill(Slot *s)
   o->starts=c->GetRAPStarter()->GetSample()->plays;
 }
 
-static void effects(int ms)
+void sim_age(int ms)
 {
   int i,k;
   for(i=0;i<PUFFS;i++)
@@ -414,6 +423,11 @@ static void effects(int ms)
     p->age+=ms/1000.0f;
     for(k=0;k<3;k++)p->p[k]+=p->v[k]*ms/1000.0f;
   }
+}
+static void effects(int ms)
+{
+  int i,k;
+  sim_age(ms);
   fx_time+=ms;
   if(fx_time<50)return;
   fx_time=0;
@@ -427,7 +441,7 @@ static void effects(int ms)
       {
         RSurfaceInfo *s=c->GetWheel(k)->GetSurfaceInfo();
         if(s->surfaceType&&s->surfaceType->rollingResistanceFactor>2&&(rand()&3)<(v>15?2:1))
-          puff(&s->x,c->GetVelocity(),1);
+          sim_puff(&s->x,&c->GetVelocity()->x,1);
       }
   }
 }

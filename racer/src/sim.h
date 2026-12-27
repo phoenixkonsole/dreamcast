@@ -22,9 +22,9 @@ typedef struct
 {
   float m[16];                          // columns left, up, ahead and place
   float vel[3];
-  float wheel[SIM_WHEELS][3],spin[SIM_WHEELS],turn[SIM_WHEELS];
+  float wheel[SIM_WHEELS][3],spin[SIM_WHEELS],turn[SIM_WHEELS],turns[SIM_WHEELS];     // turns: how fast they spin, rad/s
   float ground[SIM_WHEELS];             // height below each wheel
-  int surface[SIM_WHEELS],touches;
+  int surface[SIM_WHEELS],touches,marks,dust;           // bits of the wheels: on the ground, leave a mark, on loose ground
   float steer;                          // angle of the steering wheel
   float rpm,max_rpm,speed,skid;         // speed in m/s
   float lock;                           // the lowest slip of a wheel, -1 = it stands while the car moves
@@ -44,6 +44,8 @@ void sim_input(int car,const SimInput *in);
 void sim_run(int ms);
 int sim_time(void);
 const SimCar *sim_car(int car);
+SimCar *sim_edit(int car);                              // for the replay; sim_refresh() undoes it
+void sim_refresh(void);
 int sim_part(int car,const char *what);                 // part of the car for body, steer, wheel0, brakes ...; -1 none
 float sim_lock(int car);
 float sim_number(int car,const char *path);             // from car.ini
@@ -59,6 +61,9 @@ typedef struct { float p[3],v[3],age,life; int kind; } Puff;    // kind 0 smoke,
 extern SkidMark sim_marks[SKID_MARKS];
 extern int sim_mark_count;                              // in all; only the last ones are kept
 extern Puff sim_puffs[PUFFS];
+void sim_puff(const float *p,const float *v,int kind);
+void sim_mark(const float *a,const float *b);
+void sim_age(int ms);                                   // the smoke goes on
 
 #ifdef __cplusplus
 }
