@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "city.h"
 #include "ice.h"
+#include "impact.h"
 #include "night.h"
 #include "shore.h"
 #include "story.h"
@@ -27,7 +28,7 @@ struct Mark {
     bool operator==(const Mark &) const = default;
 };
 
-enum Species : uint8_t { RAPTOR, LONGNECK, TYRANT };
+enum Species : uint8_t { RAPTOR, LONGNECK, TYRANT, TRIKE };
 enum Mood : uint8_t { ROAM, STALK, CHARGE, BITE, FLEE, SEARCH, DEAD };
 
 struct Dino {
@@ -135,7 +136,7 @@ struct Player {
     float stab = 0;                     // Stoß mit dem Bajonett, von 0 bis 1
 };
 
-enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, SOUNDS };
+enum Sound : uint8_t { SHOT, SCREECH, BARK, ROAR, CALL, STEP, STOMP, RELOAD, HURT, WHISTLE, AK, GUN, BOOM, JET, SCREAM, AGONY, AGONY2, WHOOSH, SNAP, BOWSHOT, THUNK, SHOUT, CHANT, BOLTS, TEARING, CLASH, BLOCK, CUT, HORN, CRACK, SPLASH, GALLOP, NEIGH, CHEER, BELLS, CREAK, STEPSTONE, STEPSNOW, MUSKETSHOT, MUSKETS, RAMROD, CANNONSHOT, SHELL, GARANDSHOT, PING, TOMMYSHOT, KARSHOT, MGBURST, RAMPFALL, PLANE, HOUND, GNARL, YELP, BENEATH, RINGING, YAP, SHRIEK, GROWL, ZAP, PLASMASHOT, KLAXON, GATEHUM, HUM, FALLIN, THUNDER, RUMBLE, SOUNDS };
 struct Heard { Sound sound; Vec at; float loud; bool world; };
 struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 
@@ -144,8 +145,8 @@ struct Puff { Vec pos, vel; float age, life, size; uint32_t color; };
 extern void (*fetch)(int chapter);
 
 struct Game {
-    static constexpr int CHAPTERS = 6, DINOS = 16, PUFFS = 80, CRUMBS = 32;
-    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, ACTS } act = BAY;
+    static constexpr int CHAPTERS = 7, DINOS = 16, PUFFS = 80, CRUMBS = 32;
+    enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, DOOMSDAY, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
     enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE } row = CHAPTER;     // Zeile auf dem Titelbild
     Mark saved;                         // Spielstand von der Memory Card
@@ -242,6 +243,15 @@ struct Game {
     int wakeCount = 0, nextFount = 0, sweep = 0;
     bool carrying = false;              // trägt die Sprengladung
     bool firing() const { return belt < 6.5f; }
+    // Kapitel 7, siehe impact.cpp
+    last::Stage fate = last::NONE;
+    last::Imp imp[last::IMPS];
+    last::Bolt bolts[last::PLASMAS];
+    last::Rock rocks[last::ROCKS];
+    int nextBolt = 0, nextRock = 0, leg = 0, gates = 0, frameless = 0;      // gates: offene Sperren im Schiff
+    float doom = 0;                     // Sekunden bis das Schiff abhebt
+    bool aboard = false;
+    int rabble(int group) const;        // wie viele dieser Gruppe stehen noch
     bool sight(Vec a, Vec b) const;                 // freier Weg auf gleicher Höhe?
     Vec route() const;                              // nächster Punkt auf dem Weg zum Ziel, durch die Gassen
     Heard heard[24];
@@ -269,6 +279,7 @@ struct Game {
     void beginCity(city::Stage s);      // Kapitel 4 ab einem Abschnitt
     void beginWar(war::Stage s);        // Kapitel 5 ab einem Abschnitt
     void beginShore(shore::Stage s);    // Kapitel 6 ab einem Abschnitt
+    void beginLast(last::Stage s);      // Kapitel 7 ab einem Abschnitt
     void beginStorm();                  // ab dem Bajonettangriff auf die Brücke
     Vec onRoad(float s, float side) const;
     bool exposed(Vec from) const;       // trifft eine Kugel von dort den Spieler?
@@ -381,6 +392,19 @@ private:
     void defender(Vec p, float watch, bool guard = false);
     void turret(const Input &in, float dt);
     bool clear(Vec from, Vec to) const;
+    // impact.cpp
+    void enterLast(last::Stage s);
+    void stepLast(const Input &in, float dt);
+    void embarkShip(int opened);
+    void muster(int group, bool awake);
+    void rouse(int group);
+    void rabbleMind(last::Imp &q, float dt);
+    void felledImp(last::Imp &q, Vec from, bool mine);
+    void spit(last::Imp &q, Vec at);
+    void plasma(float dt);
+    void embers(float dt);
+    void beasts(float dt);
+    void comrade7(const Input &in, float dt);
     // war.cpp
     void enterWar(war::Stage s);
     void stepWar(const Input &in, float dt);

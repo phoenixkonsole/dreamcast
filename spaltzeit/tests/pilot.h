@@ -398,6 +398,75 @@ inline Input playShore(const Game &g) {
     return in;
 }
 
+// Kapitel 7: schießt auf alles Kleine, weicht der Herde hinter Steine aus und rennt am Ende um sein Leben
+inline Input playLast(const Game &g) {
+    Input in;
+    using namespace last;
+    const Player &m = g.me;
+    const Vec eye = g.eye();
+    if (g.fate == LIFT) { in.turn = .25f; in.look = -m.pitch * .5f - .2f; return in; }
+    if (g.fate == IMPACT) { in.turn = clamp(-wrap(PI / 2 - m.yaw) * 4, -1, 1); in.look = clamp((-.05f - m.pitch) * 4, -1, 1); return in; }
+    Vec to{}, aim{};
+    bool enemy = false;
+    float best = g.aboard ? 60 : 46;
+    if (g.fate != RUN && g.fate != HERDS) for (const Imp &q : g.imp) if (q.active && q.health > 0 && q.mode != Imp::FLEE && q.mode != Imp::SERVE) {
+        if (&q == &g.imp[CHIEF] && g.shield > .3f) continue;
+        const Vec p = q.pos + Vec{0, 0, q.trip > 0 ? .25f : q.big ? 1.35f : .82f}, d = p - eye;
+        const float l = length(d);
+        if (l < best && world.trace(eye, d * (1 / l), l) > l - .5f) { best = l; aim = p; enemy = true; }
+    }
+    Vec next = g.target();
+    if (g.fate == LANDING_FIELD && enemy && best > 25) enemy = false;
+    if (enemy) {
+        to = aim - eye;
+        in.fire = m.reload <= 0;
+        in.aim = best > 16;
+        in.side = sinf(g.time * 1.9f) > 0 ? .8f : -.8f;
+        if (best > 14 || g.fate == LANDING_FIELD) in.forward = .5f;
+        if (best < 5) in.forward = -.6f;
+        if (g.fate == LANDING_FIELD && m.health > 45) { const Vec d = next - m.pos; const float a = wrap(atan2f(d.y, d.x) - m.yaw); in.forward = cosf(a); in.side = -sinf(a); in.aim = false; }
+    } else {
+        in.forward = 1;
+        in.run = true;
+        in.reload = m.clip < shore::ARMS[m.arm].clip / 2;
+        if (g.fate == HERDS && g.phase) {               // hinter den nächsten Stein
+            float near = 1e9f;
+            for (const Plant *p = world.plants, *e = p + world.first[world.chunks * world.chunks]; p < e; ++p) if (p->kind == BOULDER && p->scale > 138) {
+                const Vec q{p->x, p->y - 2.6f};
+                if (flat(q, m.pos) < near) { near = flat(q, m.pos); next = q; }
+            }
+            if (near < .8f) in.forward = 0;
+            if (near > 30) next = g.target();
+        }
+        if (m.health < 45 && g.fate != RUN && g.fate != HERDS && g.goalTime > 2) in.forward = 0;
+        to = next - m.pos;
+        to.z = 0;
+        const float want = atan2f(to.y, to.x);
+        auto open = [&](float a) {
+            Vec at = m.pos;
+            for (float r = .4f; r < 2.6f && r < flat(next, m.pos); r += .4f) {
+                Vec p = m.pos + Vec{cosf(a), sinf(a)} * r, q = p;
+                p.z = q.z = world.height(p.x, p.y);
+                world.push(q, .42f);
+                if (flat(p, q) > .01f || !world.passable(at, p)) return false;
+                at = p;
+            }
+            return true;
+        };
+        const float first = fmodf(g.time, 12) < 6 ? -1 : 1;
+        for (float a = 0; a < 2.6f; a += .3f) {
+            if (open(want + a * first)) { to = Vec{cosf(want + a * first), sinf(want + a * first)}; break; }
+            if (open(want - a * first)) { to = Vec{cosf(want - a * first), sinf(want - a * first)}; break; }
+        }
+    }
+    const float yaw = wrap(atan2f(to.y, to.x) - m.yaw), pitch = (to.z != 0 ? atan2f(to.z, sqrtf(to.x * to.x + to.y * to.y)) : 0) - m.pitch;
+    in.turn = clamp(-yaw * 9, -1, 1);
+    in.look = clamp(pitch * 9, -1, 1);
+    if (fabsf(yaw) > (best < 4 ? .3f : .05f)) in.fire = false;
+    if (!enemy && fabsf(yaw) > .9f) in.forward = 0;
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
@@ -407,6 +476,7 @@ inline Input play(const Game &g) {
     if (g.act == Game::CITY) return playCity(g);
     if (g.act == Game::WAR) return playWar(g);
     if (g.act == Game::DDAY) return playShore(g);
+    if (g.act == Game::DOOMSDAY) return playLast(g);
     const Dino *enemy = nullptr;
     float best = 34;
     for (const Dino &d : g.dino) if (d.active && d.species == RAPTOR && d.mood != DEAD) {

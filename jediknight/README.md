@@ -36,7 +36,7 @@ auf einer Memory Card (VMU) in Anschluss A1.
 
 - Ein Spielstand braucht etwa 52 Blöcke (Jedi Academy) oder 88 (Jedi Outcast).
   Auf eine leere Karte passen also drei oder zwei.
-- Das Schreiben dauert 10 bis 13 Sekunden, das Spiel läuft dabei weiter. Karte
+- Das Schreiben dauert 7 bis 13 Sekunden, das Spiel läuft dabei weiter. Karte
   so lange stecken lassen, bis „Saved on memory card“ erscheint.
 - Nach dem Tod geht es beim letzten Spielstand oder Kontrollpunkt des Levels
   weiter, sonst am Anfang. Kontrollpunkte liegen nur im Speicher der Konsole und
