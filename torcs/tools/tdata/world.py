@@ -15,6 +15,32 @@ CELL = 90.0                             # metres; the console looks at these squ
 HOLES = ("tree", "trans-", "arbor")     # as in grtexture.cpp: these pictures have holes
 
 
+def read_picture(path):
+    try:
+        return np.asarray(Image.open(path).convert("RGBA"))
+    except (OSError, ValueError):
+        pass
+    with open(path, "rb") as f:         # SGI with two channels, grey and alpha, which PIL does not know
+        b = f.read()
+    magic, packed, size, _, w, h, z = struct.unpack_from(">HBBHHHH", b)
+    if magic != 474 or size != 1 or z > 2:
+        raise ValueError(f"{path}: unknown picture")
+    if packed:
+        at = np.frombuffer(b, ">u4", h * z, 512)
+        px = np.zeros((z, h, w), np.uint8)
+        for k, a in enumerate(at.tolist()):
+            x = 0
+            while b[a] & 127:
+                n, a = b[a], a + 1
+                m = n & 127
+                px[k // h, k % h, x:x + m] = np.frombuffer(b, np.uint8, m, a) if n & 128 else b[a]
+                x, a = x + m, a + (m if n & 128 else 1)
+    else:
+        px = np.frombuffer(b, np.uint8, w * h * z, 512).reshape(z, h, w)
+    grey, alpha = px[0, ::-1], px[-1, ::-1] if z > 1 else np.full((h, w), 255, np.uint8)
+    return np.stack((grey, grey, grey, alpha), -1)
+
+
 class Finder:
     """pictures by the name in the model"""
     def __init__(self, folders):
@@ -27,7 +53,7 @@ class Finder:
         name = name.lower()
         if name not in self.pics:
             path = self.at.get(name)
-            self.pics[name] = np.asarray(Image.open(path).convert("RGBA")) if path else None
+            self.pics[name] = read_picture(path) if path else None
         return self.pics[name]
 
 
@@ -148,6 +174,10 @@ def pack(model, finder: Finder, xml_text, background, name, budget=2_600_000):
     for x in parts:
         off.append(at)
         at += len(x)
+    if background is not None:          # the haze is as the picture just above the horizon
+        n = background.shape[0]
+        row = {4: .5, 0: 2 / 3, 2: 5 / 6}[kind] * n
+        sky = background[int(row - n * .06):int(row), :, :3].reshape(-1, 3).mean(0) / 255
     head = b"DCT1" + struct.pack("<8I", at, len(cells), nb, nv, ni, len(done), most, len(parts[5])) + struct.pack("<6I", *off)
     head += struct.pack("<2i3f3f", len(done) - 1 if background is not None else -1, kind, *sky, *sun) + name.encode()[:27].ljust(28, b"\0")
     print(f"{name}: {len(pos)} triangles, {nv} corners, {ni} in strips, {len(cells)} squares, {nb} batches, {len(done)} pictures up to {limit}: "

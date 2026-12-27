@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: make_data.py TORCS-1.3.7 OUTPUT [--only NAME,NAME]
+"""usage: make_data.py TORCS-1.3.7 OUTPUT [--only NAME,NAME | --base]     (after "make -C torcs host"; --base: neither tracks nor cars)
 Turns the free tracks and cars of TORCS into the files of the disc. TORCS-1.3.7: the unpacked source archive of torcs.sourceforge.net.
 What is not under the Free Art License (corkscrew, kc-*, pw-*, p406, buggy, 155-DTM) stays out. (c) 2026 Pascal Papara, GPL v3."""
 import hashlib
@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
@@ -14,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from tdata import cars, world  # noqa: E402
+from tdata import base, cars, texts, world  # noqa: E402
 
 TRACKS = {
     "road": ("g-track-1", "g-track-2", "g-track-3", "e-track-1", "e-track-2", "e-track-3", "e-track-4", "e-track-6", "alpine-1", "alpine-2",
@@ -54,35 +55,58 @@ def do_track(root, out, name, number):
         o.write(data)
 
 
-def do_car(root, out, name, number):
-    d = f"{root}/data/cars/models/{name}"
-    f = world.Finder([d, f"{root}/data/data/textures"])
-    skins, robots = [f.get(name + ".rgb")], []
+def paints_of(root, name):
+    """robots with a paint of their own for this car"""
+    out = []
     for r in ROBOTS:
         rx = text(f"{root}/src/drivers/{r}/{r}.xml")
         for m in re.finditer(r'<section name="(\d+)">(.*?)</section>', rx, re.S):
-            p = f"{root}/src/drivers/{r}/{m[1]}/{name}.rgb"
-            if first(m[2], "car name") == name and os.path.isfile(p) and len(skins) < 8:
-                skins.append(np.asarray(Image.open(p).convert("RGBA")))
-                robots.append(f"{r}/{m[1]}")
+            if first(m[2], "car name") == name and os.path.isfile(f"{root}/src/drivers/{r}/{m[1]}/{name}.rgb") and len(out) < 7:
+                out.append(f"{r}/{m[1]}")
+    return out
+
+
+def do_car(root, out, name, number):
+    d = f"{root}/data/cars/models/{name}"
+    f = world.Finder([d, f"{root}/data/data/textures"])
+    skins = [f.get(name + ".rgb")] + [np.asarray(Image.open(f"{root}/src/drivers/{p}/{name}.rgb").convert("RGBA")) for p in paints_of(root, name)]
     data = cars.pack(f"{d}/{name}.acc", f, skins, f.get("tex-wheel.rgb"), name)
     with open(f"{out}/CAR{number:02d}.BIN", "wb") as o:
         o.write(data)
-    return name, robots
+
+
+def do_base(root, out):
+    """catalogue, texts, letters, sounds, title, music"""
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build/torcs/host/torcs")
+    files = texts.collect(root, TRACKS, CARS, ROBOTS, track_folder)
+    with tempfile.TemporaryDirectory() as t:
+        for n, b in files.items():
+            os.makedirs(os.path.dirname(f"{t}/{n}"), exist_ok=True)
+            with open(f"{t}/{n}", "wb") as o:
+                o.write(b)
+        os.environ["TORCS_TEXTS"] = t
+        made = {"TEXTS.BIN": texts.pack(files),
+                "BASE.BIN": base.base(root, tool, files, TRACKS, CARS, {c: paints_of(root, c) for c in CARS}, ROBOTS),
+                "TITLE.BIN": base.picture(f"{root}/data/data/img/splash.png"), "MENU.BIN": base.picture(f"{root}/data/data/img/splash-main.png"),
+                "MUSIC.BIN": base.music(f"{root}/data/data/music/torcs1.ogg")}
+    for n, b in made.items():
+        with open(f"{out}/{n}", "wb") as o:
+            o.write(b)
+        print(n, len(b) // 1024, "KB")
 
 
 def main():
     root, out = sys.argv[1:3]
     only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
     os.makedirs(out, exist_ok=True)
+    just = "--base" in sys.argv
     with ProcessPoolExecutor() as pool:
-        jobs = [pool.submit(do_track, root, out, n, i) for i, n in enumerate(n for c in TRACKS.values() for n in c) if not only or n in only]
-        jobs += [pool.submit(do_car, root, out, n, i) for i, n in enumerate(CARS) if not only or n in only]
+        jobs = [] if only else [pool.submit(do_base, root, out)]
+        jobs += [pool.submit(do_track, root, out, n, i) for i, n in enumerate(n for c in TRACKS.values() for n in c) if not just and (not only or n in only)]
+        jobs += [pool.submit(do_car, root, out, n, i) for i, n in enumerate(CARS) if not just and (not only or n in only)]
         for j in jobs:
             try:
-                r = j.result()
-                if r:
-                    print(*r)
+                j.result()
             except Exception as e:  # noqa: BLE001
                 import traceback
                 traceback.print_exception(e)

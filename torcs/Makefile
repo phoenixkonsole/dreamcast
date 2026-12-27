@@ -11,11 +11,12 @@ TRACK   := $(addprefix modules/track/,track track3 track4 trackitf trackutil)
 SIMU    := $(patsubst $(RT)/%.cpp,%,$(wildcard $(RT)/modules/simu/simuv2/*.cpp $(RT)/modules/simu/simuv2/SOLID-2.0/src/*.cpp))
 LEARN   := $(patsubst $(RT)/%.cpp,%,$(wildcard $(RT)/libs/learning/*.cpp))
 ROBOTS  := bt berniw inferno olethros
-SYS     := tc_race tc_human tc_os
+SYS     := tc_race tc_human tc_os tc_auto
 
 INC   := -Icompat -Isys -I$(RT)/interfaces -I$(RT)/libs/tgf -I$(RT)/libs/txml -I$(RT)/libs/robottools -I$(RT)/libs/portability \
          -I$(RT)/libs/raceengineclient -I$(RT)/libs -I$(RT)/modules/simu/simuv2/SOLID-2.0/include -I$(RT)/modules/simu/simuv2/SOLID-2.0/src
-DEFS  := -DDC_PORT=1 -DHAVE_STRNDUP=1 -DDLLEXT='"so"' -DUSE_POLYTOPES=1 $(EXTRA)
+PASSES ?= -DTC_PASSES=40 -DTC_OPTIMISE=180
+DEFS  := $(PASSES) -DDC_PORT=1 -DHAVE_STRNDUP=1 -DDLLEXT='"so"' -DUSE_POLYTOPES=1 $(EXTRA)
 FLAGS  = $(DEFS) $(INC) -w -MMD -MP -fno-strict-aliasing -fsigned-char -fcommon
 CXXF  := -std=gnu++14 -fno-exceptions -fno-rtti
 
@@ -60,10 +61,15 @@ dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
-dc_OPT   ?= -O2 -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -ffunction-sections -fdata-sections
+dc_OPT   ?= -O2 -fno-math-errno -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -ffunction-sections -fdata-sections
+# GCC 15 stops with an internal error at some sines when it may use fsca; inferno multiplies vectors of double by constants
+$(addprefix $(OUT)/dc/,$(addsuffix .o,libs/robottools/rttrack modules/simu/simuv2/simu modules/simu/simuv2/wheel)): dc_OPT += -fno-unsafe-math-optimizations
 dc_SYS   := dc_main dc_render dc_sound dc_files
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
+
+# their numbers are double in the original
+$(foreach p,host dc,$(foreach r,berniw inferno,$(eval $(OUT)/$(p)/drivers/$(r)/%.o: DEFS += -include sys/tc_real.h)))
 
 host: $(OUT)/host/torcs
 $(OUT)/host/torcs: $(host_OBJ)
@@ -73,6 +79,12 @@ dc: $(OUT)/dc/torcs.elf
 $(OUT)/dc/torcs.elf: $(dc_OBJ)
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
+
+# goes through everything by itself, see sys/dc_tour.h: make tour1 .. tour4
+tour%: $(OUT)/dc/torcs-tour%.elf ;
+$(OUT)/dc/torcs-tour%.elf: $(dc_OBJ) sys/dc_tour.h
+	kos-c++ -c $(dc_OPT) $(FLAGS) $(CXXF) -DTC_TOUR=$* $(PROF:1=-DTC_PROF) sys/dc_main.cpp -o $(OUT)/dc/tour$*.o
+	kos-c++ -Wl,--gc-sections -o $@ $(OUT)/dc/tour$*.o $(filter-out %/dc_main.o,$(dc_OBJ)) -lm
 
 clean:
 	rm -rf $(OUT)

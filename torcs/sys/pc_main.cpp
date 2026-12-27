@@ -14,19 +14,25 @@ FILE *tc_open_file(const char *path) {
     return fopen(b, "r");
 }
 static double now(void) { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-/* a simple driver at the controller */
-static void play(int k) {
-    tCarElt *c = tc_human_car(k); if (!c) return;
-    TcPad *p = &tc_pads[k];
-    tTrackSeg *seg = c->_trkPos.seg;
-    float a = RtTrackSideTgAngleL(&c->_trkPos) - c->_yaw; NORM_PI_PI(a);
-    p->steer = fmaxf(-1, fminf(1, (a - c->_trkPos.toMiddle / seg->width) * 1.5f));
-    float r = 1000, d = -c->_trkPos.toStart * (seg->type == TR_STR ? 1 : seg->radius);
-    for (tTrackSeg *s = seg; d < 130; s = s->next) { if (s->type != TR_STR && s->radius + d * 1.6f < r) r = s->radius + fmaxf(d, 0) * 1.6f; d += s->length; }
-    float v = sqrtf(r * 11);
-    p->gas = c->_speed_x < v ? 1 : 0; p->brake = c->_speed_x > v + 3 ? .7f : 0;
+/* length, width, pits, and 64 places along the middle; for the catalogue */
+static int map_of(const char *cat, const char *name) {
+    char path[128]; tTrackItf itf; tModList *m = NULL;
+    root = getenv("TORCS_TEXTS"); if (!root) return 2;
+    tc_os_init(); GfModLoad(0, "modules/track.so", &m); m->modInfo->fctInit(m->modInfo->index, &itf);
+    snprintf(path, sizeof path, "tracks/%s/%s/%s.xml", cat, name, name);
+    tTrack *t = itf.trkBuild(path); if (!t) return 1;
+    printf("MAP %.1f %.1f %d", t->length, t->width, t->pits.type == TR_PIT_NONE ? 0 : t->pits.nMaxPits);
+    tTrackSeg *s = t->seg->next;
+    for (int i = 0; i < 64; i++) {
+        float at = t->length * i / 64; while (s->lgfromstart + s->length < at) s = s->next;
+        tTrkLocPos p; memset(&p, 0, sizeof p); p.seg = s; p.toStart = (at - s->lgfromstart) / (s->type == TR_STR ? 1 : s->radius); p.toRight = s->width / 2;
+        float x, y; RtTrackLocal2Global(&p, &x, &y, TR_TORIGHT); printf(" %.1f %.1f", x, y);
+    }
+    puts("");
+    return 0;
 }
 int main(int n, char **a) {
+    if (n == 4 && !strcmp(a[1], "-map")) return map_of(a[2], a[3]);
     if (n < 7) return 2;
     root = a[1];
     strcpy(tc_setup.category, a[2]); strcpy(tc_setup.track, a[3]);
@@ -43,7 +49,7 @@ int main(int n, char **a) {
     tSituation *s = ReInfo->s; int secs = atoi(a[4]);
     t = now();
     for (int f = 0; f < secs * 60 && s->_raceState != RM_RACE_ENDED; f++) {
-        for (int k = 0; k < tc_setup.humans; k++) play(k);
+        for (int k = 0; k < tc_setup.humans; k++) tc_auto(k);
         tc_race_step(1 / 60.0f);
         if (f % 600 == 599) { printf("%4d s", (f + 1) / 60); for (int i = 0; i < s->_ncars; i++) printf("  %s %.0f m %.0f km/h l%d d%d%s", s->cars[i]->_name, s->cars[i]->_distRaced, s->cars[i]->_speed_x * 3.6, s->cars[i]->_laps, s->cars[i]->_dammage, s->cars[i]->_state & RM_CAR_STATE_NO_SIMU ? " out" : ""); puts(""); }
         if (tc_bigmsg[0] && f % 60 == 0) printf("  > %s\n", tc_bigmsg);

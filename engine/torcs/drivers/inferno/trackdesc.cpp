@@ -41,11 +41,11 @@ void TrackSegment::init(const tTrackSeg* s, const vec3d* lp, const vec3d* mp, co
 	if (type != TR_STR) radius = s->radius; else radius = FLT_MAX;
 
 	if (s->type == TR_LFT) {
-		if (s->lside != NULL && s->lside->style == TR_CURB) l = l - 1.5*tr;
+		if (s->lside != NULL && s->lside->style == TR_CURB) l = l - (double) 1.5*tr;
 		//else if ((s->lside->style == TR_PLAN) && (strcmp(s->lside->surface->material, TRK_VAL_CONCRETE) == 0)) l = l - 3.0*tr;
 	}
 	if (s->type == TR_RGT) {
-		if (s->rside != NULL && s->rside->style == TR_CURB) r = r + 1.5*tr;
+		if (s->rside != NULL && s->rside->style == TR_CURB) r = r + (double) 1.5*tr;
 		//else if ((s->rside->style == TR_PLAN) && (strcmp(s->rside->surface->material, TRK_VAL_CONCRETE) == 0)) r = r + 3.0*tr;
 	}
 

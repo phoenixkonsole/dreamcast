@@ -29,6 +29,9 @@
    with added bits for learning, plus some modifications to make driving
    smoother.
 */
+#ifndef TC_OPTIMISE		/* fewer passes on the console, or it works on them for seconds */
+#define TC_OPTIMISE 500
+#endif
 #include "driver.h"
 #include <learning/ann_policy.h>
 #include <learning/MathFunctions.h>
@@ -1953,7 +1956,7 @@ namespace olethros {
             }
 	}
 
-        trajectory.Optimise(segment_list, 500, 0.02f, "/tmp/result");
+        trajectory.Optimise(segment_list, TC_OPTIMISE, 0.02f, "/tmp/result");
         seg = track->seg;
         current_length = length_limit;
 
@@ -1981,7 +1984,7 @@ namespace olethros {
                     current_length = 0.0;
                 }
             }
-            trajectory2.Optimise(segment_list2, 1000, 0.005f, "/tmp/result2", false);
+            trajectory2.Optimise(segment_list2, 2 * TC_OPTIMISE, 0.005f, "/tmp/result2", false);
             seg = track->seg;
             for (i=0; i<N; i++, seg=seg->next) {
                 seg_alpha[seg->id] = trajectory2.w[i];

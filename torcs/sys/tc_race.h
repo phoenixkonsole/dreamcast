@@ -53,4 +53,5 @@ FILE *tc_open(const char *path);        /* a text of TORCS, by the name it has t
 FILE *tc_open_file(const char *path);   /* the same without dots; dc_files.c or pc_main.cpp */
 void tc_os_init(void);
 tCarElt *tc_human_car(int k);
+void tc_auto(int k);                    /* moves the controller of player k */
 #endif

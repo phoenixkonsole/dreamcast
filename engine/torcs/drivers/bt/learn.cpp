@@ -137,7 +137,11 @@ void SegLearn::writeKarma()
 	// Create the directory and try to write data.
 	if (GfCreateDir(path) == GF_DIR_CREATED) {
 		// Try to write data.
+#ifdef DC_PORT			/* a disc keeps nothing */
+		FILE *fd = NULL;
+#else
 		FILE *fd = fopen(filename, "wb");
+#endif
 		if (fd != NULL) {
 			// Create header: Magic Number, #segments, string, version.
 			int magic = MAGIC1;

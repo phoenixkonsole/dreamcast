@@ -299,7 +299,10 @@ void Pathfinder::plan(MyCar* myc, int currentsegid)
 
 		// Compute optimal path.
 		for (int step = 128; (step /= 2) > 0;) {
-			for (int i = 100 * int(sqrt((double)step)); --i >= 0;) smooth(step);
+			#ifndef TC_PASSES				/* fewer, or the console works on it for seconds */
+#define TC_PASSES 100
+#endif
+		for (int i = TC_PASSES * int(sqrt((double)step)); --i >= 0;) smooth(step);
 			interpolate(step);
 		}
 		optpathinitialized = true;
@@ -610,7 +613,11 @@ inline void Pathfinder::adjustRadius(int s, int p, int e, double c, double secur
 	double newlane = track->distToMiddle(p, rp)/t->getWidth() + 0.5;
 
 	// Get an estimate how much the curvature changes by moving the point 1/10000 of track width.
+	#ifdef DC_PORT
+	const double delta = 0.003;		/* float needs more to see a difference */
+#else
 	const double delta = 0.0001;
+#endif
 	double dx = delta * (right->x - left->x);
 	double dy = delta * (right->y - left->y);
 	double deltacurvature = curvature(rs->x, rs->y, rp->x + dx, rp->y + dy, re->x, re->y);
