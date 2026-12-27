@@ -9,7 +9,9 @@
 // looks at a point, ": fight on off" shoots at every enemy in sight in bursts
 // ("fight 0" ends it), ": run" runs about like the other player, ": film" leaves out the pauses for a recording,
 // ": effect name distance" shows an effect of models/fx, "grenade" or "rocket".
+// ": checkpoint", ": back", ": save", ": load": saved games in memory and on the memory card.
 #pragma once
+void walkAnew();                         // a saved game brings its own direction
 #include <cstdio>
 #include "moh_play.h"
 

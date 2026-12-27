@@ -30,3 +30,5 @@ static inline unsigned AnimHash(const char *path) {     // without case, / and \
     }
     return h;
 }
+void *MOH_AnimLend(int size);        // memory for a moment, a multiple of 32 bytes; null: not so much. Then:
+void MOH_AnimReturn();

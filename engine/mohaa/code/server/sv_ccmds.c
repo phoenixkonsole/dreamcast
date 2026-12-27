@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #if defined(MOHAA_PORT) && defined(DEDICATED)
 static struct { clientAnim_t anim; } hands; // the rest of the client is not there
 #define cls hands
+qboolean MOH_SaveLevel(qboolean loading);
 #endif
 
 /*
@@ -2263,6 +2264,8 @@ qboolean SV_ArchiveLevelFile(qboolean loading, qboolean autosave)
 	}
 
 	return qtrue;
+#elif defined(MOHAA_PORT)
+	return MOH_SaveLevel(loading); // mohaa/sys/moh_save.cpp
 #else
 	return qfalse;
 #endif

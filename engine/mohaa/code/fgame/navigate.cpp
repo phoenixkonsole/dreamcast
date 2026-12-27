@@ -3299,8 +3299,14 @@ void PathNode::ArchiveStatic(Archiver& arc)
     }
 }
 
+#ifdef MOHAA_PORT
+extern "C" void MOH_SaveObject(const char *classname);
+#endif
 void PathNode::ArchiveDynamic(Archiver& arc)
 {
+#ifdef MOHAA_PORT
+    MOH_SaveObject("PathNode");
+#endif
     SimpleEntity::SimpleArchive(arc);
 
     arc.ArchiveObjectPosition(this);
@@ -3310,6 +3316,24 @@ void PathNode::ArchiveDynamic(Archiver& arc)
 
     if (numChildren != virtualNumChildren) {
         for (int i = 0; i < virtualNumChildren; i++) {
+#ifdef MOHAA_PORT // the rest is in the file with the paths: only the order changes
+            byte  blockers = Child[i].numBlockers;
+            short other    = Child[i].node;
+            arc.ArchiveByte(&blockers);
+            arc.ArchiveShort(&other);
+            if (arc.Loading()) {
+                for (int k = i; k < virtualNumChildren; k++) {
+                    if (Child[k].node == other) {
+                        pathway_t way = Child[k];
+                        Child[k]      = Child[i];
+                        Child[i]      = way;
+                        break;
+                    }
+                }
+                Child[i].numBlockers = blockers;
+            }
+            continue;
+#endif
             arc.ArchiveByte(&Child[i].numBlockers);
             arc.ArchiveShort(&Child[i].node);
             arc.ArchiveShort(&Child[i].fallheight);

@@ -9,6 +9,9 @@ void soundVolume(float volume, float music);    // of everything and of the musi
 void soundMusic(const char *file);      // null: fades out
 void soundAround(const char *file, float volume);       // the surroundings, null: silence
 // The engine wants to know when a sound with "report" is over, also when it is not there.
+extern void (*soundTold)(const char *file, const SoundPlace &place, uint32_t ms);       // every start
+void soundReset();                      // silence, and nothing to report
+void soundArchive(bool loading);        // what is still to report, for a saved game
 void soundStart(const char *file, const SoundPlace &place, bool report);
 void soundStop(int entity, int channel);
 void soundLoop(const char *file, const SoundPlace &place);      // again after every step, or it ends

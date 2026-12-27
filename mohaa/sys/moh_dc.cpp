@@ -26,6 +26,8 @@
 #include "moh_disc.h"
 #include "moh_draw.h"
 #include "moh_party.h"
+#include "moh_save.h"
+#include "moh_card.h"
 #define matrix_t kos_matrix_t
 #include <kos.h>
 #undef matrix_t
@@ -54,15 +56,18 @@ uint32_t buttons(int player = 0) {
     return s ? s->buttons : 0;
 }
 
-void waitForStart(const char *text) {
+bool waitForStart(const char *text, bool orY = false) {      // true: it was Y
     bfont_draw_str(vram_s + 640 * 420 + 320 - int(strlen(text)) * 6, 640, true, text);
     printf("[moh] waiting for START\n");
     auto pause = [] { soundVolume(1, options.music * 0.1f); thd_sleep(20); };
     soundMusic("sound/music/mus_maintheme.mp3");
     while (buttons() & CONT_START) pause();
-    while (!(buttons() & CONT_START)) pause();
+    const uint32_t keys = CONT_START | (orY ? CONT_Y : 0);
+    while (!(buttons() & keys)) pause();
+    const bool y = !(buttons() & CONT_START);
     soundMusic(nullptr);
     for (int i = 0; i < 40; ++i) pause();       // until it is silent
+    return y;
 }
 
 unsigned menuButtons(int player = 0) {
@@ -92,10 +97,13 @@ float stick(int v) {
     return a <= 0 ? 0 : (v < 0 ? -a : a) / 116;
 }
 
+bool looksAnew;                          // a saved game brings its own direction
+
 PlayInput pad(int player, float seconds, bool stands) {
     static struct { float yaw, pitch, since; } all[kPlayers];       // since: of the d-pad to the right
     auto &[yaw, pitch, since] = all[player];
     const playerState_t *ps = SV_GameClientNum(player);
+    if (looksAnew) { yaw = pitch = 0; since = -1; looksAnew = false; }
     auto command = [player](const char *text) { playSay(player, text); };
     const Stick look = partyOn() ? sticks[player] : Stick{options.inverted, options.speed};
     PlayInput in = {0, 0, 0, yaw, pitch, BUTTON_RUN};
@@ -127,10 +135,15 @@ PlayInput pad(int player, float seconds, bool stands) {
 }
 
 // the test disc plays for itself
+bool checkpoint;                        // a script wants one
 unsigned menuKeys;                      // ": menu 1" presses START and so on
 bool waited;                            // for a picture of the place: no time for the game
 bool ownCommand(const char *text) {
     if (!strncmp(text, "menu ", 5)) menuKeys = atoi(text + 5);
+    else if (!strcmp(text, "checkpoint")) checkpoint = true;
+    else if (!strcmp(text, "back")) options.again = true;
+    else if (!strcmp(text, "save")) options.save = true;
+    else if (!strcmp(text, "load")) options.load = true;
     else if (!strncmp(text, "effect ", 7)) {                // "effect name distance", in front of the player
         const playerState_t *ps = SV_GameClientNum(0);
         char name[64];
@@ -289,6 +302,68 @@ void musicOrder(const char *text) {
     else if (!strcmp(Cmd_Argv(0), "tmstop")) soundMusic(nullptr);
 }
 
+// ------------------------------------------------------------- saved games
+
+
+const char *describe() {                // what lies on the card, 32 letters
+    const int s = (svs.time - svs.startTime) / 1000;
+    int done = 0, all = 0;
+    for (int i = 0; i < MAX_OBJECTIVES; ++i) {
+        const char *o = sv.configstrings[CS_OBJECTIVES + i];
+        const int flags = o ? atoi(Info_ValueForKey(o, "flags")) : 0;
+        all += flags != 0; done += (flags & OBJ_FLAG_COMPLETED) != 0;
+    }
+    return va("Mission 3-3, %d:%02d, %d/%d done", s / 60, s % 60, done, all);
+}
+
+bool goBack() {                         // to the game in memory
+    const uint64_t began = timer_ms_gettime64();
+    soundReset();
+    const bool good = saveLoad();
+    eventsReset();
+    hudReset();
+    playerState_t *ps = SV_GameClientNum(0);
+    for (int i = 0; i < 3; ++i) ps->delta_angles[i] = ANGLE2SHORT(ps->viewangles[i]);      // the pad begins at 0
+    looksAnew = true;
+    walkAnew();
+    viewTick();
+    printf("[moh] back in %d ms\n", int(timer_ms_gettime64() - began));
+    return good;
+}
+
+bool fromCard() {
+    int size = 0;
+    uint8_t *data = cardRead(size);
+    const bool good = data && savePut(data, size);
+    free(data);
+    if (!good) hudSay(data ? "This saved game is from another version" : "The memory card could not be read");
+    return good && goBack();
+}
+
+void saves() {                          // between two pictures
+    char text[80];
+    if (cardSaid(text, sizeof(text))) hudSay(text);
+    if (options.load) { options.load = false; fromCard(); return; }
+    if (options.again) { options.again = false; if (!goBack()) arch_reboot(); return; }
+    static int soon;                    // first a picture with the news, then it stands still for a moment
+    if ((!checkpoint && !options.save) || cardBusy()) { soon = 0; return; }       // what the card writes must not change
+    if (!soon) hudSay(options.save ? "Saving ... do not switch off" : "Checkpoint");
+    if (++soon < 4) return;
+    soon = 0;
+    const uint64_t began = timer_ms_gettime64();
+#ifdef MOH_SAMPLE
+    MOH_SampleReset();
+#endif
+    const bool good = saveGame();
+#ifdef MOH_SAMPLE
+    MOH_SamplePrint("saving");
+#endif
+    printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
+    if (!good) hudSay("The game cannot be saved now");
+    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); cardWrite(data, size, describe()); }
+    checkpoint = options.save = false;
+}
+
 void *game(void *) {
     static char line[512];
     MOH_Memory("start");
@@ -317,6 +392,7 @@ void *game(void *) {
     // the end of the mission would load the next map or an old game
     for (const char *name : {"gamemap", "map", "spmap", "devmap"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(true); }); }
     for (const char *name : {"restart", "loadlastgame", "loadgame"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { hudOver(false); }); }
+    if (!party) { Cmd_RemoveCommand("savegame"); Cmd_AddCommand("savegame", [] { checkpoint = true; }); saveMore = soundArchive; }
     loaded(50);
     if (const char *bad = map.open(inFolder("map.dat"))) stop(bad);
     MOH_Memory("meshes ready");
@@ -328,6 +404,7 @@ void *game(void *) {
     if (!effectsInit(map)) stop("no memory for the effects");
     soundInit(inFolder("sounds.dat"));
     MOH_Memory("sounds ready");
+    if (!party) eventsInit();
     for (int n = 0; n < setup.players; ++n) if (!playJoin()) stop("the player cannot join");
     printf("[moh] %d players\n", playCount);
     loaded(100);
@@ -341,7 +418,14 @@ void *game(void *) {
     printf("[moh] loaded in %lu ms, %d entities\n", (unsigned long)(timer_ms_gettime64() - begin), ge->num_entities);
     MOH_SamplePrint("loading");
 
-    if (!tour) waitForStart("Press START");
+    bool resumed = false;
+    if (!party) {
+        saveGame();                     // the start is the first checkpoint
+        cardLook();
+        while (cardBusy()) thd_sleep(10);
+    }
+    if (!tour) resumed = waitForStart(!party && *cardLabel() ? "START: new mission    Y: saved game" : "Press START", !party && *cardLabel());
+    if (resumed) fromCard();
     vblank_handler_add(screenBegins, nullptr);
     thd_sleep(40);
     pictureBegan = timer_us_gettime64();
@@ -357,6 +441,7 @@ void *game(void *) {
         else stopped = hudMenu(menuButtons() | menuKeys);
         menuKeys = 0;
         if (options.restart) arch_reboot();
+        if (!party) saves();
         soundVolume(options.volume * 0.1f, options.music * 0.1f);
         left += stopped ? 0 : passed;
         int ms = left / 1000, tick = svs.time;

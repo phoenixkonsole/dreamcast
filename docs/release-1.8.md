@@ -86,7 +86,10 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
+- **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to 150 blocks). At the start of the game, Y goes on from there
+- **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
+- **Subtitles** in English when somebody speaks nearby, with a switch in the menu
+- About 0.4 MB of memory is left during the game. The picture stops for about 1.7 seconds while the game saves
 
 ### Return to Castle Wolfenstein
 
@@ -247,7 +250,10 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
+- **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis 150 Blöcke). Beim Start des Spiels geht es mit Y dort weiter
+- **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
+- **Untertitel** auf Englisch, wenn jemand in der Nähe spricht, im Menü abschaltbar
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Beim Speichern steht das Bild etwa 1,7 Sekunden
 
 ### Return to Castle Wolfenstein
 

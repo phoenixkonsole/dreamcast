@@ -63,10 +63,12 @@ void turnTo(Vec eye, Vec at, float &yaw, float &pitch, float seconds, float quic
 }
 
 bool walkFilm;
+static float yaw, pitch;
+void walkAnew() { yaw = pitch = 0; }
 
 PlayInput walkInput(float seconds) {
     static int step;
-    static float past, yaw, pitch, shooting, still;
+    static float past, shooting, still;
     if (step == stepCount) return {0, 0, 0, yaw, pitch, 0};
     const Step &s = steps[step];
     if (past == 0 && s.command[0]) {

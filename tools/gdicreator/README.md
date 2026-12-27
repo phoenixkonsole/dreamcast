@@ -171,7 +171,8 @@ checks its SHA-256, shows the terms in it and goes on after you have accepted th
 is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
 version lacks them, so the creator downloads it once more.
 
-You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
+You play the mission of the demo. Save and load in the pause menu, on a memory card with about 150 free blocks;
+after a defeat it goes on at the last checkpoint. Subtitles can be switched off. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
 [mohaa/README.md](../../mohaa/README.md) (German).
 
@@ -582,7 +583,8 @@ prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du
 wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute. Stimmen und Musik sind neu: Einer Demo, die eine
 ältere Version geladen hat, fehlen sie, deshalb lädt der Creator sie einmal neu.
 
-Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
+Gespielt wird die Mission der Demo. Speichern und Laden geht im Pausenmenü, auf einer Memory Card mit etwa 150
+freien Blöcken; nach einer Niederlage geht es am letzten Checkpoint weiter. Untertitel sind abschaltbar. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
 nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:
 [mohaa/README.md](../../mohaa/README.md).
 

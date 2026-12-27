@@ -31,7 +31,8 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Schüsse, Einschläge, Schritte | ✅, als ADPCM im Speicher des Soundchips |
 | Stimmen, Musik, Umgebungsgeräusche | ✅, laufen beim Spielen von der Disc, höchstens 4 Stimmen zugleich |
 | Statistik am Ende der Mission | ✅ |
-| Speichern, Untertitel | fehlt |
+| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 150 Blöcke, nur allein |
+| Untertitel | ✅, abschaltbar |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
 ## Bauen
@@ -69,7 +70,28 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, speichern, laden, Neustart |
+| Y vor dem Start | Weiter mit dem Spielstand der Memory Card |
+
+## Speichern
+
+Gespeichert wird überall, solange der Spieler lebt. Die Checkpoints setzt das
+Skript der Mission; sie liegen nur im Speicher, auf die Karte kommt ein Stand nur
+über das Menü. Nach einer Niederlage führt START zum letzten davon zurück.
+
+Der Stand ist der des Originals (`Archiver`), 1,2 MB in 280.000 Feldern. Fast alle
+sind wie beim letzten Objekt derselben Art: `sys/moh_pack.h` vergleicht damit und
+packt sie auf 60 bis 74 KB. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
+dazu etwa 10 s für die Karte, während das Spiel weiterläuft. Geladen wird ohne
+Neustart, die Disc liest nur die Wege der Gegner. Deshalb liegen diese ungepackt
+in `pak0.pk3` (`tools/mohdata/paths.py`): Entpackt und gepackt zugleich passen sie
+nicht in den Speicher. Reicht er zum Packen nicht, geben die Bewegungen der Figuren
+für einen Moment ihren Platz her.
+
+Ein Stand gilt nur für dieselben Daten: Nach einer neuen Umwandlung mit anderen
+Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern und
+laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
+`walk.txt` auf der Dreamcast.
 
 ## Spearhead: mehrere Spieler an einer Konsole
 

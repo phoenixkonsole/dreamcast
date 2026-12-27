@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_creator import read_iso  # noqa: E402  (also sets the path)
 
 from creator import build, demo, games, image, mohaa  # noqa: E402
-from mohdata import installer, make, pack, pk3, sounds, streams  # noqa: E402
+from mohdata import installer, make, pack, paths, pk3, sounds, streams  # noqa: E402
 from mohdata.figures import name_hash  # noqa: E402
 
 TERMS = b"Read me\r\nLegal Information\r\nNo \x93copies\x94.\r\n"
@@ -178,3 +178,19 @@ def test_demo(tmp_path, monkeypatch):
 def test_scripts_without_comments():
     text = b'a "x // y" // z\r\n  // gone "\r\n//*** gone\r\n/* gone\r\nq */ b\r\nc /* d\r\ne\r\n*/\r\nf \x85 g\r\n'
     assert pack.without_comments(text) == b'a "x // y" // z\nb\nc\nf \x85 g\n'
+
+
+def test_ways_of_the_enemies():
+    end = b'\x11\0\0'
+    # four letters, then back 4 for 10 more, two letters after it; then back 6 for 3 with one letter
+    packed = bytes([17 + 4]) + b'abcd' + bytes([32 + 8, (3 << 2) | 2, 0]) + b'XY' + bytes([(2 << 5) | (5 << 2) | 1, 0]) + b'!' + end
+    text = b'abcd' + b'abcdabcdab' + b'XY' + b'bcd'[:0]
+    text += text[-6:-3] + b'!'
+    data = b'CSVG' + struct.pack('<I', len(text)) + packed
+    assert paths.unpacked(data) == text
+    assert paths.unpacked(b'plain') == b'plain'
+    with pytest.raises(ValueError):
+        paths.unpacked(b'CSVG' + struct.pack('<I', 5) + packed)
+    # a run longer than one byte can say
+    long = bytes(range(256)) * 2
+    assert paths.lzo(b'\0' + b'\0' + bytes([512 - 3 - 15 - 255]) + long + end) == long
