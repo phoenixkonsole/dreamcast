@@ -221,10 +221,10 @@ GERMAN = {
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
-    "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+    "opponents, against the clock, with two on one screen or with up to four consoles over the network. Other cars and tracks for Racer come along from your folder. "
     "For non-commercial use only.":
         "Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik: ein Renault Alpine A110 auf der Strecke Carlswood. Fahr gegen "
-        "drei Gegner, gegen die Uhr oder zu zweit an einem Bildschirm. Andere Autos und Strecken für Racer 0.5 kommen aus deinem "
+        "drei Gegner, gegen die Uhr, zu zweit an einem Bildschirm oder mit bis zu vier Konsolen übers Netzwerk. Andere Autos und Strecken für Racer kommen aus deinem "
         "Ordner mit. Nur für nicht kommerzielle Zwecke.",
     "Folder of Racer 0.5 (racer.ini)": "Ordner von Racer 0.5 (racer.ini)",
     "There is no Racer 0.5 in this folder: racer.ini and data/tracks are missing.":

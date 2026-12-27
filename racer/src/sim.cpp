@@ -322,6 +322,44 @@ const SimCar *sim_car(int n){ return &slot[n].out; }
 SimCar *sim_edit(int n){ return &slot[n].out; }
 void sim_refresh(void){ for(int i=0;i<cars;i++)fill(slot+i); }
 
+void sim_motion(int n,float *p,float *q,float *v,float *w)
+{
+  dBodyID b=slot[n].car->GetBody()->GetODEBody();
+  int i;
+  for(i=0;i<3;i++){ p[i]=dBodyGetPosition(b)[i]; v[i]=dBodyGetLinearVel(b)[i]; w[i]=dBodyGetAngularVel(b)[i]; }
+  for(i=0;i<4;i++)q[i]=dBodyGetQuaternion(b)[i];
+}
+void sim_follow(int n,const float *p,const float *q,const float *v,const float *w,float age,int ms)
+{ // softly to where the car should be by now
+  dBodyID b=slot[n].car->GetBody()->GetODEBody();
+  const dReal *at=dBodyGetPosition(b),*is=dBodyGetQuaternion(b);
+  float to[3],go[3],t[4],k=1-expf(-ms/110.0f),far=0,dot=0,len=0,a=w[1]*age,s=sinf(a*.5f),c=cosf(a*.5f);
+  int i;
+  // along the bend it drives
+  to[0]=p[0]+(v[0]*c+v[2]*s)*age; to[1]=p[1]+v[1]*age; to[2]=p[2]+(v[2]*c-v[0]*s)*age;
+  s=sinf(a); c=cosf(a);
+  go[0]=v[0]*c+v[2]*s; go[1]=v[1]; go[2]=v[2]*c-v[0]*s;
+  a=age*.5f;
+  t[0]=q[0]-a*(w[0]*q[1]+w[1]*q[2]+w[2]*q[3]);
+  t[1]=q[1]+a*(w[0]*q[0]+w[1]*q[3]-w[2]*q[2]);
+  t[2]=q[2]+a*(w[1]*q[0]+w[2]*q[1]-w[0]*q[3]);
+  t[3]=q[3]+a*(w[2]*q[0]+w[0]*q[2]-w[1]*q[1]);
+  for(i=0;i<4;i++)len+=t[i]*t[i];
+  if(!(len>.25f&&len<4))return;
+  len=1/sqrtf(len);
+  for(i=0;i<4;i++){ t[i]*=len; dot+=t[i]*is[i]; }
+  for(i=0;i<3;i++)far+=(to[i]-at[i])*(to[i]-at[i]);
+  if(far>25||fabsf(dot)<.9f)k=1;
+  dBodySetPosition(b,at[0]+(to[0]-at[0])*k,at[1]+(to[1]-at[1])*k,at[2]+(to[2]-at[2])*k);
+  dQuaternion r;
+  for(len=0,i=0;i<4;i++){ r[i]=is[i]*(1-k)+(dot<0?-t[i]:t[i])*k; len+=r[i]*r[i]; }
+  for(len=1/sqrtf(len),i=0;i<4;i++)r[i]*=len;
+  dBodySetQuaternion(b,r);
+  dBodySetLinearVel(b,go[0],go[1],go[2]);
+  dBodySetAngularVel(b,w[0],w[1],w[2]);
+  slot[n].car->GetBody()->PostIntegrate();
+}
+
 int sim_part(int n,const char *what)
 {
   char key[64],file[128];

@@ -91,7 +91,7 @@ ENTRIES = (
           0, "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …", bare=True),
     Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
           "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
-          "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "
+          "opponents, against the clock, with two on one screen or with up to four consoles over the network. Other cars and tracks for Racer come along from your folder. "
           "For non-commercial use only.",
           8, "Folder of Racer 0.5 (racer.ini)"),
     Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 14 tracks, for up to four players",
