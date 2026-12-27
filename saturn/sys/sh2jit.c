@@ -40,10 +40,7 @@ struct { u8 *host, *marks; } jit_pages[4096] __attribute__((aligned(32)));
 #define BLOCKS 12000
 #define NODES 40000
 #define LOOK 8192
-#ifndef VAR
-#define VAR 0
-#endif
-#define MOST (VAR == 3 ? 60 : 96)                     /* instructions in a block */
+#define MOST 96                                   /* instructions in a block */
 #define PARTS 5                     /* pieces of the program in a block */
 typedef struct Exit { void *literal; u32 target; struct Exit *next; } Exit;
 typedef struct {
@@ -951,8 +948,8 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			if (parts >= PARTS - 1) break;
 			if (op == 0x000B && back) { goes_on[i] = 1; NEXT(back); back = 0; continue; }
 			if (back) break;
-			if (VAR != 1 && (to = callee(op, here)) && parts < PARTS - 2 && (size = small(to)) && nops + size < most - 8 && !(f[1].wr >> PR & 1)) { goes_on[i] = 1; back = here + 4; NEXT(to); continue; }
-			if (VAR != 2 && op >> 12 == 10 && (to = here + 4 + ((s16)(op << 4) >> 3)) > here && nops < most / 2 && host_page(to)) { goes_on[i] = 1; NEXT(to); continue; }
+			if ((to = callee(op, here)) && parts < PARTS - 2 && (size = small(to)) && nops + size < most - 8 && !(f[1].wr >> PR & 1)) { goes_on[i] = 1; back = here + 4; NEXT(to); continue; }
+			if (op >> 12 == 10 && (to = here + 4 + ((s16)(op << 4) >> 3)) > here && nops < most / 2 && host_page(to)) { goes_on[i] = 1; NEXT(to); continue; }
 			break;
 		}
 	}
