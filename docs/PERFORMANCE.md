@@ -1400,3 +1400,34 @@ Spieler selbst, je knapp 2 ms pro Schritt, auch im Stehen:
   10 Pixel Radius und Stücke der Karte unter 4,5 entfallen. Lampen, Bildschirme und
   Figuren bleiben. Rund 2,5 ms. Mit 12 Pixeln fehlten sichtbar Fässer, und größere
   Schwellen für die Karte rissen Löcher in ferne Decken.
+
+### Kämpfe zu zweit
+
+Zwei Räume mit nachrückenden Gegnern, automatische Spieler, je Stand vier Kämpfe mit
+verschiedenem Beginn (Flycast, nicht auf echter Hardware gemessen):
+
+| Mittel im Kampf | Vorher | Nachher |
+|---|---|---|
+| `demo_mc_underground`, voll | 8,6 Bilder/s | 11,8 Bilder/s |
+| `demo_mars_city2`, mittel | 20,9 Bilder/s | 21,7 Bilder/s |
+
+Einzelne Kämpfe weichen um ein Drittel davon ab, weil jeder anders verläuft. Der zweite
+Raum ist damit praktisch gleich geblieben.
+
+- **Längere Schritte bei Rückstand:** Ab 3 Takten Rückstand (20 Bilder/s und weniger)
+  rechnet die Spiellogik Schritte von 50 statt 33 ms. Zu sehen ist ohnehin nur der letzte
+  Schritt vor dem Bild. Allein bleibt es bei 16 ms.
+- **Kollision:** `TranslateTrmThroughPolygon` sucht den Zustand von Kanten und Ecken einmal
+  pro Polygon statt bei jedem Zugriff und hört auf, sobald alle Ecken außen an einer Kante
+  vorbeigehen. Rund 20 % schneller, auf dem PC gemessen. `DC_TRACETEST` liefert dieselben Prüfsummen wie zuvor.
+  Das hilft auch allein.
+- **Trümmer:** zu zweit höchstens 4 Hülsen und Splitter (sonst 8) und 6 Fleischstücke.
+- **Bildschirme:** zu zweit mindestens drei Bilder lang gültig. Ihre Wartezeit zählt in
+  Spielzeit, bei langsamen Bildern war sonst in jedem einer fällig.
+
+Verworfen: Figuren zu zweit noch gröber (`r_dcCoarse 3`). Das spart 1,6 ms, und Gesichter
+werden sichtbar kantig.
+
+Falle beim Messen: KOS schreibt für jede vergebliche Suche im Videospeicher eine Zeile auf
+die serielle Leitung, je 6 ms. Auf Test-Discs gab das Bilder von über 400 ms. `AllocVideo`
+schaltet das ab; fertige Discs haben keine serielle Ausgabe.

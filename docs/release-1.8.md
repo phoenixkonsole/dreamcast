@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: eight new games, split screen for Doom 3, and sound, music and speed in six others.
+Everything new since v1.7: eight new games, split screen for Doom 3, and sound, music and speed in eight others.
 
 ## English
 
@@ -62,7 +62,8 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 - Whoever dies comes back next to the partner with the right trigger and keeps everything. When both are dead, the game is over
 - When one of you reaches the next part of a map, the other comes along. "Go to partner" in the pause menu takes you to your partner
 - Saved games hold both players, and both keep health and weapons on the way to the next map. The PDA takes the whole screen, and the game waits meanwhile
-- About 30 pictures per second in Flycast with two zombies close by, but only 9 to 10 in the hangar at the end of the intro (alone 15)
+- About 30 pictures per second in Flycast with two zombies close by, but only 9 to 10 in the hangar at the end of the intro (alone 15). Large fights got a little faster, but still jerk: about 12 in the fullest test room
+- **The full version no longer stops with "two sound names have the same hash".** Some sounds have a dot in their name, and two of them were mixed up. A few sounds that were missing are there now
 - Tested on the three maps of the demo, not with the full version. In thick smoke the upper half of the screen turns greenish in Flycast
 
 ### Medal of Honor: Allied Assault
@@ -106,13 +107,25 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 ### SPALTZEIT
 
-- **Two new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, and the landing on Omaha Beach in 1944. The game now has a prologue and six chapters
+- **Three new chapters:** muskets and cannons on a battlefield of the American Revolution in 1777, with up to 420 soldiers, the landing on Omaha Beach in 1944, and the last day of the dinosaurs with strangers from the sky. The game now has a prologue and seven chapters
 - In English and German; the language is that of the console at first and can be changed on the title screen
 - Saves by itself on the memory card at the start of every section (2 blocks)
 - 18 pieces of music of its own, new sounds and evened-out volumes
 - Keyboard and mouse
 - About 30 pictures per second in Flycast. The way from chapter 3 to 4 no longer fails, and the siege of chapter 4 no longer jerks
 - **Contains drastic violence**, above all in the prologue and on Omaha Beach. Nobody has checked the sound by ear yet
+
+### Dullsville Drift
+
+- A map with 28 races, with medals and records on the memory card. New kinds: drift, drag race with six gears, takedown, and stunt races with ramps and loops
+- **Split screen for two to four players** in all kinds of races, free places are filled by rivals
+- Day and night with neon light, tankers and a fire engine, engines and sirens of everybody from the left or right
+- Strange events in free ride: flying saucers, a giant newt, a sloth on a skyscraper and zombies
+- Saved games of older versions are taken over, but not their best times
+
+### QRX OS One
+
+- MIDI music on the sound chip, for Windows programs and in the terminal. Pictures of some Windows programs are no longer upside down
 
 ### Please note
 
@@ -124,7 +137,7 @@ Everything new since v1.7: eight new games, split screen for Doom 3, and sound, 
 
 ## Deutsch
 
-Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in sechs anderen.
+Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in acht anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -184,7 +197,8 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Wer stirbt, kommt mit dem rechten Trigger neben dem Partner zurück und behält alles. Sind beide tot, ist das Spiel vorbei
 - Erreicht einer den nächsten Teil einer Karte, kommt der andere mit. „Go to partner“ im Pausenmenü bringt dich zum Partner
 - Spielstände enthalten beide Spieler, und beide nehmen Gesundheit und Waffen auf die nächste Karte mit. Der PDA nutzt den ganzen Bildschirm, das Spiel wartet solange
-- In Flycast etwa 30 Bilder pro Sekunde mit zwei Zombies direkt davor, aber nur 9 bis 10 im Hangar am Ende des Intros (allein 15)
+- In Flycast etwa 30 Bilder pro Sekunde mit zwei Zombies direkt davor, aber nur 9 bis 10 im Hangar am Ende des Intros (allein 15). Große Kämpfe sind etwas schneller, ruckeln aber noch: rund 12 im vollsten Testraum
+- **Die Vollversion bricht nicht mehr mit „two sound names have the same hash“ ab.** Manche Klänge haben einen Punkt im Namen, zwei davon wurden verwechselt. Einzelne bisher fehlende Klänge sind jetzt da
 - Getestet auf den drei Karten der Demo, nicht mit der Vollversion. In dichtem Rauch wird die obere Bildhälfte in Flycast grünlich
 
 ### Medal of Honor: Allied Assault
@@ -228,13 +242,25 @@ Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 
 ### SPALTZEIT
 
-- **Zwei neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, und die Landung am Omaha Beach 1944. Das Spiel hat jetzt ein Vorspiel und sechs Kapitel
+- **Drei neue Kapitel:** Musketen und Kanonen auf einem Schlachtfeld der Amerikanischen Revolution 1777, mit bis zu 420 Soldaten, die Landung am Omaha Beach 1944 und der letzte Tag der Dinosaurier mit Fremden vom Himmel. Das Spiel hat jetzt ein Vorspiel und sieben Kapitel
 - Auf Deutsch und Englisch; zuerst gilt die Sprache der Konsole, umstellen lässt sie sich auf dem Titelbild
 - Speichert von selbst auf der Memory Card, sobald ein Abschnitt beginnt (2 Blöcke)
 - 18 eigene Musikstücke, neue Geräusche und angeglichene Lautstärken
 - Tastatur und Maus
 - In Flycast etwa 30 Bilder pro Sekunde. Der Wechsel von Kapitel 3 zu 4 scheitert nicht mehr, und die Belagerung in Kapitel 4 ruckelt nicht mehr
 - **Enthält drastische Gewalt**, vor allem im Vorspiel und am Omaha Beach. Den Ton hat noch niemand angehört
+
+### Dullsville Drift
+
+- Eine Karte mit 28 Rennen, mit Medaillen und Rekorden auf der Memory Card. Neue Arten: Drift, Drag Race mit sechs Gängen, Takedown und Stuntrennen mit Rampen und Loopings
+- **Geteilter Bildschirm für zwei bis vier Spieler** in allen Rennarten, freie Plätze füllen Rivalen
+- Tag und Nacht mit Neonlicht, Tanklaster und Feuerwehr, Motoren und Sirenen aller Wagen von links oder rechts
+- Seltsame Ereignisse in der freien Fahrt: fliegende Untertassen, ein Riesenmolch, ein Faultier am Hochhaus und Zombies
+- Spielstände älterer Versionen werden übernommen, ihre Bestzeiten nicht
+
+### QRX OS One
+
+- MIDI-Musik über den Soundchip, für Windows-Programme und im Terminal. Bilder mancher Windows-Programme stehen nicht mehr auf dem Kopf
 
 ### Bitte beachten
 

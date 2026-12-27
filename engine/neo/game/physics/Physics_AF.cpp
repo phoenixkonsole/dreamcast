@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/math/Quat.h"
 #include "idlib/Timer.h"
 
+#include "Actor.h"
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
 #include "Player.h"
@@ -65,7 +66,7 @@ static int DC_LateStep( int entity, int elapsed, unsigned char &pending ) {
 	if ( waiting == entity ) {
 		waiting = -1;
 	}
-	elapsed += pending;
+	elapsed = Min( elapsed + pending, 67 );
 	pending = 0;
 	return elapsed;
 }
@@ -5988,6 +5989,22 @@ bool idPhysics_AF::TestIfAtRest( float timeStep ) {
 	if ( maxMoveTime > 0.0f && current.activateTime > maxMoveTime ) {
 		return true;
 	}
+
+#ifdef ID_DREAMCAST_PORT
+	// Two players: a dead body takes as much time as three living monsters. It
+	// need not twitch until it is quite still, only have stopped falling.
+	if ( gameLocal.Coop() && self->IsType( idActor::Type ) && self->health <= 0 && current.activateTime > 0.8f && contacts.Num() ) {
+		const float slow = current.activateTime > 2.0f ? 60.0f : 25.0f;
+		for ( i = 0; i < bodies.Num(); i++ ) {
+			if ( bodies[i]->current->spatialVelocity.SubVec3(0).LengthSqr() > Square( slow ) ) {
+				break;
+			}
+		}
+		if ( i == bodies.Num() ) {
+			return true;
+		}
+	}
+#endif
 
 	// test if all bodies hardly moved over a period of time
 	if ( current.noMoveTime == 0.0f ) {

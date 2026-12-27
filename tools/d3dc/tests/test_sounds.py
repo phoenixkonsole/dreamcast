@@ -50,3 +50,26 @@ def test_bank(tmp_path):
     assert 8400 < max(pcm[2000:9000]) < 9600 and -9600 < min(pcm[2000:9000]) < -8400
     ups = sum(a < 0 <= b for a, b in zip(pcm[1000:10000], pcm[1001:10001]))
     assert abs(ups - 9000 * .0627 * 2 / 6.2832) < 3
+
+
+def test_names_with_a_dot(tmp_path):
+    """the full version has reload.ogg and reload.st.ogg; the game cuts off .ogg only"""
+    wave = sounds.test_wave()
+    path = str(tmp_path / "a.bnk")
+    st = sounds.write_bank(Files({"sound/reload.ogg": wave, "sound/reload.st.ogg": wave, "sound/reload.wav": wave}), path)
+    assert st["sounds"] == 2
+    bank = open(path, "rb").read()
+    found = {struct.unpack_from("<I", bank, 8 + 16 * i)[0] for i in range(2)}
+
+    def engine(name):       # NameHash in snd_dc.cpp
+        h = 0x811C9DC5
+        for c in name[:name.rindex(".")].lower().encode():
+            h = (h ^ c) * 0x01000193 & 0xFFFFFFFF
+        return h
+    assert found == {engine("sound/reload.ogg"), engine("sound/reload.st.ogg")}
+
+
+def test_same_hash_goes_on(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sounds, "key_hash", lambda k: 7)
+    st = sounds.write_bank(Files({"a.wav": sounds.test_wave(), "b.wav": sounds.test_wave()}), str(tmp_path / "a.bnk"))
+    assert st["sounds"] == 1 and "b.wav is left out" in capsys.readouterr().out
