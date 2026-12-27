@@ -32,7 +32,7 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Schüsse, Einschläge, Schritte | ✅, als ADPCM im Speicher des Soundchips |
 | Stimmen, Musik, Umgebungsgeräusche | ✅, laufen beim Spielen von der Disc, höchstens 4 Stimmen zugleich |
 | Statistik am Ende der Mission | ✅ |
-| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 150 Blöcke, nur allein |
+| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 220 Blöcke (siehe „Speichern“), nur allein |
 | Untertitel | ✅, abschaltbar |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
@@ -82,7 +82,9 @@ Skript der Mission; sie liegen nur im Speicher, auf die Karte kommt ein Stand nu
 
 Der Stand ist der des Originals (`Archiver`), 1,2 MB in 280.000 Feldern. Fast alle
 sind wie beim letzten Objekt derselben Art: `sys/moh_pack.h` vergleicht damit und
-packt sie auf 60 bis 74 KB. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
+packt sie auf 58 bis 74 KB, nach dem Dorf auf 95 bis 110 KB. Eine leere Memory Card
+fasst 200 Blöcke (100 KB): Ab der Kirche kann ein Stand zu groß für sie sein, dann sagt das
+Spiel, wie viele Blöcke fehlen. Die Checkpoints im Speicher haben diese Grenze nicht. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
 dazu etwa 10 s für die Karte, während das Spiel weiterläuft. Geladen wird ohne
 Neustart, die Disc liest nur die Wege der Gegner. Deshalb liegen diese ungepackt
 in `pak0.pk3` (`tools/mohdata/paths.py`): Entpackt und gepackt zugleich passen sie

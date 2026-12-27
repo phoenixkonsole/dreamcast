@@ -171,7 +171,7 @@ checks its SHA-256, shows the terms in it and goes on after you have accepted th
 is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
 version lacks them, so the creator downloads it once more.
 
-You play the mission of the demo. Save and load in the pause menu, on a memory card with about 150 free blocks;
+You play the mission of the demo. Save and load in the pause menu, on a memory card with about 150 free blocks (near the end of the mission a save can be too large for the card);
 after a defeat it goes on at the last checkpoint. Subtitles can be switched off. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
 [mohaa/README.md](../../mohaa/README.md) (German).

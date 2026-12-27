@@ -362,7 +362,7 @@ void saves() {                          // between two pictures
 #endif
     printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
     if (!good) hudSay("The game cannot be saved now");
-    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); cardWrite(data, size, describe()); }
+    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
 }
 
