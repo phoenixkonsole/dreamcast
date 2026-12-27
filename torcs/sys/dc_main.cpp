@@ -26,6 +26,14 @@ static int cycle(int v, int by, int n) { return (v + by + n) % n; }
 
 /* ---------------------------------------------------------- what is kept */
 #define NTRACKMAX 40
+/* a championship: who takes part, and how far it is. Drivers have numbers: the robots 0 .. rivals - 1, then the players */
+typedef struct {
+    uint8_t races, at, stage, quali;                       /* races 0: there is none; stage 1: the grid is known, the race follows */
+    uint8_t laps, skill, humans, rivals;
+    struct { uint8_t port, car, paint; } who[TC_MAXHUMAN];
+    uint8_t robot[TC_MAXCARS], grid[TC_MAXCARS], wins[TC_MAXCARS];
+    uint16_t points[TC_MAXCARS];
+} Season;
 typedef struct {
     char magic[4];
     uint8_t lang, music, effects, mph;
@@ -33,6 +41,7 @@ typedef struct {
     struct { uint8_t car, paint, manual, noaids, view; } who[TC_MAXHUMAN];
     uint8_t pad[3];
     float best[NTRACKMAX];
+    Season season;                                         /* not in the files of the first version */
 } Save;
 static Save opt;
 static int dirty;
@@ -51,6 +60,18 @@ static void fail(const char *why) {
     for (;;) thd_sleep(1000);
 }
 
+/* the championship of the original (raceman/champ.xml), without two tracks whose licence is not free */
+static uint8_t season_list[16];
+static int season_tracks(void) {
+    static const char *const l[] = { "wheel-1", "e-track-3", "g-track-1", "e-track-6", "g-track-3", "street-1", "wheel-2", "ruudskogen", "aalborg", "alpine-1", "dirt-3", "michigan", "forza", "alpine-2", "e-track-2" };
+    static int n;
+    if (n) return n;
+    for (unsigned i = 0; i < sizeof l / sizeof *l; i++) for (uint32_t t = 0; t < base.ntrack; t++) if (!strcmp(tracks[t].id, l[i])) season_list[n++] = t;
+    if (n < 5) for (n = 0; n < 15 && n < (int)base.ntrack; n++) season_list[n] = n;           /* another game with other tracks: all in turn */
+    return n;
+}
+static int season_place(int k) { season_tracks(); return season_list[k & 15]; }
+
 /* ----------------------------------------------------------- memory card */
 #define SAVEFILE "TORCS.S"
 static volatile int saving;
@@ -60,8 +81,8 @@ static void vmu_load(void) {
     int n = 0;
     vmu_pkg_t p;
     if (!vmu || vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) return;
-    if (vmu_pkg_parse((uint8_t *)b, n, &p) == 0 && p.data_len >= (int)sizeof opt && !memcmp(p.data, "TCS1", 4)) {
-        memcpy(&opt, p.data, sizeof opt);
+    if (vmu_pkg_parse((uint8_t *)b, n, &p) == 0 && p.data_len >= (int)offsetof(Save, season) && !memcmp(p.data, "TCS1", 4)) {
+        memcpy(&opt, p.data, p.data_len < (int)sizeof opt ? p.data_len : (int)sizeof opt);
         opt.lang &= 1; opt.mph &= 1; opt.track %= base.ntrack; opt.skill &= 3;
         if (opt.music > 10) opt.music = 10;
         if (opt.effects > 10) opt.effects = 10;
@@ -69,7 +90,15 @@ static void vmu_load(void) {
         if (opt.humans < 1 || opt.humans > TC_MAXHUMAN) opt.humans = 1;
         if (opt.rivals > TC_MAXCARS - 1) opt.rivals = 4;
         for (int i = 0; i < TC_MAXHUMAN; i++) { opt.who[i].car %= base.ncar; opt.who[i].paint %= cars[opt.who[i].car].npaint; opt.who[i].view %= NVIEW; }
-        printf("TC saved settings loaded\n");
+        Season *q = &opt.season;
+        int bad = q->at >= q->races || q->races > season_tracks() || q->laps < 1 || q->humans < 1 || q->humans > TC_MAXHUMAN || q->humans + q->rivals > TC_MAXCARS;
+        for (int i = 0, seen = 0; !bad && i < q->humans + q->rivals; i++) {
+            if (q->stage) { bad |= q->grid[i] >= q->humans + q->rivals || seen >> q->grid[i] & 1; seen |= 1 << (q->grid[i] & 15); }
+            if (i < q->rivals) bad |= q->robot[i] >= base.nrobot;
+            if (i < q->humans) bad |= q->who[i].port >= TC_MAXHUMAN || q->who[i].car >= base.ncar || q->who[i].paint >= cars[q->who[i].car].npaint;
+        }
+        if (bad) memset(q, 0, sizeof *q);
+        printf("TC saved settings loaded, championship %d of %d\n", q->at, q->races);
     }
     free(b);
 }
@@ -158,8 +187,8 @@ static void read_pads(void) {
 #endif
 
 /* ---------------------------------------------------------------- states */
-enum { S_TITLE, S_MAIN, S_CARS, S_TRACK, S_OPTIONS, S_ABOUT, S_RACE, S_PAUSE, S_RESULT };
-static int state, row, practice, demo;
+enum { S_TITLE, S_MAIN, S_CARS, S_TRACK, S_OPTIONS, S_ABOUT, S_SETUP, S_SEASON, S_RACE, S_PAUSE, S_RESULT };
+static int state, row, practice, demo, champ;                /* champ: menus and races of the championship */
 static float idle;
 static Pic title, menupic;
 static View views[MAXVIEW];
@@ -201,19 +230,15 @@ static void memory(const char *where) {
 static uint32_t dice = 77;
 static int roll(int n) { dice = dice * 1103515245 + 12345; return (dice >> 16) % n; }
 /* others with cars of the same kind; when there are too few also other kinds */
-static int choose_rivals(int want, const char *kind, uint32_t *paints, int *slot_car, int *slot_paint) {
+static int choose_rivals(int want, const char *kind, float length, uint8_t *pick) {
     int order[64], n = base.nrobot < 64 ? base.nrobot : 64, k = 0;
     for (int i = 0; i < n; i++) order[i] = i;
     for (int i = n - 1; i > 0; i--) { int j = roll(i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n && k < want; i++) {
         const RobotRec *r = &robots[order[i]];
         /* these two keep up to 200 bytes for each metre: too much for the 22 km of spring */
-        if (here->length > 10000 && (!strcmp(r->module, "berniw") || !strcmp(r->module, "inferno"))) continue;
-        if (!strcmp(cars[r->car].category, kind) != !pass) continue;
-        strcpy(tc_setup.rival[k].module, r->module);
-        tc_setup.rival[k].index = r->index;
-        paints[r->car] |= 1 << r->paint;
-        slot_car[k] = r->car; slot_paint[k++] = r->paint;
+        if (length > 10000 && (!strcmp(r->module, "berniw") || !strcmp(r->module, "inferno"))) continue;
+        if (!strcmp(cars[r->car].category, kind) == !pass) pick[k++] = order[i];
     }
     return k;
 }
@@ -234,13 +259,19 @@ static void race_end(void) {
 static int race_begin(void) {
     uint32_t paints[NCARFILE];
     int slot_car[TC_MAXCARS], slot_paint[TC_MAXCARS], n = 0;
+    uint8_t pick[TC_MAXCARS];
     char b[24];
-    const int humans = demo ? 0 : opt.humans;
+    const Season *q = &opt.season;
+    const int quali = champ && !q->stage;
+    const int humans = demo ? 0 : champ ? q->humans : opt.humans;
     const uint64_t t0 = timer_ms_gettime64();
     memset(paints, 0, sizeof paints);
     dice ^= (uint32_t)timer_us_gettime64();
-    here = &tracks[demo ? roll(3) : opt.track];
-    what_loads = here->name;
+    here = &tracks[demo ? roll(3) : champ ? season_place(q->at) : opt.track];
+    if (champ) for (int i = 0; i < humans; i++) port_of[i] = q->who[i].port;
+    static char what[64];
+    snprintf(what, sizeof what, "%s%s", here->name, quali ? T(": Qualifikation", ": qualifying") : "");
+    what_loads = what;
     snd_music(0);
     snd_race(NULL, 0, NULL, NULL);
     drop_models();
@@ -252,19 +283,28 @@ static int race_begin(void) {
     strcpy(tc_setup.category, here->category);
     strcpy(tc_setup.track, here->id);
     tc_setup.humans = humans;
-    tc_setup.laps = demo ? 20 : practice ? 50 : opt.laps;
+    tc_setup.laps = demo ? 20 : practice ? 50 : quali ? 3 : champ ? q->laps : opt.laps;
     tc_setup.type = practice && !demo ? RM_TYPE_PRACTICE : RM_TYPE_RACE;
-    tc_setup.skill = opt.skill;
-    int rivals = demo ? 6 : practice ? 0 : opt.rivals;
+    tc_setup.skill = champ ? q->skill : opt.skill;
+    int rivals = demo ? 6 : practice ? 0 : champ ? q->rivals : opt.rivals;
     if (rivals + humans > TC_MAXCARS) rivals = TC_MAXCARS - humans;
     if (!practice && rivals + humans < 1) rivals = 1;
-    tc_setup.rivals = n = rivals ? choose_rivals(rivals, cars[demo ? 0 : opt.who[port_of[0]].car].category, paints, slot_car, slot_paint) : 0;
+    if (champ) memcpy(pick, q->robot, sizeof pick);
+    else if (rivals) rivals = choose_rivals(rivals, cars[demo ? 0 : opt.who[port_of[0]].car].category, here->length, pick);
+    tc_setup.rivals = rivals;
+    if (champ && q->stage) { tc_setup.ngrid = rivals + humans; for (int i = 0; i < rivals + humans; i++) tc_setup.grid[i] = q->grid[i]; }
+    for (int i = 0; i < rivals; i++) { strcpy(tc_setup.rival[i].module, robots[pick[i]].module); tc_setup.rival[i].index = robots[pick[i]].index; }
     for (int i = 0; i < humans; i++) {
-        strcpy(tc_setup.car[i], cars[opt.who[port_of[i]].car].id);
+        const auto *w = &opt.who[port_of[i]];
+        strcpy(tc_setup.car[i], cars[champ ? q->who[i].car : w->car].id);
         snprintf(tc_setup.name[i], sizeof tc_setup.name[i], "%s %d", T("Spieler", "Player"), port_of[i] + 1);
-        tc_setup.manual[i] = opt.who[port_of[i]].manual; tc_setup.noaids[i] = opt.who[port_of[i]].noaids;
-        paints[opt.who[port_of[i]].car] |= 1 << opt.who[port_of[i]].paint;
-        slot_car[n] = opt.who[port_of[i]].car; slot_paint[n++] = opt.who[port_of[i]].paint;
+        tc_setup.manual[i] = w->manual; tc_setup.noaids[i] = w->noaids;
+    }
+    for (n = 0; n < rivals + humans; n++) {
+        const int d = tc_setup.ngrid ? tc_setup.grid[n] : n, i = d - rivals;
+        slot_car[n] = i < 0 ? robots[pick[d]].car : champ ? q->who[i].car : opt.who[port_of[i]].car;
+        slot_paint[n] = i < 0 ? robots[pick[d]].paint : champ ? q->who[i].paint : opt.who[port_of[i]].paint;
+        paints[slot_car[n]] |= 1 << slot_paint[n];
     }
     snprintf(b, sizeof b, "TR%02d.BIN", here->file);
     size_t bytes;
@@ -464,7 +504,7 @@ static void draw_pause(void) {
 
 /* ------------------------------------------------------------------ menus */
 static void frame_box(const char *name, const char *help) {
-    picture(&menupic, 0, 0, 640, 640, 0xff50545c);
+    picture_behind(&menupic, 0xff50545c);
     box(0, 0, 640, 62, 0xf0b01818, 0xf0601010);
     text(28, 16, .95f, WHITE, "%s", name);
     right(612, 24, .5f, 0xffffd0c8, "TORCS");
@@ -475,13 +515,13 @@ static void draw_title(void) {
     box(0, 400, 640, 480, 0x00000000, 0xc0000000);
     center(320, 428, .65f, fmodf(idle, 1.2f) < .8f ? WHITE : DIM, T("START drücken", "PRESS START"));
 }
-#define NMAIN 4
+#define NMAIN 5
 static void draw_main(void) {
-    const char *l[NMAIN] = { T("Rennen", "Race"), T("Freies Training", "Practice"), T("Einstellungen", "Settings"), T("Über TORCS", "About TORCS") };
+    const char *l[NMAIN] = { T("Rennen", "Race"), T("Meisterschaft", "Championship"), T("Freies Training", "Practice"), T("Einstellungen", "Settings"), T("Über TORCS", "About TORCS") };
     int n = 0;
     frame_box(T("Hauptmenü", "Main menu"), T("A auswählen    B zurück", "A select    B back"));
     for (int i = 0; i < NMAIN; i++) {
-        float y = 110 + i * 56;
+        float y = 88 + i * 54;
         box(120, y, 520, y + 46, i == row ? 0xe0c02820 : 0xb0202a38, i == row ? 0xe0801410 : 0xb0101620);
         center(320, y + 7, .85f, i == row ? WHITE : PALE, l[i]);
     }
@@ -556,6 +596,84 @@ static void draw_track(void) {
     if (njoined() == 1) snprintf(b, sizeof b, "%s", T("1 Spieler", "1 player"));
     text(30, 390, .45f, PALE, "%s", b);
 }
+static void season_new(void) {
+    Season *q = &opt.season;
+    const int races = q->races, quali = q->quali;
+    memset(q, 0, sizeof *q);
+    q->races = races; q->quali = quali; q->stage = !quali; q->laps = opt.laps; q->skill = opt.skill; q->humans = opt.humans;
+    q->rivals = opt.rivals > TC_MAXCARS - q->humans ? TC_MAXCARS - q->humans : opt.rivals;
+    for (int i = 0; i < q->humans; i++) { const auto *w = &opt.who[port_of[i]]; q->who[i].port = port_of[i]; q->who[i].car = w->car; q->who[i].paint = w->paint; }
+    if (q->rivals) q->rivals = choose_rivals(q->rivals, cars[q->who[0].car].category, 0, q->robot);
+    for (int i = 0; i < TC_MAXCARS; i++) q->grid[i] = i;
+    dirty = 1;
+}
+static const char *season_name(int d, char *b) {
+    const Season *q = &opt.season;
+    if (d < q->rivals) snprintf(b, 32, "%.18s", robots[q->robot[d]].name); else snprintf(b, 32, "%s %d", T("Spieler", "Player"), q->who[d - q->rivals].port + 1);
+    return b;
+}
+static uint32_t season_colour(int d) { return d < opt.season.rivals ? PALE : colour[opt.season.who[d - opt.season.rivals].port]; }
+static int season_order(uint8_t *o) {                      /* by points, then by races won */
+    const Season *q = &opt.season;
+    const int n = q->rivals + q->humans;
+    for (int i = 0; i < n; i++) {
+        int k = i;
+        for (; k > 0 && (q->points[o[k - 1]] < q->points[i] || (q->points[o[k - 1]] == q->points[i] && q->wins[o[k - 1]] < q->wins[i])); k--) o[k] = o[k - 1];
+        o[k] = i;
+    }
+    return n;
+}
+#define NSETUP 5
+static int set_races = 5, set_quali = 1;
+static void draw_setup(void) {
+    frame_box(T("Neue Meisterschaft", "New championship"), T("A beginnen    B zurück    Steuerkreuz wählt", "A begin    B back    D-pad chooses"));
+    const int fits = TC_MAXCARS - opt.humans;
+    const char *name[NSETUP] = { T("Rennen", "Races"), T("Qualifikation", "Qualifying"), T("Runden je Rennen", "Laps in each race"), T("Gegner", "Rivals"), T("Können", "Skill") };
+    char val[NSETUP][24];
+    snprintf(val[0], 24, "%d", set_races); snprintf(val[1], 24, "%s", set_quali ? T("3 Runden", "3 laps") : T("keine", "none")); snprintf(val[2], 24, "%d", opt.laps);
+    snprintf(val[3], 24, "%d", opt.rivals > fits ? fits : opt.rivals); snprintf(val[4], 24, "%s", skills[opt.lang][opt.skill]);
+    for (int i = 0; i < NSETUP; i++) {
+        const float y = 84 + i * 44;
+        box(60, y, 580, y + 39, i == row ? 0xe0c02820 : 0xb0202a38, i == row ? 0xe0801410 : 0xb0101620);
+        text(76, y + 7, .6f, i == row ? WHITE : PALE, "%s", name[i]);
+        right(564, y + 7, .6f, i == row ? WHITE : PALE, val[i]);
+    }
+    box(60, 312, 580, 436, 0xb0182028, 0xb00a0e14);
+    for (int i = 0; i < season_tracks(); i++) text(72 + i / 5 * 168, 317 + i % 5 * 23, .36f, i < set_races ? WHITE : 0xff485058, "%d  %.20s", i + 1, tracks[season_place(i)].name);
+}
+static void draw_season(void) {
+    const Season *q = &opt.season;
+    const int over = q->at >= q->races;
+    uint8_t o[TC_MAXCARS];
+    char b[64], c[32];
+    const int n = season_order(o);
+    frame_box(T("Meisterschaft", "Championship"), over ? T("A zum Hauptmenü", "A to the main menu") : T("A losfahren    B zurück    Y neue Meisterschaft", "A start    B back    Y new championship"));
+    if (over) {
+        box(24, 76, 616, 150, 0xd0a07010, 0xd0503808);
+        center(320, 80, .5f, 0xffffe8b0, T("MEISTER", "CHAMPION"));
+        center(320, 104, 1, WHITE, season_name(o[0], c));
+    } else {
+        here = &tracks[season_place(q->at)];
+        box(24, 76, 300, 384, 0xb0182028, 0xb00a0e14);
+        snprintf(b, sizeof b, T("Rennen %d von %d", "Race %d of %d"), q->at + 1, q->races);
+        text(36, 82, .5f, GOLD, "%s", b);
+        { float s = .62f, w = text_width(s, here->name); if (w > 250) s *= 250 / w; text(36, 104, s, WHITE, "%s", here->name); }
+        text(36, 134, .38f, PALE, "%s, %.0f m", kinds[opt.lang][kind_of(here)], (double)here->length);
+        map_at(162, 254, 190, 0);
+        snprintf(b, sizeof b, T("Als Nächstes: %s", "Next: %s"), q->stage ? T("Rennen", "race") : T("Qualifikation", "qualifying"));
+        text(36, 356, .42f, WHITE, "%s, %d %s", b, q->stage ? q->laps : 3, T("Runden", "laps"));
+    }
+    const float x0 = over ? 120 : 316, x1 = over ? 520 : 616, y0 = over ? 160 : 76;
+    box(x0, y0, x1, y0 + 34 + n * 30, 0xb0182028, 0xb00a0e14);
+    text(x0 + 12, y0 + 8, .36f, DIM, "%s", T("Wertung", "Standings")); right(x1 - 66, y0 + 8, .36f, DIM, T("Siege", "Wins")); right(x1 - 10, y0 + 8, .36f, DIM, T("Punkte", "Points"));
+    for (int i = 0; i < n; i++) {
+        const float y = y0 + 29 + i * 30;
+        const uint32_t col = season_colour(o[i]);
+        text(x0 + 12, y, .5f, col, "%d", i + 1); text(x0 + 40, y, .5f, col, "%s", season_name(o[i], c));
+        snprintf(b, sizeof b, "%d", q->wins[o[i]]); right(x1 - 66, y, .5f, col, b);
+        snprintf(b, sizeof b, "%d", q->points[o[i]]); right(x1 - 10, y, .5f, col, b);
+    }
+}
 #define NOPTION 4
 static void draw_options(void) {
     frame_box(T("Einstellungen", "Settings"), T("Steuerkreuz ändert    B zurück", "D-pad changes    B back"));
@@ -584,28 +702,55 @@ static void draw_about(void) {
     box(24, 76, 616, 432, 0xc0182028, 0xc00a0e14);
     for (int i = 0; i < 12; i++) text(40, 86 + i * 28, i ? .44f : .62f, i ? PALE : WHITE, "%s", l[opt.lang][i]);
 }
+static const uint8_t prize[TC_MAXCARS] = { 10, 8, 6, 5, 4, 3, 2, 1 };                   /* as in champ.xml */
+static tCarElt *final_[TC_MAXCARS];                        /* the order that counts for the championship */
+static int was_quali;
+static int driver_of(const tCarElt *c) { return tc_setup.ngrid ? tc_setup.grid[c->index] : c->index; }
+static void season_result(void) {
+    Season *q = &opt.season;
+    const int n = ReInfo->s->_ncars;
+    was_quali = !q->stage;
+    for (int i = 0; i < n; i++) {                          /* behind each other: by the best lap, or at the finish, on the way, out */
+        tCarElt *c = ReInfo->s->cars[i];
+        auto rank = [](const tCarElt *c) { return was_quali ? c->_bestLapTime > 0 ? (float)c->_bestLapTime : 1e9f : c->_state & (RM_CAR_STATE_DNF | RM_CAR_STATE_ELIMINATED) ? 1.0f : 0.0f; };
+        int k = i;
+        for (; k > 0 && rank(final_[k - 1]) > rank(c); k--) final_[k] = final_[k - 1];
+        final_[k] = c;
+    }
+    printf("TC championship %d of %d, %s:", q->at + 1, q->races, was_quali ? "qualifying" : "race");
+    for (int i = 0; i < n; i++) {
+        const int d = driver_of(final_[i]);
+        if (was_quali) q->grid[i] = d; else { q->points[d] += prize[i]; q->wins[d] += !i; }
+        printf(" %s %d,", final_[i]->_name, q->points[d]);
+    }
+    printf("\n");
+    if (was_quali) q->stage = 1; else { q->at++; q->stage = !q->quali; for (int i = 0; i < TC_MAXCARS; i++) q->grid[i] = i; }
+    dirty = 1;
+}
 static void draw_result(void) {
     const tSituation *s = ReInfo->s;
     char b[24], t[24];
     hud();
     box(30, 40, 610, 440, 0xe8182234, 0xe80a0e16);
-    text(50, 50, .8f, WHITE, "%s", practice ? T("Training", "Practice") : T("Ergebnis", "Results"));
+    text(50, 50, .8f, WHITE, "%s", practice ? T("Training", "Practice") : champ && was_quali ? T("Qualifikation", "Qualifying") : T("Ergebnis", "Results"));
     right(590, 58, .5f, PALE, here->name);
-    text(50, 92, .38f, DIM, "%s", T("Platz  Fahrer", "Place  Driver")); right(440, 92, .38f, DIM, T("Zeit", "Time")); right(590, 92, .38f, DIM, T("Beste Runde", "Best lap"));
+    text(50, 92, .38f, DIM, "%s", T("Platz  Fahrer", "Place  Driver")); right(440, 92, .38f, DIM, T("Zeit", "Time")); right(590, 92, .38f, DIM, champ && !was_quali ? T("Punkte", "Points") : T("Beste Runde", "Best lap"));
     for (int i = 0; i < s->_ncars; i++) {
-        const tCarElt *c = s->cars[i];
+        const tCarElt *c = champ ? final_[i] : s->cars[i];
         const float y = 114 + i * 34;
         const uint32_t col = c->_driverType == RM_DRV_HUMAN ? colour[port_of[c->_driverIndex - 1]] : PALE;
         text(56, y, .55f, col, "%d", i + 1); text(98, y, .55f, col, "%.18s", c->_name);
-        if (c->_state & RM_CAR_STATE_DNF) snprintf(t, sizeof t, "%s", T("ausgeschieden", "out"));
+        if (champ && was_quali) t[0] = 0;
+        else if (c->_state & RM_CAR_STATE_DNF) snprintf(t, sizeof t, "%s", T("ausgeschieden", "out"));
         else if (practice || c->_laps < 1) snprintf(t, sizeof t, "%d %s", c->_laps > 0 ? c->_laps - 1 : 0, T("Runden", "laps"));
         else if (i && s->cars[0]->_laps > c->_laps) snprintf(t, sizeof t, "+%d %s", s->cars[0]->_laps - c->_laps, T("Rd.", "laps"));
         else if (i) snprintf(t, sizeof t, "+%.3f", (double)c->_timeBehindLeader);
         else clock_text(t, c->_curTime);
         right(440, y, .5f, col, t);
-        if (c->_bestLapTime > 0) { clock_text(b, c->_bestLapTime); right(590, y, .5f, col, b); }
+        if (champ && !was_quali) { snprintf(b, sizeof b, "+%d", prize[i]); right(590, y, .5f, col, b); }
+        else if (c->_bestLapTime > 0) { clock_text(b, c->_bestLapTime); right(590, y, .5f, col, b); }
     }
-    center(320, 408, .5f, WHITE, T("A noch einmal        B zum Menü", "A once more        B to the menu"));
+    center(320, 408, .5f, WHITE, champ ? T("A weiter", "A continue") : T("A noch einmal        B zum Menü", "A once more        B to the menu"));
 }
 
 static void go(int s) { state = s; row = 0; idle = 0; }
@@ -655,6 +800,11 @@ static void keep_best(void) {
     }
 }
 
+static void to_cars(void) {
+    go(S_CARS);
+    memset(joined, 0, sizeof joined); memset(ready, 0, sizeof ready); memset(part, 0, sizeof part);
+    for (int i = 0; i < TC_MAXHUMAN; i++) { shown_car[i] = -1; joined[i] = pads[i].a || pads[i].start; }
+}
 static void menu_step(float dt) {
     if (any.up || any.down || any.left || any.right) snd_play(FX_MENU, 150);
     if (any.a || any.start) snd_play(FX_BEEP, 160);
@@ -663,19 +813,17 @@ static void menu_step(float dt) {
     switch (state) {
     case S_TITLE:
         if (any.start || any.a) { go(S_MAIN); break; }
-        if (idle > 45) { demo = 1; practice = 0; start_race(); }
+        if (idle > 45) { demo = 1; practice = champ = 0; start_race(); }
         break;
     case S_MAIN:
         row = cycle(row, any.down - any.up, NMAIN);
         if (any.b) go(S_TITLE);
         else if (any.a || any.start) {
             const int r = row;
-            if (r < 2) {
-                practice = r;
-                go(S_CARS);
-                memset(joined, 0, sizeof joined); memset(ready, 0, sizeof ready); memset(part, 0, sizeof part);
-                for (int i = 0; i < TC_MAXHUMAN; i++) { shown_car[i] = -1; joined[i] = pads[i].a || pads[i].start; }
-            } else go(r == 2 ? S_OPTIONS : S_ABOUT);
+            champ = r == 1; practice = r == 2;
+            if (champ && opt.season.races) go(S_SEASON);
+            else if (r < 3) to_cars();
+            else go(r == 3 ? S_OPTIONS : S_ABOUT);
         }
         break;
     case S_CARS: {
@@ -704,8 +852,8 @@ static void menu_step(float dt) {
             opt.humans = 0;
             for (int i = 0; i < TC_MAXHUMAN; i++) if (joined[i]) port_of[opt.humans++] = i;
             drop_models();
-            go(S_TRACK);
-            row = 1;
+            go(champ ? S_SETUP : S_TRACK);
+            row = !champ;
         } else car_views();
         break;
     }
@@ -722,16 +870,38 @@ static void menu_step(float dt) {
         else if (any.a || any.start) start_race();
         break;
     }
+    case S_SETUP: {
+        const int most = TC_MAXCARS - opt.humans;
+        row = cycle(row, any.down - any.up, NSETUP);
+        if (set_races > season_tracks()) set_races = season_tracks();
+        if (by) switch (row) {
+        case 0: set_races = cycle(set_races - 1, by, season_tracks()) + 1; break;
+        case 1: set_quali ^= 1; break;
+        case 2: opt.laps = cycle(opt.laps - 1, by, 50) + 1; break;
+        case 3: opt.rivals = cycle(opt.rivals > most ? most : opt.rivals, by, most + 1); break;
+        default: opt.skill = cycle(opt.skill, by, 4);
+        }
+        if (any.b) { go(S_CARS); memset(ready, 0, sizeof ready); for (int i = 0; i < TC_MAXHUMAN; i++) shown_car[i] = -1; }
+        else if (any.a || any.start) { opt.season.races = set_races; opt.season.quali = set_quali; season_new(); go(S_SEASON); }
+        break;
+    }
+    case S_SEASON: {
+        const int over = opt.season.at >= opt.season.races;
+        if (over ? any.a || any.b || any.start : any.b) { if (over) { memset(&opt.season, 0, sizeof opt.season); dirty = 1; } go(S_MAIN); row = 1; }
+        else if (any.y && !over) to_cars();
+        else if (any.a || any.start) start_race();
+        break;
+    }
     case S_OPTIONS:
         row = cycle(row, any.down - any.up, NOPTION);
         if (by) {
             if (row == 0) opt.lang ^= 1; else if (row == 1) opt.music = clampf(opt.music + by, 0, 10); else if (row == 2) opt.effects = clampf(opt.effects + by, 0, 10); else opt.mph ^= 1;
             snd_music_vol = opt.music; snd_fx_vol = opt.effects;
         }
-        if (any.b || any.a) { dirty = 1; go(S_MAIN); row = 2; }
+        if (any.b || any.a) { dirty = 1; go(S_MAIN); row = 3; }
         break;
     case S_ABOUT:
-        if (any.b || any.a) { go(S_MAIN); row = 3; }
+        if (any.b || any.a) { go(S_MAIN); row = 4; }
         break;
     }
     (void)dt;
@@ -740,13 +910,14 @@ static void race_step(float dt) {
     if (state == S_PAUSE) {
         row = cycle(row, any.down - any.up, 3);
         if (any.start || any.b || (any.a && row == 0)) { state = S_RACE; return; }
-        if (any.a) { const int r = row; keep_best(); race_end(); if (r == 1) { start_race(); } else to_menu(S_TRACK), row = 1; }
+        if (any.a) { const int r = row; keep_best(); race_end(); if (r == 1) { start_race(); } else to_menu(champ ? S_SEASON : S_TRACK), row = 1; }
         return;
     }
     if (state == S_RESULT) {
         simulate(dt);
         if (idle < 1) return;
-        if (any.a || any.start) { race_end(); start_race(); } else if (any.b) { race_end(); to_menu(S_TRACK); row = 1; }
+        if (champ) { if (any.a || any.b || any.start) { race_end(); to_menu(S_SEASON); } }
+        else if (any.a || any.start) { race_end(); start_race(); } else if (any.b) { race_end(); to_menu(S_TRACK); row = 1; }
         return;
     }
     simulate(dt);
@@ -765,7 +936,7 @@ static void race_step(float dt) {
     static char said[64];
     if (strcmp(said, tc_bigmsg)) { strcpy(said, tc_bigmsg); if (!strcmp(said, "Go")) snd_play(FX_GO, 230); else if (said[0]) snd_play(FX_BEEP, 220); }
     if (out == nviews || ReInfo->s->_raceState == RM_RACE_ENDED) ended += dt;
-    if (ended > 4) { keep_best(); dirty = 1; go(S_RESULT); return; }
+    if (ended > 4) { keep_best(); dirty = 1; if (champ) season_result(); go(S_RESULT); return; }
     if (any.start) { state = S_PAUSE; row = 0; }
 }
 
@@ -810,7 +981,7 @@ static void *game(void *) {
         if (racing) race_step(dt); else menu_step(dt);
         uint64_t u = timer_us_gettime64();
         if (state >= S_RACE) { const int on = state != S_PAUSE; snd_race(views, on ? nviews : 0, engines, scales); } else { snd_poll(); autosave(); }
-        static void (*const what[])(void) = { draw_title, draw_main, draw_cars_menu, draw_track, draw_options, draw_about, hud, draw_pause, draw_result };
+        static void (*const what[])(void) = { draw_title, draw_main, draw_cars_menu, draw_track, draw_options, draw_about, draw_setup, draw_season, hud, draw_pause, draw_result };
         pvr_wait_ready();
         uint64_t d = timer_us_gettime64();
         const int scene = state >= S_RACE ? nviews : state == S_CARS ? nviews : 0;
