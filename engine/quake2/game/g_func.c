@@ -18,6 +18,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 #include "g_local.h"
+#ifdef KINGPIN
+void K_DoorSounds (edict_t *e);
+void K_DoorAway (edict_t *self, edict_t *who);
+#endif
 
 /*
 =========================================================
@@ -771,7 +775,11 @@ void SP_func_button (edict_t *ent)
 	gi.setmodel (ent, ent->model);
 
 	if (ent->sounds != 1)
+#ifdef KINGPIN
+		ent->moveinfo.sound_start = gi.soundindex ("world/switches/butn2.wav");
+#else
 		ent->moveinfo.sound_start = gi.soundindex ("switches/butn2.wav");
+#endif
 	
 	if (!ent->speed)
 		ent->speed = 40;
@@ -971,6 +979,9 @@ void door_use (edict_t *self, edict_t *other, edict_t *activator)
 	// trigger all paired doors
 	for (ent = self ; ent ; ent = ent->teamchain)
 	{
+#ifdef KINGPIN
+		K_DoorAway (ent, activator);
+#endif
 		ent->message = NULL;
 		ent->touch = NULL;
 		door_go_up (ent, activator);
@@ -1222,7 +1233,12 @@ void SP_func_door (edict_t *ent)
 	gi.linkentity (ent);
 
 	ent->nextthink = level.time + FRAMETIME;
+#ifdef KINGPIN
+	K_DoorSounds (ent);
+	if (1)
+#else
 	if (ent->health || ent->targetname)
+#endif
 		ent->think = Think_CalcMoveSpeed;
 	else
 		ent->think = Think_SpawnDoorTrigger;
@@ -1353,7 +1369,12 @@ void SP_func_door_rotating (edict_t *ent)
 	gi.linkentity (ent);
 
 	ent->nextthink = level.time + FRAMETIME;
+#ifdef KINGPIN
+	K_DoorSounds (ent);
+	if (1)
+#else
 	if (ent->health || ent->targetname)
+#endif
 		ent->think = Think_CalcMoveSpeed;
 	else
 		ent->think = Think_SpawnDoorTrigger;

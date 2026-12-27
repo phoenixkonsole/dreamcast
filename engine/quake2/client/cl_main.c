@@ -1804,6 +1804,9 @@ void CL_Init (void)
 
 	CDAudio_Init ();
 	CL_InitLocal ();
+#ifdef KINGPIN
+	KC_Init ();
+#endif
 	IN_Init ();
 
 //	Cbuf_AddText ("exec autoexec.cfg\n");

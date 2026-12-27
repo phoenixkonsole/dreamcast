@@ -1,3 +1,4 @@
+#pragma once
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
 
@@ -81,7 +82,11 @@ typedef int qboolean;
 #define	MAX_EDICTS			1024	// must change protocol to increase more
 #define	MAX_LIGHTSTYLES		256
 #define	MAX_MODELS			256		// these are sent over the net as bytes
+#ifdef KINGPIN
+#define	MAX_SOUNDS			1024	// sent as shorts
+#else
 #define	MAX_SOUNDS			256		// so they cannot be blindly increased
+#endif
 #define	MAX_IMAGES			256
 #define	MAX_ITEMS			256
 #define MAX_GENERAL			(MAX_CLIENTS*2)	// general config strings

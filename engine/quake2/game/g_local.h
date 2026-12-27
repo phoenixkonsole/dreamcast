@@ -1,3 +1,4 @@
+#pragma once
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
 
@@ -338,6 +339,12 @@ typedef struct
 	int			body_que;			// dead bodies
 
 	int			power_cubes;		// ugly necessity for coop
+#ifdef KINGPIN
+	int			kp_groups, kp_group[16];	// gangs that are after us
+	int			kp_visits;
+	struct { int group; float time; } kp_visit[8];	// whose area we are in
+	int			kp_gang;			// how many are with us
+#endif
 } level_locals_t;
 
 
@@ -826,6 +833,9 @@ void GetChaseTarget(edict_t *ent);
 #define	ANIM_REVERSE	6
 
 
+#ifdef KINGPIN
+#include "../../../quake2/kp/k_types.h"
+#endif
 // client data that stays across multiple level loads
 typedef struct
 {
@@ -862,6 +872,9 @@ typedef struct
 	int			helpchanged;
 
 	qboolean	spectator;			// client is a spectator
+#ifdef KINGPIN
+	kpers_t		kp;
+#endif
 } client_persistant_t;
 
 // client data that stays across deathmatch respawns
@@ -959,6 +972,12 @@ struct gclient_s
 
 	edict_t		*chase_target;		// player we are chasing
 	qboolean	update_chase;		// need to update chase info?
+#ifdef KINGPIN
+	int			kp_state, kp_first, kp_last, kp_holster, kp_mood, kp_skip;	// k_weapon.c
+	float		kp_talk, kp_pull, kp_textTime, kp_cutTime;
+	edict_t		*kp_cut;			// the camera of a cut scene
+	kshop_t		kp_shop;
+#endif
 };
 
 
@@ -1109,5 +1128,8 @@ struct edict_s
 	// common data blocks
 	moveinfo_t		moveinfo;
 	monsterinfo_t	monsterinfo;
+#ifdef KINGPIN
+	kp_t			kp;
+#endif
 };
 

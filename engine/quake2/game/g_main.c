@@ -19,6 +19,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#ifdef KINGPIN
+void K_Frame (void);
+#endif
 
 game_locals_t	game;
 level_locals_t	level;
@@ -358,6 +361,9 @@ void G_RunFrame (void)
 	level.framenum++;
 	level.time = level.framenum*FRAMETIME;
 
+#ifdef KINGPIN
+	K_Frame ();
+#endif
 	// choose a client for monsters to target this frame
 	AI_SetSightClient ();
 

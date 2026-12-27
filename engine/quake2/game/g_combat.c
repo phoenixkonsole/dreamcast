@@ -20,6 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // g_combat.c
 
 #include "g_local.h"
+#ifdef KINGPIN
+int K_DamagePlace (edict_t *targ, vec3_t point, int damage);
+#endif
 
 /*
 ============
@@ -409,6 +412,9 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			damage = 1;
 	}
 
+#ifdef KINGPIN
+	damage = K_DamagePlace (targ, point, damage);
+#endif
 	client = targ->client;
 
 	if (dflags & DAMAGE_BULLET)
@@ -419,7 +425,11 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	VectorNormalize(dir);
 
 // bonus damage for suprising a monster
+#ifdef KINGPIN
+	if (0)
+#else
 	if (!(dflags & DAMAGE_RADIUS) && (targ->svflags & SVF_MONSTER) && (attacker->client) && (!targ->enemy) && (targ->health > 0))
+#endif
 		damage *= 2;
 
 	if (targ->flags & FL_NO_KNOCKBACK)
@@ -470,11 +480,15 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 		save = damage;
 	}
 
+#ifdef KINGPIN
+	psave = asave = 0;
+#else
 	psave = CheckPowerArmor (targ, point, normal, take, dflags);
 	take -= psave;
 
 	asave = CheckArmor (targ, point, normal, take, te_sparks, dflags);
 	take -= asave;
+#endif
 
 	//treat cheat/powerup savings the same as armor
 	asave += save;
@@ -486,11 +500,12 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 // do the damage
 	if (take)
 	{
+#ifndef KINGPIN
 		if ((targ->svflags & SVF_MONSTER) || (client))
 			SpawnDamage (TE_BLOOD, point, normal, take);
 		else
 			SpawnDamage (te_sparks, point, normal, take);
-
+#endif
 
 		targ->health = targ->health - take;
 			
@@ -505,7 +520,9 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 
 	if (targ->svflags & SVF_MONSTER)
 	{
+#ifndef KINGPIN
 		M_ReactToDamage (targ, attacker);
+#endif
 		if (!(targ->monsterinfo.aiflags & AI_DUCKED) && (take))
 		{
 			targ->pain (targ, attacker, knockback, take);

@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 #include "g_local.h"
+#ifdef KINGPIN
+qboolean K_Command (edict_t *e, const char *cmd);
+#endif
 #include "m_player.h"
 
 
@@ -913,6 +916,10 @@ void ClientCommand (edict_t *ent)
 		return;		// not fully in game yet
 
 	cmd = gi.argv(0);
+#ifdef KINGPIN
+	if (K_Command (ent, cmd))
+		return;
+#endif
 
 	if (Q_stricmp (cmd, "players") == 0)
 	{

@@ -24,7 +24,10 @@ typedef struct image_s {
 	float right, bottom;        /* where the picture ends in its texture */
 } image_t;
 enum { MOD_NONE, MOD_WORLD, MOD_MESH, MOD_SPRITE };
+#define PARTS 5
 typedef struct model_s {
+	struct model_s *part[PARTS];    /* Kingpin: drawn together with it */
+	int actor;                  /* 1 + kind of figure whose clothes are chosen */
 	char name[MAX_QPATH];
 	int type, used;
 	void *data;
@@ -61,6 +64,7 @@ static vec3_t vfwd, vright, vup;
 static float base[3][4], mat[3][4];         /* to the screen: x * w, y * w, w */
 static cplane_t frustum[4];
 static float left, top, right, bottom, depth;
+static qboolean foggy;
 static int drawFlags;           /* 1: no clipping needed */
 static cvar_t *r_lightlevel, *r_speeds, *r_novis, *r_nolight;
 static int dotSlot = -1, glowSlot = -1, rawSlot = -1;
@@ -203,6 +207,7 @@ static void State (rtState_t *s, int list, int texture)
 	s->dst = list == RT_LIST_BLEND ? RT_INV_SRC_ALPHA : RT_ZERO;
 	s->depth = RT_DEPTH_GEQUAL;
 	s->depthWrite = list != RT_LIST_BLEND;
+	s->fog = foggy;
 }
 static image_t *Image_Find (const char *name, qboolean pic)
 {
@@ -277,7 +282,7 @@ static struct image_s *R_RegisterSkin (char *name) { return Image_Find (name, fa
 static image_t *R_RegisterPic (char *name)
 {
 	if (name[0] == '/' || name[0] == '\\')
-		return Image_Find (name+1, true);
+		return Image_Find (name+1, strncmp (name+1, "models/", 7) != 0);
 	return Image_Find (va("pics/%s", name), true);
 }
 
@@ -380,6 +385,73 @@ static void Model_Free (model_t *m)
 	}
 	memset (m, 0, sizeof(*m));
 }
+#ifdef KINGPIN
+static const char *kinds[] = { "thug", "punk", "runt", "bitch", "thug_sit" };
+static struct model_s *R_RegisterModel (char *name);
+static void Model_Parts (model_t *m)
+{
+	static const char *of[][PARTS+1] = {
+		{ "v_colt/pistol", "handl", "handr", "clip" }, { "silencer_mdx/pistol", "handl", "handr", "clip" },
+		{ "shotgun/shotgun", "hand", "shell" }, { "blakjak/blakjak", "hand" }, { "crowbar/crowbar", "hand" }, { "v_flamegun/flamegun", "hand" },
+		{ "props/moto/moto", "chrome" }, { "props/ride/body", "head", "legs", "cap", "cigar", "moto" },
+		{ "props/runaway/body", "head", "legs", "cap", "cigar", "moto" }, { "/moto_paint", "moto_chrome" }, { "props/ride/moto", "moto_chrome", "moto_paint" } , { "props/runaway/moto", "moto_chrome", "moto_paint" } };
+	char path[MAX_QPATH], *file, *end = strstr (m->name, ".mdx");
+	int i, k;
+	if (!end || strlen (m->name) >= sizeof(path))
+		return;
+	strcpy (path, m->name);
+	path[end - m->name] = 0;
+	file = strrchr (path, '/') + 1;
+	if (!strncmp (path, "models/actors/", 14) && !strcmp (file, "body"))
+	{
+		for (i=0 ; i<sizeof(kinds)/sizeof(kinds[0]) ; i++)
+			if (!strncmp (path+14, kinds[i], strlen (kinds[i])) && path[14 + strlen (kinds[i])] == '/')
+				m->actor = i + 1;
+		strcpy (file, "head.mdx");
+		m->part[0] = R_RegisterModel (path);
+		strcpy (file, "legs.mdx");
+		m->part[1] = R_RegisterModel (path);
+		return;
+	}
+	for (i=0 ; i<sizeof(of)/sizeof(of[0]) ; i++)
+		if (strstr (path, of[i][0]))
+		{
+			for (k=0 ; k<PARTS && of[i][k+1] ; k++)
+			{
+				strcpy (file, of[i][k+1]);
+				strcat (file, ".mdx");
+				m->part[k] = R_RegisterModel (path);
+			}
+			return;
+		}
+}
+/* the clothes: body.. of 6 bits for head, body, legs, then 2 bits each for how hurt they are */
+static image_t *Actor_Skin (int actor, int part, int skin)
+{
+	static const char *name[3] = { "head", "body", "legs" };
+	static byte use[5][3][64];      /* not everybody's clothes are in the demo: 1 + the number to take */
+	image_t *i = NULL;
+	int n = skin >> part*6 & 63, h = skin >> (18 + part*2) & 3, t, k;
+	byte *u = &use[actor-1][part][n];
+	for (t=*u ? 9 : 0 ; t<10 && !i ; t++)
+	{
+		int m = *u ? *u - 1 : t == 0 ? n : t == 1 ? n % 10 : t - 1;
+		const char *kind = actor == 2 || actor == 5 ? "thug" : kinds[actor-1];
+		for (k=0 ; k<2 && !i ; k++, kind="thug")
+			i = Image_Find (va("models/actors/%s/%s_%03d%s", kind, name[part], m, h ? "p1" : ""), false);
+		if (i)
+			*u = m + 1;
+	}
+	return i;
+}
+void R_ActorSkins (int actor, int skin)     /* loads them before the level starts */
+{
+	int i, h;
+	for (i=0 ; i<3 ; i++)
+		for (h=0 ; h<2 ; h++)
+			Actor_Skin (actor, i, (skin & 0x3ffff) | h << (18 + i*2));
+}
+#endif
 static struct model_s *R_RegisterModel (char *name)
 {
 	model_t *m, *empty = NULL;
@@ -444,6 +516,9 @@ static struct model_s *R_RegisterModel (char *name)
 	for (i=0 ; i<m->nskins ; i++)
 		m->skins[i] = Image_Find (m->type == MOD_SPRITE ? ((dsprite_t *)m->data)->frames[i].name
 			: (char *)m->data + ((meshHead_t *)m->data)->atSkins + i*64, false);
+#ifdef KINGPIN
+	Model_Parts (m);
+#endif
 	return m;
 }
 static void R_EndRegistration (void)
@@ -659,6 +734,7 @@ static void Surf_Lights (const wsurf_t *s, const rtVertex_t *flat, int n, const 
 			continue;
 		State (&st, RT_LIST_BLEND, glowSlot);
 		st.src = st.dst = RT_ONE;
+		st.fog = 0;
 		st.clampU = st.clampV = 1;
 		RTB_Strips (&st, v, fan[count], count);
 	}
@@ -761,6 +837,7 @@ static void Surf_Draw (wsurf_t *s, const vec3_t origin)
 		count = Clip (v, n);
 	}
 	State (&st, RT_LIST_BLEND, world.page[s->page]);
+	st.fog = foggy * 2;
 	st.src = RT_OTHER;
 	st.dst = RT_ZERO;
 	st.clampU = st.clampV = 1;
@@ -1001,18 +1078,51 @@ static void Mesh_Draw (entity_t *e, const model_t *m)
 	vec3_t a, delta, f, r, u;
 	image_t *skin;
 	rtState_t st;
-	int i, k, near = 0, l = 0, rr = 0, tt = 0, b = 0;
+	int fn, fo, i, k, near = 0, l = 0, rr = 0, tt = 0, b = 0;
 	qboolean shell = (e->flags & (RF_SHELL_HALF_DAM|RF_SHELL_GREEN|RF_SHELL_RED|RF_SHELL_BLUE|RF_SHELL_DOUBLE)) != 0;
 
 	if (h->verts > 1024 || h->corners > MAXCORNERS)
 		return;
-	if (e->frame < 0 || e->frame >= h->frames)
-		e->frame = e->oldframe = 0;
-	if (e->oldframe < 0 || e->oldframe >= h->frames)
-		e->oldframe = e->frame;
-	now = (const mframe_t *)((byte *)h + h->atFrames + e->frame * h->framesize);
-	old = (const mframe_t *)((byte *)h + h->atFrames + e->oldframe * h->framesize);
+	fn = e->frame;
+	fo = e->oldframe;
+	i = h->places ? h->places : h->frames;
+	if (fn < 0 || fn >= i)
+		fn = fo = 0;
+	if (fo < 0 || fo >= i)
+		fo = fn;
 	front = 1 - back;
+	if (h->places)
+	{	/* some frames of the original lie in the middle between two that are here */
+		const unsigned short *place = (const unsigned short *)((byte *)h + h->atPlaces);
+		int an = place[fn], ao = place[fo], hn = an >> 15, ho = ao >> 15;
+		an &= 0x7fff;
+		ao &= 0x7fff;
+		if (an == ao && hn != ho)
+		{
+			front = hn ? front * 0.5f : 0.5f - front * 0.5f;
+			fo = an;
+			fn = an + 1;
+		}
+		else if (an == ao)
+		{
+			front = hn ? 0.5f : 1;
+			fo = an;
+			fn = an + hn;
+		}
+		else if (ho && !hn && an == ao + 1)
+		{
+			front = 0.5f + front * 0.5f;
+			fo = ao;
+			fn = an;
+		}
+		else
+		{
+			fo = ao + ho;
+			fn = an;
+		}
+	}
+	now = (const mframe_t *)((byte *)h + h->atFrames + fn * h->framesize);
+	old = (const mframe_t *)((byte *)h + h->atFrames + fo * h->framesize);
 
 	VectorSubtract (e->oldorigin, e->origin, delta);
 	VectorCopy (e->angles, a);
@@ -1022,9 +1132,9 @@ static void Mesh_Draw (entity_t *e, const model_t *m)
 	move[2] = DotProduct (delta, u);
 	for (i=0 ; i<3 ; i++)
 	{
-		move[i] = back * (move[i] + old->move[i]) + front * now->move[i];
+		move[i] = back * move[i] + (1 - front) * old->move[i] + front * now->move[i];
 		fs[i] = front * now->scale[i];
-		bs[i] = back * old->scale[i];
+		bs[i] = (1 - front) * old->scale[i];
 	}
 	if (!(e->flags & RF_WEAPONMODEL))
 	{	/* the box around it, turned any way */
@@ -1187,6 +1297,41 @@ static void Sprite_Draw (const entity_t *e, const model_t *m)
 	st.clampU = st.clampV = 1;
 	Quad (&st, e->origin, -f->origin_x, f->width - f->origin_x, -f->origin_y, f->height - f->origin_y, Color (1, 1, 1, alpha));
 }
+#ifdef KINGPIN
+/* a picture in the air: oldorigin = width, height, how far it is turned; skinnum = colour; frame 1 = shines */
+static void Puff_Draw (const entity_t *e)
+{
+	static const float side[4][2] = { {-1,1}, {1,1}, {1,-1}, {-1,-1} };
+	const image_t *im = e->skin;
+	float a = e->oldorigin[2] * (M_PI/180), c = cos (a), s = sin (a);
+	rtVertex_t v[5];
+	rtState_t st;
+	int i;
+	if (!im)
+		return;
+	State (&st, RT_LIST_BLEND, im->slot);
+	if (e->frame)
+	{
+		st.dst = RT_ONE;
+		st.fog = 0;
+	}
+	st.clampU = st.clampV = 1;
+	for (i=0 ; i<4 ; i++)
+	{
+		float o[3], x = side[i][0] * e->oldorigin[0] * 0.5f, y = side[i][1] * e->oldorigin[1] * 0.5f;
+		vec3_t q;
+		VectorMA (e->origin, x*c - y*s, vright, q);
+		VectorMA (q, x*s + y*c, vup, q);
+		Transform (q, o);
+		v[i].x = o[0]; v[i].y = o[1]; v[i].z = o[2];
+		v[i].u = i == 0 || i == 3 ? 0 : im->right;
+		v[i].v = i < 2 ? 0 : im->bottom;
+		v[i].argb = (e->skinnum & 0xffffff) | (uint32_t)(e->alpha * 255) << 24;
+	}
+	if ((i = Clip (v, 4)))
+		RTB_Strips (&st, v, fan[i], i);
+}
+#endif
 static void Beam_Draw (const entity_t *e)
 {
 	vec3_t dir, a, b, first[6];
@@ -1234,12 +1379,35 @@ static void Entities_Draw (qboolean blended)
 			continue;
 		if (e->flags & RF_BEAM)
 			Beam_Draw (e);
+#ifdef KINGPIN
+		else if (e->flags & RF_PUFF)
+			Puff_Draw (e);
+#endif
 		else if (!e->model)
 			continue;
 		else if (e->model->type == MOD_WORLD)
 			Sub_Draw (e, e->model);
 		else if (e->model->type == MOD_MESH)
+#ifdef KINGPIN
+		{
+			int k, actor = e->model->actor;
+			if (actor)
+				e->skin = Actor_Skin (actor, 1, e->skinnum);
 			Mesh_Draw (e, e->model);
+			for (k=0 ; k<PARTS ; k++)
+				if (e->model->part[k])
+				{
+					int s = e->skinnum;
+					e->skin = actor ? Actor_Skin (actor, k*2, s) : NULL;
+					if (!actor)
+						e->skinnum = 0;
+					Mesh_Draw (e, e->model->part[k]);
+					e->skinnum = s;
+				}
+		}
+#else
+			Mesh_Draw (e, e->model);
+#endif
 		else if (e->model->type == MOD_SPRITE)
 			Sprite_Draw (e, e->model);
 	}
@@ -1349,6 +1517,12 @@ static void View_Setup (void)
 	depth = 1;
 	Matrix_Use (base);
 }
+static float fogDensity;
+void R_Fog (float density, float r, float g, float b)
+{
+	fogDensity = density;
+	RTB_Fog (density, r, g, b);
+}
 static void Flat (float x, float y, float w, float h, uint32_t argb);
 static void R_RenderFrame (refdef_t *fd)
 {
@@ -1363,6 +1537,7 @@ static void R_RenderFrame (refdef_t *fd)
 			return;
 		World_Mark ();
 		Sky_Draw ();
+		foggy = fogDensity > 0;
 		World_Walk (0);
 		Chains_Draw (vec3_origin);
 	}
@@ -1371,6 +1546,7 @@ static void R_RenderFrame (refdef_t *fd)
 	Particles_Draw ();
 	while (ntransparent > 0)
 		Surf_Draw (transparent[--ntransparent], vec3_origin);
+	foggy = false;
 	if (view.blend[3] > 0)
 		Flat (view.x, view.y, view.width, view.height, Color (view.blend[0], view.blend[1], view.blend[2], view.blend[3]));
 	if (r_speeds->value)
@@ -1408,11 +1584,16 @@ static void Flat (float x, float y, float w, float h, uint32_t argb)
 	State2D (&st, -1);
 	Rect (&st, x, y, w, h, 0, 0, 0, 0, argb);
 }
+#ifdef KINGPIN         /* its pictures are made for 640x480 */
+#define PICS 2
+#else
+#define PICS 1
+#endif
 static void R_DrawGetPicSize (int *w, int *h, char *name)
 {
 	image_t *i = R_RegisterPic (name);
-	*w = i ? i->w : -1;
-	*h = i ? i->h : -1;
+	*w = i ? i->w / PICS : -1;
+	*h = i ? i->h / PICS : -1;
 }
 static void R_DrawStretchPic (int x, int y, int w, int h, char *name)
 {
@@ -1427,7 +1608,7 @@ static void R_DrawPic (int x, int y, char *name)
 {
 	image_t *i = R_RegisterPic (name);
 	if (i)
-		R_DrawStretchPic (x, y, i->w, i->h, name);
+		R_DrawStretchPic (x, y, i->w / PICS, i->h / PICS, name);
 }
 static void R_DrawChar (int x, int y, int c)
 {

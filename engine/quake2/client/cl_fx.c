@@ -20,6 +20,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_fx.c -- entity effects parsing and management
 
 #include "client.h"
+#ifdef KINGPIN
+#define LAND "actors/player/step pavement/land1.wav"
+#else
+#define LAND "player/land1.wav"
+#endif
 
 void CL_LogoutEffect (vec3_t org, int type);
 void CL_ItemRespawnParticles (vec3_t org);
@@ -2272,7 +2277,7 @@ void CL_EntityEvent (entity_state_t *ent)
 			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[rand()&3], 1, ATTN_NORM, 0);
 		break;
 	case EV_FALLSHORT:
-		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound ("player/land1.wav"), 1, ATTN_NORM, 0);
+		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound (LAND), 1, ATTN_NORM, 0);
 		break;
 	case EV_FALL:
 		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound ("*fall2.wav"), 1, ATTN_NORM, 0);

@@ -658,7 +658,11 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	}
 
 	if (bits & U_SOUND)
+#ifdef KINGPIN
+		MSG_WriteShort (msg, to->sound);
+#else
 		MSG_WriteByte (msg, to->sound);
+#endif
 	if (bits & U_EVENT)
 		MSG_WriteByte (msg, to->event);
 	if (bits & U_SOLID)

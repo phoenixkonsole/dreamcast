@@ -542,7 +542,7 @@ void CL_ParseConfigString (void)
 				cl.model_clip[i-CS_MODELS] = NULL;
 		}
 	}
-	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_MODELS)
+	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
 	{
 		if (cl.refresh_prepped)
 			cl.sound_precache[i-CS_SOUNDS] = S_RegisterSound (cl.configstrings[i]);
@@ -585,7 +585,11 @@ void CL_ParseStartSoundPacket(void)
 	float	ofs;
 
 	flags = MSG_ReadByte (&net_message);
+#ifdef KINGPIN
+	sound_num = MSG_ReadShort (&net_message);
+#else
 	sound_num = MSG_ReadByte (&net_message);
+#endif
 
     if (flags & SND_VOLUME)
 		volume = MSG_ReadByte (&net_message) / 255.0;

@@ -23,6 +23,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define Function(f) {#f, f}
 
 mmove_t mmove_reloc;
+#ifdef KINGPIN
+#define MAX_ENTS "700"
+#else
+#define MAX_ENTS "1024"
+#endif
 
 field_t fields[] = {
 	{"classname", FOFS(classname), F_LSTRING},
@@ -58,6 +63,51 @@ field_t fields[] = {
 	{"angles", FOFS(s.angles), F_VECTOR},
 	{"angle", FOFS(s.angles), F_ANGLEHACK},
 
+#ifdef KINGPIN
+	{"name", FOFS(kp.name), F_LSTRING},
+	{"localteam", FOFS(kp.localteam), F_LSTRING},
+	{"scriptname", FOFS(kp.scriptname), F_LSTRING},
+	{"type", FOFS(kp.type), F_LSTRING},
+	{"target2", FOFS(kp.target2), F_LSTRING},
+	{"guard_target", FOFS(kp.guard_target), F_LSTRING},
+	{"leader_target", FOFS(kp.leader_target), F_LSTRING},
+	{"art_skins", FOFS(kp.artskins), F_LSTRING},
+	{"cast_group", FOFS(kp.group), F_INT},
+	{"moral", FOFS(kp.moral), F_INT},
+	{"currentcash", FOFS(kp.cash), F_INT},
+	{"aiflags", FOFS(kp.aiflags), F_INT},
+	{"option", FOFS(kp.option), F_INT},
+	{"key", FOFS(kp.key), F_INT},
+	{"skin", FOFS(kp.skin), F_INT},
+	{"lightit", FOFS(kp.lightit), F_INT},
+	{"fxdensity", FOFS(kp.fxdensity), F_INT},
+	{"reactdelay", FOFS(kp.reactdelay), F_FLOAT},
+	{"duration", FOFS(kp.duration), F_FLOAT},
+	{"alphalevel", FOFS(kp.alphalevel), F_FLOAT},
+	{"firetype", FOFS(kp.firetype), F_FLOAT},
+	{"deadticks", FOFS(kp.deadticks), F_FLOAT},
+	{"guard_radius", FOFS(kp.guard_radius), F_FLOAT},
+	{"scale", FOFS(kp.scale), F_FLOAT},
+	{"gun_noise_delay", FOFS(kp.noisedelay), F_FLOAT},
+	{"cameraorigin", FOFS(kp.cameraorigin), F_VECTOR},
+	{"cameraangle", FOFS(kp.cameraangle), F_VECTOR},
+	{"cameravel", FOFS(kp.cameravel), F_VECTOR},
+	{"cameravelrel", FOFS(kp.cameravelrel), F_VECTOR},
+	{"kpitem", FOFS(kp.item), F_LSTRING, FFL_NOSPAWN},
+	{"leader", FOFS(kp.leader), F_EDICT, FFL_NOSPAWN},
+	{"with", FOFS(kp.with), F_EDICT, FFL_NOSPAWN},
+	{"fear", FOFS(kp.fear), F_EDICT, FFL_NOSPAWN},
+	{"_minlight", 0, F_IGNORE},
+	{"_color", 0, F_IGNORE},
+	{"fogval", 0, F_IGNORE},
+	{"fogdensity", 0, F_IGNORE},
+	{"fogval2", 0, F_IGNORE},
+	{"fogdensity2", 0, F_IGNORE},
+	{"episode", 0, F_IGNORE},
+	{"_cone", 0, F_IGNORE},
+	{"color", 0, F_IGNORE},
+	{"_distance", 0, F_IGNORE},
+#endif
 	{"goalentity", FOFS(goalentity), F_EDICT, FFL_NOSPAWN},
 	{"movetarget", FOFS(movetarget), F_EDICT, FFL_NOSPAWN},
 	{"enemy", FOFS(enemy), F_EDICT, FFL_NOSPAWN},
@@ -176,7 +226,7 @@ void InitGame (void)
 	deathmatch = gi.cvar ("deathmatch", "0", CVAR_LATCH);
 	coop = gi.cvar ("coop", "0", CVAR_LATCH);
 	skill = gi.cvar ("skill", "1", CVAR_LATCH);
-	maxentities = gi.cvar ("maxentities", "1024", CVAR_LATCH);
+	maxentities = gi.cvar ("maxentities", MAX_ENTS, CVAR_LATCH);
 
 	// change anytime vars
 	dmflags = gi.cvar ("dmflags", "0", CVAR_SERVERINFO);

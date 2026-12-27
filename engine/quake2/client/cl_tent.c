@@ -130,6 +130,11 @@ void CL_RegisterTEntSounds (void)
 	// PMM - version stuff
 //	Com_Printf ("%s\n", ROGUE_VERSION_STRING);
 	// PMM
+#ifdef KINGPIN
+	for (i=0 ; i<4 ; i++)
+		cl_sfx_footsteps[i] = S_RegisterSound (va("actors/player/step pavement/step%i.wav", i+1));
+	return;
+#endif
 	cl_sfx_ric1 = S_RegisterSound ("world/ric1.wav");
 	cl_sfx_ric2 = S_RegisterSound ("world/ric2.wav");
 	cl_sfx_ric3 = S_RegisterSound ("world/ric3.wav");
@@ -171,6 +176,9 @@ CL_RegisterTEntModels
 */
 void CL_RegisterTEntModels (void)
 {
+#ifdef KINGPIN
+	return;
+#endif
 	cl_mod_explode = re.RegisterModel ("models/objects/explode/tris.md2");
 	cl_mod_smoke = re.RegisterModel ("models/objects/smoke/tris.md2");
 	cl_mod_flash = re.RegisterModel ("models/objects/flash/tris.md2");

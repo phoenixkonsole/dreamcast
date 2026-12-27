@@ -38,6 +38,7 @@ typedef struct {
 	char magic[4];              /* QMD1 */
 	int32_t skins, verts, corners, strips, frames, framesize;
 	int32_t atSkins, atCorners, atStrips, atFrames, size;
+	int32_t places, atPlaces;   /* uint16_t for every frame of the original: which it is here, 0x8000: between it and the next */
 } meshHead_t;
 typedef struct { float u, v; uint16_t vert, zero; } mcorner_t;
 typedef struct { float scale[3], move[3]; uint8_t v[4][4]; } mframe_t;

@@ -1,3 +1,4 @@
+#pragma once
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
 
@@ -21,9 +22,17 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/qcommon.h"
 
 #define	MAX_DLIGHTS		32
+#ifdef KINGPIN
+#define	MAX_ENTITIES	256
+#else
 #define	MAX_ENTITIES	128
+#endif
 #define	MAX_PARTICLES	4096
 #define	MAX_LIGHTSTYLES	256
+
+#ifdef KINGPIN
+#define RF_PUFF 0x40000000      /* no model, a picture in the air: Puff_Draw() of r_main.c */
+#endif
 
 #define POWERSUIT_SCALE		4.0F
 

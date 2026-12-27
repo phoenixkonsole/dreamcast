@@ -104,13 +104,8 @@ void VID_Init( void )
 {
 	refimport_t none;
 	memset( &none, 0, sizeof( none ) );
-#ifdef KINGPIN
-	viddef.width = 640;
-	viddef.height = 480;
-#else
 	viddef.width = 320;
 	viddef.height = 240;
-#endif
 	re = GetRefAPI( none );
 	re.Init( NULL, NULL );
 	cls.disable_screen = 0;

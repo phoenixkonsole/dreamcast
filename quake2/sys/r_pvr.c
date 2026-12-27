@@ -6,6 +6,7 @@
  */
 #include <kos.h>
 #include <malloc.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "r_local.h"
@@ -42,6 +43,32 @@ void RTB_Init( void ) {
 		bufferEnd = buffer + RT_BLEND_KB * 256 / 6 * 6;
 		ready = 1;
 		printf( "[Q2] video memory %u KB free\n", (unsigned)pvr_mem_available() / 1024 );
+	}
+}
+
+/* Fog goes into the colours of the corners: light x (1 - f), and the colour of the fog x f is added
+ * to the texture. The table of the hardware has one colour only and the lightmaps need white. */
+#define FOGS 128
+static uint8_t fogTable[FOGS];
+static uint32_t fogColor[2][FOGS];
+static void fogOne( float z, int mode, uint32_t *argb, uint32_t *oargb ) {
+	float w = z;
+	int i, k;
+	uint32_t c = *argb;
+	__asm__( "fsrra %0" : "+f"( w ) );
+	i = (int)( w * w * ( 1 / 32.0f ) );
+	i = i >= FOGS ? FOGS - 1 : i;
+	k = 256 - fogTable[i];
+	*argb = ( c & 0xff000000 ) | ( ( c & 0xff00ff ) * k >> 8 & 0xff00ff ) | ( ( c & 0xff00 ) * k >> 8 & 0xff00 );
+	*oargb = fogColor[mode - 1][i];
+}
+void RTB_Fog( float density, float r, float g, float b ) {
+	int i;
+	for ( i = 0; i < FOGS; i++ ) {
+		float d = i * 32 * density, f = 255 * ( 1 - expf( -d * d ) );
+		fogTable[i] = f;
+		fogColor[0][i] = (int)( f * r ) << 16 | (int)( f * g ) << 8 | (int)( f * b );
+		fogColor[1][i] = (int)f * 0x10101;
 	}
 }
 
@@ -155,6 +182,7 @@ static void newHeader( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	c.gen.alpha = s->list == RT_LIST_OPAQUE ? PVR_ALPHA_DISABLE : PVR_ALPHA_ENABLE;
 	c.gen.culling = PVR_CULLING_NONE;       /* rt_gl.c has done it */
 	c.gen.shading = PVR_SHADE_GOURAUD;
+	c.gen.specular = s->fog ? PVR_SPECULAR_ENABLE : PVR_SPECULAR_DISABLE;
 	c.gen.fog_type = PVR_FOG_DISABLE;
 	c.blend.src = s->list == RT_LIST_PUNCH ? PVR_BLEND_SRCALPHA : s->src;   /* RT_* are in the order of the hardware */
 	c.blend.dst = s->list == RT_LIST_PUNCH ? PVR_BLEND_INVSRCALPHA : s->dst;
@@ -168,7 +196,7 @@ static void newHeader( pvr_poly_hdr_t *out, const rtState_t *s ) {
 #define HEADERS 256
 static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	static struct { uint32_t h[4]; rtState_t s; int gen; } kept[HEADERS];
-	int i = (unsigned)( s->texture * 7 + s->list * 61 + s->src * 11 + s->dst * 23 + s->depth * 3 + s->depthWrite + s->nearest * 5 ) % HEADERS;
+	int i = (unsigned)( s->texture * 7 + s->list * 61 + s->src * 11 + s->dst * 23 + s->depth * 3 + s->depthWrite + s->nearest * 5 + s->fog * 13 ) % HEADERS;
 	int gen = texGen[s->texture + 1] + 1;
 	if ( kept[i].gen != gen || memcmp( &kept[i].s, s, sizeof( *s ) ) ) {
 		newHeader( out, s );
@@ -181,7 +209,7 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	memset( (char *)out + 16, 0, 16 );
 }
 
-static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
+static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end, int fog ) {
 	o->flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 	o->x = v->x;
 	o->y = v->y;
@@ -190,6 +218,7 @@ static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
 	o->v = v->v;
 	o->argb = v->argb;
 	o->oargb = 0;
+	if ( fog ) { fogOne( v->z, fog, &o->argb, &o->oargb ); }
 }
 
 void RTB_BeginFrame( void ) {
@@ -224,6 +253,7 @@ static void packHeader( uint32_t *o, const rtState_t *s ) {
 	header( &h, s );
 	o[0] = 0;
 	memcpy( o + 1, &h, 16 );
+	o[5] = s->fog;
 }
 
 /* The two waiting lists share one buffer. Blended triangles have to keep their
@@ -242,7 +272,7 @@ void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *
 		corners += n;
 		for ( i = 0; i < n; i++ ) {
 			pvr_vertex_t *o = pvr_dr_target( dr );
-			fill( o, &v[strip[i] & ~LAST], strip[i] & LAST );
+			fill( o, &v[strip[i] & ~LAST], strip[i] & LAST, s->fog );
 			pvr_dr_commit( o );
 		}
 	} else {
@@ -271,6 +301,7 @@ void RTB_Strips( const rtState_t *s, const rtVertex_t *v, const unsigned short *
 }
 
 static void submit( const uint32_t *p ) {
+	static int fog;
 	uint32_t *o = (uint32_t *)pvr_dr_target( dr );
 	if ( !p[0] ) {
 		o[0] = p[1];
@@ -278,6 +309,7 @@ static void submit( const uint32_t *p ) {
 		o[2] = p[3];
 		o[3] = p[4];
 		o[4] = o[5] = o[6] = o[7] = 0;
+		fog = p[5];
 	} else {
 		o[0] = p[0] >> 31 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 		o[1] = p[1];
@@ -285,8 +317,15 @@ static void submit( const uint32_t *p ) {
 		o[3] = p[0] & 0x7fffffff;
 		o[4] = p[3];
 		o[5] = p[4];
-		o[6] = p[5];
-		o[7] = 0;
+		if ( fog ) {
+			uint32_t c = p[5], add;
+			fogOne( ( (union { uint32_t i; float f; }){ o[3] } ).f, fog, &c, &add );
+			o[6] = c;
+			o[7] = add;
+		} else {
+			o[6] = p[5];
+			o[7] = 0;
+		}
 	}
 	pvr_dr_commit( o );
 }

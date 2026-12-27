@@ -340,7 +340,11 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 
 	MSG_WriteByte (&sv.multicast, svc_sound);
 	MSG_WriteByte (&sv.multicast, flags);
+#ifdef KINGPIN
+	MSG_WriteShort (&sv.multicast, soundindex);
+#else
 	MSG_WriteByte (&sv.multicast, soundindex);
+#endif
 
 	if (flags & SND_VOLUME)
 		MSG_WriteByte (&sv.multicast, volume*255);

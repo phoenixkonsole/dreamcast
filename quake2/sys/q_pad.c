@@ -5,14 +5,21 @@
 #include "q_local.h"
 
 #define TAP 350         /* ms: longer is not a short press */
-#ifdef KINGPIN
-#define USE "+activate"
-#else
-#define USE "invuse"
-#endif
 
 static const struct { int button, game, second, menu; const char *does, *doesSecond; } map[] = {
-	{ PAD_A, K_JOY1, K_JOY2, K_ENTER, USE, "invuse" },
+#ifdef KINGPIN
+	{ PAD_A, K_JOY1, K_JOY2, K_ENTER, "+use", "kp_yes" },
+	{ PAD_B, K_JOY3, K_JOY4, K_ESCAPE, "kp_reload", "kp_no" },
+	{ PAD_X, K_AUX1, K_AUX2, 0, "+moveup", "kp_order" },
+	{ PAD_Y, K_AUX3, K_AUX4, 0, "+movedown", "kp_holster" },
+	{ PAD_START, K_ESCAPE, K_ESCAPE, K_ESCAPE },
+	{ PAD_UP, K_AUX5, K_AUX6, K_UPARROW, "+forward", "kp_attack" },
+	{ PAD_DOWN, K_AUX7, K_AUX8, K_DOWNARROW, "+back", "kp_things" },
+	{ PAD_LEFT, K_AUX9, K_AUX10, K_LEFTARROW, "+moveleft", "weapprev" },
+	{ PAD_RIGHT, K_AUX11, K_AUX12, K_RIGHTARROW, "+moveright", "kp_light" },
+	{ PAD_R, K_AUX13, K_AUX14, K_ENTER, "+attack", "+attack" },
+#else
+	{ PAD_A, K_JOY1, K_JOY2, K_ENTER, "invuse", "invuse" },
 	{ PAD_B, K_JOY3, K_JOY4, K_ESCAPE, "invnext", "weapprev" },
 	{ PAD_X, K_AUX1, K_AUX2, 0, "+moveup", "inven" },
 	{ PAD_Y, K_AUX3, K_AUX4, 0, "+movedown", "cmd help" },
@@ -22,6 +29,7 @@ static const struct { int button, game, second, menu; const char *does, *doesSec
 	{ PAD_LEFT, K_AUX9, K_AUX10, K_LEFTARROW, "+moveleft", "invprev" },
 	{ PAD_RIGHT, K_AUX11, K_AUX12, K_RIGHTARROW, "+moveright", "invnext" },
 	{ PAD_R, K_AUX13, K_AUX14, K_ENTER, "+attack", "+attack" },
+#endif
 };
 #define BUTTONS (int)( sizeof( map ) / sizeof( map[0] ) )
 #define NEXT K_AUX15
@@ -46,7 +54,10 @@ void Q_PadInit( void )
 void Q_Pad( int buttons, int ms )
 {
 	static int held[BUTTONS], layer, layerTime;     /* layer: 1 L is down, 2 and was used or is no longer short */
-	int i, menu = cls.key_dest == key_menu || cls.key_dest == key_console || cls.state != ca_active || cl.cinematictime > 0;
+	int i, menu;
+	if ( cls.key_dest == key_console && cls.state == ca_active )
+		cls.key_dest = key_game;        /* nobody types here */
+	menu = cls.key_dest == key_menu || cls.key_dest == key_console || cls.state != ca_active || cl.cinematictime > 0;
 	buttons |= q_padTest;
 	if ( buttons & PAD_L )
 	{

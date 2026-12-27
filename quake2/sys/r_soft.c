@@ -74,6 +74,13 @@ int RTB_TextureMemory( void ) {
 	return n;
 }
 
+static float fogDensity, fogColor[3];
+void RTB_Fog( float density, float r, float g, float b ) {
+	fogDensity = density;
+	fogColor[2] = r;
+	fogColor[1] = g;
+	fogColor[0] = b;
+}
 static float fac( int f, float self, float other, float sa, float da ) {
 	switch ( f ) {
 	case RT_ZERO: return 0;
@@ -121,6 +128,10 @@ static void raster( const rtState_t *s, const rtVertex_t *a, const rtVertex_t *b
 			for ( k = 0; k < 4; k++ ) {
 				int sh = k * 8;
 				o[k] = ( wa * ( a->argb >> sh & 255 ) + wb * ( b->argb >> sh & 255 ) + wc * ( c->argb >> sh & 255 ) ) / 255 * ( t >> sh & 255 ) / 255;
+				if ( s->fog && k < 3 ) {
+					float f = 1 - expf( -fogDensity * fogDensity / ( z * z ) );
+					o[k] = fminf( 1, o[k] * ( 1 - f ) + ( s->fog == 2 ? 1 : fogColor[k] ) * f );
+				}
 				d[k] = ( color[at] >> sh & 255 ) / 255.0f;
 			}
 			if ( s->list == RT_LIST_PUNCH && o[3] < 0.5f ) { continue; }

@@ -19,6 +19,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#ifdef KINGPIN
+#include "../../../quake2/kp/k_local.h"
+#endif
 
 typedef struct
 {
@@ -146,11 +149,13 @@ void SP_turret_driver (edict_t *self);
 
 
 spawn_t	spawns[] = {
+#ifndef KINGPIN
 	{"item_health", SP_item_health},
 	{"item_health_small", SP_item_health_small},
 	{"item_health_large", SP_item_health_large},
 	{"item_health_mega", SP_item_health_mega},
 
+#endif
 	{"info_player_start", SP_info_player_start},
 	{"info_player_deathmatch", SP_info_player_deathmatch},
 	{"info_player_coop", SP_info_player_coop},
@@ -198,10 +203,12 @@ spawn_t	spawns[] = {
 	{"target_crosslevel_target", SP_target_crosslevel_target},
 	{"target_laser", SP_target_laser},
 	{"target_help", SP_target_help},
+#ifndef KINGPIN
 	{"target_actor", SP_target_actor},
 	{"target_lightramp", SP_target_lightramp},
 	{"target_earthquake", SP_target_earthquake},
 	{"target_character", SP_target_character},
+#endif
 	{"target_string", SP_target_string},
 
 	{"worldspawn", SP_worldspawn},
@@ -219,11 +226,15 @@ spawn_t	spawns[] = {
 	{"misc_explobox", SP_misc_explobox},
 	{"misc_banner", SP_misc_banner},
 	{"misc_satellite_dish", SP_misc_satellite_dish},
+#ifndef KINGPIN
 	{"misc_actor", SP_misc_actor},
+#endif
 	{"misc_gib_arm", SP_misc_gib_arm},
 	{"misc_gib_leg", SP_misc_gib_leg},
 	{"misc_gib_head", SP_misc_gib_head},
+#ifndef KINGPIN
 	{"misc_insane", SP_misc_insane},
+#endif
 	{"misc_deadsoldier", SP_misc_deadsoldier},
 	{"misc_viper", SP_misc_viper},
 	{"misc_viper_bomb", SP_misc_viper_bomb},
@@ -236,6 +247,7 @@ spawn_t	spawns[] = {
 	{"misc_easterchick", SP_misc_easterchick},
 	{"misc_easterchick2", SP_misc_easterchick2},
 
+#ifndef KINGPIN
 	{"monster_berserk", SP_monster_berserk},
 	{"monster_gladiator", SP_monster_gladiator},
 	{"monster_gunner", SP_monster_gunner},
@@ -265,6 +277,7 @@ spawn_t	spawns[] = {
 	{"turret_base", SP_turret_base},
 	{"turret_driver", SP_turret_driver},
 
+#endif
 	{NULL, NULL}
 };
 
@@ -287,6 +300,10 @@ void ED_CallSpawn (edict_t *ent)
 		return;
 	}
 
+#ifdef KINGPIN
+	if (K_Spawn (ent))
+		return;
+#endif
 	// check item spawn functions
 	for (i=0,item=itemlist ; i<game.num_items ; i++,item++)
 	{
@@ -839,22 +856,31 @@ void SP_worldspawn (edict_t *ent)
 	if (deathmatch->value)
 		gi.configstring (CS_STATUSBAR, dm_statusbar);
 	else
+#ifdef KINGPIN
+		gi.configstring (CS_STATUSBAR, (char *)k_statusbar);
+#else
 		gi.configstring (CS_STATUSBAR, single_statusbar);
+#endif
 
 	//---------------
 
 
+#ifndef KINGPIN
 	// help icon for statusbar
 	gi.imageindex ("i_help");
 	level.pic_health = gi.imageindex ("i_health");
 	gi.imageindex ("help");
 	gi.imageindex ("field_3");
 
+#endif
 	if (!st.gravity)
 		gi.cvar_set("sv_gravity", "800");
 	else
 		gi.cvar_set("sv_gravity", st.gravity);
 
+#ifdef KINGPIN
+	K_WorldSpawn ();
+#else
 	snd_fry = gi.soundindex ("player/fry.wav");	// standing in lava / slime
 
 	PrecacheItem (FindItem ("Blaster"));
@@ -936,6 +962,7 @@ void SP_worldspawn (edict_t *ent)
 	gi.modelindex ("models/objects/gibs/skull/tris.md2");
 	gi.modelindex ("models/objects/gibs/head2/tris.md2");
 
+#endif
 //
 // Setup light animation tables. 'a' is total darkness, 'z' is doublebright.
 //

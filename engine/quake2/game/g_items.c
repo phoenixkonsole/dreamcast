@@ -1129,6 +1129,7 @@ void SpawnItem (edict_t *ent, gitem_t *item)
 		gi.modelindex (ent->model);
 }
 
+#ifndef KINGPIN          /* quake2/kp/k_items.c */
 //======================================================================
 
 gitem_t	itemlist[] = 
@@ -2214,3 +2215,5 @@ void SetItemNames (void)
 	power_screen_index = ITEM_INDEX(FindItem("Power Screen"));
 	power_shield_index = ITEM_INDEX(FindItem("Power Shield"));
 }
+
+#endif

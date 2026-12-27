@@ -22,7 +22,7 @@ typedef struct {
 	uint8_t depth, depthWrite;
 	uint8_t clampU, clampV;
 	uint8_t nearest;
-	uint8_t zero;       /* states are compared as memory: no gaps with random contents */
+	uint8_t fog;        /* 1: into the fog, 2: a factor for it, becomes white. States are compared as memory: no gaps with random contents */
 } rtState_t;
 
 #define RT_LAST 0x8000  /* with the index of the last corner of a strip */
@@ -39,5 +39,7 @@ int RTB_UploadPacked( int t, const void *data, int size );
 void RTB_Rect( int t, int x, int y, int w, int h, const uint16_t *p );
 unsigned RTB_Texel( int t, int x, int y );
 int RTB_TextureMemory( void );
+/* how thick it is and its colour; density 0: none */
+void RTB_Fog( float density, float r, float g, float b );
 int RT_HeapUsed( void );
 #endif

@@ -305,7 +305,11 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 		MSG_ReadPos (&net_message, to->old_origin);
 
 	if (bits & U_SOUND)
+#ifdef KINGPIN
+		to->sound = MSG_ReadShort (&net_message);
+#else
 		to->sound = MSG_ReadByte (&net_message);
+#endif
 
 	if (bits & U_EVENT)
 		to->event = MSG_ReadByte (&net_message);
@@ -1370,6 +1374,11 @@ void CL_CalcViewValues (void)
 		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
 		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8)
 		ops = ps;		// don't interpolate
+#ifdef KINGPIN
+	if ((ps->pmove.pm_flags ^ ops->pmove.pm_flags) & PMF_NO_PREDICTION || ps->pmove.pm_flags & PMF_NO_PREDICTION
+		&& abs(ops->pmove.origin[0] - ps->pmove.origin[0]) + abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 40*8)
+		ops = ps;		// from one camera to the next
+#endif
 
 	ent = &cl_entities[cl.playernum+1];
 	lerp = cl.lerpfrac;
@@ -1473,6 +1482,9 @@ void CL_AddEntities (void)
 	CL_AddProjectiles ();
 #endif
 	CL_AddTEnts ();
+#ifdef KINGPIN
+	KC_Frame ();
+#endif
 	CL_AddParticles ();
 	CL_AddDLights ();
 	CL_AddLightStyles ();

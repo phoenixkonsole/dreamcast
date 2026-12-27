@@ -19,6 +19,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#ifdef KINGPIN
+void K_CutThink (edict_t *p);
+#endif
 #include "m_player.h"
 
 
@@ -990,6 +993,15 @@ void ClientEndServerFrame (edict_t *ent)
 		return;
 	}
 
+#ifdef KINGPIN
+	if (ent->client->kp_cut)
+	{
+		K_CutThink (ent);
+		if (ent->client->kp_cut)
+			return;
+		ent->client->ps.gunindex = ent->client->kp_holster ? 0 : gi.modelindex (ent->client->pers.weapon->view_model);
+	}
+#endif
 	AngleVectors (ent->client->v_angle, forward, right, up);
 
 	// burn from lava, etc

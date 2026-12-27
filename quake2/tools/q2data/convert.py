@@ -22,7 +22,7 @@ from .order import ORDER
 
 SECTOR = 2048
 PICTURES = (".pcx", ".wal", ".tga")
-DROP = (".cin", ".dll", ".so", ".exe", ".txt", ".doc", ".html", ".ico", ".bmp", ".zip")
+DROP = (".lst", ".dat", ".cin", ".dll", ".so", ".exe", ".txt", ".doc", ".html", ".ico", ".bmp", ".zip")
 
 
 def fnv(name):
@@ -97,6 +97,10 @@ def convert(job):
             return levels.level(name, data, more, warn.append), [], warn
         if ext == ".md2":
             return [(name, models.md2(data))], [], warn
+        if ext == ".mdx":
+            return [(name, models.mdx(data, name)), (base + ".anm", models.movements(data))], [], warn
+        if ext == ".nav":
+            return [(name, models.nav(data))], [], warn
         if ext == ".wav":
             d, samples, rate = sounds.sound(name, data)
             return [(name, d)], [(name, samples, rate)], warn

@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 #include "g_local.h"
+#ifdef KINGPIN
+#include "../../../quake2/kp/k_local.h"
+#endif
 
 /*QUAKED target_temp_entity (1 0 0) (-8 -8 -8) (8 8 8)
 Fire an origin based temp entity event to the clients.
@@ -292,6 +295,11 @@ void use_target_changelevel (edict_t *self, edict_t *other, edict_t *activator)
 			gi.bprintf (PRINT_HIGH, "%s exited the level.\n", activator->client->pers.netname);
 	}
 
+#ifdef KINGPIN
+	if (K_ChangeLevel (self))
+		return;
+	K_GangSave (&g_edicts[1]);
+#endif
 	// if going to a new unit, clear cross triggers
 	if (strstr(self->map, "*"))	
 		game.serverflags &= ~(SFL_CROSS_TRIGGER_MASK);

@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 #include "g_local.h"
+#ifdef KINGPIN
+void K_SetStats (edict_t *e);
+#endif
 
 
 
@@ -380,6 +383,10 @@ void G_SetStats (edict_t *ent)
 	int			index, cells;
 	int			power_armor_type;
 
+#ifdef KINGPIN
+	K_SetStats (ent);
+	return;
+#endif
 	//
 	// health
 	//

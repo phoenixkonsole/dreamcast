@@ -20,6 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // g_weapon.c
 
 #include "g_local.h"
+#ifdef KINGPIN
+void K_WeaponUp (edict_t *e);
+#endif
 #include "m_player.h"
 
 
@@ -134,6 +137,10 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 	if (!(ent->spawnflags & DROPPED_ITEM) )
 	{
 		// give them some ammo with it
+#ifdef KINGPIN
+		if (!ent->item->ammo)
+			return true;
+#endif
 		ammo = FindItem (ent->item->ammo);
 		if ( (int)dmflags->value & DF_INFINITE_AMMO )
 			Add_Ammo (other, ammo, 1000);
@@ -177,9 +184,11 @@ void ChangeWeapon (edict_t *ent)
 
 	if (ent->client->grenade_time)
 	{
+#ifndef KINGPIN
 		ent->client->grenade_time = level.time;
 		ent->client->weapon_sound = 0;
 		weapon_grenade_fire (ent, false);
+#endif
 		ent->client->grenade_time = 0;
 	}
 
@@ -224,8 +233,12 @@ void ChangeWeapon (edict_t *ent)
 			ent->client->anim_end = FRAME_pain304;
 			
 	}
+#ifdef KINGPIN
+	K_WeaponUp (ent);
+#endif
 }
 
+#ifndef KINGPIN
 /*
 =================
 NoAmmoWeaponChange
@@ -272,6 +285,7 @@ void NoAmmoWeaponChange (edict_t *ent)
 	ent->client->newweapon = FindItem ("blaster");
 }
 
+#endif
 /*
 =================
 Think_Weapon
@@ -366,6 +380,7 @@ void Drop_Weapon (edict_t *ent, gitem_t *item)
 }
 
 
+#ifndef KINGPIN          /* quake2/kp/k_weapon.c */
 /*
 ================
 Weapon_Generic
@@ -1432,3 +1447,5 @@ void Weapon_BFG (edict_t *ent)
 
 
 //======================================================================
+
+#endif

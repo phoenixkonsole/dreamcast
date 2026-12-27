@@ -275,6 +275,9 @@ void CL_PrepRefresh (void)
 	SCR_TouchPics ();
 	Com_Printf ("                                     \r");
 
+#ifdef KINGPIN
+	KC_Level ();
+#endif
 	CL_RegisterTEntModels ();
 
 	num_cl_weaponmodels = 1;

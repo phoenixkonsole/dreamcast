@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 #include "g_local.h"
+#ifdef KINGPIN
+#include "../../../quake2/kp/k_local.h"
+#endif
 #include "m_player.h"
 
 void ClientUserinfoChanged (edict_t *ent, char *userinfo);
@@ -610,7 +613,11 @@ void InitClientPersistant (gclient_t *client)
 
 	memset (&client->pers, 0, sizeof(client->pers));
 
+#ifdef KINGPIN
+	item = FindItem("Pipe");
+#else
 	item = FindItem("Blaster");
+#endif
 	client->pers.selected_item = ITEM_INDEX(item);
 	client->pers.inventory[client->pers.selected_item] = 1;
 
@@ -1250,6 +1257,9 @@ void PutClientInServer (edict_t *ent)
 
 	gi.linkentity (ent);
 
+#ifdef KINGPIN
+	K_GangLoad (ent);
+#endif
 	// force the current weapon up
 	client->newweapon = client->pers.weapon;
 	ChangeWeapon (ent);
@@ -1587,6 +1597,26 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 		return;
 	}
 
+#ifdef KINGPIN
+	if (client->kp_cut || client->kp_shop.keeper)
+	{
+		client->ps.pmove.pm_type = PM_FREEZE;
+		client->oldbuttons = client->buttons;
+		client->buttons = ucmd->buttons;
+		client->latched_buttons |= client->buttons & ~client->oldbuttons;
+		if (!client->kp_cut)
+			K_ShopKey (ent, ucmd->forwardmove > 50 ? 1 : ucmd->forwardmove < -50 ? 2 : ucmd->buttons & (BUTTON_USE | BUTTON_ATTACK) ? 3 : ucmd->upmove ? 4 : 0);
+		else if (client->latched_buttons || ucmd->upmove)
+			client->kp_skip = 1;
+		for (i=0 ; i<3 ; i++)		/* the view stays where it was */
+		{
+			client->ps.pmove.delta_angles[i] = ANGLE2SHORT(client->v_angle[i]) - ucmd->angles[i];
+			client->resp.cmd_angles[i] = SHORT2ANGLE(ucmd->angles[i]);
+		}
+		return;
+	}
+	K_Pull (ent, ucmd->forwardmove);
+#endif
 	pm_passent = ent;
 
 	if (ent->client->chase_target) {
@@ -1698,6 +1728,13 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 	client->oldbuttons = client->buttons;
 	client->buttons = ucmd->buttons;
 	client->latched_buttons |= client->buttons & ~client->oldbuttons;
+#ifdef KINGPIN
+	if (client->latched_buttons & BUTTON_USE && ent->health > 0)
+	{
+		client->latched_buttons &= ~BUTTON_USE;
+		K_Activate (ent);
+	}
+#endif
 
 	// save light level the player is standing on for
 	// monster sighting AI

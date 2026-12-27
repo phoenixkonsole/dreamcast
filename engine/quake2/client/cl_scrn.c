@@ -778,15 +778,24 @@ void SCR_TileClear (void)
 #define STAT_MINUS		10	// num frame for '-' stats digit
 char		*sb_nums[2][11] = 
 {
+#ifdef KINGPIN
+	{"hud_0", "hud_1", "hud_2", "hud_3", "hud_4", "hud_5", "hud_6", "hud_7", "hud_8", "hud_9", "hud_-"},
+	{"rhud_0", "rhud_1", "rhud_2", "rhud_3", "rhud_4", "rhud_5", "rhud_6", "rhud_7", "rhud_8", "rhud_9", "rhud_-"}
+#else
 	{"num_0", "num_1", "num_2", "num_3", "num_4", "num_5",
 	"num_6", "num_7", "num_8", "num_9", "num_minus"},
 	{"anum_0", "anum_1", "anum_2", "anum_3", "anum_4", "anum_5",
 	"anum_6", "anum_7", "anum_8", "anum_9", "anum_minus"}
+#endif
 };
 
 #define	ICON_WIDTH	24
 #define	ICON_HEIGHT	24
+#ifdef KINGPIN
+#define	CHAR_WIDTH	8
+#else
 #define	CHAR_WIDTH	16
+#endif
 #define	ICON_SPACE	8
 
 
