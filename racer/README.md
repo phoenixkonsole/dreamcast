@@ -4,10 +4,11 @@ Eine Portierung des Fahrsimulators **Racer** von Ruud van Gaal ([racer.nl](http:
 mit der Physik des Originals: Reifen nach Pacejka, Federn, Differenzial, Kupplung, Motor mit Drehmomentkurve und
 die Starrkörper-Bibliothek ODE, in Schritten von 5 ms.
 
-Neu für die Konsole sind Grafik, Klang, Menü, Kameras, die Computergegner (Racer 0.5 hatte noch keine) und der geteilte
-Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
+Neu für die Konsole sind Grafik, Klang, Menü, Kameras, die Computergegner (Racer 0.5 hatte noch keine), der geteilte
+Bildschirm und das Netzwerkspiel. Deutsch oder Englisch, je nach Einstellung der Konsole.
 
 * **Rennen** gegen bis zu drei Gegner in vier Stärken, **Zeitfahren** und **zwei Spieler** auf geteiltem Bildschirm
+* **Netzwerk:** zwei bis vier Konsolen in einem Rennen, dazu Computergegner; mit Breitband-, LAN-Adapter oder Modem
 * Automatik oder Schaltung von Hand; vier Kameras, darunter der Platz am Steuer mit Zeigern im Armaturenbrett; nach dem Rennen die Fernsehkameras der Strecke
 * **Wiederholung** nach dem Rennen (Y) oder aus der Pause: von der Strecke, von hinten oder vom Fahrersitz jedes Autos, mit
   Zeitlupe und Spulen. Sie bleibt nur bis zum Verlassen des Rennens erhalten
@@ -30,6 +31,20 @@ Bildschirm. Deutsch oder Englisch, je nach Einstellung der Konsole.
 | Pause | Start | Start |
 
 In der Wiederholung: A hält an, X Zeitlupe, L und R spulen (ganz gedrückt schneller), Y Kamera, hoch und runter anderes Auto, B zurück.
+
+## Netzwerkspiel
+
+Alle brauchen dieselbe Disc (dieselben Autos und Strecken). Modus „Netzwerk“ wählen, Strecke, Runden und zwei Autos einstellen, „Fahren“:
+
+* **Einer lädt ein.** Es gelten seine Einstellungen; er startet das Rennen, wenn alle da sind
+* **Die anderen** sehen ihn im selben Netz von selbst in der Liste. Sonst geben sie seine Adresse ein; er sieht sie unter den Mitspielern
+* Jeder nimmt mit links und rechts eines der beiden Autos: Mehr als zwei Modelle passen nicht in den Speicher
+* **Übers Internet** gilt die öffentliche Adresse des Gastgebers, und sein Router muss UDP-Port 24305 an die Konsole weiterleiten
+* Das **Modem** wählt die Nummer, die der Browser der Konsole gespeichert hat, sonst eine beliebige mit dem Zugang „dream“/„dreamcast“,
+  wie ihn ein DreamPi annimmt. Einladen sollte besser jemand mit Adapter
+* Ein Netzwerkrennen hält nicht an. Steigt jemand aus, fährt der Computer weiter; geht der Gastgeber, ist das Rennen zu Ende
+
+Jede Konsole rechnet ihr eigenes Auto und teilt 10- bis 25-mal in der Sekunde mit, wo es ist. Beim Rempeln können sich die Bilder kurz unterscheiden.
 
 ## Disc bauen
 
@@ -67,6 +82,7 @@ Alles Weitere steht in [LICENSE](LICENSE).
 | --- | --- |
 | `src/sim.cpp`, `src/world.cpp` | führen die Autos von Racer; finden den Boden unter den Rädern und Hindernisse |
 | `src/driver.c` | die Computerfahrer |
+| `src/net.c`, `src/line.c` | Netzwerkspiel; Adapter und Modem |
 | `src/replay.c` | zeichnet das Rennen auf und spielt es ab |
 | `src/gfx.c`, `src/sound.c`, `src/main.c` | Grafik, Klang, Rennen und Menü |
 | `compat/` | ersetzt Header von Racer, die OpenGL, Fenster, Netz und Klang des PCs brauchen |
@@ -77,4 +93,6 @@ Alles Weitere steht in [LICENSE](LICENSE).
 
 Im Emulator Flycast getestet, dort meist mit 60 Bildern pro Sekunde und zu zweit mit 50 bis 60; auf
 großen fremden Strecken sind es 30 bis 60. Auf einer echten Konsole wurde es noch nicht
-ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Es fehlt: Netzwerkspiel.
+ausprobiert, dort kann es langsamer laufen. Den Klang hat noch niemand mit den Ohren geprüft. Das Netzwerkspiel
+lief zwischen zwei Emulatoren, auch mit Modem, 100 ms Verzögerung und 5 % verlorenen Paketen, und mit vier Teilnehmern im Test auf dem PC.
+Im Emulator Flycast 2.7 kann der nachgebildete Breitbandadapter abstürzen; das betrifft auch andere Programme.

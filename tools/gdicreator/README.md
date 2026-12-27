@@ -312,8 +312,8 @@ After changes to the program: `make -C renegade creator`.
 
 The car simulator by Ruud van Gaal with its original physics. The creator shows the licence, downloads car and track (8 MB) from
 [racer.nl](http://www.racer.nl) after you have accepted it and checks their SHA-256. With your own folder of Racer 0.5
-all cars in `data/cars` and tracks in `data/tracks` come along. Only the car and track of the download were tested, in Flycast,
-not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
+all cars in `data/cars` and tracks in `data/tracks` come along, many for later versions of Racer too; very large tracks are left out.
+It has a split screen for two, replays and a network game for up to four consoles. Tested in Flycast, not on a real console. **For non-commercial use only: neither the program nor the discs may be sold.** Controls and state:
 [racer/README.md](../../racer/README.md) (German).
 
 ```sh
@@ -711,7 +711,8 @@ Nach Änderungen am Programm: `make -C renegade creator`.
 
 Der Fahrsimulator von Ruud van Gaal mit seiner Originalphysik. Der Creator zeigt die Lizenz, lädt nach deiner Zustimmung Auto und
 Strecke (8 MB) von [racer.nl](http://www.racer.nl) und prüft ihre SHA-256. Aus deinem eigenen Ordner von Racer 0.5 kommen alle
-Autos in `data/cars` und Strecken in `data/tracks` mit. Getestet sind nur Auto und Strecke aus dem Download, in Flycast,
+Autos in `data/cars` und Strecken in `data/tracks` mit, auch viele für neuere Versionen von Racer; sehr große Strecken bleiben weg.
+Es gibt einen geteilten Bildschirm für zwei, Wiederholungen und ein Netzwerkspiel für bis zu vier Konsolen. In Flycast getestet,
 nicht auf einer echten Konsole. **Nur für nicht kommerzielle Zwecke: Weder das Programm noch die Discs dürfen verkauft werden.**
 Steuerung und Stand: [racer/README.md](../../racer/README.md).
 

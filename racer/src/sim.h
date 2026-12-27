@@ -42,6 +42,9 @@ void sim_place(int car,int where);
 void sim_put(int car,const float from[3],const float to[3]);    // nose at from, tail towards to
 void sim_input(int car,const SimInput *in);
 void sim_run(int ms);
+// How a car moves: place, how it lies (w x y z), speed and turning in the world. For cars that another console drives.
+void sim_motion(int car,float *p,float *q,float *v,float *w);
+void sim_follow(int car,const float *p,const float *q,const float *v,const float *w,float age,int ms);    // age: s since then
 int sim_time(void);
 const SimCar *sim_car(int car);
 SimCar *sim_edit(int car);                              // for the replay; sim_refresh() undoes it
