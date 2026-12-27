@@ -7,10 +7,12 @@
 #include "moh_map.h"
 
 namespace {
-struct Step { float seconds, forward, side, up, yaw, pitch; int buttons; char command[80]; } steps[64];
+struct Step { float seconds, forward, side, up, yaw, pitch; int buttons; char command[80]; } steps[96];
 int stepCount;
 bool (*own)(const char *);
 void (*ready)(bool);
+float way[128][3];                      // of ": to"
+int wayCount, wayAt;
 float burst, rest;                      // of ": fight"
 
 bool german(const gentity_t *e) {
@@ -62,6 +64,8 @@ void turnTo(Vec eye, Vec at, float &yaw, float &pitch, float seconds, float quic
 
 }
 
+int (*walkRoute)(const float *from, const float *to, float (*points)[3], int most);
+bool (*walkFind)(const char *name, float *at, float *health);
 bool walkFilm;
 static float yaw, pitch;
 void walkAnew() { yaw = pitch = 0; }
@@ -79,7 +83,7 @@ PlayInput walkInput(float seconds) {
         } else {
             if (!strcmp(s.command, "film")) walkFilm = true;
             else if (!strncmp(s.command, "fight ", 6)) { burst = rest = 0; sscanf(s.command + 6, "%f %f", &burst, &rest); }
-            else if (!strncmp(s.command, "go ", 3) || !strcmp(s.command, "run") || !strncmp(s.command, "look ", 5)) ;
+            else if (!strncmp(s.command, "go ", 3) || !strcmp(s.command, "run") || !strncmp(s.command, "look ", 5) || !strncmp(s.command, "to ", 3) || !strncmp(s.command, "press ", 6) || !strncmp(s.command, "shoot ", 6)) wayCount = 0;
             else if (!strncmp(s.command, "server ", 7)) { Cbuf_AddText(s.command + 7); Cbuf_AddText("\n"); }
             else if (!own || !own(s.command)) { Cmd_TokenizeString(s.command); ge->ClientCommand(SV_GentityNum(0)); }
         }
@@ -113,6 +117,57 @@ PlayInput walkInput(float seconds) {
         if (still > 0.4f) in.up = 1;
         if (still > 0.6f) still = 0;
     }
+    if (sscanf(s.command, "press %f %f %f", &x, &y, &z) == 3) {
+        turnTo(eye, {x, y, z}, yaw, pitch, seconds, 5, off);
+        if (off < 5 && fmodf(past, 1) < 0.3f) in.buttons |= BUTTON_USE;
+    }
+    float goal[3], health;
+    const bool shoot = !strncmp(s.command, "shoot ", 6);
+    bool go = !strncmp(s.command, "to ", 3), known = false;
+    if (go) known = sscanf(s.command + 3, "%f %f %f", goal, goal + 1, goal + 2) == 3 || walkFind(s.command + 3, goal, &health);
+    if (shoot) {
+        known = walkFind(s.command + 6, goal, &health);
+        if (past <= seconds) printf("[moh] %s: health %d, ammunition %d\n", s.command, known ? int(health) : -1, me->stats[STAT_CLIPAMMO] + me->stats[STAT_AMMO]);
+        if (!known || health <= 0) { printf("[moh] %s: destroyed, ammunition %d\n", s.command, me->stats[STAT_CLIPAMMO] + me->stats[STAT_AMMO]); past = s.seconds; }
+        else {
+            trace_t t;
+            vec3_t from = {eye.x, eye.y, eye.z}, small = {-6, -6, -6}, big = {6, 6, 6};
+            SV_Trace(&t, from, small, big, goal, 0, MASK_SHOT & ~CONTENTS_TRIGGER, qfalse, qfalse);
+            go = Distance(t.endpos, goal) > 220 || Distance(from, goal) > 2600;
+            if (!go) {
+                turnTo(eye, {goal[0], goal[1], goal[2]}, yaw, pitch, seconds, 5, off);
+                if (off < 1 && fmodf(past, 1) < 0.3f) in.buttons |= BUTTON_ATTACKLEFT;
+            }
+        }
+    }
+    if (go && past < s.seconds) {
+        static float lost, best;
+        const float left = known ? hypotf(goal[0] - eye.x, goal[1] - eye.y) : 0;
+        if (!wayCount || lost > 3) {
+            if (wayCount) printf("[moh] stuck at %d %d %d, on the way to %d %d %d\n", int(eye.x), int(eye.y), int(me->origin[2]), int(way[wayAt][0]), int(way[wayAt][1]), int(way[wayAt][2]));
+            lost = wayAt = 0;
+            best = 1e9f;
+            wayCount = known ? walkRoute(me->origin, goal, way, 127) : 0;
+            if (!wayCount) { printf("[moh] no way: %s\n", s.command); past = s.seconds; }
+            else { VectorCopy(goal, way[wayCount]); ++wayCount; }
+        }
+        auto far = [&](int i) { return hypotf(way[i][0] - eye.x, way[i][1] - eye.y); };
+        while (wayCount && wayAt < wayCount - 1 && far(wayAt) < 28) { ++wayAt; best = 1e9f; }
+        if (left < 40) past = s.seconds;
+        else if (wayCount) {
+            const float *p = way[wayAt], dx = p[0] - eye.x, dy = p[1] - eye.y, d = hypotf(dx, dy) + 1, a = me->viewangles[YAW] * float(M_PI) / 180;
+            if (d < best - 4) { best = d; lost = 0; } else lost += seconds;
+            if (!foe) turnTo(eye, {p[0], p[1], eye.z + (p[2] - me->origin[2]) * 0.5f}, yaw, pitch, seconds, 6, off);
+            in.forward = (dx * cosf(a) + dy * sinf(a)) / d;
+            in.side = (dx * sinf(a) - dy * cosf(a)) / d;
+            in.buttons |= BUTTON_RUN;
+            if (lost > 0.5f) {                          // a door or a step
+                if (fmodf(lost, 1) < 0.3f) in.buttons |= BUTTON_USE;
+                if (fmodf(lost, 1) > 0.6f) in.up = 1;
+            }
+        }
+    }
+    if (me->pm_flags & PMF_TURRET && strncmp(s.command, "press", 5)) in.buttons = fmodf(past, 1) < 0.3f ? BUTTON_USE : 0;     // off the machine gun again
     in.yaw = yaw;
     in.pitch = pitch;
     if (run) in = walkOther(0, seconds);
@@ -175,7 +230,7 @@ void walkLoad(FILE *f, bool (*platform)(const char *), void (*after)(bool)) {
     Step s = {};
     own = platform;
     ready = after;
-    while (stepCount < 64 && fgets(text, sizeof(text), f)) {
+    while (stepCount < 96 && fgets(text, sizeof(text), f)) {
         text[strcspn(text, "\r\n")] = 0;
         if (text[0] == ':') { Q_strncpyz(s.command, text + 2, sizeof(s.command)); continue; }
         if (sscanf(text, "%f %f %f %f %f %f %d", &s.seconds, &s.forward, &s.side, &s.up, &s.yaw, &s.pitch, &s.buttons) != 7) break;

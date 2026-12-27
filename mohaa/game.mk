@@ -42,7 +42,7 @@ $(OUT)/$(1)/sys/%.o: sys/%.cpp
 $(OUT)/$(1)/game/%.o: sys/%.cpp
 	@mkdir -p $$(dir $$@)
 	@$$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$(GAME_DEFS) $$< -o $$@
-$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o) $(OUT)/$(1)/game/moh_nobots.o
+$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o) $(OUT)/$(1)/game/moh_nobots.o $(OUT)/$(1)/game/moh_route.o
 	@$$($(1)_LD) -r --force-group-allocation -o $$@ $$^
 $(OUT)/$(1)/game.o: $(OUT)/$(1)/game-all.o
 	$$($(1)_OBJCOPY) --keep-global-symbol=$$($(1)_US)GetGameAPI $$< $$@
