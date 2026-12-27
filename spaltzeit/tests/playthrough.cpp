@@ -572,7 +572,7 @@ static void resumed(Game &g, int chapter) {
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
     }
-    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : chapter == 7 ? 11 : chapter == 8 ? 8 : 0), "Zahl der Abschnitte");
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : chapter == 7 ? 11 : chapter == 8 ? 9 : 0), "Zahl der Abschnitte");
 }
 
 // Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate

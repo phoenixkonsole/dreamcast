@@ -1110,9 +1110,9 @@ const NeonStop NEON_STOPS[] = {
     {"flug9", neon::RIDE, {}, 0, 0, 34, 6},
     {"dach8", neon::SUMMIT, {160.5f, 245}, 1.57f, .06f, 3, 0},
     {"dach9", neon::SUMMIT, {}, 0, 0, 9, 6},
-    {"asche8", neon::FALLOUT, {160.5f, 247}, -1.2f, .10f, 20, 0},
+    {"asche8", neon::FALLOUT, {160.5f, 247}, -1.2f, .22f, 20, 0},
     {"asche9", neon::FALLOUT, {160.5f, 247}, 1.5f, .10f, 31, 0},
-    {"asche7", neon::FALLOUT, {160.5f, 247}, .5f, .08f, 30.5f, 0},
+    {"asche7", neon::FALLOUT, {160.5f, 247}, .5f, .16f, 32.5f, 0},
     {"leute8", neon::ARRIVE, {160.5f, 72}, 1.57f, 0, 0, 1},
     {"kampf8", neon::BARRICADE, {160.5f, 72}, 1.57f, 0, 0, 2},
 };

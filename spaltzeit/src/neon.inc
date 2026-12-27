@@ -9,15 +9,18 @@ const Sign *signs8;
 int signCount;
 Mesh street8[6][3], car8[3], flyer8[3];         // neon::COUPE bis AIRCON, Verkehr, Drohne
 constexpr Air NEON_AIR{0xff2c2840, 18, 172, {.92f, .92f, .98f}, {.96f, .98f, 1.04f}};
+// Beim Raketenstart steht die dunkle Stadt vor einem brennenden Himmel
+inline float blazing(const Game &g) { return g.era == neon::FALLOUT ? int(clamp((g.stageTime - 7) / 9, 0, 1) * 16) / 16.f : 0; }
 Air neonAir(const Game &g) {
     Air a = NEON_AIR;
     const float w = int(clamp(g.crimson, 0, 1) * 8) / 8.f, o = int(clamp(g.outage, 0, 1) * 8) / 8.f;
     a.horizon = dim(blend(NEON_AIR.horizon, 0xff401820, w), uint32_t(256 * (1 - .6f * o)));
+    a.horizon = blend(a.horizon, 0xff4c2214, blazing(g));
     if (g.era == neon::RIDE) { a.fog = 30; a.far = 190; }
     if (g.era >= neon::SUMMIT) { a.fog = 26; a.far = 185; }
     return a;
 }
-int neonHour(const Game &g) { return int(clamp(g.crimson, 0, 1) * 8) + 16 * int(clamp(g.outage, 0, 1) * 8) + 256 * (g.era == neon::RIDE) + 512 * (g.era >= neon::SUMMIT); }
+int neonHour(const Game &g) { return int(blazing(g) * 16) * 1024 + int(clamp(g.crimson, 0, 1) * 8) + 16 * int(clamp(g.outage, 0, 1) * 8) + 256 * (g.era == neon::RIDE) + 512 * (g.era >= neon::SUMMIT); }
 
 // Farbe des Lichts an einem Ort, aus dem Boden abgelesen; in 16 Stufen, damit skin() seine Farbtafeln behält
 void setHue(uint32_t c) {
@@ -36,7 +39,7 @@ uint32_t lightColor(Vec p) {
     return moody ? mooded(c) : c;
 }
 // Jeder Passant trägt eine andere Farbe, sonst liefen lauter Doppelgänger herum
-constexpr uint32_t DYES[] = {0xffffffff, 0xffe0a078, 0xff88c8b8, 0xffe8d890, 0xffa8a0f0, 0xffb0b0b0, 0xfff09098};
+constexpr uint32_t DYES[] = {0xffffffff, 0xffe8c0a4, 0xffb0dcd0, 0xffe8dcb4, 0xffc4c0f0, 0xffc4c4c4, 0xfff0b8b8};
 uint32_t dye = 0xffffffff;
 uint32_t dyed(uint32_t c, uint32_t d) {
     auto k = [&](int at) { return ((c >> at & 255) * (d >> at & 255) / 255) << at; };
@@ -115,7 +118,7 @@ ALONE void drawLots8(const Game &g) {
 // Smog über der Stadt, dahinter Türme bis zum Rand der Welt
 ALONE void drawNeonSky(const Game &g) {
     loadMatrix(view);
-    const float w = warm8, off = clamp(g.outage, 0, 1);
+    const float w = warm8, off = clamp(g.outage, 0, 1), lit8 = blazing(g);
     const uint32_t low = air.horizon, k = moodAll;
     const struct { float el; uint32_t c; } band[] = {{-.6f, low}, {.03f, low}, {.20f, dim(blend(0xff201e34, 0xff34121a, w), k)}, {.55f, dim(blend(0xff12131f, 0xff1c0a10, w), k)}, {1.55f, dim(blend(0xff080a12, 0xff0c0508, w), k)}};
     constexpr int SEG = 16;
@@ -124,7 +127,7 @@ ALONE void drawNeonSky(const Game &g) {
         Point p[SEG + 2];
         for (int q = 0; q <= SEG / 2; ++q) for (int e = 0; e < 2; ++e) {
             const float a = 2 * PI * (q + half * SEG / 2) / SEG, el = band[b + 1 - e].el;
-            const float burn = clamp(1 - fabsf(el) * 1.9f, 0, 1) * (.10f + .10f * w) * (.8f + .2f * sinf(a * 3 + 1)) * (1 - off) + flash * .25f;
+            const float burn = clamp(1 - fabsf(el) * 1.9f, 0, 1) * (.10f + .10f * w) * (.8f + .2f * sinf(a * 3 + 1)) * (1 - off) + flash * .25f + lit8 * clamp(1 - fabsf(el) * .8f, 0, 1) * (.42f + .14f * sinf(a * 4 + g.time * .7f));
             uint32_t c = warmed(band[b + 1 - e].c, clamp(burn, 0, 1));
             if (storm > 0) c = blend(c, 0xff9098c8, storm * .5f * (.5f + .5f * sinf(a + g.time * .1f)));
             p[q * 2 + e] = {project(view.o + dirOf(a, el) * 600), 0, 0, c};
@@ -182,7 +185,8 @@ ALONE void drawSigns8(const Game &g) {
         uint32_t c = q.c & 0xffffff;
         if (warm8 > 0) c = blend(c, mooded(q.c | 0x300000), warm8) & 0xffffff;
         const uint32_t a = uint32_t(on * 255) << 24;
-        const Vec h = q.flags & FACING ? side * q.hx : Vec{q.hx, q.hy, 0}, z{0, 0, q.hz};
+        const float turned = q.flags & TWOSIDED && dx * q.hy - dy * q.hx < 0 ? -1 : 1;      // Fahnen liest man von beiden Seiten richtig herum
+        const Vec h = q.flags & FACING ? side * q.hx : Vec{q.hx, q.hy, 0} * turned, z{0, 0, q.hz};
         if (seen) {
             const Point p[4] = {{project(at - h - z), q.u0, q.v1, a | c}, {project(at - h + z), q.u0, q.v0, a | c}, {project(at + h - z), q.u1, q.v1, a | c}, {project(at + h + z), q.u1, q.v0, a | c}};
             emit(M_NEON, p, 4);
@@ -557,15 +561,20 @@ ALONE void drawNeonAir(const Game &g) {
         for (int k = 1; k < 7; ++k) billboard(M_SMOKE, r.pos + tail * (k * 7.f), 1.2f + k * .8f, uint32_t(150 - k * 20) << 24 | (k < 3 ? 0xc89060 : 0x605860), k + r.pos.x);
     }
     if (g.era == FALLOUT) {
-        for (int k = 0; k < 26 && g.stageTime > 7; ++k) {       // ringsum am Horizont steigen sie auf
-            const float s = g.stageTime - 7 - k * .75f;
+        for (int k = 0; k < 150 && g.stageTime > 7; ++k) {       // ringsum am Horizont steigen sie auf, Welle um Welle
+            const float s = g.stageTime - 7 - sqrtf(k * 1.9f) - .3f * (k % 7);
             if (s < 0) continue;
-            const float a = k * 2.4f, e = .02f + .055f * s + .004f * s * s;
-            if (e > 1.2f) continue;
-            const Vec d = dirOf(a, e), low = dirOf(a, fmaxf(e - .30f, 0));
-            if (dot(d, view.f) < .3f) continue;
-            sprite(M_GLOW, d, 500, 9, 0xe0ffb060);
-            segment(M_BEAM, view.o + d * 500, view.o + low * 500, 1.6f, 0xb0ffb070, 0x00a06040);
+            const float lean = .05f * sinf(k * 7.3f), a = k * 2.39996f, near = .6f + .4f * sinf(k * 3.1f);
+            auto way = [&](float t) { t = fmaxf(t, 0); const float e = .01f + (.030f * t + .0042f * t * t) * (.7f + .5f * near); return dirOf(a + lean * e * e * 6, e); };
+            const Vec d = way(s);
+            if (d.z > .97f || dot(d, view.f) < .3f) continue;
+            const float big = .7f + .8f * near;
+            sprite(M_GLOW, d, 500, 9 * big, 0xffffb868);
+            sprite(M_GLOW, d, 499, 3 * big, 0xffffffff);
+            const Vec p1 = way(s - 1.1f), p2 = way(s - 2.6f), p3 = way(s - 4.6f);
+            segment(M_BEAM, view.o + d * 500, view.o + p1 * 500, 2.1f * big, 0xe0ffc080, 0x90d08050);
+            segment(M_BEAM, view.o + p1 * 500, view.o + p2 * 500, 2.6f * big, 0x90d08050, 0x50906048);
+            segment(M_BEAM, view.o + p2 * 500, view.o + p3 * 500, 3.2f * big, 0x50906048, 0x00604840);
         }
         static constexpr struct { float at, a; } HIT[] = {{29, .5f}, {31, 2.6f}, {32.6f, 1.45f}, {34, -1.2f}, {35.2f, 3.6f}};
         for (const auto &h : HIT) {                      // die ersten schlagen hinter dem Horizont ein
@@ -575,7 +584,13 @@ ALONE void drawNeonAir(const Game &g) {
             if (dot(d, view.f) < -.2f) continue;
             const float f = expf(-s * .9f);
             sprite(M_GLOW, d, 500, 160 + 240 * f, uint32_t(90 + 160 * f) << 24 | 0xffd0a0);
-            for (int k = 0; k < 6; ++k) sprite(M_SMOKE, dirOf(h.a + .022f * sinf(k * 2.f) * fminf(s, 3), .01f + .02f * k * fminf(s, 3) * .8f), 495, 9 + k * k * .9f, uint32_t(clamp(s, 0, 1) * 200) << 24 | (k > 3 ? 0xd88858 : 0x80504a));
+            const float up = .20f * (1 - expf(-s * .55f)), wide = .10f * (1 - expf(-s * .5f));      // Stiel und Hut
+            const uint32_t thick = uint32_t(clamp(s * 1.5f, 0, 1) * 225) << 24;
+            for (int k = 0; k < 6; ++k) sprite(M_SMOKE, dirOf(h.a + .006f * sinf(k * 2.f + s), .005f + up * k / 6), 495, 11 + 2.5f * (k == 0) * wide * 60, thick | (blend(0xffd07840, 0xff7a4438, k / 6.f) & 0xffffff));
+            for (int k = 0; k < 11; ++k) {
+                const float q = k * .5712f + s * .2f;
+                sprite(M_SMOKE, dirOf(h.a + wide * sinf(q), up + wide * .38f * cosf(q) + .012f), 492 + 6 * cosf(q * 2), 15 + 190 * wide, thick | (cosf(q) > .2f ? 0xe89a68 : 0x984c34));
+            }
             sprite(M_GLOW, d, 490, 40 * f + 10, 0xffffffff);
         }
     }

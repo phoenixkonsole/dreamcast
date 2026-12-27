@@ -905,7 +905,7 @@ void Game::stepNeon(const Input &in, float dt) {
             crimson = fmaxf(1 - stageTime * .5f, 0);
             outage = clamp(stageTime * .5f, 0, .85f);
             if (at(5)) { say(TOO_LATE); sound(CHIME, me.pos, 1, false); }
-            if (stageTime > 6.5f && stageTime < 26 && random() < dt * 2.2f) {
+            if (stageTime > 6.5f && stageTime < 26 && random() < dt * 3.4f) {
                 Missile &r = missile[nextMissile++ % MISSILES];
                 const float a = random() * 6.28f, d = 55 + random() * 110;
                 r = {me.pos + Vec{cosf(a) * d, sinf(a) * d, -45}, 0};

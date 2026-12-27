@@ -44,7 +44,7 @@ enum Kind : uint8_t { COUPE, ATRA, VENDING, NOODLES, GATEWAY, AIRCON, DUMPSTER, 
 struct Site { float x, y, yaw; int kind; };
 constexpr Site SITES[] = {
     {105, 85, 0, NOODLES}, {121.8f, 80, 1.5708f, STALL}, {117.6f, 86.6f, 0, STALL}, {93, 73.9f, 3.1416f, STALL}, {70.5f, 73.9f, 3.1416f, STALL}, {81, 67.1f, 0, STALL}, {52, 73.9f, 3.1416f, STALL}, {119, 67.2f, 0, STALL},
-    {57.7f, 44, 0, GATEWAY}, {97.5f, 70.5f, 1.5708f, GATEWAY},
+    {57.7f, 44, 1.5708f, GATEWAY}, {97.5f, 70.5f, 0, GATEWAY},
     {62.5f, 41, 3.1416f, DUMPSTER}, {50, 26.2f, 0, DUMPSTER}, {61, 67.4f, 0, VENDING}, {76, 67.2f, 0, VENDING}, {100, 77, -1.5708f, VENDING}, {123.4f, 85, 1.5708f, VENDING}, {117, 107, 0, VENDING}, {131, 72.9f, 0, DUMPSTER}, {41.6f, 88, 1.5708f, DUMPSTER}, {87.4f, 44, 1.5708f, DUMPSTER},
     {110.6f, 100, 1.5708f, DUMPSTER}, {127.2f, 140, 1.5708f, DUMPSTER}, {202.9f, 150, 1.5708f, DUMPSTER}, {190, 60.9f, 0, DUMPSTER}, {144, 77, 3.1416f, VENDING},
     // Allee und Querstraßen: geparkte Wagen und Laternen
