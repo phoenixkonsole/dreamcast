@@ -1,0 +1,69 @@
+/* Drives a race on the PC as fast as it goes and prints what happened. Run inside the data folder.
+   (c) 2026 Pascal Papara, GPL v3 */
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+#include <chrono>
+#include <malloc.h>
+#include "race.h"
+
+int main(int argc, char **argv) {
+    int laps = argc > 1 ? atoi(argv[1]) : 1, cars = argc > 2 ? atoi(argv[2]) : 4, seconds = argc > 3 ? atoi(argv[3]) : 400;
+    bool player = argc > 4 && atoi(argv[4]);
+    RaceSetup s = {};
+    s.track = "tracks/circuit/espie/espie.xml";
+    s.laps = laps;
+    s.type = RM_TYPE_RACE;
+    s.skill = 5;
+    s.ncars = cars;
+    s.damage = s.fuel = 1;
+    for (int i = 0; i < cars; i++) { s.grid[i].player = -1; s.grid[i].driver = i + 1; }
+    if (player) { s.players = 1; s.grid[0].player = 0; s.grid[0].car = "sc-cavallo-360"; s.autogear[0] = s.helps[0] = true; }
+    size_t before = mallinfo2().uordblks;
+    auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    double t0 = now();
+    if (!race_init(s)) { fprintf(stderr, "race_init failed\n"); return 1; }
+    printf("track %s %.0f m, %d segments, %d pits; load %.2f s, %zu KB\n", ReInfo->track->name, ReInfo->track->length, ReInfo->track->nseg,
+           ReInfo->track->pits.nMaxPits, now() - t0, (mallinfo2().uordblks - before) / 1024);
+    t0 = now();
+    tSituation *st = ReInfo->s;
+    int n = 0;
+    double said = -5;
+    for (; n < seconds * 500 && st->_raceState != RM_RACE_ENDED; n++) {
+        if (player) {
+            tCarElt *c = race_player(0);
+            tTrackSeg *g = c->_trkPos.seg;
+            /* a simple driver through the pad: middle of the road, braking before bends */
+            float look = 10 + c->_speed_x * .7f, vmax = 90;
+            tTrackSeg *q = g;
+            for (float d = -c->_distFromStartLine + g->lgfromstart + g->length; d < 180; q = q->next, d += q->length)
+                if (q->type != TR_STR) vmax = MIN(vmax, sqrtf(q->radius * 9 + 2 * 6 * MAX(d - q->length, 0.f)));
+            tTrkLocPos p = {};
+            q = g;
+            float l = look + c->_distFromStartLine - g->lgfromstart;
+            while (l > q->length) { l -= q->length; q = q->next; }
+            p.seg = q; p.toStart = q->type == TR_STR ? l : l / q->radius; p.toRight = q->width / 2; p.toMiddle = 0;
+            tdble x, y;
+            extern void RtTrackLocal2Global(tTrkLocPos *, tdble *, tdble *, int);
+            RtTrackLocal2Global(&p, &x, &y, TR_TORIGHT);
+            float a = atan2f(y - c->_pos_Y, x - c->_pos_X) - c->_yaw;
+            FLOAT_NORM_PI_PI(a);
+            race_pad[0].steer = MAX(-1.f, MIN(1.f, a * 4));
+            race_pad[0].gas = c->_speed_x < vmax ? 1 : 0;
+            race_pad[0].brake = c->_speed_x > vmax + 2 ? 1 : 0;
+        }
+        race_step();
+        if (race_msg.text[0] && race_msg.until > said) { said = race_msg.until; printf("%7.2f  %s\n", st->currentTime, race_msg.text); }
+        for (int i = 0; i < st->_ncars; i++)
+            if (!std::isfinite(st->cars[i]->_pos_X) || !std::isfinite(st->cars[i]->_speed_x)) { printf("car %d is lost at %.2f\n", i, st->currentTime); return 2; }
+    }
+    double t = now() - t0;
+    printf("%.1f s driven in %.2f s (%.1f us per step and car)\n", st->currentTime, t, t * 1e6 / n / st->_ncars);
+    for (int i = 0; i < st->_ncars; i++) {
+        tCarElt *c = st->cars[i];
+        printf("%2d %-18s %-18s laps %d best %7.3f last %7.3f top %3.0f km/h damage %d state %x dist %.0f\n", i + 1, c->_name, c->_carName, c->_laps - 1,
+               c->_bestLapTime, c->_lastLapTime, c->_topSpeed * 3.6f, c->_dammage, c->_state, c->_distRaced);
+    }
+    race_end();
+    printf("left after the end: %zu KB\n", (mallinfo2().uordblks - before) / 1024);
+}
