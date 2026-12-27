@@ -6,7 +6,7 @@ A model becomes parts: triangles with corners of their own, in the coordinates o
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -21,7 +21,7 @@ class Part:
     normal: np.ndarray                          # (t, 3, 3)
     uv: np.ndarray                              # (t, 3, 4, 2); v up
     colour: np.ndarray                          # (t, 3) of the material
-    shine: dict = field(default_factory=dict)
+    double: np.ndarray                          # (t,) can be seen from behind
 
 
 @dataclass
@@ -46,7 +46,7 @@ def read(text: str) -> tuple[list[Part], list[Material]]:
         raise ValueError("this is no AC3D model")
     # one stack entry for each object: rotation, place and how many children are to come
     stack = [(np.eye(3), np.zeros(3), 1 << 30)]
-    name, textures, rot, loc, points, normals, tris, refs, mats, smooth = "", [None] * 4, np.eye(3), np.zeros(3), None, None, [], [], [], []
+    name, textures, rot, loc, points, normals, tris, refs, mats, smooth, double = "", [None] * 4, np.eye(3), np.zeros(3), None, None, [], [], [], [], []
 
     def done():
         nonlocal points
@@ -58,7 +58,7 @@ def read(text: str) -> tuple[list[Part], list[Material]]:
         p = points @ r.T + (m[1] + m[0] @ loc)
         n = normals @ r.T if normals is not None else _normals(p, t, np.array(smooth))
         n = n[t] if normals is not None else n
-        parts.append(Part(name, textures, _turn(p[t]), _turn(n), uv, np.array(mats)))
+        parts.append(Part(name, textures, _turn(p[t]), _turn(n), uv, np.array(mats), np.array(double, bool)))
 
     while at < len(lines):
         line = lines[at]
@@ -67,7 +67,7 @@ def read(text: str) -> tuple[list[Part], list[Material]]:
         if key == "MATERIAL":
             materials.append(_material(line))
         elif key == "OBJECT":
-            name, textures, rot, loc, points, normals, tris, refs, mats, smooth = "", [None] * 4, np.eye(3), np.zeros(3), None, None, [], [], [], []
+            name, textures, rot, loc, points, normals, tris, refs, mats, smooth, double = "", [None] * 4, np.eye(3), np.zeros(3), None, None, [], [], [], [], []
         elif key == "name":
             name = rest.strip().strip('"')
         elif key == "data":
@@ -112,6 +112,7 @@ def read(text: str) -> tuple[list[Part], list[Material]]:
                     refs.append([[uvs[k][j:j + 2] for j in (0, 2, 4, 6)] for k in c])
                     mats.append(material)
                     smooth.append(kind >> 4 & 1)
+                    double.append(kind >> 5 & 1)
         elif key == "kids":
             done()
             kids = int(rest)

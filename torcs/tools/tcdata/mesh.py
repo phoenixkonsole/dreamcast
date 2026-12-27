@@ -16,19 +16,19 @@ def weld(rec):
 
 
 def strips(tris) -> np.ndarray:
-    """each triangle shares two corners with the one before; the last corner of a row has END. Which way round is lost"""
+    """each triangle shares two corners with the one before; the last corner of a row has END.
+    The first triangle of a row goes round like the original, the second the other way, and so on"""
     tris = [tuple(t) for t in np.asarray(tris).tolist()]
     edges, free = {}, [True] * len(tris)
     for i, (a, b, c) in enumerate(tris):
         for e in ((a, b), (b, c), (c, a)):
-            edges.setdefault(e if e[0] < e[1] else e[::-1], []).append(i)
-    key = lambda a, b: (a, b) if a < b else (b, a)          # noqa: E731
+            edges.setdefault(e, []).append(i)
 
     def follow(i, row):
         used = {i}
         while len(row) < 250:
             a, b = row[-2], row[-1]
-            for j in edges[key(a, b)]:
+            for j in edges.get((b, a) if len(row) & 1 else (a, b), ()):
                 if free[j] and j not in used:
                     used.add(j)
                     t = tris[j]
@@ -40,7 +40,7 @@ def strips(tris) -> np.ndarray:
 
     def neighbours(i):
         a, b, c = tris[i]
-        return sum(free[j] for e in ((a, b), (b, c), (c, a)) for j in edges[key(*e)])
+        return sum(free[j] for e in ((a, b), (b, c), (c, a)) for j in edges.get(e[::-1], ()))
     out = []
     for i in sorted(range(len(tris)), key=neighbours):
         if free[i]:

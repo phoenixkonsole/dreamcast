@@ -110,7 +110,7 @@ def soup(source: Source, path: Path, xml: bytes):
     model = path.parent / value(xml, "Graphic", "3d description", path.stem + ".ac")
     parts, materials = ac.read(model.read_text("latin-1"))
     amb, dif, sun, _ = light(xml)
-    pos, col, uv, which, names, shadows = [], [], [], [], {}, {}
+    pos, col, uv, which, names, shadows, double = [], [], [], [], {}, {}, []
     for p in parts:
         name = p.textures[0]
         if name is None:
@@ -130,7 +130,8 @@ def soup(source: Source, path: Path, xml: bytes):
         col.append(c)
         uv.append(p.uv[:, :, 0])
         which.append(np.full(len(p.pos), names.setdefault(name, len(names))))
-    return np.concatenate(pos), np.concatenate(col), np.concatenate(uv), np.concatenate(which), list(names)
+        double.append(p.double)
+    return *(np.concatenate(x) for x in (pos, col, uv, which, double)), list(names)
 
 
 def _halves(pos, some):
@@ -143,7 +144,7 @@ def _halves(pos, some):
     return _halves(pos, order[:len(order) // 2]) + _halves(pos, order[len(order) // 2:])
 
 
-def geometry(pos, col, uv, which):
+def geometry(pos, col, uv, which, double):
     """chunks, batches, corners and rows as bytes"""
     middle = pos.mean(1)
     cell = np.floor(middle[:, :2] / CELL).astype(int)
@@ -161,8 +162,8 @@ def geometry(pos, col, uv, which):
         radius = float(np.linalg.norm(p - centre, axis=-1).max())
         scale = max(float(np.abs(p - centre).max()) / 32000, 1 / 1024)
         first = nb
-        for t in np.unique(which[some]):
-            for part in _halves(pos, some[which[some] == t]):
+        for t, two in np.unique(np.stack((which[some], double[some]), 1), axis=0):
+            for part in _halves(pos, some[(which[some] == t) & (double[some] == two)]):
                 q = uv[part] - np.floor(uv[part].reshape(-1, 2).mean(0))
                 span = max(float(np.abs(q).max()), 1e-3)
                 rec = np.zeros((len(part), 3), VERT)
@@ -180,7 +181,7 @@ def geometry(pos, col, uv, which):
                 rank[seen[np.argsort(at)]] = np.arange(len(seen))
                 v = v[seen[np.argsort(at)]]
                 r = (rank[r & 0x7fff] | (r & 0x8000)).astype("<u2")
-                batches.append(struct.pack("<HHHHIIf", t, 0, len(v), len(r), nv, ni, span / 32000))
+                batches.append(struct.pack("<HHHHIIf", t, two, len(v), len(r), nv, ni, span / 32000))
                 verts.append(v.tobytes())
                 rows.append(r.tobytes())
                 nv += len(v)
@@ -210,7 +211,7 @@ def panorama(source, path, xml):
 def build(source: Source, name: str) -> tuple[bytes, dict]:
     path = source.tracks[name]
     xml = source.xml(path)
-    pos, col, uv, which, names = soup(source, path, xml)
+    pos, col, uv, which, double, names = soup(source, path, xml)
     pictures = []
     for n in names:
         px = source.picture(n, path.parent)
@@ -220,7 +221,7 @@ def build(source: Source, name: str) -> tuple[bytes, dict]:
         small = n.rsplit(".", 1)[0].endswith("_n")
         pictures.append(tex.encode(px, 256 if small else 512))
     round_, order, low, high = panorama(source, path, xml)
-    chunks, batches, verts, rows = geometry(pos, col, uv, which)
+    chunks, batches, verts, rows = geometry(pos, col, uv, which, double)
     amb, dif, sun, back = light(xml)
     counts = (len(chunks), len(batches), len(verts) // 12, len(rows) // 2)
     head = b"TCM1" + struct.pack("<4I", *counts) + struct.pack("<9f", *sun, *amb, *dif) + struct.pack("<3f", *back) \

@@ -15,7 +15,7 @@ from .world import Source, value
 from rdata import pack as base
 
 VERT = np.dtype([("p", "<i2", 3), ("n", "i1", 3), ("z", "i1"), ("uv", "<i2", 2)])
-LODS = (5000, 1100, 320)                            # triangles
+LODS = (3000, 900, 260)                             # triangles
 BOTS = 10                                           # drivers of bt
 
 
@@ -70,6 +70,7 @@ def build(source: Source, name: str) -> tuple[bytes, dict]:
         model = next(iter([*folder.glob(name + ".acc"), *folder.glob(name + ".ac")]))
     parts, _ = ac.read(model.read_text("latin-1"))
     names, pos, normal, uv, which = {}, [], [], [], []
+    double = any(p.double.any() for p in parts)
     main = name + ".rgb"
     names[main] = 0
     for p in parts:
@@ -118,7 +119,7 @@ def build(source: Source, name: str) -> tuple[bytes, dict]:
             raw += bytes(-len(raw) % 4)
             rows = r.tobytes()
             rows += bytes(-len(rows) % 4)
-            batches.append(struct.pack("<HHHHII", t, 0, len(v), len(r), at, at + len(raw)))
+            batches.append(struct.pack("<HHHHII", t, int(double), len(v), len(r), at, at + len(raw)))
             body.append(raw + rows)
             at += len(raw) + len(rows)
     low, high = pos.reshape(-1, 3).min(0), pos.reshape(-1, 3).max(0)
