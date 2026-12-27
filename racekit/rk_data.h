@@ -18,9 +18,11 @@ typedef struct { float x, y, z; uint16_t kind, size; } TreeRec;          /* size
 typedef struct { uint16_t tex, pad; float w, low, high, far; } TreeKind;
 typedef struct { float x, y, z, wx, wy, depth, yaw; uint32_t kind, colour; } FluidRec;   /* the middle of the surface; colour with alpha */
 
-/* cars, RKC1: head, then the meshes, then the picture */
-typedef struct { int16_t p[3]; int8_t n[4]; int16_t uv[2]; } CarVert;    /* 4096 is one metre and once the picture; n[3]: how much it shines */
-typedef struct { uint16_t nv, ni; uint32_t at; } MeshRec;
-enum { M_BODY, M_BODY2, M_WHEEL, M_WHEEL2, M_WHEELR, M_WHEELR2, M_GLASS, M_MESHES };     /* the second of each is for afar */
-typedef struct { char magic[4]; uint32_t bytes, tex, texbytes, nskin; uint16_t w, h; char name[32], text[64]; float mass, power, top, accel; MeshRec mesh[M_MESHES]; float wheelr[2]; } CarHead;
+/* cars, RKC1: head, then the meshes, then the pictures; the car looks along x, y is left, z up. The first picture is there once for each colour */
+typedef struct { int16_t p[3]; int8_t n[4]; int16_t uv[2]; } CarVert;    /* 4096 is one metre; uv: 1024 is once the picture; n[3]: how much it shines */
+typedef struct { uint32_t at; uint16_t nv, ni, pic, pad; } MeshRec;      /* corners, then rows of triangles like those of a track */
+typedef struct { uint32_t at, bytes; uint16_t w, h, flags, pad; } PicRec;
+enum { M_BODY, M_INSIDE, M_GLASS, M_FRONT, M_REAR, M_KINDS, M_MESHES = 2 * M_KINDS };    /* the second half is for afar */
+enum { P_BODY, P_INSIDE, P_GLASS, P_FRONT, P_REAR, P_CARPICS };
+typedef struct { char magic[4]; uint32_t bytes, nskin, nwheel; char name[32]; float r, shine; MeshRec mesh[M_MESHES]; PicRec pic[P_CARPICS]; uint32_t skinstep, pad[1]; uint32_t paint[8]; float wheel[8][3]; } CarHead;    /* wheel: where they are when it stands */
 #endif

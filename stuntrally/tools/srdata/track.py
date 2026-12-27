@@ -485,6 +485,9 @@ class Scene:
         s = self.tag("start")
         for key, a, b in (("start", "pos", "rot"), ("start2", "pos2", "rot2")):
             setattr(t, key, (*nums(s.get(a)), 0, *nums(s.get(b, "0 0 0 1"), 4)))
+        if not any(t.start2[:3]):                       # no place of its own for the other way round: turned by half
+            x, y, z, w = t.start[4:]
+            t.start2 = (*t.start[:4], y, -x, w, -z)
         checks, first = [], 0
         for i, q in enumerate(r.p):
             if q.check > 0:

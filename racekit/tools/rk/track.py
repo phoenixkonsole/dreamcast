@@ -51,9 +51,10 @@ class Track:
                 m = (where == w).all(1)
                 groups.setdefault((near, far, cell, *w), []).append((tex, kind, alpha, pos[m], uv[m], col[m]))
         blocks, batches, verts, index, nv, nb, ni = [], [], [], [], 0, 0, 0
-        for (near, far, *_), some in groups.items():
+        for (near, far, cell, *_), some in groups.items():
             every = np.concatenate([s[3].reshape(-1, 3) for s in some])
             centre = (every.min(0) + every.max(0)) / 2
+            centre[:2] = (np.array(_[-2:]) + .5) * cell       # the same for every shape of this place, so one goes when the other comes
             scale = max(float(np.abs(every - centre).max()) / 32000, 1 / 1024)
             base, first = 0, nb
             for tex, kind, alpha in sorted({s[:3] for s in some}):
@@ -82,7 +83,7 @@ class Track:
             nv += base
         return [b"".join(x) for x in (blocks, batches, verts, index)], [len(blocks), nb, nv, ni]
 
-    def write(self, cell=64.0) -> tuple[bytes, bytes, dict]:
+    def write(self, trees_in=64.0) -> tuple[bytes, bytes, dict]:
         table, body = b"", b""
         for p in self.pics:
             data, w, h, flags = pictures.encode(*p)
@@ -91,8 +92,8 @@ class Track:
         (blocks, batches, verts, index), counts = self._blocks()
         t = np.array([(*x[:3],) for x in self.trees], np.float32).reshape(-1, 3)
         x0, y0 = (t[:, :2].min(0) if len(t) else np.zeros(2))
-        nx, ny = ((np.floor((t[:, :2].max(0) - (x0, y0)) / cell).astype(int) + 1).tolist() if len(t) else (1, 1))
-        where = np.floor((t[:, 1] - y0) / cell).astype(int) * nx + np.floor((t[:, 0] - x0) / cell).astype(int)
+        nx, ny = ((np.floor((t[:, :2].max(0) - (x0, y0)) / trees_in).astype(int) + 1).tolist() if len(t) else (1, 1))
+        where = np.floor((t[:, 1] - y0) / trees_in).astype(int) * nx + np.floor((t[:, 0] - x0) / trees_in).astype(int)
         order = np.argsort(where, kind="stable")
         rec = np.zeros(len(t), [("p", "<f4", 3), ("k", "<u2"), ("s", "<u2")])
         rec["p"] = t[order]
@@ -108,7 +109,7 @@ class Track:
             places.append(at)
             at += len(p) + -len(p) % 32
         head = b"RKT1" + struct.pack("<I16I16I", at, *places, *n) + self.name.encode("ascii", "replace")[:31].ljust(32, b"\0") + struct.pack("<3f3I2f2H4f", *self.sun, argb(self.ambient), argb(self.direct), argb(self.fog), *self.fogs, self.sky, self.map, self.skyyaw, *self.mapat)
-        head += struct.pack("<16f", *self.start, *self.start2) + struct.pack("<3f2I6I", x0, y0, cell, nx, ny, len(body), 0, 0, 0, 0, 0)
+        head += struct.pack("<16f", *self.start, *self.start2) + struct.pack("<3f2I6I", x0, y0, trees_in, nx, ny, len(body), 0, 0, 0, 0, 0)
         assert len(head) <= size, len(head)
         out = head.ljust(size, b"\0") + b"".join(p + bytes(-len(p) % 32) for p in parts)
         info = dict(zip(("pictures", "blocks", "batches", "corners", "indices"), n), trees=len(t), bytes=len(out), texbytes=len(body))

@@ -110,7 +110,27 @@ def _paint(p, q, pos, uv, tris):
         u, v = u.clip(-.6, 1.6), v.clip(-.6, 1.6)
         A, B, C = uv[tris[k]]
         out_uv[i] = A + u[:, None] * (B - A) + v[:, None] * (C - A)
-    return P.reshape(-1, 3), out_uv.reshape(-1, 2), np.arange(len(q) * 3).reshape(-1, 3)
+    return _weld(p, q, out_uv)
+
+
+def _weld(p, q, uv, near=.035):
+    """corners at one place with almost the same picture place become one: only then there are rows"""
+    corners, idx, pos, out = {}, np.zeros_like(q), [], []
+    for i, tri in enumerate(q.tolist()):
+        for k, v in enumerate(tri):
+            u = uv[i, k]
+            for j in corners.setdefault(v, []):
+                s, n = out[j]
+                if abs(s[0] / n - u[0]) < near and abs(s[1] / n - u[1]) < near:
+                    out[j] = (s + u, n + 1)
+                    break
+            else:
+                j = len(out)
+                corners[v].append(j)
+                pos.append(p[v])
+                out.append((u.astype(np.float64), 1))
+            idx[i, k] = j
+    return np.array(pos, np.float32), np.array([s / n for s, n in out], np.float32), idx
 
 
 def normals(pos, tris, smooth=True):
