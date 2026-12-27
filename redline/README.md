@@ -5,15 +5,16 @@ Dazu Verkehr, Polizei und ein Road Book mit 24 Prüfungen, Preisgeld und Garage,
 Musik, Strecken und Autos stammen aus diesem Projekt.
 
 Strecken, Himmel, Autos, Klänge, Musik, Sprache, Filme und Bilder der PC-Rennspiele **Need for Speed II, II SE, III und Brennender Asphalt** kannst du
-aus deiner Kopie oder deren Demo mit auf die Disc nehmen. Der Konverter liest nur die Dateien, die du ihm gibst. Er lädt nichts herunter
-und startet nichts. Redline Atlas ist kein Nachbau dieser Spiele und kein Produkt von Electronic Arts.
+aus deiner Kopie oder deren Demo mit auf die Disc nehmen. Der Image Creator lädt die kostenlosen Demos von II SE und III auf Wunsch selbst.
+Gestartet wird daraus nichts. Redline Atlas ist kein Nachbau dieser Spiele und kein Produkt von Electronic Arts.
 
 ## Disc bauen
 
 Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md), Eintrag „Redline Atlas“:
 
 ```sh
-python tools/gdicreator/gdicreator.py --redline ZIEL                       # nur die eigenen Inhalte
+python tools/gdicreator/gdicreator.py --redline ZIEL                       # dazu Strecken, Auto und Klänge aus zwei Demos
+python tools/gdicreator/gdicreator.py --redline ZIEL --without-demos       # nur die eigenen Inhalte
 python tools/gdicreator/gdicreator.py /ordner/mit/demo.zip --redline ZIEL  # dazu deine Dateien
 ```
 
@@ -106,7 +107,8 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 | Dateien | Spiel | Stand |
 |---|---|---|
 | `.frd` mit `.col` und `.qfs`, `car.viv` | III | mit den Dateien einer Demo getestet |
-| `.trk` mit `.col` und `.qfs`, `.geo` | II, II SE | nur mit selbst erzeugten Testdateien |
+| `.trk` mit `.col` und `.qfs` | II SE | mit den Dateien einer Demo getestet |
+| `.trk` mit `.col` und `.qfs`, `.geo` | II | nur mit selbst erzeugten Testdateien |
 | `.frd` mit `.qfs`, `car.viv` | Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `.hrz`, `sky.fsh`, `sfx.fsh`: Horizont, Wolken, Fahrbahnmarkierungen | III | mit den Dateien einer Demo getestet |
 | `.hrz` oder `sky.qfs` mit `tr0.ini` | II, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
@@ -118,7 +120,8 @@ Windräder, ein Ballon und ein Schiff ziehen ihre Runden.
 | `sfx.fsh`, `sky.fsh`, `tram??w.bnk`: Licht, Lack, Nagelstreifen, Regengeräusch | III | mit den Dateien einer Demo getestet |
 | bewegte Objekte in `.frd` | III, Brennender Asphalt | nur mit selbst erzeugten Testdateien |
 | `.tgq` `.tgv` `.tqi` `.uv` `.uv2` `.mad` `.wve` `.dct` `.cmv`: Filme | alle | nur mit einem selbst erzeugten Film in anderem Format |
-| `.mus` mit `.map` oder `.lin`, `.asf`: Musik | alle | nur mit selbst erzeugten Testdateien |
+| `.asf`: Musik | II SE | mit den Dateien einer Demo getestet |
+| `.mus` mit `.map` oder `.lin`: Musik | alle | nur mit selbst erzeugten Testdateien |
 
 - Übernommen werden Gelände, Texturen, Markierungen, Himmel, Straßenverlauf, Modelle, Lackfarben, Masse, Höchstgeschwindigkeit,
   Fahrwerte, Klänge und Musik (je Stück bis 110 Sekunden). Autos aus den Ordnern für Verkehr und Polizei fahren auch hier in diesen Rollen.

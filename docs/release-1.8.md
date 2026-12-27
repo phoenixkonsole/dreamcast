@@ -63,8 +63,9 @@ Everything new since v1.7: three new games, split screen for Doom 3, and sound, 
 - **Split screen for two to four players**, each as a racer or as the police: race, knockout, or a chase in which the police needs enough arrests before a racer is through
 - Spike strips and a police helicopter with a searchlight that drops spikes and exploding barrels; on patrol you call them yourself
 - Rain with less grip, spray and wipers, a rear-view mirror, lens flares, a moon, and reflections in the paint
-- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy or demo of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
-- Tested with files of a demo of the third game; music, films, moving objects and the other games only with test files of our own
+- **With data of two free demos:** the creator downloads the PC demos of Need for Speed III and II SE (24 MB) and adds two tracks, the Corvette, a police car, dials, sounds, speech and a song. "Only what belongs to the game" leaves them out
+- Besides tracks and cars it takes horizons, sounds, music, speech, cockpits, pictures, moving objects and films from your copy of Need for Speed II, II SE, III or High Stakes for the PC. Speech is in English, films need FFmpeg on your computer
+- Tested with these two demos; films, moving objects and High Stakes only with test files of our own
 
 ### SPALTZEIT
 
@@ -147,8 +148,9 @@ Alles Neue seit v1.7: drei neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - **Geteilter Bildschirm für zwei bis vier Spieler**, jeder als Raser oder als Polizei: Rennen, Knockout oder eine Verfolgung, in der die Polizei genug Festnahmen braucht, bevor ein Raser durch ist
 - Nagelstreifen und ein Polizeihubschrauber mit Suchscheinwerfer, der Nägel und explodierende Fässer abwirft; auf Streife rufst du sie selbst
 - Regen mit weniger Haftung, Gischt und Scheibenwischern, Rückspiegel, Blendenflecke, Mond und Spiegelungen im Lack
-- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie oder Demo von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
-- Mit Dateien einer Demo des dritten Teils getestet; Musik, Filme, bewegte Objekte und die anderen Teile nur mit eigenen Testdateien
+- **Mit Daten aus zwei kostenlosen Demos:** Der Creator lädt die PC-Demos von Need for Speed III und II SE (24 MB) und nimmt zwei Strecken, die Corvette, einen Polizeiwagen, Instrumente, Klänge, Sprache und ein Musikstück dazu. „Nur was zum Spiel gehört“ lässt sie weg
+- Übernimmt außer Strecken und Autos auch Himmel, Klänge, Musik, Sprache, Cockpits, Bilder, bewegte Objekte und Filme aus deiner Kopie von Need for Speed II, II SE, III oder Brennender Asphalt für den PC. Die Sprache ist Englisch, Filme brauchen FFmpeg auf deinem PC
+- Mit diesen beiden Demos getestet; Filme, bewegte Objekte und Brennender Asphalt nur mit eigenen Testdateien
 
 ### SPALTZEIT
 

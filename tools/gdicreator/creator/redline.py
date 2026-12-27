@@ -2,8 +2,8 @@
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the program.
 
-The game is complete without any of them. What the player adds is read from
-a folder or from .zip files in it, never run and never downloaded.
+The game is complete without any of them. The creator downloads two free demos
+or takes a folder of the player with games or .zip files. Nothing in them is run.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sys
 import tempfile
 import zipfile
 
-from . import image
+from . import demo, image
 from .build import FORMATS, FROZEN, HERE, RESOURCES, Cancelled, DataError
 from .lang import tr
 
@@ -29,6 +29,45 @@ KINDS = (".trk", ".col", ".frd", ".qfs", ".fsh", ".viv", ".geo", ".hrz", ".ini",
 FILMS = (".tgq", ".tgv", ".tqi", ".uv", ".uv2", ".mad", ".wve", ".dct", ".cmv")          # as in rdata/film.py
 COMMON = ("UI.BIN", "MUSIC.BIN", "CHASE.BIN")
 MOST = 1 << 30                          # bytes to unpack
+# free demos for the PC, both plain archives: name here, address, size, SHA-256
+DEMOS = (("nfs3demo.zip", "https://archive.org/download/need-for-speed-demo-coll-windows/nfs03demo.zip", 17251623,
+          "f06e7a630f528d3f3b664fec37144f7a6f46cf0d8a1645e68b4943c7ada160c4"),
+         ("nfs2demo.zip", "https://archive.org/download/NFS2SEA/NFS2SEA.EXE", 6691360,
+          "6a5e737716d184699ae9d0df1deeb4d357a70fb3f94f5ba78d299a60d205c3e1"))
+README, LEGAL = "setup/english/readme.txt", b"LEGAL\r\n====="      # the demos have no other terms of their maker
+
+
+def _terms(path: str) -> str:
+    with zipfile.ZipFile(path) as z:
+        text = next((z.read(n) for n in z.namelist() if n.lower() == README), b"")
+    start = text.find(LEGAL)
+    if start < 0:
+        raise DataError(tr("The demo could not be downloaded: {}", README))
+    return ("Need for Speed III: Hot Pursuit, Need for Speed II Special Edition\n\n" +
+            tr("The demos contain no licence by Electronic Arts, only this note:") + "\n\n" +
+            text[start:].decode("cp1252", "replace").replace("\r\n", "\n").strip() + "\n")
+
+
+def fetch(folder: str, accept, progress=lambda part, text: None, line=print, cancelled=lambda: False) -> str:
+    """The folder with the demos, downloaded when they are not there yet. accept( terms ) asks."""
+    data = os.path.join(folder, "RedlineDemos")
+    seen = os.path.join(data, "License.txt")            # written once the player has accepted
+    os.makedirs(data, exist_ok=True)
+    whole, done = sum(d[2] for d in DEMOS), 0
+    for name, url, size, sha256 in DEMOS:
+        path = os.path.join(data, name)
+        if not (os.path.isfile(path) and os.path.getsize(path) == size and demo._checksum(path, cancelled) == sha256):
+            demo._download(path, lambda part, text, done=done, size=size: progress((done + part * size) / whole, text), line, cancelled,
+                           (url,), size, sha256)
+        done += size
+    if not os.path.isfile(seen):
+        text = _terms(os.path.join(data, DEMOS[0][0]))
+        if not accept(text):
+            raise Cancelled()
+        with open(seen, "w", encoding="utf-8") as f:
+            f.write(text)
+    progress(1, tr("Done"))
+    return data
 
 
 def _zips(path: str) -> list[str]:
@@ -80,9 +119,17 @@ def list_maps(folder: str) -> list[str]:
 
 
 def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
-          cancelled=lambda: False) -> list[str]:
-    """Makes the images and returns them. source: folder or .zip with tracks and cars, "" for our own only"""
+          cancelled=lambda: False, accept=None) -> list[str]:
+    """Makes the images and returns them. source: folder or .zip with tracks and cars, "" downloads the demos and asks
+    accept( terms ), or takes our own only when there is no accept"""
     from rdata import make
+    start = 0
+    if not source and accept:
+        start, report_all = .4, progress
+        source = fetch(target, accept, lambda part, text: report_all(start * part, text), line, cancelled)
+
+        def progress(part, text):
+            report_all(start + (1 - start) * part, text)
     if source and not find(source):
         raise DataError(tr("No tracks or cars that {} can read were found here. It reads those of Need for Speed II, II SE, III "
                            "and High Stakes for the PC.", NAME))
