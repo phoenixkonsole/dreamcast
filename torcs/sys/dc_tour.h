@@ -39,8 +39,8 @@ static void tour(float dt) {
     } else if (state == S_SETUP) go(S_SEASON);
     else if (opt.season.at < opt.season.races || state == S_RESULT) { any.a = 1; if (opt.season.at == 3) { opt.season.quali = 0; opt.season.stage = 1; } }
 #elif TC_TOUR == 12
-    static const struct { const char *track; uint8_t humans, rivals, view; float stay; } shot[] = { { "g-track-1", 4, 4, 0, 24 }, { "alpine-1", 1, 7, 0, 18 }, { "street-1", 2, 6, 0, 18 }, { "aalborg", 3, 5, 0, 16 },
-        { "dirt-3", 4, 4, 0, 16 }, { "a-speedway", 1, 7, 0, 14 }, { "forza", 1, 7, 1, 16 }, { "e-track-3", 4, 4, 0, 18 }, { "ruudskogen", 1, 7, 0, 16 } };
+    static const struct { const char *track; uint8_t humans, rivals, view; float stay; } shot[] = { { "g-track-1", 4, 4, 0, 14 }, { "alpine-1", 1, 7, 0, 14 }, { "street-1", 2, 6, 0, 13 }, { "aalborg", 3, 5, 0, 11 },
+        { "dirt-3", 4, 4, 0, 10 }, { "a-speedway", 1, 7, 0, 14 }, { "forza", 1, 7, 1, 14 }, { "e-track-3", 4, 4, 0, 10 }, { "ruudskogen", 1, 7, 0, 14 } };
     static float key;
     for (int i = 0; i < 4; i++) pads[i].there = 1;
     touring = 1;

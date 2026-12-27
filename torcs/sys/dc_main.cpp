@@ -661,7 +661,7 @@ static void draw_season(void) {
         text(36, 134, .38f, PALE, "%s, %.0f m", kinds[opt.lang][kind_of(here)], (double)here->length);
         map_at(162, 254, 190, 0);
         snprintf(b, sizeof b, T("Als Nächstes: %s", "Next: %s"), q->stage ? T("Rennen", "race") : T("Qualifikation", "qualifying"));
-        text(36, 356, .42f, WHITE, "%s, %d %s", b, q->stage ? q->laps : 3, T("Runden", "laps"));
+        text(36, 356, .42f, WHITE, "%s, %d %s", b, q->stage ? q->laps : 3, q->stage && q->laps == 1 ? T("Runde", "lap") : T("Runden", "laps"));
     }
     const float x0 = over ? 120 : 316, x1 = over ? 520 : 616, y0 = over ? 160 : 76;
     box(x0, y0, x1, y0 + 34 + n * 30, 0xb0182028, 0xb00a0e14);
@@ -734,7 +734,7 @@ static void draw_result(void) {
     box(30, 40, 610, 440, 0xe8182234, 0xe80a0e16);
     text(50, 50, .8f, WHITE, "%s", practice ? T("Training", "Practice") : champ && was_quali ? T("Qualifikation", "Qualifying") : T("Ergebnis", "Results"));
     right(590, 58, .5f, PALE, here->name);
-    text(50, 92, .38f, DIM, "%s", T("Platz  Fahrer", "Place  Driver")); right(440, 92, .38f, DIM, T("Zeit", "Time")); right(590, 92, .38f, DIM, champ && !was_quali ? T("Punkte", "Points") : T("Beste Runde", "Best lap"));
+    text(50, 92, .38f, DIM, "%s", T("Platz  Fahrer", "Place  Driver")); if (!champ || !was_quali) right(440, 92, .38f, DIM, T("Zeit", "Time")); right(590, 92, .38f, DIM, champ && !was_quali ? T("Punkte", "Points") : T("Beste Runde", "Best lap"));
     for (int i = 0; i < s->_ncars; i++) {
         const tCarElt *c = champ ? final_[i] : s->cars[i];
         const float y = 114 + i * 34;
