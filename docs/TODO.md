@@ -486,6 +486,9 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 - ✅ Zu zweit dachte die Hälfte der Gegner nicht: Ein Schritt umfasst dann zwei Takte,
   die Einteilung nach Taktnummern (`dc_rates.h`) übersprang alle ungeraden. Betroffen
   waren auch das Nachziehen der Waffe und die Taschenlampe, die Gegner weckt
+- 🟠 Volle Kämpfe zu zweit: 5 bis 25 Bilder pro Sekunde. Ein Schritt der Spiellogik kostet
+  15 bis 20 von 33 ms (Spieler 5, lebende Gegner 4, gefallene 4, Trümmer und Geschosse 3).
+  Gefallene kommen zu zweit jetzt früher zur Ruhe
 - 🟠 Zwei Rüttelpacks und zwei Controller auf echter Hardware testen
 
 ## Werkzeuge und Tests
