@@ -1,5 +1,6 @@
 /* PC: no input, the test script speaks to the console. Sound goes to the file RT_SOUND (raw, stereo,
  * 22050 Hz, 16 bit). Follows rtcw/sys/rt_input_pc.c. GPL-3.0-or-later. */
+#undef fopen           /* the real one, see q_port.h */
 #include <malloc.h>
 #include <math.h>
 #include <stdlib.h>

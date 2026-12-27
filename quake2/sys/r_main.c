@@ -636,7 +636,7 @@ static void Surf_Lights (const wsurf_t *s, const rtVertex_t *flat, int n, const 
 		if (dist < 0)
 			dist = 0;
 		r = sqrt (d->intensity * d->intensity - dist * dist);
-		bright = (d->intensity - dist) * (1.0f/256);
+		bright = (d->intensity - dist) * (0.4f/256);     /* it is added to the finished picture, not to the light */
 		VectorMA (at, s->side ? dist : -dist, (float *)p->normal, near);
 		VectorSet (a, 0, 0, 0);
 		a[fabs (p->normal[0]) > 0.7f ? 1 : 0] = 1;

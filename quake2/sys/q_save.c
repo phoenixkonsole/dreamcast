@@ -5,7 +5,8 @@
  * On the PC a folder takes the place of the card: RT_SAVES=folder. GPL-3.0-or-later.
  */
 #define _GNU_SOURCE
-#define Q_REAL_FILES
+#undef fopen           /* the real ones, see q_port.h */
+#undef remove
 #ifdef __DREAMCAST__
 #include <kos.h>
 #include <dc/vmufs.h>

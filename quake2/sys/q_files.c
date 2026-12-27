@@ -3,11 +3,13 @@
  * in which the levels need them; a file that several levels need is there several times, and the
  * next copy behind the last read is taken, so that the drive does not jump. GPL-2.0-or-later.
  */
-#define Q_REAL_FILES
+#undef fopen           /* the real ones, see q_port.h */
+#undef remove
 #ifdef __DREAMCAST__
 #include <kos.h>
 #endif
 #include <ctype.h>
+#include <stdlib.h>
 #include <malloc.h>
 #include <fcntl.h>
 #include "../../engine/quake2/qcommon/qcommon.h"
@@ -88,6 +90,15 @@ int Q_FileAt( const char *name, int *size )
 			best = a;
 	if ( best < 0 )
 		return -1;
+#ifndef __DREAMCAST__
+	if ( getenv( "RT_FILES" ) )     /* for tools/q2data/order.py */
+	{
+		static FILE *log;
+		if ( !log )
+			log = fopen( getenv( "RT_FILES" ), "w" );
+		fprintf( log, "%s\n", name );
+	}
+#endif
 	*size = dir[best].size;
 	return dir[best].sector;
 }

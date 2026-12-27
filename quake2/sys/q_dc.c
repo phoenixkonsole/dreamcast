@@ -1,4 +1,5 @@
 /* Start, controller, keyboard, mouse and sound on the Dreamcast. Follows rtcw/sys/rt_dc.c. GPL-3.0-or-later. */
+#undef fopen           /* the real one, see q_port.h */
 #include <malloc.h>
 #include <kos.h>
 #include <kos/dbglog.h>
@@ -50,7 +51,7 @@ static void *game( void *a )
 {
 	static char commands[1024];
 	uint32_t *p = (uint32_t *)__builtin_frame_address( 0 ) - 64;
-	FILE *f = ( fopen )( Q_BASE "/q2.cmd", "r" );
+	FILE *f = fopen( Q_BASE "/q2.cmd", "r" );
 	stackEnd = (uint32_t *)thd_get_current()->stack;
 	for ( ; p >= stackEnd; p-- )
 		*p = 0x57ac57ac;

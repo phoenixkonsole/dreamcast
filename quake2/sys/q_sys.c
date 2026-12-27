@@ -1,5 +1,6 @@
 /* Start, clock, memory and the parts of the original that a console does not have. GPL-2.0-or-later. */
-#define Q_REAL_FILES
+#undef fopen           /* the real ones, see q_port.h */
+#undef remove
 #include <malloc.h>
 #include <stdarg.h>
 #include <sys/time.h>
@@ -171,6 +172,10 @@ void Q_Loop( char *commands )
 {
 	static char *argv[64] = { "quake2" };
 	int argc = 1, before, now, frame;
+#ifndef __DREAMCAST__
+	if ( getenv( "RT_FAST" ) )
+		q_fast = 1000;
+#endif
 	while ( commands && argc < 64 && ( commands = strtok( argc == 1 ? commands : NULL, " \r\n\t" ) ) )
 		argv[argc++] = commands;
 	Q_Init();

@@ -12,8 +12,8 @@ GAME   := $(basename $(notdir $(wildcard $(Q)/game/*.c)))
 KP     := $(basename $(notdir $(wildcard kp/*.c)))
 SYS    := q_files q_sys q_pad q_save r_main r_texture s_main
 
-DEFS  := -DC_ONLY -DNDEBUG $(EXTRA)
-FLAGS  = $(DEFS) -include sys/q_port.h -MMD -MP -w -std=gnu99 -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
+DEFS  := -D_GNU_SOURCE -DC_ONLY -DNDEBUG $(EXTRA)
+FLAGS  = $(DEFS) -include sys/q_port.h -MMD -MP -w -fpermissive -std=gnu99 -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
 
 .PHONY: all dc host creator
 all: dc

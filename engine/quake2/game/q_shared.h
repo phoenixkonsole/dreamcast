@@ -52,7 +52,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 typedef unsigned char 		byte;
-typedef enum {false, true}	qboolean;
+#include <stdbool.h>		// Dreamcast: KallistiOS has them, too
+typedef int qboolean;
+#undef EV_NONE
 
 
 #ifndef NULL
