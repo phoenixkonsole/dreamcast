@@ -52,15 +52,17 @@ Zahlen aus Flycast; echte Hardware kann langsamer sein:
 
 | | Bilder je Sekunde |
 |---|---|
-| 1 Spieler, 5 bis 7 Gegner | 46 bis 60, meist 60 |
-| 2 Spieler, 4 bis 6 Gegner | 45 bis 60 |
-| 3 Spieler, 5 Gegner | 37 bis 60 |
-| 4 Spieler, bis 4 Gegner | 34 bis 45 |
+| 1 Spieler, 5 bis 7 Gegner | 46 bis 60, meist 55 bis 60; Ruudskogen 29 bis 45 |
+| 2 Spieler, 4 bis 6 Gegner | 37 bis 53; Forza etwa 25 |
+| 3 Spieler, 5 Gegner | 34 bis 41 |
+| 4 Spieler, bis 4 Gegner | 31 bis 42; Ruudskogen, Alpine 2 und Forza 22 bis 34 |
 
 Das Laden eines Rennens dauert meist 2 bis 6 Sekunden, auf langen Strecken bis 13.
 
 Damit das auf dem SH4 geht, ist einiges anders als auf dem PC:
 
+- Autos haben vier Formen, Strecken zwei. Was am Ende der Sichtweite liegt, wird Ecke für Ecke durchsichtig, statt plötzlich zu erscheinen;
+  die Sichtweite richtet sich danach, wie lange ein Bild dauert.
 - Die Physik rechnet je nach Zahl der Autos in Schritten von 2 bis 4 ms statt immer 2 ms.
 - `berniw` und `inferno` rechnen mit `float` statt `double`. Sie und `olethros` suchen die Ideallinie mit weniger Durchgängen und
   fahren auf manchen Strecken etwas langsamer.
@@ -76,7 +78,7 @@ und der `acura-nsx-sz`: Ihre Daten stehen nicht oder nicht ganz unter einer frei
 ```sh
 source $KOS_BASE/environ.sh
 make -C torcs                                          # build/torcs/dc/torcs.elf
-make -C torcs data TORCS=/pfad/zu/torcs-1.3.7          # Strecken, Autos und Töne umwandeln, etwa zehn Minuten
+make -C torcs data TORCS=/pfad/zu/torcs-1.3.7          # Strecken, Autos und Töne umwandeln, ein bis zwei Minuten (braucht g++)
 make -C torcs creator                                  # Programm und Daten für den Creator
 make -C torcs disc                                     # build/torcs/disc mit torcs.cdi und gdi/disc.gdi
 ```
