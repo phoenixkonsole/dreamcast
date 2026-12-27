@@ -217,6 +217,7 @@ int main(int argc, char **argv)
                 j86_op o;
                 x86_read_mem(&b, b.eip, insn, 16); j86_decode(insn, b.eip, &o);
                 if (o.k == J_INC) old |= JF_C;
+                else if (o.k == J_BT) old |= JF_R;                  /* undefined after it, but for ZF */
                 else if (o.k >= J_RET) loose |= old;
                 else if (o.fw == JF_ALL || (o.k == J_EXEC && o.fr)) { loose = 0; old = o.k == J_ALU && o.imm && o.rm == X86_ESP && o.z == 2 && (o.alu == 0 || o.alu == 5) ? JF_ALL : 0; }
             }
