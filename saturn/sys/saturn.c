@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdio.h>
 #include "bios.h"
 #include "cs0.h"
 #include "cs2.h"
@@ -514,3 +515,16 @@ int saturn_unpack(const void *from, size_t n) {
 	STATE f = { pk_small, 0, h[3], h[3], pk_put };
 	return state_load(&f);
 }
+
+#if defined STATS || !defined DREAMCAST
+/* checksums of the memories, to compare two builds */
+void saturn_sums(void) {
+	static struct { const char *name; u8 *at; int size, swap; } m[5]; m[0].name = "vdp1"; m[0].at = Vdp1Ram; m[1].name = "vdp2"; m[1].at = Vdp2Ram; m[2].name = "low"; m[2].at = LowWram; m[3].name = "high"; m[3].at = HighWram;
+	m[0].size = m[1].size = 0x80000; m[2].size = m[3].size = 0x100000;
+	for (int k = 0; k < 4; k++) for (int i = 0; i < m[k].size; i += 0x8000) {
+		printf("SUM %s %05x", m[k].name, i);
+		for (int j = 0; j < 0x8000; j += 0x1000) { u32 h = 0; for (int b = 0; b < 0x1000; b++) h = h * 31 + m[k].at[i + j + b]; printf(" %08lx", (unsigned long)h); }
+		printf("\n");
+	}
+}
+#endif

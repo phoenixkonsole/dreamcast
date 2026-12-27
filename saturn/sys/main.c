@@ -406,11 +406,15 @@ int main(void) {
 			printf(", stack"); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)MSH2->MappedMemoryReadLong(MSH2, MSH2->regs.R[15] + i * 4));
 			printf("\n");
 		}
+#ifdef SUMS
+		{ extern void saturn_sums(void); if (frames == SUMS) saturn_sums(); }
+#endif
 		if (++of == 60) {
 			u32 t = timer_ms_gettime64();
 			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
 			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);
+			{ extern int video_again_vram, video_again_color, video_new; printf("SAT textures: %d new, %d written, %d other colours, FBCR %x TVMR %x PTMR %x TVMD %x BGON %x erase %x %x\n", video_new, video_again_vram, video_again_color, Vdp1Regs->FBCR, Vdp1Regs->TVMR, Vdp1Regs->PTMR, Vdp2Regs->TVMD, Vdp2Regs->BGON, Vdp1Regs->EWLR, Vdp1Regs->EWRR); video_new = video_again_vram = video_again_color = 0; }
 			if (jit_stats.interpreted > 20000) {
 				extern u32 jit_often[]; printf("SAT interpreted");
 				for (int k = 0; k < 10; k++) { int b = 0; for (int i = 1; i < 65536; i++) if (jit_often[i] > jit_often[b]) b = i; printf(" %04x %lu", b, (unsigned long)jit_often[b]); jit_often[b] = 0; }

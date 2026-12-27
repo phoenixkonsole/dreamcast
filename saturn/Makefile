@@ -8,7 +8,7 @@ OUT  := ../build/saturn
 Y    := ../engine/yabause
 OBJ  := $(OUT)/obj
 KEY  := saturn
-DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(KEYS),'-DKEYS="$(KEYS)"')
+DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(SUMS),-DSUMS=$(SUMS))
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
          -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec
@@ -20,7 +20,7 @@ vpath %.c $(Y) $(Y)/c68k sys tests
 vpath %.S sys
 
 all: $(ELF)
-MAIN := $(addprefix $(OBJ)/,$(filter-out saturn.o main.o sh2jit.o,$(addsuffix .o,$(notdir $(CORE)) $(MACH) $(DC)))) $(OBJ)/dc$(NAME)/saturn.o $(OBJ)/dc$(NAME)/main.o $(OBJ)/dc$(NAME)/sh2jit.o
+MAIN := $(addprefix $(OBJ)/,$(filter-out saturn.o main.o sh2jit.o video.o,$(addsuffix .o,$(notdir $(CORE)) $(MACH) $(DC)))) $(OBJ)/dc$(NAME)/saturn.o $(OBJ)/dc$(NAME)/main.o $(OBJ)/dc$(NAME)/sh2jit.o $(OBJ)/dc$(NAME)/video.o
 $(ELF): $(MAIN)
 	kos-cc -o $@ $^ -lkosfat -lm
 	@$(KOS_SIZE) $@ 2>/dev/null || true

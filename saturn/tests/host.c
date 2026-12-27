@@ -85,6 +85,7 @@ int main(int n, char **a) {
 			for (int i = 0; i < 13; i++) if (!strcmp(b, B[i].n)) pad->padbits[B[i].i] &= ~B[i].m;
 		}
 		saturn_frame();
+		if (getenv("SUMS") && f == atoi(getenv("SUMS"))) { extern void saturn_sums(void); saturn_sums(); }
 		if (state && f == state) { st = malloc(8 << 20); size = saturn_pack(st, 8 << 20); printf("save %zu bytes\n", size); }
 		if (state && f == state + 30) { printf("load %d\n", saturn_unpack(st, size)); state = 0; }
 		if (out && every && f % every == 0) { char name[256]; snprintf(name, sizeof name, "%s%04d.ppm", out, f); picture(name); }
