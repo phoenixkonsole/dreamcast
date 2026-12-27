@@ -24,5 +24,20 @@ $(B)/sodium.cdi: $(B)/sodium.elf tools/make_disc.py $(B)/data/CATALOG.BIN
 	sh-elf-objcopy -O binary -R .stack $< $(B)/1ST_READ.BIN
 	python3 tools/make_disc.py $(B)/1ST_READ.BIN $(B)/data $(B)
 
-.PHONY: all FORCE
+test: $(B)/data/CATALOG.BIN
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -fsanitize=undefined,address -fno-sanitize-recover src/game.c src/lang.c tests/sim_test.c -lm -o $(B)/sim_test
+	$(B)/sim_test $(wildcard $(B)/data/CAR*.BIN) $(wildcard $(B)/data/TRACK*.BIN)
+
+clean:
+	rm -rf $(B)
+
+.PHONY: all test clean creator FORCE
 -include $(OBJ:.o=.d)
+
+# what the image creator ships: the program and our own city, cars and song
+CREATOR := ../tools/gdicreator/resources/sodium
+creator: all
+	@mkdir -p $(CREATOR)
+	cp $(B)/1ST_READ.BIN $(wildcard $(B)/data/*.BIN) $(CREATOR)/
+	$(KOS_BASE)/utils/makeip/makeip -f -g "SODIUM NIGHTS" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	chmod 644 $(CREATOR)/*

@@ -52,6 +52,8 @@ def unpack(b: bytes) -> bytes:
             f >>= 1
     except IndexError:
         raise FormatError("a packed file is cut off") from None
+    if len(out) < size:
+        raise FormatError("a packed file is cut off")
     return bytes(out[:size])
 
 

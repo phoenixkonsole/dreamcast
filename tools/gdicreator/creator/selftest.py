@@ -65,7 +65,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, spaltzeit, spearhead
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, sodium, spaltzeit, spearhead
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -104,6 +104,7 @@ def run():
         assert all(os.path.getsize(make.names_of(level)) > 1000 for level, _, _ in make.SPEARHEAD)
         assert len(dullsville.build("", os.path.join(tmp, "own"))) == len(spaltzeit.build("", os.path.join(tmp, "own"))) == 2
         assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
+        assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image
         for e in catalog.entries():

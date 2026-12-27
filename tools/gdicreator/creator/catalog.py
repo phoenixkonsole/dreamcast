@@ -84,6 +84,11 @@ ENTRIES = (
           "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
           "your own copy of these or of High Stakes for the PC.",
           24, "Folder with the game or demo, or with its .zip", bare=True),
+    Entry("sodium", "Sodium Nights", FREE, "Street racing through a city at night",
+          "A city, three cars and a drag strip of its own, twelve nights of circuit, knockout, drift and drag, a garage with paint, vinyls, "
+          "body kits, rims, neon and tuning, and two players on one screen. City, cars, sounds and song come along from your own copy of the "
+          "PC demo of Need for Speed Underground.",
+          0, "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …", bare=True),
     Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
           "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
           "opponents, against the clock or with two on one screen. Other cars and tracks for Racer 0.5 come along from your folder. "

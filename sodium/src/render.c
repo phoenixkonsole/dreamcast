@@ -272,7 +272,7 @@ static void sprite(float x, float y, float z, float r, uint32_t c, float nearer)
 static void streak(float x, float y, float z, float r, uint32_t c, float floor_) {
     float h = y - floor_, e = cam[1] - floor_; if (h < .05f || e < .2f) return;
     TV t; project(x, floor_ - h, z, &t); if (t.w < 1 || t.w > far_) return;
-    float s = r * F / t.w, k = e / (e + h), tall = clampf(1.5f + h * .28f, 1.5f, 5); sprite_at(&t, s, tall, t.z / k * 1.004f, c);
+    float s = r * F / t.w, k = e / (e + h), tall = clampf(1.8f + h * .36f, 1.8f, 6.5f); sprite_at(&t, s, tall, t.z / k * 1.004f, c);
 }
 APART void flat(const float p[4][3], uint32_t c, float lift) {
     TV t[4]; static const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
@@ -286,7 +286,7 @@ static const uint32_t neons[] = { 0, 0xff2090ff, 0xffff2048, 0xff20ff60, 0xffb03
 static int see_car(int i) { return cars[i].on && models[i].ok && !(i == me - cars && g.view == V_BUMPER && !(g.look >> eye_no & 1) && !garage); }
 APART void lamp_pair(int i, const Car *c, int back, float size, uint32_t col, float floor_) {
     float X[3], Y[3], Z[3]; axes(c->yaw, c->pitch, c->roll, X, Y, Z); const float *q = models[i].lights[back]; float lift = c->s.n->wheel[2][3] - c->s.n->wheel[2][1];
-    for (int s = -1; s < 2; s += 2) { float x = c->x + X[0] * q[0] * s + Y[0] * (q[1] + lift) + Z[0] * q[2], y = c->y + X[1] * q[0] * s + Y[1] * (q[1] + lift) + Z[1] * q[2], z = c->z + X[2] * q[0] * s + Y[2] * (q[1] + lift) + Z[2] * q[2]; sprite(x, y, z, size, col, 1.03f); if (!garage) streak(x, y, z, size * .55f, faded(col, .55f), floor_); }
+    for (int s = -1; s < 2; s += 2) { float x = c->x + X[0] * q[0] * s + Y[0] * (q[1] + lift) + Z[0] * q[2], y = c->y + X[1] * q[0] * s + Y[1] * (q[1] + lift) + Z[1] * q[2], z = c->z + X[2] * q[0] * s + Y[2] * (q[1] + lift) + Z[2] * q[2]; sprite(x, y, z, size, col, 1.03f); if (!garage) streak(x, y, z, size * .6f, faded(col, c == me ? .22f : .5f), floor_); }
 }
 APART void lamps(void) {
     head(&h_add); int shown = 0; const int most = split ? 40 : 90;
@@ -294,7 +294,7 @@ APART void lamps(void) {
         const LampRec *l = &lights_[i]; float dx = l->x - cam[0], dz = l->z - cam[2], d = dx * D[0] + dz * D[2]; if (d < 1 || d > 210 || fabsf(dx * R[0] + dz * R[2]) > d * .95f + 6) continue;
         int s = me->seg; float a, b, y; if (l->r == 0) sprite(l->x, l->y, l->z, 1.5f, faded(l->c, .85f), 1.01f);
         shown++; int far = node_from(me->seg, g.look >> eye_no & 1 ? -g.dir : g.dir, d * .9f); s = far; y = ground_at(l->x, l->z, &s, &a, &b, NULL); if (fabsf(a) > 32 || l->y - y > 24 || l->y < y) continue;
-        streak(l->x, l->y, l->z, l->r == 0 ? .8f : l->r, faded(l->c, clampf(1.2f - d / 190, 0, 1) * (l->r == 0 ? .42f : .34f)), y);
+        streak(l->x, l->y, l->z, l->r == 0 ? .8f : l->r, faded(l->c, clampf(1.2f - d / 190, 0, 1) * clampf(d / 26, .25f, 1) * (l->r == 0 ? .32f : .30f)), y);
     }
     for (int i = 0; i < NCAR; i++) {
         const Car *c = &cars[i]; float p[3] = { c->x, c->y + .6f, c->z }; if (!see_car(i) || !seen(p, 5)) continue;

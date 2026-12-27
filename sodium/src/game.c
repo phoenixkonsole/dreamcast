@@ -19,7 +19,7 @@ int town_check(const void *file, uint32_t size) {
         !FITS(h->lamps, h->nlamp, sizeof(LampRec)) || !FITS(h->textable, h->ntex, sizeof(TexRec)) || !FITS(h->texdata, h->texbytes, 1) || h->nthing > 16384 || (h->sky != 0xffffffff && h->sky >= h->nshape)) return -1;
     const ThingRec *t = (const void *)(f + h->things); const CellRec *c = (const void *)(f + h->cells); const uint16_t *l = (const void *)(f + h->lists); const ShapeRec *s = (const void *)(f + h->shapes); const BatchRec *b = (const void *)(f + h->batches);
     const uint32_t nl = (h->shapes - h->lists) / 2, nb = (h->index - h->batches) / sizeof *b, ni = (h->verts - h->index) / 2, nv = (h->lamps - h->verts) / sizeof(VertRec);
-    if (h->shapes < h->lists || h->index < h->batches || h->verts < h->index || h->lamps < h->verts || h->lamps > size) return -1;
+    if (((h->lists | h->batches | h->index | h->verts) & 3) || h->shapes < h->lists || h->index < h->batches || h->verts < h->index || h->lamps < h->verts || h->lamps > size) return -1;
     for (uint32_t i = 0; i < h->nthing; i++) for (int k = 0; k < 3; k++) if (t[i].shape[k] != NOSHAPE && t[i].shape[k] >= h->nshape) return -1;
     for (uint32_t i = 0; i < h->ncell; i++) { if (c[i].first > nl || c[i].n > nl - c[i].first) return -1; for (uint32_t k = 0; k < c[i].n; k++) { uint32_t w = l[c[i].first + k]; if ((w & 0x3fff) >= h->nthing || w >> 14 > 2 || t[w & 0x3fff].shape[w >> 14] == NOSHAPE) return -1; } }
     for (uint32_t i = 0; i < h->nshape; i++) if (s[i].vert > nv || s[i].nvert > nv - s[i].vert || s[i].nvert > h->biggest || s[i].batch > nb || s[i].nbatch > nb - s[i].batch || s[i].nplain > s[i].nbatch) return -1;
@@ -198,7 +198,7 @@ static void think(Car *c, float dt) {
 }
 /* what is left of a lap when it is driven well */
 float par_time(const Spec *s) {
-    float t = 0, v = 0; const CarNum *n = s->n; const float wr = n->wheel[2][3]; const float all = town->closed ? tracklen : g.distance; float gone = 0;
+    float t = 0, v = 0; const CarNum *n = s->n; const float wr = n->wheel[2][3]; const float all = town->closed ? tracklen : g.distance > 0 ? g.distance : tracklen - 160; float gone = 0;
     for (int i = town->closed ? 0 : node_from(0, 1, 40); gone < all; i = wrapn(i + g.dir)) {
         int e = g.dir > 0 ? i : wrapn(i - 1); float d = start_of[e + 1] - start_of[e], a = 0; if (d <= 0) break;
         for (int k = 0; k < (int)n->ngear; k++) { float r = fmaxf(v / wr * n->gear[k] * s->final * 9.549f, n->idle * 2.5f); if (r < n->most) a = fmaxf(a, torque_at(s, r) * n->gear[k] * s->final * .85f / (wr * s->mass)); }

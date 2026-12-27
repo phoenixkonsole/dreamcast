@@ -180,3 +180,15 @@ def test_demos_or_only_the_game(app, tmp_path, monkeypatch):
         wait(app)
     assert seen == [("", True), ("", False)]
     assert "contains game data" in app.said[0][1] and "contains game data" not in app.said[1][1]
+
+
+def test_own_game_with_optional_folder(app, tmp_path, monkeypatch):
+    from creator import sodium
+    seen = []
+    monkeypatch.setattr(sodium, "build", lambda source, target, formats, maps, **_: seen.append(source) or ["s.cdi"])
+    app.show(entry(app, "sodium"))
+    app.update()
+    assert not any("Download" in t for t in texts(app.page))
+    app.start()
+    wait(app)
+    assert seen == [""] and "contains game data" not in app.said[0][1]

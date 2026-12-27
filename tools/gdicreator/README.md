@@ -17,6 +17,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
+| [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
 1. Start the program (`Doom3DC-Creator`). It uses the language of your system;
@@ -235,6 +236,21 @@ python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 
 After changes: `make -C redline creator`.
 
+### Sodium Nights
+
+A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
+with parts and tuning, and two players on one screen. If you have the PC demo of Need for Speed Underground, give the creator its folder:
+unpacked, the `.exe` as it was distributed, a .zip or the parts `.001`, `.002` … Then its city, cars, parts, vinyls, rims, traffic, sounds
+and song come along; that takes one to two minutes. The creator downloads nothing for this game, and nothing in the demo is run. Keep such a
+disc to yourself. The import was tested with one demo, the disc in Flycast only. More: [sodium/README.md](../../sodium/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium OUTPUT --gdi
+python tools/gdicreator/gdicreator.py FOLDER_WITH_THE_DEMO --sodium OUTPUT --gdi
+```
+
+After changes: `make -C sodium creator`.
+
 ### Dullsville Drift and SPALTZEIT
 
 Two games made for this project, a racing game and a shooter. They need no data and are finished in a second.
@@ -353,6 +369,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
+| [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
 1. Programm starten (`Doom3DC-Creator`). Die Sprache folgt dem System und lässt
@@ -576,6 +593,22 @@ python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C redline creator`.
+
+### Sodium Nights
+
+Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht mit Rundkurs und Drag-Strecke, drei Autos, zwölf Nächte Karriere, eine Garage
+mit Teilen und Tuning, dazu zwei Spieler auf einem Bildschirm. Hast du die PC-Demo von Need for Speed Underground, gib dem Creator ihren Ordner:
+entpackt, die `.exe`, wie sie verteilt wurde, eine ZIP oder die Teile `.001`, `.002` … Dann kommen Stadt, Autos, Anbauteile, Folien, Felgen,
+Verkehr, Klänge und Musik daraus mit; das dauert ein bis zwei Minuten. Der Creator lädt für dieses Spiel nichts herunter, und aus der Demo wird
+nichts gestartet. Behalte so eine Disc für dich. Der Import ist mit einer Demo getestet, die Disc nur in Flycast. Mehr:
+[sodium/README.md](../../sodium/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --sodium ZIEL --gdi
+python tools/gdicreator/gdicreator.py ORDNER_MIT_DEMO --sodium ZIEL --gdi
+```
+
+Nach Änderungen: `make -C sodium creator`.
 
 ### Dullsville Drift und SPALTZEIT
 

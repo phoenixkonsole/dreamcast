@@ -21,6 +21,7 @@ from .city import City  # noqa: E402
 from .source import Source  # noqa: E402
 
 TITLES = {1001: "Harbour Ring", 1201: "Dead Straight"}        # our names for the races
+SONG = "Night Shift"
 CIVIL = ("taxi", "4dr_sedan", "suv", "panelvan", "hatchback", "minivan", "coupe", "bus")
 COMMON = ("cars/textures.bin", "global/globalb.bun", "global/globala.bun", "global/ingameb.bun", "global/globalb.lzc")
 
@@ -96,7 +97,7 @@ def lamps(c, t) -> list:
     return out
 
 
-def take(source, say=print) -> dict | None:
+def take(source, say=print, step=lambda part: None) -> dict | None:
     """everything of a game or demo; None if there is nothing we know"""
     out = {"towns": [], "cars": [], "civil": [], "files": {}, "songs": [], "rims": 0}
     common_b = source.one(r"global/globalb\.bun") or (lambda b: b and bundle.unpack(b))(source.one(r"global/globalb\.lzc"))
@@ -120,6 +121,7 @@ def take(source, say=print) -> dict | None:
     if all(rims):
         jobs.append(("rims", rims))
     say(f"{sum(j[0] == 'car' for j in jobs)} cars, {sum(j[0] == 'civil' for j in jobs)} cars of the traffic")
+    step(.1)
     for (kind, args), b in zip(jobs, town.spread(_car, jobs, sound._nothing, None)):
         if kind == "rims":
             out["files"]["WHEELS.BIN"], out["rims"] = b[0], b[1]
@@ -136,7 +138,9 @@ def take(source, say=print) -> dict | None:
         out["files"]["SOUNDS.BIN"] = b
     for title, b in sound.songs(source):
         out["songs"].append((title, b))
-    for path in source.names(r"tracks/trackb\d+\.lzc"):
+    races = source.names(r"tracks/trackb\d+\.lzc")
+    for i, path in enumerate(races):
+        step(.35 + .65 * i / len(races))
         n = int(re.search(r"(\d+)\.lzc$", path)[1])
         near = source.names(rf"tracks/streaml\d+r[a-z]_{n}\.bun")
         stream = source.one(re.escape(near[0].rsplit("/", 1)[-1][:-9]) + r"\.bun") if near else None
@@ -144,7 +148,13 @@ def take(source, say=print) -> dict | None:
             continue
         name = TITLES.get(n, f"Race {n}")
         say(f"city: {name}")
-        c = City(stream, source.read(path), [b for b in (common_b, source.one(rf"tracks/tex{n}track\.bin")) if b])
+        more = [source.read(near[0]), source.one(rf"tracks/tex{n}track\.bin"), common_b]
+        c = City(stream, source.read(path), [b for b in more if b])
+        lost = {int(p) for x in c.things for y in x.shapes[:1] if y is not None for p in y.pics} - set(c.pictures)
+        for other in source.names(r"tracks/streaml\d+r[a-z]\.bun") if lost else ():       # pictures that only another part of the city holds
+            for p in bundle.pictures(source.read(other)):
+                if p.key in lost:
+                    c.pictures.setdefault(p.key, p)
         t = town.lap_of(c, n, say=say)
         sky = next((x for x in c.solids.values() if x.name == "SKYDOME"), None)
         b = pack.pack_town(t, name, lamps(c, t), sky)
@@ -154,23 +164,33 @@ def take(source, say=print) -> dict | None:
     return out if out["cars"] and out["towns"] else None
 
 
-def catalog(p) -> bytes:
+def catalog(p, song) -> tuple:
     songs, files = b"", {}
-    for i, (title, b) in enumerate([sound.own_song()] + p["songs"]):
+    for i, (title, b) in enumerate([song] + p["songs"]):
         songs += struct.pack("<32s16s", title.encode("latin1")[:31], b"SONG%02d.BIN" % i)
         files["SONG%02d.BIN" % i] = b
     return b"SNK1" + struct.pack("<7I", len(p["towns"]), len(p["cars"]), len(p["civil"]), max(p["rims"], 1), len(p["songs"]) + 1, 0, 0) + b"".join(p["towns"] + p["cars"] + p["civil"]) + songs, files
 
 
-def make(places, say=print) -> dict:
-    p = take(Source(places), say) if places else None
+def has_data(place) -> bool:
+    """is there a city we can read? Damaged archives count as none"""
+    try:
+        return bool(Source([place]).names(r"tracks/trackb\d+\.lzc"))
+    except (OSError, ValueError, RuntimeError, NotImplementedError):
+        return False
+
+
+def make(places, say=print, step=lambda part: None, ready=None) -> dict:
+    """ready: UI.BIN and SONG00.BIN when they were made before; they need a font of this computer and time"""
+    p = take(Source(places), say, step) if places else None
     if p is None:
         if places:
             raise bundle.FormatError("no city and no car found in these files")
         from . import own
-        p = own.take(say)
-    c, songs = catalog(p)
-    return {"CATALOG.BIN": c, "UI.BIN": sound.own.ui(), **p["files"], **songs}
+        p = own.take(say, step)
+    c, songs = catalog(p, (SONG, ready["SONG00.BIN"]) if ready else sound.own_song())
+    step(1)
+    return {"CATALOG.BIN": c, "UI.BIN": ready["UI.BIN"] if ready else sound.own.ui(), **p["files"], **songs}
 
 
 def main():

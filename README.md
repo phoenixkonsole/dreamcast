@@ -33,6 +33,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Command & Conquer: Renegade](renegade/README.md) | eine Karte der freien Demo mit Bots |
 | [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
 | [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus zwei kostenlosen Demos oder aus Need for Speed II bis Brennender Asphalt von dir dazu |
+| [Sodium Nights](sodium/README.md) | eigenes Straßenrennspiel bei Nacht, mit Drift, Drag, Garage und zwei Spielern; nimmt Stadt, Autos und Klänge aus deiner PC-Demo von Need for Speed Underground dazu |
 | [Racer](racer/README.md) | Fahrsimulator von Ruud van Gaal mit Originalphysik, geteilter Bildschirm für zwei; nur nicht kommerziell |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
