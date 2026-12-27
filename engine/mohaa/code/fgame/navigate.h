@@ -90,10 +90,25 @@ typedef struct {
     short int node;
     short int fallheight;
     float     dist;
+#ifndef MOHAA_PORT
     vec2_t    dir;
     vec3_t    pos1;
     vec3_t    pos2;
+#endif
 } pathway_t;
+
+// A way goes from the floor under its node to the floor under the other node: the console keeps these
+// points once for each node, not in each of the 22000 ways, and works out the direction (700 KB)
+#ifdef MOHAA_PORT
+#    define PATHWAY_START(node, pathway) ((node)->floorPos)
+#    define PATHWAY_END(pathway)         (PathSearch::pathnodes[(pathway)->node]->floorPos)
+#    define PATHWAY_DIR(node, pathway, out)                                       \
+        (VectorSub2D(PATHWAY_END(pathway), PATHWAY_START(node, pathway), out), VectorNormalize2D(out))
+#else
+#    define PATHWAY_START(node, pathway) ((pathway)->pos1)
+#    define PATHWAY_END(pathway)         ((pathway)->pos2)
+#    define PATHWAY_DIR(node, pathway, out) VectorCopy2D((pathway)->dir, out)
+#endif
 
 class PathInfo
 {
@@ -160,19 +175,34 @@ public:
     float           h;
     float           g;
     class PathNode *Parent;
+#ifdef MOHAA_PORT // together
     bool            inopen;
+    short int       pathway;
+    short int       m_Depth;
+#else
+    bool            inopen;
+#endif
     PathNode       *PrevNode;
     PathNode       *NextNode;
+#ifdef MOHAA_PORT
+    const vec_t    *m_PathPos;
+#else
     short int       pathway;
     const vec_t    *m_PathPos;
     float           dist;
     vec2_t          dir;
+#endif
     int             nodeflags;
     SafePtr<Entity> pLastClaimer;
     int             iAvailableTime;
     int             nodenum;
+#ifndef MOHAA_PORT
     short int       m_Depth;
+#endif
     float           m_fLowWallArc;
+#ifdef MOHAA_PORT
+    vec3_t          floorPos;
+#endif
 
     friend class PathSearch;
     friend void DrawAllConnections(void);

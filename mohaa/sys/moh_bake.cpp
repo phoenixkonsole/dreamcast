@@ -11,6 +11,9 @@
 #include <map>
 #include <string>
 #include <vector>
+extern "C" void MOH_Posture(int, struct dtiki_s *, const struct frameInfo_s **, float *) {}
+int (*walkRoute)(const float *, const float *, float (*)[3], int);     // moh_route.cpp, nobody walks here
+bool (*walkFind)(const char *, float *, float *);
 
 static void Put(std::vector<byte> &to, const void *p, size_t n) { to.insert(to.end(), static_cast<const byte *>(p), static_cast<const byte *>(p) + n); }
 static void Align(std::vector<byte> &to) { while (to.size() & 3) to.push_back(0); }

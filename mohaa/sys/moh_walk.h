@@ -9,6 +9,8 @@
 // looks at a point, ": fight on off" shoots at every enemy in sight in bursts
 // ("fight 0" ends it), ": run" runs about like the other player, ": film" leaves out the pauses for a recording,
 // ": effect name distance" shows an effect of models/fx, "grenade" or "rocket".
+// ": to x y z" or ": to name" goes there on the ways of the figures (moh_route.cpp), opens doors and jumps where it is stuck,
+// ": press x y z" uses what is there, ": shoot name" shoots at an entity until it is destroyed; all until the time is over.
 // ": checkpoint", ": back", ": save", ": load": saved games in memory and on the memory card.
 #pragma once
 void walkAnew();                         // a saved game brings its own direction

@@ -10,8 +10,9 @@ Einzelspieler-Demo und zeigt sie auf der Dreamcast.
 
 ## Stand
 
-Meilenstein 4: Effekte, Anzeigen und Menü. Titelbild, Tod, Neustart und
-Missionsende sind einzeln geprüft, die Mission ganz durchgespielt hat noch niemand. Server, Skripte und Gegnerlogik von
+Meilenstein 4: Effekte, Anzeigen und Menü. Die Mission
+läuft in Flycast vom Start bis zur Tafel „Mission complete“; gespielt hat sie dabei ein
+Testspieler, der nicht sterben kann (siehe „Messwerte“). Server, Skripte und Gegnerlogik von
 [OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer) arbeiten
 auf der Dreamcast, Bild und Ton dazu sind eigener Code. Getestet in
 Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
@@ -174,7 +175,7 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 |---|---:|
 | Laden bis zum Spielbeginn | 13,1 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,9 MB, etwa 0,1 MB nie angefordert |
+| Belegter Speicher | 11,7 MB beim Start, 12,6 MB am Ende der Mission, von 12,9 MB |
 | Töne im Speicher des Soundchips | 333 Töne, 1,72 MB, dazu 0,14 MB für das, was von der Disc kommt |
 | Stimmen und Musik auf der Disc | 732 Stimmen (11 Minuten), 5 Musikstücke, 21 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
@@ -190,8 +191,15 @@ was hinter Wänden steht, wird nicht gezeichnet (8 Sichtproben je Bild). Fehlt
 Platz für das Licht einer Wand, bekommt sie das Licht ihrer Ecken. Auf echter
 Hardware ist das alles noch nicht gemessen.
 
-Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
-von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
+Der Speicher ist knapp, denn im Lauf der Mission kommen Gegner, Skripte und Modelle dazu
+(etwa 0,9 MB). Zwei Dinge hält das Programm deshalb sparsamer als OpenMoHAA: Statt eines
+Skeletts für jede Figur gehen 48 Skelette reihum (`TIKI_GetSkeletor` in
+`tiki/tiki_cache.cpp`, am Ende der Mission 550 KB weniger), und die 22.575 Wege der Gegner
+nennen nur noch ihr Ziel; Anfang, Ende und Richtung ergeben sich aus den Wegpunkten
+(`PATHWAY_START` in `fgame/navigate.h`, 700 KB weniger). Vorher war der Speicher nach fünf
+Minuten im Dorf voll.
+
+Die Bewegungen teilen sich einen festen Platz von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.
 
 Ein echtes Laufwerk braucht für jeden Sprung an eine andere Stelle viel länger als
@@ -218,8 +226,10 @@ mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
 Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
 (gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
 aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
-Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
-bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
+Bytes. Der PC hat keinen Ton und meldet jedes Tonende nach einer Sekunde, damit Skripte
+weitergehen, die darauf warten (Sprengladung). `: to` geht auf den Wegen der Gegner zu einem
+Punkt oder einer Figur (`sys/moh_route.cpp`), `: press` benutzt, was dort steht, `: shoot`
+schießt, bis es zerstört ist: So spielt sich die ganze Mission von selbst. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
 `make -f game.mk dc EXTRA=-DMOH_SAMPLE=540` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.
 
