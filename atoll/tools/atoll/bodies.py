@@ -4,7 +4,7 @@
 
 "DFG1", u32 bones, movements, figures, frames, then movements * (char name[16], u16 first frame, frames, u16 circle, u16, f32 frames a second, f32 metres a second),
 16 f32 the weapon at rest, frames * bones * (4 s16 turn, 3 s16 place in 2048ths, 2 of nothing), figures * u32 place; a figure:
-  u16 corners, groups, groups far away, strips; f32 height
+  u16 corners, groups near, farther away, far away, strips, nothing; f32 height
   corners * (3 s16 place in 8192ths, 2 s16 picture, 3 s8 normal, u8 weight of the first bone, u8 bones[2]); groups and strips as in shapes.py
 A bone moves a corner from where it is at rest to where it is then. x to the right, y up, the figure looks to -z.
 """
@@ -205,7 +205,7 @@ class Bodies:
                 yield from self._parts(m.get("File", ""), m.get("Material") or material, deep + 1)
             for a in root.iter("Attachment"):
                 name, bind = a.get("AName", "").lower(), a.get("Binding", "")
-                if name.startswith("eye") or "shadow" in name or not bind:
+                if "shadow" in name or not bind:
                     continue
                 if a.get("Type") == "CA_SKIN":
                     yield from self._parts(bind, a.get("Material", ""), deep + 1)
@@ -231,7 +231,7 @@ class Bodies:
             if len(s.p):
                 yield path, material or s.material, s.p, s.n, s.uv, s.tri, s.mat, b[s.bones], s.weights
 
-    def add(self, path, most=(560, 170)):
+    def add(self, path, most=(1200, 580, 330)):
         path = re.sub("/+", "/", path.replace("\\", "/").lower())
         if path not in self.number:
             try:
@@ -243,7 +243,7 @@ class Bodies:
         return self.number[path]
 
     def _skin(self, path, most):
-        p, n, uv, tri, mat, weight, groups, at = [], [], [], [], [], [], [], 0
+        p, n, uv, tri, mat, weight, groups, at, hair, heads = [], [], [], [], [], [], [], 0, [], []
         to = np.array(self.to)
         for where, material, q, m, t, f, k, bones, w in self._parts(path):
             mats = shapes.materials(self.files, material, where)
@@ -251,8 +251,9 @@ class Bodies:
                 mats = shapes.materials(self.files, "", where)
             for i in np.unique(k):
                 pic, colour, leaves, hidden, bump, gloss = mats[i][:6] if i < len(mats) else (None, np.array([.5, .5, .5]), False, False, None, None)
-                if hidden:
+                if hidden or re.search("teeth|tongue|eyeleash|eyelash", pic or ""):        # nobody looks into their mouths
                     continue
+                leaves = "/eyes/" not in where and (leaves or "hair" in where or "hair" in (pic or ""))
                 num = self.pictures.add(pic, leaves, 128 if any(x in where for x in ("body", "torso", "base", "head", "face")) else 64, bump, gloss) if pic else None
                 c = np.clip(np.clip(colour, 0, 1) ** (1 / 2.2) * 1.15, 0, 1)
                 g = num, shapes.LEAVES if leaves else 0, int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
@@ -263,11 +264,33 @@ class Bodies:
             all_ = np.zeros((len(q), len(KEEP)))
             for j in range(bones.shape[1]):
                 np.add.at(all_, (np.arange(len(q)), to[bones[:, j]]), w[:, j])
+            if re.search("hats?[_.]|bandana|helmet", where):                    # thin as it is, the head would show through it
+                away = q - (0, .02, 1.7)
+                q = q + away / np.maximum(np.linalg.norm(away, axis=1, keepdims=True), .02) * (.013 if "bandana" in where else .006)
+            if "hair" in where:
+                hair.append((q @ SWAP, groups.index(g)))
+            elif "/heads/" in where and "/eyes/" not in where:
+                heads.append((at, len(q), f + at))
             p.append(q @ SWAP), n.append(m @ SWAP), uv.append(t), weight.append(all_)
             at += len(q)
         if not tri:
             raise FormatError("nothing to see")
         p, n, uv, weight, tri, mat = (np.concatenate(x) for x in (p, n, uv, weight, tri, mat))
+        for strands, g in hair:                              # single strands need a dark cap under them, and from afar the cap is all there is
+            if groups[g][0] is None:
+                continue
+            top = strands[:, 1].min() + .25 * np.ptp(strands[:, 1])
+            for first, many, f in heads:
+                q = p[first:first + many]
+                near = np.array([((strands - x) ** 2).sum(1).min() < .022 ** 2 and x[1] > top for x in q])
+                f = f[near[f - first].all(1)]
+                if len(f):
+                    name = next(k for k, v in self.pictures.number.items() if v == groups[g][0])[0]
+                    groups.append((self.pictures.add(name, False, 64), 0, groups[g][2]))
+                    used, f = np.unique(f, return_inverse=True)
+                    tri, mat = np.concatenate([tri, f.reshape(-1, 3) + len(p)]), np.concatenate([mat, np.full(len(f.reshape(-1, 3)), len(groups) - 1)])
+                    a = np.arctan2(p[used, 0], p[used, 2] + .03) / 6.2832
+                    p, n, uv, weight = (np.concatenate([x, y]) for x, y in ((p, p[used] + n[used] * .005), (n, n[used]), (uv, np.stack([.5 + a * .5, .3 + (p[used, 1] - 1.6) * 1.5], 1)), (weight, weight[used])))
         return p, n, uv, weight, tri, mat, groups, most
 
     def pack(self, run=map):
@@ -286,14 +309,124 @@ class Bodies:
         return head + struct.pack(f"<{len(places)}I", *places) + b"".join(done)
 
 
+def _shares(p, weight, tri, mat, groups, most):
+    """every part of the body gets triangles of its own: else a coat of many folds, or hair, takes them from the face and the feet. -> [(which triangles, how many of them)]"""
+    q = p[tri]
+    area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) / 2
+    hair = np.array([bool(groups[m][1]) for m in mat])
+    names, part = np.unique(np.where(hair, -1, small.pieces(p, tri)), return_inverse=True)
+    part = part.reshape(-1)
+    head = np.bincount(part, area * (weight.argmax(1) == KEEP.index("Bip01 Head"))[tri].mean(1)) / np.maximum(np.bincount(part, area), 1e-9)
+    size, out, left = np.bincount(part, area), [], most
+    worth = np.where(names == -1, 0, size ** .7 * (1 + 3.5 * head))
+    if -1 in names and most > 800:                            # single strands: only near, the largest of them
+        k = np.where(part == list(names).index(-1))[0]
+        k = k[np.argsort(-area[k])][:int(most * .2)]
+        out.append((k, len(k)))
+        left -= len(k)
+    order = np.argsort(-worth)
+    order = [i for i in order if names[i] != -1 and size[i] > (.0008 if most > 800 else .004)]
+    for i in order[:most // 14]:
+        if left < 4:
+            break
+        n = (part == i).sum()
+        many = min(int(max(left * worth[i] / max(worth[[j for j in order if worth[j] <= worth[i]]].sum(), 1e-9), 6)), n, 14 if size[i] < .003 else n)      # an eye is a ball of hundreds
+        out.append((np.where(part == i)[0], many))
+        left = max(left - many, 0)
+        worth[i] = np.inf
+    return out
+
+
+def _points(p, uv, tri, many, rng):
+    """places all over a skin, evenly, with where they are in the picture"""
+    a, b, c = p[tri[:, 0]], p[tri[:, 1]], p[tri[:, 2]]
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) + 1e-12
+    k = rng.choice(len(tri), many, p=area / area.sum())
+    x, y = rng.random((2, many, 1))
+    x, y = np.where(x + y > 1, 1 - x, x), np.where(x + y > 1, 1 - y, y)
+    t = uv[tri[k]]
+    return np.concatenate([a[k] + (b[k] - a[k]) * x + (c[k] - a[k]) * y, (t[:, 0] + (t[:, 1] - t[:, 0]) * x + (t[:, 2] - t[:, 0]) * y) * .4], 1)
+
+
+def _best(p, out, slim, face, uv, tri, mat, many):
+    """thinning is a matter of luck where few are left: several ways are tried, what comes closest to the skin as it was is taken"""
+    rng = np.random.default_rng(1)
+    was = _points(p, uv, tri, 700, rng)
+    best, first = None, (tri, mat)
+    if len(tri) > 5 * many:                                  # what all of them would do first is done once
+        first = small.reduce(p + out * .045 * slim + (p - (0, 1.66, 0)) * 1.6 * face, uv, tri, mat, 4 * many, .08, True)
+    for thick, keep in ((.045, .08), (.02, .3), (.0, .08), (.09, .3), (.03, 2.), (.06, 9.)):
+        large = p + out * thick * slim + (p - (0, 1.66, 0)) * 1.6 * face
+        a, b = small.reduce(large, uv, *first, many, keep, True)
+        if not len(a):
+            continue
+        d = ((was[:, None] - _points(p, uv, a, 700, np.random.default_rng(2))[None]) ** 2).sum(-1)
+        off = d.min(0).mean() + d.min(1).mean() + .1 * (d.min(0).max() + d.min(1).max())
+        if best is None or off < best[0]:
+            best = off, a, b
+    return best[1:]
+
+
+def _mended(p, uv, was, a, mats, b, from_):
+    """where a thin triangle spans a tear of the picture it would show all that lies between: it gets the picture of what was there, straight on.
+    -> triangles, corner each new corner is a copy of, its place in the picture"""
+    a, old, new = a.copy(), [], []
+    q0, e1, e2 = p[was[:, 0]], p[was[:, 1]] - p[was[:, 0]], p[was[:, 2]] - p[was[:, 0]]
+    mid = p[was].mean(1)
+    n = np.cross(e1, e2)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    for i, t in enumerate(a.copy()):
+        c, f = p[t].mean(0), np.cross(p[t[1]] - p[t[0]], p[t[2]] - p[t[0]])
+        f /= max(np.linalg.norm(f), 1e-12)
+        far = ((mid - c) ** 2).sum(1) * (1.6 - (n @ f)) + (mats != b[i]) * 9
+        k = int(far.argmin())
+        g = np.array([[e1[k] @ e1[k], e1[k] @ e2[k]], [e1[k] @ e2[k], e2[k] @ e2[k]]])
+        if np.linalg.det(g) < 1e-16:
+            continue
+        w = np.linalg.solve(g, np.stack([(p[t] - q0[k]) @ e1[k], (p[t] - q0[k]) @ e2[k]]))
+        u = uv[was[k]]
+        right = u[0] + w[0][:, None] * (u[1] - u[0]) + w[1][:, None] * (u[2] - u[0])
+        if np.abs(right - uv[t]).max() > .09 and np.ptp(right, axis=0).max() < .6:
+            a[i] = np.arange(3) + from_ + len(old)
+            old += list(t)
+            new += list(right)
+    return a, np.array(old, int), np.array(new).reshape(-1, 2)
+
+
+def thin(job):
+    """-> for each distance (triangles, their groups, then for corners made anew: which they copy, and their places in the picture)"""
+    p, n, uv, weight, tri, mat, groups, most = job
+    if len(tri) > most[-1]:
+        good = small.shown(p, tri)
+        tri, mat = tri[good], mat[good]
+    # what is thin would be the first to go: arms, hands and feet are judged as if they were thick, and one looks at faces
+    _, at = np.unique(np.rint(p * 4000).astype(np.int64) @ np.array([1, 1 << 16, 1 << 32]), return_inverse=True)
+    at = at.reshape(-1)
+    out = np.stack([np.bincount(at, n[:, i]) for i in range(3)], 1)[at]
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
+    slim = weight[:, [KEEP.index(f"Bip01 {s} {b}") for s in "LR" for b in ("UpperArm", "Forearm", "Hand", "Foot", "Calf")]].sum(1, keepdims=True)
+    up = np.clip((p[:, 1] - 1.48) / .08, 0, 1)[:, None]
+    if len(tri) > 4 * most[0]:                               # the slow part of the way is the same for all distances
+        rough = [(tri[w], mat[w]) if len(w) <= k else small.reduce(p + out * .045 * slim + (p - (0, 1.66, 0)) * 1.6 * up, uv, tri[w], mat[w], k, .08) for w, k in _shares(p, weight, tri, mat, groups, 4 * most[0])]
+        tri, mat = np.concatenate([a.reshape(-1, 3) for a, _ in rough]), np.concatenate([b for _, b in rough])
+    for want in most:
+        a, b, old, new = [], [], np.zeros(0, int), np.zeros((0, 2))
+        for which, many in _shares(p, weight, tri, mat, groups, want):
+            x, y = tri[which], mat[which]
+            if len(which) > many:
+                x, y = _best(p, out, slim, up, uv, x, y, many)
+                x, o, u = _mended(p, uv, tri[which], x.reshape(-1, 3), mat[which], y, len(p) + len(old))
+                old, new = np.concatenate([old, o]), np.concatenate([new, u])
+            a.append(x.reshape(-1, 3)), b.append(y)
+        yield np.concatenate(a), np.concatenate(b), old, new
+
+
 def _cut(job):
     """the skin made thin, as it stands in the file"""
-    p, n, uv, weight, tri, mat, groups, most = job
+    p0, n0, uv0, weight0, tri, mat, groups, most = job
     verts, table, strips, corners, many = [], [], [], 0, []
-    up = np.clip((p[:, 1] - 1.48) / .08, 0, 1)[:, None]      # one looks at faces: they keep more than their size would get
-    large = p + (p - (0, 1.66, 0)) * 1.6 * up
-    for want in most:
-        a, b = small.reduce(large, uv, tri, mat, want, .05)
+    for a, b, old, new in thin(job):
+        p, n, uv, weight = (np.concatenate([x, y]) for x, y in ((p0, p0[old]), (n0, n0[old]), (uv0, new), (weight0, weight0[old])))
         c = 0
         for g in np.unique(b):
             used, local = np.unique(a[b == g], return_inverse=True)
@@ -315,7 +448,7 @@ def _cut(job):
             c += 1
         many.append(c)
     v = np.concatenate(verts)
-    b = struct.pack("<4Hf", len(v), many[0], many[1], len(strips), float(p[:, 1].max())) + v.tobytes() + b"".join(table) + np.array(strips, "<u2").tobytes()
+    b = struct.pack("<6Hf", len(v), *many, len(strips), 0, float(p0[:, 1].max())) + v.tobytes() + b"".join(table) + np.array(strips, "<u2").tobytes()
     return b + bytes(-len(b) % 4)
 
 
@@ -328,11 +461,11 @@ def look(file, k, move, frame, pictures):
     a = np.frombuffer(file, [("q", "<i2", 4), ("p", "<i2", 3), ("x", "<i2")], frames * nb, at).reshape(frames, nb)
     at += frames * nb * 16
     place = struct.unpack_from("<I", file, at + 4 * k)[0]
-    nv, n0, n1, ns, _ = struct.unpack_from("<4Hf", file, place)
-    v = np.frombuffer(file, SKIN, nv, place + 12)
-    q = place + 12 + nv * SKIN.itemsize
-    groups = [shapes.GROUP.unpack_from(file, q + 12 * i) for i in range(n0 + n1)]
-    s = np.frombuffer(file, "<u2", ns, q + 12 * (n0 + n1))
+    nv, n0, n1, n2, ns, _, _ = struct.unpack_from("<6Hf", file, place)
+    v = np.frombuffer(file, SKIN, nv, place + 16)
+    q = place + 16 + nv * SKIN.itemsize
+    groups = [shapes.GROUP.unpack_from(file, q + 12 * i) for i in range(n0 + n1 + n2)]
+    s = np.frombuffer(file, "<u2", ns, q + 12 * (n0 + n1 + n2))
     f = next(t for t in table if t[0].rstrip(b"\0") == move.encode())
     f = a[f[1] + frame % f[2]]
     m, t = figure.matrices(f["q"] / 32767.), f["p"] / 2048.

@@ -65,7 +65,7 @@ def main():
             if not sounds.can_speak():
                 print("ffmpeg is not installed: the mission will have no voices, only what they say in writing")
             with shapes.workers() as w:
-                data |= demo.Demo(paks.Files(*rest)).make(lambda *x: w.map(*x, chunksize=4))
+                data |= demo.Demo(paks.Files(*rest)).make(lambda f, *x: w.map(f, *x, chunksize=1 if f.__name__ == "_cut" else 4))
         except (cry.FormatError, KeyError) as e:
             sys.exit(f"The mission could not be read: {e}")
     data |= {f"ISLAND{i}.BIN": b for i, b in enumerate(islands)}

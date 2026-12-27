@@ -11,7 +11,7 @@ typedef struct { int16_t model; uint16_t picture; float wide, high, trunk; uint3
 typedef struct { float scale, mid[3], half[3], radius; uint16_t nv, ng, nfar, ns, nlow, x; } Mesh; typedef struct { int16_t p[3], uv[2]; int8_t n[3]; uint8_t a; int16_t x; } MeshVertex; typedef struct { uint16_t picture, how; uint32_t colour; uint16_t first, many; } MeshGroup;
 enum { G_LEAVES = 1, G_BOTH = 2, G_SOFT = 4, G_UNSEEN = 8 };
 /* figures, see tools/atoll/bodies.py */
-typedef struct { char name[16]; uint16_t first, many, circle, x; float rate, way; } Move; typedef struct { int16_t q[4], p[3], x; } BonePose; typedef struct { uint16_t nv, ng, nfar, ns; float high; } BodyHead; typedef struct { int16_t p[3], uv[2]; int8_t n[3]; uint8_t w, b[2]; } __attribute__((packed)) BodyVertex;
+typedef struct { char name[16]; uint16_t first, many, circle, x; float rate, way; } Move; typedef struct { int16_t q[4], p[3], x; } BonePose; typedef struct { uint16_t nv, ng, nmid, nfar, ns, x; float high; } BodyHead; typedef struct { int16_t p[3], uv[2]; int8_t n[3]; uint8_t w, b[2]; } __attribute__((packed)) BodyVertex;
 enum { MV_IDLE, MV_WALK, MV_AIM, MV_AWALK, MV_ABACK, MV_ALEFT, MV_ARIGHT, MV_RUN, MV_CROUCH, MV_CWALK, MV_PRONE, MV_RELOAD, MV_THROW, MV_FLINCH, MV_SIGNAL, MV_DRINK, MV_SIT, MV_SWIM, MV_FEAR, MV_BACK, MV_FRONT, NMOVE };
 #define NMAN 128
 enum { A_OFF, A_IDLE, A_ORDER, A_SUSPECT, A_FIGHT, A_SEARCH, A_FOLLOW, A_RIDE, A_DEAD };
@@ -20,8 +20,8 @@ typedef struct {
     float homex, homez, homeyaw, lost, react, phase_t, peace, cx, cz, seen_by; uint8_t role, phase, threat, tag, found, side, tries, dying;       /* what he is about in a fight, see fight() */
     float anim_t, old_t, blend; uint8_t anim, old, once; uint8_t state, stance, friend_, gun, sees, burst, mounted, nades, ignore, hold, quiet, wounded; int16_t thing, group, figure, foe, cover, order, orderport, car, leader, way, wayat; uint16_t path[20]; uint8_t npath, ipath; float gx, gz;
 } Man;
-#define NBIT 220
-enum { B_FIRE, B_SMOKE, B_SPARK, B_DUST, B_SPLASH, B_TRACE, B_FLASH, B_CHIP, B_BLOOD };
+#define NBIT 320
+enum { B_FIRE, B_SMOKE, B_SPARK, B_DUST, B_SPLASH, B_TRACE, B_FLASH, B_CHIP, B_BLOOD, B_BLAST, B_LIGHT, B_STONE };
 typedef struct { float x, y, z, vx, vy, vz, t, len, size, grow; uint32_t colour; uint8_t kind; } Bit;
 typedef struct { float x, y, z, vx, vy, vz, t; uint8_t live, mine, flat; } Nade;                                          /* flat: from the launcher, goes off where it hits */
 #define NNADE 12

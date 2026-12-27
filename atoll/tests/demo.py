@@ -52,7 +52,7 @@ def make():
              "texts": [struct.pack("<I", v) for v in texts], "chars": (len(chars), chars), "walk": (n, b"\xff" * (n * n // 8)), "tools": (4, tools)}
     pose = struct.pack("<8h", 0, 0, 0, 32767, 0, 2048, 0, 0) * 17
     moves = b"".join(struct.pack("<16s4H2f", b"m", 0, 1, 1, 0, 10, 1) for _ in range(21))
-    body = struct.pack("<4Hf", 3, 1, 1, 6, 1.8) + struct.pack("<5h3bB2B", 0, 0, 0, 0, 0, 0, 0, 127, 255, 0, 0) * 3 + struct.pack("<2HI2H", 65535, 0, 0xffffff, 0, 3) * 2 + struct.pack("<6H", 0, 1, 0x8002, 0, 1, 0x8002)
+    body = struct.pack("<6Hf", 3, 1, 1, 1, 9, 0, 1.8) + struct.pack("<5h3bB2B", 0, 0, 0, 0, 0, 0, 0, 127, 255, 0, 0) * 3 + struct.pack("<2HI2H", 65535, 0, 0xffffff, 0, 3) * 3 + struct.pack("<9H", *(0, 1, 0x8002) * 3)
     figure = struct.pack("<4s4I", b"DFG1", 17, 21, 1, 1) + moves + np.eye(4, dtype="<f4").tobytes() + pose
     figure += struct.pack("<I", len(figure) + 4) + body
     return {"DLAND.BIN": world.pack("test", h, 4), "DMODELS.BIN": struct.pack("<4sI", b"DMD1", 0), "DFIGURE.BIN": figure, "DEMO.BIN": demo.assemble(parts)}

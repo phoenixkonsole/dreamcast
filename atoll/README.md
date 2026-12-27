@@ -48,8 +48,9 @@ Auf der Disc liegt die Mission der Einzelspieler-Demo, umgerechnet für die Drea
 |---|---|---|
 | Land | Der gespielte Teil der Insel, 2,56 × 2,56 km mit einer Höhe alle 4 m, die Bodenfarben mit 1 m je Punkt | Weiter weg grober, Höhlen nur als Modelle |
 | Kulisse | 605 Modelle und rund 450 Texturen an rund 4500 Stellen: Felsen, Hütten, Lager, Kommandoposten, Schiffe, Fahrzeuge | Je Modell höchstens einige hundert Dreiecke, Schiffe bis 3200; was aus vielen Teilen besteht (Sandsäcke, Masten), wird zu einfachen Körpern; Texturen mit 64 oder 128 Punkten Kantenlänge, Bump-Mapping nur an der Waffe in der Hand, sonst ist das Relief in die Textur gerechnet; Schatten nur als dunkler Boden |
-| Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, Gras und Farne werden mit dem Abstand dünner; wie weit sie reichen, richtet sich nach der Rechenzeit |
-| Figuren | Koreaner und das eigene Team mit Skelett und den Bewegungen des Spiels | 17 Knochen, zwei je Punkt, keine Mimik |
+| Dschungel | Alle Pflanzenarten an ihren Plätzen; Explosionen reißen sie weg | Entfernte Pflanzen sind Bilder, ab etwa 100 bis 300 m steht ein Bild für alle Bäume auf 16 × 16 m, bis gut 1 km weit; Gras und Farne werden mit dem Abstand dünner; wie weit sie reichen, richtet sich nach der Rechenzeit |
+| Tiere | Fischschwärme, Seeschwalben und Krabben an ihren Plätzen | Eigene einfache Bewegung, keine Flügelschläge; man kann sie nicht jagen |
+| Figuren | Koreaner und das eigene Team mit Skelett und den Bewegungen des Spiels | Drei Detailstufen mit 1200, 580 und 330 Dreiecken; 17 Knochen, zwei je Punkt, keine Mimik |
 | Mission | Der Graph der Mission mit Zielen, Auslösern, Gesprächen, Hinweisen und Speicherpunkten | Knoten ohne Entsprechung bleiben still |
 | Filme | Vorspann, Flug in der C-17, Fallschirmsprung und die Szenen im Spiel, mit Kamera, Darstellern, englischen Stimmen und Untertiteln | Bewegungen mit 6 Bildern je Sekunde gespeichert und dazwischen berechnet |
 | Bildeffekte | Unschärfe, Bewegungsunschärfe, Körnung, Störung, Frost, Atem, Regen auf dem Visier, Farbe und Helligkeit, ausgelöst vom Graphen der Mission | Unscharfe Bilder werden mit 256 × 192 Punkten berechnet, Tiefenschärfe ist nur ein Dunst |

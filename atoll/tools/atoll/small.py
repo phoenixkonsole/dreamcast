@@ -8,7 +8,7 @@ import numpy as np
 
 
 # ---------------------------------------------------------------- shapes
-def reduce(p, uv, tri, mat, most, keep_uv=.02):
+def reduce(p, uv, tri, mat, most, keep_uv=.02, soft=False):
     """-> (places, uv, corners of triangles, which corner it was); one end of an edge moves to the other, the cheapest first"""
     size = max(float(np.ptp(p, axis=0).max()), 1e-6)
     key = np.rint((p - p.min(0)) / size * 20000).astype(np.int64) @ np.array([1, 1 << 16, 1 << 32])
@@ -110,7 +110,7 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
                         to[k] = n
         return to, off
 
-    def turns(u, v):
+    def turns(u, v, least=.25):
         for i in faces[u]:
             t = face[i]
             if any(place[k] == v for k in t):
@@ -121,7 +121,7 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
             cx, cy, cz = (q[2][k] - q[0][k] for k in range(3))
             x, y, z = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
             l = (x * x + y * y + z * z) ** .5
-            if l < 1e-12 or x * a[0] + y * a[1] + z * a[2] < .25 * l:
+            if l < 1e-12 or x * a[0] + y * a[1] + z * a[2] < least * l:
                 return True
         return False
     heap = []
@@ -129,7 +129,8 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
         for v in near(u):
             heap.append((cost(u, v), u, v, 0, 0))
     heapq.heapify(heap)
-    for hard in (0, 1, 2):
+    steps = [(keep_uv, .25, True), (keep_uv * 21, .25, True)] + [(9, .0, True), (9, -.5, False)] * soft + [(1e9, None, False)]      # how much is asked for: the picture, the direction, the rims
+    for tear, least, rims in steps:
         later = []
         while alive > most and heap:
             e, u, v, au, av = heapq.heappop(heap)
@@ -138,15 +139,15 @@ def reduce(p, uv, tri, mat, most, keep_uv=.02):
             to, off = wedges(u, v) if not set(faces[u]).isdisjoint(faces[v]) else (None, 0)
             if to is None:
                 continue
-            if hard < 2 and (off > keep_uv * (1 + 20 * hard) or turns(u, v)):
+            if least is not None and (off > tear or turns(u, v, least)):
                 later.append((e, u, v, au, av))
                 continue
             if u in rim and v in rim and root(u) == root(v):
-                if open_[root(u)] <= 4 and hard < 2:
+                if open_[root(u)] <= 4 and least is not None:
                     later.append((e, u, v, au, av))
                     continue
                 open_[root(u)] -= 1
-            elif u in rim and hard < 2:
+            elif u in rim and rims:
                 later.append((e, u, v, au, av))
                 continue
             for i in list(faces[u]):
@@ -251,7 +252,10 @@ def _nearest(x, c):
     return out
 
 
-def vq(a, alpha=False, mips=True, turns=6, seed=1):
+SEEN = 0x78 / 255                                  # see PVR_PT_ALPHA_REF in stage.c
+
+
+def vq(a, alpha=False, mips=True, turns=6, seed=1, soft=False):
     """a: [side, side, 3 or 4], 0 .. 1 -> list of 256 blocks, then one byte for every block; the smallest picture first"""
     a = np.asarray(a, np.float32)
     levels = [a]
@@ -261,10 +265,14 @@ def vq(a, alpha=False, mips=True, turns=6, seed=1):
         if alpha == 1:                             # colours only of what can be seen, and leaves must not vanish far away
             w = b[..., 3:] + 1e-3
             c = (b[..., :3] * w).reshape(n, 2, n, 2, 3).sum((1, 3)) / w.reshape(n, 2, n, 2, 1).sum((1, 3))
-            b = np.concatenate([c, np.minimum(b[..., 3:].reshape(n, 2, n, 2, 1).mean((1, 3)) * 1.15, 1)], -1)
+            b = np.concatenate([c, b[..., 3:].reshape(n, 2, n, 2, 1).mean((1, 3))], -1)
         else:
             b = b.reshape(n, 2, n, 2, -1).mean((1, 3))
         levels.append(b)
+    if alpha == 1 and not soft:                    # the chip draws what is thicker than SEEN: as much as in the large picture, else trees would vanish far away
+        full = np.clip((a[..., 3] >= SEEN).mean() * 1.05, .02, 1)
+        for b in levels[1:]:
+            b[..., 3] = np.minimum(b[..., 3] * np.clip(SEEN * 1.12 / max(np.quantile(b[..., 3], 1 - full), 1e-3), 1, 12), 1)
     x = [_blocks(b) for b in levels]
     every = np.concatenate(x)
     if alpha == 1:
@@ -486,6 +494,31 @@ def simple(p, n, uv, tri, mat, most):
         P.append(a), N.append(nn), U.append(u), T.append(t + k), M.append(np.full(len(t), np.bincount(mat[w], area[w]).argmax()))
         k += len(a)
     return tuple(np.concatenate(x) for x in (P, N, U, T, M))
+
+
+def shown(p, tri, side=150, turns=14):
+    """which triangles of a figure can be seen from anywhere around it: what lies under its clothes costs nothing then"""
+    e, f = p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]]
+    size = max(float(np.ptp(p, axis=0).max()), 1e-6)
+    many = np.maximum((np.linalg.norm(np.cross(e, f), axis=1) / 2 / (size / side) ** 2 * 12).astype(int), 6)
+    of, rng = np.repeat(np.arange(len(tri)), many), np.random.default_rng(5)
+    a, b = rng.random(len(of)), rng.random(len(of))
+    over = a + b > 1
+    a[over], b[over] = 1 - a[over], 1 - b[over]
+    q, good = p[tri[of, 0]] + e[of] * a[:, None] + f[of] * b[:, None], np.zeros(len(tri), int)
+    for up in (-.5, 0, .5, 1.2):
+        for k in range(turns):
+            t = 2 * np.pi * (k + .3 * (up > 0)) / turns
+            d = np.array([np.cos(t) * np.cos(up), np.sin(up), np.sin(t) * np.cos(up)])
+            x = np.array([-np.sin(t), 0, np.cos(t)])
+            y = np.cross(d, x)
+            u, v, far = q @ x, q @ y, q @ d
+            cell = ((u - u.min()) / size * side).astype(int) * 4 * side + ((v - v.min()) / size * side).astype(int)
+            _, cell = np.unique(cell, return_inverse=True)
+            front = np.full(cell.max() + 1, -np.inf)
+            np.maximum.at(front, cell, far)
+            good = np.maximum(good, np.bincount(of, far > front[cell] - size * .004, len(tri)))
+    return good > .2 * many
 
 
 def outer(p, tri, side=110):

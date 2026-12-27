@@ -1,8 +1,12 @@
 """Pictures and shapes for the demo mode. (c) 2026 Pascal Papara. GPL v3."""
+import sys
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
-from atoll import shapes
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+from atoll import shapes, small
 
 
 def test_picture_keeps_colour_under_gloss():
@@ -25,3 +29,16 @@ def test_bumps_as_the_chip_reads_them():
     assert (np.asarray(shapes.small.words(flat, 2)) >> 8 == 255).all()       # straight up
     side = np.zeros((2, 2, 3), np.float32) + (0, 1, 0)
     assert (np.asarray(shapes.small.words(side, 2)) == 64).all()             # a quarter around, not up at all
+
+
+def test_trees_do_not_vanish_far_away():
+    y, x = np.mgrid[:64, :64]
+    a = np.dstack([np.full((64, 64, 3), .4), ((np.kron(np.random.default_rng(3).random((16, 16)), np.ones((4, 4))) > .62) & (np.hypot(x - 32, y - 32) < 30)).astype(float)])
+    b = small.vq(a, True)
+    words = np.frombuffer(b[:2048], "<u2").reshape(256, 4) >> 12
+    want, at = (a[..., 3] > .5).mean(), 2049
+    for side in (2, 4, 8, 16, 32, 64):
+        k = np.frombuffer(b, "u1", (side // 2) ** 2, at)
+        at += len(k)
+        if side >= 8:
+            assert want * .6 < (words[k] >= 8).mean() < want * 1.7

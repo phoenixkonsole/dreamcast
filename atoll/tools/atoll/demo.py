@@ -38,9 +38,11 @@ from .story import KINDS, PORTS
 from .story import port as port_of
 
 SIDE, CELL = 2560, 4
-SPARKLE = [("clouds/compact_distant_02", 128, "cloud"), ("clouds/compact_distant_10", 128, "cloud"), ("clouds/compact_distant_03", 128, "cloud"), ("sprites/grenadeexplo1/fireball1_tiled_hq", 256, "add"), ("sprites/dirt_smoke", 128, "alpha"),
+SPARKLE = [("clouds/compact_distant_02", 128, "cloud"), ("clouds/compact_distant_10", 128, "cloud"), ("clouds/compact_distant_03", 128, "cloud"), ("sprites/grenadeexplo1/fireball1_tiled_hq", 512, "film"), ("sprites/smoke_white_tiled3", 256, "alpha"),
            ("sprites/muzzleflash/aa_ak4muzzle_00", 64, "add"), ("defaults/water_foam", 128, "grey"), ("lights/sun_big", 64, "add"), ("lights/flare8", 64, "add"),
-           ("=objects/weapons/attachments/scope_assault/textures/crosshair", 256, "alpha"), ("=libs/ui/hud_binoculars_texture1", 256, "alpha"), ("=objects/weapons/fx/laser_beam_new", 64, "lit"), ("=libs/ui/hud_radarcompassstealth_texture01", 64, "add")]
+           ("=objects/weapons/attachments/scope_assault/textures/crosshair", 256, "alpha"), ("=libs/ui/hud_binoculars_texture1", 256, "alpha"), ("=objects/weapons/fx/laser_beam_new", 64, "lit"), ("=libs/ui/hud_radarcompassstealth_texture01", 64, "add"),
+           ("sprites/explosion_add", 128, "add"), ("sprites/stones_tiled", 128, "alpha")]
+FILM = [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 24, 27, 30, 34, 38, 43]     # of the 64 pictures of a ball of fire
 ROOM = 2790 << 10                                  # for pictures in the memory of the chip, beside those of the land
 LISTS = ["things", "values", "areas", "points", "kinds", "cells", "plants", "nodes", "inputs", "edges", "tokens", "talks", "lines", "texts", "chars", "walk", "tools", "films", "tracks", "keys", "soils", "surface", "feel"]
 CLASSES = ["point", "prop", "still", "break", "blast", "loose", "man", "area", "near", "car", "boat", "effect", "goal", "pickup", "anchor", "spawn", "help", "use", "scout", "door", "animal", "wreck"]
@@ -242,18 +244,26 @@ class Demo:
             im = shapes.picture(self.files, (name[1:] if name[0] == "=" else "textures/" + name) + ".dds")
             if im is None:
                 continue
+            if how == "film":                      # fewer of them, each four times as large
+                w, new = im.width // 8, Image.new("RGBA", (side, side))
+                for i, k in enumerate(FILM):
+                    new.paste(im.crop((k % 8 * w, k // 8 * w, k % 8 * w + w, k // 8 * w + w)).resize((side // 4, side // 4), Image.LANCZOS), (i % 4 * side // 4, i // 4 * side // 4))
+                b = np.asarray(new).astype(np.float32)
+                at = (np.arange(side) % (side // 4) + .5) / (side // 8) - 1
+                b[..., 3] *= np.clip((1 - np.maximum(np.abs(at)[:, None], np.abs(at)[None])) * 9, 0, 1)      # nothing at the edges, else they are seen as lines
+                im = Image.fromarray(b.astype("u1"))
             a = np.asarray(im.resize((side, side), Image.LANCZOS if im.width > side else Image.BICUBIC)).astype(np.float32) / 255
             if how == "cloud":                     # bright is thick
                 g = np.clip(a[..., :3].max(-1) * 1.5, 0, 1)
                 a = np.stack([.72 + .28 * g] * 3 + [g], -1)
             elif how == "grey":
                 a = np.repeat(np.clip(.5 + (a[..., :3].mean(-1, keepdims=True) - a[..., :3].mean()) * .8, 0, 1), 3, -1)
-            leaves = how in ("cloud", "alpha")
+            leaves = how in ("cloud", "alpha", "film")
             if how == "lit":                       # what is seen of it is in the alpha
                 a = np.clip(a[..., :3] * a[..., 3:] * 1.6, 0, 1)
             if how == "add":
                 a = a[..., :3]
-            out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a * 255).astype("u1")), leaves), kind, 1.))
+            out.append(struct.pack("<2Hf", self.pictures.drawn(Image.fromarray((a * 255).astype("u1")), leaves, True), kind, 1.))
         k = number[s].ravel()
         k = np.append(k, 0) if len(k) & 1 else k
         return out, (k[::2] | k[1::2] << 4).astype("u1").tobytes()
@@ -472,7 +482,7 @@ class Demo:
                 self.thing("door", q, self.shapes.add(path), 1, [math.radians(_num(p, "range", 90)), _num(p, "blocked")], key)
             elif what in ("BasicEntity", "GeomEntity", "AnimObject", "DeadBody") and path:
                 if path.endswith(".cdf"):
-                    k = self.bodies.add(path, (1000, 260)) if "human" in path and (what == "DeadBody" or (e.get("EntityGuid") or "").upper().lstrip("0") in self.cast) else None
+                    k = self.bodies.add(path, (1300, 620, 340)) if "human" in path and (what == "DeadBody" or (e.get("EntityGuid") or "").upper().lstrip("0") in self.cast) else None
                     if k is not None:
                         self.thing("wreck", q, k, int(what == "DeadBody") * (1 - hidden), (), key)
                     else:
@@ -480,7 +490,11 @@ class Demo:
                 else:
                     self.thing("prop", q, self.shapes.add(path, (e.get("Material") or "").replace("\\", "/").lower(), most=(2600 if "vehicles" in path else 1200) if "cine" in e.get("Layer", "").lower() else None), 1 - hidden, (), key)
             elif what in ("Chickens", "Birds", "Crabs", "Turtles", "Fish", "Plover") and path.endswith((".cgf", ".chr")):
-                self.thing("animal", q, self.shapes.add(path, most=40, far=12), 1, [_num(p, "count", 4), {"Birds": 1, "Plover": 1, "Fish": 2}.get(what, 0)], key)
+                first = len(self.pictures.todo)
+                model = self.shapes.add(path, most=108 if what == "Fish" else 90, far=24)
+                for e in self.pictures.todo[first:]:       # small and dark they would be nothing but spots
+                    e[2:4] = 64, 1.15
+                self.thing("animal", q, model, 1, [_num(p, "ncount", _num(p, "count", 4)), {"Birds": 1, "Plover": 1, "Fish": 2}.get(what, 0)], key)
         self.still_ids = {}
         for key, (e, m) in order:                  # an area is a line on the ground that belongs to a trigger
             self.still_ids[key] = e.get("EntityGuid")

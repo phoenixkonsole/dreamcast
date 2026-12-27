@@ -97,9 +97,9 @@ class Pictures:
             if k is not None:
                 self.todo[k][3] = by
 
-    def drawn(self, im, leaves=True):
-        """one that was made here"""
-        self.todo.append([im, leaves, im.width, -1, None, None, 0.])
+    def drawn(self, im, leaves=True, soft=False):
+        """one that was made here; soft: smoke and the like, of which also what is thin is seen"""
+        self.todo.append([im, leaves, im.width, -2 if soft else -1, None, None, 0.])
         return len(self.todo) - 1
 
     def share(self, room):
@@ -211,7 +211,7 @@ def _picture(e):
         mean = a[..., :3].mean((0, 1))
     elif lift == 0 and mean[:3].max() < .2:          # metal lives from what it mirrors, and here is nothing to mirror
         a[..., :3] = a[..., :3] * min(.24 / max(mean[:3].max(), .02), 2.5)
-    return small.vq(a, leaves), side, int(leaves), [int(v * 255) for v in np.clip(mean[:3], 0, 1)]
+    return small.vq(a, leaves, soft=lift == -2), side, int(leaves), [int(v * 255) for v in np.clip(mean[:3], 0, 1)]
 
 
 def grass(im):
@@ -401,7 +401,7 @@ class Shapes:
                 n, leaves = None, False
             groups[int(k)] = n, UNSEEN if wall else (LEAVES | SOFT if leaves else 0), int(c[0] * 255) << 16 | int(c[1] * 255) << 8 | int(c[2] * 255)
         near = most or budget(radius, len(tri))
-        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near * 2 // 5, 8), max((far or near * 2 // 5) * 2 // 5, 6), (far or 99) <= 8 < near or "objects/vehicles/" in path), len(self.jobs), bool(lift)))
+        self.jobs.append((m.p.astype(float), m.n.astype(float), m.tex.astype(float), tri, mat, groups, (near, far or max(near * 2 // 5, 8), max((far or near * 2 // 5) * 2 // 9, 6), (far or 99) <= 8 < near or "objects/vehicles/" in path), len(self.jobs), bool(lift)))
         self.radius.append(radius)
         most_ = max(np.unique(mat), key=lambda k: int((mat == k).sum()))
         self.feel.append(next((v for v in (bank.feel(mats[most_][6]), bank.feel((mats[most_][0] or "").rsplit("/", 1)[-1]), bank.feel(path)) if v is not None), 3) if most_ < len(mats) else 3)

@@ -48,10 +48,10 @@ int demo_figures(const void *file, uint32_t size) {
     for (uint32_t k = 0; k < h[2]; k++) if (d.moves[k].many < 1 || d.moves[k].first + (uint32_t)d.moves[k].many > h[4] || !(d.moves[k].rate > 0)) return -1;
     for (uint32_t k = 0; k < h[3]; k++) {
         const uint32_t at = d.figure_at[k]; if (at & 3 || at > size || size - at < sizeof(BodyHead)) return -1;
-        const BodyHead *b = (const BodyHead *)(d.figures + at); if (b->nv > 4096 || size - at < sizeof *b + b->nv * sizeof(BodyVertex) + (size_t)(b->ng + b->nfar) * sizeof(MeshGroup) + b->ns * 2u) return -1;
+        const BodyHead *b = (const BodyHead *)(d.figures + at); if (b->nv > 4096 || size - at < sizeof *b + b->nv * sizeof(BodyVertex) + (size_t)(b->ng + b->nmid + b->nfar) * sizeof(MeshGroup) + b->ns * 2u) return -1;
         const BodyVertex *v = (const BodyVertex *)(b + 1); for (int i = 0; i < b->nv; i++) if (v[i].b[0] >= h[1] || v[i].b[1] >= h[1]) return -1;
-        const uint8_t *q = (const uint8_t *)(v + b->nv); for (int i = 0; i < b->ng + b->nfar; i++) { MeshGroup m; memcpy(&m, q + i * (int)sizeof m, sizeof m); if (m.first + m.many > b->ns) return -1; }
-        q += (size_t)(b->ng + b->nfar) * sizeof(MeshGroup); for (int i = 0; i < b->ns; i++) { uint16_t s; memcpy(&s, q + 2 * i, 2); if ((s & 0x7fff) >= b->nv) return -1; }
+        const uint8_t *q = (const uint8_t *)(v + b->nv); for (int i = 0; i < b->ng + b->nmid + b->nfar; i++) { MeshGroup m; memcpy(&m, q + i * (int)sizeof m, sizeof m); if (m.first + m.many > b->ns) return -1; }
+        q += (size_t)(b->ng + b->nmid + b->nfar) * sizeof(MeshGroup); for (int i = 0; i < b->ns; i++) { uint16_t s; memcpy(&s, q + 2 * i, 2); if ((s & 0x7fff) >= b->nv) return -1; }
     }
     d.nfigure = (int)h[3]; return 0;
 }
@@ -202,7 +202,6 @@ static Bit *bit(int kind, float x, float y, float z, float vx, float vy, float v
     int k = 0; for (int i = 0; i < NBIT; i++) { if (bits[i].t >= bits[i].len) { k = i; break; } if (bits[i].len - bits[i].t < bits[k].len - bits[k].t) k = i; }
     bits[k] = (Bit){ x, y, z, vx, vy, vz, 0, len, size, grow, colour, (uint8_t)kind }; return &bits[k];
 }
-static void burst(int kind, float x, float y, float z, int n, float speed, float len, float size, uint32_t colour) { for (int i = 0; i < n; i++) bit(kind, x, y, z, (rnd() - .5f) * 2 * speed, rnd() * speed, (rnd() - .5f) * 2 * speed, len * (.5f + rnd()), size, 0, colour); }
 static void noise(float x, float z, float far, int foe);
 static void hurt_man(Man *m, float by, float fx, float fz, int mine);
 static void hurt_player(float by, float dx, float dz) {  /* from there */
@@ -231,8 +230,13 @@ static void hit_thing(int t, float harm, const float *p, const float *v) {
 }
 void demo_boom(float x, float y, float z, float r, float harm, int by) {
     static int deep; if (deep > 6) return; deep++; g.events |= E_BANG; const float px = x - g.x, pz = z - g.z, far = sqrtf(px * px + pz * pz); hear(far > 70 ? H_BOOM_FAR : r > 8.5f && harm < 300 ? H_BOOM_BIG : H_BOOM, 1.6f, x, y, z); d.shake = fminf(d.shake + clampf(3 / (far + 3), 0, .5f), .6f);
-    bit(B_FLASH, x, y + .5f, z, 0, 0, 0, .18f, r * 1.1f, 0, 0xffffe8b0); for (int i = 0; i < 9; i++) bit(B_FIRE, x + (rnd() - .5f) * r * .3f, y + rnd() * r * .25f, z + (rnd() - .5f) * r * .3f, (rnd() - .5f) * r, rnd() * r * .9f, (rnd() - .5f) * r, .4f + rnd() * .5f, r * .16f, r * .4f, 0xffffa038);
-    for (int i = 0; i < 6; i++) bit(B_SMOKE, x + (rnd() - .5f) * r * .4f, y + rnd() * r * .3f, z + (rnd() - .5f) * r * .4f, (rnd() - .5f) * 2, 1 + rnd() * 2, (rnd() - .5f) * 2, 1.6f + rnd() * 1.6f, r * .2f, r * .22f, 0xb0383430); burst(B_SPARK, x, y + .3f, z, 10, 9, .6f, .06f, 0xffffd070);
+    { const float floor_ = ground(x, z), wet = y < .6f && floor_ < -.8f; const uint32_t dust = wet ? 0xb0e8f2f4 : 0x90a08c70;
+        bit(B_FLASH, x, y + .6f, z, 0, 0, 0, .16f, r * 1.7f, 0, 0xfffff0d0); bit(B_LIGHT, x, fmaxf(floor_, 0) + .06f, z, 0, 0, 0, .55f, r * 1.9f, 0, 0xffffa850); if (!wet) bit(B_BLAST, x, y + r * .42f, z, 0, r * .25f, 0, .38f, r * .62f, r * .5f, 0xffffffff);
+        for (int i = 0; i < 9; i++) { const float a = (float)i * .785f + rnd() * .6f, o = i ? r * (.12f + rnd() * .22f) : 0; Bit *b = bit(B_FIRE, x + cosf(a) * o, y + r * (.14f + rnd() * .16f), z + sinf(a) * o, cosf(a) * r * .5f * (i > 0), r * (.35f + rnd() * .5f), sinf(a) * r * .5f * (i > 0), i ? .7f + rnd() * .6f : 1.2f, i ? r * .17f : r * .32f, r * .22f, 0xffffffff); b->t = -(i ? rnd() * .16f : 0); }     /* one in the middle, others burst out of it */
+        for (int i = 0; i < 9; i++) { const float a = rnd() * 2 * PI, o = r * .22f * rnd(); Bit *b = bit(B_SMOKE, x + cosf(a) * o, y + r * (.15f + rnd() * .3f), z + sinf(a) * o, cosf(a) * r * .16f + .5f, r * (.16f + rnd() * .30f), sinf(a) * r * .16f, 2.6f + rnd() * 2.6f, r * .20f, r * .10f, wet ? 0x90d8e4e8 : i & 1 ? 0xc02c2824 : 0xb0484038); b->t = -.12f - rnd() * .5f; }     /* smoke comes after the fire and stays */
+        for (int i = 0; i < 12; i++) { const float a = (float)i * PI / 6 + rnd() * .3f, c = cosf(a), e = sinf(a); bit(B_DUST, x + c * r * .2f, fmaxf(floor_, 0) + .35f, z + e * r * .2f, c * r * (1.1f + rnd() * .5f), .5f + rnd() * .7f, e * r * (1.1f + rnd() * .5f), 1.1f + rnd() * .9f, r * .09f, r * .11f, dust); }      /* what lay on the ground runs away over it */
+        for (int i = 0; i < 26; i++) { const float a = rnd() * 2 * PI, v = 6 + rnd() * r * 1.6f; bit(B_SPARK, x, y + .3f, z, cosf(a) * v, 3 + rnd() * r * 1.3f, sinf(a) * v, .5f + rnd() * .8f, .035f, 0, i & 1 ? 0xffffd890 : 0xffffa040); }
+        for (int i = 0; i < 14; i++) { const float a = rnd() * 2 * PI, v = 2 + rnd() * r * .9f; bit(wet ? B_SPLASH : B_STONE, x, y + .3f, z, cosf(a) * v, 4 + rnd() * r, sinf(a) * v, 1.6f + rnd() * 1.2f, .07f + rnd() * .16f, 0, wet ? 0xc0f0f8ff : 0xff786c60); } }
     { const int cx = (int)(x / 64), cz = (int)(z / 64); const float reach = r * .7f; for (int j = cz - 1; j <= cz + 1; j++) for (int i = cx - 1; i <= cx + 1; i++) if (i >= 0 && j >= 0 && i < 40 && j < 40) for (uint32_t k = d.cells[j * 40 + i]; k < d.cells[j * 40 + i + 1]; k++) {
         DemoPlant *p = &d.plants[k]; const float dx = (float)p->x * (2560 / 65535.f) - x, dz = (float)p->z * (2560 / 65535.f) - z; if (p->gone || d.kinds[p->kind].flags & 1 || dx * dx + dz * dz > reach * reach || fabsf((float)p->y / 64 - y) > r) continue;
         p->gone = 1; for (int q = 0; q < 3; q++) bit(B_CHIP, x + dx, (float)p->y / 64 + rnd() * 2, z + dz, dx + (rnd() - .5f) * 3, 2 + rnd() * 3, dz + (rnd() - .5f) * 3, 1.5f, .12f, 0, 0xff405a28); } }
@@ -242,8 +246,8 @@ void demo_boom(float x, float y, float z, float r, float harm, int by) {
     deep--;
 }
 static void bits_frame(float dt) {
-    for (int i = 0; i < NBIT; i++) { Bit *b = &bits[i]; if (b->t >= b->len) continue; b->t += dt; b->x += b->vx * dt; b->y += b->vy * dt; b->z += b->vz * dt; b->size += b->grow * dt;
-        if (b->kind == B_CHIP || b->kind == B_SPARK || b->kind == B_BLOOD || b->kind == B_SPLASH) { b->vy -= 9.8f * dt; if (b->kind == B_CHIP) { const float h = ground(b->x, b->z) + .03f; if (b->y < h) { b->y = h; b->vy *= -.3f; b->vx *= .5f; b->vz *= .5f; } } } else if (b->kind != B_TRACE) { const float k = fmaxf(0, 1 - dt * 1.5f); b->vx *= k; b->vz *= k; b->vy *= k; } }
+    for (int i = 0; i < NBIT; i++) { Bit *b = &bits[i]; if (b->t >= b->len) continue; b->t += dt; if (b->t < 0) continue; b->x += b->vx * dt; b->y += b->vy * dt; b->z += b->vz * dt; b->size += b->grow * dt;
+        if (b->kind == B_CHIP || b->kind == B_STONE || b->kind == B_SPARK || b->kind == B_BLOOD || b->kind == B_SPLASH) { b->vy -= 9.8f * dt; if (b->kind == B_CHIP || b->kind == B_STONE) { const float h = ground(b->x, b->z) + .03f; if (b->y < h) { b->y = h; b->vy *= -.3f; b->vx *= .5f; b->vz *= .5f; } } } else if (b->kind != B_TRACE) { const float k = fmaxf(0, 1 - dt * (b->kind == B_DUST ? 2.6f : 1.5f)); b->vx *= k; b->vz *= k; b->vy *= k; } }
     static float beat; beat += dt; if (beat < .1f) return; const float step = beat; beat = 0;
     for (int t = 0; t < d.nthing; t++) { const Thing *q = &d.things[t]; if (q->kind != C_EFFECT || !q->on) continue; const float *m = q->m, dx = m[3] - g.x, dz = m[11] - g.z, l = dx * dx + dz * dz; const int k = (int)value(t, 0, 0); const float s = value(t, 1, 1); if (l > 110 * 110) continue; const float many = l < 40 * 40 ? 1 : .4f;
         if (k == 1 && rnd() < 7 * step * many) { bit(B_FIRE, m[3] + (rnd() - .5f) * .3f * s, m[7] + .1f, m[11] + (rnd() - .5f) * .3f * s, (rnd() - .5f) * .3f, 1.1f, (rnd() - .5f) * .3f, .6f, .28f * s, -.2f * s, 0xffffa040); if (rnd() < .2f) bit(B_SMOKE, m[3], m[7] + 1 * s, m[11], .2f, 1.1f, .1f, 2.5f, .3f * s, .35f, 0x50404040); }
