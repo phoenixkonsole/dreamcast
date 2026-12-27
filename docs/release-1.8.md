@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.7: four new games, split screen for Doom 3, and sound, music and speed in six others.
+Everything new since v1.7: eight new games, split screen for Doom 3, and sound, music and speed in six others.
 
 ## English
 
@@ -28,6 +28,33 @@ Everything new since v1.7: four new games, split screen for Doom 3, and sound, m
 - With your own folder of Racer, its other cars and tracks come along, many for later versions too: tried with 18 cars and 12 tracks. Very large tracks are left out, and motorbikes, buses and the like hardly drive
 - About 60 frames per second in Flycast, mostly 50 to 60 with two players. The network game was tried between two emulators. Not tested on a real console, and nobody has checked the sound by ear yet
 - **For non-commercial use only:** Racer is not free software, neither the program nor the discs may be sold
+
+### New: Stunt Rally
+
+- The free rally game by CryHam and others with its original driving physics: loops, glass pipes, jumps and other planets. Nothing to download, finished in seconds
+- 18 tracks, forwards and backwards, 13 vehicles from the rally car to the monster truck, and five cups. For one player, against the clock and the record drives of the original
+- Records, medals and settings on the memory card, in English and German
+- Races run at about 35 to 55 frames per second in Flycast, menus at 60. A test program drove the tracks: it found no proof yet that Infinity can be finished backwards
+
+### New: TORCS
+
+- The Open Racing Car Simulator 1.3.7 with its original physics and drivers: 36 tracks and 13 cars, up to eight in a race. Nothing to download
+- **Split screen for one to four players**, together with computer drivers; race, championship and practice
+- In Flycast 46 to 60 frames per second alone, 34 to 45 with four players
+- Only tracks and cars under the Free Art License are included
+
+### New: Speed Dreams
+
+- The free racing simulator that grew out of TORCS, version 2.3.0 with its original physics: nine sports cars and 14 tracks. The creator downloads the source archives (950 MB) and needs 4 GB of space while it works
+- **Split screen for one to four players**, up to seven opponents, single races and a championship
+- In Flycast mostly 50 to 60 frames per second alone, about 35 with four players
+
+### New: Sodium Nights
+
+- A street racing game made for this project: a city at night, three cars, twelve nights of racing, and a garage with parts and tuning. Circuit, knockout, time trial, drift and drag
+- **Split screen for two players**
+- If you have the PC demo of Need for Speed Underground, its city, cars, parts, sounds and song come along. The creator does not download it, and such a disc is only for yourself
+- About 60 frames per second in Flycast, a little over 55 with two players
 
 ### Doom 3
 
@@ -97,7 +124,7 @@ Everything new since v1.7: four new games, split screen for Doom 3, and sound, m
 
 ## Deutsch
 
-Alles Neue seit v1.7: vier neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in sechs anderen.
+Alles Neue seit v1.7: acht neue Spiele, geteilter Bildschirm für Doom 3, dazu Ton, Musik und Tempo in sechs anderen.
 
 ### Neu: Jedi Outcast und Jedi Academy
 
@@ -123,6 +150,33 @@ Alles Neue seit v1.7: vier neue Spiele, geteilter Bildschirm für Doom 3, dazu T
 - Aus deinem eigenen Racer-Ordner kommen weitere Autos und Strecken mit, auch viele für neuere Versionen: ausprobiert mit 18 Autos und 12 Strecken. Sehr große Strecken bleiben weg, und Motorräder, Busse und Ähnliches fahren kaum
 - In Flycast etwa 60 Bilder pro Sekunde, zu zweit meist 50 bis 60. Das Netzwerkspiel lief zwischen zwei Emulatoren. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft
 - **Nur für nicht kommerzielle Zwecke:** Racer ist keine freie Software, weder das Programm noch die Discs dürfen verkauft werden
+
+### Neu: Stunt Rally
+
+- Das freie Rallyespiel von CryHam und anderen mit seiner originalen Fahrphysik: Loopings, Glasröhren, Sprünge und fremde Planeten. Nichts herunterzuladen, in Sekunden fertig
+- 18 Strecken, vorwärts und rückwärts, 13 Fahrzeuge vom Rallyewagen bis zum Monstertruck und fünf Pokale. Für einen Spieler, gegen die Uhr und die Rekordfahrten des Originals
+- Rekorde, Medaillen und Einstellungen auf der Memory Card, auf Deutsch und Englisch
+- In Flycast laufen Rennen mit etwa 35 bis 55 Bildern pro Sekunde, Menüs mit 60. Ein Testprogramm ist die Strecken gefahren: Dass man auf Infinity rückwärts ins Ziel kommt, ist noch nicht nachgewiesen
+
+### Neu: TORCS
+
+- The Open Racing Car Simulator 1.3.7 mit seiner Originalphysik und seinen Fahrern: 36 Strecken und 13 Autos, bis zu acht in einem Rennen. Nichts herunterzuladen
+- **Geteilter Bildschirm für einen bis vier Spieler**, zusammen mit Computerfahrern; Rennen, Meisterschaft und Training
+- In Flycast allein 46 bis 60 Bilder pro Sekunde, zu viert 34 bis 45
+- Enthalten sind nur Strecken und Autos unter der Free Art License
+
+### Neu: Speed Dreams
+
+- Der freie Rennsimulator, der aus TORCS entstand, Version 2.3.0 mit seiner Originalphysik: neun Sportwagen und 14 Strecken. Der Creator lädt die Quelltext-Archive (950 MB) und braucht beim Arbeiten 4 GB Platz
+- **Geteilter Bildschirm für einen bis vier Spieler**, bis zu sieben Gegner, Einzelrennen und Meisterschaft
+- In Flycast allein meist 50 bis 60 Bilder pro Sekunde, zu viert etwa 35
+
+### Neu: Sodium Nights
+
+- Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht, drei Autos, zwölf Nächte Karriere und eine Garage mit Teilen und Tuning. Rundkurs, Knockout, Zeitfahren, Drift und Drag
+- **Geteilter Bildschirm für zwei Spieler**
+- Hast du die PC-Demo von Need for Speed Underground, kommen Stadt, Autos, Teile, Klänge und Musik daraus mit. Der Creator lädt sie nicht herunter, und so eine Disc ist nur für dich
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit gut 55
 
 ### Doom 3
 
