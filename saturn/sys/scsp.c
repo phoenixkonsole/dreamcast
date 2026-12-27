@@ -187,7 +187,8 @@ void FASTCALL SoundRamWriteLong(u32 a, u32 v) { if ((a & 0xFFFFF) > 0x7FFFF) ret
 SH2R(u8, SoundRamReadByte) SH2R(u16, SoundRamReadWord) SH2R(u32, SoundRamReadLong)
 SH2W(u8, SoundRamWriteByte) SH2W(u16, SoundRamWriteWord) SH2W(u32, SoundRamWriteLong)
 SH2R(u8, ScspReadByte) SH2R(u16, ScspReadWord) SH2R(u32, ScspReadLong)
-#define SH2T(T, n) void FASTCALL Sh2##n(SH2_struct *sh, u32 a, T v) { scsp_touch++; n(a, v); }
+/* 0x408 only chooses the voice whose place is shown, and programs do that all the time */
+#define SH2T(T, n) void FASTCALL Sh2##n(SH2_struct *sh, u32 a, T v) { if ((a & 0xFFE) == 0x408 && sizeof(T) == 2) { S.com[4] = v; return; } scsp_touch++; n(a, v); }
 SH2T(u8, ScspWriteByte) SH2T(u16, ScspWriteWord) SH2T(u32, ScspWriteLong)
 
 /* ---- 68000 */

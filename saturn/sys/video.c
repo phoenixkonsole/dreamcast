@@ -270,6 +270,7 @@ typedef struct {
 	u32 format[4];
 	Square *sq;
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
+	u32 reads[4];                             /* a bit for each 4 KB of the memory they are made from */
 } Ring;
 static Ring ring[5];
 typedef struct {
@@ -349,8 +350,12 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
 	static u32 planes_of[5];
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
-	if (g->time && vdp2_last < g->time && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
+	int old = !g->time;
+	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
+	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, big_cells = i->patternwh == 2;
+	memset(g->reads, 0, sizeof g->reads);
+#define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 	const int page = 6 - big_cells, dataw = i->patterndatasize * 2;
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
@@ -360,7 +365,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			if (i->isbitmap) {
 				int bx = x & ((i->cellw >> 3) - 1), by = y & ((i->cellh >> 3) - 1);
 				key = 0x80000000 | by << 10 | bx; pal = i->paladdr;
-				u32 w = bytes >> 3, pitch = (i->cellw >> 3) * w; at = i->charaddr + by * 8 * pitch + bx * w;
+				u32 w = bytes >> 3, pitch = (i->cellw >> 3) * w; at = i->charaddr + by * 8 * pitch + bx * w; READS(at); READS(at + 7 * pitch);
 				stale = q->key != key;
 				if (!stale) for (int r = 0; r < 8 && !stale; r++) { u32 a = (at + r * pitch) & 0x7FFFF; stale = vdp2_time[a >> 5] >= q->time; }
 			} else {
@@ -368,7 +373,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				int plane = (cy >> (6 + i->planeh_bits)) * i->mapwh + (cx >> (6 + i->planew_bits));
 				u32 pg = ((cy >> 6 & (i->planeh - 1)) << i->planew_bits) + (cx >> 6 & (i->planew - 1));
 				u32 a = l->plane[plane] + (pg * dataw << (2 * page)) + ((((cy & 63) >> big_cells) << page) + ((cx & 63) >> big_cells)) * dataw;
-				u32 ch;
+				u32 ch; READS(a);
 				if (dataw == 2) {
 					u32 t = vram16(a), s = i->supplementdata;
 					special = s >> 9 & 1; specialc = s >> 8 & 1;
@@ -383,7 +388,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				if (big_cells) { int px = (cx & 1) ^ (flip & 1), py = (cy & 1) ^ (flip >> 1); ch += (py * 2 + px) * (bytes >> 5); }
 				key = 0x40000000 | (ch & 0x7FFF) | flip << 15 | pal << 13 | special << 28 | specialc << 29;
 				at = (ch & 0x3FFF) << 5;
-				stale = q->key != key;
+				stale = q->key != key; READS(at); READS(at + bytes - 1);
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
 			int p = (pal + i->coloroffset) & 0x7FF;
@@ -1227,7 +1232,7 @@ static void draw(void) {
 void video_again(void) { draw(); }
 void video_flush(void) {
 	video_now = 2; vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
-	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(cram_time, 0, sizeof cram_time);
+	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time);
 	for (int i = 0; i < 5; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
 	tex_clear();

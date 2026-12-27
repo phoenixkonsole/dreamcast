@@ -37,7 +37,7 @@ u8 * Vdp1Ram;
 u8 * Vdp1FrameBuffer;
 
 VideoInterface_struct *VIDCore=NULL;
-u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
+u16 vdp2_page[128], vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
 /* before a transfer to a Saturn address: notes what will be different. swap: the bytes of the words change places */
 static int differs(const u8 *to, const u8 *from, u32 n, int swap)
 {
@@ -55,7 +55,7 @@ void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap)
    else return;
    for (; size; size -= n, a += n, to += n, from += n) {
       n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
-      if (time[a >> shift] != video_now && differs(to, from, n, swap)) time[a >> shift] = *last = video_now;
+      if (time[a >> shift] != video_now && differs(to, from, n, swap)) { time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now; }
    }
 }
 extern VideoInterface_struct *VIDCoreList[];

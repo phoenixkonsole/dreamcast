@@ -1633,8 +1633,21 @@ void FASTCALL OnchipWriteLong(SH2_struct *sh, u32 addr, u32 val)  {
          }
          else
          {
+#ifdef DREAMCAST
+            s64 quotient; s32 remainder;
+            {  /* the usual case: the result has 32 bits, the processor divides that by itself */
+               u64 n = dividend < 0 ? -dividend : dividend; u32 d = divisor < 0 ? -(u32)divisor : divisor, hi = n >> 32, lo = n;
+               if (hi < d && !(d & 0x80000000)) {
+#define D4 "rotcl %1\n\tdiv1 %2,%0\n\trotcl %1\n\tdiv1 %2,%0\n\trotcl %1\n\tdiv1 %2,%0\n\trotcl %1\n\tdiv1 %2,%0\n\t"
+                  __asm__("div0u\n\t" D4 D4 D4 D4 D4 D4 D4 D4 "rotcl %1" : "+r"(hi), "+r"(lo) : "r"(d) : "t");
+                  quotient = (dividend < 0) != (divisor < 0) ? -(s64)lo : lo;
+                  remainder = (u32)dividend - (u32)quotient * (u32)divisor;
+               } else { quotient = dividend / divisor; remainder = dividend % divisor; }
+            }
+#else
             s64 quotient = dividend / divisor;
             s32 remainder = dividend % divisor;
+#endif
 
             if (quotient > 0x7FFFFFFF)
             {

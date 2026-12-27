@@ -98,7 +98,8 @@ extern u8 * Vdp1Ram;
  * share a stamp. The renderer of the Dreamcast only makes textures again whose memory has changed. */
 extern u16 vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now, vdp1_last, vdp2_last, cram_last;
 #define VDP1_TOUCH(a) (vdp1_time[(a) >> 7] = vdp1_last = video_now)
-#define VDP2_TOUCH(a) (vdp2_time[(a) >> 5] = vdp2_last = video_now)
+extern u16 vdp2_page[128];                  /* the same for 4 KB */
+#define VDP2_TOUCH(a) (vdp2_page[(a) >> 12] = vdp2_time[(a) >> 5] = vdp2_last = video_now)
 #define CRAM_TOUCH(a) (cram_time[(a) >> 5] = cram_last = video_now)
 void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap);   /* the same for a transfer that follows */
 
