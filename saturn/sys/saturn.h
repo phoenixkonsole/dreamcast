@@ -11,6 +11,7 @@ extern int saturn_skip;                    /* 1: this picture is not drawn */
 extern const char *saturn_error;
 extern int saturn_saved;                   /* counts writes to the backup memory */
 void yabsys_sound_reset(void);
+extern struct SH2Interface_struct SH2Jit;
 void SaturnError(const char *);
 
 /* scsp.c */
@@ -21,12 +22,12 @@ int SoundLoadState(STATE *f);
 const u16 *scsp_voice(int n);
 
 /* the platform: sound.c on the Dreamcast, nothing on the PC */
-void snd_init(void);
-void snd_exit(void);
-void snd_key_on(int n, const u16 *slot);
-void snd_key_off(int n);
-void snd_stop(int n);
-void snd_ended(int n);
-void snd_reg(int n, int reg, const u16 *slot);
-void snd_master(int vol);
-void snd_frame(void);
+void voice_init(void);
+void voice_exit(void);
+void voice_key_on(int n, const u16 *slot);
+void voice_key_off(int n);
+void voice_stop(int n);
+void voice_ended(int n);
+void voice_reg(int n, int reg, const u16 *slot);
+void voice_master(int vol);
+void voice_frame(void);

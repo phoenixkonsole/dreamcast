@@ -61,44 +61,29 @@
 #define BRCR_DBEB				(1 << 3)
 #define BRCR_PCBB				(1 << 2)
 
+/* The order matters to the recompiler, saturn/sys/sh2jit.h: from R7 on 16 words are in reach of its short offsets. */
 typedef struct
 {
    u32 R[16];
-
-#ifdef WORDS_BIGENDIAN
-  union {
-    struct {
-      u32 reserved1:22;
-      u32 M:1;
-      u32 Q:1;
-      u32 I:4;
-      u32 reserved0:2;
-      u32 S:1;
-      u32 T:1;
-    } part;
-    u32 all;
-  } SR;
-#else
-  union {
-    struct {
-      u32 T:1;
-      u32 S:1;
-      u32 reserved0:2;
-      u32 I:4;
-      u32 Q:1;
-      u32 M:1;
-      u32 reserved1:22;
-    } part;
-    u32 all;
-  } SR;
-#endif
-
+   u32 PR;
    u32 GBR;
+   u32 jT, jCond, jTmp;   /* of the recompiler: the T bit while it runs, and two that live for one instruction */
+   u32 PC;
+   union {
+    struct {
+      u32 T:1;
+      u32 S:1;
+      u32 reserved0:2;
+      u32 I:4;
+      u32 Q:1;
+      u32 M:1;
+      u32 reserved1:22;
+    } part;
+    u32 all;
+   } SR;
    u32 VBR;
    u32 MACH;
    u32 MACL;
-   u32 PR;
-   u32 PC;
 } sh2regs_struct;
 
 typedef struct
@@ -358,7 +343,7 @@ typedef struct SH2Interface_struct SH2Interface_struct;
 struct SH2_struct
 {
    sh2regs_struct regs;   /* first: the recompiler reaches them with short offsets */
-   u32 jit[24];           /* see saturn/sys/sh2jit.h */
+   u32 jit[8];            /* see saturn/sys/sh2jit.h */
    struct SH2Interface_struct *core;
    enum SHMODELTYPE model;
 

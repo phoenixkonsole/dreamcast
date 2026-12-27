@@ -1,0 +1,175 @@
+/* Runs random programs of the SH-2 through the interpreter and through the recompiler and compares everything they
+ * leave behind. Then both have to finish the same work, for the speed. Output on the serial console:
+ *   make -C saturn jit-test && FLYCAST=... scripts/test-flycast.sh build/saturn/jit.elf */
+#include <kos.h>
+#include <stdlib.h>
+#include "sh2core.h"
+#include "sh2int.h"
+#include "vdp1.h"
+#include "vdp2.h"
+#include "cdbase.h"
+#include "m68kc68k.h"
+#include "peripheral.h"
+#include "yabause.h"
+#include "saturn.h"
+#include "sh2jit.h"
+#include "disc.h"
+#include "stub.h"
+
+SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
+static u32 seed = 1;
+static u32 rnd(void) { return seed = seed * 1103515245u + 12345u ^ seed >> 13; }
+static u32 in(u32 n) { return (rnd() >> 7) % n; }
+static u32 pc; static int len, pointers;
+static u16 prog[4096];
+#define CODE 0x06010000
+static void w(u32 v) { prog[len++] = v; }
+/* pointers: R4, R5 (R13, R14 in the second half), stack R15, GBR. R0 is an index where one is needed. */
+static const u8 ptrs[] = { 4, 5, 9, 14, 15 };
+static int val(void) { static const u8 v[] = { 0, 1, 2, 3, 6, 7, 8, 10, 11, 12, 13 }; return v[in(11)]; }
+static int ptr(void) { return ptrs[in(5)]; }
+
+static int simple(int slot) {              /* one instruction, or a few outside of a delay slot */
+	int n = val(), m = in(4) ? val() : ptr(), p = ptr(), s = in(3), k;
+	switch (in(40)) {
+	case 0: w(0x300C | n << 8 | m << 4); break;
+	case 1: w(0x3008 | n << 8 | m << 4); break;
+	case 2: w(0x7000 | n << 8 | in(256)); break;
+	case 3: w(0x7000 | p << 8 | ((in(17) - 8) * 4 & 255)); break;
+	case 4: { static const u8 o[] = { 9, 10, 11, 13 }; w(0x2000 | n << 8 | m << 4 | o[in(4)]); break; }
+	case 5: { static const u8 o[] = { 8, 12, 7 }; w(0x2000 | n << 8 | m << 4 | o[in(3)]); break; }
+	case 6: { static const u8 o[] = { 0, 2, 3, 6, 7 }; w(0x3000 | n << 8 | m << 4 | o[in(5)]); break; }
+	case 7: { static const u8 o[] = { 4, 10, 11, 14, 15 }; { int q = o[in(5)]; if (q == 4 && m == n) m = n ? 0 : 1; w(0x3000 | n << 8 | m << 4 | q); } break; }
+	case 8: { static const u8 o[] = { 0x00, 0x20, 0x01, 0x21, 0x04, 0x05, 0x24, 0x25, 0x10, 0x11, 0x15 }; w(0x4000 | n << 8 | o[in(11)]); break; }
+	case 9: { static const u8 o[] = { 0x08, 0x18, 0x28, 0x09, 0x19, 0x29 }; w(0x4000 | n << 8 | o[in(6)]); break; }
+	case 10: { static const u8 o[] = { 3, 7, 8, 9, 10, 11, 12, 13, 14, 15 }; w(0x6000 | n << 8 | m << 4 | o[in(10)]); break; }
+	case 11: w(0xE000 | n << 8 | in(256)); break;
+	case 12: { static const u8 o[] = { 0x88, 0xC8, 0xC9, 0xCA, 0xCB }; w(o[in(5)] << 8 | in(256)); break; }
+	case 13: { static const u16 o[] = { 0x0008, 0x0018, 0x0019, 0x0028 }; w(o[in(4)]); break; }
+	case 14: w(0x0029 | n << 8); break;
+	case 15: { static const u16 o[] = { 0x0007, 0x200E, 0x200F, 0x3005, 0x300D }; w(o[in(5)] | n << 8 | m << 4); break; }
+	case 16: w(0x000A | n << 8 | in(3) << 4); break;
+	case 17: { static const u16 o[] = { 0x400A, 0x401A, 0x402A }; w(o[in(3)] | n << 8); break; }
+	/* memory */
+	case 18: case 19: w(0x6000 | n << 8 | p << 4 | s); break;
+	case 20: case 21: w(0x2000 | p << 8 | m << 4 | s); break;
+	case 22: case 23: w(0x5000 | n << 8 | p << 4 | in(16)); break;
+	case 24: case 25: w(0x1000 | p << 8 | m << 4 | in(16)); break;
+	case 26: w(0x8000 | in(2) << 8 | p << 4 | in(16)); break;
+	case 27: w(0x8400 | in(2) << 8 | p << 4 | in(16)); break;
+	case 28: w(0xC000 | in(3) << 8 | in(256)); break;
+	case 29: w(0xC400 | in(3) << 8 | in(256)); break;
+	case 30: if (slot) { w(0x6006 | n << 8 | p << 4); break; } w(0x6004 | n << 8 | p << 4 | s); if (s < 2) w(0x7000 | p << 8 | (4 - (1 << s))); break;
+	case 31: if (slot) { w(0x2006 | p << 8 | m << 4); break; } w(0x2004 | p << 8 | m << 4 | s); if (s < 2) w(0x7000 | p << 8 | ((-4 + (1 << s)) & 255)); break;
+	case 32: { static const u8 o[] = { 0x02, 0x12, 0x22, 0x13, 0x06, 0x16, 0x26 }; w(0x4000 | p << 8 | o[in(7)]); break; }
+	case 33: if (slot) { w(9); break; } w(0xE000 | in(32) * 4); w(0x000C | n << 8 | p << 4 | s); break;
+	case 34: if (slot) { w(9); break; } w(0xE000 | in(32) * 4); w(0x0004 | p << 8 | m << 4 | s); break;
+	case 35: if (slot) { w(9); break; } w(0xE000 | in(128)); w(0xCC00 | in(4) << 8 | in(256)); break;
+	case 36: k = ptr(); w(0x000F | p << 8 | k << 4); break;
+	case 37: if (slot) { w(9); break; } k = ptr(); w(0x400F | p << 8 | k << 4); w(0x7000 | p << 8 | 2); w(0x7000 | k << 8 | 2); break;
+	case 38: w(0x0012 | n << 8); break;
+	case 39: w(9); break;
+	}
+	return 0;
+}
+static void put(void) { for (int i = 0; i < len; i++) ((u16 *)(HighWram + (CODE & 0xFFFFF)))[i] = prog[i]; SH2WriteNotify(CODE, len * 2); }
+static void program(int size) {
+	int fix[8], nfix = 0, skips = 0;
+	len = 0;
+	while (len < size) {
+		int k = in(12);
+		if (k == 0) {                            /* over some instructions */
+			static const u8 o[] = { 0x89, 0x8B, 0x8D, 0x8F };
+			int c = in(4), at = len; w(0);
+			if (c > 1) simple(1); 
+			if (len - at > 2) len = at + 2;
+			for (int i = in(6) + 1; i--; ) simple(0);
+			prog[at] = o[c] << 8 | (len - at - 2);
+		} else if (k == 1) {                     /* a loop, counted in R11 */
+			w(0xEB00 | (1 + in(5))); int at = len;
+			for (int i = in(5) + 1; i--; ) { int b = len; simple(0); for (int j = b; j < len; j++) if ((prog[j] >> 8 & 15) == 11 || (prog[j] >> 4 & 15) == 11) { len = b; w(9); } }
+			w(0x4B10); 
+			if (in(2)) { w(0x8B00 | ((at - len - 2) & 255)); }
+			else { int j = len; w(0x8F00 | ((at - len - 2) & 255)); simple(1); len = j + 2; if ((prog[j + 1] >> 8 & 15) == 11 || (prog[j + 1] >> 4 & 15) == 11) prog[j + 1] = 9; }
+		} else if (k == 2 && !in(2)) {           /* a function behind the next jump: bsr f; slot; bra on; nop; f: .. rts; slot; on: */
+			int at = len; w(0); simple(1); len = at + 2; int on = len; w(0); w(9);
+			prog[at] = 0xB000 | (len - at - 2);
+			int f = len; for (int i = in(4) + 1; i--; ) simple(0);
+			for (int j = f; j < len; j++) if ((prog[j] & 0xF0FF) == 0x402A || (prog[j] & 0xF0FF) == 0x4026) prog[j] = 9;
+			w(0x000B); { int j = len; simple(1); len = j + 1; }
+			prog[on] = 0xA000 | (len - on - 2);
+			if ((prog[at + 1] & 0xF0FF) == 0x402A || (prog[at + 1] & 0xF0FF) == 0x4026) prog[at + 1] = 9;
+		} else simple(0);
+	}
+	w(0xAFFE); w(9);
+	put();
+}
+#define DATA 0x6000
+#ifndef TRACE
+#define TRACE 0
+#endif
+#ifndef FIRST
+#define FIRST 0
+#endif
+static u8 *areas[3]; static u8 *before[3], *after[3];
+static sh2regs_struct start(int mix) {
+	static const u32 base[] = { 0x06020C00, 0x26021800, 0x00228C00, 0x20229800, 0x25E00C00 };
+	sh2regs_struct r; memset(&r, 0, sizeof r);
+	for (int i = 0; i < 16; i++) r.R[i] = in(3) ? rnd() : in(200) - 100;
+	for (int i = 0; i < 5; i++) r.R[ptrs[i]] = base[mix && !in(3) ? in(5) : 0] + in(256) * 4;
+	r.GBR = base[mix ? in(4) : 0] + in(256) * 4; r.PR = rnd(); r.MACH = rnd(); r.MACL = rnd();
+	r.VBR = 0x06000000; r.SR.all = rnd() & 0x301; r.PC = CODE;
+	return r;
+}
+static void snapshot(u8 **to) { for (int i = 0; i < 3; i++) memcpy(to[i], areas[i], DATA / 2); }
+static void restore(void) { for (int i = 0; i < 3; i++) memcpy(areas[i], before[i], DATA / 2); }
+
+static int differs(sh2regs_struct r, int say) {
+	SH2_struct *c = MSH2; sh2regs_struct a, b;
+	extern opcodefunc opcodes[];
+	c->regs = r; c->cycles = 0; c->NumberOfInterrupts = 0;
+	SH2Jit.Exec(c, 100000); a = c->regs; snapshot(after);
+	restore();
+	c->regs = r; c->cycles = 0; int steps = 0;
+	while (c->regs.PC != CODE + len * 2 - 4 && steps++ < 20000) { c->instruction = *(u16 *)(HighWram + (c->regs.PC & 0xFFFFF)); opcodes[c->instruction](c); }
+	b = c->regs;
+	a.jT = b.jT = a.jCond = b.jCond = a.jTmp = b.jTmp = 0;
+	int differ = memcmp(&a, &b, sizeof a), where = -1;
+	for (int i = 0; i < 3 && where < 0; i++) if (memcmp(after[i], areas[i], DATA / 2)) for (int j = 0; j < DATA / 2; j++) if (after[i][j] != areas[i][j]) { where = i << 20 | j; break; }
+	if (say) {
+		if (where >= 0) printf("  memory %x\n", where);
+		for (int i = 0; i < (int)(sizeof a / 4); i++) if (((u32 *)&a)[i] != ((u32 *)&b)[i]) printf("  %s%d: %08lx, should be %08lx\n", i < 16 ? "R" : "special ", i < 16 ? i : i - 16, (long)((u32 *)&a)[i], (long)((u32 *)&b)[i]);
+	}
+	return steps < 20000 && (differ || where >= 0);
+}
+int main(void) {
+	dbgio_dev_select("scif");
+	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
+	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
+	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
+	int bad = 0, runs = 0;
+	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
+		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
+		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));
+		for (int k = 0; k < 4; k++) {
+			sh2regs_struct r = start(k & 1);
+			snapshot(before); runs++; if (0) { printf("%d.%d", t, k); for (int i = 0; i < len; i++) printf(" %04x", prog[i]); printf("\n"); }
+			if (!differs(r, 0)) continue;
+			bad++; printf("test %d run %d wrong, %d instructions\n", t, k, len);
+			static u16 keep[4096]; int again = 1;
+			while (again) for (int i = again = 0; i < len - 2; i++) if (prog[i] != 9) {   /* what of it is needed for the mistake? */
+				u16 was = prog[i]; prog[i] = 9; put(); if (TRACE) printf("%d %04x\n", i, was); restore();
+				if (differs(r, 0)) again = 1; else prog[i] = was;
+			}
+			put(); restore(); printf("test %d run %d:\n", t, k); differs(r, 1);
+			for (int i = 0; i < 15; i++) printf(" %08lx", (long)r.R[i]); printf(" %08lx GBR %08lx SR %lx\n", (long)r.R[15], (long)r.GBR, (long)r.SR.all);
+			for (int i = 0, e = 0; i < len; i++) if (prog[i] != 9 || i >= len - 1) printf("%s%03x:%04x", i && prog[i - 1] == 9 ? "  " : " ", i * 2, prog[i]);
+			printf("\n"); restore();
+			break;
+		}
+	}
+	printf("JIT: %d runs, %d wrong. %d blocks, %d -> %d instructions, %d bases, %d deopts, %d again, %d flushes, %d killed\n", runs, bad,
+	       jit_stats.blocks, jit_stats.guest, jit_stats.host, jit_stats.pointers, jit_stats.deopts, jit_stats.again, jit_stats.flushes, jit_stats.killed);
+	printf(bad ? "JIT TEST FAILED\n" : "JIT TEST PASSED\n");
+	return 0;
+}

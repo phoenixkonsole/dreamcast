@@ -50,7 +50,7 @@ static void sound_irq(void) {
 		}
 	M68K->SetIRQ(level);
 }
-static void raise(u16 bits) {
+static void raise_irq(u16 bits) {
 	if ((S.scipd | bits) != S.scipd) scsp_touch++;
 	S.scipd |= bits;
 	if (S.scieb & bits) { scsp_touch++; sound_irq(); }
@@ -73,7 +73,7 @@ static void advance(u32 samples) {
 		S.pos[n] += step_of(n) * samples;
 		if (S.on[n] == 2) { if (S.rel[n] <= samples) { S.on[n] = 0; continue; } S.rel[n] -= samples; }
 		if (S.pos[n] >= len) {
-			if (((r[0] >> 5) & 3) == 0) { S.on[n] = 0; snd_ended(n); }
+			if (((r[0] >> 5) & 3) == 0) { S.on[n] = 0; voice_ended(n); }
 			else { u32 l = len > lsa ? len - lsa : 1 << 12; S.pos[n] = lsa + (S.pos[n] - lsa) % l; }
 		}
 	}
@@ -82,11 +82,11 @@ static void advance(u32 samples) {
 static void keys(void) {         /* KYONEX: all voices take over their key at once */
 	for (int n = 0; n < 32; n++) {
 		int kb = S.slot[n][0] & 0x800;
-		if (kb && S.on[n] != 1) { S.on[n] = 1; S.pos[n] = 0; snd_key_on(n, S.slot[n]); }
+		if (kb && S.on[n] != 1) { S.on[n] = 1; S.pos[n] = 0; voice_key_on(n, S.slot[n]); }
 		else if (!kb && S.on[n] == 1) {
 			int rr = S.slot[n][5] & 31;
 			S.on[n] = 2; S.rel[n] = rr ? (u32)(44100 * 12) >> (rr / 2) : 0x7FFFFFFF;
-			snd_key_off(n);
+			voice_key_off(n);
 		}
 	}
 }
@@ -96,7 +96,7 @@ static void slot_w(int n, int r, u16 v, u16 mask) {
 	v = (old & ~mask) | (v & mask);
 	S.slot[n][r] = v & (r ? 0xFFFF : 0x0FFF);
 	if (r == 0 && (v & 0x1000)) keys();
-	else if (S.on[n] && S.slot[n][r] != old) snd_reg(n, r, S.slot[n]);
+	else if (S.on[n] && S.slot[n][r] != old) voice_reg(n, r, S.slot[n]);
 }
 
 static void dma(void) {
@@ -107,18 +107,18 @@ static void dma(void) {
 		else ScspWriteWord(reg, gate ? 0 : *(u16 *)(SoundRam + (mem & 0x7FFFE)));
 	}
 	S.com[11] &= ~0x1000;
-	raise(0x10);
+	raise_irq(0x10);
 }
 
 static void com_w(int r, u16 v, u16 mask) {
 	u16 n = (S.com[r] & ~mask) | (v & mask);
 	S.com[r] = n;
 	switch (r) {
-	case 0: snd_master(n & 15); break;
+	case 0: voice_master(n & 15); break;
 	case 11: if (n & 0x1000) dma(); break;
 	case 12: case 13: case 14: if (mask & 0xFF) S.timer[r - 12] = (n & 0xFF) << 16; break;
 	case 15: S.scieb = n & 0x7FF; scsp_touch++; sound_irq(); break;
-	case 16: if (v & mask & 0x20) raise(0x20); break;
+	case 16: if (v & mask & 0x20) raise_irq(0x20); break;
 	case 17: S.scipd &= ~(v & mask); sound_irq(); break;
 	case 18: case 19: case 20: sound_irq(); break;
 	case 21: S.mcieb = n & 0x7FF; if (S.mcieb & S.mcipd) ScuSendSoundRequest(); break;
@@ -234,7 +234,7 @@ void scsp_run(u32 samples_fp) {  /* output samples, 16.16 */
 		if (S.timer[t] >= 0xFF0000) { irq |= 0x40 << t; S.timer[t] = (S.com[12 + t] & 0xFF) << 16; }
 	}
 	if ((S.scieb | S.mcieb) & 0x400) irq |= 0x400;
-	if (irq) raise(irq);
+	if (irq) raise_irq(irq);
 }
 
 int ScspInit(int core) {
@@ -242,14 +242,14 @@ int ScspInit(int core) {
 	M68K->Init();
 	M68K->SetReadB(rb); M68K->SetReadW(rw); M68K->SetWriteB(wb); M68K->SetWriteW(ww);
 	for (int i = 0; i < 0x10; i++) M68K->SetFetch(i << 16, (i << 16) + 0xFFFF, (pointer)SoundRam + ((i & 7) << 16));
-	snd_init();
+	voice_init();
 	ScspReset();
 	return 0;
 }
-void ScspDeInit(void) { snd_exit(); M68K->DeInit(); T2MemoryDeInit(SoundRam); SoundRam = NULL; }
+void ScspDeInit(void) { voice_exit(); M68K->DeInit(); T2MemoryDeInit(SoundRam); SoundRam = NULL; }
 void ScspReset(void) {
 	memset(&S, 0, sizeof S); memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = 0;
-	for (int n = 0; n < 32; n++) snd_stop(n);
+	for (int n = 0; n < 32; n++) voice_stop(n);
 }
 int ScspChangeVideoFormat(int type) { return 0; }
 void ScspReceiveCDDA(const u8 *sector) { }
@@ -266,8 +266,8 @@ int SoundLoadState(STATE *f) {
 	st_read(&S, sizeof S, 1, f); st_read(SoundRam, 0x80000, 1, f);
 	M68K->LoadState(f);
 	memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = 0; scsp_touch++;
-	snd_master(S.com[0] & 15);
-	for (int n = 0; n < 32; n++) { snd_stop(n); if (S.on[n] == 1 && ((S.slot[n][0] >> 5) & 3)) snd_key_on(n, S.slot[n]); }
+	voice_master(S.com[0] & 15);
+	for (int n = 0; n < 32; n++) { voice_stop(n); if (S.on[n] == 1 && ((S.slot[n][0] >> 5) & 3)) voice_key_on(n, S.slot[n]); }
 	return 0;
 }
 /* for the AICA side: which voices need their sound RAM kept up to date */

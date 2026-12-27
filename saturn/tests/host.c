@@ -29,11 +29,11 @@ void YuiSwapBuffers(void) { }
 void YuiErrorMsg(const char *s) { fprintf(stderr, "error: %s\n", s); }
 u8 *saturn_ram(void) { return calloc(2, 0x100000); }
 static const char *folder; static FILE *data;
-void snd_init(void) { } void snd_exit(void) { } void snd_stop(int n) { } void snd_ended(int n) { }
+void voice_init(void) { } void voice_exit(void) { } void voice_stop(int n) { } void voice_ended(int n) { }
 static int verbose;
-void snd_key_on(int n, const u16 *s) { if (verbose) printf("voice %d on: start %05x loop %04x end %04x pitch %04x level %04x\n", n, (s[0] & 15) << 16 | s[1], s[2], s[3], s[8], s[11]); }
-void snd_key_off(int n) { if (verbose) printf("voice %d off\n", n); }
-void snd_reg(int n, int r, const u16 *s) { } void snd_master(int v) { } void snd_frame(void) { }
+void voice_key_on(int n, const u16 *s) { if (verbose) printf("voice %d on: start %05x loop %04x end %04x pitch %04x level %04x\n", n, (s[0] & 15) << 16 | s[1], s[2], s[3], s[8], s[11]); }
+void voice_key_off(int n) { if (verbose) printf("voice %d off\n", n); }
+void voice_reg(int n, int r, const u16 *s) { } void voice_master(int v) { } void voice_frame(void) { }
 
 int disc_open(DiscIndex *d) {
 	char name[512]; snprintf(name, sizeof name, "%s/SATURN.TOC", folder);

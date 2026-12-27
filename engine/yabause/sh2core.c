@@ -72,12 +72,14 @@ void sh2_set_read_write_funcs(SH2_struct * sh)
    }
 }
 
+SH2_struct *sh2_context(int slave);   /* the recompiler wants them at certain places */
+
 int SH2Init(int coreid)
 {
    int i;
 
    // MSH2
-   if ((MSH2 = (SH2_struct *)calloc(1, sizeof(SH2_struct))) == NULL)
+   if ((MSH2 = sh2_context(0)) == NULL)
       return -1;
 
    if (SH2TrackInfLoopInit(MSH2) != 0)
@@ -90,7 +92,7 @@ int SH2Init(int coreid)
    sh2_set_read_write_funcs(MSH2);
 
    // SSH2
-   if ((SSH2 = (SH2_struct *)calloc(1, sizeof(SH2_struct))) == NULL)
+   if ((SSH2 = sh2_context(1)) == NULL)
       return -1;
 
    if (SH2TrackInfLoopInit(SSH2) != 0)
@@ -118,8 +120,8 @@ int SH2Init(int coreid)
    }
 
    if ((SH2Core == NULL) || (SH2Core->Init(SHMT_SH2, MSH2, SSH2) != 0)) {
-      free(MSH2);
-      free(SSH2);
+
+
       MSH2 = SSH2 = NULL;
       return -1;
    }
@@ -139,14 +141,14 @@ void SH2DeInit()
    if (MSH2)
    {
       SH2TrackInfLoopDeInit(MSH2);
-      free(MSH2);
+
    }
    MSH2 = NULL;
 
    if (SSH2)
    {
       SH2TrackInfLoopDeInit(SSH2);
-      free(SSH2);
+
    }
    SSH2 = NULL;
 }

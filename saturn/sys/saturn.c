@@ -393,7 +393,7 @@ void saturn_frame(void) {
 		m68k_frac += m68k;
 		M68KExec(m68k_frac >> 8); m68k_frac &= 255;
 	}
-	snd_frame();
+	voice_frame();
 }
 
 /* ---- save states: everything a program can see. Pictures and voices are made again from it. */

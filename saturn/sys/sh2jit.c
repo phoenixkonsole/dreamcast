@@ -1,0 +1,1046 @@
+/* Translates programs of the Saturn's two SH-2 into code of the Dreamcast's SH-4.
+ *
+ * The SH-4 knows every instruction of the SH-2, so most of them stay what they are, with other registers. The work
+ * is in the memory: addresses of the Saturn mean nothing here, and it stores numbers the other way round. High work
+ * RAM is kept as 16-bit words in the order of the Dreamcast, so a word is one access and a long one more swap.w.
+ *
+ * A block starts where a jump goes to and ends with a jump that is always taken. Inside,
+ *   - constants from the program are constants, and a jump to one goes there directly,
+ *   - the range of a base register is checked once for all accesses near it (r9 then holds its host address),
+ *   - additions to pointers wait until the end, T is only kept where somebody reads it,
+ *   - what is unlikely (other memory, jumps that leave the loop) is behind the code that is run.
+ * Loops that only wait give the rest of their time away. Code that is changed is translated again: every write to
+ * work RAM looks whether its 256 bytes hold translated code, except pushes on the stack.
+ *
+ * (c) 2026 Pascal Papara. GPL v2 or later, like Yabause, whose interpreter does the rare instructions. */
+#include <stdlib.h>
+#include <string.h>
+#include <kos.h>
+#include "sh2core.h"
+#include "sh2int.h"
+#include "memory.h"
+#include "yabause.h"
+#include "bios.h"
+#include "sh2jit.h"
+#include "saturn.h"
+
+extern opcodefunc opcodes[0x10000];
+extern fetchfunc fetchlist[0x100];
+
+int jit_enter(void *regs, int cycles, void *code, u8 *ram);
+extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[];
+struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
+JitStats jit_stats;
+
+#define CODE_SIZE (2 << 20)
+#define BLOCKS 12000
+#define NODES 40000
+#define LOOK 8192
+#define MOST 60                     /* instructions in a block */
+typedef struct Exit { void *literal; u32 target; struct Exit *next; } Exit;
+typedef struct {
+	u32 pc, end, lit_lo, lit_hi;
+	u16 *code;
+	Exit *in;
+	u16 next, flags;
+} Block;
+enum { DEAD = 1, MAC = 2 };
+static u8 *arena;                   /* both contexts and the marks of high work RAM, see sh2jit.h */
+#define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
+static u8 low_mark[4096];
+static u16 *code_base, *code_end, *o;
+static Block *blocks; static int nblocks;
+static struct { u16 block, next; } *nodes; static int nnodes;
+static u16 look[LOOK], granule[8192];
+static u8 io_site[4096];            /* here a base register was no RAM once */
+static int mac_s;                   /* the S bit blocks with mac are made for */
+static int flush_wanted;
+
+/* ---- which registers live where */
+enum { PR = 16, GBR, G_T, G_COND, TMP, MACH = 30, MACL };
+#define SLOT(g) ((g) - 7)
+static const s8 host_of[32] = { 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+
+/* ---- what an instruction does */
+typedef struct {
+	u32 rd, wr;                       /* registers read and written; bits 16, 17: PR, GBR */
+	u8 tr, tw;                        /* reads, writes T */
+	u8 kind, cycles;
+	/* memory */
+	s8 base, val; u8 size, store, index; s8 post; u16 disp;
+} Info;
+enum { ALU, MEM, LITERAL, BRANCH, COND, INTERP, RMW, MACS };
+
+static void info(u16 op, Info *f) {
+	const int n = op >> 8 & 15, m = op >> 4 & 15, d = op & 15, i = op & 255;
+	memset(f, 0, sizeof *f);
+	f->cycles = 1; f->base = f->val = -1;
+	const u32 N = 1u << n, M = 1u << m;
+#define R(x) f->rd = (x)
+#define W(x) f->wr = (x)
+#define LD(b, v, s, dd) (f->kind = MEM, f->base = (b), f->val = (v), f->size = (s), f->disp = (dd))
+#define ST(b, v, s, dd) (LD(b, v, s, dd), f->store = 1)
+	switch (op >> 12) {
+	case 0:
+		switch (d) {
+		case 2: if (m == 1) { R(1 << GBR); W(N); } else f->kind = INTERP; break;           /* stc: sr and vbr are rare */
+		case 3: if (m == 0 || m == 2) { f->kind = BRANCH; R(N); if (!m) W(1 << PR); f->cycles = 2; } else f->kind = INTERP; break;
+		case 4: case 5: case 6: ST(n, m, d - 4, 0); f->index = 1; R(N | M | 1); break;
+		case 7: R(N | M); f->cycles = 2; break;
+		case 8: if (op == 0x0008 || op == 0x0018) f->tw = 1; else if (op != 0x0028) f->kind = INTERP; break;
+		case 9: if (op == 0x0019) f->tw = 1; else if (m == 2) { f->tr = 1; W(N); } else if (op != 9) f->kind = INTERP; break;
+		case 10: if (m < 2) W(N); else if (m == 2) { R(1 << PR); W(N); } else f->kind = INTERP; break;
+		case 11: if (op == 0x000B) { f->kind = BRANCH; R(1 << PR); f->cycles = 2; } else f->kind = INTERP; break;
+		case 12: case 13: case 14: LD(m, n, d - 12, 0); f->index = 1; R(M | 1); W(N); break;
+		case 15: f->kind = MACS; R(N | M); W(N | M); f->cycles = 3; f->size = 2; break;
+		default: f->kind = INTERP;
+		}
+		break;
+	case 1: ST(n, m, 2, d * 4); R(N | M); break;
+	case 2:
+		switch (d) {
+		case 0: case 1: case 2: ST(n, m, d, 0); R(N | M); break;
+		case 4: case 5: case 6: ST(n, m, d - 4, 0); f->post = -(1 << (d - 4)); R(N | M); W(N); break;
+		case 7: case 8: case 12: R(N | M); f->tw = 1; break;
+		case 9: case 10: case 11: case 13: R(N | M); W(N); break;
+		case 14: case 15: R(N | M); break;
+		default: f->kind = INTERP;
+		}
+		break;
+	case 3:
+		R(N | M);
+		switch (d) {
+		case 0: case 2: case 3: case 6: case 7: f->tw = 1; break;
+		case 4: f->tr = f->tw = 1; W(N); break;
+		case 5: case 13: f->cycles = 2; break;
+		case 8: case 12: W(N); break;
+		case 10: case 14: f->tr = 1; /* fall through */
+		case 11: case 15: f->tw = 1; W(N); break;
+		default: f->kind = INTERP;
+		}
+		break;
+	case 4:
+		switch (i) {
+		case 0x00: case 0x20: case 0x01: case 0x21: case 0x04: case 0x05: case 0x10: R(N); W(N); f->tw = 1; break;
+		case 0x24: case 0x25: R(N); W(N); f->tw = f->tr = 1; break;
+		case 0x11: case 0x15: R(N); f->tw = 1; break;
+		case 0x08: case 0x18: case 0x28: case 0x09: case 0x19: case 0x29: R(N); W(N); break;
+		case 0x02: case 0x12: ST(n, i == 2 ? MACH : MACL, 2, 0); f->post = -4; R(N); W(N); break;
+		case 0x22: ST(n, PR, 2, 0); f->post = -4; R(N | 1 << PR); W(N); break;
+		case 0x13: ST(n, GBR, 2, 0); f->post = -4; R(N | 1 << GBR); W(N); f->cycles = 2; break;
+		case 0x06: case 0x16: LD(n, i == 6 ? MACH : MACL, 2, 0); f->post = 4; R(N); W(N); break;
+		case 0x26: LD(n, PR, 2, 0); f->post = 4; R(N); W(N | 1 << PR); break;
+		case 0x17: LD(n, GBR, 2, 0); f->post = 4; R(N); W(N | 1 << GBR); f->cycles = 3; break;
+		case 0x0A: case 0x1A: R(N); break;
+		case 0x2A: R(N); W(1 << PR); break;
+		case 0x1E: R(N); W(1 << GBR); break;
+		case 0x0B: f->kind = BRANCH; R(N); W(1 << PR); f->cycles = 2; break;
+		case 0x2B: f->kind = BRANCH; R(N); f->cycles = 2; break;
+		default:
+			if (d == 15) { f->kind = MACS; R(N | M); W(N | M); f->cycles = 3; f->size = 1; }
+			else f->kind = INTERP;
+		}
+		break;
+	case 5: LD(m, n, 2, d * 4); R(M); W(N); break;
+	case 6:
+		R(M); W(N);
+		if (d < 3) LD(m, n, d, 0);
+		else if (d >= 4 && d < 7) { LD(m, n, d - 4, 0); f->post = 1 << (d - 4); W(N | M); }
+		else if (d == 10) f->tr = f->tw = 1;
+		break;
+	case 7: R(N); W(N); break;
+	case 8:
+		switch (n) {
+		case 0: case 1: ST(m, 0, n, d << n); R(M | 1); break;
+		case 4: case 5: LD(m, 0, n - 4, d << (n - 4)); R(M); W(1); break;
+		case 8: R(1); f->tw = 1; break;
+		case 9: case 11: case 13: case 15: f->kind = COND; f->tr = 1; break;
+		default: f->kind = INTERP;
+		}
+		break;
+	case 9: case 13: f->kind = LITERAL; W(N); break;
+	case 10: f->kind = BRANCH; f->cycles = 2; break;
+	case 11: f->kind = BRANCH; W(1 << PR); f->cycles = 2; break;
+	case 12:
+		switch (n) {
+		case 0: case 1: case 2: ST(GBR, 0, n, i << n); R(1 | 1 << GBR); break;
+		case 4: case 5: case 6: LD(GBR, 0, n - 4, i << (n - 4)); R(1 << GBR); W(1); break;
+		case 7: W(1); break;
+		case 8: R(1); f->tw = 1; break;
+		case 9: case 10: case 11: R(1); W(1); break;
+		case 12: f->tw = 1; /* fall through */
+		case 13: case 14: case 15: f->kind = RMW; R(1 | 1 << GBR); f->cycles = 3; break;
+		default: f->kind = INTERP;
+		}
+		break;
+	case 14: W(N); break;
+	default: f->kind = INTERP;
+	}
+#undef R
+#undef W
+#undef LD
+#undef ST
+}
+
+/* ---- memory of the Saturn at the time of the translation */
+static u8 *host_page(u32 a) {               /* of its megabyte, NULL: no RAM */
+	switch (a >> 20 & ~0x200u) {
+	case 0x002: return LowWram;
+	case 0x060 ... 0x07F: return HighWram;
+	}
+	return NULL;
+}
+static u16 peek(u32 a) { u8 *p = host_page(a); return p ? *(u16 *)(p + (a & 0xFFFFE)) : 0xFFFF; }
+static u32 peek_long(u32 a) { return peek(a) << 16 | peek(a + 2); }
+static int granule_of(u32 a) { return (a & 0x07F00000) == 0x00200000 ? 4096 + (a >> 8 & 4095) : (int)(a >> 8 & 4095); }
+
+static int t_live_at(u32 pc) {
+	Info f;
+	for (int n = 0; n < 16; n++, pc += 2) {
+		u16 op = peek(pc);
+		info(op, &f);
+		if (f.tr) return 1;
+		if (f.tw && f.kind != INTERP) return 0;
+		if (op >> 12 == 10) { info(peek(pc + 2), &f); if (f.tr) return 1; if (f.tw) return 0; pc += ((s16)(op << 4) >> 3) + 2; continue; }
+		if (f.kind == BRANCH || f.kind == INTERP) return 1;
+	}
+	return 1;
+}
+
+/* ---- writing code */
+#define E(x) (*o++ = (u16)(x))
+#define NOP 0x0009
+#define MOV(m, n)     E(0x6003 | (n) << 8 | (m) << 4)
+#define MOVI(i, n)    E(0xE000 | (n) << 8 | ((i) & 255))
+#define ADDI(i, n)    E(0x7000 | (n) << 8 | ((i) & 255))
+#define ADD(m, n)     E(0x300C | (n) << 8 | (m) << 4)
+#define SWAPW(m, n)   E(0x6009 | (n) << 8 | (m) << 4)
+#define LDS(slot, n)  E(0x5000 | (n) << 8 | 14 << 4 | (slot))      /* mov.l @(slot,r14),rn */
+#define STS(m, slot)  E(0x1000 | 14 << 8 | (m) << 4 | (slot))
+#define PUSH(m)       E(0x2006 | 15 << 8 | (m) << 4)
+#define BF 0x8B00
+#define BT 0x8900
+
+static struct { u16 *at; u32 val; } pool[64]; static int npool;
+typedef struct {
+	u8 kind, reg, size, val, write; s8 fix;
+	u8 save_t;                             /* 1, 2: T was 0, 1 */
+	u16 *branch, *back;
+	u32 pc, value; int cycles;
+	s8 add[18];
+} Stub;
+enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME };
+static Stub stubs[24]; static int nstubs, stub_bytes;
+
+/* the state while a block is made */
+static u32 op_pc;                          /* where to go on after leaving in the middle of an instruction */
+static s8 add[32], add0[32];               /* what still has to be added to a register; before this instruction */
+static int cyc, cyc0;
+static int ptr_reg, ptr_add, ptr_parity;   /* r9 = host address of ptr_reg's stored value + ptr_add.
+                                              Parity of that value; 2: for writing, too; 4: parity unknown */
+static int r0_is;                          /* this register's value is in r0, too */
+static int t_native, t_mem, t_after;       /* where T is; whether anybody needs it after this instruction */
+static struct { u8 k; u32 v; } known[32];  /* 1: probably, 2: for sure */
+static Block *cur;
+static Info ops[MOST + 2]; static int nops; static u32 start_pc;
+
+static void literal(u32 v, int reg) {
+	if ((s32)v >= -128 && (s32)v < 128) { MOVI(v, reg); return; }
+	pool[npool].at = o; pool[npool++].val = v;
+	E(0xD000 | reg << 8);
+}
+static void put_pool(void) {
+	if (!npool) return;
+	if ((u32)o & 2) E(NOP);
+	u32 *start = (u32 *)o, *end = start;
+	for (int i = 0; i < npool; i++) {
+		u32 *p = start;
+		while (p < end && *p != pool[i].val) p++;
+		if (p == end) *end++ = pool[i].val;
+		*pool[i].at |= ((u32)p - (((u32)pool[i].at + 4) & ~3)) >> 2;
+	}
+	o = (u16 *)end; npool = 0;
+}
+static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
+static void branch_to(u16 *at, u16 *to) { if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
+static void bra(u16 *to) { u16 *at = o; *o++ = (0xA000 | ((to - at - 2) & 0xFFF)); }
+
+static Stub *stub(int kind, int bytes) {
+	Stub *s = stubs + nstubs++;
+	stub_bytes += bytes;
+	memset(s, 0, sizeof *s);
+	s->kind = kind; s->branch = o;
+	return s;
+}
+static void add_to(int reg, int v) {       /* reg: of the host */
+	while (v) { int p = v > 127 ? 127 : v < -128 ? -128 : v; ADDI(p, reg); v -= p; }
+}
+static void settle_from(const s8 *a) {     /* the waiting additions; leaves add[] alone */
+	for (int g = 0; g < 18; g++) if (a[g]) {
+		if (host_of[g] >= 0) ADDI(a[g], host_of[g]);
+		else { LDS(SLOT(g), 0); ADDI(a[g], 0); STS(0, SLOT(g)); }
+	}
+}
+/* A jump out of the block. It starts as a call of jit_link, which writes the target into the record behind it. */
+static void put_link(u32 target) {
+	u16 *at = o;
+	u32 rec = ((u32)(o + 3) + 3) & ~3;
+	E(0xD000 | (rec - (((u32)at + 4) & ~3)) >> 2);
+	E(0x400B); E(NOP);
+	if ((u32)o & 2) E(NOP);
+	Exit *e = (Exit *)o;
+	e->literal = jit_link; e->target = target; e->next = NULL;
+	o = (u16 *)(e + 1);
+}
+static void leave_to(u32 pc, void *how) { literal(pc, 0); literal((u32)how, 1); E(0x412B); E(NOP); }
+static void put_exit(u32 target, u32 from, int cycles) {
+	if (cycles < 0) MOVI(0, 13); else add_to(13, -cycles);
+	if (target <= from) {                    /* only jumps back look at the clock */
+		E(0x4D15);
+		Stub *s = stub(S_TIME, 12); s->pc = target; E(BF);
+	}
+	put_link(target);
+}
+static void put_stubs(void) {
+	for (int i = 0; i < nstubs; i++) {       /* S_SIDE can add one */
+		Stub *s = stubs + i;
+		branch_to(s->branch, o);
+		switch (s->kind) {
+		case S_LOAD: {
+			static u8 *const f[3] = { jit_rb, jit_rw, jit_rl };
+			if (s->value) { literal(s->value, 1); ADD(1, 0); }
+			literal((u32)f[s->size], 1); E(0x410B); E(NOP);
+			bra(s->back);
+			if (s->reg) MOV(0, s->reg); else E(NOP);
+			break;
+		}
+		case S_STORE: {
+			static u8 *const f[3] = { jit_wb, jit_ww, jit_wl };
+			int r = host_of[s->val];
+			if (r < 0) LDS(SLOT(s->val), r = 1);
+			PUSH(r);
+			if (s->value) { literal(s->value, 1); ADD(1, 0); }
+			literal((u32)f[s->size], 1); E(0x410B); E(NOP);
+			bra(s->back); E(NOP);
+			break;
+		}
+		case S_PTR:
+			if (s->value) { literal(s->value, 1); ADD(1, 0); }
+			literal((u32)jit_ptr, 1); E(0x410B); MOVI(s->write, 1);
+			E(BF | 1); bra(s->back); E(NOP);
+			settle_from(s->add); add_to(13, -s->cycles);
+			literal((u32)cur, 9); leave_to(s->pc, jit_leave_deopt);
+			break;
+		case S_SIDE:
+			settle_from(s->add);
+			if (s->save_t) { MOVI(s->save_t - 1, 0); STS(0, SLOT(G_T)); }
+			put_exit(s->pc, s->value, s->cycles);
+			break;
+		case S_TIME: leave_to(s->pc, jit_leave_time); break;
+		}
+	}
+	nstubs = 0; stub_bytes = 0;
+	put_pool();
+}
+/* before every instruction: bf reaches 256 bytes, so what waits is written in time */
+static void room(int in_slot) {
+	if (in_slot) return;
+	int far = 0;
+	if (nstubs) far = (o - stubs[0].branch) * 2 + stub_bytes;
+	if (npool) { int p = (o - pool[0].at) * 2 + stub_bytes + npool * 4; if (p > 760 || npool > 40) far = 999; }
+	if (far < 130 && nstubs < 14) return;
+	u16 *over = o; E(0xA000); E(NOP);
+	put_stubs();
+	*over |= (o - over - 2) & 0xFFF;
+}
+
+/* ---- registers */
+static void settle(int g) {
+	int v = add[g];
+	if (!v) return;
+	add[g] = add0[g] = 0; known[g].v += v;
+	if (ptr_reg == g) { ptr_add -= v; ptr_parity ^= v & 1; }
+	if (host_of[g] >= 0) { ADDI(v, host_of[g]); if (r0_is == g) r0_is = -1; return; }
+	if (r0_is != g) LDS(SLOT(g), 0);
+	ADDI(v, 0); STS(0, SLOT(g)); r0_is = g;
+}
+static void settle_all(void) { for (int g = 0; g < 18; g++) settle(g); }
+static int src(int g, int scratch) {
+	settle(g);
+	if (host_of[g] >= 0) return host_of[g];
+	if (r0_is == g) return 0;
+	LDS(SLOT(g), scratch);
+	if (!scratch) r0_is = g;
+	return scratch;
+}
+static void changed(int g) {               /* register g has a new value */
+	add[g] = 0; known[g].k = 0;
+	if (ptr_reg == g) ptr_reg = -1;
+	if (r0_is == g) r0_is = -1;
+}
+static int dst(int g) { return host_of[g] >= 0 ? host_of[g] : 1; }
+static void done(int g) { changed(g); if (host_of[g] < 0) STS(1, SLOT(g)); }
+static void use_r0(void) { r0_is = -1; }
+
+static void save_t(void) { E(0x0029); r0_is = -1; STS(0, SLOT(G_T)); t_mem = 1; }
+static void lose_t(void) { if (t_native && !t_mem && t_after) save_t(); t_native = 0; }
+static void need_t(void) { if (!t_native) { LDS(SLOT(G_T), 0); r0_is = -1; E(0x4015); t_native = 1; } }
+static void new_t(void) { t_native = 1; t_mem = 0; }
+
+/* ---- memory */
+static int region(int g, int off, int index) { /* where a base register points: 1 high work RAM, 2 other RAM, 3 something else */
+	if (io_site[op_pc >> 1 & 4095]) return 3;
+	if (!known[g].k || (index && !known[0].k)) return 1;
+	u32 a = known[g].v + add[g] + off + (index ? known[0].v + add[0] : 0);
+	if (a >> 20 == 0x060) return 1;
+	return host_page(a) && a < 0x40000000 ? 2 : 3;
+}
+static u32 region_base(int g, int off, int index) { return (known[g].v + add[g] + off + (index ? known[0].v + add[0] : 0)) & 0xFFF00000; }
+
+static void address(int g, int off, int index) {     /* into r0 */
+	if (index) {
+		int a = host_of[0], b;
+		settle(0); settle(g);
+		b = host_of[g];
+		if (b < 0) { if (r0_is != g) LDS(SLOT(g), 0); } else MOV(b, 0);
+		ADD(a, 0);
+	} else {
+		off += add[g];
+		if (host_of[g] >= 0) MOV(host_of[g], 0);
+		else if (r0_is != g) LDS(SLOT(g), 0);
+	}
+	use_r0();
+	if (off < -256 || off > 254) { literal(off, 1); ADD(1, 0); } else add_to(0, off);
+}
+static void call(void *f) { literal((u32)f, 1); E(0x410B); E(NOP); }
+/* checks the range of r0. where: as region(). Afterwards r0 is an offset, *base the register to add */
+static u32 range(int where, u32 rb, int *base, int writes) {
+	u32 fix = 0;
+	if (where == 1) { if (writes) MOV(0, 1); ADD(10, 0); *base = 12; }
+	else { literal(-rb, 1); ADD(1, 0); fix = rb - 0x06000000; *base = 1; }
+	E(0x20B8);                               /* tst r11,r0 */
+	return fix;
+}
+static void marks(int where, u32 rb) {       /* T = 1 when no code is near the offset in r0. Changes r1 and for other memory r9 */
+	if (where == 1) { E(0x4119); ADD(14, 1); }  /* r1 is still the address: r14 + (0x06000000 >> 8) + ... */
+	else { MOV(0, 1); E(0x4119); literal((u32)((rb & 0x07F00000) == 0x00200000 ? low_mark : MARK(0)), 9); ptr_reg = -1; ADD(9, 1); }
+	E(0x6110); E(0x2118);
+}
+
+/* Which accesses near this one use the same base register before it changes? */
+static int run(int i, int g, int *lo, int *hi, int *store, int *parity) {
+	int off = add[g], count = 0, sure = 1;
+	if (i < nops && ops[i].kind == MEM && ops[i].base == g && ops[i].post < 0) off -= ops[i].post;   /* has been done already */
+	*lo = 999; *hi = -999; *store = 0; *parity = -1;
+	for (; i < nops; i++) {
+		const Info *f = ops + i;
+		if (f->kind == INTERP) break;
+		if (f->kind == COND) sure = 0;
+		if (f->kind == MEM && f->base == g && !f->index) {
+			int at = off + f->disp + (f->post < 0 ? f->post : 0);
+			int l = at < *lo ? at : *lo, h = at > *hi ? at : *hi;
+			if (h - l > 120) break;
+			*lo = l; *hi = h; count++;
+			if (f->store) *store = 1;
+			if (f->size && sure && *parity < 0) *parity = at & 1;
+			off += f->post;
+			if (!f->store && f->val == g) break;
+			continue;
+		}
+		if (f->kind == MACS && f->wr >> g & 1) break;
+		if (f->wr >> g & 1) {
+			u16 op = peek(start_pc + i * 2);
+			if (op >> 12 != 7) break;
+			off += (s8)op;
+			if (off > 110 || off < -110) break;
+		}
+	}
+	return count;
+}
+/* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
+static int near_base(int i, const Info *f, int off, int store) {
+	int g = f->base, lo, hi, st, parity;
+	int d = add[g] + off - ptr_add;
+	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
+	if (region(g, off, 0) == 3) return -1;
+	int count = run(i, g, &lo, &hi, &st, &parity);
+	if (count < 2) return -1;
+	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
+	int back = add[g]; add[g] = 0; lose_t();
+	address(g, lo, 0);
+	add[g] = back;
+	int base; u32 fix = 0;
+	const int checked = st && g != 15;
+	if (where == 1) { if (checked) MOV(0, 1); ADD(10, 0); base = 12; } else { literal(-rb, 9); ADD(9, 0); fix = rb - 0x06000000; base = 9; }
+	E(0x20B8);
+	Stub *s = stub(S_PTR, 50);
+	s->pc = op_pc; s->write = st && g != 15; s->cycles = cyc0; s->value = fix;
+	memcpy(s->add, add0, sizeof add0);
+	E(BF);
+	if (st && g != 15) {
+		marks(where, rb);
+		Stub *t = stub(S_PTR, 50); u16 *b = t->branch; *t = *s; t->branch = b; E(BF);
+		if (where != 1) literal((u32)host_page(rb), 9);
+	} else if (where != 1) literal((u32)host_page(rb), 9);
+	if (base == 12) { MOV(0, 9); ADD(12, 9); } else ADD(0, 9);
+	s->back = o;
+	if (st && g != 15) stubs[nstubs - 1].back = o;
+	ptr_reg = g; ptr_add = lo;
+	ptr_parity = (parity >= 0 ? parity : 4) | (st && g != 15 ? 2 : 0);
+	jit_stats.pointers++;
+	return add[g] + off - ptr_add;
+}
+static void load(int i, const Info *f, int off, int rd) {   /* rd: register of the host, 1 or a Saturn one */
+	const int g = f->base, size = f->size;
+	int d = f->index ? -1 : near_base(i, f, off, 0);
+	if (d >= 0) {
+		use_r0();
+		if (size == 2) {
+			if (d <= 60 && !(d & 3)) E(0x5000 | rd << 8 | 9 << 4 | d >> 2);
+			else { MOVI(d, 0); E(0x000E | rd << 8 | 9 << 4); }
+			SWAPW(rd, rd);
+		} else if (size == 1) {
+			if (!d) E(0x6001 | rd << 8 | 9 << 4);
+			else { MOVI(d, 0); E(0x000D | rd << 8 | 9 << 4); }
+		} else if (!(ptr_parity & 4)) {
+			d = (((ptr_parity & 1) + ptr_add + d) ^ 1) - ptr_add - (ptr_parity & 1);
+			if (d < 0) { MOV(9, 0); ADDI(d, 0); E(0x6000 | rd << 8); }
+			else { MOVI(d, 0); E(0x000C | rd << 8 | 9 << 4); }
+		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x6000 | rd << 8); }
+		return;
+	}
+	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
+	lose_t();
+	address(g, off, f->index);
+	if (where == 3) {
+		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : jit_rb); MOV(0, rd);
+		return;
+	}
+	u32 fix = range(where, rb, &base, 0);
+	Stub *s = stub(S_LOAD, 14); s->reg = rd; s->size = size; s->value = fix; E(BF);
+	if (base == 1) literal((u32)host_page(rb), 1);
+	if (!size) E(0xCA01);
+	E(0x000C | size | rd << 8 | base << 4);
+	if (size == 2) SWAPW(rd, rd);
+	s->back = o;
+}
+static void store(int i, const Info *f, int off, int val) { /* val: register of the Saturn or TMP */
+	const int g = f->base, size = f->size;
+	settle(val);
+	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
+	if (d >= 0) {
+		if (r < 0) LDS(SLOT(val), r = 1);
+		use_r0();
+		if (size == 2) {
+			SWAPW(r, 1);
+			if (d <= 60 && !(d & 3)) E(0x1000 | 9 << 8 | 1 << 4 | d >> 2);
+			else { MOVI(d, 0); E(0x0006 | 9 << 8 | 1 << 4); }
+		} else if (size == 1) {
+			if (!d) E(0x2001 | 9 << 8 | r << 4);
+			else { MOVI(d, 0); E(0x0005 | 9 << 8 | r << 4); }
+		} else if (!(ptr_parity & 4)) {
+			d = (((ptr_parity & 1) + ptr_add + d) ^ 1) - ptr_add - (ptr_parity & 1);
+			if (d < 0) { MOV(9, 0); ADDI(d, 0); E(0x2000 | r << 4); }
+			else { MOVI(d, 0); E(0x0004 | 9 << 8 | r << 4); }
+		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x2000 | r << 4); }
+		return;
+	}
+	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
+	lose_t();
+	address(g, off, f->index);
+	if (where == 3) {
+		if (r < 0) LDS(SLOT(val), r = 1);
+		PUSH(r); ADD(10, 0); call(size == 2 ? jit_wl : size ? jit_ww : jit_wb);
+		return;
+	}
+	u32 fix = range(where, rb, &base, g != 15);
+	Stub *s = stub(S_STORE, 18), *t = NULL; s->val = val; s->size = size; s->value = fix; E(BF);
+	if (g != 15) { marks(where, rb); t = stub(S_STORE, 18); u16 *b = t->branch; *t = *s; t->branch = b; E(BF); }
+	if (base == 1) { literal((u32)host_page(rb), 9); ptr_reg = -1; base = 9; }
+	if (!size) E(0xCA01);
+	if (r < 0) LDS(SLOT(val), r = 1);
+	if (size == 2) { SWAPW(r, 1); r = 1; }
+	E(0x0004 | size | base << 8 | r << 4);
+	s->back = o; if (t) t->back = o;
+}
+
+/* ---- one instruction that is no jump */
+static void one(int i, u32 pc) {
+	const Info *f = ops + i;
+	const u16 op = peek(pc);
+	const int n = op >> 8 & 15, m = op >> 4 & 15, d = op & 15;
+	int a, b;
+	switch (f->kind) {
+	case LITERAL: {
+		u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4;
+		u32 v = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at);
+		if (at < cur->lit_lo) cur->lit_lo = at;
+		if (at + 4 > cur->lit_hi) cur->lit_hi = at + 4;
+		literal(v, dst(n)); done(n);
+		known[n].k = 2; known[n].v = v;
+		return;
+	}
+	case MEM: {
+		int off = f->disp, val = f->val;
+		if (f->store) {
+			if (val == MACH || val == MACL) { E(val == MACH ? 0x010A : 0x011A); STS(1, SLOT(TMP)); val = TMP; }
+			else if (val == f->base && f->post) { a = src(val, 1); STS(a, SLOT(TMP)); val = TMP; }
+			if (f->post) {
+				if (add[f->base] < -100) settle(f->base);
+				add[f->base] += f->post;
+				if (r0_is == f->base) r0_is = -1;
+			}
+			store(i, f, off, val);
+			return;
+		}
+		int rd = val >= MACH || host_of[val] < 0 ? 1 : host_of[val];
+		load(i, f, off, rd);
+		if (f->post && f->base != val) {
+			if (add[f->base] > 100) settle(f->base);
+			add[f->base] += f->post;
+			if (r0_is == f->base) r0_is = -1;
+		}
+		if (val == MACH) E(0x410A); else if (val == MACL) E(0x411A); else done(val);
+		return;
+	}
+	case RMW: {
+		Info g = { .base = GBR, .index = 1 };
+		load(i, &g, 0, 1);
+		int imm = op & 255;
+		MOV(1, 0); use_r0();
+		if (n == 12) { E(0xC800 | imm); new_t(); return; }
+		E((n == 13 ? 0xC900 : n == 14 ? 0xCA00 : 0xCB00) | imm); STS(0, SLOT(TMP));
+		store(i, &g, 0, TMP);
+		return;
+	}
+	case MACS: {                              /* with S = 0 both are the same after the values have been fetched */
+		Info g = { .base = n, .size = f->size, .kind = MEM };
+		load(MOST + 1, &g, 0, 1); PUSH(1);
+		settle(n); a = src(n, 1); ADDI(1 << f->size, a); if (host_of[n] < 0) STS(a, SLOT(n));
+		changed(n); if (a == 0) use_r0();
+		g.base = m;
+		load(MOST + 1, &g, 0, 1); PUSH(1);
+		settle(m); a = src(m, 1); ADDI(1 << f->size, a); if (host_of[m] < 0) STS(a, SLOT(m));
+		changed(m); if (a == 0) use_r0();
+		E(0x0FFF);
+		cur->flags |= MAC;
+		return;
+	}
+	}
+	if (f->tr) need_t();
+	switch (op >> 12) {
+	case 0:
+		if (op == 9) return;
+		if (d == 7) { settle(m); settle(n); a = src(m, 0); b = src(n, 1); E(0x0007 | b << 8 | a << 4); return; }
+		if (d == 2) { LDS(SLOT(GBR), dst(n)); a = known[GBR].k; done(n); if (a) known[n] = known[GBR]; return; }
+		if (op == 0x0008 || op == 0x0018 || op == 0x0019) { E(op); new_t(); return; }
+		if (op == 0x0028) { E(op); return; }
+		if (d == 9) { E(0x0029 | dst(n) << 8); done(n); return; }
+		if (m == 2) { LDS(SLOT(PR), dst(n)); done(n); return; }
+		E(0x000A | dst(n) << 8 | m << 4); done(n);
+		return;
+	case 2: case 3:
+		settle(m); settle(n);
+		a = src(m, 0); b = src(n, 1);
+		if (f->wr) {
+			u32 v = known[n].v + known[m].v; int k = d == 12 && op >> 12 == 3 && known[n].k && known[m].k;
+			if (b == 0) { MOV(0, 1); b = 1; if (m == n) a = 1; }     /* the copy in r0 stays what it was */
+			E((op & 0xF00F) | b << 8 | a << 4); done(n);
+			if (k) { known[n].k = 1; known[n].v = v; }
+		} else E((op & 0xF00F) | b << 8 | a << 4);
+		if (f->tw) new_t();
+		return;
+	case 4: {
+		const int c = op & 255;
+		b = src(n, 1);
+		if (c == 0x0A || c == 0x1A) { E(0x400A | b << 8 | (c & 0x10)); return; }
+		if (c == 0x2A) { STS(b, SLOT(PR)); return; }
+		if (c == 0x1E) { STS(b, SLOT(GBR)); a = known[n].k; changed(GBR); if (a) known[GBR] = known[n]; return; }
+		if (f->wr) {
+			int k = known[n].k; u32 v = known[n].v;
+			if (b == 0) { MOV(0, 1); b = 1; }
+			E((op & 0xF0FF) | b << 8); done(n);
+			switch (c) { case 0x08: v <<= 2; break; case 0x18: v <<= 8; break; case 0x28: v <<= 16; break; case 0: case 0x20: v <<= 1; break; default: k = 0; }
+			if (k) { known[n].k = k; known[n].v = v; }
+		} else E((op & 0xF0FF) | b << 8);
+		if (f->tw) new_t();
+		return;
+	}
+	case 6: {
+		a = src(m, 0);
+		int k = known[m].k; u32 v = known[m].v;
+		if (d == 3 && host_of[n] < 0) { changed(n); STS(a, SLOT(n)); }
+		else { E((op & 0xF00F) | dst(n) << 8 | a << 4); done(n); }
+		if (d == 3 && k) { known[n].k = k; known[n].v = v; }
+		if (d == 10) new_t();
+		return;
+	}
+	case 7: {
+		int v = (s8)op;
+		if (add[n] + v > 120 || add[n] + v < -120) settle(n);
+		if (add[n] + v > 120 || add[n] + v < -120) { a = src(n, 1); if (!a) { MOV(0, 1); a = 1; } ADDI(v, a); int k = known[n].k; u32 kv = known[n].v; done(n); if (k) { known[n].k = k; known[n].v = kv + v; } return; }
+		add[n] += v;
+		if (r0_is == n) r0_is = -1;
+		return;
+	}
+	case 8:                                   /* cmp/eq #imm,R0 */
+		a = src(0, 0); if (a) MOV(a, 0); r0_is = 0; E(op); new_t();
+		return;
+	case 12:
+		if (n == 7) { u32 v = (pc & ~3) + 4 + (op & 255) * 4; literal(v, dst(0)); done(0); known[0].k = 2; known[0].v = v; return; }
+		a = src(0, 0); if (a && r0_is != 0) MOV(a, 0);
+		r0_is = 0; E(op);
+		if (n == 8) { new_t(); return; }
+		changed(0); MOV(0, host_of[0]); r0_is = 0;
+		return;
+	case 14: MOVI(op, dst(n)); done(n); known[n].k = 2; known[n].v = (s32)(s8)op; return;
+	}
+}
+
+/* ---- a block */
+static int waits(int last) {                 /* does the loop from the start to this jump only wait for something? */
+	u32 written = 0, later = 0;
+	for (int i = 0; i <= last; i++) later |= ops[i].wr;
+	for (int i = 0; i <= last; i++) {
+		const Info *f = ops + i;
+		if (f->kind == INTERP || f->kind == MACS || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
+		if (f->kind == BRANCH && i != last && i != last - 1) return 0;
+		if (f->rd & later & ~written) return 0;
+		if (i == 0 && f->tr) return 0;
+		written |= f->wr;
+	}
+	return !(written & 1 << PR);
+}
+static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
+
+static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
+	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
+		int g = granule_of(q);
+		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
+	}
+}
+void jit_flush(void) {
+	flush_wanted = 0;
+	o = code_base; nblocks = nnodes = 0;
+	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
+	memset(low_mark, 0, sizeof low_mark); memset(MARK(0), 0, 4096); memset(MARK(1), 0, 4096);
+	jit_stats.flushes++;
+}
+static void kill_block(Block *k) {
+	if (k->flags & DEAD) return;
+	k->flags |= DEAD;
+	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
+	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
+	for (Exit *e = k->in; e; e = e->next) {      /* jumps to it ask again */
+		u16 *at = (u16 *)(((u32)e - 6) & ~3);
+		e->literal = jit_link;
+		while ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at++;
+		at[0] = 0xD000 | ((u32)e - (((u32)at + 4) & ~3)) >> 2; at[1] = 0x400B;
+		icache_sync_range((uintptr_t)at, 4);
+	}
+	k->in = NULL;
+	jit_stats.killed++;
+}
+/* The memory from a on has been written: what was translated from it is void. */
+static void written(u32 a, u32 size) {
+	u32 page = a & 0x07F00000, b;
+	if (page != 0x00200000 && (page < 0x06000000)) return;
+	a &= 0x07FFFFFF; if (page != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);
+	b = a + size;
+	for (u32 q = a & ~255u; q < b; q += 256) {
+		int g = granule_of(q), left = 0;
+		u16 *link = &granule[g];
+		while (*link) {
+			Block *k = blocks + nodes[*link].block;
+			u32 off = k->pc & 0x20000000;                    /* blocks can be from the uncached addresses */
+			if (!(k->flags & DEAD) && ((a < k->end - off && b > k->pc - off) || (k->lit_hi && a < k->lit_hi - off && b > k->lit_lo - off))) kill_block(k);
+			if (k->flags & DEAD) *link = nodes[*link].next;
+			else { link = &nodes[*link].next; left++; }
+		}
+		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
+			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
+		}
+	}
+}
+
+static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
+	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 300 || code_end - o < 4096) flush_wanted = 1;
+	if (flush_wanted) jit_flush();
+	u32 p = pc;
+	int slots[MOST + 2], live = 1;
+	memset(slots, 0, sizeof slots);
+	/* read it */
+	for (nops = 0; nops < most; ) {
+		Info *f = ops + nops;
+		if (!host_page(p)) break;
+		u16 op = peek(p);
+		info(op, f);
+		if (f->kind == MACS && sh->regs.SR.part.S) f->kind = INTERP;
+		int has_slot = f->kind == BRANCH || (f->kind == COND && op & 0x0400);
+		if (has_slot) {
+			info(peek(p + 2), f + 1);
+			if (f[1].kind == LITERAL || f[1].kind == BRANCH || f[1].kind == COND || f[1].kind == INTERP || (f[1].kind == MACS && sh->regs.SR.part.S)
+			    || (peek(p + 2) & 0xFF00) == 0xC700) f->kind = INTERP, has_slot = 0;
+		}
+		nops++; p += 2;
+		if (f->kind == INTERP) break;
+		if (has_slot) { slots[nops++] = 1; p += 2; }
+		if (f->kind == BRANCH) break;
+	}
+	if (!nops) return NULL;
+	/* where is T needed? */
+	u8 after[MOST + 2];
+	const Info *last = ops + nops - 1 - slots[nops - 1];
+	if (last->kind == BRANCH) {
+		u16 op = peek(pc + (last - ops) * 2);
+		live = op >> 12 == 10 || op >> 12 == 11 ? t_live_at(pc + (last - ops) * 2 + 4 + ((s16)(op << 4) >> 3)) : 1;
+	} else live = last->kind == INTERP ? 1 : t_live_at(p);
+	for (int i = nops - 1; i >= 0; i--) {
+		const int c = slots[i] ? i - 1 : i;
+		if (ops[c].kind == COND && (slots[i] || !(peek(pc + i * 2) & 0x0400))) {
+			int t = pc + c * 2 + 4 + (s8)peek(pc + c * 2) * 2;
+			live |= t_live_at(t);
+		}
+		after[i] = live;
+		if (ops[i].tr || ops[i].kind == INTERP) live = 1; else if (ops[i].tw) live = 0;
+	}
+	/* write it */
+	if ((u32)o & 31) o = (u16 *)(((u32)o + 31) & ~31);
+	Block *k = cur = blocks + ++nblocks;
+	memset(k, 0, sizeof *k);
+	k->pc = start_pc = pc; k->end = p; k->code = o; k->lit_lo = ~0u;
+	memset(add, 0, sizeof add);
+	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
+	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
+	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
+	nstubs = npool = stub_bytes = 0;
+	int i = 0, ended = 0;
+	for (; i < nops; i++) {
+		const u32 at = pc + i * 2;
+		const Info *f = ops + i;
+		const u16 op = peek(at);
+		room(0);
+		op_pc = at; memcpy(add0, add, sizeof add); cyc0 = cyc; t_after = after[i];
+		if (f->kind == INTERP) {
+			if (t_native && !t_mem) save_t();
+			settle_all(); add_to(13, -cyc); leave_to(at, jit_leave_interp);
+			ended = 1; break;
+		}
+		if (f->kind == COND) {
+			const u32 target = at + 4 + (s8)op * 2;
+			const int when = !(op & 0x0200), has_slot = slots[i + 1] && op & 0x0400;
+			need_t();
+			int taken, separate = 0;
+			if (has_slot) {
+				const Info *s = f + 1;
+				t_after = after[i + 1];
+				cyc += 1;
+				if (s->tw) {                       /* T of the jump is another one than T afterwards */
+					E(0x0029); use_r0(); STS(0, SLOT(G_COND)); separate = 1;
+					if (s->tr && !t_mem) save_t();
+				} else if (s->kind == MEM || s->kind == RMW || s->kind == MACS) { if (!t_mem) save_t(); }
+				slot(i + 1, at + 2);
+				if (separate) {
+					if (t_native && !t_mem) save_t();
+					LDS(SLOT(G_COND), 0); use_r0(); E(0x4015);
+				} else need_t();
+				taken = cyc + 1; i++;
+			} else { taken = cyc + 3; cyc += 1; }
+			const int save = !separate && !t_mem && t_live_at(target);
+			const int idle = target == pc && waits(i);
+			if (idle) jit_stats.idle++;
+			if (target <= at) {                    /* a loop: straight on is the way back */
+				u16 *over = o; E(when ? BF : BT);
+				settle_from(add);
+				if (save) { MOVI(when, 0); STS(0, SLOT(G_T)); }
+				put_exit(target, at, idle ? -1 : taken);
+				/* the check of the clock waits in the list, its branch is before 'over' */
+				branch_to(over, o);
+				if (r0_is >= 0) r0_is = -1;
+			} else {
+				Stub *s = stub(S_SIDE, 44); s->pc = target; s->value = at; s->cycles = taken; s->save_t = save ? 1 + when : 0;
+				memcpy(s->add, add, sizeof add);
+				E(when ? BT : BF);
+			}
+			if (separate) t_native = 0;
+			continue;
+		}
+		if (f->kind == BRANCH) {
+			const int n = op >> 8 & 15, top = op >> 12;
+			u32 target = 0; int direct = 0, reg = -1;
+			t_after = after[i + 1];
+			if (top == 10 || top == 11) { target = at + 4 + ((s16)(op << 4) >> 3); direct = 1; }
+			else if (op == 0x000B) reg = PR;
+			else {
+				settle(n); reg = n;
+				const int relative = top == 0;
+				if (known[n].k == 2) { target = known[n].v + (relative ? at + 4 : 0); direct = 1; }
+				else if (relative) {
+					int h = src(n, 0);
+					literal(at + 4, 1); ADD(h, 1); STS(1, SLOT(TMP)); reg = TMP;
+				}
+			}
+			if (!direct && reg != TMP && ops[i + 1].wr >> reg & 1) { int h = src(reg, 1); STS(h, SLOT(TMP)); reg = TMP; }
+			if (f->wr >> PR & 1) { literal(at + 4, 0); use_r0(); STS(0, SLOT(PR)); }
+			cyc += f->cycles;
+			slot(i + 1, at + 2);
+			if (t_native && !t_mem && after[i + 1]) save_t();
+			settle_all();
+			if (direct) put_exit(target, at, target == pc && waits(i + 1) ? -1 : cyc);
+			else {
+				add_to(13, -cyc);
+				int h = host_of[reg];
+				if (h >= 0) MOV(h, 0); else LDS(SLOT(reg), 0);
+				literal((u32)jit_jump, 1); E(0x412B); E(NOP);
+			}
+			ended = 1; break;
+		}
+		one(i, at);
+		cyc += f->cycles;
+	}
+	if (!ended) {
+		if (t_native && !t_mem && t_live_at(p)) save_t();
+		settle_all(); put_exit(p, p - 1, cyc);
+	}
+	put_stubs();
+	if (bad) { bad = 0; o = k->code; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
+	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
+	icache_sync_range((uintptr_t)k->code, (o - k->code) * 2);
+	/* where it came from */
+	for (int part = 0; part < 2; part++) {
+		u32 a = part ? k->lit_lo : k->pc, b = part ? k->lit_hi : k->end;
+		if (a >= b) continue;
+		for (u32 q = a & ~255u; q < b; q += 256) {
+			int g = granule_of(q);
+			if (part && q + 256 > (k->pc & ~255u) && q < k->end) continue;
+			nodes[++nnodes].block = nblocks; nodes[nnodes].next = granule[g]; granule[g] = nnodes;
+		}
+		mark(a, b, 1);
+	}
+	int h = pc >> 1 & (LOOK - 1);
+	k->next = look[h]; look[h] = nblocks;
+	jit_stats.blocks++; jit_stats.guest += nops; jit_stats.host += o - k->code;
+	return k;
+}
+
+static Block *translate(SH2_struct *sh, u32 pc) { return translate_most(sh, pc, MOST); }
+static Block *block_at(SH2_struct *sh, u32 pc) {
+	u16 *link = &look[pc >> 1 & (LOOK - 1)];
+	Block *k;
+	while (*link) {
+		k = blocks + *link;
+		if (k->flags & DEAD) { *link = k->next; continue; }
+		if (k->pc == pc) goto found;
+		link = &k->next;
+	}
+	if (!(k = translate(sh, pc))) return NULL;
+found:;
+	int h = pc >> 1 & ((1 << J_HASH) - 1);
+	jit_hash[h].pc = pc; jit_hash[h].code = k->code;
+	return k;
+}
+static void link_exit(Exit *e, Block *k) {
+	u16 *at = (u16 *)((u32)e - 6), *to = k->code;
+	if (at[0] >> 8 != 0xD0) at--;                /* there was a nop before the record */
+	e->literal = to; e->next = k->in; k->in = e;
+	int d = to - at - 2;
+	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = NOP; }
+	else at[1] = 0x402B;
+	icache_sync_range((uintptr_t)at, 4);
+}
+
+/* ---- memory for translated code: everything but the common case */
+static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
+s32 jit_c_rb(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
+s32 jit_c_rw(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
+u32 jit_c_rl(SH2_struct *sh, u32 a) { u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
+void jit_c_wb(SH2_struct *sh, u32 a, u32 v) {
+	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
+	if (!p) { MappedMemoryWriteByteNocache(sh, a, v); return; }
+	p[(a & 0xFFFFF) ^ 1] = v; if (marked(a)) written(a, 1);
+}
+void jit_c_ww(SH2_struct *sh, u32 a, u32 v) {
+	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
+	if (!p) { MappedMemoryWriteWordNocache(sh, a, v); return; }
+	*(u16 *)(p + (a & 0xFFFFE)) = v; if (marked(a)) written(a, 2);
+}
+void jit_c_wl(SH2_struct *sh, u32 a, u32 v) {
+	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
+	if (!p) { MappedMemoryWriteLongNocache(sh, a, v); return; }
+	T2WriteLong(p, a & 0xFFFFC, v); if (marked(a)) written(a, 4);
+}
+u8 *jit_c_ptr(u32 a, int write) {
+	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
+	return !p || (write && marked(a)) ? NULL : p + (a & 0xFFFFF);
+}
+
+/* ---- the interface of a processor core */
+SH2_struct *sh2_context(int slave) {
+	if (!arena) arena = calloc(1, 0x82000);
+	return (SH2_struct *)(arena + slave * 0x20000);
+}
+static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
+	SH2InterpreterInit(model, m, s);
+	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON, "sh2jit.h");
+	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
+	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
+	if (!code_base || !blocks || !nodes) return -1;
+	jit_flush();
+	return 0;
+}
+static void interrupts(SH2_struct *c) {
+	if (!c->NumberOfInterrupts) return;
+	interrupt_struct *i = c->interrupts + c->NumberOfInterrupts - 1;
+	if (i->level <= c->regs.SR.part.I) return;
+	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
+	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
+	c->regs.SR.part.I = i->level;
+	c->regs.PC = jit_c_rl(c, c->regs.VBR + (i->vector << 2));
+	c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0;
+}
+static void step(SH2_struct *c) {
+	c->instruction = fetchlist[c->regs.PC >> 20 & 0xFF](c, c->regs.PC);
+	opcodes[c->instruction](c);
+	jit_stats.interpreted++;
+}
+FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
+	Exit *link = NULL;
+	interrupts(c);
+	while ((s32)c->cycles < (s32)cycles) {
+		const u32 pc = c->regs.PC;
+		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; continue; }
+		const int flushes = jit_stats.flushes;
+		Block *k = block_at(c, pc);
+		if (!k) { step(c); continue; }
+		if (link && flushes == jit_stats.flushes) link_exit(link, k);
+		link = NULL;
+		c->regs.jT = c->regs.SR.part.T;
+		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, k->code, HighWram);
+		c->regs.SR.part.T = c->regs.jT;
+		switch (c->jit[0]) {
+		case LEAVE_INTERP: {
+			u32 s = c->regs.SR.all;
+			step(c);
+			if ((s ^ c->regs.SR.all) & 0xF2) {
+				if ((s ^ c->regs.SR.all) & 2 && c->regs.SR.part.S != mac_s) { mac_s ^= 1; jit_flush(); }
+				interrupts(c);
+			}
+			break;
+		}
+		case LEAVE_DEOPT: io_site[c->regs.PC >> 1 & 4095] = 1; kill_block((Block *)c->jit[1]); jit_stats.deopts++; break;
+		case LEAVE_LINK: link = (Exit *)c->jit[1]; break;
+		}
+	}
+}
+static void notify(u32 a, u32 size) { if (size) written(a, size); }
+static void reset(SH2_struct *c) { SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
+
+SH2Interface_struct SH2Jit = {
+	2, "SH-4", init, SH2InterpreterDeInit, reset, jit_exec,
+	SH2InterpreterGetRegisters, SH2InterpreterGetGPR, SH2InterpreterGetSR, SH2InterpreterGetGBR, SH2InterpreterGetVBR,
+	SH2InterpreterGetMACH, SH2InterpreterGetMACL, SH2InterpreterGetPR, SH2InterpreterGetPC,
+	SH2InterpreterSetRegisters, SH2InterpreterSetGPR, SH2InterpreterSetSR, SH2InterpreterSetGBR, SH2InterpreterSetVBR,
+	SH2InterpreterSetMACH, SH2InterpreterSetMACL, SH2InterpreterSetPR, SH2InterpreterSetPC,
+	SH2InterpreterSendInterrupt, SH2InterpreterGetInterrupts, SH2InterpreterSetInterrupts, notify
+};
