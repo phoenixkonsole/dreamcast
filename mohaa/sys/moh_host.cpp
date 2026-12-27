@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
                 playMove(n, walkOther(n, 0.05f), svs.time);
             }
         }
-        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, [](bool last) { played = last; fflush(stdout); }); }
+        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, [](bool last) { played = last; MOH_Memory("place"); fflush(stdout); }); }
         if (players > 1) ;
         else if (i > 20 && walk) playMove(0, walkInput(0.05f), svs.time);
         else if (i > 20) playMove(0, {i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);

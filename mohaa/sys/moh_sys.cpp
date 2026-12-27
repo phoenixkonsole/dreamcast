@@ -178,13 +178,14 @@ void Sys_ShowIP(void) {}
 
 // ------------------------------------------------------------------- memory
 
+extern int tiki_skelMade;      // tiki_cache.cpp
 void MOH_Memory(const char *when) {
     struct mallinfo m = mallinfo();
     printf("[mem] %-28s heap in use %8lu, reserved %8lu", when, (unsigned long)(m.uordblks + m.hblkhd), (unsigned long)(m.arena + m.hblkhd));
 #ifdef __DREAMCAST__
     printf(", program %8lu, free for more %8lu", (unsigned long)((uintptr_t)end - 0x8c010000), (unsigned long)(_arch_mem_top - THD_KERNEL_STACK_SIZE - (uintptr_t)sbrk(0)));
 #endif
-    printf("\n");
+    printf(", %d skeletons made\n", tiki_skelMade);
     fflush(stdout);
 }
 }
