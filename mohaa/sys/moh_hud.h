@@ -8,7 +8,10 @@ void hudDraw(int view);                     // between the layers of drawEnd()
 void hudShared();                           // once for all views
 // Buttons that were just pressed. False: the game goes on.
 enum { HUD_START = 1, HUD_UP = 2, HUD_DOWN = 4, HUD_LEFT = 8, HUD_RIGHT = 16, HUD_YES = 32, HUD_NO = 64 };
+void hudSubtitle(const char *text, int ms);      // what somebody says
+void hudSay(const char *text);              // news that are not from the game
+void hudReset();                            // another saved game: no menu, no old lines
 bool hudMenu(unsigned pressed);
 void hudOver(bool won);                     // the mission is over
-struct Options { bool inverted, restart; int speed, volume, music; };      // steps 1..10 and 0..10
+struct Options { bool inverted, restart, subtitles, save, load, again; int speed, volume, music; };      // steps 1..10 and 0..10; save, load: the memory card, again: the last checkpoint
 extern Options options;

@@ -56,14 +56,14 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_host moh_profile moh_map moh_look
+host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_walk moh_host moh_profile moh_map moh_look
 bake_CC  := $(host_CC) -DMOHAA_BAKE
 bake_CXX := $(host_CXX) -DMOHAA_BAKE
 bake_LD  := $(host_LD)
 bake_OBJCOPY := objcopy
 bake_US  :=
 bake_OPT := $(host_OPT)
-bake_SYS := moh_sys moh_disc moh_bake
+bake_SYS := moh_sys moh_disc moh_save moh_bake
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
@@ -71,7 +71,7 @@ dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fno-math-errno -fstack-usage
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_card moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))

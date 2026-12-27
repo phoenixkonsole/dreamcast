@@ -67,6 +67,14 @@ protected:
     bool   opened;
 
 public:
+#ifdef MOHAA_PORT
+    bool packed; // a saved game: neither types nor sizes are written, and mohaa/sys/moh_save.cpp packs the bytes as they come
+    fileHandle_t stream; // any other file that is read: 4 KB at a time
+    size_t       ahead;  // so many bytes of it are in the buffer, and "pos" is behind them in the file
+    bool OpenStream(const char *name);
+#else
+    static constexpr bool packed = false;
+#endif
     ArchiveFile();
     ~ArchiveFile();
     void        Close();
@@ -105,6 +113,15 @@ protected:
     void       CheckSize(int type, fileSize_t size);
     void       ArchiveData(int type, void *data, size_t size);
 
+#ifdef MOHAA_PORT
+    unsigned short *numbers; // of the objects, by their address: without it a search among 5000 for every pointer
+    int  UniqueObject(LightClass *obj);
+
+public:
+    void Mark(int number); // the fields after this one are at the same places in every object
+    void Hint(const void *data, size_t size); // the next field is probably this: takes nearly no room in a saved game
+protected:
+#endif
     void CheckWrite(void);
     void WriteType(int type);
     void WriteSize(fileSize_t size);

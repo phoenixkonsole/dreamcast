@@ -7,8 +7,10 @@
 #include "moh_hud.h"
 #include "moh_draw.h"
 #include "moh_party.h"
+#include "moh_card.h"
+#include "moh_save.h"
 
-Options options = {false, false, 5, 10, 8};
+Options options = {false, false, true, false, false, false, 5, 10, 8};
 
 namespace {
 constexpr uint32_t kWhite = 0xffffffff, kGold = 0xffb2990d, kYellow = 0xffffe060, kGrey = 0xffa0a0a0;
@@ -18,6 +20,7 @@ enum { BACK, FACE, NEEDLE, ARROW, BALL, HEALTH, METER, CROSS, SCOPE, WHITE, PICT
 int pictures[PICTURES], rifle, pistol, shotgun, bazooka, schreck, frag, stiel;
 struct Line { char text[80]; int time; bool special; } lines[kLines];
 bool shown;
+bool asked;
 int chosen, over, overTime, hurtTime, hurtFrom;             // over: 1 lost, 2 won
 
 void put(int picture, float x, float y, float w, float h, uint32_t argb = kWhite, float turn = 0, float from = 0, float to = 1) {
@@ -169,25 +172,27 @@ void scope() {
     fill(319.5f, 0, 1, 480, 0xff000000);
 }
 
-enum { GO_ON, LOOK, SPEED, VOLUME, MUSIC, RESTART, ITEMS };
+enum { GO_ON, SAVE, LOAD, LOOK, SPEED, VOLUME, MUSIC, WORDS, RESTART, ITEMS };
 
 void menu() {
-    static const char *const names[] = {"Continue", "Look up and down", "Speed of the view", "Volume", "Music", "Restart the mission"};
+    static const char *const names[] = {"Continue", "Save", "Load", "Look up and down", "Speed of the view", "Volume", "Music", "Subtitles", "Restart the mission"};
     fill(0, 0, 640, 480, 0xa0000000);
     fill(60, 40, 520, 2, kGold);
     float y = objectives(80, 54, true) + 14;
     fill(60, y, 520, 2, kGold);
     y += 14;
-    for (int i = 0; i < ITEMS; ++i, y += 24) {
+    for (int i = 0; i < ITEMS; ++i, y += 21) {
         uint32_t colour = i == chosen ? kYellow : kWhite;
-        char text[24] = "";
+        char text[40] = "";
         if (i == chosen) drawText(">", 80, y, colour);
         drawText(names[i], 100, y, colour);
+        if (i == SAVE || i == LOAD) Q_strncpyz(text, cardBusy() ? "memory card is busy ..." : *cardLabel() ? cardLabel() : i == SAVE ? "memory card" : "no saved game", sizeof(text));
+        if (i == WORDS) strcpy(text, options.subtitles ? "on" : "off");
         if (i == LOOK) strcpy(text, options.inverted ? "inverted" : "normal");
         if (i == SPEED) Com_sprintf(text, sizeof(text), "< %d >", options.speed);
         if (i == VOLUME) Com_sprintf(text, sizeof(text), "< %d >", options.volume);
         if (i == MUSIC) Com_sprintf(text, sizeof(text), "< %d >", options.music);
-        drawText(text, 340, y, colour);
+        drawText(text, i == SAVE || i == LOAD ? 200 : 340, y, i == LOAD && !*cardLabel() ? kGrey : colour);
     }
     y = fminf(y + 10, 384);
     static const char *const help[] = {"R fire    L aim, second fire    Y A X B walk", "D-pad: up jump, down crouch, left use,",
@@ -219,6 +224,45 @@ void hudCommand(int player, const char *text) {
     else if (!strcmp(what, "stats")) readStats();
 }
 
+struct Words { char text[200]; int until; } said[3];           // time of the server
+
+void hudSubtitle(const char *text, int ms) {
+    for (const Words &w : said) if (w.until > svs.time && !strcmp(w.text, text)) return;
+    memmove(said, said + 1, sizeof(said) - sizeof(said[0]));
+    int n = 0;
+    for (; *text && n < int(sizeof(said[2].text)) - 1; ++text) if (uint8_t(*text) >= ' ') said[2].text[n++] = *text;
+    said[2].text[n] = 0;
+    said[2].until = svs.time + ms + 700;
+#ifdef MOH_SOUNDLOG
+    printf("[moh] subtitle: %s\n", said[2].text);
+#endif
+}
+
+// From the bottom up, above health and ammunition.
+static void subtitles() {
+    float y = 420;
+    for (int i = 2; i >= 0; --i) {
+        if (said[i].until <= svs.time || !options.subtitles) continue;
+        const float width = fminf(380, drawText(said[i].text, 0, 0, 0, false)), high = wrapped(said[i].text, 0, 0, 380, 0, false);
+        y -= high + 8;
+        fill(314 - width / 2, y - 2, width + 12, high + 4, 0x90000000);
+        wrapped(said[i].text, 320 - width / 2, y, 380, kWhite, true);
+    }
+}
+
+void hudSay(const char *text) { message(text, true); }
+
+void hudReset() {
+    shown = false;
+    over = 0;
+    asked = false;
+    stats.there = false;
+    memset(lines, 0, sizeof(lines));
+    memset(said, 0, sizeof(said));
+    Cvar_Set("g_failed", "0");
+    Cvar_Set("g_success", "0");
+}
+
 void hudOver(bool won) {
     if (partyOn()) { partyOver(); return; }
     if (over) return;
@@ -231,22 +275,24 @@ bool hudMenu(unsigned pressed) {
     if (!over && Cvar_VariableIntegerValue("g_success")) hudOver(true);
     if (over) {
         bool ready = svs.time > overTime + (over == 2 ? 2500 : 1000);   // the picture fades out first
-        static bool asked;
         if (!asked) { asked = true; Cmd_TokenizeString("stats"); ge->ClientCommand(SV_GentityNum(0)); }
-        if (pressed & (HUD_START | HUD_YES) && ready) options.restart = true;
+        if (pressed & (HUD_START | HUD_YES) && ready) (over == 1 && saveThere() ? options.again : options.restart) = true;
+        if (pressed & HUD_NO && ready) options.restart = true;
         return over == 2 && ready;
     }
-    if (pressed & HUD_START) { shown = !shown; chosen = 0; return shown; }
+    if (pressed & HUD_START) { shown = !shown; chosen = 0; if (shown) cardLook(); return shown; }
     if (!shown) return false;
     if (pressed & HUD_UP) chosen = (chosen + ITEMS - 1) % ITEMS;
     if (pressed & HUD_DOWN) chosen = (chosen + 1) % ITEMS;
     int step = !!(pressed & (HUD_RIGHT | HUD_YES)) - !!(pressed & HUD_LEFT);
     if (step && chosen == LOOK) options.inverted = !options.inverted;
+    if (step && chosen == WORDS) options.subtitles = !options.subtitles;
     if (step && chosen == SPEED) options.speed = int(Com_Clamp(1, 10, options.speed + step));
     if (step && chosen == VOLUME) options.volume = int(Com_Clamp(0, 10, options.volume + step));
     if (step && chosen == MUSIC) options.music = int(Com_Clamp(0, 10, options.music + step));
     if (pressed & HUD_NO || (pressed & HUD_YES && chosen == GO_ON)) shown = false;
     if (pressed & HUD_YES && chosen == RESTART) options.restart = true;
+    if (pressed & HUD_YES && !cardBusy() && (chosen == SAVE || (chosen == LOAD && *cardLabel()))) { (chosen == SAVE ? options.save : options.load) = true; shown = false; }
     return shown;
 }
 
@@ -285,7 +331,8 @@ void hudDraw(int view) {
             y = wrapped(l.text, 24, y, 420, alpha << 24 | ((l.special ? kYellow : kWhite) & 0xffffff), true);
         }
     }
-    if (over == 1 && svs.time > overTime + 1000) { fill(0, 0, 640, 480, 0xa0000000); centred("You have failed the mission.", 70, kWhite); statistics(134); centred("START: try again", 390, kYellow); }
+    if (!shown && !over) subtitles();
+    if (over == 1 && svs.time > overTime + 1000) { fill(0, 0, 640, 480, 0xa0000000); centred("You have failed the mission.", 70, kWhite); statistics(134); centred(saveThere() ? "START: back to the last checkpoint    B: restart the mission" : "START: try again", 390, kYellow); }
     if (over == 2 && svs.time > overTime + 2500) { fill(0, 0, 640, 480, 0xc0000000); centred("Mission complete", 70, kYellow); statistics(134); centred("START: play again", 390, kWhite); }
     if (shown) menu();
 }

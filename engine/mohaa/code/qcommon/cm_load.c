@@ -1088,8 +1088,11 @@ int		CM_NumInlineModels( void ) {
 }
 
 #ifdef MOHAA_PORT
+static char mapTime[32];	// a saved game asks for it later
 void CM_FreeEntityString( void ) {
 	if ( cm.entityString ) {
+		const char *t = CM_MapTime();
+		Q_strncpyz( mapTime, t ? t : "", sizeof( mapTime ) );
 		Z_Free( cm.entityString );
 		cm.entityString = NULL;
 	}
@@ -1105,6 +1108,11 @@ const char	*CM_MapTime( void ) {
 	char *data;
 
 	data = CM_EntityString();
+#ifdef MOHAA_PORT
+	if( !data && mapTime[0] ) {
+		return mapTime;
+	}
+#endif
 	if( !data || *data != '{' ) {
 		return NULL;
 	}
