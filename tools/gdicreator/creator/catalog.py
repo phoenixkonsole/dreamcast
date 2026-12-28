@@ -116,7 +116,7 @@ ENTRIES = (
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
-          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
+          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and nine chapters. "
           "Contains drastic violence."),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "

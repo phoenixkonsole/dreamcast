@@ -139,9 +139,9 @@ GERMAN = {
         "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
         "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
-    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
+    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and nine chapters. "
     "Contains drastic violence.":
-        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und acht Kapitel. "
+        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und neun Kapitel. "
         "Enthält drastische Gewalt.",
     "Web browser": "Webbrowser",
     "Web pages and YouTube on the Dreamcast": "Webseiten und YouTube auf der Dreamcast",

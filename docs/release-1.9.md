@@ -22,6 +22,11 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - **Music:** the demos have none, so there are three new pieces for each game, not the music of the originals
 - Not tested: real Windows, two consoles together, the modem, the LAN adapter and the real internet. There is no PC program for macOS
 
+### SPALTZEIT
+
+- **The last chapter, "The Ring":** 3.5 billion years from now, on an artificial ring world after the sun has wiped out all life in the solar system. A civil war breaks out, then the aliens return. You hold three lines up to the great stairs for as long as you can
+- The game is now complete, with a prologue and nine chapters
+
 ### Medal of Honor: Allied Assault
 
 - **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to about 220 blocks). At the start of the game, Y goes on from there. Near the end of the mission a saved game can be too large for a memory card
@@ -55,7 +60,7 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 
 - Cars keep their windows at a distance, and tracks fade in instead of popping up
 - TORCS in Flycast: mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
-@SPEED_EN@
+- Speed Dreams in Flycast with eight cars: mostly 47 to 60 frames per second alone, 37 to 49 with two players and 29 to 39 with four; about 25 in the crowd at the start with four. The longer view costs a little speed compared with 1.8
 
 ### Please note
 
@@ -81,6 +86,11 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - **Netz und Internet:** eine Liste der offenen Spiele im Menü oder eine Adresse von Hand. Um Spiele im Internet zu finden, braucht es einen Treffpunkt; einen öffentlichen gibt es noch nicht. Anleitung dafür: [quake2/online/README.md](../quake2/online/README.md)
 - **Musik:** In den Demos ist keine, deshalb gibt es je Spiel drei neue Stücke, nicht die Musik der Originale
 - Nicht getestet: echtes Windows, zwei Konsolen zusammen, Modem, LAN-Adapter und das wirkliche Internet. Für macOS gibt es kein PC-Programm
+
+### SPALTZEIT
+
+- **Das letzte Kapitel, „Der Ring“:** 3,5 Milliarden Jahre in der Zukunft, auf einem künstlichen Ringplaneten, nachdem die Sonne alles Leben im Sonnensystem ausgelöscht hat. Ein Bürgerkrieg bricht aus, dann kehren die Außerirdischen zurück. Du hältst drei Linien bis zur großen Treppe, so lange es geht
+- Das Spiel ist damit vollständig, mit Vorspiel und neun Kapiteln
 
 ### Medal of Honor: Allied Assault
 
@@ -115,7 +125,7 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 
 - Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
 - TORCS in Flycast: allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
-@SPEED_DE@
+- Speed Dreams in Flycast mit acht Autos: allein meist 47 bis 60 Bilder pro Sekunde, zu zweit 37 bis 49, zu viert 29 bis 39, zu viert im Gedränge am Start etwa 25. Die weitere Sicht kostet gegenüber 1.8 etwas Tempo
 
 ### Bitte beachten
 
