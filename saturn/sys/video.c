@@ -6,7 +6,9 @@
  * PowerVR throws hidden dots away for nothing.
  * VDP1: every sprite and polygon is a quad at the full 640 x 480. Its texture is kept until the video memory
  * or the colours below it are written.
- * The colours of the Saturn have 15 bits, so have the textures. */
+ * The colours of the Saturn have 15 bits, so have the textures. A screen with 16 or 256 colours whose squares all take
+ * them from the same 256 has a texture of numbers instead, and the PowerVR looks the colours up: when they change,
+ * and in many games they do so all the time, no texture is made again. */
 #include <kos.h>
 #include <math.h>
 #include <stdlib.h>
@@ -43,6 +45,13 @@ static inline void put_square(u32 to, const u16 *dots) {
 	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0));
 	const u32 *s = (const u32 *)dots;
 	for (int n = 4; n--; q += 8, s += 8) {
+		q[0] = s[0]; q[1] = s[1]; q[2] = s[2]; q[3] = s[3]; q[4] = s[4]; q[5] = s[5]; q[6] = s[6]; q[7] = s[7];
+		__asm__("pref @%0" : : "r"(q) : "memory");
+	}
+}
+static inline void put_numbers(u32 to, const void *dots) {
+	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0)); const u32 *s = dots;
+	for (int n = 2; n--; q += 8, s += 8) {
 		q[0] = s[0]; q[1] = s[1]; q[2] = s[2]; q[3] = s[3]; q[4] = s[4]; q[5] = s[5]; q[6] = s[6]; q[7] = s[7];
 		__asm__("pref @%0" : : "r"(q) : "memory");
 	}
@@ -273,6 +282,7 @@ typedef struct {
 	u32 format[4];
 	Square *sq;
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
+	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 reads[4], dots[4]; int turns;         /* a bit for each 4 KB of the memory they are made from; of the dots alone */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
@@ -281,15 +291,16 @@ typedef struct {
 	int n, rank, prio, colors, cc, ratio, add, mapx, mapy;       /* map in squares, as masks */
 	u32 plane[16];
 	u16 sfcode; Tint tint;
+	int bank;                                 /* a quarter of the PowerVR's colours, when the texture holds numbers */
 	int lined;                                /* it mixes with the screen of line colours, not with what is behind */
 } Layer;
 
 static u32 frame_no;
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
 static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
-static int ring_shape(Ring *g, int lw, int lh) {
-	const u32 size = 128u << (lw + lh); u32 at = 0;
-	if (g->lw == lw && g->lh == lh && g->size == size) { g->used = frame_no; return 1; }
+static int ring_shape(Ring *g, int lw, int lh, int numbers) {
+	const u32 size = (numbers ? 64u : 128u) << (lw + lh); u32 at = 0;
+	if (g->lw == lw && g->lh == lh && g->size == size && g->numbers == numbers) { g->used = frame_no; return 1; }
 	for (int since = 1; since >= 0; since--) for (at = 0; at + size <= LAYER_MEM; at += 0x40000) {
 		int free = 1;
 		for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o != g && o->size && (u16)(frame_no - o->used) <= since && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) free = 0; }
@@ -300,13 +311,56 @@ static int ring_shape(Ring *g, int lw, int lh) {
 	return 0;
 found:
 	for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
-	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->time = 0; g->used = frame_no;
+	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->numbers = numbers; g->group = -1; g->time = 0; g->used = frame_no;
 	memset(g->sq, 0, sizeof(Square) << (lw + lh));
 	return 1;
 }
 static inline u32 vram16(u32 a) { return __builtin_bswap16(*(u16 *)(Vdp2Ram + (a & 0x7FFFE))); }
 
 static u16 dots[64] __attribute__((aligned(32)));
+
+/* ---- the colours in the PowerVR: four times 256 */
+static u16 pal_want[1024], pal_have[1024];
+static struct { int key; u32 used; u16 time; } bank[4];
+static int bank_for(const Layer *l, int group) {      /* a quarter with these colours, -1: all are in use */
+	const int clear = !l->i.transparencyenable ? 0 : l->i.colornumber ? 1 : 2, key = 1 | clear << 1 | group << 3 | l->colors << 6; int b = -1;
+	for (int k = 0; k < 4 && b < 0; k++) if (bank[k].key == key) b = k;
+	if (b < 0) {
+		for (int k = 0; k < 4; k++) if (bank[k].used != frame_no && (b < 0 || frame_no - bank[k].used > frame_no - bank[b].used)) b = k;
+		if (b < 0) return -1;
+		bank[b].key = key; bank[b].time = 0;
+	}
+	bank[b].used = frame_no;
+	if (!bank[b].time || big_time[l->colors][group] >= bank[b].time) {
+		u16 *to = pal_want + b * 256; memcpy(to, colors[l->colors] + group * 256, 512);
+		if (clear) for (int k = 0; k < 256; k += clear == 2 ? 16 : 256) to[k] = 0;
+		bank[b].time = video_now + 1;
+	}
+	return b;
+}
+static void send_colors(void) {
+	for (int k = 0; k < 1024; k++) if (pal_want[k] != pal_have[k]) ((volatile u32 *)0xA05F9000)[k] = pal_have[k] = pal_want[k];
+}
+/* a square of numbers into dots */
+static int make_numbers(const Layer *l, u32 base, u32 pitch, int flip, int sub) {
+	const int turn = (flip & 1 ? 7 : 0) | (flip & 2 ? 56 : 0); const u8 *v = Vdp2Ram; u8 *to = (u8 *)dots;
+	static u32 b[16]; const u8 *n = (const u8 *)b; u32 any = 0, all = 1;
+	video_stats.cells++;
+	if (l->i.colornumber) for (int y = 0; y < 16; y += 2, base += pitch) { const u32 *s = (const u32 *)(v + (base & 0x7FFF8)); any |= b[y] = s[0]; any |= b[y + 1] = s[1]; }
+	else for (int y = 0; y < 16; y += 2, base += pitch) {
+		const u32 s = *(const u32 *)(v + (base & 0x7FFFC)), p = s & 0xFFFF, q = s >> 16;       /* two dots in each byte, the upper half is first */
+		any |= b[y] = (p >> 4 & 15) | (p & 15) << 8 | (p & 0xF000) << 4 | (p & 0x0F00) << 16;
+		any |= b[y + 1] = (q >> 4 & 15) | (q & 15) << 8 | (q & 0xF000) << 4 | (q & 0x0F00) << 16;
+	}
+	if (!any) { memset(to, sub, 64); return l->i.transparencyenable ? 0 : 2; }
+	for (int i = 0; i < 64; i++) { const int k = n[order[i] ^ turn]; all &= k != 0; to[i] = k | sub; }
+	return all || !l->i.transparencyenable ? 2 : 1;
+}
+static u32 format_for(const Layer *l) { return l->i.colornumber | l->i.coloroffset << 4 | l->i.isbitmap << 16 | l->i.supplementdata << 17; }
+static int numbers_for(const Layer *l, const Ring *g) {
+	if (l->i.colornumber > 1 || (l->cc && l->i.specialcolormode == 3)) return 0;
+	return !(g->plain && g->plain_for == format_for(l) && frame_no - g->plain_at < 600);
+}
 /* makes a square. base: its first byte, pitch: from line to line, flip: 1 horizontal, 2 vertical */
 static u8 used_colors;
 static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 *pal, int cmode, int *cc) {
@@ -403,22 +457,23 @@ static u16 newest_of(const u16 *stamps, int p, u32 used) {
 	for (int b = p >> 4; used; used >>= 1, b += 2) if (used & 1) { u16 x = stamps[b & 127], y = stamps[(b + 1) & 127]; if (x > n) n = x; if (y > n) n = y; }
 	return n;
 }
-static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
+static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
 	const u16 *stamps = colors_time[l->colors], *big = big_time[l->colors];
-	u16 newest_color = 0; for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
-	u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28,
+	const int numbers = g->numbers;
+	u16 newest_color = 0; if (!numbers) for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
+	u32 f[4] = { i->colornumber | i->transparencyenable << 4 | (numbers ? 3 : l->colors) << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28,
 	             i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20, i->charaddr | l->cc << 24 | i->cellw << 12, l->sfcode };
 	if (x1 - x0 > mx) x1 = x0 + mx; 
 	if (y1 - y0 > my) y1 = y0 + my;
-	if (memcmp(f, g->format, sizeof f)) { memcpy(g->format, f, sizeof f); memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); g->time = 0; }
+	if (memcmp(f, g->format, sizeof f)) { memcpy(g->format, f, sizeof f); memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); g->time = 0; g->group = -1; }
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
 	static u32 planes_of[5];
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
 	int old = !g->time;
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
-	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
+	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return 1;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
 	/* Of what was right at that time only those names have to be read again whose place in the map was written since. When
 	 * neither dots nor colours changed that is all there is to do, eight of them at a time. */
@@ -460,7 +515,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
 			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
-			if (!stale) stale = i->colornumber == 0 ? stamps[p >> 4] >= q->time : i->colornumber == 1 ? big[p >> 8] >= q->time && newest_of(stamps, p, q->used) >= q->time : newest_color >= q->time;
+			if (!stale && !numbers) stale = i->colornumber == 0 ? stamps[p >> 4] >= q->time : i->colornumber == 1 ? big[p >> 8] >= q->time && newest_of(stamps, p, q->used) >= q->time : newest_color >= q->time;
 			if (stale && !old_look && i->transparencyenable && !(q->kind & 3)) { q->time = now + 1; continue; }      /* empty stays empty */
 			if (stale && !old_look && i->colornumber < 2) {       /* a colour near one of its own changed: is it in there? */
 				const u16 *ct = color_time[l->colors] + p; const u32 t = q->time, first = i->transparencyenable, wide = i->isbitmap ? i->cellw >> !i->colornumber : 8 >> !i->colornumber; stale = 0;
@@ -475,7 +530,12 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			}
 			if (!stale) continue;
 			const int asks = l->cc && i->specialcolormode == 3 && i->colornumber < 3;
-			if (key != made) {                     /* the same one again is still there */
+			if (key != made && numbers) {
+				kind = make_numbers(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, i->colornumber ? 0 : p & 0xF0); made = key;
+				if (kind || !i->transparencyenable) { if (g->group < 0) g->group = p >> 8; if (g->group != p >> 8 || (i->colornumber && p & 255)) { g->time = 0; return 0; } }
+				if (i->specialprimode && special) kind |= 4;
+				if (i->specialcolormode == 0 || specialc) kind |= 8;
+			} else if (key != made) {              /* the same one again is still there */
 				int cc = 0; kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL); made = key;
 				if (i->specialprimode && special) kind |= 4;
 				if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
@@ -483,10 +543,27 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			/* an empty one is written too when something else was there, strips run across it */
 			const int put = (kind | q->kind) & 3 || !q->key;
 			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
-			if (put) put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
+			if (!put) continue;
+			if (numbers) put_numbers(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 6), dots);
+			else put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
 	}
 	g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
+	return 1;
+}
+/* all of that: with numbers if it can be, else with colours */
+static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
+	if (update(l, g, x0, y0, x1, y1)) {
+		if (!g->numbers || g->group < 0) return 1;
+		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
+	}
+	g->plain = 1; g->plain_for = format_for(l); g->plain_at = frame_no;
+	return ring_shape(g, g->lw, g->lh, 0) && update(l, g, x0, y0, x1, y1);
+}
+static inline Head head_of(const Layer *l, const Ring *g, int where, int blend) {
+	Head h = head(where, blend, g->mem, g->lw + 3, g->lh + 3, 0);
+	if (g->numbers) h.w[3] |= 6 << 27 | l->bank << 25;
+	return h;
 }
 
 /* ---- the screen of line colours: with it a screen mixes with one colour for each line, so the light of the corners does it */
@@ -531,7 +608,7 @@ static void piece(const Layer *l, const Ring *g, int kind, int mix, float x0, fl
 		return;
 	}
 	int blend = mix && l->cc && (kind & 8), where = blend ? TR : (kind & 3) == 2 ? OP : PT;
-	Head h = head(where, blend && l->add, g->mem, g->lw + 3, g->lh + 3, 0);
+	Head h = head_of(l, g, where, blend && l->add);
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
 	rect(where, &h, x0, y0, x1, y1, z, u * iu, v * iv, (u + du * (x1 - x0)) * iu, (v + dv * (y1 - y0)) * iv, light(l, blend && !l->add ? l->ratio : 255), plus_of(&l->tint));
 }
@@ -578,9 +655,9 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	int plain = incx == 1 && incy == 1 && !i->islinescroll && !i->isverticalscroll;
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
-	if (!ring_shape(g, lw, lh)) return;
+	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	if (plain) {
-		update(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3);
+		if (!fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3)) return;
 		for (int k = 0; k < see.n; k++) {
 			Rect a = see.r[k];
 			if (!(ccw & 10)) { squares(l, g, 1, a, (int)x + a.x0, (int)y + a.y0); continue; }
@@ -622,7 +699,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		}
 		miny += lo; maxy += hi;
 	}
-	update(l, g, (int)floorf(minx) >> 3, (int)floorf(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3);
+	if (!fill(l, g, (int)floorf(minx) >> 3, (int)floorf(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
 	int kind = common_kind(l);
 	/* squares that differ in how they mix or how near they are */
 	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
@@ -659,7 +736,7 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (whole_w > 256) whole_w = 256;
 	if (whole_h > 256) whole_h = 256;
 	int lw = 0, lh = 0; while ((4 << lw) < whole_w) lw++; while ((4 << lh) < whole_h) lh++;
-	if (frame_no < no_overview || lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh)) return 0;
+	if (frame_no < no_overview || lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh, 0)) return 0;
 	const u16 *big = big_time[l->colors]; u16 newest_color = 0; for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
 	const u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28, i->supplementdata, whole_w | whole_h << 12, l->n };
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
@@ -720,7 +797,7 @@ static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, f
 		return;
 	}
 	int blend = l->cc, where = blend ? TR : l->i.transparencyenable ? PT : OP;
-	Head h = head(where, blend && l->add, g->mem, g->lw + 3, g->lh + 3, 0);
+	Head h = head_of(l, g, where, blend && l->add);
 	Vert *v = blend ? room_blended(&h, z) : room(where, &h, 4);
 	if (!v) return;
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
@@ -780,7 +857,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	if (!i->isbitmap && (whole_w > 128 || whole_h > 128)) lh = 6;      /* it has the overview for the rest; two more screens need their memory */
 	if (whole_w <= 64 && (cy1 - cy0 >= 64 || whole_h > 64) && lh == 6) { lw = 6; lh = 7; }
 	if (l->n != 4) lw = lh = 6;
-	if (!ring_shape(g, lw, lh)) return;
+	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	int mw = 1 << lw, mh = 1 << lh;
 	/* does it see more than fits? Then the big texture holds what is near, and the overview does for the rest */
 	int near0 = y0, near1 = y1, split = 0;
@@ -810,7 +887,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
-	if (near0 < near1) update(l, g, cx0, cy0, cx1, cy1);
+	if (near0 < near1 && !fill(l, g, cx0, cy0, cx1, cy1)) return;
 #define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
 	int over = t.p.screenover;
 	float limx = over == 3 ? 512 : whole_w * 8, limy = over == 3 ? 512 : whole_h * 8;
@@ -1424,7 +1501,7 @@ static void to_chip(const void *from, u32 bytes) { sq_fast_cpy(SQ_MASK_DEST((voi
 static void finish(void) {
 	overlay();
 	u64 t = timer_us_gettime64();
-	pvr_wait_ready();
+	pvr_wait_ready(); send_colors();
 	pvr_scene_begin();
 	pvr_list_begin(PVR_LIST_OP_POLY);
 	sq_lock((void *)PVR_TA_INPUT); to_chip(list[OP].start, (u8 *)list[OP].at - (u8 *)list[OP].start); sq_unlock();
@@ -1484,6 +1561,7 @@ void video_flush(void) {
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
 	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
+	memset(bank, 0, sizeof bank);
 	tex_clear();
 	vdp2_touched = 1;
 }
@@ -1493,6 +1571,7 @@ int video_init(void) {
 	pvr_set_bg_color(0, 0, 0);
 	PVR_SET(PVR_CHEAP_SHADOW, 0x100);
 	PVR_SET(PVR_PT_ALPHA_REF, 0x80);                 /* smooth: edges end half way between two points */
+	pvr_set_pal_format(PVR_PAL_ARGB1555); for (int k = 0; k < 1024; k++) pvr_set_pal_entry(k, 0);
 	tables(); heads();
 	u32 all = pvr_mem_available() & ~0xFFF, at = (u32)pvr_mem_malloc(all - 0x1000);
 	if (!at) return -1;
