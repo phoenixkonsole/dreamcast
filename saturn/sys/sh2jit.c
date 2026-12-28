@@ -1356,8 +1356,13 @@ static void consider(SH2_struct *c) {
 		if (op != 0x001B) {
 			if (trial.counts) {                /* only what tells more from less may look at the count: nothing that waits for one value */
 				static Info f; info(op, &f); u32 mine = 1u << trial.reg[0]; if (trial.counts > 1) mine |= 1u << trial.reg[1];
-				const int kind = op & 0xF00F, one = op & 0xF0FF;
-				if (f.rd & mine && op >> 12 != 7 && kind != 0x6003 && kind != 0x3002 && kind != 0x3003 && kind != 0x3006 && kind != 0x3007 && one != 0x4011 && one != 0x4015) { spoiled = 1; break; }
+				const int slot = f.kind == BRANCH || (f.kind == COND && op & 0x0400);      /* what stands behind a jump is done with it */
+				for (int k = 0; k <= slot; k++) {
+					const u16 is = k ? peek(pc + 2) : op; const int kind = is & 0xF00F, one = is & 0xF0FF;
+					if (k) info(is, &f);
+					if (f.rd & mine && is >> 12 != 7 && kind != 0x3002 && kind != 0x3003 && kind != 0x3006 && kind != 0x3007 && one != 0x4011 && one != 0x4015) spoiled = 1;
+				}
+				if (spoiled) break;
 			}
 			dream->instruction = op; opcodes[op](dream);
 			if (dream->regs.PC != trial.pc) continue;
