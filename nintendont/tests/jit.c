@@ -63,7 +63,7 @@ static void body(int n, int depth) {
 }
 #define START 0x2000
 static u8 before[0x10000], one[0x10000]; static Cpu c0, c1; static void (*the_jit)(void);
-void jit_table_set(void);
+void jit_table_set(void); extern u32 jit_scratch;
 static int quiet;
 #define P if (!quiet) printf
 static int compare(int n, int slow);
@@ -85,7 +85,7 @@ static void small(int n) {                          /* takes away what the fault
 	quiet = 1; for (int round = 0; round < 3; round++) for (int k = 0; k < nc - 2 + 0x300; k++) { u32 *p = (u32 *)(before + (k < nc - 2 ? START + k * 4 : 0x1000 + (k - nc + 2) * 4)), v = *p; if (!v || v == (31 << 21 | 8)) continue; *p = 0; if (!both(n)) *p = v; }
 	quiet = 0; puts("small:"); both(n); for (int i = 0; i < nc; i++) code[i] = RAM32(START + i * 4);
 }
-int main(int argc, char **argv) {
+int main(int argc, char **argv) { jit_scratch = 0;
 	int first = argc > 1 ? atoi(argv[1]) : 1, many = argc > 2 ? atoi(argv[2]) : 2000, bad = 0; talk = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
 	for (int n = first; n < first + many && bad < 5; n++) {

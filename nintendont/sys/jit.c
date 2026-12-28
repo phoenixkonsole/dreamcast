@@ -26,8 +26,11 @@ void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
 typedef struct { u32 pc; const void *code; } Place;
-static Place table[2][1 << J_HASH] __attribute__((aligned(32)));
+static Place table[4][1 << J_HASH] __attribute__((aligned(32)));
 Place *jit_table = table[0];
+/* which translations count: 1: upper halves are in memory, 2: the program does not have the FPU */
+static int mode(void) { return (cpu.wide != 0) | (cpu.cop0[C0_STATUS] & ST_CU1 ? 0 : 2); }
+void jit_table_set(void) { jit_table = table[mode()]; }
 #ifndef CODE_SIZE
 #define CODE_SIZE (1536 << 10)
 #endif
@@ -35,7 +38,7 @@ Place *jit_table = table[0];
 #define LINKS 24000
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 wide, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum; } Block;
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum; } Block;
 static Block *blocks; static int nblocks;
 static struct { u32 *site; u16 next; } *links; static int nlinks;
 static u16 heads[4096];
@@ -203,7 +206,7 @@ static void word(u32 v) { o[0] = (u16)v; o[1] = (u16)(v >> 16); o += 2; }
 
 void jit_widen(u32 narrow) {                        /* called from an exit: these upper halves are signs, the others are in memory */
 	for (int i = 1; i < 32; i++) if (narrow & BIT(i)) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31);
-	cpu.wide = 1; jit_table = table[1]; jit_stats.wide++;
+	cpu.wide = 1; jit_table_set(); jit_stats.wide++;
 }
 static void call_c(void *f) { constant((u32)(uintptr_t)f, 2); constant((u32)(uintptr_t)jit_call, 0); E(0x400B); NOP(); }
 static void flush_lits(void) {
@@ -237,37 +240,73 @@ static void jump_back_code(void) {
 }
 static void go_to(void *f) { constant((u32)(uintptr_t)f, 2); E(0x422B); NOP(); }
 static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K_CALL ? 0x0300FF0Eu : 0; }
-/* does nobody read LO and HI any more, from there on? Looked for in the program itself, a little way ahead */
-static int is_code(u32 pc); static u32 code_at(u32 pc);
-static int mac_dead(u32 pc) {
-	u32 todo[12], seen[12]; int n = 1, ns = 0, budget = 80; todo[0] = pc;
+/* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead: registers that get something
+ * new on every way before they are read. LO and HI do not outlive a call, nor do the scratch registers of the FPU a return */
+static int is_code(u32 pc); static u32 code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
+typedef struct { u32 i, f, m; } Sets;
+u32 jit_scratch = 0x000F0FF0;                       /* f4-f11, f16-f19: a function does not return anything in them. Random programs do */
+static Sets dead_from(u32 pc, Sets want) {
+	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 }; todo[0].pc = pc; todo[0].k = none;
 	while (n) {
-		for (pc = todo[--n]; ; pc += 4) {
-			if (!budget-- || !is_code(pc)) return 0;
-			u32 op = code_at(pc), next, to; int c = op >> 26, f = op & 63, jump = c == 2 || c == 3 || c == 1 || (c >= 4 && c < 8) || (c >= 20 && c < 24) || (c == 17 && (op >> 21 & 31) == 8) || (c == 0 && (f == 8 || f == 9));
-			if (c == 0 && f >= 16 && f < 20) return 0;
-			if (c == 0 && f >= 24 && f < 32) break;                 /* there come new ones */
-			if (c == 16 || (c == 0 && (f == 12 || f == 13)) || (c == 1 && (op >> 16 & 31) >= 4 && (op >> 16 & 31) < 16)) return 0;
-			if (!jump) continue;
-			next = is_code(pc + 4) ? code_at(pc + 4) : 0x10; if (next >> 26 == 0 && (next & 63) >= 16 && (next & 63) < 32) return 0;
-			if (c == 0 || c == 3 || (c == 1 && op >> 20 & 1)) break;   /* a function returns or is called: see leave_code */
-			int i = 0; while (i < ns && seen[i] != pc) i++; if (i < ns) break; if (ns == 12 || n == 12) return 0; seen[ns++] = pc;
-			to = c == 2 ? ((pc + 4) & 0xF0000000) | op << 6 >> 4 : pc + 4 + ((s32)(s16)op << 2); todo[n++] = to;
-			if (c == 2 || ((c == 4 || c == 20) && (op >> 21 & 31) == (op >> 16 & 31))) break;
-			pc += 4;
+		Sets k = todo[--n].k; pc = todo[n].pc; int slot = 0; u32 to = 0; int both = 0, link = 0;
+		for (;; pc += 4) {
+			if (!~live.i && !~live.f && !~live.m) return none;
+			if (budget-- <= 0 || !is_code(pc)) goto end;
+			u32 op = code_at(pc); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
+			if (c == 16 || c == 18 || (c == 0 && (f == 12 || f == 13)) || (c == 1 && rt >= 4 && rt < 16)) goto end;
+			live.i |= reads(op) & ~k.i; live.f |= freads(op) & ~k.f;
+			if (c == 0 && (f == 16 || f == 18 || f == 17 || f == 19) && !k.m) live.m = ~0u;
+			if (c == 0 && f >= 24 && f < 32) k.m = ~0u;
+			k.i |= writes(op); k.f |= fwrites(op);
+			if (slot) {                             /* the jump was before this one */
+				if (link == 2) { k.m = ~0u; k.f |= jit_scratch; goto end; }
+				if (link == 1) k.m = ~0u;
+				int i = 0; while (i < ns && seen[i].pc != to) i++;
+				if (i < ns) { live.i |= seen[i].k.i & ~k.i; live.f |= seen[i].k.f & ~k.f; live.m |= seen[i].k.m & ~k.m; }
+				else { if (ns == 12 || n == 12) return none; seen[ns].pc = to; seen[ns++].k = k; todo[n].pc = to; todo[n++].k = k; }
+				if (!both) break; slot = 0; continue;
+			}
+			if (c == 0 && (f == 8 || f == 9)) { if (f == 9 || (op >> 21 & 31) != 31) goto end; slot = 1; link = 2; continue; }
+			if (c == 2 || c == 3) { slot = 1; both = 0; link = c == 3; to = ((pc + 4) & 0xF0000000) | op << 6 >> 4; continue; }
+			int likely = (c >= 20 && c < 24) || (c == 1 && rt & 2) || (c == 17 && (op >> 21 & 31) == 8 && rt & 2);
+			if (c == 1 || (c >= 4 && c < 8) || likely || (c == 17 && (op >> 21 & 31) == 8)) {
+				if ((c == 1 && rt >= 16) || (s16)op == -1) goto end;       /* a call; a program that waits for ever */
+				slot = 1; link = 0; to = pc + 4 + ((s32)(s16)op << 2); both = !((c == 4 || c == 20) && (op >> 21 & 31) == (op >> 16 & 31));
+				if (likely && both) {               /* the slot belongs to one of the ways only */
+					int i = 0; while (i < ns && seen[i].pc != pc + 8) i++;
+					if (i < ns) { live.i |= seen[i].k.i & ~k.i; live.f |= seen[i].k.f & ~k.f; live.m |= seen[i].k.m & ~k.m; }
+					else { if (ns == 12 || n == 12) return none; seen[ns].pc = pc + 8; seen[ns++].k = k; todo[n].pc = pc + 8; todo[n++].k = k; }
+					both = 0;
+				}
+			}
 		}
+		continue;
+		end: live.i |= ~k.i; live.f |= ~k.f; live.m |= ~k.m;
 	}
-	return 1;
+	Sets d = { ~live.i, ~live.f, ~live.m }; return d;
+}
+static int mac_dead(u32 pc) {
+#ifdef CHECK
+	return 0;
+#endif
+	Sets w = { 0, 0, ~0u }; return dead_from(pc, w).m != 0;
 }
 static void leave_code(u32 pc, int how, int kind) {
-	if (q.mac == 2 && how == X_JUMP && kind == K_PLAIN && mac_dead(pc)) q.mac = 1;
+	u32 gone = 0;
+#ifndef CHECK
+	if (how == X_JUMP || how == X_TIME) {
+		Sets w = { (q.dirty | (wide_mode ? written : q.wide)) & ~1u, q.fdirty, q.mac == 2 ? ~0u : 0 };
+		if (w.i | w.f | w.m) { w = dead_from(pc, w); gone = w.i; q.dirty &= ~w.i; q.fdirty &= ~w.f; if (w.m) q.mac = 1; }
+	}
+	if (how == X_REG && kind == K_RETURN) q.fdirty &= ~jit_scratch;
+#endif
 	if (kind != K_PLAIN && q.mac == 2) q.mac = 1;   /* LO and HI do not outlive a call */
 	flush();
 	if (wide_mode) {                                /* the upper halves of what was calculated with 32 bits */
-		u32 m = written & ~q.wide & ~1u;
+		u32 m = written & ~q.wide & ~1u & ~gone;
 		for (int i = 1; i < 32; i++) if (m & BIT(i)) { ctx_load(i * 4, 2); SHLL(2); SUBC(2, 2); ctx_store(2, C_HI + i * 4); }
 	} else {
-		u32 m = q.wide & ~1u & ~dead_at(kind);
+		u32 m = q.wide & ~1u & ~dead_at(kind) & ~gone;
 		if (m) {
 			check_wide(m); TST(2, 2); u16 *b = o; E(0x8900);
 			constant(~m, 4); call_c(jit_widen);
@@ -330,7 +369,7 @@ u32 jit_eret(void) { return cpu_eret(); }
 u32 jit_mfc0(int r) { return cpu_mfc0(r); }
 static int go_on_at(u32 pc) { cpu.pc = pc + 4; cpu.npc = pc + 8; return 1; }
 int jit_mtc0(int r, u32 v, u32 pc) {
-	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes; cpu_mtc0(r, v);
+	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes; cpu_mtc0(r, v); jit_table_set();
 	return n != jit_stats.flushes || cpu.left <= 0 || (s ^ cpu.cop0[C0_STATUS]) & 0x24000000 ? go_on_at(pc) : 0;
 }
 static u32 deaths;
@@ -868,7 +907,7 @@ static void unlink_to(Block *b) {
 }
 static void flush_all(void) {
 	o = code_base; nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); memset(line_has, 0, 8 << 20 >> 8);
-	for (int w = 0; w < 2; w++) for (int i = 0; i < 1 << J_HASH; i++) { table[w][i].pc = 1; table[w][i].code = 0; }
+	for (int w = 0; w < 4; w++) for (int i = 0; i < 1 << J_HASH; i++) { table[w][i].pc = 1; table[w][i].code = 0; }
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
 /* games clear the whole instruction cache when they load something: only what is different then has to go */
@@ -877,8 +916,8 @@ static u32 sum_of(const Block *b) {
 }
 static void forget_block(int i) {
 	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
-	Place *t = &table[b->wide][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
-	u16 *h = &heads[HEAD(b->pc, b->wide)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
+	Place *t = &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
+	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 }
 static void forget(u32 from, u32 to) {
 	if (from == ~0u) { if (!use_tlb) { use_tlb = 1; flush_all(); } return; }
@@ -979,7 +1018,8 @@ static int slot_harmless(int i) {                   /* can the slot come before 
 }
 
 static int is_fpu(u32 op) { int c = op >> 26; return c == 17 || c == 49 || c == 53 || c == 57 || c == 61; }
-static void may_fpu(u32 pc) {                       /* has the program the FPU? Before the first instruction that needs it; if not, the interpreter raises the exception */
+static void may_fpu(u32 pc) { if (cpu.cop0[C0_STATUS] & ST_CU1) return;      /* another one is made for when it has not */
+	                      /* has the program the FPU? Before the first instruction that needs it; if not, the interpreter raises the exception */
 	constant((u32)(uintptr_t)&cpu.cop0[C0_STATUS], 0); E(0x6002); E(0x4008); CMPPZ(0); t_reg = -1; out(1, pc, X_INTERP, -1);
 }
 static u16 *build(u32 pc, Block *b) {
@@ -1091,15 +1131,15 @@ static u16 *build(u32 pc, Block *b) {
 }
 
 static Block *get(u32 pc) {
-	int w = cpu.wide != 0; int h = HEAD(pc, w);
-	for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].wide == w) return &blocks[i];
+	int w = mode(); int h = HEAD(pc, w);
+	for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w) return &blocks[i];
 	if (!is_code(pc)) return NULL;
 	if (nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end) flush_all();
-	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w;
+	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
 	if (setjmp(too_long)) { o = from; most = most * 2 / 3; tries++; }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
-	b->pc = pc; b->code = c; b->wide = w; b->sum = sum_of(b);
+	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
 	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
 	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
 	return b;
@@ -1112,14 +1152,14 @@ void jit_step(void) {
 #endif
 	u32 was = cpu.wide;
 	if (!was) for (int i = 1; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31);
-	cpu_interpret(1); jit_stats.interp++;
-	if (!was) for (int i = 1; i < 32; i++) if (cpu.hi[i] != (u32)((s32)cpu.lo[i] >> 31)) { cpu.wide = 1; jit_table = table[1]; jit_stats.wide++; break; }
+	cpu_interpret(1); jit_stats.interp++; jit_table_set();
+	if (!was) for (int i = 1; i < 32; i++) if (cpu.hi[i] != (u32)((s32)cpu.lo[i] >> 31)) { cpu.wide = 1; jit_table_set(); jit_stats.wide++; break; }
 }
 static u32 rounds;
 static void narrow(void) {                          /* are 64 bits still needed? */
 	if (!cpu.wide || ++rounds & 7) return;
 	for (int i = 1; i < 32; i++) if (cpu.hi[i] != (u32)((s32)cpu.lo[i] >> 31)) return;
-	cpu.wide = 0; jit_table = table[0];
+	cpu.wide = 0; jit_table_set();
 }
 #ifdef CHECK
 static int one_only; static const void *find(void);
@@ -1142,7 +1182,7 @@ void jit_learn(u32 *site, u32 to) {
 	if (++site[3] >= 4) site[2] = (u32)(uintptr_t)jit_jump;
 #ifndef CHECK
 	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to || nlinks + 40 > LINKS) return;
-	int w = cpu.wide != 0, i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].wide == w)) i = blocks[i].next;
+	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w)) i = blocks[i].next;
 	if (!i || blocks[i].code != t->code) return;
 	links[nlinks].site = (u32 *)((u8 *)site + 1); links[nlinks].next = blocks[i].link; blocks[i].link = nlinks++; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
 #endif
@@ -1151,10 +1191,10 @@ const void *jit_link(u32 *site) {
 #ifdef CHECK
 	return NULL;
 #endif
-	u32 pc = site[1]; int full = nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end; int was = cpu.wide != 0;
-	if (was) narrow();
+	u32 pc = site[1]; int full = nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end; int was = mode();
+	if (was & 1) narrow();
 	Block *b = get(pc); if (!b || cpu.left <= 0) return NULL;
-	if (full || was != b->wide) return b->code;     /* the site is gone; in wide mode the way back is looked for here */
+	if (full || was != b->mode) return b->code;     /* the site is gone; in wide mode the way back is looked for here */
 	links[nlinks].site = site; links[nlinks].next = b->link; b->link = nlinks++; site[0] = (u32)(uintptr_t)b->code;
 	return b->code;
 }
@@ -1180,7 +1220,7 @@ static void go(void) {
 			for (u32 i = 0; i < rdram_size; i += 4) if (*(u32 *)(after + i) != RAM32(i)) { say("memory %x is %08x and not %08x (before %08x)", i, *(u32 *)(after + i), RAM32(i), *(u32 *)(copy + i)); e = 1; break; }
 		}
 		if (e) { say("block %08x, wide %d, interpreted %d, flushed %d", pc, c0.wide, jit_stats.interp - st, jit_stats.flushes - fl); for (int i = 0; i < 40; i++) say(".word 0x%08x", code_at(pc + i * 4)); if (++bad == 3) fatal("enough"); }
-		u32 w = c1.wide; u32 hi[32]; memcpy(hi, cpu.hi, sizeof hi); cpu.wide = w; jit_table = table[w != 0];
+		u32 w = c1.wide; u32 hi[32]; memcpy(hi, cpu.hi, sizeof hi); cpu.wide = w; jit_table_set();
 	}
 }
 #else
@@ -1243,8 +1283,8 @@ void jit_fault(Frame *f) {
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 		}
 		b->dead = 1; unlink_to(b);
-		Place *t = &table[b->wide][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
-		u16 *h = &heads[HEAD(b->pc, b->wide)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
+		Place *t = &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
+		u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
 		break;
 	}
 }
@@ -1254,11 +1294,10 @@ int jit_start(void) {
 	if (!code_base) { extern void *jit_code_space(u32 n); code_base = jit_code_space(CODE_SIZE); }
 	if (!blocks || !links || !reach || !line_has || !code_base || !jit_map()) return 0;
 	code_end = code_base + CODE_SIZE / 2;
-	flush_all(); cpu_forget = forget; cpu_go = go; jit_table = table[0];
+	flush_all(); cpu_forget = forget; cpu_go = go; jit_table_set();
 	return 1;
 }
 #ifndef __DREAMCAST__
 u16 *jit_dump(int *n) { *n = (int)(o - code_base); return code_base; }
 void jit_slow_set(int v) { memset(slow_at, v, sizeof slow_at); }
-void jit_table_set(void) { jit_table = table[cpu.wide != 0]; }
 #endif
