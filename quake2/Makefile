@@ -3,6 +3,7 @@
 #   source $KOS_BASE/environ.sh && make -C quake2   build/quake2/dc/quake2.elf and kingpin.elf
 #   make -C quake2 pc                               build/quake2/pc/: the program for Linux, window and server (SDL 2)
 #   make -C quake2 win SDL=folder                   build/quake2/win/: the same for Windows (mingw-w64, 64 bits: include, libSDL2.a, SDL2.dll)
+#   make -C quake2 creator creator-pc SDL=folder     what the Disc Creator needs
 #   make -C quake2 host                             build/quake2/host/ (32-bit Linux, needs gcc-multilib)
 Q   := ../engine/quake2
 OUT := ../build/quake2
@@ -17,7 +18,7 @@ SYS    := q_files q_sys q_pad q_save r_main r_texture s_main s_music q_split q_v
 DEFS  := -D_GNU_SOURCE -DC_ONLY -DNDEBUG $(EXTRA)
 FLAGS  = $(DEFS) -include sys/q_port.h -MMD -MP -w -fpermissive -std=gnu99 -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
 
-.PHONY: all dc host pc win creator
+.PHONY: all dc host pc win creator creator-pc
 all: dc
 
 # $(1) platform, $(2) quake2 or kingpin
@@ -95,6 +96,10 @@ creator: dc
 	$(KOS_BASE)/utils/makeip/makeip -f -g "QUAKE II" -c "PASCAL PAPARA" $(CREATOR)/quake2/IP.BIN
 	[ ! -d $(CREATOR)/kingpin ] || $(KOS_BASE)/utils/makeip/makeip -f -g "KINGPIN DEMO" -c "PASCAL PAPARA" $(CREATOR)/kingpin/IP.BIN
 	chmod 644 $(PROGRAMS:%=$(CREATOR)/%/*)
+
+# the programs for PCs, too: needs those for Linux and Windows and the folder SDL with SDL2.dll
+creator-pc: pc win
+	for p in $(PROGRAMS); do python3 pc/pack.py $$p $(OUT) $(SDL) $(CREATOR)/$$p/pc.zip; done
 
 # WATCH=500: every 500 ms the log says where the game is (rtcw/tools/where.py)
 ifdef WATCH

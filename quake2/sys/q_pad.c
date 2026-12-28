@@ -55,8 +55,10 @@ void Q_Pad( int buttons, int ms )
 {
 	static int held[BUTTONS], layer, layerTime;     /* layer: 1 L is down, 2 and was used or is no longer short */
 	int i, menu;
+#ifndef Q_WINDOW
 	if ( cls.key_dest == key_console && cls.state == ca_active )
 		cls.key_dest = key_game;        /* nobody types here */
+#endif
 	menu = cls.key_dest == key_menu || cls.key_dest == key_console || cls.state != ca_active || cl.cinematictime > 0;
 	buttons |= q_padTest;
 	if ( cls.disable_screen || ( cls.state != ca_active && cls.state != ca_disconnected ) )

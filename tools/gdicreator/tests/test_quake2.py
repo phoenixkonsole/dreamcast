@@ -40,7 +40,7 @@ def test_which_game(tmp_path, game):
 def test_disc(tmp_path, game):
     source, seen = pak(tmp_path / "a", selftest.quake_files()), []
     made = game.build(source, str(tmp_path / "out"), ["gdi"], None, lambda p, t: seen.append(p), pytest.fail)
-    assert [os.path.relpath(m, tmp_path) for m in made] == [os.path.join("out", game.TARGET + "_GDI", "disc.gdi")]
+    assert [os.path.relpath(m, tmp_path) for m in made] == [os.path.join("out", game.TARGET + "_GDI", "disc.gdi"), os.path.join("out", game.TARGET + "_PC")]
     assert seen == sorted(seen) and seen[-1] == 1
     track = (tmp_path / "out" / (game.TARGET + "_GDI") / "track03.iso").read_bytes()
     files = {name: content for name, (_, content) in read_iso(track, image.GD_START).items()}
@@ -52,7 +52,22 @@ def test_disc(tmp_path, game):
     assert magic == b"Q2D1" and len(entries[fnv("palette.bin")]) == 768
     assert entries[fnv("sound/test.wav")][:4] == b"RTSD" and fnv("pics/test.rtx") in entries
     assert entries[fnv("default.cfg")] == b"// nothing\n"
-    assert os.listdir(tmp_path / "out") == [game.TARGET + "_GDI"]
+    assert sorted(os.listdir(tmp_path / "out")) == [game.TARGET + "_GDI", game.TARGET + "_PC"]
+    folder = tmp_path / "out" / (game.TARGET + "_PC")
+    assert sorted(os.listdir(folder)) == sorted(["README.txt", "SDL2.dll", "SDL2.txt", "data.q2d", "online.txt", game.KEY + ".exe", game.KEY + ".x86_64"])
+    assert (folder / "data.q2d").read_bytes() == data
+    assert (folder / "online.txt").read_bytes() == files["online.txt"]
+    assert (folder / (game.KEY + ".exe")).read_bytes()[:2] == b"MZ" and os.access(folder / (game.KEY + ".x86_64"), os.X_OK)
+
+
+def test_own_meeting_point(tmp_path):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "online.txt").write_bytes(b"meet games.example.org\n")
+    quake2.build(pak(tmp_path / "a", selftest.quake_files()), str(tmp_path / "out"), ["gdi"])
+    track = (tmp_path / "out" / "Quake2_GDI" / "track03.iso").read_bytes()
+    for content in ({n: c for n, (_, c) in read_iso(track, image.GD_START).items()}["online.txt"],
+                    (tmp_path / "out" / "Quake2_PC" / "online.txt").read_bytes()):
+        assert content == b"meet games.example.org\n"
 
 
 @BOTH

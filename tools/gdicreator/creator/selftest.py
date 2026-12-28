@@ -68,7 +68,7 @@ def quake_files():
 def _quake(folder, game):
     quake_pak(folder, quake_files())
     problems = []
-    assert len(game.build(folder, folder + "-disc", line=problems.append)) == 2 and not problems, problems
+    assert len(game.build(folder, folder + "-disc", line=problems.append)) == 3 and not problems, problems
 
 
 def _jedi(folder):

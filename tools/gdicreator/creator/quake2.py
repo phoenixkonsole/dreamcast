@@ -38,6 +38,7 @@ LICENCE, FROM = "license.txt", ""       # and its licence, from this line on
 ONE, FULL = "maps/demo1.bsp", "maps/base1.bsp"      # a level of the demo, and one that only the whole game has
 WRONG = "This is the full version of Quake II. Only the free demo works."
 TARGET, VOLUME = "Quake2", "QUAKE2_DC"
+ONLINE = "online.txt"                   # where games in the internet are found, see quake2/online/README.md
 SKIP = (".dll", ".exe", ".bmp", ".ico")
 
 
@@ -124,6 +125,25 @@ def read(game, name: str) -> bytes:
         return f.read()
 
 
+def online(target: str) -> str:
+    """online.txt of the player in the folder of the images, else the one that comes with the creator"""
+    own = os.path.join(target, ONLINE)
+    return own if os.path.isfile(own) else os.path.join(RESOURCES, KEY, ONLINE)
+
+
+def program_for_pcs(game, target: str, data: str, net: str) -> str:
+    """a folder with the same game for Windows and Linux: they play together with the console"""
+    folder = os.path.join(target, game.TARGET + "_PC")
+    os.makedirs(folder, exist_ok=True)
+    with zipfile.ZipFile(os.path.join(RESOURCES, game.KEY, "pc.zip")) as z:
+        for i in z.infolist():
+            path = z.extract(i, folder)
+            os.chmod(path, i.external_attr >> 16 & 0o777 or 0o644)
+    shutil.copyfile(net, os.path.join(folder, ONLINE))
+    shutil.move(data, os.path.join(folder, "data.q2d"))
+    return folder
+
+
 def build_disc(game, source, target, formats, progress, line, cancelled, accept) -> list[str]:
     from q2data.convert import convert_folder
     start = 0.0
@@ -148,7 +168,8 @@ def build_disc(game, source, target, formats, progress, line, cancelled, accept)
                            lambda text: line(tr("Warning: {}", text)))
         except (KeyError, ValueError, struct.error) as e:
             raise DataError(tr("The game data in {} is damaged.", source)) from e
-        files = {"data.q2d": data}
+        net = online(target)
+        files = {"data.q2d": data, ONLINE: net}
         base = os.path.join(target, game.TARGET)
         formats = [f for f in FORMATS if f in formats]
         made = []
@@ -161,6 +182,7 @@ def build_disc(game, source, target, formats, progress, line, cancelled, accept)
                 made.append(image.write_cdi(base + ".cdi", files, boot, ip_bin, report, game.VOLUME))
             else:
                 made += image.write_cd_tracks(base, files, boot, ip_bin, report, game.VOLUME)
+        made.append(program_for_pcs(game, target, data, net))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     progress(1, tr("Done"))

@@ -154,7 +154,10 @@ The creator downloads the demo (39 MB) from [Yamagi](https://deponie.yamagi.org/
 [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), checks its SHA-256, shows the licence in it
 and goes on after you have accepted it. Nothing in the installer is run. Converting takes about a minute.
 
-Up to four players share the screen, or play through a network. The demo has no music, so the converter makes three new
+Up to four players share the screen, or play through a network. Next to the disc the creator puts the folder
+`Quake2_PC`: the same game for Windows and Linux, which plays together with the console, as do other programs for Quake II in the
+levels of the demo. Finding games on the internet needs a [meeting point](../../quake2/online/README.md#english); there is no public
+one yet. The demo has no music, so the converter makes three new
 pieces of its own. Tested in Flycast only, not on a real console, and the full version does not work. The images contain
 data by id Software and are only for yourself. Controls and state:
 [quake2/README.md](../../quake2/README.md) (German).
@@ -171,7 +174,8 @@ program is on it. People may act differently from the original. The creator down
 [Internet Archive](https://archive.org/details/KingpinLifeOfCrime), checks its SHA-256 and shows the licence in it.
 Converting takes about two minutes.
 
-Up to four players share the screen, or play through a network. The music is new, not that of the original.
+Up to four players share the screen, or play through a network, together with PCs: the creator also makes the
+folder `Kingpin_PC` with the program for Windows and Linux. The original Kingpin cannot join. The music is new, not that of the original.
 Tested in Flycast only, not on a real console. The full version does not work. The images contain data by Xatrix and
 Interplay and are only for yourself. Controls and state: [quake2/README.md](../../quake2/README.md) (German).
 
@@ -179,7 +183,7 @@ Interplay and are only for yourself. Controls and state: [quake2/README.md](../.
 python tools/gdicreator/gdicreator.py --kingpin OUTPUT --gdi
 ```
 
-After changes to one of the two: `make -C quake2 creator`.
+After changes to one of the two: `make -C quake2 creator creator-pc SDL=FOLDER`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -600,7 +604,10 @@ Der Creator lädt die Demo (39 MB) von [Yamagi](https://deponie.yamagi.org/quake
 Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert
 etwa eine Minute.
 
-Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Demo hat keine Musik, deshalb berechnet der
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Neben die Disc legt der Creator
+den Ordner `Quake2_PC`: dasselbe Spiel für Windows und Linux, das mit der Konsole zusammen spielt, ebenso wie andere Programme für
+Quake II in den Leveln der Demo. Um Spiele im Internet zu finden, braucht es einen
+[Treffpunkt](../../quake2/online/README.md); einen öffentlichen gibt es noch nicht. Die Demo hat keine Musik, deshalb berechnet der
 Umwandler drei neue Stücke. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von id Software und sind nur für dich selbst. Steuerung und Stand:
 [quake2/README.md](../../quake2/README.md).
 
@@ -616,7 +623,8 @@ nichts darauf. Die Leute können sich anders verhalten als im Original. Der Crea
 [Internet Archive](https://archive.org/details/KingpinLifeOfCrime), prüft ihre SHA-256 und zeigt die enthaltene Lizenz.
 Das Umwandeln dauert etwa zwei Minuten.
 
-Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Musik ist neu, nicht die des Originals.
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz, auch mit PCs: Der Creator legt dafür den
+Ordner `Kingpin_PC` mit dem Programm für Windows und Linux an. Das originale Kingpin kann nicht mitspielen. Die Musik ist neu, nicht die des Originals.
 Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von
 Xatrix und Interplay und sind nur für dich selbst. Steuerung und Stand: [quake2/README.md](../../quake2/README.md).
 
@@ -624,7 +632,7 @@ Xatrix und Interplay und sind nur für dich selbst. Steuerung und Stand: [quake2
 python tools/gdicreator/gdicreator.py --kingpin ZIEL --gdi
 ```
 
-Nach Änderungen an einem der beiden: `make -C quake2 creator`.
+Nach Änderungen an einem der beiden: `make -C quake2 creator creator-pc SDL=ORDNER`.
 
 ### Wolfenstein: Enemy Territory
 
