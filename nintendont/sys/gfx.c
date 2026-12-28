@@ -209,7 +209,9 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 	if (data + 56 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (!d[0] && (d[1] >> 24) == 0x0F && d[10] == 0x0FFAF006 && d[11] == 0x7FFF0000 && d[12] == 1 && d[13] == 0x0002FFFF) { g.first = d[1] == 0x0F5F1080; return K_F3D; } }
 	return k;
 }
-void gfx_task(u32 list, u32 ucode, int kind) {
+static void gfx_list(u32 list, u32 ucode, int kind);
+void gfx_task(u32 list, u32 ucode, int kind) { gfx_list(list, ucode, kind); rdp_settle(); }
+static void gfx_list(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], pc = list & 0x7FFFFF; int sp_ = 0, budget = 400000; g.kind = kind;
 	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0;
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */

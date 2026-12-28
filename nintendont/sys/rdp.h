@@ -21,7 +21,8 @@ enum { CYC_1, CYC_2, CYC_COPY, CYC_FILL };
 #define CYCLE (rdp.hi >> 20 & 3)
 #define ZCMP (rdp.lo & 16)
 #define ZUPD (rdp.lo & 32)
-void rdp_command(const u32 *w);             /* one command of known length, except triangles and rectangles with texture */
+void rdp_command(const u32 *w);
+void rdp_settle(void);                              /* what was loaded has to be in the TMEM now: the program goes on */             /* one command of known length, except triangles and rectangles with texture */
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded);
 void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters */
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);

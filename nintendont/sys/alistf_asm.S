@@ -156,8 +156,7 @@ S(af_rate):
 	mov.l @(16+A,r15),r9
 	mov.w 7f,r10
 	mov #-6,r3
-	.align 2
-1:	mov r6,r1
+	mov r6,r1
 	mov r6,r2
 	shlr16 r1
 	shld r3,r2
@@ -165,20 +164,35 @@ S(af_rate):
 	and r10,r2
 	add r4,r1
 	add r9,r2
-	fmov.s @r1+,fr0
-	fmov.s @r2+,fr4
-	fmov.s @r1+,fr1
-	fmov.s @r2+,fr5
-	fmov.s @r1+,fr2
-	fmov.s @r2+,fr6
-	fmov.s @r1,fr3
-	fmov.s @r2,fr7
+	add #-4,r5
 	add r7,r6
-	ALONG
-	dt r8
+	fmov.s @r5,fr7			/* the loop writes the one before first */
+	.align 2
+1:	fmov.s @r1+,fr0			/* in pairs, and the addresses of the next one */
+	mov r6,r0
+	fmov.s @r1+,fr1
+	shlr16 r0
+	fmov.s @r1+,fr2
+	shll2 r0
+	fmov.s @r1,fr3
+	mov r6,r1
 	fmov.s fr7,@r5
-	bf/s 1b
 	add #4,r5
+	fmov.s @r2+,fr4
+	shld r3,r1
+	fmov.s @r2+,fr5
+	and r10,r1
+	fmov.s @r2+,fr6
+	add r4,r0
+	fmov.s @r2,fr7
+	mov r1,r2
+	add r9,r2
+	dt r8
+	ALONG
+	add r7,r6
+	bf/s 1b
+	mov r0,r1
+	fmov.s fr7,@r5
 	mov.l @r15+,r10
 	mov.l @r15+,r9
 	mov.l @r15+,r8

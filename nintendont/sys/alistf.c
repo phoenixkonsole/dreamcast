@@ -99,13 +99,14 @@ static __attribute__((noinline)) void adpcm(int flags, u32 at) {
 	}
 	keep_put(o - 16, at);
 }
+static int few;                                     /* only the last 8 samples are needed: nobody hears this voice */
 static __attribute__((noinline)) void resample(int flags, u32 pitch, u32 at, float *o) {      /* o: to there and not to the DMEM */
 	u32 k = at & 0xFFFFF8; float st[8] = { 0 }; u32 pos = 0, len; int n = (a.count + 15) >> 4 << 3; if (n < 0) n = 0; if (!fits(k, 32)) return;
 	if (!(flags & 1)) { af_float(&RAM32(k), st, 8); pos = RAM32(k + 8) >> 16; } else pos = RAM32(k + 8) >> 16;
 	if (flags & 1) pos = 0;
 	pitch <<= 1; int back = flags & 2 ? 2 : flags & 4 ? 8 : 4; len = (pos + pitch * n) >> 16; float *i = fr(a.in - back * 2, len + 8);
 	if (flags & 2) { i[0] = st[0]; i[1] = st[2]; } else if (flags & 4) { for (int j = 0; j < 8; j++) i[j] = st[j >> 1]; } else memcpy(i, st, 16);
-	if (!o) o = fw(a.out, n); af_rate(i, o, pos, pitch, n, curve); pos += pitch * n;
+	if (!o) o = fw(a.out, n); int left = few ? n - 8 : 0; af_rate(i, o + left, pos + pitch * left, pitch, n - left, curve); pos += pitch * n;
 	float e[8]; memcpy(e, i + (pos >> 16), 16); e[4] = e[5] = e[6] = e[7] = 0; af_int(e, &RAM32(k), 4 + 4); RAM32(k + 8) = pos << 16;
 #ifndef DREAMCAST
 	{ extern u32 alist_loose[64], alist_n; alist_loose[alist_n++ & 63] = k; }
@@ -115,7 +116,8 @@ static float x_[4 + 8 + 0x800 + 8] __attribute__((aligned(32))), *const x = x_ +
 static void filter_x(float *d, int n) { x[8 + n] = x[9 + n] = x[10 + n] = x[11 + n] = 0; af_four(fir[0], x + 1, d, n >> 2); af_four_more(fir[1], x + 5, d, n >> 2); af_four_more(fir[2], x + 9, d, n >> 2); }
 static __attribute__((noinline)) void filter(int flags, u32 w0, u32 at) {
 	at &= 0xFFFFF8; if (!fits(at, 16)) return;
-	if (flags > 1) { a.taps = w0 & 0xFFFF; for (int i = 0; i < 8; i++) a.coef[7 - i] = (s16)RAM16(at + i * 2) * (1 / 32768.f);
+	if (flags > 1) { a.taps = w0 & 0xFFFF; static u32 now[4]; const u32 *c = &RAM32(at); if (!((now[0] ^ c[0]) | (now[1] ^ c[1]) | (now[2] ^ c[2]) | (now[3] ^ c[3]))) return; for (int i = 0; i < 4; i++) now[i] = c[i];
+		for (int i = 0; i < 8; i++) a.coef[7 - i] = (s16)RAM16(at + i * 2) * (1 / 32768.f);
 		for (int q = 0; q < 3; q++) for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { int k = q * 4 + i - j; fir[q][i * 4 + j] = k >= 0 && k < 8 ? a.coef[k] : 0; } return; }
 	int n = (a.taps + 15) >> 4 << 3; if (n < 8) n = 8; if (n > 0x7F8) n = 0x7F8;
 	float *d = fr(w0, n); if (flags) memset(x, 0, 32); else af_float(&RAM32(at), x, 8);
@@ -133,40 +135,49 @@ static __attribute__((noinline)) void envelope(u32 w0, u32 w1, int ready) {     
 	for (int k = 0; k < 6; k++) a.vol[k] += s[k >> 1] * 2 * (n >> 4);
 	if (wait.n == 4) flush();
 }
+static void louder(const u32 *w, float *s, int n) { if (!w) return; float g = (int)(w[0] >> 4 & 0xF000) * (1 / 65536.f) + (w[0] >> 20 & 15); if (g != 1) while (n--) *s++ *= g; }
 /* What most voices are: resampled, perhaps made louder and filtered, and mixed. Done without taking the samples to the
  * DMEM in between, if nobody else reads them there. Returns the last command that was done */
 static const u32 *voice(const u32 *w, const u32 *end) {
 	const u32 *p = w + 2, *gain = NULL, *load = NULL, *run = NULL, *vol = NULL, *step = NULL; u32 b = a.out & 0xFFE; int n = (a.count + 15) >> 4 << 3; if (n < 16 || n > 248 || b & 15) return NULL;
 #define CODE(p) ((p)[0] >> 24 & 31)
-	if (p < end && CODE(p) == 14 && (p[1] >> 16 & 0xFFE) == b && (((int)(p[0] & 0xFFFF) + 31) >> 5 << 4) == ((n + 15) & ~15)) { gain = p; p += 2; }
+	if (p < end && CODE(p) == 14 && (p[1] >> 16 & 0xFFE) == b && (((int)(p[0] & 0xFFFF) + 31) >> 5 << 4) >= ((n + 15) & ~15)) { gain = p; p += 2; }
 	if (p + 2 < end && CODE(p) == 7 && (p[0] >> 16 & 255) > 1 && CODE(p + 2) == 7 && (p[2] >> 16 & 255) < 2 && (p[2] & 0xFFE) == b) { load = p; run = p + 2; p += 4; if ((((load[0] & 0xFFFF) + 15) >> 4 << 3) != n || !fits(load[1] & 0xFFFFF8, 16) || !fits(run[1] & 0xFFFFF8, 16)) return NULL; }
 	if (gain && !run) return NULL;
+	if (run && p < end && CODE(p) == 10 && !(n & 7)) {      /* it goes on another way: at least this much at once */
+		resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, x + 8); louder(gain, x + 8, n);
+		filter(2, load[0], load[1]); u32 at = run[1] & 0xFFFFF8; if (run[0] >> 16 & 255) memset(x, 0, 32); else af_float(&RAM32(at), x, 8);
+		af_int(x + n, &RAM32(at), 8); filter_x(fw(b, n), n); return p - 2;
+	}
 	if (p < end && CODE(p) == 18) { step = p; p += 2; } if (p < end && CODE(p) == 22) { vol = p; p += 2; }
 	if (p >= end || CODE(p) != 19 || (p[0] >> 12 & 0xFF0) != b || (((p[0] >> 8 & 255) + 15) >> 4 << 4) != ((n + 15) & ~15)) return NULL;
-	const u32 *last = p; u32 out = 0; int room = 40;
+	const u32 *last = p; u32 out = 0, e = b + n * 2 + 32; int room = 40;
 	for (p += 2; ; p += 2) {                        /* the next voice writes over them: does somebody read them before? */
 		if (p >= end) break; if (!room--) return NULL; u32 x = p[0], y = p[1], from; int k;
-#define READS(at, bytes) (from = (at) & 0xFFE, k = (bytes), from < b + n * 2 + 32 && from + k > b)
+#define READS(at, bytes) (from = (at) & 0xFFE, k = (bytes), from < e && from + k > b)
 		switch (CODE(p)) {
 		case 1: case 2: case 11: case 15: case 18: case 20: case 22: continue;
 		case 8: out = y >> 16 & 0xFFE; if (READS(x - 32, 0x160)) return NULL; continue;
 		case 5: if (out != b) return NULL; break;
 		case 21: if (READS(x, (x >> 12 & 0xFF0) + 16)) return NULL; continue;
 		case 12: if (READS(y >> 16, (x >> 12 & 0xFF0) + 32) || READS(y, (x >> 12 & 0xFF0) + 32)) return NULL; continue;
-		case 10: if (READS(x, (y & 0xFFFF) + 16)) return NULL; continue;
+		case 7: if ((x >> 16 & 255) < 2 && READS(x, 0x180)) return NULL; continue;
+		case 10: if (READS(x, (y & 0xFFFF) + 16)) return NULL; from = y >> 16 & 0xFFE; if (from > b && from < e && from + (y & 0xFFF0) >= e) e = from; continue;
 		default: return NULL;
 		}
 		break;
 	}
-	float *s = wait.v[wait.n].s, *to = run ? x + 8 : s; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to);
-	for (int i = n; i & 15; i++) s[i] = 0;
-	if (run) {
-		if (gain) { float g = (int)(gain[0] >> 4 & 0xF000) * (1 / 65536.f) + (gain[0] >> 20 & 15); for (int i = 0; i < n; i++) to[i] *= g; }
-		filter(2, load[0], load[1]); u32 at = run[1] & 0xFFFFF8; if (run[0] >> 16 & 255) memset(x, 0, 32); else af_float(&RAM32(at), x, 8);
-		af_int(x + n, &RAM32(at), 8); filter_x(s, n);
-	}
 	if (step) { u32 x = step[0]; a.vol[4] = x >> 8 & 0xFF00; a.vol[5] = a.vol[4] + x; a.step[2] = x; a.step[0] = step[1] >> 16; a.step[1] = step[1]; }
 	if (vol) { a.vol[0] = vol[1] >> 16; a.vol[1] = a.vol[0] + a.step[0]; a.vol[2] = vol[1]; a.vol[3] = a.vol[2] + a.step[1]; }
+	few = !a.step[0] && !a.step[1] && (a.vol[0] | a.vol[2]) < 64;       /* 60 dB below the loudest: only what is needed for the next time */
+	float *s = wait.v[wait.n].s, *to = run ? x + 8 : s; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to);
+	if (run) {
+		louder(gain, few ? to + n - 8 : to, few ? 8 : n);
+		filter(2, load[0], load[1]); u32 at = run[1] & 0xFFFFF8; if (few) ; else if (run[0] >> 16 & 255) memset(x, 0, 32); else af_float(&RAM32(at), x, 8);
+		af_int(x + n, &RAM32(at), 8); if (!few) filter_x(s, n);
+	}
+	if (few) { few = 0; int k = ((last[0] >> 8 & 255) + 15) >> 4; a.vol[4] += a.step[2] * 2 * k; a.vol[5] += a.step[2] * 2 * k; return last; }
+	for (int i = n; i & 15; i++) s[i] = 0;
 	envelope(last[0], last[1], 1); return last;
 }
 static void copy(u32 to, u32 from, int bytes) {     /* in steps of 16, forwards, whatever kind it is */
