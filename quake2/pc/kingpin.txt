@@ -1,0 +1,39 @@
+KINGPIN, the demo, rebuilt for PCs. It plays together with the Dreamcast.
+For adults only: brutal violence and very coarse language.
+
+Keep the folder to yourself: data.q2d holds data of the demo, which belongs to
+its makers.
+
+START
+  Windows (64 bits)   kingpin.exe
+  Linux (64 bits)     ./kingpin.x86_64      needs SDL 2 (package libsdl2-2.0-0 or SDL2)
+Alt+Enter is the full screen. Saved games are in the folder saves.
+
+KEYS
+  W A S D, mouse      walk, look around      left button   fire, hit
+  Space               jump                   C, Ctrl       crouch
+  E, F                use, open, buy         mouse wheel   weapon
+  R   reload          Q   put the weapon away              L   flashlight
+  Y, N                talk friendly, unfriendly            I   what you have
+  G   hired people attack                    O, right button  they follow or wait
+  T   say something   F5, F9  save, load     Esc  menu     `   console
+
+A game controller works like the one of the Dreamcast; the left stick walks and
+the right one looks around.
+
+TOGETHER
+"Gang Bang" in the menu: open a game, or "find a game". Consoles and PCs see each
+other in the same network. Through the internet they need a meeting point, which
+is written in online.txt, or the address of the game ("enter an address").
+The original Kingpin cannot join: the rules here are written anew.
+
+SERVER
+A server without a picture (Linux; it needs no screen):
+  ./kingpin.x86_64 +set dedicated 1 +set deathmatch 1 +set public 1 \
+      +set hostname "My server" +map sr1
+It listens at UDP port 27910 (+set port NUMBER). "status" and "quit" can be
+typed. How to run a meeting point: quake2/online/README.md of the project.
+
+The program is free software (GPL v3) without any warranty. Source code:
+https://github.com/phoenixkonsole/dreamcast, folders quake2 and engine/quake2.
+It uses the source code of Quake II by id Software.

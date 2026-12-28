@@ -1,0 +1,21 @@
+/* The sound chip: q_dc.c has the real one, q_pc.c an imitation. Addresses are in its own
+ * memory. Volume 0 to 255, pan 0 (left) to 255 (right). GPL-3.0-or-later. */
+enum { CHIP_ONCE, CHIP_LOOP, CHIP_RING };       /* a ring does not start the decoder again */
+qboolean RT_ChipInit( int *base, int *size );
+void RT_ChipShutdown( void );
+void RT_ChipPut( int at, const void *data, int size );
+void RT_ChipGet( int at, void *data, int size );
+void RT_ChipPlay( int ch, int at, int samples, int how, int rate, int volume, int pan );
+void RT_ChipSet( int ch, int volume, int pan );
+void RT_ChipStop( int ch );
+int  RT_ChipPos( int ch );                      /* sample that plays now */
+int  RT_ChipTime( void );                      /* milliseconds */
+void RT_ChipLock( void );
+void RT_ChipUnlock( void );
+void RT_SoundFeed( void );                      /* call it every 40 ms */
+void Snd_Read( void );          /* call it after RT_ReadSoon() */
+void RT_ReadSoon( void );
+int  Music_Init( int base );    /* s_music.c */
+void Music_Feed( void );
+void Music_Read( void );
+void RT_ReadWait( void );       /* gives it time */

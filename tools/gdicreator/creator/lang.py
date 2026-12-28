@@ -211,6 +211,19 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Quake II and Kingpin
+    "Alone against the Strogg": "Allein gegen die Strogg",
+    "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.":
+        "Die drei Level der kostenlosen Demo, die aufeinander folgen, auch für bis zu vier Spieler. Speichert mitten im Level auf die Memory Card.",
+    "Gangs, pipes and pistols, for adults only": "Banden, Rohre und Pistolen, nur für Erwachsene",
+    "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
+    "For adults only: brutal violence and very coarse language.":
+        "Die Level der Demo in Skidrow: reden, Leute anheuern, handeln und kämpfen, auch mit bis zu vier Spielern. "
+        "Nur für Erwachsene: brutale Gewalt und sehr derbe Sprache.",
+    "Folder of the demo (pak0.pak)": "Ordner der Demo (pak0.pak)",
+    "This is the full version of Quake II. Only the free demo works.":
+        "Das ist die Vollversion von Quake II. Es geht nur die kostenlose Demo.",
+    "This is the full version of Kingpin. Only the demo works.": "Das ist die Vollversion von Kingpin. Es geht nur die Demo.",
     # Cro-Mag Rally
     "Cavemen race for up to four players": "Steinzeitrennen für bis zu vier Spieler",
     "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
