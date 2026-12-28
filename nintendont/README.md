@@ -1,0 +1,81 @@
+# Nintendon't: Nintendo 64 auf der Dreamcast
+
+Ein Emulator, der Programme für den Nintendo 64 auf der Dreamcast startet, gedacht für Homebrew. Er braucht **kein BIOS**. Aus deinen
+ROMs macht der [Creator](../tools/gdicreator/README.md#nintendont-1) eine Dreamcast-Disc. ROMs liegen nicht im Repository.
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL.z64 --nintendont ZIEL --gdi     # eine ROM
+python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi        # viele, die Disc beginnt mit einer Liste
+```
+
+Lesbar sind `.z64`, `.n64` und `.v64`, einzeln, in ZIP-Dateien oder in Ordnern. In der Oberfläche heißt der Punkt „Nintendon't“. Gib nur Discs
+mit ROMs weiter, die du weitergeben darfst.
+
+Das Projekt hat nichts mit Nintendo zu tun, und auch nichts mit dem gleichnamigen Programm für Wii und Wii U.
+
+## Bedienung
+
+| Dreamcast | A und X (Vorgabe) | A und B | Z auf X |
+|---|---|---|---|
+| A | A | A | A |
+| B | C unten | B | B |
+| X | B | C links | Z |
+| Y | C links | C oben | C rechts |
+| L | Z | Z | L |
+| R | R | R | R |
+
+Start ist Start, der Stick ist der Stick. Das Steuerkreuz ist das Steuerkreuz oder, im Menü umgestellt, die vier C-Tasten. Bis zu vier
+Controller.
+
+**L + R + Start** öffnet das Menü: Tasten, Steuerkreuz, Texturen weich oder in scharfen Punkten, Controller Pak, zurück zur Liste. Texte auf Deutsch oder Englisch, je nach Sprache
+der Konsole.
+
+Was Spiele im Modul sichern (EEPROM, SRAM, FlashRAM) und das Controller Pak landen auf der Memory Card, etwa drei Sekunden nach dem letzten
+Schreiben. Spielstände an beliebiger Stelle gibt es nicht.
+
+## Technik
+
+| Teil | Lösung |
+|---|---|
+| R4300 | Recompiler nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`). Die MMU legt den Speicher des N64 in festem Abstand zu seinen eigenen Adressen ab, ein Zugriff kostet keine Prüfung. Register werden mit 32 Bit geführt, solange kein Programm 64 braucht. Warteschleifen werden übersprungen |
+| RSP, Grafik | die üblichen Programme Fast3D, F3DEX und F3DEX2 sind nachgebaut (`sys/gfx.c`) |
+| RSP, Ton | das Tonprogramm der Entwicklungswerkzeuge von 1998 ist nachgebaut, auf der Dreamcast mit Gleitkommazahlen (`sys/alistf.c`, Schleifen in `sys/alistf_asm.S`), zum Vergleich auch genau (`sys/alist.c`). Der Unterschied liegt bei etwa −42 bis −46 dB |
+| RSP, alles andere | Recompiler nach SH-4 (`sys/rspjit.c`). Den Interpreter (`sys/rsp.c`) gibt es noch für den PC und zum Vergleich |
+| RDP | wird zu Polygonen für den PowerVR (`sys/rdp.c`, `sys/video.c`). Texturen werden mit ihren Farbformeln umgerechnet und aufgehoben, bekannte werden gar nicht erst in den Texturspeicher kopiert |
+| Bilder, die das Programm selbst malt | werden erkannt und als Textur gezeigt |
+| Ton | zwei Stimmen des AICA spielen einen Ring (`sys/sound.c`) |
+| Modul | ROMs bis etwa 6 MB liegen ganz im Speicher, größere werden stückweise von der Disc geladen |
+
+Ist die Konsole zu langsam, lässt sie Bilder aus, höchstens zwei nacheinander. Danach wird das Spiel selbst langsamer.
+
+## Stand
+
+Gemessen in Flycast, je 15 Sekunden vom Start an, mit 189 Homebrew-ROMs:
+
+| Tempo | ROMs |
+|---|---|
+| voll | 138 |
+| mindestens zwei Drittel | 16 |
+| mindestens die Hälfte | 16 |
+| langsamer | 10 |
+| kein Messwert | 9: drei bleiben am Anfang stehen, sechs kommen in dieser Zeit nicht auf 60 Bilder |
+
+Auf einer echten Konsole ist nichts davon getestet. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein. Unter
+100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft.
+
+## Bauen und prüfen
+
+```sh
+source $KOS_BASE/environ.sh
+make -C nintendont                  # build/nintendont/nintendont.elf
+make -C nintendont creator          # Programm und Bootsektor für den Creator
+make -C nintendont/tests            # Fassung für den PC, macht Bilder
+make -C nintendont/tests sh4        # dasselbe mit dem Recompiler, für qemu-sh4
+build/nintendont/host SPIEL.z64 -n 600 -s 300,600 -o ZIEL -k "120:start 300-360:a"
+build/nintendont/host SPIEL.z64 -n 600 -a        # nachgebauter Ton gegen den Interpreter des RSP
+qemu-sh4 build/nintendont/jit-sh4 1 2000         # Zufallsprogramme: Recompiler gegen Interpreter
+qemu-sh4 build/nintendont/rsp-sh4 1 2000         # dasselbe für den RSP
+python -m pytest tools/gdicreator/tests/test_nintendont.py
+```
+
+`STATS=1` schreibt Zeiten auf die serielle Schnittstelle, `PROFILE=n` misst die letzten Bilder vor Bild n, `KEYS="300:start 500:a"` drückt Tasten.

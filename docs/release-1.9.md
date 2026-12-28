@@ -14,6 +14,14 @@ Draft: what is new since v1.8.
 - **Many games run slower than on a Saturn.** Measured in Flycast, share of full speed: Maria 100 % (less while fading), menus mostly 100 %, Baku Baku 82 %, Panzer Dragoon Zwei 50 to 70 %, Worldwide Soccer '97 45 to 60 %, NiGHTS 32 to 37 % in the level, Athlete Kings 27 to 48 %. When it is slow, pictures are left out, at most three of four
 - Voices that modulate each other (FM) play plain, and the effects of the sound chip are missing. Only a homebrew game and the five playable demos of one demo disc were tried, no complete commercial game. Not tested on a real console, and nobody has checked the sound by ear yet
 
+### New: Nintendon't
+
+- An emulator that starts homebrew of the Nintendo 64, **without a BIOS**. The creator takes ROMs (`.z64`, `.n64`, `.v64`), ZIP files and folders and writes GDI or CDI. With more than one ROM the disc starts with a list
+- The processor and the signal processor are recompiled for the SH-4, graphics are drawn by the PowerVR, the usual programs for graphics and sound are rebuilt natively
+- What games save themselves goes to the memory card. Three button layouts, in English and German
+- **Not everything reaches full speed.** Of 189 homebrew ROMs, measured in Flycast during their first 15 seconds, 138 run at full speed, 16 at two thirds or more, 16 at half or more and 10 slower; 9 gave no number, three of them stop at the start and six do not get to 60 pictures in that time. Large games reach less than small demos. When it is slow, pictures are left out, at most two in a row. Not tested on a real console, and nobody has checked the sound by ear yet
+- Not affiliated with Nintendo, nor with the program of the same name for the Wii
+
 ## Deutsch
 
 ### Neu: Sega Saturn
@@ -25,3 +33,11 @@ Draft: what is new since v1.8.
 - **Eine Disc für originale Saturn-CDs:** Ohne Spiel fragt die Disc danach: Deckel auf, Disc wechseln, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist nicht geprüft
 - **Viele Spiele laufen langsamer als auf dem Saturn.** Gemessen in Flycast, Anteil am vollen Tempo: Maria 100 % (beim Überblenden weniger), Menüs meist 100 %, Baku Baku 82 %, Panzer Dragoon Zwei 50 bis 70 %, Worldwide Soccer '97 45 bis 60 %, NiGHTS 32 bis 37 % im Level, Athlete Kings 27 bis 48 %. Wird es langsam, fallen Bilder aus, höchstens drei von vier
 - Stimmen, die einander modulieren (FM), klingen vereinfacht, und die Effekte des Soundchips fehlen. Ausprobiert sind nur ein Homebrew-Spiel und die fünf spielbaren Demos einer Demo-Disc, kein vollständiges Kaufspiel. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft
+
+### Neu: Nintendon't
+
+- Ein Emulator, der Homebrew des Nintendo 64 startet, **ohne BIOS**. Der Creator nimmt ROMs (`.z64`, `.n64`, `.v64`), ZIP-Dateien und Ordner und schreibt GDI oder CDI. Bei mehreren ROMs beginnt die Disc mit einer Liste
+- Prozessor und Signalprozessor werden für den SH-4 übersetzt, Grafik zeichnet der PowerVR, die üblichen Programme für Grafik und Ton sind nachgebaut
+- Was die Spiele selbst sichern, landet auf der Memory Card. Drei Tastenbelegungen, auf Deutsch und Englisch
+- **Nicht alles erreicht volles Tempo.** Von 189 Homebrew-ROMs, gemessen in Flycast in den ersten 15 Sekunden, laufen 138 mit vollem Tempo, 16 mit mindestens zwei Dritteln, 16 mit mindestens der Hälfte und 10 langsamer; 9 lieferten keinen Wert, drei davon bleiben am Anfang stehen, sechs kommen in dieser Zeit nicht auf 60 Bilder. Große Spiele erreichen weniger als kleine Demos. Wird es langsam, fallen Bilder aus, höchstens zwei nacheinander. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft
+- Hat nichts mit Nintendo zu tun, auch nicht mit dem gleichnamigen Programm für die Wii
