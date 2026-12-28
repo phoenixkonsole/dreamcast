@@ -1161,18 +1161,21 @@ u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_pag
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
-	p[(a & 0xFFFFF) ^ 1] = v; if (is_code(a)) written(a, 1);
+	p += (a & 0xFFFFF) ^ 1; if (*p == (u8)v) return 0;      /* programs that change themselves often write what is there */
+	*p = v; if (is_code(a)) written(a, 1);
 	return 0;
 }
 u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteWordNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
-	*(u16 *)(p + (a & 0xFFFFE)) = v; if (is_code(a)) written(a, 2);
+	p += a & 0xFFFFE; if (*(u16 *)p == (u16)v) return 0;
+	*(u16 *)p = v; if (is_code(a)) written(a, 2);
 	return 0;
 }
 u32 jit_c_wl(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteLongNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
+	if (T2ReadLong(p, a & 0xFFFFC) == v) return 0;
 	T2WriteLong(p, a & 0xFFFFC, v); if (is_code(a)) written(a, 4);
 	return 0;
 }
