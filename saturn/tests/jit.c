@@ -156,12 +156,40 @@ static int differs(sh2regs_struct r, int say) {
 	}
 	return steps < 20000 && (differ || where >= 0);
 }
+/* mistakes there have been, and the divider with numbers of every size */
+static void code(const u16 *c, int n) { memcpy(prog, c, n * 2); len = n; put(); }
+static int special(void) {
+	int bad = 0;
+	/* a constant next to a jump counts from the target: bra; mov.l @(0,PC),r1 */
+	static const u16 slot[] = { 0xA002, 0xD100, 9, 9, 0xAFFE, 9, 0x1111, 0x1111, 0x2222, 0x2222 };
+	sh2regs_struct r = start(0);
+	code(slot, 10); len = 6; snapshot(before); u32 want = 0;
+	{ u32 at = ((CODE + 8 - 2 + 4) & ~3) & 0xFFFFF; want = *(u16 *)(HighWram + at) << 16 | *(u16 *)(HighWram + at + 2); }
+	MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
+	if (MSH2->regs.R[1] != want) { printf("a constant in the slot of a jump: %08lx, should be %08lx\n", (long)MSH2->regs.R[1], (long)want); bad++; }
+	/* a loop that counts in a variable on the stack: mov.l @(4,r15),r0; add #-1,r0; mov.l r0,@(4,r15); tst r0,r0; bf loop */
+	static const u16 count[] = { 0xE078, 0x1F01, 0x50F1, 0x70FF, 0x1F01, 0x2008, 0x8BFA, 0xE255, 0xAFFE, 9 };
+	code(count, 10); r = start(0); r.R[15] = 0x06020C00; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 3000);
+	if (MSH2->regs.R[2] != 0x55) { printf("a loop with its counter on the stack takes too long\n"); bad++; }
+	/* divisor to 0, then 32 by 32 and 64 by 32 bits */
+	static const u16 divide[] = { 0xE180, 0x7180, 0x1120, 0x1141, 0x5515, 0x5614, 0x1134, 0x1145, 0x5715, 0x5814, 0xAFFE, 9 };
+	code(divide, 12);
+	for (int i = 0; i < 6000 && bad < 6; i++) {
+		r = start(0); r.R[2] = (s32)rnd() >> in(32); r.R[3] = (s32)rnd() >> in(32); r.R[4] = (s32)rnd() >> in(32);
+		if (!in(9)) r.R[4] = 0x80000000u + in(3) - 1;
+		if (!in(3)) { s64 v = (s64)(s32)r.R[2] * ((s32)rnd() >> in(32)) + in(3) - 1; r.R[3] = v >> 32; r.R[4] = v; }     /* just at the border of a result */
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("%08lx%08lx / %08lx\n", (long)r.R[3], (long)r.R[4], (long)r.R[2]); differs(r, 1); }
+	}
+	return bad;
+}
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
 	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS), runs = 0;
+	bad += special();
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

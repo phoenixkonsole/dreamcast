@@ -501,14 +501,71 @@ c_dvsr:	.long	J_DVSR
 	bt	8f
 	cmp/pz	r2
 	bf	8f
-	div0u
+	mov	r1,r3                ! 31 bits at most in the result?
+	shll	r3
+	mov	r0,r3
+	rotcl	r3
+	cmp/hs	r2,r3
+	bt	8f
+	mov.l	c_big,r3             ! the FPU divides, with 53 bits. The rest shows whether the last one is right
+	cmp/hs	r3,r2
+	bt	7f
+	mov.l	c_2p32,r3
+	lds	r3,fpul
+	fsts	fpul,fr4
+	fldi0	fr5
+	sts.l	macl,@-r15
+	sts	fpscr,r3
+	mov.l	r4,@-r15
+	mov.l	c_double,r4
+	or	r3,r4
+	lds	r4,fpscr
+	lds	r2,fpul
+	float	fpul,dr2
+	lds	r1,fpul
+	float	fpul,dr0
+	mov	r0,r4
+	shll	r1                   ! the lower half has been taken with a sign
+	bf/s	1f
+	rotcr	r1
+	add	#1,r4
+1:	tst	r4,r4
+	bt	1f
+	lds	r4,fpul
+	float	fpul,dr6
+	fmul	dr4,dr6
+	fadd	dr6,dr0
+1:	fdiv	dr2,dr0
+	ftrc	dr0,fpul
+	lds	r3,fpscr
+	sts	fpul,r3
+	mul.l	r2,r3
+	mov.l	@r15+,r4
+	mov	r1,r0
+	sts	macl,r1
+	sub	r1,r0
+	lds.l	@r15+,macl
+	cmp/pz	r0
+	bt/s	2f
+	mov	r3,r1
+	add	#-1,r1
+	bra	1f
+	add	r2,r0
+2:	cmp/hs	r2,r0
+	bf	1f
+	add	#1,r1
+	bra	1f
+	sub	r2,r0
+	.align 2
+c_big:	.long	0x40000000
+c_2p32:	.long	0x41F00000
+c_double:	.long	0x80000
+7:	div0u
 	.rept	32
 	rotcl	r1
 	div1	r2,r0
 	.endr
 	rotcl	r1
-	cmp/pz	r1
-	bf	8f
 	mov	r1,r3                ! the last step went too far?
 	shlr	r3
 	bt	1f
