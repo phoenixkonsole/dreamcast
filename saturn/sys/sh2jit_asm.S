@@ -489,8 +489,8 @@ c_cdflags:	.long	CD_FLAGS
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
 	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l)
 
-! Films write their dots to the memory of the VDP2 one after the other. When these 32 bytes are already known to have changed in this
-! picture there is nothing to do but to write
+! Films write their dots to the memory of the VDP2 one after the other. When a value is there already nothing is to do, and when these
+! 32 bytes are known to have changed in this picture nothing but to write
 	.align 5
 	.global _jit_wl
 _jit_wl:
@@ -507,26 +507,31 @@ _jit_wl:
 	not	r11,r1
 	shlr	r1
 	and	r1,r0
-	mov	r0,r1
-	shlr2	r1
-	mov.l	c_vtime,r2
-	shlr2	r1
-	mov.l	c_vnow,r3
-	shlr	r1
-	add	r1,r1
-	add	r2,r1
-	mov.w	@r3,r2
-	mov.w	@r1,r3
-	cmp/eq	r2,r3
-	bf/s	9f
 	mov.l	c_vram,r1
 	mov.l	@(8,r15),r2
 	mov.l	@r1,r1
 	swap.b	r2,r2
-	mov.l	@r15+,r3
+	mov.l	@(r0,r1),r3
 	swap.w	r2,r2
 	swap.b	r2,r2
+	cmp/eq	r2,r3                ! the same again, more than half of what a film writes
+	bt/s	7f
+	mov	r0,r1
+	shlr2	r1
+	shlr2	r1
+	mov.l	c_vtime,r3
+	shlr	r1
+	add	r1,r1
+	add	r3,r1
+	mov.w	@r1,r3
+	mov.l	c_vnow,r1
+	mov.w	@r1,r1
+	cmp/eq	r1,r3
+	bf	9f
+	mov.l	c_vram,r1
+	mov.l	@r1,r1
 	mov.l	r2,@(r0,r1)
+7:	mov.l	@r15+,r3
 	mov.l	@r15+,r2
 	rts
 	add	#4,r15
