@@ -109,7 +109,7 @@ static struct {
 	u8 variant;                                     /* 1: the texture's alpha as colour, 2: calculated completely */
 	u8 inverse;                                     /* bits: these colours of the texture are the other way round */
 	const Tex *tex; float us, vs, uo, vo;           /* texels to 0..1 */
-	int tile; int flat_one;
+	int tile; int flat_one; int direct;             /* the colours of the corners as they are */
 } st;
 
 typedef struct { float t0[4], t1[4], shade[4], comb[4]; } In;
@@ -246,13 +246,23 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 }
 
 /* ---- modes become a look */
+static u32 stamp;
+/* what the combiner amounts to in the last modes */
+typedef struct { u32 comb[2], prim, env, rest; } Mode;
+static struct { Mode mode; float m[4][3], k[4][3]; u8 variant, inverse, tex, t1; } modes[32];
 static void prepare(int tile, int textured, int shaded, int rect) {
 	Look *l = &st.look; int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
-	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1;
+	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++;
 	rgba(rdp.prim, c_prim); rgba(rdp.env, c_env);
 	if (cyc == CYC_COPY) { tex = texrgb = 1; for (int c = 0; c < 4; c++) st.m[c][0] = 1; }
 	else {
-		comb_decode(); uses(&tex, &texa, &texrgb, &shade, &t1);
+		comb_decode();
+		Mode mo = { { rdp.comb[0], rdp.comb[1] }, rdp.prim, rdp.env, (u32)rdp.lod << 8 | cyc << 4 | !!textured << 1 | !!shaded | (rdp.lo & 0x4000) << 4 | (rdp.lo & 1) << 2 | 1u << 31 };
+		int slot = (mo.comb[0] ^ mo.comb[0] >> 9 ^ mo.comb[1] ^ mo.comb[1] >> 13 ^ mo.prim ^ mo.prim >> 11 ^ mo.env ^ mo.env >> 8 ^ mo.rest) & 31;
+		if (modes[slot].mode.comb[0] == mo.comb[0] && modes[slot].mode.comb[1] == mo.comb[1] && modes[slot].mode.prim == mo.prim && modes[slot].mode.env == mo.env && modes[slot].mode.rest == mo.rest) {
+			memcpy(st.m, modes[slot].m, sizeof st.m); memcpy(st.k, modes[slot].k, sizeof st.k); st.variant = modes[slot].variant; st.inverse = modes[slot].inverse; tex = modes[slot].tex; t1 = modes[slot].t1; goto known;
+		}
+		uses(&tex, &texa, &texrgb, &shade, &t1);
 		if (!textured) tex = texa = texrgb = 0;
 		In q; float o[4]; int both = texa && texrgb;
 		/* the sum for a texture of 0 and of 1, without colour, with it, with its alpha */
@@ -284,6 +294,8 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			if (lo < -.004f && hi <= .004f) { st.inverse |= 1 << c; for (int s = 0; s < 3; s++) { st.k[c][s] += st.m[c][s]; st.m[c][s] = -st.m[c][s]; } }
 		}
 		if (!shaded) for (int c = 0; c < 4; c++) { st.k[c][1] = st.k[c][2] = st.m[c][1] = st.m[c][2] = 0; }
+		modes[slot].mode = mo; memcpy(modes[slot].m, st.m, sizeof st.m); memcpy(modes[slot].k, st.k, sizeof st.k); modes[slot].variant = st.variant; modes[slot].inverse = st.inverse; modes[slot].tex = tex; modes[slot].t1 = t1;
+	known:;
 	}
 	if (tex) {
 		u32 hs = 0; if (st.variant == 2) hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ rdp.prim * 13 ^ rdp.env * 17 ^ rdp.lod * 0x10001 ^ cyc << 28;
@@ -330,6 +342,9 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 	st.shaded = 0; st.solid = 1;
 	for (int c = 0; c < 4; c++) { if (st.k[c][1] != 0 || st.k[c][2] != 0 || st.m[c][1] != 0 || st.m[c][2] != 0) { st.shaded = 1; st.solid = 0; } if (c < 3 && (fabsf(st.k[c][0]) > .002f || st.k[c][1] != 0 || st.k[c][2] != 0)) l->offset = st.textured; }
 	if (st.foggy) { st.solid = 0; if (st.textured) l->offset = 1; }
+	const float (*v)[3] = st.textured ? st.m : st.k;
+	st.direct = st.shaded && !st.foggy && !l->offset && v[0][1] == 1 && v[1][1] == 1 && v[2][1] == 1 && v[3][2] == 1 && v[3][0] == 0 && (!st.textured || (l->texalpha && st.k[3][0] == 0 && st.k[3][2] == 0));
+	for (int c = 0; c < 3; c++) if (v[c][0] != 0 || v[c][2] != 0) st.direct = 0;
 	rdp.dirty = 0;
 }
 
@@ -337,6 +352,7 @@ static inline u32 byte(float v) { int i = (int)(v * 255.f + .5f); return i < 0 ?
 static u32 solid_argb, solid_oargb;
 static void colours(const Point *p, u32 *argb, u32 *oargb) {
 	float c[4], o[4];
+	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; return; }
 	if (st.shaded) {
 		const float *s = &p->r;
 		for (int i = 0; i < 4; i++) {
@@ -369,9 +385,9 @@ static void depth_cleared(void) { if (in_depth) order(); }
 
 /* ---- the picture */
 static float xs, ys;
-static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything? 16 of 64 bytes, others in each line: letters and numbers are larger */
+static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything? 16 of 64 bytes in each other line, moving on: letters and numbers are larger */
 	const u32 *p = &RAM32(from & ~3u); u32 y = 0;
-	for (; n >= line; n -= line, y++, p += line >> 2) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
+	for (; n >= 2 * line; n -= 2 * line, y++, p += line >> 1) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
 	return 0;
 }
 static void show(void);
@@ -384,10 +400,10 @@ void rdp_target(void) {
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
 }
-static int skipping; static void things_(void);
+static int skipping; int rdp_skips; static void things_(void);
 int rdp_late(void) { if (!scene.things) skipping = draw_late(); return skipping; }
-void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) things_(); } }
-static void things_(void) { scene.things++; scene.complete = 0; quiet = 0; }
+void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) { things_(); rdp_skips = 1; } } }
+static void things_(void) { if (!scene.things) skipping = draw_late(); scene.things++; scene.complete = 0; quiet = 0; }
 
 static u32 fill_colour(void) {                      /* ARGB */
 	u32 f = rdp.fill; if (rdp.cimg.siz == 3) return 0xFF000000 | f >> 8;
@@ -411,6 +427,7 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 	if (rdp.cimg.addr == rdp.zimg && rdp.cimg.width >= 200) { depth_cleared(); return; }
 	if (!is_screen()) return;
 	rdp_target();
+	if (!scene.things) skipping = draw_late();
 	int all = x1 - x0 >= (rdp.cimg.width - 16) * 4 && y1 - y0 >= (int)(rdp.height * .8f) * 4;
 	if (CYCLE == CYC_FILL) {
 		if (all) {
@@ -424,10 +441,12 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 			}
 			scene.filled = 1; scene.fill = f; scene.width = rdp.cimg.width; scene.span = (u32)rdp.cimg.width * (rdp.cimg.siz == 3 ? 4 : 2) * (u32)rdp.height; if (scene.addr + scene.span > rdram_size) scene.span = 0;
 		}
+		if (skipping) { things_(); return; }
 		Look l; memset(&l, 0, sizeof l); l.tex = -1; l.src = B_ONE; l.depth = F_ALWAYS; l.write = 1; draw_look(&l); rdp.dirty |= 1; st.tile = -1;
 		quad(x0 * .25f * xs, y0 * .25f * ys, x1 * .25f * xs, y1 * .25f * ys, order(), 0, 0, 0, 0, 0, fill_colour(), 0);
 		return;
 	}
+	if (skipping) { things_(); return; }
 	prepare(0, 0, 0, 1); rdp.dirty = 1; st.look.depth = st.look.list == L_OPAQUE ? F_ALWAYS : F_NEAR_OR_SAME;
 	u32 c, o; Point p = { 0 }; colours(&p, &c, &o); if (st.look.list != L_OPAQUE && !(c >> 24)) return;
 	draw_look(&st.look);
@@ -461,7 +480,7 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 }
 
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip) {
-	stats.rects++;
+	stats.rects++; if (rdp_skips) return;
 	int cyc = CYCLE; float ds = dsdx / 1024.f;
 	if (cyc >= 2) { x1 = (x1 & ~3) + 4; y1 = (y1 & ~3) + 4; ds *= .25f; if (cyc == CYC_FILL) return; }
 	texrect(x0 * .25f, y0 * .25f, x1 * .25f, y1 * .25f, tile, s / 32.f, t / 32.f, ds, dtdy / 1024.f, flip);
@@ -502,7 +521,7 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 		if (z) { if (iw <= 0) iw = (1.001f - p->z) * zfit * near_iw; o->z = base * iw / near_iw; if ((rdp.lo >> 10 & 3) == 3) o->z *= 1.0005f; }
 		else o->z = iw > 0 ? base * iw / near_iw : base;
 		o->u = p->s * st.us + st.uo; o->v = p->t * st.vs + st.vo;
-		if (st.solid) { o->argb = solid_argb; o->oargb = solid_oargb; } else { u32 x, y; colours(p, &x, &y); o->argb = x; o->oargb = y; }
+		if (st.solid) { o->argb = solid_argb; o->oargb = solid_oargb; } else { if (p->stamp != stamp) { Point *w = (Point *)p; colours(p, &w->argb, &w->oargb); w->stamp = stamp; } o->argb = p->argb; o->oargb = p->oargb; }
 	}
 	draw_done(3); things_();
 }
@@ -533,7 +552,7 @@ static void edges(const u32 *w, int op) {
 	Point pt[6];
 	for (int i = 0; i < n; i++) {
 		float y = py[i] - top, x = px[i] - (xh + y * dh), v[8]; for (int k = 0; k < 8; k++) v[k] = base[k] + de[k] * y + dx[k] * x;
-		Point *p = &pt[i]; p->x = px[i]; p->y = py[i]; p->r = v[0] / 255; p->g = v[1] / 255; p->b = v[2] / 255; p->a = p->fog = v[3] / 255; p->z = v[7] / 32768.f; if (p->z < 0) p->z = 0; if (p->z > 1) p->z = 1;
+		Point *p = &pt[i]; p->stamp = 0; p->x = px[i]; p->y = py[i]; p->r = v[0] / 255; p->g = v[1] / 255; p->b = v[2] / 255; p->a = p->fog = v[3] / 255; p->z = v[7] / 32768.f; if (p->z < 0) p->z = 0; if (p->z > 1) p->z = 1;
 		if (tex && persp) { float W = v[6] < 1 ? 1 : v[6]; p->iw = W / 32768.f; p->s = v[4] / W * 1024.f; p->t = v[5] / W * 1024.f; } else { p->iw = 0; p->s = v[4] / 32.f; p->t = v[5] / 32.f; }
 	}
 	for (int i = 2; i < n; i++) rdp_triangle(&pt[0], &pt[i - 1], &pt[i], tile, !!tex, !!shade);
@@ -572,14 +591,14 @@ static void load_tlut(int n, int sl, int sh) {
 void rdp_command(const u32 *w) {
 	u32 a = w[0], b = w[1]; int n = b >> 24 & 7;
 	switch (a >> 24 & 63) {
-	case 0x29: scene.complete = 1; break;
+	case 0x29: scene.complete = 1; rdp_skips = 0; break;
 	case 0x2D: rdp.sx0 = a >> 12 & 0xFFF; rdp.sy0 = a & 0xFFF; rdp.sx1 = b >> 12 & 0xFFF; rdp.sy1 = b & 0xFFF; break;
 	case 0x2E: rdp.primz = b >> 16; break;
 	case 0x2F: rdp.hi = a & 0xFFFFFF; rdp.lo = b; rdp.dirty |= 1; break;
 	case 0x30: load_tlut(n, a >> 12 & 0xFFF, b >> 12 & 0xFFF); break;
 	case 0x32: { Tile *t = &rdp.tile[n]; t->sl = a >> 12 & 0xFFF; t->tl = a & 0xFFF; t->sh = b >> 12 & 0xFFF; t->th = b & 0xFFF; rdp.dirty |= 2; break; }
-	case 0x33: load_block(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
-	case 0x34: load_tile(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
+	case 0x33: if (rdp_skips) break; load_block(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
+	case 0x34: if (rdp_skips) break; load_tile(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
 	case 0x35: { Tile *t = &rdp.tile[n]; t->fmt = a >> 21 & 7; t->siz = a >> 19 & 3; t->line = a >> 9 & 511; t->tmem = a & 511; t->pal = b >> 20 & 15; t->ct = b >> 19 & 1; t->mt = b >> 18 & 1; t->maskt = b >> 14 & 15; t->sht = b >> 10 & 15; t->cs = b >> 9 & 1; t->ms = b >> 8 & 1; t->masks = b >> 4 & 15; t->shs = b & 15; rdp.dirty |= 2; break; }
 	case 0x36: rdp_rect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF); break;
 	case 0x37: rdp.fill = b; break;
@@ -589,8 +608,8 @@ void rdp_command(const u32 *w) {
 	case 0x3B: rdp.env = b; rdp.dirty |= 1; break;
 	case 0x3C: rdp.comb[0] = a & 0xFFFFFF; rdp.comb[1] = b; rdp.dirty |= 1; break;
 	case 0x3D: rdp.timg.fmt = a >> 21 & 7; rdp.timg.siz = a >> 19 & 3; rdp.timg.width = (a & 1023) + 1; rdp.timg.addr = b & 0xFFFFFF; break;
-	case 0x3E: rdp.zimg = b & 0xFFFFFF; break;
-	case 0x3F: rdp.cimg.fmt = a >> 21 & 7; rdp.cimg.siz = a >> 19 & 3; rdp.cimg.width = (a & 1023) + 1; rdp.cimg.addr = b & 0xFFFFFF; rdp.dirty |= 1; break;
+	case 0x3E: rdp.zimg = b & 0xFFFFFF; rdp_skips = 0; break;
+	case 0x3F: rdp.cimg.fmt = a >> 21 & 7; rdp.cimg.siz = a >> 19 & 3; rdp.cimg.width = (a & 1023) + 1; rdp.cimg.addr = b & 0xFFFFFF; rdp.dirty |= 1; rdp_skips = 0; break;
 	}
 }
 int rdp_run(const u32 *w, int n) {
@@ -655,7 +674,7 @@ static void show(void) {
 				picture_quad(rdp.width, rdp.height, 1);
 			}
 		}
-		draw_show(!skipping); skipping = 0; stats.shown++; frame_no++; by_program = 0;
+		draw_show(!skipping); skipping = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0;
 	}
 	scene.things = scene.complete = scene.filled = 0; depth_reset(); rdp.dirty = 3;
 }
@@ -680,6 +699,7 @@ void rdp_vi(void) {
 	if (scene.things) { if (mine && (scene.complete || fresh)) show(); return; }
 	/* nothing was drawn for a while: does the program draw by itself? */
 	if (stats.shown && quiet < 4 && !by_program) return;
+	if (by_program && draw_late()) return;
 	int other; u32 sum = look_at(start, span, 0, &other);
 	if (sum == picture_sum && by_program) return;
 	picture(start, bytes == 4 ? 3 : 2, w, h, stride, 0, 0); picture_sum = sum; by_program = 1;

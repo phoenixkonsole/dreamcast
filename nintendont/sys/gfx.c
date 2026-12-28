@@ -4,6 +4,9 @@
 #include <string.h>
 #include <math.h>
 #include "rdp.h"
+#ifdef _arch_dreamcast
+#include <dc/matrix.h>
+#endif
 
 enum { K_NONE, K_F3D, K_EX, K_EX2 };                /* families of programs */
 /* modes in the numbers of F3DEX2, which the others are brought to */
@@ -80,10 +83,18 @@ static void corners(u32 a, int n, int to) {
 	if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
 	int lit = !!(g.mode & G_LIGHT), gen = lit && g.mode & G_TEXGEN, fog = !!(g.mode & G_FOG); if (lit && !g.lit) light_up();
 	const u32 *s = &RAM32(a & ~3u); Vert *v = &g.v[to]; const Mat *m = &g.both;
+#ifdef _arch_dreamcast
+	mat_load((const matrix_t *)&g.both); (void)m;    /* nothing in between uses it */
+#endif
 	for (; n; n--, v++, s += 4) {
 		float x = (s16)(s[0] >> 16), y = (s16)s[0], z = (s16)(s[1] >> 16); u32 c = s[3];
 #define ROW(k) (x * (*m)[0][k] + y * (*m)[1][k] + z * (*m)[2][k] + (*m)[3][k])
+		__builtin_prefetch(s + 8);
+#ifdef _arch_dreamcast
+		{ float w = 1; mat_trans_nodiv(x, y, z, w); v->x = x; v->y = y; v->z = z; v->w = w; }
+#else
 		v->x = ROW(0); v->y = ROW(1); v->z = ROW(2); v->w = ROW(3);
+#endif
 		if (gen) {}
 		else { v->p.s = (s16)(s[2] >> 16) * g.ts; v->p.t = (s16)s[2] * g.tt; }
 		v->rgba = c; v->p.a = (c & 255) * (1 / 255.f);
@@ -101,11 +112,12 @@ static void corners(u32 a, int n, int to) {
 		if (g.no_near && v->w >= .001f) v->out &= ~OUT_NEAR;
 		if (v->w >= .001f) place(v);
 		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; v->p.a = f < 0 ? 0 : f > 1 ? 1 : f; }
-		v->p.fog = v->p.a;
+		v->p.fog = v->p.a; v->p.stamp = 0;
 	}
 }
 static void cut(const Vert *a, const Vert *b, float t, Vert *o) {
-	const float *p = &a->p.x, *q = &b->p.x; float *r = &o->p.x; for (unsigned i = 0; i < sizeof(Point) / 4; i++) r[i] = p[i] + (q[i] - p[i]) * t;
+	const float *p = &a->p.x, *q = &b->p.x; float *r = &o->p.x; for (int i = 0; i < POINT_FLOATS; i++) r[i] = p[i] + (q[i] - p[i]) * t;
+	o->p.stamp = 0;
 	o->x = a->x + (b->x - a->x) * t; o->y = a->y + (b->y - a->y) * t; o->z = a->z + (b->z - a->z) * t; o->w = a->w + (b->w - a->w) * t;
 }
 static float side(const Vert *v, int n) {           /* inside is positive */
@@ -116,14 +128,16 @@ static int front_side(const Vert *a, const Vert *b, const Vert *c) {      /* 1: 
 	float k = (b->p.x - a->p.x) * (c->p.y - a->p.y) - (c->p.x - a->p.x) * (b->p.y - a->p.y); if (g.sx < 0) k = -k; if (g.sy < 0) k = -k;
 	return (g.mode & G_BACK && k >= 0) || (g.mode & G_FRONT && k <= 0);
 }
-static void triangle(int ia, int ib, int ic, int flat) {
+static void triangle_(int ia, int ib, int ic, int flat);
+static inline void triangle(int a, int b, int c, int flat) { if (!rdp_skips) triangle_(a, b, c, flat); }
+static void triangle_(int ia, int ib, int ic, int flat) {
 	if ((ia | ib | ic) >= 80 || ia >= 80 || ib >= 80 || ic >= 80) return;
 	const Vert *a = &g.v[ia], *b = &g.v[ib], *c = &g.v[ic]; if (rdp_late()) { rdp_none(); return; }
 	if (a->out & b->out & c->out & 63) return;
 	int shaded = !!(g.mode & G_SHADE), all = a->out | b->out | c->out; Vert t[3];
 	if (shaded && !(g.mode & G_SMOOTH)) {
 		const Vert *f = flat == 1 ? b : flat == 2 ? c : a; t[0] = *a; t[1] = *b; t[2] = *c; a = t; b = t + 1; c = t + 2;
-		for (int i = 0; i < 3; i++) { t[i].p.r = f->p.r; t[i].p.g = f->p.g; t[i].p.b = f->p.b; if (!(g.mode & G_FOG)) t[i].p.a = t[i].p.fog = f->p.a; }
+		for (int i = 0; i < 3; i++) { t[i].p.r = f->p.r; t[i].p.g = f->p.g; t[i].p.b = f->p.b; t[i].p.stamp = 0; if (!(g.mode & G_FOG)) t[i].p.a = t[i].p.fog = f->p.a; }
 	}
 	if (!(all & (OUT_NEAR | OUT_WIDE))) {
 		if (front_side(a, b, c)) return;
@@ -162,7 +176,7 @@ static void moveword(int index, u32 off, u32 v) {
 static void modify(int n, int where, u32 v) {
 	if (n < 0 || n >= 80) return; Vert *p = &g.v[n];
 	switch (where) {
-	case 0x10: p->p.r = (v >> 24) / 255.f; p->p.g = (v >> 16 & 255) / 255.f; p->p.b = (v >> 8 & 255) / 255.f; p->p.a = p->p.fog = (v & 255) / 255.f; break;
+	case 0x10: p->p.r = (v >> 24) / 255.f; p->p.g = (v >> 16 & 255) / 255.f; p->p.b = (v >> 8 & 255) / 255.f; p->p.a = p->p.fog = (v & 255) / 255.f; p->p.stamp = 0; break;
 	case 0x14: p->p.s = (s16)(v >> 16) / 32.f; p->p.t = (s16)v / 32.f; break;
 	case 0x18: p->p.x = (s16)(v >> 16) * .25f; p->p.y = (s16)v * .25f; p->out &= ~15; break;
 	case 0x1C: p->p.z = (v >> 16) / 1024.f; break;

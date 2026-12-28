@@ -431,7 +431,8 @@ u32 io_count;                                       /* accesses to devices */
 static u32 poll_at, poll_value; static u64 poll_time; static int poll_count;
 void mem_poll(u32 at, u32 v, int timed) {
 	u64 t = now();
-	if (at == poll_at && v == poll_value && t - poll_time < 100) {
+	static u32 gap; u32 g = t - poll_time < 1000 ? (u32)(t - poll_time) : 1000, was = gap; gap = g;
+	if (at == poll_at && (v == poll_value || timed) && (g < 100 || (g == was && g < 1000))) {
 		if (++poll_count > 8 && cpu.left > 0) { if (timed) cpu.left -= timed; else cpu.left = 0; t = now(); }
 	} else { poll_at = at; poll_value = v; poll_count = 0; }
 	poll_time = t;
@@ -449,7 +450,7 @@ u32 mem_read(u32 a, int size) {
 	if (p == ~0u || p < 0x03F00000) return 0;
 	io_count++;
 	u32 v = io_read(p & ~3u);
-	if (p >= 0x04040000 && p < 0x04900000) mem_poll(p, v, p == 0x04400010 ? 600 : p == 0x04500004 || p == 0x04100010 ? 200 : 0);
+	if (p >= 0x04040000 && p < 0x04900000) mem_poll(p, v, p == 0x04400010 ? 1500 : p == 0x04500004 || p == 0x04100010 ? 200 : 0);
 	return size == 2 ? v : size ? (u16)(v >> (16 - (p & 2) * 8)) : (u8)(v >> (24 - (p & 3) * 8));
 }
 void mem_write(u32 a, u32 v, int size) {

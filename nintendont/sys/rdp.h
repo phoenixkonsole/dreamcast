@@ -2,7 +2,8 @@
 #ifndef RDP_H
 #define RDP_H
 #include "draw.h"
-typedef struct { float x, y, iw, z, s, t, r, g, b, a, fog; } Point;     /* x, y in points of the N64's picture; iw: 1/w, 0 if flat; s, t in texels; colours 0..1 */
+typedef struct { float x, y, iw, z, s, t, r, g, b, a, fog; u32 stamp, argb, oargb; } Point;     /* x, y in points of the N64's picture; iw: 1/w, 0 if flat; s, t in texels; colours 0..1. stamp: argb and oargb are right in this mode */
+#define POINT_FLOATS 11
 typedef struct { u8 fmt, siz, pal, cs, ct, ms, mt, masks, maskt, shs, sht; u16 line, tmem; s16 sl, tl, sh, th; } Tile;      /* sl.. in quarters of a texel */
 extern struct Rdp {
 	u32 hi, lo;                         /* other modes */
@@ -27,5 +28,6 @@ void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsd
 void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y);
 void rdp_target(void);                      /* before something is drawn: is it for the picture? */
 int rdp_late(void);                         /* this picture will not be shown: nothing needs to be drawn */
+extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */
 void rdp_none(void);                        /* something would have been drawn */
 #endif
