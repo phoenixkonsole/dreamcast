@@ -485,6 +485,7 @@ SHEET6 = {"garand": (0, 0, 512), "sherman": (512, 0, 512), "pillbox": (0, 512, 2
           "ammobox": (512, 768, 128), "hedgehog": (640, 768, 128)}      # Kapitel 6
 # Kapitel 7: Garand und Thompson bleiben an ihrem Platz
 SHEET8 = {"noodles": (0, 0, 512), "rail": (512, 0, 256), "coupe": (768, 0, 256), "atra": (512, 256, 256), "car8": (768, 256, 256), "drone": (0, 512, 256), "archway": (256, 512, 256), "vending": (512, 512, 128), "aircon": (640, 512, 128)}
+SHEET9 = {"sentry": (0, 0, 256), "figure": (256, 0, 256), "helix": (512, 512, 256), "pulse": (768, 512, 256)}      # dazu Plasma, Spucker und Gleiter wie im Blatt von Kapitel 7
 SHEET7 = {"garand": (0, 0, 512), "plasma": (512, 0, 512), "thompson": (512, 512, 256), "brood": (768, 512, 256), "desk": (0, 512, 256), "spitter": (256, 512, 128), "flyer": (384, 512, 128)}
 # dazu gemalte Felder: Banner, Holz, Schindeln, Fenster, Tor
 FLAG_BLUE, FLAG_RED, WOOD, SHINGLE, WINDOW, PORTAL = (512, 512, 256), (768, 512, 256), (768, 768, 128), (896, 768, 128), (768, 896, 128), (896, 896, 128)
@@ -1013,7 +1014,7 @@ def figures():
             continue
         d = f.read_bytes()
         name = f.stem[:-1] if f.stem[-1].isdigit() and f.stem != "m60" else f.stem
-        sheets = {**SHEET, **SHEET2, **SHEET3, **SHEET4, **SHEET5, **SHEET6, **SHEET7, **SHEET8, "wingl": SHEET7["flyer"], "wingr": SHEET7["flyer"]}
+        sheets = {**SHEET, **SHEET2, **SHEET3, **SHEET4, **SHEET5, **SHEET6, **SHEET7, **SHEET8, **SHEET9, "wingl": SHEET7["flyer"], "wingr": SHEET7["flyer"]}
         if name in sheets:
             x, y, n = sheets[name]
             d = bytearray(d)

@@ -11,7 +11,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src"
 STRING = r'"(?:[^"\\]|\\.)*"'
 JOINED = rf'{STRING}(?:\s*{STRING})*'
-SAME = {"SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
+SAME = {"GAME OVER", "SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
         "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Captain Reed", "Ada", "Colonel Ashcombe", "Pfc. Weiss", "Lt. Callahan", "Cpl. Moreno", "MG 42", "Mira", "VESTA", "Akhar sethu! Mar okhuun … sethu mar!", ""}
 
 
@@ -28,7 +28,7 @@ def code(name):
 
 
 lines, cards, goals, other = set(), set(), set(), set()
-for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shore.h", "impact.h", "neon.h"):
+for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shore.h", "impact.h", "neon.h", "ring.h"):
     s = re.sub(r"(?m)^#include.*$", "", code(name))
     found = set(strings(s))
     names = {value(m[0]) for m in re.findall(rf'\{{({STRING}), ({STRING})\}}', s)}
@@ -40,7 +40,7 @@ for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shor
     other |= names
     rest = found - names - lines - goals - cards
     assert not rest, f"{name}: nicht zugeordnet {rest}"
-for name in ("render.cpp", "town.inc", "field.inc", "strand.inc", "impact.inc", "neon.inc", "main.cpp"):
+for name in ("render.cpp", "town.inc", "field.inc", "strand.inc", "impact.inc", "neon.inc", "ring.inc", "main.cpp"):
     s = code(name)
     for m in re.findall(r"(?:\btext\(|\bbar\(|\btr\(|\bloading\(|CHAPTERS\[\] = |TITLES\[\] = |says\[\] = |\bs = \")[^;]*;", s):
         other |= set(strings(m))

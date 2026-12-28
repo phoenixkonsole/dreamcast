@@ -74,6 +74,14 @@ EIGHTH = """things8.tex:things.tex office.tex:stone.tex flats.tex:rubble.tex fro
     rail0.msh:plasma0.msh rail1.msh:plasma1.msh rail_l.msh:plasma_l.msh rail_r.msh:plasma_r.msh rail1.msh:ak.msh rail2.msh:ak_far.msh
     railshot.wav laser.wav servo.wav beamshot.wav scrap.wav chime.wav charge.wav groan.wav hover.wav rain.wav:wind.wav murmur.wav:market.wav
     din6.wav:din.wav boom.wav agony.wav agony2.wav shout.wav thunder.wav tearing.wav cheer.wav stepstone.wav regen.snm aufstand.snm jagd.snm asche.snm""".split()
+# nur in Kapitel 9
+NINTH = """things9.tex:things.tex marble.tex:stone.tex glass9.tex:rubble.tex trim9.tex:house.tex hull.tex:shield.tex slabs.tex:ice.tex lawn.tex:snow.tex ringsky.tex:neon.tex crowd9.tex:crowd.tex near9.tex:fir.tex
+    yapper.tex:knight.tex warden.tex:norman.tex ward.tex:artus.tex ranger.tex:morcant.tex stalker.tex:horse.tex shepherd.tex:mabon.tex clerk.tex:man.tex woman.tex merlin.tex
+    yapper.skn:knight.skn warden.skn:norman.skn ward.skn:artus.skn ranger.skn:morcant.skn stalker.skn:horse.skn shepherd.skn:mabon.skn clerk.skn:man.skn woman.skn merlin.skn ring.bin ring.dat signs9.dat:signs.dat
+    mothr90.msh:mother0.msh mothr91.msh:mother1.msh mothr92.msh:mother2.msh figure0.msh figure1.msh figure2.msh sentry0.msh sentry1.msh sentry2.msh helix0.msh helix1.msh
+    pulse0.msh:plasma0.msh plasma1.msh pulse_l.msh:plasma_l.msh pulse_r.msh:plasma_r.msh pulse1.msh:ak.msh pulse2.msh:ak_far.msh spitter0.msh:sword0.msh spitter1.msh:sword1.msh
+    pulseshot.wav sentryshot.wav gong.wav alienhorn.wav chains.wav ringair.wav:wind.wav ringwar.wav:din.wav murmur.wav:market.wav
+    yap.wav shriek.wav growl.wav zap.wav gnarl.wav yelp.wav boom.wav agony.wav agony2.wav shout.wav horn.wav creak.wav tearing.wav cheer.wav stepstone.wav ring.snm brueder.snm untergang.snm ketten.snm""".split()
 # Vorstufen, die kein Kapitel braucht
 SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.msh mg421.msh ammobox0.msh ammobox1.msh cart2.msh catapult1.msh catapult2.msh helm1.msh crown1.msh crown2.msh crown22.msh spitter2.msh brood0.msh brood1.msh brood2.msh sickle0.msh sickle1.msh sickle2.msh atra1.msh atra2.msh""".split()
 BOTH = """raptor.tex longneck.tex longneck.skn boom.wav""".split()
@@ -119,9 +127,10 @@ fifth = [f.split(":")[0] for f in FIFTH]
 sixth = [f.split(":")[0] for f in SIXTH]
 seventh = [f.split(":")[0] for f in SEVENTH]
 eighth = [f.split(":")[0] for f in EIGHTH]
-missing = [f for f in COMMON + second + third + fourth + fifth + sixth + seventh + eighth + SPARE + BOTH if f not in every]
+ninth = [f.split(":")[0] for f in NINTH]
+missing = [f for f in COMMON + second + third + fourth + fifth + sixth + seventh + eighth + ninth + SPARE + BOTH if f not in every]
 assert not missing, missing
 ALSO = "agony.wav agony2.wav boom.wav stump.msh head_ruiz.tex head_kowalski.tex head_dale.tex head_miller.tex head_ruiz.skn head_kowalski.skn head_dale.skn head_miller.skn tyrant.tex tyrant.skn raptor.tex longneck.tex longneck.skn".split()      # auch in Kapitel 1
-own = [f for f in third + fourth + fifth + sixth + seventh + eighth if f not in ALSO]              # was sonst kein Kapitel hat
+own = [f for f in third + fourth + fifth + sixth + seventh + eighth + ninth if f not in ALSO]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
-pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH), pack("kapitel7", SEVENTH), pack("kapitel8", EIGHTH)))
+pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH), pack("kapitel7", SEVENTH), pack("kapitel8", EIGHTH), pack("kapitel9", NINTH)))

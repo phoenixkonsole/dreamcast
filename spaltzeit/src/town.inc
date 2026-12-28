@@ -17,6 +17,7 @@ void openTown() {
     size_t size;
     townData = asset("city.dat", size);
     if (!townData) townData = asset("neon.dat", size);
+    if (!townData) townData = asset("ring.dat", size);
     lotCount = torchCount = 0;
     townGlow = nullptr;
     if (!townData) return;

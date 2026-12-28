@@ -21,7 +21,7 @@ float fine = 1e9f;
 bool cramped;
 float ease = 1;
 bool culling = true;
-bool pale, sabres, modern, future;
+bool pale, sabres, modern, future, ringed;
 float colossal = 0;
 float shadowReach = 40;
 Vec camera;
@@ -240,14 +240,14 @@ void spreadGlow(const Game &g) {
 }
 
 // Kapitel 8: Stimmung der Stadt, für Farben, in denen das Licht schon steckt, und das Licht am Ort einer Figur
-bool inNeon;
-uint32_t moodR, moodG = 256, moodB = 256, moodAll = 256;
+bool inNeon, inRing;                            // inRing: Kapitel 9, dann gilt auch inNeon
+uint32_t moodS = 256, moodR, moodG = 256, moodB = 256, moodAll = 256;
 bool moody;
 float warm8;                                    // 0 Frieden, 1 Umsturz
 
 inline uint32_t mooded(uint32_t c) {
     uint32_t r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-    r = (r + ((g + b) * moodR >> 8)) * moodAll >> 8;
+    r = ((r * moodS + (g + b) * moodR) >> 8) * moodAll >> 8;
     g = g * moodG >> 8;
     b = b * moodB >> 8;
     return (c & 0xff000000) | (r > 255 ? 255 : r) << 16 | g << 8 | b;
@@ -256,7 +256,9 @@ inline uint32_t mooded(uint32_t c) {
 Vec hue8{1, 1, 1};
 uint32_t hueKey;
 void hueAt(Vec p);
+void setHue(uint32_t c);
 void setMood(const Game &g) {
+    moodS = 256;
     const float w = clamp(g.crimson, 0, 1), lit = 1 - .86f * clamp(g.outage, 0, 1);
     warm8 = w;
     moody = w > 0 || g.outage > 0;
@@ -291,11 +293,11 @@ inline uint32_t warmed(uint32_t c, float glow) {    // für Farben, in denen das
 // ---------------------------------------------------------------- Modelle
 
 // Speicher, der mit dem Kapitel oder erst mit dem Programm endet
-void *owned[320];
+void *owned[448];
 int ownedCount, ownedShared;
 template <class T> T *own(size_t n) {
     void *p = ownedCount < int(sizeof owned / sizeof *owned) ? memalign(32, n * sizeof(T) + 32) : nullptr;
-    if (!p) { printf("[spaltzeit] Kein Speicher für %u Byte\n", unsigned(n * sizeof(T))); abort(); }
+    if (!p) { printf("[spaltzeit] Kein Speicher für %u Byte, Stück %d\n", unsigned(n * sizeof(T)), ownedCount); abort(); }
     owned[ownedCount++] = p;
     return static_cast<T *>(p);
 }
@@ -502,7 +504,8 @@ bool openRig(Rig &r, const char *name) {
 
 void place(const Mesh &m, Vec at, float yaw, float s, uint32_t light, float bendX = 0, float bendY = 0) {
     float c = cosf(yaw) * s, n = sinf(yaw) * s;
-    if (inNeon) hueAt(at);
+    if (inRing) setHue(moody ? mooded(0xfff0f0f0) : 0xfff0f0f0);      // ihr Licht steht schon in `light`
+    else if (inNeon) hueAt(at);
     loadMatrix(view, {c, n, 0}, {-n, c, 0}, {bendX * s, bendY * s, s}, at);
     drawMesh(m, light, 9, atNight ? glowAt(at.x, at.y) : 0);
 }
@@ -705,6 +708,7 @@ uint32_t bloody(uint32_t c, float x, float y, float time) {
     return blend(c, 0xff6e1812, clamp(surf * patch * .62f + boat * .8f, 0, .88f) * bled);
 }
 
+__attribute__((noinline)) uint32_t canal9(float k) { return mooded(blend(0xff9cc0b8, 0xff3c6c78, k)); }
 void drawWater(int ci, int cj, float time) {
     const int C = World::CHUNK, row = world.n + 1;
     int step = tiles[cj * world.chunks + ci].step == 4 ? 4 : 2, m = C / step;
@@ -714,7 +718,7 @@ void drawWater(int ci, int cj, float time) {
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
         float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
-        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
+        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inRing ? canal9(k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
         float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
         c = blend(c, 0xffffffff, foam * (atNight ? .08f : .7f));
@@ -915,7 +919,8 @@ void drawPlant(const Candidate &q) {
     if (p.kind == FIR && p.rot & 2) l += .5f;                // zwei Bilder im Wechsel
     if (p.rot & 1) { float o = l; l = e; e = o; }
     uint32_t col = 0xff000000 | p.light * 0x10101u;
-    if (atNight) col = tinted(0xffffffff, tintOf(p.light * (1 / 255.f), glowAt(p.x, p.y)));
+    if (inRing) { col |= p.light * 0x10101u; if (moody) col = mooded(col); col = warmed(col, glowAt(p.x, p.y) * .7f); }
+    else if (atNight) col = tinted(0xffffffff, tintOf(p.light * (1 / 255.f), glowAt(p.x, p.y)));
     const float i = frsqrt(b.d * b.d), j = frsqrt(top.d * top.d), wi = w * i, wj = w * j, bx = b.x * i, by = b.y * i, tx = top.x * j, ty = top.y * j;
     v[0] = {PVR_CMD_VERTEX, bx - wi, by, i, {{l, lo}}, col, 0};
     v[1] = {PVR_CMD_VERTEX, tx - wj, ty, j, {{l, hi}}, col, 0};
@@ -1356,14 +1361,14 @@ void drawWarfare(const Game &g) {
         const float near = fminf(length(a - view.o), length(b - view.o));
         if (near < 1.5f) continue;
         float w = clamp(near * .0022f, .008f, .2f);
-        if (inNeon && t.ours) {                         // Schienengewehr: der ganze Weg leuchtet kurz nach
+        if (inNeon && !inRing && t.ours) {                         // Schienengewehr: der ganze Weg leuchtet kurz nach
             const float k = 1 - t.age / .22f;
             if (k <= 0) continue;
             segment(M_GLOW, t.a + d * fminf(1.2f, l * .5f), t.b, .05f + near * .002f, uint32_t(k * 90) << 24 | 0x40c8ff, uint32_t(k * 230) << 24 | 0x60d8ff);
             segment(M_GLOW, t.a + d * fminf(1.2f, l * .5f), t.b, .014f + near * .0007f, uint32_t(k * 120) << 24 | 0xffffff, uint32_t(k * 255) << 24 | 0xffffff);
             continue;
         }
-        uint32_t c = inNeon ? 0xffff3048 : t.ours ? 0xffff6a30 : 0xff70ff80;
+        uint32_t c = inRing ? t.ours ? 0xff50b8ff : 0xffff7830 : inNeon ? 0xffff3048 : t.ours ? 0xffff6a30 : 0xff70ff80;
         segment(M_GLOW, a, b, w * 2.4f, (c & 0xffffff) | 0x60000000, c);
         segment(M_GLOW, mix(a, b, .4f), b, w, 0xffffffff, 0xffffffff);
     }
@@ -1853,8 +1858,10 @@ void subtitle(const Game &g) {
 
 #include "impact.inc"
 #include "neon.inc"
+inline bool gloomy(const Game &g) { return g.gloom > .5f; }
+#include "ring.inc"
 
-const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot", "Kapitel 5: Rauch und Musketen", "Kapitel 6: Der Strand", "Kapitel 7: Der letzte Tag", "Kapitel 8: Neonregen"};
+const char *const CHAPTERS[] = {"", "Kapitel 1: Der Spalt", "Kapitel 2: Die Pyramide", "Kapitel 3: Das Eis", "Kapitel 4: Camelot", "Kapitel 5: Rauch und Musketen", "Kapitel 6: Der Strand", "Kapitel 7: Der letzte Tag", "Kapitel 8: Neonregen", "Kapitel 9: Der Ring"};
 
 void hud(const Game &g) {
     const Player &m = g.me;
@@ -1875,7 +1882,7 @@ void hud(const Game &g) {
         return;
     }
     if (g.riding()) {
-        if (inNeon) rideHud(g);
+        if (inNeon && !inRing) rideHud(g);
         if (g.stage == night::FLY) {
             text(36, 408, "Rumpf", 0xc0e8e4c8, .7f);
             rect(M_FILL, 36, 432, 154, 12, 100, 0x80101410);
@@ -1985,8 +1992,9 @@ void hud(const Game &g) {
         rect(M_FILL, 202, 436, 236 * clamp((mabon.health - 90) / 730, 0, 1), 6, 101, 0xff9048d0);
     }
     if (inDoom) drawBarsAndClock(g);
-    if (inNeon) neonBars(g);
-    const char *goal = inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
+    if (inRing) ringBars(g);
+    else if (inNeon) neonBars(g);
+    const char *goal = inRing ? ring::GOALS[g.arc] : inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
@@ -2003,12 +2011,20 @@ void hud(const Game &g) {
 
 void cards(const Game &g) {
     uint32_t a = uint32_t(clamp(fminf(g.screenTime * 2, (4.2f - g.screenTime) * 2), 0, 1) * 255) << 24;
-    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4, five = g.chapter == 5, six = g.chapter == 6, seven = g.chapter == 7, eight = g.chapter == 8;
-    bool final = g.screen == Game::OUTRO && g.card == int(eight ? sizeof neon::OUTRO / sizeof *neon::OUTRO : seven ? sizeof last::OUTRO / sizeof *last::OUTRO : six ? sizeof shore::OUTRO / sizeof *shore::OUTRO : five ? sizeof war::OUTRO / sizeof *war::OUTRO : four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
+    const bool two = g.chapter == 2, three = g.chapter == 3, four = g.chapter == 4, five = g.chapter == 5, six = g.chapter == 6, seven = g.chapter == 7, eight = g.chapter == 8, nine = g.chapter == 9;
+    bool final = g.screen == Game::OUTRO && g.card == int(nine ? sizeof ring::OUTRO / sizeof *ring::OUTRO : eight ? sizeof neon::OUTRO / sizeof *neon::OUTRO : seven ? sizeof last::OUTRO / sizeof *last::OUTRO : six ? sizeof shore::OUTRO / sizeof *shore::OUTRO : five ? sizeof war::OUTRO / sizeof *war::OUTRO : four ? sizeof city::OUTRO / sizeof *city::OUTRO : three ? sizeof ice::OUTRO / sizeof *ice::OUTRO : two ? sizeof valley::OUTRO / sizeof *valley::OUTRO : sizeof story::OUTRO / sizeof *story::OUTRO) - 1;
     if (final) a = 0xff000000;
     bool light = g.screen == Game::OUTRO;
     rect(M_FILL, 0, 0, 640, 480, 90, light ? 0xffe8f4f2 : 0xff060806);
-    const char *s = (light ? eight ? neon::OUTRO : seven ? last::OUTRO : six ? shore::OUTRO : five ? war::OUTRO : four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : eight ? neon::INTRO : seven ? last::INTRO : six ? shore::INTRO : five ? war::INTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
+    const char *s = (light ? nine ? ring::OUTRO : eight ? neon::OUTRO : seven ? last::OUTRO : six ? shore::OUTRO : five ? war::OUTRO : four ? city::OUTRO : three ? ice::OUTRO : two ? valley::OUTRO : story::OUTRO : nine ? ring::INTRO : eight ? neon::INTRO : seven ? last::INTRO : six ? shore::INTRO : five ? war::INTRO : four ? city::INTRO : three ? ice::INTRO : two ? valley::INTRO : night::INTRO)[g.card].text;
+    char held[160];
+    if (nine && *s == '@') { snprintf(held, sizeof held, text::tr(s) + 1, int(g.held) / 60, int(g.held) % 60); s = held; }
+    if (nine && light) {                                // nach diesem Kapitel wird es nicht mehr hell
+        rect(M_FILL, 0, 0, 640, 480, 91, 0xff000000);
+        const bool over = g.card == 0;
+        text(320, over ? 206 : 196, s, a | (over ? 0xc02818 : 0xb8b0a4), over ? 2.6f : 1.1f, true);
+        return;
+    }
     text(320, 196, s, a | (light ? 0x203438 : 0xe8e4c8), 1.1f, true);
 }
 
@@ -2051,7 +2067,8 @@ void lookAt(const Game &g) {
 void setScene(const Game &g) {
     static const Air *was;
     static int hour = -1;
-    inNeon = future = g.act == Game::NEON;
+    inRing = ringed = g.act == Game::RING;
+    inNeon = future = g.act == Game::NEON || inRing;
     inTown = g.act == Game::CITY || inNeon;
     inField = sabres = g.act == Game::WAR;
     onBeach = g.act == Game::DDAY;
@@ -2061,10 +2078,11 @@ void setScene(const Game &g) {
     crowded = inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
     atNight = g.act == Game::NIGHT || inTown;
     const bool moved = !setAgain;
-    if (inNeon) { setMood(g); if (hour != neonHour(g)) { hour = neonHour(g); setAgain = true; } }
+    if (inRing) { if (hour != ringHour(g)) { hour = ringHour(g); setMood9(g); mooded9(); setAgain = true; } }
+    else if (inNeon) { setMood(g); if (hour != neonHour(g)) { hour = neonHour(g); setAgain = true; } }
     else if (inTown && hour != int(g.dusk * 24)) { hour = int(g.dusk * 24); setAgain = true; }
     if (inField && hour != int(g.mist * 40)) { hour = int(g.mist * 40); setAgain = true; }
-    const Air *now = inDoom ? within ? &INSIDE7 : &OUTSIDE7 : submerged ? &MURK : onBeach ? &OVERCAST : inField ? &LATE : inNeon ? &NEON_AIR : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
+    const Air *now = inDoom ? within ? &INSIDE7 : &OUTSIDE7 : submerged ? &MURK : onBeach ? &OVERCAST : inField ? &LATE : inRing ? &RING_AIR : inNeon ? &NEON_AIR : inTown ? &DUSK : !atNight ? g.act == Game::ICE ? &WINTER : g.act == Game::VALLEY ? &LATE : &DAY : g.riding() ? &ALOFT : &DARK;
     if (inDoom && hour != hourOf()) { hour = hourOf(); setAgain = true; }
     if (was == now && !setAgain) return;
     const bool drifts = (was == now && moved) || strikeTime >= 0;    // nur eine Stufe weiter: das laufende Bild darf sie schon zeigen, Warten kostete bis zu 16 ms
@@ -2074,7 +2092,7 @@ void setScene(const Game &g) {
     ambient = {.40f, .48f, .64f};
     if (inField) air = fieldAir(g.mist);
     if (inDoom) air = doomAir();
-    if (inNeon) { air = neonAir(g); for (int q = 0; q < 256; ++q) townGlowOf[q] = fminf(1.1f * powf(q / 255.f, .7f), 1); }
+    if (inNeon) { air = inRing ? ringAir(g) : neonAir(g); for (int q = 0; q < 256; ++q) townGlowOf[q] = fminf(1.1f * powf(q / 255.f, .7f), 1); }
     else if (inTown) {
         const float k = g.dusk;
         air = {blend(SIEGE.horizon, DUSK.horizon, k), mix(SIEGE.fog, DUSK.fog, k), mix(SIEGE.far, DUSK.far, k), mix(SIEGE.key, DUSK.key, k), mix(SIEGE.sky, DUSK.sky, k)};
@@ -2477,7 +2495,7 @@ void frame(const Game &g) {
             }
             if (ground) { ++stats.hidden; seen[k].d = -1; }
         }
-        for (int k = 0; k < count; ++k) if (seen[k].d >= 0 && g.act != Game::ICE && !inTown && tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
+        for (int k = 0; k < count; ++k) if (seen[k].d >= 0 && g.act != Game::ICE && (!inTown || inRing) && tiles[seen[k].j * N + seen[k].i].lo < .1f) drawWater(seen[k].i, seen[k].j, g.time);
 
         mark(TERRAIN);
         drawNearby(g.time);
@@ -2487,10 +2505,12 @@ void frame(const Game &g) {
         if (!inDoom) drawSky(g.time);
         else if (!within || vista) { drawDoomSky(g); drawLastDay(g); }
         if (within) { view = inside; camera = view.o; quakeH = 0; drawAboard(g); }
-        if (inNeon) drawNeonSky(g);
+        if (inRing) drawRingSky(g);
+        else if (inNeon) drawNeonSky(g);
         else if (inTown) drawTownSky(g);
         using namespace story;
-        if (inNeon) drawNeon(g);
+        if (inRing) drawRing(g);
+        else if (inNeon) drawNeon(g);
         else if (inTown) drawTown(g);
         else if (atNight) { drawHomes(); drawTraps(g); }
         else if (g.act == Game::BAY || onBeach) drawSea(g.time);
@@ -2528,7 +2548,7 @@ void frame(const Game &g) {
         };
         if (inField) { pickClose(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
         if (onBeach) { pickNear(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
-        if (inNeon) { pickFolk(g, int(STANDINS * clamp(ease * 1.25f, 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
+        if (inNeon) { (inRing ? pick9 : pickFolk)(g, int(STANDINS * clamp(ease * 1.25f, inRing ? .75f : 0, 1))); for (int k = 0; k < stood; ++k) rank(g.extra[close5[k].k].pos); }
         if (cold || inTown || inField || onBeach) for (const Soldier &m : g.foe) if (m.active) rank(m.pos);
         if (cold) for (const Rider &r : g.rider) if (r.active) rank(r.pos);
         fine = third[2];
@@ -2550,7 +2570,7 @@ void frame(const Game &g) {
         static bool was = false;
         if (boxed) for (int k = 0; k < Game::FOES; ++k) if (const Soldier &m = g.foe[k]; !was || (k + frameCount) % 5 == 0) behind[k] = m.active && walled(m.pos);
         was = boxed;
-        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inNeon ? distant8(m) : inTown && distant(m)) && !(boxed && (visible(m.pos + Vec{0, 0, 1}, 1.6f) ? behind[&m - g.foe] : true))) drawSoldier(m, g.time, g.heli);
+        if (atNight || vale || cold || inField || onBeach) for (const Soldier &m : g.foe) if (m.active && flat(m.pos, view.o) < air.far && !(inRing ? false : inNeon ? distant8(m) : inTown && distant(m)) && !(boxed && (visible(m.pos + Vec{0, 0, 1}, 1.6f) ? behind[&m - g.foe] : true))) drawSoldier(m, g.time, g.heli);
 
         if (inDoom && !shot) drawSwarm(g);
         if (inDoom && !shot) for (int k = 0; k < last::IMPS; ++k) {
@@ -2563,7 +2583,8 @@ void frame(const Game &g) {
         if (cold) drawHosts(g);
         if (inField) { drawStandins(g); drawRanks(g); }
         if (onBeach) { drawNearMen(g); drawTorn(g); drawMasses(g); }
-        if (inNeon) { drawFolk(g); drawCrowd8(g); }
+        if (inRing) { draw9(g); drawCrowd9(g); }
+        else if (inNeon) { drawFolk(g); drawCrowd8(g); }
         else if (inTown) { loadMatrix(view); drawLegion(g); }
         mark(FIGURES);
         for (const Puff &p : g.puff) if (p.age < p.life) {
@@ -2572,9 +2593,10 @@ void frame(const Game &g) {
                 for (int n = 0; n < 3; ++n) billboard(M_SMOKE, p.pos + Vec{.3f * sinf(n * 2.1f + p.pos.x * 9), .1f * n, .22f * cosf(n * 2.1f + p.pos.y * 7)} * (p.size * (.5f + k)), p.size * (.7f + 1.4f * k + .2f * n), uint32_t((1 - k) * clamp(k * 5, 0, 1) * 92) << 24 | (p.color & 0xffffff), n * 2.f + p.pos.x * 5 + k);
                 continue;
             }
-            billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (atNight ? warmed(tinted(p.color, {120, 130, 150}), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : p.color & 0xffffff), p.pos.x * 3 + k);
+            billboard(M_SMOKE, p.pos, p.size * (.4f + 1.5f * k), uint32_t((1 - k) * clamp(k * 6, 0, 1) * 215) << 24 | (inRing ? warmed(mooded(p.color | 0xff000000), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : atNight ? warmed(tinted(p.color, {120, 130, 150}), glowAt(p.pos.x, p.pos.y) * .4f) & 0xffffff : p.color & 0xffffff), p.pos.x * 3 + k);
         }
-        if (inNeon) { drawSigns8(g); drawWarfare(g); drawNeonAir(g); drawTear(g, .085f); }
+        if (inRing) { drawSigns8(g); drawWarfare(g); drawPlasma(g); drawRingAir(g); drawTear(g, 1.1f); }
+        else if (inNeon) { drawSigns8(g); drawWarfare(g); drawNeonAir(g); drawTear(g, .085f); }
         else if (inTown) { drawTorches(g); drawWarfare(g); drawShafts(g); drawWinter(g); drawTownAir(g); }
         else if (atNight) { drawWarfare(g); drawTear(g); }
         else if (vale) { drawWarfare(g); drawShafts(g); drawRift(g); }
@@ -2641,7 +2663,7 @@ void frame(const Game &g) {
         const bool tight = t > (inTown ? 25500u : 28000u) || stats.vertices > (onBeach ? 26000 : 28500);
         const float step = t > 32500 || stats.dropped || (onBeach && stats.vertices > 29500) ? -.3f : t > 30000 || stats.vertices > (onBeach ? 27500 : 29500) ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < (onBeach ? 23500 : 25500) ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
-        const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
+        const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::RING ? g.arc >= ring::LINE1 && g.arc <= ring::CHAINS : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
         const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
         ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
@@ -2799,6 +2821,7 @@ static void openMeshes() {
         {&street8[0][0], "coupe0.msh"}, {&street8[0][1], "coupe1.msh"}, {&street8[0][2], "coupe2.msh"}, {&street8[1][0], "atra0.msh"}, {&street8[1][1], "coupe1.msh"}, {&street8[1][2], "coupe2.msh"}, {&street8[2][0], "vending0.msh"}, {&street8[2][1], "vending1.msh"},
         {&street8[4][0], "archway0.msh"}, {&street8[4][1], "archway1.msh"}, {&street8[5][0], "aircon0.msh"}, {&street8[5][1], "aircon1.msh"},
         {&car8[0], "car80.msh"}, {&car8[1], "car81.msh"}, {&car8[2], "car82.msh"}, {&flyer8[0], "drone0.msh"}, {&flyer8[1], "drone1.msh"}, {&flyer8[2], "drone2.msh"},
+        {&statue9[0], "figure0.msh"}, {&statue9[1], "figure1.msh"}, {&statue9[2], "figure2.msh"}, {&sentry9[0], "sentry0.msh"}, {&sentry9[1], "sentry1.msh"}, {&sentry9[2], "sentry2.msh"}, {&tower9[0], "helix0.msh"}, {&tower9[1], "helix1.msh"},
         {&engine[0], "treb0.msh"}, {&engine[1], "treb1.msh"}, {&engine[2], "treb2.msh"}, {&sweep[0], "trebarm0.msh"}, {&sweep[1], "trebarm1.msh"}, {&sweep[2], "trebarm2.msh"},
         {&wares[0][0], "stall0.msh"}, {&wares[0][1], "stall1.msh"}, {&wares[1][0], "haycart0.msh"}, {&wares[1][1], "haycart1.msh"}, {&wares[1][2], "haycart2.msh"},
         {&wares[2][0], "anvil0.msh"}, {&wares[2][1], "anvil1.msh"}, {&wares[3][0], "brazier0.msh"}, {&wares[3][1], "brazier1.msh"}, {&wares[3][2], "brazier2.msh"},
