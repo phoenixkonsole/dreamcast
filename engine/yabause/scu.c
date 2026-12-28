@@ -437,6 +437,27 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
    }  // Fill / copy
 }
 
+/* The same for the DMA in the SH-2: 1 when it could be done in one go */
+int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd)
+{
+   if ((from | to) >> 30 || !bytes || (from | to | bytes) & 1) return 0;
+   from &= 0x1FFFFFFF; to &= 0x1FFFFFFF;
+   if (from_cd)
+   {
+      if (from != 0x05818000 || (to | bytes) & 3 || (to & 0xFFFFF) + bytes > 0x100000) return 0;
+      if ((to & 0x1E000000) != 0x06000000 && (to & 0x1FF00000) != 0x00200000) return 0;
+      DoDMA(0x25818000, 0, to, 4, bytes);
+      return 1;
+   }
+   if (to - from < bytes || from - to < bytes) return 0;
+   int source_type = DMAMemoryType[from >> 19], dest_type = DMAMemoryType[to >> 19];
+   if ((from & 0x7FFFF) + bytes > 0x80000 || (to & 0x7FFFF) + bytes > 0x80000) return 0;
+   if (dest_type == 0x23 && (to & 0xFFF) + bytes > 0x1000) return 0;
+   if (!(source_type & 0x30) || !(dest_type & 0x30) || !DMAMemoryPointer(from) || !DMAMemoryPointer(to)) return 0;
+   DoDMA(from, 4, to, dest_type & 2 ? 2 : 4, bytes);
+   return 1;
+}
+
 //////////////////////////////////////
 
 #define DMA_FINISHED 0

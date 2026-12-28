@@ -2590,7 +2590,19 @@ void DMATransfer(SH2_struct *sh, u32 *CHCR, u32 *SAR, u32 *DAR, u32 *TCR, u32 *V
          default: destInc = 0; break;
       }
 
-      switch (size = ((*CHCR & 0x0C00) >> 10)) {
+      size = (*CHCR & 0x0C00) >> 10;
+      if (size && destInc == 1 && srcInc >= 0)
+      {
+         extern int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd);
+         const u32 bytes = size == 1 ? *TCR * 2 : size == 2 ? *TCR * 4 : (*TCR + 3 & ~3u) * 4;
+         if ((srcInc || size > 1) && !((*SAR | *DAR) & (size == 1 ? 1 : 3)) && ScuCopyAtOnce(*SAR, *DAR, bytes, !srcInc))
+         {
+            if (srcInc) *SAR += bytes;
+            *DAR += bytes; *TCR = 0;
+            goto copied;
+         }
+      }
+      switch (size) {
          case 0:
             for (i = 0; i < *TCR; i++) {
 				MappedMemoryWriteByteNocache(sh, *DAR, MappedMemoryReadByteNocache(sh, *SAR));
@@ -2640,6 +2652,7 @@ void DMATransfer(SH2_struct *sh, u32 *CHCR, u32 *SAR, u32 *DAR, u32 *TCR, u32 *V
             break;
       }
       SH2WriteNotify(destInc<0?*DAR:*DAR-i*destInc,i*abs(destInc));
+copied: ;
    }
 
    if (*CHCR & 0x4)
