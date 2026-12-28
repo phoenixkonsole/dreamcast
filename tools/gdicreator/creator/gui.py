@@ -293,7 +293,7 @@ class App(tk.Tk):
         side.grid(row=0, column=1, sticky="nsew", padx=(look.px(24), 0))
         follow(label(side, look, self.name(entry.key), "title")).pack(fill="x")
         follow(label(side, look, tr(entry.text), colour=SOFT)).pack(fill="x", pady=(look.px(4), look.px(14)))
-        if entry.group != catalog.SYSTEM:
+        if entry.group != catalog.SYSTEM or entry.own:
             follow(label(side, look, tr("Tested in the Flycast emulator, not on a real Dreamcast."), "small", SOFT)).pack(side="bottom", fill="x")
         if entry.own:
             self.draw_source(self.box(side, tr("Game data"), 0), entry, plan)
@@ -340,8 +340,8 @@ class App(tk.Tk):
         if entry.size:
             Choice(box, look, way, what.format(size), note, "load", change).pack(fill="x")
         if entry.bare:
-            Choice(box, look, way, tr("Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
-        Choice(box, look, way, tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
+            Choice(box, look, way, tr(entry.alone or "Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
+        Choice(box, look, way, tr("Use my own disc image") if entry.files else tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
         if plan.own:
             row = tk.Frame(box, bg=CARD)
             row.pack(fill="x", padx=(look.px(26), 0), pady=(look.px(8), 0))
@@ -419,7 +419,8 @@ class App(tk.Tk):
             self.take(path)
 
     def pick(self, entry):
-        path = filedialog.askdirectory(title=tr(entry.own))
+        path = filedialog.askopenfilename(title=tr(entry.own), filetypes=[(tr("Disc images"), entry.files), (tr("All files"), "*")]) \
+            if entry.files else filedialog.askdirectory(title=tr(entry.own))
         if path:
             self.take(path)
         elif not self.plans[entry.key].folder:
@@ -681,6 +682,7 @@ class App(tk.Tk):
         elif kind == "done" and made:
             note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
+                    "saturn": "" if not self.used else tr("Only for you: the image contains game data."),
                     "qrx": tr("Only pass on images with software that you may pass on.")}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])
