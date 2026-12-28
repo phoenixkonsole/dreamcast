@@ -54,6 +54,11 @@ static void body(int n, int depth) {
 		int k = rnd(12);
 		if (k < 8 || depth > 2) plain();
 		else if (k < 10) { int at = nc; branch(0); int b = nc - 2; body(rnd(5) + 1, depth + 1); if (rnd(4) == 0) { put(4u << 26 | 1); put(slot_()); if (code[nc - 1]) { } } code[b] = (code[b] & 0xFFFF0000) | (nc - b - 1); (void)at; }
+		else if (k == 11 && depth == 0 && rnd(3) == 0) {     /* the data cache is cleaned: from 24 to 25 */
+			put(15u << 26 | 24 << 16 | 0x8010); put(9u << 26 | 24 << 21 | 25 << 16 | rnd(rnd(2) ? 0x7000 : 100)); put(9u << 26 | 24 << 21 | 24 << 16 | rnd(100));
+			put(4u << 26 | 1); put(0);              /* a block begins here */
+			put(47u << 26 | 24 << 21 | (rnd(2) ? 1 : 25) << 16); put(24u << 21 | 25 << 16 | 1 << 11 | 43); put(5u << 26 | 1 << 21 | 0xFFFD); put(9u << 26 | 24 << 21 | 24 << 16 | 16);
+		}
 		else if (k == 10 && depth == 0) {           /* a loop, counted in 23 */
 			put(9u << 26 | 23 << 16 | (rnd(5) + 1)); int top = nc; int m = rnd(6) + 1; for (int j = 0; j < m; j++) if (rnd(6) || only) plain(); else body(1, 1);
 			if (rnd(2)) { put(9u << 26 | 23 << 21 | 23 << 16 | 0xFFFF); u32 s = slot_(); put((rnd(3) ? 5u : 21u) << 26 | 23 << 21 | ((top - nc - 1) & 0xFFFF)); put(s); } else { put((rnd(2) ? 7u : 23u) << 26 | 23 << 21 | ((top - nc - 1) & 0xFFFF)); put(9u << 26 | 23 << 21 | 23 << 16 | 0xFFFF); }

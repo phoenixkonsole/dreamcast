@@ -38,7 +38,8 @@ void jit_table_set(void) { jit_table = table[mode()]; }
 #define LINKS 24000
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum; } Block;
+#define ALL_PARTS (PARTS + 1)                          /* and what was looked at behind the block */
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[ALL_PARTS]; u16 size; u32 sum; } Block;
 static Block *blocks; static int nblocks;
 static struct { u32 *site; u16 next; } *links; static int nlinks;
 static u16 heads[4096];
@@ -50,7 +51,7 @@ static int all_void, use_tlb;
 struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
 #define HEAD(pc, wide) (((pc) >> 2 ^ (pc) >> 14 ^ (wide) << 11) & 4095)
 
-static jmp_buf too_long; static int most;
+static int now_at; static jmp_buf too_long; static int most;
 #define FAR() longjmp(too_long, 1)
 
 /* ---- what is known while a block is translated */
@@ -58,6 +59,7 @@ typedef struct {
 	u32 in, dirty;                                  /* registers of the N64: their host register has the value; memory does not */
 	u32 konst;                                      /* the value is known, and may not be anywhere yet */
 	u32 wide;                                       /* the upper half in memory is valid and may differ from the sign */
+	u32 none;                                       /* the value is nowhere, as nobody needs it */
 	u32 fin, fdirty;
 	u8 mac;                                         /* 1: MACL has LO and MACH has HI; 2: and memory has not; 3: memory has them, 32 bits each */
 	s16 cycles; u32 val[32];                        /* the known values */
@@ -131,8 +133,10 @@ static void ctx_store(int m, int off) {             /* not r0 if off is 128 or m
 }
 #define BIT(r) (1u << (r))
 /* the host register with the lower half; tmp if it has no place */
+static u16 *just; static int just_r, just_h;        /* the last instruction was the one that stores just_h as r */
+static void no_value(int r);
 static int use(int r, int tmp) {
-	int h = host[r];
+	int h = host[r]; if (q.none & BIT(r)) no_value(r);
 	if (h >= 0) {
 		if (q.in & BIT(r)) return h;
 		if (q.konst & BIT(r)) constant(kval[r], h); else ctx_load(r * 4, h);
@@ -140,15 +144,16 @@ static int use(int r, int tmp) {
 	}
 	if (!r) { MOVI(0, tmp); return tmp; }
 	if (q.konst & BIT(r)) { constant(kval[r], tmp); return tmp; }
+	if (just == o && just_r == r) { if (just_h != tmp) MOV(just_h, tmp); return tmp; }
 	ctx_load(r * 4, tmp); return tmp;
 }
 static int def(int r, int tmp) { return host[r] >= 0 ? host[r] : tmp; }
 static void changed(int r) { if (t_reg == r) t_reg = -1; if (base_reg == r) base_reg = -1; }
 static void done(int r, int h) {                    /* h has the new value of r */
-	changed(r); q.konst &= ~BIT(r); q.wide &= ~BIT(r);
-	if (host[r] >= 0) { q.in |= BIT(r); q.dirty |= BIT(r); } else { ctx_store(h, r * 4); q.dirty &= ~BIT(r); }
+	changed(r); q.konst &= ~BIT(r); q.wide &= ~BIT(r); q.none &= ~BIT(r);
+	if (host[r] >= 0) { q.in |= BIT(r); q.dirty |= BIT(r); } else { ctx_store(h, r * 4); q.dirty &= ~BIT(r); just = o; just_r = r; just_h = h; }
 }
-static void set_const(int r, u32 v) { if (!r) return; changed(r); kval[r] = v; q.konst |= BIT(r); q.dirty |= BIT(r); q.in &= ~BIT(r); q.wide &= ~BIT(r); }
+static void set_const(int r, u32 v) { if (!r) return; changed(r); kval[r] = v; q.konst |= BIT(r); q.dirty |= BIT(r); q.in &= ~BIT(r); q.wide &= ~BIT(r); q.none &= ~BIT(r); }
 static void sign(int h, int to) { if (h != to) MOV(h, to); SHLL(to); SUBC(to, to); }    /* copies of the sign; changes T */
 static void hi_of(int r, int to) {                  /* the upper half; not to r0 */
 	if (!r) { MOVI(0, to); return; }
@@ -245,16 +250,21 @@ static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K
 static int is_code(u32 pc); static u32 code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
 typedef struct { u32 i, f, m; } Sets;
 u32 jit_scratch = 0x000F0FF0;                       /* f4-f11, f16-f19: a function does not return anything in them. Random programs do */
-static Sets dead_from(u32 pc, Sets want) {
+static u32 ahead_from, ahead_to;                    /* that program: when it changes the block is not right any more */
+static int ahead(u32 pc) {
+	u32 a = pc & 0x7FFFFF, b = a + 4; if (!ahead_to) { ahead_from = a; ahead_to = b; return 1; }
+	if (a > ahead_from) a = ahead_from; if (b < ahead_to) b = ahead_to; if (b - a > 640) return 0; ahead_from = a; ahead_to = b; return 1;
+}
+static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first instruction does not need these */
 	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 }; todo[0].pc = pc; todo[0].k = none;
 	while (n) {
 		Sets k = todo[--n].k; pc = todo[n].pc; int slot = 0; u32 to = 0; int both = 0, link = 0;
 		for (;; pc += 4) {
 			if (!~live.i && !~live.f && !~live.m) return none;
-			if (budget-- <= 0 || !is_code(pc)) goto end;
+			if (budget-- <= 0 || !is_code(pc) || !ahead(pc)) goto end;
 			u32 op = code_at(pc); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
 			if (c == 16 || c == 18 || (c == 0 && (f == 12 || f == 13)) || (c == 1 && rt >= 4 && rt < 16)) goto end;
-			live.i |= reads(op) & ~k.i; live.f |= freads(op) & ~k.f;
+			live.i |= reads(op) & ~k.i & ~known; known = 0; live.f |= freads(op) & ~k.f;
 			if (c == 0 && (f == 16 || f == 18 || f == 17 || f == 19) && !k.m) live.m = ~0u;
 			if (c == 0 && f >= 24 && f < 32) k.m = ~0u;
 			k.i |= writes(op); k.f |= fwrites(op);
@@ -285,6 +295,7 @@ static Sets dead_from(u32 pc, Sets want) {
 	}
 	Sets d = { ~live.i, ~live.f, ~live.m }; return d;
 }
+static Sets dead_from(u32 pc, Sets want) { return dead_from_(pc, want, 0); }
 static int mac_dead(u32 pc) {
 #ifdef CHECK
 	return 0;
@@ -523,7 +534,7 @@ static int near(int i, int rs, s32 imm, int size) {
 	ADD(3, 1); base_reg = rs; base_k = lo;
 	return at - lo;
 }
-static int now_at; static int here_even(int rs) { return even_at[now_at] >> rs & 1; }
+static int here_even(int rs) { return even_at[now_at] >> rs & 1; }
 static void addr0(int rs, s32 imm, int flip) {      /* r0 = the address in the N64, for bytes and halves turned */
 	int h = use(rs, 0); if (flip && here_even(rs)) { imm ^= flip; flip = 0; }
 	if (imm >= -128 && imm < 128) { if (h) MOV(h, 0); if (imm) ADDI(imm, 0); }
@@ -625,14 +636,28 @@ static void logic_imm(int k, int rt, int rs, u32 imm) {
 	else { constant(imm, 0); if (s != d) MOV(s, d); op2(k, 0, d); }
 	done(rt, d);
 }
-static void truth(int rd) { int d = def(rd, 2); MOVT(d); done(rd, d); t_reg = rd; }
+/* the result of a comparison that only the branch behind it needs stays in T. If that does not work out, the block is made again */
+static u8 keep[MOST + 4]; static u8 none_at[32];
+static void no_value(int r) { keep[none_at[r]] = 1; longjmp(too_long, 2); }
+static int only_branch(int r) {
+#ifdef CHECK
+	return 0;
+#endif
+	int i = now_at; if (keep[i] || ins[i].slot || i + 2 >= nins || wide_mode) return 0;
+	u32 b = ins[i + 1].op, s = ins[i + 2].op; int c = b >> 26, k = s >> 26, f = s & 63; if ((c != 4 && c != 5 && c != 20 && c != 21) || (b >> 16 & 31) || (int)(b >> 21 & 31) != r) return 0;
+	if (!((k >= 9 && k < 16) || (k == 0 && (f < 8 || (f >= 32 && f < 40 && f != 32 && f != 34)))) || (s && writes(s) & BIT(r))) return 0;     /* nothing that could fail: the branch would be done again */
+	Sets w = { BIT(r), 0, 0 }; if (!(dead_from_(ins[i + 1].pc, w, BIT(r)).i & BIT(r))) return 0;
+	changed(r); q.none |= BIT(r); q.in &= ~BIT(r); q.dirty &= ~BIT(r); q.konst &= ~BIT(r); q.wide &= ~BIT(r); none_at[r] = i; t_reg = r; return 1;
+}
+static void truth(int rd) { if (only_branch(rd)) return;
+	int d = def(rd, 2); MOVT(d); done(rd, d); t_reg = rd; }
 static void set_less(int rd, int rs, int rt, int uns) {     /* rs < rt */
 	int a = use(rs, 2), b = use(rt, a == 2 ? 0 : 2); t_reg = -1;
 	uns ? CMPHI(a, b) : CMPGT(a, b); truth(rd);
 }
 static void set_less_imm(int rt, int rs, s32 imm, int uns) {
 	int a = use(rs, 2); t_reg = -1;
-	if (!uns && imm == 0) { int d = def(rt, 2); if (a != d) MOV(a, d); SHLL(d); MOVT(d); done(rt, d); t_reg = rt; return; }
+	if (!uns && imm == 0) { if (only_branch(rt)) { if (a != 2) MOV(a, 2); SHLL(2); return; } int d = def(rt, 2); if (a != d) MOV(a, d); SHLL(d); MOVT(d); done(rt, d); t_reg = rt; return; }
 	if (uns && imm == 1) { TST(a, a); truth(rt); return; }
 	constant(imm, 0); uns ? CMPHI(a, 0) : CMPGT(a, 0); truth(rt);
 }
@@ -1022,6 +1047,21 @@ static void may_fpu(u32 pc) { if (cpu.cop0[C0_STATUS] & ST_CU1) return;      /* 
 	                      /* has the program the FPU? Before the first instruction that needs it; if not, the interpreter raises the exception */
 	constant((u32)(uintptr_t)&cpu.cop0[C0_STATUS], 0); E(0x6002); E(0x4008); CMPPZ(0); t_reg = -1; out(1, pc, X_INTERP, -1);
 }
+/* 'again: cache (data), at; sltu $1, at, end; bnez $1, again; addiu at, at, 16' does nothing here but takes time: most of it at once */
+static int cleans(u32 pc) {
+	u32 a = code_at(pc), b = code_at(pc + 4), c = code_at(pc + 8), d = code_at(pc + 12); int r = a >> 21 & 31;
+	return a >> 26 == 47 && (a >> 16 & 3) == 1 && b >> 26 == 0 && (b & 0x7FF) == 43 && (int)(b >> 21 & 31) == r && (b >> 11 & 31) == 1 && r > 1 && (b >> 16 & 31) > 1 && (int)(b >> 16 & 31) != r
+	    && c == (5u << 26 | 1 << 21 | 0xFFFD) && d == (9u << 26 | (u32)r << 21 | (u32)r << 16 | 16);
+}
+static void skip_cleaning(u32 pc) {                 /* the registers are where they are in the loop; the last time is left for the loop itself */
+	u32 op = code_at(pc + 4); int r = host[op >> 21 & 31], e = host[op >> 16 & 31]; if (r < 0 || e < 0) return;
+	E(0x3002 | r << 8 | e << 4); u16 *none = o; E(0x8900);                       /* cmp/hs: at the end already? */
+	MOV(e, 0); SUB(r, 0); E(0x4009); E(0x4009); MOV(0, 2);                      /* lines */
+	if (cpi == 2) { E(0x4208); SHLL(2); } else if (cpi == 3) { ADD(0, 2); ADD(0, 2); E(0x4208); } else { E(0x4208); E(0x4208); }       /* 4 instructions each */
+	E(0x3002 | 2 << 8 | 12 << 4); u16 *late = o; E(0x8900);                       /* not that much time */
+	E(0x4008); E(0x4008); ADD(0, r); SUB(2, 12);
+	*none |= (int)(o - none) - 2; *late |= (int)(o - late) - 2; t_reg = -1;
+}
 static u16 *build(u32 pc, Block *b) {
 	collect(pc);
 	if (!nins && ins[0].last == 4) { nins = 0; }
@@ -1036,7 +1076,7 @@ static u16 *build(u32 pc, Block *b) {
 	for (int n = 0; n < 8; n++) { int best = 0; for (int k = 1; k < 32; k++) if (host[k] < 0 && weight[k] > weight[best] ) best = k; if (weight[best] < 4) break; host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
 	for (int n = 0; n < 12; n++) { int best = -1; for (int k = 0; k < 32; k++) if (fhost[k] < 0 && !(fbad & BIT(k)) && fweight[k] > 0 && (best < 0 || fweight[k] > fweight[best])) best = k; if (best < 0) break; fhost[best] = forder[n]; }
-	memset(&q, 0, sizeof q); nlit = nouts = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
+	memset(&q, 0, sizeof q); nlit = nouts = 0; just = NULL; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
 	if (loop_pc) for (int i = 0; i < nins; i++) { int c = ins[i].op >> 26, f = ins[i].op & 63; if (c == 55 || c == 39 || c == 24 || c == 25 || c == 26 || c == 27 || (c == 0 && (f >= 44 || f == 16 || f == 18 || (f >= 20 && f < 24) || f >= 28) && !(f >= 32 && f < 44))) loop_pc = 0; }
@@ -1055,6 +1095,7 @@ static u16 *build(u32 pc, Block *b) {
 		for (int k = 0; k < 32; k++) if (fhost[k] >= 0) fuse(k, 0);
 		q.dirty = 0; for (int k = 1; k < 32; k++) if (host[k] >= 0 && written & BIT(k)) q.dirty |= BIT(k);
 		q.fdirty = 0; for (int k = 0; k < 32; k++) if (fhost[k] >= 0 && fwritten & BIT(k)) q.fdirty |= BIT(k);
+		if (cleans(loop_pc)) skip_cleaning(loop_pc);
 		loop_at = o;
 	}
 	State first = q; int ended = 0; find_even();
@@ -1101,7 +1142,7 @@ static u16 *build(u32 pc, Block *b) {
 			if (likely_) translate(i);
 			loop: used_loop = 1;
 			if (q.wide & ~1u) { cycles_off(q.cycles); leave_code(loop_pc, X_JUMP, K_PLAIN); goto looped; }
-			for (int r = 1; r < 32; r++) if (host[r] >= 0) { if (q.konst & BIT(r) && !(q.in & BIT(r))) { constant(kval[r], host[r]); q.in |= BIT(r); } else use(r, 0); }
+			for (int r = 1; r < 32; r++) if (host[r] >= 0) { if (q.konst & BIT(r) && !(q.in & BIT(r))) { constant(kval[r], host[r]); q.in |= BIT(r); } else if (q.none & BIT(r)) { q.none &= ~BIT(r); q.in |= BIT(r); q.dirty |= BIT(r); } else use(r, 0); }
 			for (int r = 0; r < 32; r++) if (fhost[r] >= 0) fuse(r, 0);
 			/* what has no place must be in memory */
 			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if (q.mac == 2 && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
@@ -1126,6 +1167,7 @@ static u16 *build(u32 pc, Block *b) {
 	/* which memory it comes from */
 	b->parts = 0;
 	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; line_has[a >> 8] |= 1 << (a >> 5 & 7); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
+	if (ahead_to) { b->part[b->parts].at = ahead_from; b->part[b->parts++].n = (ahead_to - ahead_from) >> 2; for (u32 a = ahead_from & ~31u; a < ahead_to; a += 32) line_has[a >> 8] |= 1 << (a >> 5 & 7); }
 	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; line_has[(pc & 0x7FFFFF) >> 8] |= 1 << (pc >> 5 & 7); }
 	return begin;
 }
@@ -1137,7 +1179,8 @@ static Block *get(u32 pc) {
 	if (nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end) flush_all();
 	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
-	if (setjmp(too_long)) { o = from; most = most * 2 / 3; tries++; }
+	memset(keep, 0, sizeof keep);
+	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
 	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
 	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;

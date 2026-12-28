@@ -44,6 +44,14 @@ static void gains(int k) {                          /* the row of a voice for th
 	if (f & 16) { float t = m[2]; m[2] = m[3]; m[3] = t; }         /* so that voices with either order can be mixed together */
 }
 static void turn(int k) { u16 *v = wait.v[k].vol, t; for (int i = 0; i < 6; i += 2) { t = v[i]; v[i] = v[i + 1]; v[i + 1] = t + wait.v[k].step[i >> 1]; } }     /* the first 8 and the second 8 have their own */
+/* the row for the next 16, which are 8 when every second sample is done: what lies between the two volumes; and on to those after them */
+static void gains_half(int k, float *m) {
+	u16 *v = wait.v[k].vol; const u16 *d = wait.v[k].step; int f = wait.v[k].sign;
+	float l = (int)(v[0] + v[1]) * (1 / 131072.f), r = (int)(v[2] + v[3]) * (1 / 131072.f), w = (int)(v[4] + v[5]) * (1 / 131072.f), x, y;
+	v[0] += d[0]; v[1] += d[0]; v[2] += d[1]; v[3] += d[1]; v[4] += d[2]; v[5] += d[2];
+	if (f & 2) l = -l; if (f & 1) r = -r; m[0] = l; m[1] = r; x = l * w; y = r * w; if (f & 8) x = -x; if (f & 4) y = -y;
+	if (f & 16) { m[2] = y; m[3] = x; } else { m[2] = x; m[3] = y; }
+}
 /* what voices with every second sample come to, until somebody wants to see it */
 static struct { int on, n; u32 bus[4], lo, hi; float s[4][256] __attribute__((aligned(32))), last[4]; } sum;
 static __attribute__((noinline)) void widen_sum(void) {      /* and what lies in between */
@@ -55,14 +63,22 @@ static __attribute__((noinline)) void widen_sum(void) {      /* and what lies in
 	}
 }
 static __attribute__((noinline)) void flush(void) {
-	int k = wait.n, n = wait.count, moves = 0, step = 8; if (!k) return; wait.n = 0;
+	int k = wait.n, n = wait.count, moves = 0; const int step = 8; if (!k) return; wait.n = 0;
 	static const float nothing[256]; float m[4][4] __attribute__((aligned(32))), *o[4]; const float *s[4];
 	if (wait.half) {
 		int same = 1; for (int b = 0; b < 4; b++) same &= sum.bus[b] == wait.bus[b];
 		if (sum.on && (!same || sum.n != n)) widen_sum();
 		if (!sum.on) { sum.on = 1; sum.n = n; memcpy(sum.bus, wait.bus, 16); sum.lo = wait.lo; sum.hi = wait.hi; for (int b = 0; b < 4; b++) memset(sum.s[b], 0, n * 2); }
-		for (int b = 0; b < 4; b++) o[b] = sum.s[b]; n >>= 1; step = 4;
+		for (int b = 0; b < 4; b++) o[b] = sum.s[b]; n >>= 1;
 	} else for (int b = 0; b < 4; b++) o[b] = F + (wait.bus[b] >> 1);
+	if (wait.half) {
+		for (int i = 0; i < 4; i++) { if (i < k) { s[i] = wait.v[i].s; gains_half(i, m[i]); moves |= wait.v[i].moves; } else { s[i] = nothing; memset(m[i], 0, 16); } }
+		if (!moves) { af_mix4(n, o, s, (const float (*)[4])m); return; }
+		for (;;) {
+			af_mix4(8, o, s, (const float (*)[4])m); if ((n -= 8) <= 0) return;
+			o[0] += 8; o[1] += 8; o[2] += 8; o[3] += 8; for (int i = 0; i < k; i++) { s[i] += 8; if (wait.v[i].moves) gains_half(i, m[i]); }
+		}
+	}
 	for (int i = 0; i < 4; i++) { if (i < k) { s[i] = wait.v[i].s; gains(i); memcpy(m[i], wait.v[i].m, 16); moves |= wait.v[i].moves; } else { s[i] = nothing; memset(m[i], 0, 16); } }
 	if (!moves) { af_mix4(n, o, s, (const float (*)[4])m); return; }
 	for (; n > 0; n -= step) {
