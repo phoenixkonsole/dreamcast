@@ -830,6 +830,8 @@ static int spins(u32 start, u32 jump) {
 		if (f.kind == MEM && (f.store || f.post)) {
 			if (f.base != 15) return 0;
 			stack += f.post;
+			/* only what is pushed now may change: a variable on the stack can be what the loop counts with */
+			if (f.store && (f.index || stack + f.disp >= 0)) return 0;
 		} else if (f.wr >> 15 & 1) { if (op >> 12 != 7) return 0; stack += (s8)op; }
 		rd_first |= f.rd & ~written; written |= f.wr;
 		if (f.kind == COND) {
