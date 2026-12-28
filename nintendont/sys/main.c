@@ -63,7 +63,7 @@ static void probe(void) {
 int sq_windows;
 u32 *sq_open(u32 to) {
 	if (!sq_windows) return sq_lock((void *)to);
-	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x11000000 ? 0xE0800000 | (to & 0x7FFFE0) : to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : 0xE0400000 | (to & 0x1FFFE0));
+	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
 }
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
 int jit_map(void) {
@@ -79,7 +79,7 @@ int jit_map(void) {
 	memcpy(place, was, sizeof was); irq_restore(irq);
 	for (u32 i = 0; i < rdram_size; i += 1 << 20) for (int k = 0; k < 2; k++) mmu_page_map_static(0x10000000 + k * 0x20000000 + i, ((u32)rdram & 0x1FFFFFFF) + i, PAGE_SIZE_1M, MMU_KERNEL_RDWR, true);
 	mmu_page_map_static(0xE0200000, 0x10000000, PAGE_SIZE_1M, MMU_KERNEL_RDWR, false); for (u32 i = 0; i < 2; i++) mmu_page_map_static(0xE0400000 + (i << 20), 0x00800000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
-	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x11000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
+	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
 	sq_windows = 1;
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
