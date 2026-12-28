@@ -62,7 +62,9 @@ void tlb_write(int i) {
 	int code = (cpu.cop0[C0_LO0] | cpu.cop0[C0_LO1]) & 2;
 	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = cpu.cop0[C0_LO0]; tlb[i].lo[1] = cpu.cop0[C0_LO1];
 	tlb_forget();
-	if (code) cpu_forget(~0u, 0);                   /* from now on addresses are translated */
+	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves: the start of
+	 * many programs makes an entry for the debugger at 0xC0000000 that nobody uses. */
+	if (code && tlb[i].hi < 0x80000000) cpu_forget(~0u, 0);
 }
 void tlb_read(void) {
 	int i = cpu.cop0[C0_INDEX] & 31; u32 g = tlb[i].lo[0] & tlb[i].lo[1] & 1;
@@ -424,12 +426,30 @@ u32 mem_fetch(u32 a) {
 	return p < rdram_size ? RAM32(p & ~3u) : p < 0x03F00000 ? 0 : io_read(p);
 }
 u32 io_count;                                       /* accesses to devices */
+/* A program that waits reads the same register again and again. After some times with the same value the time goes on to
+ * the next event, because nothing else can change it; some registers follow the time itself. */
+static u32 poll_at, poll_value; static u64 poll_time; static int poll_count;
+void mem_poll(u32 at, u32 v, int timed) {
+	u64 t = now();
+	if (at == poll_at && v == poll_value && t - poll_time < 100) {
+		if (++poll_count > 8 && cpu.left > 0) { if (timed) cpu.left -= timed; else cpu.left = 0; t = now(); }
+	} else { poll_at = at; poll_value = v; poll_count = 0; }
+	poll_time = t;
+}
+#ifdef HIST
+u32 polls[4096][3];
+#endif
 u32 mem_read(u32 a, int size) {
+#ifdef HIST
+	if ((a >> 29) == 5) { u32 h = (a * 7 ^ cpu.pc) >> 2 & 4095; polls[h][0]++; polls[h][1] = a; polls[h][2] = cpu.pc; }
+#endif
+
 	u32 p = mem_phys(a, 0);
 	if (p < rdram_size) return size == 2 ? RAM32(p) : size ? RAM16(p) : RAM8(p);
 	if (p == ~0u || p < 0x03F00000) return 0;
 	io_count++;
 	u32 v = io_read(p & ~3u);
+	if (p >= 0x04040000 && p < 0x04900000) mem_poll(p, v, p == 0x04400010 ? 600 : p == 0x04500004 || p == 0x04100010 ? 200 : 0);
 	return size == 2 ? v : size ? (u16)(v >> (16 - (p & 2) * 8)) : (u8)(v >> (24 - (p & 3) * 8));
 }
 void mem_write(u32 a, u32 v, int size) {

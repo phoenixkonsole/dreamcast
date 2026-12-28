@@ -318,7 +318,7 @@ int main(void) {
 		pads(); if (KEYS[0]) scripted();
 		/* behind: the machine goes on, pictures are left out, at most three in a row */
 		u64 now = timer_us_gettime64(), step = rom.pal ? 20000 : 16683; if (now + 1500 < due) { thd_sleep((due - now) / 1000); now = timer_us_gettime64(); }
-		s64 late = now - due; video_skip = late > (s64)step && skipped < 3; skipped = video_skip ? skipped + 1 : 0; if (late > 150000) due = now; due += step;
+		s64 late = now - due; video_skip = late > (s64)step && skipped < 3; skipped = video_skip ? skipped + 1 : 0; if (late > 150000) due = now - 150000; due += step;
 		if (!video_skip) show_note();
 		n64_frame(); keep_frame(); busy += timer_us_gettime64() - now;
 #ifdef PROFILE

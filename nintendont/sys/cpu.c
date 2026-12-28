@@ -56,7 +56,7 @@ void cpu_check(void) {
 
 u32 cpu_mfc0(int r) {
 	switch (r) {
-	case C0_COUNT: return count_now();
+	case C0_COUNT: { mem_poll(1, 0, 100); return count_now(); }
 	case C0_RANDOM: { u32 w = cpu.cop0[C0_WIRED] & 31; return w + (u32)(now() >> 1) % (32 - w); }
 	default: return cpu.cop0[r];
 	}
@@ -68,7 +68,7 @@ void cpu_mtc0(int r, u32 v) {
 	case C0_COMPARE: c[r] = v; c[C0_CAUSE] &= ~0x8000u; compare_plan(); plan(); break;
 	case C0_STATUS:
 		if ((c[r] ^ v) & ST_FR) cpu_forget(0, 0xFFFFFFFF);
-		c[r] = v & 0xFFF7FFFF; cpu_soon(); break;
+		c[r] = v & 0xFFF7FFFF; if ((v & 7) == 1 && v & c[C0_CAUSE] & 0xFF00) cpu_soon(); break;
 	case C0_CAUSE: c[r] = (c[r] & ~0x300u) | (v & 0x300); cpu_soon(); break;
 	case C0_RANDOM: case C0_BADV: case C0_PRID: break;
 	case C0_WIRED: c[r] = v & 63; break;
@@ -101,6 +101,11 @@ static inline float *fs(int n) { return (float *)fw(n); }
 static inline double *fd(int n) { return &cpu.fpr[fr() ? n : n & 30].f; }
 static inline u64 *fl(int n) { return &cpu.fpr[fr() ? n : n & 30].d; }
 
+static s32 to_w_near(float a, int mode) {            /* the usual sizes, without doubles */
+	s32 i = (s32)a; float d = a - (float)i;
+	switch (mode) { case 0: if (d > .5f || (d == .5f && i & 1)) i++; else if (d < -.5f || (d == -.5f && i & 1)) i--; break; case 2: if (d > 0) i++; break; case 3: if (d < 0) i--; break; }
+	return i;
+}
 static double rounded(double v) {
 	switch (cpu.fcr31 & 3) { case 0: { double f = floor(v), d = v - f; return d > .5 || (d == .5 && fmod(f, 2) != 0) ? f + 1 : f; } case 1: return trunc(v); case 2: return ceil(v); default: return floor(v); }
 }
@@ -122,6 +127,10 @@ void cpu_fpu(u32 op) {
 	case 6: if (f == 31) { cpu.fcr31 = LO(ft) & 0x183FFFF; cpu.fcc = LO(ft) >> 23 & 1; } return;
 	case 16: {
 		float a = *fs(f), b = *fs(ft);
+		if (fn >= 12 && a < 8388608.f && a > -8388608.f) {
+			if (fn < 16) { *fw(d) = to_w_near(a, fn - 12); return; }
+			if (fn == 36) { *fw(d) = to_w_near(a, cpu.fcr31 & 3); return; }
+		}
 		if (fn >= 48) { cpu.fcc = compare(a, b, fn); return; }
 		switch (fn) {
 		case 0: *fs(d) = a + b; return; case 1: *fs(d) = a - b; return; case 2: *fs(d) = a * b; return; case 3: *fs(d) = a / b; return;
@@ -158,7 +167,8 @@ static void mult64(u64 a, u64 b, u64 *lo, u64 *hi) {
 
 /* the instruction cache: programs say here that code has changed */
 void cpu_cache(int op, u32 at) {
-	if (op == 0) cpu_forget(0, 0xFFFFFFFF);         /* by index: could be any code */
+	/* by index: could be any code. A loop does that for the whole cache: once is enough */
+	static u64 last; if (op == 0) { if (now() - last > 10000 || !last) { last = now() | 1; cpu_forget(0, 0xFFFFFFFF); } }
 	else if (op == 16 || op == 20) { u32 p = mem_phys(at, 0) & ~31u; if (!mem_fault()) cpu_forget(p, p + 32); }
 }
 

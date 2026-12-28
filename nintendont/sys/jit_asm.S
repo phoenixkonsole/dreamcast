@@ -127,6 +127,8 @@ miss:
 	mov.l r0,@(4,r1)
 	mov.l r12,@(8,r1)
 S(jit_again):
+	mov.l a_pc,r1
+	mov.l r12,@(8,r1)
 again:
 	TO_C
 	mov.l a_find,r2

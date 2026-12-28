@@ -62,6 +62,7 @@ extern u32 spmem[2048];                     /* DMEM, IMEM */
 #define RAM16(a) (*(u16 *)(rdram + ((a) ^ 2)))
 #define RAM8(a) (rdram[(a) ^ 3])
 u32 mem_read(u32 a, int size);              /* virtual address, size 0, 1, 2 for 1, 2, 4 bytes; not sign-extended */
+void mem_poll(u32 at, u32 v, int timed);           /* a register of a device or a clock has been read */
 void mem_write(u32 a, u32 v, int size);
 int mem_fault(void);                        /* the last access had no translation: exception is taken */
 u32 mem_fetch(u32 a);

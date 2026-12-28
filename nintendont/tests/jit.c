@@ -69,10 +69,11 @@ static int quiet;
 static int compare(int n, int slow);
 void jit_slow_set(int v);
 static int both(int n) { return compare(n, 0) || compare(n, 255); }     /* accesses to devices by exceptions, and all accesses by calls */
+static void devices(void) { for (int i = 0; i < 16; i++) mem_write(0xA3F00000 + i * 4, 0, 2); }
 static int compare(int n, int slow) {
-	int e = 0;
+	int e = 0; devices();
 	cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_interpret(1 << 30); c1 = cpu; memcpy(one, rdram, sizeof one); static u32 dm[1024]; memcpy(dm, spmem, 4096);
-	cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_forget(0, 0x10000); jit_slow_set(slow); the_jit();
+	devices(); cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_forget(0, 0x10000); jit_slow_set(slow); the_jit();
 	for (int i = 1; i < 32; i++) { u32 h = cpu.wide ? cpu.hi[i] : (u32)((s32)cpu.lo[i] >> 31); if (cpu.lo[i] != c1.lo[i] || (!calls && h != c1.hi[i])) { P("%d: r%d is %08x_%08x and not %08x_%08x (before %08x)\n", n, i, h, cpu.lo[i], c1.hi[i], c1.lo[i], c0.lo[i]); e = 1; } }
 	for (int i = 0; i < 32; i++) for (int k = 0; k < 2; k++) if (cpu.fpr[i].w[k] != c1.fpr[i].w[k]) { P("%d: f%d.%d is %08x and not %08x (before %08x)\n", n, i, k, cpu.fpr[i].w[k], c1.fpr[i].w[k], c0.fpr[i].w[k]); e = 1; }
 	if (cpu.pc != c1.pc) { P("%d: pc %08x and not %08x\n", n, cpu.pc, c1.pc); e = 1; }
@@ -101,7 +102,7 @@ int main(int argc, char **argv) {
 		cpu.wide = wide && n % 2; jit_table_set();
 		cpu.pc = 0x80000000 + START; cpu.npc = cpu.pc + 4; c0 = cpu; memcpy(before, rdram, sizeof before);
 		int e = both(n);
-		if (e) { bad++; if (many == 1) { small(n); FILE *f = fopen("prog.bin", "wb"); for (int i = 0; i < nc; i++) { u32 v = __builtin_bswap32(code[i]); fwrite(&v, 4, 1, f); } fclose(f); f = fopen("host.bin", "wb"); extern u16 *jit_dump(int *); int l; u16 *p = jit_dump(&l); fwrite(p, 2, l, f); fclose(f); f = fopen("funcs.bin", "wb"); for (int i = 0; i < 0xC00; i += 4) { u32 v = __builtin_bswap32(RAM32(0x1000 + i)); fwrite(&v, 4, 1, f); } fclose(f); printf("wide %d calls %d fp %d fr %d\n", wide, calls, fp, fr); } }
+		if (e) { bad++; if (many <= 2) { if (many == 1) small(n); FILE *f = fopen("prog.bin", "wb"); for (int i = 0; i < nc; i++) { u32 v = __builtin_bswap32(code[i]); fwrite(&v, 4, 1, f); } fclose(f); f = fopen("host.bin", "wb"); extern u16 *jit_dump(int *); int l; u16 *p = jit_dump(&l); fwrite(p, 2, l, f); fclose(f); f = fopen("funcs.bin", "wb"); for (int i = 0; i < 0xC00; i += 4) { u32 v = __builtin_bswap32(RAM32(0x1000 + i)); fwrite(&v, 4, 1, f); } fclose(f); printf("wide %d calls %d fp %d fr %d\n", wide, calls, fp, fr); } }
 	}
 	printf("%s: %d to %d\n", bad ? "FAILED" : "all the same", first, first + many - 1); return bad != 0;
 }

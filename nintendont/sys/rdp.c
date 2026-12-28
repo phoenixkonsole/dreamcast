@@ -369,6 +369,11 @@ static void depth_cleared(void) { if (in_depth) order(); }
 
 /* ---- the picture */
 static float xs, ys;
+static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything? 16 of 64 bytes, others in each line: letters and numbers are larger */
+	const u32 *p = &RAM32(from & ~3u); u32 y = 0;
+	for (; n >= line; n -= line, y++, p += line >> 2) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
+	return 0;
+}
 static void show(void);
 static int is_screen(void) { return rdp.cimg.siz >= 2 && rdp.cimg.width >= 200 && rdp.cimg.addr != rdp.zimg; }
 void rdp_target(void) {
@@ -412,7 +417,11 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 			/* the whole picture: nothing before it counts any more. It is also filled in memory, so what the program itself draws can be told apart */
 			if (scene.things) { draw_show(0); depth_reset(); scene.things = 0; }
 			u32 n = (u32)rdp.cimg.width * ((y1 + 3) >> 2) * (rdp.cimg.siz == 3 ? 4 : 2), f = rdp.fill;
-			if (rdp.cimg.addr + n <= rdram_size) { u32 *p = &RAM32(rdp.cimg.addr); for (n >>= 2; n; n--) *p++ = f; }
+			static struct { u32 at, n, f; } full[4]; static int turn; int k = 0; while (k < 4 && (full[k].at != rdp.cimg.addr || full[k].n != n || full[k].f != f)) k++;
+			if (rdp.cimg.addr + n <= rdram_size && (k == 4 || something(rdp.cimg.addr, n, (u32)rdp.cimg.width * (rdp.cimg.siz == 3 ? 4 : 2), f))) {
+				u32 *p = &RAM32(rdp.cimg.addr); for (u32 i = n >> 2; i; i--) *p++ = f;
+				if (k == 4) { for (k = 0; k < 4 && full[k].at != rdp.cimg.addr; k++) ; if (k == 4) k = turn++ & 3; } full[k].at = rdp.cimg.addr; full[k].n = n; full[k].f = f;
+			}
 			scene.filled = 1; scene.fill = f; scene.width = rdp.cimg.width; scene.span = (u32)rdp.cimg.width * (rdp.cimg.siz == 3 ? 4 : 2) * (u32)rdp.height; if (scene.addr + scene.span > rdram_size) scene.span = 0;
 		}
 		Look l; memset(&l, 0, sizeof l); l.tex = -1; l.src = B_ONE; l.depth = F_ALWAYS; l.write = 1; draw_look(&l); rdp.dirty |= 1; st.tile = -1;
@@ -601,7 +610,12 @@ int rdp_run(const u32 *w, int n) {
 /* ---- the vertical blank: shows what was drawn, or what the program has put into memory itself */
 static u32 look_at(u32 from, u32 n, u32 but, int *other) {  /* a number for the picture, and whether there is something else than this colour */
 	u32 h = 0, o = 0; const u32 *p = &RAM32(from & ~3u);
-	for (u32 i = 0; i < n >> 2; i += 1) { u32 v = p[i]; o |= v ^ but; h = (h ^ v) * 0x01000193u; }
+	for (u32 i = 0; i + 8 <= n >> 2; i += 8, p += 8) {
+		__builtin_prefetch(p + 16);
+		o |= (p[0] ^ but) | (p[1] ^ but) | (p[2] ^ but) | (p[3] ^ but) | (p[4] ^ but) | (p[5] ^ but) | (p[6] ^ but) | (p[7] ^ but);
+		u32 a = p[0] ^ (p[1] << 5 | p[1] >> 27), b = p[2] ^ (p[3] << 5 | p[3] >> 27), c = p[4] ^ (p[5] << 5 | p[5] >> 27), d = p[6] ^ (p[7] << 5 | p[7] >> 27);
+		h = (h ^ a ^ (b << 10 | b >> 22)) * 0x01000193u; h = (h ^ c ^ (d << 10 | d >> 22)) * 0x01000193u;
+	}
 	*other = o != 0;
 	return h;
 }
@@ -633,8 +647,9 @@ static void picture_quad(int w, int h, int cut) {
 static void show(void) {
 	if (scene.things) {
 		if (scene.filled && scene.span) {
-			int other; u32 sum = look_at(scene.addr, scene.span, scene.fill, &other);
+			int other = something(scene.addr, scene.span, scene.width * (scene.size == 4 ? 4 : 2), scene.fill);
 			if (other) {
+				u32 sum = look_at(scene.addr, scene.span, scene.fill, &other);
 				int siz = scene.size == 4 ? 3 : 2, stride = scene.width;
 				if (sum != picture_sum || picture_tex < 0) { picture(scene.addr, siz, rdp.width, rdp.height, stride, siz == 3 ? scene.fill : scene.fill & 0xFFFF, 1); picture_sum = sum; }
 				picture_quad(rdp.width, rdp.height, 1);
