@@ -1,11 +1,22 @@
 /* The network: packets inside of the console, and UDP to others. What the modem dials and how the adapters
  * start is the same as in racer/src/line.c. GPL-2.0-or-later. */
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define close closesocket
+static void silent( int s ) { u_long yes = 1; ioctlsocket( s, FIONBIO, &yes ); }
+static void begin( void ) { WSADATA d; WSAStartup( MAKEWORD( 2, 2 ), &d ); }
+#else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
+static void silent( int s ) { fcntl( s, F_SETFL, O_NONBLOCK ); }
+static void begin( void ) { }
+#endif
+#include <stdint.h>
 #include "../../engine/quake2/client/client.h"
 #include "q_split.h"
 #ifdef __DREAMCAST__
@@ -32,7 +43,7 @@ static int open_wire( int port, qboolean any )
 	if ( s < 0 )
 		return -1;
 #ifdef SO_BROADCAST
-	setsockopt( s, SOL_SOCKET, SO_BROADCAST, &yes, sizeof( yes ) );
+	setsockopt( s, SOL_SOCKET, SO_BROADCAST, (const char *)&yes, sizeof( yes ) );
 #endif
 	memset( &a, 0, sizeof( a ) );
 	a.sin_family = AF_INET;
@@ -41,7 +52,7 @@ static int open_wire( int port, qboolean any )
 		a.sin_port = htons( port + i * 10 );
 		if ( bind( s, (struct sockaddr *)&a, sizeof( a ) ) >= 0 )
 		{
-			fcntl( s, F_SETFL, O_NONBLOCK );
+			silent( s );
 			return s;
 		}
 	}
@@ -53,6 +64,8 @@ static int port_of( void )
 #ifndef __DREAMCAST__
 	if ( getenv( "RT_PORT" ) )
 		return atoi( getenv( "RT_PORT" ) );
+	if ( Cvar_VariableValue( "port" ) > 0 )
+		return Cvar_VariableValue( "port" );
 #endif
 	return PORT_SERVER;
 }
@@ -64,7 +77,9 @@ qboolean NET_Ready( void )
 	if ( wire[0] < 0 )
 		wire[0] = open_wire( PORT_CLIENT + 100, true );
 	if ( wire[1] < 0 )
-		wire[1] = open_wire( port_of(), false );
+		wire[1] = open_wire( port_of(), !dedicated->value );
+	if ( wire[1] < 0 && dedicated->value )
+		Sys_Error( "UDP port %d is not free: +set port NUMBER takes another one", port_of() );
 	if ( line_modem() && !slow )
 	{
 		slow = true;
@@ -72,12 +87,12 @@ qboolean NET_Ready( void )
 	}
 	return wire[0] >= 0 && wire[1] >= 0;
 }
-void NET_Init( void ) { Cvar_Get( "net_game", "0", 0 ); }
+void NET_Init( void ) { begin(); Cvar_Get( "net_game", "0", 0 ); Cvar_Get( "port", "0", CVAR_NOSET ); }
 void NET_Shutdown( void ) { }
 void NET_Config( qboolean multiplayer )
 {
 	int i;
-	if ( multiplayer && Cvar_VariableValue( "net_game" ) )
+	if ( multiplayer && ( Cvar_VariableValue( "net_game" ) || dedicated->value ) )
 	{
 		wanted = true;
 		line_open();
@@ -108,6 +123,8 @@ const char *NET_Line( void )
 		if ( !NET_Ready() )
 			return "The line does not work";
 		line_ip( ip );
+		if ( !ip[0] )
+			return "";
 		sprintf( text, "Your address: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3] );
 		return text;
 	}
@@ -131,7 +148,7 @@ qboolean NET_GetPacket( netsrc_t sock, netadr_t *from, sizebuf_t *m )
 	}
 	if ( !NET_Ready() )
 		return false;
-	i = recvfrom( wire[sock], m->data, m->maxsize, 0, (struct sockaddr *)&a, &n );
+	i = recvfrom( wire[sock], (char *)m->data, m->maxsize, 0, (struct sockaddr *)&a, &n );
 	if ( i <= 0 || i >= m->maxsize )
 		return false;
 	m->cursize = i;

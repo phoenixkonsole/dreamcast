@@ -6,6 +6,7 @@
  */
 #define _GNU_SOURCE
 #undef fopen           /* the real ones, see q_port.h */
+#undef fclose
 #undef remove
 #ifdef __DREAMCAST__
 #include <kos.h>
@@ -210,10 +211,55 @@ static int Stream_Close( void *c )
 	free( s );
 	return ok ? 0 : -1;
 }
+#ifdef _WIN32
+/* a file on the disk stands in between, it goes when it is closed */
+static struct { FILE *f; stream_t *s; } open_[8];
+int Q_fclose( FILE *f )
+{
+	int i, n, bad = 0;
+	char part[1024];
+	for ( i = 0 ; i < 8 && open_[i].f != f ; i++ ) { }
+	if ( i < 8 )
+	{
+		stream_t *s = open_[i].s;
+		open_[i].f = NULL;
+		if ( s->w )
+		{
+			bad = ferror( f ) || fflush( f );
+			rewind( f );
+			while ( ( n = fread( part, 1, sizeof( part ), f ) ) > 0 )
+				Stream_Write( s, part, n );
+		}
+		bad |= Stream_Close( s );
+	}
+	return fclose( f ) || bad ? -1 : 0;
+}
+static FILE *Stand_In( stream_t *s )
+{
+	char part[1024];
+	int i, n;
+	FILE *f;
+	for ( i = 0 ; i < 8 && open_[i].f ; i++ ) { }
+	sprintf( part, "saves/open%d", i );
+	if ( i == 8 || !( f = fopen( part, "w+bTD" ) ) )
+		return NULL;
+	if ( !s->w )
+	{
+		while ( ( n = Stream_Read( s, part, sizeof( part ) ) ) > 0 )
+			fwrite( part, 1, n, f );
+		rewind( f );
+	}
+	open_[i].f = f;
+	open_[i].s = s;
+	return f;
+}
+#endif
 FILE *Q_fopen( const char *path, const char *mode )
 {
+#ifndef _WIN32
 	static cookie_io_functions_t reads = { .read = Stream_Read, .close = Stream_Close };
 	static cookie_io_functions_t writes = { .write = Stream_Write, .close = Stream_Close };
+#endif
 	const char *name = !strncmp( path, "game/", 5 ) ? path + 5 : path;
 	file_t_ *f = Find( name );
 	stream_t *s;
@@ -231,7 +277,11 @@ FILE *Q_fopen( const char *path, const char *mode )
 		free( s );
 		return NULL;
 	}
+#ifdef _WIN32
+	out = Stand_In( s );
+#else
 	out = fopencookie( s, mode[0] == 'r' ? "rb" : "wb", mode[0] == 'r' ? reads : writes );
+#endif
 	if ( !out )
 		Stream_Close( s );
 	return out;
@@ -598,11 +648,16 @@ void Q_SaveIdle( void )
 		}
 }
 #else
-static void Path( char *o, int slot ) { sprintf( o, "%.200s/" CARDNAME "_%02d", getenv( "RT_SAVES" ), slot ); }
+#ifdef Q_WINDOW
+static const char *Folder( void ) { return getenv( "RT_SAVES" ) ? getenv( "RT_SAVES" ) : "saves"; }
+#else
+static const char *Folder( void ) { return getenv( "RT_SAVES" ); }
+#endif
+static void Path( char *o, int slot ) { sprintf( o, "%.200s/" CARDNAME "_%02d", Folder(), slot ); }
 void Q_SaveInit( void )
 {
 	int i;
-	for ( i = 0 ; getenv( "RT_SAVES" ) && i < 16 ; i++ )
+	for ( i = 0 ; Folder() && i < 16 ; i++ )
 	{
 		static byte data[1 << 20];
 		char path[256];
@@ -635,7 +690,7 @@ void Q_SaveIdle( void )
 		if ( !d )
 			continue;
 		printf( "[Q2] saved game %d: %d KB\n", i, size / 1024 );
-		if ( getenv( "RT_SAVES" ) )
+		if ( Folder() )
 		{
 			Path( path, i );
 			if ( ( f = fopen( path, "wb" ) ) )

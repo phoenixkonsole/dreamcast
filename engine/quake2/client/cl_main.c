@@ -513,6 +513,8 @@ void CL_Connect_f (void)
 
 	server = Cmd_Argv (1);
 
+	if (strcmp (server, "localhost"))
+		Cvar_Set ("net_game", "1");
 	NET_Config (true);		// allow remote
 
 	CL_Disconnect ();

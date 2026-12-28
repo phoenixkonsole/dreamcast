@@ -600,7 +600,11 @@ static void Kinds (void)
 	for (field=fields, i=0 ; field->name ; field++, i++)
 		if (!(field->flags & FFL_SPAWNTEMP) && field->type != F_INT && field->type != F_FLOAT && field->type != F_VECTOR
 			&& field->type != F_ANGLEHACK && field->type != F_IGNORE)
+		{
 			kind[field->ofs/4] = 2 + i;
+			if (sizeof(void *) == 8)	/* a pointer becomes one number */
+				kind[field->ofs/4+1] = 1;
+		}
 }
 static void WriteEdicts (FILE *f)
 {
@@ -618,6 +622,8 @@ static void WriteEdicts (FILE *f)
 			if (!g_edicts[i].inuse)
 				continue;
 			((int *)&temp)[w] = ((int *)&g_edicts[i])[w];
+			if (kind[w] && sizeof(void *) == 8)
+				((int *)&temp)[w+1] = ((int *)&g_edicts[i])[w+1];
 			if (kind[w])
 				WriteField1 (f, &fields[kind[w]-2], (byte *)&temp);
 			out[n++] = ((int *)&temp)[w];
@@ -834,15 +840,7 @@ void ReadLevel (char *filename)
 
 	// check function pointer base address
 	fread (&base, sizeof(base), 1, f);
-#ifdef _WIN32
-	if (base != (void *)InitGame)
-	{
-		fclose (f);
-		gi.error ("ReadLevel: function pointers have moved");
-	}
-#else
-	gi.dprintf("Function offsets %d\n", ((byte *)base) - ((byte *)InitGame));
-#endif
+	// the program may lie elsewhere every time, what is saved counts from InitGame
 
 	// load the level locals
 	ReadLevelLocals (f);

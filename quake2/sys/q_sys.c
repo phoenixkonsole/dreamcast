@@ -50,7 +50,33 @@ void Sys_Init( void ) { }
 void Sys_AppActivate( void ) { }
 void Sys_CopyProtect( void ) { }
 char *Sys_GetClipboardData( void ) { return NULL; }
+#if defined( __DREAMCAST__ ) || defined( _WIN32 )
 char *Sys_ConsoleInput( void ) { return NULL; }
+#else
+#include <sys/select.h>
+/* a server is told what to do on the terminal */
+char *Sys_ConsoleInput( void )
+{
+	static char line[256];
+	static qboolean closed;
+	struct timeval none = { 0, 0 };
+	fd_set in;
+	int n;
+	if ( closed || !dedicated->value )
+		return NULL;
+	FD_ZERO( &in );
+	FD_SET( 0, &in );
+	if ( select( 1, &in, NULL, NULL, &none ) < 1 )
+		return NULL;
+	n = read( 0, line, sizeof( line ) - 1 );
+	closed = n <= 0;
+	if ( closed )
+		return NULL;
+	line[n] = 0;
+	line[strcspn( line, "\r\n" )] = 0;
+	return line;
+}
+#endif
 void Sys_ConsoleOutput( char *s ) { fputs( s, stdout ); fflush( stdout ); }
 void Sys_Mkdir( char *path ) { }
 /* the game is linked into the program */
@@ -110,7 +136,7 @@ void VID_Init( void )
 	re.Init( NULL, NULL );
 	cls.disable_screen = 0;
 }
-void VID_Shutdown( void ) { re.Shutdown(); }
+void VID_Shutdown( void ) { if ( re.Shutdown ) re.Shutdown(); }
 void VID_CheckChanges( void ) { }
 /* ---- the loop */
 void Q_Loop( char *commands )

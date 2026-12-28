@@ -1,4 +1,4 @@
-/* PC: no input, the test script speaks to the console. Sound goes to the file RT_SOUND (raw, stereo,
+/* PC: with Q_WINDOW (make pc) a window, else no input, the test script speaks to the console. Sound goes to the file RT_SOUND (raw, stereo,
  * 22050 Hz, 16 bit). Follows rtcw/sys/rt_input_pc.c. GPL-3.0-or-later. */
 #undef fopen           /* the real one, see q_port.h */
 #include <malloc.h>
@@ -10,15 +10,25 @@
 
 int RT_HeapUsed( void );
 void Q_Memory( const char *what ) { printf( "[Q2] %s: %d KB of heap used\n", what, RT_HeapUsed() / 1024 ); }
+#ifdef Q_WINDOW
+#include "q_win.h"
+void Q_Init( void ) { }         /* the window comes with the picture: a server has none */
+void Q_Fatal( const char *text ) { Win_Fatal( text ); exit( 1 ); }
+#else
 void Q_Init( void ) { }
 void Q_Fatal( const char *text ) { exit( 1 ); }
+#endif
 static void listen( int ms );
 void Q_Input( int ms )
 {
 	int i;
 	for ( i = 1; i < 4; i++ )
 		Q_PadOther( i, q_padOther[i].buttons, q_padOther[i].x, q_padOther[i].y, ms );
+#ifdef Q_WINDOW
+	Win_Input( ms );
+#else
 	Q_Pad( 0, ms );
+#endif
 	listen( ms );
 }
 void RT_FrameLog( int frames ) { }
@@ -26,6 +36,9 @@ int main( int argc, char **argv )
 {
 	static char commands[4096];
 	int i;
+#ifdef Q_WINDOW
+	Win_Folder();
+#endif
 	for ( i = 1; i < argc; i++ )
 	{
 		strcat( commands, argv[i] );
@@ -42,6 +55,11 @@ static FILE *soundFile;
 qboolean RT_ChipInit( int *base, int *size )
 {
 	const char *name = getenv( "RT_SOUND" );
+#ifdef Q_WINDOW
+	if ( !name && !Win_Sound() )
+		return false;
+	if ( name )
+#endif
 	if ( !name || ( !soundFile && !( soundFile = fopen( name, "wb" ) ) ) )
 		return false;
 	*base = 0;
@@ -50,8 +68,13 @@ qboolean RT_ChipInit( int *base, int *size )
 }
 static int heard;           /* the sound goes with the pictures, not with the clock */
 int RT_ChipTime( void ) { return heard; }
+#ifdef Q_WINDOW
+void RT_ChipLock( void ) { Win_Lock( 1 ); }
+void RT_ChipUnlock( void ) { Win_Lock( 0 ); }
+#else
 void RT_ChipLock( void ) { }
 void RT_ChipUnlock( void ) { }
+#endif
 static void check( int at, int size )
 {
 	if ( at < 0 || size < 0 || at + size > (int)sizeof( memory ) || ( at | size ) & 3 )
@@ -93,16 +116,18 @@ void RT_ChipPlay( int c, int at, int samples, int how, int rate, int volume, int
 /* no thread: read when the game waits for it, or after the next picture */
 void RT_ReadSoon( void ) { }
 void RT_ReadWait( void ) { Snd_Read(); }
-static void listen( int ms )
+/* stereo, 22050 Hz */
+void Chip_Mix( short *out, int count )
 {
-	int i, c, n, start = heard;
-	for ( i = 0; soundFile && i < 22050 * ms / 1000; i++ )
+	static int samples;
+	int i, c, n;
+	for ( i = 0; i < count; i++, out += 2 )
 	{
 		float left = 0, right = 0;
-		short out[2];
-		heard = start + i * 1000 / 22050;
-		if ( i % 800 == 0 )
+		if ( samples % 800 == 0 )
 			RT_SoundFeed();
+		if ( ++samples % 441 == 0 )
+			heard += 20;
 		for ( c = 0; c < 64; c++ )
 		{
 			if ( !ch[c].on )
@@ -131,8 +156,18 @@ static void listen( int ms )
 		}
 		out[0] = left < -32768 ? -32768 : left > 32767 ? 32767 : left;
 		out[1] = right < -32768 ? -32768 : right > 32767 ? 32767 : right;
-		fwrite( out, 4, 1, soundFile );
 	}
-	heard = start + ms;
+}
+static void listen( int ms )
+{
+	static short out[2 * 4410];
+	static int rest;
+	int n = ( rest += 22050 * ms ) / 1000;
+	rest %= 1000;
+	if ( soundFile )
+	{
+		Chip_Mix( out, n > 4410 ? 4410 : n );
+		fwrite( out, 4, n > 4410 ? 4410 : n, soundFile );
+	}
 	RT_ReadWait();
 }
