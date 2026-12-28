@@ -15,6 +15,7 @@ extern u8 *SoundRam;
 static u16 now[32][12];                       /* what the registers hold, to write only changes */
 static u8 sounding[32];
 static int cd_used;
+#define ROOM 2                                /* 6 dB below the loudest: many loud voices at once would be cut off */
 int sound_off;                                /* the menu is open */
 
 static void put(int n, int r, u16 v) {
@@ -62,7 +63,7 @@ void voice_init(void) {
 	spu_disable();
 	memset(now, 0xFF, sizeof now); memset(sounding, 0, sizeof sounding);
 	for (int n = 0; n < 32; n++) for (int r = 11; r < 17; r++) { g2_fifo_wait(); g2_write_32(0xA0700000 + n * 0x80 + r * 4, r < 16 ? 0x1FFF : 0); }
-	spu_master_mixer(15, 1);
+	spu_master_mixer(15 - ROOM, 1);
 	spu_cdda_volume(15, 15); spu_cdda_pan(0, 31);
 }
 void voice_exit(void) { spu_disable(); }
@@ -81,8 +82,8 @@ void voice_reg(int n, int r, const u16 *s) {
 	else if (r == 6 || r == 10 || r == 11) level(n, s);
 	else all(n, s);
 }
-static int master = 15;
-void voice_master(int v) { master = v; if (!sound_off) spu_master_mixer(v, 1); }
+static int master = 15 - ROOM;
+void voice_master(int v) { master = v > ROOM ? v - ROOM : v ? 1 : 0; if (!sound_off) spu_master_mixer(master, 1); }
 void sound_pause(int on) { sound_off = on; spu_master_mixer(on ? 0 : master, 1); }
 void voice_frame(void) {
 	for (int n = 0; n < 32; n++) { const u16 *s = sounding[n] ? scsp_voice(n) : NULL; if (s) samples(s); }
