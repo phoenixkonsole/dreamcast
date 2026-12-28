@@ -52,7 +52,7 @@ static void textures_end(void) { sq_wait(); sq_unlock(); }
 
 /* ---- colours: the colour RAM as texture dots, without and with the two colour offsets */
 static u16 colors[3][2048] __attribute__((aligned(32)));
-static u16 colors_time[3][128], big_time[3][8];
+static u16 colors_time[3][128], big_time[3][8], color_time[3][2048];      /* when 16, 256 and one of them changed */
 static u8 color_msb[2048];
 static int offset_now[3][3], color_mode = -1;
 static u16 cram_done;
@@ -102,14 +102,14 @@ static void make_colors(const Vdp2 *r) {
 			if (color_mode == 2 && cram_time[src + 1] > t) t = cram_time[src + 1];
 			if (!again && t < cram_done) continue;
 			u16 *to = colors[v] + b * 16, c16; int other = again;
-#define SET(i, c) (c16 = (c), other |= to[i] != c16, to[i] = c16)
+#define SET(i, c) do { c16 = (c); if (to[i] != c16 || moved || again) { other = 1; color_time[v][b * 16 + i] = video_now; } to[i] = c16; } while (0)
 			if (color_mode == 2) for (int i = 0; i < 16; i++) {
 				u32 c = T2ReadLong(Vdp2ColorRam, ((b * 16 + i) * 4) & 0xFFC);
-				other |= color_msb[b * 16 + i] != c >> 31; color_msb[b * 16 + i] = c >> 31;
+				const int moved = color_msb[b * 16 + i] != c >> 31; color_msb[b * 16 + i] = c >> 31;
 				SET(i, rgb(v, (c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10));
 			} else for (int i = 0; i < 16; i++) {
 				u32 c = ((u16 *)Vdp2ColorRam)[(b * 16 + i) & (color_mode ? 2047 : 1023)];
-				other |= color_msb[b * 16 + i] != c >> 15; color_msb[b * 16 + i] = c >> 15;
+				const int moved = color_msb[b * 16 + i] != c >> 15; color_msb[b * 16 + i] = c >> 15;
 				SET(i, rgb(v, c));
 			}
 			colors_time[v][b] = other || !colors_time[v][b] ? video_now : colors_time[v][b]; if (other) big_time[v][b >> 4] = video_now;
@@ -417,8 +417,16 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				stale = q->key != key; READS(at); READS(at + bytes - 1);
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
-			int p = (pal + i->coloroffset) & 0x7FF;
+			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
 			if (!stale) stale = i->colornumber == 0 ? stamps[p >> 4] >= q->time : i->colornumber == 1 ? big[p >> 8] >= q->time && newest_of(stamps, p, q->used) >= q->time : newest_color >= q->time;
+			if (stale && !old_look && i->colornumber == 1) {      /* a colour near one of its own changed: is it in there? */
+				const u16 *ct = color_time[l->colors]; const u32 pitch = i->isbitmap ? i->cellw : 8, t = q->time; stale = 0;
+				for (int r = 0; r < 8 && !stale; r++) {
+					const u8 *v = Vdp2Ram + ((at + r * pitch) & 0x7FFFF);
+					for (int c = 0; c < 8; c++) stale |= ct[(p + v[c]) & 2047] >= t;
+				}
+				if (!stale) q->time = now + 1;
+			}
 			if (!stale) continue;
 			const int asks = l->cc && i->specialcolormode == 3 && i->colornumber < 3;
 			int cc = 0, kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL);
@@ -594,7 +602,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 /* ---- the screen that turns */
 /* A big map in a quarter of its size, for the lines that lie far away: they see more of it than the big texture holds.
  * It holds 256 squares each way around the middle of what is seen, and is filled and renewed a part at a time. */
-static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[4], groups[4]; int next, full; } far;
+static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[4], used[64]; int next, full; } far;
 static struct Small { u32 key; u16 time, c[4]; } *small;     /* squares in small: what the same name looks like */
 #define SMALL 4096
 static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
@@ -611,7 +619,8 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (planes != far.planes) { far.planes = planes; memset(far.row, 0, sizeof far.row); far.full = 0; }
 	if (far.checked) {
 		int hit = i->colornumber > 1 && newest_color >= far.checked;
-		if (i->colornumber < 2 && newest_color >= far.checked) for (int k = 0; k < 128 && !hit; k++) hit = far.groups[k >> 5] >> (k & 31) & 1 && colors_time[l->colors][k] >= far.checked;
+		if (i->colornumber < 2 && newest_color >= far.checked) for (int k = 0; k < 128 && !hit; k++) if (colors_time[l->colors][k] >= far.checked)
+			for (int c = k * 16; c < k * 16 + 16; c++) hit |= far.used[c >> 5] >> (c & 31) & 1 && color_time[l->colors][c] >= far.checked;
 		for (int k = 0; k < 128 && !hit; k++) hit = far.reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= far.checked;
 		if (hit) far.changed = now;
 	}
@@ -632,8 +641,8 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 					far.reads[(m.at & 0x7FFFF) >> 17] |= 1u << (m.at >> 12 & 31);
 					const int p = (m.pal + i->coloroffset) & 0x7FF;
 					int kind = make_square(l, m.at, bytes >> 3, m.flip, colors[l->colors] + p, 0, NULL); work--;
-					if (i->colornumber == 0) far.groups[p >> 9] |= 1u << (p >> 4 & 31);
-					if (i->colornumber == 1) for (int k = 0; k < 8; k++) if (used_colors >> k & 1) { int b = ((p >> 4) + k * 2) & 127; far.groups[b >> 5] |= 3u << (b & 31); }
+					if (i->colornumber == 0) far.used[p >> 5] |= 0xFFFFu << (p & 16);
+					if (i->colornumber == 1) for (int k = 0; k < 64; k++) { int c = (p + Vdp2Ram[(m.at + k) & 0x7FFFF]) & 2047; far.used[c >> 5] |= 1u << (c & 31); }
 					for (int k = 0; k < 4; k++) {
 						u32 a = 0, b = 0, c = 0, n = 0;
 						if (kind) for (int j = k * 16; j < k * 16 + 16; j++) if (dots[j] & 0x8000) { n++; a += dots[j] >> 10 & 31; b += dots[j] >> 5 & 31; c += dots[j] & 31; }
@@ -1414,7 +1423,7 @@ void video_again(void) { draw(); }
 void video_flush(void) {
 	video_now = 2; vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
-	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time);
+	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time);
 	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
 	tex_clear();
 	vdp2_touched = 1;
