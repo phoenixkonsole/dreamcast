@@ -4033,37 +4033,18 @@ u8 Cs2GetIP(int autoregion) {
          memcpy(&cdip->firstprogaddr, buf+0xF0, sizeof(u32));
          memcpy(&cdip->firstprogsize, buf+0xF4, sizeof(u32));
 #else
-         cdip->ipsize = (buf[0xE0] << 24) | (buf[0xE1] << 16) |
-                        (buf[0xE2] << 8) | buf[0xE3];
-         cdip->msh2stack = (buf[0xE8] << 24) | (buf[0xE9] << 16) |
-                           (buf[0xEA] << 8) | buf[0xEB];
-         cdip->ssh2stack = (buf[0xEC] << 24) | (buf[0xED] << 16) |
-                           (buf[0xEE] << 8) | buf[0xEF];
-         cdip->firstprogaddr = (buf[0xF0] << 24) | (buf[0xF1] << 16) |
-                               (buf[0xF2] << 8) | buf[0xF3];
-         cdip->firstprogsize = (buf[0xF4] << 24) | (buf[0xF5] << 16) |
-                               (buf[0xF6] << 8) | buf[0xF7];
-
-         if (cdip->msh2stack == 0 )
-         {
-            cdip->msh2stack = 0x6002000;
+         {  /* the bytes are unsigned: 0x060FC000 must not become 0xFFFFC000 */
+            const u8 *h = (const u8 *)buf;
+#define HEAD_LONG(o) ((u32)h[o] << 24 | h[(o) + 1] << 16 | h[(o) + 2] << 8 | h[(o) + 3])
+            cdip->ipsize = HEAD_LONG(0xE0);
+            cdip->msh2stack = HEAD_LONG(0xE8);
+            cdip->ssh2stack = HEAD_LONG(0xEC);
+            cdip->firstprogaddr = HEAD_LONG(0xF0);
+            cdip->firstprogsize = HEAD_LONG(0xF4);
+#undef HEAD_LONG
          }
-
-         // for Panzer Dragoon Zwei. This operation is not written in the document. 
-         if (cdip->msh2stack & 0x80000000)
-         {
-            cdip->msh2stack = 0x06000000 + (cdip->msh2stack & 0x0000FFFF );
-         }
-
-         if (cdip->ssh2stack == 0 )
-         {
-            cdip->ssh2stack = 0x6001000;
-         }
-
-         if (cdip->ssh2stack & 0x80000000)
-         {
-            cdip->ssh2stack = 0x06000000 + (cdip->ssh2stack & 0x0000FFFF);
-         }
+         if (cdip->msh2stack == 0) cdip->msh2stack = 0x6002000;
+         if (cdip->ssh2stack == 0) cdip->ssh2stack = 0x6001000;
 #endif
 
          if (autoregion)
