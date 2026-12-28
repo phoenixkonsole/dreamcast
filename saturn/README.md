@@ -48,11 +48,11 @@ im Speicher des Saturn sichern, landet immer auf der VMU.
 
 | Teil | Lösung |
 |---|---|
-| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt, Warteschleifen übersprungen |
+| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit_asm.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt. Wartet ein Programm, schläft der Prozessor, auch in großen Schleifen und über Interrupts hinweg |
 | VDP1, VDP2 | Polygone und Ebenen zeichnet der PowerVR (`sys/video.c`), mit Prioritäten, Fenstern, Halbtransparenz, Zeilenfarben und drehenden Ebenen |
-| 68000 | Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
-| SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`) |
-| Laufwerk | eigener Thread liest voraus (`sys/dcdisc.c`) |
+| 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), Seltenes macht der Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
+| SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`), 6 dB leiser gemischt, damit laute Stellen nicht verzerren |
+| Laufwerk | eigener Thread liest voraus (`sys/dcdisc.c`), Verzeichnisse bleiben im Speicher |
 | BIOS | nachgebaut (`engine/yabause/bios.c`) |
 
 Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (GPL v2 oder neuer), gekürzt in `engine/yabause/`.
