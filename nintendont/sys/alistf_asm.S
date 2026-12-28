@@ -105,16 +105,6 @@
 	.text
 
 /* 16 samples: bytes (at address ^ 3), to, the two factors, what the 16 values of 4 bits mean */
-	.macro ONE
-	fmov.s @(r0,r7),fr2
-	fadd fr3,fr2
-	fmac fr0,fr4,fr2
-	fmov fr5,fr3
-	fmul fr0,fr3
-	fmov fr2,fr0
-	fmov.s fr2,@r5
-	add #4,r5
-	.endm
 	.align 5
 	.globl S(af_decode)
 S(af_decode):
@@ -126,20 +116,44 @@ S(af_decode):
 	fmov.s @r5+,fr0
 	fmul fr5,fr3
 	mov #8,r2
-1:	mov r4,r0
+	mov r5,r6
+	add #4,r6
+	mov r4,r0
 	xor #3,r0
 	mov.b @r0,r1
 	add #1,r4
 	mov r1,r0
 	and #0xF0,r0
 	shlr2 r0
-	ONE
+	.align 2
+1:	fmov.s @(r0,r7),fr2		/* fr0: the last one, fr3: the one before, times its factor */
 	mov r1,r0
+	fmov fr5,fr6
 	and #15,r0
+	fmul fr0,fr6
 	shll2 r0
+	fadd fr3,fr2
+	fmov.s @(r0,r7),fr1
+	mov r4,r0
+	fmov fr5,fr3
+	fmac fr0,fr4,fr2
+	xor #3,r0
+	fadd fr6,fr1
+	mov.b @r0,r1
+	add #1,r4
 	dt r2
-	ONE
-	bf 1b
+	fmov fr2,fr0
+	fmov.s fr2,@r5
+	fmac fr0,fr4,fr1
+	mov r1,r0
+	fmul fr2,fr3
+	and #0xF0,r0
+	add #8,r5
+	shlr2 r0
+	fmov.s fr1,@r6
+	add #8,r6
+	bf/s 1b
+	fmov fr1,fr0
 	OUT
 	rts
 	nop

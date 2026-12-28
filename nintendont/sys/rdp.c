@@ -690,6 +690,11 @@ static void load_tile(int n, int sl, int tl, int sh, int th) {
 			const u32 *s = &RAM32(a); u32 p = at >> 2, o = odd >> 2;
 			for (int x = w >> 1; x; x--, s += 2, p++) { u32 u = s[0], v = s[1], q = (p ^ o) & 511; tmem[q] = (u & 0xFFFF0000) | v >> 16; tmem[q | 512] = u << 16 | (v & 0xFFFF); }
 		} else if (siz == 3) for (int x = 0; x < w; x++) { u32 v = RAM32((a & ~3u) + x * 4), p = ((at + x * 2) ^ odd) & 0x7FF; TH(p) = v >> 16; TH(p | 0x800) = v; }
+		else if (!(a & 3) && (at >> 2 & 1023) + (row + 7) / 8 * 2 <= 1024 && a + row + 8 <= rdram_size) {      /* in pairs, every second line turned round */
+			const u32 *s = &RAM32(a); u32 *d = &tmem[at >> 2 & 1023]; int k = (row + 3) >> 2;
+			if (!odd) { for (; k > 1; k -= 2, s += 2, d += 2) { u32 p = s[0], q = s[1]; d[0] = p; d[1] = q; } if (k) d[0] = s[0]; }
+			else { for (; k > 1; k -= 2, s += 2, d += 2) { u32 p = s[0], q = s[1]; d[0] = q; d[1] = p; } if (k) d[1] = s[0]; }
+		}
 		else if (!(a & 3)) { const u32 *s = &RAM32(a); at >>= 2; odd >>= 2; for (u32 i = 0; i < (row + 3) >> 2; i++) tmem[((at + i) ^ odd) & 1023] = s[i]; }
 		else for (u32 i = 0; i < row; i++) TB((at + i) ^ odd) = RAM8(a + i);
 	}
