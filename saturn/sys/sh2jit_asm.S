@@ -489,6 +489,43 @@ c_cdflags:	.long	CD_FLAGS
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
 	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l)
 
+! High work RAM where code is in the same 256 bytes: programs often have their variables there. The bits of each 32 bytes tell. r0 is the
+! offset, r12 the memory, the value has been pushed
+#define NEAR(name, full, move...) \
+	.align 5 ;\
+	.global name ;\
+name: ;\
+	mov.l	r2,@-r15 ;\
+	mov	r0,r1 ;\
+	mov.l	c_fine,r2 ;\
+	shlr8	r1 ;\
+	add	r14,r1 ;\
+	mov.l	r0,@-r15 ;\
+	add	r2,r1 ;\
+	mov.b	@r1,r1 ;\
+	shlr2	r0 ;\
+	shlr2	r0 ;\
+	shlr	r0 ;\
+	and	#7,r0 ;\
+	neg	r0,r0 ;\
+	shad	r0,r1 ;\
+	mov	r1,r0 ;\
+	tst	#1,r0 ;\
+	mov.l	@r15+,r0 ;\
+	bf	3f ;\
+	mov.l	@(4,r15),r1 ;\
+	mov.l	@r15+,r2 ;\
+	move ;\
+	rts ;\
+	add	#4,r15 ;\
+3:	bra	full ;\
+	mov.l	@r15+,r2
+	NEAR(_jit_wb_near, _jit_wb, xor #1,r0 ; mov.b r1,@(r0,r12))
+	NEAR(_jit_ww_near, _jit_ww, mov.w r1,@(r0,r12))
+	NEAR(_jit_wl_near, _jit_wl_any, swap.w r1,r1 ; mov.l r1,@(r0,r12))
+	.align 2
+c_fine:	.long	J_FLAGS + J_FINE
+
 ! Films write their dots to the memory of the VDP2 one after the other. When a value is there already nothing is to do, and when these
 ! 32 bytes are known to have changed in this picture nothing but to write
 	.align 5

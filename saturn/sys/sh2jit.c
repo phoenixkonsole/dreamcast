@@ -33,7 +33,7 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_wb_near[], jit_ww_near[], jit_wl_near[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
@@ -240,6 +240,7 @@ static struct { u16 *at; u32 val; } pool[64]; static int npool;
 typedef struct {
 	u8 kind, reg, size, val, write; s8 fix;
 	u8 save_t;                             /* 1, 2: T was 0, 1 */
+	u8 near;                               /* to work RAM where code is not far */
 	u8 pushed;                             /* a value that nobody will fetch is on the stack */
 	u16 *branch, *back;
 	u32 pc, value; int cycles;
@@ -338,12 +339,12 @@ static void put_stubs(void) {
 			break;
 		}
 		case S_STORE: {
-			static u8 *const f[3] = { jit_wb, jit_ww, jit_wl };
+			static u8 *const f[6] = { jit_wb, jit_ww, jit_wl, jit_wb_near, jit_ww_near, jit_wl_near };
 			int r = host_of[s->val];
 			if (r < 0) LDS(SLOT(s->val), r = 1);
 			PUSH(r);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
-			literal((u32)f[s->size], 1); E(0x410B); E(NOP);
+			literal((u32)f[s->size + s->near * 3], 1); E(0x410B); E(NOP);
 			bra(s->back); E(NOP);
 			break;
 		}
@@ -699,7 +700,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	}
 	u32 fix = range(where, rb, &base, g != 15);
 	Stub *s = stub(S_STORE, 18), *t = NULL; s->val = val; s->size = size; s->value = fix; E(BF);
-	if (g != 15) { marks(where, rb); t = stub(S_STORE, 18); u16 *b = t->branch; *t = *s; t->branch = b; E(BF); }
+	if (g != 15) { marks(where, rb); t = stub(S_STORE, 18); u16 *b = t->branch; *t = *s; t->branch = b; t->near = where == 1; E(BF); }
 	if (base == 1) { literal((u32)host_page(rb), 9); ptr_reg = -1; base = 9; }
 	if (!size) E(0xCA01);
 	if (r < 0) LDS(SLOT(val), r = 1);
@@ -976,7 +977,7 @@ static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 static u32 harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
 static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
 	memset(harm, 0, sizeof harm);
-	for (u32 q = a & ~31u; q < b; q += 32) FINE(granule_of(q)) |= 1 << (q >> 5 & 7);
+	for (u32 q = a & ~31u; q < b; q += 32) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
 	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
 		int g = granule_of(q);
 		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
@@ -987,7 +988,7 @@ void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = 0;
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
-	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 4096);
+	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	jit_stats.flushes++; memset(looks, 0, sizeof looks);
 }
 static void kill_block(Block *k) {
@@ -1033,7 +1034,7 @@ static void written(u32 a, u32 size) {
 			if (k->flags & DEAD) *link = nodes[*link].next;
 			else { link = &nodes[*link].next; left++; }
 		}
-		if (!left) FINE(g) = 0;
+		if (!left) { FINE(g) = 0; if (g < 4096) MARK(1)[g + J_FINE] = 0; }
 		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
@@ -1351,7 +1352,7 @@ u8 *jit_c_ptr(u32 a, int write) {
 
 /* ---- the interface of a processor core */
 SH2_struct *sh2_context(int slave) {
-	if (!arena) arena = calloc(1, 0x82000);
+	if (!arena) arena = calloc(1, 0x82020);
 	return (SH2_struct *)(arena + slave * 0x20000);
 }
 static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
