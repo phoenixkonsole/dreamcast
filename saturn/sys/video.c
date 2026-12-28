@@ -286,7 +286,7 @@ typedef struct {
 
 static u32 frame_no;
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
-static u32 no_overview;
+static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
 static int ring_shape(Ring *g, int lw, int lh) {
 	const u32 size = 128u << (lw + lh); u32 at = 0;
 	if (g->lw == lw && g->lh == lh && g->size == size) { g->used = frame_no; return 1; }
@@ -295,6 +295,7 @@ static int ring_shape(Ring *g, int lw, int lh) {
 		for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o != g && o->size && (u16)(frame_no - o->used) <= since && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) free = 0; }
 		if (free) goto found;
 	}
+	if (frame_no - tidied > 40) { tidy = 1; return 0; }
 	if (g != ring + 5) { no_overview = frame_no + 300; ring[5].size = 0; }      /* rather a coarse distance than a screen less */
 	return 0;
 found:
@@ -704,11 +705,11 @@ static void turn_setup(Turn *t, int which, const Vdp2 *r) {
 	t->dx = p->A * p->deltaXst + p->B * p->deltaYst; t->dy = p->D * p->deltaXst + p->E * p->deltaYst;
 }
 /* the map coordinates of a line; 0 when it is not drawn */
-static int turn_line(Turn *t, int j, float x0, float x1, float *uv) {
+static int turn_line(Turn *t, float j, float x0, float x1, float *uv) {
 	vdp2rotationparameter_struct *p = &t->p;
 	float kx = p->kx, ky = p->ky, xp = p->Xp;
 	if (p->coefenab) {
-		float k = Vdp2ReadCoefficientMode0_2(p, p->coeftbladdr + (int)(p->deltaKAst * j) * p->coefdatasize, Vdp2Ram);
+		float k = Vdp2ReadCoefficientMode0_2(p, p->coeftbladdr + (int)(p->deltaKAst * (int)j) * p->coefdatasize, Vdp2Ram);
 		if (p->msb) return 0;
 		if (p->coefmode == 0) kx = ky = k; else if (p->coefmode == 1) kx = k; else if (p->coefmode == 2) ky = k; else xp = k;
 	}
@@ -724,11 +725,13 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	if (!see.n) return;
 	static Turn t; turn_setup(&t, which, r);
 	const float ws = width > 512 ? 2 : 1;                       /* it has 320 dots at most */
+	const int hs = height > 256 ? 2 : 1;                        /* and in a picture of two halves each of its lines is there twice */
 	static float uv[512][4]; static u8 on[512];
 	float lo[2] = { 1e9, 1e9 }, hi[2] = { -1e9, -1e9 };
 	int flat = !t.p.coefenab;
 	for (int j = y0; j < y1; j++) {
-		on[j] = turn_line(&t, j, 0, width / ws, uv[j]);
+		if (hs == 2 && (j & 1) && j > y0) { on[j] = on[j - 1]; memcpy(uv[j], uv[j - 1], sizeof *uv); continue; }
+		on[j] = turn_line(&t, j / hs, 0, width / ws, uv[j]);
 		if (on[j]) for (int k = 0; k < 4; k++) { float c = uv[j][k]; if (c < lo[k & 1]) lo[k & 1] = c; if (c > hi[k & 1]) hi[k & 1] = c; }
 	}
 	if (lo[0] > hi[0]) return;
@@ -751,6 +754,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 		int nx = (int)(uv[m][0] + uv[m][2]) >> 4, ny = (int)(uv[m][1] + uv[m][3]) >> 4;    /* what lies near, and from there to the side where most is seen */
 #define AROUND(n, a, b) (((a) < (n) - 192 ? (n) - 192 : (a)) + ((b) > (n) + 192 ? (n) + 192 : (b))) / 2
 		if (overview(l, whole_w, whole_h, AROUND(nx, cx0, cx1), AROUND(ny, cy0, cy1))) split = 1;
+		else { if (cx1 - cx0 >= mw && whole_w > mw) { cx0 = nx - mw / 2; cx1 = cx0 + mw - 1; } if (cy1 - cy0 >= mh && whole_h > mh) { cy0 = ny - mh / 2; cy1 = cy0 + mh - 1; } }     /* at least what is near is right */
 	}
 	if (split) {
 		float b[4] = { 1e9, 1e9, -1e9, -1e9 }; int up = m, down = m, more = 3;
@@ -780,13 +784,14 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 			for (int c = 0; c < 3; c++) {
 				int from = cut[c] < a.y0 ? a.y0 : cut[c], to = cut[c + 1] > a.y1 ? a.y1 : cut[c + 1];
 				if (from >= to) continue;
-				turn_line(&t, from, s0, s1, w); memcpy(q, w, 16);
-				turn_line(&t, to, s0, s1, w); memcpy(q + 4, w, 16);
+				turn_line(&t, (float)from / hs, s0, s1, w); memcpy(q, w, 16);
+				turn_line(&t, (float)to / hs, s0, s1, w); memcpy(q + 4, w, 16);
 				STRIP(from, a.x0, from, a.x1, to);
 			}
 			continue;
 		}
-		for (int j = a.y0; j < a.y1; j++) {
+		for (int j = a.y0, e_; j < a.y1; j = e_) {
+			e_ = hs == 2 && !(j & 1) && j + 1 < a.y1 && (j + 1 < near0 || j >= near0) && (j + 1 < near1 || j >= near1) ? j + 2 : j + 1;
 			if (!on[j]) continue;
 			float w = width, s0 = a.x0 / w, s1 = a.x1 / w, *c = uv[j], du = c[2] - c[0], dv = c[3] - c[1];
 			if (over >= 2) {                                /* only where the map is */
@@ -801,10 +806,10 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 			}
 			float q[8] = { c[0] + du * s0, c[1] + dv * s0, c[0] + du * s1, c[1] + dv * s1 };
 			q[4] = q[0]; q[5] = q[1]; q[6] = q[2]; q[7] = q[3];
-			if (j + 1 < a.y1 && on[j + 1] && over < 2 && (video_filter & 1)) {
-				float *e = uv[j + 1]; q[4] = e[0] + (e[2] - e[0]) * s0; q[5] = e[1] + (e[3] - e[1]) * s0; q[6] = e[0] + (e[2] - e[0]) * s1; q[7] = e[1] + (e[3] - e[1]) * s1;
+			if (e_ < a.y1 && on[e_] && over < 2 && (video_filter & 1)) {
+				float *e = uv[e_]; q[4] = e[0] + (e[2] - e[0]) * s0; q[5] = e[1] + (e[3] - e[1]) * s0; q[6] = e[0] + (e[2] - e[0]) * s1; q[7] = e[1] + (e[3] - e[1]) * s1;
 			}
-			STRIP(j, s0 * w, j, s1 * w, j + 1);
+			STRIP(j, s0 * w, j, s1 * w, e_);
 		}
 	}
 }
@@ -1417,6 +1422,8 @@ static void draw(void) {
 		textures_begin();
 		make_colors(r);
 		int n = vdp2_bands ? vdp2_bands : 1, scale = height > 256 ? 2 : 1;
+		tidy = 0;
+	again:
 		for (int b = 0; b < n; b++) {
 			const Vdp2 *q = vdp2_bands ? &vdp2_band[b].regs : Vdp2Regs;
 			int y0 = b ? vdp2_band[b].line * scale : 0, y1 = b + 1 < n ? vdp2_band[b + 1].line * scale : height;
@@ -1425,6 +1432,7 @@ static void draw(void) {
 			back_screen(q, y0, y1);
 			screens(q, y0, y1, b);
 		}
+		if (tidy) { tidy = 0; tidied = frame_no; for (int k = 0; k < 6; k++) ring[k].size = 0; begin(); goto again; }
 		sprites(r);
 		textures_end();
 	}
@@ -1481,6 +1489,7 @@ int video_save(STATE *f) {
 	return 0;
 }
 int video_load(STATE *f) {
+	if (f->pos >= f->size) { frame[0].n = frame[1].n = 0; video_flush(); return 0; }      /* from the version for the PC */
 	st_read(&back, sizeof back, 1, f); back &= 1;
 	for (int i = 0; i < 2; i++) {
 		Item *keep = frame[i].item; st_read(&frame[i], sizeof frame[i], 1, f); frame[i].item = keep;

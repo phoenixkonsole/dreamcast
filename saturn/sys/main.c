@@ -378,6 +378,12 @@ int main(void) {
 	for (;;) {
 		u32 b = held(0) | scripted();
 		frames++;
+#ifdef STATE_FILE                            /* a state of the version for the PC: the test starts in the middle of a game */
+		{ extern const u8 state_file[], state_file_end[];
+		  __asm__(".section .rodata\n.balign 4\n.global _state_file\n_state_file: .incbin \"" STATE_FILE "\"\n.global _state_file_end\n_state_file_end:\n.previous");
+		  char n[12]; sprintf(n, "%d", (int)frames - 3); if (!saturn_skip) video_text(4, 456, WHITE, n);
+		  if (frames == 3) printf("SAT state file: %d\n", saturn_unpack(state_file, state_file_end - state_file)); }
+#endif
 #ifdef STATE_TEST
 		if (frames == STATE_TEST) state_save(0);
 		if (frames == STATE_TEST + 60) state_load(0);

@@ -1,7 +1,9 @@
 /* The emulator on a PC: no window, no sound. Plays a disc for some frames, writes pictures of them and
  * says what the machine is doing. It is the reference the Dreamcast version is compared with.
  *
- *   host FOLDER FRAMES [OUT_PREFIX] [-every N] [-keys "60:start 90:a"] [-state N] */
+ *   host FOLDER FRAMES [OUT_PREFIX] [-every N] [-keys "60:start 90:a"] [-state N] [-write N FILE]
+ *
+ * -write packs the state of that picture into a file; STATE_FILE of ../Makefile starts the Dreamcast version there. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,12 +62,13 @@ static void picture(const char *name) {
 	fclose(f);
 }
 int main(int n, char **a) {
-	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0;
+	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0, put = 0; const char *put_name = NULL;
 	const char *out = n > 3 && a[3][0] != '-' ? a[3] : NULL, *keys = "";
 	for (int i = 3; i < n; i++) {
 		if (!strcmp(a[i], "-every")) every = atoi(a[++i]);
 		else if (!strcmp(a[i], "-keys")) keys = a[++i];
 		else if (!strcmp(a[i], "-state")) state = atoi(a[++i]);
+		else if (!strcmp(a[i], "-write")) { put = atoi(a[++i]); put_name = a[++i]; }
 		else if (!strcmp(a[i], "-v")) verbose = 1;
 	}
 	folder = a[1];
@@ -87,6 +90,7 @@ int main(int n, char **a) {
 		saturn_frame();
 		if (getenv("SUMS") && f == atoi(getenv("SUMS"))) { extern void saturn_sums(void); saturn_sums(); }
 		if (state && f == state) { st = malloc(8 << 20); size = saturn_pack(st, 8 << 20); printf("save %zu bytes\n", size); }
+		if (put && f == put) { void *p = malloc(8 << 20); size_t n = saturn_pack(p, 8 << 20); FILE *o = fopen(put_name, "wb"); if (!o || fwrite(p, n, 1, o) != 1) return 1; fclose(o); free(p); }
 		if (state && f == state + 30) { printf("load %d\n", saturn_unpack(st, size)); state = 0; }
 		if (out && every && f % every == 0) { char name[256]; snprintf(name, sizeof name, "%s%04d.ppm", out, f); picture(name); }
 	}

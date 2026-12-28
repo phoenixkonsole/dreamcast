@@ -100,11 +100,11 @@ typedef signed short s16;
 #if defined(__LP64__)
 // Generic 64-bit
 typedef unsigned int u32;
-typedef unsigned long u64;
+typedef unsigned long u64 __attribute__((aligned(4)));      /* as on the SH-4, for the save states */
 typedef unsigned long pointer;
 
 typedef signed int s32;
-typedef signed long s64;
+typedef signed long s64 __attribute__((aligned(4)));
 
 #elif defined(_MSC_VER)
 typedef unsigned long u32;
