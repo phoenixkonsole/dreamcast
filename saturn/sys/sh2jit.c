@@ -1288,9 +1288,15 @@ static u32 real(u32 a, int size) { return size == 1 ? (u8)MappedMemoryReadByteNo
 static int harmless(u32 a) {                  /* registers that may be looked at any number of times */
 	if ((a & ~1u) == 0xFFFFFE10) return 1;
 	a &= 0x1FFFFFFF;
-	return (a & ~1u) == 0x05890008 || (a & ~1u) == 0x05F80004 || (a & ~1u) == 0x05D00010 || a == 0x00100063;
+	return (a & ~1u) == 0x05890008 || (a & ~1u) == 0x05F80004 || (a & ~1u) == 0x05D00010 || (a & ~3u) == 0x05FE007C || a == 0x00100063;
 }
+/* The JO ENGINE and others start a division only to let time pass. The dream has a unit of its own for that, which has to
+ * end with what the real one holds. */
+#define DIVISION(a) (((a) & ~0x1Fu) == 0xFFFFFF00 && ((a) & 0x1F) != 8 && ((a) & 0x1F) != 12)
+#define DIVIDES(c) (&(c)->onchip.DVSR)
+static int divides;
 static u32 watched(u32 a, int size) {
+	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
 	const u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	for (int i = pushes - 1; i >= 0; i--) if (pushed[i].at == (a & ~3u)) { if (size != 4) spoiled = 1; return pushed[i].val; }
 	if (!p && !harmless(a)) { spoiled = 1; return 0; }
@@ -1308,6 +1314,11 @@ static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) { spoiled = 1; }
 static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
 static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {     /* on the stack it does no harm: what lies there is not used any more */
 	const u32 sp = awake->regs.R[15];
+	if (DIVISION(a) && ((a & 0x1F) == 0 || ((a & 0x1F) == 4))) {
+		if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); }
+		if ((a & 4) && !dream->onchip.DVSR) spoiled = 1; else OnchipWriteLong(dream, a & 0x1FF, v);
+		return;
+	}
 	if (a >= sp || a < sp - 256 || pushes == 24) { spoiled = 1; return; }
 	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
 	pushed[pushes].at = a; pushed[pushes++].val = v;
@@ -1322,15 +1333,24 @@ static void consider(SH2_struct *c) {
 		dream->MappedMemoryWriteByte = (void *)d_wb; dream->MappedMemoryWriteWord = (void *)d_ww; dream->MappedMemoryWriteLong = (void *)d_wl;
 	}
 	awake = c; dream->regs = c->regs; dream->isslave = c->isslave; dream->cycles = 0;
-	trial.n = pushes = spoiled = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
-	for (int n = 0; n < 100 && !spoiled; n++) {
+	trial.n = pushes = spoiled = divides = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
+	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
+	 * and to wake up in that round is as good as in any other. */
+	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0;
+	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32);
+	for (int n = 0; n < 140 && !spoiled; n++) {
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
 		if (op != 0x001B) {
 			dream->instruction = op; opcodes[op](dream);
 			if (dream->regs.PC != trial.pc) continue;
-			if (memcmp(dream->regs.R, c->regs.R, sizeof c->regs.R) || dream->regs.SR.all != c->regs.SR.all || dream->regs.PR != trial.pr
-			    || dream->regs.GBR != c->regs.GBR || dream->regs.MACH != c->regs.MACH || dream->regs.MACL != c->regs.MACL) break;
+			if (spoiled) break;
+			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
+			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
+				if (rounds++) break;
+				was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); continue;
+			}
 		} else if (pc != trial.pc) break;
 		if (spoiled) break;
 		nap[c == SSH2] = trial; *f = 0; jit_stats.naps++;

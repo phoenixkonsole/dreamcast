@@ -62,13 +62,14 @@ static void picture(const char *name) {
 	fclose(f);
 }
 int main(int n, char **a) {
-	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0, put = 0; const char *put_name = NULL;
+	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0, put = 0; const char *put_name = NULL, *get_name = NULL;
 	const char *out = n > 3 && a[3][0] != '-' ? a[3] : NULL, *keys = "";
 	for (int i = 3; i < n; i++) {
 		if (!strcmp(a[i], "-every")) every = atoi(a[++i]);
 		else if (!strcmp(a[i], "-keys")) keys = a[++i];
 		else if (!strcmp(a[i], "-state")) state = atoi(a[++i]);
 		else if (!strcmp(a[i], "-write")) { put = atoi(a[++i]); put_name = a[++i]; }
+		else if (!strcmp(a[i], "-read")) get_name = a[++i];
 		else if (!strcmp(a[i], "-v")) verbose = 1;
 	}
 	folder = a[1];
@@ -77,6 +78,7 @@ int main(int n, char **a) {
 	if (r) return 1;
 	PerPad_struct *pad = PerPadAdd(&PORTDATA1);
 	void *st = NULL; size_t size = 0;
+	if (get_name) { static u8 all[8 << 20]; FILE *i = fopen(get_name, "rb"); size_t n = i ? fread(all, 1, sizeof all, i) : 0; printf("read %d\n", saturn_unpack(all, n)); }
 	for (int f = 1; f <= frames; f++) {
 		pad->padbits[0] = pad->padbits[1] = 0xFF;
 		for (const char *k = keys; *k; ) {          /* FRAME:BUTTON, held for 6 frames */

@@ -1246,7 +1246,7 @@ typedef struct {
 	s16 clip[4]; u16 gouraud[4]; u8 shape, clipping;
 } Item;
 #define ITEMS 3072
-static struct Frame { Item *item; int n; u16 erase; s16 ex0, ey0, ex1, ey1; int tvmr, fbcr; } frame[2];
+static struct Frame { Item *item; int n; u16 erase; s16 ex0, ey0, ex1, ey1; int tvmr, fbcr, first, kept; } frame[2];
 static int back;
 
 static Item *new_item(u8 *ram, Vdp1 *r) {
@@ -1335,11 +1335,22 @@ static void erased(struct Frame *f) {
 	f->n = 0; f->erase = Vdp1Regs->EWDR;
 	f->ex0 = (Vdp1Regs->EWLR >> 6) & 0x1F8; f->ey0 = Vdp1Regs->EWLR & 0x1FF; f->ex1 = (Vdp1Regs->EWRR >> 6) & 0x3F8; f->ey1 = (Vdp1Regs->EWRR & 0x1FF) + 1;
 }
+static int hides, drawn_last;
+static void forget_old(struct Frame *f) { if (f->first) { f->n -= f->first; memmove(f->item, f->item + f->first, f->n * sizeof(Item)); f->first = 0; } }
 static void v_start(void) {
 	struct Frame *f = frame + back;
 	f->tvmr = Vdp1Regs->TVMR; f->fbcr = Vdp1Regs->FBCR;
 	if ((Vdp1Regs->FBCR & 2) && Vdp1External.manualerase) { erased(f); Vdp1External.manualerase = 0; }
+	/* Some programs never clear, their new picture hides the old one completely. That is seen when it is drawn (hides below);
+	 * from then on the old one goes at once as long as about as much is drawn as before. */
+	f->kept = f->n > 0;
+	if (hides && f->n + drawn_last > ITEMS - 64) f->n = 0;
+	f->first = f->n;
 	Vdp1DrawCommands(Vdp1Ram, Vdp1Regs, NULL);
+	if (f->n < f->first) f->first = 0;
+	const int now = f->n - f->first;
+	if (hides && now * 10 >= drawn_last * 7) forget_old(f);
+	drawn_last = now;
 }
 static void swap_frames(void) {
 	int by_itself = !(Vdp1Regs->FBCR & 2);
@@ -1361,7 +1372,7 @@ static int cut(const P *a, int n, P *o, int axis, float at, int above) {
 	}
 	return m;
 }
-static struct { Head h; int l; float z, fx, fy; u32 alpha, flat, plus; int gouraud, half, tinted; Tint tint; } D;
+static struct { Head h; int l; float z, fx, fy, coarse; int left; u32 alpha, flat, plus; int gouraud, half, tinted; Tint tint; } D;
 static int tinted_channel(float g, int k) {  /* 0 to 31 of a colour without a texture */
 	int x = (int)(g * (255 / 31.0f));
 	if (D.tinted) { x = (x * (D.tint.mul[k] + 1) >> 8) + D.tint.plus[k]; if (x > 255) x = 255; }
@@ -1406,7 +1417,9 @@ static void clipped(const P *p, const s16 *c) {
 static void divided(const P *p, const s16 *c) {
 	/* two triangles bend a texture; the Saturn draws lines from side to side, small quads are close to that */
 	float ex = fabsf(p[0].x - p[1].x + p[2].x - p[3].x), ey = fabsf(p[0].y - p[1].y + p[2].y - p[3].y), e = ex > ey ? ex : ey;
-	int n = e < 2 ? 1 : e < 12 ? 2 : e < 48 ? 4 : 6;
+	e *= D.coarse; int n = e < 2 ? 1 : e < 12 ? 2 : e < 48 ? 4 : 6;      /* cut at the edge each part costs about 4, in strips 2 */
+	/* the lists have to do for all that follow, and the last ones are the nearest: a fair share for each, more for the big ones */
+	if (n > 1 && D.l != TR) { const int share = (list[D.l].end - list[D.l].at - D.left * 8) * (e < 48 ? 2 : 4) / (D.left + 8); while (n > 1 && n * (4 * n + 3) > share) n = n == 6 ? 4 : n / 2; }
 	if (n == 1) { clipped(p, c); return; }
 	float s = 1.0f / n;
 	int out = 0; for (int i = 0; i < 4; i++) out |= (p[i].x < c[0]) | (p[i].x > c[2]) | (p[i].y < c[1]) | (p[i].y > c[3]);
@@ -1446,6 +1459,31 @@ static void divided(const P *p, const s16 *c) {
 		if (j) for (int i = 0; i < n; i++) { P q[4] = { g[~j & 1][i], g[~j & 1][i + 1], o[i + 1], o[i] }; clipped(q, c); }
 	}
 }
+/* which of the middles of 16 x 16 dots are hidden */
+static u64 hidden[36];
+static void hide(const Item *i, const s16 *c) {
+	int up = i->y[0], dn = up;
+	for (int k = 1; k < 4; k++) { if (i->y[k] < up) up = i->y[k]; if (i->y[k] > dn) dn = i->y[k]; }
+	if (up < c[1]) up = c[1]; if (dn > c[3]) dn = c[3];
+	for (int j = (up + 7) >> 4; j < 36 && j * 16 + 8 <= dn; j++) {
+		const int y = j * 16 + 8; int lo = 9999, hi = -9999;
+		for (int k = 0; k < 4; k++) {
+			const int x0 = i->x[k], y0 = i->y[k], x1 = i->x[(k + 1) & 3], y1 = i->y[(k + 1) & 3];
+			if ((y0 < y && y1 < y) || (y0 > y && y1 > y)) continue;
+			if (y0 == y1) { if (x0 < lo) lo = x0; if (x1 < lo) lo = x1; if (x0 > hi) hi = x0; if (x1 > hi) hi = x1; continue; }
+			const int x = x0 + (x1 - x0) * (y - y0) / (y1 - y0);
+			if (x < lo) lo = x; if (x > hi) hi = x;
+		}
+		if (lo < c[0]) lo = c[0]; if (hi > c[2]) hi = c[2];
+		int a = (lo + 7) >> 4, b = (hi - 8) >> 4; if (a < 0) a = 0; if (b > 63) b = 63;
+		if (a <= b) hidden[j] |= (~0ull >> (63 - b + a)) << a;
+	}
+}
+static int all_hidden(int w, int h) {
+	const int n = (w + 7) >> 4; const u64 want = n > 63 ? ~0ull : (1ull << n) - 1;
+	for (int j = 0; j < 36 && j * 16 + 8 < h; j++) if ((hidden[j] & want) != want) return 0;
+	return 1;
+}
 static void sprites(const Vdp2 *r) {
 	struct Frame *f = frame + !back;
 	const int narrow = f->tvmr & 1, prio_of[8] = { r->PRISA & 7, r->PRISA >> 8 & 7, r->PRISB & 7, r->PRISB >> 8 & 7, r->PRISC & 7, r->PRISC >> 8 & 7, r->PRISD & 7, r->PRISD >> 8 & 7 };
@@ -1457,7 +1495,8 @@ static void sprites(const Vdp2 *r) {
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
 	D.fx = sx * (width > 512 ? (narrow ? 1 : 2) : (narrow ? 0.5f : 1));
 	D.fy = sy * (height > 256 && !(f->fbcr & 8) ? 2 : height <= 256 && (f->fbcr & 8) ? 0.5f : 1);
-	float seq = 0;
+	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each */
+	float seq = 0; const float step = 0.95f / (f->n > 2000 ? f->n : 2000);
 	Region see; region(&see, r, r->WCTLC >> 8 & 0xAF, 0, height);
 	s16 window[4] = { 0, 0, 0x7FFF, 0x7FFF };
 	if (!see.n) return;
@@ -1471,14 +1510,19 @@ static void sprites(const Vdp2 *r) {
 			clipped(p, window);
 		}
 	}
+	if (f->kept) memset(hidden, 0, sizeof hidden);
 	for (int n = 0; n < f->n; n++) {
-		Item *i = f->item + n; const vdp1cmd_struct *c = &i->c;
+		Item *i = f->item + n; const vdp1cmd_struct *c = &i->c; D.left = f->n - n;
 		int textured = i->shape < 4, mode = c->CMDPMOD & 7, w = 1, h = 1, kind = 2, prio, cc, shadow = 0, msb = 0, clamp = 1;
 		Tex *t = NULL; Pixel q = { 0 };
 		s16 clip[4]; memcpy(clip, i->clip, 8);
 		for (int k = 0; k < 2; k++) if (window[k] > clip[k]) clip[k] = window[k];
 		for (int k = 2; k < 4; k++) if (window[k] < clip[k]) clip[k] = window[k];
 		if (clip[0] >= clip[2] || clip[1] >= clip[3]) continue;
+		if (i->x[0] > clip[2] && i->x[1] > clip[2] && i->x[2] > clip[2] && i->x[3] > clip[2]) continue;      /* beside it */
+		if (i->y[0] > clip[3] && i->y[1] > clip[3] && i->y[2] > clip[3] && i->y[3] > clip[3]) continue;
+		if (i->x[0] < clip[0] - 1 && i->x[1] < clip[0] - 1 && i->x[2] < clip[0] - 1 && i->x[3] < clip[0] - 1) continue;
+		if (i->y[0] < clip[1] - 1 && i->y[1] < clip[1] - 1 && i->y[2] < clip[1] - 1 && i->y[3] < clip[1] - 1) continue;
 		if (textured) {
 			w = (c->CMDSIZE >> 8 & 0x3F) * 8; h = c->CMDSIZE & 0xFF;
 			if (!w || !h || !(t = texture(c, w, h)) || !t->kind) continue;
@@ -1500,7 +1544,8 @@ static void sprites(const Vdp2 *r) {
 			else if (r->CCCTL & 0x100) add = 1; else alpha = alpha * (32 - ratio_of[cc]) >> 5;
 		}
 		D.l = add || alpha < 255 ? TR : kind == 2 ? OP : PT;
-		D.z = DEPTH(prio, R_SPRITE) + seq; if (seq < 0.95f) seq += 1 / 2200.0f;
+		if (f->kept && n >= f->first && D.l == OP && (i->shape < 5)) hide(i, clip);
+		D.z = DEPTH(prio, R_SPRITE) + seq; seq += step;
 		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1);
 		D.alpha = alpha; D.gouraud = (mode & 4) && !black ? (textured ? 1 : 2) : 0; D.tint = own; D.tinted = (tinted || lines) && !black; D.half = mode == 2 || mode == 6; D.flat = black ? 0 : mul_of(&own) >> D.half & (D.half ? 0x7F7F7F : 0xFFFFFF); D.plus = D.tinted && textured ? plus_of(&own) : 0;
 		float iu = t ? 1.0f / (1 << t->lw) : 0, iv = t ? 1.0f / (1 << t->lh) : 0, u0 = 0, u1 = w * iu, v0 = 0, v1_ = h * iv, s;
@@ -1539,6 +1584,7 @@ static void sprites(const Vdp2 *r) {
 		}
 		if (whole) clipped(p, clip); else divided(p, clip);
 	}
+	if (f->kept) { hides = all_hidden(width * sx / D.fx, height * sy / D.fy); if (hides) forget_old(f); }
 }
 
 /* ---- text and boxes for the menu */
@@ -1710,6 +1756,7 @@ int video_load(STATE *f) {
 	for (int i = 0; i < 2; i++) {
 		Item *keep = frame[i].item; st_read(&frame[i], sizeof frame[i], 1, f); frame[i].item = keep;
 		if ((unsigned)frame[i].n > ITEMS) { frame[i].n = 0; return -1; }
+		frame[i].first = frame[i].kept = 0;
 		st_read(keep, sizeof(Item), frame[i].n, f);
 	}
 	video_flush();
