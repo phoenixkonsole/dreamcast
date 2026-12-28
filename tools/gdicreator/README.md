@@ -299,8 +299,8 @@ CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks. 
 **Without a game** the creator makes a disc that asks for an original Saturn CD: open the lid, change the disc, close the lid.
 Whether the drive of a real Dreamcast goes along with it is **not tested**; an emulator can only show the course of it.
 
-Not every game works, and many run slower than on a Saturn: the README of the emulator lists what was tried and how fast it was, in Flycast
-only. More: [saturn/README.md](../../saturn/README.md) (German).
+Not every game will work, and heavy scenes run slower than on a Saturn: the README of the emulator lists what was tried and how fast it was,
+in Flycast only. More: [saturn/README.md](../../saturn/README.md) (German).
 
 ```sh
 python tools/gdicreator/gdicreator.py GAME.cue --saturn OUTPUT --gdi
@@ -772,7 +772,7 @@ CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Mu
 **Ohne Spiel** entsteht eine Disc, die nach einer originalen Saturn-CD fragt: Deckel auf, Disc wechseln, Deckel zu.
 Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**. Ein Emulator zeigt nur den Ablauf.
 
-Nicht jedes Spiel geht, und viele laufen langsamer als auf dem Saturn. Was probiert wurde und wie schnell es war, nur in Flycast,
+Nicht jedes Spiel wird gehen, und schwere Szenen laufen langsamer als auf dem Saturn. Was probiert wurde und wie schnell es war, nur in Flycast,
 steht in [saturn/README.md](../../saturn/README.md).
 
 ```sh
