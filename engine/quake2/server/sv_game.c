@@ -73,7 +73,7 @@ void PF_dprintf (char *fmt, ...)
 	va_list		argptr;
 	
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	Com_Printf ("%s", msg);
@@ -101,7 +101,7 @@ void PF_cprintf (edict_t *ent, int level, char *fmt, ...)
 	}
 
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	if (ent)
@@ -129,7 +129,7 @@ void PF_centerprintf (edict_t *ent, char *fmt, ...)
 		return;	// Com_Error (ERR_DROP, "centerprintf to a non-client");
 
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	MSG_WriteByte (&sv.multicast,svc_centerprint);
@@ -151,7 +151,7 @@ void PF_error (char *fmt, ...)
 	va_list		argptr;
 	
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	Com_Error (ERR_DROP, "Game Error: %s", msg);
@@ -204,6 +204,12 @@ void PF_Configstring (int index, char *val)
 		val = "";
 
 	// change the string in sv
+	{	// a player may have chosen a very long look
+		static char	text[2048];
+		int			room = index >= CS_STATUSBAR && index < CS_AIRACCEL ? (CS_AIRACCEL - index) * MAX_QPATH : MAX_QPATH;
+		Com_sprintf (text, room < sizeof(text) ? room : sizeof(text), "%s", val);
+		val = text;
+	}
 	strcpy (sv.configstrings[index], val);
 	
 	if (sv.state != ss_loading)

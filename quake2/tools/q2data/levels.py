@@ -50,7 +50,54 @@ def for_logic(data):
     for part in keep:
         head += [at + len(out), len(part)]
         out += part + bytes(-len(part) % 4)
+    out += bytes(-len(out) % 4) + b"ORIG" + struct.pack("<I", checksum(data))      # others in the network compare it
     return data[:8] + struct.pack(f"<{LUMPS * 2}i", *head) + out
+
+
+def md4(data):
+    """RFC 1320; many Pythons come without it"""
+    m = 0xffffffff
+    a, b, c, d = 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476
+    data = data + b"\x80" + bytes((55 - len(data)) % 64) + struct.pack("<Q", len(data) * 8)
+    second = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+    third = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
+    for x in struct.iter_unpack("<16I", data):
+        aa, bb, cc, dd = a, b, c, d
+        for i in range(0, 16, 4):
+            t = a + (b & c | ~b & d) + x[i] & m
+            a = t << 3 & m | t >> 29
+            t = d + (a & b | ~a & c) + x[i + 1] & m
+            d = t << 7 & m | t >> 25
+            t = c + (d & a | ~d & b) + x[i + 2] & m
+            c = t << 11 & m | t >> 21
+            t = b + (c & d | ~c & a) + x[i + 3] & m
+            b = t << 19 & m | t >> 13
+        for i in range(0, 16, 4):
+            t = a + (b & c | b & d | c & d) + x[second[i]] + 0x5a827999 & m
+            a = t << 3 & m | t >> 29
+            t = d + (a & b | a & c | b & c) + x[second[i + 1]] + 0x5a827999 & m
+            d = t << 5 & m | t >> 27
+            t = c + (d & a | d & b | a & b) + x[second[i + 2]] + 0x5a827999 & m
+            c = t << 9 & m | t >> 23
+            t = b + (c & d | c & a | d & a) + x[second[i + 3]] + 0x5a827999 & m
+            b = t << 13 & m | t >> 19
+        for i in range(0, 16, 4):
+            t = a + (b ^ c ^ d) + x[third[i]] + 0x6ed9eba1 & m
+            a = t << 3 & m | t >> 29
+            t = d + (a ^ b ^ c) + x[third[i + 1]] + 0x6ed9eba1 & m
+            d = t << 9 & m | t >> 23
+            t = c + (d ^ a ^ b) + x[third[i + 2]] + 0x6ed9eba1 & m
+            c = t << 11 & m | t >> 21
+            t = b + (c ^ d ^ a) + x[third[i + 3]] + 0x6ed9eba1 & m
+            b = t << 15 & m | t >> 17
+        a, b, c, d = a + aa & m, b + bb & m, c + cc & m, d + dd & m
+    return struct.pack("<4I", a, b, c, d)
+
+
+def checksum(data):
+    """what Quake II says about a level, the same on every machine"""
+    a, b, c, d = struct.unpack("<4I", md4(data))
+    return a ^ b ^ c ^ d
 
 
 def cut(poly, axis, at):

@@ -178,10 +178,10 @@ PROTOCOL
 
 // protocol.h -- communications protocols
 
-#ifdef KINGPIN		// the console only plays with its like
-#define	PROTOCOL_VERSION	1034
+#ifdef KINGPIN		// not that of the original: it plays only with its like, on the console and the PC
+#define	PROTOCOL_VERSION	1036
 #else
-#define	PROTOCOL_VERSION	1035
+#define	PROTOCOL_VERSION	34
 #endif
 
 //=========================================
@@ -561,6 +561,14 @@ qboolean	NET_IsLocalAddress (netadr_t adr);
 char		*NET_AdrToString (netadr_t a);
 qboolean	NET_StringToAdr (char *s, netadr_t *a);
 void		NET_Sleep(int msec);
+// games in the internet, quake2/sys/q_online.c
+void		Online_Ask (void);				// for games, the answers go to M_AddToServerList
+qboolean	Online_Answer (char *what);		// in net_message; false: it is something else
+void		Online_Knock (char *address);	// before connecting: opens the router of the other one
+qboolean	Online_Called (char *what);		// the same at the server
+void		Online_Announce (void);			// our own game
+void		Online_Over (void);
+const char	*Online_Line (void);
 
 //============================================================================
 

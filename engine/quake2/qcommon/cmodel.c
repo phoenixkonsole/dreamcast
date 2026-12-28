@@ -623,7 +623,10 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (!buf)
 		Com_Error (ERR_DROP, "Couldn't load %s", name);
 
-	last_checksum = LittleLong (Com_BlockChecksum (buf, length));
+	if (length > 8 && !memcmp ((byte *)buf + length - 8, "ORIG", 4))	// of the level before it was converted
+		last_checksum = LittleLong (*(unsigned *)((byte *)buf + length - 4));
+	else
+		last_checksum = LittleLong (Com_BlockChecksum (buf, length));
 	*checksum = last_checksum;
 
 	header = *(dheader_t *)buf;

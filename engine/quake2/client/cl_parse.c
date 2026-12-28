@@ -361,6 +361,8 @@ void CL_ParseBaseline (void)
 	memset (&nullstate, 0, sizeof(nullstate));
 
 	newnum = CL_ParseEntityBits (&bits);
+	if (newnum < 0 || newnum >= MAX_EDICTS)
+		Com_Error (ERR_DROP, "CL_ParseBaseline: bad number %i", newnum);
 	es = &cl_entities[newnum].baseline;
 	CL_ParseDelta (&nullstate, es, newnum, bits);
 }
@@ -520,6 +522,11 @@ void CL_ParseConfigString (void)
 	if (i < 0 || i >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring > MAX_CONFIGSTRINGS");
 	s = MSG_ReadString(&net_message);
+	// one place each, only the lines of the status bar take several
+	{
+		int room = i >= CS_STATUSBAR && i < CS_AIRACCEL ? (CS_AIRACCEL - i) * MAX_QPATH : MAX_QPATH;
+		s[room < 2047 ? room - 1 : 2047] = 0;
+	}
 	strcpy (cl.configstrings[i], s);
 
 	// do something apropriate 
@@ -610,7 +617,7 @@ void CL_ParseStartSoundPacket(void)
 	{	// entity reletive
 		channel = MSG_ReadShort(&net_message); 
 		ent = channel>>3;
-		if (ent > MAX_EDICTS)
+		if (ent < 0 || ent >= MAX_EDICTS)
 			Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: ent = %i", ent);
 
 		channel &= 7;
@@ -630,7 +637,7 @@ void CL_ParseStartSoundPacket(void)
 	else	// use entity number
 		pos = NULL;
 
-	if (!cl.sound_precache[sound_num])
+	if (sound_num < 0 || sound_num >= MAX_SOUNDS || !cl.sound_precache[sound_num])
 		return;
 
 	S_StartSound (pos, ent, channel, cl.sound_precache[sound_num], volume, attenuation, ofs);
@@ -641,6 +648,39 @@ void SHOWNET(char *s)
 {
 	if (cl_shownet->value>=2)
 		Com_Printf ("%3i:%s\n", net_message.readcount-1, s);
+}
+
+/*
+=====================
+CL_Told
+
+A server may set what belongs to the game. Files, buttons and other servers are none of its business.
+=====================
+*/
+static void CL_Told (char *s)
+{
+	static const char *const may[] = { "cmd", "precache", "changing", "reconnect", "disconnect", "skins", "play", "stopsound", "echo", "centerview", "set", "" };
+	char	line[1024];
+	int		i, n;
+	if (Com_ServerState ())
+	{
+		Cbuf_AddText (s);
+		return;
+	}
+	while (*s)
+	{
+		n = strcspn (s, "\n;");
+		Com_sprintf (line, sizeof(line), "%.*s", n < 1000 ? n : 0, s);
+		s += n + (s[n] != 0);
+		Cmd_TokenizeString (line, false);
+		for (i=0 ; i<sizeof(may)/sizeof(may[0]) ; i++)
+			if (!strcmp (Cmd_Argv(0), may[i]))
+				break;
+		if (i == sizeof(may)/sizeof(may[0]))
+			Com_DPrintf ("not for a server: %s\n", line);
+		else if (line[0])
+			Cbuf_AddText (va("%s\n", line));
+	}
 }
 
 /*
@@ -734,7 +774,7 @@ void CL_ParseServerMessage (void)
 		case svc_stufftext:
 			s = MSG_ReadString (&net_message);
 			Com_DPrintf ("stufftext: %s\n", s);
-			Cbuf_AddText (s);
+			CL_Told (s);
 			break;
 			
 		case svc_serverdata:

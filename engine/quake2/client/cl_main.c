@@ -467,6 +467,7 @@ void CL_CheckForResend (void)
 
 	if (cls.realtime - cls.connect_time < 3000)
 		return;
+	Online_Knock (cls.servername);
 
 	if (!NET_StringToAdr (cls.servername, &adr))
 	{
@@ -831,6 +832,7 @@ void CL_PingServers_f (void)
 		Netchan_OutOfBandPrint (NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
 	}
 
+	Online_Ask ();
 	// send a packet to each address book entry
 	for (i=0 ; i<16 ; i++)
 	{
@@ -896,7 +898,9 @@ void CL_ConnectionlessPacket (void)
 
 	c = Cmd_Argv(0);
 
-	Com_Printf ("%s: %s\n", NET_AdrToString (net_from), c);
+	Com_DPrintf ("%s: %s\n", NET_AdrToString (net_from), c);
+	if (Online_Answer (c))
+		return;
 
 	// server connection
 	if (!strcmp(c, "client_connect"))
@@ -1520,7 +1524,6 @@ void CL_InitLocal (void)
 
 	Cmd_AddCommand ("precache", CL_Precache_f);
 
-	Cmd_AddCommand ("download", CL_Download_f);
 
 	//
 	// forward to server commands
@@ -1691,7 +1694,7 @@ void CL_Frame (int msec)
 
 	if (!cl_timedemo->value)
 	{
-		if (cls.state == ca_connected && extratime < 100)
+		if (cls.state == ca_connected && extratime < 10)
 			return;			// don't flood packets out while connecting
 		if (extratime < 1000/cl_maxfps->value)
 			return;			// framerate is too high

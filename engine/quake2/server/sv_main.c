@@ -501,6 +501,8 @@ void SV_ConnectionlessPacket (void)
 		SVC_GetChallenge ();
 	else if (!strcmp(c,"connect"))
 		SVC_DirectConnect ();
+	else if (Online_Called (c))
+		;
 	else if (!strcmp(c, "rcon"))
 		SVC_RemoteCommand ();
 	else
@@ -830,6 +832,8 @@ void Master_Heartbeat (void)
 	char		*string;
 	int			i;
 
+	Online_Announce ();
+
 	
 	if (!dedicated->value)
 		return;		// only dedicated servers send heartbeats
@@ -868,6 +872,8 @@ Informs all masters that this server is going down
 void Master_Shutdown (void)
 {
 	int			i;
+
+	Online_Over ();
 
 	if (!dedicated->value)
 		return;		// only dedicated servers send heartbeats

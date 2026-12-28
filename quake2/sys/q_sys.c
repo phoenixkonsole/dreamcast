@@ -134,9 +134,14 @@ void Q_Loop( char *commands )
 		if ( getenv( "RT_FAST" ) )
 			q_fast += atoi( getenv( "RT_FAST" ) );
 #endif
+#ifdef __DREAMCAST__
 		do
 			now = Sys_Milliseconds();
 		while ( now - before < 1 );
+#else
+		while ( ( now = Sys_Milliseconds() ) - before < 12 )
+			usleep( 1000 );
+#endif
 		Qcommon_Frame( now - before > 200 ? 200 : now - before );
 		before = now;
 		Q_SaveIdle();

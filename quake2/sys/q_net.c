@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <netdb.h>
 #include <unistd.h>
 #include "../../engine/quake2/client/client.h"
 #include "q_split.h"
@@ -56,7 +57,7 @@ static int port_of( void )
 	return PORT_SERVER;
 }
 /* opens the line once somebody wants it; it takes up to a minute with a modem */
-static qboolean ready( void )
+qboolean NET_Ready( void )
 {
 	if ( !wanted || line_state() != LINE_UP )
 		return false;
@@ -104,7 +105,7 @@ const char *NET_Line( void )
 	case LINE_NOTHING: return "No network adapter and no modem";
 	case LINE_FAILED: return "The line could not be opened";
 	case LINE_UP:
-		if ( !ready() )
+		if ( !NET_Ready() )
 			return "The line does not work";
 		line_ip( ip );
 		sprintf( text, "Your address: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3] );
@@ -128,7 +129,7 @@ qboolean NET_GetPacket( netsrc_t sock, netadr_t *from, sizebuf_t *m )
 		from->type = NA_LOOPBACK;
 		return true;
 	}
-	if ( !ready() )
+	if ( !NET_Ready() )
 		return false;
 	i = recvfrom( wire[sock], m->data, m->maxsize, 0, (struct sockaddr *)&a, &n );
 	if ( i <= 0 || i >= m->maxsize )
@@ -150,7 +151,7 @@ void NET_SendPacket( netsrc_t sock, int length, void *data, netadr_t to )
 		loop[sock ^ 1].m[i].size = length;
 		return;
 	}
-	if ( ( to.type != NA_IP && to.type != NA_BROADCAST ) || length > MAX_NETMSG || !ready() )
+	if ( ( to.type != NA_IP && to.type != NA_BROADCAST ) || length > MAX_NETMSG || !NET_Ready() )
 		return;
 	memset( &a, 0, sizeof( a ) );
 	a.sin_family = AF_INET;
@@ -176,13 +177,44 @@ char *NET_AdrToString( netadr_t a )
 }
 qboolean NET_StringToAdr( char *s, netadr_t *a )
 {
+	/* the last names that were asked for */
+	static struct { char name[64]; byte ip[4]; } was[8];
+	static int next;
+	struct addrinfo want, *found = NULL;
+	char name[64], *colon;
 	int ip[4], port = 0, i;
 	memset( a, 0, sizeof( *a ) );
 	a->type = NA_LOOPBACK;
 	if ( !strcmp( s, "localhost" ) )
 		return true;
 	if ( sscanf( s, "%d.%d.%d.%d:%d", &ip[0], &ip[1], &ip[2], &ip[3], &port ) < 4 )
-		return false;
+	{
+		snprintf( name, sizeof( name ), "%s", s );
+		if ( ( colon = strchr( name, ':' ) ) )
+		{
+			*colon = 0;
+			port = atoi( colon + 1 );
+		}
+		if ( !name[0] || !wanted || line_state() != LINE_UP )
+			return false;
+		for ( i = 0; i < 8 && strcmp( was[i].name, name ); i++ ) {}
+		if ( i == 8 )
+		{
+			memset( &want, 0, sizeof( want ) );
+			want.ai_family = AF_INET;
+			want.ai_socktype = SOCK_DGRAM;
+			if ( getaddrinfo( name, NULL, &want, &found ) || !found )
+				return false;
+			i = next++ & 7;
+			memcpy( was[i].ip, &( (struct sockaddr_in *)found->ai_addr )->sin_addr, 4 );
+			strcpy( was[i].name, name );
+			freeaddrinfo( found );
+		}
+		memcpy( a->ip, was[i].ip, 4 );
+		a->type = NA_IP;
+		a->port = htons( port );
+		return true;
+	}
 	for ( i = 0; i < 4; i++ )
 	{
 		if ( ip[i] < 0 || ip[i] > 255 )
