@@ -38,8 +38,8 @@ void jit_table_set(void) { jit_table = table[mode()]; }
 #define LINKS 24000
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
-#define ALL_PARTS (PARTS + 1)                          /* and what was looked at behind the block */
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[ALL_PARTS]; u16 size; u32 sum; } Block;
+#define LOOK 5                                       /* times 32 words */
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word */
 static Block *blocks; static int nblocks;
 static struct { u32 *site; u16 next; } *links; static int nlinks;
 static u16 heads[4096];
@@ -259,10 +259,10 @@ static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K
 static int is_code(u32 pc); static u32 code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
 typedef struct { u32 i, f, m; } Sets;
 u32 jit_scratch = 0x000F0FF0;                       /* f4-f11, f16-f19: a function does not return anything in them. Random programs do */
-static u32 ahead_from, ahead_to;                    /* that program: when it changes the block is not right any more */
+static u32 look_at, look_seen[LOOK]; static int looked;      /* that program, a bit for a word: when it changes the block is not right any more */
 static int ahead(u32 pc) {
-	u32 a = pc & 0x7FFFFF, b = a + 4; if (!ahead_to) { ahead_from = a; ahead_to = b; return 1; }
-	if (a > ahead_from) a = ahead_from; if (b < ahead_to) b = ahead_to; if (b - a > 640) return 0; ahead_from = a; ahead_to = b; return 1;
+	u32 a = (pc & 0x7FFFFF) >> 2; if (!looked) { looked = 1; look_at = a > 32 ? a - 32 : 0; memset(look_seen, 0, sizeof look_seen); }
+	a -= look_at; if (a >= LOOK * 32) return 0; look_seen[a >> 5] |= 1u << (a & 31); return 1;
 }
 static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first instruction does not need these */
 	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 }; todo[0].pc = pc; todo[0].k = none;
@@ -965,8 +965,21 @@ static void flush_all(void) {
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
 /* games clear the whole instruction cache when they load something: only what is different then has to go */
+/* what a line with code held when the blocks over it were made. Often the same program is loaded again to the same place: then
+   nothing has to be searched. Is a line not in here, or did it change in between, every block over it is looked at */
+static struct { u32 line, sum; } lines[8192];        /* line ~0: nobody knows */
+static u32 line_sum(u32 a) { const u32 *s = &RAM32(a & ~31u); u32 h = 0; for (int i = 0; i < 8; i++) h = (h + s[i]) * 0x9E3779B1u, h ^= h >> 15; return h; }
+static void mark_line(u32 a) {
+	u32 l = a >> 5; int bit = 1 << (l & 7), k = l & 8191;
+	if (!(line_has[l >> 3] & bit)) { line_has[l >> 3] |= bit; lines[k].line = l; lines[k].sum = line_sum(a); }
+	else if (lines[k].line == l && lines[k].sum != line_sum(a)) lines[k].line = ~0u;
+}
+#define SEEN(b, a) for (int k_ = 0; k_ < LOOK; k_++) for (u32 m_ = (b)->seen[k_], a = ((b)->look + k_ * 32) << 2; m_; m_ >>= 1, a += 4) if (m_ & 1)
+static void mark_seen(const Block *b) { SEEN(b, a) mark_line(a); }
 static u32 sum_of(const Block *b) {
-	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(b->part[p].at); for (int n = b->part[p].n; n > 0; n--) { x += *s++; y += x; } } return y ^ (x << 13 | x >> 19);
+	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(b->part[p].at); for (int n = b->part[p].n; n > 0; n--) { x += *s++; y += x; } }
+	const u32 *s = &RAM32(b->look << 2); for (int k = 0; k < LOOK; k++, s += 32) { const u32 *w = s; for (u32 m = b->seen[k]; m; m >>= 1, w++) if (m & 1) { x += *w; y += x; } }
+	return y ^ (x << 13 | x >> 19);
 }
 static void forget_block(int i) {
 	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
@@ -977,16 +990,28 @@ static void forget(u32 from, u32 to) {
 	if (from == ~0u) { if (!use_tlb) { use_tlb = 1; flush_all(); } return; }
 	if (to == ~0u) { if (!all_void) flush_all(); return; }
 	if (from == 1) { if (!all_void) for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && sum_of(&blocks[i]) != blocks[i].sum) forget_block(i); return; }
-	int any = 0; for (u32 a = from & ~31u; a < to && a < rdram_size; ) { if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; } if (line_has[a >> 8] & 1 << (a >> 5 & 7)) { any = 1; line_has[a >> 8] &= ~(1 << (a >> 5 & 7)); } a += 32; }
-	if (!any) return;
+	u32 lo = ~0u, hi = 0;
+	for (u32 a = from & ~31u; a < to && a < rdram_size; ) {
+		if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; }
+		u32 l = a >> 5;
+		if (line_has[l >> 3] & 1 << (l & 7) && (lines[l & 8191].line != l || lines[l & 8191].sum != line_sum(a))) {
+			line_has[l >> 3] &= ~(1 << (l & 7)); if (lines[l & 8191].line == l) lines[l & 8191].line = ~0u;
+			if (lo == ~0u) lo = a; hi = a + 32;
+		}
+		a += 32;
+	}
+	if (lo == ~0u) return;
+	from = lo; to = hi;                              /* whole lines: what is left over them afterwards is right as it is now */
 	const u32 a = from >> 8, z = (to - 1) >> 8; const Reach *r = &reach[1];
 	for (int i = 1; i < nblocks; i++, r++) {
 		if (r->first > z || r->last < a) continue;
 		Block *b = &blocks[i];
-		for (int p = 0; p < b->parts; p++) if (b->part[p].at < to && b->part[p].at + b->part[p].n * 4 > from) {
+		int in = 0; for (int p = 0; p < b->parts; p++) in |= b->part[p].at < to && b->part[p].at + b->part[p].n * 4 > from;
+		if (!in && (b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) in |= at < to && at + 4 > from;
+		if (in) { int p;
 			if (sum_of(b) != b->sum) forget_block(i);
-			else for (p = 0; p < b->parts; p++) for (u32 a = b->part[p].at & ~31u; a < b->part[p].at + b->part[p].n * 4; a += 32) line_has[a >> 8] |= 1 << (a >> 5 & 7);
-			break;
+			else for (p = 0; p < b->parts; p++) for (u32 a = b->part[p].at & ~31u; a < b->part[p].at + b->part[p].n * 4; a += 32) mark_line(a);
+			if (!b->dead) mark_seen(b);
 		}
 	}
 }
@@ -1110,7 +1135,7 @@ static u16 *build(u32 pc, Block *b) {
 	for (int n = 0; n < 8; n++) { int best = 0; for (int k = 1; k < 32; k++) if (host[k] < 0 && weight[k] > weight[best] ) best = k; if (weight[best] < 4) break; host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
 	for (int n = 0; n < 12; n++) { int best = -1; for (int k = 0; k < 32; k++) if (fhost[k] < 0 && !(fbad & BIT(k)) && fweight[k] > 0 && (best < 0 || fweight[k] > fweight[best])) best = k; if (best < 0) break; fhost[best] = forder[n]; }
-	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; owed = 0; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
+	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; owed = 0; looked = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
 	if (loop_pc) for (int i = 0; i < nins; i++) { int c = ins[i].op >> 26, f = ins[i].op & 63; if (c == 55 || c == 39 || c == 24 || c == 25 || c == 26 || c == 27 || (c == 0 && (f >= 44 || f == 16 || f == 18 || (f >= 20 && f < 24) || f >= 28) && !(f >= 32 && f < 44))) loop_pc = 0; }
@@ -1200,9 +1225,9 @@ static u16 *build(u32 pc, Block *b) {
 	island();
 	/* which memory it comes from */
 	b->parts = 0;
-	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; line_has[a >> 8] |= 1 << (a >> 5 & 7); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
-	if (ahead_to) { b->part[b->parts].at = ahead_from; b->part[b->parts++].n = (ahead_to - ahead_from) >> 2; for (u32 a = ahead_from & ~31u; a < ahead_to; a += 32) line_has[a >> 8] |= 1 << (a >> 5 & 7); }
-	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; line_has[(pc & 0x7FFFFF) >> 8] |= 1 << (pc >> 5 & 7); }
+	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; mark_line(a); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
+	b->look = look_at; if (looked) memcpy(b->seen, look_seen, sizeof look_seen); else memset(b->seen, 0, sizeof b->seen); mark_seen(b);
+	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; mark_line(pc & 0x7FFFFF); }
 	return begin;
 }
 
@@ -1217,7 +1242,8 @@ static Block *get(u32 pc) {
 	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
 	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
-	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
+	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
+	  SEEN(b, at) { if (at < lo) lo = at; if (at + 3 > hi) hi = at + 3; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
 	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
 	return b;
 }
