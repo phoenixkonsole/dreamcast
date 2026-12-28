@@ -9,7 +9,7 @@ Y    := ../engine/yabause
 OBJ  := $(OUT)/obj
 KEY  := saturn
 DEFS := $(if $(INTERPRETER),-DSH2_CORE=1) $(if $(STATS),-DSTATS) $(if $(WHERE),-DSTATS_WHERE) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(STATE),-DSTATE_TEST=$(STATE)) $(if $(STATE_FILE),'-DSTATE_FILE="$(STATE_FILE)"') $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(SUMS),-DSUMS=$(SUMS))
-FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
+FLAGS := $(KOS_CFLAGS) -std=gnu11 -O3 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
          -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec
 MACH := saturn scsp disc pack sh2jit sh2jit_asm m68kjit m68kjit_asm
@@ -34,6 +34,7 @@ creator: all
 jit-test: $(OUT)/jit.elf
 $(OUT)/jit.elf: $(OBJS) $(OBJ)/jit.o $(OBJ)/jit68.o
 	kos-cc -o $@ $^ -lm
+$(OBJ)/c68kexec.o: FLAGS += -O2
 $(OBJ)/jit.o $(OBJ)/jit68.o: FLAGS += -DTESTS=$(or $(TESTS),3000) -DFIRST=$(or $(FIRST),0)
 $(OBJ)/c68k_ini.inc: $(Y)/c68k/gen68k.c
 	mkdir -p $(OBJ)
