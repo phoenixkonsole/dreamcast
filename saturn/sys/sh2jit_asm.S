@@ -272,7 +272,53 @@ name: ;\
 2:	.long	_jit_pages ;\
 1:	.long	cname
 ! the value has been pushed, it is taken off; what the store costs beyond the instruction comes back
-#define STORE(name, cname, access) \
+/* video memory: when it really changes, that is noted. r1: &jit_pages[].marks, there is what is needed: the memory here,
+ * now, last, times, how many bits one of them stands for, times of the pages */
+#define VIDEO(order, move) \
+	mov.l	@r1,r1 ;\
+	mov	r0,r2 ;\
+	tst	r1,r1 ;\
+	bt	3f ;\
+	shll8	r2 ;\
+	shll2	r2 ;\
+	shll2	r2 ;\
+	cmp/pz	r2 ;\
+	bf	3f                   /* the frame buffer lies behind the memory of the VDP1 */ ;\
+	mov.l	r3,@-r15 ;\
+	mov.l	r4,@-r15 ;\
+	not	r11,r3 ;\
+	shlr	r3 ;\
+	and	r3,r0 ;\
+	mov.l	@r1+,r2 ;\
+	mov.l	@(16,r15),r3 ;\
+	add	r0,r2 ;\
+	order ;\
+	move	@r2,r4 ;\
+	cmp/eq	r3,r4 ;\
+	bt/s	7f ;\
+	mov.l	@r1+,r4 ;\
+	move	r3,@r2 ;\
+	mov.w	@r4,r4 ;\
+	mov.l	@r1+,r3 ;\
+	mov.w	r4,@r3 ;\
+	mov.l	@r1+,r3 ;\
+	mov.l	@r1+,r2 ;\
+	mov.l	@r1,r1 ;\
+	shld	r2,r0 ;\
+	add	r0,r0 ;\
+	mov.w	r4,@(r0,r3) ;\
+	mov	#-13,r3 ;\
+	sub	r2,r3 ;\
+	shld	r3,r0 ;\
+	add	r0,r0 ;\
+	mov.w	r4,@(r0,r1) ;\
+7:	mov.l	@r15+,r4 ;\
+	mov.l	@r15+,r3 ;\
+	add	#4,r15 ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#4,r15
+#define STORE(name, cname, access, order, move) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
@@ -283,7 +329,7 @@ name: ;\
 	PAGE ;\
 	mov.l	@r1+,r2 ;\
 	tst	r2,r2 ;\
-	bt	3f ;\
+	bt	6f ;\
 	mov.l	@r1,r1 ;\
 	shll8	r0 ;\
 	shll2	r0 ;\
@@ -317,6 +363,7 @@ name: ;\
 	mov.l	@r15+,r2 ;\
 	rts ;\
 	add	#4,r15 ;\
+6:	VIDEO(order, move) ;\
 3:	mov.l	@r15+,r0 ;\
 	mov	#-64,r1 ;\
 	mov	#-32,r2 ;\
@@ -346,6 +393,18 @@ name: ;\
 2:	.long	_jit_pages ;\
 1:	.long	cname
 
+	.macro ORDER_W
+	swap.b	r3,r3
+	exts.w	r3,r3
+	.endm
+	.macro ORDER_B
+	exts.b	r3,r3
+	.endm
+	.macro ORDER_L
+	swap.b	r3,r3
+	swap.w	r3,r3
+	swap.b	r3,r3
+	.endm
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -356,9 +415,9 @@ name: ;\
 	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop)
 	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop)
 	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R)
-	STORE(_jit_wb, _jit_c_wb, BYTE_W)
-	STORE(_jit_ww, _jit_c_ww, WORD_W)
-	STORE(_jit_wl, _jit_c_wl, LONG_W)
+	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b)
+	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
+	STORE(_jit_wl, _jit_c_wl, LONG_W, ORDER_L, mov.l)
 
 ! the divider of the SH7604, as jit_rl and jit_wl
 	.align 5

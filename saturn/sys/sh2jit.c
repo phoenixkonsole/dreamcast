@@ -23,6 +23,8 @@
 #include "yabause.h"
 #include "bios.h"
 #include "sh2jit.h"
+#include "vdp1.h"
+#include "vdp2.h"
 #include "saturn.h"
 
 extern opcodefunc opcodes[0x10000]; extern u16 *const scsp_chosen;
@@ -1150,7 +1152,10 @@ static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_
 static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
 #ifdef STATS_WHERE
 u32 jit_where[1024][2];                       /* what goes the slow way: address / 4 and kind, number */
-static void where(u32 a, int w) { u32 k = (a & ~3u) | w; int h = (k * 2654435761u) >> 22; for (int i = 0; i < 8; i++, h = (h + 1) & 1023) if (jit_where[h][0] == k || !jit_where[h][1]) { jit_where[h][0] = k; jit_where[h][1]++; return; } }
+#ifndef WHERE_MASK
+#define WHERE_MASK ~0xFFFFu
+#endif
+static void where(u32 a, int w) { u32 k = (a & WHERE_MASK) | w; int h = (k * 2654435761u) >> 22; for (int i = 0; i < 8; i++, h = (h + 1) & 1023) if (jit_where[h][0] == k || !jit_where[h][1]) { jit_where[h][0] = k; jit_where[h][1]++; return; } }
 #define WHERE(w) where(a, w);
 #else
 #define WHERE(w)
@@ -1200,7 +1205,9 @@ static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
 	if (!code_base || !blocks || !nodes) return -1;
-	for (u32 k = 0; k < 0x400; k++) { jit_pages[k].host = host_page(k << 20); jit_pages[k].marks = (k & ~0x200) == 2 ? low_mark : MARK(0); }
+	for (u32 k = 0; k < 0x400; k++) {
+		u8 *p = host_page(k << 20); jit_pages[k].host = p; jit_pages[k].marks = !p ? NULL : (k & ~0x200) == 2 ? low_mark : MARK(0);
+	}
 	jit_flush();
 	return 0;
 }
@@ -1332,7 +1339,13 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	if (c->jit[0] == LEAVE_TIME) consider(c);
 }
 static void notify(u32 a, u32 size) { if (size) written(a, size); }
-static void reset(SH2_struct *c) { nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
+static void video_pages(void) {                /* writes to video memory stay in assembly too: see VIDEO there */
+	static u16 none[128]; static struct { u8 *memory; u16 *now, *last, *times; int bits; u16 *pages; } video[2];
+	video[0] = (__typeof__(*video)){ Vdp1Ram, &video_now, &vdp1_last, vdp1_time, -7, none };
+	video[1] = (__typeof__(*video)){ Vdp2Ram, &video_now, &vdp2_last, vdp2_time, -5, vdp2_page };
+	if (Vdp1Ram && Vdp2Ram) for (int k = 0; k < 0x400; k += 0x200) { jit_pages[k | 0x5C].marks = (u8 *)&video[0]; jit_pages[k | 0x5E].marks = (u8 *)&video[1]; }
+}
+static void reset(SH2_struct *c) { video_pages(); nap[0].pc = nap[1].pc = 0; SH2InterpreterReset(c); if (blocks) { memset(io_site, 0, sizeof io_site); flush_wanted = 1; } }
 
 SH2Interface_struct SH2Jit = {
 	2, "SH-4", init, SH2InterpreterDeInit, reset, jit_exec,
