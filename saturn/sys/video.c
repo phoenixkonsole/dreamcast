@@ -52,7 +52,7 @@ static void textures_end(void) { sq_wait(); sq_unlock(); }
 
 /* ---- colours: the colour RAM as texture dots, without and with the two colour offsets */
 static u16 colors[3][2048] __attribute__((aligned(32)));
-static u16 colors_time[3][128], big_time[3][8], color_time[3][2048], offset_time[3];      /* when 16, 256 and one of them changed */
+static u16 colors_time[3][128], big_time[3][8], color_time[3][2048 + 256], offset_time[3];      /* when 16, 256 and one of them changed */
 static u8 color_msb[2048];
 static int offset_now[3][3], color_mode = -1;
 static u16 cram_done;
@@ -402,6 +402,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
 	memset(g->reads, 0, sizeof g->reads);
+	u32 made = 0; int kind = 0;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
@@ -422,19 +423,25 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			}
 			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
 			if (!stale) stale = i->colornumber == 0 ? stamps[p >> 4] >= q->time : i->colornumber == 1 ? big[p >> 8] >= q->time && newest_of(stamps, p, q->used) >= q->time : newest_color >= q->time;
-			if (stale && !old_look && i->colornumber == 1) {      /* a colour near one of its own changed: is it in there? */
-				const u16 *ct = color_time[l->colors]; const u32 pitch = i->isbitmap ? i->cellw : 8, t = q->time; stale = 0;
+			if (stale && !old_look && i->transparencyenable && !(q->kind & 3)) { q->time = now + 1; continue; }      /* empty stays empty */
+			if (stale && !old_look && i->colornumber < 2) {       /* a colour near one of its own changed: is it in there? */
+				const u16 *ct = color_time[l->colors] + p; const u32 t = q->time, first = i->transparencyenable, wide = i->isbitmap ? i->cellw >> !i->colornumber : 8 >> !i->colornumber; stale = 0;
+				u32 changed = 0;
+				if (!i->colornumber) for (int c = first; c < 16; c++) changed |= (ct[c] >= t) << c;
 				for (int r = 0; r < 8 && !stale; r++) {
-					const u8 *v = Vdp2Ram + ((at + r * pitch) & 0x7FFFF);
-					for (int c = 0; c < 8; c++) stale |= ct[(p + v[c]) & 2047] >= t;
+					const u8 *v = Vdp2Ram + ((at + r * wide) & 0x7FFFF);
+					if (!i->colornumber) for (int c = 0; c < 4; c++) stale |= (changed >> (v[c] >> 4) | changed >> (v[c] & 15)) & 1;
+					else for (int c = 0; c < 8; c++) stale |= ct[v[c]] >= t && v[c] >= first;
 				}
 				if (!stale) q->time = now + 1;
 			}
 			if (!stale) continue;
 			const int asks = l->cc && i->specialcolormode == 3 && i->colornumber < 3;
-			int cc = 0, kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL);
-			if (i->specialprimode && special) kind |= 4;
-			if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
+			if (key != made) {                     /* the same one again is still there */
+				int cc = 0; kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL); made = key;
+				if (i->specialprimode && special) kind |= 4;
+				if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
+			}
 			/* an empty one is written too when something else was there, strips run across it */
 			const int put = (kind | q->kind) & 3 || !q->key;
 			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
