@@ -1257,45 +1257,65 @@ static Item *new_item(u8 *ram, Vdp1 *r) {
 	if (i->c.CMDPMOD & 4) for (int k = 0; k < 4; k++) i->gouraud[k] = v1((i->c.CMDGRDA << 3) + k * 2);
 	return i;
 }
-static void corners(Item *i, int x0, int y0, int x1, int y1) {
+/* Something without holes over all of the picture: what was there before is gone. Games clear it like that, with the value 0 */
+static int covers(const Item *i, const Vdp1 *r) {
+	int lo = 0, up = 0, hi = 0, dn = 0;
+	if (i->clipping || i->clip[0] > 0 || i->clip[1] > 0 || i->clip[2] <= r->systemclipX2 || i->clip[3] <= r->systemclipY2) return 0;
+	for (int k = 0; k < 4; k++) { lo += i->x[k] <= 0; hi += i->x[k] >= r->systemclipX2; up += i->y[k] <= 0; dn += i->y[k] >= r->systemclipY2; }
+	return lo == 2 && hi == 2 && up == 2 && dn == 2;
+}
+static int clears(const Item *i, const Vdp1 *r) {
+	if (i->shape != 4 || (i->c.CMDPMOD & 0x8107) || !covers(i, r)) return 0;
+	frame[back].n = 0; frame[back].erase = 0;
+	return !i->c.CMDCOLR;
+}
+static int clears_sprite(const Item *i, const Vdp1 *r) {
+	static const u16 mask[8] = { 0xFFF0, 0xFFFF, 0xFFC0, 0xFF80, 0xFF00, 0, 0, 0 };
+	const int mode = i->c.CMDPMOD >> 3 & 7, w = (i->c.CMDSIZE >> 8 & 0x3F) * 8, h = i->c.CMDSIZE & 0xFF;
+	const u32 bytes = (mode < 2 ? w >> 1 : mode < 5 ? w : w * 2) * h, src = i->c.CMDSRCA << 3 & 0x7FFFF;
+	if ((i->c.CMDPMOD & 0x8147) != 0x40 || !covers(i, r)) return 0;
+	int zero = mode != 1 && !(i->c.CMDCOLR & mask[mode]) && bytes && bytes <= 512 && src + bytes <= 0x80000;
+	for (u32 a = 0; zero && a < bytes; a++) zero = !Vdp1Ram[src + a];
+	if (!zero && !(i->c.CMDPMOD & 0x80)) return 0;
+	frame[back].n = 0; frame[back].erase = 0;
+	return zero;
+}
+static void add_item(const Item *i) {          /* it lies behind the last one, or there where that was before the picture was cleared */
+	Item *to = frame[back].item + frame[back].n++;
+	if (to != i) *to = *i;
+}
+static void corners(const Vdp1 *r, Item *i, int x0, int y0, int x1, int y1) {
 	i->x[0] = i->x[3] = x0; i->x[1] = i->x[2] = x1; i->y[0] = i->y[1] = y0; i->y[2] = i->y[3] = y1;
-	frame[back].n++;
+	if (!clears_sprite(i, r)) add_item(i);
 }
 static void v_normal(u8 *ram, Vdp1 *r, u8 *fb) {
 	Item *i = new_item(ram, r); if (!i) return;
 	int w = (i->c.CMDSIZE >> 8 & 0x3F) * 8, h = i->c.CMDSIZE & 0xFF;
 	if (!w || !h) return;
 	int x = i->c.CMDXA + r->localX, y = i->c.CMDYA + r->localY;
-	corners(i, x, y, x + w, y + h);
+	corners(r, i, x, y, x + w, y + h);
 }
 static void v_scaled(u8 *ram, Vdp1 *r, u8 *fb) {
 	Item *i = new_item(ram, r); if (!i) return;
 	int x = i->c.CMDXA + r->localX, y = i->c.CMDYA + r->localY, w = i->c.CMDXB, h = i->c.CMDYB, zoom = i->c.CMDCTRL >> 8 & 15;
 	if (!(zoom & 3) || !(zoom & 12)) {        /* two corners */
 		int x1 = i->c.CMDXC + r->localX, y1 = i->c.CMDYC + r->localY;
-		corners(i, x + (x1 < x), y + (y1 < y), x1 + (x1 >= x), y1 + (y1 >= y));
+		corners(r, i, x + (x1 < x), y + (y1 < y), x1 + (x1 >= x), y1 + (y1 >= y));
 		return;
 	}
 	if ((zoom & 3) == 2) x -= w / 2; else if ((zoom & 3) == 3) x -= w;
 	if ((zoom >> 2) == 2) y -= h / 2; else if ((zoom >> 2) == 3) y -= h;
-	corners(i, x, y, x + w + 1, y + h + 1);
-}
-/* a polygon in the colour 0 over all of the picture: that is how some games clear it */
-static int clears(const Item *i, const Vdp1 *r) {
-	if (i->shape != 4 || (i->c.CMDPMOD & 0x8707) || i->c.CMDCOLR || i->clipping) return 0;
-	int lo = 0, up = 0, hi = 0, dn = 0;
-	for (int k = 0; k < 4; k++) { lo += i->x[k] <= 0; hi += i->x[k] >= r->systemclipX2; up += i->y[k] <= 0; dn += i->y[k] >= r->systemclipY2; }
-	return lo == 2 && hi == 2 && up == 2 && dn == 2;
+	corners(r, i, x, y, x + w + 1, y + h + 1);
 }
 static void v_quad(u8 *ram, Vdp1 *r, u8 *fb) {
 	Item *i = new_item(ram, r); if (!i) return;
 	i->x[0] = i->c.CMDXA + r->localX; i->y[0] = i->c.CMDYA + r->localY; i->x[1] = i->c.CMDXB + r->localX; i->y[1] = i->c.CMDYB + r->localY;
 	i->x[2] = i->c.CMDXC + r->localX; i->y[2] = i->c.CMDYC + r->localY; i->x[3] = i->c.CMDXD + r->localX; i->y[3] = i->c.CMDYD + r->localY;
-	if (clears(i, r)) { frame[back].n = 0; frame[back].erase = 0; return; }
+	if (clears(i, r)) return;
 	int lo = i->x[0], hi = lo, up = i->y[0], dn = up;
 	for (int k = 1; k < 4; k++) { if (i->x[k] < lo) lo = i->x[k]; if (i->x[k] > hi) hi = i->x[k]; if (i->y[k] < up) up = i->y[k]; if (i->y[k] > dn) dn = i->y[k]; }
 	if (lo >= i->clip[2] || hi < i->clip[0] || up >= i->clip[3] || dn < i->clip[1]) return;
-	frame[back].n++;
+	add_item(i);
 }
 static void v_user(u8 *ram, Vdp1 *r) { r->userclipX1 = v1(r->addr + 12); r->userclipY1 = v1(r->addr + 14); r->userclipX2 = v1(r->addr + 20); r->userclipY2 = v1(r->addr + 22); }
 static void v_system(u8 *ram, Vdp1 *r) { r->systemclipX1 = r->systemclipY1 = 0; r->systemclipX2 = v1(r->addr + 20); r->systemclipY2 = v1(r->addr + 22); }
