@@ -195,6 +195,7 @@ static inline Head head(int l, int blend, u32 tex, int lw, int lh, int clamp) {
 	}
 	return h;
 }
+#define NUMBERS(h, b) ((h).w[3] |= 6 << 27 | (b) << 25)
 static Vert *room(int l, const Head *h, int verts) {
 	List *k = list + l;
 	if (k->at + verts + 1 > k->end) return NULL;
@@ -335,8 +336,8 @@ static u16 dots[64] __attribute__((aligned(32)));
 /* ---- the colours in the PowerVR: four times 256 */
 static u16 pal_want[1024], pal_have[1024];
 static struct { int key; u32 used; u16 time; } bank[4];
-static int bank_for(const Layer *l, int group) {      /* a quarter with these colours, -1: all are in use */
-	const int clear = !l->i.transparencyenable ? 0 : l->i.colornumber ? 1 : 2, key = 1 | clear << 1 | group << 3 | l->colors << 6; int b = -1;
+static int bank_with(int table, int group, int clear) {      /* a quarter with these colours, -1: all are in use */
+	const int key = 1 | clear << 1 | group << 3 | table << 6; int b = -1;
 	for (int k = 0; k < 4 && b < 0; k++) if (bank[k].key == key) b = k;
 	if (b < 0) {
 		for (int k = 0; k < 4; k++) if (bank[k].used != frame_no && (b < 0 || frame_no - bank[k].used > frame_no - bank[b].used)) b = k;
@@ -344,13 +345,14 @@ static int bank_for(const Layer *l, int group) {      /* a quarter with these co
 		bank[b].key = key; bank[b].time = 0;
 	}
 	bank[b].used = frame_no;
-	if (!bank[b].time || big_time[l->colors][group] >= bank[b].time) {
-		u16 *to = pal_want + b * 256; memcpy(to, colors[l->colors] + group * 256, 512);
+	if (!bank[b].time || big_time[table][group] >= bank[b].time) {
+		u16 *to = pal_want + b * 256; memcpy(to, colors[table] + group * 256, 512);
 		if (clear) for (int k = 0; k < 256; k += clear == 2 ? 16 : 256) to[k] = 0;
 		bank[b].time = video_now + 1;
 	}
 	return b;
 }
+static int bank_for(const Layer *l, int group) { return bank_with(l->colors, group, !l->i.transparencyenable ? 0 : l->i.colornumber ? 1 : 2); }
 static void send_colors(void) {
 	for (int k = 0; k < 1024; k++) if (pal_want[k] != pal_have[k]) ((volatile u32 *)0xA05F9000)[k] = pal_have[k] = pal_want[k];
 }
@@ -1100,7 +1102,7 @@ static void back_screen(const Vdp2 *r, int y0, int y1) {
 
 /* ---- VDP1: textures of sprites, kept in a ring */
 typedef struct {
-	u32 key[3]; u32 mem, size; u16 time, used; u16 next; u8 lw, lh, kind, prio, cc, shadow, msb, live;
+	u32 key[3]; u32 mem, size; u16 time, used; u16 next; u8 lw, lh, kind, prio, cc, shadow, msb, live, bank;
 } Tex;                                        /* kind: like squares; prio, cc: numbers of the registers */
 #define TEXS 2048
 static Tex tex[TEXS]; static u16 tex_hash[512], tex_first, tex_count, tex_free[TEXS], tex_frees;
@@ -1178,10 +1180,60 @@ static u32 newest_color_of(int mode, u32 colr, int narrow) {
 	kept[k].in = decoded_in; kept[k].colr = colr; kept[k].mode = mode; kept[k].time = time;
 	return time;
 }
+/* Sprites of 256 colours whose colours keep changing: like the screens they become textures of numbers, and the PowerVR looks
+ * the colours up. group: which 256; -1: these are not in a row, or not alike */
+static u32 changing[3][8];                    /* until this picture */
+static int group_of(u32 colr) {
+	static struct { u32 in; u16 colr; s16 group; } kept[16];
+	const int k = colr >> 8 & 15; colr &= 0xFF00;
+	if (kept[k].in == decoded_in && kept[k].colr == colr) return kept[k].group;
+	const Pixel a = decode(colr | 1); const int first = a.index - 1; int group = first & 255 ? -1 : first >> 8;
+	for (int i = 0x11; i < 256 && group >= 0; i += i == 0xF1 ? 13 : 0x10) {     /* the last one: 254 */
+		const Pixel b = decode(colr | i);
+		if (b.index != first + i || b.prio != a.prio || b.cc != a.cc || b.shadow || b.rgb || b.msb != a.msb) group = -1;
+	}
+	if (a.shadow || a.rgb) group = -1;
+	kept[k].in = decoded_in; kept[k].colr = colr; kept[k].group = group;
+	return group;
+}
+static u8 number_rows[8][520] __attribute__((aligned(32)));
+static void put_number_lines(u32 to, int x) {
+	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0));
+	for (int k = 0; k < 4; k++) {
+		const u8 (*l)[520] = (const u8 (*)[520])number_rows + (k & 1) * 4; const int at = x + (k & 2) * 2;
+#define FOUR(i, y, d) do { const u32 A = *(const u16 *)(l[y] + at + d), B = *(const u16 *)(l[y + 1] + at + d); q[i] = (A & 255) | (B & 255) << 8 | (A >> 8) << 16 | (B >> 8) << 24; } while (0)
+		FOUR(0, 0, 0); FOUR(1, 2, 0); FOUR(2, 0, 2); FOUR(3, 2, 2);
+#undef FOUR
+		q += 4; if (k & 1) __asm__("pref @%0" : : "r"(q - 8) : "memory");
+	}
+}
+#define HAS_ZERO(v) (((v) - 0x01010101) & ~(v) & 0x80808080)
+static void numbers_of(Tex *t, u32 src, int w, int h, int ends) {
+	const int cw = 1 << (t->lw - 3), rows_ = (h + 7) >> 3, high = 1 << (t->lh - 3), cols = (w >> 3) + 1; u32 any = 0, hole = 0;
+	for (int by = 0; by < high && by < rows_ + !(h & 7); by++) {
+		for (int y = 0; y < 8; y++) {
+			const int sy = by * 8 + y; u8 *o = number_rows[y];
+			if (sy >= h) { if (sy == h && y) memcpy(o, number_rows[y - 1], w + 8); else if (sy == h) { memset(o, 0, w + 8); } else memset(o, 0, w + 8); continue; }
+			const u8 *s = Vdp1Ram + ((src + sy * w) & 0x7FFFF); int x = 0;
+			for (; x < w; x += 4) { const u32 v = *(const u32 *)(s + x); if (ends && HAS_ZERO(~v)) break; *(u32 *)(o + x) = v; any |= v; hole |= HAS_ZERO(v); }
+			if (x < w) {
+				int end = 0;
+				for (; x < w; x++) { int b = s[x]; if (b == 255) { b = 0; if (++end == 2) break; } o[x] = b; any |= b; hole |= !b; }
+				if (x < w) { hole = 1; memset(o + x, 0, w - x); }
+			}
+			memset(o + w, 0, 8); o[w] = o[w - 1];
+		}
+		for (int bx = 0; bx < cols && bx < cw; bx++) put_number_lines(ring_mem + t->mem + (place(bx, by, t->lw - 3, t->lh - 3) << 6), bx * 8);
+	}
+	t->kind = !any ? 0 : hole ? 1 : 2;
+}
 static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	int mode = c->CMDPMOD >> 3 & 7, narrow = Vdp1Regs->TVMR & 1;
 	u32 bytes = mode < 2 ? w >> 1 : mode < 5 ? w : w * 2, src = c->CMDSRCA << 3;
 	u32 k0 = c->CMDSRCA | (u32)c->CMDSIZE << 16, k1 = c->CMDCOLR | (u32)(c->CMDPMOD & 0xF8) << 16, k2 = sprite_offset | sprite_colors << 12 | sprite_type << 16 | sprite_rgb << 20 | narrow << 21;
+	int group = -1, table = -1;
+	if (mode == 4 && !(c->CMDPMOD & 0x40) && !narrow && (group = group_of(c->CMDCOLR)) >= 0 && changing[sprite_colors][group] > frame_no) table = bank_with(sprite_colors, group, 1);
+	if (table >= 0) k2 |= 1 << 22;
 	u16 *p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 	Tex *t = NULL;
 	for (int i = *p; i != 0xFFFF; i = tex[i].next) if (tex[i].key[0] == k0 && tex[i].key[1] == k1 && tex[i].key[2] == k2) { t = tex + i; break; }
@@ -1194,8 +1246,12 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 			for (u32 a = src >> 7, e = (src + bytes * h - 1) >> 7; a <= e && !stale; a++) stale = vdp1_time[a & 4095] >= t->time;
 			if (mode == 1 && !stale) stale = vdp1_time[(c->CMDCOLR << 3 & 0x7FFFF) >> 7] >= t->time;
 		}
-		if (!stale && mode < 5) {
+		if (table >= 0) {
+			t->used = frame_no; t->bank = table;
+			if (!stale) { const Pixel *q = &decode((c->CMDCOLR & 0xFF00) | 1); t->prio = q->prio; t->cc = q->cc; t->msb = q->msb; return t; }
+		} else if (!stale && mode < 5) {
 			stale = newest_color_of(mode, c->CMDCOLR, narrow) >= t->time;
+			if (stale && group >= 0) changing[sprite_colors][group] = frame_no + 600;       /* from the next picture on */
 		}
 		t->used = frame_no;
 #ifdef STATS
@@ -1211,7 +1267,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		video_new++;
 #endif
 		int lw = 3, lh = 3; while ((1 << lw) < w) lw++; while ((1 << lh) < h) lh++;
-		u32 size = 2 << (lw + lh), at = tex_room(size);
+		u32 size = (table >= 0 ? 1 : 2) << (lw + lh), at = tex_room(size);
 		if (at == ~0u) { video_lost++; return NULL; }
 		int i = tex_free[--tex_frees]; t = tex + i;
 		p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
@@ -1220,6 +1276,12 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	}
 	t->time = video_now + 1; t->used = frame_no;
 	video_stats.texels += w * h;
+	if (table >= 0) {
+		const Pixel *q = &decode((c->CMDCOLR & 0xFF00) | 1);
+		t->bank = table; t->prio = q->prio; t->cc = q->cc; t->shadow = 0; t->msb = q->msb;
+		numbers_of(t, src, w, h, !(c->CMDPMOD & 0x80)); return t;
+	}
+	t->bank = 255;
 	/* the colours */
 	static u16 pal[256]; int n = 0, spd = c->CMDPMOD & 0x40, ends = !(c->CMDPMOD & 0x80), got = 0;
 	Pixel first = { 0 };
@@ -1628,7 +1690,7 @@ static void sprites(const Vdp2 *r) {
 		D.l = add || alpha < 255 ? TR : kind == 2 ? OP : PT;
 		if (f->kept && n >= f->first && D.l == OP && (i->shape < 5)) hide(i, clip);
 		D.z = DEPTH(prio, R_SPRITE) + seq; seq += step;
-		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1);
+		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
 		D.alpha = alpha; D.gouraud = (mode & 4) && !black ? (textured ? 1 : 2) : 0; D.tint = own; D.tinted = (tinted || lines) && !black; D.half = mode == 2 || mode == 6; D.flat = black ? 0 : mul_of(&own) >> D.half & (D.half ? 0x7F7F7F : 0xFFFFFF); D.plus = D.tinted && textured ? plus_of(&own) : 0;
 		float iu = t ? 1.0f / (1 << t->lw) : 0, iv = t ? 1.0f / (1 << t->lh) : 0, u0 = 0, u1 = w * iu, v0 = 0, v1_ = h * iv, s;
 		if (c->CMDCTRL & 0x10) { s = u0; u0 = u1; u1 = s; }
@@ -1660,7 +1722,7 @@ static void sprites(const Vdp2 *r) {
 			 * not lies below everything of the VDP1, and the mixture on it is itself */
 			const float z = D.z; const int l = D.l; const Head k = D.h; const u32 a = D.alpha;
 			D.l = kind == 2 ? OP : PT; D.z = DEPTH(prio, R_SPRITE) - 0.5f + seq * 0.4f; D.alpha = 255;
-			D.h = head(D.l, 0, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1);
+			D.h = head(D.l, 0, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
 			if (!add && (int)a == 128) { if (whole) clipped(p, clip); else divided(p, clip); }
 			D.z = z; D.l = l; D.h = k; D.alpha = a;
 		}

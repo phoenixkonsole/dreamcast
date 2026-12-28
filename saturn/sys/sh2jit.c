@@ -33,7 +33,7 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_frt_r[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
@@ -446,6 +446,8 @@ static void address(int g, int off, int index) {     /* into r0 */
 	use_r0();
 	if (off < -256 || off > 254) { literal(off, 1); ADD(1, 0); } else add_to(0, off);
 }
+/* a branch over what comes next, and where it goes */
+static void lands(u16 *at) { int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
 static void call(void *f) { literal((u32)f, 1); E(0x410B); E(NOP); }
 /* checks the range of r0. where: as region(). Afterwards r0 is an offset, *base the register to add */
 static u32 range(int where, u32 rb, int *base, int writes) {
@@ -574,6 +576,8 @@ static int near_base(int i, const Info *f, int off, int store) {
 }
 static u32 target_of(const Info *f, int off) { return !known[f->base].k || (f->index && !known[0].k) ? 0 : known[f->base].v + add[f->base] + off + (f->index ? known[0].v + add[0] : 0); }
 static int divider(const Info *f, int off) { return target_of(f, off) - 0xFFFFFF00 < 0x40; }
+/* ... and that is certain, no guess: which of its registers, or -1 */
+static int divider_at(const Info *f, int off) { return f->size == 2 && divider(f, off) && known[f->base].k == 2 && (!f->index || known[0].k == 2) ? target_of(f, off) & 0x1C : -1; }
 /* memory past the cache has to be waited for */
 static void waiting(const Info *f, int off) {
 	if (!known[f->base].k || (f->index && !known[0].k)) return;
@@ -609,11 +613,20 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x6000 | rd << 8); }
 		return;
 	}
+	if ((d = divider_at(f, off)) >= 0) { literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2); return; }
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
 	if (where >= 3) {
-		ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_r : jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
+		u16 *no = NULL, *end = NULL;
+		if (size == 2 && divider(f, off)) {             /* most likely its divider: when that is so, no call */
+			d = target_of(f, off) & 0x1C;
+			literal(target_of(f, off), 1); E(0x3010); no = o; E(BF);
+			literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2);
+			end = o; E(0xA000); E(NOP); lands(no);
+		}
+		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
+		if (end) lands(end);
 		return;
 	}
 	u32 fix = range(where, rb, &base, 0);
@@ -655,6 +668,13 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x2000 | r << 4); }
 		return;
 	}
+	if ((d = divider_at(f, off)) >= 0 && (d & 12) < 8) {
+		if (d & 4) lose_t();
+		use_r0(); if (r < 0) LDS(SLOT(val), r = 0);
+		if (d & 4) { PUSH(r); MOVI(d, 0); call(jit_div_go); }
+		else { literal(J_DVSR, 1); ADD(14, 1); E(0x1000 | 1 << 8 | r << 4 | d >> 2); }
+		return;
+	}
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
@@ -663,8 +683,18 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 			if (r < 0) LDS(SLOT(val), r = 0);
 			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
 		}
+		u16 *no = NULL, *end = NULL; d = target_of(f, off) & 0x1C;
+		if (size == 2 && divider(f, off) && (d & 12) < 8) {
+			int v = r;
+			literal(target_of(f, off), 1); E(0x3010); no = o; E(BF);
+			if (v < 0) LDS(SLOT(val), v = 0);
+			if (d & 4) { PUSH(v); MOVI(d, 0); call(jit_div_go); }
+			else { literal(J_DVSR, 1); ADD(14, 1); E(0x1000 | 1 << 8 | v << 4 | d >> 2); }
+			end = o; E(0xA000); E(NOP); lands(no);
+		}
 		if (r < 0) LDS(SLOT(val), r = 1);
-		PUSH(r); ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_w : jit_wl : size ? jit_ww : jit_wb);
+		PUSH(r); ADD(10, 0); call(size == 2 ? jit_wl : size ? jit_ww : jit_wb);
+		if (end) lands(end);
 		return;
 	}
 	u32 fix = range(where, rb, &base, g != 15);

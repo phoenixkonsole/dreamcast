@@ -594,6 +594,8 @@ _jit_div_w:
 	.align 2
 c_div:	.long	-0x100 - 0x06000000
 c_dvsr:	.long	J_DVSR
+	.global _jit_div_go          ! r0: 4 or 0x14, on the stack what is written there
+_jit_div_go:
 3:	mov.l	r2,@-r15             ! a division. The FPU does the usual ones, sign and all: a dividend of up to 48 bits is exact in it
 	mov.l	r3,@-r15
 	sts.l	macl,@-r15
