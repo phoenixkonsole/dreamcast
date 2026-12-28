@@ -227,12 +227,21 @@ static void flush_lits(void) {
 	}
 	nlit = 0;
 }
-static void jump_code(u32 pc) {                     /* a jump that can be joined; r0, r1, r2 are free */
-	align4();
-	E(0xD000 | 1); E(0x402B); NOP(); NOP();         /* mov.l site,r0; jmp @r0 */
+static void jump_code(u32 pc, int cycles) {         /* a jump that can be joined; r0, r1, r2 are free */
+	if (cycles > 0 && cycles <= 120) { align4(); ADDI(-cycles, 12); E(0xD000 | 1); E(0x402B); NOP(); }      /* mov.l site,r0; jmp @r0 */
+	else { cycles_off(cycles); align4(); E(0xD000 | 1); E(0x402B); NOP(); NOP(); }
 	u32 *site = (u32 *)o; o += 4; site[0] = (u32)(uintptr_t)o; site[1] = pc;
 	E(0xD000 | 2); E(0xD200 | 1); E(0x422B); NOP(); /* not joined: r0 = site, to jit_unlinked */
 	word((u32)(uintptr_t)jit_unlinked); word((u32)(uintptr_t)site);
+}
+/* the first two instructions of such a jump: to a place nearby it takes only bra, and the time is counted behind it */
+static void site_near(u32 *site, const u16 *to) {
+	u16 *c = (u16 *)(site - 2); int d = (int)(to - c) - 2; if (d < -2048 || d > 2047) return;
+	u32 v = (0xA000 | (d & 0xFFF)) | (u32)(c[0] == 0xD001 ? 0x0009 : c[0]) << 16; *(u32 *)c = v; jit_flush_icache(c, 4);
+}
+static void site_far(u32 *site) {
+	u16 *c = (u16 *)(site - 2); if (c[0] >> 12 != 0xA) return;
+	*(u32 *)c = c[1] == 0x0009 ? 0x402BD001 : 0xD0010000 | c[1]; jit_flush_icache(c, 4);
 }
 #define SITE_ALONE(site) (u32)(uintptr_t)((site) + 2)
 /* a jump to r0, for returns and the like: seven of ten go where the last one went. The place that is remembered lies behind the
@@ -302,7 +311,9 @@ static int mac_dead(u32 pc) {
 #endif
 	Sets w = { 0, 0, ~0u }; return dead_from(pc, w).m != 0;
 }
+static int owed;                                     /* cycles that are still to be counted */
 static void leave_code(u32 pc, int how, int kind) {
+	int cyc = owed; owed = 0; if (how != X_JUMP) { cycles_off(cyc); cyc = 0; }
 	u32 gone = 0;
 #ifndef CHECK
 	if (how == X_JUMP || how == X_TIME) {
@@ -319,14 +330,14 @@ static void leave_code(u32 pc, int how, int kind) {
 	} else {
 		u32 m = q.wide & ~1u & ~dead_at(kind) & ~gone;
 		if (m) {
-			check_wide(m); TST(2, 2); u16 *b = o; E(0x8900);
+			cycles_off(cyc); cyc = 0; check_wide(m); TST(2, 2); u16 *b = o; E(0x8900);
 			constant(~m, 4); call_c(jit_widen);
 			if (how == X_REG) { ctx_load(C_HOLD, 0); go_to(jit_jump); }
 			if (how == X_JUMP) { constant(pc, 0); go_to(jit_miss); }        /* not where the others go: it needs the other translation */
 			int d = (int)(o - b) - 2; if (d > 127) FAR(); *b |= d;
 		}
 	}
-	if (how == X_JUMP) jump_code(pc);
+	if (how == X_JUMP) jump_code(pc, cyc);
 	else if (how == X_ABORT) go_to(jit_again);
 	else if (how != X_REG) { constant(pc, 0); go_to(how == X_TIME ? jit_leave : jit_interp); }
 }
@@ -337,7 +348,7 @@ static void island(void) {
 		*x->at |= d;
 		q = x->s; t_reg = base_reg = -1;
 		if (x->slot >= 0) { extern void translate(int i); translate(x->slot); }   /* the slot behind a "likely" jump */
-		if (x->kind != X_TIME) cycles_off(q.cycles);
+		if (x->kind != X_TIME) owed = q.cycles;
 		leave_code(x->pc, x->kind, K_PLAIN);
 		q = keep; t_reg = kt; base_reg = kb; base_k = kk;
 		if (nlit > 60) flush_lits();
@@ -945,7 +956,7 @@ static int is_code(u32 pc) { return !(pc & 3) && (pc & 0xC0000000) == 0x80000000
 static u32 code_at(u32 pc) { return RAM32(pc & 0x7FFFFF); }
 
 static void unlink_to(Block *b) {
-	for (int l = b->link; l; l = links[l].next) { u32 *site = links[l].site; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else site[0] = SITE_ALONE(site); }
+	for (int l = b->link; l; l = links[l].next) { u32 *site = links[l].site; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
 	b->link = 0;
 }
 static void flush_all(void) {
@@ -1099,7 +1110,7 @@ static u16 *build(u32 pc, Block *b) {
 	for (int n = 0; n < 8; n++) { int best = 0; for (int k = 1; k < 32; k++) if (host[k] < 0 && weight[k] > weight[best] ) best = k; if (weight[best] < 4) break; host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
 	for (int n = 0; n < 12; n++) { int best = -1; for (int k = 0; k < 32; k++) if (fhost[k] < 0 && !(fbad & BIT(k)) && fweight[k] > 0 && (best < 0 || fweight[k] > fweight[best])) best = k; if (best < 0) break; fhost[best] = forder[n]; }
-	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
+	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; owed = 0; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
 	if (loop_pc) for (int i = 0; i < nins; i++) { int c = ins[i].op >> 26, f = ins[i].op & 63; if (c == 55 || c == 39 || c == 24 || c == 25 || c == 26 || c == 27 || (c == 0 && (f >= 44 || f == 16 || f == 18 || (f >= 20 && f < 24) || f >= 28) && !(f >= 32 && f < 44))) loop_pc = 0; }
@@ -1147,7 +1158,7 @@ static u16 *build(u32 pc, Block *b) {
 			if (i + 1 < nins) continue;             /* the program goes on in this block */
 			if (loop_pc == to && loop_pc) goto loop;
 			if (to == here && !ins[i].op) { MOVI(0, 12); q.cycles = 0; }        /* waits for an interrupt */
-			room(70); cycles_off(q.cycles); leave_code(to, X_JUMP, link ? K_CALL : K_PLAIN); ended = 1; break;
+			room(70); owed = q.cycles; leave_code(to, X_JUMP, link ? K_CALL : K_PLAIN); ended = 1; break;
 		}
 		/* a condition */
 		int harmless = slot_harmless(i) && !likely_, loops = loop_pc && to == loop_pc;
@@ -1159,12 +1170,12 @@ static u16 *build(u32 pc, Block *b) {
 		}
 		i++;
 		if (want == 2) continue;
-		if (want == 3) { if (likely_) translate(i); if (loops) goto loop; room(70); cycles_off(q.cycles); leave_code(to, X_JUMP, K_PLAIN); ended = 1; break; }
+		if (want == 3) { if (likely_) translate(i); if (loops) goto loop; room(70); owed = q.cycles; leave_code(to, X_JUMP, K_PLAIN); ended = 1; break; }
 		if (loops) {
 			u16 *past = o; E(want ? 0x8B00 : 0x8900); State keep = q; int ko = nouts;
 			if (likely_) translate(i);
 			loop: used_loop = 1;
-			if (q.wide & ~1u) { cycles_off(q.cycles); leave_code(loop_pc, X_JUMP, K_PLAIN); goto looped; }
+			if (q.wide & ~1u) { owed = q.cycles; leave_code(loop_pc, X_JUMP, K_PLAIN); goto looped; }
 			for (int r = 1; r < 32; r++) if (host[r] >= 0) { if (q.konst & BIT(r) && !(q.in & BIT(r))) { constant(kval[r], host[r]); q.in |= BIT(r); } else if (q.none & BIT(r)) { q.none &= ~BIT(r); q.in |= BIT(r); q.dirty |= BIT(r); } else use(r, 0); }
 			for (int r = 0; r < 32; r++) if (fhost[r] >= 0) fuse(r, 0);
 			/* what has no place must be in memory */
@@ -1184,7 +1195,7 @@ static u16 *build(u32 pc, Block *b) {
 		room(70); if (ins[nins].last == 4 && fall_pc != 1 && ins[nins].op == 0x42000018) {
 			q.cycles += cpi; cycles_off(q.cycles); q.cycles = 0; flush(); save_low(); call_c(jit_eret); after_call(); MOV(0, 2); ctx_store(2, C_HOLD);
 			room(70); leave_code(0, X_REG, K_PLAIN); ctx_load(C_HOLD, 0); go_to(jit_jump);
-		} else if (ins[nins].last == 4 && fall_pc != 1) { cycles_off(q.cycles); leave_code(fall_pc, X_INTERP, K_PLAIN); } else { cycles_off(q.cycles); leave_code(fall_pc, X_JUMP, K_PLAIN); }
+		} else if (ins[nins].last == 4 && fall_pc != 1) { owed = q.cycles; leave_code(fall_pc, X_INTERP, K_PLAIN); } else { owed = q.cycles; leave_code(fall_pc, X_JUMP, K_PLAIN); }
 	}
 	island();
 	/* which memory it comes from */
@@ -1261,7 +1272,7 @@ const void *jit_link(u32 *site) {
 	if (was & 1) narrow();
 	Block *b = get(pc); if (!b || cpu.left <= 0) return NULL;
 	if (full || was != b->mode) return b->code;     /* the site is gone; in wide mode the way back is looked for here */
-	links[nlinks].site = site; links[nlinks].next = b->link; b->link = nlinks++; site[0] = (u32)(uintptr_t)b->code;
+	links[nlinks].site = site; links[nlinks].next = b->link; b->link = nlinks++; site[0] = (u32)(uintptr_t)b->code; site_near(site, b->code);
 	return b->code;
 }
 #ifdef CHECK
