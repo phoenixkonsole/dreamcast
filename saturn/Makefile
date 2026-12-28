@@ -35,7 +35,7 @@ jit-test: $(OUT)/jit.elf
 $(OUT)/jit.elf: $(OBJS) $(OBJ)/jit.o
 	kos-cc -o $@ $^ -lm
 $(OBJ)/jit.o: FLAGS += -DTESTS=$(or $(TESTS),3000) -DFIRST=$(or $(FIRST),0)
-$(OBJ)/c68k_ini.inc:
+$(OBJ)/c68k_ini.inc: $(Y)/c68k/gen68k.c
 	mkdir -p $(OBJ)
 	cc -w -DC68K_GEN -I$(Y) -o $(OBJ)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
 	cd $(OBJ) && ./gen68k >/dev/null

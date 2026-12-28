@@ -1203,7 +1203,9 @@ static void GenJMP()
 
     // get adr
     _ea_calc_free(current_ea, current_op->reg_sft);
+    wf_op("\ts32 by = adr - (u32)(PC - CPU->BasePC);\n");
     wf_op("\tSET_PC(adr)\n");
+    wf_op("\tHUNT(by, %d)\n", jmp_jsr_cycle_table[current_ea] + 4);
 
     terminate_op(jmp_jsr_cycle_table[current_ea] + 4);
 }
