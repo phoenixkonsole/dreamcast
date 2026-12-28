@@ -3947,7 +3947,15 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
                           0xFF, 0xFF, 0xFF, 0x00};
   int isaudio = 0;
 
-  if (Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull)
+  /* music goes to the sound chip whether the drive is connected to a filter or not, and needs no buffer */
+  int free = Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull;
+  if (!free)
+  {
+     u8 t = Cs2FADToTrack(rfsFAD);
+     free = t >= 1 && t <= 99 && !(Cs2Area->TOC[t - 1] & 0x40000000);
+  }
+
+  if (free)
   {     
      // read a sector using cd interface function to workblock.data
      if (!Cs2Area->cdi->ReadSectorFAD(rfsFAD, Cs2Area->workblock.data))
@@ -3960,6 +3968,7 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
      Cs2Area->workblock.FAD = rfsFAD;
 
      if (memcmp(syncheader, Cs2Area->workblock.data, 12) != 0) isaudio = 1;
+     if (!isaudio && (Cs2Area->outconcddev == NULL || Cs2Area->isbufferfull)) { *partition = NULL; return -1; }
 
      // force 1x speed if reading from an audio track
      Cs2Area->isaudio = isaudio;
