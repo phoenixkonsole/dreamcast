@@ -710,13 +710,16 @@ int Vdp1SaveState(STATE *fp)
    u8 back_framebuffer[0x40000] = { 0 };
 #endif
 
-   offset = StateWriteHeader(fp, "VDP1", 1);
+   offset = StateWriteHeader(fp, "VDP1", 2);
 
    // Write registers
    ywrite(&check, (void *)Vdp1Regs, sizeof(Vdp1), 1, fp);
 
    // Write VDP1 ram
    ywrite(&check, (void *)Vdp1Ram, 0x80000, 1, fp);
+
+   // The wish for another frame buffer: a game that has asked for it waits until it comes
+   ywrite(&check, (void *)&Vdp1External, sizeof(Vdp1External), 1, fp);
 
 #ifdef IMPROVED_SAVESTATES
    for (i = 0; i < 0x40000; i++)
@@ -729,7 +732,7 @@ int Vdp1SaveState(STATE *fp)
 
 //////////////////////////////////////////////////////////////////////////////
 
-int Vdp1LoadState(STATE *fp, UNUSED int version, int size)
+int Vdp1LoadState(STATE *fp, int version, int size)
 {
    IOCheck_struct check = { 0, 0 };
 #ifdef IMPROVED_SAVESTATES
@@ -742,6 +745,9 @@ int Vdp1LoadState(STATE *fp, UNUSED int version, int size)
 
    // Read VDP1 ram
    yread(&check, (void *)Vdp1Ram, 0x80000, 1, fp);
+
+   if (version >= 2) yread(&check, (void *)&Vdp1External, sizeof(Vdp1External), 1, fp);
+   else Vdp1External.manualchange = (Vdp1Regs->FBCR & 2) != 0;       // it was not kept: once too often does no harm
 
 #ifdef IMPROVED_SAVESTATES
    yread(&check, (void *)back_framebuffer, 0x40000, 1, fp);
