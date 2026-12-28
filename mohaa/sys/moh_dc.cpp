@@ -319,7 +319,9 @@ const char *describe() {                // what lies on the card, 32 letters
 bool goBack() {                         // to the game in memory
     const uint64_t began = timer_ms_gettime64();
     soundReset();
+    MOH_smallOn = false;
     const bool good = saveLoad();
+    MOH_smallOn = true;
     eventsReset();
     hudReset();
     playerState_t *ps = SV_GameClientNum(0);
@@ -360,7 +362,7 @@ void saves() {                          // between two pictures
 #endif
     printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
     if (!good) hudSay("The game cannot be saved now");
-    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); cardWrite(data, size, describe()); }
+    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
 }
 
@@ -408,6 +410,7 @@ void *game(void *) {
     if (!effectsInit(map)) stop("no memory for the effects");
     soundInit(inFolder("sounds.dat"));
     MOH_Memory("sounds ready");
+    MOH_smallOn = true;
     discLog("sounds ready");
     discLoaded();
     if (!party) eventsInit();

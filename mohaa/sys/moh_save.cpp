@@ -9,13 +9,16 @@
 #include "moh_anim.h"
 
 namespace {
-constexpr uint32_t kMagic = 0x3153484d, kFormat = 1;        // "MHS1"; another number for each change of what the game writes down
-constexpr int kMost = 96 * 1024;
+constexpr uint32_t kMagic = 0x3153484d, kFormat = 2;        // "MHS1"; another number for each change of what the game writes down
+// 60 KB at the start of the mission, 110 KB at its end. It grows in pieces: there may be no room for it in one.
+constexpr int kPart = 8192, kParts = 32;
+int least(int a, int b) { return a < b ? a : b; }
 struct Head { uint32_t magic, format, map, size, sum; int32_t classes, mapTime, raw; };
-struct { Head head; uint8_t *data; } kept;                  // the head lies in front of the data, too
+struct { Head head; uint8_t *data, *parts[kParts]; } kept;  // in one (then the head lies in front of it, too) or in parts
 
-struct Out { Packer pack; unsigned short numbers[16384]; int size, classes, raw; bool failed; uint8_t data[sizeof(Head) + kMost]; } *out;
+struct Out { Packer pack; unsigned short numbers[16384]; int size, classes, raw; bool failed; uint8_t *parts[kParts]; } *out;
 struct In { Packer pack; int at, raw; } *in;
+static_assert(sizeof(Out) <= 288 * 1024 - 32);              // the movements lend no more
 
 // The game needs a little memory, too, and ends when there is none. Without so much more
 // than this the movements of the figures make room; they come back from the disc.
@@ -32,13 +35,35 @@ void *room(int size) {
 }
 void giveBack(void *p) { if (borrowed) MOH_AnimReturn(); else free(p); }
 
-uint32_t sum(const uint8_t *d, int n) { uint32_t s = 2166136261u; while (n-- > 0) s = (s ^ *d++) * 16777619u; return s; }
+uint32_t sum(const uint8_t *d, int n, uint32_t s = 2166136261u) { while (n-- > 0) s = (s ^ *d++) * 16777619u; return s; }
 // Other files or another map: the scripts would go on at the wrong places.
 uint32_t mapNumber() { const char *files = FS_LoadedPakChecksums(); return uint32_t(Cvar_VariableIntegerValue("sv_mapChecksum")) ^ sum(reinterpret_cast<const uint8_t *>(files), strlen(files)); }
 
-void put(void *, uint8_t b) { if (out->size < kMost) out->data[sizeof(Head) + out->size++] = b; else out->failed = true; }
+void put(void *, uint8_t b) {
+    if (out->failed) return;
+    uint8_t *&part = out->parts[out->size / kPart];
+    if (!(out->size % kPart) && (out->size == kPart * kParts - kPart || !(part = static_cast<uint8_t *>(malloc(kPart))))) { out->failed = true; return; }
+    part[out->size++ % kPart] = b;
+}
+void drop(uint8_t **parts) { for (int i = 0; i < kParts; ++i) { free(parts[i]); parts[i] = nullptr; } }
+bool whole(int left) {                                      // from parts to one, if there is room and so much more
+    const int size = sizeof(Head) + kept.head.size;
+    if (kept.data) return true;
+    uint8_t *all = kept.parts[0] ? static_cast<uint8_t *>(malloc(size + left)) : nullptr;
+    if (!all) return false;
+    memcpy(all, &kept.head, sizeof(Head));
+    for (int at = 0, n; at < int(kept.head.size); at += n) { n = least(kPart, int(kept.head.size) - at); memcpy(all + sizeof(Head) + at, kept.parts[at / kPart], n); }
+    drop(kept.parts);
+    if (void *fits = realloc(all, size)) all = static_cast<uint8_t *>(fits);
+    kept.data = all;
+    return true;
+}
 Packer *current() { return out ? &out->pack : in ? &in->pack : nullptr; }
-int get(void *) { return in->at < int(kept.head.size) ? kept.data[sizeof(Head) + in->at++] : 0; }
+int get(void *) { 
+    if (in->at >= int(kept.head.size)) return 0;
+    const int at = in->at++;
+    return kept.data ? kept.data[sizeof(Head) + at] : kept.parts[at / kPart][at % kPart];
+}
 }
 
 void (*saveMore)(bool loading);
@@ -64,7 +89,7 @@ qboolean MOH_SaveLevel(qboolean loading) {                  // called while the 
 }
 }
 
-bool saveThere() { return kept.data != nullptr; }
+bool saveThere() { return kept.data || kept.parts[0]; }
 
 bool saveGame() {
     const playerState_t *ps = SV_GameClientNum(0);
@@ -74,6 +99,7 @@ bool saveGame() {
     o->size = o->classes = o->raw = 0;
     o->failed = false;
     memset(o->numbers, 0, sizeof(o->numbers));
+    memset(o->parts, 0, sizeof(o->parts));
     out = o;
     o->pack.start(true, put, nullptr, nullptr);
     byte *none = nullptr;
@@ -83,20 +109,23 @@ bool saveGame() {
     if (saveMore) saveMore(false);
     o->pack.end();
     out = nullptr;
-    uint8_t *data = o->failed ? nullptr : static_cast<uint8_t *>(malloc(sizeof(Head) + o->size));
-    if (data) {
+    const bool good = !o->failed;
+    if (good) {
+        uint32_t check = 2166136261u;
+        for (int at = 0; at < o->size; at += kPart) check = sum(o->parts[at / kPart], least(kPart, o->size - at), check);
         free(kept.data);
-        kept.data = data;
-        kept.head = {kMagic, kFormat, mapNumber(), uint32_t(o->size), sum(o->data + sizeof(Head), o->size), o->classes, svs.time - svs.startTime, o->raw};
-        memcpy(o->data, &kept.head, sizeof(Head));
-        memcpy(data, o->data, sizeof(Head) + o->size);
-        printf("[moh] saved: %d bytes, packed %d, %d objects%s\n", o->raw, o->size, o->classes, borrowed ? ", in the room of the movements" : "");
-    }
+        kept.data = nullptr;
+        drop(kept.parts);
+        kept.head = {kMagic, kFormat, mapNumber(), uint32_t(o->size), check, o->classes, svs.time - svs.startTime, o->raw};
+        memcpy(kept.parts, o->parts, sizeof(kept.parts));
+    } else drop(o->parts);
+    printf("[moh] %s: %d bytes, packed %d, %d objects%s\n", good ? "saved" : "NOT saved", o->raw, o->size, o->classes, borrowed ? ", in the room of the movements" : "");
     giveBack(o);
-    return data != nullptr;
+    if (good) whole(kLeft);
+    return good;
 }
 
-int saveBytes(const uint8_t *&data) { data = kept.data; return data ? sizeof(Head) + kept.head.size : 0; }
+int saveBytes(const uint8_t *&data) { whole(0); data = kept.data; return data ? sizeof(Head) + kept.head.size : 0; }
 
 bool savePut(const uint8_t *data, int size) {
     Head h;
@@ -107,12 +136,14 @@ bool savePut(const uint8_t *data, int size) {
     if (!mine) return false;
     memcpy(mine, data, sizeof(h) + h.size);
     free(kept.data);
-    kept = {h, mine};
+    drop(kept.parts);
+    kept.head = h;
+    kept.data = mine;
     return true;
 }
 
 bool saveLoad() {
-    if (!kept.data || sv.state != SS_GAME || !(in = static_cast<In *>(room(sizeof(In))))) return false;
+    if (!saveThere() || sv.state != SS_GAME || !(in = static_cast<In *>(room(sizeof(In))))) return false;
     in->at = in->raw = 0;
     in->pack.start(false, nullptr, get, nullptr);
     Cvar_SaveGameRestart_f();
