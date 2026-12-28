@@ -17,6 +17,7 @@
 #include "stub.h"
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
+int m68k_test(int first, int tests);              /* jit68.c */
 static u32 seed = 1;
 static u32 rnd(void) { return seed = seed * 1103515245u + 12345u ^ seed >> 13; }
 static u32 in(u32 n) { return (rnd() >> 7) % n; }
@@ -160,7 +161,7 @@ int main(void) {
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
 	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
-	int bad = 0, runs = 0;
+	int bad = m68k_test(FIRST, TESTS), runs = 0;
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

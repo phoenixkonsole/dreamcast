@@ -105,11 +105,21 @@ static void slot_w(int n, int r, u16 v, u16 mask) {
 	else if (S.on[n] && S.slot[n][r] != old) voice_reg(n, r, S.slot[n]);
 }
 
+/* has the recompiler translated this word? */
+#ifdef DREAMCAST
+#include "m68kjit.h"
+#define CODE(a) do { u32 a_ = (a) & 0x7FFFF; if (m68k_code[a_ >> 4] >> (a_ >> 1 & 7) & 1) m68k_code_written(a_); } while (0)
+#define M68K_RUN(n) m68k_run(n)
+#else
+#define CODE(a)
+#define M68K_RUN(n) M68K->Exec(n)
+#define m68k_flush()
+#endif
 static void dma(void) {
 	u32 mem = (S.com[9] & 0xFFFE) | (S.com[10] & 0x7000) << 4, reg = S.com[10] & 0xFFE, len = S.com[11] & 0xFFE;
 	int gate = S.com[11] & 0x4000, to_ram = S.com[11] & 0x2000;
 	for (u32 i = 0; i < len; i += 2, mem += 2, reg += 2) {
-		if (to_ram) { *(u16 *)(SoundRam + (mem & 0x7FFFE)) = gate ? 0 : ScspReadWord(reg); scsp_dirty[(mem & 0x7FFFF) >> 10] = 3; }
+		if (to_ram) { *(u16 *)(SoundRam + (mem & 0x7FFFE)) = gate ? 0 : ScspReadWord(reg); scsp_dirty[(mem & 0x7FFFF) >> 10] = 3; CODE(mem); }
 		else ScspWriteWord(reg, gate ? 0 : *(u16 *)(SoundRam + (mem & 0x7FFFE)));
 	}
 	S.com[11] &= ~0x1000;
@@ -180,13 +190,13 @@ u32 FASTCALL ScspReadLong(u32 a) { return (u32)ScspReadWord(a) << 16 | ScspReadW
 
 /* ---- sound RAM; the 68000 reaches it directly, see c68kmac.inc */
 #define RAM(a) ((a) & 0x7FFFF)
-#define TOUCH(a) do { scsp_dirty[(a) >> 10] = 3; scsp_touch++; } while (0)
+#define TOUCH(a) do { scsp_dirty[(a) >> 10] = 3; scsp_touch++; CODE(a); } while (0)
 u8 FASTCALL SoundRamReadByte(u32 a) { return (a & 0xFFFFF) > 0x7FFFF ? 0xFF : T2ReadByte(SoundRam, RAM(a)); }
 u16 FASTCALL SoundRamReadWord(u32 a) { return (a & 0xFFFFF) > 0x7FFFF ? 0xFFFF : T2ReadWord(SoundRam, RAM(a)); }
 u32 FASTCALL SoundRamReadLong(u32 a) { return (a & 0xFFFFF) > 0x7FFFF ? 0xFFFFFFFF : T2ReadLong(SoundRam, RAM(a)); }
 void FASTCALL SoundRamWriteByte(u32 a, u8 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteByte(SoundRam, a, v); TOUCH(a); }
 void FASTCALL SoundRamWriteWord(u32 a, u16 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteWord(SoundRam, a, v); TOUCH(a); }
-void FASTCALL SoundRamWriteLong(u32 a, u32 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteLong(SoundRam, a, v); TOUCH(a); }
+void FASTCALL SoundRamWriteLong(u32 a, u32 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteLong(SoundRam, a, v); TOUCH(a); CODE(a + 2); }
 
 #define SH2R(T, n) T FASTCALL Sh2##n(SH2_struct *sh, u32 a) { return n(a); }
 #define SH2W(T, n) void FASTCALL Sh2##n(SH2_struct *sh, u32 a, T v) { n(a, v); }
@@ -244,20 +254,23 @@ void M68KExec(s32 cycles) {
 		{ extern u32 nap_pc[]; nap_pc[(pc & 0x7FFFF) >> 1]++; }
 #endif
 		C68K.hunt = nap.tries < 36;
-		int n = M68K->Exec(S.m68k_debt > 256 ? 256 : S.m68k_debt);
+		int n = M68K_RUN(S.m68k_debt > 256 ? 256 : S.m68k_debt);
 		S.m68k_debt -= n; nap.spent += n;
 		if (nap_touch != scsp_touch) { nap_touch = scsp_touch; nap.valid = nap.tries = 0; }
 		else if (C68K.hunt == 2) { if (same_again()) nap.idle = 1; else if (!nap.valid || ++nap.tries % 12 == 0) snapshot(); }
 	}
 }
 void M68KStart(void) {
-	M68K->Reset(); S.m68k_on = 1; S.m68k_debt = 0; nap.idle = nap.valid = 0;
+	M68K->Reset(); m68k_flush(); S.m68k_on = 1; S.m68k_debt = 0; nap.idle = nap.valid = 0;
 	yabsys_sound_reset();
 }
 void M68KStop(void) { S.m68k_on = 0; nap.idle = nap.valid = 0; }
 void M68KWriteNotify(u32 a, u32 n) {
 	if (!n) return;
 	for (u32 k = a >> 10; k <= (a + n - 1) >> 10 && k < 512; k++) scsp_dirty[k] = 3;
+#ifdef DREAMCAST
+	for (u32 k = a >> 4; k <= (a + n - 1) >> 4 && k < 0x8000; k++) if (m68k_code[k]) { m68k_code_written(k << 4); break; }
+#endif
 	scsp_touch++;
 }
 void M68KSync(void) { }
@@ -288,7 +301,7 @@ int ScspInit(int core) {
 }
 void ScspDeInit(void) { voice_exit(); M68K->DeInit(); T2MemoryDeInit(SoundRam); SoundRam = NULL; }
 void ScspReset(void) {
-	memset(&S, 0, sizeof S); late = 0; memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0;
+	memset(&S, 0, sizeof S); late = 0; m68k_flush(); memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0;
 	for (int n = 0; n < 32; n++) voice_stop(n);
 }
 int ScspChangeVideoFormat(int type) { return 0; }
@@ -304,7 +317,7 @@ int SoundLoadState(STATE *f) {
 	u16 id = 0;
 	st_read(&id, 2, 1, f); if (id != 0x5343) return -1;
 	st_read(&S, sizeof S, 1, f); st_read(SoundRam, 0x80000, 1, f);
-	M68K->LoadState(f);
+	M68K->LoadState(f); m68k_flush();
 	memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0; scsp_touch++;
 	voice_master(S.com[0] & 15);
 	for (int n = 0; n < 32; n++) { voice_stop(n); if (S.on[n] == 1 && ((S.slot[n][0] >> 5) & 3)) voice_key_on(n, S.slot[n]); }
