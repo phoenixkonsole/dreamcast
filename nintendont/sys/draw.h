@@ -20,6 +20,7 @@ typedef struct {
 	u8 tile[4];                         /* only inside: left, top, right, bottom in blocks of 32 points; right 0: everywhere */
 } Look;
 void draw_look(const Look *l);              /* for the following polygons */
+extern u32 draw_looks;                      /* how often that was called: is it still the same? */
 Corner *draw_room(int n);                   /* space for n corners of one strip; the last gets flags END */
 void draw_done(int n);
 #ifdef DREAMCAST

@@ -262,7 +262,11 @@ void sp_dma(int from_sp, u32 v) {
 	u32 len = ((v & 0xFFF) | 7) + 1, n = (v >> 12 & 255) + 1, skip = v >> 20 & 0xFF8, m = sp.mem & 0x1FF8, d = sp.dram & 0xFFFFF8, bank = m & 0x1000;
 	if (bank && !from_sp) rsp_new = 1;
 	while (n--) {
-		for (u32 i = 0; i < len; i += 4, d += 4, m += 4) {
+		if (d + len <= rdram_size && (m & 0xFFF) + len <= 0x1000) {      /* nearly always */
+			u32 *s = &spmem[(bank | (m & 0xFFC)) >> 2], *r = &RAM32(d), *from = from_sp ? s : r, *to = from_sp ? r : s;
+			for (u32 i = len >> 3; i; i--) { u32 p = *from++, q = *from++; *to++ = p; *to++ = q; }
+			d += len; m += len;
+		} else for (u32 i = 0; i < len; i += 4, d += 4, m += 4) {
 			u32 *s = &spmem[(bank | (m & 0xFFC)) >> 2];
 			if (d < rdram_size) { if (from_sp) RAM32(d) = *s; else *s = RAM32(d); } else if (!from_sp) *s = 0;
 		}

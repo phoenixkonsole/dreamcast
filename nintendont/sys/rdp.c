@@ -323,12 +323,13 @@ made:
 
 /* ---- modes become a look */
 static u32 stamp;
+static u32 my_look;                                 /* draw_looks after the look of st was chosen */
 /* what the combiner amounts to in the last modes */
 typedef struct { u32 comb[2], prim, env, rest; } Mode;
 static struct { Mode mode; float m[4][3], k[4][3]; u8 variant, inverse, tex, t1; } modes[32];
 static void prepare(int tile, int textured, int shaded, int rect) {
 	Look *l = &st.look; int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
-	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++;
+	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++; my_look = draw_looks - 1;
 	rgba(rdp.prim, c_prim); rgba(rdp.env, c_env);
 	if (cyc == CYC_COPY) { tex = texrgb = 1; for (int c = 0; c < 4; c++) st.m[c][0] = 1; }
 	else {
@@ -434,17 +435,16 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 	float c[4], o[4];
 	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; return; }
 	if (st.shaded) {
-		const float *s = &p->r;
-		for (int i = 0; i < 4; i++) {
-			c[i] = st.m[i][0] + st.m[i][1] * (i < 3 ? s[i] : 0) + st.m[i][2] * p->a;
-			o[i] = st.k[i][0] + st.k[i][1] * (i < 3 ? s[i] : 0) + st.k[i][2] * p->a;
-		}
+		const float (*m)[3] = st.m, (*k)[3] = st.k; float a = p->a;
+		c[0] = m[0][0] + m[0][1] * p->r + m[0][2] * a; c[1] = m[1][0] + m[1][1] * p->g + m[1][2] * a; c[2] = m[2][0] + m[2][1] * p->b + m[2][2] * a; c[3] = m[3][0] + m[3][2] * a;
+		o[0] = k[0][0] + k[0][1] * p->r + k[0][2] * a; o[1] = k[1][0] + k[1][1] * p->g + k[1][2] * a; o[2] = k[2][0] + k[2][1] * p->b + k[2][2] * a; o[3] = k[3][0] + k[3][2] * a;
 	} else for (int i = 0; i < 4; i++) { c[i] = st.m[i][0]; o[i] = st.k[i][0]; }
 	if (!st.textured) { for (int i = 0; i < 4; i++) c[i] = o[i], o[i] = 0; }
 	else if (!st.look.texalpha) c[3] = o[3] + c[3];
 	if (st.foggy) {
 		float f = st.foggy == 1 ? p->fog : (rdp.fog & 255) / 255.f, g = 1 - f;
-		for (int i = 0; i < 3; i++) { float fc = (rdp.fog >> (24 - i * 8) & 255) * (f / 255.f); c[i] *= g; if (st.textured) o[i] = o[i] * g + fc; else c[i] += fc; }
+		float r = (rdp.fog >> 24) * (f / 255.f), gr = (rdp.fog >> 16 & 255) * (f / 255.f), b = (rdp.fog >> 8 & 255) * (f / 255.f); c[0] *= g; c[1] *= g; c[2] *= g;
+		if (st.textured) { o[0] = o[0] * g + r; o[1] = o[1] * g + gr; o[2] = o[2] * g + b; } else { c[0] += r; c[1] += gr; c[2] += b; }
 	}
 	*argb = byte(c[3]) << 24 | byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2]);
 	*oargb = st.look.offset ? byte(o[0]) << 16 | byte(o[1]) << 8 | byte(o[2]) : 0;
@@ -532,7 +532,7 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 	if (skipping) { things_(); return; }
 	prepare(0, 0, 0, 1); rdp.dirty = 1; st.look.depth = st.look.list == L_OPAQUE ? F_ALWAYS : F_NEAR_OR_SAME;
 	u32 c, o; Point p = { 0 }; colours(&p, &c, &o); if (st.look.list != L_OPAQUE && !(c >> 24)) return;
-	draw_look(&st.look);
+	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	quad(x0 * .25f * xs, y0 * .25f * ys, x1 * .25f * xs, y1 * .25f * ys, order(), 0, 0, 0, 0, 0, c, o);
 }
 static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float ss, float tt, float ds, float dt, int flip) {
@@ -602,15 +602,15 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;
 	if (z) base = base_of_depth() * 65536.f; else base = order();
-	for (int i = 0; i < 3; i++) if (v[i]->iw > most) most = v[i]->iw;
-	near_iw = most;
-	draw_look(&st.look);
+	if (a->iw > most) most = a->iw; if (b->iw > most) most = b->iw; if (c->iw > most) most = c->iw;
+	near_iw = most; float scale = base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
+	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	Corner *o = draw_room(3); if (!o) return;
 	for (int i = 0; i < 3; i++, o++) {
 		const Point *p = v[i]; o->flags = i == 2 ? END : VERTEX; o->x = p->x * xs; o->y = p->y * ys;
 		float iw = p->iw;
-		if (z) { if (iw <= 0) iw = (1.001f - p->z) * zfit * near_iw; o->z = base * iw / near_iw; if ((rdp.lo >> 10 & 3) == 3) o->z *= 1.0005f; }
-		else o->z = iw > 0 ? base * iw / near_iw : base;
+		if (z) { if (iw <= 0) iw = (1.001f - p->z) * zfit * most; o->z = scale * iw; }
+		else o->z = iw > 0 ? scale * iw : base;
 		o->u = p->s * st.us + st.uo; o->v = p->t * st.vs + st.vo;
 		if (st.solid) { o->argb = solid_argb; o->oargb = solid_oargb; } else { if (p->stamp != stamp) { Point *w = (Point *)p; colours(p, &w->argb, &w->oargb); w->stamp = stamp; } o->argb = p->argb; o->oargb = p->oargb; }
 	}

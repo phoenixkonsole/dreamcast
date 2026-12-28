@@ -49,7 +49,9 @@ static struct { int w, h, used; u32 *p; } texs[2048];
 typedef struct { Look l; int first, n; } Run;
 static struct { Corner *c; int n, room; Run *r; int runs, rroom; } list[LISTS]; static int now_list;
 static int paint = 1; int scenes;
+u32 draw_looks;
 void draw_look(const Look *l) {
+	draw_looks++;
 	now_list = l->list; __typeof__(&list[0]) q = &list[now_list];
 	if (q->runs && !memcmp(&q->r[q->runs - 1].l, l, sizeof *l)) return;
 	if (q->runs == q->rroom) q->r = realloc(q->r, (q->rroom = q->rroom * 2 + 64) * sizeof(Run));
@@ -115,7 +117,7 @@ void draw_show(int yes) {
 		}
 	}
 	if (yes) scenes++;
-	for (int q = 0; q < LISTS; q++) list[q].n = list[q].runs = 0;
+	for (int q = 0; q < LISTS; q++) list[q].n = list[q].runs = 0, draw_looks++;
 }
 static void save(const char *name) { FILE *f = fopen(name, "wb"); fprintf(f, "P6 %d %d 255\n", W, H); for (int i = 0; i < W * H; i++) { u8 c[3] = { screen[i] >> 16, screen[i] >> 8, screen[i] }; fwrite(c, 3, 1, f); } fclose(f); }
 

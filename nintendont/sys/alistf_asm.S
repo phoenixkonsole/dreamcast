@@ -104,6 +104,30 @@
 #endif
 	.text
 
+/* to, from, how many times 32 bytes: both at multiples of 8 */
+	.align 5
+	.globl S(af_copy)
+S(af_copy):
+	IN
+	PAIRS
+	add #32,r4
+	.align 2
+1:	LOAD2 r5,0,1
+	dt r6
+	LOAD2 r5,2,3
+	LOAD2 r5,4,5
+	LOAD2 r5,6,7
+	STORE2 r4,6,7
+	STORE2 r4,4,5
+	STORE2 r4,2,3
+	STORE2 r4,0,1
+	bf.s 1b
+	add #64,r4
+	PAIRS
+	OUT
+	rts
+	nop
+
 /* 16 samples: bytes (at address ^ 3), to, the two factors, what the 16 values of 4 bits mean */
 	.align 5
 	.globl S(af_decode)

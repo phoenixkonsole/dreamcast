@@ -77,7 +77,8 @@ static void head(u32 *h, const Look *l) {
 	h[3] = t ? (u32)form[tex[l->tex].format] << 27 | ((u32)tex[l->tex].p & 0x7FFFFF) >> 3 : 0;
 	h[4] = h[5] = h[6] = h[7] = 0;
 }
-void draw_look(const Look *l) { current = *l; now_list = l->list; if (list[now_list].look_ok && memcmp(l, &list[now_list].look, sizeof *l)) list[now_list].look_ok = 0; }
+u32 draw_looks;
+void draw_look(const Look *l) { draw_looks++; current = *l; now_list = l->list; if (list[now_list].look_ok && memcmp(l, &list[now_list].look, sizeof *l)) list[now_list].look_ok = 0; }
 Corner *draw_room(int n) {
 	Corner *c = space(now_list, n + 2); if (!c) return nowhere;
 	int chunk = list[now_list].last;

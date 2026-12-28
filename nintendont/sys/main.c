@@ -334,6 +334,8 @@ int main(void) {
 		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
 		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too */
 		{ static int lates; static u32 since; if (late > (s64)step) lates++; if (frames - since >= 120) { if (lates > 100 && cpi < 4) { cpi++; cpu_forget(0, ~0u); } lates = 0; since = frames; } }
+		/* late half of the time: the voices of the sound with every second sample (alistf.c), until it is on time for 10 seconds */
+		{ extern int sound_half; static int lates, calm; static u32 since; if (late > (s64)step) { lates++; calm = 0; } else calm++; if (frames - since >= 60) { if (lates > 30) sound_half = 1; lates = 0; since = frames; } if (calm > 600) sound_half = 0; }
 		n64_frame(); keep_frame(); busy += timer_us_gettime64() - now;
 #ifdef PROFILE
 		profile();
@@ -341,6 +343,7 @@ int main(void) {
 #ifdef STATS
 		if (++of == 60) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; u64 t = timer_us_gettime64();
+			if (STATS + 0 == 2) printf("N64 %lu: %lu ms for 60, shown %lu\n", (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)video_stats.shown); else      /* a long line costs 20 ms */
 			printf("N64 %lu: %lu ms for 60, busy %lu, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels, tasks %lu, rsp %lu K, tris %lu rects %lu tex %lu, blocks %lu (%lu KB) flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu early %lu lead %d, disc %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)busy / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10,
 			       (unsigned long)(stats.tasks - was.tasks), (unsigned long)(stats.rsp_ops - was.rsp_ops) / 1000, (unsigned long)(stats.tris - was.tris), (unsigned long)(stats.rects - was.rects), (unsigned long)(stats.tex - was.tex),

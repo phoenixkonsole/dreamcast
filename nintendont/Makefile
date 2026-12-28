@@ -3,10 +3,10 @@
 #   source $KOS_BASE/environ.sh && make -C nintendont      build/nintendont/nintendont.elf
 #   make -C nintendont creator                             program and boot sector for tools/gdicreator
 #   make -C nintendont/tests                               the version for the PC, and the tests of the recompiler
-# For tests: KEYS="60:start 300:a" presses buttons by the picture, STATS=1 prints what a second costs, PROFILE=n where the time goes
+# For tests: KEYS="60:start 300:a" presses buttons by the picture, STATS=1 prints what a second costs, STATS=2 only how long it takes, PROFILE=n where the time goes
 OUT  := ../build/nintendont
 OBJ  := $(OUT)/dc$(NAME)
-DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(INTERPRETER),-DINTERPRETER) $(if $(TRACE),-DTRACE) $(if $(PROBE),-DPROBE) $(EXTRA) $(if $(FAULTS),-DFAULTS=$(FAULTS))
+DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(INTERPRETER),-DINTERPRETER) $(if $(TRACE),-DTRACE) $(if $(PROBE),-DPROBE) $(EXTRA) $(if $(FAULTS),-DFAULTS=$(FAULTS))
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -MMD -MP -DDREAMCAST -DRSP_JIT -Isys
 OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem rsp rdp hle gfx alist alistf alistf_asm jit jit_asm rspjit video sound pack main))
 ELF  := $(OUT)/nintendont$(NAME).elf

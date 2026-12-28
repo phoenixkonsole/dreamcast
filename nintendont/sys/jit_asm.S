@@ -16,7 +16,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again)
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -100,6 +100,24 @@ go:	tst r0,r0
 	shll16 r3
 	jmp @r0
 	shll8 r3
+
+/* r0: a jump to anywhere, r1: the place that remembers where it went the last time */
+S(jit_back):
+	mov.l r0,@-r15
+	mov r1,r4
+	mov r0,r5
+	TO_C
+	mov.l a_learn,r2
+	jsr @r2
+	nop
+	TO_JIT
+	mov.l @r15+,r0
+	mov #J_SHIFT-256,r3
+	shll16 r3
+	bra S(jit_jump)
+	shll8 r3
+	.align 2
+a_learn: .long S(jit_learn)
 
 /* r0: a jump to anywhere */
 	.align 5
