@@ -274,7 +274,7 @@ typedef struct {
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	u32 reads[4];                             /* a bit for each 4 KB of the memory they are made from */
 } Ring;
-static Ring ring[5];
+static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
 	vdp2draw_struct i;
 	int n, rank, prio, colors, cc, ratio, add, mapx, mapy;       /* map in squares, as masks */
@@ -290,12 +290,12 @@ static int ring_shape(Ring *g, int lw, int lh) {
 	if (g->lw == lw && g->lh == lh && g->size == size) { g->used = frame_no; return 1; }
 	for (int since = 1; since >= 0; since--) for (at = 0; at + size <= LAYER_MEM; at += 0x40000) {
 		int free = 1;
-		for (int k = 0; k < 5; k++) { Ring *o = ring + k; if (o != g && o->size && (u16)(frame_no - o->used) <= since && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) free = 0; }
+		for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o != g && o->size && (u16)(frame_no - o->used) <= since && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) free = 0; }
 		if (free) goto found;
 	}
 	return 0;
 found:
-	for (int k = 0; k < 5; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
+	for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
 	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->time = 0; g->used = frame_no;
 	memset(g->sq, 0, sizeof(Square) << (lw + lh));
 	return 1;
@@ -348,6 +348,30 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 	for (int i = 0; i < 64; i++) { u16 c = line[order[i]]; dots[i] = c; any |= c; all &= c; }
 	return !(any & 0x8000) ? 0 : all ? 2 : 1;
 }
+/* what a map says about one of its squares */
+typedef struct { u32 from, key, at; int pal, flip, special, specialc; } Name;
+static inline Name name_of(const Layer *l, int cx, int cy) {
+	const vdp2draw_struct *i = &l->i;
+	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, big_cells = i->patternwh == 2, page = 6 - big_cells, dataw = i->patterndatasize * 2;
+	int plane = (cy >> (6 + i->planeh_bits)) * i->mapwh + (cx >> (6 + i->planew_bits));
+	u32 pg = ((cy >> 6 & (i->planeh - 1)) << i->planew_bits) + (cx >> 6 & (i->planew - 1));
+	const u32 a = l->plane[plane] + (pg * dataw << (2 * page)) + ((((cy & 63) >> big_cells) << page) + ((cx & 63) >> big_cells)) * dataw;
+	u32 ch; int pal, flip = 0, special, specialc;
+	if (dataw == 2) {
+		u32 t = vram16(a), s = i->supplementdata;
+		special = s >> 9 & 1; specialc = s >> 8 & 1;
+		pal = i->colornumber ? (t & 0x7000) >> 4 : (t & 0xF000) >> 8 | (s & 0xE0) << 3;
+		if (!i->auxmode) { flip = t >> 10 & 3; ch = big_cells ? (t & 0x3FF) << 2 | (s & 3) | (s & 0x1C) << 10 : (t & 0x3FF) | (s & 0x1F) << 10; }
+		else ch = big_cells ? (t & 0xFFF) << 2 | (s & 3) | (s & 0x10) << 10 : (t & 0xFFF) | (s & 0x1C) << 10;
+	} else {
+		u32 t = vram16(a); ch = vram16(a + 2) & 0x7FFF;
+		flip = t >> 14; special = t >> 13 & 1; specialc = t >> 12 & 1;
+		pal = i->colornumber ? (t & 0x70) << 4 : (t & 0x7F) << 4;
+	}
+	if (big_cells) { int px = (cx & 1) ^ (flip & 1), py = (cy & 1) ^ (flip >> 1); ch += (py * 2 + px) * (bytes >> 5); }
+	const u32 key = 0x40000000 | (ch & 0x7FFF) | flip << 15 | pal << 13 | special << 28 | specialc << 29;
+	return (Name){ a, key, (ch & 0x3FFF) << 5, pal, flip, special, specialc };
+}
 /* the squares x0..x1, y0..y1 of a screen are put in order */
 static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	const vdp2draw_struct *i = &l->i;
@@ -365,10 +389,9 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	int old = !g->time;
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
 	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
-	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, big_cells = i->patternwh == 2;
+	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
 	memset(g->reads, 0, sizeof g->reads);
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
-	const int page = 6 - big_cells, dataw = i->patterndatasize * 2;
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
 		for (int x = x0; x <= x1; x++) {
@@ -381,25 +404,8 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				stale = q->key != key;
 				if (!stale) for (int r = 0; r < 8 && !stale; r++) { u32 a = (at + r * pitch) & 0x7FFFF; stale = vdp2_time[a >> 5] >= q->time; }
 			} else {
-				int cx = x & l->mapx, cy = y & l->mapy;
-				int plane = (cy >> (6 + i->planeh_bits)) * i->mapwh + (cx >> (6 + i->planew_bits));
-				u32 pg = ((cy >> 6 & (i->planeh - 1)) << i->planew_bits) + (cx >> 6 & (i->planew - 1));
-				u32 a = l->plane[plane] + (pg * dataw << (2 * page)) + ((((cy & 63) >> big_cells) << page) + ((cx & 63) >> big_cells)) * dataw;
-				u32 ch; READS(a);
-				if (dataw == 2) {
-					u32 t = vram16(a), s = i->supplementdata;
-					special = s >> 9 & 1; specialc = s >> 8 & 1;
-					pal = i->colornumber ? (t & 0x7000) >> 4 : (t & 0xF000) >> 8 | (s & 0xE0) << 3;
-					if (!i->auxmode) { flip = t >> 10 & 3; ch = big_cells ? (t & 0x3FF) << 2 | (s & 3) | (s & 0x1C) << 10 : (t & 0x3FF) | (s & 0x1F) << 10; }
-					else ch = big_cells ? (t & 0xFFF) << 2 | (s & 3) | (s & 0x10) << 10 : (t & 0xFFF) | (s & 0x1C) << 10;
-				} else {
-					u32 t = vram16(a); ch = vram16(a + 2) & 0x7FFF;
-					flip = t >> 14; special = t >> 13 & 1; specialc = t >> 12 & 1;
-					pal = i->colornumber ? (t & 0x70) << 4 : (t & 0x7F) << 4;
-				}
-				if (big_cells) { int px = (cx & 1) ^ (flip & 1), py = (cy & 1) ^ (flip >> 1); ch += (py * 2 + px) * (bytes >> 5); }
-				key = 0x40000000 | (ch & 0x7FFF) | flip << 15 | pal << 13 | special << 28 | specialc << 29;
-				at = (ch & 0x3FFF) << 5;
+				Name m = name_of(l, x & l->mapx, y & l->mapy);
+				READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
 				stale = q->key != key; READS(at); READS(at + bytes - 1);
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
@@ -576,6 +582,55 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 }
 
 /* ---- the screen that turns */
+/* A big map in a quarter of its size, for the lines that lie far away: they see more of it than the big texture holds.
+ * It is filled and renewed a part at a time. */
+static struct { u16 row[1024], checked, changed; u32 format[4], planes, reads[4]; int next, full; } far;
+static struct Small { u32 key; u16 time, c[4]; } *small;     /* squares in small: what the same name looks like */
+#define SMALL 4096
+static int overview(Layer *l, int whole_w, int whole_h) {
+	Ring *g = ring + 5; const vdp2draw_struct *i = &l->i; const int now = video_now;
+	int lw = 0, lh = 0; while ((4 << lw) < whole_w) lw++; while ((4 << lh) < whole_h) lh++;
+	if (lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh)) return 0;
+	const u16 *big = big_time[l->colors]; u16 newest_color = 0; for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
+	const u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28, i->supplementdata, whole_w | whole_h << 12, l->n };
+	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
+	if (!g->time || memcmp(f, far.format, sizeof f)) { memset(&far, 0, sizeof far); memcpy(far.format, f, sizeof f); far.planes = planes; far.changed = now; g->time = 1; }
+	if (planes != far.planes) { far.planes = planes; memset(far.row, 0, sizeof far.row); far.full = 0; }
+	if (far.checked) {
+		int hit = newest_color >= far.checked;
+		for (int k = 0; k < 128 && !hit; k++) hit = far.reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= far.checked;
+		if (hit) far.changed = now;
+	}
+	far.checked = now + 1;
+	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, per = whole_w >> 6, all = per * whole_h;
+	int work = far.full ? 500 : 4000;
+	for (int n = 0; n < all && work > 0; n++) {
+		const int s = far.next; far.next = s + 1 == all ? 0 : s + 1;
+		const int x0 = (s % per) << 6, y = s / per;
+		if (far.row[s] > far.changed && vdp2_page[name_of(l, x0, y).from >> 12 & 127] < far.row[s]) continue;
+		far.row[s] = now + 1; work -= 2;
+		for (int x = x0; x < x0 + 64; x++) {
+			Name m = name_of(l, x, y);
+			struct Small *q = small + (m.key * 2654435761u >> 20);
+			if (q->key != m.key || q->time <= far.changed) {
+				if (q->time < far.changed || q->key != m.key || q->time != now + 1) {
+					far.reads[(m.at & 0x7FFFF) >> 17] |= 1u << (m.at >> 12 & 31);
+					int kind = make_square(l, m.at, bytes >> 3, m.flip, colors[l->colors] + ((m.pal + i->coloroffset) & 0x7FF), 0, NULL); work--;
+					for (int k = 0; k < 4; k++) {
+						u32 a = 0, b = 0, c = 0, n = 0;
+						if (kind) for (int j = k * 16; j < k * 16 + 16; j++) if (dots[j] & 0x8000) { n++; a += dots[j] >> 10 & 31; b += dots[j] >> 5 & 31; c += dots[j] & 31; }
+						q->c[k] = n < 8 ? 0 : 0x8000 | a / n << 10 | b / n << 5 | c / n;
+					}
+					q->key = m.key; q->time = now + 1;
+				}
+			}
+			volatile u32 *to = (volatile u32 *)(0xA4000000 | g->mem) + (place(x, y, lw + 2, lh + 2) << 1);
+			to[0] = q->c[0] | q->c[1] << 16; to[1] = q->c[2] | q->c[3] << 16;
+		}
+	}
+	if (work > 0) far.full = 1;
+	return 1;
+}
 static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
 	float z = DEPTH(l->prio, l->rank);
 	if (z < 9) return;
@@ -645,23 +700,47 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	int whole_w = i->isbitmap ? i->cellw >> 3 : l->mapx + 1, whole_h = i->isbitmap ? i->cellh >> 3 : l->mapy + 1;
 	int cx0 = (int)floorf(lo[0]) >> 3, cx1 = (int)hi[0] >> 3, cy0 = (int)floorf(lo[1]) >> 3, cy1 = (int)hi[1] >> 3;
 	int lw = 7, lh = (l->n == 4 && !(r->BGON & 12)) ? 7 : 6;
+	if (!i->isbitmap && (whole_w > 128 || whole_h > 128)) lh = 6;      /* it has the overview for the rest; two more screens need their memory */
 	if (whole_w <= 64 && (cy1 - cy0 >= 64 || whole_h > 64) && lh == 6) { lw = 6; lh = 7; }
 	if (l->n != 4) lw = lh = 6;
 	if (!ring_shape(g, lw, lh)) return;
 	int mw = 1 << lw, mh = 1 << lh;
+	/* does it see more than fits? Then the big texture holds what is near, and the overview does for the rest */
+	int near0 = y0, near1 = y1, split = 0;
+	if (!i->isbitmap && (whole_w > mw || whole_h > mh) && (cx1 - cx0 >= mw || cy1 - cy0 >= mh) && t.p.screenover < 2 && overview(l, whole_w, whole_h)) {
+		int m = -1; float least = 1e18f;
+		for (int j = y0; j < y1; j++) if (on[j]) { float a = uv[j][2] - uv[j][0], b = uv[j][3] - uv[j][1], d = a * a + b * b; if (d <= least) { least = d; m = j; } }
+		float b[4] = { 1e9, 1e9, -1e9, -1e9 }; int up = m, down = m, more = 3; split = 1;
+		for (int j = m; ; ) {                  /* lines join from the nearest one on as long as all of them fit */
+			float *c = uv[j], n[4] = { fminf(b[0], fminf(c[0], c[2])), fminf(b[1], fminf(c[1], c[3])), fmaxf(b[2], fmaxf(c[0], c[2])), fmaxf(b[3], fmaxf(c[1], c[3])) };
+			int fits = on[j] && n[2] - n[0] < mw * 8 - 16 && n[3] - n[1] < mh * 8 - 16;
+			if (fits) memcpy(b, n, sizeof b); else if (j == m) break; else more &= j < m ? ~1 : ~2;
+			if (j < m || j == m) { if (fits) up = j; } if (j >= m && fits) down = j;
+			if (up <= y0) more &= ~1; if (down >= y1 - 1) more &= ~2;
+			if (!more) break;
+			j = more == 3 ? (m - up <= down - m ? up - 1 : down + 1) : more & 1 ? up - 1 : down + 1;
+		}
+		if (b[0] > b[2]) near0 = near1 = y0;
+		else { near0 = up; near1 = down + 1; cx0 = (int)floorf(b[0]) >> 3; cx1 = (int)floorf(b[2]) >> 3; cy0 = (int)floorf(b[1]) >> 3; cy1 = (int)floorf(b[3]) >> 3; }
+	}
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
-	update(l, g, cx0, cy0, cx1, cy1);
+	if (near0 < near1) update(l, g, cx0, cy0, cx1, cy1);
+#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
 	int over = t.p.screenover;
 	float limx = over == 3 ? 512 : whole_w * 8, limy = over == 3 ? 512 : whole_h * 8;
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (flat && over < 2) {
-			float q[8], s0 = a.x0 / ws, s1 = a.x1 / ws, w[4];
-			turn_line(&t, a.y0, s0, s1, w); memcpy(q, w, 16);
-			turn_line(&t, a.y1, s0, s1, w); memcpy(q + 4, w, 16);
-			strip(l, g, 0, a.x0, a.y0, a.x1, a.y1, q);
+			float q[8], s0 = a.x0 / ws, s1 = a.x1 / ws, w[4]; const int cut[4] = { a.y0, near0, near1, a.y1 };
+			for (int c = 0; c < 3; c++) {
+				int from = cut[c] < a.y0 ? a.y0 : cut[c], to = cut[c + 1] > a.y1 ? a.y1 : cut[c + 1];
+				if (from >= to) continue;
+				turn_line(&t, from, s0, s1, w); memcpy(q, w, 16);
+				turn_line(&t, to, s0, s1, w); memcpy(q + 4, w, 16);
+				STRIP(from, a.x0, from, a.x1, to);
+			}
 			continue;
 		}
 		for (int j = a.y0; j < a.y1; j++) {
@@ -682,7 +761,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 			if (j + 1 < a.y1 && on[j + 1] && over < 2 && (video_filter & 1)) {
 				float *e = uv[j + 1]; q[4] = e[0] + (e[2] - e[0]) * s0; q[5] = e[1] + (e[3] - e[1]) * s0; q[6] = e[0] + (e[2] - e[0]) * s1; q[7] = e[1] + (e[3] - e[1]) * s1;
 			}
-			strip(l, g, 0, s0 * w, j, s1 * w, j + 1, q);
+			STRIP(j, s0 * w, j, s1 * w, j + 1);
 		}
 	}
 }
@@ -1312,7 +1391,7 @@ void video_flush(void) {
 	video_now = 2; vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time);
-	for (int i = 0; i < 5; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
+	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
 	tex_clear();
 	vdp2_touched = 1;
 }
@@ -1326,7 +1405,8 @@ int video_init(void) {
 	if (!at) return -1;
 	at = ((at & 0x7FFFFF) + 0x7FF) & ~0x7FF; all -= 0x2000;
 	font_mem = at; lines_mem = at + 0x20000; layer_mem = at + 0x20800; ring_mem = layer_mem + LAYER_MEM; ring_size = all - 0x20800 - LAYER_MEM;
-	for (int i = 0; i < 5; i++) if (!(ring[i].sq = calloc(1 << (i == 4 ? 14 : 13), sizeof(Square)))) return -1;
+	for (int i = 0; i < 6; i++) if (!(ring[i].sq = calloc(1 << (i == 4 ? 14 : i == 5 ? 12 : 13), sizeof(Square)))) return -1;
+	if (!(small = calloc(SMALL, sizeof *small))) return -1;
 	list[OP].start = memalign(32, OP_ROOM * 32); list[PT].start = memalign(32, PT_ROOM * 32); blended = memalign(32, BLENDED * sizeof(Quad)); blended_next = malloc(BLENDED * 2);
 	frame[0].item = malloc(ITEMS * sizeof(Item)); frame[1].item = malloc(ITEMS * sizeof(Item));
 	if (!list[OP].start || !list[PT].start || !blended || !blended_next || !frame[0].item || !frame[1].item) return -1;
