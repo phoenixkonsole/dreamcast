@@ -158,7 +158,7 @@ static int in_use(u32 at) {
 	for (int k = 0; k <= SLOTS; k++) { u32 *p = k == SLOTS ? fresh.at : slot[k].at; for (int i = 0; i < PAGES; i++) if (p[i] == at) return 1; }
 	return 0;
 }
-static u32 lent[64]; static int lents;
+static u32 lent[64]; static int lents, gone;   /* gone: the state that gave way, from 1 */
 static void drop(u32 *at) {
 	for (int i = 0; i < PAGES; i++) { if (at[i] >> 24 == 0x8C || at[i] >> 24 == 0x8D) free((void *)at[i]); at[i] = 0; }
 	int k = 0; while (k < lents && !in_use(lent[k])) k++;
@@ -170,7 +170,7 @@ static u32 new_page(void) {
 		for (u32 a = SOUND_PAGES; a < 0x00200000; a += SATURN_PAGE) if (!in_use(a)) return a;
 		for (int k = 0; k < lents; k++) if (!in_use(lent[k])) return lent[k];
 		int old = -1; for (int k = 0; k < SLOTS; k++) if (slot[k].packed && (old < 0 || slot[k].age < slot[old].age)) old = k;
-		if (old >= 0) { slot[old].packed = 0; drop(slot[old].at); continue; }
+		if (old >= 0) { if (slot[old].age) gone = old + 1; slot[old].packed = 0; drop(slot[old].at); continue; }
 		u32 v = lents < 64 ? video_lend(SATURN_PAGE) : 0; if (!v) return 0;
 		return lent[lents++] = v;
 	}
@@ -196,13 +196,14 @@ static void state_save(int s) {
 	static u32 age;
 	const int sounds = !sound_off; if (sounds) sound_pause(1);
 	/* the state that is there now stays until the new one is complete, if there is room for both */
-	slot[s].age = 0; paging = fresh.at; u32 n = saturn_pack_pages(page_io);
+	gone = 0; slot[s].age = 0; paging = fresh.at; u32 n = saturn_pack_pages(page_io);
 	if (sounds) sound_pause(0);
 	if (!n) { drop(fresh.at); say(T("The state could not be saved", "Speichern nicht m\xF6glich")); return; }
 	slot[s].packed = 0; drop(slot[s].at);
 	memcpy(slot[s].at, fresh.at, sizeof fresh.at); memset(fresh.at, 0, sizeof fresh.at);
 	slot[s].packed = n; slot[s].age = ++age;
-	say(T("State %d saved", "Stand %d gespeichert"), s + 1);
+	if (gone && !set.place) say(T("State %d saved, no room for state %d any more", "Stand %d gespeichert, kein Platz mehr f\xFCr Stand %d"), s + 1, gone);
+	else say(T("State %d saved", "Stand %d gespeichert"), s + 1);
 	paging = slot[s].at;
 	if (set.place == P_SD) {
 		FILE *f = sd_ready() ? fopen(sd_name(s), "wb") : NULL; int ok = !!f;

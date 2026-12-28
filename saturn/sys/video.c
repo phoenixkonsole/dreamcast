@@ -677,6 +677,7 @@ static void piece(const Layer *l, const Ring *g, int kind, int mix, float x0, fl
 	int blend = mix && l->cc && (kind & 8), where = blend ? TR : (kind & 3) == 2 ? OP : PT;
 	Head h = head_of(l, g, where, blend && l->add);
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
+	u += 1 / 64.0f; v += 1 / 64.0f;           /* an edge can lie in the very middle of a dot of the screen: not the line before it */
 	rect(where, &h, x0, y0, x1, y1, z, u * iu, v * iv, (u + du * (x1 - x0)) * iu, (v + dv * (y1 - y0)) * iv, light(l, blend && !l->add ? l->ratio : 255), plus_of(&l->tint));
 }
 /* a rectangle of a screen that is neither zoomed nor bent: runs of like squares */
