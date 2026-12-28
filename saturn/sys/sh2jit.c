@@ -846,7 +846,9 @@ static int spins(u32 start, u32 jump) {
 }
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
+static u32 harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
 static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
+	memset(harm, 0, sizeof harm);
 	for (u32 q = a & ~31u; q < b; q += 32) FINE(granule_of(q)) |= 1 << (q >> 5 & 7);
 	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
 		int g = granule_of(q);
@@ -878,6 +880,8 @@ static void kill_block(Block *k) {
 static int hits(const Block *k, u32 a, u32 b) { for (int i = 0; i < 2 * k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1; return 0; }
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
+	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? harm + (a >> 2 & 63) : NULL;
+	if (seen && *seen == key) return;
 	u32 page = a & 0x07F00000, b;
 	if (page != 0x00200000 && (page < 0x06000000)) return;
 	a &= 0x07FFFFFF; if (page != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);
@@ -896,6 +900,7 @@ static void written(u32 a, u32 size) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
 	}
+	if (seen) *seen = key;
 }
 
 /* Is there a small function without calls and loops at pc? Its number of instructions, 0: no */

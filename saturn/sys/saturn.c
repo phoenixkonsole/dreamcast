@@ -385,8 +385,11 @@ void SaturnError(const char *s) { static char keep[160]; strncpy(keep, s, sizeof
 
 /* Both processors for some cycles, one after the other. When one signals the other, that one catches up to
  * this moment first: the libraries send two signals in a row and count on both being seen. */
+void FRTExec(SH2_struct *sh, u32 cycles);
+void WDTExec(SH2_struct *sh, u32 cycles);
+void sh2_dma_exec(SH2_struct *sh, u32 cycles);
 static int slice(SH2_struct *c, u32 n) {
-	c->core->Exec(c, n);
+	if (c->cycles < n || c->NumberOfInterrupts) c->core->Exec(c, n);
 	if (c->cycles < SATURN_YIELD) return 0;
 	c->cycles %= SATURN_YIELD;
 	return 1;
@@ -394,10 +397,16 @@ static int slice(SH2_struct *c, u32 n) {
 static void run_both(u32 n) {
 	while (slice(MSH2, n) && MSH2->cycles < n)
 		if (yabsys.IsSSH2Running) while (slice(SSH2, MSH2->cycles)) ;
-	SH2Exec(MSH2, n);
+	while (slice(MSH2, n)) ;
+	MSH2->cycles -= n;
 	if (!yabsys.IsSSH2Running) return;
 	while (slice(SSH2, n)) ;
-	SH2Exec(SSH2, n);
+	SSH2->cycles -= n;
+}
+static void timers(SH2_struct *c, u32 n) {
+	FRTExec(c, n);
+	if (c->wdt.isenable) WDTExec(c, n);
+	if (yabsys.use_sh2_dma_timing) sh2_dma_exec(c, n);
 }
 
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
@@ -414,6 +423,7 @@ void saturn_frame(void) {
 		run_both(all - blank);
 		Vdp2HBlankIN();
 		run_both(blank);
+		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		ScuExec(all);
 		Vdp2HBlankOUT();
 		yabsys.LineCount++;

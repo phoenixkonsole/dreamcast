@@ -65,7 +65,10 @@ static u32 step_of(int n) {      /* samples per output sample, 20.12 */
 	u32 f = (1024 + (p & 1023)) << 2;
 	return oct >= 0 ? f << oct : f >> -oct;
 }
-static void advance(u32 samples) {
+static u32 late;                 /* samples that have passed for the timers and not yet for the voices */
+static void advance(void) {
+	const u32 samples = late; late = 0;
+	if (!samples) return;
 	for (int n = 0; n < 32; n++) {
 		if (!S.on[n]) continue;
 		u16 *r = S.slot[n];
@@ -80,6 +83,7 @@ static void advance(u32 samples) {
 }
 
 static void keys(void) {         /* KYONEX: all voices take over their key at once */
+	advance();
 	for (int n = 0; n < 32; n++) {
 		int kb = S.slot[n][0] & 0x800;
 		if (kb && S.on[n] != 1) { S.on[n] = 1; S.pos[n] = 0; voice_key_on(n, S.slot[n]); }
@@ -94,6 +98,8 @@ static void keys(void) {         /* KYONEX: all voices take over their key at on
 static void slot_w(int n, int r, u16 v, u16 mask) {
 	u16 old = S.slot[n][r];
 	v = (old & ~mask) | (v & mask);
+	if (v == old && r) return;
+	if (r == 8 && S.on[n]) advance();
 	S.slot[n][r] = v & (r ? 0xFFFF : 0x0FFF);
 	if (r == 0 && (v & 0x1000)) keys();
 	else if (S.on[n] && S.slot[n][r] != old) voice_reg(n, r, S.slot[n]);
@@ -137,7 +143,7 @@ static u16 com_r(int r) {
 			if (S.midi_n) { S.midi_n--; memmove(S.midi, S.midi + 1, 3); } return v; }
 	case 4: {
 		m68k_writes += 8;                     /* who looks at a position waits for time to pass */
-		int n = S.com[4] >> 11;
+		int n = S.com[4] >> 11; advance();
 		u32 ca = (S.pos[n] >> 24) & 15;   /* in units of 4096 samples */
 		u32 sgc = S.on[n] == 1 ? (S.slot[n][5] & 0x3E0 ? 2 : 1) : 3, eg = S.on[n] == 1 ? 0 : 0x1F;
 		return (n << 11) | ca << 7 | sgc << 5 | eg;
@@ -255,7 +261,7 @@ void scsp_run(u32 samples_fp) {  /* output samples, 16.16 */
 	S.frac += samples_fp;
 	u32 n = S.frac >> 16; S.frac &= 0xFFFF;
 	if (!n) return;
-	advance(n);
+	if ((late += n) >= 32) advance();         /* a thousandth of a second later is soon enough */
 	u16 irq = 0;
 	for (int t = 0; t < 3; t++) {
 		S.timer[t] += (n << 16) >> ((S.com[12 + t] >> 8) & 7);
@@ -276,7 +282,7 @@ int ScspInit(int core) {
 }
 void ScspDeInit(void) { voice_exit(); M68K->DeInit(); T2MemoryDeInit(SoundRam); SoundRam = NULL; }
 void ScspReset(void) {
-	memset(&S, 0, sizeof S); memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0;
+	memset(&S, 0, sizeof S); late = 0; memset(scsp_dirty, 3, sizeof scsp_dirty); nap.idle = nap.valid = 0;
 	for (int n = 0; n < 32; n++) voice_stop(n);
 }
 int ScspChangeVideoFormat(int type) { return 0; }
