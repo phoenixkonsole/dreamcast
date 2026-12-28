@@ -69,18 +69,18 @@ dabei, auch **Snatcher nicht**.
 |---|---|---|---|---|---|---|
 | Virtua Fighter 2 | Kampf | 99 % | 95 % der Zeit | 99 % | 48 | 98 % |
 | Sega Rally | Start und Fahrt | 100 % | 98 % der Zeit | 99 % | 49 | 98 % |
-| Sega Touring Car | Rennen | 99 % | 91 % der Zeit | 97 % | 47 | 84 % |
+| Sega Touring Car | Rennen | 100 % | 96 % der Zeit | 98 % | 50 | 88 % |
 | NiGHTS into Dreams | Figurenwahl, Spring Valley | 99 % | 85 % der Zeit | 94 % | 46 | 88 % |
 | Sega Worldwide Soccer '97 | Menüs, Spiel | 100 % | 97 % der Zeit | 99 % | 47 | 94 % |
-| Athlete Kings | 100-Meter-Lauf, Weitsprung | 99 % | 66 % der Zeit | 88 % | 37 | 83 % |
+| Athlete Kings | 100-Meter-Lauf, Weitsprung | 100 % | 94 % der Zeit | 98 % | 40 | 88 % |
 | Panzer Dragoon Zwei | Flug und Kampf im Wald | 99 % | 97 % der Zeit | 99 % | 48 | 99 % |
 | Baku Baku | erste Runde | 99 % | 95 % der Zeit | 99 % | 58 | 97 % |
 | Daytona USA CCE | Rennen bis zum Ergebnis | 100 % | 98 % der Zeit | 99 % | 48 | 98 % |
-| Virtual-On | Kampf | 99 % | 82 % der Zeit | 90 % | 46 | 86 % |
+| Virtual-On | Kampf | 100 % | 85 % der Zeit | 94 % | 47 | 91 % |
 | Tomb Raider | erste Höhle | 99 % | 97 % der Zeit | 99 % | 54 | 97 % |
-| Victory Goal | Spiel | 99 % | 96 % der Zeit | 99 % | 42 | 93 % |
+| Sega Worldwide Soccer '97 (zweite Demo-CD) | Spiel | 99 % | 96 % der Zeit | 99 % | 42 | 93 % |
 | Sonic 3D | Green Grove | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |
-| Die Hard Arcade | erster Abschnitt | 99 % | 83 % der Zeit | 93 % | 39 | 90 % |
+| Die Hard Arcade | erster Abschnitt | 99 % | 87 % der Zeit | 93 % | 41 | 91 % |
 | World Series Baseball | Schlagtraining | 99 % | 94 % der Zeit | 98 % | 46 | 88 % |
 | Clockwork Knight 2 | erster Abschnitt | 99 % | 93 % der Zeit | 99 % | 56 | 95 % |
 | Golden Axe: The Duel | Kampf | 99 % | 97 % der Zeit | 99 % | 58 | 97 % |
@@ -96,7 +96,7 @@ dabei, auch **Snatcher nicht**.
 | Sonic Z-Treme (Homebrew) | erster Abschnitt | 99 % | 99 % der Zeit | 99 % | 51 | 99 % |
 | Sonic X-treme (Homebrew) | Jade Gully | 99 % | 98 % der Zeit | 99 % | 58 | 98 % |
 | Fighters (Homebrew) | Kämpfe | 99 % | 100 % der Zeit | 99 % | 22 | 70 % |
-| FPS (Homebrew) | Gänge | 99 % | 87 % der Zeit | 96 % | 26 | 72 % |
+| FPS (Homebrew) | Gänge | 99 % | 98 % der Zeit | 99 % | 32 | 91 % |
 | Anti-Gravity Racing (Homebrew) | Rennen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
 
 Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, Bullet) laufen immer in vollem Tempo. Panzer

@@ -281,6 +281,7 @@ static u32 scripted(void) {
 /* ---- menu */
 static int swap_disc(int first);
 static void wait_release(void) { while (held(0) & ~(CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) thd_sleep(10); }
+static void combo_release(void) { while (held(0) & (3 << 16 | CONT_X | CONT_Y)) thd_sleep(10); }     /* who drives may stay on the gas */
 static u32 again_key(void) {                   /* a new press, or a held direction that repeats */
 	static u32 last; static int n; u32 b = held(0) | held(1), r = b & ~last;
 	if (b == last && b & 0xF0) { if (++n > 20 && n % 5 == 0) r = b & 0xF0; } else n = 0;
@@ -444,8 +445,8 @@ int main(void) {
 #endif
 		if (b >> 16 == 3) {                       /* both triggers and a button are for the emulator */
 			if (b & CONT_START) { wait_release(); menu(); due = timer_us_gettime64(); continue; }
-			if (b & CONT_X) { state_save(slot_now); wait_release(); due = timer_us_gettime64(); }
-			else if (b & CONT_Y) { state_load(slot_now); wait_release(); due = timer_us_gettime64(); }
+			if (b & CONT_X) { state_save(slot_now); combo_release(); due = timer_us_gettime64(); }
+			else if (b & CONT_Y) { state_load(slot_now); combo_release(); due = timer_us_gettime64(); }
 		}
 		press(pad[0], b);
 		if (!pad[1] && maple_enum_type(1, MAPLE_FUNC_CONTROLLER)) pad[1] = PerPadAdd(&PORTDATA2);
