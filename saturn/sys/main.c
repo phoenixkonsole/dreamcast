@@ -2,7 +2,7 @@
  * GPL v2 or later.
  *
  * For tests: KEYS="60:start 300:a" presses buttons by the picture, STATS=1 prints what a second costs,
- * STATE=n saves in picture n and loads 60 pictures later. */
+ * STATE=n saves in picture n and the next ones and loads later. */
 #include <dc/scif.h>
 #include <kos.h>
 #include <dc/vmu_pkg.h>
@@ -146,7 +146,43 @@ static void bup_frame(void) {
 /* ---- save states: always in memory, and on a card if that is wanted */
 enum { P_MEMORY, P_SD, P_VMU };
 #define SLOTS 3
-static struct { u8 *data; u32 packed; } slot[SLOTS]; static int slot_now;
+#define PAGES 256
+/* The pages of a state lie where there is room: in the memory of the console, in that of the sound chip, whose upper half nobody
+ * needs, and if that is not enough in the texture memory. When all is full the oldest state gives way. */
+static struct { u32 packed, at[PAGES]; u32 age; } slot[SLOTS], fresh; static int slot_now;
+u32 video_lend(u32 bytes); extern int sound_off;
+#define SOUND_PAGES 0x00100000
+#define KEEP_FREE (160 << 10)                 /* for the memory cards and the like */
+static u32 memory_left(void) { return mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536; }
+static int in_use(u32 at) {
+	for (int k = 0; k <= SLOTS; k++) { u32 *p = k == SLOTS ? fresh.at : slot[k].at; for (int i = 0; i < PAGES; i++) if (p[i] == at) return 1; }
+	return 0;
+}
+static u32 lent[64]; static int lents;
+static void drop(u32 *at) {
+	for (int i = 0; i < PAGES; i++) { if (at[i] >> 24 == 0x8C || at[i] >> 24 == 0x8D) free((void *)at[i]); at[i] = 0; }
+	int k = 0; while (k < lents && !in_use(lent[k])) k++;
+	if (lents && k == lents) { lents = 0; video_lend(0); }
+}
+static u32 new_page(void) {
+	for (;;) {
+		void *p = memory_left() > KEEP_FREE + SATURN_PAGE ? malloc(SATURN_PAGE) : NULL; if (p) return (u32)p;
+		for (u32 a = SOUND_PAGES; a < 0x00200000; a += SATURN_PAGE) if (!in_use(a)) return a;
+		for (int k = 0; k < lents; k++) if (!in_use(lent[k])) return lent[k];
+		int old = -1; for (int k = 0; k < SLOTS; k++) if (slot[k].packed && (old < 0 || slot[k].age < slot[old].age)) old = k;
+		if (old >= 0) { slot[old].packed = 0; drop(slot[old].at); continue; }
+		u32 v = lents < 64 ? video_lend(SATURN_PAGE) : 0; if (!v) return 0;
+		return lent[lents++] = v;
+	}
+}
+static u32 *paging;
+static int page_io(u32 n, void *p, int load) {
+	if (n >= PAGES || (!paging[n] && (load || !(paging[n] = new_page())))) return -1;
+	const u32 a = paging[n];
+	if (a < 0x01000000) { if (load) spu_memread(p, a, SATURN_PAGE); else spu_memload_sq(a, p, SATURN_PAGE); }
+	else { u32 *to = load ? p : (u32 *)a; const u32 *from = load ? (u32 *)a : p; for (int i = SATURN_PAGE / 4; i--; ) *to++ = *from++; }
+	return 0;
+}
 static const char *place_name(int p) { return p == P_MEMORY ? T("Console, until power-off", "Konsole, bis zum Aus") : p == P_SD ? T("SD card", "SD-Karte") : T("Memory card (VMU)", "Speicherkarte (VMU)"); }
 static int sd_ready(void) {
 	static int ok; static kos_blockdev_t dev; uint8_t type;
@@ -157,44 +193,50 @@ static int sd_ready(void) {
 }
 static const char *sd_name(int s) { static char n[64]; snprintf(n, sizeof n, "/sd/%s.%d", file_of("SS"), s + 1); return n; }
 static void state_save(int s) {
-	free(slot[s].data); slot[s].data = NULL;
-	/* the older ones give way before this one fails */
-	u32 room = 0; u8 *to = NULL; size_t n = 0;
-	for (int k = 0; ; ) {
-		for (room = 3 << 20; room >= 512 << 10 && !(to = malloc(room)); room -= 256 << 10) ;
-		if (to && (n = saturn_pack(to, room))) break;
-		free(to); to = NULL;
-		while (k < SLOTS && !slot[k].data) k++;
-		if (k == SLOTS) { say(T("The state could not be saved", "Speichern nicht m\xF6glich")); return; }
-		free(slot[k].data); slot[k].data = NULL;
-	}
-	u8 *less = realloc(to, n); if (less) to = less;
-	slot[s].data = to; slot[s].packed = n;
+	static u32 age;
+	const int sounds = !sound_off; if (sounds) sound_pause(1);
+	/* the state that is there now stays until the new one is complete, if there is room for both */
+	slot[s].age = 0; paging = fresh.at; u32 n = saturn_pack_pages(page_io);
+	if (sounds) sound_pause(0);
+	if (!n) { drop(fresh.at); say(T("The state could not be saved", "Speichern nicht m\xF6glich")); return; }
+	slot[s].packed = 0; drop(slot[s].at);
+	memcpy(slot[s].at, fresh.at, sizeof fresh.at); memset(fresh.at, 0, sizeof fresh.at);
+	slot[s].packed = n; slot[s].age = ++age;
 	say(T("State %d saved", "Stand %d gespeichert"), s + 1);
+	paging = slot[s].at;
 	if (set.place == P_SD) {
-		FILE *f = sd_ready() ? fopen(sd_name(s), "wb") : NULL; int ok = f && fwrite(to, n, 1, f) == 1;
+		FILE *f = sd_ready() ? fopen(sd_name(s), "wb") : NULL; int ok = !!f;
+		for (u32 at = 0; ok && at < n; at += SATURN_PAGE) ok = !page_io(at / SATURN_PAGE, saturn_page, 1) && fwrite(saturn_page, n - at < SATURN_PAGE ? n - at : SATURN_PAGE, 1, f) == 1;
 		if (f && fclose(f)) ok = 0;
 		if (ok) fs_fat_sync("/sd");
 		say(ok ? T("State %d saved on the SD card", "Stand %d auf der SD-Karte gespeichert") : T("State %d: only in the console, no SD card", "Stand %d: nur in der Konsole, keine SD-Karte"), s + 1);
 	} else if (set.place == P_VMU) {
-		int r = n < 100 << 10 ? card_save(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), disc.title, to, n) : -1;
+		u8 *b = n < 100 << 10 ? malloc(n + SATURN_PAGE) : NULL; int r = -1;
+		if (b) { for (u32 at = 0; at < n; at += SATURN_PAGE) { page_io(at / SATURN_PAGE, saturn_page, 1); memcpy(b + at, saturn_page, SATURN_PAGE); } r = card_save(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), disc.title, b, n); free(b); }
 		say(r > 0 ? T("State %d saved on the memory card", "Stand %d auf der Speicherkarte gespeichert") : T("State %d: only in the console, it needs %d blocks", "Stand %d: nur in der Konsole, er braucht %d Bl\xF6""cke"), s + 1, (int)(n + 1200) / 512);
 	}
-	printf("SAT state: %u bytes\n", (unsigned)n);
+	int where[3] = { 0 }; for (int i = 0; i < PAGES; i++) if (slot[s].at[i]) where[slot[s].at[i] < 0x01000000 ? 1 : slot[s].at[i] >> 24 == 0xA4 ? 2 : 0]++;
+	printf("SAT state: %u bytes, %d pages in memory, %d in the sound chip's, %d in the video chip's, %u KB left\n", (unsigned)n, where[0], where[1], where[2], (unsigned)memory_left() >> 10);
 }
 static void state_load(int s) {
-	if (!slot[s].data && set.place) {             /* from the card */
-		u8 *b = NULL; int n = 0;
-		if (set.place == P_VMU) b = card_load(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), &n);
-		else if (sd_ready()) {
-			FILE *f = fopen(sd_name(s), "rb");
-			if (f) { fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET); if (n > 32 && n < 4 << 20 && (b = malloc(n)) && fread(b, n, 1, f) != 1) n = 0; fclose(f); }
+	paging = slot[s].at;
+	if (!slot[s].packed && set.place) {           /* from the card */
+		u32 n = 0; int ok = 0;
+		if (set.place == P_VMU) {
+			int c = 0; u8 *b = card_load(file_of(s == 0 ? "S1" : s == 1 ? "S2" : "S3"), &c);
+			if (b) for (n = c, ok = 1; ok && (u32)c > 0; c -= c < SATURN_PAGE ? c : SATURN_PAGE) { u32 at = n - c; memcpy(saturn_page, b + at, c < SATURN_PAGE ? c : SATURN_PAGE); ok = !page_io(at / SATURN_PAGE, saturn_page, 0); }
+			free(b);
+		} else if (sd_ready()) {
+			FILE *f = fopen(sd_name(s), "rb"); size_t k;
+			if (f) { for (ok = 1; ok && (k = fread(saturn_page, 1, SATURN_PAGE, f)); n += k) ok = !page_io(n / SATURN_PAGE, saturn_page, 0); fclose(f); }
 		}
-		if (b && n > 32) { slot[s].data = b; slot[s].packed = n; b = NULL; }
-		free(b);
+		if (ok && n > 32) slot[s].packed = n; else drop(slot[s].at);
 	}
-	if (!slot[s].data) { say(T("State %d is empty", "Stand %d ist leer"), s + 1); return; }
-	if (saturn_unpack(slot[s].data, slot[s].packed)) { say(T("This state cannot be loaded", "Dieser Stand ist nicht lesbar")); return; }
+	if (!slot[s].packed) { say(T("State %d is empty", "Stand %d ist leer"), s + 1); return; }
+	const int sounds = !sound_off; if (sounds) sound_pause(1);
+	const int bad = saturn_unpack_pages(page_io, slot[s].packed);
+	if (sounds) sound_pause(0);
+	if (bad) { say(T("This state cannot be loaded", "Dieser Stand ist nicht lesbar")); return; }
 	say(T("State %d loaded", "Stand %d geladen"), s + 1);
 }
 
@@ -255,7 +297,7 @@ static void menu(void) {
 			const char *n = "", *val = "";
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
-			case SAVE: n = T("Save state", "Stand speichern"); sprintf(v, "< %d >%s", slot_now + 1, slot[slot_now].data ? T("  used", "  belegt") : ""); val = v; break;
+			case SAVE: n = T("Save state", "Stand speichern"); sprintf(v, "< %d >%s", slot_now + 1, slot[slot_now].packed ? T("  used", "  belegt") : ""); val = v; break;
 			case LOAD: n = T("Load state", "Stand laden"); sprintf(v, "< %d >", slot_now + 1); val = v; break;
 			case PLACE: n = T("States are kept in", "St\xE4nde liegen in"); val = place_name(set.place); break;
 			case LAYOUT: n = T("Buttons", "Tasten"); val = layout_name(set.layout); break;
@@ -395,8 +437,9 @@ int main(void) {
 		  if (frames == 3) printf("SAT state file: %d\n", saturn_unpack(state_file, state_file_end - state_file)); }
 #endif
 #ifdef STATE_TEST
-		if (frames == STATE_TEST) state_save(0);
-		if (frames == STATE_TEST + 60) state_load(0);
+		if (frames == STATE_TEST) state_save(0);                  /* the others make it give way when there is little room */
+		if (frames == STATE_TEST + 20 || frames == STATE_TEST + 40) state_save(1);
+		if (frames == STATE_TEST + 100) state_load(1);
 #endif
 		if (b >> 16 == 3) {                       /* both triggers and a button are for the emulator */
 			if (b & CONT_START) { wait_release(); menu(); due = timer_us_gettime64(); continue; }

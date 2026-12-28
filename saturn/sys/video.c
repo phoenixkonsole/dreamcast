@@ -1867,7 +1867,6 @@ int video_init(void) {
 	if (!at) return -1;
 	at = ((at & 0x7FFFFF) + 0x7FF) & ~0x7FF; all -= 0x2000;
 	font_mem = at; lines_mem = at + 0x20000; layer_mem = at + 0x20800; ring_mem = layer_mem + LAYER_MEM; ring_size = all - 0x20800 - LAYER_MEM;
-	for (int i = 0; i < 6; i++) if (!(ring[i].sq = calloc(1 << (i == 4 ? 14 : i == 5 ? 12 : 13), sizeof(Square)))) return -1;
 	if (!(small = calloc(SMALL, sizeof *small))) return -1;
 	list[OP].start = memalign(32, OP_ROOM * 32); list[PT].start = memalign(32, PT_ROOM * 32); blended = memalign(32, BLENDED * sizeof(Quad)); blended_next = malloc(BLENDED * 2);
 	frame[0].item = malloc(ITEMS * sizeof(Item)); frame[1].item = malloc(ITEMS * sizeof(Item));
@@ -1877,6 +1876,15 @@ int video_init(void) {
 	video_flush();
 	printf("SAT video: %lu KB for sprites\n", (unsigned long)ring_size >> 10);
 	return 0;
+}
+
+/* The end of the memory for sprites, for something else: where it is, for the 64-bit area; 0: no more. bytes 0: all is given back */
+u32 video_lend(u32 bytes) {
+	static u32 all; if (!all) all = ring_size;
+	if (bytes ? ring_size < bytes + (700 << 10) : ring_size == all) return 0;
+	pvr_wait_ready(); pvr_wait_render_done();
+	ring_size = bytes ? ring_size - bytes : all; video_flush();
+	return bytes ? 0xA4000000 + ring_mem + ring_size : 0;
 }
 
 /* ---- the interface of a video core */

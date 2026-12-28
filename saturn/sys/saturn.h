@@ -8,6 +8,10 @@ int saturn_restart(void);                  /* the same with another disc or from
 void saturn_frame(void);
 int saturn_save(void **data, size_t *size);   /* size only when data is NULL */
 int saturn_load(void *data, size_t size);
+#define SATURN_PAGE 0x4000
+extern u8 saturn_page[];                          /* a buffer for one */
+size_t saturn_pack_pages(int (*page)(u32 n, void *p, int load));      /* a state in pages wherever they are */
+int saturn_unpack_pages(int (*page)(u32 n, void *p, int load), size_t n);
 size_t saturn_pack(void *to, size_t room);         /* the same packed: bytes, 0 when it does not fit */
 int saturn_unpack(const void *from, size_t n);
 extern int saturn_skip;                    /* 1: this picture is not drawn */
