@@ -21,6 +21,7 @@ static void put(const s16 *d, u32 to, u32 n) {
 #define FAST 1                                      /* alist_asm.S; what it rounds may be off by one */
 void al_unpack(const s16 *x, const s16 *table, s16 *o); void al_wet(const u32 *e), al_dry(const u32 *e); void al_mix(int n, int gain, const s16 *from, s16 *to);
 u32 al_rate(const s16 *from, s16 *to, u32 pos, u32 step, int n, const s16 *curve);
+void al_filter(const s16 *from, s16 *to, const s16 *factors, int n); void al_same(const s16 *from, s16 *to, const s16 *row, int n); void al_add(int n, const s16 *from, s16 *to);
 static s16 table[16][52]; static u32 tables;
 static void make_table(int k) { s16 *t = table[k]; const s16 *b = book[k]; for (int i = 0; i < 8; i++) { *t++ = b[i]; *t++ = b[15 - i]; for (int j = 0; j < i; j++) *t++ = b[16 - i + j]; *t++ = 2048; } tables |= 1u << k; }
 #endif
@@ -66,7 +67,7 @@ static __attribute__((noinline)) void resample(int flags, u32 pitch, u32 at) {
 	else if (flags & 4) { i -= 8; for (int k = 0; k < 8; k++) i[k] = st[k >> 1]; }
 	else { i -= 4; memcpy(i, st, 8); }
 #ifdef FAST
-	{ int n = (a.count + 15) >> 4 << 3; if (n > 0) pos = al_rate(i, o, pos, pitch, n, curve); }
+	{ int n = (a.count + 15) >> 4 << 3; if (n > 0) { if (pitch == 0x10000) { al_same(i + (pos >> 16), o, curve + (pos >> 8 & 0xFC), n); pos += pitch * n; } else pos = al_rate(i, o, pos, pitch, n, curve); } }
 #else
 	for (int n = a.count; n > 0; n -= 16) for (int k = 0; k < 8; k++, pos += pitch) {
 		const s16 *s = i + (pos >> 16), *c = curve + (pos >> 8 & 0xFC);
@@ -90,7 +91,11 @@ static __attribute__((noinline)) void filter(int flags, u32 w0, u32 at) {
 	static s16 x[8 + 0x800]; s16 *d = AT(w0); int n = (a.taps + 15) >> 4 << 3; if (n < 8) n = 8; if (n > 0x7F8) n = 0x7F8;
 	if (flags) memset(x, 0, 16); else get(x, at, 16);
 	memcpy(x + 8, d, n * 2); put(x + n, at, 16);
+#ifdef FAST
+	al_filter(x + 1, d, a.coef, n);
+#else
 	for (int i = 0; i < n; i++) d[i] = clamp(dot8(x + i + 1, a.coef));
+#endif
 }
 static __attribute__((noinline)) void envelope(u32 w0, u32 w1) {
 	const s16 *i = AT(w0 >> 12 & 0xFF0); s16 *o[4]; for (int k = 0; k < 4; k++) o[k] = AT(k < 3 ? w1 >> (20 - k * 8) & 0xFF0 : w1 << 4 & 0xFF0);
@@ -122,7 +127,7 @@ static __attribute__((noinline)) void envelope(u32 w0, u32 w1) {
 static __attribute__((noinline)) void mix(int n, int gain, const s16 *i, s16 *o) {
 	n = (n + 31) >> 5 << 4; if (n < 16) n = 16; gain = (s16)gain;
 #ifdef FAST
-	if (gain) al_mix(n, gain == -32768 ? -32767 : gain, i, o); return;
+	if (gain == 0x7FFF) al_add(n, i, o); else if (gain) al_mix(n, gain == -32768 ? -32767 : gain, i, o); return;
 #endif
 	if (!gain) { for (; n--; o++) *o = (*o * 0x7FFF + 0x4000) >> 15; return; }
 	while (n--) { s32 v = *o * 0x7FFF + 0x4000, w = *i++ * gain; if (__builtin_add_overflow(v, w, &v)) v = w < 0 ? -0x7FFFFFFF : 0x7FFFFFFF; v >>= 15; *o++ = (s16)v == v ? v : clamp(v); }
@@ -138,7 +143,11 @@ void alist_task(u32 list, u32 size, u32 data) {
 		switch (x >> 24 & 31) {
 		case 1: adpcm(hi, at); break;
 		case 2: for (int k = yl; k > 0; k -= 16, lo += 16) memset(AT(lo), 0, 16); break;
-		case 4: { s16 *d = AT(yl); const s16 *s = AT(yh); do { for (int k = 0; k < 32; k++) ADD(d, *s++); } while ((n -= 64) > 0); break; }
+		case 4: { s16 *d = AT(yl); const s16 *s = AT(yh);
+#ifdef FAST
+			al_add(n < 64 ? 32 : (n + 63) / 64 * 32, s, d); break;
+#endif
+			do { for (int k = 0; k < 32; k++) ADD(d, *s++); } while ((n -= 64) > 0); break; }
 		case 5: resample(hi, lo, at); break;
 		case 6: hold(lo, yl); break;
 		case 7: filter(hi, x, y); break;

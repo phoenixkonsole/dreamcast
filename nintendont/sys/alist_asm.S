@@ -435,3 +435,96 @@ S(al_mix):
 	shll16 r0
 	.align 2
 98:	.long 0x7FFF8000
+
+/* the same with a step of one sample: always the same row of the curve. From, to, row, n */
+	.align 5
+	.globl S(al_same)
+S(al_same):
+	mov.w 96f,r3			/* a half */
+	.align 2
+1:	mov r6,r2
+	lds r3,macl
+	MACC r4,r2
+	MACC r4,r2
+	MACC r4,r2
+	MACC r4,r2
+	add #-6,r4
+	sts macl,r0
+	ADDO r0,r0
+	bt 40f
+30:	swap.w r0,r0
+	dt r7
+	mov.w r0,@r5
+	bf/s 1b
+	add #2,r5
+	rts
+	nop
+40:	cmp/pz r0
+	mov.l 98f,r0
+	bf 30b
+	bra 30b
+	shll16 r0
+96:	.word 0x4000
+	.align 2
+98:	.long 0x7FFF8000
+
+/* n, from, to: simply added */
+	.align 5
+	.globl S(al_add)
+S(al_add):
+	.align 2
+1:	mov.w @r5+,r1
+	mov.w @r6,r0
+	add r1,r0
+	exts.w r0,r2
+	cmp/eq r0,r2
+	bf 40f
+30:	dt r4
+	mov.w r0,@r6
+	bf/s 1b
+	add #2,r6
+	rts
+	nop
+40:	shll r0
+	mov.w 97f,r0
+	mov #0,r2
+	bra 30b
+	addc r2,r0
+97:	.word 0x7FFF
+
+/* 8 factors for each sample. From, to, factors, n */
+	.align 5
+	.globl S(al_filter)
+S(al_filter):
+	mov.w 96f,r3			/* a half */
+	.align 2
+1:	mov r4,r1
+	mov r6,r2
+	lds r3,macl
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	MACC r1,r2
+	add #2,r4
+	sts macl,r0
+	ADDO r0,r0
+	bt 40f
+30:	swap.w r0,r0
+	dt r7
+	mov.w r0,@r5
+	bf/s 1b
+	add #2,r5
+	rts
+	nop
+40:	cmp/pz r0
+	mov.l 98f,r0
+	bf 30b
+	bra 30b
+	shll16 r0
+96:	.word 0x4000
+	.align 2
+98:	.long 0x7FFF8000

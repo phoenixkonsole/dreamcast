@@ -168,7 +168,7 @@ static void mult64(u64 a, u64 b, u64 *lo, u64 *hi) {
 /* the instruction cache: programs say here that code has changed */
 void cpu_cache(int op, u32 at) {
 	/* by index: could be any code. A loop does that for the whole cache: once is enough */
-	static u64 last; if (op == 0) { if (now() - last > 10000 || !last) { last = now() | 1; cpu_forget(0, 0xFFFFFFFF); } }
+	static u64 last; if (op == 0) { if (now() - last > 10000 || !last) { last = now() | 1; cpu_forget(1, 0); } }
 	else if (op == 16 || op == 20) { u32 p = mem_phys(at, 0) & ~31u; if (!mem_fault()) cpu_forget(p, p + 32); }
 }
 

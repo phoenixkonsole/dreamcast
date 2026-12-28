@@ -312,14 +312,14 @@ int main(void) {
 #if defined STATS && !defined PROFILE
 	irq_set_handler(EXC_TMU1_TUNI1, watch, NULL); timer_prime(TMU1, 10, 1); timer_start(TMU1);
 #endif
-	u64 due = timer_us_gettime64(), second = due; int skipped = 0; u32 of = 0; u64 busy = 0;
+	u64 due = timer_us_gettime64(), second = due; u32 of = 0; u64 busy = 0;
 	for (;;) {
 		frames++; u32 b = held(0);
 		if (b >> 16 == 3 && b & CONT_START) { menu(); due = timer_us_gettime64(); continue; }
 		pads(); if (KEYS[0]) scripted();
-		/* behind: the machine goes on, pictures are left out, at most three in a row */
+		/* behind: the machine goes on, pictures are left out (rdp.c: at most two one after another) */
 		u64 now = timer_us_gettime64(), step = rom.pal ? 20000 : 16683; if (now + 1500 < due) { thd_sleep((due - now) / 1000); now = timer_us_gettime64(); }
-		s64 late = now - due; video_skip = late > (s64)step && skipped < 3; skipped = video_skip ? skipped + 1 : 0; if (late > 150000) due = now - 150000; due += step;
+		s64 late = now - due; video_skip = late > (s64)step; if (late > 150000) due = now - 150000; due += step;
 		if (!video_skip) show_note();
 		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
 		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too */

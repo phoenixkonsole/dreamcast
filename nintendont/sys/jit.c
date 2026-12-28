@@ -34,11 +34,12 @@ Place *jit_table = table[0];
 #define LINKS 24000
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 wide, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; } Block;
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 wide, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum; } Block;
 static Block *blocks; static int nblocks;
 static struct { u32 *site; u16 next; } *links; static int nlinks;
 static u16 heads[4096];
 static u16 *code_base, *code_end, *o;
+typedef struct { u16 first, last; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
 static u8 *line_has;                                /* a bit for 32 bytes of memory: there is code from here */
 static u8 slow_at[8192];                            /* by address of the instruction: this access was none to memory */
 static int all_void, use_tlb;
@@ -807,17 +808,28 @@ static void flush_all(void) {
 	for (int w = 0; w < 2; w++) for (int i = 0; i < 1 << J_HASH; i++) { table[w][i].pc = 1; table[w][i].code = 0; }
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
+/* games clear the whole instruction cache when they load something: only what is different then has to go */
+static u32 sum_of(const Block *b) {
+	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(b->part[p].at); for (int n = b->part[p].n; n > 0; n--) { x += *s++; y += x; } } return y ^ (x << 13 | x >> 19);
+}
+static void forget_block(int i) {
+	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
+	Place *t = &table[b->wide][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
+	u16 *h = &heads[HEAD(b->pc, b->wide)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
+}
 static void forget(u32 from, u32 to) {
 	if (from == ~0u) { if (!use_tlb) { use_tlb = 1; flush_all(); } return; }
 	if (to == ~0u) { if (!all_void) flush_all(); return; }
+	if (from == 1) { if (!all_void) for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && sum_of(&blocks[i]) != blocks[i].sum) forget_block(i); return; }
 	int any = 0; for (u32 a = from & ~31u; a < to && a < rdram_size; ) { if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; } if (line_has[a >> 8] & 1 << (a >> 5 & 7)) { any = 1; line_has[a >> 8] &= ~(1 << (a >> 5 & 7)); } a += 32; }
 	if (!any) return;
-	for (int i = 1; i < nblocks; i++) {
-		Block *b = &blocks[i]; if (b->dead) continue;
+	const u32 a = from >> 8, z = (to - 1) >> 8; const Reach *r = &reach[1];
+	for (int i = 1; i < nblocks; i++, r++) {
+		if (r->first > z || r->last < a) continue;
+		Block *b = &blocks[i];
 		for (int p = 0; p < b->parts; p++) if (b->part[p].at < to && b->part[p].at + b->part[p].n * 4 > from) {
-			b->dead = 1; deaths++; unlink_to(b);
-			Place *t = &table[b->wide][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
-			u16 *h = &heads[HEAD(b->pc, b->wide)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
+			if (sum_of(b) != b->sum) forget_block(i);
+			else for (p = 0; p < b->parts; p++) for (u32 a = b->part[p].at & ~31u; a < b->part[p].at + b->part[p].n * 4; a += 32) line_has[a >> 8] |= 1 << (a >> 5 & 7);
 			break;
 		}
 	}
@@ -1010,7 +1022,7 @@ static u16 *build(u32 pc, Block *b) {
 	island();
 	/* which memory it comes from */
 	b->parts = 0;
-	for (int i = 0; i < nins; i++) { u32 a = ins[i].pc & 0x7FFFFF; line_has[a >> 8] |= 1 << (a >> 5 & 7); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
+	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; line_has[a >> 8] |= 1 << (a >> 5 & 7); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
 	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; line_has[(pc & 0x7FFFFF) >> 8] |= 1 << (pc >> 5 & 7); }
 	return begin;
 }
@@ -1024,7 +1036,8 @@ static Block *get(u32 pc) {
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
 	if (setjmp(too_long)) { o = from; most = most * 2 / 3; tries++; }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
-	b->pc = pc; b->code = c; b->wide = w; b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
+	b->pc = pc; b->code = c; b->wide = w; b->sum = sum_of(b);
+	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
 	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
 	return b;
 }
@@ -1163,9 +1176,9 @@ void jit_fault(Frame *f) {
 }
 int jit_map(void);                                  /* by the platform: puts rdram in its places */
 int jit_start(void) {
-	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); line_has = calloc(1, 8 << 20 >> 8);
+	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); line_has = calloc(1, 8 << 20 >> 8); reach = malloc(BLOCKS * sizeof *reach);
 	if (!code_base) { extern void *jit_code_space(u32 n); code_base = jit_code_space(CODE_SIZE); }
-	if (!blocks || !links || !line_has || !code_base || !jit_map()) return 0;
+	if (!blocks || !links || !reach || !line_has || !code_base || !jit_map()) return 0;
 	code_end = code_base + CODE_SIZE / 2;
 	flush_all(); cpu_forget = forget; cpu_go = go; jit_table = table[0];
 	return 1;
