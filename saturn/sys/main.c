@@ -35,6 +35,9 @@
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
 extern VideoInterface_struct VIDPowerVR;
+#ifndef SH2_CORE
+#define SH2_CORE -1
+#endif
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, &SH2DebugInterpreter, NULL };
 VideoInterface_struct *VIDCoreList[] = { &VIDPowerVR, NULL };
 CDInterface *CDCoreList[] = { &SaturnDisc, NULL };
@@ -364,7 +367,7 @@ int main(void) {
 	if (drive_state() != DRIVE_READY) swap_disc(1);
 	Vdp2Regs = real;
 	drive_block(1);
-	int r = saturn_init(0, -1);
+	int r = saturn_init(0, SH2_CORE);
 	drive_block(0);
 	printf("SAT start %d %s\n", r, saturn_error ? saturn_error : "");
 	printf("SAT memory: %u KB left\n", (unsigned)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10);

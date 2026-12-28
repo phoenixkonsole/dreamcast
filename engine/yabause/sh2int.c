@@ -194,6 +194,14 @@ static void FASTCALL SH2delay(SH2_struct * sh, u32 addr)
       sh->instruction = fetchlist[(addr >> 20) & 0x0FF](sh, addr);
    }
 
+   // A constant next to the program is counted from the target of the jump + 2 here, not from + 4
+   if ((sh->instruction & 0xB000) == 0x9000 || (sh->instruction & 0xFF00) == 0xC700)
+   {
+      sh->regs.PC -= 2;
+      opcodes[sh->instruction](sh);
+      return;
+   }
+
    // Execute it
    opcodes[sh->instruction](sh);
    sh->regs.PC -= 2;
