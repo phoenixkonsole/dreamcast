@@ -281,8 +281,10 @@ typedef struct {
 	u16 used;                                 /* number of the last picture with it */
 	u32 format[4];
 	Square *sq;
+	struct Names { u32 at, sum; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
+	u32 picture, full; u16 first, before;     /* when it was looked through first in this and in the last picture; full: in this one everything */
 	u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
@@ -296,6 +298,7 @@ typedef struct {
 } Layer;
 
 static u32 frame_no;
+static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; }
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
 static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
 static int ring_shape(Ring *g, int lw, int lh, int numbers) {
@@ -311,8 +314,7 @@ static int ring_shape(Ring *g, int lw, int lh, int numbers) {
 	return 0;
 found:
 	for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
-	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->numbers = numbers; g->group = -1; g->time = 0; g->used = frame_no;
-	memset(g->sq, 0, sizeof(Square) << (lw + lh));
+	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->numbers = numbers; g->group = -1; g->used = frame_no; forget(g);
 	return 1;
 }
 static inline u32 vram16(u32 a) { return __builtin_bswap16(*(u16 *)(Vdp2Ram + (a & 0x7FFFE))); }
@@ -474,10 +476,10 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	const int numbers = g->numbers;
 	u16 newest_color = 0; if (!numbers) for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
 	u32 f[4] = { i->colornumber | i->transparencyenable << 4 | (numbers ? 3 : l->colors) << 5 | i->coloroffset << 8 | i->isbitmap << 20 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28,
-	             i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20, i->charaddr | l->cc << 24 | i->cellw << 12, l->sfcode };
+	             i->supplementdata | i->specialprimode << 16 | i->specialcolormode << 18 | i->paladdr << 20, i->charaddr | (i->specialcolormode == 3 && l->cc) << 24 | i->cellw << 12, l->sfcode };
 	if (x1 - x0 > mx) x1 = x0 + mx; 
 	if (y1 - y0 > my) y1 = y0 + my;
-	if (memcmp(f, g->format, sizeof f)) { memcpy(g->format, f, sizeof f); memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); g->time = 0; g->group = -1; }
+	if (memcmp(f, g->format, sizeof f)) { memcpy(g->format, f, sizeof f); forget(g); g->group = -1; }
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
 	static u32 planes_of[5];
 	if (planes_of[l->n] != planes) { planes_of[l->n] = planes; g->time = 0; }
@@ -485,26 +487,34 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
 	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return 1;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
-	/* Of what was right at that time only those names have to be read again whose place in the map was written since. When
-	 * neither dots nor colours changed that is all there is to do, eight of them at a time. */
-	const int since = i->isbitmap ? 0 : g->time; int quiet = since && newest_color < since;
-	if (quiet) quiet = !dots_changed(g->dots, since);
-	if (!since || !(++g->turns & 31)) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); quiet = 0; }
-	u32 made = 0; int kind = 0;
+	/* Names that were right in the last picture have to be read again only when their place in the map was written since,
+	 * and then mostly say the same. When neither dots nor colours changed that is all there is to do, eight at a time.
+	 * A picture can be in bands, each of which asks for another part. */
+	const int since = i->isbitmap ? 0 : g->time;
+	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
+		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); } }
+	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); }
+	const u16 before = g->before; const int quiet = g->full != frame_no && newest_color < before && !dots_changed(g->dots, before);
+	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
-		const int known = since && y >= g->y0 && y <= g->y1;
 		for (int x = x0, next = x0, same = 0; x <= x1; x++) {
-			if (known && x == next) {
-				next = (x | 7) + 1; same = x >= g->x0 && x <= g->x1;
-				if (same) { if (next > g->x1 + 1) next = g->x1 + 1; } else if (x < g->x0 && next > g->x0) next = g->x0;
-				if (same) {
-					const u32 a = name_at(l, x & l->mapx, y & l->mapy);
-					same = vdp2_time[(a & 0x7FFFF) >> 5] < since;
-					if (same) { if (quiet) { x = next - 1; continue; } READS(a); }
+			if (x == next && !i->isbitmap) {
+				next = (x | 7) + 1;
+				const u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk; const u8 need = 255 << (x & 7) & 255 >> (x1 < next ? next - 1 - x1 : 0);
+				struct Names *c = g->names + (((y & my) << g->lw | (x & mx)) >> 3); u32 sum = 0;
+				same = since && c->at == (a | 1) && (c->mask & need) == need;
+				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
+					const u32 *w = (u32 *)(Vdp2Ram + (a & 0x7FFFF)); sum = 0x811C9DC5;
+					for (int k = 0; k < chunk; k += 4) { sum = (sum ^ *w++) * 0x01000193; sum ^= sum >> 15; }
+					same = same && sum == c->sum; c->sum = sum;
 				}
+				const int skip = same && quiet && c->time >= before;
+				c->time = now + 1;
+				if (skip) { x = next - 1; continue; }
+				c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
 			Square *q = row + (x & mx);
 			u32 key, at; int pal, flip = 0, special = 0, specialc = 0, stale;
@@ -1650,7 +1660,7 @@ void video_flush(void) {
 	video_now = 2; vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
-	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
+	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) forget(ring + i); }
 	memset(bank, 0, sizeof bank);
 	tex_clear();
 	vdp2_touched = 1;
@@ -1660,7 +1670,7 @@ int video_init(void) {
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0);
 	PVR_SET(PVR_CHEAP_SHADOW, 0x100);
-	PVR_SET(PVR_PT_ALPHA_REF, 0x80);                 /* smooth: edges end half way between two points */
+	for (int i = 0; i < 6; i++) { const int n = 1 << (i == 4 ? 14 : i == 5 ? 12 : 13); if (!(ring[i].sq = calloc(n, sizeof(Square))) || !(ring[i].names = calloc(n >> 3, sizeof *ring[i].names))) return -1; }
 	pvr_set_pal_format(PVR_PAL_ARGB1555); for (int k = 0; k < 1024; k++) pvr_set_pal_entry(k, 0);
 	tables(); heads();
 	u32 all = pvr_mem_available() & ~0xFFF, at = (u32)pvr_mem_malloc(all - 0x1000);
