@@ -123,6 +123,14 @@ Lizenz: <https://creativecommons.org/licenses/by/4.0/>
 | Klimagerät (Kapitel 8) | [Industrial Air Conditioner](https://sketchfab.com/3d-models/industrial-air-conditioner-82797367c2b94fb1981e556577a3c898) | [HusarL](https://sketchfab.com/HusarL) |
 | Torbogen (Kapitel 8) | [Cyberpunk Torii Gate](https://sketchfab.com/3d-models/cyberpunk-torii-gate-e566e56d4bf0450eba2e20d6a2a9fd3b) | [Julio C.](https://sketchfab.com/juliolxn) |
 | Leuchtschriften (Kapitel 8) | [Japanese neon sign set (low poly for background)](https://sketchfab.com/3d-models/japanese-neon-sign-set-low-poly-for-background-188e5d8dd2cb4f098871b5dd5f6fa990) | [YD Visual](https://sketchfab.com/ydvisual) |
+| Ratsgarde (Kapitel 9) | [Armored Guard Knight Rig](https://sketchfab.com/3d-models/none-b7bba7eddb13470b88eb8b24531cb6b3) | [DM-913](https://sketchfab.com/SuperKapoo913) |
+| Leute vom Rand (Kapitel 9) | [Spacesuit (Confederation of Planets)](https://sketchfab.com/3d-models/none-da7b5c14bc634f8283e2d21343afa7cc) | [tnnv](https://sketchfab.com/tnnv) |
+| Hirte der Fremden (Kapitel 9) | [Sci-fi concept character](https://sketchfab.com/3d-models/none-ac2cb1678e624329a45bd8c8bc807785) | [deecube1](https://sketchfab.com/deecube1) |
+| Raubtier der Fremden (Kapitel 9) | [Creature](https://sketchfab.com/3d-models/none-5ee8df27b4a24f8eafe810bc0ab3a035) | [Batuhan13](https://sketchfab.com/Batuhan13) |
+| Geschütz (Kapitel 9) | [Sentry Turret - 'Darwin' Auto Cannon](https://sketchfab.com/3d-models/none-17840b0ce9754d78b0610e525a7a7ef5) | [seangorman](https://sketchfab.com/seangorman) |
+| Impulsgewehr (Kapitel 9) | [sci-fi rifle v2](https://sketchfab.com/3d-models/none-9b2cecf1a78243e681c0dbe202637508) | [nofaced3d](https://sketchfab.com/nofaced3d) |
+| Statue (Kapitel 9) | [Pagan Statue](https://sketchfab.com/3d-models/none-2df0f2c4158442a8ba0228d0b7bf5b9a) | [GetDeadEntertainment](https://sketchfab.com/GetDeadEntertainment) |
+| Ferne Türme (Kapitel 9) | [Sci-fi Building 9](https://sketchfab.com/3d-models/none-c685e8f984d84f2e94137e6f576e9570) | [Scarecrow_original](https://sketchfab.com/Scarecrow_original) |
 
 Bezogen über [Objaverse](https://huggingface.co/datasets/allenai/objaverse),
 das die Dateien samt Lizenzangabe von Sketchfab führt.
@@ -169,5 +177,5 @@ DejaVu Sans Bold, [freie Lizenz](https://dejavu-fonts.github.io/License.html).
 Die Schriftzeichen auf den Tüchern und der Tafel der Nudelbar (`art/noren.png`) sind mit
 IPAGothic gezeichnet, [IPA Font License](https://moji.or.jp/ipafont/license/).
 
-Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, die Neonstadt samt Nudelbar, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
+Geschichte, Karten, die Pyramide samt Mauerwerk, die Burg, die Stadt Camelot, Banner, Fahnen, Feldgeschütz, Karren, Steinmauern, Säbel, Landungsboote, Geschützbunker, Ufermauer, Mutterschiff, Käfige, die Neonstadt samt Nudelbar, die Ringstadt, Schützengraben, Sandsäcke, Tannen, Baumformen, Bambusfallen, Flugzeuge, Flammen, Funkgerät,
 Bewegungen, die übrigen Töne und das Programm sind eigene Arbeit.

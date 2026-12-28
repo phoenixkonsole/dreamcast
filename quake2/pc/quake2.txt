@@ -1,0 +1,37 @@
+QUAKE II, the demo, for PCs. It plays together with the Dreamcast.
+
+Keep the folder to yourself: data.q2d holds data of the demo, which belongs to
+its makers.
+
+START
+  Windows (64 bits)   quake2.exe
+  Linux (64 bits)     ./quake2.x86_64      needs SDL 2 (package libsdl2-2.0-0 or SDL2)
+Alt+Enter is the full screen. Saved games are in the folder saves.
+
+KEYS
+  W A S D, mouse      walk, look around      left button   fire
+  Space, right button jump                   C, Ctrl       crouch
+  Shift               walk or run            mouse wheel   weapon
+  Tab, [ ], Enter     things: list, choose, use            F1  the mission
+  T   say something   F5, F9  save, load     Esc  menu     `   console
+
+A game controller works like the one of the Dreamcast; the left stick walks and
+the right one looks around.
+
+TOGETHER
+"Multiplayer" in the menu: open a game, or "find a game". Consoles and PCs see each
+other in the same network. Through the internet they need a meeting point, which
+is written in online.txt, or the address of the game ("enter an address").
+Other programs for Quake II (protocol 34, for example Yamagi Quake II) can join
+and can be joined, in the levels of the demo.
+
+SERVER
+A server without a picture (Linux; it needs no screen):
+  ./quake2.x86_64 +set dedicated 1 +set deathmatch 1 +set public 1 \
+      +set hostname "My server" +map demo1
+It listens at UDP port 27910 (+set port NUMBER). "status" and "quit" can be
+typed. How to run a meeting point: quake2/online/README.md of the project.
+
+The program is free software (GPL v3, see GPL-3.txt) without any warranty. Source:
+https://github.com/phoenixkonsole/dreamcast, folders quake2 and engine/quake2.
+It uses the source code of Quake II by id Software (GPL v2 or later, GPL-2.txt).

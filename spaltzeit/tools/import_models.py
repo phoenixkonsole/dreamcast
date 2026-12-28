@@ -555,6 +555,45 @@ THINGS.update({
     "shutters": dict(file="2cdbba1d", turn=90, scale=1, unit=.045, origin=(0, 0, 0), size=256, gain=1.1, saturation=1.0, levels=(40, 12), centre=True),
 })
 
+# Kapitel 9: Ringwache, Leute vom Rand, Hirte und Raubtier der Fremden, Statue, Geschütz und Türme
+B_HIND = [(.02, .19, -.02), (-.47, .20, -.16), (-.46, .20, -.58), (-.60, .20, -.74)]
+B_FORE = [(.72, .20, -.02), (.58, .21, -.42), (.98, .22, -.63), (1.10, .22, -.74)]
+MODELS.update({
+    # die Wache des Rats
+    "ward": dict(
+        fuse=True, spread=True, file="b7bba7ed", turn=270, scale=.94, shift=(0, 0, -1.432), unit=1, origin=(0, 0, 0), size=512, drop=["Object_88="], rest=True, teeth={},
+        levels=(2000, 900, 380, 150), keep=(4,), voxel=.013, gain=1.6, saturation=.75, lift=(.04, .04, .05),
+        bones=person([(0, 0, .98), (0, 0, 1.08), (0, 0, 1.22), (-.01, 0, 1.51), (0, 0, 1.60), (.02, 0, 1.85)],
+                     [(-.01, .17, 1.45), (-.01, .43, 1.45), (.0, .68, 1.45), (0, .84, 1.445)],
+                     [(0, .09, .92), (-.02, .10, .55), (0, .10, .13), (.16, .10, .02)]), mouth=None),
+    # die Leute vom Rand; der Kopf der Vorlage bleibt weg, das Visier ist dunkel
+    "ranger": dict(
+        fuse=True, spread=True, file="da7b5c14", turn=270, tip=(0, 2, 1), scale=1, unit=1, origin=(0, 0, 0), size=512, drop=["Object_9="], rest=True, teeth={},
+        levels=(2000, 900, 380, 150), keep=(4,), voxel=.013, gain=1.5, saturation=1.15, lift=(.03, .03, .04), paint={"Glass": ((.10, .13, .18), 0)},
+        bones=person([(-.02, 0, .96), (-.02, 0, 1.06), (-.02, 0, 1.22), (-.04, 0, 1.48), (-.02, 0, 1.58), (.02, 0, 1.83)],
+                     [(-.10, .22, 1.45), (-.07, .40, 1.26), (.02, .57, 1.12), (.06, .67, .97)],
+                     [(0, .11, .92), (-.01, .15, .55), (-.07, .17, .12), (.08, .18, .02)]), mouth=None),
+    # der Hirte: treibt die Raubtiere und die Gefangenen
+    "shepherd": dict(
+        spread=True, file="ac2cb167", turn=90, scale=.35, shift=(0, 0, 1.649), unit=1, origin=(0, 0, 0), size=512, drop=[], teeth={},
+        levels=(2600, 1100, 420, 150), keep=(4,), voxel=.03, gain=2.6, saturation=1.1, lift=(.05, .05, .07), emit=1.0,
+        bones=person([(-.05, 0, 1.62), (0, 0, 1.85), (.05, 0, 2.1), (.10, 0, 2.5), (.25, 0, 2.65), (.42, 0, 3.0)],
+                     [(-.05, .56, 2.45), (-.10, .62, 2.0), (.10, .70, 1.6), (.20, .77, 1.2)],
+                     [(.05, .30, 1.72), (.36, .54, 1.02), (.05, .46, .32), (.28, .50, .07)]), mouth=None),
+    # sechs Glieder: auf vieren läuft es, die beiden Fangarme trägt die Brust
+    "stalker": dict(
+        fuse=True, spread=True, file="5ee8df27", turn=270, scale=.0016, unit=1.02, origin=(0, 0, -.755), size=512, drop=[], teeth={}, levels=(1900, 850, 340, 120), keep=(5,), voxel=.02, gain=2.4, saturation=1.3, lift=(.05, .04, .07),
+        bones=[((-.02, 0, .05), (.35, 0, .02), UP), ((.35, 0, .02), (.78, 0, .04), UP), ((.78, 0, .06), (.88, 0, .18), UP), ((.88, 0, .18), (.93, 0, .28), UP), ((.93, 0, .28), (.96, 0, .36), UP), ((.96, 0, .38), (1.22, 0, .34), UP)]
+        + [((-.12, 0, .05), (-.52, 0, -.04), UP), ((-.52, 0, -.04), (-.92, 0, -.20), UP), ((-.92, 0, -.20), (-1.32, 0, -.40), UP), ((-1.32, 0, -.40), (-1.75, 0, -.53), UP), ((-1.75, 0, -.53), (-2.17, 0, -.60), UP)]
+        + [(c[k], c[k + 1], FRONT) for c in (B_HIND, mirror(B_HIND), B_FORE, mirror(B_FORE)) for k in range(3)], mouth=None),
+})
+THINGS.update({
+    "pulse": dict(file="9b2cecf1", turn=180, scale=1, unit=.475, origin=(-.1, 0, 0), size=256, gain=1.6, saturation=1.1, emit=1.0, levels=(1300, 420, 110)),
+    "sentry": dict(file="17840b0c", turn=0, scale=1, unit=.0088, origin=(0, 0, 0), size=256, gain=1.4, saturation=.8, levels=(760, 240, 60), centre=True),
+    "figure": dict(file="2df0f2c4", turn=90, scale=1, unit=.022, origin=(0, 0, 0), size=256, gain=1.4, saturation=.35, levels=(900, 280, 80), centre=True),
+    "helix": dict(file="c685e8f9", turn=0, scale=1, unit=.30, origin=(0, 0, 0), size=256, gain=1.4, saturation=.8, levels=(420, 130), centre=True),
+})
+
 
 def load(cfg):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -820,7 +859,9 @@ def bake(o, cfg, name):
             nt.links.new(q.outputs[0], next(q for q in nt.nodes if q.type == "OUTPUT_MATERIAL").inputs[0])
         for q in nt.nodes:
             if q.type == "BSDF_PRINCIPLED":
-                if m.name in cfg.get("paint", {}):
+                if m.name in cfg.get("paint", {}) and not q.inputs["Base Color"].links:
+                    q.inputs["Base Color"].default_value = (*cfg["paint"][m.name][0], 1)
+                elif m.name in cfg.get("paint", {}):
                     node = q.inputs["Base Color"].links[0].from_node
                     node.image = node.image.copy()              # mehrere Materialien können ein Bild teilen
                     paint(node.image, *cfg["paint"][m.name])
@@ -1218,6 +1259,131 @@ def simplify(o, count, keep):
     bpy.ops.object.modifier_apply(modifier="d")
 
 
+def collapse(o, count, keep):
+    """Vereinfachen über Nähte und lose Stücke hinweg: Kanten nach dem quadratischen Fehler
+    zusammenziehen, immer auf einen der beiden Punkte. Die Lage auf der Textur wandert je
+    Ecke mit: bleibt sie im selben Stück, gilt der neue Punkt, sonst wird sie fortgesetzt."""
+    import heapq
+    me = o.data
+    uv = me.uv_layers["pack"].data
+    spot, P, V = {}, [], []
+    for v in me.vertices:
+        k = tuple(round(c / .004) for c in v.co)
+        if k not in spot:
+            spot[k] = len(P)
+            P.append(np.array(v.co, float))
+        V.append(spot[k])
+    F, UV, mat = [], [], []
+    for f in me.polygons:
+        t = [V[k] for k in f.vertices]
+        if len(set(t)) == 3:
+            F.append(t)
+            UV.append([np.array(uv[k].uv, float) for k in f.loop_indices])
+            mat.append(f.material_index)
+    Q, near = np.zeros((len(P), 4, 4)), [set() for _ in P]
+    edge = {}
+    for k, t in enumerate(F):
+        a, b, c = (P[q] for q in t)
+        n = np.cross(b - a, c - a)
+        size = np.linalg.norm(n)
+        for q in t:
+            near[q].add(k)
+        if size < 1e-12:
+            continue
+        n /= size
+        plane = np.append(n, -n @ a)
+        for q in t:
+            Q[q] += np.outer(plane, plane) * size
+        for q in range(3):
+            edge.setdefault(tuple(sorted((t[q], t[q - 2]))), []).append((n, size))
+    for (a, b), fs in edge.items():                          # offene Kanten halten ihre Linie
+        if len(fs) == 1:
+            n = np.cross(P[b] - P[a], fs[0][0])
+            w = np.linalg.norm(n)
+            if w > 1e-9:
+                n /= w
+                plane = np.append(n, -n @ P[a])
+                for q in (a, b):
+                    Q[q] += np.outer(plane, plane) * w * w * .5
+    held = [1 + 6 * keep(p) for p in P]
+    stamp = [0] * len(P)
+
+    def price(a, b):                                         # Punkt a wandert auf b
+        x = np.append(P[b], 1)
+        return max(float(x @ (Q[a] + Q[b]) @ x), 0) * held[a] + 1e-7 * float(np.sum((P[a] - P[b]) ** 2))
+
+    heap = []
+
+    def push(a, b):
+        heapq.heappush(heap, (price(a, b), a, b, stamp[a], stamp[b]))
+        heapq.heappush(heap, (price(b, a), b, a, stamp[b], stamp[a]))
+    for a, b in edge:
+        push(a, b)
+    alive = len(F)
+    while alive > count and heap:
+        _, a, b, sa, sb = heapq.heappop(heap)
+        if stamp[a] != sa or stamp[b] != sb:
+            continue
+        gone = near[a] & near[b]
+        rest = near[a] - gone
+        if not gone:
+            continue
+        bad = False
+        for k in rest:                                       # kein Dreieck darf umklappen
+            t = F[k]
+            old = [P[q] for q in t]
+            new = [P[b] if q == a else P[q] for q in t]
+            n0, n1 = np.cross(old[1] - old[0], old[2] - old[0]), np.cross(new[1] - new[0], new[2] - new[0])
+            if n0 @ n1 < .15 * np.linalg.norm(n0) * np.linalg.norm(n1):
+                bad = True
+                break
+        if bad:
+            continue
+        for k in rest:
+            t, w = F[k], UV[k]
+            at = t.index(a)
+            found = None
+            for g in gone:
+                if np.abs(UV[g][F[g].index(a)] - w[at]).max() < 1e-4:
+                    found = UV[g][F[g].index(b)]
+            if found is None:                                # über die Naht: die Abbildung des Dreiecks fortsetzen, höchstens ein Stück
+                e1, e2, d = P[t[at - 2]] - P[a], P[t[at - 1]] - P[a], P[b] - P[a]
+                m = np.array([[e1 @ e1, e1 @ e2], [e1 @ e2, e2 @ e2]])
+                q = np.linalg.solve(m + np.eye(2) * 1e-9, np.array([e1 @ d, e2 @ d]))
+                q = np.clip(q, -.35, 1)
+                found = w[at] + (w[at - 2] - w[at]) * q[0] + (w[at - 1] - w[at]) * q[1]
+            w[at] = found
+            t[at] = b
+            near[b].add(k)
+        for k in gone:
+            for q in F[k]:
+                near[q].discard(k)
+            F[k] = None
+            alive -= 1
+        near[a] = set()
+        Q[b] += Q[a]
+        stamp[a] += 1
+        stamp[b] += 1
+        for q in {q for k in near[b] for q in F[k]} - {b}:
+            push(b, q)
+    live = [k for k, t in enumerate(F) if t]
+    use = sorted({q for k in live for q in F[k]})
+    at = {q: k for k, q in enumerate(use)}
+    new = bpy.data.meshes.new("klein")
+    new.from_pydata([tuple(P[q]) for q in use], [], [[at[q] for q in F[k]] for k in live])
+    for m in me.materials:
+        new.materials.append(m)
+    layer = new.uv_layers.new(name="pack").data
+    for f, k in zip(new.polygons, live):
+        f.material_index = mat[k]
+        f.use_smooth = True
+        for l, w in zip(f.loop_indices, UV[k]):
+            layer[l].uv = w
+    new.attributes.new("tooth", "INT", "POINT")
+    new.update()
+    o.data = new
+
+
 def helmet(q):
     """Den Helm aus dem Netz lösen; nur die Außenseite, etwas geweitet, damit der Kopf nicht durchscheint."""
     names = [m.name for m in q.data.materials]
@@ -1588,6 +1754,12 @@ def main(name):
                 parts.append((t, h))
                 want -= cfg["helm"][level]
                 keep = [sum(b for a, b in weights(v.co, 0) if a in cfg["keep"]) for v in q.data.vertices]
+            if cfg.get("fuse") and level:           # viele lose Stücke: Blender käme nicht weit genug hinunter und risse sie auf
+                simplify(q, cfg["levels"][0], keep)
+                collapse(q, want, lambda c: sum(b for a, b in weights(Vector(c), 0) if a in cfg["keep"]))
+                print(f"  zusammengezogen: {len(q.data.polygons)} von {want}")
+                parts.append((t, q))
+                continue
             simplify(q, want, keep)
             parts.append((t, q))
         verts, index, T = [], {}, []

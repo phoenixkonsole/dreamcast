@@ -28,7 +28,7 @@ sfxhnd_t sfx[SOUNDS], ambient, hum, rotor, blaze, drum, wind, din, market;
 int ambientChannel = -1, humChannel = -1, rotorChannel = -1, blazeChannel = -1, drumChannel = -1, dinChannel = -1, marketChannel = -1;
 
 constexpr int LOOPING = 8, TONES = SOUNDS + LOOPING;
-constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak", "stepstone", "stepsnow", "musketshot", "muskets", "ramrod", "cannonshot", "shell", "garandshot", "ping", "tommyshot", "karshot", "mgburst", "rampfall", "plane", "hound", "gnarl", "yelp", "beneath", "ringing", "yap", "shriek", "growl", "zap", "plasmashot", "klaxon", "gatehum", "shiphum", "fallin", "thunder", "rumble", "railshot", "laser", "servo", "beamshot", "scrap", "chime", "charge", "groan", "hover"};
+constexpr const char *SFX[SOUNDS] = {"shot", "screech", "bark", "roar", "call", "step", "stomp", "reload", "hurt", "whistle", "ak", "gun", "boom", "jet", "scream", "agony", "agony2", "whoosh", "snap", "bowshot", "thunk", "shout", "chant", "bolts", "tearing", "clash", "block", "cut", "horn", "crack", "splash", "gallop", "neigh", "cheer", "bells", "creak", "stepstone", "stepsnow", "musketshot", "muskets", "ramrod", "cannonshot", "shell", "garandshot", "ping", "tommyshot", "karshot", "mgburst", "rampfall", "plane", "hound", "gnarl", "yelp", "beneath", "ringing", "yap", "shriek", "growl", "zap", "plasmashot", "klaxon", "gatehum", "shiphum", "fallin", "thunder", "rumble", "railshot", "laser", "servo", "beamshot", "scrap", "chime", "charge", "groan", "hover", "pulseshot", "sentryshot", "gong", "alienhorn", "chains"};
 struct Loop { const char *name; sfxhnd_t *handle; } LOOPS[] = {{"ambient", &ambient}, {"rift", &hum}, {"rotor", &rotor}, {"fire", &blaze}, {"drums", &drum}, {"wind", &wind}, {"din", &din}, {"market", &market}};
 bool kept[TONES];                  // aus dem gemeinsamen Paket, bleibt im Tonspeicher
 int loaded;                             // Kapitel im Speicher
@@ -49,7 +49,7 @@ void take(const char *name, const uint8_t *data, size_t size) {
     }
 }
 
-const char *const TITLES[] = {"", "SPALTZEIT", "Kapitel 2\nDie Pyramide", "Kapitel 3\nDas Eis", "Kapitel 4\nCamelot", "Kapitel 5\nRauch und Musketen", "Kapitel 6\nDer Strand", "Kapitel 7\nDer letzte Tag", "Kapitel 8\nNeonregen"};
+const char *const TITLES[] = {"", "SPALTZEIT", "Kapitel 2\nDie Pyramide", "Kapitel 3\nDas Eis", "Kapitel 4\nCamelot", "Kapitel 5\nRauch und Musketen", "Kapitel 6\nDer Strand", "Kapitel 7\nDer letzte Tag", "Kapitel 8\nNeonregen", "Kapitel 9\nDer Ring"};
 void progress(float done) {
     static float shown = 0;
     if (done < shown) shown = 0;
@@ -75,12 +75,13 @@ void load(int chapter) {
     char name[16];
     snprintf(name, sizeof name, "kapitel%d", chapter);
     bool ok = openPack(CHAPTER, name, take, progress);
-    static const char *const file[] = {"night.bin", "world.bin", "valley.bin", "ice.bin", "city.bin", "war.bin", "shore.bin", "impact.bin", "neon.bin"};
+    static const char *const file[] = {"night.bin", "world.bin", "valley.bin", "ice.bin", "city.bin", "war.bin", "shore.bin", "impact.bin", "neon.bin", "ring.bin"};
     size_t size;
     for (int act = 0; ok && act < Game::ACTS; ++act)
         if (const uint8_t *data = asset(file[act], size)) ok = maps[act].load(data, size);
     if (const uint8_t *data = ok ? asset("city.dat", size) : nullptr) ok = city::plans[0].load(data, size);
     if (const uint8_t *data = ok ? asset("neon.dat", size) : nullptr) ok = city::plans[1].load(data, size);
+    if (const uint8_t *data = ok ? asset("ring.dat", size) : nullptr) ok = city::plans[2].load(data, size);
     if (!ok) for (;;) gfx::loading("Die Disc lässt sich nicht lesen.\nBitte neu starten.", 0);
     gfx::chapter();
     const struct mallinfo mem = mallinfo();
@@ -128,18 +129,18 @@ void playSounds() {
     const float clear = 1 - .85f * game.deaf;            // taube Ohren und unter Wasser
     music::play(want ? asset(want, length) : nullptr, score::level(game) * clear);
     // Getöse der Schlacht und das Leben auf dem Markt
-    const bool play = game.screen == Game::PLAY, field = play && game.act == Game::ICE && game.lake >= ice::MELEE && game.lake <= ice::BREAKING, front = play && game.act == Game::WAR && game.field >= war::HOLD && game.field <= war::VILLAGE, coast = play && game.act == Game::DDAY, doomed = play && game.act == Game::DOOMSDAY, storm = play && game.act == Game::CITY && game.town >= city::ALARM && game.town <= city::STREET, neon8 = play && game.act == Game::NEON;
-    followSound(dinChannel, din, neon8 ? game.era == neon::TURN || game.era == neon::RIDE ? .45f : game.era == neon::BARRICADE || game.era == neon::WALKERS ? .65f : game.era == neon::ALLEYS ? .35f : 0 : doomed ? game.aboard ? .75f : 0 : coast ? game.beach == shore::BOAT ? .45f : game.beach == shore::HOLD ? .3f : game.beach >= shore::OPEN ? .1f : game.beach >= shore::TRENCHES_ ? .35f : .7f * clear : field ? .8f : front ? game.field == war::WOODS || game.field == war::BATTERY ? .35f : .6f : !storm ? 0 : game.town == city::RAMPART ? .75f : game.town == city::BREACH ? .6f : .3f);
-    followSound(marketChannel, market, neon8 ? game.era == neon::ARRIVE ? .55f : game.era == neon::SUPPER && game.stageTime < neon::WAR_AT - 2 ? .7f : 0 : play && game.act == Game::CITY && game.town <= city::FEAST ? clamp(1.05f - flat(game.me.pos, city::MARKET) / 70, 0, .7f) : 0);
+    const bool play = game.screen == Game::PLAY, field = play && game.act == Game::ICE && game.lake >= ice::MELEE && game.lake <= ice::BREAKING, front = play && game.act == Game::WAR && game.field >= war::HOLD && game.field <= war::VILLAGE, coast = play && game.act == Game::DDAY, doomed = play && game.act == Game::DOOMSDAY, storm = play && game.act == Game::CITY && game.town >= city::ALARM && game.town <= city::STREET, neon8 = play && game.act == Game::NEON, ring9 = play && game.act == Game::RING;
+    followSound(dinChannel, din, ring9 ? game.arc == ring::REVOLT ? .5f : game.arc == ring::FRONT ? .4f : game.arc >= ring::LINE1 && game.arc <= ring::STEPS ? .75f : game.arc == ring::CHAINS ? .3f : 0 : neon8 ? game.era == neon::TURN || game.era == neon::RIDE ? .45f : game.era == neon::BARRICADE || game.era == neon::WALKERS ? .65f : game.era == neon::ALLEYS ? .35f : 0 : doomed ? game.aboard ? .75f : 0 : coast ? game.beach == shore::BOAT ? .45f : game.beach == shore::HOLD ? .3f : game.beach >= shore::OPEN ? .1f : game.beach >= shore::TRENCHES_ ? .35f : .7f * clear : field ? .8f : front ? game.field == war::WOODS || game.field == war::BATTERY ? .35f : .6f : !storm ? 0 : game.town == city::RAMPART ? .75f : game.town == city::BREACH ? .6f : .3f);
+    followSound(marketChannel, market, ring9 ? game.arc == ring::ARRIVE ? .4f : game.arc == ring::COUNCIL ? .55f : game.arc == ring::ARENA ? .5f : 0 : neon8 ? game.era == neon::ARRIVE ? .55f : game.era == neon::SUPPER && game.stageTime < neon::WAR_AT - 2 ? .7f : 0 : play && game.act == Game::CITY && game.town <= city::FEAST ? clamp(1.05f - flat(game.me.pos, city::MARKET) / 70, 0, .7f) : 0);
     if (doomed && game.aboard) endLoop(ambientChannel);     // im Schiff gibt es keinen Dschungel
     else loopSound(ambientChannel, wind != SFXHND_INVALID ? wind : ambient, wind != SFXHND_INVALID ? 120 : 105);     // im Winter schweigt der Dschungel
-    const bool vale = game.act == Game::VALLEY, tear = (game.act == Game::WAR || coast || doomed || neon8) && game.tearSize > 0;
-    float near = doomed ? 0 : flat(game.me.pos, tear ? neon8 ? neon::RIFT : coast ? shore::RIFT : war::RIFT : vale ? valley::RIFT : story::RIFT);
+    const bool vale = game.act == Game::VALLEY, tear = (game.act == Game::WAR || coast || doomed || neon8 || ring9) && game.tearSize > 0;
+    float near = doomed ? 0 : flat(game.me.pos, tear ? ring9 ? Vec{900, 900} : neon8 ? neon::RIFT : coast ? shore::RIFT : war::RIFT : vale ? valley::RIFT : story::RIFT);
     // Trommeln: im Tal fern, am Dorf laut, sie verstummen mit dem Hohepriester
     followSound(drumChannel, drum, vale && game.screen == Game::PLAY && game.vale < valley::RIFT_OPEN ? clamp(1.15f - flat(game.me.pos, valley::VILLAGE) / 170, .3f, .8f) * (game.vale == valley::PRIEST ? 0 : .8f) : 0);      // beim Hohepriester trommelt die Musik
     if ((vale || tear || game.goal == story::REACH_RIFT) && near < (vale ? 30 : 60)) loopSound(humChannel, hum, 150);
     else endLoop(humChannel);
-    const bool on = game.screen == Game::PLAY && game.prologue(), siege = game.screen == Game::PLAY && (doomed || game.act == Game::CITY || game.act == Game::WAR || coast || neon8);
+    const bool on = game.screen == Game::PLAY && game.prologue(), siege = game.screen == Game::PLAY && (doomed || game.act == Game::CITY || game.act == Game::WAR || coast || neon8 || ring9);
     followSound(rotorChannel, rotor, coast ? game.beach == shore::BOAT ? .8f : 0 : !on ? 0 : game.riding() ? game.stage == night::FALL && game.black >= 1 ? 0 : 1 : 1.1f - flat(game.me.pos, night::LZ) / 130);
     float close = 60;
     if ((on || siege) && !game.riding()) for (const Fire &f : game.fire) if (f.size > 0) close = fminf(close, flat(f.pos, game.me.pos) - f.size * 3);
@@ -150,16 +151,16 @@ void playSounds() {
         if (h.world) {
             Vec to = h.at - game.eye();
             float d = sqrtf(to.x * to.x + to.y * to.y);
-            volume *= clamp(1.15f - d / (h.sound == ROAR || h.sound == CALL || h.sound == BOOM || h.sound == JET || h.sound == HORN || h.sound == BELLS || h.sound == CRACK || h.sound == FALLIN || h.sound == THUNDER || h.sound == GROAN || h.sound == BEAMSHOT || h.sound == CHARGE8 || h.sound == HOVER ? 230.f : h.sound == CANNONSHOT || h.sound == MUSKETS || h.sound == PLANE || h.sound == MGBURST ? 260.f : h.sound == AK || h.sound == SHOT || h.sound == GARANDSHOT || h.sound == KARSHOT || h.sound == TOMMYSHOT || h.sound == RAMPFALL || h.sound == MUSKETSHOT || h.sound == SHELL ? 120.f : 75.f), 0, 1);
+            volume *= clamp(1.15f - d / (h.sound == ROAR || h.sound == CALL || h.sound == GONG || h.sound == ALIENHORN || h.sound == BOOM || h.sound == JET || h.sound == HORN || h.sound == BELLS || h.sound == CRACK || h.sound == FALLIN || h.sound == THUNDER || h.sound == GROAN || h.sound == BEAMSHOT || h.sound == CHARGE8 || h.sound == HOVER ? 230.f : h.sound == CANNONSHOT || h.sound == MUSKETS || h.sound == PLANE || h.sound == MGBURST ? 260.f : h.sound == AK || h.sound == SHOT || h.sound == GARANDSHOT || h.sound == KARSHOT || h.sound == TOMMYSHOT || h.sound == PULSESHOT || h.sound == SENTRYSHOT || h.sound == RAMPFALL || h.sound == MUSKETSHOT || h.sound == SHELL ? 120.f : 75.f), 0, 1);
             const Vec f = game.forward();
             if (d > 1) pan += 105 * (to.x * f.y - to.y * f.x) / (d * fmaxf(sqrtf(f.x * f.x + f.y * f.y), .2f));
         }
-        const Sound s = h.sound != STEP ? h.sound : game.act == Game::ICE ? STEPSNOW : game.act == Game::CITY || game.act == Game::NEON ? STEPSTONE : STEP;
+        const Sound s = h.sound != STEP ? h.sound : game.act == Game::ICE ? STEPSNOW : game.act == Game::CITY || game.act == Game::NEON || game.act == Game::RING ? STEPSTONE : STEP;
         if (volume <= .02f || sfx[s] == SFXHND_INVALID) continue;
         // Jedes Mal ein wenig höher oder tiefer; Glocke, Horn, Gesang und Flugzeug bleiben gestimmt
         static uint32_t dice = 77;
         dice = dice * 1664525 + 1013904223;
-        const bool tuned = s == BELLS || s == HORN || s == CHANT || s == JET || s == PLANE || s == WHISTLE || s == KLAXON || s == CHIME || s == CHARGE8;
+        const bool tuned = s == BELLS || s == HORN || s == CHANT || s == JET || s == PLANE || s == WHISTLE || s == KLAXON || s == CHIME || s == GONG || s == ALIENHORN || s == CHARGE8;
         sfx_play_data_t d{};
         d.chn = -1;
         d.idx = sfx[s];
@@ -534,6 +535,7 @@ void run(const char *name, bool night) {
     if (night) game.beginNight(night::TRAIL_RUN);
     else if (TOUR == 2) game.beginValley(valley::SNEAK);
     else if (TOUR == 3) game.beginIce(ice::LANDING);
+    else if (TOUR == 9) game.beginRing(!strcmp(name, "lauf90") ? ring::ARRIVE : !strcmp(name, "lauf91") ? ring::REVOLT : !strcmp(name, "lauf92") ? ring::LINE1 : !strcmp(name, "lauf93") ? ring::STEPS : ring::CHAINS);
     else if (TOUR == 8) game.beginNeon(!strcmp(name, "lauf80") ? neon::ARRIVE : !strcmp(name, "lauf81") ? neon::TURN : !strcmp(name, "lauf82") ? neon::BARRICADE : neon::RIDE);
     else if (TOUR == 7) game.beginLast(last::ARRIVE);
     else if (TOUR == 6) game.beginShore(shore::BEACH);
@@ -547,10 +549,11 @@ void run(const char *name, bool night) {
         game.me.pos = grounded(TRAIL[0]);
         game.squad[WHITLOCK].pos = grounded(TRAIL[0] + Vec{2, -2});
     }
+    gfx::adapt = TOUR == 9;
     unsigned frames = 0, over = 0, worst = 0, slow[gfx::PARTS] = {};
     uint64_t sum = 0, part[gfx::PARTS] = {};
     float most = 0;
-    for (; game.screen == Game::PLAY && frames < 1000 && (TOUR == 8 ? game.era < neon::DONE : TOUR == 7 ? game.fate < last::DONE : TOUR == 6 ? game.beach < shore::DONE : TOUR == 5 ? game.field < war::DONE : TOUR == 4 ? game.town < city::DONE : TOUR == 3 ? game.lake < ice::DONE : TOUR == 2 ? game.vale <= valley::PRIEST : night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
+    for (; game.screen == Game::PLAY && frames < 1000 && (TOUR == 9 ? game.arc < ring::DONE : TOUR == 8 ? game.era < neon::DONE : TOUR == 7 ? game.fate < last::DONE : TOUR == 6 ? game.beach < shore::DONE : TOUR == 5 ? game.field < war::DONE : TOUR == 4 ? game.town < city::DONE : TOUR == 3 ? game.lake < ice::DONE : TOUR == 2 ? game.vale <= valley::PRIEST : night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
         for (int k = 0; k < (TOUR == 1 ? 2 : 4); ++k) { game.step(play(game), 1 / 30.f); if (TOUR != 1) game.me.health = 100; }
         gfx::frame(game);
         const gfx::Stats &s = gfx::stats;
@@ -1165,6 +1168,93 @@ void visitNeon() {
     }
 }
 
+// Kapitel 9: pose 6 heißt, der Testspieler spielt selbst; 1 Leute, 2 Kämpfer, 3 Fremde aus der Nähe
+struct RingStop { const char *name; ring::Stage stage; Vec at; float yaw, pitch, wait; int pose; };
+const RingStop RING_STOPS[] = {
+    {"garten9", ring::ARRIVE, {144, 31}, 1.57f, .16f, 4, 0},
+    {"bogen9", ring::ARRIVE, {146, 62}, 1.75f, .55f, 4, 0},
+    {"sonne9", ring::ARRIVE, {150, 100}, 2.45f, .42f, 4, 0},
+    {"bruecke9", ring::ARRIVE, {150, 100}, .9f, .02f, 5, 0},
+    {"gasse9", ring::ARRIVE, {126, 88.5f}, 3.0f, .06f, 5, 0},
+    {"platz9", ring::ARRIVE, {150, 158}, 1.75f, .10f, 5, 0},
+    {"rat9", ring::COUNCIL, {}, 0, 0, 21, 6},
+    {"schuss9", ring::REVOLT, {}, 0, 0, 9, 6},
+    {"front9", ring::FRONT, {}, 0, 0, 14, 6},
+    {"riss9", ring::TORN, {144, 104}, -1.57f, .42f, 9, 0},
+    {"schiff9", ring::TORN, {144, 104}, 2.40f, .50f, 26, 0},
+    {"linie9", ring::LINE1, {}, 0, 0, 34, 6},
+    {"linie8", ring::LINE1, {142, 121.5f}, -1.57f, .02f, 55, 0},
+    {"zweite9", ring::LINE2, {}, 0, 0, 24, 6},
+    {"treppe9", ring::STEPS, {144, 221}, -1.57f, -.04f, 26, 0},
+    {"treppe8", ring::STEPS, {}, 0, 0, 40, 6},
+    {"kette9", ring::CHAINS, {}, 0, 0, 15, 6},
+    {"kette8", ring::CHAINS, {}, 0, 0, 40, 6},
+    {"grube9", ring::ARENA, {}, 0, 0, 14, 6},
+    {"grube8", ring::ARENA, {}, 0, 0, 31, 6},
+    {"leute9", ring::ARRIVE, {144, 140}, -1.57f, 0, 0, 1},
+    {"kampf9", ring::ARRIVE, {144, 140}, -1.57f, 0, 0, 2},
+    {"fremde9", ring::ARRIVE, {144, 140}, -1.57f, 0, 0, 3},
+};
+
+void visitRing() {
+    static constexpr const char *ends[] = {"ende1", "ende2", "ende3", "ende4", "ende5", "ende6"};       // die Tafeln am Schluss
+    for (int k = 0; k < 6; ++k) if (wanted(ends[k])) {
+        game.reset();
+        game.beginRing(ring::ARENA);
+        game.chapter = 9;
+        game.screen = Game::OUTRO;
+        game.card = k;
+        game.held = 107;
+        measure(ends[k], [&](int, bool) { game.screenTime = 2.5f; });
+    }
+    for (const RingStop &s : RING_STOPS) if (wanted(s.name)) {
+        game.reset();
+        game.screen = Game::PLAY;
+        game.beginRing(s.stage);
+        const bool acted = s.pose >= 6, posed = s.pose > 0 && s.pose < 4;
+        gfx::adapt = true;
+        auto hold = [&] {
+            game.me.health = 100;
+            if (acted) return;
+            Vec p = s.at;
+            p.z = world.height(p.x, p.y);
+            game.me.pos = p;
+            game.me.yaw = s.yaw;
+            game.me.pitch = s.pitch;
+            game.me.hurt = game.me.stagger = game.me.kick = 0;
+        };
+        hold();
+        for (int k = 0; k < int(s.wait * 30) && game.arc == s.stage; ++k) { game.step(s.pose == 6 ? play(game) : Input{}, 1 / 30.f); hold(); }
+        if (posed) {
+            for (Soldier &w : game.squad) w.active = false;
+            for (Extra &e : game.extra) e.active = false;
+            for (Soldier &f : game.foe) f.active = false;
+            game.me.armed = false;
+            for (int k = 0; k < 4; ++k) {
+                Extra &e = game.extra[k] = Extra{};
+                ring::Unit &u = game.soul[k] = ring::Unit{};
+                u.kind = ring::Unit::Kind(s.pose == 3 ? 4 + k : k);
+                e.active = true;
+                e.pos = {s.at.x + (k - 1.5f) * (s.pose == 3 ? 1.6f : 1.05f), s.at.y - (s.pose == 3 ? 4.2f : 3.1f), 2};
+                u.yaw = s.yaw + PI + (k - 1.5f) * -.3f;
+                e.mode = s.pose >= 2 ? 3 : 1;
+            }
+            if (s.pose >= 2) game.arc = ring::LINE1;
+            if (s.pose == 1) { Soldier &m = game.foe[0]; m = Soldier{}; m.who = ENEMY; m.active = m.ours = true; m.kind = Soldier::FOLK; m.look = 4; m.health = 100; m.pos = {s.at.x + 2.6f, s.at.y - 3.3f, 2}; m.yaw = PI / 2; }
+        }
+        if (acted) printf("[ort] %s %.1f %.1f %.1f, Blick %.2f\n", s.name, game.me.pos.x, game.me.pos.y, game.me.pos.z, game.me.yaw);
+        const int stage = game.arc;
+        const float when = game.stageTime;
+        measure(s.name, [&](int, bool) {
+            if (posed) game.time += .02f; else { game.step(s.pose == 6 ? play(game) : Input{}, acted ? .001f : .004f); hold(); }
+            game.arc = ring::Stage(stage);
+            game.stageTime = when;
+            if (acted || s.wait < 6) game.lineTime = 0;
+            game.black = 0;
+        });
+    }
+}
+
 void tour() {
 #ifdef OFFEN
     gfx::culling = false;
@@ -1173,6 +1263,11 @@ void tour() {
         if (TOUR == 2) {
             if (*only) run("lauf3", false);
             visitVale();
+            continue;
+        }
+        if (TOUR == 9) {
+            if (*only) for (const char *n : {"lauf90", "lauf91", "lauf92", "lauf93", "lauf94"}) run(n, false);
+            visitRing();
             continue;
         }
         if (TOUR == 8) {
@@ -1302,7 +1397,7 @@ int main() {
         static int stage = -1;
         if (game.prologue() && game.screen == Game::PLAY && game.stage != stage) printf("[pilot] Abschnitt %d, Leben %d, Rumpf %d\n", stage = game.stage, int(game.me.health), int(game.heli.hull));
         if (game.goal != goal) printf("[pilot] Ziel %d, Leben %d\n", goal = game.goal, int(game.me.health));
-        static int vale = -1, done = 0, lake = 0, town = 0, field = 0, beach = 0, fate = 0, era = 0;
+        static int vale = -1, done = 0, lake = 0, town = 0, field = 0, beach = 0, fate = 0, era = 0, arc = 0;
 #ifdef ETAPPE                           // gleich an einen Abschnitt von Kapitel 2 oder 3
         if (vale < 0 && game.act == Game::VALLEY && game.screen == Game::PLAY) game.beginValley(valley::Stage(ETAPPE));
         if (lake == 0 && game.act == Game::ICE && game.screen == Game::PLAY) game.beginIce(ice::Stage(ETAPPE));
@@ -1311,6 +1406,7 @@ int main() {
         if (beach == 0 && game.act == Game::DDAY && game.screen == Game::PLAY) game.beginShore(shore::Stage(ETAPPE));
         if (fate == 0 && game.act == Game::DOOMSDAY && game.screen == Game::PLAY) game.beginLast(last::Stage(ETAPPE));
         if (era == 0 && game.act == Game::NEON && game.screen == Game::PLAY) game.beginNeon(neon::Stage(ETAPPE));
+        if (arc == 0 && game.act == Game::RING && game.screen == Game::PLAY) game.beginRing(ring::Stage(ETAPPE));
 #endif
         if (game.act == Game::VALLEY && game.screen == Game::PLAY && game.vale != vale) printf("[pilot] Tal %d, Leben %d, Pfeile %d\n", vale = game.vale, int(game.me.health), game.me.arrows);
         if (game.screen == Game::OUTRO && done != game.chapter) printf("[pilot] Kapitel %d geschafft, %d Neustarts\n", done = game.chapter, game.deaths);
@@ -1320,7 +1416,9 @@ int main() {
         if (game.act == Game::DDAY && game.screen == Game::PLAY && game.beach != beach) printf("[pilot] Strand %d, Leben %d, Neustarts %d\n", beach = game.beach, int(game.me.health), game.deaths);
         if (game.act == Game::DOOMSDAY && game.screen == Game::PLAY && game.fate != fate) printf("[pilot] Tag %d, Leben %d, Neustarts %d\n", fate = game.fate, int(game.me.health), game.deaths);
         if (game.act == Game::NEON && game.screen == Game::PLAY && game.era != era) printf("[pilot] Neon %d, Leben %d, Neustarts %d\n", era = game.era, int(game.me.health), game.deaths);
+        if (game.act == Game::RING && game.screen == Game::PLAY && game.arc != arc) printf("[pilot] Ring %d, Leben %d, Neustarts %d\n", arc = game.arc, int(game.me.health), game.deaths);
 #ifndef DURCH                           // sonst spielt er bis zum letzten Kapitel weiter
+        if (PILOT == 8 && arc > 0) { printf("[pilot] Kapitel 9 läuft\n"); return 0; }
         if (PILOT == 7 && era > 0) { printf("[pilot] Kapitel 8 läuft\n"); return 0; }
         if (PILOT == 6 && fate > 0) { printf("[pilot] Kapitel 7 läuft\n"); return 0; }
         if (PILOT == 5 && beach > 0) { printf("[pilot] Kapitel 6 läuft\n"); return 0; }
@@ -1329,7 +1427,7 @@ int main() {
         if (PILOT == 2 && lake > 0) { printf("[pilot] Kapitel 3 läuft\n"); return 0; }
         if (PILOT == 1 && vale > 0) { printf("[pilot] Kapitel 2 läuft\n"); return 0; }
 #endif
-        if (done == 8 && game.card == int(sizeof neon::OUTRO / sizeof *neon::OUTRO) - 1) return 0;
+        if (done == 9 && game.card == int(sizeof ring::OUTRO / sizeof *ring::OUTRO) - 1) return 0;
 #endif
         if (!game.paused) {
             // Kurze Schritte, damit niemand durch Wände läuft. Ein gewöhnliches Bild

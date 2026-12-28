@@ -11,6 +11,8 @@ namespace {
 constexpr float kCreditsPerSecond = 2, kHead = 5;
 constexpr int kWarheads = 29;
 enum { FLESH, KEVLAR, STRUCTURE, MCT };
+// The big guns, from the scripts of the original (Toolkit.cpp): who stands at their foot is safe.
+constexpr float kFoot[2] = {20, 15}, kFootMissile = 30, kReach[2] = {90, 150}, kCharge = 2, kPause = 2;       // guard tower, obelisk
 }
 
 float scale(int armour, int warhead) { return game.armour[armour * kWarheads + warhead]; }
@@ -246,7 +248,7 @@ void start(Actor &a) {
     }
     a.body = {best->at + Vec{0, 0, .1f}, {0, 0, 0}, false, 1.8f};
     a.yaw = best->yaw; a.pitch = 0;
-    a.dead = 0; a.active = true; a.crouched = false; a.ride = a.prey = -1;
+    a.dead = 0; a.active = true; a.crouched = false; a.ride = a.prey = -1; a.guest = false;
     a.enemy = -1; a.goal = -1; a.stuck = 0; a.plan = 0; a.sinceHurt = 9; a.think = 0; a.planTime = 0;
     equip(a);
     if (!a.bot) event(EV_SOUND, SND_SPAWN, -1, a.body.at);
@@ -374,20 +376,22 @@ void defend(int number, float dt) {
     BuildingState &b = match.buildings[number];
     const int me = -10 - number, team = game.buildings[number].team;
     if (!b.alive || !b.power) { b.charge = 0; return; }
+    const int kind = number != 0;
     b.ready -= dt;
     if (b.target >= 0) {
         const Actor &t = match.actors[b.target];
-        if (!t.active || t.dead > 0 || worldRay(b.muzzle, aimAt(t), SOLID_SHOT, nullptr, number + 1)) b.target = -1;
+        if (!t.active || t.dead > 0 || flat(t.body.at - b.muzzle) < kFoot[kind] || worldRay(b.muzzle, aimAt(t), SOLID_SHOT, nullptr, number + 1)) b.target = -1;
     }
     if (b.target < 0) {
         b.charge = 0;
         if (b.ready > 0) return;
         b.ready = .3f;
-        float least = number == 0 ? 90 : 110;
+        float least = kReach[kind];
         for (int i = 0; i < match.count; ++i) {
             const Actor &a = match.actors[i];
             if (!a.active || a.dead > 0 || a.team == team || (a.ride >= 0 && rideHidden(match.rides[a.ride], match.actors[i ^ 1]))) continue;
             float far = length(a.body.at - b.muzzle);
+            if (flat(a.body.at - b.muzzle) < kFoot[kind]) continue;
             if (far < least && !worldRay(b.muzzle, aimAt(a), SOLID_SHOT, nullptr, number + 1)) { least = far; b.target = i; }
         }
         if (b.target < 0) return;
@@ -399,13 +403,13 @@ void defend(int number, float dt) {
     Vec to = aimAt(t);
     if (number != 0) {                      // the obelisk loads for a moment, then burns
         b.charge += dt;
-        if (b.charge < 2.2f) return;
+        if (b.charge < kCharge) return;
         b.charge = 0;
         b.ready = 0;
         event(EV_SOUND, game.weapons[OBELISK].fireSound, -1, b.muzzle);
         ray(OBELISK, me, b.muzzle, unit(to - b.muzzle), number + 1);
         b.target = -1;
-        b.ready = 1.2f;
+        b.ready = kPause;
         return;
     }
     if (b.ready > 0) return;
@@ -413,9 +417,10 @@ void defend(int number, float dt) {
     Vec d = unit(to + t.body.speed * (length(to - b.muzzle) / 400) - b.muzzle);
     event(EV_SOUND, w.fireSound, -1, b.muzzle);
     ray(AGT_GUN, me, b.muzzle, spread(d, w.spread * 2), number + 1);
-    b.ready = 1 / w.rate;
-    if (++b.shots % 8 == 0) b.ready = 1.2f;
-    if (b.shots % 16 == 1) {
+    // It has four of these guns; in a small match all of them hit, in a large one the teams are busy elsewhere.
+    ++b.shots;
+    b.ready = (b.shots % 8 ? 1 : 2) / (w.rate * clamp(24.f / match.count, 1, 4));
+    if (b.shots % 16 == 1 && flat(t.body.at - b.muzzle) > kFootMissile) {
         if (Shot *s = launch(AGT_MISSILE, me, b.muzzle, d)) { s->aim = to; s->prey = t.ride; }
         event(EV_SOUND, game.weapons[AGT_MISSILE].fireSound, -1, b.muzzle);
     }
@@ -439,6 +444,11 @@ void say(const char *format, ...) {
     va_start(list, format);
     vsnprintf(to, sizeof(match.text[0]), format, list);
     va_end(list);
+}
+
+bool gameHome(Vec at, int team) {
+    for (const BuildingData &d : game.buildings) if (d.team == team && flat(d.console - at) < 45) return true;
+    return false;
 }
 
 bool gameAtHome(const Actor &a) {

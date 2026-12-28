@@ -586,7 +586,82 @@ def asche():
     return p
 
 
-PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch, ebbe, strand, omen, fremde, schiff, einschlag, regen, aufstand, jagd, asche)}
+def ring():
+    """Der letzte Garten der Menschen: weit, freundlich, in Dorisch; nur das Horn weiß, wie es endet."""
+    p = Piece(63, 48, 27)
+    h, s, f, c, l, w, v = p.voice(HARP, 92, 48, 110), p.voice(SLOW, 88, 60, 100), p.voice(FLUTE, 88, 80, 110), p.voice(CELLO, 84, 44, 90), p.voice(CONTRA, 88, 64, 60), p.voice(OOH, 60, 72, 120), p.voice(HORN, 84, 76, 120)
+    names = "Dm G Bb F Dm C Gm7 A Dm G Bbmaj7 Dm"
+    p.run(h, 0, names, 4, 4, (0, 1, 2, 3, 4, 3, 2, 1), .5, 58, 1.6, 8)
+    p.pad(s, 0, names, 4, 3, 58)
+    p.line(l, 0, "D2:4 G1 Bb1 F1 D2 C2 G1 A1 D2 G1 Bb1 D2", 74)
+    p.line(f, 0, "-:4 | -:4 | D5:2 A5 | Bb5:1 A5:3 | F5:2 E5:1 D5 | E5:3 C5:1 | D5:1.5 C5:.5 Bb4:2 | C#5:4 | D5:2 A5 | B5:3 A5:1 | F5:1.5 E5:.5 D5:2 | D5:4", 72)
+    p.line(c, 16, "F3:2 A3 | G3:3 E3:1 | Bb3:2 G3 | A3:4 | A3:3 D3:1 | B2:4 | D3:2 F3 | D3:4", 66)
+    p.pad(w, 32, "Dm G Bbmaj7 Dm", 4, 4, 46)
+    p.line(v, 40, "D4:2_ A4_ | F4:1.5_ E4:.5_ D4:2_", 56)
+    return p
+
+
+def brueder():
+    """Bürgerkrieg: zwei gleiche Themen gegeneinander, eins im Horn, eins in den Celli, keines gewinnt."""
+    p = Piece(112, 80, 28)
+    s, c, h, b, l, t, k, d = p.voice(STRINGS, 98, 44, 60), p.voice(CELLO, 110, 52, 60), p.voice(HORN, 108, 78, 90), p.voice(TROMBONE, 88, 54, 80), p.voice(CONTRA, 106, 64, 40), p.voice(TAIKO, 112, 60, 80), p.voice(TIMPANI, 100, 66, 80), p.kit(72, 60)
+    names = "Dm Dm Bb A Dm Dm Gm A Bb F Gm A Dm Bb Eb A Dm Gm A A"
+    roots = [{"Dm": "D2", "Eb": "Eb2", "Bb": "Bb1", "A": "A1", "F": "F1", "Gm": "G1"}[n] for n in names.split()]
+    p.run(s, 0, names, 4, 3, (0, None, 2, 1, 0, None, 1, 2), .5, 76, .5, 4)
+    p.line(l, 0, " ".join(f"{n}:1^ {n}:.5 {n} {n}:1 {n}" for n in roots), 90, .6)
+    p.line(h, 0, "D4:2^ A4 | Bb4:3 A4:1 | F4:2 E4 | C#4:4", 92)
+    p.line(c, 16, "D3:2^ A3 | Bb3:3 A3:1 | G3:2 Bb3 | A3:4", 94)
+    p.line(h, 32, "D5:3^ C5:1 | A4:4 | Bb4:2 G4 | A4:4 | D5:3^ A4:1 | F5:4 | Eb5:2 D5 | C#5:4 | D5:2 A4 | Bb4:2 G4 | A4:4 | A4:4^", 96)
+    p.line(c, 34, "D3:2^ F3 | A3:4 | G3:3 D3:1 | E3:4 | D4:3 A3:1 | Bb3:4 | G3:2 Bb3 | A3:4 | F3:2 D3 | G3:2 Bb2 | A2:4 | C#3:2", 92)
+    p.pad(b, 48, "D5 Bb5 Eb5 A5 D5 G5 A5 A5", 4, 2, 78, .85)
+    for n in range(20):
+        p.line(t, n * 4, "D2:1^ D2:.5_ D2 D2:.75^ D2:.75 D2:.5" if n % 4 != 3 else "D2:.5^ D2 D2^ D2 D2:.25 D2 D2 D2 D2:1^", 92)
+        p.beat(d, n * 4, 1, 4, {SNARE: "x..xx.x.x..xx.xx" if n % 4 == 3 else "x..o..x.x..o..o."}, 66)
+        if n % 4 == 0:
+            p.line(k, n * 4, ("D2" if roots[n] in ("D2", "Bb1") else "A1") + ":1^ -:3", 96)
+            p.add(d, n * 4, 1, CRASH, 64)
+    return p
+
+
+def untergang():
+    """Der letzte Widerstand: ein Marsch, der jede Runde schwerer wird, der Chor singt schon das Requiem."""
+    p = Piece(132, 96, 29)
+    q, s, c, h, w, l, t, k, d = p.voice(SYNTHBASS, 92, 64, 40), p.voice(STRINGS, 104, 42, 60), p.voice(TROMBONE, 100, 52, 80), p.voice(HORN, 112, 78, 90), p.voice(CHOIR, 108, 66, 120), p.voice(CONTRA, 110, 62, 40), p.voice(TAIKO, 116, 58, 80), p.voice(TIMPANI, 108, 68, 80), p.kit(84, 60)
+    names = "Dm Dm Eb Dm Bb Gm Eb A Dm Bb F C Gm Dm Eb A Dm Bb Gm Eb Dm Gm A A"
+    roots = [{"Dm": "D2", "Eb": "Eb2", "Bb": "Bb1", "A": "A1", "F": "F1", "C": "C2", "Gm": "G1"}[n] for n in names.split()]
+    p.run(q, 0, names, 4, 2, (0, 0, 3, 0, 0, 3, 0, 0), .5, 88, .5, 8)
+    p.run(s, 0, names, 4, 4, (0, 1, 2, 1, 3, 2, 1, 2), .5, 80, .6, 8)
+    p.line(l, 0, " ".join(f"{n}:2^ {n}:1 {n}" for n in roots), 92, .7)
+    p.pad(w, 0, names, 4, 4, 84)
+    p.line(c, 0, "D3:3^ Eb3:1 | D3:4 | G3:2 Bb3 | A3:4 | F3:3 D3:1 | G3:4 | Eb3:2 G3 | E3:4^", 88)
+    p.line(h, 32, "D4:2^ A4 | Bb4:3 A4:1 | C5:2 A4 | G4:4 | D5:3 Bb4:1 | A4:4 | G4:2 Bb4 | C#5:4^ | D5:2^ A5 | Bb5:3 A5:1 | G5:2 D5 | Eb5:4 | F5:3^ D5:1 | Bb4:2 D5 | E5:4 | C#5:4^", 98)
+    for n in range(24):
+        p.line(t, n * 4, "D2:1^ D2:.5 D2 D2:1^ D2:.5 D2" if n % 4 != 3 else "D2:.5^ D2 D2 D2 D2:.5^ D2 D2^ D2^", 96)
+        p.beat(d, n * 4, 1, 4, {KICK: "x.....x.x.......", SNARE: "....x..o....x.oo" if n % 4 != 3 else "x.xxx.xxx.xxxxxx", LOW: "..x.......x.x..."}, 80)
+        if n % 2 == 0:
+            p.line(k, n * 4, ("D2" if roots[n] in ("D2", "Bb1", "G1") else "A1") + ":1^ -:3", 98)
+        if n % 4 == 0:
+            p.add(d, n * 4, 1, CRASH, 78)
+    return p
+
+
+def ketten():
+    """Der Zug der Gefangenen: Trauermarsch. Das Hauptmotiv geht abwärts und kommt nicht mehr hinauf."""
+    p = Piece(50, 40, 30)
+    s, c, w, l, b, k, h = p.voice(SLOW, 92, 54, 100), p.voice(CELLO, 104, 46, 100), p.voice(OOH, 84, 72, 120), p.voice(CONTRA, 104, 62, 60), p.voice(BELLS, 62, 78, 120), p.voice(TIMPANI, 100, 64, 100), p.voice(HORN, 76, 76, 120)
+    p.pad(s, 0, "Dm Gm Dm A Bb Gm Eb A Dm Dm", 4, 3, 58)
+    p.pad(w, 16, "Bb Gm Eb A Dm Dm", 4, 4, 60)
+    p.line(l, 0, "D2:4 G1 D2 A1 Bb1 G1 Eb2 A1 D2 D2", 80)
+    p.line(c, 0, "D4:1.5 A3:.5 F3:2 | Bb3:1.5 A3:.5 G3:2 | F3:1.5 E3:.5 D3:2 | C#3:4 | D4:1.5 Bb3:.5 F3:2 | D3:3 G3:1 | Bb3:2 G3 | E3:4 | F3:2 E3 | D3:4", 82)
+    p.line(h, 16, "-:4 | -:4 | Eb4:3_ D4:1_ | C#4:4_ | D4:2_ A3_ | D3:4_", 62)
+    for n in range(10):
+        p.line(k, n * 4, "D2:1.5_ D2:.5_ D2:2" if n % 2 == 0 else "A1:1.5_ A1:.5_ D2:2", 60)
+        if n % 2 == 0:
+            p.line(b, n * 4, "D4:4_", 56)
+    return p
+
+
+PIECES = {f.__name__: f for f in (titel, nacht, flug, bucht, tal, priester, schnee, schlacht, zweikampf, stadt, sturm, mabon, merlin, nebel, linie, marsch, ebbe, strand, omen, fremde, schiff, einschlag, regen, aufstand, jagd, asche, ring, brueder, untergang, ketten)}
 
 
 def render(name, out, tools):

@@ -48,8 +48,7 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 
 - The Open Racing Car Simulator 1.3.7 with its original physics and drivers: 36 tracks and 13 cars, up to eight in a race. Nothing to download
 - **Split screen for one to four players**, together with computer drivers; race, championship and practice
-- Cars keep their windows at a distance, and tracks fade in instead of popping up
-- In Flycast mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
+- In Flycast 46 to 60 frames per second alone, 34 to 45 with four players
 - Only tracks and cars under the Free Art License are included
 
 ### New: Speed Dreams
@@ -63,10 +62,7 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - A street racing game made for this project: a city at night, three cars, twelve nights of racing, and a garage with parts and tuning. Circuit, knockout, time trial, drift and drag
 - **Split screen for two players**
 - If you have the PC demo of Need for Speed Underground, its city, cars, parts, sounds and song come along. The creator does not download it, and such a disc is only for yourself
-- Signs, cones and barriers fall over when a car hits them, and you can drive onto the pavement where there is room
-- Smoke, sparks, fire, leaves and cones of light, blur at high speed and spoken calls in English and German; blur and calls can be turned off
-- With the demo come its effect pictures, city, road and drift sounds and turbos as well
-- About 60 frames per second in Flycast, about 45 with two players
+- About 60 frames per second in Flycast, about 50 with two players
 
 ### Doom 3
 
@@ -85,13 +81,8 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - Fights overdrive the sound much less
 - Statistics at the end of the mission: shots, hits, accuracy, enemies
 - Loads in 13.1 instead of 14.3 seconds in Flycast
-- **Made for a real drive:** the mission loads in 37 seconds with an imitated drive; before, it had not finished after more than a minute. During the game the picture hardly ever waits for the disc
-- **The mission can be played to its end:** the third and fourth rocket launcher blow up now, and the memory lasts for the whole mission
 - The creator downloads the demo (186 MB) once more, because older versions did not unpack the recordings
-- **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to 150 blocks). At the start of the game, Y goes on from there
-- **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
-- **Subtitles** in English when somebody speaks nearby, with a switch in the menu
-- About 0.4 MB of memory is left during the game. The picture stops for about 1.7 seconds while the game saves
+- About 0.4 MB of memory is left during the game. Saving and subtitles are still missing
 
 ### Return to Castle Wolfenstein
 
@@ -117,9 +108,7 @@ Everything new since v1.7: nine new games, split screen for Doom 3, and much tha
 - **NETRICSA, the computer in the game, works:** messages, pictures, rotating models, map and statistics. Press up on the d-pad when there is nothing to use
 - Levels of the full game can end. Before, the game waited forever for NETRICSA to be closed. Tested with an imitated end of a level, not with the full version
 - Mirrors and teleporters show what is behind them. Sounds from the side no longer come from one speaker only
-- Models are drawn faster, and the stops of about a second soon after the start of a level are gone
-- **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
-- The game now runs at the right speed when the picture rate is low, with one player too
+- Models are drawn faster, and the stops of about a second soon after the start of a level are gone. There is still no game for several players
 
 ### Redline Atlas
 
@@ -216,8 +205,7 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 
 - The Open Racing Car Simulator 1.3.7 mit seiner Originalphysik und seinen Fahrern: 36 Strecken und 13 Autos, bis zu acht in einem Rennen. Nichts herunterzuladen
 - **Geteilter Bildschirm für einen bis vier Spieler**, zusammen mit Computerfahrern; Rennen, Meisterschaft und Training
-- Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
-- In Flycast allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
+- In Flycast allein 46 bis 60 Bilder pro Sekunde, zu viert 34 bis 45
 - Enthalten sind nur Strecken und Autos unter der Free Art License
 
 ### Neu: Speed Dreams
@@ -231,10 +219,7 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht, drei Autos, zwölf Nächte Karriere und eine Garage mit Teilen und Tuning. Rundkurs, Knockout, Zeitfahren, Drift und Drag
 - **Geteilter Bildschirm für zwei Spieler**
 - Hast du die PC-Demo von Need for Speed Underground, kommen Stadt, Autos, Teile, Klänge und Musik daraus mit. Der Creator lädt sie nicht herunter, und so eine Disc ist nur für dich
-- Schilder, Hütchen und Absperrungen fallen um, wenn ein Auto sie trifft, und wo Platz ist, geht es über den Bordstein
-- Rauch, Funken, Feuer, Blätter und Lichtkegel, Unschärfe bei hohem Tempo und Ansagen auf Deutsch und Englisch; Unschärfe und Ansagen lassen sich abschalten
-- Mit der Demo kommen auch ihre Effektbilder, Stadtgeräusche, Fahrbahn- und Driftgeräusche und Turbos mit
-- In Flycast rund 60 Bilder pro Sekunde, zu zweit etwa 45
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit rund 50
 
 ### Doom 3
 
@@ -253,13 +238,8 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - In Gefechten übersteuert der Ton viel seltener
 - Statistik am Ende der Mission: Schüsse, Treffer, Genauigkeit, Gegner
 - Lädt in Flycast in 13,1 statt 14,3 Sekunden
-- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt die Mission in 37 Sekunden, vorher war sie nach über einer Minute nicht fertig. Im Spiel wartet das Bild fast nie mehr auf die Disc
-- **Die Mission lässt sich zu Ende spielen:** Der dritte und vierte Raketenwerfer explodieren jetzt, und der Speicher reicht für die ganze Mission
 - Der Creator lädt die Demo (186 MB) einmal neu, weil ältere Versionen die Aufnahmen nicht ausgepackt haben
-- **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis 150 Blöcke). Beim Start des Spiels geht es mit Y dort weiter
-- **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
-- **Untertitel** auf Englisch, wenn jemand in der Nähe spricht, im Menü abschaltbar
-- Im Spiel sind noch etwa 0,4 MB Speicher frei. Beim Speichern steht das Bild etwa 1,7 Sekunden
+- Im Spiel sind noch etwa 0,4 MB Speicher frei. Speichern und Untertitel fehlen weiterhin
 
 ### Return to Castle Wolfenstein
 
@@ -285,9 +265,7 @@ Alles Neue seit v1.7: neun neue Spiele, geteilter Bildschirm für Doom 3 und vie
 - **NETRICSA, der Computer im Spiel, funktioniert:** Nachrichten, Bilder, drehende Modelle, Karte und Statistik. Steuerkreuz nach oben öffnet ihn, wenn gerade nichts zu benutzen ist
 - Level der Vollversion können enden. Bisher wartete das Spiel für immer darauf, dass NETRICSA geschlossen wird. Geprüft mit nachgestelltem Levelende, nicht mit der Vollversion
 - Spiegel und Teleporter zeigen, was dahinter liegt. Klänge von der Seite kommen nicht mehr nur aus einem Lautsprecher
-- Modelle werden schneller gezeichnet, und die Stopps von etwa einer Sekunde kurz nach Levelbeginn sind weg
-- **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
-- Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
+- Modelle werden schneller gezeichnet, und die Stopps von etwa einer Sekunde kurz nach Levelbeginn sind weg. Der Mehrspieler fehlt noch
 
 ### Redline Atlas
 

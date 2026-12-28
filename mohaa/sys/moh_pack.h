@@ -8,7 +8,7 @@
 #pragma GCC optimize("O3")                         // the player waits for it
 
 struct Packer {
-    static constexpr int kSlots = 16384, kSame = 8192, kGuess = 8192, kAfter = 2048;
+    static constexpr int kSlots = 32768, kSame = 8192, kGuess = 8192, kAfter = 2048;
     uint32_t slots[kSlots];                         // the value of this field in the last object of this kind
     uint16_t same[kSame], kind[64][6], guess[3][kGuess], back[2][512];
     uint32_t ring[256];                             // the last new values: a place in the world stands in ten fields
@@ -119,7 +119,7 @@ struct Packer {
         return true;
     }
     uint32_t word(uint32_t v, int bytes, uint32_t part) {
-        const uint32_t h = (place + field * 0x9e3779b1u + part * 0x85ebca6bu) * 0xc2b2ae35u, n = h >> 18;
+        const uint32_t h = (place + field * 0x9e3779b1u + part * 0x85ebca6bu) * 0xc2b2ae35u, n = h >> 17;
         uint32_t &s = slots[n];
         if (learned(same[(field * 7 + part ^ (before & 7) * 0x1555) % kSame], v == s, 4)) { before = before << 1; return prev = s; }
         uint16_t *k = kind[before & 63];
