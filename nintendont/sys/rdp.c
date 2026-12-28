@@ -111,7 +111,7 @@ static struct {
 	u8 variant;                                     /* 1: the texture's alpha as colour, 2: calculated completely */
 	u8 inverse;                                     /* bits: these colours of the texture are the other way round */
 	const Tex *tex; float us, vs, uo, vo;           /* texels to 0..1 */
-	int tile; int flat_one; int direct;             /* the colours of the corners as they are */
+	int cut, nw, nh; int tile; int flat_one; int direct;             /* the colours of the corners as they are */
 } st;
 
 typedef struct { float t0[4], t1[4], shade[4], comb[4]; } In;
@@ -217,6 +217,12 @@ static int texture_16(const Tile *t, int w, int h, int cols, int pw, int ph, u16
 	for (int y = h; y < ph; y++) memcpy(out + y * pw, out + (h - 1) * pw, pw * 2);
 	return !(all & 0x8000);
 }
+static int only_w, only_h, cut_w, cut_h;            /* a rectangle that shows a small part of a big tile */
+static inline void sums(const u32 *p, u32 n, u32 *x, u32 *y) {
+	u32 a = *x, b = *y;
+	for (; n >= 8; n -= 8, p += 8) { a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; a += p[4]; b += a; a += p[5]; b += a; a += p[6]; b += a; a += p[7]; b += a; }
+	for (; n; n--) { a += *p++; b += a; } *x = a; *y = b + (a << 7 | a >> 25);
+}
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	const Tile *t = &rdp.tile[n]; int tlut = rdp.hi >> 14 & 3;
 	int tw = ((t->sh - t->sl) >> 2) + 1, th = ((t->th - t->tl) >> 2) + 1, w, h;
@@ -227,6 +233,7 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 	if (t->maskt && t->ct && !(th > h && !t->mt && th > 256)) h = th;
 	int bits = 4 << t->siz, most = t->line ? (4096 - t->tmem * 8 % 4096) / (t->line * 8) : 1024;
 	if (w > 1024) w = 1024; if (h > 1024) h = 1024;
+	cut_w = cut_h = 0; if (!big.on) { if (only_w && up2(only_w) < w) w = up2(only_w), cut_w = 1; if (only_h && up2(only_h) < h) h = up2(only_h), cut_h = 1; }
 	int rows = t->maskt && h > 1 << t->maskt ? 1 << t->maskt : h; if (rows > most && most > 0) rows = most;
 	int cols = t->masks && w > 1 << t->masks ? 1 << t->masks : w;
 	/* the key: what is in the TMEM there, and how it is read */
@@ -238,9 +245,12 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 		rows = h; cols = w; bytes = (cols * bits + 7) >> 3; b += 0x5000;
 		for (int y = 0; y < h; y++) { u32 at = (big.at + (((y + big.y) * big.stride * bits) >> 3) + (big.x * bits >> 3)) & ~3u; if (at + bytes + 8 > rdram_size) break; const u32 *p = &RAM32(at); for (u32 i = 0; i < (bytes + 7) >> 2; i++) a = (a ^ p[i]) * 0x01000193u, b = (b << 5 | b >> 27) + p[i]; MIX(0); }
 	} else for (int y = 0; y < rows; y++) {
-		u32 at = (t->tmem * 2 + y * t->line * 2) & 1023;
-		for (u32 i = 0; i < (bytes + 3) >> 2; i++) { MIX(tmem[(at + (i ^ (y & 1))) & 1023]); if (t->siz == 3) MIX(tmem[((at + (i ^ (y & 1))) & 511) | 512]); }
+		/* two sums, the second one of the first: this is most of the work for textures that are known */
+		u32 at = (t->tmem * 2 + y * t->line * 2) & 1023, n = ((bytes + 7) >> 3) * 2; if (n == t->line * 2u && t->siz != 3) { n *= rows; y = rows; }
+		if (at + n <= 1024) sums(&tmem[at], n, &a, &b); else { u32 k = 1024 - at; sums(&tmem[at], k, &a, &b); for (n -= k; n; n -= k) { k = n > 1024 ? 1024 : n; sums(tmem, k, &a, &b); } }
+		if (t->siz == 3) { at = (at & 511) | 512; if (at + n > 1024) n = 1024 - at; sums(&tmem[at], n, &a, &b); }
 	}
+	b = (b ^ b >> 15) * 0x85EBCA6Bu; b ^= b >> 13 ^ a;
 	if (t->fmt == 2 || tlut) { int from = t->siz ? 0 : t->pal * 16, k = t->siz ? 256 : 16; if (t->siz < 2) for (int i = 0; i < k; i++) MIX(tmem[(512 + (from + i) * 2) & 1023]); }
 	u64 key = (u64)b << 32 | a;
 	for (int i = bucket[key & 255]; i >= 0; i = cache[i].next) if (cache[i].key == key) { cache[i].used = frame_no; return &cache[i]; }
@@ -361,6 +371,7 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			st.textured = 1; l->tex = st.tex->tex; l->smooth = half != 0;
 			st.us = shift[t->shs] / st.tex->w; st.vs = shift[t->sht] / st.tex->h; st.uo = (half - t->sl * .25f) / st.tex->w; st.vo = (half - t->tl * .25f) / st.tex->h;
 			l->clamp_u = !t->masks || t->cs; l->clamp_v = !t->maskt || t->ct; l->flip_u = t->ms && !l->clamp_u; l->flip_v = t->mt && !l->clamp_v;
+			if (cut_w) l->clamp_u = 1, l->flip_u = 0; if (cut_h) l->clamp_v = 1, l->flip_v = 0; st.cut = cut_w | cut_h;
 		}
 	}
 	/* the blender */
@@ -452,10 +463,10 @@ void rdp_target(void) {
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
 }
-static int skipping; int rdp_skips; static void things_(void);
-int rdp_late(void) { if (!scene.things) skipping = draw_late(); return skipping; }
+static int skipping, left_out; int rdp_skips;       /* never more than two pictures of the program one after another */ static void things_(void);
+int rdp_late(void) { if (!scene.things) skipping = draw_late() && left_out < 2; return skipping; }
 void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) { things_(); rdp_skips = 1; } } }
-static void things_(void) { if (!scene.things) skipping = draw_late(); scene.things++; scene.complete = 0; quiet = 0; }
+static void things_(void) { if (!scene.things) skipping = draw_late() && left_out < 2; scene.things++; scene.complete = 0; quiet = 0; }
 
 static u32 fill_colour(void) {                      /* ARGB */
 	u32 f = rdp.fill; if (rdp.cimg.siz == 3) return 0xFF000000 | f >> 8;
@@ -516,8 +527,10 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 	if (fy0 < cy0) { *ve0 += (cy0 - fy0) * dv; fy0 = cy0; } if (fy1 > cy1) { *ve1 -= (fy1 - cy1) * dv; fy1 = cy1; }
 	if (fx1 <= fx0 || fy1 <= fy0) return;
 	rdp_target();
-	if (rdp.dirty || st.tile != tile || !st.textured || st.shaded || st.flat_one != 2) {
-		prepare(tile, 1, 0, 1); st.flat_one = 2;
+	const Tile *tl = &rdp.tile[tile]; float a0 = (s0 < s1 ? s0 : s1) - tl->sl * .25f, a1 = (s0 < s1 ? s1 : s0) - tl->sl * .25f, b0 = (t0 < t1 ? t0 : t1) - tl->tl * .25f, b1 = (t0 < t1 ? t1 : t0) - tl->tl * .25f;
+	int nw = a0 >= 0 && a1 < 512 && !tl->shs ? (int)a1 + 2 : 0, nh = b0 >= 0 && b1 < 512 && !tl->sht ? (int)b1 + 2 : 0;
+	if (rdp.dirty || st.tile != tile || !st.textured || st.shaded || st.flat_one != 2 || (st.cut && (!nw || !nh || nw > st.nw || nh > st.nh))) {
+		only_w = nw; only_h = nh; prepare(tile, 1, 0, 1); only_w = only_h = 0; st.nw = nw ? up2(nw) : 0; st.nh = nh ? up2(nh) : 0; st.flat_one = 2;
 		if (using_z() && !(rdp.lo & 4)) { }         /* rectangles take the depth of a register, or none */
 		if (!(rdp.lo & 4 && using_z())) st.look.depth = st.look.list == L_OPAQUE ? F_ALWAYS : F_NEAR_OR_SAME;
 		Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb);
@@ -526,6 +539,11 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 	Look l = st.look;
 	/* points stay points when nothing is stretched */
 	if (l.smooth && fabsf(fabsf(du) - 1) < .001f && fabsf(fabsf(dv) - 1) < .001f && xs == 1) l.smooth = 0;
+	/* smooth: the first and the last point of a line show what they show on the N64, nothing from beyond the edges */
+	if (l.smooth) {
+		float n = fx1 - fx0, p = n * xs, d; if (n > 1) { d = (n - 1) * du / (p - 1); *hu0 -= d * .5f; *hu1 = *hu0 + p * d; }
+		n = fy1 - fy0; p = n * ys; if (n > 1) { d = (n - 1) * dv / (p - 1); *ve0 -= d * .5f; *ve1 = *ve0 + p * d; }
+	}
 	float z; if (rdp.lo & 4 && using_z()) z = base_of_depth() * 65536.f * (1 - (rdp.primz & 0x7FFF) / 32768.f) + zbase; else z = order();
 	draw_look(&l); rdp.dirty |= 0;
 	quad(fx0 * xs, fy0 * ys, fx1 * xs, fy1 * ys, z, s0 * st.us + st.uo, t0 * st.vs + st.vo, s1 * st.us + st.uo, t1 * st.vs + st.vo, flip, solid_argb, solid_oargb);
@@ -726,7 +744,7 @@ static void show(void) {
 				picture_quad(rdp.width, rdp.height, 1);
 			}
 		}
-		draw_show(!skipping); skipping = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0;
+		draw_show(!skipping); left_out = skipping ? left_out + 1 : 0; skipping = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0;
 	}
 	scene.things = scene.complete = scene.filled = 0; depth_reset(); rdp.dirty = 3;
 }

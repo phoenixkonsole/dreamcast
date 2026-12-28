@@ -292,6 +292,7 @@ int jit_one(u32 pc, u32 slot) {
 }
 static u32 reads(u32 op), writes(u32 op), fwrites(u32 op), freads(u32 op);
 /* the common ones without the interpreter. jit_mtc0, jit_cache: 1: the block must end here */
+u32 jit_eret(void) { return cpu_eret(); }
 u32 jit_mfc0(int r) { return cpu_mfc0(r); }
 static int go_on_at(u32 pc) { cpu.pc = pc + 4; cpu.npc = pc + 8; return 1; }
 int jit_mtc0(int r, u32 v, u32 pc) {
@@ -831,7 +832,7 @@ static void collect(u32 pc) {
 		u32 op = code_at(pc); int k = kind_of(op);
 		ins[nins].op = op; ins[nins].pc = pc; ins[nins].slot = 0; ins[nins].last = 0; nins++;
 		if (k == 0) { pc += 4; fall_pc = pc; continue; }
-		if (k == 4) { nins--; ins[nins].last = 4; fall_pc = pc; return; }
+		if (k == 4) { nins--; ins[nins].last = 4; fall_pc = pc; return; }               /* its command stays in ins[nins].op */
 		u32 slot = code_at(pc + 4); int ks = kind_of(slot);
 		if (ks || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4) || slot >> 26 == 47) { nins--; fall_pc = pc; ins[nins].last = 4; return; }      /* strange: the interpreter does both */
 		ins[nins].op = slot; ins[nins].pc = pc + 4; ins[nins].slot = 1; ins[nins].last = 0; nins++;
@@ -1001,7 +1002,10 @@ static u16 *build(u32 pc, Block *b) {
 		out(want, to, X_JUMP, likely_ ? i : -1);
 	}
 	if (!ended) {
-		room(70); if (ins[nins].last == 4 && fall_pc != 1) { cycles_off(q.cycles); leave_code(fall_pc, X_INTERP, K_PLAIN); } else { cycles_off(q.cycles); leave_code(fall_pc, X_JUMP, K_PLAIN); }
+		room(70); if (ins[nins].last == 4 && fall_pc != 1 && ins[nins].op == 0x42000018) {
+			q.cycles += cpi; cycles_off(q.cycles); q.cycles = 0; flush(); save_low(); call_c(jit_eret); after_call(); MOV(0, 2); ctx_store(2, C_HOLD);
+			room(70); leave_code(0, X_REG, K_PLAIN); ctx_load(C_HOLD, 0); go_to(jit_jump);
+		} else if (ins[nins].last == 4 && fall_pc != 1) { cycles_off(q.cycles); leave_code(fall_pc, X_INTERP, K_PLAIN); } else { cycles_off(q.cycles); leave_code(fall_pc, X_JUMP, K_PLAIN); }
 	}
 	island();
 	/* which memory it comes from */

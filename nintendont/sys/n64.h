@@ -42,7 +42,7 @@ void cpu_interpret(int many);               /* runs instructions, at least until
 void cpu_events(void);                      /* time is up: does what is due and sets cpu.due */
 void cpu_check(void);                       /* takes an interrupt if one is wanted and allowed */
 void cpu_exception(int code, u32 pc, int delay, u32 vector);
-void cpu_soon(void);                        /* an event was added: look again at once */
+void cpu_soon(void); u32 cpu_eret(void);                        /* an event was added: look again at once */
 u32 cpu_mfc0(int r); void cpu_mtc0(int r, u32 v);
 void cpu_cache(int op, u32 at); void cpu_fpu(u32 op);
 extern void (*cpu_go)(void);                /* runs until cpu.left is used up: interpreter or recompiler */

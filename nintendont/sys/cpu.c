@@ -180,6 +180,19 @@ extern int fault_code; extern u32 fault_vector;
 /* a jump to itself with nothing to do: it waits for an interrupt */
 static int idle(u32 op, u32 pc) { return (s16)op == -1 && mem_fetch(pc + 4) == 0; }
 
+/* Back from an exception. The thread for idle times of many games gives way to itself, again and again: when the same
+ * place comes with the same registers after the same time, nothing happens until the next event */
+u32 cpu_eret(void) {
+	u32 *c = cpu.cop0, pc; if (c[C0_STATUS] & ST_ERL) { c[C0_STATUS] &= ~ST_ERL; pc = c[C0_ERROREPC]; } else { c[C0_STATUS] &= ~ST_EXL; pc = c[C0_EPC]; }
+	cpu.llbit = 0; if ((c[C0_STATUS] & 7) == 1 && c[C0_STATUS] & c[C0_CAUSE] & 0xFF00) { cpu_soon(); return pc; }
+	static u32 last_pc, last_sum, gap; static u64 last; static int same; u64 t = now(); u32 g = (u32)(t - last), sum = c[C0_STATUS]; last = t;
+	if (pc == last_pc && g == gap && g < 2000) {
+		const u32 *r = cpu.lo; for (int i = 0; i < 32; i += 4) sum = (sum << 5 | sum >> 27) + (r[i] ^ r[i + 1] << 3 ^ r[i + 2] << 7 ^ r[i + 3] << 11);
+		if (sum == last_sum) { if (++same > 6 && cpu.left > 0) { cpu.left = 0; last = now(); } } else same = 0;
+		last_sum = sum;
+	} else same = 0;
+	last_pc = pc; gap = g; return pc;
+}
 void cpu_interpret(int many) {
 	while ((many-- > 0 && cpu.left > 0) || cpu.npc != cpu.pc + 4) {     /* never stops before a delay slot */
 		u32 pc = cpu.pc; int delay = cpu.npc != pc + 4; u32 op = mem_fetch(pc);
@@ -282,9 +295,7 @@ void cpu_interpret(int many) {
 			if (op & 1 << 25) switch (op & 63) {
 				case 1: tlb_read(); break; case 2: tlb_write(cpu.cop0[C0_INDEX] & 31); break; case 6: tlb_write(cpu_mfc0(C0_RANDOM)); break; case 8: tlb_probe(); break;
 				case 24:
-					if (cpu.cop0[C0_STATUS] & ST_ERL) { cpu.cop0[C0_STATUS] &= ~ST_ERL; cpu.pc = cpu.cop0[C0_ERROREPC]; }
-					else { cpu.cop0[C0_STATUS] &= ~ST_EXL; cpu.pc = cpu.cop0[C0_EPC]; }
-					cpu.npc = cpu.pc + 4; cpu.llbit = 0; cpu_soon(); break;
+					cpu.pc = cpu_eret(); cpu.npc = cpu.pc + 4; break;
 			} else switch (rs) { case 0: w32(rt, cpu_mfc0(rd)); break; case 1: w64(rt, (s64)(s32)cpu_mfc0(rd)); break; case 4: case 5: cpu_mtc0(rd, LO(rt)); break; }
 			break;
 		case 17:

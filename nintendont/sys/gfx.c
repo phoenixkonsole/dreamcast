@@ -15,7 +15,7 @@ typedef struct { Point p; float x, y, z, w; u32 rgba; u8 out; } Vert;        /* 
 enum { OUT_L = 1, OUT_R = 2, OUT_T = 4, OUT_B = 8, OUT_NEAR = 16, OUT_FAR = 32, OUT_WIDE = 64 };
 typedef float Mat[4][4] __attribute__((aligned(32)));
 static struct {
-	u32 seg[16]; int kind, no_near;
+	u32 seg[16]; int kind, no_near, first;    /* first: the oldest version */
 	Mat model[32], proj, both; int depth, fresh, flat;       /* fresh: both is right; flat: w is always the same */
 	float sx, sy, sz, tx, ty, tz;                   /* viewport, in points; depth 0..1 */
 	u32 mode; int tex_on, tex_tile; float ts, tt;
@@ -182,7 +182,8 @@ static void modify(int n, int where, u32 v) {
 	case 0x1C: p->p.z = (v >> 16) / 1024.f; break;
 	}
 }
-static int culled(int from, int to) { u8 o = 63; if (from < 0 || to >= 80 || rdp_late()) return 0; for (; from <= to; from++) o &= g.v[from].out; return o != 0; }
+/* in a picture that is left out nothing is to be seen, and the corners are not known */
+static int culled(int from, int to) { u8 o = 63; if (from < 0 || to >= 80) return 0; if (rdp_late()) return 1; for (; from <= to; from++) o &= g.v[from].out; return o != 0; }
 static void texture(u32 a, u32 b, int on) { g.tex_on = on; g.tex_tile = a >> 8 & 7; g.ts = (b >> 16) * (1 / 65536.f / 32.f); g.tt = (b & 0xFFFF) * (1 / 65536.f / 32.f); }
 static u32 old_mode(u32 v) { return (v & 0xF0005) | (v & 0x200 ? G_SMOOTH : 0) | (v & 0x1000 ? G_FRONT : 0) | (v & 0x2000 ? G_BACK : 0); }
 static void other(int high, int shift, int len, u32 v) { u32 m = (len > 31 ? ~0u : (1u << len) - 1) << shift, *w = high ? &rdp.hi : &rdp.lo, n = (*w & ~m) | (v & m); if (high) n &= 0xFFFFFF; if (*w != n) { *w = n; rdp.dirty |= 1; } }
@@ -196,7 +197,7 @@ static void sprite(u32 at, int whole, float x, float y) {
 }
 
 int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
-	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = 0;
+	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = 0;
 	for (u32 i = 0; i < 2048 && data + i + 80 < rdram_size; i++) if (RAM8(data + i) == 'R' && RAM8(data + i + 1) == 'S' && RAM8(data + i + 2) == 'P') {
 		int n = 0; for (; n < 79; n++) { char c = RAM8(data + i + n); if (c < 32) break; s[n] = c; } s[n] = 0;
 		if (!strncmp(s, "RSP SW Version", 14)) k = K_F3D;
@@ -204,6 +205,8 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 		if (strstr(s, ".NoN")) g.no_near = 1;
 		return k;
 	}
+	/* early ones do not say their name, but the constants at the beginning are the same */
+	if (data + 56 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (!d[0] && (d[1] >> 24) == 0x0F && d[10] == 0x0FFAF006 && d[11] == 0x7FFF0000 && d[12] == 1 && d[13] == 0x0002FFFF) { g.first = d[1] == 0x0F5F1080; return K_F3D; } }
 	return k;
 }
 void gfx_task(u32 list, u32 ucode, int kind) {
@@ -280,7 +283,7 @@ void gfx_task(u32 list, u32 ucode, int kind) {
 		case 0xB9: case 0xBA: other(op == 0xBA, a >> 8 & 255, a & 255, b); break;
 		case 0xBB: texture(a, b, (a & 255) != 0); break;
 		case 0xBC: {
-			int i = a & 255; u32 off = a >> 8 & 0xFFFF;
+			int i = a & 255; u32 off = a >> 8 & 0xFFFF; if (g.first) { i = (off & 255) + 2; off = a & 255; }
 			if (i == 12) modify(off / 40, off % 40, b); else moveword(i, off, b);
 			break;
 		}

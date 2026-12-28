@@ -2,7 +2,7 @@
 # The same with the recompiler, under qemu-sh4:     make -C nintendont/tests sh4
 O := ../../build/nintendont
 CORE := cpu mem rsp rdp hle gfx alist
-F := -std=gnu11 -O2 -g -Wall -Wno-misleading-indentation -Wno-unused-variable -MMD -MP
+F := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -MMD -MP
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))
 	$(CC) -o $@ $^ -lm
@@ -12,8 +12,10 @@ $(O)/pc/%.o: ../sys/%.c Makefile
 $(O)/pc/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(F) -DPLAIN -c $< -o $@
-SH := $(addprefix $(O)/sh4$(X)/,$(addsuffix .o,$(CORE) jit jit_asm host))
-sh4: $(O)/host-sh4$(X) $(O)/jit-sh4$(X)
+SH := $(addprefix $(O)/sh4$(X)/,$(addsuffix .o,$(CORE) alist_asm jit jit_asm host))
+sh4: $(O)/host-sh4$(X) $(O)/jit-sh4$(X) $(O)/sound-sh4$(X)
+$(O)/sound-sh4$(X): $(addprefix $(O)/sh4$(X)/,soundtest.o alist.o alist_asm.o)
+	sh4-linux-gnu-gcc -static -o $@ $^
 $(O)/jit-sh4$(X): $(filter-out %/host.o %/jit.o,$(SH)) $(O)/sh4$(X)/jit.o $(O)/sh4$(X)/jittest.o
 	sh4-linux-gnu-gcc -static -o $@ $^ -lm
 $(O)/sh4$(X)/jittest.o: jit.c host.c Makefile

@@ -253,6 +253,6 @@ int rsp_go(int many);
 void rsp_run(void) {
 	if (!rsp.going) { rsp.pc = sp.pc; rsp.npc = (sp.pc + 4) & 0xFFC; }
 	rsp.polls = 0; rsp.going = 1;
-	int more = rsp_go(4000000);
-	if (sp.status & SPS_HALT) rsp.going = 0; else { rsp.going = more ? 1 : 2; ev_in(EV_SP, more ? 100 : 100000); }     /* 2: it waits for the processor, which wakes it when it writes to the registers */
+	int more = rsp_go(250000);                      /* longer ones go on later, the processor gets time in between */
+	if (sp.status & SPS_HALT) rsp.going = 0; else { rsp.going = more ? 1 : 2; ev_in(EV_SP, more ? 200000 : 100000); }     /* 2: it waits for the processor, which wakes it when it writes to the registers */
 }

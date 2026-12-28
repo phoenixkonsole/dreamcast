@@ -185,6 +185,10 @@ static void keep_frame(void) {
 /* ---- controllers. N64: A 8000 B 4000 Z 2000 Start 1000, cross 800 400 200 100, L 20 R 10, C 8 4 2 1 (up, down, left, right) */
 static cont_state_t *state_of(int port) { maple_device_t *d = maple_enum_dev(port, 0); if (d && !(d->info.functions & MAPLE_FUNC_CONTROLLER)) d = NULL; return d ? maple_dev_status(d) : NULL; }
 static u32 held(int port) {
+#ifdef MENU                                         /* for tests: one key every half second, "d" down, "a" A, "b" B, "m" the menu, "." nothing */
+	static u64 begin; if (!begin) begin = timer_ms_gettime64(); u32 t = timer_ms_gettime64() - begin;
+	if (!port && t / 500 < sizeof MENU - 1 && t % 500 < 150) switch (MENU[t / 500]) { case 'd': return CONT_DPAD_DOWN; case 'a': return CONT_A; case 'b': return CONT_B; case 'm': return CONT_START | 3 << 16; }
+#endif
 	cont_state_t *c = state_of(port); if (!c) return 0; u32 b = c->buttons; if (c->ltrig > 90) b |= 1 << 16; if (c->rtrig > 90) b |= 1 << 17;
 	if (c->joyx < -64) b |= CONT_DPAD_LEFT; if (c->joyx > 64) b |= CONT_DPAD_RIGHT; if (c->joyy < -64) b |= CONT_DPAD_UP; if (c->joyy > 64) b |= CONT_DPAD_DOWN; return b;
 }
@@ -244,8 +248,8 @@ static void menu(void) {
 			case LAYOUT: n = T("Buttons", "Tasten"); v = what[set.layout][german]; break;
 			case CROSS: n = T("Cross", "Steuerkreuz"); v = set.cross ? T("C buttons", "C-Tasten") : T("Cross", "Steuerkreuz"); break;
 			case LOOK: n = T("Textures", "Texturen"); v = set.smooth ? T("As on the N64", "Wie am N64") : T("Sharp dots", "Scharfe Punkte"); break;
-			case PAK: n = T("In the controller", "Im Controller"); v = pak_kind[0] == PAK_MEMORY ? T("Memory pak", "Speicher-Pak") : T("Nothing", "Nichts"); break;
-			case BACK: n = T("Another game", "Anderes Spiel"); break;
+			case PAK: n = T("Controller pak", "Controller-Pak"); v = pak_kind[0] == PAK_MEMORY ? T("Memory", "Speicher") : T("Nothing", "Nichts"); break;
+			case BACK: n = games > 1 ? T("Another game", "Anderes Spiel") : T("Start again", "Neu starten"); break;
 			}
 			if (i == at) video_box(48, y - 4, 544, 32, 0xFF304878); video_text(60, y, i == at ? WHITE : GREY, n); video_text(250, y, i == at ? GOLD : GREY, v);
 		}
@@ -259,11 +263,7 @@ static void menu(void) {
 	}
 	if (change) set_save(); video_smooth = set.smooth; wait_release(); sound_pause(0);
 }
-void again(void) {                                  /* the program starts anew from the disc: nothing of the old game is left */
-	file_t f = fs_open("/cd/1ST_READ.BIN", O_RDONLY); int n = f >= 0 ? fs_total(f) : 0; free(rom_mem); void *p = n > 0 ? memalign(32, (n + 31) & ~31) : NULL;
-	if (!p || fs_read(f, p, n) != n) arch_menu();
-	mmu_shutdown_basic(); arch_exec(p, n);
-}
+void again(void) { mmu_shutdown_basic(); arch_reboot(); }    /* the console starts anew from the disc: nothing of the old game is left */
 
 #ifdef PROFILE
 #ifndef PROFILE_N
@@ -291,7 +291,7 @@ static void watch(irq_t c, irq_context_t *x, void *a) {      /* where it is when
 void viewer_text(const char *s, int n) { printf("%.*s", n, s); }
 
 int main(void) {
-	dbgio_dev_select("scif");
+	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);     /* a full texture memory is nothing to talk about, and talking takes time */
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
 	vid_set_mode(DM_640x480, PM_RGB565); make_icon();
 	rdram = memalign(1 << 20, rdram_size);          /* first of all, as it must begin at a whole megabyte */

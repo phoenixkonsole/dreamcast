@@ -129,9 +129,9 @@ int rom_open(const u8 h[4096]) {
 	rom.pal = strchr("DFIPSUXYH", h[0x3E]) != NULL && h[0x3E]; rom.save = SAVE_NONE;
 	if (h[0x3C] == 'E' && h[0x3D] == 'D') { static const u8 kind[16] = { SAVE_NONE, SAVE_EEP4, SAVE_EEP16, SAVE_SRAM, SAVE_SRAM, SAVE_FLASH, SAVE_SRAM }; rom.save = kind[h[0x3F] >> 4]; }
 	for (unsigned i = 0; i < sizeof known / sizeof *known; i++) if (!memcmp(known[i].id, h + 0x3B, 3)) rom.save = known[i].save;
-	u32 sum = 0; for (int i = 0x40; i < 0x1000; i += 4) sum += h[i] << 24 | h[i + 1] << 16 | h[i + 2] << 8 | h[i + 3];
-	rom.cic = sum == 0xC7738ECB || sum == 0xE36C7D5A ? 6103 : sum == 0x4F8CF0C4 ? 6105 : 6102;
-	(void)sum;
+	/* which chip belongs to the starter: known by its CRC-32 */
+	u32 crc = ~0u; for (int i = 0x40; i < 0x1000; i++) { crc ^= h[i]; for (int k = 0; k < 8; k++) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0); }
+	crc = ~crc; rom.cic = crc == 0x0B050EE0 ? 6103 : crc == 0x98BC2C86 ? 6105 : crc == 0xACC8580A ? 6106 : 6102;
 	return 0;
 }
 int save_size(void) { return rom.save == SAVE_EEP4 ? 512 : rom.save == SAVE_EEP16 ? 2048 : rom.save == SAVE_SRAM ? 32768 : rom.save == SAVE_FLASH ? 131072 : 0; }
@@ -477,7 +477,7 @@ void n64_boot(void) {
 	for (int i = 16; i < 1024; i++) spmem[i] = rom_word(i * 4);
 	static const struct { int r; u32 v; } start[] = { { 20, 1 }, { 11, 0xA4000040 }, { 29, 0xA4001FF0 }, { 31, 0xA4001550 } };
 	for (int i = 0; i < 4; i++) { cpu.lo[start[i].r] = start[i].v; cpu.hi[start[i].r] = (s32)start[i].v >> 31; }
-	cpu.lo[20] = rom.pal ? 0 : 1; cpu.lo[22] = rom.cic == 6103 ? 0x78 : rom.cic == 6105 ? 0x91 : 0x3F;
+	cpu.lo[20] = rom.pal ? 0 : 1; cpu.lo[22] = rom.cic == 6103 ? 0x78 : rom.cic == 6105 ? 0x91 : rom.cic == 6106 ? 0x85 : 0x3F;
 	pif_ram[0x26] = cpu.lo[22]; pif_ram[0x27] = 0x3F;
 	/* what the PIF left in the IMEM; the starter of 6105 looks at it */
 	static const u32 imem[] = { 0x3C0DBFC0, 0x8DA807FC, 0x25AD07C0, 0x31080080, 0x5500FFFC, 0x3C0DBFC0, 0x8DA80024, 0x3C0BB000 };
