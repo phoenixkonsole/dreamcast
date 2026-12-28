@@ -283,7 +283,7 @@ typedef struct {
 	Square *sq;
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
-	u32 reads[4], dots[4]; int turns;         /* a bit for each 4 KB of the memory they are made from; of the dots alone */
+	u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
@@ -457,6 +457,16 @@ static u16 newest_of(const u16 *stamps, int p, u32 used) {
 	for (int b = p >> 4; used; used >>= 1, b += 2) if (used & 1) { u16 x = stamps[b & 127], y = stamps[(b + 1) & 127]; if (x > n) n = x; if (y > n) n = y; }
 	return n;
 }
+/* the dots a screen is made from: a bit for each 32 bytes. Pages hold other things too, and those change all the time */
+static inline void need_dots(u32 *bits, u32 at, int bytes) { at = (at & 0x7FFFF) >> 5; bits[at >> 5] |= ((1u << (bytes >> 5)) - 1) << (at & 31); if ((at & 31) + (bytes >> 5) > 32) bits[((at >> 5) + 1) & 511] |= 0xFF; }
+static int dots_changed(const u32 *bits, int since) {
+	if (vdp2_last < since) return 0;
+	for (int k = 0; k < 128; k++) if (vdp2_page[k] >= since) for (int w = k * 4; w < k * 4 + 4; w++) {
+		u32 b = bits[w]; const u16 *t = vdp2_time + w * 32;
+		for (; b; b >>= 1, t++) if (b & 1 && *t >= since) return 1;
+	}
+	return 0;
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
@@ -478,11 +488,11 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	/* Of what was right at that time only those names have to be read again whose place in the map was written since. When
 	 * neither dots nor colours changed that is all there is to do, eight of them at a time. */
 	const int since = i->isbitmap ? 0 : g->time; int quiet = since && newest_color < since;
-	for (int k = 0; k < 128 && quiet; k++) quiet = !(g->dots[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= since);
+	if (quiet) quiet = !dots_changed(g->dots, since);
 	if (!since || !(++g->turns & 31)) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); quiet = 0; }
 	u32 made = 0; int kind = 0;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
-#define DOTS(a) do { READS(a); g->dots[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31); } while (0)
+
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
 		const int known = since && y >= g->y0 && y <= g->y1;
@@ -511,7 +521,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
 					stale = q->key != key;
 				}
-				DOTS(at); DOTS(at + bytes - 1);
+				READS(at); READS(at + bytes - 1); need_dots(g->dots, at, bytes);
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
 			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
@@ -727,7 +737,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 /* ---- the screen that turns */
 /* A big map in a quarter of its size, for the lines that lie far away: they see more of it than the big texture holds.
  * It holds 256 squares each way around the middle of what is seen, and is filled and renewed a part at a time. */
-static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[4], used[64]; int next, full; } far;
+static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[512], used[64]; int next, full; } far;
 static struct Small { u32 key; u16 time, c[4]; } *small;     /* squares in small: what the same name looks like */
 #define SMALL 4096
 static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
@@ -746,24 +756,30 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 		int hit = i->colornumber > 1 && newest_color >= far.checked;
 		if (i->colornumber < 2 && newest_color >= far.checked) for (int k = 0; k < 128 && !hit; k++) if (colors_time[l->colors][k] >= far.checked)
 			for (int c = k * 16; c < k * 16 + 16; c++) hit |= far.used[c >> 5] >> (c & 31) & 1 && color_time[l->colors][c] >= far.checked;
-		for (int k = 0; k < 128 && !hit; k++) hit = far.reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= far.checked;
+		if (!hit) hit = dots_changed(far.reads, far.checked);
 		if (hit) far.changed = now;
 	}
 	far.checked = now + 1;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, per = whole_w >> 6, all = per * whole_h;
+	const u32 names = i->patterndatasize * 2 * (i->patternwh == 2 ? 32 : 64);
 	int work = far.full ? 500 : 4000;
 	for (int n = 0; n < all && work > 0; n++) {
 		const int s = far.next; far.next = s + 1 == all ? 0 : s + 1;
 		const int tx = (s % per) << 6, ty = s / per, x0 = (from_x + ((tx - from_x) & (whole_w - 1))) & l->mapx, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy, tag = x0 >> 8 << 4 | y >> 8;
 		if (far.tag[s] != tag) { far.tag[s] = tag; far.row[s] = 0; }
-		if (far.row[s] > far.changed && vdp2_page[name_of(l, x0, y).from >> 12 & 127] < far.row[s]) continue;
+		if (far.row[s] > far.changed) {            /* its 64 names lie in a row */
+			const u32 a = name_at(l, x0, y) & 0x7FFFF; int same = 1;
+			if (vdp2_page[a >> 12] >= far.row[s] || vdp2_page[(a + names - 1) >> 12 & 127] >= far.row[s])
+				for (u32 u = a >> 5; u <= (a + names - 1) >> 5 && same; u++) same = vdp2_time[u & 16383] < far.row[s];
+			if (same) continue;
+		}
 		far.row[s] = now + 1; work -= 2;
 		for (int x = x0; x < x0 + 64; x++) {
 			Name m = name_of(l, x, y);
 			struct Small *q = small + (m.key * 2654435761u >> 20);
 			if (q->key != m.key || q->time <= far.changed) {
 				if (q->time < far.changed || q->key != m.key || q->time != now + 1) {
-					far.reads[(m.at & 0x7FFFF) >> 17] |= 1u << (m.at >> 12 & 31);
+					need_dots(far.reads, m.at, bytes);
 					const int p = (m.pal + i->coloroffset) & 0x7FF;
 					int kind = make_square(l, m.at, bytes >> 3, m.flip, colors[l->colors] + p, 0, NULL); work--;
 					if (i->colornumber == 0) far.used[p >> 5] |= 0xFFFFu << (p & 16);
