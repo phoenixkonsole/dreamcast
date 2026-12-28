@@ -52,7 +52,7 @@ static void textures_end(void) { sq_wait(); sq_unlock(); }
 
 /* ---- colours: the colour RAM as texture dots, without and with the two colour offsets */
 static u16 colors[3][2048] __attribute__((aligned(32)));
-static u16 colors_time[3][128], big_time[3][8], color_time[3][2048];      /* when 16, 256 and one of them changed */
+static u16 colors_time[3][128], big_time[3][8], color_time[3][2048], offset_time[3];      /* when 16, 256 and one of them changed */
 static u8 color_msb[2048];
 static int offset_now[3][3], color_mode = -1;
 static u16 cram_done;
@@ -96,6 +96,7 @@ static void make_colors(const Vdp2 *r) {
 		if (v && !(r->CLOFEN & 0x7F)) { if (again) offset_now[v][0] = 9999; continue; }
 		if (v && !(o[v][0] | o[v][1] | o[v][2])) { colors_time[v][0] = 0; continue; }
 		if (v && !again && colors_time[v][0] == 0) again = 1;
+		if (again) offset_time[v] = video_now;
 		if (!again && cram_last < cram_done) continue;
 		for (int b = 0; b < 128; b++) {
 			int src = color_mode == 2 ? (b * 2) & 127 : color_mode ? b : b & 63, t = cram_time[src];
@@ -891,7 +892,7 @@ static void back_screen(const Vdp2 *r, int y0, int y1) {
 typedef struct {
 	u32 key[3]; u32 mem, size; u16 time, used; u16 next; u8 lw, lh, kind, prio, cc, shadow, msb, live;
 } Tex;                                        /* kind: like squares; prio, cc: numbers of the registers */
-#define TEXS 1024
+#define TEXS 2048
 static Tex tex[TEXS]; static u16 tex_hash[512], tex_first, tex_count, tex_free[TEXS], tex_frees;
 static struct { u16 t; } fifo[TEXS]; static u32 ring_at;
 
@@ -905,28 +906,21 @@ static void tex_clear(void) {
 	for (int i = 0; i < TEXS; i++) tex_free[i] = i;
 	tex_frees = TEXS; tex_first = tex_count = 0; ring_at = 0;
 }
-/* the oldest make room; what is in use is stepped over */
+/* The queue is sorted by place, from ring_at on and around. The oldest make room; what this or the last picture shows is stepped over */
+static void tex_pass(void) { fifo[(tex_first + tex_count) % TEXS] = fifo[tex_first]; tex_first = (tex_first + 1) % TEXS; }
 static u32 tex_room(u32 size) {
-	for (int tries = 0; tries < TEXS * 2; tries++) {
+	for (int rounds = 0; ; ) {
 		if (ring_at + size > ring_size) {
-			ring_at = 0;                           /* what lies behind goes with the next round */
+			if (++rounds > 1) return ~0u;
+			for (int n = tex_count; n-- && tex[fifo[tex_first].t].mem >= ring_at; ) tex_pass();
+			ring_at = 0;
 		}
 		if (!tex_count) return ring_at;
 		int t = fifo[tex_first].t; Tex *x = tex + t;
-		/* the first in the queue is the next in memory */
-		if (x->mem >= ring_at + size || x->mem + x->size <= ring_at) {
-			int hit = 0;
-			for (int i = 0; i < tex_count && !hit; i++) { Tex *y = tex + fifo[(tex_first + i) % TEXS].t; if (y->mem < ring_at + size && y->mem + y->size > ring_at) hit = i + 1; }
-			if (!hit) return ring_at;
-			tex_first = (tex_first + hit - 1) % TEXS;     /* entries passed over are forgotten */
-			for (int i = 0; i < hit - 1; i++) { int u = fifo[(tex_first + TEXS - 1 - i) % TEXS].t; tex_drop(u); }
-			tex_count -= hit - 1;
-			continue;
-		}
-		if ((u16)(frame_no - x->used) < 2) return ~0u;
+		if (x->mem >= ring_at + size || x->mem + x->size <= ring_at) return ring_at;
+		if ((u16)(frame_no - x->used) < 2) { ring_at = x->mem + x->size; tex_pass(); continue; }
 		tex_drop(t); tex_first = (tex_first + 1) % TEXS; tex_count--;
 	}
-	return ~0u;
 }
 
 static int sprite_offset, sprite_colors, sprite_type, sprite_rgb;     /* of the picture that is made */
@@ -948,6 +942,7 @@ static inline u32 v1(u32 a) { return __builtin_bswap16(*(u16 *)(Vdp1Ram + (a & 0
 int video_again_vram, video_again_color, video_new;
 #endif
 static u16 rows[8][520] __attribute__((aligned(32)));
+int video_lost;
 static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	int mode = c->CMDPMOD >> 3 & 7, narrow = Vdp1Regs->TVMR & 1;
 	u32 bytes = mode < 2 ? w >> 1 : mode < 5 ? w : w * 2, src = c->CMDSRCA << 3;
@@ -966,7 +961,14 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		}
 		if (!stale && mode < 5) {
 			if (mode == 0) stale = colors_time[sprite_colors][decode(c->CMDCOLR | 1).index >> 4] >= t->time;
-			else if (mode == 1) for (int b = 0; b < 8 && !stale; b++) stale = big_time[sprite_colors][b] >= t->time;
+			else if (mode == 1) {                  /* a table of 16 values, those from the colour RAM count */
+				int any = 0; for (int b = 0; b < 8; b++) any |= big_time[sprite_colors][b] >= t->time;
+				for (int b = 0; b < 16 && any && !stale; b++) {
+					u32 v = v1((c->CMDCOLR << 3) + b * 2); if (narrow) v &= 0xFF;
+					Pixel d = decode(v);
+					stale = v && (d.rgb ? offset_time[sprite_colors] : color_time[sprite_colors][d.index & 2047]) >= t->time;
+				}
+			}
 			else {                                 /* the 4, 8 or 16 lines of colours it uses */
 				static const u16 mask[5] = { 0, 0, 0xFFC0, 0xFF80, 0xFF00 }, lines[5] = { 0, 0, 4, 8, 16 };
 				for (int b = 0; b < lines[mode] && !stale; b++) stale = colors_time[sprite_colors][decode((c->CMDCOLR & mask[mode]) | b << 4 | 1).index >> 4] >= t->time;
@@ -978,13 +980,16 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 #endif
 		if (!stale) return t;
 	} else {
-		if (!tex_frees) return NULL;
+		if (!tex_frees) {
+			int o = fifo[tex_first].t; if ((u16)(frame_no - tex[o].used) < 2) return NULL;
+			tex_drop(o); tex_first = (tex_first + 1) % TEXS; tex_count--;
+		}
 #ifdef STATS
 		video_new++;
 #endif
 		int lw = 3, lh = 3; while ((1 << lw) < w) lw++; while ((1 << lh) < h) lh++;
 		u32 size = 2 << (lw + lh), at = tex_room(size);
-		if (at == ~0u || !tex_frees) return NULL;
+		if (at == ~0u) { video_lost++; return NULL; }
 		int i = tex_free[--tex_frees]; t = tex + i;
 		p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 		*t = (Tex){ { k0, k1, k2 }, at, size, 0, frame_no, *p, lw, lh, 0, 0, 0, 0, 0, 1 };
@@ -1425,7 +1430,7 @@ void video_again(void) { draw(); }
 void video_flush(void) {
 	video_now = 2; vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
-	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time);
+	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
 	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) memset(ring[i].sq, 0, sizeof(Square) << (ring[i].lw + ring[i].lh)); }
 	tex_clear();
 	vdp2_touched = 1;
