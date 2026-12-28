@@ -3575,7 +3575,7 @@ int Cs2CopyDirRecord(u8 * buffer, dirrec_struct * dirrec)
   buffer += sizeof(dirrec->namelength);
 
   memset(dirrec->name, 0, sizeof(dirrec->name));
-  memcpy(dirrec->name, buffer, dirrec->namelength);
+  memcpy(dirrec->name, buffer, dirrec->namelength < sizeof(dirrec->name) ? dirrec->namelength : sizeof(dirrec->name) - 1);
   buffer += dirrec->namelength;
 
   // handle padding
@@ -3644,7 +3644,7 @@ int Cs2ReadFileSystem(filter_struct * curfilter, u32 fid, int isoffset)
       if (Cs2Area->curdirsect == 0)
          return -1;
 
-      Cs2Area->curdirfidoffset = fid - 2;
+      Cs2Area->curdirfidoffset = fid > 2 ? fid - 2 : 0;
       curdirlba = Cs2Area->curdirsect;
       numsectorsleft = (u8)Cs2Area->curdirsize;
    }
@@ -3685,6 +3685,10 @@ int Cs2ReadFileSystem(filter_struct * curfilter, u32 fid, int isoffset)
 
          // make sure we have a valid current directory
          if (Cs2Area->curdirsect == 0)
+            return -1;
+
+         /* only a directory can be one */
+         if (fid - Cs2Area->curdirfidoffset >= MAX_FILES || !(Cs2Area->fileinfo[fid - Cs2Area->curdirfidoffset].flags & 2))
             return -1;
 
          curdirlba = Cs2Area->curdirsect = Cs2Area->fileinfo[fid - Cs2Area->curdirfidoffset].lba - 150;

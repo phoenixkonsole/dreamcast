@@ -62,6 +62,15 @@ void BiosInit(void)
    MappedMemoryWriteLongNocache(MSH2, 0x06000608, 0x400E8BFE); // ldc r0, sr; bf
    MappedMemoryWriteLongNocache(MSH2, 0x0600060C, 0x00090009); // nop
    MappedMemoryWriteLongNocache(MSH2, 0x06000610, 0x000B0009); // rts, nop
+   /* The last thing a start area calls before the program: the stack the disc's header asks for (copied to
+      0x060002A8), else 0x06002000. A demo started from a menu writes over the menu's stack otherwise. */
+   MappedMemoryWriteLongNocache(MSH2, 0x06000620, 0xD0046102); // mov.l =0x060002A8, r0; mov.l @r0, r1
+   MappedMemoryWriteLongNocache(MSH2, 0x06000624, 0x21188B00); // tst r1, r1; bf .+4
+   MappedMemoryWriteLongNocache(MSH2, 0x06000628, 0xD103000B); // mov.l =0x06002000, r1; rts
+   MappedMemoryWriteLongNocache(MSH2, 0x0600062C, 0x6F130009); // mov r1, r15
+   MappedMemoryWriteLongNocache(MSH2, 0x06000630, 0x00090009);
+   MappedMemoryWriteLongNocache(MSH2, 0x06000634, 0x060002A8);
+   MappedMemoryWriteLongNocache(MSH2, 0x06000638, 0x06002000);
    // Three routines in the ROM that programs find through its table: the start area of a disc (which demo discs
    // run again for each demo) has them draw the licence message. There is no ROM, so they do nothing.
    /* The reset vectors of a Saturn. A program that follows a pointer not set yet reads them as its data:
@@ -72,7 +81,7 @@ void BiosInit(void)
    T2WriteLong(BiosRom, 0x0C, 0x06002000);
    T2WriteLong(BiosRom, 0x5E4, 0x06000610);
    T2WriteLong(BiosRom, 0x5E8, 0x06000610);
-   T2WriteLong(BiosRom, 0x5EC, 0x06000610);
+   T2WriteLong(BiosRom, 0x5EC, 0x06000620);
    // A work area the start area may use: 288 bytes of video registers, later its own
    // routine for 0x060002DC (demo discs keep the number of the demo's folder at 0x06000CCE, so not there)
    MappedMemoryWriteLongNocache(MSH2, 0x06000260, 0x06000D00);

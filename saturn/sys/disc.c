@@ -48,6 +48,12 @@ static int read_sector(u32 fad, void *to) {
 		return 1;
 	}
 	if (music) { disc_music_stop(); music = 0; }
+	if (!t)                                     /* the gap before a track of music is silence, not data */
+		for (int i = 0; i < disc.tracks; i++) if (disc.track[i].fad > fad) {
+			if (disc.track[i].control & 0x40) break;
+			memset(p, 0, 2352);
+			return 1;
+		}
 	int mode = t ? t->mode : 1;
 	if (t && disc.size == 2352) return disc_data(t->first + fad - t->fad, p);     /* a real CD */
 	u8 *data = p + (disc.size == 2048 && mode == 2 ? 24 : 16);

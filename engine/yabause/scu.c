@@ -192,6 +192,13 @@ static INLINE void *DMAMemoryPointer(u32 address) {
 
 #endif  // OPTIMIZED_DMA
 
+// the last one to three bytes of a transfer: only they are written, what is behind them stays
+static void DMATail(u32 WriteAddress, u32 value, u32 bytes)
+{
+   for (; bytes; bytes--, WriteAddress++, value <<= 8)
+      MappedMemoryWriteByteNocache(MSH2, WriteAddress, (u8)(value >> 24));
+}
+
 static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
                   u32 WriteAddress, unsigned int WriteAdd,
                   u32 TransferSize)
@@ -205,11 +212,15 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
          // Reading from the CD buffer, so optimize if possible.
          if ((WriteAddress & 0x1E000000) == 0x06000000) {
             Cs2RapidCopyT2(&HighWram[WriteAddress & 0xFFFFF], TransferSize/4);
+            if (TransferSize & 3)
+               DMATail(WriteAddress + (TransferSize & ~3), MappedMemoryReadLongNocache(MSH2, ReadAddress), TransferSize & 3);
             SH2WriteNotify(WriteAddress, TransferSize);
             return;
          }
          else if ((WriteAddress & 0x1FF00000) == 0x00200000) {
             Cs2RapidCopyT2(&LowWram[WriteAddress & 0xFFFFF], TransferSize/4);
+            if (TransferSize & 3)
+               DMATail(WriteAddress + (TransferSize & ~3), MappedMemoryReadLongNocache(MSH2, ReadAddress), TransferSize & 3);
             SH2WriteNotify(WriteAddress, TransferSize);
             return;
          }
@@ -409,11 +420,15 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
       else {
          u32 counter = 0;
          u32 start = WriteAddress;
-         while (counter < TransferSize) {
+         while (counter + 4 <= TransferSize) {
             MappedMemoryWriteLongNocache(MSH2, WriteAddress, MappedMemoryReadLongNocache(MSH2, ReadAddress));
             ReadAddress += 4;
             WriteAddress += WriteAdd;
             counter += 4;
+         }
+         if (counter < TransferSize) {
+            DMATail(WriteAddress, MappedMemoryReadLongNocache(MSH2, ReadAddress), TransferSize - counter);
+            WriteAddress += WriteAdd;
          }
          /* Inform the SH-2 core in case it was a write to main RAM */
          SH2WriteNotify(start, WriteAddress - start);
