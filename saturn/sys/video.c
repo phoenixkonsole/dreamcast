@@ -1092,6 +1092,24 @@ int video_again_vram, video_again_color, video_new;
 #endif
 static u16 rows[8][520] __attribute__((aligned(32)));
 int video_lost;
+/* when a colour of a sprite changed last; many sprites share a table, it is looked at once in a picture */
+static u32 newest_color_of(int mode, u32 colr, int narrow) {
+	static struct { u32 in; u16 colr; u8 mode; u16 time; } kept[128];
+	const int k = (colr ^ colr >> 7 ^ mode << 4) & 127;
+	if (kept[k].in == decoded_in && kept[k].colr == colr && kept[k].mode == mode) return kept[k].time;
+	u32 time = 0;
+#define LATER(t) do { u32 t_ = (t); if (t_ > time) time = t_; } while (0)
+	if (mode == 0) LATER(colors_time[sprite_colors][decode(colr | 1).index >> 4]);
+	else if (mode == 1) for (int b = 0; b < 16; b++) {     /* a table of 16 values, those from the colour RAM count */
+		u32 v = v1((colr << 3) + b * 2); if (narrow) v &= 0xFF;
+		if (v) { const Pixel *d = &decode(v); LATER(d->rgb ? offset_time[sprite_colors] : color_time[sprite_colors][d->index & 2047]); }
+	} else {                                       /* the 4, 8 or 16 lines of colours it uses */
+		static const u16 mask[5] = { 0, 0, 0xFFC0, 0xFF80, 0xFF00 }, lines[5] = { 0, 0, 4, 8, 16 };
+		for (int b = 0; b < lines[mode]; b++) LATER(colors_time[sprite_colors][decode((colr & mask[mode]) | b << 4 | 1).index >> 4]);
+	}
+	kept[k].in = decoded_in; kept[k].colr = colr; kept[k].mode = mode; kept[k].time = time;
+	return time;
+}
 static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	int mode = c->CMDPMOD >> 3 & 7, narrow = Vdp1Regs->TVMR & 1;
 	u32 bytes = mode < 2 ? w >> 1 : mode < 5 ? w : w * 2, src = c->CMDSRCA << 3;
@@ -1109,19 +1127,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 			if (mode == 1 && !stale) stale = vdp1_time[(c->CMDCOLR << 3 & 0x7FFFF) >> 7] >= t->time;
 		}
 		if (!stale && mode < 5) {
-			if (mode == 0) stale = colors_time[sprite_colors][decode(c->CMDCOLR | 1).index >> 4] >= t->time;
-			else if (mode == 1) {                  /* a table of 16 values, those from the colour RAM count */
-				int any = 0; for (int b = 0; b < 8; b++) any |= big_time[sprite_colors][b] >= t->time;
-				for (int b = 0; b < 16 && any && !stale; b++) {
-					u32 v = v1((c->CMDCOLR << 3) + b * 2); if (narrow) v &= 0xFF;
-					Pixel d = decode(v);
-					stale = v && (d.rgb ? offset_time[sprite_colors] : color_time[sprite_colors][d.index & 2047]) >= t->time;
-				}
-			}
-			else {                                 /* the 4, 8 or 16 lines of colours it uses */
-				static const u16 mask[5] = { 0, 0, 0xFFC0, 0xFF80, 0xFF00 }, lines[5] = { 0, 0, 4, 8, 16 };
-				for (int b = 0; b < lines[mode] && !stale; b++) stale = colors_time[sprite_colors][decode((c->CMDCOLR & mask[mode]) | b << 4 | 1).index >> 4] >= t->time;
-			}
+			stale = newest_color_of(mode, c->CMDCOLR, narrow) >= t->time;
 		}
 		t->used = frame_no;
 #ifdef STATS
