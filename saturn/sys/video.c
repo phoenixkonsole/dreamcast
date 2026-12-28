@@ -412,6 +412,23 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 		used_colors = groups;
 		return !(any & 0x8000) ? 0 : all ? 2 : 1;
 	}
+	if (l->i.colornumber == 3 && !red && !flip) {      /* films: two dots at once, two lines of four make eight words in the order of the texture */
+		u32 *q = (u32 *)dots; all = 0x80008000;
+		for (int y = 0; y < 8; y += 2, base += 2 * pitch) {
+			const u32 *a = (const u32 *)(v + (base & 0x7FFFC)), *b = (const u32 *)(v + ((base + pitch) & 0x7FFFC));
+			u32 *o = q + ((y & 2) | (y & 4) << 1);
+			for (int x = 0; x < 4; x++) {
+#define DOTS(to, from) u32 to = (from); to = (to >> 8 & 0xFF00FF) | (to & 0xFF00FF) << 8; \
+				if ((to & 0x80008000) != 0x80008000) { if (!clear) to |= 0x80008000; else to &= (to >> 15 & 0x00010001) * 0xFFFF; } \
+				to = (to & 0x83E083E0) | (to & 0x001F001F) << 10 | (to >> 10 & 0x001F001F); any |= to; all &= to;
+				DOTS(c, a[x]) DOTS(d, b[x])
+#undef DOTS
+				u32 *w = o + ((x & 1) << 2 | (x & 2) << 3); w[0] = (c & 0xFFFF) | d << 16; w[1] = c >> 16 | (d & 0xFFFF0000);
+			}
+		}
+		used_colors = groups;
+		return !(any & 0x80008000) ? 0 : all == 0x80008000 ? 2 : 1;
+	}
 	for (int y = 0; y < 8; y++, base += pitch) {
 		u16 *o = line + ((y ^ fy) << 3);
 		const u8 *s = v + (base & 0x7FFFF);
@@ -686,6 +703,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	int plain = incx == 1 && incy == 1 && !i->islinescroll && !i->isverticalscroll;
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
+	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
 	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	if (plain) {
 		if (!fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3)) return;
