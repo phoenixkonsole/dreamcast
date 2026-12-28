@@ -66,7 +66,7 @@ static int s_known, s_on;           /* the block has made sure that S is what it
 static int flush_wanted;
 
 #define WATCH 10                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
+typedef struct { u32 pc, sp, pr; int slept, counts, round, left; u8 reg[2]; s32 by[2]; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -915,7 +915,17 @@ static void kill_block(Block *k) {
 	k->in = NULL;
 	jit_stats.killed++;
 }
-static int hits(const Block *k, u32 a, u32 b) { for (int i = 0; i < 2 * k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1; return 0; }
+static int hits(const Block *k, u32 a, u32 b) {
+	for (int i = 0; i < k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1;
+	/* Between the constants of a piece can be variables, the Cinepak library counts in one. So which ones does it read? */
+	for (int i = 0; i < k->parts; i++) if (a < k->part[k->parts + i].hi && b > k->part[k->parts + i].lo)
+		for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
+			const u16 op = peek(p); u32 at;
+			if (op >> 12 == 9) { at = p + 4 + (op & 255) * 2; if (a < at + 2 && b > at) return 1; }
+			else if (op >> 12 == 13) { at = (p & ~3) + 4 + (op & 255) * 4; if (a < at + 4 && b > at) return 1; }
+		}
+	return 0;
+}
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
 	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? harm + (a >> 2 & 63) : NULL;
@@ -1323,9 +1333,11 @@ static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {     /* on the stack it 
 	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
 	pushed[pushes].at = a; pushed[pushes++].val = v;
 }
+#define AHEAD 20000
+/* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
+static u8 *failure(const SH2_struct *c, u32 pc) { static u8 failed[256]; return &failed[(pc >> 1 ^ pc >> 9 ^ (c == SSH2 ? 85 : 0)) & 255]; }
 static void consider(SH2_struct *c) {
-	static u8 failed[256]; static u32 turn;
-	u8 *f = &failed[(c->regs.PC >> 1 ^ c->regs.PC >> 9 ^ (c == SSH2 ? 85 : 0)) & 255];
+	static u32 turn; u8 *f = failure(c, c->regs.PC);
 	if (*f >= 3 && (++turn & 63)) return;
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
@@ -1333,32 +1345,51 @@ static void consider(SH2_struct *c) {
 		dream->MappedMemoryWriteByte = (void *)d_wb; dream->MappedMemoryWriteWord = (void *)d_ww; dream->MappedMemoryWriteLong = (void *)d_wl;
 	}
 	awake = c; dream->regs = c->regs; dream->isslave = c->isslave; dream->cycles = 0;
-	trial.n = pushes = spoiled = divides = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
+	trial.n = pushes = spoiled = divides = trial.counts = trial.slept = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
-	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0;
+	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
 	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32);
 	for (int n = 0; n < 140 && !spoiled; n++) {
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
 		if (op != 0x001B) {
+			if (trial.counts) {                /* only what tells more from less may look at the count: nothing that waits for one value */
+				static Info f; info(op, &f); u32 mine = 1u << trial.reg[0]; if (trial.counts > 1) mine |= 1u << trial.reg[1];
+				const int kind = op & 0xF00F, one = op & 0xF0FF;
+				if (f.rd & mine && op >> 12 != 7 && kind != 0x6003 && kind != 0x3002 && kind != 0x3003 && kind != 0x3006 && kind != 0x3007 && one != 0x4011 && one != 0x4015) { spoiled = 1; break; }
+			}
 			dream->instruction = op; opcodes[op](dream);
 			if (dream->regs.PC != trial.pc) continue;
 			if (spoiled) break;
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
 			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
-				if (rounds++) break;
-				was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); continue;
+				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = dream->cycles; continue; }
+				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
+				 * count far ahead has to end the same way: so do all between */
+				if (rounds > 2 || trial.counts || pushes || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
+				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
+					if (trial.counts == 2) { trial.counts = 3; break; }
+					trial.reg[trial.counts] = i; trial.by[trial.counts++] = dream->regs.R[i] - was.regs.R[i];
+				}
+				trial.round = dream->cycles - from;
+				if (trial.counts > 2 || trial.round < 1) break;
+				for (int i = 0; i < trial.counts; i++) { if (trial.by[i] > 4 || trial.by[i] < -4) spoiled = 1; dream->regs.R[trial.reg[i]] += trial.by[i] * AHEAD; }
+				was.regs = dream->regs;
+				for (int i = 0; i < trial.counts; i++) was.regs.R[trial.reg[i]] += trial.by[i];
+				trial.left = AHEAD; continue;
 			}
+			if (trial.counts && rounds != 2) break;
 		} else if (pc != trial.pc) break;
 		if (spoiled) break;
-		nap[c == SSH2] = trial; *f = 0; jit_stats.naps++;
+		nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
 	}
 	if (*f < 255) ++*f;
 }
-static int asleep(SH2_struct *c) {
+static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
 	if (!k->pc) return 0;
 	if (k->pc == c->regs.PC && k->sp == c->regs.R[15] && k->pr == c->regs.PR) {
@@ -1368,15 +1399,20 @@ static int asleep(SH2_struct *c) {
 			if (!p) awake = c;
 			if ((p ? size == 1 ? *(u8 *)p : size == 2 ? *(u16 *)p : T2ReadLong((u8 *)p, 0) : real(k->w[i].at, size)) != k->w[i].val) break;
 		}
-		if (i == k->n) return 1;
+		if (i == k->n && k->counts) {
+			const int rounds = (s32)(cycles - c->cycles) / k->round;
+			if (rounds > 0 && k->left > rounds) { k->left -= rounds; for (int r = 0; r < k->counts; r++) c->regs.R[k->reg[r]] += k->by[r] * rounds; k->slept++; return 1; }
+			if (rounds <= 0) return 1;
+		} else if (i == k->n) { k->slept++; return 1; }
 	}
+	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199) ++*f; }
 	k->pc = 0;
 	return 0;
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	Exit *link = NULL;
 	interrupts(c);
-	if (asleep(c)) { if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	if (asleep(c, cycles)) { if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
 	c->jit[0] = -1;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;

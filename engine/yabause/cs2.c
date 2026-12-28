@@ -4111,6 +4111,20 @@ u8 Cs2GetRegionID(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
+// What versions 1 and 2 left out: without it a film or a transfer stood still after loading
+static void Cs2StateRest(STATE * fp, int load) {
+   IOCheck_struct check = { 0, 0 };
+   struct { void *p; u32 n; } part[] = {
+      { &Cs2Area->playtype, 4 }, { &Cs2Area->maxrepeat, 4 }, { &Cs2Area->_command, 4 }, { &Cs2Area->_statuscycles, 4 },
+      { &Cs2Area->_statustiming, 4 }, { &Cs2Area->_periodiccycles, 4 }, { &Cs2Area->_periodictiming, 4 }, { &Cs2Area->_commandtiming, 4 },
+      { &Cs2Area->isonesectorstored, 4 }, { &Cs2Area->isdiskchanged, 4 }, { &Cs2Area->isbufferfull, 4 }, { &Cs2Area->speed1x, 4 },
+      { &Cs2Area->isaudio, 4 }, { &Cs2Area->curdirsize, 4 }, { &Cs2Area->curdirfidoffset, 4 }, { &Cs2Area->numfiles, 4 },
+      { Cs2Area->transscodeq, sizeof Cs2Area->transscodeq }, { Cs2Area->transscoderw, sizeof Cs2Area->transscoderw },
+   };
+   for (int i = 0; i < (int)(sizeof part / sizeof *part); i++)
+      if (load) yread(&check, part[i].p, part[i].n, 1, fp); else ywrite(&check, part[i].p, part[i].n, 1, fp);
+}
+
 /*!
  * Save CS2 region cpu and memory state
  * @param[in]  fp File pointer to write to
@@ -4122,7 +4136,15 @@ int Cs2SaveState(STATE * fp) {
 
    // This is mostly kludge, but it will have to do until I have time to rewrite it all
 
-   offset = StateWriteHeader(fp, "CS2 ", 2);
+   offset = StateWriteHeader(fp, "CS2 ", 3);
+
+   // The numbers are what is saved, the pointers are what counts
+#define NUMBER(p) Cs2Area->p##num = Cs2Area->p ? Cs2Area->p - Cs2Area->filter : 0xFF
+   NUMBER(outconcddev); NUMBER(outconmpegfb); NUMBER(outconmpegbuf); NUMBER(outconmpegrom); NUMBER(outconhost);
+   if (Cs2Area->datatranspartition) Cs2Area->datatranspartitionnum = Cs2Area->datatranspartition - Cs2Area->partition;
+   for (i = 0; i < MAX_SELECTORS; i++)
+      for (int k = 0; k < MAX_BLOCKS; k++)
+         Cs2Area->partition[i].blocknum[k] = k < Cs2Area->partition[i].numblocks && Cs2Area->partition[i].block[k] ? Cs2Area->partition[i].block[k] - Cs2Area->block : 0xFF;
 
    // Write cart type
    ywrite(&check, (void *) &Cs2Area->carttype, 4, 1, fp);
@@ -4208,6 +4230,8 @@ int Cs2SaveState(STATE * fp) {
    ywrite(&check, (void *)&Cs2Area->mpegintmask, 4, 1, fp);
    ywrite(&check, (void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, fp);
    ywrite(&check, (void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, fp);
+
+   Cs2StateRest(fp, 0);
 
    return StateFinishHeader(fp, offset);
 }
@@ -4345,6 +4369,10 @@ int Cs2LoadState(STATE * fp, int version, int size) {
    yread(&check, (void *)&Cs2Area->mpegintmask, 4, 1, fp);
    yread(&check, (void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, fp);
    yread(&check, (void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, fp);
+
+   Cs2Area->datatranspartition = Cs2Area->datatranspartitionnum < MAX_SELECTORS ? Cs2Area->partition + Cs2Area->datatranspartitionnum : Cs2Area->partition;
+   if (version > 2)
+      Cs2StateRest(fp, 1);
 
    return size;
 }

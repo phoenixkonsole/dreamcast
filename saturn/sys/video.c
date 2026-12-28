@@ -49,6 +49,17 @@ static inline void put_square(u32 to, const u16 *dots) {
 		__asm__("pref @%0" : : "r"(q) : "memory");
 	}
 }
+/* the same from eight lines of the picture: always four dots at once, two of two lines */
+static inline void put_lines(u32 to, const u16 *const *line, int x) {
+	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0));
+	for (int k = 0; k < 4; k++, q += 8) {
+		const u16 *const *l = line + (k & 1) * 4; const int at = x + (k & 2) * 2;
+#define FOUR(i, a, b) do { const u32 A = *(const u32 *)(a), B = *(const u32 *)(b); q[i] = (A & 0xFFFF) | B << 16; q[i + 1] = A >> 16 | (B & 0xFFFF0000); } while (0)
+		FOUR(0, l[0] + at, l[1] + at); FOUR(2, l[2] + at, l[3] + at); FOUR(4, l[0] + at + 2, l[1] + at + 2); FOUR(6, l[2] + at + 2, l[3] + at + 2);
+#undef FOUR
+		__asm__("pref @%0" : : "r"(q) : "memory");
+	}
+}
 static inline void put_numbers(u32 to, const void *dots) {
 	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0)); const u32 *s = dots;
 	for (int n = 2; n--; q += 8, s += 8) {
@@ -1194,7 +1205,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	t->prio = first.prio; t->cc = first.cc; t->shadow = first.shadow; t->msb = first.msb;
 	const int cw = 1 << (t->lw - 3), ch = (h + 7) >> 3, pad = w < (1 << t->lw);
 	const int cols = (w + (pad ? 8 : 0) + 7) >> 3;
-	u32 any = 0, all = 0x8000;
+	u32 any = 0, all = 0x80008000; const u16 *line[8]; for (int y = 0; y < 8; y++) line[y] = rows[y];
 	for (int by = 0; by < (1 << (t->lh - 3)); by++) {
 		if (by > ch || (by == ch && (h & 7))) break;
 		for (int y = 0; y < 8; y++) {
@@ -1220,6 +1231,13 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 				}
 				break;
 			default:
+				if (!sprite_colors) {                 /* two at once: bytes and red and blue change places */
+					for (; x < w; x += 2, s += 4) {
+						u32 b = *(const u32 *)s; b = (b >> 8 & 0xFF00FF) | (b & 0xFF00FF) << 8;
+						if ((b & 0x80008000) != 0x80008000) break;
+						*(u32 *)(o + x) = (b & 0x83E083E0) | (b & 0x001F001F) << 10 | (b >> 10 & 0x001F001F);
+					}
+				}
 				for (; x < w; x++, s += 2) {
 					u32 b = s[0] << 8 | s[1];
 					if (ends && b == 0x7FFF) { o[x] = 0; if (++end == 2) break; continue; }
@@ -1227,15 +1245,14 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 				}
 			}
 			for (; x < w; x++) o[x] = 0;
-			for (x = 0; x < w; x++) { any |= o[x]; all &= o[x]; }
+			for (const u32 *q = (const u32 *)o, *e = q + (w >> 1); q < e; q++) { any |= *q; all &= *q; }
 			if (pad) { o[w] = o[w - 1]; for (x = 1; x < 8; x++) o[w + x] = 0; }
 		}
 		for (int bx = 0; bx < cols && bx < cw; bx++) {
-			for (int i = 0; i < 64; i++) dots[i] = rows[order[i] >> 3][bx * 8 + (order[i] & 7)];
-			put_square(ring_mem + t->mem + (place(bx, by, t->lw - 3, t->lh - 3) << 7), dots);
+			put_lines(ring_mem + t->mem + (place(bx, by, t->lw - 3, t->lh - 3) << 7), line, bx * 8);
 		}
 	}
-	t->kind = !(any & 0x8000) ? 0 : all ? 2 : 1;
+	t->kind = !(any & 0x80008000) ? 0 : all == 0x80008000 ? 2 : 1;
 	return t;
 }
 
