@@ -263,6 +263,7 @@ name: ;\
 	mov.l	1f,r1 ;\
 	mov	r14,r4 ;\
 	mov	r0,r5 ;\
+	mov	r15,r6 ;\
 	jsr	@r1 ;\
 	add	#-J_REGS,r4 ;\
 	RESTORE ;\

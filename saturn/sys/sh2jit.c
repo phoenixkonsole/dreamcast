@@ -879,12 +879,13 @@ static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and aft
 		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
 	}
 }
+static u32 looks[8][2];                     /* see only_picture() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = 0;
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 4096);
-	jit_stats.flushes++;
+	jit_stats.flushes++; memset(looks, 0, sizeof looks);
 }
 static void kill_block(Block *k) {
 	if (k->flags & DEAD) return;
@@ -1176,7 +1177,24 @@ static void where(u32 a, int w) { u32 k = (a & WHERE_MASK) | w; int h = (k * 265
 #define WHERE(w)
 #endif
 s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
-s32 jit_c_rw(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
+/* A program that reads the state of the screen makes lines two steps long, in case it waits for the end of a line. Most
+ * only want to know about the end of the picture: then the code masks other bits. from: where the block goes on */
+static int only_picture(u32 from) {
+	u32 *h = looks[from >> 1 & 7];
+	if (h[0] == from) return h[1];
+	int b = 0, yes = 0, no = 0;
+	for (int i = 1; i <= nblocks; i++) if ((u32)blocks[i].code <= from && (!b || blocks[i].code >= blocks[b].code)) b = i;
+	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, last = 0; a < blocks[b].part[k].hi; a += 2) {
+		const u16 op = peek(a), next = peek(a + 2);
+		if ((op & 0xF00F) == 0x6001 || op >> 8 == 0x85 || (op & 0xF00F) == 0x000D) { last = a; continue; }
+		if (!last || a > last + 10) continue;
+		if (op >> 8 == 0xC8 || op >> 8 == 0xC9 || (op >> 12 == 14 && ((next & 0xF00F) == 0x2008 || (next & 0xF00F) == 0x2009) && ((next >> 4 & 15) == (op >> 8 & 15) || (next >> 8 & 15) == (op >> 8 & 15)))) { if (op & 4) no = 1; else yes = 1; last = 0; }
+	}
+	h[0] = from; return h[1] = yes && !no;
+}
+extern int vdp2_watched;
+#define SCREEN(a, read) do { if (((a) & 0x1FFFFFFC) == 0x05F80004) { int w = vdp2_watched; u32 v = read; if (only_picture(*from)) vdp2_watched = w; return v; } } while (0)
+s32 jit_c_rw(SH2_struct *sh, u32 a, const u32 *from) { WHERE(0) SCREEN(a, (s32)(s16)MappedMemoryReadWordNocache(sh, a)); u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
 u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
