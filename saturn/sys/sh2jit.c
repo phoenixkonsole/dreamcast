@@ -22,6 +22,7 @@
 #include "memory.h"
 #include "yabause.h"
 #include "bios.h"
+#include "cs2.h"
 #include "sh2jit.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -253,6 +254,11 @@ static s8 add[32], add0[32];               /* what still has to be added to a re
 static int cyc, cyc0;
 static int ptr_reg, ptr_add, ptr_parity;   /* r9 = host address of ptr_reg's stored value + ptr_add.
                                               Parity of that value; 2: for writing, too; 4: parity unknown */
+/* The same for a second base register. This address waits in the place of PC, which nobody needs inside a block. */
+static struct { int reg, add, parity; } two;
+#define SLOT_TWO 14
+#define IS_TWO 29                            /* r0_is: the second address is in r0 */
+static int through_two;                      /* near_base has found it there */
 static int r0_is;                          /* this register's value is in r0, too */
 static int t_native, t_mem, t_after;       /* where T is; whether anybody needs it after this instruction */
 static struct { u8 k; u32 v; } known[32];  /* 1: probably, 2: for sure */
@@ -342,8 +348,10 @@ static void put_stubs(void) {
 			break;
 		}
 		case S_PTR:
+			if (s->reg) PUSH(9);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
 			literal((u32)jit_ptr, 1); E(0x410B); MOVI(s->write, 1);
+			if (s->reg) { MOV(9, 0); E(0x69F6); }
 			E(BF | 1); bra(s->back); E(NOP);
 			if (s->pushed) ADDI(4, 15);
 			settle_from(s->add); add_to(13, -s->cycles);
@@ -384,6 +392,7 @@ static void settle(int g) {
 	if (!v) return;
 	add[g] = add0[g] = 0; known[g].v += v;
 	if (ptr_reg == g) { ptr_add -= v; ptr_parity ^= v & 1; }
+	if (two.reg == g) { two.add -= v; two.parity ^= v & 1; }
 	if (host_of[g] >= 0) { ADDI(v, host_of[g]); if (r0_is == g) r0_is = -1; return; }
 	if (r0_is != g) LDS(SLOT(g), 0);
 	ADDI(v, 0); STS(0, SLOT(g)); r0_is = g;
@@ -400,6 +409,7 @@ static int src(int g, int scratch) {
 static void changed(int g) {               /* register g has a new value */
 	add[g] = 0; known[g].k = 0;
 	if (ptr_reg == g) ptr_reg = -1;
+	if (two.reg == g) two.reg = -1;
 	if (r0_is == g) r0_is = -1;
 }
 static int dst(int g) { return host_of[g] >= 0 ? host_of[g] : 1; }
@@ -486,16 +496,47 @@ static int run(int i, int g, int *lo, int *hi, int *store, int *parity) {
 	}
 	return count;
 }
+static int worth(int i, int g, int from) { int lo, hi, st, parity; return run(i, g, &lo, &hi, &st, &parity) && lo >= from && lo <= from + 124; }
+/* r9 is taken: this one gets the second place */
+static int second(int i, int g, int off, int count, int lo, int st, int parity) {
+	if (two.reg >= 0 && two.reg != g) { int a, b, c, d; if (run(i, two.reg, &a, &b, &c, &d) > count && a >= two.add && a <= two.add + 124) return -1; }
+	const int back = add[g], checked = st && g != 15; add[g] = 0; lose_t();
+	address(g, lo, 0);
+	add[g] = back;
+	if (checked) MOV(0, 1);
+	ADD(10, 0); E(0x20B8);
+	Stub *s = stub(S_PTR, 56), *t = NULL;
+	s->reg = 1; s->pc = op_pc; s->write = checked; s->cycles = cyc0;
+	memcpy(s->add, add0, sizeof add0);
+	E(BF);
+	if (checked) { marks(1, 0); t = stub(S_PTR, 56); u16 *b = t->branch; *t = *s; t->branch = b; E(BF); }
+	ADD(12, 0);
+	s->back = o; if (t) t->back = o;
+	STS(0, SLOT_TWO);
+	two.reg = g; two.add = lo; two.parity = (parity >= 0 ? parity : 4) | (checked ? 2 : 0); r0_is = IS_TWO; through_two = 1;
+	jit_stats.pointers++;
+	return add[g] + off - lo;
+}
+/* the second address and d in r0 */
+static void to_two(int d) { if (r0_is != IS_TWO) LDS(SLOT_TWO, 0); r0_is = d ? -1 : IS_TWO; if (d) ADDI(d, 0); }
+static int byte_two(int d) { return (((two.parity & 1) + two.add + d) ^ 1) - two.add - (two.parity & 1); }
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
-	int d = add[g] + off - ptr_add;
+	int d = add[g] + off - ptr_add; through_two = 0;
+	if (two.reg == g && ptr_reg != g) {
+		const int e = add[g] + off - two.add;
+		if (e >= 0 && e <= 124 && (!store || g == 15 || two.parity & 2)) { through_two = 1; return e; }
+	}
 	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
-	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return -1; }      /* the other one needs it more */
+	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
+	if (ptr_reg >= 0 && ptr_reg != g && worth(i, ptr_reg, ptr_add) && (two.reg < 0 || !worth(i, two.reg, two.add))) {      /* comes back later */
+		STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
+	}
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
@@ -543,8 +584,17 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	const int g = f->base, size = f->size;
 	waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 0);
+	if (d >= 0 && through_two) {
+		if (size == 2) {
+			if (d <= 60 && !(d & 3)) { to_two(0); E(0x5000 | rd << 8 | d >> 2); } else { to_two(d); E(0x6002 | rd << 8); }
+			SWAPW(rd, rd);
+		} else if (size == 1) { to_two(d); E(0x6001 | rd << 8); }
+		else if (!(two.parity & 4)) { to_two(byte_two(d)); E(0x6000 | rd << 8); }
+		else { to_two(d); use_r0(); E(0xCA01); E(0x6000 | rd << 8); }
+		return;
+	}
 	if (d >= 0) {
-		use_r0();
+		if (size != 2 || d > 60 || d & 3) use_r0();
 		if (size == 2) {
 			if (d <= 60 && !(d & 3)) E(0x5000 | rd << 8 | 9 << 4 | d >> 2);
 			else { MOVI(d, 0); E(0x000E | rd << 8 | 9 << 4); }
@@ -578,9 +628,19 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	const int g = f->base, size = f->size;
 	settle(val); waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
+	if (d >= 0 && through_two) {
+		if (r < 0) LDS(SLOT(val), r = 1);
+		if (size == 2) {
+			SWAPW(r, 1);
+			if (d <= 60 && !(d & 3)) { to_two(0); E(0x1000 | 1 << 4 | d >> 2); } else { to_two(d); E(0x2002 | 1 << 4); }
+		} else if (size == 1) { to_two(d); E(0x2001 | r << 4); }
+		else if (!(two.parity & 4)) { to_two(byte_two(d)); E(0x2000 | r << 4); }
+		else { to_two(d); use_r0(); E(0xCA01); E(0x2000 | r << 4); }
+		return;
+	}
 	if (d >= 0) {
 		if (r < 0) LDS(SLOT(val), r = 1);
-		use_r0();
+		if (size != 2 || d > 60 || d & 3) use_r0();
 		if (size == 2) {
 			SWAPW(r, 1);
 			if (d <= 60 && !(d & 3)) E(0x1000 | 9 << 8 | 1 << 4 | d >> 2);
@@ -983,11 +1043,20 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 #define NEXT(to) (part[parts].lo = piece, part[parts++].hi = p, p = piece = (to))
 	/* read it. A loaded value costs a cycle when it is used at once; the memory another one when the next instructions
 	 * are fetched at the same time, which is so for every second place */
+	u32 own = 0, own_lo = ~0u, own_hi = 0;     /* what mova has put into R0; what the block writes through that */
 	for (nops = 0; nops < most; ) {
 		Info *f = ops + nops;
 		if (!host_page(p)) break;
 		u16 op = peek(p); const u32 here = p; int size;
 		info(op, f); op_at[nops] = p;
+		/* Some functions write their parameters over their own constants (the TrueMotion films). The block has to end before it reads
+		 * one: constants are part of the translation, and what is written makes only the next one new. */
+		if (f->kind == LITERAL && own_hi) {
+			const int size = op >> 12 == 9 ? 2 : 4; const u32 at = size == 2 ? p + 4 + (op & 255) * 2 : (p & ~3) + 4 + (op & 255) * 4;
+			if (nops && at < own_hi && at + size > own_lo) break;
+		}
+		if (f->kind == MEM && f->store && own && !f->base && !f->index) { const u32 at = own + f->disp; if (at < own_lo) own_lo = at; if (at + (1 << f->size) > own_hi) own_hi = at + (1 << f->size); }
+		if (op >> 8 == 0xC7) own = (p & ~3) + 4 + (op & 255) * 4; else if (f->wr & 1) own = 0;
 		int has_slot = f->kind == BRANCH || (f->kind == COND && op & 0x0400);
 		if (has_slot) {
 			info(peek(p + 2), f + 1);
@@ -1034,7 +1103,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	k->pc = start_pc = pc; k->parts = parts; memcpy(k->part, part, sizeof k->part); k->code = o; cur_part = 0;
 	for (int i = 0; i < parts; i++) k->part[parts + i].lo = ~0u;
 	memset(add, 0, sizeof add);
-	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
+	cyc = 0; ptr_reg = two.reg = r0_is = -1; t_native = 0; t_mem = 1;
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
@@ -1257,6 +1326,8 @@ SH2_struct *sh2_context(int slave) {
 }
 static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	SH2InterpreterInit(model, m, s);
+	_Static_assert(offsetof(Cs2, reg.HIRQ) == CD_HIRQ && offsetof(Cs2, reg.CR1) == CD_CR1 && offsetof(Cs2, reg.CR3) == CD_CR1 + 4 && offsetof(Cs2, isonesectorstored) == CD_FLAGS
+		&& offsetof(Cs2, isdiskchanged) == CD_FLAGS + 4 && offsetof(Cs2, isbufferfull) == CD_FLAGS + 8, "sh2jit.h");
 	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON && offsetof(SH2_struct, onchip.DVSR) == J_REGS + J_DVSR && offsetof(SH2_struct, onchip.TIER) == J_REGS + J_TIER && offsetof(SH2_struct, DataArray) == J_REGS + J_CACHE, "sh2jit.h");
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);

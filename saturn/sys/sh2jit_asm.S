@@ -241,7 +241,7 @@ c_pending:	.long	_jit_pending_at
 	shll2	r1 ;\
 	add	r1,r1 ;\
 	add	r2,r1
-#define LOAD(name, cname, access, last) \
+#define LOAD(name, cname, access, last, other) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
@@ -258,7 +258,9 @@ name: ;\
 	access ;\
 	rts ;\
 	last ;\
-3:	mov.l	@r15+,r2 ;\
+3:	other ;\
+name##_slow: ;\
+	mov.l	@r15+,r2 ;\
 	SAVE ;\
 	mov.l	1f,r1 ;\
 	mov	r14,r4 ;\
@@ -406,6 +408,7 @@ name: ;\
 	swap.w	r3,r3
 	swap.b	r3,r3
 	.endm
+#define CD_R bra cd_read ; mov r0,r2
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -413,9 +416,74 @@ name: ;\
 #define WORD_W mov.w r1,@(r0,r2)
 #define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
 #define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
-	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop)
-	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop)
-	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R)
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, )
+	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop, CD_R)
+
+! The state of the CD block, as Cs2ReadWord: films ask for it some 100000 times a second. Such a read crosses the A-bus, which takes
+! its time: 8 cycles more. r2 is on the stack and has the address, too
+	.align 5
+cd_read:
+	shlr16	r2
+	mov.w	c_cdbits,r1
+	and	r1,r2
+	mov.w	c_cdpage,r1
+	cmp/eq	r1,r2
+	bf	9f
+	extu.w	r0,r2
+	mov	#-3,r1
+	and	r1,r2
+	mov	#8,r1
+	cmp/eq	r1,r2
+	bt	3f
+	mov	#0x18,r1             ! CR1, CR2, CR3 at 0x18, 0x1C, 0x20
+	cmp/hs	r1,r2
+	bf	9f
+	mov	#0x20,r1
+	cmp/hi	r1,r2
+	bt	9f
+	mov.l	c_cd,r1
+	shlr	r2
+	mov.l	@r1,r1
+	add	#CD_CR1-0x0C,r2
+	add	r2,r1
+	mov.w	@r1,r0
+	mov.l	@r15+,r2
+	rts
+	add	#-8,r13
+9:	bra	_jit_rw_slow
+	nop
+3:	mov.l	c_cd,r1              ! HIRQ, with three bits as they are now
+	mov.l	@r1,r1
+	mov.l	c_cdflags,r2
+	add	r1,r2
+	mov.w	@(CD_HIRQ,r1),r0
+	mov	#~0x2C,r1
+	and	r1,r0
+	mov.l	@r2+,r1
+	tst	r1,r1
+	bt	4f
+	or	#4,r0
+4:	mov.l	@r2+,r1
+	tst	r1,r1
+	bt	5f
+	or	#0x20,r0
+5:	mov.l	@r2,r1
+	tst	r1,r1
+	bt	6f
+	or	#8,r0
+6:	mov.l	c_cd,r1
+	mov.l	@r1,r1
+	mov.l	@r15+,r2
+	add	#-8,r13
+	rts
+	mov.w	r0,@(CD_HIRQ,r1)
+c_cdbits:	.word	0x1FFF
+c_cdpage:	.word	0x0589
+	.align 2
+c_cd:	.long	_Cs2Area
+c_cdflags:	.long	CD_FLAGS
+
+	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R, )
 	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b)
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
 	STORE(_jit_wl, _jit_c_wl, LONG_W, ORDER_L, mov.l)

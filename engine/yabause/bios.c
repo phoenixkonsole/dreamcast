@@ -26,6 +26,7 @@
 #include "debug.h"
 #include "sh2core.h"
 #include "bios.h"
+#include "scu.h"
 #include "smpc.h"
 #include "yabause.h"
 #include "error.h"
@@ -1521,9 +1522,39 @@ static void FASTCALL BiosBUPSetDate(SH2_struct * sh)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* The registers of an interrupt lie on the stack, 11 words from the address on. If that is work RAM they go there and come back in
+   one go: some programs have an interrupt in every line of the picture. NULL: not in work RAM */
+static u8 *InterruptFrame(u32 address, u32 *offset)
+{
+   const u32 page = address & 0xDFF00000;
+   *offset = address & 0xFFFFF;
+   if (*offset > 0x100000 - 13 * 4 || address & 3) return NULL;
+   if (page == 0x06000000) return HighWram;
+   return page == 0x00200000 ? LowWram : NULL;
+}
+
 static void FASTCALL BiosHandleScuInterrupt(SH2_struct * sh, int vector)
 {
    SH2GetRegisters(sh, &sh->regs);
+
+   u32 at; u8 *ram = InterruptFrame(sh->regs.R[15] - 44, &at);
+   if (ram)
+   {
+      const u32 word[11] = { sh->regs.GBR, sh->regs.PR, sh->regs.R[7], sh->regs.R[6], sh->regs.R[5], sh->regs.R[4],
+                             T2ReadLong(HighWram, 0x348), sh->regs.R[3], sh->regs.R[2], sh->regs.R[1], sh->regs.R[0] };
+      const u32 mask = word[6] | scumasklist[vector - 0x40];
+      for (int i = 0; i < 11; i++) T2WriteLong(ram, at + i * 4, word[i]);
+      sh->regs.R[15] -= 44;
+      SH2WriteNotify(sh->regs.R[15], 44);
+      sh->regs.SR.all = (u32)sh2masklist[vector - 0x40];
+      T2WriteLong(HighWram, 0x348, mask);
+      ScuWriteLong(0xA0, mask);
+      sh->regs.PR = 0x00000480;
+      sh->regs.PC = T2ReadLong(HighWram, 0x900 + (vector << 2));
+      sh->cycles += 33;
+      SH2SetRegisters(sh, &sh->regs);
+      return;
+   }
 
    // Save R0-R7, PR, GBR, and old Interrupt mask to stack
    sh->regs.R[15] -= 4;
@@ -1574,6 +1605,24 @@ static void FASTCALL BiosHandleScuInterruptReturn(SH2_struct * sh)
    u32 oldmask;
 
    SH2GetRegisters(sh, &sh->regs);
+
+   u32 at; const u8 *ram = InterruptFrame(sh->regs.R[15], &at);
+   if (ram)
+   {
+      u32 word[13];
+      for (int i = 0; i < 13; i++) word[i] = T2ReadLong(ram, at + i * 4);
+      sh->regs.GBR = word[0]; sh->regs.PR = word[1]; sh->regs.R[7] = word[2]; sh->regs.R[6] = word[3];
+      sh->regs.R[5] = word[4]; sh->regs.R[4] = word[5]; sh->regs.R[3] = word[7]; sh->regs.R[2] = word[8];
+      sh->regs.R[1] = word[9]; sh->regs.R[0] = word[10]; sh->regs.PC = word[11];
+      sh->regs.SR.all = 0xF0;
+      T2WriteLong(HighWram, 0x348, word[6]);
+      ScuWriteLong(0xA0, word[6]);
+      sh->regs.SR.all = word[12] & 0x000003F3;
+      sh->regs.R[15] += 52;
+      sh->cycles += 24;
+      SH2SetRegisters(sh, &sh->regs);
+      return;
+   }
 
    // Restore R0-R7, PR, GBR, and old Interrupt mask from stack
    sh->regs.GBR = sh->MappedMemoryReadLong(sh, sh->regs.R[15]);

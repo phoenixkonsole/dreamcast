@@ -27,6 +27,9 @@
 #define J_MACL   72
 #define J_REASON 76          /* jit[0]: why the code was left */
 #define J_INFO   80          /* jit[1] */
+#define CD_HIRQ  6           /* in Cs2Area */
+#define CD_CR1   10
+#define CD_FLAGS 492         /* isonesectorstored, isdiskchanged, isbufferfull */
 #define J_HASH   13          /* log2 of the entries of the table for indirect jumps */
 
 #define LEAVE_TIME   0       /* cycles are up, or no code for this address */

@@ -408,7 +408,9 @@ int main(void) {
 		s64 late = now - due;
 		{ static u64 last; u64 at = timer_us_gettime64(); u32 took = at - last > 200000 ? step : at - last; last = at; saturn_sound = took * 256 / (u32)step; if (saturn_sound < 32) saturn_sound = 32; }
 		saturn_skip = late > (s64)step && skipped < 3; skipped = saturn_skip ? skipped + 1 : 0;
-		if (late > (s64)step && skipped == 3) { if (saturn_clock > SLOWEST) saturn_clock -= 2; } else if (late < (s64)step && saturn_clock < 256) saturn_clock++;
+		/* down at once, the further behind the more, and up again slowly: hard parts often come back after a second */
+		if (late > (s64)step && skipped == 3) { saturn_clock -= late > 3 * (s64)step ? 16 : 6; if (saturn_clock < SLOWEST) saturn_clock = SLOWEST; }
+		else if (late < (s64)step && saturn_clock < 256 && frames & 1) saturn_clock++;
 		if (late > 200000) due = now;
 		due += step;
 		if (!saturn_skip) { show_note(); drawn++; }

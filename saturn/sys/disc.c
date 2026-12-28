@@ -71,4 +71,17 @@ static void ahead(u32 fad) {
 	const DiscTrack *t = track_of(fad);
 	if (t && t->control & 0x40) disc_ahead(t->first + fad - t->fad);
 }
-CDInterface SaturnDisc = { 1, "disc", start, end, status, toc, toc10, read_sector, ahead };
+/* Films read a directory again before each file. That would send the drive across the disc and back while everything waits: the last
+ * sectors of directories stay here. */
+#define KEPT 8
+static struct { u32 fad; u8 data[2352]; } kept[KEPT]; static int kept_next;
+static void forget_kept(void) { for (int i = 0; i < KEPT; i++) kept[i].fad = 0; }
+static int read_kept(u32 fad, void *to) {
+	if (!disc_patient || !fad) return read_sector(fad, to);
+	for (int i = 0; i < KEPT; i++) if (kept[i].fad == fad) { if (music) { disc_music_stop(); music = 0; } memcpy(to, kept[i].data, 2352); return 1; }
+	if (!read_sector(fad, to)) return 0;
+	kept[kept_next].fad = fad; memcpy(kept[kept_next].data, to, 2352); kept_next = (kept_next + 1) % KEPT;
+	return 1;
+}
+static int start_disc(const char *path) { forget_kept(); return start(path); }
+CDInterface SaturnDisc = { 1, "disc", start_disc, end, status, toc, toc10, read_kept, ahead };
