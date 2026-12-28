@@ -1,14 +1,12 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.8: three new entries, split screen for Serious Sam, saved games for Medal of Honor, and packages for the Mac again.
+Everything new since v1.8: two new games, split screen for Serious Sam, saved games for Medal of Honor, and packages for the Mac again.
 
 ## English
 
 ### The creator on a Mac
 
 - The window no longer freezes on a Mac. Version 1.8 had no packages for the Mac because of that; now there are two again, for Apple Silicon and Intel
-
-@SATURN_EN@
 
 ### New: Quake II and Kingpin
 
@@ -72,8 +70,6 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 ### Der Creator auf dem Mac
 
 - Das Fenster friert auf dem Mac nicht mehr ein. Version 1.8 hatte deshalb keine Pakete für den Mac; jetzt gibt es wieder zwei, für Apple Silicon und Intel
-
-@SATURN_DE@
 
 ### Neu: Quake II und Kingpin
 
