@@ -648,7 +648,7 @@ void Vdp1Draw(void)
    // beginning of a frame
    // BEF <- CEF
    // CEF <- 0
-   Vdp1Regs->EDSR >>= 1;
+   Vdp1Regs->EDSR = Vdp1Regs->FBCR & 2 ? Vdp1Regs->EDSR & 1 : Vdp1Regs->EDSR >> 1;   /* a change by hand moved it already */
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
 
@@ -667,7 +667,7 @@ void Vdp1NoDraw(void) {
    // beginning of a frame (ST-013-R3-061694 page 53)
    // BEF <- CEF
    // CEF <- 0
-   Vdp1Regs->EDSR >>= 1;
+   Vdp1Regs->EDSR = Vdp1Regs->FBCR & 2 ? Vdp1Regs->EDSR & 1 : Vdp1Regs->EDSR >> 1;   /* a change by hand moved it already */
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
 

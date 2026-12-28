@@ -340,15 +340,12 @@ void Vdp2Reset(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void Vdp2VBlankIN(void) {
-   if (Vdp1External.manualchange) Vdp1External.changed = 1;
+   /* the frame buffers change places: nothing has been drawn into the new one yet, CEF goes to BEF.
+      Before the video core, it takes the wish back (Virtual-On waited for CEF to go for ever) */
+   if (Vdp1External.manualchange) { Vdp1External.changed = 1; Vdp1Regs->EDSR >>= 1; }
    VIDCore->Vdp2DrawEnd();
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
-
-   /* I'm not 100% sure about this, but it seems that when using manual change
-   we should swap framebuffers in the "next field" and thus, clear the CEF...
-   now we're lying a little here as we're not swapping the framebuffers. */
-   if (Vdp1External.manualchange) Vdp1Regs->EDSR >>= 1;
 
    Vdp2Regs->TVSTAT |= 0x0008;
    ScuSendVBlankIN();
