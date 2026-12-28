@@ -254,7 +254,7 @@ void M68KExec(s32 cycles) {
 		{ extern u32 nap_pc[]; nap_pc[(pc & 0x7FFFF) >> 1]++; }
 #endif
 		C68K.hunt = nap.tries < 36;
-		int n = M68K_RUN(S.m68k_debt > 256 ? 256 : S.m68k_debt);
+		int n = M68K_RUN(S.m68k_debt);
 		S.m68k_debt -= n; nap.spent += n;
 		if (nap_touch != scsp_touch) { nap_touch = scsp_touch; nap.valid = nap.tries = 0; }
 		else if (C68K.hunt == 2) { if (same_again()) nap.idle = 1; else if (!nap.valid || ++nap.tries % 12 == 0) snapshot(); }

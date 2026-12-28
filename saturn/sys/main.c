@@ -23,6 +23,7 @@
 #include "scsp.h"
 #include "yabause.h"
 #include "saturn.h"
+#include "m68kjit.h"
 #include "disc.h"
 #include "dcdisc.h"
 #include "video.h"
@@ -426,6 +427,8 @@ int main(void) {
 #endif
 		if (++of == 60) {
 			u32 t = timer_ms_gettime64();
+			printf("S68 %d blocks %d -> %d, %d flushes, %d alone, entered %d: time %d, rare %d, new %d, long jump %d\n", m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.flushes, m68k_stats.interpreted, m68k_stats.enters,
+			       m68k_stats.why[0], m68k_stats.why[1], m68k_stats.why[2], m68k_stats.why[3]); m68k_stats.enters = m68k_stats.interpreted = 0; memset(m68k_stats.why, 0, sizeof m68k_stats.why);
 			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
 			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);

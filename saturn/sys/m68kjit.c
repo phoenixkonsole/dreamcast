@@ -777,7 +777,7 @@ int m68k_run(int cycles) {
 		link = NULL;
 		inside = 1; m68k_stats.enters++;
 		left = m68_enter(left, k->code, &C68K, SoundRam) + biased; biased = 0; inside = 0;
-		pc = m68_pc;
+		pc = m68_pc; m68k_stats.why[m68_why]++;
 		if (flush_wanted) m68k_flush(); else if (m68_why == L68_LINK) link = m68_record;
 		if (m68_why == L68_HUNT) { C68K.hunt = 2; break; }
 		if (m68_why == L68_INTERP) goto one;
