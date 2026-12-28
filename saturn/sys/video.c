@@ -1372,6 +1372,35 @@ static void erased(struct Frame *f) {
 }
 static int hides, drawn_last;
 static void forget_old(struct Frame *f) { if (f->first) { f->n -= f->first; memmove(f->item, f->item + f->first, f->n * sizeof(Item)); f->first = 0; } }
+/* When nothing moves every picture is drawn over the same one. What is drawn again in the same way hides itself, dot for dot. */
+static u32 place_of(const Item *i) {
+	const u32 *w = (const u32 *)i->x; u32 k = (w[0] ^ w[1] * 5 ^ w[2] * 25 ^ w[3] * 125) * 0x9E3779B1u ^ i->c.CMDSRCA;
+	return (k ^ k >> 15) & 1023;
+}
+static int same_item(const Item *a, const Item *b) {
+	return !memcmp(a->x, b->x, (char *)&a->clipping + 1 - (char *)a->x) && a->c.CMDSRCA == b->c.CMDSRCA && a->c.CMDSIZE == b->c.CMDSIZE
+	       && a->c.CMDCOLR == b->c.CMDCOLR && a->c.CMDPMOD == b->c.CMDPMOD && a->c.CMDCTRL == b->c.CMDCTRL;
+}
+static void forget_same(struct Frame *f) {
+	static u16 at[1024], next[ITEMS]; int left = 0;
+	memset(at, 0xFF, sizeof at);
+	for (int n = f->first; n < f->n; n++) {
+		const Item *i = f->item + n; const int how = i->c.CMDPMOD & 3;
+		if (how == 1 || how == 3) continue;             /* mixes with what is there */
+		if (!(i->c.CMDPMOD & 4)) memset(f->item[n].gouraud, 0, 8);
+		u16 *p = at + place_of(i); next[n] = *p; *p = n;
+	}
+	for (int n = 0; n < f->first; n++) {
+		Item *i = f->item + n; int k;
+		if (!(i->c.CMDPMOD & 4)) memset(i->gouraud, 0, 8);
+		for (k = at[place_of(i)]; k != 0xFFFF && !same_item(i, f->item + k); k = next[k]);
+		if (k != 0xFFFF) continue;
+		if (left != n) f->item[left] = *i; left++;
+	}
+	if (left == f->first) return;
+	memmove(f->item + left, f->item + f->first, (f->n - f->first) * sizeof(Item));
+	f->n -= f->first - left; f->first = left;
+}
 static void v_start(void) {
 	struct Frame *f = frame + back;
 	f->tvmr = Vdp1Regs->TVMR; f->fbcr = Vdp1Regs->FBCR;
@@ -1385,6 +1414,7 @@ static void v_start(void) {
 	if (f->n < f->first) f->first = 0;
 	const int now = f->n - f->first;
 	if (hides && now * 10 >= drawn_last * 7) forget_old(f);
+	if (f->first) forget_same(f);
 	drawn_last = now;
 }
 static void swap_frames(void) {

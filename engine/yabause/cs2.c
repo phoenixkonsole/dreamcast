@@ -574,6 +574,7 @@ void FASTCALL Cs2RapidCopyT1(void *dest, u32 count)
  * @param[out] dest  Destination memory pointer(uses type-2 memory layout) 
  * @param[in]  count Number of long's to copy over
  */
+int Cs2KeepSectors;
 void FASTCALL Cs2RapidCopyT2(void *dest, u32 count)
 {
    u32 *dest32 = (u32 *) dest;
@@ -630,7 +631,8 @@ void FASTCALL Cs2RapidCopyT2(void *dest, u32 count)
          }
       }
 
-      if (Cs2Area->datatranstype == CDB_DATATRANSTYPE_GETDELSECTOR
+      /* after the last word the program can still ask how many it was, so the sectors go when it says that it has done */
+      if ((count > 0 || !Cs2KeepSectors) && Cs2Area->datatranstype == CDB_DATATRANSTYPE_GETDELSECTOR
        && Cs2Area->datanumsecttrans >= Cs2Area->datasectstotrans)
       {
          u32 i;

@@ -180,7 +180,7 @@ static INLINE void *DMAMemoryPointer(u32 address) {
       case 0x23:
          return &Vdp2ColorRam[address & 0xFFF];
       case 0x24:
-         if (page == 0x00200000>>19) {
+         if (page >> 1 == 0x00200000>>20) {     /* both halves */
             return &LowWram[address & 0xFFFFF];
          } else {
             return &HighWram[address & 0xFFFFF];
@@ -446,13 +446,14 @@ int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd)
    {
       if (from != 0x05818000 || (to | bytes) & 3 || (to & 0xFFFFF) + bytes > 0x100000) return 0;
       if ((to & 0x1E000000) != 0x06000000 && (to & 0x1FF00000) != 0x00200000) return 0;
-      DoDMA(0x25818000, 0, to, 4, bytes);
+      { extern int Cs2KeepSectors; Cs2KeepSectors = 1; DoDMA(0x25818000, 0, to, 4, bytes); Cs2KeepSectors = 0; }
       return 1;
    }
    if (to - from < bytes || from - to < bytes) return 0;
    int source_type = DMAMemoryType[from >> 19], dest_type = DMAMemoryType[to >> 19];
    if ((from & 0x7FFFF) + bytes > 0x80000 || (to & 0x7FFFF) + bytes > 0x80000) return 0;
    if (dest_type == 0x23 && (to & 0xFFF) + bytes > 0x1000) return 0;
+   if ((from >> 19) == (0x05A80000 >> 19) || (to >> 19) == (0x05A80000 >> 19)) return 0;     /* past the end of the sound RAM */
    if (!(source_type & 0x30) || !(dest_type & 0x30) || !DMAMemoryPointer(from) || !DMAMemoryPointer(to)) return 0;
    DoDMA(from, 4, to, dest_type & 2 ? 2 : 4, bytes);
    return 1;
