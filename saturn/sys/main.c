@@ -142,7 +142,7 @@ static void bup_frame(void) {
 enum { P_MEMORY, P_SD, P_VMU };
 #define SLOTS 3
 static struct { u8 *data; u32 packed; } slot[SLOTS]; static int slot_now;
-static const char *place_name(int p) { return p == P_MEMORY ? T("Console, until it is switched off", "Konsole, bis zum Ausschalten") : p == P_SD ? T("SD card", "SD-Karte") : T("Memory card (VMU)", "Speicherkarte (VMU)"); }
+static const char *place_name(int p) { return p == P_MEMORY ? T("Console, until power-off", "Konsole, bis zum Aus") : p == P_SD ? T("SD card", "SD-Karte") : T("Memory card (VMU)", "Speicherkarte (VMU)"); }
 static int sd_ready(void) {
 	static int ok; static kos_blockdev_t dev; uint8_t type;
 	if (ok) return 1;
@@ -239,6 +239,7 @@ static void menu(void) {
 	int at = 0, change = 0, leave = 0, own = 0; char v[80];
 	sound_pause(1); video_dim = 1; again_key();
 	while (!leave) {
+		video_box(40, 26, 560, 420, 0xB0080C18);
 		video_text(60, 34, GOLD, "SEGA SATURN"); video_text(220, 34, GREY, disc.title[0] ? disc.title : "");
 		for (int i = 0, y = 78; i < ITEMS; i++, y += 32) {
 			const char *n = "", *val = "";

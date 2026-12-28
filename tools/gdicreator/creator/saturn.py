@@ -27,7 +27,7 @@ from .lang import tr
 NAME = "Saturn"
 FOLDER = os.path.join(RESOURCES, "saturn")
 NOTE = b"Saturn game for Dreamcast. Do not distribute: contains game data.\r\n"
-FREE_NOTE = b"Saturn emulator for Dreamcast. Free software, see THIRD-PARTY.md.\r\n"
+FREE_NOTE = b"Saturn emulator for Dreamcast. Free software: GPL, see LICENCE.TXT.\r\n"
 RAW, USER = 2352, 2048
 HEAD, ENTRY = 144, 16                           # bytes in SATURN.TOC
 SYNC = b"\0" + b"\xff" * 10 + b"\0"
@@ -340,6 +340,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
             program = f.read()
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:
             ip_bin = f.read()
+        files["LICENCE.TXT"] = os.path.join(FOLDER, "LICENCE.TXT")
         base = os.path.join(target, base)
         formats, start = [f for f in FORMATS if f in formats], .4 if path else 0
         made = []

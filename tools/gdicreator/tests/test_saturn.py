@@ -97,6 +97,21 @@ def test_cdi(tmp_path):
     assert files["SATURN.DAT"][1] == b"".join(user(n) for n in range(DATA))
     descriptor = data[-struct.unpack("<I", data[-4:])[0]:]
     assert descriptor[0] == 2 and struct.unpack_from("<H", descriptor, 2)[0] == 2        # sessions, tracks in the first one
+    found, at = [], 2                           # read the way cdirip and the emulators do
+    for _ in range(2):
+        count, at = struct.unpack_from("<H", descriptor, at)[0], at + 2
+        for _ in range(count):
+            assert descriptor[at:at + 24] == bytes(4) + b"\0\0\1\0\0\0\xff\xff\xff\xff" * 2
+            at += 29 + descriptor[at + 28] + 19
+            assert struct.unpack_from("<I", descriptor, at)[0] == 0x80000000
+            gap, length, mode, lba, whole, kind = struct.unpack_from("<II6xI12xII16xI", descriptor, at + 14)
+            found.append((mode, gap, length, lba, whole, kind))
+            at += 14 + 58 + 34
+            assert descriptor[at:at + 4] == b"\xff" * 4
+            at += 4 + 78
+        at += 13
+    assert [t[0] for t in found] == [0, 0, 2] and [t[2] for t in found][:2] == [FIRST, 300] and found[1][3] == FIRST + 150
+    assert all(t[4] == t[1] + t[2] for t in found) and [t[5] for t in found] == [2, 2, 1]
 
 
 def test_tracks_for_cdrecord(tmp_path):

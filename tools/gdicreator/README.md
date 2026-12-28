@@ -19,6 +19,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
+| [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -252,6 +253,24 @@ python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 
 After changes: `make -C redline creator`.
 
+### Sega Saturn
+
+An emulator that starts a game of the Sega Saturn on the Dreamcast, without a BIOS. Give it an image of your own disc: CUE with BIN or WAV,
+CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks. Keep such discs to yourself.
+
+**Without a game** the creator makes a disc that asks for an original Saturn CD: open the lid, change the disc, close the lid.
+Whether the drive of a real Dreamcast goes along with it is **not tested**; an emulator can only show the course of it.
+
+Not every game works, and many run slower than on a Saturn: the README of the emulator lists what was tried and how fast it was, in Flycast
+only. More: [saturn/README.md](../../saturn/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py GAME.cue --saturn OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
+```
+
+After changes: `make -C saturn creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -427,6 +446,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
+| [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -667,6 +687,24 @@ python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C redline creator`.
+
+### Sega Saturn
+
+Ein Emulator, der ein Spiel des Sega Saturn auf der Dreamcast startet, ohne BIOS. Gib ihm das Image deiner eigenen Disc: CUE mit BIN oder WAV,
+CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren. Behalte solche Discs für dich.
+
+**Ohne Spiel** entsteht eine Disc, die nach einer originalen Saturn-CD fragt: Deckel auf, Disc wechseln, Deckel zu.
+Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**. Ein Emulator zeigt nur den Ablauf.
+
+Nicht jedes Spiel geht, und viele laufen langsamer als auf dem Saturn. Was probiert wurde und wie schnell es war, nur in Flycast,
+steht in [saturn/README.md](../../saturn/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL.cue --saturn ZIEL --gdi
+python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
+```
+
+Nach Änderungen: `make -C saturn creator`.
 
 ### Sodium Nights
 

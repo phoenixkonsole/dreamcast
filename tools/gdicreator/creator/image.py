@@ -485,6 +485,8 @@ def write_cdi(path: str, files: dict, boot: bytes, ip_bin: bytes, progress=None,
         d, at = b"\2" + struct.pack("<BHI", 0, len(lengths), 0), 0
         for n, length in enumerate(lengths):
             d += _track_header(count, name) + _track(0, n, True, at, length)
+            if n + 1 < len(lengths):        # the last 12 bytes belong to the end of a session
+                d = d[:-12] + bytes(4)
             at += length + GAP
         d += struct.pack("<BHI", 0, 1, 0) + _track_header(count, name) + _track(1, count - 1, False, start, iso.sectors)
         d += struct.pack("<BHI", 0, 0, 0) + _track_header(count, name)
