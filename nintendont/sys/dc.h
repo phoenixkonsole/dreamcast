@@ -10,4 +10,7 @@ extern int video_skip, video_dim, video_smooth;             /* leave out the nex
 extern struct Video { u32 shown, corners, texels, us_send, us_wait; } video_stats;
 int sound_init(void); void sound_pause(int on);
 extern struct Sound { u32 late, early; int lead; } sound_stats;
+/* The way through the store queues to 0x10000000 (polygons), 0x11000000 (textures) and 0x00800000 (sound memory). With the MMU each has
+ * a fixed window: KOS would change two entries of the TLB for each transfer, and Flycast forgets to do so after some 30000 */
+extern int sq_windows; u32 *sq_open(u32 to); void sq_close(void);
 #endif

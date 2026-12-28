@@ -2,6 +2,7 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/mmu.h>
+#include <dc/sq.h>
 #include <dc/vmu_pkg.h>
 #include <dc/vmufs.h>
 #include <dc/flashrom.h>
@@ -59,6 +60,12 @@ static void probe(void) {
 	irq_set_handler(EXC_DTLB_MISS_READ, no_memory, NULL);
 }
 #endif
+int sq_windows;
+u32 *sq_open(u32 to) {
+	if (!sq_windows) return sq_lock((void *)to);
+	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x11000000 ? 0xE0800000 | (to & 0x7FFFE0) : to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : 0xE0400000 | (to & 0x1FFFE0));
+}
+void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
 int jit_map(void) {
 	if (!rdram) rdram = memalign(1 << 20, rdram_size); if (!rdram) return 0;
 	/* The emulator Flycast leaves the MMU out unless it finds this name of Windows CE at a certain place in the moment
@@ -71,6 +78,9 @@ int jit_map(void) {
 	mmu_init_basic();
 	memcpy(place, was, sizeof was); irq_restore(irq);
 	for (u32 i = 0; i < rdram_size; i += 1 << 20) for (int k = 0; k < 2; k++) mmu_page_map_static(0x10000000 + k * 0x20000000 + i, ((u32)rdram & 0x1FFFFFFF) + i, PAGE_SIZE_1M, MMU_KERNEL_RDWR, true);
+	mmu_page_map_static(0xE0200000, 0x10000000, PAGE_SIZE_1M, MMU_KERNEL_RDWR, false); for (u32 i = 0; i < 2; i++) mmu_page_map_static(0xE0400000 + (i << 20), 0x00800000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
+	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x11000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
+	sq_windows = 1;
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
 	return 1;
@@ -263,7 +273,7 @@ static void menu(void) {
 	}
 	if (change) set_save(); video_smooth = set.smooth; wait_release(); sound_pause(0);
 }
-void again(void) { mmu_shutdown_basic(); arch_reboot(); }    /* the console starts anew from the disc: nothing of the old game is left */
+void again(void) { sq_windows = 0; mmu_shutdown_basic(); arch_reboot(); }    /* the console starts anew from the disc: nothing of the old game is left */
 
 #ifdef PROFILE
 #ifndef PROFILE_N

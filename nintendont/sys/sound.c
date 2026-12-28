@@ -2,6 +2,8 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/spu.h>
+#include <dc/sq.h>
+#include <dc/g2bus.h>
 #include <dc/sound/sound.h>
 #include <dc/sound/aica_comm.h>
 #include "dc.h"
@@ -21,6 +23,9 @@ int sound_init(void) {
 	return 0;
 }
 void sound_pause(int p) { paused = p; if (p) stop(); }
+static void to_aica(u32 to, const u32 *s, int blocks) {      /* of 32 bytes */
+	u32 *d = sq_open(0x00800000 + to); g2_ctx_t c = g2_lock(); g2_fifo_wait(); sq_fast_cpy(d, s, blocks); sq_wait(); g2_unlock(c); sq_close();
+}
 void ai_play(u32 a, u32 n, u32 rate) {
 	static u32 l[512] __attribute__((aligned(32))), r[512] __attribute__((aligned(32)));
 	if (paused || a + n > rdram_size || n < 64) return;
@@ -35,7 +40,7 @@ void ai_play(u32 a, u32 n, u32 rate) {
 	while (n) {                                     /* steps of 32 bytes for the way to the sound memory */
 		u32 k = n > 1024 ? 1024 : n; if (k > RING - at) k = RING - at; u32 whole = (k + 15) & ~15u;
 		for (u32 i = 0; i < whole / 2; i++) { u32 x = s[i * 2], y = s[i * 2 + 1]; l[i] = x >> 16 | (y & 0xFFFF0000); r[i] = (x & 0xFFFF) | y << 16; }
-		spu_memload_sq(mem[0] + at * 2, l, whole * 2); spu_memload_sq(mem[1] + at * 2, r, whole * 2);
+		to_aica(mem[0] + at * 2, l, whole / 16); to_aica(mem[1] + at * 2, r, whole / 16);
 		s += k; n -= k; at = (at + k) & (RING - 1); if (k & 15) { at &= ~15u; break; }
 	}
 	if (fresh) start();

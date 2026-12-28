@@ -19,7 +19,7 @@ static void collect(int all) { int k = 0; for (int i = 0; i < gones; i++) if (al
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 static void upload(pvr_ptr_t to, const u16 *s, int w, int h) {      /* twiddled, squares of 4 x 4 points at once */
 	int m = w < h ? w : h, k = m - 1; const u32 base = (u32)to; int lm = log2_(m);
-	u32 *q0 = sq_lock((void *)base);
+	u32 *q0 = sq_open(base);
 	for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) {
 		u32 at = (part[y & k] | (u32)part[x & k] << 1) + (((w > h ? x : y) >> lm) << (2 * lm));
 		u32 *q = (u32 *)(((u32)q0 + at * 2) & ~31u); const u16 *a = s + y * w + x, *b = a + w, *c = b + w, *d = c + w;
@@ -28,7 +28,7 @@ static void upload(pvr_ptr_t to, const u16 *s, int w, int h) {      /* twiddled,
 		q[4] = TWO(a[2], b[2]); q[5] = TWO(a[3], b[3]); q[6] = TWO(c[2], d[2]); q[7] = TWO(c[3], d[3]);
 		__asm__("pref @%0" : : "r"(q) : "memory");
 	}
-	sq_wait(); sq_unlock(); video_stats.texels += w * h;
+	sq_close(); video_stats.texels += w * h;
 }
 int draw_texture(int old, int w, int h, int format, const u16 *s) {
 	int i = old;
@@ -130,7 +130,7 @@ static void overlay(void) {
 static struct { s16 first, last; int n; } kept[LISTS]; static u16 kept_fill[LISTS]; static int kept_pool;
 static void send_list(int l) {
 	pvr_list_begin(l == L_OPAQUE ? PVR_LIST_OP_POLY : l == L_CUT ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
-	for (int c = list[l].first; c >= 0; c = next_of[c]) if (fill[c]) { sq_cpy((void *)PVR_TA_INPUT, pool + c * CHUNK, fill[c] * 32); video_stats.corners += fill[c]; }
+	for (int c = list[l].first; c >= 0; c = next_of[c]) if (fill[c]) { sq_fast_cpy(sq_open(PVR_TA_INPUT), pool + c * CHUNK, fill[c]); sq_close(); video_stats.corners += fill[c]; }
 	pvr_list_finish();
 }
 static void picture(void) {
