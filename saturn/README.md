@@ -66,12 +66,12 @@ Homebrew-Spiel und die fünf spielbaren Demos der Demo-Disc „Sega Flash Vol. 2
 
 | Spiel | im Spiel gesehen | Tempo |
 |---|---|---|
-| Maria Renard's Revenge (Homebrew) | mehrere Level, Game Over, Titelmenü | 100 % |
+| Maria Renard's Revenge (Homebrew) | mehrere Level, Game Over, Titelmenü | 100 %, bei Überblendungen 60 bis 90 % |
 | Baku Baku | erste Runde gegen Piggy | 82 % |
-| Panzer Dragoon Zwei | Flug und Kampf im Wald | 60 bis 70 % |
-| Sega Worldwide Soccer '97 | Menüs, Taktik, Anpfiff und Spiel | Menüs 100 %, im Spiel 50 bis 60 % |
-| Athlete Kings | 100-Meter-Lauf bis ins Ziel | 40 bis 50 % |
-| NiGHTS into Dreams | Figurenwahl, Spring Valley | Auswahl 70 bis 80 %, im Level 35 % |
+| Panzer Dragoon Zwei | Flug und Kampf im Wald | 50 bis 70 % |
+| Sega Worldwide Soccer '97 | Menüs, Taktik, Anpfiff und Spiel | Menüs 100 %, im Spiel 45 bis 60 % |
+| Athlete Kings | 100-Meter-Lauf bis ins Ziel | 27 bis 48 % |
+| NiGHTS into Dreams | Figurenwahl, Spring Valley | vorher 55 bis 100 %, im Level 32 bis 37 % |
 
 Wird es langsam, fallen Bilder aus, höchstens drei von vier. Danach wird das Spiel selbst langsamer.
 

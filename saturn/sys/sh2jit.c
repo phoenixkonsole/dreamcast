@@ -685,7 +685,8 @@ static void one(int i, u32 pc) {
 		if (f->wr) {
 			u32 v = known[n].v + known[m].v; int k = d == 12 && op >> 12 == 3 && known[n].k && known[m].k;
 			if (b == 0) { MOV(0, 1); b = 1; if (m == n) a = 1; }     /* the copy in r0 stays what it was */
-			E((op & 0xF00F) | b << 8 | a << 4); done(n);
+			/* xtrct Rn,Rn does the same as swap.w, and Flycast gets it wrong */
+			E((op >> 12 == 2 && d == 13 && m == n ? 0x6009 : op & 0xF00F) | b << 8 | a << 4); done(n);
 			if (k) { known[n].k = 1; known[n].v = v; }
 		} else E((op & 0xF00F) | b << 8 | a << 4);
 		if (f->tw) new_t();

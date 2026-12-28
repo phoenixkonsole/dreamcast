@@ -1447,6 +1447,7 @@ int video_init(void) {
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0);
 	PVR_SET(PVR_CHEAP_SHADOW, 0x100);
+	PVR_SET(PVR_PT_ALPHA_REF, 0x80);                 /* smooth: edges end half way between two points */
 	tables(); heads();
 	u32 all = pvr_mem_available() & ~0xFFF, at = (u32)pvr_mem_malloc(all - 0x1000);
 	if (!at) return -1;
