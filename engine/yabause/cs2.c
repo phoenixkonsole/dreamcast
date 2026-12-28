@@ -1694,6 +1694,8 @@ void Cs2PlayDisc(void) {
      {
         // Preserve Pickup Position
         Cs2SetupDefaultPlayStats((u8)(pdspos >> 8), 0);
+        // the first round goes on from the pickup, every other one starts where the track does, not at the last file read
+        if ((pdspos >> 8) >= 1 && (pdspos >> 8) <= 99) Cs2Area->playFAD = Cs2Area->TOC[(pdspos >> 8) - 1] & 0x00FFFFFF;
      }
   }
 
