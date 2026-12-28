@@ -29,7 +29,7 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: Windows}
-          - {os: macos-15, name: macOS-AppleSilicon}
+          - {os: macos-latest, name: macOS-AppleSilicon}
           - {os: macos-15-intel, name: macOS-Intel}
           - {os: ubuntu-22.04, name: Linux}
     runs-on: ${{ matrix.os }}
