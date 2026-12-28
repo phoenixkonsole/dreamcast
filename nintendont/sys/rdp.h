@@ -27,7 +27,7 @@ void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters 
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);
 void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y);
 void rdp_target(void);                      /* before something is drawn: is it for the picture? */
-int rdp_late(void);                         /* this picture will not be shown: nothing needs to be drawn */
+int rdp_late(void); int rdp_screen(const u32 *c);                         /* this picture will not be shown: nothing needs to be drawn */
 extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */
 void rdp_none(void);                        /* something would have been drawn */
 #endif

@@ -17,7 +17,7 @@ void rsp_init(void) {
 		while (lo < hi) { u64 m = (lo + hi) / 2; if (a * (m + 1) * (m + 1) < 1ull << 44) lo = m + 1; else hi = m; }
 		rsq_table[i] = (u16)(lo >> 1);
 	}
-	memset(&rsp, 0, sizeof rsp);
+	memset(&rsp, 0, sizeof rsp); rsp_new = 1;
 }
 
 /* ---- vector instructions */
@@ -246,6 +246,7 @@ int rsp_interpret(int many) {
 	return 1;
 }
 #ifndef RSP_JIT
+int rsp_new;
 #define rsp_go rsp_interpret
 #else
 int rsp_go(int many);

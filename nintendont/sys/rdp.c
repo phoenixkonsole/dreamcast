@@ -458,6 +458,7 @@ static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything
 }
 static void show(void);
 static int is_screen(void) { return rdp.cimg.siz >= 2 && rdp.cimg.width >= 200 && rdp.cimg.addr != rdp.zimg; }
+int rdp_screen(const u32 *c) { return (c[0] >> 19 & 3) >= 2 && (c[0] & 1023) + 1 >= 200 && (c[1] & 0xFFFFFF) != rdp.zimg; }      /* does this command choose a picture that is shown? */
 void rdp_target(void) {
 	if (is_screen()) {
 		u32 a = rdp.cimg.addr;

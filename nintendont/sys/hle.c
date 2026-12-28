@@ -3,6 +3,10 @@
 #include "n64.h"
 int hle_off;                                        /* for comparisons: everything runs on rsp.c */
 int alist_kind(u32 data); void alist_task(u32 list, u32 size, u32 data);
+#ifdef __sh__
+void alistf_task(u32 list, u32 size, u32 data);
+#define alist_task alistf_task
+#endif
 void (*hle_check)(u32 list, u32 size, u32 data);    /* for tests: does it and compares, after that rsp.c does it */
 int hle_task(void) {
 	const u32 *t = &spmem[0xFC0 / 4]; if (hle_off) return 0;

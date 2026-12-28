@@ -134,6 +134,10 @@ static u8 *file; static u32 file_size;
 static int source(u32 at, void *to, u32 n) { memset(to, 0, n); if (at < file_size) memcpy(to, file + at, at + n > file_size ? file_size - at : n); return 0; }
 /* -a: lists of sound commands natively, and compared with what rsp.c does */
 extern void (*hle_check)(u32, u32, u32); void alist_task(u32, u32, u32); void rsp_run(void);
+#ifdef __sh__
+void alistf_task(u32, u32, u32);
+#define alist_task alistf_task
+#endif
 static u32 a_tasks, a_wrong; static u32 a_sp[2048]; static Rsp a_rsp;
 static void check_sound(u32 list, u32 size, u32 data) {
 	static u8 *was, *mine; if (!was) { was = malloc(rdram_size); mine = malloc(rdram_size); }
@@ -166,7 +170,11 @@ int main(int argc, char **argv) {
 	const char *name = NULL, *shots = "", *out = ".", *keys = ""; int n = 300, sums = 0, eight = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-i") && i + 1 < argc) cpi = atoi(argv[++i]); else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1; else if (!strcmp(argv[i], "-l")) { extern int hle_off; hle_off = 1; } else if (!strcmp(argv[i], "-d")) late = 1; else if (!strcmp(argv[i], "-a")) hle_check = check_sound; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else if (!strcmp(argv[i], "-i")) cpi = atoi(argv[++i]); else name = argv[i];
+		else if (!strcmp(argv[i], "-i") && i + 1 < argc) cpi = atoi(argv[++i]); else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
+#ifdef RSP_JIT
+		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
+#endif
+		else if (!strcmp(argv[i], "-l")) { extern int hle_off; hle_off = 1; } else if (!strcmp(argv[i], "-d")) late = 1; else if (!strcmp(argv[i], "-a")) hle_check = check_sound; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else if (!strcmp(argv[i], "-i")) cpi = atoi(argv[++i]); else name = argv[i];
 	}
 	FILE *f = name ? fopen(name, "rb") : NULL; if (!f) fatal("no game");
 	fseek(f, 0, SEEK_END); file_size = ftell(f); rewind(f); file = calloc(1, (file_size + 4095) & ~4095u); if (fread(file, 1, file_size, f) != file_size) fatal("cannot read"); fclose(f);

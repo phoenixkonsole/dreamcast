@@ -260,6 +260,7 @@ static u32 ai_left(void) {
 /* ---- signal processor: registers and its DMA */
 void sp_dma(int from_sp, u32 v) {
 	u32 len = ((v & 0xFFF) | 7) + 1, n = (v >> 12 & 255) + 1, skip = v >> 20 & 0xFF8, m = sp.mem & 0x1FF8, d = sp.dram & 0xFFFFF8, bank = m & 0x1000;
+	if (bank && !from_sp) rsp_new = 1;
 	while (n--) {
 		for (u32 i = 0; i < len; i += 4, d += 4, m += 4) {
 			u32 *s = &spmem[(bank | (m & 0xFFC)) >> 2];
@@ -377,7 +378,7 @@ static void io_write(u32 a, u32 v, u32 mask) {
 	switch (a >> 20) {
 	case 0x03F: rdreg[a >> 2 & 15] = v; return;
 	case 0x040:
-		if (a < 0x04040000) { u32 *p = &spmem[(a & 0x1FFF) >> 2]; *p = mask == ~0u ? v : v & mask; return; }
+		if (a < 0x04040000) { rsp_new |= a >> 12 & 1; u32 *p = &spmem[(a & 0x1FFF) >> 2]; *p = mask == ~0u ? v : v & mask; return; }
 		if (a >= 0x04080000) { if (!(a & 4)) { sp.pc = v & 0xFFC; rsp.going = 0; } return; }
 		switch (a >> 2 & 7) { case 0: sp.mem = v & 0x1FF8; break; case 1: sp.dram = v & 0xFFFFF8; break; case 2: sp_dma(0, v); break; case 3: sp_dma(1, v); break; case 4: sp_status_write(v); break; case 7: sp.sema = 0; if (rsp.going == 2) ev_in(EV_SP, 40); break; }
 		return;
@@ -481,7 +482,7 @@ void n64_boot(void) {
 	pif_ram[0x26] = cpu.lo[22]; pif_ram[0x27] = 0x3F;
 	/* what the PIF left in the IMEM; the starter of 6105 looks at it */
 	static const u32 imem[] = { 0x3C0DBFC0, 0x8DA807FC, 0x25AD07C0, 0x31080080, 0x5500FFFC, 0x3C0DBFC0, 0x8DA80024, 0x3C0BB000 };
-	memcpy(spmem + 1024, imem, sizeof imem);
+	memcpy(spmem + 1024, imem, sizeof imem); rsp_new = 1;
 	cpu.pc = 0xA4000040; cpu.npc = cpu.pc + 4;
 	ev_in(EV_VI, vi_cycles());
 	RAM32(0x318) = rdram_size; RAM32(0x3F0) = rdram_size;
