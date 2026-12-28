@@ -1063,6 +1063,8 @@ void Cs2Exec(u32 timing) {
          default: break;
       }
 
+      /* the subcode goes on whatever the program asks meanwhile: one that asks all the time waits for this too */
+      Cs2Area->reg.HIRQ |= CDB_HIRQ_SCDQ;
       if (Cs2Area->_command)
          return;
 
@@ -1070,8 +1072,6 @@ void Cs2Exec(u32 timing) {
 
       // adjust registers appropriately here(fix me)
       doCDReport(Cs2Area->status);
-
-      Cs2Area->reg.HIRQ |= CDB_HIRQ_SCDQ;
    }
 
 }

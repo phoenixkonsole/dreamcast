@@ -64,6 +64,12 @@ void BiosInit(void)
    MappedMemoryWriteLongNocache(MSH2, 0x06000610, 0x000B0009); // rts, nop
    // Three routines in the ROM that programs find through its table: the start area of a disc (which demo discs
    // run again for each demo) has them draw the licence message. There is no ROM, so they do nothing.
+   /* The reset vectors of a Saturn. A program that follows a pointer not set yet reads them as its data:
+      Sonic 3D takes them for the sound driver's table of areas before the driver is there */
+   T2WriteLong(BiosRom, 0x00, 0x20000200);
+   T2WriteLong(BiosRom, 0x04, 0x06002000);
+   T2WriteLong(BiosRom, 0x08, 0x20000200);
+   T2WriteLong(BiosRom, 0x0C, 0x06002000);
    T2WriteLong(BiosRom, 0x5E4, 0x06000610);
    T2WriteLong(BiosRom, 0x5E8, 0x06000610);
    T2WriteLong(BiosRom, 0x5EC, 0x06000610);
