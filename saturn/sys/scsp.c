@@ -34,10 +34,10 @@ struct {
 } S;
 
 /* ---- idle 68000: a driver that waits for the timer goes through the same few states again and again */
-static struct { u32 regs[16 + 7]; pointer pc; int valid, idle, tries; u32 writes; s32 spent, length, credit; int counters; struct M68kChange count[4]; } nap;
+static struct { u32 regs[16 + 7]; pointer pc; int valid, idle, tries; u32 writes; s32 spent, length, credit; int counters; struct M68kChange count[8]; } nap;
 u32 scsp_touch;                 /* counts everything that can end the waiting */
 static u32 nap_touch;
-u32 m68k_writes; struct M68kChange m68k_change[4];
+u32 m68k_writes; struct M68kChange m68k_change[8];
 
 static void sound_irq(void) {
 	u16 act = S.scipd & S.scieb;
@@ -208,14 +208,20 @@ static void snapshot(void) {
 	memcpy(nap.regs, C68K.D, sizeof nap.regs); nap.pc = C68K.PC; nap.valid = 1; nap.writes = m68k_writes; nap.spent = 0;
 }
 /* The interpreter stops at long jumps back. Is everything as it was the last time there? Then this is what it will do
- * until something happens. Drivers count the rounds: up to four numbers may have changed, and go on changing. */
+ * until something happens. Drivers count the rounds: up to eight writes may have changed something, and go on changing. */
 static int same_again(void) {
 	u32 n = m68k_writes - nap.writes;
-	if (!nap.valid || C68K.PC != nap.pc || n > 4 || nap.spent <= 0 || memcmp(nap.regs, C68K.D, sizeof nap.regs)) return 0;
-	nap.counters = n; nap.length = nap.spent; nap.credit = 0;
-	for (u32 i = 0; i < n; i++) {
-		nap.count[i] = m68k_change[(nap.writes + i) & 3];
-		if (nap.count[i].by < 1 || nap.count[i].by > 4) return 0;
+	if (!nap.valid || C68K.PC != nap.pc || n > 8 || nap.spent <= 0 || memcmp(nap.regs, C68K.D, sizeof nap.regs)) return 0;
+	int c = 0;
+	for (u32 i = 0; i < n; i++) {            /* what changes and changes back, like return addresses, does not count */
+		struct M68kChange w = m68k_change[(nap.writes + i) & 7]; int k = 0;
+		while (k < c && nap.count[k].at != w.at) k++;
+		if (k == c) nap.count[c++] = w; else nap.count[k].by += w.by;
+	}
+	nap.counters = 0; nap.length = nap.spent; nap.credit = 0;
+	for (int k = 0; k < c; k++) if (nap.count[k].by) {
+		if (nap.count[k].by < 1 || nap.count[k].by > 4) return 0;
+		nap.count[nap.counters++] = nap.count[k];
 	}
 	return 1;
 }

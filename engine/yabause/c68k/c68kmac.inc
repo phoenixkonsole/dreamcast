@@ -42,7 +42,7 @@ static inline __attribute__((always_inline)) void C68K_WB(u32 a, u32 d) { if (C6
 	m68k_writes += 8; *p = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Byte(a, d); }
 static inline __attribute__((always_inline)) void C68K_WW(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFE;
 	u16 *p = (u16 *)(SoundRam + a); int by = (s16)(d - *p); if (!by) return;
-	struct M68kChange *c = m68k_change + (m68k_writes++ & 3); c->at = a; c->by = by;
+	struct M68kChange *c = m68k_change + (m68k_writes++ & 7); c->at = a; c->by = by;
 	*p = d; scsp_dirty[a >> 10] = 3; } else C68K.Write_Word(a, d); }
 #endif
 

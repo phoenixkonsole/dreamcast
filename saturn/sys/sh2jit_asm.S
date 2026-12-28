@@ -318,8 +318,19 @@ name: ;\
 	rts ;\
 	add	#4,r15 ;\
 3:	mov.l	@r15+,r0 ;\
+	mov	#-64,r1 ;\
+	mov	#-32,r2 ;\
+	shll16	r1 ;\
+	shll16	r2 ;\
+	shll8	r1 ;\
+	shll8	r2 ;\
+	add	r0,r1 ;\
+	tst	r2,r1 ;\
+	bf/s	5f ;\
 	mov.l	@r15+,r2 ;\
-	mov.l	@r15+,r1 ;\
+	rts                          /* 0x40000000: only empties the cache */ ;\
+	add	#4,r15 ;\
+5:	mov.l	@r15+,r1 ;\
 	SAVE ;\
 	mov	r1,r6 ;\
 	mov.l	1f,r1 ;\

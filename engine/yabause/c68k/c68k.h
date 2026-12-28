@@ -123,7 +123,7 @@ typedef void FASTCALL C68K_RESET_CALLBACK(void);
 
 /* the last values in sound RAM that were changed, see scsp.c */
 struct M68kChange { u32 at; s32 by; };
-extern struct M68kChange m68k_change[4];
+extern struct M68kChange m68k_change[8];
 
 typedef struct {
     u32 D[8];       // 32 bytes aligned
