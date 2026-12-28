@@ -162,8 +162,18 @@ Der Testspieler braucht knapp fünf Minuten.
 
 Der Testspieler braucht fünf Minuten.
 
-Wie es weitergeht, bis zum Ende in 3,5 Milliarden Jahren, steht in
-[GESCHICHTE.md](GESCHICHTE.md). Spielbar sind bisher Vorspiel und Kapitel 1 bis 8.
+## Kapitel 9: Der Ring
+
+1. Dreieinhalb Milliarden Jahre später: über die Allee einer Gartenstadt, auf deren
+   Himmel das eigene Land liegt, zwischen Bürgern, Händlern und Leuten vom Rand
+2. Auf dem Platz verkündet der Rat, dass der Rand abgeschaltet wird. Ein Schuss fällt
+3. Bürgerkrieg: mit der Garde über den Platz und durch die Gassen zur Brücke
+4. Der Himmel reißt auf, das Mutterschiff schiebt sich vor die Sonne
+5. Beide Seiten gemeinsam: die Allee halten, dann den Eingang zum Platz, dann die Treppe
+6. Die letzte Welle endet nicht. Wie lange die Treppe hält, liegt beim Spieler
+7. In Ketten durch die brennende Stadt, dann die Grube. Es gibt kein gutes Ende
+
+Damit ist die Geschichte vollständig, siehe [GESCHICHTE.md](GESCHICHTE.md).
 
 ## Steuerung
 
@@ -237,6 +247,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `tools/make_shore.py` | Karte, Boote, Bunker, Graben, Uniformen und Töne von Kapitel 6; liest `src/shore.h` |
 | `tools/make_impact.py` | Karte, Mutterschiff, Räume, Käfige, Farben der Figuren und Töne von Kapitel 7; liest `src/impact.h` |
 | `tools/make_neon.py` | Stadt, Reklame, Licht, Regen, Texturen und Töne von Kapitel 8; liest `src/neon.h` |
+| `tools/make_ring.py` | Ringstadt, Licht, Himmelsband, Texturen und Töne von Kapitel 9; liest `src/ring.h` |
 | `tools/make_packs.py` | Packt die Daten je Kapitel für die Disc |
 | `src/valley.*` | Kapitel 2: Orte, Texte, Ablauf, Krieger, Bogen, Pfeile, Hohepriester |
 | `src/ice.*` | Kapitel 3: Orte, Texte, Ablauf, Nahkampf, Reiter, brechendes Eis |
@@ -244,6 +255,7 @@ eins je Kapitel, geladen wird beim Kapitelwechsel.
 | `src/shore.*`, `src/strand.inc` | Kapitel 6: Orte, Texte, Ablauf, Boote, MG-Nester, Landung, Gegenangriff; Zeichnen |
 | `src/impact.*`, `src/impact.inc` | Kapitel 7: Orte, Texte, Ablauf, das kleine Volk, Plasma, Zeitplan des Einschlags; Zeichnen |
 | `src/neon.*`, `src/neon.inc` | Kapitel 8: Orte, Texte, Ablauf, Passanten, Maschinen, Läufer, Drohnen; Zeichnen mit Spiegelungen auf nassem Boden |
+| `src/ring.*`, `src/ring.inc` | Kapitel 9: Orte, Texte, Ablauf, Bürger, zwei Heere, Wellen der Fremden; Zeichnen mit Ringhimmel und Bildern der fernen Massen |
 | `src/city.*` | Kapitel 4: Orte, Texte, Ablauf, Wegsuche, Triboke, Leitern, Mabon |
 | `src/town.inc` | Zeichnet die Stadt, Teil von `render.cpp` |
 | `src/night.*` | Vorspiel: Orte, Texte, Ablauf, Gegner, Fallen, Flug, Absturz |
@@ -267,12 +279,12 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
-Letzter Durchlauf aller Kapitel von der Disc: teuerstes Bild in Vorspiel und
-Kapitel 1 30,4 ms, in Kapitel 2 29,5 ms, in Kapitel 3 29,8 ms, in Kapitel 4
-32,1 ms und in Kapitel 5 31,5 ms (je ein Bild über 30,5 ms), nichts verworfen.
-Zu spät kamen 2, 3, 3, 11 und 14 Bildschirmtakte; ein einzelnes teures Bild
-fängt die Warteschlange meist ab. In Kapitel 5 bleiben 0,18 MB Texturspeicher
-frei.
+Letzter Durchlauf aller neun Kapitel von der Disc im Emulator, Bilder über
+30 ms und teuerstes Bild: Kapitel 1: 1 (35,3 ms), 2: 8 (31,8), 3: 2 (33,3),
+4: 8 (33,0), 5: 4 (31,7), 6: 82 (35,1), 7: 6 (31,6), 8: 0 (28,5), 9: 3 (31,0).
+Kapitel 6 schwankt je nach Verlauf der Kämpfe stark (davor 7 Bilder), am
+Ufer und am Gegenangriff. In Kapitel 2 und 5 wurden in vier Momenten einige
+Eckpunkte verworfen. In Kapitel 9 bleiben 0,14 MB Texturspeicher frei.
 In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
 300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
 zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas

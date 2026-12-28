@@ -80,3 +80,20 @@ def test_download(tmp_path, monkeypatch):
         monkeypatch.setattr(demo, "_download", lambda path, *a: open(path, "wb").close())
         speeddreams.fetch(str(tmp_path / "bad"), lambda text: True)
     assert not os.path.exists(tmp_path / "bad" / "SpeedDreamsData")
+
+
+def test_forms_need_no_compiler(monkeypatch):
+    """the converter runs on the PC of the user: forms.bin takes the place of torcs/tools/simplify.cpp, and knows every track and car"""
+    np = pytest.importorskip("numpy")
+    from sddata import convert, forms
+    from tdata import simple
+    monkeypatch.setattr(simple, "build", lambda: pytest.fail("asks for a compiler"))
+    known = forms._load()
+    assert set(known) == set(convert.maps()) | set(convert.CARS) and all(known.values())
+    c = np.zeros((8, 3), simple.CORNER)                     # a source it does not know
+    c["p"] = np.arange(72).reshape(8, 3, 3) ** 1.5 / 50
+    f = convert.FORMS("sc-boxer-96")
+    assert len(f(c, np.zeros(8), 0)[0]) == 8 and len(f(c, np.zeros(8), 3)[0]) <= 3 and f.missed == 2
+    monkeypatch.setattr(forms, "_known", {"x": [(8, forms._places(c), 0, np.array([[0], [1], [2], [3], [4], [5], [7]]))]})
+    got, tex, _ = convert.FORMS("x")(c, np.arange(8), 0)
+    assert tex.tolist() == [7] and (got["p"][0] == c["p"][1]).all()

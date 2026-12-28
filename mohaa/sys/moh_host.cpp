@@ -44,6 +44,16 @@ static void silentSounds() {
 static bool played;         // the walk is at its end
 static bool matchOver;      // like moh_dc.cpp: a limit is reached, there is no second map in memory
 
+static bool checkpoint;
+static bool own(const char *command) {          // of the walk: ": checkpoint", ": back"
+    if (!strcmp(command, "checkpoint")) return checkpoint = true;
+    if (strcmp(command, "back")) return false;
+    printf("[moh] back: %s\n", saveLoad() ? "good" : "FAILED");
+    playerState_t *ps = SV_GameClientNum(0);
+    for (int i = 0; i < 3; ++i) ps->delta_angles[i] = ANGLE2SHORT(ps->viewangles[i]);
+    walkAnew();
+    return true;
+}
 int main(int argc, char **argv) {
     static char line[MAX_STRING_CHARS];
     int frames = argc > 1 ? atoi(argv[1]) : 100;
@@ -62,9 +72,13 @@ int main(int argc, char **argv) {
         if (!i && players > 1) for (const char *name : {"gamemap", "map", "restart"}) { Cmd_RemoveCommand(name); Cmd_AddCommand(name, [] { matchOver = true; }); }
         if (!i && players == 1) for (const char *name : {"gamemap", "map", "spmap", "devmap", "restart", "loadlastgame", "loadgame", "savegame"}) {
             Cmd_RemoveCommand(name);
-            Cmd_AddCommand(name, [] { printf("[moh] at %d ms the game says: %s %s\n", svs.time, Cmd_Argv(0), Cmd_Argv(1)); });
+            Cmd_AddCommand(name, [] {
+                printf("[moh] at %d ms the game says: %s %s\n", svs.time, Cmd_Argv(0), Cmd_Argv(1));
+                checkpoint |= !strcmp(Cmd_Argv(0), "savegame");
+            });
         }
         silentSounds();
+        if (checkpoint) { checkpoint = false; if (!saveGame()) printf("[moh] save: FAILED\n"); }
         if (played) { printf("[moh] played to the end, %d ms\n", svs.time); break; }
         if (matchOver) { printf("[moh] the match is over at frame %d\n", i); break; }
         if (i > 2 && sv.state == SS_DEAD) { printf("[moh] Error: the server stopped at frame %d\n", i); fflush(stdout); _exit(1); }
@@ -99,7 +113,7 @@ int main(int argc, char **argv) {
                 playMove(n, walkOther(n, 0.05f), svs.time);
             }
         }
-        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, nullptr, [](bool last) { played = last; MOH_Memory("place"); fflush(stdout); }); }
+        if (i == 2 && walk) { Cvar_Set("thereisnomonkey", "1"); Cvar_Set("cheats", "1"); walkLoad(walk, own, [](bool last) { played = last; MOH_Memory("place"); fflush(stdout); }); }
         if (players > 1) ;
         else if (i > 20 && walk) playMove(0, walkInput(0.05f), svs.time);
         else if (i > 20) playMove(0, {i % 200 < 100 ? 1.f : 0.f, 0, 0, i * 0.7f, 0, BUTTON_RUN}, svs.time);

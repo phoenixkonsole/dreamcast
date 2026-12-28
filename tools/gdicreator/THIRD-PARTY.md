@@ -13,6 +13,10 @@
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
 - **Wolfenstein: Enemy Territory** source code, id Software and Splash Damage: GPL v3 with additional terms.
   `et/1ST_READ.BIN`. Source code: this repository, `engine/et` and `et`.
+- **Quake II** 3.19 source code, id Software: GPL v2 or later, with a renderer, sound and system part of this project (GPL v3 or later).
+  `quake2/1ST_READ.BIN`. `kingpin/1ST_READ.BIN` is made from it too, with rules for the demo of **Kingpin** written for this
+  project; it has no code by Xatrix or Interplay. Source code: this repository, `engine/quake2` and `quake2`.
+  `pc.zip` in both folders holds the same programs for Windows and Linux and **SDL** 2.32.10 (`SDL2.dll`, zlib licence, Sam Lantinga).
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
@@ -94,6 +98,10 @@
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
 - **Wolfenstein: Enemy Territory**, Quelltext, id Software und Splash Damage: GPL v3 mit Zusatzbedingungen.
   `et/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/et` und `et`.
+- **Quake II** 3.19, Quelltext, id Software: GPL v2 oder neuer, mit Grafik, Ton und Systemteil dieses Projekts (GPL v3 oder neuer).
+  `quake2/1ST_READ.BIN`. Auch `kingpin/1ST_READ.BIN` entsteht daraus, mit für dieses Projekt geschriebenen Regeln für die Demo
+  von **Kingpin**; Code von Xatrix oder Interplay ist nicht darin. Quelltext: dieses Repository, `engine/quake2` und `quake2`.
+  `pc.zip` in beiden Ordnern enthält dieselben Programme für Windows und Linux und **SDL** 2.32.10 (`SDL2.dll`, zlib-Lizenz, Sam Lantinga).
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.

@@ -1,0 +1,9 @@
+# Games in the internet, for Quake II and Kingpin. Lines with # do nothing.
+# To use a meeting point of your own put a file like this one into the output
+# folder before the disc is made. How to run one: quake2/online/README.md
+#
+#   meet HOST[:PORT]      the list of open games, UDP port 27900 without a number
+#   server HOST[:PORT]    a game that is always in the list, UDP port 27910
+#
+# meet games.example.org
+# server play.example.org

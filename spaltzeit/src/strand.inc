@@ -399,8 +399,8 @@ void drawPlanes(const Game &g) {
 // Garand oder Thompson in den eigenen Händen
 void drawArm(const Game &g) {
     const Player &m = g.me;
-    if (!m.armed || m.gunner || g.sunk > 0) return;
-    const bool garand = m.arm == shore::GARAND, rail = m.arm == shore::RAIL, alien = m.arm == shore::PLASMA || rail;
+    if (!m.armed || m.gunner || g.sunk > 0 || m.arm == shore::SENTRY) return;
+    const bool garand = m.arm == shore::GARAND, rail = m.arm == shore::RAIL, alien = m.arm == shore::PLASMA || m.arm == shore::PULSE || rail;
     const int slot = alien ? 2 : !garand;
     const float whole = shore::ARMS[m.arm].reload;
     const float z = m.zoom * m.zoom * (3 - 2 * m.zoom), t = m.reload > 0 ? clamp(1 - m.reload / whole, 0, 1) : 0, re = m.reload > 0 ? sinf(clamp(m.reload / whole, 0, 1) * PI) : 0;
@@ -409,7 +409,8 @@ void drawArm(const Game &g) {
     v.o = {0, 0, 0}; v.f = {1, 0, 0}; v.r = {0, -1, 0}; v.u = {0, 0, 1};
     v.focal = 430;
     static constexpr Vec HIP[3] = {{.36f, -.135f, -.165f}, {.45f, -.135f, -.175f}, {.44f, -.15f, -.19f}}, EYE[3] = {{.40f, 0, -.082f}, {.46f, 0, -.098f}, {.48f, 0, -.135f}};
-    const Vec at = mix(HIP[slot], EYE[slot], z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
+    const Vec eye = m.arm == shore::PULSE ? Vec{.60f, 0, -.158f} : EYE[slot];      // breites Gewehr: weiter weg und tiefer, sonst steht es vor dem Ziel
+    const Vec at = mix(HIP[slot], eye, z) + Vec{-m.kick * (garand ? .055f : .028f), bx + m.sway * .02f, bz - re * .15f - clamp(m.pitch, -1, 1) * .012f};
     const float yaw = mix(.05f, 0, z) + m.sway * .05f, pitch = m.kick * (garand ? .05f : .02f) - re * .40f + mix(.03f, 0, z);
     const Vec ax = unit(Vec{1, yaw, pitch}), top = unit(Vec{0, -re * .55f, 1}), ay = unit(cross(top, ax)), az = cross(ax, ay);
     const float light = clamp(lightAt(m.pos) + (m.flash > 0 ? .3f : 0), 0, 1);
@@ -420,7 +421,7 @@ void drawArm(const Game &g) {
     const float reach = sinf(clamp((t - .12f) / .3f, 0, 1) * PI) + .8f * sinf(clamp((t - .46f) / .34f, 0, 1) * PI);
     if (alien) {                                        // beim Laden streicht die Linke über die Zelle, bis sie wieder summt
         part(P_PLASMA_R, at);
-        part(P_PLASMA_L, at + (rail ? az * -.22f - ax * .08f : az * .13f - ax * .16f) * reach);
+        part(P_PLASMA_L, at + (rail || m.arm == shore::PULSE ? az * -.22f - ax * .08f : az * .13f - ax * .16f) * reach);
     } else if (garand) {
         part(P_BESS_R, at + (az * .12f + ax * .13f - ay * .05f) * reach);
         part(P_BESS_L, at);
