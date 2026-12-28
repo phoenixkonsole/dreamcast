@@ -1,0 +1,123 @@
+[English](#english) · [Deutsch](#deutsch)
+
+Everything new since v1.8: three new entries, split screen for Serious Sam, saved games for Medal of Honor, and packages for the Mac again.
+
+## English
+
+### The creator on a Mac
+
+- The window no longer freezes on a Mac. Version 1.8 had no packages for the Mac because of that; now there are two again, for Apple Silicon and Intel
+
+@SATURN_EN@
+
+### New: Quake II and Kingpin
+
+Two new games, each made from its demo. The creator downloads the demo and shows its licence first. The full versions do not work.
+
+- **Quake II:** the three levels of the demo
+- **Kingpin: Life of Crime:** a program of its own that reads the data of the PC demo and rebuilds the game. People may act differently from the original. **For adults only:** brutal violence and very coarse language
+- **Up to four players on one console** with a split screen, against each other or together
+- **Dreamcast and PC together:** next to the disc the creator makes the folder `Quake2_PC` or `Kingpin_PC` with the same game for Windows and Linux (64 bits). Quake II also plays with other programs for Quake II in the levels of the demo, tested with Yamagi Quake II. The original Kingpin cannot join
+- **Network and internet:** a list of open games in the menu, or an address by hand. Finding games on the internet needs a meeting point; there is no public one yet. How to run one: [quake2/online/README.md](../quake2/online/README.md)
+- **Music:** the demos have none, so there are three new pieces for each game, not the music of the originals
+- Not tested: real Windows, two consoles together, the modem, the LAN adapter and the real internet. There is no PC program for macOS
+
+### Medal of Honor: Allied Assault
+
+- **Save anywhere** in the pause menu, on a memory card (one saved game per card, 120 to about 220 blocks). At the start of the game, Y goes on from there. Near the end of the mission a saved game can be too large for a memory card
+- **Checkpoints:** after a defeat, START goes back to the last one in about 2 seconds instead of loading everything again
+- **The mission can be played to its end:** the third and fourth rocket launcher blow up now, and the memory lasts for the whole mission. Tested in Flycast with a test player that cannot die
+- **Subtitles** in English when somebody speaks nearby, with a switch in the menu
+- **Made for a real drive:** the mission loads in 37 seconds with an imitated drive; before, it had not finished after more than a minute
+- Smoother from the village on, at 20 to 27 frames per second in the big fights at the end. The picture stops for about 1.7 seconds while the game saves
+
+### Serious Sam
+
+- **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
+- The game now runs at the right speed when the picture rate is low, with one player too
+- Sounds are no longer cut off at their end
+
+### Command & Conquer: Renegade
+
+- **Soldiers ride along:** every vehicle has as many seats as in the original. Carriers of the bots bring soldiers to the buildings of the other side; you can ride with them or drive bots there yourself
+- Bots now really destroy buildings: in trial matches of six against six, almost half ended before the 20 minutes were up
+- Speed, acceleration and steering of the vehicles come from the data of the original, and the guard tower and the obelisk have their blind spot at the foot
+
+### Sodium Nights
+
+- Signs, cones and barriers fall over when a car hits them, and you can drive onto the pavement where there is room
+- Smoke, sparks, fire, leaves and cones of light, blur at high speed and spoken calls in English and German; blur and calls can be turned off
+- With the PC demo of Need for Speed Underground come its effect pictures, city, road and drift sounds and turbos as well
+- With the data of that demo, the city or a car sometimes did not load after many races. That is fixed
+- About 60 frames per second in Flycast, about 45 with two players
+
+### TORCS and Speed Dreams
+
+- Cars keep their windows at a distance, and tracks fade in instead of popping up
+- TORCS in Flycast: mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
+@SPEED_EN@
+
+### Please note
+
+- Tested in the emulator Flycast only, not on a real console
+- Make images of older versions again to get the changes
+
+## Deutsch
+
+### Der Creator auf dem Mac
+
+- Das Fenster friert auf dem Mac nicht mehr ein. Version 1.8 hatte deshalb keine Pakete für den Mac; jetzt gibt es wieder zwei, für Apple Silicon und Intel
+
+@SATURN_DE@
+
+### Neu: Quake II und Kingpin
+
+Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vorher ihre Lizenz. Die Vollversionen gehen nicht.
+
+- **Quake II:** die drei Level der Demo
+- **Kingpin: Life of Crime:** ein eigenes Programm, das die Daten der PC-Demo liest und das Spiel nachbildet. Die Leute können sich anders verhalten als im Original. **Nur für Erwachsene:** brutale Gewalt und sehr derbe Sprache
+- **Bis zu vier Spieler an einer Konsole** mit geteiltem Bildschirm, gegeneinander oder zusammen
+- **Dreamcast und PC zusammen:** Neben die Disc legt der Creator den Ordner `Quake2_PC` oder `Kingpin_PC` mit demselben Spiel für Windows und Linux (64 Bit). Quake II spielt auch mit anderen Programmen für Quake II in den Leveln der Demo, getestet mit Yamagi Quake II. Das originale Kingpin kann nicht mitspielen
+- **Netz und Internet:** eine Liste der offenen Spiele im Menü oder eine Adresse von Hand. Um Spiele im Internet zu finden, braucht es einen Treffpunkt; einen öffentlichen gibt es noch nicht. Anleitung dafür: [quake2/online/README.md](../quake2/online/README.md)
+- **Musik:** In den Demos ist keine, deshalb gibt es je Spiel drei neue Stücke, nicht die Musik der Originale
+- Nicht getestet: echtes Windows, zwei Konsolen zusammen, Modem, LAN-Adapter und das wirkliche Internet. Für macOS gibt es kein PC-Programm
+
+### Medal of Honor: Allied Assault
+
+- **Speichern überall** im Pausenmenü, auf einer Memory Card (ein Spielstand je Karte, 120 bis etwa 220 Blöcke). Beim Start des Spiels geht es mit Y dort weiter. Gegen Ende der Mission kann ein Spielstand zu groß für eine Memory Card sein
+- **Checkpoints:** Nach einer Niederlage führt START in etwa 2 Sekunden zum letzten zurück, statt alles neu zu laden
+- **Die Mission lässt sich zu Ende spielen:** Der dritte und vierte Raketenwerfer explodieren jetzt, und der Speicher reicht für die ganze Mission. In Flycast getestet, mit unverwundbarem Testspieler
+- **Untertitel** auf Englisch, wenn jemand in der Nähe spricht, im Menü abschaltbar
+- **Für ein echtes Laufwerk gemacht:** Mit nachgeahmtem Laufwerk lädt die Mission in 37 Sekunden, vorher war sie nach über einer Minute nicht fertig
+- Flüssiger ab dem Dorf, in den großen Kämpfen am Schluss mit 20 bis 27 Bildern pro Sekunde. Beim Speichern steht das Bild etwa 1,7 Sekunden
+
+### Serious Sam
+
+- **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
+- Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
+- Geräusche werden am Ende nicht mehr abgeschnitten
+
+### Command & Conquer: Renegade
+
+- **Soldaten fahren mit:** Jedes Fahrzeug hat so viele Plätze wie im Original. Transporter der Bots bringen Soldaten zu den Gebäuden der Gegner; man kann mitfahren oder selbst Bots hinfahren
+- Bots zerstören jetzt wirklich Gebäude: In Probespielen mit 6 gegen 6 endete knapp die Hälfte vor Ablauf der 20 Minuten
+- Tempo, Beschleunigung und Lenkung der Fahrzeuge kommen aus den Daten des Originals, und Wachturm und Obelisk haben am Fuß ihren toten Winkel
+
+### Sodium Nights
+
+- Schilder, Hütchen und Absperrungen fallen um, wenn ein Auto sie trifft, und wo Platz ist, geht es über den Bordstein
+- Rauch, Funken, Feuer, Blätter und Lichtkegel, Unschärfe bei hohem Tempo und Ansagen auf Deutsch und Englisch; Unschärfe und Ansagen lassen sich abschalten
+- Mit der PC-Demo von Need for Speed Underground kommen auch ihre Effektbilder, Stadtgeräusche, Fahrbahn- und Driftgeräusche und Turbos mit
+- Mit den Daten dieser Demo wurden nach vielen Rennen manchmal die Stadt oder ein Auto nicht geladen. Das ist behoben
+- In Flycast rund 60 Bilder pro Sekunde, zu zweit etwa 45
+
+### TORCS und Speed Dreams
+
+- Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
+- TORCS in Flycast: allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
+@SPEED_DE@
+
+### Bitte beachten
+
+- Nur im Emulator Flycast getestet, nicht auf einer echten Konsole
+- Images aus älteren Versionen neu erstellen, um die Änderungen zu bekommen
