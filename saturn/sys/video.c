@@ -326,16 +326,29 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 		}
 		*cc = yes > no;
 	}
+	if (l->i.colornumber < 2) {               /* with a palette: the numbers of the colours first, then all in the order of the texture */
+		static u32 b[16]; const u8 *n = (const u8 *)b; const int turn = fy << 3 | fx; const u16 none = zero & pal[0];
+		if (l->i.colornumber) {
+			u32 last = ~b[0];
+			for (int y = 0; y < 16; y += 2, base += pitch) {
+				const u32 *s = (const u32 *)(v + (base & 0x7FFF8)), p = s[0], q = s[1]; b[y] = p; b[y + 1] = q;
+				if (p != last) groups |= 1u << (p >> 5 & 7) | 1u << (p >> 13 & 7) | 1u << (p >> 21 & 7) | 1u << (p >> 29);
+				if (q != p) groups |= 1u << (q >> 5 & 7) | 1u << (q >> 13 & 7) | 1u << (q >> 21 & 7) | 1u << (q >> 29);
+				last = q;
+			}
+		} else for (int y = 0; y < 16; y += 2, base += pitch) {
+			const u32 s = *(const u32 *)(v + (base & 0x7FFFC)), p = s & 0xFFFF, q = s >> 16;       /* two dots in each byte, the upper half is first */
+			b[y] = (p >> 4 & 15) | (p & 15) << 8 | (p & 0xF000) << 4 | (p & 0x0F00) << 16;
+			b[y + 1] = (q >> 4 & 15) | (q & 15) << 8 | (q & 0xF000) << 4 | (q & 0x0F00) << 16;
+		}
+		for (int i = 0; i < 64; i++) { const int k = n[order[i] ^ turn]; const u32 c = k ? pal[k] : none; dots[i] = c; any |= c; all &= c; }
+		used_colors = groups;
+		return !(any & 0x8000) ? 0 : all ? 2 : 1;
+	}
 	for (int y = 0; y < 8; y++, base += pitch) {
 		u16 *o = line + ((y ^ fy) << 3);
 		const u8 *s = v + (base & 0x7FFFF);
 		switch (l->i.colornumber) {
-		case 0:
-			for (int x = 0; x < 8; x += 2) { int b = *s++, p = b >> 4, q = b & 15; o[x ^ fx] = p ? pal[p] : zero & pal[0]; o[(x + 1) ^ fx] = q ? pal[q] : zero & pal[0]; }
-			break;
-		case 1:
-			for (int x = 0; x < 8; x++) { int b = *s++; o[x ^ fx] = b ? pal[b] : zero & pal[0]; groups |= 1u << (b >> 5); }
-			break;
 		case 2:
 			for (int x = 0; x < 8; x++, s += 2) { int b = (s[0] << 8 | s[1]) & 2047; o[x ^ fx] = b ? colors[l->colors][b] : zero & colors[l->colors][0]; }
 			break;
