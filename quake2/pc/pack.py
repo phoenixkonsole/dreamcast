@@ -14,6 +14,8 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["strip", "-o", linux, os.path.join(build, "pc", name + ".bin")], check=True)
     files = [(name + ".exe", os.path.join(build, "win", name + ".exe"), 0o644), (name + ".x86_64", linux, 0o755),
              ("SDL2.dll", os.path.join(sdl, "SDL2.dll"), 0o644), ("SDL2.txt", os.path.join(here, "SDL2.txt"), 0o644),
+             ("GPL-3.txt", os.path.join(here, "..", "..", "engine", "COPYING.txt"), 0o644),
+             ("GPL-2.txt", os.path.join(here, "..", "..", "engine", "quake2", "COPYING.txt"), 0o644),
              ("README.txt", os.path.join(here, name + ".txt"), 0o644)]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for to, path, mode in files:

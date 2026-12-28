@@ -34,6 +34,6 @@ A server without a picture (Linux; it needs no screen):
 It listens at UDP port 27910 (+set port NUMBER). "status" and "quit" can be
 typed. How to run a meeting point: quake2/online/README.md of the project.
 
-The program is free software (GPL v3) without any warranty. Source code:
+The program is free software (GPL v3, see GPL-3.txt) without any warranty. Source:
 https://github.com/phoenixkonsole/dreamcast, folders quake2 and engine/quake2.
-It uses the source code of Quake II by id Software.
+It uses the source code of Quake II by id Software (GPL v2 or later, GPL-2.txt).

@@ -54,7 +54,7 @@ def test_disc(tmp_path, game):
     assert entries[fnv("default.cfg")] == b"// nothing\n"
     assert sorted(os.listdir(tmp_path / "out")) == [game.TARGET + "_GDI", game.TARGET + "_PC"]
     folder = tmp_path / "out" / (game.TARGET + "_PC")
-    assert sorted(os.listdir(folder)) == sorted(["README.txt", "SDL2.dll", "SDL2.txt", "data.q2d", "online.txt", game.KEY + ".exe", game.KEY + ".x86_64"])
+    assert sorted(os.listdir(folder)) == sorted(["GPL-2.txt", "GPL-3.txt", "README.txt", "SDL2.dll", "SDL2.txt", "data.q2d", "online.txt", game.KEY + ".exe", game.KEY + ".x86_64"])
     assert (folder / "data.q2d").read_bytes() == data
     assert (folder / "online.txt").read_bytes() == files["online.txt"]
     assert (folder / (game.KEY + ".exe")).read_bytes()[:2] == b"MZ" and os.access(folder / (game.KEY + ".x86_64"), os.X_OK)
