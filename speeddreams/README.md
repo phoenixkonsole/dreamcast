@@ -49,7 +49,8 @@ make -C speeddreams bench DATA=...              # Disc, die nur die Rechenzeit m
 ## Stand
 
 Getestet nur in Flycast, **nicht auf einer echten Konsole**. Auf allen 14 Strecken kommen sechs Computerfahrer ins Ziel. Mit
-fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mit etwa 35. Das Laden einer Strecke dauert dort 2 bis
+acht Autos auf der Strecke läuft es dort allein meist mit 47 bis 60 Bildern je Sekunde, zu zweit mit 37 bis 49, zu viert mit
+29 bis 39 und im Gedränge am Start mit etwa 25. Das Laden einer Strecke dauert dort 2 bis
 4 Sekunden, von einer CD länger.
 
 * Die Physik rechnet wie das Original in Schritten von 2 ms, bei vielen Autos von bis zu 4 ms. Die Rundenzeiten der
