@@ -355,6 +355,7 @@ static void profile(void) {
 }
 #endif
 
+#define SLOWEST 176                          /* see saturn_clock */
 int main(void) {
 	dbgio_dev_select("scif");
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
@@ -405,6 +406,7 @@ int main(void) {
 		if (now + 1000 < due) thd_sleep((due - now) / 1000);
 		s64 late = now - due;
 		saturn_skip = late > (s64)step && skipped < 3; skipped = saturn_skip ? skipped + 1 : 0;
+		if (late > (s64)step && skipped == 3) { if (saturn_clock > SLOWEST) saturn_clock -= 2; } else if (late < (s64)step && saturn_clock < 256) saturn_clock++;
 		if (late > 200000) due = now;
 		due += step;
 		if (!saturn_skip) { show_note(); drawn++; }
@@ -429,9 +431,9 @@ int main(void) {
 			u32 t = timer_ms_gettime64();
 			printf("S68 %d blocks %d -> %d, %d flushes, %d alone, entered %d: time %d, rare %d, new %d, long jump %d\n", m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.flushes, m68k_stats.interpreted, m68k_stats.enters,
 			       m68k_stats.why[0], m68k_stats.why[1], m68k_stats.why[2], m68k_stats.why[3]); m68k_stats.enters = m68k_stats.interpreted = 0; memset(m68k_stats.why, 0, sizeof m68k_stats.why);
-			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
+			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
-			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC);
+			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
 			{ extern int video_again_vram, video_again_color, video_new, video_lost; printf("SAT textures: %d new, %d without room, %d written, %d other colours, FBCR %x TVMR %x PTMR %x TVMD %x BGON %x erase %x %x\n", video_new, video_lost, video_again_vram, video_again_color, Vdp1Regs->FBCR, Vdp1Regs->TVMR, Vdp1Regs->PTMR, Vdp2Regs->TVMD, Vdp2Regs->BGON, Vdp1Regs->EWLR, Vdp1Regs->EWRR); video_lost = video_new = video_again_vram = video_again_color = 0; }
 #ifdef STATS_WHERE
 			{ extern u32 jit_where[1024][2]; printf("SAT slow:"); for (int k = 0; k < 14; k++) { int b = 0; for (int i = 1; i < 1024; i++) if (jit_where[i][1] > jit_where[b][1]) b = i; printf(" %c%08lx %lu", jit_where[b][0] & 1 ? 'w' : 'r', (unsigned long)jit_where[b][0] & ~3ul, (unsigned long)jit_where[b][1]); jit_where[b][1] = 0; } printf("\n"); memset(jit_where, 0, 1024 * 8); }

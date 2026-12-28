@@ -409,6 +409,15 @@ static void timers(SH2_struct *c, u32 n) {
 	if (yabsys.use_sh2_dma_timing) sh2_dma_exec(c, n);
 }
 
+/* Does anybody notice when the beam goes back? Else a line is one step instead of two. */
+extern int vdp2_watched;
+static int beam_matters(void) {
+	return vdp2_watched || !(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
+	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3;
+}
+/* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
+ * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
+int saturn_clock = 256;
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
@@ -416,17 +425,18 @@ void saturn_frame(void) {
 	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 65536 / 50 / 313) : (u32)(44100.0 * 65536 / 59.94 / 263);
 	const u32 m68k = yabsys.IsPal ? (u32)(11289600.0 * 256 / 50 / 313) : (u32)(11289600.0 * 256 / 59.94 / 263);
 	static u32 m68k_frac;
+	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
 		yabsys.SH2CycleFrac += line;
-		u32 all = (yabsys.SH2CycleFrac >> 11) << 1, blank = all / 10;
+		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
-		run_both(all - blank);
-		Vdp2HBlankIN();
-		run_both(blank);
+		const u32 done = all * saturn_clock >> 8;
+		if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
+		else { run_both(done); Vdp2HBlankIN(); }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		ScuExec(all);
 		Vdp2HBlankOUT();
-		yabsys.LineCount++;
+		if (!(++yabsys.LineCount & 7)) split = beam_matters();
 		if (yabsys.LineCount == yabsys.VBlankLineCount) { SmpcINTBACKEnd(); Vdp2VBlankIN(); }
 		else if (yabsys.LineCount == yabsys.MaxLineCount) Vdp2VBlankOUT();
 		yabsys.UsecFrac += usec;

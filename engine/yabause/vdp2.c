@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include "vdp2.h"
+extern int vdp2_watched;
 #include "debug.h"
 #include "peripheral.h"
 #include "scu.h"
@@ -356,6 +357,7 @@ void Vdp2VBlankIN(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+int vdp2_watched; /* pictures since the program has looked at the beam: counted down in saturn.c */
 void Vdp2HBlankIN(void) {
    Vdp2Regs->TVSTAT |= 0x0004;
    ScuSendHBlankIN();
@@ -497,6 +499,7 @@ u16 FASTCALL Vdp2ReadWord(u32 addr) {
       case 0x004:
       {
          u16 tvstat = Vdp2Regs->TVSTAT;
+         vdp2_watched = 3;
 
          // Clear External latch and sync flags
          Vdp2Regs->TVSTAT &= 0xFCFF;
