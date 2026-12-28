@@ -685,6 +685,24 @@ static void d_mode(int yes) { MOVI((yes ? 8 : 0) | JIT_DN, 0); E(0x4028); E(0x40
 static int d_at(int r) { return f_at(fr1() ? r : r & 30); }
 static void d_load(int r, int n) { fp_addr(d_at(r) + 4); E(0xF006 | n << 8 | 13 << 4); ADDI(-4, 0); E(0xF006 | (n + 1) << 8 | 13 << 4); }
 static void d_store(int r, int n) { fp_addr(d_at(r) + 4); E(0xF007 | 13 << 8 | n << 4); ADDI(-4, 0); E(0xF007 | 13 << 8 | (n + 1) << 4); }
+/* Several in a row: the mode stays, and the last result is still in dr0. r: its register, or -1 */
+static u16 *just_d; static int just_dr;
+static int d_same(int r) { return fr1() ? r : r & 30; }
+static int d_more(void) { if (just_d != o || loop_at == o) return -1; o -= 3; return just_dr; }
+static void d_end(int d) { d_store(d, 0); d_mode(0); just_d = o; just_dr = d_same(d); }
+/* f to dr0 and ft, if there is one, to dr2; 64 bits from then on. The register the second one is in; -1: they were exchanged */
+static int d_get(int f, int ft, int may_swap) {
+	int r = d_more(), a = d_same(f), b = ft < 0 ? -1 : d_same(ft), second = 2;
+	if (r >= 0) {
+		if (b == a) { second = 0; if (a != r) d_load(f, 0); }
+		else if (a == r) { if (b >= 0) d_load(ft, 2); }
+		else if (b == r) { if (may_swap) d_load(f, 2); else { E(0xF20C); E(0xF31C); d_load(f, 0); } }
+		else { d_load(f, 0); if (b >= 0) d_load(ft, 2); }
+		return second;
+	}
+	d_load(f, 0); if (b == a) second = 0; else if (b >= 0) d_load(ft, 2);
+	d_mode(1); return second;
+}
 static int fpu(int i) {                             /* instruction 17 without branches; 0: not here */
 	u32 op = ins[i].op; int ft = op >> 16 & 31, f = op >> 11 & 31, d = op >> 6 & 31, n = op & 63;
 	switch (op >> 21 & 31) {
@@ -707,7 +725,7 @@ static int fpu(int i) {                             /* instruction 17 without br
 			E(0xF000 | n | t << 8 | b << 4); fdone(d, t); return 1;
 		case 4: case 5: case 7: a = fuse(f, 0); t = fdef(d, 0); if (t != a) E(0xF00C | t << 8 | a << 4); E((n == 4 ? 0xF06D : n == 5 ? 0xF05D : 0xF04D) | t << 8); fdone(d, t); return 1;
 		case 6: a = fuse(f, 0); t = fdef(d, a); if (t != a) E(0xF00C | t << 8 | a << 4); fdone(d, t); return 1;
-		case 33: a = fuse(f, 0); E(0xF01D | a << 8); d_mode(1); E(0xF0AD); d_mode(0); d_store(d, 0); return 1;
+		case 33: a = fuse(f, 0); E(0xF01D | a << 8); d_mode(1); E(0xF0AD); d_end(d); return 1;
 		case 13: a = fuse(f, 0); t = fdef(d, 0); E(0xF03D | a << 8); E(0xF00D | t << 8); fdone(d, t); return 1;
 		}
 		return 0;
@@ -715,20 +733,20 @@ static int fpu(int i) {                             /* instruction 17 without br
 	case 17:
 		if (n >= 48) {
 			int c = n & 7; if (c < 2) { MOVI(0, 2); ctx_store(2, C_FCC); return 1; }
-			d_load(f, 0); d_load(ft, 2); t_reg = -1; d_mode(1);
-			if (c < 4) E(0xF204); else E(0xF205);
-			if (c >= 6) { u16 *p = o; E(0x8900); E(0xF204); p[0] = 0x8900 | ((int)(o - p) - 2); }
-			MOVT(2); d_mode(0); ctx_store(2, C_FCC); t_reg = -1; return 1;
+			{ int k = d_get(f, ft, 0) << 8; t_reg = -1;
+			if (c < 4) E(0xF004 | k); else E(0xF005 | k);
+			if (c >= 6) { u16 *p = o; E(0x8900); E(0xF004 | k); p[0] = 0x8900 | ((int)(o - p) - 2); }
+			MOVT(2); d_mode(0); ctx_store(2, C_FCC); t_reg = -1; return 1; }
 		}
 		switch (n) {
-		case 0: case 1: case 2: case 3: d_load(f, 0); d_load(ft, 2); d_mode(1); E(0xF020 | n); d_mode(0); d_store(d, 0); return 1;
-		case 4: d_load(f, 0); d_mode(1); E(0xF06D); d_mode(0); d_store(d, 0); return 1;
+		case 0: case 1: case 2: case 3: { int k = d_get(f, ft, n == 0 || n == 2); E(0xF000 | k << 4 | n); d_end(d); return 1; }
+		case 4: d_get(f, -1, 0); E(0xF06D); d_end(d); return 1;
 		case 5: case 6: case 7: d_load(f, 0); if (n == 5) E(0xF05D); else if (n == 7) E(0xF04D); d_store(d, 0); return 1;
-		case 13: d_load(f, 0); d_mode(1); E(0xF03D); d_mode(0); E(0xF00D); fdone(d, 0); return 1;
-		case 32: d_load(f, 0); d_mode(1); E(0xF0BD); d_mode(0); E(0xF00D); fdone(d, 0); return 1;
+		case 13: d_get(f, -1, 0); E(0xF03D); d_mode(0); E(0xF00D); fdone(d, 0); return 1;
+		case 32: d_get(f, -1, 0); E(0xF0BD); d_mode(0); E(0xF00D); fdone(d, 0); return 1;
 		}
 		return 0;
-	case 20: if (n == 33) { int a = fuse(f, 0); E(0xF01D | a << 8); d_mode(1); E(0xF02D); d_mode(0); d_store(d, 0); return 1; }
+	case 20: if (n == 33) { int a = fuse(f, 0); E(0xF01D | a << 8); d_mode(1); E(0xF02D); d_end(d); return 1; }
 		if (n == 32) { int a = fuse(f, 0), t = fdef(d, 0); E(0xF01D | a << 8); E(0xF02D | t << 8); fdone(d, t); return 1; } return 0;
 	}
 	return 0;
@@ -1056,9 +1074,14 @@ static int cleans(u32 pc) {
 static void skip_cleaning(u32 pc) {                 /* the registers are where they are in the loop; the last time is left for the loop itself */
 	u32 op = code_at(pc + 4); int r = host[op >> 21 & 31], e = host[op >> 16 & 31]; if (r < 0 || e < 0) return;
 	E(0x3002 | r << 8 | e << 4); u16 *none = o; E(0x8900);                       /* cmp/hs: at the end already? */
-	MOV(e, 0); SUB(r, 0); E(0x4009); E(0x4009); MOV(0, 2);                      /* lines */
-	if (cpi == 2) { E(0x4208); SHLL(2); } else if (cpi == 3) { ADD(0, 2); ADD(0, 2); E(0x4208); } else { E(0x4208); E(0x4208); }       /* 4 instructions each */
-	E(0x3002 | 2 << 8 | 12 << 4); u16 *late = o; E(0x8900);                       /* not that much time */
+	MOV(e, 0); SUB(r, 0); E(0x4009); E(0x4009); u16 *late;
+	if (cpi == 3) {                                 /* all or nothing: 12 cycles each */
+		MOV(0, 2); ADD(0, 2); ADD(0, 2); E(0x4208); E(0x3002 | 2 << 8 | 12 << 4); late = o; E(0x8900);
+	} else {                                        /* as many as there is time for, 8 or 16 */
+		MOV(12, 2); E(0x4209); if (cpi == 2) SHLR(2); else E(0x4209); ADDI(-1, 2);
+		CMPGT(2, 0); E(0x8B00); MOV(2, 0);           /* bf over it */
+		CMPPL(0); late = o; E(0x8B00); MOV(0, 2); E(0x4208); if (cpi == 2) SHLL(2); else E(0x4208);
+	}
 	E(0x4008); E(0x4008); ADD(0, r); SUB(2, 12);
 	*none |= (int)(o - none) - 2; *late |= (int)(o - late) - 2; t_reg = -1;
 }
@@ -1076,7 +1099,7 @@ static u16 *build(u32 pc, Block *b) {
 	for (int n = 0; n < 8; n++) { int best = 0; for (int k = 1; k < 32; k++) if (host[k] < 0 && weight[k] > weight[best] ) best = k; if (weight[best] < 4) break; host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
 	for (int n = 0; n < 12; n++) { int best = -1; for (int k = 0; k < 32; k++) if (fhost[k] < 0 && !(fbad & BIT(k)) && fweight[k] > 0 && (best < 0 || fweight[k] > fweight[best])) best = k; if (best < 0) break; fhost[best] = forder[n]; }
-	memset(&q, 0, sizeof q); nlit = nouts = 0; just = NULL; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
+	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; ahead_from = ahead_to = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
 	if (loop_pc) for (int i = 0; i < nins; i++) { int c = ins[i].op >> 26, f = ins[i].op & 63; if (c == 55 || c == 39 || c == 24 || c == 25 || c == 26 || c == 27 || (c == 0 && (f >= 44 || f == 16 || f == 18 || (f >= 20 && f < 24) || f >= 28) && !(f >= 32 && f < 44))) loop_pc = 0; }

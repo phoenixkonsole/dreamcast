@@ -19,7 +19,7 @@ static struct {
 	Mat model[32], proj, both; int depth, fresh, flat;       /* fresh: both is right; flat: w is always the same */
 	float sx, sy, sz, tx, ty, tz;                   /* viewport, in points; depth 0..1 */
 	u32 mode; int tex_on, tex_tile; float ts, tt;
-	int lights, lit; struct { float r, g, b, x, y, z; } light[9]; float dir[9][3], look[2][3], look_m[2][3];
+	int lights, lit; struct Light { float r, g, b, x, y, z; } light[9]; float dir[9][3], look[2][3], look_m[2][3];
 	float fm, fo;
 	Vert v[80]; u32 half1, half2, sprite; float spr_x, spr_y; int spr_fx, spr_fy;
 } g;
@@ -72,7 +72,7 @@ static void light_up(void) {
 static inline u8 outside(float x, float y, float z, float w) {
 	u8 o = 0; if (x < -w) o = OUT_L; else if (x > w) o = OUT_R; if (y < -w) o |= OUT_B; else if (y > w) o |= OUT_T;
 	if (z < -w || w < .001f) o |= OUT_NEAR; else if (z > w) o |= OUT_FAR;
-	float far = w * 8; if (x < -far || x > far || y < -far || y > far) o |= OUT_WIDE;
+	if (o || w < 0) { float far = w * 8; if (x < -far || x > far || y < -far || y > far) o |= OUT_WIDE; }
 	return o;
 }
 static inline void place(Vert *v) {                 /* on the screen; only for what lies before the eye */
@@ -82,7 +82,8 @@ static void corners(u32 a, int n, int to) {
 	if (to < 0 || n <= 0 || to + n > 80 || a + n * 16 > rdram_size || rdp_late()) return;
 	if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
 	int lit = !!(g.mode & G_LIGHT), gen = lit && g.mode & G_TEXGEN, fog = !!(g.mode & G_FOG); if (lit && !g.lit) light_up();
-	const u32 *s = &RAM32(a & ~3u); Vert *v = &g.v[to]; const Mat *m = &g.both;
+	const u32 *s = &RAM32(a & ~3u); Vert *v = &g.v[to]; const Mat *m = &g.both; const float part = 1 / 255.f; const struct Light *all = &g.light[g.lights];
+	const float ts = g.ts, tt = g.tt; const int lights = g.lights, mode = g.mode;
 #ifdef _arch_dreamcast
 	mat_load((const matrix_t *)&g.both); (void)m;    /* nothing in between uses it */
 #endif
@@ -96,23 +97,23 @@ static void corners(u32 a, int n, int to) {
 		v->x = ROW(0); v->y = ROW(1); v->z = ROW(2); v->w = ROW(3);
 #endif
 		if (gen) {}
-		else { v->p.s = (s16)(s[2] >> 16) * g.ts; v->p.t = (s16)s[2] * g.tt; }
-		v->rgba = c; v->p.a = (c & 255) * (1 / 255.f);
+		else { v->p.s = (s16)(s[2] >> 16) * ts; v->p.t = (s16)s[2] * tt; }
+		v->rgba = c; float alpha;
 		if (lit) {
-			float nx = (s8)(c >> 24), ny = (s8)(c >> 16), nz = (s8)(c >> 8), r = g.light[g.lights].r, gr = g.light[g.lights].g, b = g.light[g.lights].b;
-			for (int i = 0; i < g.lights; i++) { float d = nx * g.dir[i][0] + ny * g.dir[i][1] + nz * g.dir[i][2]; if (d > 0) { r += d * g.light[i].r; gr += d * g.light[i].g; b += d * g.light[i].b; } }
+			float nx = (s8)(c >> 24), ny = (s8)(c >> 16), nz = (s8)(c >> 8), r = all->r, gr = all->g, b = all->b;
+			for (int i = 0; i < lights; i++) { float d = nx * g.dir[i][0] + ny * g.dir[i][1] + nz * g.dir[i][2]; if (d > 0) { r += d * g.light[i].r; gr += d * g.light[i].g; b += d * g.light[i].b; } }
 			v->p.r = r > 1 ? 1 : r; v->p.g = gr > 1 ? 1 : gr; v->p.b = b > 1 ? 1 : b;
 			if (gen) {
 				float u = nx * g.look_m[0][0] + ny * g.look_m[0][1] + nz * g.look_m[0][2], w = nx * g.look_m[1][0] + ny * g.look_m[1][1] + nz * g.look_m[1][2];
-				if (g.mode & G_LINEAR) { u = u < -1 ? -1 : u > 1 ? 1 : u; w = w < -1 ? -1 : w > 1 ? 1 : w; u = 1 - acosf(u) * .63661977f; w = 1 - acosf(w) * .63661977f; }
+				if (mode & G_LINEAR) { u = u < -1 ? -1 : u > 1 ? 1 : u; w = w < -1 ? -1 : w > 1 ? 1 : w; u = 1 - acosf(u) * .63661977f; w = 1 - acosf(w) * .63661977f; }
 				v->p.s = (u + 1) * 16384.f * g.ts; v->p.t = (w + 1) * 16384.f * g.tt;
 			}
-		} else { v->p.r = (c >> 24) * (1 / 255.f); v->p.g = (c >> 16 & 255) * (1 / 255.f); v->p.b = (c >> 8 & 255) * (1 / 255.f); }
+		} else { v->p.r = (int)(c >> 24) * part; v->p.g = (int)(c >> 16 & 255) * part; v->p.b = (int)(c >> 8 & 255) * part; }
 		v->out = outside(v->x, v->y, v->z, v->w);
 		if (g.no_near && v->w >= .001f) v->out &= ~OUT_NEAR;
 		if (v->w >= .001f) place(v);
-		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; v->p.a = f < 0 ? 0 : f > 1 ? 1 : f; }
-		v->p.fog = v->p.a; v->p.stamp = 0;
+		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; alpha = f < 0 ? 0 : f > 1 ? 1 : f; } else alpha = (int)(c & 255) * part;
+		v->p.a = v->p.fog = alpha; v->p.stamp = 0;
 	}
 }
 static void cut(const Vert *a, const Vert *b, float t, Vert *o) {
