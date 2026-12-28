@@ -533,13 +533,13 @@ void run(const char *name, bool night) {
     game.reset();
     game.screen = Game::PLAY;
     if (night) game.beginNight(night::TRAIL_RUN);
-    else if (TOUR == 2) game.beginValley(valley::SNEAK);
+    else if (TOUR == 2) game.beginValley(!strcmp(name, "lauf20") ? valley::HUNTERS : !strcmp(name, "lauf21") ? valley::PRIEST : valley::SNEAK);
     else if (TOUR == 3) game.beginIce(ice::LANDING);
     else if (TOUR == 9) game.beginRing(!strcmp(name, "lauf90") ? ring::ARRIVE : !strcmp(name, "lauf91") ? ring::REVOLT : !strcmp(name, "lauf92") ? ring::LINE1 : !strcmp(name, "lauf93") ? ring::STEPS : ring::CHAINS);
     else if (TOUR == 8) game.beginNeon(!strcmp(name, "lauf80") ? neon::ARRIVE : !strcmp(name, "lauf81") ? neon::TURN : !strcmp(name, "lauf82") ? neon::BARRICADE : neon::RIDE);
     else if (TOUR == 7) game.beginLast(last::ARRIVE);
-    else if (TOUR == 6) game.beginShore(shore::BEACH);
-    else if (TOUR == 5) game.beginWar(!strcmp(name, "lauf8") ? war::HOLD : !strcmp(name, "lauf9") ? war::WOODS : war::ADVANCE);
+    else if (TOUR == 6) game.beginShore(!strcmp(name, "lauf60") ? shore::LANDING : !strcmp(name, "lauf61") ? shore::BEACH : !strcmp(name, "lauf62") ? shore::BUNKER : !strcmp(name, "lauf63") ? shore::BATTERY : shore::GAP);
+    else if (TOUR == 5) game.beginWar(!strcmp(name, "lauf8") ? war::HOLD : !strcmp(name, "lauf9") ? war::WOODS : !strcmp(name, "lauf50") ? war::BATTERY : !strcmp(name, "lauf51") ? war::GUNS : war::ADVANCE);
     else if (TOUR == 4) game.beginCity(!strcmp(name, "lauf5") ? city::ARRIVE : !strcmp(name, "lauf6") ? city::ALARM : city::BREACH);
     else {
         game.goal = story::FIND_OPERATOR;
@@ -549,20 +549,25 @@ void run(const char *name, bool night) {
         game.me.pos = grounded(TRAIL[0]);
         game.squad[WHITLOCK].pos = grounded(TRAIL[0] + Vec{2, -2});
     }
-    gfx::adapt = TOUR == 9;
+    const int steps = TOUR == 1 ? 2 : 1;                // ein Schritt je Bild wie im Spiel, damit die Regelung dieselbe Zeit hat
+    unsigned lost = 0, full = 0;
+    gfx::adapt = steps == 1;
     unsigned frames = 0, over = 0, worst = 0, slow[gfx::PARTS] = {};
     uint64_t sum = 0, part[gfx::PARTS] = {};
     float most = 0;
     for (; game.screen == Game::PLAY && frames < 1000 && (TOUR == 9 ? game.arc < ring::DONE : TOUR == 8 ? game.era < neon::DONE : TOUR == 7 ? game.fate < last::DONE : TOUR == 6 ? game.beach < shore::DONE : TOUR == 5 ? game.field < war::DONE : TOUR == 4 ? game.town < city::DONE : TOUR == 3 ? game.lake < ice::DONE : TOUR == 2 ? game.vale <= valley::PRIEST : night ? game.stage == night::TRAIL_RUN : game.goal == story::FIND_OPERATOR); ++frames) {
-        for (int k = 0; k < (TOUR == 1 ? 2 : 4); ++k) { game.step(play(game), 1 / 30.f); if (TOUR != 1) game.me.health = 100; }
+        for (int k = 0; k < steps; ++k) { game.step(play(game), 1 / 30.f); if (TOUR != 1) game.me.health = 100; }
         gfx::frame(game);
         const gfx::Stats &s = gfx::stats;
         sum += s.buildUs;
         over += s.buildUs > 30000;
+        lost += s.dropped;
+        if (s.dropped) printf("[lauf] Bild %u verwirft %d, Stufe %.2f: Pflanzen %u, Boden %u, Modelle %u, Himmel %u, Figuren %u, Rest %u\n", frames, int(s.dropped), double(gfx::ease), s.points[1], s.points[2], s.points[3], s.points[4], s.points[5], s.points[6]);
+        if (unsigned(s.vertices) > full) full = s.vertices;
         for (int k = 0; k < gfx::PARTS; ++k) part[k] += s.part[k];
         if (s.buildUs > worst) { worst = s.buildUs; most = TOUR != 1 ? game.me.pos.y : night ? game.way : flat(game.me.pos, TRAIL[0]); memcpy(slow, s.part, sizeof slow); }
     }
-    printf("[lauf] %s %u Bilder, Mittel %u, Spitze %u bei %d m, über 30 ms: %u\n", name, frames, unsigned(sum / frames), worst, int(most), over);
+    printf("[lauf] %s %u Bilder, Mittel %u, Spitze %u bei %d m, über 30 ms: %u, höchstens %u Eckpunkte, %u verworfen\n", name, frames, unsigned(sum / frames), worst, int(most), over, full, lost);
     static const char *const names[] = {"Vorarbeit", "Pflanzen", "Boden", "Modelle", "Himmel", "Figuren", "Effekte", "Senden"};
     for (int k = 0; k < gfx::PARTS; ++k) printf("[lauf]   %-10s Mittel %5u, im teuersten Bild %5u\n", names[k], unsigned(part[k] / frames), slow[k]);
     printf("[tour] bereit %s\n", name);
@@ -950,6 +955,7 @@ const ShoreStop SHORE_STOPS[] = {
 };
 
 void visitShore() {
+    if (*only) for (const char *n : {"lauf60", "lauf61", "lauf62", "lauf63", "lauf64"}) run(n, false);
     for (const ShoreStop &s : SHORE_STOPS) if (wanted(s.name)) {
         game.reset();
         game.screen = Game::PLAY;
@@ -1261,7 +1267,7 @@ void tour() {
 #endif
     for (;;) {
         if (TOUR == 2) {
-            if (*only) run("lauf3", false);
+            if (*only) for (const char *n : {"lauf3", "lauf20", "lauf21"}) run(n, false);
             visitVale();
             continue;
         }
@@ -1286,7 +1292,7 @@ void tour() {
             continue;
         }
         if (TOUR == 5) {
-            if (*only) for (const char *n : {"lauf8", "lauf9", "lauf10"}) run(n, false);
+            if (*only) for (const char *n : {"lauf8", "lauf9", "lauf10", "lauf50", "lauf51"}) run(n, false);
             visitField();
             continue;
         }

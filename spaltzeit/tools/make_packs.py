@@ -11,6 +11,7 @@ Hauptspeicher bleibt. Aufbau, alles je 4 Byte:
     "SPP1", Zahl der Dateien, davon flüchtig, Anfang und Größe des Blocks,
     größte flüchtige Datei; dann je Datei Name (24 Byte), Ort, Größe
 """
+import functools
 import os
 import struct
 import sys
@@ -87,6 +88,76 @@ SPARE = """snag0.msh snag2.msh crag0.msh crag2.msh rock30.msh rock32.msh tent32.
 BOTH = """raptor.tex longneck.tex longneck.skn boom.wav""".split()
 
 
+def strips(T):
+    """Dreiecke zu Streifen verbinden, beginnend bei denen mit den wenigsten Nachbarn. Der Umlaufsinn bleibt."""
+    edge = {}
+    for i, t in enumerate(T):
+        for k in range(3):
+            edge.setdefault((t[k], t[(k + 1) % 3]), []).append(i)
+    used = [False] * len(T)
+
+    def free(a, b):                             # freies Dreieck mit der Kante a->b
+        return next((i for i in edge.get((a, b), ()) if not used[i]), None)
+
+    def walk(i, k):
+        s, took = [T[i][k], T[i][(k + 1) % 3], T[i][(k + 2) % 3]], [i]
+        used[i] = True
+        while (j := free(s[-1], s[-2]) if len(s) % 2 else free(s[-2], s[-1])) is not None:
+            used[j] = True
+            took.append(j)
+            s.append(next(v for v in T[j] if v not in (s[-1], s[-2])))
+        for j in took:
+            used[j] = False
+        return s, took
+    out, left = [], dict.fromkeys(range(len(T)))
+    while left:
+        few = [i for i, _ in zip(left, range(40))]
+        i = min(few, key=lambda i: sum(free(T[i][(k + 1) % 3], T[i][k]) is not None for k in range(3)))
+        s, took = max((walk(i, k) for k in range(3)), key=lambda q: len(q[1]))
+        for j in took:
+            used[j] = True
+            del left[j]
+        out.append(s)
+    return out
+
+
+@functools.cache
+def woven(f):
+    """Netze aus losen Dreiecken als Streifen: dasselbe Bild mit weniger Eckpunkten."""
+    d = (SRC / f).read_bytes()
+    count, at, out = struct.unpack_from("<I", d, 4)[0], 8, b""
+    for _ in range(count):
+        head = struct.unpack_from("<4I", d, at)
+        first = at
+        at += 16 + 24 * head[2]
+        if head[3] >> 31:
+            at += 2 * (head[3] & 0x7fffffff)
+            out += d[first:at]
+            continue
+        t = struct.unpack_from(f"<{3 * head[3]}H", d, at)
+        at += head[3] * 6 + 3 & ~3
+        T = [t[k:k + 3] for k in range(0, len(t), 3)]
+        plain, k = 0, 0
+        while k < len(T):                       # so zeichnet drawMesh sie sonst: Vierecke am Stück
+            quad = k + 1 < len(T) and T[k + 1][0] == T[k][0] and T[k + 1][1] == T[k][2]
+            plain, k = plain + (4 if quad else 3), k + 1 + quad
+        good = [q for q in T if len(set(q)) == 3]
+        S = strips(good)
+        turn = lambda q: min((q[k], q[(k + 1) % 3], q[(k + 2) % 3]) for k in range(3))
+        assert sorted(map(turn, good)) == sorted(turn((s[k + k % 2], s[k + 1 - k % 2], s[k + 2])) for s in S for k in range(len(s) - 2)), f
+        if sum(map(len, S)) >= plain:
+            out += d[first:at]
+            continue
+        saved[f] = saved.get(f, 0) + plain - sum(map(len, S))
+        words = [w for s in S for w in (len(s), *s)] + [0]
+        words += [0] * (len(words) & 1)
+        out += struct.pack("<4I", *head[:3], 1 << 31 | len(words)) + d[first + 16:first + 16 + 24 * head[2]] + struct.pack(f"<{len(words)}H", *words)
+    return d[:8] + out
+
+
+saved = {}
+
+
 def pack(name, files, room=0):
     """room: so viel Speicher am Stück braucht das größte Kapitel, steht im gemeinsamen Paket."""
     if "STUMM" in os.environ:
@@ -99,7 +170,7 @@ def pack(name, files, room=0):
     def add(f, step):
         nonlocal at
         f, name = (f.split(":") * 2)[:2] if ":" in f else (f, f)
-        d = (SRC / f).read_bytes()
+        d = woven(f) if f.endswith(".msh") else (SRC / f).read_bytes()
         assert len(name) < 24, name
         entries.append(struct.pack("<24sII", name.encode(), at, len(d)))
         d += b"\0" * (-len(d) % step)
@@ -134,3 +205,4 @@ ALSO = "agony.wav agony2.wav boom.wav stump.msh head_ruiz.tex head_kowalski.tex 
 own = [f for f in third + fourth + fifth + sixth + seventh + eighth + ninth if f not in ALSO]              # was sonst kein Kapitel hat
 first = [f for f in every if f not in COMMON + second + own + SPARE]
 pack("gemein", COMMON, max(pack("kapitel1", first), pack("kapitel2", SECOND + BOTH), pack("kapitel3", THIRD), pack("kapitel4", FOURTH + ["boom.wav"]), pack("kapitel5", FIFTH + ["boom.wav"]), pack("kapitel6", SIXTH), pack("kapitel7", SEVENTH), pack("kapitel8", EIGHTH), pack("kapitel9", NINTH)))
+print("Streifen sparen Eckpunkte:", ", ".join(f"{f[:-4]} {n}" for f, n in sorted(saved.items(), key=lambda q: -q[1])[:30]))

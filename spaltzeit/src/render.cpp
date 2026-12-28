@@ -1,3 +1,4 @@
+unsigned zz[8];
 #include "text.h"
 #include "render.h"
 
@@ -701,11 +702,35 @@ void drawTile(int ci, int cj) {
     }
 }
 
-// Vor den Booten und in der Brandung färbt sich das Meer
-uint32_t bloody(uint32_t c, float x, float y, float time) {
-    const float patch = .55f + .45f * sinf(x * .21f + time * .10f) * sinf(y * .33f - time * .08f + x * .05f);
-    const float surf = clamp((y - 92) * .06f, 0, 1), boat = expf(-((x - 241) * (x - 241) + (y - 111) * (y - 111)) * .0045f);
-    return blend(c, 0xff6e1812, clamp(surf * patch * .62f + boat * .8f, 0, .88f) * bled);
+// Vor den Booten und in der Brandung färbt sich das Meer. Alle Wellen hängen nur von der Spalte
+// oder nur von der Zeile ab: einmal je Bild in Tabellen, sonst kostet das Meer 3 ms.
+struct SeaX { float wave, foam, patch, ps, pc, boat; } seaX[World::CHUNK * 32 + 1];
+struct SeaY { float wave, ps, pc, surf, boat; } seaY[World::CHUNK * 32 + 1];
+__attribute__((noinline, optimize("no-tree-vectorize", "no-schedule-insns", "O1"))) void prepareSea(float time) {
+    static float last = -1;
+    if (time == last) return;
+    last = time;
+    const int n = world.n < World::CHUNK * 32 ? world.n : World::CHUNK * 32;
+    for (int k = 0; k <= n; k += 2) {
+        const float w = k * world.cell;
+        SeaX &x = seaX[k];
+        SeaY &y = seaY[k];
+        x.wave = y.wave = 0;
+        if (!(k & 3)) { x.wave = .07f * sinf(w * .35f + time * 1.1f); y.wave = .06f * sinf(w * .5f + time * 1.5f); }
+        x.foam = .16f * sinf(time * .9f + w * .08f);
+        x.patch = sinf(w * .21f + time * .10f);
+        x.ps = sinf(w * .05f);
+        x.pc = sinf(w * .05f + PI / 2);
+        x.boat = expf(-(w - 241) * (w - 241) * .0045f);
+        y.ps = sinf(w * .33f - time * .08f);
+        y.pc = sinf(w * .33f - time * .08f + PI / 2);
+        y.surf = clamp((w - 92) * .06f, 0, 1);
+        y.boat = expf(-(w - 111) * (w - 111) * .0045f);
+    }
+}
+__attribute__((noinline)) uint32_t bloody(uint32_t c, const SeaX &x, const SeaY &y) {
+    const float patch = .55f + .45f * x.patch * (y.ps * x.pc + y.pc * x.ps);
+    return blend(c, 0xff6e1812, clamp(y.surf * patch * .62f + x.boat * y.boat * .8f, 0, .88f) * bled);
 }
 
 __attribute__((noinline)) uint32_t canal9(float k) { return mooded(blend(0xff9cc0b8, 0xff3c6c78, k)); }
@@ -713,14 +738,16 @@ void drawWater(int ci, int cj, float time) {
     const int C = World::CHUNK, row = world.n + 1;
     int step = tiles[cj * world.chunks + ci].step == 4 ? 4 : 2, m = C / step;
     static Point p[5][5];
+    const bool sea = onBeach && !submerged;
+    if (sea) prepareSea(time);
     for (int y = 0; y <= m; ++y) for (int x = 0; x <= m; ++x) {
         int gi = ci * C + x * step, gj = cj * C + y * step;
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
-        float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
+        float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : sea ? seaX[gi].wave + seaY[gj].wave : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
-        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inRing ? canal9(k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
+        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), seaX[gi], seaY[gj]) : inRing ? canal9(k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
-        float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
+        float foam = clamp(1 - fabsf(depth - .12f - (sea ? seaX[gi].foam : .16f * sinf(time * .9f + wx * .08f))) * 3.2f, 0, 1);
         c = blend(c, 0xffffffff, foam * (atNight ? .08f : .7f));
         if (submerged) wave = .12f * sinf(wx * 1.3f + time * 2) + .1f * sinf(wy * 1.6f + time * 2.6f);
         uint32_t a = submerged ? 215 : uint32_t(clamp(.42f + depth * .2f + foam * .3f, .3f, .94f) * 255);
@@ -865,9 +892,11 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         const Plant &p = world.plants[k];
         const Kind &t = KINDS[p.kind];
         float dx = p.x - view.o.x, dy = p.y - view.o.y, d2 = dx * dx + dy * dy;
-        const float reach = fminf(t.reach, air.far);
+        float s = p.scale * .01f;
+        const float own = p.kind == BOULDER ? fminf(t.reach, 260 * s) : t.reach;       // ein Kiesel in 100 m ist ein Bildpunkt, kostet aber so viel wie ein Fels
+        const float reach = fminf(own, air.far);
         if (d2 > reach * reach) continue;
-        float s = p.scale * .01f, r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
+        float r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
         bool tall = p.kind == TREE || p.kind == GIANT;
         Vec at{p.x, p.y, p.z - (tall ? .5f * s : .05f)};
         if (quakeH > 0) at.z += heave(p.y);
@@ -875,7 +904,7 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         Screen b = project(at);
         float side = fabsf(b.x - 320 * b.d), wide = 320 * b.d, margin = r * view.focal * 1.25f;
         if (b.d < -r || side > wide + margin) continue;
-        float d = sqrtf(d2), grow = t.reach < FAR ? clamp((t.reach - d) * (6 / t.reach), 0, 1) : 1;
+        float d = sqrtf(d2), grow = t.reach < FAR ? clamp((own - d) * (6 / own), 0, 1) : 1;
         // hohes Kraut weicht vor der Kamera zurück, statt das Bild zu füllen
         if (p.kind == BROADLEAF || p.kind == SHRUB) grow *= clamp(d * .35f - .4f, .15f, 1);
         bool model = d < t.near * ease;
@@ -2337,7 +2366,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     if (level >= r.levels) level = r.levels - 1;
     // Wird der Eckpunktspeicher knapp, lieber gröber als gar nicht
     const int left = budget - lists[0].used - lists[1].used - lists[2].used;
-    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (onBeach ? 7500 : inTown || crowded ? 5500 : 2500)) ++level;
+    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (crowded ? 7500 : inTown ? 5500 : 2500)) ++level;
     const Level &l = r.level[level];
     const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
@@ -2664,7 +2693,7 @@ void frame(const Game &g) {
         const float step = t > 32500 || stats.dropped || (onBeach && stats.vertices > 29500) ? -.3f : t > 30000 || stats.vertices > (onBeach ? 27500 : 29500) ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < (onBeach ? 23500 : 25500) ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::RING ? g.arc >= ring::LINE1 && g.arc <= ring::CHAINS : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
-        const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
+        const bool dug = onBeach && g.beach >= shore::TRENCHES_;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
         ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
     }
