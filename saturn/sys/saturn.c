@@ -421,7 +421,7 @@ int saturn_clock = 256;
 /* The voices play in real time whatever happens. So the sound processor and its timers get the time that has really
  * passed, of 256 for a picture: music keeps its speed when pictures take longer. */
 int saturn_sound = 256;
-/* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
+/* A line at a time, or two: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
 	extern int saturn_leave; static int since, caught;
 	/* A program that jumps into the ROM of the console (the demo of Virtual-On does when it is over) is caught by the vectors
@@ -437,24 +437,27 @@ void saturn_frame(void) {
 	static u32 m68k_frac;
 	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
-		yabsys.SH2CycleFrac += line;
+		/* behind and nobody looks at the beam: two lines in one go, the change between all the parts takes time too */
+		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount;
+		const int lines = !split && saturn_clock < 256 && yabsys.LineCount + 2 <= next ? 2 : 1;
+		yabsys.SH2CycleFrac += line * lines;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
 		const u32 done = all * saturn_clock >> 8;
 		if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
-		else { run_both(done); Vdp2HBlankIN(); }
+		else { run_both(done); for (int i = 0; i < lines; i++) { Vdp2HBlankIN(); if (i < lines - 1) { Vdp2HBlankOUT(); if (!(++yabsys.LineCount & 7)) split = beam_matters(); } } }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		ScuExec(all);
 		Vdp2HBlankOUT();
 		if (!(++yabsys.LineCount & 7)) split = beam_matters();
 		if (yabsys.LineCount == yabsys.VBlankLineCount) { SmpcINTBACKEnd(); Vdp2VBlankIN(); }
 		else if (yabsys.LineCount == yabsys.MaxLineCount) Vdp2VBlankOUT();
-		yabsys.UsecFrac += usec;
+		yabsys.UsecFrac += usec * lines;
 		SmpcExec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
 		Cs2Exec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
 		yabsys.UsecFrac &= YABSYS_TIMING_MASK;
-		scsp_run(samples);
-		m68k_frac += m68k;
+		scsp_run(samples * lines);
+		m68k_frac += m68k * lines;
 		M68KExec(m68k_frac >> 8); m68k_frac &= 255;
 	}
 	voice_frame();
