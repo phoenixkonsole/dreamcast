@@ -133,6 +133,7 @@ void BiosInit(void)
    MappedMemoryWriteLongNocache(MSH2, 0x0600026C, 0x0000026C);
    MappedMemoryWriteLongNocache(MSH2, 0x06000274, 0x00000274);
    MappedMemoryWriteLongNocache(MSH2, 0x06000280, 0x00000280);
+   MappedMemoryWriteLongNocache(MSH2, 0x06000288, 0x00000288);
    MappedMemoryWriteLongNocache(MSH2, 0x0600029C, 0x0000029C);
    MappedMemoryWriteLongNocache(MSH2, 0x060002DC, 0x000002DC);
    MappedMemoryWriteLongNocache(MSH2, 0x06000300, 0x00000300);
@@ -418,12 +419,26 @@ static void FASTCALL BiosChangeScuInterruptPriority(SH2_struct * sh)
 
 //////////////////////////////////////////////////////////////////////////////
 
+int saturn_leave;
 static void FASTCALL BiosExecuteCDPlayer(SH2_struct * sh)
 {
    SH2GetRegisters(sh, &sh->regs);
 
    LOG("BiosExecuteCDPlayer\n");
 
+   // A demo that has ended leaves for the console's own screen. There is none: the disc starts again, so a
+   // disc with several demos is back in its menu. The processor waits here until the picture is done.
+   saturn_leave = 1;
+   sh->cycles += 2000;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+
+// 0x06000288, asked by demos before they leave until the answer is negative
+static void FASTCALL BiosCheckLeave(SH2_struct * sh)
+{
+   SH2GetRegisters(sh, &sh->regs);
+   sh->regs.R[0] = -1;
    sh->regs.PC = sh->regs.PR;
    SH2SetRegisters(sh, &sh->regs);
 }
@@ -1617,6 +1632,9 @@ int FASTCALL BiosHandleFunc(SH2_struct * sh)
          break;
       case 0x20: // 0x06000280
          BiosChangeScuInterruptPriority(sh);
+         break;
+      case 0x22: // 0x06000288
+         BiosCheckLeave(sh);
          break;
       case 0x27: // 0x0600029C
          BiosCDINIT2(sh);

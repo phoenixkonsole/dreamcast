@@ -108,7 +108,7 @@ static void make_colors(const Vdp2 *r) {
 		if (again) offset_time[v] = video_now;
 		if (!again && cram_last < cram_done) continue;
 		for (int b = 0; b < 128; b++) {
-			int src = color_mode == 2 ? (b * 2) & 127 : color_mode ? b : b & 63, t = cram_time[src];
+			int src = color_mode == 2 ? (b * 2) & 127 : b, t = cram_time[src];
 			if (color_mode == 2 && cram_time[src + 1] > t) t = cram_time[src + 1];
 			if (!again && t < cram_done) continue;
 			u16 *to = colors[v] + b * 16, c16; int other = again;
@@ -118,7 +118,7 @@ static void make_colors(const Vdp2 *r) {
 				const int moved = color_msb[b * 16 + i] != c >> 31; color_msb[b * 16 + i] = c >> 31;
 				SET(i, rgb(v, (c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10));
 			} else for (int i = 0; i < 16; i++) {
-				u32 c = ((u16 *)Vdp2ColorRam)[(b * 16 + i) & (color_mode ? 2047 : 1023)];
+				u32 c = ((u16 *)Vdp2ColorRam)[(b * 16 + i) & 2047];
 				const int moved = color_msb[b * 16 + i] != c >> 15; color_msb[b * 16 + i] = c >> 15;
 				SET(i, rgb(v, c));
 			}
@@ -596,7 +596,7 @@ static void read_lines(const Vdp2 *r, int bit) {
 		if (n != last) {
 			u32 k; last = n;
 			if (color_mode == 2) { k = T2ReadLong(Vdp2ColorRam, (n * 4) & 0xFFC); k = (k >> 3 & 31) | (k >> 11 & 31) << 5 | (k >> 19 & 31) << 10; }
-			else k = ((u16 *)Vdp2ColorRam)[n & (color_mode ? 2047 : 1023)] & 0x7FFF;
+			else k = ((u16 *)Vdp2ColorRam)[n & 2047] & 0x7FFF;
 			c = with_offset(r, bit, k) & 0xFFFFFF;
 		}
 		line_color[y] = c;

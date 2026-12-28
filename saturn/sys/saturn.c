@@ -423,6 +423,8 @@ int saturn_clock = 256;
 int saturn_sound = 256;
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
+	extern int saturn_leave;
+	if (saturn_leave) { saturn_leave = 0; if (!saturn_restart()) return; }      /* a demo has ended, back to the disc's menu */
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
 	const u32 usec = yabsys.DecilineUsec * 10;
 	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 256 / 50 / 313) * saturn_sound : (u32)(44100.0 * 256 / 59.94 / 263) * saturn_sound;
