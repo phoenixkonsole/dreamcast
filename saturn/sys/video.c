@@ -1067,7 +1067,7 @@ static u32 tex_room(u32 size) {
 
 static int sprite_offset, sprite_colors, sprite_type, sprite_rgb;     /* of the picture that is made */
 typedef struct { u16 color, index; u8 prio, cc, shadow, msb, rgb; } Pixel;
-static Pixel decode(u32 p) {                  /* a value in the frame buffer */
+static Pixel decode_new(u32 p) {              /* a value in the frame buffer */
 	Pixel o = { 0 };
 	if (!p) return o;
 	if ((p & 0x8000) && sprite_rgb) { o.color = rgb(sprite_colors, p); o.rgb = 1; return o; }
@@ -1078,6 +1078,13 @@ static Pixel decode(u32 p) {                  /* a value in the frame buffer */
 	o.color = s.normalshadow ? 0x8000 : colors[sprite_colors][n];
 	return o;
 }
+static struct { u32 key; Pixel is; } decoded[256]; static u32 decoded_in = 1;     /* few values, asked for again and again */
+static inline const Pixel *decode_(u32 p) {
+	const u32 k = (p & 0xFFFF) | decoded_in << 16; int n = (p ^ p >> 8) & 255;
+	if (decoded[n].key != k) { decoded[n].is = decode_new(p); decoded[n].key = k; }
+	return &decoded[n].is;
+}
+#define decode(p) (*decode_(p))
 static inline u32 v1(u32 a) { return __builtin_bswap16(*(u16 *)(Vdp1Ram + (a & 0x7FFFE))); }
 
 #ifdef STATS
@@ -1353,7 +1360,35 @@ static void divided(const P *p, const s16 *c) {
 	float ex = fabsf(p[0].x - p[1].x + p[2].x - p[3].x), ey = fabsf(p[0].y - p[1].y + p[2].y - p[3].y), e = ex > ey ? ex : ey;
 	int n = e < 2 ? 1 : e < 12 ? 2 : e < 48 ? 4 : 6;
 	if (n == 1) { clipped(p, c); return; }
-	float s = 1.0f / n; P g[2][7];
+	float s = 1.0f / n;
+	int out = 0; for (int i = 0; i < 4; i++) out |= (p[i].x < c[0]) | (p[i].x > c[2]) | (p[i].y < c[1]) | (p[i].y > c[3]);
+	if (!out) {                                      /* nothing to cut: strips, every point is made once */
+		static Vert row[2][7]; const int all = D.gouraud ? 7 : 4; u32 a, o; color_of(p, &a, &o);
+		for (int j = 0; j <= n; j++) {
+			const float y = j * s; P q; float d[7]; Vert *v = row[j & 1], *up = row[~j & 1];
+			for (int k = 0; k < all; k++) {
+				float l = (&p[0].x)[k] + ((&p[3].x)[k] - (&p[0].x)[k]) * y;
+				d[k] = ((&p[1].x)[k] + ((&p[2].x)[k] - (&p[1].x)[k]) * y - l) * s; (&q.x)[k] = l;
+			}
+			for (int i = 0; i <= n; i++, v++) {
+				if (D.gouraud) color_of(&q, &a, &o);
+				vert(v, 0, q.x * D.fx + ox, q.y * D.fy + oy, D.z, q.u, q.v, a, o);
+				for (int k = 0; k < all; k++) (&q.x)[k] += d[k];
+			}
+			if (!j) continue;
+			v = row[j & 1];
+			if (D.l == TR) for (int i = 0; i < n; i++) {
+				Vert *to = room_blended(&D.h, D.z); if (!to) return;
+				to[0] = up[i]; to[1] = up[i + 1]; to[2] = v[i]; to[3] = v[i + 1]; to[3].flags = 0xF0000000;
+			} else {
+				Vert *to = room(D.l, &D.h, 2 * n + 2); if (!to) return;
+				for (int i = 0; i <= n; i++, to += 2) { to[0] = up[i]; to[1] = v[i]; }
+				to[-1].flags = 0xF0000000;
+			}
+		}
+		return;
+	}
+	P g[2][7];
 	for (int j = 0; j <= n; j++) {
 		P *o = g[j & 1];
 		for (int i = 0; i <= n; i++) {
@@ -1369,6 +1404,7 @@ static void sprites(const Vdp2 *r) {
 	const int ratio_of[8] = { r->CCRSA & 31, r->CCRSA >> 8 & 31, r->CCRSB & 31, r->CCRSB >> 8 & 31, r->CCRSC & 31, r->CCRSC >> 8 & 31, r->CCRSD & 31, r->CCRSD >> 8 & 31 };
 	const int lines = (r->CCCTL >> 6 & 1) && (r->LNCLEN >> 5 & 1); if (lines) read_lines(r, 6);
 	const int mixes = r->CCCTL >> 6 & 1, cond = r->SPCTL >> 12 & 3, level = r->SPCTL >> 8 & 7;
+	if (!(++decoded_in & 0xFFFF)) { memset(decoded, 0, sizeof decoded); decoded_in = 1; }
 	sprite_offset = (r->CRAOFB & 0x70) << 4; Tint tint; sprite_colors = offset_of(r, 6, &tint); D.plus = 0; D.tinted = 0;
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
 	D.fx = sx * (width > 512 ? (narrow ? 1 : 2) : (narrow ? 0.5f : 1));
