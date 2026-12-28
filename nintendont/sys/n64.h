@@ -92,6 +92,8 @@ u32 rom_word(u32 at);
 int rom_open(const u8 header[4096]);        /* after the source was set; 0 on success */
 extern int (*rom_source)(u32 at, void *to, u32 n);          /* bytes in the order of a .z64; may wait for the disc */
 extern const u32 *rom_whole;                /* the whole cartridge as words, when it is in memory */
+#define ROM_PAGE 32768u
+extern const u32 *(*rom_page)(u32 at);      /* or the piece with this address, as words */
 extern u8 save_data[131072]; extern int save_dirty; int save_size(void);
 extern struct Pad { u16 buttons; s8 x, y; u8 there, rumble; } pad[4];
 enum { PAK_NONE, PAK_MEMORY, PAK_RUMBLE }; extern u8 pak_kind[4], pak_data[32768]; extern int pak_dirty; void pak_format(void);

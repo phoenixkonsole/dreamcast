@@ -275,7 +275,14 @@ static u32 saved_fhosts(void) { u32 k = 0; for (int i = 0; i < 32; i++) if (fhos
 /* the interpreter does this one; the registers it reads are in memory, what it writes comes from there. 1: exception */
 static u32 fail_pc;
 static void slot_failed(void) { cpu.cop0[C0_EPC] = fail_pc - 4; cpu.cop0[C0_CAUSE] |= 0x80000000u; }
+#ifdef HIST
+static u32 code_at(u32);
+u32 hist[3][4096]; static void note(int k, u32 pc) { u32 op = code_at(pc), c = op >> 26; hist[k][c == 0 ? op & 63 : c == 16 ? 0x100 | (op >> 21 & 31) << 5 & 0x60 | (op >> 21 & 16 ? 0x80 | (op & 31) : op >> 11 & 31) : c == 17 ? 0x200 | (op >> 21 & 31) << 6 & 0x7C0 | (op & 63) : c == 47 ? 0x900 | (op >> 16 & 31) : 0xA00 | c]++; }
+#else
+#define note(k, pc)
+#endif
 int jit_one(u32 pc, u32 slot) {
+	note(0, pc);
 	s32 l = cpu.left; cpu.left = 0x40000000; u64 due = cpu.due; cpu.due = due - l + 0x40000000;
 	cpu.pc = pc; cpu.npc = pc + 4; cpu_interpret(1); jit_stats.interp++;
 	if (cpu.left == 0x40000000 - cpi) { cpu.left = l; cpu.due = due; }      /* otherwise an event was planned: both are right */
@@ -925,6 +932,7 @@ static Block *get(u32 pc) {
 }
 /* one instruction, or a jump and what is behind it, by the interpreter: it wants upper halves and may leave some */
 void jit_step(void) {
+	if (cpu.pc < 0xA4000000) note(1, cpu.pc);
 	u32 was = cpu.wide;
 	if (!was) for (int i = 1; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31);
 	cpu_interpret(1); jit_stats.interp++;
@@ -1022,6 +1030,9 @@ void jit_fault(Frame *f) {
 	}
 	a -= (u32)J_SHIFT << 24; a ^= size == 0 ? 3 : size == 1 ? 2 : 0;
 	cpu.left = (s32)f->r12;
+#ifdef FAULTS
+	{ static int n; if (n++ < FAULTS) say("access %04x at %08x: %s %08x size %d, program at %08x", i, (unsigned)pc, st ? "write" : "read", (unsigned)a, size, (unsigned)cpu.pc); }
+#endif
 	if (st) { u32 v = fl ? ((u32 *)f->fr)[m] : R(m); mem_write(a, v, size); }
 	else {
 		u32 v = mem_read(a, size); if (size == 0) v = (s8)v; else if (size == 1) v = (s16)v;

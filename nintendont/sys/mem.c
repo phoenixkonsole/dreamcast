@@ -9,7 +9,7 @@ u8 *rdram; u32 rdram_size = 4 << 20;
 u32 spmem[2048] __attribute__((aligned(32)));
 struct Vi vi; struct Sp sp; struct Dp dp;
 struct Rom rom; struct Pad pad[4];
-int (*rom_source)(u32, void *, u32); const u32 *rom_whole;
+int (*rom_source)(u32, void *, u32); const u32 *rom_whole; const u32 *(*rom_page)(u32 at);
 u8 save_data[131072] __attribute__((aligned(4))); int save_dirty;
 u8 pak_kind[4] = { PAK_MEMORY }, pak_data[32768]; int pak_dirty;
 u8 pif_ram[64];
@@ -82,12 +82,21 @@ u32 rom_word(u32 at) {
 	at &= ~3u;
 	if (at >= rom.size) return (at & 0xFFFF) << 16 | (at & 0xFFFF);        /* nobody answers: the address stays on the bus */
 	if (rom_whole) return rom_whole[at >> 2];
+	if (rom_page) return rom_page(at)[(at & (ROM_PAGE - 1)) >> 2];
 	if (at - near_at >= CACHE * 4) { near_at = at & ~(CACHE * 4 - 1); rom_source(near_at, near_word, CACHE * 4); for (int i = 0; i < CACHE; i++) near_word[i] = swap(near_word[i]); }
 	return near_word[(at - near_at) >> 2];
 }
 void rom_read(u32 at, u32 to, u32 n) {
 	if (to >= rdram_size) return;
 	if (n > rdram_size - to) n = rdram_size - to;
+	if (rom_page && !rom_whole) {                   /* a piece at a time comes from the disc */
+		while (n) {
+			u32 k = ROM_PAGE - (at & (ROM_PAGE - 1)); if (k > n) k = n;
+			if (at < rom.size) { rom_whole = rom_page(at) - ((at & ~(ROM_PAGE - 1)) >> 2); rom_read(at, to, k); rom_whole = NULL; } else for (u32 i = 0; i < k; i++) RAM8(to + i) = 0;
+			at += k; to += k; n -= k;
+		}
+		return;
+	}
 	if (rom_whole) {
 		u32 have = at < rom.size ? rom.size - at : 0, k = n < have ? n : have, i = 0;
 		if (!((at | to) & 3)) { i = k & ~3u; memcpy(rdram + to, (const u8 *)rom_whole + at, i); }
@@ -460,6 +469,10 @@ static void plain(void) { cpu_interpret(0x7FFFFFFF); }
 void n64_frame(void) {
 	if (!cpu_go) cpu_go = plain;
 	framed = 0;
-	while (!framed) { if (cpu.left > 0) cpu_go(); if (cpu.npc != cpu.pc + 4) cpu_interpret(1); cpu_events(); }
+	while (!framed) { if (cpu.left > 0) cpu_go(); if (cpu.npc != cpu.pc + 4) cpu_interpret(1);
+#ifdef TRACE
+		static int k; if (k++ < 60) { u32 h = 0; for (int i = 0; i < 32; i++) h = h * 31 + cpu.lo[i]; for (int i = 0; i < 2048; i++) h = h * 31 + spmem[i]; say("trace %d: pc %08x hash %08x left %d, v0 %08x a0 %08x t0 %08x sp %08x", k, (unsigned)cpu.pc, (unsigned)h, (int)cpu.left, (unsigned)cpu.lo[2], (unsigned)cpu.lo[4], (unsigned)cpu.lo[8], (unsigned)cpu.lo[29]); }
+#endif
+		cpu_events(); }
 	rdp_vi();
 }

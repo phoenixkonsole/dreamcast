@@ -169,6 +169,9 @@ int main(int argc, char **argv) {
 	}
 	double t = clock_now() - t0;
 #ifndef PLAIN
+#ifdef HIST
+	extern u32 hist[3][4096]; for (int k = 0; k < 2; k++) for (int n = 0; n < 12; n++) { int m = 0; for (int i = 0; i < 4096; i++) if (hist[k][i] > hist[k][m]) m = i; if (hist[k][m]) printf("hist %d: %03x %u\n", k, m, hist[k][m]); hist[k][m] = 0; }
+#endif
 	say("%u blocks, %u KB of code, %u times thrown away, %u faults, %u times 64 bits, %u interpreted", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes, jit_stats.faults, jit_stats.wide, jit_stats.interp);
 #endif
 	say("%s (%s): %d pictures in %.1f s, %d shown, pc %08x, %.1f M instructions, %u rsp tasks, %.1f M rsp instructions, %u triangles, %u rectangles, %u textures, sound %u samples peak %d",
