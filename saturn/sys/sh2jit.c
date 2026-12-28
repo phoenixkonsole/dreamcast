@@ -975,12 +975,19 @@ static int spins(u32 start, u32 jump) {
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 static u32 harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
-static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
+static void mark_line(u32 q) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
+/* marks a range and the 256 bytes before and after. code: 0 for a range with constants of the program from lo to hi. Its variables can lie between them, so only lines with constants count, see hits() */
+static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 	memset(harm, 0, sizeof harm);
-	for (u32 q = a & ~31u; q < b; q += 32) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
+	if (code) for (u32 q = a & ~31u; q < b; q += 32) mark_line(q);
+	else for (u32 p = lo; p < hi; p += 2) {
+		const u16 op = peek(p);
+		if (op >> 12 == 9) mark_line(p + 4 + (op & 255) * 2);
+		else if (op >> 12 == 13) mark_line((p & ~3) + 4 + (op & 255) * 4);
+	}
 	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
 		int g = granule_of(q);
-		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
+		if (g >= 4096) low_mark[g - 4096] = 1; else MARK(0)[g] = MARK(1)[g] = 1;
 	}
 }
 static u32 looks[8][2];                     /* see only_picture() */
@@ -1248,7 +1255,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			if (granule[g] && nodes[granule[g]].block == nblocks) continue;
 			nodes[++nnodes].block = nblocks; nodes[nnodes].next = granule[g]; granule[g] = nnodes;
 		}
-		mark(a, b, 1);
+		if (n < k->parts) mark(a, b, 1, 0, 0); else mark(a, b, 0, k->part[n - k->parts].lo, k->part[n - k->parts].hi);
 	}
 	int h = pc >> 1 & (LOOK - 1);
 	k->next = look[h]; look[h] = nblocks;
@@ -1347,7 +1354,9 @@ void jit_c_count(u32 a, u32 rounds, u32 how) { /* a counter in memory gets what 
 }
 u8 *jit_c_ptr(u32 a, int write) {
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
-	return !p || (write && marked(a)) ? NULL : p + (a & 0xFFFFF);
+	if (!p) return NULL;
+	if (write && marked(a)) for (u32 q = a; q < a + 128 + 31; q += 32) if (is_code(q < a + 127 ? q : a + 127)) return NULL;      /* as far as the base register is used, see run() */
+	return p + (a & 0xFFFFF);
 }
 
 /* ---- the interface of a processor core */

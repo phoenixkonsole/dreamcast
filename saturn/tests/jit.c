@@ -182,17 +182,29 @@ static int special(void) {
 		if (differs(r, 0)) { restore(); bad++; printf("%08lx%08lx / %08lx\n", (long)r.R[3], (long)r.R[4], (long)r.R[2]); differs(r, 1); }
 	}
 	/* variables next to the program, and a program that changes a function of its own: mov.l r1,@r4; mov.w r1,@r5; mov.b r1,@r6;
-	 * mov.w r2,@r7; bsr; nop; mov r3,r8; bra. The function: mov #n,r3; rts; nop */
-	static const u16 own[] = { 0x2412, 0x2511, 0x2610, 0x2721, 0xB01A, 9, 0x6833, 0xAFFE, 9 };
+	 * mov.w r2,@r7; mov.l r1,@r11; two constants to r9 and r10, r11 points to the first; bsr; nop; mov r3,r8; bra. The function: mov #n,r3; rts; nop */
+	static const u16 own[] = { 0x2412, 0x2511, 0x2610, 0x2721, 0x2B12, 0xD925, 0xDA34, 0xB017, 9, 0x6833, 0xAFFE, 9 };
 	static const u8 places[] = { 0x18, 0x48, 0x60, 0x80, 0xC0, 0xF4 };
 	for (int i = 0; i < 96 && bad < 6; i++) {
 		SH2_struct *c = i & 1 ? SSH2 : MSH2; const u32 at = places[(i >> 1) % 6], v = rnd(), n = in(100); u16 *m = (u16 *)(HighWram + (CODE & 0xFFFFF) + at);
 		if (i % 12 < 2) { for (int k = 0; k < 128; k++) prog[k] = 9; memcpy(prog, own, sizeof own); prog[32] = 0xE301; prog[33] = 0x000B; len = 128; put(); }
-		m[3] = 0x5A5A; r = start(0); r.PC = CODE; r.R[1] = v; r.R[2] = 0xE300 | n; r.R[4] = CODE + at; r.R[5] = CODE + at + 4; r.R[6] = CODE + at + 6; r.R[7] = CODE + 0x40;
+		m[3] = 0x5A5A; r = start(0); r.PC = CODE; r.R[1] = v; r.R[2] = 0xE300 | n; r.R[4] = CODE + at; r.R[5] = CODE + at + 4; r.R[6] = CODE + at + 6; r.R[7] = CODE + 0x40; r.R[11] = CODE + 0xA0;
 		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000); }      /* the block that is running keeps the old function until it is entered again */
-		if (c->regs.R[8] != n || m[0] != v >> 16 || m[1] != (v & 0xFFFF) || m[2] != (v & 0xFFFF) || m[3] != ((v & 0xFF) << 8 | 0x5A)) {
-			printf("next to the program, %d at %02lx: %lx should be %lx, %04x %04x %04x %04x of %08lx\n", i, (long)at, (long)c->regs.R[8], (long)n, m[0], m[1], m[2], m[3], (long)v); bad++;
+		if (c->regs.R[8] != n || c->regs.R[9] != v || c->regs.R[10] != 0x00090009 || m[0] != v >> 16 || m[1] != (v & 0xFFFF) || m[2] != (v & 0xFFFF) || m[3] != ((v & 0xFF) << 8 | 0x5A)) {
+			printf("next to the program, %d at %02lx: %lx should be %lx, constants %08lx %08lx, %04x %04x %04x %04x of %08lx\n", i, (long)at, (long)c->regs.R[8], (long)n, (long)c->regs.R[9], (long)c->regs.R[10], m[0], m[1], m[2], m[3], (long)v); bad++;
 		}
+	}
+	/* four of them through one base register, some reach a constant of the program or its own (same) instructions: mov.l r1,@(0..12,r12); mov.l @(PC),r9; bra */
+	static const u16 row[] = { 0x1C10, 0x1C11, 0x1C12, 0x1C13, 0xD925, 0xAFFE, 9 };
+	static const u8 rows[] = { 0x10, 0x20, 0x40, 0x60, 0x7C, 0x80, 0x94, 0x9C, 0xA0, 0xA4, 0xC0, 0xF8 };
+	for (int i = 0; i < 192 && bad < 6; i++) {
+		SH2_struct *c = i & 1 ? SSH2 : MSH2; const u32 at = rows[(i >> 1) % 12], v = rnd(); u16 *m = (u16 *)(HighWram + (CODE & 0xFFFFF) + at), *k = (u16 *)(HighWram + (CODE & 0xFFFFF) + 0xA0);
+		if (i % 48 < 2) { for (int j = 0; j < 136; j++) prog[j] = 9; memcpy(prog, row, sizeof row); len = 136; put(); }
+		r = start(0); r.PC = CODE; r.R[1] = v; r.R[12] = CODE + at;
+		for (int j = 0; j < 2; j++) { c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000); }
+		int ok = c->regs.R[9] == ((u32)k[0] << 16 | k[1]) && (at < 0x94 || at > 0xA0 || c->regs.R[9] == v);
+		for (int j = 0; j < 4; j++) if (((u32)m[j * 2] << 16 | m[j * 2 + 1]) != v) ok = 0;
+		if (!ok) { printf("a row next to the program, %d at %02lx: constant %08lx, %04x %04x .. %04x of %08lx\n", i, (long)at, (long)c->regs.R[9], m[0], m[1], m[7], (long)v); bad++; }
 	}
 	return bad;
 }
