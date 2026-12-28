@@ -47,6 +47,7 @@ Schreiben. Spielstände an beliebiger Stelle gibt es nicht.
 | Modul | ROMs bis etwa 6 MB liegen ganz im Speicher, größere werden stückweise von der Disc geladen |
 
 Ist die Konsole zu langsam, lässt sie Bilder aus, höchstens zwei nacheinander. Danach wird das Spiel selbst langsamer.
+Kommt sie länger nicht nach, werden außerdem die Stimmen mit halber Abtastrate gerechnet; die Höhen klingen dann weicher.
 
 ## Stand
 
@@ -54,10 +55,10 @@ Gemessen in Flycast, je 15 Sekunden vom Start an, mit 189 Homebrew-ROMs:
 
 | Tempo | ROMs |
 |---|---|
-| voll | 138 |
-| mindestens zwei Drittel | 16 |
-| mindestens die Hälfte | 16 |
-| langsamer | 10 |
+| voll | 140 |
+| mindestens zwei Drittel | 18 |
+| mindestens die Hälfte | 14 |
+| langsamer | 8 |
 | kein Messwert | 9: drei bleiben am Anfang stehen, sechs kommen in dieser Zeit nicht auf 60 Bilder |
 
 Auf einer echten Konsole ist nichts davon getestet. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein. Unter
