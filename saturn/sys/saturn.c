@@ -350,7 +350,7 @@ int saturn_init(int region, int sh2core) {
 	if (!(BiosRom = T2MemoryInit(0x80000)) || !(BupRam = T1MemoryInit(0x10000))) return -1;
 	FormatBackupRam(BupRam, 0x10000);
 	if (CartInit(NULL, CART_NONE) || VideoInit(-1) || PerInit(-1) || Cs2Init(CART_NONE, -1, "", NULL, NULL, NULL) || ScuInit() ||
-	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region = region ? region : disc.region, 0, 0)) return -1;
+	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region = region ? region : disc.region, 1, 0)) return -1;
 	MappedMemoryInit(MSH2, SSH2, NULL);
 	yabsys.IsPal = region == 10 || region >= 12; yabsys.MaxLineCount = yabsys.IsPal ? 313 : 263;
 	YabauseChangeTiming(CLKTYPE_26MHZ);

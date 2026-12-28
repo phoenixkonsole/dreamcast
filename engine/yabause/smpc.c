@@ -224,7 +224,7 @@ static void SmpcINTBACKStatus(void) {
     
    // write time data in OREG1-7
    if (SmpcInternalVars->clocksync) {
-      tmp = SmpcInternalVars->basetime + ((u64)framecounter * 1001 / 60000);
+      tmp = SmpcInternalVars->basetime + (yabsys.IsPal ? framecounter / 50 : (u32)((u64)framecounter * 1001 / 60000));
    } else {
       tmp = time(NULL);
    }
@@ -343,6 +343,9 @@ static void SmpcINTBACKPeripheral(void) {
      memcpy(&SmpcInternalVars->port2, port2, sizeof(PortData_struct));
      PerFlush(&PORTDATA1);
      PerFlush(&PORTDATA2);
+     /* an empty port says so, or the program takes what the last command left behind for a controller */
+     if (!SmpcInternalVars->port1.size) { SmpcInternalVars->port1.data[0] = 0xF0; SmpcInternalVars->port1.size = 1; }
+     if (!SmpcInternalVars->port2.size) { SmpcInternalVars->port2.data[0] = 0xF0; SmpcInternalVars->port2.size = 1; }
      SmpcInternalVars->port1.offset = 0;
      SmpcInternalVars->port2.offset = 0;
   }

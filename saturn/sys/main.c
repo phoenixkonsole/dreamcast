@@ -219,9 +219,14 @@ static void press(PerPad_struct *p, u32 b) {
 static u32 frames;
 static u32 scripted(void) {
 	static const struct { const char *n; u32 b; } B[] = { { "right", CONT_DPAD_RIGHT }, { "left", CONT_DPAD_LEFT }, { "down", CONT_DPAD_DOWN }, { "up", CONT_DPAD_UP }, { "start", CONT_START }, { "a", CONT_A }, { "b", CONT_B }, { "c", CONT_X }, { "x", CONT_Y }, { "l", 1 << 16 }, { "r", 1 << 17 }, { "menu", CONT_START | 3 << 16 } };
-	u32 r = 0; int len = 0, at = 0; char b[16];
-	for (const char *k = KEYS; *k && sscanf(k, " %d:%15[a-z]%n", &at, b, &len) == 2; k += len)
-		if (frames >= (u32)at && frames < (u32)at + 6) for (int i = 0; i < 12; i++) if (!strcmp(b, B[i].n)) r |= B[i].b;
+	static struct { u32 at, b; } list[1500]; static int n = -1;       /* read once, reading takes time */
+	if (n < 0) {
+		int len = 0, at = 0; char b[16]; n = 0;
+		for (char *k = strdup(KEYS), *w = strtok(k, " "); w && n < 1500; w = strtok(NULL, " "))
+			if (sscanf(w, "%d:%15[a-z]%n", &at, b, &len) == 2) for (int i = 0; i < 12; i++) if (!strcmp(b, B[i].n)) { list[n].at = at; list[n++].b = B[i].b; }
+	}
+	u32 r = 0;
+	for (int i = 0; i < n; i++) if (frames - list[i].at < 6) r |= list[i].b;
 	return r;
 }
 
