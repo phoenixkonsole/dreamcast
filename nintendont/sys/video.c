@@ -90,6 +90,7 @@ Corner *draw_room(int n) {
 	return c;
 }
 void draw_done(int n) { int c = list[now_list].last; if (c >= 0 && !lost) { fill[c] += n; list[now_list].n += n; } }
+int draw_late(void) { return video_skip; }
 int draw_busy(void) { return !pvr_check_ready(); }
 
 /* ---- letters and boxes */
@@ -143,7 +144,7 @@ static void picture(void) {
 static int fresh;                                   /* the lists hold the picture that is on the screen */
 void draw_show(int yes) {
 	if (fresh) { fresh = 0; }
-	if (!yes || video_skip) { clear(); overs = 0; return; }
+	if (!yes) { clear(); overs = 0; return; }
 	picture(); clear();
 }
 void video_again(void) {                            /* the menu, before a plain ground */

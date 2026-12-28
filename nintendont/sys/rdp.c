@@ -77,6 +77,28 @@ static void texel_row(const Tile *t, int y, int x0, int n, int tlut, u32 *out) {
 	}
 }
 
+/* a picture that lies in memory as a whole, for rdp_image: it does not go through the TMEM */
+static struct { int on, stride, x, y; u32 at; } big;
+static void big_row(const Tile *t, int y, int n, int tlut, u32 *out) {
+	u32 at = big.at + (((y + big.y) * big.stride * 4 << t->siz) >> 3); int x0 = big.x;
+	if (at + (((x0 + n) * 4 << t->siz) >> 3) + 4 > rdram_size) { memset(out, 0, n * 4); return; }
+	for (int k = 0; k < n; k++) {
+		int x = x0 + k; u32 c;
+		switch (t->siz) {
+		case 0: {
+			int v = RAM8(at + (x >> 1)); v = x & 1 ? v & 15 : v >> 4;
+			if (t->fmt == 2 || tlut) { u32 p = TH(0x800 + (t->pal * 16 + v) * 8); c = tlut == 3 ? IA(p >> 8, p & 255) : RGBA5551(p); }
+			else if (t->fmt == 3) { int i = v >> 1; i = i << 5 | i << 2 | i >> 1; c = IA(i, v & 1 ? 255 : 0); } else c = IA(v * 17, v * 17);
+			break;
+		}
+		case 1: { int v = RAM8(at + x); if (t->fmt == 2 || tlut) { u32 p = TH(0x800 + v * 8); c = tlut == 3 ? IA(p >> 8, p & 255) : RGBA5551(p); } else if (t->fmt == 3) c = IA((v >> 4) * 17, (v & 15) * 17); else c = IA(v, v); break; }
+		case 2: { u32 v = RAM16(at + x * 2); c = t->fmt == 3 ? IA(v >> 8, v & 255) : RGBA5551(v); break; }
+		default: { u32 v = RAM32(at + x * 4); c = v >> 24 | (v >> 8 & 0xFF00) | (v << 8 & 0xFF0000) | v << 24; }
+		}
+		out[k] = c;
+	}
+}
+
 /* ---- the colour combiner. Numbers are 0..1 */
 enum { V_T, V_S, V_SA };                            /* what differs from point to point: texture, colour, its alpha */
 typedef struct { float t, k; } Aff;                 /* t * texture + k */
@@ -162,7 +184,10 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 	b ^= (u32)(variant << 8 | inverse) * 0x01000193u; b = b * 31 + (t->ms << 1 | t->mt) + (t->masks << 2) + (t->maskt << 6) + (tlut << 10);
 	if (variant != 2) a ^= hash_state;
 	#define MIX(v) do { u32 v_ = (v); a = (a ^ v_) * 0x85EBCA6Bu; a ^= a >> 13; b = (b + v_) * 0xC2B2AE35u + (b >> 17); } while (0)
-	for (int y = 0; y < rows; y++) {
+	if (big.on) {
+		rows = h; cols = w; bytes = (cols * bits + 7) >> 3; b += 0x5000;
+		for (int y = 0; y < h; y++) { u32 at = (big.at + (((y + big.y) * big.stride * bits) >> 3) + (big.x * bits >> 3)) & ~3u; if (at + bytes + 8 > rdram_size) break; const u32 *p = &RAM32(at); for (u32 i = 0; i < (bytes + 7) >> 2; i++) a = (a ^ p[i]) * 0x01000193u, b = (b << 5 | b >> 27) + p[i]; MIX(0); }
+	} else for (int y = 0; y < rows; y++) {
 		u32 at = (t->tmem * 2 + y * t->line * 2) & 1023;
 		for (u32 i = 0; i < (bytes + 3) >> 2; i++) { MIX(tmem[(at + (i ^ (y & 1))) & 1023]); if (t->siz == 3) MIX(tmem[((at + (i ^ (y & 1))) & 511) | 512]); }
 	}
@@ -179,7 +204,7 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 		int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
 		if (y != sy && sy < y) memcpy(all + y * w, all + sy * w, w * 4);
 		else {
-			texel_row(t, sy, 0, cols, tlut, line);
+			if (big.on) big_row(t, sy, cols, tlut, line); else texel_row(t, sy, 0, cols, tlut, line);
 			for (int x = cols; x < w; x++) { int m = cols, sx = x & (m - 1); if (t->ms && x & m) sx = m - 1 - sx; line[x] = line[sx]; }
 			if (variant == 1) for (int x = 0; x < w; x++) line[x] = (line[x] >> 24) * 0x01010101u;
 			else if (variant == 2) {
@@ -289,6 +314,10 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			else if (l->list == L_BLEND && l->dst == B_REST && talpha && st.tex->cut && !st.tex->blend && !varies && st.m[3][0] > .99f && !l->smooth) { l->list = L_CUT; l->src = B_ONE; l->dst = B_ZERO; }
 			l->texalpha = talpha;
 		} else if (((lo & 0x1000) || (lo & 3) == 1) && talpha && (st.tex->cut || st.tex->blend)) { l->list = L_CUT; l->texalpha = 1; }
+		/* with two cycles the first one's alpha is compared, whatever the second makes of it */
+		if (two && (lo & 3) == 1 && l->list == L_OPAQUE && st.textured && !talpha && st.variant != 2 && (st.tex->cut || st.tex->blend) && (cc[0].a[3] == 1 || (cc[0].a[2] == 1 && cc[0].a[0] != cc[0].a[1]) || (cc[0].a[0] == 1 && cc[0].a[2]))) {
+			l->list = L_CUT; l->texalpha = 1; for (int s = 0; s < 3; s++) st.m[3][s] = st.k[3][s] = 0; st.m[3][0] = 1;
+		}
 		if (two && (lo >> 30 & 3) == 3 && (lo >> 22 & 3) == 0) st.foggy = (lo >> 26 & 3) == 2 ? 1 : 2;      /* fog: by the alpha of the corners, or everywhere the same */
 		else if (!two && (lo >> 30 & 3) == 3 && lo & 0x4000 && (lo >> 22 & 3) == 0) st.foggy = (lo >> 26 & 3) == 2 ? 1 : 2;
 	}
@@ -350,7 +379,10 @@ void rdp_target(void) {
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
 }
-static void things(void) { scene.things++; scene.complete = 0; quiet = 0; }
+static int skipping; static void things_(void);
+int rdp_late(void) { if (!scene.things) skipping = draw_late(); return skipping; }
+void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) things_(); } }
+static void things_(void) { scene.things++; scene.complete = 0; quiet = 0; }
 
 static u32 fill_colour(void) {                      /* ARGB */
 	u32 f = rdp.fill; if (rdp.cimg.siz == 3) return 0xFF000000 | f >> 8;
@@ -364,7 +396,7 @@ static void quad(float x0, float y0, float x1, float y1, float z, float u0, floa
 		if (flip) { c[i].u = b ? u1 : u0; c[i].v = r ? v1 : v0; } else { c[i].u = r ? u1 : u0; c[i].v = b ? v1 : v0; }
 		c[i].argb = argb; c[i].oargb = oargb;
 	}
-	draw_done(4); things();
+	draw_done(4); things_();
 }
 void rdp_rect(int x0, int y0, int x1, int y1) {
 	stats.rects++;
@@ -392,11 +424,8 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 	draw_look(&st.look);
 	quad(x0 * .25f * xs, y0 * .25f * ys, x1 * .25f * xs, y1 * .25f * ys, order(), 0, 0, 0, 0, 0, c, o);
 }
-void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip) {
-	stats.rects++;
-	int cyc = CYCLE; float ds = dsdx / 1024.f, dt = dtdy / 1024.f, ss = s / 32.f, tt = t / 32.f;
-	if (cyc >= 2) { x1 = (x1 & ~3) + 4; y1 = (y1 & ~3) + 4; ds *= .25f; if (cyc == CYC_FILL) return; }
-	float fx0 = x0 * .25f, fy0 = y0 * .25f, fx1 = x1 * .25f, fy1 = y1 * .25f;
+static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float ss, float tt, float ds, float dt, int flip) {
+	if (rdp_late()) { rdp_none(); return; }
 	float cx0 = rdp.sx0 * .25f, cy0 = rdp.sy0 * .25f, cx1 = rdp.sx1 * .25f, cy1 = rdp.sy1 * .25f;
 	if (!is_screen()) return;
 	float s0 = ss, t0 = tt, s1, t1;
@@ -422,10 +451,34 @@ void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsd
 	quad(fx0 * xs, fy0 * ys, fx1 * xs, fy1 * ys, z, s0 * st.us + st.uo, t0 * st.vs + st.vo, s1 * st.us + st.uo, t1 * st.vs + st.vo, flip, solid_argb, solid_oargb);
 }
 
+void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip) {
+	stats.rects++;
+	int cyc = CYCLE; float ds = dsdx / 1024.f;
+	if (cyc >= 2) { x1 = (x1 & ~3) + 4; y1 = (y1 & ~3) + 4; ds *= .25f; if (cyc == CYC_FILL) return; }
+	texrect(x0 * .25f, y0 * .25f, x1 * .25f, y1 * .25f, tile, s / 32.f, t / 32.f, ds, dtdy / 1024.f, flip);
+}
+/* a picture from memory: stride and size in texels, step: texels for one point of the screen */
+void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y) {
+	if (CYCLE == CYC_COPY) { w >>= 2; ds *= .25f; }  /* four points at once */
+	if (w <= 0 || h <= 0 || ds <= 0 || dt <= 0) return;
+	if (fmt == 2 && tlut) { for (int i = 0; i < (siz ? 256 : 16) && tlut + 2 <= rdram_size; i++, tlut += 2) { u16 v = RAM16(tlut); u32 o = 0x800 + i * 8; TH(o) = TH(o + 2) = TH(o + 4) = TH(o + 6) = v; } tmem_age++; }
+	u32 old = rdp.hi; if (fmt == 2 && !(rdp.hi & 0x8000)) rdp.hi |= 0x8000;
+	for (int oy = 0; oy < h; oy += 512) for (int ox = 0; ox < w; ox += 512) {
+		int pw = w - ox < 512 ? w - ox : 512, ph = h - oy < 512 ? h - oy : 512; Tile *t = &rdp.tile[0];
+		memset(t, 0, sizeof *t); t->fmt = fmt; t->siz = siz; t->line = 1; t->sh = (pw - 1) * 4; t->th = (ph - 1) * 4; t->cs = t->ct = 1; rdp.dirty |= 2;
+		big.on = 1; big.at = at; big.stride = stride; big.x = x + ox; big.y = y + oy;
+		float x0 = px + (flip_x ? w - ox - pw : ox) / ds, y0 = py + (flip_y ? h - oy - ph : oy) / dt;
+		texrect(x0, y0, x0 + pw / ds, y0 + ph / dt, 0, flip_x ? pw : 0, flip_y ? ph : 0, flip_x ? -ds : ds, flip_y ? -dt : dt, 0);
+		big.on = 0; rdp.dirty |= 2;
+	}
+	rdp.hi = old;
+}
+
 static float zfit = 1;
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded) {
 	const Point *v[3] = { a, b, c }; stats.tris++;
 	if (!is_screen()) return;
+	if (rdp_late()) { rdp_none(); return; }
 	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1)) { rdp_target(); prepare(tile, textured, shaded, 0); st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;
@@ -442,7 +495,7 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 		o->u = p->s * st.us + st.uo; o->v = p->t * st.vs + st.vo;
 		if (st.solid) { o->argb = solid_argb; o->oargb = solid_oargb; } else { u32 x, y; colours(p, &x, &y); o->argb = x; o->oargb = y; }
 	}
-	draw_done(3); things();
+	draw_done(3); things_();
 }
 
 /* ---- triangles as the drawing processor gets them: edges and slopes */
@@ -587,7 +640,7 @@ static void show(void) {
 				picture_quad(rdp.width, rdp.height, 1);
 			}
 		}
-		draw_show(1); stats.shown++; frame_no++; by_program = 0;
+		draw_show(!skipping); skipping = 0; stats.shown++; frame_no++; by_program = 0;
 	}
 	scene.things = scene.complete = scene.filled = 0; depth_reset(); rdp.dirty = 3;
 }

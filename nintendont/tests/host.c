@@ -65,6 +65,7 @@ int draw_texture(int old, int w, int h, int f, const u16 *s) {
 	return i;
 }
 void draw_free(int t) { if (t >= 0) { texs[t].used = 0; } }
+int draw_late(void) { return 0; }
 int draw_busy(void) { return 0; }
 static u32 texel(const Look *l, int x, int y) {
 	int w = texs[l->tex].w, h = texs[l->tex].h;
@@ -138,7 +139,7 @@ int main(int argc, char **argv) {
 	const char *name = NULL, *shots = "", *out = ".", *keys = ""; int n = 300, sums = 0, eight = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else if (!strcmp(argv[i], "-i")) cpi = atoi(argv[++i]); else name = argv[i];
+		else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1; else if (!strcmp(argv[i], "-l")) { extern int hle_off; hle_off = 1; } else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else if (!strcmp(argv[i], "-i")) cpi = atoi(argv[++i]); else name = argv[i];
 	}
 	FILE *f = name ? fopen(name, "rb") : NULL; if (!f) fatal("no game");
 	fseek(f, 0, SEEK_END); file_size = ftell(f); rewind(f); file = calloc(1, (file_size + 4095) & ~4095u); if (fread(file, 1, file_size, f) != file_size) fatal("cannot read"); fclose(f);

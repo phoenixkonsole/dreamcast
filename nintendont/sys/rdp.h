@@ -24,5 +24,8 @@ void rdp_command(const u32 *w);             /* one command of known length, exce
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded);
 void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters */
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);
+void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y);
 void rdp_target(void);                      /* before something is drawn: is it for the picture? */
+int rdp_late(void);                         /* this picture will not be shown: nothing needs to be drawn */
+void rdp_none(void);                        /* something would have been drawn */
 #endif

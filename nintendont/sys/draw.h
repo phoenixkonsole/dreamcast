@@ -33,4 +33,5 @@ int draw_texture(int old, int w, int h, int format, const u16 *points);     /* a
 void draw_free(int tex);
 void draw_show(int show);                   /* the scene is complete; 0: forget it */
 int draw_busy(void);                        /* no new scene can be taken now without waiting */
+int draw_late(void);                        /* the next picture may be left out */
 #endif

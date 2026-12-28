@@ -1,0 +1,279 @@
+/* The display lists of Fast3D, F3DEX and F3DEX2, done natively: what the program of the signal processor would have
+ * calculated goes straight to the drawing processor's functions in rdp.c. Unknown programs run on rsp.c.
+ * (c) 2026 Pascal Papara. GPL v3 or later. */
+#include <string.h>
+#include <math.h>
+#include "rdp.h"
+
+enum { K_NONE, K_F3D, K_EX, K_EX2 };                /* families of programs */
+/* modes in the numbers of F3DEX2, which the others are brought to */
+enum { G_Z = 1, G_SHADE = 4, G_FRONT = 0x200, G_BACK = 0x400, G_FOG = 0x10000, G_LIGHT = 0x20000, G_TEXGEN = 0x40000, G_LINEAR = 0x80000, G_SMOOTH = 0x200000 };
+typedef struct { Point p; float x, y, z, w; u32 rgba; u8 out; } Vert;        /* out: bits of the sides where it lies outside */
+enum { OUT_L = 1, OUT_R = 2, OUT_T = 4, OUT_B = 8, OUT_NEAR = 16, OUT_FAR = 32, OUT_WIDE = 64 };
+typedef float Mat[4][4] __attribute__((aligned(32)));
+static struct {
+	u32 seg[16]; int kind, no_near;
+	Mat model[32], proj, both; int depth, fresh, flat;       /* fresh: both is right; flat: w is always the same */
+	float sx, sy, sz, tx, ty, tz;                   /* viewport, in points; depth 0..1 */
+	u32 mode; int tex_on, tex_tile; float ts, tt;
+	int lights, lit; struct { float r, g, b, x, y, z; } light[9]; float dir[9][3], look[2][3], look_m[2][3];
+	float fm, fo;
+	Vert v[80]; u32 half1, half2, sprite; float spr_x, spr_y; int spr_fx, spr_fy;
+} g;
+#define PHYS(a) ((g.seg[(a) >> 24 & 15] + ((a) & 0xFFFFFF)) & 0x7FFFFF)
+
+static void ident(Mat m) { memset(m, 0, sizeof(Mat)); m[0][0] = m[1][1] = m[2][2] = m[3][3] = 1; }
+void gfx_reset(void) { memset(&g, 0, sizeof g); ident(g.proj); ident(g.model[0]); g.sx = 160; g.sy = 120; g.sz = .5f; g.tx = 160; g.ty = 120; g.tz = .5f; g.look[0][0] = 1; g.look[1][1] = 1; g.ts = g.tt = 1 / 32.f; }
+static void mat_read(Mat m, u32 a) {
+	if (a + 64 > rdram_size) { ident(m); return; }
+	const u32 *h = &RAM32(a & ~3u), *l = h + 8; float *o = m[0];
+	for (int i = 0; i < 8; i++, o += 2) { o[0] = (s32)((h[i] & 0xFFFF0000) | l[i] >> 16) * (1 / 65536.f); o[1] = (s32)(h[i] << 16 | (l[i] & 0xFFFF)) * (1 / 65536.f); }
+}
+static void mat_mul(Mat o, Mat a, Mat b) {          /* a first, then b */
+	Mat r;
+	for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) r[i][k] = a[i][0] * b[0][k] + a[i][1] * b[1][k] + a[i][2] * b[2][k] + a[i][3] * b[3][k];
+	memcpy(o, r, sizeof r);
+}
+static void matrix(u32 a, int proj, int load, int push) {
+	Mat m; mat_read(m, a);
+	if (proj) { if (load) memcpy(g.proj, m, sizeof m); else mat_mul(g.proj, m, g.proj); }
+	else {
+		if (push && g.depth < 31) { memcpy(g.model[g.depth + 1], g.model[g.depth], sizeof m); g.depth++; }
+		if (load) memcpy(g.model[g.depth], m, sizeof m); else mat_mul(g.model[g.depth], m, g.model[g.depth]);
+	}
+	g.fresh = g.lit = 0;
+}
+static void viewport(u32 a) {
+	if (a + 16 > rdram_size) return;
+	u32 s = RAM32(a), sz = RAM32(a + 4), t = RAM32(a + 8), tz = RAM32(a + 12);
+	g.sx = (s16)(s >> 16) * .25f; g.sy = (s16)s * .25f; g.sz = (s16)(sz >> 16) / 1024.f; g.tx = (s16)(t >> 16) * .25f; g.ty = (s16)t * .25f; g.tz = (s16)(tz >> 16) / 1024.f;
+}
+static void light_read(int n, u32 a) {
+	if (n < 0 || n > 8 || a + 12 > rdram_size) return;
+	u32 c = RAM32(a), d = RAM32(a + 8); g.lit = 0;
+	g.light[n].r = (c >> 24) / 255.f; g.light[n].g = (c >> 16 & 255) / 255.f; g.light[n].b = (c >> 8 & 255) / 255.f;
+	g.light[n].x = (s8)(d >> 24); g.light[n].y = (s8)(d >> 16); g.light[n].z = (s8)(d >> 8);
+}
+static void look_read(int n, u32 a) { if (a + 12 > rdram_size) return; u32 d = RAM32(a + 8); g.look[n][0] = (s8)(d >> 24); g.look[n][1] = (s8)(d >> 16); g.look[n][2] = (s8)(d >> 8); if (!(d >> 8)) g.look[n][n] = 1; g.lit = 0; }
+static void into_model(const float *v, float *o) {  /* a direction, turned back into the space of the model */
+	Mat *m = &g.model[g.depth]; float l = 0;
+	for (int i = 0; i < 3; i++) { o[i] = (*m)[i][0] * v[0] + (*m)[i][1] * v[1] + (*m)[i][2] * v[2]; l += o[i] * o[i]; }
+	if (l > 0) { l = 1 / (sqrtf(l) * 127.f); o[0] *= l; o[1] *= l; o[2] *= l; }
+}
+static void light_up(void) {
+	for (int i = 0; i < g.lights; i++) into_model(&g.light[i].x, g.dir[i]);
+	into_model(g.look[0], g.look_m[0]); into_model(g.look[1], g.look_m[1]); g.lit = 1;
+}
+
+/* ---- corners */
+static inline u8 outside(float x, float y, float z, float w) {
+	u8 o = 0; if (x < -w) o = OUT_L; else if (x > w) o = OUT_R; if (y < -w) o |= OUT_B; else if (y > w) o |= OUT_T;
+	if (z < -w || w < .001f) o |= OUT_NEAR; else if (z > w) o |= OUT_FAR;
+	float far = w * 8; if (x < -far || x > far || y < -far || y > far) o |= OUT_WIDE;
+	return o;
+}
+static inline void place(Vert *v) {                 /* on the screen; only for what lies before the eye */
+	float iw = 1 / v->w; v->p.x = g.tx + v->x * iw * g.sx; v->p.y = g.ty - v->y * iw * g.sy; v->p.z = g.tz + v->z * iw * g.sz; v->p.iw = g.flat ? 0 : iw;
+}
+static void corners(u32 a, int n, int to) {
+	if (to < 0 || n <= 0 || to + n > 80 || a + n * 16 > rdram_size || rdp_late()) return;
+	if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
+	int lit = !!(g.mode & G_LIGHT), gen = lit && g.mode & G_TEXGEN, fog = !!(g.mode & G_FOG); if (lit && !g.lit) light_up();
+	const u32 *s = &RAM32(a & ~3u); Vert *v = &g.v[to]; const Mat *m = &g.both;
+	for (; n; n--, v++, s += 4) {
+		float x = (s16)(s[0] >> 16), y = (s16)s[0], z = (s16)(s[1] >> 16); u32 c = s[3];
+#define ROW(k) (x * (*m)[0][k] + y * (*m)[1][k] + z * (*m)[2][k] + (*m)[3][k])
+		v->x = ROW(0); v->y = ROW(1); v->z = ROW(2); v->w = ROW(3);
+		if (gen) {}
+		else { v->p.s = (s16)(s[2] >> 16) * g.ts; v->p.t = (s16)s[2] * g.tt; }
+		v->rgba = c; v->p.a = (c & 255) * (1 / 255.f);
+		if (lit) {
+			float nx = (s8)(c >> 24), ny = (s8)(c >> 16), nz = (s8)(c >> 8), r = g.light[g.lights].r, gr = g.light[g.lights].g, b = g.light[g.lights].b;
+			for (int i = 0; i < g.lights; i++) { float d = nx * g.dir[i][0] + ny * g.dir[i][1] + nz * g.dir[i][2]; if (d > 0) { r += d * g.light[i].r; gr += d * g.light[i].g; b += d * g.light[i].b; } }
+			v->p.r = r > 1 ? 1 : r; v->p.g = gr > 1 ? 1 : gr; v->p.b = b > 1 ? 1 : b;
+			if (gen) {
+				float u = nx * g.look_m[0][0] + ny * g.look_m[0][1] + nz * g.look_m[0][2], w = nx * g.look_m[1][0] + ny * g.look_m[1][1] + nz * g.look_m[1][2];
+				if (g.mode & G_LINEAR) { u = u < -1 ? -1 : u > 1 ? 1 : u; w = w < -1 ? -1 : w > 1 ? 1 : w; u = 1 - acosf(u) * .63661977f; w = 1 - acosf(w) * .63661977f; }
+				v->p.s = (u + 1) * 16384.f * g.ts; v->p.t = (w + 1) * 16384.f * g.tt;
+			}
+		} else { v->p.r = (c >> 24) * (1 / 255.f); v->p.g = (c >> 16 & 255) * (1 / 255.f); v->p.b = (c >> 8 & 255) * (1 / 255.f); }
+		v->out = outside(v->x, v->y, v->z, v->w);
+		if (g.no_near && v->w >= .001f) v->out &= ~OUT_NEAR;
+		if (v->w >= .001f) place(v);
+		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; v->p.a = f < 0 ? 0 : f > 1 ? 1 : f; }
+		v->p.fog = v->p.a;
+	}
+}
+static void cut(const Vert *a, const Vert *b, float t, Vert *o) {
+	const float *p = &a->p.x, *q = &b->p.x; float *r = &o->p.x; for (unsigned i = 0; i < sizeof(Point) / 4; i++) r[i] = p[i] + (q[i] - p[i]) * t;
+	o->x = a->x + (b->x - a->x) * t; o->y = a->y + (b->y - a->y) * t; o->z = a->z + (b->z - a->z) * t; o->w = a->w + (b->w - a->w) * t;
+}
+static float side(const Vert *v, int n) {           /* inside is positive */
+	switch (n) { case 0: return g.no_near ? v->w - .01f : v->z + v->w; case 1: return v->w - .01f; case 2: return v->x + v->w * 6; case 3: return v->w * 6 - v->x; case 4: return v->y + v->w * 6; default: return v->w * 6 - v->y; }
+}
+static int front_side(const Vert *a, const Vert *b, const Vert *c) {      /* 1: is not to be seen */
+	if (!(g.mode & (G_FRONT | G_BACK))) return 0;
+	float k = (b->p.x - a->p.x) * (c->p.y - a->p.y) - (c->p.x - a->p.x) * (b->p.y - a->p.y); if (g.sx < 0) k = -k; if (g.sy < 0) k = -k;
+	return (g.mode & G_BACK && k >= 0) || (g.mode & G_FRONT && k <= 0);
+}
+static void triangle(int ia, int ib, int ic, int flat) {
+	if ((ia | ib | ic) >= 80 || ia >= 80 || ib >= 80 || ic >= 80) return;
+	const Vert *a = &g.v[ia], *b = &g.v[ib], *c = &g.v[ic]; if (rdp_late()) { rdp_none(); return; }
+	if (a->out & b->out & c->out & 63) return;
+	int shaded = !!(g.mode & G_SHADE), all = a->out | b->out | c->out; Vert t[3];
+	if (shaded && !(g.mode & G_SMOOTH)) {
+		const Vert *f = flat == 1 ? b : flat == 2 ? c : a; t[0] = *a; t[1] = *b; t[2] = *c; a = t; b = t + 1; c = t + 2;
+		for (int i = 0; i < 3; i++) { t[i].p.r = f->p.r; t[i].p.g = f->p.g; t[i].p.b = f->p.b; if (!(g.mode & G_FOG)) t[i].p.a = t[i].p.fog = f->p.a; }
+	}
+	if (!(all & (OUT_NEAR | OUT_WIDE))) {
+		if (front_side(a, b, c)) return;
+		rdp_triangle(&a->p, &b->p, &c->p, g.tex_tile, g.tex_on, shaded); return;
+	}
+	Vert poly[2][12]; int n = 3, at = 0; poly[0][0] = *a; poly[0][1] = *b; poly[0][2] = *c;
+	for (int s = 0; s < 6 && n; s++) {
+		Vert *p = poly[at], *o = poly[at ^ 1]; int k = 0;
+		for (int i = 0; i < n; i++) {
+			const Vert *u = &p[i], *w = &p[i + 1 < n ? i + 1 : 0]; float du = side(u, s), dw = side(w, s);
+			if (du >= 0) o[k++] = *u; if ((du >= 0) != (dw >= 0) && k < 12) cut(u, w, du / (du - dw), &o[k++]); if (k >= 11) break;
+		}
+		n = k; at ^= 1;
+	}
+	if (n < 3) return;
+	Vert *p = poly[at]; for (int i = 0; i < n; i++) place(&p[i]);
+	if (front_side(&p[0], &p[1], &p[2])) return;
+	for (int i = 2; i < n; i++) rdp_triangle(&p[0].p, &p[i - 1].p, &p[i].p, g.tex_tile, g.tex_on, shaded);
+}
+
+/* ---- the words that programs change */
+static void moveword(int index, u32 off, u32 v) {
+	switch (index) {
+	case 0: {                                       /* a part of the matrix */
+		if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; }
+		float *m = g.both[0]; int i = off >> 1 & 30;
+		for (int k = 0; k < 2; k++) { s32 x = (s32)floorf(m[(i & 15) + k] * 65536.f); u16 h = k ? v : v >> 16; x = i < 16 ? (s32)((u32)h << 16 | (x & 0xFFFF)) : (s32)((x & 0xFFFF0000) | h); m[(i & 15) + k] = x / 65536.f; }
+		g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; break;
+	}
+	case 2: g.lights = g.kind == K_EX2 ? v / 24 : ((v - 0x80000000u) >> 5) - 1; if (g.lights < 0 || g.lights > 7) g.lights = g.lights < 0 ? 0 : 7; g.lit = 0; break;
+	case 6: g.seg[off >> 2 & 15] = v & 0xFFFFFF; break;
+	case 8: g.fm = (s16)(v >> 16) / 255.f; g.fo = (s16)v / 255.f; break;
+	case 10: { int n = g.kind == K_EX2 ? off / 24 : off / 32; if (n < 9 && !(off & 4)) { g.light[n].r = (v >> 24) / 255.f; g.light[n].g = (v >> 16 & 255) / 255.f; g.light[n].b = (v >> 8 & 255) / 255.f; } break; }
+	}
+}
+static void modify(int n, int where, u32 v) {
+	if (n < 0 || n >= 80) return; Vert *p = &g.v[n];
+	switch (where) {
+	case 0x10: p->p.r = (v >> 24) / 255.f; p->p.g = (v >> 16 & 255) / 255.f; p->p.b = (v >> 8 & 255) / 255.f; p->p.a = p->p.fog = (v & 255) / 255.f; break;
+	case 0x14: p->p.s = (s16)(v >> 16) / 32.f; p->p.t = (s16)v / 32.f; break;
+	case 0x18: p->p.x = (s16)(v >> 16) * .25f; p->p.y = (s16)v * .25f; p->out &= ~15; break;
+	case 0x1C: p->p.z = (v >> 16) / 1024.f; break;
+	}
+}
+static int culled(int from, int to) { u8 o = 63; if (from < 0 || to >= 80 || rdp_late()) return 0; for (; from <= to; from++) o &= g.v[from].out; return o != 0; }
+static void texture(u32 a, u32 b, int on) { g.tex_on = on; g.tex_tile = a >> 8 & 7; g.ts = (b >> 16) * (1 / 65536.f / 32.f); g.tt = (b & 0xFFFF) * (1 / 65536.f / 32.f); }
+static u32 old_mode(u32 v) { return (v & 0xF0005) | (v & 0x200 ? G_SMOOTH : 0) | (v & 0x1000 ? G_FRONT : 0) | (v & 0x2000 ? G_BACK : 0); }
+static void other(int high, int shift, int len, u32 v) { u32 m = (len > 31 ? ~0u : (1u << len) - 1) << shift, *w = high ? &rdp.hi : &rdp.lo, n = (*w & ~m) | (v & m); if (high) n &= 0xFFFFFF; if (*w != n) { *w = n; rdp.dirty |= 1; } }
+
+/* pictures without corners. The older program has the place on the screen in the structure, the later in commands */
+static void sprite(u32 at, int whole, float x, float y) {
+	if (at + 32 > rdram_size) return; const u32 *s = &RAM32(at & ~3u);
+	float ds = g.spr_x, dt = g.spr_y; int fx = g.spr_fx, fy = g.spr_fy, os = (s16)(s[4] >> 16), ot = (s16)s[4];
+	if (whole) { ds = (s[4] >> 16) / 1024.f; dt = (s[4] & 0xFFFF) / 1024.f; fx = s[5] >> 24; fy = s[5] >> 16 & 255; os = (s16)s[5]; ot = (s16)(s[6] >> 16); x = (s16)s[6] * .25f; y = (s16)(s[7] >> 16) * .25f; }
+	rdp_image(PHYS(s[0]), s[1] ? PHYS(s[1]) : 0, s[2] >> 16, os, ot, s[2] & 0xFFFF, s[3] >> 16, s[3] >> 8 & 7, s[3] & 3, x, y, ds, dt, fx, fy);
+}
+
+int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
+	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = 0;
+	for (u32 i = 0; i < 2048 && data + i + 80 < rdram_size; i++) if (RAM8(data + i) == 'R' && RAM8(data + i + 1) == 'S' && RAM8(data + i + 2) == 'P') {
+		int n = 0; for (; n < 79; n++) { char c = RAM8(data + i + n); if (c < 32) break; s[n] = c; } s[n] = 0;
+		if (!strncmp(s, "RSP SW Version", 14)) k = K_F3D;
+		else if (strstr(s, "F3D")) k = strstr(s, " 2.") || strstr(s, "F3DZEX") ? K_EX2 : K_EX;
+		if (strstr(s, ".NoN")) g.no_near = 1;
+		return k;
+	}
+	return k;
+}
+void gfx_task(u32 list, u32 ucode, int kind) {
+	(void)ucode; u32 stack[24], pc = list & 0x7FFFFF; int sp_ = 0, budget = 400000; g.kind = kind;
+	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0;
+	while (budget-- > 0) {
+		if (pc + 8 > rdram_size) return;
+		const u32 *w = &RAM32(pc & ~3u); u32 a = w[0], b = w[1], op = a >> 24; pc += 8;
+		if (op >= 0xE4 && !(kind == K_EX2 && op == 0xF1)) {
+			switch (op) {
+			case 0xE4: case 0xE5: {
+				u32 c, d; if (pc + 16 > rdram_size) return;
+				c = w[3]; d = w[5]; pc += 16;
+				rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(c >> 16), (s16)c, (s16)(d >> 16), (s16)d, op == 0xE5);
+				break;
+			}
+			case 0xE6: case 0xE7: case 0xE8: break;
+			case 0xE9: rdp_command(w); ev_in(EV_DP, 4000); break;
+			case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, PHYS(b) }; rdp_command(c); break; }
+			default: rdp_command(w);
+			}
+			continue;
+		}
+		if (kind == K_EX2) switch (op) {
+		case 0x01: { int n = a >> 12 & 255; corners(PHYS(b), n, (int)(a >> 1 & 127) - n); break; }
+		case 0x02: modify((a & 0xFFFF) >> 1, a >> 16 & 255, b); break;
+		case 0x03: if (culled((a & 0xFFFF) >> 1, (b & 0xFFFF) >> 1)) goto end; break;
+		case 0x04: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }
+		case 0x05: triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); break;
+		case 0x06: case 0x07: triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
+		case 0xD7: texture(a, b, (a & 0xFE) != 0); break;
+		case 0xD8: g.depth -= b >> 6; if (g.depth < 0) g.depth = 0; g.fresh = g.lit = 0; break;
+		case 0xD9: g.mode = (g.mode & a & 0xFFFFFF) | b; break;
+		case 0xDA: { int p = (a & 255) ^ 1; matrix(PHYS(b), p & 4, p & 2, p & 1); break; }
+		case 0xDB: moveword(a >> 16 & 255, a & 0xFFFF, b); break;
+		case 0xDC: {
+			int i = a & 255, off = a >> 5 & 0x7F8;
+			if (i == 8) viewport(PHYS(b)); else if (i == 10) { if (off < 48) look_read(off / 24, PHYS(b)); else light_read(off / 24 - 2, PHYS(b)); }
+			else if (i == 14) { mat_read(g.both, PHYS(b)); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
+			break;
+		}
+		case 0xDD: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; break; }
+		case 0xDE: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); break;
+		case 0xDF: goto end;
+		case 0xE1: g.half1 = b; break;
+		case 0xE2: case 0xE3: { int n = (a & 255) + 1; other(op == 0xE3, 32 - (a >> 8 & 255) - n, n, b); break; }
+		case 0xF1: g.half2 = b; break;
+		}
+		else switch (op) {
+		case 0x01: { int p = a >> 16 & 255; matrix(PHYS(b), p & 1, p & 2, p & 4); break; }
+		case 0x03: {
+			int i = a >> 16 & 255; u32 at = PHYS(b);
+			if (i == 0x80) viewport(at); else if (i == 0x82) look_read(1, at); else if (i == 0x84) look_read(0, at);
+			else if (i >= 0x86 && i <= 0x94) light_read((i - 0x86) / 2, at);
+			else if (i == 0x9E) { mat_read(g.both, at); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }       /* the whole matrix comes in four pieces, this is the first */
+			break;
+		}
+		case 0x04: if (kind == K_F3D) corners(PHYS(b), (a >> 20 & 15) + 1, a >> 16 & 15); else corners(PHYS(b), a >> 10 & 63, a >> 17 & 127); break;
+		case 0x06: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); break;
+		case 0x09: g.sprite = PHYS(b); if ((a & 0xFFFF) >= 32) { sprite(g.sprite, 1, 0, 0); g.sprite = 0; } break;
+		case 0xAF: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; break; }
+		case 0xB0: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }
+		case 0xB1: if (kind == K_EX) { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); } break;
+		case 0xB2: if (kind == K_EX) modify((a & 0xFFFF) >> 1, a >> 16 & 255, b); else g.half2 = b; break;
+		case 0xB3: g.half2 = b; break;
+		case 0xB4: g.half1 = b; break;
+		case 0xB5: if (kind == K_EX) { int p = b >> 25 & 127, q = b >> 17 & 127, r = b >> 9 & 127, s = b >> 1 & 127; triangle(p, q, r, 0); triangle(p, r, s, 0); } break;
+		case 0xB6: g.mode &= ~old_mode(b); break;
+		case 0xB7: g.mode |= old_mode(b); break;
+		case 0xB8: goto end;
+		case 0xB9: case 0xBA: other(op == 0xBA, a >> 8 & 255, a & 255, b); break;
+		case 0xBB: texture(a, b, (a & 255) != 0); break;
+		case 0xBC: {
+			int i = a & 255; u32 off = a >> 8 & 0xFFFF;
+			if (i == 12) modify(off / 40, off % 40, b); else moveword(i, off, b);
+			break;
+		}
+		case 0xBD: if (g.sprite) { sprite(g.sprite, 0, (s16)(b >> 16) * .25f, (s16)b * .25f); g.sprite = 0; break; } if (g.depth) g.depth--; g.fresh = g.lit = 0; break;
+		case 0xBE: if (g.sprite) { g.spr_x = (b >> 16) / 1024.f; g.spr_y = (b & 0xFFFF) / 1024.f; g.spr_fx = a >> 8 & 255; g.spr_fy = a & 255; break; } { int from, to; if (kind == K_F3D) { from = (a & 0xFFFFFF) / 40; to = b / 40 - 1; } else { from = (a & 0xFFFF) >> 1; to = (b & 0xFFFF) >> 1; } if (culled(from, to)) goto end; break; }
+		case 0xBF: if (kind == K_F3D) triangle((b >> 16 & 255) / 10, (b >> 8 & 255) / 10, (b & 255) / 10, b >> 24 & 3); else triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
+		}
+		continue;
+	end:
+		if (!sp_) return;
+		pc = stack[--sp_];
+	}
+}
