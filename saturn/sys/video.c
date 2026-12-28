@@ -24,7 +24,7 @@ int video_filter = FILTER_SHARP, video_full, video_dim;
 __typeof__(video_stats) video_stats;
 
 /* ---- texture memory */
-#define LAYER_MEM   (3584 * 1024)
+#define LAYER_MEM   (2816 * 1024)
 static u32 layer_mem, ring_mem, ring_size, font_mem, lines_mem;       /* offsets in texture memory */
 
 static u8 spread[256][2];                    /* unused high byte: bits 0-3 of y and x for a square */
