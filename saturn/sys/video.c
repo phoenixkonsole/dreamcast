@@ -22,7 +22,7 @@ int video_filter = FILTER_SHARP, video_full, video_dim;
 __typeof__(video_stats) video_stats;
 
 /* ---- texture memory */
-#define LAYER_MEM   (3 * 1024 * 1024)
+#define LAYER_MEM   (3584 * 1024)
 static u32 layer_mem, ring_mem, ring_size, font_mem, lines_mem;       /* offsets in texture memory */
 
 static u8 spread[256][2];                    /* unused high byte: bits 0-3 of y and x for a square */
@@ -285,6 +285,7 @@ typedef struct {
 
 static u32 frame_no;
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
+static u32 no_overview;
 static int ring_shape(Ring *g, int lw, int lh) {
 	const u32 size = 128u << (lw + lh); u32 at = 0;
 	if (g->lw == lw && g->lh == lh && g->size == size) { g->used = frame_no; return 1; }
@@ -293,6 +294,7 @@ static int ring_shape(Ring *g, int lw, int lh) {
 		for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o != g && o->size && (u16)(frame_no - o->used) <= since && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) free = 0; }
 		if (free) goto found;
 	}
+	if (g != ring + 5) { no_overview = frame_no + 300; ring[5].size = 0; }      /* rather a coarse distance than a screen less */
 	return 0;
 found:
 	for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
@@ -611,7 +613,7 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (whole_w > 256) whole_w = 256;
 	if (whole_h > 256) whole_h = 256;
 	int lw = 0, lh = 0; while ((4 << lw) < whole_w) lw++; while ((4 << lh) < whole_h) lh++;
-	if (lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh)) return 0;
+	if (frame_no < no_overview || lw + lh > 12 || whole_w < 64 || !ring_shape(g, lw, lh)) return 0;
 	const u16 *big = big_time[l->colors]; u16 newest_color = 0; for (int k = 0; k < 8; k++) if (big[k] > newest_color) newest_color = big[k];
 	const u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28, i->supplementdata, whole_w | whole_h << 12, l->n };
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
@@ -1429,7 +1431,7 @@ void video_flush(void) {
 	vdp2_touched = 1;
 }
 int video_init(void) {
-	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 1024 * 1024, 0, 0, 1, 2, 0 };
+	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 896 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0);
 	PVR_SET(PVR_CHEAP_SHADOW, 0x100);
