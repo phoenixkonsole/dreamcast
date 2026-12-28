@@ -1,0 +1,245 @@
+/* Ways into translated code, out of it, and from block to block, see jit.c. (c) 2026 Pascal Papara. GPL v3 or later.
+ * In translated code: r14 = cpu, r13 = cpu + 64, r12 = cycles left, r3 = J_SHIFT << 24; r0, r1, r2 are for anything. */
+#include "jit.h"
+#ifdef __linux__
+#define S(x) x
+#else
+#define S(x) _##x
+#endif
+	/* under Linux functions in C expect the FPU to calculate doubles */
+#ifdef __linux__
+#define TO_C mov #8,r1; shll16 r1; lds r1,fpscr
+#define TO_JIT mov #0,r1; shll16 r1; lds r1,fpscr
+#else
+#define TO_C
+#define TO_JIT
+#endif
+	.text
+	.align 5
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again)
+
+S(jit_enter):               /* r4: code */
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	mov.l r12,@-r15
+	mov.l r13,@-r15
+	mov.l r14,@-r15
+	sts.l pr,@-r15
+	fmov.s fr12,@-r15
+	fmov.s fr13,@-r15
+	fmov.s fr14,@-r15
+	fmov.s fr15,@-r15
+	TO_JIT
+	mov.l a_cpu,r14
+	mov r14,r13
+	mov.l a_left,r0
+	add #64,r13
+	mov.l @r0,r12
+	mov #J_SHIFT-256,r3
+	shll16 r3
+	jmp @r4
+	shll8 r3
+
+/* r0: where the program goes on; the rest is done in C */
+S(jit_leave):
+	mov.l a_pc,r1
+	mov.l r0,@r1
+	add #4,r0
+	mov.l r0,@(4,r1)
+	mov.l r12,@(8,r1)
+out:
+	TO_C
+	fmov.s @r15+,fr15
+	fmov.s @r15+,fr14
+	fmov.s @r15+,fr13
+	fmov.s @r15+,fr12
+	lds.l @r15+,pr
+	mov.l @r15+,r14
+	mov.l @r15+,r13
+	mov.l @r15+,r12
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	rts
+	mov.l @r15+,r8
+
+/* the same, and one instruction is interpreted */
+S(jit_interp):
+	mov.l a_pc,r1
+	mov.l r0,@r1
+	add #4,r0
+	mov.l r0,@(4,r1)
+	mov.l r12,@(8,r1)
+	TO_C
+	mov.l a_one,r2
+	jsr @r2
+	nop
+	bra again
+	nop
+
+/* r0: an exit that is not joined yet: two words, where it jumps to and the address in the program */
+S(jit_unlinked):
+	mov.l a_pc,r1
+	mov.l @(4,r0),r2
+	mov.l r2,@r1
+	add #4,r2
+	mov.l r2,@(4,r1)
+	mov.l r12,@(8,r1)
+	TO_C
+	mov.l a_link,r2
+	jsr @r2
+	mov r0,r4
+go:	tst r0,r0
+	bt out
+	TO_JIT
+	mov.l a_left,r1
+	mov.l @r1,r12
+	mov #J_SHIFT-256,r3
+	shll16 r3
+	jmp @r0
+	shll8 r3
+
+/* r0: a jump to anywhere */
+	.align 5
+S(jit_jump):
+	mov.l a_table,r2
+	mov r0,r1
+	mov.l a_mask,r3
+	shll r1
+	mov.l @r2,r2
+	and r3,r1
+	add r2,r1
+	mov.l @r1+,r2
+	mov #J_SHIFT-256,r3
+	cmp/eq r0,r2
+	bf/s miss
+	shll16 r3
+	mov.l @r1,r1
+	jmp @r1
+	shll8 r3
+S(jit_miss):
+miss:
+	mov.l a_pc,r1
+	mov.l r0,@r1
+	add #4,r0
+	mov.l r0,@(4,r1)
+	mov.l r12,@(8,r1)
+S(jit_again):
+again:
+	TO_C
+	mov.l a_find,r2
+	jsr @r2
+	nop
+	bra go
+	nop
+
+/* r2: a function in C, r4.. what it gets */
+S(jit_call):
+	sts.l pr,@-r15
+	TO_C
+	mov.l a_left,r0
+	jsr @r2
+	mov.l r12,@r0
+	TO_JIT
+	mov.l a_left,r1
+	lds.l @r15+,pr
+	mov.l @r1,r12
+	mov #J_SHIFT-256,r3
+	shll16 r3
+	rts
+	shll8 r3
+	.align 2
+a_cpu:	.long S(cpu)
+a_left:	.long S(cpu)+C_LEFT
+a_pc:	.long S(cpu)+C_PC
+a_link:	.long S(jit_link)
+a_find:	.long S(jit_find)
+a_one:	.long S(jit_step)
+a_table: .long S(jit_table)
+a_mask:	.long ((1<<J_HASH)-1)<<3
+
+/* An access to memory that is not there. The handler of the exception has set the program counter to here and has
+ * left everything as it was. The access is done in C, then it goes on behind it. */
+S(jit_fault_entry):
+	mov.l r2,@-r15
+	add #-4,r15             /* where it goes on */
+	mov.l r0,@-r15
+	mov.l r1,@-r15
+	mov.l r3,@-r15
+	mov.l r4,@-r15
+	mov.l r5,@-r15
+	mov.l r6,@-r15
+	mov.l r7,@-r15
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	mov.l r12,@-r15
+	movt r0
+	mov.l r0,@-r15
+	sts.l pr,@-r15
+	sts.l mach,@-r15
+	sts.l macl,@-r15
+	sts.l fpul,@-r15
+	fmov.s fr15,@-r15
+	fmov.s fr14,@-r15
+	fmov.s fr13,@-r15
+	fmov.s fr12,@-r15
+	fmov.s fr11,@-r15
+	fmov.s fr10,@-r15
+	fmov.s fr9,@-r15
+	fmov.s fr8,@-r15
+	fmov.s fr7,@-r15
+	fmov.s fr6,@-r15
+	fmov.s fr5,@-r15
+	fmov.s fr4,@-r15
+	fmov.s fr3,@-r15
+	fmov.s fr2,@-r15
+	fmov.s fr1,@-r15
+	fmov.s fr0,@-r15
+	TO_C
+	mov.l f_c,r0
+	jsr @r0
+	mov r15,r4
+	TO_JIT
+	fmov.s @r15+,fr0
+	fmov.s @r15+,fr1
+	fmov.s @r15+,fr2
+	fmov.s @r15+,fr3
+	fmov.s @r15+,fr4
+	fmov.s @r15+,fr5
+	fmov.s @r15+,fr6
+	fmov.s @r15+,fr7
+	fmov.s @r15+,fr8
+	fmov.s @r15+,fr9
+	fmov.s @r15+,fr10
+	fmov.s @r15+,fr11
+	fmov.s @r15+,fr12
+	fmov.s @r15+,fr13
+	fmov.s @r15+,fr14
+	fmov.s @r15+,fr15
+	lds.l @r15+,fpul
+	lds.l @r15+,macl
+	lds.l @r15+,mach
+	lds.l @r15+,pr
+	mov.l @r15+,r0
+	shlr r0
+	mov.l @r15+,r12
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	mov.l @r15+,r8
+	mov.l @r15+,r7
+	mov.l @r15+,r6
+	mov.l @r15+,r5
+	mov.l @r15+,r4
+	mov.l @r15+,r3
+	mov.l @r15+,r1
+	mov.l @r15+,r0
+	mov.l @r15+,r2
+	jmp @r2
+	mov.l @r15+,r2
+	.align 2
+f_c:	.long S(jit_fault)

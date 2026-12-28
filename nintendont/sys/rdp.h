@@ -1,0 +1,28 @@
+/* The drawing processor, see rdp.c. (c) 2026 Pascal Papara. GPL v3 or later. */
+#ifndef RDP_H
+#define RDP_H
+#include "draw.h"
+typedef struct { float x, y, iw, z, s, t, r, g, b, a, fog; } Point;     /* x, y in points of the N64's picture; iw: 1/w, 0 if flat; s, t in texels; colours 0..1 */
+typedef struct { u8 fmt, siz, pal, cs, ct, ms, mt, masks, maskt, shs, sht; u16 line, tmem; s16 sl, tl, sh, th; } Tile;      /* sl.. in quarters of a texel */
+extern struct Rdp {
+	u32 hi, lo;                         /* other modes */
+	u32 comb[2];
+	u32 fill, prim, env, blend, fog; u8 lod, minlod;
+	u16 primz;
+	Tile tile[8];
+	struct { u32 addr; int fmt, siz, width; } timg, cimg; u32 zimg;
+	s16 sx0, sy0, sx1, sy1;             /* scissor in quarters */
+	float width, height;                /* of the picture shown */
+	int dirty;                          /* bits: 1 colours or modes, 2 texture */
+	int tri_tile;
+} rdp;
+enum { CYC_1, CYC_2, CYC_COPY, CYC_FILL };
+#define CYCLE (rdp.hi >> 20 & 3)
+#define ZCMP (rdp.lo & 16)
+#define ZUPD (rdp.lo & 32)
+void rdp_command(const u32 *w);             /* one command of known length, except triangles and rectangles with texture */
+void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded);
+void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters */
+void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);
+void rdp_target(void);                      /* before something is drawn: is it for the picture? */
+#endif
