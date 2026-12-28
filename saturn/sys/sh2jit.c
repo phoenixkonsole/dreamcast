@@ -62,7 +62,7 @@ static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes;
 static u16 look[LOOK], granule[8192];
 static u8 io_site[4096];            /* here a base register was no RAM once */
-static int s_known;                 /* the block has made sure that S is 0, for mac */
+static int s_known, s_on;           /* the block has made sure that S is what it was when it was translated, for mac */
 static int flush_wanted;
 
 #define WATCH 10                    /* what a processor that sleeps waits for, see consider() */
@@ -244,7 +244,7 @@ typedef struct {
 	u32 pc, value; int cycles;
 	s8 add[18];
 } Stub;
-enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP };
+enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL };
 static Stub stubs[24]; static int nstubs, stub_bytes;
 
 /* the state while a block is made */
@@ -353,6 +353,11 @@ static void put_stubs(void) {
 			settle_from(s->add);
 			if (s->save_t) { MOVI(s->save_t - 1, 0); STS(0, SLOT(G_T)); }
 			put_exit(s->pc, s->value, s->cycles);
+			break;
+		case S_FULL:                            /* r1 = mach, too large or too small */
+			E(0x4111); E(0x0029); E(0x610B); E(0x411A);            /* cmp/pz r1; movt r0; neg r0,r1; lds r1,macl */
+			MOVI(-128, 0); E(0x4018); E(0x201A); E(0x400A);        /* 0xFFFF8000, or 0x7FFF; lds r0,mach */
+			bra(s->back); E(NOP);
 			break;
 		case S_TIME: leave_to(s->pc, jit_leave_time); break;
 		case S_INTERP: settle_from(s->add); add_to(13, -s->cycles); leave_to(s->pc, jit_leave_interp); break;
@@ -664,10 +669,11 @@ static void one(int i, u32 pc) {
 	}
 	case MACS: {                              /* with S = 0 both are the same after the values have been fetched */
 		Info g = { .base = n, .size = f->size, .kind = MEM };
-		if (!s_known) {                       /* saturating is for the interpreter */
+		const int full = s_on && f->size == 2;   /* S = 1: the sum has 48 bits and stops at their ends */
+		if (!s_known || (s_on && !full)) {       /* mac.w with S = 1 is for the interpreter */
 			lose_t(); LDS(15, 0); use_r0(); E(0xC802);
-			Stub *s = stub(S_INTERP, 44); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof add0); E(BF);
-			s_known = 1;
+			Stub *s = stub(S_INTERP, 44); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof add0); E(full ? BT : BF);
+			s_known = !s_on || full;
 		}
 		if (add[n] > 100) settle(n);
 		if (add[m] > 100) settle(m);
@@ -676,7 +682,14 @@ static void one(int i, u32 pc) {
 			load(i, &g, 0, 1); PUSH(1);
 			add[g.base] += 1 << f->size; if (r0_is == g.base) r0_is = -1;
 		}
-		E(0x0FFF); on_stack = 0;
+		on_stack = 0;
+		if (full) {
+			lose_t(); use_r0();
+			E(0x010A); E(0x611F); E(0x410A);      /* mach = exts.w mach */
+			E(0x0FFF);
+			E(0x010A); E(0x601F); E(0x3010);
+			Stub *s = stub(S_FULL, 20); E(BF); s->back = o;
+		} else E(0x0FFF);
 		return;
 	}
 	case SETSR: {                             /* interrupts are waiting and may come now, or S changes: the interpreter */
@@ -1014,7 +1027,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
-	nstubs = npool = stub_bytes = s_known = 0;
+	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
 	int i = 0, ended = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];

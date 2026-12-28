@@ -130,7 +130,7 @@ static sh2regs_struct start(int mix) {
 	for (int i = 0; i < 16; i++) r.R[i] = in(3) ? rnd() : in(200) - 100;
 	for (int i = 0; i < 5; i++) r.R[ptrs[i]] = base[mix && !in(3) ? in(6) : 0] + in(256) * 4;
 	r.GBR = base[mix ? in(5) == 4 ? 5 : in(4) : 0] + in(256) * 4; r.PR = rnd(); r.MACH = rnd(); r.MACL = rnd();
-	r.VBR = 0x06000000; r.SR.all = rnd() & 0x301; r.PC = CODE;
+	r.VBR = 0x06000000; r.SR.all = rnd() & 0x303; r.PC = CODE;
 	return r;
 }
 static u8 cache[2][0x1000];
