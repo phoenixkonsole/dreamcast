@@ -416,8 +416,10 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			int cc = 0, kind = make_square(l, at, i->isbitmap ? (i->cellw >> 3) * (bytes >> 3) : bytes >> 3, flip, colors[l->colors] + p, 0, asks ? &cc : NULL);
 			if (i->specialprimode && special) kind |= 4;
 			if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
+			/* an empty one is written too when something else was there, strips run across it */
+			const int put = (kind | q->kind) & 3 || !q->key;
 			q->key = key; q->time = now + 1; q->kind = kind;
-			if (kind & 3) put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
+			if (put) put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
 	}
 	if (x1 - x0 < mx && y1 - y0 < my) { g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1; } else g->time = 0;
