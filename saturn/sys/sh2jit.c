@@ -30,7 +30,7 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
@@ -53,8 +53,8 @@ typedef struct {
 enum { DEAD = 1 };
 static u8 *arena;                   /* both contexts and the marks of high work RAM, see sh2jit.h */
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
-static u8 low_mark[4096];
-static u8 fine[8192];              /* a bit for every 32 bytes with translated code */
+#define low_mark (MARK(0) + 2 * J_FINE)            /* the same for low work RAM */
+#define FINE(g) (MARK(0) + J_FINE)[((g) & 4095) + ((g) >> 12) * 2 * J_FINE]
 static u16 *code_base, *code_end, *o;
 static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes;
@@ -504,6 +504,8 @@ static int near_base(int i, const Info *f, int off, int store) {
 	jit_stats.pointers++;
 	return add[g] + off - ptr_add;
 }
+static u32 target_of(const Info *f, int off) { return !known[f->base].k || (f->index && !known[0].k) ? 0 : known[f->base].v + add[f->base] + off + (f->index ? known[0].v + add[0] : 0); }
+static int divider(const Info *f, int off) { return target_of(f, off) - 0xFFFFFF00 < 0x40; }
 /* memory past the cache has to be waited for */
 static void waiting(const Info *f, int off) {
 	if (!known[f->base].k || (f->index && !known[0].k)) return;
@@ -534,7 +536,7 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	lose_t();
 	address(g, off, f->index);
 	if (where == 3) {
-		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : jit_rb); MOV(0, rd);
+		ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_r : jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
 		return;
 	}
 	u32 fix = range(where, rb, &base, 0);
@@ -575,7 +577,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
 		}
 		if (r < 0) LDS(SLOT(val), r = 1);
-		PUSH(r); ADD(10, 0); call(size == 2 ? jit_wl : size ? jit_ww : jit_wb);
+		PUSH(r); ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_w : jit_wl : size ? jit_ww : jit_wb);
 		return;
 	}
 	u32 fix = range(where, rb, &base, g != 15);
@@ -845,7 +847,7 @@ static int spins(u32 start, u32 jump) {
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 static void mark(u32 a, u32 b, int on) {     /* and the 256 bytes before and after */
-	for (u32 q = a & ~31u; q < b; q += 32) fine[granule_of(q)] |= 1 << (q >> 5 & 7);
+	for (u32 q = a & ~31u; q < b; q += 32) FINE(granule_of(q)) |= 1 << (q >> 5 & 7);
 	for (u32 q = (a & ~255u) - 256; q < b + 256; q += 256) {
 		int g = granule_of(q);
 		if (g >= 4096) low_mark[g - 4096] = on; else MARK(0)[g] = MARK(1)[g] = on;
@@ -855,7 +857,7 @@ void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = 0;
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
-	memset(fine, 0, sizeof fine); memset(low_mark, 0, sizeof low_mark); memset(MARK(0), 0, 4096); memset(MARK(1), 0, 4096);
+	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 4096);
 	jit_stats.flushes++;
 }
 static void kill_block(Block *k) {
@@ -889,7 +891,7 @@ static void written(u32 a, u32 size) {
 			if (k->flags & DEAD) *link = nodes[*link].next;
 			else { link = &nodes[*link].next; left++; }
 		}
-		if (!left) fine[g] = 0;
+		if (!left) FINE(g) = 0;
 		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
@@ -1129,7 +1131,7 @@ static void link_exit(Exit *e, Block *k) {
 
 /* ---- memory for translated code: everything but the common case */
 static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
-static inline int is_code(u32 a) { return fine[granule_of(a)] >> (a >> 5 & 7) & 1; }
+static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
 #ifdef STATS_WHERE
 u32 jit_where[1024][2];                       /* what goes the slow way: address / 4 and kind, number */
 static void where(u32 a, int w) { u32 k = (a & ~3u) | w; int h = (k * 2654435761u) >> 22; for (int i = 0; i < 8; i++, h = (h + 1) & 1023) if (jit_where[h][0] == k || !jit_where[h][1]) { jit_where[h][0] = k; jit_where[h][1]++; return; } }
@@ -1175,7 +1177,7 @@ SH2_struct *sh2_context(int slave) {
 }
 static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	SH2InterpreterInit(model, m, s);
-	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON, "sh2jit.h");
+	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON && offsetof(SH2_struct, onchip.DVSR) == J_REGS + J_DVSR && offsetof(SH2_struct, onchip.TIER) == J_REGS + J_TIER, "sh2jit.h");
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
 	if (!code_base || !blocks || !nodes) return -1;

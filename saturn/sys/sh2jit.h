@@ -13,6 +13,9 @@
  */
 #define J_REGS   28          /* r14 = context + this */
 #define J_FLAGS  0x60000     /* r14 + this + (offset >> 8): which 256 bytes of high work RAM hold or adjoin translated code */
+#define J_FINE   0x1000      /* from those marks: a bit for every 32 bytes with translated code */
+#define J_DVSR   0x180B8     /* onchip.DVSR and what follows */
+#define J_TIER   0x18092
 #define J_PR     36          /* from r14 */
 #define J_T      44
 #define J_COND   48

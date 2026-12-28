@@ -291,10 +291,25 @@ name: ;\
 	shlr16	r0 ;\
 	shlr2	r0 ;\
 	shlr2	r0 ;\
-	mov.b	@(r0,r1),r1 ;\
+	add	r1,r0 ;\
+	mov.b	@r0,r1 ;\
 	tst	r1,r1 ;\
+	bt	4f ;\
+	mov	#J_FINE >> 8,r1 ;\
+	shll8	r1 ;\
+	add	r1,r0 ;\
+	mov.b	@r0,r1 ;\
+	mov.l	@r15,r0 ;\
+	shlr2	r0 ;\
+	shlr2	r0 ;\
+	shlr	r0 ;\
+	and	#7,r0 ;\
+	neg	r0,r0 ;\
+	shld	r0,r1 ;\
+	mov	r1,r0 ;\
+	tst	#1,r0 ;\
 	bf	3f ;\
-	not	r11,r1 ;\
+4:	not	r11,r1 ;\
 	mov.l	@r15+,r0 ;\
 	and	r1,r0 ;\
 	mov.l	@(4,r15),r1 ;\
@@ -333,6 +348,148 @@ name: ;\
 	STORE(_jit_wb, _jit_c_wb, BYTE_W)
 	STORE(_jit_ww, _jit_c_ww, WORD_W)
 	STORE(_jit_wl, _jit_c_wl, LONG_W)
+
+! the divider of the SH7604, as jit_rl and jit_wl
+	.align 5
+	.global _jit_div_r
+_jit_div_r:
+	mov.l	c_div0,r1
+	sub	r1,r0
+	mov	#64,r1
+	cmp/hs	r1,r0
+	bt	9f
+	and	#0x1C,r0
+	cmp/eq	#4,r0
+	bf	1f
+	mov	#0x14,r0
+1:	mov.l	c_dvsr0,r1
+	add	r14,r1
+	rts
+	mov.l	@(r0,r1),r0
+9:	mov.l	c_div0,r1
+	bra	_jit_rl
+	add	r1,r0
+	.align 2
+c_div0:	.long	-0x100 - 0x06000000
+c_dvsr0:	.long	J_DVSR
+
+	.align 5
+	.global _jit_div_w
+_jit_div_w:
+	mov.l	c_div,r1
+	sub	r1,r0
+	mov	#64,r1
+	cmp/hs	r1,r0
+	bt	9f
+	and	#0x1C,r0
+	tst	#4,r0
+	bf	2f
+	tst	#8,r0
+	bf	9f
+	mov.l	c_dvsr,r1
+	add	r14,r1
+	add	r0,r1
+	mov.l	@r15+,r0
+	rts
+	mov.l	r0,@r1
+2:	tst	#8,r0
+	bt	3f
+9:	mov.l	c_div,r1
+	bra	_jit_wl
+	add	r1,r0
+	.align 2
+c_div:	.long	-0x100 - 0x06000000
+c_dvsr:	.long	J_DVSR
+3:	mov.l	r0,@-r15             ! a division: only the usual ones, with a result that fits
+	mov.l	r2,@-r15
+	mov.l	r3,@-r15
+	mov.l	r4,@-r15
+	mov.l	r5,@-r15
+	stc.l	sr,@-r15
+	mov.l	c_dvsr2,r3
+	add	r14,r3
+	mov.l	@r3,r2
+	mov.l	@(24,r15),r1
+	cmp/eq	#4,r0
+	bf/s	1f
+	mov.l	@(16,r3),r0
+	mov	r1,r0                ! 32 bits by 32
+	shll	r0
+	subc	r0,r0
+1:	mov	r0,r5
+	mov	r0,r4
+	xor	r2,r4
+	cmp/pz	r0
+	bt	1f
+	clrt
+	negc	r1,r1
+	negc	r0,r0
+1:	cmp/pz	r2
+	bt	1f
+	neg	r2,r2
+1:	cmp/hs	r2,r0
+	bt	8f
+	cmp/pz	r2
+	bf	8f
+	div0u
+	.rept	32
+	rotcl	r1
+	div1	r2,r0
+	.endr
+	rotcl	r1
+	cmp/pz	r1
+	bf	8f
+	mov	r1,r3                ! the last step went too far?
+	shlr	r3
+	bt	1f
+	add	r2,r0
+1:	mov.l	c_dvsr2,r3
+	add	r14,r3
+	cmp/pz	r4
+	bt	1f
+	neg	r1,r1
+1:	cmp/pz	r5
+	bt	1f
+	neg	r0,r0
+1:	mov.l	r0,@(16,r3)
+	mov.l	r1,@(20,r3)
+	mov.l	r0,@(24,r3)
+	mov.l	r1,@(28,r3)
+	ldc.l	@r15+,sr
+	mov.l	@r15+,r5
+	mov.l	@r15+,r4
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	rts
+	add	#8,r15
+8:	ldc.l	@r15+,sr
+	mov.l	@r15+,r5
+	mov.l	@r15+,r4
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	bra	9b
+	mov.l	@r15+,r0
+
+! the timer's flags, as jit_rb
+	.align 5
+	.global _jit_frt_r
+_jit_frt_r:
+	mov.l	c_frt,r1
+	sub	r1,r0
+	mov	#2,r1
+	cmp/hs	r1,r0
+	bt	9f
+	mov.l	c_tier,r1
+	add	r14,r1
+	rts
+	mov.b	@(r0,r1),r0
+9:	mov.l	c_frt,r1
+	bra	_jit_rb
+	add	r1,r0
+	.align 2
+c_frt:	.long	-0x1F0 - 0x06000000
+c_tier:	.long	J_TIER
+c_dvsr2:	.long	J_DVSR
 
 ! host address for a base register: r9, and T = 1 when it is in RAM.  r1: 1 when it is for writing
 	.align 5

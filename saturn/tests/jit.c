@@ -22,6 +22,8 @@ static u32 rnd(void) { return seed = seed * 1103515245u + 12345u ^ seed >> 13; }
 static u32 in(u32 n) { return (rnd() >> 7) % n; }
 static u32 pc; static int len, pointers;
 static u16 prog[4096];
+/* Flycast's own recompiler drops a div1 whose result is not used, and its Q with it: a mistake there is one of ours only
+ * when it also shows with -config config:Dynarec.Enabled=no */
 #define CODE 0x06010000
 static void w(u32 v) { prog[len++] = v; }
 /* pointers: R4, R5 (R13, R14 in the second half), stack R15, GBR. R0 is an index where one is needed. */
@@ -31,7 +33,7 @@ static int ptr(void) { return ptrs[in(5)]; }
 
 static int simple(int slot) {              /* one instruction, or a few outside of a delay slot */
 	int n = val(), m = in(4) ? val() : ptr(), p = ptr(), s = in(3), k;
-	switch (in(42)) {
+	switch (in(44)) {
 	case 0: w(0x300C | n << 8 | m << 4); break;
 	case 1: w(0x3008 | n << 8 | m << 4); break;
 	case 2: w(0x7000 | n << 8 | in(256)); break;
@@ -71,6 +73,13 @@ static int simple(int slot) {              /* one instruction, or a few outside 
 	case 39: w(9); break;
 	case 40: w(0x0002 | n << 8); break;
 	case 41: if (slot) { w(0x0002 | n << 8); break; } if (in(4)) { w(0xE000 | (in(256) & 0xF1)); n = 0; } w(0x400E | n << 8); break;
+	case 42: case 43: {                      /* the divider */
+		if (slot) { w(9); break; }
+		int b = val(), v = val(); k = val(); if (b == n) break;
+		w(0xE080 | b << 8); w(0x7080 | b << 8); if (k == b) k = n; if (v == b) v = n; if (m == b) m = n;
+		w(0x1000 | b << 8 | n << 4); w(0x1004 | b << 8 | m << 4); w(0x1000 | b << 8 | v << 4 | (in(3) ? 5 : 1)); 
+		w(0x5000 | k << 8 | b << 4 | 5 + 2 * in(2)); w(0x5000 | n << 8 | b << 4 | 4 + 2 * in(2)); w(0x5001 | b << 8 | b << 4); break;
+	}
 	}
 	return 0;
 }

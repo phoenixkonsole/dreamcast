@@ -346,7 +346,7 @@ static void profile(void) {
 	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
-	for (int i = 0; i < 0x20000; i++) if (hits[i] * 1500 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	for (int i = 0; i < 0x20000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
 	printf("PROF end\n");
 }
 #endif

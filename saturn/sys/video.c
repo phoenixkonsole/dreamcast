@@ -273,7 +273,7 @@ typedef struct {
 	u32 format[4];
 	Square *sq;
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
-	u32 reads[4];                             /* a bit for each 4 KB of the memory they are made from */
+	u32 reads[4], dots[4]; int turns;         /* a bit for each 4 KB of the memory they are made from; of the dots alone */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
@@ -356,12 +356,17 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 }
 /* what a map says about one of its squares */
 typedef struct { u32 from, key, at; int pal, flip, special, specialc; } Name;
-static inline Name name_of(const Layer *l, int cx, int cy) {
+static inline u32 name_at(const Layer *l, int cx, int cy) {
 	const vdp2draw_struct *i = &l->i;
-	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, big_cells = i->patternwh == 2, page = 6 - big_cells, dataw = i->patterndatasize * 2;
+	const int big_cells = i->patternwh == 2, page = 6 - big_cells, dataw = i->patterndatasize * 2;
 	int plane = (cy >> (6 + i->planeh_bits)) * i->mapwh + (cx >> (6 + i->planew_bits));
 	u32 pg = ((cy >> 6 & (i->planeh - 1)) << i->planew_bits) + (cx >> 6 & (i->planew - 1));
-	const u32 a = l->plane[plane] + (pg * dataw << (2 * page)) + ((((cy & 63) >> big_cells) << page) + ((cx & 63) >> big_cells)) * dataw;
+	return l->plane[plane] + (pg * dataw << (2 * page)) + ((((cy & 63) >> big_cells) << page) + ((cx & 63) >> big_cells)) * dataw;
+}
+static inline Name name_of(const Layer *l, int cx, int cy) {
+	const vdp2draw_struct *i = &l->i;
+	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256, big_cells = i->patternwh == 2, dataw = i->patterndatasize * 2;
+	const u32 a = name_at(l, cx, cy);
 	u32 ch; int pal, flip = 0, special, specialc;
 	if (dataw == 2) {
 		u32 t = vram16(a), s = i->supplementdata;
@@ -402,12 +407,27 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	if (!old && vdp2_last >= g->time) for (int k = 0; k < 128 && !old; k++) old = g->reads[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= g->time;
 	if (!old && newest_color < g->time && x0 >= g->x0 && y0 >= g->y0 && x1 <= g->x1 && y1 <= g->y1) return;
 	const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256;
-	memset(g->reads, 0, sizeof g->reads);
+	/* Of what was right at that time only those names have to be read again whose place in the map was written since. When
+	 * neither dots nor colours changed that is all there is to do, eight of them at a time. */
+	const int since = i->isbitmap ? 0 : g->time; int quiet = since && newest_color < since;
+	for (int k = 0; k < 128 && quiet; k++) quiet = !(g->dots[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= since);
+	if (!since || !(++g->turns & 31)) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); quiet = 0; }
 	u32 made = 0; int kind = 0;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
+#define DOTS(a) do { READS(a); g->dots[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31); } while (0)
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
-		for (int x = x0; x <= x1; x++) {
+		const int known = since && y >= g->y0 && y <= g->y1;
+		for (int x = x0, next = x0, same = 0; x <= x1; x++) {
+			if (known && x == next) {
+				next = (x | 7) + 1; same = x >= g->x0 && x <= g->x1;
+				if (same) { if (next > g->x1 + 1) next = g->x1 + 1; } else if (x < g->x0 && next > g->x0) next = g->x0;
+				if (same) {
+					const u32 a = name_at(l, x & l->mapx, y & l->mapy);
+					same = vdp2_time[(a & 0x7FFFF) >> 5] < since;
+					if (same) { if (quiet) { x = next - 1; continue; } READS(a); }
+				}
+			}
 			Square *q = row + (x & mx);
 			u32 key, at; int pal, flip = 0, special = 0, specialc = 0, stale;
 			if (i->isbitmap) {
@@ -417,9 +437,13 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 				stale = q->key != key;
 				if (!stale) for (int r = 0; r < 8 && !stale; r++) { u32 a = (at + r * pitch) & 0x7FFFF; stale = vdp2_time[a >> 5] >= q->time; }
 			} else {
-				Name m = name_of(l, x & l->mapx, y & l->mapy);
-				READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
-				stale = q->key != key; READS(at); READS(at + bytes - 1);
+				if (same) { key = q->key; at = (key & 0x3FFF) << 5; pal = key >> 13 & 0x7F0; flip = key >> 15 & 3; special = key >> 28 & 1; specialc = key >> 29 & 1; stale = 0; }
+				else {
+					Name m = name_of(l, x & l->mapx, y & l->mapy);
+					READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
+					stale = q->key != key;
+				}
+				DOTS(at); DOTS(at + bytes - 1);
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
 			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
@@ -449,7 +473,7 @@ static void update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 			if (put) put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
 	}
-	if (x1 - x0 < mx && y1 - y0 < my) { g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1; } else g->time = 0;
+	g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
 }
 
 /* ---- the screen of line colours: with it a screen mixes with one colour for each line, so the light of the corners does it */
