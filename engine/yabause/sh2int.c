@@ -2885,7 +2885,7 @@ FASTCALL void SH2InterpreterExec(SH2_struct *context, u32 cycles)
 
 void SH2InterpreterGetRegisters(SH2_struct *context, sh2regs_struct *regs)
 {
-   memcpy(regs, &context->regs, sizeof(sh2regs_struct));
+   if (regs != &context->regs) memcpy(regs, &context->regs, sizeof(sh2regs_struct));      /* the BIOS works on them in place */
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2948,7 +2948,7 @@ u32 SH2InterpreterGetPC(SH2_struct *context)
 
 void SH2InterpreterSetRegisters(SH2_struct *context, const sh2regs_struct *regs)
 {
-   memcpy(&context->regs, regs, sizeof(sh2regs_struct));
+   if (regs != &context->regs) memcpy(&context->regs, regs, sizeof(sh2regs_struct));
 }
 
 //////////////////////////////////////////////////////////////////////////////

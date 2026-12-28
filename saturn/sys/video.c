@@ -429,6 +429,23 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 		used_colors = groups;
 		return !(any & 0x80008000) ? 0 : all == 0x80008000 ? 2 : 1;
 	}
+	if (l->i.colornumber == 4 && !flip) {     /* films in 24 bits: a flag, blue, green, red. In the order of the texture, too */
+		if (l->colors) { red = channel(l->colors, 0); green = channel(l->colors, 1); blue = channel(l->colors, 2); }
+		const u32 always = clear ? 0 : 0x80;
+		for (int y = 0; y < 8; y += 2, base += 2 * pitch) {
+			const u32 *a = (const u32 *)(v + (base & 0x7FFFC)), *b = (const u32 *)(v + ((base + pitch) & 0x7FFFC));
+			u32 *o = (u32 *)dots + ((y & 2) | (y & 4) << 1);
+			for (int x = 0; x < 4; x++, a += 2, b += 2) {
+#define DOT(to, from) u32 to = (from) | always; to = !(to & 0x80) ? 0 : !red ? 0x8000 | (to >> 17 & 0x7C00) | (to >> 14 & 0x3E0) | (to >> 11 & 0x1F) \
+				: 0x8000 | red[to >> 27] << 10 | green[to >> 19 & 31] << 5 | blue[to >> 11 & 31]; any |= to; all &= to;
+				DOT(c, a[0]) DOT(d, b[0]) DOT(e, a[1]) DOT(f, b[1])
+#undef DOT
+				u32 *w = o + ((x & 1) << 2 | (x & 2) << 3); w[0] = c | d << 16; w[1] = e | f << 16;
+			}
+		}
+		used_colors = groups;
+		return !any ? 0 : all ? 2 : 1;
+	}
 	for (int y = 0; y < 8; y++, base += pitch) {
 		u16 *o = line + ((y ^ fy) << 3);
 		const u8 *s = v + (base & 0x7FFFF);

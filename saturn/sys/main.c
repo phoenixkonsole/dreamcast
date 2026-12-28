@@ -3,6 +3,7 @@
  *
  * For tests: KEYS="60:start 300:a" presses buttons by the picture, STATS=1 prints what a second costs,
  * STATE=n saves in picture n and loads 60 pictures later. */
+#include <dc/scif.h>
 #include <kos.h>
 #include <dc/vmu_pkg.h>
 #include <dc/vmufs.h>
@@ -358,6 +359,9 @@ static void profile(void) {
 
 #define SLOWEST 176                          /* see saturn_clock */
 int main(void) {
+#ifdef STATS
+	scif_set_parameters(1562500, 1); scif_init();     /* what is measured must not wait for what it writes */
+#endif
 	dbgio_dev_select("scif");
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
 	vid_set_mode(DM_640x480, PM_RGB565);

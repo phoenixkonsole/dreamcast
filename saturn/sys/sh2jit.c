@@ -66,8 +66,8 @@ static u8 io_site[4096];            /* here a base register was no RAM once */
 static int s_known, s_on;           /* the block has made sure that S is what it was when it was translated, for mac */
 static int flush_wanted;
 
-#define WATCH 10                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int slept, counts, round, left; u8 reg[2]; s32 by[2]; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
+#define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
+typedef struct { u32 pc, sp, pr; int still, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -1342,6 +1342,7 @@ static void interrupts(SH2_struct *c) {
 	if (!c->NumberOfInterrupts) return;
 	interrupt_struct *i = c->interrupts + c->NumberOfInterrupts - 1;
 	if (i->level <= c->regs.SR.part.I) return;
+	nap[c == SSH2].still = 0;
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
 	c->regs.SR.part.I = i->level;
@@ -1364,7 +1365,7 @@ static void step(SH2_struct *c) {
  * registers come back to where they were, the program only waits for one of the values it has read. The processor then
  * sleeps until one of them is another one or an interrupt comes, whatever functions the loop calls. */
 static SH2_struct *awake, *dream;             /* the real one, and the one that plays */
-static struct { u32 at, val; } pushed[24]; static int pushes, spoiled;
+static struct { u32 at, val; } pushed[48]; static int pushes, spoiled;
 static u32 real(u32 a, int size) { return size == 1 ? (u8)MappedMemoryReadByteNocache(awake, a) : size == 2 ? (u16)MappedMemoryReadWordNocache(awake, a) : MappedMemoryReadLongNocache(awake, a); }
 static int harmless(u32 a) {                  /* registers that may be looked at any number of times */
 	if ((a & ~1u) == 0xFFFFFE10) return 1;
@@ -1377,6 +1378,7 @@ static int harmless(u32 a) {                  /* registers that may be looked at
 #define DIVIDES(c) (&(c)->onchip.DVSR)
 static int divides;
 static u32 watched(u32 a, int size) {
+	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
 	const u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	for (int i = pushes - 1; i >= 0; i--) if (pushed[i].at == (a & ~3u)) { if (size != 4) spoiled = 1; return pushed[i].val; }
@@ -1393,16 +1395,23 @@ static u32 FASTCALL d_rl(SH2_struct *s, u32 a) { return watched(a, 4); }
 static void FASTCALL d_w(SH2_struct *s, u32 a, u32 v) { spoiled = 1; }
 static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) { spoiled = 1; }
 static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
-static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {     /* on the stack it does no harm: what lies there is not used any more */
+/* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
+ * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
+static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
 	const u32 sp = awake->regs.R[15];
 	if (DIVISION(a) && ((a & 0x1F) == 0 || ((a & 0x1F) == 4))) {
 		if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); }
 		if ((a & 4) && !dream->onchip.DVSR) spoiled = 1; else OnchipWriteLong(dream, a & 0x1FF, v);
 		return;
 	}
-	if (a >= sp || a < sp - 256 || pushes == 24) { spoiled = 1; return; }
+	if (a >= sp + 256 || a < sp - 256 || a & 3) { spoiled = 1; return; }
 	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
+	if (pushes == 48) { spoiled = 1; return; }
 	pushed[pushes].at = a; pushed[pushes++].val = v;
+}
+static int stack_same(void) {
+	for (int i = 0; i < pushes; i++) if (pushed[i].at >= awake->regs.R[15] && real(pushed[i].at, 4) != pushed[i].val) return 0;
+	return 1;
 }
 #define AHEAD 20000
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
@@ -1421,7 +1430,7 @@ static void consider(SH2_struct *c) {
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
 	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32);
-	for (int n = 0; n < 140 && !spoiled; n++) {
+	for (int n = 0; n < 500 && !spoiled; n++) {
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
 		if (op != 0x001B) {
@@ -1459,7 +1468,8 @@ static void consider(SH2_struct *c) {
 			}
 			if (trial.counts && rounds != 2) break;
 		} else if (pc != trial.pc) break;
-		if (spoiled) break;
+		if (spoiled || !stack_same()) break;
+		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
 		nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
 	}
@@ -1468,6 +1478,12 @@ static void consider(SH2_struct *c) {
 static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
 	if (!k->pc) return 0;
+	/* An interrupt came: when the program is back where it slept, and as it was, it sleeps on */
+	if (!k->counts && !k->still) {
+		if (k->pc != c->regs.PC || k->sr != c->regs.SR.all || k->gbr != c->regs.GBR || k->mach != c->regs.MACH || k->macl != c->regs.MACL) return 0;
+		for (int i = 0; i < 16; i++) if (k->regs[i] != c->regs.R[i]) return 0;
+		k->still = 1;                             /* until the processor does something */
+	}
 	if (k->pc == c->regs.PC && k->sp == c->regs.R[15] && k->pr == c->regs.PR) {
 		int i = 0;
 		for (; i < k->n; i++) {
@@ -1488,11 +1504,11 @@ static int asleep(SH2_struct *c, u32 cycles) {
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	Exit *link = NULL;
 	interrupts(c);
-	if (asleep(c, cycles)) { if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
-	c->jit[0] = -1;
+	if (asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1; nap[c == SSH2].still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
-		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; continue; }
+		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
@@ -1508,6 +1524,7 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 			if ((s ^ c->regs.SR.all) & 0xF2) {
 				interrupts(c);
 			}
+			if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps;
 			break;
 		}
 		case LEAVE_DEOPT: io_site[c->regs.PC >> 1 & 4095] = 1; kill_block((Block *)c->jit[1]); jit_stats.deopts++; break;
