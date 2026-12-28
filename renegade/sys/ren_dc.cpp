@@ -159,6 +159,17 @@ bool tourNext() {
             rideBuy(a, int(x) + (a.team == GDI ? HUMVEE : BUGGY));
             for (int i = 0; i < 1200 && (a.ride < 0 || match.rides[a.ride].leaving > 0); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }
         }
+        if (!strncmp(line, "along", 5)) {                   // into a carrier that waits for soldiers
+            Actor &a = match.actors[0];
+            a.bot = true;
+            for (int i = 0; i < 18000 && !a.guest; ++i) {
+                Input none = {};
+                gameTick(none, 1 / 30.f);
+                match.eventCount = 0;
+                if (a.dead > 0 || a.ride >= 0) continue;
+                for (int k = 0; k < kRides && !a.guest; ++k) if (rideWaits(match.rides[k]) && match.rides[k].team == a.team) rideEnter(a, k);
+            }
+        }
         if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
         if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
         if (sscanf(line, "team %f", &x) == 1) { options.team = int(x); gameStart(options.team, options.soldiers, options.skill, options.minutes); viewStart(); }

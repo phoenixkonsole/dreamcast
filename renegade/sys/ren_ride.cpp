@@ -4,6 +4,8 @@
 #include "ren_game.h"
 
 namespace {
+constexpr int kBus = 4;                     // so many seats: soldiers ride along
+constexpr float kWait = 30;                 // seconds for them to come
 constexpr int kPerTeam = 8;                 // with the harvester
 constexpr float kBuild = 5, kHarvest = 15, kUnload = 10, kLoad = 300, kNewHarvester = 30;     // seconds, credits
 constexpr int kWayDock = 10, kWayField = 12;                // goals of the second net (tools/convert.py)
@@ -51,11 +53,11 @@ int countOf(int team) {
 void move(Ride &r, float forward, float side, float dt, bool free = false) {
     const Vehicle &v = r.data();
     Hull &h = r.hull;
-    float wanted = forward * v.speed * (forward < 0 ? .5f : 1);
+    float wanted = forward * v.speed * (1 - (1 - v.bend) * fabsf(side));     // backwards as fast as forwards, slower in a bend
     bool slower = fabsf(wanted) < fabsf(h.speed) || wanted * h.speed < 0;
     float change = v.push * (slower ? 2.2f : 1) * dt;
     if (h.ground) h.speed += clamp(wanted - h.speed, -change, change);
-    float turn = v.tracked ? -side * v.turn * (1 - .35f * fabsf(h.speed) / v.speed) : -side * v.turn * clamp(h.speed / 5, -1, 1);
+    float turn = v.tracked ? -side * v.turn : -side * v.turn * clamp(h.speed / 5, -1, 1);
     if (!h.ground) turn = 0;
     r.steer += (-side * .5f - r.steer) * clamp(dt * 8, 0, 1);
     r.awake -= dt;
@@ -94,7 +96,7 @@ bool follow(Ride &r, int goal, float &forward, float &side) {
 void free(Ride &r, float &forward, float &side, float dt) {
     if (r.back_ > 0) {
         r.back_ -= dt;
-        forward = -1;
+        forward = -.6f;
         side = int(&r - match.rides) & 1 ? .7f : -.7f;
         r.stuck = 0; r.stuckAt = r.hull.at;
         return;
@@ -294,12 +296,32 @@ bool rideBuy(Actor &a, int kind) {
     return true;
 }
 
+int rideFree(const Ride &r) {
+    int n = r.data().seats - (r.driver >= 0);
+    for (int i = 0; i < match.count; ++i) n -= match.actors[i].guest && &match.rides[match.actors[i].ride] == &r;
+    return n;
+}
+
+bool rideWaits(const Ride &r) {
+    if (!r.used || r.driver < 0 || r.data().seats < kBus || r.leaving > 0 || rideFree(r) <= 0 || fabsf(r.hull.speed) > 1) return false;
+    if (match.actors[r.driver].bot) return r.wait > 0;
+    return gameHome(r.hull.at, r.team);     // the player waits at home
+}
+
+bool rideThere(const Ride &r) {
+    const bool burning = r.health + r.armour < (r.data().health + r.data().armour) * .5f;       // then better on foot
+    if (!burning && fabsf(r.hull.speed) > 3) return false;
+    for (int i = 0; i < kBuildings; ++i)
+        if (game.buildings[i].team != r.team && match.buildings[i].alive && flat(game.buildings[i].console - r.hull.at) < (burning ? 35 : 18)) return true;
+    return false;
+}
+
 int rideNear(const Actor &a) {
     int best = -1;
     float least = 2.2f;
     for (int i = 0; i < kRides; ++i) {
         const Ride &r = match.rides[i];
-        if (!r.used || r.driver >= 0 || r.harvester() || r.leaving > 0) continue;
+        if (!r.used || r.harvester() || r.leaving > 0 || (r.driver >= 0 && (r.team != a.team || rideFree(r) <= 0))) continue;
         Vec d = a.body.at - r.hull.at;
         if (fabsf(d.z) > 3) continue;
         float c = cosf(r.hull.yaw), s = sinf(r.hull.yaw), x = fabsf(d.x * c + d.y * s - r.hull.middle) - r.hull.half, y = fabsf(d.y * c - d.x * s) - r.hull.wide;
@@ -315,11 +337,18 @@ void rideEnter(Actor &a, int number) {
     a.ride = number;
     a.crouched = false;
     a.place = -1;
+    if (!a.bot) { a.yaw = r.hull.yaw; a.pitch = -.12f; }
+    if ((a.guest = r.driver >= 0)) {
+        if (!a.bot) say("You ride along");
+        event(EV_SOUND, SND_DOOR, me, r.hull.at);
+        return;
+    }
     r.driver = me;
+    r.bus = r.data().seats >= kBus && a.bot && gameHome(r.hull.at, a.team);
+    r.wait = r.bus ? kWait : 0;
     r.team = a.team;                        // also one of the others
     r.stuck = r.back_ = 0;
     r.stuckAt = r.hull.at;
-    if (!a.bot) { a.yaw = r.hull.yaw; a.pitch = -.12f; }
     event(EV_SOUND, r.data().sounds[0], me, r.hull.at);
 }
 
@@ -329,7 +358,8 @@ void rideLeave(Actor &a) {
     const Hull &h = r.hull;
     float c = cosf(h.yaw), s = sinf(h.yaw);
     Vec best = h.at + Vec{0, 0, h.tall + .2f};
-    for (int i = 0; i < 4; ++i) {
+    for (int n = 0; n < 4; ++n) {           // not all at the same side
+        const int i = (n + (a.guest ? int(&a - match.actors) / 2 : 0)) & 3;
         float x = i < 2 ? 0 : (i == 2 ? -1 : 1) * (h.half + .7f), y = i < 2 ? (i ? -1 : 1) * (h.wide + .7f) : 0;
         Vec to = h.at + Vec{c * x - s * y, s * x + c * y, 1};
         Hit hit;
@@ -341,8 +371,21 @@ void rideLeave(Actor &a) {
     a.ride = -1;
     a.goal = -1;
     a.pitch = 0;
+    if (a.guest) {
+        a.guest = false;
+        event(EV_SOUND, SND_DOOR, int(&a - match.actors), h.at);
+        return;
+    }
     r.driver = -1;
     r.lost = 0;
+    for (int i = 0; i < match.count && r.used && r.driver < 0; ++i) {         // somebody else takes the wheel
+        Actor &o = match.actors[i];
+        if (!o.guest || &match.rides[o.ride] != &r) continue;
+        o.guest = false;
+        o.goal = -1;
+        r.driver = i;
+        if (!o.bot) say("You drive now");
+    }
     event(EV_SOUND, r.data().sounds[2], int(&a - match.actors), h.at);
 }
 
@@ -407,9 +450,8 @@ void rideHurt(int number, float damage, int warhead, int by) {
     if (r.health > 0) return;
     // the end
     Vec at = r.middle();
-    int driver = r.driver;
-    if (driver >= 0) rideLeave(match.actors[driver]);
     r.used = false;
+    for (int i = 0; i < match.count; ++i) if (match.actors[i].ride == number) rideLeave(match.actors[i]);
     const char *side = v.team == GDI ? "GDI" : "Nod";
     if (who && who->team != r.team) {
         who->score += int(v.kill * 5); who->credits += v.kill * 2;
@@ -443,7 +485,7 @@ void ridePush(Actor &a) {
         float c = cosf(r.hull.yaw), s = sinf(r.hull.yaw), x = d.x * c + d.y * s - r.hull.middle, y = d.y * c - d.x * s;
         float ox = r.hull.half + .35f - fabsf(x), oy = r.hull.wide + .35f - fabsf(y);
         if (ox <= 0 || oy <= 0) continue;
-        if (r.team != a.team && r.driver >= 0 && fabsf(r.hull.speed) > 2.5f && ox < oy + 1 && x * r.hull.speed > 0) {
+        if (r.team != a.team && r.driver >= 0 && fabsf(r.hull.speed) > r.data().squish && ox < oy + 1 && x * r.hull.speed > 0) {
             hurt(a, 1000, 1, r.driver);     // run over
             continue;
         }
@@ -459,6 +501,13 @@ void rideControl(Actor &a, const Input &in, float dt) {
     a.pitch = clamp(in.pitch, -.9f, .8f);
     a.sinceHurt = r.sinceHurt;
     a.sinceFire += dt;
+    if (a.guest) {                          // only looks out
+        a.body.at = r.hull.at + Vec{0, 0, r.hull.tall + 1.1f - 1.65f};
+        a.body.speed = Vec{cosf(r.hull.yaw), sinf(r.hull.yaw), 0} * r.hull.speed;
+        a.body.ground = true;
+        if (in.use) rideLeave(a);
+        return;
+    }
     if (r.leaving > 0) {                    // out of the factory first
         move(r, .7f, 0, dt);
         r.leaving -= fabsf(r.hull.speed) * dt + .4f * dt;
@@ -521,11 +570,34 @@ int rideGoal(Actor &a) {
 }
 }
 
+// The big gun first: at its foot it hits nobody.
+int busGoal(Actor &a) {
+    const int gun = a.team == GDI ? 5 : 0;
+    return match.buildings[gun].alive && match.buildings[gun].power ? gun : botGoal(a);
+}
+
+constexpr float kNear = 15;                 // metres: an enemy so near is more urgent than the building
+
 // A bot at the wheel.
 void rideThink(Actor &a, Input &in, float dt) {
     static const float wrong[3] = {.05f, .025f, .012f};
     const int me = int(&a - match.actors);
     Ride &r = match.rides[a.ride];
+    if (a.guest) {
+        in.yaw = r.hull.yaw;
+        in.pitch = -.1f;
+        in.use = rideThere(r);
+        return;
+    }
+    if (r.bus && r.leaving <= 0) {
+        if (r.wait > 0) {
+            r.wait = rideFree(r) > 0 ? r.wait - dt : 0;
+            if (r.wait <= 0 && rideFree(r) == r.data().seats - 1) r.bus = false;        // nobody came
+            r.stuck = 0;
+            return;
+        }
+        if (rideThere(r) || rideFree(r) == r.data().seats - 1) { in.use = rideThere(r); r.bus = false; if (in.use) return; }
+    }
     const Weapon &w = game.weapons[r.data().weapon];
     const float range = r.data().weapon == FLAME_TANK ? 32 : w.range > 150 ? 130 : smaller(w.range, 90);
     a.think -= dt;
@@ -537,6 +609,7 @@ void rideThink(Actor &a, Input &in, float dt) {
             const Actor &o = match.actors[i];
             if (!o.active || o.dead > 0) continue;
             float far = length(o.body.at - a.body.at) * (o.ride >= 0 ? .6f : 1);
+            if (o.ride < 0 && far > kNear && botPhase(a.team) > 0) continue;       // in an assault others care for soldiers on foot
             if (far >= least || !sees(a, o)) continue;
             least = far;
             a.enemy = i;
@@ -547,7 +620,7 @@ void rideThink(Actor &a, Input &in, float dt) {
                 if (o.used && o.harvester() && o.team != a.team && length(o.hull.at - r.hull.at) < range && !worldRay(a.eye(), o.middle(), SOLID_SHOT)) a.prey = i;
             }
         a.aimError = {random01() - .5f, random01() - .5f, (random01() - .5f) * .5f};
-        if (a.goal < 0 || (a.goal < kBuildings && !match.buildings[a.goal].alive) || (a.planTime -= .35f) < 0) { a.goal = rideGoal(a); a.planTime = 20; }
+        if (a.goal < 0 || (a.goal < kBuildings && !match.buildings[a.goal].alive) || (a.planTime -= .35f) < 0) { a.goal = r.bus ? busGoal(a) : rideGoal(a); a.planTime = r.bus ? 90 : 20; }
     }
     // the building is in sight?
     const BuildingData &goal = game.buildings[a.goal < kBuildings ? a.goal : 0];
@@ -558,7 +631,9 @@ void rideThink(Actor &a, Input &in, float dt) {
         Hit hit;
         seesGoal = worldRay(a.eye(), middle, SOLID_SHOT, &hit) && hit.owner == a.goal + 1 && length(hit.at - a.eye()) < range;
     }
-    bool hold = seesGoal;
+    if (seesGoal && a.enemy >= 0 && length(match.actors[a.enemy].body.at - a.body.at) > kNear) a.enemy = -1;
+    if (seesGoal) a.prey = -1;
+    bool hold = seesGoal && !r.bus;
     if (a.enemy >= 0 || a.prey >= 0) {
         Vec to = a.enemy >= 0 ? aimAt(match.actors[a.enemy]) : match.rides[a.prey].middle(), moving = a.enemy >= 0 ? match.actors[a.enemy].body.speed : Vec{0, 0, 0};
         float far = length(to - a.eye());
@@ -568,13 +643,14 @@ void rideThink(Actor &a, Input &in, float dt) {
         botLook(a, in, to, dt, 3);
         in.fire = botLined(a, to, .06f);
         if (r.data().second >= 0 && far < game.weapons[r.data().second].range) in.crouch = in.fire;
-        hold = a.enemy >= 0 && far < range * .6f && (w.homing <= 0 || r.data().turning > 0);
+        hold = !r.bus && a.enemy >= 0 && far < range * .6f && (w.homing <= 0 || r.data().turning > 0);
     } else if (seesGoal) {
         botLook(a, in, middle, dt, 3);
         in.fire = botLined(a, middle, .1f);
         if (r.data().second >= 0 && length(d) < 40) in.crouch = in.fire;
     } else botLook(a, in, a.eye() + Vec{cosf(r.hull.yaw), sinf(r.hull.yaw), 0} * 20, dt, 2);
-    if (!hold && follow(r, a.goal, in.forward, in.side)) free(r, in.forward, in.side, dt);
+    if (r.bus && flat(game.buildings[a.goal].console - r.hull.at) < 15) in.forward = 0;
+    else if (!hold && follow(r, a.goal, in.forward, in.side)) free(r, in.forward, in.side, dt);
     else if (r.data().turning <= 0) {       // the whole vehicle aims
         in.side = -clamp(turned(a.yaw - r.hull.yaw) * 2, -1, 1);
         in.forward = 0;

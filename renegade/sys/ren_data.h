@@ -45,8 +45,9 @@ struct Weapon {
 struct Soldier { char name[20]; int16_t team, weapon, price, hands, model[4]; float health, armour, speed; };
 struct Vehicle {                            // bones: -1 without
     char name[20];
-    int16_t team, price, weapon, second, model[3], turret, barrel, muzzle[2], muzzle2[2], wheels, wheel[8], tracked, skin, shield, sounds[3], anim, pad;
+    int16_t team, price, weapon, second, model[3], turret, barrel, muzzle[2], muzzle2[2], wheels, wheel[8], tracked, skin, shield, sounds[3], anim, seats;
     float health, armour, turning, low, high, speed, push, turn, worth, kill, rest, radius;     // worth: points for damage, kill: for the end
+    float bend, squish;                     // part of the speed left with full steering; faster than this it runs somebody over
     Vec centre, half;                       // of the body
 };
 struct Work { Vec at; float yaw; };         // tools/level.py, works()

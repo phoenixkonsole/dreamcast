@@ -5,7 +5,7 @@
 namespace {
 enum { ATTACK, DEFEND, REPAIR };
 
-constexpr float kPass = 4;                  // in the last assault one who storms runs past everybody further away, metres
+constexpr float kPass = 4;                  // one who storms runs past everybody further away, metres
 
 // the last part of the match: nobody stays at home
 bool botLast() { return match.time > match.limit * .6f; }
@@ -22,6 +22,8 @@ int choose(Actor &a) {
         }
         if (worst >= 0) { a.plan = REPAIR; return worst; }
     }
+    for (int i = other; i < other + 5; ++i)                 // who is there already does it
+        if (match.buildings[i].alive && flat(game.buildings[i].console - a.body.at) < 35) { a.plan = ATTACK; return i; }
     int me = int(&a - match.actors) / 2;
     if (me % 4 == 3 && !engineer && !botLast()) {      // one of four stays at home
         a.plan = DEFEND;
@@ -76,8 +78,8 @@ void buyRide(Actor &a) {
     for (const Ride &r : match.rides) mine += r.used && !r.harvester() && r.team == a.team;
     if (mine > match.count / 3) return;
     // each one saves for what it wishes
-    static const int8_t wishes[2][10] = {{HUMVEE, GDI_APC, GDI_APC, MRLS, MRLS, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MAMMOTH},
-                                         {BUGGY, ARTILLERY, ARTILLERY, ARTILLERY, ARTILLERY, LIGHT_TANK, LIGHT_TANK, LIGHT_TANK, FLAMER, STEALTH}};
+    static const int8_t wishes[2][10] = {{HUMVEE, GDI_APC, GDI_APC, GDI_APC, MRLS, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MEDIUM_TANK, MAMMOTH},
+                                         {BUGGY, NOD_APC, NOD_APC, NOD_APC, ARTILLERY, LIGHT_TANK, LIGHT_TANK, LIGHT_TANK, FLAMER, STEALTH}};
     if (a.wish <= 0) a.wish = 1 + wishes[a.team][int(random01() * 10)];
     if (rideBuy(a, a.wish - 1)) a.wish = 0;
 }
@@ -132,7 +134,7 @@ void botThink(Actor &a, Input &in, float dt) {
     // now and then a whole team storms: it shoots, but does not stay
     const float phase = botPhase(a.team);
     const bool storm = a.plan == ATTACK && phase > 0;
-    if (storm && botLast() && a.enemy >= 0 && length(match.actors[a.enemy].body.at - a.body.at) > kPass) a.enemy = -1;
+    if (storm && a.enemy >= 0 && length(match.actors[a.enemy].body.at - a.body.at) > kPass) a.enemy = -1;
     bool gather = false;                    // before that, who is at home waits for the others
     if (a.plan == ATTACK && phase > -35 && phase <= 0)
         for (int i = 0; i < 5; ++i) gather |= flat(game.buildings[(a.team == GDI ? 0 : 5) + i].console - a.body.at) < 35;
@@ -193,9 +195,22 @@ void botThink(Actor &a, Input &in, float dt) {
     // waits for the vehicle that was bought
     if (a.enemy < 0 && match.factories[a.team].kind >= 0 && match.factories[a.team].buyer == me) return;
 
+    // a carrier waits: come along
+    int to_ = a.goal;
+    if (a.enemy < 0 && a.plan == ATTACK)
+        for (const Ride &r : match.rides) {
+            if (!rideWaits(r) || r.team != a.team || length(r.hull.at - a.body.at) > 110) continue;
+            to_ = a.team == GDI ? 4 : 9;    // it stands at the factory
+            if (length(r.hull.at - a.body.at) > 30 || worldRay(a.eye(), r.middle(), SOLID_SHOT)) break;
+            botLook(a, in, r.middle(), dt, 5);
+            if (rideNear(a) == int(&r - match.rides)) in.use = true;
+            else walk(in, a, r.hull.at);
+            return;
+        }
+
     // on the way
     if (a.place < 0) { in.forward = 1; in.jump = a.body.ground; in.yaw = a.yaw + dt * 2; return; }
-    int next = placeNext(a.place, a.goal);
+    int next = placeNext(a.place, to_);
     bool wait = gather || (a.plan == DEFEND && toConsole < 12);
     if (a.enemy >= 0 && !(there && storm)) {
         float far = length(match.actors[a.enemy].body.at - a.body.at);
@@ -206,11 +221,11 @@ void botThink(Actor &a, Input &in, float dt) {
         if (p.room >= 2 || !stay) in.side = clamp(in.side + a.strafe * .8f, -1, 1);
         if (a.weapons[0] == FLAMES || a.weapons[0] == SHOTGUN) in.forward = far > 5 ? 1 : 0;
     } else if (next >= 0 && !wait) {
-        int second = placeNext(next, a.goal);
+        int second = placeNext(next, to_);
         Vec to = placeAt(next);
         if (second >= 0 && flat(to - a.body.at) < .5f) to = placeAt(second);
         int further = second;
-        for (int i = 0; i < 4 && further >= 0; ++i) { int k = placeNext(further, a.goal); if (k < 0) break; further = k; }
+        for (int i = 0; i < 4 && further >= 0; ++i) { int k = placeNext(further, to_); if (k < 0) break; further = k; }
         botLook(a, in, (further >= 0 ? placeAt(further) : to) + Vec{0, 0, 1.6f}, dt, 6);
         walk(in, a, to);
     } else if (wait) {

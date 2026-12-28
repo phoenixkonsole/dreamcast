@@ -28,7 +28,7 @@ struct Actor {
     float credits;
     int ride, prey, wish;                   // drives this one; the bot shoots at this one; -1: none; wants to buy this one + 1
     int kills, deaths, score;
-    bool active, crouched, bot;
+    bool active, crouched, bot, guest;      // guest: sits in "ride", but another one drives
     int death;                              // number of the animation
     // bots
     int goal, enemy, place, plan;
@@ -48,7 +48,8 @@ struct Ride {
     int clip[2], side;
     float ready[2], reloading[2], sinceFire[2];
     float roll, steer, awake, leaving, sinceHurt, lost;
-    float stuck, back_;
+    float stuck, back_, wait;               // wait: seconds a bot at the wheel still waits for others
+    bool bus;                               // brings soldiers to a building
     Vec stuckAt, aim;
     int state;                              // of a harvester
     float timer;
@@ -84,6 +85,7 @@ extern Match match;
 void gameStart(int team, int perTeam, int skill, float minutes);
 void gameTick(const Input &input, float seconds);          // events: since the last call
 bool gameBuy(Actor &a, int soldier);                       // at once near an own building, else after the next start
+bool gameHome(Vec at, int team);                           // among the own buildings
 bool gameAtHome(const Actor &a);                           // near a terminal of an own building
 Actor *gameAim(const Actor &a, float far, int &building, int &ride); // what the player looks at
 void botThink(Actor &a, Input &in, float seconds);
@@ -108,6 +110,9 @@ void rideStart();
 void rideTick(float seconds);
 void rideControl(Actor &a, const Input &in, float seconds);
 void rideThink(Actor &a, Input &in, float seconds);
+int rideFree(const Ride &r);                               // seats, that of the driver too
+bool rideWaits(const Ride &r);                             // for soldiers who come along
+bool rideThere(const Ride &r);                             // stands at a building of the others: get out
 void ridePose(const Ride &r, Mat *bones);
 bool rideBuy(Actor &a, int kind);
 int rideNear(const Actor &a);                              // that can be entered from here, or -1
