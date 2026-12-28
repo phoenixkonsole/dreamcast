@@ -471,7 +471,104 @@ _jit_div_w:
 	.align 2
 c_div:	.long	-0x100 - 0x06000000
 c_dvsr:	.long	J_DVSR
-3:	mov.l	r0,@-r15             ! a division: only the usual ones, with a result that fits
+3:	mov.l	r2,@-r15             ! a division. The FPU does the usual ones, sign and all: a dividend of up to 48 bits is exact in it
+	mov.l	r3,@-r15
+	sts.l	macl,@-r15
+	mov.l	c_dvsr2,r3
+	add	r14,r3
+	mov.l	@(12,r15),r1
+	cmp/eq	#4,r0
+	bt/s	6f
+	mov.l	@r3,r2
+	mov.l	@(16,r3),r0          ! 64 bits by 32
+	mov.l	c_2p32,r3
+	lds	r3,fpul
+	fsts	fpul,fr6
+	exts.w	r0,r3
+	cmp/eq	r3,r0
+	bf/s	5f
+	fldi0	fr7
+	lds	r2,fpul
+	mov.l	c_double,r2
+	sts	fpscr,r3
+	or	r3,r2
+	lds	r2,fpscr
+	float	fpul,dr2
+	sts	fpul,r2
+	cmp/pz	r1                   ! the lower half is taken with a sign
+	bt/s	1f
+	lds	r0,fpul
+	add	#1,r0
+	lds	r0,fpul
+	add	#-1,r0
+1:	float	fpul,dr4
+	fmul	dr6,dr4
+	lds	r1,fpul
+	float	fpul,dr0
+	fadd	dr4,dr0
+	fdiv	dr2,dr0
+	ftrc	dr0,fpul
+	lds	r3,fpscr
+	sts	fpul,r3
+	lds	r0,fpul
+	mov	r3,r0
+	addv	r0,r0                ! too big, or by 0?
+	bt/s	5f
+	mul.l	r2,r3
+	sts	macl,r0
+	sub	r0,r1
+	tst	r1,r1                ! has it been rounded up to the next one? Then the rest has the wrong sign
+	bt/s	4f
+	sts	fpul,r0
+	xor	r1,r0
+	shll	r0
+	bt	5f
+4:	mov.l	c_dvsr2,r2
+	lds.l	@r15+,macl
+	add	r14,r2
+	mov.l	r1,@(16,r2)
+	mov.l	r3,@(20,r2)
+	mov.l	r1,@(24,r2)
+	mov.l	r3,@(28,r2)
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	rts
+	add	#4,r15
+5:	lds.l	@r15+,macl
+	mov	#0x14,r0
+	mov.l	@r15+,r3
+	bra	10f
+	mov.l	@r15+,r2
+6:	lds	r2,fpul              ! 32 by 32
+	mov.l	c_double,r2
+	sts	fpscr,r3
+	or	r3,r2
+	lds	r2,fpscr
+	float	fpul,dr2
+	sts	fpul,r2
+	lds	r1,fpul
+	float	fpul,dr0
+	fdiv	dr2,dr0
+	ftrc	dr0,fpul
+	lds	r3,fpscr
+	sts	fpul,r3
+	mov	r3,r0
+	addv	r0,r0
+	bt/s	7f
+	mul.l	r2,r3
+	mov	r1,r2
+	sts	macl,r0
+	sub	r0,r1
+	tst	r1,r1
+	bt/s	4b
+	xor	r1,r2
+	shll	r2
+	bf	4b
+7:	lds.l	@r15+,macl
+	mov	#4,r0
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+10:	mov.l	r0,@-r15             ! the others, with a result that fits
 	mov.l	r2,@-r15
 	mov.l	r3,@-r15
 	mov.l	r4,@-r15

@@ -423,7 +423,12 @@ int saturn_clock = 256;
 int saturn_sound = 256;
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
-	extern int saturn_leave;
+	extern int saturn_leave; static int since, caught;
+	/* A program that jumps into the ROM of the console (the demo of Virtual-On does when it is over) is caught by the vectors
+	 * at 06000600 and stays there. One that gets there right at the start would only do it again. */
+	caught = (MSH2->regs.PC & ~0xFu) == 0x06000600 && MSH2->regs.SR.part.I == 15 ? caught + 1 : 0;
+	if (++since > 900 && caught > 60) saturn_leave = 1;
+	if (saturn_leave) since = caught = 0;
 	if (saturn_leave) { saturn_leave = 0; if (!saturn_restart()) return; }      /* a demo has ended, back to the disc's menu */
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
 	const u32 usec = yabsys.DecilineUsec * 10;
