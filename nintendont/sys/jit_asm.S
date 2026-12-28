@@ -103,22 +103,20 @@ go:	tst r0,r0
 
 /* r0: a jump to anywhere */
 	.align 5
-S(jit_jump):
+S(jit_jump):				/* nothing is in the registers of the program any more: r4 is free, r3 stays */
 	mov.l a_table,r2
 	mov r0,r1
-	mov.l a_mask,r3
+	mov.l a_mask,r4
 	shll r1
 	mov.l @r2,r2
-	and r3,r1
+	and r4,r1
 	add r2,r1
-	mov.l @r1+,r2
-	mov #J_SHIFT-256,r3
-	cmp/eq r0,r2
-	bf/s miss
-	shll16 r3
+	mov.l @r1+,r4
+	cmp/eq r0,r4
+	bf miss
 	mov.l @r1,r1
 	jmp @r1
-	shll8 r3
+	nop
 S(jit_miss):
 miss:
 	mov.l a_pc,r1
@@ -153,9 +151,9 @@ S(jit_call):
 	rts
 	shll8 r3
 	.align 2
-a_cpu:	.long S(cpu)
-a_left:	.long S(cpu)+C_LEFT
-a_pc:	.long S(cpu)+C_PC
+a_cpu:	.long S(cpu)+C_LO
+a_left:	.long S(cpu)+C_LO+C_LEFT
+a_pc:	.long S(cpu)+C_LO+C_PC
 a_link:	.long S(jit_link)
 a_find:	.long S(jit_find)
 a_one:	.long S(jit_step)

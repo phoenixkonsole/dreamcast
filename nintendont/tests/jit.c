@@ -75,7 +75,7 @@ static int compare(int n, int slow) {
 	cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_interpret(1 << 30); c1 = cpu; memcpy(one, rdram, sizeof one); static u32 dm[1024]; memcpy(dm, spmem, 4096);
 	devices(); cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_forget(0, 0x10000); jit_slow_set(slow); the_jit();
 	for (int i = 1; i < 32; i++) { u32 h = cpu.wide ? cpu.hi[i] : (u32)((s32)cpu.lo[i] >> 31); if (cpu.lo[i] != c1.lo[i] || (!calls && h != c1.hi[i])) { P("%d: r%d is %08x_%08x and not %08x_%08x (before %08x)\n", n, i, h, cpu.lo[i], c1.hi[i], c1.lo[i], c0.lo[i]); e = 1; } }
-	for (int i = 0; i < 32; i++) for (int k = 0; k < 2; k++) if (cpu.fpr[i].w[k] != c1.fpr[i].w[k]) { P("%d: f%d.%d is %08x and not %08x (before %08x)\n", n, i, k, cpu.fpr[i].w[k], c1.fpr[i].w[k], c0.fpr[i].w[k]); e = 1; }
+	for (int i = 0; i < 32; i++) for (int k = 0; k < 2; k++) if (FPR(cpu, i).w[k] != FPR(c1, i).w[k]) { P("%d: f%d.%d is %08x and not %08x (before %08x)\n", n, i, k, FPR(cpu, i).w[k], FPR(c1, i).w[k], FPR(c0, i).w[k]); e = 1; }
 	if (cpu.pc != c1.pc) { P("%d: pc %08x and not %08x\n", n, cpu.pc, c1.pc); e = 1; }
 	for (int i = 0; i < 0x10000; i += 4) if (*(u32 *)(one + i) != RAM32(i)) { P("%d: memory %x is %08x and not %08x (before %08x)\n", n, i, RAM32(i), *(u32 *)(one + i), *(u32 *)(before + i)); e = 1; P("r1 %08x r21 %08x pc %x left %d blocks %u; seen at 1000..: %08x, 3000..: %08x, faults %u\n", c0.lo[1], c0.lo[21], c0.pc, cpu.left, jit_stats.blocks, *(u32 *)(0x10000000 + i), *(u32 *)(0x30000000 + i), jit_stats.faults); break; }
 	for (int i = 0; i < 1024; i++) if (dm[i] != spmem[i]) { P("%d: dmem %x is %08x and not %08x (before %08x)\n", n, i * 4, spmem[i], dm[i], i * 0x1234567); e = 1; break; }
@@ -97,7 +97,7 @@ int main(int argc, char **argv) {
 		for (int f = 0; f < 3; f++) { int k = nc; body(rnd(12) + 1, 1); put(31 << 21 | 8); put(slot_()); for (int i = k; i < nc; i++) RAM32(0x1000 + f * 0x400 + (i - k) * 4) = code[i]; if (nc - k > 256) fatal("long"); nc = 0; }
 		body(rnd(30) + 3, 0); put(0x1000FFFF); put(0); if (nc * 4 > 0x5000) continue;
 		memcpy(rdram + START, code, nc * 4);
-		for (int i = 1; i < 32; i++) { u32 v = rnd(4) ? rnd(65536) << 16 | rnd(65536) : rnd(10); cpu.lo[i] = v; cpu.hi[i] = wide && n % 2 ? rnd(65536) << 16 | rnd(65536) : (u32)((s32)v >> 31); cpu.fpr[i].s = (float)rnd(20000) / 16 - 600; }
+		for (int i = 1; i < 32; i++) { u32 v = rnd(4) ? rnd(65536) << 16 | rnd(65536) : rnd(10); cpu.lo[i] = v; cpu.hi[i] = wide && n % 2 ? rnd(65536) << 16 | rnd(65536) : (u32)((s32)v >> 31); FPR(cpu, i).s = (float)rnd(20000) / 16 - 600; }
 		cpu.lo[20] = 0x80009000; cpu.lo[21] = 0xA0009800; cpu.lo[22] = n % 4 == 0 ? 0xA4000400 : 0x80009040; cpu.lo[29] = 0x8000A000; cpu.hi[20] = cpu.hi[21] = cpu.hi[22] = cpu.hi[29] = ~0u;
 		cpu.wide = wide && n % 2; jit_table_set();
 		cpu.pc = 0x80000000 + START; cpu.npc = cpu.pc + 4; c0 = cpu; memcpy(before, rdram, sizeof before);

@@ -146,7 +146,8 @@ static void check_sound(u32 list, u32 size, u32 data) {
 	extern u32 alist_loose[64], alist_n; for (u32 i = 0; i < 64 && i < alist_n; i++) { u32 p = alist_loose[i]; *(u16 *)(mine + p + 8) = RAM32(p + 8); memcpy(mine + p + 12, rdram + p + 12, 20); } alist_n = 0;
 	u32 bad = 0, first = 0; for (u32 i = 0; i < rdram_size; i += 4) if (*(u32 *)(mine + i) != RAM32(i) && !bad++) first = i;
 	static FILE *out; if (!out && getenv("SOUND")) out = fopen(getenv("SOUND"), "wb");
-	if (out && !bad && a_tasks % 20 == 0) { u32 h[4] = { list, size, data, rdram_size }; fwrite(h, 4, 4, out); fwrite(was, 1, rdram_size, out); fwrite(mine, 1, rdram_size, out); }
+	static int from = -1; if (from < 0) from = getenv("SOUND_FROM") ? atoi(getenv("SOUND_FROM")) : 0;
+	if (out && !bad && a_tasks % 20 == 0 && a_tasks >= (u32)from) { u32 h[4] = { list, size, data, rdram_size }; fwrite(h, 4, 4, out); fwrite(was, 1, rdram_size, out); fwrite(mine, 1, rdram_size, out); }
 	if (bad && a_wrong++ < 5) { printf("sound task %u: %u words differ, first at %06x: %08x and not %08x\n", a_tasks, bad, first, *(u32 *)(mine + first), RAM32(first)); if (a_wrong == 1) for (u32 i = 0; i < size; i += 8) printf("%08x %08x%s", *(u32 *)(was + (list & 0x7FFFFF) + i), *(u32 *)(was + (list & 0x7FFFFF) + i + 4), i % 48 == 40 ? "\n" : " | "); }
 	if (bad && a_wrong == 1) {                      /* the list grows until a command does something else */
 		extern s16 *alist_memory(void); static u8 keep[8192]; Rsp r = rsp; u32 st = sp.status; const u32 *w = (u32 *)(was + (list & 0x7FFFFF));
@@ -199,7 +200,7 @@ int main(int argc, char **argv) {
 		char want[16]; snprintf(want, sizeof want, ",%d,", i); char all[512]; snprintf(all, sizeof all, ",%s,", shots); int shot = strstr(all, want) != NULL;
 		paint = 0; for (int k = 0; k < 4; k++) { snprintf(want, sizeof want, ",%d,", i + k); if (strstr(all, want)) paint = 1; }
 		n64_frame();
-		if (sums) { u32 h = 0; for (u32 k = 0; k < rdram_size; k += 4) h = (h ^ RAM32(k)) * 0x01000193u; for (int k = 1; k < 32; k++) h = (h ^ cpu.lo[k]) * 0x01000193u; for (int k = 0; k < 32; k++) h = (h ^ cpu.fpr[k].w[0] ^ cpu.fpr[k].w[1] * 3) * 0x01000193u; printf("%d %08x pc %08x\n", i, h, cpu.pc); }
+		if (sums) { u32 h = 0; for (u32 k = 0; k < rdram_size; k += 4) h = (h ^ RAM32(k)) * 0x01000193u; for (int k = 1; k < 32; k++) h = (h ^ cpu.lo[k]) * 0x01000193u; for (int k = 0; k < 32; k++) h = (h ^ FPR(cpu, k).w[0] ^ FPR(cpu, k).w[1] * 3) * 0x01000193u; printf("%d %08x pc %08x\n", i, h, cpu.pc); }
 		if (shot) { char p[600]; snprintf(p, sizeof p, "%s/%04d.ppm", out, i); save(p); }
 		last = i;
 	}

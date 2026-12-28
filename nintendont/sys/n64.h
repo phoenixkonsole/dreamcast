@@ -12,11 +12,15 @@ typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64
 #define likely(x) __builtin_expect(!!(x), 1)
 #define unlikely(x) __builtin_expect(!!(x), 0)
 
-/* ---- the processor. The recompiler knows this layout: the first 64 words are within reach of r14 and r13 */
+/* ---- the processor. The recompiler knows this layout: it sees it from lo and from lo + 16 (r14 and r13), and what is
+ * 128 bytes around the latter costs one instruction less. The even registers of the FPU are the ones that are used most */
+typedef union { u32 w[2]; u64 d; float s; double f; } Fpr;
 typedef struct {
+	Fpr f0[8];                          /* even registers of the FPU, 0 to 14: see FPR */
 	u32 lo[32];                         /* general registers, lower halves */
+	Fpr f16[8];                         /* 16 to 30 */
 	u32 hi[32];                         /* upper halves; only valid in wide mode, see jit.c */
-	union { u32 w[2]; u64 d; float s; double f; } fpr[32];
+	Fpr f1[16];                         /* the odd ones */
 	u32 mlo, mhi, mlo_hi, mhi_hi;       /* LO and HI, each in two halves */
 	u32 pc, npc;                        /* next instruction, and the one behind it */
 	s32 left;                           /* cycles until the next event */
@@ -27,6 +31,7 @@ typedef struct {
 	u64 due;                            /* when the next event is */
 } Cpu;
 extern Cpu cpu;
+#define FPR(c, n) (*((n) & 1 ? &(c).f1[(n) >> 1] : (n) < 16 ? &(c).f0[(n) >> 1] : &(c).f16[((n) >> 1) - 8]))
 enum { C0_INDEX, C0_RANDOM, C0_LO0, C0_LO1, C0_CONTEXT, C0_MASK, C0_WIRED, C0_BADV = 8, C0_COUNT, C0_HI, C0_COMPARE, C0_STATUS, C0_CAUSE, C0_EPC,
        C0_PRID, C0_CONFIG, C0_LLADDR, C0_WATCHLO, C0_WATCHHI, C0_XCONTEXT, C0_TAGLO = 28, C0_TAGHI, C0_ERROREPC };
 #define ST_IE 1

@@ -24,6 +24,7 @@ void jit_enter(const void *code);
 extern u8 jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[];
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
+_Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
 typedef struct { u32 pc; const void *code; } Place;
 static Place table[2][1 << J_HASH] __attribute__((aligned(32)));
 Place *jit_table = table[0];
@@ -118,12 +119,12 @@ static u32 v_const(int r) { return r ? kval[r] : 0; }
 
 /* ---- registers in memory */
 static void ctx_load(int off, int n) {              /* may use r0 */
-	if (off < 64) LDL(off, 14, n); else if (off < 128) LDL(off - 64, 13, n);
-	else { int k = (off - 64) >> 2; if (k < 32) { MOVI(k * 4, 0); } else { MOVI(k, 0); E(0x4008); } E(0x000E | n << 8 | 13 << 4); }
+	if (off >= 0 && off < 64) LDL(off, 14, n); else if (off >= 0 && off < 128) LDL(off - 64, 13, n);
+	else { int k = (off - 64) >> 2; if (k >= -32 && k < 32) { MOVI(k * 4, 0); } else { MOVI(k, 0); E(0x4008); } E(0x000E | n << 8 | 13 << 4); }
 }
 static void ctx_store(int m, int off) {             /* not r0 if off is 128 or more */
-	if (off < 64) STL(m, off, 14); else if (off < 128) STL(m, off - 64, 13);
-	else { int k = (off - 64) >> 2; if (k < 32) { MOVI(k * 4, 0); } else { MOVI(k, 0); E(0x4008); } E(0x0006 | 13 << 8 | m << 4); }
+	if (off >= 0 && off < 64) STL(m, off, 14); else if (off >= 0 && off < 128) STL(m, off - 64, 13);
+	else { int k = (off - 64) >> 2; if (k >= -32 && k < 32) { MOVI(k * 4, 0); } else { MOVI(k, 0); E(0x4008); } E(0x0006 | 13 << 8 | m << 4); }
 }
 #define BIT(r) (1u << (r))
 /* the host register with the lower half; tmp if it has no place */
@@ -148,11 +149,11 @@ static void set_const(int r, u32 v) { if (!r) return; changed(r); kval[r] = v; q
 static void sign(int h, int to) { if (h != to) MOV(h, to); SHLL(to); SUBC(to, to); }    /* copies of the sign; changes T */
 static void hi_of(int r, int to) {                  /* the upper half; not to r0 */
 	if (!r) { MOVI(0, to); return; }
-	if (q.wide & BIT(r)) { ctx_load(128 + r * 4, to); return; }
+	if (q.wide & BIT(r)) { ctx_load(C_HI + r * 4, to); return; }
 	if (q.konst & BIT(r)) { MOVI((s32)kval[r] < 0 ? -1 : 0, to); return; }
 	sign(use(r, to), to); t_reg = -1;
 }
-static void hi_done(int r, int h) { ctx_store(h, 128 + r * 4); q.wide |= BIT(r); }
+static void hi_done(int r, int h) { ctx_store(h, C_HI + r * 4); q.wide |= BIT(r); }
 
 /* ---- leaving: everything goes to memory */
 static const State *fs;                             /* the state that is written back */
@@ -162,11 +163,11 @@ static void mac_store(void) {
 	E(0x020A); ctx_store(2, C_MISC + 4); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 12);
 	q.mac = 1; t_reg = -1;
 }
-static void fp_addr(int r, int off); static int fmem(int r);
+static void fp_addr(int off); static int fmem(int r);
 static void fp_store(u32 set) {                     /* the single values that are only in registers */
 	u32 m = q.fdirty & set;
 	for (int i = 0; i < 32; i++) if (m & BIT(i)) {
-		fp_addr(0, fmem(i)); E(0xF007 | 13 << 8 | fhost[i] << 4);
+		fp_addr(fmem(i)); E(0xF007 | 13 << 8 | fhost[i] << 4);
 	}
 	q.fdirty &= ~set;
 }
@@ -184,7 +185,7 @@ enum { K_PLAIN, K_CALL, K_RETURN };
 static void check_wide(u32 m) {                     /* narrow mode: r2 becomes something else than 0 if one of them needs 64 bits */
 	int first = 1;
 	for (int i = 1; i < 32; i++) if (m & BIT(i)) {
-		ctx_load(128 + i * 4, 0);
+		ctx_load(C_HI + i * 4, 0);
 		int h = q.in & BIT(i) && host[i] >= 0 ? host[i] : (ctx_load(i * 4, 1), 1);  /* offsets of the lower halves do not need r0 */
 		MOV(h, 1); SHLL(1); MOVI(0, 1); ADDC(1, 0);
 		if (first) MOV(0, 2); else OR(0, 2);
@@ -233,7 +234,7 @@ static void leave_code(u32 pc, int how, int kind) {
 	flush();
 	if (wide_mode) {                                /* the upper halves of what was calculated with 32 bits */
 		u32 m = written & ~q.wide & ~1u;
-		for (int i = 1; i < 32; i++) if (m & BIT(i)) { ctx_load(i * 4, 2); SHLL(2); SUBC(2, 2); ctx_store(2, 128 + i * 4); }
+		for (int i = 1; i < 32; i++) if (m & BIT(i)) { ctx_load(i * 4, 2); SHLL(2); SUBC(2, 2); ctx_store(2, C_HI + i * 4); }
 	} else {
 		u32 m = q.wide & ~1u & ~dead_at(kind);
 		if (m) {
@@ -327,7 +328,7 @@ static void in_c(int i) {
 	u32 op = ins[i].op, rd = reads(op), wr = writes(op);
 	flush(); mac_store();
 	u32 need = rd & ~q.wide & ~1u;
-	for (int r = 1; r < 32; r++) if (need & BIT(r)) { hi_of(r, 2); ctx_store(2, 128 + r * 4); }
+	for (int r = 1; r < 32; r++) if (need & BIT(r)) { hi_of(r, 2); ctx_store(2, C_HI + r * 4); }
 	int whole8 = op >> 26 == 55 || op >> 26 == 63, part8 = !use_tlb && (whole8 || op >> 26 == 26 || op >> 26 == 27 || op >> 26 == 44 || op >> 26 == 45);
 	if (part8) { constant(op, 4); call_c(whole8 ? (void *)jit_whole8 : (void *)jit_part8); } else { constant(ins[i].pc, 4); MOVI(ins[i].slot, 5); call_c(jit_one); }
 	q.in &= saved_hosts() & ~wr; q.konst &= ~wr; q.fin &= saved_fhosts() & ~fwrites(op); q.mac = 0; t_reg = base_reg = -1;
@@ -388,15 +389,16 @@ static int is_double(u32 op) {                      /* does it use registers wit
 }
 
 /* ---- the FPU */
-static void fp_addr(int r, int off) { MOVI((256 + r * 8 + off - 64) >> 2, 0); E(0x4008); }      /* r0: seen from r13 */
-static int fmem(int r) { return fr1() ? r * 8 : (r & 30) * 8 + (r & 1) * 4; }                  /* where a single value is in memory */
+static int f_at(int r) { return r & 1 ? C_ODD + (r >> 1) * 8 : (r < 16 ? -64 : 64) + r * 4; }        /* seen from r14, like everything in memory */
+static void fp_addr(int off) { off -= 64; if (off >= -128 && off < 128) MOVI(off, 0); else { MOVI(off >> 2, 0); E(0x4008); } }        /* r0: seen from r13 */
+static int fmem(int r) { return fr1() ? f_at(r) : f_at(r & 30) + (r & 1) * 4; }                /* where a single value is in memory */
 static int fuse(int r, int tmp) {
 	int h = fhost[r];
-	if (h >= 0) { if (!(q.fin & BIT(r))) { fp_addr(0, fmem(r)); E(0xF006 | h << 8 | 13 << 4); q.fin |= BIT(r); } return h; }
-	fp_addr(0, fmem(r)); E(0xF006 | tmp << 8 | 13 << 4); return tmp;
+	if (h >= 0) { if (!(q.fin & BIT(r))) { fp_addr(fmem(r)); E(0xF006 | h << 8 | 13 << 4); q.fin |= BIT(r); } return h; }
+	fp_addr(fmem(r)); E(0xF006 | tmp << 8 | 13 << 4); return tmp;
 }
 static int fdef(int r, int tmp) { return fhost[r] >= 0 ? fhost[r] : tmp; }
-static void fdone(int r, int h) { if (fhost[r] >= 0) { q.fin |= BIT(r); q.fdirty |= BIT(r); } else { fp_addr(0, fmem(r)); E(0xF007 | 13 << 8 | h << 4); } }
+static void fdone(int r, int h) { if (fhost[r] >= 0) { q.fin |= BIT(r); q.fdirty |= BIT(r); } else { fp_addr(fmem(r)); E(0xF007 | 13 << 8 | h << 4); } }
 
 /* ---- memory */
 static int is_slow(u32 pc) { u8 b = 1 << (pc >> 2 & 7); return slow_at[pc >> 5 & 8191] & b; }
@@ -565,13 +567,13 @@ void jit_divu(u32 a, u32 b) { if (!b) { cpu.mlo = ~0u; cpu.mhi = a; } else { cpu
 static int cu1_known;
 /* numbers with 64 bits: they live in memory and are calculated in dr0 and dr2. The upper half is in the even register */
 static void d_mode(int yes) { MOVI((yes ? 8 : 0) | JIT_DN, 0); E(0x4028); E(0x406A); }
-static int d_at(int r) { return (fr1() ? r : r & 30) * 8; }
-static void d_load(int r, int n) { fp_addr(0, d_at(r) + 4); E(0xF006 | n << 8 | 13 << 4); ADDI(-4, 0); E(0xF006 | (n + 1) << 8 | 13 << 4); }
-static void d_store(int r, int n) { fp_addr(0, d_at(r) + 4); E(0xF007 | 13 << 8 | n << 4); ADDI(-4, 0); E(0xF007 | 13 << 8 | (n + 1) << 4); }
+static int d_at(int r) { return f_at(fr1() ? r : r & 30); }
+static void d_load(int r, int n) { fp_addr(d_at(r) + 4); E(0xF006 | n << 8 | 13 << 4); ADDI(-4, 0); E(0xF006 | (n + 1) << 8 | 13 << 4); }
+static void d_store(int r, int n) { fp_addr(d_at(r) + 4); E(0xF007 | 13 << 8 | n << 4); ADDI(-4, 0); E(0xF007 | 13 << 8 | (n + 1) << 4); }
 static int fpu(int i) {                             /* instruction 17 without branches; 0: not here */
 	u32 op = ins[i].op; int ft = op >> 16 & 31, f = op >> 11 & 31, d = op >> 6 & 31, n = op & 63;
 	switch (op >> 21 & 31) {
-	case 0: { if (!ft) return 1; int s = fuse(f, 0); E(0xF01D | s << 8); int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
+	case 0: { if (!ft) return 1; int s = fuse(f, 0); if (o[-1] != (0xF00D | s << 8) || loop_at == o) E(0xF01D | s << 8); /* it may still be there */ int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
 	case 4: { int h = use(ft, 2); E(0x405A | h << 8); int s = fdef(f, 0); E(0xF00D | s << 8); fdone(f, s); return 1; }
 	case 16: {
 		int a, b, t;
@@ -626,6 +628,8 @@ void jit_fpu(u32 op) {
 	cpu_fpu(op);
 }
 
+/* r2 = the lower half of a register shifted to the right by 1 to 31; r0, r1 */
+static void right_64(int rt, int n) { hi_of(rt, 1); base_reg = t_reg = -1; int s = use(rt, 2); if (s != 2) MOV(s, 2); MOVI(32 - n, 0); SHLD(0, 1); MOVI(-n, 0); SHLD(0, 2); OR(1, 2); }
 /* ---- one instruction */
 void translate(int i) {
 	u32 op = ins[i].op; int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at;
@@ -635,7 +639,7 @@ void translate(int i) {
 		switch (op & 63) {
 		case 0: if (!rd) return; if (q.konst & BIT(rt) || !rt) { set_const(rd, v_const(rt) << sa); return; } shift(rd, rt, sa, 0); return;
 		case 2: if (!rd) return; if (q.konst & BIT(rt) || !rt) { set_const(rd, v_const(rt) >> sa); return; } shift(rd, rt, sa, 1); return;
-		case 3: if (!rd) return; if (wideuse(op)) break; if (q.konst & BIT(rt) || !rt) { set_const(rd, (s32)v_const(rt) >> sa); return; } shift(rd, rt, sa, 2); return;
+		case 3: if (!rd) return; if (wideuse(op)) { if (!sa) break; right_64(rt, sa); int d = def(rd, 2); if (d != 2) MOV(2, d); done(rd, d); return; } if (q.konst & BIT(rt) || !rt) { set_const(rd, (s32)v_const(rt) >> sa); return; } shift(rd, rt, sa, 2); return;
 		case 7: if (wideuse(op) & BIT(rt)) break; /* fall through */
 		case 4: case 6: {
 			if (!rd) return;
@@ -667,10 +671,10 @@ void translate(int i) {
 		case 36: case 37: case 38: case 39: {
 			int k = A_AND + (op & 3); if (!rd) return;
 			if (wideuse(op)) {
-				if (!rt && k == A_OR) { if (rd == rs) return; ctx_load(128 + rs * 4, 2); alu(k, rd, rs, rt); /* r2 may be gone */ hi_of(rs, 2); hi_done(rd, 2); return; }
+				if (!rt && k == A_OR) { if (rd == rs) return; ctx_load(C_HI + rs * 4, 2); alu(k, rd, rs, rt); /* r2 may be gone */ hi_of(rs, 2); hi_done(rd, 2); return; }
 				if (!rs && k == A_OR) { if (rd == rt) return; alu(k, rd, rs, rt); hi_of(rt, 2); hi_done(rd, 2); return; }
 				hi_of(rs, 1); base_reg = -1; hi_of(rt, 2); op2(k, 1, 2); if (k == A_NOR) NOT(2, 2);
-				ctx_store(2, 128 + rd * 4); alu(k, rd, rs, rt); q.wide |= BIT(rd); return;
+				ctx_store(2, C_HI + rd * 4); alu(k, rd, rs, rt); q.wide |= BIT(rd); return;
 			}
 			alu(k, rd, rs, rt); return;
 		}
@@ -700,6 +704,7 @@ void translate(int i) {
 				if (m) { MOVI(-m, 0); sg ? SHAD(0, 1) : SHLD(0, 1); }
 				int d = def(rd, 1); if (d != 1) MOV(1, d); done(rd, d); if (!sg && !m) { MOVI(0, 2); hi_done(rd, 2); } return;     /* otherwise the sign is right */
 			}
+			if (n) { right_64(rt, n); hi_of(rt, 1); MOVI(-n, 0); (f & 3) == 3 ? SHAD(0, 1) : SHLD(0, 1); int d = def(rd, 2); if (d != 2) MOV(2, d); done(rd, d); hi_done(rd, 1); return; }
 			break;
 		}
 		}
@@ -707,7 +712,7 @@ void translate(int i) {
 	case 8: case 9: if (rt) addi(rt, rs, imm); return;
 	case 10: case 11: if (!rt) return; if (wideuse(op)) { set_less_64(rt, rs, -1, imm, op >> 26 & 1); return; } if ((q.konst | 1) & BIT(rs)) { set_const(rt, op >> 26 == 10 ? (s32)v_const(rs) < imm : v_const(rs) < (u32)imm); return; } set_less_imm(rt, rs, imm, op >> 26 & 1); return;
 	case 12: if (rt) logic_imm(A_AND, rt, rs, op & 0xFFFF); return;
-	case 13: case 14: { if (!rt) return; int w = q.wide & BIT(rs); if (w && rt != rs) { hi_of(rs, 2); ctx_store(2, 128 + rt * 4); } logic_imm(op >> 26 == 13 ? A_OR : A_XOR, rt, rs, op & 0xFFFF); if (w) q.wide |= BIT(rt); return; }
+	case 13: case 14: { if (!rt) return; int w = q.wide & BIT(rs); if (w && rt != rs) { hi_of(rs, 2); ctx_store(2, C_HI + rt * 4); } logic_imm(op >> 26 == 13 ? A_OR : A_XOR, rt, rs, op & 0xFFFF); if (w) q.wide |= BIT(rt); return; }
 	case 15: if (rt) set_const(rt, op << 16); return;
 	case 24: case 25: {
 		if (!rt) return;
@@ -751,12 +756,19 @@ void translate(int i) {
 		int k = op >> 26;
 		if (slow_access(i, rs, imm)) break;
 		if (mem_const(rs, imm, &at)) { if (k == 57) { int h = fuse(rt, 0); constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); E(0xF00A | 0 << 8 | h << 4); } else { constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); int h = fdef(rt, 0); E(0xF008 | h << 8); fdone(rt, h); } return; }
+		if (base_reg != rs || imm - base_k < -128 || imm - base_k > 127) {      /* are there more like this? */
+			int more = 0; for (int j = i + 1; j < nins && j < i + 24; j++) { u32 p = ins[j].op; int c = p >> 26; if ((c == 49 || c == 57 || c == 35 || c == 43) && (int)(p >> 21 & 31) == rs && (s16)p - imm < 61 && (s16)p - imm > -61) more++; if (writes(p) & BIT(rs)) break; }
+			if (more > 1) near(i, rs, imm);
+		}
+		if (base_reg == rs && imm - base_k >= -128 && imm - base_k < 128) {
+			int h = k == 57 ? fuse(rt, 0) : fdef(rt, 0); MOVI(imm - base_k, 0); if (k == 57) E(0xF007 | 1 << 8 | h << 4); else { E(0xF006 | h << 8 | 1 << 4); fdone(rt, h); } return;
+		}
 		if (k == 57) { int h = fuse(rt, 0); addr0(rs, imm, 0); E(0xF007 | 3 << 8 | h << 4); } else { addr0(rs, imm, 0); int h = fdef(rt, 0); E(0xF006 | h << 8 | 3 << 4); fdone(rt, h); }
 		return;
 	}
 	case 53: case 61: {                             /* doubles go through r2 */
 		if (slow_access(i, rs, imm)) break;
-		int m = 256 + (fr1() ? rt : rt & 30) * 8;
+		int m = f_at(fr1() ? rt : rt & 30);
 		int h = use(rs, 1); base_reg = -1; if (h != 1) MOV(h, 1); if (imm >= -128 && imm < 128) { if (imm) ADDI(imm, 1); } else { constant(imm, 0); ADD(0, 1); } ADD(3, 1);
 		if (op >> 26 == 53) { LDL(4, 1, 2); ctx_store(2, m); LDL(0, 1, 2); ctx_store(2, m + 4); } else { ctx_load(m + 4, 2); STL(2, 0, 1); ctx_load(m, 2); STL(2, 4, 1); }
 		return;
@@ -765,8 +777,8 @@ void translate(int i) {
 		if (slow_access(i, rs, imm)) break;
 		if (!rt) return;
 		int k = near(i, rs, imm);
-		if (k >= 0 && k < 60) { LDL(k, 1, 2); ctx_store(2, 128 + rt * 4); int d = def(rt, 2); LDL(k + 4, 1, d); done(rt, d); q.wide |= BIT(rt); return; }
-		addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); LDL(0, 1, 2); ctx_store(2, 128 + rt * 4); int d = def(rt, 2); LDL(4, 1, d); done(rt, d); q.wide |= BIT(rt); return;
+		if (k >= 0 && k < 60) { LDL(k, 1, 2); ctx_store(2, C_HI + rt * 4); int d = def(rt, 2); LDL(k + 4, 1, d); done(rt, d); q.wide |= BIT(rt); return; }
+		addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); LDL(0, 1, 2); ctx_store(2, C_HI + rt * 4); int d = def(rt, 2); LDL(4, 1, d); done(rt, d); q.wide |= BIT(rt); return;
 	}
 	case 63: {
 		if (slow_access(i, rs, imm)) break;
@@ -774,7 +786,7 @@ void translate(int i) {
 		if (k < 0 || k >= 60) { addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); k = 0; }
 		int h = use(rt, 2); STL(h, k + 4, 1);
 		if (!rt) { STL(h, k, 1); return; }
-		if (q.wide & BIT(rt)) { ctx_load(128 + rt * 4, 2); } else if (q.konst & BIT(rt)) MOVI((s32)kval[rt] < 0 ? -1 : 0, 2); else { if (h != 2) MOV(h, 2); SHLL(2); SUBC(2, 2); c = -1; }
+		if (q.wide & BIT(rt)) { ctx_load(C_HI + rt * 4, 2); } else if (q.konst & BIT(rt)) MOVI((s32)kval[rt] < 0 ? -1 : 0, 2); else { if (h != 2) MOV(h, 2); SHLL(2); SUBC(2, 2); c = -1; }
 		STL(2, k, 1); t_reg = c; return;
 	}
 	case 18: return;
@@ -881,7 +893,7 @@ static int condition(int i) {
 	if (c == 1) {
 		int ge = rt & 1;
 		if (!rs) return ge ? 3 : 2;
-		if (q.wide & BIT(rs)) { ctx_load(128 + rs * 4, 2); CMPPZ(2); t_reg = -1; return ge; }
+		if (q.wide & BIT(rs)) { ctx_load(C_HI + rs * 4, 2); CMPPZ(2); t_reg = -1; return ge; }
 		int h = use(rs, 2); CMPPZ(h); t_reg = -1; return ge;
 	}
 	c &= 15;
@@ -890,7 +902,7 @@ static int condition(int i) {
 		if (!rt || !rs) {
 			int r = rs | rt;
 			if (t_reg == r) return c == 5;
-			if (q.wide & BIT(r)) { ctx_load(128 + r * 4, 2); int h = q.in & BIT(r) && host[r] >= 0 ? host[r] : -1; if (h < 0) { MOV(2, 1); base_reg = -1; h = use(r, 2); if (h == 2) OR(1, 2); else { OR(h, 1); MOV(1, 2); } } else OR(h, 2); TST(2, 2); t_reg = -1; return c == 4; }
+			if (q.wide & BIT(r)) { ctx_load(C_HI + r * 4, 2); int h = q.in & BIT(r) && host[r] >= 0 ? host[r] : -1; if (h < 0) { MOV(2, 1); base_reg = -1; h = use(r, 2); if (h == 2) OR(1, 2); else { OR(h, 1); MOV(1, 2); } } else OR(h, 2); TST(2, 2); t_reg = -1; return c == 4; }
 			int h = use(r, 2); TST(h, h); t_reg = -1; return c == 4;
 		}
 		if (q.wide & (BIT(rs) | BIT(rt))) {
@@ -903,7 +915,7 @@ static int condition(int i) {
 	/* blez, bgtz */
 	if (!rs) return c == 6 ? 3 : 2;
 	if (q.wide & BIT(rs)) {                         /* > 0: the upper half is, or it is 0 and the lower is not */
-		ctx_load(128 + rs * 4, 2); int h = q.in & BIT(rs) && host[rs] >= 0 ? host[rs] : (base_reg = -1, use(rs, 1));
+		ctx_load(C_HI + rs * 4, 2); int h = q.in & BIT(rs) && host[rs] >= 0 ? host[rs] : (base_reg = -1, use(rs, 1));
 		if (h != 1) { MOV(h, 1); base_reg = -1; } TST(1, 1); MOVT(1); MOVI(1, 0); XOR(0, 1); OR(1, 2);       /* 1 at the end if there is anything below */
 		CMPPL(2); t_reg = -1; return c == 7;
 	}
@@ -1102,7 +1114,7 @@ static void go(void) {
 		int e = 0;
 		if (io == io_count) {
 			for (int i = 1; i < 32; i++) { u32 h = c1.wide ? c1.hi[i] : (u32)((s32)c1.lo[i] >> 31); if (c1.lo[i] != cpu.lo[i]) { say("r%d is %08x and not %08x (before %08x)", i, c1.lo[i], cpu.lo[i], c0.lo[i]); e = 1; } else if (h != cpu.hi[i]) { say("r%d: upper half %08x and not %08x_%08x", i, h, cpu.hi[i], cpu.lo[i]); } }
-			for (int i = 0; i < 32; i++) if (c1.fpr[i].d != cpu.fpr[i].d) { say("f%d is %016llx and not %016llx", i, c1.fpr[i].d, cpu.fpr[i].d); e = 1; }
+			for (int i = 0; i < 32; i++) if (FPR(c1, i).d != FPR(cpu, i).d) { say("f%d is %016llx and not %016llx", i, FPR(c1, i).d, FPR(cpu, i).d); e = 1; }
 			if (c1.pc != cpu.pc) { say("pc %08x and not %08x", c1.pc, cpu.pc); e = 1; } if (c1.left != cpu.left) { say("left %d and not %d of %d", c1.left, cpu.left, c0.left); e = 1; }
 			for (u32 i = 0; i < rdram_size; i += 4) if (*(u32 *)(after + i) != RAM32(i)) { say("memory %x is %08x and not %08x (before %08x)", i, *(u32 *)(after + i), RAM32(i), *(u32 *)(copy + i)); e = 1; break; }
 		}
@@ -1137,7 +1149,7 @@ void jit_fault(Frame *f) {
 	extern u32 jit_fault_t; f->t = jit_fault_t;
 #endif
 	f->target = pc + 2; jit_stats.faults++;
-#define R(x) ({ int x_ = (x); u32 v_; if (x_ == 13) v_ = (u32)(uintptr_t)&cpu + 64; else if (x_ == 14) v_ = (u32)(uintptr_t)&cpu; else v_ = *reg_of(f, x_); v_; })
+#define R(x) ({ int x_ = (x); u32 v_; if (x_ == 13) v_ = (u32)(uintptr_t)&cpu.lo[16]; else if (x_ == 14) v_ = (u32)(uintptr_t)cpu.lo; else v_ = *reg_of(f, x_); v_; })
 	switch (i >> 12) {
 	case 0: size = i & 3; st = (i & 15) < 8; a = R(0) + R(st ? n : m); break;
 	case 1: st = 1; a = R(n) + (i & 15) * 4; break;

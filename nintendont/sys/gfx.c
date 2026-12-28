@@ -212,10 +212,12 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 void gfx_task(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], pc = list & 0x7FFFFF; int sp_ = 0, budget = 400000; g.kind = kind;
 	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0;
-	static u32 plain; u32 screens = 0, others = 0, synced = 0;      /* the last 32 lists that were done whole: only one picture, and that on the screen */
-#define END_LIST do { plain = plain << 1 | (screens == 1 && !others && synced); return; } while (0)
+	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
+	static struct { u32 at; u8 good, synced; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = 0; }
+	u32 screens = 0, others = 0, synced = 0;
+#define END_LIST do { if (screens == 1 && !others && me->synced == synced) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
 	while (budget-- > 0) {
-		if (rdp_skips && plain == ~0u) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); return; }     /* it is left out: the rest of the list, too */
+		if (rdp_skips && me->good == 8) { if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); } return; }     /* it is left out: the rest of the list, too */
 #ifdef HIST
 		static int most; if (400000 - budget > most) { most = 400000 - budget; if (!(most % 20000)) say("long list: %d at %08x, first %08x", most, pc, list); }
 #endif

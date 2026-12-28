@@ -1,7 +1,11 @@
 /* The recompiler, see jit.c. (c) 2026 Pascal Papara. GPL v3 or later. */
 #ifndef JIT_H
 #define JIT_H
-#define C_MISC 512                      /* where cpu.mlo is: pc, left and so on follow */
+/* seen from cpu.lo, see n64.h */
+#define C_LO 64                         /* where it is */
+#define C_HI 192
+#define C_ODD 320                       /* the odd registers of the FPU */
+#define C_MISC 448                      /* cpu.mlo: pc, left and so on follow */
 #define C_PC (C_MISC + 16)
 #define C_NPC (C_MISC + 20)
 #define C_LEFT (C_MISC + 24)

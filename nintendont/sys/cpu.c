@@ -96,10 +96,10 @@ static inline void w32(int r, u32 v) { if (r) { LO(r) = v; HI(r) = (u32)((s32)v 
 static inline void lohi(s64 lo, s64 hi) { cpu.mlo = (u32)lo; cpu.mlo_hi = (u32)((u64)lo >> 32); cpu.mhi = (u32)hi; cpu.mhi_hi = (u32)((u64)hi >> 32); }
 
 static inline int fr(void) { return cpu.cop0[C0_STATUS] >> 26 & 1; }
-static inline u32 *fw(int n) { return fr() ? &cpu.fpr[n].w[0] : &cpu.fpr[n & 30].w[n & 1]; }
+static inline u32 *fw(int n) { return fr() ? &FPR(cpu, n).w[0] : &FPR(cpu, n & 30).w[n & 1]; }
 static inline float *fs(int n) { return (float *)fw(n); }
-static inline double *fd(int n) { return &cpu.fpr[fr() ? n : n & 30].f; }
-static inline u64 *fl(int n) { return &cpu.fpr[fr() ? n : n & 30].d; }
+static inline double *fd(int n) { return &FPR(cpu, (fr() ? n : n & 30)).f; }
+static inline u64 *fl(int n) { return &FPR(cpu, (fr() ? n : n & 30)).d; }
 
 static s32 to_w_near(float a, int mode) {            /* the usual sizes, without doubles */
 	s32 i = (s32)a; float d = a - (float)i;
