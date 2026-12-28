@@ -7,6 +7,12 @@
 #define C_LEFT (C_MISC + 24)
 #define C_FCC (C_MISC + 28)
 #define C_HOLD (C_MISC + 32)             /* a place for the recompiler */
+#define C_HOLD2 (C_MISC + 36)
 #define J_HASH 12                       /* 2 ^ this many places in the table of blocks */
+#ifdef __linux__
+#define JIT_DN 0                        /* FPSCR >> 16 of translated programs with 32 bits: tiny numbers count as 0 on the console */
+#else
+#define JIT_DN 4
+#endif
 #define J_SHIFT 0x90                    /* the memory of the N64 is at its address + this << 24 */
 #endif

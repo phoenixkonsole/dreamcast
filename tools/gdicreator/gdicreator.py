@@ -31,6 +31,8 @@
     gdicreator.py [IMAGE] --saturn FOLDER [--gdi] [--cdi]
                                                     Saturn emulator with the game of this image (.cue, .ccd, .iso);
                                                     without IMAGE for the Saturn's own CDs
+    gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -42,7 +44,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES = ("cromag",), ("saturn",)
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("nintendont",)
 
 
 def main():
@@ -97,6 +99,10 @@ def main():
         if key in names:
             p.add_argument("--" + key, metavar="FOLDER", help=tr(
                 "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one", names[key]))
+    for key in ROMS:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs", names[key]))
     p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
@@ -111,7 +117,7 @@ def main():
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    single = next((key for key in DEMOS + FREE + LOADED + IMAGES if getattr(a, key, None)), None)
+    single = next((key for key in DEMOS + FREE + LOADED + IMAGES + ROMS if getattr(a, key, None)), None)
     if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
@@ -149,6 +155,8 @@ def main():
         if single:
             module = importlib.import_module("creator." + single)
             more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
+            if single in ROMS:
+                more["maps"] = a.maps
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return

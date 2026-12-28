@@ -6,6 +6,7 @@
  * The order in which things are drawn becomes depth, so solid, cut out and transparent polygons can go into the
  * three lists of the PowerVR.
  * (c) 2026 Pascal Papara. GPL v3 or later. */
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -34,8 +35,9 @@ static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase =
 #define TEXTURES 1024
 typedef struct { u64 key; int tex; u16 w, h; u32 used; s16 next; u8 cut, blend; } Tex;
 static Tex cache[TEXTURES]; static s16 bucket[256]; static u32 frame_no = 1; static int cached;
-static void cache_clear(void) { for (int i = 0; i < cached; i++) draw_free(cache[i].tex); cached = 0; memset(bucket, -1, sizeof bucket); }
-static void cache_rehash(void) { memset(bucket, -1, sizeof bucket); for (int i = 0; i < cached; i++) { int b = cache[i].key & 255; cache[i].next = bucket[b]; bucket[b] = i; } }
+static u32 cache_turn;                              /* changes when places in the cache change */
+static void cache_clear(void) { cache_turn++; for (int i = 0; i < cached; i++) draw_free(cache[i].tex); cached = 0; memset(bucket, -1, sizeof bucket); }
+static void cache_rehash(void) { cache_turn++; memset(bucket, -1, sizeof bucket); for (int i = 0; i < cached; i++) { int b = cache[i].key & 255; cache[i].next = bucket[b]; bucket[b] = i; } }
 static void cache_old(int most) {                  /* throws away what was not used for the longest time */
 	u32 limit = frame_no - 1; int n = 0;
 	u32 old = frame_no; for (int i = 0; i < cached; i++) if (cache[i].used < old) old = cache[i].used;
@@ -114,19 +116,6 @@ static struct {
 
 typedef struct { float t0[4], t1[4], shade[4], comb[4]; } In;
 static float c_prim[4], c_env[4];
-static float pick_rgb(int slot, int v, int ch, const In *q) {
-	switch (v) { case 0: return q->comb[ch]; case 1: return q->t0[ch]; case 2: return q->t1[ch]; case 3: return c_prim[ch]; case 4: return q->shade[ch]; case 5: return c_env[ch]; }
-	switch (slot) {
-	case 0: return v == 6 ? 1 : v == 7 ? .5f : 0;
-	case 1: return v == 6 ? 0 : 0;
-	case 2: switch (v) { case 6: return 0; case 7: return q->comb[3]; case 8: return q->t0[3]; case 9: return q->t1[3]; case 10: return c_prim[3]; case 11: return q->shade[3]; case 12: return c_env[3]; case 13: return 0; case 14: return rdp.lod / 255.f; default: return 0; }
-	default: return v == 6 ? 1 : 0;
-	}
-}
-static float pick_a(int slot, int v, const In *q) {
-	if (slot == 2) switch (v) { case 0: return 0; case 1: return q->t0[3]; case 2: return q->t1[3]; case 3: return c_prim[3]; case 4: return q->shade[3]; case 5: return c_env[3]; case 6: return rdp.lod / 255.f; default: return 0; }
-	switch (v) { case 0: return q->comb[3]; case 1: return q->t0[3]; case 2: return q->t1[3]; case 3: return c_prim[3]; case 4: return q->shade[3]; case 5: return c_env[3]; case 6: return 1; default: return 0; }
-}
 static struct { u8 a[4], c[4]; } cc[2];             /* sources: colour, alpha */
 static void comb_decode(void) {
 	u32 h = rdp.comb[0], l = rdp.comb[1];
@@ -134,15 +123,39 @@ static void comb_decode(void) {
 	cc[0].c[1] = l >> 28; cc[1].c[1] = l >> 24 & 15; cc[1].a[0] = l >> 21 & 7; cc[1].a[2] = l >> 18 & 7; cc[0].c[3] = l >> 15 & 7; cc[0].a[1] = l >> 12 & 7; cc[0].a[3] = l >> 9 & 7;
 	cc[1].c[3] = l >> 6 & 7; cc[1].a[1] = l >> 3 & 7; cc[1].a[3] = l & 7;
 }
+/* where the sources of a cycle lie in In: resolved once, combine() is called for every colour of a texture */
+static float consts[3][4] = { { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, { .5f, .5f, .5f, .5f } }, lodf;
+typedef struct { s16 at; u8 step; const float *p; } Src;     /* p, or a place in In; step 0: the same for all colours */
+static Src src_c[2][4], src_a[2][4];
+#define INAT(f) (s16)(offsetof(In, f) / 4)
+static Src source_of(int slot, int v, int alpha, int swap) {
+	Src s = { -1, 1, consts[0] }; int t0 = swap ? INAT(t1) : INAT(t0), t1 = swap ? INAT(t0) : INAT(t1);
+	if (alpha) {
+		s.step = 0;
+		if (slot == 2) switch (v) { case 1: s.at = t0 + 3; break; case 2: s.at = t1 + 3; break; case 3: s.p = &c_prim[3]; break; case 4: s.at = INAT(shade) + 3; break; case 5: s.p = &c_env[3]; break; case 6: s.p = &lodf; break; }
+		else switch (v) { case 0: s.at = INAT(comb) + 3; break; case 1: s.at = t0 + 3; break; case 2: s.at = t1 + 3; break; case 3: s.p = &c_prim[3]; break; case 4: s.at = INAT(shade) + 3; break; case 5: s.p = &c_env[3]; break; case 6: s.p = consts[1]; break; }
+		return s;
+	}
+	switch (v) { case 0: s.at = INAT(comb); return s; case 1: s.at = t0; return s; case 2: s.at = t1; return s; case 3: s.p = c_prim; return s; case 4: s.at = INAT(shade); return s; case 5: s.p = c_env; return s; }
+	switch (slot) {
+	case 0: if (v == 6) s.p = consts[1]; else if (v == 7) s.p = consts[2]; break;
+	case 2: s.step = 0; switch (v) { case 7: s.at = INAT(comb) + 3; break; case 8: s.at = t0 + 3; break; case 9: s.at = t1 + 3; break; case 10: s.p = &c_prim[3]; break; case 11: s.at = INAT(shade) + 3; break; case 12: s.p = &c_env[3]; break; case 14: s.p = &lodf; break; } break;
+	case 3: if (v == 6) s.p = consts[1]; break;
+	}
+	return s;
+}
+static void combine_prepare(void) {
+	lodf = rdp.lod / 255.f; int two = CYCLE == CYC_2;
+	for (int n = !two; n < 2; n++) for (int i = 0; i < 4; i++) { src_c[n][i] = source_of(i, cc[n].c[i], 0, n == 1 && two); src_a[n][i] = source_of(i, cc[n].a[i], 1, n == 1 && two); }
+}
 static void combine(In *q, float out[4]) {
-	int from = CYCLE == CYC_2 ? 0 : 1;              /* with one cycle the second half counts */
-	for (int c = 0; c < 4; c++) q->comb[c] = 0;
-	for (int n = from; n < 2; n++) {
-		float r[4];
-		if (n == 1 && from == 0) for (int c = 0; c < 4; c++) { float t = q->t0[c]; q->t0[c] = q->t1[c]; q->t1[c] = t; }
-		for (int c = 0; c < 3; c++) r[c] = (pick_rgb(0, cc[n].c[0], c, q) - pick_rgb(1, cc[n].c[1], c, q)) * pick_rgb(2, cc[n].c[2], c, q) + pick_rgb(3, cc[n].c[3], c, q);
-		r[3] = (pick_a(0, cc[n].a[0], q) - pick_a(1, cc[n].a[1], q)) * pick_a(2, cc[n].a[2], q) + pick_a(3, cc[n].a[3], q);
-		for (int c = 0; c < 4; c++) q->comb[c] = r[c];
+	const float *in = (const float *)q; for (int c = 0; c < 4; c++) q->comb[c] = 0;
+#define SRC(s) (s.at < 0 ? s.p : in + s.at)
+	for (int n = CYCLE == CYC_2 ? 0 : 1; n < 2; n++) {
+		const Src *s = src_c[n]; const float *a = SRC(s[0]), *b = SRC(s[1]), *m = SRC(s[2]), *d = SRC(s[3]); int st = s[2].step;
+		float r = (a[0] - b[0]) * m[0] + d[0], g = (a[1] - b[1]) * m[st] + d[1], bl = (a[2] - b[2]) * m[2 * st] + d[2];
+		s = src_a[n]; float al = (*SRC(s[0]) - *SRC(s[1])) * *SRC(s[2]) + *SRC(s[3]);
+		q->comb[0] = r; q->comb[1] = g; q->comb[2] = bl; q->comb[3] = al;
 	}
 	for (int c = 0; c < 4; c++) out[c] = q->comb[c];
 }
@@ -167,7 +180,44 @@ static void rgba(u32 v, float *o) { for (int i = 0; i < 4; i++) o[i] = (v >> (24
 /* ---- texture for the current state */
 static int up2(int n) { int p = 8; while (p < n) p <<= 1; return p; }
 static u32 hash_state;
+static const Tex *texture_(int n, int variant, int inverse, const Tile *second);
+/* the same tile with the same memory gives the same texture, it need not be looked at again */
 static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
+	static struct { Tile t; u32 age, state, how, turn; const Tex *tex; } last[8]; static int turn;
+	if (big.on || second) return texture_(n, variant, inverse, second);
+	u32 how = variant << 8 | inverse | (rdp.hi & 0xC000);
+	for (int i = 0; i < 8; i++) if (last[i].age == tmem_age && last[i].turn == cache_turn && last[i].state == hash_state && last[i].how == how && last[i].tex && !memcmp(&last[i].t, &rdp.tile[n], sizeof(Tile))) { ((Tex *)last[i].tex)->used = frame_no; return last[i].tex; }
+	const Tex *x = texture_(n, variant, inverse, second); int i = turn++ & 7;
+	last[i].t = rdp.tile[n]; last[i].age = tmem_age; last[i].state = hash_state; last[i].how = how; last[i].turn = cache_turn; last[i].tex = x; return x;
+}
+/* the common kind, 16 bits or with a palette of them: straight into the format of the PowerVR. Returns whether there are holes */
+static int texture_16(const Tile *t, int w, int h, int cols, int pw, int ph, u16 *out) {
+	static u16 pal[256]; u16 all = 0xFFFF; int from = t->siz ? 0 : t->pal * 16;
+#define P16(v) ((u16)((v) >> 1 | (v) << 15))
+	if (t->siz < 2) for (int i = 0; i < (t->siz ? 256 : 16); i++) { u16 v = TH(0x800 + (from + i) * 8); pal[i] = P16(v); }
+	for (int y = 0; y < h; y++) {
+		u16 *o = out + y * pw; int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
+		if (sy < y) { memcpy(o, out + sy * pw, pw * 2); continue; }
+		if (big.on) {
+			u32 at = big.at + (((sy + big.y) * big.stride * 4 << t->siz) >> 3); int x0 = big.x;
+			if (at + (((x0 + cols) * 4 << t->siz) >> 3) + 4 > rdram_size) memset(o, 0, cols * 2);
+			else if (t->siz == 2) { at += x0 * 2; int x = 0; if (!(at & 3)) { const u32 *s = &RAM32(at); for (; x + 1 < cols; x += 2) { u32 v = *s++; o[x] = P16(v >> 16 & 0xFFFF); o[x + 1] = P16(v & 0xFFFF); } } for (; x < cols; x++) { u32 v = RAM16(at + x * 2); o[x] = P16(v); } }
+			else if (t->siz) for (int x = 0; x < cols; x++) o[x] = pal[RAM8(at + x0 + x)];
+			else for (int x = 0; x < cols; x++) { int v = RAM8(at + ((x0 + x) >> 1)); o[x] = pal[(x0 + x) & 1 ? v & 15 : v >> 4]; }
+		} else {
+			u32 at = t->tmem * 8 + sy * t->line * 8, odd = sy & 1 ? 4 : 0;
+			if (t->siz == 2) for (int x = 0; x < cols; x++) { u32 v = TH((at + x * 2) ^ odd); o[x] = P16(v); }
+			else if (t->siz) for (int x = 0; x < cols; x++) o[x] = pal[TB((at + x) ^ odd)];
+			else for (int x = 0; x < cols; x++) { int v = TB((at + (x >> 1)) ^ odd); o[x] = pal[x & 1 ? v & 15 : v >> 4]; }
+		}
+		for (int x = 0; x < cols; x++) all &= o[x];
+		for (int x = cols; x < w; x++) { int sx = x & (cols - 1); if (t->ms && x & cols) sx = cols - 1 - sx; o[x] = o[sx]; }
+		for (int x = w; x < pw; x++) o[x] = o[w - 1];
+	}
+	for (int y = h; y < ph; y++) memcpy(out + y * pw, out + (h - 1) * pw, pw * 2);
+	return !(all & 0x8000);
+}
+static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	const Tile *t = &rdp.tile[n]; int tlut = rdp.hi >> 14 & 3;
 	int tw = ((t->sh - t->sl) >> 2) + 1, th = ((t->th - t->tl) >> 2) + 1, w, h;
 	if (tw < 1) tw = 1; if (th < 1) th = 1;
@@ -198,7 +248,8 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 	int pw = up2(w), ph = up2(h);
 	static u32 *pix; static u16 *out; if (!pix) { pix = malloc(1024 * 4 * 2); }
 	out = malloc(pw * ph * 2 + 4); if (!out) { cache_old(TEXTURES / 2); return NULL; }
-	u32 *line = pix, alphas = 0, notone = 0;
+	u32 *line = pix, alphas = 0, notone = 0; int format;
+	if (!variant && !inverse && ((t->siz == 2 && t->fmt == 0 && !tlut) || (t->siz < 2 && (tlut == 2 || (t->fmt == 2 && tlut != 3))))) { notone = texture_16(t, w, h, cols, pw, ph, out); format = T_1555; goto made; }
 	u32 *all = malloc(w * 4 * h); if (!all) { free(out); return NULL; }
 	for (int y = 0; y < h; y++) {
 		int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
@@ -208,7 +259,7 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 			for (int x = cols; x < w; x++) { int m = cols, sx = x & (m - 1); if (t->ms && x & m) sx = m - 1 - sx; line[x] = line[sx]; }
 			if (variant == 1) for (int x = 0; x < w; x++) line[x] = (line[x] >> 24) * 0x01010101u;
 			else if (variant == 2) {
-				In q; float o[4]; u32 last = line[0] + 1, res = 0; static u32 row2[1024];
+				In q; float o[4]; if (!y) combine_prepare(); u32 last = line[0] + 1, res = 0; static u32 row2[1024];
 				if (second) texel_row(second, sy, 0, cols, tlut, row2);
 				for (int x = 0; x < w; x++) {
 					if (line[x] != last || second) {
@@ -225,7 +276,7 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 			memcpy(all + y * w, line, w * 4);
 		}
 	}
-	int format = alphas ? T_4444 : notone ? T_1555 : T_565;
+	format = alphas ? T_4444 : notone ? T_1555 : T_565;
 	for (int y = 0; y < ph; y++) {
 		u16 *o = out + y * pw; const u32 *s = all + (y < h ? y : h - 1) * w;
 		if (y == ph - 1 && ph > h && !t->maskt) s = all + (h - 1) * w;
@@ -235,6 +286,7 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 		}
 	}
 	free(all);
+made:
 	if (cached == TEXTURES) cache_old(TEXTURES / 4);
 	int id = cached < TEXTURES ? draw_texture(-1, pw, ph, format, out) : -1;
 	for (int k = 0; id < 0 && k < 6 && cached; k++) { cache_old(cached / 4 + 1); if (cached < TEXTURES) id = draw_texture(-1, pw, ph, format, out); }
@@ -262,7 +314,7 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		if (modes[slot].mode.comb[0] == mo.comb[0] && modes[slot].mode.comb[1] == mo.comb[1] && modes[slot].mode.prim == mo.prim && modes[slot].mode.env == mo.env && modes[slot].mode.rest == mo.rest) {
 			memcpy(st.m, modes[slot].m, sizeof st.m); memcpy(st.k, modes[slot].k, sizeof st.k); st.variant = modes[slot].variant; st.inverse = modes[slot].inverse; tex = modes[slot].tex; t1 = modes[slot].t1; goto known;
 		}
-		uses(&tex, &texa, &texrgb, &shade, &t1);
+		combine_prepare(); uses(&tex, &texa, &texrgb, &shade, &t1);
 		if (!textured) tex = texa = texrgb = 0;
 		In q; float o[4]; int both = texa && texrgb;
 		/* the sum for a texture of 0 and of 1, without colour, with it, with its alpha */

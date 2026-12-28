@@ -73,17 +73,29 @@ def _look(path: str) -> list[Rom]:
     return [r for r in found if 4096 <= r.size <= LARGEST]
 
 
-def find(source: str) -> list[Rom]:
-    """the games in a file or in a folder with its folders, sorted by title"""
+def _files(source: str):
     if os.path.isfile(source):
-        return _look(source)
-    found = []
+        yield source
     for folder, folders, names in os.walk(source):
         folders.sort()
         for n in sorted(names):
             if n.lower().endswith(ENDINGS + (".zip",)):
-                found += _look(os.path.join(folder, n))
-    return sorted(found, key=lambda r: r.title.lower())
+                yield os.path.join(folder, n)
+
+
+def find(path: str) -> str | None:
+    """the path itself if there is a game in this file or folder"""
+    return path if any(_look(f) for f in _files(path)) else None
+
+
+def roms(source: str) -> list[Rom]:
+    """the games in a file or in a folder with its folders, sorted by title"""
+    return sorted((r for f in _files(source) for r in _look(f)), key=lambda r: r.title.lower())
+
+
+def list_maps(folder: str) -> list[str]:
+    """the player can choose games"""
+    return list(dict.fromkeys("N64/" + r.title.replace("/", "-") for r in roms(folder)))
 
 
 def convert(rom: Rom, target: str):
@@ -103,10 +115,10 @@ def convert(rom: Rom, target: str):
     words.astype("<u4").tofile(target)
 
 
-def disc_name(roms: list[Rom]) -> str:
+def disc_name(games: list[Rom]) -> str:
     """for the files of the image"""
-    if len(roms) == 1:
-        name = re.sub(r"[^A-Za-z0-9]+", "", re.sub(r"\(.*?\)|\[.*?\]", "", roms[0].title).title())[:32]
+    if len(games) == 1:
+        name = re.sub(r"[^A-Za-z0-9]+", "", re.sub(r"\(.*?\)|\[.*?\]", "", games[0].title).title())[:32]
         if name:
             return "Nintendont" + name
     return "Nintendont"
@@ -115,12 +127,16 @@ def disc_name(roms: list[Rom]) -> str:
 def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
           cancelled=lambda: False) -> list[str]:
     """Makes the images and returns them. source: a ROM, a ZIP file or a folder"""
-    roms = find(source) if source else []
-    if not roms:
+    games = roms(source) if source else []
+    if not games:
         raise DataError(tr("No game of the N64 was found here. It can be a file ending in Z64, N64 or V64, a ZIP file, or a folder with such files."))
-    if len(roms) > MOST:
+    if maps:
+        games = [r for r in games if any(r.title.replace("/", "-") == m.split("/", 1)[-1] for m in maps)]
+        if not games:
+            raise DataError(tr("None of the chosen games is in the folder."))
+    if len(games) > MOST:
         line(tr("The menu has room for {} games: the others are left out.", MOST))
-        roms = roms[:MOST]
+        games = games[:MOST]
     os.makedirs(target, exist_ok=True)
     work = tempfile.mkdtemp(prefix="nintendont-", dir=target)
 
@@ -130,8 +146,8 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         progress(min(part, 1), text)
     try:
         files, names = {}, []
-        for i, rom in enumerate(roms):
-            step(.3 * i / len(roms), tr("Reading {}", rom.title))
+        for i, rom in enumerate(games):
+            step(.3 * i / len(games), tr("Reading {}", rom.title))
             name = "GAME%03d.N64" % (i + 1)
             files[name] = os.path.join(work, name)
             convert(rom, files[name])
@@ -143,7 +159,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:
             ip_bin = f.read()
         files["LICENCE.TXT"] = os.path.join(FOLDER, "LICENCE.TXT")
-        base, made = os.path.join(target, disc_name(roms)), []
+        base, made = os.path.join(target, disc_name(games)), []
         formats = [f for f in FORMATS if f in formats]
         for n, fmt in enumerate(formats):
             def report(done, total, n=n, text=tr("Writing {}", fmt.upper())):

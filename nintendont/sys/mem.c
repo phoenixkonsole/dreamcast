@@ -428,13 +428,14 @@ u32 mem_fetch(u32 a) {
 u32 io_count;                                       /* accesses to devices */
 /* A program that waits reads the same register again and again. After some times with the same value the time goes on to
  * the next event, because nothing else can change it; some registers follow the time itself. */
-static u32 poll_at, poll_value; static u64 poll_time; static int poll_count;
-void mem_poll(u32 at, u32 v, int timed) {
-	u64 t = now();
-	static u32 gap; u32 g = t - poll_time < 1000 ? (u32)(t - poll_time) : 1000, was = gap; gap = g;
-	if (at == poll_at && (v == poll_value || timed) && (g < 100 || (g == was && g < 1000))) {
-		if (++poll_count > 8 && cpu.left > 0) { if (timed) cpu.left -= timed; else cpu.left = 0; t = now(); }
-	} else { poll_at = at; poll_value = v; poll_count = 0; }
+static struct { u32 at, v; } polled[8]; static u32 poll_n, poll_gap; static u64 poll_time; static int poll_count, poll_period;
+void mem_poll(u32 at, u32 v, int timed) {           /* up to 6 registers in turn */
+	u64 t = now(); u32 g = t - poll_time < 1000 ? (u32)(t - poll_time) : 1000, was = poll_gap; poll_gap = g;
+#define AGAIN(p) (polled[(poll_n - (p)) & 7].at == at && (polled[(poll_n - (p)) & 7].v == v || timed))
+	int p = poll_period; if (!p || !AGAIN(p)) { for (p = 1; p < 7 && !AGAIN(p); p++) ; if (p == 7) p = 0; poll_count = 0; poll_period = p; } else poll_count++;
+	if (g >= (p > 1 ? 300 : 100) && (g != was || g >= 1000)) poll_count = 0;
+	polled[poll_n & 7].at = at; polled[poll_n++ & 7].v = v;
+	if (poll_count > 7 + p && cpu.left > 0) { if (timed) cpu.left -= timed; else cpu.left = 0; t = now(); }
 	poll_time = t;
 }
 #ifdef HIST
@@ -457,7 +458,7 @@ void mem_write(u32 a, u32 v, int size) {
 	u32 p = mem_phys(a, 1);
 	if (p < rdram_size) { if (size == 2) RAM32(p) = v; else if (size) RAM16(p) = v; else RAM8(p) = v; return; }
 	if (p == ~0u || p < 0x03F00000) return;
-	io_count++;
+	io_count++; poll_count = 0;
 	int s = size == 2 ? 0 : size ? 16 - (p & 2) * 8 : 24 - (p & 3) * 8;
 	io_write(p & ~3u, v << s, size == 2 ? ~0u : (size ? 0xFFFFu : 0xFFu) << s);
 }

@@ -20,7 +20,7 @@ typedef struct {
 	u32 mlo, mhi, mlo_hi, mhi_hi;       /* LO and HI, each in two halves */
 	u32 pc, npc;                        /* next instruction, and the one behind it */
 	s32 left;                           /* cycles until the next event */
-	u32 fcc, hold, fcr31;               /* condition of the FPU, a place for the recompiler, control register of the FPU */
+	u32 fcc, hold, hold2, fcr31;        /* condition of the FPU, two places for the recompiler, control register of the FPU */
 	u32 wide;                           /* the upper halves are not all copies of the sign */
 	u32 cop0[32];
 	u32 llbit;

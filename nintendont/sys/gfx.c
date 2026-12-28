@@ -210,6 +210,9 @@ void gfx_task(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], pc = list & 0x7FFFFF; int sp_ = 0, budget = 400000; g.kind = kind;
 	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0;
 	while (budget-- > 0) {
+#ifdef HIST
+		static int most; if (400000 - budget > most) { most = 400000 - budget; if (!(most % 20000)) say("long list: %d at %08x, first %08x", most, pc, list); }
+#endif
 		if (pc + 8 > rdram_size) return;
 		const u32 *w = &RAM32(pc & ~3u); u32 a = w[0], b = w[1], op = a >> 24; pc += 8;
 		if (op >= 0xE4 && !(kind == K_EX2 && op == 0xF1)) {

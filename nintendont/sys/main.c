@@ -270,13 +270,14 @@ void again(void) {                                  /* the program starts anew f
 #define PROFILE_N 60
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit;
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (jit_is_code(x->pc)) hits_jit++; }
+static u16 *hits; static u32 hits_all, hits_jit; static u16 jhits[10000]; int jit_block_at(u32 pc); u32 jit_block(int i, int *n);
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (jit_is_code(x->pc)) { hits_jit++; jhits[jit_block_at(x->pc)]++; } }
 static void profile(void) {
 	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 8000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	for (int k = 0; k < 14; k++) { int m = 0, n; for (int i = 0; i < 10000; i++) if (jhits[i] > jhits[m]) m = i; if (!jhits[m]) break; u32 a = jit_block(m, &n); printf("PROF block %08lx %d words %d:", (unsigned long)a, jhits[m], n); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)RAM32((a & 0x7FFFFF) + i * 4)); printf("\n"); jhits[m] = 0; }
 	printf("PROF end\n");
 }
 #endif
@@ -320,6 +321,9 @@ int main(void) {
 		u64 now = timer_us_gettime64(), step = rom.pal ? 20000 : 16683; if (now + 1500 < due) { thd_sleep((due - now) / 1000); now = timer_us_gettime64(); }
 		s64 late = now - due; video_skip = late > (s64)step && skipped < 3; skipped = video_skip ? skipped + 1 : 0; if (late > 150000) due = now - 150000; due += step;
 		if (!video_skip) show_note();
+		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
+		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too */
+		{ static int lates; static u32 since; if (late > (s64)step) lates++; if (frames - since >= 120) { if (lates > 100 && cpi < 4) { cpi++; cpu_forget(0, ~0u); } lates = 0; since = frames; } }
 		n64_frame(); keep_frame(); busy += timer_us_gettime64() - now;
 #ifdef PROFILE
 		profile();

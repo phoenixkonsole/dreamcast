@@ -175,6 +175,7 @@ int main(int argc, char **argv) {
 #ifndef PLAIN
 #ifdef HIST
 	for (int n = 0; n < 8; n++) { int m = 0; for (int i = 0; i < 4096; i++) if (polls[i][0] > polls[m][0]) m = i; printf("poll %08x at %08x: %u\n", polls[m][1], polls[m][2], polls[m][0]); polls[m][0] = 0; }
+	extern u32 fhist[2048]; for (int n = 0; n < 12; n++) { int m = 0; for (int i = 0; i < 2048; i++) if (fhist[i] > fhist[m]) m = i; if (fhist[m]) printf("fpu fmt %d fn %d: %u\n", m >> 6, m & 63, fhist[m]); fhist[m] = 0; }
 	extern u32 hist[3][4096]; for (int k = 0; k < 2; k++) for (int n = 0; n < 12; n++) { int m = 0; for (int i = 0; i < 4096; i++) if (hist[k][i] > hist[k][m]) m = i; if (hist[k][m]) printf("hist %d: %03x %u\n", k, m, hist[k][m]); hist[k][m] = 0; }
 #endif
 	say("%u blocks, %u KB of code, %u times thrown away, %u faults, %u times 64 bits, %u interpreted", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes, jit_stats.faults, jit_stats.wide, jit_stats.interp);

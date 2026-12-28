@@ -15,12 +15,12 @@ static int fr_(int d) { int r = rnd(d ? 6 : 8) * (d && !fr ? 2 : 1); return r; }
 static void plain(void) {
 	int s = src(), t = src(), d = dst(), k = rnd(100);
 	if (fp && k < 45) {
-		static const u8 one[] = { 0, 1, 2, 0, 1, 2, 3, 5, 6, 7, 33, 60, 50, 62 }, two[] = { 0, 1, 2, 3, 5, 6, 7, 32, 60, 50, 62 };
+		static const u8 one[] = { 0, 1, 2, 0, 1, 2, 3, 5, 6, 7, 33, 60, 50, 62 }, two[] = { 0, 1, 2, 3, 4, 5, 6, 7, 32, 13, 60, 50, 62 };
 		int dd = rnd(4) == 0; static const u8 split[] = { 16, 17 };
-		if (k < 30) { int f = dd ? two[rnd(sizeof two)] : one[rnd(sizeof one)], out = f == 33 ? 1 : f == 32 ? 0 : dd; put(17u << 26 | split[dd] << 21 | fr_(dd) << 16 | fr_(dd) << 11 | (f < 48 ? fr_(out) << 6 : 0) | f); }
+		if (k < 30) { int f = dd ? two[rnd(sizeof two)] : one[rnd(sizeof one)], out = f == 33 ? 1 : f == 32 || f == 13 ? 0 : dd; put(17u << 26 | split[dd] << 21 | fr_(dd) << 16 | fr_(dd) << 11 | (f < 48 ? fr_(out) << 6 : 0) | f); }
 		else if (k < 33) put(17u << 26 | 0 << 21 | d << 16 | fr_(0) << 11);
 		else if (k < 36) put(17u << 26 | 4 << 21 | src() << 16 | fr_(0) << 11);
-		else if (k < 38) put(17u << 26 | 20 << 21 | fr_(0) << 11 | fr_(rnd(2)) << 6 | 32);
+		else if (k < 38) put(17u << 26 | 20 << 21 | fr_(0) << 11 | (k & 1 ? fr_(0) << 6 | 32 : fr_(1) << 6 | 33));
 		else if (k < 42) put((rnd(2) ? 49u : 57u) << 26 | base() << 21 | fr_(0) << 16 | (rnd(64) - 32) * 4 % 65536 & 0xFFFF);
 		else put((rnd(2) ? 53u : 61u) << 26 | base() << 21 | fr_(1) << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
 		return;

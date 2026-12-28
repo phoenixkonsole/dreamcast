@@ -119,6 +119,11 @@ ENTRIES = (
           "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
           0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
+    Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
+          "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
+          "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
+          "Games themselves do not come along.",
+          0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),
