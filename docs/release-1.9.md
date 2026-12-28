@@ -11,7 +11,7 @@ Draft: what is new since v1.8.
 - **Save states at any time**, three places, in memory or on an SD card; small ones on a memory card too. What games save themselves goes to the memory card
 - Three button layouts and one of your own, sharp or smooth picture, scan lines, in English and German
 - **A disc for original Saturn CDs:** without a game the disc asks for one: open the lid, change the disc, close the lid. Whether the drive of a real Dreamcast goes along with it is not tested
-- **Many games run slower than on a Saturn.** Measured in Flycast, share of full speed: Maria 100 %, menus mostly 100 %, Baku Baku 82 %, Panzer Dragoon Zwei about 65 %, Worldwide Soccer '97 50 to 60 %, NiGHTS 55 to 100 % (slower while loading a level), Athlete Kings 40 to 50 %. When it is slow, pictures are left out, at most three of four
+- **Many games run slower than on a Saturn.** Measured in Flycast, share of full speed: Maria 100 %, menus mostly 100 %, Baku Baku 82 %, Panzer Dragoon Zwei 60 to 70 %, Worldwide Soccer '97 50 to 60 %, NiGHTS 35 % in the level, Athlete Kings 40 to 50 %. When it is slow, pictures are left out, at most three of four
 - Voices that modulate each other (FM) play plain, and the effects of the sound chip are missing. Only a homebrew game and the five playable demos of one demo disc were tried, no complete commercial game. Not tested on a real console, and nobody has checked the sound by ear yet
 
 ## Deutsch
@@ -23,5 +23,5 @@ Draft: what is new since v1.8.
 - **Spielstände zu jeder Zeit**, drei Plätze, im Speicher oder auf einer SD-Karte, kleine auch auf der Memory Card. Was die Spiele selbst sichern, landet auf der Memory Card
 - Drei Tastenbelegungen und eine eigene, Bild scharf oder weich, Bildzeilen, auf Deutsch und Englisch
 - **Eine Disc für originale Saturn-CDs:** Ohne Spiel fragt die Disc danach: Deckel auf, Disc wechseln, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist nicht geprüft
-- **Viele Spiele laufen langsamer als auf dem Saturn.** Gemessen in Flycast, Anteil am vollen Tempo: Maria 100 %, Menüs meist 100 %, Baku Baku 82 %, Panzer Dragoon Zwei etwa 65 %, Worldwide Soccer '97 50 bis 60 %, NiGHTS 55 bis 100 % (beim Laden eines Levels weniger), Athlete Kings 40 bis 50 %. Wird es langsam, fallen Bilder aus, höchstens drei von vier
+- **Viele Spiele laufen langsamer als auf dem Saturn.** Gemessen in Flycast, Anteil am vollen Tempo: Maria 100 %, Menüs meist 100 %, Baku Baku 82 %, Panzer Dragoon Zwei 60 bis 70 %, Worldwide Soccer '97 50 bis 60 %, NiGHTS 35 % im Level, Athlete Kings 40 bis 50 %. Wird es langsam, fallen Bilder aus, höchstens drei von vier
 - Stimmen, die einander modulieren (FM), klingen vereinfacht, und die Effekte des Soundchips fehlen. Ausprobiert sind nur ein Homebrew-Spiel und die fünf spielbaren Demos einer Demo-Disc, kein vollständiges Kaufspiel. Auf einer echten Konsole nicht getestet, und den Klang hat noch niemand mit den Ohren geprüft

@@ -59,7 +59,27 @@ Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (G
 
 ## Stand
 
-@STAND@
+Alles wurde **nur im Emulator Flycast** gemessen. Er bildet den Cache des SH-4 nicht nach, eine echte Konsole ist also vermutlich
+langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft. Ausprobiert sind ein
+Homebrew-Spiel und die fünf spielbaren Demos der Demo-Disc „Sega Flash Vol. 2“. Ein vollständiges Kaufspiel war nicht dabei, auch
+**Snatcher nicht**.
+
+| Spiel | im Spiel gesehen | Tempo |
+|---|---|---|
+| Maria Renard's Revenge (Homebrew) | mehrere Level, Game Over, Titelmenü | 100 % |
+| Baku Baku | erste Runde gegen Piggy | 82 % |
+| Panzer Dragoon Zwei | Flug und Kampf im Wald | 60 bis 70 % |
+| Sega Worldwide Soccer '97 | Menüs, Taktik, Anpfiff und Spiel | Menüs 100 %, im Spiel 50 bis 60 % |
+| Athlete Kings | 100-Meter-Lauf bis ins Ziel | 40 bis 50 % |
+| NiGHTS into Dreams | Figurenwahl, Spring Valley | Auswahl 70 bis 80 %, im Level 35 % |
+
+Wird es langsam, fallen Bilder aus, höchstens drei von vier. Danach wird das Spiel selbst langsamer.
+
+Spielstände: Bei allen sechs lief das Spiel in der Fassung für den PC nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung
+wurden Speichern und Laden mit einem Spiel probiert, SD-Karte und VMU dafür noch nicht.
+
+Es fehlen: Stimmen, die einander modulieren (FM, sie klingen vereinfacht), die Effekte des Soundchips, Mosaik und andere seltene
+Bildfunktionen, Erweiterungsmodule mit mehr Speicher, Filmkarte, Maus, Lenkrad und Mehrspieleradapter.
 
 ## Bauen und prüfen
 
