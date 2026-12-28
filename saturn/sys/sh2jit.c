@@ -402,12 +402,12 @@ static void need_t(void) { if (!t_native) { LDS(SLOT(G_T), 0); r0_is = -1; E(0x4
 static void new_t(void) { t_native = 1; t_mem = 0; }
 
 /* ---- memory */
-static int region(int g, int off, int index) { /* where a base register points: 1 high work RAM, 2 other RAM, 3 something else */
+static int region(int g, int off, int index) { /* where a base register points: 1 high work RAM, 2 other RAM, 3 something else, 4 the cache as memory */
 	if (io_site[op_pc >> 1 & 4095]) return 3;
 	if (!known[g].k || (index && !known[0].k)) return 1;
 	u32 a = known[g].v + add[g] + off + (index ? known[0].v + add[0] : 0);
 	if (a >> 20 == 0x060) return 1;
-	return host_page(a) && a < 0x40000000 ? 2 : 3;
+	return host_page(a) && a < 0x40000000 ? 2 : a >> 12 == 0xC0000 && !index ? 4 : 3;
 }
 static u32 region_base(int g, int off, int index) { return (known[g].v + add[g] + off + (index ? known[0].v + add[0] : 0)) & 0xFFF00000; }
 
@@ -478,12 +478,23 @@ static int near_base(int i, const Info *f, int off, int store) {
 	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
-	if (count < 2) return -1;
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
+	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
 	int base; u32 fix = 0;
+	if (where == 4) {                          /* each processor has its own: from r14 on */
+		literal(0x40000000, 9); ADD(9, 0); literal(0xFFFFF000, 9); E(0x2098);
+		Stub *s = stub(S_PTR, 50);
+		s->pc = op_pc; s->write = 1; s->cycles = cyc0; s->value = 0xC0000000 - 0x06000000;
+		memcpy(s->add, add0, sizeof add0);
+		E(BF); literal(J_CACHE, 9); ADD(14, 9); ADD(0, 9);
+		s->back = o;
+		ptr_reg = g; ptr_add = lo; ptr_parity = (parity >= 0 ? parity : 4) | 2;
+		jit_stats.pointers++;
+		return add[g] + off - ptr_add;
+	}
 	const int checked = st && g != 15;
 	if (where == 1) { if (checked) MOV(0, 1); ADD(10, 0); base = 12; } else { literal(-rb, 9); ADD(9, 0); fix = rb - 0x06000000; base = 9; }
 	E(0x20B8);
@@ -535,7 +546,7 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
-	if (where == 3) {
+	if (where >= 3) {
 		ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_r : jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
 		return;
 	}
@@ -571,7 +582,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
-	if (where == 3) {
+	if (where >= 3) {
 		if (size == 1 && !f->index && known[g].k == 2 && ((known[g].v + add[g] + off) & 0x1FFFFFFF) == 0x05B00408) {      /* chooses the voice to look at: see scsp.c */
 			if (r < 0) LDS(SLOT(val), r = 0);
 			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
@@ -1182,7 +1193,7 @@ SH2_struct *sh2_context(int slave) {
 }
 static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	SH2InterpreterInit(model, m, s);
-	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON && offsetof(SH2_struct, onchip.DVSR) == J_REGS + J_DVSR && offsetof(SH2_struct, onchip.TIER) == J_REGS + J_TIER, "sh2jit.h");
+	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON && offsetof(SH2_struct, onchip.DVSR) == J_REGS + J_DVSR && offsetof(SH2_struct, onchip.TIER) == J_REGS + J_TIER && offsetof(SH2_struct, DataArray) == J_REGS + J_CACHE, "sh2jit.h");
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
 	if (!code_base || !blocks || !nodes) return -1;

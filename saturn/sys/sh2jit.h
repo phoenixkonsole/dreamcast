@@ -16,6 +16,7 @@
 #define J_FINE   0x1000      /* from those marks: a bit for every 32 bytes with translated code */
 #define J_DVSR   0x180B8     /* onchip.DVSR and what follows */
 #define J_TIER   0x18092
+#define J_CACHE  0x185C4     /* DataArray, the cache as memory */
 #define J_PR     36          /* from r14 */
 #define J_T      44
 #define J_COND   48

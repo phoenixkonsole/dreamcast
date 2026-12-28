@@ -124,16 +124,17 @@ static void program(int size) {
 #endif
 static u8 *areas[3]; static u8 *before[3], *after[3];
 static sh2regs_struct start(int mix) {
-	static const u32 base[] = { 0x06020C00, 0x26021800, 0x00228C00, 0x20229800, 0x25E00C00 };
+	static const u32 base[] = { 0x06020C00, 0x26021800, 0x00228C00, 0x20229800, 0x25E00C00, 0xC0000400 };
 	sh2regs_struct r; memset(&r, 0, sizeof r);
 	for (int i = 0; i < 16; i++) r.R[i] = in(3) ? rnd() : in(200) - 100;
-	for (int i = 0; i < 5; i++) r.R[ptrs[i]] = base[mix && !in(3) ? in(5) : 0] + in(256) * 4;
-	r.GBR = base[mix ? in(4) : 0] + in(256) * 4; r.PR = rnd(); r.MACH = rnd(); r.MACL = rnd();
+	for (int i = 0; i < 5; i++) r.R[ptrs[i]] = base[mix && !in(3) ? in(6) : 0] + in(256) * 4;
+	r.GBR = base[mix ? in(5) == 4 ? 5 : in(4) : 0] + in(256) * 4; r.PR = rnd(); r.MACH = rnd(); r.MACL = rnd();
 	r.VBR = 0x06000000; r.SR.all = rnd() & 0x301; r.PC = CODE;
 	return r;
 }
-static void snapshot(u8 **to) { for (int i = 0; i < 3; i++) memcpy(to[i], areas[i], DATA / 2); }
-static void restore(void) { for (int i = 0; i < 3; i++) memcpy(areas[i], before[i], DATA / 2); }
+static u8 cache[2][0x1000];
+static void snapshot(u8 **to) { memcpy(cache[to == after], MSH2->DataArray, 0x1000); for (int i = 0; i < 3; i++) memcpy(to[i], areas[i], DATA / 2); }
+static void restore(void) { memcpy(MSH2->DataArray, cache[0], 0x1000); for (int i = 0; i < 3; i++) memcpy(areas[i], before[i], DATA / 2); }
 
 static int differs(sh2regs_struct r, int say) {
 	SH2_struct *c = MSH2; sh2regs_struct a, b;
@@ -147,6 +148,7 @@ static int differs(sh2regs_struct r, int say) {
 	a.jT = b.jT = a.jCond = b.jCond = a.jTmp = b.jTmp = 0;
 	int differ = memcmp(&a, &b, sizeof a), where = -1;
 	for (int i = 0; i < 3 && where < 0; i++) if (memcmp(after[i], areas[i], DATA / 2)) for (int j = 0; j < DATA / 2; j++) if (after[i][j] != areas[i][j]) { where = i << 20 | j; break; }
+	if (where < 0 && memcmp(cache[1], c->DataArray, 0x1000)) where = 0xC0000;
 	if (say) {
 		if (where >= 0) printf("  memory %x\n", where);
 		for (int i = 0; i < (int)(sizeof a / 4); i++) if (((u32 *)&a)[i] != ((u32 *)&b)[i]) printf("  %s%d: %08lx, should be %08lx\n", i < 16 ? "R" : "special ", i < 16 ? i : i - 16, (long)((u32 *)&a)[i], (long)((u32 *)&b)[i]);

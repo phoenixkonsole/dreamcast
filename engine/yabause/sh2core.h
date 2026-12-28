@@ -383,7 +383,7 @@ struct SH2_struct
    interrupt_struct interrupts[MAX_INTERRUPTS];
    u32 NumberOfInterrupts;
    u32 AddressArray[0x100];
-   u8 DataArray[0x1000];
+   u8 DataArray[0x1000], DataBehind[128];     /* the recompiler checks the first address of a few */
    u32 delay;
    u32 cycles;
    u8 isslave;
