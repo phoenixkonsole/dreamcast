@@ -239,6 +239,7 @@ static struct { u16 *at; u32 val; } pool[64]; static int npool;
 typedef struct {
 	u8 kind, reg, size, val, write; s8 fix;
 	u8 save_t;                             /* 1, 2: T was 0, 1 */
+	u8 pushed;                             /* a value that nobody will fetch is on the stack */
 	u16 *branch, *back;
 	u32 pc, value; int cycles;
 	s8 add[18];
@@ -276,6 +277,7 @@ static void put_pool(void) {
 	}
 	o = (u16 *)end; npool = 0;
 }
+static int on_stack;                         /* mac: the first value is on the stack */
 static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
 static void branch_to(u16 *at, u16 *to) { if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
 static void bra(u16 *to) { u16 *at = o; *o++ = (0xA000 | ((to - at - 2) & 0xFFF)); }
@@ -284,7 +286,7 @@ static Stub *stub(int kind, int bytes) {
 	Stub *s = stubs + nstubs++;
 	stub_bytes += bytes;
 	memset(s, 0, sizeof *s);
-	s->kind = kind; s->branch = o;
+	s->kind = kind; s->branch = o; s->pushed = on_stack;
 	return s;
 }
 static void add_to(int reg, int v) {       /* reg: of the host */
@@ -343,6 +345,7 @@ static void put_stubs(void) {
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
 			literal((u32)jit_ptr, 1); E(0x410B); MOVI(s->write, 1);
 			E(BF | 1); bra(s->back); E(NOP);
+			if (s->pushed) ADDI(4, 15);
 			settle_from(s->add); add_to(13, -s->cycles);
 			literal((u32)cur, 9); leave_to(s->pc, jit_leave_deopt);
 			break;
@@ -359,12 +362,12 @@ static void put_stubs(void) {
 	put_pool();
 }
 /* before every instruction: bf reaches 256 bytes, so what waits is written in time */
-static void room(int in_slot) {
+static void room(int in_slot, int i) {
 	if (in_slot) return;
 	int far = 0;
 	if (nstubs) far = (o - stubs[0].branch) * 2 + stub_bytes;
 	if (npool) { int p = (o - pool[0].at) * 2 + stub_bytes + npool * 4; if (p > 760 || npool > 40) far = 999; }
-	if (far < 130 && nstubs < 14) return;
+	if (far < (ops[i].kind == MACS ? 20 : 130) && nstubs < 14) return;
 	u16 *over = o; E(0xA000); E(NOP);
 	put_stubs();
 	*over |= (o - over - 2) & 0xFFF;
@@ -463,7 +466,12 @@ static int run(int i, int g, int *lo, int *hi, int *store, int *parity) {
 			if (!f->store && f->val == g) break;
 			continue;
 		}
-		if (f->kind == MACS && f->wr >> g & 1) break;
+		if (f->kind == MACS && f->wr >> g & 1) {
+			const u16 op = peek(op_at[i]); const int both = (op >> 8 & 15) == (op >> 4 & 15), l = off < *lo ? off : *lo, h = off + (both << f->size) > *hi ? off + (both << f->size) : *hi;
+			if (h - l > 120) break;
+			*lo = l; *hi = h; count += 1 + both; off += (1 + both) << f->size;
+			continue;
+		}
 		if (f->wr >> g & 1) {
 			u16 op = peek(op_at[i]);
 			if (op >> 12 != 7) break;
@@ -482,6 +490,7 @@ static int near_base(int i, const Info *f, int off, int store) {
 	int count = run(i, g, &lo, &hi, &st, &parity);
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
+	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return -1; }      /* the other one needs it more */
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
@@ -660,14 +669,14 @@ static void one(int i, u32 pc) {
 			Stub *s = stub(S_INTERP, 44); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof add0); E(BF);
 			s_known = 1;
 		}
-		load(MOST + 1, &g, 0, 1); PUSH(1);
-		settle(n); a = src(n, 1); ADDI(1 << f->size, a); if (host_of[n] < 0) STS(a, SLOT(n));
-		changed(n); if (a == 0) use_r0();
-		g.base = m;
-		load(MOST + 1, &g, 0, 1); PUSH(1);
-		settle(m); a = src(m, 1); ADDI(1 << f->size, a); if (host_of[m] < 0) STS(a, SLOT(m));
-		changed(m); if (a == 0) use_r0();
-		E(0x0FFF);
+		if (add[n] > 100) settle(n);
+		if (add[m] > 100) settle(m);
+		for (int k = 0; k < 2; k++) {
+			g.base = k ? m : n; on_stack = k;
+			load(i, &g, 0, 1); PUSH(1);
+			add[g.base] += 1 << f->size; if (r0_is == g.base) r0_is = -1;
+		}
+		E(0x0FFF); on_stack = 0;
 		return;
 	}
 	case SETSR: {                             /* interrupts are waiting and may come now, or S changes: the interpreter */
@@ -1010,7 +1019,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		const u32 at = op_at[i];
 		const Info *f = ops + i;
 		const u16 op = peek(at);
-		room(0);
+		room(0, i);
 		op_pc = at; memcpy(add0, add, sizeof add); cyc0 = cyc; t_after = after[i];
 		if (f->kind == INTERP) {
 			if (t_native && !t_mem) save_t();
@@ -1138,6 +1147,10 @@ found:;
 	int h = pc >> 1 & ((1 << J_HASH) - 1);
 	jit_hash[h].pc = pc; jit_hash[h].code = k->code;
 	return k;
+}
+u32 jit_guest(u32 at) {                       /* for profiles: the program of the block at this address */
+	int b = 0; for (int i = 1; i < nblocks; i++) if ((u32)blocks[i].code <= at && blocks[i].code >= blocks[b].code) b = i;
+	return b && (u32)blocks[b].code + 4096 > at ? blocks[b].pc : 0;
 }
 static void link_exit(Exit *e, Block *k) {
 	u16 *at = (u16 *)((u32)e - 6), *to = k->code;

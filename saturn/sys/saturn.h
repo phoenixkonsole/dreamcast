@@ -11,7 +11,7 @@ int saturn_load(void *data, size_t size);
 size_t saturn_pack(void *to, size_t room);         /* the same packed: bytes, 0 when it does not fit */
 int saturn_unpack(const void *from, size_t n);
 extern int saturn_skip;                    /* 1: this picture is not drawn */
-extern int saturn_clock;
+extern int saturn_clock, saturn_sound;
 extern const char *saturn_error;
 extern int saturn_saved;                   /* counts writes to the backup memory */
 void yabsys_sound_reset(void);

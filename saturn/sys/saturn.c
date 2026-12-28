@@ -418,12 +418,15 @@ static int beam_matters(void) {
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
  * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
 int saturn_clock = 256;
+/* The voices play in real time whatever happens. So the sound processor and its timers get the time that has really
+ * passed, of 256 for a picture: music keeps its speed when pictures take longer. */
+int saturn_sound = 256;
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
 	const u32 usec = yabsys.DecilineUsec * 10;
-	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 65536 / 50 / 313) : (u32)(44100.0 * 65536 / 59.94 / 263);
-	const u32 m68k = yabsys.IsPal ? (u32)(11289600.0 * 256 / 50 / 313) : (u32)(11289600.0 * 256 / 59.94 / 263);
+	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 256 / 50 / 313) * saturn_sound : (u32)(44100.0 * 256 / 59.94 / 263) * saturn_sound;
+	const u32 m68k = yabsys.IsPal ? (u32)(11289600.0 / 50 / 313 * 16) * saturn_sound >> 4 : (u32)(11289600.0 / 59.94 / 263 * 16) * saturn_sound >> 4;
 	static u32 m68k_frac;
 	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
