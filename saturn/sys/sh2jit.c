@@ -71,7 +71,12 @@ static u16 aside[64]; static int asides;
  * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
  * place, and at the end of this chain the program here looks for one, or makes it */
 #define GUARDS 6
-static struct { u32 at[GUARDS], is[GUARDS]; u8 half[GUARDS]; int n; void **other; } guards[256]; static int nguards;
+static struct { u32 at[GUARDS], is[GUARDS]; u8 half[GUARDS]; int n, front; void **other; } guards[256]; static int nguards;
+/* All jumps to such a place go to `code` here, and from there to the variant that was right the last time: a program changes itself
+ * for an object and then calls that for each of its points. If it is not right now, all are asked from the first one on.
+ * r9 tells a variant who asks: the first one's address, or 0 when it is the turn of all */
+static struct { void *front, *first; u32 pc; u16 *code; } fronts[256]; static int nfronts;
+#define ENTRY(k) ((k)->flags & GUARDED ? fronts[guards[(k)->flags >> 3].front].code : (k)->code)
 static struct { u32 at; int n; } rewritten[256];       /* words (their addresses / 4) and how often a write to them has voided something */
 #define REWRITTEN(a) (rewritten + (((a) >> 2 ^ (a) >> 10) & 255))
 static int is_rewritten(u32 a) { return REWRITTEN(a)->at == a >> 2 && REWRITTEN(a)->n >= 3 && REWRITTEN(a)->n < 1000; }
@@ -1074,7 +1079,7 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 static u32 looks[128][2];                     /* see only_picture() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
-	o = code_base; nblocks = nnodes = free_node = asides = nguards = 0; memset(aside, 0, sizeof aside);
+	o = code_base; nblocks = nnodes = free_node = asides = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
@@ -1095,6 +1100,11 @@ static void kill_block(Block *k) {
 	k->in = NULL;
 	jit_stats.killed++;
 	if (k->flags & GUARDED) for (int i = 1; i <= nblocks; i++) if (blocks[i].flags & GUARDED && *guards[blocks[i].flags >> 3].other == k->code) *guards[blocks[i].flags >> 3].other = *guards[k->flags >> 3].other;
+	if (k->flags & GUARDED) {
+		__typeof__(fronts[0]) *f = &fronts[guards[k->flags >> 3].front];
+		if (f->first == k->code) f->first = *guards[k->flags >> 3].other;
+		if (f->front == k->code) f->front = f->first;
+	}
 }
 static int guarded(const Block *k, u32 a, u32 b) {     /* does it look at all of this itself? */
 	if (!(k->flags & GUARDED)) return 0;
@@ -1223,14 +1233,16 @@ static int variants(u32 pc, Block **last) {
 }
 static void put_guards(Block *k) {
 	u32 at[GUARDS]; u8 half[GUARDS]; const int n = words_of(k, at, half); u16 *miss[GUARDS]; Block *last;
-	if (!n || nguards == 255) return;
+	int front = 0; while (front < nfronts && fronts[front].pc != k->pc) front++;
+	if (!n || nguards == 255 || front == 255) return;
 	if (variants(k->pc, &last) >= 12) {        /* always something new: then it is not worth it */
 		for (int i = 0; i < n; i++) REWRITTEN(at[i])->n = 1000;
 		for (int i = 1; i < nblocks; i++) if (blocks[i].pc == k->pc && blocks[i].flags & GUARDED) kill_block(blocks + i);
 		return;
 	}
 	const int me = ++nguards;
-	k->flags = GUARDED | me << 3; guards[me].n = n;
+	k->flags = GUARDED | me << 3; guards[me].n = n; guards[me].front = front;
+	if (front == nfronts) { memset(&fronts[front], 0, sizeof fronts[0]); fronts[nfronts++].pc = k->pc; }
 	for (int i = 0; i < n; i++) {
 		const u32 *p = (u32 *)(host_page(at[i]) + (at[i] & 0xFFFFC)); guards[me].at[i] = at[i]; guards[me].half[i] = half[i]; guards[me].is[i] = halves(at[i], half[i]);
 		if (half[i] == 3) { literal((u32)p, 0); E(0x6002); literal(*p, 1); }                         /* mov.l @r0,r0 */
@@ -1240,11 +1252,20 @@ static void put_guards(Block *k) {
 	}
 	u16 *over = miss[n - 1];
 	for (int i = 0; i + 1 < n; i++) branch_to(miss[i], o);
+	E(0x2998); u16 *all = o; E(BT); E(0x492B); MOVI(0, 9); branch_to(all, o);      /* tst r9,r9; jmp @r9 */
 	literal(k->pc, 0); if (!((u32)o & 2)) E(NOP);
 	E(0xD101); E(0x412B); E(NOP);              /* mov.l at the end,r1; jmp @r1 */
 	if ((u32)o & 2) E(NOP);
 	guards[me].other = (void **)o; *guards[me].other = jit_leave_time; o += 2;
 	branch_to(over, o);
+	E(0x2998); u16 *known_one = o; E(BF); literal((u32)&fronts[front].front, 0); literal((u32)k->code, 1); E(0x2012); branch_to(known_one, o);
+}
+static void put_front(Block *k) {            /* behind the first variant: the way to all of them */
+	__typeof__(fronts[0]) *f = &fronts[guards[k->flags >> 3].front];
+	if (f->code) return;
+	while ((u32)o & 31) E(NOP);
+	f->code = o; literal((u32)f, 1); literal(f->pc, 0); E(0x5911); E(0x6112); E(0x412B); E(NOP);      /* mov.l @(4,r1),r9; mov.l @r1,r1; jmp @r1 */
+	put_pool();
 }
 static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 100 || code_end - o < 4096) flush_wanted = 1;
@@ -1428,6 +1449,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	}
 	put_stubs();
 	if (bad) { bad = 0; o = k->code; if (k->flags & GUARDED) nguards--; k->flags = 0; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
+	if (k->flags & GUARDED) put_front(k);
 	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
 #ifdef ALIGN
 	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("sh2", (u16 *)k->code, (u16 *)o);
@@ -1440,7 +1462,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		b -= a; a &= 0x07FFFFFF; if ((a & 0x07F00000) != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);      /* all mirrors are one */
 		k->part[n].lo = a; k->part[n].hi = a + b;
 	}
-	if (k->flags & GUARDED) { Block *last; variants(pc, &last); if (last) *guards[last->flags >> 3].other = k->code; }
+	if (k->flags & GUARDED) { Block *last; variants(pc, &last); if (last) *guards[last->flags >> 3].other = k->code; else fronts[guards[k->flags >> 3].front].first = k->code; }
 	k->sum = sum_of(k); enter(k);
 	jit_stats.blocks++; jit_stats.guest += nops; jit_stats.host += o - k->code;
 	return k;
@@ -1467,7 +1489,8 @@ static Block *block_at(SH2_struct *sh, u32 pc) {
 	if (!(k = translate(sh, pc))) return NULL;
 found:;
 	int h = pc >> 1 & ((1 << J_HASH) - 1);
-	jit_hash[h].pc = pc; jit_hash[h].code = k->code;
+	if (k->flags & GUARDED) fronts[guards[k->flags >> 3].front].front = k->code;
+	jit_hash[h].pc = pc; jit_hash[h].code = ENTRY(k);
 	return k;
 }
 u32 jit_guest(u32 at) {                       /* for profiles: the program of the block at this address */
@@ -1475,7 +1498,7 @@ u32 jit_guest(u32 at) {                       /* for profiles: the program of th
 	return b && (u32)blocks[b].code + 4096 > at ? blocks[b].pc : 0;
 }
 static void link_exit(Exit *e, Block *k) {
-	u16 *at = (u16 *)((u32)e - 6), *to = k->code;
+	u16 *at = (u16 *)((u32)e - 6), *to = ENTRY(k);
 	if (at[0] >> 8 != 0xD0) at--;                /* there was a nop before the record */
 	e->literal = to; e->next = k->in; k->in = e;
 	int d = to - at - 2;
@@ -1806,7 +1829,7 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 		if (link && flushes == jit_stats.flushes) link_exit(link, k);
 		link = NULL;
 		c->regs.jT = c->regs.SR.part.T;
-		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, k->code, HighWram);
+		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, ENTRY(k), HighWram);
 		c->regs.SR.part.T = c->regs.jT;
 		switch (c->jit[0]) {
 		case LEAVE_INTERP: {

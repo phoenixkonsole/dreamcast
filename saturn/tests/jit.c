@@ -216,6 +216,16 @@ static int special(void) {
 		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
 		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
 	}
+	/* a function that is too long to become part of its callers and gets other instructions, one of nine sets, for one or many calls:
+	 * bsr; mov #1,r1; bsr; nop; bra. The function: mov #a,r3; ..; add #b,r3; ..; add r3,r8; ..; rts; nop. Sometimes it is written as a whole, with another end */
+	for (int i = 0, a = 0, b = 0, end = 0, calls = 0; i < 4000 && bad < 6; i++) {
+		static const u16 twice[] = { 0xB07E, 0xE101, 0xB07C, 9, 0xAFFE, 9 };
+		if (!(i % 400)) { for (int j = 0; j < 0xC0; j++) prog[j] = 9; memcpy(prog, twice, sizeof twice); prog[0x80] = 0xE300 | a; prog[0x84] = 0x7300 | b; prog[0x86] = 0x383C; prog[0xB0] = 0x7900 | (end = i / 400); prog[0xB1] = 0xB; len = 0xC0; put(); }
+		if (--calls < 0) { calls = in(3) ? 0 : in(12); if (in(3)) jit_c_ww(MSH2, CODE + 0x100, 0xE300 | (a = in(3))); if (in(3)) jit_c_ww(SSH2, CODE + 0x108, 0x7300 | (b = in(3) * 8)); }
+		SH2_struct *c = in(4) ? MSH2 : SSH2; r = start(0); r.PC = CODE; c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000);
+		if (c->regs.R[8] != r.R[8] + 2 * (a + b) || c->regs.R[3] != a + b || c->regs.R[9] != r.R[9] + 2 * end) { printf("a function in variants, %d: %lx should be %lx, end %lx, %lx\n", i, (long)c->regs.R[3], (long)(a + b), (long)(c->regs.R[9] - r.R[9]), (long)(2 * end)); bad++; }
+		static int made; if (i == 100) made = jit_stats.blocks; if (i == 399 && jit_stats.blocks - made > 12) { printf("variants: %d blocks made for them\n", jit_stats.blocks - made); bad++; }
+	}
 	/* addresses that are constants of the program, often right next to it or in its own constant (the one for r11), against the interpreter:
 	 * r4, r5, r6 = @(PC); mov.b r1,@r4; mov.w r2,@r5; mov.l r3,@(4,r6); mov.b @r4,r8; mov.w @r5,r9; mov.l @(4,r6),r10; mov.l @(PC),r11; bra */
 	static const u16 near[] = { 0xD407, 0xD508, 0xD608, 0x2410, 0x2521, 0x1631, 0x6840, 0x6951, 0x5A61, 0xDB06, 0xAFFE, 9, 9, 9, 9, 9, 0, 0, 0, 0, 0, 0, 0x1234, 0x5678 };
