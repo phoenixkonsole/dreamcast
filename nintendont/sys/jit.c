@@ -53,7 +53,16 @@ static struct { u32 *site; u16 next; } *links; static int nlinks, link_free, nfr
 static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_free = links[l].next; nfree--; return l; }
 static u16 heads[4096];
 static u16 *code_base, *code_end, *o;
-typedef struct { u16 first, last; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
+typedef struct { u16 first, last, next; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
+/* The blocks that are not dead, by the 2 KB where they begin. Those that reach further than that are in the last list */
+#define NEARS 4096
+static u16 near_by[NEARS + 1];
+static u16 *near_of(int i) { return &near_by[reach[i].last - reach[i].first > 8 ? NEARS : reach[i].first >> 3]; }
+typedef struct { u32 a, z; int at, end, next; } Walk;      /* all blocks that reach into a..z */
+static Walk walk_from(u32 from, u32 to) { u32 a = from >> 8, z = (to - 1) >> 8; Walk w = { a, z, (a > 8 ? a - 8 : 0) >> 3, z >> 3 < NEARS ? z >> 3 : NEARS - 1, near_by[NEARS] }; return w; }
+static int walk(Walk *w) {                          /* the block may be taken out of its list before the next call */
+	for (;;) { int i = w->next; if (!i) { if (w->at > w->end) return 0; w->next = near_by[w->at++]; continue; } w->next = reach[i].next; if (reach[i].first <= w->z && reach[i].last >= w->a) return i; }
+}
 static u8 *line_has;                                /* a bit for 32 bytes of memory: there is code from here */
 static u8 slow_at[8192];                            /* by address of the instruction: this access was none to memory */
 static int all_void, use_tlb;
@@ -1057,7 +1066,7 @@ static void unlink_to(Block *b) {
 }
 static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
 static void flush_all(void) {
-	o = code_base; nblocks = 1; nlinks = 1; link_free = nfree = 0; memset(heads, 0, sizeof heads); memset(line_has, 0, 8 << 20 >> 8);
+	o = code_base; nblocks = 1; nlinks = 1; link_free = nfree = 0; memset(heads, 0, sizeof heads); memset(near_by, 0, sizeof near_by); memset(line_has, 0, 8 << 20 >> 8);
 	for (int w = 0; w < 8; w++) if (table[w]) empty(table[w]);
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
@@ -1080,7 +1089,8 @@ static u32 sum_of(const Block *b) {
 }
 /* A dead one stays in its list: often the same program comes back, and then it only has to be found again (see revive()) */
 static void forget_block(int i) {
-	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
+	Block *b = &blocks[i]; if (!b->dead) { u16 *q = near_of(i); while (*q && *q != i) q = &reach[*q].next; if (*q) *q = reach[i].next; }
+	b->dead = 1; deaths++; unlink_to(b);
 	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 }
 /* Many programs empty the instruction cache first and then write the new program. So what is the same now can be different when
@@ -1092,7 +1102,7 @@ static void doubt(int i) {
 static u32 later_from, later_to;                    /* lines that were still the same */
 static void later(void) {
 	u32 from = later_from, to = later_to; if (!to) return; later_to = 0;
-	for (int i = 1; i < nblocks; i++) if (reach[i].first <= (to - 1) >> 8 && reach[i].last >= from >> 8 && !blocks[i].dead) doubt(i);
+	Walk w = walk_from(from, to); for (int i; (i = walk(&w)); ) doubt(i);
 }
 static void forget(u32 from, u32 to) {
 	if (from == 2) { later(); return; }
@@ -1111,9 +1121,8 @@ static void forget(u32 from, u32 to) {
 	}
 	if (lo == ~0u) return;
 	from = lo; to = hi;                              /* whole lines: what is left over them afterwards is right as it is now */
-	const u32 a = from >> 8, z = (to - 1) >> 8; const Reach *r = &reach[1];
-	for (int i = 1; i < nblocks; i++, r++) {
-		if (r->first > z || r->last < a) continue;
+	Walk w = walk_from(from, to);
+	for (int i; (i = walk(&w)); ) {
 		Block *b = &blocks[i];
 		int in = 0; for (int p = 0; p < b->parts; p++) in |= b->part[p].at < to && b->part[p].at + b->part[p].n * 4 > from;
 		if (!in && (b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) in |= at < to && at + 4 > from;
@@ -1131,7 +1140,7 @@ static int block_in(const Block *b, u32 from, u32 to) {
 	if ((b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
 	return 0;
 }
-static void moved(u32 frame) { for (int i = 1; i < nblocks; i++) if (reach[i].first <= (frame + 4095) >> 8 && reach[i].last >= frame >> 8 && !blocks[i].dead && block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
+static void moved(u32 frame) { Walk w = walk_from(frame, frame + 4096); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
 /* the interpreter had to do this access because of its address: from now on it is a call */
 static void note_access(u32 pc) {
 	if (!is_code(pc)) return;
@@ -1139,7 +1148,7 @@ static void note_access(u32 pc) {
 	slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 	/* what follows with the same register will be no different */
 	for (int k = 1, r = op >> 21 & 31; k < 24 && !(writes(op) & BIT(r)) && (pc + k * 4) & 4095; k++) { op = RAM32(at + k * 4); if (kind_of(op) == 3) break; if (is_access(op) && (int)(op >> 21 & 31) == r) slow_at[(at + k * 4) >> 5 & 8191] |= 1 << ((at >> 2) + k & 7); }
-	for (int i = 1; i < nblocks; i++) if (reach[i].first <= at >> 8 && reach[i].last >= at >> 8 && !blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i), blocks[i].dead = 2;
+	Walk w = walk_from(at, at + 4); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], at, at + 4)) forget_block(i), blocks[i].dead = 2;
 }
 static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
@@ -1413,6 +1422,7 @@ static u16 *build(u32 pc, Block *b) {
 static void reach_of(int i) {
 	const Block *b = &blocks[i]; u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
 	SEEN(b, at) { if (at < lo) lo = at; if (at + 3 > hi) hi = at + 3; } reach[i].first = lo >> 8; reach[i].last = hi >> 8;
+	u16 *q = near_of(i); reach[i].next = *q; *q = i;
 }
 /* Is a dead block right again? Programs load parts of themselves in turns, with translated addresses also to another place each time */
 static int revive(int i, u32 at) {
