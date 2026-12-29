@@ -90,10 +90,36 @@ static void on_key(maple_device_t *dev, kbd_key_t key, key_state_t state, kbd_mo
 
 static float axis(int v)
 {
+	static const float speeds[DC_SPEEDS] = { 3.5f, 6, 9, 12.5f, 17 };
 	float f = v / 127.0f;
 	if (f > -0.12f && f < 0.12f)
 		return 0;
-	return f * fabsf(f) * 9.0f;     /* slow near the middle, 9 pixels per frame at the edge */
+	return f * fabsf(f) * speeds[dc_settings.speed];        /* slow near the middle, pixels per frame at the edge */
+}
+
+/* the page learns where the pointer is */
+static void tell_place(nsfb_t *nsfb, float at_x, float at_y)
+{
+	nsfb_event_t e = { .type = NSFB_EVENT_MOVE_ABSOLUTE };
+	float scale, left, top;
+
+	dc_ui_view(&scale, &left, &top);
+	int x = (at_x - left) / scale, y = (at_y - top) / scale;
+	e.value.vector.x = x < 0 ? 0 : x >= nsfb->width ? nsfb->width - 1 : x;
+	e.value.vector.y = y < 0 ? 0 : y >= nsfb->height ? nsfb->height - 1 : y;
+	push(e);
+}
+
+static volatile bool sent;              /* by the D-pad, see dc_pointer() */
+static volatile float sent_x, sent_y;
+
+void dc_pointer(float x, float y)
+{
+	int old = irq_disable();
+	sent_x = x;
+	sent_y = y;
+	sent = true;
+	irq_restore(old);
 }
 
 /* once per picture */
@@ -130,6 +156,14 @@ static void poll_devices(nsfb_t *nsfb)
 		px = px < 0 ? 0 : px > nsfb->width - 1 ? nsfb->width - 1 : px;
 		py = py < 0 ? 0 : py > nsfb->height - 1 ? nsfb->height - 1 : py;
 	}
+	int old = irq_disable();
+	const bool jump = sent;
+	if (jump) {
+		px = sent_x;
+		py = sent_y;
+		sent = false;
+	}
+	irq_restore(old);
 	held = in.pad && in.pad == pad_before ? held + 1 : 0;
 	in.pressed = in.pad & ~pad_before;
 	in.repeat = in.pressed | (held > 20 && held % 5 == 0 ? in.pad : 0);
@@ -142,15 +176,8 @@ static void poll_devices(nsfb_t *nsfb)
 	mouse_before = buttons;
 
 	const bool taken = dc_ui_input(&in);
-	if (in.moved && (!taken || down)) {
-		nsfb_event_t e = { .type = NSFB_EVENT_MOVE_ABSOLUTE };
-		float scale, left, top;
-		dc_ui_view(&scale, &left, &top);
-		int x = (in.x - left) / scale, y = (in.y - top) / scale;
-		e.value.vector.x = x < 0 ? 0 : x >= nsfb->width ? nsfb->width - 1 : x;
-		e.value.vector.y = y < 0 ? 0 : y >= nsfb->height ? nsfb->height - 1 : y;
-		push(e);
-	}
+	if ((in.moved && (!taken || down)) || jump)
+		tell_place(nsfb, in.x, in.y);
 	if (!taken && !down && (in.click || in.pressed & CONT_A)) {
 		push_key(true, NSFB_KEY_MOUSE_1);
 		down = true;
