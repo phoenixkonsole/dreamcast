@@ -275,7 +275,7 @@ typedef struct {
 	u8 save_t;                             /* 1, 2: T was 0, 1 */
 	u8 near;                               /* to work RAM where code is not far */
 	u8 pushed;                             /* a value that nobody will fetch is on the stack */
-	u16 *branch, *back;
+	u16 *branch, *back, *direct;
 	u32 pc, value; int cycles;
 	s8 add[18];
 } Stub;
@@ -317,6 +317,7 @@ static void put_pool(void) {
 	}
 	o = (u16 *)end; npool = 0;
 }
+extern u32 jit_harm[2048];
 static int on_stack;                         /* mac: the first value is on the stack */
 static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
 static void branch_to(u16 *at, u16 *to) { stored = NULL; if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
@@ -374,6 +375,10 @@ static void put_stubs(void) {
 		case S_STORE: {
 			static u8 *const f[6] = { jit_wb, jit_ww, jit_wl, jit_wb_near, jit_ww_near, jit_wl_near };
 			int r = host_of[s->val];
+			if (s->pc) {                         /* fixed(): is it known to hit no code? Then as if there were none */
+				literal((u32)&jit_harm[s->pc & 2047], 0); E(0x6002); literal(0x06000000 | (s->pc & 0xFFFFF) | 1u << s->size << 28, 1); E(0x3010);
+				u16 *no = o; E(BF); bra(s->direct); E(NOP); branch_to(no, o);
+			}
 			if (r < 0) LDS(SLOT(s->val), r = 1);
 			PUSH(r);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
@@ -720,7 +725,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	if (at) {                                 /* is there code in these 32 bytes? */
 		lose_t(); use_r0();
 		literal((u32)&FINE(at >> 8 & 4095), 1); E(0x6010); E(0xC800 | 1 << (at >> 5 & 7));      /* mov.b @r1,r0; tst #,r0 */
-		Stub *s = stub(S_STORE, 22); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF);
+		Stub *s = stub(S_STORE, 48); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF); s->direct = o;
 		if (r < 0) LDS(SLOT(val), r = 1);
 		if (size == 2) { SWAPW(r, 1); r = 1; }
 		literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 0); E(0x2000 | size | r << 4);
