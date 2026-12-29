@@ -9,6 +9,7 @@ void video_again(void);                     /* the last picture once more, with 
 extern int video_skip, video_dim, video_smooth;             /* leave out the next pictures; darker, for the menu; 0 dots, 1 as the game wants it */
 extern struct Video { u32 shown, corners, texels, us_send, us_wait; } video_stats;
 int sound_init(void); void sound_pause(int on);
+void sound_watch(void);
 extern struct Sound { u32 late, early; int lead; } sound_stats;
 /* The way through the store queues to 0x10000000 (polygons), 0x04000000 (textures) and 0x00800000 (sound memory). With the MMU each has
  * a fixed window: KOS would change two entries of the TLB for each transfer, and Flycast forgets to do so after some 30000 */

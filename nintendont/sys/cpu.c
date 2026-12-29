@@ -5,7 +5,7 @@
 #include "n64.h"
 
 Cpu cpu;
-int cpi = 2;
+int pace;
 u64 ev_at[EVENTS];
 struct Stats stats;
 static void nothing(u32 a, u32 b) { (void)a; (void)b; }
@@ -23,8 +23,9 @@ static void plan(void) {
 	u64 t = now(), first = t + 4000000;
 	for (int i = 0; i < EVENTS; i++) if (ev_at[i] < first) first = ev_at[i];
 	if (first < t) first = t;
-	cpu.due = first; cpu.left = (s32)(first - t);
+	cpu.left = pace ? (s32)(((u32)(first - t) * 2 + pace + 1) / (u32)(pace + 2)) : (s32)(first - t); cpu.due = t + paced(cpu.left);
 }
+void cpu_pace(int p) { u64 t = now(); pace = p; cpu.due = t; cpu.left = 0; plan(); }
 void ev_in(int ev, u32 cycles) { ev_at[ev] = now() + cycles; plan(); }
 void ev_off(int ev) { ev_at[ev] = ~0ull; }
 void cpu_soon(void) { u64 t = now(); cpu.due = t; cpu.left = 0; }

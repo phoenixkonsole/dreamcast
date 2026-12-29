@@ -440,7 +440,7 @@ void mem_poll(u32 at, u32 v, int timed) {           /* up to 6 registers in turn
 	int p = poll_period; if (!p || !AGAIN(p)) { for (p = 1; p < 7 && !AGAIN(p); p++) ; if (p == 7) p = 0; poll_count = 0; poll_period = p; } else poll_count++;
 	if (g >= (p > 1 ? 300 : 100) && (g != was || g >= 1000)) poll_count = 0;
 	polled[poll_n & 7].at = at; polled[poll_n++ & 7].v = v;
-	if (poll_count > 7 + p && cpu.left > 0) { if (timed) cpu.left -= timed; else cpu.left = 0; t = now(); }
+	if (poll_count > 7 + p && cpu.left > 0) { if (timed) cpu.left -= timed * 2 / (2 + pace); else cpu.left = 0; t = now(); }
 	poll_time = t;
 }
 #ifdef HIST

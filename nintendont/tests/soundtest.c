@@ -19,14 +19,14 @@ void alistf_task(u32, u32, u32);
 #else
 #define LIMIT 80
 #endif
-extern u32 alist_loose[64], alist_n; extern int sound_half;
+extern u32 alist_loose[256], alist_n; extern int sound_half;
 int main(int argc, char **argv) {
 	FILE *f = fopen(argv[1], "rb"); u32 h[4]; int n = 0, wrong = 0, most = 0; double low = 0, lowoff = 0; double loud = 0, off = 0, sum = 0, count = 0; u8 *after = NULL;
 	while (f && fread(h, 4, 4, f) == 4) {
 		if (!rdram) { rdram_size = h[3]; rdram = malloc(rdram_size); after = malloc(rdram_size); }
 		if (fread(rdram, 1, rdram_size, f) != rdram_size || fread(after, 1, rdram_size, f) != rdram_size) break;
 		alist_n = 0; sound_half = getenv("HALF") != NULL; alist_task(h[0], h[1], h[2]); int bad = 0; n++;
-		for (u32 i = 0; i < alist_n && i < 64; i++) memcpy(rdram + alist_loose[i] + 8, after + alist_loose[i] + 8, 24);
+		for (u32 i = 0; i < alist_n && i < 256; i++) memcpy(rdram + alist_loose[i] + 8, after + alist_loose[i] + 8, 24);
 		for (u32 i = 0; i < rdram_size; i += 2) { int v = *(s16 *)(after + i), d = *(s16 *)(rdram + i) - v; if (!d) continue; loud += (double)v * v; off += (double)d * d; if (abs(d) > LIMIT) { if (!bad++) printf("task %d at %06x: %d and not %d\n", n, i ^ 2, *(s16 *)(rdram + i), *(s16 *)(after + i)); } else { if (abs(d) > most) most = abs(d); sum += abs(d); count++; } }
 		if (sound_half) for (u32 i = 16; i + 16 < rdram_size; i += 2) { if (!memcmp(rdram + (i & ~15u), after + (i & ~15u), 16)) continue; double p = 0, q = 0; for (int k = -8; k < 8; k++) { p += *(s16 *)(after + ((i + k * 2) ^ 2)); q += *(s16 *)(rdram + ((i + k * 2) ^ 2)); } low += p * p; lowoff += (p - q) * (p - q); }
 		wrong += bad != 0;

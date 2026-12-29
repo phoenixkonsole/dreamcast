@@ -32,7 +32,7 @@ Place *jit_table = table[0];
 static int mode(void) { return (cpu.wide != 0) | (cpu.cop0[C0_STATUS] & ST_CU1 ? 0 : 2); }
 void jit_table_set(void) { jit_table = table[mode()]; }
 #ifndef CODE_SIZE
-#define CODE_SIZE (1536 << 10)
+#define CODE_SIZE (2048 << 10)
 #endif
 #define BLOCKS 10000
 #define LINKS 24000
@@ -111,10 +111,13 @@ static struct { u32 op, pc; u8 slot, last; } ins[MOST + 4]; static int nins;
 #define NOP() E(9)
 
 /* ---- constants and exits behind the code, in islands */
-typedef struct { u16 *at; State s; u32 pc; u8 kind; s8 slot; u32 value; } Out;
+typedef struct { u16 *at; State s; u32 pc; u8 kind; s8 slot; int cost; } Out;     /* cost: what it may take in the island */
 enum { X_JUMP, X_TIME, X_INTERP, X_ABORT, X_REG };         /* goes on at pc; time is up at pc; pc is interpreted; an exception has happened */
 static struct { u16 *at; u32 v; } lit[128]; static int nlit;
 static Out outs[32]; static int nouts;
+/* the compiler has these as calls that take their time */
+static inline int bits_in(u32 m) { int n = 0; for (; m; m &= m - 1) n++; return n; }
+static inline int lowest(u32 m) { int n = 0; if (!(m & 0xFFFF)) { n = 16; m >>= 16; } if (!(m & 0xFF)) { n += 8; m >>= 8; } if (!(m & 15)) { n += 4; m >>= 4; } while (!(m & 1)) { n++; m >>= 1; } return n; }
 static void constant(u32 v, int n) {                /* loads it */
 	s32 s = (s32)v;
 	if (s >= -128 && s < 128) { MOVI(s, n); return; }
@@ -356,12 +359,12 @@ static void island(void) {
 	nouts = 0; flush_lits();
 }
 static void room(int more) {                        /* before an instruction: are the islands still within reach? */
-	int far = 0, n = 0; for (int i = 0; i < nouts; i++) { int k = (int)(o - outs[i].at) + n; if (k > far) far = k; n += 30 + 6 * __builtin_popcount(outs[i].s.dirty) + 3 * __builtin_popcount(outs[i].s.fdirty) + 10 * __builtin_popcount(wide_mode ? written : outs[i].s.wide); }
+	int far = 0, n = 0; for (int i = 0; i < nouts; i++) { int k = (int)(o - outs[i].at) + n; if (k > far) far = k; n += outs[i].cost; if (wide_mode) n += 10 * bits_in(written); }
 	int old = nlit ? (int)(o - lit[0].at) + n + nlit * 2 : 0;
 	if (far + more > 118 || old + more > 420 || nlit > 80) { u16 *b = o; E(0xA000); NOP(); island(); *b |= ((int)(o - b) - 2) & 0xFFF; }
 }
 static void out(int if_t, u32 pc, int kind, int slot) {      /* leaves here if T is that */
-	Out *x = &outs[nouts++]; x->at = o; x->s = q; x->pc = pc; x->kind = kind; x->slot = slot; E(if_t ? 0x8900 : 0x8B00);
+	Out *x = &outs[nouts++]; x->at = o; x->s = q; x->pc = pc; x->kind = kind; x->slot = slot; x->cost = 30 + 6 * bits_in(q.dirty) + 3 * bits_in(q.fdirty) + (wide_mode ? 0 : 10 * bits_in(q.wide)); E(if_t ? 0x8900 : 0x8B00);
 }
 
 /* ---- calls into C from the middle of a block */
@@ -378,9 +381,9 @@ u32 hist[3][4096]; static void note(int k, u32 pc) { u32 op = code_at(pc), c = o
 #endif
 int jit_one(u32 pc, u32 slot) {
 	note(0, pc);
-	s32 l = cpu.left; cpu.left = 0x40000000; u64 due = cpu.due; cpu.due = due - l + 0x40000000;
+	s32 l = cpu.left; cpu.left = 0x10000000; u64 due = cpu.due; cpu.due = due - paced(l) + paced(0x10000000);
 	cpu.pc = pc; cpu.npc = pc + 4; cpu_interpret(1); jit_stats.interp++;
-	if (cpu.left == 0x40000000 - cpi) { cpu.left = l; cpu.due = due; }      /* otherwise an event was planned: both are right */
+	if (cpu.left == 0x10000000 - cpi) { cpu.left = l; cpu.due = due; }      /* otherwise an event was planned: both are right */
 	if (cpu.pc == pc + 4) return 0;
 	if (slot) { fail_pc = pc; slot_failed(); }
 	return 1;
@@ -975,7 +978,7 @@ static void mark_line(u32 a) {
 	else if (lines[k].line == l && lines[k].sum != line_sum(a)) lines[k].line = ~0u;
 }
 #define SEEN(b, a) for (int k_ = 0; k_ < LOOK; k_++) for (u32 m_ = (b)->seen[k_], a = ((b)->look + k_ * 32) << 2; m_; m_ >>= 1, a += 4) if (m_ & 1)
-static void mark_seen(const Block *b) { SEEN(b, a) mark_line(a); }
+static void mark_seen(const Block *b) { u32 l = ~0u; SEEN(b, a) if (a >> 5 != l) mark_line(a), l = a >> 5; }
 static u32 sum_of(const Block *b) {
 	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(b->part[p].at); for (int n = b->part[p].n; n > 0; n--) { x += *s++; y += x; } }
 	const u32 *s = &RAM32(b->look << 2); for (int k = 0; k < LOOK; k++, s += 32) { const u32 *w = s; for (u32 m = b->seen[k]; m; m >>= 1, w++) if (m & 1) { x += *w; y += x; } }
@@ -1126,15 +1129,18 @@ static u16 *build(u32 pc, Block *b) {
 	if (!nins && ins[0].last == 4) { nins = 0; }
 	else if (!nins) return NULL;
 	/* the places for the registers */
-	int weight[32] = { 0 }, fweight[32] = { 0 }; u32 fbad = 0;
+	int weight[32] = { 0 }, fweight[32] = { 0 }; u32 fbad = 0, used = 0, fused = 0;
 	written = fwritten = 0;
-	for (int i = 0; i < nins; i++) { u32 op = ins[i].op, r = reads(op), w = writes(op), f = freads(op) | fwrites(op); written |= w; fwritten |= fwrites(op); if (is_double(op)) fbad |= f; for (int k = 1; k < 32; k++) { if (r & BIT(k)) weight[k] += 2; if (w & BIT(k)) weight[k] += 2; if (f & BIT(k)) fweight[k] += 1; } if (f & 1) fweight[0]++; }
+	for (int i = 0; i < nins; i++) { u32 op = ins[i].op, r = reads(op), w = writes(op), f = freads(op) | fwrites(op); written |= w; fwritten |= fwrites(op); if (is_double(op)) fbad |= f; used |= r | w; fused |= f;
+		for (u32 m = r & ~1u; m; m &= m - 1) weight[lowest(m)] += 2;
+		for (u32 m = w & ~1u; m; m &= m - 1) weight[lowest(m)] += 2;
+		for (u32 m = f; m; m &= m - 1) fweight[lowest(m)]++; }
 	if (!fr1()) for (int i = 0; i < 32; i++) if (fbad & BIT(i)) fbad |= BIT(i ^ 1);
 	memset(host, -1, sizeof host); memset(fhost, -1, sizeof fhost);
 	static const u8 order[8] = { 8, 9, 10, 11, 4, 5, 6, 7 };
-	for (int n = 0; n < 8; n++) { int best = 0; for (int k = 1; k < 32; k++) if (host[k] < 0 && weight[k] > weight[best] ) best = k; if (weight[best] < 4) break; host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
+	for (int n = 0; n < 8; n++) { int best = 0; for (u32 m = used & ~1u; m; m &= m - 1) { int k = lowest(m); if (weight[k] > weight[best]) best = k; } if (weight[best] < 4) break; used &= ~BIT(best); host[best] = order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
-	for (int n = 0; n < 12; n++) { int best = -1; for (int k = 0; k < 32; k++) if (fhost[k] < 0 && !(fbad & BIT(k)) && fweight[k] > 0 && (best < 0 || fweight[k] > fweight[best])) best = k; if (best < 0) break; fhost[best] = forder[n]; }
+	for (int n = 0; n < 12; n++) { int best = -1; for (u32 m = fused & ~fbad; m; m &= m - 1) { int k = lowest(m); if (best < 0 || fweight[k] > fweight[best]) best = k; } if (best < 0) break; fused &= ~BIT(best); fhost[best] = forder[n]; }
 	memset(&q, 0, sizeof q); nlit = nouts = 0; just = just_d = NULL; owed = 0; looked = 0; t_reg = base_reg = -1; cu1_known = 0; used_loop = 0; start_pc = pc;
 	if (wide_mode) { q.wide = ~1u; loop_pc = 0; }
 	/* a loop that calls C needs its registers anew each time: that is all right, but 64 bits are not */
@@ -1224,8 +1230,8 @@ static u16 *build(u32 pc, Block *b) {
 	}
 	island();
 	/* which memory it comes from */
-	b->parts = 0;
-	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; mark_line(a); int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
+	b->parts = 0; u32 line = ~0u;
+	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; if (a >> 5 != line) mark_line(a), line = a >> 5; int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
 	b->look = look_at; if (looked) memcpy(b->seen, look_seen, sizeof look_seen); else memset(b->seen, 0, sizeof b->seen); mark_seen(b);
 	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; mark_line(pc & 0x7FFFFF); }
 	return begin;

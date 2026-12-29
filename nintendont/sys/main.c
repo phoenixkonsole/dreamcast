@@ -121,7 +121,7 @@ static int game_load(int g) {                       /* the game is in memory as 
 	for (int i = 0; i < 1024; i++) h[i] = __builtin_bswap32(h[i]);
 	rom.size = size; if (rom_open((u8 *)h)) return -1;
 	/* 700 KB stay for the pictures that textures are made of, and the rest */
-	for (u32 want = (size + 31) & ~31u; ; want = want > 6 << 20 ? 6 << 20 : want - (256 << 10)) {
+	for (u32 want = (size + 31) & ~31u; ; want = want > 11 << 19 ? 11 << 19 : want - (256 << 10)) {
 		void *spare = malloc(700 << 10); rom_mem = spare ? memalign(32, want) : NULL; free(spare);
 		if (rom_mem) { rom_mem_size = want; break; } if (want < 1 << 20) return -1;
 	}
@@ -329,14 +329,15 @@ int main(void) {
 	for (;;) {
 		frames++; u32 b = held(0);
 		if (b >> 16 == 3 && b & CONT_START) { menu(); due = timer_us_gettime64(); continue; }
-		pads(); if (KEYS[0]) scripted();
+		sound_watch(); pads(); if (KEYS[0]) scripted();
 		/* behind: the machine goes on, pictures are left out (rdp.c: at most two one after another) */
 		u64 now = timer_us_gettime64(), step = rom.pal ? 20000 : 16683; if (now + 1500 < due) { thd_sleep((due - now) / 1000); now = timer_us_gettime64(); }
 		s64 late = now - due; video_skip = late > (s64)step; if (late > 150000) due = now - 150000; due += step;
 		if (!video_skip) show_note();
 		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
 		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too */
-		{ static int lates; static u32 since; if (late > (s64)step) lates++; if (frames - since >= 120) { if (lates > 100 && cpi < 4) { cpi++; cpu_forget(0, ~0u); } lates = 0; since = frames; } }
+		{ static int lates, calm; static u32 since; if (late > (s64)step) { lates++; calm = 0; } else calm++;
+		  if (frames - since >= 120) { if (lates > 100 && pace < 6) cpu_pace(pace + 1); lates = 0; since = frames; } if (calm > 600 && pace > 2) { cpu_pace(pace - 1); calm = 0; } }
 		/* late half of the time: the voices of the sound with every second sample (alistf.c), until it is on time for 10 seconds */
 		{ extern int sound_half; static int lates, calm; static u32 since; if (late > (s64)step) { lates++; calm = 0; } else calm++; if (frames - since >= 60) { if (lates > 30) sound_half = 1; lates = 0; since = frames; } if (calm > 600) sound_half = 0; }
 		n64_frame(); keep_frame(); busy += timer_us_gettime64() - now;

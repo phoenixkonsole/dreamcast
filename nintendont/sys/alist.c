@@ -45,7 +45,7 @@ static __attribute__((noinline)) void bytes(int flags, u32 at) {              /*
 	put(o - 16, at, 32);
 }
 #ifndef DREAMCAST
-u32 alist_loose[64], alist_n;                       /* for the comparison: only 10 of these 32 bytes mean something */
+u32 alist_loose[256], alist_n;                       /* for the comparison: only 10 of these 32 bytes mean something */
 #endif
 static const s16 *curve;                            /* 64 rows of 4, in the data of the program */
 static s16 curve_[256];
@@ -64,7 +64,7 @@ static __attribute__((noinline)) void resample(int flags, u32 pitch, u32 at) {
 	}
 	memcpy(st, i + (pos >> 16), 8); st[4] = (s16)pos; put(st, at, 32);
 #ifndef DREAMCAST
-	alist_loose[alist_n++ & 63] = at & 0xFFFFF8;
+	alist_loose[alist_n++ & 255] = at & 0xFFFFF8;
 #endif
 }
 static __attribute__((noinline)) void hold(u32 pitch, u32 frac) {             /* no curve at all */
@@ -105,10 +105,103 @@ static __attribute__((noinline)) void mix(int n, int gain, const s16 *i, s16 *o)
 #define alist_task alist_exactly                    /* there it is alistf.c */
 #endif
 s16 *alist_memory(void) { return D; }
-int alist_kind(u32 data) { return data + 0x2E0 < rdram_size && RAM32(data) == 1 && RAM32(data + 16) == 0x1F38122C; }
+int alist_kind(u32 data) {                          /* 1: Nintendo's own, 2: the one of the development tools, which most others use */
+	if (data + 0x2E0 >= rdram_size || data & 3 || RAM32(data) != 1) return 0;
+	static const u32 first[8] = { 0x11181470, 0x11DC1B38, 0x1214187C, 0x125412D0, 0x12EC1328, 0x140C1294, 0x1E24138C, 0x170C144C };
+	if (RAM32(data + 16) == 0x1F38122C) return 1; for (int i = 0; i < 8; i++) if (RAM32(data + 16 + i * 4) != first[i]) return 0; return 2;
+}
+
+/* ---- the program of the development tools. Its memory begins at 0x5C0, an address has a segment, and volumes grow by a factor:
+ * eight of them for eight samples, each multiplied by the rate until it is at its target */
+#define BASE1 0x5C0
+static s16 scratch[48];                             /* what is kept in memory of voices passes through here; some of it stays from the one before */
+static void resample1(int flags, u32 pitch, u32 at) {
+	u32 from = a.in; const u32 in = a.in; s16 *w = scratch;
+	if (flags & 1) { w[4] = 0; memset(w, 0, 8); } else get(w, at, 32);
+	if (flags & 2) { for (int k = 0; k < 8; k++) *AT(from - 16 + k * 2) = w[8 + k]; from -= w[5]; }
+	from -= 8; for (int k = 0; k < 4; k++) *AT(from + k * 2) = w[k];
+	const s16 *i = AT(from); s16 *o = AT(a.out); u32 pos = (u16)w[4]; pitch <<= 1;
+	for (int n = (s16)a.count; ; ) {
+		for (int k = 0; k < 8; k++, pos += pitch) {
+			const s16 *s = i + (pos >> 16), *c = curve + (pos >> 8 & 0xFC);
+			*o++ = clamp(clamp(MULF(s[0], c[0]) + MULF(s[1], c[1])) + clamp(MULF(s[2], c[2]) + MULF(s[3], c[3])));
+		}
+		if ((n -= 16) <= 0) break;
+	}
+	u32 end = from + (pos >> 16) * 2; w[4] = pos; memcpy(w, AT(end), 8);
+	end += 8; int over = (end - in) & 15; end -= over; w[5] = over ? 16 - over : 0; memcpy(w + 8, AT(end), 16); put(w, at, 32);
+}
+static void grow(s32 *v, u32 rate) {                /* by a factor of 16.16 */
+	for (int i = 0; i < 8; i++) {
+		s64 t = (s64)(((u32)(u16)v[i] * (rate & 0xFFFF)) >> 16) + (s64)(v[i] >> 16) * (rate & 0xFFFF) + (s64)(u16)v[i] * (s16)(rate >> 16) + (s64)(v[i] >> 16) * (s16)(rate >> 16) * 65536;
+		s64 h = t >> 16; v[i] = h > 32767 ? 0x7FFFFFFF : h < -32768 ? (s32)0x80000000 : (s32)t;
+	}
+}
+static void limit(s32 *v, u32 rate, s16 to) { for (int i = 0; i < 8; i++) { s16 h = v[i] >> 16; if ((s16)(rate >> 16) > 0 ? (u16)h >= (u16)to : h < to) v[i] = (s32)to * 65536 + (u16)v[i]; } }
+static u16 regs1[16];                               /* in, out, count, volumes left and right, dry right, wet left and right, target and rate left (or the loop), target and rate right, dry, wet */
+static void envelope1(int flags, u32 at) {
+	s32 v[2][8]; u16 q[8]; s16 *w = scratch; int first = flags & 1, n = (s16)a.count;
+	if (first) memcpy(q, regs1 + 8, 16);
+	else { get(w, at, 80); for (int i = 0; i < 8; i++) { v[0][i] = w[i] * 65536 + (u16)w[8 + i]; v[1][i] = w[16 + i] * 65536 + (u16)w[24 + i]; q[i] = w[32 + i]; } }
+	const u32 rate[2] = { (u32)q[1] << 16 | q[2], (u32)q[4] << 16 | q[5] }; const s16 to[2] = { q[0], q[3] };
+	if (first) for (int c = 0; c < 2; c++) {
+		static const u16 part[8] = { 0x2000, 0x4000, 0x6000, 0x8000, 0xA000, 0xC000, 0xE000, 0xFFFF }; s16 vol = regs1[3 + c];
+		s64 p = (s64)vol * (rate[c] & 0xFFFF) + (s64)vol * (s16)(rate[c] >> 16) * 65536; s32 h = clamp(p >> 16 > 40000 ? 40000 : p >> 16 < -40000 ? -40000 : (s32)(p >> 16)); u16 l = p; h = clamp(h - vol);
+		for (int i = 0; i < 8; i++) { s64 t = (((u32)part[i] * l) >> 16) + (s64)part[i] * h + (s64)vol * 65536; v[c][i] = t > 0x7FFFFFFF ? 0x7FFFFFFF : t < -0x7FFFFFFFLL - 1 ? (s32)0x80000000 : (s32)t; }
+	}
+	const s16 *i = AT(a.in); s16 *o[4] = { AT(a.out), AT(regs1[5]), AT(regs1[6]), AT(regs1[7]) }; int buses = flags & 8 ? 4 : 2;
+	for (;; first = 0) {
+		if (!first) { grow(v[0], rate[0]); grow(v[1], rate[1]); }
+		limit(v[0], rate[0], to[0]); limit(v[1], rate[1], to[1]);
+		for (int b = 0; b < buses; b++) for (int k = 0; k < 8; k++) {
+			s32 g = clamp(((v[b & 1][k] >> 16) * (s16)q[6 + (b >> 1)] * 2 + 0x8000) >> 16);
+			*o[b] = clamp((s32)(((s64)*o[b] * 0x7FFF * 2 + 0x8000 + (s64)i[k] * g * 2) >> 16)); o[b]++;
+		}
+		i += 8; n -= 16; if (n <= 0 && !first) break;
+	}
+	for (int k = 0; k < 8; k++) { w[k] = v[0][k] >> 16; w[8 + k] = v[0][k]; w[16 + k] = v[1][k] >> 16; w[24 + k] = v[1][k]; w[32 + k] = q[k]; }
+	put(w, at, 80);
+}
+static void pole1(int flags, u32 gain, u32 at) {
+	s16 *w = scratch, *c = AT(0x4C0), *i = AT(a.in), *o = AT(a.out), t[8]; int n = (s16)a.count; if (!n) return;
+	if (flags & 1) w[0] = w[1] = 0; else get(w, at, 8);
+	for (int k = 0; k < 8; k++) { t[k] = c[8 + k]; c[8 + k] = (c[8 + k] * (s32)(u16)(gain << 2)) >> 16; }
+	s32 l1 = w[2], l2 = w[3];
+	do {
+		s16 r[8]; for (int k = 0; k < 8; k++) { s64 v = (s64)c[k] * l1 + (s64)t[k] * l2 + (s64)i[k] * (s16)gain; for (int j = 0; j < k; j++) v += (s64)c[8 + k - 1 - j] * i[j]; v >>= 14; r[k] = v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
+		memcpy(o, r, 16); l1 = r[6]; l2 = r[7]; i += 8; o += 8;
+	} while ((n -= 16) > 0);
+	memcpy(w, o - 4, 8); put(w, at, 8);
+}
+static void task1(const u32 *w, const u32 *end) {
+	u32 seg[16] = { 0 }; s16 t[128];
+	for (; w < end; w += 2) {
+		u32 x = w[0], y = w[1], at = (seg[y >> 24 & 15] + (y & 0xFFFFFF)) & 0xFFFFFF, lo = (x + BASE1) & 0xFFFF, hi = x >> 16 & 255, yh = ((y >> 16) + BASE1) & 0xFFFF, yl = (y + BASE1) & 0xFFFF; int k;
+		a.in = regs1[0]; a.out = regs1[1]; a.count = regs1[2]; a.loop = (u32)regs1[8] << 16 | regs1[9];
+		switch (x >> 24 & 15) {
+		case 1: adpcm(hi & 3, at); break;
+		case 2: if ((k = y & 0xFFFF)) do { memset(AT(lo & ~7), 0, 16); lo += 16; } while ((k -= 16) > 0); break;
+		case 3: envelope1(hi, at); break;
+		case 4: if (a.count) get(AT(a.in & ~7), at, a.count); break;
+		case 5: resample1(hi, x & 0xFFFF, at); break;
+		case 6: if (a.count) put(AT(a.out & ~7), at, a.count); break;
+		case 7: seg[y >> 24 & 15] = y & 0xFFFFFF; break;
+		case 8: if (hi & 8) { regs1[5] = lo; regs1[6] = yh; regs1[7] = yl; } else { regs1[0] = lo; regs1[1] = yh; regs1[2] = y; } break;
+		case 9: if (hi & 8) { regs1[14] = x; regs1[15] = y; } else if (hi & 4) regs1[hi & 2 ? 3 : 4] = x; else { u16 *r = regs1 + (hi & 2 ? 8 : 11); r[0] = x; r[1] = y >> 16; r[2] = y; } break;
+		case 10: if ((k = y & 0xFFFF)) do { memcpy(t, AT(lo), 16); memcpy(AT(yh), t, 16); lo += 16; yh += 16; } while ((k -= 16) > 0); break;
+		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; get(AT(0x4C0), at, k); { const s16 *b = AT(0x4C0); for (int r = 0; r < 8; r++) for (int i = 0; i < 8; i++) { book[r][i] = b[r * 16 + i]; book[r][15 - i] = b[r * 16 + 8 + i]; } } break;
+		case 12: if (a.count) { s16 *o = AT(yl); const s16 *i = AT(yh); for (int n = (a.count + 31) >> 5 << 4; n--; o++) *o = clamp((s32)(((s64)*o * 0x7FFF * 2 + 0x8000 + (s64)*i++ * (s16)x * 2) >> 16)); } break;
+		case 13: if (a.count) { s16 *d = AT(a.out); const s16 *l = AT(yh), *r = AT(yl); for (int n = (a.count + 15) >> 4 << 3; n--; ) { *d++ = *l++; *d++ = *r++; } } break;
+		case 14: pole1(hi, x & 0xFFFF, at); break;
+		case 15: regs1[8] = at >> 16; regs1[9] = at; break;
+		}
+	}
+}
 void alist_task(u32 list, u32 size, u32 data) {
-	static u32 have; if (have != data || !curve) { for (int i = 0; i < 256; i++) curve_[i] = RAM16(data + 0xE0 + i * 2); curve = curve_; have = data; }
+	static u32 have; int one = alist_kind(data) == 2;
+	if (have != data || !curve) { for (int i = 0; i < 256; i++) curve_[i] = RAM16(data + (one ? 0xC0 : 0xE0) + i * 2); curve = curve_; have = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return;
+	if (one) { for (int i = 0; i < 288; i++) D[BASE1 / 2 + i] = data + BASE1 + i * 2 < rdram_size ? RAM16(data + BASE1 + i * 2) : 0; memset(regs1, 0, sizeof regs1); task1(&RAM32(list), &RAM32(list + size)); return; }
 	for (const u32 *w = &RAM32(list), *end = w + (size >> 2); w < end; w += 2) {
 		u32 x = w[0], y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
 		switch (x >> 24 & 31) {
