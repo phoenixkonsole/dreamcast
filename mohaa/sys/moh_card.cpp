@@ -9,8 +9,8 @@
 #include "moh_card.h"
 
 namespace {
-constexpr char kName[] = "MOHAA_M3L3_S";                    // the most a card can take: 12 letters
-struct { const uint8_t *data; int size; char label[33]; } job;
+constexpr char kGame[] = "MOHAA_M3L3_S", kSettings[] = "MOHAA_CONFIG";      // the most a card can take: 12 letters
+struct { const uint8_t *data; int size; char label[33]; const char *name; } job;
 char label[33], news[80];
 volatile bool busy, told;
 
@@ -25,12 +25,12 @@ void say(const char *fmt, ...) {
 
 maple_device_t *card(int n) { return maple_enum_type(n, MAPLE_FUNC_MEMCARD); }
 
-bool entryOf(maple_device_t *d, vmu_dir_t &found) {
+bool entryOf(maple_device_t *d, const char *name, vmu_dir_t &found) {
     vmu_dir_t *dir = nullptr;
     int n = 0;
     bool there = false;
     if (vmufs_readdir(d, &dir, &n) < 0) return false;
-    for (int i = 0; i < n; ++i) if (dir[i].filetype && !strncmp(dir[i].filename, kName, 12)) { found = dir[i]; there = true; }
+    for (int i = 0; i < n; ++i) if (dir[i].filetype && !strncmp(dir[i].filename, name, 12)) { found = dir[i]; there = true; }
     free(dir);
     return there;
 }
@@ -40,7 +40,7 @@ void look() {
     label[0] = 0;
     for (int i = 0; maple_device_t *d = card(i); ++i) {
         static uint8_t block[512] __attribute__((aligned(32)));
-        if (!entryOf(d, e) || vmu_block_read(d, e.firstblk, block) != MAPLE_EOK) continue;
+        if (!entryOf(d, kGame, e) || vmu_block_read(d, e.firstblk, block) != MAPLE_EOK) continue;
         memcpy(label, block + 16, 32);                      // the head of a file: 16 letters, then these
         for (int k = 31; k >= 0 && (label[k] == ' ' || !label[k]); --k) label[k] = 0;
         return;
@@ -62,6 +62,8 @@ void icon(uint16_t *colours, uint8_t *dots) {               // a white star on o
 }
 
 void store() {
+    const bool game = job.name == kGame;
+    const char *failed = game ? "Not saved" : "Settings not saved";
     static uint8_t dots[512];
     vmu_pkg_t p = {};
     uint8_t *file = nullptr;
@@ -75,24 +77,40 @@ void store() {
     p.icon_data = dots;
     p.data = const_cast<uint8_t *>(job.data);
     p.data_len = job.size;
-    if (vmu_pkg_build(&p, &file, &bytes) < 0 || !file) { say("Not saved: not enough memory"); return; }
+    if (vmu_pkg_build(&p, &file, &bytes) < 0 || !file) { say("%s: not enough memory", failed); return; }
     const int need = (bytes + 511) / 512;
     for (int pass = 0; pass < 2; ++pass) for (int i = 0; maple_device_t *d = card(i); ++i) {       // first where it already is
         vmu_dir_t e;
-        const bool old = entryOf(d, e);
+        const bool old = entryOf(d, job.name, e);
         const int room = vmufs_free_blocks(d) + (old ? e.filesize : 0);
         if (old != !pass) continue;
         if (room > most) most = room;
-        if (room < need || vmufs_write(d, kName, file, bytes, VMUFS_OVERWRITE) < 0) continue;
+        if (room < need || vmufs_write(d, job.name, file, bytes, VMUFS_OVERWRITE) < 0) continue;
         free(file);
-        look();
-        say("Saved on memory card %c%d", 'A' + d->port, d->unit);
+        if (game) look();
+        say("%s on memory card %c%d", game ? "Saved" : "Settings saved", 'A' + d->port, d->unit);
         return;
     }
     free(file);
-    if (most < 0) say("Not saved: no memory card");
-    else if (most < need) say("Not saved: %d free blocks needed, %d there", need, most);
-    else say("Not saved: the memory card did not take it");
+    if (most < 0) say("%s: no memory card", failed);
+    else if (most < need) say("%s: %d free blocks needed, %d there", failed, need, most);
+    else say("%s: the memory card did not take it", failed);
+}
+
+uint8_t *read(const char *name, int &size) {
+    while (busy) thd_sleep(10);
+    for (int i = 0; maple_device_t *d = card(i); ++i) {
+        vmu_dir_t e;
+        void *file = nullptr;
+        int n = 0;
+        vmu_pkg_t p;
+        if (!entryOf(d, name, e) || vmufs_read_dirent(d, &e, &file, &n) < 0) continue;
+        if (vmu_pkg_parse(static_cast<uint8_t *>(file), n, &p) < 0) { free(file); continue; }
+        size = p.data_len;
+        memmove(file, p.data, size);
+        return static_cast<uint8_t *>(file);
+    }
+    return nullptr;
 }
 
 void *work(void *) {
@@ -121,25 +139,32 @@ void cardWrite(const uint8_t *data, int size, const char *name) {
     if (busy) return;
     job.data = data;
     job.size = size;
+    job.name = kGame;
     strncpy(job.label, name, 32);
     start();
 }
 
-uint8_t *cardRead(int &size) {
-    while (busy) thd_sleep(10);
-    for (int i = 0; maple_device_t *d = card(i); ++i) {
-        vmu_dir_t e;
-        void *file = nullptr;
-        int n = 0;
-        vmu_pkg_t p;
-        if (!entryOf(d, e) || vmufs_read_dirent(d, &e, &file, &n) < 0) continue;
-        if (vmu_pkg_parse(static_cast<uint8_t *>(file), n, &p) < 0) { free(file); continue; }
-        size = p.data_len;
-        memmove(file, p.data, size);
-        return static_cast<uint8_t *>(file);
-    }
-    return nullptr;
+void settingsWrite(const void *data, int size) {
+    static uint8_t copy[64];
+    if (busy || size > int(sizeof(copy))) return;
+    memcpy(copy, data, size);
+    job.data = copy;
+    job.size = size;
+    job.name = kSettings;
+    strncpy(job.label, "Settings", 32);
+    start();
 }
+
+bool settingsRead(void *data, int size) {
+    int there = 0;
+    uint8_t *file = read(kSettings, there);
+    const bool good = file && there == size;
+    if (good) memcpy(data, file, size);
+    free(file);
+    return good;
+}
+
+uint8_t *cardRead(int &size) { return read(kGame, size); }
 
 bool cardSaid(char *text, int size) {
     if (!told) return false;

@@ -100,6 +100,11 @@ Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern 
 laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
 `walk.txt` auf der Dreamcast.
 
+Blickrichtung, Tempo, Lautstärke, Musik und Untertitel stehen in einer eigenen Datei
+(`MOHAA_CONFIG`, 2 Blöcke), für die Mission und Spearhead gemeinsam, das Tempo und die
+Blickrichtung in Spearhead für jeden Spieler. Geschrieben wird sie von selbst, wenn sich beim
+Schließen des Menüs etwas geändert hat, gelesen beim Start. Mit `walk.txt` bleibt sie unbenutzt.
+
 ## Was nur eine echte Konsole anhält
 
 Der Prozessor der Dreamcast hält an, wenn eine Zahl von vier Byte an einer Adresse liegt,
