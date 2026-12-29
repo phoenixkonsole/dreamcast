@@ -1720,7 +1720,7 @@ METHOD(d_put)
 {
 	struct context2d *c = JS_GetOpaque(argv[0], draw_class);
 	int r[8], i, x, y, x0, y0, x1, y1;
-	const uint32_t *p;
+	const uint8_t *p;       /* a part of an array can start anywhere */
 	size_t size;
 
 	(void)this_val;
@@ -1732,7 +1732,7 @@ METHOD(d_put)
 			return JS_EXCEPTION;
 		r[i] = f;
 	}
-	p = (const uint32_t *)bytes_of(ctx, argv[1], &size);
+	p = bytes_of(ctx, argv[1], &size);
 	if (p == NULL || r[0] <= 0 || r[1] <= 0 || size / 4 / r[0] < (size_t)r[1])
 		return JS_ThrowTypeError(ctx, "no pixels");
 	if (c->cv.px == NULL)
@@ -1749,7 +1749,7 @@ METHOD(d_put)
 		if (r[2] + x1 > c->cv.w) x1 = c->cv.w - r[2];
 		if (r[3] + y1 > c->cv.h) y1 = c->cv.h - r[3];
 		for (y = y0; y < y1 && x1 > x0; y++)
-			memcpy(c->cv.px + (r[3] + y) * c->cv.stride + r[2] + x0, p + y * r[0] + x0, (x1 - x0) * 4);
+			memcpy(c->cv.px + (r[3] + y) * c->cv.stride + r[2] + x0, p + (y * r[0] + x0) * 4, (x1 - x0) * 4);
 	} else {
 		const int a0 = (int)floorf((r[2] + x0) * c->k), a1 = (int)floorf((r[2] + x1) * c->k),
 			b0 = (int)floorf((r[3] + y0) * c->k), b1 = (int)floorf((r[3] + y1) * c->k);
@@ -1757,7 +1757,7 @@ METHOD(d_put)
 			for (x = a0 < 0 ? 0 : a0; x < a1 && x < c->cv.w; x++) {
 				const int sx = (int)(x / c->k) - r[2], sy = (int)(y / c->k) - r[3];
 				if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1)
-					c->cv.px[y * c->cv.stride + x] = p[sy * r[0] + sx];
+					memcpy(&c->cv.px[y * c->cv.stride + x], p + (sy * r[0] + sx) * 4, 4);
 			}
 	}
 	if (x1 > x0 && y1 > y0) {
