@@ -79,6 +79,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 
 - Fixed an error that would have stopped a real console while a map loads, in 1.8 as well. Found and tested in an emulator, not confirmed on a real console
 
+### Jedi Outcast and Jedi Academy
+
+- Fixed errors that would have stopped a real console before the first picture, and again at the start of each level. Found and tested in an emulator, not confirmed on a real console
+
 ### Enemy Territory
 
 - Fixed a read in every map that would probably have stopped a real console. Found and tested in an emulator, not confirmed on a real console
@@ -164,6 +168,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 ### Medal of Honor und Spearhead
 
 - Ein Fehler ist behoben, der eine echte Konsole beim Laden einer Karte angehalten hätte, auch in 1.8. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Jedi Outcast und Jedi Academy
+
+- Fehler sind behoben, die eine echte Konsole schon vor dem ersten Bild angehalten hätten und noch einmal beim Start jedes Levels. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
 
 ### Enemy Territory
 
