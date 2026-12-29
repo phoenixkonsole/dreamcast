@@ -1996,7 +1996,15 @@ void RunGameMenu() {
       D3MusicResume();
     }
 
+    if (Game_interface_mode == GAME_PAD_INTERFACE) {
+      ui_ShowCursor();
+      Game_interface_mode = padui_GameMenu();
+      ui_HideCursor();
+    }
+
     switch (Game_interface_mode) {
+    case GAME_INTERFACE:
+      break;
     case GAME_OPTIONS_INTERFACE: {
       extern void OptionsMenu();
       ui_ShowCursor();

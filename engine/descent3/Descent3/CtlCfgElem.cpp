@@ -648,6 +648,15 @@ void cfg_element::OnDraw() {
   }
 }
 
+PadKind cfg_element::PadSpot(int n, PadRect *r) {
+  if (m_fnid == -1 || n > N_CFGELEM_SLOTS)
+    return PAD_NONE;
+  UIBitmapItem *b = n ? m_btn_bmp : m_xbtn_bmp;
+  r->x = n ? CFGELEM_BTN_X + (n - 1) * (b->width() + 2) : 0;
+  r->w = b->width(), r->h = b->height();
+  return PAD_CLICK;
+}
+
 void cfg_element::OnKeyDown(int key) {
   if (key == KEY_RIGHT && m_curslot < (N_CFGELEM_SLOTS - 1)) {
     m_curslot++;

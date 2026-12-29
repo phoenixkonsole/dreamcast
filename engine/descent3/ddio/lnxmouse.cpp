@@ -161,6 +161,12 @@ void ddio_MouseGetLimits(int *left, int *top, int *right, int *bottom, int *zmin
     *zmax = 10;
 }
 
+bool ddio_MouseGetSpace() { return DDIO_mouse_state.r > 0; }
+void ddio_MouseSetPos(int x, int y) {
+  DDIO_mouse_state.x = x, DDIO_mouse_state.y = y;
+  DDIO_mouse_state.dx = DDIO_mouse_state.dy = 0;
+}
+
 void ddio_MouseReset() {
   ddio_MouseSetLimits(0, 0, Lnx_app_obj->m_W, Lnx_app_obj->m_H);
   DDIO_mouse_state.btn_mask = 0;
