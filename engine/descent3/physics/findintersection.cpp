@@ -4611,9 +4611,11 @@ int fvi_room(int room_index, int from_portal, int room_obj) {
               cf_max->x() < fvi_wall_min_xyz.x() || cf_max->y() < fvi_wall_min_xyz.y() || cf_max->z() < fvi_wall_min_xyz.z())
             continue;
 
-          if (fvi_zero_rad && !FastVectorBBox((float *)cf_min, (float *)cf_max, (float *)fvi_query_ptr->p0,
-                                              (float *)&fvi_movement_delta))
-            continue;
+          if (fvi_zero_rad) {
+            const float box[2][3] = {{cf_min->x(), cf_min->y(), cf_min->z()}, {cf_max->x(), cf_max->y(), cf_max->z()}};
+            if (!FastVectorBBox(box[0], box[1], (float *)fvi_query_ptr->p0, (float *)&fvi_movement_delta))
+              continue;
+          }
 
           portal_num = cur_face->portal_num;
           if (portal_num >= 0 && portal_num == from_portal)
