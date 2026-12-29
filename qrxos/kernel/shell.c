@@ -156,7 +156,7 @@ static const struct { const char *name, *icon; void (*fn)(void); const char *pat
     { "Terminal", "program", do_term, NULL }, { "QRX Drive", "drawer", do_files, NULL }, { "Apps", "apps", do_apps, NULL },
     { "Windows", "windows", do_win, NULL }, { "Linux", "program", do_lin, NULL }, { "Amiga", "disk", do_ami, NULL },
     { "Network", "apps", do_net, NULL }, { "Settings", "apps", do_set, NULL }, { "Tasks", "ram", open_tasks, NULL },
-    { "Overview", "windows", do_overview, NULL }, { "About", "file", open_about, NULL },
+    { "Overview", "windows", do_overview, NULL }, { "About", "file", open_about, NULL }, { "Controls", "file", pad_help, NULL },
     { "Cube 3D", "program", NULL, "/cd/Apps/Cube3D" }, { "Paint", "program", NULL, "/cd/Apps/Paint" }, { "Clock", "windows", NULL, "/cd/Windows/qrxclock.exe" },
 };
 #define NAPPS (int)(sizeof apps / sizeof apps[0])
@@ -224,6 +224,7 @@ static char filter[24];
 static int shown[NAPPS], nshown, mhover = -1;
 static int has(const char *s, const char *f) { int n = strlen(f); for (; *s; s++) if (!strncasecmp(s, f, n)) return 1; return !n; }
 static void menu_close(void) { if (menu) { QWin *w = menu; menu = NULL; qwin_close(w); } }
+enum { H_RESTART = 100, H_BIOS };                       /* mhover below the programs */
 static void menu_draw(void)
 {
     QBitmap *b = &menu->bm;
@@ -242,8 +243,8 @@ static void menu_draw(void)
     }
     qdraw_fill(b, 1, MENU_H - 38, MENU_W - 2, 37, C(SH_PANEL2));
     qdraw_text(b, 16, MENU_H - 27, "QRX OS One  Dreamcast", -1, QFONT_BOLD, C(SH_DIM));
-    knob(b, MENU_W - 176, MENU_H - 31, 76, 23, "Restart", 0);
-    knob(b, MENU_W - 92, MENU_H - 31, 76, 23, "BIOS menu", 0);
+    knob(b, MENU_W - 176, MENU_H - 31, 76, 23, "Restart", mhover == H_RESTART);
+    knob(b, MENU_W - 92, MENU_H - 31, 76, 23, "BIOS menu", mhover == H_BIOS);
     qwin_damage(menu, 0, 0, MENU_W, MENU_H);
 }
 static int menu_ev(QWin *w, const QEvent *e)
@@ -264,10 +265,14 @@ static int menu_ev(QWin *w, const QEvent *e)
     case QEV_KDOWN:
         l = strlen(filter);
         if (e->ch == 27) { menu_close(); return 1; }
+        if (e->ch == 13 && mhover >= H_RESTART) { net_hangup(); if (mhover == H_BIOS) arch_menu(); else arch_reboot(); }
+        if (mhover >= H_RESTART && (e->key == KBD_KEY_LEFT || e->key == KBD_KEY_RIGHT)) { mhover = H_RESTART + H_BIOS - mhover; menu_draw(); return 1; }
+        if (mhover >= H_RESTART && e->key == KBD_KEY_UP) { mhover = nshown ? nshown - 1 : -1; menu_draw(); return 1; }
+        if (e->key == KBD_KEY_DOWN && mhover >= 0 && mhover / 5 >= (nshown - 1) / 5) { mhover = H_RESTART; menu_draw(); return 1; }
         if (e->ch == 13) { if (nshown) { int a = shown[mhover >= 0 ? mhover : 0]; menu_close(); app_run(a); } return 1; }
         if (e->key == KBD_KEY_RIGHT) { mhover = mhover + 1 < nshown ? mhover + 1 : 0; menu_draw(); return 1; }
         if (e->key == KBD_KEY_LEFT) { mhover = mhover > 0 ? mhover - 1 : nshown - 1; menu_draw(); return 1; }
-        if (e->key == KBD_KEY_DOWN) { mhover = mhover < 0 ? 0 : mhover + 5 < nshown ? mhover + 5 : mhover; menu_draw(); return 1; }
+        if (e->key == KBD_KEY_DOWN) { mhover = mhover < 0 ? 0 : mhover + 5 < nshown ? mhover + 5 : nshown - 1; menu_draw(); return 1; }
         if (e->key == KBD_KEY_UP) { if (mhover >= 5) mhover -= 5; menu_draw(); return 1; }
         if (e->ch == 8 && l) filter[l - 1] = 0;
         else if (e->ch >= 32 && l < 22) { filter[l] = e->ch; filter[l + 1] = 0; }
@@ -278,16 +283,18 @@ static int menu_ev(QWin *w, const QEvent *e)
     }
     return 1;
 }
-void shell_home(void)
+int shell_home(void)
 {
-    if (menu) { menu_close(); return; }
+    if (menu) { menu_close(); return 1; }
     if (expo_on) shell_overview(0);
     filter[0] = 0; mhover = -1;
     menu = qwin_open((QRX_SCREEN_W - MENU_W) / 2, QRX_SCREEN_H - BAR_H - MENU_H - 6, MENU_W, MENU_H, NULL, QWF_BORDERLESS | QWF_TOPMOST | QWF_SHELL);
-    if (!menu) return;
+    if (!menu) return 0;
     menu->handler = menu_ev; menu->alpha = 246;
     menu_draw();
+    return 1;
 }
+void shell_home_first(void) { if (menu) { mhover = 0; menu_draw(); } }
 void shell_overview(int on) { expo_on = on; peek_win = NULL; if (on) menu_close(); video_dirty(); }
 
 /* ------------------------------------------------------------------ the mixer */
@@ -461,6 +468,7 @@ static void files_read(QWin *w, const char *path)
         closedir(d);
     }
     qsort(f->e, f->n, sizeof(Ent), ent_cmp);
+    if (f->n && pad_pointer) f->sel = 0;                /* the controller's pad starts there */
     snprintf(t, sizeof t, "QRX Drive  %.60s", f->path);
     qwin_title(w, t);
 }
@@ -545,6 +553,7 @@ static int files_ev(QWin *w, const QEvent *e)
     files_draw(w);
     return 1;
 }
+int shell_by_keys(const QWin *w) { return !w || w->minimized ? 0 : w == menu ? 1 : w->handler == files_ev ? 2 : 0; }
 void open_files(const char *path)
 {
     Files *f = calloc(1, sizeof *f);
@@ -584,7 +593,7 @@ static void set_draw(void)
         for (i = 0; i < 8; i++) knob(b, x + (i % 3) * 82, y + 20 + i / 3 * 28, 78, 24, lay[i], cfg.kbd_layout == i);
         qdraw_text(b, x, y + 112, "Mouse", -1, QFONT_BOLD, C(SH_TEXT));
         for (i = 0; i < 3; i++) { static const char *const sp[] = { "Slow", "Normal", "Fast" }; knob(b, x + i * 82, y + 132, 78, 24, sp[i], cfg.mouse_speed == i + 1); }
-        knob(b, x, y + 162, 160, 24, "Swap the buttons", cfg.swap_buttons);
+        knob(b, x, y + 162, 140, 24, "Swap the buttons", cfg.swap_buttons); knob(b, x + 146, y + 162, 96, 24, "Controller", 0);
         snprintf(t, sizeof t, "Mouse %s, keyboard %s, controller %s", input_have_mouse ? "yes" : "no", input_have_kbd ? "yes" : "no", input_have_pad ? "yes" : "no");
         qdraw_text(b, x, y + 200, t, -1, QFONT_UI, C(SH_DIM));
     } else {
@@ -635,7 +644,8 @@ static int set_ev(QWin *w, const QEvent *e)
         } else if (spage == 1) {
             for (i = 0; i < 8; i++) if (in(e, x + (i % 3) * 82, y + 20 + i / 3 * 28, 78, 24)) cfg.kbd_layout = i;
             for (i = 0; i < 3; i++) if (in(e, x + i * 82, y + 132, 78, 24)) cfg.mouse_speed = i + 1;
-            if (in(e, x, y + 162, 160, 24)) cfg.swap_buttons = !cfg.swap_buttons;
+            if (in(e, x, y + 162, 140, 24)) cfg.swap_buttons = !cfg.swap_buttons;
+            if (in(e, x + 146, y + 162, 96, 24)) pad_help();
         } else {
             sfocus = -1;
             for (i = 0; i < 4; i++) if (in(e, x + 66, y + i * 30, 180, 24)) sfocus = i;

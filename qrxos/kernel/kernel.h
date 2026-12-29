@@ -31,6 +31,8 @@ void video_frame(void);
 void video_dirty(void);
 int  video_load_wallpaper(const char *path);
 void video_no_wallpaper(void);
+int  video_lend_wallpaper(void);
+void video_wallpaper_back(void);
 const char *video_cable_text(void);
 void video_free_later(void *tex);
 QWin *video_whole(void);                /* the window that has the whole screen */
@@ -44,7 +46,9 @@ int video_owner(void);
 void proc_watch(void);
 void proc_profile(int second);
 int hg_pending(void);                     /* qhg.c: triangles of the Windows programs */
-int hg_direct(int blocked);
+int  hg_direct(int blocked, int dirty);     /* dirty: something above it changed */
+void video_flush(void);
+void video_overlays(QWin *w);
 int hg_windows(void);
 void hg_window_gone(QWin *w);
 void hg_proc_gone(QProc *p);
@@ -74,6 +78,18 @@ void serial_write(const char *s);
 void proc_prof(int show);
 size_t qrx_fread(void *p, size_t size, size_t n, FILE *f);
 extern int input_kbd_region, input_debug;
+int  input_char(int key, unsigned mods);
+void input_key(int key, int down, int rep, unsigned kmods, int hot);
+void input_button(int b, int down);
+void input_moved(void);
+void input_wheel(int n);
+/* pad.c */
+void pad_poll(void);
+void pad_help(void);                      /* what the buttons do */
+void pad_keyboard(void);                  /* the keyboard on the screen, on and off */
+extern int pad_pointer;
+int  shell_by_keys(const QWin *w);        /* a window of the desktop where arrow keys choose: 1 the menu, 2 files */
+void shell_home_first(void);
 /* draw.c */
 int draw_init(void);
 /* sound.c */
@@ -144,7 +160,7 @@ struct QConsole {
     uint8_t *dirty;
     int attr, saved_x, saved_y, cursor;
     int esc, npar, par[8], priv;
-    int raw, closing, eof, prompt;        /* prompt: the shell waits for a command */
+    int raw, closing, eof, ended, prompt;        /* prompt: the shell waits for a command */
     char in[512];
     volatile int ih, it;
     char line[256];
@@ -164,12 +180,15 @@ void qcon_free(QConsole *c);
 QWin *terminal_open(const char *cmd);
 QWin *terminal_run(const char *title, const char *path, const char *args);
 void terminal_tick(void);
+int  terminal_ended(const QWin *w);       /* only waits for Return */
 int  shell_command(QConsole *c, char *line, char *cwd, int cwdn);   /* cmds.c */
 /* shell.c */
 void shell_init(void);
 void shell_tick(void);
 int  shell_hotkey(const QEvent *e);
-void shell_home(void);
+void *sheet_last(int w, int h);
+int  pad_room_gone(void);                /* gives back the texture memory kept for the controller's menus */
+int  shell_home(void);                   /* 0: no memory for the menu */
 void shell_overview(int on);
 void shell_error(const char *title, const char *text);
 void open_files(const char *path);
