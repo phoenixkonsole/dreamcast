@@ -8,6 +8,7 @@ cc=${KOS_CC:-sh-elf-gcc}
 flags=(-O2 -ml -m4-single -mfsrra -mfsca -ffunction-sections -fdata-sections -fno-pic -fno-common -fno-strict-aliasing -matomic-model=soft-imask -ftls-model=local-exec
        -D__QRXOS__ -D__DREAMCAST__ -D_arch_dreamcast -I"$sdk/include" -isystem "${KOS_BASE:?source environ.sh of KallistiOS first}/include"
        -isystem "$KOS_BASE/kernel/arch/dreamcast/include" -isystem "$KOS_BASE/addons/include")
+flags+=(${QRX_CFLAGS:-})
 out=a.out compile= args=() objs=() srcs=()
 while [ $# -gt 0 ]; do
     case $1 in

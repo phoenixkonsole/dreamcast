@@ -99,6 +99,12 @@ dc_US    := _
 # the SH4 has a fast root and is slow with double
 dc_OPT   ?= -Os -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant -DARCH_STRING='"sh4"'
 dc_SYS   := jk_sys jk_save jk_pad jk_stubs jk_sound jk_stream jk_pieces jk_gl jk_pvr jk_texture jk_dc jk_small
+# make ALIGN=1 OUT=../build/jkalign/ja: finds what only the real console refuses, see sys/jk_align.cpp
+ifdef ALIGN
+dc_OPT   += -DJK_ALIGN -fsanitize=alignment
+dc_SYS   += jk_align
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
@@ -115,7 +121,7 @@ dc: $(OUT)/dc/$(GAME).elf
 $(OUT)/dc/$(GAME).elf: $(dc_ALL)
 # nothing throws: without the tables for that
 	@mkdir -p $(OUT)/dc/lib && sh-elf-objcopy -R .eh_frame -R .gcc_except_table $$(kos-c++ -print-file-name=libstdc++.a) $(OUT)/dc/lib/libstdc++.a
-	@kos-c++ -Wl,--gc-sections,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc,--wrap=sbrk -L$(OUT)/dc/lib -Wl,-Map=$@.map -o $@ $^ -lm
+	@kos-c++ -Wl,--gc-sections,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc,--wrap=sbrk $(ALIGN_WRAP) -L$(OUT)/dc/lib -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 
 # what the image creator ships
