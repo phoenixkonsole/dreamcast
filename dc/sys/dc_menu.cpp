@@ -205,12 +205,36 @@ void globe() {
     }
 }
 
+// for the pages about the controls
+const char *const lines[] = {
+        "STICK       LOOK", "Y A X B     MOVE", "Y TWICE     RUN", "R           FIRE  USE", "L           JUMP",
+        "UP          FLASHLIGHT", "DOWN        CROUCH", "LEFT        RELOAD", "RIGHT       NEXT WEAPON",
+        "L   UP      PDA", "L   DOWN    ZOOM", "L   LEFT    LAST WEAPON", "L   RIGHT   FISTS"
+};
+const char *const keys[] = {
+        "MOUSE       LOOK", "W A S D     MOVE", "SHIFT       RUN", "LEFT        FIRE  USE", "RIGHT       JUMP",
+        "WHEEL       WEAPON", "MIDDLE  Z   ZOOM", "SPACE       JUMP", "C           CROUCH",
+#ifdef DC_TDM
+        "RIGHT  F    USE", "Q E         LEAN", "TAB         OBJECTIVES", "0 TO 9      WEAPONS"
+#else
+        "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
+#endif
+};
+
+enum { O_CONTROLS, O_INVERT, O_STICK, O_KEYS, O_SPEED, O_RUMBLE, O_COLOR, optionItems };
+bool keyboardPage;
+
 void pcInput(unsigned buttons) {
     unsigned hit = buttons & ~previous;
     previous = buttons;
     if (!hit) return;
     DC_MenuSound("guisounds_menuclickup", 1);
     if (page == Options && (hit & CONT_B)) DC_StoreSettings();
+    if (page == Controls) {
+        if (hit & (CONT_B|CONT_START)) page = Options;
+        else if (hit & CONT_A) keyboardPage = !keyboardPage;
+        return;
+    }
     if (hit & CONT_B) {
         if (page == Area) DC_CloseArea();
         page = Home;
@@ -231,16 +255,22 @@ void pcInput(unsigned buttons) {
     } else if (page == Difficulty) {
         if (hit & CONT_DPAD_UP) skill = (skill+2)%3;
         if (hit & CONT_DPAD_DOWN) skill = (skill+1)%3;
-        if (hit & CONT_A) { switchFailed=false; DC_SetSkill(skill); DC_SetPlayers(selected == 2 ? 2 : 1); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
+        if (hit & (CONT_A|CONT_START)) { switchFailed=false; DC_SetSkill(skill); DC_SetPlayers(selected == 2 ? 2 : 1); page = DC_StartGame() ? Home : DC_OpenArea() ? Area : Unavailable; }
     } else if (page == Area && !DC_IsRoute() && (hit & CONT_A)) {
         switchFailed = !DC_SwitchArea();
     } else if (page == Options) {
-        if (hit & CONT_DPAD_UP) setting = (setting+2)%3;
-        if (hit & CONT_DPAD_DOWN) setting = (setting+1)%3;
-        if (hit & CONT_A) {
-            if (setting == 0) amber = !amber;
-            else if (setting == 1) DC_ToggleKeyboardMouse(true);
-            else DC_MouseSpeed(true);
+        if (hit & CONT_DPAD_UP) setting = (setting+optionItems-1)%optionItems;
+        if (hit & CONT_DPAD_DOWN) setting = (setting+1)%optionItems;
+        if (setting == O_CONTROLS) {
+            if (hit & CONT_A) { page = Controls; keyboardPage = false; }
+        } else if (hit & (CONT_A|CONT_DPAD_LEFT|CONT_DPAD_RIGHT)) {
+            const int step = hit & CONT_DPAD_LEFT ? -1 : 1;
+            if (setting == O_INVERT) DC_ToggleInvertLook(true);
+            else if (setting == O_STICK) DC_StickSpeed(step);
+            else if (setting == O_KEYS) DC_ToggleKeyboardMouse(true);
+            else if (setting == O_SPEED) DC_MouseSpeed(step);
+            else if (setting == O_RUMBLE) DC_ToggleRumble(true);
+            else amber = !amber;
         }
     } else if (page == Unavailable && selected == 1 && savedGame && (hit & CONT_A)) {
         page = Home;
@@ -265,8 +295,16 @@ void pcDraw() {
         text(m.x+(m.w-int(strlen(m.label))*12)/2,m.y+3,2,m.label,selected==i ? white : 0xff8caabf);
     }
     if (page == Home) {
-        text(24,22,1,"D PAD  MOVE     A  SELECT",muted);
+        dcPad_t pad;
+        DC_MenuState(pad);
+        text(24,20,2,pad.connected ? "D PAD OR STICK  MOVE     A  SELECT" : "CONNECT CONTROLLER",pad.connected ? muted : 0xffff5031);
         text((640-int(sizeof(credit)-1)*12)/2,382,2,credit,white);
+    } else if (page == Controls) {
+        rect(30,60,580,340,0xff101924);
+        rect(30,60,580,3,focus,2.5f);
+        for (int i=0; i<13; ++i) text(55,78+i*22,2,(keyboardPage ? keys : lines)[i],white);
+        text(55,374,2,keyboardPage ? "A  CONTROLLER" : "A  KEYBOARD AND MOUSE",muted);
+        text(445,374,2,"B  BACK",muted);
     } else {
         rect(30,125,580,230,0xff101924);
         rect(30,125,580,3,focus,2.5f);
@@ -278,11 +316,16 @@ void pcDraw() {
                 text(585-12*(int)strlen(line),153,2,line,DC_NumControllers() > 1 ? muted : 0xffff5031);
             }
         } else if (page == Options) {
-            row(0,setting,amber ? "COLOR  AMBER" : "COLOR  BLUE");
-            row(1,setting,DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF");
-            char speed[24];
-            sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
-            row(2,setting,speed);
+            char speed[24], stick[24];
+            sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(0));
+            sprintf(stick,"STICK SPEED  %d",DC_StickSpeed(0));
+            const char *const labels[optionItems] = {"CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
+                stick, DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
+                DC_ToggleRumble(false) ? "JUMP PACK  ON" : "JUMP PACK  OFF", amber ? "COLOR  AMBER" : "COLOR  BLUE"};
+            for (int i=0; i<optionItems; ++i) {
+                if (i == setting) rect(48,180+i*23,320,22,0xff345a71,2.2f);
+                text(60,184+i*23,2,labels[i],i == setting ? white : muted);
+            }
         } else if (page == Credits) {
             text(55,205,2,credit,white);
             text(55,238,2,"ID SOFTWARE     DHEWM3",muted);
@@ -306,7 +349,7 @@ enum { P_CONTINUE,
 #ifdef DC_TDM
     P_OBJECTIVES,
 #endif
-    P_PARTNER, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
+    P_PARTNER, P_SAVE, P_LOAD, P_CONTROLS, P_INVERT, P_STICK, P_KEYS, P_SPEED, P_RUMBLE, P_RESTART, P_MENU, pauseItems };
 int pauseItem;
 int pauseControls;     // 1 controller, 2 keyboard and mouse
 int saving;            // frames since SAVE GAME, 0: not saving
@@ -340,6 +383,14 @@ void pauseInput(unsigned buttons) {
         do pauseItem = (pauseItem+step)%pauseItems;
         while (pauseItem == P_PARTNER && !DC_CoopGame());
     }
+    if ((hit & (CONT_DPAD_LEFT|CONT_DPAD_RIGHT)) && pauseItem >= P_INVERT && pauseItem <= P_RUMBLE) {
+        const int step = hit & CONT_DPAD_LEFT ? -1 : 1;
+        if (pauseItem == P_INVERT) DC_ToggleInvertLook(true);
+        else if (pauseItem == P_STICK) DC_StickSpeed(step);
+        else if (pauseItem == P_KEYS) DC_ToggleKeyboardMouse(true);
+        else if (pauseItem == P_SPEED) DC_MouseSpeed(step);
+        else DC_ToggleRumble(true);
+    }
     if (hit & (CONT_B|CONT_START)) DC_SetPaused(false);
     else if (hit & CONT_A) {
         if (pauseItem == P_SAVE) saving = 1;
@@ -349,8 +400,9 @@ void pauseInput(unsigned buttons) {
         }
         else if (pauseItem == P_CONTROLS) pauseControls = 1;
         else if (pauseItem == P_INVERT) DC_ToggleInvertLook(true);
+        else if (pauseItem == P_STICK) DC_StickSpeed(1);
         else if (pauseItem == P_KEYS) DC_ToggleKeyboardMouse(true);
-        else if (pauseItem == P_SPEED) DC_MouseSpeed(true);
+        else if (pauseItem == P_SPEED) DC_MouseSpeed(1);
         else if (pauseItem == P_RUMBLE) DC_ToggleRumble(true);
         else {
             DC_SetPaused(false);
@@ -380,7 +432,7 @@ void pauseDraw() {
         textZ = 3;
         return;
     }
-    const int count = DC_CoopGame() ? pauseItems : pauseItems-1, pauseStep = count > 10 ? 31 : 34;
+    const int count = DC_CoopGame() ? pauseItems : pauseItems-1, pauseStep = count > 11 ? 28 : count > 10 ? 31 : 34;
     rect(150,44,340,58+pauseStep*count,0xff101924,back);
     rect(150,44,340,3,0xff9eddf8,front);
     textZ = top;
@@ -393,40 +445,27 @@ void pauseDraw() {
     } else
 #endif
     if (pauseControls) {
-        static const char *lines[] = {
-            "STICK       LOOK", "Y A X B     MOVE", "Y TWICE     RUN", "R           FIRE  USE", "L           JUMP",
-            "UP          FLASHLIGHT", "DOWN        CROUCH", "LEFT        RELOAD", "RIGHT       NEXT WEAPON",
-            "L   UP      PDA", "L   DOWN    ZOOM", "L   LEFT    LAST WEAPON", "L   RIGHT   FISTS"
-        };
-        static const char *keys[] = {
-            "MOUSE       LOOK", "W A S D     MOVE", "SHIFT       RUN", "LEFT        FIRE  USE", "RIGHT       JUMP",
-            "WHEEL       WEAPON", "MIDDLE  Z   ZOOM", "SPACE       JUMP", "C           CROUCH",
-#ifdef DC_TDM
-            "RIGHT  F    USE", "Q E         LEAN", "TAB         OBJECTIVES", "0 TO 9      WEAPONS"
-#else
-            "F           FLASHLIGHT", "R           RELOAD", "TAB         PDA", "0 TO 9      WEAPONS"
-#endif
-        };
         for (int i=0; i<13; ++i) {
             text(168,66+i*21,2,(pauseControls == 1 ? lines : keys)[i],white);
         }
     } else {
-        char speed[24];
-        sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(false));
+        char speed[24], stick[24];
+        sprintf(speed,"MOUSE SPEED  %d",DC_MouseSpeed(0));
+        sprintf(stick,"STICK SPEED  %d",DC_StickSpeed(0));
         const char *labels[] = {"CONTINUE",
 #ifdef DC_TDM
             "OBJECTIVES",
 #endif
             "GO TO PARTNER",
             "SAVE GAME", "LOAD GAME", "CONTROLS", DC_ToggleInvertLook(false) ? "INVERT LOOK  ON" : "INVERT LOOK  OFF",
-            DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
+            stick, DC_ToggleKeyboardMouse(false) ? "KEYBOARD MOUSE  ON" : "KEYBOARD MOUSE  OFF", speed,
             DC_ToggleRumble(false) ? "JUMP PACK  ON" : "JUMP PACK  OFF",
             "RESTART MAP", "MAIN MENU"};
         text(170,60,3,"PAUSE",0xff9eddf8);
         for (int i=0, y=94; i<pauseItems; ++i) {
             if (i == P_PARTNER && !DC_CoopGame()) continue;
-            if (i == pauseItem) rect(160,y,320,30,0xff345a71,front);
-            text(176,y+8,2,labels[i],i == pauseItem ? white : muted);
+            if (i == pauseItem) rect(160,y,320,pauseStep-3,0xff345a71,front);
+            text(176,y+(pauseStep-17)/2,2,labels[i],i == pauseItem ? white : muted);
             y += pauseStep;
         }
     }
