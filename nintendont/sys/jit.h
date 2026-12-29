@@ -10,6 +10,7 @@
 #define C_NPC (C_MISC + 20)
 #define C_LEFT (C_MISC + 24)
 #define C_FCC (C_MISC + 28)
+#define C_FCR (C_MISC + 40)
 #define C_HOLD (C_MISC + 32)             /* a place for the recompiler */
 #define C_HOLD2 (C_MISC + 36)
 #define J_HASH 13                       /* 2 ^ this many places in the table of blocks */

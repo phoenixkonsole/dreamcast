@@ -394,9 +394,9 @@ int main(void) {
 		if (++of == 60) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; u64 t = timer_us_gettime64();
 			if (STATS + 0 == 2) printf("N64 %lu: %lu ms for 60, shown %lu\n", (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)video_stats.shown); else      /* a long line costs 20 ms */
-			printf("N64 %lu: %lu ms for 60, busy %lu, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels, tasks %lu, rsp %lu K, tris %lu rects %lu tex %lu, blocks %lu + %lu (%lu KB) flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu early %lu lead %d, disc %lu, pace %d, made %lu, pc %08lx\n",
+			printf("N64 %lu: %lu ms for 60, busy %lu, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels, tasks %lu, rsp %lu K, tris %lu rects %lu tex %lu again %lu, blocks %lu + %lu (%lu KB) flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu early %lu lead %d, disc %lu, pace %d, made %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)busy / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10,
-			       (unsigned long)(stats.tasks - was.tasks), (unsigned long)(stats.rsp_ops - was.rsp_ops) / 1000, (unsigned long)(stats.tris - was.tris), (unsigned long)(stats.rects - was.rects), (unsigned long)(stats.tex - was.tex),
+			       (unsigned long)(stats.tasks - was.tasks), (unsigned long)(stats.rsp_ops - was.rsp_ops) / 1000, (unsigned long)(stats.tris - was.tris), (unsigned long)(stats.rects - was.rects), (unsigned long)(stats.tex - was.tex), (unsigned long)(stats.again - was.again),
 			       (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)(jit_stats.again - jwas.again), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.flushes, (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide),
 			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, sound_stats.lead, (unsigned long)page_loads, pace, (unsigned long)(stats.shown - was.shown), (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; memset(&video_stats, 0, sizeof video_stats); second = t; of = 0; busy = 0;

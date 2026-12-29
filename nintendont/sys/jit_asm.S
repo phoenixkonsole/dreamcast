@@ -16,7 +16,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick)
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick), S(jit_near), S(jit_up), S(jit_down), S(jit_round)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -177,6 +177,74 @@ a_find:	.long S(jit_find)
 a_one:	.long S(jit_step)
 a_table: .long S(jit_table)
 a_mask:	.long ((1<<J_HASH)-1)<<3
+
+/* A number to a whole one: fr0 to fpul, rounded as the control register of the FPU says, to the nearest, up, down. r1 and
+ * r4 to r7 stay. The largest ones do not go beyond the end */
+	.align 2
+S(jit_round):
+	mov.l a_fcr,r0
+	mov.l @r0,r0
+	and #3,r0
+	cmp/eq #1,r0
+	bt 7f
+	cmp/eq #2,r0
+	bt S(jit_up)
+	cmp/eq #3,r0
+	bt S(jit_down)
+S(jit_near):
+	ftrc fr0,fpul
+	sts fpul,r2
+	float fpul,fr1
+	fsub fr1,fr0
+	fldi1 fr1
+	fadd fr0,fr0            /* twice what is left, against 1 */
+	fcmp/gt fr1,fr0
+	bt 5f
+	fcmp/eq fr1,fr0
+	bt 3f
+	fneg fr1
+	fcmp/gt fr0,fr1
+	bt 6f
+	fcmp/eq fr0,fr1
+	bf 8f
+	mov r2,r0
+	tst #1,r0
+	bf 6f
+8:	rts
+	nop
+3:	mov r2,r0
+	tst #1,r0
+	bt 8b
+5:	mov r2,r0
+	add #1,r0
+	cmp/gt r2,r0
+	bf 8b
+	rts
+	lds r0,fpul
+S(jit_up):
+	ftrc fr0,fpul
+	sts fpul,r2
+	float fpul,fr1
+	fcmp/gt fr1,fr0
+	bt 5b
+	rts
+	nop
+S(jit_down):
+	ftrc fr0,fpul
+	sts fpul,r2
+	float fpul,fr1
+	fcmp/gt fr0,fr1
+	bf 8b
+6:	mov r2,r0
+	add #-1,r0
+	cmp/gt r0,r2
+	bf 8b
+	rts
+	lds r0,fpul
+7:	rts
+	ftrc fr0,fpul
+	.align 2
+a_fcr:	.long S(cpu)+C_LO+C_FCR
 
 /* Reads r5 (0, 1, 2: 1, 2, 4 bytes) at the address r4 of the N64: r0. Memory, and pages that were translated last, are done
  * here, everything else in C. r4-r7 are free, as for functions in C */

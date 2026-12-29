@@ -21,7 +21,7 @@
 #include "jit.h"
 
 void jit_enter(const void *code);
-extern u8 jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[];
+extern u8 jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[], jit_near[], jit_up[], jit_down[], jit_round[];
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
@@ -434,7 +434,7 @@ int jit_mtc0(int r, u32 v, u32 pc) {
 static u32 deaths;
 int jit_cache(u32 at, int op, u32 pc) { u32 n = deaths; cpu_cache(op, at); return n != deaths || mem_fault() ? go_on_at(pc) : 0; }
 u32 jit_cfc1(int r) { return r == 31 ? (cpu.fcr31 & ~0x800000u) | (cpu.fcc ? 0x800000 : 0) : r ? 0 : 0xB00; }
-void jit_ctc1(int r, u32 v) { if (r == 31) { cpu.fcr31 = v & 0x183FFFF; cpu.fcc = v >> 23 & 1; } }
+void jit_ctc1(int r, u32 v) { if (r == 31) { cpu.fcr31 = v & 0x103FFFF; cpu.fcc = v >> 23 & 1; } }
 u32 jit_lwl(u32 at, u32 old) { int s = (at & 3) * 8; u32 v = mem_read(at & ~3, 2); return s ? v << s | (old & ((1u << s) - 1)) : v; }
 u32 jit_lwr(u32 at, u32 old) { int s = 24 - (at & 3) * 8; u32 v = mem_read(at & ~3, 2); return s ? v >> s | (old & ~(~0u >> s)) : v; }
 void jit_swl(u32 at, u32 r) { int s = (at & 3) * 8; mem_write(at & ~3, s ? r >> s | (mem_read(at & ~3, 2) & ~(~0u >> s)) : r, 2); }
@@ -809,6 +809,10 @@ static int fpu(int i) {                             /* instruction 17 without br
 		case 6: a = fuse(f, 0); t = fdef(d, a); if (t != a) E(0xF00C | t << 8 | a << 4); fdone(d, t); return 1;
 		case 33: a = fuse(f, 0); E(0xF01D | a << 8); d_mode(1); E(0xF0AD); d_end(d); return 1;
 		case 13: a = fuse(f, 0); t = fdef(d, 0); E(0xF03D | a << 8); E(0xF00D | t << 8); fdone(d, t); return 1;
+		case 12: case 14: case 15: case 36:         /* rounded: fr0 to fpul, only r0, r2 and fr0 to fr2 are lost */
+			a = fuse(f, 0); if (a) E(0xF00C | a << 4); t_reg = -1;
+			constant((u32)(uintptr_t)(n == 12 ? jit_near : n == 14 ? jit_up : n == 15 ? jit_down : jit_round), 0); E(0x400B); NOP();
+			t = fdef(d, 0); E(0xF00D | t << 8); fdone(d, t); return 1;
 		}
 		return 0;
 	}
@@ -952,11 +956,17 @@ static void translate_(int i) {
 		if (rs == 0 && (rd == C0_COUNT || rd == C0_RANDOM)) { save_low(); MOVI(rd, 4); call_c(jit_mfc0); after_call(); if (rt) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return; }
 		if (only_kept(op)) { int h = use(rt, 2); constant((u32)(uintptr_t)&cpu.cop0[rd], 0); E(0x2002 | h << 4); return; }
 		if (rs == 4 && !ins[i].slot) {
-			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
-			TST(0, 0); q_abort(); return;
+			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); u16 *p = NULL;
+			if (rd == C0_STATUS) {          /* interrupts are only switched off, or stay so: nothing else can come of it */
+				constant((u32)(uintptr_t)&cpu.cop0[C0_STATUS], 1); LDL(0, 1, 0); SHLR(0); SHLL(0); CMPEQ(5, 0); E(0x8B01); p = o; NOP(); STL(5, 0, 1);
+			}
+			MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
+			TST(0, 0); q_abort(); if (p) *p = 0xA000 | (int)(o - p - 2); return;
 		}
 		if (rs == 0 && rd != C0_COUNT && rd != C0_RANDOM) { if (!rt) return; constant((u32)(uintptr_t)&cpu.cop0[rd], 0); int d = def(rt, 2); E(0x6002 | d << 8); done(rt, d); return; } break;
 	case 17: if (fpu(i)) return;
+		if (rs == 2 && rd == 31) { if (!rt) return; ctx_load(C_FCC, 2); E(0x4228); E(0x4218); SHLR(2); t_reg = -1; int d = def(rt, 0); ctx_load(C_FCR, d); OR(2, d); done(rt, d); return; }
+		if (rs == 6 && rd == 31) { int h = use(rt, 2); base_reg = t_reg = -1; MOV(h, 1); E(0x4118); SHLL(1); MOVT(1); ctx_store(1, C_FCC); constant(0x103FFFF, 1); AND(h, 1); ctx_store(1, C_FCR); return; }
 		if (rs == 2) { save_low(); MOVI(rd, 4); call_c(jit_cfc1); after_call(); if (rt) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return; }
 		if (rs == 6) { save_low(); int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); call_c(jit_ctc1); after_call(); return; }
 		if (rs >= 16) { u32 set = freads(op) | fwrites(op); (void)set; save_low(); fp_store(~0u); constant(op, 4); call_c(jit_fpu); after_call(); q.fin &= ~fwrites(op); if ((op & 63) >= 48) t_reg = -1; return; }
@@ -1373,7 +1383,8 @@ static u16 *build(u32 pc, Block *b) {
 			/* what has no place must be in memory */
 			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if (q.mac == 2 && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
 			int cyc = q.cycles; State end = q; q = first; q.dirty |= end.dirty; q.fdirty |= end.fdirty; q.cycles = 0;
-			if (spins) { MOVI(100, 0); SUB(0, 12); }
+			if (to == here && !ins[i].op) MOVI(0, 12);       /* nothing can change it but an interrupt */
+			else if (spins) { MOVI(100, 0); SUB(0, 12); }
 			cycles_off(cyc); CMPPL(12); out(0, loop_pc, X_TIME, -1); t_reg = base_reg = -1;
 			{ int d = (int)(loop_at - o) - 2; if (d < -2048) FAR(); E(0xA000 | (d & 0xFFF)); NOP(); }
 			looped:
@@ -1381,6 +1392,7 @@ static u16 *build(u32 pc, Block *b) {
 			{ int d = (int)(o - past) - 2; if (d > 127) FAR(); *past |= d; } (void)ko;
 			q = keep; continue;
 		}
+		if (to == here && !ins[i].op) { E(want ? 0x8B00 : 0x8900); MOVI(0, 12); }
 		out(want, to, X_JUMP, likely_ ? i : -1);
 	}
 	if (!ended) {
