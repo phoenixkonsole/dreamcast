@@ -1556,9 +1556,16 @@ static void v_user(u8 *ram, Vdp1 *r) { r->userclipX1 = v1(r->addr + 12); r->user
 static void v_system(u8 *ram, Vdp1 *r) { r->systemclipX1 = r->systemclipY1 = 0; r->systemclipX2 = v1(r->addr + 20); r->systemclipY2 = v1(r->addr + 22); }
 static void v_local(u8 *ram, Vdp1 *r) { r->localX = v1(r->addr + 12); r->localY = v1(r->addr + 14); }
 
+extern int vdp1_frame_written; extern u8 *Vdp1FrameBuffer;
 static void erased(struct Frame *f) {
 	f->n = 0; f->erase = Vdp1Regs->EWDR;
 	f->ex0 = (Vdp1Regs->EWLR >> 6) & 0x1F8; f->ey0 = Vdp1Regs->EWLR & 0x1FF; f->ex1 = (Vdp1Regs->EWRR >> 6) & 0x3F8; f->ey1 = (Vdp1Regs->EWRR & 0x1FF) + 1;
+	/* What the program itself writes there is not shown, but some read it again: the menus of the Sega Flash discs take their
+	 * background from it and expect it to be clear */
+	if (!vdp1_frame_written) return;
+	const int pitch = (Vdp1Regs->TVMR & 3) == 3 ? 512 : 1024, from = (Vdp1Regs->EWLR >> 9 & 63) * 16, to = (Vdp1Regs->EWRR >> 9) * 16;
+	for (int y = f->ey0; y < f->ey1 && (y + 1) * pitch <= 0x40000; y++) for (int x = from; x < to && x < pitch; x += 2) *(u16 *)(Vdp1FrameBuffer + y * pitch + x) = __builtin_bswap16(f->erase);
+	vdp1_frame_written = 0;
 }
 static int hides, drawn_last;
 static void forget_old(struct Frame *f) { if (f->first) { f->n -= f->first; memmove(f->item, f->item + f->first, f->n * sizeof(Item)); f->first = 0; } }

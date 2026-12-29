@@ -35,6 +35,7 @@
 
 u8 * Vdp1Ram;
 u8 * Vdp1FrameBuffer;
+int vdp1_frame_written;    /* the program has written to it since it was cleared */
 
 VideoInterface_struct *VIDCore=NULL;
 u16 vdp2_page[128], vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
@@ -153,6 +154,7 @@ void FASTCALL Vdp1FrameBufferWriteByte(u32 addr, u8 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteByte(Vdp1FrameBuffer, addr, val);
 }
 
@@ -167,6 +169,7 @@ void FASTCALL Vdp1FrameBufferWriteWord(u32 addr, u16 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteWord(Vdp1FrameBuffer, addr, val);
 }
 
@@ -181,6 +184,7 @@ void FASTCALL Vdp1FrameBufferWriteLong(u32 addr, u32 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteLong(Vdp1FrameBuffer, addr, val);
 }
 
