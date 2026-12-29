@@ -21,7 +21,7 @@ static float tour(float dt) {
 #if RK_TOUR == 2                                            /* all cars, one after the other */
     static const char keys[] = "sddaRRRRRRRRRRRRRRRRRRRRRR"; static float wait = 1;
 #elif RK_TOUR == 3                                          /* settings, about, then a whole cup: F is the finish */
-    static const char keys[] = "sddda.Lbda.bdda.da.F..a.F..a.F..a.F..a.F..a...b..."; static float wait = 1;
+    static const char keys[] = "sddda.Lbda.bda.bdda.da.F..a.F..a.F..a.F..a.F..a...b..."; static float wait = 1;
 #else
     static const char keys[] = "s.ddaRRRRdab.a.aR.dddd.b.dda.b.uuaRRa......."; static float wait = 2;
 #endif

@@ -1252,7 +1252,11 @@ int StartMultiplayerGameMenu() {
   DLLNetgame->flags = NF_RANDOMIZE_RESPAWN;
   DLLNewUIWindowLoadBackgroundImage(main_wnd, "multimain.ogf");
   DLLNewUIWindowOpen(main_wnd);
+#ifdef D3_PORT
+  if (DLLMultiLoadSettings(DLLcf_GetWritableBaseDirectory() / "default.mps")) {
+#else
   if (DLLMultiLoadSettings(DLLcf_GetWritableBaseDirectory() / "custom" / "settings" / "default.mps")) {
+#endif
     DLLEditSetText(mission_name_edit, DLLNetgame->name);
 #ifndef DEMO
     p = DLLGetMissionName(DLLNetgame->mission);

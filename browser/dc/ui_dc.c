@@ -27,7 +27,7 @@
 #define W 640
 #define H 480
 #define MARGIN 24               /* televisions hide the edge of the picture */
-#define PANEL (drawn_mode == MENU ? 346 : 304)      /* height */
+#define PANEL (drawn_mode == MENU ? 388 : drawn_mode == HELP ? 330 : 304)   /* height */
 
 #define PANEL_COLOUR 0xfa141c26
 #define DISABLED 0xff1b242e
@@ -43,10 +43,12 @@ static struct {
 	uint64_t status_at, scroll_at;
 } page;
 static volatile bool changed;
+static int px, py;              /* pointer */
+static bool pointer_hidden;     /* moved with the D-pad inside of a panel */
 
 void dc_ui_changed(void) { changed = true; }
 
-enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS, C_MEDIA };
+enum command { C_BACK, C_FORWARD, C_RELOAD, C_STOP, C_HOME, C_OPEN, C_KEY, C_YOUTUBE, C_LANGUAGE, C_ZOOM, C_SAVE, C_MARK, C_MARKS_SAVE, C_FORGET, C_OPTIONS, C_MEDIA, C_JUMP };
 static struct { uint8_t what; int value; char *text; } commands[64];
 static unsigned c_in, c_out;
 static int scroll_x, scroll_y;
@@ -68,6 +70,18 @@ static void order(enum command what, int value, char *text)
 static int clamp(int v, int low, int high)
 {
 	return v < low ? low : v > high ? high : v;
+}
+
+/* What the D-pad chose on the page, in a frame; coordinates of the picture
+ * of the page. It goes
+ * when the page moves or changes: the pointer is no longer on it then. */
+static struct { bool on; struct dc_box at; } chosen;
+
+static void choose_none(void)
+{
+	if (chosen.on)
+		changed = true;
+	chosen.on = false;
 }
 
 /* collected while NetSurf is busy, but not more than a screen */
@@ -97,6 +111,7 @@ void dc_ui_title(const char *text) { copy(page.title, sizeof(page.title), text);
 void dc_ui_url(const char *text)
 {
 	copy(page.url, sizeof(page.url), text);
+	choose_none();
 }
 
 void dc_ui_status(const char *text)
@@ -141,6 +156,7 @@ void dc_ui_extent(int top, int height)
 {
 	if (top == page.top && height == page.height)
 		return;
+	choose_none();
 	page.top = top;
 	page.height = height;
 	page.scroll_at = timer_ms_gettime64();
@@ -306,6 +322,39 @@ static void zoom(struct browser_window *bw)
 		dc_gui_scroll(0, (int)((int64_t)top * after / before) - page.top);
 }
 
+/* the D-pad: to the next link, or if there is none in sight a part of the screen on */
+static void jump(struct browser_window *bw, int dx, int dy)
+{
+	float scale, left, top;
+	struct dc_box screen, at = { 0 };
+	int sx, sy;
+
+	dc_ui_view(&scale, &left, &top);
+	dc_gui_scrolled(&sx, &sy);
+	int x = (px - left) / scale + sx, y = (py - top) / scale + sy;
+	screen = (struct dc_box){ sx, sy, sx + W, sy + H };
+	bool there = dc_jump(bw, dx, dy, &screen, &x, &y, &at);
+	if (!there) {           /* the pointer stays on its place of the page, so nothing is left out */
+		dc_gui_scroll(dx * 100, dy * 140);
+		dc_gui_scrolled(&sx, &sy);
+		screen = (struct dc_box){ sx, sy, sx + W, sy + H };
+		there = dc_jump(bw, dx, dy, &screen, &x, &y, &at);
+		x = clamp(x, sx, sx + W - 1);
+		y = clamp(y, sy, sy + H - 1);
+	}
+	px = (x - sx) * scale + left;
+	py = (y - sy) * scale + top;
+	dc_pointer(px, py);
+	if (!there)
+		return;
+	mutex_lock(&lock);
+	chosen.at = (struct dc_box){ at.x0 - sx, at.y0 - sy, at.x1 - sx, at.y1 - sy, at.in_list };
+	chosen.on = true;
+	pointer_hidden = false;
+	changed = true;
+	mutex_unlock(&lock);
+}
+
 bool dc_ui_commands(void)
 {
 	struct browser_window *bw = dc_gui_window();
@@ -328,7 +377,10 @@ bool dc_ui_commands(void)
 			break;
 		any = true;
 		switch (what) {
+		case C_JUMP: jump(bw, value % 2, value / 2); break;
 		case C_BACK:
+			if (dc_jump_close(bw))
+				break;
 			if (browser_window_back_available(bw))
 				browser_window_history_back(bw, false);
 			break;
@@ -525,24 +577,22 @@ void ui_centred(int font, float x, float w, float y, uint32_t colour, const char
 
 /* ------------------------------------------------------------------- menu */
 
-static enum { PAGE, MENU, KEYS, MARKS } mode;
+static enum { PAGE, MENU, KEYS, MARKS, HELP } mode;
 static float shown;             /* 0..1 how far the panel is up */
 static int drawn_mode = MENU;   /* what the panel shows while it leaves */
-static int px, py;              /* pointer */
-static bool pointer_hidden;     /* moved with the D-pad inside of a panel */
 static bool by_pad;             /* the last choice was made with it */
 static int menu_at;
 static bool unsaved;            /* settings changed in the menu */
 
 enum { M_BACK, M_FORWARD, M_RELOAD, M_ADDRESS, M_YOUTUBE, M_LARGER, M_HOME, M_MARKS, M_LANGUAGE, M_LAYOUT, M_EDGE,
-       M_SMALLER, M_ADS, M_SCRIPT, M_COUNT };
+       M_SMALLER, M_ADS, M_SCRIPT, M_SPEED, M_HELP, M_COUNT };
 
-#define ROW 6                           /* tiles in the first two rows, below them two switches */
+#define ROW 6                           /* tiles in the first two rows, below them four switches */
 
 static void tile_box(int i, int *x, int *y)
 {
-	*x = MARGIN + (i >= M_ADS ? (i - M_ADS) * 297 : (i % ROW) * 99);
-	*y = 80 + (i / ROW) * 92;
+	*x = MARGIN + (i >= M_ADS ? (i - M_ADS) % 2 * 297 : (i % ROW) * 99);
+	*y = i >= M_ADS ? 264 + (i - M_ADS) / 2 * 42 : 80 + (i / ROW) * 92;
 }
 #define TILE_W 95
 #define TILE_H 84
@@ -610,6 +660,8 @@ static void choose(int i)
 	case M_LAYOUT: dc_settings.keys_german = !dc_settings.keys_german; changed = unsaved = true; return;        /* the menu stays */
 	case M_LARGER: zoom_by(1); return;
 	case M_SMALLER: zoom_by(-1); return;
+	case M_SPEED: dc_settings.speed = (dc_settings.speed + 1) % DC_SPEEDS; changed = unsaved = true; return;
+	case M_HELP: open_panel(HELP); return;
 	case M_EDGE: dc_settings.edge = !dc_settings.edge; changed = unsaved = true; return;
 	case M_ADS:
 	case M_SCRIPT:
@@ -634,7 +686,7 @@ static void draw_menu(int top)
 		T("Bookmarks", "Lesezeichen"), T("English", "Deutsch"), dc_settings.keys_german ? T("Keys: DE", "Tasten: DE") : T("Keys: US", "Tasten: US"),
 		dc_settings.edge ? T("Edge: on", "Rand: an") : T("Edge: off", "Rand: aus"),
 		T("Smaller", "Kleiner") };
-	char percent[16], ads[48];
+	char percent[16], ads[48], speed[40];
 	const int refused = dc_ads_count(false);
 
 	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, page.title[0] ? page.title :
@@ -646,11 +698,13 @@ static void draw_menu(int top)
 		sprintf(ads, T("Ad blocker: on (%d here)", "Werbeblocker: an (%d hier)"), refused);
 	else
 		strcpy(ads, dc_settings.ads ? T("Ad blocker: on", "Werbeblocker: an") : T("Ad blocker: off", "Werbeblocker: aus"));
+	sprintf(speed, T("Pointer speed: %d of %d", "Zeigertempo: %d von %d"), dc_settings.speed + 1, DC_SPEEDS);
 	for (int i = M_ADS; i < M_COUNT; i++) {
 		int x, y;
 		tile_box(i, &x, &y);
 		ui_area(x, y + top, tile_w(i), tile_h(i), 8, i == menu_at ? UI_ACCENT : UI_TILE);
-		ui_centred(UI_TEXT, x, tile_w(i), y + top + 9, UI_WHITE, i == M_ADS ? ads :
+		ui_centred(UI_TEXT, x, tile_w(i), y + top + 9, UI_WHITE, i == M_ADS ? ads : i == M_SPEED ? speed :
+			   i == M_HELP ? T("Controls", "Tastenbelegung") :
 			   dc_settings.script ? T("JavaScript: on", "JavaScript: an") : T("JavaScript: off", "JavaScript: aus"));
 	}
 	for (int i = 0; i < M_ADS; i++) {
@@ -663,6 +717,45 @@ static void draw_menu(int top)
 		       on ? UI_WHITE : 0xff556370);
 		ui_centred(UI_TEXT, x, TILE_W, y + 56, on ? UI_WHITE : 0xff556370, names[i]);
 	}
+}
+
+/* what the buttons do on a page */
+static void draw_help(int top)
+{
+	const char *const lines[][2] = {
+		{ T("D-pad", "Steuerkreuz"), T("to the next link or field, hold: scroll", "zum nächsten Link oder Feld, halten: rollen") },
+		{ "Stick", T("move the pointer", "Zeiger bewegen") },
+		{ "A", T("click", "klicken") },
+		{ "B", T("back", "zurück") },
+		{ "X", T("type: an address, or into the chosen field", "tippen: Adresse, oder in das gewählte Feld") },
+		{ "Y", T("reload, or stop loading", "neu laden, oder Laden anhalten") },
+		{ "L / R", T("a screen up / down", "einen Bildschirm hoch / runter") },
+		{ "START", T("menu", "Menü") } };
+
+	ui_text(UI_BOLD, MARGIN, top + 16, UI_WHITE, T("Controls", "Tastenbelegung"), 0);
+	for (unsigned i = 0; i < sizeof(lines) / sizeof(*lines); i++) {
+		const int y = top + 52 + i * 29;
+		ui_area(MARGIN, y, 120, 25, 7, UI_TILE);
+		ui_centred(UI_TEXT, MARGIN, 120, y + 4, UI_WHITE, lines[i][0]);
+		ui_text(UI_TEXT, MARGIN + 136, y + 4, UI_WHITE, lines[i][1], W - 2 * MARGIN - 136);
+	}
+}
+
+/* rows: two of tiles, two of two switches each */
+static void menu_move(int dx, int dy)
+{
+	static int column;              /* to come back from the wide switches */
+	int row = menu_at < M_ADS ? menu_at / ROW : 2 + (menu_at - M_ADS) / 2;
+
+	if (row < 2)
+		column = menu_at % ROW;
+	else if (column / 3 != (menu_at - M_ADS) % 2)
+		column = (menu_at - M_ADS) % 2 * 3 + 1;
+	if (dx != 0)
+		column = row < 2 ? (column + dx + ROW) % ROW : (column + 3) % ROW;
+	row = (row + dy + 4) % 4;
+	menu_at = row < 2 ? row * ROW + column : M_ADS + (row - 2) * 2 + column / 3;
+	changed = true;
 }
 
 static int tile_under(void)
@@ -1080,7 +1173,9 @@ static uint64_t caret_until;
 
 static bool page_input(const struct dc_input *in)
 {
+	const uint32_t dpad = CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT;
 	static float speed;
+	static int held;                /* pictures */
 	int dx = 0, dy = 0;
 
 	if (in->pressed & CONT_START || in->right) {
@@ -1102,7 +1197,12 @@ static bool page_input(const struct dc_input *in)
 		dy -= H - 40;
 	if (in->pressed & DC_PAD_R)
 		dy += H - 40;
-	if (in->pad & (CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
+	if (in->pressed & dpad) {       /* a push: the next link; held: scroll */
+		held = 0;
+		const uint32_t p = in->pressed;
+		order(C_JUMP, p & CONT_DPAD_DOWN ? 2 : p & CONT_DPAD_UP ? -2 : p & CONT_DPAD_RIGHT ? 1 : -1, NULL);
+	}
+	if (in->pad & dpad && ++held > 18) {
 		speed = speed < 6 ? 6 : speed < 22 ? speed + 0.3f : 22;
 		dy += in->pad & CONT_DPAD_DOWN ? speed : in->pad & CONT_DPAD_UP ? -speed : 0;
 		dx += in->pad & CONT_DPAD_RIGHT ? speed : in->pad & CONT_DPAD_LEFT ? -speed : 0;
@@ -1139,6 +1239,8 @@ bool dc_ui_input(const struct dc_input *in)
 	py = in->y;
 	if (glyphs == NULL)
 		return false;
+	if (in->moved || in->click || (chosen.at.in_list && in->pressed & (CONT_A | CONT_B)))     /* the list closes */
+		choose_none();
 	if (in->moved || in->click)
 		by_pad = false;
 	else if (dx != 0 || dy != 0)
@@ -1155,6 +1257,11 @@ bool dc_ui_input(const struct dc_input *in)
 	}
 	if (mode == PAGE)
 		return dc_yt_active() ? dc_yt_input(in, &pointer_hidden) : page_input(in);
+	if (mode == HELP) {
+		if (in->pressed & (CONT_A | CONT_B | CONT_START) || in->click || in->right)
+			open_panel(MENU);
+		return true;
+	}
 	if (in->pressed & (CONT_B | (mode != KEYS ? CONT_START : 0)) || in->right) {
 		close_panel();
 		return true;
@@ -1176,20 +1283,8 @@ bool dc_ui_input(const struct dc_input *in)
 		changed = true;
 	}
 	if (mode == MENU) {
-		if (dx != 0)
-			menu_at = menu_at >= M_ADS ? M_ADS + M_SCRIPT - menu_at :
-				menu_at / ROW * ROW + (menu_at % ROW + dx + ROW) % ROW;
-		if (dy != 0) {
-			static int column;      /* to come back from the wide switches */
-			int row = menu_at / ROW;
-			if (row < 2)
-				column = menu_at % ROW;
-			else if (column / 3 != menu_at - M_ADS)
-				column = (menu_at - M_ADS) * 3 + 1;
-			row = (row + dy + 3) % 3;
-			menu_at = row < 2 ? row * ROW + column : M_ADS + column / 3;
-		}
-		changed |= dx != 0 || dy != 0;
+		if (dx != 0 || dy != 0)
+			menu_move(dx, dy);
 		if (hit)
 			choose(menu_at);
 	} else if (mode == KEYS) {
@@ -1256,7 +1351,9 @@ void dc_ui_key(int k, uint8_t mods, int region)
 	switch (k) {
 	case 0x29:                                              /* Esc */
 	case 0x3a:                                              /* F1 */
-		if (mode != PAGE)
+		if (mode == HELP)
+			open_panel(MENU);
+		else if (mode != PAGE)
 			close_panel();
 		else if (dc_yt_active())
 			dc_yt_key(NS_KEY_ESCAPE);
@@ -1318,12 +1415,14 @@ void dc_ui_key(int k, uint8_t mods, int region)
 	if (mode == MENU) {
 		pointer_hidden = true;
 		if (code == NS_KEY_LEFT || code == NS_KEY_RIGHT)
-			menu_at = menu_at / ROW * ROW + (menu_at % ROW + (code == NS_KEY_LEFT ? ROW - 1 : 1)) % ROW;
+			menu_move(code == NS_KEY_LEFT ? -1 : 1, 0);
 		else if (code == NS_KEY_UP || code == NS_KEY_DOWN)
-			menu_at = (menu_at + ROW) % M_COUNT;
+			menu_move(0, code == NS_KEY_UP ? -1 : 1);
 		else if (code == NS_KEY_CR)
 			choose(menu_at);
 		changed = true;
+	} else if (mode == HELP) {
+		open_panel(MENU);
 	} else if (mode == KEYS)
 		type(code);
 	else if (mode == MARKS) {
@@ -1399,16 +1498,17 @@ static void notice(uint64_t now)
 {
 	const bool busy = page.loading;
 	const char *s = page.status;
+	const int y = py > H - 120 ? MARGIN - 8 : H - MARGIN - 30;      /* not above what the pointer is on */
 	int w;
 
 	if (!busy && !(page.link && s[0]) && !(s[0] && now - page.status_at < 2000))
 		return;
 	w = ui_width(UI_TEXT, s);
 	w = (w > 480 ? 480 : w) + 24 + (busy ? 30 : 0);
-	ui_area(MARGIN - 8, H - MARGIN - 30, w, 32, 10, 0xe0141c26);
+	ui_area(MARGIN - 8, y, w, 32, 10, 0xe0141c26);
 	if (busy)
-		ui_spinner(MARGIN, H - MARGIN - 26, now);
-	ui_text(UI_TEXT, MARGIN + 4 + (busy ? 28 : 0), H - MARGIN - 23, UI_WHITE, s, 480);
+		ui_spinner(MARGIN, y + 4, now);
+	ui_text(UI_TEXT, MARGIN + 4 + (busy ? 28 : 0), y + 7, UI_WHITE, s, 480);
 }
 
 void dc_ui_draw(int x, int y)
@@ -1427,6 +1527,20 @@ void dc_ui_draw(int x, int y)
 		ui_plain(W - 7, 0, 5, H, 0x30000000);
 		ui_plain(W - 7, (float)(H - h) * page.top / (page.height - H), 5, h, 0xc0e85d04);
 	}
+	if (!yt && mode == PAGE && chosen.on) {
+		float scale, left, up;
+		dc_ui_view(&scale, &left, &up);
+		const float x0 = chosen.at.x0 * scale + left - 3, y0 = chosen.at.y0 * scale + up - 3;
+		const float x1 = chosen.at.x1 * scale + left + 3, y1 = chosen.at.y1 * scale + up + 3;
+		for (int i = 0; i < 2; i++) {           /* seen on every colour */
+			const float o = i == 0 ? 2 : 1, d = i == 0 ? 5 : 3;
+			const uint32_t c = i == 0 ? 0xff141c26 : UI_ACCENT;
+			ui_plain(x0 - o, y0 - o, x1 - x0 + 2 * o, d, c);
+			ui_plain(x0 - o, y1 + o - d, x1 - x0 + 2 * o, d, c);
+			ui_plain(x0 - o, y0 - o, d, y1 - y0 + 2 * o, c);
+			ui_plain(x1 + o - d, y0 - o, d, y1 - y0 + 2 * o, c);
+		}
+	}
 	if (yt)
 		dc_yt_draw(now);
 	else if (mode == PAGE)
@@ -1443,11 +1557,14 @@ void dc_ui_draw(int x, int y)
 			draw_menu(top);
 		else if (drawn_mode == MARKS)
 			draw_marks(top);
+		else if (drawn_mode == HELP)
+			draw_help(top);
 		else
 			draw_keys(top);
 		ui_text(UI_TEXT, MARGIN, top + PANEL - (drawn_mode == MENU ? 38 : 35), UI_GREY,
 		     drawn_mode == MARKS ? T("A  Open     X  Delete     L/R  Page     B  Close",
-					     "A  Öffnen     X  Löschen     L/R  Blättern     B  Schließen") : drawn_mode == MENU ?
+					     "A  Öffnen     X  Löschen     L/R  Blättern     B  Schließen") : drawn_mode == HELP ?
+		     T("B  Back to the menu", "B  Zurück zum Menü") : drawn_mode == MENU ?
 		     T("A  Choose     B  Close", "A  Auswählen     B  Schließen") :
 		     T("A Type  X Delete  Y Space  L Shift  R Symbols  START Done  B Close",
 		       "A Tippen  X Löschen  Y Leer  L Groß  R Zeichen  START Fertig  B Zu"), W - 2 * MARGIN);
@@ -1455,7 +1572,7 @@ void dc_ui_draw(int x, int y)
 	mutex_unlock(&lock);
 	const bool hand = page.link && mode == PAGE && !yt;
 	if (!pointer_hidden && (!yt || mode != PAGE || dc_yt_pointer()))
-		ui_symbol(hand ? S_HAND : S_ARROW, x - (hand ? 9 : 2), y - 2, UI_WHITE);
+		ui_symbol(hand ? S_HAND : S_ARROW, x - (hand ? 13 : 3), y - 3, UI_WHITE);
 }
 
 bool dc_ui_init(void)

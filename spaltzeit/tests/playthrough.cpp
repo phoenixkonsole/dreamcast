@@ -594,11 +594,60 @@ static void menu(Game &g) {
     check(!strcmp(text::tr("Pause"), text::english ? "Paused" : "Pause"), "Übersetzung fehlt");
     press(1, 0, false);
     check(text::english == was, "Sprache wechselt nicht zurück");
+    // Seite „Steuerung“: jede Zeile mit Steuerkreuz und A, B führt zurück, START beginnt aus jeder Zeile
+    press(0, 1, false);
+    check(g.row == Game::CONTROLS, "Steuerung nicht erreichbar");
+    press(0, 1, false);
+    check(g.row == Game::CONTROLS, "Zeile unter der letzten");
+    press(0, 0, true);
+    check(g.panel && g.slot == Game::SLOT_SENSE, "Seite Steuerung öffnet nicht");
+    for (int k = 0; k < 20; ++k) press(1, 0, false);
+    check(g.handling.sense == Handling::MOST && g.handling.rate() > 1.9f, "Empfindlichkeit oben");
+    press(0, 0, true);
+    check(g.handling.sense == 1 && g.handling.rate() < .6f, "Empfindlichkeit beginnt mit A nicht von vorn");
+    press(-1, 0, false);
+    check(g.handling.sense == 1, "Empfindlichkeit unten");
+    press(0, 1, false);
+    press(0, 0, true);
+    check(g.handling.flip, "Umkehren geht nicht an");
+    press(0, 1, false);
+    press(0, 0, true);
+    check(!g.panel && g.screen == Game::TITLE && g.row == Game::CONTROLS, "Zurück schließt die Seite nicht");
+    press(0, 0, true);
+    { Input in; in.back = true; g.step(in, 1 / 30.f); }
+    check(!g.panel && g.screen == Game::TITLE, "B schließt die Seite nicht");
+    { Input in; in.use = true; g.step(in, 1 / 30.f); }
+    check(g.screen == Game::INTRO && g.chapter == Game::CHAPTERS, "START beginnt nicht das gewählte Kapitel");
+    // Pause: B und START führen zurück ins Spiel, die Einstellungen überstehen den Weg zum Titelbild
+    g.screen = Game::PLAY;
+    auto rest = [&](int dy, bool ok, bool use = false, bool back = false) { Input in; in.dy = dy; in.ok = ok; in.use = use; in.back = back; g.stepPause(in); };
+    auto stop = [&] { g.paused = true; g.choice = Game::RESUME; };
+    stop(); rest(0, false, false, true); check(!g.paused, "B beendet die Pause nicht");
+    stop(); rest(0, false, true); check(!g.paused, "START beendet die Pause nicht");
+    stop(); rest(1, false); rest(0, true); check(g.paused && g.panel, "Steuerung aus der Pause");
+    rest(0, false, false, true); check(g.paused && !g.panel, "B führt nicht in die Pause zurück");
+    rest(0, true); rest(0, false, true); check(!g.paused && !g.panel, "START auf der Seite führt nicht ins Spiel");
+    stop(); rest(1, false); rest(1, false); rest(1, false); check(g.choice == Game::QUIT, "Zum Titelbild nicht erreichbar");
+    rest(0, true); check(g.screen == Game::TITLE && !g.paused && g.handling.sense == 1 && g.handling.flip, "Einstellungen gehen verloren");
+    g.handling = {};
     g.saved = {3, Game::ICE, ice::DUEL};
     g.title();
     check(g.row == Game::CONTINUE, "Spielstand wird nicht angeboten");
     press(0, 0, true);
     check(g.screen == Game::PLAY && g.lake == ice::DUEL, "Weiterspielen führt nicht zum Abschnitt");
+    for (int chosen = 0; chosen < 2; ++chosen) {        // START auf „Steuerung“: Spielstand, außer ein Kapitel wurde gewählt
+        g.saved = {3, Game::ICE, ice::DUEL};
+        g.title();
+        g.pick = 1;
+        press(0, 1, false);
+        if (chosen) press(1, 0, false);
+        press(0, 1, false);
+        press(0, 1, false);
+        Input in;
+        in.use = true;
+        g.step(in, 1 / 30.f);
+        check(chosen ? g.screen == Game::INTRO && g.chapter == 2 : g.screen == Game::PLAY && g.lake == ice::DUEL, "START auf Steuerung beginnt das Falsche");
+    }
     g.saved = {Game::CHAPTERS + 1, 0, Mark::FRESH};
     g.title();
     check(g.row == Game::CHAPTER, "Ein Kapitel, das es nicht gibt, wird angeboten");

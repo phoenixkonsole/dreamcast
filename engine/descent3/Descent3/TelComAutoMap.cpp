@@ -174,6 +174,7 @@
 #include "gamesequence.h"
 #include "Mission.h"
 #include "polymodel.h"
+#include "padui.h"
 #include "player.h"
 #include "marker.h"
 #include "hlsoundlib.h"
@@ -760,8 +761,12 @@ void TCAMDrawMenu() {
   grtext_SetColor(GR_RGB(255, 255, 255));
 
   snprintf(str, sizeof(str), TXT_TCAM_TERRAIN, AM_terrain ? TXT_STRING_OFF : TXT_STRING_ON);
+  if (padui_On())
+    snprintf(str, sizeof(str), "A - Turn terrain %s    B - Back", AM_terrain ? TXT_STRING_OFF : TXT_STRING_ON);
   grtext_CenteredPrintf(0, AM_tcs->Monitor_coords[MONITOR_MAIN].bottom - (fontheight * 3) + (fontheight / 2), str);
   snprintf(str, sizeof(str), "%s", TXT_TCAM_INSTRUCTIONS);
+  if (padui_On())
+    strcpy(str, "Y - Center on player    X - Realign to gravity");
   grtext_CenteredPrintf(0, AM_tcs->Monitor_coords[MONITOR_MAIN].bottom - (fontheight * 2) + (fontheight / 2), str);
 
   // Use HUD font for part that overlays the 3D

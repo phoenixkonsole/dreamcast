@@ -473,7 +473,7 @@ int qrx_hg_read565(uint16_t *to, int pitch, int w, int h)
 }
 
 /* on the desktop's thread */
-static void scene(Hg *c)
+static void scene(Hg *c, QWin *over)                     /* over: windows from this one up lie on it */
 {
     static const int kind[3] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY };
     int i, f = c->fill ^ 1;
@@ -482,9 +482,10 @@ static void scene(Hg *c)
     PVR_SET(PVR_PT_ALPHA_REF, c->ptref[f]);
     for (i = 0; i < 3; i++) {
         List *l = &c->l[f][i];
-        if (!l->n) continue;
+        if (!l->n && !(over && i == 2)) continue;
         pvr_list_begin(kind[i]);
-        pvr_prim(l->v, l->n * 32);
+        if (l->n) pvr_prim(l->v, l->n * 32);
+        if (over && i == 2) video_overlays(over);
         pvr_list_finish();
     }
 }
@@ -496,28 +497,33 @@ int hg_pending(void)
     return 0;
 }
 /* The program whose window has the whole screen and shows its 3D picture: 1 when the screen is its. */
-int hg_direct(int blocked)
+int hg_direct(int blocked, int dirty)
 {
     Hg *c;
-    QWin *w;
+    QWin *w, *over = NULL;                              /* the controller's menu, keyboard and notes: with the game below them */
     int r = 0;
     qrx_lock();
-    for (w = wm_top; w && (w->minimized || (w->flags & QWF_HIDDEN)); w = w->below) ;
+    for (w = wm_top; w; w = w->below) {
+        if (w->minimized || (w->flags & QWF_HIDDEN)) continue;
+        if ((w->flags & (QWF_SHELL | QWF_NOFOCUS | QWF_TOPMOST | QWF_DESKTOP)) != (QWF_SHELL | QWF_NOFOCUS | QWF_TOPMOST)) break;
+        over = w;
+    }
     for (c = hgs; c; c = c->next) {
         if (!c->direct || !c->shown) continue;
         if (c->win != w || !w || blocked || (int)(w->ms2d - c->last_ms) > 600) {        /* not to be seen */
-            if (c->pending) done(c);
+            if (c->pending) done(c); else pvr_set_bg_color(0.06f, 0.09f, 0.16f);
             continue;
         }
         r = 1;
-        if (!c->pending) continue;
+        if (!c->pending && !(over && dirty)) continue;
         if (pvr_wait_ready() < 0) break;
         video_frames++;
         mourn();
+        if (over) video_flush();
         pvr_scene_begin();
-        scene(c);
+        scene(c, over);
         pvr_scene_finish();
-        done(c);
+        if (c->pending) done(c);
     }
     qrx_unlock();
     return r;
@@ -533,7 +539,7 @@ int hg_windows(void)
         if (!c->pending || c->direct) continue;
         if (c->rtt && c->win) {
             if (n && pvr_wait_ready() < 0) break;
-            if (pvr_scene_begin_rtt(c->rtt, c->rttw, c->rtth, 640) == 0) { scene(c); pvr_scene_finish(); n++; }
+            if (pvr_scene_begin_rtt(c->rtt, c->rttw, c->rtth, 640) == 0) { scene(c, NULL); pvr_scene_finish(); n++; }
             c->win->gl = c->rtt; c->win->gl_w = c->rttw; c->win->gl_h = c->rtth;
         }
         done(c);

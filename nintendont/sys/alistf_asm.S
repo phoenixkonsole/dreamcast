@@ -1,0 +1,462 @@
+/* The loops of alistf.c. Groups of four floats go through fipr and ftrv. (c) 2026 Pascal Papara. GPL v3 or later. */
+#ifdef __linux__
+#define S(x) x
+#define A 4
+	.macro IN			/* single precision, as on the Dreamcast */
+	sts fpscr,r3
+	mov.l r3,@-r15
+	mov.l 9f,r3
+	bra 8f
+	lds r3,fpscr
+	.align 2
+9:	.long 0x40001
+8:
+	.endm
+	.macro OUT
+	mov.l @r15+,r3
+	lds r3,fpscr
+	.endm
+	.macro TIMES			/* qemu-sh4 gets ftrv and fipr wrong: with single instructions there */
+	mov.l r1,@-r15
+	mov.l r2,@-r15
+	sts fpscr,r1
+	mov.l r1,@-r15
+	mov #4,r2
+	shll16 r2
+	add #1,r2
+	lds r2,fpscr
+	.irp r, 4, 5, 6, 7, 8, 9, 10, 11
+	fmov.s fr\r,@-r15
+	.endr
+	frchg
+	.irp r, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
+	fmov.s fr\r,@-r15
+	.endr
+	frchg
+	fmov fr0,fr8
+	fmov fr1,fr9
+	fmov fr2,fr10
+	fmov fr3,fr11
+	fldi0 fr4
+	fldi0 fr5
+	fldi0 fr6
+	fldi0 fr7
+	.irp v, 8, 9, 10, 11
+	.irp o, 4, 5, 6, 7
+	fmov.s @r15+,fr0
+	fmul fr\v,fr0
+	fadd fr0,fr\o
+	.endr
+	.endr
+	fmov fr4,fr0
+	fmov fr5,fr1
+	fmov fr6,fr2
+	fmov fr7,fr3
+	.irp r, 11, 10, 9, 8, 7, 6, 5, 4
+	fmov.s @r15+,fr\r
+	.endr
+	mov.l @r15+,r1
+	lds r1,fpscr
+	mov.l @r15+,r2
+	mov.l @r15+,r1
+	.endm
+	.macro PAIRS			/* and turns pairs of single ones round */
+	.endm
+	.macro LOAD2 r, a, b
+	fmov.s @\r+,fr\a
+	fmov.s @\r+,fr\b
+	.endm
+	.macro STORE2 r, a, b
+	fmov.s fr\b,@-\r
+	fmov.s fr\a,@-\r
+	.endm
+	.macro ALONG
+	fmul fr3,fr7
+	fmul fr0,fr4
+	fmul fr1,fr5
+	fmul fr2,fr6
+	fadd fr4,fr7
+	fadd fr5,fr7
+	fadd fr6,fr7
+	.endm
+#else
+#define S(x) _##x
+#define A 0
+	.macro IN
+	.endm
+	.macro OUT
+	.endm
+	.macro TIMES
+	ftrv xmtrx,fv0
+	.endm
+	.macro PAIRS
+	fschg
+	.endm
+	.macro LOAD2 r, a, b
+	fmov.d @\r+,dr\a
+	.endm
+	.macro STORE2 r, a, b
+	fmov.d dr\a,@-\r
+	.endm
+	.macro ALONG
+	fipr fv0,fv4
+	.endm
+#endif
+	.text
+
+/* to, from, how many times 32 bytes: both at multiples of 8 */
+	.align 5
+	.globl S(af_copy)
+S(af_copy):
+	IN
+	PAIRS
+	add #32,r4
+	.align 2
+1:	LOAD2 r5,0,1
+	dt r6
+	LOAD2 r5,2,3
+	LOAD2 r5,4,5
+	LOAD2 r5,6,7
+	STORE2 r4,6,7
+	STORE2 r4,4,5
+	STORE2 r4,2,3
+	STORE2 r4,0,1
+	bf.s 1b
+	add #64,r4
+	PAIRS
+	OUT
+	rts
+	nop
+
+/* 16 samples: bytes (at address ^ 3), to, the two factors, what the 16 values of 4 bits mean */
+	.align 5
+	.globl S(af_decode)
+S(af_decode):
+	IN
+	fmov.s @r6+,fr4
+	fmov.s @r6,fr5
+	add #-8,r5
+	fmov.s @r5+,fr3
+	fmov.s @r5+,fr0
+	fmul fr5,fr3
+	mov #8,r2
+	mov r5,r6
+	add #4,r6
+	mov r4,r0
+	xor #3,r0
+	mov.b @r0,r1
+	add #1,r4
+	mov r1,r0
+	and #0xF0,r0
+	shlr2 r0
+	.align 2
+1:	fmov.s @(r0,r7),fr2		/* fr0: the last one, fr3: the one before, times its factor */
+	mov r1,r0
+	fmov fr5,fr6
+	and #15,r0
+	fmul fr0,fr6
+	shll2 r0
+	fadd fr3,fr2
+	fmov.s @(r0,r7),fr1
+	mov r4,r0
+	fmov fr5,fr3
+	fmac fr0,fr4,fr2
+	xor #3,r0
+	fadd fr6,fr1
+	mov.b @r0,r1
+	add #1,r4
+	dt r2
+	fmov fr2,fr0
+	fmov.s fr2,@r5
+	fmac fr0,fr4,fr1
+	mov r1,r0
+	fmul fr2,fr3
+	and #0xF0,r0
+	add #8,r5
+	shlr2 r0
+	fmov.s fr1,@r6
+	add #8,r6
+	bf/s 1b
+	fmov fr1,fr0
+	OUT
+	rts
+	nop
+
+/* from, to, position, step, n, curve */
+	.align 5
+	.globl S(af_rate)
+S(af_rate):
+	IN
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l @(12+A,r15),r8
+	mov.l @(16+A,r15),r9
+	mov.w 7f,r10
+	mov #-6,r3
+	mov r6,r1
+	mov r6,r2
+	shlr16 r1
+	shld r3,r2
+	shll2 r1
+	and r10,r2
+	add r4,r1
+	add r9,r2
+	add #-4,r5
+	add r7,r6
+	fmov.s @r5,fr7			/* the loop writes the one before first */
+	.align 2
+1:	fmov.s @r1+,fr0			/* in pairs, and the addresses of the next one */
+	mov r6,r0
+	fmov.s @r1+,fr1
+	shlr16 r0
+	fmov.s @r1+,fr2
+	shll2 r0
+	fmov.s @r1,fr3
+	mov r6,r1
+	fmov.s fr7,@r5
+	add #4,r5
+	fmov.s @r2+,fr4
+	shld r3,r1
+	fmov.s @r2+,fr5
+	and r10,r1
+	fmov.s @r2+,fr6
+	add r4,r0
+	fmov.s @r2,fr7
+	mov r1,r2
+	add r9,r2
+	dt r8
+	ALONG
+	add r7,r6
+	bf/s 1b
+	mov r0,r1
+	fmov.s fr7,@r5
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	mov.l @r15+,r8
+	OUT
+	rts
+	nop
+7:	.word 0x3F0
+
+/* matrix (16 floats, a column after the other), from, to, n in 4: to = matrix * from, all at whole 8 bytes */
+	.macro MATRIX r
+	frchg
+	LOAD2 \r, 0, 1
+	LOAD2 \r, 2, 3
+	LOAD2 \r, 4, 5
+	LOAD2 \r, 6, 7
+	LOAD2 \r, 8, 9
+	LOAD2 \r, 10, 11
+	LOAD2 \r, 12, 13
+	LOAD2 \r, 14, 15
+	frchg
+	.endm
+	.align 5
+	.globl S(af_four)
+S(af_four):
+	IN
+	PAIRS
+	MATRIX r4
+	.align 2
+1:	LOAD2 r5, 0, 1
+	LOAD2 r5, 2, 3
+	dt r7
+	TIMES
+	add #16,r6
+	STORE2 r6, 2, 3
+	STORE2 r6, 0, 1
+	bf/s 1b
+	add #16,r6
+	PAIRS
+	OUT
+	rts
+	nop
+/* the same, added to what is there */
+	.align 5
+	.globl S(af_four_more)
+S(af_four_more):
+	IN
+	PAIRS
+	MATRIX r4
+	.align 2
+1:	LOAD2 r5, 0, 1
+	LOAD2 r5, 2, 3
+	LOAD2 r6, 4, 5
+	TIMES
+	LOAD2 r6, 6, 7
+	dt r7
+	fadd fr4,fr0
+	fadd fr5,fr1
+	fadd fr6,fr2
+	fadd fr7,fr3
+	STORE2 r6, 2, 3
+	STORE2 r6, 0, 1
+	bf/s 1b
+	add #16,r6
+	PAIRS
+	OUT
+	rts
+	nop
+
+/* n, four to, four from, the matrix */
+	.macro BUS fa, fb, r
+	fmov.s @\r,\fb
+	fadd \fa,\fb
+	fmov.s \fb,@\r
+	.endm
+	.align 5
+	.globl S(af_mix4)
+S(af_mix4):
+	IN
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	PAIRS
+	MATRIX r7
+	PAIRS
+	mov.l @r5+,r8
+	mov.l @r5+,r9
+	mov.l @r5+,r10
+	mov.l @r5+,r11
+	mov.l @r6+,r1
+	mov.l @r6+,r2
+	mov.l @r6+,r3
+	mov.l @r6+,r7
+	.align 2
+1:	fmov.s @r1+,fr0
+	fmov.s @r2+,fr1
+	fmov.s @r3+,fr2
+	fmov.s @r7+,fr3
+	dt r4
+	TIMES
+	fmov.s @r8,fr4
+	fmov.s @r9,fr5
+	fadd fr0,fr4
+	fmov.s @r10,fr6
+	fadd fr1,fr5
+	fmov.s @r11,fr7
+	fadd fr2,fr6
+	fmov.s fr4,@r8
+	fadd fr3,fr7
+	fmov.s fr5,@r9
+	add #4,r8
+	fmov.s fr6,@r10
+	add #4,r9
+	fmov.s fr7,@r11
+	add #4,r10
+	bf/s 1b
+	add #4,r11
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	mov.l @r15+,r8
+	OUT
+	rts
+	nop
+
+/* n in 8, factor, from, to: at whole 8 bytes */
+	.align 5
+	.globl S(af_add)
+S(af_add):
+	IN
+	fmov.s @r5,fr0
+	mov #-3,r1
+	shld r1,r4
+	PAIRS
+	.align 2
+1:	LOAD2 r6, 2, 3
+	LOAD2 r7, 4, 5
+	LOAD2 r6, 6, 7
+	fmac fr0,fr2,fr4
+	LOAD2 r7, 8, 9
+	fmac fr0,fr3,fr5
+	fmac fr0,fr6,fr8
+	fmac fr0,fr7,fr9
+	STORE2 r7, 8, 9
+	dt r4
+	STORE2 r7, 4, 5
+	add #16,r7
+	LOAD2 r6, 2, 3
+	LOAD2 r7, 4, 5
+	LOAD2 r6, 6, 7
+	fmac fr0,fr2,fr4
+	LOAD2 r7, 8, 9
+	fmac fr0,fr3,fr5
+	fmac fr0,fr6,fr8
+	fmac fr0,fr7,fr9
+	STORE2 r7, 8, 9
+	STORE2 r7, 4, 5
+	bf/s 1b
+	add #16,r7
+	PAIRS
+	OUT
+	rts
+	nop
+
+/* from the memory, to, n in 2: the first sample is the upper half of a word */
+	.align 5
+	.globl S(af_float)
+S(af_float):
+	IN
+	shlr r6
+	.align 2
+1:	mov.l @r4+,r1
+	mov r1,r2
+	shlr16 r2
+	exts.w r1,r1
+	exts.w r2,r2
+	lds r2,fpul
+	float fpul,fr0
+	lds r1,fpul
+	dt r6
+	float fpul,fr1
+	fmov.s fr0,@r5
+	add #4,r5
+	fmov.s fr1,@r5
+	bf/s 1b
+	add #4,r5
+	OUT
+	rts
+	nop
+/* and back, no further than 16 bits go */
+	.align 5
+	.globl S(af_int)
+S(af_int):
+	IN
+	shlr r6
+	.align 2
+1:	fmov.s @r4+,fr0
+	fmov.s @r4+,fr1
+	ftrc fr0,fpul
+	sts fpul,r1
+	ftrc fr1,fpul
+	exts.w r1,r0
+	sts fpul,r2
+	cmp/eq r0,r1
+	exts.w r2,r0
+	bf 3f
+2:	cmp/eq r0,r2
+	bf 4f
+5:	shll16 r1
+	extu.w r2,r2
+	or r2,r1
+	dt r6
+	mov.l r1,@r5
+	bf/s 1b
+	add #4,r5
+	OUT
+	rts
+	nop
+3:	shll r1				/* T: below 0 */
+	mov.w 7f,r1
+	mov #0,r3
+	bra 2b
+	addc r3,r1
+4:	shll r2
+	mov.w 7f,r2
+	mov #0,r3
+	bra 5b
+	addc r3,r2
+7:	.word 0x7FFF

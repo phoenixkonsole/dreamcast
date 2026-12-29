@@ -452,6 +452,7 @@ void JK_SplitFrame( void ) {
 		memset( jk_isLocal, 0, 1024 );
 		started = qtrue;
 	}
+	jk_scene = in_camera;
 	jk_foes = players > 1 && JK_Versus();
 	for ( i = players; i < JK_PLAYERS; i++ ) {
 		leave( i );

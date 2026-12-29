@@ -164,6 +164,7 @@ public:
   void Create(int id, int key, int x, int y, const char *text, int flags, tmmItemFX init_fx = mmItemFXNormal);
   void AddEffect(tmmItemFX fx);
   void ClearEffects();
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_CLICK; }
 
 protected:
   virtual void OnMouseBtnDown(int btn); // override: behavior when mouse button is pressed.

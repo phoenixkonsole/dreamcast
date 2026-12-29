@@ -27,6 +27,10 @@ Konsole sind Grafik, Kollision, Klang und Menü. Deutsch oder Englisch.
 
 Liegt das Auto auf dem Dach, dreht der Stick es wieder um.
 
+Die Belegung steht auch im Spiel, im Menü und in der Pause unter „Steuerung“. Wie das Auto lenkt, stellt „Lenkung“ in den
+Einstellungen ein: Normal, Sanft (kleine Ausschläge wirken weniger, das Steuerkreuz lenkt langsam ein) oder Direkt. Es zählt jeder
+angeschlossene Controller, gleich in welcher Buchse.
+
 ## Disc bauen
 
 Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md), Eintrag „Stunt Rally“. Selbst übersetzen, mit KallistiOS:
@@ -55,6 +59,9 @@ Grafik, Menü und Klang liegen in [`racekit`](../racekit), das auch für andere 
   Anlauf (das Original kann dafür die Zeit zurückdrehen). Stellen, an denen das Auto kopfüber hing, zählen nicht.
 * Der Ton wurde aus dem Emulator aufgenommen und mit den Dateien verglichen: Musik, Motor und Signale stimmen. Einstellungen und
   Rekorde wurden gespeichert und nach einem Neustart von der Speicherkarte geladen.
+* Zahlen an krummen Adressen, bei denen nur die echte Konsole anhält und Flycast weiterläuft, sucht `make ALIGN=1 TOUR=...`
+  (`racekit/rk_align.cpp`, in Flycast mit `Dreamcast.RamMod32MB=yes`). In Menüs, Speichern, Laden, einem ganzen Pokal, auf allen
+  Strecken und mit sieben Fahrzeugen, auch Gleiter und Kugel, gab es keinen Fund.
 * Getestet nur in Flycast: Menüs 60, Rennen etwa 35 bis 55 Bilder in der Sekunde. Braucht ein Bild zu lange, werden ferne Dinge gröber.
   Auf einer echten Konsole wurde das Spiel noch nicht gestartet, sie kann langsamer sein.
 
