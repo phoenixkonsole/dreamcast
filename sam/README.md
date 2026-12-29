@@ -172,3 +172,20 @@ Zum Messen, in `SAM.INI`: `SAM_DEMO_WAIT=1` (Sekunden bis zur Aufzeichnung) und
 `engine/serious` und `sam`: GPL v2, siehe [COPYING.txt](../engine/serious/COPYING.txt).
 Serious Sam ist eine Marke von Croteam. Dieses Projekt steht in keiner Verbindung zu
 Croteam oder Devolver Digital.
+
+## Wenn es auf der Konsole stehen bleibt
+
+Eine echte Konsole hält bei Zugriffen an, die der Emulator durchlässt, etwa einer Zahl von
+vier Byte an einer Adresse, die nicht durch vier teilbar ist. Bis Version 1.8 blieb das Bild
+deshalb auf der Konsole schwarz. Zum Suchen:
+
+    make -C sam dc ALIGN=1 OUT=../build/samalign
+
+Das Programm meldet solche Stellen auf der seriellen Schnittstelle. Es ist so groß, dass
+Flycast `Dreamcast.RamMod32MB=yes` braucht. Eine Zeile zu `sam_align.cpp` kommt immer: der
+Beweis, dass die Prüfung arbeitet. `SAM_DISC=1` macht das Lesen so langsam wie ein echtes
+Laufwerk.
+
+Bleibt das Spiel stehen, zeigt ein blauer Bildschirm (`sys/sam_crash.cpp`) den Grund und die
+Adressen; `sh-elf-addr2line -Cfpe sam.elf ADRESSE...` nennt die Stellen im selben Stand.
+`SAM_CRASH=1` zeigt ihn zur Probe (Flycast: `rend.EmulateFramebuffer=yes`).

@@ -139,25 +139,6 @@ void Sam_Trace(void) {
     }
     printf("\n");
 }
-static void Crash(irq_t code, irq_context_t *context, void *) {
-    printf("[SAM] exception %x at %x, called from %x\n", static_cast<unsigned>(code), static_cast<unsigned>(context->pc), static_cast<unsigned>(context->pr));
-    const unsigned *p = reinterpret_cast<const unsigned *>(context->r[15]);
-    printf("[SAM] trace %x %x", static_cast<unsigned>(context->pc), static_cast<unsigned>(context->pr));
-    for (int i = 0, found = 0; i < 2000 && found < 40; ++i) {
-        const unsigned a = p[i];
-        if (a < 0x8c010000 || a >= reinterpret_cast<unsigned>(&_etext) || (a & 1)) continue;
-        const unsigned short call = reinterpret_cast<const unsigned short *>(a)[-2];
-        if ((call & 0xf0ff) != 0x400b && (call & 0xf000) != 0xb000 && (call & 0xf0ff) != 0x0003) continue;
-        printf(" %x", a);
-        ++found;
-    }
-    printf("\n[SAM] end\n");
-    arch_exit();
-}
-void Sam_CatchCrashes(void) {
-    static const irq_t codes[] = { EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_ILLEGAL_INSTR, EXC_FPU, EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_INSTR_ADDRESS, EXC_SLOT_ILLEGAL_INSTR };
-    for (unsigned i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) irq_set_handler(codes[i], Crash, NULL);
-}
 #else
 void Sam_Trace(void) {}
 #endif
@@ -167,6 +148,10 @@ void Sam_Message(int kind, const char *text) {
     static const char *const names[] = { "error", "warning", "information" };
     printf("[SAM] %s: %s\n", names[kind], text);
     fflush(stdout);
+#ifdef _arch_dreamcast
+    extern void Sam_Stopped(const char *message);
+    if (kind == 0) Sam_Stopped(text);
+#endif
 }
 
 SDL_EventType WM_SYSKEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_PAINT;
