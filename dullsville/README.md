@@ -144,3 +144,6 @@ Strand, Waldpisten und Landebahn gehören zur freien Fahrt.
 `make TOUR=1` baut eine Fassung, die alle Orte der Reihe nach zeigt (für Bilder), `make TOUR=1 LAPS=1` misst dabei die Zeit
 der einzelnen Schritte eines Bildes.
 
+`make ALIGN=1` (auch mit `TOUR=1`) meldet Zugriffe auf krumme Adressen, an denen nur die echte Konsole stehen bleibt,
+siehe `src/align.cpp`. Im Protokoll muss eine Zeile zu `align.cpp` selbst stehen, sonst hat die Prüfung nicht gearbeitet.
+
