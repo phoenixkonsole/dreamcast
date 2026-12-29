@@ -356,7 +356,7 @@ int gfx_goes_on(void) {
 	hold.on = 2; return gfx_task_(hold.list, hold.kind);
 }
 static void gfx_list(u32 list, u32 ucode, int kind) {
-	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind;
+	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; const int first = kind; g.kind = kind; rdp_list = list;
 	if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
 	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; g.own_mat = g.own_at = 0; modes_new(); }
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready.
@@ -388,7 +388,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			}
 			case 0xE6: case 0xE7: case 0xE8: break;
 			case 0xE9: rdp_command(w); ev_in(EV_DP, 4000); synced = 1; break;
-			case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, PHYS(b) }; if (op == 0xFF) { static u32 last; images++; if (rdp_screen(c)) { if (!screens || c[1] != last) screens++; last = c[1]; if (off) tail = images; off = 0; } else if (c[1] != rdp.zimg) off = 1; } rdp_command(c); break; }
+			case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, PHYS(b) }; if (op == 0xFF) { static u32 last; images++; if (rdp_screen(c)) { if (!screens || c[1] != last) screens++; last = c[1]; if (off) tail = images; off = 0; } else if (c[1] != rdp.zimg) off = 1; } rdp_command(c); if (rdp_again && !me->waits) { u32 by = rdp_again; rdp_restart(); if (by != list) gfx_list(by, 0, first); gfx_list(list, 0, first); return; } break; }
 			default: rdp_command(w);
 			}
 			continue;
