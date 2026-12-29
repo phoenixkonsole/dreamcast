@@ -83,6 +83,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 
 - Fixed errors that would have stopped a real console before the first picture, and again at the start of each level. Found and tested in an emulator, not confirmed on a real console
 
+### Descent 3
+
+- Fixed errors that would have stopped a real console while a level loads, and in network games. Found and tested in an emulator, not confirmed on a real console
+
 ### Enemy Territory
 
 - Fixed a read in every map that would probably have stopped a real console. Found and tested in an emulator, not confirmed on a real console
@@ -172,6 +176,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 ### Jedi Outcast und Jedi Academy
 
 - Fehler sind behoben, die eine echte Konsole schon vor dem ersten Bild angehalten hätten und noch einmal beim Start jedes Levels. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Descent 3
+
+- Fehler sind behoben, die eine echte Konsole beim Laden eines Levels und im Netzwerkspiel angehalten hätten. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
 
 ### Enemy Territory
 
