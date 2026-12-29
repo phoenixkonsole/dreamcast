@@ -316,6 +316,21 @@ static void sums_once(const u32 *p, u32 n, u32 *x, u32 *y) {
 	u32 a = *x + k->a; *y += k->n * *x + k->b + (a << 7 | a >> 25); *x = a;
 }
 static int half_u, half_v;                          /* the second texture is so much smaller, as a shift */
+static int fine_u, fine_v;                          /* or it lies otherwise over the first: so many 256ths of its points for one of the first; 0: it does not */
+/* A row of it for the points of the first, between its points where it has to be */
+static u32 blend(u32 a, u32 b, u32 k) { u32 m = 0xFF00FF, j = 256 - k; return (((a & m) * j + (b & m) * k) >> 8 & m) | (((a >> 8 & m) * j + (b >> 8 & m) * k) & ~m); }
+static int second_at(int x, int mask, int mirror, int n) {
+	if (!mask) return x < 0 ? 0 : x >= n ? n - 1 : x; int m = 1 << mask; if (mirror && x & m) x = ~x; return x & (m - 1);
+}
+static void second_row(const Tile *t, int y, int cols, int tlut, u32 *out) {
+	static u32 r[2][256]; int w = t->masks ? 1 << t->masks : ((t->sh - t->sl) >> 2) + 1, h = ((t->th - t->tl) >> 2) + 1; if (w > 256) w = 256;
+	int v = (y * 2 + 1) * fine_v / 2 - 128; for (int k = 0; k < 2; k++) texel_row(t, second_at((v >> 8) + k, t->maskt, t->mt, h), 0, w, tlut, r[k]);
+	for (int x = 0; x < cols; x++) {
+		int u = (x * 2 + 1) * fine_u / 2 - 128, a = second_at(u >> 8, t->masks, t->ms, w), b = second_at((u >> 8) + 1, t->masks, t->ms, w);
+		out[x] = blend(blend(r[0][a], r[0][b], u & 255), blend(r[1][a], r[1][b], u & 255), v & 255);
+	}
+}
+
 static u32 grain; static int grained;               /* the first texture is only grain on the second one: its mean instead */
 static u32 mean(const Tile *t, u32 sum) {
 	static struct { u32 sum, mean; } known[16]; int k = (sum ^ sum >> 9) & 15; if (known[k].sum == sum && known[k].mean) return known[k].mean;
@@ -390,7 +405,8 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 			else if (variant == 2) {
 				static struct { u32 in, out; } known[256];      /* most textures have few colours */
 				In q; float o[4]; if (!y) { combine_prepare(); for (int i = 0; i < 256; i++) known[i].in = i ? 0 : 1; } u32 last = line[0] + 1, res = 0; static u32 row2[1024];
-				if (second) {
+				if (second && fine_u) second_row(second, sy, cols, tlut, row2);
+				else if (second) {
 					texel_row(second, sy >> half_v, 0, ((cols - 1) >> half_u) + 1, tlut, row2);
 					if (half_u) for (int x = cols - 1; x > 0; x--) row2[x] = row2[x >> half_u];
 				}
@@ -504,11 +520,16 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		hash_state = hs;
 		const Tile *t2 = NULL; int second = (tile + 1) & 7;
 		if (t1 & 8 && cyc == CYC_2 && !(rdp.hi >> 16 & 1) && rdp.tile[second].line) tile = second;      /* only the second counts */
-		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = 0;
+		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = fine_u = fine_v = 0;
 			int fits_ = b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl;
 			if (!fits_ && b->shs < 4 && b->sht < 4 && du >= 0 && dv >= 0 && du + dv && b->sl == 0 && b->tl == 0 && a->sl == 0 && a->tl == 0 && (a->masks ? a->masks - b->masks == du : !b->masks && b->sh >> 2 >= (a->sh >> 2) >> du) && (a->maskt ? a->maskt - b->maskt == dv : !b->maskt && b->th >> 2 >= (a->th >> 2) >> dv)) fits_ = 1, half_u = du, half_v = dv;
+			/* any other size, as long as both begin at the same point: a small one with the colours over a grey one */
+			if (!fits_ && b->siz < 3 && a->sl < 4 && a->tl < 4 && b->sl == a->sl && b->tl == a->tl && b->masks < 9 && b->maskt < 9) {
+				du = (b->shs > 10 ? b->shs - 16 : b->shs) - (a->shs > 10 ? a->shs - 16 : a->shs); dv = (b->sht > 10 ? b->sht - 16 : b->sht) - (a->sht > 10 ? a->sht - 16 : a->sht);
+				if (du >= -2 && dv >= -2 && du <= 5 && dv <= 5) fits_ = 1, fine_u = du < 0 ? 256 << -du : 256 >> du, fine_v = dv < 0 ? 256 << -dv : 256 >> dv;
+			}
 			if (b->line && fits_ && b->tmem != a->tmem) {
-			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4; if (n > 1024 - at) n = 1024 - at;
+			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4 | fine_u << 8 | fine_v << 19; if (n > 1024 - at) n = 1024 - at;
 			settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
 		} else if (a->fmt == 4 && b->fmt < 3 && b->line && b->tmem != a->tmem && !(t1 & 8)) {
 			u32 at = a->tmem * 2 & 1023, rows = a->maskt ? 1 << a->maskt : ((a->th - a->tl) >> 2) + 1, n = rows * a->line * 2, x = a->siz | a->line << 5 | a->pal << 14, y = a->masks | a->maskt << 4; if (n > 1024 - at) n = 1024 - at;
