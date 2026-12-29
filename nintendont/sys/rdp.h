@@ -32,6 +32,7 @@ void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt
 void rdp_piece(int fmt, int siz, int pal, int line, int tmem, int clamp, float w, float h, float x, float y, float ds, float dt, int flip_x, int flip_y);
 void rdp_target(void);                      /* before something is drawn: is it for the picture? */
 int rdp_late(void); int rdp_screen(const u32 *c);                         /* this picture will not be shown: nothing needs to be drawn */
+extern u32 rdp_list, rdp_again; void rdp_restart(void);       /* the list that is drawn; one that has to be drawn once more, because a picture was left out that is asked for now */
 extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */
 void rdp_none(void);                        /* something would have been drawn */
 #endif

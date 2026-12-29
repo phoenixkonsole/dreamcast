@@ -40,7 +40,8 @@ static struct { u32 at, sum; } drawn[6]; static int ndrawn;
 static float zlevel, zbase, near_iw; static int in_depth, epochs;
 #define STEP 1.000004f
 static struct { s16 x0, y0, x1, y1; } part[8]; static int parts, part_epochs; static float part_level, high;       /* fields of the picture whose depth was cleared by themselves: they do not touch, so all can begin at the same level */
-static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
+/* begins low: what follows on the things with depth must stay below 170000, from there on Flycast takes all for equally near */
+static void depth_reset(void) { zlevel = 1 / 32.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
@@ -252,6 +253,7 @@ static struct Buf *buf_tile(const Tile *t, float *x, float *y) {
 		if (!b->shown || b->drawn != last_shown) return NULL;
 		int i = draw_grab(b->tex - 1); if (i < 0) return NULL; b->tex = i + 1; b->taken = b->drawn; b->sum = buf_sum(b);
 	}
+	if (b->tex <= 0) return NULL;
 	*x = (a - b->addr) % line / b->bytes; *y = (a - b->addr) / line; b->good = 1; return b;
 }
 
@@ -626,9 +628,20 @@ static int decide(void) {
 	if (!decided) { u32 k = times - before; before = times; if (k > 0 && k < 20) gap = (gap * 3 + (int)k * 16 + 2) >> 2; decided = 1; skipping = !is_aside(rdp.cimg.addr) && draw_late() && left_out < (gap > 56 ? 0 : gap > 44 ? 1 : 2); }
 	return skipping;
 }
+/* Some draw the landscape once, and from then on only copy it to each new picture. If just this one is left out it is missing for
+ * good: the program goes to the next picture and asks for the one before. Then gfx.c goes through the list again that drew it */
+u32 rdp_list, rdp_again; static u32 drawn_by; static u32 again_at;
+static void missed(u32 a) {
+	if (!scene.things || rdp.cimg.addr == scene.addr || !is_screen()) return;
+	const struct Buf *b = buf_at(a); if (!b || b->addr != scene.addr) return;
+	if (!b->good) buf[b - buf].wanted = frame_no;
+	if (!skipping) { rdp_target(); return; }        /* it is finished now, not only when something is drawn */
+	if (frame_no - again_at < 60 || !drawn_by) return; again_at = frame_no; rdp_again = drawn_by;
+}
+void rdp_restart(void) { rdp_again = 0; scene.things = scene.complete = scene.filled = 0; skipping = rdp_skips = 0; decided = 1; rdp.dirty = 3; }
 int rdp_late(void) { if (rdp.cimg.addr != scene.addr && is_screen()) rdp_target(); return decide(); }
 void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) { things_(); rdp_skips = 1; } } }
-static void things_(void) { decide(); scene.things++; scene.complete = 0; quiet = 0; }
+static void things_(void) { decide(); if (!scene.things++) drawn_by = rdp.by_list ? rdp_list : 0; scene.complete = 0; quiet = 0; }
 
 static u32 fill_colour(void) {                      /* ARGB */
 	u32 f = rdp.fill; if (rdp.cimg.siz == 3) return 0xFF000000 | f >> 8;
@@ -896,7 +909,7 @@ void rdp_command(const u32 *w) {
 	case 0x3A: rdp.minlod = a >> 8 & 31; rdp.lod = a; rdp.prim = b; rdp.dirty |= 1; break;
 	case 0x3B: rdp.env = b; rdp.dirty |= 1; break;
 	case 0x3C: rdp.comb[0] = a & 0xFFFFFF; rdp.comb[1] = b; rdp.dirty |= 1; break;
-	case 0x3D: rdp.timg.fmt = a >> 21 & 7; rdp.timg.siz = a >> 19 & 3; rdp.timg.width = (a & 1023) + 1; rdp.timg.addr = b & 0xFFFFFF; if (rdp.timg.addr >= buf_lo && rdp.timg.addr < buf_hi) buf_ask(rdp.timg.addr); break;
+	case 0x3D: rdp.timg.fmt = a >> 21 & 7; rdp.timg.siz = a >> 19 & 3; rdp.timg.width = (a & 1023) + 1; rdp.timg.addr = b & 0xFFFFFF; if (rdp.timg.addr >= buf_lo && rdp.timg.addr < buf_hi) { if (is_screen()) buf_ask(rdp.timg.addr); missed(rdp.timg.addr); } break;       /* a small picture in memory is not made from what the PowerVR drew */
 	case 0x3E: rdp.zimg = b & 0xFFFFFF; rdp_skips = 0; break;
 	case 0x3F: rdp.cimg.fmt = a >> 21 & 7; rdp.cimg.siz = a >> 19 & 3; rdp.cimg.width = (a & 1023) + 1; rdp.cimg.addr = b & 0xFFFFFF; rdp.dirty |= 1; rdp_skips = 0; break;
 	}
@@ -965,7 +978,10 @@ static void show(void) {
 		}
 		struct Buf *b = buf_drawn(scene.addr, scene.wide, scene.size, xs, ys, scene.wide >= 512 ? 480 : 240); int known = 0; for (int i = 0; i < BUFS; i++) known += buf[i].shown;
 		int now = (b->wanted && frame_no - b->wanted < 40) || (!b->shown && known > 1), aside = now && !b->shown;      /* what never was on the screen while others were is for something else */
-		if (now && !skipping) { int t = draw_shot(b->tex - 1); b->tex = t + 1; b->taken = b->drawn; b->sum = buf_sum(b); }
+		if (now && !skipping) { int t = draw_shot(b->tex - 1);
+			if (t < 0) for (int i = 0; i < BUFS; i++) if (&buf[i] != b && buf[i].tex > 0 && frame_no - buf[i].wanted > 120) { draw_free(buf[i].tex - 1); buf[i].tex = 0; buf[i].taken = 0; }
+			for (int k = 0; t < 0 && k < 8 && cached; k++) { cache_old(cached / 4 + 1); t = draw_shot(-1); }      /* the textures can be made again, this cannot */
+			b->tex = t + 1; b->taken = b->drawn; b->sum = buf_sum(b); }
 		if (aside) { draw_show(0); skipping = decided = rdp_skips = 0; frame_no++; } else {
 		last_shown = frame_no; draw_show(!skipping); left_out = skipping ? left_out + 1 : 0; skipping = decided = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0; }
 	}
