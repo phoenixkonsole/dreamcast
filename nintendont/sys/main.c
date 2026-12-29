@@ -209,7 +209,12 @@ static void keep_frame(void) {
 }
 
 /* ---- controllers. N64: A 8000 B 4000 Z 2000 Start 1000, cross 800 400 200 100, L 20 R 10, C 8 4 2 1 (up, down, left, right) */
-static cont_state_t *state_of(int port) { maple_device_t *d = maple_enum_dev(port, 0); if (d && !(d->info.functions & MAPLE_FUNC_CONTROLLER)) d = NULL; return d ? maple_dev_status(d) : NULL; }
+static maple_device_t *pad_at(int port) { maple_device_t *d = maple_enum_dev(port, 0); return d && d->info.functions & MAPLE_FUNC_CONTROLLER ? d : NULL; }
+/* with nothing at A the first one that is there plays in its place */
+static cont_state_t *state_of(int player) {
+	maple_device_t *d = pad_at(player); int first = 0; if (!pad_at(0)) { while (first < 4 && !pad_at(first)) first++; if (!player) d = first < 4 ? pad_at(first) : NULL; else if (player == first) d = NULL; }
+	return d ? maple_dev_status(d) : NULL;
+}
 static u32 held(int port) {
 #ifdef MENU                                         /* for tests: one key every half second, "d" down, "a" A, "b" B, "m" the menu, "." nothing */
 	static u64 begin; if (!begin) begin = timer_ms_gettime64(); u32 t = timer_ms_gettime64() - begin;
@@ -245,8 +250,9 @@ static void scripted(void) {                        /* like host.c: "60:start 90
 }
 
 /* ---- menus */
-static void wait_release(void) { while (held(0) & (CONT_START | CONT_A | CONT_B)) thd_sleep(10); }
-static u32 again_key(void) { static u32 last; static int n; u32 b = held(0) | held(1), r = b & ~last; if (b == last && b & 0xF0) { if (++n > 20 && n % 4 == 0) r = b & 0xF0; } else n = 0; last = b; return r; }
+static u32 held_any(void) { return held(0) | held(1) | held(2) | held(3); }      /* each controller works in the menus */
+static void wait_release(void) { while (held_any() & (CONT_START | CONT_A | CONT_B)) thd_sleep(10); }
+static u32 again_key(void) { static u32 last; static int n; u32 b = held_any(), r = b & ~last; if (b == last && b & 0xF0) { if (++n > 20 && n % 4 == 0) r = b & 0xF0; } else n = 0; last = b; return r; }
 static void choose(void) {
 	if (games == 1) { chosen = 0; return; }
 	for (again_key(); ; ) {
@@ -346,8 +352,8 @@ int main(void) {
 #endif
 	u64 due = timer_us_gettime64(), second = due; u32 of = 0; u64 busy = 0;
 	for (;;) {
-		frames++; u32 b = held(0);
-		if (b >> 16 == 3 && b & CONT_START) { menu(); due = timer_us_gettime64(); continue; }
+		frames++; int asked = 0; for (int i = 0; i < 4; i++) { u32 b = held(i); asked |= b >> 16 == 3 && b & CONT_START; }
+		if (asked) { menu(); due = timer_us_gettime64(); continue; }
 		sound_watch(); pads(); if (KEYS[0]) scripted();
 		/* behind: the machine goes on, pictures are left out (rdp.c: at most two one after another) */
 		u64 now = timer_us_gettime64(), step = rom.pal ? 20000 : 16683; if (now + 1500 < due) { thd_sleep((due - now) / 1000); now = timer_us_gettime64(); }

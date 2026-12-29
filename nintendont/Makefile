@@ -10,14 +10,23 @@ DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -MMD -MP -DDREAMCAST -DRSP_JIT -Isys
 OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem rsp rspknown rdp hle gfx alist alistf alistf_asm jit jit_asm rspjit video sound pack main))
 ELF  := $(OUT)/nintendont$(NAME).elf
+# ALIGN=1 NAME=-align: finds what only the real console refuses, see sys/align.cpp
+ifdef ALIGN
+DEFS += -DALIGN -fsanitize=alignment
+OBJS += $(OBJ)/align.o
+WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 vpath %.c sys ../saturn/sys
 all: $(ELF)
 $(ELF): $(OBJS)
-	kos-cc -Wl,--wrap=mmu_set_sq_addr -o $@ $^ -lm
+	kos-cc -Wl,--wrap=mmu_set_sq_addr $(WRAP) -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 $(OBJ)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
+$(OBJ)/%.o: sys/%.cpp Makefile
+	@mkdir -p $(dir $@)
+	kos-c++ $(KOS_CPPFLAGS) -O2 -DALIGN -fsanitize=alignment -c $< -o $@
 $(OBJ)/%.o: sys/%.S Makefile sys/jit.h
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) -c $< -o $@

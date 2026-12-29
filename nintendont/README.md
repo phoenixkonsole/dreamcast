@@ -27,7 +27,8 @@ Das Projekt hat nichts mit Nintendo zu tun, und auch nichts mit dem gleichnamige
 Start ist Start, der Stick ist der Stick. Das Steuerkreuz ist das Steuerkreuz oder, im Menü umgestellt, die vier C-Tasten. Bis zu vier
 Controller.
 
-Bis zu **vier Spieler**: Jeder Anschluss der Dreamcast ist einer am N64. Das
+Bis zu **vier Spieler**: Jeder Anschluss der Dreamcast ist einer am N64. Steckt in A nichts, spielt der erste Controller, der da ist, an seiner
+Stelle. Liste und Menü lassen sich mit jedem bedienen. Das
 Controller Pak steckt immer nur beim ersten.
 
 **L + R + Start** öffnet das Menü: Tasten, Steuerkreuz, Texturen weich oder in scharfen Punkten, Controller Pak, zurück zur Liste. Texte auf Deutsch oder Englisch, je nach Sprache
