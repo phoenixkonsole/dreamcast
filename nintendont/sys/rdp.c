@@ -48,7 +48,7 @@ static void depth_reset(void) { zlevel = 1 / 430000.f; in_depth = 0; epochs = 0;
 
 /* ---- textures */
 #define TEXTURES 1024
-typedef struct { u64 key; int tex; u16 w, h; u32 used; s16 next; u8 cut, blend; } Tex;
+typedef struct { u64 key, exact; int tex; u16 w, h; u32 used; s16 next; u8 cut, blend; } Tex;
 static Tex cache[TEXTURES]; static s16 bucket[256]; static u32 frame_no = 1; static int cached;
 static u32 cache_turn;                              /* changes when places in the cache change */
 static void bufs_clear(void);
@@ -99,6 +99,13 @@ static void texel_row(const Tile *t, int y, int x0, int n, int tlut, u32 *out) {
 		}
 		out[k] = c;
 	}
+}
+
+static u32 texel_of(const Tile *t, int v, int tlut) {  /* the same for one value of 4 or 8 bits */
+	if (t->fmt == 2 || tlut) { u32 p = TH(0x800 + ((t->siz ? 0 : t->pal * 16) + v) * 8); return tlut == 3 ? IA(p >> 8, p & 255) : RGBA5551(p); }
+	if (t->siz) return t->fmt == 3 ? IA((v >> 4) * 17, (v & 15) * 17) : IA(v, v);
+	if (t->fmt == 3) { int i = v >> 1; i = i << 5 | i << 2 | i >> 1; return IA(i, v & 1 ? 255 : 0); }
+	return IA(v * 17, v * 17);
 }
 
 /* a picture that lies in memory as a whole, for rdp_image: it does not go through the TMEM */
@@ -170,6 +177,20 @@ static void combine_prepare(void) {
 	lodf = rdp.lod / 255.f; int two = CYCLE == CYC_2;
 	for (int n = !two; n < 2; n++) for (int i = 0; i < 4; i++) { src_c[n][i] = source_of(i, cc[n].c[i], 0, n == 1 && two); src_a[n][i] = source_of(i, cc[n].a[i], 1, n == 1 && two); }
 }
+/* which of the registers change what the combiner gives: the others may change as they like, the texture stays the same */
+static void combine_reads(u32 *prim, u32 *env, u32 *lod) {
+	static struct { u32 h, l, c, prim, env, lod; } was = { 0, 0, 9 };
+	if (was.h == rdp.comb[0] && was.l == rdp.comb[1] && was.c == CYCLE) { *prim = was.prim; *env = was.env; *lod = was.lod; return; }
+	*prim = *env = *lod = 0;
+	for (int n = CYCLE == CYC_2 ? 0 : 1; n < 2; n++) {
+		const u8 *c = cc[n].c, *a = cc[n].a; int factor = c[0] != c[1] && c[2] < 16, afactor = a[0] != a[1] && a[2] != 7;
+		for (int i = factor ? 0 : 3; i < 4; i++) { if (c[i] == 3) *prim |= ~255u; if (c[i] == 5) *env |= ~255u; }
+		if (factor) { if (c[2] == 10) *prim |= 255; if (c[2] == 12) *env |= 255; if (c[2] == 13 || c[2] == 14) *lod = ~0u; }
+		for (int i = afactor ? 0 : 3; i < 4; i++) { if (a[i] == 3) *prim |= 255; if (a[i] == 5) *env |= 255; }
+		if (afactor && (a[2] == 0 || a[2] == 6)) *lod = ~0u;
+	}
+	was.h = rdp.comb[0]; was.l = rdp.comb[1]; was.c = CYCLE; was.prim = *prim; was.env = *env; was.lod = *lod;
+}
 static void combine(In *q, float out[4]) {
 	const float *in = (const float *)q; for (int c = 0; c < 4; c++) q->comb[c] = 0;
 #define SRC(s) (s.at < 0 ? s.p : in + s.at)
@@ -225,7 +246,7 @@ static void rgba(u32 v, float *o) { for (int i = 0; i < 4; i++) o[i] = (v >> (24
 
 /* ---- texture for the current state */
 static int up2(int n) { int p = 8; while (p < n) p <<= 1; return p; }
-static u32 hash_state;
+static u32 hash_state, hash_base;                    /* hash_base: without what lies in the TMEM */
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second);
 /* the same tile with the same memory gives the same texture, it need not be looked at again */
 /* pictures that the program draws first and then uses as a texture: what the PowerVR drew never comes into the memory of the N64. So each is also drawn into a texture once somebody asked for it */
@@ -271,32 +292,52 @@ static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 	const Tex *x = texture_(n, variant, inverse, second); int i = turn++ & 7;
 	last[i].t = rdp.tile[n]; last[i].age = tmem_age; last[i].state = hash_state; last[i].how = how; last[i].turn = cache_turn; last[i].tex = x; return x;
 }
-/* the common kind, 16 bits or with a palette of them: straight into the format of the PowerVR. Returns whether there are holes */
-static int texture_16(const Tile *t, int w, int h, int cols, int pw, int ph, u16 *out) {
-	static u16 pal[256]; u16 all = 0xFFFF; int from = t->siz ? 0 : t->pal * 16;
+/* the common kinds, 16 bits or with a palette: straight into the format of the PowerVR, four points at once. Returns whether there are holes */
+static u16 pal16[256];                              /* what each value of a point is there */
 #define P16(v) ((u16)((v) >> 1 | (v) << 15))
-	if (t->siz < 2) for (int i = 0; i < (t->siz ? 256 : 16); i++) { u16 v = TH(0x800 + (from + i) * 8); pal[i] = P16(v); }
+static void indices(u32 v, int four, u16 *o) {      /* a word of the N64: the first point is at its top */
+	const u16 *p = pal16; u32 *q = (u32 *)o;
+	if (four) { q[0] = p[v >> 28] | (u32)p[v >> 24 & 15] << 16; q[1] = p[v >> 20 & 15] | (u32)p[v >> 16 & 15] << 16; v <<= 16; q[2] = p[v >> 28] | (u32)p[v >> 24 & 15] << 16; q[3] = p[v >> 20 & 15] | (u32)p[v >> 16 & 15] << 16; }
+	else { q[0] = p[v >> 24] | (u32)p[v >> 16 & 255] << 16; q[1] = p[v >> 8 & 255] | (u32)p[v & 255] << 16; }
+}
+static int texture_16(const Tile *t, int w, int h, int cols, int pw, int ph, u16 *out) {
+	u16 all = 0xFFFF;
 	for (int y = 0; y < h; y++) {
 		u16 *o = out + y * pw; int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
 		if (sy < y) { memcpy(o, out + sy * pw, pw * 2); continue; }
+		int x = 0;
 		if (big.on) {
 			u32 at = big.at + (((sy + big.y) * big.stride * 4 << t->siz) >> 3); int x0 = big.x;
-			if (at + (((x0 + cols) * 4 << t->siz) >> 3) + 4 > rdram_size) memset(o, 0, cols * 2);
-			else if (t->siz == 2) { at += x0 * 2; int x = 0; if (!(at & 3)) { const u32 *s = &RAM32(at); for (; x + 1 < cols; x += 2) { u32 v = *s++; o[x] = P16(v >> 16 & 0xFFFF); o[x + 1] = P16(v & 0xFFFF); } } for (; x < cols; x++) { u32 v = RAM16(at + x * 2); o[x] = P16(v); } }
-			else if (t->siz) for (int x = 0; x < cols; x++) o[x] = pal[RAM8(at + x0 + x)];
-			else for (int x = 0; x < cols; x++) { int v = RAM8(at + ((x0 + x) >> 1)); o[x] = pal[(x0 + x) & 1 ? v & 15 : v >> 4]; }
-		} else {
-			u32 at = t->tmem * 8 + sy * t->line * 8, odd = sy & 1 ? 4 : 0;
-			if (t->siz == 2) for (int x = 0; x < cols; x++) { u32 v = TH((at + x * 2) ^ odd); o[x] = P16(v); }
-			else if (t->siz) for (int x = 0; x < cols; x++) o[x] = pal[TB((at + x) ^ odd)];
-			else for (int x = 0; x < cols; x++) { int v = TB((at + (x >> 1)) ^ odd); o[x] = pal[x & 1 ? v & 15 : v >> 4]; }
+			if (at + (((x0 + cols) * 4 << t->siz) >> 3) + 4 > rdram_size) for (; x < cols; x++) o[x] = t->siz == 2 ? 0 : pal16[0];
+			else if (t->siz == 2) { at += x0 * 2; if (!(at & 3)) { const u32 *s = &RAM32(at); for (; x + 1 < cols; x += 2) { u32 v = *s++; o[x] = P16(v >> 16 & 0xFFFF); o[x + 1] = P16(v & 0xFFFF); } } for (; x < cols; x++) { u32 v = RAM16(at + x * 2); o[x] = P16(v); } }
+			else if (t->siz) { at += x0; if (!(at & 3)) { const u32 *s = &RAM32(at); for (; x + 3 < cols; x += 4) indices(*s++, 0, o + x); } for (; x < cols; x++) o[x] = pal16[RAM8(at + x)]; }
+			else { if (!(x0 & 1) && !((at + (x0 >> 1)) & 3)) { const u32 *s = &RAM32(at + (x0 >> 1)); for (; x + 7 < cols; x += 8) indices(*s++, 1, o + x); } for (; x < cols; x++) { int v = RAM8(at + ((x0 + x) >> 1)); o[x] = pal16[(x0 + x) & 1 ? v & 15 : v >> 4]; } }
+		} else {                                    /* there is always room for a whole word: lines have 8 points at least, and powers of two */
+			u32 at = t->tmem * 2 + sy * t->line * 2; int odd = sy & 1;
+			if (t->siz == 2) for (; x < cols; x += 2, at++) { u32 v = tmem[(at ^ odd) & 1023]; v = (v >> 1 & 0x7FFF7FFF) | (v & 0x00010001) << 15; *(u32 *)(o + x) = v >> 16 | v << 16; }
+			else if (t->siz) for (; x < cols; x += 4, at++) indices(tmem[(at ^ odd) & 1023], 0, o + x);
+			else for (; x < cols; x += 8, at++) indices(tmem[(at ^ odd) & 1023], 1, o + x);
 		}
-		for (int x = 0; x < cols; x++) all &= o[x];
-		for (int x = cols; x < w; x++) { int sx = x & (cols - 1); if (t->ms && x & cols) sx = cols - 1 - sx; o[x] = o[sx]; }
-		for (int x = w; x < pw; x++) o[x] = o[w - 1];
+		for (x = 0; x < cols; x++) all &= o[x];
+		for (x = cols; x < w; x++) { int sx = x & (cols - 1); if (t->ms && x & cols) sx = cols - 1 - sx; o[x] = o[sx]; }
+		for (x = w; x < pw; x++) o[x] = o[w - 1];
 	}
 	for (int y = h; y < ph; y++) memcpy(out + y * pw, out + (h - 1) * pw, pw * 2);
 	return !(all & 0x8000);
+}
+/* which values occur at all */
+static void values(const Tile *t, int cols, int rows, u8 *used) {
+	u8 byte[256] = { 0 }; int n = t->siz ? cols : cols >> 1;
+	for (int y = 0; y < rows; y++) {
+		if (big.on) {
+			u32 at = big.at + (((y + big.y) * big.stride * 4 << t->siz) >> 3); if (at + (((big.x + cols) * 4 << t->siz) >> 3) + 4 > rdram_size) { used[0] = 1; continue; }
+			if (t->siz) for (int x = 0; x < cols; x++) byte[RAM8(at + big.x + x)] = 1; else for (int x = big.x; x < big.x + cols; x++) { int v = RAM8(at + (x >> 1)); used[x & 1 ? v & 15 : v >> 4] = 1; }
+		} else {
+			u32 at = t->tmem * 8 + y * t->line * 8, odd = y & 1 ? 4 : 0; for (int x = 0; x < n; x++) byte[TB((at + x) ^ odd)] = 1;
+			if (!t->siz && cols & 1) used[TB((at + n) ^ odd) >> 4] = 1;
+		}
+	}
+	if (t->siz) memcpy(used, byte, 256); else for (int i = 0; i < 256; i++) if (byte[i]) used[i >> 4] = used[i & 15] = 1;
 }
 static int only_w, only_h, cut_w, cut_h;            /* a rectangle that shows a small part of a big tile */
 static inline void sums(const u32 *p, u32 n, u32 *x, u32 *y) {
@@ -322,6 +363,17 @@ static u32 mean(const Tile *t, u32 sum) {
 	static u32 row[1024]; u32 s[4] = { 0 }, n = 0; int w = t->masks ? 1 << t->masks : ((t->sh - t->sl) >> 2) + 1, h = t->maskt ? 1 << t->maskt : ((t->th - t->tl) >> 2) + 1; if (w > 256) w = 256; if (h > 256) h = 256; if (w < 1) w = 1;
 	for (int y = 0; y < h; y += 1 + h / 17) { texel_row(t, y, 0, w, 0, row); for (int x = 0; x < w; x++, n++) for (int c = 0; c < 4; c++) s[c] += row[x] >> c * 8 & 255; }
 	if (!n) return 0xFFFFFFFF; u32 m = 0; for (int c = 0; c < 4; c++) m |= s[c] / n << c * 8; known[k].sum = sum; return known[k].mean = m | 1;
+}
+/* the points of a tile alone, w times h: not what lies behind the end of its lines */
+static void sum_points(const Tile *t, int w, int h, u32 *x, u32 *y) {
+	u32 a = *x, b = *y; int bits = w * (t->siz == 3 ? 16 : 4 << t->siz), n = (bits + 31) >> 5; u32 end = bits & 31 ? ~0u << (32 - (bits & 31)) : ~0u;
+	for (int k = 0; k < h; k++) {
+		u32 at = t->tmem * 2 + k * t->line * 2, odd = k & 1;
+		if (t->siz == 3) for (int i = 0; i < n; i++) { u32 m = i == n - 1 ? end : ~0u, q = (at + (i ^ odd)) & 511; a += tmem[q] & m; b += a; a += tmem[q | 512] & m; b += a; }
+		else { for (int i = 0; i < n - 1; i++) { a += tmem[(at + (i ^ odd)) & 1023]; b += a; } a += tmem[(at + ((n - 1) ^ odd)) & 1023] & end; b += a; }
+		b = b << 5 | b >> 27;
+	}
+	*x = a; *y = b;
 }
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	if (ntluts) tluts_now();
@@ -373,12 +425,45 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 	u64 key = (u64)b << 32 | a;
 	for (int i = bucket[key & 255]; i >= 0; i = cache[i].next) if (cache[i].key == key) { cache[i].used = frame_no; return &cache[i]; }
 	settle();
+	/* Not known. But often only something changed that is not seen: what lies behind the end of the lines, or the way the data came here. Looked at exactly */
+	u64 exact = 0;
+	if (!big.on) {
+		u32 x = hash_base * 0x9E3779B1u ^ (t->fmt | t->siz << 3 | tlut << 5 | (variant << 8 | inverse) << 8), y = w | h << 12; y = y * 31 + (t->ms << 1 | t->mt) + (t->masks << 2) + (t->maskt << 6); y *= 0x85EBCA6Bu;
+		sum_points(t, cols, rows, &x, &y);
+		if (second) sum_points(second, second->masks ? 1 << second->masks : ((second->sh - second->sl) >> 2) + 1, second->maskt ? 1 << second->maskt : ((second->th - second->tl) >> 2) + 1, &x, &y);
+		if (t->fmt == 2 || tlut || (second && second->fmt == 2)) { int few = t->siz == 0 && !second, k = few ? 16 : 256; const u32 *p = &tmem[512 + (few ? t->pal * 32 : 0)]; for (int i = 0; i < k; i++) { x += p[i * 2]; y += x; } if (second) y += (t->pal << 4 | second->pal) * 0x01000193u; }
+		x ^= x >> 15; y = (y ^ y >> 13) * 0xC2B2AE35u; exact = (u64)y << 32 | x; if (!exact) exact = 1;
+		for (int i = 0; i < cached; i++) if (cache[i].exact == exact) {
+			s16 *q = &bucket[cache[i].key & 255]; while (*q != i) q = &cache[*q].next; *q = cache[i].next;
+			cache[i].key = key; cache[i].next = bucket[key & 255]; bucket[key & 255] = i; cache[i].used = frame_no; stats.again++; return &cache[i];
+		}
+	}
 
 	int pw = up2(w), ph = up2(h);
 	static u32 *pix; static u16 *out; if (!pix) { pix = malloc(1024 * 4 * 2); }
 	out = malloc(pw * ph * 2 + 4); if (!out) { cache_old(TEXTURES / 2); return NULL; }
 	u32 *line = pix, alphas = 0, notone = 0; int format;
-	if (!variant && !inverse && ((t->siz == 2 && t->fmt == 0 && !tlut) || (t->siz < 2 && (tlut == 2 || (t->fmt == 2 && tlut != 3))))) { notone = texture_16(t, w, h, cols, pw, ph, out); format = T_1555; goto made; }
+	if (t->siz < 2 && !second) {                    /* at most 256 colours: each is calculated once */
+		int from = t->siz ? 0 : t->pal * 16, count = t->siz ? 256 : 16, easy = !variant && !inverse && (tlut == 2 || (t->fmt == 2 && tlut != 3));
+		if (easy) { for (int i = 0; i < count; i++) { u16 v = TH(0x800 + (from + i) * 8); pal16[i] = P16(v); } format = T_1555; }
+		else {
+			u8 used[256] = { 0 }; u32 col[256]; values(t, cols, h < rows ? h : rows, used); In q; float o[4]; if (variant == 2) combine_prepare();
+			for (int i = 0; i < count; i++) if (used[i]) {
+				u32 c = texel_of(t, i, tlut);
+				if (variant == 1) c = (c >> 24) * 0x01010101u;
+				else if (variant == 2) {
+					for (int k = 0; k < 4; k++) { q.t0[k] = ((grained ? grain : c) >> k * 8 & 255) / 255.f; q.t1[k] = (c >> k * 8 & 255) / 255.f; q.shade[k] = bright; }
+					combine(&q, o); c = 0; for (int k = 0; k < 4; k++) { int v = o[k] * 255 + .5f; c |= (u32)(v < 0 ? 0 : v > 255 ? 255 : v) << k * 8; }
+				}
+				c ^= (inverse & 1 ? 255 : 0) | (inverse & 2 ? 0xFF00 : 0) | (inverse & 4 ? 0xFF0000 : 0) | (inverse & 8 ? 0xFF000000 : 0);
+				u32 al = c >> 24; if (al != 255) { notone = 1; if (al > 8 && al < 247) alphas = 1; } col[i] = c;
+			}
+			format = alphas ? T_4444 : notone ? T_1555 : T_565;
+			for (int i = 0; i < count; i++) { u32 v = used[i] ? col[i] : 0; pal16[i] = format == T_4444 ? v >> 28 << 12 | (v & 0xF0) << 4 | (v >> 8 & 0xF0) | (v >> 20 & 15) : format == T_1555 ? v >> 31 << 15 | (v & 0xF8) << 7 | (v >> 6 & 0x3E0) | (v >> 19 & 31) : (v & 0xF8) << 8 | (v >> 5 & 0x7E0) | (v >> 19 & 31); }
+		}
+		int holes = texture_16(t, w, h, cols, pw, ph, out); if (easy) notone = holes; goto made;
+	}
+	if (!variant && !inverse && t->siz == 2 && t->fmt == 0 && !tlut) { notone = texture_16(t, w, h, cols, pw, ph, out); format = T_1555; goto made; }
 	u32 *all = malloc(w * 4 * h); if (!all) { free(out); return NULL; }
 	for (int y = 0; y < h; y++) {
 		int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
@@ -439,7 +524,7 @@ made:
 	for (int k = 0; id < 0 && k < 6 && cached; k++) { cache_old(cached / 4 + 1); if (cached < TEXTURES) id = draw_texture(-1, pw, ph, format, out); }
 	free(out); stats.tex++;
 	if (id < 0) return NULL;
-	Tex *c = &cache[cached]; c->key = key; c->tex = id; c->w = pw; c->h = ph; c->used = frame_no; c->cut = notone && !alphas; c->blend = alphas;
+	Tex *c = &cache[cached]; c->key = key; c->exact = exact; c->tex = id; c->w = pw; c->h = ph; c->used = frame_no; c->cut = notone && !alphas; c->blend = alphas;
 	c->next = bucket[key & 255]; bucket[key & 255] = cached++;
 	return c;
 }
@@ -457,7 +542,8 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 	if (cyc == CYC_COPY) { tex = texrgb = 1; for (int c = 0; c < 4; c++) st.m[c][0] = 1; }
 	else {
 		comb_decode();
-		Mode mo = { { rdp.comb[0], rdp.comb[1] }, rdp.prim, rdp.env, (u32)rdp.lod << 8 | cyc << 4 | !!textured << 1 | !!shaded | (rdp.lo & 0x4000) << 4 | (rdp.lo & 1) << 2 | 1u << 31 };
+		u32 p, e, ld; combine_reads(&p, &e, &ld);
+		Mode mo = { { rdp.comb[0], rdp.comb[1] }, rdp.prim & p, rdp.env & e, (u32)(rdp.lod & ld) << 8 | cyc << 4 | !!textured << 1 | !!shaded | (rdp.lo & 0x4000) << 4 | (rdp.lo & 1) << 2 | 1u << 31 };
 		int slot = (mo.comb[0] ^ mo.comb[0] >> 9 ^ mo.comb[1] ^ mo.comb[1] >> 13 ^ mo.prim ^ mo.prim >> 11 ^ mo.env ^ mo.env >> 8 ^ mo.rest) & 31;
 		if (modes[slot].mode.comb[0] == mo.comb[0] && modes[slot].mode.comb[1] == mo.comb[1] && modes[slot].mode.prim == mo.prim && modes[slot].mode.env == mo.env && modes[slot].mode.rest == mo.rest) {
 			memcpy(st.m, modes[slot].m, sizeof st.m); memcpy(st.k, modes[slot].k, sizeof st.k); st.variant = modes[slot].variant; st.inverse = modes[slot].inverse; tex = modes[slot].tex; t1 = modes[slot].t1; goto known;
@@ -500,8 +586,8 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 	known:;
 	}
 	if (tex) {
-		u32 hs = 0; if (st.variant == 2) hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ rdp.prim * 13 ^ rdp.env * 17 ^ rdp.lod * 0x10001 ^ cyc << 28 ^ !shaded << 16;
-		hash_state = hs;
+		u32 hs = 0; if (st.variant == 2) { u32 p, e, l; combine_reads(&p, &e, &l); hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ (rdp.prim & p) * 13 ^ (rdp.env & e) * 17 ^ (rdp.lod & l) * 0x10001 ^ cyc << 28 ^ !shaded << 16; }
+		hash_state = hash_base = hs;
 		const Tile *t2 = NULL; int second = (tile + 1) & 7;
 		if (t1 & 8 && cyc == CYC_2 && !(rdp.hi >> 16 & 1) && rdp.tile[second].line) tile = second;      /* only the second counts */
 		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = 0;
@@ -509,10 +595,10 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			if (!fits_ && b->shs < 4 && b->sht < 4 && du >= 0 && dv >= 0 && du + dv && b->sl == 0 && b->tl == 0 && a->sl == 0 && a->tl == 0 && (a->masks ? a->masks - b->masks == du : !b->masks && b->sh >> 2 >= (a->sh >> 2) >> du) && (a->maskt ? a->maskt - b->maskt == dv : !b->maskt && b->th >> 2 >= (a->th >> 2) >> dv)) fits_ = 1, half_u = du, half_v = dv;
 			if (b->line && fits_ && b->tmem != a->tmem) {
 			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4; if (n > 1024 - at) n = 1024 - at;
-			settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
+			hash_base ^= (x * 0x85EBCA6Bu ^ y) * 0x9E3779B1u; settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
 		} else if (a->fmt == 4 && b->fmt < 3 && b->line && b->tmem != a->tmem && !(t1 & 8)) {
 			u32 at = a->tmem * 2 & 1023, rows = a->maskt ? 1 << a->maskt : ((a->th - a->tl) >> 2) + 1, n = rows * a->line * 2, x = a->siz | a->line << 5 | a->pal << 14, y = a->masks | a->maskt << 4; if (n > 1024 - at) n = 1024 - at;
-			settle(); sums(&tmem[at], n, &x, &y); grain = mean(a, x ^ y * 5); grained = 1; hash_state ^= grain * 0x5005 + 1; tile = second;
+			settle(); sums(&tmem[at], n, &x, &y); grain = mean(a, x ^ y * 5); grained = 1; hash_state ^= grain * 0x5005 + 1; hash_base ^= grain * 0x5005 + 1; tile = second;
 		} }
 		float bx, by; struct Buf *b = buf_hi ? buf_tile(&rdp.tile[tile], &bx, &by) : NULL;
 		st.tex = b ? &shot_tex : texture(tile, st.variant, st.inverse, t2); grained = 0;
