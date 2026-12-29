@@ -12,7 +12,7 @@ namespace {
 constexpr unsigned kPage = 4096, kSlab = 8 * kPage, kMost = 64;
 constexpr uintptr_t kRam = 0x8c000000;
 struct Free { Free *next; };
-uint8_t sizes[4096];                        // for each page of the memory: 0 or the size of its pieces / 8
+uint8_t sizes[8192];                        // for each page of the memory: 0 or the size of its pieces / 8
 Free *spare[kMost / 8 + 1];
 char *fresh[kMost / 8 + 1], *stop[kMost / 8 + 1], *slab, *slabStop;
 
