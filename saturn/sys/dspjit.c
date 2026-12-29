@@ -320,6 +320,9 @@ int dsp_run(int count) {
 				clear(now); if (again++) { now->bad = 1; break; }      /* no room, or something that is not known */
 			}
 			if (now->bad) break;
+#ifdef ALIGN
+	jit_slots("dsp", (u16 *)now->o, (u16 *)o);
+#endif
 			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
 		}
 		dsp_enter(&D, now->table[D.pc]);

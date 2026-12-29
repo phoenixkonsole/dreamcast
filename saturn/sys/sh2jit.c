@@ -1396,6 +1396,9 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	put_stubs();
 	if (bad) { bad = 0; o = k->code; if (k->flags & GUARDED) nguards--; k->flags = 0; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
 	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
+#ifdef ALIGN
+	jit_slots("sh2", (u16 *)k->code, (u16 *)o);
+#endif
 	icache_sync_range((uintptr_t)k->code, (o - k->code) * 2);
 	/* where it came from */
 	for (int n = 0; n < 2 * k->parts; n++) {
