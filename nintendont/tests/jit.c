@@ -12,14 +12,33 @@ static int dst(void) { static const u8 r[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16
 static int base(void) { static const u8 r[] = { 20, 21, 29, 22 }; return r[rnd(4)]; }
 static u32 imm(void) { switch (rnd(4)) { case 0: return rnd(256); case 1: return -(s32)rnd(130) & 0xFFFF; case 2: return rnd(4); default: return rnd(65536); } }
 static int fr_(int d) { int r = rnd(d ? 6 : 8) * (d && !fr ? 2 : 1); return r; }
+/* the functions that make whole numbers against the interpreter */
+static int rounding(void) {
+	extern u8 jit_near[], jit_up[], jit_down[], jit_round[]; int bad = 0; static const float k[] = { 0, .5f, 1, 1.5f, 2.5f, .49999997f, 8388607.5f, 8388608, 8388609, 2147483520.f, 2147483648.f, 1e20f, 1e-30f, 4194303.5f, 255.5f };
+	for (int i = 0; i < 400000; i++) {
+		union { u32 u; float f; } v; if (i < 30) v.f = i & 1 ? -k[i >> 1] : k[i >> 1]; else if (i & 1) v.f = ((s32)rnd(4096) - 2048) * .25f; else v.u = rnd(65536) << 16 | rnd(65536);
+		if (v.f != v.f || (v.f && fabsf(v.f) < 1.2e-38f)) continue;
+		int m = i / 30 & 3; for (int w = 0; w < 5; w++) {
+			static const u8 fn[] = { 12, 14, 15, 36, 36 }; void *to = w == 0 ? jit_near : w == 1 ? jit_up : w == 2 ? jit_down : jit_round; s32 got;
+			cpu.fcr31 = m;
+			asm volatile("fmov %1,fr0\n\tmov #0,r0\n\tsts fpscr,r3\n\tlds r0,fpscr\n\tjsr @%2\n\tnop\n\tlds r3,fpscr\n\tsts fpul,%0" : "=r"(got) : "f"(v.f), "r"(to) : "r0", "r2", "r3", "pr", "t", "fpul", "fr0", "fr1", "fr2");
+			double d = v.f, f = floor(d); int mode = fn[w] == 36 ? m : fn[w] - 12;
+			double e = mode == 0 ? (d - f > .5 || (d - f == .5 && fmod(f, 2) != 0) ? f + 1 : f) : mode == 1 ? trunc(d) : mode == 2 ? ceil(d) : f;
+			s32 want = e >= 2147483648.0 ? 0x7FFFFFFF : e < -2147483648.0 ? (s32)0x80000000 : (s32)e;
+			if (got != want && bad++ < 5) printf("rounding %d of %.9g (%d): %d, not %d\n", fn[w], v.f, m, got, want);
+		}
+	}
+	return bad;
+}
 static void plain(void) {
 	int s = src(), t = src(), d = dst(), k = rnd(100);
 	if (fp && k < 45) {
-		static const u8 one[] = { 0, 1, 2, 0, 1, 2, 3, 5, 6, 7, 33, 60, 50, 62 }, two[] = { 0, 1, 2, 3, 4, 5, 6, 7, 32, 13, 60, 50, 62 };
+		static const u8 one[] = { 0, 1, 2, 0, 1, 2, 3, 5, 6, 7, 33, 60, 50, 62, 12, 14, 15, 36, 36 }, two[] = { 0, 1, 2, 3, 4, 5, 6, 7, 32, 13, 60, 50, 62 };
 		int dd = rnd(4) == 0; static const u8 split[] = { 16, 17 };
 		if (k < 30) { int f = dd ? two[rnd(sizeof two)] : one[rnd(sizeof one)], out = f == 33 ? 1 : f == 32 || f == 13 ? 0 : dd; put(17u << 26 | split[dd] << 21 | fr_(dd) << 16 | fr_(dd) << 11 | (f < 48 ? fr_(out) << 6 : 0) | f); }
 		else if (k < 33) put(17u << 26 | 0 << 21 | d << 16 | fr_(0) << 11);
 		else if (k < 36) put(17u << 26 | 4 << 21 | src() << 16 | fr_(0) << 11);
+		else if (k < 37 && rnd(2)) put(17u << 26 | (rnd(2) ? 2u << 21 | d << 16 : 6u << 21 | src() << 16) | 31 << 11);
 		else if (k < 38) put(17u << 26 | 20 << 21 | fr_(0) << 11 | (k & 1 ? fr_(0) << 6 | 32 : fr_(1) << 6 | 33));
 		else if (k < 42) put((rnd(2) ? 49u : 57u) << 26 | base() << 21 | fr_(0) << 16 | (rnd(64) - 32) * 4 % 65536 & 0xFFFF);
 		else put((rnd(2) ? 53u : 61u) << 26 | base() << 21 | fr_(1) << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
@@ -99,6 +118,7 @@ static void small(int n) {                          /* takes away what the fault
 int main(int argc, char **argv) { jit_scratch = 0;
 	int first = argc > 1 ? atoi(argv[1]) : 1, many = argc > 2 ? atoi(argv[2]) : 2000, bad = 0; talk = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
+	if (first == 1 && rounding()) return 1;
 	for (int n = first; n < first + many && bad < 5; n++) {
 		seed = n * 7919u; rnd(2); wide = n % 3 == 0; calls = n % 3 == 1; fp = n % 5 == 0; fr = n % 2; only = rnd(2);
 		memset(&cpu, 0, sizeof cpu); cpu.due = 1000000; cpu.left = 1000000; cpu.cop0[C0_STATUS] = ST_CU1 | (fr ? ST_FR : 0);

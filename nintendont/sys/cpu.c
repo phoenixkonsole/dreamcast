@@ -162,7 +162,7 @@ void cpu_fpu(u32 op) {
 	case 2: w32(ft, f == 31 ? (cpu.fcr31 & ~0x800000u) | (cpu.fcc ? 0x800000 : 0) : f == 0 ? 0xB00 : 0); return;
 	case 4: *fw(f) = LO(ft); return;
 	case 5: *fl(f) = r64(ft); return;
-	case 6: if (f == 31) { cpu.fcr31 = LO(ft) & 0x183FFFF; cpu.fcc = LO(ft) >> 23 & 1; } return;
+	case 6: if (f == 31) { cpu.fcr31 = LO(ft) & 0x103FFFF; cpu.fcc = LO(ft) >> 23 & 1; } return;
 	case 16: {
 		float a = *fs(f), b = *fs(ft);
 		if (fn >= 12 && a < 8388608.f && a > -8388608.f) {
