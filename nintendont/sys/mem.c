@@ -64,14 +64,25 @@ u32 mem_phys(u32 a, int write) {
  * something else is loaded to its place that goes too, as always; new translations are only made from what the TLB has now */
 static u32 last_page, last_place, code_page[2048]; static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
 static void tlb_forget(void) { memset(seen, 0, sizeof seen); memset(wrote, 0, sizeof wrote); last_page = 0; }
+/* Each page can be at four places of the list: programs with pages at 0x7000A000 and 0x7F00A000 would lose one for the other all the time */
+#define CODE_SET(a) (((a) >> 12) * 0x9E3779B1u >> 23 << 2)
+static u32 *code_seen(u32 a) { u32 *c = &code_page[CODE_SET(a)]; for (int w = 0; w < 4; w++) if (c[w] && !((c[w] ^ a) >> 12)) return &c[w]; return NULL; }
+static u32 *code_new(u32 a) {
+	static int next; u32 *c = &code_page[CODE_SET(a)]; for (int w = 0; w < 4; w++) if (!c[w]) return &c[w];
+	c += next++ & 3; u32 f = *c << 12 & 0x7FF000; *c = 0; cpu_moved(f); return c;
+}
+static void code_check(int i, u32 *c) {             /* does the new entry i have this page somewhere else? */
+	u32 lo, p = found(i, *c & ~4095u, &lo);
+	if (p != ~0u && lo & 2 && p >> 12 != (*c & 0x7FF)) { u32 f = *c << 12 & 0x7FF000; *c = 0; cpu_moved(f); }
+}
 u32 mem_code(u32 pc) {
 	if ((pc & 0xC0000000) == 0x80000000) { pc &= 0x1FFFFFFF; return pc + 8 < rdram_size ? pc : ~0u; }
 	if (!mapped) return ~0u;
-	u32 *c = &code_page[pc >> 12 & 2047], page = pc >> 12 << 12 | 0x800;
+	u32 page = pc >> 12 << 12 | 0x800;
 	if (last_page == page) return last_place | (pc & 4095);
 	u32 lo, p = ~0u; for (int i = 0; i < 32 && p == ~0u; i++) p = found(i, pc, &lo);
 	if (p == ~0u || !(lo & 2) || p >= rdram_size) return ~0u;
-	if (*c && *c != (page | p >> 12)) cpu_moved(*c << 12 & 0x7FF000);
+	u32 *c = code_seen(pc); if (!c) c = code_new(pc); else if (*c != (page | p >> 12)) cpu_moved(*c << 12 & 0x7FF000);
 	last_page = page; last_place = p & ~4095u; *c = page | p >> 12; return p;
 }
 /* Large pages above 0xC0000000 are put into the MMU of this machine, then translated programs get at them without a call.
@@ -100,10 +111,8 @@ void tlb_write(int i) {
 	if (code && (tlb[i].hi < 0x80000000 || tlb[i].hi >= 0xC0000000)) { mapped = 1; cpu_forget(~0u, 0); }
 	u32 pages = ((m | 0x1FFF) + 1) >> 12; if (pages > 2048) pages = 2048;
 	if (mapped) cpu_forget(2, 0);
-	if (mapped) for (u32 n = 0; n < pages; n++) { u32 k = ((tlb[i].hi >> 12) + n) & 2047; if (!code_page[k]) continue;
-		u32 lo, p = found(i, code_page[k] & ~4095u, &lo);
-		if (p != ~0u && lo & 2 && p >> 12 != (code_page[k] & 0x7FF)) { u32 f = code_page[k] << 12 & 0x7FF000; code_page[k] = 0; cpu_moved(f); }
-	}
+	if (mapped && pages > 512) { for (int k = 0; k < 2048; k++) if (code_page[k]) code_check(i, &code_page[k]); }
+	else if (mapped) for (u32 n = 0; n < pages; n++) { u32 *c = code_seen(tlb[i].hi + (n << 12)); if (c) code_check(i, c); }
 }
 void tlb_read(void) {
 	int i = cpu.cop0[C0_INDEX] & 31; u32 g = tlb[i].lo[0] & tlb[i].lo[1] & 1;
