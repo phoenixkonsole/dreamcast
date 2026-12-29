@@ -15,6 +15,7 @@
 #include <arch/cache.h>
 #include "yabause.h"
 #include "scu.h"
+#include "vdp1.h"
 #include "memory.h"
 #include "dspjit.h"
 
@@ -28,7 +29,7 @@ static struct { u32 pc; void **table; u32 z, s, c, lop, top, ra0, wa0, ended; s3
 enum { PC, TABLE, Z, S, C, LOP, TOP, RA0, WA0, ENDED };
 enum { FZ = 1, FS = 2, FC = 4 };
 
-#define SLOTS 3
+#define SLOTS 6                                 /* Shining Force III changes between 5 all the time */
 #define SIZE (20 << 10)
 typedef struct { u32 sum; int used, bad; u8 wants[257]; u16 *code, *o; void *table[256]; } Program;
 static Program *programs, *now;
@@ -247,8 +248,12 @@ static void run(int pc) {
 		const u32 slot = ScuDsp->ProgramRam[(pc + 1) & 255]; const int s = kind(slot);
 		if (s == JUMP && slot >> 30 == 3 && to >= 0) {          /* a jump behind the jump: one instruction of the first place, then the second one */
 			const int second = condition(slot); const u32 one = ScuDsp->ProgramRam[to];
-			if (second > 0 || (!second && (kind(one) >= JUMP || loads(one)))) { failed = 1; return; }
-			if (second) go(to, n + 1); else { plain(one, now->wants[slot & 255]); go(slot & 255, n + 2); }
+			if (second >= 0 && (kind(one) >= JUMP || loads(one))) { failed = 1; return; }
+			if (second >= 0) {
+				u16 *no = second ? unless(second) : NULL;
+				plain(one, now->wants[slot & 255]); go(slot & 255, n + 2); if (no) land(no);
+			}
+			if (second) go(to, n + 1);
 			if (!over) break;
 			land(over); continue;
 		}
@@ -259,17 +264,27 @@ static void run(int pc) {
 	}
 	put_pool(0);
 }
-/* Between a bank and high work RAM, which is nearly all there is in Sonic R: a few numbers each time, so what is around the copy counts */
+/* Between a bank and high work RAM, which is nearly all there is in Sonic R, or the memory of the VDP1 (Shining Force III lets the DSP draw
+ * into it): often a few numbers each time, so what is around the copy counts */
 static int quick(u32 in, int m) {
 	static const u8 reads[8] = { 0, 0, 1, 2, 4, 8, 16, 32 }, writes[8] = { 0, 1, 1, 2, 4, 8, 16, 32 };
-	if (m & ~20 || yabsys.use_scu_dma_timing) return 0;
-	const int out = m & 4, k = in >> 8 & 3; const u32 n = in & 255, step = (out ? writes : reads)[in >> 15 & 7], a = (out ? D.wa0 : D.ra0) << 2;
-	if (a >> 25 != 3 || (a & 0xFFFFF) + n * step * 4 > 0x100000 - 4) return 0;
-	u32 *bank = ScuDsp->MD[k], c = D.ct[k] >> 2; u8 *p = HighWram + (a & 0xFFFFF);
-	if (out) for (u32 i = n; i; i--, p += step * 4, c++) T2WriteLong(p, 0, bank[c & 63]);
-	else for (u32 i = n; i; i--, p += step * 4, c++) bank[c & 63] = T2ReadLong(p, 0);
+	if (m & ~28 || yabsys.use_scu_dma_timing) return 0;
+	const int out = m & 4, k = in >> 8 & 3, b = in & 3; const u32 a = (out ? D.wa0 : D.ra0) << 2;
+	u32 n = in & 255, step = (out ? writes : reads)[in >> 15 & 7] * 4;
+	if (m & 8) n = ScuDsp->MD[b][D.ct[b] >> 2];                /* a bank says how many */
+	if (n > 256) return 0;
+	const int vdp1 = (a & 0xDFF80000) == 0x05C00000; const u32 at = a & (vdp1 ? 0x7FFFF : 0xFFFFF);
+	if (!vdp1 && a >> 25 != 3 || at + n * step > (vdp1 ? 0x80000 : 0x100000) - 4) return 0;
+	if (m & 8 && in & 4) D.ct[b] = D.ct[b] + 4 & 252;
+	u32 *const bank = ScuDsp->MD[k], c = D.ct[k] >> 2; u8 *p = (vdp1 ? Vdp1Ram : HighWram) + at;
+	if (!vdp1) {
+		if (out) for (u32 i = n; i; i--, p += step, c++) T2WriteLong(p, 0, bank[c & 63]);
+		else for (u32 i = n; i; i--, p += step, c++) bank[c & 63] = T2ReadLong(p, 0);
+	} else if (out) {
+		for (u32 i = n; i; i--, p += step, c++) { const u32 v = __builtin_bswap32(bank[c & 63]); if (*(u32 *)p != v) { *(u32 *)p = v; VDP1_TOUCH(p - Vdp1Ram); } }
+	} else for (u32 i = n; i; i--, p += step, c++) bank[c & 63] = __builtin_bswap32(*(u32 *)p);
 	D.ct[k] = (c & 63) << 2;
-	if (m & 16) ; else if (out) D.wa0 += n * step; else D.ra0 += n * step;
+	if (m & 16) ; else if (out) D.wa0 += n * step >> 2; else D.ra0 += n * step >> 2;
 	ScuDsp->ProgControlPort.part.T0 = 0;
 	return 1;
 }

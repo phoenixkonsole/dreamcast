@@ -3,6 +3,7 @@
  * The compiler does not see the assembler and the code that the recompilers make. jit_slots() looks through the latter
  * for what the SH-4 refuses behind a jump and Flycast does not: another jump, and numbers read relative to the PC.
  * Tables between the code may look like it, so read what is found.
+ * BSRF is left out: they never make it, and 0603 is half of many an address
  * The idea and the way to report are from the port of Serious Sam (sam/sys/sam_align.cpp). */
 #ifdef ALIGN
 #include <kos.h>
@@ -30,8 +31,8 @@ void jit_slots(const char *who, const u16 *p, const u16 *end) {
 	static int told; if (told > 60) return;
 	for (; p + 1 < end; p++) {
 		const u16 a = p[0], b = p[1]; if ((a & 0xF000) == 0xD000 && a >> 8 == b >> 8) continue;
-		const int jump = a >> 13 == 5 || a >> 8 == 0x8D || a >> 8 == 0x8F || (a & 0xF0FF) == 0x402B || (a & 0xF0FF) == 0x400B || (a & 0xF0DF) == 0x0003 || a == 0x000B || a == 0x002B;
-		const int not = b >> 13 == 5 || (b >> 8 & 0xF9) == 0x89 || (b & 0xF0FF) == 0x402B || (b & 0xF0FF) == 0x400B || (b & 0xF0DF) == 0x0003 || b == 0x000B || b == 0x002B
+		const int jump = a >> 13 == 5 || a >> 8 == 0x8D || a >> 8 == 0x8F || (a & 0xF0FF) == 0x402B || (a & 0xF0FF) == 0x400B || (a & 0xF0FF) == 0x0023 || a == 0x000B || a == 0x002B;
+		const int not = b >> 13 == 5 || (b >> 8 & 0xF9) == 0x89 || (b & 0xF0FF) == 0x402B || (b & 0xF0FF) == 0x400B || (b & 0xF0FF) == 0x0023 || b == 0x000B || b == 0x002B
 		                || b >> 12 == 0xD || b >> 12 == 9 || b >> 8 == 0xC7 || b >> 8 == 0xC3 || (b & 0xF0FF) == 0x400E || (b & 0xF0FF) == 0x4007;
 		if (jump && not && told++ < 60) printf("[ALIGN] %s slot at %p: %04x %04x %04x %04x [%04x %04x] %04x %04x\n", who, p, p[-4], p[-3], p[-2], p[-1], a, b, p[2], p[3]);
 	}

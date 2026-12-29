@@ -452,7 +452,7 @@ static int beam_matters(void) {
 }
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
  * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
-int saturn_clock = 256;
+int saturn_clock = 256; extern int scu_dsp_share;
 /* The voices play in real time whatever happens. So the sound processor and its timers get the time that has really
  * passed, of 256 for a picture: music keeps its speed when pictures take longer. */
 int saturn_sound = 256;
@@ -485,6 +485,7 @@ void saturn_frame(void) {
 		else { run_both(done); for (int i = 0; i < lines; i++) { Vdp2HBlankIN(); if (i < lines - 1) { Vdp2HBlankOUT(); if (!(++yabsys.LineCount & 7)) split = beam_matters(); } } }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		if (vdp1_end_in && (vdp1_end_in -= vdp1_end_in > lines ? lines : vdp1_end_in) == 0) ScuSendDrawEnd();
+		scu_dsp_share = 256 - (256 - saturn_clock) * 2;        /* down to 96: some keep the DSP busy all the time (Shining Force III) */
 		ScuExec(all);
 		Vdp2HBlankOUT();
 		if (!(++yabsys.LineCount & 7)) split = beam_matters();
