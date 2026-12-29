@@ -61,7 +61,7 @@ static u8 *arena;                   /* both contexts and the marks of high work 
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
 #define low_mark (MARK(0) + 2 * J_FINE)            /* the same for low work RAM */
 #define FINE(g) (MARK(0) + J_FINE)[((g) & 4095) + ((g) >> 12) * 2 * J_FINE]
-static u16 *code_base, *code_end, *o;
+u16 *code_base; static u16 *code_end, *o;
 static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes, free_node;
 /* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again.
@@ -256,8 +256,15 @@ static int t_live_at(u32 pc) {
 #define ADDI(i, n)    E(0x7000 | (n) << 8 | ((i) & 255))
 #define ADD(m, n)     E(0x300C | (n) << 8 | (m) << 4)
 #define SWAPW(m, n)   E(0x6009 | (n) << 8 | (m) << 4)
-#define LDS(slot, n)  E(0x5000 | (n) << 8 | 14 << 4 | (slot))      /* mov.l @(slot,r14),rn */
-#define STS(m, slot)  E(0x1000 | 14 << 8 | (m) << 4 | (slot))
+/* mov.l @(slot,r14),rn and back. What the instruction before has stored is still in its register, unless somebody jumps to here */
+static u16 *stored; static u8 stored_reg, stored_slot;
+static void lds(int slot, int n) {
+	if (o != stored || slot != stored_slot) E(0x5000 | n << 8 | 14 << 4 | slot);
+	else if (n != stored_reg) MOV(stored_reg, n);
+}
+static void sts(int m, int slot) { E(0x1000 | 14 << 8 | m << 4 | slot); stored = o; stored_reg = m; stored_slot = slot; }
+#define LDS(slot, n)  lds(slot, n)
+#define STS(m, slot)  sts(m, slot)
 #define PUSH(m)       E(0x2006 | 15 << 8 | (m) << 4)
 #define BF 0x8B00
 #define BT 0x8900
@@ -312,7 +319,7 @@ static void put_pool(void) {
 }
 static int on_stack;                         /* mac: the first value is on the stack */
 static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
-static void branch_to(u16 *at, u16 *to) { if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
+static void branch_to(u16 *at, u16 *to) { stored = NULL; if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
 static void bra(u16 *to) { u16 *at = o; *o++ = (0xA000 | ((to - at - 2) & 0xFFF)); }
 
 static Stub *stub(int kind, int bytes) {
@@ -370,6 +377,7 @@ static void put_stubs(void) {
 			if (r < 0) LDS(SLOT(s->val), r = 1);
 			PUSH(r);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
+			if (s->pc) literal(s->pc & 0xFFFFF, 0);  /* see fixed() */
 			literal((u32)f[s->size + s->near * 3], 1); E(0x410B); E(NOP);
 			bra(s->back); E(NOP);
 			break;
@@ -410,7 +418,7 @@ static void room(int in_slot, int i) {
 	if (far < (ops[i].kind == MACS ? 20 : 130) && nstubs < 14) return;
 	u16 *over = o; E(0xA000); E(NOP);
 	put_stubs();
-	*over |= (o - over - 2) & 0xFFF;
+	*over |= (o - over - 2) & 0xFFF; stored = NULL;
 }
 
 /* ---- registers */
@@ -474,7 +482,7 @@ static void address(int g, int off, int index) {     /* into r0 */
 	if (off < -256 || off > 254) { literal(off, 1); ADD(1, 0); } else add_to(0, off);
 }
 /* a branch over what comes next, and where it goes */
-static void lands(u16 *at) { int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
+static void lands(u16 *at) { stored = NULL; int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
 static void call(void *f) { literal((u32)f, 1); E(0x410B); E(NOP); }
 /* checks the range of r0. where: as region(). Afterwards r0 is an offset, *base the register to add */
 static u32 range(int where, u32 rb, int *base, int writes) {
@@ -549,6 +557,13 @@ static int second(int i, int g, int off, int count, int lo, int st, int parity) 
 /* the second address and d in r0 */
 static void to_two(int d) { if (r0_is != IS_TWO) LDS(SLOT_TWO, 0); r0_is = d ? -1 : IS_TWO; if (d) ADDI(d, 0); }
 static int byte_two(int d) { return (((two.parity & 1) + two.add + d) ^ 1) - two.add - (two.parity & 1); }
+/* An address that is part of the program: no doubt which memory it is. The programs often have their variables right behind a function, where
+ * no base register may point to for writing. 0: it is none */
+static u32 fixed(const Info *f, int off, int store) {
+	if (f->index || known[f->base].k != 2) return 0;
+	const u32 a = known[f->base].v + add[f->base] + off;
+	return a & ((1 << f->size) - 1) || a >= 0x40000000 || !host_page(a) || (store && (a >> 20 & ~0x200u) != 0x060) ? 0 : a;
+}
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
@@ -560,6 +575,7 @@ static int near_base(int i, const Info *f, int off, int store) {
 	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
+	if (count < 4 && fixed(f, off, store)) return -1;
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
 	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
@@ -640,6 +656,8 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x6000 | rd << 8); }
 		return;
 	}
+	const u32 at = fixed(f, off, 0);
+	if (at) { literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 1); E(0x6000 | size | rd << 8 | 1 << 4); if (size == 2) SWAPW(rd, rd); return; }
 	if ((d = divider_at(f, off)) >= 0) { literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2); return; }
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
@@ -697,6 +715,16 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 			else { MOVI(d, 0); E(0x0004 | 9 << 8 | r << 4); }
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x2000 | r << 4); }
 		return;
+	}
+	const u32 at = fixed(f, off, 1);
+	if (at) {                                 /* is there code in these 32 bytes? */
+		lose_t(); use_r0();
+		literal((u32)&FINE(at >> 8 & 4095), 1); E(0x6010); E(0xC800 | 1 << (at >> 5 & 7));      /* mov.b @r1,r0; tst #,r0 */
+		Stub *s = stub(S_STORE, 22); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF);
+		if (r < 0) LDS(SLOT(val), r = 1);
+		if (size == 2) { SWAPW(r, 1); r = 1; }
+		literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 0); E(0x2000 | size | r << 4);
+		s->back = o; return;
 	}
 	if ((d = divider_at(f, off)) >= 0 && (d & 12) < 8) {
 		if (d & 4) lose_t();
@@ -1288,7 +1316,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
-	put_guards(k);
+	stored = NULL; put_guards(k);
 	int i = 0, ended = 0; signalled = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
