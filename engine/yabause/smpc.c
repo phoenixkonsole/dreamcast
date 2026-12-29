@@ -126,6 +126,7 @@ void SmpcReset(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 static void SmpcSSHON(void) {
+   if (yabsys.IsSSH2Running) return;          /* it runs already: nothing happens, its work goes on (Gekitotsu Koushien) */
    YabauseStartSlave();
 }
 
