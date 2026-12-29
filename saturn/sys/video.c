@@ -465,6 +465,18 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 	if (l->i.colornumber == 4 && !flip) {     /* films in 24 bits: a flag, blue, green, red. In the order of the texture, too */
 		if (l->colors) { red = channel(l->colors, 0); green = channel(l->colors, 1); blue = channel(l->colors, 2); }
 		const u32 always = clear ? 0 : 0x80;
+		if (!red) {                               /* nearly always every dot is shown: then two at once, one below the other */
+			u32 *o = (u32 *)dots, at = base, flags = 0x80; int y = 0;
+			const u32 high = 0xF800F800, low = 0x00F800F8, on = 0x80008000;
+			for (; y < 8 && flags & 0x80; y += 2, at += 2 * pitch, o = (u32 *)dots + ((y & 2) | (y & 4) << 1)) {
+				const u32 *a = (const u32 *)(v + (at & 0x7FFFC)), *b = (const u32 *)(v + ((at + pitch) & 0x7FFFC));
+#define TWO(i) ({ const u32 c = a[i], d = b[i], up = c >> 16 | (d & 0xFFFF0000), down = (c & 0xFFFF) | d << 16; flags &= c & d; (up & high) >> 1 | (up & low) << 2 | (down & high) >> 11 | on; })
+				o[0] = TWO(0); o[1] = TWO(1); o[4] = TWO(2); o[5] = TWO(3); o[16] = TWO(4); o[17] = TWO(5); o[20] = TWO(6); o[21] = TWO(7);
+#undef TWO
+				flags |= always;
+			}
+			if (flags & 0x80) { used_colors = groups; return 2; }
+		}
 		for (int y = 0; y < 8; y += 2, base += 2 * pitch) {
 			const u32 *a = (const u32 *)(v + (base & 0x7FFFC)), *b = (const u32 *)(v + ((base + pitch) & 0x7FFFC));
 			u32 *o = (u32 *)dots + ((y & 2) | (y & 4) << 1);
