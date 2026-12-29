@@ -12,6 +12,13 @@ Zusatzbedingungen).
 **Hier sind keine Spieldaten enthalten.** Umgewandelte Daten und fertige Abbilder
 gehören weiter Electronic Arts: nicht weitergeben und nicht einchecken.
 
+### Prüfung für die echte Konsole
+
+Die SH-4 hält an, wenn eine Zahl an einer Adresse liegt, die nicht zu ihrer Größe passt; Flycast macht weiter.
+`make -C renegade ALIGN=1 OUT=../build/renegadealign` baut eine Version, die solche Stellen als `[ALIGN]` meldet
+(Flycast mit `Dreamcast.RamMod32MB=yes`). Es darf nur die eine Zeile zu `ren_align.cpp` kommen, der Selbsttest.
+Stand 29.12.2026: keine Funde.
+
 ## Stand
 
 Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycast:
