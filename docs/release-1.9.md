@@ -92,6 +92,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - Scripts that go through a text letter by letter no longer hang
 - Fixed a possible stop on a real console when scripts draw pixels into a canvas. Found and tested in an emulator, not confirmed on a real console
 
+### QRX OS
+
+- Fixed an error that could have stopped a real console in Windows programs such as Doom 95 and WinQuake. Found and tested in an emulator, not confirmed on a real console
+
 ### Enemy Territory
 
 - Fixed a read in every map that would probably have stopped a real console. Found and tested in an emulator, not confirmed on a real console
@@ -190,6 +194,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 
 - Skripte, die einen Text Buchstabe für Buchstabe durchgehen, hängen nicht mehr
 - Ein möglicher Stillstand auf einer echten Konsole ist behoben, wenn Skripte Pixel auf eine Zeichenfläche malen. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### QRX OS
+
+- Ein Fehler ist behoben, der eine echte Konsole in Windows-Programmen wie Doom 95 und WinQuake anhalten konnte. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
 
 ### Enemy Territory
 
