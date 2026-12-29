@@ -50,7 +50,8 @@ constexpr Air SIEGE{0xff241c26, 24, 165, {.34f, .39f, .52f}, {.36f, .42f, .60f}}
 bool inField, onBeach;                  // Kapitel 5 und 6
 float bled;                             // 0 vor der Landung, dann färbt sich das Meer rot
 bool submerged;                         // die Kamera ist unter Wasser
-bool atNight, inTown, crowded;           // crowded: Schlacht, der Speicher muss für alle reichen
+bool atNight, inTown;
+int spareRoom;                          // Eckpunkte, die Figuren für den Rest des Bildes frei lassen
 Vec ambient{.40f, .48f, .64f};          // was nachts ohne Feuer bleibt
 constexpr Vec SUN{-.5494f, -.3496f, .7592f};
 
@@ -2157,7 +2158,8 @@ void setScene(const Game &g) {
     modern = onBeach || inDoom;
     submerged = onBeach && g.screen == Game::PLAY && g.eye().z < 0;
     bled = !onBeach || g.beach < shore::LANDING ? 0 : g.beach == shore::LANDING ? clamp((g.stageTime - .8f) * .35f, 0, 1) : 1;
-    crowded = inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
+    // In der Schlacht muss der Speicher für alle reichen, beim Hohepriester auch für Feuer, Blitze und Rauch
+    spareRoom = g.act == Game::VALLEY && g.vale == valley::PRIEST ? 10000 : inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach ? 7500 : inTown ? 5500 : 2500;
     atNight = g.act == Game::NIGHT || inTown;
     const bool moved = !setAgain;
     if (inRing) { if (hour != ringHour(g)) { hour = ringHour(g); setMood9(g); mooded9(); setAgain = true; } }
@@ -2420,7 +2422,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     if (level >= r.levels) level = r.levels - 1;
     // Wird der Eckpunktspeicher knapp, lieber gröber als gar nicht
     const int left = budget - lists[0].used - lists[1].used - lists[2].used;
-    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (crowded ? 7500 : inTown ? 5500 : 2500)) ++level;
+    if (culling) while (level < r.levels - 1 && r.level[level].words > left - spareRoom) ++level;
     const Level &l = r.level[level];
     const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
