@@ -1229,7 +1229,7 @@ static int condition(int i) {
 }
 static int slot_harmless(int i) {                   /* can the slot come before the condition is tested? */
 	u32 b = ins[i].op, s = ins[i + 1].op;
-	if (!s) return 1; if (writes(s) & reads(b)) return 0; if (b >> 26 == 17 && s >> 26 == 17 && (s & 63) >= 48) return 0;
+	if (!s) return 1; if (writes(s) & reads(b)) return 0; if (b >> 26 == 17 && s >> 26 == 17 && ((s & 63) >= 48 || (s >> 21 & 31) == 6)) return 0;      /* a comparison, or ctc1: it is a new condition */
 	return 1;
 }
 
