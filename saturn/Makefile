@@ -18,7 +18,7 @@ FLAGS += -DALIGN -fsanitize=alignment -I$(OBJ)
 WRAP := $(foreach f,sq_fast_cpy spu_memload_sq cdrom_read_sectors_ex,-Wl,--wrap=$(f))
 endif
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec
-MACH := saturn scsp disc pack sh2jit sh2jit_asm m68kjit m68kjit_asm dspjit dspjit_asm
+MACH := odd saturn scsp disc pack sh2jit sh2jit_asm m68kjit m68kjit_asm dspjit dspjit_asm
 OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,$(notdir $(CORE)) $(MACH)))
 DC   := video dcdisc sound main $(if $(ALIGN),align)
 ELF  := $(OUT)/saturn$(NAME).elf

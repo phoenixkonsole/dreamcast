@@ -235,6 +235,31 @@ static int special(void) {
 	}
 	return bad;
 }
+/* The SH-4 stops at odd addresses and Flycast does not, so the replacement is compared with what the processor does at right ones */
+extern int odd_step(irq_context_t *c, int always);
+void odd_real(u32 *r, u32 f);                 /* r0, r3 and r4 from there, the instruction, and back */
+__asm__(".text\n.align 2\n_odd_real: mov.l r8,@-r15\n mov r4,r8\n sts.l pr,@-r15\n mov.l @r8,r0\n mov.l @(4,r8),r3\n jsr @r5\n mov.l @(8,r8),r4\n lds.l @r15+,pr\n"
+        " mov.l r0,@r8\n mov.l r3,@(4,r8)\n mov.l r4,@(8,r8)\n rts\n mov.l @r15+,r8\n");
+static int odd_test(void) {
+	static const u16 ops[] = { 0x0345, 0x0346, 0x034D, 0x034E, 0x1342, 0x5432, 0x2341, 0x2342, 0x2345, 0x2346, 0x6431, 0x6432, 0x6435, 0x6436, 0x6435, 0x6332, 0x8133, 0x8533, 0x5032 };
+	static const u16 jumps[] = { 0, 0xA006, 0xB006, 0x8D06, 0x8F06, 0x420B, 0x422B, 0x0203, 0x0223, 0x000B };
+	static u16 code[16] __attribute__((aligned(32))); static u32 mem[2][32]; int bad = 0;
+	for (int i = 0; i < sizeof ops / 2; i++) for (int j = 0; j < 10; j++) for (int t = 0; t < 2; t++) {
+		const u32 at = (u32)code; irq_context_t c; memset(&c, 0, sizeof c); int k = 0;
+		if (jumps[j]) code[k++] = jumps[j]; code[k++] = ops[i]; code[k++] = 0x000B; code[k++] = 9; icache_flush_range(at, sizeof code);
+		for (int n = 0; n < 32; n++) mem[0][n] = mem[1][n] = n * 0x8765431;
+		u32 real[3] = { 8, (u32)(mem[0] + 8), (ops[i] & 15) >= 13 && ops[i] >> 12 == 0 ? (u32)(mem[0] + 8) : 0x89ABCDEF }; u32 f = at + (jumps[j] ? 2 : 0);
+		c.r[0] = real[0]; c.r[3] = real[1] + sizeof mem[0] + 1; c.r[4] = real[2] == 0x89ABCDEF ? real[2] : real[2] + sizeof mem[0] + 1; c.r[2] = 0x8C123450; c.pr = 0x8C222220; c.sr = t; c.pc = at;
+		odd_real(real, f); const u32 r0 = real[0], r3 = real[1], r4 = real[2];
+		const int done = odd_step(&c, 0); u32 pc = at + 2, pr = 0x8C222220;
+		if (j) pc = at + 4 + (j <= 2 ? 12 : j == 3 ? t * 12 : j == 4 ? !t * 12 : 0); if (j == 5 || j == 6) pc = c.r[2]; if (j == 7 || j == 8) pc = at + 4 + c.r[2]; if (j == 9) pc = 0x8C222220;
+		if (j == 2 || j == 5 || j == 7) pr = at + 4;
+		int odd3 = c.r[3] - r3 - sizeof mem[0], odd4 = c.r[4] - r4 - sizeof mem[0];
+		const int same3 = odd3 == 1 || c.r[3] == r3, same4 = odd4 == 1 || c.r[4] == r4;
+		if (!done || c.pc != pc || c.pr != pr || c.r[0] != r0 || !same3 || !same4 || memcmp(mem[0], mem[1], sizeof mem[0])) { bad++; printf("odd address: %04x %04x wrong, %d PC %08lx %08lx r0 %08lx %08lx r3 %d r4 %d\n", jumps[j], ops[i], done, (long)c.pc, (long)pc, (long)c.r[0], (long)r0, same3, same4); }
+	}
+	return bad;
+}
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
@@ -242,7 +267,7 @@ int main(void) {
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
-	bad += special();
+	bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

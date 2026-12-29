@@ -406,6 +406,7 @@ static void profile(void) {
 
 #define SLOWEST 176                          /* see saturn_clock */
 int main(void) {
+	odd_start();
 #ifdef STATS
 	scif_set_parameters(1562500, 1); scif_init();     /* what is measured must not wait for what it writes */
 #endif

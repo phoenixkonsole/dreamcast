@@ -321,7 +321,7 @@ int dsp_run(int count) {
 			}
 			if (now->bad) break;
 #ifdef ALIGN
-	jit_slots("dsp", (u16 *)now->o, (u16 *)o);
+	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("dsp", (u16 *)now->o, (u16 *)o);
 #endif
 			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
 		}
