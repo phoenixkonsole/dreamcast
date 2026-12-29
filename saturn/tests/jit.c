@@ -216,6 +216,23 @@ static int special(void) {
 		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
 		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
 	}
+	/* films: longs into the memory of the VDP2, some of them there already, new pictures in between. The memory has to be right, and what
+	 * has changed has to be known as changed in this picture, nothing else: mov.l r1..r5,@(d,r6), @(d,r7); bra */
+	static const u16 film[] = { 0x1613, 0x1627, 0x1732, 0x1642, 0x1656, 0x1711, 0xAFFE, 9 }; static const u8 which[][3] = { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } };
+	static u16 is[0x1000 / 2], times[0x1000 / 32]; u16 *const ram = (u16 *)(Vdp2Ram + 0x3000);
+	for (int i = 0; i < 0x800; i++) { is[i] = rnd(); ram[i] = is[i] << 8 | is[i] >> 8; }
+	memset(vdp2_time, 0, sizeof vdp2_time); memset(times, 0, sizeof times); video_now = 5; jit_line[2] = 0; code(film, 8);
+	for (int i = 0; i < 4000 && bad < 6; i++) {
+		SH2_struct *c = in(8) ? MSH2 : SSH2; if (!in(5)) { video_now++; jit_line[2] = 0; }
+		static u32 at6 = 0x05E03000, at7 = 0x25E03000; if (in(2)) at6 = (in(4) ? 0x25E03000 : 0x05E03000) + in(120) * 32 + (in(4) ? 0 : in(8) * 4); if (in(2)) at7 = in(3) ? at6 & ~31 : 0x05E03000 + in(120) * 32;
+		r = start(0); r.PC = CODE; r.R[6] = at6; r.R[7] = at7;
+		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4; if (in(5) < 3) r.R[which[k][1]] = (u32)is[o / 2] << 16 | is[o / 2 + 1]; }
+		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4, v = r.R[which[k][1]]; if (((u32)is[o / 2] << 16 | is[o / 2 + 1]) != v) times[o / 32] = video_now; is[o / 2] = v >> 16; is[o / 2 + 1] = v; }
+		c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000);
+		int m = -1, t = -1; for (int k = 0; k < 0x800 && m < 0; k++) if (ram[k] != (u16)(is[k] << 8 | is[k] >> 8)) m = k * 2;
+		for (int k = 0; k < 0x80 && t < 0; k++) if (vdp2_time[0x3000 / 32 + k] != times[k]) t = k * 32;
+		if (m >= 0 || t >= 0) { printf("a film, %d, picture %d: memory %x, changed %x, addresses %08lx %08lx\n", i, video_now, m, t, (long)at6, (long)at7); bad++; }
+	}
 	return bad;
 }
 int main(void) {

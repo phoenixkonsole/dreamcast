@@ -1059,6 +1059,9 @@ void OnchipReset(SH2_struct *context) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Reading the upper half of the counter keeps the lower one for the read after it. Else it may go on in between and seem to
+ * run backwards, which a program takes for an overflow (the clock of the films of Shiroki Majo) */
+static int frc_low[2] = { -1, -1 };
 u8 FASTCALL OnchipReadByte(SH2_struct *sh, u32 addr) {
    switch(addr)
    {
@@ -1100,9 +1103,13 @@ u8 FASTCALL OnchipReadByte(SH2_struct *sh, u32 addr) {
       case 0x011:
          return sh->onchip.FTCSR;
       case 0x012:         
+         frc_low[sh == SSH2] = sh->onchip.FRC.part.L;
          return sh->onchip.FRC.part.H;
       case 0x013:
-         return sh->onchip.FRC.part.L;
+      {
+         const int low = frc_low[sh == SSH2]; frc_low[sh == SSH2] = -1;
+         return low < 0 ? sh->onchip.FRC.part.L : low;
+      }
       case 0x014:
          if (!(sh->onchip.TOCR & 0x10))
             return sh->onchip.OCRA >> 8;
