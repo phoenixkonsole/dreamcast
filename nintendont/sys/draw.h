@@ -33,7 +33,7 @@ void draw_done(int n);
 int draw_texture(int old, int w, int h, int format, const u16 *points);     /* a power of two each; -1: no space */
 void draw_free(int tex);
 int draw_shot(int old);                     /* the scene so far as a texture of 512 x 256 points, at half the size: 320 x 240 of them; -1: no space */
-int draw_grab(int old);                     /* the same of what is on the screen now */
+int draw_grab(int old);                     /* the same of what is on the screen now; -1 also if that is black */
 void draw_show(int show);                   /* the scene is complete; 0: forget it */
 int draw_busy(void);                        /* no new scene can be taken now without waiting */
 int draw_late(void);                        /* the next picture may be left out */

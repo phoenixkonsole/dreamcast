@@ -165,8 +165,9 @@ static int shot_room(int i) {
 	return i;
 }
 int draw_grab(int old) {
-	int i = shot_room(old); if (i < 0) return -1;
 	const volatile u32 *from = (const volatile u32 *)(0xA5000000 + (*(volatile u32 *)0xA05F8050 & 0x7FFFFC)); static u32 line[256] __attribute__((aligned(32)));
+	u32 some = 0; for (int k = 0; k < 640 * 240; k += 997) some |= from[k]; if (!some) return -1;      /* all black: Flycast does not write what it draws into the memory */
+	int i = shot_room(old); if (i < 0) return -1;
 	for (int y = 0; y < 240; y++, from += 640) { for (int x = 0; x < 160; x++) line[x] = (from[x * 2] & 0xFFFF) | from[x * 2 + 1] << 16; pvr_txr_load(line, (char *)tex[i].p + y * 1024, 640); }
 	return i;
 }

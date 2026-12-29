@@ -230,7 +230,8 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second);
 #define BUFS 8
 static struct Buf { u32 addr, end, used, drawn, taken, sum, wanted; int width, bytes, asked, good, shown, tex; float xs, ys; } buf[BUFS]; static u32 buf_lo = ~0u, buf_hi, last_shown;
 static struct { u32 at; int pitch, line; } from_; static Tex shot_tex;     /* where the last load came from */
-static void bufs_clear(void) { for (int i = 0; i < BUFS; i++) if (buf[i].tex > 0) draw_free(buf[i].tex - 1); memset(buf, 0, sizeof buf); buf_lo = ~0u; buf_hi = 0; }
+static int recent = -1;                         /* one of the last pictures that were shown, in programs that copy pictures: instead of one that was left out */
+static void bufs_clear(void) { if (recent >= 0) draw_free(recent); recent = -1; for (int i = 0; i < BUFS; i++) if (buf[i].tex > 0) draw_free(buf[i].tex - 1); memset(buf, 0, sizeof buf); buf_lo = ~0u; buf_hi = 0; }
 static u32 buf_sum(const struct Buf *b) { u32 s = 1; for (u32 a = b->addr & ~3u; a + 4 <= b->end; a += (b->end - b->addr) / 24 & ~3u) s = s * 31 + RAM32(a); return s; }
 static struct Buf *buf_at(u32 a) {
 	if (a < buf_lo || a >= buf_hi) return NULL;
@@ -253,7 +254,8 @@ static struct Buf *buf_tile(const Tile *t, float *x, float *y) {
 	if (b->taken == b->drawn && buf_sum(b) != b->sum) { b->end = b->addr; b->wanted = 0; return NULL; }      /* something else is there now */
 	if (b->taken != b->drawn) {                          /* asked for only after it was shown */
 		if (!b->shown || b->drawn != last_shown) return NULL;
-		int i = draw_grab(b->tex - 1); if (i < 0) return NULL; b->tex = i + 1; b->taken = b->drawn; b->sum = buf_sum(b);
+		int i = draw_grab(b->tex - 1); if (i < 0) { if (recent < 0) return NULL; if (b->tex > 0) draw_free(b->tex - 1); i = recent; recent = -1; }
+		b->tex = i + 1; b->taken = b->drawn; b->sum = buf_sum(b);
 	}
 	if (b->tex <= 0) return NULL;
 	*x = (a - b->addr) % line / b->bytes; *y = (a - b->addr) / line; b->good = 1; return b;
@@ -624,26 +626,31 @@ void rdp_target(void) {
 static int is_aside(u32 a) { int known = 0; for (int i = 0; i < BUFS; i++) { if (buf[i].addr == a && buf[i].shown) return 0; known += buf[i].shown; } return known > 1; }      /* not for the screen: often drawn only once */
 static int skipping, decided, left_out; int rdp_skips;       /* never more than two pictures of the program one after another */ static void things_(void);
 /* decided once for a picture, by the first one who asks */
+static u32 again_at;                            /* what is drawn once more is not left out once more */
 static u32 times, before; static int gap = 32;       /* pictures of the console in all, and from one of the program to its next */
 /* A program with few pictures has done most of the work for one when it is drawn: fewer are left out, or none */
 static int decide(void) {
-	if (!decided) { u32 k = times - before; before = times; if (k > 0 && k < 20) gap = (gap * 3 + (int)k * 16 + 2) >> 2; decided = 1; skipping = !is_aside(rdp.cimg.addr) && draw_late() && left_out < (gap > 56 ? 0 : gap > 44 ? 1 : 2); }
+	if (!decided) { u32 k = times - before; before = times; if (k > 0 && k < 20) gap = (gap * 3 + (int)k * 16 + 2) >> 2; decided = 1; skipping = !is_aside(rdp.cimg.addr) && draw_late() && frame_no - again_at > 2 && left_out < (gap > 56 ? 0 : gap > 44 ? 1 : 2); }
 	return skipping;
 }
 /* Some draw the landscape once, and from then on only copy it to each new picture. If just this one is left out it is missing for
  * good: the program goes to the next picture and asks for the one before. Then gfx.c goes through the list again that drew it */
-u32 rdp_list, rdp_again; static u32 drawn_by; static u32 again_at;
+u32 rdp_list, rdp_again; static u32 drawn_by, drawn_sum;
+/* some of the list, to tell whether the program already writes the next one in its place */
+static u32 list_sum(u32 at) { u32 s = 1; at &= (rdram_size - 1) & ~7u; for (int i = 0; i < 64 && at + 8 <= rdram_size; i++, at += 136) s = (s << 5 | s >> 27) ^ RAM32(at) ^ RAM32(at + 4) * 31; return s; }
 static void missed(u32 a) {
 	if (!scene.things || rdp.cimg.addr == scene.addr || !is_screen()) return;
 	const struct Buf *b = buf_at(a); if (!b || b->addr != scene.addr) return;
 	if (!b->good) buf[b - buf].wanted = frame_no;
 	if (!skipping) { rdp_target(); return; }        /* it is finished now, not only when something is drawn */
-	if (frame_no - again_at < 60 || !drawn_by) return; again_at = frame_no; rdp_again = drawn_by;
+	if (drawn_by && list_sum(drawn_by) == drawn_sum) { if (frame_no - again_at >= 60) { again_at = frame_no; rdp_again = drawn_by; } return; }
+	if (recent < 0) return;                         /* it is gone: one shortly before it is mostly nearly the same */
+	struct Buf *to = &buf[b - buf]; if (to->tex > 0) draw_free(to->tex - 1); to->tex = recent + 1; recent = -1; to->taken = frame_no; to->sum = buf_sum(to); rdp_target();
 }
 void rdp_restart(void) { rdp_again = 0; scene.things = scene.complete = scene.filled = 0; skipping = rdp_skips = 0; decided = 1; rdp.dirty = 3; }
 int rdp_late(void) { if (rdp.cimg.addr != scene.addr && is_screen()) rdp_target(); return decide(); }
 void rdp_none(void) { if (is_screen()) { rdp_target(); if (rdp_late()) { things_(); rdp_skips = 1; } } }
-static void things_(void) { decide(); if (!scene.things++) drawn_by = rdp.by_list ? rdp_list : 0; scene.complete = 0; quiet = 0; }
+static void things_(void) { decide(); if (!scene.things++) { drawn_by = rdp.by_list ? rdp_list : 0; if (drawn_by && skipping) drawn_sum = list_sum(drawn_by); } scene.complete = 0; quiet = 0; }
 
 static u32 fill_colour(void) {                      /* ARGB */
 	u32 f = rdp.fill; if (rdp.cimg.siz == 3) return 0xFF000000 | f >> 8;
@@ -966,6 +973,13 @@ static void picture_quad(int w, int h, int cut) {
 	Look l; memset(&l, 0, sizeof l); l.tex = picture_tex; l.list = cut ? L_CUT : L_OPAQUE; l.src = B_ONE; l.depth = cut ? F_NEAR_OR_SAME : F_ALWAYS; l.write = 1; l.texalpha = cut; l.plain = 1; l.clamp_u = l.clamp_v = 1; l.smooth = !cut;
 	draw_look(&l); quad(0, 0, 640, 480, order(), 0, 0, (float)w / picture_w, (float)h / picture_h, 0, 0xFFFFFFFF, 0);
 }
+static int shot(int old, const struct Buf *b) {     /* the scene as a texture; the other textures can be made again, this cannot */
+	int t = draw_shot(old); if (t >= 0) return t;
+	if (b && recent >= 0) { draw_free(recent); recent = -1; t = draw_shot(-1); }
+	if (t < 0) for (int i = 0; i < BUFS; i++) if (&buf[i] != b && buf[i].tex > 0 && frame_no - buf[i].wanted > 120) { draw_free(buf[i].tex - 1); buf[i].tex = 0; buf[i].taken = 0; }
+	for (int k = 0; t < 0 && k < 8 && cached; k++) { cache_old(cached / 4 + 1); t = draw_shot(-1); }
+	return t;
+}
 /* the scene is finished. Where the picture was filled first, points in memory that differ were drawn by the program itself: they lie on top */
 static void show(void) {
 	if (scene.things) {
@@ -980,10 +994,9 @@ static void show(void) {
 		}
 		struct Buf *b = buf_drawn(scene.addr, scene.wide, scene.size, xs, ys, scene.wide >= 512 ? 480 : 240); int known = 0; for (int i = 0; i < BUFS; i++) known += buf[i].shown;
 		int now = (b->wanted && frame_no - b->wanted < 40) || (!b->shown && known > 1), aside = now && !b->shown;      /* what never was on the screen while others were is for something else */
-		if (now && !skipping) { int t = draw_shot(b->tex - 1);
-			if (t < 0) for (int i = 0; i < BUFS; i++) if (&buf[i] != b && buf[i].tex > 0 && frame_no - buf[i].wanted > 120) { draw_free(buf[i].tex - 1); buf[i].tex = 0; buf[i].taken = 0; }
-			for (int k = 0; t < 0 && k < 8 && cached; k++) { cache_old(cached / 4 + 1); t = draw_shot(-1); }      /* the textures can be made again, this cannot */
+		if (now && !skipping) { int t = shot(b->tex - 1, b);
 			b->tex = t + 1; b->taken = b->drawn; b->sum = buf_sum(b); }
+		else if (!skipping) { static int n; int copies = 0; for (int i = 0; i < BUFS; i++) copies |= buf[i].good; if (copies && !(n++ & 7)) recent = shot(recent, NULL); }
 		if (aside) { draw_show(0); skipping = decided = rdp_skips = 0; frame_no++; } else {
 		last_shown = frame_no; draw_show(!skipping); left_out = skipping ? left_out + 1 : 0; skipping = decided = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0; }
 	}
