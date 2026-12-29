@@ -360,6 +360,9 @@ bool goBack() {                         // to the game in memory
     MOH_smallOn = false;
     const bool good = saveLoad();
     MOH_smallOn = true;
+    // The mission saves by itself, also just before a death: with 10 of 100 nobody gets on from there.
+    const int had = SV_GameClientNum(0)->stats[STAT_HEALTH];
+    if (good) playerAtLeast(0.5f);
     eventsReset();
     hudReset();
     playerState_t *ps = SV_GameClientNum(0);
@@ -367,7 +370,7 @@ bool goBack() {                         // to the game in memory
     looksAnew = true;
     walkAnew();
     viewTick();
-    printf("[moh] back in %d ms\n", int(timer_ms_gettime64() - began));
+    printf("[moh] back in %d ms, saved with health %d\n", int(timer_ms_gettime64() - began), had);
     return good;
 }
 
@@ -398,7 +401,7 @@ void saves() {                          // between two pictures
 #ifdef MOH_SAMPLE
     MOH_SamplePrint("saving");
 #endif
-    printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
+    printf("[moh] saving took %d ms, health %d\n", int(timer_ms_gettime64() - began), SV_GameClientNum(0)->stats[STAT_HEALTH]);
     if (good) walkKept(); else hudSay("The game cannot be saved now");
     if (good && options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
