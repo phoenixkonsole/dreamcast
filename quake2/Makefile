@@ -31,7 +31,7 @@ $(OUT)/$(1)/$(2)/sys/%.o: sys/%.c
 	@echo "$(1) $(2) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $$($(2)_DEFS) $$< -o $$@
 $(OUT)/$(1)/$(2)/sys/line.o: ../racer/src/line.c
 	@mkdir -p $$(dir $$@)
-	$$($(1)_CC) -c -Os -std=gnu11 $$< -o $$@
+	$$($(1)_CC) -c -Os -std=gnu11 $(if $(ALIGN),-fsanitize=alignment) $$< -o $$@
 $(OUT)/$(1)/$(2)/kp/%.o: kp/%.c
 	@mkdir -p $$(dir $$@)
 	@echo "$(1) $(2) $$*"; $$($(1)_CC) -c $$($(1)_OPT) $$(FLAGS) $$($(2)_DEFS) $$< -o $$@
@@ -59,6 +59,12 @@ dc_CC    := kos-cc
 dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
 dc_HOT   := $(addprefix sys/,r_main r_pvr) $(addprefix qcommon/,cmodel pmove) server/sv_world client/cl_ents client/cl_fx game/q_shared
 dc_SYS   := r_pvr q_dc line
+# ALIGN=1 OUT=../build/q2align, with dc or host: finds what only a real console refuses, see sys/q_align.c
+ifdef ALIGN
+FLAGS    += -fsanitize=alignment
+SYS      += q_align
+ALIGN_WRAP := $(foreach f,mat_load pvr_txr_load spu_memload spu_memread cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 $(foreach p,host pc win dc,$(foreach g,quake2 kingpin,$(eval $(call program,$(p),$(g)))))
 
 $(foreach g,quake2 kingpin,$(dc_HOT:%=$(OUT)/dc/$(g)/%.o)): FLAGS += -O2
@@ -85,7 +91,7 @@ dc: $(PROGRAMS:%=$(OUT)/dc/%.elf)
 $(OUT)/dc/quake2.elf: $(dc_quake2_OBJ)
 $(OUT)/dc/kingpin.elf: $(dc_kingpin_OBJ)
 $(OUT)/dc/%.elf:
-	kos-cc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ $(LIBS) -lm
+	kos-cc -Wl,--gc-sections $(ALIGN_WRAP) -Wl,-Map=$@.map -o $@ $^ $(LIBS) -lm
 	@sh-elf-size $@
 
 # what the image creator ships

@@ -25,7 +25,7 @@ Flycast:
 
 - alle sechs Karten starten mit vier Spielern
 - eigenes Menü: Karte, Spielerzahl, Spielzeit, Eigenbeschuss, Drehtempo,
-  Blickrichtung, Lautstärke
+  Blickrichtung, Lautstärke und eine Seite mit der Tastenbelegung
 - Beitreten mit Start mitten im Spiel, Verlassen über das Menü; das Bild teilt
   sich dabei neu: ganz, zwei Hälften, vier Viertel
 - jeder Spieler hat eigenes Menü (Seite, Klasse, Waffe, Einstiegspunkt, Ziele),
@@ -100,7 +100,12 @@ Jeder Spieler hat einen Controller.
 | Y | ducken | hinlegen |
 | Start | Menü; auf einem freien Controller: beitreten | |
 
-Im Menü wählt das Steuerkreuz, A bestätigt.
+Im Menü wählt das Steuerkreuz oder der Stick, A bestätigt, B geht zurück. START beginnt im Hauptmenü das
+Level und schließt im Spiel das Menü. Die Belegung steht auch im Spiel: „Controls ...“ im Hauptmenü und unter
+START, „Settings, controls, end“. Die Tabelle am Ende einer Runde verlässt jeder mit A.
+
+Die Controller können in beliebigen Anschlüssen stecken. Wer das Level startet, ist Spieler 1. Nach dem
+Umstecken drückt man START. Einstellungen gelten für alle Spieler und nur bis zum Ausschalten.
 
 ## Entwicklung
 

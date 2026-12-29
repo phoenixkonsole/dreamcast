@@ -71,8 +71,12 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, speichern, laden, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, Tastenbelegung, speichern, laden, Neustart |
 | Y vor dem Start | Weiter mit dem Spielstand der Memory Card |
+
+In den Menüs wählt das Steuerkreuz oder der Analogstick, A bestätigt, B geht zurück.
+Allein spielt jeder angeschlossene Controller, egal in welchem Anschluss. Zu zweit gehört
+der im vorderen Anschluss (A vor B vor C vor D) Spieler 1.
 
 ## Speichern
 

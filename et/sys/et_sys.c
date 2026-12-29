@@ -300,7 +300,7 @@ void RT_Steps( void ) {
 		} else if ( !strncmp( cmd, "pad ", 4 ) ) {          // socket, RT_BTN_*, stick x and y in percent: held until the next one
 			int x = 0, y = 0;
 			if ( sscanf( cmd, "pad %d %d %d %d", &a, &b, &x, &y ) >= 2 && a >= 0 && a < MAX_SPLIT ) {
-				pads[a].connected = 1;
+				pads[a].connected = b >= 0;             // -1: pulled out
 				pads[a].buttons = b;
 				pads[a].x = x / 100.0f;
 				pads[a].y = y / 100.0f;

@@ -122,7 +122,10 @@ static int *best_of(const char *name)
 
 // ------------------------------------------------------------ controller
 typedef struct { float x,gas,brake; uint32_t held,hit; int there; maple_device_t *shake; } Pad;
-static Pad pads[2];
+static Pad pads[2];                 // the first two controllers, whatever they are plugged into
+static int pads_most,pads_gone;     // so many there were, so long one of them has been missing
+#define PAD_BACK (1u<<30)           // down on the cross alone: neither the stick nor a corner of the cross while steering
+#define PAD_DOWN (1u<<31)
 static void read_pads(void)
 {
   int i,n=0;
@@ -135,7 +138,11 @@ static void read_pads(void)
     b=s->buttons;
     if(s->joyy<-70)b|=CONT_DPAD_UP;
     if(s->joyy>70)b|=CONT_DPAD_DOWN;
+    if(s->joyx<-70)b|=CONT_DPAD_LEFT;
+    if(s->joyx>70)b|=CONT_DPAD_RIGHT;
+    if(s->buttons&CONT_DPAD_DOWN)b|=PAD_DOWN;
     p->hit=b&~p->held; p->held=b; p->there=1;
+    if((p->hit&PAD_DOWN)&&!(s->buttons&(CONT_DPAD_LEFT|CONT_DPAD_RIGHT)))p->hit|=PAD_BACK;
     x=s->joyx/127.0f;
     x=fabsf(x)<.08f?0:(x-(x>0?.08f:-.08f))/.92f;
     if(s->buttons&CONT_DPAD_LEFT)x=-1;
@@ -145,6 +152,14 @@ static void read_pads(void)
     p->shake=0;
     for(k=1;k<=5;k++){ maple_device_t *u=maple_enum_dev(i,k); if(u&&(u->info.functions&MAPLE_FUNC_PURUPURU))p->shake=u; }
   }
+  if(n>=pads_most){ pads_most=n; pads_gone=0; } else pads_gone++;
+  for(;n<2;n++)memset(pads+n,0,sizeof pads[n]);                       // pulled out: nothing stays pressed
+}
+static int pad_lost(void)
+{ // once, when a controller has been pulled out
+  if(pads_gone<20)return 0;
+  pads_most=pads[0].there+pads[1].there; pads_gone=0;
+  return 1;
 }
 static void shake(Pad *p,int strong)
 {
@@ -199,7 +214,7 @@ static int racer_count,people,order[SEEN],me,seats;     // people: at this conso
 static Model world,models[2]; static Pack *world_pack,*car_packs[2]; static int kinds;
 static const TrackInfo *info;
 static float sun[3];
-static int race_time,go_at,laps,mode,finished,watching,hush;        // watching: camera of the replay; hush: no sounds
+static int race_time,go_at,laps,mode,finished,watching,hush,plain;  // watching: camera of the replay; hush: no sounds; plain: nothing on the glass
 static float map_box[4]; static float map_line[2*256]; static int map_points;
 
 static int part_count(const Model *m){ int n; pack_part(m->pic.pack,TAG('P','A','R','T'),&n); return n; }
@@ -538,6 +553,7 @@ static void glass(int n,const Window *w,int cam)
   } else { sprintf(s,"%d km/h",(int)(fabsf(c->speed)*3.6f)); gfx_text(s,x,y,28,WHITE,1); }
   if(r->d->wrong>900&&!r->done)gfx_text(say("WRONG WAY","FALSCHE RICHTUNG"),w->x+w->w/2,w->y+w->h*.3f,34,0xFFFF4030,0);
   if(c->stalled&&race_time>go_at)gfx_text(say("Starting the engine...","Motor startet..."),w->x+w->w/2,w->y+w->h*.4f,22,WHITE,0);
+  else if(saved.gears&&c->gear==0&&race_time>go_at+1200&&fabsf(c->speed)<2)gfx_text(say("A: first gear","A: erster Gang"),w->x+w->w/2,w->y+w->h*.4f,22,WHITE,0);
   if(race_time<go_at)
   {
     sprintf(s,"%d",(go_at-race_time)/1000+1);
@@ -748,13 +764,13 @@ static void race_frame(int ms,int tv,int only)          // only: this car on the
       }
       for(k=0;k<racer_count;k++)if(k!=at[i]||inside[i]!=2)draw_car(k,k==at[i]&&inside[i]==1,list);
       if(list==LIST_CLEAR&&inside[i]==1)dashboard(at[i]);
-      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv&&only<0)glass(at[i],w,saved.camera[i]); }
+      if(list==LIST_CLEAR){ draw_smoke(v+i); if(!tv&&only<0&&!plain)glass(at[i],w,saved.camera[i]); }
     }
     if(list==LIST_CLEAR)
     {
       gfx_view(&whole,v);
       if(n>1)gfx_box(0,224,640,32,0xFF101418,31);
-      if(info->closed&&!tv&&only<0)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
+      if(info->closed&&!tv&&only<0&&!plain)map(n>1?300:640-112,n>1?206:104,n>1?60:96);
     }
   }
   if(!hush)world_sounds(v,only>=0?(watching==CAM_TV?-1:only):tv||n>1?-1:me);
@@ -866,6 +882,26 @@ static void panel(const char *title,float h)
   gfx_box(130,90,380,h,0xC0081020,50); gfx_box(130,90,380,44,0xE0184080,51);
   gfx_text(title,320,98,28,WHITE,0);
 }
+static void controls(void)
+{ // which button does what; the column for the chosen gears is lit
+  static const char *const row[][4]={ // English, German, automatic, by hand
+    { "Accelerate","Gas","R / A","R" },{ "Brake","Bremse","L / X","L" },{ "Reverse","Rückwärts","L / X","X" },{ "Gear up / down","Gang hoch / runter","-","A / X" },
+    { "Handbrake","Handbremse","B","B" },{ "Camera","Kamera","Y","Y" } };
+  int i,n=sizeof row/sizeof *row; float y=138;
+  gfx_box(40,50,560,376,0xE0081020,50); gfx_box(40,50,560,44,0xF0184080,51);
+  gfx_text(say("Controls","Steuerung"),320,58,28,WHITE,0);
+  gfx_box(saved.gears?450:310,100,130,34+n*30,0xFF205090,52);
+  gfx_text(say("Automatic","Automatik"),375,106,20,saved.gears?GREY:GOLD,0); gfx_text(say("Manual","Von Hand"),515,106,20,saved.gears?GOLD:GREY,0);
+  for(i=0;i<n;i++,y+=30)
+  {
+    gfx_text(row[i][german],60,y,22,WHITE,-1);
+    gfx_text(row[i][2],375,y,22,saved.gears?GREY:GOLD,0); gfx_text(row[i][3],515,y,22,saved.gears?GOLD:GREY,0);
+  }
+  y+=4;
+  gfx_text(say("Steer","Lenken"),60,y,22,WHITE,-1); gfx_text(say("stick or left / right","Stick oder links / rechts"),580,y,20,GOLD,1);
+  gfx_text(say("Back to the track","Zurück auf die Strecke"),60,y+28,22,WHITE,-1); gfx_text(say("directional pad down","Steuerkreuz runter"),580,y+28,20,GOLD,1);
+  gfx_text("Pause",60,y+56,22,WHITE,-1); gfx_text("Start",580,y+56,20,GOLD,1);
+}
 static int everyone(void)
 { // are all people through?
   int i;
@@ -924,7 +960,7 @@ static int waiting(void)
 }
 static void race(void)
 {
-  int state=PLAY,choice=0,left=0,since=0,asking=0; uint64_t before=timer_ms_gettime64(); int frames=0; uint64_t count_from=before,busy=0;
+  int state=PLAY,choice=0,keys=0,left=0,since=0,asking=0; uint64_t before=timer_ms_gettime64(); int frames=0; uint64_t count_from=before,busy=0;
 #ifdef RACER_TEST
   int shot=0;
 #endif
@@ -957,7 +993,7 @@ static void race(void)
     {
       int run=(ms+left)/5*5; left=ms+left-run;
       if(net.stage)run=net_pace(run,&race_time);
-      else if(menu_hit(CONT_START)){ state=PAUSE; choice=0; sound_quiet(); }
+      else if(menu_hit(CONT_START)||pad_lost()){ state=PAUSE; choice=0; keys=0; sound_quiet(); }
       for(i=0;i<racer_count;i++)
       {
         SimInput in; Racer *r=racers+i;
@@ -976,7 +1012,7 @@ static void race(void)
           person(i,pads+r->person,run,&in);
           if(pads[r->person].hit&CONT_Y)
           { saved.camera[r->person]=(saved.camera[r->person]+1)%CAMS; r->fresh=1; }
-          if((pads[r->person].hit&CONT_DPAD_DOWN)&&driver_has_path()&&race_time>go_at)
+          if((pads[r->person].hit&PAD_BACK)&&driver_has_path()&&race_time>go_at)
           { driver_rescue(r->d,i); r->fresh=1; r->reverse=0; }
         }
         r->braking=in.brakes>150&&(race_time>go_at)&&sim_car(i)->gear!=1;
@@ -1008,15 +1044,17 @@ static void race(void)
       }
     } else if(state==PAUSE)
     {
-      if(menu_hit(CONT_START))state=PLAY;
-      if(menu_hit(CONT_DPAD_UP))choice=(choice+3)%4;
-      if(menu_hit(CONT_DPAD_DOWN))choice=(choice+1)%4;
-      if(menu_hit(CONT_A))
+      if(keys){ if(menu_hit(CONT_A|CONT_B|CONT_START))keys=0; }
+      else if(menu_hit(CONT_START|CONT_B))state=PLAY;
+      else if(menu_hit(CONT_DPAD_UP))choice=(choice+4)%5;
+      else if(menu_hit(CONT_DPAD_DOWN))choice=(choice+1)%5;
+      else if(menu_hit(CONT_A))
       {
         if(choice==0)state=PLAY;
         if(choice==1){ replay(); before=timer_ms_gettime64(); }
         if(choice==2){ race_close(); if(!race_open()){ race_close(); return; } state=PLAY; left=0; }
-        if(choice==3)break;
+        if(choice==3)keys=1;
+        if(choice==4)break;
       }
       if(state==PLAY)before=timer_ms_gettime64();
     } else
@@ -1039,18 +1077,25 @@ static void race(void)
       if(since>800&&(menu_hit(CONT_START)||(menu_hit(CONT_A)&&(!net.stage||net.stage!=NET_RACE||everyone()))))break;
       if(since>800&&menu_hit(CONT_Y)&&(!net.stage||everyone())){ replay(); before=timer_ms_gettime64(); }
     }
+    plain=state==PAUSE;
     race_frame(ms,state==RESULT&&people<2,-1);
     if(state==PAUSE)
     {
-      const char *s[4]={ say("Continue","Weiter"),say("Replay","Wiederholung"),say("Restart","Neu starten"),say("Menu","Zum Menü") };
+      const char *s[5]={ say("Continue","Weiter"),say("Replay","Wiederholung"),say("Restart","Neu starten"),say("Controls","Steuerung"),say("Menu","Zum Menü") };
       sound_quiet();
-      panel(say("Pause","Pause"),230);
-      for(i=0;i<4;i++)gfx_text(s[i],320,150+i*40,26,i==choice?GOLD:WHITE,0);
+      if(keys)controls();
+      else
+      {
+        panel(say("Pause","Pause"),270);
+        gfx_box(150,147+choice*40,340,36,0xFF205090,52);
+        for(i=0;i<5;i++)gfx_text(s[i],320,150+i*40,26,i==choice?GOLD:WHITE,0);
+      }
     }
     if(state==RESULT)result();
     if(asking)
     {
       panel(say("Leave the race?","Rennen verlassen?"),150);
+      gfx_box(150,147+choice*40,340,36,0xFF205090,52);
       gfx_text(say("Continue","Weiter"),320,150,26,choice?WHITE:GOLD,0); gfx_text(say("Leave","Verlassen"),320,190,26,choice?GOLD:WHITE,0);
     }
     gfx_end();
@@ -1101,7 +1146,7 @@ static void read_index(void)
   free(s);
 }
 
-enum { M_START,M_MODE,M_TRACK,M_CAR,M_CAR2,M_LAPS,M_RIVALS,M_LEVEL,M_GEARS,M_ITEMS };
+enum { M_START,M_MODE,M_TRACK,M_CAR,M_CAR2,M_LAPS,M_RIVALS,M_LEVEL,M_GEARS,M_KEYS,M_ITEMS };
 static int shown(int i)
 {
   const Entry *t=tracks+saved.track;
@@ -1115,15 +1160,25 @@ static int wrap(int v,int d,int n){ return n<1?0:(v+d+n)%n; }
 
 static void menu(void)
 {
-  int at=0,i,back=picture(&art,"menu_bgr.tga");
+  int at=0,i,keys=0,back=picture(&art,"menu_bgr.tga");
   for(;;)
   {
-    int d=0,y=150; char v[64]; const char *name[M_ITEMS]; Entry *t; int *best,pic;
+    int d=0,y=138,alone; char v[64]; const char *name[M_ITEMS]; Entry *t; int *best,pic;
     read_pads();
+    if(keys)
+    {
+      if(menu_hit(CONT_A|CONT_B|CONT_START))keys=0;
+      only_flat();
+      gfx_flat(&art,back,320,240,640,640,0,0xFFC0C0C0,5);
+      controls();
+      gfx_text(say("B: back","B: zurück"),320,444,18,WHITE,0);
+      gfx_end();
+      continue;
+    }
     if(menu_hit(CONT_DPAD_UP))do at=(at+M_ITEMS-1)%M_ITEMS; while(!shown(at));
     if(menu_hit(CONT_DPAD_DOWN))do at=(at+1)%M_ITEMS; while(!shown(at));
     if(menu_hit(CONT_DPAD_LEFT))d=-1;
-    if(menu_hit(CONT_DPAD_RIGHT)||(menu_hit(CONT_A)&&at!=M_START))d=1;
+    if(menu_hit(CONT_DPAD_RIGHT)||(menu_hit(CONT_A)&&at!=M_START&&at!=M_KEYS))d=1;
     if(d)switch(at)
     {
       case M_MODE: saved.mode=wrap(saved.mode,d,MODES); if(saved.mode==MODE_RACE&&!saved.rivals)saved.rivals=3; break;
@@ -1135,21 +1190,23 @@ static void menu(void)
       case M_LEVEL: saved.level=wrap(saved.level,d,4); break;
       case M_GEARS: saved.gears=!saved.gears; break;
     }
-    if(menu_hit(CONT_START)||(menu_hit(CONT_A)&&at==M_START))return;
+    alone=saved.mode==MODE_TWO&&!pads[1].there;                       // the second car would stand there for ever
+    if(menu_hit(CONT_A)&&at==M_KEYS){ keys=1; continue; }
+    if(menu_hit(CONT_START)||(menu_hit(CONT_A)&&at==M_START)){ if(!alone)return; }
 #ifdef RACER_TEST
     { static int n; saved.mode=RACER_TEST_MODE; saved.laps=1; if(saved.mode==MODE_NET)saved.car[1]=car_count-1; if(++n==90)printf("[SHOT] menu\n"); if(n>150)return; }
 #endif
     name[M_START]=say("Drive","Fahren"); name[M_MODE]=say("Mode","Modus"); name[M_TRACK]=say("Track","Strecke");
     name[M_CAR]=saved.mode>=MODE_TWO?say("Car 1","Auto 1"):say("Car","Auto"); name[M_CAR2]=say("Car 2","Auto 2");
     name[M_LAPS]=say("Laps","Runden"); name[M_RIVALS]=say("Opponents","Gegner"); name[M_LEVEL]=say("Skill","Stärke");
-    name[M_GEARS]=say("Gears","Schaltung");
+    name[M_GEARS]=say("Gears","Schaltung"); name[M_KEYS]=say("Controls","Steuerung");
     t=tracks+saved.track;
     only_flat();
     gfx_flat(&art,back,320,240,640,640,0,0xFFC0C0C0,5);
     gfx_box(0,0,640,96,0xC0000000,6);
     gfx_text("RACER",34,16,64,GOLD,-1);
     gfx_text("Dreamcast",290,48,24,GREY,-1);
-    gfx_box(24,130,400,300,0xA0081020,6);
+    gfx_box(24,126,400,306,0xA0081020,6);
     for(i=0;i<M_ITEMS;i++)
     {
       if(!shown(i))continue;
@@ -1168,15 +1225,15 @@ static void menu(void)
       if(i==at)gfx_box(30,y-2,388,30,0xC0205090,7);
       gfx_text(name[i],44,y,24,i==at?GOLD:WHITE,-1);
       if(v[0])gfx_text(v,406,y+1,22,i==at?GOLD:GREY,1);
-      y+=i==M_START?42:31;
+      y+=i==M_START?38:28;
     }
     pic=picture(&art,t->dir);
     if(pic>=0){ gfx_box(442,130,180,180,0xFF000000,7); gfx_flat(&art,pic,532,220,172,172,0,WHITE,8); }
     best=best_of(t->name);
     time_text(v,best[0]);
     gfx_text(say("Lap record","Rundenrekord"),532,322,20,GREY,0); gfx_text(v,532,344,28,WHITE,0);
-    gfx_text(saved.gears?say("R gas  L brake  A/X gears  B handbrake  Y camera","R Gas  L Bremse  A/X Gang  B Handbremse  Y Kamera"):
-      say("R/A gas  L/X brake, reverse  B handbrake  Y camera","R/A Gas  L/X Bremse, zurück  B Handbremse  Y Kamera"),320,444,17,WHITE,0);
+    if(alone)gfx_text(say("Two players need a second controller","Zwei Spieler brauchen einen zweiten Controller"),320,442,20,0xFFFF6040,0);
+    else gfx_text(say("up/down: choose   left/right: change   A: OK   Start: drive","hoch/runter: wählen   links/rechts: ändern   A: OK   Start: fahren"),320,444,17,WHITE,0);
     gfx_end();
   }
 }
@@ -1253,7 +1310,7 @@ static int ask_ip(void)
       gfx_text(s,x,208,38,i==at?GOLD:WHITE,0);
       if(i%3==2&&i<11)gfx_text(".",x+25,208,38,WHITE,0);
     }
-    gfx_text(bad?say("No such address","So eine Adresse gibt es nicht"):say("A: search   B: back","A: suchen   B: zurück"),320,330,22,bad?GREY:WHITE,0);
+    gfx_text(bad?say("No such address   B: back","So eine Adresse gibt es nicht   B: zurück"):say("A: search   B: back","A: suchen   B: zurück"),320,330,22,bad?GREY:WHITE,0);
     gfx_text(say("The host sees the own address in the lobby.","Der Gastgeber sieht seine Adresse vor dem Rennen."),320,374,18,GREY,0);
     gfx_text(say("Over the internet: the public one, with UDP port 24305 open.","Übers Internet: die öffentliche, mit offenem UDP-Port 24305."),320,398,18,GREY,0);
     gfx_end();

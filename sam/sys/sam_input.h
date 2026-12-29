@@ -19,4 +19,17 @@ struct SamPad {
 bool Sam_ReadPad( SamPad &pad, int iPad=0);
 int Sam_PadCount(void);
 
+// What each player chose on the page "Controls". Sam_ReadPad does not know of it,
+// so the menus always work the same.
+struct SamControls {
+  char magic[4];                      // "SAMC"
+  struct Pad {
+    signed char buttonsLook;          // the stick walks then
+    signed char speed;                // of looking, 1 to 10
+    signed char invert;               // up and down
+    signed char swapTriggers;         // L fires, R jumps
+  } pad[4];
+};
+extern SamControls samControls;
+
 #endif

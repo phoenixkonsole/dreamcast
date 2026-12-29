@@ -19,10 +19,15 @@ Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](..
 | Gas | R oder A |
 | Bremse, im Stand rückwärts | L oder B |
 | Lenken | Stick oder Steuerkreuz |
-| Gang hoch / runter (von Hand) | oben / unten |
+| Gang hoch / runter (von Hand) | Steuerkreuz oben / unten |
+| Tempo für die Boxengasse (bei Automatik) | Steuerkreuz unten halten |
 | Nach hinten sehen | X |
 | Kamera | Y |
 | Pause | Start |
+
+Die Liste steht auch im Spiel, im Hauptmenü und in der Pause unter „Steuerung“; dort stellt jeder mit links/rechts an seinem Controller
+ein, wie stark er lenkt (1 bis 9, normal ist 5). Alle Menüs gehen mit Steuerkreuz oder Stick, A oder Start und B, gleich in welchem
+Anschluss der Controller steckt. Wird er im Rennen abgezogen, hält es an; in einem anderen freien Anschluss geht es damit weiter.
 
 ## Disc bauen
 

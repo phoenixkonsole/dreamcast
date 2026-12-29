@@ -715,6 +715,9 @@ void _UI_Refresh( int realtime ) {
 	UI_SetColor( NULL );
 	if (Menu_Count() > 0 && (trap_Key_GetCatcher() & KEYCATCH_UI)) {
 		uiMenuCommand_t mymenu = _UI_GetActiveMenu();
+#ifdef RTCW_PORT
+		if ( UI_PadFrame() )
+#endif
 		if ( mymenu != UIMENU_BRIEFING ) {
 			UI_DrawHandlePic( uiInfo.uiDC.cursorx - 16, uiInfo.uiDC.cursory - 16, 32, 32, uiInfo.uiDC.Assets.cursor );
 		}
@@ -4697,6 +4700,10 @@ static void UI_RunMenuScript( char **args ) {
 			UI_GameType_HandleKey( 0, NULL, K_MOUSE1, qfalse );
 			UI_GameType_HandleKey( 0, NULL, K_MOUSE2, qfalse );
 		} else if ( Q_stricmp( name, "resetDefaults" ) == 0 ) {
+#ifdef RTCW_PORT	// what the menus can change (rt_pad.c); the original starts the picture anew
+			trap_Cmd_ExecuteText( EXEC_APPEND, "rt_defaults\n" );
+			return;
+#endif
 // SP was like...
 //			trap_Cmd_ExecuteText( EXEC_APPEND, "exec default.cfg\n");
 //			trap_Cmd_ExecuteText( EXEC_APPEND, "cvar_restart\n");
@@ -6802,6 +6809,7 @@ void _UI_Init( qboolean inGameLoad ) {
 	//uiInfo.inGameLoad = inGameLoad;
 #ifdef RTCW_PORT
 	ui_inGame = inGameLoad;
+	UI_PadInit();
 #endif
 
 	UI_RegisterCvars();
@@ -6980,6 +6988,12 @@ void _UI_KeyEvent( int key, qboolean down ) {
 
 	if ( Menu_Count() > 0 ) {
 		menuDef_t *menu = Menu_GetFocused();
+#ifdef RTCW_PORT
+		if ( menu && down && UI_PadKey( key ) ) {
+			return;
+		}
+		key = key == K_JOY2 ? K_ESCAPE : key;
+#endif
 		if ( menu ) {
 			if ( key == K_ESCAPE && down && !Menus_AnyFullScreenVisible() ) {
 				Menus_CloseAll();
@@ -7004,6 +7018,9 @@ UI_MouseEvent
 =================
 */
 void _UI_MouseEvent( int dx, int dy ) {
+#ifdef RTCW_PORT
+	UI_PadPointer();
+#endif
 	// update mouse screen position
 	uiInfo.uiDC.cursorx += dx;
 	if ( uiInfo.uiDC.cursorx < 0 ) {

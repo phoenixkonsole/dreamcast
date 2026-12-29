@@ -240,7 +240,7 @@ void RT_ArchiveFuncs( zlib_filefunc64_def *def ) {
 	def->opaque = NULL;
 }
 
-/* ---- input. The menus have a pointer: the stick moves it, A clicks. */
+/* ---- input. What the buttons do is in rt_pad.c. */
 static void key( int k, int down ) { Com_QueueEvent( 0, SE_KEY, k, down, 0, NULL ); }
 
 static const struct { uint32_t button; int pad; } buttons[] = {
@@ -276,7 +276,7 @@ void IN_Frame( void ) {
 			float speed = menu ? 0.4f : 0.9f;
 			int x, y;
 			rx += curve( c->joyx ) * ms * speed;
-			ry += curve( c->joyy ) * ms * speed * ( menu ? 1 : 0.6f );
+			ry += RT_PadStick( curve( c->joyy ), menu ) * ms * speed * ( menu ? 1 : 0.6f );
 			x = (int)rx;
 			y = (int)ry;
 			rx -= x;
