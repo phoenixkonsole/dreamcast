@@ -1812,6 +1812,16 @@ void set_dsta(u32 addr)
 }
 
 
+/* A transfer into the memory of the program: it loads the next part of it, or all of it (the second battle in the demo of
+ * Shining Force III starts with four instructions that fetch the rest and jump there) */
+static void dsp_program(scudspregs_struct *sc, u32 count, u32 add)
+{
+   for (u32 i = 0; i < count; i++, sc->RA0 += add)
+      if (i < 256) sc->ProgramRam[i] = MappedMemoryReadLongNocache(MSH2, sc->RA0 << 2);
+   dsp_dirty = 1;
+   sc->ProgControlPort.part.T0 = 0;
+}
+
 void dsp_dma01(scudspregs_struct *sc, u32 inst)
 {
     u32 imm = ((inst & 0xFF));
@@ -1858,6 +1868,7 @@ void dsp_dma01(scudspregs_struct *sc, u32 inst)
        return;
     }
 
+    if (inst & 0x400) { dsp_program(sc, imm, add == 1 ? 0 : add >> 1); return; }
 	//LOG("DSP DMA01 addr=%08X cnt= %d add = %d\n", (sc->RA0 << 2), imm, add );
 
 	// is A-Bus?
@@ -2006,6 +2017,7 @@ void dsp_dma03(scudspregs_struct *sc, u32 inst)
 	
 	sel = (inst >> 8) & 0x3;
 
+	if (inst & 0x400) { dsp_program(sc, Counter, add >> 1); return; }
 	//LOG("DSP DMA03 addr=%08X cnt= %d add = %d\n", (sc->RA0 << 2), Counter, add);
 
 	abus_check = ((sc->RA0 << 2) & 0x0FF00000);
@@ -2151,7 +2163,7 @@ void dsp_dma04(scudspregs_struct *sc, u32 inst)
         MappedMemoryWriteLongNocache(MSH2, Adr, Val);
         sc->CT[sel]++;
         sc->CT[sel] &= 0x3F;
-		sc->WA0 += add;
+		sc->WA0 += add == 1 ? 1 : add >> 1;      /* as in dsp_dma02() */
 
     }
     sc->ProgControlPort.part.T0 = 0;
@@ -2238,6 +2250,9 @@ void dsp_interpret(u32 timing) {
          }
 
          instruction = ScuDsp->ProgramRam[ScuDsp->PC];
+         /* The jump before this one. It may be followed by another one: then one instruction of its place is done (Shining Force III) */
+         const u32 pending = ScuDsp->jmpaddr;
+         ScuDsp->jmpaddr = 0xFFFFFFFF;
 
          incFlg[0] = 0;
          incFlg[1] = 0;
@@ -2249,11 +2264,11 @@ void dsp_interpret(u32 timing) {
          {
             case 0x0: // NOP
                //AC is moved as-is to the ALU
-               ScuDsp->ALU.all = ScuDsp->AC.part.L;
+               ScuDsp->ALU.all = ScuDsp->AC.all;
                break;
             case 0x1: // AND
                //the upper 16 bits of AC are not modified for and, or, add, sub, rr and rl8
-               ScuDsp->ALU.all = (s64)(ScuDsp->AC.part.L & ScuDsp->P.part.L) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)(ScuDsp->AC.part.L & ScuDsp->P.part.L) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2268,7 +2283,7 @@ void dsp_interpret(u32 timing) {
                ScuDsp->ProgControlPort.part.C = 0;
                break;
             case 0x2: // OR
-               ScuDsp->ALU.all = (s64)(ScuDsp->AC.part.L | ((u32)ScuDsp->P.part.L)) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)(ScuDsp->AC.part.L | ((u32)ScuDsp->P.part.L)) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2283,7 +2298,7 @@ void dsp_interpret(u32 timing) {
                ScuDsp->ProgControlPort.part.C = 0;
                break;
             case 0x3: // XOR
-               ScuDsp->ALU.all = (s64)(ScuDsp->AC.part.L ^ (u32)ScuDsp->P.part.L) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)(ScuDsp->AC.part.L ^ (u32)ScuDsp->P.part.L) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2298,7 +2313,7 @@ void dsp_interpret(u32 timing) {
                ScuDsp->ProgControlPort.part.C = 0;
                break;
             case 0x4: // ADD
-               ScuDsp->ALU.all = (u64)((u32)ScuDsp->AC.part.L + (u32)ScuDsp->P.part.L) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)((u32)ScuDsp->AC.part.L + (u32)ScuDsp->P.part.L) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2322,7 +2337,7 @@ void dsp_interpret(u32 timing) {
                //   ScuDsp->ProgControlPort.part.V = 0;
                break;
             case 0x5: // SUB
-               ScuDsp->ALU.all = (s64)((s32)ScuDsp->AC.part.L - (u32)ScuDsp->P.part.L) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)((s32)ScuDsp->AC.part.L - (u32)ScuDsp->P.part.L) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2348,7 +2363,7 @@ void dsp_interpret(u32 timing) {
             case 0x6: // AD2
                ScuDsp->ALU.all = (s64)ScuDsp->AC.all + (s64)ScuDsp->P.all;
                    
-               if (ScuDsp->ALU.all == 0)
+               if ((ScuDsp->ALU.all & 0xffffffffffff) == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
                else
                   ScuDsp->ProgControlPort.part.Z = 0;
@@ -2374,9 +2389,9 @@ void dsp_interpret(u32 timing) {
             case 0x8: // SR
                ScuDsp->ProgControlPort.part.C = ScuDsp->AC.part.L & 0x1;
 
-               ScuDsp->ALU.all = (s64)((ScuDsp->AC.part.L & 0x80000000) | (ScuDsp->AC.part.L >> 1)) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)((ScuDsp->AC.part.L & 0x80000000) | (ScuDsp->AC.part.L >> 1)) | (ScuDsp->AC.all & 0xffff00000000);
 
-               if (ScuDsp->ALU.all == 0)
+               if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
                else
                   ScuDsp->ProgControlPort.part.Z = 0;
@@ -2393,9 +2408,9 @@ void dsp_interpret(u32 timing) {
             case 0x9: // RR
                ScuDsp->ProgControlPort.part.C = ScuDsp->AC.part.L & 0x1;
 
-               ScuDsp->ALU.all = (s64)((ScuDsp->ProgControlPort.part.C << 31) | ((u32)ScuDsp->AC.part.L >> 1) | (ScuDsp->AC.part.L & 0xffff00000000));
+               ScuDsp->ALU.all = (u32)((ScuDsp->ProgControlPort.part.C << 31) | ((u32)ScuDsp->AC.part.L >> 1)) | (ScuDsp->AC.all & 0xffff00000000);
                
-               if (ScuDsp->ALU.all == 0)
+               if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
                else
                   ScuDsp->ProgControlPort.part.Z = 0;
@@ -2411,7 +2426,7 @@ void dsp_interpret(u32 timing) {
             case 0xA: // SL
                ScuDsp->ProgControlPort.part.C = ScuDsp->AC.part.L >> 31;
 
-               ScuDsp->ALU.all = (s64)((u32)(ScuDsp->AC.part.L << 1)) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)((u32)(ScuDsp->AC.part.L << 1)) | (ScuDsp->AC.all & 0xffff00000000);
 
                if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
@@ -2428,9 +2443,9 @@ void dsp_interpret(u32 timing) {
 
                ScuDsp->ProgControlPort.part.C = ScuDsp->AC.part.L >> 31;
 
-               ScuDsp->ALU.all = (s64)(((u32)ScuDsp->AC.part.L << 1) | ScuDsp->ProgControlPort.part.C) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)(((u32)ScuDsp->AC.part.L << 1) | ScuDsp->ProgControlPort.part.C) | (ScuDsp->AC.all & 0xffff00000000);
                
-               if (ScuDsp->ALU.all == 0)
+               if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
                else
                   ScuDsp->ProgControlPort.part.Z = 0;
@@ -2443,9 +2458,9 @@ void dsp_interpret(u32 timing) {
                break;
             case 0xF: // RL8
 
-               ScuDsp->ALU.all = (s64)((u32)(ScuDsp->AC.part.L << 8) | ((ScuDsp->AC.part.L >> 24) & 0xFF)) | (ScuDsp->AC.part.L & 0xffff00000000);
+               ScuDsp->ALU.all = (u32)((u32)(ScuDsp->AC.part.L << 8) | ((ScuDsp->AC.part.L >> 24) & 0xFF)) | (ScuDsp->AC.all & 0xffff00000000);
 
-               if (ScuDsp->ALU.all == 0)
+               if (ScuDsp->ALU.part.L == 0)
                   ScuDsp->ProgControlPort.part.Z = 1;
                else
                   ScuDsp->ProgControlPort.part.Z = 0;
@@ -2543,7 +2558,7 @@ void dsp_interpret(u32 timing) {
                            writeloadimdest((instruction >> 26) & 0xF, (instruction & 0x7FFFF) | ((instruction & 0x40000) ? 0xFFF80000 : 0x00000000));
                         break;
                      case 0x03: // MVI Imm,[d]NZS
-                        if (!ScuDsp->ProgControlPort.part.Z || !ScuDsp->ProgControlPort.part.S)
+                        if (!ScuDsp->ProgControlPort.part.Z && !ScuDsp->ProgControlPort.part.S)
                            writeloadimdest((instruction >> 26) & 0xF, (instruction & 0x7FFFF) | ((instruction & 0x40000) ? 0xFFF80000 : 0x00000000));
                         break;
                      case 0x04: // MVI Imm,[d]NC
@@ -2591,7 +2606,7 @@ void dsp_interpret(u32 timing) {
                switch((instruction >> 28) & 0xF) {
                  case 0x0C: // DMA Commands
                  {
-                   if (((instruction >> 10) & 0x1F) == 0x00/*0x08*/)
+                   if (((instruction >> 11) & 0x0F) == 0x00/*0x08*/)
                    {
                        dsp_dma01(ScuDsp, instruction);
                    }
@@ -2648,7 +2663,7 @@ void dsp_interpret(u32 timing) {
                            LOG("scu\t: JMP NS: S = %d, jmpaddr = %08X\n", (unsigned int)ScuDsp->ProgControlPort.part.S, (unsigned int)ScuDsp->jmpaddr);
                            break;
                         case 0x43: // JMP NZS, Imm
-                           if (!ScuDsp->ProgControlPort.part.Z || !ScuDsp->ProgControlPort.part.S)
+                           if (!ScuDsp->ProgControlPort.part.Z && !ScuDsp->ProgControlPort.part.S)
                            {
                               ScuDsp->jmpaddr = instruction & 0xFF;
                               ScuDsp->delayed = 0; 
@@ -2664,7 +2679,7 @@ void dsp_interpret(u32 timing) {
                            }
                            break;
                         case 0x48: // JMP NT0, Imm
-                           if (!ScuDsp->ProgControlPort.part.T0)
+                           if (!ScuDsp->ProgControlPort.part.T0 && (instruction & 0xFF) != ScuDsp->PC)  /* to itself: waits for a transfer to begin, and here they are over at once */
                            {
                               ScuDsp->jmpaddr = instruction & 0xFF;
                               ScuDsp->delayed = 0; 
@@ -2773,16 +2788,7 @@ void dsp_interpret(u32 timing) {
          ScuDsp->PC++;
 
          // Handle delayed jumps
-         if (ScuDsp->jmpaddr != 0xFFFFFFFF)
-         {
-            if (ScuDsp->delayed)
-            {
-               ScuDsp->PC = (unsigned char)ScuDsp->jmpaddr;
-               ScuDsp->jmpaddr = 0xFFFFFFFF;
-            }
-            else
-               ScuDsp->delayed = 1;
-         }
+         if (pending != 0xFFFFFFFF) ScuDsp->PC = (unsigned char)pending;
 
          timing--;
       }

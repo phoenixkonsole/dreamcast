@@ -71,6 +71,7 @@ static int kind(u32 in) {
 	if (in >> 30 == 2) return (in >> 26 & 15) == 12 ? JUMP : LOAD;
 	return in >> 28 == 12 ? DMA : in >> 28 == 13 ? JUMP : in >> 28 == 14 ? LOOP : STOP;
 }
+static int loads(u32 in) { return in >> 28 == 12 && (in & 0x1400) == 0x400; }      /* from the memory into the program itself */
 static int condition(u32 in) {                /* 0: always, -1: never, 1 to 4, 8: which flags, 32: they have to be set */
 	int c;
 	if (in >> 30 == 2) { if (!(in >> 25 & 1)) return 0; c = in >> 19 & 0x3F; if (!c) return -1; }
@@ -97,7 +98,7 @@ static void find_wanted(u8 *f) {
 		for (int i = 255; i >= 0; i--) {
 			const u32 in = ScuDsp->ProgramRam[i], next = ScuDsp->ProgramRam[i + 1 & 255]; const int k = kind(in);
 			int w = f[i + 1 & 255];
-			if (k == STOP) w = 7;
+			if (k == STOP || ((k == JUMP || k == LOOP) && kind(next) >= JUMP)) w = 7;
 			/* the instruction behind a jump is one with the jump: what it wants, and what the place wants unless it sets the flags */
 			else if (k == JUMP) { if (condition(in) >= 0) w |= f[in & 255] & (sets_flags(next) ? 0 : 7); }
 			else if (k == LOOP) w |= (in & 0x8000000 ? f[i] : loop) & (sets_flags(next) ? 0 : 7);
@@ -140,7 +141,7 @@ static void operation(u32 in, int want) {
 				if (want & (FZ | FS)) { MOV(h, 0); E(0x4028); if (want & FS) PUT(0, S); if (want & FZ) { OP(0x200B, 0, l); PUT(0, Z); } }
 			}
 		} else if (low || want) {
-			if (high) sign(3, h);
+			if (high && !keep) MOV(4, h);          /* the upper 16 bits stay as they are */
 			if (!keep) MOV(3, 1);
 			switch (a) {
 			case 1: OP(0x2009, l, 5); if (want & FC) MOVI(0, 0); break;
@@ -185,7 +186,7 @@ static u16 *unless(int c) {                   /* a branch over what comes, for w
 	case 1: GET(Z, 0); OP(0x2008, 0, 0); break;
 	case 2: GET(S, 0); E(0x4000); break;
 	case 4: GET(C, 0); OP(0x2008, 0, 0); t = 0; break;
-	case 3: GET(Z, 0); OP(0x2008, 0, 0); E(0x0129); GET(S, 0); E(0x4000); E(0x0029); OP(c & 32 ? 0x200B : 0x2009, 0, 1); OP(0x2008, 0, 0); t = 0; break;
+	case 3: GET(Z, 0); OP(0x2008, 0, 0); E(0x0129); GET(S, 0); E(0x4000); E(0x0029); OP(0x200B, 0, 1); OP(0x2008, 0, 0); t = 0; break;
 	}
 	if (!(c & 32)) t = !t;
 	u16 *at = o; E(t ? BF : BT); return at;
@@ -230,6 +231,7 @@ static void run(int pc) {
 		const u32 in = ScuDsp->ProgramRam[pc]; const int k = kind(in);
 		n++;
 		if (k == STOP) { stop(in, pc, n); break; }
+		if (loads(in)) { plain(in, now->wants[256]); leave_with((pc + 1) & 255, n); break; }
 		if (k != JUMP && k != LOOP) { plain(in, now->wants[(pc + 1) & 255]); continue; }
 		int to = in & 255, c = 0; u16 *over = NULL;
 		if (k == LOOP) {
@@ -238,11 +240,19 @@ static void run(int pc) {
 			if (to < 0) { GET(TOP, 0); PUT(0, PC); }        /* the next instruction may change it */
 		} else {
 			if ((c = condition(in)) < 0) continue;
+			if (in >> 30 == 3 && (in >> 19 & 0x7F) == 0x48 && to == pc) continue;      /* waits for a transfer to begin: they are over at once */
 			if (c) over = unless(c);
 			if (in >> 30 == 2) { MOVI(pc + 1, 0); E(0x600C); PUT(0, TOP); }
 		}
 		const u32 slot = ScuDsp->ProgramRam[(pc + 1) & 255]; const int s = kind(slot);
-		if (s == JUMP || s == LOOP || s == STOP) { failed = 1; return; }
+		if (s == JUMP && slot >> 30 == 3 && to >= 0) {          /* a jump behind the jump: one instruction of the first place, then the second one */
+			const int second = condition(slot); const u32 one = ScuDsp->ProgramRam[to];
+			if (second > 0 || (!second && (kind(one) >= JUMP || loads(one)))) { failed = 1; return; }
+			if (second) go(to, n + 1); else { plain(one, now->wants[slot & 255]); go(slot & 255, n + 2); }
+			if (!over) break;
+			land(over); continue;
+		}
+		if (s == JUMP || s == LOOP || s == STOP || loads(slot)) { failed = 1; return; }
 		plain(slot, now->wants[to < 0 ? 256 : to]); go(to, n + 1);
 		if (!over) break;
 		land(over);
@@ -269,7 +279,7 @@ void dsp_c_dma(u32 in) {                      /* from dspjit_asm.S, everything i
 	for (int i = 0; i < 4; i++) s->CT[i] = D.ct[i] >> 2;
 	s->RA0 = D.ra0; s->WA0 = D.wa0;
 	const int m = in >> 10 & 31;
-	if (m == 0) dsp_dma01(s, in); else if (m == 4) dsp_dma02(s, in); else if (m >> 1 == 4) dsp_dma03(s, in); else if (m == 12) dsp_dma04(s, in);
+	if (m >> 1 == 0) dsp_dma01(s, in); else if (m == 4) dsp_dma02(s, in); else if (m >> 1 == 4) dsp_dma03(s, in); else if (m == 12) dsp_dma04(s, in);
 	else if (m >> 1 == 8) dsp_dma05(s, in); else if (m == 20) dsp_dma06(s, in); else if (m >> 1 == 12) dsp_dma07(s, in); else if (m == 28) dsp_dma08(s, in);
 	for (int i = 0; i < 4; i++) D.ct[i] = (s->CT[i] & 63) << 2;
 	D.ra0 = s->RA0; D.wa0 = s->WA0;
@@ -313,6 +323,7 @@ int dsp_run(int count) {
 			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
 		}
 		dsp_enter(&D, now->table[D.pc]);
+		if (dsp_dirty) { choose(); D.table = now->table; if (now->bad) break; }      /* it has loaded another one */
 	}
 	s->PC = D.pc; s->ProgControlPort.part.Z = !D.z; s->ProgControlPort.part.S = D.s >> 31; s->ProgControlPort.part.C = D.c != 0;
 	s->LOP = D.lop; s->TOP = D.top; s->RA0 = D.ra0; s->WA0 = D.wa0; s->RX = D.rx; s->RY = D.ry;

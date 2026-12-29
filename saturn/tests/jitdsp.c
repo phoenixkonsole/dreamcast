@@ -62,7 +62,7 @@ int dsp_test(int first, int tests) {
 				const int k = in(6), fwd = i + 2 + in(12);
 				v = k < 4 ? 0xD0000000 | cond[in(11)] << 19 | (fwd & 255) : k == 4 ? 0xE0000000 | in(2) << 27 : 2u << 30 | 12 << 26 | (fwd & 255);
 				if (k == 5 && in(2)) v |= 1 << 25 | (in(2) ? 0x21 : 4) << 19;
-				slot = 1;
+				slot = in(4) != 0;                   /* now and then a jump behind the jump */
 			} else slot = 0;
 			a.ProgramRam[i] = v;
 		}
