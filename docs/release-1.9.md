@@ -75,6 +75,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 
 - **Full version:** the creator no longer stops with "'h' format requires -32768 <= number <= 32767". Very large beams and glowing surfaces were too long for the format of the maps. If a map still fails, the log now names it
 
+### Enemy Territory
+
+- Fixed a read in every map that would probably have stopped a real console. Found and tested in an emulator, not confirmed on a real console
+
 ### Please note
 
 - Tested in the emulator Flycast only, not on a real console
@@ -152,6 +156,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 ### Doom 3
 
 - **Vollversion:** Der Creator bricht nicht mehr mit „'h' format requires -32768 <= number <= 32767“ ab. Sehr große Strahlen und Leuchtflächen waren zu lang für das Format der Karten. Sollte eine Karte trotzdem scheitern, nennt das Protokoll sie jetzt beim Namen
+
+### Enemy Territory
+
+- Ein Lesezugriff in jeder Karte ist behoben, der eine echte Konsole wahrscheinlich angehalten hätte. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
 
 ### Bitte beachten
 
