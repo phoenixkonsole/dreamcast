@@ -256,8 +256,15 @@ static int t_live_at(u32 pc) {
 #define ADDI(i, n)    E(0x7000 | (n) << 8 | ((i) & 255))
 #define ADD(m, n)     E(0x300C | (n) << 8 | (m) << 4)
 #define SWAPW(m, n)   E(0x6009 | (n) << 8 | (m) << 4)
-#define LDS(slot, n)  E(0x5000 | (n) << 8 | 14 << 4 | (slot))      /* mov.l @(slot,r14),rn */
-#define STS(m, slot)  E(0x1000 | 14 << 8 | (m) << 4 | (slot))
+/* mov.l @(slot,r14),rn and back. What the instruction before has stored is still in its register, unless somebody jumps to here */
+static u16 *stored; static u8 stored_reg, stored_slot;
+static void lds(int slot, int n) {
+	if (o != stored || slot != stored_slot) E(0x5000 | n << 8 | 14 << 4 | slot);
+	else if (n != stored_reg) MOV(stored_reg, n);
+}
+static void sts(int m, int slot) { E(0x1000 | 14 << 8 | m << 4 | slot); stored = o; stored_reg = m; stored_slot = slot; }
+#define LDS(slot, n)  lds(slot, n)
+#define STS(m, slot)  sts(m, slot)
 #define PUSH(m)       E(0x2006 | 15 << 8 | (m) << 4)
 #define BF 0x8B00
 #define BT 0x8900
@@ -312,7 +319,7 @@ static void put_pool(void) {
 }
 static int on_stack;                         /* mac: the first value is on the stack */
 static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
-static void branch_to(u16 *at, u16 *to) { if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
+static void branch_to(u16 *at, u16 *to) { stored = NULL; if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
 static void bra(u16 *to) { u16 *at = o; *o++ = (0xA000 | ((to - at - 2) & 0xFFF)); }
 
 static Stub *stub(int kind, int bytes) {
@@ -410,7 +417,7 @@ static void room(int in_slot, int i) {
 	if (far < (ops[i].kind == MACS ? 20 : 130) && nstubs < 14) return;
 	u16 *over = o; E(0xA000); E(NOP);
 	put_stubs();
-	*over |= (o - over - 2) & 0xFFF;
+	*over |= (o - over - 2) & 0xFFF; stored = NULL;
 }
 
 /* ---- registers */
@@ -474,7 +481,7 @@ static void address(int g, int off, int index) {     /* into r0 */
 	if (off < -256 || off > 254) { literal(off, 1); ADD(1, 0); } else add_to(0, off);
 }
 /* a branch over what comes next, and where it goes */
-static void lands(u16 *at) { int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
+static void lands(u16 *at) { stored = NULL; int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
 static void call(void *f) { literal((u32)f, 1); E(0x410B); E(NOP); }
 /* checks the range of r0. where: as region(). Afterwards r0 is an offset, *base the register to add */
 static u32 range(int where, u32 rb, int *base, int writes) {
@@ -1288,7 +1295,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
-	put_guards(k);
+	stored = NULL; put_guards(k);
 	int i = 0, ended = 0; signalled = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
