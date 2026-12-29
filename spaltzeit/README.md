@@ -289,9 +289,9 @@ dorthin kopieren). Die eine Zeile zu `align.cpp` ist der Selbsttest. Alle neun
 Kapitel, Sichern und Fortsetzen: kein Fund.
 
 Letzter Durchlauf aller neun Kapitel von der Disc im Emulator, Bilder über
-30 ms und teuerstes Bild: Kapitel 1: 1 (35,5 ms), 2: 7 (31,8), 3: 2 (33,3),
-4: 2 (30,9), 5: 3 (31,0), 6: 2 (32,7), 7: 7 (31,8), 8: 0 (28,5), 9: 5 (32,4),
-nichts verworfen. Steine kleiner als ein halber Meter erscheinen erst ab dem
+30 ms und teuerstes Bild: Kapitel 1: 1 (35,5 ms), 2: 7 (31,4), 3: 2 (33,4),
+4: 13 (33,7), 5: 6 (32,2), 6: 5 (32,0), 7: 8 (33,1), 8: 0 (28,5), 9: 0 (30,4),
+nichts verworfen. Kapitel 4 schwankt je nach Verlauf der Kämpfe (davor 2 und 8). Steine kleiner als ein halber Meter erscheinen erst ab dem
 260-fachen ihrer Größe: 30 Kiesel in 100 m kosteten am Strand 2,6 ms. Feste
 Messläufe ohne Zufall: `make KAP=6 tour VIEW=lauf60`. In Kapitel 9 bleiben
 0,14 MB Texturspeicher frei.
