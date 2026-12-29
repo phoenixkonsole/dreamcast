@@ -10,10 +10,15 @@ void alistf_task(u32 list, u32 size, u32 data);
 void (*hle_check)(u32 list, u32 size, u32 data);    /* for tests: does it and compares, after that rsp.c does it */
 int hle_task(void) {
 	const u32 *t = &spmem[0xFC0 / 4]; if (hle_off) return 0;
-	if (t[0] == 1 && t[4] && t[6]) {                /* the starter of the operating system lies in the IMEM; the task is in the DMEM */
+	static int waits; if (waits && !gfx_held()) waits = 0;
+	if (waits || (t[0] == 1 && t[1] & 1 && gfx_held())) {       /* the list was not finished, or something else had to be done in between */
+		waits = 0;
+		if (sp.status & 0x80) { sp.status |= 0x100 | SPS_HALT | SPS_BROKE; if (sp.status & SPS_INTR) mi_raise(MI_SP); return 1; }
+		if (!gfx_goes_on()) { waits = 1; ev_in(EV_SP, 3000); return 1; }
+	} else if (t[0] == 1 && t[4] && t[6]) {                /* the starter of the operating system lies in the IMEM; the task is in the DMEM */
 		if ((sp.pc & 0xFFF) != 0) return 0;
 		int k = gfx_kind(t[4] & 0x7FFFFF, t[6] & 0x7FFFFF, t[7]); if (!k) return 0;
-		gfx_task(t[12] & 0x7FFFFF, t[4], k);
+		if (!gfx_task(t[12] & 0x7FFFFF, t[4], k)) { waits = 1; ev_in(EV_SP, 3000); return 1; }
 	} else if (t[0] == 2 && t[6] && !(sp.pc & 0xFFF) && alist_kind(t[6] & 0x7FFFFF)) {
 		if (hle_check) hle_check(t[12], t[13], t[6] & 0x7FFFFF); else alist_task(t[12], t[13], t[6] & 0x7FFFFF);
 		if (hle_check) return 1;

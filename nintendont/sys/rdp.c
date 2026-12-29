@@ -373,10 +373,19 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 				static int whole; if (!y) whole = second && mix_find();
 				if (whole) mix_row(line, row2, cols, w);
 				else for (int x = 0; x < w; x++) {
-					if (line[x] != last || second) {
-						last = line[x]; __typeof__(&known[0]) m = &known[(last * 0x9E3779B1u) >> 24]; if (!second && m->in == last) { line[x] = res = m->out; continue; }
-						u32 l2 = second ? row2[x < cols ? x : x % cols] : last;
-						for (int c = 0; c < 4; c++) { q.t0[c] = ((grained ? grain : last) >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
+					if (second) {                                   /* pairs come again, too, when the lowest bits do not count */
+						static struct { u32 a, b, out, turn; } pair[1024]; static u32 turn; if (!x && !y) turn++;
+						u32 l1 = line[x] & 0xF8F8F8F8, l2 = row2[x < cols ? x : x % cols] & 0xF8F8F8F8; __typeof__(&pair[0]) m = &pair[((l1 * 0x9E3779B1u) ^ (l2 * 0x85EBCA6Bu)) >> 22];
+						if (m->a != l1 || m->b != l2 || m->turn != turn) {
+							m->a = l1; m->b = l2; m->turn = turn; l1 |= l1 >> 5 & 0x07070707; l2 |= l2 >> 5 & 0x07070707;
+							for (int c = 0; c < 4; c++) { q.t0[c] = (l1 >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
+							combine(&q, o); res = 0; for (int c = 0; c < 4; c++) { int v = o[c] * 255 + .5f; res |= (u32)(v < 0 ? 0 : v > 255 ? 255 : v) << c * 8; } m->out = res;
+						}
+						line[x] = m->out; continue;
+					}
+					if (line[x] != last) {
+						last = line[x]; __typeof__(&known[0]) m = &known[(last * 0x9E3779B1u) >> 24]; if (m->in == last) { line[x] = res = m->out; continue; }
+						for (int c = 0; c < 4; c++) { q.t0[c] = ((grained ? grain : last) >> c * 8 & 255) / 255.f; q.t1[c] = (last >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
 						combine(&q, o); res = 0;
 						for (int c = 0; c < 4; c++) { int v = o[c] * 255 + .5f; res |= (u32)(v < 0 ? 0 : v > 255 ? 255 : v) << c * 8; }
 						m->in = last; m->out = res;
@@ -819,7 +828,7 @@ static void load_tile(int n, int sl, int tl, int sh, int th) {
 			late.s = &RAM32(a); late.at = at; late.end = end; late.pitch = pitch >> 2; late.line = line; late.k = k; late.h = h; late.on = 2; return;
 		}
 	}
-	settle();
+	settle(); if (siz != 3) row = (row + 7) & ~7u;      /* always whole words: otherwise the rest is from the texture before, and known ones seem new */
 	for (int y = 0; y < h; y++, a += pitch) {
 		u32 at = t->tmem * 8 + y * t->line * 8, odd = y & 1 ? 4 : 0;
 		if (a + row > rdram_size) return;

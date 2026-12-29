@@ -13,9 +13,25 @@ int video_skip, video_dim, video_smooth = 1; struct Video video_stats;
 /* ---- textures. What is given back is still being shown: its memory is free two pictures later */
 #define TEXTURES 1100
 static struct { pvr_ptr_t p; u8 lw, lh, format, used, flat; } tex[TEXTURES]; static s16 spare[TEXTURES]; static int spares;
-static struct { pvr_ptr_t p; int when; } gone[TEXTURES * 2]; static int gones, scene_no;
+static struct { pvr_ptr_t p; int when, size; } gone[TEXTURES * 2]; static int gones, scene_no;
 static u16 part[1024];
-static void collect(int all) { int k = 0; for (int i = 0; i < gones; i++) if (all || scene_no - gone[i].when > 2) pvr_mem_free(gone[i].p); else gone[k++] = gone[i]; gones = k; }
+/* places of textures that are gone, by their size: the next one of that size takes it. pvr_mem_malloc keeps its lists in the video memory and is slow */
+#define POOLED 48
+static struct { int n; pvr_ptr_t p[POOLED]; } pool_[21];
+static void place_free(pvr_ptr_t p, int k) { if (pool_[k].n < POOLED) pool_[k].p[pool_[k].n++] = p; else pvr_mem_free(p); }
+static void collect(int all);
+static pvr_ptr_t place(int k) {                     /* for 1 << k points */
+	if (pool_[k].n) return pool_[k].p[--pool_[k].n];
+	/* the store queues reach 1 MB from the page where they start: nothing may lie over its end */
+	u32 size = (2u << k) + 1024; pvr_ptr_t p = pvr_mem_malloc(size); if (p) return p;
+	collect(0); if (pool_[k].n) return pool_[k].p[--pool_[k].n];
+	for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]);
+	p = pvr_mem_malloc(size); if (p || !gones) return p;
+	collect(1); if (pool_[k].n) return pool_[k].p[--pool_[k].n];      /* those of the last pictures, too: better than throwing away all that is known */
+	for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]);
+	return pvr_mem_malloc(size);
+}
+static void collect(int all) { int k = 0; for (int i = 0; i < gones; i++) if (all || scene_no - gone[i].when > 2) place_free(gone[i].p, gone[i].size); else gone[k++] = gone[i]; gones = k; }
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 static void upload(pvr_ptr_t to, const u16 *s, int w, int h) {      /* twiddled, squares of 4 x 4 points at once */
 	int m = w < h ? w : h, k = m - 1; const u32 base = (u32)to; int lm = log2_(m);
@@ -35,8 +51,7 @@ int draw_texture(int old, int w, int h, int format, const u16 *s) {
 	if (i >= 0 && (1 << tex[i].lw != w || 1 << tex[i].lh != h)) { draw_free(i); i = -1; }
 	if (i < 0) {
 		if (!spares) return -1;
-		pvr_ptr_t p = pvr_mem_malloc(w * h * 2 + 1024); if (!p) { collect(0); p = pvr_mem_malloc(w * h * 2 + 1024); } if (!p) return -1;
-		/* the store queues reach 1 MB from the page where they start: nothing may lie over its end */
+		pvr_ptr_t p = place(log2_(w) + log2_(h)); if (!p) return -1;
 		i = spare[--spares]; tex[i].p = p; tex[i].lw = log2_(w); tex[i].lh = log2_(h); tex[i].used = 1;
 	}
 	tex[i].format = format; tex[i].flat = 0; upload(tex[i].p, s, w, h);
@@ -45,7 +60,7 @@ int draw_texture(int old, int w, int h, int format, const u16 *s) {
 void draw_free(int t) {
 	if (t < 0 || !tex[t].used) return;
 	if (gones == TEXTURES * 2) collect(1);
-	gone[gones].p = tex[t].p; gone[gones++].when = scene_no; tex[t].used = 0; spare[spares++] = t;
+	gone[gones].p = tex[t].p; gone[gones].size = tex[t].lw + tex[t].lh; gone[gones++].when = scene_no; tex[t].used = 0; spare[spares++] = t;
 }
 
 /* ---- three lists of polygons in memory; they go to the chip when the scene is complete */
@@ -144,7 +159,7 @@ static void picture(void) {
 }
 static int shot_room(int i) {
 	if (i < 0) {
-		if (!spares) return -1; pvr_ptr_t p = pvr_mem_malloc(512 * 256 * 2); if (!p) { collect(0); p = pvr_mem_malloc(512 * 256 * 2); } if (!p) return -1;
+		if (!spares) return -1; pvr_ptr_t p = place(17); if (!p) return -1;
 		i = spare[--spares]; tex[i].p = p; tex[i].lw = 9; tex[i].lh = 8; tex[i].used = 1; tex[i].format = T_565; tex[i].flat = 1;
 	}
 	return i;

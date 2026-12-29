@@ -308,16 +308,26 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 	if (data + 56 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (!d[0] && (d[1] >> 24) == 0x0F && d[10] == 0x0FFAF006 && d[11] == 0x7FFF0000 && d[12] == 1 && d[13] == 0x0002FFFF) { g.first = d[1] == 0x0F5F1080; return K_F3D; } }
 	return k;
 }
+/* Some programs start a list before it is finished: it ends with a jump to itself until the processor has written the rest */
+static struct { int on, sp, kind; u32 list, pc, stack[24], ends[25]; } hold;
 static void gfx_list(u32 list, u32 ucode, int kind);
 static void modes_new(void) { if ((rdp.hi & 0xFFFFFF) != 0x080CFF || rdp.lo) { rdp.hi = 0xEF080CFF; rdp.lo = 0; rdp.dirty |= 3; } }       /* what every program begins with */
-void gfx_task(u32 list, u32 ucode, int kind) { rdp.by_list = 1; gfx_list(list, ucode, kind); rdp.by_list = 0; rdp_settle(); }
+static int gfx_task_(u32 list, int kind) { rdp.by_list = 1; gfx_list(list, 0, kind); rdp.by_list = 0; rdp_settle(); return !hold.on; }
+int gfx_task(u32 list, u32 ucode, int kind) { (void)ucode; hold.on = 0; return gfx_task_(list, kind); }
+int gfx_held(void) { return hold.on; }
+int gfx_goes_on(void) {
+	u32 a = RAM32(hold.pc), to = PHYS(RAM32(hold.pc + 4)); if (a >> 24 == (hold.kind == K_EX2 ? 0xDE : 0x06) && to == hold.pc) return 0;
+	hold.on = 2; return gfx_task_(hold.list, hold.kind);
+}
 static void gfx_list(u32 list, u32 ucode, int kind) {
-	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind; g.five = g.narrow = 0; rdp.tight = -1;
-	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; modes_new();
+	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind;
+	if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
+	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; modes_new(); }
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
-	static struct { u32 at; u8 good, synced; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = 0; }
+	static struct { u32 at; u8 good, synced, waits; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = 0; }
 	u32 screens = 0, others = 0, synced = 0;
-#define END_LIST do { if (screens == 1 && !others && me->synced == synced) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
+#define WAIT if (PHYS(b) == pc - 8 && a & 0x10000) { me->waits = 1; me->good = 0; hold.on = 1; hold.sp = sp_; hold.kind = kind; hold.list = list; hold.pc = pc - 8; memcpy(hold.stack, stack, sizeof stack); memcpy(hold.ends, ends, sizeof ends); return; }
+#define END_LIST do { if (screens == 1 && !others && me->synced == synced && !me->waits) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
 	while (budget-- > 0) {
 		if (rdp_skips && me->good == 8) { if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); } return; }     /* it is left out: the rest of the list, too */
 #ifdef HIST
@@ -366,7 +376,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 		}
 		case 0xDD: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; g.fm = g.fo = 0; modes_new(); break; }
 		case 0xD5: if (sp_ < 24) { stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = pc + (a & 0xFFFF) * 8; } break;        /* so many commands from there */
-		case 0xDE: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
+		case 0xDE: WAIT; if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
 		case 0xDF: goto end;
 		case 0xE1: g.half1 = b; break;
 		case 0xE2: case 0xE3: { int n = (a & 255) + 1; other(op == 0xE3, 32 - (a >> 8 & 255) - n, n, b); break; }
@@ -382,7 +392,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			break;
 		}
 		case 0x04: if ((g.five = kind == K_F3D && (a & 15) == 15)) corners(PHYS(b), a >> 9 & 127, (a >> 16 & 255) / 5); else if (kind == K_F3D) corners(PHYS(b), (a >> 20 & 15) + 1, a >> 16 & 15); else corners(PHYS(b), a >> 10 & 63, a >> 17 & 127); break;
-		case 0x06: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
+		case 0x06: WAIT; if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
 		case 0x09: g.sprite = PHYS(b); if ((a & 0xFFFF) >= 32) { sprite(g.sprite, 1, 0, 0); g.sprite = 0; } break;
 		case 0xAF: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; g.fm = g.fo = 0; modes_new(); break; }
 		case 0xB0: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }

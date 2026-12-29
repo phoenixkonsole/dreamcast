@@ -119,7 +119,7 @@ void pif_command(void); extern u8 pif_ram[64];
 /* ---- signal processor and what it does for known programs */
 void rsp_run(void);                         /* the program in IMEM, until it stops */
 int hle_task(void);                         /* 1: a known task was done natively */
-void gfx_task(u32 list, u32 ucode, int kind); int gfx_kind(u32 ucode, u32 data, u32 size);
+int gfx_task(u32 list, u32 ucode, int kind); int gfx_held(void); int gfx_goes_on(void);      /* 0: it waits for the rest of the list */ int gfx_kind(u32 ucode, u32 data, u32 size);
 void audio_task(u32 list, u32 size);
 void gfx_reset(void);
 

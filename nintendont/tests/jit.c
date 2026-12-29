@@ -37,7 +37,8 @@ static void plain(void) {
 		else if (x == 5) put(25u << 26 | s << 21 | d << 16 | imm());
 		else if (x < 9) put(55u << 26 | base() << 21 | d << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
 		else if (x < 11) put(63u << 26 | base() << 21 | s << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
-		else { static const u8 f[] = { 28, 29, 20, 22, 23 }; int y = f[rnd(5)]; put(s << 21 | t << 16 | (y < 28 ? d << 11 : 0) | y); if (y >= 28 && rnd(2)) put(d << 11 | 18); }
+		else if (!rnd(5)) { int up = rnd(2); put(17u << 26 | (up ? 5 : 1) << 21 | (up ? s : d) << 16 | rnd(16) << 12); }
+		else { static const u8 f[] = { 28, 29, 20, 22, 23, 30, 31 }; int y = f[rnd(7)]; put(s << 21 | t << 16 | (y < 28 ? d << 11 : 0) | y); if (y >= 28 && rnd(2)) put(d << 11 | 18); }
 	} else put(35u << 26 | base() << 21 | d << 16 | rnd(16) * 4);
 }
 static u32 slot_(void) { int n = nc; do { nc = n; plain(); } while (nc != n + 1); u32 v = code[n]; nc = n; return v; }

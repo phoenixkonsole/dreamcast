@@ -46,7 +46,7 @@ void jit_table_set(void) {
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
 #define LOOK 5                                       /* times 32 words */
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word */
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow, doubt; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word */
 static Block *blocks; static int nblocks;
 static struct { u32 *site; u16 next; } *links; static int nlinks;
 static u16 heads[4096];
@@ -410,7 +410,8 @@ int jit_one(u32 pc, u32 slot) {
 }
 static u32 reads(u32 op), writes(u32 op), fwrites(u32 op), freads(u32 op);
 /* the common ones without the interpreter. jit_mtc0, jit_cache: 1: the block must end here */
-u32 jit_eret(void) { return cpu_eret(); }
+static void later(void);
+u32 jit_eret(void) { later(); return cpu_eret(); }
 u32 jit_mfc0(int r) {
 #ifdef CHECK
 	extern u32 io_count; io_count++;                /* the time may differ by one */
@@ -444,6 +445,27 @@ void jit_whole8(u32 op) {                           /* ld, sd at a device */
 	int rt = op >> 16 & 31; u32 at = cpu.lo[op >> 21 & 31] + (s16)op;
 	if (op >> 26 == 63) { mem_write(at, cpu.hi[rt], 2); mem_write(at + 4, cpu.lo[rt], 2); } else { u32 h = mem_read(at, 2), l = mem_read(at + 4, 2); if (rt) { cpu.hi[rt] = h; cpu.lo[rt] = l; } }
 }
+void jit_long8(u32 op) {                           /* dsllv, dsrlv, dsrav, dmfc1, dmtc1 */
+	int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31; u64 v = (u64)cpu.hi[rt] << 32 | cpu.lo[rt]; int n = cpu.lo[rs] & 63;
+	if (op >> 26) {
+		int k = cpu.cop0[C0_STATUS] & ST_FR ? rd : rd & 30;
+		if (rs == 5) { memcpy(&FPR(cpu, k), &v, 8); return; }
+		memcpy(&v, &FPR(cpu, k), 8); rd = rt;
+	} else if ((op & 63) == 20) v <<= n; else if ((op & 63) == 22) v >>= n; else v = (u64)((s64)v >> n);
+	if (rd) { cpu.lo[rd] = (u32)v; cpu.hi[rd] = (u32)(v >> 32); }
+}
+void jit_mul8(u32 op) {                            /* dmult, dmultu, ddiv, ddivu: the same as in cpu.c */
+	int rs = op >> 21 & 31, rt = op >> 16 & 31; u32 al = cpu.lo[rs], ah = cpu.hi[rs], bl = cpu.lo[rt], bh = cpu.hi[rt]; u64 l, h;
+	if (!(op & 2)) {
+		u64 p = (u64)al * bl, q = (u64)ah * bl + (p >> 32), r = (u64)al * bh + (u32)q;
+		l = r << 32 | (u32)p; h = (u64)ah * bh + (q >> 32) + (r >> 32);
+		if (!(op & 1)) { if ((s32)ah < 0) h -= (u64)bh << 32 | bl; if ((s32)bh < 0) h -= (u64)ah << 32 | al; }
+	} else if (op & 1 || !((ah | bh) >> 31)) {
+		if (!(ah | bh) && bl) { l = al / bl; h = al - (u32)l * bl; }
+		else { u64 a = (u64)ah << 32 | al, b = (u64)bh << 32 | bl; if (!b) l = -1, h = a; else l = a / b, h = a - l * b; }
+	} else { s64 a = (s64)((u64)ah << 32 | al), b = (s64)((u64)bh << 32 | bl); if (!b) l = a < 0 ? 1 : -1, h = a; else if (b == -1) l = 0ull - (u64)a, h = 0; else l = a / b, h = a - (s64)l * b; }
+	cpu.mlo = (u32)l; cpu.mlo_hi = (u32)(l >> 32); cpu.mhi = (u32)h; cpu.mhi_hi = (u32)(h >> 32);
+}
 static void q_abort(void) { t_reg = -1; out(0, 0, X_ABORT, -1); }
 static void in_c(int i) {
 	u32 op = ins[i].op, rd = reads(op), wr = writes(op);
@@ -451,7 +473,9 @@ static void in_c(int i) {
 	u32 need = rd & ~q.wide & ~1u;
 	for (int r = 1; r < 32; r++) if (need & BIT(r)) { hi_of(r, 2); ctx_store(2, C_HI + r * 4); }
 	int whole8 = op >> 26 == 55 || op >> 26 == 63, part8 = !use_tlb && (whole8 || op >> 26 == 26 || op >> 26 == 27 || op >> 26 == 44 || op >> 26 == 45);
-	if (part8) { constant(op, 4); call_c(whole8 ? (void *)jit_whole8 : (void *)jit_part8); } else { constant(ins[i].pc, 4); MOVI(ins[i].slot, 5); call_c(jit_one); }
+	int mul8 = !(op >> 26) && (op & 60) == 28;
+	int long8 = !(op >> 26) ? (op & 63) == 20 || (op & 63) == 22 || (op & 63) == 23 : op >> 26 == 17 && ((op >> 21 & 31) == 1 || (op >> 21 & 31) == 5);
+	if (long8) { constant(op, 4); call_c(jit_long8); part8 = 1; } else if (mul8) { constant(op, 4); call_c(jit_mul8); part8 = 1; } else if (part8) { constant(op, 4); call_c(whole8 ? (void *)jit_whole8 : (void *)jit_part8); } else { constant(ins[i].pc, 4); MOVI(ins[i].slot, 5); call_c(jit_one); }
 	q.in &= saved_hosts() & ~wr; q.konst &= ~wr; q.fin &= saved_fhosts() & ~fwrites(op); q.mac = 0; t_reg = base_reg = -1;
 	int c = op >> 26, f = op & 63; q.wide &= ~wr;
 	if (!(c == 34 || c == 38 || c == 16 || c == 10 || c == 11 || c == 48 || c == 56 || (c == 17 && (op >> 21 & 31) != 1) || (c == 0 && (f < 8 || f == 42 || f == 43)))) q.wide |= wr;
@@ -1035,10 +1059,22 @@ static void forget_block(int i) {
 	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 }
+/* Many programs empty the instruction cache first and then write the new program. So what is the same now can be different when
+ * it is used the next time: these blocks are looked at then */
+static void doubt(int i) {
+	Block *b = &blocks[i]; if (b->dead || b->doubt) return; b->doubt = 1; unlink_to(b);
+	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
+}
+static u32 later_from, later_to;                    /* lines that were still the same */
+static void later(void) {
+	u32 from = later_from, to = later_to; if (!to) return; later_to = 0;
+	for (int i = 1; i < nblocks; i++) if (reach[i].first <= (to - 1) >> 8 && reach[i].last >= from >> 8 && !blocks[i].dead) doubt(i);
+}
 static void forget(u32 from, u32 to) {
+	if (from == 2) { later(); return; }
 	if (from == ~0u) { if (!use_tlb) { use_tlb = 1; flush_all(); } return; }
 	if (to == ~0u) { if (!all_void) flush_all(); return; }
-	if (from == 1) { if (!all_void) for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && sum_of(&blocks[i]) != blocks[i].sum) forget_block(i); return; }
+	if (from == 1) { if (!all_void) for (int i = 1; i < nblocks; i++) doubt(i); later_to = 0; return; }
 	u32 lo = ~0u, hi = 0;
 	for (u32 a = from & ~31u; a < to && a < rdram_size; ) {
 		if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; }
@@ -1046,7 +1082,7 @@ static void forget(u32 from, u32 to) {
 		if (line_has[l >> 3] & 1 << (l & 7) && (lines[l & 8191].line != l || lines[l & 8191].sum != line_sum(a))) {
 			line_has[l >> 3] &= ~(1 << (l & 7)); if (lines[l & 8191].line == l) lines[l & 8191].line = ~0u;
 			if (lo == ~0u) lo = a; hi = a + 32;
-		}
+		} else if (to - from == 32 && line_has[l >> 3] & 1 << (l & 7)) { if (later_to != a) { later(); later_from = a; } later_to = a + 32; }
 		a += 32;
 	}
 	if (lo == ~0u) return;
@@ -1302,7 +1338,10 @@ static u16 *build(u32 pc, Block *b) {
 
 static Block *get(u32 pc) {
 	int w = mode(); int h = HEAD(pc, w);
-	for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w) return &blocks[i];
+	for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w) {
+		if (blocks[i].doubt) { if (sum_of(&blocks[i]) != blocks[i].sum) { forget_block(i); break; } blocks[i].doubt = 0; }
+		return &blocks[i];
+	}
 	if (!is_code(pc)) return NULL;
 	if (nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end) flush_all();
 	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
@@ -1379,7 +1418,7 @@ static void go(void) {
 	if (!copy) { copy = malloc(8 << 20); after = malloc(8 << 20); times = calloc(1, 1 << 20); }
 	while (cpu.left > 0) {
 		const void *c = find(); if (!c) { if (cpu.left > 0) jit_step(); continue; }
-		u32 pc = cpu.pc; u8 *t = &times[pc >> 2 & 0xFFFFF]; int test = CHECK > 1 ? *t < 1 && pc < 0x80000000 : *t < 2; u32 io = io_count, st = jit_stats.interp, fl = jit_stats.flushes;
+		u32 pc = cpu.pc; u8 *t = &times[pc >> 2 & 0xFFFFF]; int test = CHECK > 1 ? *t < CHECK - 1 && pc < 0x80000000 : *t < 2; u32 io = io_count, st = jit_stats.interp, fl = jit_stats.flushes;
 		if (test) { ++*t; if (!cpu.wide) for (int i = 1; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31); c0 = cpu; memcpy(copy, rdram, rdram_size); }
 		one_only = 1; jit_enter(c); one_only = 0;
 		if (!test || io != io_count || cpu.due != c0.due || cpu.left <= 0) continue;
@@ -1398,6 +1437,7 @@ static void go(void) {
 }
 #else
 static void go(void) {
+	later();
 	while (cpu.left > 0) {
 		const void *c = jit_find();
 		if (c) jit_enter(c); else if (cpu.left > 0) jit_step();

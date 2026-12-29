@@ -81,6 +81,7 @@ void tlb_write(int i) {
 	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves */
 	if (code && tlb[i].hi < 0x80000000) { mapped = 1; cpu_forget(~0u, 0); }
 	u32 pages = ((m | 0x1FFF) + 1) >> 12; if (pages > 2048) pages = 2048;
+	if (mapped) cpu_forget(2, 0);
 	if (mapped) for (u32 n = 0; n < pages; n++) { u32 k = ((tlb[i].hi >> 12) + n) & 2047; if (!code_page[k]) continue;
 		u32 lo, p = found(i, code_page[k] & ~4095u, &lo);
 		if (p != ~0u && lo & 2 && p >> 12 != (code_page[k] & 0x7FF)) { u32 f = code_page[k] << 12 & 0x7FF000; code_page[k] = 0; cpu_moved(f); }
