@@ -67,14 +67,22 @@ void turnTo(Vec eye, Vec at, float &yaw, float &pitch, float seconds, float quic
 int (*walkRoute)(const float *from, const float *to, float (*points)[3], int most);
 bool (*walkFind)(const char *name, float *at, float *health);
 bool walkFilm;
-static float yaw, pitch;
-void walkAnew() { yaw = pitch = 0; }
+static float yaw, pitch, past;
+static int step, kept, deaths;
+void walkAnew() { yaw = pitch = past = 0; step = kept; wayCount = 0; }
+void walkKept() { kept = step; }
 
 PlayInput walkInput(float seconds) {
-    static int step;
-    static float past, shooting, still;
+    static float shooting, still, dead;
     if (step == stepCount) return {0, 0, 0, yaw, pitch, 0};
     const Step &s = steps[step];
+    if (playCount == 1 && SV_GameClientNum(0)->stats[STAT_HEALTH] <= 0) {        // START: back to the last checkpoint, and on from there
+        if (dead == 0) printf("[moh] death %d in step %d at %d s, the checkpoint was in step %d\n", ++deaths, step, svs.time / 1000, kept);
+        dead += seconds;
+        if (dead > 3) { dead = 0.01f; if (own) own("menu 1"); }
+        return {0, 0, 0, yaw, pitch, 0};
+    }
+    dead = 0;
     if (past == 0 && s.command[0]) {
         const playerState_t *ps = SV_GameClientNum(0);
         if (sscanf(s.command, "view %f %f", &yaw, &pitch) == 2) {

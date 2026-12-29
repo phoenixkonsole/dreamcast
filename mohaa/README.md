@@ -121,6 +121,22 @@ Eine Zeile zu `moh_align.cpp` selbst kommt immer, sonst hat die Prüfung nicht g
 Sie meldet nur Stellen, an denen das Spiel vorbeikommt. Bis Version 1.8 las es beim Laden
 Figuren (`skelSurface_t`, `boneFileData_t`) an solchen Adressen.
 
+Zwei weitere Unterschiede ahmt ein eigener Bau nach: Speicher ist auf der Konsole anfangs nicht
+leer, und ein Laufwerk liest manchmal nicht. Mit `MOH_DIRTY` ist jeder neue und jeder freigegebene
+Speicher mit Zahlen gefüllt, mit `MOH_BADDISC=15` schlägt etwa jede siebte Lesung fehl:
+
+```sh
+make -C mohaa -f game.mk dc OUT=../build/mohdirty EXTRA="-DMOH_DIRTY -DMOH_BADDISC=15"
+```
+
+`[stack]` im Protokoll nennt, wie viel vom Stapel jedes Threads nie benutzt wurde. Beim Laden
+gekrümmter Flächen waren es bis Version 1.91 nur 5,5 KB, jetzt 110 KB. Misslingt eine Lesung, fragt
+das Spiel bis zu 5 s lang noch einmal, Stimmen und Musik nur zweimal.
+
+Bleibt das Spiel stehen, zeigt es einen blauen Bildschirm mit der Stelle, dem letzten Ladeschritt
+und der zuletzt gelesenen Datei. Hängt nur das Bild, auch beim Laden: START + unten + X + Y eine
+Sekunde halten. Ein Foto davon genügt für die Suche, siehe [docs/CRASH.md](../docs/CRASH.md).
+
 ## Spearhead: mehrere Spieler an einer Konsole
 
 Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und
