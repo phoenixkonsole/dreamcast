@@ -238,9 +238,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
             u32 data[64] = { 0 }; n = TransferSize < 256 ? TransferSize : 256;
             Cs2RapidCopyT2(data, n / 4);
             if (to == 0x22) { memcpy(dest, data, n); M68KWriteNotify(WriteAddress & 0x7FFFF, n); continue; }
-            const u16 *from = (const u16 *)data;
             VideoCopies(WriteAddress, n, dest, (const u8 *)data, 1);
-            for (u32 i = 0; i < n / 2; i++) T1WriteWord(dest, i * 2, from[i]);
          }
          return;
       }
@@ -331,7 +329,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
          // if possible.
          const u8 *source_ptr = shown ? shown : DMAMemoryPointer(ReadAddress);
          u8 *dest_ptr = DMAMemoryPointer(WriteAddress);
-         if (dest_ptr && source_ptr) VideoCopies(WriteAddress, TransferSize, dest_ptr, source_ptr, (source_type | dest_type) >> 4 == 3);
+         if (dest_ptr && source_ptr && VideoCopies(WriteAddress, TransferSize, dest_ptr, source_ptr, (source_type | dest_type) >> 4 == 3)) return;
 # ifdef WORDS_BIGENDIAN
          if ((source_type & 0x30) && (dest_type & 0x30)) {
             // Source and destination are both directly accessible.

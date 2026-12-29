@@ -39,25 +39,52 @@ int vdp1_frame_written;    /* the program has written to it since it was cleared
 
 VideoInterface_struct *VIDCore=NULL;
 u16 vdp2_page[128], vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
-/* before a transfer to a Saturn address: notes what will be different. swap: the bytes of the words change places */
+/* A transfer to a Saturn address in video memory: notes what becomes different, and only that is written: much is sent again as it was.
+ * swap: the bytes of the words change places. 0: it goes elsewhere, nothing has been done */
+static inline u32 swapped(u32 v) { v = __builtin_bswap32(v); return v << 16 | v >> 16; }
 static int differs(const u8 *to, const u8 *from, u32 n, int swap)
 {
    const u16 *a = (const u16 *)to, *b = (const u16 *)from;
    if (!swap) return memcmp(to, from, n);
+   if (!(((size_t)to | (size_t)from) & 3)) {
+      const u32 *c = (const u32 *)to, *d = (const u32 *)from;
+      for (; n >= 4; n -= 4, c++, d++) if (*c != swapped(*d)) return 1;
+      a = (const u16 *)c; b = (const u16 *)d;
+   }
    for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return 1;
    return 0;
 }
-void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap)
+static void send(u8 *to, const u8 *from, u32 n, int swap)
+{
+   u16 *a = (u16 *)to; const u16 *b = (const u16 *)from;
+   if (!swap) { memcpy(to, from, n); return; }
+   if (!(((size_t)to | (size_t)from) & 3)) {
+      u32 *c = (u32 *)to; const u32 *d = (const u32 *)from;
+      for (; n >= 16; n -= 16, c += 4, d += 4) {
+         const u32 v0 = swapped(d[0]), v1 = swapped(d[1]), v2 = swapped(d[2]), v3 = swapped(d[3]);
+         c[0] = v0; c[1] = v1; c[2] = v2; c[3] = v3;
+      }
+      a = (u16 *)c; b = (const u16 *)d;
+   }
+   for (n >>= 1; n; n--, a++, b++) *a = *b >> 8 | *b << 8;
+}
+int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
 {
    u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
    if (a >= 0x05C00000 && a < 0x05C80000) { a &= 0x7FFFF; shift = 7; time = vdp1_time; last = &vdp1_last; }
    else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; }
    else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
-   else return;
+   else return 0;
+   if (swap) size = (size + 1) & ~1;
    for (; size; size -= n, a += n, to += n, from += n) {
       n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
-      if (time[a >> shift] != video_now && differs(to, from, n, swap)) { time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now; }
+      if (time[a >> shift] != video_now) {
+         if (!differs(to, from, n, swap)) continue;
+         time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now;
+      }
+      send(to, from, n, swap);
    }
+   return 1;
 }
 extern VideoInterface_struct *VIDCoreList[];
 int VideoUseGL = 1;
