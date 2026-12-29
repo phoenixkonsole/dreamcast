@@ -1514,11 +1514,18 @@ static void FASTCALL ScuDMA(scudmainfo_struct *dmainfo) {
       // Indirect DMA
 
       for (;;) {
-         u32 ThisTransferSize = MappedMemoryReadLongNocache(MSH2,dmainfo->WriteAddress);
-         u32 ThisWriteAddress = MappedMemoryReadLongNocache(MSH2, dmainfo->WriteAddress + 4);
-         u32 ThisReadAddress  = MappedMemoryReadLongNocache(MSH2, dmainfo->WriteAddress + 8);
+         u32 ThisTransferSize, ThisWriteAddress, ThisReadAddress; const u32 list = dmainfo->WriteAddress;
+         if ((list & 0x1E000003) == 0x06000000 && (list & 0xFFFFF) <= 0xFFFF4) {      /* nearly always */
+            const u8 *p = HighWram + (list & 0xFFFFF);
+            ThisTransferSize = T2ReadLong(p, 0); ThisWriteAddress = T2ReadLong(p, 4); ThisReadAddress = T2ReadLong(p, 8);
+         } else {
+            ThisTransferSize = MappedMemoryReadLongNocache(MSH2, list);
+            ThisWriteAddress = MappedMemoryReadLongNocache(MSH2, list + 4);
+            ThisReadAddress  = MappedMemoryReadLongNocache(MSH2, list + 8);
+         }
 
          //LOG("SCU Indirect DMA: src %08x, dst %08x, size = %08x\n", ThisReadAddress, ThisWriteAddress, ThisTransferSize);
+         if (ReadAdd != 4 || WriteAdd != 2 || !VideoCommand(ThisWriteAddress, ThisReadAddress, ThisTransferSize))
          DoDMA(ThisReadAddress & 0x7FFFFFFF, ReadAdd, ThisWriteAddress,
                WriteAdd, ThisTransferSize);
 
