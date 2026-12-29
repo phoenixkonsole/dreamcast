@@ -31,7 +31,15 @@ python tools/gdicreator/gdicreator.py --torcs ZIEL --gdi --cdi
 | Steuerkreuz oben/unten | schalten (Handschaltung). Bei Automatik: unten schaltet den Begrenzer für die Boxengasse |
 | Start | Pause |
 
-Unter „Spieler und Autos“ tritt jeder mit A an seinem eigenen Controller bei und wählt dort Auto, Lackierung, Getriebe und Fahrhilfen.
+Diese Liste steht auch im Spiel, im Hauptmenü und in der Pause unter „Steuerung“. Dort stellt jeder mit links/rechts an seinem
+eigenen Controller ein, wie stark er lenkt (1 bis 9, normal ist 5).
+
+In den Menüs wählt das Steuerkreuz oder der Stick, A oder Start bestätigt, B geht zurück; festhalten blättert weiter. Jeder Controller
+kann sie bedienen, gleich in welchem Anschluss er steckt.
+
+Unter „Spieler und Autos“ tritt jeder mit A oder Start an seinem eigenen Controller bei und wählt dort Auto, Lackierung, Getriebe und Fahrhilfen.
+Wird ein Controller im Rennen abgezogen, hält es an. Wer ihn in einen anderen freien Anschluss steckt, fährt damit weiter, auch in einer
+gespeicherten Meisterschaft.
 
 ## Meisterschaft
 
