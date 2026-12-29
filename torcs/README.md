@@ -86,6 +86,10 @@ make -C torcs disc                                     # build/torcs/disc mit to
 `make -C torcs host` baut den Kern für den PC: ein Rennen ohne Bild, zum Prüfen von Physik und Fahrern. `make -C torcs tour1`
 baut ein Programm, das im Emulator von selbst alle Strecken abfährt; was `tour2` bis `tour12` tun, steht in `sys/dc_tour.h`.
 
+Eine echte Dreamcast hält an, wenn das Programm eine Zahl an einer Adresse liest, die nicht zu ihrer Größe passt; der
+Emulator macht weiter. `make -C torcs tour2 ALIGN=1 OUT=../build/torcsalign` baut ein Programm, das solche Stellen mit
+`[ALIGN]` ins Protokoll schreibt. Eine Zeile zu `tc_align.cpp` selbst muss immer dort stehen, sonst lief die Prüfung nicht.
+
 | Ordner | |
 |---|---|
 | `sys` | Programm der Dreamcast: `dc_main` (Menüs, Rennen), `dc_render`, `dc_sound`, `dc_files`; `tc_*` verbindet es mit TORCS |
