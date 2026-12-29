@@ -96,7 +96,11 @@ typedef struct editFieldDef_s {
 	int			paintOffset;				//
 } editFieldDef_t;
 
+#ifdef JK_PORT	// ours need four, and no ranges of colours (240 bytes for each of 100 items)
+#define MAX_MULTI_CVARS 8
+#else
 #define MAX_MULTI_CVARS 64//32
+#endif
 
 typedef struct multiDef_s {
 	const char *cvarList[MAX_MULTI_CVARS];
@@ -256,7 +260,11 @@ typedef struct {
 void UI_InitMemory( void );
 
 
+#ifdef JK_PORT
+#define MAX_COLOR_RANGES	1
+#else
 #define MAX_COLOR_RANGES	10
+#endif
 #define MAX_MENUITEMS		150
 #ifdef JK_PORT
 #define MAX_MENUS			24

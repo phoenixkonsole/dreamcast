@@ -1764,7 +1764,7 @@ RENDERER BACK END COMMAND QUEUE
 */
 
 #ifdef JK_PORT
-#define MAX_RENDER_COMMANDS 0x4000
+#define MAX_RENDER_COMMANDS 0x6000		// each letter takes 44 bytes: the controls page and two status bars
 #else
 #define	MAX_RENDER_COMMANDS	0x80000
 #endif

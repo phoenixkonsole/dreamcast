@@ -177,24 +177,45 @@ extern "C" void JK_ArchiveFuncs( zlib_filefunc64_def *def ) {
 	def->opaque = NULL;
 }
 
-/* ---- the controllers: port A is player 1 */
+/* ---- the controllers: the first one found is player 1, in whatever port it is */
 static const struct { uint32_t button; int pad; } buttons[] = {
 	{ CONT_A, PAD_A }, { CONT_B, PAD_B }, { CONT_X, PAD_X }, { CONT_Y, PAD_Y }, { CONT_START, PAD_START },
+	{ CONT_C, PAD_L }, { CONT_Z, PAD_R },       /* arcade sticks have no triggers */
 	{ CONT_DPAD_UP, PAD_UP }, { CONT_DPAD_DOWN, PAD_DOWN }, { CONT_DPAD_LEFT, PAD_LEFT }, { CONT_DPAD_RIGHT, PAD_RIGHT },
 };
 void IN_Init( void *w ) { JK_PadInit(); }
 void IN_Shutdown( void ) { }
 void IN_Restart( void ) { }
+static cont_state_t *controller( int port ) {
+	maple_device_t *dev = maple_enum_dev( port, 0 );
+	return dev && ( dev->info.functions & MAPLE_FUNC_CONTROLLER ) ? (cont_state_t *)maple_dev_status( dev ) : NULL;
+}
+/* the port of a player. It stays the same while a controller is pulled out, until another one is there for it */
+static int portOf( int n ) {
+	static signed char ports[JK_PADS] = { -1, -1 };
+	static_assert( JK_PADS == 2, "a -1 for each" );
+	int p, i;
+	if ( ports[n] < 0 || !controller( ports[n] ) ) {
+		for ( p = 0; p < MAPLE_PORT_COUNT; p++ ) {
+			for ( i = 0; i < JK_PADS && ( i == n || ports[i] != p ); i++ ) { }
+			if ( i == JK_PADS && controller( p ) ) {
+				ports[n] = p;
+				break;
+			}
+		}
+	}
+	return ports[n];
+}
 void IN_Frame( void ) {
 	static uint64_t before;
 	uint64_t now = timer_ms_gettime64();
-	int ms = before ? (int)( now - before ) : 0, port, i;
+	int ms = before ? (int)( now - before ) : 0, n, i;
 	before = now;
 	JK_Steps();
-	for ( port = 0; port < JK_PADS; port++ ) {
-		maple_device_t *dev = maple_enum_dev( port, 0 );
-		cont_state_t *c = dev && ( dev->info.functions & MAPLE_FUNC_CONTROLLER ) ? (cont_state_t *)maple_dev_status( dev ) : NULL;
-		jkPad_t *p = &jk_pads[port];
+	for ( n = 0; n < JK_PADS; n++ ) {
+		const int port = portOf( n );
+		cont_state_t *c = port < 0 ? NULL : controller( port );
+		jkPad_t *p = &jk_pads[n];
 		memset( p, 0, sizeof( *p ) );
 		if ( !c ) {
 			continue;
