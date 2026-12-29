@@ -1838,6 +1838,7 @@ static void sprites(const Vdp2 *r) {
 		}
 	}
 	if (f->kept) memset(hidden, 0, sizeof hidden);
+	const s16 beyond[2] = { width * sx / D.fx, height * sy / D.fy };      /* the size of the picture in dots of the VDP1 */
 	for (int n = 0; n < f->n; n++) {
 		Item *i = f->item + n; const vdp1cmd_struct *c = &i->c; D.left = f->n - n; tex_front = c->CMDLINK;
 		int textured = i->shape < 4, mode = c->CMDPMOD & 7, w = 1, h = 1, kind = 2, prio, cc, shadow = 0, msb = 0, clamp = 1;
@@ -1906,6 +1907,8 @@ static void sprites(const Vdp2 *r) {
 				if (flat && down ? second : p[m].x >= mx) p[m].x += 1;
 			}
 		}
+		/* at the edge of the screen the PowerVR cuts by itself: only what goes far beyond is cut here. Above and below see bars() */
+		for (int k = 0; k < 2; k++) { if (clip[k] <= 0) clip[k] = -beyond[k]; if (clip[k + 2] >= beyond[k]) clip[k + 2] = beyond[k] * 2; }
 		const int whole = i->shape < 2 || (!textured && !D.gouraud);
 		if ((mode == 3 || mode == 7) && !black && !(c->CMDPMOD & 0x100)) {
 			/* half through only over what the VDP1 has drawn, not over the screens behind: there it is not. So one that is
@@ -2006,6 +2009,11 @@ static void size_of(const Vdp2 *r) {
 	sy = video_full || one > 240 ? 480.0f / height : 2.0f * one / height;
 	ox = 0; oy = (480 - height * sy) * 0.5f;
 }
+static void bars(void) {                      /* black above and below the picture, over everything but the menu */
+	if (oy < 0.5f) return;
+	const Head h = head(OP, 0, 0, 0, 0, 0); Vert *v;
+	for (int k = 0; k < 2; k++) if ((v = room(OP, &h, 4))) for (int i = 0; i < 4; i++) vert(v + i, i == 3, i & 1 ? 640 : 0, (k ? 480 - oy : 0) + (i & 2 ? oy : 0), 66, 0, 0, 0xFF000000, 0);
+}
 static void draw(void) {
 	u64 t = timer_us_gettime64();
 	frame_no++;
@@ -2018,6 +2026,7 @@ static void draw(void) {
 		int n = vdp2_bands ? vdp2_bands : 1, scale = height > 256 ? 2 : 1;
 		tidy = 0;
 	again:
+		bars();
 		for (int b = 0; b < n; b++) {
 			const Vdp2 *q = vdp2_bands ? &vdp2_band[b].regs : Vdp2Regs;
 			int y0 = b ? vdp2_band[b].line * scale : 0, y1 = b + 1 < n ? vdp2_band[b + 1].line * scale : height;

@@ -192,10 +192,42 @@ static u16 *unless(int c) {                   /* a branch over what comes, for w
 	if (!(c & 32)) t = !t;
 	u16 *at = o; E(t ? BF : BT); return at;
 }
+static void call_dma(u32 in) { number(in, 0); number((u32)dsp_dma, 1); E(0x410B); E(9); }
+/* A transfer of a number that is known between a bank and high work RAM: Sonic R does thousands with a few longs each, and what the
+ * call saves and loads took far longer than the copy. All that is not so simple still calls: the same as quick() below, see there */
+static const u8 steps[2][8] = { { 0, 0, 1, 2, 4, 8, 16, 32 }, { 0, 1, 1, 2, 4, 8, 16, 32 } };      /* reads, writes */
+static void transfer(u32 in) {
+	const int m = in >> 10 & 31, out = m >> 2 & 1, k = in >> 8 & 3, n = in & 255, step_ = steps[out][in >> 15 & 7];
+	if (m & ~20 || !n || yabsys.use_scu_dma_timing) { call_dma(in); return; }
+	const int what = out ? WA0 : RA0, ct = 9 + k;
+	GET(what, 1); E(0x4108);                   /* shll2 r1: the address */
+	MOV(1, 0); E(0x4029); E(0x4019); E(0x4001); E(0x8803); u16 *const no = o; E(BF);      /* >> 25 == 3? */
+	number(0xFFFFF, 0); OP(0x2009, 1, 0);
+	number(0x100000 - 4 - n * step_ * 4, 0); OP(0x3006, 1, 0); u16 *const far = o; E(BT);      /* cmp/hi */
+	number((u32)HighWram, 0); OP(0x300C, 1, 0);
+	if (!(m & 16) && step_) {
+		const int by = n * step_; GET(what, 0);
+		if (by < 128) E(0x7000 | by); else { number(by, 2); OP(0x300C, 0, 2); }
+		PUT(0, what);
+	}
+	bank(k);
+	const int loop = n > 4; if (loop) { E(0x2F36); number(n, 3); }      /* r3 is the counter */
+	u16 *const start = o;
+	for (int i = loop ? 1 : n; i; i--) {
+		if (out) { OP(0x000E, 2, ct); OP(0x6009, 2, 2); E(0x2122); }      /* mov.l @(r0,ct),r2; swap.w; mov.l r2,@r1 */
+		else { E(step_ == 1 ? 0x6216 : 0x6212); OP(0x6009, 2, 2); OP(0x0006, ct, 2); }
+		if (out || step_ != 1) for (int by = step_ * 4; by; ) { const int b = by > 124 ? 124 : by; E(0x7100 | b); by -= b; }
+		step(k);
+	}
+	if (loop) { E(0x4310); E(BF | ((start - o - 2) & 255)); E(0x63F6); }
+	u16 *const over = o; E(0xA000); E(9);
+	land(no); land(far); call_dma(in);
+	*over |= (o - over - 2) & 0xFFF;
+}
 static void plain(u32 in, int want) {
 	const int k = kind(in);
 	if (k == OPS) operation(in, want);
-	else if (k == DMA) { number(in, 0); number((u32)dsp_dma, 1); E(0x410B); E(9); }
+	else if (k == DMA) transfer(in);
 	else if (k == LOAD) {
 		const int c = condition(in), d = in >> 26 & 15; if (c < 0) return;
 		const u32 v = in >> 25 & 1 ? (s32)(in << 13) >> 13 : (s32)(in << 7) >> 7;
@@ -267,10 +299,9 @@ static void run(int pc) {
 /* Between a bank and high work RAM, which is nearly all there is in Sonic R, or the memory of the VDP1 (Shining Force III lets the DSP draw
  * into it): often a few numbers each time, so what is around the copy counts */
 static int quick(u32 in, int m) {
-	static const u8 reads[8] = { 0, 0, 1, 2, 4, 8, 16, 32 }, writes[8] = { 0, 1, 1, 2, 4, 8, 16, 32 };
 	if (m & ~28 || yabsys.use_scu_dma_timing) return 0;
 	const int out = m & 4, k = in >> 8 & 3, b = in & 3; const u32 a = (out ? D.wa0 : D.ra0) << 2;
-	u32 n = in & 255, step = (out ? writes : reads)[in >> 15 & 7] * 4;
+	u32 n = in & 255, step = steps[out ? 1 : 0][in >> 15 & 7] * 4;
 	if (m & 8) n = ScuDsp->MD[b][D.ct[b] >> 2];                /* a bank says how many */
 	if (n > 256) return 0;
 	const int vdp1 = (a & 0xDFF80000) == 0x05C00000; const u32 at = a & (vdp1 ? 0x7FFFF : 0xFFFFF);

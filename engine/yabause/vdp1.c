@@ -42,17 +42,21 @@ u16 vdp2_page[128], vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now
 /* A transfer to a Saturn address in video memory: notes what becomes different, and only that is written: much is sent again as it was.
  * swap: the bytes of the words change places. 0: it goes elsewhere, nothing has been done */
 static inline u32 swapped(u32 v) { v = __builtin_bswap32(v); return v << 16 | v >> 16; }
-static int differs(const u8 *to, const u8 *from, u32 n, int swap)
+/* how many bytes at the start are the same already: all, or a multiple of 16 */
+static u32 alike(const u8 *to, const u8 *from, u32 size, int swap)
 {
+   u32 n = size;
    const u16 *a = (const u16 *)to, *b = (const u16 *)from;
-   if (!swap) return memcmp(to, from, n);
+   if (!swap) return memcmp(to, from, n) ? 0 : n;
    if (!(((size_t)to | (size_t)from) & 3)) {
       const u32 *c = (const u32 *)to, *d = (const u32 *)from;
-      for (; n >= 4; n -= 4, c++, d++) if (*c != swapped(*d)) return 1;
+      for (; n >= 16; n -= 16, c += 4, d += 4)
+         if (c[0] != swapped(d[0]) || c[1] != swapped(d[1]) || c[2] != swapped(d[2]) || c[3] != swapped(d[3])) return size - n;
       a = (const u16 *)c; b = (const u16 *)d;
    }
-   for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return 1;
-   return 0;
+   const u32 done = size - n;
+   for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return done & ~15;
+   return size;
 }
 static void send(u8 *to, const u8 *from, u32 n, int swap)
 {
@@ -68,6 +72,22 @@ static void send(u8 *to, const u8 *from, u32 n, int swap)
    }
    for (n >>= 1; n; n--, a++, b++) *a = *b >> 8 | *b << 8;
 }
+/* A command for the VDP1 out of high work RAM, 32 bytes or less: Fighting Vipers sends a list of a thousand of them for a picture, each
+ * as a transfer of its own. 0: it is something else */
+int VideoCommand(u32 addr, u32 source, u32 size)
+{
+   const u32 at = addr & 0x7FFFF, src = source & 0xFFFFF;
+   if ((addr & 0x1FF80000) != 0x05C00000 || (source & 0x1E000000) != 0x06000000 || ((at | src) & 3) | (size & 1) || size - 4 > 28 || (at & 127) + size > 128 || (src & 0x7FFFF) + size > 0x80000) return 0;
+   u32 *to = (u32 *)(Vdp1Ram + at), *const end = (u32 *)(Vdp1Ram + at + (size & ~3)); const u32 *from = (const u32 *)(HighWram + src);
+   if (vdp1_time[at >> 7] != video_now) {
+      while (to != end && *to == swapped(*from)) to++, from++;
+      if (to == end && (!(size & 2) || *(u16 *)to == __builtin_bswap16(*(const u16 *)from))) return 1;
+      VDP1_TOUCH(at);
+   }
+   while (to != end) *to++ = swapped(*from++);
+   if (size & 2) *(u16 *)to = __builtin_bswap16(*(const u16 *)from);      /* most have 30 bytes, the last two mean nothing */
+   return 1;
+}
 int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
 {
    u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
@@ -78,11 +98,12 @@ int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
    if (swap) size = (size + 1) & ~1;
    for (; size; size -= n, a += n, to += n, from += n) {
       n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
+      u32 k = 0;
       if (time[a >> shift] != video_now) {
-         if (!differs(to, from, n, swap)) continue;
+         k = alike(to, from, n, swap); if (k == n) continue;
          time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now;
       }
-      send(to, from, n, swap);
+      send(to + k, from + k, n - k, swap);
    }
    return 1;
 }
