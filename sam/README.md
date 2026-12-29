@@ -107,6 +107,9 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 
 ## Steuerung
 
+Alle Menüs gehen mit Steuerkreuz oder Stick, A wählt, B geht zurück. Festhalten blättert
+weiter. In der Pause geht es mit START wieder ins Spiel.
+
 | Eingabe | Funktion |
 |---|---|
 | Analogstick | Umsehen |
@@ -126,6 +129,13 @@ In NETRICSA:
 | Analogstick, L / R | Text zeilenweise, seitenweise |
 | A | nächste ungelesene Nachricht, sonst zurück ins Spiel |
 | B, Start | zurück ins Spiel |
+
+„Controls“ im Titelmenü und in der Pause zeigt die Belegung und stellt für jeden der vier
+Controller getrennt ein: Umsehen mit dem Stick oder mit A B X Y (dann läuft man mit dem
+Stick), Tempo beim Umsehen (1 bis 10), oben und unten vertauscht, Schießen mit R oder L.
+Das steht in einer eigenen Datei auf der Speicherkarte (`SERIOUSSAM_C`, 2 Blöcke), ohne
+Karte gilt es bis zum Ausschalten. Oben am Stick heißt nach oben sehen; bis 1.9 war es
+umgekehrt.
 
 Manche Level, auch `KarnakDemo`, beginnen wie auf dem PC in NETRICSA.
 
