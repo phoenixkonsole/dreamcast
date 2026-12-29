@@ -1,5 +1,7 @@
 /* Compares runtimes/fast86.h with the x86 core it speeds up, one random instruction at a time.
  * Host: cc -O2 -w -I<build>/rt/core -o t tests/fast86_test.c <build>/rt/qmath/... -lm && ./t [count] [seed] */
+#include <stdint.h>
+uint32_t qrx_ms(void) { return 0; }
 #include "qrx86core.c"
 #define BASE 0x10000u
 #define SIZE 0x8000u

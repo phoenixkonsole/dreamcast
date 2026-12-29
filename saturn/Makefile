@@ -12,7 +12,7 @@ DEFS := $(if $(INTERPRETER),-DSH2_CORE=1) $(if $(STATS),-DSTATS) $(if $(WHERE),-
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O3 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -w -MMD -MP \
          -DVERSION='"DC"' -DHAVE_C68K -DOPTIMIZED_DMA -DHAVE_STRCASECMP -DDREAMCAST -I$(Y) -Isys -I$(OBJ) -I$(KOS_PORTS)/include
 CORE := bios cs0 cs1 cs2 scu smpc peripheral vdp1 vdp2 vidshared memory sh2core sh2int error debug m68kcore m68kc68k c68k/c68k c68k/c68kexec
-MACH := saturn scsp disc pack sh2jit sh2jit_asm m68kjit m68kjit_asm
+MACH := odd saturn scsp disc pack sh2jit sh2jit_asm m68kjit m68kjit_asm
 OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,$(notdir $(CORE)) $(MACH)))
 DC   := video dcdisc sound main
 ELF  := $(OUT)/saturn$(NAME).elf
