@@ -49,6 +49,7 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
 - The game now runs at the right speed when the picture rate is low, with one player too
 - Sounds are no longer cut off at their end
+- **Black screen at the start on real consoles fixed.** Found and tested in an emulator, not yet confirmed on a real console. If the game stops, a blue screen now shows why
 
 ### Command & Conquer: Renegade
 
@@ -126,6 +127,7 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
 - Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
 - Geräusche werden am Ende nicht mehr abgeschnitten
+- **Das schwarze Bild beim Start auf echten Konsolen ist behoben.** Im Emulator gefunden und geprüft, auf einer echten Konsole noch nicht bestätigt. Bleibt das Spiel stehen, zeigt ein blauer Bildschirm den Grund
 
 ### Command & Conquer: Renegade
 
