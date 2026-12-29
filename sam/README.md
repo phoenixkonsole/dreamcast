@@ -189,3 +189,20 @@ Laufwerk.
 Bleibt das Spiel stehen, zeigt ein blauer Bildschirm (`sys/sam_crash.cpp`) den Grund und die
 Adressen; `sh-elf-addr2line -Cfpe sam.elf ADRESSE...` nennt die Stellen im selben Stand.
 `SAM_CRASH=1` zeigt ihn zur Probe (Flycast: `rend.EmulateFramebuffer=yes`).
+
+### Die Prüfung in einem anderen Port
+
+1. `sys/sam_align.cpp` kopieren und `SAM_ALIGN` darin umbenennen. Die Datei ist für sich
+   allein lauffähig, sie braucht nur KallistiOS und muss C++ sein.
+2. Bei `ALIGN=1` alles mit `-DNAME_ALIGN -fsanitize=alignment` übersetzen, in einen eigenen
+   Ordner. Zum Binden kommen die `--wrap` aus dem `Makefile` hier dazu (`ALIGN_WRAP`).
+3. Bricht der Compiler bei einer Datei mit `internal compiler error` ab, diese mit `-O1`
+   übersetzen.
+4. In Flycast mit `Dreamcast.RamMod32MB=yes` starten und nach `[ALIGN]` suchen. Fehlt die
+   eine Zeile zu `sam_align.cpp` selbst, hat die Prüfung nicht gearbeitet. Jede Stelle wird
+   nur einmal gemeldet und nur, wenn das Spiel dort vorbeikommt.
+5. Beheben mit `memcpy` oder einem Typ mit `__attribute__((aligned(1), may_alias))`, siehe
+   `ULONG_ANY` in `Engine/Base/Types.h`.
+
+Assembler und fertige Bibliotheken prüft der Compiler nicht, davon nur die Funktionen mit
+`--wrap`.
