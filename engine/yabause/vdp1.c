@@ -635,6 +635,11 @@ void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs)
    }
 }
 
+/* Drawing takes the console a while. A program that only starts to count the ends of drawing after a new picture
+ * has begun (the menu of Flash Sega Saturn 5) must still get this one, so it comes some lines later. */
+#define VDP1_END_LINES 6
+int vdp1_end_in;
+
 void Vdp1Draw(void) 
 {
    if (!Vdp1External.disptoggle)
@@ -657,7 +662,7 @@ void Vdp1Draw(void)
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
    Vdp1Regs->COPR = Vdp1Regs->addr >> 3;
-   ScuSendDrawEnd();
+   vdp1_end_in = VDP1_END_LINES;
    VIDCore->Vdp1DrawEnd();
 }
 
@@ -675,7 +680,7 @@ void Vdp1NoDraw(void) {
 
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
-   ScuSendDrawEnd();
+   vdp1_end_in = VDP1_END_LINES;
    Vdp1External.manualchange = 0;
 }
 
@@ -748,6 +753,7 @@ int Vdp1LoadState(STATE *fp, int version, int size)
 
    if (version >= 2) yread(&check, (void *)&Vdp1External, sizeof(Vdp1External), 1, fp);
    else Vdp1External.manualchange = (Vdp1Regs->FBCR & 2) != 0;       // it was not kept: once too often does no harm
+   vdp1_end_in = Vdp1Regs->PTMR == 2 ? VDP1_END_LINES : 0;       // a state is taken between two pictures, right after the start of drawing
 
 #ifdef IMPROVED_SAVESTATES
    yread(&check, (void *)back_framebuffer, 0x40000, 1, fp);

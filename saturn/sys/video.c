@@ -1476,10 +1476,28 @@ static Item *new_item(u8 *ram, Vdp1 *r) {
 static int covers(const Item *i, const Vdp1 *r) {
 	int lo = 0, up = 0, hi = 0, dn = 0;
 	/* some give the size here and not the last dot: 320 and 224, where nobody sees anything */
-	const int right = r->systemclipX2 - !(r->systemclipX2 & 7), low = r->systemclipY2 - !(r->systemclipY2 & 7);
-	if (i->clipping || i->clip[0] > 0 || i->clip[1] > 0 || i->clip[2] <= r->systemclipX2 || i->clip[3] <= r->systemclipY2) return 0;
-	for (int k = 0; k < 4; k++) { lo += i->x[k] <= 0; hi += i->x[k] >= right; up += i->y[k] <= 0; dn += i->y[k] >= low; }
-	return lo == 2 && hi == 2 && up == 2 && dn == 2;
+	int right = r->systemclipX2 - !(r->systemclipX2 & 7), low = r->systemclipY2 - !(r->systemclipY2 & 7);
+	/* and some open all of the memory, 512 by 256, but clear only what is seen (Solo Crisis) */
+	if (!(r->TVMR & 7) && !(Vdp2Regs->TVMD & 0xC2)) {
+		const int w = Vdp2Regs->TVMD & 1 ? 351 : 319, h = 223 + (Vdp2Regs->TVMD >> 4 & 3) * 16;
+		if (right > w) right = w; if (low > h) low = h;
+	}
+	if (i->clipping) return 0;
+	if (i->clip[0] <= 0 && i->clip[1] <= 0 && i->clip[2] > right && i->clip[3] > low) {
+		for (int k = 0; k < 4; k++) { lo += i->x[k] <= 0; hi += i->x[k] >= right; up += i->y[k] <= 0; dn += i->y[k] >= low; }
+		if (lo == 2 && hi == 2 && up == 2 && dn == 2) return 1;
+	}
+	/* Or the first thing drawn hides all of the window of the program, when that is most of the picture (DonPachi: 56 to 296, with a
+	 * crooked one) */
+	if (frame[back].n != frame[back].first) return 0;
+	lo = hi = 0;
+	const int x0 = r->userclipX1, y0 = r->userclipY1, x1 = r->userclipX2 < right ? r->userclipX2 : right, y1 = r->userclipY2 < low ? r->userclipY2 : low;
+	if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) * 2 <= right * low) return 0;
+	for (int k = 0; k < 4; k++) {
+		const int ax = i->x[k], ay = i->y[k], dx = i->x[(k + 1) & 3] - ax, dy = i->y[(k + 1) & 3] - ay;
+		for (int c = 0; c < 4; c++) { const int s = dx * ((c & 2 ? y1 : y0) - ay) - dy * ((c & 1 ? x1 : x0) - ax); lo |= s > 0; hi |= s < 0; }
+	}
+	return lo != hi;
 }
 static int clears(const Item *i, const Vdp1 *r) {
 	if (i->shape != 4 || (i->c.CMDPMOD & 0x8107) || !covers(i, r)) return 0;

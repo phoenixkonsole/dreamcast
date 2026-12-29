@@ -92,7 +92,7 @@ static int s_known, s_on;           /* the block has made sure that S is what it
 static int flush_wanted;
 
 #define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int still, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
+typedef struct { u32 pc, sp, pr; int still, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -664,6 +664,9 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	if (size == 2) SWAPW(rd, rd);
 	s->back = o;
 }
+/* A signal to the other processor. It gets its turn at once, so the block ends there: what the next lines read may be its answer
+ * (DonPachi asks for it right after a small function with the signal in the slot of its RTS, which had become part of the block) */
+static int signalled;
 static void store(int i, const Info *f, int off, int val) { /* val: register of the Saturn or TMP */
 	const int g = f->base, size = f->size;
 	settle(val); waiting(f, off);
@@ -706,6 +709,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	lose_t();
 	address(g, off, f->index);
 	if (where >= 3) {
+		if (size == 1 && !f->index && known[g].k && ((known[g].v + add[g] + off) & 0x1F000000) == 0x01000000) signalled = 1;
 		if (size == 1 && !f->index && known[g].k == 2 && ((known[g].v + add[g] + off) & 0x1FFFFFFF) == 0x05B00408) {      /* chooses the voice to look at: see scsp.c */
 			if (r < 0) LDS(SLOT(val), r = 0);
 			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
@@ -1284,7 +1288,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
 	put_guards(k);
-	int i = 0, ended = 0;
+	int i = 0, ended = 0; signalled = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
 		const Info *f = ops + i;
@@ -1341,6 +1345,11 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				t_after = after[i + 1];
 				if (f->wr >> PR & 1) { literal(at + 4, 0); use_r0(); STS(0, SLOT(PR)); changed(PR); }
 				cyc += f->cycles; slot(i + 1, at + 2); i++; cur_part++;
+				if (signalled) {
+					const u32 to = i + 1 < nops ? op_at[i + 1] : p;
+					if (t_native && !t_mem) save_t();
+					settle_all(); put_exit(to, to, cyc); ended = 1; break;
+				}
 				continue;
 			}
 			u32 target = 0; int direct = 0, reg = -1;
@@ -1363,7 +1372,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 			if (t_native && !t_mem && after[i + 1]) save_t();
 			settle_all();
 			if (direct && target == pc && waits(i + 1)) put_idle_exit(target, at, cyc);
-			else if (direct) put_exit(target, at, target <= at && top == 10 && spins(target, at) ? -1 : cyc);
+			else if (direct) put_exit(target, signalled ? target : at, target <= at && top == 10 && spins(target, at) ? -1 : cyc);
 			else {
 				add_to(13, -cyc);
 				int h = host_of[reg];
@@ -1374,6 +1383,10 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		}
 		one(i, at);
 		cyc += f->cycles;
+		if (signalled) {
+			if (t_native && !t_mem) save_t();
+			settle_all(); put_exit(at + 2, at + 2, cyc); ended = 1; break;
+		}
 	}
 	if (!ended) {
 		if (t_native && !t_mem && t_live_at(p)) save_t();
@@ -1558,6 +1571,7 @@ static void step(SH2_struct *c) {
  * When the time is up in the middle of a loop, the interpreter plays the program on without touching anything. If all
  * registers come back to where they were, the program only waits for one of the values it has read. The processor then
  * sleeps until one of them is another one or an interrupt comes, whatever functions the loop calls. */
+#define AHEAD 20000
 static SH2_struct *awake, *dream;             /* the real one, and the one that plays */
 static struct { u32 at, val; } pushed[48]; static int pushes, spoiled;
 static u32 real(u32 a, int size) { return size == 1 ? (u8)MappedMemoryReadByteNocache(awake, a) : size == 2 ? (u16)MappedMemoryReadWordNocache(awake, a) : MappedMemoryReadLongNocache(awake, a); }
@@ -1574,6 +1588,8 @@ static int divides;
 /* A lock that is taken for each look and given back: bytes that were written and hold at the end what they held. Only a free
  * one, 0, may be slept over, the other processor waits for it */
 static struct { u32 at; u8 val, was, changed; } lent[4]; static int lents;
+/* And one that counts its rounds in the memory, to see how much time is left over (Die Hard Arcade): it gets what it would have counted */
+static struct { u32 at, val, start; s32 by; int far; } score;
 static u32 watched(u32 a, int size) {
 	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
@@ -1582,6 +1598,7 @@ static u32 watched(u32 a, int size) {
 	if (!p && !harmless(a)) { spoiled = 1; return 0; }
 	for (int i = 0; i < lents; i++) if ((lent[i].at ^ a) << 3 < 32) { if (size != 1) spoiled = 1; else if (lent[i].at == a) return lent[i].val; }
 	for (int i = 0; i < trial.n; i++) if (trial.w[i].at == a && trial.w[i].size == size) return trial.w[i].val;
+	if (score.at && (score.at ^ a) << 3 < 32) { if (size != 4) spoiled = 1; return score.val; }
 	if (trial.n == WATCH) { spoiled = 1; return 0; }
 	const u32 t = awake->cycles; u32 v = real(a, size), o = a & 0xFFFFF; int n = trial.n++;
 	dream->cycles += awake->cycles - t; awake->cycles = t;
@@ -1603,7 +1620,7 @@ static int given_back(void) {
 	for (int i = 0; i < lents; i++) if (lent[i].val != lent[i].was || (lent[i].changed && lent[i].was)) return 0;
 	return 1;
 }
-static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
+static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { if (a & 1 || a >= 0x40000000 || !host_page(a) || watched(a, 2) != v) spoiled = 1; }
 /* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
  * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
 static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
@@ -1613,7 +1630,13 @@ static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
 		if ((a & 4) && !dream->onchip.DVSR) spoiled = 1; else OnchipWriteLong(dream, a & 0x1FF, v);
 		return;
 	}
-	if (a >= sp + 256 || a < sp - 256 || a & 3) { spoiled = 1; return; }
+	if (a >= sp + 256 || a < sp - 256 || a & 3) {
+		if (score.at == a) { score.val = v; return; }
+		if (!(a & 3) && a < 0x40000000 && host_page(a) && watched(a, 4) == v) return;      /* it is there already, and if not any more this wakes up */
+		int n = 0; while (n < trial.n && trial.w[n].at != a) n++;
+		if (score.at || a & 3 || n == trial.n || trial.w[n].size != 4 || !trial.w[n].ram) { spoiled = 1; return; }
+		score.at = a; score.start = trial.w[n].val; score.val = v; trial.w[n] = trial.w[--trial.n]; return;
+	}
 	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
 	if (pushes == 48) { spoiled = 1; return; }
 	pushed[pushes].at = a; pushed[pushes++].val = v;
@@ -1622,7 +1645,6 @@ static int stack_same(void) {
 	for (int i = 0; i < pushes; i++) if (pushed[i].at >= awake->regs.R[15] && real(pushed[i].at, 4) != pushed[i].val) return 0;
 	return 1;
 }
-#define AHEAD 20000
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
 static u8 *failure(const SH2_struct *c, u32 pc) { static u8 failed[256]; return &failed[(pc >> 1 ^ pc >> 9 ^ (c == SSH2 ? 85 : 0)) & 255]; }
 static void consider(SH2_struct *c) {
@@ -1638,7 +1660,7 @@ static void consider(SH2_struct *c) {
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
-	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32);
+	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
 	for (int n = 0; n < 500 && !spoiled; n++) {
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
@@ -1659,10 +1681,10 @@ static void consider(SH2_struct *c) {
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
 			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
-				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = dream->cycles; continue; }
+				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = began = dream->cycles; score.start = score.val; continue; }
 				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
 				 * count far ahead has to end the same way: so do all between */
-				if (rounds > 2 || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				if (rounds > 2 || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
 				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
 					if (trial.counts == 2) { trial.counts = 3; break; }
@@ -1675,7 +1697,17 @@ static void consider(SH2_struct *c) {
 				for (int i = 0; i < trial.counts; i++) was.regs.R[trial.reg[i]] += trial.by[i];
 				trial.left = AHEAD; continue;
 			}
-			if (trial.counts && rounds != 2) break;
+			if (trial.counts && (rounds != 2 || score.at)) break;
+			if (score.at) {                    /* once more with a count far ahead: nobody else may look at it */
+				const s32 by = score.val - score.start; const u32 took = dream->cycles - began;
+				if (score.far && by != score.by) break;
+				if (!score.far) {
+					if (by > 4 || by < -4 || pushes || lents || divides) break;
+					score.far = 1; score.by = by; score.val += by * AHEAD; score.start = score.val; began = dream->cycles; was.regs = dream->regs; continue;
+				}
+				if ((s32)took < 1) break;
+				trial.score = score.at; trial.score_by = by; trial.round = took;
+			}
 		} else if (pc != trial.pc) break;
 		if (spoiled || !stack_same() || !given_back()) break;
 		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
@@ -1704,7 +1736,10 @@ static int asleep(SH2_struct *c, u32 cycles) {
 			const int rounds = (s32)(cycles - c->cycles) / k->round;
 			if (rounds > 0 && k->left > rounds) { k->left -= rounds; for (int r = 0; r < k->counts; r++) c->regs.R[k->reg[r]] += k->by[r] * rounds; k->slept++; return 1; }
 			if (rounds <= 0) return 1;
-		} else if (i == k->n) { k->slept++; return 1; }
+		} else if (i == k->n) {
+			if (k->score && (s32)(cycles - c->cycles) > 0) { k->rest += cycles - c->cycles; const u32 n = k->rest / k->round; k->rest -= n * k->round; if (n) jit_c_wl(c, k->score, jit_c_rl(c, k->score) + n * k->score_by); }
+			k->slept++; return 1;
+		}
 	}
 	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199) ++*f; }
 	k->pc = 0;
