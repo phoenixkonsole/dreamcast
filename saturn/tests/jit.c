@@ -216,6 +216,33 @@ static int special(void) {
 		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
 		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
 	}
+	/* addresses that are constants of the program, often right next to it or in its own constant (the one for r11), against the interpreter:
+	 * r4, r5, r6 = @(PC); mov.b r1,@r4; mov.w r2,@r5; mov.l r3,@(4,r6); mov.b @r4,r8; mov.w @r5,r9; mov.l @(4,r6),r10; mov.l @(PC),r11; bra */
+	static const u16 near[] = { 0xD407, 0xD508, 0xD608, 0x2410, 0x2521, 0x1631, 0x6840, 0x6951, 0x5A61, 0xDB06, 0xAFFE, 9, 9, 9, 9, 9, 0, 0, 0, 0, 0, 0, 0x1234, 0x5678 };
+	extern opcodefunc opcodes[]; static u16 mem[3][0x300]; u16 *const here = (u16 *)(HighWram + (CODE & 0xFFFFF));
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		if (!(i & 7)) {
+			for (int k = 24; k < 0x300; k++) prog[k] = rnd();
+			memcpy(prog, near, sizeof near); len = 0x300;
+			for (int k = 0; k < 3; k++) {
+				u32 to = CODE + (in(3) ? 0x2C + in(0x60) : 0x30 + in(0x500)) & (k ? k == 2 ? ~3u : ~1u : ~0u);
+				if (k == 2) to -= 4; if (!in(4)) to |= 0x20000000; if (!in(6)) to = 0x00228000 + (in(0x400) & (k ? ~3u : ~0u));
+				prog[16 + k * 2] = to >> 16; prog[17 + k * 2] = to;
+			}
+			put();
+		}
+		SH2_struct *c = in(4) ? MSH2 : SSH2; sh2regs_struct a, b; r = start(0); r.PC = CODE; if (in(2)) r.R[3] = r.R[2] = r.R[1] = 0;
+		memcpy(mem[0], here, sizeof mem[0]); static u16 low[2][0x210]; memcpy(low[0], LowWram + 0x28000, sizeof low[0]);
+		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; c->NumberOfInterrupts = 0; SH2Jit.Exec(c, 1000); }
+		a = c->regs; memcpy(mem[1], here, sizeof mem[1]); memcpy(low[1], LowWram + 0x28000, sizeof low[1]);
+		memcpy(here, mem[0], sizeof mem[0]); memcpy(LowWram + 0x28000, low[0], sizeof low[0]);
+		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; while (c->regs.PC != CODE + 20) { c->instruction = here[(c->regs.PC - CODE) / 2]; opcodes[c->instruction](c); } }
+		b = c->regs;
+		if (memcmp(a.R, b.R, sizeof a.R) || memcmp(here, mem[1], sizeof mem[1]) || memcmp(low[1], LowWram + 0x28000, sizeof low[1])) {
+			printf("fixed addresses, %d: %04x%04x %04x%04x %04x%04x, r8 %lx %lx r9 %lx %lx r10 %lx %lx r11 %lx %lx\n", i, prog[16], prog[17], prog[18], prog[19], prog[20], prog[21],
+				(long)a.R[8], (long)b.R[8], (long)a.R[9], (long)b.R[9], (long)a.R[10], (long)b.R[10], (long)a.R[11], (long)b.R[11]); bad++;
+		}
+	}
 	/* films: longs into the memory of the VDP2, some of them there already, new pictures in between. The memory has to be right, and what
 	 * has changed has to be known as changed in this picture, nothing else: mov.l r1..r5,@(d,r6), @(d,r7); bra */
 	static const u16 film[] = { 0x1613, 0x1627, 0x1732, 0x1642, 0x1656, 0x1711, 0xAFFE, 9 }; static const u8 which[][3] = { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } };

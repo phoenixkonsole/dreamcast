@@ -377,6 +377,7 @@ static void put_stubs(void) {
 			if (r < 0) LDS(SLOT(s->val), r = 1);
 			PUSH(r);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
+			if (s->pc) literal(s->pc & 0xFFFFF, 0);  /* see fixed() */
 			literal((u32)f[s->size + s->near * 3], 1); E(0x410B); E(NOP);
 			bra(s->back); E(NOP);
 			break;
@@ -556,6 +557,13 @@ static int second(int i, int g, int off, int count, int lo, int st, int parity) 
 /* the second address and d in r0 */
 static void to_two(int d) { if (r0_is != IS_TWO) LDS(SLOT_TWO, 0); r0_is = d ? -1 : IS_TWO; if (d) ADDI(d, 0); }
 static int byte_two(int d) { return (((two.parity & 1) + two.add + d) ^ 1) - two.add - (two.parity & 1); }
+/* An address that is part of the program: no doubt which memory it is. The programs often have their variables right behind a function, where
+ * no base register may point to for writing. 0: it is none */
+static u32 fixed(const Info *f, int off, int store) {
+	if (f->index || known[f->base].k != 2) return 0;
+	const u32 a = known[f->base].v + add[f->base] + off;
+	return a & ((1 << f->size) - 1) || a >= 0x40000000 || !host_page(a) || (store && (a >> 20 & ~0x200u) != 0x060) ? 0 : a;
+}
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
@@ -567,6 +575,7 @@ static int near_base(int i, const Info *f, int off, int store) {
 	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
+	if (count < 4 && fixed(f, off, store)) return -1;
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
 	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
@@ -647,6 +656,8 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x6000 | rd << 8); }
 		return;
 	}
+	const u32 at = fixed(f, off, 0);
+	if (at) { literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 1); E(0x6000 | size | rd << 8 | 1 << 4); if (size == 2) SWAPW(rd, rd); return; }
 	if ((d = divider_at(f, off)) >= 0) { literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2); return; }
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
@@ -704,6 +715,16 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 			else { MOVI(d, 0); E(0x0004 | 9 << 8 | r << 4); }
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x2000 | r << 4); }
 		return;
+	}
+	const u32 at = fixed(f, off, 1);
+	if (at) {                                 /* is there code in these 32 bytes? */
+		lose_t(); use_r0();
+		literal((u32)&FINE(at >> 8 & 4095), 1); E(0x6010); E(0xC800 | 1 << (at >> 5 & 7));      /* mov.b @r1,r0; tst #,r0 */
+		Stub *s = stub(S_STORE, 22); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF);
+		if (r < 0) LDS(SLOT(val), r = 1);
+		if (size == 2) { SWAPW(r, 1); r = 1; }
+		literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 0); E(0x2000 | size | r << 4);
+		s->back = o; return;
 	}
 	if ((d = divider_at(f, off)) >= 0 && (d & 12) < 8) {
 		if (d & 4) lose_t();
