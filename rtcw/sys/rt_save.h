@@ -1,5 +1,6 @@
 /* saved games, packed in memory and on the memory card (rt_save.c) */
 #include <stdio.h>
+#define RT_SETTINGS "settings.svg"               // what the menus change (rt_pad.c), not a saved game
 void RT_SaveInit( void );
 void RT_SaveIdle( void );                       // once per picture
 const char *RT_SaveMessage( void );             // for the player, or NULL
