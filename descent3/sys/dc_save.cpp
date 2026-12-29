@@ -176,7 +176,7 @@ bool Store(const char *name, const Entry &old, uint8_t *data, int size) {
 
 bool Kept(const std::string &n) {
   const char *dot = strrchr(n.c_str(), '.');
-  return dot && (!strcasecmp(dot, ".plt") || !strcasecmp(dot, ".cnt") || !strcasecmp(dot, ".Descent3Registry"));
+  return dot && (!strcasecmp(dot, ".plt") || !strcasecmp(dot, ".cnt") || !strcasecmp(dot, ".mps") || !strcasecmp(dot, ".Descent3Registry"));
 }
 
 Small *FindSmall(const char *name) {

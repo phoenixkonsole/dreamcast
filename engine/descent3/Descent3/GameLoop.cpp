@@ -1233,7 +1233,7 @@ void ProcessNormalKey(int key) {
     return;
 
   case KEY_ESC:
-    Game_interface_mode = GAME_EXIT_CONFIRM;
+    Game_interface_mode = padui_TakeStart() ? GAME_PAD_INTERFACE : GAME_EXIT_CONFIRM;
     return;
 
   case KEY_PAUSE:

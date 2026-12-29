@@ -1031,6 +1031,21 @@ void DoMultiAllowed(void) {
   menu_wnd.Destroy();
 }
 
+#ifdef D3_PORT
+// There are no folders to choose from: one file on the memory card, which is
+// also read when the page to start a game opens (con_dll.h).
+static std::filesystem::path SettingsFile() {
+  return cf_GetWritableBaseDirectory() / "default.mps";
+}
+void MultiDoConfigSave() {
+  const bool ok = MultiSaveSettings(SettingsFile());
+  DoMessageBox(ok ? TXT_MULTISAVESET : TXT_ERROR, ok ? "Settings saved." : "The settings could not be saved.", MSGBOX_OK);
+}
+void MultiDoConfigLoad() {
+  const bool ok = MultiLoadSettings(SettingsFile());
+  DoMessageBox(ok ? TXT_MULTILOADSET : TXT_ERROR, ok ? "Settings loaded." : "There are no saved settings.", MSGBOX_OK);
+}
+#else
 void MultiDoConfigSave() {
   std::filesystem::path file = cf_GetWritableBaseDirectory() / "custom" / "settings";
   if (DoPathFileDialog(true, file, TXT_MULTISAVESET, {"*.mps"}, 0)) {
@@ -1044,6 +1059,7 @@ void MultiDoConfigLoad() {
   if (DoPathFileDialog(false, file, TXT_MULTILOADSET, {"*.mps"}, PFDF_FILEMUSTEXIST))
     MultiLoadSettings(file);
 }
+#endif
 
 #define CHAR_LEFT_ARROW 24
 #define CHAR_UP_ARROW 25

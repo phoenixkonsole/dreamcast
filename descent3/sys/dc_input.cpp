@@ -2,6 +2,7 @@
 // the SDL events that the engine reads; the controller is joystick 1 in the
 // flight and works as mouse and keyboard where the engine shows a cursor.
 #include <cstdlib>
+#include <initializer_list>
 #include <cstring>
 
 #include <kos.h>
@@ -15,11 +16,13 @@
 
 #include "attract.h"
 #include "joystick.h"
+#include "padui.h"
 #include "port.h"
 
 extern bool ui_IsCursorVisible();
 extern bool test_Input; // dc_test.cpp
 extern void test_ShowEvent(const SDL_Event &e);
+extern const cont_state_t *test_Pad();
 
 namespace {
 SDL_Event Queue[64];
@@ -63,6 +66,8 @@ void SumMouse(uint32_t, void *) {
 }
 
 const cont_state_t *Pad() {
+  if (const cont_state_t *t = test_Pad())
+    return t;
   maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
   return dev ? (const cont_state_t *)maple_dev_status(dev) : nullptr;
 }
@@ -97,6 +102,8 @@ void Keyboard() {
     const bool now = kbd && kbd->key_states[k].is_down, was = down[k / 8] >> (k & 7) & 1;
     if (now != was) {
       down[k / 8] ^= 1 << (k & 7);
+      if (now)
+        padui_NoStart(), padui_SetOn(false);
       Key(KeyCode(k), now);
     }
   }
@@ -118,8 +125,10 @@ void Mouse() {
   Moved[0] = Moved[1] = Moved[2] = 0;
   Clicked = 0;
   irq_restore(irq);
-  if (x || y)
+  if (x || y) {
+    padui_SetOn(false);
     Move(x, y);
+  }
   // the engine calls the right button 2 and the one in the middle 3
   static const struct { unsigned bit; int n; } map[] = {{MOUSE_LEFTBUTTON, 1}, {MOUSE_RIGHTBUTTON, 2}, {MOUSE_SIDEBUTTON, 3}};
   for (auto &m : map)
@@ -132,13 +141,29 @@ void Mouse() {
   }
 }
 
-// Where there is a cursor, the pad moves it.
+void Tap(uint32_t k) {
+  Key(k, true);
+  Key(k, false);
+}
+void Do(PadDo d, bool down, uint32_t arrow) {
+  static bool clicked; // the button is down
+  if (d == PADDO_CLICK && down)
+    Button(1, clicked = true);
+  else if (!down && clicked)
+    Button(1, clicked = false);
+  else if (down && d != PADDO_NOTHING)
+    Tap(d == PADDO_KEYS ? arrow : d == PADDO_ENTER ? SDLK_RETURN : SDLK_SPACE);
+}
+
+// Where there is a cursor, the D-pad takes it from one control to the next
+// (padui.h) and the stick moves it freely.
 bool Menu;
 void PadInMenu() {
   static const struct { unsigned bit; uint32_t key; } keys[] = {
-      {CONT_B, SDLK_ESCAPE},      {CONT_START, SDLK_RETURN},     {CONT_DPAD_UP, SDLK_UP},
-      {CONT_DPAD_DOWN, SDLK_DOWN}, {CONT_DPAD_LEFT, SDLK_LEFT}, {CONT_DPAD_RIGHT, SDLK_RIGHT},
-      {CONT_Y, SDLK_TAB},          {CONT_X, SDLK_SPACE}};
+      {CONT_B, SDLK_ESCAPE}, {CONT_Y, SDLK_TAB}, {CONT_X, SDLK_SPACE}};
+  static const struct { unsigned bit; int dx, dy; uint32_t key; } dirs[] = {
+      {CONT_DPAD_UP, 0, -1, SDLK_UP}, {CONT_DPAD_DOWN, 0, 1, SDLK_DOWN},
+      {CONT_DPAD_LEFT, -1, 0, SDLK_LEFT}, {CONT_DPAD_RIGHT, 1, 0, SDLK_RIGHT}};
   static unsigned was;
   static bool escape;
   static uint32_t start;
@@ -148,37 +173,69 @@ void PadInMenu() {
   last = now;
   const cont_state_t *s = Pad();
   const unsigned b = s ? s->buttons : 0;
-  Menu = ui_IsCursorVisible();
+  const bool map = padui_Flies();
+  Menu = (ui_IsCursorVisible() || padui_InComputer()) && !map; // the briefing before a mission hides the cursor from the engine
+  static bool first = true;
+  if (s && first)
+    padui_SetOn(true), first = false;
   // a button that was pressed in the flight counts only when it is pressed again
   static unsigned held;
-  static bool wasMenu;
+  static bool wasMenu, stickHeld; // so does the stick
   if (Menu != wasMenu) {
     held = b;
+    stickHeld = true;
     wasMenu = Menu;
   }
   held &= b;
   const unsigned use = Menu ? b & ~held : 0;
   for (auto &k : keys)
-    if ((use ^ was) & k.bit)
+    if ((use ^ was) & k.bit && (k.bit == CONT_B || padui_InComputer())) // Tab would move the choice away from the frame
       Key(k.key, use & k.bit);
-  if ((use ^ was) & CONT_A)
-    Button(1, use & CONT_A);
+  if (Menu && !attract_On)
+    padui_Frame();
+  static int64_t again;
+  for (auto &d : dirs)
+    if (use & d.bit && (!(was & d.bit) || now > again)) {
+      again = now + (was & d.bit ? 110000 : 400000);
+      Do(padui_Move(d.dx, d.dy), true, d.key), Do(PADDO_NOTHING, false, 0);
+      break;
+    }
+  for (unsigned bit : {CONT_A, CONT_START})
+    if ((use ^ was) & bit)
+      Do(use & bit ? padui_Press(bit == CONT_START) : PADDO_NOTHING, use & bit, 0);
+  // the automap: A shows the terrain, Y goes back to the ship, X levels the view, B leaves
+  static const struct { unsigned bit; uint32_t key; } maps[] = {
+      {CONT_A, SDLK_F1}, {CONT_Y, SDLK_HID(0x3b)}, {CONT_X, SDLK_HID(0x3c)}, {CONT_B, SDLK_ESCAPE}};
+  static unsigned mapWas;
+  const unsigned mapUse = map ? b & ~held : 0;
+  for (auto &k : maps)
+    if ((mapUse ^ mapWas) & k.bit)
+      Key(k.key, mapUse & k.bit);
+  mapWas = mapUse;
   was = use;
   if (Menu && s) {
     static float rx, ry;
-    const float x = Stick(s->joyx) / 32767.0f, y = Stick(s->joyy) / 32767.0f;
+    float x = Stick(s->joyx) / 32767.0f, y = Stick(s->joyy) / 32767.0f;
+    stickHeld &= fabsf(x) + fabsf(y) > 0.1f;
+    if (stickHeld)
+      x = y = 0;
     rx += (x + 2 * x * fabsf(x)) * 180 * t;
     ry += (y + 2 * y * fabsf(y)) * 180 * t;
     const int ix = (int)rx, iy = (int)ry;
-    if (ix || iy)
+    if (ix || iy) {
+      padui_SetOn(false);
       Move(ix, iy);
+    }
     rx -= ix, ry -= iy;
   }
   // Start opens the menu during the flight, with X held down it saves (F9)
   const bool e = !Menu && (b & ~held & CONT_START);
   if (e != escape) {
-    if (e)
+    if (e) {
       start = b & CONT_X ? SDLK_HID(0x42) : SDLK_ESCAPE;
+      if (!(b & CONT_X))
+        padui_Start();
+    }
     Key(start, escape = e);
   }
 }

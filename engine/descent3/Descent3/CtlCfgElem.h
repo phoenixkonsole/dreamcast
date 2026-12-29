@@ -101,6 +101,7 @@ class cfg_element : public UIGadget {
 public:
   void Create(UIWindow *wnd, int str_i, int x, int y, int fnid, int id);
   int8_t GetActiveSlot() const { return m_slot; };
+  PadKind PadSpot(int n, PadRect *r) override; // options, first and second binding
   bool Configure(ct_type *elem_type, uint8_t *controller, uint8_t *new_elem,
                  int8_t *slot); // calls configuration routines (returns true if approved)
 
