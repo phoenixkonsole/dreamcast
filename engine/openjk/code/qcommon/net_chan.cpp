@@ -455,8 +455,8 @@ qboolean	NET_GetLoopPacket (netsrc_t sock, netadr_t *net_from, msg_t *net_messag
 	}
 
 	//Get length of packet.
-	byteAlias_t *ba = (byteAlias_t *)&loop->loopData[i];
-	const int length = ba->i;
+	int length;
+	memcpy (&length, loop->loopData + i, 4);	// any address: the SH4 can't read it directly
 	i += 4;
 
 	//See if entire packet is at end of buffer or part is at the beginning.
@@ -509,8 +509,7 @@ void NET_SendLoopPacket (netsrc_t sock, int length, const void *data, netadr_t t
 	}
 
 	//Write length of packet.
-	byteAlias_t *ba = (byteAlias_t *)&loop->loopData[i];
-	ba->i = length;
+	memcpy (loop->loopData + i, &length, 4);
 	i += 4;
 
 	//See if the whole packet will fit on the end of the buffer or if we

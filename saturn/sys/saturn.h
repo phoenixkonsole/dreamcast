@@ -6,6 +6,7 @@
 int saturn_init(int region, int sh2core);  /* 0 when a disc was started */
 int saturn_restart(void);                  /* the same with another disc or from the beginning */
 void saturn_frame(void);
+void odd_start(void);                       /* odd addresses are no reason to stop, see odd.c */
 int saturn_save(void **data, size_t *size);   /* size only when data is NULL */
 int saturn_load(void *data, size_t size);
 #define SATURN_PAGE 0x4000

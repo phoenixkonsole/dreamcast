@@ -139,6 +139,11 @@ Ist die Karte voll, weichen ältere automatische Stände.
 
 ## Für die Entwicklung
 
+- Eine echte Konsole hält bei einer Zahl von vier Byte an einer Adresse an, die
+  nicht durch vier teilbar ist; Flycast läuft weiter. Zum Suchen:
+  `make -C rtcw dc ALIGN=1 OUT=../build/rtcwalign`, in Flycast mit
+  `Dreamcast.RamMod32MB=yes` starten und nach `[ALIGN]` suchen. Eine Zeile zu
+  `rt_align.cpp` kommt immer: der Beweis, dass die Prüfung arbeitet.
 - `make -C rtcw host` baut dieselbe Engine für Linux (32 Bit). Sie rechnet die
   Bilder in Software und schreibt sie als Dateien: `RT_FRAMES`, `RT_SHOT`,
   `RT_SHOTDIR`, `RT_STEPS`, `RT_SOUND`, `RT_SAVES` in `rtcw/sys/`.
