@@ -83,6 +83,10 @@ der Rest wird abgeschnitten. Die Musik liegt im Arbeitsspeicher, das Laufwerk ru
 | Steuerkreuz rechts | nächste Waffe |
 | START | Kaufterminal und Menü; links und rechts wechseln zwischen Soldaten und Fahrzeugen |
 
+In den Menüs wählen und ändern Steuerkreuz oder Stick, A bestätigt, B geht zurück. Die Seite „Controls“ zeigt im
+Hauptmenü und während einer Partie diese Belegung; dort lassen sich auch Drehgeschwindigkeit und Umkehren
+einstellen. Der Controller darf in jedem Anschluss stecken: Es gilt der zuletzt benutzte.
+
 Fahrzeuge gibt es nur an einem Terminal im eigenen Gebäude. Sie stehen nach fünf Sekunden
 vor der Waffenfabrik oder auf der Landebahn. Im Fahrzeug gilt:
 
