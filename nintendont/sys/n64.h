@@ -39,8 +39,8 @@ enum { C0_INDEX, C0_RANDOM, C0_LO0, C0_LO1, C0_CONTEXT, C0_MASK, C0_WIRED, C0_BA
 #define ST_ERL 4
 #define ST_FR (1u << 26)
 #define ST_CU1 (1u << 29)
-extern int pace;                            /* how much slower than the best case the processor is: 0 one cycle for .left is one of the N64, 1 one and a half, 2 two, and so on up to 6 */
-static inline s32 paced(s32 left) { return left + (left * pace >> 1); }
+extern int pace;                            /* how much slower than the best case the processor is: 0 one cycle for .left is one of the N64, 2 one and a half, 4 two, and so on up to 12 */
+static inline s32 paced(s32 left) { return left + (s32)((s64)left * pace >> 2); }
 static inline u64 now(void) { return cpu.due - paced(cpu.left); }
 void cpu_pace(int p);                       /* what is translated stays as it is */
 

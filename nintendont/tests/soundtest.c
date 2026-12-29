@@ -25,7 +25,11 @@ int main(int argc, char **argv) {
 	while (f && fread(h, 4, 4, f) == 4) {
 		if (!rdram) { rdram_size = h[3]; rdram = malloc(rdram_size); after = malloc(rdram_size); }
 		if (fread(rdram, 1, rdram_size, f) != rdram_size || fread(after, 1, rdram_size, f) != rdram_size) break;
-		alist_n = 0; sound_half = getenv("HALF") != NULL; alist_task(h[0], h[1], h[2]); int bad = 0; n++;
+		alist_n = 0; sound_half = getenv("HALF") != NULL; alist_task(h[0], h[1], h[2]);
+#ifdef FLOATS
+		extern void alistf_out(void); alistf_out();
+#endif
+		int bad = 0; n++;
 		for (u32 i = 0; i < alist_n && i < 256; i++) memcpy(rdram + alist_loose[i] + 8, after + alist_loose[i] + 8, 24);
 		for (u32 i = 0; i < rdram_size; i += 2) { int v = *(s16 *)(after + i), d = *(s16 *)(rdram + i) - v; if (!d) continue; loud += (double)v * v; off += (double)d * d; if (abs(d) > LIMIT) { if (!bad++) printf("task %d at %06x: %d and not %d\n", n, i ^ 2, *(s16 *)(rdram + i), *(s16 *)(after + i)); } else { if (abs(d) > most) most = abs(d); sum += abs(d); count++; } }
 		if (sound_half) for (u32 i = 16; i + 16 < rdram_size; i += 2) { if (!memcmp(rdram + (i & ~15u), after + (i & ~15u), 16)) continue; double p = 0, q = 0; for (int k = -8; k < 8; k++) { p += *(s16 *)(after + ((i + k * 2) ^ 2)); q += *(s16 *)(rdram + ((i + k * 2) ^ 2)); } low += p * p; lowoff += (p - q) * (p - q); }

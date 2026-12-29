@@ -143,7 +143,11 @@ void alistf_task(u32, u32, u32);
 static u32 a_tasks, a_wrong; static u32 a_sp[2048]; static Rsp a_rsp;
 static void check_sound(u32 list, u32 size, u32 data) {
 	static u8 *was, *mine; if (!was) { was = malloc(rdram_size); mine = malloc(rdram_size); }
-	memcpy(a_sp, spmem, 8192); a_rsp = rsp; memcpy(was, rdram, rdram_size); alist_task(list, size, data); memcpy(mine, rdram, rdram_size); memcpy(rdram, was, rdram_size);
+	memcpy(a_sp, spmem, 8192); a_rsp = rsp; memcpy(was, rdram, rdram_size); alist_task(list, size, data);
+#ifdef __sh__
+	extern void alistf_out(void); alistf_out();
+#endif
+	memcpy(mine, rdram, rdram_size); memcpy(rdram, was, rdram_size);
 	void (*f)(u32, u32, u32) = hle_check; for (int k = 0; k < 50 && !(k && sp.status & SPS_HALT); k++) rsp_run(); a_tasks++; (void)f; if (!(sp.status & SPS_HALT)) printf("not at its end\n");
 	extern u32 alist_loose[256], alist_n; for (u32 i = 0; i < 256 && i < alist_n; i++) { u32 p = alist_loose[i]; *(u16 *)(mine + p + 8) = RAM32(p + 8); memcpy(mine + p + 12, rdram + p + 12, 20); } alist_n = 0;
 	u32 bad = 0, first = 0; for (u32 i = 0; i < rdram_size; i += 4) if (*(u32 *)(mine + i) != RAM32(i) && !bad++) first = i;
@@ -173,7 +177,7 @@ int main(int argc, char **argv) {
 	const char *name = NULL, *shots = "", *out = ".", *keys = ""; int n = 300, sums = 0, eight = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = atoi(argv[++i]) - 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
+		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
 #ifdef RSP_JIT
 		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
 #endif

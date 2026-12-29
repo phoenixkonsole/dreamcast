@@ -133,8 +133,26 @@ static s16 *iw(u32 at, int n) {
 
 static int fits(u32 at, u32 n) { return at + n <= rdram_size; }
 /* 16 samples of a voice are kept from one task to the next */
-static void keep_get(float *o, u32 at) { at &= 0xFFFFF8; if (fits(at, 32)) af_float(&RAM32(at), o, 16); else memset(o, 0, 64); }
-static void keep_put(const float *o, u32 at) { at &= 0xFFFFF8; if (fits(at, 32)) af_int(o, &RAM32(at), 16); }
+/* What a voice leaves for its next task is only read by the next task. It stays here the way it is; its place in memory gets a
+ * mark, so that something else that was written there is seen. Must the room be given to another one it is written out */
+enum { K_DECODE = 1, K_RATE, K_VOLUME };
+typedef struct { u32 at, mark, kind, x[5]; float f[16]; } Kept; static Kept kept[256] __attribute__((aligned(32)));
+#define KEPT(at) (&kept[((at) >> 4 ^ (at) >> 12) & 255])
+static __attribute__((noinline)) void kept_out(Kept *k) {
+	u32 at = k->at; k->at = 0; if (!at || RAM32(at) != k->mark) return; u32 *m = &RAM32(at);
+	if (k->kind != K_VOLUME) { af_int(k->f, m, 16); if (k->kind == K_RATE) m[2] = k->x[0]; return; }
+	for (int c = 0; c < 2; c++) for (int i = 0; i < 8; i += 2) { const float *v = k->f + c * 8 + i; int p = (int)(v[0] * 16), q = (int)(v[1] * 16); m[c * 8 + i / 2] = (u32)(p >> 4) << 16 | (u16)(q >> 4); m[c * 8 + 4 + i / 2] = (u32)(p & 15) << 28 | (q & 15) << 12; }
+	for (int i = 0; i < 4; i++) m[16 + i] = k->x[i];
+}
+void alistf_out(void) { for (int i = 0; i < 256; i++) kept_out(&kept[i]); }        /* for comparisons */
+static Kept *kept_get(u32 at, u32 kind) { Kept *k = KEPT(at); if (k->at != at) return NULL; if (k->kind == kind && RAM32(at) == k->mark) return k; kept_out(k); return NULL; }
+static Kept *kept_put(u32 at, u32 kind) { static u32 n; Kept *k = KEPT(at); if (k->at && k->at != at) kept_out(k); k->at = at; k->kind = kind; RAM32(at) = k->mark = (n += 0x9E3779B1u) ^ at; return k; }
+static inline void sixteen(const float *s, float *d) { for (int i = 0; i < 4; i++, s += 4, d += 4) { float a = s[0], b = s[1], c = s[2], e = s[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = e; } }
+static void keep_get(float *o, u32 at) { at &= 0xFFFFF8; if (!fits(at, 32)) { memset(o, 0, 64); return; } const Kept *k = kept_get(at, K_DECODE); if (k) sixteen(k->f, o); else af_float(&RAM32(at), o, 16); }
+static void keep_put(const float *o, u32 at) {
+	at &= 0xFFFFF8; if (!fits(at, 32)) return; Kept *k = kept_put(at, K_DECODE); sixteen(o, k->f);
+	for (int i = 14; i < 16; i++) if (k->f[i] > 32767) k->f[i] = 32767; else if (k->f[i] < -32768) k->f[i] = -32768;      /* a voice that is too loud must not grow for ever */
+}
 static void begin(int flags, u32 at, float *o) { if (flags & 1) memset(o, 0, 64); else keep_get(o, flags & 2 ? a.loop : at); }
 
 /* The rows of a book are the answers of a predictor with two factors to its past and to a single step. It is found again from the
@@ -272,12 +290,12 @@ int alist_kind(u32 data);
 static void resample1(int flags, u32 pitch, u32 at) {
 	u32 k = at & 0xFFFFF8; float st[16] __attribute__((aligned(32))); int n = ((s16)a.count + 15) >> 4 << 3; if (n < 8) n = 8; if (!fits(k, 32)) return;
 	u32 from = a.in, pos = 0, over = 0;
-	if (flags & 1) memset(st, 0, 64); else { af_float(&RAM32(k), st, 16); pos = RAM32(k + 8) >> 16; over = RAM32(k + 8) & 0xFFFF; }
+	if (flags & 1) memset(st, 0, 64); else { const Kept *p = kept_get(k, K_RATE); u32 x; if (p) { sixteen(p->f, st); x = p->x[0]; } else { af_float(&RAM32(k), st, 16); x = RAM32(k + 8); } pos = x >> 16; over = x & 0xFFFF; }
 	if (flags & 2) { float *p = fw(from - 16, 8); for (int i = 0; i < 8; i++) p[i] = st[8 + i]; from -= over; }
 	from -= 8; pitch <<= 1; u32 len = (pos + pitch * n) >> 16; if (len > 0x500) return;
 	float *i = fr(from, len + 16); memcpy(i, st, 16); af_rate(i, fw(a.out, n), pos, pitch, n, curve); pos += pitch * n;
-	float e[16] __attribute__((aligned(32))); const float *s = i + (pos >> 16); memcpy(e, s, 16); u32 end = from + (pos >> 16) * 2 + 8, o = (end - a.in) & 15; s += 4 - (int)(o >> 1); if (s < F) s = F; memcpy(e + 8, s, 32);
-	e[4] = e[5] = e[6] = e[7] = 0; af_int(e, &RAM32(k), 16); RAM32(k + 8) = pos << 16 | (o ? 16 - o : 0);
+	Kept *p = kept_put(k, K_RATE); float *e = p->f; const float *s = i + (pos >> 16); memcpy(e, s, 16); u32 end = from + (pos >> 16) * 2 + 8, o = (end - a.in) & 15; s += 4 - (int)(o >> 1); if (s < F) s = F; memcpy(e + 8, s, 32);
+	e[4] = e[5] = e[6] = e[7] = 0; p->x[0] = pos << 16 | (o ? 16 - o : 0);
 #ifndef DREAMCAST
 	{ extern u32 alist_loose[256], alist_n; alist_loose[alist_n++ & 255] = k; }
 #endif
@@ -294,17 +312,18 @@ static __attribute__((noinline)) void ramp(const float *i, float *o, float *v, f
 }
 static void envelope1(int flags, u32 at) {
 	at &= 0xFFFFF8; if (!fits(at, 80)) return;
-	float v[2][8] __attribute__((aligned(32))); u32 rate[2]; s16 to[2], gain[2]; int first = flags & 1, n = (s16)a.count; u32 *m = &RAM32(at);
+	float v[2][8] __attribute__((aligned(32))); u32 rate[2]; s16 to[2], gain[2]; int first = flags & 1, n = (s16)a.count; u32 *m = &RAM32(at); int there = 0;       /* both volumes are at their targets */
 	if (first) for (int c = 0; c < 2; c++) {
 		rate[c] = e1.rate[c]; to[c] = e1.to[c]; gain[c] = e1.gain[c]; float x = (s16)e1.vol[c], d = x * factor(rate[c]); d = d > 32767 ? 32767 : d < -32768 ? -32768 : d; d -= x; d = d > 32767 ? 32767 : d < -32768 ? -32768 : d;
 		for (int i = 0; i < 8; i++) { v[c][i] = x + d * (i + 1) * .125f; }
 	} else {
-		for (int c = 0; c < 2; c++) { af_float(m + c * 8, v[c], 8); if (!(v[c][0] == v[c][7])) for (int i = 0; i < 8; i++) v[c][i] += (u16)RAM16(at + c * 32 + 16 + i * 2) * (1 / 65536.f); }
+		const Kept *p = kept_get(at, K_VOLUME); if (p) { sixteen(p->f, v[0]); m = (u32 *)p->x - 16; there = p->x[4]; }
+		else for (int c = 0; c < 2; c++) { af_float(m + c * 8, v[c], 8); if (!(v[c][0] == v[c][7])) for (int i = 0; i < 8; i++) v[c][i] += (u16)RAM16(at + c * 32 + 16 + i * 2) * (1 / 65536.f); }
 		to[0] = m[16] >> 16; rate[0] = m[16] << 16 | m[17] >> 16; to[1] = m[17]; rate[1] = m[18]; gain[0] = m[19] >> 16; gain[1] = m[19];
 	}
 	/* at its target it stays there, and most are */
 	const float t0 = to[0], t1 = to[1], f0 = factor(rate[0]), f1 = factor(rate[1]); const int up0 = (s16)(rate[0] >> 16) > 0, up1 = (s16)(rate[1] >> 16) > 0, buses = flags & 8 ? 4 : 2;
-	int still = 1; if (!first) for (int c = 0; c < 2; c++) { float t = c ? t1 : t0, f = c ? f1 : f0; if (t < 0) still = 0; for (int i = 0; i < 8; i++) { float x = v[c][i] * f; if ((c ? up1 : up0) ? x < t : x > t) { still = 0; break; } } } else still = 0;
+	int still = 1; if (there) ; else if (!first) for (int c = 0; c < 2; c++) { float t = c ? t1 : t0, f = c ? f1 : f0; if (t < 0) still = 0; for (int i = 0; i < 8; i++) { float x = v[c][i] * f; if ((c ? up1 : up0) ? x < t : x > t) { still = 0; break; } } } else still = 0;
 	u32 bus[4] = { a.out & 0xFF0, e1.dry & 0xFF0, e1.wet_l & 0xFF0, e1.wet_r & 0xFF0 }; n = n < 16 ? 16 : (n + 15) & ~15; if (first && n < 32) n = 32; n >>= 1;
 	const float d = (s16)gain[0] * (1 / 32768.f), w = (s16)gain[1] * (1 / 32768.f), k = 1 / 32768.f;
 	if (still && n <= 256 && !(n & 7)) {
@@ -326,9 +345,9 @@ static void envelope1(int flags, u32 at) {
 		if (wait.n == 4) flush();
 	}
 keep:
-	if (first || !still || flags & 1) {
-		for (int c = 0; c < 2; c++) for (int i = 0; i < 8; i += 2) { int p = (int)(v[c][i] * 16) , q = (int)(v[c][i + 1] * 16); m[c * 8 + i / 2] = (u32)(p >> 4) << 16 | (u16)(q >> 4); m[c * 8 + 4 + i / 2] = (u32)(p & 15) << 28 | (q & 15) << 12; }
-		m[16] = (u32)(u16)to[0] << 16 | rate[0] >> 16; m[17] = rate[0] << 16 | (u16)to[1]; m[18] = rate[1]; m[19] = (u32)(u16)gain[0] << 16 | (u16)gain[1];
+	if (!there) {
+		Kept *p = kept_put(at, K_VOLUME); if (still) for (int i = 0; i < 8; i++) { v[0][i] = t0; v[1][i] = t1; } sixteen(v[0], p->f); p->x[4] = still;
+		p->x[0] = (u32)(u16)to[0] << 16 | rate[0] >> 16; p->x[1] = rate[0] << 16 | (u16)to[1]; p->x[2] = rate[1]; p->x[3] = (u32)(u16)gain[0] << 16 | (u16)gain[1];
 	}
 #ifndef DREAMCAST
 	{ extern u32 alist_loose[256], alist_n; alist_loose[alist_n++ & 255] = at + 8; alist_loose[alist_n++ & 255] = at + 40; }      /* what comes after the point */

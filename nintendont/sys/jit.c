@@ -267,19 +267,30 @@ static int ahead(u32 pc) {
 	u32 a = (pc & 0x7FFFFF) >> 2; if (!looked) { looked = 1; look_at = a > 32 ? a - 32 : 0; memset(look_seen, 0, sizeof look_seen); }
 	a -= look_at; if (a >= LOOK * 32) return 0; look_seen[a >> 5] |= 1u << (a & 31); return 1;
 }
+/* what an instruction reads and writes, for those that were seen before: the same ones are asked for again and again */
+typedef struct { u32 op, r, w, fr, fw; u8 kind; } Known; enum { N_PLAIN, N_END, N_READS_MAC, N_WRITES_MAC, N_OTHER };
+static Known known_ops[1024]; static int known_fr = -1; static int fr1(void);
+static const Known *known_op(u32 op) {
+	Known *k = &known_ops[(op ^ op >> 16 ^ op >> 7) & 1023]; if (k->op == op) return k;
+	int c = op >> 26, f = op & 63, rt = op >> 16 & 31; k->op = op; k->r = reads(op); k->w = writes(op); k->fr = freads(op); k->fw = fwrites(op);
+	k->kind = c == 16 || c == 18 || (c == 0 && (f == 12 || f == 13)) || (c == 1 && rt >= 4 && rt < 16) ? N_END : c == 0 && f >= 16 && f < 20 ? N_READS_MAC : c == 0 && f >= 24 && f < 32 ? N_WRITES_MAC
+		: (c == 0 && (f == 8 || f == 9)) || (c >= 1 && c < 8) || (c >= 20 && c < 24) || (c == 17 && (op >> 21 & 31) == 8) ? N_OTHER : N_PLAIN;
+	return k;
+}
 static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first instruction does not need these */
-	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 }; todo[0].pc = pc; todo[0].k = none;
+	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 };
+	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); } todo[0].pc = pc; todo[0].k = none;
 	while (n) {
 		Sets k = todo[--n].k; pc = todo[n].pc; int slot = 0; u32 to = 0; int both = 0, link = 0;
 		for (;; pc += 4) {
 			if (!~live.i && !~live.f && !~live.m) return none;
 			if (budget-- <= 0 || !is_code(pc) || !ahead(pc)) goto end;
 			u32 op = code_at(pc); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
-			if (c == 16 || c == 18 || (c == 0 && (f == 12 || f == 13)) || (c == 1 && rt >= 4 && rt < 16)) goto end;
-			live.i |= reads(op) & ~k.i & ~known; known = 0; live.f |= freads(op) & ~k.f;
-			if (c == 0 && (f == 16 || f == 18 || f == 17 || f == 19) && !k.m) live.m = ~0u;
-			if (c == 0 && f >= 24 && f < 32) k.m = ~0u;
-			k.i |= writes(op); k.f |= fwrites(op);
+			const Known *w = known_op(op); int kind = w->kind; if (kind == N_END) goto end;
+			live.i |= w->r & ~k.i & ~known; known = 0; live.f |= w->fr & ~k.f;
+			if (kind == N_READS_MAC && !k.m) live.m = ~0u;
+			if (kind == N_WRITES_MAC) k.m = ~0u;
+			k.i |= w->w; k.f |= w->fw;
 			if (slot) {                             /* the jump was before this one */
 				if (link == 2) { k.m = ~0u; k.f |= jit_scratch; goto end; }
 				if (link == 1) k.m = ~0u;
@@ -288,6 +299,7 @@ static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first
 				else { if (ns == 12 || n == 12) return none; seen[ns].pc = to; seen[ns++].k = k; todo[n].pc = to; todo[n++].k = k; }
 				if (!both) break; slot = 0; continue;
 			}
+			if (kind != N_OTHER) continue;
 			if (c == 0 && (f == 8 || f == 9)) { if (f == 9 || (op >> 21 & 31) != 31) goto end; slot = 1; link = 2; continue; }
 			if (c == 2 || c == 3) { slot = 1; both = 0; link = c == 3; to = ((pc + 4) & 0xF0000000) | op << 6 >> 4; continue; }
 			int likely = (c >= 20 && c < 24) || (c == 1 && rt & 2) || (c == 17 && (op >> 21 & 31) == 8 && rt & 2);
