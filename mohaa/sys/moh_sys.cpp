@@ -15,6 +15,7 @@
 #define matrix_t kos_matrix_t          // the engine has another one
 #include <kos.h>
 #undef matrix_t
+#include "../../dc/sys/dc_crash.h"
 #define BASE_PATH "/cd"
 #define HOME_PATH "/ram"
 #else
@@ -56,13 +57,18 @@ void NET_Sleep(int ms) { Sys_Sleep(ms > 5 ? 5 : ms); }
 void Sys_Print(const char *msg) { fputs(msg, stdout); fflush(stdout); }
 void Sys_Error(const char *fmt, ...) {
     va_list ap;
-    printf("[moh] Error: ");
+    static char text[400];
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    vsnprintf(text, sizeof(text), fmt, ap);
     va_end(ap);
-    printf("\n");
+    printf("[moh] Error: %s\n", text);
+    const char *stage = MOH_stage;
     MOH_Memory("at the error");
+    MOH_stage = stage;
     fflush(stdout);
+#ifdef __DREAMCAST__
+    DC_CrashText(text);
+#endif
     exit(3);
 }
 void Sys_Quit(void) { printf("[moh] quit\n"); fflush(stdout); exit(0); }
@@ -180,7 +186,9 @@ void Sys_ShowIP(void) {}
 
 extern unsigned MOH_smallPages, MOH_smallUsed;      // moh_small.cpp
 extern int tiki_skelMade;      // tiki_cache.cpp
+const char *MOH_stage = "start";        // for moh_crash.cpp
 void MOH_Memory(const char *when) {
+    MOH_stage = when;
     struct mallinfo m = mallinfo();
     printf("[mem] %-28s heap in use %8lu, reserved %8lu", when, (unsigned long)(m.uordblks + m.hblkhd), (unsigned long)(m.arena + m.hblkhd));
 #ifdef __DREAMCAST__
