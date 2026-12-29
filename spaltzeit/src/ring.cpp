@@ -814,7 +814,8 @@ void Game::stepRing(const Input &in, float dt) {
         } else if (extra[k].active) extra[k].sink = 0;
         if (random() < dt * 1.1f) sound(random() < .6f ? YAP : CHEER, PIT + heading(random() * 6.28f) * 15, .6f);
         if (at(27) || at(33)) sound(SCREECH, me.pos + heading(random() * 6.28f) * 5, 1);
-        if (stageTime > PIT_TIME - 3.6f) { if (black < 1) sound(GNARL, me.pos, 1, false); black = 1; }        // mehr zeigt das Spiel nicht
+        if (at(PIT_TIME - 3.6f)) sound(GNARL, me.pos, 1, false);       // einmal, nicht in jedem Bild
+        if (stageTime > PIT_TIME - 3.6f) black = 1;        // mehr zeigt das Spiel nicht
         if (stageTime > PIT_TIME) enterRing(DONE);
         return;
     }

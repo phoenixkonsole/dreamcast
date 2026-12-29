@@ -13,9 +13,18 @@ PK   := $(OUT)/pakete
 KAP  := 1
 SRC  := main game night valley ice city war shore impact neon ring world render creature assets music text save
 HDR  := $(wildcard src/*.h) src/town.inc src/field.inc src/strand.inc src/impact.inc src/neon.inc src/ring.inc
+# make ALIGN=1 OUT=../build/spaltalign pilot: findet Zugriffe, die nur die echte Konsole
+# ablehnt, siehe src/align.cpp. Pakete vorher aus $(OUT) dorthin kopieren.
+ifdef ALIGN
+SRC  += align
+endif
 OBJ  := $(SRC:%=$(OUT)/%.o)
 REST := $(filter-out $(OUT)/main.o,$(OBJ))
 FLAGS := -std=gnu++20 -O2 -ffast-math $(if $(KOS_BASE),-mfsrra -mfsca) -Wall -Wextra -Wno-missing-field-initializers
+ifdef ALIGN
+FLAGS += -DSPALT_ALIGN -fsanitize=alignment -O1 -mno-fsca      # sonst bricht GCC 15.2 ab
+LINK := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex snd_sfx_load_buf,-Wl,--wrap=$(f))
+endif
 
 all: $(OUT)/spaltzeit.elf
 tour: $(OUT)/tour$(KAP).elf
@@ -90,14 +99,14 @@ $(OUT)/main-pilot%.o: src/main.cpp $(HDR) tests/pilot.h
 	kos-c++ $(FLAGS) -DPILOT=$* $(EXTRA) -c $< -o $@
 
 $(OUT)/spaltzeit.elf: $(OBJ) $(OUT)/start.o | $(PK)/gemein.pak
-	kos-c++ -o $@ $^ -lm
+	kos-c++ $(LINK) -o $@ $^ -lm
 	sh-elf-size $@
 $(OUT)/pilot%.elf: $(OUT)/main-pilot%.o $(REST) $(OUT)/start.o
-	kos-c++ -o $@ $^ -lm
+	kos-c++ $(LINK) -o $@ $^ -lm
 $(OUT)/tour%.elf: $(OUT)/main-tour%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk%.o
-	kos-c++ -o $@ $^ -lm
+	kos-c++ $(LINK) -o $@ $^ -lm
 $(OUT)/offen%.elf: $(OUT)/main-offen%.o $(REST) $(OUT)/start-rd.o $(OUT)/romdisk%.o
-	kos-c++ -o $@ $^ -lm
+	kos-c++ $(LINK) -o $@ $^ -lm
 .PRECIOUS: $(OUT)/main-pilot%.o $(OUT)/romdisk%.o $(OUT)/main-tour%.o $(OUT)/main-offen%.o
 
 # Alle Kapitel zugleich, die Ausgabe von 2 bis 9 folgt am Ende
