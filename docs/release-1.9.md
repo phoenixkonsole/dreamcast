@@ -70,6 +70,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - TORCS in Flycast: mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
 - Speed Dreams in Flycast with eight cars: mostly 47 to 60 frames per second alone, 37 to 49 with two players and 29 to 39 with four; about 25 in the crowd at the start with four. The longer view costs a little speed compared with 1.8
 
+### Doom 3
+
+- **Full version:** the creator no longer stops with "'h' format requires -32768 <= number <= 32767". Very large beams and glowing surfaces were too long for the format of the maps. If a map still fails, the log now names it
+
 ### Please note
 
 - Tested in the emulator Flycast only, not on a real console
@@ -142,6 +146,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
 - TORCS in Flycast: allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
 - Speed Dreams in Flycast mit acht Autos: allein meist 47 bis 60 Bilder pro Sekunde, zu zweit 37 bis 49, zu viert 29 bis 39, zu viert im Gedränge am Start etwa 25. Die weitere Sicht kostet gegenüber 1.8 etwas Tempo
+
+### Doom 3
+
+- **Vollversion:** Der Creator bricht nicht mehr mit „'h' format requires -32768 <= number <= 32767“ ab. Sehr große Strahlen und Leuchtflächen waren zu lang für das Format der Karten. Sollte eine Karte trotzdem scheitern, nennt das Protokoll sie jetzt beim Namen
 
 ### Bitte beachten
 
