@@ -1556,6 +1556,7 @@ static void interrupts(SH2_struct *c) {
 	c->regs.SR.part.I = i->level;
 	c->regs.PC = jit_c_rl(c, c->regs.VBR + (i->vector << 2));
 	c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0;
+	if (c->regs.PC - 0x400 < 0x38 && yabsys.emulatebios && BiosHandleFunc(c)) interrupts(c);      /* straight on: some take one in every line */
 }
 #ifdef STATS
 u32 jit_often[65536];                         /* what the interpreter had to do */
@@ -1759,7 +1760,7 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	c->jit[0] = -1; nap[c == SSH2].still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
-		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
+		if (!host_page(pc)) { if (pc != 0x480 || !yabsys.emulatebios || !BiosHandleFunc(c)) step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
