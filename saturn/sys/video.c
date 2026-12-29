@@ -740,6 +740,16 @@ static void squares(const Layer *l, const Ring *g, int mix, Rect r, int u, int v
 }
 static int common_kind(const Layer *l) { return 1 | (l->i.specialprimode ? 0 : 4) | (l->i.specialcolormode == 0 ? 8 : 0); }
 
+/* How often a column of the screen (12: NBG0, 13: NBG1) is asked for in the plan of accesses to the memory. Each time takes the
+ * next entry of the table, the last one counts: with two of them every second entry is a column (the film of Street Fighter Zero 2) */
+static int column_reads(const Vdp2 *r, u32 what) {
+	const u16 plan[8] = { r->CYCA0L, r->CYCA0U, r->CYCA1L, r->CYCA1U, r->CYCB0L, r->CYCB0U, r->CYCB1L, r->CYCB1U }; int n = 0;
+	for (int k = 0; k < 8; k++) {
+		if ((k >> 1 == 1 && !(r->RAMCTL & 0x100)) || (k >> 1 == 3 && !(r->RAMCTL & 0x200))) continue;      /* one bank with the one before */
+		for (int s = 0; s < 16; s += 4) n += (plan[k] >> s & 15) == what;
+	}
+	return n;
+}
 static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	vdp2draw_struct *i = &l->i;
 	Ring *g = ring + l->n;
@@ -788,11 +798,13 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		if (ly[j] + incy > maxy) maxy = ly[j] + incy;
 	}
 	int cells = i->isverticalscroll ? (width + 7) >> 3 : 0;
+	u32 column = i->verticalscrolltbl, column_next = i->verticalscrollinc;
+	if (cells && column_next == 4 && column_reads(r, 12 + l->n) == 2) column += 4, column_next = 8;
 	static float cy[96];
 	if (cells) {
 		float lo = 1e9, hi = -1e9;
 		for (int c = 0; c < cells + 1 && c < 96; c++) {
-			cy[c] = (T1ReadLong(Vdp2Ram, (i->verticalscrolltbl + c * i->verticalscrollinc) & 0x7FFFC) & 0x7FFFFFF) * (1 / 65536.0f);
+			cy[c] = (T1ReadLong(Vdp2Ram, (column + c * column_next) & 0x7FFFC) & 0x7FFFFFF) * (1 / 65536.0f);
 			if (cy[c] > 1024) cy[c] -= 2048;
 			if (cy[c] < lo) lo = cy[c]; if (cy[c] > hi) hi = cy[c];
 		}
@@ -1333,7 +1345,8 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		if (!stale) return t;
 	} else {
 		if (!tex_frees) {
-			int o = fifo[tex_first].t; if ((u16)(frame_no - tex[o].used) < 2) return NULL;
+			int o, left = tex_count;              /* what is shown is stepped over: figures made of hundreds of small squares fill the list */
+			while ((u16)(frame_no - tex[o = fifo[tex_first].t].used) < 2) { if (!--left) { video_lost++; return NULL; } ring_at = tex[o].mem + tex[o].size; tex_pass(); }
 			tex_drop(o); tex_first = (tex_first + 1) % TEXS; tex_count--;
 		}
 #ifdef STATS

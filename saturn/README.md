@@ -63,7 +63,7 @@ Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (G
 
 Alles wurde **nur im Emulator Flycast** gemessen, mit 16 MB wie in der Konsole. Er bildet den Cache des SH-4 nicht nach, eine echte
 Konsole ist also vermutlich langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft.
-Ausprobiert sind 47 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Ein vollständiges Kaufspiel war nicht
+Ausprobiert sind 48 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Ein vollständiges Kaufspiel war nicht
 dabei, auch **Snatcher nicht**.
 
 | Spiel | gesehen | im Mittel | volles Tempo in | langsamstes Zehntel | gezeigte Bilder je 60 | Takt der SH-2 |
@@ -98,6 +98,7 @@ dabei, auch **Snatcher nicht**.
 | Burning Rangers | erste Mission | 97 % | 50 % der Zeit | 72 % | 30 | 78 % |
 | The House of the Dead | erstes Kapitel | 99 % | 92 % der Zeit | 98 % | 46 | 90 % |
 | WipeOut 2097 | Rennen | 99 % | 94 % der Zeit | 97 % | 48 | 93 % |
+| Street Fighter Zero 2 (Demo) | Vorspann, Kampf | 99 % | 91 % der Zeit | 97 % | 48 | 91 % |
 | Sonic R (Demo) | Rennen | 99 % | 72 % der Zeit | 76 % | 26 | 72 % |
 | Machi | Erzählung mit Filmen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
 | Winter Heat | Film | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |

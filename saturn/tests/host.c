@@ -22,7 +22,7 @@
 #include "disc.h"
 #include "yabause.h"
 
-SH2Interface_struct *SH2CoreList[] = { &SH2DebugInterpreter, NULL };
+SH2Interface_struct *SH2CoreList[] = { &SH2Interpreter, NULL };
 VideoInterface_struct *VIDCoreList[] = { &VIDSoft, NULL };
 CDInterface *CDCoreList[] = { &SaturnDisc, NULL };
 PerInterface_struct *PERCoreList[] = { &PERDummy, NULL };
