@@ -208,10 +208,11 @@ static __attribute__((noinline)) void filter(int flags, u32 w0, u32 at) {
 	fast(x + 8, d, n * 4); af_int(x + n, &RAM32(at), 8); if ((size_t)d & 7) { for (int i = 0; i < n; i++) { float v = 0; for (int k = 0; k < 8; k++) v += x[i + 1 + k] * a.coef[k]; d[i] = v; } return; }
 	filter_x(d, n);
 }
+static u32 bus_base;                                /* where the addresses of these begin */
 static __attribute__((noinline)) void envelope(u32 w0, u32 w1, int ready) {     /* ready: the samples are where they are to wait */
 	int n = ((w0 >> 8 & 255) + 15) >> 4 << 4; u32 bus[4], lo = ~0u, hi = 0; if (!n) return;
-	for (int k = 0; k < 4; k++) { bus[k] = k < 3 ? w1 >> (20 - k * 8) & 0xFF0 : w1 << 4 & 0xFF0; if (bus[k] < lo) lo = bus[k]; if (bus[k] + n * 2 > hi) hi = bus[k] + n * 2; }
-	const float *i = ready ? NULL : fr(w0 >> 12 & 0xFF0, n);
+	for (int k = 0; k < 4; k++) { bus[k] = ((k < 3 ? w1 >> (20 - k * 8) : w1 << 4) + bus_base) & 0xFF0; if (bus[k] < lo) lo = bus[k]; if (bus[k] + n * 2 > hi) hi = bus[k] + n * 2; }
+	const float *i = ready ? NULL : fr((w0 >> 12 & 0xFF0) + bus_base, n);
 	int half = ready == 2; if (wait.n && (wait.count != n || wait.half != half || memcmp(bus, wait.bus, 16))) { if (ready) memcpy(wait.v[4].s, wait.v[wait.n].s, n * 4); flush(); if (ready) memcpy(wait.v[0].s, wait.v[4].s, n * 4); }
 	if (!wait.n) { for (int k = 0; k < 4; k++) all_f(bus[k] >> 4, (bus[k] + n * 2 + 15) >> 4); memcpy(wait.bus, bus, 16); wait.count = n; wait.half = half; wait.lo = lo; wait.hi = hi; }
 	int q = wait.n++; const u16 *s = a.step; wait.v[q].fixed = 0; if (i) fast(wait.v[q].s, i, n * 4); memcpy(wait.v[q].vol, a.vol, 12); for (int k = 0; k < 3; k++) wait.v[q].step[k] = s[k] * 2;
@@ -435,11 +436,41 @@ static void taskn(const u32 *w, const u32 *end) {
 	}
 	flush();
 }
+/* Nintendo's own of 1996: see alist.c */
+#define BASEM 0x450
+static void taskm(const u32 *w, const u32 *end) {
+	static u32 seg[16]; static u16 vol[3], by[2]; bus_base = BASEM;
+	for (; w < end; w += 2) {
+		u32 x = w[0], y = w[1], at = (seg[y >> 24 & 15] + (y & 0xFFFFFF)) & 0xFFFFFF, lo = (x + BASEM) & 0xFFFF, hi = x >> 16 & 255, yh = ((y >> 16) + BASEM) & 0xFFFF, yl = (y + BASEM) & 0xFFFF; int k, n = x >> 12 & 0xFF0;
+		switch (x >> 24 & 127) {
+		case 1: adpcm(hi & 3, at); break;
+		case 2: if ((k = y & 0xFFFF)) { k = (k + 15) >> 4 << 3; if ((lo & 0xFFE) + k * 2 <= BLOCKS * 16) zero(fw(lo, k), k); } break;
+		case 5: resample1(hi, x & 0xFFFF, at); break;
+		case 7: seg[y >> 24 & 15] = y & 0xFFFFFF; break;
+		case 8: if (!(hi & 8)) { a.in = lo; a.out = yh; a.count = (s16)y; } break;
+		case 10: copy(yh, lo, y & 0xFFFF); break;
+		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; twos = 0; at &= 0xFFFFF8; if (fits(at, k)) memcpy(book, &RAM32(at), (k + 7) & ~7); break;
+		case 12: { int g = (s16)x; k = n < 32 ? 16 : (n + 31) >> 5 << 4; if (g) { fr(yh, k); float *d = fr(yl, k); add(k, g * (1 / 32768.f), F + ((yh & 0xFFE) >> 1), d); } break; }
+		case 13: if ((int)a.count > 0 && !((a.out | yh | yl) & 3)) leave(a.out & 0xFFE, yh & 0xFFE, yl & 0xFFE, ((int)a.count + 15) >> 4 << 3); break;
+		case 14: pole1(hi, x & 0xFFFF, at); break;
+		case 15: a.loop = at; break;
+		case 16: k = ((y & 0xFFFF) + 31) >> 5 << 5; if (!k) k = 32; do { copy(yh, lo, k); yh += k; lo += k; } while (--hi > 0 && hi < 256); break;
+		case 17: { k = (int)((x & 0xFFFF) + 7) >> 3 << 3; if (k < 8) k = 8; static float t[0x400]; if (k > 0x400) break; const float *s = fr(yh, k * 2); for (int i = 0; i < k; i++) t[i] = s[i * 2]; memcpy(fw(yl, k), t, k * 4); break; }
+		case 18: vol[2] = x >> 8 & 0xFF00; by[0] = y >> 16; by[1] = y; break;
+		case 19: for (int c = 0; c < 2; c++) { a.vol[c * 2] = vol[c]; a.vol[c * 2 + 1] = vol[c] + by[c]; a.vol[4 + c] = vol[2]; a.step[c] = by[c]; vol[c] += by[c] * (((x >> 8 & 255) + 7) >> 3); } a.step[2] = 0; envelope(x & ~0x1Cu, y, 0); break;
+		case 20: load(lo, at, n); break;
+		case 21: store(lo, at, n); break;
+		case 22: vol[0] = y >> 16; vol[1] = y; break;
+		}
+	}
+	flush(); bus_base = 0;
+}
 void alistf_task(u32 list, u32 size, u32 data) {
-	const int kind = alist_kind(data), one = kind == 2 || kind == 4; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
+	const int kind = alist_kind(data), one = kind == 2 || kind == 4 || kind == 5; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 6 ? 0x100 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
 	if (curve_of != data) { for (int i = 0; i < 256; i++) curve[i] = (s16)RAM16(curve_at + i * 2) * (1 / 32768.f); for (int k = 0; k < 13; k++) for (int i = 0; i < 16; i++) nibble[k][i] = ((i ^ 8) - 8) * (4096 >> k); curve_of = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return; halves = sound_half;
-	if (one) { task1(&RAM32(list), &RAM32(list + size), kind == 4 ? 2 : 0); return; }
+	if (one) { task1(&RAM32(list), &RAM32(list + size), kind >= 4 ? 2 : 0); return; }
+	if (kind == 6) { taskm(&RAM32(list), &RAM32(list + size)); return; }
 	if (kind == 3) { taskn(&RAM32(list), &RAM32(list + size)); return; }
 	for (const u32 *w = &RAM32(list), *end = w + (size >> 2); w < end; w += 2) {
 		u32 x = w[0], y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
