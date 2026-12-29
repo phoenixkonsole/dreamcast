@@ -21,7 +21,7 @@
 #include "jit.h"
 
 void jit_enter(const void *code);
-extern u8 jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[];
+extern u8 jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[];
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
@@ -286,14 +286,17 @@ static const Known *known_op(u32 op) {
 	return k;
 }
 static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first instruction does not need these */
-	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 90; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 };
-	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); } todo[0].pc = pc; todo[0].k = none;
+	struct { u32 pc; Sets k; } todo[12], seen[12]; int n = 1, ns = 0, budget = 24; Sets live = { ~want.i, ~want.f, ~want.m }, none = { 0, 0, 0 };
+	todo[0].pc = pc; u32 page = ~0u, frame = 0; todo[0].k = none;
 	while (n) {
 		Sets k = todo[--n].k; pc = todo[n].pc; int slot = 0; u32 to = 0; int both = 0, link = 0;
 		for (;; pc += 4) {
 			if (!~live.i && !~live.f && !~live.m) return none;
-			if (budget-- <= 0 || !is_code(pc) || !ahead(pc)) goto end;
-			u32 op = code_at(pc); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
+			if (budget-- <= 0) goto end;
+			if (pc >> 12 != page) { if (!is_code(pc)) goto end; page = pc >> 12; frame = code_place(pc) >> 12 << 12; }
+			u32 place = frame | (pc & 4095), a = (place >> 2) - look_at; if (place + 8 >= rdram_size) goto end;
+			if (looked && a < LOOK * 32) look_seen[a >> 5] |= 1u << (a & 31); else if (!ahead(pc)) goto end;
+			u32 op = RAM32(place); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
 			const Known *w = known_op(op); int kind = w->kind; if (kind == N_END) goto end;
 			live.i |= w->r & ~k.i & ~known; known = 0; live.f |= w->fr & ~k.f;
 			if (kind == N_READS_MAC && !k.m) live.m = ~0u;
@@ -633,7 +636,7 @@ static int slow_access(int i, int rs, s32 imm) {    /* does this one go through 
 static void load(int i, int rt, int rs, s32 imm, int size, int is_signed) {      /* 1, 2, 4 bytes into a general register */
 	static const u8 flip[3] = { 3, 2, 0 };
 	if (slow_access(i, rs, imm)) {
-		save_low(); call_args(rs, imm); MOVI(size, 5); call_c(jit_load); after_call(); check_failed(i);
+		save_low(); call_args(rs, imm); MOVI(size, 5); constant((u32)(uintptr_t)jit_quick, 0); E(0x400B); NOP(); after_call(); check_failed(i);
 		if (!rt) return; int d = def(rt, 0);
 		if (size == 0) is_signed ? EXTSB(0, d) : EXTUB(0, d); else if (size == 1) is_signed ? EXTSW(0, d) : EXTUW(0, d); else if (d) MOV(0, d);
 		done(rt, d); return;
@@ -1029,7 +1032,7 @@ static int kind_of(u32 op) {                        /* 0 plain, 1 branch with a 
 	}
 	return 0;
 }
-static int is_code(u32 pc) { return !(pc & 3) && mem_code(pc) != ~0u; }
+static int is_code(u32 pc) { return (pc & 0xC0000003) == 0x80000000 ? (pc & 0x1FFFFFFF) + 8 < rdram_size : !(pc & 3) && mem_code(pc) != ~0u; }
 static u32 code_place(u32 pc) { return (pc & 0xC0000000) == 0x80000000 ? pc & 0x7FFFFF : mem_code(pc) & 0x7FFFFF; }       /* only after is_code */
 static u32 code_at(u32 pc) { return RAM32(code_place(pc)); }
 
@@ -1113,13 +1116,15 @@ static int block_in(const Block *b, u32 from, u32 to) {
 	if ((b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
 	return 0;
 }
-static void moved(u32 frame) { for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
+static void moved(u32 frame) { for (int i = 1; i < nblocks; i++) if (reach[i].first <= (frame + 4095) >> 8 && reach[i].last >= frame >> 8 && !blocks[i].dead && block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
 /* the interpreter had to do this access because of its address: from now on it is a call */
 static void note_access(u32 pc) {
 	if (!is_code(pc)) return;
 	u32 op = code_at(pc), at = code_place(pc); if (!is_access(op) || cpu.lo[op >> 21 & 31] & 0x80000000 || slow_at[at >> 5 & 8191] & 1 << (at >> 2 & 7)) return;
 	slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
-	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i);
+	/* what follows with the same register will be no different */
+	for (int k = 1, r = op >> 21 & 31; k < 24 && !(writes(op) & BIT(r)) && (pc + k * 4) & 4095; k++) { op = RAM32(at + k * 4); if (kind_of(op) == 3) break; if (is_access(op) && (int)(op >> 21 & 31) == r) slow_at[(at + k * 4) >> 5 & 8191] |= 1 << ((at >> 2) + k & 7); }
+	for (int i = 1; i < nblocks; i++) if (reach[i].first <= at >> 8 && reach[i].last >= at >> 8 && !blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i);
 }
 static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
@@ -1269,13 +1274,14 @@ int jit_wait(u32 top) {
 	no: if (n->pc != top) { n->pc = top; n->rest = 60; } n->rest++; return 0;
 }
 static u16 *build(u32 pc, Block *b) {
+	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
 	if (!nins && ins[0].last == 4) { nins = 0; }
 	else if (!nins) return NULL;
 	/* the places for the registers */
 	int weight[32] = { 0 }, fweight[32] = { 0 }; u32 fbad = 0, used = 0, fused = 0;
 	written = fwritten = 0;
-	for (int i = 0; i < nins; i++) { u32 op = ins[i].op, r = reads(op), w = writes(op), f = freads(op) | fwrites(op); written |= w; fwritten |= fwrites(op); if (is_double(op)) fbad |= f; used |= r | w; fused |= f;
+	for (int i = 0; i < nins; i++) { u32 op = ins[i].op; const Known *kn = known_op(op); u32 r = kn->r, w = kn->w, f = kn->fr | kn->fw; written |= w; fwritten |= kn->fw; if (is_double(op)) fbad |= f; used |= r | w; fused |= f;
 		for (u32 m = r & ~1u; m; m &= m - 1) weight[lowest(m)] += 2;
 		for (u32 m = w & ~1u; m; m &= m - 1) weight[lowest(m)] += 2;
 		for (u32 m = f; m; m &= m - 1) fweight[lowest(m)]++; }
@@ -1336,7 +1342,8 @@ static u16 *build(u32 pc, Block *b) {
 			translate(i + 1); i++;
 			if (i + 1 < nins) continue;             /* the program goes on in this block */
 			if (loop_pc == to && loop_pc) goto loop;
-			if (to == here && !ins[i].op) { MOVI(0, 12); q.cycles = 0; }        /* waits for an interrupt */
+			/* waits for an interrupt, and perhaps counts: nobody can ask for the number, nothing comes after it */
+			if (to == here && (!ins[i].op || (ins[i].op >> 26 == 9 && (ins[i].op >> 21 & 31) == (ins[i].op >> 16 & 31)))) { MOVI(0, 12); q.cycles = 0; }
 			room(70); owed = q.cycles; leave_code(to, X_JUMP, link ? K_CALL : K_PLAIN); ended = 1; break;
 		}
 		/* a condition */

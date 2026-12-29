@@ -16,7 +16,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back)
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -177,6 +177,73 @@ a_find:	.long S(jit_find)
 a_one:	.long S(jit_step)
 a_table: .long S(jit_table)
 a_mask:	.long ((1<<J_HASH)-1)<<3
+
+/* Reads r5 (0, 1, 2: 1, 2, 4 bytes) at the address r4 of the N64: r0. Memory, and pages that were translated last, are done
+ * here, everything else in C. r4-r7 are free, as for functions in C */
+	.align 2
+S(jit_quick):
+	cmp/pz r4
+	bt.s 1f
+	mov r4,r0
+	shll r0                 /* 0x80000000 to 0xBFFFFFFF */
+	cmp/pz r0
+	bf 9f
+	shll2 r0
+	shlr2 r0
+	bra 2f
+	shlr r0
+1:	mov #-12,r1
+	shld r1,r0
+	mov r0,r7               /* the page */
+	and #63,r0
+	shll2 r0
+	mov.l q_seen,r2
+	shll r0
+	add r0,r2
+	mov #16,r1
+	shll16 r1
+	mov.l @r2+,r0
+	or r1,r7
+	cmp/eq r0,r7
+	bf.s 9f
+	mov r4,r0
+	mov.w q_4095,r1
+	and r1,r0
+	mov.l @r2,r1
+	or r1,r0
+2:	mov.l q_size,r1
+	mov.l @r1,r1
+	cmp/hs r1,r0
+	bt.s 9f
+	mov r5,r7
+	mov.l q_rdram,r1
+	mov.l @r1,r1
+	add r1,r0
+	tst r7,r7
+	bt.s 3f
+	dt r7
+	bf 4f
+	tst #1,r0
+	bf 9f
+	xor #2,r0
+	rts
+	mov.w @r0,r0
+3:	xor #3,r0
+	rts
+	mov.b @r0,r0
+4:	tst #3,r0
+	bf 9f
+	rts
+	mov.l @r0,r0
+9:	mov.l q_load,r2
+	bra S(jit_call)
+	nop
+q_4095:	.word 4095
+	.align 2
+q_seen:	.long S(mem_seen)
+q_size:	.long S(rdram_size)
+q_rdram: .long S(rdram)
+q_load:	.long S(jit_load)
 
 /* An access to memory that is not there. The handler of the exception has set the program counter to here and has
  * left everything as it was. The access is done in C, then it goes on behind it. */
