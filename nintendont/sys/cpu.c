@@ -79,6 +79,9 @@ void cpu_mtc0(int r, u32 v) {
 	}
 }
 
+/* the same distance as before: when the time is stretched by quarters, it can be off by one */
+#define SAME_GAP(g, was) ((g) - (was) + (pace & 3 ? 1 : 0) <= (pace & 3 ? 2u : 0u))
+
 /* A thread for idle times that counts its rounds, with interrupts off for each: jal, a0 = 1, load, + 1, store, jal, a0 = v0, and back.
  * The rounds until the next event are counted at once */
 static int counts_idle(u32 ra, u64 t, u32 gap) {
@@ -92,9 +95,11 @@ static int counts_idle(u32 ra, u64 t, u32 gap) {
  * with the same registers and the same stack after the same time, 20 times. Who counts has the number in one of them */
 static void same_again(u32 ra, u32 sp) {
 	static struct { u32 ra, sp, gap, sum; int count, vain, rest; u64 at; } w[8], *e; e = &w[(ra >> 2 ^ ra >> 5 ^ sp >> 3) & 7];
-	if (e->rest) { e->rest--; return; }
+	if (e->rest && e->ra == ra) {                   /* not for others that share the place, and not for a thread that only counts */
+		if (RAM32((ra - 32) & 0x7FFFFF) != 0x24040001) { e->rest--; return; }
+	}
 	u64 t = now(); u32 g = t - e->at < 30000 ? (u32)(t - e->at) : 0; e->at = t;
-	if (e->ra != ra || e->sp != sp || !g || g != e->gap) { e->ra = ra; e->sp = sp; e->gap = g; e->count = 0; return; }
+	if (e->ra != ra || e->sp != sp || !g || !SAME_GAP(g, e->gap)) { if (e->ra != ra) e->vain = e->rest = 0; e->ra = ra; e->sp = sp; e->gap = g; e->count = 0; return; }
 	if (e->count < 3 && counts_idle(ra, t, g)) return;
 	u32 sum = 0; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 1; i < 32; i++) if (i != 26 && i != 27) sum = (sum << 5 | sum >> 27) * 5 + cpu.lo[i]; for (int i = 0; i < 16; i++) sum = (sum << 5 | sum >> 27) * 5 + s[i];
 	if (sum != e->sum) { e->sum = sum; e->count = 0; if (++e->vain > 100) { e->vain = 90; e->rest = 3000; } } else if (++e->count > 20 && cpu.left > 0) cpu.left = 0;
@@ -108,7 +113,7 @@ void cpu_no_message(void) {
 	static struct { u32 who; u64 at; } asked[8]; static u32 n, gap; static int period, count; u64 t = now(); u32 who = ra; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 0; i < 16; i++) who = (who ^ s[i]) * 0x9E3779B1u, who ^= who >> 15;
 	int p = 1; while (p < 8 && asked[(n - p) & 7].who != who) p++;
 	u32 g = p < 8 && t - asked[(n - p) & 7].at < 30000 ? (u32)(t - asked[(n - p) & 7].at) : 0; asked[n++ & 7] = (__typeof__(asked[0])){ who, t };
-	if (g && p == period && g == gap) count++; else count = 0;
+	if (g && p == period && SAME_GAP(g, gap)) count++; else count = 0;
 	period = p; gap = g; if (count > 5 + p && cpu.left > 0) cpu.left = 0;
 }
 void cpu_reset(void) {
@@ -219,7 +224,7 @@ u32 cpu_eret(void) {
 	u32 *c = cpu.cop0, pc; if (c[C0_STATUS] & ST_ERL) { c[C0_STATUS] &= ~ST_ERL; pc = c[C0_ERROREPC]; } else { c[C0_STATUS] &= ~ST_EXL; pc = c[C0_EPC]; }
 	cpu.llbit = 0; if ((c[C0_STATUS] & 7) == 1 && c[C0_STATUS] & c[C0_CAUSE] & 0xFF00) { cpu_soon(); return pc; }
 	static u32 last_pc, last_sum, gap; static u64 last; static int same; u64 t = now(); u32 g = (u32)(t - last), sum = c[C0_STATUS]; last = t;
-	if (pc == last_pc && g == gap && g < 2000) {
+	if (pc == last_pc && SAME_GAP(g, gap) && g < 2000) {
 		const u32 *r = cpu.lo; for (int i = 0; i < 32; i += 4) sum = (sum << 5 | sum >> 27) + (r[i] ^ r[i + 1] << 3 ^ r[i + 2] << 7 ^ r[i + 3] << 11);
 		if (sum == last_sum) { if (++same > 6 && cpu.left > 0) { cpu.left = 0; last = now(); } } else same = 0;
 		last_sum = sum;
