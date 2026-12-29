@@ -20,6 +20,7 @@ int JK_SaveWrite( const void *from, int size, fileHandle_t f );
 int JK_SaveRead( void *to, int size, fileHandle_t f );
 qboolean JK_SaveWriteChunk( uint32_t id, void *data, int size );
 qboolean JK_SaveReadChunk( uint32_t id, void *data, int size );
+#define JK_SAVE_CHUNK ( 36 * 1024 )	// room for the largest one, jk_save.cpp has looked for it
 #define Com_Printf Com_DPrintf		// jk_save.cpp tells it
 #define FS_Read JK_SaveRead
 #define FS_Write JK_SaveWrite
@@ -140,6 +141,10 @@ bool SavedGame::create(
 
 #ifdef JK_PORT
 	file_handle_ = ::JK_SaveCreate();
+	if (file_handle_ != 0)
+	{	// at once: growing step by step leaves holes, and no room for the packed game
+		io_buffer_.reserve(JK_SAVE_CHUNK);
+	}
 #else
 	file_handle_ = ::FS_FOpenFileWrite(
 		file_path.c_str());
@@ -198,6 +203,10 @@ void SavedGame::close()
 
 	saved_io_buffer_.clear();
 	saved_io_buffer_offset_ = 0;
+#ifdef JK_PORT	// the memory is needed for the packed game now
+	std::vector<uint8_t>().swap(io_buffer_);
+	std::vector<uint8_t>().swap(saved_io_buffer_);
+#endif
 
 	rle_buffer_.clear();
 

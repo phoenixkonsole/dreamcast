@@ -1595,6 +1595,14 @@ menuDef_t *Menu_GetFocused(void)
 	return NULL;
 }
 
+#ifdef JK_PORT	// for the button START, see jk_pad.cpp
+const char *JK_MenuName(void)
+{
+	const menuDef_t *menu = Menu_GetFocused();
+	return menu && menu->window.name ? menu->window.name : "";
+}
+#endif
+
 /*
 ===============
 Menus_OpenByName
@@ -8335,6 +8343,13 @@ static qboolean Item_Paint(itemDef_t *item, qboolean bDraw)
 	}
 
 	// paint the rect first..
+#ifdef JK_PORT	// a bar behind what is chosen: another colour alone is hard to see on a television
+	if ( ( item->window.flags & WINDOW_HASFOCUS ) && ( item->type == ITEM_TYPE_BUTTON || item->type == ITEM_TYPE_MULTI ) )
+	{
+		static const vec4_t bar = { .2f, .32f, .85f, .75f };
+		DC->fillRect( item->window.rect.x, item->window.rect.y - 1, item->window.rect.w, item->window.rect.h, bar );
+	}
+#endif
 	Window_Paint(&item->window, parent->fadeAmount , parent->fadeClamp, parent->fadeCycle);
 
 	// Print a box showing the extents of the rectangle, when in debug mode
