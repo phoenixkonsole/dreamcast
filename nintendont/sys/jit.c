@@ -48,12 +48,15 @@ void jit_table_set(void) {
 #define AT(p) ((u32)(p).w << 2)                      /* where this part is in memory */
 #define LOOK 5                                       /* times 32 words */
 typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow, doubt, pages; struct { u32 w : 21, n : 11; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word. dead: 1: its program is gone, 2: it is wrong. pages: its program is in more than one page of translated addresses */
-static Block *blocks; static int nblocks;
+/* Blocks and their code are used in turns: when the space is full, only the oldest ones go. So both are in the order of their age,
+ * from 'oldest' on, 'living' of them, and begin again at 1 and at code_base behind their last places */
+static Block *blocks; static int nblocks, oldest, living;      /* nblocks: the number of the next one */
+static int block_next(int i) { return i + 1 < BLOCKS ? i + 1 : 1; }
 static struct { u32 *site; u16 next; } *links; static int nlinks, link_free, nfree;      /* those nobody needs any more are in a list */
 #define LINKS_FULL (nlinks + 40 > LINKS && nfree < 40)
 static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_free = links[l].next; nfree--; return l; }
 static u16 heads[4096];
-static u16 *code_base, *code_end, *o;
+static u16 *code_base, *code_end, *code_limit, *o;       /* limit: so far may be written now */
 typedef struct { u16 first, last, next; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
 /* The blocks that are not dead, by the 2 KB where they begin. Those that reach further than that are in the last list */
 #define NEARS 4096
@@ -1113,9 +1116,37 @@ static void unlink_to(Block *b) {
 }
 static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
 static void flush_all(void) {
-	o = code_base; nblocks = 1; nlinks = 1; link_free = nfree = 0; memset(heads, 0, sizeof heads); memset(near_by, 0, sizeof near_by); memset(line_has, 0, 8 << 20 >> 8);
+	o = code_base; code_limit = code_end; nblocks = oldest = 1; living = 0; nlinks = 1; link_free = nfree = 0; memset(heads, 0, sizeof heads); memset(near_by, 0, sizeof near_by); memset(line_has, 0, 8 << 20 >> 8);
 	for (int w = 0; w < 8; w++) if (table[w]) empty(table[w]);
 	all_void = 1; jit_stats.flushes++; deaths++;
+}
+/* the oldest block goes for good, its number and its place are used again */
+static void evict(void) {
+	int k = oldest; Block *b = &blocks[k]; if (!b->dead) near_out(k);
+	unlink_to(b);
+	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
+	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
+	oldest = block_next(k); living--;
+}
+#define LONGEST 6000                                /* a block with all its exits is shorter */
+static int no_room(void) { return living >= BLOCKS - 2 || LINKS_FULL || o + LONGEST > code_limit; }
+static u32 evictions;
+static void make_room(void) {
+	if (!no_room()) return;
+	const u16 *end = o; int few = living >= BLOCKS - 2 || LINKS_FULL ? living - BLOCKS / 8 : living; evictions++; deaths++;
+	if (code_limit == code_end && o + LONGEST > code_end) o = code_base;      /* begins again: from here on the limit is the oldest one */
+	const u16 *want = o + (code_end - code_base) / 8;
+	while (living && (living > few || (blocks[oldest].code >= o && blocks[oldest].code < want))) evict();
+	if (!living) { flush_all(); return; }
+	code_limit = blocks[oldest].code >= o ? blocks[oldest].code : code_end;
+	/* jumps from code that is no more: nobody may write there later */
+	const u16 *first = blocks[oldest].code; int i = oldest;
+	for (int n = living; n; n--, i = block_next(i)) for (u16 *l = &blocks[i].link; *l; ) {
+		const u16 *at = (const u16 *)((uintptr_t)links[*l].site & ~1u);
+		if (first < end ? at >= first && at < end : at >= first || at < end) { l = &links[*l].next; continue; }
+		int gone = *l; *l = links[gone].next; links[gone].next = link_free; link_free = gone; nfree++;
+	}
+	if (no_room()) flush_all();
 }
 /* games clear the whole instruction cache when they load something: only what is different then has to go */
 /* what a line with code held when the blocks over it were made. Often the same program is loaded again to the same place: then
@@ -1155,7 +1186,7 @@ static void forget(u32 from, u32 to) {
 	if (from == 2) { later(); return; }
 	if (from == ~0u) { if (!use_tlb) { use_tlb = 1; flush_all(); } return; }
 	if (to == ~0u) { if (!all_void) flush_all(); return; }
-	if (from == 1) { if (!all_void) for (int i = 1; i < nblocks; i++) doubt(i); later_to = 0; return; }
+	if (from == 1) { if (!all_void) for (int n = living, i = oldest; n; n--, i = block_next(i)) doubt(i); later_to = 0; return; }
 	u32 lo = ~0u, hi = 0;
 	for (u32 a = from & ~31u; a < to && a < rdram_size; ) {
 		if (!(a & 255) && to - a >= 256 && !line_has[a >> 8]) { a += 256; continue; }
@@ -1412,7 +1443,7 @@ static u16 *build(u32 pc, Block *b) {
 	for (int i = 0; i < nins; i++) {
 		u32 op = ins[i].op; int k = kind_of(op);
 		room(k ? 70 : 34);
-		if (o + 1200 > code_end) return NULL;
+		if (o + 1200 > code_limit) return NULL;
 		if (fp && (is_fpu(op) || (k && is_fpu(ins[i + 1].op)))) { may_fpu(ins[i].pc); fp = 0; }
 		if (!k) { translate(i); continue; }
 		if (use_tlb && is_access(ins[i + 1].op)) { int r = ins[i + 1].op >> 21 & 31; if (r != 29 && !((q.direct | q.konst | writes(op)) & BIT(r)) && r && !is_slow(ins[i + 1].pc)) ask_direct(r, ins[i].pc); }
@@ -1514,14 +1545,14 @@ static Block *get(u32 pc) {
 	}
 	if (!is_code(pc)) return NULL;
 	if (old) { u32 at = code_place(pc); for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w && blocks[i].dead == 1 && revive(i, at)) return &blocks[i]; }
-	if (nblocks == BLOCKS || LINKS_FULL || o + 6000 > code_end) flush_all();
+	make_room();
 	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
 	memset(keep, 0, sizeof keep); build_pc = pc; build_pages = 0;
 	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
 	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
-	b->pages = build_pages; reach_of(nblocks); b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
+	b->pages = build_pages; reach_of(nblocks); b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks; nblocks = block_next(nblocks); living++; all_void = 0;
 	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
 	return b;
 }
@@ -1575,10 +1606,10 @@ const void *jit_link(u32 *site) {
 #ifdef CHECK
 	return NULL;
 #endif
-	u32 pc = site[1]; int full = nblocks == BLOCKS || LINKS_FULL || o + 6000 > code_end; int was = mode();
+	u32 pc = site[1]; const u32 before = evictions; int was = mode();
 	if (was & 1) narrow();
 	Block *b = get(pc); if (!b || cpu.left <= 0) return NULL;
-	if (full || was != b->mode) return b->code;     /* the site is gone; in wide mode the way back is looked for here */
+	if (before != evictions || LINKS_FULL || was != b->mode) return b->code;     /* the site may be gone; in wide mode the way back is looked for here */
 	int l = link_new(); links[l].site = site; links[l].next = b->link; b->link = l;
 	/* A block begins with the question whether time is up. Whoever comes from a lower address need not ask: every circle has a way back */
 	const u16 *to = b->code + (pc > blocks[jit_block_at((u32)(uintptr_t)site)].pc ? ASKS : 0);
@@ -1625,7 +1656,12 @@ typedef struct { float fr[16]; u32 fpul, macl, mach, pr, t, r12, r11, r10, r9, r
 u32 jit_fault_pc;                                   /* set by the handler of the exception */
 int jit_is_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)code_end; }
 /* for PROFILE: the block at this place, its address in the program and its size */
-int jit_block_at(u32 pc) { int lo = 1, hi = nblocks - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; if ((u32)(uintptr_t)blocks[m].code <= pc) lo = m; else hi = m - 1; } return lo; }
+static int by_age(int n) { n += oldest; return n < BLOCKS ? n : n - (BLOCKS - 1); }
+int jit_block_at(u32 pc) {
+	const u32 first = (u32)(uintptr_t)blocks[oldest].code; pc -= first; if ((s32)pc < 0) pc += CODE_SIZE;
+	int lo = 0, hi = living - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; u32 at = (u32)(uintptr_t)blocks[by_age(m)].code - first; if ((s32)at < 0) at += CODE_SIZE; if (at <= pc) lo = m; else hi = m - 1; }
+	return by_age(lo);
+}
 u32 jit_block(int i, int *n) { *n = 0; for (int p = 0; p < blocks[i].parts; p++) *n += blocks[i].part[p].n; return blocks[i].pc; }
 static u32 *reg_of(Frame *f, int n) {
 	static const u8 at[13] = { 16, 15, 18, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5 };     /* behind fr: fpul is 0 */
@@ -1661,7 +1697,7 @@ void jit_fault(Frame *f) {
 	mem_fault();
 	f->r12 = (u32)cpu.left;
 	/* find the block and the instruction: next time it is a call */
-	for (int k = nblocks - 1; k > 0; k--) {
+	if (living) for (int k = jit_block_at(pc), once = 1; once; once = 0) {
 		Block *b = &blocks[k]; if ((u32)(uintptr_t)b->code > pc || (u32)(uintptr_t)(b->code + b->size) <= pc) continue;
 		if (b->slow++ < 2) break;                   /* once is no reason */
 		b->slow = 0;
