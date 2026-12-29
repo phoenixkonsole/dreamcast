@@ -769,6 +769,8 @@ void TelComMain(bool ingame, bool SelectShip) {
 // This will make the TelCom system active, displaying it on the screen.  This version of TelComShow() takes
 // a system as an argument and it will display that system
 // Returns true on success
+bool TelCom_Shown; // for padui.cpp
+
 bool TelComShow(int system, bool ingame, bool ShipSelect) {
   if (system > NUMBER_OF_SYSTEMS)
     Telcom_system.current_status = TS_OFF;
@@ -855,7 +857,9 @@ bool TelComShow(bool ingame, bool ShipSelect) {
   ddio_MouseSetVCoords(Game_window_w, Game_window_h);
 
   // hang out in here until the user presses POWER
+  TelCom_Shown = true;
   TelComMain(ingame, ShipSelect);
+  TelCom_Shown = false;
   TelComFree();
 
   // do some final deactivation
@@ -1447,7 +1451,7 @@ static void TelcomDoPowerEffect(bool power_down, float frametime);
 /// global variables ****************************************
 // Telcom rendering globals
 static void (*TC_callback)() = nullptr;
-static int TC_current_screen = DUMMY_SCREEN;
+int TC_current_screen = DUMMY_SCREEN;
 int TC_cursor = -1;
 
 // Monitor hilight variables

@@ -20,23 +20,31 @@ python tools/gdicreator/gdicreator.py --descent3 ZIEL DEMOORDNER # d3demo.hog, e
 
 ## Steuerung
 
-Die Belegung lässt sich unter Options ändern.
+Alles lässt sich allein mit dem Controller bedienen, egal in welchem Anschluss er steckt.
 
-| Controller | Flug | Menüs, Briefing, Automap |
-|---|---|---|
-| Stick | drehen | Zeiger |
-| Steuerkreuz | seitwärts, hoch, runter | Pfeiltasten |
-| R / L | vorwärts / rückwärts | |
-| A | erste Waffe | klicken |
-| B | zweite Waffe | zurück (Esc) |
-| X | Leuchtkugel (beim Loslassen) | Leertaste |
-| Y | Nachbrenner | nächstes Feld (Tab) |
-| X + Y | Automap | |
-| X + A / X + B | nächste erste / zweite Waffe | |
-| X + links / rechts | rollen | |
-| X + hoch / runter | Scheinwerfer / Blick nach hinten | |
-| X + Start | Schnellspeichern (F9) | |
-| Start | Mission abbrechen (Esc) | Enter |
+| Controller | Flug | Menüs | Briefing | Automap |
+|---|---|---|---|---|
+| Steuerkreuz | seitwärts, hoch, runter | zum nächsten Feld (gelber Rahmen) | blättern, Text rollen | seitwärts, hoch, runter |
+| A | erste Waffe | auswählen | weiter | Gelände an/aus |
+| B | zweite Waffe | zurück | beenden | zurück |
+| Start | Menü | auswählen | weiter | zurück |
+| Stick | drehen | Zeiger frei bewegen | | drehen |
+| R / L | vorwärts / rückwärts | | | vorwärts / rückwärts |
+| X | Leuchtkugel (beim Loslassen) | | | Ansicht gerade richten |
+| Y | Nachbrenner | | | zurück zum Schiff |
+| X + Y | Automap | | | |
+| X + A / X + B | nächste erste / zweite Waffe | | | |
+| X + links / rechts | rollen | | | |
+| X + hoch / runter | Scheinwerfer / Blick nach hinten | | | |
+| X + Start | Schnellspeichern (F9) | | | |
+
+- **Start im Flug** öffnet ein Menü: weiter, Optionen, Controller, speichern, laden, Briefing und Ziele, Automap,
+  Guide-Bot, Mission beenden.
+- **Controller** (dort und unter Options) zeigt die Belegung und stellt Empfindlichkeit und „hoch/runter umkehren“ ein.
+  Einzelne Tasten ändert Options → Config: Feld wählen, A, dann die neue Taste; „?“ löscht sie oder kehrt eine Achse um.
+- **Regler:** A auf − oder +, gedrückt halten geht schneller.
+- **Schreiben ohne Tastatur** (Pilot, Spielstand, Adresse): A auf dem Feld, dann hoch/runter = Zeichen, rechts =
+  nächstes, links = löschen, A = fertig.
 
 **Tastatur und Maus** funktionieren gleichzeitig mit dem Controller und wie am PC: Pfeiltasten und Maus drehen,
 A gibt Schub, Tab öffnet die Automap, F1 zeigt alle Tasten, F2 die Einstellungen. Umschalt + Tab öffnet Briefing
