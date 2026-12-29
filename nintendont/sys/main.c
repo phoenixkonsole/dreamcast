@@ -353,7 +353,7 @@ int main(void) {
 		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
 		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too, and the old
 		 * one once more after it: otherwise a new scene looks like a success. It has to win more than it costs in speed */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 900, ease, eased = 600; static s64 behind; static u64 began;
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
 			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
