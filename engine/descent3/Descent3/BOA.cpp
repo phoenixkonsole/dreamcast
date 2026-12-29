@@ -2753,9 +2753,9 @@ void ComputeAABB(bool f_full) {
               float val = ((float *)&split)[sp];
 
               for (count = 0; count < rp->num_bbf[j]; count++) {
-                if (((float *)(&rp->faces[rp->bbf_list[j][count]].max_xyz))[sp] <= val)
+                if (rp->faces[rp->bbf_list[j][count]].max_xyz[sp] <= val)
                   gel = 2;
-                else if (((float *)(&rp->faces[rp->bbf_list[j][count]].min_xyz))[sp] >= val)
+                else if (rp->faces[rp->bbf_list[j][count]].min_xyz[sp] >= val)
                   gel = 0;
                 else
                   gel = 1;
@@ -2790,7 +2790,7 @@ void ComputeAABB(bool f_full) {
               for (count = 0; count < rp->num_bbf[j]; count++) {
                 float val = ((float *)&split)[sp];
 
-                if (((float *)(&rp->faces[rp->bbf_list[j][count]].max_xyz))[sp] <= val) {
+                if (rp->faces[rp->bbf_list[j][count]].max_xyz[sp] <= val) {
                   rp->bbf_list[rp->num_bbf_regions][rp->num_bbf[rp->num_bbf_regions]++] = rp->bbf_list[j][count];
 
                   int t;
@@ -2800,7 +2800,7 @@ void ComputeAABB(bool f_full) {
 
                   rp->num_bbf[j]--;
                   count--;
-                } else if (((float *)(&rp->faces[rp->bbf_list[j][count]].min_xyz))[sp] >= val) {
+                } else if (rp->faces[rp->bbf_list[j][count]].min_xyz[sp] >= val) {
                   rp->bbf_list[rp->num_bbf_regions + 1][rp->num_bbf[rp->num_bbf_regions + 1]++] =
                       rp->bbf_list[j][count];
 
