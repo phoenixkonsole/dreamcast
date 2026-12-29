@@ -16,10 +16,10 @@ struct Rdp rdp;
 static u32 tmem[1024]; static u32 tmem_age = 1;
 /* the last block that was loaded: it is only copied when somebody wants to see it in the TMEM. Most textures are known,
  * and that can be seen where they come from */
-static struct { const u32 *s; u32 at, end; int dxt, on; u32 pitch, line, k, h; } late;    /* on: 1 a block, 2 a tile: h lines of k words */
+static struct { const u32 *s; u32 at, end; int dxt, on; u32 pitch, line, k, h, begun; } late;    /* on: 1 a block, 2 a tile: h lines of k words */
 static void settle_(void);
 static inline void settle(void) { if (late.on) settle_(); }
-void rdp_settle(void) { settle(); }
+static u32 turn = 1; void rdp_settle(void) { settle(); turn++; }       /* turn: as long as it stays, the program does not run and its memory stays as it is */
 #define TB(a) (((u8 *)tmem)[((a) & 4095) ^ 3])
 #define TH(a) (*(u16 *)((u8 *)tmem + (((a) & 4094) ^ 2)))
 
@@ -296,6 +296,18 @@ static inline void sums(const u32 *p, u32 n, u32 *x, u32 *y) {
 	for (; n >= 8; n -= 8, p += 8) { a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; a += p[4]; b += a; a += p[5]; b += a; a += p[6]; b += a; a += p[7]; b += a; }
 	for (; n; n--) { a += *p++; b += a; } *x = a; *y = b + (a << 7 | a >> 25);
 }
+/* the same for textures that still lie in the memory of the program: many programs load the same one again and again in a picture */
+static void sums_once(const u32 *p, u32 n, u32 *x, u32 *y) {
+	static struct { const u32 *p; u32 n, turn, a, b; } known[128]; if (!rdp.by_list || n < 32) { sums(p, n, x, y); return; }
+	u32 q = (u32)(size_t)p; __typeof__(&known[0]) k = &known[(q >> 3 ^ q >> 10 ^ n) & 127];
+	if (k->p != p || k->n != n || k->turn != turn) {
+		u32 a = 0, b = 0; k->p = p; k->n = n; k->turn = turn;
+		for (; n >= 8; n -= 8, p += 8) { a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; a += p[4]; b += a; a += p[5]; b += a; a += p[6]; b += a; a += p[7]; b += a; }
+		for (; n; n--) { a += *p++; b += a; } k->a = a; k->b = b;
+	}
+	u32 a = *x + k->a; *y += k->n * *x + k->b + (a << 7 | a >> 25); *x = a;
+}
+static int half_u, half_v;                          /* the second texture is so much smaller, as a shift */
 static u32 grain; static int grained;               /* the first texture is only grain on the second one: its mean instead */
 static u32 mean(const Tile *t, u32 sum) {
 	static struct { u32 sum, mean; } known[16]; int k = (sum ^ sum >> 9) & 15; if (known[k].sum == sum && known[k].mean) return known[k].mean;
@@ -337,18 +349,18 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 		if (late.on == 2) {
 			u32 n = ((bytes + 7) >> 3) * 2;
 			if (big.on || t->siz == 3 || second || at != late.at || t->line * 2u != late.line || (u32)rows > late.h || n > late.k || ((t->fmt == 2 || tlut) && late.end > 512)) settle_();
-			else { lines = 1; b += late.line * 0x01000193u + 0x9999; if (late.pitch == n) sums(late.s, n * rows, &a, &b); else { const u32 *p = late.s; for (int y = rows; y; y--, p += late.pitch) sums(p, n, &a, &b); } }
+			else { lines = 1; b += late.line * 0x01000193u + 0x9999; if (late.pitch == n) sums_once(late.s, n * rows, &a, &b); else { const u32 *p = late.s; for (int y = rows; y; y--, p += late.pitch) sums(p, n, &a, &b); } }
 		} else if (big.on || t->siz == 3 || second || at < late.at || end > late.end || ((t->fmt == 2 || tlut) && late.end > 512)) settle_();
 		else { from = late.s - late.at; b += (late.dxt << 10 ^ (at - late.at)) * 0x01000193u + 0x7777; }
 	}
 	if (!big.on && !lines) for (int y = 0; y < rows; y++) {
 		/* two sums, the second one of the first: this is most of the work for textures that are known */
 		u32 at = (t->tmem * 2 + y * t->line * 2) & 1023, n = (((t->siz == 3 ? bytes >> 1 : bytes) + 7) >> 3) * 2; if (n == t->line * 2u && (t->siz != 3 || (at & 511) + n * rows <= 512)) { n *= rows; y = rows; }
-		if (at + n <= 1024) sums(from + at, n, &a, &b); else { u32 k = 1024 - at; sums(&tmem[at], k, &a, &b); for (n -= k; n; n -= k) { k = n > 1024 ? 1024 : n; sums(tmem, k, &a, &b); } }
+		if (at + n <= 1024) { if (from == tmem) sums(from + at, n, &a, &b); else sums_once(from + at, n, &a, &b); } else { u32 k = 1024 - at; sums(&tmem[at], k, &a, &b); for (n -= k; n; n -= k) { k = n > 1024 ? 1024 : n; sums(tmem, k, &a, &b); } }
 		if (t->siz == 3) { at = (at & 511) | 512; if (at + n > 1024) n = 1024 - at; sums(&tmem[at], n, &a, &b); }
 	}
 	b = (b ^ b >> 15) * 0x85EBCA6Bu; b ^= b >> 13 ^ a;
-	if (t->fmt == 2 || tlut) { int from = t->siz ? 0 : t->pal * 16, k = t->siz ? 256 : 16; if (t->siz < 2) for (int i = 0; i < k; i++) MIX(tmem[(512 + (from + i) * 2) & 1023]); }
+	if (t->fmt == 2 || tlut) { int from = t->siz ? 0 : t->pal * 16, k = t->siz ? 256 : 16; if (t->siz < 2) for (int i = 0; i < k; i++) { u32 v = tmem[(512 + (from + i) * 2) & 1023]; a = (a ^ v) * 0x01000193u; b = (b << 5 | b >> 27) + v; } a ^= a >> 15; }
 	u64 key = (u64)b << 32 | a;
 	for (int i = bucket[key & 255]; i >= 0; i = cache[i].next) if (cache[i].key == key) { cache[i].used = frame_no; return &cache[i]; }
 	settle();
@@ -369,7 +381,10 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 			else if (variant == 2) {
 				static struct { u32 in, out; } known[256];      /* most textures have few colours */
 				In q; float o[4]; if (!y) { combine_prepare(); for (int i = 0; i < 256; i++) known[i].in = i ? 0 : 1; } u32 last = line[0] + 1, res = 0; static u32 row2[1024];
-				if (second) texel_row(second, sy, 0, cols, tlut, row2);
+				if (second) {
+					texel_row(second, sy >> half_v, 0, ((cols - 1) >> half_u) + 1, tlut, row2);
+					if (half_u) for (int x = cols - 1; x > 0; x--) row2[x] = row2[x >> half_u];
+				}
 				static int whole; if (!y) whole = second && mix_find();
 				if (whole) mix_row(line, row2, cols, w);
 				else for (int x = 0; x < w; x++) {
@@ -480,8 +495,11 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		hash_state = hs;
 		const Tile *t2 = NULL; int second = (tile + 1) & 7;
 		if (t1 & 8 && cyc == CYC_2 && !(rdp.hi >> 16 & 1) && rdp.tile[second].line) tile = second;      /* only the second counts */
-		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; if (b->line && b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl && b->tmem != a->tmem) {
-			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1; if (n > 1024 - at) n = 1024 - at;
+		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = 0;
+			int fits_ = b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl;
+			if (!fits_ && b->shs < 4 && b->sht < 4 && du >= 0 && dv >= 0 && du + dv && b->sl == 0 && b->tl == 0 && a->sl == 0 && a->tl == 0 && (a->masks ? a->masks - b->masks == du : !b->masks && b->sh >> 2 >= (a->sh >> 2) >> du) && (a->maskt ? a->maskt - b->maskt == dv : !b->maskt && b->th >> 2 >= (a->th >> 2) >> dv)) fits_ = 1, half_u = du, half_v = dv;
+			if (b->line && fits_ && b->tmem != a->tmem) {
+			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4; if (n > 1024 - at) n = 1024 - at;
 			settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
 		} else if (a->fmt == 4 && b->fmt < 3 && b->line && b->tmem != a->tmem && !(t1 & 8)) {
 			u32 at = a->tmem * 2 & 1023, rows = a->maskt ? 1 << a->maskt : ((a->th - a->tl) >> 2) + 1, n = rows * a->line * 2, x = a->siz | a->line << 5 | a->pal << 14, y = a->masks | a->maskt << 4; if (n > 1024 - at) n = 1024 - at;
@@ -794,12 +812,16 @@ static void settle_(void) {                         /* a line of the picture at 
 	const u32 *s = late.s, *end = s + (late.end - late.at); u32 *d = &tmem[late.at]; int dxt = late.dxt; late.on = 0;
 	if (!dxt) { for (; s + 8 <= end; s += 8, d += 8) { u32 p = s[0], q = s[1], v = s[2], w = s[3]; d[0] = p; d[1] = q; d[2] = v; d[3] = w; p = s[4]; q = s[5]; v = s[6]; w = s[7]; d[4] = p; d[5] = q; d[6] = v; d[7] = w; } for (; s < end; s += 2, d += 2) { d[0] = s[0]; d[1] = s[1]; } return; }
 	dxt = -dxt;                   /* counts down, the bit below 0 says when a line ends */
-	s32 left = 0x800; int turned = 0;
+	s32 left = 0x800 - (late.begun & 0x7FF); int turned = late.begun >> 11 & 1;
 	while (s < end) {
 		if (!turned) do { u32 p = s[0], q = s[1]; s += 2; d[0] = p; d[1] = q; d += 2; left += dxt; } while (left > 0 && s < end);
 		else do { u32 p = s[0], q = s[1]; s += 2; d[0] = q; d[1] = p; d += 2; left += dxt; } while (left > 0 && s < end);
 		while (left <= 0) { left += 0x800; turned ^= 1; }
 	}
+}
+static void settle_from(u32 from) {                /* only what lies behind: the rest is overwritten */
+	if (late.on == 1 && from > late.at) { u32 k = (from - late.at) >> 1; late.s += k * 2; late.at += k * 2; late.begun += k * late.dxt; }
+	settle_();
 }
 static void load_block(int n, int sl, int tl, int sh, int dxt) {
 	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, words = ((sh - sl + 1) * (4 << siz) + 63) >> 6; u32 a = rdp.timg.addr + ((tl * rdp.timg.width * 4 << siz) >> 3) + ((sl * 4 << siz) >> 3), at = t->tmem * 2, line = 0; from_.at = a; from_.pitch = 0;
@@ -814,8 +836,8 @@ static void load_block(int n, int sl, int tl, int sh, int dxt) {
 	const u32 *s = &RAM32(a);
 	if (t->siz == 3) { settle(); for (int i = 0; i < words * 2; i++) { int odd = line >> 11 & 1; u32 v = s[i], x = (at * 4 + i * 2) ^ (odd ? 4 : 0); TH(x & 0x7FF) = v >> 16; TH((x & 0x7FF) | 0x800) = v; if (i & 1) line += dxt; } return; }
 	if (at + words * 2 <= 1024) {
-		if (late.on && (late.at < at || late.end > at + words * 2)) settle_();
-		late.s = s; late.at = at; late.end = at + words * 2; late.dxt = dxt; late.on = 1; return;
+		if (late.on) { if (late.at < at) settle_(); else if (late.end > at + words * 2) settle_from(at + words * 2); }
+		late.s = s; late.at = at; late.end = at + words * 2; late.dxt = dxt; late.begun = 0; late.on = 1; return;
 	}
 	settle();
 	for (int i = 0; i < words; i++, line += dxt) { int o = line >> 11 & 1; tmem[(at + i * 2 + o) & 1023] = s[i * 2]; tmem[(at + i * 2 + 1 - o) & 1023] = s[i * 2 + 1]; }
@@ -849,6 +871,8 @@ static void load_tile(int n, int sl, int tl, int sh, int th) {
 }
 static void load_tlut(int n, int sl, int sh) {
 	Tile *t = &rdp.tile[n]; u32 a = rdp.timg.addr + (sl >> 2) * 2, at = t->tmem * 8; int k = ((sh - sl) >> 2) + 1; tmem_age++; rdp.dirty |= 2; if (late.end > (t->tmem & 511) * 2u || t->tmem * 2 + k * 2 > 1024) settle();
+	if (at + k * 8 <= 4096 && a + k * 2 <= rdram_size) { u32 *d = &tmem[at >> 2]; if (!(a & 3)) for (const u32 *p = &RAM32(a); k > 1; k -= 2, a += 4, d += 4) { u32 v = *p++, x = v >> 16, y = v << 16; x |= x << 16; y |= y >> 16; d[0] = x; d[1] = x; d[2] = y; d[3] = y; }
+		for (; k > 0; k--, a += 2, d += 2) { u32 v = RAM16(a); d[0] = d[1] = v << 16 | v; } return; }
 	for (int i = 0; i < k && a < rdram_size; i++, a += 2, at += 8) { u16 v = RAM16(a); TH(at) = TH(at + 2) = TH(at + 4) = TH(at + 6) = v; }
 }
 

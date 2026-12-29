@@ -8,7 +8,7 @@
 #include <dc/matrix.h>
 #endif
 
-enum { K_NONE, K_F3D, K_EX, K_EX2 };                /* families of programs */
+enum { K_NONE, K_F3D, K_EX, K_EX2, K_LAND };                /* families of programs */
 /* modes in the numbers of F3DEX2, which the others are brought to */
 enum { G_Z = 1, G_SHADE = 4, G_FRONT = 0x200, G_BACK = 0x400, G_FOG = 0x10000, G_LIGHT = 0x20000, G_TEXGEN = 0x40000, G_LINEAR = 0x80000, G_SMOOTH = 0x200000 };
 typedef struct { Point p; float x, y, z, w; u32 rgba; u8 out; } Vert;        /* out: bits of the sides where it lies outside */
@@ -162,7 +162,7 @@ static float side(const Vert *v, int n) {           /* inside is positive */
 }
 static int front_side(const Vert *a, const Vert *b, const Vert *c) {      /* 1: is not to be seen */
 	if (!(g.mode & (G_FRONT | G_BACK))) return 0;
-	float k = (b->p.x - a->p.x) * (c->p.y - a->p.y) - (c->p.x - a->p.x) * (b->p.y - a->p.y); if (g.sx < 0) k = -k; if (g.sy < 0) k = -k;
+	float k = (b->p.x - a->p.x) * (c->p.y - a->p.y) - (c->p.x - a->p.x) * (b->p.y - a->p.y); if (g.sx < 0) k = -k; if (g.sy < 0 && g.kind != K_LAND) k = -k;
 	return (g.mode & G_BACK && k >= 0) || (g.mode & G_FRONT && k <= 0 && !(g.rej && g.mode & G_BACK));       /* not every program knows "both" */
 }
 static void triangle_(int ia, int ib, int ic, int flat);
@@ -329,8 +329,162 @@ static int sprites(int two, u32 a, u32 b, u32 *to) {
 	return 0;
 }
 
+
+/* ---- one maker's program for landscapes. Lists are chains of blocks with 256 bytes of commands, which begin with the address of
+ * the next one; many commands are followed by data. Corners have 8 bytes and only a place: colours come from a table and
+ * places in the texture from the triangle. And there is a command for a tile of ground. */
+static struct { u32 table[64]; float s, t; } land;
+enum { BLOCK_END = 0x108 };
+/* colour and texture for a corner. With fog its alpha is that of the corner */
+static inline void dress(Vert *v, u32 c) {
+	if (g.mode & G_FOG) c = (c & ~255u) | (v->rgba & 255);
+	if (v->rgba == c) return;
+	const float part = 1 / 255.f; v->rgba = c; v->p.r = (int)(c >> 24) * part; v->p.g = (int)(c >> 16 & 255) * part; v->p.b = (int)(c >> 8 & 255) * part; v->p.stamp = 0;
+	if (!(g.mode & G_FOG)) v->p.a = v->p.fog = (int)(c & 255) * part;
+}
+static inline void at_texel(Vert *v, float s, float t) { v->p.s = s; v->p.t = t; }
+static void land_corners(const s16 (*from)[3], int n) {      /* only the place; the colour is black until it gets one */
+	const Mat *m = &g.both; Vert *v = g.v; const int fog = g.mode & G_FOG;
+#ifdef _arch_dreamcast
+	mat_load((const matrix_t *)&g.both); (void)m;
+#endif
+	for (; n--; v++, from++) {
+		float x = (*from)[0], y = (*from)[1], z = (*from)[2], a = 0;
+#ifdef _arch_dreamcast
+		{ float w = 1; mat_trans_nodiv(x, y, z, w); v->x = x; v->y = y; v->z = z; v->w = w; }
+#else
+		v->x = ROW(0); v->y = ROW(1); v->z = ROW(2); v->w = ROW(3);
+#endif
+		v->out = outside(v->x, v->y, v->z, v->w); if (v->w >= .001f) place(v);
+		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; a = f < 0 ? 0 : f > 1 ? 1 : f; }
+		v->rgba = (int)(a * 255.f); v->p.r = v->p.g = v->p.b = 0; v->p.a = v->p.fog = a; v->p.stamp = 0;
+	}
+}
+static void land_triangles(const u32 *w, u32 a, u32 b, int four) {      /* w: which colours, then places in the texture */
+	int k[4] = { (b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, (b >> 24) / 5 }; if (rdp_late()) { rdp_none(); return; }
+	for (int i = 0; i < 3 + four; i++) {
+		if (k[i] >= 80) return;
+		Vert *v = &g.v[k[i]]; dress(v, land.table[w[0] >> (i == 3 ? 26 : 18 - i * 8) & 63]);
+		if (a & 2) { u32 st = w[2 + i]; at_texel(v, (s16)(st >> 16) * land.s, (s16)st * land.t); }
+	}
+	triangle(k[0], k[1], k[2], 0); if (four) triangle(k[0], k[2], k[3], 0);
+}
+/* a flat rectangle on the ground with four heights */
+static void land_flat(const u32 *w, u32 a, u32 b) {
+	const int x = (s16)(w[6] >> 16), y = (s16)w[6] * 16, z = (s16)(w[7] >> 16), step = w[7] & 0xFFFF; const float uv = (s16)w[5] / 32.f;
+	const s16 p[4][3] = { { x, y + (s32)(b >> 16), z }, { x + step, y + (s32)(b & 0xFFFF), z }, { x, y + (s32)(w[0] >> 16), z + step }, { x + step, y + (s32)(w[0] & 0xFFFF), z + step } };
+	land_corners(p, 4); static const u8 from[4] = { 1, 2, 3, 4 };
+	for (int i = 0; i < 4; i++) { dress(&g.v[i], w[from[i]]); at_texel(&g.v[i], i & 1 ? uv : 0, i & 2 ? 0 : uv); }
+	int first = (g.v[1].p.z < g.v[2].p.z) ^ (a >> 8 & 1);
+	if (first) triangle(0, 1, 3, 0); triangle(0, 3, 2, 0); if (!first) triangle(0, 1, 3, 0);
+}
+/* A tile of ground: heights and colours in memory, both sides with n points, and only each 2nd, 4th for one that is far away.
+ * What lies between the points of the coarser one moves there slowly, and the edges fit to those of the neighbours */
+static struct Spot { int h; s16 c[4]; } spot[5 * 5];
+static inline void mix(struct Spot *o, const struct Spot *p, const struct Spot *q, int part, int own) {      /* part, own: of 65536; q has part, p the rest */
+#define MIX(f) { int m = p->f + (((q->f - p->f) * part) >> 16); o->f = m + (((o->f - m) * own) >> 16); }
+	MIX(h) for (int i = 0; i < 4; i++) MIX(c[i])
+}
+static void land_edge(int at, int step, int n, int other, int blend) {      /* other: the neighbour is coarser or finer */
+	struct Spot *s = &spot[at];
+	if (other) {
+		for (int i = 1; i < n - 1; i += 2) mix(&s[i * step], &s[(i - 1) * step], &s[(i + 1) * step], 32768, 0);
+		if (blend) for (int i = 1; i < n - 1; i++) if (i & 3 && (i | 3) < n) mix(&s[i * step], &s[(i & ~3) * step], &s[((i & ~3) + 4) * step], (i & 3) << 14, 65536 - blend);
+	} else if (blend) for (int i = 1; i < n - 1; i += 2) mix(&s[i * step], &s[(i - 1) * step], &s[(i + 1) * step], 32768, 65536 - blend);
+}
+static void land_tile(const u32 *w, u32 a, u32 b) {
+	const int all = a >> 16 & 255, far_ = a & 255, n = ((all - 1) >> far_) + 1; if (n < 2 || n > 5 || far_ > 4) return;
+	const u32 high = w[0] & 0x7FFFFF, tint = w[1] & 0x7FFFFF; int coarse = a >> 12 & 15, row = ((all - 1) >> coarse) + 1; coarse -= far_;
+	if (high + all * all > rdram_size || tint + row * row * 4 > rdram_size) return;
+	const int mask = coarse > 0 ? (1 << coarse) - 1 : 0;
+	for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+		struct Spot *s = &spot[j * n + i]; s->h = (s8)RAM8(high + (((j * all) + i) << far_)) << 4;
+		int x = coarse >= 0 ? i >> coarse : i << -coarse, y = coarse >= 0 ? j >> coarse : j << -coarse; u32 at = tint + (y * row + x) * 4, c = RAM32(at & ~3u), d = c;
+		if (i & mask || j & mask) { u32 to = at + (i & mask ? 4 : 0) + (j & mask ? row * 4 : 0); d = to + 4 <= rdram_size ? RAM32(to & ~3u) : c; }
+		for (int k = 0; k < 4; k++) s->c[k] = ((c >> (24 - k * 8) & 255) + (d >> (24 - k * 8) & 255)) >> 1;
+	}
+	if (n > 2) {
+		land_edge(0, 1, n, (b >> 8 & 255) != far_, w[4] & 0xFFFF);
+		land_edge((n - 1) * n, 1, n, (b & 255) != far_, w[5] >> 16);
+		land_edge(0, n, n, (b >> 24) != far_, w[3] & 0xFFFF);
+		land_edge(n - 1, n, n, (b >> 16 & 255) != far_, w[4] >> 16);
+		const int blend = w[3] >> 16;
+		if (blend) for (int j = 1; j < n - 1; j++) for (int i = 1; i < n - 1; i++) { int d = (i & 1) + (j & 1 ? n : 0); struct Spot *s = &spot[j * n + i]; if (d) mix(s, s - d, s + d, 32768, 65536 - blend); }
+	}
+	const int x = (s16)(w[6] >> 16), y = (s16)w[6] * 16, z = (s16)(w[7] >> 16), step = w[7] & 0xFFFF; const float uv = (s16)w[5] / 32.f; s16 p[25][3]; int k = 0;
+	for (int i = 0; i < n; i++) for (int j = 0; j < n; j++, k++) { p[k][0] = x + i * step; p[k][1] = y + spot[j * n + i].h; p[k][2] = z + j * step; }
+	land_corners((const s16 (*)[3])p, k); k = 0; u8 out = 63; for (int i = 0; i < n * n; i++) out &= g.v[i].out; if (out) return;
+	for (int i = 0; i < n; i++) for (int j = 0; j < n; j++, k++) { const s16 *c = spot[j * n + i].c; dress(&g.v[k], (u32)c[0] << 24 | c[1] << 16 | c[2] << 8 | c[3]); at_texel(&g.v[k], i * uv, (n - 1 - j) * uv); }
+	/* from the back to the front */
+	struct { float z; u8 a, b, c; } t[32 + 8], *e = t;
+#define TRI(p_, q_, r_) { e->a = p_; e->b = q_; e->c = r_; e->z = g.v[e->a].p.z + g.v[e->b].p.z + g.v[e->c].p.z; if (a & 0x100) e->z = -e->z; e++; }
+	for (int i = 0; i < n - 1; i++) for (int j = 0; j < n - 1; j++) { int o = i * n + j; TRI(o, o + n, o + n + 1) TRI(o, o + n + 1, o + 1) }
+	const int l = n - 1;                            /* what could stay open where the points of the neighbour are others */
+	for (int i = 0; i + 2 <= l; i += 2) {
+		if ((b >> 8 & 255) != far_) TRI(i * n, (i + 2) * n, (i + 1) * n)
+		if ((b & 255) != far_) TRI(i * n + l, (i + 1) * n + l, (i + 2) * n + l)
+		if (b >> 24 != far_) TRI(i, i + 1, i + 2)
+		if ((b >> 16 & 255) != far_) TRI(l * n + i, l * n + i + 2, l * n + i + 1)
+	}
+	u8 order[40]; int c = e - t;
+	for (int i = 0; i < c; i++) { int q = i; for (; q && t[order[q - 1]].z < t[i].z; q--) order[q] = order[q - 1]; order[q] = i; }
+	for (int i = 0; i < c; i++) triangle(t[order[i]].a, t[order[i]].b, t[order[i]].c, 0);
+}
+/* a picture that always faces the eye, at the place of a corner: w: colour of the fog, size, size in the texture */
+static void land_picture(const u32 *w, u32 a, u32 b) {
+	int k = (a >> 8 & 255) / 5; if (k >= 80 || rdp_late()) return; const Vert *v = &g.v[k]; if (v->out & (15 | OUT_NEAR) || v->w < .001f) return;
+	float wide = (s16)(w[1] >> 16), high = (s16)w[1]; if (a & 1) { float t = wide; wide = high; high = t; }
+	const float iw = 1 / v->w, ex = fabsf(wide * iw * g.sx * .5f * g.proj[0][0]), ey = fabsf(high * iw * g.sy * .5f * g.proj[1][1]);
+	int x0 = (v->p.x - ex) * 4, y0 = (v->p.y - ey) * 4, x1 = (v->p.x + ex) * 4, y1 = (v->p.y + ey) * 4; if (x1 <= x0 || y1 <= y0 || x1 <= 0 || y1 <= 0) return;
+	float tw = (s16)(w[2] >> 16), th = (s16)w[2], ds = tw * 16.f / (a & 1 ? ey : ex), dt = th * 16.f / (a & 1 ? ex : ey), s = a & 2 ? tw : 0, t = a & 4 ? th : 0; if (a & 2) ds = -ds; if (a & 4) dt = -dt;
+	if (x0 < 0) { *(a & 1 ? &t : &s) -= x0 * (a & 1 ? dt : ds) * (1 / 128.f); x0 = 0; } if (y0 < 0) { *(a & 1 ? &s : &t) -= y0 * (a & 1 ? ds : dt) * (1 / 128.f); y0 = 0; }
+	if (x1 > 4095) x1 = 4095; if (y1 > 4095) y1 = 4095; if (x1 <= x0 || y1 <= y0) return;
+	u32 c[2] = { 0xEE000000, (u32)(int)(v->p.z * 32768.f) << 16 }; rdp_command(c); c[0] = 0xFA000000; c[1] = b; rdp_command(c);
+	if (g.mode & G_FOG) { c[0] = 0xF8000000; c[1] = (w[0] & ~255u) | (v->rgba & 255); rdp_command(c); }
+	rdp_texrect(x0, y0, x1, y1, g.tex_tile, (int)s - 16, (int)t - 16, (int)ds, (int)dt, a & 1);
+}
+static void land_mode(int high, u32 keep, u32 set) { u32 *w = high ? &rdp.hi : &rdp.lo, n = (*w & keep) | set; if (*w != n) { *w = n; rdp.dirty |= high ? 3 : 1; } }
+static void land_list(u32 list) {
+	u32 stack[24][2], block = list & 0x7FFFF8, pc = block + 8; int sp_ = 0, budget = 400000;
+	rdp.tight = -1; g.kind = K_LAND; g.depth = 0; g.fresh = 1; g.tex_on = 0; g.mode = 0; g.no_near = g.five = g.narrow = 0; land_mode(1, 0, 0xEF000000); land_mode(0, 0, 0);
+	while (budget-- > 0) {
+		if (pc + 48 > rdram_size) return;
+		const u32 *w = &RAM32(pc); const u32 a = w[0], b = w[1], op = a >> 24, to = b & 0x7FFFF8; w += 2; pc += 8;
+		switch (op) {
+		case 0x01: if (a & 0x10000) mat_read(g.proj, to); else { mat_read(g.model[0], to); mat_mul(g.both, g.model[0], g.proj); g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; } break;
+		case 0x02: { u32 n = ((a & 0xFFFF) + 8) >> 3 << 3; if (n > sizeof land.table) n = sizeof land.table; if (to + n <= rdram_size) memcpy(land.table, &RAM32(to), n); break; }
+		case 0x03: if ((a >> 16 & 255) == 0x80) { viewport(pc); g.sy = -g.sy; } else { land.s = ((s16)(w[0] >> 16) + (w[2] >> 16) * (1 / 65536.f)) * (1 / 32.f); land.t = ((s16)w[0] + (w[2] & 0xFFFF) * (1 / 65536.f)) * (1 / 32.f); } pc += 16; break;
+		case 0x04: {
+			int n = a >> 10 & 63; if (n > 64 || to + n * 8 > rdram_size || rdp_late()) break; s16 p[64][3]; const u32 *s = &RAM32(to);
+			for (int i = 0; i < n; i++, s += 2) { p[i][0] = s[0] >> 16; p[i][1] = s[0]; p[i][2] = s[1] >> 16; }
+			land_corners((const s16 (*)[3])p, n); break;
+		}
+		case 0x05: pc += 32; if (rdp_late()) { rdp_none(); break; } if (a & 0x200) land_flat(w, a, b); else land_tile(w, a, b); break;
+		case 0x06: if (sp_ >= 24) return; stack[sp_][0] = block; stack[sp_++][1] = pc; block = to; pc = to + 8; continue;
+		case 0x07: block = to; pc = to + 8; continue;
+		case 0xB3: case 0xBE: land_mode(op == 0xBE, w[0], b); pc += 8; break;
+		case 0xB4: case 0xBF: land_triangles(w, a, b, op == 0xB4); pc += a & 2 ? 24 : 8; break;
+		case 0xB5: pc = block + BLOCK_END; break;
+		case 0xB6: g.mode &= ~old_mode(b); break;
+		case 0xB7: g.mode |= old_mode(b); break;
+		case 0xB8: if (!sp_) return; block = stack[--sp_][0]; pc = stack[sp_][1]; continue;
+		case 0xB9: case 0xBA: other(op == 0xBA, a >> 8 & 255, a & 255, b); break;
+		case 0xBB: g.tex_on = a & 1; g.tex_tile = a >> 8 & 7; break;
+		case 0xBC: if ((a & 255) == 8) g.fm = (s32)b * (1 / 65536.f); else if ((a & 255) == 10) g.fo = (s32)b * (1 / 65536.f); break;
+		case 0xBD: land_picture(w, a, b); pc += 16; break;
+		case 0xE4: case 0xE5: rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(w[0] >> 16), (s16)w[0], (s16)(w[1] >> 16), (s16)w[1], op == 0xE5); pc += 8; break;
+		case 0xE6: case 0xE7: case 0xE8: break;
+		case 0xE9: rdp_command(w - 2); ev_in(EV_DP, 4000); break;
+		case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, b & 0x7FFFFF }; if (op == 0xFF) rdp_screen(c); rdp_command(c); break; }
+		default: if (op >= 0xC0) rdp_command(w - 2);
+		}
+		if (pc == block + BLOCK_END) { block = RAM32(block) & 0x7FFFF8; pc = block + 8; }
+	}
+}
+
 int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
 	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = g.rej = g.foggy = g.sprites = g.own = 0;
+	if (data + 256 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (d[24] == 0x0FFAF006 && d[25] == 0x7FFF0000 && d[0x36] == 0x150414F0 && d[0x37] == 0x14D415B4) return K_LAND; }
 	for (u32 i = 0; i < 2048 && data + i + 80 < rdram_size; i++) if (RAM8(data + i) == 'R' && RAM8(data + i + 1) == 'S' && RAM8(data + i + 2) == 'P') {
 		int n = 0; for (; n < 79; n++) { char c = RAM8(data + i + n); if (c < 32) break; s[n] = c; } s[n] = 0;
 		if (!strncmp(s, "RSP SW Version", 14)) k = K_F3D;
@@ -345,10 +499,10 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 	return k;
 }
 /* Some programs start a list before it is finished: it ends with a jump to itself until the processor has written the rest */
-static struct { int on, sp, kind; u32 list, pc, stack[24], ends[25]; } hold;
+static struct { int on, sp, kind; u32 screens, others, synced; u32 list, pc, stack[24], ends[25]; } hold;
 static void gfx_list(u32 list, u32 ucode, int kind);
 static void modes_new(void) { if ((rdp.hi & 0xFFFFFF) != 0x080CFF || rdp.lo) { rdp.hi = 0xEF080CFF; rdp.lo = 0; rdp.dirty |= 3; } }       /* what every program begins with */
-static int gfx_task_(u32 list, int kind) { rdp.by_list = 1; gfx_list(list, 0, kind); rdp.by_list = 0; rdp_settle(); return !hold.on; }
+static int gfx_task_(u32 list, int kind) { rdp.by_list = 1; if (kind == K_LAND) land_list(list); else gfx_list(list, 0, kind); rdp.by_list = 0; rdp_settle(); return !hold.on; }
 int gfx_task(u32 list, u32 ucode, int kind) { (void)ucode; hold.on = 0; return gfx_task_(list, kind); }
 int gfx_held(void) { return hold.on; }
 int gfx_goes_on(void) {
@@ -357,21 +511,35 @@ int gfx_goes_on(void) {
 }
 static void gfx_list(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind;
-	if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
+	const int goes_on = hold.on; if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
 	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; g.own_mat = g.own_at = 0; modes_new(); }
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
-	static struct { u32 at; u8 good, synced, waits; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = 0; }
-	u32 screens = 0, others = 0, synced = 0;
-#define WAIT if (PHYS(b) == pc - 8 && a & 0x10000) { me->waits = 1; me->good = 0; hold.on = 1; hold.sp = sp_; hold.kind = kind; hold.list = list; hold.pc = pc - 8; memcpy(hold.stack, stack, sizeof stack); memcpy(hold.ends, ends, sizeof ends); return; }
-#define END_LIST do { if (screens == 1 && !others && me->synced == synced && !me->waits) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
+	static struct { u32 at; u8 good, synced, waits, deep; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = me->deep = 0; }
+	u32 screens = 0, others = 0, synced = 0; if (goes_on) { screens = hold.screens; others = hold.others; synced = hold.synced; }
+#define WAIT if (PHYS(b) == pc - 8 && a & 0x10000) { me->waits = 1; me->deep |= sp_ != 0; hold.on = 1; hold.screens = screens; hold.others = others; hold.synced = synced; hold.sp = sp_; hold.kind = kind; hold.list = list; hold.pc = pc - 8; memcpy(hold.stack, stack, sizeof stack); memcpy(hold.ends, ends, sizeof ends); return; }
+#define END_LIST do { if (screens == 1 && !others && me->synced == synced && !me->deep) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
 	while (budget-- > 0) {
-		if (rdp_skips && me->good == 8) { if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); } return; }     /* it is left out: the rest of the list, too */
+		if (rdp_skips && me->good == 8) {           /* it is left out: the rest of the list, too */
+			if (me->waits && !g.own) {              /* but not before the program has written its end */
+				if (sp_) { pc = stack[0]; sp_ = 0; }
+				for (; budget > 0; budget--) {
+					if (pc + 8 > rdram_size) return;
+					const u32 a = RAM32(pc), b = RAM32(pc + 4), op = a >> 24; pc += 8;
+					if (op == (kind == K_EX2 ? 0xDFu : 0xB8u)) break;
+					if (op == (kind == K_EX2 ? 0xDEu : 0x06u) && a & 0x10000) { WAIT pc = PHYS(b); }
+				}
+			}
+			if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); }
+			return;
+		}
 #ifdef HIST
 		static int most; if (400000 - budget > most) { most = 400000 - budget; if (!(most % 20000)) say("long list: %d at %08x, first %08x", most, pc, list); }
 #endif
 		if (pc == ends[sp_]) goto end;
 		if (pc + 8 > rdram_size) return;
-		const u32 *w = &RAM32(pc & ~3u); u32 a = w[0], b = w[1], op = a >> 24; pc += 8;
+		const u32 *w = &RAM32(pc & ~3u); u32 a = w[0], b, op = a >> 24; pc += 8;
+		if (op - 0xE6 < 3 && !g.sprites) { u32 end = ends[sp_]; for (; pc != end && pc + 8 <= rdram_size && (a = w[2]) >> 24 >= 0xE6 && a >> 24 <= 0xE8; pc += 8) w += 2; continue; }      /* they wait for something: many programs have one between any two others */
+		b = w[1];
 		if (g.sprites) {
 			if (op == 0xE4 && pc + 8 <= rdram_size && w[2] >> 24 == (kind == K_EX2 ? 0x04 : 0xB0)) { g.half0 = a; g.half1 = b; continue; }
 			u32 to; int r = sprites(kind == K_EX2, a, b, &to); if (r == 2) { if (sp_ < 24 && !(a & 0x10000)) stack[sp_++] = pc; pc = to; ends[sp_] = ~0u; } if (r) continue;
