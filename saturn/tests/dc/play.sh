@@ -72,7 +72,8 @@ for g in "$@"; do case $g in
  x6) K="600:start 850:start 950:start 1100:a 1300:a $(alt 1500 9000 50 a)";;
  x7) K="400:start 700:start 850:start 1000:a 1150:a $($h 1700 9000 up) $($h 2440 2470 right) $($h 2570 2600 left) $(for i in $(seq 2880 260 9000); do $h $i $((i+60)) right; done)";;
  x8) K="600:start 800:start 1000:a 1200:a 2300:down 2360:down 2420:down 2480:down 2560:a 2800:start 3000:a $(alt 3300 9000 70 c) $(alt 3335 9000 70 b) $($h 3290 3700 up) $($h 3700 4300 right) $($h 4300 4700 down) $($h 4700 6000 right)";;
- fv|mv) K="$(alt 300 2900 200 start) $(alt 400 2900 200 a) $(alt 3000 9000 40 a) $(alt 3015 9000 70 b) $(alt 3030 9000 110 right)";;
+ fv) K="$(alt 300 2900 200 start) $(alt 400 2900 200 a) $(alt 3000 9000 40 a) $(alt 3015 9000 70 b) $(alt 3030 9000 110 right)";;
+ mv) K="$(alt 300 2900 200 start) $(alt 400 2900 200 a) $(alt 3000 9000 40 a) $(alt 3015 9000 70 b) $(alt 3030 9000 110 right)";;
  sm) K="$(alt 300 2100 200 start) $(alt 400 2100 200 a) $($h 2100 9000 right) $(alt 2110 9000 60 a) $(alt 2140 9000 90 b)";;
  tr) K="1300:start 1500:start 1700:start 1850:start 2000:start $($h 2700 9000 up) $(alt 2900 9000 300 a)";;
  tf) K="$(alt 300 2100 200 start) $(alt 400 3400 200 a) 3700:start 3850:start $($h 3900 9000 a) $(alt 4300 9000 60 left)";;
