@@ -41,9 +41,11 @@ static float zlevel, zbase, near_iw; static int in_depth, epochs;
 #define STEP 1.000004f
 static struct { s16 x0, y0, x1, y1; } part[8]; static int parts, part_epochs; static float part_level, high;       /* fields of the picture whose depth was cleared by themselves: they do not touch, so all can begin at the same level */
 /* Things with depth lie between zbase and zbase * DEEP, what follows on them above that. Twice in a picture, and the end must stay below 170000: from
- * there on Flycast takes all for equally near. So it begins low; DEEP is how much farther than the nearest point something may be */
-#define DEEP 16384.f
-static void depth_reset(void) { zlevel = 1 / 26000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
+ * there on Flycast takes all for equally near. So it begins low; DEEP is how much farther than the nearest point something may be:
+ * with 16384 a house and a ship vanished behind the sky */
+#define DEEP 131072.f
+#define ABOVE 1.1f                              /* from one kind to the next: four times in a picture, so not more than needed */
+static void depth_reset(void) { zlevel = 1 / 160000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
@@ -591,12 +593,12 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 /* ---- depth: see the head of this file */
 static int using_z(void) { return (rdp.lo & 0x30) && CYCLE < 2; }
 static float order(void) {                          /* for things without depth: the next one is nearer */
-	if (in_depth) { in_depth = 0; zlevel = zbase * DEEP * 2; if (zlevel < high) zlevel = high; }
+	if (in_depth) { in_depth = 0; zlevel = zbase * DEEP * ABOVE; if (zlevel < high) zlevel = high; }
 	zlevel *= STEP;
 	return zlevel;
 }
 static float base_of_depth(void) {
-	if (!in_depth) { in_depth = 1; if (epochs < 2) { zbase = zlevel * 2; epochs++; } }
+	if (!in_depth) { in_depth = 1; if (epochs < 2) { zbase = zlevel * ABOVE; epochs++; } }
 	return zbase;
 }
 static void depth_cleared(int x0, int y0, int x1, int y1) {
