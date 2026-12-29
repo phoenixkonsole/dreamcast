@@ -31,6 +31,20 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #    include "../fgame/entity.h"
 #endif
 
+#ifdef MOHAA_PORT // there is no memory for a whole saved game
+extern "C" void MOH_SaveWrite(const void *data, size_t size);
+extern "C" void MOH_SaveRead(void *data, size_t size);
+extern "C" void MOH_SaveObject(const char *classname); // whose fields follow; NULL: its end
+extern "C" void MOH_SaveMark(int number);
+extern "C" void MOH_SaveHint(const void *data, size_t size);
+extern "C" int  MOH_SaveClasses(int count); // the number of objects is known at the end and needed at the start
+#else
+static void MOH_SaveWrite(const void *data, size_t size) {}
+static void MOH_SaveRead(void *data, size_t size) {}
+static void MOH_SaveObject(const char *classname) {}
+static int MOH_SaveClasses(int count) { return 0; }
+#endif
+
 enum {
     ARC_NULL,
     ARC_Vector,
@@ -78,6 +92,10 @@ ArchiveFile::ArchiveFile()
     bufferlength = 0;
     writing      = 0;
     opened       = 0;
+#ifdef MOHAA_PORT
+    packed = false;
+    stream = 0;
+#endif
 }
 
 ArchiveFile::~ArchiveFile()
@@ -87,7 +105,14 @@ ArchiveFile::~ArchiveFile()
 
 void ArchiveFile::Close()
 {
-    if (writing) {
+#ifdef MOHAA_PORT
+    if (stream) {
+        gi.FS_FCloseFile(stream);
+        stream = 0;
+        pos    = buffer;
+    }
+#endif
+    if (writing && !packed) {
         gi.FS_WriteFile(filename.c_str(), buffer, length);
     }
 
@@ -169,6 +194,39 @@ qboolean ArchiveFile::Seek(size_t newpos)
     return true;
 }
 
+#ifdef MOHAA_PORT
+static const size_t streamRoom = 4096;
+
+bool ArchiveFile::OpenStream(const char *name)
+{
+    long size = gi.FS_FOpenFile(name, &stream, qtrue, qtrue);
+
+    if (size <= 0 || !stream) {
+        stream = 0;
+        return false;
+    }
+
+    buffer = (byte *)gi.Malloc(streamRoom);
+    ahead  = gi.FS_Read(buffer, size < streamRoom ? size : streamRoom, stream);
+    if (ahead < 4 || !memcmp(buffer, "CSVG", 4)) {
+        // this one is packed
+        gi.FS_FCloseFile(stream);
+        gi.Free(buffer);
+        buffer = NULL;
+        stream = 0;
+        return false;
+    }
+
+    length       = size;
+    bufferlength = streamRoom;
+    filename     = name;
+    pos          = buffer;
+    writing      = false;
+    opened       = true;
+    return true;
+}
+#endif
+
 qboolean ArchiveFile::OpenRead(const char *name)
 {
     byte *tempbuf;
@@ -180,6 +238,18 @@ qboolean ArchiveFile::OpenRead(const char *name)
     if (!name) {
         return false;
     }
+
+#ifdef MOHAA_PORT
+    packed = !strcmp(name, "save");
+    if (packed) {
+        pos    = NULL;
+        opened = true;
+        return true;
+    }
+    if (OpenStream(name)) {
+        return true;
+    }
+#endif
 
     length = gi.FS_ReadFile(name, (void **)&tempbuf, qtrue);
     if (length == (size_t)(-1) || length == 0) {
@@ -231,6 +301,15 @@ qboolean ArchiveFile::OpenRead(const char *name)
 
 qboolean ArchiveFile::OpenWrite(const char *name)
 {
+#ifdef MOHAA_PORT
+    packed = !strcmp(name, "save");
+    if (packed) {
+        pos    = NULL;
+        opened = true;
+        return true;
+    }
+#endif
+
     this->length = 0;
     // 4 MiB buffer
     this->bufferlength = 4 * 1024 * 1024;
@@ -249,6 +328,38 @@ qboolean ArchiveFile::Read(void *dest, size_t size)
         return false;
     }
 
+    if (packed) {
+        MOH_SaveRead(dest, size);
+        pos += size;
+        return true;
+    }
+
+#ifdef MOHAA_PORT
+    if (stream) {
+        byte *to = (byte *)dest;
+        while (size) {
+            size_t part = buffer + ahead - pos;
+            if (!part) {
+                ahead = gi.FS_Read(buffer, streamRoom, stream);
+                pos   = buffer;
+                if (!ahead || ahead > streamRoom) {
+                    ahead = 0;
+                    return false;
+                }
+                continue;
+            }
+            if (part > size) {
+                part = size;
+            }
+            memcpy(to, pos, part);
+            pos += part;
+            to += part;
+            size -= part;
+        }
+        return true;
+    }
+#endif
+
     if ((pos + size) > (buffer + length)) {
         return false;
     }
@@ -261,6 +372,12 @@ qboolean ArchiveFile::Read(void *dest, size_t size)
 
 qboolean ArchiveFile::Write(const void *source, size_t size)
 {
+    if (packed) {
+        MOH_SaveWrite(source, size);
+        pos += size;
+        return true;
+    }
+
     if ((pos + size) > (buffer + bufferlength)) {
         byte *oldbuf;
 
@@ -288,8 +405,36 @@ qboolean ArchiveFile::Write(const void *source, size_t size)
     return true;
 }
 
+#ifdef MOHAA_PORT
+static const unsigned numberRoom = 16384;
+extern "C" unsigned short *MOH_SaveNumbers(); // so many, all of them 0
+
+int Archiver::UniqueObject(LightClass *obj)
+{
+    if (!numbers) {
+        return classpointerList.AddUniqueObject(obj);
+    }
+
+    unsigned at = ((size_t)obj >> 3) * 2654435761u >> 18;
+    while (numbers[at] && classpointerList.ObjectAt(numbers[at]) != obj) {
+        at = (at + 1) & (numberRoom - 1);
+    }
+    if (!numbers[at]) {
+        if (classpointerList.NumObjects() >= numberRoom * 3 / 4) {
+            FileError("Too many objects.");
+            return 0;
+        }
+        numbers[at] = classpointerList.AddObject(obj);
+    }
+    return numbers[at];
+}
+#endif
+
 Archiver::Archiver()
 {
+#ifdef MOHAA_PORT
+    numbers = NULL;
+#endif
     archivemode = ARCHIVE_WRITE;
     fileerror   = false;
     harderror   = true;
@@ -345,7 +490,9 @@ void Archiver::Close(void)
         return;
     }
 
-    if (archivemode == ARCHIVE_WRITE) {
+    if (archivemode == ARCHIVE_WRITE && archivefile.packed) {
+        MOH_SaveClasses(classpointerList.NumObjects());
+    } else if (archivemode == ARCHIVE_WRITE) {
         int    numobjects;
         size_t pos;
 
@@ -441,7 +588,11 @@ qboolean Archiver::Read(const char *name, qboolean harderror)
     gi.DPrintf("%s\n", info.c_str());
 
     // setup out class pointers
-    ArchiveInteger(&num);
+    if (archivefile.packed) {
+        num = MOH_SaveClasses(-1);
+    } else {
+        ArchiveInteger(&num);
+    }
     classpointerList.Resize(num);
     null = NULL;
     for (i = 1; i <= num; i++) {
@@ -475,12 +626,25 @@ qboolean Archiver::Create(const char *name, qboolean harderror)
     info = ArchiveInfo;
     ArchiveString(&info);
 
+#ifdef MOHAA_PORT
+    if (archivefile.packed) {
+        numbers = MOH_SaveNumbers();
+    }
+#endif
     numclassespos = archivefile.Tell();
-    ArchiveInteger(&numZero);
+    if (!archivefile.packed) {
+        ArchiveInteger(&numZero);
+    }
     Reset();
 
     return true;
 }
+
+#ifdef MOHAA_PORT
+#    define MOH_UNIQUE UniqueObject
+#else
+#    define MOH_UNIQUE classpointerList.AddUniqueObject
+#endif
 
 /****************************************************************************************
 
@@ -621,7 +785,7 @@ void Archiver::ArchiveObjectPointer(LightClass **ptr)
         }
     } else {
         if (*ptr) {
-            index = classpointerList.AddUniqueObject(*ptr);
+            index = MOH_UNIQUE(*ptr);
         } else {
             index = ARCHIVE_NULL_POINTER;
         }
@@ -658,7 +822,7 @@ void Archiver::ArchiveObjectPointer(Class **ptr)
         }
     } else {
         if (*ptr) {
-            index = classpointerList.AddUniqueObject(*ptr);
+            index = MOH_UNIQUE(*ptr);
         } else {
             index = ARCHIVE_NULL_POINTER;
         }
@@ -699,7 +863,7 @@ void Archiver::ArchiveSafePointer(SafePtrBase *ptr)
             Class *obj;
 
             obj   = ptr->Pointer();
-            index = classpointerList.AddUniqueObject(obj);
+            index = MOH_UNIQUE(obj);
         } else {
             index = ARCHIVE_NULL_POINTER;
         }
@@ -838,15 +1002,21 @@ Class *Archiver::ReadObject(void)
 
     ArchiveInteger(&index);
     objstart = archivefile.Pos();
+    if (archivefile.packed) {
+        MOH_SaveObject(classname.c_str());
+    }
 
     obj = (Class *)cls->newInstance();
     if (!obj) {
         FileError("Failed to on new instance of class %s.", classname.c_str());
     } else {
         obj->Archive(*this);
+        if (archivefile.packed) {
+            MOH_SaveObject(NULL);
+        }
     }
 
-    if (!fileerror) {
+    if (!fileerror && !archivefile.packed) {
         endpos = archivefile.Pos();
         if ((endpos - objstart) > size) {
             FileError("Object read past end of object's data");
@@ -919,10 +1089,16 @@ void Archiver::ArchiveObject(Class *obj)
 
         ArchiveInteger(&index);
         objstart = archivefile.Pos();
+        if (archivefile.packed) {
+            MOH_SaveObject(classname.c_str());
+        }
 
         obj->Archive(*this);
+        if (archivefile.packed) {
+            MOH_SaveObject(NULL);
+        }
 
-        if (!fileerror) {
+        if (!fileerror && !archivefile.packed) {
             endpos = archivefile.Pos();
             if ((endpos - objstart) > size) {
                 FileError("Object read past end of object's data");
@@ -977,15 +1153,21 @@ void Archiver::ArchiveObject(Class *obj)
 #endif
 
         // write out pointer index for this class pointer
-        index = classpointerList.AddUniqueObject(obj);
+        index = MOH_UNIQUE(obj);
         ArchiveInteger(&index);
 
         if (!fileerror) {
             objstart = archivefile.Tell();
+            if (archivefile.packed) {
+                MOH_SaveObject(classname.c_str());
+            }
             obj->Archive(*this);
+            if (archivefile.packed) {
+                MOH_SaveObject(NULL);
+            }
         }
 
-        if (!fileerror) {
+        if (!fileerror && !archivefile.packed) {
             endpos = archivefile.Tell();
             size   = endpos - objstart;
             archivefile.Seek(sizepos);
@@ -1011,7 +1193,7 @@ void Archiver::ArchiveObjectPosition(LightClass *obj)
         ArchivePosition(&index);
         classpointerList.AddObjectAt(index, (Class *)obj);
     } else {
-        index = classpointerList.AddUniqueObject((Class *)obj);
+        index = MOH_UNIQUE((Class *)obj);
         ArchivePosition(&index);
     }
 }
@@ -1020,6 +1202,22 @@ qboolean Archiver::ObjectPositionExists(void *obj)
 {
     return classpointerList.IndexOfObject((Class *)obj) != 0;
 }
+
+#ifdef MOHAA_PORT
+void Archiver::Mark(int number)
+{
+    if (archivefile.packed) {
+        MOH_SaveMark(number);
+    }
+}
+
+void Archiver::Hint(const void *data, size_t size)
+{
+    if (archivefile.packed) {
+        MOH_SaveHint(data, size);
+    }
+}
+#endif
 
 void Archiver::CheckRead(void)
 {
@@ -1129,6 +1327,10 @@ void Archiver::CheckType(int type)
     unsigned int t;
 
     assert((type >= 0) && (type < ARC_NUMTYPES));
+
+    if (archivefile.packed) {
+        return;
+    }
 
     if (archivemode == ARCHIVE_READ) {
         if (!fileerror) {

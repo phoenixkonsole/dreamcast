@@ -83,6 +83,10 @@ byte *startBulkNavMemory = NULL;
 static byte *navPieces[64];
 static int   navPiece, navLeft;
 
+// while the ways are read: the height of the floor under each node
+static float *loadFloor;
+static int    loadNode;
+
 static byte *NavMemory(int size)
 {
     byte *p;
@@ -171,7 +175,7 @@ PathInfo *PathSearch::GeneratePath(PathInfo *path)
     ParentNode = Node->Parent;
     if (ParentNode) {
         pathway = &ParentNode->Child[Node->pathway];
-        VectorSub2D(path_end, pathway->pos2, current_path->dir);
+        VectorSub2D(path_end, PATHWAY_END(pathway), current_path->dir);
         current_path->dist = VectorNormalize2D(current_path->dir);
 
         if (path->dist) {
@@ -180,8 +184,8 @@ PathInfo *PathSearch::GeneratePath(PathInfo *path)
         }
 
         if (pathway->dist) {
-            VectorCopy(pathway->pos2, current_path->point);
-            VectorCopy2D(pathway->dir, current_path->dir);
+            VectorCopy(PATHWAY_END(pathway), current_path->point);
+            PATHWAY_DIR(ParentNode, pathway, current_path->dir);
             current_path->dist      = pathway->dist;
             current_path->bAccurate = true;
             assert(current_path->dist > -1e+07 && current_path->dist < 1e+07);
@@ -192,8 +196,8 @@ PathInfo *PathSearch::GeneratePath(PathInfo *path)
              Node = ParentNode, ParentNode = ParentNode->Parent) {
             pathway = &ParentNode->Child[Node->pathway];
             if (pathway->dist) {
-                VectorCopy(pathway->pos2, current_path->point);
-                VectorCopy2D(pathway->dir, current_path->dir);
+                VectorCopy(PATHWAY_END(pathway), current_path->point);
+                PATHWAY_DIR(ParentNode, pathway, current_path->dir);
                 current_path->dist = pathway->dist;
                 assert(current_path->dist > -1e+07 && current_path->dist < 1e+07);
                 current_path->bAccurate = true;
@@ -201,7 +205,7 @@ PathInfo *PathSearch::GeneratePath(PathInfo *path)
             }
         }
 
-        VectorCopy(pathway->pos1, current_path->point);
+        VectorCopy(PATHWAY_START(Node, pathway), current_path->point);
         VectorCopy2D(path_startdir, current_path->dir);
         current_path->dist = Node->g;
         assert(current_path->dist > -1e+07 && current_path->dist < 1e+07);
@@ -237,8 +241,8 @@ PathInfo *PathSearch::GeneratePathNear(PathInfo *path)
         pathway = &ParentNode->Child[Node->pathway];
 
         if (pathway->dist) {
-            VectorCopy(pathway->pos2, path->point);
-            VectorCopy2D(pathway->dir, path->dir);
+            VectorCopy(PATHWAY_END(pathway), path->point);
+            PATHWAY_DIR(ParentNode, pathway, path->dir);
             path->dist = pathway->dist;
 
             current_path->bAccurate = true;
@@ -249,8 +253,8 @@ PathInfo *PathSearch::GeneratePathNear(PathInfo *path)
              Node = ParentNode, ParentNode = ParentNode->Parent) {
             pathway = &ParentNode->Child[Node->pathway];
             if (pathway->dist) {
-                VectorCopy(pathway->pos2, current_path->point);
-                VectorCopy2D(pathway->dir, current_path->dir);
+                VectorCopy(PATHWAY_END(pathway), current_path->point);
+                PATHWAY_DIR(ParentNode, pathway, current_path->dir);
                 current_path->dist      = pathway->dist;
                 current_path->bAccurate = true;
                 assert(current_path->dist > -1e+07 && current_path->dist < 1e+07);
@@ -258,7 +262,7 @@ PathInfo *PathSearch::GeneratePathNear(PathInfo *path)
             }
         }
 
-        VectorCopy(pathway->pos1, current_path->point);
+        VectorCopy(PATHWAY_START(Node, pathway), current_path->point);
         VectorCopy2D(path_startdir, current_path->dir);
         current_path->dist = Node->g;
     } else {
@@ -292,8 +296,8 @@ PathInfo *PathSearch::GeneratePathAway(PathInfo *path)
         pathway = &ParentNode->Child[Node->pathway];
 
         if (pathway->dist) {
-            VectorCopy(pathway->pos2, current_path->point);
-            VectorCopy2D(pathway->dir, current_path->dir);
+            VectorCopy(PATHWAY_END(pathway), current_path->point);
+            PATHWAY_DIR(ParentNode, pathway, current_path->dir);
             current_path->dist = pathway->dist;
 
             current_path->bAccurate = true;
@@ -305,8 +309,8 @@ PathInfo *PathSearch::GeneratePathAway(PathInfo *path)
              Node = ParentNode, ParentNode = ParentNode->Parent) {
             pathway = &ParentNode->Child[Node->pathway];
             if (pathway->dist) {
-                VectorCopy(pathway->pos2, current_path->point);
-                VectorCopy2D(pathway->dir, current_path->dir);
+                VectorCopy(PATHWAY_END(pathway), current_path->point);
+                PATHWAY_DIR(ParentNode, pathway, current_path->dir);
                 current_path->dist      = pathway->dist;
                 current_path->bAccurate = true;
                 assert(current_path->dist > -1e+07 && current_path->dist < 1e+07);
@@ -314,8 +318,8 @@ PathInfo *PathSearch::GeneratePathAway(PathInfo *path)
             }
         }
 
-        VectorCopy(pathway->pos1, current_path->point);
-        VectorCopy2D(pathway->pos1, current_path->point);
+        VectorCopy(PATHWAY_START(Node, pathway), current_path->point);
+        VectorCopy2D(PATHWAY_START(Node, pathway), current_path->point);
 
         current_path->dist = Node->g;
 
@@ -429,7 +433,7 @@ int PathSearch::FindPath(
             }
 
             if (vLeashHome) {
-                VectorSub2D(pathway->pos2, vLeashHome, vDist);
+                VectorSub2D(PATHWAY_END(pathway), vLeashHome, vDist);
                 if (VectorLength2DSquared(vDist) > fLeashDistSquared) {
                     continue;
                 }
@@ -459,7 +463,7 @@ int PathSearch::FindPath(
                 }
             }
 
-            VectorSub2D(end, pathway->pos2, delta);
+            VectorSub2D(end, PATHWAY_END(pathway), delta);
             NewNode->h = VectorLength2D(delta);
 
             f = (int)((float)g + NewNode->h);
@@ -477,7 +481,7 @@ int PathSearch::FindPath(
                 NewNode->pathway   = i;
                 NewNode->g         = (float)g;
                 NewNode->f         = (float)f;
-                NewNode->m_PathPos = pathway->pos2;
+                NewNode->m_PathPos = PATHWAY_END(pathway);
                 NewNode->findCount = findFrame;
                 NewNode->inopen    = true;
 
@@ -631,7 +635,7 @@ int PathSearch::FindPathNear(
                 }
             }
 
-            VectorSub2D(end, pathway->pos2, delta);
+            VectorSub2D(end, PATHWAY_END(pathway), delta);
             NewNode->h = VectorLength2D(delta);
 
             f = (int)((float)g + NewNode->h);
@@ -649,7 +653,7 @@ int PathSearch::FindPathNear(
                 NewNode->pathway   = i;
                 NewNode->g         = (float)g;
                 NewNode->f         = (float)f;
-                NewNode->m_PathPos = pathway->pos2;
+                NewNode->m_PathPos = PATHWAY_END(pathway);
                 NewNode->findCount = findFrame;
                 NewNode->inopen    = true;
 
@@ -780,7 +784,7 @@ int PathSearch::FindPathAway(
             }
 
             if (vLeashHome) {
-                VectorSub2D(pathway->pos2, vLeashHome, vDist);
+                VectorSub2D(PATHWAY_END(pathway), vLeashHome, vDist);
                 if (VectorLength2DSquared(vDist) > fLeashDistSquared) {
                     continue;
                 }
@@ -810,7 +814,7 @@ int PathSearch::FindPathAway(
                 }
             }
 
-            VectorSub2D(pathway->pos2, avoid, delta);
+            VectorSub2D(PATHWAY_END(pathway), avoid, delta);
             NewNode->h = VectorNormalize2D(delta);
             NewNode->h += fBias - DotProduct2D(delta, vPreferredDir);
 
@@ -822,7 +826,7 @@ int PathSearch::FindPathAway(
                 NewNode->pathway   = i;
                 NewNode->g         = (float)g;
                 NewNode->f         = (float)f;
-                NewNode->m_PathPos = pathway->pos2;
+                NewNode->m_PathPos = PATHWAY_END(pathway);
                 NewNode->findCount = findFrame;
                 NewNode->inopen    = true;
 
@@ -977,7 +981,7 @@ PathNode *PathSearch::FindCornerNodeForWall(
                 }
             }
 
-            VectorSub2D(end, pathway->pos2, dir);
+            VectorSub2D(end, PATHWAY_END(pathway), dir);
             NewNode->h = VectorNormalize2D(dir);
 
             f = (int)((float)g + NewNode->h);
@@ -992,7 +996,7 @@ PathNode *PathSearch::FindCornerNodeForWall(
             NewNode->pathway   = i;
             NewNode->g         = (float)g;
             NewNode->f         = (float)f;
-            NewNode->m_PathPos = pathway->pos2;
+            NewNode->m_PathPos = PATHWAY_END(pathway);
             NewNode->findCount = findFrame;
             NewNode->inopen    = true;
 
@@ -1233,7 +1237,7 @@ void PathSearch::UpdatePathwaysForBadPlace(const Vector& origin, float radius, i
 
         for (j = node->virtualNumChildren; j > 0; j--) {
             pathway_t& pathway = node->Child[j - 1];
-            if (PointToSegmentDistanceSquared(origin, pathway.pos1, pathway.pos2) < radiusSqr) {
+            if (PointToSegmentDistanceSquared(origin, PATHWAY_START(node, &pathway), PATHWAY_END(&pathway)) < radiusSqr) {
                 for (k = 0; k < 2; k++) {
                     if ((1 << k) & team) {
                         pathway.badPlaceTeam[k] += dir;
@@ -1744,15 +1748,15 @@ void DrawAllConnections(void)
                 }
             }
 
-            p1 = path->pos1 + Vector(0, 0, 36);
-            p2 = path->pos2 + Vector(0, 0, 36);
+            p1 = Vector(PATHWAY_START(node, path)) + Vector(0, 0, 36);
+            p2 = Vector(PATHWAY_END(path)) + Vector(0, 0, 36);
 
             if (node->nodenum < to->nodenum || !reverse) {
                 // draw connected lines in green
                 G_DebugLine(p1, p2, 0, 1, 0, 1);
 
                 if (!reverse) {
-                    dir   = Vector(path->pos2) - Vector(path->pos1);
+                    dir   = Vector(PATHWAY_END(path)) - Vector(PATHWAY_START(node, path));
                     dir.z = 0;
                     VectorNormalize(dir);
 
@@ -2740,11 +2744,20 @@ void PathSearch::ArchiveStaticLoad(Archiver& arc)
     }
 
     bulkNavMemory = startBulkNavMemory + size;
+#ifdef MOHAA_PORT
+    loadFloor = nodecount ? (float *)gi.Malloc(nodecount * sizeof(float)) : NULL;
+    for (i = 0; i < nodecount; i++) {
+        loadFloor[i] = 1e10f;
+    }
+#endif
 
     for (i = 0; i < nodecount; i++) {
         node = new PathNode;
 
         arc.ArchiveObjectPosition(node);
+#ifdef MOHAA_PORT
+        loadNode = i;
+#endif
         node->ArchiveStatic(arc);
         node->nodenum = i;
 
@@ -2760,6 +2773,20 @@ void PathSearch::ArchiveStaticLoad(Archiver& arc)
             LoadAddToGrid(x + 1, y + 1);
         }
     }
+
+#ifdef MOHAA_PORT
+    for (i = 0; i < nodecount; i++) {
+        node = pathnodes[i];
+        VectorCopy(node->origin, node->floorPos);
+        if (loadFloor[i] < 1e9f) {
+            node->floorPos[2] = loadFloor[i];
+        }
+    }
+    if (loadFloor) {
+        gi.Free(loadFloor);
+        loadFloor = NULL;
+    }
+#endif
 
     for (x = 0; x < PATHMAP_GRIDSIZE; x++) {
         for (y = 0; y < PATHMAP_GRIDSIZE; y++) {
@@ -3059,9 +3086,15 @@ void PathNode::CheckPathToDefault(PathNode *node, pathway_t *pathway)
 
     if (CheckMove(start, end, &pathway->fallheight, 15.5f)) {
         pathway->dist = dist;
+#ifndef MOHAA_PORT
         VectorCopy2D(delta, pathway->dir);
-        start.copyTo(pathway->pos1);
-        end.copyTo(pathway->pos2);
+#endif
+        start.copyTo(PATHWAY_START(this, pathway));
+#ifdef MOHAA_PORT
+        end.copyTo(node->floorPos);
+#else
+        end.copyTo(PATHWAY_END(pathway));
+#endif
         ConnectTo(node);
     }
 }
@@ -3285,9 +3318,29 @@ void PathNode::ArchiveStatic(Archiver& arc)
         arc.ArchiveShort(&Child[i].node);
         arc.ArchiveShort(&Child[i].fallheight);
         arc.ArchiveFloat(&Child[i].dist);
+#ifdef MOHAA_PORT
+        vec3_t start, end;
+        vec2_t dir;
+        if (!arc.Loading()) {
+            VectorCopy(floorPos, start);
+            VectorCopy(PATHWAY_END(&Child[i]), end);
+            PATHWAY_DIR(this, &Child[i], dir);
+        }
+        arc.ArchiveVec2(dir);
+        arc.ArchiveVec3(start);
+        arc.ArchiveVec3(end);
+        if (arc.Loading()) {
+            if (Child[i].node < 0 || Child[i].node >= PathSearch::nodecount) {
+                gi.Error(ERR_DROP, "a way leads to node %d of %d", Child[i].node, PathSearch::nodecount);
+            }
+            loadFloor[loadNode]      = start[2];
+            loadFloor[Child[i].node] = end[2];
+        }
+#else
         arc.ArchiveVec2(Child[i].dir);
         arc.ArchiveVec3(Child[i].pos1);
         arc.ArchiveVec3(Child[i].pos2);
+#endif
 
         if (arc.Loading()) {
             Child[i].numBlockers = 0;
@@ -3299,8 +3352,14 @@ void PathNode::ArchiveStatic(Archiver& arc)
     }
 }
 
+#ifdef MOHAA_PORT
+extern "C" void MOH_SaveObject(const char *classname);
+#endif
 void PathNode::ArchiveDynamic(Archiver& arc)
 {
+#ifdef MOHAA_PORT
+    MOH_SaveObject("PathNode");
+#endif
     SimpleEntity::SimpleArchive(arc);
 
     arc.ArchiveObjectPosition(this);
@@ -3310,6 +3369,23 @@ void PathNode::ArchiveDynamic(Archiver& arc)
 
     if (numChildren != virtualNumChildren) {
         for (int i = 0; i < virtualNumChildren; i++) {
+#ifdef MOHAA_PORT // the rest is in the file with the paths: only the order changes
+            byte  blockers = Child[i].numBlockers;
+            short other    = Child[i].node;
+            arc.ArchiveByte(&blockers);
+            arc.ArchiveShort(&other);
+            if (arc.Loading()) {
+                for (int k = i; k < virtualNumChildren; k++) {
+                    if (Child[k].node == other) {
+                        pathway_t way = Child[k];
+                        Child[k]      = Child[i];
+                        Child[i]      = way;
+                        break;
+                    }
+                }
+                Child[i].numBlockers = blockers;
+            }
+#else
             arc.ArchiveByte(&Child[i].numBlockers);
             arc.ArchiveShort(&Child[i].node);
             arc.ArchiveShort(&Child[i].fallheight);
@@ -3317,6 +3393,7 @@ void PathNode::ArchiveDynamic(Archiver& arc)
             arc.ArchiveVec2(Child[i].dir);
             arc.ArchiveVec3(Child[i].pos1);
             arc.ArchiveVec3(Child[i].pos2);
+#endif
         }
     }
 }

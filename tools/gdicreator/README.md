@@ -11,13 +11,15 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
+| [Cro-Mag Rally](#cro-mag-rally) | a free game, downloaded by the creator |
 | [Speed Dreams](#speed-dreams) | a free racing simulator, downloaded by the creator |
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
+| [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -137,6 +139,7 @@ or [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf/win32/), 
 former FTP server, checks its SHA-256, shows the licence in it and goes on after you have accepted it. Nothing
 in the installer is run. Converting takes about two minutes.
 
+Up to four players share the screen, or play through a network. The music is new, not that of the original.
 Tested in Flycast only, not on a real console. The full version does not work. The images contain data by
 id Software and are only for yourself. Controls and state: [rtcw/README.md](../../rtcw/README.md) (German).
 
@@ -145,6 +148,43 @@ python tools/gdicreator/gdicreator.py --rtcw OUTPUT --gdi
 ```
 
 After changes to the engine: `make -C rtcw creator`.
+
+### Quake II
+
+The creator downloads the demo (39 MB) from [Yamagi](https://deponie.yamagi.org/quake2/idstuff/) or
+[GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), checks its SHA-256, shows the licence in it
+and goes on after you have accepted it. Nothing in the installer is run. Converting takes about a minute.
+
+Up to four players share the screen, or play through a network. Next to the disc the creator puts the folder
+`Quake2_PC`: the same game for Windows and Linux, which plays together with the console, as do other programs for Quake II in the
+levels of the demo. Finding games on the internet needs a [meeting point](../../quake2/online/README.md#english); there is no public
+one yet. The demo has no music, so the converter makes three new
+pieces of its own. Tested in Flycast only, not on a real console, and the full version does not work. The images contain
+data by id Software and are only for yourself. Controls and state:
+[quake2/README.md](../../quake2/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --quake2 OUTPUT --gdi
+```
+
+### Kingpin
+
+**For adults only:** Kingpin shows brutal violence and has very coarse language. The disc holds a program of its own
+that reads the levels, figures, pictures and sounds of the PC demo and rebuilds the game; nothing of the original
+program is on it. People may act differently from the original. The creator downloads the demo (110 MB) from the
+[Internet Archive](https://archive.org/details/KingpinLifeOfCrime), checks its SHA-256 and shows the licence in it.
+Converting takes about two minutes.
+
+Up to four players share the screen, or play through a network, together with PCs: the creator also makes the
+folder `Kingpin_PC` with the program for Windows and Linux. The original Kingpin cannot join. The music is new, not that of the original.
+Tested in Flycast only, not on a real console. The full version does not work. The images contain data by Xatrix and
+Interplay and are only for yourself. Controls and state: [quake2/README.md](../../quake2/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --kingpin OUTPUT --gdi
+```
+
+After changes to one of the two: `make -C quake2 creator creator-pc SDL=FOLDER`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -170,7 +210,8 @@ checks its SHA-256, shows the terms in it and goes on after you have accepted th
 is run. Converting takes about a minute. Voices and music are new: a demo downloaded by an older
 version lacks them, so the creator downloads it once more.
 
-You play the mission of the demo. Tested in Flycast only, not on a real console. The full version does not work.
+You play the mission of the demo. Save and load in the pause menu, on a memory card with about 150 free blocks (near the end of the mission a save can be too large for the card);
+after a defeat it goes on at the last checkpoint. Subtitles can be switched off. Tested in Flycast only, not on a real console. The full version does not work.
 The images contain data by Electronic Arts and are only for yourself. Controls and state:
 [mohaa/README.md](../../mohaa/README.md) (German).
 
@@ -217,6 +258,19 @@ python tools/gdicreator/gdicreator.py --ja OUTPUT --gdi
 
 After changes to the engine: `make -C jediknight creator GAME=jk2` (or `ja`).
 
+### Cro-Mag Rally
+
+The complete racing game by Pangea Software in the free new edition by Iliyas Jorio, with nine tracks, eight arenas and
+split screen for up to four players, one controller each. The creator downloads it (144 MB) after you have accepted the
+licence. It is under CC BY-NC-SA 4.0: you may pass discs on under the same terms, but not sell them. Tested in Flycast only.
+It runs at an even 60 frames per second there; with four players about half of the 17 tracks and arenas change to an even 30 for part or all of the race. More: [cromag/README.md](../../cromag/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag OUTPUT --gdi
+```
+
+After changes: `make -C cromag creator`.
+
 ### Redline Atlas
 
 A racing game made for this project, complete with three tracks and three cars of its own, a road book with 24 events,
@@ -236,6 +290,24 @@ python tools/gdicreator/gdicreator.py FOLDER_OR_ZIP --redline OUTPUT --gdi
 ```
 
 After changes: `make -C redline creator`.
+
+### Sega Saturn
+
+An emulator that starts a game of the Sega Saturn on the Dreamcast, without a BIOS. Give it an image of your own disc: CUE with BIN or WAV,
+CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks. Keep such discs to yourself.
+
+**Without a game** the creator makes a disc that asks for an original Saturn CD: open the lid, change the disc, close the lid.
+Whether the drive of a real Dreamcast goes along with it is **not tested**; an emulator can only show the course of it.
+
+Not every game will work, and heavy scenes run slower than on a Saturn: the README of the emulator lists what was tried and how fast it was,
+in Flycast only. More: [saturn/README.md](../../saturn/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py GAME.cue --saturn OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
+```
+
+After changes: `make -C saturn creator`.
 
 ### Sodium Nights
 
@@ -404,13 +476,15 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
+| [Cro-Mag Rally](#cro-mag-rally-1) | freies Spiel, der Creator lädt es |
 | [Speed Dreams](#speed-dreams-1) | freier Rennsimulator, der Creator lädt ihn |
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
+| [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -533,6 +607,7 @@ oder von der [GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/wolf
 früheren FTP-Servers von id Software, prüft ihre SHA-256, zeigt die enthaltene Lizenz und macht weiter, wenn du
 zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert etwa zwei Minuten.
 
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Die Musik ist neu, nicht die des Originals.
 Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten
 von id Software und sind nur für dich selbst. Steuerung und Stand: [rtcw/README.md](../../rtcw/README.md).
 
@@ -541,6 +616,43 @@ python tools/gdicreator/gdicreator.py --rtcw ZIEL --gdi
 ```
 
 Nach Änderungen an der Engine: `make -C rtcw creator`.
+
+### Quake II
+
+Der Creator lädt die Demo (39 MB) von [Yamagi](https://deponie.yamagi.org/quake2/idstuff/) oder der
+[GWDG](https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/), prüft ihre SHA-256, zeigt die enthaltene
+Lizenz und macht weiter, wenn du zugestimmt hast. Aus dem Installer wird nichts ausgeführt. Das Umwandeln dauert
+etwa eine Minute.
+
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz. Neben die Disc legt der Creator
+den Ordner `Quake2_PC`: dasselbe Spiel für Windows und Linux, das mit der Konsole zusammen spielt, ebenso wie andere Programme für
+Quake II in den Leveln der Demo. Um Spiele im Internet zu finden, braucht es einen
+[Treffpunkt](../../quake2/online/README.md); einen öffentlichen gibt es noch nicht. Die Demo hat keine Musik, deshalb berechnet der
+Umwandler drei neue Stücke. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von id Software und sind nur für dich selbst. Steuerung und Stand:
+[quake2/README.md](../../quake2/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --quake2 ZIEL --gdi
+```
+
+### Kingpin
+
+**Nur für Erwachsene:** Kingpin zeigt brutale Gewalt und hat eine sehr derbe Sprache. Auf der Disc ist ein eigenes
+Programm, das die Level, Figuren, Bilder und Töne der PC-Demo liest und das Spiel nachbildet; vom Originalprogramm ist
+nichts darauf. Die Leute können sich anders verhalten als im Original. Der Creator lädt die Demo (110 MB) aus dem
+[Internet Archive](https://archive.org/details/KingpinLifeOfCrime), prüft ihre SHA-256 und zeigt die enthaltene Lizenz.
+Das Umwandeln dauert etwa zwei Minuten.
+
+Bis zu vier Spieler teilen sich den Bildschirm oder spielen über das Netz, auch mit PCs: Der Creator legt dafür den
+Ordner `Kingpin_PC` mit dem Programm für Windows und Linux an. Das originale Kingpin kann nicht mitspielen. Die Musik ist neu, nicht die des Originals.
+Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten von
+Xatrix und Interplay und sind nur für dich selbst. Steuerung und Stand: [quake2/README.md](../../quake2/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --kingpin ZIEL --gdi
+```
+
+Nach Änderungen an einem der beiden: `make -C quake2 creator creator-pc SDL=ORDNER`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -567,7 +679,8 @@ prüft ihre SHA-256, zeigt die enthaltenen Bedingungen und macht weiter, wenn du
 wird nichts ausgeführt. Das Umwandeln dauert etwa eine Minute. Stimmen und Musik sind neu: Einer Demo, die eine
 ältere Version geladen hat, fehlen sie, deshalb lädt der Creator sie einmal neu.
 
-Gespielt wird die Mission der Demo. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
+Gespielt wird die Mission der Demo. Speichern und Laden geht im Pausenmenü, auf einer Memory Card mit etwa 150
+freien Blöcken; nach einer Niederlage geht es am letzten Checkpoint weiter. Untertitel sind abschaltbar. Nur in Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht
 nicht. Die Images enthalten Daten von Electronic Arts und sind nur für dich selbst. Steuerung und Stand:
 [mohaa/README.md](../../mohaa/README.md).
 
@@ -614,6 +727,21 @@ python tools/gdicreator/gdicreator.py --ja ZIEL --gdi
 
 Nach Änderungen an der Engine: `make -C jediknight creator GAME=jk2` (oder `ja`).
 
+### Cro-Mag Rally
+
+Das vollständige Rennspiel von Pangea Software in der freien Neuausgabe von Iliyas Jorio, mit neun Strecken, acht Arenen
+und geteiltem Bild für bis zu vier Spieler mit je einem Controller. Der Creator lädt es (144 MB), sobald du die Lizenz
+angenommen hast. Es steht unter CC BY-NC-SA 4.0: Discs darfst du unter denselben Bedingungen weitergeben, aber nicht
+verkaufen. Nur in Flycast getestet, dort sind es gleichmäßige 60 Bilder pro Sekunde, zu viert auf etwa der Hälfte der 17 Strecken und
+Arenen zeitweise oder ganz gleichmäßige 30. Mehr:
+[cromag/README.md](../../cromag/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --cromag ZIEL --gdi
+```
+
+Nach Änderungen: `make -C cromag creator`.
+
 ### Redline Atlas
 
 Ein Rennspiel aus diesem Projekt, vollständig mit drei eigenen Strecken und Autos, einem Road Book mit 24 Prüfungen, Verkehr
@@ -635,6 +763,24 @@ python tools/gdicreator/gdicreator.py ORDNER_ODER_ZIP --redline ZIEL --gdi
 ```
 
 Nach Änderungen: `make -C redline creator`.
+
+### Sega Saturn
+
+Ein Emulator, der ein Spiel des Sega Saturn auf der Dreamcast startet, ohne BIOS. Gib ihm das Image deiner eigenen Disc: CUE mit BIN oder WAV,
+CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren. Behalte solche Discs für dich.
+
+**Ohne Spiel** entsteht eine Disc, die nach einer originalen Saturn-CD fragt: Deckel auf, Disc wechseln, Deckel zu.
+Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**. Ein Emulator zeigt nur den Ablauf.
+
+Nicht jedes Spiel wird gehen, und schwere Szenen laufen langsamer als auf dem Saturn. Was probiert wurde und wie schnell es war, nur in Flycast,
+steht in [saturn/README.md](../../saturn/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py SPIEL.cue --saturn ZIEL --gdi
+python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
+```
+
+Nach Änderungen: `make -C saturn creator`.
 
 ### Sodium Nights
 

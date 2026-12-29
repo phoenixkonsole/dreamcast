@@ -16,10 +16,13 @@ from PIL import Image  # noqa: E402
 
 from tdata import ac3d, base, cars, texts, world  # noqa: E402
 
+from . import forms  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = ("sc-boxer-96", "sc-cavallo-360", "sc-deckard-conejo", "sc-fmc-gt4", "sc-kanagawa-z35gts", "sc-kongei-kk8s", "sc-lynx-220", "sc-murasama-nsx", "sc-spirit-300")
 ROBOT = "usr_sc"
 PAINTS = 6
+FORMS = forms.Forms                     # tdata would ask a compiler for simpler forms, which not every PC has
 NOT_A_PAINT = re.compile(r"-(int|preview|rpm|speed|n|shadow)$")
 
 
@@ -72,26 +75,19 @@ def find_tracks(dirs):
     return [(c, n, f) for (c, n), f in sorted(out.items(), key=lambda x: (("road", "oval", "dirt").index(x[0][0]), x[0][1]))]
 
 
-def sample(pic, uv, _grey={}):
-    """world.sample, but the one shadow picture is made grey only once, not for each of a thousand parts"""
-    if id(pic) not in _grey:
-        _grey[id(pic)] = pic, pic[..., :3].mean(-1, dtype=np.float32) / 255
-    g = _grey[id(pic)][1]
-    h, w = g.shape
-    u, v = uv[..., 0] % 1 * w - .5, uv[..., 1] % 1 * h - .5
-    x, y = np.floor(u).astype(int), np.floor(v).astype(int)
-    a, b = u - x, v - y
-    at = lambda i, j: g[(y + j) % h, (x + i) % w]  # noqa: E731
-    return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b
+def note(name, simpler):
+    if getattr(simpler, "missed", 0):
+        print(f"{name}: {simpler.missed} of {simpler.at} forms are not in forms.bin")
 
 
 def do_track(dirs, out, name, folder, number):
     x = text(f"{folder}/{name}.xml")
     f = world.Finder([folder] + [p for d in dirs for p in (f"{d}/data/textures", f"{d}/data/objects") if os.path.isdir(p)])
-    world.sample = sample
+    world.simplify = simpler = FORMS(name)
     data = world.pack(f"{folder}/{first(x, '3d description', name + '.acc')}", f, x, f.get(first(x, "background image", "background.png")), name)
     with open(f"{out}/TR{number:02d}.BIN", "wb") as o:
         o.write(data)
+    note(name, simpler)
 
 
 def engine_file(d, car, x):
@@ -224,9 +220,11 @@ def do_car(d, out, name, number):
     wheel = f.get("wheel3d.png")
     wheel = wheel[:, :wheel.shape[0]]           # the rim at four speeds; the tread beside it is left out
     cars.ac3d = SimpleNamespace(load=lambda p: body(p, name))
+    cars.simplify = simpler = FORMS(name)
     data = cars.pack(f"{folder}/{name}.acc", f, skins, wheel, name)
     with open(f"{out}/CAR{number:02d}.BIN", "wb") as o:
         o.write(data)
+    note(name, simpler)
 
 
 def collect(dirs, tracks):

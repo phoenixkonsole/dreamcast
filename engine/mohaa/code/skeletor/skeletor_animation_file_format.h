@@ -102,6 +102,7 @@ typedef struct skelAnimDataGameHeader_s {
         float    angleDelta;
     };
     const Frame& GetFrame(int frame);
+    bool         Even(float time1, float time2, float& part);
     int          LocalChannel(int globalChannel);
     // both return a value that the next calls overwrite
     float *GetRotation(int channel, int frame);

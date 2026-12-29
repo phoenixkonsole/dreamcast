@@ -845,6 +845,17 @@ void G_ClientDrawTags(void)
     }
 }
 
+#ifdef MOHAA_PORT
+// its skeleton went to somebody else in the middle of the frame (tiki_cache.cpp)
+extern void (*tiki_poseLost)(int entnum);
+static const bool poseLost = [] {
+    tiki_poseLost = [](int entnum) {
+        level.skel_index[entnum] = -1;
+    };
+    return true;
+}();
+#endif
+
 // Used to tell the server about the edict pose, such as the player pose
 // so that G_Trace with tracedeep will set the location
 void G_UpdatePoseInternal(gentity_t *edict)

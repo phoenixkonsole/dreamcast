@@ -191,6 +191,12 @@ def _tree(rng, name, palm=False):
     return Picture(name, np.asarray(im), use=1)
 
 
+def _stripes(name):
+    y, x = np.mgrid[:32, :32]
+    a = np.where(((x + y) // 8 % 2)[..., None] == 0, (235, 232, 224), (220, 78, 20)).astype(float)
+    return Picture(name, _rgba(a))
+
+
 def _flat(name, c, use=0, mix=0):
     return Picture(name, _rgba(np.zeros((8, 8, 3)) + c), use, mix)
 
@@ -230,6 +236,7 @@ class City:
         self._over()
         self._far()
         self._dome()
+        self._loose()
 
     def zone_at(self, x, y):
         return None
@@ -273,7 +280,7 @@ class City:
 
     def _pictures(self):
         r = self.rng
-        some = [_asphalt(r), _asphalt(r, False), _paving(r), _flat("KERB", (120, 118, 112)), _flat("DARK", (24, 24, 30)), _flat("STEEL", (92, 96, 104)), _flat("BULB", (255, 226, 170), 0, 2),
+        some = [_asphalt(r), _asphalt(r, False), _paving(r), _flat("KERB", (120, 118, 112)), _flat("DARK", (24, 24, 30)), _flat("STEEL", (92, 96, 104)), _flat("BULB", (255, 226, 170), 0, 2), _stripes("STRIPES"),
                 _facade(r, "BRICK", (92, 58, 48), (16, 20, 30), (255, 206, 130), .34, 6, 5, (.46, .52)), _facade(r, "OFFICE", (58, 62, 72), (18, 26, 40), (255, 226, 170), .42, 8, 8, (.84, .56)),
                 _facade(r, "TOWER", (36, 42, 54), (14, 24, 40), (235, 240, 220), .30, 8, 10, (.94, .70)), _facade(r, "STONE", (104, 98, 88), (18, 20, 28), (255, 196, 110), .30, 5, 5, (.40, .60)), _facade(r, "STORE", (70, 66, 62), (20, 18, 20), (255, 180, 90), .12, 4, 3, (.60, .40)),
                 _shop(r, "SHOP_A", (250, 220, 170)), _shop(r, "SHOP_B", (180, 230, 250)), _shop(r, "SHOP_C", (250, 180, 220)), _tree(r, "TREE"), _tree(r, "PALM", True),
@@ -456,6 +463,26 @@ class City:
             if tall > 70:
                 m.face([(-.4, tall, w / 2), (-.4, tall + 14, w / 2), (.4, tall + 14, w / 2), (.4, tall, w / 2)], [(0, 0), (0, 1), (1, 1), (1, 0)], self.p["STEEL"], (90, 90, 90))
             self.add(m.solid(f"XB_TOWER_{no}"), (x, y, z), r.uniform(0, np.pi))
+
+    def _loose(self):
+        """cones and barriers beside the road that a car can knock over"""
+        r = self.rng
+        for no, i in enumerate(range(14, self.n - 6, 11)):
+            side = 1 if no % 2 else -1
+            for k in range(3 if no % 3 else 1):
+                p, m = self.place(i + k * .45, side * (HALF - .7)), Maker()
+                yaw = np.arctan2(-self.right[i % self.n][2], self.right[i % self.n][0])
+                if no % 3:                      # cones
+                    for a in range(4):
+                        x, y = ((-1, -1), (1, -1), (1, 1), (-1, 1))[a], ((1, -1), (1, 1), (-1, 1), (-1, -1))[a]
+                        m.face([(x[0] * .2, 0, x[1] * .2), (x[0] * .04, .72, x[1] * .04), (y[0] * .04, .72, y[1] * .04), (y[0] * .2, 0, y[1] * .2)], [(0, 0), (0, 1), (.4, 1), (.4, 0)], self.p["STRIPES"], (150, 140, 130))
+                else:
+                    for z, turn in ((-.06, 1), (.06, -1)):
+                        m.face([(-1 * turn, .55, z), (-1 * turn, .95, z), (1 * turn, .95, z), (1 * turn, .55, z)], [(0, 1), (0, 0), (4, 0), (4, 1)], self.p["STRIPES"], (150, 140, 130))
+                    for x in (-.8, .8):
+                        for t in (1, -1):
+                            m.face([(x - .05 * t, 0, 0), (x - .05 * t, .97, 0), (x + .05 * t, .97, 0), (x + .05 * t, 0, 0)], [(0, 0), (0, 1), (1, 1), (1, 0)], self.p["STEEL"], (120, 120, 120))
+                self.add(m.solid(f"XO_CONE_{no}_{k}"), p, yaw + r.uniform(-.2, .2))
 
     def _dome(self):
         a, b = _sky(self.rng, self.theme["glow"])

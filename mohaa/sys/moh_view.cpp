@@ -13,6 +13,7 @@
 #include "../../engine/mohaa/code/tiki/tiki_tag.h"
 #include "../../engine/mohaa/code/tiki/tiki_surface.h"
 #include "moh_view.h"
+#include "moh_anim.h"
 #include "moh_draw.h"
 #include "moh_play.h"
 #include "moh_hud.h"
@@ -123,7 +124,8 @@ int materialOf(const Map &map, dtikisurface_t &s, int skin) {
 }
 
 // A figure with everything it carries. "axis" without the scale.
-void figure(const Map &map, gentity_t *e, dtiki_t *tiki, const Pose &pose, const byte *hidden, const Vec axis[3], Vec at, float scale, const float light[3], bool near, float part, bool coarse = false) {
+void figure(const Map &map, gentity_t *e, dtiki_t *tiki, Pose pose, const byte *hidden, const Vec axis[3], Vec at, float scale, const float light[3], bool near, float part, bool coarse = false) {
+    if (!near) MOH_Posture(e->s.number, tiki, &pose.frames, &pose.action);        // the hands: see below
     skeletor_c *skeletor = static_cast<skeletor_c *>(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE));
     TIKI_SetPoseInternal(skeletor, pose.frames, pose.tags, pose.turns, pose.action);
     float size = scale * tiki->load_scale;
@@ -306,7 +308,8 @@ void drawHands(const Map &map, const playerState_t *ps, const Camera &c, Vec swa
     if (number >= 0) hidden[number] = MDL_SURFACE_NODRAW;
 
     // the eyes of the figure are where the camera is
-    const Pose p = {hands.frames, nullptr, nullptr, 1};
+    Pose p = {hands.frames, nullptr, nullptr, 1};
+    MOH_Posture(MOH_HANDS + e->s.number, hands.tiki, &p.frames, &p.action);
     void *skeletor = TIKI_GetSkeletor(hands.tiki, ENTITYNUM_NONE);
     TIKI_SetPoseInternal(skeletor, p.frames, p.tags, p.turns, p.action);
     orientation_t eyes = TIKI_OrientationInternal(hands.tiki, ENTITYNUM_NONE, TIKI_Tag_NameToNum(hands.tiki, "eyes bone"), e->s.scale);

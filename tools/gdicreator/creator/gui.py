@@ -11,6 +11,7 @@ import sys
 import threading
 import tkinter as tk
 import traceback
+import webbrowser
 from dataclasses import dataclass, field as part, replace
 from tkinter import filedialog, messagebox, ttk
 
@@ -19,7 +20,21 @@ from .lang import tr
 from .widgets import ACCENT, BACK, BAD, CARD, FIELD, GOOD, LINE, SOFT, TEXT, Bar, Button, Choice, Look, Scrolled, field, follow, label
 
 TITLE = "Dreamcast Disc Creator"
+SUPPORT = "https://www.patreon.com/cw/arescomputer"
 GAP, TILE = 18, 270         # between the cards, and how wide one is at least
+
+
+def outside(command):
+    """starts a program of the system, with its libraries and not those packed into this one"""
+    env = dict(os.environ)
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+    elif getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+    try:
+        subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        messagebox.showinfo(TITLE, command[-1])         # no such program: at least the address
 
 
 @dataclass
@@ -87,11 +102,19 @@ class App(tk.Tk):
         for code, name in reversed(lang.NAMES.items()):
             b = Button(head, look, name, lambda code=code: self.speak(code), "plain" if code == lang.current else "quiet")
             b.pack(side="right", padx=(look.px(4), 0))
+        Button(head, look, tr("Buy me a coffee, coke or pizza"), self.support).pack(side="right", padx=(0, look.px(16)))
         self.foot = tk.Frame(self.frame, bg=CARD)
         self.foot.pack(side="bottom", fill="x")
         self.draw_foot()
         self.page = None
         self.draw_page()
+
+    def support(self):
+        """the page where players can support the project, in the browser"""
+        if sys.platform == "linux":
+            outside(["xdg-open", SUPPORT])
+        else:
+            webbrowser.open(SUPPORT)
 
     def draw_foot(self):
         look = self.look
@@ -216,7 +239,9 @@ class App(tk.Tk):
         label(page, look, f"{COPYRIGHT}   ·   GPL v3   ·   " + tr("Tested in the Flycast emulator, not on a real Dreamcast."), "small", SOFT).pack(
             fill="x", pady=(0, look.px(14)))
         self.columns = 0
-        page.bind("<Configure>", lambda e: self.arrange(e.width - 2 * look.px(24)), add="+")
+        # The width of the window counts, never that of the page: before the window is there, the page is as wide
+        # as its cards, and those would be made after their own width again and again (on a Mac for ever)
+        self.page.canvas.bind("<Configure>", lambda e: self.arrange(e.width - 2 * look.px(24)), add="+")
 
     def arrange(self, width):
         """as many cards beside each other as the window has room for"""
@@ -268,7 +293,7 @@ class App(tk.Tk):
         side.grid(row=0, column=1, sticky="nsew", padx=(look.px(24), 0))
         follow(label(side, look, self.name(entry.key), "title")).pack(fill="x")
         follow(label(side, look, tr(entry.text), colour=SOFT)).pack(fill="x", pady=(look.px(4), look.px(14)))
-        if entry.group != catalog.SYSTEM:
+        if entry.group != catalog.SYSTEM or entry.own:
             follow(label(side, look, tr("Tested in the Flycast emulator, not on a real Dreamcast."), "small", SOFT)).pack(side="bottom", fill="x")
         if entry.own:
             self.draw_source(self.box(side, tr("Game data"), 0), entry, plan)
@@ -315,8 +340,8 @@ class App(tk.Tk):
         if entry.size:
             Choice(box, look, way, what.format(size), note, "load", change).pack(fill="x")
         if entry.bare:
-            Choice(box, look, way, tr("Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
-        Choice(box, look, way, tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
+            Choice(box, look, way, tr(entry.alone or "Only what belongs to the game"), "", "bare", change).pack(fill="x", pady=(look.px(8), 0))
+        Choice(box, look, way, tr("Use my own disc image") if entry.files else tr("Use my own folder"), tr(entry.own), "own", change).pack(fill="x", pady=(look.px(8), 0))
         if plan.own:
             row = tk.Frame(box, bg=CARD)
             row.pack(fill="x", padx=(look.px(26), 0), pady=(look.px(8), 0))
@@ -394,7 +419,8 @@ class App(tk.Tk):
             self.take(path)
 
     def pick(self, entry):
-        path = filedialog.askdirectory(title=tr(entry.own))
+        path = filedialog.askopenfilename(title=tr(entry.own), filetypes=[(tr("Disc images"), entry.files), (tr("All files"), "*")]) \
+            if entry.files else filedialog.askdirectory(title=tr(entry.own))
         if path:
             self.take(path)
         elif not self.plans[entry.key].folder:
@@ -656,6 +682,7 @@ class App(tk.Tk):
         elif kind == "done" and made:
             note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
+                    "saturn": "" if not self.used else tr("Only for you: the image contains game data."),
                     "qrx": tr("Only pass on images with software that you may pass on.")}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])
@@ -666,7 +693,7 @@ class App(tk.Tk):
         if sys.platform == "win32":
             os.startfile(folder)
         else:
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            outside(["open" if sys.platform == "darwin" else "xdg-open", folder])
 
     def close(self):
         if not self.running or messagebox.askokcancel(TITLE, tr("Cancel the build and quit?")):

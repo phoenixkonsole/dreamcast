@@ -153,5 +153,5 @@ struct Plan {
     int blocks = 0, decks = 0;
     bool load(const uint8_t *data, size_t size);
 };
-extern Plan plan;
+extern Plan plan, plans[3];              // plan gilt gerade; plans: Camelot, die Neonstadt aus Kapitel 8 und der Ring aus Kapitel 9
 }

@@ -11,7 +11,11 @@
 #include "../../engine/mohaa/code/tiki/tiki_tag.h"
 #include "moh_events.h"
 #include "moh_sound.h"
+#include "moh_hud.h"
+#include "moh_party.h"
+#include "moh_disc.h"
 #include "moh_view.h"
+#include "moh_anim.h"
 #include "moh_effects.h"
 #include "moh_play.h"
 
@@ -187,7 +191,10 @@ void steps(gentity_t *e, const Listeners &ears) {
     for (const frameInfo_t &f : e->s.frameInfo) if (f.weight > 0 && f.index >= 0 && f.index < tiki->a->num_anims) flags |= tiki->a->animdefs[f.index]->flags;
     byte &down = feet[e->s.number];
     if (!(flags & TAF_AUTOSTEPS) || !(flags & TAF_AUTOSTEPS_RUNNING) || !nearOne(ears, vec(e->s.origin), 1500)) { down = 3; return; }    // walking is silent
-    TIKI_SetPoseInternal(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE), e->s.frameInfo, e->s.bone_tag, e->s.bone_quat, e->s.actionWeight);
+    const frameInfo_t *frames = e->s.frameInfo;
+    float action = e->s.actionWeight;
+    MOH_Posture(e->s.number, tiki, &frames, &action);
+    TIKI_SetPoseInternal(TIKI_GetSkeletor(tiki, ENTITYNUM_NONE), frames, e->s.bone_tag, e->s.bone_quat, action);
     for (int side = 0; side < 2; ++side) {
         int foot = TIKI_Tag_NameToNum(tiki, side ? "Bip01 L Foot" : "Bip01 R Foot");
         bool was = down >> side & 1, is = foot < 0 || TIKI_IsOnGroundInternal(tiki, ENTITYNUM_NONE, foot, was ? 13.653847f : 13.461539f);
@@ -391,7 +398,7 @@ void sounds() {
         bool told = false;
         for (int k = 0; n && k < one->number_of_server_sounds && !told; ++k) told = same(s, one->server_sounds[k]);
         if (told) continue;
-        int entity = s.entity_number & (MAX_GENTITIES - 1);
+        int entity = s.entity_number & ~S_FLAG_DO_CALLBACK;
         if (s.stop_flag) { soundStop(entity, s.channel); continue; }
 #ifdef MOH_SOUNDLOG
         printf("[sound] server, %d: %s\n", entity, soundName(s.sound_index));
@@ -406,6 +413,37 @@ void sounds() {
         soundLoop(soundName(e->s.loopSound), {i, 0, middle(e), e->s.loopSoundVolume, e->s.loopSoundMinDist, e->s.loopSoundMaxDist, e->s.loopSoundPitch});
     }
 }
+}
+
+// The texts to the voices stand with the names of the sounds (ubersound/uberdialog.scr).
+static struct Words { uint32_t file; const char *text; } *words;
+static int wordCount;
+
+static void told(const char *file, const SoundPlace &place, uint32_t ms) {
+    const uint32_t hash = nameHash(file);
+    const playerState_t *ps = SV_GameClientNum(0);
+    const Vec d = place.at - Vec{ps->origin[0], ps->origin[1], ps->origin[2]};
+    if (partyOn() || dot(d, d) > place.farthest * place.farthest) return;
+    for (int i = 0; i < wordCount; ++i) if (words[i].file == hash) { hudSubtitle(words[i].text, ms ? ms : 3000); return; }
+}
+
+void eventsInit() {
+    const AliasList_t *names = Alias_GetGlobalList();
+    for (int pass = 0; names && pass < 2; ++pass) {
+        int n = 0;
+        for (const AliasListNode_t *a = names->data_list; a; a = a->next) if (a->subtitle) { if (pass) words[n] = {nameHash(a->real_name), a->subtitle}; ++n; }
+        if (!pass && (!n || !(words = static_cast<Words *>(malloc(n * sizeof(*words)))))) break;
+        wordCount = n;
+    }
+    printf("[moh] %d subtitles\n", wordCount);
+    soundTold = told;
+}
+
+void eventsReset() {
+    int v;
+    for (Later &l : later) l.count = 0;
+    while (MOH_NextMessageValue(&v)) {}
+    for (int n = 0; n < playCount; ++n) svs.clients[n].number_of_server_sounds = 0;
 }
 
 void eventExplosion(bool rocket, Vec at) { explosion(rocket, at); }

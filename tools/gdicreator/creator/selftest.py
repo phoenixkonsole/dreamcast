@@ -40,6 +40,37 @@ def _wolfenstein(folder):
     assert len(rtcw.build(folder, folder + "-disc")) == 2
 
 
+def quake_pak(folder, files):
+    """pak0.pak of Quake II with these files"""
+    import struct
+    os.makedirs(folder)
+    entries, body = b"", b""
+    for name, content in files.items():
+        entries += struct.pack("<56s2i", name.encode(), 12 + len(body), len(content))
+        body += content
+    with open(os.path.join(folder, "pak0.pak"), "wb") as f:
+        f.write(struct.pack("<4s2i", b"PACK", 12 + len(body), len(entries)) + body + entries)
+
+
+def quake_files():
+    """a picture, a sound and a text, all made here"""
+    import io
+    from PIL import Image
+    from d3dc import sounds
+    out = io.BytesIO()
+    picture = Image.new("P", (16, 16), 3)
+    picture.putpalette([i // 3 for i in range(768)])
+    picture.save(out, "PCX")
+    return {"pics/colormap.pcx": out.getvalue(), "pics/test.pcx": out.getvalue(), "sound/test.wav": sounds.test_wave(),
+            "default.cfg": b"// nothing\n"}
+
+
+def _quake(folder, game):
+    quake_pak(folder, quake_files())
+    problems = []
+    assert len(game.build(folder, folder + "-disc", line=problems.append)) == 3 and not problems, problems
+
+
 def _jedi(folder):
     """an archive without figures: the converter starts and finds its parts"""
     import zipfile
@@ -51,6 +82,22 @@ def _jedi(folder):
         z.writestr("music/test.mp3", sounds.test_wave())
     problems = []
     assert len(jk2.build(folder, folder + "-disc", line=problems.append)) == 2 and not problems, problems
+
+
+def _cromag(folder):
+    """a model, a sound, a picture and a piece of ground, all made here"""
+    from PIL import Image
+    from . import cromag
+    data = cromag.example()
+    for name, content in data.items():
+        path = os.path.join(folder, "Data", *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if isinstance(content, Image.Image):
+            content.save(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(content)
+    assert len(cromag.build(folder, folder + "-disc")) == 2
 
 
 def _enemy_territory(folder):
@@ -65,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, mohaa, qrx, racer, redline, renegade, rtcw, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import browser, build, catalog, descent3, dullsville, image, ja, jk2, kingpin, mohaa, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -109,6 +156,7 @@ def run():
         assert len(stuntrally.build("", os.path.join(tmp, "own"))) == 2
         assert len(torcs.build("", os.path.join(tmp, "torcs"))) == 2
         assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
+        assert len(saturn.build("", os.path.join(tmp, "saturn"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image
@@ -116,9 +164,12 @@ def run():
             if os.path.isfile(e.picture):
                 Image.open(e.picture).load()
         _wolfenstein(os.path.join(tmp, "rtcw"))
+        _quake(os.path.join(tmp, "quake2"), quake2)
+        _quake(os.path.join(tmp, "kingpin"), kingpin)
         _jedi(os.path.join(tmp, "jk2"))
         _enemy_territory(os.path.join(tmp, "et"))
         _serious_sam(os.path.join(tmp, "sam"))
+        _cromag(os.path.join(tmp, "cromag"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")

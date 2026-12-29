@@ -139,7 +139,7 @@ static void Send(int id, uint32_t what, int freq, unsigned at, int volume, int p
 
 static void Volume(SamMusic &m, bool send) {
     const float left = m.left, right = m.right, loud = left > right ? left : right;
-    const int volume = loud >= 1 ? 255 : static_cast<int>(loud * 255);
+    const int volume = Sam_ChipVolume(loud);
     if (volume == m.volume) return;
     m.volume = volume;
     if (!send) return;

@@ -16,7 +16,7 @@ import numpy as np
 if __name__ == "__main__":
     sys.path[0:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
     __package__ = "sdata"
-from . import bundle, cars, pack, sound, town  # noqa: E402
+from . import bundle, cars, fx, pack, sound, town  # noqa: E402
 from .city import City  # noqa: E402
 from .source import Source  # noqa: E402
 
@@ -97,6 +97,9 @@ def lamps(c, t) -> list:
     return out
 
 
+VOICES = "VOICE_E.BIN", "VOICE_D.BIN"          # made by tools/voice.py
+
+
 def take(source, say=print, step=lambda part: None) -> dict | None:
     """everything of a game or demo; None if there is nothing we know"""
     out = {"towns": [], "cars": [], "civil": [], "files": {}, "songs": [], "rims": 0}
@@ -136,6 +139,8 @@ def take(source, say=print, step=lambda part: None) -> dict | None:
                 out["files"][f"ENG{i:02d}{level}.BIN"] = b
     if b := sound.effects(source):
         out["files"]["SOUNDS.BIN"] = b
+    out["files"] |= sound.turbos(source) | sound.around(source, len(source.names(r"tracks/trackb\d+\.lzc")))
+    out["files"]["FX.BIN"] = fx.make(source)
     for title, b in sound.songs(source):
         out["songs"].append((title, b))
     races = source.names(r"tracks/trackb\d+\.lzc")
@@ -180,6 +185,11 @@ def has_data(place) -> bool:
         return False
 
 
+def _voice(name):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../voice", name), "rb") as f:
+        return f.read()
+
+
 def make(places, say=print, step=lambda part: None, ready=None) -> dict:
     """ready: UI.BIN and SONG00.BIN when they were made before; they need a font of this computer and time"""
     p = take(Source(places), say, step) if places else None
@@ -188,9 +198,10 @@ def make(places, say=print, step=lambda part: None, ready=None) -> dict:
             raise bundle.FormatError("no city and no car found in these files")
         from . import own
         p = own.take(say, step)
+    p["files"].setdefault("FX.BIN", fx.make())
     c, songs = catalog(p, (SONG, ready["SONG00.BIN"]) if ready else sound.own_song())
     step(1)
-    return {"CATALOG.BIN": c, "UI.BIN": ready["UI.BIN"] if ready else sound.own.ui(), **p["files"], **songs}
+    return {"CATALOG.BIN": c, "UI.BIN": ready["UI.BIN"] if ready else sound.own.ui(), **{n: ready[n] if ready else _voice(n) for n in VOICES}, **p["files"], **songs}
 
 
 def main():

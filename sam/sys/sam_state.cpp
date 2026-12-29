@@ -200,10 +200,7 @@ static void Empty( CEntity &en)
   en.DiscardCollisionInfo();
   switch( en.en_RenderType) {
   case CEntity::RT_MODEL: case CEntity::RT_EDITORMODEL:
-    delete en.en_pmoModelObject;
-    delete en.en_psiShadingInfo;
-    en.en_pmoModelObject = NULL;
-    en.en_psiShadingInfo = NULL;
+    en.FreeModelObject();
     break;
   default: break;
   }
@@ -359,6 +356,9 @@ void Sam_BeginState( bool bLoad)
   _ctTicks = 0;
 }
 
+void Sam_NoState(void) { ForgetBase();  _ctTicks = -1; }
+bool Sam_StateBegins(void) { return _ctTicks>=0 && _ctTicks<BASE_TICK; }
+
 // after each tick of the game
 void Sam_AfterTick(void)
 {
@@ -378,6 +378,8 @@ void Sam_AfterTick(void)
     try { LoadState_t( xr); } catch( char *str) { strError = str; }
     if( strError==NULL) {
       Sam_StateLoaded();
+      extern class CPlayer *cmp_ppenPlayer;
+      cmp_ppenPlayer = NULL;       // NETRICSA opens only where the level begins
       printf( "[SAM] state: %d ms\n", INDEX((_pTimer->GetHighPrecisionTimer()-tv).GetSeconds()*1000));
     }
   }

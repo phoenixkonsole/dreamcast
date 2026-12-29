@@ -49,6 +49,14 @@ GRIPS = {
     "plasma": dict(solid=[((.05, -1, -1), (.32, 1, .02)), ((-.17, -1, -1), (-.075, 1, .02))],
                    r=dict(at=(-.105, -.012, -.050), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.44, -.14, -.28)),
                    l=dict(at=(.175, .010, -.056), dir=(.60, -.79, .10), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.20))),
+    # Schienengewehr: beide Hände unter dem flachen Rahmen, die Rechte am Abzug hinten
+    "rail": dict(solid=[((.10, -1, -1), (.34, 1, .03)), ((-.16, -1, -1), (-.04, 1, .02))],
+                 r=dict(at=(-.080, -.012, -.055), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.44, -.14, -.28)),
+                 l=dict(at=(.215, .010, -.050), dir=(.60, -.79, .10), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.20))),
+    # Impulsgewehr: die Rechte am Steg zwischen den beiden Öffnungen, die Linke unter dem Vorderschaft
+    "pulse": dict(solid=[((.10, -1, -.04), (.40, 1, .06)), ((-.20, -1, -.04), (-.11, 1, .08))],
+                  r=dict(at=(-.175, -.012, .010), dir=(.93, .14, -.04), back=(-.22, -1, .10), thumb=(.1, 1, -.10), fixed={1: (18, 42, 30)}, spread={1: -10}, elbow=(-.1, -.5, -1), shoulder=(-.50, -.14, -.24)),
+                  l=dict(at=(.255, .010, -.030), dir=(.60, -.79, .10), back=(-.05, .30, -1), thumb=(.1, -1, .5), elbow=(-.2, .55, -1), shoulder=(-.34, .30, -.18))),
     # Bogen: die Linke umfasst den Griff. Die Rechte hat ihren eigenen Ursprung, die Kerbe des Pfeils an der Sehne.
     "bow": dict(solid=[((-.1, -1, -.10), (.2, 1, .02))],
                 l=dict(at=(-.012, .012, -.045), dir=(.94, -.10, .12), back=(-.20, 1, .10), thumb=(.2, -1, .1), elbow=(-.1, .6, -1), shoulder=(-.60, .10, -.16))),

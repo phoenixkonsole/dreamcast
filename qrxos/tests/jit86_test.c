@@ -22,7 +22,7 @@ static int fpu;                         /* mostly floating point instructions, w
 static void make(void)
 {
     static const uint8_t often[] = { 0x89, 0x8B, 0x8B, 0x01, 0x03, 0x29, 0x2B, 0x39, 0x3B, 0x85, 0x83, 0x83, 0x81, 0x31, 0x33, 0x21, 0x0B, 0x88, 0x8A, 0x3A, 0x38, 0x80, 0x84, 0x04, 0x3C,
-        0xFF, 0xFF, 0xF7, 0xF7, 0xC1, 0xD1, 0xD3, 0xC0, 0xC7, 0xC6, 0x8D, 0x69, 0x6B, 0x13, 0x1B, 0x11, 0x19, 0xFE, 0xD9, 0xD8, 0xDD, 0xDE, 0xDB, 0xA1, 0xA3, 0x9E, 0xDF };
+        0xFF, 0xFF, 0xF7, 0xF7, 0xC1, 0xD1, 0xD3, 0xC0, 0xC7, 0xC6, 0x8D, 0x69, 0x6B, 0x13, 0x1B, 0x11, 0x19, 0xFE, 0xD9, 0xD8, 0xDD, 0xDE, 0xDB, 0xA1, 0xA3, 0x9E, 0xDF, 0x8F, 0xF7, 0x11, 0x19 };
     static unsigned field[4000], store[4000]; static uint8_t fone[4000], sone[4000];           /* places of constants, and of the addresses of stores */
     unsigned n = 0, nf = 0, ns = 0, q;
     while (n < sizeof text - 80) {
@@ -49,7 +49,7 @@ static void make(void)
         for (k = 0; k < sizeof w; k++) w[k] = rnd();
         k = rnd() % 16;
         if (k < 2) w[0] = 0x70 | (w[0] & 15);
-        else if (k == 2) { w[1] = w[0]; w[0] = 0x0F; i = 1; if (rnd() & 1) { static const uint8_t x[] = { 0x94, 0x9C, 0x92, 0x4C, 0x44, 0xAF, 0xB6, 0xB7, 0xBE, 0xBF, 0x9F, 0x47, 0xC9, 0x84, 0x8F, 0xA4, 0xA4, 0xAC, 0xA5, 0xAD }; w[1] = x[rnd() % sizeof x]; } }
+        else if (k == 2) { w[1] = w[0]; w[0] = 0x0F; i = 1; if (rnd() & 1) { static const uint8_t x[] = { 0x94, 0x9C, 0x92, 0x4C, 0x44, 0xAF, 0xB6, 0xB7, 0xBE, 0xBF, 0x9F, 0x47, 0xC9, 0x84, 0x8F, 0xA4, 0xA4, 0xAC, 0xA5, 0xAD, 0xBA, 0xBA }; w[1] = x[rnd() % sizeof x]; if (w[1] == 0xBA && rnd() % 4) w[2] = (w[2] & 0xC7) | 0x20; } }
         else if (k < 12 && fpu && rnd() % 4) { w[0] = 0xD8 | (w[0] & 7); if (rnd() % 3 == 0) w[1] |= 0xC0; }
         else if (k < 12) w[0] = often[rnd() % sizeof often];
         else if (k == 12) { w[1] = often[rnd() % 40]; w[0] = 0x66; i = 1; }
@@ -62,6 +62,7 @@ static void make(void)
         if (w[0] == 0xBC || w[0] == 0x5C || w[0] == 0x94) continue;
         if ((w[0] >= 0xA0 && w[0] <= 0xA3)) { v = DATA + (rnd() % 0x5F00 & ~3u); memcpy(w + 1, &v, 4); }
         if ((w[0] & 0xF0) == 0x70) w[1] = (uint8_t)(rnd() % 90 - 45);
+        if (w[0] == 0x8F && rnd() % 4) w[1] &= 0xC7;
         j86_decode(w, CODE + n, &o);
         if (o.k == J_BAD && rnd() % 60) continue;
         if (o.k == J_EXEC && rnd() % (fpu ? 12 : 3)) continue;
@@ -216,6 +217,7 @@ int main(int argc, char **argv)
                 j86_op o;
                 x86_read_mem(&b, b.eip, insn, 16); j86_decode(insn, b.eip, &o);
                 if (o.k == J_INC) old |= JF_C;
+                else if (o.k == J_BT) old |= JF_R;                  /* undefined after it, but for ZF */
                 else if (o.k >= J_RET) loose |= old;
                 else if (o.fw == JF_ALL || (o.k == J_EXEC && o.fr)) { loose = 0; old = o.k == J_ALU && o.imm && o.rm == X86_ESP && o.z == 2 && (o.alu == 0 || o.alu == 5) ? JF_ALL : 0; }
             }

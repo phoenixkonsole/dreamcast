@@ -467,6 +467,123 @@ inline Input playLast(const Game &g) {
     return in;
 }
 
+// Kapitel 8: geht zur Nudelbar, schießt auf Köpfe, wartet auf das Auge des Läufers und zählt Drohnen
+inline Input playNeon(const Game &g) {
+    Input in;
+    using namespace neon;
+    const Player &m = g.me;
+    const Vec eye = g.eye(), ahead = g.forward();
+    if (g.era == SUPPER) { const float a = wrap(atan2f(MIRA_AT.y - m.pos.y, MIRA_AT.x - m.pos.x) - m.yaw); in.turn = clamp(-a * 4, -1, 1); in.look = clamp((-.05f - m.pitch) * 4, -1, 1); return in; }
+    Vec aim{};
+    float best = g.era == RIDE ? 75 : 62;
+    bool enemy = false;
+    auto see = [&](Vec p, float worth) {
+        const Vec d = p - eye;
+        const float l = length(d);
+        if (l * worth < best && world.trace(eye, d * (1 / l), l) > l - 1.2f) { best = l * worth; aim = p; enemy = true; }
+    };
+    if (m.armed) {
+        for (const Soldier &f : g.foe) if (f.active && f.health > 0 && !f.ours && f.fight) see(f.pos + Vec{0, 0, 1.25f}, g.era == ALLEYS ? 1.4f : 1);
+        for (const Drone &d : g.drone) if (d.active && d.health > 0) see(d.pos + (d.vel - (g.riding() ? g.heli.vel : Vec{})) * .0f, .8f);
+        if (g.era == BARRICADE) for (int k = PEDS; k < PEDS + HORDE; k += 1 + k % 3) if (g.extra[k].active && g.extra[k].fall <= 0) see(g.extra[k].pos + Vec{0, 0, 1.1f}, 1.1f);
+        if (g.era == WALKERS && !g.phase && g.strider[0].open) see(g.strider[0].eye() - Vec{0, 0, .0f}, .05f);
+        if (g.era == SUMMIT) for (int k = 0; k < RELAYS; ++k) if (g.relay[k] > 0) see(RELAY[k], 1.6f);
+        if (g.era == FALLOUT) enemy = false;
+    }
+    const Vec next = g.route();
+    const bool go = (g.era == SUMMIT && !enemy) || g.era == ARRIVE || g.era == ALLEYS || g.era == FALLOUT || (g.era == WALKERS && g.phase) || (g.era == TURN && !enemy && m.armed);
+    float want;
+    if (enemy) {
+        Vec d = aim - eye;
+        want = atan2f(d.y, d.x);
+        float pitch = atan2f(d.z, sqrtf(d.x * d.x + d.y * d.y));
+        if (g.riding()) { d = unit(d); pitch = asinf(clamp(dot(d, g.heli.u), -1, 1)); want = atan2f(-dot(d, g.heli.f), dot(d, g.heli.l)); }
+        const float a = wrap(want - m.yaw), b = pitch - m.pitch;
+        in.turn = clamp(-a * 8, -1, 1);
+        in.look = clamp(b * 8, -1, 1);
+        in.fire = fabsf(a) < .05f && fabsf(b) < .06f && m.reload <= 0;
+        in.aim = best > 25;
+        in.side = g.riding() ? 0 : sinf(g.time * 1.7f) > 0 ? .7f : -.7f;
+        if (g.era == BARRICADE || (g.era == WALKERS && !g.phase)) in.crouch = m.reload > 0;
+        if (g.era == WALKERS && !g.phase && g.strider[0].burst > 0) in.crouch = false;
+    } else {
+        want = atan2f(next.y - m.pos.y, next.x - m.pos.x);
+        if (g.era == BARRICADE || (g.era == WALKERS && !g.phase) || g.era == SUMMIT) want = PI / 2;
+        if (g.riding()) want = 0;
+        in.turn = clamp(-wrap(want - m.yaw) * 5, -1, 1);
+        in.look = clamp((.02f - m.pitch) * 4, -1, 1);
+        in.reload = m.clip < 20;
+    }
+    if (go && !(enemy && (best < 16 || m.health < 40) && g.era != FALLOUT && g.era != WALKERS)) {
+        const float a = wrap(atan2f(next.y - m.pos.y, next.x - m.pos.x) - m.yaw);
+        in.forward = cosf(a);
+        in.side = -sinf(a);
+        in.run = g.era != ARRIVE;
+        if (m.health < 35 && g.era == ALLEYS && !enemy) in.forward = in.side = 0;
+    }
+    // an seinen Platz hinter der Mauer
+    if ((g.era == BARRICADE || (g.era == WALKERS && !g.phase)) && (flat(m.pos, {162.5f, 138.5f}) > 3 || g.strider[0].burst > 0)) {
+        const Vec to{162.5f + (g.strider[0].burst > 0 ? 5 * sinf(g.time * .8f) : 0), 138.5f};
+        const float a = wrap(atan2f(to.y - m.pos.y, to.x - m.pos.x) - m.yaw);
+        in.forward = cosf(a);
+        in.side = -sinf(a);
+    }
+    (void)ahead;
+    return in;
+}
+
+// Kapitel 9: redet mit dem Bewahrer, kämpft sich zur Brücke, hält die Linien und stellt sich ans Geschütz
+inline Input playRing(const Game &g) {
+    Input in;
+    using namespace ring;
+    const Player &m = g.me;
+    const Vec eye = g.eye();
+    auto turn = [&](Vec p, float rate) { const Vec d = p - eye; in.turn = clamp(-wrap(atan2f(d.y, d.x) - m.yaw) * rate, -1, 1); in.look = clamp((atan2f(d.z, sqrtf(d.x * d.x + d.y * d.y)) - m.pitch) * rate, -1, 1); };
+    if (g.arc == COUNCIL) { turn(SPEAKER + Vec{0, 0, world.height(SPEAKER.x, SPEAKER.y) + 1.4f}, 3); return in; }
+    if (g.arc == TORN) { turn(g.stageTime < 9 ? Vec{144, 0, 80} : g.stageTime < 26 ? g.foe[KEEPER_].pos + Vec{0, 0, 1.6f} : g.foe[KESH].pos + Vec{0, 0, 1.6f}, 3); return in; }
+    if (g.arc == CHAINS || g.arc == ARENA) { const float a = wrap((g.arc == CHAINS ? -PI / 2 : PI / 2) + .5f * sinf(g.stageTime * .4f) - m.yaw); in.turn = clamp(-a * 3, -1, 1); return in; }
+    Vec aim{};
+    float best = 60;
+    bool enemy = false;
+    if (m.armed) for (int k = CIVIL; k < UNITS; ++k) {
+        const Extra &e = g.extra[k];
+        const Unit &u = g.soul[k];
+        if (!e.active || e.fall > 0 || !(u.alien() || (g.arc < TORN && u.kind == Unit::RIM))) continue;
+        const Vec p = e.pos + Vec{0, 0, u.kind == Unit::IMP ? .6f : u.kind == Unit::BEAST ? .75f : u.kind == Unit::SHEPHERD ? 1.7f : 1.25f}, d = p - eye;
+        const float l = length(d) * (u.kind == Unit::BEAST ? .6f : 1);
+        if (l < best && world.trace(eye, unit(d), length(d)) > length(d) - 1.2f) { best = l; aim = p; enemy = true; }
+    }
+    const Vec next = g.route();
+    if (enemy) {
+        turn(aim, 8);
+        const Vec d = aim - eye;
+        in.fire = fabsf(wrap(atan2f(d.y, d.x) - m.yaw)) < .05f && m.reload <= 0;
+        in.aim = best > 25;
+        in.crouch = m.reload > 0 && g.arc >= LINE1;
+        in.side = g.arc >= LINE1 ? 0 : sinf(g.time * 1.7f) > 0 ? .7f : -.7f;
+    } else {
+        const bool hold = g.arc >= LINE1 || g.arc == REVOLT;
+        in.turn = clamp(-wrap((hold ? -PI / 2 : atan2f(next.y - m.pos.y, next.x - m.pos.x)) - m.yaw) * 5, -1, 1);
+        in.look = clamp((.02f - m.pitch) * 4, -1, 1);
+        in.reload = m.clip < 18;
+    }
+    Vec to = next;
+    bool go = g.arc == ARRIVE || (g.arc == FRONT && !(enemy && (best < 14 || m.health < 45)));
+    if (g.arc >= LINE1) {
+        const Vec post = g.arc == LINE1 ? SENTRY[0] + Vec{0, 1.9f} : g.arc == LINE2 ? Vec{141, 162} : g.stageTime > LAST_WORDS - 6 && g.stageTime < LAST_WORDS + 8 ? Vec{142, 221} : SENTRY[2] + Vec{0, 1.9f};
+        to = flat(m.pos, post) < 12 ? post : next;
+        go = flat(m.pos, post) > (g.arc == LINE2 ? 1.5f : .5f);
+    }
+    if (g.arc == FRONT && m.health < 40 && !enemy) go = false;
+    if (go) {
+        const float a = wrap(atan2f(to.y - m.pos.y, to.x - m.pos.x) - m.yaw), near = fminf(1, flat(m.pos, to) * .8f + .2f);
+        in.forward = cosf(a) * near;
+        in.side = -sinf(a) * near;
+        in.run = g.arc != ARRIVE;
+    }
+    return in;
+}
+
 inline Input play(const Game &g) {
     Input in;
     if (g.screen != Game::PLAY) { in.use = true; return in; }
@@ -476,6 +593,8 @@ inline Input play(const Game &g) {
     if (g.act == Game::CITY) return playCity(g);
     if (g.act == Game::WAR) return playWar(g);
     if (g.act == Game::DDAY) return playShore(g);
+    if (g.act == Game::NEON) return playNeon(g);
+    if (g.act == Game::RING) return playRing(g);
     if (g.act == Game::DOOMSDAY) return playLast(g);
     const Dino *enemy = nullptr;
     float best = 34;

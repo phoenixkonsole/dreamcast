@@ -77,11 +77,15 @@ static void Memory( const char *strWhere)
           ms, samDiscBytes/1024, samDiscReads);
 }
 
+#ifdef _arch_dreamcast
+unsigned long long Sam_Microseconds(void) { return timer_us_gettime64(); }
+#endif
+
 // ------------------------------------------------------------------- controls
 
 #define JOY(i) (FIRST_JOYBUTTON+(i))
 
-static void SetupControls( CControls &ctrl)
+static void SetupControls( CControls &ctrl, INDEX iJoy)
 {
   static const struct { INDEX iKey; const char *strName; const char *strVariable; } actions[] = {
     { JOY(3), "Move Forward",    "ctl_bMoveForward" },
@@ -99,7 +103,7 @@ static void SetupControls( CControls &ctrl)
   for( INDEX i=0; i<ARRAYCOUNT(actions); i++) {
     CButtonAction &ba = ctrl.AddButtonAction();
     ba.ba_strName = actions[i].strName;
-    ba.ba_iFirstKey = actions[i].iKey;
+    ba.ba_iFirstKey = actions[i].iKey+iJoy*MAX_BUTTONS_PER_JOYSTICK;
     ba.ba_iSecondKey = KID_NONE;
     ba.ba_strCommandLineWhenPressed .PrintF( "%s = 1;", actions[i].strVariable);
     ba.ba_strCommandLineWhenReleased.PrintF( "%s = 0;", actions[i].strVariable);
@@ -108,7 +112,7 @@ static void SetupControls( CControls &ctrl)
   CAxisAction *aaa = ctrl.ctrl_aaAxisActions;
   for( INDEX iAxis=0; iAxis<2; iAxis++) {
     CAxisAction &aa = aaa[iAxis==0 ? AXIS_TURN_LR : AXIS_TURN_UD];
-    aa.aa_iAxisAction = FIRST_JOYAXIS+iAxis;
+    aa.aa_iAxisAction = FIRST_JOYAXIS+iJoy*MAX_AXES_PER_JOYSTICK+iAxis;
     aa.aa_bInvert = FALSE;
     aa.aa_bRelativeControler = TRUE;
   }
@@ -189,13 +193,33 @@ static CTString LevelName( const char *strLevel);
 
 // ----------------------------------------------------------------------- game
 
+// Several players share the screen. What was chosen last stays in the menu.
+static struct SamGame {
+  INDEX ctPlayers;               // of the game that begins or runs
+  INDEX ctChosen, iMode, iLimit, ctMinutes;     // iMode: CSessionProperties::GameMode
+} _game = { 1, 2, CSessionProperties::GM_COOPERATIVE, 10, 0 };
+
 // the console: once there was a level, the next one gets a new start of the program
+#ifdef _arch_dreamcast
+static bool Sam_StartedSplit(void)
+{
+  static const bool bSplit = Sam_KeptPlayers()>1;    // the first call has to come before Sam_Restarted
+  return bSplit;
+}
+#endif
+
 static void NewStart( const char *strLevel, int iKind)
 {
 #ifdef _arch_dreamcast
   static bool bFirst = true;
-  if( !bFirst) {
+  static const bool bSplit = Sam_StartedSplit();     // that needs more video memory for the triangles
+  if( !bFirst || bSplit!=(_game.ctPlayers>1)) {
     samNext.kind = iKind;
+    samNext.difficulty = _pShell->GetINDEX("gam_iStartDifficulty");
+    samNext.players = _game.ctPlayers;
+    samNext.mode    = _game.iMode;
+    samNext.limit   = _game.iLimit;
+    samNext.minutes = _game.ctMinutes;
     if( iKind!=SamNext::CHANGE) snprintf( samNext.level, sizeof(samNext.level), "%s", strLevel);
     if( _pGame->gm_bGameOn) _pGame->StopGame();
     FreeUnusedStock();
@@ -206,6 +230,8 @@ static void NewStart( const char *strLevel, int iKind)
 }
 
 // bSaved: with the things of the saved game
+static CTimerValue _tvStarted((__int64)0);     // when the level was there
+
 static BOOL StartLevel( const CTFileName &fnm, int iKind)
 {
   NewStart( fnm, iKind);
@@ -220,14 +246,29 @@ static BOOL StartLevel( const CTFileName &fnm, int iKind)
     Memory("cleared");
   }
   samNext.kind = iKind==SamNext::CHANGE ? iKind : SamNext::NO_NEXT;    // after the end of the old level
-  Sam_BeginState( iKind==SamNext::STATE);
-  _pGame->gm_aiStartLocalPlayers[0] = 0;
-  for( INDEX i=1; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = -1;
+  const BOOL bAlone = _game.ctPlayers<=1;
+  if( bAlone) Sam_BeginState( iKind==SamNext::STATE); else Sam_NoState();
+  for( INDEX i=0; i<4; i++) _pGame->gm_aiStartLocalPlayers[i] = i<_game.ctPlayers ? i : -1;
   _pGame->gm_strNetworkProvider = "Local";
-  _pGame->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
-  _pShell->SetINDEX( "gam_iStartMode", CSessionProperties::GM_COOPERATIVE);
+  _pGame->gm_StartSplitScreenCfg = (enum CGame::SplitScreenCfg)(CGame::SSC_PLAY1+_game.ctPlayers-1);
+  _pShell->SetINDEX( "gam_iStartMode", bAlone ? CSessionProperties::GM_COOPERATIVE : _game.iMode);
+  // One press, as the game says when a message comes. Not with others: it takes the whole screen.
+  _pShell->SetFLOAT( "ctl_tmComputerDoubleClick", bAlone ? 0.0f : -1.0f);
+  // Three or four pictures take their time. What is left out here can hardly be seen at their size.
+  const BOOL bSmall = _game.ctPlayers>2;
+  _pShell->SetFLOAT( "mdl_fLODAdd", bSmall ? 1.0f : 0.0f);
+  _pShell->SetINDEX( "mdl_bRenderSpecular",   !bSmall);
+  _pShell->SetINDEX( "mdl_bRenderReflection", !bSmall);
+  _pShell->SetINDEX( "wld_bTextureLayers", bSmall ? 110 : 111);
   CUniversalSessionProperties sp;
-  _pGame->SetSinglePlayerSession(sp);
+  if( bAlone) _pGame->SetSinglePlayerSession(sp);
+  else {
+    _pShell->SetINDEX( "gam_ctMaxPlayers", _game.ctPlayers);
+    _pShell->SetINDEX( "gam_iFragLimit",  _game.iLimit);
+    _pShell->SetINDEX( "gam_iScoreLimit", _game.iLimit*10000);
+    _pShell->SetINDEX( "gam_iTimeLimit",  _game.ctMinutes);
+    _pGame->SetMultiPlayerSession(sp);
+  }
   extern void Sam_NewGame(void);
   Sam_NewGame();
   CPrintF( "level: %s\n", (const char*)fnm);
@@ -235,6 +276,7 @@ static BOOL StartLevel( const CTFileName &fnm, int iKind)
   SetPicture( _toLevel, fnm.NoExt()+"Tbn.tex");
   const BOOL bOk = _pGame->NewGame( fnm.FileName(), fnm, sp);
   Memory("level");
+  _tvStarted = _pTimer->GetHighPrecisionTimer();
     if (samTrace) BrushSizes();
   return bOk;
 }
@@ -245,6 +287,7 @@ static INDEX _iDemo = 0;           // the next one, -1: they do not work
 
 static BOOL StartDemo( const CTFileName &fnm)
 {
+  _game.ctPlayers = 1;
   samNext.link = _iDemo;
   NewStart( fnm, SamNext::DEMO);
   if( _pGame->gm_bGameOn) _pGame->StopGame();
@@ -335,6 +378,23 @@ static CTString LevelName( const char *strLevel)
   return CTFileName(CTString(strLevel)).FileName();
 }
 
+// Deathmatch has levels of its own, in a folder of that name.
+static bool ForDeathmatch( INDEX iLevel)
+{
+  return strstr( _afnmLevels[iLevel], "Deathmatch")!=NULL;
+}
+
+static INDEX NextLevel( INDEX iLevel, INDEX iStep)
+{
+  const INDEX ct = _afnmLevels.Count();
+  const bool bDeathmatch = _game.iMode!=CSessionProperties::GM_COOPERATIVE;
+  for( INDEX i=0; i<ct; i++) {
+    if( iStep!=0 || ForDeathmatch(iLevel)!=bDeathmatch) iLevel = (iLevel+ct+(iStep<0 ? -1 : 1))%ct;
+    if( ForDeathmatch(iLevel)==bDeathmatch) break;
+  }
+  return iLevel;
+}
+
 // of the full game or of the demo, else any
 static CTFileName FirstLevel(void)
 {
@@ -372,6 +432,44 @@ static BOOL MakeRoom(void)
   return TRUE;
 }
 
+// ------------------------------------------------------------------- NETRICSA
+
+extern void ComputerTurnTo( INDEX iStep);
+
+static void ComputerKey( UINT uiMessage, INDEX iKey)
+{
+  MSG msg;
+  memset( &msg, 0, sizeof(msg));
+  msg.message = uiMessage;
+  msg.wParam = iKey;
+  _pGame->ComputerKeyDown(msg);
+}
+
+static void ComputerKeys( const SamPad &pad, unsigned ulNew)
+{
+  if( ulNew&(SAM_B|SAM_START)) { ComputerKey( WM_KEYDOWN, VK_ESCAPE);  return; }
+  if( ulNew&SAM_A) {              // the next unread one, or out
+    ComputerKey( WM_RBUTTONDOWN, 0);
+    ComputerKey( WM_RBUTTONUP, 0);
+    return;
+  }
+  if( ulNew&SAM_LEFT)  ComputerTurnTo(-1);
+  if( ulNew&SAM_RIGHT) ComputerTurnTo(+1);
+  if( ulNew&SAM_UP)    ComputerKey( WM_KEYDOWN, 219);
+  if( ulNew&SAM_DOWN)  ComputerKey( WM_KEYDOWN, 221);
+  if( ulNew&SAM_L)     ComputerKey( WM_KEYDOWN, VK_PRIOR);
+  if( ulNew&SAM_R)     ComputerKey( WM_KEYDOWN, VK_NEXT);
+  // the stick moves the text, up to 20 lines in a second
+  static FLOAT fLines = 0;
+  static CTimerValue tvLast( (__int64)0);
+  const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
+  fLines += pad.y*20*Min( FLOAT((tvNow-tvLast).GetSeconds()), 0.1f);
+  tvLast = tvNow;
+  if( pad.y==0) fLines = 0;
+  for( ; fLines>=+1; fLines--) ComputerKey( WM_KEYDOWN, VK_DOWN);
+  for( ; fLines<=-1; fLines++) ComputerKey( WM_KEYDOWN, VK_UP);
+}
+
 static int Run( int argc, char **argv)
 {
 #ifdef _arch_dreamcast
@@ -393,7 +491,16 @@ static int Run( int argc, char **argv)
   _pGame->Initialize( CTString("Data\\SeriousSam.gms"));
   _pNetwork->md_strGameID = "SeriousSam";
   _pGame->LCDInit();
-  SetupControls( _pGame->gm_actrlControls[0]);
+  for( INDEX i=0; i<4; i++) {
+    SetupControls( _pGame->gm_actrlControls[i], i);
+    CPlayerCharacter &pc = _pGame->gm_apcPlayers[i];
+    if( i>0) {
+      pc.pc_strName.PrintF( "Player %d", i+1);
+      memcpy( pc.pc_aubGUID, _pGame->gm_apcPlayers[0].pc_aubGUID, PLAYERGUIDSIZE);
+      pc.pc_aubGUID[0] += i;               // the engine tells them apart by this
+      memcpy( pc.pc_aubAppearance, _pGame->gm_apcPlayers[0].pc_aubAppearance, sizeof(pc.pc_aubAppearance));
+    }
+  }
   _pSound->SetFormat( CSoundLibrary::SF_22050_16);
 
   if( !_pGfx->SetDisplayMode( GAT_OGL, 0, samWidth, samHeight, DD_16BIT)) FatalError( "no picture");
@@ -411,23 +518,37 @@ static int Run( int argc, char **argv)
   LoadPictures();
   Sam_LoadCard();
   static const char *const astrDifficulty[] = { "Tourist", "Easy", "Normal", "Hard", "Serious" };
-  CTString astrTitle[4];
-  Menu mTitle  = { NULL, astrTitle, 4, samSave.magic[0] ? 0 : 1 };
+  CTString astrTitle[5];
+  Menu mTitle  = { NULL, astrTitle, 5, samSave.magic[0] ? 0 : 1 };
   Menu mLevels = { "LEVELS", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
   CTString astrPause[4];
   astrPause[0] = "Continue";  astrPause[2] = "Restart level";  astrPause[3] = "Main menu";
   Menu mPause = { "PAUSE", astrPause, 4, 0 };
+  CTString astrPauseSplit[3];
+  astrPauseSplit[0] = "Continue";  astrPauseSplit[1] = "Restart level";  astrPauseSplit[2] = "Main menu";
+  Menu mPauseSplit = { "PAUSE", astrPauseSplit, 3, 0 };
+  CTString astrSplit[6];
+  Menu mSplit = { "SPLIT SCREEN", astrSplit, 6, 0 };
+  INDEX iSplitLevel = 0;
   bool bFromStart = false;           // not from where it was saved
 
-  enum { TITLE, LEVELS, GAME, PAUSE, DEMO } eState = TITLE;
+  enum { TITLE, LEVELS, SPLIT, GAME, PAUSE, DEMO } eState = TITLE;
   CTFileName fnmLevel;
   const char *strStart = getenv("SAM_LEVEL");
   const char *strFrames = getenv("SAM_FRAMES");
   const unsigned long ctFrames = strFrames ? strtoul( strFrames, NULL, 10) : 0;
 #ifdef _arch_dreamcast
+  Sam_StartedSplit();
   if( Sam_Restarted()) {
     strStart = NULL;
-    _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
+    _pShell->SetINDEX( "gam_iStartDifficulty", samNext.difficulty);
+    if( samNext.players>0) {
+      _game.ctPlayers = samNext.players;
+      if( samNext.players>1) _game.ctChosen = samNext.players;
+      _game.iMode     = samNext.mode;
+      _game.iLimit    = samNext.limit;
+      _game.ctMinutes = samNext.minutes;
+    }
     fnmLevel = CTString(samNext.level);
     if( samNext.kind==SamNext::NO_NEXT || samNext.kind==SamNext::DEMO) _iDemo = samNext.link;
     if( samNext.kind==SamNext::DEMO) {
@@ -437,6 +558,10 @@ static int Run( int argc, char **argv)
 #endif
   if( strStart) {
     fnmLevel = CTString(strStart);
+    if( getenv("SAM_PLAYERS")) _game.ctPlayers = Clamp( atoi(getenv("SAM_PLAYERS")), 1, 4);
+    if( getenv("SAM_MODE"))    _game.iMode = Clamp( atoi(getenv("SAM_MODE")), 0, 2);
+    if( getenv("SAM_LIMIT"))   _game.iLimit = atoi(getenv("SAM_LIMIT"));
+    if( getenv("SAM_MINUTES")) _game.ctMinutes = atoi(getenv("SAM_MINUTES"));
     if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
   }
 
@@ -451,9 +576,15 @@ static int Run( int argc, char **argv)
     Sam_PollAudio();
     SamPad pad;
     Sam_ReadPad(pad);
+    for( int iPad=1; iPad<4; iPad++) {      // the menus listen to all
+      SamPad other;
+      if( !Sam_ReadPad( other, iPad)) continue;
+      pad.buttons |= other.buttons;
+      pad.y = Clamp( pad.y+other.y, -1.0f, 1.0f);
+    }
     const unsigned ulNew = pad.buttons & ~ulLast;
     ulLast = pad.buttons;
-    if( pad.buttons || (eState!=TITLE && eState!=LEVELS)) tvButton = _pTimer->GetHighPrecisionTimer();
+    if( pad.buttons || (eState!=TITLE && eState!=LEVELS && eState!=SPLIT)) tvButton = _pTimer->GetHighPrecisionTimer();
     if( _iDemo>=0 && _iDemo<_afnmDemos.Count() && (_pTimer->GetHighPrecisionTimer()-tvButton).GetSeconds()>fDemoWait) {
       if( StartDemo( _afnmDemos[_iDemo])) eState = DEMO; else EndDemo(FALSE);
       ulLast = ~0u;
@@ -466,6 +597,7 @@ static int Run( int argc, char **argv)
       astrTitle[0] = bSaved ? CTString("Continue: ")+LevelName(samSave.level) : CTString("Continue (no saved game)");
       astrTitle[1] = "New game";
       astrTitle[2] = "Levels";
+      astrTitle[4] = "Split screen";
       astrTitle[3] = CTString("Difficulty: ")+astrDifficulty[iDifficulty+1];
       INDEX i = MenuKeys( mTitle, ulNew);
       if( mTitle.iItem==3 && (ulNew&(SAM_LEFT|SAM_RIGHT)) || i==3) {
@@ -474,26 +606,77 @@ static int Run( int argc, char **argv)
       }
       if( i==0 && bSaved) {
         _pShell->SetINDEX( "gam_iStartDifficulty", samSave.difficulty);
+        _game.ctPlayers = 1;
         fnmLevel = CTString(samSave.level);
         if( StartLevel( fnmLevel, samSave.state>0 ? SamNext::STATE : SamNext::SAVED)) eState = GAME;
         ulLast = ~0u;
       } else if( i==1 && _afnmLevels.Count()>0) {
+        _game.ctPlayers = 1;
         fnmLevel = FirstLevel();
         if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
         ulLast = ~0u;
       } else if( i==2) {
         eState = LEVELS;
+      } else if( i==4 && _afnmLevels.Count()>0) {
+        eState = SPLIT;
+        for( INDEX iLevel=0; iLevel<_afnmLevels.Count(); iLevel++) {
+          if( _afnmLevels[iLevel]==(fnmLevel!="" ? fnmLevel : FirstLevel())) iSplitLevel = iLevel;
+        }
+      }
+    } else if( eState==SPLIT) {
+      const int ctPads = Sam_PadCount();
+      _game.ctChosen = Clamp( _game.ctChosen, INDEX(2), INDEX(Max( ctPads, 2)));
+      iSplitLevel = NextLevel( iSplitLevel, 0);
+      const BOOL bCoop = _game.iMode==CSessionProperties::GM_COOPERATIVE;
+      // lines: players, mode, level, start; for the others also the limits
+      enum { PLAYERS, MODE, LEVEL, LIMIT, MINUTES, START };
+      static const int aiCoop[] = { PLAYERS, MODE, LEVEL, START }, aiFight[] = { PLAYERS, MODE, LEVEL, LIMIT, MINUTES, START };
+      const int *piLines = bCoop ? aiCoop : aiFight;
+      mSplit.ctItems = bCoop ? ARRAYCOUNT(aiCoop) : ARRAYCOUNT(aiFight);
+      static const char *const astrMode[] = { "Cooperative", "Scorematch", "Fragmatch" };
+      for( INDEX iLine=0; iLine<mSplit.ctItems; iLine++) {
+        CTString &str = astrSplit[iLine];
+        switch( piLines[iLine]) {
+        case PLAYERS: str.PrintF( "Players: %d", _game.ctChosen);  break;
+        case MODE:    str = CTString("Mode: ")+astrMode[_game.iMode];  break;
+        case LEVEL:   str = CTString("Level: ")+_astrLevels[iSplitLevel];  break;
+        case LIMIT:
+          if( _game.iLimit==0) str = "No limit";
+          else str.PrintF( _game.iMode==CSessionProperties::GM_FRAGMATCH ? "Frags: %d" : "Score: %d0000", _game.iLimit);
+          break;
+        case MINUTES: if( _game.ctMinutes==0) str = "No time limit"; else str.PrintF( "Minutes: %d", _game.ctMinutes);  break;
+        default:      str = ctPads>=2 ? "Start" : "Connect a second controller";
+        }
+      }
+      const INDEX i = MenuKeys( mSplit, ulNew);
+      const int iLine = piLines[Min( mSplit.iItem, mSplit.ctItems-1)];
+      const INDEX iStep = ulNew&SAM_LEFT ? -1 : (ulNew&SAM_RIGHT) || (i>=0 && iLine!=START) ? 1 : 0;
+      if( iStep!=0) switch( iLine) {
+      case PLAYERS: { const INDEX ct = Max( ctPads, 2)-1;  _game.ctChosen = 2+(_game.ctChosen-2+iStep+ct)%ct; }  break;
+      case MODE:    _game.iMode = (_game.iMode+iStep+3)%3;  break;
+      case LEVEL:   iSplitLevel = NextLevel( iSplitLevel, iStep);  break;
+      case LIMIT:   _game.iLimit = (_game.iLimit+iStep*5+55)%55;  break;
+      case MINUTES: _game.ctMinutes = (_game.ctMinutes+iStep*5+65)%65;  break;
+      }
+      if( i==-2) eState = TITLE;
+      if( i>=0 && iLine==START && ctPads>=2) {
+        _game.ctPlayers = _game.ctChosen;
+        fnmLevel = _afnmLevels[iSplitLevel];
+        eState = StartLevel( fnmLevel, SamNext::LEVEL) ? GAME : TITLE;
+        ulLast = ~0u;
       }
     } else if( eState==LEVELS) {
       const INDEX i = MenuKeys( mLevels, ulNew);
       if( i==-2) eState = TITLE;
       if( i>=0) {
+        _game.ctPlayers = 1;
         fnmLevel = _afnmLevels[i];
         if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
         ulLast = ~0u;
       }
     } else if( eState==PAUSE) {
-      const INDEX i = MenuKeys( mPause, ulNew);
+      INDEX i = MenuKeys( _game.ctPlayers>1 ? mPauseSplit : mPause, ulNew);
+      if( _game.ctPlayers>1 && i>=1) i++;      // without saving
       if( i==0 || i==-2) eState = GAME;
       if( i==1) {
         const char *str = Sam_SaveGame();
@@ -511,7 +694,8 @@ static int Run( int argc, char **argv)
       }
     } else {
       if( !_pGame->gm_bGameOn) eState = TITLE;
-      else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = 0; astrPause[1] = "Save game"; }
+      else if( bComputer) ComputerKeys( pad, ulNew);
+      else if( ulNew&SAM_START) { eState = PAUSE; mPause.iItem = mPauseSplit.iItem = 0; astrPause[1] = "Save game"; }
     }
 
     if( samStateFailed) {
@@ -521,7 +705,7 @@ static int Run( int argc, char **argv)
 
     if( samRestart) {
       samRestart = false;
-      const BOOL bSaved = samSave.magic[0]!=0;
+      const BOOL bSaved = samSave.magic[0]!=0 && _game.ctPlayers<=1;
       if( bSaved) fnmLevel = CTString(samSave.level);
       const int iKind = !bSaved ? SamNext::LEVEL : samSave.state>0 && !bFromStart ? SamNext::STATE : SamNext::SAVED;
       bFromStart = false;
@@ -544,16 +728,23 @@ static int Run( int argc, char **argv)
     const BOOL bGame = eState==GAME || eState==PAUSE || eState==DEMO;
     if( bGame) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
 
+    // The saved game and what later ones are compared with take a second each.
+    // That still belongs to loading, whose picture stays until then.
+    if( eState==GAME && Sam_StateBegins() && (_pTimer->GetHighPrecisionTimer()-_tvStarted).GetSeconds()<5.0f) {
+      _pTimer->Sleep(5);
+      continue;
+    }
+
     if( bGame) {
       _pGame->GameRedrawView( _pdp, eState==PAUSE ? 0 : GRV_SHOWEXTRAS);
-      if( bComputer && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
+      if( eState!=PAUSE && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
     }
     if( eState==DEMO && (INDEX(_pTimer->GetLerpedCurrentTick()*1.2f)&1) && _pdp->Lock()) {
       PutLine( _pdp, "PRESS START", 0.2f, C_WHITE);
       _pdp->Unlock();
     }
     if( eState!=GAME && eState!=DEMO && _pdp->Lock()) {
-      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : mPause, !bGame);
+      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : eState==SPLIT ? mSplit : _game.ctPlayers>1 ? mPauseSplit : mPause, !bGame);
       if( eState==LEVELS && mLevels.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
       _pdp->Unlock();
     }
@@ -588,14 +779,23 @@ static int Run( int argc, char **argv)
   return 0;
 }
 
+static void Stopped( const char *strError)
+{
+  printf( "[SAM] stopped: %s\n", strError);
+#ifdef _arch_dreamcast
+  extern void Sam_Stopped( const char *strMessage);
+  Sam_Stopped(strError);
+#endif
+}
+
 static int Guarded( int argc, char **argv)
 {
   try {
     return Run( argc, argv);
   } catch( char *strError) {
-    printf( "[SAM] stopped: %s\n", strError);
+    Stopped(strError);
   } catch( const char *strError) {
-    printf( "[SAM] stopped: %s\n", strError);
+    Stopped(strError);
   }
   return 1;
 }
@@ -627,8 +827,11 @@ static void *Thread( void *)
 int main( int argc, char **argv)
 {
   extern void Sam_CatchCrashes(void);
+  extern void Sam_FirstPicture(void);
   Sam_CatchCrashes();
+  Sam_FirstPicture();
   ReadSettings();
+  if( getenv("SAM_CRASH")) __asm__ __volatile__(".word 0xfffd");  // to look at the screen of sam_crash.cpp
   kthread_attr_t attr = { 0 };
   attr.stack_size = 192*1024;    // the engine keeps large arrays on the stack
   attr.prio = PRIO_DEFAULT;

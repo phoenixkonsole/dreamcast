@@ -15,7 +15,34 @@ NAMES = {"en": "English", "de": "Deutsch"}
 current = "en"
 
 GERMAN = {
+    # Sega Saturn
+    "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
+    "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
+    "the buttons. It needs no BIOS. Put the image of your own Saturn disc on the disc, or make a disc without a game and swap it "
+    "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.":
+        "Ein Emulator mit Recompiler für beide Prozessoren, Bild vom PowerVR mit Filtern, Spielständen an jeder Stelle und drei "
+        "Tastenbelegungen. Er braucht kein BIOS. Bring das Image deiner eigenen Saturn-Disc mit, oder erstelle eine Disc ohne Spiel "
+        "und tausche sie gegen eine CD des Saturn. Nicht jedes Spiel läuft, und große 3D-Spiele laufen langsamer als auf dem Saturn.",
+    "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO": "Image deiner Saturn-Disc: CUE mit BIN, CCD mit IMG oder ISO",
+    "No game: open the lid and put in a CD of the Saturn": "Ohne Spiel: Deckel öffnen und eine CD des Saturn einlegen",
+    "Use my own disc image": "Eigenes Disc-Image verwenden",
+    "Disc images": "Disc-Images",
+    "{} is missing, it belongs to {}.": "{} fehlt, die Datei gehört zu {}.",
+    "{} is not music in CD quality.": "{} ist keine Musik in CD-Qualität.",
+    "{}: this kind of file is not known: {}": "{}: Diese Art von Datei ist nicht bekannt: {}",
+    "{}: this kind of track is not known: {}": "{}: Diese Art von Track ist nicht bekannt: {}",
+    "{} cannot be read.": "{} lässt sich nicht lesen.",
+    "{} is not the image of a Saturn disc.": "{} ist kein Image einer Saturn-Disc.",
+    "{} is incomplete.": "{} ist unvollständig.",
+    "No image of a Saturn disc was found here. It can be CUE with BIN, CCD with IMG, or an ISO file.":
+        "Hier wurde kein Image einer Saturn-Disc gefunden. Möglich sind CUE mit BIN, CCD mit IMG oder eine ISO-Datei.",
+    "Reading the Saturn disc": "Lese die Saturn-Disc",
+    "Saturn disc: {}": "Saturn-Disc: {}",
+    "This game is too large for a CD-R. A GDI image has room for it.": "Dieses Spiel ist zu groß für eine CD-R. In ein GDI-Image passt es.",
+    "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one":
+        "Disc mit dem {}-Emulator in diesem Ordner erstellen; GAMEDATA ist das Image einer Disc, ohne es fragt die Konsole danach",
     # window
+    "Buy me a coffee, coke or pizza": "Spendier mir Kaffee, Cola oder Pizza",
     "Open folder": "Ordner öffnen",
     "Details": "Details",
     "Hide details": "Details ausblenden",
@@ -138,9 +165,9 @@ GERMAN = {
         "The Open Racing Car Simulator mit 36 Strecken und 13 Autos. Ein bis vier Spieler auf einem Bildschirm, gegeneinander und "
         "gegen bis zu sieben Computerfahrer.",
     "From Vietnam into the time of the dinosaurs": "Aus Vietnam in die Zeit der Dinosaurier",
-    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+    "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and nine chapters. "
     "Contains drastic violence.":
-        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und zwei Kapitel. "
+        "Ein Shooter mit eigener Geschichte: 1968 stürzt ein Hubschrauber durch einen Spalt in der Zeit. Vorspiel und neun Kapitel. "
         "Enthält drastische Gewalt.",
     "Web browser": "Webbrowser",
     "Web pages and YouTube on the Dreamcast": "Webseiten und YouTube auf der Dreamcast",
@@ -210,6 +237,31 @@ GERMAN = {
     # Return to Castle Wolfenstein
     "This is the full version of Return to Castle Wolfenstein. Only the free demo works.":
         "Das ist die Vollversion von Return to Castle Wolfenstein. Es geht nur die kostenlose Demo.",
+    # Quake II and Kingpin
+    "Alone against the Strogg": "Allein gegen die Strogg",
+    "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.":
+        "Die drei Level der kostenlosen Demo, die aufeinander folgen, auch für bis zu vier Spieler. Speichert mitten im Level auf die Memory Card.",
+    "Gangs, pipes and pistols, for adults only": "Banden, Rohre und Pistolen, nur für Erwachsene",
+    "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
+    "For adults only: brutal violence and very coarse language.":
+        "Die Level der Demo in Skidrow: reden, Leute anheuern, handeln und kämpfen, auch mit bis zu vier Spielern. "
+        "Nur für Erwachsene: brutale Gewalt und sehr derbe Sprache.",
+    "Folder of the demo (pak0.pak)": "Ordner der Demo (pak0.pak)",
+    "This is the full version of Quake II. Only the free demo works.":
+        "Das ist die Vollversion von Quake II. Es geht nur die kostenlose Demo.",
+    "This is the full version of Kingpin. Only the demo works.": "Das ist die Vollversion von Kingpin. Es geht nur die Demo.",
+    # Cro-Mag Rally
+    "Cavemen race for up to four players": "Steinzeitrennen für bis zu vier Spieler",
+    "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+    "split screen for two to four players, tournament and battles.":
+        "Das vollständige Spiel von Pangea Software in seiner freien Neuauflage: neun Strecken, acht Arenen, "
+        "geteilter Bildschirm für zwei bis vier Spieler, Turnier und Kämpfe.",
+    "Folder of Cro-Mag Rally (with the folder Data)": "Ordner von Cro-Mag Rally (mit dem Ordner Data)",
+    "Downloading {}": "{} wird heruntergeladen",
+    "Downloading the game from {}": "Das Spiel wird von {} heruntergeladen",
+    "The game could not be downloaded: {}": "Das Spiel konnte nicht heruntergeladen werden: {}",
+    "The game data is damaged: {}": "Die Spieldaten sind beschädigt: {}",
+    "This is not the folder of {}: {}": "Das ist nicht der Ordner von {}: {}",
     # Wolfenstein: Enemy Territory
     "Unpacking the game": "Spiel auspacken",
     "Axis against Allies for up to four players": "Achsenmächte gegen Alliierte für bis zu vier Spieler",
@@ -317,6 +369,8 @@ GERMAN = {
     # command line
     "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars":
         "erstellt in diesem Ordner eine Disc mit {}; lädt zwei Demos, wenn GAMEDATA kein Ordner mit Strecken und Autos ist",
+    "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder":
+        "eine Disc mit {} in diesem Ordner erstellen; lädt das freie Spiel, wenn SPIELDATEN nicht sein Ordner ist",
     "make a disc with {} in this folder, no game data needed": "eine Disc mit {} in diesem Ordner erstellen, ohne Spieldaten",
     "make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder":
         "eine Disc mit der kostenlosen Demo von {} in diesem Ordner erstellen; lädt die Demo, wenn GAMEDATA nicht ihr Ordner ist",

@@ -93,33 +93,98 @@ static void Remove(int i) {
     memmove(order + i, order + i + 1, (--loaded - i) * sizeof(*order));
 }
 
+// The room serves for something else for a while: its last bytes, the movements move together in the rest.
+static void Together() {
+    at = 0;
+    for (int i = 0; i < loaded; ++i) {
+        if (order[i]->data != room + at) memmove(room + at, order[i]->data, order[i]->size);
+        order[i]->data = room + at;
+        at += order[i]->size;
+    }
+}
+
+static void Oldest() {                      // not used for longest
+    int old = 0;
+    for (int i = 1; i < loaded; ++i) if (order[i]->lastUse < order[old]->lastUse) old = i;
+    Remove(old);
+}
+
+static int lent;
+void *MOH_AnimLend(int size) {
+    if (lent || size > MOH_animCache) return nullptr;
+    lent = size;
+    MOH_animCache -= size;
+    while (bytes > unsigned(MOH_animCache)) Oldest();
+    Together();
+    return room + MOH_animCache;
+}
+void MOH_AnimReturn() { MOH_animCache += lent; lent = 0; }
+
 static const byte *Load(skelAnimDataGameHeader_t *a) {
     a->lastUse = ++use;
     if (a->data) return a->data;
     unsigned size = (a->size + 3) & ~3u;
     if (size > unsigned(MOH_animCache)) Com_Error(ERR_FATAL, "a movement of %u bytes", size);
-    while (bytes + size > unsigned(MOH_animCache) || loaded == int(sizeof(order) / sizeof(*order))) {
-        int old = 0;                        // not used for longest
-        for (int i = 1; i < loaded; ++i) if (order[i]->lastUse < order[old]->lastUse) old = i;
-        Remove(old);
-    }
-    if (at + size > unsigned(MOH_animCache)) {
-        at = 0;
-        for (int i = 0; i < loaded; ++i) {
-            if (order[i]->data != room + at) memmove(room + at, order[i]->data, order[i]->size);
-            order[i]->data = room + at;
-            at += order[i]->size;
-        }
-    }
+    while (bytes + size > unsigned(MOH_animCache) || loaded == int(sizeof(order) / sizeof(*order))) Oldest();
+    if (at + size > unsigned(MOH_animCache)) Together();
     a->size = size;
     a->data = room + at;
     file.at = a->offset;
+    discUse = DISC_ANIMS;
     discRead(file, a->data, size);
+    discUse = DISC_REST;
     at += size;
     bytes += size;
     order[loaded++] = a;
     ++readings;
     return a->data;
+}
+
+static bool Ready(skelAnimDataGameHeader_t *a) {
+    if (a->data || !discThread || a->size > 48 * 1024 || discHas(file, a->offset, a->size)) { Load(a); return true; }
+    discAhead(file, a->offset, a->size);
+    return false;
+}
+
+static struct Posture { int who, time; dtiki_t *tiki; frameInfo_t frames[MAX_FRAMEINFOS]; float action; } postures[32];
+static int postureClock;
+
+static bool AllReady(dtiki_t *tiki, const frameInfo_t *frames) {
+    bool all = true;
+    float most = 0;
+    for (int i = 0; i < MAX_FRAMEINFOS; ++i) if (frames[i].weight > most) most = frames[i].weight;
+    for (int i = 0; i < MAX_FRAMEINFOS && all; ++i) {       // like skeletor_c::SetPose
+        const frameInfo_t &f = frames[i];
+        if (f.weight <= most * 0.01f || f.index < 0 || f.index >= tiki->a->num_anims) continue;
+        skelAnimDataGameHeader_t *a = SkeletorCacheGetData(tiki->a->m_aliases[f.index]);
+        if (a && !Ready(a)) all = false;
+    }
+    return all;
+}
+
+extern "C" void MOH_Posture(int who, dtiki_t *tiki, const frameInfo_t **frames, float *action) {
+    if (!discThread) return;
+    Posture *p = postures;
+    for (Posture &q : postures) {
+        if (q.tiki && q.who == who) { p = &q; break; }
+        if (q.time < p->time) p = &q;
+    }
+    const bool mine = p->tiki == tiki && p->who == who;
+    if (AllReady(tiki, *frames)) {
+        p->who = who; p->tiki = tiki; p->action = *action; p->time = ++postureClock;
+        memcpy(p->frames, *frames, sizeof(p->frames));
+    } else if (mine && AllReady(tiki, p->frames)) {
+        p->time = ++postureClock;
+        *frames = p->frames;
+        *action = p->action;
+    }                                       // else it is new: this once the game waits
+}
+
+// The way of a movement that is not there yet: as if it went on evenly.
+bool skelAnimDataGameHeader_s::Even(float time1, float time2, float &part) {
+    if (Ready(this)) return false;
+    part = numFrames > 1 ? (time2 - time1) / (frameTime * numFrames) : 0;
+    return true;
 }
 
 const skelAnimDataGameHeader_t::Frame &skelAnimDataGameHeader_s::GetFrame(int frame) { return reinterpret_cast<const Frame *>(Load(this))[frame]; }

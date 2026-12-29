@@ -196,7 +196,20 @@ zeigt der Browser den Inhalt von `<noscript>`.
 - **`<audio>`, `new Audio()`:** MP3, AAC in MP4 und WAV. Aus Skripten läuft der Ton
   neben der Seite, bis zu acht zugleich, und erst nach einem Klick oder Tastendruck.
   Die Datei liegt dabei ganz im RAM. Ein MP3 kostet in Flycast rund 10 % Rechenzeit.
-- **Fehlt:** WebGL, WebAudio, WebAssembly, Web Worker, `<script type=module>`, CSS Grid.
+- **Fehlt:** WebGL, WebAudio, WebAssembly, Web Worker, `<script type=module>`.
+- **`var()` und `calc()`** in allen CSS-Eigenschaften, dazu `min()`, `max()`, `clamp()` und `env()`. Rechnungen löst
+  schon der Parser auf (`libcss/src/parse/calc.c`), nur Mischungen wie `100% - 20px` rechnet das Layout aus. Eigene
+  Eigenschaften (`--name`) werden vererbt (`parse/var.c`); gleiche Sätze teilen sich alle Elemente, und eine Angabe
+  mit eingesetzten Werten wird nur einmal gelesen. 750 Elemente neu aufbauen (Flycast): 273 ms mit festen Werten, 318 ms mit
+  Variablen, 321 ms mit 48 weiteren Variablen je Element wie bei Tailwind. JavaScript liest sie mit
+  `getPropertyValue('--name')`. Farben gehen auch als `rgb(0 0 0 / 15%)`; durchsichtige Farben werden mit der
+  Hintergrundfarbe gemischt (nicht mit einem Bild darunter).
+- **CSS Grid und Flex:** `display: grid` mit `fr`, `minmax()`, `repeat()`, `auto-fill`/`auto-fit`, Bereichen, benannten
+  Linien und automatischem Platzieren (`layout_grid.c`; in Größen von Spalten und Zeilen geht auch `calc()`).
+  Bei Flex sind `gap`, `justify-content`, `align-content`, `order`, `flex: 0 0 50%`, wachsende Kästen in Spalten und
+  automatische Ränder dazugekommen. Ein Kasten wird nur dann ein zweites Mal gesetzt, wenn etwas darin von der
+  neuen Höhe abhängt. Geprüft mit zufällig erzeugten Layouts gegen Chrome; Abweichungen gibt es noch in seltenen
+  Fällen. Es fehlen `subgrid` und Linien vor dem Raster.
 
 | Canvas, Flycast | Zeit |
 |---|---:|
@@ -273,5 +286,6 @@ Prüfungen: `browser/tests/js.sh`, `jsfuzz.py` (JIT gegen Interpreter), `canvas.
 - [x] JavaScript mit JIT, Canvas 2D
 - [x] `<video>` und `<audio>`
 - [ ] Filme aus Webseiten über das Netz prüfen
-- [ ] CSS Grid
+- [x] CSS Grid, `gap` und `justify-content`
+- [x] `calc()` und `var()` im CSS
 - [x] Image Creator

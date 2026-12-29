@@ -40,7 +40,7 @@ int Game::alive(Species s) const {
 
 // Feste Bauten als Kästen: im Vorspiel Hütten und Hausrat, in der Bucht das Wrack
 void Game::travel(Act a) {
-    static Block block[DOOMSDAY + 1][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT > war::SITE_COUNT + 8 ? valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT : war::SITE_COUNT + 8];
+    static Block block[RING + 1][valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT > war::SITE_COUNT + 8 ? valley::SITE_COUNT + night::SITE_COUNT + ice::SITE_COUNT : war::SITE_COUNT + 8];
     act = a;
     world = maps[a];
     int n = 0;
@@ -57,8 +57,8 @@ void Game::travel(Act a) {
     } else if (a == ICE) {
         static constexpr float half[][3] = {{2.6f, 2.6f, 3}, {2.3f, 2.3f, 2.6f}, {.12f, .12f, 5}, {.12f, .12f, 5}, {2.0f, .9f, 1.4f}, {1.9f, 1.6f, 2.4f}, {.9f, .4f, 1.2f}, {.6f, .6f, .4f}};
         for (const ice::Site &s : ice::SITES) add(s.x, s.y, s.yaw, half[s.kind][0], half[s.kind][1], half[s.kind][2]);
-    } else if (a == CITY) {
-        const city::Plan &p = city::plan;
+    } else if (a == CITY || a == NEON || a == RING) {
+        const city::Plan &p = city::plan = city::plans[a == RING ? 2 : a == NEON];
         world.blocks = p.block;
         world.blockCount = p.blocks;
         world.blockFirst = p.first;
@@ -180,7 +180,7 @@ void Game::embark(int c) {
     if (c == 1) { start(); return; }
     if (fetch) fetch(c);
     chapter = pick = c;
-    if (c == 7) beginLast(last::ARRIVE); else if (c == 6) beginShore(shore::BOAT); else if (c == 5) beginWar(war::WAKE); else if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
+    if (c == 9) beginRing(ring::ARRIVE); else if (c == 8) beginNeon(neon::ARRIVE); else if (c == 7) beginLast(last::ARRIVE); else if (c == 6) beginShore(shore::BOAT); else if (c == 5) beginWar(war::WAKE); else if (c == 4) beginCity(city::ARRIVE); else if (c == 3) beginIce(ice::LANDING); else beginValley(valley::ARRIVE);
     screen = INTRO;
     screenTime = 0;
     card = 0;
@@ -219,6 +219,31 @@ void Game::enter(Goal g) {
 }
 
 Vec Game::target() const {
+    if (act == RING) switch (arc) {
+        case ring::ARRIVE: return ring::KEEPER;
+        case ring::FRONT: return phase & 1 ? phase & 2 ? ring::BRIDGE : Vec{66, 90} : Vec{66, 177};
+        case ring::LINE1: return ring::BARRICADE + Vec{0, 5};
+        case ring::LINE2: return ring::SECOND;
+        case ring::STEPS: return ring::STAND;
+        default: return me.pos;
+    }
+    if (act == NEON) switch (era) {
+        case neon::ARRIVE: return neon::STOOL;
+        case neon::ALLEYS: return {160.5f, 130};
+        case neon::WALKERS: return phase ? neon::PAD : strider[0].pos;
+        case neon::FALLOUT: return neon::RIFT;
+        case neon::SUMMIT: {
+            int best = -1;
+            for (int k = 0; k < neon::RELAYS; ++k) if (relay[k] > 0 && (best < 0 || flat(neon::RELAY[k], me.pos) < flat(neon::RELAY[best], me.pos))) best = k;
+            return best < 0 ? me.pos : neon::RELAY[best];
+        }
+        case neon::TURN: {
+            int best = -1;
+            for (int k = 0; k < FOES; ++k) if (foe[k].active && foe[k].health > 0 && !foe[k].ours && (best < 0 || flat(foe[k].pos, me.pos) < flat(foe[best].pos, me.pos))) best = k;
+            return best < 0 ? me.pos : foe[best].pos;
+        }
+        default: return me.pos;
+    }
     if (act == DOOMSDAY) switch (fate) {
         case last::WEAPON: return last::ARMS_AT;
         case last::LANDING_FIELD: return last::LEVER;
@@ -326,6 +351,8 @@ Vec Game::target() const {
 
 void Game::checkpoint() {
     ++deaths;
+    if (act == RING) { screen = PLAY; beginRing(arc == ring::COUNCIL ? ring::ARRIVE : arc == ring::TORN ? ring::FRONT : arc == ring::ARENA ? ring::CHAINS : arc); return; }
+    if (act == NEON) { screen = PLAY; beginNeon(era); return; }
     if (act == DOOMSDAY) {
         screen = PLAY;
         beginLast(fate == last::WEAPON ? last::STRANGERS : fate == last::LOOSE ? last::LANDING_FIELD : fate == last::LIFT ? last::RUN : fate);
@@ -397,6 +424,8 @@ Mark Game::mark() const {
         case CITY: if (town > city::FEAST) m.stage = town; break;
         case WAR: if (field > war::MUSTER) m.stage = field == war::POWDER ? war::VILLAGE : field; break;
         case DDAY: if (beach > shore::BOAT) m.stage = beach == shore::BLOW ? shore::WALL : beach == shore::FUSE ? shore::BATTERY : beach; break;
+        case NEON: if (era > neon::ARRIVE) m.stage = era; break;
+        case RING: if (arc > ring::COUNCIL) m.stage = arc == ring::TORN ? ring::FRONT : arc == ring::ARENA ? ring::CHAINS : arc; break;
         case DOOMSDAY: if (fate > last::ARRIVE) m.stage = fate == last::WEAPON ? last::STRANGERS : fate == last::LOOSE ? last::LANDING_FIELD : fate == last::LIFT ? last::RUN : fate; break;
         default: break;
     }
@@ -412,6 +441,8 @@ bool Game::resume(Mark m) {
                     : m.chapter == 3 ? m.act == ICE && m.stage > ice::CHOOSE && m.stage < ice::DONE && m.stage != ice::BREAKING
                     : m.chapter == 4 ? m.act == CITY && m.stage > city::FEAST && m.stage < city::DONE
                     : m.chapter == 5 ? m.act == WAR && m.stage > war::MUSTER && m.stage < war::POWDER
+                    : m.chapter == 9 ? m.act == RING && m.stage > ring::COUNCIL && m.stage < ring::ARENA && m.stage != ring::TORN
+                    : m.chapter == 8 ? m.act == NEON && m.stage > neon::ARRIVE && m.stage < neon::DONE
                     : m.chapter == 7 ? m.act == DOOMSDAY && m.stage > last::ARRIVE && m.stage < last::DONE && m.stage != last::WEAPON && m.stage != last::LOOSE && m.stage != last::LIFT
                                      : m.act == DDAY && m.stage > shore::BOAT && m.stage < shore::DONE && m.stage != shore::BLOW && m.stage != shore::FUSE;
     if (!good) return false;
@@ -425,6 +456,8 @@ bool Game::resume(Mark m) {
     if (m.act == WAR) field = war::Stage(m.stage);
     if (m.act == DDAY) beach = shore::Stage(m.stage);
     if (m.act == DOOMSDAY) fate = last::Stage(m.stage);
+    if (m.act == NEON) era = neon::Stage(m.stage);
+    if (m.act == RING) arc = ring::Stage(m.stage);
     act = Act(m.act);
     if (act == BAY) {
         stage = night::OVER;
@@ -490,7 +523,7 @@ void Game::movePlayer(const Input &in, float dt) {
     me.kick = fmaxf(me.kick - dt * 7, 0);
     me.flash = fmaxf(me.flash - dt, 0);
     me.cool -= dt;
-    if (act == DDAY || act == DOOMSDAY) { if (me.hurt <= 0 && me.health < 80) me.health += 7 * dt; }
+    if (act == DDAY || act == DOOMSDAY || act == NEON || act == RING) { if (me.hurt <= 0 && me.health < 80) me.health += 7 * dt; }
     else if (me.hurt <= 0 && me.health < 60) me.health += 4 * dt;      // erholt sich nur teilweise
     if (me.reload > 0 && (me.reload -= dt) <= 0) {
         const int full = me.musket ? 1 : shore::ARMS[me.arm].clip, take = full - me.clip < me.spare ? full - me.clip : me.spare;
@@ -517,12 +550,14 @@ void Game::shoot() {
     me.kick = 1;
     me.flash = .05f;
     noise = 95;
-    sound(me.arm == shore::GARAND ? GARANDSHOT : me.arm == shore::THOMPSON ? TOMMYSHOT : me.arm == shore::PLASMA ? PLASMASHOT : SHOT, me.pos, .9f, false);
+    sound(me.arm == shore::GARAND ? GARANDSHOT : me.arm == shore::THOMPSON ? TOMMYSHOT : me.arm == shore::SENTRY ? SENTRYSHOT : me.arm == shore::PULSE ? PULSESHOT : me.arm == shore::RAIL ? RAILSHOT : me.arm == shore::PLASMA ? PLASMASHOT : SHOT, me.pos, .9f, false);
     if (me.arm == shore::GARAND && !me.clip) sound(PING, me.pos, .7f, false);
     float wide = mix(gun.wide, gun.wide * .18f, me.zoom);
     Vec dir = forward(), right{sinf(me.yaw), -cosf(me.yaw), 0}, o = eye();
     dir = unit(dir + right * ((random() - .5f) * wide) + Vec{0, 0, (random() - .5f) * wide});
     me.pitch = clamp(me.pitch + (me.arm == shore::GARAND ? .02f : .012f), -1.3f, 1.3f);
+    if (act == NEON) { volley8(o, dir); return; }
+    if (act == RING) { volley9(o, dir); return; }
     float hit = world.trace(o, dir, 140);
     Dino *struck = nullptr;
     bool head = false;
@@ -928,7 +963,9 @@ void Game::step(const Input &in, float dt) {
     screenTime += dt;
     heardCount = 0;
     if (screen == INTRO || screen == OUTRO) {
-        const int cards = chapter == 7 ? screen == INTRO ? int(sizeof last::INTRO / sizeof *last::INTRO) : int(sizeof last::OUTRO / sizeof *last::OUTRO)
+        const int cards = chapter == 9 ? screen == INTRO ? int(sizeof ring::INTRO / sizeof *ring::INTRO) : int(sizeof ring::OUTRO / sizeof *ring::OUTRO)
+                        : chapter == 8 ? screen == INTRO ? int(sizeof neon::INTRO / sizeof *neon::INTRO) : int(sizeof neon::OUTRO / sizeof *neon::OUTRO)
+                        : chapter == 7 ? screen == INTRO ? int(sizeof last::INTRO / sizeof *last::INTRO) : int(sizeof last::OUTRO / sizeof *last::OUTRO)
                         : chapter == 6 ? screen == INTRO ? int(sizeof shore::INTRO / sizeof *shore::INTRO) : int(sizeof shore::OUTRO / sizeof *shore::OUTRO)
                         : chapter == 5 ? screen == INTRO ? int(sizeof war::INTRO / sizeof *war::INTRO) : int(sizeof war::OUTRO / sizeof *war::OUTRO)
                         : chapter == 4 ? screen == INTRO ? int(sizeof city::INTRO / sizeof *city::INTRO) : int(sizeof city::OUTRO / sizeof *city::OUTRO)
@@ -978,6 +1015,20 @@ void Game::step(const Input &in, float dt) {
     if (act == CITY) {
         stepCity(in, dt);
         if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == NEON) {
+        stepNeon(in, dt);
+        if (me.health <= 0 && screen == PLAY) { me.health = 0; screen = FALLEN; screenTime = 0; }
+        return;
+    }
+    if (act == RING) {
+        stepRing(in, dt);
+        if (me.health <= 0 && screen == PLAY) {
+            me.health = 0;
+            if (arc == ring::STEPS && stageTime > ring::LAST_WORDS) enterRing(ring::CHAINS);       // wer so lange hält, wird nicht erschossen
+            else { screen = FALLEN; screenTime = 0; }
+        }
         return;
     }
     if (act == DOOMSDAY) {

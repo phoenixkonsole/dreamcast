@@ -108,9 +108,18 @@ $(NOTHROW:%.cpp=$(OUT)/dc/se/%.o): dc_OPT += -fno-exceptions -fno-asynchronous-u
 HOT := Rendering/Render Models/RenderModel_View Models/RenderModel Models/VertexGetting Models/RenderModel_Mask \
        Graphics/DrawPort_RenderScene Graphics/DrawPort_Particles Graphics/Graphics Graphics/TextureEffects \
        Graphics/Gfx_wrapper Graphics/Color World/WorldCollision World/WorldCollisionGrid World/WorldRayCasting \
-       Math/TextureMapping Math/Projection_Perspective Math/Projection_Simple Math/Geometry Brushes/BrushMip
+       Math/TextureMapping Math/Projection_Perspective Math/Projection_Simple Math/Geometry Brushes/BrushMip \
+       $(patsubst Engine/%.cpp,%,$(filter Engine/Rendering/% Engine/Entities/% Engine/World/% Engine/Network/SessionState% Engine/Base/Lists% Engine/Models/Model.cpp,$(SE_SRC)))
 $(HOT:%=$(OUT)/dc/se/Engine/%.o) $(OUT)/dc/sys/sam_render.o $(OUT)/dc/sys/pvr_backend.o: dc_OPT += -O2
 $(OUT)/dc/sys/sam_render.o: dc_OPT += -ffast-math
+
+# make ALIGN=1 OUT=../build/samalign: finds what only the real console refuses, see sys/sam_align.cpp
+ifdef ALIGN
+dc_OPT   += -DSAM_ALIGN -fsanitize=alignment
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+# the compiler fails here
+$(OUT)/dc/gen/Engine/Classes/MovableEntity.o: dc_OPT += -O1
+endif
 
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
@@ -128,7 +137,7 @@ dc: $(OUT)/dc/sam.elf
 $(OUT)/dc/sam.ld: $(KOS_BASE)/utils/ldscripts/shlelf.xc Makefile
 	python3 -c "import re,sys; s=sys.stdin.read(); s=re.sub(r'(?m)^  \.eh_frame +:[^}]*}\n', '', s); print(s.replace('  .stab  ', '  .eh_frame 0x90000000 : { KEEP (*crtbegin.o(.eh_frame)) KEEP (*(EXCLUDE_FILE (*crtend.o) .eh_frame)) KEEP (*crtend.o(.eh_frame)) }\n  .stab  ', 1))" < $< > $@
 $(OUT)/dc/sam.elf: $(dc_OBJ) $(OUT)/dc/sam.ld tools/unwind.py
-	@KOS_LDFLAGS='$(subst $(KOS_BASE)/utils/ldscripts/shlelf.xc,$(OUT)/dc/sam.ld,$(KOS_LDFLAGS))' kos-c++ -Wl,--gc-sections $(NOTTHERE:%=-Wl,--defsym=_%=_SamNotThere) -o $@ $(dc_OBJ) -lm
+	@KOS_LDFLAGS='$(subst $(KOS_BASE)/utils/ldscripts/shlelf.xc,$(OUT)/dc/sam.ld,$(KOS_LDFLAGS))' kos-c++ -Wl,--gc-sections $(ALIGN_WRAP) $(NOTTHERE:%=-Wl,--defsym=_%=_SamNotThere) -o $@ $(dc_OBJ) -lm
 	@python3 tools/unwind.py $@ $(OUT)/dc/SAM.EH
 	@sh-elf-size $@
 

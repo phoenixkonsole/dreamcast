@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include "dc_gui.h"
 #include "dc_input.h"
+#include "dc_crash.h"
 #include "dc_world.h"
 #include "dc_vmu.h"
 
@@ -207,7 +208,7 @@ void DC_TdmMenu( unsigned buttons ) {
 	}
 	Input( buttons & ~previous );
 	previous = buttons;
-	pvr_wait_ready();
+	DC_WaitGraphics();
 	pvr_scene_begin();
 	pvr_list_begin( PVR_LIST_TR_POLY );
 	DC_PicturesBegin();

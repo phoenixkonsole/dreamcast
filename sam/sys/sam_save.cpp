@@ -23,14 +23,14 @@ static CTString _strLast;        // the level of the last call
 
 void Sam_NewGame(void) { _strLast = ""; }
 
-static CPlayer *Player(void)
+static CPlayer *Player( INDEX i=0)
 {
-  CPlayer *pen = (CPlayer*)CEntity::GetPlayerEntity(0);
+  CPlayer *pen = (CPlayer*)CEntity::GetPlayerEntity(i);
   return pen!=NULL && pen->m_penWeapons!=NULL ? pen : NULL;
 }
 
-// between the player and samSave
-static void Exchange( CPlayer *pen, bool bTake)
+// between a player and samSave or what is kept for the next level
+static void Exchange( CPlayer *pen, bool bTake, SamSave &samSave=::samSave)
 {
   CPlayerWeapons &w = (CPlayerWeapons&)*pen->m_penWeapons;
   PlayerStats &ps = pen->m_psGameStats;
@@ -61,20 +61,43 @@ static void Exchange( CPlayer *pen, bool bTake)
   }
 }
 
+static void Arrive( CPlayer *pen, INDEX i, const SamSave &things)
+{
+  const float *pf = samNext.place[i];
+  pen->Teleport( CPlacement3D( FLOAT3D( pf[0], pf[1], pf[2]), ANGLE3D( pf[3], pf[4], pf[5])), FALSE);
+  _SwcWorldChange.strGroup = things.group;
+  _SwcWorldChange.iType = samNext.link;
+  _SwcWorldChange.plLink = CPlacement3D( FLOAT3D(0,0,0), ANGLE3D(0,0,0));
+}
+
 // The player looks for its place in a level. Returns the kind of the link.
 INDEX Sam_Arrive( CEntity *penPlayer, INDEX iType)
 {
   CPlayer *pen = (CPlayer*)penPlayer;
+  if( !GetSP()->sp_bSinglePlayer) {
+    const INDEX i = pen->GetMyPlayerIndex();
+    if( samNext.kind!=SamNext::CHANGE || i<0 || i>=4) return iType;
+    SamSave &things = samNext.things[i];
+    if( things.group[0]!=0) pen->m_strGroup = things.group;
+    if( things.state!=0) {
+      things.state = 0;
+      PlayerStats &ps = pen->m_psGameStats;
+      ps.ps_iScore = things.stats[0];  ps.ps_iKills = things.stats[1];
+      ps.ps_iDeaths = things.stats[2];  ps.ps_iSecrets = things.stats[3];
+      ps.ps_tmTime = things.seconds;
+    }
+    if( things.magic[0]==0 || pen->m_penWeapons==NULL) return iType;
+    things.magic[0] = 0;             // only once, not after dying
+    Exchange( pen, false, things);
+    Arrive( pen, i, things);
+    return samNext.link;
+  }
   if( samNext.kind==SamNext::CHANGE && pen->m_penWeapons!=NULL) {
     // before the marker gives and takes
     samNext.kind = SamNext::NO_NEXT;
     Exchange( pen, false);
     pen->m_strGroup = samSave.group;
-    const float *pf = samNext.place;
-    pen->Teleport( CPlacement3D( FLOAT3D( pf[0], pf[1], pf[2]), ANGLE3D( pf[3], pf[4], pf[5])), FALSE);
-    _SwcWorldChange.strGroup = samSave.group;
-    _SwcWorldChange.iType = samNext.link;
-    _SwcWorldChange.plLink = CPlacement3D( FLOAT3D(0,0,0), ANGLE3D(0,0,0));
+    Arrive( pen, 0, samSave);
     return samNext.link;
   }
   if( samSaveApply) pen->m_strGroup = samSave.group;
@@ -86,19 +109,29 @@ BOOL Sam_ChangeLevel( const CTFileName &fnm)
 {
   CPlayer *pen = Player();
   if( pen==NULL || fnm.Length()>=(INDEX)sizeof(samNext.level)) return FALSE;
-  if( pen->GetHealth()<=0) return TRUE;    // the dead begin their level again
+  const BOOL bAlone = GetSP()->sp_bSinglePlayer;
+  if( bAlone && pen->GetHealth()<=0) return TRUE;    // the dead begin their level again
   samLeave = true;
-  Exchange( pen, true);
-  memset( &samNext, 0, sizeof(samNext));
+  memset( samNext.things, 0, sizeof(samNext.things));
   samNext.link = _SwcWorldChange.iType;
   strcpy( samNext.level, fnm);
-  strcpy( samSave.level, fnm);
-  snprintf( samSave.group, sizeof(samSave.group), "%s", (const char*)_SwcWorldChange.strGroup);
-  CPlacement3D pl = pen->GetPlacement();
-  pl.AbsoluteToRelative( _SwcWorldChange.plLink);
-  for( INDEX i=0; i<3; i++) {
-    samNext.place[i]   = pl.pl_PositionVector(i+1);
-    samNext.place[i+3] = pl.pl_OrientationAngle(i+1);
+  for( INDEX iPlayer=0; iPlayer<(bAlone ? 1 : 4); iPlayer++) {
+    SamSave &things = bAlone ? samSave : samNext.things[iPlayer];
+    pen = Player(iPlayer);
+    if( pen!=NULL) {
+      Exchange( pen, true, things);
+      if( !bAlone) things.state = 1;                     // for the score
+      if( pen->GetHealth()<=0) things.magic[0] = 0;      // the dead begin the next level with nothing else
+    }
+    strcpy( things.level, fnm);
+    snprintf( things.group, sizeof(things.group), "%s", (const char*)_SwcWorldChange.strGroup);
+    if( pen==NULL) continue;
+    CPlacement3D pl = pen->GetPlacement();
+    pl.AbsoluteToRelative( _SwcWorldChange.plLink);
+    for( INDEX i=0; i<3; i++) {
+      samNext.place[iPlayer][i]   = pl.pl_PositionVector(i+1);
+      samNext.place[iPlayer][i+3] = pl.pl_OrientationAngle(i+1);
+    }
   }
   return TRUE;
 }
@@ -108,7 +141,7 @@ BOOL Sam_ChangeLevel( const CTFileName &fnm)
 void Sam_QuickSave(void)
 {
   CPlayer *pen = Player();
-  if( pen==NULL) return;
+  if( pen==NULL || !GetSP()->sp_bSinglePlayer) return;
   const CTString strLevel = _pNetwork->ga_World.wo_fnmFileName;
   const BOOL bNew = samSaveApply || strLevel!=_strLast;
   _strLast = strLevel;

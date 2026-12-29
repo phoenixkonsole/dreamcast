@@ -10,8 +10,9 @@ Einzelspieler-Demo und zeigt sie auf der Dreamcast.
 
 ## Stand
 
-Meilenstein 4: Effekte, Anzeigen und Menü. Titelbild, Tod, Neustart und
-Missionsende sind einzeln geprüft, die Mission ganz durchgespielt hat noch niemand. Server, Skripte und Gegnerlogik von
+Meilenstein 4: Effekte, Anzeigen und Menü. Die Mission
+läuft in Flycast vom Start bis zur Tafel „Mission complete“; gespielt hat sie dabei ein
+Testspieler, der nicht sterben kann (siehe „Messwerte“). Server, Skripte und Gegnerlogik von
 [OpenMoHAA](https://github.com/openmoh/openmohaa) (GPL 2 oder neuer) arbeiten
 auf der Dreamcast, Bild und Ton dazu sind eigener Code. Getestet in
 Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
@@ -31,7 +32,8 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Schüsse, Einschläge, Schritte | ✅, als ADPCM im Speicher des Soundchips |
 | Stimmen, Musik, Umgebungsgeräusche | ✅, laufen beim Spielen von der Disc, höchstens 4 Stimmen zugleich |
 | Statistik am Ende der Mission | ✅ |
-| Speichern, Untertitel | fehlt |
+| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 220 Blöcke (siehe „Speichern“), nur allein |
+| Untertitel | ✅, abschaltbar |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
 ## Bauen
@@ -69,7 +71,30 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, speichern, laden, Neustart |
+| Y vor dem Start | Weiter mit dem Spielstand der Memory Card |
+
+## Speichern
+
+Gespeichert wird überall, solange der Spieler lebt. Die Checkpoints setzt das
+Skript der Mission; sie liegen nur im Speicher, auf die Karte kommt ein Stand nur
+über das Menü. Nach einer Niederlage führt START zum letzten davon zurück.
+
+Der Stand ist der des Originals (`Archiver`), 1,2 MB in 280.000 Feldern. Fast alle
+sind wie beim letzten Objekt derselben Art: `sys/moh_pack.h` vergleicht damit und
+packt sie auf 58 bis 74 KB, nach dem Dorf auf 95 bis 110 KB. Eine leere Memory Card
+fasst 200 Blöcke (100 KB): Ab der Kirche kann ein Stand zu groß für sie sein, dann sagt das
+Spiel, wie viele Blöcke fehlen. Die Checkpoints im Speicher haben diese Grenze nicht. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
+dazu etwa 10 s für die Karte, während das Spiel weiterläuft. Geladen wird ohne
+Neustart, die Disc liest nur die Wege der Gegner. Deshalb liegen diese ungepackt
+in `pak0.pk3` (`tools/mohdata/paths.py`): Entpackt und gepackt zugleich passen sie
+nicht in den Speicher. Reicht er zum Packen nicht, geben die Bewegungen der Figuren
+für einen Moment ihren Platz her.
+
+Ein Stand gilt nur für dieselben Daten: Nach einer neuen Umwandlung mit anderen
+Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern und
+laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
+`walk.txt` auf der Dreamcast.
 
 ## Spearhead: mehrere Spieler an einer Konsole
 
@@ -152,13 +177,13 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 |---|---:|
 | Laden bis zum Spielbeginn | 13,1 s |
 | Programm (Code, Daten, BSS) | 3,6 MB |
-| Belegter Speicher im Spiel | 12,9 MB, etwa 0,1 MB nie angefordert |
+| Belegter Speicher | 11,7 MB beim Start, 12,6 MB am Ende der Mission, von 12,9 MB |
 | Töne im Speicher des Soundchips | 333 Töne, 1,72 MB, dazu 0,14 MB für das, was von der Disc kommt |
 | Stimmen und Musik auf der Disc | 732 Stimmen (11 Minuten), 5 Musikstücke, 21 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
-| Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
+| Ein Spielschritt (20 je Sekunde) | auf dem Weg ins Dorf 5 bis 10 ms, im Dorf und am Ende 20 bis 50 ms |
 | Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
-| Bilder je Sekunde | fest 30; in den dichtesten Kämpfen 0 bis 5 von 300 zu spät |
+| Bilder je Sekunde | fest 30, ab dem Dorf in Kämpfen 20 bis 27, einzelne kurz darunter |
 
 Das Bild kommt immer nach zwei Bildschirmbildern. Ist eins schnell fertig, fängt
 das nächste bis zu 12 ms früher an, so gleichen sich Bilder mit und ohne
@@ -168,9 +193,33 @@ was hinter Wänden steht, wird nicht gezeichnet (8 Sichtproben je Bild). Fehlt
 Platz für das Licht einer Wand, bekommt sie das Licht ihrer Ecken. Auf echter
 Hardware ist das alles noch nicht gemessen.
 
-Der Speicher ist fast voll. Die Bewegungen teilen sich deshalb einen festen Platz
-von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
+Der Speicher ist knapp, denn im Lauf der Mission kommen Gegner, Skripte und Modelle dazu
+(etwa 0,9 MB). Zwei Dinge hält das Programm deshalb sparsamer als OpenMoHAA: Statt eines
+Skeletts für jede Figur gehen 48 Skelette reihum (`TIKI_GetSkeletor` in
+`tiki/tiki_cache.cpp`, am Ende der Mission 550 KB weniger), und die 22.575 Wege der Gegner
+nennen nur noch ihr Ziel; Anfang, Ende und Richtung ergeben sich aus den Wegpunkten
+(`PATHWAY_START` in `fgame/navigate.h`, 700 KB weniger). Vorher war der Speicher nach fünf
+Minuten im Dorf voll.
+
+Die Skripte und Gegner fordern in jedem Schritt Hunderte kleiner Stücke Speicher an. Während
+gespielt wird, kommen sie aus Seiten mit gleich großen Stücken (`sys/moh_small.cpp`) statt
+aus `malloc` von KallistiOS, das jedes Mal eine Sperre nimmt. Ein Schritt im Dorf braucht
+damit ein Drittel weniger Zeit.
+
+Die Bewegungen teilen sich einen festen Platz von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.
+
+Ein echtes Laufwerk braucht für jeden Sprung an eine andere Stelle viel länger als
+zum Lesen, Emulatoren lesen ohne Wartezeit. `make -f game.mk dc EXTRA=-DMOH_DISC`
+ahmt das nach (150 ms je Sprung, 1 MB/s, geschätzt), `[disc]` in der Ausgabe zählt
+Sprünge und Wartezeiten. Damit lädt die Mission in 37 s; vorher sprang das Spiel für
+jede der 700 Dateien zum Verzeichnis des Archivs und zurück, 1100-mal, und war nach
+über einer Minute noch nicht mit der Karte fertig. Das Verzeichnis bleibt jetzt beim
+Laden im Speicher (`sys/moh_disc.cpp`).
+Fehlt im Spiel eine Bewegung, behält die Figur ihre letzte Haltung, bis der Faden der
+Stimmen sie gelesen hat (`MOH_Posture` in `sys/moh_anim.cpp`). Das Spiel wartet nur
+noch, wenn eine Figur zum ersten Mal auftaucht. Auf dem PC schreibt `MOH_DISCLOG=datei`
+jeden Zugriff auf.
 
 Stimmen und Musik liest ein eigener Faden in Stücken von 8 und 14 KB und schreibt
 sie per DMA in Ringe im Speicher des Soundchips (`sys/moh_stream.cpp`). In Flycast
@@ -184,8 +233,10 @@ mit `SOUND=1` nimmt es auch den Ton auf, mit `VIDEO=1` das Bild als Film.
 Das Spiel spielt dabei von selbst nach den Schritten in `walk.txt` auf der Disc
 (gehen, zielen, kämpfen; siehe `sys/moh_walk.h`). Auf dem PC nimmt `mohgame` sie
 aus der Datei in `MOH_WALK`, `MOH_ANIMS` setzt dort den Platz der Bewegungen in
-Bytes. Der PC hat keinen Ton, Skripte, die auf ein Tonende warten (Sprengladung),
-bleiben dort stehen. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
+Bytes. Der PC hat keinen Ton und meldet jedes Tonende nach einer Sekunde, damit Skripte
+weitergehen, die darauf warten (Sprengladung). `: to` geht auf den Wegen der Gegner zu einem
+Punkt oder einer Figur (`sys/moh_route.cpp`), `: press` benutzt, was dort steht, `: shoot`
+schießt, bis es zerstört ist: So spielt sich die ganze Mission von selbst. `EXTRA=-DMOH_SOUNDLOG` nennt jeden Ton.
 `make -f game.mk dc EXTRA=-DMOH_SAMPLE=540` misst, wo die Rechenzeit bleibt,
 `tools/samples.py` wertet es aus.
 

@@ -10,7 +10,7 @@ from .city import SWAP
 from .town import CELL, PROFILE, spread
 
 END = 0x8000
-TEXTURES = 3_300_000                    # bytes of the video memory for one city
+TEXTURES = 3_130_000                    # bytes of the video memory for one city
 
 
 def strips(tris) -> list[int]:
@@ -106,7 +106,7 @@ def choose_sides(pics, weight, budget):
 def pack_town(t, name="", lamps=(), sky=None) -> bytes:
     """SNT1"""
     city, shapes, number, jobs = t.city, [], {}, []
-    for c in t.cells:
+    for c in t.cells + t.small:
         for i, m in c:
             s = t.things[i].shapes[m]
             if id(s) not in number:
@@ -167,9 +167,11 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
         rec[i]["turn"], rec[i]["r"], rec[i]["flags"] = w.ravel(), t.radius[i], x.flags & 12
         rec[i]["at"] = t.centre[i]
         rec[i]["shape"] = [number.get(id(s), 0xFFFF) if s is not None else 0xFFFF for s in x.shapes]
+    for k, i in enumerate(t.loose):             # what a car can knock over: which one
+        rec[i]["flags"] |= 1 | (k + 1) << 4
     cells, lists = b"", []
     at = 0
-    for c in t.cells:
+    for c in t.cells + t.small:
         cells += struct.pack("<II", at, len(c))
         lists += [i | m << 14 for i, m in c]
         at += len(c)
@@ -180,6 +182,7 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
     node = np.zeros(n, [("p", "<f4", 3), ("r", "<f4", 3), ("w", "<f4", 2), ("h", "<i2", PROFILE), ("z", "<u2", 3)])
     node["p"], node["r"], node["w"] = t.pos, t.right, np.stack((t.left_w, t.right_w), 1)
     node["h"] = np.rint((t.height - t.pos[:, 1:2]) * 100).clip(-32000, 32000)
+    node["z"][:, 0] = t.leaves
     light = b"".join(struct.pack("<4fI", *x) for x in lamps)
     parts = [node.tobytes(), rec.tobytes(), cells, np.array(lists, "<u2").tobytes(), heads, batches, b"".join(index), b"".join(verts), light, table, body]
     at, offsets = 160, []
@@ -187,6 +190,6 @@ def pack_town(t, name="", lamps=(), sky=None) -> bytes:
         parts[k] = p + bytes(-len(p) % 32)
         offsets.append(at)
         at += len(parts[k])
-    head = b"SNT1" + struct.pack("<12I", at, n, len(t.things), len(t.cells), CELL, len(shapes), len(used), len(lamps), most, int(t.closed),
+    head = b"SNT1" + struct.pack("<12I", at, n, len(t.things), len(t.cells) * 2, CELL, len(shapes), len(used), len(lamps), most, int(t.closed),
                                  number[id(sky)] if sky is not None else 0xFFFFFFFF, len(parts[10])) + struct.pack("<11I", *offsets)
     return (head + name.encode("ascii", "replace")[:31].ljust(32, b"\0")).ljust(160, b"\0") + b"".join(parts)

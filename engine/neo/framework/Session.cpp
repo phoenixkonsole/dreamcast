@@ -43,8 +43,10 @@ If you have questions concerning this license or the applicable additional terms
 #ifdef ID_DREAMCAST_PORT
 #ifdef DC_TDM
 static int DC_TicsPerStep( void ) { return 1; }
+static void DC_TicsBehind( int ) { }
 #else
 int DC_TicsPerStep( void );		// game/Game_local.cpp
+void DC_TicsBehind( int tics );
 #endif
 #endif
 #include "framework/File_Lzma.h"
@@ -2956,6 +2958,7 @@ void idSessionLocal::Frame() {
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
 #ifdef ID_DREAMCAST_PORT
+	DC_TicsBehind( gameTicsToRun );
 	gameTicsToRun /= DC_TicsPerStep();
 #endif
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {

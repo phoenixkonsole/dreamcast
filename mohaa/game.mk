@@ -42,7 +42,7 @@ $(OUT)/$(1)/sys/%.o: sys/%.cpp
 $(OUT)/$(1)/game/%.o: sys/%.cpp
 	@mkdir -p $$(dir $$@)
 	@$$($(1)_CXX) -c $$($(1)_OPT) $$(FLAGS) $$(CXXSTD) $$(GAME_DEFS) $$< -o $$@
-$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o) $(OUT)/$(1)/game/moh_nobots.o
+$(OUT)/$(1)/game-all.o: $$(GAME:%=$(OUT)/$(1)/game/%.o) $(OUT)/$(1)/game/moh_nobots.o $(OUT)/$(1)/game/moh_route.o
 	@$$($(1)_LD) -r --force-group-allocation -o $$@ $$^
 $(OUT)/$(1)/game.o: $(OUT)/$(1)/game-all.o
 	$$($(1)_OBJCOPY) --keep-global-symbol=$$($(1)_US)GetGameAPI $$< $$@
@@ -56,14 +56,14 @@ host_LD  := ld -m elf_i386
 host_OBJCOPY := objcopy
 host_US  :=
 host_OPT ?= -O1 -g -msse2 -mfpmath=sse
-host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_host moh_profile moh_map moh_look
+host_SYS := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_walk moh_host moh_profile moh_map moh_look
 bake_CC  := $(host_CC) -DMOHAA_BAKE
 bake_CXX := $(host_CXX) -DMOHAA_BAKE
 bake_LD  := $(host_LD)
 bake_OBJCOPY := objcopy
 bake_US  :=
 bake_OPT := $(host_OPT)
-bake_SYS := moh_sys moh_disc moh_bake
+bake_SYS := moh_sys moh_disc moh_save moh_bake
 dc_CC    := kos-cc
 dc_CXX   := kos-c++
 dc_LD    := sh-elf-ld -EL -m shlelf
@@ -71,7 +71,7 @@ dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fno-math-errno -fstack-usage
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_card moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_small moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))
@@ -90,5 +90,5 @@ $(OUT)/bake/mohbake: $(bake_ALL)
 	g++ -m32 -no-pie -Wl,--gc-sections -o $@ $^ -lm
 
 $(OUT)/dc/mohgame.elf: $(dc_ALL)
-	@kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	@kos-c++ -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@

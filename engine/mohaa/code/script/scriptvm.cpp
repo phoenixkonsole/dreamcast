@@ -125,7 +125,11 @@ void ScriptVMStack::Allocate(size_t stackSize)
     }
 
     // allocate at once
+#ifdef MOHAA_PORT // nobody uses the pointers behind the variables
+    uint8_t *data = (uint8_t *)gi.Malloc(sizeof(ScriptVariable) * stackSize);
+#else
     uint8_t *data = (uint8_t *)gi.Malloc((sizeof(ScriptVariable) + sizeof(ScriptVariable *)) * stackSize);
+#endif
     localStack    = new (data) ScriptVariable[stackSize];
     data += sizeof(ScriptVariable) * stackSize;
 

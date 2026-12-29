@@ -273,7 +273,7 @@ void displays(float dt) {
             drawText(320 - textWide(d.name, .75f) / 2, 286, d.name, c, .75f);
             bar(260, 308, 120, 5, match.buildings[building].health / d.health, match.buildings[building].alive ? part(match.buildings[building].health / d.health) : 0);
         }
-        if (own && own->data().turret >= 0) {   // where the gun points already
+        if (own && !a.guest && own->data().turret >= 0) {   // where the gun points already
             Mat gun[48];
             ridePose(*own, gun);
             const Vehicle &v = own->data();
@@ -303,9 +303,10 @@ void displays(float dt) {
         drawBox(452, 410, 170, 54, 0x60000000);
         snprintf(line, sizeof(line), "%d km/h", int(fabsf(own->hull.speed) * 3.6f));
         drawText(462, 412, line, 0xffffffff, .8f);
+        if (a.guest) drawText(462, 438, "Passenger", tone, .8f);
         for (int i = 0; i < 2; ++i) {
             const int number = i ? v.second : v.weapon;
-            if (number < 0) continue;
+            if (number < 0 || a.guest) continue;
             const Weapon &w = game.weapons[number];
             const float y = 442 + i * 11, ready = own->reloading[i] > 0 ? 1 - own->reloading[i] / w.reload : w.clip > 1 ? float(own->clip[i]) / w.clip : 1;
             bar(462, y, 150, 6, ready, own->reloading[i] > 0 ? 0xffb0b0b0 : 0xffffc040);
@@ -363,7 +364,7 @@ void displays(float dt) {
     }
     if (a.dead <= 0 && own) { if (match.time - boarded < 6) drawText(320 - textWide("Left: get out", .7f) / 2, 380, "Left: get out", 0xc0ffffff, .7f); }
     else if (int near_ = a.dead <= 0 ? rideNear(a) : -1; near_ >= 0) {
-        snprintf(line, sizeof(line), "Left: get into the %s", match.rides[near_].data().name);
+        snprintf(line, sizeof(line), match.rides[near_].driver >= 0 ? "Left: ride along in the %s" : "Left: get into the %s", match.rides[near_].data().name);
         drawText(320 - textWide(line, .7f) / 2, 380, line, 0xffffffff, .7f);
     } else if (a.dead <= 0 && gameAtHome(a)) drawText(320 - textWide("Left: refill    START: buy", .7f) / 2, 380, "Left: refill    START: buy", 0xc0ffffff, .7f);
     if (a.dead > 0) {

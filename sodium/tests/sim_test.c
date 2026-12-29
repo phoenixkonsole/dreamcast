@@ -28,8 +28,21 @@ static void race(const CarNum *const *num, int n, int mode, int reverse, int par
     MUST(g.state == S_FINISH); MUST(seen == (1 << cars_) - 1); MUST(most > 25); if (mode == M_DRIFT) MUST(cars[0].style > 0);
     printf("  mode %d%s, %d player: %5.1f s, most %3.0f km/h, place %d, style %.0f\n", mode, reverse ? " reverse" : "", party, t, most * 3.6f, cars[0].place, cars[0].style);
 }
+static void signs(const CarNum *const *num) {            /* a car that drives into a sign knocks it over, the sign comes to rest on the ground, the next race it stands again */
+    MUST(nprop > 0); Build b; memset(&b, 0, sizeof b); g.mode = M_TRIAL; g.party = 1; g.laps = 2; g.attract = 0; g.reverse = 0; int fell = 0, tried = 0;
+    for (int k = 0; k < nprop; k += 1 + nprop / 24) {
+        Prop *p = &props[k]; if (p->half[1] <= 0) continue;
+        game_start(&b, num, 1, NULL, 0); MUST(!p->hit); g.count = .5f; Input in[NHUMAN]; memset(in, 0, sizeof in); game_drive(in, TICK * 1.01f); Car *c = &cars[0]; put_on_road(c, p->seg, 0, 1);
+        const float fx = sinf(c->yaw), fz = cosf(c->yaw); c->x = p->x - fx * 5; c->z = p->z - fz * 5; c->vx = fx * 22; c->vz = fz * 22; c->vf = 22; g.events = 0; tried++;
+        for (int n = 0; n < 60 && !p->hit; n++) { c->x += c->vx * TICK; c->z += c->vz * TICK; float w[3], q = ground_at(c->x, c->z, &c->seg, &w[0], &w[1], NULL); c->y = q; game_drive(in, TICK * 1.001f); }
+        if (!p->hit) continue;
+        fell++; MUST(g.events & E_KNOCK); for (int n = 0; n < 2400 && !p->still; n++) game_drive(in, TICK * 1.001f);
+        MUST(p->still); int s = p->seg; float q[2], y = ground_at(p->x, p->z, &s, &q[0], &q[1], NULL); MUST(fabsf(p->y - y) < 1.5f && fabsf(p->x - p->at[0]) + fabsf(p->z - p->at[2]) < 90 && isfinite(p->yaw));
+    }
+    printf("  signs: %d, knocked over %d of %d tried\n", nprop, fell, tried); MUST(fell * 3 >= tried * 2);
+}
 int main(int argc, char **a) {
-    const CarNum *num[8]; int n = 0; uint32_t s; MUST(argc > 2);
+    static const CarNum *num[8]; int n = 0; uint32_t s; MUST(argc > 2);
     for (int i = 1; i < argc; i++) if (!strstr(a[i], "TRACK") && n < 8) { char *c = load(a[i], &s); num[n++] = (const void *)(c + ((CarHead *)c)->num); }
     if (!n) return 2;
     for (int i = 1; i < argc; i++) if (strstr(a[i], "TRACK")) {
@@ -37,7 +50,7 @@ int main(int argc, char **a) {
         for (int k = 0; k < n; k++) { Build b; memset(&b, 0, sizeof b); memset(&g, 0, sizeof g); g.dir = 1; Spec q = spec_of(num[k], &b); for (int u = 0; u < NUPGRADE; u++) b.up[u] = 3; Spec z = spec_of(num[k], &b); float p = par_time(&q), r = par_time(&z); MUST(q.top > 35 && q.top < 110); MUST(p > 10 && r > 10 && r < p); }
         if (town->closed) { race(num, n, M_CIRCUIT, 0, 1); race(num, n, M_KNOCKOUT, 1, 1); race(num, n, M_TRIAL, 0, 1); race(num, n, M_DRIFT, 0, 1); race(num, n, M_CIRCUIT, 0, 2); }
         else { race(num, n, M_DRAG, 0, 1); race(num, n, M_DRAG, 0, 2); }
-        free(t);
+        signs(num); free(t);
     }
     lang = GERMAN; MUST(!strcmp(word("GARAGE"), "GARAGE")); MUST(!strcmp(word("LAP 2/3"), "RUNDE 2/3")); MUST(!strcmp(word("never heard"), "never heard"));
     puts(bad ? "FAILED" : "all right"); return bad != 0;

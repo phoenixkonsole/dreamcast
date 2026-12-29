@@ -51,7 +51,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
     step(0, text)
     try:
         if source:
-            data = make.make([source], line, lambda part: step(.9 * part, text), {n: _read(n) for n in ("UI.BIN", "SONG00.BIN")})
+            data = make.make([source], line, lambda part: step(.9 * part, text), {n: _read(n) for n in ("UI.BIN", "SONG00.BIN", *make.VOICES)})
         else:                                   # made before, with make -C sodium creator
             data = {n: _read(n) for n in sorted(os.listdir(FOLDER)) if n not in ("1ST_READ.BIN", "IP.BIN")}
     except (FormatError, RuntimeError, NotImplementedError) as e:           # damaged, with a password

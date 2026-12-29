@@ -208,24 +208,33 @@ def write_materials(mats: dict, texdir: str, textures: dict, out: str) -> tuple[
             number = number_of((bump,)) if bump else 0
             entries.append((path_hash(name), name, where, over, base[1] | (glow[1] if glow else 0) << 4,
                             base[2] | (glow[2] if glow else 0) << 4, number))
-        images = sorted((image_hash(i["source"]), place((n,))) for n, i in textures.items()
-                        if i["kind"] in ("gui", "font", "diffuse"))
+        images: dict[int, int] = {}
+        sources: dict[int, str] = {}
+        for n, i in textures.items():
+            if i["kind"] in ("gui", "font", "diffuse"):
+                h = image_hash(i["source"])
+                if h in images:
+                    print(f"warning: the image {i['source']} has the hash of {sources[h]}, which stands for both")
+                else:
+                    images[h], sources[h] = place((n,)), i["source"]
         size = f.tell()
-    if len({i[0] for i in images}) != len(images):
-        raise ValueError("two images with the same hash")
     with open(os.path.join(out, "images.dct"), "wb") as f:
         f.write(b"DCI1" + struct.pack("<I", len(images)))
-        for i in images:
+        for i in sorted(images.items()):
             f.write(struct.pack("<II", *i))
-    entries.sort()
-    if len({e[0] for e in entries}) != len(entries):
-        raise ValueError("two materials with the same hash")
+    every, entries = sorted(entries), []
+    index = {}
+    for e in every:
+        if entries and entries[-1][0] == e[0]:
+            print(f"warning: the material {e[1]} has the hash of {entries[-1][1]}, which stands for both")
+        else:
+            entries.append(e)
+        index[e[1]] = len(entries) - 1
     with open(os.path.join(out, "materials.dct"), "wb") as f:
         f.write(b"DCM3" + struct.pack("<I", len(entries)))
         for e in entries:
             f.write(struct.pack("<III2BH", e[0], *e[2:]))
         f.write(struct.pack(f"<I{len(bumps)}I", len(bumps), *bumps))
-        index = {e[1]: i for i, e in enumerate(entries)}
         f.write(struct.pack("<I", len(broken)))
         for a, b in broken:
             f.write(struct.pack("<2H", index[a], index[b]))
@@ -668,6 +677,54 @@ def split_edges(v: np.ndarray, idx: np.ndarray, limit: float = MAX_EDGE):
     return np.array(verts, np.float32).reshape(-1, 8), np.array(out, np.int32).reshape(-1, 3)
 
 
+def fit_deformed(v: np.ndarray, tris: np.ndarray, deform: str):
+    """Surfaces with a deform are not split for the light, but a triangle has to
+    fit into a piece. Only what is too large changes: beams become several quads
+    one behind the other, other quads that turn to the viewer get smaller, and
+    the rest is split like a wall."""
+    tris = tris.reshape(-1, 3)
+    p = v[tris, :3]
+    large = (p.max(1) - p.min(1)).max(1) >= MAX_EXTENT
+    if not large.any():
+        return v, tris
+    if deform not in ("sprite", "tube", "flare"):
+        return split_edges(v, tris, MAX_EXTENT / 2)
+    verts, out = list(v), []
+    for part in skinlod.parts(v[:, :3], tris):
+        part = np.array(part).reshape(-1, 3)
+        used = np.unique(part)
+        q = v[used, :3].astype(np.float64)
+        size = float((q.max(0) - q.min(0)).max())
+        if size < MAX_EXTENT:
+            out += part.tolist()
+            continue
+        if deform == "tube" and len(used) == 4 and len(part) == 2:
+            # around the quad: the diagonal is the edge both triangles have
+            a, c = sorted(set(part[0].tolist()) & set(part[1].tolist()))
+            t = part[0].tolist()
+            k = next(i for i in range(3) if t[i] not in (a, c))
+            b, c, a = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+            d = next(i for i in part[1].tolist() if i not in (a, c))
+            if np.linalg.norm(v[a, :3] - v[b, :3]) < np.linalg.norm(v[b, :3] - v[c, :3]):
+                a, b, c, d = b, c, d, a
+            # long: a b and d c
+            n = int(size / (MAX_EXTENT / 2)) + 1
+            gap = 0.5 / size        # weld() would join them, and the engine turns single quads
+            for i in range(n):
+                k = len(verts)
+                near, far = i / n, (i + 1) / n - (gap if i + 1 < n else 0)
+                for x, y, f in ((a, b, near), (a, b, far), (d, c, far), (d, c, near)):
+                    verts.append((v[x] + (v[y] - v[x]) * f).astype(np.float32))
+                out += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
+            continue
+        mid = q.mean(0)
+        for i, x in zip(used, q):
+            verts[i] = verts[i].copy()
+            verts[i][:3] = mid + (x - mid) * (MAX_EXTENT * 0.99 / size)
+        out += part.tolist()
+    return np.array(verts, np.float32).reshape(-1, 8), np.array(out, np.int32).reshape(-1, 3)
+
+
 def strips(tris) -> list[list[int]]:
     """greedy triangle strips that keep the winding"""
     edges = defaultdict(list)
@@ -896,7 +953,9 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
             v = np.concatenate([s.verts for s in same])
             tris = np.concatenate([s.indexes.reshape(-1, 3) + o for s, o in zip(same, ofs)])
             mat = mats[same[0].material.lower()]
-            if not mat.deform:       # the engine needs the quads
+            if mat.deform:           # the engine needs the quads
+                v, tris = fit_deformed(v, tris, mat.deform)
+            else:
                 if area and boxes:
                     v, tris = cut_at_fog(v, tris, boxes)
                 # what has lamps of its own is a small sky with a fine gradient
@@ -1053,9 +1112,10 @@ def skin_blob(m, index: dict[str, int], far: bool = True) -> bytes:
 
 def pack(blobs: list[tuple[int, bytes]]) -> bytes:
     """the DCW1 container"""
-    blobs = sorted(blobs)
-    if len({b[0] for b in blobs}) != len(blobs):
-        raise ValueError("two models with the same hash")
+    every = sorted(blobs)
+    blobs = [b for i, b in enumerate(every) if not i or b[0] != every[i - 1][0]]
+    if len(blobs) != len(every):
+        print(f"warning: {len(every) - len(blobs)} models are left out, their hash is that of another one")
     head = b"DCW1" + struct.pack("<I", len(blobs))
     pos = (len(head) + 12 * len(blobs) + 2047) & ~2047
     table, body = b"", bytearray()

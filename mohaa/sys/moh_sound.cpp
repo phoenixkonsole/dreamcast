@@ -11,6 +11,8 @@
 #include "moh_sound.h"
 #include "moh_stream.h"
 
+extern "C" void MOH_SaveWrite(const void *data, size_t size);
+extern "C" void MOH_SaveRead(void *data, size_t size);
 extern "C" void SV_SoundCallback(int entity, int channel, const char *name);
 
 namespace {
@@ -207,6 +209,24 @@ bool soundInit(const char *path) {
     return good;
 }
 
+void (*soundTold)(const char *, const SoundPlace &, uint32_t);
+
+void soundReset() {
+    for (int i = 0; i < kAll; ++i) stop(i);
+    for (Report &r : reports) r.used = false;
+}
+
+void soundArchive(bool loading) {
+    const uint32_t time = now();
+    for (Report &r : reports) {
+        if (loading) { MOH_SaveRead(&r, sizeof(r)); r.end += time; continue; }
+        Report copy = r;
+        copy.end -= time;
+        if (!r.used) memset(static_cast<void *>(&copy), 0, sizeof(copy));
+        MOH_SaveWrite(&copy, sizeof(copy));
+    }
+}
+
 void soundStart(const char *file, const SoundPlace &place, bool report) {
     const Sound *s = find(file);
     const Stream *line = s ? nullptr : streamFind(file);
@@ -214,6 +234,7 @@ void soundStart(const char *file, const SoundPlace &place, bool report) {
     if (line) printf("[sound] %d says %s\n", place.entity, file);
     if (!s && !line) printf("[sound] missing: %s\n", file);
 #endif
+    if (soundTold) soundTold(file, place, line ? uint32_t(line->samples * 1000.f / streamRate(*line)) : s ? uint32_t(s->samples * 1000.f / s->rate) : 0);
     if (s) begin(s, place, false);
     if (line) say(line, place);
     if (!report) return;

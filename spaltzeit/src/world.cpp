@@ -3,7 +3,7 @@
 #include "ice.h"
 #include "story.h"
 
-World world, maps[8];
+World world, maps[10];
 
 static_assert(sizeof(Ground) == 12 && sizeof(Plant) == 16, "Dateiformat");
 

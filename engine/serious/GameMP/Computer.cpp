@@ -865,9 +865,23 @@ static void ComputerOn(void)
   }
 }
 
+#ifdef SAM_PORT
+extern void ForgetCompModel(void);
+
+// go to another kind of messages with the controller
+void ComputerTurnTo(INDEX iStep)
+{
+  _cmtWantedType = (enum CompMsgType)((_cmtWantedType+CMT_COUNT+iStep)%CMT_COUNT);
+}
+#endif
+
 static void ComputerOff(void)
 {
   _acmMessages.Clear();
+#ifdef SAM_PORT
+  _toPicture.SetData(NULL);
+  ForgetCompModel();
+#endif
   _pShell->Execute("FreeUnusedStock();");
 }
 
@@ -1211,6 +1225,10 @@ void CGame::ComputerRender(CDrawPort *pdp)
     }
   }
 
+#ifdef SAM_PORT
+  _vpixMouse = PIX2D(-1000,-1000);    // there is none, nothing may light up
+#endif
+
   TIME tmOld     = _pTimer->CurrentTick();
   FLOAT fLerpOld = _pTimer->GetLerpFactor();
 
@@ -1314,6 +1332,7 @@ void CGame::ComputerRender(CDrawPort *pdp)
   }
 
   // render mouse pointer on top of everything else
+#ifndef SAM_PORT
   if (_pGame->gm_csComputerState != CS_ONINBACKGROUND) {
     if (dpComp.Lock()) {
       LCDSetDrawport(&dpComp);
@@ -1321,6 +1340,7 @@ void CGame::ComputerRender(CDrawPort *pdp)
       dpComp.Unlock();
     }
   }
+#endif
 
   _pTimer->SetCurrentTick(tmOld);
   _pTimer->SetLerp(fLerpOld);
@@ -1333,6 +1353,11 @@ void CGame::ComputerForceOff()
   _pGame->gm_csComputerState = CS_OFF;
   fComputerFadeValue = 0.0f;
   _ppenPlayer = NULL;
+#ifdef SAM_PORT
+  _acmMessages.Clear();
+  _toPicture.SetData(NULL);
+  ForgetCompModel();
+#endif
 
   if (_pInput != NULL) // rcg02042003 hack for SDL vs. Win32.
     _pInput->ClearRelativeMouseMotion();

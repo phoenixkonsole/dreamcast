@@ -126,13 +126,13 @@ BOOL CPacket::WriteToPacket(void* pv,SLONG slSize,UBYTE ubReliable,ULONG ulSeque
 	*pubData = pa_ubReliable;
 	pubData++;
 
-	*(ULONG*)pubData = pa_ulSequence;
+	*(ULONG_ANY*)pubData = pa_ulSequence;
 	pubData+=sizeof(pa_ulSequence);
 
-	*(UWORD*)pubData = pa_adrAddress.adr_uwID;
+	*(UWORD_ANY*)pubData = pa_adrAddress.adr_uwID;
 	pubData+=sizeof(pa_adrAddress.adr_uwID);
   
-  *(SLONG*)pubData = pa_slTransferSize;
+  *(SLONG_ANY*)pubData = pa_slTransferSize;
 	pubData+=sizeof(pa_slTransferSize);
 
 	// copy the data the packet is to contain
@@ -157,11 +157,11 @@ BOOL CPacket::WriteToPacketRaw(void* pv,SLONG slSize)
 	pubData = (UBYTE*)pv;
 	pa_ubReliable = *pubData;
 	pubData++;
-	pa_ulSequence = *(ULONG*)pubData;
+	pa_ulSequence = *(ULONG_ANY*)pubData;
 	pubData+=sizeof(pa_ulSequence);
-  pa_adrAddress.adr_uwID = *(UWORD*)pubData;
+  pa_adrAddress.adr_uwID = *(UWORD_ANY*)pubData;
 	pubData+=sizeof(pa_adrAddress.adr_uwID);
-  pa_slTransferSize = *(SLONG*)pubData;
+  pa_slTransferSize = *(SLONG_ANY*)pubData;
 	pubData+=sizeof(pa_slTransferSize);
 
 	pa_slSize = slSize;

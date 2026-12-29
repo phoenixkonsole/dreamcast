@@ -31,6 +31,8 @@ class Entry(NamedTuple):
     keep: bool = False  # can keep intermediate files
     space: str = ""     # needed for the download
     bare: bool = False  # complete without the download
+    alone: str = ""     # what "bare" means, when it is not a game of its own
+    files: str = ""     # what the player picks is one of these files, not a folder
 
     @property
     def module(self):
@@ -51,6 +53,13 @@ ENTRIES = (
     Entry("rtcw", "Return to Castle Wolfenstein", DEMO, "Escape from the castle",
           "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
           118, "Folder of the demo (pak0.pk3)"),
+    Entry("quake2", "Quake II", DEMO, "Alone against the Strogg",
+          "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.",
+          39, "Folder of the demo (pak0.pak)"),
+    Entry("kingpin", "Kingpin: Life of Crime", DEMO, "Gangs, pipes and pistols, for adults only",
+          "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
+          "For adults only: brutal violence and very coarse language.",
+          110, "Folder of the demo (pak0.pak)"),
     Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
@@ -79,6 +88,10 @@ ENTRIES = (
           276, "Folder of the game or of its test version (pak0.pk3)", "Maps"),
     Entry("dullsville", "Dullsville Drift", FREE, "Arcade racing in the dullest town in the world",
           "An open island with traffic, rivals, boost and crashes, drawn like a comic. Races, chases and a radio with ten stations."),
+    Entry("cromag", "Cro-Mag Rally", FREE, "Cavemen race for up to four players",
+          "The complete game by Pangea Software in its free new edition: nine tracks, eight arenas, "
+          "split screen for two to four players, tournament and battles.",
+          144, "Folder of Cro-Mag Rally (with the folder Data)"),
     Entry("redline", "Redline Atlas", FREE, "Road racing by day, dusk and night",
           "Three tracks and three cars of its own, a road book with 24 events, traffic, police, and patrols in which you are the police. "
           "Two tracks, a car, sounds, speech and music come along from the free demos of Need for Speed II and III, or more from "
@@ -105,8 +118,14 @@ ENTRIES = (
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
-          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and two chapters. "
+          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and nine chapters. "
           "Contains drastic violence."),
+    Entry("saturn", "Sega Saturn", SYSTEM, "Your Saturn discs on the Dreamcast",
+          "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
+          "the buttons. It needs no BIOS. Put the image of your own Saturn disc on the disc, or make a disc without a game and swap it "
+          "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
+          0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
+          alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

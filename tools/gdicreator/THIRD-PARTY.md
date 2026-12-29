@@ -13,6 +13,10 @@
   additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
 - **Wolfenstein: Enemy Territory** source code, id Software and Splash Damage: GPL v3 with additional terms.
   `et/1ST_READ.BIN`. Source code: this repository, `engine/et` and `et`.
+- **Quake II** 3.19 source code, id Software: GPL v2 or later, with a renderer, sound and system part of this project (GPL v3 or later).
+  `quake2/1ST_READ.BIN`. `kingpin/1ST_READ.BIN` is made from it too, with rules for the demo of **Kingpin** written for this
+  project; it has no code by Xatrix or Interplay. Source code: this repository, `engine/quake2` and `quake2`.
+  `pc.zip` in both folders holds the same programs for Windows and Linux and **SDL** 2.32.10 (`SDL2.dll`, zlib licence, Sam Lantinga).
 - **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
   code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
@@ -33,6 +37,9 @@
 - **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
   license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
   other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
+- **Yabause**, Guillaume Duhamel, Theo Berkau and others, with the 68000 **C68K** by Stéphane Dallongeville: GPL v2 or later.
+  `saturn/1ST_READ.BIN`, a program of its own with a recompiler, picture and sound for the Dreamcast; license `saturn/LICENCE.TXT`,
+  also on each disc. It holds no BIOS and no game. Source code: this repository, `saturn` and `engine/yabause`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **not free software, for non-commercial use only.** `racer/1ST_READ.BIN`, a program of
@@ -43,8 +50,12 @@
   or later. `speeddreams/1ST_READ.BIN`, with **SOLID** 2.0 by Gino van den Bergen (LGPL 2 or later) and **Expat** by James Clark.
   Terms: `speeddreams/LICENCE.TXT`. Source code: this repository, `speeddreams`, `torcs/sys` and `engine/speeddreams`. Tracks and cars
   (Free Art License, GPL or CC-BY) are not included, the creator downloads them.
+- **Cro-Mag Rally**, Pangea Software, new edition by Iliyas Jorio: CC BY-NC-SA 4.0 (attribution, not commercial, same
+  license). `cromag/1ST_READ.BIN`, a program of its own, changed for the Dreamcast; the text is in `cromag/LICENSE.TXT` and
+  on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
+  applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -87,6 +98,10 @@
   Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
 - **Wolfenstein: Enemy Territory**, Quelltext, id Software und Splash Damage: GPL v3 mit Zusatzbedingungen.
   `et/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/et` und `et`.
+- **Quake II** 3.19, Quelltext, id Software: GPL v2 oder neuer, mit Grafik, Ton und Systemteil dieses Projekts (GPL v3 oder neuer).
+  `quake2/1ST_READ.BIN`. Auch `kingpin/1ST_READ.BIN` entsteht daraus, mit für dieses Projekt geschriebenen Regeln für die Demo
+  von **Kingpin**; Code von Xatrix oder Interplay ist nicht darin. Quelltext: dieses Repository, `engine/quake2` und `quake2`.
+  `pc.zip` in beiden Ordnern enthält dieselben Programme für Windows und Linux und **SDL** 2.32.10 (`SDL2.dll`, zlib-Lizenz, Sam Lantinga).
 - **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
   von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
 - **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
@@ -107,6 +122,9 @@
 - **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
   Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
   was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
+- **Yabause**, Guillaume Duhamel, Theo Berkau und andere, mit dem 68000 **C68K** von Stéphane Dallongeville: GPL v2 oder neuer.
+  `saturn/1ST_READ.BIN`, ein eigenes Programm mit Recompiler, Bild und Ton für die Dreamcast; Lizenz `saturn/LICENCE.TXT`,
+  auch auf jeder Disc. Es enthält weder ein BIOS noch ein Spiel. Quelltext: dieses Repository, `saturn` und `engine/yabause`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **keine freie Software, nur für nicht kommerzielle Zwecke.** `racer/1ST_READ.BIN`, ein
@@ -117,8 +135,12 @@
   oder später. `speeddreams/1ST_READ.BIN`, mit **SOLID** 2.0 von Gino van den Bergen (LGPL 2 oder später) und **Expat** von James Clark.
   Bedingungen: `speeddreams/LICENCE.TXT`. Quelltext: dieses Repository, `speeddreams`, `torcs/sys` und `engine/speeddreams`. Strecken und
   Autos (Freie Kunst Lizenz, GPL oder CC-BY) sind nicht enthalten, der Creator lädt sie.
+- **Cro-Mag Rally**, Pangea Software, Neuausgabe von Iliyas Jorio: CC BY-NC-SA 4.0 (Namensnennung, nicht kommerziell,
+  gleiche Lizenz). `cromag/1ST_READ.BIN`, ein eigenes Programm, für die Dreamcast geändert; der Text liegt in
+  `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
+  `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

@@ -6,11 +6,12 @@
  * TLB, the fetch window and the translator's sites forget such a page. Host code may keep a pointer into a
  * page for a moment, so the pages in the TLB and the last ones that pg() gave out stay. */
 #define X86_PG_ZIP   32u                 /* mem holds the packed page */
-#define X86_PG_SEEN  64u
+#define X86_PG_SEEN  64u                 /* used since the last look, */
+#define X86_PG_OLD   256u                /* or between that and the one before: a slow program needs more than a second for a picture */
 #define X86_PG_NOZIP 128u                /* packing it is not worth it, for now */
 #define ZIP_KEEP 256u                     /* the flags' upper bits say when pg() gave the page out: the last 128 pages at least stay */
-#define ZIP_SINCE(p) ((zip_at - ((p)->flags >> 8)) & 0xFFFFFFu)
-#define ZIP_STAMP(p) ((p)->flags = ((p)->flags & 0xFFu) | ++zip_at << 8)
+#define ZIP_SINCE(p) ((zip_at - ((p)->flags >> 9)) & 0x7FFFFFu)
+#define ZIP_STAMP(p) ((p)->flags = ((p)->flags & 0x1FFu) | ++zip_at << 9)
 static x86cpu *x86_zip;                  /* the cpu whose memory may be packed */
 static unsigned zip_at = ZIP_KEEP, zip_pages, zip_in, zip_out;
 static uint32_t zip_hand;
@@ -107,13 +108,46 @@ static int zip_one(x86cpu *c, uint32_t a, x86page *p)           /* 1: a page is 
     zip_pages++; zip_out++;
     return 1;
 }
-static int zip_keep(x86cpu *c, uint32_t a, const x86page *p)
+static int zip_held(x86cpu *c, uint32_t a, const x86page *p)     /* not there, or somebody may have a pointer to it */
 {
     unsigned i = a >> 12 & 63u;
-    if (!p->mem || p->mem == x86_nothing || (p->flags & (X86_PG_EXT | X86_PG_ZIP | X86_PG_NOZIP))) return 1;
+    if (!p->mem || p->mem == x86_nothing || (p->flags & (X86_PG_EXT | X86_PG_ZIP))) return 1;
     if (c->tlb_rtag[i] == (a | 1u) || c->tlb_wtag[i] == (a | 1u) || c->f_lo == a) return 1;
-    return ZIP_SINCE(p) < ZIP_KEEP || (zip_main && PG_SPARE(p->mem));
+    return ZIP_SINCE(p) < ZIP_KEEP;
 }
+static int zip_keep(x86cpu *c, uint32_t a, const x86page *p)
+{
+    return (p->flags & X86_PG_NOZIP) || zip_held(c, a, p) || (zip_main && PG_SPARE(p->mem));
+}
+#ifdef QRX_DC
+/* A page that does not get smaller and that nobody uses goes to texture memory. Is that full, then a page there which
+ * nobody uses either gets packed. 1: there is a page more in main memory */
+static uint8_t *x86_spare;
+static unsigned zip_moved; static int zip_nomove;            /* nothing to be had there, until the next look */
+static int zip_move(x86cpu *c, uint32_t a, x86page *p)
+{
+    static uint32_t hand;
+    uint8_t *m;
+    unsigned n;
+    if (zip_nomove || PG_SPARE(p->mem) || (p->flags & (X86_PG_SEEN | X86_PG_OLD)) || zip_held(c, a, p)) return 0;
+    for (n = 0; !x86_spare && n < 1024u * 1024u; ) {
+        x86page *d = c->dir[hand >> 10];
+        if (!d) { n += 1024u - (hand & 1023u); hand = ((hand | 1023u) + 1) & 0xFFFFFu; continue; }
+        d += hand & 1023u;
+        if (d->mem && PG_SPARE(d->mem) && !(d->flags & (X86_PG_SEEN | X86_PG_OLD | X86_PG_NOZIP)) && !zip_held(c, hand << 12, d)) zip_one(c, hand << 12, d);
+        hand = (hand + 1) & 0xFFFFFu; n++;
+    }
+    if (!(m = x86_spare)) { zip_nomove = 1; return 0; }
+    x86_spare = *(uint8_t **)(void *)m;
+    memcpy(m, p->mem, X86_PAGE_SIZE);
+    zip_forget(c, a); free(p->mem); p->mem = m;
+    zip_moved++;
+    return 1;
+}
+#else
+static int zip_move(x86cpu *c, uint32_t a, x86page *p) { (void)c; (void)a; (void)p; return 0; }
+static int zip_nomove;
+#endif
 /* packs up to want pages; hard: also some that were in use a moment ago */
 static unsigned zip_some(unsigned want, int hard)
 {
@@ -125,14 +159,15 @@ static unsigned zip_some(unsigned want, int hard)
     j86_forget_all(c);
     if (!said++) fprintf(stderr, "qrx: memory runs low: pages the program does not use get packed from here on\n");
     if (vain && qrx_ms() - since >= 500u) vain = 0;
-    for (pass = vain && hard; pass <= (hard ? 2u : 0u) && got < want; pass++)       /* 0: what nobody uses, 1: any, 2: all */ {
+    for (pass = vain && hard; pass <= (hard ? 3u : 0u) && got < want; pass++)       /* 0: what nobody uses, 1: not now, 2: any, 3: all */ {
         for (n = 0; n < 1024u * 1024u && got < want; ) {
             x86page *d = c->dir[zip_hand >> 10];
             if (!d) { n += 1024u - (zip_hand & 1023u); zip_hand = ((zip_hand | 1023u) + 1) & 0xFFFFFu; continue; }
             d += zip_hand & 1023u;
-            if ((pass || !(d->flags & X86_PG_SEEN)) && !zip_keep(c, zip_hand << 12, d)) {
+            if (!pass && zip_main && (d->flags & X86_PG_NOZIP)) got += (unsigned)zip_move(c, zip_hand << 12, d);
+            else if ((pass > 1 || !(d->flags & (pass ? X86_PG_SEEN : X86_PG_SEEN | X86_PG_OLD))) && !zip_keep(c, zip_hand << 12, d)) {
                 got += (unsigned)zip_one(c, zip_hand << 12, d);
-                if (pass == 1) {                                   /* all are in use, maybe one after the other, again and again: whoever goes in turn is needed next. So: any */
+                if (pass == 2) {                                   /* all are in use, maybe one after the other, again and again: whoever goes in turn is needed next. So: any */
                     static uint32_t any = 1;
                     unsigned k = (any = any * 1103515245u + 12345u) >> 27;
                     zip_hand = (zip_hand + k) & 0xFFFFFu; n += k;
@@ -235,12 +270,50 @@ static void zip_look(x86cpu *c)
     static unsigned last, looks;
     unsigned t = qrx_ms(), i, j;
     zip_age = 0;
+    if (t - last >= 1000u) zip_nomove = 0;
     if (zip_shrink) { zip_shrink = 0; j86_shrink(c); }
     if (c != x86_zip || t - last < 1000u) return;
     last = t;
     tlb_flush(c);
     j86_forget_all(c);
-    for (i = 0; i < 1024; i++) if (c->dir[i]) for (j = 0; j < 1024; j++) c->dir[i][j].flags &= looks ? ~X86_PG_SEEN : ~(X86_PG_SEEN | X86_PG_NOZIP);
+    for (i = 0; i < 1024; i++) if (c->dir[i]) for (j = 0; j < 1024; j++) {
+        uint32_t *f = &c->dir[i][j].flags;
+        *f = (*f & ~(X86_PG_SEEN | X86_PG_OLD | (looks ? 0 : X86_PG_NOZIP))) | (*f & X86_PG_SEEN) << 2;
+    }
     looks = (looks + 1) & 15;
 }
 void x86_pack(x86cpu *c) { x86_zip = !c->flat && (zip_buf || (zip_buf = (uint8_t *)malloc(X86_PAGE_SIZE + 64))) ? c : NULL; }
+/* For the runtime's own looks at memory, which do not make a page one that the program uses: reads n bytes, also
+ * from packed pages, which stay packed. 0: there is no such memory. */
+int x86_peek(x86cpu *c, uint32_t a, void *to, uint32_t n)
+{
+    static uint8_t *buf; static const x86page *of; static uint32_t stamp;
+    uint8_t *o = (uint8_t *)to;
+    if (c->flat || !x86_zip) return x86_read_mem(c, a, to, n);
+    while (n) {
+        const x86page *p = c->dir[a >> 22];
+        uint32_t at = a & X86_PAGE_MASK, k = X86_PAGE_SIZE - at < n ? X86_PAGE_SIZE - at : n;
+        const uint8_t *m;
+        if (!p || !(m = (p += a >> 12 & 1023u)->mem)) return 0;
+        if (p->flags & X86_PG_ZIP) {
+            if (!buf && !(buf = (uint8_t *)malloc(X86_PAGE_SIZE))) return x86_read_mem(c, a, o, n);
+            if (of != p || stamp != p->flags >> 9) { zip_unpack(m, buf); of = p; stamp = p->flags >> 9; }
+            m = buf;
+        }
+        memcpy(o, m + at, k);
+        o += k; a += k; n -= k;
+    }
+    return 1;
+}
+/* The same number as last time, and not 0: nobody touched these bytes in between, as their pages are packed */
+uint32_t x86_asleep(x86cpu *c, uint32_t a, uint32_t n)
+{
+    uint32_t h = 1, e = a + n;
+    if (c->flat || !x86_zip) return 0;
+    for (a &= ~X86_PAGE_MASK; a < e; a += X86_PAGE_SIZE) {
+        const x86page *p = c->dir[a >> 22];
+        if (!p || !((p += a >> 12 & 1023u)->flags & X86_PG_ZIP)) return 0;
+        h = (h << 7 | h >> 25) + (p->flags >> 9);
+    }
+    return h ? h : 1;
+}

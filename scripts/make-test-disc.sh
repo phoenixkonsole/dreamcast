@@ -65,9 +65,7 @@ if [[ -n $overlay ]]; then
     cp -rL --remove-destination "$overlay"/. "$work/hd/$game/"
 fi
 if [[ -n $map ]]; then
-    [[ -n $menu ]] || printf '%s
-map %s
-' "${BEFORE_MAP:-}" "$map" > "$work/hd/$game/dc_startup.cfg"
+    [[ -n $menu ]] || printf '%s\nmap %s\n' "${BEFORE_MAP:-}" "$map" > "$work/hd/$game/dc_startup.cfg"
     [[ -z $commands ]] || cat "$commands" >> "$work/hd/$game/dc_startup.cfg"
     if [[ $game == base ]]; then echo "$map" > "$work/hd/base/currentfm.txt"; fi
 fi

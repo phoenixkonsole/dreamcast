@@ -1,0 +1,2267 @@
+diff --git a/Source/3D/3DMath.c b/Source/3D/3DMath.c
+index 49e71b3..1caa8c1 100644
+--- a/Source/3D/3DMath.c
++++ b/Source/3D/3DMath.c
+@@ -1963,110 +1963,7 @@ err:
+ 
+ Boolean OGL_IsBBoxVisible(const OGLBoundingBox *bBox)
+ {
+-float			m00, m01, m02, m03;		// Transform matrix 4x4
+-float			m10, m11, m12, m13;
+-float			m20, m21, m22, m23;
+-float			m30, m31, m32, m33;
+-
+-float			lX, lY, lZ;				// Local space co-ordinates
+-float			hX, hY, hZ, hW;			// Homogeneous co-ordinates
+-float			minusHW;				// -hW
+-
+-uint32_t		clipFlags;				// Clip in/out tests for point
+-uint32_t		clipCodeAND;			// Clip test for entire object
+-
+-long			i;
+-float			minX,minY,minZ,maxX,maxY,maxZ;
+-
+-
+-
+-		/* GET LOCAL->FRUSTUM MATRIX */
+-
+-	m00 = gLocalToFrustumMatrix.value[M00];
+-	m01 = gLocalToFrustumMatrix.value[M01];
+-	m02 = gLocalToFrustumMatrix.value[M02];
+-	m03 = gLocalToFrustumMatrix.value[M03];
+-	m10 = gLocalToFrustumMatrix.value[M10];
+-	m11 = gLocalToFrustumMatrix.value[M11];
+-	m12 = gLocalToFrustumMatrix.value[M12];
+-	m13 = gLocalToFrustumMatrix.value[M13];
+-	m20 = gLocalToFrustumMatrix.value[M20];
+-	m21 = gLocalToFrustumMatrix.value[M21];
+-	m22 = gLocalToFrustumMatrix.value[M22];
+-	m23 = gLocalToFrustumMatrix.value[M23];
+-	m30 = gLocalToFrustumMatrix.value[M30];
+-	m31 = gLocalToFrustumMatrix.value[M31];
+-	m32 = gLocalToFrustumMatrix.value[M32];
+-	m33 = gLocalToFrustumMatrix.value[M33];
+-
+-
+-		/* TRANSFORM THE BOUNDING BOX */
+-
+-	minX = bBox->min.x;								// load bbox into registers
+-	minY = bBox->min.y;
+-	minZ = bBox->min.z;
+-	maxX = bBox->max.x;
+-	maxY = bBox->max.y;
+-	maxZ = bBox->max.z;
+-
+-	clipCodeAND = ~0u;
+-
+-	for (i = 0; i < 8; i++)
+-	{
+-		switch (i)									// load current bbox corner in IX,IY,IZ
+-		{
+-			case	0:	lX = minX;	lY = minY;	lZ = minZ;	break;
+-			case	1:							lZ = maxZ;	break;
+-			case	2:				lY = maxY;	lZ = minZ;	break;
+-			case	3:							lZ = maxZ;	break;
+-			case	4:	lX = maxX;	lY = minY;	lZ = minZ;	break;
+-			case	5:							lZ = maxZ;	break;
+-			case	6:				lY = maxY;	lZ = minZ;	break;
+-			default:							lZ = maxZ;
+-		}
+-
+-		hW = lX * m30 + lY * m31 + lZ * m32 + m33;
+-		hY = lX * m10 + lY * m11 + lZ * m12 + m13;
+-		hZ = lX * m20 + lY * m21 + lZ * m22 + m23;
+-		hX = lX * m00 + lY * m01 + lZ * m02 + m03;
+-
+-		minusHW = -hW;
+-
+-				/* CHECK Y */
+-
+-		if (hY < minusHW)
+-			clipFlags = 0x8;
+-		else
+-		if (hY > hW)
+-			clipFlags = 0x4;
+-		else
+-			clipFlags = 0;
+-
+-
+-				/* CHECK Z */
+-
+-		if (hZ > hW)
+-			clipFlags |= 0x20;
+-		else
+-		if (hZ < 0.0f)
+-			clipFlags |= 0x10;
+-
+-
+-				/* CHECK X */
+-
+-		if (hX < minusHW)
+-			clipFlags |= 0x2;
+-		else
+-		if (hX > hW)
+-			clipFlags |= 0x1;
+-
+-		clipCodeAND &= clipFlags;
+-	}
+-
+-	if (clipCodeAND)
+-		return(false);
+-	else
+-		return(true);
++	return DC_BoxCodes(gLocalToFrustumMatrix.value, nil, &bBox->min.x, nil) == 0;
+ }
+ 
+ 
+diff --git a/Source/3D/Effects.c b/Source/3D/Effects.c
+index fc8166a..ab63076 100644
+--- a/Source/3D/Effects.c
++++ b/Source/3D/Effects.c
+@@ -50,7 +50,10 @@ static void MoveBubbleGenerator(ObjNode *theNode);
+ 
+ ParticleGroupType	*gParticleGroups[MAX_PARTICLE_GROUPS];
+ 
+-static float	gGravitoidDistBuffer[MAX_PARTICLES][MAX_PARTICLES];
++static float	gGravitoidDistBuffer[MAX_PARTICLE_GROUPS][MAX_PARTICLES];		// DREAMCAST: the rest was never used, 180 KB
++
++#define	MAX_DOTS	1536
++static DC_Dot	gDots[MAX_DOTS] __attribute__((aligned(32)));
+ 
+ NewParticleGroupDefType	gNewParticleGroupDef;
+ 
+@@ -223,7 +226,7 @@ short NewParticleGroup(NewParticleGroupDefType *def)
+ {
+ short					p,i,j,k;
+ OGLTextureCoord			*uv;
+-MOVertexArrayData 		vertexArrayData;
++MOVertexArrayData 		vertexArrayData = {0};					// DREAMCAST: nothing left open
+ MOTriangleIndecies		*t;
+ 
+ 			/*************************/
+@@ -244,6 +247,8 @@ MOTriangleIndecies		*t;
+ 				/* INITIALIZE THE GROUP */
+ 
+ 			gParticleGroups[i]->type = def->type;						// set type
++			gParticleGroups[i]->numDots = 0;
++			gParticleGroups[i]->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
+ 			for (p = 0; p < MAX_PARTICLES; p++)						// mark all unused
+ 				gParticleGroups[i]->isUsed[p] = false;
+ 
+@@ -270,15 +275,15 @@ MOTriangleIndecies		*t;
+ 
+ 			vertexArrayData.numPoints 		= 0;
+ 			vertexArrayData.numTriangles 	= 0;
+-			vertexArrayData.points 			= (OGLPoint3D *)AllocPtr(sizeof(OGLPoint3D) * MAX_PARTICLES * 4);
++			vertexArrayData.points 			= (OGLPoint3D *)AllocPtr(sizeof(OGLPoint3D) * 4);
+ 			vertexArrayData.normals 		= nil;
+-			vertexArrayData.uvs		 		= (OGLTextureCoord *)AllocPtr(sizeof(OGLTextureCoord) * MAX_PARTICLES * 4);
+-			vertexArrayData.colorsByte 		= (OGLColorRGBA_Byte *)AllocPtr(sizeof(OGLColorRGBA_Byte) * MAX_PARTICLES * 4);
++			vertexArrayData.uvs		 		= (OGLTextureCoord *)AllocPtr(sizeof(OGLTextureCoord) * 4);
++			vertexArrayData.colorsByte 		= (OGLColorRGBA_Byte *)AllocPtr(sizeof(OGLColorRGBA_Byte) * 4);
+ 			vertexArrayData.colorsFloat		= nil;
+-			vertexArrayData.triangles		= (MOTriangleIndecies *)AllocPtr(sizeof(MOTriangleIndecies) * MAX_PARTICLES * 2);
++			vertexArrayData.triangles		= (MOTriangleIndecies *)AllocPtr(sizeof(MOTriangleIndecies) * 2);
+ 
+-			vertexArrayData.pointCapacity	= MAX_PARTICLES * 4;
+-			vertexArrayData.triangleCapacity= MAX_PARTICLES * 2;
++			vertexArrayData.pointCapacity	= 4;
++			vertexArrayData.triangleCapacity= 2;
+ 
+ 					/* GET ATLAS SLICE */
+ 
+@@ -287,7 +292,7 @@ MOTriangleIndecies		*t;
+ 					/* INIT UV ARRAYS */
+ 
+ 			uv = vertexArrayData.uvs;
+-			for (j=0; j < (MAX_PARTICLES*4); j+=4)
++			for (j=0; j < (4); j+=4)
+ 			{
+ 				uv[j+0].u = glyph->u1;				// upper left
+ 				uv[j+0].v = glyph->v1;
+@@ -305,11 +310,11 @@ MOTriangleIndecies		*t;
+ 					/* INIT TRIANGLE ARRAYS */
+ 
+ 			t = vertexArrayData.triangles;
+-			for (j = k = 0; j < (MAX_PARTICLES*2); j+=2, k+=4)
++			for (j = k = 0; j < (2); j+=2, k+=4)
+ 			{
+-				t[j].vertexIndices[0] = k;							// triangle A
+-				t[j].vertexIndices[1] = k+1;
+-				t[j].vertexIndices[2] = k+2;
++				t[j].vertexIndices[0] = k+1;						// triangle A
++				t[j].vertexIndices[1] = k+2;
++				t[j].vertexIndices[2] = k;
+ 
+ 				t[j+1].vertexIndices[0] = k;							// triangle B
+ 				t[j+1].vertexIndices[1] = k+2;
+@@ -339,6 +344,16 @@ MOTriangleIndecies		*t;
+ // Returns true if particle group was invalid or is full.
+ //
+ 
++static inline void IncludeParticle(OGLBoundingBox *b, const OGLPoint3D *c, float r)
++{
++	if (c->x - r < b->min.x) b->min.x = c->x - r;
++	if (c->x + r > b->max.x) b->max.x = c->x + r;
++	if (c->y - r < b->min.y) b->min.y = c->y - r;
++	if (c->y + r > b->max.y) b->max.y = c->y + r;
++	if (c->z - r < b->min.z) b->min.z = c->z - r;
++	if (c->z + r > b->max.z) b->max.z = c->z + r;
++}
++
+ Boolean AddParticleToGroup(NewParticleDefType *def)
+ {
+ short	p,group;
+@@ -354,6 +369,12 @@ short	p,group;
+ 	}
+ 
+ 
++			/* DREAMCAST: SMALL PICTURES DO WITH HALF OF THEM */
++
++	static Boolean other;
++	if (gNumSplitScreenPanes > 2 && (other = !other))
++		return(false);
++
+ 			/* SCAN FOR FREE SLOT */
+ 
+ 	for (p = 0; p < MAX_PARTICLES; p++)
+@@ -376,6 +397,7 @@ got_it:
+ 	gParticleGroups[group]->rotZ[p] = def->rotZ;
+ 	gParticleGroups[group]->rotDZ[p] = def->rotDZ;
+ 	gParticleGroups[group]->isUsed[p] = true;
++	IncludeParticle(&gParticleGroups[group]->around, def->where, def->scale * gParticleGroups[group]->baseScale * 1.8f);
+ 
+ 	return(false);
+ }
+@@ -383,6 +405,89 @@ got_it:
+ 
+ /****************** MOVE PARTICLE GROUPS *********************/
+ 
++static bool MoveSparks(ParticleGroupType *g, const DC_Dot *end, int turn)
++{
++const float	fps = gFramesPerSecondFrac, fall = g->gravity * fps, shrink = g->decayRate * fps, fade = g->fadeRate * fps, base = g->baseScale;
++const int	flags = g->flags;
++float		x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f, largest = 0;
++DC_Dot		*dot = (DC_Dot *) g->dots;
++int			n = 0;
++
++	for (int p = 0; p < MAX_PARTICLES; p++)
++	{
++		if (!(p & 3))
++		{
++			while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &g->isUsed[p])
++				p += 4;
++			if (p >= MAX_PARTICLES)
++				break;
++		}
++		if (!g->isUsed[p])
++			continue;
++		n++;
++
++		OGLPoint3D	*c = &g->coord[p];
++		OGLVector3D	*d = &g->delta[p];
++		float		dy = d->y - fall;
++		float		x = c->x + d->x * fps, y = c->y + dy * fps, z = c->z + d->z * fps;
++		float		scale = g->scale[p] - shrink, alpha = g->alpha[p] - fade;
++		float		turned = g->rotZ[p] + g->rotDZ[p] * fps;
++
++		g->rotZ[p] = turned;
++		g->scale[p] = scale;
++		g->alpha[p] = alpha;
++		if (scale <= 0.0f || alpha <= 0.0f)
++			g->isUsed[p] = false;
++
++		if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND))
++		{
++			if (flags & PARTICLE_FLAGS_BOUNCE)
++			{
++				if (dy < 0.0f)
++				{
++					float ground = GetTerrainY(x, z) + 10.0f;
++					if (y < ground)
++					{
++						y = ground;
++						dy *= -.4f;
++						d->x += gRecentTerrainNormal.x * 300.0f;
++						d->z += gRecentTerrainNormal.z * 300.0f;
++					}
++				}
++			}
++			else if (((p ^ turn) & 1) && y < GetTerrainY(x, z) + 10.0f)		// they only vanish there: every other time will do
++				g->isUsed[p] = false;
++		}
++		c->x = x;
++		c->y = y;
++		c->z = z;
++		d->y = dy;
++
++		if (g->isUsed[p] && alpha > 0.03f && dot < end)
++		{
++			float size = scale * base;
++			dot->x = x;
++			dot->y = y;
++			dot->z = z;
++			dot->size = size;
++			dot->color = (uint32_t) (int) ((alpha < 1.0f ? alpha : 1.0f) * 255.0f) << 24 | 0xffffff;
++			DC_SinCos(turned, size, &dot->s, &dot->c);
++			dot++;
++			if (x < x0) x0 = x;
++			if (x > x1) x1 = x;
++			if (y < y0) y0 = y;
++			if (y > y1) y1 = y;
++			if (z < z0) z0 = z;
++			if (z > z1) z1 = z;
++			if (size > largest) largest = size;
++		}
++	}
++	largest *= 1.8f;
++	g->around = (OGLBoundingBox) {.min = {x0 - largest, y0 - largest, z0 - largest}, .max = {x1 + largest, y1 + largest, z1 + largest}};
++	g->numDots = dot - g->dots;
++	return n > 0;
++}
++
+ void MoveParticleGroups(void)
+ {
+ Byte		flags;
+@@ -393,10 +498,24 @@ float		decayRate,magnetism,fadeRate;
+ OGLPoint3D	*coord;
+ OGLVector3D	*delta;
+ 
++	static int turn;
++	int numDots = 0;												// DREAMCAST
++	turn ^= 1;
++
+ 	for (i = 0; i < MAX_PARTICLE_GROUPS; i++)
+ 	{
+ 		if (gParticleGroups[i])
+ 		{
++			ParticleGroupType *g = gParticleGroups[i];
++			g->dots = &gDots[numDots];
++			if (g->type == PARTICLE_TYPE_FALLINGSPARKS)						// DREAMCAST
++			{
++				if (!MoveSparks(g, &gDots[MAX_DOTS], turn))
++					DeleteParticleGroup(i);
++				else
++					numDots += g->numDots;
++				continue;
++			}
+ 			baseScale 	= gParticleGroups[i]->baseScale;					// get base scale
+ 			oneOverBaseScaleSquared = 1.0f/(baseScale*baseScale);
+ 			gravity 	= gParticleGroups[i]->gravity;						// get gravity
+@@ -406,14 +525,20 @@ OGLVector3D	*delta;
+ 			flags 		= gParticleGroups[i]->flags;
+ 
+ 			n = 0;															// init counter
++			g->around = (OGLBoundingBox) {.min = {1e9f,1e9f,1e9f}, .max = {-1e9f,-1e9f,-1e9f}};
+ 			for (p = 0; p < MAX_PARTICLES; p++)
+ 			{
+-				if (!gParticleGroups[i]->isUsed[p])							// make sure this particle is used
++				if (!(p & 3))												// DREAMCAST: over free places four at a time
++					while (p + 4 <= MAX_PARTICLES && !*(const uint32_t *) &g->isUsed[p])
++						p += 4;
++				if (p >= MAX_PARTICLES)
++					break;
++				if (!g->isUsed[p])							// make sure this particle is used
+ 					continue;
+ 
+ 				n++;														// inc counter
+-				delta = &gParticleGroups[i]->delta[p];						// get ptr to deltas
+-				coord = &gParticleGroups[i]->coord[p];						// get ptr to coords
++				delta = &g->delta[p];						// get ptr to deltas
++				coord = &g->coord[p];						// get ptr to coords
+ 
+ 							/* ADD GRAVITY */
+ 
+@@ -422,12 +547,12 @@ OGLVector3D	*delta;
+ 
+ 						/* DO ROTATION */
+ 
+-				gParticleGroups[i]->rotZ[p] += gParticleGroups[i]->rotDZ[p] * fps;
++				g->rotZ[p] += g->rotDZ[p] * fps;
+ 
+ 
+ 
+ 
+-				switch(gParticleGroups[i]->type)
++				switch(g->type)
+ 				{
+ 							/* FALLING SPARKS */
+ 
+@@ -451,12 +576,12 @@ OGLVector3D	*delta;
+ 
+ 								if (p==j)									// dont check against self
+ 									continue;
+-								if (!gParticleGroups[i]->isUsed[j])			// make sure this particle is used
++								if (!g->isUsed[j])			// make sure this particle is used
+ 									continue;
+ 
+-								x = gParticleGroups[i]->coord[j].x;
+-								y = gParticleGroups[i]->coord[j].y;
+-								z = gParticleGroups[i]->coord[j].z;
++								x = g->coord[j].x;
++								y = g->coord[j].y;
++								z = g->coord[j].z;
+ 
+ 										/* calc 1/(dist2) */
+ 
+@@ -512,7 +637,8 @@ OGLVector3D	*delta;
+ 				/* SEE IF BOUNCE */
+ 				/*****************/
+ 
+-				if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND))
++				if (!(flags & PARTICLE_FLAGS_DONTCHECKGROUND) &&
++					((flags & PARTICLE_FLAGS_BOUNCE) || ((p ^ turn) & 1)))	// DREAMCAST: what only vanishes there is looked at every other time
+ 				{
+ 					y = GetTerrainY(coord->x, coord->z)+10.0f;					// get terrain coord at particle x/z
+ 
+@@ -539,7 +665,7 @@ OGLVector3D	*delta;
+ 					{
+ 						if (coord->y < y)									// if hit floor then nuke particle
+ 						{
+-							gParticleGroups[i]->isUsed[p] = false;
++							g->isUsed[p] = false;
+ 						}
+ 					}
+ 				}
+@@ -547,19 +673,34 @@ OGLVector3D	*delta;
+ 
+ 					/* DO SCALE */
+ 
+-				gParticleGroups[i]->scale[p] -= decayRate * fps;			// shrink it
+-				if (gParticleGroups[i]->scale[p] <= 0.0f)					// see if gone
+-					gParticleGroups[i]->isUsed[p] = false;
++				g->scale[p] -= decayRate * fps;			// shrink it
++				if (g->scale[p] <= 0.0f)					// see if gone
++					g->isUsed[p] = false;
+ 
+ 					/* DO FADE */
+ 
+-				gParticleGroups[i]->alpha[p] -= fadeRate * fps;				// fade it
+-				if (gParticleGroups[i]->alpha[p] <= 0.0f)					// see if gone
+-					gParticleGroups[i]->isUsed[p] = false;
++				g->alpha[p] -= fadeRate * fps;				// fade it
++				if (g->alpha[p] <= 0.0f)					// see if gone
++					g->isUsed[p] = false;
++				if (g->isUsed[p] && g->alpha[p] > 0.03f && numDots < MAX_DOTS)
++				{
++					DC_Dot *dot = &gDots[numDots++];
++					float size = g->scale[p] * baseScale, a = g->alpha[p];
++
++					IncludeParticle(&g->around, coord, size * 1.8f);
++					dot->x = coord->x;
++					dot->y = coord->y;
++					dot->z = coord->z;
++					dot->size = size;
++					DC_SinCos(g->rotZ[p], size, &dot->s, &dot->c);
++					dot->color = (uint32_t) ((a < 1.0f ? a : 1.0f) * 255.0f) << 24 | 0xffffff;
++				}
+ 
+ 
+ 			}
+ 
++			g->numDots = &gDots[numDots] - g->dots;
++
+ 				/* SEE IF GROUP WAS EMPTY, THEN DELETE */
+ 
+ 			if (n == 0)
+@@ -575,14 +716,7 @@ OGLVector3D	*delta;
+ 
+ static void DrawParticleGroup(ObjNode *theNode)
+ {
+-float				scale,baseScale;
+-long				g,p,n,i;
+-OGLColorRGBA_Byte	*vertexColors;
+-MOVertexArrayData	*geoData;
+-OGLPoint3D		v[4],*camCoords,*coord;
+-OGLMatrix4x4	m;
+-static const OGLVector3D up = {0,1,0};
+-OGLBoundingBox	bbox;
++Boolean				few = gNumSplitScreenPanes > 2;
+ 
+ 				/* SETUP ENVIRONTMENT */
+ 
+@@ -591,127 +725,21 @@ OGLBoundingBox	bbox;
+ 	glEnable(GL_BLEND);
+ 	glColor4f(1,1,1,1);										// full white & alpha to start with
+ 
+-	camCoords = &gGameView->cameraPlacement[gCurrentSplitScreenPane].cameraLocation;
+-
+-	for (g = 0; g < MAX_PARTICLE_GROUPS; g++)
++	for (int g = 0; g < MAX_PARTICLE_GROUPS; g++)
+ 	{
+-		float	minX,minY,minZ,maxX,maxY,maxZ;
+-		int		temp;
+-
+-		if (gParticleGroups[g])
+-		{
+-			geoData = &gParticleGroups[g]->geometryObj->objectData;			// get pointer to geometry object data
+-			vertexColors = geoData->colorsByte;								// get pointer to vertex color array
+-			baseScale = gParticleGroups[g]->baseScale;						// get base scale
+-
+-					/********************************/
+-					/* ADD ALL PARTICLES TO TRIMESH */
+-					/********************************/
+-
+-			minX = minY = minZ = 100000000;									// init bbox
+-			maxX = maxY = maxZ = -minX;
+-
+-			for (p = n = 0; p < MAX_PARTICLES; p++)
+-			{
+-				float			rot;
+-
+-				if (!gParticleGroups[g]->isUsed[p])							// make sure this particle is used
+-					continue;
+-
+-					/* TRANSFORM THIS PARTICLE'S VERTICES & ADD TO TRIMESH */
+-
+-				coord = &gParticleGroups[g]->coord[p];
+-				SetLookAtMatrixAndTranslate(&m, &up, coord, camCoords);		// aim at camera & translate
+-
+-				rot = gParticleGroups[g]->rotZ[p];							// get z rotation
+-				if (rot != 0.0f)											// see if need to apply rotation matrix
+-				{
+-					OGLMatrix4x4	rm;
+-
+-					OGLMatrix4x4_SetRotate_Z(&rm, rot);
+-					OGLMatrix4x4_Multiply(&rm, &m, &m);
+-				}
+-
+-						/* CREATE VERTEX DATA */
+-
+-				scale = gParticleGroups[g]->scale[p];
+-
+-				v[0].x = -scale*baseScale;
+-				v[0].y = scale*baseScale;
+-				v[0].z = 0;
+-
+-				v[1].x = -scale*baseScale;
+-				v[1].y = -scale*baseScale;
+-				v[1].z = 0;
+-
+-				v[2].x = scale*baseScale;
+-				v[2].y = -scale*baseScale;
+-				v[2].z = 0;
+-
+-				v[3].x = scale*baseScale;
+-				v[3].y = scale*baseScale;
+-				v[3].z = 0;
+-
+-						/* TRANSFORM VERTS TO FINAL POSITION */
+-
+-				OGLPoint3D_TransformArray(&v[0], &m, &geoData->points[n*4], 4);
+-
+-
+-							/* UPDATE BBOX */
+-
+-				for (i = 0; i < 4; i++)
+-				{
+-					if (geoData->points[n*4+i].x < minX)
+-						minX = geoData->points[n*4+i].x;
+-					if (geoData->points[n*4+i].x > maxX)
+-						maxX = geoData->points[n*4+i].x;
+-					if (geoData->points[n*4+i].y < minY)
+-						minY = geoData->points[n*4+i].y;
+-					if (geoData->points[n*4+i].y > maxY)
+-						maxY = geoData->points[n*4+i].y;
+-					if (geoData->points[n*4+i].z < minZ)
+-						minZ = geoData->points[n*4+i].z;
+-					if (geoData->points[n*4+i].z > maxZ)
+-						maxZ = geoData->points[n*4+i].z;
+-				}
+-
+-					/* UPDATE COLOR/TRANSPARENCY */
+-
+-				temp = n*4;
+-				for (i = temp; i < (temp+4); i++)
+-				{
+-					vertexColors[i].r =
+-					vertexColors[i].g =
+-					vertexColors[i].b = 0xff;
+-					vertexColors[i].a = gParticleGroups[g]->alpha[p] * 255.0f;		// set transparency alpha
+-				}
+-
+-				n++;											// inc particle count
+-			}
+-
+-			if (n == 0)											// if no particles, then skip
+-				continue;
+-
+-				/* UPDATE FINAL VALUES */
+-
+-			geoData->numTriangles = n*2;
+-			geoData->numPoints = n*4;
+-
+-			bbox.min.x = minX;									// build bbox for culling test
+-			bbox.min.y = minY;
+-			bbox.min.z = minZ;
+-			bbox.max.x = maxX;
+-			bbox.max.y = maxY;
+-			bbox.max.z = maxZ;
++		const ParticleGroupType	*group = gParticleGroups[g];
++		if (!group || group->around.min.x > group->around.max.x)
++			continue;
++		if (DC_BoxCodes(gLocalToFrustumMatrix.value, nil, &group->around.min.x, nil))
++			continue;
+ 
+-			if (OGL_IsBBoxVisible(&bbox))						// do cull test on it
+-			{
+-					/* DRAW IT */
++			/* DREAMCAST: NO MESH, THE SQUARES GO STRAIGHT TO THE CHIP */
+ 
+-				glBlendFunc(gParticleGroups[g]->srcBlend, gParticleGroups[g]->dstBlend);		// set blending mode
+-				MO_DrawObject(gParticleGroups[g]->geometryObj);									// draw geometry
+-			}
+-		}
++		const MOVertexArrayData	*geoData = &group->geometryObj->objectData;
++		MO_DrawMaterial(geoData->materials[0]);
++		glEnable(GL_BLEND);
++		glBlendFunc(group->srcBlend, group->dstBlend);
++		DC_DrawParticles(group->dots, group->numDots, &geoData->uvs[0].u, few ? 1.2f : 1.0f, gGameView->yon);
+ 	}
+ 
+ 			/* RESTORE MODES */
+diff --git a/Source/3D/MetaObjects.c b/Source/3D/MetaObjects.c
+index d5183ea..9db7dc5 100644
+--- a/Source/3D/MetaObjects.c
++++ b/Source/3D/MetaObjects.c
+@@ -10,7 +10,6 @@
+ /****************************/
+ 
+ #include "game.h"
+-#include "stb_image.h"
+ 
+ extern	Boolean			gMyState_Lighting;
+ 
+@@ -643,9 +642,9 @@ use_current:
+ 
+ 	if (gMyState_Lighting)
+ 	{
+-		if (data->colorsFloat)									// do we have colors?
++		if (data->colorsByte)									// do we have colors?
+ 		{
+-			glColorPointer(4, GL_FLOAT, 0, data->colorsFloat);
++			glColorPointer(4, GL_UNSIGNED_BYTE, 0, data->colorsByte);
+ 			glEnableClientState(GL_COLOR_ARRAY);				// enable color arrays
+ 		}
+ 		else
+@@ -675,7 +674,21 @@ use_current:
+ 
+ 
+ //	glLockArraysEXT(0, data->numPoints);
+-	glDrawElements(GL_TRIANGLES,data->numTriangles*3,GL_UNSIGNED_INT,&data->triangles[0]);
++	int numTriangles = data->numTriangles, numPoints = data->numPoints;			// DREAMCAST: what is small needs fewer triangles
++	const MOTriangleIndecies *triangles = data->triangles;
++	if (data->simpler)
++	{
++		float allowed = DC_AllowedError(data->simpler->reach);
++		for (int i = data->simpler->count - 1; i >= 0; i--)
++			if (data->simpler->level[i].error < allowed)
++			{
++				numTriangles = data->simpler->level[i].numTriangles;
++				numPoints = data->simpler->level[i].numPoints;
++				triangles = data->simpler->level[i].triangles;
++				break;
++			}
++	}
++	glDrawElements(GL_TRIANGLES,numTriangles*3,numPoints,triangles);
+ 	if (OGL_CheckError())
+ 		DoFatalAlert("MO_DrawGeometry_VertexArray: glDrawElements");
+ //	glUnlockArraysEXT();
+@@ -1080,6 +1093,12 @@ void MO_DisposeObject_Geometry_VertexArray(MOVertexArrayData *data)
+ 		SafeDisposePtr((Ptr)data->triangles);
+ 		data->triangles = nil;
+ 	}
++
++	if (data->simpler)
++	{
++		SafeDisposePtr((Ptr)data->simpler);
++		data->simpler = nil;
++	}
+ }
+ 
+ 
+@@ -1114,6 +1133,7 @@ int	i,n,s;
+ 			/***********************************/
+ 
+ 	outData->numMaterials = n = inData->numMaterials;
++	outData->simpler = inData->simpler;						// DREAMCAST: only borrowed
+ 
+ 	for (i = 0; i < n; i++)
+ 	{
+@@ -1204,7 +1224,7 @@ int	i,n,s;
+ 			/* TRIANGLES */
+ 
+ 	n = outData->numTriangles = inData->numTriangles;
+-	s = n * sizeof(GLint) * 3;
++	s = n * sizeof(MOTriangleIndecies);
+ 
+ 	if (inData->triangles)
+ 	{
+@@ -1322,8 +1342,6 @@ MetaObjectPtr	obj;
+ MOMaterialData	matData;
+ int				width,height;
+ Ptr				buffer;
+-Ptr 			pictMapAddr;
+-uint32_t		pictRowBytes;
+ 
+ #if _DEBUG
+ 	SDL_Log("MO_GetTextureFromFile: %s", path);
+@@ -1340,53 +1358,12 @@ uint32_t		pictRowBytes;
+ 		Ptr imageData = LoadDataFile(path, &imageLength);
+ 		GAME_ASSERT(imageData);
+ 
+-		pictMapAddr = (Ptr) stbi_load_from_memory((const stbi_uc*) imageData, imageLength, &width, &height, NULL, 4);
+-		GAME_ASSERT(pictMapAddr);
+-
+-		SafeDisposePtr(imageData);
+-		imageData = NULL;
++		GAME_ASSERT_MESSAGE(DC_IsTexture(imageData), path);
++		buffer = imageData;									// DREAMCAST: already flipped
++		width = ((const DC_Texture*) imageData)->w;
++		height = ((const DC_Texture*) imageData)->h;
+ 	}
+ 
+-	pictRowBytes = 4*width;
+-
+-
+-#if 0
+-			/* GET GWORLD INFO */
+-
+-	if ((!IsPowerOf2(width)) || (!IsPowerOf2(height)))				// make sure its a power of 2
+-		DoFatalAlert("MO_GetTextureFromFile: dimensions not power of 2");
+-#endif
+-
+-		/*************************************/
+-		/* CREATE TEXTURE OBJECT FROM PIXELS */
+-		/*************************************/
+-
+-		/* COPY PIXELS FROM GWORLD INTO BUFFER */
+-
+-	buffer = AllocPtr(width * height * 4);							// alloc enough for a 32bit texture
+-	if (buffer == nil)
+-		DoFatalAlert("MO_GetTextureFromResource: AllocPtr failed!");
+-
+-
+-		/* FLIP IMAGE VERTICALLY */
+-
+-	{
+-		uint32_t	*dest, *src;
+-
+-		src = (uint32_t *)(pictMapAddr + pictRowBytes * (height-1)); // start @ bottom to flip texture
+-		dest = (uint32_t *)buffer;
+-
+-		for (int y = 0; y < height; y++)
+-		{
+-			SDL_memcpy(dest, src, width*4);
+-			dest += width;
+-			src -= pictRowBytes/4;
+-		}
+-	}
+-
+-	stbi_image_free(pictMapAddr);
+-	pictMapAddr = nil;
+-
+ 			/* CREATE NEW TEXTURE OBJECT */
+ 
+ //	matData.setupInfo		= setupInfo;
+diff --git a/Source/3D/OGL_Support.c b/Source/3D/OGL_Support.c
+index 67c8591..59325fb 100644
+--- a/Source/3D/OGL_Support.c
++++ b/Source/3D/OGL_Support.c
+@@ -11,7 +11,6 @@
+ /****************************/
+ 
+ #include "game.h"
+-#include "stb_image.h"
+ #include "pillarbox.h"
+ #include <SDL3/SDL_opengl.h>
+ #include <math.h>
+@@ -535,8 +534,11 @@ GLfloat	ambient[4];
+ 
+ /******************* OGL DRAW SCENE *********************/
+ 
++uint32_t gDrawnFrame = 0;
++
+ void OGL_DrawScene(void (*drawRoutine)(void))
+ {
++	gDrawnFrame++;
+ 	GAME_ASSERT(gGameView);										// make sure it's legit
+ 
+ 	bool didMakeCurrent = SDL_GL_MakeCurrent(gSDLWindow, gAGLContext);		// make context active
+@@ -846,71 +848,6 @@ void OGL_FixColorGamma(OGLColorRGBA* color)
+ 	color->b = gGammaRampF[(uint8_t)(color->b * 255.0f)];
+ }
+ 
+-static void OGL_FixTextureGamma(uint8_t* imageMemory, int width, int height, GLint srcFormat, GLint dataType)
+-{
+-	GAME_ASSERT_MESSAGE(gGammaRamp8[255] != 0, "Gamma ramp wasn't initialized");
+-
+-#if __BIG_ENDIAN__
+-	// TODO: Review this function for big-endian targets. For now, just don't gamma-correct the textures.
+-	return;
+-#endif
+-
+-	switch (srcFormat)
+-	{
+-		case GL_RGB:
+-			if (dataType == GL_UNSIGNED_BYTE)
+-			{
+-				for (int i = 0; i < 3 * width * height; i++)
+-				{
+-					imageMemory[i] = gGammaRamp8[imageMemory[i]];
+-				}
+-				return;
+-			}
+-			break;
+-
+-		case GL_RGBA:
+-			if (dataType == GL_UNSIGNED_BYTE)
+-			{
+-				for (int i = 0; i < 4 * width * height; i += 4)
+-				{
+-					imageMemory[i + 0] = gGammaRamp8[imageMemory[i + 0]];
+-					imageMemory[i + 1] = gGammaRamp8[imageMemory[i + 1]];
+-					imageMemory[i + 2] = gGammaRamp8[imageMemory[i + 2]];
+-				}
+-				return;
+-			}
+-			break;
+-
+-		case GL_BGRA:
+-			if (dataType == GL_UNSIGNED_BYTE)
+-			{
+-				for (int i = 0; i < 4 * width * height; i += 4)
+-				{
+-					imageMemory[i+1] = gGammaRamp8[imageMemory[i+1]];
+-					imageMemory[i+2] = gGammaRamp8[imageMemory[i+2]];
+-					imageMemory[i+3] = gGammaRamp8[imageMemory[i+3]];
+-				}
+-				return;
+-			}
+-			else if (dataType == GL_UNSIGNED_SHORT_1_5_5_5_REV)
+-			{
+-				OGLColorBGRA16* colorPtr = ((OGLColorBGRA16*) imageMemory);
+-				for (int i = 0; i < width * height; i++)
+-				{
+-					colorPtr->b = gGammaRamp5[colorPtr->b];
+-					colorPtr->g = gGammaRamp5[colorPtr->g];
+-					colorPtr->r = gGammaRamp5[colorPtr->r];
+-					colorPtr++;
+-				}
+-				return;
+-			}
+-			break;
+-	}
+-
+-	SDL_Log("Gamma correction not supported for srcFormat $%x / dataType $%x", srcFormat, dataType);
+-}
+-
+-
+ /***************** OGL TEXTUREMAP LOAD **************************/
+ 
+ GLuint OGL_TextureMap_Load(void *imageMemory, int width, int height,
+@@ -937,21 +874,7 @@ GLuint	textureName;
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+ 
+-	if (!(gLoadTextureFlags & kLoadTextureFlags_NoGammaFix))
+-	{
+-		OGL_FixTextureGamma(imageMemory, width, height, srcFormat, dataType);
+-	}
+-
+-	glTexImage2D(GL_TEXTURE_2D,
+-				0,										// mipmap level
+-				destFormat,								// format in OpenGL
+-				width,									// width in pixels
+-				height,									// height in pixels
+-				0,										// border
+-				srcFormat,								// what my format is
+-				dataType,								// size of each r,g,b
+-				imageMemory);							// pointer to the actual texture pixels
+-
++	DC_TexImage(imageMemory);			// DREAMCAST: converted beforehand, gamma included
+ 
+ 			/* SEE IF RAN OUT OF MEMORY WHILE COPYING TO OPENGL */
+ 
+@@ -981,11 +904,10 @@ Ptr						imageFileData = nil;
+ 	imageFileData = LoadDataFile(path, &imageFileLength);
+ 	GAME_ASSERT(imageFileData);
+ 
+-	pixelData = (uint8_t*) stbi_load_from_memory((const stbi_uc*) imageFileData, imageFileLength, &width, &height, NULL, 4);
+-	GAME_ASSERT(pixelData);
+-
+-	SafeDisposePtr(imageFileData);
+-	imageFileData = NULL;
++	GAME_ASSERT_MESSAGE(DC_IsTexture(imageFileData), path);
++	pixelData = (uint8_t*) imageFileData;
++	width = ((const DC_Texture*) imageFileData)->w;
++	height = ((const DC_Texture*) imageFileData)->h;
+ 
+ 			/* PRE-PROCESS IMAGE */
+ 
+@@ -1122,7 +1044,9 @@ OGLLightDefType	*lights;
+ 			gGameView->fov[camNum],
+ 			gGameView->panes[camNum].aspectRatio,
+ 			gGameView->hither,
+-			gGameView->yon);
++			gGameView->yon * (gNumSplitScreenPanes > 1 ? DC_ViewScale() : 1.0f));
++
++	DC_GroundFrom(gGameView->cameraPlacement[camNum].cameraLocation.x, gGameView->cameraPlacement[camNum].cameraLocation.z, gNumSplitScreenPanes > 2);
+ 
+ 
+ 
+@@ -1212,19 +1136,8 @@ int	i;
+ 		DoFatalAlert("OGL_PushState: stack overflow");
+ 
+ 	gStateStack_Lighting[i] = gMyState_Lighting;
+-	gStateStack_CullFace[i] = glIsEnabled(GL_CULL_FACE);
+-	gStateStack_DepthTest[i] = glIsEnabled(GL_DEPTH_TEST);
+-	gStateStack_Normalize[i] = glIsEnabled(GL_NORMALIZE);
+-	gStateStack_Texture2D[i] = glIsEnabled(GL_TEXTURE_2D);
+-	gStateStack_Fog[i] 		= glIsEnabled(GL_FOG);
+-	gStateStack_Blend[i] 	= glIsEnabled(GL_BLEND);
+ 	gStateStack_ProjectionType[i] = gMyState_ProjectionType;
+-
+-	glGetFloatv(GL_CURRENT_COLOR, &gStateStack_Color[i][0]);
+-
+-	glGetIntegerv(GL_BLEND_SRC, &gStateStack_BlendSrc[i]);
+-	glGetIntegerv(GL_BLEND_DST, &gStateStack_BlendDst[i]);
+-	glGetBooleanv(GL_DEPTH_WRITEMASK, &gStateStack_DepthMask[i]);
++	DC_SaveState(i);								// DREAMCAST: all in one
+ }
+ 
+ 
+@@ -1248,48 +1161,8 @@ int		i;
+ 	if (i < 0)
+ 		DoFatalAlert("OGL_PopState: stack underflow!");
+ 
+-	if (gStateStack_Lighting[i])
+-		OGL_EnableLighting();
+-	else
+-		OGL_DisableLighting();
+-
+-
+-	if (gStateStack_CullFace[i])
+-		glEnable(GL_CULL_FACE);
+-	else
+-		glDisable(GL_CULL_FACE);
+-
+-
+-	if (gStateStack_DepthTest[i])
+-		glEnable(GL_DEPTH_TEST);
+-	else
+-		glDisable(GL_DEPTH_TEST);
+-
+-	if (gStateStack_Normalize[i])
+-		glEnable(GL_NORMALIZE);
+-	else
+-		glDisable(GL_NORMALIZE);
+-
+-	if (gStateStack_Texture2D[i])
+-		glEnable(GL_TEXTURE_2D);
+-	else
+-		glDisable(GL_TEXTURE_2D);
+-
+-	if (gStateStack_Blend[i])
+-		glEnable(GL_BLEND);
+-	else
+-		glDisable(GL_BLEND);
+-
+-	if (gStateStack_Fog[i])
+-		glEnable(GL_FOG);
+-	else
+-		glDisable(GL_FOG);
+-
+-	glDepthMask(gStateStack_DepthMask[i]);
+-	glBlendFunc(gStateStack_BlendSrc[i], gStateStack_BlendDst[i]);
+-
+-	glColor4fv(&gStateStack_Color[i][0]);
+-
++	DC_RestoreState(i);								// DREAMCAST
++	gMyState_Lighting = gStateStack_Lighting[i];
+ 	gMyState_ProjectionType = gStateStack_ProjectionType[i];
+ 
+ }
+diff --git a/Source/3D/QuadMesh.c b/Source/3D/QuadMesh.c
+index e683b60..0b75cd3 100644
+--- a/Source/3D/QuadMesh.c
++++ b/Source/3D/QuadMesh.c
+@@ -44,12 +44,12 @@ void ReallocateQuadMesh(MOVertexArrayData* mesh, int numQuads)
+ 		int t = 0;
+ 		for (int p = 0; p < numPoints; p += 4, t += 2)
+ 		{
+-			mesh->triangles[t + 0].vertexIndices[0] = p + 0;
+-			mesh->triangles[t + 0].vertexIndices[1] = p + 1;
+-			mesh->triangles[t + 0].vertexIndices[2] = p + 2;
+-			mesh->triangles[t + 1].vertexIndices[0] = p + 2;
+-			mesh->triangles[t + 1].vertexIndices[1] = p + 3;
+-			mesh->triangles[t + 1].vertexIndices[2] = p + 0;
++			mesh->triangles[t + 0].vertexIndices[0] = p + 1;
++			mesh->triangles[t + 0].vertexIndices[1] = p + 2;
++			mesh->triangles[t + 0].vertexIndices[2] = p + 0;
++			mesh->triangles[t + 1].vertexIndices[0] = p + 0;
++			mesh->triangles[t + 1].vertexIndices[1] = p + 2;
++			mesh->triangles[t + 1].vertexIndices[2] = p + 3;
+ 		}
+ 	}
+ }
+diff --git a/Source/3D/bg3d.c b/Source/3D/bg3d.c
+index 58e0129..163a82c 100644
+--- a/Source/3D/bg3d.c
++++ b/Source/3D/bg3d.c
+@@ -38,6 +38,7 @@ static void ReadUVArray(short refNum);
+ static void ReadVertexColorArray(short refNum);
+ static void ReadTriangleArray(short refNum);
+ static void PreLoadTextureMaterials(void);
++static void ReadSimpler(short refNum);
+ 
+ 
+ /****************************/
+@@ -69,6 +70,50 @@ int						gNumObjectsInBG3DGroupList[MAX_BG3D_GROUPS];
+ OGLBoundingBox			gObjectGroupBBoxList[MAX_BG3D_GROUPS][MAX_OBJECTS_IN_GROUP];
+ 
+ 
++/****************** READ SIMPLER ***********************/
++//
++// DREAMCAST: the versions of the current mesh for the distance, all in one piece of memory
++//
++
++static void ReadSimpler(short refNum)
++{
++struct { uint32_t count; float reach; uint32_t went; } head;
++struct { float error; uint32_t points, triangles; } level[4];
++long	count = sizeof(head);
++int		total = 0;
++
++	FSRead(refNum, &count, (Ptr) &head);
++	UnpackStructs(">LfL", sizeof(head), 1, &head);
++	GAME_ASSERT(head.count <= 4);
++	count = sizeof(level[0]) * head.count;
++	FSRead(refNum, &count, (Ptr) level);
++	UnpackStructs(">fLL", sizeof(level[0]), head.count, level);
++	for (uint32_t i = 0; i < head.count; i++)
++		total += level[i].triangles * 3;
++
++	count = (head.went + total) * sizeof(uint16_t);
++	DC_Simpler *s = AllocPtr(sizeof(DC_Simpler) + count);
++	GAME_ASSERT(s);
++	uint16_t *numbers = (uint16_t *) (s + 1);
++	FSRead(refNum, &count, (Ptr) numbers);
++	UnpackStructs(">H", sizeof(uint16_t), head.went + total, numbers);
++
++	s->count = head.count;
++	s->reach = head.reach;
++	s->went = head.went ? numbers : nil;
++	numbers += head.went;
++	for (int i = 0; i < s->count; i++)
++	{
++		s->level[i].error = level[i].error;
++		s->level[i].numPoints = level[i].points;
++		s->level[i].numTriangles = level[i].triangles;
++		s->level[i].triangles = (MOTriangleIndecies *) numbers;
++		numbers += level[i].triangles * 3;
++	}
++	gBG3D_CurrentGeometryObj->objectData.simpler = s;
++}
++
++
+ /****************** INIT BG3D MANAGER ***********************/
+ 
+ void InitBG3DManager(void)
+@@ -261,6 +306,10 @@ MetaObjectPtr 	newObj;
+ 					ReadTriangleArray(refNum);
+ 					break;
+ 
++			case	BG3D_TAGTYPE_SIMPLER:
++					ReadSimpler(refNum);
++					break;
++
+ 			case	BG3D_TAGTYPE_ENDFILE:
+ 					done = true;
+ 					break;
+@@ -411,7 +460,10 @@ MOMaterialData	*data;
+ 		/* ASSIGN PIXELS TO CURRENT MATERIAL */
+ 
+ 	i = data->numMipmaps++;						// increment the mipmap count
+-	data->texturePixels[i] = texturePixels;		// set ptr to pixelmap
++	GAME_ASSERT(i == 0);
++	data->texturePixels[i] = nil;				// DREAMCAST: goes to video memory at once
++	data->textureName[i] = OGL_TextureMap_Load(texturePixels, data->width, data->height, data->pixelSrcFormat, data->pixelDstFormat, GL_UNSIGNED_BYTE);
++	SafeDisposePtr(texturePixels);
+ 
+ }
+ 
+@@ -532,6 +584,7 @@ int		i;
+ 	vertexArrayData.colorsByte 		= nil;
+ 	vertexArrayData.colorsFloat		= nil;
+ 	vertexArrayData.triangles		= nil;
++	vertexArrayData.simpler			= nil;
+ 
+ 	/* SETUP MATERIAL LIST */
+ 	//
+@@ -633,11 +686,10 @@ OGLTextureCoord		*uvList;
+ 
+ static void ReadVertexColorArray(short refNum)
+ {
+-long				count,i;
++long				count;
+ int					numPoints;
+ MOVertexArrayData	*data;
+ OGLColorRGBA_Byte	*colorList;
+-OGLColorRGBA		*colorsF;
+ 
+ 	data = &gBG3D_CurrentGeometryObj->objectData;					// point to geometry data
+ 	numPoints = data->numPoints;									// get # colors to expect to read
+@@ -652,26 +704,6 @@ OGLColorRGBA		*colorsF;
+ 
+ 	data->colorsByte = colorList;									// assign color array to geometry header
+ 
+-		/* NOW ALSO CREATE COLOR ARRAY IN FLOAT FORMAT */
+-		//
+-		// Models have colors in both byte and float formats because
+-		// it is faster to render with Bytes if no lighting, but faster with floats if doing lights
+-		//
+-
+-	colorsF = AllocPtr(sizeof(OGLColorRGBA) * numPoints);
+-	if (colorsF == nil)
+-		DoFatalAlert("ReadVertexColorArray: AllocPtr failed!");
+-
+-	data->colorsFloat = colorsF;									// assign color array to geometry header
+-
+-	for (i = 0; i < numPoints; i++)									// copy & convert bytes to floats
+-	{
+-		colorsF[i].r = (float)(colorList[i].r) / 255.0f;
+-		colorsF[i].g = (float)(colorList[i].g) / 255.0f;
+-		colorsF[i].b = (float)(colorList[i].b) / 255.0f;
+-		colorsF[i].a = (float)(colorList[i].a) / 255.0f;
+-	}
+-
+ }
+ 
+ 
+@@ -693,7 +725,7 @@ MOTriangleIndecies	*triList;
+ 		DoFatalAlert("ReadTriangleArray: AllocPtr failed!");
+ 
+ 	FSRead(refNum, &count, (Ptr) triList);								// read the data
+-	UnpackStructs(">LLL", sizeof(MOTriangleIndecies), numTriangles, triList);
++	UnpackStructs(">HHH", sizeof(MOTriangleIndecies), numTriangles, triList);
+ 
+ 	data->triangles = triList;										// assign triangle array to geometry header
+ }
+@@ -758,7 +790,7 @@ void				*pixels;
+ 		mat = gBG3D_CurrentContainer->materials[i];
+ 		matData = &mat->objectData;
+ 
+-		if (matData->numMipmaps > 0)							// see if has textures
++		if (matData->numMipmaps > 0 && matData->texturePixels[0])	// see if has textures
+ 		{
+ 
+ 				/* GET TEXTURE INFO */
+diff --git a/Source/Headers/bg3d.h b/Source/Headers/bg3d.h
+index 897935c..fc177c9 100644
+--- a/Source/Headers/bg3d.h
++++ b/Source/Headers/bg3d.h
+@@ -64,7 +64,8 @@ enum
+ 	BG3D_TAGTYPE_UVARRAY,
+ 	BG3D_TAGTYPE_COLORARRAY,
+ 	BG3D_TAGTYPE_TRIANGLEARRAY,
+-	BG3D_TAGTYPE_ENDFILE
++	BG3D_TAGTYPE_ENDFILE,
++	BG3D_TAGTYPE_SIMPLER				// DREAMCAST
+ };
+ 
+ 
+diff --git a/Source/Headers/effects.h b/Source/Headers/effects.h
+index 57f4d59..dfcca0d 100644
+--- a/Source/Headers/effects.h
++++ b/Source/Headers/effects.h
+@@ -40,6 +40,9 @@ typedef struct
+ 	OGLVector3D		delta[MAX_PARTICLES];
+ 
+ 	MOVertexArrayObject	*geometryObj;
++	OGLBoundingBox	around;						// DREAMCAST
++	const struct DC_Dot	*dots;					// to be drawn, listed by MoveParticleGroups
++	int				numDots;
+ 
+ }ParticleGroupType;
+ 
+diff --git a/Source/Headers/metaobjects.h b/Source/Headers/metaobjects.h
+index 5cbafd1..7e314f1 100644
+--- a/Source/Headers/metaobjects.h
++++ b/Source/Headers/metaobjects.h
+@@ -100,7 +100,7 @@ typedef struct
+ 
+ typedef struct
+ {
+-	GLuint vertexIndices[3];
++	uint16_t vertexIndices[3];
+ }MOTriangleIndecies;
+ 
+ typedef struct
+@@ -117,10 +117,19 @@ typedef struct
+ 	OGLColorRGBA		*colorsFloat;
+ 	MOTriangleIndecies	*triangles;							// ptr to array of triangle triad indecies
+ 
++	struct DC_Simpler	*simpler;							// DREAMCAST: versions for the distance, they use the first points
+ 	int					pointCapacity;						// size of point buffer. If 0, assume it's no larger than numPoints.
+ 	int					triangleCapacity;					// size of triangle buffer. If 0, assume it's no larger than numTriangles.
+ }MOVertexArrayData;
+ 
++typedef struct DC_Simpler
++{
++	int					count;
++	float				reach;								// of the points from the middle
++	uint16_t			*went;								// skeletons: new number of each point of the file
++	struct { float error; int numPoints, numTriangles; MOTriangleIndecies *triangles; } level[4];
++}DC_Simpler;
++
+ typedef struct
+ {
+ 	MetaObjectHeader	objectHeader;
+diff --git a/Source/Headers/objects.h b/Source/Headers/objects.h
+index 5433592..acd657b 100644
+--- a/Source/Headers/objects.h
++++ b/Source/Headers/objects.h
+@@ -66,6 +66,7 @@ enum
+ extern	void InitObjectManager(void);
+ extern	ObjNode	*MakeNewObject(NewObjectDefinitionType *newObjDef);
+ extern	void MoveObjects(void);
++extern uint32_t gDrawnFrame;			// DREAMCAST: counts the pictures
+ void DrawObjects(void);
+ 
+ extern	void DeleteAllObjects(void);
+diff --git a/Source/Headers/structs.h b/Source/Headers/structs.h
+index d74712f..5e8a9cf 100644
+--- a/Source/Headers/structs.h
++++ b/Source/Headers/structs.h
+@@ -235,6 +235,9 @@ typedef struct
+ 
+ 	MOMaterialObject	*overrideTexture;			// an illegal ref to a texture object
+ 
++	uint32_t		skinFrame;							// DREAMCAST: the picture for which skin is right
++	OGLPoint3D		*skin[MAX_DECOMPOSED_TRIMESHES];	// points, then normals
++
+ }SkeletonObjDataType;
+ 
+ 
+diff --git a/Source/Player/SkidMarks.c b/Source/Player/SkidMarks.c
+index a709336..4f41cd9 100644
+--- a/Source/Player/SkidMarks.c
++++ b/Source/Player/SkidMarks.c
+@@ -250,7 +250,7 @@ static const OGLVector3D up = {0,1,0};
+ 
+ void DrawSkidMarks(void)
+ {
+-int		i,j,n;
++int		i;
+ 
+ 	OGL_PushState();
+ 
+@@ -272,43 +272,7 @@ int		i,j,n;
+ 		if (gSkidMarks[i].numSegments < 2)					// takes at least 2 segments to draw something
+ 			continue;
+ 
+-		glBegin(GL_QUADS);
+-
+-			/* DRAW EACH SEGMENT */
+-
+-		n = gSkidMarks[i].numSegments-1;
+-		for (j = 0; j < n; j++)
+-		{
+-			OGLPoint3D	*p1, *p2;
+-			float		a1,a2,r1,g1,b1,r2,g2,b2;
+-
+-			a1 = gSkidMarks[i].color[j].a;					// get alpha fade here
+-			a2 = gSkidMarks[i].color[j+1].a;
+-
+-			r1 = gSkidMarks[i].color[j].r;					// get rgb color
+-			r2 = gSkidMarks[i].color[j+1].r;
+-			g1 = gSkidMarks[i].color[j].g;
+-			g2 = gSkidMarks[i].color[j+1].g;
+-			b1 = gSkidMarks[i].color[j].b;
+-			b2 = gSkidMarks[i].color[j+1].b;
+-
+-			if ((a1 <= 0.0f) && (a2 <= 0.0f))				// if faded out, then skip segment
+-				continue;
+-
+-			p1 = &gSkidMarks[i].points[j][0];
+-			p2 = &gSkidMarks[i].points[j+1][1];
+-
+-			glColor4f(r1,g1,b1,a1);	glVertex3f(p1->x, p1->y, p1->z);
+-			p1++;
+-			glColor4f(r1,g1,b1,a1);	glVertex3f(p1->x, p1->y, p1->z);
+-
+-			glColor4f(r2,g2,b2,a2);	glVertex3f(p2->x, p2->y, p2->z);
+-			p2--;
+-			glColor4f(r2,g2,b2,a2);	glVertex3f(p2->x, p2->y, p2->z);
+-		}
+-
+-		glEnd();
+-
++		DC_DrawBand(&gSkidMarks[i].points[0][0].x, &gSkidMarks[i].color[0].r, gSkidMarks[i].numSegments);	// DREAMCAST
+ 	}
+ 
+ 
+diff --git a/Source/Screens/LocalGather.c b/Source/Screens/LocalGather.c
+index 50cc879..9fd804f 100644
+--- a/Source/Screens/LocalGather.c
++++ b/Source/Screens/LocalGather.c
+@@ -54,7 +54,7 @@ static void UpdateGatherPrompt(int numGamepadsMissing)
+ 			"%s %s\n%s",
+ 			Localize(STR_CONNECT_CONTROLLERS_PREFIX),
+ 			Localize(STR_CONNECT_1_CONTROLLER + numGamepadsMissing - 1),
+-			Localize(numGamepadsMissing==1? STR_CONNECT_CONTROLLERS_SUFFIX_KBD: STR_CONNECT_CONTROLLERS_SUFFIX));
++			Localize(STR_CONNECT_CONTROLLERS_SUFFIX));
+ 
+ 		TextMesh_Update(message, 0, gGatherPrompt);
+ 	}
+diff --git a/Source/Screens/Settings.c b/Source/Screens/Settings.c
+index b8b21ff..f81ba77 100644
+--- a/Source/Screens/Settings.c
++++ b/Source/Screens/Settings.c
+@@ -99,9 +99,8 @@ static void OnChangeMSAA(const MenuItem* mi)
+ const MenuItem gSettingsMenuTree[] =
+ {
+ 	{.id='sett'},
+-	{kMIPick, STR_CONTROLS, .next='ctrl'},
++	{kMIPick, STR_CONTROLS, .next='gpad'},				// DREAMCAST: no keyboard, one kind of picture
+ 	{kMIPick, STR_SOUND, .next='soun'},
+-	{kMIPick, STR_GRAPHICS, .next='graf'},
+ 	{kMIPick, STR_LANGUAGE, .next='lang'},
+ 
+ 	{.id='ctrl'},
+diff --git a/Source/Skeleton/Bones.c b/Source/Skeleton/Bones.c
+index dc6e6b2..7408cff 100644
+--- a/Source/Skeleton/Bones.c
++++ b/Source/Skeleton/Bones.c
+@@ -152,8 +152,10 @@ MOVertexArrayData	*data;
+ 				/* EXTRACT VERTECIES & NORMALS */
+ 				/*******************************/
+ 
+-	for (vertNum = 0; vertNum < numVertecies; vertNum++)
++	for (int v = 0; v < numVertecies; v++)
+ 	{
++		vertNum = data->simpler ? data->simpler->went[v] : v;							// DREAMCAST: the bones count on the order in the file
++
+ 			/* SEE IF THIS POINT IS ALREADY IN DECOMPOSED LIST */
+ 
+ 		for (pointNum=0; pointNum < gCurrentSkeleton->numDecomposedPoints; pointNum++)
+diff --git a/Source/Skeleton/SkeletonObj.c b/Source/Skeleton/SkeletonObj.c
+index 34cafbe..34a45ad 100644
+--- a/Source/Skeleton/SkeletonObj.c
++++ b/Source/Skeleton/SkeletonObj.c
+@@ -107,6 +107,7 @@ short	i;
+ 	{
+ 		for (i=0; i < gNumDecomposedTriMeshesInSkeleton[skeletonType]; i++)		// dispose of the local copies of the decomposed trimeshes
+ 		{
++			gLocalTriMeshesOfSkelType[skeletonType][i].simpler = nil;							// DREAMCAST: belongs to the original
+ 			MO_DisposeObject_Geometry_VertexArray(&gLocalTriMeshesOfSkelType[skeletonType][i]);		// dispose of sub references
+ 		}
+ 
+@@ -348,6 +349,9 @@ void FreeSkeletonBaseData(SkeletonObjDataType *data)
+ 
+ 			/* FREE THE SKELETON DATA */
+ 
++	for (int i = 0; i < MAX_DECOMPOSED_TRIMESHES; i++)
++		if (data->skin[i])
++			SafeDisposePtr((Ptr)data->skin[i]);
+ 	SafeDisposePtr((Ptr)data);
+ }
+ 
+diff --git a/Source/System/File.c b/Source/System/File.c
+index c75cca2..e1c3df8 100644
+--- a/Source/System/File.c
++++ b/Source/System/File.c
+@@ -419,129 +419,16 @@ SkeletonFile_AnimHeader_Type	*animHeaderPtr;
+ 
+ #pragma mark -
+ 
+-static OSErr MakeFSSpecForUserDataFile(const char* filename, FSSpec* spec)
+-{
+-	char path[256];
+-	SDL_snprintf(path, sizeof(path), ":%s:%s", PREFS_FOLDER_NAME, filename);
+-
+-	return FSMakeFSSpec(gPrefsFolderVRefNum, gPrefsFolderDirID, path, spec);
+-}
+-
+-/********* LOAD STRUCT FROM USER FILE IN PREFS FOLDER ***********/
+-
+ OSErr LoadUserDataFile(const char* filename, const char* magic, long payloadLength, Ptr payloadPtr)
+ {
+-OSErr		iErr;
+-short		refNum;
+-FSSpec		file;
+-long		count;
+-long		eof = 0;
+-char		fileMagic[64];
+-long		magicLength = (long) SDL_strlen(magic) + 1;		// including null-terminator
+-
+-	GAME_ASSERT(magicLength < (long) sizeof(fileMagic));
+-
+-	InitPrefsFolder(false);
+-
+-
+-				/*************/
+-				/* READ FILE */
+-				/*************/
+-
+-	MakeFSSpecForUserDataFile(filename, &file);
+-	iErr = FSpOpenDF(&file, fsRdPerm, &refNum);
+-	if (iErr)
+-		return iErr;
+-
+-				/* CHECK FILE LENGTH */
+-
+-	GetEOF(refNum, &eof);
+-
+-	if (eof != magicLength + payloadLength)
+-		goto fileIsCorrupt;
+-
+-				/* READ HEADER */
+-
+-	count = magicLength;
+-	iErr = FSRead(refNum, &count, fileMagic);
+-	if (iErr ||
+-		count != magicLength ||
+-		0 != strncmp(magic, fileMagic, magicLength-1))
+-	{
+-		goto fileIsCorrupt;
+-	}
+-
+-				/* READ PAYLOAD */
+-
+-	count = payloadLength;
+-	iErr = FSRead(refNum, &count, payloadPtr);
+-	if (iErr || count != payloadLength)
+-	{
+-		goto fileIsCorrupt;
+-	}
+-
+-	FSClose(refNum);
+-	return noErr;
+-
+-fileIsCorrupt:
+-	SDL_Log("File '%s' appears to be corrupt!", file.cName);
+-	FSClose(refNum);
+-	return badFileFormat;
++	return DC_Load(filename, magic, payloadPtr, payloadLength);
+ }
+ 
+-
+-/********* SAVE STRUCT TO USER FILE IN PREFS FOLDER ***********/
+-
+ OSErr SaveUserDataFile(const char* filename, const char* magic, long payloadLength, Ptr payloadPtr)
+ {
+-FSSpec				file;
+-OSErr				iErr;
+-short				refNum;
+-long				count;
+-
+-	InitPrefsFolder(true);
+-
+-				/* CREATE BLANK FILE */
+-
+-	MakeFSSpecForUserDataFile(filename, &file);
+-	FSpDelete(&file);															// delete any existing file
+-	iErr = FSpCreate(&file, 'CavM', 'Pref', smSystemScript);					// create blank file
+-	if (iErr)
+-	{
+-		return iErr;
+-	}
+-
+-				/* OPEN FILE */
+-
+-	iErr = FSpOpenDF(&file, fsRdWrPerm, &refNum);
+-	if (iErr)
+-	{
+-		FSpDelete(&file);
+-		return iErr;
+-	}
+-
+-				/* WRITE MAGIC */
+-
+-	count = (long) SDL_strlen(magic) + 1;
+-	iErr = FSWrite(refNum, &count, (Ptr) magic);
+-	if (iErr)
+-	{
+-		FSClose(refNum);
+-		return iErr;
+-	}
+-
+-				/* WRITE DATA */
+-
+-	count = payloadLength;
+-	iErr = FSWrite(refNum, &count, payloadPtr);
+-	FSClose(refNum);
+-
+-	SDL_Log("Wrote %s", file.cName);
+-
+-	return iErr;
++	return DC_Save(filename, magic, payloadPtr, payloadLength);
+ }
+ 
+-
+ #pragma mark -
+ 
+ /******************** LOAD PREFS **********************/
+@@ -953,11 +840,10 @@ static void ReadDataFromPlayfieldFile(FSSpec *specPtr)
+ {
+ Handle					hand;
+ PlayfieldHeaderType		**header;
+-long					row,col,j,i,size;
++long					row,col,j,i;
+ float					yScale;
+ short					fRefNum;
+ OSErr					iErr;
+-Ptr						tempBuffer16 = nil;
+ 
+ 				/* OPEN THE REZ-FORK */
+ 
+@@ -1400,14 +1286,6 @@ Ptr						tempBuffer16 = nil;
+ 		/********************************************/
+ 
+ 
+-				/* ALLOC BUFFERS */
+-
+-	size = SUPERTILE_TEXMAP_SIZE * SUPERTILE_TEXMAP_SIZE * 2;						// calc size of supertile 16-bit texture
+-	tempBuffer16 = AllocPtr(size);
+-	if (tempBuffer16 == nil)
+-		DoFatalAlert("ReadDataFromPlayfieldFile: AllocHandle failed!");
+-
+-
+ 				/* OPEN THE DATA FORK */
+ 
+ 	iErr = FSpOpenDF(specPtr, fsRdPerm, &fRefNum);
+@@ -1419,8 +1297,6 @@ Ptr						tempBuffer16 = nil;
+ 			/* CLOSE THE FILE */
+ 
+ 	FSClose(fRefNum);
+-	if (tempBuffer16)
+-		SafeDisposePtr(tempBuffer16);
+ }
+ 
+ #if !HQ_TERRAIN
+@@ -1429,47 +1305,26 @@ static void LoadTerrainSuperTileTextures(short fRefNum)
+ {
+ 			/* ALLOC BUFFERS */
+ 
+-	int size = SUPERTILE_TEXMAP_SIZE*SUPERTILE_TEXMAP_SIZE * sizeof(UInt16);		// calc size of supertile 16-bit texture
+-
+-	Ptr	lzss = AllocPtr(size*2);									// temp buffer for compressed data
+-	Ptr pixels = AllocPtr(size);									// temp buffer for decompressed 16-bit pixel data
++	const long size = 65536;
++	Ptr pixels = AllocPtr(size);
+ 
+ 			/* LOAD EACH SUPERTILE */
+ 
+ 	for (int i = 0; i < gNumUniqueSuperTiles; i++)
+ 	{
+-		OSErr err;
+-		long sizeoflong = 4;
+-		UInt32 compressedSize;
+-		err = FSRead(fRefNum, &sizeoflong, (Ptr) &compressedSize);	// read size of compressed data
+-		compressedSize = UnpackU32BE(&compressedSize);
++		long count = 4;
++		uint32_t length;
++		OSErr err = FSRead(fRefNum, &count, (Ptr) &length);
++		GAME_ASSERT(!err);
++		count = UnpackU32BE(&length);
++		GAME_ASSERT(count <= size);
++		err = FSRead(fRefNum, &count, pixels);
+ 		GAME_ASSERT(!err);
+-		GAME_ASSERT(sizeoflong == 4);
+-		GAME_ASSERT_MESSAGE(compressedSize <= (UInt32)size*2, "compressed data won't fit into buffer!");
+-
+-		// read compressed data from file and decompress it into texture buffer
+-		long decompressedSize = LZSS_Decode(fRefNum, pixels, compressedSize);
+-		GAME_ASSERT(decompressedSize == size);
+-
+-//		FlipImageVertically(pixels, SUPERTILE_TEXMAP_SIZE * sizeof(UInt16), SUPERTILE_TEXMAP_SIZE);
+-
+-#if !(__BIG_ENDIAN__)
+-				/* BYTESWAP 16-BIT TEXTURE */
+-
+-		ByteswapInts(2, decompressedSize/2, pixels);
+-#endif
+-
+-				/* LOAD IT IN */
+ 
+ 		gSuperTileTextureNames[i] = OGL_TextureMap_Load(pixels, SUPERTILE_TEXMAP_SIZE, SUPERTILE_TEXMAP_SIZE,
+ 														GL_BGRA, GL_RGB, GL_UNSIGNED_SHORT_1_5_5_5_REV);
+-
+-		OGL_Texture_SetOpenGLTexture(gSuperTileTextureNames[i]);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);		// set clamp mode after each texture set since OGL just likes it that way
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+ 	}
+ 
+-	SafeDisposePtr(lzss);
+ 	SafeDisposePtr(pixels);
+ }
+ 
+diff --git a/Source/System/Input.c b/Source/System/Input.c
+index aa90c7b..8469e63 100644
+--- a/Source/System/Input.c
++++ b/Source/System/Input.c
+@@ -41,7 +41,7 @@ typedef struct Gamepad
+ 	float					needAnalog[NUM_CONTROL_NEEDS];
+ } Gamepad;
+ 
+-Boolean				gUserPrefersGamepad = false;
++Boolean				gUserPrefersGamepad = true;				// DREAMCAST: there is nothing else
+ 
+ static Boolean		gPlayerGamepadMappingLocked = false;
+ Gamepad				gGamepads[MAX_LOCAL_PLAYERS];
+diff --git a/Source/System/InputDefaults.c b/Source/System/InputDefaults.c
+index e3f82a6..458daa0 100644
+--- a/Source/System/InputDefaults.c
++++ b/Source/System/InputDefaults.c
+@@ -25,13 +25,13 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+ 	[kNeed_ThrowForward] =
+ 	{
+ 		.key = { SC_THROWF1, SC_THROWF2 },
+-		.pad = { GB(NORTH), GAMINUS(RIGHTY) },
++		.pad = { GB(NORTH) },
+ 	},
+ 
+ 	[kNeed_ThrowBackward] =
+ 	{
+ 		.key = { SC_THROWB1, SC_THROWB2 },
+-		.pad = { GB(WEST), GAPLUS(RIGHTY) },
++		.pad = { GB(WEST) },
+ 	},
+ 
+ 	[kNeed_Brakes] =
+@@ -43,7 +43,7 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+ 	[kNeed_CameraMode] =
+ 	{
+ 		.key = { SDL_SCANCODE_GRAVE, SDL_SCANCODE_RETURN },
+-		.pad = { GB(LEFT_SHOULDER) },
++		.pad = { GB(DPAD_UP) },
+ 	},
+ 
+ 	[kNeed_RearView] =
+@@ -105,12 +105,12 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+ 
+ 	[kNeed_UIPrev] =
+ 	{
+-		.pad = { GB(LEFT_SHOULDER) },
++		.pad = { GAPLUS(LEFT_TRIGGER) },
+ 	},
+ 
+ 	[kNeed_UINext] =
+ 	{
+-		.pad = { GB(RIGHT_SHOULDER) },
++		.pad = { GAPLUS(RIGHT_TRIGGER) },
+ 	},
+ 
+ 	[kNeed_UIConfirm] =
+@@ -133,7 +133,7 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+ 	[kNeed_UIBack] =
+ 	{
+ 		.key = { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE },
+-		.pad = { GB(EAST), GB(BACK) },
++		.pad = { GB(EAST) },
+ 		.mouseButton = SDL_BUTTON_X1
+ 	},
+ 
+diff --git a/Source/System/Main.c b/Source/System/Main.c
+index e321745..1a07fa5 100644
+--- a/Source/System/Main.c
++++ b/Source/System/Main.c
+@@ -1223,6 +1223,8 @@ short				numPanes;
+ 
+ 	viewDef.camera.hither 			= 50;
+ 	viewDef.camera.yon 				= (SUPERTILE_ACTIVE_RANGE * SUPERTILE_SIZE * TERRAIN_POLYGON_SIZE);
++	if (numPanes > 2)
++		viewDef.camera.yon *= .8f;								// DREAMCAST: small pictures, much to draw
+ 	viewDef.camera.fov 				= GAME_FOV;
+ 
+ 	viewDef.view.clearColor.r 		= 0;
+@@ -1659,6 +1661,11 @@ void GameMain(void)
+ 	{
+ 		gGameMode = GAME_MODE_PRACTICE;
+ 		gTrackNum = gCommandLine.bootToTrack - 1;
++#ifdef CM_PLAYERS									// DREAMCAST: for tests
++		gNumLocalPlayers = gNumRealPlayers = CM_PLAYERS;
++		if (gNumLocalPlayers > 1)
++			gGameMode = gTrackNum < NUM_RACE_TRACKS ? GAME_MODE_MULTIPLAYERRACE : GAME_MODE_SURVIVAL;
++#endif
+ 		InitPlayerInfo_Game();
+ 
+ 		if (gCommandLine.car)
+diff --git a/Source/System/Misc.c b/Source/System/Misc.c
+index 87b7497..0cc8d00 100644
+--- a/Source/System/Misc.c
++++ b/Source/System/Misc.c
+@@ -394,7 +394,7 @@ unsigned long deltaTime;
+ 	Microseconds(&currTime);
+ 	deltaTime = currTime.lo - time.lo;
+ 
+-	gFramesPerSecond = 1000000.0f / deltaTime;
++	gFramesPerSecond = 1.0f / DC_FrameSeconds();			// DREAMCAST: in steps of the screen, see keep_pace
+ 
+ 	if (gFramesPerSecond < DEFAULT_FPS)			// (avoid divide by 0's later)
+ 		gFramesPerSecond = DEFAULT_FPS;
+diff --git a/Source/System/Objects.c b/Source/System/Objects.c
+index 7d4771f..b3565d6 100644
+--- a/Source/System/Objects.c
++++ b/Source/System/Objects.c
+@@ -803,10 +803,33 @@ short			skelType, playerNum;
+ 			MOMaterialObject	*overrideTexture;
+ 
+ 			case	SKELETON_GENRE:
+-					UpdateSkinnedGeometry(theNode);													// update skeleton geometry
+ 					numTriMeshes = theNode->Skeleton->skeletonDefinition->numDecomposedTriMeshes;
+ 					skelType = theNode->Type;
+ 
++					OGLPoint3D	*ownPoints[MAX_DECOMPOSED_TRIMESHES];
++					OGLVector3D	*ownNormals[MAX_DECOMPOSED_TRIMESHES];
++					for (i = 0; i < numTriMeshes; i++)												// DREAMCAST: work in this object's own memory
++					{
++						MOVertexArrayData *mesh = &gLocalTriMeshesOfSkelType[skelType][i];
++						ownPoints[i] = mesh->points;
++						ownNormals[i] = mesh->normals;
++						if (!theNode->Skeleton->skin[i])
++						{
++							OGLPoint3D *skin = theNode->Skeleton->skin[i] = (OGLPoint3D *)AllocPtrClear(sizeof(OGLPoint3D) * 2 * mesh->numPoints);
++							GAME_ASSERT(skin);
++							SDL_memcpy(skin, ownPoints[i], sizeof(OGLPoint3D) * mesh->numPoints);
++							SDL_memcpy(skin + mesh->numPoints, ownNormals[i], sizeof(OGLPoint3D) * mesh->numPoints);
++						}
++						mesh->points = theNode->Skeleton->skin[i];
++						mesh->normals = (OGLVector3D *)(mesh->points + mesh->numPoints);
++					}
++
++					if (theNode->Skeleton->skinFrame != gDrawnFrame)
++					{
++						UpdateSkinnedGeometry(theNode);												// update skeleton geometry
++						theNode->Skeleton->skinFrame = gDrawnFrame;
++					}
++
+ 					overrideTexture = theNode->Skeleton->overrideTexture;							// get any override texture ref (illegal ref)
+ 
+ 					for (i = 0; i < numTriMeshes; i++)												// submit each trimesh of it
+@@ -821,6 +844,8 @@ short			skelType, playerNum;
+ 						}
+ 
+ 						MO_DrawGeometry_VertexArray(&gLocalTriMeshesOfSkelType[skelType][i]);
++						gLocalTriMeshesOfSkelType[skelType][i].points = ownPoints[i];
++						gLocalTriMeshesOfSkelType[skelType][i].normals = ownNormals[i];
+ 					}
+ 					break;
+ 
+diff --git a/Source/System/Objects2.c b/Source/System/Objects2.c
+index 034a143..feb1df6 100644
+--- a/Source/System/Objects2.c
++++ b/Source/System/Objects2.c
+@@ -484,20 +484,9 @@ int	shadowType = theNode->Kind;
+ 
+ void CullTestAllObjects(void)
+ {
+-int			i;
+ ObjNode		*theNode;
+-float		m00,m01,m02,m03;
+-float		m10,m11,m12,m13;
+-float		m20,m21,m22,m23;
+-float		m30,m31,m32,m33;
+-float		minX,minY,minZ,maxX,maxY,maxZ;
+-OGLMatrix4x4		m;
+ OGLBoundingBox		*bBox;
+-float		minusHW;				// -hW
+-uint32_t		clipFlags;				// Clip in/out tests for point
+-uint32_t		clipCodeAND,clipCodeOR;	// Clip test for entire object
+-float		lX, lY, lZ;				// Local space co-ordinates
+-float		hX, hY, hZ, hW;			// Homogeneous co-ordinates
++int			clipCodeAND,clipCodeOR;	// Clip test for entire object
+ 
+ 
+ 	theNode = gFirstNodePtr;														// get & verify 1st node
+@@ -525,28 +514,6 @@ float		hX, hY, hZ, hW;			// Homogeneous co-ordinates
+ 
+ try_cull:
+ 
+-			/* CALCULATE THE LOCAL->FRUSTUM MATRIX FOR THIS OBJECT */
+-
+-	OGLMatrix4x4_Multiply(&theNode->BaseTransformMatrix, &gLocalToFrustumMatrix, &m);
+-
+-	m00 = m.value[M00];
+-	m01 = m.value[M01];
+-	m02 = m.value[M02];
+-	m03 = m.value[M03];
+-	m10 = m.value[M10];
+-	m11 = m.value[M11];
+-	m12 = m.value[M12];
+-	m13 = m.value[M13];
+-	m20 = m.value[M20];
+-	m21 = m.value[M21];
+-	m22 = m.value[M22];
+-	m23 = m.value[M23];
+-	m30 = m.value[M30];
+-	m31 = m.value[M31];
+-	m32 = m.value[M32];
+-	m33 = m.value[M33];
+-
+-
+ 				/* TRANSFORM THE BOUNDING BOX */
+ 
+ 	if (theNode->Genre == SKELETON_GENRE)
+@@ -554,68 +521,7 @@ try_cull:
+ 	else
+ 		bBox =  &gObjectGroupBBoxList[theNode->Group][theNode->Type];				// get ptr to this model's local bounding box
+ 
+-	minX = bBox->min.x;													// load bbox into registers
+-	minY = bBox->min.y;
+-	minZ = bBox->min.z;
+-	maxX = bBox->max.x;
+-	maxY = bBox->max.y;
+-	maxZ = bBox->max.z;
+-
+-	clipCodeAND = ~0u;
+-	clipCodeOR 	= 0;
+-
+-	for (i = 0; i < 8; i++)
+-	{
+-		switch (i)														// load current bbox corner in IX,IY,IZ
+-		{
+-			case	0:	lX = minX;	lY = minY;	lZ = minZ;	break;
+-			case	1:	lX = minX;	lY = minY;	lZ = maxZ;	break;
+-			case	2:	lX = minX;	lY = maxY;	lZ = minZ;	break;
+-			case	3:	lX = minX;	lY = maxY;	lZ = maxZ;	break;
+-			case	4:	lX = maxX;	lY = minY;	lZ = minZ;	break;
+-			case	5:	lX = maxX;	lY = minY;	lZ = maxZ;	break;
+-			case	6:	lX = maxX;	lY = maxY;	lZ = minZ;	break;
+-			default:	lX = maxX;	lY = maxY;	lZ = maxZ;
+-		}
+-
+-		hW = lX * m30 + lY * m31 + lZ * m32 + m33;
+-		hY = lX * m10 + lY * m11 + lZ * m12 + m13;
+-		hZ = lX * m20 + lY * m21 + lZ * m22 + m23;
+-		hX = lX * m00 + lY * m01 + lZ * m02 + m03;
+-
+-		minusHW = -hW;
+-
+-				/* CHECK Y */
+-
+-		if (hY < minusHW)
+-			clipFlags = 0x8;
+-		else
+-		if (hY > hW)
+-			clipFlags = 0x4;
+-		else
+-			clipFlags = 0;
+-
+-
+-				/* CHECK Z */
+-
+-		if (hZ > hW)
+-			clipFlags |= 0x20;
+-		else
+-		if (hZ < 0.0f)
+-			clipFlags |= 0x10;
+-
+-
+-				/* CHECK X */
+-
+-		if (hX < minusHW)
+-			clipFlags |= 0x2;
+-		else
+-		if (hX > hW)
+-			clipFlags |= 0x1;
+-
+-		clipCodeAND &= clipFlags;
+-		clipCodeOR |= clipFlags;
+-	}
++	clipCodeAND = DC_BoxCodes(gLocalToFrustumMatrix.value, theNode->BaseTransformMatrix.value, &bBox->min.x, &clipCodeOR);
+ 
+ 	/****************************/
+ 	/* SEE IF WAS CULLED OR NOT */
+diff --git a/Source/System/Sound.c b/Source/System/Sound.c
+index 537e45b..e8bc7c2 100644
+--- a/Source/System/Sound.c
++++ b/Source/System/Sound.c
+@@ -206,7 +206,7 @@ OSErr			iErr;
+ 	}
+ 
+ 
+-	iErr = SndNewChannel(&gMusicChannel, sampledSynth, 0, nil);
++	iErr = SndNewChannel(&gMusicChannel, sampledSynth, initStereo, nil);
+ 	GAME_ASSERT_MESSAGE(!iErr, "Couldn't allocate music channel");
+ 
+ 
+@@ -686,9 +686,9 @@ uint32_t	volume,left,right;
+ uint32_t	maxLeft,maxRight;
+ 
+ 	dist 	= OGLPoint3D_Distance(where, &gEarCoords[0]);		// calc dist to sound for pane 0
+-	if (gNumSplitScreenPanes > 1)								// see if other pane is closer (thus louder)
++	for (int i = 1; i < gNumSplitScreenPanes; i++)				// see if other pane is closer (thus louder)
+ 	{
+-		float	dist2 = OGLPoint3D_Distance(where, &gEarCoords[1]);
++		float	dist2 = OGLPoint3D_Distance(where, &gEarCoords[i]);
+ 
+ 		if (dist2 < dist)
+ 			dist = dist2;
+@@ -735,14 +735,14 @@ uint32_t	maxLeft,maxRight;
+ 
+ 				/* CALC VECTOR TO SOUND */
+ 
+-			earToSound.x = where->x - gEarCoords[0].x;
+-			earToSound.y = where->z - gEarCoords[0].z;
++			earToSound.x = where->x - gEarCoords[i].x;
++			earToSound.y = where->z - gEarCoords[i].z;
+ 			FastNormalizeVector2D(earToSound.x, earToSound.y, &earToSound, true);
+ 
+ 
+ 				/* CALC EYE LOOK VECTOR */
+ 
+-			FastNormalizeVector2D(gEyeVector[0].x, gEyeVector[0].z, &lookVec, true);
++			FastNormalizeVector2D(gEyeVector[i].x, gEyeVector[i].z, &lookVec, true);
+ 
+ 
+ 				/* DOT PRODUCT  TELLS US HOW MUCH STEREO SHIFT */
+diff --git a/Source/Terrain/Terrain.c b/Source/Terrain/Terrain.c
+index a8dea57..b6904f1 100644
+--- a/Source/Terrain/Terrain.c
++++ b/Source/Terrain/Terrain.c
+@@ -284,8 +284,6 @@ int	i;
+ 
+ void CreateSuperTileMemoryList(void)
+ {
+-int	u,v,i,j;
+-
+ 
+ 			/*************************************************/
+ 			/* ALLOCATE ARRAYS FOR ALL THE DATA WE WILL NEED */
+@@ -293,100 +291,10 @@ int	u,v,i,j;
+ 
+ 	gNumFreeSupertiles = MAX_SUPERTILES;
+ 
+-			/* ALLOC BASE TRIMESH DATA FOR ALL SUPERTILES */
+-
+-	gSuperTileMeshData = AllocPtr(sizeof(MOVertexArrayData) * MAX_SUPERTILES);
+-	if (gSuperTileMeshData == nil)
+-		DoFatalAlert("CreateSuperTileMemoryList: AllocPtr failed - gSuperTileMeshData");
+-
+-
+-			/* ALLOC POINTS FOR ALL SUPERTILES */
+-
+-	gSuperTileCoords = AllocPtr(sizeof(OGLPoint3D) * (NUM_VERTICES_IN_SUPERTILE * MAX_SUPERTILES));
+-	if (gSuperTileCoords == nil)
+-		DoFatalAlert("CreateSuperTileMemoryList: AllocPtr failed - gSuperTileCoords");
+-
+-			/* ALLOC UVS FOR ALL SUPERTILES */
+-
+-	gSuperTileUVs = AllocPtr(sizeof(OGLTextureCoord) * NUM_VERTICES_IN_SUPERTILE * MAX_SUPERTILES);
+-	if (gSuperTileUVs == nil)
+-		DoFatalAlert("CreateSuperTileMemoryList: AllocPtr failed - gSuperTileUVs");
+-
+-
+-			/* ALLOC TRIANGLE ARRAYS ALL SUPERTILES */
+-
+-	gSuperTileTriangles = AllocPtr(sizeof(MOTriangleIndecies) * NUM_TRIS_IN_SUPERTILE * MAX_SUPERTILES);
+-	if (gSuperTileTriangles == nil)
+-		DoFatalAlert("CreateSuperTileMemoryList: AllocPtr failed - gSuperTileTriangles");
+-
+-
+-			/****************************************/
+-			/* FOR EACH POSSIBLE SUPERTILE SET INFO */
+-			/****************************************/
+-
+-
+-	for (i = 0; i < MAX_SUPERTILES; i++)
++	for (int i = 0; i < MAX_SUPERTILES; i++)		// DREAMCAST: DC_DrawSuperTile draws from the height map, there are no meshes
+ 	{
+-		MOVertexArrayData		*meshPtr;
+-		OGLPoint3D				*coordPtr;
+-		MOTriangleIndecies		*triPtr;
+-		OGLTextureCoord			*uvPtr;
+-
+-
+-		gSuperTileMemoryList[i].mode = SUPERTILE_MODE_FREE;					// it's free for use
+-
+-
+-				/* POINT TO ARRAYS */
+-
+-		j = i* NUM_VERTICES_IN_SUPERTILE;							// index * supertile needs
+-
+-		meshPtr 	= &gSuperTileMeshData[i];
+-		coordPtr 	= &gSuperTileCoords[j];
+-		uvPtr 		= &gSuperTileUVs[j];
+-		triPtr 		= &gSuperTileTriangles[i * NUM_TRIS_IN_SUPERTILE];
+-
+-		gSuperTileMemoryList[i].meshData = meshPtr;
+-
+-
+-				/* SET MESH STRUCTURE */
+-
+-		meshPtr->numMaterials	= -1;							// textures will be manually submitted in drawing function!
+-		meshPtr->numPoints		= NUM_VERTICES_IN_SUPERTILE;
+-		meshPtr->numTriangles 	= NUM_TRIS_IN_SUPERTILE;
+-		meshPtr->pointCapacity	= NUM_VERTICES_IN_SUPERTILE;
+-		meshPtr->triangleCapacity= NUM_TRIS_IN_SUPERTILE;
+-
+-		meshPtr->points			= coordPtr;
+-		meshPtr->normals 		= nil;
+-		meshPtr->uvs 			= uvPtr;
+-		meshPtr->colorsByte		= nil;
+-		meshPtr->colorsFloat	= nil;
+-		meshPtr->triangles 		= triPtr;
+-
+-
+-				/* SET UV & COLOR VALUES */
+-
+-#if HQ_TERRAIN
+-		const float seamlessTexmapSize	= (2.0f + SUPERTILE_TEXMAP_SIZE);
+-		const float seamlessUVScale		= SUPERTILE_TEXMAP_SIZE / seamlessTexmapSize;
+-		const float seamlessUVTranslate	= 1.0f / seamlessTexmapSize;
+-#endif
+-
+-		j = 0;
+-		for (v = 0; v <= SUPERTILE_SIZE; v++)
+-		{
+-			for (u = 0; u <= SUPERTILE_SIZE; u++)
+-			{
+-				uvPtr[j].u = (float)u / (float)SUPERTILE_SIZE;		// sets uv's 0.0 -> 1.0 for single texture map
+-				uvPtr[j].v = (float)v / (float)SUPERTILE_SIZE;
+-#if HQ_TERRAIN
+-				uvPtr[j].u = (uvPtr[j].u * seamlessUVScale) + seamlessUVTranslate;
+-				uvPtr[j].v = (uvPtr[j].v * seamlessUVScale) + seamlessUVTranslate;
+-#endif
+-
+-				j++;
+-			}
+-		}
++		gSuperTileMemoryList[i].mode = SUPERTILE_MODE_FREE;
++		gSuperTileMemoryList[i].meshData = nil;
+ 	}
+ }
+ 
+@@ -459,15 +367,10 @@ int	i;
+ 
+ static uint16_t	BuildTerrainSuperTile(long	startCol, long startRow)
+ {
+-long	 			row,col,row2,col2,numPoints,i;
++long	 			row,col;
+ uint16_t				superTileNum;
+ float				height,miny,maxy;
+-MOVertexArrayData	*meshData;
+ SuperTileMemoryType	*superTilePtr;
+-MOTriangleIndecies	*triangleList;
+-OGLPoint3D			*vertexPointList;
+-OGLVector3D			faceNormal[NUM_TRIS_IN_SUPERTILE];
+-OGLVector3D			vertexNormalList[NUM_VERTICES_IN_SUPERTILE];
+ 
+ 	superTileNum = GetFreeSuperTileMemory();						// get memory block for the data
+ 	superTilePtr = &gSuperTileMemoryList[superTileNum];				// get ptr to it
+@@ -481,57 +384,14 @@ OGLVector3D			vertexNormalList[NUM_VERTICES_IN_SUPERTILE];
+ 
+ 
+ 
+-				/*******************/
+-				/* GET THE TRIMESH */
+-				/*******************/
+-
+-	meshData 		= gSuperTileMemoryList[superTileNum].meshData;		// get ptr to mesh data
+-	triangleList 	= meshData->triangles;								// get ptr to triangle index list
+-	vertexPointList = meshData->points;									// get ptr to points list
+-
+-	GAME_ASSERT_MESSAGE(meshData->colorsByte == NULL, "per-vertex colors unsupported in CMR terrain! (byte)");
+-	GAME_ASSERT_MESSAGE(meshData->colorsFloat == NULL, "per-vertex colors unsupported in CMR terrain! (float)");
+-
+ 	miny = 10000000;													// init bbox counters
+ 	maxy = -miny;
+ 
+-
+-			/**********************/
+-			/* CREATE VERTEX GRID */
+-			/**********************/
+-
+-	for (row2 = 0; row2 <= SUPERTILE_SIZE; row2++)
++	for (row = startRow; row <= startRow + SUPERTILE_SIZE; row++)
+ 	{
+-		row = row2 + startRow;
+-
+-		for (col2 = 0; col2 <= SUPERTILE_SIZE; col2++)
++		for (col = startCol; col <= startCol + SUPERTILE_SIZE; col++)
+ 		{
+-			col = col2 + startCol;
+-
+-			if ((row >= gTerrainTileDepth) || (col >= gTerrainTileWidth)) // check for edge vertices (off map array)
+-				height = 0;
+-			else
+-				height = gMapYCoords[row][col]; 						// get pixel height here
+-
+-					/* SET COORD */
+-
+-			gWorkGrid[row2][col2].point.x = (col*TERRAIN_POLYGON_SIZE);
+-			gWorkGrid[row2][col2].point.z = (row*TERRAIN_POLYGON_SIZE);
+-			gWorkGrid[row2][col2].point.y = height;						// save height @ this tile's upper left corner
+-
+-					/* SET UV */
+-
+-			gWorkGrid[row2][col2].uv.u = (float)col2 * (1.0f / (float)SUPERTILE_SIZE);		// sets uv's 0.0 -> 1.0 for single texture map
+-			gWorkGrid[row2][col2].uv.v = 1.0f - ((float)row2 * (1.0f / (float)SUPERTILE_SIZE));
+-
+-
+-					/* SET COLOR */
+-
+-			gWorkGrid[row2][col2].color.r =
+-			gWorkGrid[row2][col2].color.g =
+-			gWorkGrid[row2][col2].color.b =
+-			gWorkGrid[row2][col2].color.a = 1.0;
+-
++			height = gMapYCoords[row][col];
+ 			if (height > maxy)											// keep track of min/max
+ 				maxy = height;
+ 			if (height < miny)
+@@ -539,125 +399,6 @@ OGLVector3D			vertexNormalList[NUM_VERTICES_IN_SUPERTILE];
+ 		}
+ 	}
+ 
+-
+-			/*********************************/
+-			/* CREATE TERRAIN MESH POLYGONS  */
+-			/*********************************/
+-
+-					/* SET VERTEX COORDS */
+-
+-	numPoints = 0;
+-	for (row = 0; row < (SUPERTILE_SIZE+1); row++)
+-	{
+-		for (col = 0; col < (SUPERTILE_SIZE+1); col++)
+-		{
+-			vertexPointList[numPoints] = gWorkGrid[row][col].point;						// copy from work grid
+-			numPoints++;
+-		}
+-	}
+-
+-				/* UPDATE TRIMESH DATA WITH NEW INFO */
+-
+-	i = 0;
+-	for (row2 = 0; row2 < SUPERTILE_SIZE; row2++)
+-	{
+-		row = row2 + startRow;
+-
+-		for (col2 = 0; col2 < SUPERTILE_SIZE; col2++)
+-		{
+-
+-			col = col2 + startCol;
+-
+-
+-					/* SET SPLITTING INFO */
+-
+-			if (gMapSplitMode[row][col] == SPLIT_BACKWARD)	// set coords & uv's based on splitting
+-			{
+-					/* \ */
+-				triangleList[i].vertexIndices[0] 	= gTileTriangles1_B[row2][col2][0];
+-				triangleList[i].vertexIndices[1] 	= gTileTriangles1_B[row2][col2][1];
+-				triangleList[i++].vertexIndices[2] 	= gTileTriangles1_B[row2][col2][2];
+-				triangleList[i].vertexIndices[0] 	= gTileTriangles2_B[row2][col2][0];
+-				triangleList[i].vertexIndices[1] 	= gTileTriangles2_B[row2][col2][1];
+-				triangleList[i++].vertexIndices[2] 	= gTileTriangles2_B[row2][col2][2];
+-			}
+-			else
+-			{
+-					/* / */
+-
+-				triangleList[i].vertexIndices[0] 	= gTileTriangles1_A[row2][col2][0];
+-				triangleList[i].vertexIndices[1] 	= gTileTriangles1_A[row2][col2][1];
+-				triangleList[i++].vertexIndices[2] 	= gTileTriangles1_A[row2][col2][2];
+-				triangleList[i].vertexIndices[0] 	= gTileTriangles2_A[row2][col2][0];
+-				triangleList[i].vertexIndices[1] 	= gTileTriangles2_A[row2][col2][1];
+-				triangleList[i++].vertexIndices[2] 	= gTileTriangles2_A[row2][col2][2];
+-			}
+-		}
+-	}
+-
+-						/* CALC FACE NORMALS */
+-
+-	for (i = 0; i < NUM_TRIS_IN_SUPERTILE; i++)
+-	{
+-		CalcFaceNormal(&vertexPointList[triangleList[i].vertexIndices[0]],
+-						&vertexPointList[triangleList[i].vertexIndices[1]],
+-						&vertexPointList[triangleList[i].vertexIndices[2]],
+-						&faceNormal[i]);
+-	}
+-
+-
+-			/******************************/
+-			/* CALCULATE VERTEX NORMALS   */
+-			/******************************/
+-
+-	i = 0;
+-	for (row = 0; row <= SUPERTILE_SIZE; row++)
+-	{
+-		for (col = 0; col <= (SUPERTILE_SIZE*2); col += 2)
+-		{
+-			OGLVector3D	*n1,*n2;
+-			float		avX,avY,avZ;
+-			OGLVector3D	nA,nB;
+-			long		ro,co;
+-
+-			/* SCAN 4 TILES AROUND THIS TILE TO CALC AVERAGE NORMAL FOR THIS VERTEX */
+-			//
+-			// We use the face normal already calculated for triangles inside the supertile,
+-			// but for tiles/tris outside the supertile (on the borders), we need to calculate
+-			// the face normals there.
+-			//
+-
+-			avX = avY = avZ = 0;									// init the normal
+-
+-			for (ro = -1; ro <= 0; ro++)
+-			{
+-				for (co = -2; co <= 0; co+=2)
+-				{
+-					long	cc = col + co;
+-					long	rr = row + ro;
+-
+-					if ((cc >= 0) && (cc < (SUPERTILE_SIZE*2)) && (rr >= 0) && (rr < SUPERTILE_SIZE)) // see if this vertex is in supertile bounds
+-					{
+-						n1 = &faceNormal[rr * (SUPERTILE_SIZE*2) + cc];					// average 2 triangles...
+-						n2 = n1+1;
+-						avX += n1->x + n2->x;											// ...and average with current average
+-						avY += n1->y + n2->y;
+-						avZ += n1->z + n2->z;
+-					}
+-					else																// tile is out of supertile, so calc face normal & average
+-					{
+-						CalcTileNormals(rr+startRow, (cc>>1)+startCol, &nA,&nB);		// calculate the 2 face normals for this tile
+-						avX += nA.x + nB.x;												// average with current average
+-						avY += nA.y + nB.y;
+-						avZ += nA.z + nB.z;
+-					}
+-				}
+-			}
+-			FastNormalizeVector(avX, avY, avZ, &vertexNormalList[i]);					// normalize the vertex normal
+-			i++;
+-		}
+-	}
+-
+ 			/*********************/
+ 			/* CALC COORD & BBOX */
+ 			/*********************/
+@@ -668,12 +409,12 @@ OGLVector3D			vertexNormalList[NUM_VERTICES_IN_SUPERTILE];
+ 
+ 	superTilePtr->y = (miny+maxy)*.5f;					// calc center y coord as average of top & bottom
+ 
+-	superTilePtr->bBox.min.x = gWorkGrid[0][0].point.x;
+-	superTilePtr->bBox.max.x = gWorkGrid[0][0].point.x + TERRAIN_SUPERTILE_UNIT_SIZE;
++	superTilePtr->bBox.min.x = superTilePtr->left;
++	superTilePtr->bBox.max.x = superTilePtr->left + TERRAIN_SUPERTILE_UNIT_SIZE;
+ 	superTilePtr->bBox.min.y = miny;
+ 	superTilePtr->bBox.max.y = maxy;
+-	superTilePtr->bBox.min.z = gWorkGrid[0][0].point.z;
+-	superTilePtr->bBox.max.z = gWorkGrid[0][0].point.z + TERRAIN_SUPERTILE_UNIT_SIZE;
++	superTilePtr->bBox.min.z = superTilePtr->back;
++	superTilePtr->bBox.max.z = superTilePtr->back + TERRAIN_SUPERTILE_UNIT_SIZE;
+ 
+ 	if (gDisableHiccupTimer)
+ 	{
+@@ -874,7 +615,7 @@ uint32_t			pictRowBytes;
+ 
+ 					/* SUBMIT THE GEOMETRY */
+ 
+-				MO_DrawGeometry_VertexArray(gSuperTileMemoryList[i].meshData);
++				DC_DrawSuperTile(r * SUPERTILE_SIZE, c * SUPERTILE_SIZE, textureName);
+ 				gNumSuperTilesDrawn++;
+ 			}
+ 		}

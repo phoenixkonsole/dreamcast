@@ -5649,7 +5649,7 @@ void Entity::DisconnectPaths(void)
         for (j = node->virtualNumChildren - 1; j >= 0; j--) {
             pathway = &node->Child[j];
 
-            if (!gi.SightTraceEntity(collision_ent, pathway->pos1, mins, maxs, pathway->pos2, MASK_PATHSOLID, qtrue)) {
+            if (!gi.SightTraceEntity(collision_ent, PATHWAY_START(node, pathway), mins, maxs, PATHWAY_END(pathway), MASK_PATHSOLID, qtrue)) {
                 paths[m_iNumBlockedPaths].from = node->nodenum;
                 paths[m_iNumBlockedPaths].to   = pathway->node;
                 m_iNumBlockedPaths++;
@@ -5769,18 +5769,37 @@ void Entity::Archive(Archiver& arc)
         }
     }
 
+#ifdef MOHAA_PORT
+    arc.Hint(edict->r.mins, sizeof(vec3_t));
+#endif
     arc.ArchiveVector(&mins);
+#ifdef MOHAA_PORT
+    arc.Hint(edict->r.maxs, sizeof(vec3_t));
+#endif
     arc.ArchiveVector(&maxs);
+#ifdef MOHAA_PORT
+    arc.Hint(edict->r.absmin, sizeof(vec3_t));
+#endif
     arc.ArchiveVector(&absmin);
+#ifdef MOHAA_PORT
+    arc.Hint(edict->r.absmax, sizeof(vec3_t));
+#endif
     arc.ArchiveVector(&absmax);
     arc.ArchiveVector(&velocity);
     arc.ArchiveVector(&accel);
     arc.ArchiveVector(&avelocity);
     arc.ArchiveVector(&aaccel);
+#ifdef MOHAA_PORT
+    Vector room = maxs - mins;
+    arc.Hint(&room, sizeof(room));
+#endif
     arc.ArchiveVector(&size);
     arc.ArchiveInteger(&movetype);
     arc.ArchiveInteger(&mass);
     arc.ArchiveFloat(&gravity);
+#ifdef MOHAA_PORT
+    arc.Hint(edict->mat, sizeof(orientation));
+#endif
     arc.ArchiveRaw(orientation, sizeof(orientation));
 
     if (arc.Saving()) {
@@ -5815,7 +5834,13 @@ void Entity::Archive(Archiver& arc)
 
     arc.ArchiveObjectPointer((Class **)&bindmaster);
     arc.ArchiveBoolean(&bind_use_my_angles);
+#ifdef MOHAA_PORT
+    arc.Hint(&origin, sizeof(origin));
+#endif
     arc.ArchiveVector(&localorigin);
+#ifdef MOHAA_PORT
+    arc.Hint(&angles, sizeof(angles));
+#endif
     arc.ArchiveVector(&localangles);
 
     // add to target list to rebuild targetlists

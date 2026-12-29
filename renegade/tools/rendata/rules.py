@@ -4,7 +4,7 @@ import struct
 
 import numpy as np
 
-from . import persist
+from . import drive, persist
 
 GDI, NOD = 0, 1
 WARHEADS = ("None", "Steel", "Steel_NoBuilding", "Shrapnel", "Explosive", "Explosive_NoBuilding", "Shell", "Shell_NoBuilding", "Flamethrower", "TiberiumRaw",
@@ -41,23 +41,21 @@ SOLDIERS = (
     (NOD, "Rocket soldier", "CnC_Nod_RocketSoldier_1Off", "c_ag_nod_rko", 6, 225),
     (NOD, "Black Hand sniper", "CnC_Nod_Minigunner_2SF", "c_ag_nod_sniper", 7, 500),
 )
-# team, name, definition, model, price, metres a second, seconds to that, radians a second.
-# The prices are those of the original's purchase terminal. Its engine moves bodies by torque and springs;
-# the three numbers for the movement are an estimate from how that drives.
+# team, name, definition, model, price. The prices are those of the original's purchase terminal. How they drive: drive.py.
 VEHICLES = (
-    (GDI, "Humm-vee", "CnC_GDI_Humm-vee", "v_gdi_humvee", 350, 18, 2.0, 1.5),
-    (GDI, "APC", "CnC_GDI_APC", "v_gdi_apc", 500, 13, 1.8, 1.5),
-    (GDI, "MRLS", "CnC_GDI_MRLS", "v_gdi_mrls", 450, 9.5, 1.6, 1.3),
-    (GDI, "Medium Tank", "CnC_GDI_Medium_Tank", "v_gdi_medtnk", 800, 9.5, 1.5, 1.2),
-    (GDI, "Mammoth Tank", "CnC_GDI_Mammoth_Tank", "v_gdi_mammth", 1500, 5.5, 1.5, .8),
-    (NOD, "Buggy", "CnC_Nod_Buggy", "v_nod_buggy", 300, 19, 1.8, 1.6),
-    (NOD, "APC", "CnC_Nod_APC", "v_nod_apc", 500, 13, 1.8, 1.5),
-    (NOD, "Mobile Artillery", "CnC_Nod_Mobile_Artillery", "v_nod_artlry", 450, 9, 1.6, 1.2),
-    (NOD, "Light Tank", "CnC_Nod_Light_Tank", "v_nod_ltank", 600, 10.5, 1.4, 1.4),
-    (NOD, "Flame Tank", "CnC_Nod_Flame_Tank", "v_nod_flame", 800, 10, 1.4, 1.4),
-    (NOD, "Stealth Tank", "CnC_Nod_Stealth_Tank", "v_nod_stlth", 900, 12, 1.4, 1.5),
-    (GDI, "Harvester", "CnC_GDI_Harvester", "v_gdi_hrvstr", 0, 5, 2.0, .9),
-    (NOD, "Harvester", "CnC_Nod_Harvester", "v_nod_hrvstr", 0, 5, 2.0, .9),
+    (GDI, "Humm-vee", "CnC_GDI_Humm-vee", "v_gdi_humvee", 350),
+    (GDI, "APC", "CnC_GDI_APC", "v_gdi_apc", 500),
+    (GDI, "MRLS", "CnC_GDI_MRLS", "v_gdi_mrls", 450),
+    (GDI, "Medium Tank", "CnC_GDI_Medium_Tank", "v_gdi_medtnk", 800),
+    (GDI, "Mammoth Tank", "CnC_GDI_Mammoth_Tank", "v_gdi_mammth", 1500),
+    (NOD, "Buggy", "CnC_Nod_Buggy", "v_nod_buggy", 300),
+    (NOD, "APC", "CnC_Nod_APC", "v_nod_apc", 500),
+    (NOD, "Mobile Artillery", "CnC_Nod_Mobile_Artillery", "v_nod_artlry", 450),
+    (NOD, "Light Tank", "CnC_Nod_Light_Tank", "v_nod_ltank", 600),
+    (NOD, "Flame Tank", "CnC_Nod_Flame_Tank", "v_nod_flame", 800),
+    (NOD, "Stealth Tank", "CnC_Nod_Stealth_Tank", "v_nod_stlth", 900),
+    (GDI, "Harvester", "CnC_GDI_Harvester", "v_gdi_hrvstr", 0),
+    (NOD, "Harvester", "CnC_Nod_Harvester", "v_nod_hrvstr", 0),
 )
 # team, name, prefix in the level, definition, letters of its announcements
 BUILDINGS = (
@@ -122,15 +120,22 @@ class Rules:
             self.sounds.append(name)
         return self.sounds.index(name)
 
+    def physics(self, c):
+        for x in c.leaves():
+            for _, raw in x.records or ():
+                d = self.by_id.get(struct.unpack("<i", raw)[0]) if len(raw) == 4 else None
+                if d is not None and any(y.kind == drive.SPRINGS for y in d.leaves()):
+                    return d
+
     def scale(self, armour):
         body = re.search(rf"\[Scale_{armour}\](.*?)(\n\[|$)", self.armour, re.S | re.I).group(1)
         v = {k.strip().lower(): float(x) for k, x in re.findall(r"^\s*(\w+)\s*=\s*([\d.]+)", body, re.M)}
         return [v.get(w.lower(), 1.0) for w in WARHEADS]
 
     def vehicle(self, figures, model, row, weapon, second):
-        """name[20], s16: team price weapon second model[3] turret barrel muzzle[2] muzzle2[2] wheels wheel[8] tracked skin shield sounds[3] anim 0,
-        float: health armour turning low high speed push turn worth kill rest radius centre[3] half[3]"""
-        team, name, definition, stem, price, speed, push, turn = row
+        """name[20], s16: team price weapon second model[3] turret barrel muzzle[2] muzzle2[2] wheels wheel[8] tracked skin shield sounds[3] anim seats,
+        float: health armour turning low high speed push turn worth kill rest radius bend squish centre[3] half[3]"""
+        team, name, definition, stem, price = row
         c = self.by_name[definition.lower()]
         life, gun, own = self.leaf(c, 0x6F90F7), self.leaf(c, 0x18EA33A6), self.leaf(c, 0x377DCE29)
         f = figures.file(stem)
@@ -150,11 +155,12 @@ class Rules:
         wheel = (wheels + [-1] * 8)[:8]
         muzzle = [bone("MUZZLEA0"), bone("MUZZLEA1")]
         muzzle2 = [bone("MUZZLEB0"), bone("MUZZLEB1")]
+        speed, seconds, turn, bend = drive.Machine(self.files, self.physics(c), tree, box).figures()
         rest = -min(tree.pivots[i][2][2] for i in contact)
         radius = max(tree.pivots[i][2][2] for i in wheels)
-        return struct.pack("<20s30h18f", name.encode(), team, price, weapon, second, *details, bone("TURRET"), bone("BARREL"), *muzzle, *muzzle2, len(wheels), *wheel,
-                           own.get(1, "i"), VEHICLE_ARMOUR[life.get(2, "i")], VEHICLE_ARMOUR[life.get(5, "i")], *sounds, anim, 0,
-                           life.get(0, "f"), life.get(3, "f"), gun.get(4, "f"), gun.get(2, "f"), gun.get(3, "f"), speed, speed / push, turn, life.get(6, "f"), life.get(7, "f"), rest, radius,
+        return struct.pack("<20s30h20f", name.encode(), team, price, weapon, second, *details, bone("TURRET"), bone("BARREL"), *muzzle, *muzzle2, len(wheels), *wheel,
+                           own.get(1, "i"), VEHICLE_ARMOUR[life.get(2, "i")], VEHICLE_ARMOUR[life.get(5, "i")], *sounds, anim, own.get(32, "i"),
+                           life.get(0, "f"), life.get(3, "f"), gun.get(4, "f"), gun.get(2, "f"), gun.get(3, "f"), speed, speed / seconds, turn, life.get(6, "f"), life.get(7, "f"), rest, radius, bend, own.get(29, "f"),
                            *box.center, *box.extent)
 
     def write(self, figures, tables, look, info, level_boxes, mct, spawns, doors, works):
