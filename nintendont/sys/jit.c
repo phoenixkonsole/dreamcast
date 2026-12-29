@@ -59,6 +59,7 @@ typedef struct {
 	u32 in, dirty;                                  /* registers of the N64: their host register has the value; memory does not */
 	u32 konst;                                      /* the value is known, and may not be anywhere yet */
 	u32 wide;                                       /* the upper half in memory is valid and may differ from the sign */
+	u32 direct;                                     /* point to memory that is not translated; asked for once */
 	u32 none;                                       /* the value is nowhere, as nobody needs it */
 	u32 fin, fdirty;
 	u8 mac;                                         /* 1: MACL has LO and MACH has HI; 2: and memory has not; 3: memory has them, 32 bits each */
@@ -156,7 +157,7 @@ static void done(int r, int h) {                    /* h has the new value of r 
 	changed(r); q.konst &= ~BIT(r); q.wide &= ~BIT(r); q.none &= ~BIT(r);
 	if (host[r] >= 0) { q.in |= BIT(r); q.dirty |= BIT(r); } else { ctx_store(h, r * 4); q.dirty &= ~BIT(r); just = o; just_r = r; just_h = h; }
 }
-static void set_const(int r, u32 v) { if (!r) return; changed(r); kval[r] = v; q.konst |= BIT(r); q.dirty |= BIT(r); q.in &= ~BIT(r); q.wide &= ~BIT(r); q.none &= ~BIT(r); }
+static void set_const(int r, u32 v) { if (!r) return; changed(r); kval[r] = v; q.konst |= BIT(r); q.dirty |= BIT(r); q.in &= ~BIT(r); q.wide &= ~BIT(r); q.none &= ~BIT(r); q.direct &= ~BIT(r); }
 static void sign(int h, int to) { if (h != to) MOV(h, to); SHLL(to); SUBC(to, to); }    /* copies of the sign; changes T */
 static void hi_of(int r, int to) {                  /* the upper half; not to r0 */
 	if (!r) { MOVI(0, to); return; }
@@ -259,12 +260,12 @@ static void go_to(void *f) { constant((u32)(uintptr_t)f, 2); E(0x422B); NOP(); }
 static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K_CALL ? 0x0300FF0Eu : 0; }
 /* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead: registers that get something
  * new on every way before they are read. LO and HI do not outlive a call, nor do the scratch registers of the FPU a return */
-static int is_code(u32 pc); static u32 code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
+static int is_code(u32 pc); static u32 code_place(u32 pc), code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
 typedef struct { u32 i, f, m; } Sets;
 u32 jit_scratch = 0x000F0FF0;                       /* f4-f11, f16-f19: a function does not return anything in them. Random programs do */
 static u32 look_at, look_seen[LOOK]; static int looked;      /* that program, a bit for a word: when it changes the block is not right any more */
 static int ahead(u32 pc) {
-	u32 a = (pc & 0x7FFFFF) >> 2; if (!looked) { looked = 1; look_at = a > 32 ? a - 32 : 0; memset(look_seen, 0, sizeof look_seen); }
+	u32 a = code_place(pc) >> 2; if (!looked) { looked = 1; look_at = a > 32 ? a - 32 : 0; memset(look_seen, 0, sizeof look_seen); }
 	a -= look_at; if (a >= LOOK * 32) return 0; look_seen[a >> 5] |= 1u << (a & 31); return 1;
 }
 /* what an instruction reads and writes, for those that were seen before: the same ones are asked for again and again */
@@ -387,7 +388,7 @@ static u32 fail_pc;
 static void slot_failed(void) { cpu.cop0[C0_EPC] = fail_pc - 4; cpu.cop0[C0_CAUSE] |= 0x80000000u; }
 #ifdef HIST
 static u32 code_at(u32);
-u32 hist[3][4096]; static void note(int k, u32 pc) { u32 op = code_at(pc), c = op >> 26; hist[k][c == 0 ? op & 63 : c == 16 ? 0x100 | (op >> 21 & 31) << 5 & 0x60 | (op >> 21 & 16 ? 0x80 | (op & 31) : op >> 11 & 31) : c == 17 ? 0x200 | (op >> 21 & 31) << 6 & 0x7C0 | (op & 63) : c == 47 ? 0x900 | (op >> 16 & 31) : 0xA00 | c]++; }
+u32 hist[3][4096]; static void note(int k, u32 pc) { if (!is_code(pc)) return; u32 op = code_at(pc), c = op >> 26; hist[k][c == 0 ? op & 63 : c == 16 ? 0x100 | (op >> 21 & 31) << 5 & 0x60 | (op >> 21 & 16 ? 0x80 | (op & 31) : op >> 11 & 31) : c == 17 ? 0x200 | (op >> 21 & 31) << 6 & 0x7C0 | (op & 63) : c == 47 ? 0x900 | (op >> 16 & 31) : 0xA00 | c]++; }
 #else
 #define note(k, pc)
 #endif
@@ -403,10 +404,15 @@ int jit_one(u32 pc, u32 slot) {
 static u32 reads(u32 op), writes(u32 op), fwrites(u32 op), freads(u32 op);
 /* the common ones without the interpreter. jit_mtc0, jit_cache: 1: the block must end here */
 u32 jit_eret(void) { return cpu_eret(); }
-u32 jit_mfc0(int r) { return cpu_mfc0(r); }
+u32 jit_mfc0(int r) {
+#ifdef CHECK
+	extern u32 io_count; io_count++;                /* the time may differ by one */
+#endif
+	return cpu_mfc0(r);
+}
 static int go_on_at(u32 pc) { cpu.pc = pc + 4; cpu.npc = pc + 8; return 1; }
 int jit_mtc0(int r, u32 v, u32 pc) {
-	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes; cpu_mtc0(r, v); jit_table_set();
+	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes; cpu_mtc0(r, v); jit_table_set(); if (r == C0_STATUS && v & 1) cpu_no_message();
 	return n != jit_stats.flushes || cpu.left <= 0 || (s ^ cpu.cop0[C0_STATUS]) & 0x24000000 ? go_on_at(pc) : 0;
 }
 static u32 deaths;
@@ -509,10 +515,13 @@ static int fdef(int r, int tmp) { return fhost[r] >= 0 ? fhost[r] : tmp; }
 static void fdone(int r, int h) { if (fhost[r] >= 0) { q.fin |= BIT(r); q.fdirty |= BIT(r); } else { fp_addr(fmem(r)); E(0xF007 | 13 << 8 | h << 4); } }
 
 /* ---- memory */
-static int is_slow(u32 pc) { u8 b = 1 << (pc >> 2 & 7); return slow_at[pc >> 5 & 8191] & b; }
+static int is_slow(u32 pc) { pc = code_place(pc); u8 b = 1 << (pc >> 2 & 7); return slow_at[pc >> 5 & 8191] & b; }
 extern int fault_code; extern u32 fault_vector;
 static int failed; int jit_failed(u32 pc, int slot) { failed = 0; cpu_exception(fault_code, pc, slot, fault_vector); return 1; }
-u32 jit_load(u32 at, int size) { u32 v = mem_read(at, size); failed = mem_fault(); return v; }
+u32 jit_load(u32 at, int size) {
+	const struct mem_seen *m = &mem_seen[at >> 12 & 63];
+	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; at = m->frame | (at & 4095); return size == 2 ? RAM32(at & ~3u) : size ? RAM16(at & ~1u) : RAM8(at); }
+	u32 v = mem_read(at, size); failed = mem_fault(); return v; }
 void jit_store(u32 at, u32 v, int size) { mem_write(at, v, size); failed = mem_fault(); }
 static void check_failed(int i) {                   /* only where addresses are translated. r0 stays */
 	if (!use_tlb) return;
@@ -577,10 +586,16 @@ static u32 low_hosts(void) { u32 k = 0; for (int i = 1; i < 32; i++) if (host[i]
 static u32 low_fhosts(void) { u32 k = 0; for (int i = 0; i < 32; i++) if (fhost[i] >= 0 && fhost[i] < 12) k |= BIT(i); return k; }
 static void save_low(void) { write_back(low_hosts()); fp_store(low_fhosts()); mac_store(); }
 
+/* Where addresses are translated: does this register point to 0x80000000 and above? If not the interpreter does the access,
+ * and says that it has to be a call the next time */
+static void ask_direct(int rs, u32 pc) { int h = use(rs, 0); CMPPZ(h); t_reg = -1; out(1, pc, X_INTERP, -1); q.direct |= BIT(rs); }
+static int is_access(u32 op) { int c = op >> 26; return (c >= 32 && c < 47 && c != 44 && c != 45) || c == 49 || c == 57 || c == 53 || c == 61 || c == 55 || c == 63; }
 static int slow_access(int i, int rs, s32 imm) {    /* does this one go through C? */
-	u32 at; if (use_tlb && !(mem_const(rs, imm, &at) && in_ram(at)) && rs != 29) return 1;
-	if (mem_const(rs, imm, &at)) return !in_ram(at);
-	return is_slow(ins[i].pc);
+	u32 at; if (mem_const(rs, imm, &at)) return !in_ram(at);
+	if (is_slow(ins[i].pc)) return 1;
+	if (!use_tlb || rs == 29 || q.direct & BIT(rs)) return 0;
+	if (ins[i].slot) return 1;
+	q.cycles -= cpi; ask_direct(rs, ins[i].pc); q.cycles += cpi; return 0;
 }
 static void load(int i, int rt, int rs, s32 imm, int size, int is_signed) {      /* 1, 2, 4 bytes into a general register */
 	static const u8 flip[3] = { 3, 2, 0 };
@@ -790,7 +805,13 @@ void jit_fpu(u32 op) {
 /* r2 = the lower half of a register shifted to the right by 1 to 31; r0, r1 */
 static void right_64(int rt, int n) { hi_of(rt, 1); base_reg = t_reg = -1; int s = use(rt, 2); if (s != 2) MOV(s, 2); MOVI(32 - n, 0); SHLD(0, 1); MOVI(-n, 0); SHLD(0, 2); OR(1, 2); }
 /* ---- one instruction */
-void translate(int i) { now_at = i;
+static void translate_(int i);
+void translate(int i) {
+	u32 op = ins[i].op, w = writes(op), good = 0; int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31;
+	if (c == 9 || c == 13) good = q.direct & BIT(rs); else if (c == 0 && (op & 63) == 37) good = (q.direct & BIT(rs) && !rt) || (q.direct & BIT(rt) && !rs);
+	now_at = i; translate_(i); q.direct = (q.direct & ~w) | (good ? w : 0);
+}
+static void translate_(int i) {
 	u32 op = ins[i].op; int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at;
 	q.cycles += cpi;
 	switch (op >> 26) {
@@ -886,7 +907,7 @@ void translate(int i) { now_at = i;
 		if (op & 1 << 25) break;
 		if (rs == 0 && (rd == C0_COUNT || rd == C0_RANDOM)) { save_low(); MOVI(rd, 4); call_c(jit_mfc0); after_call(); if (rt) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return; }
 		if (rs == 4 && !ins[i].slot) {
-			save_low(); int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
+			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
 			TST(0, 0); q_abort(); return;
 		}
 		if (rs == 0 && rd != C0_COUNT && rd != C0_RANDOM) { if (!rt) return; constant((u32)(uintptr_t)&cpu.cop0[rd], 0); int d = def(rt, 2); E(0x6002 | d << 8); done(rt, d); return; } break;
@@ -904,7 +925,7 @@ void translate(int i) { now_at = i;
 		if ((rt & 3) || (rt && rt < 16)) return;    /* the data cache; and there is no other than ours */
 		save_low(); call_args(rs, imm); MOVI(rt, 5); constant(ins[i].pc, 6); call_c(jit_cache); after_call(); TST(0, 0); q_abort(); return;
 	case 34: case 38: case 42: case 46: {
-		if (use_tlb) break;
+		if (use_tlb && slow_access(i, rs, imm)) break;
 		void *f = op >> 26 == 34 ? (void *)jit_lwl : op >> 26 == 38 ? (void *)jit_lwr : op >> 26 == 42 ? (void *)jit_swl : (void *)jit_swr;
 		save_low(); int h = use(rt, 2); if (h == 4) { MOV(h, 2); h = 2; }
 		int b = use(rs, 0); if (h != 5 && b == 5) { MOV(b, 0); b = 0; } if (h != 5) MOV(h, 5);
@@ -913,7 +934,11 @@ void translate(int i) { now_at = i;
 	}
 	case 49: case 57: {
 		int k = op >> 26;
-		if (slow_access(i, rs, imm)) break;
+		if (slow_access(i, rs, imm)) {
+			save_low(); if (k == 57) { int h = fuse(rt, 0); E(0xF01D | h << 8); } call_args(rs, imm);
+			if (k == 57) { E(0x055A); MOVI(2, 6); call_c(jit_store); after_call(); check_failed(i); return; }
+			MOVI(2, 5); call_c(jit_load); after_call(); check_failed(i); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
+		}
 		if (mem_const(rs, imm, &at)) { if (k == 57) { int h = fuse(rt, 0); constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); E(0xF00A | 0 << 8 | h << 4); } else { constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); int h = fdef(rt, 0); E(0xF008 | h << 8); fdone(rt, h); } return; }
 		if (base_reg != rs || imm - base_k < -128 || imm - base_k > 127) {      /* are there more like this? */
 			int more = 0; for (int j = i + 1; j < nins && j < i + 24; j++) { u32 p = ins[j].op; int c = p >> 26; if ((c == 49 || c == 57 || c == 35 || c == 43) && (int)(p >> 21 & 31) == rs && (s16)p - imm < 61 && (s16)p - imm > -61) more++; if (writes(p) & BIT(rs)) break; }
@@ -967,8 +992,9 @@ static int kind_of(u32 op) {                        /* 0 plain, 1 branch with a 
 	}
 	return 0;
 }
-static int is_code(u32 pc) { return !(pc & 3) && (pc & 0xC0000000) == 0x80000000 && (pc & 0x1FFFFFFF) + 8 < rdram_size; }
-static u32 code_at(u32 pc) { return RAM32(pc & 0x7FFFFF); }
+static int is_code(u32 pc) { return !(pc & 3) && mem_code(pc) != ~0u; }
+static u32 code_place(u32 pc) { return (pc & 0xC0000000) == 0x80000000 ? pc & 0x7FFFFF : mem_code(pc) & 0x7FFFFF; }       /* only after is_code */
+static u32 code_at(u32 pc) { return RAM32(code_place(pc)); }
 
 static void unlink_to(Block *b) {
 	for (int l = b->link; l; l = links[l].next) { u32 *site = links[l].site; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
@@ -1031,13 +1057,29 @@ static void forget(u32 from, u32 to) {
 	}
 }
 
+/* a page of translated addresses is somewhere else now */
+static int block_in(const Block *b, u32 from, u32 to) {
+	for (int p = 0; p < b->parts; p++) if (b->part[p].at < to && b->part[p].at + b->part[p].n * 4 > from) return 1;
+	if ((b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
+	return 0;
+}
+static void moved(u32 frame) { for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
+/* the interpreter had to do this access because of its address: from now on it is a call */
+static void note_access(u32 pc) {
+	if (!is_code(pc)) return;
+	u32 op = code_at(pc), at = code_place(pc); if (!is_access(op) || cpu.lo[op >> 21 & 31] & 0x80000000 || slow_at[at >> 5 & 8191] & 1 << (at >> 2 & 7)) return;
+	slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
+	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i);
+}
 static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
 static void collect(u32 pc) {
 	u32 seen[PARTS]; int parts = 0; nins = 0; loop_pc = 0; fall_pc = pc; seen[parts++] = pc;
 	while (ins[nins].last = 0, nins < most) {
 		if (!is_code(pc) || !is_code(pc + 4)) { fall_pc = pc; return; }
-		u32 op = code_at(pc); int k = kind_of(op);
+		u32 op = code_at(pc); int k = kind_of(op); const int far = (pc & 0xC0000000) != 0x80000000;      /* the next page may be anywhere */
+		if (far && nins && !(pc & 4095) && pc != seen[parts - 1]) { fall_pc = pc; return; }
+		if (far && k && (pc & 4095) == 4092) { ins[nins].op = op; ins[nins].last = 4; fall_pc = pc; return; }
 		ins[nins].op = op; ins[nins].pc = pc; ins[nins].slot = 0; ins[nins].last = 0; nins++;
 		if (k == 0) { pc += 4; fall_pc = pc; continue; }
 		if (k == 4) { nins--; ins[nins].last = 4; fall_pc = pc; return; }               /* its command stays in ins[nins].op */
@@ -1182,6 +1224,7 @@ static u16 *build(u32 pc, Block *b) {
 		if (o + 1200 > code_end) return NULL;
 		if (fp && (is_fpu(op) || (k && is_fpu(ins[i + 1].op)))) { may_fpu(ins[i].pc); fp = 0; }
 		if (!k) { translate(i); continue; }
+		if (use_tlb && is_access(ins[i + 1].op)) { int r = ins[i + 1].op >> 21 & 31; if (r != 29 && !((q.direct | q.konst | writes(op)) & BIT(r)) && r && !is_slow(ins[i + 1].pc)) ask_direct(r, ins[i].pc); }
 		int c = op >> 26, likely_ = (c >= 20 && c < 24) || (c == 1 && op >> 17 & 1) || (c == 17 && op >> 17 & 1), link = c == 3 || (c == 1 && op >> 20 & 1);
 		u32 here = ins[i].pc, to = c == 2 || c == 3 ? ((here + 4) & 0xF0000000) | op << 6 >> 4 : here + 4 + ((s32)(s16)op << 2);
 		q.cycles += cpi; int want = 3;
@@ -1243,9 +1286,9 @@ static u16 *build(u32 pc, Block *b) {
 	island();
 	/* which memory it comes from */
 	b->parts = 0; u32 line = ~0u;
-	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = ins[i].pc & 0x7FFFFF; if (a >> 5 != line) mark_line(a), line = a >> 5; int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
+	for (int i = 0; i < nins + (ins[nins].last == 4 && ins[nins].op == 0x42000018 && fall_pc != 1); i++) { u32 a = code_place(ins[i].pc); if (a >> 5 != line) mark_line(a), line = a >> 5; int p = b->parts - 1; if (p >= 0 && b->part[p].at + b->part[p].n * 4 == a) b->part[p].n++; else if (b->parts < PARTS) { b->part[b->parts].at = a; b->part[b->parts++].n = 1; } }
 	b->look = look_at; if (looked) memcpy(b->seen, look_seen, sizeof look_seen); else memset(b->seen, 0, sizeof b->seen); mark_seen(b);
-	if (!nins) { b->part[0].at = pc & 0x7FFFFF; b->part[0].n = 1; b->parts = 1; mark_line(pc & 0x7FFFFF); }
+	if (!nins) { b->part[0].at = code_place(pc); b->part[0].n = 1; b->parts = 1; mark_line(code_place(pc)); }
 	return begin;
 }
 
@@ -1271,6 +1314,7 @@ void jit_step(void) {
 #if defined HIST && HIST > 1
 	{ static int n; if (cpu.pc < 0xA4000000 && ++n > HIST && n < HIST + 60) say("step %08x: %08x left %d npc %08x", cpu.pc, code_at(cpu.pc), cpu.left, cpu.npc); }
 #endif
+	if (use_tlb && !(cpu.pc & 3) && is_code(cpu.pc)) { note_access(cpu.pc); int k = kind_of(code_at(cpu.pc)); if (k && k < 4 && is_code(cpu.pc + 4)) note_access(cpu.pc + 4); }
 	u32 was = cpu.wide;
 	if (!was) for (int i = 1; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31);
 	cpu_interpret(1); jit_stats.interp++; jit_table_set();
@@ -1320,14 +1364,14 @@ const void *jit_link(u32 *site) {
 	return b->code;
 }
 #ifdef CHECK
-/* every block is compared with the interpreter the first times: make sh4 X=-DCHECK. Finds what random programs do not */
+/* every block is compared with the interpreter the first times: make sh4 X=-DCHECK (=2: only those at translated addresses). Finds what random programs do not */
 #include <stdio.h>
 static void go(void) {
 	static u8 *copy, *after, *times; static Cpu c0, c1; extern u32 io_count; static int bad;
 	if (!copy) { copy = malloc(8 << 20); after = malloc(8 << 20); times = calloc(1, 1 << 20); }
 	while (cpu.left > 0) {
 		const void *c = find(); if (!c) { if (cpu.left > 0) jit_step(); continue; }
-		u32 pc = cpu.pc; u8 *t = &times[pc >> 2 & 0xFFFFF]; int test = *t < 2; u32 io = io_count, st = jit_stats.interp, fl = jit_stats.flushes;
+		u32 pc = cpu.pc; u8 *t = &times[pc >> 2 & 0xFFFFF]; int test = CHECK > 1 ? *t < 1 && pc < 0x80000000 : *t < 2; u32 io = io_count, st = jit_stats.interp, fl = jit_stats.flushes;
 		if (test) { ++*t; if (!cpu.wide) for (int i = 1; i < 32; i++) cpu.hi[i] = (u32)((s32)cpu.lo[i] >> 31); c0 = cpu; memcpy(copy, rdram, rdram_size); }
 		one_only = 1; jit_enter(c); one_only = 0;
 		if (!test || io != io_count || cpu.due != c0.due || cpu.left <= 0) continue;
@@ -1415,7 +1459,7 @@ int jit_start(void) {
 	if (!code_base) { extern void *jit_code_space(u32 n); code_base = jit_code_space(CODE_SIZE); }
 	if (!blocks || !links || !reach || !line_has || !code_base || !jit_map()) return 0;
 	code_end = code_base + CODE_SIZE / 2;
-	flush_all(); cpu_forget = forget; cpu_go = go; jit_table_set();
+	flush_all(); cpu_forget = forget; cpu_moved = moved; cpu_go = go; jit_table_set();
 	return 1;
 }
 #ifndef __DREAMCAST__

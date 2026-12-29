@@ -37,9 +37,9 @@ Schreiben. Spielstände an beliebiger Stelle gibt es nicht.
 
 | Teil | Lösung |
 |---|---|
-| R4300 | Recompiler nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`). Die MMU legt den Speicher des N64 in festem Abstand zu seinen eigenen Adressen ab, ein Zugriff kostet keine Prüfung. Register werden mit 32 Bit geführt, solange kein Programm 64 braucht. Warteschleifen werden übersprungen |
+| R4300 | Recompiler nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`). Die MMU legt den Speicher des N64 in festem Abstand zu seinen eigenen Adressen ab, ein Zugriff kostet keine Prüfung. Register werden mit 32 Bit geführt, solange kein Programm 64 braucht. Warteschleifen werden übersprungen. Auch Programme in Speicher, den das Spiel über den TLB einblendet, werden übersetzt; dort fragt ein Block einmal je Register, ob es auf uneingeblendeten Speicher zeigt |
 | RSP, Grafik | die üblichen Programme Fast3D, F3DEX und F3DEX2 sind nachgebaut (`sys/gfx.c`) |
-| RSP, Ton | zwei Tonprogramme sind nachgebaut: das übliche der Entwicklungswerkzeuge und eines von Nintendo von 1998; auf der Dreamcast mit Gleitkommazahlen (`sys/alistf.c`, Schleifen in `sys/alistf_asm.S`), zum Vergleich auch genau (`sys/alist.c`). Der Unterschied liegt bei etwa −42 bis −53 dB |
+| RSP, Ton | drei Tonprogramme sind nachgebaut: das übliche der Entwicklungswerkzeuge, dessen neuere Fassung und eines von Nintendo von 1998; auf der Dreamcast mit Gleitkommazahlen (`sys/alistf.c`, Schleifen in `sys/alistf_asm.S`), zum Vergleich auch genau (`sys/alist.c`). Der Unterschied liegt bei etwa −42 bis −53 dB |
 | RSP, alles andere | Recompiler nach SH-4 (`sys/rspjit.c`). Den Interpreter (`sys/rsp.c`) gibt es noch für den PC und zum Vergleich |
 | RDP | wird zu Polygonen für den PowerVR (`sys/rdp.c`, `sys/video.c`). Texturen werden mit ihren Farbformeln umgerechnet und aufgehoben, bekannte werden gar nicht erst in den Texturspeicher kopiert |
 | Bilder, die das Programm selbst malt | werden erkannt und als Textur gezeigt |

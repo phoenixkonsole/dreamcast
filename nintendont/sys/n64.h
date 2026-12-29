@@ -42,6 +42,7 @@ enum { C0_INDEX, C0_RANDOM, C0_LO0, C0_LO1, C0_CONTEXT, C0_MASK, C0_WIRED, C0_BA
 extern int pace;                            /* how much slower than the best case the processor is: 0 one cycle for .left is one of the N64, 2 one and a half, 4 two, and so on up to 12 */
 static inline s32 paced(s32 left) { return left + (s32)((s64)left * pace >> 2); }
 static inline u64 now(void) { return cpu.due - paced(cpu.left); }
+void cpu_no_message(void);                  /* the program allows interrupts again: is it only asking for a message all the time? */
 void cpu_pace(int p);                       /* what is translated stays as it is */
 
 #define cpi 2                               /* cycles that one instruction takes; more of them: pace */
@@ -74,6 +75,9 @@ void mem_poll(u32 at, u32 v, int timed);           /* a register of a device or 
 void mem_write(u32 a, u32 v, int size);
 int mem_fault(void);                        /* the last access had no translation: exception is taken */
 u32 mem_fetch(u32 a);
+extern struct mem_seen { u32 page, frame; } mem_seen[64];   /* page: number | 0x100000 */
+u32 mem_code(u32 pc);                      /* where this instruction and the next one are in rdram, or ~0; no exception */
+extern void (*cpu_moved)(u32 frame);       /* the 4 KB at this place are no longer the program they were */
 u32 mem_phys(u32 a, int write);             /* ~0: no translation */
 void mem_reset(void);
 void tlb_write(int index); void tlb_read(void); void tlb_probe(void);

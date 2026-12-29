@@ -168,6 +168,28 @@ static void combine(In *q, float out[4]) {
 	}
 	for (int c = 0; c < 4; c++) out[c] = q->comb[c];
 }
+/* Two textures into one: mostly each colour is a + b * x + c * y + d * x * y of the same colour of both. Whole numbers do then;
+ * other mixtures are found out by a few trials */
+static struct { int a, b, c, d; } mix_f[4];
+static int mix_find(void) {
+	float at[2][2][4]; In q; for (int c = 0; c < 4; c++) q.shade[c] = 1;
+	for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) { for (int c = 0; c < 4; c++) q.t0[c] = x, q.t1[c] = y; combine(&q, at[x][y]); }
+	static const float try[3][8] = { { .1f, .9f, .4f, .7f, .8f, .3f, .6f, .2f }, { .7f, .2f, .9f, 0, .5f, .1f, .3f, 1 }, { 1, .5f, 0, .3f, .2f, .9f, 1, .6f } };
+	for (int k = 0; k < 3; k++) { float o[4]; memcpy(q.t0, try[k], 16); memcpy(q.t1, try[k] + 4, 16); combine(&q, o);
+		for (int c = 0; c < 4; c++) { float x = q.t0[c], y = q.t1[c], a = at[0][0][c], b = at[1][0][c] - a, e = at[0][1][c] - a, d = at[1][1][c] - a - b - e; if (fabsf(a + b * x + e * y + d * x * y - o[c]) > .003f) return 0; } }
+	for (int c = 0; c < 4; c++) { float a = at[0][0][c], b = at[1][0][c] - a, e = at[0][1][c] - a, d = at[1][1][c] - a - b - e; if (fabsf(a) + fabsf(b) + fabsf(e) + fabsf(d) > 30) return 0;
+		mix_f[c].a = a * 255 * 65536 + 32768; mix_f[c].b = b * 65536; mix_f[c].c = e * 65536; mix_f[c].d = d * 65536; }
+	return 1;
+}
+static void mix_row(u32 *p, const u32 *second, int cols, int w) {
+	u32 last = 0, last2 = 0, res = 0; int have = 0;
+	for (int i = 0, k = 0; i < w; i++) {
+		u32 v = p[i], v2 = second[k]; if (++k == cols) k = 0;
+		if (!have || v != last || v2 != last2) { have = 1; last = v; last2 = v2; res = 0;
+			for (int c = 0; c < 4; c++) { int x = v >> c * 8 & 255, y = v2 >> c * 8 & 255, o = (mix_f[c].a + mix_f[c].b * x + mix_f[c].c * y + mix_f[c].d * (int)((x * y * 257u + 32768) >> 16)) >> 16; if (o & ~255) o = o < 0 ? 0 : 255; res |= (u32)o << c * 8; } }
+		p[i] = res;
+	}
+}
 static void uses(int *tex, int *texa_in_rgb, int *texrgb, int *shade, int *t1) {    /* which sources the current modes read */
 	int from = CYCLE == CYC_2 ? 0 : 1, live = 1, lives = 0; *tex = *texa_in_rgb = *texrgb = *shade = *t1 = 0; (void)live; (void)lives;
 	for (int n = from; n < 2; n++) {
@@ -299,7 +321,9 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 				static struct { u32 in, out; } known[256];      /* most textures have few colours */
 				In q; float o[4]; if (!y) { combine_prepare(); for (int i = 0; i < 256; i++) known[i].in = i ? 0 : 1; } u32 last = line[0] + 1, res = 0; static u32 row2[1024];
 				if (second) texel_row(second, sy, 0, cols, tlut, row2);
-				for (int x = 0; x < w; x++) {
+				static int whole; if (!y) whole = second && mix_find();
+				if (whole) mix_row(line, row2, cols, w);
+				else for (int x = 0; x < w; x++) {
 					if (line[x] != last || second) {
 						last = line[x]; __typeof__(&known[0]) m = &known[(last * 0x9E3779B1u) >> 24]; if (!second && m->in == last) { line[x] = res = m->out; continue; }
 						u32 l2 = second ? row2[x < cols ? x : x % cols] : last;

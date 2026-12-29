@@ -79,6 +79,18 @@ void cpu_mtc0(int r, u32 v) {
 	}
 }
 
+/* Programs that wait without the operating system knowing it: they ask for a message, get -1 and ask again. The function that
+ * allows interrupts returns to "j end; v0 = -1" then. When the same questions come at the same distance again and again
+ * nothing will change before the next event, and the time goes on to it. */
+void cpu_no_message(void) {
+	const u32 ra = cpu.lo[31], sp = cpu.lo[29]; if ((ra & 0xE0000003) != 0x80000000 || (ra & 0x1FFFFFFF) + 8 > rdram_size || (sp & 0xE0000003) != 0x80000000 || (sp & 0x1FFFFFFF) + 64 > rdram_size) return;
+	u32 j = RAM32(ra & 0x7FFFFF); if (RAM32((ra + 4) & 0x7FFFFF) != 0x2402FFFF || ((j >> 16) != 0x1000 && (j >> 26) != 2)) return;
+	static struct { u32 who; u64 at; } asked[8]; static u32 n, gap; static int period, count; u64 t = now(); u32 who = ra; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 0; i < 16; i++) who = (who ^ s[i]) * 0x9E3779B1u, who ^= who >> 15;
+	int p = 1; while (p < 8 && asked[(n - p) & 7].who != who) p++;
+	u32 g = p < 8 && t - asked[(n - p) & 7].at < 30000 ? (u32)(t - asked[(n - p) & 7].at) : 0; asked[n++ & 7] = (__typeof__(asked[0])){ who, t };
+	if (g && p == period && g == gap) count++; else count = 0;
+	period = p; gap = g; if (count > 5 + p && cpu.left > 0) cpu.left = 0;
+}
 void cpu_reset(void) {
 	memset(&cpu, 0, sizeof cpu);
 	cpu.cop0[C0_STATUS] = 0x34000000; cpu.cop0[C0_PRID] = 0xB22; cpu.cop0[C0_CONFIG] = 0x7006E463; cpu.cop0[C0_RANDOM] = 31;
@@ -297,7 +309,7 @@ void cpu_interpret(int many) {
 				case 1: tlb_read(); break; case 2: tlb_write(cpu.cop0[C0_INDEX] & 31); break; case 6: tlb_write(cpu_mfc0(C0_RANDOM)); break; case 8: tlb_probe(); break;
 				case 24:
 					cpu.pc = cpu_eret(); cpu.npc = cpu.pc + 4; break;
-			} else switch (rs) { case 0: w32(rt, cpu_mfc0(rd)); break; case 1: w64(rt, (s64)(s32)cpu_mfc0(rd)); break; case 4: case 5: cpu_mtc0(rd, LO(rt)); break; }
+			} else switch (rs) { case 0: w32(rt, cpu_mfc0(rd)); break; case 1: w64(rt, (s64)(s32)cpu_mfc0(rd)); break; case 4: case 5: cpu_mtc0(rd, LO(rt)); if (rd == C0_STATUS && LO(rt) & 1) cpu_no_message(); break; }
 			break;
 		case 17:
 			if (!(cpu.cop0[C0_STATUS] & ST_CU1)) { cpu_exception(11, pc, delay, 0x180); cpu.cop0[C0_CAUSE] |= 1 << 28; goto next; }

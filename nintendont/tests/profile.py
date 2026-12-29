@@ -10,7 +10,7 @@ at = [n[0] for n in names]
 hits, all_, jit, blocks = collections.Counter(), 1, 0, []
 for l in open(log, errors="replace"):
     p = l.split()
-    if p[:1] != ["PROF"]:
+    if p[:1] != ["PROF"] or len(p) < 3:
         continue
     if p[1] == "all":
         all_, jit = int(p[2]), int(p[4])

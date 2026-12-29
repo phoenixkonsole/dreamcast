@@ -230,7 +230,8 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			switch (op) {
 			case 0xE4: case 0xE5: {
 				u32 c, d; if (pc + 16 > rdram_size) return;
-				c = w[3]; d = w[5]; pc += 16;
+				u32 next = w[2] >> 24; if (next == 0xB3 || next == 0xF1) c = g.half1, d = w[3], pc += 8;      /* the first half stays as it was the last time */
+				else c = g.half1 = w[3], d = w[5], pc += 16;
 				rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(c >> 16), (s16)c, (s16)(d >> 16), (s16)d, op == 0xE5);
 				break;
 			}

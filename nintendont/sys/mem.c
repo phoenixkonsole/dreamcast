@@ -20,7 +20,8 @@ static struct { u32 dram, status; } si;
 static u32 ri[8], rdreg[16];
 static u32 flash_status[2]; static int flash_mode; static u32 flash_at; static u8 flash_page[128];
 static struct { u32 mask, hi, lo[2]; } tlb[32];
-static struct { u32 page, frame; } seen[64];        /* what was translated last */
+struct mem_seen mem_seen[64];                       /* what was translated last */
+#define seen mem_seen
 
 /* ---- interrupts */
 static void mi_update(void) {
@@ -38,33 +39,52 @@ static u32 miss(u32 a, int code, int refill) {
 	cpu.cop0[C0_HI] = (a & 0xFFFFE000) | (cpu.cop0[C0_HI] & 255);
 	return ~0u;
 }
+static u32 found(int i, u32 a, u32 *lo) {           /* where entry i has this address; ~0: it does not */
+	u32 m = tlb[i].mask | 0x1FFF; if (((a ^ tlb[i].hi) & ~m) || !(tlb[i].lo[0] | tlb[i].lo[1]) || (!(tlb[i].lo[0] & tlb[i].lo[1] & 1) && (tlb[i].hi & 255) != (cpu.cop0[C0_HI] & 255))) return ~0u;
+	u32 half = (m >> 1) + 1; *lo = tlb[i].lo[(a & half) != 0];
+	return (((*lo >> 6 << 12) & ~(half - 1)) | (a & (half - 1))) & 0x1FFFFFFF;
+}
 u32 mem_phys(u32 a, int write) {
 	if ((a & 0xC0000000) == 0x80000000) return a & 0x1FFFFFFF;
-	u32 h = a >> 12 & 63, asid = cpu.cop0[C0_HI] & 255;
+	u32 h = a >> 12 & 63, lo;
 	if (!write && seen[h].page == (a >> 12 | 0x100000)) return seen[h].frame | (a & 4095);
 	for (int i = 0; i < 32; i++) {
-		u32 m = tlb[i].mask | 0x1FFF;
-		if (((a ^ tlb[i].hi) & ~m) || !(tlb[i].lo[0] | tlb[i].lo[1])) continue;
-		if (!(tlb[i].lo[0] & tlb[i].lo[1] & 1) && (tlb[i].hi & 255) != asid) continue;
-		u32 half = (m >> 1) + 1, lo = tlb[i].lo[(a & half) != 0];
+		u32 p = found(i, a, &lo); if (p == ~0u) continue;
 		if (!(lo & 2)) return miss(a, write ? 3 : 2, 0);
 		if (write && !(lo & 4)) return miss(a, 1, 0);
-		u32 p = ((lo >> 6 << 12) & ~(half - 1)) | (a & (half - 1));
-		p &= 0x1FFFFFFF;
 		seen[h].page = a >> 12 | 0x100000; seen[h].frame = p & ~4095u;
 		return p;
 	}
 	return miss(a, write ? 3 : 2, 1);
 }
-static void tlb_forget(void) { memset(seen, 0, sizeof seen); }
+/* Programs at translated addresses. What was made from a page stays when its entry is replaced by another one: a real N64
+ * would only stop to put the same one in again. When it comes back from somewhere else, what was made from it goes. When
+ * something else is loaded to its place that goes too, as always; new translations are only made from what the TLB has now */
+static u32 last_page, last_place, code_page[2048]; static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
+static void tlb_forget(void) { memset(seen, 0, sizeof seen); last_page = 0; }
+u32 mem_code(u32 pc) {
+	if ((pc & 0xC0000000) == 0x80000000) { pc &= 0x1FFFFFFF; return pc + 8 < rdram_size ? pc : ~0u; }
+	if (!mapped) return ~0u;
+	u32 *c = &code_page[pc >> 12 & 2047], page = pc >> 12 << 12 | 0x800;
+	if (last_page == page) return last_place | (pc & 4095);
+	u32 lo, p = ~0u; for (int i = 0; i < 32 && p == ~0u; i++) p = found(i, pc, &lo);
+	if (p == ~0u || !(lo & 2) || p >= rdram_size) return ~0u;
+	if (*c && *c != (page | p >> 12)) cpu_moved(*c << 12 & 0x7FF000);
+	last_page = page; last_place = p & ~4095u; *c = page | p >> 12; return p;
+}
 void tlb_write(int i) {
-	u32 m = cpu.cop0[C0_MASK] & 0x1FFE000;
-	int code = (cpu.cop0[C0_LO0] | cpu.cop0[C0_LO1]) & 2;
-	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = cpu.cop0[C0_LO0]; tlb[i].lo[1] = cpu.cop0[C0_LO1];
+	u32 m = cpu.cop0[C0_MASK] & 0x1FFE000, l0 = cpu.cop0[C0_LO0], l1 = cpu.cop0[C0_LO1];
+	/* The start of many programs makes entries for a debugger, at 0xC0000000 or to places where no N64 has anything */
+	int code = (l0 & 2 && (l0 >> 6) < 0x20000) || (l1 & 2 && (l1 >> 6) < 0x20000);
+	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = l0; tlb[i].lo[1] = l1;
 	tlb_forget();
-	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves: the start of
-	 * many programs makes an entry for the debugger at 0xC0000000 that nobody uses. */
-	if (code && tlb[i].hi < 0x80000000) cpu_forget(~0u, 0);
+	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves */
+	if (code && tlb[i].hi < 0x80000000) { mapped = 1; cpu_forget(~0u, 0); }
+	u32 pages = ((m | 0x1FFF) + 1) >> 12; if (pages > 2048) pages = 2048;
+	if (mapped) for (u32 n = 0; n < pages; n++) { u32 k = ((tlb[i].hi >> 12) + n) & 2047; if (!code_page[k]) continue;
+		u32 lo, p = found(i, code_page[k] & ~4095u, &lo);
+		if (p != ~0u && lo & 2 && p >> 12 != (code_page[k] & 0x7FF)) { u32 f = code_page[k] << 12 & 0x7FF000; code_page[k] = 0; cpu_moved(f); }
+	}
 }
 void tlb_read(void) {
 	int i = cpu.cop0[C0_INDEX] & 31; u32 g = tlb[i].lo[0] & tlb[i].lo[1] & 1;
@@ -291,6 +311,7 @@ static void sp_start(void) {
 }
 
 /* ---- drawing processor: registers */
+static int dp_held;
 void dp_reg_write(int r, u32 v) {
 	if (r == 0) { if (!(dp.status & 0x400)) dp.start = v & 0xFFFFF8; dp.status |= 0x400; }
 	else if (r == 1) {
@@ -320,7 +341,7 @@ void dp_reg_write(int r, u32 v) {
 		if (sync) ev_in(EV_DP, 4000);
 		dp.status |= 0x80;
 	} else if (r == 3) {
-		if (v & 1) dp.status &= ~1u; if (v & 2) dp.status |= 1; if (v & 4) { dp.status &= ~2u; if (dp.cur < dp.end) goto run; } if (v & 8) dp.status |= 2;
+		if (v & 1) dp.status &= ~1u; if (v & 2) dp.status |= 1; if (v & 4) { dp.status &= ~2u; if (dp_held) { dp_held = 0; ev_in(EV_DP, 400); } if (dp.cur < dp.end) goto run; } if (v & 8) dp.status |= 2;
 	}
 }
 
@@ -342,7 +363,7 @@ void ev_do(int ev) {
 	case EV_PI: pi.status = (pi.status & ~3u) | 8; mi_raise(MI_PI); break;
 	case EV_SI: si.status = (si.status & ~3u) | 0x1000; mi_raise(MI_SI); break;
 	case EV_SP: sp_start(); break;
-	case EV_DP: mi_raise(MI_DP); break;
+	case EV_DP: if (dp.status & 2) dp_held = 1; else mi_raise(MI_DP); break;       /* frozen: it is only ready after that */
 	}
 }
 
@@ -440,12 +461,17 @@ void mem_poll(u32 at, u32 v, int timed) {           /* up to 6 registers in turn
 	int p = poll_period; if (!p || !AGAIN(p)) { for (p = 1; p < 7 && !AGAIN(p); p++) ; if (p == 7) p = 0; poll_count = 0; poll_period = p; } else poll_count++;
 	if (g >= (p > 1 ? 300 : 100) && (g != was || g >= 1000)) poll_count = 0;
 	polled[poll_n & 7].at = at; polled[poll_n++ & 7].v = v;
+	if (timed && g > 100 && poll_count > 16 && timed < (int)g * 6) timed = g * 6;       /* it calculates a lot between two looks at the clock */
 	if (poll_count > 7 + p && cpu.left > 0) { if (timed) cpu.left -= timed * 4 / (4 + pace); else cpu.left = 0; t = now(); }
 	poll_time = t;
 }
 #ifdef HIST
 u32 polls[4096][3];
 #endif
+/* A program can put its stack right at the end of the memory and use a little more: that only stays in the cache of the processor */
+static u32 over[64];
+/* others look there for more memory, and must not find any */
+static int stack_at_end(u32 a) { u32 sp = cpu.lo[29]; return a < 0xA0000000 && (sp & 0xE0000000) == 0x80000000 && (sp & 0x1FFFFFFF) + 32 > rdram_size; }
 u32 mem_read(u32 a, int size) {
 #ifdef HIST
 	if ((a >> 29) == 5) { u32 h = (a * 7 ^ cpu.pc) >> 2 & 4095; polls[h][0]++; polls[h][1] = a; polls[h][2] = cpu.pc; }
@@ -453,26 +479,28 @@ u32 mem_read(u32 a, int size) {
 
 	u32 p = mem_phys(a, 0);
 	if (p < rdram_size) return size == 2 ? RAM32(p) : size ? RAM16(p) : RAM8(p);
+	if (p - rdram_size < sizeof over && stack_at_end(a)) { u32 v = over[(p - rdram_size) >> 2]; return size == 2 ? v : size ? (u16)(v >> (16 - (p & 2) * 8)) : (u8)(v >> (24 - (p & 3) * 8)); }
 	if (p == ~0u || p < 0x03F00000) return 0;
 	io_count++;
 	u32 v = io_read(p & ~3u);
-	if (p >= 0x04040000 && p < 0x04900000) mem_poll(p, v, p == 0x04400010 ? 1500 : p == 0x04500004 || p == 0x04100010 ? 200 : 0);
+	if (p >= 0x04040000 && p < 0x04900000 && (p != 0x04600010 || v & 3)) mem_poll(p, v, p == 0x04400010 ? 1500 : p == 0x04500004 || p == 0x04100010 ? 200 : 0);
 	return size == 2 ? v : size ? (u16)(v >> (16 - (p & 2) * 8)) : (u8)(v >> (24 - (p & 3) * 8));
 }
 void mem_write(u32 a, u32 v, int size) {
 	u32 p = mem_phys(a, 1);
 	if (p < rdram_size) { if (size == 2) RAM32(p) = v; else if (size) RAM16(p) = v; else RAM8(p) = v; return; }
+	int s = size == 2 ? 0 : size ? 16 - (p & 2) * 8 : 24 - (p & 3) * 8;
+	if (p - rdram_size < sizeof over && stack_at_end(a)) { u32 *o = &over[(p - rdram_size) >> 2], k = (size == 2 ? ~0u : size ? 0xFFFFu : 0xFFu) << s; *o = (*o & ~k) | (v << s & k); return; }
 	if (p == ~0u || p < 0x03F00000) return;
 	io_count++; poll_count = 0;
-	int s = size == 2 ? 0 : size ? 16 - (p & 2) * 8 : 24 - (p & 3) * 8;
 	io_write(p & ~3u, v << s, size == 2 ? ~0u : (size ? 0xFFFFu : 0xFFu) << s);
 }
 
 /* ---- start */
 void mem_reset(void) {
-	memset(rdram, 0, rdram_size); memset(spmem, 0, sizeof spmem); memset(&vi, 0, sizeof vi); memset(&sp, 0, sizeof sp); memset(&dp, 0, sizeof dp);
+	memset(rdram, 0, rdram_size); memset(over, 0, sizeof over); dp_held = 0; memset(spmem, 0, sizeof spmem); memset(&vi, 0, sizeof vi); memset(&sp, 0, sizeof sp); memset(&dp, 0, sizeof dp);
 	memset(&mi, 0, sizeof mi); memset(&ai, 0, sizeof ai); memset(&pi, 0, sizeof pi); memset(&si, 0, sizeof si); memset(tlb, 0, sizeof tlb); memset(pif_ram, 0, sizeof pif_ram);
-	tlb_forget(); near_at = ~0u; faulted = 0; flash_mode = 0;
+	tlb_forget(); memset(code_page, 0, sizeof code_page); mapped = 0; near_at = ~0u; faulted = 0; flash_mode = 0;
 	sp.status = 1; dp.status = 0x80; vi.r[VI_INTR] = 0x3FF; mi.mode = 0;
 	ri[0] = 0xE; ri[1] = 0x40; ri[3] = 0x14; ri[4] = 0x63634;      /* the memory counts as set up */
 	rdreg[0] = 0xB4190010;

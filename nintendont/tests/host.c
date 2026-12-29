@@ -135,7 +135,7 @@ void viewer_text(const char *s, int n) { fwrite(s, 1, n, stdout); fflush(stdout)
 static u8 *file; static u32 file_size;
 static int source(u32 at, void *to, u32 n) { memset(to, 0, n); if (at < file_size) memcpy(to, file + at, at + n > file_size ? file_size - at : n); return 0; }
 /* -a: lists of sound commands natively, and compared with what rsp.c does */
-extern void (*hle_check)(u32, u32, u32); void alist_task(u32, u32, u32); void rsp_run(void);
+extern void (*hle_check)(u32, u32, u32); void alist_task(u32, u32, u32); void rsp_run(void); int alist_kind(u32);
 #ifdef __sh__
 void alistf_task(u32, u32, u32);
 #define alist_task alistf_task
@@ -160,7 +160,7 @@ static void check_sound(u32 list, u32 size, u32 data) {
 		for (u32 n = 8; n <= size; n += 8) {
 			memcpy(rdram, was, rdram_size); memset(alist_memory(), 0, 0x1000); alist_task(list, n, data); memcpy(rdram, was, rdram_size);
 			memcpy(spmem, a_sp, 8192); memset((u8 *)spmem + 0x3C0, 0, 0xC00); spmem[0xFF4 / 4] = n; rsp = a_rsp; sp.status &= ~3u; sp.pc = 0; rsp_run();
-			int d = 0; for (int i = 0x3C0; i < 0xFC0; i += 2) if (((u16 *)spmem)[i / 2 ^ 1] != (u16)alist_memory()[i / 2] && !d++) printf("after command %u, %08x %08x: at %03x %04x and not %04x\n", n / 8, w[n / 4 - 2], w[n / 4 - 1], i, (u16)alist_memory()[i / 2], ((u16 *)spmem)[i / 2 ^ 1]);
+			int d = 0; for (int i = alist_kind(data) == 3 ? 0x4F0 : 0x3C0; i < (alist_kind(data) == 3 ? 0xF90 : 0xFC0); i += 2) if (((u16 *)spmem)[i / 2 ^ 1] != (u16)alist_memory()[i / 2] && !d++) printf("after command %u, %08x %08x: at %03x %04x and not %04x\n", n / 8, w[n / 4 - 2], w[n / 4 - 1], i, (u16)alist_memory()[i / 2], ((u16 *)spmem)[i / 2 ^ 1]);
 			if (d) break;
 		}
 		rsp = r; sp.status = st; (void)keep;
@@ -173,15 +173,15 @@ static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 #ifdef HIST
 extern u32 polls[4096][3];
 #endif
-int main(int argc, char **argv) {
-	const char *name = NULL, *shots = "", *out = ".", *keys = ""; int n = 300, sums = 0, eight = 0;
+int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
+	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, eight = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
 		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
 #ifdef RSP_JIT
 		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
 #endif
-		else if (!strcmp(argv[i], "-l")) { extern int hle_off; hle_off = 1; } else if (!strcmp(argv[i], "-d")) late = 1; else if (!strcmp(argv[i], "-a")) hle_check = check_sound; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else name = argv[i];
+		else if (!strcmp(argv[i], "-l")) { extern int hle_off; hle_off = 1; } else if (!strcmp(argv[i], "-d")) late = 1; else if (!strcmp(argv[i], "-a")) hle_check = check_sound; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else if (!strcmp(argv[i], "-m")) memory = argv[++i]; else name = argv[i];
 	}
 	FILE *f = name ? fopen(name, "rb") : NULL; if (!f) fatal("no game");
 	fseek(f, 0, SEEK_END); file_size = ftell(f); rewind(f); file = calloc(1, (file_size + 4095) & ~4095u); if (fread(file, 1, file_size, f) != file_size) fatal("cannot read"); fclose(f);
@@ -221,6 +221,7 @@ int main(int argc, char **argv) {
 #endif
 	say("%s (%s): %d pictures in %.1f s, %d shown, pc %08x, %.1f M instructions, %u rsp tasks, %.1f M rsp instructions, %u triangles, %u rectangles, %u textures, sound %u samples peak %d",
 		rom.title, rom.id, last + 1, t, stats.shown, cpu.pc, stats.instr / 1e6, stats.tasks, stats.rsp_ops / 1e6, stats.tris, stats.rects, stats.tex, sounds, peak);
+	if (memory) { FILE *o = fopen(memory, "wb"); fwrite(rdram, 1, rdram_size, o); fclose(o); }
 	if (a_tasks) printf("%u sound tasks compared, %u wrong\n", a_tasks, a_wrong);
 	return 0;
 }
