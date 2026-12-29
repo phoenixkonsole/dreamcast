@@ -1772,12 +1772,23 @@ static int all_hidden(int w, int h) {
 	for (int j = 0; j < 36 && j * 16 + 8 < h; j++) if ((hidden[j] & want) != want) return 0;
 	return 1;
 }
+/* Among the dots of the VDP1 the last one drawn wins, their priorities only count against the screens. So those without a screen between them
+ * become one: the snowboarder of Steep Slope Sliders has 2, the slope that is drawn before him 5 */
+static void sprite_depths(u8 *of) {
+	int screens = 0;                          /* a bit for each priority one of them has */
+	for (int b = 0; !b || b < vdp2_bands; b++) {
+		const Vdp2 *r = vdp2_bands ? &vdp2_band[b].regs : Vdp2Regs; const int on = r->BGON, prio[5] = { r->PRINA, r->PRINA >> 8, r->PRINB, r->PRINB >> 8, r->PRIR };
+		for (int n = 0; n < 5; n++) if (on >> n & 1 || (!n && on & 0x20)) screens |= (r->SFPRMD >> (n * 2) & 3 ? 3 << (prio[n] & 6) : 1 << (prio[n] & 7));
+	}
+	of[7] = 7; for (int p = 6; p >= 0; p--) of[p] = screens >> (p + 1) & 1 ? p : of[p + 1];
+}
 static void sprites(const Vdp2 *r) {
 	struct Frame *f = frame + !back;
 	const int narrow = f->tvmr & 1, prio_of[8] = { r->PRISA & 7, r->PRISA >> 8 & 7, r->PRISB & 7, r->PRISB >> 8 & 7, r->PRISC & 7, r->PRISC >> 8 & 7, r->PRISD & 7, r->PRISD >> 8 & 7 };
 	const int ratio_of[8] = { r->CCRSA & 31, r->CCRSA >> 8 & 31, r->CCRSB & 31, r->CCRSB >> 8 & 31, r->CCRSC & 31, r->CCRSC >> 8 & 31, r->CCRSD & 31, r->CCRSD >> 8 & 31 };
 	const int lines = (r->CCCTL >> 6 & 1) && (r->LNCLEN >> 5 & 1); if (lines) read_lines(r, 6);
 	const int mixes = r->CCCTL >> 6 & 1, cond = r->SPCTL >> 12 & 3, level = r->SPCTL >> 8 & 7;
+	u8 depth_of[8]; sprite_depths(depth_of);
 	if (!(++decoded_in & 0xFFFF)) { memset(decoded, 0, sizeof decoded); decoded_in = 1; }
 	sprite_offset = (r->CRAOFB & 0x70) << 4; Tint tint; sprite_colors = offset_of(r, 6, &tint); D.plus = 0; D.tinted = 0;
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
@@ -1793,7 +1804,7 @@ static void sprites(const Vdp2 *r) {
 		Pixel q = decode(f->erase);
 		if (q.color && prio_of[q.prio]) {
 			P p[4] = { { f->ex0, f->ey0 }, { f->ex1, f->ey0 }, { f->ex1, f->ey1 }, { f->ex0, f->ey1 } };
-			D.h = head(OP, 0, 0, 0, 0, 0); D.l = OP; D.z = DEPTH(prio_of[q.prio], R_SPRITE); D.alpha = 255; D.gouraud = D.half = 0; D.tint = tint; D.tinted = tinted;
+			D.h = head(OP, 0, 0, 0, 0, 0); D.l = OP; D.z = DEPTH(depth_of[prio_of[q.prio]], R_SPRITE); D.alpha = 255; D.gouraud = D.half = 0; D.tint = tint; D.tinted = tinted;
 			D.flat = tinted_channel(q.color >> 10 & 31, 0) << 16 | tinted_channel(q.color >> 5 & 31, 1) << 8 | tinted_channel(q.color & 31, 2);
 			clipped(p, window);
 		}
@@ -1833,7 +1844,7 @@ static void sprites(const Vdp2 *r) {
 		}
 		D.l = add || alpha < 255 ? TR : kind == 2 ? OP : PT;
 		if (f->kept && n >= f->first && D.l == OP && (i->shape < 5)) hide(i, clip);
-		D.z = DEPTH(prio, R_SPRITE) + seq; seq += step;
+		D.z = DEPTH(depth_of[prio], R_SPRITE) + seq; seq += step;
 		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
 		D.alpha = alpha; D.gouraud = (mode & 4) && !black ? (textured ? 1 : 2) : 0; D.tint = own; D.tinted = (tinted || lines) && !black; D.half = mode == 2 || mode == 6; D.flat = black ? 0 : mul_of(&own) >> D.half & (D.half ? 0x7F7F7F : 0xFFFFFF); D.plus = D.tinted && textured ? plus_of(&own) : 0;
 		float iu = t ? 1.0f / (1 << t->lw) : 0, iv = t ? 1.0f / (1 << t->lh) : 0, u0 = 0, u1 = w * iu, v0 = 0, v1_ = h * iv, s;
@@ -1872,7 +1883,7 @@ static void sprites(const Vdp2 *r) {
 			/* half through only over what the VDP1 has drawn, not over the screens behind: there it is not. So one that is
 			 * not lies below everything of the VDP1, and the mixture on it is itself */
 			const float z = D.z; const int l = D.l; const Head k = D.h; const u32 a = D.alpha;
-			D.l = kind == 2 ? OP : PT; D.z = DEPTH(prio, R_SPRITE) - 0.5f + seq * 0.4f; D.alpha = 255;
+			D.l = kind == 2 ? OP : PT; D.z = DEPTH(depth_of[prio], R_SPRITE) - 0.5f + seq * 0.4f; D.alpha = 255;
 			D.h = head(D.l, 0, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
 			if (!add && (int)a == 128) { if (whole) clipped(p, clip); else divided(p, clip); }
 			D.z = z; D.l = l; D.h = k; D.alpha = a;
