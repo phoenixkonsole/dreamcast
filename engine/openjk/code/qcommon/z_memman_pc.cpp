@@ -189,8 +189,10 @@ int Z_Validate(void)
 
 // static mem blocks to reduce a lot of small zone overhead
 //
+#ifndef JK_PORT		// packed, their headers are at addresses the SH4 can't read
 #pragma pack(push)
 #pragma pack(1)
+#endif
 typedef struct
 {
 	zoneHeader_t	Header;
@@ -204,7 +206,9 @@ typedef struct
 	byte mem[2];
 	zoneTail_t		Tail;
 } StaticMem_t;
+#ifndef JK_PORT
 #pragma pack(pop)
+#endif
 
 const static StaticZeroMem_t gZeroMalloc  =
 	{ {ZONE_MAGIC, TAG_STATIC,0,NULL,NULL},{ZONE_MAGIC}};

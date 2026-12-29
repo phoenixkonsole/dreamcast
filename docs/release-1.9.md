@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.8: a Sega Saturn emulator, two new games, split screen for Serious Sam, saved games for Medal of Honor, and packages for the Mac again.
+Everything new since v1.8: a Sega Saturn emulator, two new games, split screen for Serious Sam, saved games for Medal of Honor, packages for the Mac again, and fixes for errors that would have stopped several games on a real console.
 
 ## English
 
@@ -49,6 +49,7 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
 - The game now runs at the right speed when the picture rate is low, with one player too
 - Sounds are no longer cut off at their end
+- **Black screen at the start on real consoles fixed.** Found and tested in an emulator, not yet confirmed on a real console. If the game stops, a blue screen now shows why
 
 ### Command & Conquer: Renegade
 
@@ -74,9 +75,35 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 
 - **Full version:** the creator no longer stops with "'h' format requires -32768 <= number <= 32767". Very large beams and glowing surfaces were too long for the format of the maps. If a map still fails, the log now names it
 
+### Medal of Honor and Spearhead
+
+- Fixed an error that would have stopped a real console while a map loads, in 1.8 as well. Found and tested in an emulator, not confirmed on a real console
+
+### Jedi Outcast and Jedi Academy
+
+- Fixed errors that would have stopped a real console before the first picture, and again at the start of each level. Found and tested in an emulator, not confirmed on a real console
+
+### Descent 3
+
+- Fixed errors that would have stopped a real console while a level loads, and in network games. Found and tested in an emulator, not confirmed on a real console
+
+### Browser
+
+- Scripts that go through a text letter by letter no longer hang
+- Fixed a possible stop on a real console when scripts draw pixels into a canvas. Found and tested in an emulator, not confirmed on a real console
+
+### QRX OS
+
+- Fixed an error that could have stopped a real console in Windows programs such as Doom 95 and WinQuake. Found and tested in an emulator, not confirmed on a real console
+
+### Enemy Territory
+
+- Fixed a read in every map that would probably have stopped a real console. Found and tested in an emulator, not confirmed on a real console
+
 ### Please note
 
 - Tested in the emulator Flycast only, not on a real console
+- All games and programs were checked for memory accesses that the emulator forgives and a real console does not. That finds this one kind of error, and only in the parts that ran in the check
 - Make images of older versions again to get the changes
 
 ## Deutsch
@@ -126,6 +153,7 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
 - Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
 - Geräusche werden am Ende nicht mehr abgeschnitten
+- **Das schwarze Bild beim Start auf echten Konsolen ist behoben.** Im Emulator gefunden und geprüft, auf einer echten Konsole noch nicht bestätigt. Bleibt das Spiel stehen, zeigt ein blauer Bildschirm den Grund
 
 ### Command & Conquer: Renegade
 
@@ -151,7 +179,33 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 
 - **Vollversion:** Der Creator bricht nicht mehr mit „'h' format requires -32768 <= number <= 32767“ ab. Sehr große Strahlen und Leuchtflächen waren zu lang für das Format der Karten. Sollte eine Karte trotzdem scheitern, nennt das Protokoll sie jetzt beim Namen
 
+### Medal of Honor und Spearhead
+
+- Ein Fehler ist behoben, der eine echte Konsole beim Laden einer Karte angehalten hätte, auch in 1.8. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Jedi Outcast und Jedi Academy
+
+- Fehler sind behoben, die eine echte Konsole schon vor dem ersten Bild angehalten hätten und noch einmal beim Start jedes Levels. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Descent 3
+
+- Fehler sind behoben, die eine echte Konsole beim Laden eines Levels und im Netzwerkspiel angehalten hätten. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Browser
+
+- Skripte, die einen Text Buchstabe für Buchstabe durchgehen, hängen nicht mehr
+- Ein möglicher Stillstand auf einer echten Konsole ist behoben, wenn Skripte Pixel auf eine Zeichenfläche malen. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### QRX OS
+
+- Ein Fehler ist behoben, der eine echte Konsole in Windows-Programmen wie Doom 95 und WinQuake anhalten konnte. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
+### Enemy Territory
+
+- Ein Lesezugriff in jeder Karte ist behoben, der eine echte Konsole wahrscheinlich angehalten hätte. Im Emulator gefunden und geprüft, auf einer echten Konsole nicht bestätigt
+
 ### Bitte beachten
 
 - Nur im Emulator Flycast getestet, nicht auf einer echten Konsole
+- Alle Spiele und Programme wurden auf Speicherzugriffe geprüft, die der Emulator verzeiht und eine echte Konsole nicht. Das findet nur diese eine Art von Fehler und nur an den Stellen, die in der Prüfung liefen
 - Images aus älteren Versionen neu erstellen, um die Änderungen zu bekommen

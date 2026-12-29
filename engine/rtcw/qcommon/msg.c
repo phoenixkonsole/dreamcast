@@ -811,9 +811,13 @@ int LookupChangeVector( byte *vector ) {
 	int i;
 
 	for ( i = 0 ; i < numChangeVectorLogs ; i++ ) {
+#ifdef RTCW_PORT	// vector are bytes and may lie anywhere, the SH-4 stops at an int there
+		if ( !memcmp( vector, changeVectorLog[i].vector, 10 ) ) {
+#else
 		if ( ( (int *)vector )[0] == ( (int *)changeVectorLog[i].vector )[0]
 			 && ( (int *)vector )[1] == ( (int *)changeVectorLog[i].vector )[1]
 			 && ( (short *)vector )[4] == ( (short *)changeVectorLog[i].vector )[4] ) {
+#endif
 			changeVectorLog[i].count++;
 #ifdef FIND_NEW_CHANGE_VECTORS
 			return -1;
