@@ -22,6 +22,7 @@ static u32 flash_status[2]; static int flash_mode; static u32 flash_at; static u
 static struct { u32 mask, hi, lo[2]; } tlb[32];
 struct mem_seen mem_seen[64];                       /* what was translated last */
 #define seen mem_seen
+static struct mem_seen wrote[64];                     /* the same for pages that may be written to */
 
 /* ---- interrupts */
 static void mi_update(void) {
@@ -47,12 +48,13 @@ static u32 found(int i, u32 a, u32 *lo) {           /* where entry i has this ad
 u32 mem_phys(u32 a, int write) {
 	if ((a & 0xC0000000) == 0x80000000) return a & 0x1FFFFFFF;
 	u32 h = a >> 12 & 63, lo;
+	if (write && wrote[h].page == (a >> 12 | 0x100000)) return wrote[h].frame | (a & 4095);
 	if (!write && seen[h].page == (a >> 12 | 0x100000)) return seen[h].frame | (a & 4095);
 	for (int i = 0; i < 32; i++) {
 		u32 p = found(i, a, &lo); if (p == ~0u) continue;
 		if (!(lo & 2)) return miss(a, write ? 3 : 2, 0);
 		if (write && !(lo & 4)) return miss(a, 1, 0);
-		seen[h].page = a >> 12 | 0x100000; seen[h].frame = p & ~4095u;
+		seen[h].page = a >> 12 | 0x100000; seen[h].frame = p & ~4095u; if (write) wrote[h] = seen[h];
 		return p;
 	}
 	return miss(a, write ? 3 : 2, 1);
@@ -61,7 +63,7 @@ u32 mem_phys(u32 a, int write) {
  * would only stop to put the same one in again. When it comes back from somewhere else, what was made from it goes. When
  * something else is loaded to its place that goes too, as always; new translations are only made from what the TLB has now */
 static u32 last_page, last_place, code_page[2048]; static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
-static void tlb_forget(void) { memset(seen, 0, sizeof seen); last_page = 0; }
+static void tlb_forget(void) { memset(seen, 0, sizeof seen); memset(wrote, 0, sizeof wrote); last_page = 0; }
 u32 mem_code(u32 pc) {
 	if ((pc & 0xC0000000) == 0x80000000) { pc &= 0x1FFFFFFF; return pc + 8 < rdram_size ? pc : ~0u; }
 	if (!mapped) return ~0u;
@@ -79,7 +81,7 @@ void tlb_write(int i) {
 	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = l0; tlb[i].lo[1] = l1;
 	tlb_forget();
 	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves */
-	if (code && tlb[i].hi < 0x80000000) { mapped = 1; cpu_forget(~0u, 0); }
+	if (code && (tlb[i].hi < 0x80000000 || tlb[i].hi >= 0xC0000000)) { mapped = 1; cpu_forget(~0u, 0); }
 	u32 pages = ((m | 0x1FFF) + 1) >> 12; if (pages > 2048) pages = 2048;
 	if (mapped) cpu_forget(2, 0);
 	if (mapped) for (u32 n = 0; n < pages; n++) { u32 k = ((tlb[i].hi >> 12) + n) & 2047; if (!code_page[k]) continue;

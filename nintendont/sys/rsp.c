@@ -209,6 +209,7 @@ int rsp_interpret(int many) {
 		u32 pc = rsp.pc, op = spmem[1024 + (pc >> 2)];
 		int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at = r[rs] + imm;
 		rsp.pc = rsp.npc; rsp.npc = (rsp.npc + 4) & 0xFFC; stats.rsp_ops++;
+		if (op == 0x4b271094 || op == 0x4a05296c) { void (*f)(void) = rsp_known(pc); if (f) { f(); at = r[rs] + imm; } }
 #define GO(c) do { if (c) rsp.npc = (pc + 4 + imm * 4) & 0xFFC; } while (0)
 		switch (op >> 26) {
 		case 0:

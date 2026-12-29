@@ -1498,6 +1498,7 @@ void jit_fault(Frame *f) {
 		b->dead = 1; unlink_to(b);
 		Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 		u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
+		cpu.due = now(); cpu.left = 0; f->r12 = 0;       /* it may be in a loop of its own: out of it, the time stays as it is */
 		break;
 	}
 }

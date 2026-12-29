@@ -79,12 +79,20 @@ void cpu_mtc0(int r, u32 v) {
 	}
 }
 
+/* The same for a loop that takes a lock, looks at something and gives the lock back: interrupts are allowed at the same place,
+ * with the same registers and the same stack after the same time, 20 times. Who counts has the number in one of them */
+static void same_again(u32 ra, u32 sp) {
+	static struct { u32 ra, sp, gap, sum; int count; u64 at; } w[8], *e; e = &w[(ra >> 2 ^ ra >> 5 ^ sp >> 3) & 7]; u64 t = now(); u32 g = t - e->at < 30000 ? (u32)(t - e->at) : 0; e->at = t;
+	if (e->ra != ra || e->sp != sp || !g || g != e->gap) { e->ra = ra; e->sp = sp; e->gap = g; e->count = 0; return; }
+	u32 sum = 0; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 1; i < 32; i++) if (i != 26 && i != 27) sum = (sum << 5 | sum >> 27) * 5 + cpu.lo[i]; for (int i = 0; i < 16; i++) sum = (sum << 5 | sum >> 27) * 5 + s[i];
+	if (sum != e->sum) { e->sum = sum; e->count = 0; } else if (++e->count > 20 && cpu.left > 0) cpu.left = 0;
+}
 /* Programs that wait without the operating system knowing it: they ask for a message, get -1 and ask again. The function that
  * allows interrupts returns to "j end; v0 = -1" then. When the same questions come at the same distance again and again
  * nothing will change before the next event, and the time goes on to it. */
 void cpu_no_message(void) {
 	const u32 ra = cpu.lo[31], sp = cpu.lo[29]; if ((ra & 0xE0000003) != 0x80000000 || (ra & 0x1FFFFFFF) + 8 > rdram_size || (sp & 0xE0000003) != 0x80000000 || (sp & 0x1FFFFFFF) + 64 > rdram_size) return;
-	u32 j = RAM32(ra & 0x7FFFFF); if (RAM32((ra + 4) & 0x7FFFFF) != 0x2402FFFF || ((j >> 16) != 0x1000 && (j >> 26) != 2)) return;
+	u32 j = RAM32(ra & 0x7FFFFF); if (RAM32((ra + 4) & 0x7FFFFF) != 0x2402FFFF || ((j >> 16) != 0x1000 && (j >> 26) != 2)) { same_again(ra, sp); return; }
 	static struct { u32 who; u64 at; } asked[8]; static u32 n, gap; static int period, count; u64 t = now(); u32 who = ra; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 0; i < 16; i++) who = (who ^ s[i]) * 0x9E3779B1u, who ^= who >> 15;
 	int p = 1; while (p < 8 && asked[(n - p) & 7].who != who) p++;
 	u32 g = p < 8 && t - asked[(n - p) & 7].at < 30000 ? (u32)(t - asked[(n - p) & 7].at) : 0; asked[n++ & 7] = (__typeof__(asked[0])){ who, t };

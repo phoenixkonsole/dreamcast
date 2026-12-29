@@ -18,6 +18,9 @@ int hle_task(void) {
 	} else if (t[0] == 1 && t[4] && t[6]) {                /* the starter of the operating system lies in the IMEM; the task is in the DMEM */
 		if ((sp.pc & 0xFFF) != 0) return 0;
 		int k = gfx_kind(t[4] & 0x7FFFFF, t[6] & 0x7FFFFF, t[7]); if (!k) return 0;
+		/* Not at once: a real one is busy for a while. There are programs that start it and only then note that it is busy, and
+		 * wait for ever when it is ready before that */
+		static int ripe; if (!ripe) { ripe = 1; stats.tasks--; ev_in(EV_SP, 20000); return 1; } ripe = 0;
 		if (!gfx_task(t[12] & 0x7FFFFF, t[4], k)) { waits = 1; ev_in(EV_SP, 3000); return 1; }
 	} else if (t[0] == 2 && t[6] && !(sp.pc & 0xFFF) && alist_kind(t[6] & 0x7FFFFF)) {
 		if (hle_check) hle_check(t[12], t[13], t[6] & 0x7FFFFF); else alist_task(t[12], t[13], t[6] & 0x7FFFFF);

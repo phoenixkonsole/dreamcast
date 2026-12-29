@@ -444,6 +444,7 @@ static void *translate(u32 at) {
 	else {
 		int all = n + (jump >= 0 ? 2 : 0);
 		LDL(4, 10, 0); ADDI(-all, 0); CMPPZ(0); STL(0, 4, 10); { SKIP_T(x); small(at, 0); leave(L_TIME); HERE(x); }
+		{ void (*f)(void) = rsp_known(at); if (f) { call((void *)f, 0); forget(); zero = 0; } }
 		pc = at; int stop = n;
 		for (int i = 0; i < n;) {
 			if (nslow > 50 || o - start > limit) { stop = i; break; }

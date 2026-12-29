@@ -79,7 +79,9 @@ static void devices(void) { for (int i = 0; i < 16; i++) mem_write(0xA3F00000 + 
 static int compare(int n, int slow) {
 	int e = 0; devices();
 	cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_interpret(1 << 30); c1 = cpu; memcpy(one, rdram, sizeof one); static u32 dm[1024]; memcpy(dm, spmem, 4096);
-	devices(); cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_forget(0, 0x10000); jit_slow_set(slow); the_jit();
+	devices(); cpu = c0; memcpy(rdram, before, sizeof before); for (int i = 0; i < 1024; i++) spmem[i] = i * 0x1234567; jit_table_set(); cpu_forget(0, 0x10000); jit_slow_set(slow);
+	for (int k = 0; k < 1000 && now() < 1000000; k++) { cpu.left = 1000000 - (s32)now(); cpu.due = 1000000; the_jit(); }      /* it comes back early when a block had to go */
+	
 	for (int i = 1; i < 32; i++) { u32 h = cpu.wide ? cpu.hi[i] : (u32)((s32)cpu.lo[i] >> 31); if (cpu.lo[i] != c1.lo[i] || (!calls && h != c1.hi[i])) { P("%d: r%d is %08x_%08x and not %08x_%08x (before %08x)\n", n, i, h, cpu.lo[i], c1.hi[i], c1.lo[i], c0.lo[i]); e = 1; } }
 	for (int i = 0; i < 32; i++) for (int k = 0; k < 2; k++) if (FPR(cpu, i).w[k] != FPR(c1, i).w[k]) { P("%d: f%d.%d is %08x and not %08x (before %08x)\n", n, i, k, FPR(cpu, i).w[k], FPR(c1, i).w[k], FPR(c0, i).w[k]); e = 1; }
 	if (cpu.pc != c1.pc) { P("%d: pc %08x and not %08x\n", n, cpu.pc, c1.pc); e = 1; }

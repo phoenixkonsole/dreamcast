@@ -8,7 +8,7 @@ OUT  := ../build/nintendont
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(INTERPRETER),-DINTERPRETER) $(if $(TRACE),-DTRACE) $(if $(PROBE),-DPROBE) $(EXTRA) $(if $(FAULTS),-DFAULTS=$(FAULTS))
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -MMD -MP -DDREAMCAST -DRSP_JIT -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem rsp rdp hle gfx alist alistf alistf_asm jit jit_asm rspjit video sound pack main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem rsp rspknown rdp hle gfx alist alistf alistf_asm jit jit_asm rspjit video sound pack main))
 ELF  := $(OUT)/nintendont$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)
