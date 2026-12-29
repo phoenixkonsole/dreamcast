@@ -27,8 +27,12 @@ Disc geht dasselbe im Menü unter „Andere Disc einlegen“. Ob das Laufwerk ei
 | X | C | X | A |
 | Y | X | Y | Y |
 | L, R | L, R | C, Z | L, R |
+| L + R + A | Y | L | X |
+| L + R + B | Z | R | Z |
 
-Start ist Start, Steuerkreuz und Stick lenken. Eine vierte Belegung stellst du selbst zusammen. Der zweite Spieler nimmt den
+Start ist Start, Steuerkreuz und Stick lenken. Der Saturn hat zwei Tasten mehr als die Dreamcast,
+die liegen auf L + R + A und L + R + B. Am Arcade-Stick sind C und Z das L und R. Die Belegung steht im Menü, und beim Start eines
+Spiels zeigt der Emulator den Weg dorthin. Der Controller darf in jedem Anschluss stecken. Eine vierte Belegung stellst du selbst zusammen. Der zweite Spieler nimmt den
 zweiten Controller.
 
 | Tasten | Funktion |
