@@ -48,6 +48,10 @@ Noch offen:
 - Eine Karte zu laden dauert mit den nachgeahmten Wartezeiten eines echten Laufwerks (`make DISC=1`: 150 ms je
   Sprung, 1 MB je Sekunde) etwa 70 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
   kurz, wenn eine Bewegung zum ersten Mal vorkommt.
+- Auf einer echten Konsole hat es noch niemand gemeldet. Bis Version 1.8 las es im Spiel eine Farbe als
+  Vier-Byte-Zahl an einer Adresse, die nicht durch vier teilbar ist: Dort hält die SH-4 an, Flycast nicht.
+  `make -C et ALIGN=1 OUT=../build/etalign` meldet solche Stellen (`sys/et_align.cpp`, Flycast mit
+  `Dreamcast.RamMod32MB=yes`, im Protokoll nach `[ALIGN]` suchen). Alle sechs Karten sind so durchlaufen.
 - Mit mehreren Spielern fallen entfernte Teile der Karte weg, und Modelle sind
   gröber; auch Äste und Nadeln der Bäume verschwinden dann.
 - Gras und Bodenpflanzen des Originals fehlen immer.
