@@ -2800,9 +2800,13 @@ void dsp_interpret(u32 timing) {
    }
 }
 
-int scu_dsp_share = 256;                      /* less when the console is behind, see saturn.c */
+/* The DSP gets less time when the console is behind, but only if its program has gone on for more than a picture (Shining Force III):
+ * for one that ends soon the SH-2s wait, and that costs more (Sonic R) */
+int scu_dsp_share = 256;
 void ScuExec(u32 cycles) {
-   int left = cycles * scu_dsp_share >> 9;
+   static u32 busy;
+   if (!ScuDsp->ProgControlPort.part.EX) busy = 0; else if (busy < 500000) busy += cycles;
+   int left = busy < 500000 ? cycles / 2 : cycles * scu_dsp_share >> 9;
 
    if (ScuDsp->ProgControlPort.part.EX) {
 #ifdef __sh__
@@ -2810,6 +2814,7 @@ void ScuExec(u32 cycles) {
       left = dsp_run(left);
 #endif
       if (left > 0) dsp_interpret(left);
+      if (!ScuDsp->ProgControlPort.part.EX) busy = 0;
    }
    scu_dma_tick_all(cycles);
 }
