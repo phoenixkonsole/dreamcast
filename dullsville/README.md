@@ -27,6 +27,11 @@ die MIL-CDs starten) und `gdi/disc.gdi` für Emulatoren und Laufwerksersatz.
 | Y | Rennkarte öffnen; in einer Leuchtsäule: dieses Rennen starten |
 | Start | Pause |
 
+Die Belegung steht auch im Spiel unter „Steuerung“ (Titelmenü und Pause). Dort lassen sich Gas und Bremse auf A und X
+legen, etwa für einen Arcade-Stick ohne Schultertasten: Boost liegt dann auf R, der Blick zurück auf L. Auch die Lenkung
+ist einstellbar: normal, sanft oder flott. Alle Menüs gehen mit dem Steuerkreuz, A und B; im Mehrspieler bedient sie
+jeder, und die Controller dürfen in beliebigen Anschlüssen stecken.
+
 Im Drag Race: A schaltet hoch (die Nadel im grünen Bereich gibt Schub), links und rechts wechseln die Spur, X zündet
 den Boost. Wer die Nadel zu lange im Roten lässt, verliert den Motor. Schon im Countdown zählt die richtige Drehzahl.
 
