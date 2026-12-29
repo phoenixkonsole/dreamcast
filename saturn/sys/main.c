@@ -252,6 +252,8 @@ static u32 held(int port) {                    /* buttons of a controller, trigg
 	u32 b = c->buttons;
 	if (c->ltrig > 90) b |= 1 << 16;
 	if (c->rtrig > 90) b |= 1 << 17;
+	if (b & CONT_C) b |= 1 << 16;                /* an arcade stick has two buttons more and no triggers */
+	if (b & CONT_Z) b |= 1 << 17;
 	/* a stick has no edges: eight directions, a slant counts from 22 degrees */
 	int x = c->joyx, y = c->joyy, ax = abs(x), ay = abs(y);
 	if (ax * ax + ay * ay > 48 * 48) { if (ax * 5 > ay * 2) b |= x < 0 ? CONT_DPAD_LEFT : CONT_DPAD_RIGHT; if (ay * 5 > ax * 2) b |= y < 0 ? CONT_DPAD_UP : CONT_DPAD_DOWN; }
@@ -259,9 +261,15 @@ static u32 held(int port) {                    /* buttons of a controller, trigg
 }
 static const struct { u8 i, m; } bit[10] = { { 0, 0 }, { 0, 4 }, { 0, 1 }, { 0, 2 }, { 1, 0x40 }, { 1, 0x20 }, { 1, 0x10 }, { 1, 8 }, { 1, 0x80 }, { 0, 8 } };
 static const u32 dc_button[6] = { CONT_A, CONT_B, CONT_X, CONT_Y, 1 << 16, 1 << 17 };
+/* The Saturn has two buttons more: those that the layout leaves out are at L+R+A and L+R+B */
+static int left_out(int n) { const u8 *k = keys_of(); for (int s = 1; s <= 8; s++) { int i = 0; while (i < 6 && k[i] != s) i++; if (i == 6 && !n--) return s; } return 0; }
 static void press(PerPad_struct *p, u32 b) {
 	p->padbits[0] = p->padbits[1] = 0xFF;
 	const u8 *k = keys_of();
+	if (b >> 16 == 3 && b & (CONT_A | CONT_B)) {
+		for (int i = 0; i < 2; i++) if (b & (i ? CONT_B : CONT_A)) { int s = left_out(i); p->padbits[bit[s].i] &= ~bit[s].m; }
+		b &= ~(3 << 16 | CONT_A | CONT_B);
+	}
 	for (int i = 0; i < 6; i++) if (b & dc_button[i]) p->padbits[bit[k[i]].i] &= ~bit[k[i]].m;
 	if (b & CONT_START) p->padbits[0] &= ~8;
 	if (b & CONT_DPAD_RIGHT) p->padbits[0] &= ~0x80; if (b & CONT_DPAD_LEFT) p->padbits[0] &= ~0x40;
@@ -314,9 +322,12 @@ static void menu(void) {
 			case SWAP: n = T("Another disc", "Andere Disc einlegen"); break;
 			}
 			if (i == at) video_box(48, y - 3, 544, 30, 0xC0304878);
-			video_text(60, y, i == at ? WHITE : GREY, n); video_text(300, y, i == at ? GOLD : GREY, val);
+			video_text(60, y, i == at ? WHITE : GREY, n); video_text(288, y, i == at ? GOLD : GREY, val);
 		}
-		video_text(60, 414, GREY, T("L+R+Start: menu   L+R+X: save   L+R+Y: load", "L+R+Start: Men\xFC   L+R+X: speichern   L+R+Y: laden"));
+		if (at == OWN) sprintf(v, "%s", T("Left, right: choose   A: change", "Links, rechts: w\xE4hlen   A: \xE4ndern"));
+		else sprintf(v, "L+R+A: %s   L+R+B: %s   (Saturn)", pad_name[left_out(0)], pad_name[left_out(1)]);
+		video_text(60, 396, at == OWN ? WHITE : GREY, v);
+		video_text(60, 419, GREY, T("L+R+Start: menu   L+R+X: save   L+R+Y: load", "L+R+Start: Men\xFC   L+R+X: speichern   L+R+Y: laden"));
 		show_note();
 		video_filter = set.filter; video_full = set.full;
 		video_again(); vid_waitvbl();
@@ -336,7 +347,7 @@ static void menu(void) {
 		case LOOK: set.filter = (set.filter + (d ? d : 1) + FILTERS) % FILTERS; change = 1; break;
 		case SIZE: set.full ^= 1; change = 1; break;
 		case AGAIN: if (ok) { drive_block(1); if (saturn_restart()) say(T("The disc cannot be started", "Die Disc startet nicht")); drive_block(0); leave = 1; } break;
-		case SWAP: if (ok) leave = swap_disc(0) + 1; break;
+		case SWAP: if (ok) leave = swap_disc(0); break;
 		}
 	}
 	if (change) set_save();
@@ -361,7 +372,7 @@ static int swap_disc(int first) {              /* 1: there is a disc to start, 0
 		video_text(152, 208, WHITE, T("put in a Saturn disc and", "eine Saturn-Disc einlegen und"));
 		video_text(152, 240, WHITE, T("close the lid.", "den Deckel schlie\xDF""en."));
 		video_text(152, 304, GREY, s == DRIVE_OPEN ? T("The lid is open", "Der Deckel ist offen") : s == DRIVE_WAIT ? T("Reading ...", "Lese ...") : s == DRIVE_WRONG ? T("This is no Saturn disc", "Das ist keine Saturn-Disc") : s == DRIVE_EMPTY ? T("No Saturn disc", "Keine Saturn-Disc") : "");
-		if (!first) video_text(152, 360, GREY, T("B: back", "B: zur\xFC""ck"));
+		video_text(152, 360, GREY, first ? T("A: look again", "A: noch einmal nachsehen") : T("A: look again   B: back", "A: noch einmal nachsehen   B: zur\xFC""ck"));
 		video_again(); vid_waitvbl();
 		u32 b = again_key();
 		if (!first && b & CONT_B) return 0;
@@ -371,7 +382,7 @@ static int swap_disc(int first) {              /* 1: there is a disc to start, 0
 
 static void fail(const char *s) {
 	printf("SAT stop: %s\n", s);
-	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
+	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); const char *o = T("Open the lid", "Deckel \xF6""ffnen"); video_text(320 - video_text_width(o) / 2, 260, GREY, o); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
 }
 
 #ifdef STATS
@@ -429,6 +440,7 @@ int main(void) {
 	pad[0] = PerPadAdd(&PORTDATA1); pad[1] = NULL;
 	while (r) { fail(T("This disc cannot be started", "Diese Disc startet nicht")); while (drive_state() != DRIVE_READY) swap_disc(1); drive_block(1); r = saturn_restart(); drive_block(0); }
 	bup_load();
+	say(T("L+R+Start: menu, buttons, save states", "L+R+Start: Men\xFC, Tasten, Spielst\xE4nde")); note_until += 5000;
 #ifdef STATS
 	vblank_handler_add(watch, NULL);
 #endif
