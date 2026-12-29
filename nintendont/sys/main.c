@@ -66,6 +66,16 @@ u32 *sq_open(u32 to) {
 	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
 }
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
+/* The entries of the TLB may only be changed by a program that is not in the cache itself */
+static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { *e = 0; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }
+static void map_more(u32 a, u32 to) {
+	a += 0x90000000;                                /* see J_SHIFT */
+	if (to != ~0u) { mmu_page_map_static(a, ((u32)rdram & 0x1FFFFFFF) + to, PAGE_SIZE_1M, MMU_KERNEL_RDWR, true); return; }
+	int irq = irq_disable();
+	void (*off)(volatile u32 *) = (void (*)(volatile u32 *))(((u32)entry_off & 0x1FFFFFFF) | 0xA0000000);
+	for (int i = 0; i < 64; i++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + i * 256); if ((*e & 0xFFF00100) == (a | 0x100)) off(e); }
+	irq_restore(irq);
+}
 int jit_map(void) {
 	if (!rdram) rdram = memalign(1 << 20, rdram_size); if (!rdram) return 0;
 	/* The emulator Flycast leaves the MMU out unless it finds this name of Windows CE at a certain place in the moment
@@ -80,7 +90,7 @@ int jit_map(void) {
 	for (u32 i = 0; i < rdram_size; i += 1 << 20) for (int k = 0; k < 2; k++) mmu_page_map_static(0x10000000 + k * 0x20000000 + i, ((u32)rdram & 0x1FFFFFFF) + i, PAGE_SIZE_1M, MMU_KERNEL_RDWR, true);
 	mmu_page_map_static(0xE0200000, 0x10000000, PAGE_SIZE_1M, MMU_KERNEL_RDWR, false); for (u32 i = 0; i < 2; i++) mmu_page_map_static(0xE0400000 + (i << 20), 0x00800000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
 	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
-	sq_windows = 1;
+	sq_windows = 1; mem_map = map_more;
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
 	return 1;

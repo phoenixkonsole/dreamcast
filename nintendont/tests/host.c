@@ -32,12 +32,16 @@ __attribute__((used)) void segv(int s, siginfo_t *i, void *c) {
 	if (!jit_is_code(*pc)) { fprintf(stderr, "crash at %08x, address %p, n64 %08x\n", *pc, i->si_addr, cpu.pc); _exit(4); }
 	jit_fault_pc = *pc; *pc = (u32)jit_fault_entry;
 }
+static int ram_file;
+static void map_more(u32 a, u32 to) {
+	void *w = (void *)(a + 0x90000000); if (to == ~0u) munmap(w, 1 << 20); else if (mmap(w, 1 << 20, 3, MAP_SHARED | MAP_FIXED, ram_file, to) != w) fprintf(stderr, "no place for %08x\n", a);
+}
 int jit_map(void) {
-	int f = memfd_create("rdram", 0); if (ftruncate(f, 8 << 20)) return 0;
+	int f = ram_file = memfd_create("rdram", 0); if (ftruncate(f, 8 << 20)) return 0;
 	for (int i = 0; i < 2; i++) { void *w = (void *)(0x10000000 + i * 0x20000000), *p = mmap(w, rdram_size, 3, MAP_SHARED | MAP_FIXED, f, 0); if (p != w) return 0; }
 	rdram = mmap(NULL, 8 << 20, 3, MAP_SHARED, f, 0);
 	struct sigaction a = {   .sa_sigaction = segv_first, .sa_flags = SA_SIGINFO | SA_NODEFER }; sigaction(SIGSEGV, &a, NULL); sigaction(SIGBUS, &a, NULL);
-	return rdram != MAP_FAILED;
+	mem_map = map_more; return rdram != MAP_FAILED;
 }
 #endif
 

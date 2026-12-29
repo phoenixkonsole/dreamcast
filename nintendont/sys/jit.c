@@ -563,7 +563,9 @@ static void check_failed(int i) {                   /* only where addresses are 
 	*b |= (int)(o - b) - 2; t_reg = -1;
 }
 static int mem_const(int rs, s32 imm, u32 *at) { if (rs && !(q.konst & BIT(rs))) return 0; *at = v_const(rs) + imm; return 1; }
-static int in_ram(u32 a) { return (a & 0xC0000000) == 0x80000000 && (a & 0x1FFFFFFF) < rdram_size; }
+static int in_ram(u32 a) { return ((a & 0xC0000000) == 0x80000000 && (a & 0x1FFFFFFF) < rdram_size) || mem_direct(a); }
+/* where a fixed address is on this machine. What the TLB has put somewhere is used where the MMU has it: that can change */
+static u32 place_of(u32 at) { return at >= 0xC0000000 ? at + ((u32)J_SHIFT << 24) : (u32)(uintptr_t)rdram + (at & 0x7FFFFF); }
 /* register for the address of an access of 4 bytes: r1 and a distance, or -1 with r0 seen from r3 */
 /* which registers are multiples of 4 before each instruction: those that words were read by, and what was made from them */
 static u32 even_at[MOST + 4];
@@ -637,7 +639,7 @@ static void load(int i, int rt, int rs, s32 imm, int size, int is_signed) {     
 		done(rt, d); return;
 	}
 	u32 at; int d = rt ? def(rt, 2) : 2;
-	if (mem_const(rs, imm, &at)) { constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFF & ~((1u << size) - 1))) ^ flip[size], 0); E(0x6000 | d << 8 | size); }
+	if (mem_const(rs, imm, &at)) { constant((place_of(at) & ~((1u << size) - 1)) ^ flip[size], 0); E(0x6000 | d << 8 | size); }
 	else {
 		int k = near(i, rs, imm, size);
 		if (k >= 0) { if (size == 2) LDL(k, 1, d); else { E((size ? 0x8500 : 0x8400) | 1 << 4 | k >> size); if (is_signed) size ? EXTSW(0, d) : EXTSB(0, d); else size ? EXTUW(0, d) : EXTUB(0, d); if (rt) done(rt, d); return; } } else { addr0(rs, imm, flip[size]); E(0x000C | size | d << 8 | 3 << 4); }
@@ -654,7 +656,7 @@ static void store(int i, int rt, int rs, s32 imm, int size) {
 		if (c) constant(at, 4); else if (imm >= -128 && imm < 128) { if (imm) ADDI(imm, 4); } else { constant(imm, 0); ADD(0, 4); }
 		MOVI(size, 6); call_c(jit_store); after_call(); check_failed(i); return;
 	}
-	if (mem_const(rs, imm, &at)) { int h = use(rt, 2); constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFF & ~((1u << size) - 1))) ^ flip[size], 0); E(0x2000 | h << 4 | size); return; }
+	if (mem_const(rs, imm, &at)) { int h = use(rt, 2); constant((place_of(at) & ~((1u << size) - 1)) ^ flip[size], 0); E(0x2000 | h << 4 | size); return; }
 	int k = near(i, rs, imm, size), h = use(rt, size == 2 ? 2 : 0);
 	if (k >= 0) { if (size == 2) STL(h, k, 1); else { if (h) MOV(h, 0); E((size ? 0x8100 : 0x8000) | 1 << 4 | k >> size); } return; }
 	if (!h) { MOV(0, 2); h = 2; }
@@ -970,7 +972,7 @@ static void translate_(int i) {
 			if (k == 57) { E(0x055A); MOVI(2, 6); call_c(jit_store); after_call(); check_failed(i); return; }
 			MOVI(2, 5); call_c(jit_load); after_call(); check_failed(i); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
 		}
-		if (mem_const(rs, imm, &at)) { if (k == 57) { int h = fuse(rt, 0); constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); E(0xF00A | 0 << 8 | h << 4); } else { constant((u32)(uintptr_t)(rdram + (at & 0x7FFFFC)), 0); int h = fdef(rt, 0); E(0xF008 | h << 8); fdone(rt, h); } return; }
+		if (mem_const(rs, imm, &at)) { if (k == 57) { int h = fuse(rt, 0); constant(place_of(at & ~3u), 0); E(0xF00A | 0 << 8 | h << 4); } else { constant(place_of(at & ~3u), 0); int h = fdef(rt, 0); E(0xF008 | h << 8); fdone(rt, h); } return; }
 		if (base_reg != rs || imm - base_k < -128 || imm - base_k > 127) {      /* are there more like this? */
 			int more = 0; for (int j = i + 1; j < nins && j < i + 24; j++) { u32 p = ins[j].op; int c = p >> 26; if ((c == 49 || c == 57 || c == 35 || c == 43) && (int)(p >> 21 & 31) == rs && (s16)p - imm < 61 && (s16)p - imm > -61) more++; if (writes(p) & BIT(rs)) break; }
 			if (more > 1) near(i, rs, imm, 2);
@@ -1469,7 +1471,8 @@ void jit_fault(Frame *f) {
 	case 1: st = 1; a = R(n) + (i & 15) * 4; break;
 	case 8: size = i >> 8 & 1; st = !(i & 0x400); a = R(m) + ((i & 15) << size); if (st) m = 0; else n = 0; break;       /* the value in r0 */
 	case 5: a = R(m) + (i & 15) * 4; break;
-	case 15: fl = 1; st = (i & 15) == 7; a = R(0) + R(st ? n : m); break;
+	case 2: size = i & 3; st = 1; a = R(n); break; case 6: size = i & 3; a = R(m); break;
+	case 15: fl = 1; st = (i & 15) == 7 || (i & 15) == 10; a = R(st ? n : m) + ((i & 15) < 8 ? R(0) : 0); break;
 	default: fatal("access %04x at %08x", i, (unsigned)pc); return;
 	}
 	a -= (u32)J_SHIFT << 24; a ^= size == 0 ? 3 : size == 1 ? 2 : 0;

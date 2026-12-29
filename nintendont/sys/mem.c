@@ -74,12 +74,28 @@ u32 mem_code(u32 pc) {
 	if (*c && *c != (page | p >> 12)) cpu_moved(*c << 12 & 0x7FF000);
 	last_page = page; last_place = p & ~4095u; *c = page | p >> 12; return p;
 }
+/* Large pages above 0xC0000000 are put into the MMU of this machine, then translated programs get at them without a call.
+ * Only pieces of 1 MB for reading and writing; everything else goes through mem_phys */
+void (*mem_map)(u32 a, u32 to);                     /* by the platform: this MB is there from now on; to ~0: no longer */
+static u32 big[8];                                  /* what is there: the address, or 0. An entry is given away once */
+int mem_direct(u32 a) { if (a < 0xC0000000) return 0; for (int x = 0; x < 8; x++) if (big[x] == (a & 0xFFF00000)) return 1; return 0; }
+static void map_big(int i, int on) {
+	u32 half = (tlb[i].mask + 0x2000) >> 1, lo; if (!mem_map || half < 1 << 20 || tlb[i].hi < 0xC0000000 || (on && !(tlb[i].lo[0] & tlb[i].lo[1] & 1))) return;
+	for (u32 k = 0; k < half * 2 && k < 32 << 20; k += 1 << 20) {
+		u32 a = tlb[i].hi + k, p = found(i, a, &lo);
+		if (!on) { for (int x = 0; x < 8; x++) if (big[x] == a) { big[x] = 1; mem_map(a, ~0u); } continue; }
+		if (p == ~0u || (lo & 6) != 6 || p & 0xFFFFF || p >= rdram_size) continue;
+		int x = 0; while (x < 8 && big[x]) x++; if (x == 8) return;
+		big[x] = a; mem_map(a, p);
+	}
+}
 void tlb_write(int i) {
 	u32 m = cpu.cop0[C0_MASK] & 0x1FFE000, l0 = cpu.cop0[C0_LO0], l1 = cpu.cop0[C0_LO1];
 	/* The start of many programs makes entries for a debugger, at 0xC0000000 or to places where no N64 has anything */
 	int code = (l0 & 2 && (l0 >> 6) < 0x20000) || (l1 & 2 && (l1 >> 6) < 0x20000);
+	map_big(i, 0);
 	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = l0; tlb[i].lo[1] = l1;
-	tlb_forget();
+	tlb_forget(); map_big(i, 1);
 	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves */
 	if (code && (tlb[i].hi < 0x80000000 || tlb[i].hi >= 0xC0000000)) { mapped = 1; cpu_forget(~0u, 0); }
 	u32 pages = ((m | 0x1FFF) + 1) >> 12; if (pages > 2048) pages = 2048;
