@@ -90,6 +90,16 @@ dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-m
 dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation_mdm tr_main tr_world tr_light tr_mesh tr_cmesh tr_level tr_backend tr_model) \
   $(addprefix main/qcommon/,cm_trace cm_test) main/game/q_math main/client/snd_mix main/client/snd_adpcm sys/et_gl sys/et_pvr
 dc_SYS   := et_sys et_pack et_pad et_stubs et_cin et_gl et_pvr et_texture et_dc
+# make ALIGN=1 OUT=../build/etalign: finds what only the real console refuses, see sys/et_align.cpp
+ifdef ALIGN
+dc_OPT   += -DET_ALIGN -fsanitize=alignment
+ALIGN_OBJ := $(OUT)/dc/sys/et_align.o
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload spu_memread spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+$(ALIGN_OBJ): sys/et_align.cpp
+	@mkdir -p $(dir $@)
+	kos-c++ -c -O2 -DET_ALIGN -fsanitize=alignment $< -o $@
+endif
+
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
@@ -100,8 +110,8 @@ $(OUT)/host/et: $(host_ALL)
 	$(host_CXX) -Wl,--gc-sections -o $@ $^ -lm
 
 dc: $(OUT)/dc/et.elf
-$(OUT)/dc/et.elf: $(dc_ALL)
-	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+$(OUT)/dc/et.elf: $(dc_ALL) $(ALIGN_OBJ)
+	kos-c++ -Wl,--gc-sections $(ALIGN_WRAP) -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 
 # what the image creator ships

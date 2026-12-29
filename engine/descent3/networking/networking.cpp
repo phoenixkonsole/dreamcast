@@ -457,6 +457,13 @@ struct reliable_header {
   uint8_t data[NETBUFFERSIZE]; // Packet data
 };
 
+// The number in an acknowledgement; the data of a packet is not aligned.
+static uint32_t nw_PacketId(const uint8_t *data) {
+  uint32_t id;
+  memcpy(&id, data, sizeof(id));
+  return INTEL_INT(id);
+}
+
 #define RELIABLE_PACKET_HEADER_ONLY_SIZE (sizeof(reliable_header) - NETBUFFERSIZE)
 #define MAX_PING_HISTORY 10
 
@@ -1432,9 +1439,7 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
           // this is our connection to the server
           if ((serverconn != -1)) {
             if (rcv_buff.type == RNT_ACK) {
-              int *acknum = (int *)&rcv_buff.data;
-              *acknum = INTEL_INT(*acknum);
-              if (*acknum == (~CONNECTSEQ & 0xffff)) {
+              if ((int)nw_PacketId(rcv_buff.data) == (~CONNECTSEQ & 0xffff)) {
                 rsocket->status = RNF_CONNECTED;
                 LOG_WARNING << "Got ACK for IAMHERE!";
               }
@@ -1480,11 +1485,10 @@ void nw_WorkReliable(uint8_t *data, int len, network_address *naddr) {
           rsocket->ping_pos = 0;
         }
         for (i = 0; i < MAXNETBUFFERS; i++) {
-          uint32_t *acksig = (uint32_t *)&rcv_buff.data;
-          *acksig = INTEL_INT(*acksig);
+          const uint32_t acksig = nw_PacketId(rcv_buff.data);
           if (rsocket)
             if (rsocket->sbuffers[i])
-              if (rsocket->ssequence[i] == *acksig) {
+              if (rsocket->ssequence[i] == acksig) {
                 // mprintf(0,"Received ACK %d\n",*acksig);
                 mem_free(rsocket->sbuffers[i]);
                 rsocket->sbuffers[i] = nullptr;
@@ -1577,8 +1581,7 @@ void nw_HandleConnectResponse(uint8_t *data, int len, network_address *server_ad
 
   LOG_DEBUG << "Got a connect response!";
   if (ack_header.type == RNT_ACK) {
-    int *acknum = (int *)&ack_header.data;
-    if (INTEL_INT(*acknum) == CONNECTSEQ) {
+    if (nw_PacketId(ack_header.data) == CONNECTSEQ) {
       // if(memcmp(&rcv_addr,&sockaddr,sizeof(SOCKADDR))==0)
       {
         for (i = 1; i < MAXRELIABLESOCKETS; i++) {
@@ -1945,10 +1948,10 @@ int nw_psnet_buffer_get_next_by_packet_id(uint8_t *data, int *length, uint32_t p
 
   // search until we find the lowest packet index id#
   for (idx = 0; idx < MAX_PACKET_BUFFERS; idx++) {
-    uint32_t *thisid;
-    thisid = (uint32_t *)&Psnet_buffers[idx].from_addr.address;
+    uint32_t thisid;
+    memcpy(&thisid, &Psnet_buffers[idx].from_addr.address, sizeof(thisid));
     // if we found the buffer
-    if ((Psnet_buffers[idx].sequence_number == Psnet_lowest_id) && (packet_id == *thisid)) {
+    if ((Psnet_buffers[idx].sequence_number == Psnet_lowest_id) && (packet_id == thisid)) {
       found_buf = 1;
       break;
     }

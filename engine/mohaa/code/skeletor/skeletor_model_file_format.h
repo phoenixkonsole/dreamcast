@@ -47,7 +47,8 @@ typedef enum {
     HRTYPE_ROTATEBOTH180Y
 } hoseRotType_t;
 
-typedef struct boneFileData_s {
+// lies in the file at any address: the SH-4 stops at a number that is not at a multiple of four
+typedef struct __attribute__((packed)) boneFileData_s {
     char       name[32];
     char       parent[32];
     boneType_t boneType;

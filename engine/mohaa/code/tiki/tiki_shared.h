@@ -228,6 +228,7 @@ typedef struct {
     char      name[64];
 } skelBoneName_t;
 
+// lies in the file at any address: the SH-4 stops at a number that is not at a multiple of four
 typedef struct {
     int  ident;
     char name[64];
@@ -239,7 +240,7 @@ typedef struct {
     int  ofsCollapse;
     int  ofsEnd;
     int  ofsCollapseIndex;
-} skelSurface_t;
+} __attribute__((packed)) skelSurface_t;
 
 typedef short int skelIndex_t;
 

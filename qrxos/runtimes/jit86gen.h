@@ -202,7 +202,7 @@ static int j86_even2(j86_gen *g, const j86_op *o)               /* of 2? */
 }
 static j86_way1 j86_flatway(j86_gen *g, const j86_op *o, unsigned kind, unsigned z, unsigned dst, se_cold **cold, int whole)
 {
-    int st = kind != C_LD, one = o->idx == J_NONE && o->seg == J_NONE && o->base != J_NONE && !(o->soft & 2), al, lim = 0;
+    int st = kind != C_LD, sure, one = o->idx == J_NONE && o->seg == J_NONE && o->base != J_NONE && !(o->soft & 2), al, lim = 0;
     j86_way1 w = { 0, 4, 0 };
     al = z && !(z == 2 ? j86_even(g, o) : j86_even2(g, o));
     if (st) {
@@ -212,20 +212,22 @@ static j86_way1 j86_flatway(j86_gen *g, const j86_op *o, unsigned kind, unsigned
     }
     *cold = NULL;
     if (al || lim) {
-        unsigned r, b2 = 0, s;
+        unsigned r, b2 = 0, s, h = J86_ODDBIT(g->o->eip);
         se_cold *k;
+        sure = one && al && !(o->disp & (z == 2 ? 3 : 1)) && !(g->c->j_state->odd[h >> 5] >> (h & 31) & 1);
         j86_room(g);
         r = j86_ea(g, o);
         if (kind == C_RW && r != 4) { S_MOV(r, 4); r = 4; }
         if (al) { S_MOV(r, 0); S_TSTI(z == 2 ? 3 : 1); if (lim) b2 = se_br(e, 0); }
         if (lim) S_CMPHS(5, r);
-        if (fp_live(g)) { s = se_own(e, g->o->eip); se_own(e, 0); se_own(e, fp_word(g)); se_own(e, g->fp.tagm | g->fp.tago << 16); }
+        if (fp_live(g)) { s = se_own(e, g->o->eip); se_own(e, sure ? J86_HOST(J86_SURE) : 0); se_own(e, fp_word(g)); se_own(e, g->fp.tagm | g->fp.tago << 16); }
+        else if (al) { s = se_own(e, g->o->eip); se_own(e, sure ? J86_HOST(J86_SURE) : 0); }
         else s = se_word(e, g->o->eip);
         *cold = k = j86_cold(g, kind + z, r, dst, s - 2);
         k->branch2 = (uint16_t)b2;
         if (one) {
-            if (al && z == 2 && !(o->disp & 3)) g->al |= 1u << o->base;
-            if (al && !(o->disp & 1)) g->ev |= 1u << o->base;
+            if (sure && z == 2) g->al |= 1u << o->base;
+            if (sure) g->ev |= 1u << o->base;
             if (lim && (int32_t)o->disp > -4096 && (int32_t)o->disp < 0x100000) { g->hi |= 1u << o->base; g->low[o->base] = (int32_t)o->disp; }
         }
         w.r = (uint8_t)r;
