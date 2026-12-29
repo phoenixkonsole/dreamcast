@@ -79,13 +79,25 @@ void cpu_mtc0(int r, u32 v) {
 	}
 }
 
+/* A thread for idle times that counts its rounds, with interrupts off for each: jal, a0 = 1, load, + 1, store, jal, a0 = v0, and back.
+ * The rounds until the next event are counted at once */
+static int counts_idle(u32 ra, u64 t, u32 gap) {
+	const u32 *p = &RAM32((ra - 36) & 0x7FFFFF); u32 b = p[9], to = b >> 26 == 2 ? (ra & 0xF0000000) | b << 6 >> 4 : b >> 16 == 0x1000 ? ra + 4 + ((s32)(s16)b << 2) : 0;
+	if (to != ra - 36 || p[10] || p[0] >> 26 != 3 || p[7] != p[0] || p[1] != 0x24040001 || (p[8] != 0x00402021 && p[8] != 0x00402025) || p[4] >> 26 != 9 || (p[4] & 0xFFFF) != 1) return 0;
+	u32 at = (p[2] << 16) + (s16)p[3]; if (p[2] >> 26 != 15 || p[5] >> 26 != 15 || p[3] >> 26 != 35 || p[6] >> 26 != 43 || at != (p[5] << 16) + (s16)p[6] || (at & 0xC0000003) != 0x80000000 || (at & 0x1FFFFFFF) >= rdram_size) return 0;
+	if (cpu.left > 0 && cpu.due > t) { RAM32(at & 0x7FFFFF) += (u32)(cpu.due - t) / gap; cpu.left = 0; }
+	return 1;
+}
 /* The same for a loop that takes a lock, looks at something and gives the lock back: interrupts are allowed at the same place,
  * with the same registers and the same stack after the same time, 20 times. Who counts has the number in one of them */
 static void same_again(u32 ra, u32 sp) {
-	static struct { u32 ra, sp, gap, sum; int count; u64 at; } w[8], *e; e = &w[(ra >> 2 ^ ra >> 5 ^ sp >> 3) & 7]; u64 t = now(); u32 g = t - e->at < 30000 ? (u32)(t - e->at) : 0; e->at = t;
+	static struct { u32 ra, sp, gap, sum; int count, vain, rest; u64 at; } w[8], *e; e = &w[(ra >> 2 ^ ra >> 5 ^ sp >> 3) & 7];
+	if (e->rest) { e->rest--; return; }
+	u64 t = now(); u32 g = t - e->at < 30000 ? (u32)(t - e->at) : 0; e->at = t;
 	if (e->ra != ra || e->sp != sp || !g || g != e->gap) { e->ra = ra; e->sp = sp; e->gap = g; e->count = 0; return; }
+	if (e->count < 3 && counts_idle(ra, t, g)) return;
 	u32 sum = 0; const u32 *s = &RAM32(sp & 0x7FFFFF); for (int i = 1; i < 32; i++) if (i != 26 && i != 27) sum = (sum << 5 | sum >> 27) * 5 + cpu.lo[i]; for (int i = 0; i < 16; i++) sum = (sum << 5 | sum >> 27) * 5 + s[i];
-	if (sum != e->sum) { e->sum = sum; e->count = 0; } else if (++e->count > 20 && cpu.left > 0) cpu.left = 0;
+	if (sum != e->sum) { e->sum = sum; e->count = 0; if (++e->vain > 100) { e->vain = 90; e->rest = 3000; } } else if (++e->count > 20 && cpu.left > 0) cpu.left = 0;
 }
 /* Programs that wait without the operating system knowing it: they ask for a message, get -1 and ask again. The function that
  * allows interrupts returns to "j end; v0 = -1" then. When the same questions come at the same distance again and again
