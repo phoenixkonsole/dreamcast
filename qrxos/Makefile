@@ -1,11 +1,17 @@
 # QRX OS One for Dreamcast. Needs KallistiOS (environ.sh sourced); see README.md
-O := ../build/qrxos
-D := ../dist/qrxos
+# make disc ALIGN=1: a disc of its own that reports accesses at addresses a real SH-4 stops at, see kernel/align.c
+O := ../build/qrxos$(if $(ALIGN),-align)
+D := ../dist/qrxos$(if $(ALIGN),-align)
 QRXOSONE ?=
 CC := kos-cc
 INC := -Isdk/include
+ifdef ALIGN
+CC += -fsanitize=alignment -DQRX_ALIGN
+export QRX_CFLAGS := -fsanitize=alignment -DQRX_ALIGN
+WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy sq_set16 sq_set32 spu_memload spu_memload_sq cdrom_read_sectors_ex cdrom_stream_request,-Wl,--wrap=$(f))
+endif
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
-KSRC := main video qgl qhg qflat draw input sound midi net proc loader ramfs console cmds shell aros_glue
+KSRC := main align video qgl qhg qflat draw input sound midi net proc loader ramfs console cmds shell aros_glue
 ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)
@@ -18,7 +24,8 @@ $(KSRC:%=$(O)/k/%.o): $(O)/k/%.o: kernel/%.c kernel/kernel.h sdk/include/qrx/qrx
 $(ASRC:%=$(O)/k/%.o): $(O)/k/%.o: kernel/%.c kernel/aros_int.h sdk/include/qrx/qrx.h $(PROTO) | $(O)/k
 	$(CC) -O2 $(WARN) -Wno-pointer-sign -std=gnu17 $(INC) -c $< -o $@
 $(O)/k/exports.c: tools/exports.py kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h $(PROTO) | $(O)/k
-	python3 tools/exports.py $@ kernel/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h $(PROTO)
+	(cat kernel/exports.txt; echo $(if $(ALIGN),__ubsan_handle_type_mismatch_v1 __ubsan_handle_type_mismatch_v1_abort)) > $(O)/k/exports.txt
+	python3 tools/exports.py $@ $(O)/k/exports.txt sdk/include/qrx/qrx.h sdk/include/qrx/qgl.h sdk/include/qrx/qhg.h $(PROTO)
 $(O)/k/exports.o: $(O)/k/exports.c
 	$(CC) -O2 -fno-builtin -c $< -o $@
 $(O)/assets/fonts.bin: tools/assets.py
@@ -27,7 +34,7 @@ $(O)/k/data.o: $(O)/assets/fonts.bin | $(O)/k
 	printf '.section .rodata\n.align 5\n.globl _font_data\n_font_data: .incbin "$(O)/assets/fonts.bin"\n.align 5\n.globl _icon_data\n_icon_data: .incbin "$(O)/assets/icons.bin"\n' > $(O)/k/data.s
 	kos-as $(O)/k/data.s -o $@
 $(O)/qrxos.elf: $(KOBJ)
-	$(CC) -Wl,--wrap=fs_read,--wrap=fs_close -o $@ $(KOBJ) -L$(KOS_BASE)/addons/lib/dreamcast -lppp -lkosutils -lm
+	$(CC) -Wl,--wrap=fs_read,--wrap=fs_close $(WRAP) -o $@ $(KOBJ) -L$(KOS_BASE)/addons/lib/dreamcast -lppp -lkosutils -lm
 	sh-elf-size $@
 
 # ---- the disc's files: $(D)/sys is SYS:

@@ -129,14 +129,25 @@ uint32_t qw_flat_commit(qwin *w, uint32_t a, uint32_t n)
 /* The piece is full, but there is other memory: a big block can be there, also at its real address. */
 #define FLAT_SPARE 0x90000u
 static struct { uint32_t a; void *p; } extra[16];
-static int flat_can(uint32_t n)
+static int flat_fits(uint32_t n)
 {
     uint32_t f, t, v;
     void *p;
     qrx_meminfo(&f, &t, &v);
-    if (n < 0x8000u || f < n + FLAT_SPARE || extra[15].p || !(p = memalign(X86_PAGE_SIZE, n + X86_PAGE_SIZE))) return 0;
+    if (f < n + FLAT_SPARE || !(p = memalign(X86_PAGE_SIZE, n + X86_PAGE_SIZE))) return 0;
     free(p);
     return 1;
+}
+static int flat_can(uint32_t n)
+{
+    int i, whole = 0, gone = 0;
+    if (n < 0x8000u || extra[15].p) return 0;
+    if (flat_fits(n)) return 1;
+    /* While DirectDraw has the whole screen nobody sees the pictures of the windows (1 MB for 640 x 400), and they are
+     * drawn again when they are needed. Doom 95 needs that memory: without it all of it gets several times slower. */
+    for (i = 0; flat_w && i < QW_MAXWND; i++) if (flat_w->wnd[i].used && flat_w->wnd[i].fs_w > 0) whole = 1;
+    for (i = 1; whole && i < QW_MAXWND; i++) if (flat_w->wnd[i].used && flat_w->wnd[i].surf.pix) { free(flat_w->wnd[i].surf.pix); flat_w->wnd[i].surf.pix = NULL; gone = 1; }
+    return gone && flat_fits(n);
 }
 static uint32_t flat_extra(qwin *w, uint32_t n)
 {

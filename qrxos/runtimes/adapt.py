@@ -151,7 +151,8 @@ tree('core', {
                    ('(c->top << 11)', 'X87_TOP(c)'), ('c->ftw | 0xFFFF0000u', 'X87_TAGS(c) | 0xFFFF0000u'),
                    ('c->fcw = m_r16(c, a); c->fsw', 'X87_PLAIN(c); c->fcw = m_r16(c, a); c->fsw'), ('c->fcw = 0x037F; c->fsw = 0;', 'X87_PLAIN(c); c->fcw = 0x037F; c->fsw = 0;')],
     'qrx86simd.h': [('((unsigned)c->top << 11)', '(unsigned)X87_TOP(c)'), ('    for (i = 0; i < 8; i++) if (((c->ftw >> (2 * i)) & 3u) != 3u)', '    for (i = 0; i < 8; i++) if (((X87_TAGS(c) >> (2 * i)) & 3u) != 3u)'), ('    c->top = (c->fsw >> 11) & 7;', '    c->top = (c->fsw >> 11) & 7; c->fp_rot = 0;')],
-    'qrx86core.h': [(hot, ''), ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
+    'qrx86core.h': [(hot, ''), ('xmm[8][4] __attribute__((aligned(16)))', 'xmm[8][4] __attribute__((aligned(8)))'),       # what malloc gives; 16 was for NEON
+                    ('    int lf_op, lf_sz;\n', '    int16_t lf_op, lf_sz;\n'),
                     ('int      x86_push(x86cpu *c, uint32_t v);', '''/* flat memory: a program loaded where its memory really is (jit86.h). Pages put anywhere else end that */
 #define X86_PG_TEXT 16u    /* code of a library, which nobody writes to */
 void     x86_pack(x86cpu *c);           /* its memory may be packed when it runs low (zip_dc.h) */
