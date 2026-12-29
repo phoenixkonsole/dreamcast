@@ -699,6 +699,9 @@ again:
 	if ((u32)o & 2) E(NOP);
 	if (bad) { o = start; if (nops > 1) { most = nops / 2; goto again; } return NULL; }
 	for (int i = 0; i < nops; i++) mark(at_pc[i], ops[i].len);
+#ifdef ALIGN
+	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("68000", (u16 *)start, (u16 *)o);
+#endif
 	icache_sync_range((uintptr_t)start, (o - start) * 2);
 	Block *k = blocks + nblocks; k->pc = pc; k->code = code;
 	int s = pc >> 1 & ((1 << H68) - 1); k->next = look[s]; look[s] = nblocks++;
