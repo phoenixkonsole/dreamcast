@@ -132,5 +132,5 @@ void rdp_vi(void);                          /* vertical blank: shows the picture
 void ai_play(u32 addr, u32 n, u32 rate);    /* given by the platform: n bytes in RDRAM, 16 bit, two channels */
 void fatal(const char *f, ...);
 void say(const char *f, ...);               /* for the log */
-extern struct Stats { u32 tasks, rsp_ops, tris, rects, tex, lists, shown, instr; } stats;
+extern struct Stats { u32 tasks, rsp_ops, tris, rects, tex, again, lists, shown, instr; } stats;
 #endif
