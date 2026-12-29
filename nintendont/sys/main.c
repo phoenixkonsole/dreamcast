@@ -350,14 +350,18 @@ int main(void) {
 		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
 		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too. But many programs go one
 		 * step further with each picture they make: when these get fewer the whole game is in slow motion, and nothing is
-		 * won. So the brake is let go again when it costs pictures, unless the game is far too slow without it */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_slow; static u32 since, less, made, hold, down, again = 600, quiet = 900; static s64 behind; static u64 began;
+		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
+		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too */
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow; static u32 since, less, made, hold, down, again = 600, quiet = 900, ease, eased = 600; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
-			int m = (int)(stats.shown - made), slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
-			if (old >= 0) { if (m * 100 < old_made * 93 && !old_slow) { cpu_pace(old); hold = frames + quiet; if (quiet < 14400) quiet *= 4; } old = -1; }
-			else if (lates > 100 && pace < PACE && late > behind - 6000 && (slow || frames >= hold)) {
-				old = pace; old_made = m; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; }
+			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
+			if (old > pace) {                        /* less brake was tried: does it make more pictures? */
+				if (rate * 100 > old_rate * 107) { eased = 600; ease = frames; hold = frames + quiet; } else { cpu_pace(old); if (eased < 9600) eased *= 2; ease = frames + eased; } old = -1; }
+			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); hold = frames + (old_slow ? 900 : quiet); if (!old_slow && quiet < 14400) quiet *= 4; } old = -1; }
+			else if (slow && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
+			else if (lates > 100 && pace < PACE && late > behind - 6000 && frames >= hold) {
+				old = pace; old_made = m; old_rate = rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 600) ease = frames + 600; }
 			else if (pace > 6 && !slow && frames >= down) { cpu_pace(pace - 2); less = frames; down = frames + again; }
 			behind = late; lates = 0; since = frames; made = stats.shown; began = now; }
 		  if (calm > enough && pace > (PACE < 4 ? PACE : 4)) { cpu_pace(pace - 1); calm = 0; less = frames; } }
