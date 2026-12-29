@@ -60,7 +60,8 @@ static void plain(void) {
 		else { static const u8 f[] = { 28, 29, 20, 22, 23, 30, 31 }; int y = f[rnd(7)]; put(s << 21 | t << 16 | (y < 28 ? d << 11 : 0) | y); if (y >= 28 && rnd(2)) put(d << 11 | 18); }
 	} else if (k == 99) {                           /* the data cache, and the registers for the TLB */
 		static const u8 c[] = { 1, 5, 25, 21 }, r[] = { 0, 2, 3, 5, 10 };
-		if (rnd(3) == 0) put(47u << 26 | base() << 21 | c[rnd(4)] << 16 | rnd(16) * 4); else if (rnd(2)) put(16u << 26 | 4 << 21 | s << 16 | r[rnd(5)] << 11); else put(16u << 26 | d << 16 | r[rnd(5)] << 11);
+		if (d && rnd(4) == 0) { put(9u << 26 | 1 << 16 | 0xFFFE); put(16u << 26 | d << 16 | 12 << 11); put(d << 21 | 1 << 16 | d << 11 | 36); put(16u << 26 | 4 << 21 | d << 16 | 12 << 11); if (rnd(2)) { put(13u << 26 | d << 21 | d << 16 | 1); put(16u << 26 | 4 << 21 | d << 16 | 12 << 11); } }
+		else if (rnd(3) == 0) put(47u << 26 | base() << 21 | c[rnd(4)] << 16 | rnd(16) * 4); else if (rnd(2)) put(16u << 26 | 4 << 21 | s << 16 | r[rnd(5)] << 11); else put(16u << 26 | d << 16 | r[rnd(5)] << 11);
 	} else put(35u << 26 | base() << 21 | d << 16 | rnd(16) * 4);
 }
 static u32 slot_(void) { int n = nc; do { nc = n; plain(); } while (nc != n + 1); u32 v = code[n]; nc = n; return v; }

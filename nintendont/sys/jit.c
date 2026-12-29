@@ -956,8 +956,12 @@ static void translate_(int i) {
 		if (rs == 0 && (rd == C0_COUNT || rd == C0_RANDOM)) { save_low(); MOVI(rd, 4); call_c(jit_mfc0); after_call(); if (rt) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return; }
 		if (only_kept(op)) { int h = use(rt, 2); constant((u32)(uintptr_t)&cpu.cop0[rd], 0); E(0x2002 | h << 4); return; }
 		if (rs == 4 && !ins[i].slot) {
-			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
-			TST(0, 0); q_abort(); return;
+			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); u16 *p = NULL;
+			if (rd == C0_STATUS) {          /* interrupts are only switched off, or stay so: nothing else can come of it */
+				constant((u32)(uintptr_t)&cpu.cop0[C0_STATUS], 1); LDL(0, 1, 0); SHLR(0); SHLL(0); CMPEQ(5, 0); E(0x8B01); p = o; NOP(); STL(5, 0, 1);
+			}
+			MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
+			TST(0, 0); q_abort(); if (p) *p = 0xA000 | (int)(o - p - 2); return;
 		}
 		if (rs == 0 && rd != C0_COUNT && rd != C0_RANDOM) { if (!rt) return; constant((u32)(uintptr_t)&cpu.cop0[rd], 0); int d = def(rt, 2); E(0x6002 | d << 8); done(rt, d); return; } break;
 	case 17: if (fpu(i)) return;

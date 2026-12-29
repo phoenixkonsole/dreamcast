@@ -59,6 +59,13 @@ static void depth_measure(void) {
 	if (near_iw > 1) { if (nearest * 4 > near_iw) far_since = 0; else if (++far_since == 30) { near_iw = nearest * 2 > 1 ? nearest * 2 : 1; far_since = 0; } else return; }
 	nearest = 0;
 }
+/* A rectangle may have a fixed depth, in the numbers of the N64. These lie on a line over 1/w, and which one the triangles tell:
+ * line_b * z + line_a = 1/w. line_age: the picture it is from, 0: not known */
+static float line_a, line_b; static u32 line_age;
+static void depth_line(const Point *a, const Point *b, u32 now) {
+	float d = a->iw - b->iw, h = a->z - b->z; if (fabsf(d) < a->iw * .02f || d * h >= 0 || a->z <= 0 || b->z <= 0 || a->z >= 1 || b->z >= 1) return;
+	line_b = d / h; line_a = a->iw - line_b * a->z; line_age = now;
+}
 static void depth_reset(void) { zlevel = 1 / 430000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
@@ -849,7 +856,11 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 	}
 	/* one line for all: exactly on the edge between two rounding would choose. The N64 counts in 1/32, so this never reaches the next */
 	if (!l.smooth) { if (!du) { *hu0 += 1 / 64.f; *hu1 = *hu0; } if (!dv) { *ve0 += 1 / 64.f; *ve1 = *ve0; } }
-	float z; if (rdp.lo & 4 && using_z()) z = base_of_depth() * DEEP * (1 - (rdp.primz & 0x7FFF) / 32768.f) + zbase; else z = order();
+	float z; if (rdp.lo & 4 && using_z()) {
+		float v = (rdp.primz & 0x7FFF) / 32768.f, base = base_of_depth(), k = 1 - v;
+		if (line_age && frame_no - line_age < 3) { k = (line_a + line_b * v) / near_iw; if (k < 0) k = 0; if (k > 1) k = 1; line_age = frame_no - 1; }       /* the next triangle tells it anew */
+		z = base * DEEP * k + base;
+	} else z = order();
 	draw_look(&l); rdp.dirty |= 0;
 	quad(fx0 * xs, fy0 * ys, fx1 * xs, fy1 * ys, z, s0 * st.us + st.uo, t0 * st.vs + st.vo, s1 * st.us + st.uo, t1 * st.vs + st.vo, flip, solid_argb, solid_oargb);
 }
@@ -895,6 +906,7 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 	if (z) base = base_of_depth() * DEEP; else base = order();
 	if (a->iw > most) most = a->iw; if (b->iw > most) most = b->iw; if (c->iw > most) most = c->iw;
 	if (most > 1) { float m = a->iw > b->iw ? a->iw : b->iw; if (c->iw > m) m = c->iw; if (m > nearest) nearest = m; }
+	if (z && line_age != frame_no) { if (a->iw > 0 && b->iw > 0 && c->iw > 0) { depth_line(a, b, frame_no); if (line_age != frame_no) depth_line(a, c, frame_no); } else line_age = 0; }
 	near_iw = most; float scale = base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
 	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	Corner *o = draw_room(3); if (!o) return;
