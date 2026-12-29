@@ -11,6 +11,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 - **Medal of Honor** and **Spearhead:** look, speed, volume, music and subtitles are kept on the memory card (2 blocks)
 - **Sega Saturn emulator:**
   - Moving 2D figures are no longer torn into stripes (Golden Axe: The Duel, Marvel Super Heroes, Sonic 3D), and Steep Slope Sliders shows its rider
+  - Street Fighter Zero 2: figures no longer disappear when they are hit
   - New recompiler for the DSP of the Saturn. Sonic R, Shining Force III, Fighting Vipers and films run faster
   - 85 programs were tried: demos, films and homebrew, no full version of a game. The [README](../saturn/README.md) lists how fast each one is
   - Known: the second battle of Shining Force III mostly runs at 65 to 80 % of the speed
@@ -27,6 +28,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 - **Medal of Honor** und **Spearhead:** Blickrichtung, Tempo, Lautstärke, Musik und Untertitel bleiben auf der Memory Card gespeichert (2 Blöcke)
 - **Saturn-Emulator:**
   - Bewegte 2D-Figuren sind nicht mehr in Streifen zerrissen (Golden Axe: The Duel, Marvel Super Heroes, Sonic 3D), und Steep Slope Sliders zeigt den Fahrer
+  - Street Fighter Zero 2: Figuren verschwinden bei Treffern nicht mehr
   - Neuer Recompiler für den DSP des Saturn. Sonic R, Shining Force III, Fighting Vipers und Filme laufen schneller
   - 85 Programme sind ausprobiert: Demos, Filme und Homebrew, keine Vollversion eines Spiels. Die [README](../saturn/README.md) nennt das Tempo jedes Programms
   - Bekannt: Der zweite Kampf von Shining Force III läuft meist mit 65 bis 80 % des Tempos
