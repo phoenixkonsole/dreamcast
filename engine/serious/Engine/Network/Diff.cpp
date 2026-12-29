@@ -93,7 +93,7 @@ void MakeInfos(CStaticStackArray<EntityBlockInfo> &aebi,
   UBYTE *pub = pubFirst;
   while (pub<pubBlock+slSize) {
     // if no more entities
-    if (*(ULONG*)pub != ENT4) {
+    if (*(ULONG_ANY*)pub != ENT4) {
       pubEnd = pub;
       // stop
       return;
@@ -104,11 +104,11 @@ void MakeInfos(CStaticStackArray<EntityBlockInfo> &aebi,
     pub+=sizeof(ULONG);
 
     // get id and size
-    ULONG ulID = *(ULONG*)pub;
+    ULONG ulID = *(ULONG_ANY*)pub;
     ebi.ebi_ulID     = ulID;
     pub+=sizeof(ULONG);
 
-    SLONG slSizeChunk = *(SLONG*)pub;
+    SLONG slSizeChunk = *(SLONG_ANY*)pub;
     pub+=sizeof(ULONG);
     ebi.ebi_slSize   = slSizeChunk+sizeof(SLONG)*3;
 
@@ -121,14 +121,14 @@ UBYTE *FindFirstEntity(UBYTE *pubBlock, SLONG slSize)
 {
   UBYTE *pub = pubBlock;
   while (pub<pubBlock+slSize) {
-    if (*(ULONG*)pub == ENT4) {
+    if (*(ULONG_ANY*)pub == ENT4) {
       UBYTE *pubTmp = pub;
       pubTmp+=sizeof(ULONG);
-      //ULONG ulID = *(ULONG*)pubTmp;
+      //ULONG ulID = *(ULONG_ANY*)pubTmp;
       pubTmp+=sizeof(ULONG);
-      SLONG slSizeChunk = *(SLONG*)pubTmp;
+      SLONG slSizeChunk = *(SLONG_ANY*)pubTmp;
       pubTmp+=sizeof(ULONG);
-      if (*(ULONG*)(pubTmp+slSizeChunk) == ENT4) {
+      if (*(ULONG_ANY*)(pubTmp+slSizeChunk) == ENT4) {
         return pub;
       }
     }
@@ -226,13 +226,13 @@ void UnDiff_t(void)
   SLONG slSizeOldStream = 0;
   //SLONG slSizeOutStream = 0;
   // get header with size of files
-  if (*(SLONG*)pubNew!=DIFF) {
+  if (*(SLONG_ANY*)pubNew!=DIFF) {
     ThrowF_t(TRANS("Not a DIFF stream!"));
   }
   pubNew+=sizeof(SLONG);
-  slSizeOldStream = *(SLONG*)pubNew; pubNew+=sizeof(SLONG);
-  /* slSizeOutStream = *(SLONG*)pubNew; */ pubNew+=sizeof(SLONG);
-  ULONG ulCRC =  *(ULONG*)pubNew; pubNew+=sizeof(ULONG);
+  slSizeOldStream = *(SLONG_ANY*)pubNew; pubNew+=sizeof(SLONG);
+  /* slSizeOutStream = *(SLONG_ANY*)pubNew; */ pubNew+=sizeof(SLONG);
+  ULONG ulCRC =  *(ULONG_ANY*)pubNew; pubNew+=sizeof(ULONG);
 
   CRC_Start(_ulCRC);
 
@@ -247,8 +247,8 @@ void UnDiff_t(void)
     // if block type is 'copy from old file'
     case DIFF_OLD: {
       // get data offset and size
-      SLONG slOffsetOld = *(SLONG*)pubNew;  pubNew+=sizeof(SLONG);
-      SLONG slSizeOld = *(SLONG*)pubNew;    pubNew+=sizeof(SLONG);
+      SLONG slOffsetOld = *(SLONG_ANY*)pubNew;  pubNew+=sizeof(SLONG);
+      SLONG slSizeOld = *(SLONG_ANY*)pubNew;    pubNew+=sizeof(SLONG);
       // copy it from there
       (*_pstrmOut).Write_t(_pubOld+slOffsetOld, slSizeOld);
       CRC_AddBlock(_ulCRC, _pubOld+slOffsetOld, slSizeOld);
@@ -256,7 +256,7 @@ void UnDiff_t(void)
     // if block type is 'copy from new file'
     case DIFF_NEW: {
       // get data size
-      SLONG slSizeNew = *(SLONG*)pubNew;    pubNew+=sizeof(SLONG);
+      SLONG slSizeNew = *(SLONG_ANY*)pubNew;    pubNew+=sizeof(SLONG);
       // copy it from there
       (*_pstrmOut).Write_t(pubNew, slSizeNew);
       CRC_AddBlock(_ulCRC, pubNew, slSizeNew);
@@ -265,9 +265,9 @@ void UnDiff_t(void)
     // if block type is 'xor between an old block and a new block'
     case DIFF_XOR: {
       // get data offset and sizes
-      SLONG slOffsetOld = *(SLONG*)pubNew;  pubNew+=sizeof(SLONG);
-      SLONG slSizeOld = *(SLONG*)pubNew;    pubNew+=sizeof(SLONG);
-      SLONG slSizeNew = *(SLONG*)pubNew;    pubNew+=sizeof(SLONG);
+      SLONG slOffsetOld = *(SLONG_ANY*)pubNew;  pubNew+=sizeof(SLONG);
+      SLONG slSizeOld = *(SLONG_ANY*)pubNew;    pubNew+=sizeof(SLONG);
+      SLONG slSizeNew = *(SLONG_ANY*)pubNew;    pubNew+=sizeof(SLONG);
 
       // xor it
       SLONG slSizeXor = Min(slSizeOld, slSizeNew);

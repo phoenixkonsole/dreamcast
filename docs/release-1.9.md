@@ -49,6 +49,7 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - **Split screen for two to four players**, one controller each: cooperative, scorematch and fragmatch, under Split screen in the title menu. With four players big fights are slow (8 to 10 pictures a second in the emulator). No network play
 - The game now runs at the right speed when the picture rate is low, with one player too
 - Sounds are no longer cut off at their end
+- **Black screen at the start on real consoles fixed.** Found and tested in an emulator, not yet confirmed on a real console. If the game stops, a blue screen now shows why
 
 ### Command & Conquer: Renegade
 
@@ -69,6 +70,10 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 - Cars keep their windows at a distance, and tracks fade in instead of popping up
 - TORCS in Flycast: mostly 46 to 60 frames per second alone, 31 to 42 with four players. Heavy tracks are slower: Ruudskogen alone 29 to 45, and Ruudskogen, Alpine 2 and Forza with four players 22 to 34
 - Speed Dreams in Flycast with eight cars: mostly 47 to 60 frames per second alone, 37 to 49 with two players and 29 to 39 with four; about 25 in the crowd at the start with four. The longer view costs a little speed compared with 1.8
+
+### Doom 3
+
+- **Full version:** the creator no longer stops with "'h' format requires -32768 <= number <= 32767". Very large beams and glowing surfaces were too long for the format of the maps. If a map still fails, the log now names it
 
 ### Please note
 
@@ -122,6 +127,7 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - **Geteilter Bildschirm für zwei bis vier Spieler**, je ein Controller: gemeinsam, nach Punkten oder nach Abschüssen, unter Split screen im Titelmenü. Zu viert sind große Kämpfe langsam (8 bis 10 Bilder je Sekunde im Emulator). Kein Netzwerkspiel
 - Das Spiel läuft jetzt auch bei wenigen Bildern je Sekunde im richtigen Tempo, auch allein
 - Geräusche werden am Ende nicht mehr abgeschnitten
+- **Das schwarze Bild beim Start auf echten Konsolen ist behoben.** Im Emulator gefunden und geprüft, auf einer echten Konsole noch nicht bestätigt. Bleibt das Spiel stehen, zeigt ein blauer Bildschirm den Grund
 
 ### Command & Conquer: Renegade
 
@@ -142,6 +148,10 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 - Autos behalten von Weitem ihre Fenster, und Strecken blenden ein, statt plötzlich aufzutauchen
 - TORCS in Flycast: allein meist 46 bis 60 Bilder pro Sekunde, zu viert 31 bis 42. Aufwendige Strecken sind langsamer: Ruudskogen allein 29 bis 45, Ruudskogen, Alpine 2 und Forza zu viert 22 bis 34
 - Speed Dreams in Flycast mit acht Autos: allein meist 47 bis 60 Bilder pro Sekunde, zu zweit 37 bis 49, zu viert 29 bis 39, zu viert im Gedränge am Start etwa 25. Die weitere Sicht kostet gegenüber 1.8 etwas Tempo
+
+### Doom 3
+
+- **Vollversion:** Der Creator bricht nicht mehr mit „'h' format requires -32768 <= number <= 32767“ ab. Sehr große Strahlen und Leuchtflächen waren zu lang für das Format der Karten. Sollte eine Karte trotzdem scheitern, nennt das Protokoll sie jetzt beim Namen
 
 ### Bitte beachten
 

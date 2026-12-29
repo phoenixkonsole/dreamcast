@@ -58,10 +58,10 @@ inline CChunkID::CChunkID(const char *strString /*= "    "*/) {
 };
 /* Comparison operator. */
 inline int CChunkID::operator==(const CChunkID &cidOther) const {
-  return (*((ULONG *)&cid_ID[0]) == *((ULONG *)&cidOther.cid_ID[0]));
+  return (*((ULONG_ANY *)&cid_ID[0]) == *((ULONG_ANY *)&cidOther.cid_ID[0]));
 };
 inline int CChunkID::operator!=(const CChunkID &cidOther) const {
-  return (*((ULONG *)&cid_ID[0]) != *((ULONG *)&cidOther.cid_ID[0]));
+  return (*((ULONG_ANY *)&cid_ID[0]) != *((ULONG_ANY *)&cidOther.cid_ID[0]));
 };
 
 /*
