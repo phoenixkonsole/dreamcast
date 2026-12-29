@@ -13,6 +13,7 @@
 #include <Entities/PlayerWeapons.h>
 #include <stddef.h>
 #include "sam_save.h"
+#include "sam_input.h"
 #include "sam_xz.h"
 
 SamSave samSave;
@@ -20,6 +21,15 @@ bool samSaveApply = false;
 SamNext samNext;
 bool samLeave = false, samStateFailed = false;
 static CTString _strLast;        // the level of the last call
+
+static void TakeControls( const void *pv)
+{
+  SamControls c;
+  memcpy( &c, pv, sizeof(c));
+  if( memcmp( c.magic, samControls.magic, sizeof(c.magic))!=0) return;
+  for( INDEX i=0; i<4; i++) c.pad[i].speed = Clamp( INDEX(c.pad[i].speed), INDEX(1), INDEX(10));
+  samControls = c;
+}
 
 void Sam_NewGame(void) { _strLast = ""; }
 
@@ -168,7 +178,7 @@ void Sam_StateLoaded(void)
 
 #ifdef _arch_dreamcast
 
-static const char *SAVE_NAME = "SERIOUSSAM_1", *APP_NAME = "SERIOUSSAMDC";
+static const char *SAVE_NAME = "SERIOUSSAM_1", *CONTROLS_NAME = "SERIOUSSAM_C", *APP_NAME = "SERIOUSSAMDC";
 enum { HEADER = 128+512 };         // with one icon
 
 static maple_device_t *Card( int i) { return maple_enum_type( i, MAPLE_FUNC_MEMCARD); }
@@ -196,6 +206,15 @@ void Sam_LoadCard(void)
     if( pub==NULL) continue;
     free( pub);
     if( samSave.magic[0]==0 || save.count>samSave.count) samSave = save;
+  }
+  for( int i=0; (dev=Card(i))!=NULL; i++) {
+    void *pv = NULL;  int size = 0;
+    if( vmufs_read( dev, CONTROLS_NAME, &pv, &size)<0 || pv==NULL) continue;
+    vmu_pkg_t pkg;
+    const bool bOk = vmu_pkg_parse( (uint8_t*)pv, size, &pkg)==0 && pkg.data_len>=(int)sizeof(SamControls);
+    if( bOk) TakeControls( pkg.data);
+    free( pv);
+    if( bOk) break;
   }
 }
 
@@ -227,6 +246,49 @@ static uint16_t Crc( const uint8_t *pub, int size)
   return n;
 }
 
+// pub: room for the header, the data and zeros up to a whole block
+static void Header( uint8_t *pub, int slData, int size, const char *strLong)
+{
+  // an S in the colours of the game
+  static const char *const apstr[7] = { " ### ", "#   #", "#    ", " ### ", "    #", "#   #", " ### " };
+  memset( pub, 0, HEADER);
+  vmu_hdr_t &hdr = *(vmu_hdr_t*)pub;
+  uint8_t *const icon = pub+128;
+  for( int y=0; y<28; y++) for( int x=0; x<20; x++) {
+    if( apstr[y/4][x/4]=='#') icon[(y+2)*16+(x+6)/2] |= (x&1) ? 1 : 16;
+  }
+  memset( hdr.desc_short, ' ', sizeof(hdr.desc_short));
+  memcpy( hdr.desc_short, "Serious Sam", 11);
+  memset( hdr.desc_long, ' ', sizeof(hdr.desc_long));
+  memcpy( hdr.desc_long, strLong, Min( strlen(strLong), sizeof(hdr.desc_long)));
+  strcpy( hdr.app_id, APP_NAME);
+  hdr.icon_cnt = 1;
+  hdr.data_len = slData;
+  hdr.icon_pal[0] = 0xF420;
+  hdr.icon_pal[1] = 0xFFA0;
+  memset( pub+HEADER+slData, 0, size-HEADER-slData);
+  hdr.crc = Crc( pub, HEADER+slData);
+}
+
+const char *Sam_StoreControls(void)
+{
+  maple_device_t *dev, *devTo = NULL;
+  if( Card(0)==NULL) return "No memory card: kept until you switch off";
+  static uint8_t aub[1024] __attribute__((aligned(32)));
+  memcpy( aub+HEADER, &samControls, sizeof(samControls));
+  Header( aub, sizeof(samControls), sizeof(aub), "Controls");
+  for( int i=0; (dev=Card(i))!=NULL && devTo==NULL; i++) {
+    void *pv = NULL;  int size = 0;
+    if( vmufs_read( dev, CONTROLS_NAME, &pv, &size)>=0 && pv!=NULL) devTo = dev;
+    free( pv);
+  }
+  for( int i=0; (dev=Card(i))!=NULL && devTo==NULL; i++) if( vmufs_free_blocks(dev)>=2) devTo = dev;
+  if( devTo==NULL) return "Memory card full: kept until you switch off";
+  const int status = vmufs_write( devTo, CONTROLS_NAME, aub, sizeof(aub), VMUFS_OVERWRITE);
+  printf( "[SAM] saved controls: %d\n", status);
+  return status==0 ? NULL : "Memory card error: kept until you switch off";
+}
+
 // pub: a header, samSave and what follows it; room up to a whole block
 static const char *Store( uint8_t *pub, int slData)
 {
@@ -245,26 +307,8 @@ static const char *Store( uint8_t *pub, int slData)
   }
   count++;
   memcpy( pub+HEADER+offsetof(SamSave,count), &count, sizeof(count));
-  // an S in the colours of the game
-  static const char *const apstr[7] = { " ### ", "#   #", "#    ", " ### ", "    #", "#   #", " ### " };
-  memset( pub, 0, HEADER);
-  vmu_hdr_t &hdr = *(vmu_hdr_t*)pub;
-  uint8_t *const icon = pub+128;
-  for( int y=0; y<28; y++) for( int x=0; x<20; x++) {
-    if( apstr[y/4][x/4]=='#') icon[(y+2)*16+(x+6)/2] |= (x&1) ? 1 : 16;
-  }
-  memset( hdr.desc_short, ' ', sizeof(hdr.desc_short));
-  memcpy( hdr.desc_short, "Serious Sam", 11);
-  memset( hdr.desc_long, ' ', sizeof(hdr.desc_long));
   const CTString strLevel = CTFileName(CTString(samSave.level)).FileName();
-  memcpy( hdr.desc_long, (const char*)strLevel, Min( INDEX(strLevel.Length()), INDEX(sizeof(hdr.desc_long))));
-  strcpy( hdr.app_id, APP_NAME);
-  hdr.icon_cnt = 1;
-  hdr.data_len = slData;
-  hdr.icon_pal[0] = 0xF420;
-  hdr.icon_pal[1] = 0xFFA0;
-  memset( pub+HEADER+slData, 0, size-HEADER-slData);
-  hdr.crc = Crc( pub, HEADER+slData);
+  Header( pub, slData, size, strLevel);
   // the card that has one, else the first with room
   int status = -7;
   for( int i=0; (dev=Card(i))!=NULL && devTo==NULL; i++) if( vmufs_free_blocks(dev)*512>=size) devTo = dev;
@@ -286,9 +330,24 @@ enum { HEADER = 0, MAXSTATE = 64*1024 };
 
 static CTString Name(void) { return CTString( getenv("SAM_DATA") ? getenv("SAM_DATA") : ".")+"/sam.sav"; }
 static bool HaveCard(void) { return true; }
+static CTString ControlsName(void) { return CTString( getenv("SAM_DATA") ? getenv("SAM_DATA") : ".")+"/controls.sav"; }
+
+const char *Sam_StoreControls(void)
+{
+  FILE *f = fopen( ControlsName(), "wb");
+  if( f==NULL) return "The controls are not saved";
+  fwrite( &samControls, sizeof(samControls), 1, f);
+  fclose(f);
+  return NULL;
+}
 
 void Sam_LoadCard(void)
 {
+  if( FILE *f = fopen( ControlsName(), "rb")) {
+    SamControls c;
+    if( fread( &c, sizeof(c), 1, f)==1) TakeControls( &c);
+    fclose(f);
+  }
   FILE *f = fopen( Name(), "rb");
   if( f==NULL) return;
   if( fread( &samSave, sizeof(samSave), 1, f)!=1 || memcmp( samSave.magic, "SAM2", 4)!=0) memset( &samSave, 0, sizeof(samSave));
