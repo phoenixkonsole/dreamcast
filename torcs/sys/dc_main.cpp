@@ -39,7 +39,7 @@ typedef struct {
     uint8_t lang, music, effects, mph;
     uint8_t track, laps, rivals, skill, humans;
     struct { uint8_t car, paint, manual, noaids, view; } who[TC_MAXHUMAN];
-    uint8_t pad[3];
+    uint8_t feel[2], pad;                                  /* half a byte for each controller: how strongly it steers, 1 to 9; 0 means 5 */
     float best[NTRACKMAX];
     Season season;                                         /* not in the files of the first version */
 } Save;
@@ -139,30 +139,42 @@ typedef struct {
     float steer, gas, brake;
     int hu, hd, back;                                      /* held */
     int up, down, left, right, a, b, x, y, start;          /* pressed since the last look */
+    int again;                                             /* up .. right come from holding on */
+    int higher, lower;                                     /* gears: only the pad, or the stick would shift by accident */
 } Pad;
 static Pad pads[TC_MAXHUMAN], any;
+static int in_race(void);
+static int feel_of(int k) { const int f = opt.feel[k >> 1] >> (k & 1) * 4 & 15; return f < 1 || f > 9 ? 5 : f; }
+static void feel_set(int k, int f) { uint8_t *b = &opt.feel[k >> 1]; const int at = (k & 1) * 4; *b = (*b & ~(15 << at)) | f << at; dirty = 1; }
 #ifdef TC_TOUR
 static void tour(float dt);
 static int touring;
 #endif
-static void read_pads(void) {
+static void read_pads(float dt) {
     static uint32_t old_[4];
-    static int sx_[4], sy_[4];
+    static int sx_[4], sy_[4], held_[4];
+    static float long_[4], turn_[4];
     memset(&any, 0, sizeof any);
     for (int k = 0; k < TC_MAXHUMAN; k++) {
         Pad *p = &pads[k];
         memset(p, 0, sizeof *p);
         maple_device_t *d = maple_enum_dev(k, 0);
         cont_state_t *s = d && d->info.functions & MAPLE_FUNC_CONTROLLER ? (cont_state_t *)maple_dev_status(d) : NULL;
-        if (!s) { old_[k] = ~0u; continue; }
+        if (!s) { old_[k] = ~0u; held_[k] = 0; turn_[k] = 0; continue; }
         p->there = 1;
         uint32_t b = s->buttons, n = b & ~old_[k];
         old_[k] = b;
         float x = s->joyx / 128.0f;
         x = fabsf(x) < .08f ? 0 : (x - (x > 0 ? .08f : -.08f)) / .92f;
-        x *= .5f + .5f * fabsf(x);                         /* finer around the middle */
-        if (b & CONT_DPAD_LEFT) x = -1;
-        if (b & CONT_DPAD_RIGHT) x = 1;
+        const int feel = feel_of(k);
+        const float fine = .5f - .1f * (feel - 5);
+        x *= 1 - fine + fine * fabsf(x);                   /* finer around the middle */
+        const int way = !!(b & CONT_DPAD_RIGHT) - !!(b & CONT_DPAD_LEFT);
+        if (way) {                                         /* the pad knows only all or nothing: when it shall be gentle, it takes a while */
+            if (turn_[k] * way < 0) turn_[k] = 0;
+            turn_[k] = feel < 5 ? clampf(turn_[k] + way * dt / (.12f * (5 - feel)), -1, 1) : way;
+            x = turn_[k];
+        } else turn_[k] = 0;
         p->steer = -clampf(x, -1, 1);
         p->gas = b & CONT_A ? 1 : s->rtrig / 255.0f;
         p->brake = b & CONT_B ? 1 : s->ltrig / 255.0f;
@@ -171,12 +183,17 @@ static void read_pads(void) {
         p->up = (n & CONT_DPAD_UP) || (sy < 0 && sy_[k] >= 0); p->down = (n & CONT_DPAD_DOWN) || (sy > 0 && sy_[k] <= 0);
         p->left = (n & CONT_DPAD_LEFT) || (sx < 0 && sx_[k] >= 0); p->right = (n & CONT_DPAD_RIGHT) || (sx > 0 && sx_[k] <= 0);
         sx_[k] = sx; sy_[k] = sy;
+        p->higher = (n & CONT_DPAD_UP) && !way; p->lower = (n & CONT_DPAD_DOWN) && !way;
+        const int held = ((b & CONT_DPAD_UP) || sy < 0) | ((b & CONT_DPAD_DOWN) || sy > 0) << 1 | ((b & CONT_DPAD_LEFT) || sx < 0) << 2 | ((b & CONT_DPAD_RIGHT) || sx > 0) << 3;
+        if (!held || held != held_[k] || in_race()) long_[k] = 0;
+        else if ((long_[k] += dt) > .45f) { long_[k] -= .09f; p->again = 1; p->up = held & 1; p->down = held >> 1 & 1; p->left = held >> 2 & 1; p->right = held >> 3 & 1; }
+        held_[k] = held;
         p->a = !!(n & CONT_A); p->b = !!(n & CONT_B); p->x = !!(n & CONT_X); p->y = !!(n & CONT_Y); p->start = !!(n & CONT_START);
     }
 #ifdef TC_TOUR
     tour(1 / 60.0f);
 #endif
-    for (int k = 0; k < TC_MAXHUMAN; k++) { const Pad *p = &pads[k]; any.up |= p->up; any.down |= p->down; any.left |= p->left; any.right |= p->right; any.a |= p->a; any.b |= p->b; any.x |= p->x; any.y |= p->y; any.start |= p->start; }
+    for (int k = 0; k < TC_MAXHUMAN; k++) { const Pad *p = &pads[k]; any.up |= p->up; any.down |= p->down; any.left |= p->left; any.right |= p->right; any.a |= p->a; any.b |= p->b; any.x |= p->x; any.y |= p->y; any.start |= p->start; any.again |= p->again; }
 }
 
 #ifdef TC_PROF
@@ -187,12 +204,26 @@ static void read_pads(void) {
 #endif
 
 /* ---------------------------------------------------------------- states */
-enum { S_TITLE, S_MAIN, S_CARS, S_TRACK, S_OPTIONS, S_ABOUT, S_SETUP, S_SEASON, S_RACE, S_PAUSE, S_RESULT };
+enum { S_TITLE, S_MAIN, S_CARS, S_TRACK, S_OPTIONS, S_ABOUT, S_SETUP, S_SEASON, S_KEYS, S_RACE, S_PAUSE, S_PAUSEKEYS, S_RESULT };
 static int state, row, practice, demo, champ;                /* champ: menus and races of the championship */
+static int in_race(void) { return state == S_RACE; }
+static int stopped(void) { return state == S_PAUSE || state == S_PAUSEKEYS; }
 static float idle;
 static Pic title, menupic;
 static View views[MAXVIEW];
 static int port_of[TC_MAXHUMAN] = { 0, 1, 2, 3 };           /* the controller of each player: free sockets between them do not matter */
+/* who had a controller that is gone goes on with one that nobody uses; the settings go along */
+static void find_pad(int *port, const int *all, int n) {
+    if (pads[*port].there) return;
+    for (int k = 0; k < TC_MAXHUMAN; k++) {
+        int used = !pads[k].there;
+        for (int i = 0; i < n; i++) used |= all[i] == k;
+        if (used) continue;
+        opt.who[k].manual = opt.who[*port].manual; opt.who[k].noaids = opt.who[*port].noaids; opt.who[k].view = opt.who[*port].view;
+        *port = k;
+        return;
+    }
+}
 static int nviews, engines[TC_MAXCARS], places[TC_MAXCARS];
 static float scales[TC_MAXCARS], ended;
 static const TrackRec *here;
@@ -361,7 +392,8 @@ static void simulate(float dt) {
         TcPad *t = &tc_pads[i];
         const Pad *p = &pads[port_of[i]];
         const tCarElt *c = tc_human_car(i);
-        t->steer = p->steer; t->gas = p->gas; t->brake = p->brake; t->up |= p->up && fabsf(p->steer) < .9f; t->down |= p->down && fabsf(p->steer) < .9f;
+        const float most = c ? 1 + .018f * fabsf(c->_speed_x) : 1, more = 1 + .08f * (feel_of(port_of[i]) - 5);           /* fast cars get less of it */
+        t->steer = more > 1 ? clampf(p->steer * more, -most, most) : p->steer; t->gas = p->gas; t->brake = p->brake; t->up |= p->higher; t->down |= p->lower;
         t->limit = (p->hd && !tc_setup.manual[i]) || (c && !tc_setup.noaids[i] && in_pits(c));
     }
 #ifdef TC_TOUR
@@ -494,12 +526,52 @@ static void hud(void) {
         else { const float x = nviews == 2 ? 430 : 320, s = nviews == 2 ? 92 : 84; box(x - s / 2 - 8, 240 - s / 2 - 8, x + s / 2 + 8, 240 + s / 2 + 8, 0xa0101620, 0xa0101620); map_at(x, 240, s, 1); }
     }
 }
-static const char *pause_line(int i) { return i == 0 ? T("Weiter", "Continue") : i == 1 ? T("Neu starten", "Restart") : T("Aufhören", "Quit"); }
+#define NPAUSE 4
+static const char *pause_line(int i) { return i == 0 ? T("Weiter", "Continue") : i == 1 ? T("Neu starten", "Restart") : i == 2 ? T("Steuerung", "Controls") : T("Aufhören", "Quit"); }
 static void draw_pause(void) {
     hud();
-    box(190, 150, 450, 330, 0xe0182234, 0xe00a0e16);
-    center(320, 164, .8f, WHITE, "PAUSE");
-    for (int i = 0; i < 3; i++) center(320, 212 + i * 34, .65f, i == row ? GOLD : PALE, pause_line(i));
+    box(180, 126, 460, 354, 0xe8182234, 0xe80a0e16);
+    center(320, 134, .8f, WHITE, "PAUSE");
+    for (int i = 0; i < NPAUSE; i++) {
+        const float y = 178 + i * 36;
+        if (i == row) box(192, y, 448, y + 33, 0xe0c02820, 0xe0801410);
+        center(320, y + 3, .65f, i == row ? WHITE : PALE, pause_line(i));
+    }
+    for (int i = 0; i < nviews; i++) if (!pads[port_of[i]].there) {
+        char b[64];
+        snprintf(b, sizeof b, T("Controller von Spieler %d fehlt", "Controller of player %d is missing"), port_of[i] + 1);
+        center(320, 328, .4f, GOLD, b);
+        break;
+    }
+}
+/* what the keys do, and how strongly each controller steers */
+static void keys_table(float y) {
+    static const char *const l[2][8][2] = { {
+        { "Stick, Steuerkreuz links/rechts", "lenken" }, { "R oder A", "Gas" }, { "L oder B", "Bremse, im Stand rückwärts" }, { "X", "nach hinten sehen" }, { "Y", "andere Kamera" },
+        { "Steuerkreuz oben/unten", "schalten (Handschaltung)" }, { "Steuerkreuz unten, Automatik", "Tempo für die Boxengasse" }, { "START", "Pause" } }, {
+        { "Stick, D-pad left/right", "steer" }, { "R or A", "throttle" }, { "L or B", "brake, reverse when standing" }, { "X", "look back" }, { "Y", "other camera" },
+        { "D-pad up/down", "shift (manual gears)" }, { "D-pad down, automatic gears", "pit lane speed" }, { "START", "pause" } } };
+    box(40, y, 600, y + 220, 0xd8182028, 0xd80a0e14);
+    for (int i = 0; i < 8; i++) { text(56, y + 6 + i * 26, .48f, GOLD, "%s", l[opt.lang][i][0]); text(330, y + 6 + i * 26, .48f, WHITE, "%s", l[opt.lang][i][1]); }
+    text(40, y + 230, .5f, WHITE, "%s", T("Lenkempfindlichkeit: links/rechts am eigenen Controller", "Steering strength: left/right on your own controller"));
+    for (int i = 0; i < TC_MAXHUMAN; i++) {
+        const float x = 40 + i * 142;
+        const int on = pads[i].there;
+        char b[24];
+        box(x, y + 258, x + 134, y + 314, on ? 0xe0c02820 : 0xb0202a38, on ? 0xe0801410 : 0xb0101620);
+        snprintf(b, sizeof b, "%s %d", T("Spieler", "Player"), i + 1);
+        if (on) box(x, y + 258, x + 134, y + 262, colour[i], colour[i]);
+        center(x + 67, y + 262, .38f, on ? WHITE : DIM, b);
+        if (on) snprintf(b, sizeof b, "<  %d  >", feel_of(i)); else snprintf(b, sizeof b, "%s", T("frei", "free"));
+        center(x + 67, y + 281, .6f, on ? WHITE : DIM, b);
+    }
+}
+static void draw_pausekeys(void) {
+    hud();
+    box(20, 40, 620, 440, 0xf0182234, 0xf00a0e16);
+    center(320, 46, .7f, WHITE, T("Steuerung", "Controls"));
+    keys_table(82);
+    center(320, 408, .45f, PALE, T("B zurück", "B back"));
 }
 
 /* ------------------------------------------------------------------ menus */
@@ -515,20 +587,22 @@ static void draw_title(void) {
     box(0, 400, 640, 480, 0x00000000, 0xc0000000);
     center(320, 428, .65f, fmodf(idle, 1.2f) < .8f ? WHITE : DIM, T("START drücken", "PRESS START"));
 }
-#define NMAIN 5
+static void draw_keys(void) { frame_box(T("Steuerung", "Controls"), T("Steuerkreuz ändert    B zurück", "D-pad changes    B back")); keys_table(82); }
+#define NMAIN 6
 static void draw_main(void) {
-    const char *l[NMAIN] = { T("Rennen", "Race"), T("Meisterschaft", "Championship"), T("Freies Training", "Practice"), T("Einstellungen", "Settings"), T("Über TORCS", "About TORCS") };
+    const char *l[NMAIN] = { T("Rennen", "Race"), T("Meisterschaft", "Championship"), T("Freies Training", "Practice"), T("Einstellungen", "Settings"), T("Steuerung", "Controls"), T("Über TORCS", "About TORCS") };
     int n = 0;
     frame_box(T("Hauptmenü", "Main menu"), T("A auswählen    B zurück", "A select    B back"));
     for (int i = 0; i < NMAIN; i++) {
-        float y = 88 + i * 54;
-        box(120, y, 520, y + 46, i == row ? 0xe0c02820 : 0xb0202a38, i == row ? 0xe0801410 : 0xb0101620);
-        center(320, y + 7, .85f, i == row ? WHITE : PALE, l[i]);
+        float y = 78 + i * 50;
+        box(120, y, 520, y + 43, i == row ? 0xe0c02820 : 0xb0202a38, i == row ? 0xe0801410 : 0xb0101620);
+        center(320, y + 6, .82f, i == row ? WHITE : PALE, l[i]);
     }
     for (int k = 0; k < TC_MAXHUMAN; k++) n += pads[k].there;
     char b[64];
     snprintf(b, sizeof b, T("%d Controller angeschlossen: 1 bis 4 Spieler", "%d controllers connected: 1 to 4 players"), n);
-    center(320, 370, .5f, n > 1 ? GOLD : PALE, b);
+    if (n == 1) snprintf(b, sizeof b, "%s", T("1 Controller angeschlossen: 1 Spieler", "1 controller connected: 1 player"));
+    center(320, 392, .5f, n > 1 ? GOLD : PALE, b);
 }
 static int joined[TC_MAXHUMAN], ready[TC_MAXHUMAN], part[TC_MAXHUMAN];             /* part: the line this player is on */
 static int njoined(void) { int n = 0; for (int i = 0; i < TC_MAXHUMAN; i++) n += joined[i]; return n; }
@@ -676,7 +750,7 @@ static void draw_season(void) {
 }
 #define NOPTION 4
 static void draw_options(void) {
-    frame_box(T("Einstellungen", "Settings"), T("Steuerkreuz ändert    B zurück", "D-pad changes    B back"));
+    frame_box(T("Einstellungen", "Settings"), T("Steuerkreuz oder A ändert    B zurück", "D-pad or A changes    B back"));
     const char *name[NOPTION] = { T("Sprache", "Language"), T("Musik", "Music"), T("Geräusche", "Effects"), T("Geschwindigkeit", "Speed") };
     char val[NOPTION][24];
     snprintf(val[0], 24, "%s", T("Deutsch", "English")); snprintf(val[1], 24, "%d", opt.music); snprintf(val[2], 24, "%d", opt.effects); snprintf(val[3], 24, "%s", opt.mph ? "mph" : "km/h");
@@ -686,9 +760,6 @@ static void draw_options(void) {
         text(116, y + 9, .65f, i == row ? WHITE : PALE, "%s", name[i]);
         right(524, y + 9, .65f, i == row ? WHITE : PALE, val[i]);
     }
-    text(100, 330, .42f, PALE, "%s", T("R / A  Gas      L / B  Bremse, dann rückwärts", "R / A  throttle      L / B  brake, then reverse"));
-    text(100, 352, .42f, PALE, "%s", T("X  nach hinten sehen      Y  andere Kamera", "X  look back      Y  other camera"));
-    text(100, 374, .42f, PALE, "%s", T("oben / unten  schalten (Hand)      START  Pause", "up / down  shift (manual)      START  pause"));
 }
 static void draw_about(void) {
     frame_box(T("Über TORCS", "About TORCS"), T("B zurück", "B back"));
@@ -804,7 +875,11 @@ static void keep_best(void) {
 static void to_cars(void) {
     go(S_CARS);
     memset(joined, 0, sizeof joined); memset(ready, 0, sizeof ready); memset(part, 0, sizeof part);
-    for (int i = 0; i < TC_MAXHUMAN; i++) { shown_car[i] = -1; joined[i] = pads[i].a || pads[i].start; }
+    for (int i = 0; i < TC_MAXHUMAN; i++) { shown_car[i] = -1; joined[i] = pads[i].a || pads[i].start || pads[i].y; }
+}
+static int keys_step(void) {                               /* 1: done */
+    for (int i = 0; i < TC_MAXHUMAN; i++) { const int d = pads[i].right - pads[i].left, f = feel_of(i); if (d && f + d >= 1 && f + d <= 9) feel_set(i, f + d); }
+    return any.b || any.a || any.start;
 }
 static void menu_step(float dt) {
     if (any.up || any.down || any.left || any.right) snd_play(FX_MENU, 150);
@@ -824,7 +899,7 @@ static void menu_step(float dt) {
             champ = r == 1; practice = r == 2;
             if (champ && opt.season.races) go(S_SEASON);
             else if (r < 3) to_cars();
-            else go(r == 3 ? S_OPTIONS : S_ABOUT);
+            else go(r == 3 ? S_OPTIONS : r == 4 ? S_KEYS : S_ABOUT);
         }
         break;
     case S_CARS: {
@@ -832,20 +907,21 @@ static void menu_step(float dt) {
         for (int i = 0; i < TC_MAXHUMAN; i++) {
             Pad *p = &pads[i];
             auto *w = &opt.who[i];
-            if (!joined[i]) { if (p->a && idle > .1f) joined[i] = 1; if (p->b && !njoined()) { go(S_MAIN); return; } continue; }
+            if (joined[i] && !p->there) { joined[i] = ready[i] = 0; continue; }       /* pulled out: the others need not wait */
+            if (!joined[i]) { if ((p->a || p->start) && idle > .1f) joined[i] = 1; if (p->b && !njoined()) { drop_models(); go(S_MAIN); row = practice ? 2 : champ; return; } continue; }
             n++;
             if (ready[i]) { if (p->b) ready[i] = 0; }
             else {
                 part[i] = cycle(part[i], p->down - p->up, 4);
                 const int d = p->right - p->left;
-                if (d) switch (part[i]) {
+                if (d && !(p->again && part[i] > 1)) switch (part[i]) {
                 case 0: w->car = cycle(w->car, d, base.ncar); w->paint %= cars[w->car].npaint; break;
                 case 1: w->paint = cycle(w->paint, d, cars[w->car].npaint); break;
                 case 2: w->manual ^= 1; break;
                 default: w->noaids ^= 1;
                 }
                 if ((p->a || p->start) && idle > .1f) ready[i] = 1;
-                else if (p->b) { joined[i] = 0; if (!njoined()) { drop_models(); go(S_MAIN); return; } }
+                else if (p->b) { joined[i] = 0; if (!njoined()) { drop_models(); go(S_MAIN); row = practice ? 2 : champ; return; } }
             }
             all &= ready[i];
         }
@@ -877,7 +953,7 @@ static void menu_step(float dt) {
         if (set_races > season_tracks()) set_races = season_tracks();
         if (by) switch (row) {
         case 0: set_races = cycle(set_races - 1, by, season_tracks()) + 1; break;
-        case 1: set_quali ^= 1; break;
+        case 1: if (!any.again) set_quali ^= 1; break;
         case 2: opt.laps = cycle(opt.laps - 1, by, 50) + 1; break;
         case 3: opt.rivals = cycle(opt.rivals > most ? most : opt.rivals, by, most + 1); break;
         default: opt.skill = cycle(opt.skill, by, 4);
@@ -890,30 +966,46 @@ static void menu_step(float dt) {
         const int over = opt.season.at >= opt.season.races;
         if (over ? any.a || any.b || any.start : any.b) { if (over) { memset(&opt.season, 0, sizeof opt.season); dirty = 1; } go(S_MAIN); row = 1; }
         else if (any.y && !over) to_cars();
-        else if (any.a || any.start) start_race();
+        else if (any.a || any.start) {                     /* the controllers may be in other sockets than when this was saved */
+            Season *q = &opt.season;
+            int port[TC_MAXHUMAN];
+            for (int i = 0; i < q->humans; i++) port[i] = q->who[i].port;
+            for (int i = 0; i < q->humans; i++) { find_pad(&port[i], port, q->humans); q->who[i].port = port[i]; }
+            start_race();
+        }
         break;
     }
     case S_OPTIONS:
         row = cycle(row, any.down - any.up, NOPTION);
-        if (by) {
-            if (row == 0) opt.lang ^= 1; else if (row == 1) opt.music = clampf(opt.music + by, 0, 10); else if (row == 2) opt.effects = clampf(opt.effects + by, 0, 10); else opt.mph ^= 1;
+        if (any.a || (by && !(any.again && row % 3 == 0))) {
+            if (row == 0) opt.lang ^= 1; else if (row == 3) opt.mph ^= 1;
+            else { uint8_t *v = row == 1 ? &opt.music : &opt.effects; *v = any.a ? cycle(*v, 1, 11) : (int)clampf(*v + by, 0, 10); }
             snd_music_vol = opt.music; snd_fx_vol = opt.effects;
         }
-        if (any.b || any.a) { dirty = 1; go(S_MAIN); row = 3; }
+        if (any.b || any.start) { dirty = 1; go(S_MAIN); row = 3; }
         break;
     case S_ABOUT:
-        if (any.b || any.a) { go(S_MAIN); row = 4; }
+        if (any.b || any.a || any.start) { go(S_MAIN); row = 5; }
+        break;
+    case S_KEYS:
+        if (keys_step()) { go(S_MAIN); row = 4; }
         break;
     }
     (void)dt;
 }
 static void race_step(float dt) {
     if (state == S_PAUSE) {
-        row = cycle(row, any.down - any.up, 3);
-        if (any.start || any.b || (any.a && row == 0)) { state = S_RACE; return; }
+        row = cycle(row, any.down - any.up, NPAUSE);
+        if (any.start || any.b || (any.a && row == 0)) {
+            for (int i = 0; i < nviews; i++) { find_pad(&port_of[i], port_of, nviews); if (champ) opt.season.who[i].port = port_of[i]; }
+            state = S_RACE;
+            return;
+        }
+        if (any.a && row == 2) { state = S_PAUSEKEYS; return; }
         if (any.a) { const int r = row; keep_best(); race_end(); if (r == 1) { start_race(); } else to_menu(champ ? S_SEASON : S_TRACK), row = 1; }
         return;
     }
+    if (state == S_PAUSEKEYS) { if (keys_step()) state = S_PAUSE; return; }
     if (state == S_RESULT) {
         simulate(dt);
         if (idle < 1) return;
@@ -938,7 +1030,10 @@ static void race_step(float dt) {
     if (strcmp(said, tc_bigmsg)) { strcpy(said, tc_bigmsg); if (!strcmp(said, "Go")) snd_play(FX_GO, 230); else if (said[0]) snd_play(FX_BEEP, 220); }
     if (out == nviews || ReInfo->s->_raceState == RM_RACE_ENDED) ended += dt;
     if (ended > 4) { keep_best(); dirty = 1; if (champ) season_result(); go(S_RESULT); return; }
-    if (any.start) { state = S_PAUSE; row = 0; }
+    static int had;                                        /* whose controller was there: when it goes, the race waits */
+    int lost = 0;
+    for (int i = 0; i < nviews; i++) { const int k = 1 << port_of[i]; if (pads[port_of[i]].there) had |= k; else if (had & k) { had &= ~k; lost = 1; } }
+    if (any.start || lost) { state = S_PAUSE; row = 0; }
 }
 
 #ifdef TC_TOUR
@@ -977,19 +1072,19 @@ static void *game(void *) {
         last = t;
         idle += dt;
         const int was = state;
-        read_pads();
+        read_pads(dt);
         const int racing = state >= S_RACE;
         if (racing) race_step(dt); else menu_step(dt);
         uint64_t u = timer_us_gettime64();
-        if (state >= S_RACE) { const int on = state != S_PAUSE; snd_race(views, on ? nviews : 0, engines, scales); } else { snd_poll(); autosave(); }
-        static void (*const what[])(void) = { draw_title, draw_main, draw_cars_menu, draw_track, draw_options, draw_about, draw_setup, draw_season, hud, draw_pause, draw_result };
+        if (state >= S_RACE) { const int on = !stopped(); snd_race(views, on ? nviews : 0, engines, scales); } else { snd_poll(); autosave(); }
+        static void (*const what[])(void) = { draw_title, draw_main, draw_cars_menu, draw_track, draw_options, draw_about, draw_setup, draw_season, draw_keys, hud, draw_pause, draw_pausekeys, draw_result };
         pvr_wait_ready();
         uint64_t d = timer_us_gettime64();
         const int scene = state >= S_RACE ? nviews : state == S_CARS ? nviews : 0;
 #ifdef TC_PROF
         prof_on = 1;
 #endif
-        rd_frame(views, scene, state == S_PAUSE ? 0 : dt, what[state]);
+        rd_frame(views, scene, stopped() ? 0 : dt, what[state]);
         uint64_t e = timer_us_gettime64();
 #ifdef TC_PROF
         prof_on = 0;
