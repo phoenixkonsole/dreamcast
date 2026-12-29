@@ -1731,48 +1731,45 @@ static void clipped(const P *p, const s16 *c) {
 	if (n > 2) polygon(a, n);
 }
 static void divided(const P *p, const s16 *c) {
-	/* two triangles bend a texture; the Saturn draws lines from side to side, small quads are close to that */
+	/* Two triangles bend a texture; the Saturn draws lines from side to side. In n parts between such lines the middle of each is off by
+	 * e / 4n dots: half a dot at most, as long as 36 parts do. They are one strip */
 	float ex = fabsf(p[0].x - p[1].x + p[2].x - p[3].x), ey = fabsf(p[0].y - p[1].y + p[2].y - p[3].y), e = ex > ey ? ex : ey;
-	e *= D.coarse; int n = e < 2 ? 1 : e < 12 ? 2 : e < 48 ? 4 : 6;      /* cut at the edge each part costs about 4, in strips 2 */
-	/* the lists have to do for all that follow, and the last ones are the nearest: a fair share for each, more for the big ones */
-	if (n > 1 && D.l != TR) { const int share = (list[D.l].end - list[D.l].at - D.left * 8) * (e < 48 ? 2 : 4) / (D.left + 8); while (n > 1 && n * (4 * n + 3) > share) n = n == 6 ? 4 : n / 2; }
-	if (n == 1) { clipped(p, c); return; }
-	float s = 1.0f / n;
+	e *= D.coarse; if (e < 2) { clipped(p, c); return; }
+	int n = e < 72 ? 1 + (int)(e * 0.5f) : 36;
+	if (D.gouraud) {                                 /* the same for the light: one step of 31, but not for any price */
+		const int most = e < 12 ? 4 : e < 48 ? 16 : 36; float l = 0;
+		for (int k = 0; k < 3; k++) { const float d = fabsf(p[0].c[k] - p[1].c[k] + p[2].c[k] - p[3].c[k]); if (d > l) l = d; }
+		int m = 1 + (int)(l * 0.25f); if (m > most) m = most; if (m > n) n = m;
+	}
 	int out = 0; for (int i = 0; i < 4; i++) out |= (p[i].x < c[0]) | (p[i].x > c[2]) | (p[i].y < c[1]) | (p[i].y > c[3]);
-	if (!out) {                                      /* nothing to cut: strips, every point is made once */
-		static Vert row[2][7]; const int all = D.gouraud ? 7 : 4; u32 a, o; color_of(p, &a, &o);
-		for (int j = 0; j <= n; j++) {
-			const float y = j * s; P q; float d[7]; Vert *v = row[j & 1], *up = row[~j & 1];
-			for (int k = 0; k < all; k++) {
-				float l = (&p[0].x)[k] + ((&p[3].x)[k] - (&p[0].x)[k]) * y;
-				d[k] = ((&p[1].x)[k] + ((&p[2].x)[k] - (&p[1].x)[k]) * y - l) * s; (&q.x)[k] = l;
-			}
-			for (int i = 0; i <= n; i++, v++) {
-				if (D.gouraud) color_of(&q, &a, &o);
-				vert(v, 0, q.x * D.fx + ox, q.y * D.fy + oy, D.z, q.u, q.v, a, o);
-				for (int k = 0; k < all; k++) (&q.x)[k] += d[k];
-			}
-			if (!j) continue;
-			v = row[j & 1];
-			if (D.l == TR) for (int i = 0; i < n; i++) {
-				Vert *to = room_blended(&D.h, D.z); if (!to) return;
-				to[0] = up[i]; to[1] = up[i + 1]; to[2] = v[i]; to[3] = v[i + 1]; to[3].flags = 0xF0000000;
-			} else {
-				Vert *to = room(D.l, &D.h, 2 * n + 2); if (!to) return;
-				for (int i = 0; i <= n; i++, to += 2) { to[0] = up[i]; to[1] = v[i]; }
-				to[-1].flags = 0xF0000000;
-			}
+	/* the lists have to do for all that follow, and the last ones are the nearest: a fair share for each, more for the big ones */
+	if (D.l != TR) { const int share = (list[D.l].end - list[D.l].at - D.left * 8) * (e < 48 ? 2 : 4) / (D.left + 8), most = out ? share / 5 : (share - 3) / 2; if (n > most) n = most; }
+	if (n < 2) { clipped(p, c); return; }
+	const float s = 1.0f / n; const int all = D.gouraud ? 7 : 4;
+	P l = p[0], r = p[1]; float dl[7], dr[7];        /* the two sides, and how they go on */
+	for (int k = 0; k < all; k++) { dl[k] = ((&p[3].x)[k] - (&l.x)[k]) * s; dr[k] = ((&p[2].x)[k] - (&r.x)[k]) * s; }
+	if (out) {
+		for (int j = 1; j <= n; j++) {
+			P q[4]; q[0] = l; q[1] = r;
+			if (j == n) l = p[3], r = p[2]; else for (int k = 0; k < all; k++) { (&l.x)[k] += dl[k]; (&r.x)[k] += dr[k]; }
+			q[2] = r; q[3] = l; clipped(q, c);
 		}
 		return;
 	}
-	P g[2][7];
+	u32 a, o; color_of(p, &a, &o);
+	Vert two[2], *to = D.l == TR ? two : room(D.l, &D.h, 2 * n + 2); if (!to) return;
 	for (int j = 0; j <= n; j++) {
-		P *o = g[j & 1];
-		for (int i = 0; i <= n; i++) {
-			float x = i * s, y = j * s, w[4] = { (1 - x) * (1 - y), x * (1 - y), x * y, (1 - x) * y };
-			for (int k = 0; k < 7; k++) (&o[i].x)[k] = (&p[0].x)[k] * w[0] + (&p[1].x)[k] * w[1] + (&p[2].x)[k] * w[2] + (&p[3].x)[k] * w[3];
-		}
-		if (j) for (int i = 0; i < n; i++) { P q[4] = { g[~j & 1][i], g[~j & 1][i + 1], o[i + 1], o[i] }; clipped(q, c); }
+		if (j == n) l = p[3], r = p[2];
+		Vert last[2]; if (D.l == TR) last[0] = two[0], last[1] = two[1];
+		if (D.gouraud) color_of(&l, &a, &o);
+		vert(to, 0, l.x * D.fx + ox, l.y * D.fy + oy, D.z, l.u, l.v, a, o);
+		if (D.gouraud) color_of(&r, &a, &o);
+		vert(to + 1, j == n, r.x * D.fx + ox, r.y * D.fy + oy, D.z, r.u, r.v, a, o);
+		for (int k = 0; k < all; k++) { (&l.x)[k] += dl[k]; (&r.x)[k] += dr[k]; }
+		if (D.l != TR) { to += 2; continue; }
+		if (!j) continue;
+		Vert *v = room_blended(&D.h, D.z); if (!v) return;
+		v[0] = last[0]; v[1] = last[1]; v[2] = two[0]; v[3] = two[1]; v[3].flags = 0xF0000000;
 	}
 }
 /* which of the middles of 16 x 16 dots are hidden */
@@ -1886,6 +1883,7 @@ static void sprites(const Vdp2 *r) {
 				for (int m = 0; m < 4; m++) for (int b = 0; b < 3; b++) { int g = (i->gouraud[m] >> (b * 5) & 31) - 16 + (int)e[b]; p[m].c[b] = g < 0 ? 0 : g > 31 ? 31 : g; }
 			} else if (!black) D.flat = tinted_channel(e[0], 0) << 16 | tinted_channel(e[1], 1) << 8 | tinted_channel(e[2], 2);
 		} else if (D.gouraud) for (int m = 0; m < 4; m++) for (int b = 0; b < 3; b++) p[m].c[b] = i->gouraud[m] >> (b * 5) & 31;
+		if (D.gouraud == 1 && !((i->gouraud[0] ^ i->gouraud[1] | i->gouraud[0] ^ i->gouraud[2] | i->gouraud[0] ^ i->gouraud[3]) & 0x7FFF)) { u32 a; color_of(p, &a, &D.plus); D.flat = a & 0xFFFFFF; D.gouraud = 0; }      /* the same light everywhere */
 		if (i->shape == 5 || i->shape == 6 || i->shape == 7) {      /* lines: as wide as a dot */
 			int lines = i->shape == 6 ? 1 : 4;
 			for (int m = 0; m < lines; m++) {
