@@ -890,7 +890,7 @@ static void ComputeColors( shaderStage_t *pStage ) {
 		break;
 	case CGEN_CONST:
 		for ( i = 0; i < tess.numVertexes; i++ ) {
-			*(int *)tess.svars.colors[i] = *(int *)pStage->constantColor;
+			memcpy( tess.svars.colors[i], pStage->constantColor, 4 );     // not at an address for an int
 		}
 		break;
 	case CGEN_VERTEX:
