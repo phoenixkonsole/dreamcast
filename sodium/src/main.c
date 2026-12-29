@@ -58,7 +58,7 @@ static const Night nights[NEVENTS] = {
     { "Last Man Out", M_KNOCKOUT, 3, 0, 1, 3, 1, 0, 3000 }, { "Clockwork", M_TRIAL, 1, 0, 0, 0, 1, 0, 3000 }, { "Against the Grain", M_CIRCUIT, 2, 1, 1, 3, 1, 0, 3500 }, { "Long Straight", M_DRAG, 2, 0, 1, 3, 2, 0, 4000 },
     { "Smoke Signals", M_DRIFT, 1, 1, 0, 0, 2, 0, 4500 }, { "Rush Hour", M_CIRCUIT, 3, 0, 1, 3, 2, 0, 5500 }, { "No Mercy", M_KNOCKOUT, 3, 1, 1, 3, 3, 0, 7000 }, { "Sodium King", M_CIRCUIT, 4, 0, 1, 3, 3, 0, 12000 } };
 #define NOWN 8
-typedef struct { char magic[4]; uint32_t cash; uint8_t done, car, lang, music, effects, manual, view, started, track, mode, laps, reverse, traffic, rivals, level, song; uint32_t own[NOWN]; Build build[NOWN]; struct { uint32_t id; float lap; } best[16]; uint8_t quiet, blur, more[2]; } Save;      /* quiet: nobody calls; blur: 0 light, 1 full, 2 off */
+typedef struct { char magic[4]; uint32_t cash; uint8_t done, car, lang, music, effects, manual, view, started, track, mode, laps, reverse, traffic, rivals, level, song; uint32_t own[NOWN]; Build build[NOWN]; struct { uint32_t id; float lap; } best[16]; uint8_t quiet, blur, feel, more; } Save;      /* quiet: nobody calls; blur: 0 light, 1 full, 2 off; feel of the stick: 0 normal, 1 soft, 2 direct */
 static Save opt = { .magic = { 'S', 'N', 'S', '1' }, .cash = 3000, .music = 7, .effects = 10, .laps = 2, .traffic = 1, .rivals = 3 };
 static int dirty; static volatile int saving;
 #define SAVEFILE "SODIUM.S"
@@ -72,7 +72,7 @@ static void vmu_load(void) {
     maple_device_t *vmu = maple_enum_type(0, MAPLE_FUNC_MEMCARD); void *b = NULL; int n = 0; vmu_pkg_t p;
     if (!vmu || vmufs_read(vmu, SAVEFILE, &b, &n) < 0 || !b) return;
     if (vmu_pkg_parse(b, n, &p) == 0 && p.data_len >= (int)offsetof(Save, quiet) && !memcmp(p.data, "SNS1", 4)) {
-        memcpy(&opt, p.data, p.data_len < (int)sizeof opt ? p.data_len : (int)sizeof opt); opt.quiet &= 1; opt.blur %= 3; opt.lang %= NLANG; opt.music %= 11; opt.effects %= 11; opt.manual &= 1; opt.view %= NVIEW; opt.done = opt.done > NEVENTS ? NEVENTS : opt.done; opt.mode %= NMODE; opt.reverse &= 1; opt.traffic &= 1; opt.rivals = opt.rivals > 3 ? 3 : opt.rivals; opt.level &= 3; if (opt.laps < 1 || opt.laps > 9) opt.laps = 2;
+        memcpy(&opt, p.data, p.data_len < (int)sizeof opt ? p.data_len : (int)sizeof opt); opt.quiet &= 1; opt.blur %= 3; opt.feel %= 3; opt.lang %= NLANG; opt.music %= 11; opt.effects %= 11; opt.manual &= 1; opt.view %= NVIEW; opt.done = opt.done > NEVENTS ? NEVENTS : opt.done; opt.mode %= NMODE; opt.reverse &= 1; opt.traffic &= 1; opt.rivals = opt.rivals > 3 ? 3 : opt.rivals; opt.level &= 3; if (opt.laps < 1 || opt.laps > 9) opt.laps = 2;
         if (opt.track >= catalog->ntown) opt.track = 0;
         if (opt.car >= catalog->ncar) opt.car = 0;
         if (opt.song > catalog->nsong) opt.song = 0;
@@ -216,17 +216,24 @@ static void sound_frame(void) {
 }
 
 /* ---------------------------------------------------------- controller */
-static Input pads[NHUMAN], one; static int there[NHUMAN];
+#define NPORT 4
+static Input pads[NHUMAN], one; static int there[NHUMAN], port[NHUMAN] = { 0, 1 };      /* one: all of them together; port: the socket a player sits at */
 static void read_pads(void) {
-    static uint32_t old_[NHUMAN]; static int sticky_[NHUMAN], stickx_[NHUMAN]; memset(&one, 0, sizeof one);
-    for (int k = 0; k < NHUMAN; k++) {
-        Input *in = &pads[k]; memset(in, 0, sizeof *in); maple_device_t *dev = maple_enum_dev(k, 0); cont_state_t *s = dev && dev->info.functions & MAPLE_FUNC_CONTROLLER ? (cont_state_t *)maple_dev_status(dev) : NULL; there[k] = s != NULL; if (!s) { old_[k] = ~0u; continue; }
-        uint32_t b = s->buttons, p = b & ~old_[k]; old_[k] = b; float x = s->joyx / 128.0f; x = fabsf(x) < 0.1f ? 0 : (x - (x > 0 ? 0.1f : -0.1f)) / 0.9f; x *= 0.5f + 0.5f * fabsf(x); if (b & CONT_DPAD_LEFT) x = -1;
+    static uint32_t old_[NPORT]; static int sticky_[NPORT], stickx_[NPORT]; static Input raw[NPORT]; int on[NPORT], any = 0; memset(&one, 0, sizeof one);
+    for (int k = 0; k < NPORT; k++) {
+        Input *in = &raw[k]; memset(in, 0, sizeof *in); maple_device_t *dev = maple_enum_dev(k, 0); cont_state_t *s = dev && dev->info.functions & MAPLE_FUNC_CONTROLLER ? (cont_state_t *)maple_dev_status(dev) : NULL; on[k] = s != NULL; if (!s) { old_[k] = ~0u; continue; }
+        any = 1; uint32_t b = s->buttons, p = b & ~old_[k]; old_[k] = b; float x = s->joyx / 128.0f; x = fabsf(x) < 0.1f ? 0 : (x - (x > 0 ? 0.1f : -0.1f)) / 0.9f; x *= opt.feel == 2 ? 1 : opt.feel ? fabsf(x) : 0.5f + 0.5f * fabsf(x); if (b & CONT_DPAD_LEFT) x = -1;
         if (b & CONT_DPAD_RIGHT) x = 1;
         in->steer = clampf(x, -1, 1); in->gas = s->rtrig / 255.0f; in->brake = s->ltrig / 255.0f; in->nitro = !!(b & CONT_A); in->hand = !!(b & CONT_B); in->down_shift = !!(p & CONT_X); in->up_shift = !!(p & CONT_Y); in->look = !!(b & CONT_DPAD_DOWN); in->view = !!(p & CONT_DPAD_UP); in->start = !!(p & CONT_START); in->a = !!(p & CONT_A); in->b = !!(p & CONT_B); in->x = !!(p & CONT_X); in->y = !!(p & CONT_Y);
         int sy = s->joyy < -60 ? -1 : s->joyy > 60, sx = s->joyx < -60 ? -1 : s->joyx > 60; in->up = (p & CONT_DPAD_UP) || (sy < 0 && sticky_[k] >= 0); in->down = (p & CONT_DPAD_DOWN) || (sy > 0 && sticky_[k] <= 0); in->left = (p & CONT_DPAD_LEFT) || (sx < 0 && stickx_[k] >= 0); in->right = (p & CONT_DPAD_RIGHT) || (sx > 0 && stickx_[k] <= 0); sticky_[k] = sy; stickx_[k] = sx;
-        one.start |= in->start; one.a |= in->a; one.b |= in->b; one.y |= in->y; one.up |= in->up; one.down |= in->down; one.left |= in->left; one.right |= in->right;
+        if (fabsf(in->steer) > fabsf(one.steer)) one.steer = in->steer;
+        one.gas = fmaxf(one.gas, in->gas); one.brake = fmaxf(one.brake, in->brake); one.nitro |= in->nitro; one.hand |= in->hand; one.up_shift |= in->up_shift; one.down_shift |= in->down_shift; one.look |= in->look; one.view |= in->view;
+        one.start |= in->start; one.a |= in->a; one.b |= in->b; one.x |= in->x; one.y |= in->y; one.up |= in->up; one.down |= in->down; one.left |= in->left; one.right |= in->right;
     }
+    if (g.attract) { int n = 0, free_ = 0; for (int k = 0; k < NPORT; k++) if (on[k] && n < NHUMAN) port[n++] = k; for (; n < NHUMAN; n++) { for (int i = 0; i < n; i++) if (port[i] == free_) { free_++; i = -1; } port[n] = free_; } }      /* the first two that are plugged in play */
+    else for (int h = 0; h < NHUMAN; h++) if (!on[port[h]]) for (int k = 0; k < NPORT; k++) if (on[k] && k != port[!h]) { port[h] = k; break; }      /* plugged in again somewhere else */
+    for (int h = 0; h < NHUMAN; h++) { pads[h] = raw[port[h]]; there[h] = on[port[h]]; }
+    if (!g.attract && g.party == 1) { pads[0] = one; there[0] = any; }      /* who plays alone may take any of them */
 }
 
 /* ------------------------------------------------------------- loading */
@@ -260,7 +267,7 @@ static int use_car(int slot, const Build *b) {           /* only what is other t
 
 /* --------------------------------------------------------------- races */
 static uint32_t dice = 12345; static int roll(int n) { dice = dice * 1103515245 + 12345; return n > 0 ? (int)((dice >> 16) % n) : 0; }
-enum { S_TITLE, S_MAIN, S_NIGHTS, S_CARS, S_TUNE, S_QUICK, S_DUO, S_OPT };
+enum { S_TITLE, S_MAIN, S_NIGHTS, S_CARS, S_TUNE, S_QUICK, S_DUO, S_OPT, S_KEYS }; static int keys_open, let_go;
 static int menu, pick, from_menu, night = -1, settled, won, paid, styled; static float goal_time; static int goal_points; static uint8_t duo[2]; static float menu_t, warn_t; static const char *warning = "";
 static int find_town(int closed) { for (int i = 0; i < (int)catalog->ntown; i++) if (!!town_entry(i)->closed == closed) return i; return -1; }
 static const CarNum *num[NRACER]; static Build grid[NRACER];
@@ -341,24 +348,31 @@ static void results(void) {
     if (g.party == 1) { sprintf(b, "%d", styled); text(150, y, .46f, GREY, "style"); text(490 - text_width(.46f, b), y, .46f, ICE, "%s", b); y += 24; sprintf(b, "+$ %d", paid); text(150, y, .56f, GREY, "prize"); text(490 - text_width(.56f, b), y, .56f, 0xff70ff90, "%s", b); }
     foot(night >= 0 && won ? "A next    B back" : "A again    B back");
 }
+static void keys_page(void) {
+    static const char *const k[][2] = { { "Stick, left and right", "steer" }, { "R", "throttle" }, { "L", "brake, backwards" }, { "A", "nitrous" }, { "B", "handbrake, to slide" }, { "Y", "gear up" }, { "X", "gear down" }, { "Up", "camera" }, { "Down", "look back" }, { "START", "pause" } };
+    heading("CONTROLS"); panel(60, 66, 580, 396); for (int i = 0; i < 10; i++) { float y = 80 + i * 28; text(84, y, .5f, AMBER, "%s", k[i][0]); text(320, y, .5f, WHITE, "%s", k[i][1]); }
+    text(84, 366, .42f, GREY, "X and Y only with gears set to manual"); foot("B back");
+}
 static void overlay(void) {
     char b[64]; if (!g.attract) {
         if (g.state == S_FINISH && g.count > 2) { results(); return; }
-        hud(); if (g.state == S_PAUSE) { static const char *const p[] = { "Go on", "Again", "Leave" }; box(0, 0, 640, 480, 0x90000000, 0x90000000); panel(210, 150, 430, 310); center(320, 162, .8f, AMBER, "PAUSE"); for (int i = 0; i < 3; i++) item(240, 208 + i * 28, 170, pick == i, p[i], NULL, 0); for (int h = 0; h < g.party; h++) if (!there[h] && g.party > 1) { sprintf(b, "Controller %d is missing", h + 1); center(320, 330, .5f, 0xffff5040, b); } } return;
+        if (g.state == S_PAUSE && keys_open) { box(0, 0, 640, 480, 0xc0000000, 0xc0000000); keys_page(); return; }
+        hud(); if (g.state == S_PAUSE) { static const char *const p[] = { "Go on", "Again", "Controls", "Leave" }; box(0, 0, 640, 480, 0x90000000, 0x90000000); panel(210, 150, 430, 330); center(320, 162, .8f, AMBER, "PAUSE"); for (int i = 0; i < 4; i++) item(240, 208 + i * 28, 170, pick == i, p[i], NULL, 0); for (int h = 0; h < g.party; h++) if (!there[h] && g.party > 1) { sprintf(b, "Controller %d is missing", port[h] + 1); center(320, 340 + h * 24, .5f, 0xffff5040, b); } } return;
     }
     if (menu == S_TITLE) { box(0, 0, 640, 200, 0xc0000000, 0x00000000); logo(320, 64, 1.25f); if (fmodf(menu_t, 1.2f) < .8f) center(320, 380, .7f, WHITE, "PRESS START"); center(320, 446, .36f, GREY, "2026 Pascal Papara  -  free software, GPL v3"); return; }
     if (menu != S_NIGHTS || 1) cash();
-    if (warn_t > 0) center(320, 416, .5f, 0xffff5040, warning);
     switch (menu) {
-    case S_MAIN: { static const char *const p[] = { "NIGHTS", "QUICK RACE", "TWO PLAYERS", "GARAGE", "OPTIONS" }, *const q[] = { "12 races through the dark, for cash and names", "Your car, your rules", "Side by side on one screen", "Paint, parts and power", "Language, sound, gears" }; logo(170, 40, .72f); for (int i = 0; i < 5; i++) { float y = 170 + i * 42; if (pick == i) slab(20, y - 3, 330, y + 32, 10, 0xe0a04808, 0x00a04808); text(pick == i ? 48 : 40, y, .76f, pick == i ? WHITE : GREY, "%s", p[i]); } text(40, 398, .42f, ICE, "%s", q[pick]); foot("A choose"); break; }
-    case S_NIGHTS: { heading("NIGHTS"); panel(24, 66, 330, 436); for (int i = 0; i < NEVENTS; i++) { const Night *e = &nights[i]; int open = i <= opt.done; float y = 76 + i * 29.5f; if (i == night) slab(26, y - 2, 330, y + 24, 6, 0xd0a04808, 0x30a04808); text(40, y, .46f, open ? i == night ? WHITE : 0xffd0d8e8 : 0xff505868, "%d  %s", i + 1, word(e->name)); if (i < opt.done) { line(300, y + 12, 305, y + 18, 3, 0xff70ff90); line(305, y + 18, 315, y + 5, 3, 0xff70ff90); } }
+    case S_MAIN: { static const char *const p[] = { "NIGHTS", "QUICK RACE", "TWO PLAYERS", "GARAGE", "OPTIONS" }, *const q[] = { "12 races through the dark, for cash and names", "Your car, your rules", "Side by side on one screen", "Paint, parts and power", "Language, sound, controls" }; logo(170, 40, .72f); for (int i = 0; i < 5; i++) { float y = 170 + i * 42; if (pick == i) slab(20, y - 3, 330, y + 32, 10, 0xe0a04808, 0x00a04808); text(pick == i ? 48 : 40, y, .76f, pick == i ? WHITE : GREY, "%s", p[i]); } text(40, 398, .42f, ICE, "%s", q[pick]); foot("A choose    B back"); break; }
+    case S_NIGHTS: { heading("NIGHTS"); panel(24, 66, 330, 436); for (int i = 0; i < NEVENTS; i++) { const Night *e = &nights[i]; int open = i <= opt.done; float y = 76 + i * 29.5f; if (i == night) slab(26, y - 2, 330, y + 24, 6, 0xd0a04808, 0x30a04808); text(40, y, .46f, i == night ? open ? WHITE : 0xffb0b8c8 : open ? 0xffd0d8e8 : 0xff505868, "%d  %s", i + 1, word(e->name)); if (i < opt.done) { line(300, y + 12, 305, y + 18, 3, 0xff70ff90); line(305, y + 18, 315, y + 5, 3, 0xff70ff90); } }
         const Night *e = &nights[night]; panel(350, 250, 620, 436); text(366, 258, .62f, WHITE, "%s", e->name); text(366, 286, .5f, AMBER, "%s", modes[e->mode]); text(366, 310, .40f, GREY, "%s", hints[e->mode]); int t = find_town(e->mode != M_DRAG); if (t < 0) t = 0; text(366, 334, .42f, WHITE, "%s", town_entry(t)->name); if (e->mode == M_CIRCUIT || e->mode == M_TRIAL) text(366, 356, .42f, GREY, "%s %d", word("Laps"), e->laps); text(366, 392, .6f, 0xff70ff90, "$ %d", e->prize); if (night > opt.done) text(500, 396, .5f, 0xffff5040, "LOCKED"); else if (night < opt.done) text(500, 396, .46f, 0xff70ff90, "done"); foot("A drive    Y garage    B back"); break; }
     case S_CARS: { const CarEntry *e = car_entry(choice); heading("GARAGE"); text(40, 62, .72f, WHITE, "%s", e->name); if (owned(choice)) text(40, 92, .46f, 0xff70ff90, "yours"); else if (!opt.started) text(40, 92, .46f, ICE, "Choose your first car"); else text(40, 92, .5f, 0xff70ff90, "$ %d", 9000 + choice * 1500); sheet(&shown, 430, 320); foot(owned(choice) ? "left and right: car    A tune    B back" : "left and right: car    A buy    B back"); break; }
     case S_TUNE: { heading(car_entry(opt.car)->name); panel(24, 60, 286, 438); for (int r = 0; r < NROW; r++) { char v[24]; float y = 66 + r * 22.8f; const char *w = row_value(r, v); item(38, y, 236, pick == r, rows_[r], w, r < R_UP); if (r == R_PAINT || r == R_STRIPE) box(236, y + 2, 254, y + 17, 0xff000000 | (r == R_PAINT ? trial.paint : trial.stripe), 0xff000000 | (r == R_PAINT ? trial.paint : trial.stripe)); } sheet(&trial, 430, 320); if (changed(pick)) { sprintf(b, "$ %d", row_price(pick)); text(430, 284, .6f, row_price(pick) > (int)opt.cash ? 0xffff5040 : 0xff70ff90, "%s", b); } foot("left and right: change    A buy    B back"); break; }
     case S_QUICK: case S_DUO: { const int duo_ = menu == S_DUO; heading(duo_ ? "TWO PLAYERS" : "QUICK RACE"); panel(24, 66, 350, 356); static const char *const level[] = { "easy", "normal", "hard", "NIGHTS" }; const TownEntry *t = town_entry(opt.track); const char *w[10]; char n1[8], n2[8]; sprintf(n1, "%d", opt.laps); sprintf(n2, "%d", opt.rivals); w[0] = t->name; w[1] = modes[opt.mode]; w[2] = n1; w[3] = opt.reverse ? "reverse" : "normal"; w[4] = opt.traffic ? "on" : "off"; w[5] = n2; w[6] = level[opt.level]; w[7] = duo_ ? car_entry(duo[0])->name : opt.song ? song_entry(opt.song - 1)->name : "any"; w[8] = duo_ ? car_entry(duo[1])->name : NULL; static const char *const l[] = { "Track", "Mode", "Laps", "Direction", "Traffic", "Rivals", "Level" };
         const int n = duo_ ? 10 : 9; for (int i = 0; i < n; i++) item(40, 76 + i * 27, 296, pick == i, i < 7 ? l[i] : i == n - 1 ? "START" : duo_ ? i == 7 ? "Car" : "Car 2" : "Song", i == n - 1 ? NULL : w[i], 1); text(40, 366, .42f, ICE, "%s", hints[opt.mode]); minimap(t, 490, 150, 170, 0); float *q = best_of(opt.track, opt.reverse, 0); if (q && *q > 0) { clock_text(b, *q); text(430, 244, .42f, GREY, "best lap"); text(520, 243, .46f, WHITE, "%s", b); } foot("left and right: change    A start    B back"); break; }
-    case S_OPT: { heading("OPTIONS"); panel(24, 66, 350, 286); static const char *const l[] = { "Language", "Music", "Effects", "Voice", "Blur", "Gears", "Camera" }, *const cam_[] = { "near", "far", "bumper" }; char m[8], e[8]; sprintf(m, "%d", opt.music); sprintf(e, "%d", opt.effects); const char *w[] = { "ENGLISH", m, e, opt.quiet ? "off" : "on", (const char *[]){ "light", "full", "off" }[opt.blur], opt.manual ? "manual" : "automatic", cam_[opt.view % 3] }; for (int i = 0; i < 7; i++) item(40, 78 + i * 28, 296, pick == i, l[i], w[i], 1); foot("A change    B back"); break; }
+    case S_OPT: { heading("OPTIONS"); panel(24, 66, 350, 342); static const char *const l[] = { "Language", "Music", "Effects", "Voice", "Blur", "Gears", "Camera", "Steering", "Controls" }, *const cam_[] = { "near", "far", "bumper" }; char m[8], e[8]; sprintf(m, "%d", opt.music); sprintf(e, "%d", opt.effects); const char *w[] = { "ENGLISH", m, e, opt.quiet ? "off" : "on", (const char *[]){ "light", "full", "off" }[opt.blur], opt.manual ? "manual" : "automatic", cam_[opt.view % 3], (const char *[]){ "normal", "soft", "direct" }[opt.feel], NULL }; for (int i = 0; i < 9; i++) item(40, 78 + i * 28, 296, pick == i, l[i], w[i], 1); foot("A change    B back"); break; }
+    case S_KEYS: keys_page(); break;
     }
+    if (warn_t > 0) { const float h = text_width(.5f, warning) / 2 + 20; box(480 - h, 66, 480 + h, 100, 0xf0301010, 0xf0200808); center(480, 72, .5f, 0xffff6050, warning); }
 }
 static void warn(const char *s) { warning = s; warn_t = 2; }
 static void show_choice(void) { Build b; if (owned(choice)) b = *build_of(choice); else b = (Build){ .car = choice, .rim = 1, .paint = paints[(choice * 5 + 1) % NPAINT], .stripe = 0xffffff }; show_car(&b); }
@@ -380,7 +394,8 @@ static void menu_frame(Input *in, float dt) {
         const int n = menu == S_DUO ? 10 : 9; pick = cycle(pick, down, n); int by = side ? side : in->a && pick < n - 1; if (by) { switch (pick) { case 0: opt.track = cycle(opt.track, by, catalog->ntown); break; case 1: opt.mode = cycle(opt.mode, by, NMODE); break; case 2: opt.laps = cycle(opt.laps - 1, by, 9) + 1; break; case 3: opt.reverse ^= 1; break; case 4: opt.traffic ^= 1; break; case 5: opt.rivals = cycle(opt.rivals, by, menu == S_DUO ? 3 : 4); break; case 6: opt.level = cycle(opt.level, by, 4); break; case 7: if (menu == S_DUO) duo[0] = cycle(duo[0], by, catalog->ncar); else opt.song = cycle(opt.song, by, catalog->nsong + 1); break; case 8: duo[1] = cycle(duo[1], by, catalog->ncar); break; }
             if (pick < 2) { const int closed = town_entry(opt.track)->closed; if (!closed && (opt.mode == M_CIRCUIT || opt.mode == M_KNOCKOUT)) { if (pick) { int t = find_town(1); if (t >= 0) opt.track = t; } else opt.mode = M_DRAG; } if (closed && opt.mode == M_DRAG) { int t = find_town(0); if (pick && t >= 0) opt.track = t; else opt.mode = pick ? M_CIRCUIT : M_CIRCUIT; } } dirty = 1; }
         if (in->start || (in->a && pick == n - 1)) { begin_quick(menu == S_DUO ? 2 : 1); return; } if (in->b) { int d = menu == S_DUO; to_menu(S_MAIN); pick = d ? 2 : 1; } break; }
-    case S_OPT: { pick = cycle(pick, down, 7); int by = side ? side : in->a; if (by) { switch (pick) { case 0: opt.lang = lang = cycle(opt.lang, by, NLANG); break; case 1: opt.music = cycle(opt.music, by, 11); break; case 2: opt.effects = cycle(opt.effects, by, 11); break; case 3: opt.quiet ^= 1; break; case 4: opt.blur = cycle(opt.blur, by, 3); g.blur = (opt.blur + 1) % 3; break; case 5: opt.manual ^= 1; break; case 6: opt.view = cycle(opt.view, by, NVIEW); break; } dirty = 1; } if (in->b || in->start) { menu = S_MAIN; pick = 4; } break; }
+    case S_KEYS: if (go || in->b) { menu = S_OPT; pick = 8; } break;
+    case S_OPT: { pick = cycle(pick, down, 9); int by = side ? side : in->a; if (pick == 8 && in->a) { menu = S_KEYS; break; } if (by && pick < 8) { switch (pick) { case 0: opt.lang = lang = cycle(opt.lang, by, NLANG); break; case 1: opt.music = cycle(opt.music, by, 11); break; case 2: opt.effects = cycle(opt.effects, by, 11); break; case 3: opt.quiet ^= 1; break; case 4: opt.blur = cycle(opt.blur, by, 3); g.blur = (opt.blur + 1) % 3; break; case 5: opt.manual ^= 1; break; case 6: opt.view = cycle(opt.view, by, NVIEW); break; case 7: opt.feel = cycle(opt.feel, by, 3); break; } dirty = 1; } if (in->b || in->start) { menu = S_MAIN; pick = 4; } break; }
     }
 }
 static void after_race(void) { if (night >= 0) { int k = night; to_menu(S_NIGHTS); if (!won) night = k; } else { const int d = g.party > 1; to_menu(d ? S_DUO : S_QUICK); pick = d ? 9 : 8; } }
@@ -409,12 +424,13 @@ int main(void) {
         if (step == 6 && tt > 19 && g.state == S_DRIVE) { g.state = S_FINISH; g.count = 1.9f; }
 #endif
         if (g.attract) { menu_frame(&in, dt); if (g.attract && !in_garage()) { Input none[NHUMAN]; memset(none, 0, sizeof none); uint32_t e = g.events; if (g.state == S_GRID && g.count > 1.2f) g.count = 1.2f; game_drive(none, dt); g.events = e; } }
-        else if (g.state == S_PAUSE) { pick = cycle(pick, in.down - in.up, 3); if (in.down || in.up) g.events |= E_MENU; if (in.start || (in.a && pick == 0)) g.state = was; else if (in.a && pick == 1) { if (night >= 0) begin_night(night); else begin_quick(g.party); } else if (in.a) after_race(); }
+        else if (g.state == S_PAUSE && keys_open) { if (in.a || in.b || in.start) { keys_open = 0; g.events |= E_MENU; } }
+        else if (g.state == S_PAUSE) { pick = cycle(pick, in.down - in.up, 4); if (in.down || in.up || in.a || in.b) g.events |= E_MENU; if (in.start || in.b || (in.a && pick == 0)) { g.state = was; let_go = 1; } else if (in.a && pick == 1) { if (night >= 0) begin_night(night); else begin_quick(g.party); } else if (in.a && pick == 2) keys_open = 1; else if (in.a) after_race(); }
         else {
             g.look = 0; for (int h = 0; h < g.party; h++) g.look |= pads[h].look << h;
             if (pads[0].view || (g.party > 1 && pads[1].view)) { g.view = opt.view = cycle(g.view, 1, NVIEW); dirty = 1; }
-            Input each[NHUMAN]; memcpy(each, pads, sizeof each); if (g.party == 1 && there[1] && !there[0]) each[0] = pads[1];
-            game_drive(each, dt); int gone = !there[0] && !(g.party == 1 && there[1]); if (g.party > 1 && !there[1]) gone = 1;
+            Input each[NHUMAN]; memcpy(each, pads, sizeof each); if (let_go) { let_go = one.nitro || one.hand; for (int h = 0; h < NHUMAN; h++) each[h].nitro = each[h].hand = 0; }      /* the button that chose is not nitrous */
+            game_drive(each, dt); const int gone = !there[0] || (g.party > 1 && !there[1]);
             if (g.state == S_FINISH && g.count > 2) { settle(); if (in.a || in.start) { if (night >= 0 && won) after_race(); else if (night >= 0) begin_night(night); else begin_quick(g.party); } else if (in.b) after_race(); }
             else if ((in.start || gone) && g.state != S_FINISH) { was = g.state; g.state = S_PAUSE; pick = 0; }
         }
