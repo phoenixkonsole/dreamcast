@@ -24,11 +24,15 @@ Bildschirm und das Netzwerkspiel. Deutsch oder Englisch, je nach Einstellung der
 | Gas | R oder A | R |
 | Bremse, im Stand rückwärts | L oder X | L |
 | Gang hoch / runter | | A / X |
-| Lenken | Stick oder Steuerkreuz | ebenso |
+| Lenken | Stick oder Steuerkreuz links, rechts | ebenso |
 | Handbremse | B | B |
 | Kamera | Y | Y |
-| Zurück auf die Strecke | unten | unten |
+| Zurück auf die Strecke | Steuerkreuz unten | ebenso |
 | Pause | Start | Start |
+
+In den Menüs: Steuerkreuz oder Stick, A, B zurück, Start fährt los. Die Belegung steht auch im Spiel, im Menü und in der Pause unter „Steuerung“.
+Die Controller dürfen in beliebigen Anschlüssen stecken: der erste ist Spieler 1, der nächste Spieler 2. Wird einer abgezogen, hält das Rennen an
+(nicht im Netzwerk).
 
 In der Wiederholung: A hält an, X Zeitlupe, L und R spulen (ganz gedrückt schneller), Y Kamera, hoch und runter anderes Auto, B zurück.
 
