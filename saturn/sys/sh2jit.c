@@ -1647,14 +1647,15 @@ static int stack_same(void) {
 }
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
 static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for itself: one that works must not keep a loop awake */
-	static struct { u32 pc; u8 n; } failed[512];
+	static struct { u32 pc; u8 n, seen; } failed[512];
 	pc |= c == SSH2; u32 h = pc * 0x9E3779B1u >> 23;
-	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n > failed[h ^ 1].n) h ^= 1; failed[h].pc = pc; failed[h].n = 0; } }
+	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
 static void consider(SH2_struct *c) {
 	static u32 turn; u8 *f = failure(c, c->regs.PC);
-	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : 63))) return;
+	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
+	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : *f > 8 ? 255 : 63))) return;
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
@@ -1665,8 +1666,8 @@ static void consider(SH2_struct *c) {
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
-	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
-	for (int n = 0; n < 500 && !spoiled; n++) {
+	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
+	for (int n = 0; n < 500 && !spoiled; n++) { steps = n;
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
 		if (op != 0x001B) {
@@ -1719,7 +1720,7 @@ static void consider(SH2_struct *c) {
 		trial.cost = n; nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
 	}
-	if (*f < 255) ++*f;
+	steps = *f + 1 + steps / 32; *f = steps < 255 ? steps : 255;      /* what took long is not tried again soon */
 }
 static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
