@@ -9,6 +9,7 @@ rtPad_t rtPads[MAX_SPLIT];
 
 typedef struct {
 	int pad;                    /* socket + 1 */
+	int found;                  /* the controller has been there */
 	usercmd_t cmds[CMD_BACKUP];
 	vec3_t angles;
 	int weapon, flags, ident;
@@ -54,10 +55,20 @@ static void pad( int n, usercmd_t *cmd, float *angles, int ms ) {
 	player_t *p = &players[n];
 	static const rtPad_t none;
 	const rtPad_t *pd = p->pad && rtPads[p->pad - 1].connected ? &rtPads[p->pad - 1] : &none;
-	int b = pd->buttons, press = b & ~p->held, i;
+	int b = pd->buttons, press, i;
 	float t;
 
+	if ( rtSplit.menu[n] ) {        /* there the stick is a second cross */
+		b |= ( pd->y < -0.6f ? RT_BTN_UP : pd->y > 0.6f ? RT_BTN_DOWN : 0 ) | ( pd->x < -0.6f ? RT_BTN_LEFT : pd->x > 0.6f ? RT_BTN_RIGHT : 0 );
+	}
+	press = b & ~p->held;
 	p->held = b;
+	if ( cl.snap.ps.pm_type == PM_INTERMISSION ) {
+		if ( press & ( RT_BTN_A | RT_BTN_START ) ) {
+			console( n, "splitmenu ready" );
+		}
+		return;
+	}
 	if ( rtSplit.menu[n] ) {
 		static const struct { int button; const char *name; } nav[] = {
 			{ RT_BTN_UP, "up" }, { RT_BTN_DOWN, "down" }, { RT_BTN_LEFT, "left" }, { RT_BTN_RIGHT, "right" },
@@ -186,35 +197,55 @@ static void finish( int n, usercmd_t *cmd, vec3_t angles ) {
 /* a socket nobody plays with: Start joins */
 static void join( void ) {
 	int i, n, used = 0;
-	if ( !players[0].pad ) {        /* player 1 has the first controller there is */
-		for ( i = 0; i < MAX_SPLIT && !rtPads[i].connected; i++ ) {
-		}
-		players[0].pad = i < MAX_SPLIT ? i + 1 : 1;
+	/* as many as asked for in the menu, also if their controllers come later */
+	while ( rtSplit.players < et_players->integer && ( n = SV_SplitJoin() ) > 0 ) {
+		memset( &players[n], 0, sizeof( players[n] ) );
+		players[n].sensitivity = 1;
 	}
 	for ( n = 0; n < rtSplit.players; n++ ) {
 		used |= 1 << players[n].pad;
+	}
+	/* any socket will do: who has no controller yet gets the first free one, who has lost it the one
+	 * on which START is pressed */
+	for ( n = 0; n < rtSplit.players; n++ ) {
+		player_t *p = &players[n];
+		if ( p->pad && rtPads[p->pad - 1].connected ) {
+			continue;
+		}
+		for ( i = 0; i < MAX_SPLIT; i++ ) {
+			if ( rtPads[i].connected && !( used & 2 << i ) && ( !p->found || rtPads[i].buttons & RT_BTN_START ) ) {
+				used = ( used & ~( 1 << p->pad ) ) | 2 << i;
+				p->pad = i + 1;
+				p->found = 1;
+				p->held = rtPads[i].buttons;
+				break;
+			}
+		}
 	}
 	for ( i = 0; i < MAX_SPLIT; i++ ) {
 		if ( ( rtPads[i].buttons & RT_BTN_START ) && !( used & 2 << i ) && rtSplit.players < MAX_SPLIT ) {
 			if ( ( n = SV_SplitJoin() ) > 0 ) {
 				memset( &players[n], 0, sizeof( players[n] ) );
 				players[n].pad = i + 1;
+				players[n].found = 1;
 				players[n].sensitivity = 1;
 				players[n].held = rtPads[i].buttons;
 				used |= 2 << i;
 			}
 		}
 	}
-	/* as many as asked for in the menu, also if their controllers come later */
-	while ( rtSplit.players < et_players->integer && ( n = SV_SplitJoin() ) > 0 ) {
-		memset( &players[n], 0, sizeof( players[n] ) );
-		players[n].sensitivity = 1;
-		for ( i = 0; i < MAX_SPLIT && ( used & 2 << i ); i++ ) {
-		}
-		players[n].pad = i < MAX_SPLIT ? i + 1 : 0;
-		used |= 2 << i;
+}
+/* who starts the level is player 1 */
+void CL_SplitFirst( int socket ) {
+	int n;
+	players[0].pad = socket + 1;
+	players[0].found = 1;
+	for ( n = 1; n < MAX_SPLIT; n++ ) {
+		players[n].pad = players[n].found = 0;
 	}
 }
+/* the socket of player 1, -1 if none yet */
+int CL_SplitSocket( void ) { return players[0].pad - 1; }
 
 void CL_SplitCommands( void ) {
 	static int last;
