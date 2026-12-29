@@ -70,6 +70,7 @@ typedef struct j86_state {
     uint8_t *chunk, *all[J86_LIMIT / J86_CHUNK + 1];
     unsigned used, nall, have, warmth;            /* warmth: J86_WARM, more once not all of the program fits */
     unsigned old, need;                           /* the chunk that goes next, see j86_evict(); so many are needed at least */
+    uint32_t odd[128];                            /* instructions whose operand is not at a multiple of its size, see j86_odd() */
     uint32_t gone[128]; unsigned back, made, zipin;      /* blocks that went with their chunk; how many of the last ones had */
     uint32_t blocks, bytes, flushes, evicts, killed;
     j86_softw soft[J86_SOFT];
@@ -336,9 +337,26 @@ static void j86_softer(x86cpu *c, uint32_t a, unsigned n)
     x86page *q = pg(c, a);
     if (q && (q->flags & X86_PG_CODE) && j86_soften(c, a, n)) { c->j_state->calm = 1; j86_holds(c, a, n, 1); }
 }
+/* Flat memory: behind the test of an access the block goes on without one for the same register. Is the address no
+ * multiple of 2 or 4 after all, the next access would stop the SH-4 (not Flycast). So: this instruction by the
+ * interpreter, and the block again without that conclusion. `next` of such a site says that there was one. */
+#define J86_SURE ((j86_site *)0x5A5A0DD1u)
+#define J86_ODDBIT(eip) (((eip) ^ (eip) >> 12) & 4095)
+static int j86_odd(x86cpu *c, uint32_t a, const j86_site *s, unsigned n)
+{
+    unsigned h = J86_ODDBIT(s->eip);
+    if (!(a & (n - 1)) || !c->flat || s->next != J86_SURE) return 0;
+    c->j_state->odd[h >> 5] |= 1u << (h & 31);
+#ifdef QRX_ALIGN                        /* (kernel/align.c) */
+    { static unsigned said; if (said++ < 20) fprintf(stderr, "[ALIGN] translated code: %08lx uses %08lx, needs %u: the block is made again\n", (unsigned long)s->eip, (unsigned long)a, n); }
+#endif
+    c->j_state->calm = 1;
+    j86_holds(c, s->eip, 1, 1);
+    return 1;
+}
 __attribute__((used)) uint64_t j86h_ld1(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[0]); uint8_t *p = j86_known(c, a, s, 1, 0); return p ? J86_OK(*p) : 0; }
-__attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[1]); uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
-__attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[2]); uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
+__attribute__((used)) uint64_t j86h_ld2(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[1]); if (j86_odd(c, a, s, 2)) return 0; uint8_t *p = j86_known(c, a, s, 2, 0); return p ? J86_OK(ld16(p)) : 0; }
+__attribute__((used)) uint64_t j86h_ld4(uint32_t a, j86_site *s, x86cpu *c) { J86_COUNT(slow[2]); if (j86_odd(c, a, s, 4)) return 0; uint8_t *p = j86_known(c, a, s, 4, 0); return p ? J86_OK(ld32(p)) : 0; }
 __attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
 {
     uint8_t *p;
@@ -348,11 +366,12 @@ __attribute__((used)) uint64_t j86h_st1(uint32_t a, j86_site *s, x86cpu *c, uint
     *p = (uint8_t)v;
     return J86_OK(0);
 }
-__attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p; J86_COUNT(slow[4]); p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
+__attribute__((used)) uint64_t j86h_st2(uint32_t a, j86_site *s, x86cpu *c, uint32_t v) { uint8_t *p; J86_COUNT(slow[4]); if (j86_odd(c, a, s, 2)) return 0; p = j86_known(c, a, s, 2, 1); if (!p) return 0; st16(p, (uint16_t)v); return J86_OK(0); }
 __attribute__((used)) uint64_t j86h_st4(uint32_t a, j86_site *s, x86cpu *c, uint32_t v)
 {
     uint8_t *p;
     J86_COUNT(slow[5]);
+    if (j86_odd(c, a, s, 4)) return 0;
     if (c->j_state->nsoft && j86_softwrite(c, a, v, 4)) return J86_OK(0);
     if (!(p = j86_known(c, a, s, 4, 1))) { j86_softer(c, a, 4); return 0; }
     st32(p, v);

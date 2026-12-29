@@ -7,6 +7,7 @@ out=${OUT:-$here/../build/browser}/codec; mkdir -p "$out"; cd "$out"
 version=7.1.1
 sum=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 set +u; . "${KOS_DIR:-$HOME/kallistios}/environ.sh"; set -u
+export KOS_CFLAGS="$KOS_CFLAGS -fno-strict-aliasing"     # see build.sh
 if [ ! -d ffmpeg-$version ]; then
     [ -f ffmpeg-$version.tar.xz ] || curl -fLO https://ffmpeg.org/releases/ffmpeg-$version.tar.xz
     echo "$sum  ffmpeg-$version.tar.xz" | sha256sum -c -

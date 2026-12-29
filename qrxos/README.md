@@ -100,6 +100,8 @@ Einstellungen sichert sie auf der VMU.
 cc -O2 -w -D__thread= -I../build/qrxos/rt/os3 -o f68 tests/fast68_test.c -lm && ./f68 1000000
 # tests/fast86_test.c: ebenso, zusätzlich mit den Dateien aus build/qrxos/rt/qmath
 # tests/jit86_test.c, tests/jit68_test.c: die JITs gegen den Kern, mit sh4-linux-gnu-gcc und qemu-sh4 (Befehle im Kopf)
+# mit tests/strict.c gebunden halten sie an Zugriffen an, die nicht ausgerichtet sind (die Dreamcast tut das, Flycast nicht)
+# make disc ALIGN=1: dasselbe für den übersetzten C-Code: eigene Disc in ../dist/qrxos-align, meldet [ALIGN] (kernel/align.c)
 # ganzes System in Flycast steuern, mit Bildschirmfotos
 tools/emu.py ../dist/qrxos/disc/disc.gdi out "until:is up" wait:2 dclick:40,400 shot:amiga
 ```

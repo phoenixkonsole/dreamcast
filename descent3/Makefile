@@ -50,6 +50,11 @@ FASTOPT := -O2
 # The engine mixes int and int32_t, which is long in this toolchain.
 DEFS += -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ '-D__UINT32_TYPE__=unsigned int'
 LIBS := -Wl,--gc-sections -lm
+# make ALIGN=1 OUT=.../build/d3align all: finds what only the real console refuses, see sys/dc_align.cpp
+ifdef ALIGN
+OPT  += -DD3_ALIGN -fsanitize=alignment
+LIBS += $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 endif
 
 CXXFLAGS += $(CXXSTD) $(OPT) $(WARN) $(DEFS) $(INC) -include $(PORT)/shim/d3_port.h -MMD -MP
