@@ -28,8 +28,8 @@ make -C cromag creator    # Programm für den Creator
 | | |
 |---|---|
 | Stick, Steuerkreuz links und rechts | lenken |
-| A | Gas |
-| B | rückwärts |
+| A | Gas; in Menüs auswählen, ebenso Start |
+| B | rückwärts; in Menüs zurück |
 | R | bremsen |
 | Y / X | Waffe nach vorn / nach hinten |
 | L | zurückschauen |
@@ -38,7 +38,9 @@ make -C cromag creator    # Programm für den Creator
 | A + B + X + Y + Start | zurück ins Dreamcast-Menü |
 
 Die Belegung lässt sich im Spiel ändern (Options, Settings, Controls). Für zwei bis vier Spieler: „Play“, Zahl der
-Spieler, Spielart. Fehlen Controller, wartet das Spiel, bis sie eingesteckt sind. Fortschritt, Einstellungen und
+Spieler, Spielart. Fehlen Controller, wartet das Spiel, bis sie eingesteckt sind. Die Spieler folgen der
+Reihe der Anschlüsse, gleich welche belegt sind; allein geht jeder Controller. Wer seinen im Rennen aus- und wieder
+einsteckt, bleibt derselbe Spieler. Fortschritt, Einstellungen und
 Bestenliste liegen auf der Memory Card (VMU), zusammen 16 Blöcke.
 
 ## Stand
