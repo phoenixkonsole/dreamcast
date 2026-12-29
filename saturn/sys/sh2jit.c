@@ -92,7 +92,7 @@ static int s_known, s_on;           /* the block has made sure that S is what it
 static int flush_wanted;
 
 #define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int still, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; } Nap;
+typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -1037,7 +1037,7 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 		if (g >= 4096) low_mark[g - 4096] = 1; else MARK(0)[g] = MARK(1)[g] = 1;
 	}
 }
-static u32 looks[8][2];                     /* see only_picture() */
+static u32 looks[128][2];                     /* see only_picture() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = free_node = asides = nguards = 0; memset(aside, 0, sizeof aside);
@@ -1466,10 +1466,10 @@ s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_pag
 /* A program that reads the state of the screen makes lines two steps long, in case it waits for the end of a line. Most
  * only want to know about the end of the picture: then the code masks other bits. from: where the block goes on */
 static int only_picture(u32 from) {
-	u32 *h = looks[from >> 1 & 7];
+	u32 *h = looks[from * 0x9E3779B1u >> 25];
 	if (h[0] == from) return h[1];
 	int b = 0, yes = 0, no = 0;
-	for (int i = 1; i <= nblocks; i++) if ((u32)blocks[i].code <= from && (!b || blocks[i].code >= blocks[b].code)) b = i;
+	for (int step = 1 << 15; step; step >>= 1) if (b + step <= nblocks && (u32)blocks[b + step].code <= from) b += step;      /* they lie one behind the other */
 	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, last = 0; a < blocks[b].part[k].hi; a += 2) {
 		const u16 op = peek(a), next = peek(a + 2);
 		if ((op & 0xF00F) == 0x6001 || op >> 8 == 0x85 || (op & 0xF00F) == 0x000D) { last = a; continue; }
@@ -1646,7 +1646,12 @@ static int stack_same(void) {
 	return 1;
 }
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
-static u8 *failure(const SH2_struct *c, u32 pc) { static u8 failed[256]; return &failed[(pc >> 1 ^ pc >> 9 ^ (c == SSH2 ? 85 : 0)) & 255]; }
+static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for itself: one that works must not keep a loop awake */
+	static struct { u32 pc; u8 n; } failed[512];
+	pc |= c == SSH2; u32 h = pc * 0x9E3779B1u >> 23;
+	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n > failed[h ^ 1].n) h ^= 1; failed[h].pc = pc; failed[h].n = 0; } }
+	return &failed[h].n;
+}
 static void consider(SH2_struct *c) {
 	static u32 turn; u8 *f = failure(c, c->regs.PC);
 	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : 63))) return;
@@ -1711,7 +1716,7 @@ static void consider(SH2_struct *c) {
 		} else if (pc != trial.pc) break;
 		if (spoiled || !stack_same() || !given_back()) break;
 		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
-		nap[c == SSH2] = trial; jit_stats.naps++;
+		trial.cost = n; nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
 	}
 	if (*f < 255) ++*f;
@@ -1741,7 +1746,7 @@ static int asleep(SH2_struct *c, u32 cycles) {
 			k->slept++; return 1;
 		}
 	}
-	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199) ++*f; }
+	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199 && (k->slept < 3 || k->cost > 80)) ++*f; }      /* a short round is quickly looked at: that pays for a short sleep, too */
 	k->pc = 0;
 	return 0;
 }

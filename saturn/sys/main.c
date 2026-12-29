@@ -69,7 +69,10 @@ static void show_note(void) {
 /* ---- settings, the same for all discs */
 enum { LAYOUTS = 4 };
 static const char *const pad_name[] = { "-", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
-static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, 0, { 1, 2, 4, 3, 7, 8 } };
+#ifndef FIRST_LAYOUT
+#define FIRST_LAYOUT 0
+#endif
+static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, FIRST_LAYOUT, { 1, 2, 4, 3, 7, 8 } };
 static const u8 layout[LAYOUTS - 1][6] = {    /* A B X Y L R of the Dreamcast */
 	{ 1, 2, 3, 4, 7, 8 },                     /* adventures: A does, B goes back */
 	{ 1, 2, 4, 5, 3, 6 },                     /* six buttons: C and Z on the triggers */
