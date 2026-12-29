@@ -387,18 +387,18 @@ static void watch(u32 code, void *a) {         /* a picture takes longer than 4 
 #ifdef PROFILE
 /* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
 #include <arch/timer.h>
-static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit; extern u8 *code_base; extern char _executable_start, _etext;
+static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit, hits_heap; extern u16 *code_base; extern char _executable_start, _etext;
 static void sample(irq_t c, irq_context_t *x, void *a) {
 	timer_clear(TMU1);
 	u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000;
 	hits_all++;
-	if (pc < 0x100000) hits[pc >> 4]++; else { hits_jit++; extern u32 jit_guest(u32); u32 at = hits_all & 15 ? 0 : jit_guest(x->pc); if (at) hot[at >> 1 & 0x3FFF][0] = at, hot[at >> 1 & 0x3FFF][1] += 16; }
+	if (x->pc < (u32)&_etext && pc < 0x200000) hits[pc >> 5]++; else if (x->pc - (u32)code_base >= 2 << 20) hits_heap++; else { hits_jit++; extern u32 jit_guest(u32); u32 at = hits_all & 15 ? 0 : jit_guest(x->pc); if (at) hot[at >> 1 & 0x3FFF][0] = at, hot[at >> 1 & 0x3FFF][1] += 16; }
 }
 static void profile(void) {
 	if (frames == PROFILE - 120) { hits = calloc(0x10000, 2); hot = calloc(0x4000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
-	for (int i = 0; i < 0x10000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	timer_stop(TMU1); printf("PROF all %lu jit %lu heap %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit, (unsigned long)hits_heap);
+	for (int i = 0; i < 0x10000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 32, hits[i]);
 	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x4000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
 	printf("PROF end\n");
 }

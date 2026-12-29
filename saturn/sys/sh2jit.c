@@ -61,7 +61,7 @@ static u8 *arena;                   /* both contexts and the marks of high work 
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
 #define low_mark (MARK(0) + 2 * J_FINE)            /* the same for low work RAM */
 #define FINE(g) (MARK(0) + J_FINE)[((g) & 4095) + ((g) >> 12) * 2 * J_FINE]
-static u16 *code_base, *code_end, *o;
+u16 *code_base; static u16 *code_end, *o;
 static Block *blocks; static int nblocks;
 static struct { u16 block, next; } *nodes; static int nnodes, free_node;
 /* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again.
