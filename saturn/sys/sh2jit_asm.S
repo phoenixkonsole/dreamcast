@@ -393,6 +393,7 @@ name##_on: ;\
 	mov.l	93f,r1 ;\
 	mov.l	92f,r3 ;\
 	and	r0,r1 ;\
+	shll2	r0 ;\
 	and	r3,r0 ;\
 	mov.l	94f,r3 ;\
 	mov.l	@(r0,r3),r3 ;\
@@ -436,7 +437,7 @@ name##_on: ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
 2:	.long	_jit_pages ;\
-92:	.long	0xFFC ;\
+92:	.long	0x1FFC ;\
 93:	.long	0x07FFFFFF ;\
 94:	.long	_jit_harm ;\
 95:	.long	bits << 28 ;\
