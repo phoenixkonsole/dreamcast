@@ -297,7 +297,7 @@ typedef struct {
 	u16 used;                                 /* number of the last picture with it */
 	u32 format[4];
 	Square *sq;
-	struct Names { u32 at, sum; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time */
+	struct Names { u32 at, sum, uses; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before;     /* when it was looked through first in this and in the last picture; full: in this one everything */
@@ -584,7 +584,9 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); } }
 	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); }
-	const u16 before = g->before; const int quiet = g->full != frame_no && newest_color < before && !dots_changed(g->dots, before);
+	const u16 before = g->before; const int quiet = g->full != frame_no && !dots_changed(g->dots, before);
+	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
+	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
@@ -601,10 +603,18 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					for (int k = 0; k < chunk; k += 4) { sum = (sum ^ *w++) * 0x01000193; sum ^= sum >> 15; }
 					same = same && sum == c->sum; c->sum = sum;
 				}
-				const int skip = same && quiet && c->time >= before;
+				int skip = same && quiet && c->time >= before;
+				if (skip && fresh) {
+					if (i->colornumber > 1) skip = 0;
+					else if (!c->uses) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) {
+						const Square *q = row + (((x & ~7) + k) & mx); const int p = (((q->key >> 13 & 0x7F0) + i->coloroffset) & 0x7FF) >> 5;
+						for (u32 u = i->colornumber ? q->used : 1, b = p; u; u >>= 1, b++) if (u & 1) c->uses |= 1u << (b & 31);
+					}
+					if (c->uses & fresh) skip = 0;
+				}
 				c->time = now + 1;
 				if (skip) { x = next - 1; continue; }
-				c->at = a | 1; c->mask = need; if (same) READS(a);
+				c->uses = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
 			Square *q = row + (x & mx);
 			u32 key, at; int pal, flip = 0, special = 0, specialc = 0, stale;
