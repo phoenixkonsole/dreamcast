@@ -259,8 +259,9 @@ static void joybus(int port, const u8 *tx, int nt, u8 *rx, int nr, u8 *flag) {
 	if (nr > n) memset(rx + n, 0, nr - n);
 	memcpy(rx, out, n < nr ? n : nr);
 }
+static u32 on_the_wire;                             /* bytes for the pads in the last command and its answers */
 void pif_command(void) {
-	int at = 0, port = 0;
+	int at = 0, port = 0; on_the_wire = 0;
 	while (at < 63 && port < 6) {
 		int t = pif_ram[at];
 		if (t == 0xFE) break;
@@ -270,16 +271,19 @@ void pif_command(void) {
 		int r = pif_ram[at + 1] & 63;
 		if (pif_ram[at + 1] == 0xFE || at + 2 + t + r > 64) break;
 		pif_ram[at + 1] = r;
-		joybus(port++, pif_ram + at + 2, t, pif_ram + at + 2 + t, r, pif_ram + at + 1);
+		joybus(port++, pif_ram + at + 2, t, pif_ram + at + 2 + t, r, pif_ram + at + 1); if (port < 5) on_the_wire += t + (pif_ram[at + 1] & 0x80 ? 1 : r);
 		at += 2 + t + r;
 	}
 }
 static void si_dma(int write) {
 	u32 d = si.dram & 0xFFFFF8;
 	if (d + 64 > rdram_size) return;
-	if (write) { for (int i = 0; i < 64; i++) pif_ram[i] = RAM8(d + i); }
+	/* A program that asks for the pads again and again while it waits (100 times for a picture) gets the time it takes on a real
+	 * one: a bit is 4 us on the wire. Then it does so less often. For all others the answer comes at once */
+	static u64 last; static int often; if (!write) { if (now() - last < 60000) often++; else often = 0; last = now(); }
+	if (write) { for (int i = 0; i < 64; i++) pif_ram[i] = RAM8(d + i); on_the_wire = 0; }
 	else { if (pif_ram[63] & 1 || 1) pif_command(); for (int i = 0; i < 64; i++) RAM8(d + i) = pif_ram[i]; }
-	si.status |= 1; ev_in(EV_SI, 6000);
+	si.status |= 1; ev_in(EV_SI, often > 4 ? 6000 + on_the_wire * 3000 : 6000);
 }
 
 /* ---- audio */

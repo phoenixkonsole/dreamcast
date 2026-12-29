@@ -841,6 +841,9 @@ void jit_fpu(u32 op) {
 /* r2 = the lower half of a register shifted to the right by 1 to 31; r0, r1 */
 static void right_64(int rt, int n) { hi_of(rt, 1); base_reg = t_reg = -1; int s = use(rt, 2); if (s != 2) MOV(s, 2); MOVI(32 - n, 0); SHLD(0, 1); MOVI(-n, 0); SHLD(0, 2); OR(1, 2); }
 /* ---- one instruction */
+/* these may stand behind a jump: a command for the data cache (there is none), a register for the TLB (only kept until tlbwi) */
+static int no_cache(u32 op) { int k = op >> 16 & 31; return k & 3 || (k && k < 16); }
+static int only_kept(u32 op) { int rd = op >> 11 & 31; return (op >> 21 & 31) == 4 && (rd == C0_INDEX || rd == C0_LO0 || rd == C0_LO1 || rd == C0_MASK || rd == C0_HI); }
 static void translate_(int i);
 void translate(int i) {
 	u32 op = ins[i].op, w = writes(op), good = 0; int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31;
@@ -942,6 +945,7 @@ static void translate_(int i) {
 	case 16:
 		if (op & 1 << 25) break;
 		if (rs == 0 && (rd == C0_COUNT || rd == C0_RANDOM)) { save_low(); MOVI(rd, 4); call_c(jit_mfc0); after_call(); if (rt) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return; }
+		if (only_kept(op)) { int h = use(rt, 2); constant((u32)(uintptr_t)&cpu.cop0[rd], 0); E(0x2002 | h << 4); return; }
 		if (rs == 4 && !ins[i].slot) {
 			save_low(); if (rd == C0_STATUS) { flush(); } int h = use(rt, 5); if (h != 5) MOV(h, 5); MOVI(rd, 4); constant(ins[i].pc, 6); call_c(jit_mtc0); after_call();
 			TST(0, 0); q_abort(); return;
@@ -958,7 +962,7 @@ static void translate_(int i) {
 	case 39: load(i, rt, rs, imm, 2, 1); if (rt) { MOVI(0, 2); hi_done(rt, 2); } return;
 	case 40: store(i, rt, rs, imm, 0); return; case 41: store(i, rt, rs, imm, 1); return; case 43: store(i, rt, rs, imm, 2); return;
 	case 47:
-		if ((rt & 3) || (rt && rt < 16)) return;    /* the data cache; and there is no other than ours */
+		if (no_cache(op)) return;    /* the data cache; and there is no other than ours */
 		save_low(); call_args(rs, imm); MOVI(rt, 5); constant(ins[i].pc, 6); call_c(jit_cache); after_call(); TST(0, 0); q_abort(); return;
 	case 34: case 38: case 42: case 46: {
 		if (use_tlb && slow_access(i, rs, imm)) break;
@@ -1135,7 +1139,7 @@ static void collect(u32 pc) {
 		if (k == 0) { pc += 4; fall_pc = pc; continue; }
 		if (k == 4) { nins--; ins[nins].last = 4; fall_pc = pc; return; }               /* its command stays in ins[nins].op */
 		u32 slot = code_at(pc + 4); int ks = kind_of(slot);
-		if (ks || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4) || slot >> 26 == 47) { nins--; fall_pc = pc; ins[nins].last = 4; return; }      /* strange: the interpreter does both */
+		if (ks || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4 && !only_kept(slot)) || (slot >> 26 == 47 && !no_cache(slot))) { nins--; fall_pc = pc; ins[nins].last = 4; return; }      /* strange: the interpreter does both */
 		ins[nins].op = slot; ins[nins].pc = pc + 4; ins[nins].slot = 1; ins[nins].last = 0; nins++;
 		if (k == 1) {
 			u32 to = pc + 4 + ((s32)(s16)op << 2); if (to == seen[0] && parts == 1) { loop_pc = to; }
@@ -1229,6 +1233,46 @@ static void skip_cleaning(u32 pc) {                 /* the registers are where t
 	E(0x4008); E(0x4008); ADD(0, r); SUB(2, 12);
 	*none |= (int)(o - none) - 2; *late |= (int)(o - late) - 2; t_reg = -1;
 }
+/* A loop that waits, but with jumps in it: then it is in several blocks. It writes nothing, and nothing is counted from round to round */
+static int waits(u32 pc) {
+	u32 set = 0, need = 0; int loads = 0, jumps = 0;
+	if ((pc & 0xC0000000) != 0x80000000) return 0;
+	for (int i = 0; i < 32; i++) {
+		if (!is_code(pc + i * 4)) return 0;
+		u32 op = code_at(pc + i * 4); int c = op >> 26, k = kind_of(op); if (c == 2 || k == 3 || k == 4 || (c >= 16 && c < 20) || c >= 40) return 0;
+		loads += c >= 32; need |= reads(op) & ~set; set |= writes(op); if (need & set & ~1u) return 0;
+		if (k && c != 3) { s32 d = (s16)op + 1; if (d < -i) return 0; if (d == -i) { u32 slot = code_at(pc + i * 4 + 4); return loads && jumps && !(reads(slot) & writes(slot)) && slot >> 26 < 16; } jumps++; }
+	}
+	return 0;
+}
+/* It is at the start of the loop. One round is only thought through: if it comes back and has read nothing that it changed, the
+ * next one is the same, and the time goes on to the next event. (What nobody reads any more may be old in cpu.lo) */
+int jit_wait(u32 top) {
+	static struct { u32 pc, rest; } not[16]; __typeof__(not[0]) *n = &not[top >> 2 & 15]; if (n->pc == top && n->rest & 63) { n->rest++; return 0; }
+	u32 r[32], pc = top, to = 0, need = 0, set = 0; int slot = 0; if (cpu.wide || cpu.left <= 0) return 0; memcpy(r, cpu.lo, sizeof r); r[0] = 0;
+	for (int i = 0; i < 48; i++) {
+		if (!is_code(pc)) break;
+		u32 op = code_at(pc); int c = op >> 26, f = op & 63, sa = op >> 6 & 31; u32 a = r[op >> 21 & 31], b = r[op >> 16 & 31], v, at; s32 im = (s16)op; int d = op >> 16 & 31, go = -1, likely = c >= 20;
+		need |= reads(op) & ~set; set |= writes(op);
+		switch (c) {
+		case 0: d = op >> 11 & 31; switch (f) {
+			case 0: v = b << sa; break; case 2: v = b >> sa; break; case 3: v = (u32)((s32)b >> sa); break; case 33: v = a + b; break; case 35: v = a - b; break; case 36: v = a & b; break; case 37: v = a | b; break;
+			case 38: v = a ^ b; break; case 39: v = ~(a | b); break; case 42: v = (s32)a < (s32)b; break; case 43: v = a < b; break; default: goto no; } break;
+		case 1: if (d > 1) goto no; go = d ? (s32)a >= 0 : (s32)a < 0; v = 0; d = 0; break;
+		case 4: case 20: go = a == b; v = 0; d = 0; break; case 5: case 21: go = a != b; v = 0; d = 0; break;
+		case 6: case 22: go = (s32)a <= 0; v = 0; d = 0; break; case 7: case 23: go = (s32)a > 0; v = 0; d = 0; break;
+		case 9: v = a + im; break; case 10: v = (s32)a < im; break; case 11: v = a < (u32)im; break; case 12: v = a & (u16)im; break; case 13: v = a | (u16)im; break; case 14: v = a ^ (u16)im; break; case 15: v = (u32)im << 16; break;
+		case 32: case 33: case 35: case 36: case 37: at = a + im; if ((at & 0xC0000000) != 0x80000000 || (at &= 0x1FFFFFFF) >= rdram_size || at & (c == 35 ? 3 : c & 1)) goto no;
+			v = c == 35 ? RAM32(at) : c == 33 ? (u32)(s16)RAM16(at) : c == 37 ? RAM16(at) : c == 32 ? (u32)(s8)RAM8(at) : RAM8(at); break;
+		default: goto no;
+		}
+		if (d) r[d] = v;
+		if (go >= 0) { if (slot) goto no; if (!go) { pc += likely ? 8 : 4; continue; } to = pc + 4 + im * 4; slot = 1; pc += 4; continue; }
+		pc += 4; if (slot) { slot = 0; pc = to; }
+		if (pc == top) { if (need & set & ~1u) break; n->pc = 0; cpu.left = 0; cpu.pc = top; cpu.npc = top + 4; return 1; }
+	}
+	no: if (n->pc != top) { n->pc = top; n->rest = 60; } n->rest++; return 0;
+}
 static u16 *build(u32 pc, Block *b) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
@@ -1259,6 +1303,9 @@ static u16 *build(u32 pc, Block *b) {
 	align4(); while ((uintptr_t)o & 31) NOP();
 	u16 *begin = o;
 	CMPPL(12); out(0, pc, X_TIME, -1);
+#ifndef CHECK
+	if (!loop_pc && !wide_mode && waits(pc)) { constant(pc, 4); call_c(jit_wait); after_call(); TST(0, 0); q_abort(); }
+#endif
 	int fp = 0; for (int i = 0; i < nins; i++) if (is_fpu(ins[i].op)) fp = 1;
 	if (fp && loop_pc) { may_fpu(pc); fp = 0; }
 	if (loop_pc) {                                  /* all in registers before the first round */
