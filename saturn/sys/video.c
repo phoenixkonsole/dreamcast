@@ -19,6 +19,7 @@
 #include "yabause.h"
 #include "saturn.h"
 #include "video.h"
+#include "sh2jit.h"
 
 int video_filter = FILTER_SHARP, video_full, video_dim;
 __typeof__(video_stats) video_stats;
@@ -1619,7 +1620,7 @@ static void read_new(struct Frame *f) {
 		if (began) textures_end();
 		tex_now = 0;
 	}
-	last = times[turn++ & 15] = ++video_now;
+	last = times[turn++ & 15] = ++video_now; jit_line[2] = 0;
 	for (int n = first > 0 ? first : 0; n < f->n; n++) f->item[n].c.CMDLINK = last;
 }
 static void v_start(void) {
@@ -1992,12 +1993,12 @@ static void draw(void) {
 	}
 	video_stats.ms_make += timer_us_gettime64() - t;
 	finish();
-	video_stats.pictures++;
+	video_stats.pictures++; jit_line[2] = 0;
 	if (++video_now >= 65000) video_flush();
 }
 void video_again(void) { draw(); }
 void video_flush(void) {
-	video_now = 2; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
+	video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
 	 vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);

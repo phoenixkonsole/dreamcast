@@ -41,4 +41,5 @@
 typedef struct { int blocks, guest, host, idle, pointers, killed, deopts, naps, flushes, interpreted, again, revived; } JitStats;
 extern JitStats jit_stats;
 void jit_flush(void);
+extern u32 jit_line[3];                       /* where the last write to the memory of the VDP2 was: see _jit_wl. [2] has to be 0 in every new picture */
 #endif

@@ -1790,6 +1790,7 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 }
 static void notify(u32 a, u32 size) { if (size) written(a, size); }
 static void video_pages(void) {                /* writes to video memory stay in assembly too: see VIDEO there */
+	jit_line[0] = 0x7FFFFFE0; jit_line[2] = 0;
 	static u16 none[128]; static struct { u8 *memory; u16 *now, *last, *times; int bits; u16 *pages; } video[2];
 	video[0] = (__typeof__(*video)){ Vdp1Ram, &video_now, &vdp1_last, vdp1_time, -7, none };
 	video[1] = (__typeof__(*video)){ Vdp2Ram, &video_now, &vdp2_last, vdp2_time, -5, vdp2_page };
