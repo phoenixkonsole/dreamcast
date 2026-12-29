@@ -1021,11 +1021,12 @@ static int spins(u32 start, u32 jump) {
 }
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
-u32 jit_harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
+u32 jit_harm[1024];                         /* writes near code that hit none, with their size: true until there is more code */
+static u8 harm_used;                        /* is one in there? */
 static void mark_line(u32 q) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
 /* marks a range and the 256 bytes before and after. code: 0 for a range with constants of the program from lo to hi. Its variables can lie between them, so only lines with constants count, see hits() */
 static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
-	memset(jit_harm, 0, sizeof jit_harm);
+	if (harm_used) { memset(jit_harm, 0, sizeof jit_harm); harm_used = 0; }
 	if (code) for (u32 q = a & ~31u; q < b; q += 32) mark_line(q);
 	else for (u32 p = lo; p < hi; p += 2) {
 		const u16 op = peek(p);
@@ -1086,7 +1087,7 @@ static void make_live(u32 a) {                 /* whoever has it built in is voi
 }
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
-	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? jit_harm + (a >> 2 & 63) : NULL;
+	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? jit_harm + (a >> 2 & 1023) : NULL;
 	if (seen && *seen == key) return;
 	u32 page = a & 0x07F00000, b;
 	if (page != 0x00200000 && (page < 0x06000000)) return;
@@ -1111,7 +1112,7 @@ static void written(u32 a, u32 size) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
 	}
-	if (seen) *seen = key;
+	if (seen) { *seen = key; harm_used = 1; }
 }
 
 /* Is there a small function without calls and loops at pc? Its number of instructions, 0: no */
