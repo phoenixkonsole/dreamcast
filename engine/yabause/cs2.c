@@ -574,6 +574,7 @@ void FASTCALL Cs2RapidCopyT1(void *dest, u32 count)
  * @param[out] dest  Destination memory pointer(uses type-2 memory layout) 
  * @param[in]  count Number of long's to copy over
  */
+int Cs2KeepSectors;
 void FASTCALL Cs2RapidCopyT2(void *dest, u32 count)
 {
    u32 *dest32 = (u32 *) dest;
@@ -630,7 +631,8 @@ void FASTCALL Cs2RapidCopyT2(void *dest, u32 count)
          }
       }
 
-      if (Cs2Area->datatranstype == CDB_DATATRANSTYPE_GETDELSECTOR
+      /* after the last word the program can still ask how many it was, so the sectors go when it says that it has done */
+      if ((count > 0 || !Cs2KeepSectors) && Cs2Area->datatranstype == CDB_DATATRANSTYPE_GETDELSECTOR
        && Cs2Area->datanumsecttrans >= Cs2Area->datasectstotrans)
       {
          u32 i;
@@ -1692,6 +1694,8 @@ void Cs2PlayDisc(void) {
      {
         // Preserve Pickup Position
         Cs2SetupDefaultPlayStats((u8)(pdspos >> 8), 0);
+        // the first round goes on from the pickup, every other one starts where the track does, not at the last file read
+        if ((pdspos >> 8) >= 1 && (pdspos >> 8) <= 99) Cs2Area->playFAD = Cs2Area->TOC[(pdspos >> 8) - 1] & 0x00FFFFFF;
      }
   }
 
@@ -3947,7 +3951,15 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
                           0xFF, 0xFF, 0xFF, 0x00};
   int isaudio = 0;
 
-  if (Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull)
+  /* music goes to the sound chip whether the drive is connected to a filter or not, and needs no buffer */
+  int free = Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull;
+  if (!free)
+  {
+     u8 t = Cs2FADToTrack(rfsFAD);
+     free = t >= 1 && t <= 99 && !(Cs2Area->TOC[t - 1] & 0x40000000);
+  }
+
+  if (free)
   {     
      // read a sector using cd interface function to workblock.data
      if (!Cs2Area->cdi->ReadSectorFAD(rfsFAD, Cs2Area->workblock.data))
@@ -3960,6 +3972,7 @@ int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition) {
      Cs2Area->workblock.FAD = rfsFAD;
 
      if (memcmp(syncheader, Cs2Area->workblock.data, 12) != 0) isaudio = 1;
+     if (!isaudio && (Cs2Area->outconcddev == NULL || Cs2Area->isbufferfull)) { *partition = NULL; return -1; }
 
      // force 1x speed if reading from an audio track
      Cs2Area->isaudio = isaudio;
@@ -4111,6 +4124,20 @@ u8 Cs2GetRegionID(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
+// What versions 1 and 2 left out: without it a film or a transfer stood still after loading
+static void Cs2StateRest(STATE * fp, int load) {
+   IOCheck_struct check = { 0, 0 };
+   struct { void *p; u32 n; } part[] = {
+      { &Cs2Area->playtype, 4 }, { &Cs2Area->maxrepeat, 4 }, { &Cs2Area->_command, 4 }, { &Cs2Area->_statuscycles, 4 },
+      { &Cs2Area->_statustiming, 4 }, { &Cs2Area->_periodiccycles, 4 }, { &Cs2Area->_periodictiming, 4 }, { &Cs2Area->_commandtiming, 4 },
+      { &Cs2Area->isonesectorstored, 4 }, { &Cs2Area->isdiskchanged, 4 }, { &Cs2Area->isbufferfull, 4 }, { &Cs2Area->speed1x, 4 },
+      { &Cs2Area->isaudio, 4 }, { &Cs2Area->curdirsize, 4 }, { &Cs2Area->curdirfidoffset, 4 }, { &Cs2Area->numfiles, 4 },
+      { Cs2Area->transscodeq, sizeof Cs2Area->transscodeq }, { Cs2Area->transscoderw, sizeof Cs2Area->transscoderw },
+   };
+   for (int i = 0; i < (int)(sizeof part / sizeof *part); i++)
+      if (load) yread(&check, part[i].p, part[i].n, 1, fp); else ywrite(&check, part[i].p, part[i].n, 1, fp);
+}
+
 /*!
  * Save CS2 region cpu and memory state
  * @param[in]  fp File pointer to write to
@@ -4122,7 +4149,15 @@ int Cs2SaveState(STATE * fp) {
 
    // This is mostly kludge, but it will have to do until I have time to rewrite it all
 
-   offset = StateWriteHeader(fp, "CS2 ", 2);
+   offset = StateWriteHeader(fp, "CS2 ", 3);
+
+   // The numbers are what is saved, the pointers are what counts
+#define NUMBER(p) Cs2Area->p##num = Cs2Area->p ? Cs2Area->p - Cs2Area->filter : 0xFF
+   NUMBER(outconcddev); NUMBER(outconmpegfb); NUMBER(outconmpegbuf); NUMBER(outconmpegrom); NUMBER(outconhost);
+   if (Cs2Area->datatranspartition) Cs2Area->datatranspartitionnum = Cs2Area->datatranspartition - Cs2Area->partition;
+   for (i = 0; i < MAX_SELECTORS; i++)
+      for (int k = 0; k < MAX_BLOCKS; k++)
+         Cs2Area->partition[i].blocknum[k] = k < Cs2Area->partition[i].numblocks && Cs2Area->partition[i].block[k] ? Cs2Area->partition[i].block[k] - Cs2Area->block : 0xFF;
 
    // Write cart type
    ywrite(&check, (void *) &Cs2Area->carttype, 4, 1, fp);
@@ -4208,6 +4243,8 @@ int Cs2SaveState(STATE * fp) {
    ywrite(&check, (void *)&Cs2Area->mpegintmask, 4, 1, fp);
    ywrite(&check, (void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, fp);
    ywrite(&check, (void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, fp);
+
+   Cs2StateRest(fp, 0);
 
    return StateFinishHeader(fp, offset);
 }
@@ -4345,6 +4382,10 @@ int Cs2LoadState(STATE * fp, int version, int size) {
    yread(&check, (void *)&Cs2Area->mpegintmask, 4, 1, fp);
    yread(&check, (void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, fp);
    yread(&check, (void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, fp);
+
+   Cs2Area->datatranspartition = Cs2Area->datatranspartitionnum < MAX_SELECTORS ? Cs2Area->partition + Cs2Area->datatranspartitionnum : Cs2Area->partition;
+   if (version > 2)
+      Cs2StateRest(fp, 1);
 
    return size;
 }

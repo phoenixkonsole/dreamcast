@@ -19,6 +19,9 @@ sum=4dea880ff3c2f698bfd62c982b259340f9abcd7f67e6c8eb2b32c61f71644b7b
 export KOS_PORTS=$ports
 set +u; . "$KOS_DIR/environ.sh"; set -u
 export KOS_PORTS=$ports
+# uint32_t is "long" here. Much code reaches it as an int, which the compiler may
+# then ignore: for (c of "abc") in QuickJS never ended.
+export KOS_CFLAGS="$KOS_CFLAGS -fno-strict-aliasing"
 
 [ -d "$ports" ] || git clone --depth 1 https://github.com/KallistiOS/kos-ports "$ports"
 # One configuration of mbedTLS for the library and everything that includes its
@@ -29,12 +32,12 @@ sed -e 's|^//#define MBEDTLS_ENTROPY_HARDWARE_ALT|#define MBEDTLS_ENTROPY_HARDWA
     -e 's|^//#define MBEDTLS_SSL_OUT_CONTENT_LEN .*|#define MBEDTLS_SSL_OUT_CONTENT_LEN 4096|' \
     "$ports/mbedtls/files/mbedtls_config.h" >"$conf"
 for port in zlib expat libjpeg libpng mbedtls curl; do
-    [ -e "$out/.port-$port" ] && continue
+    [ -e "$out/.port2-$port" ] && continue
     make -C "$ports" "distclean-$port" || true
     make -C "$ports" "$port" mbedtls_CMAKE_ARGS="-DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF \
         -DMBEDTLS_FATAL_WARNINGS=OFF -DMBEDTLS_CONFIG_FILE=$conf"
     [ $port != mbedtls ] || cp "$conf" "$KOS_SYSROOT/include/mbedtls/mbedtls_config.h"
-    touch "$out/.port-$port"
+    touch "$out/.port2-$port"
 done
 
 src=$out/netsurf-all-$version
@@ -69,7 +72,7 @@ char *realpath(const char *path, char *resolved_path);
 H
     fb=$src/netsurf/frontends/framebuffer
     sed -i 's/^main(int argc, char\*\* argv)/netsurf_main(int argc, char** argv)/' "$fb/gui.c"
-    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c font_dc.c store_dc.c ads_dc.c yt_dc.c yt_net.c media.c sound_dc.c /' "$fb/Makefile"
+    sed -i 's/^S_FRONTEND := gui.c /&main_dc.c compat_dc.c status_dc.c ui_dc.c jump_dc.c font_dc.c store_dc.c ads_dc.c yt_dc.c yt_net.c media.c sound_dc.c /' "$fb/Makefile"
     grep -q '^netsurf_main' "$fb/gui.c" && grep -q main_dc.c "$fb/Makefile"
     sed -i 's/^SURFACE_HANDLER_yes := surface.c ram.c/& surface_dc.c/' "$src/libnsfb/src/surface/Makefile"
     # no small pictures of the pages in the history, each takes 1.3 MB for a moment
@@ -79,7 +82,7 @@ H
     touch "$src/.patched"
 fi
 cp "$here/dc/surface_dc.c" "$src/libnsfb/src/surface/"
-cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" "$here/dc/font_dc.c" "$here/dc/store_dc.c" "$here/dc/ads_dc.c" \
+cp "$here/dc/main_dc.c" "$here/dc/compat_dc.c" "$here/dc/status_dc.c" "$here/dc/ui_dc.c" "$here/dc/jump_dc.c" "$here/dc/font_dc.c" "$here/dc/store_dc.c" "$here/dc/ads_dc.c" \
     "$here/dc/yt_dc.c" "$here/dc/yt_net.c" "$here/dc/media.c" "$here/dc/sound_dc.c" "$src/netsurf/frontends/framebuffer/"
 cp "$here/netsurf.config" "$src/netsurf/Makefile.config"
 
@@ -90,6 +93,12 @@ echo "== decoders of FFmpeg"
 OUT=$out "$here/ffmpeg.sh"
 codec=$out/codec
 printf 'LDFLAGS += -L%s/libavcodec -L%s/libavutil -lavcodec -lavutil -lm -Wl,--wrap=syscall_gdrom_dma_check\n' "$codec" "$codec" >>"$src/netsurf/Makefile.config"
+if [ -n "${ALIGN:-}" ]; then     # see align.sh
+    kos-cc $KOS_CFLAGS -c "$here/dc/align_dc.c" -o "$out/align_dc.o"
+    printf 'LDFLAGS += %s' "$out/align_dc.o" >>"$src/netsurf/Makefile.config"
+    for f in $ALIGN_WRAP; do printf ' -Wl,--wrap=%s' "$f"; done >>"$src/netsurf/Makefile.config"
+    echo >>"$src/netsurf/Makefile.config"
+fi
 
 inst=$src/inst-framebuffer
 export PKG_CONFIG_PATH=$inst/lib/pkgconfig

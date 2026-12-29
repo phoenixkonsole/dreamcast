@@ -25,7 +25,7 @@ Flycast:
 
 - alle sechs Karten starten mit vier Spielern
 - eigenes Menü: Karte, Spielerzahl, Spielzeit, Eigenbeschuss, Drehtempo,
-  Blickrichtung, Lautstärke
+  Blickrichtung, Lautstärke und eine Seite mit der Tastenbelegung
 - Beitreten mit Start mitten im Spiel, Verlassen über das Menü; das Bild teilt
   sich dabei neu: ganz, zwei Hälften, vier Viertel
 - jeder Spieler hat eigenes Menü (Seite, Klasse, Waffe, Einstiegspunkt, Ziele),
@@ -48,6 +48,10 @@ Noch offen:
 - Eine Karte zu laden dauert mit den nachgeahmten Wartezeiten eines echten Laufwerks (`make DISC=1`: 150 ms je
   Sprung, 1 MB je Sekunde) etwa 70 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
   kurz, wenn eine Bewegung zum ersten Mal vorkommt.
+- Auf einer echten Konsole ist es nicht getestet. Bis Version 1.8 las es im Spiel eine Farbe als
+  Vier-Byte-Zahl an einer Adresse, die nicht durch vier teilbar ist: Dort hält die SH-4 an, Flycast nicht.
+  `make -C et ALIGN=1 OUT=../build/etalign` meldet solche Stellen (`sys/et_align.cpp`, Flycast mit
+  `Dreamcast.RamMod32MB=yes`, im Protokoll nach `[ALIGN]` suchen). Alle sechs Karten sind so durchlaufen.
 - Mit mehreren Spielern fallen entfernte Teile der Karte weg, und Modelle sind
   gröber; auch Äste und Nadeln der Bäume verschwinden dann.
 - Gras und Bodenpflanzen des Originals fehlen immer.
@@ -96,7 +100,12 @@ Jeder Spieler hat einen Controller.
 | Y | ducken | hinlegen |
 | Start | Menü; auf einem freien Controller: beitreten | |
 
-Im Menü wählt das Steuerkreuz, A bestätigt.
+Im Menü wählt das Steuerkreuz oder der Stick, A bestätigt, B geht zurück. START beginnt im Hauptmenü das
+Level und schließt im Spiel das Menü. Die Belegung steht auch im Spiel: „Controls ...“ im Hauptmenü und unter
+START, „Settings, controls, end“. Die Tabelle am Ende einer Runde verlässt jeder mit A.
+
+Die Controller können in beliebigen Anschlüssen stecken. Wer das Level startet, ist Spieler 1. Nach dem
+Umstecken drückt man START. Einstellungen gelten für alle Spieler und nur bis zum Ausschalten.
 
 ## Entwicklung
 

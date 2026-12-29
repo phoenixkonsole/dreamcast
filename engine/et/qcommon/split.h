@@ -35,6 +35,8 @@ void CL_SplitCommands( void );                  /* after the command of client 0
 int CL_SplitUserCmd( int player, int cmdNumber, struct usercmd_s *cmd );
 void CL_SplitUserCmdValue( int player, int weapon, int flags, float sensitivity, int ident );
 void CL_SplitSendCommand( int player, const char *text );
+void CL_SplitFirst( int socket );               /* somebody presses a button in the menu before a level */
+int CL_SplitSocket( void );                     /* where the controller of player 1 is, -1: not known yet */
 void CL_SplitInit( void );
 
 /* the state of a controller, from the platform layer; bits of RT_BTN_* */

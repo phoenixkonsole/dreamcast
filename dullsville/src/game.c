@@ -324,7 +324,7 @@ static void drive_drag(Car *c, const Input *in, int go) {
     } else {
         float *o = &old[c - cars]; int d = (in->steer > 0.5f && *o <= 0.5f) - (in->steer < -0.5f && *o >= -0.5f); *o = in->steer;
         k = k + d < 0 ? 0 : k + d > 3 ? 3 : k + d; c->gas = in->gas; c->brake = in->brake;
-        if (in->a) c->hand = 2;
+        if (in->shift) c->hand = 2;
         c->boostkey = in->back;                 /* X */
     }
     c->lane = draglane[k];
@@ -841,8 +841,13 @@ static void drive_step(Car *c) {
         float to = slide ? 1 : (c->drift > 0.3f && fabsf(c->steer) > 0.25f && c->gas > 0.2f && c->vf > 14) ? 0.85f : 0;
         c->drift += (to - c->drift) * (to > c->drift ? 6 : 2.4f) * DT;
         float grip = 9.5f - 7.0f * c->drift, gx = grip * DT, lost = c->vl * gx * (1 - gx * (0.5f - gx / 6));    /* 1 - exp(-gx) */
+        float most = c->vf * c->vf + c->vl * c->vl;
         c->vl -= lost;
-        c->vf += fabsf(lost) * (c->vf > 0 ? 0.55f : 0);                             /* turning costs little speed */
+        if (c->vf > 0) {                                                            /* turning costs little speed, but is no engine */
+            float v = c->vf + fabsf(lost) * 0.55f;
+            if (v > vmax) v = fmaxf(fmaxf(vmax, c->vf), fminf(v, sqrtf(fmaxf(0, most - c->vl * c->vl))));
+            c->vf = v;
+        }
         float v = fabsf(c->vf), turn = c->kind == K_TRAFFIC ? fminf(v / 5.5f, 1.6f) : fminf(v / 6.5f, 36 / fmaxf(v, 1));
         float want = c->steer * turn * (1 + 0.75f * c->drift) * (c->vf < -0.5f ? -1 : 1);
         c->yawrate += (want - c->yawrate) * (1 - expf(-9 * DT));
@@ -1005,7 +1010,7 @@ static void begin(int mode) {                   /* the route is there: everybody
     for (int i = 0; i < NPOLICE; i++) cars[FIRSTP + i].kind = K_NONE;
     for (int k = 0; k < g.nh; k++) {
         use_view(k); cars[k].cp = 0;
-        say(g.ev >= 0 ? events[g.ev].name : LN(FREE, mode), LN(H_FREE, mode)); g.subt = g.msgt = 3.5f; g.focust = g.shake = 0; g.camyaw = cars[k].yaw; if (g.fov < 0.5f) g.fov = 1.1f;
+        say(g.ev >= 0 ? events[g.ev].name : LN(FREE, mode), mode == G_DRAG && g.pedals ? L(H_DRAG2) : LN(H_FREE, mode)); g.subt = g.msgt = 3.5f; g.focust = g.shake = 0; g.camyaw = cars[k].yaw; if (g.fov < 0.5f) g.fov = 1.1f;
     }
     use_view(0);
     if (mode == G_FREE) p->path = 0;
@@ -1189,7 +1194,7 @@ static void step(const Input *in) {
         else if (hill && ai) drive_hill(c);
         else if (ai && g.mode == G_HUNT && g.state == S_PLAY) { if (c->wreck <= 0) drive_ai(c, 0); c->gas = c->vf < 45; c->brake = 0; }
         else if (ai) { if (c->wreck <= 0) drive_ai(c, 1); }
-        else { c->steer = q->steer; c->gas = q->gas; c->brake = q->brake; c->hand = q->hand; c->boostkey = q->boost; }
+        else { c->steer = q->steer * (float[]){ 1, 0.75f, 1.3f }[g.sens]; c->gas = q->gas; c->brake = q->brake; c->hand = q->hand; c->boostkey = q->boost; }
         if (!go) { if (g.mode != G_DRAG) c->gas = 0; c->brake = 0; c->boostkey = 0; c->hand = 0; if (g.mode == G_DRAG) { set_speed(c, 0); c->gas *= 0.001f; } }
         if (c->stuck > 4 && ai) recover(c);
     }
@@ -1308,7 +1313,7 @@ int song_wanted(void) {
     static int coast; const Car *p = &cars[0];
     if (g.state == S_INTRO) return intro.scene < IN_WRECK ? MU_SHOP : MU_TITLE;
     if (g.state == S_TITLE || g.state == S_LOBBY) return MU_TITLE;
-    if (g.state == S_MAP && g.from != S_PLAY) return MU_TITLE;
+    if ((g.state == S_MAP && g.from != S_PLAY) || (g.state == S_KEYS && g.keysfrom == S_TITLE)) return MU_TITLE;
     if (g.radio) return g.radio > NSONG ? -1 : g.radio - 1;
     if (g.state == S_RESULT) return MU_RESULT;
     if (g.state == S_PAINT) return MU_SHOP;
@@ -1361,7 +1366,7 @@ static uint32_t checksum(const void *s, int n) {
 }
 void game_save(Save *s) {
     memset(s, 0, sizeof *s);
-    s->magic = MAGIC; s->lang = g.lang | g.radio << 8 | (g.seen != 0) << 16 | (g.radio != 0) << 17; s->model = g.nh > 1 ? g.car[0] : cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->neon = g.neon; s->score = g.score;
+    s->magic = MAGIC; s->lang = g.lang | g.radio << 8 | (g.seen != 0) << 16 | (g.radio != 0) << 17 | g.sens << 18 | g.pedals << 20; s->model = g.nh > 1 ? g.car[0] : cars[0].model; s->paint = g.paint; s->stripe = g.stripe; s->neon = g.neon; s->score = g.score;
     memcpy(s->best, g.best, sizeof s->best); memcpy(s->medal, g.medal, sizeof s->medal);
     for (int i = 0; i < NCRATE; i++) s->crate[i] = crates[i].taken;
     s->sum = checksum(s, sizeof *s);
@@ -1374,8 +1379,8 @@ int game_load(const Save *in) {
     } else if (s->magic != MAGIC || s->sum != checksum(s, sizeof *s)) return 0;
     int lang = s->lang & 255, radio = s->lang >> 8 & 255;       /* games saved before the radio have zeros there */
     if (radio == 11 && !(s->lang >> 17 & 1)) radio = NSONG + 1;    /* there were ten stations, then: off */
-    if (s->lang < 0 || lang >= NLANG || radio > NSONG + 1 || s->model < 0 || s->model > 3 || s->paint < 0 || s->paint >= NPAINT || s->stripe < 0 || s->stripe >= NSTRIPE || s->neon < 0 || s->neon >= NNEON) return 0;
-    g.lang = lang; g.radio = radio; g.seen = s->lang >> 16 & 1; g.paint = s->paint; g.stripe = s->stripe; g.neon = s->neon; g.score = s->score; memcpy(g.best, s->best, sizeof g.best);
+    int sens = s->lang >> 18 & 3; if (s->lang < 0 || sens > 2 || lang >= NLANG || radio > NSONG + 1 || s->model < 0 || s->model > 3 || s->paint < 0 || s->paint >= NPAINT || s->stripe < 0 || s->stripe >= NSTRIPE || s->neon < 0 || s->neon >= NNEON) return 0;
+    g.lang = lang; g.radio = radio; g.seen = s->lang >> 16 & 1; g.sens = sens; g.pedals = s->lang >> 20 & 1; g.paint = s->paint; g.stripe = s->stripe; g.neon = s->neon; g.score = s->score; memcpy(g.best, s->best, sizeof g.best);
     for (int i = 0; i < MAXEVENT; i++) g.medal[i] = s->medal[i] < 4 ? s->medal[i] : 0;
     cars[0].model = s->model; cars[0].color = paints[g.paint]; cars[0].stripe = stripes[g.stripe]; cars[0].neon = neons[g.neon];
     for (int i = g.ncrate = 0; i < NCRATE; i++) g.ncrate += crates[i].taken = s->crate[i] != 0;
@@ -1384,8 +1389,13 @@ int game_load(const Save *in) {
 }
 
 /* ------------------------------------------------------------- the menus */
+static struct { int nroute, ncp; __typeof__(g.rx) rx; __typeof__(g.rz) rz; __typeof__(g.cpx) cpx; __typeof__(g.cpz) cpz; } kept;    /* the race that waits */
 static void map_open(int from) {                /* g.menu: the race under the cursor */
     static int last;
+    if (from == S_PAUSE) {
+        kept.nroute = g.nroute; kept.ncp = g.ncp;
+        memcpy(kept.rx, g.rx, sizeof g.rx); memcpy(kept.rz, g.rz, sizeof g.rz); memcpy(kept.cpx, g.cpx, sizeof g.cpx); memcpy(kept.cpz, g.cpz, sizeof g.cpz);
+    }
     if (from == S_PLAY && g.nh < 2) {           /* the nearest one first */
         float best = 1e9f;
         for (int e = 0; e < NEVENT; e++) { float d = hypotf(events[e].i * CELL - cars[0].x, events[e].j * CELL - cars[0].z); if (d < best) { best = d; last = e; } }
@@ -1408,7 +1418,12 @@ static void map_step(const Input *in) {
     }
     if (in->a || in->start) { int e = g.menu; g.autopilot = 0; g.menu = 0; g.events |= E_GO; event_start(e); }
     else if (in->b) {
-        g.events |= E_MENU; g.nroute = g.ncp = 0;
+        g.events |= E_MENU;
+        if (g.from == S_PAUSE) {                /* back to the race */
+            g.nroute = kept.nroute; g.ncp = kept.ncp; g.state = S_PAUSE; g.menu = 1;
+            memcpy(g.rx, kept.rx, sizeof g.rx); memcpy(g.rz, kept.rz, sizeof g.rz); memcpy(g.cpx, kept.cpx, sizeof g.cpx); memcpy(g.cpz, kept.cpz, sizeof g.cpz); return;
+        }
+        g.nroute = g.ncp = 0;
         if (g.nh > 1) { g.state = S_LOBBY; g.menu = 0; return; }
         if (g.from == S_PLAY) { g.state = S_PLAY; g.menu = 0; } else if (g.from == S_TITLE) game_title(); else { g.menu = 0; game_start(G_FREE); }
     } else if (in->x && g.nh < 2) {             /* somebody orders trouble */
@@ -1431,10 +1446,10 @@ static void lobby_step(const Input *in) {
     }
     if (in->b) { g.events |= E_MENU; game_title(); return; }
     if (!in->start && !in->a) return;
-    int n = 1; while (n < NPLAYER && g.join[n]) n++;
+    int n = 0; for (int k = 0; k < NPLAYER; k++) if (!k || g.join[k]) g.sock[n++] = k;
     if (n < 2) { say(L(NEEDTWO), ""); return; }
     if (g.nh < 2) g.car[0] = cars[0].model;
-    for (int k = 0; k < n; k++) { Car *c = &cars[k]; c->model = g.pad[k]; c->color = paints[g.coat[k]]; c->stripe = stripes[1]; c->neon = neons[glow[k]]; c->boost = 60; }
+    for (int k = 0; k < n; k++) { Car *c = &cars[k]; int q = g.sock[k]; c->model = g.pad[q]; c->color = paints[g.coat[q]]; c->stripe = stripes[1]; c->neon = neons[glow[q]]; c->boost = 60; }
     g.nh = n; g.autopilot = 0; map_open(S_LOBBY);
 }
 static void lobby_open(void) {
@@ -1442,8 +1457,26 @@ static void lobby_open(void) {
     if (!g.car[1]) { g.car[1] = 1; for (int k = 0; k < NPLAYER; k++) { g.pad[k] = k; g.coat[k] = coats[k]; } }
 }
 
+/* what the buttons do, and how */
+static void keys_open(int from) { g.state = S_KEYS; g.keysfrom = from; g.menu = 0; }
+static void keys_step(const Input *in) {
+    int d = in->right - in->left; if (in->a && g.menu < 2) d = 1;
+    if (in->up || in->down) { g.menu = (g.menu + (in->up ? 2 : 1)) % 3; g.events |= E_MENU; }
+    else if (in->b || in->start || (in->a && g.menu == 2)) { g.events |= E_MENU; g.state = g.keysfrom; g.menu = g.keysfrom == S_TITLE ? 5 : 2; }
+    else if (d && g.menu < 2) { if (g.menu) g.sens = (g.sens + d + 3) % 3; else g.pedals ^= 1; g.events |= E_MENU; g.dirty = 1; }
+}
+static Input anybody(const Input *in) {         /* everybody who plays may use the menus */
+    Input m = *in;
+    for (int k = 1; k < g.nh; k++) { const Input *q = &pads[k]; m.a |= q->a; m.b |= q->b; m.x |= q->x; m.y |= q->y; m.start |= q->start; m.up |= q->up; m.down |= q->down; m.left |= q->left; m.right |= q->right; }
+    return m;
+}
+
 void game_frame(const Input *in, float dt) {
-    static float acc;
+    static float acc, since; static int was = -1;
+    since = g.state == was ? since + dt : 0; was = g.state;
+    if (g.nh > 1 && g.state != S_LOBBY) for (int k = 1; k < g.nh; k++) if (g.sock[k] > k) pads[k] = pads[g.sock[k]];
+    Input all = anybody(in); const Input *me = in;
+    if (g.state == S_PAUSE || g.state == S_MAP || g.state == S_RESULT || g.state == S_KEYS) in = &all;
     g.events = g.placed = 0; g.nnoise = 0; use_view(0);
     g.lookback = in->back;
     g.t += 0;
@@ -1455,7 +1488,7 @@ void game_frame(const Input *in, float dt) {
     if (song != heard) { heard = song; if (g.state == S_PLAY) g.radiot = 3; }
     switch (g.state) {
     case S_TITLE:
-        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 5 : 1)) % 6; g.events |= E_MENU; }
+        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 6 : 1)) % 7; g.events |= E_MENU; }
         if (!in->a && !in->start) break;
         g.events |= E_MENU;
         switch (g.menu) {
@@ -1467,7 +1500,8 @@ void game_frame(const Input *in, float dt) {
         case 2: lobby_open(); break;
         case 3: intro_start(IN_PICK, 1); return;                            /* another car */
         case 4: intro_start(IN_HALL, 0); return;
-        case 5: g.lang = (g.lang + 1) % NLANG; g.dirty = 1; break;
+        case 5: keys_open(S_TITLE); return;
+        case 6: g.lang = (g.lang + 1) % NLANG; g.dirty = 1; break;
         }
         break;
     case S_LOBBY:
@@ -1475,16 +1509,17 @@ void game_frame(const Input *in, float dt) {
         if (g.state == S_MAP) return;
         break;
     case S_MAP: map_step(in); return;
+    case S_KEYS: keys_step(in); return;
     case S_PLAY: {
         int stop = in->start; for (int k = 1; k < g.nh; k++) stop |= pads[k].start;
         if (stop) { g.state = S_PAUSE; g.menu = 0; g.events |= E_MENU; }
         else if (in->y && g.mode == G_FREE && cars[0].wreck <= 0) { if (g.near_event) event_start(g.near_event - 1); else { map_open(S_PLAY); return; } }
         break; }
     case S_PAUSE:
-        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 2 : 1)) % 3; g.events |= E_MENU; }
+        if (in->up || in->down) { g.menu = (g.menu + (in->up ? 3 : 1)) % 4; g.events |= E_MENU; }
         if (in->start || in->b) { g.state = S_PLAY; g.menu = 0; }
-        else if (in->a) { if (g.menu == 2) game_title(); else if (g.menu == 1) { map_open(g.mode == G_FREE ? S_PLAY : S_PAUSE); return; } else g.state = S_PLAY; }
-        if (g.state == S_PAUSE) return;
+        else if (in->a) { if (g.menu == 3) game_title(); else if (g.menu == 2) keys_open(S_PAUSE); else if (g.menu == 1) { map_open(g.mode == G_FREE ? S_PLAY : S_PAUSE); return; } else g.state = S_PLAY; }
+        if (g.state == S_PAUSE || g.state == S_KEYS) return;
         break;
     case S_PAINT: {
         Car *p = &cars[0];
@@ -1500,7 +1535,8 @@ void game_frame(const Input *in, float dt) {
         return; }
     case S_RESULT:
         if (in->up || in->down) { g.menu = (g.menu + (in->up ? 2 : 1)) % 3; g.events |= E_MENU; }
-        if (in->a || in->start) {
+        if (since > 0.6f && (in->a || in->start || in->b)) {         /* the thumbs are still racing at first */
+            if (in->b) g.menu = 2;
             if (g.menu == 1) { map_open(S_RESULT); return; }
             if (g.menu == 2) { if (g.nh > 1) game_title(); else game_start(G_FREE); }
             else if (g.ev >= 0) event_start(g.ev); else game_start(g.mode);
@@ -1512,7 +1548,7 @@ void game_frame(const Input *in, float dt) {
     if (cars[0].wreck <= 0 && g.slow < 1) g.slow = fminf(1, g.slow + dt * 0.9f);
     if (cars[0].wreck > 0 && g.slow < 1) g.slow = fminf(1, g.slow + dt * 0.25f);
     acc += dt * g.slow;
-    while (acc >= DT * 0.999f) { step(in); acc -= DT; }
+    while (acc >= DT * 0.999f) { step(me); acc -= DT; }
     if (acc < 0) acc = 0;
     for (int k = 0; k < g.nh; k++) { use_view(k); camera(dt); }
     use_view(0);

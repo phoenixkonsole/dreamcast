@@ -27,8 +27,12 @@ Disc geht dasselbe im Menü unter „Andere Disc einlegen“. Ob das Laufwerk ei
 | X | C | X | A |
 | Y | X | Y | Y |
 | L, R | L, R | C, Z | L, R |
+| L + R + A | Y | L | X |
+| L + R + B | Z | R | Z |
 
-Start ist Start, Steuerkreuz und Stick lenken. Eine vierte Belegung stellst du selbst zusammen. Der zweite Spieler nimmt den
+Start ist Start, Steuerkreuz und Stick lenken. Der Saturn hat zwei Tasten mehr als die Dreamcast,
+die liegen auf L + R + A und L + R + B. Am Arcade-Stick sind C und Z das L und R. Die Belegung steht im Menü, und beim Start eines
+Spiels zeigt der Emulator den Weg dorthin. Der Controller darf in jedem Anschluss stecken. Eine vierte Belegung stellst du selbst zusammen. Der zweite Spieler nimmt den
 zweiten Controller.
 
 | Tasten | Funktion |
@@ -41,42 +45,75 @@ Im Menü: drei Plätze für Spielstände, Tasten, Bild scharf, weich, mit Bildze
 Texte auf Deutsch oder Englisch, je nach Sprache der Konsole.
 
 **Spielstände** gehen an jeder Stelle. Sie liegen im Speicher der Konsole und auf Wunsch auf einer SD-Karte am seriellen
-Anschluss. Auf eine VMU passen nur kleine Stände, weil ein Stand oft mehrere hundert KB hat. Was die Spiele selbst
-im Speicher des Saturn sichern, landet immer auf der VMU.
+Anschluss. Kleine Spiele behalten alle drei Plätze im Speicher. Ein Stand eines großen Spiels hat 1,5 bis 2,6 MB, dann passt nur einer
+hinein: Der älteste weicht, und die Meldung sagt es. Auf eine VMU passen nur Stände unter 100 KB. Was die Spiele selbst im Speicher des
+Saturn sichern, landet immer auf der VMU.
 
 ## Technik
 
 | Teil | Lösung |
 |---|---|
-| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt, Warteschleifen übersprungen |
+| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit_asm.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt. Wartet ein Programm, schläft der Prozessor, auch in großen Schleifen und über Interrupts hinweg |
 | VDP1, VDP2 | Polygone und Ebenen zeichnet der PowerVR (`sys/video.c`), mit Prioritäten, Fenstern, Halbtransparenz, Zeilenfarben und drehenden Ebenen |
-| 68000 | Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
-| SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`) |
-| Laufwerk | eigener Thread liest voraus (`sys/dcdisc.c`) |
+| 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), Seltenes macht der Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
+| SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`), 6 dB leiser gemischt, damit laute Stellen nicht verzerren |
+| Laufwerk | eigener Thread liest voraus (`sys/dcdisc.c`), Verzeichnisse bleiben im Speicher |
 | BIOS | nachgebaut (`engine/yabause/bios.c`) |
 
 Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (GPL v2 oder neuer), gekürzt in `engine/yabause/`.
 
 ## Stand
 
-Alles wurde **nur im Emulator Flycast** gemessen. Er bildet den Cache des SH-4 nicht nach, eine echte Konsole ist also vermutlich
-langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft. Ausprobiert sind ein
-Homebrew-Spiel und die fünf spielbaren Demos der Demo-Disc „Sega Flash Vol. 2“. Ein vollständiges Kaufspiel war nicht dabei, auch
-**Snatcher nicht**.
+Alles wurde **nur im Emulator Flycast** gemessen, mit 16 MB wie in der Konsole. Er bildet den Cache des SH-4 nicht nach, eine echte
+Konsole ist also vermutlich langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft.
+Ausprobiert sind 39 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Ein vollständiges Kaufspiel war nicht
+dabei, auch **Snatcher nicht**.
 
-| Spiel | im Spiel gesehen | Tempo |
-|---|---|---|
-| Maria Renard's Revenge (Homebrew) | mehrere Level, Game Over, Titelmenü | 100 %, bei Überblendungen 60 bis 90 % |
-| Baku Baku | erste Runde gegen Piggy | 82 % |
-| Panzer Dragoon Zwei | Flug und Kampf im Wald | 50 bis 70 % |
-| Sega Worldwide Soccer '97 | Menüs, Taktik, Anpfiff und Spiel | Menüs 100 %, im Spiel 45 bis 60 % |
-| Athlete Kings | 100-Meter-Lauf bis ins Ziel | 27 bis 48 % |
-| NiGHTS into Dreams | Figurenwahl, Spring Valley | vorher 55 bis 100 %, im Level 32 bis 37 % |
+| Spiel | gesehen | im Mittel | volles Tempo in | langsamstes Zehntel | gezeigte Bilder je 60 | Takt der SH-2 |
+|---|---|---|---|---|---|---|
+| Virtua Fighter 2 | Kampf | 99 % | 95 % der Zeit | 99 % | 48 | 98 % |
+| Sega Rally | Start und Fahrt | 100 % | 98 % der Zeit | 99 % | 49 | 98 % |
+| Sega Touring Car | Rennen | 99 % | 91 % der Zeit | 97 % | 47 | 84 % |
+| NiGHTS into Dreams | Figurenwahl, Spring Valley | 99 % | 85 % der Zeit | 94 % | 46 | 88 % |
+| Sega Worldwide Soccer '97 | Menüs, Spiel | 100 % | 97 % der Zeit | 99 % | 47 | 94 % |
+| Athlete Kings | 100-Meter-Lauf, Weitsprung | 99 % | 66 % der Zeit | 88 % | 37 | 83 % |
+| Panzer Dragoon Zwei | Flug und Kampf im Wald | 99 % | 97 % der Zeit | 99 % | 48 | 99 % |
+| Baku Baku | erste Runde | 99 % | 95 % der Zeit | 99 % | 58 | 97 % |
+| Daytona USA CCE | Rennen bis zum Ergebnis | 100 % | 98 % der Zeit | 99 % | 48 | 98 % |
+| Virtual-On | Kampf | 99 % | 82 % der Zeit | 90 % | 46 | 86 % |
+| Tomb Raider | erste Höhle | 99 % | 97 % der Zeit | 99 % | 54 | 97 % |
+| Victory Goal | Spiel | 99 % | 96 % der Zeit | 99 % | 42 | 93 % |
+| Sonic 3D | Green Grove | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |
+| Die Hard Arcade | erster Abschnitt | 99 % | 83 % der Zeit | 93 % | 39 | 90 % |
+| World Series Baseball | Schlagtraining | 99 % | 94 % der Zeit | 98 % | 46 | 88 % |
+| Clockwork Knight 2 | erster Abschnitt | 99 % | 93 % der Zeit | 99 % | 56 | 95 % |
+| Golden Axe: The Duel | Kampf | 99 % | 97 % der Zeit | 99 % | 58 | 97 % |
+| Sega Worldwide Soccer '98 | Menüs, Anstoß | 99 % | 93 % der Zeit | 99 % | 54 | 97 % |
+| Steep Slope Sliders | Abfahrt | 100 % | 100 % der Zeit | 99 % | 57 | 99 % |
+| Tech Saturn: Roommate | Vorspann | 99 % | 98 % der Zeit | 99 % | 59 | 99 % |
+| Sonic R | Film | 99 % | 95 % der Zeit | 99 % | 59 | 98 % |
+| The Lost World | Film | 100 % | 95 % der Zeit | 98 % | 58 | 97 % |
+| NBA-Basketball | Film | 100 % | 96 % der Zeit | 99 % | 59 | 98 % |
+| Enemy Zero | Film | 100 % | 99 % der Zeit | 99 % | 32 | 79 % |
+| Panzer Dragoon Saga | Film | 83 % | 10 % der Zeit | 81 % | 22 | 71 % |
+| Maria Renard's Revenge (Homebrew) | mehrere Level | 99 % | 100 % der Zeit | 99 % | 58 | 100 % |
+| Sonic Z-Treme (Homebrew) | erster Abschnitt | 99 % | 99 % der Zeit | 99 % | 51 | 99 % |
+| Sonic X-treme (Homebrew) | Jade Gully | 99 % | 98 % der Zeit | 99 % | 58 | 98 % |
+| Fighters (Homebrew) | Kämpfe | 99 % | 100 % der Zeit | 99 % | 22 | 70 % |
+| FPS (Homebrew) | Gänge | 99 % | 87 % der Zeit | 96 % | 26 | 72 % |
+| Anti-Gravity Racing (Homebrew) | Rennen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
 
-Wird es langsam, fallen Bilder aus, höchstens drei von vier. Danach wird das Spiel selbst langsamer.
+Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, Bullet) laufen immer in vollem Tempo. Panzer
+Dragoon Zwei, Baku Baku und Sega Rally wurden auch von einer zweiten Disc probiert, mit gleichem Ergebnis.
 
-Spielstände: Bei allen sechs lief das Spiel in der Fassung für den PC nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung
-wurden Speichern und Laden mit einem Spiel probiert, SD-Karte und VMU dafür noch nicht.
+„Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
+nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
+69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
+Am schwersten sind die vollen Szenen von Athlete Kings und der Film von Panzer Dragoon Saga.
+
+Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
+Die Hard Arcade, Worldwide Soccer '97, Athlete Kings, Daytona USA und zwei Homebrew-Programmen probiert, die VMU mit einem davon.
+Für die SD-Karte stand im Test nur eine Ablage im Speicher bereit, keine echte Karte.
 
 Es fehlen: Stimmen, die einander modulieren (FM, sie klingen vereinfacht), die Effekte des Soundchips, Mosaik und andere seltene
 Bildfunktionen, Erweiterungsmodule mit mehr Speicher, Filmkarte, Maus, Lenkrad und Mehrspieleradapter.

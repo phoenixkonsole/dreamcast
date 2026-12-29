@@ -493,7 +493,7 @@ void mem_poll(u32 at, u32 v, int timed) {           /* up to 6 registers in turn
 	u64 t = now(); u32 g = t - poll_time < 1000 ? (u32)(t - poll_time) : 1000, was = poll_gap; poll_gap = g;
 #define AGAIN(p) (polled[(poll_n - (p)) & 7].at == at && (polled[(poll_n - (p)) & 7].v == v || timed))
 	int p = poll_period; if (!p || !AGAIN(p)) { for (p = 1; p < 7 && !AGAIN(p); p++) ; if (p == 7) p = 0; poll_count = 0; poll_period = p; } else poll_count++;
-	if (g >= (p > 1 ? 300 : 100) && (g != was || g >= 1000)) poll_count = 0;
+	if (g >= (p > 1 ? 300 : 100) && (g - was + (pace & 3 ? 1 : 0) > (pace & 3 ? 2u : 0u) || g >= 1000)) poll_count = 0;
 	polled[poll_n & 7].at = at; polled[poll_n++ & 7].v = v;
 	if (timed && g > 100 && poll_count > 16 && timed < (int)g * 6) timed = g * 6;       /* it calculates a lot between two looks at the clock */
 	if (poll_count > 7 + p && cpu.left > 0) { if (timed) cpu.left -= timed * 4 / (4 + pace); else cpu.left = 0; t = now(); }

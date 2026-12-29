@@ -140,7 +140,7 @@ typedef struct { float x, y, z, vx, vy, vz, life, max, size; uint32_t color; uin
 #define NPART 220
 
 /* ---------------------------------------------------------------- game */
-enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO, S_MAP, S_LOBBY };
+enum { S_TITLE, S_PLAY, S_PAUSE, S_RESULT, S_PAINT, S_INTRO, S_MAP, S_LOBBY, S_KEYS };
 enum { G_FREE, G_SPRINT, G_HUNT, G_TIME, G_HILL, G_DRIFT, G_DRAG, G_STUNT, NMODE };      /* hunt: takedown */
 enum { E_CRASH = 1, E_HIT = 2, E_BOOST = 4, E_PICK = 8, E_BEEP = 16, E_GO = 32, E_CHECK = 64, E_WHOOSH = 128,
        E_WIN = 256, E_LOSE = 512, E_MENU = 1024, E_WRECK = 2048, E_LAND = 4096, E_SPLASH = 8192, E_PED = 16384, E_TOASTY = 32768, E_POP = 65536,
@@ -176,7 +176,7 @@ extern Stunt stunts[NSTUNT]; extern int nstunt;
     int focus; float focust;            /* a car worth watching, and how long */
 typedef struct { VIEWFIELDS } View;
 extern View views[NPLAYER];
-typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, x, radio; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
+typedef struct { float steer, gas, brake; int boost, hand, back, start, a, b, up, down, left, right, y, x, radio, shift; } Input;   /* start..radio: pressed now; radio -1, 0, 1 */
 typedef struct {
     int state, mode, menu, lang, area;
     float t, count, clock, limit;       /* count: countdown; clock: time in the event; limit: time left */
@@ -202,6 +202,8 @@ typedef struct {
     int neon, dragx;                    /* choice in the workshop; the drag race runs along x */
     float over;                         /* seconds since the first one arrived, more than one player */
     int join[NPLAYER], pad[NPLAYER], car[NPLAYER], coat[NPLAYER];     /* the lobby */
+    int sock[NPLAYER];                  /* the controller of every player: somebody may stay out in between */
+    int pedals, sens, keysfrom;         /* 0: R and L, 1: A and X; steering 0 normal, 1 gentle, 2 quick; where S_KEYS was opened */
     int oncoming;
     int autopilot;                      /* the AI drives the player: title screen and tests */
 } Game;

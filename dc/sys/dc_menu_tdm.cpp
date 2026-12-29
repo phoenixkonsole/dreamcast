@@ -135,7 +135,7 @@ float Paragraph( float x, float y, float width, float size, float line, int line
 const char *const homeItems[] = { "Start Mission", "Load Game", "Controls", "Options", "Credits" };
 
 void Input( unsigned hit ) {
-	const int count[] = { 5, 3, 1, 1, 3, 1, 1 };
+	const int count[] = { 5, 3, 1, 1, 5, 1, 1 };
 	if ( hit ) {
 		DC_MenuSound( "guisounds_menuclickup", 1 );
 	}
@@ -149,7 +149,20 @@ void Input( unsigned hit ) {
 	if ( hit & CONT_DPAD_DOWN ) {
 		row = ( row + 1 ) % count[page];
 	}
-	if ( page != HOME && ( hit & CONT_B ) ) {
+	const int step = hit & CONT_DPAD_LEFT ? -1 : 1;
+	if ( page == OPTIONS && !( hit & CONT_B ) && ( hit & ( CONT_A | CONT_START | CONT_DPAD_LEFT | CONT_DPAD_RIGHT ) ) ) {
+		if ( item == 0 ) {
+			DC_ToggleInvertLook( true );
+		} else if ( item == 1 ) {
+			DC_StickSpeed( step );
+		} else if ( item == 2 ) {
+			DC_ToggleKeyboardMouse( true );
+		} else if ( item == 3 ) {
+			DC_MouseSpeed( step );
+		} else {
+			DC_ToggleRumble( true );
+		}
+	} else if ( page != HOME && ( hit & CONT_B ) ) {
 		DC_StoreSettings();
 		item = 0;
 		page = HOME;
@@ -170,15 +183,6 @@ void Input( unsigned hit ) {
 			case LOAD:
 				page = saved ? LOADING : HOME;
 				load = true;
-				break;
-			case OPTIONS:
-				if ( item == 0 ) {
-					DC_ToggleInvertLook( true );
-				} else if ( item == 1 ) {
-					DC_ToggleKeyboardMouse( true );
-				} else {
-					DC_MouseSpeed( true );
-				}
 				break;
 			default:
 				page = HOME;
@@ -236,9 +240,11 @@ void DC_TdmMenu( unsigned buttons ) {
 			Text( 260, 196 + i * 18, 0.24f, dc_tdmControls[i][1], INK );
 		}
 	} else if ( page == OPTIONS ) {
-		Row( 0, item, 240, DC_ToggleInvertLook( false ) ? "Invert look: on" : "Invert look: off" );
-		Row( 1, item, 276, DC_ToggleKeyboardMouse( false ) ? "Keyboard and mouse: on" : "Keyboard and mouse: off" );
-		Row( 2, item, 312, va( "Mouse speed: %d", DC_MouseSpeed( false ) ) );
+		Row( 0, item, 226, DC_ToggleInvertLook( false ) ? "Invert look: on" : "Invert look: off" );
+		Row( 1, item, 260, va( "Stick speed: %d", DC_StickSpeed( 0 ) ) );
+		Row( 2, item, 294, DC_ToggleKeyboardMouse( false ) ? "Keyboard and mouse: on" : "Keyboard and mouse: off" );
+		Row( 3, item, 328, va( "Mouse speed: %d", DC_MouseSpeed( 0 ) ) );
+		Row( 4, item, 362, DC_ToggleRumble( false ) ? "Jump pack: on" : "Jump pack: off" );
 	} else {
 		const float y = Paragraph( 80, 206, 480, 0.26f, 20, 4, va( "%s: %s", title.c_str(), authors.c_str() ), INK );
 		Paragraph( 80, y + 8, 480, 0.26f, 20, 3, "The Dark Mod 2.0 by Broken Glass Studios, www.thedarkmod.com. Game engine by id Software and dhewm3.", INK );

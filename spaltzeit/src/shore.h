@@ -109,9 +109,9 @@ struct Dog { Vec pos; float yaw = 0, speed = 0, phase = 0, fall = 0, health = 0,
 constexpr float FLIGHT = .7f, RISE = 4.9f, SURFACE = 6.3f, THROWN = 4.3f;     // Sturz über Bord: Eintauchen, Auftauchen; Zeit bis dahin
 constexpr Vec DEEP{244.6f, 106.2f}, OUT_AT{243.4f, 110.8f};                  // tiefes Loch neben dem Boot; hier fasst der Spieler wieder Fuß
 struct Shell { Vec at; float fuse = -1; };                                  // Werfergranate, pfeift vorher
-enum Arm : uint8_t { M16, GARAND, THOMPSON, PLASMA, RAIL };
+enum Arm : uint8_t { M16, GARAND, THOMPSON, PLASMA, RAIL, PULSE, SENTRY };
 struct Gun { int clip; float pace, reload, wide, power; };
-constexpr Gun ARMS[] = {{20, .14f, 1.7f, .022f, 34}, {8, .27f, 1.9f, .012f, 78}, {30, .085f, 2.1f, .034f, 36}, {40, .12f, 1.6f, .018f, 24}, {45, .11f, 1.7f, .016f, 34}};
+constexpr Gun ARMS[] = {{20, .14f, 1.7f, .022f, 34}, {8, .27f, 1.9f, .012f, 78}, {30, .085f, 2.1f, .034f, 36}, {40, .12f, 1.6f, .018f, 24}, {45, .11f, 1.7f, .016f, 34}, {36, .10f, 1.5f, .016f, 38}, {90, .062f, 2.4f, .020f, 52}};
 
 using story::Card;
 using story::Line;

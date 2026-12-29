@@ -7,7 +7,7 @@ int lang;
 static const char *const table[][2] = {
     { "PRESS START", "START DRÜCKEN" }, { "# Pascal Papara  -  free software, GPL v#", "# Pascal Papara  -  freie Software, GPL v#" },
     { "ROAD BOOK", "ROADBOOK" }, { "SINGLE RACE", "EINZELRENNEN" }, { "OPTIONS", "OPTIONEN" }, { "# events, prize money and a garage", "# Prüfungen, Preisgeld und eine Garage" },
-    { "Any car, any track, five modes", "Jedes Auto, jede Strecke, fünf Arten" }, { "Language, voices, sound, films", "Sprache, Stimmen, Klang, Filme" },
+    { "Any car, any track, five modes", "Jedes Auto, jede Strecke, fünf Arten" }, { "Language, sound, films, controls", "Sprache, Klang, Filme, Steuerung" },
     { "A choose    B back", "A wählen    B zurück" }, { "A choose    B back    up and down", "A wählen    B zurück    auf und ab" },
     { "A choose    B back    left and right: car    up and down: paint", "A wählen   B zurück   links, rechts: Auto   auf, ab: Lack" },
     { "A choose   B back   Y data sheet   left, right: car   up, down: paint", "A wählen   B zurück   Y Datenblatt   links, rechts: Auto   auf, ab: Lack" },
@@ -55,6 +55,8 @@ static const char *const table[][2] = {
     { "MIDNIGHT MAIL", "NACHTPOST" }, { "OUT OF THE ATLAS", "ÜBER DEN RAND" },
     { "DISPLACEMENT", "HUBRAUM" }, { "TORQUE", "DREHMOMENT" }, { "MAX REVS", "HÖCHSTDREHZAHL" }, { "WEIGHT", "GEWICHT" }, { "LENGTH", "LÄNGE" }, { "WIDTH", "BREITE" }, { "HEIGHT", "HÖHE" }, { "BRAKES", "BREMSEN" },
     { "GEARBOX", "GETRIEBE" },
+    { "CONTROLS", "STEUERUNG" }, { "STEERING", "LENKUNG" }, { "NORMAL", "NORMAL" }, { "SOFT", "SANFT" }, { "DIRECT", "DIREKT" }, { "B back", "B zurück" }, { "STICK, LEFT AND RIGHT", "STICK, LINKS UND RECHTS" }, { "R OR A", "R ODER A" }, { "UP", "HOCH" }, { "DOWN", "RUNTER" }, { "STEER", "LENKEN" }, { "THROTTLE", "GAS" }, { "BRAKE, BACKWARDS", "BREMSE, RÜCKWÄRTS" },
+    { "HANDBRAKE, TO SLIDE", "HANDBREMSE, ZUM DRIFTEN" }, { "LOOK BACK", "ZURÜCKSCHAUEN" }, { "CAMERA", "KAMERA" }, { "POLICE: SPIKES", "POLIZEI: NAGELSTREIFEN" }, { "POLICE: HELICOPTER", "POLIZEI: HUBSCHRAUBER" },
     { "SPIKES AHEAD", "NAGELSTREIFEN" }, { "TYRES GONE", "REIFEN PLATT" }, { "FLAT TYRES", "REIFEN PLATT" }, { "SPIKES HIT  +#", "NAGELSTREIFEN TRIFFT  +#" }, { "SPIKES ARE OUT", "NAGELSTREIFEN LIEGT" }, { "SPIKES  #", "NÄGEL  #" },
     { "LOOK OUT: BARREL", "ACHTUNG: FASS" }, { "SPIKES FROM ABOVE", "NÄGEL VON OBEN" }, { "BARREL HIT  +#", "FASS TRIFFT  +#" },
     { "HELICOPTER ABOVE YOU", "HUBSCHRAUBER ÜBER DIR" }, { "HELICOPTER IS COMING", "HUBSCHRAUBER KOMMT" }, { "HELICOPTER TURNS BACK", "HUBSCHRAUBER DREHT AB" }, { "HELICOPTER", "HUBSCHRAUBER" }, { "HELICOPTER  #", "HELI  #" },

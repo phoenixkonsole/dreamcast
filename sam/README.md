@@ -107,6 +107,9 @@ make -C sam host                             # 32-Bit-Linux-Programm zum Prüfen
 
 ## Steuerung
 
+Alle Menüs gehen mit Steuerkreuz oder Stick, A wählt, B geht zurück. Festhalten blättert
+weiter. In der Pause geht es mit START wieder ins Spiel.
+
 | Eingabe | Funktion |
 |---|---|
 | Analogstick | Umsehen |
@@ -126,6 +129,13 @@ In NETRICSA:
 | Analogstick, L / R | Text zeilenweise, seitenweise |
 | A | nächste ungelesene Nachricht, sonst zurück ins Spiel |
 | B, Start | zurück ins Spiel |
+
+„Controls“ im Titelmenü und in der Pause zeigt die Belegung und stellt für jeden der vier
+Controller getrennt ein: Umsehen mit dem Stick oder mit A B X Y (dann läuft man mit dem
+Stick), Tempo beim Umsehen (1 bis 10), oben und unten vertauscht, Schießen mit R oder L.
+Das steht in einer eigenen Datei auf der Speicherkarte (`SERIOUSSAM_C`, 2 Blöcke), ohne
+Karte gilt es bis zum Ausschalten. Oben am Stick heißt nach oben sehen; bis 1.9 war es
+umgekehrt.
 
 Manche Level, auch `KarnakDemo`, beginnen wie auf dem PC in NETRICSA.
 
@@ -172,3 +182,37 @@ Zum Messen, in `SAM.INI`: `SAM_DEMO_WAIT=1` (Sekunden bis zur Aufzeichnung) und
 `engine/serious` und `sam`: GPL v2, siehe [COPYING.txt](../engine/serious/COPYING.txt).
 Serious Sam ist eine Marke von Croteam. Dieses Projekt steht in keiner Verbindung zu
 Croteam oder Devolver Digital.
+
+## Wenn es auf der Konsole stehen bleibt
+
+Eine echte Konsole hält bei Zugriffen an, die der Emulator durchlässt, etwa einer Zahl von
+vier Byte an einer Adresse, die nicht durch vier teilbar ist. Bis Version 1.8 blieb das Bild
+deshalb auf der Konsole schwarz. Zum Suchen:
+
+    make -C sam dc ALIGN=1 OUT=../build/samalign
+
+Das Programm meldet solche Stellen auf der seriellen Schnittstelle. Es ist so groß, dass
+Flycast `Dreamcast.RamMod32MB=yes` braucht. Eine Zeile zu `sam_align.cpp` kommt immer: der
+Beweis, dass die Prüfung arbeitet. `SAM_DISC=1` macht das Lesen so langsam wie ein echtes
+Laufwerk.
+
+Bleibt das Spiel stehen, zeigt ein blauer Bildschirm (`sys/sam_crash.cpp`) den Grund und die
+Adressen; `sh-elf-addr2line -Cfpe sam.elf ADRESSE...` nennt die Stellen im selben Stand.
+`SAM_CRASH=1` zeigt ihn zur Probe (Flycast: `rend.EmulateFramebuffer=yes`).
+
+### Die Prüfung in einem anderen Port
+
+1. `sys/sam_align.cpp` kopieren und `SAM_ALIGN` darin umbenennen. Die Datei ist für sich
+   allein lauffähig, sie braucht nur KallistiOS und muss C++ sein.
+2. Bei `ALIGN=1` alles mit `-DNAME_ALIGN -fsanitize=alignment` übersetzen, in einen eigenen
+   Ordner. Zum Binden kommen die `--wrap` aus dem `Makefile` hier dazu (`ALIGN_WRAP`).
+3. Bricht der Compiler bei einer Datei mit `internal compiler error` ab, diese mit `-O1`
+   übersetzen.
+4. In Flycast mit `Dreamcast.RamMod32MB=yes` starten und nach `[ALIGN]` suchen. Fehlt die
+   eine Zeile zu `sam_align.cpp` selbst, hat die Prüfung nicht gearbeitet. Jede Stelle wird
+   nur einmal gemeldet und nur, wenn das Spiel dort vorbeikommt.
+5. Beheben mit `memcpy` oder einem Typ mit `__attribute__((aligned(1), may_alias))`, siehe
+   `ULONG_ANY` in `Engine/Base/Types.h`.
+
+Assembler und fertige Bibliotheken prüft der Compiler nicht, davon nur die Funktionen mit
+`--wrap`.

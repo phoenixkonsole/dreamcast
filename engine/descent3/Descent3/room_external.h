@@ -147,6 +147,7 @@ template <int Edge> struct face_bound {
   float x() const { return c[0] * 0.25f; }
   float y() const { return c[1] * 0.25f; }
   float z() const { return c[2] * 0.25f; }
+  float operator[](int i) const { return c[i] * 0.25f; }
   face_bound &operator=(const vector &v) {
     c[0] = pack(v.x()), c[1] = pack(v.y()), c[2] = pack(v.z());
     return *this;

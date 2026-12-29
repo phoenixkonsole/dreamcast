@@ -572,7 +572,7 @@ static void resumed(Game &g, int chapter) {
         check(g.mark() == Mark{uint8_t(chapter + 1), 0, Mark::FRESH}, "nach dem Kapitel wartet nicht das nächste");
         printf("  Spielstand Kapitel %d, Karte %d, Abschnitt %d: geschafft nach %.0f s, %d Neustarts, %d weitere Marken\n", chapter, act, stage, t, g.deaths, int(seen.size()) - 1);
     }
-    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : chapter == 7 ? 11 : chapter == 8 ? 9 : 0), "Zahl der Abschnitte");
+    check(good == (chapter == 1 ? 9 : chapter == 2 ? 5 : chapter == 3 ? 5 : chapter == 4 ? 7 : chapter == 5 ? 7 : chapter == 6 ? 10 : chapter == 7 ? 11 : chapter == 8 ? 9 : chapter == 9 ? 7 : 0), "Zahl der Abschnitte");
 }
 
 // Titelbild: Zeilen, Auswahl und Sprache; die Maus dreht unabhängig von der Bildrate
@@ -614,10 +614,53 @@ static void menu(Game &g) {
     g.saved = {};
 }
 
+// Kapitel 9: Straßen und Gespräche, dann dreimal ganz durch bis zum bitteren Ende
+static void ninth(Game &g, int only) {
+    using namespace ring;
+    g.reset();
+    g.beginRing(ARRIVE);
+    for (const Link &l : LINKS) for (int k = 1; k < 60; ++k) {
+        const Vec p = mix(NODES[l.a], NODES[l.b], k / 60.f);
+        Vec q{p.x, p.y, world.height(p.x, p.y)};
+        world.push(q, .4f);
+        if (flat(p, q) > 2.6f) { printf("bei %.1f %.1f: geschoben %.1f, Höhe %.1f\n", p.x, p.y, flat(p, q), q.z); check(false, "Kapitel 9: Straße versperrt"); }
+    }
+    for (int run = 1; run < 4; ++run) if (!only || only == run) {
+        const float dt = run == 1 ? 1 / 60.f : run == 2 ? 1 / 30.f : 1 / 20.f;
+        g.reset();
+        g.embark(9);
+        int arc = -1, most = 0, them = 0, talks = 0;
+        float t = 0, least = 100;
+        while (g.screen != Game::OUTRO) {
+            if (g.arc != arc) { printf("  %5.1f s  Abschnitt %d  Leben %.0f  Munition %d+%d  %d erlegt  %d Neustarts  (vorher mindestens %.0f, bis %d im Bild, %d Gegner)\n", t, arc = g.arc, g.me.health, g.me.clip, g.me.spare, g.foesDown, g.deaths, least, most, them); least = 100; most = them = 0; }
+            least = fminf(least, g.me.health);
+            if (g.arc == ARRIVE) talks = __builtin_popcount(g.saidLines & 255);
+            g.step(heard(g), dt);
+            t += dt;
+            if (g.screen == Game::INTRO) continue;
+            int n = 0, bad = 0;
+            for (int k = 0; k < UNITS; ++k) if (g.extra[k].active) {
+                check(std::isfinite(g.extra[k].pos.x + g.extra[k].pos.y + g.extra[k].pos.z + g.soul[k].yaw), "Kapitel 9: Figur ungültig");
+                n += flat(g.extra[k].pos, g.me.pos) < 70 && g.extra[k].fall <= 0;
+                bad += g.extra[k].fall <= 0 && k >= CIVIL && (g.soul[k].alien() || (g.arc < TORN && g.soul[k].kind == Unit::RIM));
+            }
+            most = std::max(most, n);
+            them = std::max(them, bad);
+            check(std::isfinite(g.me.pos.x + g.me.pos.y + g.me.pos.z), "Spieler ungültig");
+            check(g.me.pos.z > world.height(g.me.pos.x, g.me.pos.y) - .1f, "Spieler unter dem Boden");
+            if (g.squad[WHITLOCK].active && g.squad[WHITLOCK].health > 0) check(flat(g.squad[WHITLOCK].pos, g.me.pos) < 60, "Kapitel 9: Whitlock verloren");
+            if (t > 1100) { const Vec to = g.route(); printf("steht bei %.1f %.1f %.1f, Abschnitt %d.%d, weiter nach %.1f %.1f, Leben %.0f, %d Neustarts\n", g.me.pos.x, g.me.pos.y, g.me.pos.z, g.arc, g.phase, to.x, to.y, g.me.health, g.deaths); check(false, "Kapitel 9 nicht geschafft"); }
+        }
+        check(g.arc == DONE && g.held >= LAST_WORDS && g.squad[WHITLOCK].health <= 0, "Kapitel 9: Ablauf unvollständig");
+        programme();
+        printf("dt %.3f: Kapitel 9 %.0f s, %d Gespräche, gehalten %.0f s, %d Neustarts, %d Schüsse, %d gefallen\n", dt, t, talks, g.held, g.deaths, g.shots, g.foesDown);
+    }
+}
+
 int main(int argc, char **argv) {
-    static std::vector<uint8_t> data[9];
-    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin", "/shore.bin", "/impact.bin", "/neon.bin"};
-    for (int act = 0; act < 9; ++act) {
+    static std::vector<uint8_t> data[10];
+    static const char *names[] = {"/night.bin", "/world.bin", "/valley.bin", "/ice.bin", "/city.bin", "/war.bin", "/shore.bin", "/impact.bin", "/neon.bin", "/ring.bin"};
+    for (int act = 0; act < 10; ++act) {
         std::string path = std::string(argc > 1 ? argv[1] : ".") + names[act];
         FILE *f = fopen(path.c_str(), "rb");
         check(f, "Karte fehlt");
@@ -627,11 +670,11 @@ int main(int argc, char **argv) {
         check(maps[act].load(data[act].data(), data[act].size()), "Format der Karte");
         check(!World{}.load(data[act].data(), data[act].size() - 1), "gekürzte Datei muss abgelehnt werden");
     }
-    static std::vector<uint8_t> towns[2];
-    for (int k = 0; k < 2; ++k) {
+    static std::vector<uint8_t> towns[3];
+    for (int k = 0; k < 3; ++k) {
         std::vector<uint8_t> &town = towns[k];
         town.resize(8 << 20);
-        FILE *f = fopen((std::string(argc > 1 ? argv[1] : ".") + (k ? "/neon.dat" : "/city.dat")).c_str(), "rb");
+        FILE *f = fopen((std::string(argc > 1 ? argv[1] : ".") + (k == 2 ? "/ring.dat" : k ? "/neon.dat" : "/city.dat")).c_str(), "rb");
         check(f, "Stadt fehlt");
         town.resize(fread(town.data(), 1, town.size(), f));
         fclose(f);
@@ -651,6 +694,7 @@ int main(int argc, char **argv) {
         printf("Spielstand Kapitel %d bestanden\n", c);
         return 0;
     }
+    if (argc > 2 && *argv[2] == '9') { ninth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 9 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '8') { eighth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 8 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '7') { seventh(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 7 bestanden"); return 0; }
     if (argc > 2 && *argv[2] == '6') { sixth(g, argc > 3 ? atoi(argv[3]) : 0); puts("Kapitel 6 bestanden"); return 0; }

@@ -19,10 +19,15 @@ Grafik, Klang, Menü und geteilter Bildschirm sind die der [TORCS-Portierung](..
 | Gas | R oder A |
 | Bremse, im Stand rückwärts | L oder B |
 | Lenken | Stick oder Steuerkreuz |
-| Gang hoch / runter (von Hand) | oben / unten |
+| Gang hoch / runter (von Hand) | Steuerkreuz oben / unten |
+| Tempo für die Boxengasse (bei Automatik) | Steuerkreuz unten halten |
 | Nach hinten sehen | X |
 | Kamera | Y |
 | Pause | Start |
+
+Die Liste steht auch im Spiel, im Hauptmenü und in der Pause unter „Steuerung“; dort stellt jeder mit links/rechts an seinem Controller
+ein, wie stark er lenkt (1 bis 9, normal ist 5). Alle Menüs gehen mit Steuerkreuz oder Stick, A oder Start und B, gleich in welchem
+Anschluss der Controller steckt. Wird er im Rennen abgezogen, hält es an; in einem anderen freien Anschluss geht es damit weiter.
 
 ## Disc bauen
 
@@ -49,7 +54,8 @@ make -C speeddreams bench DATA=...              # Disc, die nur die Rechenzeit m
 ## Stand
 
 Getestet nur in Flycast, **nicht auf einer echten Konsole**. Auf allen 14 Strecken kommen sechs Computerfahrer ins Ziel. Mit
-fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mit etwa 35. Das Laden einer Strecke dauert dort 2 bis
+acht Autos auf der Strecke läuft es dort allein meist mit 47 bis 60 Bildern je Sekunde, zu zweit mit 37 bis 49, zu viert mit
+29 bis 39 und im Gedränge am Start mit etwa 25. Das Laden einer Strecke dauert dort 2 bis
 4 Sekunden, von einer CD länger.
 
 * Die Physik rechnet wie das Original in Schritten von 2 ms, bei vielen Autos von bis zu 4 ms. Die Rundenzeiten der
@@ -64,7 +70,7 @@ fünf Gegnern läuft es dort meist mit 50 bis 60 Bildern je Sekunde, zu viert mi
 | `../engine/speeddreams/` | Quelltext von Speed Dreams, mit „Dreamcast:“ gekennzeichneten Änderungen |
 | `sys/` | der Rennablauf, die Fahrer an den Controllern, Anschluss an den Rahmen der TORCS-Portierung |
 | `../torcs/sys/` | Grafik, Klang, Menü; `tools/names.py` setzt den Namen des Spiels ein |
-| `tools/sddata/` | macht aus den Archiven die Dateien für die Disc, mit den Wandlern in `tools/sdworld/`, einem älteren Stand von `../torcs/tools/tdata`, der ohne Compiler auskommt |
+| `tools/sddata/` | macht aus den Archiven die Dateien für die Disc, mit den Wandlern in `../torcs/tools/tdata`; `forms.bin` ersetzt dabei den Compiler, den diese brauchen (neu machen mit `forms.py`, wenn sie sich ändern) |
 | `compat/` | Header für den Compiler der Konsole |
 
 ## Lizenz

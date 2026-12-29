@@ -10,7 +10,9 @@
     gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --ja FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --kingpin FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --quake2 FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --racer FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
@@ -43,7 +45,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "ja", "jk2", "mohaa", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
 LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("nintendont",)
 
 

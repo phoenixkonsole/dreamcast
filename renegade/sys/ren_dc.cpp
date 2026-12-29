@@ -49,15 +49,40 @@ void loaded(int percent) {
     for (;;) thd_sleep(1000);
 }
 
+// Any socket will do: the controller that was touched last is the player's.
 cont_state_t *controller() {
-    maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    return device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+    static int port = -1, unit;
+    cont_state_t *first = nullptr, *last = nullptr;
+    maple_device_t *device;
+    for (int i = 0; (device = maple_enum_type(i, MAPLE_FUNC_CONTROLLER)); ++i) {
+        cont_state_t *s = static_cast<cont_state_t *>(maple_dev_status(device));
+        if (!s) continue;
+        if (!first) first = s;
+        const bool own = device->port == port && device->unit == unit;
+        if (own) last = s;
+        if (s->buttons || s->ltrig > 64 || s->rtrig > 64 || abs(s->joyx) > 48 || abs(s->joyy) > 48) {
+            if (own) return s;
+            if (!last || !(last->buttons || last->ltrig > 64 || last->rtrig > 64 || abs(last->joyx) > 48 || abs(last->joyy) > 48)) {
+                port = device->port;
+                unit = device->unit;
+                last = s;
+            }
+        }
+    }
+    return last ? last : first;
 }
+
+uint32_t stale;                             // still held from a menu: does nothing in the match until let go
 
 unsigned pressed() {
     static uint32_t before;
     cont_state_t *s = controller();
-    uint32_t now = s ? s->buttons : 0, fresh = now & ~before;
+    uint32_t now = s ? s->buttons : 0;
+    if (s && s->joyy < -64) now |= CONT_DPAD_UP;            // the stick moves through the menus, too
+    if (s && s->joyy > 64) now |= CONT_DPAD_DOWN;
+    if (s && s->joyx < -64) now |= CONT_DPAD_LEFT;
+    if (s && s->joyx > 64) now |= CONT_DPAD_RIGHT;
+    const uint32_t fresh = now & ~before;
     before = now;
     static const struct { uint32_t from; unsigned to; } keys[] = {{CONT_START, KEY_START}, {CONT_DPAD_UP, KEY_UP}, {CONT_DPAD_DOWN, KEY_DOWN},
         {CONT_DPAD_LEFT, KEY_LEFT}, {CONT_DPAD_RIGHT, KEY_RIGHT}, {CONT_A, KEY_YES}, {CONT_B, KEY_NO}};
@@ -79,7 +104,8 @@ void pad(Input &in, float dt) {
     float yaw = in.yaw, pitch = in.pitch;
     in = {0, 0, yaw, pitch, false, false, false, false, false, false};
     if (!s) return;
-    auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
+    stale &= s->buttons;
+    auto held = [&](uint32_t b) { return (s->buttons & ~stale & b) != 0; };
     const Actor &a = match.actors[0];
     float speed = options.speed * .2f * (a.ride < 0 && a.weapons[a.hand] == SNIPER && s->ltrig > 64 ? .3f : 1);
     in.yaw = turned(yaw - stick(s->joyx) * 2.9f * speed * dt);
@@ -159,6 +185,17 @@ bool tourNext() {
             rideBuy(a, int(x) + (a.team == GDI ? HUMVEE : BUGGY));
             for (int i = 0; i < 1200 && (a.ride < 0 || match.rides[a.ride].leaving > 0); ++i) { Input none = {}; gameTick(none, 1 / 30.f); match.eventCount = 0; }
         }
+        if (!strncmp(line, "along", 5)) {                   // into a carrier that waits for soldiers
+            Actor &a = match.actors[0];
+            a.bot = true;
+            for (int i = 0; i < 18000 && !a.guest; ++i) {
+                Input none = {};
+                gameTick(none, 1 / 30.f);
+                match.eventCount = 0;
+                if (a.dead > 0 || a.ride >= 0) continue;
+                for (int k = 0; k < kRides && !a.guest; ++k) if (rideWaits(match.rides[k]) && match.rides[k].team == a.team) rideEnter(a, k);
+            }
+        }
         if (sscanf(line, "play %f", &x) == 1) { tour.camera = false; tour.left = x; tour.hold = 0; return true; }
         if (!strncmp(line, "menu", 4) || !strncmp(line, "buy", 3)) { tour.menu = line[0] == 'm' ? 1 : 2; tour.camera = false; tour.hold = 6; return true; }
         if (sscanf(line, "team %f", &x) == 1) { options.team = int(x); gameStart(options.team, options.soldiers, options.skill, options.minutes); viewStart(); }
@@ -212,6 +249,7 @@ void playMatch() {
     float health = 0;
     int rode = -1;
     bool menu = false;
+    stale = ~0u;
     for (;;) {
         uint64_t now = timer_us_gettime64();
         float dt = clamp((now - before) * 1e-6f, .001f, .1f);
@@ -237,6 +275,8 @@ void playMatch() {
             still = tour.camera || tour.menu;
         } else if (menu || match.winner >= 0) {
             still = menu;
+            stale = ~0u;
+            if (!menu && match.over > 2 && keys & (KEY_START | KEY_YES)) break;
             float yaw = in.yaw, pitch = in.pitch;
             in = {0, 0, yaw, pitch, false, false, false, false, false, false};
         } else {

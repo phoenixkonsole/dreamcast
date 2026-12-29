@@ -12,6 +12,13 @@ Zusatzbedingungen).
 **Hier sind keine Spieldaten enthalten.** Umgewandelte Daten und fertige Abbilder
 gehören weiter Electronic Arts: nicht weitergeben und nicht einchecken.
 
+### Prüfung für die echte Konsole
+
+Die SH-4 hält an, wenn eine Zahl an einer Adresse liegt, die nicht zu ihrer Größe passt; Flycast macht weiter.
+`make -C renegade ALIGN=1 OUT=../build/renegadealign` baut eine Version, die solche Stellen als `[ALIGN]` meldet
+(Flycast mit `Dreamcast.RamMod32MB=yes`). Es darf nur die eine Zeile zu `ren_align.cpp` kommen, der Selbsttest.
+Stand 29.12.2026: keine Funde.
+
 ## Stand
 
 Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycast:
@@ -20,6 +27,11 @@ Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycas
 - 7 Soldaten je Seite, 10 Waffen, darunter Zeitbombe (C4) und Reparaturgerät
 - 11 Fahrzeuge vom Humm-vee bis zum Mammut- und Tarnpanzer: kaufen, einsteigen, fahren,
   schießen; auch die Bots kaufen und fahren sie. Leere Fahrzeuge der Gegner darf man nehmen
+- Mitfahrer, so viele Plätze wie im Original (Transporter vier, Tarnpanzer einer, sonst zwei). Transporter
+  der Bots warten an der Fabrik auf Soldaten und bringen sie zum Gebäude des Gegners. Man kann bei ihnen
+  mitfahren oder selbst fahren: Wer als Fahrer in der eigenen Basis hält, nimmt Bots mit
+- Tempo, Beschleunigung und Lenkung aus den Daten des Originals: `tools/rendata/drive.py` rechnet mit Motor,
+  Gewicht, Rädern und Reibung nach dessen Formeln
 - zwei Sammler, die Tiberium holen; wird einer zerstört, fehlen dem Team die Credits
 - Gebäude mit ihren Folgen: ohne Waffenfabrik oder Landebahn keine Fahrzeuge, ohne Kraftwerk schweigen Wachturm und Obelisk, ohne
   Kaserne oder Hand von Nod gibt es keine Soldaten gegen Credits
@@ -34,12 +46,14 @@ Noch offen oder anders als im Original:
   6 gegen 6; die schwersten Stellen brauchen dort etwa 12 bis 14 von 16,7 ms. Flycast rechnet
   nicht taktgenau, die Konsole kann langsamer sein.
 - Keine Ionenkanone, kein Atomschlag.
-- **Fahrzeuge vereinfacht:** Tempo, Beschleunigung und Lenkung sind geschätzt, nicht aus dem
-  Original. Es gibt keine Mitfahrer, keine Wracks und kein Frachtflugzeug über der
-  Landebahn. Bots steigen gleich an der Fabrik ein, auch wenn sie noch auf dem Weg sind.
+- **Fahrzeuge vereinfacht:** Sie federn, rutschen und kippen nicht; die Fahrwerte gelten für ebenen Boden.
+  Mitfahrer schießen nicht. Es gibt keine Wracks und kein Frachtflugzeug über der Landebahn. Bots steigen gleich an der Fabrik ein, auch wenn sie noch auf dem Weg sind.
 - **Kein Netzwerkspiel.** Die Bots sind neu; die Demo hat keine.
-- Unter sich zerstören die Bots fast nie ein Gebäude, dann entscheiden die Punkte. In 300
-  Probespielen der Bots gewann GDI 151, Nod 149. Dauert ein Spiel 30 Minuten, ist GDI im Vorteil.
+- In 320 Probespielen der Bots (2 gegen 2 bis 10 gegen 10) gewann GDI 151, Nod 169. Bei 6 gegen 6 und
+  20 Minuten endet knapp die Hälfte, bevor die Zeit um ist, weil eine Seite alles verloren hat. Mit leichten Bots ist Nod im
+  Vorteil (28 von 40).
+- Der Wachturm hat im Original vier Kanonen, hier eine. Sie schießt schneller, je kleiner die Teams sind.
+  Toter Winkel, Ladezeit und Reichweite des Obelisken sind die des Originals.
 - Abschüsse des Wachturms und des Obelisken zählen 100 Punkte für das Team; das ist eine eigene Regel.
 - Der Ton ist gemessen (Lautstärke, Spektrum, keine Aussetzer im Emulator), aber von niemandem angehört.
 - **Die Musik ist nicht die des Spiels:** In der Demo ist keine. Siehe unten.
@@ -68,6 +82,10 @@ der Rest wird abgeschnitten. Die Musik liegt im Arbeitsspeicher, das Laufwerk ru
 | Steuerkreuz links | im eigenen Gebäude: Munition und Gesundheit auffüllen |
 | Steuerkreuz rechts | nächste Waffe |
 | START | Kaufterminal und Menü; links und rechts wechseln zwischen Soldaten und Fahrzeugen |
+
+In den Menüs wählen und ändern Steuerkreuz oder Stick, A bestätigt, B geht zurück. Die Seite „Controls“ zeigt im
+Hauptmenü und während einer Partie diese Belegung; dort lassen sich auch Drehgeschwindigkeit und Umkehren
+einstellen. Der Controller darf in jedem Anschluss stecken: Es gilt der zuletzt benutzte.
 
 Fahrzeuge gibt es nur an einem Terminal im eigenen Gebäude. Sie stehen nach fünf Sekunden
 vor der Waffenfabrik oder auf der Landebahn. Im Fahrzeug gilt:

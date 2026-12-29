@@ -1,6 +1,6 @@
 # SPALTZEIT: die ganze Geschichte
 
-Vorspiel und Kapitel 1 bis 8 sind spielbar. Kapitel 9 ist geplant. Der
+Vorspiel und Kapitel 1 bis 9 sind spielbar. Der
 Ablauf ist vorgegeben; Punkte unter „Vorschlag“ sind Ideen zur Umsetzung und
 können sich ändern.
 
@@ -75,8 +75,9 @@ der Menschheit leben auf einem künstlichen Ringplaneten; am Himmel steigt das
 eigene Land auf. Ein Bürgerkrieg bricht aus. Dann kehren die Außerirdischen
 zurück. Man verteidigt, so gut es geht, bis es aussichtslos ist. Die Menschen
 werden versklavt oder an die Raubtiere der Fremden verfüttert. **Kein Happy
-End.** *Vorschlag:* Die letzte Welle endet nicht; nur wie lange man durchhält,
-liegt beim Spieler.
+End.** Die letzte Welle endet nicht; nur wie lange man durchhält,
+liegt beim Spieler. Merlin wartet dort als Hüter, der sich erinnert. Das ist gebaut
+und spielbar.
 
 > GAME OVER
 > This journey has an end
@@ -90,9 +91,9 @@ vor. Namen, Figuren und Formen sind eigene.
    Kapitel, Laden dauert in Flycast gut zwei Sekunden.
 2. **Speichern** auf der Memory Card. Erledigt.
 3. **Waffen verallgemeinern:** Der Bogen ist da (spannen, Fallkurve); Schwert und Schild auch;
-   langsames Nachladen auch; es fehlen Energiewaffen.
+   langsames Nachladen und Energiewaffen auch.
 4. **Gegner verallgemeinern:** heute gibt es Gewehr- und Bogenschützen,
-   Speerkämpfer, einen Anführer, Raubtiere und Ritter. Dazu kommen Maschinen.
+   Speerkämpfer, einen Anführer, Raubtiere, Ritter, Maschinen und Außerirdische.
 5. **Viele Figuren:** Erledigt: 132 ferne Kämpfer sind Bilder aus
    `tools/make_crowd.py`, wie schon bei den Pflanzen.
 

@@ -70,8 +70,13 @@ dc_LD    := sh-elf-ld -EL -m shlelf
 dc_OBJCOPY := sh-elf-objcopy
 dc_US    := _
 dc_OPT   ?= -Os -fno-math-errno -fstack-usage
+# ALIGN=1: reports addresses that the console stops at and Flycast does not (moh_align.cpp)
+ifeq ($(ALIGN),1)
+dc_OPT   += -DMOH_ALIGN -fsanitize=alignment
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_txr_load sq_cpy spu_memload_sq spu_dma_transfer cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 dc_COPT  := -fno-unwind-tables -fno-asynchronous-unwind-tables
-dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_card moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_sample
+dc_SYS   := moh_sys moh_disc moh_anim moh_pool moh_play moh_save moh_card moh_walk moh_map moh_draw moh_view moh_sound moh_stream moh_effects moh_hud moh_events moh_party moh_dc moh_small moh_align moh_sample
 $(eval $(call platform,host))
 $(eval $(call platform,bake))
 $(eval $(call platform,dc))
@@ -90,5 +95,5 @@ $(OUT)/bake/mohbake: $(bake_ALL)
 	g++ -m32 -no-pie -Wl,--gc-sections -o $@ $^ -lm
 
 $(OUT)/dc/mohgame.elf: $(dc_ALL)
-	@kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	@kos-c++ -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc $(ALIGN_WRAP) -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@

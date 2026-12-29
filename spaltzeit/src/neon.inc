@@ -165,7 +165,7 @@ inline Screen mirrored(Vec p, float eye) {
 ALONE void drawSigns8(const Game &g) {
     loadMatrix(view);
     const float t = g.time, eye = view.o.z - neon::SOIL, off = clamp(g.outage, 0, 1);
-    const bool wet = eye > .3f && eye < 12;
+    const bool wet = !inRing && eye > .3f && eye < 12;
     if (off >= 1) return;
     const Vec side = unit(Vec{view.r.x, view.r.y, 0});
     for (int k = 0; k < signCount; ++k) {

@@ -149,15 +149,15 @@ place(np.full((4, 4, 4), 255, np.uint8), 0x111, 2, 4, 0, 0)                 # pl
 
 
 def pointer(code, shape):
-    S = 8
-    img = Image.new("RGBA", (24 * S, 28 * S))
+    S, W, H = 12, 34, 40                    # 1.4 times the size of SHAPE: seen on a television too
+    img = Image.new("RGBA", (W * S, H * S))
     d = ImageDraw.Draw(img)
-    pts = [(x * S, y * S) for x, y in shape]
-    d.line(pts + pts[:2], (0, 0, 0, 255), 3 * S, "curve")
+    pts = [(x * S * 1.4, y * S * 1.4) for x, y in shape]
+    d.line(pts + pts[:2], (0, 0, 0, 255), int(4.5 * S), "curve")
     d.polygon(pts, (255, 255, 255, 255))
-    d.line(pts + pts[:1], (0, 0, 0, 255), S)
-    img = np.asarray(img.resize((24, 28), Image.BOX)).copy()
-    place(img, code, 2, 24, 0, 0)
+    d.line(pts + pts[:1], (0, 0, 0, 255), int(1.4 * S))
+    img = np.asarray(img.resize((W, H), Image.BOX)).copy()
+    place(img, code, 2, W, 0, 0)
 
 
 pointer(0x120, [(2, 2), (2, 20), (6.5, 16), (9.5, 23), (13, 21.5), (10, 15), (16, 15)])

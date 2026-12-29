@@ -22,6 +22,7 @@
 #include "memory.h"
 #include "yabause.h"
 #include "bios.h"
+#include "cs2.h"
 #include "sh2jit.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -32,7 +33,7 @@ extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
-extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_frt_r[];
+extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
@@ -65,8 +66,8 @@ static u8 io_site[4096];            /* here a base register was no RAM once */
 static int s_known, s_on;           /* the block has made sure that S is what it was when it was translated, for mac */
 static int flush_wanted;
 
-#define WATCH 10                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
+#define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
+typedef struct { u32 pc, sp, pr; int still, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH]; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -253,6 +254,11 @@ static s8 add[32], add0[32];               /* what still has to be added to a re
 static int cyc, cyc0;
 static int ptr_reg, ptr_add, ptr_parity;   /* r9 = host address of ptr_reg's stored value + ptr_add.
                                               Parity of that value; 2: for writing, too; 4: parity unknown */
+/* The same for a second base register. This address waits in the place of PC, which nobody needs inside a block. */
+static struct { int reg, add, parity; } two;
+#define SLOT_TWO 14
+#define IS_TWO 29                            /* r0_is: the second address is in r0 */
+static int through_two;                      /* near_base has found it there */
 static int r0_is;                          /* this register's value is in r0, too */
 static int t_native, t_mem, t_after;       /* where T is; whether anybody needs it after this instruction */
 static struct { u8 k; u32 v; } known[32];  /* 1: probably, 2: for sure */
@@ -342,8 +348,10 @@ static void put_stubs(void) {
 			break;
 		}
 		case S_PTR:
+			if (s->reg) PUSH(9);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
 			literal((u32)jit_ptr, 1); E(0x410B); MOVI(s->write, 1);
+			if (s->reg) { MOV(9, 0); E(0x69F6); }
 			E(BF | 1); bra(s->back); E(NOP);
 			if (s->pushed) ADDI(4, 15);
 			settle_from(s->add); add_to(13, -s->cycles);
@@ -384,6 +392,7 @@ static void settle(int g) {
 	if (!v) return;
 	add[g] = add0[g] = 0; known[g].v += v;
 	if (ptr_reg == g) { ptr_add -= v; ptr_parity ^= v & 1; }
+	if (two.reg == g) { two.add -= v; two.parity ^= v & 1; }
 	if (host_of[g] >= 0) { ADDI(v, host_of[g]); if (r0_is == g) r0_is = -1; return; }
 	if (r0_is != g) LDS(SLOT(g), 0);
 	ADDI(v, 0); STS(0, SLOT(g)); r0_is = g;
@@ -400,6 +409,7 @@ static int src(int g, int scratch) {
 static void changed(int g) {               /* register g has a new value */
 	add[g] = 0; known[g].k = 0;
 	if (ptr_reg == g) ptr_reg = -1;
+	if (two.reg == g) two.reg = -1;
 	if (r0_is == g) r0_is = -1;
 }
 static int dst(int g) { return host_of[g] >= 0 ? host_of[g] : 1; }
@@ -436,6 +446,8 @@ static void address(int g, int off, int index) {     /* into r0 */
 	use_r0();
 	if (off < -256 || off > 254) { literal(off, 1); ADD(1, 0); } else add_to(0, off);
 }
+/* a branch over what comes next, and where it goes */
+static void lands(u16 *at) { int d = o - at - 2; if (*at == 0xA000) *at |= d & 0xFFF; else branch_to(at, o); }
 static void call(void *f) { literal((u32)f, 1); E(0x410B); E(NOP); }
 /* checks the range of r0. where: as region(). Afterwards r0 is an offset, *base the register to add */
 static u32 range(int where, u32 rb, int *base, int writes) {
@@ -486,16 +498,47 @@ static int run(int i, int g, int *lo, int *hi, int *store, int *parity) {
 	}
 	return count;
 }
+static int worth(int i, int g, int from) { int lo, hi, st, parity; return run(i, g, &lo, &hi, &st, &parity) && lo >= from && lo <= from + 124; }
+/* r9 is taken: this one gets the second place */
+static int second(int i, int g, int off, int count, int lo, int st, int parity) {
+	if (two.reg >= 0 && two.reg != g) { int a, b, c, d; if (run(i, two.reg, &a, &b, &c, &d) > count && a >= two.add && a <= two.add + 124) return -1; }
+	const int back = add[g], checked = st && g != 15; add[g] = 0; lose_t();
+	address(g, lo, 0);
+	add[g] = back;
+	if (checked) MOV(0, 1);
+	ADD(10, 0); E(0x20B8);
+	Stub *s = stub(S_PTR, 56), *t = NULL;
+	s->reg = 1; s->pc = op_pc; s->write = checked; s->cycles = cyc0;
+	memcpy(s->add, add0, sizeof add0);
+	E(BF);
+	if (checked) { marks(1, 0); t = stub(S_PTR, 56); u16 *b = t->branch; *t = *s; t->branch = b; E(BF); }
+	ADD(12, 0);
+	s->back = o; if (t) t->back = o;
+	STS(0, SLOT_TWO);
+	two.reg = g; two.add = lo; two.parity = (parity >= 0 ? parity : 4) | (checked ? 2 : 0); r0_is = IS_TWO; through_two = 1;
+	jit_stats.pointers++;
+	return add[g] + off - lo;
+}
+/* the second address and d in r0 */
+static void to_two(int d) { if (r0_is != IS_TWO) LDS(SLOT_TWO, 0); r0_is = d ? -1 : IS_TWO; if (d) ADDI(d, 0); }
+static int byte_two(int d) { return (((two.parity & 1) + two.add + d) ^ 1) - two.add - (two.parity & 1); }
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
-	int d = add[g] + off - ptr_add;
+	int d = add[g] + off - ptr_add; through_two = 0;
+	if (two.reg == g && ptr_reg != g) {
+		const int e = add[g] + off - two.add;
+		if (e >= 0 && e <= 124 && (!store || g == 15 || two.parity & 2)) { through_two = 1; return e; }
+	}
 	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
-	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return -1; }      /* the other one needs it more */
+	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
+	if (ptr_reg >= 0 && ptr_reg != g && worth(i, ptr_reg, ptr_add) && (two.reg < 0 || !worth(i, two.reg, two.add))) {      /* comes back later */
+		STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
+	}
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
@@ -533,6 +576,8 @@ static int near_base(int i, const Info *f, int off, int store) {
 }
 static u32 target_of(const Info *f, int off) { return !known[f->base].k || (f->index && !known[0].k) ? 0 : known[f->base].v + add[f->base] + off + (f->index ? known[0].v + add[0] : 0); }
 static int divider(const Info *f, int off) { return target_of(f, off) - 0xFFFFFF00 < 0x40; }
+/* ... and that is certain, no guess: which of its registers, or -1 */
+static int divider_at(const Info *f, int off) { return f->size == 2 && divider(f, off) && known[f->base].k == 2 && (!f->index || known[0].k == 2) ? target_of(f, off) & 0x1C : -1; }
 /* memory past the cache has to be waited for */
 static void waiting(const Info *f, int off) {
 	if (!known[f->base].k || (f->index && !known[0].k)) return;
@@ -543,8 +588,17 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 	const int g = f->base, size = f->size;
 	waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 0);
+	if (d >= 0 && through_two) {
+		if (size == 2) {
+			if (d <= 60 && !(d & 3)) { to_two(0); E(0x5000 | rd << 8 | d >> 2); } else { to_two(d); E(0x6002 | rd << 8); }
+			SWAPW(rd, rd);
+		} else if (size == 1) { to_two(d); E(0x6001 | rd << 8); }
+		else if (!(two.parity & 4)) { to_two(byte_two(d)); E(0x6000 | rd << 8); }
+		else { to_two(d); use_r0(); E(0xCA01); E(0x6000 | rd << 8); }
+		return;
+	}
 	if (d >= 0) {
-		use_r0();
+		if (size != 2 || d > 60 || d & 3) use_r0();
 		if (size == 2) {
 			if (d <= 60 && !(d & 3)) E(0x5000 | rd << 8 | 9 << 4 | d >> 2);
 			else { MOVI(d, 0); E(0x000E | rd << 8 | 9 << 4); }
@@ -559,11 +613,20 @@ static void load(int i, const Info *f, int off, int rd) {   /* rd: register of t
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x6000 | rd << 8); }
 		return;
 	}
+	if ((d = divider_at(f, off)) >= 0) { literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2); return; }
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
 	if (where >= 3) {
-		ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_r : jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
+		u16 *no = NULL, *end = NULL;
+		if (size == 2 && divider(f, off)) {             /* most likely its divider: when that is so, no call */
+			d = target_of(f, off) & 0x1C;
+			literal(target_of(f, off), 1); E(0x3010); no = o; E(BF);
+			literal(J_DVSR, 1); ADD(14, 1); E(0x5000 | rd << 8 | 1 << 4 | (d == 4 ? 0x14 : d) >> 2);
+			end = o; E(0xA000); E(NOP); lands(no);
+		}
+		ADD(10, 0); call(size == 2 ? jit_rl : size ? jit_rw : (target_of(f, off) & ~1u) == 0xFFFFFE10 ? jit_frt_r : jit_rb); MOV(0, rd);
+		if (end) lands(end);
 		return;
 	}
 	u32 fix = range(where, rb, &base, 0);
@@ -578,9 +641,19 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	const int g = f->base, size = f->size;
 	settle(val); waiting(f, off);
 	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
+	if (d >= 0 && through_two) {
+		if (r < 0) LDS(SLOT(val), r = 1);
+		if (size == 2) {
+			SWAPW(r, 1);
+			if (d <= 60 && !(d & 3)) { to_two(0); E(0x1000 | 1 << 4 | d >> 2); } else { to_two(d); E(0x2002 | 1 << 4); }
+		} else if (size == 1) { to_two(d); E(0x2001 | r << 4); }
+		else if (!(two.parity & 4)) { to_two(byte_two(d)); E(0x2000 | r << 4); }
+		else { to_two(d); use_r0(); E(0xCA01); E(0x2000 | r << 4); }
+		return;
+	}
 	if (d >= 0) {
 		if (r < 0) LDS(SLOT(val), r = 1);
-		use_r0();
+		if (size != 2 || d > 60 || d & 3) use_r0();
 		if (size == 2) {
 			SWAPW(r, 1);
 			if (d <= 60 && !(d & 3)) E(0x1000 | 9 << 8 | 1 << 4 | d >> 2);
@@ -595,6 +668,13 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 		} else { MOVI(d, 0); ADD(9, 0); E(0xCA01); E(0x2000 | r << 4); }
 		return;
 	}
+	if ((d = divider_at(f, off)) >= 0 && (d & 12) < 8) {
+		if (d & 4) lose_t();
+		use_r0(); if (r < 0) LDS(SLOT(val), r = 0);
+		if (d & 4) { PUSH(r); MOVI(d, 0); call(jit_div_go); }
+		else { literal(J_DVSR, 1); ADD(14, 1); E(0x1000 | 1 << 8 | r << 4 | d >> 2); }
+		return;
+	}
 	int where = region(g, off, f->index), base; u32 rb = region_base(g, off, f->index);
 	lose_t();
 	address(g, off, f->index);
@@ -603,8 +683,18 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 			if (r < 0) LDS(SLOT(val), r = 0);
 			literal((u32)scsp_chosen, 1); E(0x2001 | 1 << 8 | r << 4); return;
 		}
+		u16 *no = NULL, *end = NULL; d = target_of(f, off) & 0x1C;
+		if (size == 2 && divider(f, off) && (d & 12) < 8) {
+			int v = r;
+			literal(target_of(f, off), 1); E(0x3010); no = o; E(BF);
+			if (v < 0) LDS(SLOT(val), v = 0);
+			if (d & 4) { PUSH(v); MOVI(d, 0); call(jit_div_go); }
+			else { literal(J_DVSR, 1); ADD(14, 1); E(0x1000 | 1 << 8 | v << 4 | d >> 2); }
+			end = o; E(0xA000); E(NOP); lands(no);
+		}
 		if (r < 0) LDS(SLOT(val), r = 1);
-		PUSH(r); ADD(10, 0); call(size == 2 ? divider(f, off) ? jit_div_w : jit_wl : size ? jit_ww : jit_wb);
+		PUSH(r); ADD(10, 0); call(size == 2 ? jit_wl : size ? jit_ww : jit_wb);
+		if (end) lands(end);
 		return;
 	}
 	u32 fix = range(where, rb, &base, g != 15);
@@ -915,7 +1005,17 @@ static void kill_block(Block *k) {
 	k->in = NULL;
 	jit_stats.killed++;
 }
-static int hits(const Block *k, u32 a, u32 b) { for (int i = 0; i < 2 * k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1; return 0; }
+static int hits(const Block *k, u32 a, u32 b) {
+	for (int i = 0; i < k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1;
+	/* Between the constants of a piece can be variables, the Cinepak library counts in one. So which ones does it read? */
+	for (int i = 0; i < k->parts; i++) if (a < k->part[k->parts + i].hi && b > k->part[k->parts + i].lo)
+		for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
+			const u16 op = peek(p); u32 at;
+			if (op >> 12 == 9) { at = p + 4 + (op & 255) * 2; if (a < at + 2 && b > at) return 1; }
+			else if (op >> 12 == 13) { at = (p & ~3) + 4 + (op & 255) * 4; if (a < at + 4 && b > at) return 1; }
+		}
+	return 0;
+}
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
 	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? harm + (a >> 2 & 63) : NULL;
@@ -973,11 +1073,20 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 #define NEXT(to) (part[parts].lo = piece, part[parts++].hi = p, p = piece = (to))
 	/* read it. A loaded value costs a cycle when it is used at once; the memory another one when the next instructions
 	 * are fetched at the same time, which is so for every second place */
+	u32 own = 0, own_lo = ~0u, own_hi = 0;     /* what mova has put into R0; what the block writes through that */
 	for (nops = 0; nops < most; ) {
 		Info *f = ops + nops;
 		if (!host_page(p)) break;
 		u16 op = peek(p); const u32 here = p; int size;
 		info(op, f); op_at[nops] = p;
+		/* Some functions write their parameters over their own constants (the TrueMotion films). The block has to end before it reads
+		 * one: constants are part of the translation, and what is written makes only the next one new. */
+		if (f->kind == LITERAL && own_hi) {
+			const int size = op >> 12 == 9 ? 2 : 4; const u32 at = size == 2 ? p + 4 + (op & 255) * 2 : (p & ~3) + 4 + (op & 255) * 4;
+			if (nops && at < own_hi && at + size > own_lo) break;
+		}
+		if (f->kind == MEM && f->store && own && !f->base && !f->index) { const u32 at = own + f->disp; if (at < own_lo) own_lo = at; if (at + (1 << f->size) > own_hi) own_hi = at + (1 << f->size); }
+		if (op >> 8 == 0xC7) own = (p & ~3) + 4 + (op & 255) * 4; else if (f->wr & 1) own = 0;
 		int has_slot = f->kind == BRANCH || (f->kind == COND && op & 0x0400);
 		if (has_slot) {
 			info(peek(p + 2), f + 1);
@@ -1024,7 +1133,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	k->pc = start_pc = pc; k->parts = parts; memcpy(k->part, part, sizeof k->part); k->code = o; cur_part = 0;
 	for (int i = 0; i < parts; i++) k->part[parts + i].lo = ~0u;
 	memset(add, 0, sizeof add);
-	cyc = 0; ptr_reg = r0_is = -1; t_native = 0; t_mem = 1;
+	cyc = 0; ptr_reg = two.reg = r0_is = -1; t_native = 0; t_mem = 1;
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
@@ -1247,6 +1356,8 @@ SH2_struct *sh2_context(int slave) {
 }
 static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	SH2InterpreterInit(model, m, s);
+	_Static_assert(offsetof(Cs2, reg.HIRQ) == CD_HIRQ && offsetof(Cs2, reg.CR1) == CD_CR1 && offsetof(Cs2, reg.CR3) == CD_CR1 + 4 && offsetof(Cs2, isonesectorstored) == CD_FLAGS
+		&& offsetof(Cs2, isdiskchanged) == CD_FLAGS + 4 && offsetof(Cs2, isbufferfull) == CD_FLAGS + 8, "sh2jit.h");
 	_Static_assert(sizeof(SH2_struct) < 0x20000 && offsetof(sh2regs_struct, SR) == J_REGS + J_SR && offsetof(SH2_struct, jit) == J_REGS + J_REASON && offsetof(SH2_struct, onchip.DVSR) == J_REGS + J_DVSR && offsetof(SH2_struct, onchip.TIER) == J_REGS + J_TIER && offsetof(SH2_struct, DataArray) == J_REGS + J_CACHE, "sh2jit.h");
 	code_base = memalign(32, CODE_SIZE); code_end = code_base + CODE_SIZE / 2;
 	blocks = malloc(sizeof *blocks * BLOCKS); nodes = malloc(sizeof *nodes * NODES);
@@ -1261,6 +1372,7 @@ static void interrupts(SH2_struct *c) {
 	if (!c->NumberOfInterrupts) return;
 	interrupt_struct *i = c->interrupts + c->NumberOfInterrupts - 1;
 	if (i->level <= c->regs.SR.part.I) return;
+	nap[c == SSH2].still = 0;
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
 	c->regs.SR.part.I = i->level;
@@ -1283,14 +1395,21 @@ static void step(SH2_struct *c) {
  * registers come back to where they were, the program only waits for one of the values it has read. The processor then
  * sleeps until one of them is another one or an interrupt comes, whatever functions the loop calls. */
 static SH2_struct *awake, *dream;             /* the real one, and the one that plays */
-static struct { u32 at, val; } pushed[24]; static int pushes, spoiled;
+static struct { u32 at, val; } pushed[48]; static int pushes, spoiled;
 static u32 real(u32 a, int size) { return size == 1 ? (u8)MappedMemoryReadByteNocache(awake, a) : size == 2 ? (u16)MappedMemoryReadWordNocache(awake, a) : MappedMemoryReadLongNocache(awake, a); }
 static int harmless(u32 a) {                  /* registers that may be looked at any number of times */
 	if ((a & ~1u) == 0xFFFFFE10) return 1;
 	a &= 0x1FFFFFFF;
-	return (a & ~1u) == 0x05890008 || (a & ~1u) == 0x05F80004 || (a & ~1u) == 0x05D00010 || a == 0x00100063;
+	return (a & ~1u) == 0x05890008 || (a & ~1u) == 0x05F80004 || (a & ~1u) == 0x05D00010 || (a & ~3u) == 0x05FE007C || a == 0x00100063;
 }
+/* The JO ENGINE and others start a division only to let time pass. The dream has a unit of its own for that, which has to
+ * end with what the real one holds. */
+#define DIVISION(a) (((a) & ~0x1Fu) == 0xFFFFFF00 && ((a) & 0x1F) != 8 && ((a) & 0x1F) != 12)
+#define DIVIDES(c) (&(c)->onchip.DVSR)
+static int divides;
 static u32 watched(u32 a, int size) {
+	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
+	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
 	const u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	for (int i = pushes - 1; i >= 0; i--) if (pushed[i].at == (a & ~3u)) { if (size != 4) spoiled = 1; return pushed[i].val; }
 	if (!p && !harmless(a)) { spoiled = 1; return 0; }
@@ -1306,15 +1425,29 @@ static u32 FASTCALL d_rl(SH2_struct *s, u32 a) { return watched(a, 4); }
 static void FASTCALL d_w(SH2_struct *s, u32 a, u32 v) { spoiled = 1; }
 static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) { spoiled = 1; }
 static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
-static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {     /* on the stack it does no harm: what lies there is not used any more */
+/* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
+ * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
+static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
 	const u32 sp = awake->regs.R[15];
-	if (a >= sp || a < sp - 256 || pushes == 24) { spoiled = 1; return; }
+	if (DIVISION(a) && ((a & 0x1F) == 0 || ((a & 0x1F) == 4))) {
+		if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); }
+		if ((a & 4) && !dream->onchip.DVSR) spoiled = 1; else OnchipWriteLong(dream, a & 0x1FF, v);
+		return;
+	}
+	if (a >= sp + 256 || a < sp - 256 || a & 3) { spoiled = 1; return; }
 	for (int i = 0; i < pushes; i++) if (pushed[i].at == a) { pushed[i].val = v; return; }
+	if (pushes == 48) { spoiled = 1; return; }
 	pushed[pushes].at = a; pushed[pushes++].val = v;
 }
+static int stack_same(void) {
+	for (int i = 0; i < pushes; i++) if (pushed[i].at >= awake->regs.R[15] && real(pushed[i].at, 4) != pushed[i].val) return 0;
+	return 1;
+}
+#define AHEAD 20000
+/* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
+static u8 *failure(const SH2_struct *c, u32 pc) { static u8 failed[256]; return &failed[(pc >> 1 ^ pc >> 9 ^ (c == SSH2 ? 85 : 0)) & 255]; }
 static void consider(SH2_struct *c) {
-	static u8 failed[256]; static u32 turn;
-	u8 *f = &failed[(c->regs.PC >> 1 ^ c->regs.PC >> 9 ^ (c == SSH2 ? 85 : 0)) & 255];
+	static u32 turn; u8 *f = failure(c, c->regs.PC);
 	if (*f >= 3 && (++turn & 63)) return;
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
@@ -1322,25 +1455,65 @@ static void consider(SH2_struct *c) {
 		dream->MappedMemoryWriteByte = (void *)d_wb; dream->MappedMemoryWriteWord = (void *)d_ww; dream->MappedMemoryWriteLong = (void *)d_wl;
 	}
 	awake = c; dream->regs = c->regs; dream->isslave = c->isslave; dream->cycles = 0;
-	trial.n = pushes = spoiled = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
-	for (int n = 0; n < 100 && !spoiled; n++) {
+	trial.n = pushes = spoiled = divides = trial.counts = trial.slept = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
+	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
+	 * and to wake up in that round is as good as in any other. */
+	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
+	was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32);
+	for (int n = 0; n < 500 && !spoiled; n++) {
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
 		if (op != 0x001B) {
+			if (trial.counts) {                /* only what tells more from less may look at the count: nothing that waits for one value */
+				static Info f; info(op, &f); u32 mine = 1u << trial.reg[0]; if (trial.counts > 1) mine |= 1u << trial.reg[1];
+				const int slot = f.kind == BRANCH || (f.kind == COND && op & 0x0400);      /* what stands behind a jump is done with it */
+				for (int k = 0; k <= slot; k++) {
+					const u16 is = k ? peek(pc + 2) : op; const int kind = is & 0xF00F, one = is & 0xF0FF;
+					if (k) info(is, &f);
+					if (f.rd & mine && is >> 12 != 7 && kind != 0x3002 && kind != 0x3003 && kind != 0x3006 && kind != 0x3007 && one != 0x4011 && one != 0x4015) spoiled = 1;
+				}
+				if (spoiled) break;
+			}
 			dream->instruction = op; opcodes[op](dream);
 			if (dream->regs.PC != trial.pc) continue;
-			if (memcmp(dream->regs.R, c->regs.R, sizeof c->regs.R) || dream->regs.SR.all != c->regs.SR.all || dream->regs.PR != trial.pr
-			    || dream->regs.GBR != c->regs.GBR || dream->regs.MACH != c->regs.MACH || dream->regs.MACL != c->regs.MACL) break;
+			if (spoiled) break;
+			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
+			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
+				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = dream->cycles; continue; }
+				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
+				 * count far ahead has to end the same way: so do all between */
+				if (rounds > 2 || trial.counts || pushes || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
+				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
+					if (trial.counts == 2) { trial.counts = 3; break; }
+					trial.reg[trial.counts] = i; trial.by[trial.counts++] = dream->regs.R[i] - was.regs.R[i];
+				}
+				trial.round = dream->cycles - from;
+				if (trial.counts > 2 || trial.round < 1) break;
+				for (int i = 0; i < trial.counts; i++) { if (trial.by[i] > 4 || trial.by[i] < -4) spoiled = 1; dream->regs.R[trial.reg[i]] += trial.by[i] * AHEAD; }
+				was.regs = dream->regs;
+				for (int i = 0; i < trial.counts; i++) was.regs.R[trial.reg[i]] += trial.by[i];
+				trial.left = AHEAD; continue;
+			}
+			if (trial.counts && rounds != 2) break;
 		} else if (pc != trial.pc) break;
-		if (spoiled) break;
-		nap[c == SSH2] = trial; *f = 0; jit_stats.naps++;
+		if (spoiled || !stack_same()) break;
+		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
+		nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
 	}
 	if (*f < 255) ++*f;
 }
-static int asleep(SH2_struct *c) {
+static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
 	if (!k->pc) return 0;
+	/* An interrupt came: when the program is back where it slept, and as it was, it sleeps on */
+	if (!k->counts && !k->still) {
+		if (k->pc != c->regs.PC || k->sr != c->regs.SR.all || k->gbr != c->regs.GBR || k->mach != c->regs.MACH || k->macl != c->regs.MACL) return 0;
+		for (int i = 0; i < 16; i++) if (k->regs[i] != c->regs.R[i]) return 0;
+		k->still = 1;                             /* until the processor does something */
+	}
 	if (k->pc == c->regs.PC && k->sp == c->regs.R[15] && k->pr == c->regs.PR) {
 		int i = 0;
 		for (; i < k->n; i++) {
@@ -1348,19 +1521,24 @@ static int asleep(SH2_struct *c) {
 			if (!p) awake = c;
 			if ((p ? size == 1 ? *(u8 *)p : size == 2 ? *(u16 *)p : T2ReadLong((u8 *)p, 0) : real(k->w[i].at, size)) != k->w[i].val) break;
 		}
-		if (i == k->n) return 1;
+		if (i == k->n && k->counts) {
+			const int rounds = (s32)(cycles - c->cycles) / k->round;
+			if (rounds > 0 && k->left > rounds) { k->left -= rounds; for (int r = 0; r < k->counts; r++) c->regs.R[k->reg[r]] += k->by[r] * rounds; k->slept++; return 1; }
+			if (rounds <= 0) return 1;
+		} else if (i == k->n) { k->slept++; return 1; }
 	}
+	{ u8 *f = failure(c, k->pc); if (k->slept > 6) *f = 0; else if (*f < 199) ++*f; }
 	k->pc = 0;
 	return 0;
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 	Exit *link = NULL;
 	interrupts(c);
-	if (asleep(c)) { if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
-	c->jit[0] = -1;
+	if (asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1; nap[c == SSH2].still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
-		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; continue; }
+		if (!host_page(pc)) { step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
@@ -1376,6 +1554,7 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 			if ((s ^ c->regs.SR.all) & 0xF2) {
 				interrupts(c);
 			}
+			if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps;
 			break;
 		}
 		case LEAVE_DEOPT: io_site[c->regs.PC >> 1 & 4095] = 1; kill_block((Block *)c->jit[1]); jit_stats.deopts++; break;

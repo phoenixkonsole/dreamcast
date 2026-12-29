@@ -423,6 +423,13 @@ int saturn_clock = 256;
 int saturn_sound = 256;
 /* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
+	extern int saturn_leave; static int since, caught;
+	/* A program that jumps into the ROM of the console (the demo of Virtual-On does when it is over) is caught by the vectors
+	 * at 06000600 and stays there. One that gets there right at the start would only do it again. */
+	caught = (MSH2->regs.PC & ~0xFu) == 0x06000600 && MSH2->regs.SR.part.I == 15 ? caught + 1 : 0;
+	if (++since > 900 && caught > 60) saturn_leave = 1;
+	if (saturn_leave) since = caught = 0;
+	if (saturn_leave) { saturn_leave = 0; if (!saturn_restart()) return; }      /* a demo has ended, back to the disc's menu */
 	const u32 line = yabsys.DecilineStop / (1 << (YABSYS_TIMING_BITS - 10)) * 10;    /* cycles, 22.10 */
 	const u32 usec = yabsys.DecilineUsec * 10;
 	const u32 samples = yabsys.IsPal ? (u32)(44100.0 * 256 / 50 / 313) * saturn_sound : (u32)(44100.0 * 256 / 59.94 / 263) * saturn_sound;
@@ -496,48 +503,84 @@ static int state_load(STATE *f) {
 	return r;
 }
 
-/* the same packed: big parts straight from and to their place, the rest through a small buffer at the end */
-static u8 *pk_at, *pk_end;
-static int pk_put(void *mem, size_t n, int load) {
-	u32 k = 0;
-	if (load) {
-		if (pk_end - pk_at < 4) return -1;
-		memcpy(&k, pk_at, 4); pk_at += 4;
-		if (k > (size_t)(pk_end - pk_at) || unpack(pk_at, k, mem, n)) return -1;
-	} else {
-		if (pk_end - pk_at < 8 || !(k = pack(mem, n, pk_at + 4, pk_end - pk_at - 4))) return -1;
-		memcpy(pk_at, &k, 4); pk_at += 4;
-	}
-	pk_at += k;
+/* The same packed, in pages that may lie anywhere: big parts straight from and to their place, the rest through a small buffer
+ * at the end. page: takes or brings one, not 0 when it cannot. */
+u8 saturn_page[SATURN_PAGE + 32] __attribute__((aligned(32)));
+static int (*pk_page)(u32 n, void *p, int load); static u32 pk_n, pk_size, pk_a, pk_b;
+static Flow pk;
+static void adler(const u8 *p, size_t n) { while (n) { size_t k = n < 4096 ? n : 4096; n -= k; while (k--) pk_b += pk_a += *p++; pk_a %= 65521; pk_b %= 65521; } }
+static int pk_out(Flow *f) {                   /* a page is full */
+	if (f->p != saturn_page + SATURN_PAGE) { f->end = saturn_page + SATURN_PAGE + 32; if (f->p < saturn_page + SATURN_PAGE) return 0; }
+	const u32 over = f->p - (saturn_page + SATURN_PAGE);
+	adler(saturn_page + (pk_n ? 0 : 16), SATURN_PAGE - (pk_n ? 0 : 16));
+	if (pk_page(pk_n++, saturn_page, 0)) return -1;
+	memcpy(saturn_page, saturn_page + SATURN_PAGE, over);
+	f->p = saturn_page + over;
 	return 0;
 }
+static int pk_in(Flow *f) {
+	if (pk_n * SATURN_PAGE >= pk_size || pk_page(pk_n, saturn_page, 1)) return -1;
+	const u32 left = pk_size - pk_n++ * SATURN_PAGE;
+	f->p = saturn_page; f->end = saturn_page + (left < SATURN_PAGE ? left : SATURN_PAGE);
+	return 0;
+}
+static int pk_seek(u32 at) { pk_n = at / SATURN_PAGE; if (pk_in(&pk)) return -1; pk.p += at % SATURN_PAGE; return pk.p > pk.end ? -1 : 0; }
+static u32 pk_tell(void) { return pk_n * SATURN_PAGE + (pk.p - saturn_page); }
+static int pk_put(void *mem, size_t n, int load) {
+	if (load) {                                 /* four bytes that say nothing any more */
+		for (int i = 0; i < 4; i++) { if (pk.p == pk.end && pk_in(&pk)) return -1; pk.p++; }
+		return unpack_flow(&pk, mem, n);
+	}
+	for (int i = 0; i < 4; i++) { if (pk.p == pk.end && pk_out(&pk)) return -1; *pk.p++ = 0; }
+	return pack_flow(mem, n, &pk);
+}
 static u8 pk_small[160 << 10];
-static u32 sum(const u8 *p, size_t n) { u32 a = 1, b = 0; while (n) { size_t k = n < 4096 ? n : 4096; n -= k; while (k--) b += a += *p++; a %= 65521; b %= 65521; } return b << 16 | a; }
-size_t saturn_pack(void *to, size_t room) {        /* bytes, 0: does not fit */
+size_t saturn_pack_pages(int (*page)(u32 n, void *p, int load)) {      /* bytes, 0: no room */
 	u32 h[4] = { 0x32505353 };                     /* id, size, checksum, bytes in the small part */
 	STATE f = { pk_small, 0, 0, sizeof pk_small, pk_put };
-	pk_at = (u8 *)to + 16; pk_end = (u8 *)to + room;
-	if (room < 4096 || state_io(&f, 0)) return 0;
-	u8 *big = pk_at; h[3] = f.size;
+	pk_page = page; pk_n = 0; pk_a = 1; pk_b = 0;
+	pk = (Flow){ saturn_page + 16, saturn_page + SATURN_PAGE + 32, pk_out };
+	if (state_io(&f, 0)) return 0;
+	const u32 at = pk_tell(); h[3] = f.size;
 	if (pk_put(pk_small, f.size, 0)) return 0;
-	u32 at = big - (u8 *)to; if (pk_end - pk_at < 4) return 0;
-	memcpy(pk_at, &at, 4); pk_at += 4;
-	h[1] = pk_at - (u8 *)to; h[2] = sum((u8 *)to + 16, h[1] - 16);
-	memcpy(to, h, 16);
-	return h[1];
+	for (int i = 0; i < 4; i++) { if (pk.p == pk.end && pk_out(&pk)) return 0; *pk.p++ = at >> i * 8; }
+	while (pk.p >= saturn_page + SATURN_PAGE) if (pk_out(&pk)) return 0;
+	h[1] = pk_tell(); adler(saturn_page + (pk_n ? 0 : 16), pk.p - saturn_page - (pk_n ? 0 : 16)); h[2] = pk_b << 16 | pk_a;
+	if (pk.p > saturn_page && page(pk_n, saturn_page, 0)) return 0;
+	if (page(0, saturn_page, 1)) return 0;
+	memcpy(saturn_page, h, 16);
+	return page(0, saturn_page, 0) ? 0 : h[1];
 }
-int saturn_unpack(const void *from, size_t n) {
-	u32 h[4], at; u8 *p = (u8 *)from;
-	if (n < 32) return -1;
-	memcpy(h, p, 16);
-	if (h[0] != 0x32505353 || h[1] > n || h[1] < 32 || h[3] > sizeof pk_small || sum(p + 16, h[1] - 16) != h[2]) return -1;
-	pk_end = p + h[1] - 4; memcpy(&at, pk_end, 4);
-	if (at > h[1] - 8) return -1;
-	pk_at = p + at; if (pk_put(pk_small, h[3], 1)) return -1;
-	pk_at = p + 16; pk_end = p + at;
+int saturn_unpack_pages(int (*page)(u32 n, void *p, int load), size_t n) {
+	u32 h[4], at = 0;
+	pk_page = page; pk_size = n; pk = (Flow){ NULL, NULL, pk_in };
+	if (n < 32 || pk_seek(0)) return -1;
+	memcpy(h, saturn_page, 16);
+	if (h[0] != 0x32505353 || h[1] > n || h[1] < 32 || h[3] > sizeof pk_small) return -1;
+	pk_size = h[1]; pk_a = 1; pk_b = 0;
+	for (int first = 1; ; first = 0) {             /* nothing is changed before all of it is known to be right */
+		if (first) pk.end = saturn_page + (pk_size < SATURN_PAGE ? pk_size : SATURN_PAGE);
+		adler(saturn_page + (first ? 16 : 0), pk.end - saturn_page - (first ? 16 : 0));
+		if (pk_n * SATURN_PAGE >= pk_size) break;
+		if (pk_in(&pk)) return -1;
+	}
+	if ((pk_b << 16 | pk_a) != h[2] || pk_seek(h[1] - 4)) return -1;
+	for (int i = 0; i < 4; i++) { if (pk.p == pk.end && pk_in(&pk)) return -1; at |= (u32)*pk.p++ << i * 8; }
+	if (at > h[1] - 8 || pk_seek(at) || pk_put(pk_small, h[3], 1) || pk_seek(16)) return -1;
 	STATE f = { pk_small, 0, h[3], h[3], pk_put };
 	return state_load(&f);
 }
+/* in one piece */
+static u8 *flat; static size_t flat_room;
+static int flat_page(u32 n, void *p, int load) {
+	size_t at = n * SATURN_PAGE, k = SATURN_PAGE;
+	if (at >= flat_room) return -1;
+	if (at + k > flat_room) k = flat_room - at;
+	if (load) memcpy(p, flat + at, k); else memcpy(flat + at, p, k);
+	return 0;
+}
+size_t saturn_pack(void *to, size_t room) { flat = to; flat_room = room; return saturn_pack_pages(flat_page); }
+int saturn_unpack(const void *from, size_t n) { flat = (u8 *)from; flat_room = n; return saturn_unpack_pages(flat_page, n); }
 
 #if defined STATS || !defined DREAMCAST
 /* checksums of the memories, to compare two builds */

@@ -241,7 +241,7 @@ c_pending:	.long	_jit_pending_at
 	shll2	r1 ;\
 	add	r1,r1 ;\
 	add	r2,r1
-#define LOAD(name, cname, access, last) \
+#define LOAD(name, cname, access, last, other) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
@@ -258,7 +258,9 @@ name: ;\
 	access ;\
 	rts ;\
 	last ;\
-3:	mov.l	@r15+,r2 ;\
+3:	other ;\
+name##_slow: ;\
+	mov.l	@r15+,r2 ;\
 	SAVE ;\
 	mov.l	1f,r1 ;\
 	mov	r14,r4 ;\
@@ -325,6 +327,7 @@ name: ;\
 name: ;\
 	mov.l	r2,@-r15 ;\
 	sub	r10,r0 ;\
+name##_on: ;\
 	mov.l	2f,r2 ;\
 	mov.l	r0,@-r15 ;\
 	PAGE ;\
@@ -406,6 +409,7 @@ name: ;\
 	swap.w	r3,r3
 	swap.b	r3,r3
 	.endm
+#define CD_R bra cd_read ; mov r0,r2
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -413,12 +417,136 @@ name: ;\
 #define WORD_W mov.w r1,@(r0,r2)
 #define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
 #define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
-	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop)
-	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop)
-	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R)
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, )
+	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop, CD_R)
+
+! The state of the CD block, as Cs2ReadWord: films ask for it some 100000 times a second. Such a read crosses the A-bus, which takes
+! its time: 8 cycles more. r2 is on the stack and has the address, too
+	.align 5
+cd_read:
+	shlr16	r2
+	mov.w	c_cdbits,r1
+	and	r1,r2
+	mov.w	c_cdpage,r1
+	cmp/eq	r1,r2
+	bf	9f
+	extu.w	r0,r2
+	mov	#-3,r1
+	and	r1,r2
+	mov	#8,r1
+	cmp/eq	r1,r2
+	bt	3f
+	mov	#0x18,r1             ! CR1, CR2, CR3 at 0x18, 0x1C, 0x20
+	cmp/hs	r1,r2
+	bf	9f
+	mov	#0x20,r1
+	cmp/hi	r1,r2
+	bt	9f
+	mov.l	c_cd,r1
+	shlr	r2
+	mov.l	@r1,r1
+	add	#CD_CR1-0x0C,r2
+	add	r2,r1
+	mov.w	@r1,r0
+	mov.l	@r15+,r2
+	rts
+	add	#-8,r13
+9:	bra	_jit_rw_slow
+	nop
+3:	mov.l	c_cd,r1              ! HIRQ, with three bits as they are now
+	mov.l	@r1,r1
+	mov.l	c_cdflags,r2
+	add	r1,r2
+	mov.w	@(CD_HIRQ,r1),r0
+	mov	#~0x2C,r1
+	and	r1,r0
+	mov.l	@r2+,r1
+	tst	r1,r1
+	bt	4f
+	or	#4,r0
+4:	mov.l	@r2+,r1
+	tst	r1,r1
+	bt	5f
+	or	#0x20,r0
+5:	mov.l	@r2,r1
+	tst	r1,r1
+	bt	6f
+	or	#8,r0
+6:	mov.l	c_cd,r1
+	mov.l	@r1,r1
+	mov.l	@r15+,r2
+	add	#-8,r13
+	rts
+	mov.w	r0,@(CD_HIRQ,r1)
+c_cdbits:	.word	0x1FFF
+c_cdpage:	.word	0x0589
+	.align 2
+c_cd:	.long	_Cs2Area
+c_cdflags:	.long	CD_FLAGS
+
+	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R, )
 	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b)
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
-	STORE(_jit_wl, _jit_c_wl, LONG_W, ORDER_L, mov.l)
+	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l)
+
+! Films write their dots to the memory of the VDP2 one after the other. When a value is there already nothing is to do, and when these
+! 32 bytes are known to have changed in this picture nothing but to write
+	.align 5
+	.global _jit_wl
+_jit_wl:
+	mov.l	r2,@-r15
+	sub	r10,r0
+	mov	r0,r1
+	mov.w	c_vmask,r2
+	shlr16	r1
+	and	r2,r1
+	mov.w	c_vdp2,r2
+	cmp/eq	r2,r1
+	bf	8f
+	mov.l	r3,@-r15
+	not	r11,r1
+	shlr	r1
+	and	r1,r0
+	mov.l	c_vram,r1
+	mov.l	@(8,r15),r2
+	mov.l	@r1,r1
+	swap.b	r2,r2
+	mov.l	@(r0,r1),r3
+	swap.w	r2,r2
+	swap.b	r2,r2
+	cmp/eq	r2,r3                ! the same again, more than half of what a film writes
+	bt/s	7f
+	mov	r0,r1
+	shlr2	r1
+	shlr2	r1
+	mov.l	c_vtime,r3
+	shlr	r1
+	add	r1,r1
+	add	r3,r1
+	mov.w	@r1,r3
+	mov.l	c_vnow,r1
+	mov.w	@r1,r1
+	cmp/eq	r1,r3
+	bf	9f
+	mov.l	c_vram,r1
+	mov.l	@r1,r1
+	mov.l	r2,@(r0,r1)
+7:	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	rts
+	add	#4,r15
+9:	mov.l	c_vbase,r1
+	mov.l	@r15+,r3
+	add	r1,r0
+8:	bra	_jit_wl_any_on
+	nop
+c_vmask:	.word	0xDFF8       /* 05E0..05E7 and 25E0..25E7 */
+c_vdp2:	.word	0x05E0
+	.align 2
+c_vtime:	.long	_vdp2_time
+c_vnow:	.long	_video_now
+c_vram:	.long	_Vdp2Ram
+c_vbase:	.long	0x05E00000
 
 ! the divider of the SH7604, as jit_rl and jit_wl
 	.align 5
@@ -471,7 +599,106 @@ _jit_div_w:
 	.align 2
 c_div:	.long	-0x100 - 0x06000000
 c_dvsr:	.long	J_DVSR
-3:	mov.l	r0,@-r15             ! a division: only the usual ones, with a result that fits
+	.global _jit_div_go          ! r0: 4 or 0x14, on the stack what is written there
+_jit_div_go:
+3:	mov.l	r2,@-r15             ! a division. The FPU does the usual ones, sign and all: a dividend of up to 48 bits is exact in it
+	mov.l	r3,@-r15
+	sts.l	macl,@-r15
+	mov.l	c_dvsr2,r3
+	add	r14,r3
+	mov.l	@(12,r15),r1
+	cmp/eq	#4,r0
+	bt/s	6f
+	mov.l	@r3,r2
+	mov.l	@(16,r3),r0          ! 64 bits by 32
+	mov.l	c_2p32,r3
+	lds	r3,fpul
+	fsts	fpul,fr6
+	exts.w	r0,r3
+	cmp/eq	r3,r0
+	bf/s	5f
+	fldi0	fr7
+	lds	r2,fpul
+	mov.l	c_double,r2
+	sts	fpscr,r3
+	or	r3,r2
+	lds	r2,fpscr
+	float	fpul,dr2
+	sts	fpul,r2
+	cmp/pz	r1                   ! the lower half is taken with a sign
+	bt/s	1f
+	lds	r0,fpul
+	add	#1,r0
+	lds	r0,fpul
+	add	#-1,r0
+1:	float	fpul,dr4
+	fmul	dr6,dr4
+	lds	r1,fpul
+	float	fpul,dr0
+	fadd	dr4,dr0
+	fdiv	dr2,dr0
+	ftrc	dr0,fpul
+	lds	r3,fpscr
+	sts	fpul,r3
+	lds	r0,fpul
+	mov	r3,r0
+	addv	r0,r0                ! too big, or by 0?
+	bt/s	5f
+	mul.l	r2,r3
+	sts	macl,r0
+	sub	r0,r1
+	tst	r1,r1                ! has it been rounded up to the next one? Then the rest has the wrong sign
+	bt/s	4f
+	sts	fpul,r0
+	xor	r1,r0
+	shll	r0
+	bt	5f
+4:	mov.l	c_dvsr2,r2
+	lds.l	@r15+,macl
+	add	r14,r2
+	mov.l	r1,@(16,r2)
+	mov.l	r3,@(20,r2)
+	mov.l	r1,@(24,r2)
+	mov.l	r3,@(28,r2)
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	rts
+	add	#4,r15
+5:	lds.l	@r15+,macl
+	mov	#0x14,r0
+	mov.l	@r15+,r3
+	bra	10f
+	mov.l	@r15+,r2
+6:	lds	r2,fpul              ! 32 by 32
+	mov.l	c_double,r2
+	sts	fpscr,r3
+	or	r3,r2
+	lds	r2,fpscr
+	float	fpul,dr2
+	sts	fpul,r2
+	lds	r1,fpul
+	float	fpul,dr0
+	fdiv	dr2,dr0
+	ftrc	dr0,fpul
+	lds	r3,fpscr
+	sts	fpul,r3
+	mov	r3,r0
+	addv	r0,r0
+	bt/s	7f
+	mul.l	r2,r3
+	mov	r1,r2
+	sts	macl,r0
+	sub	r0,r1
+	tst	r1,r1
+	bt/s	4b
+	xor	r1,r2
+	shll	r2
+	bf	4b
+7:	lds.l	@r15+,macl
+	mov	#4,r0
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+10:	mov.l	r0,@-r15             ! the others, with a result that fits
 	mov.l	r2,@-r15
 	mov.l	r3,@-r15
 	mov.l	r4,@-r15

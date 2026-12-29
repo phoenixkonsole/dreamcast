@@ -9904,7 +9904,9 @@ void MultiProcessBigData(uint8_t *buf, int len, network_address *from_addr) {
 
   while (bytes_processed < len) {
     type = buf[bytes_processed];
-    sub_len = INTEL_SHORT((*(int16_t *)(buf + bytes_processed + 1)));
+    int16_t raw_len; // at any address
+    memcpy(&raw_len, buf + bytes_processed + 1, sizeof(raw_len));
+    sub_len = INTEL_SHORT(raw_len);
 
     if (sub_len < 3 || type == 0 || (len - bytes_processed) < 2) {
       LOG_FATAL << "Got a corrupted packet!";

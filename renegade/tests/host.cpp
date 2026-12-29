@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
             Actor &a = match.actors[0];
             match.actors[1].active = false;
             for (BuildingState &b : match.buildings) b.power = false;       // nobody shoots
-            a.body.at = game.buildings[v.team == GDI ? 4 : 9].console;
+            a.body.at = placeAt(placeOf(game.buildings[v.team == GDI ? 4 : 9].console)) + Vec{0, 0, .1f};
             a.credits = 5000;
             if (!rideBuy(a, kind)) { printf(" not sold"); ++late; continue; }
             const int goal = g + (v.team == GDI ? 5 : 0);
@@ -73,6 +73,32 @@ int main(int argc, char **argv) {
         puts("");
     }
     printf("vehicles that do not arrive: %d\n", late);
+    // seats: as many as in the original, and somebody always drives
+    int seats = 0;
+    for (int kind = 0; kind < GDI_HARVESTER; ++kind) {
+        const int team = game.vehicles[kind].team;
+        gameStart(team, 5, 1, 60);
+        for (int i = 0; i < match.count; ++i) match.actors[i].bot = true;
+        Actor &a = match.actors[0];
+        a.body.at = placeAt(placeOf(game.buildings[team == GDI ? 4 : 9].console)) + Vec{0, 0, .1f};
+        a.credits = 5000;
+        rideBuy(a, kind);
+        Input none = {};
+        int r = -1;
+        for (int i = 0; i < 30 * 10 && r < 0; ++i) { match.eventCount = 0; gameTick(none, 1 / 30.f); r = a.ride; }
+        if (r < 0) { ++seats; printf("%s: nobody got in\n", game.vehicles[kind].name); continue; }
+        Ride &ride = match.rides[r];
+        int in = 1;
+        for (int i = 2; i < match.count && rideFree(ride) > 0; i += 2) { rideLeave(match.actors[i]); rideEnter(match.actors[i], r); ++in; }
+        bool good = in == ride.data().seats && rideFree(ride) == 0;
+        rideLeave(a);
+        good &= in == 1 ? ride.driver < 0 : ride.driver > 0 && !match.actors[ride.driver].guest && rideFree(ride) == 1;
+        rideHurt(r, 1e6f, 1, 1);
+        good &= !ride.used;
+        for (int i = 0; i < match.count; ++i) good &= match.actors[i].ride != r && !(match.actors[i].guest && match.actors[i].ride < 0);
+        if (!good) { ++seats; printf("%s: seats wrong\n", ride.data().name); }
+    }
+    printf("vehicles with wrong seats: %d\n", seats);
     // both harvesters alone
     {
         gameStart(GDI, 1, 0, 60);
@@ -112,5 +138,5 @@ int main(int argc, char **argv) {
     printf("winner %d after %d s; %d shots, %d kills, %d deaths, stuck %.1f %%, off the ways %.1f %%, %.3f ms per step\n", match.winner, int(match.time), shots, kills, deaths,
            100.f * stuck / (ticks * match.count), 100.f * outside / (ticks * match.count), ms / ticks);
     printf("%d vehicles made, %.1f in use, %.1f %% of the time backwards\n", made, float(riding) / ticks, 100.f * back / larger(1, riding));
-    return bad || lost || whole || late;
+    return bad || lost || whole || late || seats;
 }

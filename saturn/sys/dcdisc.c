@@ -37,7 +37,7 @@ static int ours(int gd) {
 			for (int k = 0; k < 2; k++) if (p[32] >= 10 && !memcmp(p + 33, k ? "SATURN.DAT" : "SATURN.TOC", 10)) at[k] = le32(p + 2);
 	}
 	if (!at[0] || !at[1] || cdrom_read_sectors_ex(sector, at[0] + 150, 1, false)) return -1;
-	memcpy(&next, sector, 2048);
+	memcpy(&next, sector, sizeof next < 2048 ? sizeof next : 2048);          /* what stands behind it is the table of contents */
 	static u8 rest[2048] __attribute__((aligned(32)));
 	if (sizeof next > 2048) { if (cdrom_read_sectors_ex(rest, at[0] + 151, 1, false)) return -1; memcpy((u8 *)&next + 2048, rest, sizeof next - 2048); }
 	base = at[1] + 150; raw = 2048; limit = base + ((next.sectors * (u32)next.size + 2047) >> 11);
@@ -94,7 +94,7 @@ static void read_some(void) {
 	for (int i = 0; i < CHUNK; i++) tag[at % SLOTS + i] = -1;
 	int r = 0;
 	for (int tries = 0; tries < 3; tries++) {
-		r = cdrom_read_sectors_ex(to, at, n, true);
+		r = cdrom_read_sectors_ex(to, at, n, !(n * raw & 31));      /* the DMA moves 32 bytes at a time */
 		if (!r) break;
 		if (r == ERR_NO_DISC || r == ERR_DISC_CHG) { tray = 1; state = DRIVE_OPEN; sem_signal(&came); return; }
 		if (want != w) return;

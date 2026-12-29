@@ -53,6 +53,13 @@ ENTRIES = (
     Entry("rtcw", "Return to Castle Wolfenstein", DEMO, "Escape from the castle",
           "The first levels of the campaign from the free demo, with film scenes, music and saving to the memory card.",
           118, "Folder of the demo (pak0.pk3)"),
+    Entry("quake2", "Quake II", DEMO, "Alone against the Strogg",
+          "The three levels of the free demo, which follow each other, also for up to four players. Save in the middle of a level on the memory card.",
+          39, "Folder of the demo (pak0.pak)"),
+    Entry("kingpin", "Kingpin: Life of Crime", DEMO, "Gangs, pipes and pistols, for adults only",
+          "The levels of the demo in Skidrow: talk, hire people, trade and fight, also with up to four players. "
+          "For adults only: brutal violence and very coarse language.",
+          110, "Folder of the demo (pak0.pak)"),
     Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
@@ -111,7 +118,7 @@ ENTRIES = (
           "The Open Racing Car Simulator with 36 tracks and 13 cars. One to four players on one screen, against each other and "
           "against up to seven computer drivers."),
     Entry("spaltzeit", "SPALTZEIT", FREE, "From Vietnam into the time of the dinosaurs",
-          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and eight chapters. "
+          "A shooter with a story of its own: 1968 a helicopter falls through a rift in time. Prologue and nine chapters. "
           "Contains drastic violence."),
     Entry("saturn", "Sega Saturn", SYSTEM, "Your Saturn discs on the Dreamcast",
           "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "

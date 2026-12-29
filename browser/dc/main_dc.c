@@ -43,14 +43,14 @@ static void tell(const char *text)
 	bfont_draw_str_vram_fmt(24, 200, true, "%-48s", text);
 }
 
-/* the state of the first joypad arrives a moment after the start */
+/* the state of the joypads arrives a moment after the start */
 static bool y_held(void)
 {
 	for (int i = 0; i < 20; i++, thd_sleep(20)) {
-		maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-		cont_state_t *st = dev ? maple_dev_status(dev) : NULL;
-		if (st != NULL && (st->buttons & CONT_Y))
-			return true;
+		MAPLE_FOREACH_BEGIN(MAPLE_FUNC_CONTROLLER, cont_state_t, st)
+			if (st->buttons & CONT_Y)
+				return true;
+		MAPLE_FOREACH_END()
 	}
 	return false;
 }
@@ -94,15 +94,15 @@ static void status_page(bool check)
 
 /* ---------------------------------------------------- settings and language */
 
-struct dc_settings dc_settings = { .zoom = 1, .ads = true, .script = true };
+struct dc_settings dc_settings = { .zoom = 1, .speed = 2, .ads = true, .script = true };
 #define FILE_NAME "DCBROWSER"
 
 static void settings_load(void)
 {
-	char data[11] = "";
+	char data[12] = "";
 
 	dc_german = dc_settings.keys_german = access("/cd/res/german", F_OK) == 0;
-	if (dc_card_read(FILE_NAME, data, 10) < 7 || memcmp(data, "DCB1", 4) != 0)
+	if (dc_card_read(FILE_NAME, data, 11) < 7 || memcmp(data, "DCB1", 4) != 0)
 		return;
 	dc_german = data[4] == '1';
 	dc_settings.keys_german = data[5] == '1';
@@ -111,6 +111,8 @@ static void settings_load(void)
 		dc_settings.zoom = data[7] - '0';
 	dc_settings.ads = data[8] != '0';
 	dc_settings.script = data[9] != '0';
+	if (data[10] >= '0' && data[10] < '0' + DC_SPEEDS)
+		dc_settings.speed = data[10] - '0';
 	printf("[DC] settings %s\n", data);
 }
 
@@ -118,9 +120,9 @@ void dc_settings_save(void)
 {
 	char data[16];
 
-	sprintf(data, "DCB1%d%d%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom,
-		dc_settings.ads, dc_settings.script);
-	dc_card_write(FILE_NAME, "settings", data, 10);
+	sprintf(data, "DCB1%d%d%d%d%d%d%d", dc_german, dc_settings.keys_german, dc_settings.edge, dc_settings.zoom,
+		dc_settings.ads, dc_settings.script, dc_settings.speed);
+	dc_card_write(FILE_NAME, "settings", data, 11);
 }
 
 static void start_page(void)

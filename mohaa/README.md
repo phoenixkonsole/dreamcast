@@ -32,7 +32,7 @@ Flycast mit der Karte der Demo (`m3l3`), noch nicht auf echter Hardware.
 | Schüsse, Einschläge, Schritte | ✅, als ADPCM im Speicher des Soundchips |
 | Stimmen, Musik, Umgebungsgeräusche | ✅, laufen beim Spielen von der Disc, höchstens 4 Stimmen zugleich |
 | Statistik am Ende der Mission | ✅ |
-| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 150 Blöcke, nur allein |
+| Speichern auf der Memory Card, Checkpoints | ✅, eine Stelle je Karte, 120 bis 220 Blöcke (siehe „Speichern“), nur allein |
 | Untertitel | ✅, abschaltbar |
 | Karten der Vollversion (BSP-Version 19) | fehlt |
 
@@ -71,8 +71,12 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, speichern, laden, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, Tastenbelegung, speichern, laden, Neustart |
 | Y vor dem Start | Weiter mit dem Spielstand der Memory Card |
+
+In den Menüs wählt das Steuerkreuz oder der Analogstick, A bestätigt, B geht zurück.
+Allein spielt jeder angeschlossene Controller, egal in welchem Anschluss. Zu zweit gehört
+der im vorderen Anschluss (A vor B vor C vor D) Spieler 1.
 
 ## Speichern
 
@@ -82,7 +86,9 @@ Skript der Mission; sie liegen nur im Speicher, auf die Karte kommt ein Stand nu
 
 Der Stand ist der des Originals (`Archiver`), 1,2 MB in 280.000 Feldern. Fast alle
 sind wie beim letzten Objekt derselben Art: `sys/moh_pack.h` vergleicht damit und
-packt sie auf 60 bis 74 KB. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
+packt sie auf 58 bis 74 KB, nach dem Dorf auf 95 bis 110 KB. Eine leere Memory Card
+fasst 200 Blöcke (100 KB): Ab der Kirche kann ein Stand zu groß für sie sein, dann sagt das
+Spiel, wie viele Blöcke fehlen. Die Checkpoints im Speicher haben diese Grenze nicht. In Flycast dauert das Speichern 1,7 s, das Laden 2,2 s,
 dazu etwa 10 s für die Karte, während das Spiel weiterläuft. Geladen wird ohne
 Neustart, die Disc liest nur die Wege der Gegner. Deshalb liegen diese ungepackt
 in `pak0.pk3` (`tools/mohdata/paths.py`): Entpackt und gepackt zugleich passen sie
@@ -93,6 +99,22 @@ Ein Stand gilt nur für dieselben Daten: Nach einer neuen Umwandlung mit anderen
 Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern und
 laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
 `walk.txt` auf der Dreamcast.
+
+## Was nur eine echte Konsole anhält
+
+Der Prozessor der Dreamcast hält an, wenn eine Zahl von vier Byte an einer Adresse liegt,
+die nicht durch vier teilbar ist. Flycast macht dort weiter. So suchen:
+
+```sh
+make -C mohaa -f game.mk dc ALIGN=1 OUT=../build/mohalign
+mohaa/tools/disc.sh build/mohalign/dc/mohgame.elf out/mohaa build/mohalign/disc walk.txt
+CONFIG=config:Dreamcast.RamMod32MB=yes mohaa/tools/tour.sh build/mohalign/disc/disc.gdi build/mohalign/run 300
+grep -a ALIGN build/mohalign/run/log.txt
+```
+
+Eine Zeile zu `moh_align.cpp` selbst kommt immer, sonst hat die Prüfung nicht gearbeitet.
+Sie meldet nur Stellen, an denen das Spiel vorbeikommt. Bis Version 1.8 las es beim Laden
+Figuren (`skelSurface_t`, `boneFileData_t`) an solchen Adressen.
 
 ## Spearhead: mehrere Spieler an einer Konsole
 
@@ -179,9 +201,9 @@ Flycast 2.7, Karte `m3l3`, mit eingeschaltetem Messprofil.
 | Töne im Speicher des Soundchips | 333 Töne, 1,72 MB, dazu 0,14 MB für das, was von der Disc kommt |
 | Stimmen und Musik auf der Disc | 732 Stimmen (11 Minuten), 5 Musikstücke, 21 MB |
 | Videospeicher nach dem Laden (mit 2 × 1,44 MB für Eckpunkte) | 40 KB frei |
-| Ein Spielschritt (20 je Sekunde) | etwa 5 bis 10 ms |
+| Ein Spielschritt (20 je Sekunde) | auf dem Weg ins Dorf 5 bis 10 ms, im Dorf und am Ende 20 bis 50 ms |
 | Ein Bild | etwa 9 bis 17 ms, in dichten Kämpfen bis 28 ms |
-| Bilder je Sekunde | fest 30; in den dichtesten Kämpfen 0 bis 5 von 300 zu spät |
+| Bilder je Sekunde | fest 30, ab dem Dorf in Kämpfen 20 bis 27, einzelne kurz darunter |
 
 Das Bild kommt immer nach zwei Bildschirmbildern. Ist eins schnell fertig, fängt
 das nächste bis zu 12 ms früher an, so gleichen sich Bilder mit und ohne
@@ -198,6 +220,11 @@ Skeletts für jede Figur gehen 48 Skelette reihum (`TIKI_GetSkeletor` in
 nennen nur noch ihr Ziel; Anfang, Ende und Richtung ergeben sich aus den Wegpunkten
 (`PATHWAY_START` in `fgame/navigate.h`, 700 KB weniger). Vorher war der Speicher nach fünf
 Minuten im Dorf voll.
+
+Die Skripte und Gegner fordern in jedem Schritt Hunderte kleiner Stücke Speicher an. Während
+gespielt wird, kommen sie aus Seiten mit gleich großen Stücken (`sys/moh_small.cpp`) statt
+aus `malloc` von KallistiOS, das jedes Mal eine Sperre nimmt. Ein Schritt im Dorf braucht
+damit ein Drittel weniger Zeit.
 
 Die Bewegungen teilen sich einen festen Platz von 288 KB: Ist er voll, wirft das Programm die am längsten nicht benutzten weg
 und liest sie bei Bedarf wieder.

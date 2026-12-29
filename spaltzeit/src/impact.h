@@ -52,7 +52,7 @@ struct Imp {
     float yaw = 0, speed = 0, phase = 0, health = 0, ready = 0, cool = 0, wait = 0, fall = 0, side = 1, flash = 0, voice = 0, nerve = 1, lift = 0, trip = 0, stuck = 0;
     int left = 0;
     uint8_t group = 0, look = 0;
-    bool active = false, big = false, armed = true, awake = false, seen = false;
+    bool active = false, big = false, armed = true, awake = false, seen = false, herd = false;      // herd: der Hirte, größer als die Aufseher
 };
 struct Bolt { Vec pos, vel; float age = 9; bool ours = false, live = false, heavy = false; };
 struct Rock { Vec pos, vel; float age = 0, size = 1; bool live = false; };      // Vorboten des Einschlags

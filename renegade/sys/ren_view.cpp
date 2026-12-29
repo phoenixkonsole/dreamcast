@@ -273,7 +273,7 @@ void displays(float dt) {
             drawText(320 - textWide(d.name, .75f) / 2, 286, d.name, c, .75f);
             bar(260, 308, 120, 5, match.buildings[building].health / d.health, match.buildings[building].alive ? part(match.buildings[building].health / d.health) : 0);
         }
-        if (own && own->data().turret >= 0) {   // where the gun points already
+        if (own && !a.guest && own->data().turret >= 0) {   // where the gun points already
             Mat gun[48];
             ridePose(*own, gun);
             const Vehicle &v = own->data();
@@ -303,9 +303,10 @@ void displays(float dt) {
         drawBox(452, 410, 170, 54, 0x60000000);
         snprintf(line, sizeof(line), "%d km/h", int(fabsf(own->hull.speed) * 3.6f));
         drawText(462, 412, line, 0xffffffff, .8f);
+        if (a.guest) drawText(462, 438, "Passenger", tone, .8f);
         for (int i = 0; i < 2; ++i) {
             const int number = i ? v.second : v.weapon;
-            if (number < 0) continue;
+            if (number < 0 || a.guest) continue;
             const Weapon &w = game.weapons[number];
             const float y = 442 + i * 11, ready = own->reloading[i] > 0 ? 1 - own->reloading[i] / w.reload : w.clip > 1 ? float(own->clip[i]) / w.clip : 1;
             bar(462, y, 150, 6, ready, own->reloading[i] > 0 ? 0xffb0b0b0 : 0xffffc040);
@@ -363,7 +364,7 @@ void displays(float dt) {
     }
     if (a.dead <= 0 && own) { if (match.time - boarded < 6) drawText(320 - textWide("Left: get out", .7f) / 2, 380, "Left: get out", 0xc0ffffff, .7f); }
     else if (int near_ = a.dead <= 0 ? rideNear(a) : -1; near_ >= 0) {
-        snprintf(line, sizeof(line), "Left: get into the %s", match.rides[near_].data().name);
+        snprintf(line, sizeof(line), match.rides[near_].driver >= 0 ? "Left: ride along in the %s" : "Left: get into the %s", match.rides[near_].data().name);
         drawText(320 - textWide(line, .7f) / 2, 380, line, 0xffffffff, .7f);
     } else if (a.dead <= 0 && gameAtHome(a)) drawText(320 - textWide("Left: refill    START: buy", .7f) / 2, 380, "Left: refill    START: buy", 0xc0ffffff, .7f);
     if (a.dead > 0) {
@@ -525,7 +526,8 @@ void viewFrame(const Input &in, float dt, bool still, const Camera *other) {
 }
 
 namespace {
-int row, buyRow;
+int row, buyRow, padRow;
+bool controls;                              // the page is open
 void choice(int number, int now, float y, const char *name, const char *value) {
     uint32_t c = number == now ? 0xffffd860 : 0xffd0d0d0;
     if (number == now) drawBox(140, y - 2, 360, 28, 0x60806020);
@@ -537,6 +539,38 @@ int step(int v, unsigned keys, int low, int high) {
     if (keys & (KEY_RIGHT | KEY_YES)) ++v;
     return v < low ? high : v > high ? low : v;
 }
+void settings(int number, int now, float y, unsigned keys) {        // two rows: turning, look
+    if (now == number) options.speed = step(options.speed, keys, 1, 10);
+    if (now == number + 1) options.inverted = step(options.inverted, keys, 0, 1);
+    char text[8];
+    snprintf(text, sizeof(text), "%d", options.speed);
+    choice(number, now, y, "Turning", text);
+    choice(number + 1, now, y + 30, "Look", options.inverted ? "Inverted" : "Normal");
+}
+void help(float y, const char *text) { drawText(320 - textWide(text, .7f) / 2, y, text, 0xffa0a0a0, .7f); }
+
+void menuControls(unsigned keys) {
+    static const char *const lines[][3] = {{"", "On foot", "In a vehicle"}, {"Stick", "look", "aim"}, {"Y, A", "forwards, back", "drive, reverse"},
+        {"X, B", "left, right", "steer left, right"}, {"R", "fire, repair, place C4", "fire"}, {"L", "crouch, sniper: zoom", "second weapon"},
+        {"Up", "jump", ""}, {"Down", "reload", ""}, {"Left", "refill, get in", "get out"}, {"Right", "next weapon", ""}, {"START", "buy, menu", "menu"}};
+    if (keys & KEY_UP) padRow = (padRow + 2) % 3;
+    if (keys & KEY_DOWN) padRow = (padRow + 1) % 3;
+    if (keys) soundHere(SND_MENU, .5f);
+    drawBox(60, 34, 520, 412, 0xb8000000);
+    drawText(320 - textWide("Controls") / 2, 42, "Controls", 0xffffd860);
+    float y = 72;
+    for (auto &line : lines) {
+        const bool head = !*line[0];
+        drawText(80, y, line[0], 0xffffd860, .8f);
+        drawText(164, y, line[1], head ? 0xffffffff : 0xffd0d0d0, .8f);
+        drawText(392, y, line[2], head ? 0xffffffff : 0xffd0d0d0, .8f);
+        y += 23;
+    }
+    settings(0, padRow, 332, keys);
+    choice(2, padRow, 392, "Back", "");
+    help(424, "D-pad: choose and change    B: back");
+    if (keys & (KEY_NO | KEY_START) || (padRow == 2 && keys & KEY_YES)) controls = false;
+}
 }
 
 void menuBackground(float time) {
@@ -545,18 +579,17 @@ void menuBackground(float time) {
 }
 
 bool menuMain(unsigned keys) {
+    if (controls) { menuControls(keys); return false; }
     char text[32];
-    if (keys & KEY_UP) row = (row + 7) % 8;
-    if (keys & KEY_DOWN) row = (row + 1) % 8;
-    if (keys & ~KEY_START) soundHere(SND_MENU, .5f);
+    if (keys & KEY_UP) row = (row + 8) % 9;
+    if (keys & KEY_DOWN) row = (row + 1) % 9;
+    if (keys & ~(KEY_START | KEY_NO)) soundHere(SND_MENU, .5f);
     if (row == 0) options.team = step(options.team, keys, 0, 1);
     if (row == 1) options.soldiers = step(options.soldiers, keys, 2, 10);
     if (row == 2) options.skill = step(options.skill, keys, 0, 2);
     if (row == 3) options.minutes = step(options.minutes / 5, keys, 2, 12) * 5;
-    if (row == 4) options.speed = step(options.speed, keys, 1, 10);
-    if (row == 5) options.inverted = step(options.inverted, keys, 0, 1);
     if (row == 6) options.music = step(options.music, keys, 0, 10);
-    drawBox(120, 40, 400, 400, 0xb0000000);
+    drawBox(120, 40, 400, 406, 0xb0000000);
     drawText(320 - textWide("Command & Conquer", 1) / 2, 52, "Command & Conquer", 0xffd0d0d0, 1);
     drawText(320 - textWide("RENEGADE", 1.7f) / 2, 74, "RENEGADE", 0xffffd860, 1.7f);
     drawText(320 - textWide("C&C mode with bots - map Under", .75f) / 2, 118, "C&C mode with bots - map Under", 0xffa0a0a0, .75f);
@@ -567,21 +600,23 @@ bool menuMain(unsigned keys) {
     choice(2, row, 210, "Bots", skills[options.skill]);
     snprintf(text, sizeof(text), "%d min", options.minutes);
     choice(3, row, 240, "Time", text);
-    snprintf(text, sizeof(text), "%d", options.speed);
-    choice(4, row, 270, "Turning", text);
-    choice(5, row, 300, "Look", options.inverted ? "Inverted" : "Normal");
+    settings(4, row, 270, keys);
     if (options.music) snprintf(text, sizeof(text), "%d", options.music); else strcpy(text, "Off");
     choice(6, row, 330, "Music", text);
-    choice(7, row, 376, "Start the match", "");
+    choice(7, row, 360, "Controls", "");
+    choice(8, row, 392, "Start the match", "");
+    help(424, "D-pad: choose and change    START: begin");
     drawImage(options.team == GDI ? LOGO : LOGO_NOD, 440, 54, 56, 56, 0xffffffff);
-    return (keys & KEY_START) || (row == 7 && (keys & KEY_YES));
+    if (row == 7 && keys & KEY_YES) { controls = true; padRow = 2; }
+    return (keys & KEY_START) || (row == 8 && (keys & KEY_YES));
 }
 
 int menuMatch(unsigned keys) {
+    if (controls) { menuControls(keys); return MENU_STAY; }
     static bool vehicles_;
     Actor &a = match.actors[0];
     const bool home = gameAtHome(a);
-    const int first = vehicles_ ? (a.team == GDI ? HUMVEE : BUGGY) : a.team == GDI ? 0 : 7, count = vehicles_ ? (a.team == GDI ? 5 : 6) : 7, rows = count + 2;
+    const int first = vehicles_ ? (a.team == GDI ? HUMVEE : BUGGY) : a.team == GDI ? 0 : 7, count = vehicles_ ? (a.team == GDI ? 5 : 6) : 7, rows = count + 3;
     if (buyRow >= rows) buyRow = rows - 1;
     if (keys & KEY_UP) buyRow = (buyRow + rows - 1) % rows;
     if (keys & KEY_DOWN) buyRow = (buyRow + 1) % rows;
@@ -589,7 +624,8 @@ int menuMatch(unsigned keys) {
     if (keys & (KEY_LEFT | KEY_RIGHT)) { vehicles_ = !vehicles_; buyRow = 0; soundHere(SND_MENU, .5f); return MENU_STAY; }
     if (keys & KEY_YES) {
         if (buyRow == count) return MENU_BACK;
-        if (buyRow == count + 1) return MENU_END;
+        if (buyRow == count + 1) { controls = true; padRow = 2; soundHere(SND_MENU, .5f); return MENU_STAY; }
+        if (buyRow == count + 2) return MENU_END;
         bool good = a.ride < 0 && (vehicles_ ? rideBuy(a, first + buyRow) : gameBuy(a, first + buyRow));
         soundHere(good ? SND_AMMO : SND_BACK);
         if (good) {
@@ -598,23 +634,25 @@ int menuMatch(unsigned keys) {
             return MENU_BACK;
         }
     } else if (keys) soundHere(SND_MENU, .5f);
-    drawBox(120, 60, 400, 366, 0xb8000000);
+    drawBox(120, 44, 400, 402, 0xb8000000);
     const char *title = vehicles_ ? "Vehicles" : home ? "Soldiers" : "For the next start", *other = vehicles_ ? "< Soldiers >" : "< Vehicles >";
-    drawText(156, 72, title, 0xffffffff);
-    drawText(484 - textWide(other, .75f), 76, other, 0xffa0a0a0, .75f);
+    drawText(156, 54, title, 0xffffffff);
+    drawText(484 - textWide(other, .75f), 58, other, 0xffa0a0a0, .75f);
     char text[48];
     const bool works = match.buildings[(a.team == GDI ? 1 : 6) + (vehicles_ ? 3 : 0)].alive;
     for (int i = 0; i < count; ++i) {
         const int price = vehicles_ ? game.vehicles[first + i].price : game.soldiers[first + i].price;
         if (!price) strcpy(text, "free"); else if (!works) strcpy(text, "--"); else snprintf(text, sizeof(text), "$%d", price);
-        choice(i, buyRow, 106 + i * 30, vehicles_ ? game.vehicles[first + i].name : game.soldiers[first + i].name, text);
+        choice(i, buyRow, 84 + i * 30, vehicles_ ? game.vehicles[first + i].name : game.soldiers[first + i].name, text);
     }
-    choice(count, buyRow, 336, "Back to the match", "");
-    choice(count + 1, buyRow, 366, "End the match", "");
+    choice(count, buyRow, 304, "Back to the match", "");
+    choice(count + 1, buyRow, 334, "Controls", "");
+    choice(count + 2, buyRow, 364, "End the match", "");
     const bool busy = match.factories[a.team].kind >= 0;
     if (vehicles_ && !home) snprintf(text, sizeof(text), "$%d - only at a terminal", int(a.credits));
     else if (vehicles_ && busy) snprintf(text, sizeof(text), "$%d - the factory is busy", int(a.credits));
     else snprintf(text, sizeof(text), "You have $%d", int(a.credits));
     drawText(156, 398, text, 0xffffd860, .8f);
+    help(424, "A: choose    B: back    Left, right: list");
     return MENU_STAY;
 }

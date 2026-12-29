@@ -286,8 +286,8 @@ void scsp_run(u32 samples_fp) {  /* output samples, 16.16 */
 		S.timer[t] += (n << 16) >> ((S.com[12 + t] >> 8) & 7);
 		if (S.timer[t] >= 0xFF0000) { irq |= 0x40 << t; S.timer[t] = (S.com[12 + t] & 0xFF) << 16; }
 	}
-	if ((S.scieb | S.mcieb) & 0x400) irq |= 0x400;
-	if (irq) raise_irq(irq);
+	/* a sample has passed: drivers also look at that without asking for an interrupt */
+	if (irq || ((S.scieb | S.mcieb) & 0x400) || (S.scipd & S.mcipd & 0x400) == 0) raise_irq(irq | 0x400);
 }
 
 int ScspInit(int core) {

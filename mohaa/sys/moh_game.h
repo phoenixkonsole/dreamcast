@@ -6,6 +6,7 @@ extern "C" {
 extern int MOH_testClock;
 extern unsigned MOH_slept;
 void MOH_Memory(const char *when);
+extern bool MOH_smallOn;                 // small pieces of memory from moh_small.cpp: while the game plays
 #ifdef __cplusplus
 }
 #endif

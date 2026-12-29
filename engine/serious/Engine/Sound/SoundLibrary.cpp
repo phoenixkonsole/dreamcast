@@ -1655,6 +1655,7 @@ static void PlayOnChip( CSoundLibrary &sl)
         continue;
       }
       // sound needs time to arrive
+      const BOOL bBegins = so.so_fDelayed<9999.0f;
       so.so_fDelayed += tmPassed;
       if( so.so_fDelayed<so.so_sp.sp_fDelay) continue;
       so.so_fDelayed = 9999.9999f;
@@ -1664,7 +1665,8 @@ static void PlayOnChip( CSoundLibrary &sl)
       const FLOAT fMaster = (so.so_slFlags&SOF_MUSIC) ? snd_fMusicVolume : snd_fSoundVolume;
       Sam_Voice( so.so_ulSerial, itsd->sd_ulChipMemory, ctSamples, (INDEX)so.so_fLeftOffset, (so.so_slFlags&SOF_LOOP)!=0, fRate,
                  so.so_sp.sp_fLeftVolume*fMaster, so.so_sp.sp_fRightVolume*fMaster);
-      so.so_fLeftOffset += fRate*tmPassed;
+      // the time since the last call is not that of a sound that begins only now
+      if( !bBegins) so.so_fLeftOffset += fRate*tmPassed;
       if( so.so_fLeftOffset>=ctSamples) {
         if( so.so_slFlags&SOF_LOOP) {
           so.so_fLeftOffset = 0.0f;

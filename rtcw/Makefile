@@ -86,6 +86,15 @@ dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-m
 dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh tr_marks tr_backend tr_model) \
   $(addprefix main/qcommon/,cm_trace cm_test q_math vm) $(addprefix main/,server/sv_world server/sv_game client/cl_cgame) sys/rt_gl sys/rt_pvr
 dc_SYS   := rt_sys rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_sound rt_dc
+# ALIGN=1 OUT=../build/rtcwalign: finds what only the real console refuses, see sys/rt_align.cpp
+ifdef ALIGN
+dc_OPT   += -DRTCW_ALIGN -fsanitize=alignment
+ALIGN_WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq spu_memload spu_memread cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+ALIGN_OBJ := $(OUT)/dc/sys/rt_align.o
+$(ALIGN_OBJ): sys/rt_align.cpp
+	@mkdir -p $(dir $@)
+	$(dc_CXX) -c -Os $(DEFS) -DRTCW_ALIGN -fsanitize=alignment $< -o $@
+endif
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
@@ -96,8 +105,8 @@ $(OUT)/host/rtcw: $(host_ALL)
 	$(host_CXX) -Wl,--gc-sections -o $@ $^ -lm
 
 dc: $(OUT)/dc/rtcw.elf
-$(OUT)/dc/rtcw.elf: $(dc_ALL)
-	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+$(OUT)/dc/rtcw.elf: $(dc_ALL) $(ALIGN_OBJ)
+	kos-c++ -Wl,--gc-sections $(ALIGN_WRAP) -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 
 # what the image creator ships
