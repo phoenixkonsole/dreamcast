@@ -97,16 +97,16 @@ mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher ni
 | Die Hard Arcade (zweite Disc) | erster Abschnitt | 100 % | 97 % der Zeit | 99 % | 50 | 96 % |
 | World Series Baseball | Schlagtraining | 99 % | 97 % der Zeit | 99 % | 57 | 98 % |
 | Clockwork Knight 2 | erster Abschnitt | 99 % | 96 % der Zeit | 99 % | 57 | 97 % |
-| Golden Axe: The Duel | Kampf | 99 % | 93 % der Zeit | 99 % | 58 | 96 % |
-| Steep Slope Sliders | Abfahrt | 99 % | 100 % der Zeit | 99 % | 57 | 99 % |
+| Golden Axe: The Duel | Kampf | 99 % | 95 % der Zeit | 99 % | 58 | 97 % |
+| Steep Slope Sliders | Abfahrt | 99 % | 100 % der Zeit | 99 % | 58 | 99 % |
 | The House of the Dead | erstes Kapitel | 99 % | 95 % der Zeit | 98 % | 46 | 89 % |
 | Burning Rangers | erste Mission | 99 % | 67 % der Zeit | 83 % | 29 | 77 % |
 | Grandia: Prelude | Stadt, Dungeon | 99 % | 96 % der Zeit | 99 % | 39 | 97 % |
 | WipeOut 2097 | Rennen | 99 % | 95 % der Zeit | 99 % | 51 | 96 % |
-| Shining Force III (Demo-Disc) | zweiter Kampf, am Wasserfall | 77 % | 28 % der Zeit | 64 % | 23 | 73 % |
+| Shining Force III (Demo-Disc) | zweiter Kampf, am Wasserfall | 80 % | 29 % der Zeit | 65 % | 23 | 73 % |
 | Shining Force III, Szenario 1 (Flash Vol. 23) | erster Kampf, auf dem Zug | 99 % | 93 % der Zeit | 98 % | 33 | 80 % |
 | Street Fighter Zero 2 | Vorspann, Kampf | 99 % | 92 % der Zeit | 97 % | 52 | 92 % |
-| Sonic R | Rennen | 97 % | 54 % der Zeit | 79 % | 26 | 74 % |
+| Sonic R | Rennen | 99 % | 66 % der Zeit | 82 % | 25 | 74 % |
 | Sonic Jam | Menü, Sonic | 100 % | 92 % der Zeit | 98 % | 56 | 95 % |
 | Machi | Erzählung mit Filmen | 99 % | 98 % der Zeit | 98 % | 52 | 97 % |
 | Darius II | erster Abschnitt | 99 % | 98 % der Zeit | 99 % | 59 | 99 % |
@@ -145,7 +145,7 @@ mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher ni
 | Fighters (Homebrew) | Kämpfe | 99 % | 98 % der Zeit | 99 % | 33 | 89 % |
 | Anti-Gravity Racing (Homebrew) | Rennen | 99 % | 86 % der Zeit | 94 % | 27 | 79 % |
 | FPS (Homebrew) | Gänge | 100 % | 90 % der Zeit | 98 % | 32 | 90 % |
-| Fighting Vipers | Kampf | 99 % | 80 % der Zeit | 94 % | 24 | 75 % |
+| Fighting Vipers | Kampf | 99 % | 93 % der Zeit | 98 % | 24 | 75 % |
 | Marvel Super Heroes | Kampf | 99 % | 96 % der Zeit | 99 % | 57 | 98 % |
 | Silhouette Mirage | Spiel | 99 % | 100 % der Zeit | 99 % | 59 | 98 % |
 | Tomb Raider (japanische Demo-Disc) | erste Höhle | 99 % | 99 % der Zeit | 99 % | 53 | 96 % |
@@ -159,7 +159,7 @@ Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, 
 „Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
 nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
 69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
-Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach Sonic R (im langsamsten Zehntel 79 %), die großen Räume von
+Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach Sonic R (im langsamsten Zehntel 82 %), die großen Räume von
 Burning Rangers und Tactics Formula.
 
 Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
