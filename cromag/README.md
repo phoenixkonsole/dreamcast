@@ -28,8 +28,8 @@ make -C cromag creator    # Programm für den Creator
 | | |
 |---|---|
 | Stick, Steuerkreuz links und rechts | lenken |
-| A | Gas |
-| B | rückwärts |
+| A | Gas; in Menüs auswählen, ebenso Start |
+| B | rückwärts; in Menüs zurück |
 | R | bremsen |
 | Y / X | Waffe nach vorn / nach hinten |
 | L | zurückschauen |
@@ -38,7 +38,9 @@ make -C cromag creator    # Programm für den Creator
 | A + B + X + Y + Start | zurück ins Dreamcast-Menü |
 
 Die Belegung lässt sich im Spiel ändern (Options, Settings, Controls). Für zwei bis vier Spieler: „Play“, Zahl der
-Spieler, Spielart. Fehlen Controller, wartet das Spiel, bis sie eingesteckt sind. Fortschritt, Einstellungen und
+Spieler, Spielart. Fehlen Controller, wartet das Spiel, bis sie eingesteckt sind. Die Spieler folgen der
+Reihe der Anschlüsse, gleich welche belegt sind; allein geht jeder Controller. Wer seinen im Rennen aus- und wieder
+einsteckt, bleibt derselbe Spieler. Fortschritt, Einstellungen und
 Bestenliste liegen auf der Memory Card (VMU), zusammen 16 Blöcke.
 
 ## Stand
@@ -46,6 +48,9 @@ Bestenliste liegen auf der Memory Card (VMU), zusammen 16 Blöcke.
 Getestet in Flycast, **nicht auf einer echten Konsole**. Dort wird es langsamer sein, weil Flycast Wartezeiten des
 Speichers nicht nachbildet.
 
+- `make -C cromag ALIGN=1` sucht Zugriffe auf krumme Adressen, die nur die echte Konsole anhalten (`sys/align.cpp`).
+  Ergebnis: keine. Durchlaufen wurden Start, Menüs, alle 17 Strecken und Arenen zu viert, ein bis drei Spieler, zwei
+  Rennen bis zur Bestzeit, Turnier, Kampfarten, Speichern und Laden. Fertige Bibliotheken prüft das nur an ihren Eingängen.
 - Alle 17 Strecken und Arenen laden und laufen mit vier Spielern. Ein ganzes Rennen über drei Runden mit vier
   Autopiloten lief bis zur Siegerwertung durch.
 - Bildrate in Flycast: allein bis zu dritt durchgehend 60 (auf der Wüstenstrecke gemessen), zu viert auf etwa

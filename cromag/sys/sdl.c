@@ -15,21 +15,23 @@ static maple_device_t *pad_at(int port) {
 }
 #ifdef CM_KEYS
 /* make KEYS=1: presses buttons at given times, for tests. After "KEYS" in the finished program: tenths of a second,
- * port or * for all, button; "120 1A 135 *S" */
+ * port or * for all, button; "120 1A 135 *S". A small letter holds the button for four seconds,
+ * - takes the controller out for four */
 static const volatile char keys[512] = "KEYS";
 static bool press(int i, cont_state_t *s) {            /* a controller is there from a second before its first button */
     static const char name[] = "ABXYSUDLR"; static const uint32_t bit[] = { CONT_A, CONT_B, CONT_X, CONT_Y, CONT_START, CONT_DPAD_UP, CONT_DPAD_DOWN, CONT_DPAD_LEFT, CONT_DPAD_RIGHT };
-    int now = timer_ms_gettime64() / 100; bool in = false; memset(s, 0, sizeof *s);
+    int now = timer_ms_gettime64() / 100; bool in = false, out = false; memset(s, 0, sizeof *s);
     for (int k = 4; keys[k]; ) {
         int t = 0; while (keys[k] == ' ') k++;
         while (keys[k] >= '0' && keys[k] <= '9') t = t * 10 + keys[k++] - '0';
         if (!keys[k] || !keys[k + 1] || !keys[k + 2]) break;
-        k++; char port = keys[k++], b = keys[k++]; const char *f = strchr(name, b);
+        k++; char port = keys[k++], b = keys[k++], up = b & ~32; const char *f = strchr(name, up);
         if (port != '*' && port - '1' != i) continue;
-        if (now >= t - 10) in = true;
-        if (now >= t && now < t + 2 && f) s->buttons |= bit[f - name];
+        if (b != '-' && now >= t - 10) in = true;
+        if (b == '-' && now >= t && now < t + 40) out = true;
+        if (now >= t && now < t + (b == up ? 2 : 40) && f) s->buttons |= bit[f - name];
     }
-    return in;
+    return in && !out;
 }
 #endif
 #ifdef CM_BOT
