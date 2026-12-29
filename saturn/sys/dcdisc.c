@@ -94,7 +94,7 @@ static void read_some(void) {
 	for (int i = 0; i < CHUNK; i++) tag[at % SLOTS + i] = -1;
 	int r = 0;
 	for (int tries = 0; tries < 3; tries++) {
-		r = cdrom_read_sectors_ex(to, at, n, true);
+		r = cdrom_read_sectors_ex(to, at, n, !(n * raw & 31));      /* the DMA moves 32 bytes at a time */
 		if (!r) break;
 		if (r == ERR_NO_DISC || r == ERR_DISC_CHG) { tray = 1; state = DRIVE_OPEN; sem_signal(&came); return; }
 		if (want != w) return;

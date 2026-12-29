@@ -216,6 +216,7 @@ Input readInput() {
             }
             in.use = pressed & CONT_START;
             in.ok = pressed & CONT_A;
+            in.back = pressed & CONT_B;
             // Menü: Steuerkreuz oder ein Ausschlag des Sticks
             const bool far = abs(s->joyx) > 70 || abs(s->joyy) > 70;
             in.dx = !!(pressed & CONT_DPAD_RIGHT) - !!(pressed & CONT_DPAD_LEFT);
@@ -247,6 +248,7 @@ Input readInput() {
         if (d || a) in.dx = d ? 1 : -1;
         if (w || z) in.dy = z ? 1 : -1;
         in.use |= out;
+        in.back |= out;
         in.ok |= enter || space;
         if (any) game.keys = true;
     }
@@ -268,22 +270,25 @@ Input readInput() {
             clicked = s->buttons;
         }
     }
+    if (play) {
+        const float rate = game.handling.rate(), up = game.handling.flip ? -rate : rate;
+        in.turn *= rate; in.turnBy *= rate;
+        in.look *= up; in.lookBy *= up;
+    }
     if (in.forward <= 0) run = false;
     in.crouch = crouch;
     in.run = run || sprint;
     return in;
 }
 
-// Pause: weiterspielen oder zurück zum Titelbild
+// Pause: weiterspielen, Steuerung oder zurück zum Titelbild
 void pause(Input &in) {
     if (game.screen != Game::PLAY) { game.paused = false; return; }
     if (!game.paused) {
-        if (in.use) { game.paused = true; game.choice = 0; }
+        if (in.use) { game.paused = true; game.choice = Game::RESUME; game.panel = false; }
         return;
     }
-    if (in.dy) game.choice = in.dy > 0;
-    if (in.use || (in.ok && !game.choice)) game.paused = false;
-    else if (in.ok) { game.paused = false; game.title(); }
+    game.stepPause(in);
     in = Input{};
 }
 
@@ -291,13 +296,13 @@ void pause(Input &in) {
 save::Data known;
 void start() {
     save::Data d;
-    if (save::load(d)) { game.saved = d.mark; text::english = d.english; }
+    if (save::load(d)) { game.saved = d.mark; text::english = d.english; game.handling = d.handling; }
     else {
         flashrom_syscfg_t sys{};
         text::english = flashrom_get_syscfg(&sys) < 0 || sys.language != FLASHROM_LANG_GERMAN;
         if (!save::card()) game.notice = Game::NO_CARD;
     }
-    known = {game.saved, text::english};
+    known = {game.saved, text::english, game.handling};
     printf("[spielstand] Kapitel %d, Karte %d, Abschnitt %d, %s, %s\n", game.saved.chapter, game.saved.act, game.saved.stage, text::english ? "Englisch" : "Deutsch", save::card() ? "Karte da" : "keine Karte");
 }
 
@@ -313,8 +318,8 @@ void keep(float dt) {
         const Mark m = game.mark();
         if (m.stage != Mark::FRESH || game.screen == Game::OUTRO) game.saved = m;
     }
-    const bool settled = game.screen != Game::TITLE || game.row != Game::LANGUAGE;      // beim Blättern der Sprache nicht jedes Mal schreiben
-    if (settled && (game.saved != known.mark || text::english != known.english)) save::store(known = {game.saved, text::english});
+    const bool settled = !game.panel && (game.screen != Game::TITLE || game.row != Game::LANGUAGE);      // beim Verstellen nicht jedes Mal schreiben
+    if (const save::Data d{game.saved, text::english, game.handling}; settled && d != known) save::store(known = d);
 }
 
 #ifdef TOUR
