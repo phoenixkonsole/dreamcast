@@ -65,10 +65,10 @@ u32 cpu_mfc0(int r) {
 void cpu_mtc0(int r, u32 v) {
 	u32 *c = cpu.cop0;
 	switch (r) {
-	case C0_COUNT: count_value = v; count_base = now(); compare_plan(); plan(); break;
+	case C0_COUNT: if (cpu.pc >> 12 == 0xA4000) v += 23500000;       /* the starter in the cartridge takes half a second on a real one, and there is a game that relies on it */
+		count_value = v; count_base = now(); compare_plan(); plan(); break;
 	case C0_COMPARE: c[r] = v; c[C0_CAUSE] &= ~0x8000u; compare_plan(); plan(); break;
 	case C0_STATUS:
-		if ((c[r] ^ v) & ST_FR) cpu_forget(0, 0xFFFFFFFF);
 		c[r] = v & 0xFFF7FFFF; if ((v & 7) == 1 && v & c[C0_CAUSE] & 0xFF00) cpu_soon(); break;
 	case C0_CAUSE: c[r] = (c[r] & ~0x300u) | (v & 0x300); cpu_soon(); break;
 	case C0_RANDOM: case C0_BADV: case C0_PRID: break;

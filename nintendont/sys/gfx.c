@@ -15,7 +15,7 @@ typedef struct { Point p; float x, y, z, w; u32 rgba; u8 out; } Vert;        /* 
 enum { OUT_L = 1, OUT_R = 2, OUT_T = 4, OUT_B = 8, OUT_NEAR = 16, OUT_FAR = 32, OUT_WIDE = 64 };
 typedef float Mat[4][4] __attribute__((aligned(32)));
 static struct {
-	u32 seg[16]; int kind, no_near, first;    /* first: the oldest version */
+	u32 seg[16]; int kind, no_near, first, rej, foggy, five, narrow;       /* first: the oldest version; rej: one that throws triangles away instead of clipping them; foggy: one that always has fog; five: one that counts corners in fives */
 	Mat model[32], proj, both; int depth, fresh, flat;       /* fresh: both is right; flat: w is always the same */
 	float sx, sy, sz, tx, ty, tz;                   /* viewport, in points; depth 0..1 */
 	u32 mode; int tex_on, tex_tile; float ts, tt;
@@ -49,7 +49,7 @@ static void matrix(u32 a, int proj, int load, int push) {
 static void viewport(u32 a) {
 	if (a + 16 > rdram_size) return;
 	u32 s = RAM32(a), sz = RAM32(a + 4), t = RAM32(a + 8), tz = RAM32(a + 12);
-	g.sx = (s16)(s >> 16) * .25f; g.sy = (s16)s * .25f; g.sz = (s16)(sz >> 16) / 1024.f; g.tx = (s16)(t >> 16) * .25f; g.ty = (s16)t * .25f; g.tz = (s16)(tz >> 16) / 1024.f;
+	g.sx = (s16)(s >> 16) * .25f; g.sy = (s16)s * .25f; g.sz = (s16)(sz >> 16) / 1024.f; g.tx = (s16)(t >> 16) * .25f; g.ty = (s16)t * .25f; g.tz = (s16)(tz >> 16) / 1024.f; rdp.tight = -1;
 }
 static void light_read(int n, u32 a) {
 	if (n < 0 || n > 8 || a + 12 > rdram_size) return;
@@ -81,7 +81,7 @@ static inline void place(Vert *v) {                 /* on the screen; only for w
 static void corners(u32 a, int n, int to) {
 	if (to < 0 || n <= 0 || to + n > 80 || a + n * 16 > rdram_size || rdp_late()) return;
 	if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
-	int lit = !!(g.mode & G_LIGHT), gen = lit && g.mode & G_TEXGEN, fog = !!(g.mode & G_FOG); if (lit && !g.lit) light_up();
+	int lit = !!(g.mode & G_LIGHT), gen = lit && g.mode & G_TEXGEN, fog = g.mode & G_FOG || g.foggy; if (lit && !g.lit) light_up();
 	const u32 *s = &RAM32(a & ~3u); Vert *v = &g.v[to]; const Mat *m = &g.both; const float part = 1 / 255.f; const struct Light *all = &g.light[g.lights];
 	const float ts = g.ts, tt = g.tt; const int lights = g.lights, mode = g.mode;
 #ifdef _arch_dreamcast
@@ -121,13 +121,25 @@ static void cut(const Vert *a, const Vert *b, float t, Vert *o) {
 	o->p.stamp = 0;
 	o->x = a->x + (b->x - a->x) * t; o->y = a->y + (b->y - a->y) * t; o->z = a->z + (b->z - a->z) * t; o->w = a->w + (b->w - a->w) * t;
 }
+static float open_[4];                              /* the part of the picture that triangles may touch: left, right, top, bottom */
+static void open_up(void) {
+	float w = rdp.cimg.width, h = rdp.height, *o = open_; int t = 0;
+	o[0] = rdp.sx0 * .25f; o[1] = rdp.sx1 * .25f; o[2] = rdp.sy0 * .25f; o[3] = rdp.sy1 * .25f;
+	if (g.narrow) {                                 /* cut at the edge of the window */
+		float x = fabsf(g.sx), y = fabsf(g.sy); if (g.tx - x > o[0]) o[0] = g.tx - x; if (g.tx + x < o[1]) o[1] = g.tx + x; if (g.ty - y > o[2]) o[2] = g.ty - y; if (g.ty + y < o[3]) o[3] = g.ty + y;
+	}
+	if (o[0] > 12) t |= 64; if (o[1] < w - 12) t |= 128; if (o[2] > 12) t |= 256; if (o[3] < h - 12) t |= 512;       /* a small border may be painted over */
+	rdp.tight = t;
+}
 static float side(const Vert *v, int n) {           /* inside is positive */
-	switch (n) { case 0: return g.no_near ? v->w - .01f : v->z + v->w; case 1: return v->w - .01f; case 2: return v->x + v->w * 6; case 3: return v->w * 6 - v->x; case 4: return v->y + v->w * 6; default: return v->w * 6 - v->y; }
+	switch (n) { case 0: return g.no_near ? v->w - .01f : v->z + v->w; case 1: return v->w - .01f; case 2: return v->x + v->w * 6; case 3: return v->w * 6 - v->x; case 4: return v->y + v->w * 6; case 5: return v->w * 6 - v->y;
+		case 6: return g.sx * v->x + (g.tx - open_[0]) * v->w; case 7: return (open_[1] - g.tx) * v->w - g.sx * v->x;
+		case 8: return (g.ty - open_[2]) * v->w - g.sy * v->y; default: return (open_[3] - g.ty) * v->w + g.sy * v->y; }
 }
 static int front_side(const Vert *a, const Vert *b, const Vert *c) {      /* 1: is not to be seen */
 	if (!(g.mode & (G_FRONT | G_BACK))) return 0;
 	float k = (b->p.x - a->p.x) * (c->p.y - a->p.y) - (c->p.x - a->p.x) * (b->p.y - a->p.y); if (g.sx < 0) k = -k; if (g.sy < 0) k = -k;
-	return (g.mode & G_BACK && k >= 0) || (g.mode & G_FRONT && k <= 0);
+	return (g.mode & G_BACK && k >= 0) || (g.mode & G_FRONT && k <= 0 && !(g.rej && g.mode & G_BACK));       /* not every program knows "both" */
 }
 static void triangle_(int ia, int ib, int ic, int flat);
 static inline void triangle(int a, int b, int c, int flat) { if (!rdp_skips) triangle_(a, b, c, flat); }
@@ -138,18 +150,30 @@ static void triangle_(int ia, int ib, int ic, int flat) {
 	int shaded = !!(g.mode & G_SHADE), all = a->out | b->out | c->out; Vert t[3];
 	if (shaded && !(g.mode & G_SMOOTH)) {
 		const Vert *f = flat == 1 ? b : flat == 2 ? c : a; t[0] = *a; t[1] = *b; t[2] = *c; a = t; b = t + 1; c = t + 2;
-		for (int i = 0; i < 3; i++) { t[i].p.r = f->p.r; t[i].p.g = f->p.g; t[i].p.b = f->p.b; t[i].p.stamp = 0; if (!(g.mode & G_FOG)) t[i].p.a = t[i].p.fog = f->p.a; }
+		for (int i = 0; i < 3; i++) { t[i].p.r = f->p.r; t[i].p.g = f->p.g; t[i].p.b = f->p.b; t[i].p.stamp = 0; if (!(g.mode & G_FOG || g.foggy)) t[i].p.a = t[i].p.fog = f->p.a; }
 	}
-	if (!(all & (OUT_NEAR | OUT_WIDE))) {
+	int need = all & (OUT_NEAR | OUT_WIDE) ? 63 : 0;
+	if (rdp.tight < 0) open_up();
+	if (rdp.tight) {                                /* only a part of the picture is open, one player's for example */
+		if (need) need |= rdp.tight;
+		else {
+			float l = open_[0], r = open_[1], u = open_[2], d = open_[3]; int at_[3]; const Vert *q[3] = { a, b, c };
+			for (int i = 0; i < 3; i++) at_[i] = (q[i]->p.x < l) << 6 | (q[i]->p.x > r) << 7 | (q[i]->p.y < u) << 8 | (q[i]->p.y > d) << 9;
+			if (at_[0] & at_[1] & at_[2] & rdp.tight) return;
+			need = (at_[0] | at_[1] | at_[2]) & rdp.tight;
+		}
+	}
+	if (!need) {
 		if (front_side(a, b, c)) return;
 		rdp_triangle(&a->p, &b->p, &c->p, g.tex_tile, g.tex_on, shaded); return;
 	}
-	Vert poly[2][12]; int n = 3, at = 0; poly[0][0] = *a; poly[0][1] = *b; poly[0][2] = *c;
-	for (int s = 0; s < 6 && n; s++) {
+	Vert poly[2][16]; int n = 3, at = 0; poly[0][0] = *a; poly[0][1] = *b; poly[0][2] = *c;
+	for (int s = 0; need >> s && n; s++) {
+		if (!(need >> s & 1)) continue;
 		Vert *p = poly[at], *o = poly[at ^ 1]; int k = 0;
 		for (int i = 0; i < n; i++) {
 			const Vert *u = &p[i], *w = &p[i + 1 < n ? i + 1 : 0]; float du = side(u, s), dw = side(w, s);
-			if (du >= 0) o[k++] = *u; if ((du >= 0) != (dw >= 0) && k < 12) cut(u, w, du / (du - dw), &o[k++]); if (k >= 11) break;
+			if (du >= 0) o[k++] = *u; if ((du >= 0) != (dw >= 0) && k < 16) cut(u, w, du / (du - dw), &o[k++]); if (k >= 15) break;
 		}
 		n = k; at ^= 1;
 	}
@@ -169,8 +193,10 @@ static void moveword(int index, u32 off, u32 v) {
 		g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; break;
 	}
 	case 2: g.lights = g.kind == K_EX2 ? v / 24 : ((v - 0x80000000u) >> 5) - 1; if (g.lights < 0 || g.lights > 7) g.lights = g.lights < 0 ? 0 : 7; g.lit = 0; break;
+	case 4: if (off == 4 && g.narrow != (v == 1)) { g.narrow = v == 1; rdp.tight = -1; } break;
 	case 6: g.seg[off >> 2 & 15] = v & 0xFFFFFF; break;
-	case 8: g.fm = (s16)(v >> 16) / 255.f; g.fo = (s16)v / 255.f; break;
+	case 8: if (off) break;                         /* one program has more there */
+		g.fm = (s16)(v >> 16) / 255.f; g.fo = (s16)v / 255.f; break;
 	case 10: { int n = g.kind == K_EX2 ? off / 24 : off / 32; if (n < 9 && !(off & 4)) { g.light[n].r = (v >> 24) / 255.f; g.light[n].g = (v >> 16 & 255) / 255.f; g.light[n].b = (v >> 8 & 255) / 255.f; } break; }
 	}
 }
@@ -198,12 +224,13 @@ static void sprite(u32 at, int whole, float x, float y) {
 }
 
 int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
-	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = 0;
+	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = g.rej = g.foggy = 0;
 	for (u32 i = 0; i < 2048 && data + i + 80 < rdram_size; i++) if (RAM8(data + i) == 'R' && RAM8(data + i + 1) == 'S' && RAM8(data + i + 2) == 'P') {
 		int n = 0; for (; n < 79; n++) { char c = RAM8(data + i + n); if (c < 32) break; s[n] = c; } s[n] = 0;
 		if (!strncmp(s, "RSP SW Version", 14)) k = K_F3D;
 		else if (strstr(s, "F3D")) k = strstr(s, " 2.") || strstr(s, "F3DZEX") ? K_EX2 : K_EX;
 		if (strstr(s, ".NoN")) g.no_near = 1;
+		g.rej = strstr(s, ".Rej") != NULL; g.foggy = strstr(s, "F3DFLX") != NULL;
 		return k;
 	}
 	/* early ones do not say their name, but the constants at the beginning are the same */
@@ -213,7 +240,7 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 static void gfx_list(u32 list, u32 ucode, int kind);
 void gfx_task(u32 list, u32 ucode, int kind) { gfx_list(list, ucode, kind); rdp_settle(); }
 static void gfx_list(u32 list, u32 ucode, int kind) {
-	(void)ucode; u32 stack[24], pc = list & 0x7FFFFF; int sp_ = 0, budget = 400000; g.kind = kind;
+	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind; g.five = g.narrow = 0; rdp.tight = -1;
 	g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0;
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
 	static struct { u32 at; u8 good, synced; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = 0; }
@@ -224,13 +251,14 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 #ifdef HIST
 		static int most; if (400000 - budget > most) { most = 400000 - budget; if (!(most % 20000)) say("long list: %d at %08x, first %08x", most, pc, list); }
 #endif
+		if (pc == ends[sp_]) goto end;
 		if (pc + 8 > rdram_size) return;
 		const u32 *w = &RAM32(pc & ~3u); u32 a = w[0], b = w[1], op = a >> 24; pc += 8;
 		if (op >= 0xE4 && !(kind == K_EX2 && op == 0xF1)) {
 			switch (op) {
 			case 0xE4: case 0xE5: {
 				u32 c, d; if (pc + 16 > rdram_size) return;
-				u32 next = w[2] >> 24; if (next == 0xB3 || next == 0xF1) c = g.half1, d = w[3], pc += 8;      /* the first half stays as it was the last time */
+				u32 next = w[2] >> 24; if ((next == 0xB3 && w[4] >> 24 != 0xB2) || next == 0xF1) c = g.half1, d = w[3], pc += 8;      /* the first half stays as it was the last time. The oldest call the two B3 and B2 */
 				else c = g.half1 = w[3], d = w[5], pc += 16;
 				rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(c >> 16), (s16)c, (s16)(d >> 16), (s16)d, op == 0xE5);
 				break;
@@ -260,8 +288,9 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			else if (i == 14) { mat_read(g.both, PHYS(b)); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }
 			break;
 		}
-		case 0xDD: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; break; }
-		case 0xDE: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); break;
+		case 0xDD: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; g.fm = g.fo = 0; break; }
+		case 0xD5: if (sp_ < 24) { stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = pc + (a & 0xFFFF) * 8; } break;        /* so many commands from there */
+		case 0xDE: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
 		case 0xDF: goto end;
 		case 0xE1: g.half1 = b; break;
 		case 0xE2: case 0xE3: { int n = (a & 255) + 1; other(op == 0xE3, 32 - (a >> 8 & 255) - n, n, b); break; }
@@ -276,16 +305,20 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			else if (i == 0x9E) { mat_read(g.both, at); g.fresh = 1; g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; }       /* the whole matrix comes in four pieces, this is the first */
 			break;
 		}
-		case 0x04: if (kind == K_F3D) corners(PHYS(b), (a >> 20 & 15) + 1, a >> 16 & 15); else corners(PHYS(b), a >> 10 & 63, a >> 17 & 127); break;
-		case 0x06: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); break;
+		case 0x04: if ((g.five = kind == K_F3D && (a & 15) == 15)) corners(PHYS(b), a >> 9 & 127, (a >> 16 & 255) / 5); else if (kind == K_F3D) corners(PHYS(b), (a >> 20 & 15) + 1, a >> 16 & 15); else corners(PHYS(b), a >> 10 & 63, a >> 17 & 127); break;
+		case 0x06: if (!(a & 0x10000) && sp_ < 24) stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = ~0u; break;
 		case 0x09: g.sprite = PHYS(b); if ((a & 0xFFFF) >= 32) { sprite(g.sprite, 1, 0, 0); g.sprite = 0; } break;
-		case 0xAF: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; break; }
+		case 0xAF: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; g.fm = g.fo = 0; break; }
 		case 0xB0: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }
-		case 0xB1: if (kind == K_EX) { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); } break;
+		case 0xB1: if (kind == K_EX) { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); }
+			else if (g.five) { triangle((a >> 16 & 255) / 5, (a >> 8 & 255) / 5, (a & 255) / 5, 0); triangle((b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, 0); }
+			else for (u32 v = b, c = a & 0xFFFF; v; v >>= 8, c >>= 4) if (v & 255) triangle(v & 15, v >> 4 & 15, c & 15, 0);       /* one maker's: four triangles */
+			break;
 		case 0xB2: if (kind == K_EX) modify((a & 0xFFFF) >> 1, a >> 16 & 255, b); else g.half2 = b; break;
 		case 0xB3: g.half2 = b; break;
 		case 0xB4: g.half1 = b; break;
-		case 0xB5: if (kind == K_EX) { int p = b >> 25 & 127, q = b >> 17 & 127, r = b >> 9 & 127, s = b >> 1 & 127; triangle(p, q, r, 0); triangle(p, r, s, 0); } break;
+		case 0xB5: if (kind == K_EX) { int p = b >> 25 & 127, q = b >> 17 & 127, r = b >> 9 & 127, s = b >> 1 & 127; triangle(p, q, r, 0); triangle(p, r, s, 0); }
+			else if (g.five) { int p = (b >> 24) / 5, q = (b >> 16 & 255) / 5, r = (b >> 8 & 255) / 5, s = (b & 255) / 5; triangle(p, q, r, 0); triangle(p, r, s, 0); } break;
 		case 0xB6: g.mode &= ~old_mode(b); break;
 		case 0xB7: g.mode |= old_mode(b); break;
 		case 0xB8: goto end;
@@ -298,7 +331,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 		}
 		case 0xBD: if (g.sprite) { sprite(g.sprite, 0, (s16)(b >> 16) * .25f, (s16)b * .25f); g.sprite = 0; break; } if (g.depth) g.depth--; g.fresh = g.lit = 0; break;
 		case 0xBE: if (g.sprite) { g.spr_x = (b >> 16) / 1024.f; g.spr_y = (b & 0xFFFF) / 1024.f; g.spr_fx = a >> 8 & 255; g.spr_fy = a & 255; break; } { int from, to; if (kind == K_F3D) { from = (a & 0xFFFFFF) / 40; to = b / 40 - 1; } else { from = (a & 0xFFFF) >> 1; to = (b & 0xFFFF) >> 1; } if (culled(from, to)) goto end; break; }
-		case 0xBF: if (kind == K_F3D) triangle((b >> 16 & 255) / 10, (b >> 8 & 255) / 10, (b & 255) / 10, b >> 24 & 3); else triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
+		case 0xBF: if (g.five) triangle((b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, b >> 24 & 3); else if (kind == K_F3D) triangle((b >> 16 & 255) / 10, (b >> 8 & 255) / 10, (b & 255) / 10, b >> 24 & 3); else triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
 		}
 		continue;
 	end:

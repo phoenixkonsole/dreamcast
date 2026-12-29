@@ -105,12 +105,12 @@ static __attribute__((noinline)) void mix(int n, int gain, const s16 *i, s16 *o)
 #define alist_task alist_exactly                    /* there it is alistf.c */
 #endif
 s16 *alist_memory(void) { return D; }
-int alist_kind(u32 data) {                          /* 1: Nintendo's own, 2: the one of the development tools, which most others use, 3: the newer one of the tools */
+int alist_kind(u32 data) {                          /* 1: Nintendo's own, 2: the one of the development tools, which most others use, 3: the newer one of the tools, 4: like 2, but volumes grow evenly */
 	if (data + 0x2E0 >= rdram_size || data & 3) return 0;
 	{ u32 o = RAM32(data) - 0x10EC139C; if ((!o || o == 0x40004) && RAM32(data + 4) == 0x119C1A64 + o && RAM32(data + 8) == 0x11C817EC + o && RAM32(data + 24) == 0x1C8412D4 + o) return 3; }
 	if (RAM32(data) != 1) return 0;
 	static const u32 first[8] = { 0x11181470, 0x11DC1B38, 0x1214187C, 0x125412D0, 0x12EC1328, 0x140C1294, 0x1E24138C, 0x170C144C };
-	if (RAM32(data + 16) == 0x1F38122C) return 1; for (int i = 0; i < 8; i++) if (RAM32(data + 16 + i * 4) != first[i]) return 0; return 2;
+	if (RAM32(data + 16) == 0x1F38122C) return 1; if (RAM32(data + 16) == 0x111814A4 && RAM32(data + 40) == 0x1E3C1390) return 4; for (int i = 0; i < 8; i++) if (RAM32(data + 16 + i * 4) != first[i]) return 0; return 2;
 }
 
 /* ---- the program of the development tools. Its memory begins at 0x5C0, an address has a segment, and volumes grow by a factor:
@@ -141,6 +141,8 @@ static void grow(s32 *v, u32 rate) {                /* by a factor of 16.16 */
 }
 static void limit(s32 *v, u32 rate, s16 to) { for (int i = 0; i < 8; i++) { s16 h = v[i] >> 16; if ((s16)(rate >> 16) > 0 ? (u16)h >= (u16)to : h < to) v[i] = (s32)to * 65536 + (u16)v[i]; } }
 static u16 regs1[16];                               /* in, out, count, volumes left and right, dry right, wet left and right, target and rate left (or the loop), target and rate right, dry, wet */
+static int even1;                                   /* program 4 */
+static void grow_even(s32 *v, u32 rate) { for (int i = 0; i < 8; i++) { s64 t = (s64)v[i] + (s32)rate; s32 h = clamp((s32)(t >> 16)); v[i] = h * 65536 + (u16)t; } }
 static void envelope1(int flags, u32 at) {
 	s32 v[2][8]; u16 q[8]; s16 *w = scratch; int first = flags & 1, n = (s16)a.count;
 	if (first) memcpy(q, regs1 + 8, 16);
@@ -149,11 +151,12 @@ static void envelope1(int flags, u32 at) {
 	if (first) for (int c = 0; c < 2; c++) {
 		static const u16 part[8] = { 0x2000, 0x4000, 0x6000, 0x8000, 0xA000, 0xC000, 0xE000, 0xFFFF }; s16 vol = regs1[3 + c];
 		s64 p = (s64)vol * (rate[c] & 0xFFFF) + (s64)vol * (s16)(rate[c] >> 16) * 65536; s32 h = clamp(p >> 16 > 40000 ? 40000 : p >> 16 < -40000 ? -40000 : (s32)(p >> 16)); u16 l = p; h = clamp(h - vol);
+		if (even1) l = rate[c], h = (s16)(rate[c] >> 16);
 		for (int i = 0; i < 8; i++) { s64 t = (((u32)part[i] * l) >> 16) + (s64)part[i] * h + (s64)vol * 65536; v[c][i] = t > 0x7FFFFFFF ? 0x7FFFFFFF : t < -0x7FFFFFFFLL - 1 ? (s32)0x80000000 : (s32)t; }
 	}
 	const s16 *i = AT(a.in); s16 *o[4] = { AT(a.out), AT(regs1[5]), AT(regs1[6]), AT(regs1[7]) }; int buses = flags & 8 ? 4 : 2;
 	for (;; first = 0) {
-		if (!first) { grow(v[0], rate[0]); grow(v[1], rate[1]); }
+		if (!first) { if (even1) grow_even(v[0], rate[0]), grow_even(v[1], rate[1]); else grow(v[0], rate[0]), grow(v[1], rate[1]); }
 		limit(v[0], rate[0], to[0]); limit(v[1], rate[1], to[1]);
 		for (int b = 0; b < buses; b++) for (int k = 0; k < 8; k++) {
 			s32 g = clamp(((v[b & 1][k] >> 16) * (s16)q[6 + (b >> 1)] * 2 + 0x8000) >> 16);
@@ -250,8 +253,8 @@ static void taskn(const u32 *w, const u32 *end) {
 	}
 }
 void alist_task(u32 list, u32 size, u32 data) {
-	static u32 have; int kind = alist_kind(data), one = kind == 2;
-	if (have != data || !curve) { for (int i = 0; i < 256; i++) curve_[i] = RAM16(data + (kind == 3 ? 0xB0 : one ? 0xC0 : 0xE0) + i * 2); curve = curve_; have = data; }
+	static u32 have; int kind = alist_kind(data), one = kind == 2 || kind == 4; even1 = kind == 4;
+	if (have != data || !curve) { for (int i = 0; i < 256; i++) curve_[i] = RAM16(data + (kind == 3 ? 0xB0 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0) + i * 2); curve = curve_; have = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return;
 	if (kind == 3) { for (int i = BASEN; i < 0x800; i += 2) D[i / 2] = data + i < rdram_size ? RAM16(data + i) : 0; taskn(&RAM32(list), &RAM32(list + size)); return; }
 	if (one) { for (int i = 0; i < 288; i++) D[BASE1 / 2 + i] = data + BASE1 + i * 2 < rdram_size ? RAM16(data + BASE1 + i * 2) : 0; memset(regs1, 0, sizeof regs1); task1(&RAM32(list), &RAM32(list + size)); return; }

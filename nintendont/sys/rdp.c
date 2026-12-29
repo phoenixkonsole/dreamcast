@@ -38,7 +38,8 @@ static u32 seen_origin; static int quiet;       /* pictures since the RDP drew l
 static struct { u32 at, sum; } drawn[6]; static int ndrawn;
 static float zlevel, zbase, near_iw; static int in_depth, epochs;
 #define STEP 1.000004f
-static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase = 0; }
+static struct { s16 x0, y0, x1, y1; } part[8]; static int parts, part_epochs; static float part_level, high;       /* fields of the picture whose depth was cleared by themselves: they do not touch, so all can begin at the same level */
+static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
@@ -171,8 +172,9 @@ static void combine(In *q, float out[4]) {
 /* Two textures into one: mostly each colour is a + b * x + c * y + d * x * y of the same colour of both. Whole numbers do then;
  * other mixtures are found out by a few trials */
 static struct { int a, b, c, d; } mix_f[4];
+static float bright = 1;                            /* what stands for the colour of the corners; there is none in rectangles */
 static int mix_find(void) {
-	float at[2][2][4]; In q; for (int c = 0; c < 4; c++) q.shade[c] = 1;
+	float at[2][2][4]; In q; for (int c = 0; c < 4; c++) q.shade[c] = bright;
 	for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) { for (int c = 0; c < 4; c++) q.t0[c] = x, q.t1[c] = y; combine(&q, at[x][y]); }
 	static const float try[3][8] = { { .1f, .9f, .4f, .7f, .8f, .3f, .6f, .2f }, { .7f, .2f, .9f, 0, .5f, .1f, .3f, 1 }, { 1, .5f, 0, .3f, .2f, .9f, 1, .6f } };
 	for (int k = 0; k < 3; k++) { float o[4]; memcpy(q.t0, try[k], 16); memcpy(q.t1, try[k] + 4, 16); combine(&q, o);
@@ -190,19 +192,20 @@ static void mix_row(u32 *p, const u32 *second, int cols, int w) {
 		p[i] = res;
 	}
 }
+static int first_used;                              /* the first of two textures is not only there, but also looked at */
 static void uses(int *tex, int *texa_in_rgb, int *texrgb, int *shade, int *t1) {    /* which sources the current modes read */
-	int from = CYCLE == CYC_2 ? 0 : 1, live = 1, lives = 0; *tex = *texa_in_rgb = *texrgb = *shade = *t1 = 0; (void)live; (void)lives;
+	int from = CYCLE == CYC_2 ? 0 : 1, live = 1, lives = 0; *tex = *texa_in_rgb = *texrgb = *shade = *t1 = first_used = 0; (void)live; (void)lives;
 	for (int n = from; n < 2; n++) {
 		if (n == 0) {                               /* is the first half used at all? */
 			int u = 0; for (int i = 0; i < 4; i++) { u |= cc[1].c[i] == 0; if (i != 2) u |= cc[1].a[i] == 0; } u |= cc[1].c[2] == 7; if (!u) continue;
 		}
 		int one = n == 1 && from == 0 ? 2 : 1, two = 3 - one;
 		if (cc[n].c[0] == cc[n].c[1] ) { } else {
-			int s = cc[n].c[2]; if (s == one || s == two) *texrgb = 1; if (s == 8 || s == 9) *texa_in_rgb = 1; if (s == 4 || s == 11) *shade = 1; if (s == two || s == 7 + two) *t1 = 1;
-			for (int i = 0; i < 2; i++) { int v = cc[n].c[i]; if (v == one || v == two) *texrgb = 1; if (v == 4) *shade = 1; if (v == two) *t1 = 1; }
+			int s = cc[n].c[2]; if (s == one || s == two) *texrgb = 1; if (s == 8 || s == 9) *texa_in_rgb = 1; if (s == 4 || s == 11) *shade = 1; if (s == two || s == 7 + two) *t1 = 1; if (s == one || s == 7 + one) first_used = 1;
+			for (int i = 0; i < 2; i++) { int v = cc[n].c[i]; if (v == one || v == two) *texrgb = 1; if (v == 4) *shade = 1; if (v == two) *t1 = 1; if (v == one) first_used = 1; }
 		}
-		{ int v = cc[n].c[3]; if (v == one || v == two) *texrgb = 1; if (v == 4) *shade = 1; if (v == two) *t1 = 1; }
-		for (int i = 0; i < 4; i++) { if (i < 3 && (cc[n].a[0] == cc[n].a[1] || (cc[n].a[2] == 0))) continue; int v = cc[n].a[i]; if (v == one || v == two) *tex = 1; if (v == two) *t1 = 2; if (v == 4) *shade = 1; }
+		{ int v = cc[n].c[3]; if (v == one || v == two) *texrgb = 1; if (v == 4) *shade = 1; if (v == two) *t1 = 1; if (v == one) first_used = 1; }
+		for (int i = 0; i < 4; i++) { if (i < 3 && (cc[n].a[0] == cc[n].a[1] || (cc[n].a[2] == 0))) continue; int v = cc[n].a[i]; if (v == one || v == two) *tex = 1; if (v == two) *t1 = 2; if (v == one) first_used = 1; if (v == 4) *shade = 1; }
 	}
 	*tex |= *texrgb | *texa_in_rgb;
 }
@@ -327,7 +330,7 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 					if (line[x] != last || second) {
 						last = line[x]; __typeof__(&known[0]) m = &known[(last * 0x9E3779B1u) >> 24]; if (!second && m->in == last) { line[x] = res = m->out; continue; }
 						u32 l2 = second ? row2[x < cols ? x : x % cols] : last;
-						for (int c = 0; c < 4; c++) { q.t0[c] = (last >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = 1; }
+						for (int c = 0; c < 4; c++) { q.t0[c] = (last >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
 						combine(&q, o); res = 0;
 						for (int c = 0; c < 4; c++) { int v = o[c] * 255 + .5f; res |= (u32)(v < 0 ? 0 : v > 255 ? 255 : v) << c * 8; }
 						m->in = last; m->out = res;
@@ -370,7 +373,7 @@ typedef struct { u32 comb[2], prim, env, rest; } Mode;
 static struct { Mode mode; float m[4][3], k[4][3]; u8 variant, inverse, tex, t1; } modes[32];
 static void prepare(int tile, int textured, int shaded, int rect) {
 	Look *l = &st.look; int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
-	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++; my_look = draw_looks - 1;
+	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++; my_look = draw_looks - 1; bright = shaded != 0;
 	rgba(rdp.prim, c_prim); rgba(rdp.env, c_env);
 	if (cyc == CYC_COPY) { tex = texrgb = 1; for (int c = 0; c < 4; c++) st.m[c][0] = 1; }
 	else {
@@ -380,13 +383,13 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		if (modes[slot].mode.comb[0] == mo.comb[0] && modes[slot].mode.comb[1] == mo.comb[1] && modes[slot].mode.prim == mo.prim && modes[slot].mode.env == mo.env && modes[slot].mode.rest == mo.rest) {
 			memcpy(st.m, modes[slot].m, sizeof st.m); memcpy(st.k, modes[slot].k, sizeof st.k); st.variant = modes[slot].variant; st.inverse = modes[slot].inverse; tex = modes[slot].tex; t1 = modes[slot].t1; goto known;
 		}
-		combine_prepare(); uses(&tex, &texa, &texrgb, &shade, &t1);
+		combine_prepare(); uses(&tex, &texa, &texrgb, &shade, &t1); if (!shaded) shade = 0;
 		if (!textured) tex = texa = texrgb = 0;
 		In q; float o[4]; int both = (texa && texrgb) || (t1 == 2 && textured);      /* alpha from another texture */
 		/* the sum for a texture of 0 and of 1, without colour, with it, with its alpha */
 		float at[2][3][4];
 		for (int i = 0; i < 2; i++) for (int s = 0; s < 3; s++) {
-			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = i; q.shade[c] = c < 3 ? s == 1 : s == 2; }
+			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = i; q.shade[c] = shaded && (c < 3 ? s == 1 : s == 2); }
 			combine(&q, o); memcpy(at[i][s], o, sizeof o);
 		}
 		for (int c = 0; c < 4; c++) for (int s = 0; s < 3; s++) {
@@ -397,7 +400,7 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		if (tex && !both) {                         /* is it really a straight line in the texture? */
 			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = .5f; q.shade[c] = 0; }
 			combine(&q, o); for (int c = 0; c < 3; c++) if (fabsf(o[c] - (st.k[c][0] + .5f * st.m[c][0])) > .01f) both = 1;
-			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = .5f; q.shade[c] = 1; }
+			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = .5f; q.shade[c] = bright; }
 			combine(&q, o); for (int c = 0; c < 3; c++) if (fabsf(o[c] - (at[0][1][c] + at[0][2][c] - at[0][0][c] + .5f * (at[1][1][c] - at[0][1][c] + at[1][2][c] - at[0][2][c] - at[1][0][c] + at[0][0][c]))) > .01f) both = 1;
 		}
 		if (!both && tex && st.k[3][0] + st.k[3][1] + st.k[3][2] != 0 && st.m[3][0] + st.m[3][1] + st.m[3][2] != 0 && (rdp.lo & 0x4000 || rdp.lo & 1)) both = 1;
@@ -412,14 +415,16 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			if (lo < -.004f && hi <= .004f) { st.inverse |= 1 << c; for (int s = 0; s < 3; s++) { st.k[c][s] += st.m[c][s]; st.m[c][s] = -st.m[c][s]; } }
 		}
 		if (!shaded) for (int c = 0; c < 4; c++) { st.k[c][1] = st.k[c][2] = st.m[c][1] = st.m[c][2] = 0; }
+		if (t1 && !first_used) t1 |= 8;
 		modes[slot].mode = mo; memcpy(modes[slot].m, st.m, sizeof st.m); memcpy(modes[slot].k, st.k, sizeof st.k); modes[slot].variant = st.variant; modes[slot].inverse = st.inverse; modes[slot].tex = tex; modes[slot].t1 = t1;
 	known:;
 	}
 	if (tex) {
-		u32 hs = 0; if (st.variant == 2) hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ rdp.prim * 13 ^ rdp.env * 17 ^ rdp.lod * 0x10001 ^ cyc << 28;
+		u32 hs = 0; if (st.variant == 2) hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ rdp.prim * 13 ^ rdp.env * 17 ^ rdp.lod * 0x10001 ^ cyc << 28 ^ !shaded << 16;
 		hash_state = hs;
 		const Tile *t2 = NULL; int second = (tile + 1) & 7;
-		if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; if (b->line && b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl && b->tmem != a->tmem) {
+		if (t1 & 8 && cyc == CYC_2 && !(rdp.hi >> 16 & 1) && rdp.tile[second].line) tile = second;      /* only the second counts */
+		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; if (b->line && b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl && b->tmem != a->tmem) {
 			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1; if (n > 1024 - at) n = 1024 - at;
 			settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
 		} }
@@ -494,7 +499,7 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 /* ---- depth: see the head of this file */
 static int using_z(void) { return (rdp.lo & 0x30) && CYCLE < 2; }
 static float order(void) {                          /* for things without depth: the next one is nearer */
-	if (in_depth) { in_depth = 0; zlevel = zbase * 65536.f * 2; }
+	if (in_depth) { in_depth = 0; zlevel = zbase * 65536.f * 2; if (zlevel < high) zlevel = high; }
 	zlevel *= STEP;
 	return zlevel;
 }
@@ -502,7 +507,13 @@ static float base_of_depth(void) {
 	if (!in_depth) { in_depth = 1; if (epochs < 2) { zbase = zlevel * 2; epochs++; } }
 	return zbase;
 }
-static void depth_cleared(void) { if (in_depth) order(); }
+static void depth_cleared(int x0, int y0, int x1, int y1) {
+	int alone = x1 - x0 < (rdp.width - 16) * 4 || y1 - y0 < rdp.height * 3; if (in_depth) order();
+	for (int i = 0; i < parts; i++) if (x0 < part[i].x1 - 16 && x1 > part[i].x0 + 16 && y0 < part[i].y1 - 16 && y1 > part[i].y0 + 16) alone = 0;
+	if (!alone || parts == 8) { parts = 0; return; }
+	if (!parts) { part_level = zlevel; part_epochs = epochs; } else { if (zlevel > high) high = zlevel; zlevel = part_level; epochs = part_epochs; }
+	part[parts].x0 = x0; part[parts].y0 = y0; part[parts].x1 = x1; part[parts++].y1 = y1;
+}
 
 /* ---- the picture */
 static float xs, ys;
@@ -553,7 +564,7 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 	int whole = CYCLE >= 2; if (whole) { x1 = (x1 & ~3) + 4; y1 = (y1 & ~3) + 4; x0 &= ~3; y0 &= ~3; }
 	if (x0 < rdp.sx0) x0 = rdp.sx0; if (y0 < rdp.sy0) y0 = rdp.sy0; if (x1 > rdp.sx1) x1 = rdp.sx1; if (y1 > rdp.sy1) y1 = rdp.sy1;
 	if (x1 <= x0 || y1 <= y0) return;
-	if (rdp.cimg.addr == rdp.zimg && rdp.cimg.width >= 200) { depth_cleared(); return; }
+	if (rdp.cimg.addr == rdp.zimg && rdp.cimg.width >= 200) { depth_cleared(x0, y0, x1, y1); return; }
 	if (!is_screen()) return;
 	rdp_target();
 	rdp_late();
@@ -771,7 +782,7 @@ void rdp_command(const u32 *w) {
 	u32 a = w[0], b = w[1]; int n = b >> 24 & 7;
 	switch (a >> 24 & 63) {
 	case 0x29: scene.complete = 1; rdp_skips = 0; break;
-	case 0x2D: rdp.sx0 = a >> 12 & 0xFFF; rdp.sy0 = a & 0xFFF; rdp.sx1 = b >> 12 & 0xFFF; rdp.sy1 = b & 0xFFF; break;
+	case 0x2D: rdp.sx0 = a >> 12 & 0xFFF; rdp.sy0 = a & 0xFFF; rdp.sx1 = b >> 12 & 0xFFF; rdp.sy1 = b & 0xFFF; rdp.tight = -1; break;
 	case 0x2E: rdp.primz = b >> 16; break;
 	case 0x2F: rdp.hi = a & 0xFFFFFF; rdp.lo = b; rdp.dirty |= 1; break;
 	case 0x30: load_tlut(n, a >> 12 & 0xFFF, b >> 12 & 0xFFF); break;
@@ -862,6 +873,8 @@ void rdp_vi(void) {
 	times++;
 	int type = vi.r[VI_CONTROL] & 3, stride = vi.r[VI_WIDTH] & 0xFFF; u32 origin = vi.r[VI_ORIGIN] & 0xFFFFFF;
 	int hs = vi.r[VI_HSTART] >> 16 & 1023, he = vi.r[VI_HSTART] & 1023, vs = vi.r[VI_VSTART] >> 16 & 1023, ve = vi.r[VI_VSTART] & 1023;
+	/* some switch the picture off for a moment because they are done sooner than they expected: dark is what stays dark */
+	static int hs_, he_, dark; if (type >= 2 && he > hs) hs_ = hs, he_ = he, dark = 0; else if (type >= 2 && he_ && ++dark < 4) hs = hs_, he = he_;
 	float w = (he - hs) * (vi.r[VI_XSCALE] & 0xFFF) / 1024.f, h = ((ve - vs) >> 1) * (vi.r[VI_YSCALE] & 0xFFF) / 1024.f;
 	if (type < 2 || he <= hs || ve <= vs || stride < 64) {      /* dark */
 		if (seen_origin && !scene.dark) { Look l; memset(&l, 0, sizeof l); l.tex = -1; l.src = B_ONE; draw_show(0); draw_look(&l); depth_reset(); decided = 1; skipping = 0; /* only once: never left out */ quad(0, 0, 640, 480, 1, 0, 0, 0, 0, 0, 0xFF000000, 0); scene.filled = 0; show(); scene.dark = 1; }

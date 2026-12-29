@@ -174,10 +174,10 @@ static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 extern u32 polls[4096][3];
 #endif
 int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
-	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, eight = 0;
+	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, eight = 0, pads = 1;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
+		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-p") && i + 1 < argc) pads = atoi(argv[++i]); else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
 #ifdef RSP_JIT
 		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
 #endif
@@ -193,14 +193,15 @@ int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
 #endif
 	if (!rdram) rdram = aligned_alloc(1 << 20, 8 << 20);
 	rom_source = source; rom.size = file_size; if (rom_open(file)) fatal("not a game of the N64");
-	pad[0].there = 1; pak_format(); rsp_init(); n64_boot();
+	for (int i = 0; i < pads; i++) pad[i].there = 1;
+	pak_format(); rsp_init(); n64_boot();
 	double t0 = clock_now(); int last = -1;
 	for (int i = 0; i < n; i++) {
-		pad[0].buttons = 0; pad[0].x = pad[0].y = 0;
+		int who = 0; for (int p = 0; p < 4; p++) pad[p].buttons = 0, pad[p].x = pad[p].y = 0;
 		for (const char *k = keys; *k; ) {              /* "60:start" holds the button for 6 pictures, "60-90:a" from .. to */
-			char *e; int from = strtol(k, &e, 10), to = from + 6; if (*e == '-') to = strtol(e + 1, &e, 10); k = *e == ':' ? e + 1 : e;
+			char *e; int from = strtol(k, &e, 10), to = from + 6; if (*e == '-') to = strtol(e + 1, &e, 10); k = *e == ':' ? e + 1 : e; who = 0; if (*k >= '1' && *k <= '4') who = *k++ - '1';     /* "60:2a": the second player */
 			static const struct { const char *n; int b, x, y; } key[] = { { "start", 0x1000 }, { "a", 0x8000 }, { "b", 0x4000 }, { "z", 0x2000 }, { "up", 0x800 }, { "down", 0x400 }, { "left", 0x200 }, { "right", 0x100 }, { "l", 0x20 }, { "r", 0x10 }, { "cu", 8 }, { "cd", 4 }, { "cl", 2 }, { "cr", 1 }, { "sl", 0, -80, 0 }, { "sr", 0, 80, 0 }, { "su", 0, 0, 80 }, { "sd", 0, 0, -80 } };
-			while (*k && *k != ' ') { int m = strcspn(k, "+ "); if (i >= from && i < to) for (unsigned j = 0; j < sizeof key / sizeof *key; j++) if ((int)strlen(key[j].n) == m && !memcmp(k, key[j].n, m)) { pad[0].buttons |= key[j].b; pad[0].x += key[j].x; pad[0].y += key[j].y; } k += m; if (*k == '+') k++; }
+			while (*k && *k != ' ') { int m = strcspn(k, "+ "); if (i >= from && i < to) for (unsigned j = 0; j < sizeof key / sizeof *key; j++) if ((int)strlen(key[j].n) == m && !memcmp(k, key[j].n, m)) { pad[who].buttons |= key[j].b; pad[who].x += key[j].x; pad[who].y += key[j].y; } k += m; if (*k == '+') k++; }
 			while (*k == ' ') k++;
 		}
 		char want[16]; snprintf(want, sizeof want, ",%d,", i); char all[512]; snprintf(all, sizeof all, ",%s,", shots); int shot = strstr(all, want) != NULL;

@@ -15,7 +15,7 @@ u8 pak_kind[4] = { PAK_MEMORY }, pak_data[32768]; int pak_dirty;
 u8 pif_ram[64];
 static struct { u32 mode, intr, mask; } mi;
 static struct { u32 addr[2], len[2], rate, on; int n; u64 end; } ai;
-static struct { u32 dram, cart, status, dom[8], open; } pi;
+static struct { u32 dram, cart, status, dom[8], open; u8 held; } pi;
 static struct { u32 dram, status; } si;
 static u32 ri[8], rdreg[16];
 static u32 flash_status[2]; static int flash_mode; static u32 flash_at; static u8 flash_page[128];
@@ -145,6 +145,7 @@ int rom_open(const u8 h[4096]) {
 	for (int i = 0; i < 20; i++) rom.title[i] = h[0x20 + i] < 32 || h[0x20 + i] > 126 ? ' ' : h[0x20 + i];
 	rom.title[20] = 0; for (int i = 19; i >= 0 && rom.title[i] == ' '; i--) rom.title[i] = 0;
 	memcpy(rom.id, h + 0x3B, 4); rom.id[4] = 0;
+	if (!memcmp(rom.id, "NCT", 3)) memset(pak_kind, PAK_NONE, 4);        /* does not go on while there is one with memory */
 	for (int i = 0; i < 2; i++) rom.crc[i] = h[16 + i * 4] << 24 | h[17 + i * 4] << 16 | h[18 + i * 4] << 8 | h[19 + i * 4];
 	rom.pal = strchr("DFIPSUXYH", h[0x3E]) != NULL && h[0x3E]; rom.save = SAVE_NONE;
 	if (h[0x3C] == 'E' && h[0x3D] == 'D') { static const u8 kind[16] = { SAVE_NONE, SAVE_EEP4, SAVE_EEP16, SAVE_SRAM, SAVE_SRAM, SAVE_FLASH, SAVE_SRAM }; rom.save = kind[h[0x3F] >> 4]; }
@@ -391,7 +392,7 @@ static u32 io_read(u32 a) {
 #ifdef VIEWER
 	if (a >= 0x13FF0000 && a < 0x14000000) return viewer[(a & 0xFFFF) >> 2];
 #endif
-	if (a >= 0x10000000 && a < 0x1FC00000) { if (pi.status & 1 && 0) return pi.open; return rom_word(a - 0x10000000); }
+	if (a >= 0x10000000 && a < 0x1FC00000) { if (pi.held) { pi.held = 0; return pi.open; } return rom_word(a - 0x10000000); }
 	if (a >= 0x08000000 && a < 0x10000000) {
 		if (rom.save == SAVE_FLASH) return flash_status[a >> 2 & 1];
 		if (rom.save == SAVE_SRAM) { u8 *p = save_data + (a & 0x7FFC); return p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -439,6 +440,7 @@ static void io_write(u32 a, u32 v, u32 mask) {
 		u32 *p = &viewer[(a & 0xFFFF) >> 2]; *p = (*p & ~mask) | (v & mask); return;
 	}
 #endif
+	if (a >= 0x10000000 && a < 0x1FC00000) { pi.open = v; pi.held = 1; return; }       /* it stays on the lines: who reads next gets it. One game lives by that */
 	if (a >= 0x08000000 && a < 0x10000000) {
 		if ((a & 0x1FFFF) == 0x10000) { if (rom.save == SAVE_NONE || rom.save == SAVE_FLASH) { rom.save = SAVE_FLASH; flash_command(v); } }
 		else if (rom.save == SAVE_SRAM) { u8 *p = save_data + (a & 0x7FFC); if (mask & 0xFF000000) p[0] = v >> 24; if (mask & 0xFF0000) p[1] = v >> 16; if (mask & 0xFF00) p[2] = v >> 8; if (mask & 255) p[3] = v; save_dirty++; }

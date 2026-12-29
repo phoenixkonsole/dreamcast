@@ -13,6 +13,7 @@ extern struct Rdp {
 	Tile tile[8];
 	struct { u32 addr; int fmt, siz, width; } timg, cimg; u32 zimg;
 	s16 sx0, sy0, sx1, sy1;             /* scissor in quarters */
+	int tight;                          /* bits 6 to 9: the open part ends well inside the picture at the left, right, top, bottom; below 0: not known yet */
 	float width, height;                /* of the picture shown */
 	int dirty;                          /* bits: 1 colours or modes, 2 texture */
 	int tri_tile;

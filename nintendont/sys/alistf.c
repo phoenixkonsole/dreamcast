@@ -319,7 +319,7 @@ static __attribute__((noinline)) void ramp_even(const float *i, float *o, float 
 		if (past == 8) { for (i += 8, o += 8, n -= 8; n > 0; n -= 4, i += 4, o += 4) { float a = i[0], b = i[1], c = i[2], d = i[3]; a *= t; b *= t; c *= t; d *= t; o[0] = a; o[1] = b; o[2] = c; o[3] = d; } return; }
 	}
 }
-static void envelope1(int flags, u32 at, int even) {      /* even: the volumes grow by a sum and not by a factor */
+static void envelope1(int flags, u32 at, int even) {      /* even: the volumes grow by a sum and not by a factor; 2: a rate below 1 counts as going down */
 	at &= 0xFFFFF8; if (!fits(at, 80)) return;
 	float v[2][8] __attribute__((aligned(32))); u32 rate[2]; s16 to[2], gain[2]; int first = flags & 1, n = (s16)a.count; u32 *m = &RAM32(at); int there = 0;       /* both volumes are at their targets */
 	if (first) for (int c = 0; c < 2; c++) {
@@ -331,7 +331,7 @@ static void envelope1(int flags, u32 at, int even) {      /* even: the volumes g
 		to[0] = m[16] >> 16; rate[0] = m[16] << 16 | m[17] >> 16; to[1] = m[17]; rate[1] = m[18]; gain[0] = m[19] >> 16; gain[1] = m[19];
 	}
 	/* at its target it stays there, and most are */
-	const float t0 = to[0], t1 = to[1], f0 = factor(rate[0]), f1 = factor(rate[1]); const int up0 = (s16)(rate[0] >> 16) >= !even, up1 = (s16)(rate[1] >> 16) >= !even, buses = flags & 8 ? 4 : 2;
+	const float t0 = to[0], t1 = to[1], f0 = factor(rate[0]), f1 = factor(rate[1]); const int up0 = (s16)(rate[0] >> 16) >= (even != 1), up1 = (s16)(rate[1] >> 16) >= (even != 1), buses = flags & 8 ? 4 : 2;
 	int still = 1; if (there) ; else if (!first) for (int c = 0; c < 2; c++) { float t = c ? t1 : t0, f = c ? f1 : f0; if (t < 0 && !even) still = 0; for (int i = 0; i < 8; i++) { float x = even ? v[c][i] + f : v[c][i] * f; if ((c ? up1 : up0) ? x < t : x > t) { still = 0; break; } } } else still = 0;
 	u32 bus[4] = { a.out & 0xFF0, e1.dry & 0xFF0, e1.wet_l & 0xFF0, e1.wet_r & 0xFF0 }; n = n < 16 ? 16 : (n + 15) & ~15; if (first && n < 32) n = 32; n >>= 1;
 	const float d = (s16)gain[0] * (1 / 32768.f), w = (s16)gain[1] * (1 / 32768.f), k = 1 / 32768.f;
@@ -370,14 +370,14 @@ static void pole1(int flags, u32 gain, u32 at) {
 	for (; n > 0; n -= 8) for (int k = 0; k < 8; k++) { float v = *i++ * g + p * y1 + q * y2; y2 = y1; *o++ = y1 = v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 	{ float t[4]; memcpy(t, o - 4, 16); af_int(t, &RAM32(at), 4); }
 }
-static void task1(const u32 *w, const u32 *end) {
+static void task1(const u32 *w, const u32 *end, int even) {
 	static u32 seg[16]; memset(seg, 0, sizeof seg);
 	for (; w < end; w += 2) {
 		u32 x = w[0], y = w[1], at = (seg[y >> 24 & 15] + (y & 0xFFFFFF)) & 0xFFFFFF, lo = (x + BASE1) & 0xFFFF, hi = x >> 16 & 255, yh = ((y >> 16) + BASE1) & 0xFFFF, yl = (y + BASE1) & 0xFFFF; int k;
 		switch (x >> 24 & 15) {
 		case 1: adpcm(hi & 3, at); break;
 		case 2: if ((k = y & 0xFFFF)) { k = (k + 15) >> 4 << 3; if ((lo & 0xFF8) + k * 2 <= BLOCKS * 16) zero(fw(lo & ~7, k), k); } break;
-		case 3: envelope1(hi, at, 0); break;
+		case 3: envelope1(hi, at, even); break;
 		case 4: if (a.count) { k = ((u16)a.count + 7) >> 3 << 2; at &= 0xFFFFF8; if (fits(at, k * 2)) { iw(a.in & ~7u, k); fast(D + ((a.in & 0xFF8) >> 1), &RAM32(at), k * 2); } } break;
 		case 5: resample1(hi, x & 0xFFFF, at); break;
 		case 6: if (a.count) { k = ((u16)a.count + 7) >> 3 << 2; u32 f = a.out & 0xFF8; at &= 0xFFFFF8; if (!fits(at, k * 2)) break;
@@ -436,10 +436,10 @@ static void taskn(const u32 *w, const u32 *end) {
 	flush();
 }
 void alistf_task(u32 list, u32 size, u32 data) {
-	const int kind = alist_kind(data), one = kind == 2; const u32 curve_at = data + (kind == 3 ? 0xB0 : one ? 0xC0 : 0xE0);
+	const int kind = alist_kind(data), one = kind == 2 || kind == 4; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
 	if (curve_of != data) { for (int i = 0; i < 256; i++) curve[i] = (s16)RAM16(curve_at + i * 2) * (1 / 32768.f); for (int k = 0; k < 13; k++) for (int i = 0; i < 16; i++) nibble[k][i] = ((i ^ 8) - 8) * (4096 >> k); curve_of = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return; halves = sound_half;
-	if (one) { task1(&RAM32(list), &RAM32(list + size)); return; }
+	if (one) { task1(&RAM32(list), &RAM32(list + size), kind == 4 ? 2 : 0); return; }
 	if (kind == 3) { taskn(&RAM32(list), &RAM32(list + size)); return; }
 	for (const u32 *w = &RAM32(list), *end = w + (size >> 2); w < end; w += 2) {
 		u32 x = w[0], y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;

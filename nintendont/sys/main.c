@@ -318,8 +318,8 @@ int main(void) {
 	probe();
 #endif
 	pad[0].there = 1; pak_format(); rsp_init();
+	pak_kind[0] = PAK_MEMORY;                       /* the other three have none: there is one memory only */
 	if (game_load(chosen)) fatal(T("This game cannot be loaded", "Dieses Spiel ist nicht lesbar"));
-	for (int i = 0; i < 4; i++) pak_kind[i] = PAK_MEMORY;
 	keep_load(); n64_boot();
 	printf("N64 memory: %u KB left\n", (unsigned)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10);
 #if defined STATS && !defined PROFILE

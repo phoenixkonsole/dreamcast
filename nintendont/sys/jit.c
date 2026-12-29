@@ -26,11 +26,18 @@ void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
 typedef struct { u32 pc; const void *code; } Place;
-static Place table[4][1 << J_HASH] __attribute__((aligned(32)));
-Place *jit_table = table[0];
-/* which translations count: 1: upper halves are in memory, 2: the program does not have the FPU */
-static int mode(void) { return (cpu.wide != 0) | (cpu.cop0[C0_STATUS] & ST_CU1 ? 0 : 2); }
-void jit_table_set(void) { jit_table = table[mode()]; }
+#define TABLES 5                                    /* a program does not use all kinds */
+static Place pool[TABLES][1 << J_HASH] __attribute__((aligned(32))), *table[8];
+Place *jit_table;
+static void empty(Place *t);
+/* which translations count: 1: upper halves are in memory, 2: the program does not have the FPU, 4: it has all 32 registers of it */
+static int mode(void) { return (cpu.wide != 0) | (cpu.cop0[C0_STATUS] & ST_CU1 ? 0 : 2) | (cpu.cop0[C0_STATUS] & ST_FR ? 4 : 0); }
+void jit_table_set(void) {
+	int m = mode(); if (table[m]) { jit_table = table[m]; return; }
+	static int next; int k = next; next = (next + 1) % TABLES;       /* one after the other. The translations stay, only the quick way to them is lost */
+	for (int i = 0; i < 8; i++) if (table[i] == pool[k]) table[i] = NULL;
+	empty(pool[k]); jit_table = table[m] = pool[k];
+}
 #ifndef CODE_SIZE
 #define CODE_SIZE (2048 << 10)
 #endif
@@ -1000,9 +1007,10 @@ static void unlink_to(Block *b) {
 	for (int l = b->link; l; l = links[l].next) { u32 *site = links[l].site; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
 	b->link = 0;
 }
+static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
 static void flush_all(void) {
 	o = code_base; nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); memset(line_has, 0, 8 << 20 >> 8);
-	for (int w = 0; w < 4; w++) for (int i = 0; i < 1 << J_HASH; i++) { table[w][i].pc = 1; table[w][i].code = 0; }
+	for (int w = 0; w < 8; w++) if (table[w]) empty(table[w]);
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
 /* games clear the whole instruction cache when they load something: only what is different then has to go */
@@ -1024,7 +1032,7 @@ static u32 sum_of(const Block *b) {
 }
 static void forget_block(int i) {
 	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
-	Place *t = &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
+	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 }
 static void forget(u32 from, u32 to) {
@@ -1448,7 +1456,7 @@ void jit_fault(Frame *f) {
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 		}
 		b->dead = 1; unlink_to(b);
-		Place *t = &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (t->pc == b->pc) { t->pc = 1; t->code = 0; }
+		Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 		u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
 		break;
 	}
