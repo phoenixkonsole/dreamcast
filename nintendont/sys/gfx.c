@@ -519,6 +519,8 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 	u32 screens = 0, synced = 0, images = 0, tail = 0, off = 0; if (goes_on) { screens = hold.screens; synced = hold.synced; images = hold.images; tail = hold.tail; off = hold.off; }
 #define WAIT if (PHYS(b) == pc - 8 && a & 0x10000) { me->waits = 1; me->deep |= sp_ != 0; hold.on = 1; hold.screens = screens; hold.synced = synced; hold.images = images; hold.tail = tail; hold.off = off; hold.sp = sp_; hold.kind = kind; hold.list = list; hold.pc = pc - 8; memcpy(hold.stack, stack, sizeof stack); memcpy(hold.ends, ends, sizeof ends); return; }
 #define END_LIST do { if (screens == 1 && !off && tail < 255 && me->tail == tail && me->synced == synced && !me->deep) me->good += me->good < 8; else me->good = 0; me->synced = synced; me->tail = tail < 255 ? tail : 255; return; } while (0)
+	/* triangles come many in a row: the next one is taken at once */
+#define NEXT_IS(OP) (!g.sprites && pc != end_ && pc + 8 <= rdram_size && (a = w[2]) >> 24 == (OP) && (w += 2, b = w[1], pc += 8, 1))
 	while (budget-- > 0) {
 		if (rdp_skips && me->good == 8 && images >= me->tail) {           /* it is left out: the rest of the list, too */
 			if (me->waits && !g.own) {              /* but not before the program has written its end */
@@ -574,8 +576,8 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 		case 0x02: modify((a & 0xFFFF) >> 1, a >> 16 & 255, b); break;
 		case 0x03: if (culled((a & 0xFFFF) >> 1, (b & 0xFFFF) >> 1)) goto end; break;
 		case 0x04: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }
-		case 0x05: triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); break;
-		case 0x06: case 0x07: triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
+		case 0x05: { const u32 end_ = ends[sp_]; do triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); while (NEXT_IS(0x05)); break; }
+		case 0x06: case 0x07: { const u32 end_ = ends[sp_]; do { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); } while (NEXT_IS(op)); break; }
 		case 0xD7: texture(a, b, (a & 0xFE) != 0); break;
 		case 0xD8: g.depth -= b >> 6; if (g.depth < 0) g.depth = 0; g.fresh = g.lit = 0; break;
 		case 0xD9: g.mode = (g.mode & a & 0xFFFFFF) | b; break;
@@ -609,7 +611,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 		case 0x09: g.sprite = PHYS(b); if ((a & 0xFFFF) >= 32) { sprite(g.sprite, 1, 0, 0); g.sprite = 0; } break;
 		case 0xAF: { int k = gfx_kind(PHYS(b), PHYS(g.half1), 0); if (k) g.kind = kind = k; g.fm = g.fo = 0; modes_new(); break; }
 		case 0xB0: { int n = (a & 0xFFF) >> 1; if (n < 80 && (g.v[n].w <= 0 || g.v[n].p.z * 1023.f <= (float)(b >> 16) + 1)) pc = PHYS(g.half1); break; }
-		case 0xB1: if (kind == K_EX) { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); }
+		case 0xB1: if (kind == K_EX) { const u32 end_ = ends[sp_]; do { triangle(a >> 17 & 127, a >> 9 & 127, a >> 1 & 127, 0); triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); } while (NEXT_IS(0xB1)); }
 			else if (g.five) { triangle((a >> 16 & 255) / 5, (a >> 8 & 255) / 5, (a & 255) / 5, 0); triangle((b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, 0); }
 			else for (u32 v = b, c = a & 0xFFFF; v; v >>= 8, c >>= 4) if (v & 255) triangle(v & 15, v >> 4 & 15, c & 15, 0);       /* one maker's: four triangles */
 			break;
@@ -630,7 +632,11 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 		}
 		case 0xBD: if (g.sprite) { sprite(g.sprite, 0, (s16)(b >> 16) * .25f, (s16)b * .25f); g.sprite = 0; break; } if (g.depth) g.depth--; g.fresh = g.lit = 0; break;
 		case 0xBE: if (g.sprite) { g.spr_x = (b >> 16) / 1024.f; g.spr_y = (b & 0xFFFF) / 1024.f; g.spr_fx = a >> 8 & 255; g.spr_fy = a & 255; break; } { int from, to; if (kind == K_F3D) { from = (a & 0xFFFFFF) / 40; to = b / 40 - 1; } else { from = (a & 0xFFFF) >> 1; to = (b & 0xFFFF) >> 1; } if (culled(from, to)) goto end; break; }
-		case 0xBF: if (g.five) triangle((b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, b >> 24 & 3); else if (kind == K_F3D) triangle((b >> 16 & 255) / 10, (b >> 8 & 255) / 10, (b & 255) / 10, b >> 24 & 3); else triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); break;
+		case 0xBF: if (g.five) triangle((b >> 16 & 255) / 5, (b >> 8 & 255) / 5, (b & 255) / 5, b >> 24 & 3); else {
+			const u32 end_ = ends[sp_];
+			if (kind == K_F3D) do triangle((b >> 16 & 255) / 10, (b >> 8 & 255) / 10, (b & 255) / 10, b >> 24 & 3); while (NEXT_IS(0xBF));
+			else do triangle(b >> 17 & 127, b >> 9 & 127, b >> 1 & 127, 0); while (NEXT_IS(0xBF)); }
+			break;
 		}
 		continue;
 	end:
