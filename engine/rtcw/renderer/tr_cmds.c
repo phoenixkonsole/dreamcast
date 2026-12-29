@@ -182,6 +182,19 @@ void    R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 }
 
 
+/* What is drawn flat: a page of text has more letters than the small list of the console has room
+ * for. Then what is in the list is drawn at once. */
+static void *R_GetFlatCommand( int bytes ) {
+	void *cmd = R_GetCommandBuffer( bytes );
+#ifdef RTCW_PORT
+	if ( !cmd ) {
+		R_IssuePendingRenderCommands();
+		cmd = R_GetCommandBuffer( bytes );
+	}
+#endif
+	return cmd;
+}
+
 /*
 =============
 RE_SetColor
@@ -192,7 +205,7 @@ Passing NULL will set the color to white
 void    RE_SetColor( const float *rgba ) {
 	setColorCommand_t   *cmd;
 
-	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+	cmd = R_GetFlatCommand( sizeof( *cmd ) );
 	if ( !cmd ) {
 		return;
 	}
@@ -219,7 +232,7 @@ void RE_StretchPic( float x, float y, float w, float h,
 					float s1, float t1, float s2, float t2, qhandle_t hShader ) {
 	stretchPicCommand_t *cmd;
 
-	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+	cmd = R_GetFlatCommand( sizeof( *cmd ) );
 	if ( !cmd ) {
 		return;
 	}
@@ -288,7 +301,7 @@ void RE_StretchPicGradient( float x, float y, float w, float h,
 							float s1, float t1, float s2, float t2, qhandle_t hShader, const float *gradientColor, int gradientType ) {
 	stretchPicCommand_t *cmd;
 
-	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+	cmd = R_GetFlatCommand( sizeof( *cmd ) );
 	if ( !cmd ) {
 		return;
 	}

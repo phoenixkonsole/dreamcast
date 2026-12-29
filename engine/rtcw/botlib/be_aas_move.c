@@ -138,6 +138,11 @@ int AAS_AgainstLadder( vec3_t origin, int ms_areanum ) {
 	if ( !areanum ) {
 		areanum = ms_areanum;
 	}
+#ifdef RTCW_PORT	// no area: also when there is no such file for this map, and areasettings is NULL
+	if ( !areanum ) {
+		return qfalse;
+	}
+#endif
 	//if not in a ladder area
 	if ( !( ( *aasworld ).areasettings[areanum].areaflags & AREA_LADDER ) ) {
 		return qfalse;
