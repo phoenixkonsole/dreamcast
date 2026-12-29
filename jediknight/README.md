@@ -103,6 +103,20 @@ make -C jediknight creator GAME=ja
 `make -C jediknight host GAME=ja` baut dasselbe Spiel für Linux, ohne Fenster,
 mit Bildern als Dateien: gut zum Suchen von Fehlern.
 
+## Zahlen an unpassenden Adressen
+
+Die SH-4 bricht ab, wenn eine Vier-Byte-Zahl nicht an einer durch vier teilbaren Adresse
+liegt. Flycast macht einfach weiter, der Fehler fällt dort also nicht auf. Die Prüfung:
+
+```bash
+make -C jediknight dc GAME=ja ALIGN=1 OUT=../build/jkalign/ja
+```
+
+Das Programm ist größer und braucht in Flycast `Dreamcast.RamMod32MB=yes`. Jede Stelle steht
+einmal als `[ALIGN]` im Protokoll. Eine Zeile zu `jk_align.cpp` kommt immer: der Selbsttest.
+So gefunden und behoben: feste Texte im Speicher der Engine (schon vor dem ersten Bild), die
+Skripte der Level und die Pakete zwischen Spiel und Anzeige.
+
 ## Aufbau
 
 | Pfad | Inhalt |

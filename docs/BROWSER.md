@@ -19,6 +19,18 @@ python tools/gdicreator/gdicreator.py --browser ZIEL       # GDI und CDI
 `EXTRA=ordner` legt eigene Seiten auf die Test-Disc, `NET=yes` schaltet den
 emulierten Netzwerkadapter ein.
 
+### Was nur die echte Konsole nicht verzeiht
+
+- **Ausrichtung:** Die SH-4 hält bei einer Vier-Byte-Zahl an einer nicht durch vier teilbaren
+  Adresse an, Flycast macht weiter. `browser/align.sh` baut den Browser mit allen Bibliotheken
+  so, dass er solche Stellen mit `[ALIGN]` meldet (`-fsanitize=alignment`). Die eine Zeile zu
+  `align_dc.c` ist der Selbsttest; fehlt sie, hat die Prüfung nicht gearbeitet.
+  Nicht geprüft werden so KallistiOS (samt Netzwerk), newlib, libgcc und Assembler. Was der JIT erzeugt,
+  prüft `browser/tests/js.sh pc`: qemu-sh4 bricht dort bei einem falschen Zugriff ab.
+- **`uint32_t` ist `long`:** Viel fremder Code greift über `int *` darauf zu. Ohne
+  `-fno-strict-aliasing` darf der Compiler solche Zugriffe übergehen; `for (c of "abc")` lief
+  dadurch bis 1.8 endlos. Auf dem PC fällt das nicht auf.
+
 ## Vorgaben
 
 - Läuft vollständig auf der Dreamcast, ohne Hilfsrechner. Deshalb kein WebKit.

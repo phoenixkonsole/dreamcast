@@ -36,6 +36,11 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #endif
 #include "blockstream.h"
 
+// the numbers in a script are not at addresses that fit: the SH4 stops there
+typedef int intAny_t __attribute__(( aligned( 1 ), may_alias ));
+typedef unsigned unsignedAny_t __attribute__(( aligned( 1 ), may_alias ));
+typedef float floatAny_t __attribute__(( aligned( 1 ), may_alias ));
+
 /*
 ===================================================================================================
 
@@ -124,7 +129,7 @@ ReadMember
 int CBlockMember::ReadMember( char **stream, long *streamPos, CIcarus* icarus )
 {
 	IGameInterface* game = icarus->GetGame();
-	m_id = LittleLong(*(int *) (*stream + *streamPos));
+	m_id = LittleLong(*(intAny_t *) (*stream + *streamPos));
 	*streamPos += sizeof( int );
 
 	if ( m_id == CIcarus::ID_RANDOM )
@@ -137,7 +142,7 @@ int CBlockMember::ReadMember( char **stream, long *streamPos, CIcarus* icarus )
 	}
 	else
 	{
-		m_size = LittleLong(*(int *) (*stream + *streamPos));
+		m_size = LittleLong(*(intAny_t *) (*stream + *streamPos));
 		*streamPos += sizeof( int );
 		m_data = game->Malloc( m_size );
 		memcpy( m_data, (*stream + *streamPos), m_size );
@@ -526,10 +531,10 @@ int CBlockStream::ReadBlock( CBlock *get, CIcarus* icarus )
 	if (!BlockAvailable())
 		return false;
 
-	b_id		= LittleLong(*(int *) (m_stream + m_streamPos));
+	b_id		= LittleLong(*(intAny_t *) (m_stream + m_streamPos));
 	m_streamPos += sizeof( b_id );
 
-	numMembers	= LittleLong(*(int *) (m_stream + m_streamPos));
+	numMembers	= LittleLong(*(intAny_t *) (m_stream + m_streamPos));
 	m_streamPos += sizeof( numMembers );
 
 	flags		= *(unsigned char*) (m_stream + m_streamPos);
@@ -573,7 +578,7 @@ int CBlockStream::Open( char *buffer, long size )
 		id_header[i] = *(m_stream + m_streamPos++);
 	}
 
-	version = LittleFloat(*(float *) (m_stream + m_streamPos));
+	version = LittleFloat(*(floatAny_t *) (m_stream + m_streamPos));
 	m_streamPos += sizeof( version );
 
 	//Check for valid header

@@ -96,6 +96,22 @@ Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern 
 laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
 `walk.txt` auf der Dreamcast.
 
+## Was nur eine echte Konsole anhält
+
+Der Prozessor der Dreamcast hält an, wenn eine Zahl von vier Byte an einer Adresse liegt,
+die nicht durch vier teilbar ist. Flycast macht dort weiter. So suchen:
+
+```sh
+make -C mohaa -f game.mk dc ALIGN=1 OUT=../build/mohalign
+mohaa/tools/disc.sh build/mohalign/dc/mohgame.elf out/mohaa build/mohalign/disc walk.txt
+CONFIG=config:Dreamcast.RamMod32MB=yes mohaa/tools/tour.sh build/mohalign/disc/disc.gdi build/mohalign/run 300
+grep -a ALIGN build/mohalign/run/log.txt
+```
+
+Eine Zeile zu `moh_align.cpp` selbst kommt immer, sonst hat die Prüfung nicht gearbeitet.
+Sie meldet nur Stellen, an denen das Spiel vorbeikommt. Bis Version 1.8 las es beim Laden
+Figuren (`skelSurface_t`, `boneFileData_t`) an solchen Adressen.
+
 ## Spearhead: mehrere Spieler an einer Konsole
 
 Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und

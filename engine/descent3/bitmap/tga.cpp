@@ -173,7 +173,7 @@ inline int tga_read_int() {
     return 0;
   }
 
-  i = *(int *)(Tga_file_data + Fake_pos);
+  memcpy(&i, Tga_file_data + Fake_pos, sizeof(i));
   Fake_pos += 4;
 
   return INTEL_INT(i);
