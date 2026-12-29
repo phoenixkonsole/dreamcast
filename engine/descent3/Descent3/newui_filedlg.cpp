@@ -187,6 +187,11 @@ bool IsDirectoryItem(char *item) {
 
 bool DoPathFileDialog(bool save_dialog, std::filesystem::path &path, const char *title,
                       const std::vector<std::string> &wildc, int flags) {
+#ifdef D3_PORT
+  // own pictures and sounds: there is no place they could come from
+  DoMessageBox(TXT_ERROR, "Own files cannot be used on the Dreamcast.", MSGBOX_OK);
+  return false;
+#endif
   newuiTiledWindow window;
   newuiSheet *sheet;
   newuiListBox *listbox, *rootpathlistbox;

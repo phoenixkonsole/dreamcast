@@ -23,6 +23,8 @@
 #include <cstring>
 
 #include <kos.h>
+#include <dc/maple.h>
+#include <dc/maple/controller.h>
 #include <SDL3/SDL.h>
 
 #include "bitmap.h"
@@ -141,6 +143,11 @@ void Key(uint32_t k, bool down) {
   input_Push(e);
 }
 
+cont_state_t Pad;
+int PadY;
+bool PadOn;
+int64_t PadUp;
+
 void Do(const char *c) {
   char a[40] = "";
   int x = 0, y = 0;
@@ -158,6 +165,17 @@ void Do(const char *c) {
     input_Push(e);
   } else if (sscanf(c, "joy %d %d %d %d %x %x", &Joy.x, &Joy.y, &Joy.left, &Joy.right, &Joy.buttons, &Joy.pov) == 6) {
     JoyOn = Joy.present = true;
+  } else if (sscanf(c, "pad %x %d %d", &x, &y, &PadY) >= 1) { // the controller itself: CONT_ bits (0 releases), stick
+    Pad = cont_state_t{}; // e.g. "pad 4" is A, 2 B, 8 Start, 10 up, 20 down, 40 left, 80 right, 200 Y, 400 X
+    Pad.buttons = x, Pad.joyx = y, Pad.joyy = PadY;
+    PadOn = true, PadUp = 0;
+  } else if (!strncmp(c, "ports", 5)) { // which controller is read
+    maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    printf("[PAD] port %d buttons %x\n", d ? d->port : -1, (unsigned)(d ? ((cont_state_t *)maple_dev_status(d))->buttons : 0));
+  } else if (sscanf(c, "press %x", &x) == 1) {
+    Pad = cont_state_t{};
+    Pad.buttons = x;
+    PadOn = true, PadUp = port_TimeUS() + 150000;
   } else if (sscanf(c, "type %39s", a) == 1) {
     for (const char *k = a; *k; k++)
       Key(*k, true), Key(*k, false);
@@ -282,6 +300,12 @@ void test_Frame() {
     }
     Line = end + 1;
   }
+}
+
+const cont_state_t *test_Pad() {
+  if (PadUp && port_TimeUS() > PadUp)
+    Pad = cont_state_t{}, PadUp = 0;
+  return PadOn ? &Pad : nullptr;
 }
 
 bool test_ReadJoy(PortJoy *j) {

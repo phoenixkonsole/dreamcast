@@ -369,6 +369,7 @@ void ui_AddWindow(UIWindow *wnd) {
   newnode->next = nullptr;
   newnode->wnd = wnd;
   UIWindowTail = newnode;
+  padui_WindowChanged();
 }
 //	removes a window from ui list.if topmost, the next topmost window has focus.
 void ui_RemoveAllWindows() {
@@ -410,6 +411,7 @@ void ui_RemoveWindow(UIWindow *wnd) {
     node = node->next;
   }
   ASSERT(found_wnd);
+  padui_WindowChanged();
 }
 //	Procedure to find which window should gain focus in the
 //		first check what window contains mouse pointer and save that window
@@ -426,6 +428,8 @@ void ui_DoWindowFocus() {
     UIWindowFocus = nullptr;
 }
 //	returns a result and processes input of a window in focus
+UIWindow *ui_FocusedWindow() { return UIWindowTail ? UIWindowTail->wnd : nullptr; }
+
 int ui_ProcessFocusedWindow() {
   int res = -1;
   int res2;
