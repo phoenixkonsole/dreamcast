@@ -1019,7 +1019,7 @@ void Game_MenuDraw( void )
 {
 	M_Banner( "m_banner_game" );
 	s_save_game_action.generic.flags = QMF_LEFT_JUSTIFY | ( Com_ServerState() ? 0 : QMF_GRAYED );
-	s_save_game_action.generic.name = Com_ServerState() ? "save game" : "save game (only while playing)";
+	s_save_game_action.generic.name = Com_ServerState() ? "save game" : "save game (no game)";
 	Menu_AdjustCursor( &s_game_menu, 1 );
 	Menu_Draw( &s_game_menu );
 }

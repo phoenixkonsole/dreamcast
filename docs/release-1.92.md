@@ -1,0 +1,38 @@
+[English](#english) · [Deutsch](#deutsch)
+
+Corrections since v1.91, and a much faster Sega Saturn emulator.
+
+**Make your disc images again with this version**, otherwise the changes are not on them.
+
+## English
+
+- **Quake II** and **Kingpin:** every write to the memory card, also the automatic one at a change of the map, damaged other memory. In Kingpin the bar did not load any more with some memory cards. Corrected
+- **Enemy Territory:** the game was silent in all versions since 1.7. Now it has sound. Loading takes about 15 seconds longer because of it, measured with an imitated drive
+- **Medal of Honor** and **Spearhead:** look, speed, volume, music and subtitles are kept on the memory card (2 blocks)
+- **Sega Saturn emulator:**
+  - Moving 2D figures are no longer torn into stripes (Golden Axe: The Duel, Marvel Super Heroes, Sonic 3D), and Steep Slope Sliders shows its rider
+  - New recompiler for the DSP of the Saturn. Sonic R, Shining Force III, Fighting Vipers and films run faster
+  - 85 programs were tried: demos, films and homebrew, no full version of a game. The [README](../saturn/README.md) lists how fast each one is
+  - Known: the second battle of Shining Force III mostly runs at 65 to 80 % of the speed
+
+### Please note
+
+- Tested in the emulator Flycast only, not on a real console. Reports are welcome
+- Everything else is as in [1.91](release-1.91.md)
+
+## Deutsch
+
+- **Quake II** und **Kingpin:** Jedes Schreiben auf die Memory Card, auch das automatische beim Kartenwechsel, beschädigte fremden Speicher. In Kingpin lud mit manchen Memory Cards die Bar nicht mehr. Das ist behoben
+- **Enemy Territory:** Das Spiel war in allen Versionen seit 1.7 stumm. Jetzt hat es Ton. Das Laden dauert dadurch etwa 15 Sekunden länger, gemessen mit einem nachgeahmten Laufwerk
+- **Medal of Honor** und **Spearhead:** Blickrichtung, Tempo, Lautstärke, Musik und Untertitel bleiben auf der Memory Card gespeichert (2 Blöcke)
+- **Saturn-Emulator:**
+  - Bewegte 2D-Figuren sind nicht mehr in Streifen zerrissen (Golden Axe: The Duel, Marvel Super Heroes, Sonic 3D), und Steep Slope Sliders zeigt den Fahrer
+  - Neuer Recompiler für den DSP des Saturn. Sonic R, Shining Force III, Fighting Vipers und Filme laufen schneller
+  - 85 Programme sind ausprobiert: Demos, Filme und Homebrew, keine Vollversion eines Spiels. Die [README](../saturn/README.md) nennt das Tempo jedes Programms
+  - Bekannt: Der zweite Kampf von Shining Force III läuft meist mit 65 bis 80 % des Tempos
+
+### Bitte beachten
+
+- **Images mit dieser Version neu erstellen**, sonst sind die Änderungen nicht darauf
+- Nur im Emulator Flycast getestet, nicht auf einer echten Konsole. Rückmeldungen sind willkommen
+- Alles andere ist wie in [1.91](release-1.91.md)

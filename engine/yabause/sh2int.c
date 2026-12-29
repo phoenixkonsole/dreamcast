@@ -2860,6 +2860,7 @@ FASTCALL void SH2DebugInterpreterExec(SH2_struct *context, u32 cycles)
 
 FASTCALL void SH2InterpreterExec(SH2_struct *context, u32 cycles)
 {
+   int level = 16, opened = 0;
    SH2HandleInterrupts(context);
 
 
@@ -2875,6 +2876,11 @@ FASTCALL void SH2InterpreterExec(SH2_struct *context, u32 cycles)
 
       // Execute it
       opcodes[context->instruction](context);
+
+      /* What waits is taken one instruction after the level goes down: programs open for one or two only */
+      if (opened) SH2HandleInterrupts(context);
+      opened = context->NumberOfInterrupts && (int)context->regs.SR.part.I < level;
+      level = context->regs.SR.part.I;
 
       cycles_diff = context->cycles - cycles_before;
 

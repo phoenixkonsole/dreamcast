@@ -341,9 +341,6 @@ void Vdp2Reset(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void Vdp2VBlankIN(void) {
-   /* the frame buffers change places: nothing has been drawn into the new one yet, CEF goes to BEF.
-      Before the video core, it takes the wish back (Virtual-On waited for CEF to go for ever) */
-   if (Vdp1External.manualchange) { Vdp1External.changed = 1; Vdp1Regs->EDSR >>= 1; }
    VIDCore->Vdp2DrawEnd();
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
@@ -380,8 +377,12 @@ void Vdp2HBlankOUT(void) {
       if (yabsys.LineCount < 4) vdp2_bands = 0;
       if (vdp2_bands < VDP2_BANDS)
       {
-         vdp2_band[vdp2_bands].line = vdp2_bands ? yabsys.LineCount + 1 : 0;
-         vdp2_band[vdp2_bands++].regs = *Vdp2Regs;
+         Vdp2Band *b = vdp2_band + vdp2_bands;
+         b->line = vdp2_bands ? yabsys.LineCount + 1 : 0;
+         b->regs = *Vdp2Regs;
+         /* the chip reads the table for the rotation when the picture begins, another address counts from the next one on */
+         if (vdp2_bands && !Vdp2Regs->RPRCTL) b->regs.RPTA = b[-1].regs.RPTA;
+         if (!vdp2_bands || memcmp(&b->regs, &b[-1].regs, sizeof b->regs)) vdp2_bands++;
       }
    }
 #else
@@ -433,6 +434,9 @@ void Vdp2VBlankOUT(void) {
 
    Vdp2Regs->TVSTAT = ((Vdp2Regs->TVSTAT & ~0x0008) & ~0x0002) | (vdp2_is_odd_frame << 1);
 
+   /* The frame buffers change places at the end of the blank: a program that asks for it at the start of the blank gets it now.
+      Nothing has been drawn into the new one yet, CEF goes to BEF. Before the video core, it takes the wish back */
+   if (Vdp1External.manualchange) { Vdp1External.changed = 1; Vdp1Regs->EDSR >>= 1; }
    VIDCore->Vdp2DrawStart();
 
    if (Vdp2Regs->TVMD & 0x8000)

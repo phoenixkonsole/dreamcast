@@ -69,7 +69,10 @@ static void show_note(void) {
 /* ---- settings, the same for all discs */
 enum { LAYOUTS = 4 };
 static const char *const pad_name[] = { "-", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
-static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, 0, { 1, 2, 4, 3, 7, 8 } };
+#ifndef FIRST_LAYOUT
+#define FIRST_LAYOUT 0
+#endif
+static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, FIRST_LAYOUT, { 1, 2, 4, 3, 7, 8 } };
 static const u8 layout[LAYOUTS - 1][6] = {    /* A B X Y L R of the Dreamcast */
 	{ 1, 2, 3, 4, 7, 8 },                     /* adventures: A does, B goes back */
 	{ 1, 2, 4, 5, 3, 6 },                     /* six buttons: C and Z on the triggers */
@@ -289,6 +292,7 @@ static u32 scripted(void) {
 /* ---- menu */
 static int swap_disc(int first);
 static void wait_release(void) { while (held(0) & ~(CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) thd_sleep(10); }
+static void combo_release(void) { while (held(0) & (3 << 16 | CONT_X | CONT_Y)) thd_sleep(10); }     /* who drives may stay on the gas */
 static u32 again_key(void) {                   /* a new press, or a held direction that repeats */
 	static u32 last; static int n; u32 b = held(0) | held(1), r = b & ~last;
 	if (b == last && b & 0xF0) { if (++n > 20 && n % 5 == 0) r = b & 0xF0; } else n = 0;
@@ -394,19 +398,19 @@ static void watch(u32 code, void *a) {         /* a picture takes longer than 4 
 #ifdef PROFILE
 /* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
 #include <arch/timer.h>
-static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit; extern u8 *code_base; extern char _executable_start, _etext;
+static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit, hits_heap; extern u16 *code_base; extern char _executable_start, _etext;
 static void sample(irq_t c, irq_context_t *x, void *a) {
 	timer_clear(TMU1);
 	u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000;
 	hits_all++;
-	if (pc < 0x200000) hits[pc >> 4]++; else { hits_jit++; extern u32 jit_guest(u32); static u32 at; at = jit_guest(x->pc); if (at) hot[at & 0xFFFF][0] = at, hot[at & 0xFFFF][1]++; }
+	if (x->pc < (u32)&_etext && pc < 0x200000) hits[pc >> 5]++; else if (x->pc - (u32)code_base >= 2 << 20) hits_heap++; else { hits_jit++; extern u32 jit_guest(u32); u32 at = hits_all & 15 ? 0 : jit_guest(x->pc); if (at) hot[at >> 1 & 0x3FFF][0] = at, hot[at >> 1 & 0x3FFF][1] += 16; }
 }
 static void profile(void) {
-	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); hot = calloc(0x10000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - 120) { hits = calloc(0x10000, 2); hot = calloc(0x4000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
-	for (int i = 0; i < 0x20000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x10000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
+	timer_stop(TMU1); printf("PROF all %lu jit %lu heap %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit, (unsigned long)hits_heap);
+	for (int i = 0; i < 0x10000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 32, hits[i]);
+	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x4000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
 	printf("PROF end\n");
 }
 #endif
@@ -457,8 +461,8 @@ int main(void) {
 #endif
 		if (b >> 16 == 3) {                       /* both triggers and a button are for the emulator */
 			if (b & CONT_START) { wait_release(); menu(); due = timer_us_gettime64(); continue; }
-			if (b & CONT_X) { state_save(slot_now); wait_release(); due = timer_us_gettime64(); }
-			else if (b & CONT_Y) { state_load(slot_now); wait_release(); due = timer_us_gettime64(); }
+			if (b & CONT_X) { state_save(slot_now); combo_release(); due = timer_us_gettime64(); }
+			else if (b & CONT_Y) { state_load(slot_now); combo_release(); due = timer_us_gettime64(); }
 		}
 		press(pad[0], b);
 		if (!pad[1] && maple_enum_type(1, MAPLE_FUNC_CONTROLLER)) pad[1] = PerPadAdd(&PORTDATA2);
@@ -496,9 +500,9 @@ int main(void) {
 			u32 t = timer_ms_gettime64();
 			printf("S68 %d blocks %d -> %d, %d flushes, %d alone, entered %d: time %d, rare %d, new %d, long jump %d\n", m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.flushes, m68k_stats.interpreted, m68k_stats.enters,
 			       m68k_stats.why[0], m68k_stats.why[1], m68k_stats.why[2], m68k_stats.why[3]); m68k_stats.enters = m68k_stats.interpreted = 0; memset(m68k_stats.why, 0, sizeof m68k_stats.why);
-			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
+			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, %d revived, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
-			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
+			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, jit_stats.revived, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
 			{ extern int video_again_vram, video_again_color, video_new, video_lost; printf("SAT textures: %d new, %d without room, %d written, %d other colours, FBCR %x TVMR %x PTMR %x TVMD %x BGON %x erase %x %x\n", video_new, video_lost, video_again_vram, video_again_color, Vdp1Regs->FBCR, Vdp1Regs->TVMR, Vdp1Regs->PTMR, Vdp2Regs->TVMD, Vdp2Regs->BGON, Vdp1Regs->EWLR, Vdp1Regs->EWRR); video_lost = video_new = video_again_vram = video_again_color = 0; }
 #ifdef STATS_WHERE
 			{ extern u32 jit_where[1024][2]; printf("SAT slow:"); for (int k = 0; k < 14; k++) { int b = 0; for (int i = 1; i < 1024; i++) if (jit_where[i][1] > jit_where[b][1]) b = i; printf(" %c%08lx %lu", jit_where[b][0] & 1 ? 'w' : 'r', (unsigned long)jit_where[b][0] & ~3ul, (unsigned long)jit_where[b][1]); jit_where[b][1] = 0; } printf("\n"); memset(jit_where, 0, 1024 * 8); }
@@ -508,7 +512,7 @@ int main(void) {
 				for (int k = 0; k < 10; k++) { int b = 0; for (int i = 1; i < 65536; i++) if (jit_often[i] > jit_often[b]) b = i; printf(" %04x %lu", b, (unsigned long)jit_often[b]); jit_often[b] = 0; }
 				printf("\n"); memset(jit_often, 0, 4 * 65536);
 			}
-			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = 0;
+			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = jit_stats.revived = 0;
 		}
 #endif
 	}

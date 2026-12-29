@@ -16,6 +16,8 @@
 #include "scsp.h"
 #include "scu.h"
 #include "sh2core.h"
+#include "sh2int.h"
+extern opcodefunc opcodes[0x10000]; extern fetchfunc fetchlist[0x100];
 #include "smpc.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -31,6 +33,7 @@ yabsys_struct yabsys;
 int saturn_skip;
 const char *saturn_error;
 
+static int side_by_side, long_ago = 300;       /* cycles for which both SH-2 go instruction by instruction, see run_both; pictures since the last time */
 void YabauseStartSlave(void) {
       SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFE0, 0xA55A03F1); // BCR1
       SSH2->MappedMemoryWriteLong(SSH2, 0xFFFFFFE4, 0xA55A00FC); // BCR2
@@ -56,9 +59,19 @@ void YabauseStartSlave(void) {
       SSH2->regs.PC = MSH2->MappedMemoryReadLong(MSH2, 0x06000250);
       if (MSH2->MappedMemoryReadLong(MSH2, 0x060002AC) != 0)
          SSH2->regs.R[15] = MSH2->MappedMemoryReadLong(MSH2, 0x060002AC);
+      /* The menu of a demo disc leaves its own programme for this processor behind. If something else lies there by now, there is none */
+      static u32 last, began[2]; const u32 at = SSH2->regs.PC & 0xFFFFC, w0 = T2ReadLong(HighWram, at), w1 = T2ReadLong(HighWram, (at + 4) & 0xFFFFC);
+      if (SSH2->regs.PC && SSH2->regs.PC == last && (w0 != began[0] || w1 != began[1])) { SSH2->regs.PC = 0; MSH2->MappedMemoryWriteLong(MSH2, 0x06000250, 0); }
+      last = SSH2->regs.PC; began[0] = w0; began[1] = w1;
+      if (!SSH2->regs.PC) {                   /* no programme of its own: it waits, open for the first call of the other one (DonPachi) */
+         SSH2->regs.SR.all = 0; SSH2->onchip.TIER = 0x81;
+         SSH2->regs.PC = 0x0600060A;
+      }
       SH2SetRegisters(SSH2, &SSH2->regs);
 
    yabsys.IsSSH2Running = 1;
+   SSH2->cycles = MSH2->cycles + 400;         /* it comes through the ROM first: whoever starts it clears the word it answers in only now (World Series Baseball) */
+   side_by_side = long_ago < 300 ? 4000 : 120000; long_ago = 0;      /* the long way costs some 50 ms, not for programs that do it all the time */
 }
 
 void YabauseStopSlave(void) {
@@ -96,6 +109,8 @@ void YabauseSpeedySetup(void)
    MSH2->regs.MACL = 0x00000000;
    MSH2->regs.PR = 0x00000000;
    SH2SetRegisters(MSH2, &MSH2->regs);
+   /* The console leaves the signal from the other processor open, with a vector of its own. DonPachi only puts its routine there */
+   MSH2->onchip.TIER = 0x81; MSH2->onchip.IPRB = 0x0F00; MSH2->onchip.VCRA = 0x6061; MSH2->onchip.VCRB = 0x6263; MSH2->onchip.VCRC = 0x6465; MSH2->onchip.VCRD = 0x6600;
 
    // Set SCU registers to sane states
    ScuRegs->D1AD = ScuRegs->D2AD = 0;
@@ -348,6 +363,10 @@ int saturn_init(int region, int sh2core) {
 	HighWram = ram; LowWram = ram + 0x100000;
 	if (!ram || SH2Init(sh2core)) return -1;
 	if (!(BiosRom = T2MemoryInit(0x80000)) || !(BupRam = T1MemoryInit(0x10000))) return -1;
+	/* Shining Force III (Flash Sega Saturn 23) keeps 25 things in a list for 24; the last one's
+	   model then points here. On a console with its own BIOS that must come out as a model with far too many points, which
+	   the game leaves out; a model of nothing at all brings it down. */
+	for (int i = 0; i < 0x40; i += 4) T2WriteLong(BiosRom, 0x10000 + i, 0x4E714E71);
 	FormatBackupRam(BupRam, 0x10000);
 	if (CartInit(NULL, CART_NONE) || VideoInit(-1) || PerInit(-1) || Cs2Init(CART_NONE, -1, "", NULL, NULL, NULL) || ScuInit() ||
 	    M68KInit(1) || ScspInit(-1) || Vdp1Init() || Vdp2Init() || SmpcInit(region = region ? region : disc.region, 1, 0)) return -1;
@@ -394,7 +413,21 @@ static int slice(SH2_struct *c, u32 n) {
 	c->cycles %= SATURN_YIELD;
 	return 1;
 }
+/* One instruction, whatever is translated */
+static void single(SH2_struct *c) {
+	if (c->NumberOfInterrupts && c->interrupts[c->NumberOfInterrupts - 1].level > c->regs.SR.part.I) { c->core->Exec(c, c->cycles + 1); return; }
+	c->instruction = fetchlist[c->regs.PC >> 20 & 0xFF](c, c->regs.PC);
+	opcodes[c->instruction](c);
+}
 static void run_both(u32 n) {
+	/* The second one has just been started: it may read a list the first one is only about to make. In a Saturn it is there in
+	 * time, by some twenty cycles, so here they take turns after every instruction (Darius II never got the first entry) */
+	while (side_by_side > 0 && yabsys.IsSSH2Running && MSH2->cycles < n) {
+		SH2_struct *c = (s32)(SSH2->cycles - MSH2->cycles) < 0 ? SSH2 : MSH2; const u32 before = c->cycles;
+		single(c);
+		c->cycles %= SATURN_YIELD;
+		if (c == MSH2) side_by_side -= c->cycles - before;
+	}
 	while (slice(MSH2, n) && MSH2->cycles < n)
 		if (yabsys.IsSSH2Running) while (slice(SSH2, MSH2->cycles)) ;
 	while (slice(MSH2, n)) ;
@@ -409,21 +442,24 @@ static void timers(SH2_struct *c, u32 n) {
 	if (yabsys.use_sh2_dma_timing) sh2_dma_exec(c, n);
 }
 
-/* Does anybody notice when the beam goes back? Else a line is one step instead of two. */
+/* Does anybody notice when the beam goes back? Else a line is one step instead of two. 2: only something that is started by it,
+ * which is so for the whole of the picture. */
 extern int vdp2_watched;
 static int beam_matters(void) {
-	return vdp2_watched || !(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
-	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3;
+	if (vdp2_watched) return 1;
+	return 2 * (!(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
+	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3);
 }
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
  * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
-int saturn_clock = 256;
+int saturn_clock = 256; extern int scu_dsp_share;
 /* The voices play in real time whatever happens. So the sound processor and its timers get the time that has really
  * passed, of 256 for a picture: music keeps its speed when pictures take longer. */
 int saturn_sound = 256;
-/* A line at a time: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
+/* A line at a time, or two: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
-	extern int saturn_leave; static int since, caught;
+	extern int saturn_leave, vdp1_end_in; static int since, caught;
+	long_ago++;
 	/* A program that jumps into the ROM of the console (the demo of Virtual-On does when it is over) is caught by the vectors
 	 * at 06000600 and stays there. One that gets there right at the start would only do it again. */
 	caught = (MSH2->regs.PC & ~0xFu) == 0x06000600 && MSH2->regs.SR.part.I == 15 ? caught + 1 : 0;
@@ -437,24 +473,30 @@ void saturn_frame(void) {
 	static u32 m68k_frac;
 	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
-		yabsys.SH2CycleFrac += line;
+		/* behind and nobody looks at the beam: two lines in one go, the change between all the parts takes time too */
+		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount;
+		const int lines = !split && saturn_clock < 256 && yabsys.LineCount + 2 <= next ? 2 : 1;
+		yabsys.SH2CycleFrac += line * lines;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
 		const u32 done = all * saturn_clock >> 8;
-		if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
-		else { run_both(done); Vdp2HBlankIN(); }
+		if (split == 2 && saturn_clock < 256) { Vdp2HBlankIN(); run_both(done); }      /* behind: what is started runs before the next line all the same */
+		else if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
+		else { run_both(done); for (int i = 0; i < lines; i++) { Vdp2HBlankIN(); if (i < lines - 1) { Vdp2HBlankOUT(); if (!(++yabsys.LineCount & 7)) split = beam_matters(); } } }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
+		if (vdp1_end_in && (vdp1_end_in -= vdp1_end_in > lines ? lines : vdp1_end_in) == 0) ScuSendDrawEnd();
+		scu_dsp_share = 256 - (256 - saturn_clock) * 2;        /* down to 96: some keep the DSP busy all the time (Shining Force III) */
 		ScuExec(all);
 		Vdp2HBlankOUT();
 		if (!(++yabsys.LineCount & 7)) split = beam_matters();
 		if (yabsys.LineCount == yabsys.VBlankLineCount) { SmpcINTBACKEnd(); Vdp2VBlankIN(); }
 		else if (yabsys.LineCount == yabsys.MaxLineCount) Vdp2VBlankOUT();
-		yabsys.UsecFrac += usec;
+		yabsys.UsecFrac += usec * lines;
 		SmpcExec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
 		Cs2Exec(yabsys.UsecFrac >> YABSYS_TIMING_BITS);
 		yabsys.UsecFrac &= YABSYS_TIMING_MASK;
-		scsp_run(samples);
-		m68k_frac += m68k;
+		scsp_run(samples * lines);
+		m68k_frac += m68k * lines;
 		M68KExec(m68k_frac >> 8); m68k_frac &= 255;
 	}
 	voice_frame();

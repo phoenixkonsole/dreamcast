@@ -18,6 +18,7 @@
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
 int m68k_test(int first, int tests);              /* jit68.c */
+int dsp_test(int first, int tests);               /* jitdsp.c */
 static u32 seed = 1;
 static u32 rnd(void) { return seed = seed * 1103515245u + 12345u ^ seed >> 13; }
 static u32 in(u32 n) { return (rnd() >> 7) % n; }
@@ -71,7 +72,7 @@ static int simple(int slot) {              /* one instruction, or a few outside 
 	case 36: k = ptr(); w(0x000F | p << 8 | k << 4); break;
 	case 37: if (slot) { w(9); break; } k = ptr(); w(0x400F | p << 8 | k << 4); w(0x7000 | p << 8 | 2); w(0x7000 | k << 8 | 2); break;
 	case 38: w(0x0012 | n << 8); break;
-	case 39: w(9); break;
+	case 39: w(len & 3 ? 0x401B | p << 8 : 9); break;
 	case 40: w(0x0002 | n << 8); break;
 	case 41: if (slot) { w(0x0002 | n << 8); break; } if (in(4)) { w(0xE000 | (in(256) & 0xF1)); n = 0; } w(0x400E | n << 8); break;
 	case 42: case 43: {                      /* the divider */
@@ -181,6 +182,109 @@ static int special(void) {
 		snapshot(before);
 		if (differs(r, 0)) { restore(); bad++; printf("%08lx%08lx / %08lx\n", (long)r.R[3], (long)r.R[4], (long)r.R[2]); differs(r, 1); }
 	}
+	/* variables next to the program, and a program that changes a function of its own: mov.l r1,@r4; mov.w r1,@r5; mov.b r1,@r6;
+	 * mov.w r2,@r7; mov.l r1,@r11; two constants to r9 and r10, r11 points to the first; bsr; nop; mov r3,r8; bra. The function: mov #n,r3; rts; nop */
+	static const u16 own[] = { 0x2412, 0x2511, 0x2610, 0x2721, 0x2B12, 0xD925, 0xDA34, 0xB017, 9, 0x6833, 0xAFFE, 9 };
+	static const u8 places[] = { 0x18, 0x48, 0x60, 0x80, 0xC0, 0xF4 };
+	for (int i = 0; i < 96 && bad < 6; i++) {
+		SH2_struct *c = i & 1 ? SSH2 : MSH2; const u32 at = places[(i >> 1) % 6], v = rnd(), n = in(100); u16 *m = (u16 *)(HighWram + (CODE & 0xFFFFF) + at);
+		if (i % 12 < 2) { for (int k = 0; k < 128; k++) prog[k] = 9; memcpy(prog, own, sizeof own); prog[32] = 0xE301; prog[33] = 0x000B; len = 128; put(); }
+		m[3] = 0x5A5A; r = start(0); r.PC = CODE; r.R[1] = v; r.R[2] = 0xE300 | n; r.R[4] = CODE + at; r.R[5] = CODE + at + 4; r.R[6] = CODE + at + 6; r.R[7] = CODE + 0x40; r.R[11] = CODE + 0xA0;
+		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000); }      /* the block that is running keeps the old function until it is entered again */
+		if (c->regs.R[8] != n || c->regs.R[9] != v || c->regs.R[10] != 0x00090009 || m[0] != v >> 16 || m[1] != (v & 0xFFFF) || m[2] != (v & 0xFFFF) || m[3] != ((v & 0xFF) << 8 | 0x5A)) {
+			printf("next to the program, %d at %02lx: %lx should be %lx, constants %08lx %08lx, %04x %04x %04x %04x of %08lx\n", i, (long)at, (long)c->regs.R[8], (long)n, (long)c->regs.R[9], (long)c->regs.R[10], m[0], m[1], m[2], m[3], (long)v); bad++;
+		}
+	}
+	/* four of them through one base register, some reach a constant of the program or its own (same) instructions: mov.l r1,@(0..12,r12); mov.l @(PC),r9; bra */
+	static const u16 row[] = { 0x1C10, 0x1C11, 0x1C12, 0x1C13, 0xD925, 0xAFFE, 9 };
+	static const u8 rows[] = { 0x10, 0x20, 0x40, 0x60, 0x7C, 0x80, 0x94, 0x9C, 0xA0, 0xA4, 0xC0, 0xF8 };
+	for (int i = 0; i < 192 && bad < 6; i++) {
+		SH2_struct *c = i & 1 ? SSH2 : MSH2; const u32 at = rows[(i >> 1) % 12], v = rnd(); u16 *m = (u16 *)(HighWram + (CODE & 0xFFFFF) + at), *k = (u16 *)(HighWram + (CODE & 0xFFFFF) + 0xA0);
+		if (i % 48 < 2) { for (int j = 0; j < 136; j++) prog[j] = 9; memcpy(prog, row, sizeof row); len = 136; put(); }
+		r = start(0); r.PC = CODE; r.R[1] = v; r.R[12] = CODE + at;
+		for (int j = 0; j < 2; j++) { c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000); }
+		int ok = c->regs.R[9] == ((u32)k[0] << 16 | k[1]) && (at < 0x94 || at > 0xA0 || c->regs.R[9] == v);
+		for (int j = 0; j < 4; j++) if (((u32)m[j * 2] << 16 | m[j * 2 + 1]) != v) ok = 0;
+		if (!ok) { printf("a row next to the program, %d at %02lx: constant %08lx, %04x %04x .. %04x of %08lx\n", i, (long)at, (long)c->regs.R[9], m[0], m[1], m[7], (long)v); bad++; }
+	}
+	/* a program that starts in the middle of a word whose other half is a variable, and changes: mov #n,r3; mov.w @(PC),r9; bra */
+	static const u16 half[] = { 0, 0xE300, 0x9904, 0xAFFE, 9, 9, 9, 9, 0, 9 };
+	code(half, 10); extern u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v);
+	for (int i = 0; i < 200 && bad < 6; i++) {
+		const u32 n = i < 20 ? i : in(3), v = in(65536);
+		jit_c_ww(MSH2, CODE + 2, 0xE300 | n); jit_c_ww(MSH2, CODE, rnd()); if (in(2)) jit_c_ww(MSH2, CODE + 16, v);
+		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
+		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
+	}
+	/* addresses that are constants of the program, often right next to it or in its own constant (the one for r11), against the interpreter:
+	 * r4, r5, r6 = @(PC); mov.b r1,@r4; mov.w r2,@r5; mov.l r3,@(4,r6); mov.b @r4,r8; mov.w @r5,r9; mov.l @(4,r6),r10; mov.l @(PC),r11; bra */
+	static const u16 near[] = { 0xD407, 0xD508, 0xD608, 0x2410, 0x2521, 0x1631, 0x6840, 0x6951, 0x5A61, 0xDB06, 0xAFFE, 9, 9, 9, 9, 9, 0, 0, 0, 0, 0, 0, 0x1234, 0x5678 };
+	extern opcodefunc opcodes[]; static u16 mem[3][0x300]; u16 *const here = (u16 *)(HighWram + (CODE & 0xFFFFF));
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		if (!(i & 7)) {
+			for (int k = 24; k < 0x300; k++) prog[k] = rnd();
+			memcpy(prog, near, sizeof near); len = 0x300;
+			for (int k = 0; k < 3; k++) {
+				u32 to = CODE + (in(3) ? 0x2C + in(0x60) : 0x30 + in(0x500)) & (k ? k == 2 ? ~3u : ~1u : ~0u);
+				if (k == 2) to -= 4; if (!in(4)) to |= 0x20000000; if (!in(6)) to = 0x00228000 + (in(0x400) & (k ? ~3u : ~0u));
+				prog[16 + k * 2] = to >> 16; prog[17 + k * 2] = to;
+			}
+			put();
+		}
+		SH2_struct *c = in(4) ? MSH2 : SSH2; sh2regs_struct a, b; r = start(0); r.PC = CODE; if (in(2)) r.R[3] = r.R[2] = r.R[1] = 0;
+		memcpy(mem[0], here, sizeof mem[0]); static u16 low[2][0x210]; memcpy(low[0], LowWram + 0x28000, sizeof low[0]);
+		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; c->NumberOfInterrupts = 0; SH2Jit.Exec(c, 1000); }
+		a = c->regs; memcpy(mem[1], here, sizeof mem[1]); memcpy(low[1], LowWram + 0x28000, sizeof low[1]);
+		memcpy(here, mem[0], sizeof mem[0]); memcpy(LowWram + 0x28000, low[0], sizeof low[0]);
+		for (int k = 0; k < 2; k++) { c->regs = r; c->cycles = 0; while (c->regs.PC != CODE + 20) { c->instruction = here[(c->regs.PC - CODE) / 2]; opcodes[c->instruction](c); } }
+		b = c->regs;
+		if (memcmp(a.R, b.R, sizeof a.R) || memcmp(here, mem[1], sizeof mem[1]) || memcmp(low[1], LowWram + 0x28000, sizeof low[1])) {
+			printf("fixed addresses, %d: %04x%04x %04x%04x %04x%04x, r8 %lx %lx r9 %lx %lx r10 %lx %lx r11 %lx %lx\n", i, prog[16], prog[17], prog[18], prog[19], prog[20], prog[21],
+				(long)a.R[8], (long)b.R[8], (long)a.R[9], (long)b.R[9], (long)a.R[10], (long)b.R[10], (long)a.R[11], (long)b.R[11]); bad++;
+		}
+	}
+	/* films: longs into the memory of the VDP2, some of them there already, new pictures in between. The memory has to be right, and what
+	 * has changed has to be known as changed in this picture, nothing else: mov.l r1..r5,@(d,r6), @(d,r7); bra */
+	static const u16 film[] = { 0x1613, 0x1627, 0x1732, 0x1642, 0x1656, 0x1711, 0xAFFE, 9 }; static const u8 which[][3] = { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } };
+	static u16 is[0x1000 / 2], times[0x1000 / 32]; u16 *const ram = (u16 *)(Vdp2Ram + 0x3000);
+	for (int i = 0; i < 0x800; i++) { is[i] = rnd(); ram[i] = is[i] << 8 | is[i] >> 8; }
+	memset(vdp2_time, 0, sizeof vdp2_time); memset(times, 0, sizeof times); video_now = 5; jit_line[2] = 0; code(film, 8);
+	for (int i = 0; i < 4000 && bad < 6; i++) {
+		SH2_struct *c = in(8) ? MSH2 : SSH2; if (!in(5)) { video_now++; jit_line[2] = 0; }
+		static u32 at6 = 0x05E03000, at7 = 0x25E03000; if (in(2)) at6 = (in(4) ? 0x25E03000 : 0x05E03000) + in(120) * 32 + (in(4) ? 0 : in(8) * 4); if (in(2)) at7 = in(3) ? at6 & ~31 : 0x05E03000 + in(120) * 32;
+		r = start(0); r.PC = CODE; r.R[6] = at6; r.R[7] = at7;
+		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4; if (in(5) < 3) r.R[which[k][1]] = (u32)is[o / 2] << 16 | is[o / 2 + 1]; }
+		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4, v = r.R[which[k][1]]; if (((u32)is[o / 2] << 16 | is[o / 2 + 1]) != v) times[o / 32] = video_now; is[o / 2] = v >> 16; is[o / 2 + 1] = v; }
+		c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000);
+		int m = -1, t = -1; for (int k = 0; k < 0x800 && m < 0; k++) if (ram[k] != (u16)(is[k] << 8 | is[k] >> 8)) m = k * 2;
+		for (int k = 0; k < 0x80 && t < 0; k++) if (vdp2_time[0x3000 / 32 + k] != times[k]) t = k * 32;
+		if (m >= 0 || t >= 0) { printf("a film, %d, picture %d: memory %x, changed %x, addresses %08lx %08lx\n", i, video_now, m, t, (long)at6, (long)at7); bad++; }
+	}
+	return bad;
+}
+/* The SH-4 stops at odd addresses and Flycast does not, so the replacement is compared with what the processor does at right ones */
+extern int odd_step(irq_context_t *c, int always);
+void odd_real(u32 *r, u32 f);                 /* r0, r3 and r4 from there, the instruction, and back */
+__asm__(".text\n.align 2\n_odd_real: mov.l r8,@-r15\n mov r4,r8\n sts.l pr,@-r15\n mov.l @r8,r0\n mov.l @(4,r8),r3\n jsr @r5\n mov.l @(8,r8),r4\n lds.l @r15+,pr\n"
+        " mov.l r0,@r8\n mov.l r3,@(4,r8)\n mov.l r4,@(8,r8)\n rts\n mov.l @r15+,r8\n");
+static int odd_test(void) {
+	static const u16 ops[] = { 0x0345, 0x0346, 0x034D, 0x034E, 0x1342, 0x5432, 0x2341, 0x2342, 0x2345, 0x2346, 0x6431, 0x6432, 0x6435, 0x6436, 0x6435, 0x6332, 0x8133, 0x8533, 0x5032 };
+	static const u16 jumps[] = { 0, 0xA006, 0xB006, 0x8D06, 0x8F06, 0x420B, 0x422B, 0x0203, 0x0223, 0x000B };
+	static u16 code[16] __attribute__((aligned(32))); static u32 mem[2][32]; int bad = 0;
+	for (int i = 0; i < sizeof ops / 2; i++) for (int j = 0; j < 10; j++) for (int t = 0; t < 2; t++) {
+		const u32 at = (u32)code; irq_context_t c; memset(&c, 0, sizeof c); int k = 0;
+		if (jumps[j]) code[k++] = jumps[j]; code[k++] = ops[i]; code[k++] = 0x000B; code[k++] = 9; icache_flush_range(at, sizeof code);
+		for (int n = 0; n < 32; n++) mem[0][n] = mem[1][n] = n * 0x8765431;
+		u32 real[3] = { 8, (u32)(mem[0] + 8), (ops[i] & 15) >= 13 && ops[i] >> 12 == 0 ? (u32)(mem[0] + 8) : 0x89ABCDEF }; u32 f = at + (jumps[j] ? 2 : 0);
+		c.r[0] = real[0]; c.r[3] = real[1] + sizeof mem[0] + 1; c.r[4] = real[2] == 0x89ABCDEF ? real[2] : real[2] + sizeof mem[0] + 1; c.r[2] = 0x8C123450; c.pr = 0x8C222220; c.sr = t; c.pc = at;
+		odd_real(real, f); const u32 r0 = real[0], r3 = real[1], r4 = real[2];
+		const int done = odd_step(&c, 0); u32 pc = at + 2, pr = 0x8C222220;
+		if (j) pc = at + 4 + (j <= 2 ? 12 : j == 3 ? t * 12 : j == 4 ? !t * 12 : 0); if (j == 5 || j == 6) pc = c.r[2]; if (j == 7 || j == 8) pc = at + 4 + c.r[2]; if (j == 9) pc = 0x8C222220;
+		if (j == 2 || j == 5 || j == 7) pr = at + 4;
+		int odd3 = c.r[3] - r3 - sizeof mem[0], odd4 = c.r[4] - r4 - sizeof mem[0];
+		const int same3 = odd3 == 1 || c.r[3] == r3, same4 = odd4 == 1 || c.r[4] == r4;
+		if (!done || c.pc != pc || c.pr != pr || c.r[0] != r0 || !same3 || !same4 || memcmp(mem[0], mem[1], sizeof mem[0])) { bad++; printf("odd address: %04x %04x wrong, %d PC %08lx %08lx r0 %08lx %08lx r3 %d r4 %d\n", jumps[j], ops[i], done, (long)c.pc, (long)pc, (long)c.r[0], (long)r0, same3, same4); }
+	}
 	return bad;
 }
 int main(void) {
@@ -189,7 +293,8 @@ int main(void) {
 	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
-	bad += special();
+	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
+	bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

@@ -154,9 +154,27 @@ void BiosInit(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Demo discs: the menu leaves its routine for the end of drawing behind and the program started writes over it (Darius II
+ * on Flash Sega Saturn 5 lets every interrupt through and then runs into its own code there). What the routine began with
+ * is kept; once that has changed there is no routine any more. */
+static u32 DrawEndAt, DrawEndCode[2];
+
+static void DrawEndGone(void)
+{
+   const u32 at = T2ReadLong(HighWram, 0x900 + (0x4D << 2));
+   if (at != DrawEndAt || at >> 20 != 0x060 || (at & 0xFFFFF) > 0xFFFF8) return;
+   if (T2ReadWord(HighWram, at & 0xFFFFF) != DrawEndCode[0] || T2ReadWord(HighWram, (at + 2) & 0xFFFFF) != DrawEndCode[1])
+      T2WriteLong(HighWram, 0x900 + (0x4D << 2), 0x06000610);
+}
+
 static void FASTCALL BiosSetScuInterrupt(SH2_struct * sh)
 {
    SH2GetRegisters(sh, &sh->regs);
+   if (sh->regs.R[4] == 0x4D)
+   {
+      const u32 at = DrawEndAt = sh->regs.R[5];
+      if (at >> 20 == 0x060 && (at & 0xFFFFF) <= 0xFFFF8) { DrawEndCode[0] = T2ReadWord(HighWram, at & 0xFFFFF); DrawEndCode[1] = T2ReadWord(HighWram, (at + 2) & 0xFFFFF); }
+   }
 
 //   LOG("BiosSetScuInterrupt. vector = %02X, func = %08X\n", sh->regs.R[4], sh->regs.R[5]);
 
@@ -413,7 +431,8 @@ static void FASTCALL BiosChangeScuInterruptPriority(SH2_struct * sh)
          scumasklist[i] &= 0x0000FFFF;
    }
 
-   sh->cycles += 186;
+   /* 64 long words from uncached memory and the ROM. Machi starts the other processor just before and needs it to be further by then */
+   sh->cycles += 6000;
    sh->regs.PC = sh->regs.PR;
    SH2SetRegisters(sh, &sh->regs);
 }
@@ -1535,6 +1554,7 @@ static u8 *InterruptFrame(u32 address, u32 *offset)
 
 static void FASTCALL BiosHandleScuInterrupt(SH2_struct * sh, int vector)
 {
+   if (vector == 0x4D) DrawEndGone();
    SH2GetRegisters(sh, &sh->regs);
 
    u32 at; u8 *ram = InterruptFrame(sh->regs.R[15] - 44, &at);
