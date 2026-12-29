@@ -121,6 +121,10 @@ Eine Zeile zu `moh_align.cpp` selbst kommt immer, sonst hat die Prüfung nicht g
 Sie meldet nur Stellen, an denen das Spiel vorbeikommt. Bis Version 1.8 las es beim Laden
 Figuren (`skelSurface_t`, `boneFileData_t`) an solchen Adressen.
 
+Bleibt das Spiel stehen, zeigt es einen blauen Bildschirm mit der Stelle, dem letzten Ladeschritt
+und der zuletzt gelesenen Datei. Hängt nur das Bild, auch beim Laden: START + unten + X + Y eine
+Sekunde halten. Ein Foto davon genügt für die Suche, siehe [docs/CRASH.md](../docs/CRASH.md).
+
 ## Spearhead: mehrere Spieler an einer Konsole
 
 Aus der freien Mehrspieler-Demo von Spearhead: die Karten Malta und

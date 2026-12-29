@@ -31,6 +31,7 @@
 #define matrix_t kos_matrix_t
 #include <kos.h>
 #undef matrix_t
+#include "../../dc/sys/dc_crash.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
@@ -105,11 +106,8 @@ void write(int line, const char *text) { bfont_draw_str(vram_s + 640 * (200 + li
 
 [[noreturn]] void stop(const char *why) {
     printf("[moh] Error: %s\n", why);
-    vid_set_mode(DM_640x480, PM_RGB565);
-    vid_clear(40, 0, 0);
-    write(0, why);
-    write(1, "Disc without data? See mohaa/README.md");
-    for (;;) thd_sleep(1000);
+    DC_CrashText(va("%s\nIs all data on the disc? See mohaa/README.md", why));
+    for (;;) {}
 }
 
 float stick(int v) {
@@ -161,12 +159,20 @@ PlayInput pad(int player, float seconds, bool stands) {
 bool checkpoint;                        // a script wants one
 unsigned menuKeys;                      // ": menu 1" presses START and so on
 bool waited;                            // for a picture of the place: no time for the game
+void crashTest(const char *how) {           // to look at the screen of dc/sys/dc_crash.cpp
+    if (!strcmp(how, "error")) Com_Error(ERR_FATAL, "a test");
+    if (!strcmp(how, "abort")) abort();
+    if (!strcmp(how, "hang")) for (;;) {}
+    __asm__(".word 0xfffd");                // no such instruction
+}
+
 bool ownCommand(const char *text) {
     if (!strncmp(text, "menu ", 5)) menuKeys = atoi(text + 5);
     else if (!strcmp(text, "checkpoint")) checkpoint = true;
     else if (!strcmp(text, "back")) options.again = true;
     else if (!strcmp(text, "save")) options.save = true;
     else if (!strcmp(text, "load")) options.load = true;
+    else if (!strncmp(text, "crash ", 6)) crashTest(text + 6);
     else if (!strncmp(text, "effect ", 7)) {                // "effect name distance", in front of the player
         const playerState_t *ps = SV_GameClientNum(0);
         char name[64];
@@ -494,6 +500,7 @@ void *game(void *) {
     viewTick();
     printf("[moh] loaded in %lu ms, %d entities\n", (unsigned long)(timer_ms_gettime64() - begin), ge->num_entities);
     MOH_SamplePrint("loading");
+    MOH_stage = "loaded";
 
     bool resumed = false;
     if (!party) {
@@ -509,6 +516,7 @@ void *game(void *) {
     pictureBegan = timer_us_gettime64();
     uint64_t since = pictureBegan, forServer = 0, forPlayer = 0, forPicture = 0;
     unsigned left = 0;
+    MOH_stage = "running";
     for (int frame = 1;; ++frame) {
         unsigned passed = nextPicture();
         uint64_t now = timer_us_gettime64();
@@ -599,5 +607,7 @@ int main() {
     kthread_attr_t attr = {};
     attr.stack_size = 160 * 1024;           // the engine has large local arrays
     attr.label = "game";
-    thd_join(thd_create_ex(&attr, game, nullptr), nullptr);
+    kthread_t *engine = thd_create_ex(&attr, game, nullptr);
+    DC_CrashInit(engine);
+    thd_join(engine, nullptr);
 }

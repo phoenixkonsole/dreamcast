@@ -3,6 +3,7 @@
 // multiplied layer in the blended list ("destination times two").
 #include "moh_draw.h"
 #include "moh_disc.h"
+#include "../../dc/sys/dc_crash.h"
 #include <initializer_list>
 #include <kos.h>
 #include <dc/pvr.h>
@@ -897,7 +898,7 @@ void drawEnd(void (*layers)(int view, const Vec camera[3], Vec eye), void (*over
     drawStats.models = modelCount;
     drawStats.movers = moverCount;
     uint64_t t0 = timer_us_gettime64();
-    pvr_wait_ready();
+    DC_WaitGraphics();
     drawStats.waited = timer_us_gettime64() - t0;
     clipBits = viewCount > 1 ? 2u << 16 : 0;        // PVR_USERCLIP_INSIDE
     pvr_scene_begin();

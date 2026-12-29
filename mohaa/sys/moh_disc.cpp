@@ -26,7 +26,17 @@ DiscUse discUse;
 static struct { int jumps, kb, ms, longest; } uses[DISC_USES];
 #ifdef __DREAMCAST__
 #include <kos.h>
+static constexpr long kReading = -99;
 static mutex_t lock = MUTEX_INITIALIZER;
+static struct { int fd; long at, bytes, got; } latest = {-1, 0, 0, 0};
+const char *discLast() {
+    static char text[96];
+    const char *name = latest.fd < 0 ? "nothing" : "streams.dat";     // moh_stream.cpp opens that one
+    for (int i = 0; i < count; ++i) if (files[i].fd == latest.fd) name = strrchr(files[i].path, '/') ? strrchr(files[i].path, '/') + 1 : files[i].path;
+    if (latest.got == kReading) snprintf(text, sizeof(text), "%s %ld+%ld: reading", name, latest.at, latest.bytes);
+    else snprintf(text, sizeof(text), "%s %ld+%ld: %ld", name, latest.at, latest.bytes, latest.got);
+    return text;
+}
 long discPull(int fd, long at, void *to, long bytes, DiscUse use) {
     static int last = -1;
     static long end;
@@ -36,7 +46,9 @@ long discPull(int fd, long at, void *to, long bytes, DiscUse use) {
 #ifdef MOH_DISC
     thd_sleep((jump ? 150 : 1) + bytes / 1024);
 #endif
+    latest = {fd, at, bytes, kReading};
     const long got = lseek(fd, at, SEEK_SET) == at ? read(fd, to, bytes) : -1;
+    latest.got = got;
     last = fd;
     end = at + ((got + 2047) & ~2047l);
     mutex_unlock(&lock);
