@@ -26,6 +26,7 @@ DiscUse discUse;
 static struct { int jumps, kb, ms, longest; } uses[DISC_USES];
 #ifdef __DREAMCAST__
 #include <kos.h>
+#include "../../dc/sys/dc_crash.h"
 static constexpr long kReading = -99;
 static mutex_t lock = MUTEX_INITIALIZER;
 static struct { int fd; long at, bytes, got; } latest = {-1, 0, 0, 0};
@@ -47,14 +48,28 @@ long discPull(int fd, long at, void *to, long bytes, DiscUse use) {
     thd_sleep((jump ? 150 : 1) + bytes / 1024);
 #endif
     latest = {fd, at, bytes, kReading};
-    const long got = lseek(fd, at, SEEK_SET) == at ? read(fd, to, bytes) : -1;
-    latest.got = got;
+    long got;
+    // A drive fails now and then. Voices and music do without the piece, the rest is asked for again, for 5 s.
+    for (int attempt = 1;; ++attempt) {
+        got = lseek(fd, at, SEEK_SET) == at ? read(fd, to, bytes) : -1;
+#ifdef MOH_BADDISC                                  // every so many readings fail, to try this
+        static int readings;
+        if (++readings % MOH_BADDISC < 2) got = -1;
+#endif
+        latest.got = got;
+        if (got >= 0) break;
+        printf("[disc] reading failed, attempt %d: %s\n", attempt, discLast());
+        if (use == DISC_STREAMS && attempt == 2) break;
+        if (attempt == 20) DC_CrashText("The disc cannot be read. Is it clean, or the\nmemory card of the GDEMU in order?");
+        lseek(fd, 0, SEEK_SET);                     // KallistiOS ends its own reading ahead
+        thd_sleep(attempt * 25);
+    }
     last = fd;
     end = at + ((got + 2047) & ~2047l);
     mutex_unlock(&lock);
     const int ms = int(timer_ms_gettime64() - began);
     auto &u = uses[use];
-    u.jumps += jump; u.kb += got / 1024; u.ms += ms;
+    u.jumps += jump; u.kb += got > 0 ? got / 1024 : 0; u.ms += ms;
     if (ms > u.longest) u.longest = ms;
     return got;
 }

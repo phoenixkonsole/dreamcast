@@ -14,7 +14,8 @@
 // ": crash illegal|error|abort|hang" stops the game, to look at the blue screen (moh_crash.cpp).
 // ": checkpoint", ": back", ": save", ": load": saved games in memory and on the memory card.
 #pragma once
-void walkAnew();                         // a saved game brings its own direction
+void walkAnew();                         // a saved game brings its own direction, and the walk goes on from its step
+void walkKept();                         // the game is saved now
 #include <cstdio>
 #include "moh_play.h"
 

@@ -34,6 +34,9 @@
 #include "../../dc/sys/dc_crash.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
+#ifdef MOH_DIRTY
+extern "C" void MOH_dirty(), MOH_stacks();       // moh_small.cpp
+#endif
 
 namespace {
 
@@ -186,6 +189,9 @@ bool ownCommand(const char *text) {
 }
 
 void placed(bool last) {
+#ifdef MOH_DIRTY
+    MOH_stacks();
+#endif
     if (walkFilm) {                         // the log takes time, and nobody shall see that
         if (last) printf("[moh] tour complete\n");
         return;
@@ -393,8 +399,8 @@ void saves() {                          // between two pictures
     MOH_SamplePrint("saving");
 #endif
     printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
-    if (!good) hudSay("The game cannot be saved now");
-    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
+    if (good) walkKept(); else hudSay("The game cannot be saved now");
+    if (good && options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
 }
 
@@ -604,6 +610,9 @@ void *game(void *) {
 }
 
 int main() {
+#ifdef MOH_DIRTY
+    MOH_dirty();
+#endif
     kthread_attr_t attr = {};
     attr.stack_size = 160 * 1024;           // the engine has large local arrays
     attr.label = "game";
