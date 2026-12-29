@@ -12,7 +12,7 @@ int video_skip, video_dim, video_smooth = 1; struct Video video_stats;
 
 /* ---- textures. What is given back is still being shown: its memory is free two pictures later */
 #define TEXTURES 1100
-static struct { pvr_ptr_t p; u8 lw, lh, format, used; } tex[TEXTURES]; static s16 spare[TEXTURES]; static int spares;
+static struct { pvr_ptr_t p; u8 lw, lh, format, used, flat; } tex[TEXTURES]; static s16 spare[TEXTURES]; static int spares;
 static struct { pvr_ptr_t p; int when; } gone[TEXTURES * 2]; static int gones, scene_no;
 static u16 part[1024];
 static void collect(int all) { int k = 0; for (int i = 0; i < gones; i++) if (all || scene_no - gone[i].when > 2) pvr_mem_free(gone[i].p); else gone[k++] = gone[i]; gones = k; }
@@ -39,7 +39,7 @@ int draw_texture(int old, int w, int h, int format, const u16 *s) {
 		/* the store queues reach 1 MB from the page where they start: nothing may lie over its end */
 		i = spare[--spares]; tex[i].p = p; tex[i].lw = log2_(w); tex[i].lh = log2_(h); tex[i].used = 1;
 	}
-	tex[i].format = format; upload(tex[i].p, s, w, h);
+	tex[i].format = format; tex[i].flat = 0; upload(tex[i].p, s, w, h);
 	return i;
 }
 void draw_free(int t) {
@@ -74,7 +74,7 @@ static void head(u32 *h, const Look *l) {
 	     | 1 << 8 | (l->plain ? 0 : 3) << 6 | (t ? (tex[l->tex].lw - 3) << 3 | (tex[l->tex].lh - 3) : 0);
 	if (l->list == L_OPAQUE || l->list == L_CUT) h[2] = (h[2] & 0x03FFFFFF) | 1u << 29;
 	static const u8 form[4] = { 0, 0, 2, 1 };
-	h[3] = t ? (u32)form[tex[l->tex].format] << 27 | ((u32)tex[l->tex].p & 0x7FFFFF) >> 3 : 0;
+	h[3] = t ? (u32)form[tex[l->tex].format] << 27 | (u32)tex[l->tex].flat << 26 | ((u32)tex[l->tex].p & 0x7FFFFF) >> 3 : 0;
 	h[4] = h[5] = h[6] = h[7] = 0;
 }
 u32 draw_looks;
@@ -141,6 +141,33 @@ static void picture(void) {
 	pvr_scene_begin(); send_list(L_OPAQUE); send_list(L_BLEND); send_list(L_CUT); pvr_scene_finish();
 	video_stats.us_send += timer_us_gettime64() - t2; video_stats.shown++;
 	scene_no++; collect(0);
+}
+static int shot_room(int i) {
+	if (i < 0) {
+		if (!spares) return -1; pvr_ptr_t p = pvr_mem_malloc(512 * 256 * 2); if (!p) { collect(0); p = pvr_mem_malloc(512 * 256 * 2); } if (!p) return -1;
+		i = spare[--spares]; tex[i].p = p; tex[i].lw = 9; tex[i].lh = 8; tex[i].used = 1; tex[i].format = T_565; tex[i].flat = 1;
+	}
+	return i;
+}
+int draw_grab(int old) {
+	int i = shot_room(old); if (i < 0) return -1;
+	const volatile u32 *from = (const volatile u32 *)(0xA5000000 + (*(volatile u32 *)0xA05F8050 & 0x7FFFFC)); static u32 line[256] __attribute__((aligned(32)));
+	for (int y = 0; y < 240; y++, from += 640) { for (int x = 0; x < 160; x++) line[x] = (from[x * 2] & 0xFFFF) | from[x * 2 + 1] << 16; pvr_txr_load(line, (char *)tex[i].p + y * 1024, 640); }
+	return i;
+}
+int draw_shot(int old) {
+	int i = shot_room(old); if (i < 0) return -1;
+	pvr_wait_ready(); if (pvr_scene_begin_rtt(tex[i].p, 320, 240, 512)) return i;
+	static const u8 order[LISTS] = { L_OPAQUE, L_BLEND, L_CUT }; static Corner half[CHUNK] __attribute__((aligned(32)));
+	for (int k = 0; k < LISTS; k++) {
+		int l = order[k]; pvr_list_begin(l == L_OPAQUE ? PVR_LIST_OP_POLY : l == L_CUT ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
+		for (int c = list[l].first; c >= 0; c = next_of[c]) if (fill[c]) {
+			memcpy(half, pool + c * CHUNK, fill[c] * sizeof(Corner)); for (int n = 0; n < fill[c]; n++) if (half[n].flags >= VERTEX) { half[n].x *= .5f; half[n].y *= .5f; }
+			sq_fast_cpy(sq_open(PVR_TA_INPUT), half, fill[c]); sq_close();
+		}
+		pvr_list_finish();
+	}
+	pvr_scene_finish(); scene_no++; return i;
 }
 static int fresh;                                   /* the lists hold the picture that is on the screen */
 void draw_show(int yes) {

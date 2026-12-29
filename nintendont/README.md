@@ -44,7 +44,7 @@ Schreiben. Spielstände an beliebiger Stelle gibt es nicht.
 | RSP, Grafik | die üblichen Programme Fast3D, F3DEX und F3DEX2 sind nachgebaut (`sys/gfx.c`) |
 | RSP, Ton | drei Tonprogramme sind nachgebaut: das übliche der Entwicklungswerkzeuge, dessen neuere Fassung und eines von Nintendo von 1998; auf der Dreamcast mit Gleitkommazahlen (`sys/alistf.c`, Schleifen in `sys/alistf_asm.S`), zum Vergleich auch genau (`sys/alist.c`). Der Unterschied liegt bei etwa −42 bis −53 dB |
 | RSP, alles andere | Recompiler nach SH-4 (`sys/rspjit.c`). Den Interpreter (`sys/rsp.c`) gibt es noch für den PC und zum Vergleich |
-| RDP | wird zu Polygonen für den PowerVR (`sys/rdp.c`, `sys/video.c`). Texturen werden mit ihren Farbformeln umgerechnet und aufgehoben, bekannte werden gar nicht erst in den Texturspeicher kopiert |
+| RDP | wird zu Polygonen für den PowerVR (`sys/rdp.c`, `sys/video.c`). Texturen werden mit ihren Farbformeln umgerechnet und aufgehoben, bekannte werden gar nicht erst in den Texturspeicher kopiert. Bilder, die ein Programm erst zeichnet und dann als Textur benutzt, zeichnet der PowerVR in eine Textur; Fotos und Filme in YUV gehen auch |
 | Bilder, die das Programm selbst malt | werden erkannt und als Textur gezeigt |
 | Ton | zwei Stimmen des AICA spielen einen Ring (`sys/sound.c`) |
 | Modul | ROMs bis etwa 5,5 MB liegen ganz im Speicher, größere werden stückweise von der Disc geladen |

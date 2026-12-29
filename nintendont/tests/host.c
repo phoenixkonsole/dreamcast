@@ -108,17 +108,24 @@ static void tri(const Look *l, const Corner *a, const Corner *b, const Corner *c
 		*o = r; if (l->write) *d = z;
 	}
 }
-void draw_show(int yes) {
-	if (yes && paint) {
+static void render(void) {
 		for (int i = 0; i < W * H; i++) screen[i] = 0, depth[i] = 0;
 		for (int q = 0; q < LISTS; q++) for (int r = 0; r < list[q].runs; r++) {
 			Run *u = &list[q].r[r]; const Corner *c = list[q].c + u->first; int from = 0;
 			for (int i = 0; i < u->n; i++) { if (i - from >= 2) tri(&u->l, &c[i - 2], &c[i - 1], &c[i]); if (c[i].flags == END) from = i + 1; }
 		}
-	}
+}
+void draw_show(int yes) {
+	if (yes && paint) render();
 	if (yes) scenes++;
 	for (int q = 0; q < LISTS; q++) list[q].n = list[q].runs = 0, draw_looks++;
 }
+int draw_grab(int old) {
+	static u16 t[512 * 256];
+	for (int y = 0; y < 240; y++) for (int x = 0; x < 320; x++) { u32 v = screen[y * 2 * W + x * 2]; t[y * 512 + x] = (v >> 19 & 31) << 11 | (v >> 10 & 63) << 5 | (v >> 3 & 31); }
+	return draw_texture(old, 512, 256, T_565, t);
+}
+int draw_shot(int old) { static u32 keep[W * H]; memcpy(keep, screen, sizeof keep); render(); old = draw_grab(old); memcpy(screen, keep, sizeof keep); return old; }
 static void save(const char *name) { FILE *f = fopen(name, "wb"); fprintf(f, "P6 %d %d 255\n", W, H); for (int i = 0; i < W * H; i++) { u8 c[3] = { screen[i] >> 16, screen[i] >> 8, screen[i] }; fwrite(c, 3, 1, f); } fclose(f); }
 
 /* ---- the rest of the platform */

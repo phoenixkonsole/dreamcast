@@ -13,6 +13,7 @@ extern struct Rdp {
 	Tile tile[8];
 	struct { u32 addr; int fmt, siz, width; } timg, cimg; u32 zimg;
 	s16 sx0, sy0, sx1, sy1;             /* scissor in quarters */
+	int by_list;                        /* 1: triangles come from gfx.c, 0: from the program itself */
 	int tight;                          /* bits 6 to 9: the open part ends well inside the picture at the left, right, top, bottom; below 0: not known yet */
 	float width, height;                /* of the picture shown */
 	int dirty;                          /* bits: 1 colours or modes, 2 texture */
@@ -27,7 +28,8 @@ void rdp_settle(void);                              /* what was loaded has to be
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded);
 void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters */
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);
-void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y);
+void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y, int pal);
+void rdp_piece(int fmt, int siz, int pal, int line, int tmem, int clamp, float w, float h, float x, float y, float ds, float dt, int flip_x, int flip_y);
 void rdp_target(void);                      /* before something is drawn: is it for the picture? */
 int rdp_late(void); int rdp_screen(const u32 *c);                         /* this picture will not be shown: nothing needs to be drawn */
 extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */

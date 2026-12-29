@@ -31,6 +31,7 @@ static struct {
 	int complete;                       /* the end of the list was reached */
 	int filled; u32 fill, span; int width;          /* memory was filled with this, too */
 	int dark;
+	int wide;                           /* points in a line of the memory */
 } scene;
 static u32 seen_origin; static int quiet;       /* pictures since the RDP drew last */
 /* What was in the memory of a picture when the RDP was first seen to draw it. That does not get there here: as long as it is
@@ -46,6 +47,7 @@ static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase =
 typedef struct { u64 key; int tex; u16 w, h; u32 used; s16 next; u8 cut, blend; } Tex;
 static Tex cache[TEXTURES]; static s16 bucket[256]; static u32 frame_no = 1; static int cached;
 static u32 cache_turn;                              /* changes when places in the cache change */
+static void bufs_clear(void);
 static void cache_clear(void) { cache_turn++; for (int i = 0; i < cached; i++) draw_free(cache[i].tex); cached = 0; memset(bucket, -1, sizeof bucket); }
 static void cache_rehash(void) { cache_turn++; memset(bucket, -1, sizeof bucket); for (int i = 0; i < cached; i++) { int b = cache[i].key & 255; cache[i].next = bucket[b]; bucket[b] = i; } }
 static void cache_old(int most) {                  /* throws away what was not used for the longest time */
@@ -57,10 +59,15 @@ static void cache_old(int most) {                  /* throws away what was not u
 }
 
 void rdp_reset(void) {
-	cache_clear(); memset(&rdp, 0, sizeof rdp); memset(&scene, 0, sizeof scene); depth_reset();
+	bufs_clear(); cache_clear(); memset(&rdp, 0, sizeof rdp); memset(&scene, 0, sizeof scene); depth_reset();
 	rdp.width = 320; rdp.height = 240; rdp.sx1 = 320 * 4; rdp.sy1 = 240 * 4; rdp.dirty = 3; tmem_age++; late.on = 0; near_iw = 1; seen_origin = 0; quiet = 0; memset(drawn, 0, sizeof drawn); ndrawn = 0;
 }
 
+static u32 yuv(int y, int u, int v) {               /* photos and films */
+	y = (y - 16) * 298 + 128; u -= 128; v -= 128; int r = (y + 409 * v) >> 8, g = (y - 100 * u - 208 * v) >> 8, b = (y + 516 * u) >> 8;
+#define CUT(c) (c < 0 ? 0 : c > 255 ? 255 : c)
+	return CUT(r) | CUT(g) << 8 | CUT(b) << 16 | 0xFF000000;
+}
 static void texel_row(const Tile *t, int y, int x0, int n, int tlut, u32 *out) {    /* colours as ABGR: r in the lowest byte */
 	u32 at = t->tmem * 8 + y * t->line * 8, odd = y & 1 ? 4 : 0;
 #define RGBA5551(v) ({ u32 v_ = (v), r_ = v_ >> 11, g_ = v_ >> 6 & 31, b_ = v_ >> 1 & 31; (r_ << 3 | r_ >> 2) | (g_ << 3 | g_ >> 2) << 8 | (b_ << 3 | b_ >> 2) << 16 | (v_ & 1 ? 0xFF000000 : 0); })
@@ -82,7 +89,7 @@ static void texel_row(const Tile *t, int y, int x0, int n, int tlut, u32 *out) {
 			else c = IA(v, v);
 			break;
 		}
-		case 2: { u32 v = TH((at + x * 2) ^ odd); c = t->fmt == 3 ? IA(v >> 8, v & 255) : t->fmt == 4 ? IA(v >> 8, 255) : RGBA5551(v); break; }
+		case 2: { u32 v = TH((at + x * 2) ^ odd); if (t->fmt == 1) { u32 p = (at + (x & ~1) * 2) ^ odd; c = yuv(v & 255, TH(p) >> 8, TH(p + 2) >> 8); break; } c = t->fmt == 3 ? IA(v >> 8, v & 255) : t->fmt == 4 ? IA(v >> 8, 255) : RGBA5551(v); break; }
 		default: { u32 rg = TH(((at + x * 2) ^ odd) & 0x7FF), ba = TH((((at + x * 2) ^ odd) & 0x7FF) | 0x800); c = rg >> 8 | (rg & 255) << 8 | ba >> 8 << 16 | (ba & 255) << 24; }
 		}
 		out[k] = c;
@@ -104,7 +111,7 @@ static void big_row(const Tile *t, int y, int n, int tlut, u32 *out) {
 			break;
 		}
 		case 1: { int v = RAM8(at + x); if (t->fmt == 2 || tlut) { u32 p = TH(0x800 + v * 8); c = tlut == 3 ? IA(p >> 8, p & 255) : RGBA5551(p); } else if (t->fmt == 3) c = IA((v >> 4) * 17, (v & 15) * 17); else c = IA(v, v); break; }
-		case 2: { u32 v = RAM16(at + x * 2); c = t->fmt == 3 ? IA(v >> 8, v & 255) : RGBA5551(v); break; }
+		case 2: { u32 v = RAM16(at + x * 2); if (t->fmt == 1) { c = yuv(v & 255, RAM8(at + (x & ~1) * 2), RAM8(at + (x & ~1) * 2 + 2)); break; } c = t->fmt == 3 ? IA(v >> 8, v & 255) : RGBA5551(v); break; }
 		default: { u32 v = RAM32(at + x * 4); c = v >> 24 | (v >> 8 & 0xFF00) | (v << 8 & 0xFF0000) | v << 24; }
 		}
 		out[k] = c;
@@ -216,6 +223,38 @@ static int up2(int n) { int p = 8; while (p < n) p <<= 1; return p; }
 static u32 hash_state;
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second);
 /* the same tile with the same memory gives the same texture, it need not be looked at again */
+/* pictures that the program draws first and then uses as a texture: what the PowerVR drew never comes into the memory of the N64. So each is also drawn into a texture once somebody asked for it */
+#define BUFS 8
+static struct Buf { u32 addr, end, used, drawn, taken, sum, wanted; int width, bytes, asked, good, shown, tex; float xs, ys; } buf[BUFS]; static u32 buf_lo = ~0u, buf_hi, last_shown;
+static struct { u32 at; int pitch, line; } from_; static Tex shot_tex;     /* where the last load came from */
+static void bufs_clear(void) { for (int i = 0; i < BUFS; i++) if (buf[i].tex > 0) draw_free(buf[i].tex - 1); memset(buf, 0, sizeof buf); buf_lo = ~0u; buf_hi = 0; }
+static u32 buf_sum(const struct Buf *b) { u32 s = 1; for (u32 a = b->addr & ~3u; a + 4 <= b->end; a += (b->end - b->addr) / 24 & ~3u) s = s * 31 + RAM32(a); return s; }
+static struct Buf *buf_at(u32 a) {
+	if (a < buf_lo || a >= buf_hi) return NULL;
+	for (int i = 0; i < BUFS; i++) if (a >= buf[i].addr && a < buf[i].end && frame_no - buf[i].used < 600) return &buf[i];
+	return NULL;
+}
+static void buf_ask(u32 a) { struct Buf *b = buf_at(a); if (b && (b->good || ++b->asked < 400)) b->wanted = b->used = frame_no; }      /* many ask for something else that lies there by now */
+static struct Buf *buf_drawn(u32 a, int width, int bytes, float xs, float ys, int height) {
+	int k = 0; for (int i = 0; i < BUFS; i++) { if (buf[i].addr == a && buf[i].end) { k = i; goto found; } if (buf[i].used < buf[k].used) k = i; }
+	if (buf[k].tex > 0) draw_free(buf[k].tex - 1); memset(&buf[k], 0, sizeof buf[k]);
+found:;	struct Buf *b = &buf[k]; b->addr = a; b->width = width; b->bytes = bytes; b->end = a + (u32)width * bytes * height; if (b->end > rdram_size) b->end = rdram_size; b->xs = xs; b->ys = ys; b->drawn = b->used = frame_no;
+	buf_lo = ~0u; buf_hi = 0; for (int i = 0; i < BUFS; i++) if (buf[i].end) { if (buf[i].addr < buf_lo) buf_lo = buf[i].addr; if (buf[i].end > buf_hi) buf_hi = buf[i].end; }
+	return b;
+}
+/* does this tile hold a part of such a picture? where: its first point there */
+static struct Buf *buf_tile(const Tile *t, float *x, float *y) {
+	u32 a = big.on ? big.at + (u32)((big.y * big.stride + big.x) * 4 << t->siz >> 3) : from_.at; struct Buf *b = buf_at(a);
+	if (!b || t->siz < 2 || (4 << t->siz) >> 3 != b->bytes || t->fmt) return NULL;
+	int pitch = big.on ? big.stride * b->bytes : from_.pitch ? from_.pitch : t->line * 8, line = b->width * b->bytes; if (pitch != line) return NULL;
+	if (b->taken == b->drawn && buf_sum(b) != b->sum) { b->end = b->addr; b->wanted = 0; return NULL; }      /* something else is there now */
+	if (b->taken != b->drawn) {                          /* asked for only after it was shown */
+		if (!b->shown || b->drawn != last_shown) return NULL;
+		int i = draw_grab(b->tex - 1); if (i < 0) return NULL; b->tex = i + 1; b->taken = b->drawn; b->sum = buf_sum(b);
+	}
+	*x = (a - b->addr) % line / b->bytes; *y = (a - b->addr) / line; b->good = 1; return b;
+}
+
 static const Tex *texture(int n, int variant, int inverse, const Tile *second) {
 	static struct { Tile t; u32 age, state, how, turn; const Tex *tex; } last[8]; static int turn;
 	if (big.on || second) return texture_(n, variant, inverse, second);
@@ -256,6 +295,13 @@ static inline void sums(const u32 *p, u32 n, u32 *x, u32 *y) {
 	u32 a = *x, b = *y;
 	for (; n >= 8; n -= 8, p += 8) { a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; a += p[4]; b += a; a += p[5]; b += a; a += p[6]; b += a; a += p[7]; b += a; }
 	for (; n; n--) { a += *p++; b += a; } *x = a; *y = b + (a << 7 | a >> 25);
+}
+static u32 grain; static int grained;               /* the first texture is only grain on the second one: its mean instead */
+static u32 mean(const Tile *t, u32 sum) {
+	static struct { u32 sum, mean; } known[16]; int k = (sum ^ sum >> 9) & 15; if (known[k].sum == sum && known[k].mean) return known[k].mean;
+	static u32 row[1024]; u32 s[4] = { 0 }, n = 0; int w = t->masks ? 1 << t->masks : ((t->sh - t->sl) >> 2) + 1, h = t->maskt ? 1 << t->maskt : ((t->th - t->tl) >> 2) + 1; if (w > 256) w = 256; if (h > 256) h = 256; if (w < 1) w = 1;
+	for (int y = 0; y < h; y += 1 + h / 17) { texel_row(t, y, 0, w, 0, row); for (int x = 0; x < w; x++, n++) for (int c = 0; c < 4; c++) s[c] += row[x] >> c * 8 & 255; }
+	if (!n) return 0xFFFFFFFF; u32 m = 0; for (int c = 0; c < 4; c++) m |= s[c] / n << c * 8; known[k].sum = sum; return known[k].mean = m | 1;
 }
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	const Tile *t = &rdp.tile[n]; int tlut = rdp.hi >> 14 & 3;
@@ -330,7 +376,7 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 					if (line[x] != last || second) {
 						last = line[x]; __typeof__(&known[0]) m = &known[(last * 0x9E3779B1u) >> 24]; if (!second && m->in == last) { line[x] = res = m->out; continue; }
 						u32 l2 = second ? row2[x < cols ? x : x % cols] : last;
-						for (int c = 0; c < 4; c++) { q.t0[c] = (last >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
+						for (int c = 0; c < 4; c++) { q.t0[c] = ((grained ? grain : last) >> c * 8 & 255) / 255.f; q.t1[c] = (l2 >> c * 8 & 255) / 255.f; q.shade[c] = bright; }
 						combine(&q, o); res = 0;
 						for (int c = 0; c < 4; c++) { int v = o[c] * 255 + .5f; res |= (u32)(v < 0 ? 0 : v > 255 ? 255 : v) << c * 8; }
 						m->in = last; m->out = res;
@@ -427,14 +473,23 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; if (b->line && b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl && b->tmem != a->tmem) {
 			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1; if (n > 1024 - at) n = 1024 - at;
 			settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
+		} else if (a->fmt == 4 && b->fmt < 3 && b->line && b->tmem != a->tmem && !(t1 & 8)) {
+			u32 at = a->tmem * 2 & 1023, rows = a->maskt ? 1 << a->maskt : ((a->th - a->tl) >> 2) + 1, n = rows * a->line * 2, x = a->siz | a->line << 5 | a->pal << 14, y = a->masks | a->maskt << 4; if (n > 1024 - at) n = 1024 - at;
+			settle(); sums(&tmem[at], n, &x, &y); grain = mean(a, x ^ y * 5); grained = 1; hash_state ^= grain * 0x5005 + 1; tile = second;
 		} }
-		st.tex = texture(tile, st.variant, st.inverse, t2);
+		float bx, by; struct Buf *b = buf_hi ? buf_tile(&rdp.tile[tile], &bx, &by) : NULL;
+		st.tex = b ? &shot_tex : texture(tile, st.variant, st.inverse, t2); grained = 0;
 		if (st.tex) {
 			const Tile *t = &rdp.tile[tile]; float half = (rdp.hi >> 12 & 3) && cyc != CYC_COPY ? .5f : 0;
 			static const float shift[16] = { 1, 1 / 2.f, 1 / 4.f, 1 / 8.f, 1 / 16.f, 1 / 32.f, 1 / 64.f, 1 / 128.f, 1 / 256.f, 1 / 512.f, 1 / 1024.f, 32, 16, 8, 4, 2 };
 			st.textured = 1; l->tex = st.tex->tex; l->smooth = half != 0;
 			st.us = shift[t->shs] / st.tex->w; st.vs = shift[t->sht] / st.tex->h; st.uo = (half - t->sl * .25f) / st.tex->w; st.vo = (half - t->tl * .25f) / st.tex->h;
 			l->clamp_u = !t->masks || t->cs; l->clamp_v = !t->maskt || t->ct; l->flip_u = t->ms && !l->clamp_u; l->flip_v = t->mt && !l->clamp_v;
+			if (b) {
+				float kx = b->xs * .5f / 512, ky = b->ys * .5f / 256; shot_tex.tex = l->tex = b->tex - 1; cut_w = cut_h = 1; t1 = 0;
+				st.us = shift[t->shs] * kx; st.vs = shift[t->sht] * ky; st.uo = (bx + half - t->sl * .25f) * kx; st.vo = (by + half - t->tl * .25f) * ky;
+				if (st.variant || st.inverse) { memset(st.m, 0, sizeof st.m); memset(st.k, 0, sizeof st.k); for (int c = 0; c < 3; c++) st.m[c][0] = 1; st.k[3][0] = 1; st.variant = st.inverse = 0; }
+			}
 			if (cut_w) l->clamp_u = 1, l->flip_u = 0; if (cut_h) l->clamp_v = 1, l->flip_v = 0; st.cut = cut_w | cut_h;
 		}
 	}
@@ -529,16 +584,17 @@ void rdp_target(void) {
 	if (is_screen()) {
 		u32 a = rdp.cimg.addr;
 		if (a != scene.addr) { if (scene.things) show(); scene.addr = a; }
-		scene.size = rdp.cimg.siz == 3 ? 4 : 2;
+		scene.size = rdp.cimg.siz == 3 ? 4 : 2; scene.wide = rdp.cimg.width;
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
 }
+static int is_aside(u32 a) { int known = 0; for (int i = 0; i < BUFS; i++) { if (buf[i].addr == a && buf[i].shown) return 0; known += buf[i].shown; } return known > 1; }      /* not for the screen: often drawn only once */
 static int skipping, decided, left_out; int rdp_skips;       /* never more than two pictures of the program one after another */ static void things_(void);
 /* decided once for a picture, by the first one who asks */
 static u32 times, before; static int gap = 32;       /* pictures of the console in all, and from one of the program to its next */
 /* A program with few pictures has done most of the work for one when it is drawn: fewer are left out, or none */
 static int decide(void) {
-	if (!decided) { u32 k = times - before; before = times; if (k > 0 && k < 20) gap = (gap * 3 + (int)k * 16 + 2) >> 2; decided = 1; skipping = draw_late() && left_out < (gap > 56 ? 0 : gap > 44 ? 1 : 2); }
+	if (!decided) { u32 k = times - before; before = times; if (k > 0 && k < 20) gap = (gap * 3 + (int)k * 16 + 2) >> 2; decided = 1; skipping = !is_aside(rdp.cimg.addr) && draw_late() && left_out < (gap > 56 ? 0 : gap > 44 ? 1 : 2); }
 	return skipping;
 }
 int rdp_late(void) { if (rdp.cimg.addr != scene.addr && is_screen()) rdp_target(); return decide(); }
@@ -634,14 +690,14 @@ void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsd
 	texrect(x0 * .25f, y0 * .25f, x1 * .25f, y1 * .25f, tile, s / 32.f, t / 32.f, ds, dtdy / 1024.f, flip);
 }
 /* a picture from memory: stride and size in texels, step: texels for one point of the screen */
-void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y) {
+void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y, int pal) {
 	if (CYCLE == CYC_COPY) { w >>= 2; ds *= .25f; }  /* four points at once */
 	if (w <= 0 || h <= 0 || ds <= 0 || dt <= 0) return;
 	settle(); if (fmt == 2 && tlut) { for (int i = 0; i < (siz ? 256 : 16) && tlut + 2 <= rdram_size; i++, tlut += 2) { u16 v = RAM16(tlut); u32 o = 0x800 + i * 8; TH(o) = TH(o + 2) = TH(o + 4) = TH(o + 6) = v; } tmem_age++; }
 	u32 old = rdp.hi; if (fmt == 2 && !(rdp.hi & 0x8000)) rdp.hi |= 0x8000;
 	for (int oy = 0; oy < h; oy += 512) for (int ox = 0; ox < w; ox += 512) {
 		int pw = w - ox < 512 ? w - ox : 512, ph = h - oy < 512 ? h - oy : 512; Tile *t = &rdp.tile[0];
-		memset(t, 0, sizeof *t); t->fmt = fmt; t->siz = siz; t->line = 1; t->sh = (pw - 1) * 4; t->th = (ph - 1) * 4; t->cs = t->ct = 1; rdp.dirty |= 2;
+		memset(t, 0, sizeof *t); t->fmt = fmt; t->siz = siz; t->line = 1; t->pal = pal; t->sh = (pw - 1) * 4; t->th = (ph - 1) * 4; t->cs = t->ct = 1; rdp.dirty |= 2;
 		big.on = 1; big.at = at; big.stride = stride; big.x = x + ox; big.y = y + oy;
 		float x0 = px + (flip_x ? w - ox - pw : ox) / ds, y0 = py + (flip_y ? h - oy - ph : oy) / dt;
 		texrect(x0, y0, x0 + pw / ds, y0 + ph / dt, 0, flip_x ? pw : 0, flip_y ? ph : 0, flip_x ? -ds : ds, flip_y ? -dt : dt, 0);
@@ -649,13 +705,20 @@ void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt
 	}
 	rdp.hi = old;
 }
+/* a part of the TMEM, w times h texels: flat, with its corner at x, y */
+void rdp_piece(int fmt, int siz, int pal, int line, int tmem, int clamp, float w, float h, float x, float y, float ds, float dt, int flip_x, int flip_y) {
+	if (rdp_skips || w <= 0 || h <= 0 || ds <= 0 || dt <= 0) return;
+	Tile *t = &rdp.tile[0]; memset(t, 0, sizeof *t); t->fmt = fmt; t->siz = siz; t->pal = pal; t->line = line; t->tmem = tmem; t->sh = (int)(w * 4) - 4; t->th = (int)(h * 4) - 4; t->cs = t->ct = clamp; rdp.dirty |= 2; stats.rects++;
+	texrect(x, y, x + w / ds, y + h / dt, 0, flip_x ? w : 0, flip_y ? h : 0, flip_x ? -ds : ds, flip_y ? -dt : dt, 0);
+}
 
 static float zfit = 1;
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded) {
 	const Point *v[3] = { a, b, c }; stats.tris++;
 	if (!is_screen()) return;
 	if (rdp_late()) { rdp_none(); return; }
-	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1)) { rdp_target(); prepare(tile, textured, shaded, 0); st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
+	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1)) { rdp_target(); prepare(tile, textured, shaded, 0); if (rdp.by_list && !(rdp.hi & 0x80000)) { st.us *= .5f; st.vs *= .5f; }       /* without perspective the program hands over half of them */
+		st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;
 	if (z) base = base_of_depth() * 65536.f; else base = order();
@@ -728,7 +791,7 @@ static void settle_(void) {                         /* a line of the picture at 
 	}
 }
 static void load_block(int n, int sl, int tl, int sh, int dxt) {
-	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, words = ((sh - sl + 1) * (4 << siz) + 63) >> 6; u32 a = rdp.timg.addr + ((tl * rdp.timg.width * 4 << siz) >> 3) + ((sl * 4 << siz) >> 3), at = t->tmem * 2, line = 0;
+	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, words = ((sh - sl + 1) * (4 << siz) + 63) >> 6; u32 a = rdp.timg.addr + ((tl * rdp.timg.width * 4 << siz) >> 3) + ((sl * 4 << siz) >> 3), at = t->tmem * 2, line = 0; from_.at = a; from_.pitch = 0;
 	t->sl = sl; t->tl = tl; t->sh = sh; t->th = dxt; tmem_age++; rdp.dirty |= 2;
 	if (words > 512) words = 512;
 	if (a & 3) {                                    /* starts inside a word: byte by byte */
@@ -747,7 +810,7 @@ static void load_block(int n, int sl, int tl, int sh, int dxt) {
 	for (int i = 0; i < words; i++, line += dxt) { int o = line >> 11 & 1; tmem[(at + i * 2 + o) & 1023] = s[i * 2]; tmem[(at + i * 2 + 1 - o) & 1023] = s[i * 2 + 1]; }
 }
 static void load_tile(int n, int sl, int tl, int sh, int th) {
-	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, w = ((sh - sl) >> 2) + 1, h = ((th - tl) >> 2) + 1; u32 pitch = rdp.timg.width * 4 << siz >> 3, a = rdp.timg.addr + (tl >> 2) * pitch + (((sl >> 2) * 4 << siz) >> 3), row = (w * 4 << siz) >> 3;
+	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, w = ((sh - sl) >> 2) + 1, h = ((th - tl) >> 2) + 1; u32 pitch = rdp.timg.width * 4 << siz >> 3, a = rdp.timg.addr + (tl >> 2) * pitch + (((sl >> 2) * 4 << siz) >> 3), row = (w * 4 << siz) >> 3; from_.at = a; from_.pitch = pitch;
 	t->sl = sl; t->tl = tl; t->sh = sh; t->th = th; tmem_age++; rdp.dirty |= 2;
 	{	/* as a block: only when the texture is new */
 		u32 at = t->tmem * 2, line = t->line * 2, k = (row + 3) >> 2, end = at + (h - 1) * line + ((k + 1) & ~1u);
@@ -789,7 +852,8 @@ void rdp_command(const u32 *w) {
 	case 0x32: { Tile *t = &rdp.tile[n]; t->sl = a >> 12 & 0xFFF; t->tl = a & 0xFFF; t->sh = b >> 12 & 0xFFF; t->th = b & 0xFFF; rdp.dirty |= 2; break; }
 	case 0x33: if (rdp_skips) break; load_block(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
 	case 0x34: if (rdp_skips) break; load_tile(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
-	case 0x35: { Tile *t = &rdp.tile[n]; t->fmt = a >> 21 & 7; t->siz = a >> 19 & 3; t->line = a >> 9 & 511; t->tmem = a & 511; t->pal = b >> 20 & 15; t->ct = b >> 19 & 1; t->mt = b >> 18 & 1; t->maskt = b >> 14 & 15; t->sht = b >> 10 & 15; t->cs = b >> 9 & 1; t->ms = b >> 8 & 1; t->masks = b >> 4 & 15; t->shs = b & 15; rdp.dirty |= 2; break; }
+	case 0x35: { Tile *t = &rdp.tile[n]; t->fmt = a >> 21 & 7; t->siz = a >> 19 & 3; t->line = (a >> 9 & 511) << ((a >> 19 & 31) == 6);      /* brightness and colour lie apart there, here not */
+		 t->tmem = a & 511; t->pal = b >> 20 & 15; t->ct = b >> 19 & 1; t->mt = b >> 18 & 1; t->maskt = b >> 14 & 15; t->sht = b >> 10 & 15; t->cs = b >> 9 & 1; t->ms = b >> 8 & 1; t->masks = b >> 4 & 15; t->shs = b & 15; rdp.dirty |= 2; break; }
 	case 0x36: rdp_rect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF); break;
 	case 0x37: rdp.fill = b; break;
 	case 0x38: rdp.fog = b; rdp.dirty |= 1; break;
@@ -797,7 +861,7 @@ void rdp_command(const u32 *w) {
 	case 0x3A: rdp.minlod = a >> 8 & 31; rdp.lod = a; rdp.prim = b; rdp.dirty |= 1; break;
 	case 0x3B: rdp.env = b; rdp.dirty |= 1; break;
 	case 0x3C: rdp.comb[0] = a & 0xFFFFFF; rdp.comb[1] = b; rdp.dirty |= 1; break;
-	case 0x3D: rdp.timg.fmt = a >> 21 & 7; rdp.timg.siz = a >> 19 & 3; rdp.timg.width = (a & 1023) + 1; rdp.timg.addr = b & 0xFFFFFF; break;
+	case 0x3D: rdp.timg.fmt = a >> 21 & 7; rdp.timg.siz = a >> 19 & 3; rdp.timg.width = (a & 1023) + 1; rdp.timg.addr = b & 0xFFFFFF; if (rdp.timg.addr >= buf_lo && rdp.timg.addr < buf_hi) buf_ask(rdp.timg.addr); break;
 	case 0x3E: rdp.zimg = b & 0xFFFFFF; rdp_skips = 0; break;
 	case 0x3F: rdp.cimg.fmt = a >> 21 & 7; rdp.cimg.siz = a >> 19 & 3; rdp.cimg.width = (a & 1023) + 1; rdp.cimg.addr = b & 0xFFFFFF; rdp.dirty |= 1; rdp_skips = 0; break;
 	}
@@ -864,7 +928,11 @@ static void show(void) {
 				picture_quad(rdp.width, rdp.height, 1);
 			}
 		}
-		draw_show(!skipping); left_out = skipping ? left_out + 1 : 0; skipping = decided = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0;
+		struct Buf *b = buf_drawn(scene.addr, scene.wide, scene.size, xs, ys, scene.wide >= 512 ? 480 : 240); int known = 0; for (int i = 0; i < BUFS; i++) known += buf[i].shown;
+		int now = (b->wanted && frame_no - b->wanted < 40) || (!b->shown && known > 1), aside = now && !b->shown;      /* what never was on the screen while others were is for something else */
+		if (now && !skipping) { int t = draw_shot(b->tex - 1); b->tex = t + 1; b->taken = b->drawn; b->sum = buf_sum(b); }
+		if (aside) { draw_show(0); skipping = decided = rdp_skips = 0; frame_no++; } else {
+		last_shown = frame_no; draw_show(!skipping); left_out = skipping ? left_out + 1 : 0; skipping = decided = rdp_skips = 0; stats.shown++; frame_no++; by_program = 0; }
 	}
 	scene.things = scene.complete = scene.filled = 0; depth_reset(); rdp.dirty = 3;
 }
@@ -881,6 +949,7 @@ void rdp_vi(void) {
 		return;
 	}
 	scene.dark = 0;
+	if (stride >= 1024 && h < 300) { stride >>= 1; h *= 2; }     /* every second line in turn */
 	if (w < 160) w = 160; if (h < 100) h = 100; if (w > 640) w = 640; if (h > 480) h = 480;
 	if (w > stride && stride >= 256) w = stride;
 	if (h > 230 && h < 250) h = 240; if (h > 460) h = 480; if (w > 310 && w < 330) w = 320; if (w > 620) w = 640;
@@ -890,6 +959,7 @@ void rdp_vi(void) {
 	if (start + span > rdram_size) start = rdram_size - span;
 	int mine = scene.addr && start + 2 * line >= scene.addr && start < scene.addr + span / 2, fresh = origin != seen_origin;
 	seen_origin = origin; quiet++;
+	for (int i = 0; i < BUFS; i++) if (buf[i].end && start + 4 * line >= buf[i].addr && start < buf[i].addr + 4 * line) buf[i].shown = 1;
 	if (scene.things) {
 		if (mine && (scene.complete || fresh)) {
 			if (ndrawn < 60 && drawn_at(start) < 0) { int o, i = ndrawn++ % 6; drawn[i].at = start + 1; drawn[i].sum = look_at(start, span, 0, &o); }
