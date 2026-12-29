@@ -188,9 +188,12 @@ Damit ist die Geschichte vollständig, siehe [GESCHICHTE.md](GESCHICHTE.md).
 | Steuerkreuz links | Umschalt halten | laufen (Controller: an und aus) |
 | Steuerkreuz rechts | R | nachladen, mit dem Schwert Schildstoß |
 | Start | Esc | Pause |
-| Steuerkreuz und A | Pfeiltasten und Enter | Menü |
+| Steuerkreuz und A, zurück mit B | Pfeiltasten und Enter, zurück mit Esc | Menü |
 
-Alle Geräte gelten zugleich, umschalten muss man nichts.
+Alle Geräte gelten zugleich, in jedem Anschluss, umschalten muss man nichts.
+Die Seite „Steuerung“ (Titelbild und Pause) zeigt die Belegung und stellt
+Empfindlichkeit und Umkehren von hoch und runter ein. Beides steht mit im
+Spielstand; Stände aus 1.9 und älter gelten weiter.
 
 ## Sprache und Spielstand
 

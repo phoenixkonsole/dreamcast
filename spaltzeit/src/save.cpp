@@ -13,7 +13,7 @@ namespace {
 constexpr const char *FILE_NAME = "SPALTZEIT.SAV";
 constexpr int BLOCK = 512, BLOCKS = 2;                  // Kopf, Bild und Inhalt
 
-struct Stored { char magic[4]; uint8_t version, english; Mark mark; uint8_t spare[7]; };
+struct Stored { char magic[4]; uint8_t version, english; Mark mark; uint8_t sense, flip, spare[5]; };      // sense 0: aus Fassung 1.9 und älter, dort gab es das nicht
 static_assert(sizeof(Stored) == 16);
 
 semaphore_t wake = SEM_INITIALIZER(0);
@@ -39,6 +39,7 @@ bool read(maple_device_t *dev, Data &out) {
     if (!ok || memcmp(s.magic, "SPLT", 4) || s.version != 1) return false;
     out.mark = s.mark;
     out.english = s.english;
+    out.handling = {uint8_t(s.sense >= 1 && s.sense <= Handling::MOST ? s.sense : Handling{}.sense), s.flip == 1};
     return true;
 }
 
@@ -63,14 +64,14 @@ Game::Notice write(const Data &d) {
     for (int k = 0; maple_device_t *m = memory(k); ++k) {
         any = true;
         Data old;
-        if (read(m, old)) { if (old.mark == d.mark && old.english == d.english) return Game::WRITTEN; dev = m; break; }
+        if (read(m, old)) { if (old == d) return Game::WRITTEN; dev = m; break; }
     }
     for (int k = 0; !dev; ++k) {
         maple_device_t *m = memory(k);
         if (!m) return any ? Game::CARD_FULL : Game::NO_CARD;
         if (vmufs_free_blocks(m) >= BLOCKS) dev = m;
     }
-    Stored s{{'S', 'P', 'L', 'T'}, 1, d.english, d.mark, {}};
+    Stored s{{'S', 'P', 'L', 'T'}, 1, d.english, d.mark, d.handling.sense, d.handling.flip, {}};
     static uint8_t picture[512];
     vmu_pkg_t pkg;
     memset(&pkg, 0, sizeof pkg);
@@ -92,7 +93,7 @@ Game::Notice write(const Data &d) {
         memcpy(whole, raw, size);
         if (vmufs_write(dev, FILE_NAME, whole, BLOCKS * BLOCK, VMUFS_OVERWRITE) >= 0) {
             Data back;                                  // zurücklesen: nur was lesbar ist, gilt als gesichert
-            if (read(dev, back) && back.mark == d.mark && back.english == d.english) result = Game::WRITTEN;
+            if (read(dev, back) && back == d) result = Game::WRITTEN;
         }
     }
     free(whole);
