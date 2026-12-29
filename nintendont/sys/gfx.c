@@ -15,6 +15,7 @@ typedef struct { Point p; float x, y, z, w; u32 rgba; u8 out; } Vert;        /* 
 enum { OUT_L = 1, OUT_R = 2, OUT_T = 4, OUT_B = 8, OUT_NEAR = 16, OUT_FAR = 32, OUT_WIDE = 64 };
 typedef float Mat[4][4] __attribute__((aligned(32)));
 static struct {
+	int own, own_first, own_mat, own_at;            /* own: a program that has whole matrices, small corners and lists of triangles; how many corners it began with, which of its matrices, and whether corners are relative to the first */
 	u32 seg[16]; int kind, no_near, first, rej, foggy, five, narrow, sprites; u32 status[4], half0; float om[6], obx, oby; int orm;       /* first: the oldest version; rej: one that throws triangles away instead of clipping them; foggy: one that always has fog; five: one that counts corners in fives */
 	Mat model[32], proj, both; int depth, fresh, flat;       /* fresh: both is right; flat: w is always the same */
 	float sx, sy, sz, tx, ty, tz;                   /* viewport, in points; depth 0..1 */
@@ -116,6 +117,29 @@ static void corners(u32 a, int n, int to) {
 		v->p.a = v->p.fog = alpha; v->p.stamp = 0;
 	}
 }
+/* the program with matrices of its own: 10 bytes for a corner, no lights, and the place in the texture comes with the triangles */
+static void own_corners(u32 at, int how) {
+	int n = (how >> 3) + 1, to = how & 1 ? g.own_first : 0; at = (at & ~7u) + (how & 6); if (!(how & 1)) g.own_first = n;
+	if (to + n > 80 || at + n * 10 > rdram_size || rdp_late()) return;
+	const Mat *m = &g.model[g.own_mat]; const float part = 1 / 255.f; const int fog = g.mode & G_FOG; Vert *v = &g.v[to]; float bx = 0, by = 0, bz = 0, bw = 0;
+	if (g.own_at) { const Vert *f = &g.v[0]; bx = f->x; by = f->y; bz = f->z; bw = f->w; }
+	g.flat = !g.own_at && (*m)[0][3] == 0 && (*m)[1][3] == 0 && (*m)[2][3] == 0;
+#ifdef _arch_dreamcast
+	mat_load((const matrix_t *)m);
+#endif
+	for (; n--; v++, at += 10) {
+		float x = (s16)RAM16(at), y = (s16)RAM16(at + 2), z = (s16)RAM16(at + 4), alpha; u32 c = RAM16(at + 6) << 16 | RAM16(at + 8);
+#ifdef _arch_dreamcast
+		{ float w = 1; mat_trans_nodiv(x, y, z, w); v->x = x + bx; v->y = y + by; v->z = z + bz; v->w = w + bw; }
+#else
+		v->x = ROW(0) + bx; v->y = ROW(1) + by; v->z = ROW(2) + bz; v->w = ROW(3) + bw;
+#endif
+		v->rgba = c; v->p.r = (int)(c >> 24) * part; v->p.g = (int)(c >> 16 & 255) * part; v->p.b = (int)(c >> 8 & 255) * part;
+		v->out = outside(v->x, v->y, v->z, v->w); if (v->w >= .001f) place(v);
+		if (fog) { float f = v->w > .001f ? v->z / v->w * g.fm + g.fo : 0; alpha = f < 0 ? 0 : f > 1 ? 1 : f; } else alpha = (int)(c & 255) * part;
+		v->p.a = v->p.fog = alpha; v->p.stamp = 0;
+	}
+}
 static void cut(const Vert *a, const Vert *b, float t, Vert *o) {
 	const float *p = &a->p.x, *q = &b->p.x; float *r = &o->p.x; for (int i = 0; i < POINT_FLOATS; i++) r[i] = p[i] + (q[i] - p[i]) * t;
 	o->p.stamp = 0;
@@ -183,8 +207,20 @@ static void triangle_(int ia, int ib, int ic, int flat) {
 	for (int i = 2; i < n; i++) rdp_triangle(&p[0].p, &p[i - 1].p, &p[i].p, g.tex_tile, g.tex_on, shaded);
 }
 
+static void own_triangles(u32 at, int how) {
+	int n = (how >> 4) + 1; g.tex_on = how & 1; if (rdp_skips || at + n * 16 > rdram_size) return; const u32 *t = &RAM32(at & ~3u);
+	for (; n--; t += 4) {
+		int k[3] = { t[0] >> 16 & 255, t[0] >> 8 & 255, t[0] & 255 }; if (k[0] >= 80 || k[1] >= 80 || k[2] >= 80) continue;
+		if (t[0] & 0x40000000) g.mode &= ~G_BACK; else g.mode |= G_BACK;
+		for (int i = 0; i < 3; i++) { Point *p = &g.v[k[i]].p; float s = (s16)(t[i + 1] >> 16) * (1 / 32.f), u = (s16)t[i + 1] * (1 / 32.f); if (p->s != s || p->t != u) { p->s = s; p->t = u; p->stamp = 0; } }
+		triangle(k[0], k[1], k[2], 0);
+	}
+}
+
 /* ---- the words that programs change */
 static void moveword(int index, u32 off, u32 v) {
+	if (g.own && index == 2) { g.own_at = v != 0; return; }
+	if (g.own && index == 10) { g.own_mat = v >> 6 & 3; return; }
 	switch (index) {
 	case 0: {                                       /* a part of the matrix */
 		if (!g.fresh) { mat_mul(g.both, g.model[g.depth], g.proj); g.fresh = 1; }
@@ -294,7 +330,7 @@ static int sprites(int two, u32 a, u32 b, u32 *to) {
 }
 
 int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
-	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = g.rej = g.foggy = g.sprites = 0;
+	(void)ucode; (void)size; char s[80]; int k = K_NONE; g.no_near = g.first = g.rej = g.foggy = g.sprites = g.own = 0;
 	for (u32 i = 0; i < 2048 && data + i + 80 < rdram_size; i++) if (RAM8(data + i) == 'R' && RAM8(data + i + 1) == 'S' && RAM8(data + i + 2) == 'P') {
 		int n = 0; for (; n < 79; n++) { char c = RAM8(data + i + n); if (c < 32) break; s[n] = c; } s[n] = 0;
 		if (!strncmp(s, "RSP SW Version", 14)) k = K_F3D;
@@ -305,7 +341,7 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 		return k;
 	}
 	/* early ones do not say their name, but the constants at the beginning are the same */
-	if (data + 56 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (!d[0] && (d[1] >> 24) == 0x0F && d[10] == 0x0FFAF006 && d[11] == 0x7FFF0000 && d[12] == 1 && d[13] == 0x0002FFFF) { g.first = d[1] == 0x0F5F1080; return K_F3D; } }
+	if (data + 56 < rdram_size) { const u32 *d = &RAM32(data & ~3u); if (!d[0] && ((d[1] >> 24) == 0x0F || d[1] == 0x0EE71080) && d[10] == 0x0FFAF006 && d[11] == 0x7FFF0000 && d[12] == 1 && d[13] == 0x0002FFFF) { g.first = d[1] == 0x0F5F1080; g.own = d[1] == 0x0EE71080; return K_F3D; } }
 	return k;
 }
 /* Some programs start a list before it is finished: it ends with a jump to itself until the processor has written the rest */
@@ -322,7 +358,7 @@ int gfx_goes_on(void) {
 static void gfx_list(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind;
 	if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
-	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; modes_new(); }
+	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; g.own_mat = g.own_at = 0; modes_new(); }
 	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
 	static struct { u32 at; u8 good, synced, waits; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = 0; }
 	u32 screens = 0, others = 0, synced = 0;
@@ -355,6 +391,14 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			default: rdp_command(w);
 			}
 			continue;
+		}
+		if (g.own) switch (op) {
+		case 0x01: g.own_mat = a >> 22 & 3; mat_read(g.model[g.own_mat], PHYS(b)); continue;
+		case 0x04: own_corners(PHYS(b), a >> 16 & 255); continue;
+		case 0x05: own_triangles(PHYS(b), a >> 16 & 255); continue;
+		case 0x07: if (sp_ < 24) { stack[sp_++] = pc; pc = PHYS(b); ends[sp_] = pc + (a >> 16 & 255) * 8; } continue;
+		case 0xBB: texture(a, b, a & 1); continue;
+		case 0xBD: case 0xBE: case 0xBF: continue;
 		}
 		if (kind == K_EX2) switch (op) {
 		case 0x01: { int n = a >> 12 & 255; corners(PHYS(b), n, (int)(a >> 1 & 127) - n); break; }

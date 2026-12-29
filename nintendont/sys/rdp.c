@@ -123,8 +123,8 @@ enum { V_T, V_S, V_SA };                            /* what differs from point t
 typedef struct { float t, k; } Aff;                 /* t * texture + k */
 static struct {
 	Look look;
-	float m[4][3], k[4][3];                         /* for r, g, b, a: constant part, times the colour, times its alpha */
-	u8 textured, shaded, foggy, solid;
+	float m[4][4], k[4][4];                         /* for r, g, b, a: constant part, times the colour, times its alpha, times both */
+	u8 textured, shaded, foggy, solid, cross;       /* cross: colour and alpha of the corners are multiplied somewhere */
 	u8 variant;                                     /* 1: the texture's alpha as colour, 2: calculated completely */
 	u8 inverse;                                     /* bits: these colours of the texture are the other way round */
 	const Tex *tex; float us, vs, uo, vo;           /* texels to 0..1 */
@@ -425,7 +425,7 @@ static u32 stamp;
 static u32 my_look;                                 /* draw_looks after the look of st was chosen */
 /* what the combiner amounts to in the last modes */
 typedef struct { u32 comb[2], prim, env, rest; } Mode;
-static struct { Mode mode; float m[4][3], k[4][3]; u8 variant, inverse, tex, t1; } modes[32];
+static struct { Mode mode; float m[4][4], k[4][4]; u8 variant, inverse, tex, t1; } modes[32];
 static void prepare(int tile, int textured, int shaded, int rect) {
 	Look *l = &st.look; int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
 	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++; my_look = draw_looks - 1; bright = shaded != 0;
@@ -441,22 +441,23 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		combine_prepare(); uses(&tex, &texa, &texrgb, &shade, &t1); if (!shaded) shade = 0;
 		if (!textured) tex = texa = texrgb = 0;
 		In q; float o[4]; int both = (texa && texrgb) || (t1 == 2 && textured);      /* alpha from another texture */
-		/* the sum for a texture of 0 and of 1, without colour, with it, with its alpha */
-		float at[2][3][4];
-		for (int i = 0; i < 2; i++) for (int s = 0; s < 3; s++) {
-			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = i; q.shade[c] = shaded && (c < 3 ? s == 1 : s == 2); }
+		/* the sum for a texture of 0 and of 1, without colour, with it, with its alpha, with both */
+		float at[2][4][4];
+		for (int i = 0; i < 2; i++) for (int s = 0; s < 4; s++) {
+			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = i; q.shade[c] = shaded && (c < 3 ? s & 1 : s >> 1); }
 			combine(&q, o); memcpy(at[i][s], o, sizeof o);
 		}
-		for (int c = 0; c < 4; c++) for (int s = 0; s < 3; s++) {
+		for (int c = 0; c < 4; c++) for (int s = 0; s < 4; s++) {
 			float k = at[0][s][c], m = at[1][s][c] - k;
 			if (s) k -= at[0][0][c], m -= at[1][0][c] - at[0][0][c];
+			if (s == 3) { k -= st.k[c][1] + st.k[c][2]; m -= st.m[c][1] + st.m[c][2]; if (fabsf(k) < .003f) k = 0; if (fabsf(m) < .003f) m = 0; }
 			st.k[c][s] = k; st.m[c][s] = m;
 		}
 		if (tex && !both) {                         /* is it really a straight line in the texture? */
 			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = .5f; q.shade[c] = 0; }
 			combine(&q, o); for (int c = 0; c < 3; c++) if (fabsf(o[c] - (st.k[c][0] + .5f * st.m[c][0])) > .01f) both = 1;
 			for (int c = 0; c < 4; c++) { q.t0[c] = q.t1[c] = .5f; q.shade[c] = bright; }
-			combine(&q, o); for (int c = 0; c < 3; c++) if (fabsf(o[c] - (at[0][1][c] + at[0][2][c] - at[0][0][c] + .5f * (at[1][1][c] - at[0][1][c] + at[1][2][c] - at[0][2][c] - at[1][0][c] + at[0][0][c]))) > .01f) both = 1;
+			combine(&q, o); for (int c = 0; c < 3; c++) if (fabsf(o[c] - .5f * (at[0][shaded ? 3 : 0][c] + at[1][shaded ? 3 : 0][c])) > .01f) both = 1;
 		}
 		if (!both && tex && st.k[3][0] + st.k[3][1] + st.k[3][2] != 0 && st.m[3][0] + st.m[3][1] + st.m[3][2] != 0 && (rdp.lo & 0x4000 || rdp.lo & 1)) both = 1;
 		if (texa && !texrgb) st.variant = 1;
@@ -466,10 +467,10 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			for (int c = 0; c < 3; c++) if (shade && dark < .01f) st.m[c][1] = 1; else st.m[c][0] = 1;
 			if (shade && fabsf(at[1][0][3]) < .01f && at[1][2][3] > .01f) st.m[3][2] = 1; else st.m[3][0] = 1;
 		} else for (int c = 0; c < 3 && tex; c++) {  /* less light where the texture is bright: turn it round */
-			float lo = st.m[c][0] + (st.m[c][1] < 0 ? st.m[c][1] : 0) + (st.m[c][2] < 0 ? st.m[c][2] : 0), hi = st.m[c][0] + (st.m[c][1] > 0 ? st.m[c][1] : 0) + (st.m[c][2] > 0 ? st.m[c][2] : 0);
-			if (lo < -.004f && hi <= .004f) { st.inverse |= 1 << c; for (int s = 0; s < 3; s++) { st.k[c][s] += st.m[c][s]; st.m[c][s] = -st.m[c][s]; } }
+			float lo = st.m[c][0] + (st.m[c][1] < 0 ? st.m[c][1] : 0) + (st.m[c][2] < 0 ? st.m[c][2] : 0) + (st.m[c][3] < 0 ? st.m[c][3] : 0), hi = st.m[c][0] + (st.m[c][1] > 0 ? st.m[c][1] : 0) + (st.m[c][2] > 0 ? st.m[c][2] : 0) + (st.m[c][3] > 0 ? st.m[c][3] : 0);
+			if (lo < -.004f && hi <= .004f) { st.inverse |= 1 << c; for (int s = 0; s < 4; s++) { st.k[c][s] += st.m[c][s]; st.m[c][s] = -st.m[c][s]; } }
 		}
-		if (!shaded) for (int c = 0; c < 4; c++) { st.k[c][1] = st.k[c][2] = st.m[c][1] = st.m[c][2] = 0; }
+		if (!shaded) for (int c = 0; c < 4; c++) { st.k[c][1] = st.k[c][2] = st.k[c][3] = st.m[c][1] = st.m[c][2] = st.m[c][3] = 0; }
 		if (t1 && !first_used) t1 |= 8;
 		modes[slot].mode = mo; memcpy(modes[slot].m, st.m, sizeof st.m); memcpy(modes[slot].k, st.k, sizeof st.k); modes[slot].variant = st.variant; modes[slot].inverse = st.inverse; modes[slot].tex = tex; modes[slot].t1 = t1;
 	known:;
@@ -530,12 +531,12 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 	l->depth = !z ? (l->list == L_OPAQUE ? F_ALWAYS : F_NEAR_OR_SAME) : !(lo & 16) ? F_ALWAYS : F_NEAR_OR_SAME;
 	l->write = z ? !!(lo & 32) : l->list != L_BLEND;
 	/* what the corners need */
-	st.shaded = 0; st.solid = 1;
+	st.shaded = 0; st.solid = 1; st.cross = 0; for (int c = 0; c < 3; c++) if (st.k[c][3] != 0 || st.m[c][3] != 0) { st.cross = st.shaded = 1; st.solid = 0; if (st.k[c][3] != 0) l->offset = st.textured; }
 	for (int c = 0; c < 4; c++) { if (st.k[c][1] != 0 || st.k[c][2] != 0 || st.m[c][1] != 0 || st.m[c][2] != 0) { st.shaded = 1; st.solid = 0; } if (c < 3 && (fabsf(st.k[c][0]) > .002f || st.k[c][1] != 0 || st.k[c][2] != 0)) l->offset = st.textured; }
 	if (st.foggy) { st.solid = 0; if (st.textured) l->offset = 1; }
-	const float (*v)[3] = st.textured ? st.m : st.k;
+	const float (*v)[4] = st.textured ? st.m : st.k;
 	st.direct = st.shaded && !st.foggy && !l->offset && v[0][1] == 1 && v[1][1] == 1 && v[2][1] == 1 && v[3][2] == 1 && v[3][0] == 0 && (!st.textured || (l->texalpha && st.k[3][0] == 0 && st.k[3][2] == 0));
-	for (int c = 0; c < 3; c++) if (v[c][0] != 0 || v[c][2] != 0) st.direct = 0;
+	for (int c = 0; c < 3; c++) if (v[c][0] != 0 || v[c][2] != 0 || st.cross) st.direct = 0;
 	rdp.dirty = 0;
 }
 
@@ -545,9 +546,10 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 	float c[4], o[4];
 	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; return; }
 	if (st.shaded) {
-		const float (*m)[3] = st.m, (*k)[3] = st.k; float a = p->a;
+		const float (*m)[4] = st.m, (*k)[4] = st.k; float a = p->a;
 		c[0] = m[0][0] + m[0][1] * p->r + m[0][2] * a; c[1] = m[1][0] + m[1][1] * p->g + m[1][2] * a; c[2] = m[2][0] + m[2][1] * p->b + m[2][2] * a; c[3] = m[3][0] + m[3][2] * a;
 		o[0] = k[0][0] + k[0][1] * p->r + k[0][2] * a; o[1] = k[1][0] + k[1][1] * p->g + k[1][2] * a; o[2] = k[2][0] + k[2][1] * p->b + k[2][2] * a; o[3] = k[3][0] + k[3][2] * a;
+		if (st.cross) for (int i = 0; i < 3; i++) { float x = (i == 0 ? p->r : i == 1 ? p->g : p->b) * a; c[i] += m[i][3] * x; o[i] += k[i][3] * x; }
 	} else for (int i = 0; i < 4; i++) { c[i] = st.m[i][0]; o[i] = st.k[i][0]; }
 	if (!st.textured) { for (int i = 0; i < 4; i++) c[i] = o[i], o[i] = 0; }
 	else if (!st.look.texalpha) c[3] = o[3] + c[3];
