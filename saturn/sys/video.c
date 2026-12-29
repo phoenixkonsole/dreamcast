@@ -710,7 +710,7 @@ static Tint lined(const Tint *t, u32 c, int ratio, int add) {
 	}
 	return o;
 }
-static int line_at(float y) { int j = y; return j < 0 ? 0 : j > 511 ? 511 : j; }
+static int line_at(float y) { const int j = y, last = height < 512 ? height - 1 : 511; return j < 0 ? 0 : j > last ? last : j; }      /* the middle of a quad may lie below the picture */
 static int alike(float y, float y1) { int j = line_at(y), e = j + 1; while (e < y1 && e < 512 && line_color[e] == line_color[j]) e++; return e; }
 
 /* one piece of a screen: dots x0..x1, y0..y1 of the picture; u, v: its first dot in the map */
