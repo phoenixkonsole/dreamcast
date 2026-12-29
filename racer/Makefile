@@ -3,7 +3,7 @@
 #   make DATA=folder                       -> with the cars and tracks of a Racer 0.5 folder you have
 #   make test                              -> converter and physics on this PC, needs no KallistiOS (but g++ -m32)
 # The source of Racer itself is not in this repository: tools/fetch.py gets it from racer.nl.
-B    := ../build/racer$(if $(TEST),-test$(MODE)$(NAME))
+B    := ../build/racer$(if $(TEST),-test$(MODE)$(NAME))$(if $(ALIGN),-align)
 O    := ../build/racer-original
 DATA ?= $(O)/data
 CARS := rcar rwheel rbody rsusp rengine rgearbox rdifferential rdriveline rsteer rwing rpacejka rrigid rtimeline renv rfilter
@@ -15,6 +15,12 @@ OLD  := -std=gnu++98 -fpermissive -w -fno-exceptions -fno-rtti
 FAST := -O2 -ffast-math -fno-finite-math-only -fsingle-precision-constant
 CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -fexec-charset=ISO-8859-1 -Wall -Wextra -Wno-missing-field-initializers \
         -ffunction-sections -fdata-sections -MMD -MP $(if $(TEST),-DRACER_TEST=$(TEST) -DRACER_TEST_MODE=$(or $(MODE),0) $(NET))
+# finds what only the real console refuses, see tests/align.c
+ifdef ALIGN
+FLAG += -fsanitize=alignment
+CF   += -fsanitize=alignment
+WRAP := $(foreach f,mat_load mat_store mat_apply pvr_txr_load sq_cpy spu_memload_sq cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 ODE   = $(notdir $(basename $(wildcard $(O)/source/src/libs/ode/*.cpp $(O)/source/src/libs/ode/*.c)))
 OBJ   = $(addprefix $(1)/,$(addsuffix .o,$(CARS) $(D3) $(QLIB) $(addprefix ode/,$(ODE)) sim world driver replay net))
 GOT  := $(O)/source/.got $(O)/data/.got
@@ -49,9 +55,11 @@ endef
 $(eval $(call rules,$(B),kos-c++,kos-cc))
 $(eval $(call rules,$(B)/host,g++ -m32 -g -DSIM_QUIET,gcc -m32 -g))
 
-$(B)/racer.elf: $(call OBJ,$(B)) $(addprefix $(B)/,gfx.o sound.o line.o main.o)
-	kos-c++ -o $@ $^ -Wl,--gc-sections -lppp -lm
+$(B)/racer.elf: $(call OBJ,$(B)) $(addprefix $(B)/,gfx.o sound.o line.o main.o $(if $(ALIGN),align.o))
+	kos-c++ -o $@ $^ $(WRAP) -Wl,--gc-sections -lppp -lm
 	@sh-elf-size $@
+
+$(B)/align.o: tests/align.c Makefile ; kos-cc $(CF) -c $< -o $@
 
 $(B)/host/drive: $(call OBJ,$(B)/host) tests/drive.cpp
 	g++ -m32 -g -o $@ $^ -Wl,--gc-sections -lm

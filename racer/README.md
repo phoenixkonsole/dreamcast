@@ -53,6 +53,7 @@ Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md), Eintrag â
 ```sh
 make -C racer                        # build/racer/racer.cdi und gdi/; holt Quelltext und Daten von racer.nl
 make -C racer DATA=/ordner/racer     # mit deinen Autos und Strecken
+make -C racer ALIGN=1 TEST=60 MODE=0 ../build/racer-test0-align/racer.elf   # meldet Zugriffe, die nur die echte Konsole ablehnt
 make -C racer test                   # Physik, Gegner und Umsetzer auf dem PC (braucht g++ -m32)
 ```
 
