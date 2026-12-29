@@ -29,6 +29,11 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include <string.h>
 #include "blockstream.h"
+
+// the numbers in a script are not at addresses that fit: the SH4 stops there
+typedef int intAny_t __attribute__(( aligned( 1 ), may_alias ));
+typedef unsigned unsignedAny_t __attribute__(( aligned( 1 ), may_alias ));
+typedef float floatAny_t __attribute__(( aligned( 1 ), may_alias ));
 #include "g_local.h"
 
 /*
@@ -117,7 +122,7 @@ ReadMember
 
 int CBlockMember::ReadMember( char **stream, int *streamPos )
 {
-	m_id = LittleLong(*(int *) (*stream + *((int *)streamPos)));
+	m_id = LittleLong(*(intAny_t *) (*stream + *((int *)streamPos)));
 	*streamPos += sizeof( int );
 
 	if ( m_id == ID_RANDOM )
@@ -130,7 +135,7 @@ int CBlockMember::ReadMember( char **stream, int *streamPos )
 	}
 	else
 	{
-		m_size = LittleLong(*(int *) (*stream + *streamPos));
+		m_size = LittleLong(*(intAny_t *) (*stream + *streamPos));
 		*streamPos += sizeof( int );
 		m_data = ICARUS_Malloc( m_size );
 		memcpy( m_data, (*stream + *streamPos), m_size );
@@ -442,7 +447,7 @@ unsigned CBlockStream::GetUnsignedInteger( void )
 {
 	unsigned data;
 
-	data = *(unsigned *) (m_stream + m_streamPos);
+	data = *(unsignedAny_t *) (m_stream + m_streamPos);
 	m_streamPos += sizeof( data );
 
 	return data;
@@ -458,7 +463,7 @@ int	CBlockStream::GetInteger( void )
 {
 	int data;
 
-	data = *(int *) (m_stream + m_streamPos);
+	data = *(intAny_t *) (m_stream + m_streamPos);
 	m_streamPos += sizeof( data );
 
 	return data;
@@ -474,7 +479,7 @@ long CBlockStream::GetLong( void )
 {
 	long data;
 
-	data = *(int *) (m_stream + m_streamPos);
+	data = *(intAny_t *) (m_stream + m_streamPos);
 	m_streamPos += sizeof( data );
 
 	return data;
@@ -490,7 +495,7 @@ float CBlockStream::GetFloat( void )
 {
 	float data;
 
-	data = *(float *) (m_stream + m_streamPos);
+	data = *(floatAny_t *) (m_stream + m_streamPos);
 	m_streamPos += sizeof( data );
 
 	return data;
