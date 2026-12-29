@@ -11,7 +11,7 @@ export QRX_CFLAGS := -fsanitize=alignment -DQRX_ALIGN
 WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy sq_set16 sq_set32 spu_memload spu_memload_sq cdrom_read_sectors_ex cdrom_stream_request,-Wl,--wrap=$(f))
 endif
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation -Wno-misleading-indentation
-KSRC := main align video qgl qhg qflat draw input sound midi net proc loader ramfs console cmds shell aros_glue
+KSRC := main align video qgl qhg qflat draw input pad sound midi net proc loader ramfs console cmds shell aros_glue
 ASRC := aros_exec aros_dos aros_gfx aros_intui aros_gadtools aros_gfx2
 KOBJ := $(KSRC:%=$(O)/k/%.o) $(ASRC:%=$(O)/k/%.o) $(O)/k/exports.o $(O)/k/data.o
 PROTO := $(wildcard sdk/include/proto/*.h)

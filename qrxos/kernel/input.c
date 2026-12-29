@@ -1,16 +1,14 @@
-/* Mouse, keyboard and controller on the Maple bus, turned into window events.
- * Without a mouse the controller moves the pointer: stick or pad, A left, B right button,
- * Start the QRX menu, X the overview, Y Return. */
+/* Mouse and keyboard on the Maple bus, turned into window events. The controller: pad.c */
 #include "kernel.h"
 #include <dc/maple.h>
 #include <dc/maple/mouse.h>
 #include <dc/maple/keyboard.h>
-#include <dc/maple/controller.h>
 #include <dc/flashrom.h>
 #include <dc/vblank.h>
 #include <string.h>
 
 int input_debug;
+int pad_pointer;                                        /* 1 a large one, for the controller; 2 none, it plays */
 int input_have_mouse, input_have_kbd, input_have_pad, input_kbd_region;
 static volatile int sum[3];
 static volatile unsigned mbtn, mclicked;
@@ -142,6 +140,7 @@ static void moved(void)
     if (w) post(w, QEV_MMOVE, 0);
 }
 
+static int keys_to_desk = 1;
 static void key_event(int key, int down, int rep, unsigned kmods, int leds, int region)
 {
     QEvent e = { 0 };
@@ -160,7 +159,7 @@ static void key_event(int key, int down, int rep, unsigned kmods, int leds, int 
     if (key == KBD_KEY_TAB) e.ch = 9;
     if (key == KBD_KEY_ESCAPE) e.ch = 27;
     if ((last_mods & QMOD_CTRL) && key >= KBD_KEY_A && key <= KBD_KEY_Z) e.ch = kbd_key_to_ascii(key, region, (kbd_mods_t){ 0 }, (kbd_leds_t){ 0 }) & 31;
-    if (shell_hotkey(&e)) return;
+    if (keys_to_desk && shell_hotkey(&e)) return;
     if (wm_active) qwin_post(wm_active, &e);
 }
 
@@ -179,34 +178,19 @@ int input_char(int key, unsigned mods)
     return (uint8_t)kbd_key_to_ascii(key, r, m, l);
 }
 
-static void pad(void)
+/* for pad.c: hot: the desktop's own shortcuts too */
+void input_key(int key, int down, int rep, unsigned kmods, int hot)
 {
-    static uint32_t was;
-    static float fx, fy;
-    maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    cont_state_t *s = d ? (cont_state_t *)maple_dev_status(d) : NULL;
-    uint32_t now, ch;
-    float vx = 0, vy = 0;
-    static float speed;
-    input_have_pad = d != NULL;
-    if (!s) return;
-    now = s->buttons; ch = now ^ was; was = now;
-    if (s->joyx > 12 || s->joyx < -12) vx = s->joyx / 128.0f;
-    if (s->joyy > 12 || s->joyy < -12) vy = s->joyy / 128.0f;
-    if (now & CONT_DPAD_LEFT) vx = -0.45f;
-    if (now & CONT_DPAD_RIGHT) vx = 0.45f;
-    if (now & CONT_DPAD_UP) vy = -0.45f;
-    if (now & CONT_DPAD_DOWN) vy = 0.45f;
-    if (vx != 0 || vy != 0) {
-        if (speed < 7) speed += 0.35f;
-        fx += vx * (2 + speed); fy += vy * (2 + speed);
-        if ((int)fx || (int)fy) { wm_mx += (int)fx; wm_my += (int)fy; fx -= (int)fx; fy -= (int)fy; moved(); }
-    } else speed = 0;
-    if (ch & CONT_A) button(QBTN_LEFT, !!(now & CONT_A));
-    if (ch & CONT_B) button(QBTN_RIGHT, !!(now & CONT_B));
-    if (ch & now & CONT_START) shell_home();
-    if (ch & now & CONT_X) shell_overview(!expo_on);
-    if (ch & CONT_Y) key_event(KBD_KEY_ENTER, !!(now & CONT_Y), 0, 0, 0, KBD_REGION_US);
+    keys_to_desk = hot;
+    key_event(key, down, rep, kmods, 0, input_kbd_region);
+    keys_to_desk = 1;
+}
+void input_button(int b, int down) { button(b, down); }
+void input_moved(void) { moved(); }
+void input_wheel(int n)
+{
+    QWin *w = wm_at(wm_mx, wm_my);
+    if (w) { QEvent e = { QEV_WHEEL }; e.x = wm_mx - w->x; e.y = n; e.ms = qrx_ms(); qwin_post(w, &e); }
 }
 
 /* Control, Shift, Alt and the S keys are no keys to KOS, only a state. Games fire with them, so they are
@@ -229,6 +213,7 @@ void input_poll(void)
     input_have_mouse = maple_enum_type(0, MAPLE_FUNC_MOUSE) != NULL;
     input_have_kbd = maple_enum_type(0, MAPLE_FUNC_KEYBOARD) != NULL;
     if (d[0] || d[1]) {
+        pad_pointer = 0;
         int k = cfg.mouse_speed ? cfg.mouse_speed : 2, f = (d[0] > 8 || d[0] < -8 || d[1] > 8 || d[1] < -8) && !input_debug ? k : 1;
         wm_mx += d[0] * (k > 1 ? f : 1); wm_my += d[1] * (k > 1 ? f : 1);
         moved();
@@ -256,7 +241,7 @@ void input_poll(void)
         kbd_state_t *st = k ? kbd_get_state(k) : NULL;
         mod_keys(st ? st->cond.modifiers.raw : 0, st ? st->cond.leds.raw : 0, st ? st->region : KBD_REGION_US);
     }
-    pad();
+    pad_poll();
     if (input_debug) {                                  /* tests follow the pointer on the serial line */
         static int lx = -1, ly;
         static uint32_t last;
