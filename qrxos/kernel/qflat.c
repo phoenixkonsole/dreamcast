@@ -33,7 +33,7 @@ void qflat_close(void) { qflat_proc_gone(proc_current()); }
 static int bufs(QProc *p)                       /* locked: what qflat needs of the main memory */
 {
     if (f.proc && f.proc != p) return 0;
-    if (!f.t) f.t = calloc(MAXT, sizeof *f.t);
+    if (!f.t && (f.t = memalign(32, MAXT * sizeof *f.t))) memset(f.t, 0, MAXT * sizeof *f.t);       /* the headers want to be at a multiple of 32 */
     if (!f.tmp) f.tmp = memalign(32, 256 * 256 * 2);
     f.proc = p;
     return f.t && f.tmp;

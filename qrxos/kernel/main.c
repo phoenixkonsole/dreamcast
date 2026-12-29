@@ -22,6 +22,9 @@ int main(void)
     cfg_apply();
     qrx_meminfo(&f, &t, &v);
     qrx_log("QRX OS One is up: %lu KB free, %lu KB of video memory", (unsigned long)f / 1024, (unsigned long)v / 1024);
+#ifdef QRX_ALIGN
+    { extern int align_selftest(void); align_selftest(); }
+#endif
     thd_set_prio(thd_current, 8);                       /* before the programs, after the mixer */
     net_start();
     {   /* tests and special discs: commands run at the start */

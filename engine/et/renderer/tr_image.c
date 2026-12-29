@@ -49,6 +49,18 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 
+/* numbers in the header of a picture: at any address, the SH-4 stops at an odd one */
+static short R_ShortAt( const void *p ) {
+	short v;
+	memcpy( &v, p, sizeof( v ) );
+	return v;
+}
+static int R_LongAt( const void *p ) {
+	int v;
+	memcpy( &v, p, sizeof( v ) );
+	return v;
+}
+
 static void LoadBMP( const char *name, byte **pic, int *width, int *height );
 static void LoadTGA( const char *name, byte **pic, int *width, int *height );
 static void LoadJPG( const char *name, byte **pic, int *width, int *height );
@@ -1063,33 +1075,33 @@ static void LoadBMP( const char *name, byte **pic, int *width, int *height ) {
 
 	bmpHeader.id[0] = *buf_p++;
 	bmpHeader.id[1] = *buf_p++;
-	bmpHeader.fileSize = LittleLong( *( long * ) buf_p );
+	bmpHeader.fileSize = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.reserved0 = LittleLong( *( long * ) buf_p );
+	bmpHeader.reserved0 = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.bitmapDataOffset = LittleLong( *( long * ) buf_p );
+	bmpHeader.bitmapDataOffset = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.bitmapHeaderSize = LittleLong( *( long * ) buf_p );
+	bmpHeader.bitmapHeaderSize = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.width = LittleLong( *( long * ) buf_p );
+	bmpHeader.width = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.height = LittleLong( *( long * ) buf_p );
+	bmpHeader.height = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.planes = LittleShort( *( short * ) buf_p );
+	bmpHeader.planes = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	bmpHeader.bitsPerPixel = LittleShort( *( short * ) buf_p );
+	bmpHeader.bitsPerPixel = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	bmpHeader.compression = LittleLong( *( long * ) buf_p );
+	bmpHeader.compression = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.bitmapDataSize = LittleLong( *( long * ) buf_p );
+	bmpHeader.bitmapDataSize = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.hRes = LittleLong( *( long * ) buf_p );
+	bmpHeader.hRes = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.vRes = LittleLong( *( long * ) buf_p );
+	bmpHeader.vRes = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.colors = LittleLong( *( long * ) buf_p );
+	bmpHeader.colors = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
-	bmpHeader.importantColors = LittleLong( *( long * ) buf_p );
+	bmpHeader.importantColors = LittleLong( R_LongAt( buf_p ) );
 	buf_p += 4;
 
 	memcpy( bmpHeader.palette, buf_p, sizeof( bmpHeader.palette ) );
@@ -1150,7 +1162,7 @@ static void LoadBMP( const char *name, byte **pic, int *width, int *height ) {
 				*pixbuf++ = 0xff;
 				break;
 			case 16:
-				shortPixel = *( unsigned short * ) pixbuf;
+				shortPixel = (unsigned short)R_ShortAt( pixbuf );
 				pixbuf += 2;
 				*pixbuf++ = ( shortPixel & ( 31 << 10 ) ) >> 7;
 				*pixbuf++ = ( shortPixel & ( 31 << 5 ) ) >> 2;
@@ -1388,18 +1400,18 @@ void LoadTGA( const char *name, byte **pic, int *width, int *height ) {
 	targa_header.colormap_type = *buf_p++;
 	targa_header.image_type = *buf_p++;
 
-	targa_header.colormap_index = LittleShort( *(short *)buf_p );
+	targa_header.colormap_index = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	targa_header.colormap_length = LittleShort( *(short *)buf_p );
+	targa_header.colormap_length = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
 	targa_header.colormap_size = *buf_p++;
-	targa_header.x_origin = LittleShort( *(short *)buf_p );
+	targa_header.x_origin = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	targa_header.y_origin = LittleShort( *(short *)buf_p );
+	targa_header.y_origin = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	targa_header.width = LittleShort( *(short *)buf_p );
+	targa_header.width = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
-	targa_header.height = LittleShort( *(short *)buf_p );
+	targa_header.height = LittleShort( R_ShortAt( buf_p ) );
 	buf_p += 2;
 	targa_header.pixel_size = *buf_p++;
 	targa_header.attributes = *buf_p++;

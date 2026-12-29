@@ -1,5 +1,8 @@
 /* Runs JavaScript files for tests and measurements, on the PC (qemu-sh4) and the
  * console, see js.sh. (c) 2026 Pascal Papara, GPL v2 */
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,6 +119,9 @@ static void *thread(void *p)
 }
 int main(void)
 {
+#ifdef __linux__
+	prctl(PR_SET_UNALIGN, PR_UNALIGN_SIGBUS, 0, 0, 0);    /* as the real SH-4 */
+#endif
 	kthread_attr_t a = { .stack_size = 256 * 1024, .prio = PRIO_DEFAULT, .label = "js" };
 	thd_join(thd_create_ex(&a, thread, NULL), NULL);
 	for (;;)
