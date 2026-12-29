@@ -1823,6 +1823,46 @@ void text(float x, float y, const char *s, uint32_t c, float k = 1, bool center 
     }
 }
 
+// Zeile eines Menüs: die gewählte liegt auf einem Balken, mit Pfeilen, wo links und rechts etwas ändern
+void option(float y, const char *s, bool on, float k, bool less = false, bool more = false, float time = 0) {
+    s = text::tr(s);
+    const float half = width(s, k) / 2, sway = 2 * sinf(time * 5);
+    if (on) rect(M_FILL, 320 - half - 40, y - 2, half * 2 + 80, 27 * k + 1, 100, 0xa0583010);
+    text(320, y, s, on ? 0xffffe8a0 : 0xb8ffffff, k, true);
+    if (on && less) text(320 - half - 22 - sway, y, "<", 0xffffe8a0, k, true);
+    if (on && more) text(320 + half + 22 + sway, y, ">", 0xffffe8a0, k, true);
+}
+
+// Seite „Steuerung“: Belegung des Geräts, mit dem zuletzt gespielt wurde, und die Einstellungen
+void panel(const Game &g) {
+    static const char *const HELP[][3] = {
+        {"Stick", "Maus oder Pfeiltasten", "umsehen"},
+        {"Y / A", "W / S", "vor und zurück"},
+        {"X / B", "A / D", "nach links und rechts"},
+        {"R", "Linke Maustaste", "schießen, schlagen"},
+        {"L", "Rechte Maustaste", "zielen, Schild heben"},
+        {"Steuerkreuz oben", "Leertaste", "springen"},
+        {"Steuerkreuz unten", "C", "ducken und aufstehen"},
+        {"Steuerkreuz links", "Umschalt halten", "laufen"},
+        {"Steuerkreuz rechts", "R", "nachladen, Schildstoß"},
+        {"START", "Esc", "Pausenmenü"}};
+    rect(M_FILL, 0, 0, 640, 480, 98, 0xb0000000);
+    text(320, 32, "Steuerung", 0xffffe8b0, 1.4f, true);
+    float y = 88;
+    for (const auto &h : HELP) {
+        const char *key = text::tr(h[g.keys]);
+        text(296 - width(key, .72f), y, key, 0xffffe8a0, .72f);
+        text(320, y, h[2], 0xffffffff, .72f);
+        y += 23;
+    }
+    char line[64];
+    snprintf(line, sizeof line, "%s: %d", text::tr("Empfindlichkeit"), g.handling.sense);
+    option(334, line, g.slot == Game::SLOT_SENSE, .85f, g.handling.sense > 1, g.handling.sense < Handling::MOST, g.time);
+    option(363, g.handling.flip ? text::tr("Hoch und runter umkehren: an") : text::tr("Hoch und runter umkehren: aus"), g.slot == Game::SLOT_FLIP, .85f, true, true, g.time);
+    option(392, "Zurück", g.slot == Game::SLOT_BACK, .85f);
+    text(320, 432, g.keys ? "Pfeiltasten: wählen und ändern   ESC: zurück" : "Steuerkreuz: wählen und ändern   B: zurück", 0xc0ffffff, .62f, true);
+}
+
 void subtitle(const Game &g) {
     if (g.lineTime > 0) {
         uint32_t a = uint32_t(clamp(g.lineTime * 2, 0, 1) * 255) << 24;
@@ -1875,6 +1915,11 @@ void hud(const Game &g) {
         rect(M_FILL, 0, 0, 640, 480, 90, uint32_t((shore::THROWN + shore::SURFACE + 3 - g.stageTime) * 22) << 24 | 0x701008);
     if (g.white > 0) rect(M_FILL, 0, 0, 640, 480, 95, uint32_t(g.white * 255) << 24 | 0xf0fffa);
     if (g.black > 0) rect(M_FILL, 0, 0, 640, 480, 96, uint32_t(clamp(g.black, 0, 1) * 255) << 24);
+    const char *goal = inRing ? ring::GOALS[g.arc] : inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
+    if (g.paused) {                                     // im Menü stört die Anzeige, aber die Aufgabe hilft
+        if (!g.panel && *goal) text(320, 112, goal, 0xfff4e8b0, .9f, true);
+        return;
+    }
     if (onBeach && g.beach == shore::LANDING && (g.sunk > 0 || g.stageTime < shore::THROWN)) { subtitle(g); return; }      // wie im Film: nichts im Bild
     if (strikeTime >= 0) {                              // der Einschlag gehört ganz dem Bild
         if (shot) { rect(M_FILL, 0, 0, 640, 46, 94, 0xff000000); rect(M_FILL, 0, 434, 640, 46, 94, 0xff000000); }
@@ -1994,7 +2039,6 @@ void hud(const Game &g) {
     if (inDoom) drawBarsAndClock(g);
     if (inRing) ringBars(g);
     else if (inNeon) neonBars(g);
-    const char *goal = inRing ? ring::GOALS[g.arc] : inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
@@ -2612,23 +2656,20 @@ void frame(const Game &g) {
             if (!bare) budget += HUD_SHARE;
             hud(g);
         }
-        if (g.screen == Game::TITLE) {
+        if (g.screen == Game::TITLE && g.panel) panel(g);
+        else if (g.screen == Game::TITLE) {
             text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
             text(320, 156, "Vietnam, 1968", 0xffffffff, .9f, true);
             const int top = g.resumable() ? Game::CONTINUE : Game::CHAPTER;
-            float y = 344 - (Game::CHAPTER - top) * 29;
-            for (int row = top; row <= Game::LANGUAGE; ++row, y += 29) {
+            float y = 322 - (Game::CHAPTER - top) * 29;
+            for (int row = top; row <= Game::CONTROLS; ++row, y += 29) {
                 const bool on = row == g.row;
                 char line[80];
                 const char *s = CHAPTERS[row == Game::CONTINUE ? g.saved.chapter : g.pick];
                 if (row == Game::CONTINUE) { snprintf(line, sizeof line, "%s – %s", text::tr("Weiterspielen"), text::tr(s)); s = line; }
                 if (row == Game::LANGUAGE) s = "Sprache: Deutsch";
-                text(320, y, s, on ? 0xffffe8a0 : 0xa8ffffff, .85f, true);
-                if (on && row != Game::CONTINUE) {         // Pfeile neben der gewählten Zeile
-                    const float w = width(text::tr(s), .85f) / 2 + 22, sway = 2 * sinf(g.time * 5);
-                    if (row == Game::LANGUAGE || g.pick > 1) text(320 - w - sway, y, "<", 0xffffe8a0, .85f, true);
-                    if (row == Game::LANGUAGE || g.pick < Game::CHAPTERS) text(320 + w + sway, y, ">", 0xffffe8a0, .85f, true);
-                }
+                if (row == Game::CONTROLS) s = "Steuerung";
+                option(y, s, on, .85f, row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick > 1), row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick < Game::CHAPTERS), g.time);
             }
             if (sinf(g.time * 3) > -.4f) text(320, 418, g.keys ? "ENTER drücken" : "START drücken", 0xffffe8a0, .8f, true);
             if (g.notice == Game::NO_CARD) text(320, 446, "Keine Memory Card: Der Spielstand wird nicht gesichert", 0xb0ffffff, .55f, true);
@@ -2638,12 +2679,14 @@ void frame(const Game &g) {
             text(320, 200, "Du bist gefallen", 0xffe8c0a0, 1.5f, true);
             if (g.screenTime > 1.5f) text(320, 262, g.keys ? "ENTER: noch einmal versuchen" : "START: noch einmal versuchen", 0xffffffff, .9f, true);
         }
-        if (g.paused) {
+        if (g.paused && g.panel) panel(g);
+        else if (g.paused) {
             rect(M_FILL, 0, 0, 640, 480, 97, 0x90000000);
-            text(320, 150, "Pause", 0xffffe8b0, 1.6f, true);
-            text(320, 220, "Weiter", g.choice ? 0xa8ffffff : 0xffffe8a0, .95f, true);
-            text(320, 252, "Zum Titelbild", g.choice ? 0xffffe8a0 : 0xa8ffffff, .95f, true);
-            if (g.choice) text(320, 288, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
+            text(320, 146, "Pause", 0xffffe8b0, 1.6f, true);
+            option(216, "Weiter", g.choice == Game::RESUME, .95f);
+            option(248, "Steuerung", g.choice == Game::SETUP, .95f);
+            option(280, "Zum Titelbild", g.choice == Game::QUIT, .95f);
+            if (g.choice == Game::QUIT) text(320, 318, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
         }
     } else cards(g);
     if (g.notice >= Game::WRITING && g.noticeTime > 0 && !(onBeach && g.screen == Game::PLAY && g.beach == shore::LANDING)) {

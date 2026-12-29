@@ -12,7 +12,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 STRING = r'"(?:[^"\\]|\\.)*"'
 JOINED = rf'{STRING}(?:\s*{STRING})*'
 SAME = {"GAME OVER", "SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
-        "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Captain Reed", "Ada", "Colonel Ashcombe", "Pfc. Weiss", "Lt. Callahan", "Cpl. Moreno", "MG 42", "Mira", "VESTA", "Akhar sethu! Mar okhuun … sethu mar!", ""}
+        "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Captain Reed", "Ada", "Colonel Ashcombe", "Pfc. Weiss", "Lt. Callahan", "Cpl. Moreno", "MG 42", "Mira", "VESTA", "%s: %d", "Stick", "Y / A", "X / B", "W / S", "A / D", "R", "L", "C", "START", "Esc", "Akhar sethu! Mar okhuun … sethu mar!", ""}
 
 
 def value(s):
@@ -42,7 +42,7 @@ for name in ("story.h", "night.h", "valley.h", "ice.h", "city.h", "war.h", "shor
     assert not rest, f"{name}: nicht zugeordnet {rest}"
 for name in ("render.cpp", "town.inc", "field.inc", "strand.inc", "impact.inc", "neon.inc", "ring.inc", "main.cpp"):
     s = code(name)
-    for m in re.findall(r"(?:\btext\(|\bbar\(|\btr\(|\bloading\(|CHAPTERS\[\] = |TITLES\[\] = |says\[\] = |\bs = \")[^;]*;", s):
+    for m in re.findall(r"(?:\btext\(|\bbar\(|\btr\(|\bloading\(|CHAPTERS\[\] = |TITLES\[\] = |says\[\] = |HELP\[\]\[3\] = |\boption\(|\bs = \")[^;]*;", s):
         other |= set(strings(m))
 table = [(value(a), value(b)) for a, b in re.findall(rf'(?m)^    \{{({STRING}), ({STRING})\}},$', (SRC / "text.cpp").read_text())]
 de = dict(table)
