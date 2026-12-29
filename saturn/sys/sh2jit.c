@@ -1622,7 +1622,7 @@ static int divides;
  * one, 0, may be slept over, the other processor waits for it */
 static struct { u32 at; u8 val, was, changed; } lent[4]; static int lents;
 /* And one that counts its rounds in the memory, to see how much time is left over (Die Hard Arcade): it gets what it would have counted */
-static struct { u32 at, val, start; s32 by; int far; } score;
+static struct { u32 at, val, start; s32 by, first; int far, begun; } score;
 static u32 watched(u32 a, int size) {
 	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
@@ -1699,7 +1699,7 @@ static void consider(SH2_struct *c) {
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
-	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
+	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = score.begun = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
 	for (int n = 0; n < 500 && !spoiled; n++) { steps = n;
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
@@ -1720,7 +1720,7 @@ static void consider(SH2_struct *c) {
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
 			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
-				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = began = dream->cycles; score.start = score.val; continue; }
+				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = began = dream->cycles; score.begun = !!score.at; score.first = score.val - score.start; score.start = score.val; continue; }
 				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
 				 * count far ahead has to end the same way: so do all between */
 				if (rounds > 2 || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
@@ -1741,6 +1741,9 @@ static void consider(SH2_struct *c) {
 				const s32 by = score.val - score.start; const u32 took = dream->cycles - began;
 				if (score.far && by != score.by) break;
 				if (!score.far) {
+					/* What is written once is no count but news for the other processor, and it has to get there (the films of
+					 * Flash Sega Saturn stood still: the second one slept before it had said that it was done) */
+					if (!by || (score.begun && score.first != by)) break;
 					if (by > 4 || by < -4 || pushes || lents || divides) break;
 					score.far = 1; score.by = by; score.val += by * AHEAD; score.start = score.val; began = dream->cycles; was.regs = dream->regs; continue;
 				}
