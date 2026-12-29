@@ -1559,6 +1559,13 @@ static void FASTCALL ScuDMA(scudmainfo_struct *dmainfo) {
       DoDMA(dmainfo->ReadAddress, ReadAdd, dmainfo->WriteAddress, WriteAdd,
             dmainfo->TransferNumber);
 
+      /* The addresses go on in the registers if the mode says so (the films of Shiroki Majo set the source once for 112 lines) */
+      u32 *const from[] = { &ScuRegs->D0R, &ScuRegs->D1R, &ScuRegs->D2R }, *const to[] = { &ScuRegs->D0W, &ScuRegs->D1W, &ScuRegs->D2W };
+      if (dmainfo->ModeAddressUpdate & 0x10000 && ReadAdd)
+         *from[dmainfo->mode] = dmainfo->ReadAddress + dmainfo->TransferNumber;
+      if (dmainfo->ModeAddressUpdate & 0x100)
+         *to[dmainfo->mode] = dmainfo->WriteAddress + dmainfo->TransferNumber / ((dmainfo->WriteAddress & 0x1FFFFFFF) - 0x5A00000 < 0x5F0000 ? 2 : 4) * WriteAdd;
+
       switch(dmainfo->mode) {
          case 0:
             ScuSendLevel0DMAEnd();
