@@ -92,13 +92,13 @@ dabei, auch **Snatcher nicht**.
 | The Lost World | Film | 100 % | 95 % der Zeit | 98 % | 58 | 97 % |
 | NBA-Basketball | Film | 100 % | 96 % der Zeit | 99 % | 59 | 98 % |
 | Enemy Zero | Film | 100 % | 99 % der Zeit | 99 % | 32 | 79 % |
-| Panzer Dragoon Saga | Film | 83 % | 10 % der Zeit | 81 % | 22 | 71 % |
-| Shining Force III | beide Kämpfe der Demo | 99 % | 85 % der Zeit | 95 % | 28 | 77 % |
-| Grandia: Prelude | Stadt, Dungeon | 99 % | 75 % der Zeit | 85 % | 27 | 74 % |
-| Burning Rangers | erste Mission | 100 % | 62 % der Zeit | 83 % | 25 | 76 % |
+| Panzer Dragoon Saga | Film | 87 % | 7 % der Zeit | 84 % | 22 | 70 % |
+| Shining Force III | beide Kämpfe der Demo | 99 % | 93 % der Zeit | 98 % | 30 | 77 % |
+| Grandia: Prelude | Stadt, Dungeon | 99 % | 67 % der Zeit | 89 % | 34 | 79 % |
+| Burning Rangers | erste Mission | 97 % | 50 % der Zeit | 72 % | 30 | 78 % |
 | The House of the Dead | erstes Kapitel | 99 % | 92 % der Zeit | 98 % | 46 | 90 % |
-| WipeOut 2097 | Rennen | 99 % | 84 % der Zeit | 94 % | 44 | 90 % |
-| Sonic R (Demo) | Rennen | 99 % | 76 % der Zeit | 78 % | 41 | 91 % |
+| WipeOut 2097 | Rennen | 99 % | 94 % der Zeit | 97 % | 48 | 93 % |
+| Sonic R (Demo) | Rennen | 99 % | 72 % der Zeit | 76 % | 26 | 72 % |
 | Machi | Erzählung mit Filmen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
 | Winter Heat | Film | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |
 | Maria Renard's Revenge (Homebrew) | mehrere Level | 99 % | 100 % der Zeit | 99 % | 58 | 100 % |
@@ -115,11 +115,11 @@ laufen alle elf Einträge.
 „Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
 nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
 69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
-Am schwersten sind die großen Räume von Burning Rangers (bis hinunter auf 55 %), der Film im Vorspann von Grandia (80 %) und der von
-Panzer Dragoon Saga.
+Am schwersten sind die großen Räume von Burning Rangers (bis hinunter auf 64 %), der Kameraflug vor dem Rennen in Sonic R, der Film im Vorspann
+von Grandia (90 %) und der von Panzer Dragoon Saga.
 
 Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
-Die Hard Arcade, Worldwide Soccer '97, Athlete Kings, Daytona USA und zwei Homebrew-Programmen probiert, die VMU mit einem davon.
+Die Hard Arcade, Worldwide Soccer '97, Athlete Kings, Daytona USA, Burning Rangers, Grandia und zwei Homebrew-Programmen probiert, die VMU mit einem davon.
 Für die SD-Karte stand im Test nur eine Ablage im Speicher bereit, keine echte Karte.
 
 Es fehlen: Stimmen, die einander modulieren (FM, sie klingen vereinfacht), die Effekte des Soundchips, Mosaik und andere seltene

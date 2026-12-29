@@ -332,7 +332,9 @@ name##_slow: ;\
 	mov.l	@r15+,r2 ;\
 	rts ;\
 	add	#4,r15
-#define STORE(name, cname, access, order, move) \
+/* near code (8): what is there already, or a write known to hit no code (jit_harm), needs no help. as, get: the value as move
+ * reads it, and that; bits: the size as in jit_harm */
+#define STORE(name, cname, access, order, move, as, get, bits) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
@@ -369,12 +371,39 @@ name##_on: ;\
 	shld	r0,r1 ;\
 	mov	r1,r0 ;\
 	tst	#1,r0 ;\
-	bf	3f ;\
+	bf	8f ;\
 4:	not	r11,r1 ;\
 	mov.l	@r15+,r0 ;\
 	and	r1,r0 ;\
 	mov.l	@(4,r15),r1 ;\
 	access ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#4,r15 ;\
+8:	mov.l	r3,@-r15 ;\
+	not	r11,r1 ;\
+	mov.l	@(4,r15),r0 ;\
+	and	r1,r0 ;\
+	mov.l	@(12,r15),r1 ;\
+	get ;\
+	as ;\
+	cmp/eq	r1,r3 ;\
+	bt	9f ;\
+	mov.l	@(4,r15),r0 ;\
+	mov.l	93f,r1 ;\
+	mov.l	94f,r3 ;\
+	and	r0,r1 ;\
+	and	#0xFC,r0 ;\
+	mov.l	@(r0,r3),r3 ;\
+	mov.l	95f,r0 ;\
+	or	r0,r1 ;\
+	cmp/eq	r1,r3 ;\
+	bf/s	3f ;\
+	mov.l	@r15+,r3 ;\
+	bra	4b ;\
+	nop ;\
+9:	mov.l	@r15+,r3 ;\
+	add	#4,r15 ;\
 	mov.l	@r15+,r2 ;\
 	rts ;\
 	add	#4,r15 ;\
@@ -406,6 +435,9 @@ name##_on: ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
 2:	.long	_jit_pages ;\
+93:	.long	0x07FFFFFF ;\
+94:	.long	_jit_harm ;\
+95:	.long	bits << 28 ;\
 1:	.long	cname
 
 	.macro ORDER_W
@@ -429,6 +461,12 @@ name##_on: ;\
 #define WORD_W mov.w r1,@(r0,r2)
 #define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
 #define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
+#define BYTE_G xor #1,r0 ; mov.b @(r0,r2),r3
+#define WORD_G mov.w @(r0,r2),r3
+#define LONG_G mov.l @(r0,r2),r3
+#define AS_B exts.b r1,r1
+#define AS_W exts.w r1,r1
+#define AS_L swap.w r1,r1
 	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, VDP1_R)
 
 ! Bytes from the memory of the VDP1: some programs keep the data of a film there. They lie in the order of the Saturn
@@ -521,9 +559,9 @@ c_cd:	.long	_Cs2Area
 c_cdflags:	.long	CD_FLAGS
 
 	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R, )
-	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b)
-	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
-	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l)
+	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b, AS_B, BYTE_G, 1)
+	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w, AS_W, WORD_G, 2)
+	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l, AS_L, LONG_G, 4)
 
 ! High work RAM where code is in the same 256 bytes: programs often have their variables there. The bits of each 32 bytes tell. r0 is the
 ! offset, r12 the memory, the value has been pushed

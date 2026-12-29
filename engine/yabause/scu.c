@@ -230,6 +230,20 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
             return;
          }
       }
+      /* from there into the video or sound memory (the films of Grandia), a piece at a time */
+      int to = DMAMemoryType[(WriteAddress & 0x1FF80000) >> 19];
+      if (ReadAddress == 0x25818000 && WriteAdd == 2 && (to == 0x12 || to == 0x22) && !(WriteAddress & 1) && !(TransferSize & 3) && (WriteAddress & 0x7FFFF) + TransferSize <= 0x80000) {
+         u8 *dest = DMAMemoryPointer(WriteAddress);
+         for (u32 n; TransferSize; TransferSize -= n, WriteAddress += n, dest += n) {
+            u32 data[64] = { 0 }; n = TransferSize < 256 ? TransferSize : 256;
+            Cs2RapidCopyT2(data, n / 4);
+            if (to == 0x22) { memcpy(dest, data, n); M68KWriteNotify(WriteAddress & 0x7FFFF, n); continue; }
+            const u16 *from = (const u16 *)data;
+            VideoCopies(WriteAddress, n, dest, (const u8 *)data, 1);
+            for (u32 i = 0; i < n / 2; i++) T1WriteWord(dest, i * 2, from[i]);
+         }
+         return;
+      }
 #endif
 
       // Is it a constant source or a register whose value can change from
@@ -307,12 +321,15 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
 #ifdef OPTIMIZED_DMA
       int source_type = DMAMemoryType[(ReadAddress  & 0x1FF80000) >> 19];
       int dest_type   = DMAMemoryType[(WriteAddress & 0x1FF80000) >> 19];
+      extern u8 *Vdp1FrameBuffer; const u8 *shown = NULL;       /* reads back what the VDP1 has drawn */
+      if ((ReadAddress & 0x1FF80000) == 0x05C80000 && !VIDCore->Vdp1ReadFrameBuffer && (ReadAddress & 0x3FFFF) + TransferSize <= 0x40000)
+         source_type = 0x12, shown = &Vdp1FrameBuffer[ReadAddress & 0x3FFFF];
       if (WriteAdd == ((dest_type & 0x2) ? 2 : 4) &&        // and not over the end of a memory
           (ReadAddress & 0x7FFFF) + TransferSize <= 0x80000 && (WriteAddress & 0x7FFFF) + TransferSize <= 0x80000 &&
           (dest_type != 0x23 || (WriteAddress & 0xFFF) + TransferSize <= 0x1000)) {
          // Writes don't skip any bytes, so use an optimized copy algorithm
          // if possible.
-         const u8 *source_ptr = DMAMemoryPointer(ReadAddress);
+         const u8 *source_ptr = shown ? shown : DMAMemoryPointer(ReadAddress);
          u8 *dest_ptr = DMAMemoryPointer(WriteAddress);
          if (dest_ptr && source_ptr) VideoCopies(WriteAddress, TransferSize, dest_ptr, source_ptr, (source_type | dest_type) >> 4 == 3);
 # ifdef WORDS_BIGENDIAN

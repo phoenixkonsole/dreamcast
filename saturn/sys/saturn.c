@@ -409,11 +409,13 @@ static void timers(SH2_struct *c, u32 n) {
 	if (yabsys.use_sh2_dma_timing) sh2_dma_exec(c, n);
 }
 
-/* Does anybody notice when the beam goes back? Else a line is one step instead of two. */
+/* Does anybody notice when the beam goes back? Else a line is one step instead of two. 2: only something that is started by it,
+ * which is so for the whole of the picture. */
 extern int vdp2_watched;
 static int beam_matters(void) {
-	return vdp2_watched || !(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
-	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3;
+	if (vdp2_watched) return 1;
+	return 2 * (!(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
+	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3);
 }
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
  * counted here. When the console cannot keep up, less of it lets time, music and picture go on as they should. */
@@ -444,7 +446,8 @@ void saturn_frame(void) {
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
 		const u32 done = all * saturn_clock >> 8;
-		if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
+		if (split == 2 && saturn_clock < 256) { Vdp2HBlankIN(); run_both(done); }      /* behind: what is started runs before the next line all the same */
+		else if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
 		else { run_both(done); for (int i = 0; i < lines; i++) { Vdp2HBlankIN(); if (i < lines - 1) { Vdp2HBlankOUT(); if (!(++yabsys.LineCount & 7)) split = beam_matters(); } } }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		ScuExec(all);

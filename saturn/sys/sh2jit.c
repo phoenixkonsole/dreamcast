@@ -71,7 +71,7 @@ static u16 aside[64]; static int asides;
  * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
  * place, and at the end of this chain the program here looks for one, or makes it */
 #define GUARDS 6
-static struct { u32 at[GUARDS]; int n; void **other; } guards[256]; static int nguards;
+static struct { u32 at[GUARDS], is[GUARDS]; u8 half[GUARDS]; int n; void **other; } guards[256]; static int nguards;
 static struct { u32 at; int n; } rewritten[256];       /* words (their addresses / 4) and how often a write to them has voided something */
 #define REWRITTEN(a) (rewritten + (((a) >> 2 ^ (a) >> 10) & 255))
 static int is_rewritten(u32 a) { return REWRITTEN(a)->at == a >> 2 && REWRITTEN(a)->n >= 3 && REWRITTEN(a)->n < 1000; }
@@ -1017,11 +1017,11 @@ static int spins(u32 start, u32 jump) {
 }
 static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
-static u32 harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
+u32 jit_harm[64];                           /* writes near code that hit none, with their size: true until there is more code */
 static void mark_line(u32 q) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
 /* marks a range and the 256 bytes before and after. code: 0 for a range with constants of the program from lo to hi. Its variables can lie between them, so only lines with constants count, see hits() */
 static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
-	memset(harm, 0, sizeof harm);
+	memset(jit_harm, 0, sizeof jit_harm);
 	if (code) for (u32 q = a & ~31u; q < b; q += 32) mark_line(q);
 	else for (u32 p = lo; p < hi; p += 2) {
 		const u16 op = peek(p);
@@ -1082,7 +1082,7 @@ static void make_live(u32 a) {                 /* whoever has it built in is voi
 }
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
-	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? harm + (a >> 2 & 63) : NULL;
+	const u32 key = (a & 0x07FFFFFF) | size << 28; u32 *seen = size <= 4 ? jit_harm + (a >> 2 & 63) : NULL;
 	if (seen && *seen == key) return;
 	u32 page = a & 0x07F00000, b;
 	if (page != 0x00200000 && (page < 0x06000000)) return;
@@ -1132,6 +1132,12 @@ static u32 callee(u16 op, u32 p) {
 		return ops[i].kind == LITERAL && q >> 12 == 13 && !is_live(at) ? peek_long(at) : 0;
 	}
 	return 0;
+}
+static u32 halves(u32 a, int half) { return half == 3 ? peek_long(a) : peek(a + (half == 2 ? 2 : 0)); }
+static int as_made(const Block *k) {         /* are the words it looks at what they were? The rest is, or it would be void */
+	const __typeof__(guards[0]) *g = &guards[k->flags >> 3];
+	for (int i = 0; i < g->n; i++) if (halves(g->at[i], g->half[i]) != g->is[i]) return 0;
+	return 1;
 }
 static u32 sum_of(const Block *k) {
 	u32 s = 1;
@@ -1188,7 +1194,7 @@ static void put_guards(Block *k) {
 	const int me = ++nguards;
 	k->flags = GUARDED | me << 3; guards[me].n = n;
 	for (int i = 0; i < n; i++) {
-		const u32 *p = (u32 *)(host_page(at[i]) + (at[i] & 0xFFFFC)); guards[me].at[i] = at[i];
+		const u32 *p = (u32 *)(host_page(at[i]) + (at[i] & 0xFFFFC)); guards[me].at[i] = at[i]; guards[me].half[i] = half[i]; guards[me].is[i] = halves(at[i], half[i]);
 		if (half[i] == 3) { literal((u32)p, 0); E(0x6002); literal(*p, 1); }                         /* mov.l @r0,r0 */
 		else { const s16 *q = (s16 *)p + (half[i] == 2); literal((u32)q, 0); E(0x6001); literal((u32)(s32)*q, 1); }     /* mov.w */
 		E(0x3010);                             /* cmp/eq r1,r0 */
@@ -1405,7 +1411,7 @@ static Block *block_at(SH2_struct *sh, u32 pc) {
 	while (*link) {
 		k = blocks + *link;
 		if (k->flags & DEAD) { *link = k->next; continue; }
-		if (k->pc == pc && (!(k->flags & GUARDED) || k->sum == sum_of(k))) goto found;
+		if (k->pc == pc && (!(k->flags & GUARDED) || as_made(k))) goto found;
 		link = &k->next;
 	}
 	if (!(k = translate(sh, pc))) return NULL;

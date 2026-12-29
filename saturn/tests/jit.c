@@ -207,6 +207,15 @@ static int special(void) {
 		for (int j = 0; j < 4; j++) if (((u32)m[j * 2] << 16 | m[j * 2 + 1]) != v) ok = 0;
 		if (!ok) { printf("a row next to the program, %d at %02lx: constant %08lx, %04x %04x .. %04x of %08lx\n", i, (long)at, (long)c->regs.R[9], m[0], m[1], m[7], (long)v); bad++; }
 	}
+	/* a program that starts in the middle of a word whose other half is a variable, and changes: mov #n,r3; mov.w @(PC),r9; bra */
+	static const u16 half[] = { 0, 0xE300, 0x9904, 0xAFFE, 9, 9, 9, 9, 0, 9 };
+	code(half, 10); extern u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v);
+	for (int i = 0; i < 200 && bad < 6; i++) {
+		const u32 n = i < 20 ? i : in(3), v = in(65536);
+		jit_c_ww(MSH2, CODE + 2, 0xE300 | n); jit_c_ww(MSH2, CODE, rnd()); if (in(2)) jit_c_ww(MSH2, CODE + 16, v);
+		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
+		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
+	}
 	return bad;
 }
 int main(void) {
