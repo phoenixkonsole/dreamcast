@@ -1,0 +1,1 @@
+#include <proto/graphics.h>

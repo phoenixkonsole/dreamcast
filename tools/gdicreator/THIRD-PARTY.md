@@ -3,7 +3,71 @@
 - **Doom 3 GPL Source Code**, id Software, and **dhewm3**, Daniel Gibson and
   others: GPL v3 with additional terms. `1ST_READ.BIN`, `doomscript.wasm`.
   Source code: this repository.
-- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`.
+- **Descent 3**, Outrage Entertainment, Parallax Software and the Descent Developers: GPL v3.
+  `descent3/1ST_READ.BIN`, with the libraries in `engine/descent3/THIRD_PARTY.md`. Source code: this repository.
+- **Serious Engine** 1.10, Croteam, with the portable branch by Ryan C. Gordon and
+  others: GPL v2. `sam/1ST_READ.BIN` and `sam/SAM.EH`, a program of its own.
+  Source code: this repository, `engine/serious` and `sam`. `sam/DEMO-LICENCE.txt` is the
+  licence text of the demo by Croteam; the demo itself is not included.
+- **Return to Castle Wolfenstein** single player source code, id Software, and **iortcw**: GPL v3 with
+  additional terms. `rtcw/1ST_READ.BIN`. Source code: this repository, `engine/rtcw` and `rtcw`.
+- **Wolfenstein: Enemy Territory** source code, id Software and Splash Damage: GPL v3 with additional terms.
+  `et/1ST_READ.BIN`. Source code: this repository, `engine/et` and `et`.
+- **Quake II** 3.19 source code, id Software: GPL v2 or later, with a renderer, sound and system part of this project (GPL v3 or later).
+  `quake2/1ST_READ.BIN`. `kingpin/1ST_READ.BIN` is made from it too, with rules for the demo of **Kingpin** written for this
+  project; it has no code by Xatrix or Interplay. Source code: this repository, `engine/quake2` and `quake2`.
+  `pc.zip` in both folders holds the same programs for Windows and Linux and **SDL** 2.32.10 (`SDL2.dll`, zlib licence, Sam Lantinga).
+- **Command & Conquer: Renegade**: a program of its own, GPL v3, with rules and file formats after the source
+  code by Electronic Arts (GPL v3 with additional terms). `renegade/1ST_READ.BIN`. Source code: this repository, `renegade`.
+- **OpenMoHAA**, The OpenMoHAA Team, based on **ioquake3** and the source code of Quake III Arena by id Software: GPL v2.
+  `mohaa/1ST_READ.BIN`, a program of its own. Source code: this repository, `engine/mohaa` and `mohaa`.
+- **OpenJK**, The OpenJK contributors, based on the source code of Jedi Outcast and Jedi Academy by Raven Software and Activision: GPL v2.
+  `jk2/1ST_READ.BIN` and `ja/1ST_READ.BIN`, programs of their own. Source code: this repository, `engine/openjk` and `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis and others: GPL v2 or later, with
+  **SOLID** 2.0 (LGPL v2) and **Expat** (MIT). Tracks and cars: Free Art License, authors in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Source code: this repository, `engine/torcs` and `torcs`.
+- **SPALTZEIT** uses free models and sounds of others under CC BY 4.0 and CC0: `spaltzeit/CREDITS.TXT`.
+- **Stunt Rally** 2.7, CryHam and others, with the driving physics of **VDrift** by Joe Venzon and others: GPL v3 or later.
+  `stuntrally/1ST_READ.BIN`, a program of its own; license `stuntrally/LICENSE.TXT`. Cars, objects, pictures and sounds by many
+  authors under CC0, CC BY, CC BY-SA and others: `stuntrally/CREDITS.TXT`. Source code: this repository, `stuntrally`, `racekit`
+  and `engine/stuntrally`.
+- **Dullsville Drift**: a game of its own of this project, no data of other games. `dullsville/`, with letters
+  from **DejaVu Sans** (Bitstream Vera license). The photo in the corner of the picture is included with the
+  consent of the person in it. Source code: this repository, `dullsville`.
+- **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
+  license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
+  other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
+- **Yabause**, Guillaume Duhamel, Theo Berkau and others, with the 68000 **C68K** by Stéphane Dallongeville: GPL v2 or later.
+  `saturn/1ST_READ.BIN`, a program of its own with a recompiler, picture and sound for the Dreamcast; license `saturn/LICENCE.TXT`,
+  also on each disc. It holds no BIOS and no game. Source code: this repository, `saturn` and `engine/yabause`.
+- **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
+  data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
+- **Racer** 0.5, Ruud van Gaal / Dolphinity: **not free software, for non-commercial use only.** `racer/1ST_READ.BIN`, a program of
+  its own that must not be sold, with the **Open Dynamics Engine** by Russell L. Smith (LGPL 2.1 or later). Terms: `racer/LICENSE`.
+  The source of Racer comes from racer.nl, that of the port is in this repository, `racer` (MIT license).
+  Car and track are not included, the creator downloads them.
+- **Speed Dreams** 2.3.0, the Speed Dreams team, from **TORCS** by Eric Espié, Christophe Guionneau, Bernhard Wymann and others: GPL v2
+  or later. `speeddreams/1ST_READ.BIN`, with **SOLID** 2.0 by Gino van den Bergen (LGPL 2 or later) and **Expat** by James Clark.
+  Terms: `speeddreams/LICENCE.TXT`. Source code: this repository, `speeddreams`, `torcs/sys` and `engine/speeddreams`. Tracks and cars
+  (Free Art License, GPL or CC-BY) are not included, the creator downloads them.
+- **Cro-Mag Rally**, Pangea Software, new edition by Iliyas Jorio: CC BY-NC-SA 4.0 (attribution, not commercial, same
+  license). `cromag/1ST_READ.BIN`, a program of its own, changed for the Dreamcast; the text is in `cromag/LICENSE.TXT` and
+  on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
+  applies the changes.
+- **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
+- **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
+  `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
+  **mbedTLS** (GPL v2 or later), **curl** (curl license), **libjpeg**
+  (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
+  letters of the menu from **DejaVu Sans** (Bitstream Vera license);
+  letters of web pages from **Liberation Sans** and **Mono** (SIL Open Font License
+  1.1, text in `page_font_licence.txt`), list of the ad blocker from EasyList and EasyPrivacy
+  (CC BY-SA 3.0, `ads_licence.txt`);
+  JavaScript from **QuickJS**, Fabrice Bellard and Charlie Gordon (MIT, `quickjs_licence.txt`);
+  decoders from **FFmpeg** 7.1.1 (LGPL 2.1 or later). Source code:
+  `browser/build.sh` of this repository fetches it and applies the changes.
 - **pvrtex**, TapamN, with parts of **FFmpeg** (LGPL 2.1 or later) and the
   **stb** libraries by Sean Barrett: `pvrtex.wasm`. Source code: KallistiOS,
   `utils/pvrtex`; build with `make -C dc wasm`.
@@ -14,6 +78,7 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   model for the layout of the CDI file (`creator/image.py`).
 - **scramble**, Marcus Comstedt: method in `creator/image.py`.
+- **miniaudio**, David Reid, and **pyminiaudio**, Irmen de Jong (MIT): decoder for the music.
 - **certifi**: Mozilla's list of certificate authorities, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** under their
   respective free licenses.
@@ -23,7 +88,71 @@
 - **Doom 3 GPL Source Code**, id Software, und **dhewm3**, Daniel Gibson und
   andere: GPL v3 mit Zusatzbedingungen. `1ST_READ.BIN`, `doomscript.wasm`.
   Quelltext: dieses Repository.
-- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`.
+- **Descent 3**, Outrage Entertainment, Parallax Software und die Descent Developers: GPL v3.
+  `descent3/1ST_READ.BIN`, mit den Bibliotheken aus `engine/descent3/THIRD_PARTY.md`. Quelltext: dieses Repository.
+- **Serious Engine** 1.10, Croteam, mit dem portablen Zweig von Ryan C. Gordon und
+  anderen: GPL v2. `sam/1ST_READ.BIN` und `sam/SAM.EH`, ein eigenes Programm.
+  Quelltext: dieses Repository, `engine/serious` und `sam`. `sam/DEMO-LICENCE.txt` ist der
+  Lizenztext der Demo von Croteam; die Demo selbst ist nicht enthalten.
+- **Return to Castle Wolfenstein**, Quelltext für Einzelspieler, id Software, und **iortcw**: GPL v3 mit
+  Zusatzbedingungen. `rtcw/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/rtcw` und `rtcw`.
+- **Wolfenstein: Enemy Territory**, Quelltext, id Software und Splash Damage: GPL v3 mit Zusatzbedingungen.
+  `et/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/et` und `et`.
+- **Quake II** 3.19, Quelltext, id Software: GPL v2 oder neuer, mit Grafik, Ton und Systemteil dieses Projekts (GPL v3 oder neuer).
+  `quake2/1ST_READ.BIN`. Auch `kingpin/1ST_READ.BIN` entsteht daraus, mit für dieses Projekt geschriebenen Regeln für die Demo
+  von **Kingpin**; Code von Xatrix oder Interplay ist nicht darin. Quelltext: dieses Repository, `engine/quake2` und `quake2`.
+  `pc.zip` in beiden Ordnern enthält dieselben Programme für Windows und Linux und **SDL** 2.32.10 (`SDL2.dll`, zlib-Lizenz, Sam Lantinga).
+- **Command & Conquer: Renegade**: ein eigenes Programm, GPL v3, mit Regeln und Dateiformaten nach dem Quelltext
+  von Electronic Arts (GPL v3 mit Zusatzbedingungen). `renegade/1ST_READ.BIN`. Quelltext: dieses Repository, `renegade`.
+- **OpenMoHAA**, The OpenMoHAA Team, auf Grundlage von **ioquake3** und dem Quelltext von Quake III Arena von id Software: GPL v2.
+  `mohaa/1ST_READ.BIN`, ein eigenes Programm. Quelltext: dieses Repository, `engine/mohaa` und `mohaa`.
+- **OpenJK**, die Mitwirkenden an OpenJK, auf Grundlage des Quelltexts von Jedi Outcast und Jedi Academy von Raven Software und Activision: GPL v2.
+  `jk2/1ST_READ.BIN` und `ja/1ST_READ.BIN`, eigene Programme. Quelltext: dieses Repository, `engine/openjk` und `jediknight`.
+- **TORCS** 1.3.7, Eric Espié, Christophe Guionneau, Bernhard Wymann, Christos Dimitrakakis und andere: GPL v2 oder neuer, mit
+  **SOLID** 2.0 (LGPL v2) und **Expat** (MIT). Strecken und Autos: Free Art License, Urheber in `torcs/CREDITS.TXT`.
+  `torcs/1ST_READ.BIN`. Quelltext: dieses Repository, `engine/torcs` und `torcs`.
+- **SPALTZEIT** nutzt freie Modelle und Töne anderer unter CC BY 4.0 und CC0: `spaltzeit/CREDITS.TXT`.
+- **Stunt Rally** 2.7, CryHam und andere, mit der Fahrphysik von **VDrift**, Joe Venzon und andere: GPL v3 oder später.
+  `stuntrally/1ST_READ.BIN`, ein eigenes Programm; Lizenz `stuntrally/LICENSE.TXT`. Autos, Gegenstände, Bilder und Töne vieler
+  Urheber unter CC0, CC BY, CC BY-SA und anderen: `stuntrally/CREDITS.TXT`. Quelltext: dieses Repository, `stuntrally`, `racekit`
+  und `engine/stuntrally`.
+- **Dullsville Drift**: ein eigenes Spiel dieses Projekts, ohne Daten anderer Spiele. `dullsville/`, mit Buchstaben
+  aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Das Foto in der Bildecke ist mit Einwilligung der abgebildeten
+  Person enthalten. Quelltext: dieses Repository, `dullsville`.
+- **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
+  Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
+  was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
+- **Yabause**, Guillaume Duhamel, Theo Berkau und andere, mit dem 68000 **C68K** von Stéphane Dallongeville: GPL v2 oder neuer.
+  `saturn/1ST_READ.BIN`, ein eigenes Programm mit Recompiler, Bild und Ton für die Dreamcast; Lizenz `saturn/LICENCE.TXT`,
+  auch auf jeder Disc. Es enthält weder ein BIOS noch ein Spiel. Quelltext: dieses Repository, `saturn` und `engine/yabause`.
+- **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
+  keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
+- **Racer** 0.5, Ruud van Gaal / Dolphinity: **keine freie Software, nur für nicht kommerzielle Zwecke.** `racer/1ST_READ.BIN`, ein
+  eigenes Programm, das nicht verkauft werden darf, mit der **Open Dynamics Engine** von Russell L. Smith (LGPL 2.1 oder neuer).
+  Bedingungen: `racer/LICENSE`. Der Quelltext von Racer kommt von racer.nl, der der Portierung liegt in diesem Repository, `racer`
+  (MIT-Lizenz). Auto und Strecke sind nicht enthalten, der Creator lädt sie.
+- **Speed Dreams** 2.3.0, das Speed-Dreams-Team, aus **TORCS** von Eric Espié, Christophe Guionneau, Bernhard Wymann und anderen: GPL v2
+  oder später. `speeddreams/1ST_READ.BIN`, mit **SOLID** 2.0 von Gino van den Bergen (LGPL 2 oder später) und **Expat** von James Clark.
+  Bedingungen: `speeddreams/LICENCE.TXT`. Quelltext: dieses Repository, `speeddreams`, `torcs/sys` und `engine/speeddreams`. Strecken und
+  Autos (Freie Kunst Lizenz, GPL oder CC-BY) sind nicht enthalten, der Creator lädt sie.
+- **Cro-Mag Rally**, Pangea Software, Neuausgabe von Iliyas Jorio: CC BY-NC-SA 4.0 (Namensnennung, nicht kommerziell,
+  gleiche Lizenz). `cromag/1ST_READ.BIN`, ein eigenes Programm, für die Dreamcast geändert; der Text liegt in
+  `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
+  `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
+- **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
+- **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
+  `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
+  **mbedTLS** (GPL v2 oder neuer), **curl** (curl-Lizenz), **libjpeg**
+  (Independent JPEG Group), **libpng**, **zlib**, **Expat** (MIT);
+  Schrift des Menüs aus **DejaVu Sans** (Bitstream-Vera-Lizenz);
+  Schrift der Webseiten aus **Liberation Sans** und **Mono** (SIL Open Font License
+  1.1, Text in `page_font_licence.txt`), Liste des Werbeblockers aus EasyList und EasyPrivacy
+  (CC BY-SA 3.0, `ads_licence.txt`);
+  JavaScript aus **QuickJS**, Fabrice Bellard und Charlie Gordon (MIT, `quickjs_licence.txt`);
+  Decoder aus **FFmpeg** 7.1.1 (LGPL 2.1 oder neuer). Quelltext:
+  `browser/build.sh` in diesem Repository lädt ihn und wendet die Änderungen an.
 - **pvrtex**, TapamN, mit Teilen von **FFmpeg** (LGPL 2.1 oder neuer) und den
   **stb**-Bibliotheken von Sean Barrett: `pvrtex.wasm`. Quelltext: KallistiOS,
   `utils/pvrtex`; Bau mit `make -C dc wasm`.
@@ -34,6 +163,7 @@
 - **mkdcdisc**, Copyright (C) 2022-2026 Simulant and contributors, MIT License:
   Vorlage für den Aufbau der CDI-Datei (`creator/image.py`).
 - **scramble**, Marcus Comstedt: Verfahren in `creator/image.py`.
+- **miniaudio**, David Reid, und **pyminiaudio**, Irmen de Jong (MIT): Decoder für die Musik.
 - **certifi**: Mozillas Liste der Zertifizierungsstellen, MPL 2.0.
 - **Python**, **NumPy**, **Pillow**, **wasmtime**, **Tcl/Tk** unter ihren
   jeweiligen freien Lizenzen.

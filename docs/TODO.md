@@ -444,8 +444,8 @@ holen 4 KB, fortlaufende 32 KB. Bis zum Menü: 6,5 MB von der Disc für
   Fehlt: Test auf echter Hardware
 - [x] Beim Wechsel des Kartenteils laufen Dauergeräusche weiter und gehen in
   dieselben des neuen Teils über (`DC_HoldSounds`)
-- 🟠 Vollversion: Größe von `dcsound.bnk` messen. Die Datei kommt ganz auf jede
-  Disc, für CD-R wäre eine Auswahl je Karte besser
+- 🟠 Vollversion: Töne belegen 232 MB (4059 Stück, 1851 davon von der Disc
+  gespielt). Alles kommt auf jede Disc, für CD-R wäre eine Auswahl je Karte besser
 - 🟠 Laufwerk auf echter Hardware: reichen 1,3 s Vorrat je Stream, wenn die
   Engine gleichzeitig liest?
 
@@ -496,7 +496,9 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 - ✅ Image Creator (`tools/gdicreator`): GDI, CDI und CD-Tracks aus Demo oder
   Vollversion, Fenster und Kommandozeile. GDI und CDI der Demo in Flycast bis ins
   Spiel getestet
-- 🟠 Image Creator mit der Vollversion testen (bisher nur Demo-Daten als
+- 🟠 Image Creator mit der Vollversion testen: Rückmeldung vom 28.12.2026, Skripte,
+  Töne, Texturen und die ersten 16 Karten gingen, dann brach die Lichtberechnung ab
+  (zu lange Fläche mit `deform`, behoben). Ganzer Durchlauf steht aus (hier bisher nur Demo-Daten als
   `base/pak000.pk4`: Image und Menü gehen, das Spiel braucht die echten Skripte)
 - 🟠 CDI auf CD-R und GDI im GDEMU auf echter Hardware testen
 - 🟢 Alle Karten der Vollversion segmentieren und testen

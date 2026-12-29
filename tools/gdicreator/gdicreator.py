@@ -3,11 +3,48 @@
 
     gdicreator.py                                   window
     gdicreator.py GAMEDATA OUTPUT [--gdi] [--cdi]   command line
+    gdicreator.py --browser FOLDER [--gdi] [--cdi]  disc with the web browser
+    gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
+                                                    disc with QRX OS One and these programs
+    gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
+    gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --ja FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --kingpin FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --mohaa FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --quake2 FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --racer FOLDER [GAME] [--gdi] [--cdi]
+    gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --spearhead FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --speeddreams FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with the free demo of this game (et, racer, speeddreams: the free game)
+    gdicreator.py --dullsville FOLDER [--gdi] [--cdi]
+    gdicreator.py --spaltzeit FOLDER [--gdi] [--cdi]
+    gdicreator.py --stuntrally FOLDER [--gdi] [--cdi]
+    gdicreator.py --torcs FOLDER [--gdi] [--cdi]
+                                                    disc with this free game
+    gdicreator.py --cromag FOLDER [GAME] [--gdi] [--cdi]
+                                                    disc with this free game, which is downloaded
+    gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
+    gdicreator.py [DEMO] --sodium FOLDER [--gdi] [--cdi]
+                                                    the same, with tracks and cars of two free demos or of a folder or .zip of yours;
+                                                    --without-demos: neither
+    gdicreator.py [IMAGE] --saturn FOLDER [--gdi] [--cdi]
+                                                    Saturn emulator with the game of this image (.cue, .ccd, .iso);
+                                                    without IMAGE for the Saturn's own CDs
     gdicreator.py --get-demo FOLDER                 the free demo as game data
+    gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
+    gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
 """
 import argparse
+import importlib
+import inspect
 import multiprocessing
 import sys
+
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+LOADED, IMAGES = ("cromag",), ("saturn",)
 
 
 def main():
@@ -21,7 +58,7 @@ def main():
         from creator import selftest
         selftest.run()
         return
-    from creator import COPYRIGHT, VERSION, build, demo
+    from creator import COPYRIGHT, VERSION, build, catalog, demo, games
     from creator.lang import tr
     first = argparse.ArgumentParser(add_help=False)     # the help needs the language already
     first.add_argument("--lang", choices=lang.NAMES)
@@ -31,8 +68,9 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if stream:
             stream.reconfigure(errors="replace")        # Windows consoles without Unicode
+    names = {e.key: e.name for e in catalog.entries()}
     p = argparse.ArgumentParser(description=f"Doom 3 Dreamcast Image Creator {VERSION}  {COPYRIGHT}")
-    p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4 or tdm_base01.pk4"))
+    p.add_argument("gamedata", nargs="?", help=tr("folder with pak000.pk4, demo00.pk4, tdm_base01.pk4 or the .gro files of Serious Sam"))
     p.add_argument("output", nargs="?", help=tr("output folder"))
     p.add_argument("--gdi", action="store_true", help=tr("for emulators and optical drive emulators"))
     p.add_argument("--cdi", action="store_true", help=tr("for burning to a CD-R"))
@@ -41,12 +79,42 @@ def main():
     p.add_argument("--mission", action="append", default=[], metavar="FILE",
                    help=tr("file with a mission of The Dark Mod, can be repeated"))
     p.add_argument("--get-demo", metavar="FOLDER", help=tr("download the free Doom 3 demo to this folder"))
+    p.add_argument("--get-sam-demo", metavar="FOLDER", help=tr("download the free Serious Sam demo to this folder"))
     p.add_argument("--get-tdm", metavar="FOLDER", help=tr("download The Dark Mod 2.0, a free game, to this folder"))
+    p.add_argument("--browser", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "NetSurf"))
+    p.add_argument("--homepage", default="", metavar="URL", help=tr("home page of the browser"))
+    for key in DEMOS:
+        p.add_argument("--" + key, metavar="FOLDER",
+                       help=tr("make a disc with the free demo of {} in this folder; downloads the demo unless GAMEDATA is its folder", names[key]))
+    for key in FREE:
+        if key in names:
+            text = "make a disc with {} in this folder; downloads two demos unless GAMEDATA is a folder with tracks and cars" \
+                if key == "redline" else "make a disc with {} in this folder, no game data needed"
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(text, names[key]))
+    for key in LOADED:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with {} in this folder; downloads the free game unless GAMEDATA is its folder", names[key]))
+    for key in IMAGES:
+        if key in names:
+            p.add_argument("--" + key, metavar="FOLDER", help=tr(
+                "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one", names[key]))
+    p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
+    p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
+    for system in ("windows", "amiga", "linux"):
+        p.add_argument("--" + system, action="append", default=[], metavar="PATH",
+                       help=tr("program for the folder {} of the QRX disc: file, folder, .zip or .lha, can be repeated",
+                               system.capitalize()))
+    p.add_argument("--payload", action="append", default=[], metavar="PATH",
+                   help=tr("program for the QRX disc, the creator finds the system"))
+    p.add_argument("--startup", default="", metavar="COMMANDS",
+                   help=tr("commands QRX OS One runs at the start, separated by semicolons"))
     p.add_argument("--accept-licence", action="store_true", help=tr("accept the licence of the download without asking"))
     p.add_argument("--keep", action="store_true", help=tr("keep intermediate files"))
     p.add_argument("--lang", choices=lang.NAMES, help=tr("language of the messages"))
     a = p.parse_args()
-    if not (a.get_demo or a.get_tdm) and not (a.gamedata and a.output):
+    single = next((key for key in DEMOS + FREE + LOADED + IMAGES if getattr(a, key, None)), None)
+    if not (a.get_demo or a.get_sam_demo or a.get_tdm or a.browser or a.qrx or single) and not (a.gamedata and a.output):
         p.error("GAMEDATA OUTPUT")
     formats = [f for f in build.FORMATS if getattr(a, f)] or ["gdi", "cdi"]
     last = [None]
@@ -68,9 +136,32 @@ def main():
         if a.get_demo:
             print(demo.fetch(a.get_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
             return
+        if a.get_sam_demo:
+            from creator import sam
+            print(sam.fetch(a.get_sam_demo, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
         if a.get_tdm:
             from creator import tdm
             print(tdm.fetch(a.get_tdm, accept, progress, lambda s: print(s, file=sys.stderr)))
+            return
+        if a.browser:
+            from creator import browser
+            print(*browser.build(a.browser, formats, a.homepage, progress), sep="\n")
+            return
+        if single:
+            module = importlib.import_module("creator." + single)
+            more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
+            print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
+                                line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
+            return
+        if a.qrx:
+            from creator import qrx
+            items = [(s, path) for s in qrx.SYSTEMS for path in getattr(a, s)] + [("", path) for path in a.payload]
+            print(*qrx.build(a.qrx, formats, items, a.startup, progress, line=lambda s: print(s, file=sys.stderr)), sep="\n")
+            return
+        game, found = games.detect(a.gamedata)
+        if game:
+            print(*game.build(found, a.output, formats, a.maps, progress, lambda s: print(s, file=sys.stderr)), sep="\n")
             return
         for path in build.build(a.gamedata, a.output, formats, a.maps, a.keep, progress,
                                 line=lambda s: print(s, file=sys.stderr), missions=a.mission):

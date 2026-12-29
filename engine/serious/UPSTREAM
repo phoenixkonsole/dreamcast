@@ -1,0 +1,11 @@
+Serious Engine v1.10, GNU GPL v2 (see COPYING.txt)
+
+  Croteam release:  https://github.com/Croteam-official/Serious-Engine
+                    commit b408e88a16fd01aa1cfd0e0a999c86c2c1437c9e
+  Portable branch:  https://github.com/icculus/serious-engine
+                    commit 131f24475c9230428a2d2bde609202d8b0839487
+
+The sources here come from the portable branch, which is based on the release
+of Croteam and replaces its MSVC and x86 parts with C++. Left out: editors,
+Direct3D, Windows project files, and SE1_10.gro (game data of Croteam).
+Changes for the Dreamcast are in the git history after the commit of the import.

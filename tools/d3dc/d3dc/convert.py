@@ -347,9 +347,13 @@ def _world_job(args):
     from d3dc import proc as procmod, world
     gamedir, name, index, dst, overlay, merge = args
     vfs = GameVFS(gamedir)
-    data, st = world.write_dcw(procmod.parse_proc(vfs.read(name + ".proc")), vfs.read(name + ".map"),
-                               pipeline.load_materials(vfs), index, world.LightImages(vfs),
-                               _merged(overlay, vfs, name, merge))
+    try:
+        data, st = world.write_dcw(procmod.parse_proc(vfs.read(name + ".proc")), vfs.read(name + ".map"),
+                                   pipeline.load_materials(vfs), index, world.LightImages(vfs),
+                                   _merged(overlay, vfs, name, merge))
+    except Exception as ex:
+        ex.add_note(f"in {name}")           # the log names the map
+        raise
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "wb") as f:
         f.write(data)

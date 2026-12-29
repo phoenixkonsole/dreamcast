@@ -1,0 +1,174 @@
+--- a/netsurf/content/llcache.c
++++ b/netsurf/content/llcache.c
+@@ -32,6 +32,7 @@
+  */
+ 
+ #include <stdlib.h>
++#include <zlib.h>
+ #include <stdint.h>
+ #include <string.h>
+ #include <strings.h>
+@@ -176,6 +177,7 @@
+ 	uint8_t *source_data;	     /**< Source data for object */
+ 	size_t source_len;	     /**< Byte length of source data */
+ 	size_t source_alloc;	     /**< Allocated size of source buffer */
++	size_t source_packed;	     /**< Bytes in source_data if compressed, else 0 */
+ 
+ 	struct cert_chain *chain;    /**< Certificate chain from the fetch */
+ 
+@@ -1306,6 +1308,34 @@
+ }
+ 
+ /**
++ * Bring back source data compressed by llcache_handle_pack_source_data
++ */
++static nserror llcache_object_unpack(llcache_object *object)
++{
++	uint8_t *data;
++	uLongf len = object->source_len;
++
++	if (object->source_packed == 0) {
++		return NSERROR_OK;
++	}
++	data = malloc(object->source_len);
++	if (data == NULL) {
++		return NSERROR_NOMEM;
++	}
++	if (uncompress(data, &len, object->source_data,
++		       object->source_packed) != Z_OK ||
++	    len != object->source_len) {
++		free(data);
++		return NSERROR_INVALID;
++	}
++	free(object->source_data);
++	object->source_data = data;
++	object->source_alloc = object->source_len;
++	object->source_packed = 0;
++	return NSERROR_OK;
++}
++
++/**
+  * Generate a serialised version of an object's metadata
+  *
+  * The metadata includes object headers.
+@@ -3464,6 +3494,12 @@
+ 				object->source_len > handle->bytes) {
+ 			size_t orig_handle_read;
+ 
++			error = llcache_object_unpack(object);
++			if (error != NSERROR_OK) {
++				user->iterator_target = false;
++				return error;
++			}
++
+ 			/* Construct HAD_DATA event */
+ 			event.type = LLCACHE_EVENT_HAD_DATA;
+ 			event.data.data.buf =
+@@ -3575,6 +3611,10 @@
+ 	llcache_object *newobj;
+ 	nserror error;
+ 
++	error = llcache_object_unpack(object);
++	if (error != NSERROR_OK)
++		return error;
++
+ 	error = llcache_object_new(object->url, &newobj);
+ 
+ 	if (error != NSERROR_OK)
+@@ -4194,9 +4234,63 @@
+ const uint8_t *llcache_handle_get_source_data(const llcache_handle *handle,
+ 		size_t *size)
+ {
+-	*size = handle->object != NULL ? handle->object->source_len : 0;
++	if (handle->object == NULL ||
++	    llcache_object_unpack(handle->object) != NSERROR_OK) {
++		*size = 0;
++		return NULL;
++	}
++
++	*size = handle->object->source_len;
++
++	return handle->object->source_data;
++}
+ 
+-	return handle->object != NULL ? handle->object->source_data : NULL;
++/* See llcache.h for documentation */
++void llcache_handle_pack_source_data(llcache_handle *handle)
++{
++	llcache_object *object = handle->object;
++	llcache_object_user *user;
++	z_stream z;
++	uint8_t *out, *fit;
++	size_t room;
++
++	if (object == NULL || object->source_data == NULL ||
++	    object->source_packed != 0 || object->source_len < 4096 ||
++	    object->store_state != LLCACHE_STATE_RAM ||
++	    object->fetch.state != LLCACHE_FETCH_COMPLETE) {
++		return;
++	}
++	for (user = object->users; user != NULL; user = user->next) {
++		if (user->handle->bytes < object->source_len) {
++			return;	/* still being read */
++		}
++	}
++
++	/* small window: 24 KB instead of 256 KB of working memory */
++	memset(&z, 0, sizeof(z));
++	if (deflateInit2(&z, 3, Z_DEFLATED, 12, 5, Z_DEFAULT_STRATEGY) != Z_OK) {
++		return;
++	}
++	room = object->source_len / 2;	/* not worth it otherwise */
++	out = malloc(room);
++	if (out != NULL) {
++		z.next_in = object->source_data;
++		z.avail_in = object->source_len;
++		z.next_out = out;
++		z.avail_out = room;
++		if (deflate(&z, Z_FINISH) == Z_STREAM_END) {
++			free(object->source_data);
++			object->source_packed = z.total_out;
++			object->source_alloc = z.total_out;
++			fit = realloc(out, z.total_out);
++			object->source_data = fit != NULL ? fit : out;
++			NSLOG(llcache, INFO, "packed %"PRIsizet" to %"PRIsizet,
++			      object->source_len, object->source_packed);
++		} else {
++			free(out);
++		}
++	}
++	deflateEnd(&z);
+ }
+ 
+ /* See llcache.h for documentation */
+--- a/netsurf/content/llcache.h
++++ b/netsurf/content/llcache.h
+@@ -266,6 +266,14 @@
+ 		size_t *size);
+ 
+ /**
++ * Compress the source data of an object that has been read completely
++ *
++ * It is unpacked by the next access. Pointers from
++ * llcache_handle_get_source_data are not valid any more.
++ */
++void llcache_handle_pack_source_data(llcache_handle *handle);
++
++/**
+  * Retrieve a header value associated with a low-level cache object
+  *
+  * \param handle  Handle to retrieve header from
+--- a/netsurf/content/content.c
++++ b/netsurf/content/content.c
+@@ -305,6 +305,11 @@
+ 	c->status = CONTENT_STATUS_DONE;
+ 	c->time = now_ms - c->time;
+ 	content_update_status(c);
++	/* parsed, the text is only needed to load the page again */
++	if (c->llcache != NULL &&
++	    (c->handler->type() & (CONTENT_HTML | CONTENT_CSS)) != 0) {
++		llcache_handle_pack_source_data(c->llcache);
++	}
+ 	content_broadcast(c, CONTENT_MSG_DONE, NULL);
+ }
+ 

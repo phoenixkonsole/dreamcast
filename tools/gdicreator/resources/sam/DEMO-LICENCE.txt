@@ -1,0 +1,39 @@
+	LIMITED USE SOFTWARE LICENSE AGREEMENT
+
+IMPORTANT - READ CAREFULLY:  This Limited Use Software License Agreement ("Agreement") is a legal agreement between you (either an individual or a single entity) and Croteam, Ltd. ("Croteam") for demo version of game program entitled Serious Sam Test and associated media (collectively, the "Software").  BY DOWNLOADING THE SOFTWARE, BY INSTALLING THE SOFTWARE, BY LOADING OR RUNNING THE SOFTWARE, OR BY PLACING OR COPYING THE SOFTWARE ONTO YOUR COMPUTER HARD DRIVE, COMPUTER RAM OR OTHER STORAGE, YOU ARE AGREEING TO BE BOUND BY THE TERMS OF THIS AGREEMENT.  
+
+1.	GRANT OF LICENSE
+
+Subject to the terms and provisions of this Agreement, Croteam grants to you the non-exclusive limited right to use this Software only in executable or object code form.  The term "Software" includes all elements of the Software such as data files, "online" electronic documentation and printed materials.  You are not receiving any ownership or proprietary right, title or interest in or to the Software or the copyright, trademarks, or other rights related thereto.  For purposes of this section, "use" means loading the Software into RAM and/or onto computer hard drive, as well as installation of the Software on a hard disk or other storage device.
+You may not make any copies of the Software, except as permitted by section 3. of this document.
+
+2.	PROHIBITIONS
+
+You may not use, copy, modify or distribute the Software by any means, in whole or in part, except as expressly provided for in this agreement.
+You may not reverse engineer, decompile or disassemble the Software for any purpose whatsoever.
+You may not make any copies of the Software, except as permitted by section 3. of this document.
+
+3.	PERMITTED DISTRIBUTION AND COPYING.
+
+So long as this Agreement accompanies each copy you make of the Software, and so long as you fully comply, at all times, with this Agreement, Croteam grants to you the non-exclusive and limited right to copy and distribute the Software in whole and free of charge for non-commercial purposes which shall include the free of charge distribution of copies of the Software as mounted on the covers of magazines. You shall mark each copy of the Software as "DEMO". Anyone who receives the Software shall be limited to all the terms and conditions of this Agreement.
+
+4.	COPYRIGHT
+
+The Software and all copyrights, trademarks and all other conceivable intellectual property rights related to the Software are owned by Croteam and are protected by United States copyright laws, international treaty provisions and all applicable law, such as the Lanham Act.  You must treat the Software like any other copyrighted material, as required by 17 U.S.C., §101 et seq. and other applicable law.  You agree to use your best efforts to see that any user of the Software licensed hereunder complies with this Agreement.
+
+5.	NO WARRANTIES
+
+CROTEAM OFFERS NO WARRANTY OF PERFORMANCE, EXPRESS OR IMPLIED, WITH REGARD TO THE SOFTWARE.  CROTEAM FURTHER DISCLAIMS ALL OTHER WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, WITH REGARD TO THE SOFTWARE AND OTHERWISE. THE SOFTWARE IS PROVIDED "AS IS" AND WITHOUT WARRANTY.
+CROTEAM DOES NOT WARRANT THAT THE SOFTWARE OR THE OPERATION OF THE SOFTWARE WILL BE UNINTERRUPTED OR ERROR FREE OR THAT THE SOFTWARE WILL MEET YOUR SPECIFIC OR SPECIAL REQUIREMENTS. ADDITIONAL STATEMENTS, WHETHER ORAL OR WRITTEN, DO NOT CONSTITUTE WARRANTIES BY CROTEAM AND SHOULD NOT BE RELIED UPON. THIS SECTION SHALL SURVIVE CANCELLATION OR TERMINATION OF THIS AGREEMENT.
+
+
+6.	DISCLAIMER OF DAMAGES
+
+For the express purpose of limiting the liability against Croteam, you agree that, to the maximum extent permitted by law, CROTEAM SHALL IN NO EVENT BE LIABLE FOR ANY DAMAGES WHATSOEVER (INCLUDING WITHOUT LIMITATION, DAMAGES FOR LOSS OF BUSINESS PROFITS, BUSINESS INTERRUPTION, LOSS OF BUSINESS INFORMATION, OR ANY OTHER PECUNIARY LOSS) ARISING OUT OF THE USE OR INABILITY TO USE THE LICENSED SOFTWARE, WHETHER DIRECT, INDIRECT, INCIDENTAL, CONSEQUENTIAL, SPECIAL OR OTHERWISE, REGARDLESS OF THE FORM OF ACTION, EVEN IF CROTEAM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+7.	GENERAL
+
+This License is personal between you and Croteam.  It is not transferable and any attempt by you to rent, lease, sublicense, assign or transfer any of the rights, duties or obligations hereunder above, is void.  This Agreement and the conduct of the parties hereto shall be 
+governed by the laws of the State of Delaware.
+
+YOU ACKNOWLEDGE THAT YOU HAVE READ THIS AGREEMENT, YOU UNDERSTAND THIS AGREEMENT, AND UNDERSTAND THAT BY DOWNLOADING THE SOFTWARE, BY INSTALLING THE SOFTWARE, BY LOADING OR RUNNING THE SOFTWARE, OR BY PLACING OR COPYING THE SOFTWARE ONTO YOUR COMPUTER HARD DRIVE, COMPUTER RAM, OR OTHER STORAGE, YOU AGREE TO BE BOUND BY THE TERMS AND CONDITIONS OF THIS AGREEMENT.  YOU FURTHER AGREE THAT, EXCEPT FOR WRITTEN SEPARATE AGREEMENTS BETWEEN CROTEAM AND YOU, THIS AGREEMENT IS A COMPLETE AND EXCLUSIVE STATEMENT OF THE RIGHTS AND LIABILITIES OF THE PARTIES HERETO.   THIS AGREEMENT SUPERSEDES ALL PRIOR ORAL AGREEMENTS, PROPOSALS OR UNDERSTANDINGS, AND ANY OTHER COMMUNICATIONS BETWEEN CROTEAM AND YOU RELATING TO THE SUBJECT MATTER OF THIS AGREEMENT.

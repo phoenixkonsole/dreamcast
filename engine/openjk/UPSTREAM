@@ -1,0 +1,8 @@
+OpenJK, https://github.com/JACoders/OpenJK
+commit e0d2d8ed1901bd274dfff43bfd8ec293e069714b, GPL-2.0 (LICENSE.txt)
+
+Only the single player games: code/ (engine, renderer, Jedi Academy), codeJK2/ (game of
+Jedi Outcast), shared/ and parts of lib/. Left out: multiplayer, macOS and Windows files,
+the MP3 decoder, EAX/OpenAL, SDL.
+
+Changes for the Dreamcast are inside "#ifdef JK_PORT". The system layer is in jediknight/.

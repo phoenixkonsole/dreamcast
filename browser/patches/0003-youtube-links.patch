@@ -1,0 +1,25 @@
+--- a/netsurf/desktop/browser_window.c
++++ b/netsurf/desktop/browser_window.c
+@@ -53,6 +53,9 @@
+ #include "javascript/js.h"
+ 
+ #include "desktop/browser_private.h"
++#ifdef __DREAMCAST__
++#include "dc_ui.h"
++#endif
+ #include "desktop/scrollbar.h"
+ #include "desktop/gui_internal.h"
+ #include "desktop/download.h"
+@@ -3320,6 +3323,12 @@
+ 
+ 	NSLOG(netsurf, INFO, "bw %p, url %s", bw, nsurl_access(url));
+ 
++#ifdef __DREAMCAST__
++	/* YouTube has a program of its own, but not for frames in a page */
++	if (bw->parent == NULL && dc_navigate(nsurl_access(url)))
++		return NSERROR_OK;
++#endif
++
+ 	/*
+ 	 * determine if navigation is internal url, if so, we do not
+ 	 * do certain things during the load.

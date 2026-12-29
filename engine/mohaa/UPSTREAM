@@ -1,0 +1,9 @@
+OpenMoHAA, GNU GPL version 2 or later (see COPYING.txt)
+
+  https://github.com/openmoh/openmohaa
+  commit a2f340195975f4f042e28a60b62561dd9a0b2700
+
+Unchanged sources of the game logic, scripts, server, client and models.
+Left out: OpenGL renderers, SDL, GameSpy, tools and most third-party libraries.
+Contains no data of the game. Changes for the Dreamcast are in the git history
+after the commit of the import.

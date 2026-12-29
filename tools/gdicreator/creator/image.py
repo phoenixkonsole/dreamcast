@@ -325,41 +325,105 @@ def _gap_sector() -> bytes:
 
 # --------------------------------------------------------------------- images
 
-def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> str:
+GAME_NOTE = b"Doom 3 for Dreamcast. Do not distribute: contains game data.\r\n"
+
+
+GAP = 150                               # sectors of silence before a track
+SHORTEST = 300                          # sectors a track needs
+
+
+def _music_size(sectors: int) -> int:
+    return max(sectors, SHORTEST)
+
+
+def _copy_music(f, track, step):
+    """track: file, place of the first sector in it, sectors; a short one is filled up with silence"""
+    path, offset, sectors = track
+    with open(path, "rb") as src:
+        src.seek(offset)
+        left = sectors * 2352
+        while left:
+            block = src.read(min(left, 2352 * 1024))
+            if not block:
+                raise OSError(f"{path} changed while it was read")
+            f.write(block)
+            left -= len(block)
+            step(len(block) / 2352)
+    f.write(bytes((_music_size(sectors) - sectors) * 2352))
+
+
+def _with_music(progress, sectors: int, music):
+    """progress of the data track and the function that counts the music on"""
+    whole, done = sectors + sum(t[2] for t in music), [0.0]
+
+    def step(n):
+        done[0] += n
+        if progress:
+            progress(int(done[0]), whole)
+    return (lambda now, _: progress(int(done[0]) + now, whole)) if progress and music else progress, step
+
+
+def cd_start(music=()) -> int:
+    """first sector of the data on a CD; music lies in the first session, and is all of it when there is some"""
+    if not music:
+        return CD_START
+    return sum(_music_size(t[2]) for t in music) + GAP * (len(music) - 1) + CD_START - AUDIO_SECTORS
+
+
+def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=None, label: str = "DOOM3_DC",
+              note: bytes = GAME_NOTE, music=()) -> str:
+    """music: tracks (file, place in it, sectors) that follow the data, from track 4 on"""
     os.makedirs(folder, exist_ok=True)
-    iso = Iso({"1ST_READ.BIN": boot, **files}, GD_START, ip_bin=ip_bin)
-    if GD_START + iso.sectors > GD_END:
+    iso = Iso({"1ST_READ.BIN": boot, **files}, GD_START, label, ip_bin)
+    if GD_START + iso.sectors + sum(_music_size(t[2]) + GAP for t in music) > GD_END:
         raise ValueError("too much data for a GD-ROM")
-    low = Iso({"README.TXT": b"Doom 3 for Dreamcast. Do not distribute: contains game data.\r\n"}, 0)
+    low = Iso({"README.TXT": note}, 0, label)
     with open(os.path.join(folder, "track01.iso"), "wb") as f:
         low.write(f)
         f.write(bytes(max(0, 300 - low.sectors) * SECTOR))      # a track has at least 4 seconds
     first = max(300, low.sectors)
     with open(os.path.join(folder, "track02.raw"), "wb") as f:
         f.write(bytes(300 * 2352))
+    report, step = _with_music(progress, iso.sectors, music)
     with open(os.path.join(folder, "track03.iso"), "wb") as f:
-        iso.write(f, progress)
+        iso.write(f, report)
+    step(iso.sectors)
+    lines, at = "", GD_START + iso.sectors
+    for n, t in enumerate(music, 4):
+        with open(os.path.join(folder, f"track{n:02d}.raw"), "wb") as f:
+            _copy_music(f, t, step)
+        lines += f"{n} {at + GAP} 0 2352 track{n:02d}.raw 0\n"
+        at += GAP + _music_size(t[2])
     path = os.path.join(folder, "disc.gdi")
     with open(path, "w", newline="\r\n") as f:
-        f.write(f"3\n1 0 4 2048 track01.iso 0\n2 {first + 150} 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n")
+        f.write(f"{3 + len(music)}\n1 0 4 2048 track01.iso 0\n2 {first + 150} 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n{lines}")
     return path
 
 
-def cd_iso(files: dict, boot: bytes, ip_bin: bytes) -> Iso:
-    iso = Iso({"1ST_READ.BIN": scramble(boot), **files}, CD_START, ip_bin=ip_bin)
-    if CD_START + iso.sectors > CD_END:
+def cd_iso(files: dict, boot: bytes, ip_bin: bytes, label: str = "DOOM3_DC", start: int = CD_START) -> Iso:
+    iso = Iso({"1ST_READ.BIN": scramble(boot), **files}, start, label, ip_bin)
+    if start + iso.sectors > CD_END:
         raise ValueError("too much data for a CD-R")
     return iso
 
 
-def write_cd_tracks(base: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> list[str]:
-    """the two tracks for cdrecord/wodim and similar programs"""
-    audio, data = base + "_audio.raw", base + "_data.iso"
-    with open(audio, "wb") as f:
-        f.write(bytes(AUDIO_SECTORS * 2352))
+def write_cd_tracks(base: str, files: dict, boot: bytes, ip_bin: bytes, progress=None,
+                    label: str = "DOOM3_DC", music=()) -> list[str]:
+    """the two tracks for cdrecord/wodim and similar programs; with music one for each piece and the data"""
+    audio, data = [base + "_audio.raw"], base + "_data.iso"
+    iso = cd_iso(files, boot, ip_bin, label, cd_start(music))
+    report, step = _with_music(progress, iso.sectors, music)
+    if music:
+        audio = [f"{base}_audio{n:02d}.raw" for n in range(1, len(music) + 1)]
+        for name, t in zip(audio, music):
+            with open(name, "wb") as f:
+                _copy_music(f, t, step)
+    else:
+        with open(audio[0], "wb") as f:
+            f.write(bytes(AUDIO_SECTORS * 2352))
     with open(data, "wb") as f:
-        cd_iso(files, boot, ip_bin).write(f, progress)
-    return [audio, data]
+        iso.write(f, report)
+    return [*audio, data]
 
 
 class _XaWriter:
@@ -391,7 +455,7 @@ def _track_header(tracks: int, name: str) -> bytes:
 
 
 def _track(session: int, number: int, audio: bool, lba: int, length: int) -> bytes:
-    """the only track of its session"""
+    """number: counted from 0 over both sessions"""
     mode, whole = 0 if audio else 2, length + 150
     d = struct.pack("<HII6xIIIIII16xIIBII12xIB", 2, 150, length, mode, 0, session, number, lba, whole,
                     2 if audio else 1, 0 if audio else 4, 0, whole, 0, 0, 0)
@@ -399,21 +463,33 @@ def _track(session: int, number: int, audio: bool, lba: int, length: int) -> byt
     return d
 
 
-def write_cdi(path: str, files: dict, boot: bytes, ip_bin: bytes, progress=None) -> str:
-    iso = cd_iso(files, boot, ip_bin)
+def write_cdi(path: str, files: dict, boot: bytes, ip_bin: bytes, progress=None, label: str = "DOOM3_DC", music=()) -> str:
+    start = cd_start(music)
+    iso = cd_iso(files, boot, ip_bin, label, start)
+    report, step = _with_music(progress, iso.sectors, music)
+    lengths = [_music_size(t[2]) for t in music] or [AUDIO_SECTORS]
     name = os.path.basename(path)
     with open(path, "wb") as f:
-        f.write(bytes((150 + AUDIO_SECTORS) * 2352))
+        for t in music:
+            f.write(bytes(GAP * 2352))
+            _copy_music(f, t, step)
+        if not music:
+            f.write(bytes((GAP + AUDIO_SECTORS) * 2352))
         f.write(_gap_sector() * 150)
         xa = _XaWriter(f)
-        iso.write(xa, progress)
+        iso.write(xa, report)
         xa.finish()
         assert xa.count == iso.sectors
-        end = CD_START + 4500 + 2250 + 150 + iso.sectors
-        d = b"\2"
-        for t in (_track(0, 0, True, 0, AUDIO_SECTORS), _track(1, 1, False, CD_START, iso.sectors)):
-            d += struct.pack("<BHI", 0, 1, 0) + _track_header(2, name) + t
-        d += struct.pack("<BHI", 0, 0, 0) + _track_header(2, name)
+        end = start + 4500 + 2250 + 150 + iso.sectors
+        count = len(lengths) + 1
+        d, at = b"\2" + struct.pack("<BHI", 0, len(lengths), 0), 0
+        for n, length in enumerate(lengths):
+            d += _track_header(count, name) + _track(0, n, True, at, length)
+            if n + 1 < len(lengths):        # the last 12 bytes belong to the end of a session
+                d = d[:-12] + bytes(4)
+            at += length + GAP
+        d += struct.pack("<BHI", 0, 1, 0) + _track_header(count, name) + _track(1, count - 1, False, start, iso.sectors)
+        d += struct.pack("<BHI", 0, 0, 0) + _track_header(count, name)
         d += struct.pack("<IB32sBII13xIBII3xI", end, 32, iso.label.encode().ljust(32), 0, 1, 1, 0, 0, 0, 0, 0x80000006)
         f.write(d + struct.pack("<I", len(d) + 4))
     return path
