@@ -6,11 +6,12 @@
 # connects the emulated network adapter (needs Xvfb and ImageMagick). STEPS=script runs
 # beside it on the same display (xdotool), CONFIG=... adds options of Flycast,
 # DATA=folder keeps the memory card, FORMAT=cdi, BROWSER_LANG=de, NOREPORT=yes: a disc as the creator makes it.
+# OUT=build/browser-align runs the check of browser/align.sh, it needs CONFIG=config:Dreamcast.RamMod32MB=yes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 url=${1:-file:///ram/start.html}
 seconds=${2:-40}
-build=build/browser
+build=${OUT:-build/browser}
 out=$build/${NAME:-test}        # NAME: several runs at the same time
 mkdir -p $out
 : "${KOS_BASE:?Source the KOS environ.sh first}"
