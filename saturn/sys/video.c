@@ -1454,7 +1454,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 /* ---- VDP1: what has been drawn into the frame buffers */
 typedef struct {
 	vdp1cmd_struct c;                         /* kept, for colours that change later. CMDLINK: when it was plotted, for what is written to the texture later */
-	s16 x[4], y[4];                           /* corners A B C D, with the local coordinates */
+	s16 x[4] __attribute__((aligned(4))), y[4];        /* place_of() reads them as longs; corners A B C D, with the local coordinates */
 	s16 clip[4]; u16 gouraud[4]; u8 shape, clipping;
 } Item;
 #define ITEMS 3072

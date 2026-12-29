@@ -36,6 +36,18 @@ typedef int32_t SINT;
 
 typedef uint32_t ULONG;
 typedef uint16_t UWORD;
+
+// numbers in the middle of other data, at any address: the SH-4 stops when it is told
+// to read or write one that does not lie at a multiple of its size
+#if (defined __GNUC__)
+typedef ULONG ULONG_ANY __attribute__((aligned(1), may_alias));
+typedef SLONG SLONG_ANY __attribute__((aligned(1), may_alias));
+typedef UWORD UWORD_ANY __attribute__((aligned(1), may_alias));
+#else
+typedef ULONG ULONG_ANY;
+typedef SLONG SLONG_ANY;
+typedef UWORD UWORD_ANY;
+#endif
 typedef uint8_t  UBYTE;
 typedef uint32_t UINT;
 

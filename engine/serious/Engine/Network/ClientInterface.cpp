@@ -406,7 +406,7 @@ BOOL CClientInterface::UpdateInputBuffers(void)
 		
 			// if it's an acknowledge packet, remove the acknowledged packets from the wait acknowledge buffer
 			if (ppaPacket->pa_ubReliable & UDP_PACKET_ACKNOWLEDGE) {
-				ULONG *pulAck;
+				ULONG_ANY *pulAck;
 				SLONG slSize;
 				ULONG ulSequence;
 
@@ -415,7 +415,7 @@ BOOL CClientInterface::UpdateInputBuffers(void)
 				ASSERT (slSize % sizeof(ULONG) == 0);
 
 				// get the pointer to the start of acknowledged sequences
-				pulAck = (ULONG*) (ppaPacket->pa_pubPacketData + MAX_HEADER_SIZE);
+				pulAck = (ULONG_ANY*) (ppaPacket->pa_pubPacketData + MAX_HEADER_SIZE);
 				// for each acknowledged sequence number
 				while (slSize>0) {
 					ulSequence = *pulAck;
@@ -556,7 +556,7 @@ BOOL CClientInterface::UpdateInputBuffersBroadcast(void)
 
 			// if it's an acknowledge packet, remove the acknowledged packets from the wait acknowledge buffer
 			if (ppaPacket->pa_ubReliable & UDP_PACKET_ACKNOWLEDGE) {
-				ULONG *pulAck;
+				ULONG_ANY *pulAck;
 				SLONG slSize;
 				ULONG ulSequence;
 
@@ -565,7 +565,7 @@ BOOL CClientInterface::UpdateInputBuffersBroadcast(void)
 				ASSERT (slSize % sizeof(ULONG) == 0);
 
 				// get the pointer to the start of acknowledged sequences
-				pulAck = (ULONG*) (ppaPacket->pa_pubPacketData + MAX_HEADER_SIZE);
+				pulAck = (ULONG_ANY*) (ppaPacket->pa_pubPacketData + MAX_HEADER_SIZE);
 				// for each acknowledged sequence number
 				while (slSize>0) {
 					ulSequence = *pulAck;

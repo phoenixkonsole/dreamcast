@@ -4,6 +4,7 @@ import struct
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from d3dc import world  # noqa: E402
@@ -369,3 +370,43 @@ def test_walls_are_cut_where_the_fog_begins():
     assert np.allclose(w[:, 2], w[:, 3])
     far = v + np.array([500, 0, 0, 0, 0, 0, 0, 0], np.float32)
     assert len(world.cut_at_fog(far, tris, boxes)[1]) == 2
+
+
+def _boards(blob_):
+    """(origin, extent, strips, vertices) of each piece"""
+    out = []
+    for i in range(struct.unpack_from("<I", blob_)[0]):
+        x, y, z, ex, ey, ez, _, nv, sb, ofs, _ = struct.unpack_from("<3f3h3HII", blob_, 32 + 32 * i)
+        n = nv & 255
+        p = np.array([struct.unpack_from("<3h", blob_, ofs + 16 * k) for k in range(n)]) / 8 + (x, y, z)
+        s, at, end = [], ofs + 16 * n, ofs + 16 * n + sb
+        while at < end and blob_[at]:
+            s.append(list(blob_[at + 1:at + 1 + blob_[at]]))
+            at += 1 + blob_[at]
+        out.append((p, s))
+    return out
+
+
+@pytest.mark.parametrize("deform", ["sprite", "tube", "flare", "move", "expand", "turbulent"])
+@pytest.mark.parametrize("order", [(0, 1, 2, 0, 2, 3), (1, 2, 3, 3, 0, 1)])
+def test_huge_surfaces_with_a_deform_fit(deform, order):
+    # 12000 units long: the coordinates of a piece are 16 bit, 1/8 unit
+    v = np.array([(-6000, 0, 8, 0, 0, 0, 0, 1), (6000, 0, 8, 1, 0, 0, 0, 1), (6000, 64, 8, 1, 1, 0, 0, 1), (-6000, 64, 8, 0, 1, 0, 0, 1),
+                  (0, 0, 0, 0, 0, 0, 0, 1), (32, 0, 0, 1, 0, 0, 0, 1), (32, 32, 0, 1, 1, 0, 0, 1), (0, 32, 0, 0, 1, 0, 0, 1)], np.float32)
+    tris = np.array([order, [i + 4 for i in order]], np.int32).reshape(-1, 3)
+    w, t = world.fit_deformed(v, tris, deform)
+    n = np.cross(w[t[:, 1], :3] - w[t[:, 0], :3], w[t[:, 2], :3] - w[t[:, 0], :3])
+    assert (n[:, 2] > 0).all()                                      # seen from the same side
+    data, _ = world.blob([(1, w, t, np.full((len(w), 3), 0.5))])
+    found = _boards(data)
+    p = np.concatenate([x for x, _ in found])
+    if deform in ("sprite", "flare"):
+        assert np.ptp(p[:, 0]) <= world.MAX_EXTENT + 1
+    else:
+        assert abs(p[:, 0].min() + 6000) < 0.2 and abs(p[:, 0].max() - 6000) < 0.2
+        assert abs(n[:, 2].sum() / 2 - 12000 * 64 - 32 * 32) < 200
+    if deform in ("sprite", "tube", "flare"):
+        assert all(len(s) == 4 for _, strips in found for s in strips)      # the engine turns single quads
+    # what fits stays as it is
+    small = world.fit_deformed(v[4:], np.array(order).reshape(-1, 3), deform)
+    assert np.array_equal(small[0], v[4:]) and np.array_equal(small[1].ravel(), order)
