@@ -46,16 +46,18 @@ void jit_table_set(void) {
 #define MOST 60                                     /* instructions in a block */
 #define PARTS 4
 #define LOOK 5                                       /* times 32 words */
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow, doubt; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word */
+typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow, doubt, pages; struct { u32 at; u16 n; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word. dead: 1: its program is gone, 2: it is wrong. pages: its program is in more than one page of translated addresses */
 static Block *blocks; static int nblocks;
-static struct { u32 *site; u16 next; } *links; static int nlinks;
+static struct { u32 *site; u16 next; } *links; static int nlinks, link_free, nfree;      /* those nobody needs any more are in a list */
+#define LINKS_FULL (nlinks + 40 > LINKS && nfree < 40)
+static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_free = links[l].next; nfree--; return l; }
 static u16 heads[4096];
 static u16 *code_base, *code_end, *o;
 typedef struct { u16 first, last; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
 static u8 *line_has;                                /* a bit for 32 bytes of memory: there is code from here */
 static u8 slow_at[8192];                            /* by address of the instruction: this access was none to memory */
 static int all_void, use_tlb;
-struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
+struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 #define HEAD(pc, wide) (((pc) >> 2 ^ (pc) >> 14 ^ (wide) << 11) & 4095)
 
 static int now_at; static jmp_buf too_long; static int most;
@@ -267,6 +269,8 @@ static void go_to(void *f) { constant((u32)(uintptr_t)f, 2); E(0x422B); NOP(); }
 static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K_CALL ? 0x0300FF0Eu : 0; }
 /* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead: registers that get something
  * new on every way before they are read. LO and HI do not outlive a call, nor do the scratch registers of the FPU a return */
+static u32 build_pc; static int build_pages;            /* what is made is from there; and from other pages, too */
+#define OTHER_PAGE(pc) do { if (((pc) ^ build_pc) >> 12) build_pages = 1; } while (0)
 static int is_code(u32 pc); static u32 code_place(u32 pc), code_at(u32 pc); static u32 reads(u32 op), writes(u32 op), freads(u32 op), fwrites(u32 op);
 typedef struct { u32 i, f, m; } Sets;
 u32 jit_scratch = 0x000F0FF0;                       /* f4-f11, f16-f19: a function does not return anything in them. Random programs do */
@@ -296,6 +300,7 @@ static Sets dead_from_(u32 pc, Sets want, u32 known) {       /* known: the first
 			if (pc >> 12 != page) { if (!is_code(pc)) goto end; page = pc >> 12; frame = code_place(pc) >> 12 << 12; }
 			u32 place = frame | (pc & 4095), a = (place >> 2) - look_at; if (place + 8 >= rdram_size) goto end;
 			if (looked && a < LOOK * 32) look_seen[a >> 5] |= 1u << (a & 31); else if (!ahead(pc)) goto end;
+			OTHER_PAGE(pc);
 			u32 op = RAM32(place); int c = op >> 26, f = op & 63, rt = op >> 16 & 31;
 			const Known *w = known_op(op); int kind = w->kind; if (kind == N_END) goto end;
 			live.i |= w->r & ~k.i & ~known; known = 0; live.f |= w->fr & ~k.f;
@@ -1037,12 +1042,12 @@ static u32 code_place(u32 pc) { return (pc & 0xC0000000) == 0x80000000 ? pc & 0x
 static u32 code_at(u32 pc) { return RAM32(code_place(pc)); }
 
 static void unlink_to(Block *b) {
-	for (int l = b->link; l; l = links[l].next) { u32 *site = links[l].site; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
+	for (int l = b->link, next; l; l = next) { u32 *site = links[l].site; next = links[l].next; links[l].next = link_free; link_free = l; nfree++; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
 	b->link = 0;
 }
 static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
 static void flush_all(void) {
-	o = code_base; nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); memset(line_has, 0, 8 << 20 >> 8);
+	o = code_base; nblocks = 1; nlinks = 1; link_free = nfree = 0; memset(heads, 0, sizeof heads); memset(line_has, 0, 8 << 20 >> 8);
 	for (int w = 0; w < 8; w++) if (table[w]) empty(table[w]);
 	all_void = 1; jit_stats.flushes++; deaths++;
 }
@@ -1063,10 +1068,10 @@ static u32 sum_of(const Block *b) {
 	const u32 *s = &RAM32(b->look << 2); for (int k = 0; k < LOOK; k++, s += 32) { const u32 *w = s; for (u32 m = b->seen[k]; m; m >>= 1, w++) if (m & 1) { x += *w; y += x; } }
 	return y ^ (x << 13 | x >> 19);
 }
+/* A dead one stays in its list: often the same program comes back, and then it only has to be found again (see revive()) */
 static void forget_block(int i) {
 	Block *b = &blocks[i]; b->dead = 1; deaths++; unlink_to(b); reach[i].first = 0xFFFF; reach[i].last = 0;
 	Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
-	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 }
 /* Many programs empty the instruction cache first and then write the new program. So what is the same now can be different when
  * it is used the next time: these blocks are looked at then */
@@ -1124,7 +1129,7 @@ static void note_access(u32 pc) {
 	slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 	/* what follows with the same register will be no different */
 	for (int k = 1, r = op >> 21 & 31; k < 24 && !(writes(op) & BIT(r)) && (pc + k * 4) & 4095; k++) { op = RAM32(at + k * 4); if (kind_of(op) == 3) break; if (is_access(op) && (int)(op >> 21 & 31) == r) slow_at[(at + k * 4) >> 5 & 8191] |= 1 << ((at >> 2) + k & 7); }
-	for (int i = 1; i < nblocks; i++) if (reach[i].first <= at >> 8 && reach[i].last >= at >> 8 && !blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i);
+	for (int i = 1; i < nblocks; i++) if (reach[i].first <= at >> 8 && reach[i].last >= at >> 8 && !blocks[i].dead && block_in(&blocks[i], at, at + 4)) forget_block(i), blocks[i].dead = 2;
 }
 static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
@@ -1135,6 +1140,7 @@ static void collect(u32 pc) {
 		u32 op = code_at(pc); int k = kind_of(op); const int far = (pc & 0xC0000000) != 0x80000000;      /* the next page may be anywhere */
 		if (far && nins && !(pc & 4095) && pc != seen[parts - 1]) { fall_pc = pc; return; }
 		if (far && k && (pc & 4095) == 4092) { ins[nins].op = op; ins[nins].last = 4; fall_pc = pc; return; }
+		OTHER_PAGE(pc);
 		ins[nins].op = op; ins[nins].pc = pc; ins[nins].slot = 0; ins[nins].last = 0; nins++;
 		if (k == 0) { pc += 4; fall_pc = pc; continue; }
 		if (k == 4) { nins--; ins[nins].last = 4; fall_pc = pc; return; }               /* its command stays in ins[nins].op */
@@ -1392,22 +1398,40 @@ static u16 *build(u32 pc, Block *b) {
 	return begin;
 }
 
+static void reach_of(int i) {
+	const Block *b = &blocks[i]; u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
+	SEEN(b, at) { if (at < lo) lo = at; if (at + 3 > hi) hi = at + 3; } reach[i].first = lo >> 8; reach[i].last = hi >> 8;
+}
+/* Is a dead block right again? Programs load parts of themselves in turns, with translated addresses also to another place each time */
+static int revive(int i, u32 at) {
+	Block *b = &blocks[i]; const u32 was = b->part[0].at, by = at - was;
+	if ((b->pc & 0xC0000000) != 0x80000000) {
+		if (b->pages || by & 4095) return 0;
+		if (by && ((b->look << 2) + by >= rdram_size || (b->look << 2) + by + LOOK * 128 > rdram_size)) return 0;
+	} else if (by) return 0;
+	for (int p = 0; p < b->parts; p++) b->part[p].at += by; b->look += (s32)by >> 2;
+	if (sum_of(b) != b->sum) { for (int p = 0; p < b->parts; p++) b->part[p].at -= by; b->look -= (s32)by >> 2; return 0; }
+	b->dead = b->doubt = b->slow = 0; reach_of(i); jit_stats.again++;
+	for (int p = 0; p < b->parts; p++) for (u32 a = b->part[p].at & ~31u; a < b->part[p].at + b->part[p].n * 4; a += 32) mark_line(a);
+	mark_seen(b); return 1;
+}
 static Block *get(u32 pc) {
-	int w = mode(); int h = HEAD(pc, w);
+	int w = mode(); int h = HEAD(pc, w), old = 0;
 	for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w) {
-		if (blocks[i].doubt) { if (sum_of(&blocks[i]) != blocks[i].sum) { forget_block(i); break; } blocks[i].doubt = 0; }
+		if (blocks[i].dead) { old |= blocks[i].dead == 1; continue; }
+		if (blocks[i].doubt) { if (sum_of(&blocks[i]) != blocks[i].sum) { forget_block(i); old = 1; continue; } blocks[i].doubt = 0; }
 		return &blocks[i];
 	}
 	if (!is_code(pc)) return NULL;
-	if (nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end) flush_all();
+	if (old) { u32 at = code_place(pc); for (int i = heads[h]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == w && blocks[i].dead == 1 && revive(i, at)) return &blocks[i]; }
+	if (nblocks == BLOCKS || LINKS_FULL || o + 6000 > code_end) flush_all();
 	Block *b = &blocks[nblocks]; memset(b, 0, sizeof *b); wide_mode = w & 1;
 	u16 *volatile from = o, *volatile c = NULL; static int tries; most = MOST; tries = 0;
-	memset(keep, 0, sizeof keep);
+	memset(keep, 0, sizeof keep); build_pc = pc; build_pages = 0;
 	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
 	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
-	{ u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = b->part[p].at, y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
-	  SEEN(b, at) { if (at < lo) lo = at; if (at + 3 > hi) hi = at + 3; } reach[nblocks].first = lo >> 8; reach[nblocks].last = hi >> 8; } b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
+	b->pages = build_pages; reach_of(nblocks); b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks++; all_void = 0;
 	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
 	return b;
 }
@@ -1449,21 +1473,21 @@ const void *jit_find(void) {
 void jit_learn(u32 *site, u32 to) {
 	if (++site[3] >= 4) site[2] = (u32)(uintptr_t)jit_jump;
 #ifndef CHECK
-	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to || nlinks + 40 > LINKS) return;
-	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w)) i = blocks[i].next;
+	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to || LINKS_FULL) return;
+	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w && !blocks[i].dead)) i = blocks[i].next;
 	if (!i || blocks[i].code != t->code) return;
-	links[nlinks].site = (u32 *)((u8 *)site + 1); links[nlinks].next = blocks[i].link; blocks[i].link = nlinks++; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
+	int l = link_new(); links[l].site = (u32 *)((u8 *)site + 1); links[l].next = blocks[i].link; blocks[i].link = l; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
 #endif
 }
 const void *jit_link(u32 *site) {
 #ifdef CHECK
 	return NULL;
 #endif
-	u32 pc = site[1]; int full = nblocks == BLOCKS || nlinks + 40 > LINKS || o + 6000 > code_end; int was = mode();
+	u32 pc = site[1]; int full = nblocks == BLOCKS || LINKS_FULL || o + 6000 > code_end; int was = mode();
 	if (was & 1) narrow();
 	Block *b = get(pc); if (!b || cpu.left <= 0) return NULL;
 	if (full || was != b->mode) return b->code;     /* the site is gone; in wide mode the way back is looked for here */
-	links[nlinks].site = site; links[nlinks].next = b->link; b->link = nlinks++; site[0] = (u32)(uintptr_t)b->code; site_near(site, b->code);
+	int l = link_new(); links[l].site = site; links[l].next = b->link; b->link = l; site[0] = (u32)(uintptr_t)b->code; site_near(site, b->code);
 	return b->code;
 }
 #ifdef CHECK
@@ -1552,7 +1576,7 @@ void jit_fault(Frame *f) {
 			if (kind != size || (c >= 40 && c != 49 && c != 53 && c != 55) != st) continue;
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 		}
-		b->dead = 1; unlink_to(b);
+		b->dead = 2; unlink_to(b);
 		Place *t = table[b->mode] ? &table[b->mode][b->pc >> 2 & ((1 << J_HASH) - 1)] : NULL; if (t && t->pc == b->pc) { t->pc = 1; t->code = 0; }
 		u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
 		cpu.due = now(); cpu.left = 0; f->r12 = 0;       /* it may be in a loop of its own: out of it, the time stays as it is */
