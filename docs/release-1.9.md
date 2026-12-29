@@ -1,6 +1,6 @@
 [English](#english) · [Deutsch](#deutsch)
 
-Everything new since v1.8: a Sega Saturn emulator, two new games, split screen for Serious Sam, saved games for Medal of Honor, and packages for the Mac again.
+Everything new since v1.8: a Sega Saturn emulator, two new games, split screen for Serious Sam, saved games for Medal of Honor, packages for the Mac again, and fixes for errors that would have stopped several games on a real console.
 
 ## English
 
@@ -103,6 +103,7 @@ Two new games, each made from its demo. The creator downloads the demo and shows
 ### Please note
 
 - Tested in the emulator Flycast only, not on a real console
+- All games and programs were checked for memory accesses that the emulator forgives and a real console does not. That finds this one kind of error, and only in the parts that ran in the check
 - Make images of older versions again to get the changes
 
 ## Deutsch
@@ -206,4 +207,5 @@ Zwei neue Spiele, jeweils aus der Demo. Der Creator lädt die Demo und zeigt vor
 ### Bitte beachten
 
 - Nur im Emulator Flycast getestet, nicht auf einer echten Konsole
+- Alle Spiele und Programme wurden auf Speicherzugriffe geprüft, die der Emulator verzeiht und eine echte Konsole nicht. Das findet nur diese eine Art von Fehler und nur an den Stellen, die in der Prüfung liefen
 - Images aus älteren Versionen neu erstellen, um die Änderungen zu bekommen
