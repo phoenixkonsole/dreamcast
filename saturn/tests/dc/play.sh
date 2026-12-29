@@ -70,7 +70,7 @@ for g in "$@"; do case $g in
  j5) K="600:start 750:start 900:start 1100:start";;
  sf4) K="1500:start 1560:start 1620:start 1700:down 1760:a 1900:a 1960:a 2020:a 2080:a 2140:a 2200:a 2260:a 2320:a 2380:a $(alt 3300 9000 90 a) $(alt 3330 9000 130 right) $(alt 3350 9000 170 x)";;
  x6) K="600:start 850:start 950:start 1100:a 1300:a $(alt 1500 9000 50 a)";;
- x7) K="400:start 700:start 850:start 1000:a 1150:a $($h 1700 9000 up) $(alt 2000 9000 160 left) $(alt 2080 9000 210 right) $(alt 2100 9000 150 a)";;
+ x7) K="400:start 700:start 850:start 1000:a 1150:a $($h 1700 9000 up) $($h 2440 2470 right) $($h 2570 2600 left) $(for i in $(seq 2880 260 9000); do $h $i $((i+60)) right; done)";;
  x8) K="600:start 800:start 1000:a 1200:a 2300:down 2360:down 2420:down 2480:down 2560:a 2800:start 3000:a $(alt 3300 9000 70 c) $(alt 3335 9000 70 b) $($h 3290 3700 up) $($h 3700 4300 right) $($h 4300 4700 down) $($h 4700 6000 right)";;
  *) K="$B 1900:a 2100:a 2300:a 2500:a $(alt 2700 9000 45 a) $(alt 2720 9000 110 b) $(alt 2750 9000 130 c) $($h 2700 3100 right) $($h 3100 3400 up) $($h 3400 3600 left) $($h 3600 9000 up)";;
  esac; K="$K" NM=-$g STATE= T=${T:-20} bash $S/dg.sh $sec $ev $g > $S/play-$g.txt 2>&1 & sleep 9; done; wait
