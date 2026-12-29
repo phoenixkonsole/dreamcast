@@ -144,6 +144,9 @@ void CG_MissionFailed(void)
 		cgi_R_Font_DrawString(320 - w/2, y+30, text, colorTable[CT_HUD_RED], cgs.media.qhFontMedium, -1, 1.2f);
 
 		cgi_SP_GetStringTextString( "INGAME_RELOADMISSION", text, sizeof(text) );
+#ifdef JK_PORT
+		Q_strncpyz( text, "R: try again     Start: menu", sizeof(text) );
+#endif
 	w = cgi_R_Font_StrLenPixels(text, cgs.media.qhFontSmall, 1.0f);
 		cgi_R_Font_DrawString(320 - w/2, 450, text, colorTable[CT_CYAN], cgs.media.qhFontSmall, -1, 1.0f);
 

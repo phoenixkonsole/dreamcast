@@ -1,3 +1,4 @@
+unsigned zz[8];
 #include "text.h"
 #include "render.h"
 
@@ -12,6 +13,12 @@
 #include <malloc.h>
 
 #include "assets.h"
+
+#ifdef SPALT_ALIGN                      // die Prüfung des Compilers sieht nicht in Assembler, siehe align.cpp
+void checkAlign(const char *what, const void *p, unsigned need);
+#else
+#define checkAlign(...) ((void)0)
+#endif
 
 namespace gfx {
 Stats stats;
@@ -43,7 +50,8 @@ constexpr Air SIEGE{0xff241c26, 24, 165, {.34f, .39f, .52f}, {.36f, .42f, .60f}}
 bool inField, onBeach;                  // Kapitel 5 und 6
 float bled;                             // 0 vor der Landung, dann färbt sich das Meer rot
 bool submerged;                         // die Kamera ist unter Wasser
-bool atNight, inTown, crowded;           // crowded: Schlacht, der Speicher muss für alle reichen
+bool atNight, inTown;
+int spareRoom;                          // Eckpunkte, die Figuren für den Rest des Bildes frei lassen
 Vec ambient{.40f, .48f, .64f};          // was nachts ohne Feuer bleibt
 constexpr Vec SUN{-.5494f, -.3496f, .7592f};
 
@@ -340,6 +348,9 @@ inline void finish(pvr_vertex_t &o, float x, float y, float d, float u, float v,
 // Zielzeile in den Cache, fmov mit SZ = 1 bewegt je 8 Byte.
 inline void copyStrip(pvr_vertex_t *o, const uint16_t *t, int n) {
     int count = n;
+    checkAlign("copyStrip o", o, 32);
+    checkAlign("copyStrip t", t, 2);
+    checkAlign("copyStrip ready", ready, 8);
     asm volatile("fschg\n"
         "1: mov.w @%[t]+, r0\n"
         "   extu.w r0, r0\n"
@@ -701,11 +712,35 @@ void drawTile(int ci, int cj) {
     }
 }
 
-// Vor den Booten und in der Brandung färbt sich das Meer
-uint32_t bloody(uint32_t c, float x, float y, float time) {
-    const float patch = .55f + .45f * sinf(x * .21f + time * .10f) * sinf(y * .33f - time * .08f + x * .05f);
-    const float surf = clamp((y - 92) * .06f, 0, 1), boat = expf(-((x - 241) * (x - 241) + (y - 111) * (y - 111)) * .0045f);
-    return blend(c, 0xff6e1812, clamp(surf * patch * .62f + boat * .8f, 0, .88f) * bled);
+// Vor den Booten und in der Brandung färbt sich das Meer. Alle Wellen hängen nur von der Spalte
+// oder nur von der Zeile ab: einmal je Bild in Tabellen, sonst kostet das Meer 3 ms.
+struct SeaX { float wave, foam, patch, ps, pc, boat; } seaX[World::CHUNK * 32 + 1];
+struct SeaY { float wave, ps, pc, surf, boat; } seaY[World::CHUNK * 32 + 1];
+__attribute__((noinline, optimize("no-tree-vectorize", "no-schedule-insns", "O1"))) void prepareSea(float time) {
+    static float last = -1;
+    if (time == last) return;
+    last = time;
+    const int n = world.n < World::CHUNK * 32 ? world.n : World::CHUNK * 32;
+    for (int k = 0; k <= n; k += 2) {
+        const float w = k * world.cell;
+        SeaX &x = seaX[k];
+        SeaY &y = seaY[k];
+        x.wave = y.wave = 0;
+        if (!(k & 3)) { x.wave = .07f * sinf(w * .35f + time * 1.1f); y.wave = .06f * sinf(w * .5f + time * 1.5f); }
+        x.foam = .16f * sinf(time * .9f + w * .08f);
+        x.patch = sinf(w * .21f + time * .10f);
+        x.ps = sinf(w * .05f);
+        x.pc = sinf(w * .05f + PI / 2);
+        x.boat = expf(-(w - 241) * (w - 241) * .0045f);
+        y.ps = sinf(w * .33f - time * .08f);
+        y.pc = sinf(w * .33f - time * .08f + PI / 2);
+        y.surf = clamp((w - 92) * .06f, 0, 1);
+        y.boat = expf(-(w - 111) * (w - 111) * .0045f);
+    }
+}
+__attribute__((noinline)) uint32_t bloody(uint32_t c, const SeaX &x, const SeaY &y) {
+    const float patch = .55f + .45f * x.patch * (y.ps * x.pc + y.pc * x.ps);
+    return blend(c, 0xff6e1812, clamp(y.surf * patch * .62f + x.boat * y.boat * .8f, 0, .88f) * bled);
 }
 
 __attribute__((noinline)) uint32_t canal9(float k) { return mooded(blend(0xff9cc0b8, 0xff3c6c78, k)); }
@@ -713,14 +748,16 @@ void drawWater(int ci, int cj, float time) {
     const int C = World::CHUNK, row = world.n + 1;
     int step = tiles[cj * world.chunks + ci].step == 4 ? 4 : 2, m = C / step;
     static Point p[5][5];
+    const bool sea = onBeach && !submerged;
+    if (sea) prepareSea(time);
     for (int y = 0; y <= m; ++y) for (int x = 0; x <= m; ++x) {
         int gi = ci * C + x * step, gj = cj * C + y * step;
         float wx = gi * world.cell, wy = gj * world.cell, depth = -(world.ground[gj * row + gi].h * (1 / 512.f) - 16);
-        float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
+        float wave = quakeH > 0 ? heave(wy) : (gi & 3) || (gj & 3) ? 0 : sea ? seaX[gi].wave + seaY[gj].wave : .07f * sinf(wx * .35f + time * 1.1f) + .06f * sinf(wy * .5f + time * 1.5f);
         float k = clamp(depth * .22f, 0, 1);
-        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), wx, wy, time) : inRing ? canal9(k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
+        uint32_t c = submerged ? blend(0xffb8a088, 0xff8c4a38, .5f + .5f * sinf(wx * .9f + time) * sinf(wy * .8f)) : onBeach ? bloody(blend(0xff8c8a78, 0xff44545a, k), seaX[gi], seaY[gj]) : inRing ? canal9(k) : inField ? blend(0xff7c8068, 0xff3c4840, k) : atNight ? warmed(blend(0xff26343c, 0xff1c2c3c, k), glowAt(wx, wy) * .8f) : blend(0xff8fd8c4, 0xff2f7e94, k);
         // Schaum, wo das Wasser flach wird
-        float foam = clamp(1 - fabsf(depth - .12f - .16f * sinf(time * .9f + wx * .08f)) * 3.2f, 0, 1);
+        float foam = clamp(1 - fabsf(depth - .12f - (sea ? seaX[gi].foam : .16f * sinf(time * .9f + wx * .08f))) * 3.2f, 0, 1);
         c = blend(c, 0xffffffff, foam * (atNight ? .08f : .7f));
         if (submerged) wave = .12f * sinf(wx * 1.3f + time * 2) + .1f * sinf(wy * 1.6f + time * 2.6f);
         uint32_t a = submerged ? 215 : uint32_t(clamp(.42f + depth * .2f + foam * .3f, .3f, .94f) * 255);
@@ -865,9 +902,11 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         const Plant &p = world.plants[k];
         const Kind &t = KINDS[p.kind];
         float dx = p.x - view.o.x, dy = p.y - view.o.y, d2 = dx * dx + dy * dy;
-        const float reach = fminf(t.reach, air.far);
+        float s = p.scale * .01f;
+        const float own = p.kind == BOULDER ? fminf(t.reach, 260 * s) : t.reach;       // ein Kiesel in 100 m ist ein Bildpunkt, kostet aber so viel wie ein Fels
+        const float reach = fminf(own, air.far);
         if (d2 > reach * reach) continue;
-        float s = p.scale * .01f, r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
+        float r = fmaxf(t.half, t.height * .5f) * s * 1.2f;
         bool tall = p.kind == TREE || p.kind == GIANT;
         Vec at{p.x, p.y, p.z - (tall ? .5f * s : .05f)};
         if (quakeH > 0) at.z += heave(p.y);
@@ -875,7 +914,7 @@ void collectPlants(uint32_t from, uint32_t end, bool direct) {
         Screen b = project(at);
         float side = fabsf(b.x - 320 * b.d), wide = 320 * b.d, margin = r * view.focal * 1.25f;
         if (b.d < -r || side > wide + margin) continue;
-        float d = sqrtf(d2), grow = t.reach < FAR ? clamp((t.reach - d) * (6 / t.reach), 0, 1) : 1;
+        float d = sqrtf(d2), grow = t.reach < FAR ? clamp((own - d) * (6 / own), 0, 1) : 1;
         // hohes Kraut weicht vor der Kamera zurück, statt das Bild zu füllen
         if (p.kind == BROADLEAF || p.kind == SHRUB) grow *= clamp(d * .35f - .4f, .15f, 1);
         bool model = d < t.near * ease;
@@ -1823,6 +1862,46 @@ void text(float x, float y, const char *s, uint32_t c, float k = 1, bool center 
     }
 }
 
+// Zeile eines Menüs: die gewählte liegt auf einem Balken, mit Pfeilen, wo links und rechts etwas ändern
+void option(float y, const char *s, bool on, float k, bool less = false, bool more = false, float time = 0) {
+    s = text::tr(s);
+    const float half = width(s, k) / 2, sway = 2 * sinf(time * 5);
+    if (on) rect(M_FILL, 320 - half - 40, y - 2, half * 2 + 80, 27 * k + 1, 100, 0xa0583010);
+    text(320, y, s, on ? 0xffffe8a0 : 0xb8ffffff, k, true);
+    if (on && less) text(320 - half - 22 - sway, y, "<", 0xffffe8a0, k, true);
+    if (on && more) text(320 + half + 22 + sway, y, ">", 0xffffe8a0, k, true);
+}
+
+// Seite „Steuerung“: Belegung des Geräts, mit dem zuletzt gespielt wurde, und die Einstellungen
+void panel(const Game &g) {
+    static const char *const HELP[][3] = {
+        {"Stick", "Maus oder Pfeiltasten", "umsehen"},
+        {"Y / A", "W / S", "vor und zurück"},
+        {"X / B", "A / D", "nach links und rechts"},
+        {"R", "Linke Maustaste", "schießen, schlagen"},
+        {"L", "Rechte Maustaste", "zielen, Schild heben"},
+        {"Steuerkreuz oben", "Leertaste", "springen"},
+        {"Steuerkreuz unten", "C", "ducken und aufstehen"},
+        {"Steuerkreuz links", "Umschalt halten", "laufen"},
+        {"Steuerkreuz rechts", "R", "nachladen, Schildstoß"},
+        {"START", "Esc", "Pausenmenü"}};
+    rect(M_FILL, 0, 0, 640, 480, 98, 0xb0000000);
+    text(320, 32, "Steuerung", 0xffffe8b0, 1.4f, true);
+    float y = 88;
+    for (const auto &h : HELP) {
+        const char *key = text::tr(h[g.keys]);
+        text(296 - width(key, .72f), y, key, 0xffffe8a0, .72f);
+        text(320, y, h[2], 0xffffffff, .72f);
+        y += 23;
+    }
+    char line[64];
+    snprintf(line, sizeof line, "%s: %d", text::tr("Empfindlichkeit"), g.handling.sense);
+    option(334, line, g.slot == Game::SLOT_SENSE, .85f, g.handling.sense > 1, g.handling.sense < Handling::MOST, g.time);
+    option(363, g.handling.flip ? text::tr("Hoch und runter umkehren: an") : text::tr("Hoch und runter umkehren: aus"), g.slot == Game::SLOT_FLIP, .85f, true, true, g.time);
+    option(392, "Zurück", g.slot == Game::SLOT_BACK, .85f);
+    text(320, 432, g.keys ? "Pfeiltasten: wählen und ändern   ESC: zurück" : "Steuerkreuz: wählen und ändern   B: zurück", 0xc0ffffff, .62f, true);
+}
+
 void subtitle(const Game &g) {
     if (g.lineTime > 0) {
         uint32_t a = uint32_t(clamp(g.lineTime * 2, 0, 1) * 255) << 24;
@@ -1875,6 +1954,11 @@ void hud(const Game &g) {
         rect(M_FILL, 0, 0, 640, 480, 90, uint32_t((shore::THROWN + shore::SURFACE + 3 - g.stageTime) * 22) << 24 | 0x701008);
     if (g.white > 0) rect(M_FILL, 0, 0, 640, 480, 95, uint32_t(g.white * 255) << 24 | 0xf0fffa);
     if (g.black > 0) rect(M_FILL, 0, 0, 640, 480, 96, uint32_t(clamp(g.black, 0, 1) * 255) << 24);
+    const char *goal = inRing ? ring::GOALS[g.arc] : inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
+    if (g.paused) {                                     // im Menü stört die Anzeige, aber die Aufgabe hilft
+        if (!g.panel && *goal) text(320, 112, goal, 0xfff4e8b0, .9f, true);
+        return;
+    }
     if (onBeach && g.beach == shore::LANDING && (g.sunk > 0 || g.stageTime < shore::THROWN)) { subtitle(g); return; }      // wie im Film: nichts im Bild
     if (strikeTime >= 0) {                              // der Einschlag gehört ganz dem Bild
         if (shot) { rect(M_FILL, 0, 0, 640, 46, 94, 0xff000000); rect(M_FILL, 0, 434, 640, 46, 94, 0xff000000); }
@@ -1994,7 +2078,6 @@ void hud(const Game &g) {
     if (inDoom) drawBarsAndClock(g);
     if (inRing) ringBars(g);
     else if (inNeon) neonBars(g);
-    const char *goal = inRing ? ring::GOALS[g.arc] : inNeon ? neon::GOALS[g.era] : inDoom ? last::GOALS[g.fate] : onBeach ? shore::GOALS[g.beach] : inField ? war::GOALS[g.field] : g.act == Game::CITY ? city::GOALS[g.town] : g.prologue() ? night::GOALS[g.stage] : g.act == Game::VALLEY ? valley::GOALS[g.vale] : g.act == Game::ICE ? ice::GOALS[g.lake] : story::GOALS[g.goal];
     const float since = g.prologue() ? g.stageTime : g.goalTime;
     if (*goal && since < 9) text(36, 34, goal, uint32_t(clamp(9 - since, 0, 1) * 255) << 24 | 0xf4e8b0);
     // Zielmarke am oberen Rand
@@ -2075,7 +2158,8 @@ void setScene(const Game &g) {
     modern = onBeach || inDoom;
     submerged = onBeach && g.screen == Game::PLAY && g.eye().z < 0;
     bled = !onBeach || g.beach < shore::LANDING ? 0 : g.beach == shore::LANDING ? clamp((g.stageTime - .8f) * .35f, 0, 1) : 1;
-    crowded = inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach;
+    // In der Schlacht muss der Speicher für alle reichen, beim Hohepriester auch für Feuer, Blitze und Rauch
+    spareRoom = g.act == Game::VALLEY && g.vale == valley::PRIEST ? 10000 : inDoom || g.act == Game::ICE || g.act == Game::VALLEY || inField || onBeach ? 7500 : inTown ? 5500 : 2500;
     atNight = g.act == Game::NIGHT || inTown;
     const bool moved = !setAgain;
     if (inRing) { if (hour != ringHour(g)) { hour = ringHour(g); setMood9(g); mooded9(); setAgain = true; } }
@@ -2293,6 +2377,7 @@ const Bind *skeleton(Model m, int &bones) { bones = rig[m].bones; return rig[m].
 // Innerste Schleife der Figuren: `set` Einflüsse schreiben ihren Punkt, `add`
 // weitere kommen dazu. Matrix geladen, lx..lz ist das Licht im Raum des Knochens.
 void gather(const Pull *&pull, int set, int add, float lx, float ly, float lz) {
+    checkAlign("gather", pull, 4);           // vor den festen Registern, ein Aufruf überschriebe sie
     register float a asm("fr8") = lx, b asm("fr9") = ly, c asm("fr10") = lz, z asm("fr11") = 0;
 #define PULL "1: fmov.s @%[i]+, fr0\n fmov.s @%[i]+, fr1\n fmov.s @%[i]+, fr2\n fmov.s @%[i]+, fr3\n" \
              "   fmov.s @%[i]+, fr4\n ftrv xmtrx, fv0\n fmov.s @%[i]+, fr5\n fmov.s @%[i]+, fr6\n fldi0 fr7\n" \
@@ -2337,7 +2422,7 @@ void skin(Mat mat, Model m, int level, const Pose *pose, float light, bool ahead
     if (level >= r.levels) level = r.levels - 1;
     // Wird der Eckpunktspeicher knapp, lieber gröber als gar nicht
     const int left = budget - lists[0].used - lists[1].used - lists[2].used;
-    if (culling) while (level < r.levels - 1 && r.level[level].words > left - (onBeach ? 7500 : inTown || crowded ? 5500 : 2500)) ++level;
+    if (culling) while (level < r.levels - 1 && r.level[level].words > left - spareRoom) ++level;
     const Level &l = r.level[level];
     const Pull *i = l.pull;
     for (int b = 0; b < r.bones; ++b) {
@@ -2612,23 +2697,20 @@ void frame(const Game &g) {
             if (!bare) budget += HUD_SHARE;
             hud(g);
         }
-        if (g.screen == Game::TITLE) {
+        if (g.screen == Game::TITLE && g.panel) panel(g);
+        else if (g.screen == Game::TITLE) {
             text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
             text(320, 156, "Vietnam, 1968", 0xffffffff, .9f, true);
             const int top = g.resumable() ? Game::CONTINUE : Game::CHAPTER;
-            float y = 344 - (Game::CHAPTER - top) * 29;
-            for (int row = top; row <= Game::LANGUAGE; ++row, y += 29) {
+            float y = 322 - (Game::CHAPTER - top) * 29;
+            for (int row = top; row <= Game::CONTROLS; ++row, y += 29) {
                 const bool on = row == g.row;
                 char line[80];
                 const char *s = CHAPTERS[row == Game::CONTINUE ? g.saved.chapter : g.pick];
                 if (row == Game::CONTINUE) { snprintf(line, sizeof line, "%s – %s", text::tr("Weiterspielen"), text::tr(s)); s = line; }
                 if (row == Game::LANGUAGE) s = "Sprache: Deutsch";
-                text(320, y, s, on ? 0xffffe8a0 : 0xa8ffffff, .85f, true);
-                if (on && row != Game::CONTINUE) {         // Pfeile neben der gewählten Zeile
-                    const float w = width(text::tr(s), .85f) / 2 + 22, sway = 2 * sinf(g.time * 5);
-                    if (row == Game::LANGUAGE || g.pick > 1) text(320 - w - sway, y, "<", 0xffffe8a0, .85f, true);
-                    if (row == Game::LANGUAGE || g.pick < Game::CHAPTERS) text(320 + w + sway, y, ">", 0xffffe8a0, .85f, true);
-                }
+                if (row == Game::CONTROLS) s = "Steuerung";
+                option(y, s, on, .85f, row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick > 1), row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick < Game::CHAPTERS), g.time);
             }
             if (sinf(g.time * 3) > -.4f) text(320, 418, g.keys ? "ENTER drücken" : "START drücken", 0xffffe8a0, .8f, true);
             if (g.notice == Game::NO_CARD) text(320, 446, "Keine Memory Card: Der Spielstand wird nicht gesichert", 0xb0ffffff, .55f, true);
@@ -2638,12 +2720,14 @@ void frame(const Game &g) {
             text(320, 200, "Du bist gefallen", 0xffe8c0a0, 1.5f, true);
             if (g.screenTime > 1.5f) text(320, 262, g.keys ? "ENTER: noch einmal versuchen" : "START: noch einmal versuchen", 0xffffffff, .9f, true);
         }
-        if (g.paused) {
+        if (g.paused && g.panel) panel(g);
+        else if (g.paused) {
             rect(M_FILL, 0, 0, 640, 480, 97, 0x90000000);
-            text(320, 150, "Pause", 0xffffe8b0, 1.6f, true);
-            text(320, 220, "Weiter", g.choice ? 0xa8ffffff : 0xffffe8a0, .95f, true);
-            text(320, 252, "Zum Titelbild", g.choice ? 0xffffe8a0 : 0xa8ffffff, .95f, true);
-            if (g.choice) text(320, 288, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
+            text(320, 146, "Pause", 0xffffe8b0, 1.6f, true);
+            option(216, "Weiter", g.choice == Game::RESUME, .95f);
+            option(248, "Steuerung", g.choice == Game::SETUP, .95f);
+            option(280, "Zum Titelbild", g.choice == Game::QUIT, .95f);
+            if (g.choice == Game::QUIT) text(320, 318, "Der letzte Abschnitt beginnt dann von vorn", 0xc0ffffff, .65f, true);
         }
     } else cards(g);
     if (g.notice >= Game::WRITING && g.noticeTime > 0 && !(onBeach && g.screen == Game::PLAY && g.beach == shore::LANDING)) {
@@ -2664,7 +2748,7 @@ void frame(const Game &g) {
         const float step = t > 32500 || stats.dropped || (onBeach && stats.vertices > 29500) ? -.3f : t > 30000 || stats.vertices > (onBeach ? 27500 : 29500) ? -.15f : tight ? -.05f : t < (inTown ? 21500u : 23000u) && stats.vertices < (onBeach ? 23500 : 25500) ? .01f : 0;
         // Wo gleich viele Figuren auf einmal ins Bild kommen, fängt die Regelung nicht bei voller Feinheit an
         const bool crowd = g.act == Game::CITY ? g.town == city::RAMPART || g.town == city::BREACH : g.act == Game::RING ? g.arc >= ring::LINE1 && g.arc <= ring::CHAINS : g.act == Game::VALLEY && g.vale == valley::HUNTERS;
-        const bool dug = onBeach && g.beach >= shore::BATTERY;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
+        const bool dug = onBeach && g.beach >= shore::TRENCHES_;      // Bunker und Gegenangriff: Dutzende tauchen zugleich auf
         const bool surf = onBeach && g.beach == shore::LANDING;      // Rampe und Auftauchen: alles steht mit einem Schlag im Bild
         ease = clamp(ease + step, .35f, surf ? .4f : crowd || cramped || dug ? .7f : 1);
     }

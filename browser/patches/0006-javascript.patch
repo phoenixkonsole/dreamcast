@@ -5060,7 +5060,7 @@ index d389a21..470304e 100644
  			if (htmlc->jsthread == NULL) {
  				union content_msg_data msg_data;
 diff --git a/netsurf/content/handlers/html/form.c b/netsurf/content/handlers/html/form.c
-index afa40ac..8157ca2 100644
+index afa40ac..8c332fa 100644
 --- a/netsurf/content/handlers/html/form.c
 +++ b/netsurf/content/handlers/html/form.c
 @@ -59,6 +59,7 @@
@@ -5082,6 +5082,65 @@ index afa40ac..8157ca2 100644
  	return ret;
  }
  
+@@ -1961,6 +1966,36 @@ form_select_mouse_drag_end(struct form_control *control,
+ }
+ 
+ 
++/* exported interface documented in html/form_internal.h */
++int form_select_step(struct form_control *control, int y, int by, int *height)
++{
++	struct form_select_menu *menu = control->data.select.menu;
++	struct form_option *option = control->data.select.items;
++	const int line = menu->line_height + menu->line_height * SELECT_LINE_SPACING;
++	const int count = control->data.select.num_items;
++	int scroll = scrollbar_get_offset(menu->scrollbar);
++	int row = 0;
++
++	*height = line;
++	if (y >= 0 && y < menu->height) {
++		row = (scroll + y) / line + by;
++	} else {        /* from outside: to the chosen one */
++		while (option != NULL && !option->selected) {
++			option = option->next;
++			row++;
++		}
++		if (option == NULL)
++			row = 0;
++	}
++	row = row >= count ? count - 1 : row;
++	row = row < 0 ? 0 : row;
++	if (row * line < scroll)
++		scrollbar_set(menu->scrollbar, row * line, false);
++	else if ((row + 1) * line > scroll + menu->height)
++		scrollbar_set(menu->scrollbar, (row + 1) * line - menu->height, false);
++	return row * line - scrollbar_get_offset(menu->scrollbar) + line / 2;
++}
++
+ /* private interface described in html/form_internal.h */
+ void form_select_get_dimensions(struct form_control *control,
+ 		int *width, int *height)
+diff --git a/netsurf/content/handlers/html/form_internal.h b/netsurf/content/handlers/html/form_internal.h
+index 292a5df..33ce6f2 100644
+--- a/netsurf/content/handlers/html/form_internal.h
++++ b/netsurf/content/handlers/html/form_internal.h
+@@ -300,6 +300,17 @@ void form_select_mouse_drag_end(struct form_control *control,
+ 		enum browser_mouse_state mouse, int x, int y);
+ 
+ 
++/**
++ * Go to another line of an open select menu, as the arrow keys do.
++ *
++ * \param control the select form control
++ * \param y       place in the menu, or -1 to go to the selected line
++ * \param by      lines to go
++ * \param height  updated to the height of a line
++ * \return the middle of the line, in the menu
++ */
++int form_select_step(struct form_control *control, int y, int by, int *height);
++
+ /**
+  * Get the dimensions of a select menu.
+  *
 diff --git a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html/html.c
 index ed73539..02d7c0c 100644
 --- a/netsurf/content/handlers/html/html.c
@@ -9690,6 +9749,25 @@ index 23cbb4f..4041257 100644
  	return "text/html";
  }
  
+diff --git a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/gui.c
+index b530fbb..eda1585 100644
+--- a/netsurf/frontends/framebuffer/gui.c
++++ b/netsurf/frontends/framebuffer/gui.c
+@@ -2205,6 +2205,14 @@ struct browser_window *dc_gui_window(void)
+ 	return window_list != NULL ? window_list->bw : NULL;
+ }
+ 
++void dc_gui_scrolled(int *x, int *y)
++{
++	struct browser_widget_s *b = window_list != NULL ? fbtk_get_userpw(window_list->browser) : NULL;
++
++	*x = b != NULL ? b->scrollx + b->panx : 0;
++	*y = b != NULL ? b->scrolly + b->pany : 0;
++}
++
+ void dc_gui_scroll(int x, int y)
+ {
+ 	if (x != 0)
 diff --git a/netsurf/include/netsurf/css.h b/netsurf/include/netsurf/css.h
 index 3c7ae28..e297214 100644
 --- a/netsurf/include/netsurf/css.h

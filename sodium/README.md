@@ -43,6 +43,9 @@ python -m pytest sodium/tests                # Importer; mit NFSU_DEMO=/ordner a
 | Steuerkreuz hoch | Kamera |
 | Start | Pause |
 
+In den Menüs: Steuerkreuz oder Stick, A wählt, B geht zurück. Die Tastenbelegung steht in den Optionen und im Pausenmenü, dazu die Lenkung des Sticks (normal, sanft, direkt).
+Der Controller darf in jedem der vier Anschlüsse stecken; zu zweit spielen die ersten beiden angeschlossenen.
+
 ## Spielarten
 
 | | |

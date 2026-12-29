@@ -361,8 +361,11 @@ public:
 #define UID_OK 0xEE
 #define UID_CANCEL 0xEF
 
+#include "padui.h" // the controller in the menus (Dreamcast port)
+
 class UIGadget : public UIObject {
   friend class UIWindow;
+  friend struct PadUI;
 
   UIGadget *m_Prev = nullptr;
   UIGadget *m_Next = nullptr; // for maintaining list of linked gadgets.
@@ -447,6 +450,12 @@ protected:
 public:
   virtual void OnNotify(UIGadget *){}; // usually called by a child gadget of a gadget.
 
+  //	for the D-pad: the n-th place in this gadget (r comes as the whole of it) and what a press does there
+  virtual PadKind PadSpot(int n, PadRect *r) { return PAD_NONE; }
+  //	does the gadget want this direction itself?  With 'act' it does it, and returns false if it needs the key.
+  virtual bool PadKey(int dx, int dy, bool act) { return false; }
+  virtual bool PadOwnArrows() const { return false; } // scrolls by itself, its arrow buttons are not needed
+
 public:
   UIWindow *GetWindow() { // returns the parent window for a gadget.
     return m_Wnd;
@@ -519,6 +528,7 @@ public:
   virtual tUIClass Class() const { // Overide this function to name the class
     return uiHotspot;
   };
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_CLICK; }
 };
 
 //	tUIButton family
@@ -556,6 +566,7 @@ public:
   };
 
 public:
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_CLICK; }
   void Create(UIWindow *parent, int id, UIItem *title, int x, int y, int w, int h, int flags = 0);
 
   virtual tUIClass Class() const { // Overide this function to name the class
@@ -761,6 +772,8 @@ protected:
   virtual void OnDestroy(); // override: behavior when gadget is destroyed.
 
 public:
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_EDIT; }
+  bool PadKey(int dx, int dy, bool act) override; // writes, once it is active
   void Create(UIWindow *parent, int id, int x, int y, int w, int h, int flags = 0);
 
   //	settings
@@ -863,6 +876,11 @@ protected:
   int m_CX, m_CY, m_CX2, m_CY2; // clipping text.
 
 public:
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_ENTER; }
+  bool PadKey(int, int dy, bool act) override {
+    return !act && ((dy < 0 && m_SelectedIndex > 0) || (dy > 0 && m_SelectedIndex < m_NumItems - 1));
+  }
+  bool PadOwnArrows() const override { return true; }
   void Create(UIWindow *parent, int id, int x, int y, int w, int h, int flags = 0);
 
   virtual tUIClass Class() const { // Overide this function to name the class
@@ -1010,6 +1028,7 @@ public:
 
 class UIWindow : public UIObject {
   friend class UIGadget;
+  friend struct PadUI;
 
   UIGadget *m_GadgetHead; // gadget list for window
   UIGadget *m_GadgetTail;

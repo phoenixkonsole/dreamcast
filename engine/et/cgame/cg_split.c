@@ -11,7 +11,7 @@ cg_t *cgv = cgViews;
 int cgView;
 static int frameCount;
 static int views = 1;                   /* players that have a playerState in cg.snap */
-static struct { int row, team, cls, weapon, spawn, objective, scores, seen, kit; } menus[MAX_SPLIT];
+static struct { int row, team, cls, weapon, spawn, objective, scores, seen, kit, ready; } menus[MAX_SPLIT];
 
 void CG_SplitView( int n ) {
 	cgView = n;
@@ -629,7 +629,10 @@ void CG_SplitMenu_f( void ) {
 	int n = cgView, step = 0, count;
 	const char ( *list )[256];
 
-	if ( !strcmp( what, "open" ) ) {
+	if ( !strcmp( what, "ready" ) ) {           /* the table at the end of a round has been read */
+		menus[n].ready = 1;
+		trap_SendClientCommand( "imready" );
+	} else if ( !strcmp( what, "open" ) ) {
 		openMenu( n );
 	} else if ( !strcmp( what, "kit" ) ) {      /* straight to what the class gives away */
 		static const int kit[NUM_PLAYER_CLASSES][3] = { { WP_GRENADE_LAUNCHER, WP_GRENADE_PINEAPPLE },
@@ -720,7 +723,7 @@ static void drawMenu( void ) {
 	count = playing ? objectives( &list ) : 0;
 	value[ROW_OBJECTIVE] = va( "%i of %i", count ? menus[n].objective + 1 : 0, count );
 	value[ROW_PLAY] = value[ROW_LEAVE] = "";
-	label[ROW_LEAVE] = n ? "Leave the game" : "Main menu";
+	label[ROW_LEAVE] = n ? "Leave the game" : "Settings, controls, end";
 	for ( i = 0; i < ROWS; i++ ) {
 		if ( i == menus[n].row ) {
 			rect( x + 4, y - 2, w - 8, h - 1, chosen );
@@ -776,9 +779,11 @@ void CG_SplitDraw2D( void ) {
 		rtSplit.menu[n] = 0;
 		scoreboard();
 		centered( SMALL ? 8 : 30, SMALL ? 11 : 16, yellow, winner == -1 ? "It is a tie" : winner ? "The Allies have won" : "The Axis has won" );
+		centered( vh - ( SMALL ? 14 : 34 ), SMALL ? 9 : 12, white, menus[n].ready ? "Waiting for the others" : "A: go on" );
 		trap_R_SetColor( NULL );
 		return;
 	}
+	menus[n].ready = 0;
 	if ( !menus[n].seen ) {
 		menus[n].seen = 1;
 		if ( cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || !cgs.clientinfo[cg.clientNum].infoValid ) {

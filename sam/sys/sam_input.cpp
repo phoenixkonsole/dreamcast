@@ -5,12 +5,45 @@
 #include <Engine/Base/KeyNames.h>
 #include <Engine/Base/Console.h>
 #include <Engine/Base/Timer.h>
+#include <Engine/Math/Functions.h>
 #include "sam_input.h"
 
 // A script in SAM_PAD, "from-to:buttons[,x,y];..." with times in frames,
 // for example SAM_PAD="60-62:16;100-200:1024,0,-1". The only pad on the PC.
 // SAM_PAD2 to SAM_PAD4 are those of the other players.
 extern unsigned long samFrame;
+
+SamControls samControls = { { 'S','A','M','C' }, { { 0,5,0,0 }, { 0,5,0,0 }, { 0,5,0,0 }, { 0,5,0,0 } } };
+
+// The game always has the stick to look and A, B, X, Y to walk: make it so.
+static void Arrange( SamPad &pad, INDEX iJoy, FLOAT fPassed)
+{
+  const SamControls::Pad &c = samControls.pad[iJoy];
+  if( c.buttonsLook) {
+    const float fLimit = 0.35f;
+    const float x = pad.x, y = pad.y;
+    pad.x = float((pad.buttons&SAM_B)!=0) - float((pad.buttons&SAM_X)!=0);
+    pad.y = float((pad.buttons&SAM_A)!=0) - float((pad.buttons&SAM_Y)!=0);
+    // slow at first, to aim
+    static FLOAT afHeld[4];
+    FLOAT &fHeld = afHeld[iJoy];
+    fHeld = pad.x!=0 || pad.y!=0 ? Min( fHeld+fPassed*2.0f, 1.0f) : 0.0f;
+    pad.x *= 0.35f+0.55f*fHeld;
+    pad.y *= 0.35f+0.55f*fHeld;
+    pad.buttons &= ~(SAM_A|SAM_B|SAM_X|SAM_Y);
+    if( x>+fLimit) pad.buttons |= SAM_B;
+    if( x<-fLimit) pad.buttons |= SAM_X;
+    if( y>+fLimit) pad.buttons |= SAM_A;
+    if( y<-fLimit) pad.buttons |= SAM_Y;
+  }
+  if( c.swapTriggers) {
+    const unsigned ul = pad.buttons;
+    pad.buttons &= ~(SAM_L|SAM_R);
+    if( ul&SAM_L) pad.buttons |= SAM_R;
+    if( ul&SAM_R) pad.buttons |= SAM_L;
+    Swap( pad.l, pad.r);
+  }
+}
 
 static void Script( SamPad &pad, const char *str)
 {
@@ -142,8 +175,10 @@ BOOL CInput::ScanJoystick( INDEX iJoy, BOOL bPreScan)
   FLOAT fPassed = (tvNow-tvLast).GetSeconds();
   if( fPassed>0.1f) fPassed = 0.1f;
   tvLast = tvNow;
-  acai[0].cai_fReading = pad.x*(0.35f+0.65f*pad.x*pad.x)*220*fPassed;
-  acai[1].cai_fReading = pad.y*(0.35f+0.65f*pad.y*pad.y)*110*fPassed;
+  Arrange( pad, iJoy, fPassed);
+  const FLOAT fSpeed = samControls.pad[iJoy].speed*0.2f;
+  acai[0].cai_fReading = pad.x*(0.35f+0.65f*pad.x*pad.x)*220*fPassed*fSpeed;
+  acai[1].cai_fReading = pad.y*(0.35f+0.65f*pad.y*pad.y)*110*fPassed*fSpeed*(samControls.pad[iJoy].invert ? 1 : -1);
   acai[2].cai_fReading = pad.l;
   acai[3].cai_fReading = pad.r;
   if( bPreScan) return TRUE;

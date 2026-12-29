@@ -481,6 +481,8 @@ void CL_CheckForResend (void)
 	cls.connect_time = cls.realtime;	// for retransmit requests
 
 	Com_Printf ("Connecting to %s...\n", cls.servername);
+	if (!Com_ServerState ())
+		Com_Printf ("B: back to the menu\n");
 
 	Netchan_OutOfBandPrint (NS_CLIENT, adr, "getchallenge\n");
 }

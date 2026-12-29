@@ -34,6 +34,37 @@ static const struct { int button, game, second, menu; const char *does, *doesSec
 #define BUTTONS (int)( sizeof( map ) / sizeof( map[0] ) )
 #define NEXT K_AUX15
 
+/* the page "controls" of the menu */
+const char *Q_PadLine( int i )
+{
+	static const char *const text[] = {
+		"BUTTON ALONE          WITH L HELD",
+		"Stick  look           look",
+#ifdef KINGPIN
+		"Up     forward        crew: attack",
+		"Down   back           your things",
+		"Left   step left      last weapon",
+		"Right  step right     flashlight",
+		"R      attack         attack",
+		"A      use, open      talk nice, yes",
+		"B      reload         talk rude, no",
+		"X      jump           crew: stay/come",
+		"Y      crouch         weapon away",
+#else
+		"D-pad  walk           choose item",
+		"R      fire           fire",
+		"A      use item       use item",
+		"B      next item      last weapon",
+		"X      jump           list of items",
+		"Y      crouch         orders",
+#endif
+		"L      tap: next weapon",
+		"Start  menu           menu",
+		"",
+		"In menus: A chooses, B goes back" };
+	return i < (int)( sizeof( text ) / sizeof( text[0] ) ) ? text[i] : NULL;
+}
+
 int q_padTest;          /* buttons that the test script holds down */
 
 static void key( int k, qboolean down ) { Key_Event( k, down, Sys_Milliseconds() ); }
@@ -50,17 +81,31 @@ void Q_PadInit( void )
 	}
 	Key_SetBinding( NEXT, "weapnext" );
 }
+void M_Menu_Main_f( void );
+static int others;      /* what the other controllers press in the menu */
 /* once per picture: which buttons are down, and how many ms have passed */
 void Q_Pad( int buttons, int ms )
 {
 	static int held[BUTTONS], layer, layerTime;     /* layer: 1 L is down, 2 and was used or is no longer short */
+	static int hold, next, block;
 	int i, menu;
 #ifndef Q_WINDOW
 	if ( cls.key_dest == key_console && cls.state == ca_active )
 		cls.key_dest = key_game;        /* nobody types here */
 #endif
 	menu = cls.key_dest == key_menu || cls.key_dest == key_console || cls.state != ca_active || cl.cinematictime > 0;
-	buttons |= q_padTest;
+	buttons |= q_padTest | others;
+	others = 0;
+	block &= buttons;
+	buttons &= ~block;
+	if ( ( cls.state == ca_connecting || cls.state == ca_connected ) && !Com_ServerState() && ( buttons & ( PAD_B | PAD_START ) ) )
+	{       /* a server that does not answer: nothing else would lead away from here */
+		block = buttons;
+		CL_Disconnect();
+		SCR_EndLoadingPlaque();
+		M_Menu_Main_f();
+		return;
+	}
 	if ( cls.disable_screen || ( cls.state != ca_active && cls.state != ca_disconnected ) )
 		buttons = 0;            /* a menu that opens while a level loads would leave the screen dark */
 	if ( buttons & PAD_L )
@@ -79,10 +124,25 @@ void Q_Pad( int buttons, int ms )
 		if ( down && !held[i] )
 		{
 			held[i] = menu ? map[i].menu : layer ? map[i].second : map[i].game;
+#ifndef Q_WINDOW
+			if ( cls.key_dest == key_console && cls.state == ca_disconnected )
+				held[i] = K_ESCAPE;     /* after an error: any button leads to the menu */
+#endif
+			hold = 0;
+			next = 400;
 			if ( held[i] )
 				key( held[i], true );
 			if ( layer )
 				layer = 2;
+		}
+		else if ( down && cls.key_dest == key_menu && held[i] == map[i].menu && ( map[i].button & ( PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT ) ) )
+		{       /* held down it goes on; numbers get faster, an address has many */
+			if ( ( hold += ms ) >= next )
+			{
+				key( held[i], false );
+				key( held[i], true );
+				next = hold + ( hold > 1500 && ( map[i].button & ( PAD_LEFT | PAD_RIGHT ) ) ? 1 : 90 );
+			}
 		}
 		else if ( !down && held[i] )
 		{       /* the key it was, also if L was let go before */
@@ -101,14 +161,24 @@ void Q_Pad( int buttons, int ms )
 	}
 }
 
-/* the controllers of players 2 to 4: the same buttons, but nothing goes through the keys */
+/* The controllers of players 2 to 4: the same buttons, but in the game nothing goes through the keys.
+ * The menu listens to all of them. */
 void Q_PadOther (int n, int buttons, float x, float y, int ms)
 {
 	static const struct { const char *name; int bit; } acts[] = { { "+forward", SPLIT_FORWARD }, { "+back", SPLIT_BACK }, { "+moveleft", SPLIT_LEFT },
 		{ "+moveright", SPLIT_RIGHT }, { "+moveup", SPLIT_UP }, { "+movedown", SPLIT_DOWN }, { "+attack", SPLIT_ATTACK }, { "+use", SPLIT_USE } };
 	static struct { const char *held[BUTTONS]; int layer, time, was; } pads[SPLITS];
 	split_t *s = &splits[n];
-	int i, k, away = cls.key_dest != key_game;
+	static int was[SPLITS], fresh[SPLITS], wait[SPLITS];
+	int i, k, away = cls.key_dest != key_game || cls.state != ca_active, all;
+	all = buttons | ( y < -0.5f ? PAD_UP : y > 0.5f ? PAD_DOWN : 0 ) | ( x < -0.5f ? PAD_LEFT : x > 0.5f ? PAD_RIGHT : 0 );
+	fresh[n] = ( fresh[n] | ( all & ~was[n] ) ) & all;      /* only what was pressed since the menu is there */
+	if ( !away )
+		fresh[n] &= PAD_START;
+	was[n] = all;
+	others |= fresh[n];
+	wait[n] = away ? all : wait[n] & all;                   /* and the game waits until it was let go */
+	buttons &= ~( wait[n] | PAD_START );
 	s->lookX = away ? 0 : x;
 	s->lookY = away ? 0 : y;
 	s->act = 0;
@@ -135,12 +205,6 @@ void Q_PadOther (int n, int buttons, float x, float y, int ms)
 		}
 		if (!pads[n].held[i])
 		{
-			if (map[i].button == PAD_START)
-			{
-				key (K_ESCAPE, true);
-				key (K_ESCAPE, false);
-				return;
-			}
 			c = pads[n].held[i] = pads[n].layer ? map[i].doesSecond : map[i].does;
 			if (c && c[0] != '+')
 				Split_Command (n, !strncmp (c, "cmd ", 4) ? c + 4 : c);

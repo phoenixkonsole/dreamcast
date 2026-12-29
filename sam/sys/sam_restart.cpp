@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sam_save.h"
+#include "sam_input.h"
 
 extern unsigned long samFrame;
 
@@ -22,6 +23,7 @@ struct Kept {
     unsigned long frame;
     SamSave save;
     SamNext next;
+    SamControls controls;
 };
 Kept *const kept = (Kept *)0xAC009000;  // not through the cache
 
@@ -54,6 +56,7 @@ bool Sam_Restarted(void) {
     if (memcmp(k.magic, "SAMNEXT", 8) || k.sum != Sum(k)) return false;
     samSave = k.save;
     samNext = k.next;
+    samControls = k.controls;
     samFrame = k.frame;
     return true;
 }
@@ -67,6 +70,7 @@ bool Sam_Restart(void) {
     memcpy(k.magic, "SAMNEXT", 8);
     k.save = samSave;
     k.next = samNext;
+    k.controls = samControls;
     k.frame = samFrame;
     k.sum = Sum(k);
     memcpy(kept, &k, sizeof(k));
