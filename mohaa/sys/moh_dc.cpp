@@ -372,7 +372,7 @@ void saves() {                          // between two pictures
     char text[80];
     if (cardSaid(text, sizeof(text))) hudSay(text);
     if (options.load) { options.load = false; fromCard(); return; }
-    if (options.again) { options.again = false; if (!goBack()) arch_reboot(); return; }
+    if (options.again) { options.again = false; if (!goBack()) { while (cardBusy()) thd_sleep(10); arch_reboot(); } return; }
     static int soon;                    // first a picture with the news, then it stands still for a moment
     if ((!checkpoint && !options.save) || cardBusy()) { soon = 0; return; }       // what the card writes must not change
     if (!soon) hudSay(options.save ? "Saving ... do not switch off" : "Checkpoint");
@@ -392,6 +392,47 @@ void saves() {                          // between two pictures
     checkpoint = options.save = false;
 }
 
+// -------------------------------------------------------------- settings
+// Both games use one file. Written when a menu closes, if something has changed.
+
+struct Settings {
+    uint8_t version, inverted, speed, volume, music, subtitles;
+    struct { uint8_t inverted, speed; } sticks[kPlayers];
+} stored;
+
+Settings settingsNow() {
+    Settings s = {1, options.inverted, uint8_t(options.speed), uint8_t(options.volume), uint8_t(options.music), options.subtitles, {}};
+    for (int n = 0; n < kPlayers; ++n) s.sticks[n] = {sticks[n].inverted, uint8_t(sticks[n].speed)};
+    return s;
+}
+
+void settingsLoad() {
+    Settings s;
+    stored = settingsNow();
+    if (!settingsRead(&s, sizeof(s)) || s.version != stored.version) { printf("[moh] no settings on a memory card\n"); return; }
+    auto within = [](int v, int least, int most) { return v < least ? least : v > most ? most : v; };
+    options.inverted = s.inverted; options.subtitles = s.subtitles;
+    options.speed = within(s.speed, 1, 10); options.volume = within(s.volume, 0, 10); options.music = within(s.music, 0, 10);
+    for (int n = 0; n < kPlayers; ++n) sticks[n] = {s.sticks[n].inverted != 0, within(s.sticks[n].speed, 1, 10)};
+    stored = settingsNow();
+    printf("[moh] settings from the memory card\n");
+}
+
+void settingsStore() {                  // the card must not be busy
+    const Settings now = settingsNow();
+    if (!memcmp(&now, &stored, sizeof(now))) return;
+    stored = now;                       // also without a card: not again for the same
+    settingsWrite(&now, sizeof(now));
+}
+
+[[noreturn]] void reboot(bool store) {  // what goes to the card arrives there first
+    while (cardBusy()) thd_sleep(10);
+    if (store) settingsStore();
+    while (cardBusy()) thd_sleep(10);
+    arch_reboot();
+    __builtin_unreachable();
+}
+
 void *game(void *) {
     static char line[512];
     MOH_Memory("start");
@@ -400,6 +441,7 @@ void *game(void *) {
     if (!soundOpen("/cd/streams.dat")) printf("[moh] no voices and no music\n");
     FILE *tour = fopen("/cd/walk.txt", "r");
     const bool party = readGames();
+    if (!tour) settingsLoad();
     if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
     if (party) {
         if (tour) chosenByTour(tour); else chooseGame();
@@ -477,7 +519,16 @@ void *game(void *) {
         else stopped = hudMenu(menuButtons() | menuKeys);
         for (int n = 0; n < playCount; ++n) if (stopped || stands[n]) ignored[n] = ~0u;
         menuKeys = 0;
-        if (options.restart) arch_reboot();
+        if (options.restart) reboot(!tour);
+        static bool open[kPlayers], closed;
+        for (int n = 0; n < playCount; ++n) {
+            const bool now = stopped || stands[n];
+            closed |= open[n] && !now;
+            open[n] = now;
+        }
+        if (closed && !cardBusy()) { closed = false; if (!tour) settingsStore(); }
+        char news[80];
+        if (party && cardSaid(news, sizeof(news))) for (int n = 0; n < playCount; ++n) partyMessage(n, news, true);
         if (!party) saves();
         soundVolume(options.volume * 0.1f, options.music * 0.1f);
         left += stopped ? 0 : passed;
