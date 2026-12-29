@@ -968,6 +968,17 @@ static int turn_line(Turn *t, float j, float x0, float x1, float *uv) {
 	uv[2] = kx * (a + p->dX * x1) + xp; uv[3] = ky * (b + p->dY * x1) + p->Yp;
 	return 1;
 }
+/* the part of a line (from *s0 to *s1, 0 to 1 is all of it) where the map is, when nothing is shown beside it; 0: none */
+static int on_map(const float *c, float limx, float limy, float *s0, float *s1) {
+	for (int n = 0; n < 2; n++) {
+		float o = c[n], d = c[n + 2] - o, lim = n ? limy : limx;
+		if (fabsf(d) < 1e-3f) { if (o < 0 || o >= lim) return 0; continue; }
+		float p = -o / d, q = (lim - o) / d;
+		if (p > q) { float z = p; p = q; q = z; }
+		if (p > *s0) *s0 = p; if (q < *s1) *s1 = q;
+	}
+	return *s0 < *s1;
+}
 static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	vdp2draw_struct *i = &l->i;
 	Ring *g = ring + l->n;
@@ -976,13 +987,19 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	static Turn t; turn_setup(&t, which, r);
 	const float ws = width > 512 ? 2 : 1;                       /* it has 320 dots at most */
 	const int hs = height > 256 ? 2 : 1;                        /* and in a picture of two halves each of its lines is there twice */
-	static float uv[512][4]; static u8 on[512];
+	static float uv[512][4], part[512][4]; static u8 on[512];
+	const int over = t.p.screenover; float (*const in)[4] = over < 2 ? uv : part;      /* what is seen of each line, without what lies beside the map */
 	float lo[2] = { 1e9, 1e9 }, hi[2] = { -1e9, -1e9 };
 	int flat = !t.p.coefenab;
+	const float limx = over == 3 ? 512 : i->isbitmap ? i->cellw : (l->mapx + 1) * 8, limy = over == 3 ? 512 : i->isbitmap ? i->cellh : (l->mapy + 1) * 8;
 	for (int j = y0; j < y1; j++) {
-		if (hs == 2 && (j & 1) && j > y0) { on[j] = on[j - 1]; memcpy(uv[j], uv[j - 1], sizeof *uv); continue; }
+		if (hs == 2 && (j & 1) && j > y0) { on[j] = on[j - 1]; memcpy(uv[j], uv[j - 1], sizeof *uv); if (over >= 2) memcpy(part[j], part[j - 1], sizeof *part); continue; }
 		on[j] = turn_line(&t, j / hs, 0, width / ws, uv[j]);
-		if (on[j]) for (int k = 0; k < 4; k++) { float c = uv[j][k]; if (c < lo[k & 1]) lo[k & 1] = c; if (c > hi[k & 1]) hi[k & 1] = c; }
+		if (on[j] && over >= 2) {
+			float s0 = 0, s1 = 1, *c = uv[j]; on[j] = on_map(c, limx, limy, &s0, &s1);
+			part[j][0] = c[0] + (c[2] - c[0]) * s0; part[j][1] = c[1] + (c[3] - c[1]) * s0; part[j][2] = c[0] + (c[2] - c[0]) * s1; part[j][3] = c[1] + (c[3] - c[1]) * s1;
+		}
+		if (on[j]) for (int k = 0; k < 4; k++) { float c = in[j][k]; if (c < lo[k & 1]) lo[k & 1] = c; if (c > hi[k & 1]) hi[k & 1] = c; }
 	}
 	if (lo[0] > hi[0]) return;
 	int same = 1; for (int k = 1; k < i->mapwh * i->mapwh; k++) if (l->plane[k] != l->plane[0]) same = 0;
@@ -998,10 +1015,10 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	/* does it see more than fits? Then the big texture holds what is near, and the overview does for the rest */
 	int near0 = y0, near1 = y1, split = 0;
 	int m = -1; float least = 1e18f;
-	if (!i->isbitmap && (whole_w > mw || whole_h > mh) && (cx1 - cx0 >= mw || cy1 - cy0 >= mh) && t.p.screenover < 2)
+	if (!i->isbitmap && (whole_w > mw || whole_h > mh) && (cx1 - cx0 >= mw || cy1 - cy0 >= mh))
 		for (int j = y0; j < y1; j++) if (on[j]) { float a = uv[j][2] - uv[j][0], b = uv[j][3] - uv[j][1], d = a * a + b * b; if (d <= least) { least = d; m = j; } }
 	if (m >= 0) {
-		int nx = (int)(uv[m][0] + uv[m][2]) >> 4, ny = (int)(uv[m][1] + uv[m][3]) >> 4;    /* what lies near, and from there to the side where most is seen */
+		int nx = (int)(in[m][0] + in[m][2]) >> 4, ny = (int)(in[m][1] + in[m][3]) >> 4;    /* what lies near, and from there to the side where most is seen */
 #define AROUND(n, a, b) (((a) < (n) - 192 ? (n) - 192 : (a)) + ((b) > (n) + 192 ? (n) + 192 : (b))) / 2
 		if (overview(l, whole_w, whole_h, AROUND(nx, cx0, cx1), AROUND(ny, cy0, cy1))) split = 1;
 		else { if (cx1 - cx0 >= mw && whole_w > mw) { cx0 = nx - mw / 2; cx1 = cx0 + mw - 1; } if (cy1 - cy0 >= mh && whole_h > mh) { cy0 = ny - mh / 2; cy1 = cy0 + mh - 1; } }     /* at least what is near is right */
@@ -1009,7 +1026,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	if (split) {
 		float b[4] = { 1e9, 1e9, -1e9, -1e9 }; int up = m, down = m, more = 3;
 		for (int j = m; ; ) {                  /* lines join from the nearest one on as long as all of them fit */
-			float *c = uv[j], n[4] = { fminf(b[0], fminf(c[0], c[2])), fminf(b[1], fminf(c[1], c[3])), fmaxf(b[2], fmaxf(c[0], c[2])), fmaxf(b[3], fmaxf(c[1], c[3])) };
+			float *c = in[j], n[4] = { fminf(b[0], fminf(c[0], c[2])), fminf(b[1], fminf(c[1], c[3])), fmaxf(b[2], fmaxf(c[0], c[2])), fmaxf(b[3], fmaxf(c[1], c[3])) };
 			int fits = on[j] && n[2] - n[0] < mw * 8 - 16 && n[3] - n[1] < mh * 8 - 16;
 			if (fits) memcpy(b, n, sizeof b); else if (j == m) break; else more &= j < m ? ~1 : ~2;
 			if (j < m || j == m) { if (fits) up = j; } if (j >= m && fits) down = j;
@@ -1025,8 +1042,6 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
 	if (near0 < near1 && !fill(l, g, cx0, cy0, cx1, cy1)) return;
 #define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
-	int over = t.p.screenover;
-	float limx = over == 3 ? 512 : whole_w * 8, limy = over == 3 ? 512 : whole_h * 8;
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (flat && over < 2) {
@@ -1044,16 +1059,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 			e_ = hs == 2 && !(j & 1) && j + 1 < a.y1 && (j + 1 < near0 || j >= near0) && (j + 1 < near1 || j >= near1) ? j + 2 : j + 1;
 			if (!on[j]) continue;
 			float w = width, s0 = a.x0 / w, s1 = a.x1 / w, *c = uv[j], du = c[2] - c[0], dv = c[3] - c[1];
-			if (over >= 2) {                                /* only where the map is */
-				for (int n = 0; n < 2; n++) {
-					float o = c[n], d = n ? dv : du, lim = n ? limy : limx;
-					if (fabsf(d) < 1e-3f) { if (o < 0 || o >= lim) s1 = s0; continue; }
-					float p = -o / d, q = (lim - o) / d;
-					if (p > q) { float z = p; p = q; q = z; }
-					if (p > s0) s0 = p; if (q < s1) s1 = q;
-				}
-				if (s0 >= s1) continue;
-			}
+			if (over >= 2 && !on_map(c, limx, limy, &s0, &s1)) continue;      /* only where the map is */
 			float q[8] = { c[0] + du * s0, c[1] + dv * s0, c[0] + du * s1, c[1] + dv * s1 };
 			q[4] = q[0]; q[5] = q[1]; q[6] = q[2]; q[7] = q[3];
 			if (e_ < a.y1 && on[e_] && over < 2 && (video_filter & 1)) {
