@@ -15,6 +15,7 @@
 #include <arch/cache.h>
 #include "yabause.h"
 #include "scu.h"
+#include "memory.h"
 #include "dspjit.h"
 
 extern scudspregs_struct *ScuDsp;
@@ -248,8 +249,23 @@ static void run(int pc) {
 	}
 	put_pool(0);
 }
+/* Between a bank and high work RAM, which is nearly all there is in Sonic R: a few numbers each time, so what is around the copy counts */
+static int quick(u32 in, int m) {
+	static const u8 reads[8] = { 0, 0, 1, 2, 4, 8, 16, 32 }, writes[8] = { 0, 1, 1, 2, 4, 8, 16, 32 };
+	if (m & ~20 || yabsys.use_scu_dma_timing) return 0;
+	const int out = m & 4, k = in >> 8 & 3; const u32 n = in & 255, step = (out ? writes : reads)[in >> 15 & 7], a = (out ? D.wa0 : D.ra0) << 2;
+	if (a >> 25 != 3 || (a & 0xFFFFF) + n * step * 4 > 0x100000 - 4) return 0;
+	u32 *bank = ScuDsp->MD[k], c = D.ct[k] >> 2; u8 *p = HighWram + (a & 0xFFFFF);
+	if (out) for (u32 i = n; i; i--, p += step * 4, c++) T2WriteLong(p, 0, bank[c & 63]);
+	else for (u32 i = n; i; i--, p += step * 4, c++) bank[c & 63] = T2ReadLong(p, 0);
+	D.ct[k] = (c & 63) << 2;
+	if (m & 16) ; else if (out) D.wa0 += n * step; else D.ra0 += n * step;
+	ScuDsp->ProgControlPort.part.T0 = 0;
+	return 1;
+}
 void dsp_c_dma(u32 in) {                      /* from dspjit_asm.S, everything is in D */
 	scudspregs_struct *s = ScuDsp;
+	if (quick(in, in >> 10 & 31)) return;
 	for (int i = 0; i < 4; i++) s->CT[i] = D.ct[i] >> 2;
 	s->RA0 = D.ra0; s->WA0 = D.wa0;
 	const int m = in >> 10 & 31;

@@ -4,6 +4,7 @@
 #include <string.h>
 #include "yabause.h"
 #include "scu.h"
+#include "memory.h"
 #include "dspjit.h"
 extern scudspregs_struct *ScuDsp;
 void dsp_interpret(u32 timing);
@@ -15,18 +16,23 @@ static u32 plain(void) {
 	static const u8 to[] = { 0, 1, 2, 3, 4, 5, 6, 7, 10 }, from[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10 };
 	if (!in(6)) { const u32 d = to[in(9)] << 26 | 2u << 30; if (d << 2 >> 28 == 6) return d | 0x1800000 | in(4000); return in(3) ? d | (rnd() >> 7) : d | 1 << 25 | cond[in(10)] << 19 | rnd() >> 13; }
 	if (!in(20)) return 3u << 30 | in(4) << 8 | in(8) << 15 | in(5) | in(2) << 14;      /* from memory */
+	if (!in(20)) return 3u << 30 | 1 << 12 | in(4) << 8 | in(8) << 15 | in(30) | in(2) << 14;     /* to memory */
 	u32 v = alu[in(12)] << 26 | (rnd() >> 6 & 0x3F << 20) | (rnd() >> 6 & 0x3F << 14);
 	const int bus = in(3); if (!bus) return v;
 	const int d = in(16); v |= (d == 8 || d == 9 || d == 6 ? 4 : d) << 8;
 	return bus == 1 ? v | 1 << 12 | (rnd() >> 9 & 255) : v | 3 << 12 | from[in(10)];
 }
 static scudspregs_struct a, b, r;
+#define AREA (4000 * 4 + 60 * 30 * 32 * 4)      /* what the transfers reach */
+static u8 *before, *after;
 static const char *differs(void) {
-	int n = 0; b = a; ScuDsp = &b; dsp_dirty = 1;
+	int n = 0; b = a; ScuDsp = &b; dsp_dirty = 1; memcpy(HighWram, before, AREA);
 	while (b.ProgControlPort.part.EX && n < 60) dsp_run(20 + (n++ & 7));
 	if (n == 60) return NULL;                       /* a loop without an end */
+	memcpy(after, HighWram, AREA); memcpy(HighWram, before, AREA);
 	r = a; ScuDsp = &r; n = 0; while (r.ProgControlPort.part.EX && n++ < 100000) dsp_interpret(1);
 	const u64 m48 = 0xFFFFFFFFFFFFull;
+	if (memcmp(after, HighWram, AREA)) return "memory";
 	for (int i = 0; i < 4; i++) if (r.CT[i] != b.CT[i]) return "CT";
 	if (r.PC != b.PC) return "PC";
 	if (memcmp(r.MD, b.MD, sizeof r.MD)) return "MD";
@@ -41,6 +47,8 @@ int dsp_test(int first, int tests) {
 	int bad = 0;
 	if (!ScuDsp) ScuInit();
 	scudspregs_struct *const real = ScuDsp;
+	u8 *const keep = malloc(AREA); before = malloc(AREA); after = malloc(AREA); if (!keep || !before || !after) return 1;
+	memcpy(keep, HighWram, AREA); seed = 5; for (int i = 0; i < AREA; i += 4) *(u32 *)(before + i) = rnd();
 	for (int t = first; t < first + tests && bad < 5; t++) {
 		if (t % 500 == 0) printf("DSP %d\n", t);
 		seed = t * 0x9E3779B1u + 77; for (int i = 0; i < 8; i++) rnd();
@@ -61,7 +69,7 @@ int dsp_test(int first, int tests) {
 		for (int i = 0; i < 256; i++) a.MD[i >> 6][i & 63] = in(3) ? rnd() : in(4) - 1;
 		for (int i = 0; i < 4; i++) a.CT[i] = in(64);
 		a.RX = rnd(); a.RY = rnd(); a.MUL.all = (s64)a.RX * a.RY; a.AC.all = (s64)(s32)rnd() * in(9000); a.P.all = (s32)rnd(); a.LOP = in(9); a.TOP = in(len);
-		a.RA0 = 0x1800000 + in(4000); a.WA0 = in(4000); a.jmpaddr = -1; a.ProgControlPort.part.EX = 1; a.ALU.all = 0;
+		a.RA0 = 0x1800000 + in(4000); a.WA0 = 0x1800000 + in(4000); a.jmpaddr = -1; a.ProgControlPort.part.EX = 1; a.ALU.all = 0;
 		const char *what = differs(); if (!what) continue;
 		bad++;
 		for (int again = 1; again; ) for (int i = again = 0; i < 256; i++) if (a.ProgramRam[i] && a.ProgramRam[i] >> 28 != 15) {      /* what of it is needed for the mistake? */
@@ -74,6 +82,6 @@ int dsp_test(int first, int tests) {
 		for (int i = 0; i < len; i++) if (a.ProgramRam[i]) printf(" %02x:%08lx", i, a.ProgramRam[i]);
 		printf("\n");
 	}
-	ScuDsp = real; dsp_dirty = 1;
+	memcpy(HighWram, keep, AREA); free(keep); free(before); free(after); ScuDsp = real; dsp_dirty = 1;
 	return bad;
 }
