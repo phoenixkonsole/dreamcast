@@ -862,11 +862,12 @@ void rdp_vi(void) {
 	}
 	/* nothing was drawn for a while: does the program draw by itself? */
 	if (stats.shown && quiet < 4 && !by_program) return;
-	if (by_program && draw_late()) return;
+	static int put_off; if (by_program && draw_late() && ++put_off < 6) return; put_off = 0;     /* late all the time: now and then all the same */
 	int k = drawn_at(start); if (k >= 0 && !by_program && quiet & 7 && quiet != 4) return;      /* this takes a while */
 	int other; u32 sum = look_at(start, span, 0, &other);
 	if (sum == picture_sum && by_program) return;
 	if (k >= 0) { if (!by_program && sum == drawn[k].sum) return; drawn[k].sum = sum; }
 	picture(start, bytes == 4 ? 3 : 2, w, h, stride, 0, 0); picture_sum = sum; by_program = 1;
+	decided = 1; skipping = 0;                       /* the same picture does not come again */
 	depth_reset(); xs = ys = 1; picture_quad(w, h, 0); scene.filled = 0; show(); quiet = 99; by_program = 1;
 }
