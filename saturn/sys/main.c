@@ -389,14 +389,14 @@ static void sample(irq_t c, irq_context_t *x, void *a) {
 	timer_clear(TMU1);
 	u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000;
 	hits_all++;
-	if (pc < 0x200000) hits[pc >> 4]++; else { hits_jit++; extern u32 jit_guest(u32); static u32 at; at = jit_guest(x->pc); if (at) hot[at & 0xFFFF][0] = at, hot[at & 0xFFFF][1]++; }
+	if (pc < 0x100000) hits[pc >> 4]++; else { hits_jit++; extern u32 jit_guest(u32); u32 at = hits_all & 15 ? 0 : jit_guest(x->pc); if (at) hot[at >> 1 & 0x3FFF][0] = at, hot[at >> 1 & 0x3FFF][1] += 16; }
 }
 static void profile(void) {
-	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); hot = calloc(0x10000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - 120) { hits = calloc(0x10000, 2); hot = calloc(0x4000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
-	for (int i = 0; i < 0x20000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x10000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
+	for (int i = 0; i < 0x10000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x4000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
 	printf("PROF end\n");
 }
 #endif
@@ -484,9 +484,9 @@ int main(void) {
 			u32 t = timer_ms_gettime64();
 			printf("S68 %d blocks %d -> %d, %d flushes, %d alone, entered %d: time %d, rare %d, new %d, long jump %d\n", m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.flushes, m68k_stats.interpreted, m68k_stats.enters,
 			       m68k_stats.why[0], m68k_stats.why[1], m68k_stats.why[2], m68k_stats.why[3]); m68k_stats.enters = m68k_stats.interpreted = 0; memset(m68k_stats.why, 0, sizeof m68k_stats.why);
-			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
+			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, %d revived, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
-			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
+			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, jit_stats.revived, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
 			{ extern int video_again_vram, video_again_color, video_new, video_lost; printf("SAT textures: %d new, %d without room, %d written, %d other colours, FBCR %x TVMR %x PTMR %x TVMD %x BGON %x erase %x %x\n", video_new, video_lost, video_again_vram, video_again_color, Vdp1Regs->FBCR, Vdp1Regs->TVMR, Vdp1Regs->PTMR, Vdp2Regs->TVMD, Vdp2Regs->BGON, Vdp1Regs->EWLR, Vdp1Regs->EWRR); video_lost = video_new = video_again_vram = video_again_color = 0; }
 #ifdef STATS_WHERE
 			{ extern u32 jit_where[1024][2]; printf("SAT slow:"); for (int k = 0; k < 14; k++) { int b = 0; for (int i = 1; i < 1024; i++) if (jit_where[i][1] > jit_where[b][1]) b = i; printf(" %c%08lx %lu", jit_where[b][0] & 1 ? 'w' : 'r', (unsigned long)jit_where[b][0] & ~3ul, (unsigned long)jit_where[b][1]); jit_where[b][1] = 0; } printf("\n"); memset(jit_where, 0, 1024 * 8); }
@@ -496,7 +496,7 @@ int main(void) {
 				for (int k = 0; k < 10; k++) { int b = 0; for (int i = 1; i < 65536; i++) if (jit_often[i] > jit_often[b]) b = i; printf(" %04x %lu", b, (unsigned long)jit_often[b]); jit_often[b] = 0; }
 				printf("\n"); memset(jit_often, 0, 4 * 65536);
 			}
-			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = 0;
+			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = jit_stats.revived = 0;
 		}
 #endif
 	}

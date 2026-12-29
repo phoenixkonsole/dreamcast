@@ -1,0 +1,311 @@
+/* Translates the programs of the Saturn's vector processor, the DSP in the SCU, into code of the SH-4.
+ *
+ * It has 256 words of program and four banks of 64 numbers. A run starts where a jump goes to and ends at the next jump that is
+ * always taken. Flags are only worked out where somebody reads them, the product only when it is fetched. Transfers happen at once,
+ * as in dsp_interpret(), which does all of this one instruction after the other and is still there for what is not known here.
+ *
+ * While a program runs: r3 r4 A, r5 r6 P (low, high), r7 RX, r8 RY, r9 to r12 the places in the banks times 4, r13 instructions
+ * left, r14 D. r0 to r2 are free: r1 r2 is the result of the ALU if it does not go to A.
+ *
+ * (c) 2026 Pascal Papara. GPL v2 or later, like Yabause. */
+#include <stddef.h>
+#include <malloc.h>
+#include <stdlib.h>
+#include <string.h>
+#include <arch/cache.h>
+#include "yabause.h"
+#include "scu.h"
+#include "dspjit.h"
+
+extern scudspregs_struct *ScuDsp;
+void dsp_enter(void *state, void *code), dsp_leave(void), dsp_go(void), dsp_dma(void);
+void dsp_dma01(scudspregs_struct *, u32), dsp_dma02(scudspregs_struct *, u32), dsp_dma03(scudspregs_struct *, u32), dsp_dma04(scudspregs_struct *, u32);
+void dsp_dma05(scudspregs_struct *, u32), dsp_dma06(scudspregs_struct *, u32), dsp_dma07(scudspregs_struct *, u32), dsp_dma08(scudspregs_struct *, u32);
+
+/* dspjit_asm.S knows the order. z: 0 for Z; s: negative for S; c: not 0 for C */
+static struct { u32 pc; void **table; u32 z, s, c, lop, top, ra0, wa0, ended; s32 al, ah, pl, ph, rx, ry; u32 ct[4]; s32 count; } D;
+enum { PC, TABLE, Z, S, C, LOP, TOP, RA0, WA0, ENDED };
+enum { FZ = 1, FS = 2, FC = 4 };
+
+#define SLOTS 3
+#define SIZE (20 << 10)
+typedef struct { u32 sum; int used, bad; u8 wants[257]; u16 *code, *o; void *table[256]; } Program;
+static Program *programs, *now;
+static int debt, clock_;
+int dsp_dirty = 1;
+
+static u16 *o, *end; static int failed;
+static struct { u16 *at; u32 v; } pool[80]; static int npool;
+#define E(x) (*o++ = (u16)(x))
+#define OP(op, n, m) E((op) | (n) << 8 | (m) << 4)
+#define MOV(m, n) OP(0x6003, n, m)
+#define MOVI(v, n) E(0xE000 | (n) << 8 | ((v) & 255))
+#define GET(what, n) OP(0x5000 | (what), n, 14)
+#define PUT(m, what) OP(0x1000 | (what), 14, m)
+#define BT 0x8900
+#define BF 0x8B00
+static void number(u32 v, int n) {
+	if ((s32)v >= -128 && (s32)v < 128) { MOVI(v, n); return; }
+	pool[npool].at = o; pool[npool++].v = v; E(0xD000 | n << 8);
+}
+static void put_pool(int over) {
+	if (!npool) return;
+	u16 *jump = o; if (over) { E(0xA000); E(9); }
+	if ((u32)o & 2) E(9);
+	u32 *start = (u32 *)o, *last = start;
+	for (int i = 0; i < npool; i++) {
+		u32 *p = start; while (p < last && *p != pool[i].v) p++;
+		if (p == last) *last++ = pool[i].v;
+		*pool[i].at |= ((u32)p - (((u32)pool[i].at + 4) & ~3)) >> 2;
+	}
+	o = (u16 *)last; npool = 0;
+	if (over) *jump |= (o - jump - 2) & 0xFFF;
+}
+static void land(u16 *at) { *at |= (o - at - 2) & 255; }
+
+enum { OPS, NOTHING, LOAD, DMA, JUMP, LOOP, STOP };
+static int kind(u32 in) {
+	if (in >> 30 == 0) return OPS;
+	if (in >> 30 == 1) return NOTHING;
+	if (in >> 30 == 2) return (in >> 26 & 15) == 12 ? JUMP : LOAD;
+	return in >> 28 == 12 ? DMA : in >> 28 == 13 ? JUMP : in >> 28 == 14 ? LOOP : STOP;
+}
+static int condition(u32 in) {                /* 0: always, -1: never, 1 to 4, 8: which flags, 32: they have to be set */
+	int c;
+	if (in >> 30 == 2) { if (!(in >> 25 & 1)) return 0; c = in >> 19 & 0x3F; if (!c) return -1; }
+	else { c = in >> 19 & 0x7F; if (!c) return 0; if (!(c & 0x40)) return -1; c &= 0x3F; }
+	const int k = c & 0x1F; if (k != 1 && k != 2 && k != 3 && k != 4 && k != 8) return -1;
+	return k == 8 ? c & 32 ? -1 : 0 : c;     /* T0: a transfer is always over */
+}
+static int reads(u32 in) { const int k = kind(in), c = k == LOAD || k == JUMP ? condition(in) : 0; return c > 0 ? c & 7 : 0; }
+static int sets_flags(u32 in) { const int a = in >> 26; return in >> 30 == 0 && a && a != 7 && !(a > 11 && a < 15); }
+static int sets_top(u32 in) { return kind(in) == OPS && in >> 12 & 1 && (in >> 8 & 15) == 11; }
+/* the flags somebody wants at each instruction */
+static void find_wanted(u8 *f) {
+	u8 top[256]; int all = 0, more = 1;            /* where TOP may be */
+	memset(top, 0, sizeof top); memset(f, 0, 256); top[ScuDsp->TOP] = 1;
+	for (int i = 0; i < 256; i++) {
+		const u32 in = ScuDsp->ProgramRam[i];
+		if (sets_top(in)) { if (in >> 13 & 1) all = 7; else top[in & 255] = 1; }
+		if (kind(in) == JUMP && in >> 30 == 2) top[i + 1 & 255] = 1;
+	}
+	while (more) {
+		int loop = all; more = 0;
+		for (int i = 0; i < 256; i++) if (top[i]) loop |= f[i];
+		f[256] = loop;
+		for (int i = 255; i >= 0; i--) {
+			const u32 in = ScuDsp->ProgramRam[i], next = ScuDsp->ProgramRam[i + 1 & 255]; const int k = kind(in);
+			int w = f[i + 1 & 255];
+			if (k == STOP) w = 7;
+			/* the instruction behind a jump is one with the jump: what it wants, and what the place wants unless it sets the flags */
+			else if (k == JUMP) { if (condition(in) >= 0) w |= f[in & 255] & (sets_flags(next) ? 0 : 7); }
+			else if (k == LOOP) w |= (in & 0x8000000 ? f[i] : loop) & (sets_flags(next) ? 0 : 7);
+			else if (k == OPS && sets_flags(in)) w = 0;
+			w |= reads(in);
+			if (w != f[i]) { f[i] = w; more = 1; }
+		}
+	}
+}
+static void step(int n) { OP(0x7004, 9 + n, 0); OP(0x600C, 9 + n, 9 + n); }     /* add #4; extu.b: it goes round at 64 */
+static void bank(int n) { number((u32)ScuDsp->MD[n], 0); }
+static void fetch(int n, int r) { bank(n); OP(0x000E, r, 9 + n); }
+static void sign(int from, int to) { MOV(from, 0); E(0x4000); OP(0x300A, to, to); }     /* shll r0; subc */
+static void place(int n, int r) { MOV(r, 0); E(0xC93F); E(0x4008); MOV(0, 9 + n); }
+static void to_bus(int d, int r) {            /* writed1busdest() */
+	switch (d) {
+	case 0: case 1: case 2: case 3: bank(d); OP(0x0006, 9 + d, r); step(d); break;
+	case 4: MOV(r, 7); break;
+	case 5: MOV(r, 5); sign(5, 6); break;
+	case 6: PUT(r, RA0); break;
+	case 7: PUT(r, WA0); break;
+	case 10: OP(0x600D, 0, r); PUT(0, LOP); break;
+	case 11: OP(0x600C, 0, r); PUT(0, TOP); break;
+	case 12: case 13: case 14: case 15: place(d - 12, r); break;
+	}
+}
+static void operation(u32 in, int want) {
+	const int a = in >> 26, x = in >> 23 & 7, y = in >> 17 & 7, bus = in >> 12 & 3, from = bus == 3 ? in & 15 : 0;
+	const int keep = (y & 3) == 2, l = keep ? 3 : 1, h = keep ? 4 : 2, high = keep || from == 10, low = high || from == 9;
+	int inc = 0;
+	if (a == 7 || (a > 11 && a < 15)) { if (low) failed = 1; want = 0; }      /* the result of an earlier one */
+	else {
+		if (!a) want = 0;
+		if ((x & 3) == 2) OP(0x300D, 7, 8);
+		if (a == 6) {
+			if (want & FC) { E(8); MOV(3, 0); OP(0x300E, 0, 5); OP(0x600D, 0, 4); OP(0x600D, 2, 6); OP(0x300E, 0, 2); E(0x4029); PUT(0, C); }
+			if (low || want & (FZ | FS)) {
+				if (!keep) { MOV(3, 1); MOV(4, 2); }
+				E(8); OP(0x300E, l, 5); OP(0x300E, h, 6);
+				if (want & (FZ | FS)) { MOV(h, 0); E(0x4028); if (want & FS) PUT(0, S); if (want & FZ) { OP(0x200B, 0, l); PUT(0, Z); } }
+			}
+		} else if (low || want) {
+			if (high) sign(3, h);
+			if (!keep) MOV(3, 1);
+			switch (a) {
+			case 1: OP(0x2009, l, 5); if (want & FC) MOVI(0, 0); break;
+			case 2: OP(0x200B, l, 5); if (want & FC) MOVI(0, 0); break;
+			case 3: OP(0x200A, l, 5); if (want & FC) MOVI(0, 0); break;
+			case 4: if (want & FC) { E(8); OP(0x300E, l, 5); E(0x0029); } else OP(0x300C, l, 5); break;
+			case 5: if (want & FC) { E(8); OP(0x300A, l, 5); E(0x0029); } else OP(0x3008, l, 5); break;
+			case 8: OP(0x4021, l, 0); E(0x0029); break;
+			case 9: OP(0x4005, l, 0); E(0x0029); break;
+			case 10: OP(0x4000, l, 0); E(0x0029); break;
+			case 11: OP(0x4004, l, 0); E(0x0029); break;
+			case 15: MOV(l, 0); E(0x4029); E(0x4019); OP(0x4018, l, 0); OP(0x200B, l, 0); E(0xC901); break;
+			}
+			if (want & FC) PUT(0, C);
+			if (want & FZ) PUT(l, Z);
+			if (want & FS) PUT(l, S);
+		}
+	}
+	if (a == 7 || (a > 11 && a < 15)) if ((x & 3) == 2) OP(0x300D, 7, 8);
+	const int s = in >> 20 & 7, t = in >> 14 & 7;
+	if ((x & 3) == 2) { E(0x051A); E(0x060A); }
+	if (x & 4) { fetch(s & 3, 7); inc |= (s >> 2) << (s & 3); }
+	if ((x & 3) == 3) { if (x & 4) MOV(7, 5); else fetch(s & 3, 5); sign(5, 6); inc |= (s >> 2) << (s & 3); }
+	if (y & 4) { fetch(t & 3, 8); inc |= (t >> 2) << (t & 3); }
+	if ((y & 3) == 3) { if (y & 4) MOV(8, 3); else fetch(t & 3, 3); sign(3, 4); inc |= (t >> 2) << (t & 3); }
+	if ((y & 3) == 1) { MOVI(0, 3); MOVI(0, 4); }
+	for (int n = 0; n < 4; n++) if (inc >> n & 1) step(n);
+	if (bus == 1) { MOVI(in, 1); to_bus(in >> 8 & 15, 1); }
+	if (bus == 3) {
+		int r = 1;
+		if (from < 8) fetch(from & 3, 1);
+		else if (from == 9) r = l;
+		else if (from == 10) { if (keep) MOV(3, 1); OP(0x200D, 1, h); }
+		else MOVI(0, 1);
+		to_bus(in >> 8 & 15, r);
+		if (from < 8 && from & 4) step(from & 3);
+	}
+}
+static u16 *unless(int c) {                   /* a branch over what comes, for when the condition is not met */
+	int t = 1;                                 /* T = 1: it is met */
+	switch (c & 7) {
+	case 1: GET(Z, 0); OP(0x2008, 0, 0); break;
+	case 2: GET(S, 0); E(0x4000); break;
+	case 4: GET(C, 0); OP(0x2008, 0, 0); t = 0; break;
+	case 3: GET(Z, 0); OP(0x2008, 0, 0); E(0x0129); GET(S, 0); E(0x4000); E(0x0029); OP(c & 32 ? 0x200B : 0x2009, 0, 1); OP(0x2008, 0, 0); t = 0; break;
+	}
+	if (!(c & 32)) t = !t;
+	u16 *at = o; E(t ? BF : BT); return at;
+}
+static void plain(u32 in, int want) {
+	const int k = kind(in);
+	if (k == OPS) operation(in, want);
+	else if (k == DMA) { number(in, 0); number((u32)dsp_dma, 1); E(0x410B); E(9); }
+	else if (k == LOAD) {
+		const int c = condition(in), d = in >> 26 & 15; if (c < 0) return;
+		const u32 v = in >> 25 & 1 ? (s32)(in << 13) >> 13 : (s32)(in << 7) >> 7;
+		u16 *over = c ? unless(c) : NULL;
+		switch (d) {
+		case 0: case 1: case 2: case 3: number(v, 1); to_bus(d, 1); break;
+		case 4: number(v, 7); break;
+		case 5: number(v, 5); MOVI(0, 6); break;
+		case 6: case 7: number(v & 0x1FFFFFF, 0); PUT(0, d == 6 ? RA0 : WA0); break;
+		case 10: number(v & 0xFFFF, 0); PUT(0, LOP); break;
+		}
+		if (over) land(over);
+	}
+}
+static void leave_with(int pc, int n) { if (n) E(0x7D00 | (-n & 255)); MOVI(pc, 0); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9); }
+static void go(int to, int n) {               /* to < 0: to where PC says */
+	E(0x7D00 | (-n & 255));
+	if (to >= 0 && now->table[to] != dsp_leave) {
+		u16 *at = now->table[to]; const int d = at - (o + 2) - 2;
+		if (d >= -2048) { E(0x4D15); E(BF | 1); E(0xA000 | (d & 0xFFF)); E(9); }
+	}
+	if (to >= 0) MOVI(to, 0); else GET(PC, 0);
+	number((u32)dsp_go, 1); E(0x412B); E(9);
+}
+static void stop(u32 in, int pc, int n) { number(1 | (in >> 27 & 1) << 1 | pc << 8, 0); PUT(0, ENDED); leave_with(pc + 1, n); }
+static void run(int pc) {
+	int n = 0; u16 *const start = o;
+	for (int first = 1; ; first = 0, pc = (pc + 1) & 255) {
+		if (o > end || failed) { failed = 1; return; }
+		if (npool && (o - pool[0].at > 260 || npool > 40)) put_pool(1);
+		if (!first && now->table[pc] != dsp_leave) { go(pc, n); break; }
+		if (n > 100) { go(pc, n); break; }
+		if (first) now->table[pc] = start;
+		const u32 in = ScuDsp->ProgramRam[pc]; const int k = kind(in);
+		n++;
+		if (k == STOP) { stop(in, pc, n); break; }
+		if (k != JUMP && k != LOOP) { plain(in, now->wants[(pc + 1) & 255]); continue; }
+		int to = in & 255, c = 0; u16 *over = NULL;
+		if (k == LOOP) {
+			to = in & 0x8000000 ? pc : -1;
+			GET(LOP, 0); OP(0x2008, 0, 0); over = o; E(BT); E(0x70FF); PUT(0, LOP);
+			if (to < 0) { GET(TOP, 0); PUT(0, PC); }        /* the next instruction may change it */
+		} else {
+			if ((c = condition(in)) < 0) continue;
+			if (c) over = unless(c);
+			if (in >> 30 == 2) { MOVI(pc + 1, 0); E(0x600C); PUT(0, TOP); }
+		}
+		const u32 slot = ScuDsp->ProgramRam[(pc + 1) & 255]; const int s = kind(slot);
+		if (s == JUMP || s == LOOP || s == STOP) { failed = 1; return; }
+		plain(slot, now->wants[to < 0 ? 256 : to]); go(to, n + 1);
+		if (!over) break;
+		land(over);
+	}
+	put_pool(0);
+}
+void dsp_c_dma(u32 in) {                      /* from dspjit_asm.S, everything is in D */
+	scudspregs_struct *s = ScuDsp;
+	for (int i = 0; i < 4; i++) s->CT[i] = D.ct[i] >> 2;
+	s->RA0 = D.ra0; s->WA0 = D.wa0;
+	const int m = in >> 10 & 31;
+	if (m == 0) dsp_dma01(s, in); else if (m == 4) dsp_dma02(s, in); else if (m >> 1 == 4) dsp_dma03(s, in); else if (m == 12) dsp_dma04(s, in);
+	else if (m >> 1 == 8) dsp_dma05(s, in); else if (m == 20) dsp_dma06(s, in); else if (m >> 1 == 12) dsp_dma07(s, in); else if (m == 28) dsp_dma08(s, in);
+	for (int i = 0; i < 4; i++) D.ct[i] = (s->CT[i] & 63) << 2;
+	D.ra0 = s->RA0; D.wa0 = s->WA0;
+}
+static void clear(Program *p) { p->o = p->code; for (int i = 0; i < 256; i++) p->table[i] = dsp_leave; }
+static void choose(void) {                    /* the program has changed: is it one of the last ones? */
+	u32 sum = 1; for (int i = 0; i < 256; i++) { sum = (sum ^ ScuDsp->ProgramRam[i]) * 0x01000193; sum ^= sum >> 15; }
+	Program *old = programs; dsp_dirty = 0; clock_++;
+	for (int i = 0; i < SLOTS; i++) {
+		Program *p = programs + i;
+		if (p->used && p->sum == sum) { now = p; p->used = clock_; return; }
+		if (p->used < old->used) old = p;
+	}
+	now = old; now->sum = sum; now->used = clock_; now->bad = 0; clear(now); find_wanted(now->wants);
+}
+/* Goes on with the program for so many instructions. The result are those that are left for the interpreter */
+int dsp_run(int count) {
+	scudspregs_struct *s = ScuDsp;
+	if (!programs) {
+		if (!(programs = calloc(SLOTS, sizeof *programs))) return count;
+		for (int i = 0; i < SLOTS; i++) if (!(programs[i].code = memalign(32, SIZE))) { free(programs); programs = NULL; return count; }
+	}
+	if (dsp_dirty) choose();
+	if (now->bad || s->jmpaddr != -1) return count;
+	D.table = now->table; D.pc = s->PC; D.count = count + debt; debt = 0;
+	D.z = !s->ProgControlPort.part.Z; D.s = s->ProgControlPort.part.S ? 1u << 31 : 0; D.c = s->ProgControlPort.part.C;
+	D.lop = s->LOP; D.top = s->TOP; D.ra0 = s->RA0; D.wa0 = s->WA0; D.rx = s->RX; D.ry = s->RY; D.ended = 0;
+	D.al = (s32)s->AC.all; D.ah = (s32)(s->AC.all >> 32); D.pl = (s32)s->P.all; D.ph = (s32)(s->P.all >> 32);
+	for (int i = 0; i < 4; i++) D.ct[i] = (s->CT[i] & 63) << 2;
+	int again = 0;
+	while (D.count > 0 && !D.ended) {
+		D.pc &= 255;
+		if (now->table[D.pc] == dsp_leave) {
+			for (;;) {
+				o = now->o; end = (u16 *)((u8 *)now->code + SIZE) - 800; failed = npool = 0;
+				run(D.pc);
+				if (!failed) break;
+				clear(now); if (again++) { now->bad = 1; break; }      /* no room, or something that is not known */
+			}
+			if (now->bad) break;
+			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
+		}
+		dsp_enter(&D, now->table[D.pc]);
+	}
+	s->PC = D.pc; s->ProgControlPort.part.Z = !D.z; s->ProgControlPort.part.S = D.s >> 31; s->ProgControlPort.part.C = D.c != 0;
+	s->LOP = D.lop; s->TOP = D.top; s->RA0 = D.ra0; s->WA0 = D.wa0; s->RX = D.rx; s->RY = D.ry;
+	s->AC.all = (s64)D.ah << 32 | (u32)D.al; s->P.all = (s64)D.ph << 32 | (u32)D.pl; s->MUL.all = (s64)D.rx * D.ry;
+	for (int i = 0; i < 4; i++) s->CT[i] = D.ct[i] >> 2;
+	if (D.ended) {
+		s->ProgControlPort.part.EX = 0; s->ProgControlPort.part.P = (D.ended >> 8) + 1;
+		if (D.ended & 2) { s->ProgControlPort.part.E = 1; ScuSendDSPEnd(); }
+	} else if (D.count <= 0) debt = D.count;
+	else return D.count;
+	return 0;
+}

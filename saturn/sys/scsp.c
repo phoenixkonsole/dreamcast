@@ -198,7 +198,9 @@ void FASTCALL SoundRamWriteByte(u32 a, u8 v) { if ((a & 0xFFFFF) > 0x7FFFF) retu
 void FASTCALL SoundRamWriteWord(u32 a, u16 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteWord(SoundRam, a, v); TOUCH(a); }
 void FASTCALL SoundRamWriteLong(u32 a, u32 v) { if ((a & 0xFFFFF) > 0x7FFFF) return; a = RAM(a); T2WriteLong(SoundRam, a, v); TOUCH(a); CODE(a + 2); }
 
-#define SH2R(T, n) T FASTCALL Sh2##n(SH2_struct *sh, u32 a) { return n(a); }
+/* The way to the sound chip is slow: 16 bits at a time over the B-bus. Virtua Fighter 2 asks 65536 times whether the 68000 has taken
+ * an order. Without the time for that it gives up too early, and is without a sound from then on */
+#define SH2R(T, n) T FASTCALL Sh2##n(SH2_struct *sh, u32 a) { sh->cycles += sizeof(T) == 4 ? 40 : 20; return n(a); }
 #define SH2W(T, n) void FASTCALL Sh2##n(SH2_struct *sh, u32 a, T v) { n(a, v); }
 SH2R(u8, SoundRamReadByte) SH2R(u16, SoundRamReadWord) SH2R(u32, SoundRamReadLong)
 SH2W(u8, SoundRamWriteByte) SH2W(u16, SoundRamWriteWord) SH2W(u32, SoundRamWriteLong)

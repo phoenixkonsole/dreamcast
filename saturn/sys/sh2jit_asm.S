@@ -181,12 +181,16 @@ _jit_ldc:
 	mov.l	@(r0,r14),r0
 	tst	r0,r0
 	bt	2f
-	mov	r1,r0                ! some wait: only when the level does not go down
+	add	r0,r0                ! some wait: only when the level is not below that of the highest one
+	mov.l	c_levels,r9          ! (House of the Dead goes there and back 500 times in a picture, while one waits that is not wanted)
+	mov.l	@r9,r9
+	add	r9,r0
+	mov.b	@(r0,r14),r9
+	mov	r1,r0
+	shll2	r9
 	and	#0xF0,r0
-	mov	r0,r9
-	mov.l	@(J_SR,r14),r0
-	and	#0xF0,r0
-	cmp/hs	r0,r9
+	shll2	r9
+	cmp/hs	r9,r0
 	bf	3f
 2:	mov.l	r1,@(J_SR,r14)
 	stc	sr,r0
@@ -207,6 +211,7 @@ c_srbits:	.word	0x03F3
 c_mq3:	.word	0x0300
 	.align 2
 c_pending:	.long	_jit_pending_at
+c_levels:	.long	_jit_levels_at
 
 ! Memory outside of what was expected.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
 ! jit_pages has two words for each megabyte: where it is here, 0: no RAM, and the marks of translated code.
@@ -268,10 +273,16 @@ name##_slow: ;\
 	mov	r15,r6 ;\
 	jsr	@r1 ;\
 	add	#-J_REGS,r4 ;\
+	mov.l	4f,r1 ;\
+	mov.l	@r1,r2 ;\
+	sub	r2,r13 ;\
+	mov	#0,r2 ;\
+	mov.l	r2,@r1 ;\
 	RESTORE ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
+4:	.long	_jit_wait ;\
 2:	.long	_jit_pages ;\
 1:	.long	cname
 ! the value has been pushed, it is taken off; what the store costs beyond the instruction comes back
@@ -410,6 +421,7 @@ name##_on: ;\
 	swap.b	r3,r3
 	.endm
 #define CD_R bra cd_read ; mov r0,r2
+#define VDP1_R bra vdp1_read ; mov r0,r2
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -417,7 +429,31 @@ name##_on: ;\
 #define WORD_W mov.w r1,@(r0,r2)
 #define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
 #define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
-	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, )
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, VDP1_R)
+
+! Bytes from the memory of the VDP1: some programs keep the data of a film there. They lie in the order of the Saturn
+	.align 5
+vdp1_read:
+	mov.w	c_vdp1mask,r1
+	shlr16	r2
+	and	r1,r2
+	mov.w	c_vdp1page,r1
+	cmp/eq	r1,r2
+	bf	9f
+	mov.l	c_vdp1low,r1
+	mov.l	c_vdp1,r2
+	and	r1,r0
+	mov.l	@r2,r2
+	mov.b	@(r0,r2),r0
+	rts
+	mov.l	@r15+,r2
+9:	bra	_jit_rb_slow
+	nop
+c_vdp1mask:	.word	0x1FF8       /* 05C0..05C7 and 25C0..25C7 */
+c_vdp1page:	.word	0x05C0
+	.align 2
+c_vdp1low:	.long	0x7FFFF
+c_vdp1:	.long	_Vdp1Ram
 	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop, CD_R)
 
 ! The state of the CD block, as Cs2ReadWord: films ask for it some 100000 times a second. Such a read crosses the A-bus, which takes

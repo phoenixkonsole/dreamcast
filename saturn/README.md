@@ -49,9 +49,10 @@ Saturn sichern, landet immer auf der VMU.
 
 | Teil | Lösung |
 |---|---|
-| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit_asm.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt. Wartet ein Programm, schläft der Prozessor, auch in großen Schleifen und über Interrupts hinweg |
+| zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit_asm.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt. Wartet ein Programm, schläft der Prozessor, auch in großen Schleifen und über Interrupts hinweg. Programme, die sich selbst umschreiben, behalten ihre Übersetzung |
 | VDP1, VDP2 | Polygone und Ebenen zeichnet der PowerVR (`sys/video.c`), mit Prioritäten, Fenstern, Halbtransparenz, Zeilenfarben und drehenden Ebenen |
 | 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), Seltenes macht der Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
+| DSP der SCU | Recompiler nach SH-4 (`sys/dspjit.c`), er rechnet in einigen Spielen die 3D-Punkte |
 | SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`), 6 dB leiser gemischt, damit laute Stellen nicht verzerren |
 | Laufwerk | eigener Thread liest voraus (`sys/dcdisc.c`), Verzeichnisse bleiben im Speicher |
 | BIOS | nachgebaut (`engine/yabause/bios.c`) |
@@ -62,7 +63,7 @@ Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (G
 
 Alles wurde **nur im Emulator Flycast** gemessen, mit 16 MB wie in der Konsole. Er bildet den Cache des SH-4 nicht nach, eine echte
 Konsole ist also vermutlich langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft.
-Ausprobiert sind 39 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Ein vollständiges Kaufspiel war nicht
+Ausprobiert sind 47 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Ein vollständiges Kaufspiel war nicht
 dabei, auch **Snatcher nicht**.
 
 | Spiel | gesehen | im Mittel | volles Tempo in | langsamstes Zehntel | gezeigte Bilder je 60 | Takt der SH-2 |
@@ -92,6 +93,14 @@ dabei, auch **Snatcher nicht**.
 | NBA-Basketball | Film | 100 % | 96 % der Zeit | 99 % | 59 | 98 % |
 | Enemy Zero | Film | 100 % | 99 % der Zeit | 99 % | 32 | 79 % |
 | Panzer Dragoon Saga | Film | 83 % | 10 % der Zeit | 81 % | 22 | 71 % |
+| Shining Force III | beide Kämpfe der Demo | 99 % | 85 % der Zeit | 95 % | 28 | 77 % |
+| Grandia: Prelude | Stadt, Dungeon | 99 % | 75 % der Zeit | 85 % | 27 | 74 % |
+| Burning Rangers | erste Mission | 100 % | 62 % der Zeit | 83 % | 25 | 76 % |
+| The House of the Dead | erstes Kapitel | 99 % | 92 % der Zeit | 98 % | 46 | 90 % |
+| WipeOut 2097 | Rennen | 99 % | 84 % der Zeit | 94 % | 44 | 90 % |
+| Sonic R (Demo) | Rennen | 99 % | 76 % der Zeit | 78 % | 41 | 91 % |
+| Machi | Erzählung mit Filmen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
+| Winter Heat | Film | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |
 | Maria Renard's Revenge (Homebrew) | mehrere Level | 99 % | 100 % der Zeit | 99 % | 58 | 100 % |
 | Sonic Z-Treme (Homebrew) | erster Abschnitt | 99 % | 99 % der Zeit | 99 % | 51 | 99 % |
 | Sonic X-treme (Homebrew) | Jade Gully | 99 % | 98 % der Zeit | 99 % | 58 | 98 % |
@@ -100,12 +109,14 @@ dabei, auch **Snatcher nicht**.
 | Anti-Gravity Racing (Homebrew) | Rennen | 99 % | 97 % der Zeit | 99 % | 58 | 99 % |
 
 Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, Bullet) laufen immer in vollem Tempo. Panzer
-Dragoon Zwei, Baku Baku und Sega Rally wurden auch von einer zweiten Disc probiert, mit gleichem Ergebnis.
+Dragoon Zwei, Baku Baku und Sega Rally wurden auch von einer zweiten Disc probiert, mit gleichem Ergebnis. Von Sega Flash Vol. 7
+laufen alle elf Einträge.
 
 „Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
 nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
 69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
-Am schwersten sind die vollen Szenen von Athlete Kings und der Film von Panzer Dragoon Saga.
+Am schwersten sind die großen Räume von Burning Rangers (bis hinunter auf 55 %), der Film im Vorspann von Grandia (80 %) und der von
+Panzer Dragoon Saga.
 
 Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
 Die Hard Arcade, Worldwide Soccer '97, Athlete Kings, Daytona USA und zwei Homebrew-Programmen probiert, die VMU mit einem davon.

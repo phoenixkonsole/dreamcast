@@ -47,6 +47,11 @@
 
 Scu * ScuRegs;
 scudspregs_struct * ScuDsp;
+#ifdef __sh__
+#include "dspjit.h"
+#else
+static int dsp_dirty;
+#endif
 scubp_struct * ScuBP;
 static int incFlg[4] = { 0 };
 static void ScuTestInterruptMask(void);
@@ -1646,16 +1651,16 @@ static void writed1busdest(u8 num, u32 val)
           ScuDsp->TOP = (u8)val;
           return;
       case 0xC:
-          ScuDsp->CT[0] = (u8)val;
+          ScuDsp->CT[0] = (u8)val & 0x3f;
           return;
       case 0xD:
-          ScuDsp->CT[1] = (u8)val;
+          ScuDsp->CT[1] = (u8)val & 0x3f;
           return;
       case 0xE:
-          ScuDsp->CT[2] = (u8)val;
+          ScuDsp->CT[2] = (u8)val & 0x3f;
           return;
       case 0xF:
-          ScuDsp->CT[3] = (u8)val;
+          ScuDsp->CT[3] = (u8)val & 0x3f;
           return;
       default: break;
    }
@@ -2197,19 +2202,9 @@ static void writedmadest(u8 num, u32 val, u8 add)
 //////////////////////////////////////////////////////////////////////////////
 
 
-void ScuExec(u32 cycles) {
+/* one instruction after the other */
+void dsp_interpret(u32 timing) {
    int i;
-   u32 timing = cycles / 2;
-   int scu_dma_cycles = cycles;
-   int real_timing = 1;
-
-#ifdef HAVE_PLAY_JIT
-   if (yabsys.use_scu_dsp_jit)
-   {
-      scu_dsp_jit_exec(cycles);
-      return;
-   }
-#endif
 
    // is dsp executing?
    if (ScuDsp->ProgControlPort.part.EX) {
@@ -2227,12 +2222,6 @@ void ScuExec(u32 cycles) {
 
          instruction = ScuDsp->ProgramRam[ScuDsp->PC];
 
-         if (real_timing && (scu_dma_queue[0].status == DMA_ACTIVE))
-         {
-            scu_dma_tick(&scu_dma_queue[0]);
-            scu_dma_cycles-=2;
-         }
-         
          incFlg[0] = 0;
          incFlg[1] = 0;
          incFlg[2] = 0;
@@ -2781,11 +2770,19 @@ void ScuExec(u32 cycles) {
          timing--;
       }
    }
+}
 
-   if (scu_dma_cycles > 0)
-   {
-      scu_dma_tick_all(scu_dma_cycles);
+void ScuExec(u32 cycles) {
+   int left = cycles / 2;
+
+   if (ScuDsp->ProgControlPort.part.EX) {
+#ifdef __sh__
+      if (ScuDsp->jmpaddr != -1) { dsp_interpret(1); left--; }
+      left = dsp_run(left);
+#endif
+      if (left > 0) dsp_interpret(left);
    }
+   scu_dma_tick_all(cycles);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -3516,6 +3513,7 @@ u16 FASTCALL ScuReadWord(u32 addr) {
 void scu_dsp_int_set_program(u32 val)
 {
    ScuDsp->ProgramRam[ScuDsp->PC] = val;
+   dsp_dirty = 1;
    ScuDsp->PC++;
    ScuDsp->ProgControlPort.part.P = ScuDsp->PC;
 }
@@ -4184,6 +4182,7 @@ int ScuLoadState(STATE *fp, UNUSED int version, int size)
 
    // Read DSP area
    yread(&check, (void *)ScuDsp, sizeof(scudspregs_struct), 1, fp);
+   dsp_dirty = 1;
 
    return size;
 }

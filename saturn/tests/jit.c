@@ -18,6 +18,7 @@
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
 int m68k_test(int first, int tests);              /* jit68.c */
+int dsp_test(int first, int tests);               /* jitdsp.c */
 static u32 seed = 1;
 static u32 rnd(void) { return seed = seed * 1103515245u + 12345u ^ seed >> 13; }
 static u32 in(u32 n) { return (rnd() >> 7) % n; }
@@ -71,7 +72,7 @@ static int simple(int slot) {              /* one instruction, or a few outside 
 	case 36: k = ptr(); w(0x000F | p << 8 | k << 4); break;
 	case 37: if (slot) { w(9); break; } k = ptr(); w(0x400F | p << 8 | k << 4); w(0x7000 | p << 8 | 2); w(0x7000 | k << 8 | 2); break;
 	case 38: w(0x0012 | n << 8); break;
-	case 39: w(9); break;
+	case 39: w(len & 3 ? 0x401B | p << 8 : 9); break;
 	case 40: w(0x0002 | n << 8); break;
 	case 41: if (slot) { w(0x0002 | n << 8); break; } if (in(4)) { w(0xE000 | (in(256) & 0xF1)); n = 0; } w(0x400E | n << 8); break;
 	case 42: case 43: {                      /* the divider */
@@ -214,6 +215,7 @@ int main(void) {
 	areas[0] = HighWram + 0x20000; areas[1] = LowWram + 0x28000; areas[2] = Vdp2Ram;
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
+	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
 	bad += special();
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());

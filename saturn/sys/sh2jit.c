@@ -35,6 +35,8 @@ int jit_enter(void *regs, int cycles, void *code, u8 *ram);
 extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
 extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_wb_near[], jit_ww_near[], jit_wl_near[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
+const int jit_levels_at = offsetof(SH2_struct, interrupts) + offsetof(interrupt_struct, level) - sizeof(interrupt_struct) - J_REGS;      /* the highest is the last one */
+_Static_assert(sizeof(interrupt_struct) == 2, "see jit_ldc");
 struct { u32 pc; void *code; } jit_hash[1 << J_HASH] __attribute__((aligned(32)));
 JitStats jit_stats;
 struct { u8 *host, *marks; } jit_pages[4096] __attribute__((aligned(32)));
@@ -52,15 +54,38 @@ typedef struct {
 	u16 *code;
 	Exit *in;
 	u16 next, flags;
+	u32 sum;                                  /* of the program it was made from */
 } Block;
-enum { DEAD = 1 };
+enum { DEAD = 1, ASIDE = 2, GUARDED = 4 };          /* from bit 3 on: its number in guards[] */
 static u8 *arena;                   /* both contexts and the marks of high work RAM, see sh2jit.h */
 #define MARK(slave) (arena + (slave) * 0x20000 + J_REGS + J_FLAGS)
 #define low_mark (MARK(0) + 2 * J_FINE)            /* the same for low work RAM */
 #define FINE(g) (MARK(0) + J_FINE)[((g) & 4095) + ((g) >> 12) * 2 * J_FINE]
 static u16 *code_base, *code_end, *o;
 static Block *blocks; static int nblocks;
-static struct { u16 block, next; } *nodes; static int nnodes;
+static struct { u16 block, next; } *nodes; static int nnodes, free_node;
+/* Some programs write other instructions into their loops for every object (Burning Rangers), and soon the same ones again.
+ * What was translated from them is kept: these are void now but true again when the program is what it was */
+static u16 aside[64]; static int asides;
+/* What is written again and again gets blocks that look themselves, when they are entered, whether these words are as they were when
+ * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
+ * place, and at the end of this chain the program here looks for one, or makes it */
+#define GUARDS 6
+static struct { u32 at[GUARDS]; int n; void **other; } guards[256]; static int nguards;
+static struct { u32 at; int n; } rewritten[256];       /* words (their addresses / 4) and how often a write to them has voided something */
+#define REWRITTEN(a) (rewritten + (((a) >> 2 ^ (a) >> 10) & 255))
+static int is_rewritten(u32 a) { return REWRITTEN(a)->at == a >> 2 && REWRITTEN(a)->n >= 3 && REWRITTEN(a)->n < 1000; }
+/* Constants that are written again and again (Grandia puts the parameters of its drawing loops there) are no part of the translation:
+ * the block reads them from the memory. Their addresses, until the next flush: */
+#define LIVES 1024
+static u32 live_at[LIVES]; static int lives;
+static u32 plain(u32 a) { a &= 0x07FFFFFC; return (a & 0x07F00000) == 0x00200000 ? a : 0x06000000 | (a & 0xFFFFF); }       /* all mirrors are one */
+static int is_live(u32 a) {
+	if (!lives) return 0;
+	a = plain(a);
+	for (int i = (a >> 2 ^ a >> 12) & (LIVES - 1); live_at[i]; i = (i + 1) & (LIVES - 1)) if (live_at[i] == a) return 1;
+	return 0;
+}
 static u16 look[LOOK], granule[8192];
 static u8 io_site[4096];            /* here a base register was no RAM once */
 static int s_known, s_on;           /* the block has made sure that S is what it was when it was translated, for mac */
@@ -83,7 +108,7 @@ typedef struct {
 	/* memory */
 	s8 base, val; u8 size, store, index; s8 post; u16 disp;
 } Info;
-enum { ALU, MEM, LITERAL, BRANCH, COND, INTERP, RMW, MACS, SETSR };
+enum { ALU, MEM, LITERAL, BRANCH, COND, INTERP, RMW, MACS, SETSR, LOCK };
 
 static void info(u16 op, Info *f) {
 	const int n = op >> 8 & 15, m = op >> 4 & 15, d = op & 15, i = op & 255;
@@ -148,6 +173,7 @@ static void info(u16 op, Info *f) {
 		case 0x17: LD(n, GBR, 2, 0); f->post = 4; R(N); W(N | 1 << GBR); f->cycles = 3; break;
 		case 0x0A: case 0x1A: R(N); break;
 		case 0x2A: R(N); W(1 << PR); break;
+		case 0x1B: f->kind = LOCK; R(N); f->tw = 1; f->cycles = 4; break;
 		case 0x1E: R(N); W(1 << GBR); break;
 		case 0x0B: f->kind = BRANCH; R(N); W(1 << PR); f->cycles = 2; break;
 		case 0x2B: f->kind = BRANCH; R(N); f->cycles = 2; break;
@@ -719,6 +745,12 @@ static void one(int i, u32 pc) {
 	case LITERAL: {
 		u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4;
 		u32 v = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at);
+		if (is_live(at)) {
+			const int h = dst(n); literal((u32)host_page(at) + (at & 0xFFFFE), h);
+			if (op >> 12 == 9) E(0x6001 | h << 8 | h << 4); else { E(0x6002 | h << 8 | h << 4); E(0x6009 | h << 8 | h << 4); }     /* mov.w; mov.l, swap.w */
+			done(n); known[n].k = 1; known[n].v = v;
+			return;
+		}
 		__typeof__(cur->part[0]) *lit = cur->part + cur->parts + cur_part;
 		if (at < lit->lo) lit->lo = at; if (at + 4 > lit->hi) lit->hi = at + 4;
 		literal(v, dst(n)); done(n);
@@ -781,6 +813,16 @@ static void one(int i, u32 pc) {
 			E(0x010A); E(0x601F); E(0x3010);
 			Stub *s = stub(S_FULL, 20); E(BF); s->back = o;
 		} else E(0x0FFF);
+		return;
+	}
+	case LOCK: {                              /* tas.b: a lock that is free. One that is not is for the interpreter, which waits there */
+		Info g = { .base = n };
+		lose_t(); load(i, &g, 0, 1);
+		E(0x2118);                             /* tst r1,r1 */
+		Stub *s = stub(S_INTERP, 44); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof add0); E(BF);
+		MOVI(-128, 0); use_r0(); STS(0, SLOT(TMP));
+		store(i, &g, 0, TMP);
+		E(0x0018); new_t();
 		return;
 	}
 	case SETSR: {                             /* interrupts are waiting and may come now, or S changes: the interpreter */
@@ -879,6 +921,7 @@ static int waits(int last) {                 /* does the loop from the start to 
 		if (f->kind != LITERAL || f[1].kind != MEM || f[1].store || f[1].post || f[1].index || f[1].disp || a >> 12 != 7 || f[3].kind != MEM || !f[3].store || f[3].post || f[3].index || f[3].disp) continue;
 		const int ra = f[1].base, rb = f[1].val; const u16 op = peek(op_at[i]);
 		if (ra == rb || f->wr != 1u << ra || (a >> 8 & 15) != rb || f[3].base != ra || f[3].val != rb || f[3].size != f[1].size || op >> 12 != 13) continue;
+		if (is_live((op_at[i] & ~3) + 4 + (op & 255) * 4)) continue;
 		tally.at = peek_long((op_at[i] & ~3) + 4 + (op & 255) * 4); tally.by = a; tally.size = 1 << f[1].size;
 		if (host_page(tally.at) && tally.at < 0x40000000) { skip = i; used = 1u << ra | 1u << rb; } else tally.size = 0;
 		break;
@@ -895,7 +938,7 @@ static int waits(int last) {                 /* does the loop from the start to 
 	for (int i = 0; i <= last; i++) {
 		if (skip >= 0 && i >= skip && i < skip + 4) { written |= ops[i].wr; continue; }
 		const Info *f = ops + i;
-		if (f->kind == INTERP || f->kind == MACS || f->kind == SETSR || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
+		if (f->kind == INTERP || f->kind >= MACS || f->store || f->post || (f->kind == RMW && !f->tw)) return 0;
 		if (f->kind == BRANCH && i != last && i != last - 1) return 0;
 		if (f->rd & later & ~written) return 0;
 		if (i == 0 && f->tr) return 0;
@@ -939,7 +982,7 @@ static int spins(u32 start, u32 jump) {
 			return !stack && !(rd_first & written & ~(1 << 15));
 		}
 		info(op, &f);
-		if (f.kind == INTERP || f.kind == MACS || f.kind == SETSR || (f.kind == RMW && !f.tw)) return 0;
+		if (f.kind == INTERP || f.kind >= MACS || (f.kind == RMW && !f.tw)) return 0;
 		if (f.kind == MEM && (f.store || f.post)) {
 			if (f.base != 15) return 0;
 			stack += f.post;
@@ -962,7 +1005,7 @@ static int spins(u32 start, u32 jump) {
 		}
 		/* what is in the registers, as far as it is easy */
 		u32 kn = 0, val = 0;
-		if (f.kind == LITERAL) { u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4; val = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at); kn = 1; }
+		if (f.kind == LITERAL) { u32 at = op >> 12 == 9 ? pc + 4 + (op & 255) * 2 : (pc & ~3) + 4 + (op & 255) * 4; if (is_live(at)) return 0; val = op >> 12 == 9 ? (u32)(s32)(s16)peek(at) : peek_long(at); kn = 1; }
 		else if (f.kind == MEM && !f.store && !f.index && f.size == 2 && k >> f.base & 1 && f.base < 18 && host_page(v[f.base] + f.disp)) { val = peek_long(v[f.base] + f.disp); kn = 1; }
 		else if (op >> 12 == 6 && (op & 15) == 3 && k >> rm & 1) { val = v[rm]; kn = 1; }
 		else if (op >> 12 == 14) { val = (s32)(s8)op; kn = 1; }
@@ -993,9 +1036,10 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 static u32 looks[8][2];                     /* see only_picture() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
-	o = code_base; nblocks = nnodes = 0;
+	o = code_base; nblocks = nnodes = free_node = asides = nguards = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
+	memset(live_at, 0, sizeof live_at); lives = 0;
 	jit_stats.flushes++; memset(looks, 0, sizeof looks);
 }
 static void kill_block(Block *k) {
@@ -1012,6 +1056,12 @@ static void kill_block(Block *k) {
 	}
 	k->in = NULL;
 	jit_stats.killed++;
+	if (k->flags & GUARDED) for (int i = 1; i <= nblocks; i++) if (blocks[i].flags & GUARDED && *guards[blocks[i].flags >> 3].other == k->code) *guards[blocks[i].flags >> 3].other = *guards[k->flags >> 3].other;
+}
+static int guarded(const Block *k, u32 a, u32 b) {     /* does it look at all of this itself? */
+	if (!(k->flags & GUARDED)) return 0;
+	for (int i = 0; i < guards[k->flags >> 3].n; i++) if (a >= guards[k->flags >> 3].at[i] && b <= guards[k->flags >> 3].at[i] + 4) return 1;
+	return 0;
 }
 static int hits(const Block *k, u32 a, u32 b) {
 	for (int i = 0; i < k->parts; i++) if (a < k->part[i].hi && b > k->part[i].lo) return 1;
@@ -1019,10 +1069,16 @@ static int hits(const Block *k, u32 a, u32 b) {
 	for (int i = 0; i < k->parts; i++) if (a < k->part[k->parts + i].hi && b > k->part[k->parts + i].lo)
 		for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
 			const u16 op = peek(p); u32 at;
-			if (op >> 12 == 9) { at = p + 4 + (op & 255) * 2; if (a < at + 2 && b > at) return 1; }
-			else if (op >> 12 == 13) { at = (p & ~3) + 4 + (op & 255) * 4; if (a < at + 4 && b > at) return 1; }
+			if (op >> 12 == 9) { at = p + 4 + (op & 255) * 2; if (a < at + 2 && b > at && !is_live(at)) return 1; }
+			else if (op >> 12 == 13) { at = (p & ~3) + 4 + (op & 255) * 4; if (a < at + 4 && b > at && !is_live(at)) return 1; }
 		}
 	return 0;
+}
+static void make_live(u32 a) {                 /* whoever has it built in is void */
+	if (is_live(a) || !is_rewritten(a = plain(a)) || lives > LIVES * 3 / 4) return;
+	for (int n = granule[granule_of(a)]; n; n = nodes[n].next) { Block *k = blocks + nodes[n].block; if (!(k->flags & DEAD) && hits(k, a, a + 4)) kill_block(k); }
+	int i = (a >> 2 ^ a >> 12) & (LIVES - 1); while (live_at[i]) i = (i + 1) & (LIVES - 1);
+	live_at[i] = a; lives++;
 }
 /* The memory from a on has been written: what was translated from it is void. */
 static void written(u32 a, u32 size) {
@@ -1037,8 +1093,13 @@ static void written(u32 a, u32 size) {
 		u16 *link = &granule[g];
 		while (*link) {
 			Block *k = blocks + nodes[*link].block;
-			if (!(k->flags & DEAD) && hits(k, a, b)) kill_block(k);
-			if (k->flags & DEAD) *link = nodes[*link].next;
+			if (!(k->flags & DEAD) && hits(k, a, b) && !guarded(k, a, b)) {
+				if (size <= 4 && REWRITTEN(a)->at != a >> 2) { REWRITTEN(a)->at = a >> 2; REWRITTEN(a)->n = 0; }
+				if (size <= 4) REWRITTEN(a)->n++;
+				kill_block(k);
+				if (!(k->flags & GUARDED)) { k->flags |= ASIDE; aside[asides++ & 63] = k - blocks; }
+			}
+			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
 		}
 		if (!left) { FINE(g) = 0; if (g < 4096) MARK(1)[g + J_FINE] = 0; }
@@ -1067,9 +1128,79 @@ static u32 callee(u16 op, u32 p) {
 	const int n = op >> 8 & 15;
 	for (int i = nops - 1; i >= 0; i--) if (ops[i].wr >> n & 1) {
 		const u16 q = peek(op_at[i]);
-		return ops[i].kind == LITERAL && q >> 12 == 13 ? peek_long((op_at[i] & ~3) + 4 + (q & 255) * 4) : 0;
+		const u32 at = (op_at[i] & ~3) + 4 + (q & 255) * 4;
+		return ops[i].kind == LITERAL && q >> 12 == 13 && !is_live(at) ? peek_long(at) : 0;
 	}
 	return 0;
+}
+static u32 sum_of(const Block *k) {
+	u32 s = 1;
+	for (int i = 0; i < k->parts; i++) for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
+		const u16 op = peek(p); s = (s ^ op) * 0x01000193; s ^= s >> 15;
+		const u32 at = op >> 12 == 9 ? p + 4 + (op & 255) * 2 : (p & ~3) + 4 + (op & 255) * 4;
+		if ((op >> 12 != 9 && op >> 12 != 13) || is_live(at)) continue;
+		s = (s ^ (op >> 12 == 9 ? peek(at) : peek_long(at))) * 0x01000193;
+	}
+	return s;
+}
+static void enter(Block *k) {                 /* from now on it is found, and void when its program is written to */
+	const int me = k - blocks;
+	for (int n = 0; n < 2 * k->parts; n++) {
+		const u32 a = k->part[n].lo, b = k->part[n].hi; if (a >= b) continue;
+		for (u32 q = a & ~255u; q < b; q += 256) {
+			const int g = granule_of(q); int at = granule[g];
+			while (at && nodes[at].block != me) at = nodes[at].next;
+			if (at) continue;
+			if (free_node) { at = free_node; free_node = nodes[at].next; } else at = ++nnodes;
+			nodes[at].block = me; nodes[at].next = granule[g]; granule[g] = at;
+		}
+		if (n < k->parts) mark(a, b, 1, 0, 0); else mark(a, b, 0, k->part[n - k->parts].lo, k->part[n - k->parts].hi);
+	}
+	const int h = k->pc >> 1 & (LOOK - 1);
+	k->next = look[h]; look[h] = me;
+}
+/* The words of the block that change all the time; 0: none, or too many. half: which halves of each it reads (1, 2) -
+   the other one can be a variable next to it, and must not count. */
+static int words_of(const Block *k, u32 *at, u8 *half) {
+	int n = 0;
+#define WORD(a, h) do { const u32 a_ = a, w_ = plain(a_); if (is_rewritten(w_) && !is_live(w_)) { int j_ = 0; while (j_ < n && at[j_] != w_) j_++; if (j_ == GUARDS) return 0; if (j_ == n) { half[n] = 0; at[n++] = w_; } half[j_] |= h; } } while (0)
+#define HALF(a) WORD(a, (a_ & 2 ? 2 : 1))
+	for (int i = 0; i < k->parts; i++) for (u32 p = k->part[i].lo; p < k->part[i].hi; p += 2) {
+		const u16 op = peek(p); HALF(p);
+		if (op >> 12 == 9) HALF(p + 4 + (op & 255) * 2); else if (op >> 12 == 13) WORD((p & ~3) + 4 + (op & 255) * 4, 3);
+	}
+	return n;
+}
+/* the next variant for the same place, from the block found first on */
+static int variants(u32 pc, Block **last) {
+	int n = 0; *last = NULL;
+	for (int at = look[pc >> 1 & (LOOK - 1)]; at; at = blocks[at].next) { Block *b = blocks + at; if (b->pc == pc && b->flags & GUARDED && !(b->flags & DEAD)) { n++; if (*guards[b->flags >> 3].other == jit_leave_time) *last = b; } }
+	return n;
+}
+static void put_guards(Block *k) {
+	u32 at[GUARDS]; u8 half[GUARDS]; const int n = words_of(k, at, half); u16 *miss[GUARDS]; Block *last;
+	if (!n || nguards == 255) return;
+	if (variants(k->pc, &last) >= 12) {        /* always something new: then it is not worth it */
+		for (int i = 0; i < n; i++) REWRITTEN(at[i])->n = 1000;
+		for (int i = 1; i < nblocks; i++) if (blocks[i].pc == k->pc && blocks[i].flags & GUARDED) kill_block(blocks + i);
+		return;
+	}
+	const int me = ++nguards;
+	k->flags = GUARDED | me << 3; guards[me].n = n;
+	for (int i = 0; i < n; i++) {
+		const u32 *p = (u32 *)(host_page(at[i]) + (at[i] & 0xFFFFC)); guards[me].at[i] = at[i];
+		if (half[i] == 3) { literal((u32)p, 0); E(0x6002); literal(*p, 1); }                         /* mov.l @r0,r0 */
+		else { const s16 *q = (s16 *)p + (half[i] == 2); literal((u32)q, 0); E(0x6001); literal((u32)(s32)*q, 1); }     /* mov.w */
+		E(0x3010);                             /* cmp/eq r1,r0 */
+		miss[i] = o; E(i + 1 < n ? BF : BT);
+	}
+	u16 *over = miss[n - 1];
+	for (int i = 0; i + 1 < n; i++) branch_to(miss[i], o);
+	literal(k->pc, 0); if (!((u32)o & 2)) E(NOP);
+	E(0xD101); E(0x412B); E(NOP);              /* mov.l at the end,r1; jmp @r1 */
+	if ((u32)o & 2) E(NOP);
+	guards[me].other = (void **)o; *guards[me].other = jit_leave_time; o += 2;
+	branch_to(over, o);
 }
 static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 100 || code_end - o < 4096) flush_wanted = 1;
@@ -1089,9 +1220,10 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		info(op, f); op_at[nops] = p;
 		/* Some functions write their parameters over their own constants (the TrueMotion films). The block has to end before it reads
 		 * one: constants are part of the translation, and what is written makes only the next one new. */
+		if (f->kind == LITERAL) make_live(op >> 12 == 9 ? p + 4 + (op & 255) * 2 : (p & ~3) + 4 + (op & 255) * 4);
 		if (f->kind == LITERAL && own_hi) {
 			const int size = op >> 12 == 9 ? 2 : 4; const u32 at = size == 2 ? p + 4 + (op & 255) * 2 : (p & ~3) + 4 + (op & 255) * 4;
-			if (nops && at < own_hi && at + size > own_lo) break;
+			if (nops && at < own_hi && at + size > own_lo && !is_live(at)) break;
 		}
 		if (f->kind == MEM && f->store && own && !f->base && !f->index) { const u32 at = own + f->disp; if (at < own_lo) own_lo = at; if (at + (1 << f->size) > own_hi) own_hi = at + (1 << f->size); }
 		if (op >> 8 == 0xC7) own = (p & ~3) + 4 + (op & 255) * 4; else if (f->wr & 1) own = 0;
@@ -1145,6 +1277,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
+	put_guards(k);
 	int i = 0, ended = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
@@ -1168,8 +1301,8 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				cyc += 1;
 				if (s->tw) {                       /* T of the jump is another one than T afterwards */
 					E(0x0029); use_r0(); STS(0, SLOT(G_COND)); separate = 1;
-					if (s->tr && !t_mem) save_t();
-				} else if (s->kind == MEM || s->kind == RMW || s->kind == MACS) { if (!t_mem) save_t(); }
+					if ((s->tr || s->kind == LOCK) && !t_mem) save_t();
+				} else if (s->kind == MEM || s->kind == RMW || s->kind >= MACS) { if (!t_mem) save_t(); }
 				slot(i + 1, at + 2);
 				if (separate) {
 					if (t_native && !t_mem) save_t();
@@ -1241,7 +1374,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		settle_all(); put_exit(p, p - 1, cyc);
 	}
 	put_stubs();
-	if (bad) { bad = 0; o = k->code; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
+	if (bad) { bad = 0; o = k->code; if (k->flags & GUARDED) nguards--; k->flags = 0; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
 	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
 	icache_sync_range((uintptr_t)k->code, (o - k->code) * 2);
 	/* where it came from */
@@ -1249,28 +1382,30 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		u32 a = k->part[n].lo, b = k->part[n].hi;
 		if (a >= b) { k->part[n].lo = k->part[n].hi = 0; continue; }
 		b -= a; a &= 0x07FFFFFF; if ((a & 0x07F00000) != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);      /* all mirrors are one */
-		b += a; k->part[n].lo = a; k->part[n].hi = b;
-		for (u32 q = a & ~255u; q < b; q += 256) {
-			int g = granule_of(q);
-			if (granule[g] && nodes[granule[g]].block == nblocks) continue;
-			nodes[++nnodes].block = nblocks; nodes[nnodes].next = granule[g]; granule[g] = nnodes;
-		}
-		if (n < k->parts) mark(a, b, 1, 0, 0); else mark(a, b, 0, k->part[n - k->parts].lo, k->part[n - k->parts].hi);
+		k->part[n].lo = a; k->part[n].hi = a + b;
 	}
-	int h = pc >> 1 & (LOOK - 1);
-	k->next = look[h]; look[h] = nblocks;
+	if (k->flags & GUARDED) { Block *last; variants(pc, &last); if (last) *guards[last->flags >> 3].other = k->code; }
+	k->sum = sum_of(k); enter(k);
 	jit_stats.blocks++; jit_stats.guest += nops; jit_stats.host += o - k->code;
 	return k;
 }
 
-static Block *translate(SH2_struct *sh, u32 pc) { return translate_most(sh, pc, MOST); }
+static Block *translate(SH2_struct *sh, u32 pc) {
+	if (!flush_wanted && nnodes <= NODES - 100) for (int i = 0; i < 64; i++) if (aside[i]) {
+		Block *k = blocks + aside[i];
+		u32 at[GUARDS]; u8 half[GUARDS]; if (k->pc != pc || !(k->flags & ASIDE) || k->sum != sum_of(k) || words_of(k, at, half)) continue;
+		aside[i] = 0; k->flags = 0; enter(k); jit_stats.revived++;
+		return k;
+	}
+	return translate_most(sh, pc, MOST);
+}
 static Block *block_at(SH2_struct *sh, u32 pc) {
 	u16 *link = &look[pc >> 1 & (LOOK - 1)];
 	Block *k;
 	while (*link) {
 		k = blocks + *link;
 		if (k->flags & DEAD) { *link = k->next; continue; }
-		if (k->pc == pc) goto found;
+		if (k->pc == pc && (!(k->flags & GUARDED) || k->sum == sum_of(k))) goto found;
 		link = &k->next;
 	}
 	if (!(k = translate(sh, pc))) return NULL;
@@ -1306,7 +1441,9 @@ static void where(u32 a, int w) { u32 k = (a & WHERE_MASK) | w; int h = (k * 265
 #else
 #define WHERE(w)
 #endif
-s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : (s8)MappedMemoryReadByteNocache(sh, a); }
+u32 jit_wait;                                  /* what a read costs beyond the instruction: sh2jit_asm.S takes it off */
+#define SLOW(T, what) ({ const u32 t_ = sh->cycles; const T v_ = what; jit_wait = sh->cycles - t_; sh->cycles = t_; v_; })
+s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : SLOW(s8, MappedMemoryReadByteNocache(sh, a)); }
 /* A program that reads the state of the screen makes lines two steps long, in case it waits for the end of a line. Most
  * only want to know about the end of the picture: then the code masks other bits. from: where the block goes on */
 static int only_picture(u32 from) {
@@ -1324,8 +1461,8 @@ static int only_picture(u32 from) {
 }
 extern int vdp2_watched;
 #define SCREEN(a, read) do { if (((a) & 0x1FFFFFFC) == 0x05F80004) { int w = vdp2_watched; u32 v = read; if (only_picture(*from)) vdp2_watched = w; return v; } } while (0)
-s32 jit_c_rw(SH2_struct *sh, u32 a, const u32 *from) { WHERE(0) SCREEN(a, (s32)(s16)MappedMemoryReadWordNocache(sh, a)); u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : (s16)MappedMemoryReadWordNocache(sh, a); }
-u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : MappedMemoryReadLongNocache(sh, a); }
+s32 jit_c_rw(SH2_struct *sh, u32 a, const u32 *from) { WHERE(0) SCREEN(a, (s32)(s16)MappedMemoryReadWordNocache(sh, a)); u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : SLOW(s16, MappedMemoryReadWordNocache(sh, a)); }
+u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : SLOW(u32, MappedMemoryReadLongNocache(sh, a)); }
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
@@ -1378,10 +1515,21 @@ static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	jit_flush();
 	return 0;
 }
+/* Would the BIOS take this one, find that the program has set nothing for it, and go back? Many leave the one at the end of every line on */
+static int for_nobody(const SH2_struct *c, u32 vector) {
+	const u32 v = c->regs.VBR + (vector << 2);
+	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
+	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
+}
 static void interrupts(SH2_struct *c) {
-	if (!c->NumberOfInterrupts) return;
-	interrupt_struct *i = c->interrupts + c->NumberOfInterrupts - 1;
-	if (i->level <= c->regs.SR.part.I) return;
+	interrupt_struct *i;
+	for (;;) {
+		if (!c->NumberOfInterrupts) return;
+		i = c->interrupts + c->NumberOfInterrupts - 1;
+		if (i->level <= c->regs.SR.part.I) return;
+		if (!for_nobody(c, i->vector)) break;
+		c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0; c->cycles += 60;
+	}
 	nap[c == SSH2].still = 0;
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
@@ -1417,15 +1565,20 @@ static int harmless(u32 a) {                  /* registers that may be looked at
 #define DIVISION(a) (((a) & ~0x1Fu) == 0xFFFFFF00 && ((a) & 0x1F) != 8 && ((a) & 0x1F) != 12)
 #define DIVIDES(c) (&(c)->onchip.DVSR)
 static int divides;
+/* A lock that is taken for each look and given back: bytes that were written and hold at the end what they held. Only a free
+ * one, 0, may be slept over, the other processor waits for it */
+static struct { u32 at; u8 val, was, changed; } lent[4]; static int lents;
 static u32 watched(u32 a, int size) {
 	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
 	const u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	for (int i = pushes - 1; i >= 0; i--) if (pushed[i].at == (a & ~3u)) { if (size != 4) spoiled = 1; return pushed[i].val; }
 	if (!p && !harmless(a)) { spoiled = 1; return 0; }
+	for (int i = 0; i < lents; i++) if ((lent[i].at ^ a) << 3 < 32) { if (size != 1) spoiled = 1; else if (lent[i].at == a) return lent[i].val; }
 	for (int i = 0; i < trial.n; i++) if (trial.w[i].at == a && trial.w[i].size == size) return trial.w[i].val;
 	if (trial.n == WATCH) { spoiled = 1; return 0; }
-	u32 v = real(a, size), o = a & 0xFFFFF; int n = trial.n++;
+	const u32 t = awake->cycles; u32 v = real(a, size), o = a & 0xFFFFF; int n = trial.n++;
+	dream->cycles += awake->cycles - t; awake->cycles = t;
 	trial.w[n].at = a; trial.w[n].size = size; trial.w[n].val = v; trial.w[n].ram = p ? p + (size == 1 ? o ^ 1 : o) : NULL;
 	return v;
 }
@@ -1433,7 +1586,17 @@ static u8 FASTCALL d_rb(SH2_struct *s, u32 a) { return watched(a, 1); }
 static u16 FASTCALL d_rw(SH2_struct *s, u32 a) { return watched(a, 2); }
 static u32 FASTCALL d_rl(SH2_struct *s, u32 a) { return watched(a, 4); }
 static void FASTCALL d_w(SH2_struct *s, u32 a, u32 v) { spoiled = 1; }
-static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) { spoiled = 1; }
+static void FASTCALL d_wb(SH2_struct *s, u32 a, u8 v) {
+	if (a >= 0x40000000 || !host_page(a)) { spoiled = 1; return; }
+	int i = 0; while (i < lents && lent[i].at != a) i++;
+	if (i == 4) { spoiled = 1; return; }
+	if (i == lents) { lent[i].was = watched(a, 1); lent[i].at = a; lent[i].changed = 0; lents++; }
+	lent[i].val = v; lent[i].changed |= v != lent[i].was;
+}
+static int given_back(void) {
+	for (int i = 0; i < lents; i++) if (lent[i].val != lent[i].was || (lent[i].changed && lent[i].was)) return 0;
+	return 1;
+}
 static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { spoiled = 1; }
 /* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
  * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
@@ -1458,14 +1621,14 @@ static int stack_same(void) {
 static u8 *failure(const SH2_struct *c, u32 pc) { static u8 failed[256]; return &failed[(pc >> 1 ^ pc >> 9 ^ (c == SSH2 ? 85 : 0)) & 255]; }
 static void consider(SH2_struct *c) {
 	static u32 turn; u8 *f = failure(c, c->regs.PC);
-	if (*f >= 3 && (++turn & 63)) return;
+	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : 63))) return;
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
 		dream->MappedMemoryWriteByte = (void *)d_wb; dream->MappedMemoryWriteWord = (void *)d_ww; dream->MappedMemoryWriteLong = (void *)d_wl;
 	}
 	awake = c; dream->regs = c->regs; dream->isslave = c->isslave; dream->cycles = 0;
-	trial.n = pushes = spoiled = divides = trial.counts = trial.slept = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
+	trial.n = lents = pushes = spoiled = divides = trial.counts = trial.slept = 0; trial.pc = c->regs.PC; trial.sp = c->regs.R[15]; trial.pr = c->regs.PR;
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
@@ -1493,7 +1656,7 @@ static void consider(SH2_struct *c) {
 				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = dream->cycles; continue; }
 				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
 				 * count far ahead has to end the same way: so do all between */
-				if (rounds > 2 || trial.counts || pushes || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				if (rounds > 2 || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
 				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
 					if (trial.counts == 2) { trial.counts = 3; break; }
@@ -1508,7 +1671,7 @@ static void consider(SH2_struct *c) {
 			}
 			if (trial.counts && rounds != 2) break;
 		} else if (pc != trial.pc) break;
-		if (spoiled || !stack_same()) break;
+		if (spoiled || !stack_same() || !given_back()) break;
 		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
 		nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
@@ -1560,6 +1723,9 @@ FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
 		switch (c->jit[0]) {
 		case LEAVE_INTERP: {
 			u32 s = c->regs.SR.all;
+			if ((peek(c->regs.PC) & 0xF0FF) == 0x401B && !nap[c == SSH2].pc) {      /* a lock: it may wait until the other processor has done something */
+				consider(c); if (nap[c == SSH2].pc && asleep(c, cycles)) goto sleeps;
+			}
 			step(c);
 			if ((s ^ c->regs.SR.all) & 0xF2) {
 				interrupts(c);

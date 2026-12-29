@@ -413,7 +413,8 @@ static void FASTCALL BiosChangeScuInterruptPriority(SH2_struct * sh)
          scumasklist[i] &= 0x0000FFFF;
    }
 
-   sh->cycles += 186;
+   /* 64 long words from uncached memory and the ROM. Machi starts the other processor just before and needs it to be further by then */
+   sh->cycles += 6000;
    sh->regs.PC = sh->regs.PR;
    SH2SetRegisters(sh, &sh->regs);
 }
