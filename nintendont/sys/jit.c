@@ -1383,7 +1383,8 @@ static u16 *build(u32 pc, Block *b) {
 			/* what has no place must be in memory */
 			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if (q.mac == 2 && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
 			int cyc = q.cycles; State end = q; q = first; q.dirty |= end.dirty; q.fdirty |= end.fdirty; q.cycles = 0;
-			if (spins) { MOVI(100, 0); SUB(0, 12); }
+			if (to == here && !ins[i].op) MOVI(0, 12);       /* nothing can change it but an interrupt */
+			else if (spins) { MOVI(100, 0); SUB(0, 12); }
 			cycles_off(cyc); CMPPL(12); out(0, loop_pc, X_TIME, -1); t_reg = base_reg = -1;
 			{ int d = (int)(loop_at - o) - 2; if (d < -2048) FAR(); E(0xA000 | (d & 0xFFF)); NOP(); }
 			looped:
@@ -1391,6 +1392,7 @@ static u16 *build(u32 pc, Block *b) {
 			{ int d = (int)(o - past) - 2; if (d > 127) FAR(); *past |= d; } (void)ko;
 			q = keep; continue;
 		}
+		if (to == here && !ins[i].op) { E(want ? 0x8B00 : 0x8900); MOVI(0, 12); }
 		out(want, to, X_JUMP, likely_ ? i : -1);
 	}
 	if (!ended) {
