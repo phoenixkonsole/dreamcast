@@ -50,6 +50,9 @@ Noch offen:
 
 ## Steuerung
 
+Im Spiel steht die Belegung unter „Options“, „controls ...“. Im Menü zählen alle angeschlossenen Controller, ein gehaltenes Steuerkreuz läuft weiter,
+und A schaltet eine Auswahl um. Beim Verbinden mit einem Server führt B zurück ins Menü.
+
 Der Stick sieht sich um. L gedrückt halten gibt den Tasten eine zweite Aufgabe, L kurz drücken nimmt die nächste Waffe.
 
 ### Quake II
@@ -108,6 +111,11 @@ Programme für PCs: `make -C quake2 pc` (Linux, mit SDL 2) und `make -C quake2 w
 `make -C quake2 host` baut beide für den PC (32 Bit) mit einem eigenen Bild ohne Fenster, für Tests: `RT_STEPS` drückt
 Tasten und gibt Befehle ein, `RT_SHOT` und `RT_SHOTDIR` legen Bilder ab, `RT_SAVES` ist die Memory Card, `RT_SOUND`
 schreibt den Ton. `DISC=1` macht das Lesen in einem Emulator so langsam wie auf einem Laufwerk.
+
+`make -C quake2 dc ALIGN=1 OUT=../build/q2align` meldet Zugriffe auf krumme Adressen (`[ALIGN]` im Protokoll), an denen eine echte Konsole
+anhält und Flycast nicht. Es braucht `Dreamcast.RamMod32MB=yes`; die eine Zeile zu `q_align.c` ist der Beweis, dass die Prüfung arbeitet.
+Am 29.12.2026 gab es keine Funde: alle Karten beider Spiele, Speichern, Laden, vier Spieler und Netz über den Broadband-Adapter.
+Modem, LAN-Adapter und der Code von KallistiOS selbst sind damit nicht geprüft.
 
 ## Aufbau
 
