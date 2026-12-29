@@ -40,7 +40,8 @@ static struct { u32 at, sum; } drawn[6]; static int ndrawn;
 static float zlevel, zbase, near_iw; static int in_depth, epochs;
 #define STEP 1.000004f
 static struct { s16 x0, y0, x1, y1; } part[8]; static int parts, part_epochs; static float part_level, high;       /* fields of the picture whose depth was cleared by themselves: they do not touch, so all can begin at the same level */
-static void depth_reset(void) { zlevel = 1.0f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
+/* begins low: what follows on the things with depth must stay below 170000, from there on Flycast takes all for equally near */
+static void depth_reset(void) { zlevel = 1 / 32.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
