@@ -60,6 +60,12 @@ static void probe(void) {
 	irq_set_handler(EXC_DTLB_MISS_READ, no_memory, NULL);
 }
 #endif
+/* In place of KallistiOS's own (see the Makefile), which writes the two entries of its window for the store queues anew each time. After some ten thousands
+ * of that Flycast sends all to the place before: the ends of the lists do not reach the PowerVR and the picture stands still. So only when it changes */
+void __wrap_mmu_set_sq_addr(void *addr) {
+	u32 to = ((u32)addr & 0x1FF00000) | 0x1FE; volatile u32 *d = (volatile u32 *)(0xF7000000 + 62 * 256);
+	if (*d == to) return; d[0] = to; d[256 / 4] = to + 0x100000;
+}
 int sq_windows;
 u32 *sq_open(u32 to) {
 	if (!sq_windows) return sq_lock((void *)to);

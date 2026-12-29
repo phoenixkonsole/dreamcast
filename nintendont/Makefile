@@ -13,7 +13,7 @@ ELF  := $(OUT)/nintendont$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)
 $(ELF): $(OBJS)
-	kos-cc -o $@ $^ -lm
+	kos-cc -Wl,--wrap=mmu_set_sq_addr -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 $(OBJ)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
