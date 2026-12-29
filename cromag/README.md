@@ -46,6 +46,9 @@ Bestenliste liegen auf der Memory Card (VMU), zusammen 16 Blöcke.
 Getestet in Flycast, **nicht auf einer echten Konsole**. Dort wird es langsamer sein, weil Flycast Wartezeiten des
 Speichers nicht nachbildet.
 
+- `make -C cromag ALIGN=1` sucht Zugriffe auf krumme Adressen, die nur die echte Konsole anhalten (`sys/align.cpp`).
+  Ergebnis: keine. Durchlaufen wurden Start, Menüs, alle 17 Strecken und Arenen zu viert, ein bis drei Spieler, zwei
+  Rennen bis zur Bestzeit, Turnier, Kampfarten, Speichern und Laden. Fertige Bibliotheken prüft das nur an ihren Eingängen.
 - Alle 17 Strecken und Arenen laden und laufen mit vier Spielern. Ein ganzes Rennen über drei Runden mit vier
   Autopiloten lief bis zur Siegerwertung durch.
 - Bildrate in Flycast: allein bis zu dritt durchgehend 60 (auf der Wüstenstrecke gemessen), zu viert auf etwa
