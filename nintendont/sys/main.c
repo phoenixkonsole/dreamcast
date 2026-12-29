@@ -353,21 +353,22 @@ int main(void) {
 		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
 		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too, and the old
 		 * one once more after it: otherwise a new scene looks like a success. It has to win more than it costs in speed */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took; static u32 since, less, made, hold, down, again = 600, quiet = 900, ease, eased = 600; static s64 behind; static u64 began;
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 900, ease, eased = 600; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
 			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
+			slows = slow ? slows + 1 : 0;
 			if (tried >= 0) {                        /* the old brake once more */
 				int lost = tried_took > took ? (int)((s64)(tried_took - took) * 50 / took) : 0;
-				if (m && (s64)tried_rate * 100 > (s64)rate * (107 + lost)) { cpu_pace(tried); eased = 600; ease = frames + 240; hold = frames + 600; } else { if (eased < 9600) eased *= 2; ease = frames + eased; }
+				if (m && (s64)tried_rate * 100 > (s64)rate * (107 + lost)) { cpu_pace(tried); eased = 600; ease = frames + 600; hold = frames + 240; } else { if (eased < 9600) eased *= 2; ease = frames + eased; }
 				tried = -1; }
 			else if (old > pace) {                   /* less brake was tried: does it make more pictures? */
 				if (m && rate * 100 > old_rate * 107) { tried = pace; tried_rate = rate; tried_took = took; } else { if (eased < 9600) eased *= 2; ease = frames + eased; }
 				cpu_pace(old); old = -1; }
-			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); hold = frames + (old_slow ? 900 : quiet); if (!old_slow && quiet < 14400) quiet *= 4; } old = -1; }
-			else if (slow && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
+			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); hold = frames + (old_slow ? wait : quiet); if (old_slow) wait = wait < 3840 ? wait * 2 : wait; else if (quiet < 14400) quiet *= 4; } old = -1; }
+			else if (slows > 2 && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
 			else if (lates > 100 && pace < PACE && late > behind - 6000 && frames >= hold) {
-				old = pace; old_made = m; old_rate = rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 600) ease = frames + 600; }
+				old = pace; old_made = m; old_rate = rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 360) ease = frames + 360; }
 			else if (pace > 6 && !slow && frames >= down) { cpu_pace(pace - 2); less = frames; down = frames + again; }
 			behind = late; lates = 0; since = frames; made = stats.shown; began = now; }
 		  if (calm > enough && pace > (PACE < 4 ? PACE : 4)) { cpu_pace(pace - 1); calm = 0; less = frames; } }
