@@ -93,6 +93,9 @@ int RT_StackFree( void ) {
 #endif
 int RT_HunkSize( void ) {
 	int left = (int)( _arch_mem_top - 65536 - (uint32_t)sbrk( 0 ) );
+#ifdef ET_ALIGN
+	left -= 6 << 20;		// the notes for the check are variables of the modules, which are kept twice
+#endif
 	int size = ( left - RT_OUTSIDE_KB * 1024 ) & ~4095;
 	printf( "[RT] %d KB free, %d KB of them for levels\n", left / 1024, size / 1024 );
 	return size;

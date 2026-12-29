@@ -115,7 +115,11 @@ int main(int argc, char **argv)
     static volatile unsigned pilot;
     if (argc > 2) rs ^= strtoull(argv[2], NULL, 0) * 0x9E3779B97F4A7C15ull;
     x86_init(&a); x86_init(&b);
-    if (flat) { signal(SIGSEGV, segv); signal(SIGBUS, segv); }
+    if (flat) { signal(SIGSEGV, segv);
+#ifndef STRICT                                                 /* (strict.c has its own) */
+        signal(SIGBUS, segv);
+#endif
+    }
     a.tsc_hook = b.tsc_hook = tsc;
     x86_map(&b, CODE, SIZE, 1);
     if (!flat) x86_map(&a, CODE, SIZE, 1);
