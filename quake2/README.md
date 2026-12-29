@@ -50,6 +50,9 @@ Noch offen:
 
 ## Steuerung
 
+Im Spiel steht die Belegung unter „Options“, „controls ...“. Im Menü zählen alle angeschlossenen Controller, ein gehaltenes Steuerkreuz läuft weiter,
+und A schaltet eine Auswahl um. Beim Verbinden mit einem Server führt B zurück ins Menü.
+
 Der Stick sieht sich um. L gedrückt halten gibt den Tasten eine zweite Aufgabe, L kurz drücken nimmt die nächste Waffe.
 
 ### Quake II

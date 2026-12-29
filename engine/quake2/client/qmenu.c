@@ -347,6 +347,11 @@ void Menu_Draw( menuframework_s *menu )
 	int i;
 	menucommon_s *item;
 
+	/* Dreamcast: a bar behind the chosen line, a television is far away */
+	item = Menu_ItemAtCursor( menu );
+	if ( item && item->type != MTYPE_SEPARATOR )
+		Draw_Fill( 8, menu->y + item->y - 1, VID_WIDTH - 16, 10, 3 );
+
 	/*
 	** draw contents
 	*/
@@ -496,8 +501,8 @@ qboolean Menu_SelectItem( menuframework_s *s )
 //			Menulist_DoEnter( ( menulist_s * ) item );
 			return false;
 		case MTYPE_SPINCONTROL:
-//			SpinControl_DoEnter( ( menulist_s * ) item );
-			return false;
+			SpinControl_DoEnter( ( menulist_s * ) item );	/* Dreamcast: A goes on to the next one */
+			return true;
 		}
 	}
 	return false;
