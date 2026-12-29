@@ -21,7 +21,7 @@ int jit_start(void);
 #include <ucontext.h>
 #include <unistd.h>
 extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[];
-extern struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
+extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 void jit_flush_icache(void *at, u32 n) { __builtin___clear_cache((char *)at, (char *)at + n); }
 void *jit_code_space(u32 n) { void *p = mmap(NULL, n, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return p == MAP_FAILED ? NULL : p; }
 /* qemu forgets the T bit when a signal comes, but it is still there at the start of the handler */
@@ -230,7 +230,7 @@ int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
 	extern u32 fhist[2048]; for (int n = 0; n < 12; n++) { int m = 0; for (int i = 0; i < 2048; i++) if (fhist[i] > fhist[m]) m = i; if (fhist[m]) printf("fpu fmt %d fn %d: %u\n", m >> 6, m & 63, fhist[m]); fhist[m] = 0; }
 	extern u32 hist[3][4096]; for (int k = 0; k < 2; k++) for (int n = 0; n < 12; n++) { int m = 0; for (int i = 0; i < 4096; i++) if (hist[k][i] > hist[k][m]) m = i; if (hist[k][m]) printf("hist %d: %03x %u\n", k, m, hist[k][m]); hist[k][m] = 0; }
 #endif
-	say("%u blocks, %u KB of code, %u times thrown away, %u faults, %u times 64 bits, %u interpreted", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes, jit_stats.faults, jit_stats.wide, jit_stats.interp);
+	say("%u blocks and %u again, %u KB of code, %u times thrown away, %u faults, %u times 64 bits, %u interpreted", jit_stats.blocks, jit_stats.again, jit_stats.bytes >> 10, jit_stats.flushes, jit_stats.faults, jit_stats.wide, jit_stats.interp);
 #endif
 	say("%s (%s): %d pictures in %.1f s, %d shown, pc %08x, %.1f M instructions, %u rsp tasks, %.1f M rsp instructions, %u triangles, %u rectangles, %u textures, sound %u samples peak %d",
 		rom.title, rom.id, last + 1, t, stats.shown, cpu.pc, stats.instr / 1e6, stats.tasks, stats.rsp_ops / 1e6, stats.tris, stats.rects, stats.tex, sounds, peak);
