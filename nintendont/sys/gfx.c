@@ -359,13 +359,14 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 	(void)ucode; u32 stack[24], ends[25], pc = list & 0x7FFFFF; ends[0] = ~0u;      /* ends: some lists have a length instead of an end */ int sp_ = 0, budget = 400000; g.kind = kind;
 	if (hold.on) { memcpy(stack, hold.stack, sizeof stack); memcpy(ends, hold.ends, sizeof ends); pc = hold.pc; sp_ = hold.sp; hold.on = 0; }
 	else { g.five = g.narrow = 0; rdp.tight = -1; g.depth = 0; g.fresh = g.lit = 0; g.tex_on = 0; g.mode = 0; g.sprite = 0; g.own_mat = g.own_at = 0; modes_new(); }
-	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready */
-	static struct { u32 at; u8 good, synced, waits; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = 0; }
-	u32 screens = 0, others = 0, synced = 0;
+	/* lists that only drew to one picture on the screen, the last eight times: by their address. Some programs need two for a picture, and only the second says that it is ready.
+	 * Others draw small pictures into the memory first (tail: the choice of a picture that ends this): then what comes behind it */
+	static struct { u32 at; u8 good, synced, waits, tail; } known[16]; __typeof__(&known[0]) me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) { me->at = list; me->good = me->waits = 0; }
+	u32 screens = 0, synced = 0, images = 0, tail = 0, off = 0;
 #define WAIT if (PHYS(b) == pc - 8 && a & 0x10000) { me->waits = 1; me->good = 0; hold.on = 1; hold.sp = sp_; hold.kind = kind; hold.list = list; hold.pc = pc - 8; memcpy(hold.stack, stack, sizeof stack); memcpy(hold.ends, ends, sizeof ends); return; }
-#define END_LIST do { if (screens == 1 && !others && me->synced == synced && !me->waits) me->good += me->good < 8; else me->good = 0; me->synced = synced; return; } while (0)
+#define END_LIST do { if (screens == 1 && !off && tail < 255 && me->tail == tail && me->synced == synced && !me->waits) me->good += me->good < 8; else me->good = 0; me->synced = synced; me->tail = tail < 255 ? tail : 255; return; } while (0)
 	while (budget-- > 0) {
-		if (rdp_skips && me->good == 8) { if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); } return; }     /* it is left out: the rest of the list, too */
+		if (rdp_skips && me->good == 8 && images >= me->tail) { if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); } return; }     /* it is left out: the rest of the list, too */
 #ifdef HIST
 		static int most; if (400000 - budget > most) { most = 400000 - budget; if (!(most % 20000)) say("long list: %d at %08x, first %08x", most, pc, list); }
 #endif
@@ -387,7 +388,7 @@ static void gfx_list(u32 list, u32 ucode, int kind) {
 			}
 			case 0xE6: case 0xE7: case 0xE8: break;
 			case 0xE9: rdp_command(w); ev_in(EV_DP, 4000); synced = 1; break;
-			case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, PHYS(b) }; if (op == 0xFF) { static u32 last; if (rdp_screen(c)) { if (!screens || c[1] != last) screens++; last = c[1]; } else if (c[1] != rdp.zimg) others++; } rdp_command(c); break; }
+			case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, PHYS(b) }; if (op == 0xFF) { static u32 last; images++; if (rdp_screen(c)) { if (!screens || c[1] != last) screens++; last = c[1]; if (off) tail = images; off = 0; } else if (c[1] != rdp.zimg) off = 1; } rdp_command(c); break; }
 			default: rdp_command(w);
 			}
 			continue;
