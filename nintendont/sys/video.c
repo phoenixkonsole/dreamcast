@@ -165,8 +165,9 @@ static int shot_room(int i) {
 	return i;
 }
 int draw_grab(int old) {
-	int i = shot_room(old); if (i < 0) return -1;
 	const volatile u32 *from = (const volatile u32 *)(0xA5000000 + (*(volatile u32 *)0xA05F8050 & 0x7FFFFC)); static u32 line[256] __attribute__((aligned(32)));
+	u32 some = 0; for (int k = 0; k < 640 * 240; k += 997) some |= from[k]; if (!some) return -1;      /* all black: Flycast does not write what it draws into the memory */
+	int i = shot_room(old); if (i < 0) return -1;
 	for (int y = 0; y < 240; y++, from += 640) { for (int x = 0; x < 160; x++) line[x] = (from[x * 2] & 0xFFFF) | from[x * 2 + 1] << 16; pvr_txr_load(line, (char *)tex[i].p + y * 1024, 640); }
 	return i;
 }
@@ -197,7 +198,7 @@ void video_reset(void) { clear(); }
 int video_init(void) {
 	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 1024 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
-	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-7f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
+	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-12f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
 	for (int i = 0; i < 1024; i++) { u32 v = 0; for (int b = 0; b < 10; b++) v |= (i >> b & 1) << (2 * b); part[i] = v; }
 	for (int i = 0; i < TEXTURES; i++) spare[spares++] = i;
 	pool = memalign(32, CHUNKS * CHUNK * sizeof(Corner)); if (!pool) return -1;
