@@ -12,6 +12,8 @@ void hudSubtitle(const char *text, int ms);      // what somebody says
 void hudSay(const char *text);              // news that are not from the game
 void hudReset();                            // another saved game: no menu, no old lines
 bool hudMenu(unsigned pressed);
+void hudControls(float x, float y, float step);      // what the buttons do, kControlLines lines
+constexpr int kControlLines = 9;
 void hudOver(bool won);                     // the mission is over
 struct Options { bool inverted, restart, subtitles, save, load, again; int speed, volume, music; };      // steps 1..10 and 0..10; save, load: the memory card, again: the last checkpoint
 extern Options options;

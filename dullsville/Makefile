@@ -1,9 +1,14 @@
 # Dullsville Drift for the Dreamcast
 #   source $KOS_BASE/environ.sh && make        -> ../build/dullsville/dullsville.cdi and .gdi
 #   make test                                  -> the simulation on this PC, needs no KallistiOS
-B    := ../build/dullsville$(if $(TOUR),-tour)$(if $(LAPS),-laps)
-OBJ  := $(addprefix $(B)/,game.o city.o intro.o render.o main.o)
+B    := ../build/dullsville$(if $(TOUR),-tour)$(if $(LAPS),-laps)$(if $(ALIGN),-align)
+OBJ  := $(addprefix $(B)/,game.o city.o intro.o render.o main.o $(if $(ALIGN),align.o))
 CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -MMD -MP -I$(B)/data $(if $(TOUR),-DDD_TOUR) $(if $(LAPS),-DDD_LAPS)
+# make ALIGN=1: finds what only the real console refuses, see src/align.cpp
+ifdef ALIGN
+CF   += -DDD_ALIGN -fsanitize=alignment
+WRAP := $(foreach f,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex,-Wl,--wrap=$(f))
+endif
 
 all: $(B)/dullsville.cdi
 
@@ -13,8 +18,12 @@ $(B)/data/assets.h: tools/make_assets.py src/lang.h $(wildcard photo/toasty.png)
 $(B)/%.o: src/%.c $(B)/data/assets.h Makefile
 	kos-cc $(CF) -c $< -o $@
 
+$(B)/align.o: src/align.cpp Makefile
+	@mkdir -p $(B)
+	kos-c++ -O2 -DDD_ALIGN -fsanitize=alignment -c $< -o $@
+
 $(B)/dullsville.elf: $(OBJ)
-	kos-cc -o $@ $^ -lm
+	$(if $(ALIGN),kos-c++,kos-cc) $(WRAP) -o $@ $^ -lm
 	@sh-elf-size $@
 
 MUSIC ?= music

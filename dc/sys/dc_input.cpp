@@ -290,13 +290,37 @@ void DC_Rumble( float strength ) {
 }
 
 // 1 to 10, then 1 again
-int DC_MouseSpeed( bool next ) {
+int DC_MouseSpeed( int step ) {
 	int speed = idMath::ClampInt( 1, 10, idMath::Ftoi( cvarSystem->GetCVarFloat( "sensitivity" ) ) );
-	if ( next ) {
-		speed = speed % 10 + 1;
+	if ( step ) {
+		speed = ( speed + step + 9 ) % 10 + 1;
 		cvarSystem->SetCVarFloat( "sensitivity", speed );
 	}
 	return speed;
+}
+
+// how fast the stick turns the view; 5 is what the game comes with
+int DC_StickSpeed( int step ) {
+	int speed = idMath::ClampInt( 1, 10, idMath::Ftoi( ( cvarSystem->GetCVarFloat( "joy_yawSpeed" ) - 90.0f ) / 30.0f ) );
+	if ( step ) {
+		speed = ( speed + step + 9 ) % 10 + 1;
+		const int yaw = 90 + 30 * speed;
+		cvarSystem->SetCVarInteger( "joy_yawSpeed", yaw );
+		cvarSystem->SetCVarInteger( "joy_pitchSpeed", yaw * 130 / 240 );
+	}
+	return speed;
+}
+
+// The stick moves through the menus like the D-pad.
+static unsigned StickAsDpad( const dcPad_t &pad, int num ) {
+	static unsigned held[2];
+	const int x = pad.x, y = pad.y, ax = abs( x ), ay = abs( y );
+	if ( Max( ax, ay ) < 40 ) {
+		held[num] = 0;
+	} else if ( !held[num] && Max( ax, ay ) > 80 ) {
+		held[num] = ax > ay ? ( x < 0 ? CONT_DPAD_LEFT : CONT_DPAD_RIGHT ) : ( y < 0 ? CONT_DPAD_UP : CONT_DPAD_DOWN );
+	}
+	return held[num];
 }
 
 // Both show the state Sys_GenerateEvents worked with. A button read again
@@ -416,7 +440,8 @@ void DC_SecondUsercmd( usercmd_t &cmd, int msec ) {
 	before = now;
 
 	const float axis[2] = { pad.y * ( 1.0f / 127.0f ), pad.x * ( 1.0f / 127.0f ) };
-	const float speed[2] = { cvarSystem->GetCVarFloat( "joy_pitchSpeed" ), -cvarSystem->GetCVarFloat( "joy_yawSpeed" ) };
+	const float speed[2] = { cvarSystem->GetCVarFloat( "joy_pitchSpeed" ) * ( cvarSystem->GetCVarBool( "joy_invertLook" ) ? -1.0f : 1.0f ),
+		-cvarSystem->GetCVarFloat( "joy_yawSpeed" ) };
 	for ( int i = 0; i < 2; i++ ) {
 		const float v = idMath::ClampFloat( 0.0f, 1.0f, ( idMath::Fabs( axis[i] ) - 0.15f ) / 0.85f );
 		if ( v <= 0.0f ) {
@@ -473,10 +498,11 @@ void Sys_GenerateEvents( void ) {
 	}
 	ReadPad( padNow );
 	menuNow = padNow;
+	menuNow.buttons |= StickAsDpad( padNow, 0 );
 	if ( DC_CoopGame() ) {		// both can open the menu and use it
 		ReadPad( padTwo, 1 );
 		menuNow.connected |= padTwo.connected;
-		menuNow.buttons |= padTwo.buttons;
+		menuNow.buttons |= padTwo.buttons | StickAsDpad( padTwo, 1 );
 	}
 	bool start = ( menuNow.buttons & CONT_START ) != 0;
 	KeyboardAndMouse( menuNow, start );

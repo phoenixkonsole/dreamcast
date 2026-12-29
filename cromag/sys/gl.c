@@ -125,8 +125,14 @@ static inline uint32_t *put32(uint32_t *d, const uint32_t *s) {
     flush_queue(d);
     return d + 8;
 }
+#ifdef CM_ALIGN
+extern void dc_check_align(const char *what, const void *p, unsigned need, const void *from);
+#define EVEN(p, need) dc_check_align(__func__, p, need, __builtin_return_address(0))
+#else
+#define EVEN(p, need)
+#endif
 static inline uint32_t *vert(uint32_t *d, const TV *t) {
-    COUNT(t, false);
+    COUNT(t, false); EVEN(t, 8); EVEN(d, 32);
     __asm__ volatile("fschg\n fmov.d @%1+,dr0\n fmov.d @%1+,dr2\n fmov.d @%1+,dr4\n fmov.d @%1+,dr6\n add #32,%0\n"
                      "fmov.d dr6,@-%0\n fmov.d dr4,@-%0\n fmov.d dr2,@-%0\n fmov.d dr0,@-%0\n pref @%0\n fschg\n add #32,%0"
                      : "+r"(d), "+r"(t) : : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "memory");
@@ -134,7 +140,7 @@ static inline uint32_t *vert(uint32_t *d, const TV *t) {
 }
 static inline uint32_t *vert_last(uint32_t *d, const TV *t) {
     COUNT(t, true);
-    const uint32_t *s = (const uint32_t *)t;
+    const uint32_t *s = (const uint32_t *)t; EVEN(t, 4); EVEN(d, 32);
     d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; d[4] = s[4]; d[5] = s[5]; d[6] = s[6]; d[7] = 0; d[0] = PVR_CMD_VERTEX_EOL;
     flush_queue(d);
     return d + 8;
@@ -441,6 +447,7 @@ static uint32_t *at_border(uint32_t *to, const TV *a, const TV *b, const TV *c) 
 /* Where the points are on the screen. Returns the bits all of them have, *any: at least one. */
 static uint32_t place(TV *o, uint8_t *code, const float *pos, int n, uint32_t *any) {
     uint32_t all = 7, some = 0, c; float *q = &o->u; const float *ahead;
+    EVEN(o, 32); EVEN(pos, 4);
     register float nw __asm__("fr8") = near_w, x1 __asm__("fr9") = sx, x0 __asm__("fr10") = ex, y1 __asm__("fr11") = sy, y0 __asm__("fr6") = ey;
     __asm__ volatile(
         ".balign 4\n"
@@ -466,7 +473,7 @@ static void shade2(TV *o, const float *nrm, int n, float L[4][4], float D[4][3],
     mat_load((const matrix_t *)m);
     uint32_t *q = &o->c, r, g, b; const float *ahead; static float k[10]; const float *from = k;
     for (int i = 0; i < 3; i++) { k[i] = D[0][i]; k[3 + i] = lights > 1 ? D[1][i] : 0; k[6 + i] = A[i]; }
-    k[9] = 255;
+    k[9] = 255; EVEN(o, 32); EVEN(nrm, 4);
     __asm__ volatile(
         "fmov.s fr12,@-r15\n fmov.s fr13,@-r15\n fmov.s fr14,@-r15\n fmov.s fr15,@-r15\n"
         "fmov.s @%[f]+,fr5\n fmov.s @%[f]+,fr6\n fmov.s @%[f]+,fr7\n fmov.s @%[f]+,fr8\n fmov.s @%[f]+,fr9\n fmov.s @%[f]+,fr10\n"

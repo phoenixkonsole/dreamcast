@@ -46,9 +46,22 @@ void loaded(int percent) {                  // the bar at the bottom of the brie
         for (int x = 0; x < 260; ++x) vram_s[y * 640 + 190 + x] = y < 458 || y > 465 || x < 2 || x > 257 ? 0x4208 : (x - 2) * 100 < percent * 256 ? 0x9800 : 0;
 }
 
-cont_state_t *controller(int player) {      // the one in the lowest port is player 1
-    maple_device_t *device = maple_enum_type(player, MAPLE_FUNC_CONTROLLER);
+constexpr int kPorts = 4;
+constexpr float kPushed = 64;
+bool anyone = true;                         // one player, or before the game: every controller works
+
+cont_state_t *plug(int n) {                 // whatever the ports are
+    maple_device_t *device = maple_enum_type(n, MAPLE_FUNC_CONTROLLER);
     return device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+}
+
+cont_state_t *controller(int player) {      // the one in the lowest port is player 1
+    static int used;                        // the last that somebody touched
+    if (!anyone || player) return plug(player);
+    if (!plug(used)) used = 0;
+    auto touched = [](const cont_state_t *s) { return s && (s->buttons || abs(s->joyx) > kPushed || abs(s->joyy) > kPushed || s->ltrig > 64 || s->rtrig > 64); };
+    if (!touched(plug(used))) for (int n = 0; n < kPorts; ++n) if (touched(plug(n))) { used = n; break; }
+    return plug(used);
 }
 
 uint32_t buttons(int player = 0) {
@@ -61,18 +74,25 @@ bool waitForStart(const char *text, bool orY = false) {      // true: it was Y
     printf("[moh] waiting for START\n");
     auto pause = [] { soundVolume(1, options.music * 0.1f); thd_sleep(20); };
     soundMusic("sound/music/mus_maintheme.mp3");
-    while (buttons() & CONT_START) pause();
-    const uint32_t keys = CONT_START | (orY ? CONT_Y : 0);
-    while (!(buttons() & keys)) pause();
-    const bool y = !(buttons() & CONT_START);
+    const uint32_t keys = CONT_START | CONT_A | (orY ? CONT_Y : 0);
+    while (buttons() & keys) pause();
+    uint32_t pressed;
+    while (!(pressed = buttons() & keys)) pause();
+    const bool y = !(pressed & (CONT_START | CONT_A));
     soundMusic(nullptr);
     for (int i = 0; i < 40; ++i) pause();       // until it is silent
     return y;
 }
 
-unsigned menuButtons(int player = 0) {
+unsigned menuButtons(int player = 0) {       // the stick works like the d-pad
     static uint32_t all[kPlayers];
-    uint32_t &before = all[player], now = buttons(player), pressed = now & ~before;
+    const cont_state_t *s = controller(player);
+    uint32_t now = s ? s->buttons : 0;
+    if (s && s->joyy < -kPushed) now |= CONT_DPAD_UP;
+    if (s && s->joyy > kPushed) now |= CONT_DPAD_DOWN;
+    if (s && s->joyx < -kPushed) now |= CONT_DPAD_LEFT;
+    if (s && s->joyx > kPushed) now |= CONT_DPAD_RIGHT;
+    uint32_t &before = all[player], pressed = now & ~before;
     unsigned out = 0;
     before = now;
     static const struct { uint32_t from; unsigned to; } keys[] = {{CONT_START, HUD_START}, {CONT_DPAD_UP, HUD_UP}, {CONT_DPAD_DOWN, HUD_DOWN},
@@ -97,6 +117,8 @@ float stick(int v) {
     return a <= 0 ? 0 : (v < 0 ? -a : a) / 116;
 }
 
+uint32_t ignored[kPlayers] = {~0u, ~0u};   // what closed a menu does nothing in the game until it is let go
+
 bool looksAnew;                          // a saved game brings its own direction
 
 PlayInput pad(int player, float seconds, bool stands) {
@@ -109,7 +131,8 @@ PlayInput pad(int player, float seconds, bool stands) {
     PlayInput in = {0, 0, 0, yaw, pitch, BUTTON_RUN};
     cont_state_t *s = controller(player);
     if (!s || stands) { since = -1; return in; }
-    auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
+    ignored[player] &= s->buttons;
+    auto held = [&](uint32_t b) { return (s->buttons & ~ignored[player] & b) != 0; };
     float delta = SHORT2ANGLE(ps->delta_angles[PITCH]);
     float fine = look.speed * 0.2f * (ps->fov < 60 ? ps->fov / 80 : 1);    // slower with the scope
     yaw -= stick(s->joyx) * 150 * fine * seconds;
@@ -237,7 +260,7 @@ bool readGames() {
 
 int plugged() {
     int n = 0;
-    while (n < kPlayers && controller(n)) ++n;
+    while (n < kPlayers && plug(n)) ++n;
     return n ? n : 1;
 }
 
@@ -265,9 +288,12 @@ void chooseGame() {
                 const char *what = i == 0 ? setup.maps[setup.map].title : i == 1 ? setup.kinds[setup.kind].title : va("%d", setup.players);
                 Com_sprintf(line, sizeof(line), "%c %-8s < %s >", i == row ? '>' : ' ', names[i], what);
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
-                bfont_draw_str(vram_s + 640 * (330 + i * 28) + 44, 640, true, line);
+                bfont_set_foreground_color(i == row ? 0xff0c : 0xffff);
+                bfont_draw_str(vram_s + 640 * (318 + i * 28) + 44, 640, true, line);
             }
-            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    two players: plug in a controller");
+            bfont_set_foreground_color(0xffff);
+            bfont_draw_str(vram_s + 640 * 408 + 44, 640, true, "D-pad: choose and change    START: play");
+            bfont_draw_str(vram_s + 640 * 434 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
         }
         thd_sleep(20);
     }
@@ -434,6 +460,7 @@ void *game(void *) {
         while (cardBusy()) thd_sleep(10);
     }
     if (!tour) resumed = waitForStart(!party && *cardLabel() ? "START: new mission    Y: saved game" : "Press START", !party && *cardLabel());
+    anyone = setup.players == 1;
     if (resumed) fromCard();
     vblank_handler_add(screenBegins, nullptr);
     thd_sleep(40);
@@ -448,6 +475,7 @@ void *game(void *) {
         bool stands[kPlayers] = {}, stopped = false;
         if (partyOn()) for (int n = 0; n < playCount; ++n) stands[n] = partyMenu(n, menuButtons(n) | (tour ? walkButtons(n) : 0) | (n ? 0 : menuKeys));
         else stopped = hudMenu(menuButtons() | menuKeys);
+        for (int n = 0; n < playCount; ++n) if (stopped || stands[n]) ignored[n] = ~0u;
         menuKeys = 0;
         if (options.restart) arch_reboot();
         if (!party) saves();

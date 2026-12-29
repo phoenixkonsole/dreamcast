@@ -5,13 +5,13 @@
  */
 #include "../../engine/et/ui/ui_local.h"
 
-enum { PAGE_NONE, PAGE_MAIN, PAGE_GAME };
-enum { M_MAP, M_PLAYERS, M_TIME, M_FIRE, M_TURN, M_INVERT, M_VOLUME, M_START, M_ROWS };
-enum { G_BACK, G_TURN, G_INVERT, G_VOLUME, G_RESTART, G_LEAVE, G_ROWS };
+enum { PAGE_NONE, PAGE_MAIN, PAGE_GAME, PAGE_CONTROLS };
+enum { M_MAP, M_PLAYERS, M_TIME, M_FIRE, M_TURN, M_INVERT, M_VOLUME, M_CONTROLS, M_START, M_ROWS };
+enum { G_BACK, G_TURN, G_INVERT, G_VOLUME, G_CONTROLS, G_RESTART, G_LEAVE, G_ROWS };
 #define MAPS 24
 
 static struct {
-	int page, row, width, height, count, map;
+	int page, from, row, width, height, count, map;
 	char maps[MAPS][32], name[MAPS][48];
 	int minutes[MAPS];
 	qhandle_t font, white, shot;
@@ -109,6 +109,12 @@ static void show( int page ) {
 		trap_Cvar_Set( "sv_killserver", "1" );
 	}
 }
+static void controls( qboolean open ) {         /* and back to where it was */
+	if ( open ) {
+		ui.from = ui.page;
+	}
+	ui.page = open ? PAGE_CONTROLS : ui.from;
+}
 static void picture( const char *map ) {
 	if ( Q_stricmp( ui.shotOf, map ) ) {
 		Q_strncpyz( ui.shotOf, map, sizeof( ui.shotOf ) );
@@ -132,6 +138,7 @@ static const char *line( int row, const char **right ) {
 		case M_PLAYERS: *right = va( "%i", (int)value( "et_players" ) ); return "Players";
 		case M_TIME: v = value( "et_minutes" ); *right = v ? va( "%i minutes", v ) : "as the level says"; return "Time";
 		case M_FIRE: *right = value( "g_friendlyFire" ) ? "on" : "off"; return "Friendly fire";
+		case M_CONTROLS: return "Controls ...";
 		case M_START: return "Start";
 		}
 		row = row == M_TURN ? G_TURN : row == M_INVERT ? G_INVERT : G_VOLUME;
@@ -141,7 +148,8 @@ static const char *line( int row, const char **right ) {
 	case G_TURN: *right = va( "%i", (int)( value( "cl_padYaw" ) / 20 + 0.5f ) ); return "Speed of turning";
 	case G_INVERT: *right = value( "cl_padInvert" ) ? "stick up looks down" : "stick up looks up"; return "Look";
 	case G_VOLUME: *right = va( "%i", (int)( value( "s_volume" ) * 10 + 0.5f ) ); return "Volume";
-	case G_RESTART: return "Start the level again";
+	case G_CONTROLS: return "Controls ...";
+	case G_RESTART: return "Restart the level";
 	case G_LEAVE: return "Leave the level";
 	}
 	return "";
@@ -158,6 +166,11 @@ static void change( int step, qboolean ok ) {
 		case M_PLAYERS: put( "et_players", clamp( value( "et_players" ) + step, 1, 4 ) ); return;
 		case M_TIME: put( "et_minutes", clamp( value( "et_minutes" ) + step * 5, 0, 60 ) ); return;
 		case M_FIRE: put( "g_friendlyFire", !value( "g_friendlyFire" ) ); return;
+		case M_CONTROLS:
+			if ( ok ) {
+				controls( qtrue );
+			}
+			return;
 		case M_START:
 			if ( ok && ui.count ) {
 				int n = value( "et_minutes" );
@@ -184,7 +197,9 @@ static void change( int step, qboolean ok ) {
 	case G_INVERT: put( "cl_padInvert", !value( "cl_padInvert" ) ); return;
 	case G_VOLUME: put( "s_volume", clamp( value( "s_volume" ) + step * 0.1f, 0, 1 ) ); return;
 	}
-	if ( ok ) {
+	if ( ok && row == G_CONTROLS ) {
+		controls( qtrue );
+	} else if ( ok ) {
 		show( PAGE_NONE );
 		if ( row == G_RESTART ) {
 			trap_Cmd_ExecuteText( EXEC_APPEND, "map_restart 0\n" );
@@ -199,13 +214,27 @@ static void key( int k ) {
 	if ( !ui.page ) {
 		return;
 	}
-	trap_S_StartLocalSound( k == K_ENTER ? ui.choose : ui.move, CHAN_LOCAL_SOUND );
+	trap_S_StartLocalSound( k == K_ENTER || k == K_JOY1 ? ui.choose : ui.move, CHAN_LOCAL_SOUND );
 	trap_Cvar_VariableStringBuffer( "com_errorMessage", error, sizeof( error ) );
 	if ( error[0] ) {
 		trap_Cvar_Set( "com_errorMessage", "" );
 		return;
 	}
+	if ( ui.page == PAGE_CONTROLS ) {
+		if ( k == K_ENTER || k == K_ESCAPE || k == K_JOY1 ) {
+			controls( qfalse );
+		}
+		return;
+	}
 	switch ( k ) {
+	case K_JOY1:                                /* START */
+		if ( ui.page == PAGE_MAIN ) {
+			ui.row = M_START;
+			change( 1, qtrue );
+		} else {
+			show( PAGE_NONE );
+		}
+		break;
 	case K_UPARROW: ui.row = ( ui.row + rows - 1 ) % rows; break;
 	case K_DOWNARROW: ui.row = ( ui.row + 1 ) % rows; break;
 	case K_LEFTARROW: change( -1, qfalse ); break;
@@ -238,12 +267,45 @@ static void lines( float left, float top, float width, const char *s ) {
 		s += n + ( s[n] == ' ' || s[n] == '\n' );
 	}
 }
+/* the same as in client/cl_split.c */
+static void help( void ) {
+	static const char *const rows[][3] = {
+		{ "", "in the game", "with L held" },
+		{ "Stick", "look around", "" },
+		{ "Cross up", "forward", "sprint" },
+		{ "Cross down", "backward", "scores" },
+		{ "Cross left/right", "sideways", "lean" },
+		{ "R", "fire", "second use of it" },
+		{ "L (short)", "next weapon", "" },
+		{ "A", "use", "kit of the class" },
+		{ "B", "reload", "weapon before" },
+		{ "X", "jump", "binoculars, scope" },
+		{ "Y", "crouch", "lie down" },
+		{ "START", "menu; or join the game", "" },
+	};
+	int i, y = 96;
+	rect( 30, 40, 580, 376, 0, 0, 0, 0.75f );
+	text( 44, 54, 20, 600, white, "CONTROLS" );
+	for ( i = 0; i < (int)( sizeof( rows ) / sizeof( rows[0] ) ); i++, y += 26 ) {
+		text( 44, y, 12, 200, orange, rows[i][0] );
+		text( 200, y, 12, 402, i ? white : grey, rows[i][1] );
+		text( 402, y, 12, 610, i ? white : grey, rows[i][2] );
+	}
+	text( 450, 58, 12, 610, grey, "A or B: back" );
+}
 static void refresh( void ) {
 	int i, rows = ui.page == PAGE_MAIN ? M_ROWS : G_ROWS;
 	float top = ui.page == PAGE_MAIN ? 170 : 150;
 	char error[512];
 
 	if ( !ui.page ) {
+		return;
+	}
+	if ( ui.page == PAGE_CONTROLS ) {
+		if ( ui.from == PAGE_MAIN ) {
+			picture( ui.count ? ui.maps[ui.map] : "" );
+		}
+		help();
 		return;
 	}
 	if ( ui.page == PAGE_MAIN ) {
@@ -267,7 +329,7 @@ static void refresh( void ) {
 		text( 76, top, 15, 300, i == ui.row ? white : grey, left );
 		text( 310, top, 15, 572, i == ui.row ? white : grey, right );
 	}
-	text( 60, 430, 12, 640, grey, ui.page == PAGE_MAIN ? "Cross: choose and change   A: start" : "Cross: choose and change   A: ok   B: back" );
+	text( 60, ui.page == PAGE_MAIN ? 430 : 366, 12, 640, grey, ui.page == PAGE_MAIN ? "Cross: choose and change   A: ok   START: start the level" : "Cross: choose and change   A: ok   B or START: back" );
 	if ( ui.page == PAGE_MAIN ) {
 		text( 60, 446, 12, 640, grey, "In the game START on another controller joins" );
 	}
@@ -300,11 +362,11 @@ int vmMain( int command, int arg0, int arg1 ) {
 		}
 		return 0;
 	case UI_REFRESH: refresh(); return 0;
-	case UI_IS_FULLSCREEN: return ui.page == PAGE_MAIN;
+	case UI_IS_FULLSCREEN: return ui.page == PAGE_MAIN || ( ui.page == PAGE_CONTROLS && ui.from == PAGE_MAIN );
 	case UI_SET_ACTIVE_MENU:
 		show( arg0 == UIMENU_MAIN || arg0 == UIMENU_NEED_CD ? PAGE_MAIN : arg0 == UIMENU_INGAME ? PAGE_GAME : PAGE_NONE );
 		return 0;
-	case UI_GET_ACTIVE_MENU: return ui.page == PAGE_MAIN ? UIMENU_MAIN : ui.page ? UIMENU_INGAME : UIMENU_NONE;
+	case UI_GET_ACTIVE_MENU: return ui.page == PAGE_MAIN || ( ui.page == PAGE_CONTROLS && ui.from == PAGE_MAIN ) ? UIMENU_MAIN : ui.page ? UIMENU_INGAME : UIMENU_NONE;
 	case UI_DRAW_CONNECT_SCREEN: connect( arg0 ); return 0;
 	}
 	return 0;

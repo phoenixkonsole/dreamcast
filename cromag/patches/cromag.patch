@@ -1369,7 +1369,7 @@ index 34cafbe..34a45ad 100644
  }
  
 diff --git a/Source/System/File.c b/Source/System/File.c
-index c75cca2..e1c3df8 100644
+index c75cca2..987aa64 100644
 --- a/Source/System/File.c
 +++ b/Source/System/File.c
 @@ -419,129 +419,16 @@ SkeletonFile_AnimHeader_Type	*animHeaderPtr;
@@ -1504,7 +1504,25 @@ index c75cca2..e1c3df8 100644
  #pragma mark -
  
  /******************** LOAD PREFS **********************/
-@@ -953,11 +840,10 @@ static void ReadDataFromPlayfieldFile(FSSpec *specPtr)
+@@ -557,6 +444,17 @@ OSErr LoadPrefs(void)
+ 	{
+ 		InitDefaultPrefs();
+ 	}
++	else if (gGamePrefs.bindings[kNeed_UIConfirm].pad[1].type == kInputTypeUnbound)
++	{
++		// DREAMCAST: saved before the cross could steer
++		for (int i = NUM_REMAPPABLE_NEEDS; i < NUM_CONTROL_NEEDS; i++)
++			gGamePrefs.bindings[i] = kDefaultInputBindings[i];
++		if (gGamePrefs.bindings[kNeed_Left].pad[1].type == kInputTypeUnbound && gGamePrefs.bindings[kNeed_Right].pad[1].type == kInputTypeUnbound)
++		{
++			gGamePrefs.bindings[kNeed_Left].pad[1] = kDefaultInputBindings[kNeed_Left].pad[1];
++			gGamePrefs.bindings[kNeed_Right].pad[1] = kDefaultInputBindings[kNeed_Right].pad[1];
++		}
++	}
+ 
+ 	SDL_memcpy(&gDiskShadowPrefs, &gGamePrefs, sizeof(gDiskShadowPrefs));
+ 
+@@ -953,11 +851,10 @@ static void ReadDataFromPlayfieldFile(FSSpec *specPtr)
  {
  Handle					hand;
  PlayfieldHeaderType		**header;
@@ -1517,7 +1535,7 @@ index c75cca2..e1c3df8 100644
  
  				/* OPEN THE REZ-FORK */
  
-@@ -1400,14 +1286,6 @@ Ptr						tempBuffer16 = nil;
+@@ -1400,14 +1297,6 @@ Ptr						tempBuffer16 = nil;
  		/********************************************/
  
  
@@ -1532,7 +1550,7 @@ index c75cca2..e1c3df8 100644
  				/* OPEN THE DATA FORK */
  
  	iErr = FSpOpenDF(specPtr, fsRdPerm, &fRefNum);
-@@ -1419,8 +1297,6 @@ Ptr						tempBuffer16 = nil;
+@@ -1419,8 +1308,6 @@ Ptr						tempBuffer16 = nil;
  			/* CLOSE THE FILE */
  
  	FSClose(fRefNum);
@@ -1541,7 +1559,7 @@ index c75cca2..e1c3df8 100644
  }
  
  #if !HQ_TERRAIN
-@@ -1429,47 +1305,26 @@ static void LoadTerrainSuperTileTextures(short fRefNum)
+@@ -1429,47 +1316,26 @@ static void LoadTerrainSuperTileTextures(short fRefNum)
  {
  			/* ALLOC BUFFERS */
  
@@ -1599,7 +1617,7 @@ index c75cca2..e1c3df8 100644
  }
  
 diff --git a/Source/System/Input.c b/Source/System/Input.c
-index aa90c7b..8469e63 100644
+index aa90c7b..cbea6d5 100644
 --- a/Source/System/Input.c
 +++ b/Source/System/Input.c
 @@ -41,7 +41,7 @@ typedef struct Gamepad
@@ -1611,8 +1629,104 @@ index aa90c7b..8469e63 100644
  
  static Boolean		gPlayerGamepadMappingLocked = false;
  Gamepad				gGamepads[MAX_LOCAL_PLAYERS];
+@@ -382,6 +382,8 @@ Boolean GetNeedState(int needID, int playerID)
+ 	{
+ 		return true;
+ 	}
++	if (gNumLocalPlayers <= 1)							// DREAMCAST: alone every controller will do
++		return GetNeedStateAnyP(needID);
+ 
+ 	// Fallback to KB/M
+ 	if (gNumLocalPlayers <= 1 || gamepad->fallbackToKeyboard)
+@@ -420,6 +422,8 @@ Boolean GetNewNeedState(int needID, int playerID)
+ 	{
+ 		return true;
+ 	}
++	if (gNumLocalPlayers <= 1)
++		return GetNewNeedStateAnyP(needID);
+ 
+ 	// Fallback to KB/M
+ 	if (gNumLocalPlayers <= 1 || gamepad->fallbackToKeyboard)
+@@ -460,6 +464,14 @@ static float GetAnalogValue(int needID, int playerID)
+ 		return 1.0f;
+ 	}
+ 
++	if (gNumLocalPlayers <= 1)
++	{
++		float most = 0;
++		for (int i = 0; i < MAX_LOCAL_PLAYERS; i++)
++			if (gGamepads[i].open)
++				most = SDL_max(most, gGamepads[i].needAnalog[needID]);
++		return most;
++	}
+ 	if (gamepad->open)
+ 	{
+ 		return gamepad->needAnalog[needID];
+@@ -592,8 +604,18 @@ SDL_Gamepad* GetGamepad(int n)
+ 	}
+ }
+ 
+-static int FindFreeGamepadSlot()
++static SDL_JoystickID gLastInSlot[MAX_LOCAL_PLAYERS];		// DREAMCAST: a controller that comes back is the same player's
++
++static int FindFreeGamepadSlot(SDL_JoystickID id)
+ {
++	for (int i = 0; gPlayerGamepadMappingLocked && i < MAX_LOCAL_PLAYERS; i++)
++	{
++		if (!gGamepads[i].open && gLastInSlot[i] == id)
++		{
++			return i;
++		}
++	}
++
+ 	for (int i = 0; i < MAX_LOCAL_PLAYERS; i++)
+ 	{
+ 		if (!gGamepads[i].open)
+@@ -623,7 +645,7 @@ static SDL_Gamepad* TryOpenGamepadFromJoystick(SDL_JoystickID joystickID)
+ 	}
+ 
+ 	// Reserve a gamepad slot
+-	gamepadSlot = FindFreeGamepadSlot();
++	gamepadSlot = FindFreeGamepadSlot(joystickID);
+ 	if (gamepadSlot < 0)
+ 	{
+ 		SDL_Log("All gamepad slots used up.");
+@@ -641,6 +663,7 @@ static SDL_Gamepad* TryOpenGamepadFromJoystick(SDL_JoystickID joystickID)
+ 	{
+ 		.open = true,
+ 		.sdlGamepad = sdlGamepad,
++		.fallbackToKeyboard = gGamepads[gamepadSlot].fallbackToKeyboard,
+ 	};
+ 
+ 	SDL_Log("Opened joystick %d as gamepad: %s\n",
+@@ -818,6 +841,7 @@ void LockPlayerGamepadMapping(void)
+ 
+ 	for (int i = 0; i < MAX_LOCAL_PLAYERS; i++)
+ 	{
++		gLastInSlot[i] = gGamepads[i].open ? SDL_GetGamepadID(gGamepads[i].sdlGamepad) : 0;
+ 		gGamepads[i].fallbackToKeyboard = (i == keyboardPlayer);
+ 	}
+ 
+@@ -829,6 +853,17 @@ void UnlockPlayerGamepadMapping(void)
+ 	gPlayerGamepadMappingLocked = false;
+ 	CompactGamepadSlots();
+ 	TryFillUpVacantGamepadSlots();
++
++	for (int i = 1; i < MAX_LOCAL_PLAYERS; i++)				// DREAMCAST: the players in the order of the ports
++	{
++		for (int j = i; j > 0 && gGamepads[j].open && gGamepads[j-1].open
++			&& SDL_GetGamepadID(gGamepads[j].sdlGamepad) < SDL_GetGamepadID(gGamepads[j-1].sdlGamepad); j--)
++		{
++			Gamepad t = gGamepads[j];
++			gGamepads[j] = gGamepads[j-1];
++			gGamepads[j-1] = t;
++		}
++	}
+ }
+ 
+ const char* GetPlayerName(int whichPlayer)
 diff --git a/Source/System/InputDefaults.c b/Source/System/InputDefaults.c
-index e3f82a6..458daa0 100644
+index e3f82a6..a6601ff 100644
 --- a/Source/System/InputDefaults.c
 +++ b/Source/System/InputDefaults.c
 @@ -25,13 +25,13 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
@@ -1640,7 +1754,23 @@ index e3f82a6..458daa0 100644
  	},
  
  	[kNeed_RearView] =
-@@ -105,12 +105,12 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+@@ -67,13 +67,13 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
+ 	[kNeed_Left] =
+ 	{
+ 		.key = { SDL_SCANCODE_LEFT, SDL_SCANCODE_A },
+-		.pad = { GAMINUS(LEFTX) },
++		.pad = { GAMINUS(LEFTX), GB(DPAD_LEFT) },
+ 	},
+ 
+ 	[kNeed_Right] =
+ 	{
+ 		.key = { SDL_SCANCODE_RIGHT, SDL_SCANCODE_D },
+-		.pad = { GAPLUS(LEFTX) },
++		.pad = { GAPLUS(LEFTX), GB(DPAD_RIGHT) },
+ 	},
+ 
+ 	// -----------------------------------------------------------
+@@ -105,18 +105,18 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
  
  	[kNeed_UIPrev] =
  	{
@@ -1655,6 +1785,13 @@ index e3f82a6..458daa0 100644
  	},
  
  	[kNeed_UIConfirm] =
+ 	{
+ 		.key = { SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_KP_ENTER },
+-		.pad = { GB(SOUTH) },
++		.pad = { GB(SOUTH), GB(START) },
+ 	},
+ 
+ 	[kNeed_UIDelete] =
 @@ -133,7 +133,7 @@ const InputBinding kDefaultInputBindings[NUM_CONTROL_NEEDS] =
  	[kNeed_UIBack] =
  	{
@@ -1689,6 +1826,68 @@ index e321745..1a07fa5 100644
  		InitPlayerInfo_Game();
  
  		if (gCommandLine.car)
+diff --git a/Source/System/Menu.c b/Source/System/Menu.c
+index c0867b1..cdb3e2c 100644
+--- a/Source/System/Menu.c
++++ b/Source/System/Menu.c
+@@ -339,6 +339,14 @@ static const char* GetKeyBindingName(int row, int col)
+ 	}
+ }
+ 
++static const char* StickName(LocStrID id)					// DREAMCAST: there is only one
++{
++	static char buf[64];
++	const char* s = Localize(id);
++	SDL_snprintf(buf, sizeof(buf), "STICK %s", SDL_strncmp(s, "LS ", 3) == 0 ? s + 3 : s);
++	return buf;
++}
++
+ static const char* GetPadBindingName(int row, int col)
+ {
+ 	const PadBinding* pb = &GetBindingAtRow(row)->pad[col];
+@@ -373,12 +381,12 @@ static const char* GetPadBindingName(int row, int col)
+ 			switch (pb->id)
+ 			{
+ 				case SDL_GAMEPAD_AXIS_INVALID:			return Localize(STR_UNBOUND_PLACEHOLDER);
+-				case SDL_GAMEPAD_AXIS_LEFTX:			return Localize(STR_CONTROLLER_AXIS_LEFTSTICK_RIGHT);
+-				case SDL_GAMEPAD_AXIS_LEFTY:			return Localize(STR_CONTROLLER_AXIS_LEFTSTICK_DOWN);
++				case SDL_GAMEPAD_AXIS_LEFTX:			return StickName(STR_CONTROLLER_AXIS_LEFTSTICK_RIGHT);
++				case SDL_GAMEPAD_AXIS_LEFTY:			return StickName(STR_CONTROLLER_AXIS_LEFTSTICK_DOWN);
+ 				case SDL_GAMEPAD_AXIS_RIGHTX:			return Localize(STR_CONTROLLER_AXIS_RIGHTSTICK_RIGHT);
+ 				case SDL_GAMEPAD_AXIS_RIGHTY:			return Localize(STR_CONTROLLER_AXIS_RIGHTSTICK_DOWN);
+-				case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:		return Localize(STR_CONTROLLER_AXIS_LEFTTRIGGER);
+-				case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:	return Localize(STR_CONTROLLER_AXIS_RIGHTTRIGGER);
++				case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:		return "TRIGGER L";
++				case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:	return "TRIGGER R";
+ 				default:
+ 					return SDL_GetGamepadStringForAxis(pb->id);
+ 			}
+@@ -388,12 +396,12 @@ static const char* GetPadBindingName(int row, int col)
+ 			switch (pb->id)
+ 			{
+ 				case SDL_GAMEPAD_AXIS_INVALID:			return Localize(STR_UNBOUND_PLACEHOLDER);
+-				case SDL_GAMEPAD_AXIS_LEFTX:			return Localize(STR_CONTROLLER_AXIS_LEFTSTICK_LEFT);
+-				case SDL_GAMEPAD_AXIS_LEFTY:			return Localize(STR_CONTROLLER_AXIS_LEFTSTICK_UP);
++				case SDL_GAMEPAD_AXIS_LEFTX:			return StickName(STR_CONTROLLER_AXIS_LEFTSTICK_LEFT);
++				case SDL_GAMEPAD_AXIS_LEFTY:			return StickName(STR_CONTROLLER_AXIS_LEFTSTICK_UP);
+ 				case SDL_GAMEPAD_AXIS_RIGHTX:			return Localize(STR_CONTROLLER_AXIS_RIGHTSTICK_LEFT);
+ 				case SDL_GAMEPAD_AXIS_RIGHTY:			return Localize(STR_CONTROLLER_AXIS_RIGHTSTICK_UP);
+-				case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:		return Localize(STR_CONTROLLER_AXIS_LEFTTRIGGER);
+-				case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:	return Localize(STR_CONTROLLER_AXIS_RIGHTTRIGGER);
++				case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:		return "TRIGGER L";
++				case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:	return "TRIGGER R";
+ 				default:
+ 					return SDL_GetGamepadStringForAxis(pb->id);
+ 			}
+@@ -1519,7 +1527,7 @@ updateText:
+ 	gNav->idleTime = 0;
+ 	MakePbText(row, btnNo);		// update text after state changed back to Ready
+ 	RepositionArrows();
+-	ReplaceMenuText(STR_CONFIGURE_GAMEPAD_HELP_CANCEL, STR_CONFIGURE_GAMEPAD_HELP);
++	ReplaceMenuText(STR_CONFIGURE_GAMEPAD_HELP, STR_CONFIGURE_GAMEPAD_HELP);
+ 	return true;
+ }
+ 
 diff --git a/Source/System/Misc.c b/Source/System/Misc.c
 index 87b7497..0cc8d00 100644
 --- a/Source/System/Misc.c

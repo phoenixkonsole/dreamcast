@@ -4755,6 +4755,11 @@ menuDef_t *Menus_ActivateByName( const char *p ) {
 		}
 	}
 	Display_CloseCinematics();
+#if defined( RTCW_PORT ) && !defined( CGAMEDLL )
+	if ( !m && !Q_stricmp( p, "quitCredit" ) ) {    // this menu is left out, see UI_Wanted()
+		DC->executeText( EXEC_APPEND, "quit\n" );
+	}
+#endif
 	return m;
 }
 
@@ -6674,3 +6679,365 @@ static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y ) {
 	return qfalse;
 }
 
+
+#if defined( RTCW_PORT ) && !defined( CGAMEDLL )
+/* The menus with the buttons of a controller. They are made for a mouse: what is under the pointer
+ * is chosen. The cross moves the pointer from one item to the next and a frame shows where it is;
+ * the stick moves the pointer itself, and then the pointer is drawn. */
+typedef struct {
+	menuDef_t *menu;
+	itemDef_t *item;
+	rectDef_t r;
+} padSpot_t;
+static padSpot_t padSpots[96];
+static int padCount;
+static qboolean padOn = qtrue;
+static menuDef_t *padMenu;              // where the pointer was put on the first item
+static itemDef_t *padLast[MAX_MENUS];   // to come back to it
+
+/* the place where a click works */
+static qboolean Pad_CanChoose( itemDef_t *item, rectDef_t *r ) {
+	if ( item->window.flags & WINDOW_DECORATION || !IsVisible( item->window.flags ) ) {
+		return qfalse;
+	}
+	if ( item->cvarFlags & ( CVAR_ENABLE | CVAR_DISABLE ) && !Item_EnableShowViaCvar( item, CVAR_ENABLE ) ) {
+		return qfalse;
+	}
+	if ( item->cvarFlags & ( CVAR_SHOW | CVAR_HIDE ) && !Item_EnableShowViaCvar( item, CVAR_SHOW ) ) {
+		return qfalse;
+	}
+	*r = item->window.rect;
+	switch ( item->type ) {
+	case ITEM_TYPE_TEXT:
+		if ( item->text ) {
+			if ( !item->textRect.w ) {      // not painted yet
+				return qfalse;
+			}
+			*r = *Item_CorrectedTextRect( item );
+		}
+		return item->action != NULL;
+	case ITEM_TYPE_BUTTON:
+	case ITEM_TYPE_RADIOBUTTON:
+	case ITEM_TYPE_CHECKBOX:
+	case ITEM_TYPE_COMBO:
+		return item->action != NULL;
+	case ITEM_TYPE_LISTBOX:
+		return item->typeData && DC->feederCount( item->special ) > 0;
+	case ITEM_TYPE_SLIDER:
+	case ITEM_TYPE_MULTI:
+	case ITEM_TYPE_YESNO:
+		return item->cvar && item->typeData;
+	case ITEM_TYPE_OWNERDRAW:
+		return item->window.ownerDraw == UI_CROSSHAIR;
+	}
+	return qfalse;
+}
+
+/* menus that wait for one key and are handled there */
+static qboolean Pad_Foreign( menuDef_t *menu ) {
+	return !menu || !menu->window.name || !Q_stricmp( menu->window.name, "pregame" ) || !Q_stricmp( menu->window.name, "briefing" );
+}
+
+static void Pad_Look( menuDef_t *focus ) {
+	int i, k;
+	padCount = 0;
+	for ( i = 0; i < menuCount; i++ ) {
+		menuDef_t *m = &Menus[i];
+		if ( focus->window.flags & WINDOW_POPUP ? m != focus : !( m->window.flags & WINDOW_VISIBLE ) ) {
+			continue;
+		}
+		for ( k = 0; k < m->itemCount && padCount < ARRAY_LEN( padSpots ); k++ ) {
+			padSpot_t *s = &padSpots[padCount];
+			if ( Pad_CanChoose( m->items[k], &s->r ) ) {
+				s->menu = m;
+				s->item = m->items[k];
+				padCount++;
+			}
+		}
+	}
+}
+
+static padSpot_t *Pad_At( void ) {
+	padSpot_t *found = NULL;
+	int i;
+	for ( i = 0; i < padCount; i++ ) {
+		if ( Rect_ContainsPoint( &padSpots[i].r, DC->cursorx, DC->cursory ) &&
+			 ( !found || padSpots[i].item->window.flags & WINDOW_HASFOCUS ) ) {
+			found = &padSpots[i];
+		}
+	}
+	return found;
+}
+
+static padSpot_t *Pad_Nearest( void ) {
+	padSpot_t *best = NULL;
+	float least = 0;
+	int i;
+	for ( i = 0; i < padCount; i++ ) {
+		float x = padSpots[i].r.x + padSpots[i].r.w / 2 - DC->cursorx, y = padSpots[i].r.y + padSpots[i].r.h / 2 - DC->cursory;
+		if ( !best || x * x + y * y < least ) {
+			best = &padSpots[i];
+			least = x * x + y * y;
+		}
+	}
+	return best;
+}
+
+static void Pad_Go( padSpot_t *s ) {
+	float x = s->r.x + s->r.w / 2, y = s->r.y + s->r.h / 2;
+	int i;
+	if ( s->item->type == ITEM_TYPE_LISTBOX ) {
+		listBoxDef_t *l = (listBoxDef_t *)s->item->typeData;
+		int rows = s->r.h / l->elementHeight;
+		if ( l->cursorPos < l->startPos ) {
+			l->startPos = l->cursorPos;
+		} else if ( l->cursorPos >= l->startPos + rows ) {
+			l->startPos = l->cursorPos - rows + 1;
+		}
+		x = s->r.x + 20;
+		y = s->r.y + 2 + ( l->cursorPos - l->startPos + 0.5f ) * l->elementHeight;
+	} else if ( s->item->type == ITEM_TYPE_SLIDER ) {
+		x = Item_Slider_ThumbPosition( s->item );       // a click there changes nothing
+	}
+	for ( i = 0; i < menuCount; i++ ) {
+		if ( &Menus[i] != s->menu && Menus[i].window.flags & WINDOW_VISIBLE ) {
+			Menu_ClearFocus( &Menus[i] );
+		}
+	}
+	DC->cursorx = x;
+	DC->cursory = y;
+	Display_MouseMove( NULL, x, y );
+	padLast[s->menu - Menus] = s->item;
+}
+
+static qboolean Pad_Ends( const char *name, const char *end ) {
+	int a = name ? strlen( name ) : 0, b = strlen( end );
+	return a >= b && !Q_stricmp( name + a - b, end );
+}
+
+/* where to begin in a menu */
+static padSpot_t *Pad_First( menuDef_t *menu ) {
+	padSpot_t *first = NULL;
+	int i;
+	for ( i = 0; i < padCount; i++ ) {
+		padSpot_t *s = &padSpots[i];
+		const char *name = s->item->window.name;
+		if ( s->menu != menu ) {
+			continue;
+		}
+		if ( ( !Q_stricmp( menu->window.name, "main" ) || !Q_stricmp( menu->window.name, "ingame" ) ) && s->item == padLast[menu - Menus] ) {
+			return s;
+		}
+		if ( name && ( !Q_stricmp( name, "no" ) || ( Pad_Ends( name, "_no" ) && Q_stricmp( name, "overwrite_no" ) )
+					   || !Q_stricmp( name, "button_next" ) || ( !Q_stricmp( name, "save" ) && !Q_stricmp( menu->window.name, "ingame_save" ) ) ) ) {
+			return s;
+		}
+		if ( !first || ( s->item->type == ITEM_TYPE_LISTBOX && first->item->type != ITEM_TYPE_LISTBOX ) ) {
+			first = s;
+		}
+	}
+	return first;
+}
+
+/* There is no keyboard for the name of a saved game: the map and a number. */
+static void Pad_SaveName( void ) {
+	char map[MAX_QPATH], name[MAX_QPATH];
+	int i, n, count = DC->feederCount( FEEDER_SAVEGAMES );
+	qhandle_t h;
+	DC->getCVarString( "mapname", map, sizeof( map ) );
+	for ( n = 1; n < 100; n++ ) {
+		Com_sprintf( name, sizeof( name ), "%s_%d", map, n );
+		for ( i = 0; i < count && Q_stricmp( DC->feederItemText( FEEDER_SAVEGAMES, i, 0, &h ), name ); i++ ) {
+		}
+		if ( i == count ) {
+			break;
+		}
+	}
+	DC->setCVar( "ui_savegame", name );
+}
+
+/* The arrow of the game is nearly black, as most of its menus. */
+static void Pad_Pointer( void ) {
+	static const vec4_t black = { 0, 0, 0, 1 }, gold = { 1, .8, .2, 1 };
+	int i;
+	for ( i = -2; i < 20; i++ ) {
+		DC->fillRect( DC->cursorx - 2, DC->cursory + i, 5 + ( i + 2 ) * 0.7f, 1, black );
+	}
+	for ( i = 0; i < 17; i++ ) {
+		DC->fillRect( DC->cursorx, DC->cursory + i, 1 + i * 0.7f, 1, gold );
+	}
+}
+
+/* once per picture, after the menus are painted. Returns whether the pointer of the game is to be drawn. */
+qboolean UI_PadFrame( void ) {
+	menuDef_t *focus = Menu_GetFocused();
+	padSpot_t *s;
+	if ( Pad_Foreign( focus ) || g_waitingForKey || g_editingField ) {
+		if ( focus != padMenu && focus && !Q_stricmp( focus->window.name, "pregame" ) ) {   // on its arrow
+			DC->cursorx = 600;
+			DC->cursory = 450;
+			Display_MouseMove( NULL, 600, 450 );
+		}
+		padMenu = focus;
+		return qtrue;
+	}
+	Pad_Look( focus );
+	if ( !itemCapture ) {
+		if ( focus != padMenu ) {
+			if ( ( s = Pad_First( focus ) ) ) {
+				padMenu = focus;
+				padOn = qtrue;
+				if ( !Q_stricmp( focus->window.name, "ingame_save" ) ) {
+					Pad_SaveName();
+				}
+				Pad_Go( s );
+			}
+		} else if ( padOn && ( ( s = Pad_At() ) || ( s = Pad_Nearest() ) ) && !( s->item->window.flags & WINDOW_HASFOCUS ) ) {
+			Pad_Go( s );        // what was there has gone, or something else is there now
+		}
+	}
+	if ( ( s = Pad_At() ) ) {
+		vec4_t gold = { 1, .8, .2, 1 };
+		float x = s->item->type == ITEM_TYPE_TEXT ? 6 : 2, y = s->item->type == ITEM_TYPE_TEXT ? 5 : 2;
+		gold[3] = 0.75 + 0.25 * sin( DC->realTime / PULSE_DIVISOR );
+		DC->drawRect( s->r.x - x, s->r.y - y, s->r.w + 2 * x, s->r.h + 2 * y, 2, gold );
+	}
+	if ( !padOn || !padCount ) {
+		Pad_Pointer();
+	}
+	return qfalse;
+}
+
+void UI_PadPointer( void ) { padOn = qfalse; }
+void UI_PadInit( void ) {
+	padMenu = NULL;
+	padOn = qtrue;
+	memset( padLast, 0, sizeof( padLast ) );
+}
+
+/* 1: b is before a in the order of reading */
+static qboolean Pad_Before( const padSpot_t *a, const padSpot_t *b ) {
+	float ya = a->r.y + a->r.h / 2, yb = b->r.y + b->r.h / 2;
+	return fabs( ya - yb ) > 6 ? yb < ya : b->r.x + b->r.w / 2 < a->r.x + a->r.w / 2;
+}
+
+static padSpot_t *Pad_Step( const padSpot_t *from, int dx, int dy ) {
+	padSpot_t *best = NULL, *turn = NULL;
+	float least = 0;
+	qboolean back = dx + dy < 0;
+	int i, pass;
+	for ( i = 0; i < padCount; i++ ) {
+		padSpot_t *s = &padSpots[i];
+		float x = s->r.x + s->r.w / 2 - from->r.x - from->r.w / 2, y = s->r.y + s->r.h / 2 - from->r.y - from->r.h / 2;
+		float along = dx ? x * dx : y * dy, gap;
+		if ( dx ) {
+			gap = MAX( s->r.y - from->r.y - from->r.h, from->r.y - s->r.y - s->r.h );
+		} else {
+			gap = MAX( s->r.x - from->r.x - from->r.w, from->r.x - s->r.x - s->r.w );
+		}
+		if ( along <= 6 || ( dx && gap > 0 ) ) {
+			continue;
+		}
+		along += gap > 0 ? gap * 0.5f : 0;
+		if ( !best || along < least ) {
+			best = s;
+			least = along;
+		}
+	}
+	if ( best ) {
+		return best;
+	}
+	/* nothing there: the next one in the order of reading, after the last one the first */
+	for ( pass = 0; pass < 2 && !turn; pass++ ) {
+		for ( i = 0; i < padCount; i++ ) {
+			padSpot_t *s = &padSpots[i];
+			if ( pass == 0 && ( back ? !Pad_Before( from, s ) : !Pad_Before( s, from ) ) ) {
+				continue;
+			}
+			if ( !turn || ( back ? Pad_Before( s, turn ) : Pad_Before( turn, s ) ) ) {
+				turn = s;
+			}
+		}
+	}
+	return turn;
+}
+
+/* a key goes down; qtrue: done */
+qboolean UI_PadKey( int key ) {
+	menuDef_t *focus = Menu_GetFocused();
+	padSpot_t *s, *to = NULL;
+	int dx = key == K_RIGHTARROW ? 1 : key == K_LEFTARROW ? -1 : 0, dy = key == K_DOWNARROW ? 1 : key == K_UPARROW ? -1 : 0, i;
+	if ( Pad_Foreign( focus ) || g_waitingForKey || g_editingField ) {
+		return qfalse;
+	}
+	if ( key == K_JOY2 ) {      // back: one menu, not all
+		if ( !( focus->window.flags & WINDOW_POPUP ) && !Q_stricmpn( focus->window.name, "ingame_", 7 ) ) {
+			Menus_CloseByName( focus->window.name );
+			Menus_ActivateByName( "ingame" );
+			return qtrue;
+		}
+		if ( focus->onESC && ( focus->window.flags & WINDOW_POPUP || Menus_AnyFullScreenVisible() ) ) {
+			itemDef_t it;
+			it.parent = focus;
+			Item_RunScript( &it, focus->onESC );
+			return qtrue;
+		}
+		return qfalse;
+	}
+	if ( !dx && !dy && ( key != K_MOUSE1 || !padOn ) ) {
+		return qfalse;
+	}
+	padOn = qtrue;
+	Pad_Look( focus );
+	if ( !( s = Pad_At() ) ) {
+		if ( ( s = Pad_Nearest() ) ) {
+			Pad_Go( s );
+		}
+		return qtrue;
+	}
+	if ( s->item->type == ITEM_TYPE_LISTBOX ) {
+		listBoxDef_t *l = (listBoxDef_t *)s->item->typeData;
+		if ( key == K_MOUSE1 ) {
+			s->item->cursorPos = l->cursorPos;
+			DC->feederSelection( s->item->special, s->item->cursorPos );
+			if ( l->doubleClick ) {
+				Item_RunScript( s->item, l->doubleClick );
+			} else {
+				for ( i = 0; i < padCount; i++ ) {
+					if ( padSpots[i].menu == s->menu && padSpots[i].item->window.name && !Q_stricmp( padSpots[i].item->window.name, "save" ) ) {
+						Pad_Go( &padSpots[i] );
+						break;
+					}
+				}
+			}
+			return qtrue;
+		}
+		if ( dy && l->cursorPos + dy >= 0 && l->cursorPos + dy < DC->feederCount( s->item->special ) ) {
+			Item_ListBox_HandleKey( s->item, key, qtrue, qtrue );
+			Pad_Go( s );
+			return qtrue;
+		}
+	}
+	if ( key == K_MOUSE1 ) {
+		return qfalse;          // as with the mouse
+	}
+	if ( dx && ( s->item->type == ITEM_TYPE_SLIDER || s->item->type == ITEM_TYPE_MULTI || s->item->type == ITEM_TYPE_YESNO
+				 || s->item->type == ITEM_TYPE_OWNERDRAW ) ) {
+		if ( Item_HandleKey( s->item, s->item->type == ITEM_TYPE_OWNERDRAW ? ( dx > 0 ? K_MOUSE1 : K_MOUSE2 ) : key, qtrue ) ) {
+			Item_Action( s->item );
+		}
+		if ( itemCapture ) {
+			Item_StopCapture( itemCapture );
+			itemCapture = NULL;
+		}
+		if ( s->item->type == ITEM_TYPE_SLIDER ) {
+			Pad_Go( s );
+		}
+		return qtrue;
+	}
+	if ( ( to = Pad_Step( s, dx, dy ) ) ) {
+		Pad_Go( to );
+	}
+	return qtrue;
+}
+#endif

@@ -12,7 +12,7 @@ static void tour(float dt) {
     static int begun;
     t += dt;
 #if TC_TOUR == 3
-    static const char *const keys = "s.a.a1a.r1r.dr1d1r.d1a.a.drdrrr..uuu.r.a.....s.dda.bb.ddda.b.da.b.";    /* 1: the next key is for the second controller */
+    static const char *const keys = "s.a.a1a.r1r.dr1d1r.d1a.a.drdrrr..uuu.r.a.....s.dda.r.b.da.bb.ddda.a.b.da.r.b.da.b.";    /* 1: the next key is for the second controller */
     static int k;
     for (int i = 0; i < 2; i++) pads[i].there = 1;
     if (t < 1.2f || !keys[k]) return;

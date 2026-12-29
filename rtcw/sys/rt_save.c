@@ -733,7 +733,7 @@ int RT_SaveList( const char *dir, const char *ext, const char **names, int max )
 		strcpy( start + len++, "/" );
 	}
 	for ( i = 0; i < SAVES && n < max; i++ ) {
-		if ( saves[i].data && !strncasecmp( saves[i].key, start, len ) && !strchr( saves[i].key + len, '/' ) ) {
+		if ( saves[i].data && strcasecmp( saves[i].key, RT_SETTINGS ) && !strncasecmp( saves[i].key, start, len ) && !strchr( saves[i].key + len, '/' ) ) {
 			names[n++] = saves[i].key + len;
 		}
 	}
@@ -835,7 +835,7 @@ static void writeCard( const char *key, uint8_t *data, int size ) {
 	uint8_t bits[512] = { 0 }, *file = NULL;
 	char name[12];
 	maple_device_t *d;
-	int bytes = 0, need, i, pass, done = 0;
+	int bytes = 0, need, i, pass, done = 0, settings = !strcasecmp( key, RT_SETTINGS );
 	cardName( name, key );
 	strcpy( p.desc_short, "Wolfenstein" );
 	memcpy( p.desc_long, key, strlen( key ) );
@@ -847,7 +847,7 @@ static void writeCard( const char *key, uint8_t *data, int size ) {
 		return;
 	}
 	need = ( bytes + 511 ) / 512;
-	for ( pass = 0; pass < 2 && !done; pass++ ) {
+	for ( pass = 0; pass < ( settings ? 1 : 2 ) && !done; pass++ ) {
 		for ( i = 0; !done && ( d = card( i ) ); i++ ) {
 			int old = onCard( d, name ), room;
 			if ( old < 0 ) {
@@ -858,12 +858,12 @@ static void writeCard( const char *key, uint8_t *data, int size ) {
 			}
 			room = vmufs_free_blocks( d );
 			if ( room + old >= need && !vmufs_write( d, name, file, bytes, VMUFS_OVERWRITE ) ) {
-				SAY( "Saved on memory card %c%d (%d blocks)", 'A' + d->port, d->unit, need );
+				SAY( "%s on memory card %c%d (%d blocks)", settings ? "Settings" : "Saved", 'A' + d->port, d->unit, need );
 				done = 1;
 			}
 		}
 	}
-	if ( !done ) {
+	if ( !done && !settings ) {
 		SAY( card( 0 ) ? "Memory card: %d free blocks are needed. The saved game is lost when switching off"
 			 : "No memory card (%d blocks needed). The saved game is lost when switching off", need );
 	}

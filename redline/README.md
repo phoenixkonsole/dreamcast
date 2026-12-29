@@ -43,6 +43,8 @@ python -m pytest redline/tests                # Konverter
 | Steuerkreuz unten, oben | nur auf Streife: Nagelstreifen legen, Hubschrauber rufen |
 | Start | Pause |
 
+In den Menüs: Steuerkreuz oder Stick, A wählt, B geht zurück. Die Tastenbelegung steht in den Optionen und im Pausenmenü, dazu die Lenkung des Sticks (normal, sanft, direkt).
+
 ## Fahren
 
 Motor mit Drehmomentkurve und Automatik, Gewicht wandert beim Bremsen nach vorn und beim Gasgeben nach hinten, jede Achse hat
