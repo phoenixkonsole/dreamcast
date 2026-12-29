@@ -734,6 +734,8 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 		float n = fx1 - fx0, p = n * xs, d; if (n > 1) { d = (n - 1) * du / (p - 1); *hu0 -= d * .5f; *hu1 = *hu0 + p * d; }
 		n = fy1 - fy0; p = n * ys; if (n > 1) { d = (n - 1) * dv / (p - 1); *ve0 -= d * .5f; *ve1 = *ve0 + p * d; }
 	}
+	/* one line for all: exactly on the edge between two rounding would choose. The N64 counts in 1/32, so this never reaches the next */
+	if (!l.smooth) { if (!du) { *hu0 += 1 / 64.f; *hu1 = *hu0; } if (!dv) { *ve0 += 1 / 64.f; *ve1 = *ve0; } }
 	float z; if (rdp.lo & 4 && using_z()) z = base_of_depth() * DEEP * (1 - (rdp.primz & 0x7FFF) / 32768.f) + zbase; else z = order();
 	draw_look(&l); rdp.dirty |= 0;
 	quad(fx0 * xs, fy0 * ys, fx1 * xs, fy1 * ys, z, s0 * st.us + st.uo, t0 * st.vs + st.vo, s1 * st.us + st.uo, t1 * st.vs + st.vo, flip, solid_argb, solid_oargb);
