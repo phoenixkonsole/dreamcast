@@ -1,16 +1,18 @@
 # Speed Dreams for the Dreamcast
 #   source $KOS_BASE/environ.sh && make DATA=folder    -> ../build/speeddreams/speeddreams.cdi and gdi/
 #   make bench DATA=folder                             -> a disc that only measures the race, without a picture
+#   make ALIGN=1 TOUR=2 DATA=folder                    -> reports numbers at addresses that do not fit, which only a real console minds; Flycast then
+#                                                         needs Dreamcast.RamMod32MB=yes. The first line in the log is about sam_align.cpp itself, else it does not work
 #   make -f Makefile.host                              -> the race on this PC, for tests
 # DATA: what tools/make_data.py wrote. Picture, sound and menus are those of the TORCS port: $(TORCS)/sys
 E     := ../engine/speeddreams
 TORCS ?= ../torcs
-B     := ../build/speeddreams$(if $(TOUR),-tour$(filter-out 1,$(TOUR)))
+B     := ../build/speeddreams$(if $(ALIGN),-align)$(if $(TOUR),-tour$(filter-out 1,$(TOUR)))
 INC   := -Icompat -Isys -Icompat/race -I$(E)/interfaces -I$(E)/libs/tgf -I$(E)/libs/txml -I$(E)/libs/math -I$(E)/libs/portability -I$(E)/libs/robottools \
   -I$(E)/modules/simu/SOLID-2.0/include -I$(E)/modules/simu/SOLID-2.0/include/3D -I$(E)/modules/simu/simuv4 -I$(E)/modules/track -I$(TORCS)/sys
 OPT   ?= -O2
 CF    := $(OPT) -ffp-contract=off -fno-math-errno -fno-trapping-math -funsafe-math-optimizations -fno-strict-aliasing -fsigned-char -fcommon -ffunction-sections -fdata-sections \
-  -DHAVE_CONFIG_H -DDC_PORT=1 -w -MMD -MP $(INC) $(if $(TOUR),-DTC_TOUR=$(TOUR)) $(EXTRA)
+  -DHAVE_CONFIG_H -DDC_PORT=1 -w -MMD -MP $(INC) $(if $(TOUR),-DTC_TOUR=$(TOUR)) $(if $(ALIGN),-DSAM_ALIGN -fsanitize=alignment) $(EXTRA)
 CXXF  := $(CF) -std=gnu++17 -fno-rtti
 SINGLE := $(wildcard $(E)/modules/simu/simuv4/*.cpp $(E)/modules/track/*.cpp $(E)/drivers/usr/*.cpp) $(filter-out %/rttimeanalysis.cpp,$(wildcard $(E)/libs/robottools/*.cpp))
 PLAIN := $(wildcard $(E)/libs/tgf/*.cpp $(E)/libs/portability/*.cpp $(E)/libs/txml/*.cpp $(E)/modules/simu/SOLID-2.0/src/*.cpp $(E)/modules/simu/SOLID-2.0/src/*/*.cpp) $(E)/modules/racing/racecars.cpp
@@ -18,6 +20,12 @@ CSRC  := $(filter-out %/xmltok_ns.c %/xmltok_impl.c,$(wildcard $(E)/libs/txml/*.
 CORE  := $(patsubst $(E)/%.cpp,$(B)/s/%.o,$(SINGLE)) $(patsubst $(E)/%.cpp,$(B)/p/%.o,$(PLAIN)) $(patsubst $(E)/%.c,$(B)/c/%.o,$(CSRC)) \
   $(addprefix $(B)/sys/,tgfrt.o race.o player.o bridge.o)
 FRAME := $(addprefix $(B)/torcs/,dc_main.o dc_render.o dc_sound.o dc_files.o tc_auto.o)
+
+comma := ,
+ifdef ALIGN
+FRAME += $(B)/sam_align.o
+WRAP  := $(addprefix -Wl$(comma)--wrap=,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex)
+endif
 
 all: $(B)/speeddreams.cdi
 .SECONDARY:
@@ -47,8 +55,11 @@ $(B)/tests/%.o: tests/%.cpp Makefile
 	@kos-c++ $(CXXF) -Wall -include compat/kosfirst.h -c -o $@ $<
 $(B)/p/libs/tgf/params.o: CXXF += -include compat/fopen.h
 
+$(B)/sam_align.o: ../sam/sys/sam_align.cpp Makefile
+	@mkdir -p $(@D)
+	kos-c++ $(CXXF) -c -o $@ $<
 $(B)/speeddreams.elf: $(CORE) $(FRAME)
-	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	kos-c++ $(WRAP) -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 $(B)/bench.elf: $(CORE) $(B)/tests/dc_bench.o $(B)/torcs/dc_files.o
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
