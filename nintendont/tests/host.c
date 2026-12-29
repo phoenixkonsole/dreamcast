@@ -181,10 +181,10 @@ static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 extern u32 polls[4096][3];
 #endif
 int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
-	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, eight = 0, pads = 1;
+	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, made = 0, eight = 0, pads = 1;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-p") && i + 1 < argc) pads = atoi(argv[++i]); else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
+		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-g")) made = 1; else if (!strcmp(argv[i], "-p") && i + 1 < argc) pads = atoi(argv[++i]); else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
 #ifdef RSP_JIT
 		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
 #endif
@@ -213,7 +213,7 @@ int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
 		}
 		char want[16]; snprintf(want, sizeof want, ",%d,", i); char all[512]; snprintf(all, sizeof all, ",%s,", shots); int shot = strstr(all, want) != NULL;
 		paint = 0; for (int k = 0; k < 4; k++) { snprintf(want, sizeof want, ",%d,", i + k); if (strstr(all, want)) paint = 1; }
-		n64_frame();
+		n64_frame(); if (made && (i + 1) % 60 == 0) { static u32 was; printf("made %d %u\n", i + 1, stats.shown - was); was = stats.shown; }      /* how many pictures the game makes: main.c prints the same */
 		if (sums) { u32 h = 0; for (u32 k = 0; k < rdram_size; k += 4) h = (h ^ RAM32(k)) * 0x01000193u; for (int k = 1; k < 32; k++) h = (h ^ cpu.lo[k]) * 0x01000193u; for (int k = 0; k < 32; k++) h = (h ^ FPR(cpu, k).w[0] ^ FPR(cpu, k).w[1] * 3) * 0x01000193u; printf("%d %08x pc %08x\n", i, h, cpu.pc); }
 		if (shot) { char p[600]; snprintf(p, sizeof p, "%s/%04d.ppm", out, i); save(p); }
 		last = i;

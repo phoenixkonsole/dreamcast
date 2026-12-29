@@ -303,6 +303,9 @@ static void watch(irq_t c, irq_context_t *x, void *a) {      /* where it is when
 #endif
 void viewer_text(const char *s, int n) { printf("%.*s", n, s); }
 
+#ifndef PACE
+#define PACE 12
+#endif
 int main(void) {
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);     /* a full texture memory is nothing to talk about, and talking takes time */
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
@@ -335,12 +338,19 @@ int main(void) {
 		s64 late = now - due; video_skip = late > (s64)step; if (late > 150000) due = now - 150000; due += step;
 		if (!video_skip) show_note();
 		/* Late all the time: a program that never waits. With a slower processor of the N64 it does less for each picture, but
-		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too */
-		{ static int lates, calm, enough = 240; static u32 since, less; static s64 behind; if (late > (s64)step) { lates++; calm = 0; } else calm++;
+		 * time and sound go on at their speed. The real one often needs more than 2 cycles, too. But many programs go one
+		 * step further with each picture they make: when these get fewer the whole game is in slow motion, and nothing is
+		 * won. So the brake is let go again when it costs pictures, unless the game is far too slow without it */
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_slow; static u32 since, less, made, hold, down, again = 600, quiet = 900; static s64 behind; static u64 began;
+		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
-			if (lates > 100 && pace < 12 && late > behind - 6000) { cpu_pace(pace + 2 > 12 ? 12 : pace + 2); if (frames - less < 600) enough = 1200; }
-			behind = late; lates = 0; since = frames; }
-		  if (calm > enough && pace > 4) { cpu_pace(pace - 1); calm = 0; less = frames; } }
+			int m = (int)(stats.shown - made), slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
+			if (old >= 0) { if (m * 100 < old_made * 93 && !old_slow) { cpu_pace(old); hold = frames + quiet; if (quiet < 14400) quiet *= 4; } old = -1; }
+			else if (lates > 100 && pace < PACE && late > behind - 6000 && (slow || frames >= hold)) {
+				old = pace; old_made = m; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; }
+			else if (pace > 6 && !slow && frames >= down) { cpu_pace(pace - 2); less = frames; down = frames + again; }
+			behind = late; lates = 0; since = frames; made = stats.shown; began = now; }
+		  if (calm > enough && pace > (PACE < 4 ? PACE : 4)) { cpu_pace(pace - 1); calm = 0; less = frames; } }
 		/* late half of the time: the voices of the sound with every second sample (alistf.c), until it is on time for 10 seconds */
 		{ extern int sound_half; static int lates, calm; static u32 since; if (late > (s64)step) { lates++; calm = 0; } else calm++; if (frames - since >= 60) { if (lates > 30) sound_half = 1; lates = 0; since = frames; } if (calm > 600) sound_half = 0; }
 		n64_frame(); keep_frame(); busy += timer_us_gettime64() - now;
@@ -351,11 +361,11 @@ int main(void) {
 		if (++of == 60) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; u64 t = timer_us_gettime64();
 			if (STATS + 0 == 2) printf("N64 %lu: %lu ms for 60, shown %lu\n", (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)video_stats.shown); else      /* a long line costs 20 ms */
-			printf("N64 %lu: %lu ms for 60, busy %lu, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels, tasks %lu, rsp %lu K, tris %lu rects %lu tex %lu, blocks %lu (%lu KB) flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu early %lu lead %d, disc %lu, pace %d, pc %08lx\n",
+			printf("N64 %lu: %lu ms for 60, busy %lu, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels, tasks %lu, rsp %lu K, tris %lu rects %lu tex %lu, blocks %lu (%lu KB) flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu early %lu lead %d, disc %lu, pace %d, made %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)(t - second) / 1000, (unsigned long)busy / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10,
 			       (unsigned long)(stats.tasks - was.tasks), (unsigned long)(stats.rsp_ops - was.rsp_ops) / 1000, (unsigned long)(stats.tris - was.tris), (unsigned long)(stats.rects - was.rects), (unsigned long)(stats.tex - was.tex),
 			       (unsigned long)(jit_stats.blocks - jwas.blocks), (unsigned long)jit_stats.bytes >> 10, (unsigned long)jit_stats.flushes, (unsigned long)(jit_stats.faults - jwas.faults), (unsigned long)(jit_stats.interp - jwas.interp), (unsigned long)(jit_stats.wide - jwas.wide),
-			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, sound_stats.lead, (unsigned long)page_loads, pace, (unsigned long)cpu.pc);
+			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, sound_stats.lead, (unsigned long)page_loads, pace, (unsigned long)(stats.shown - was.shown), (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; memset(&video_stats, 0, sizeof video_stats); second = t; of = 0; busy = 0;
 		}
 #endif

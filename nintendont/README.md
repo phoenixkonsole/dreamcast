@@ -51,7 +51,9 @@ Schreiben. Spielstände an beliebiger Stelle gibt es nicht.
 
 Ist die Konsole zu langsam, lässt sie Bilder aus, höchstens zwei nacheinander, und bei Spielen mit wenigen Bildern keine.
 Reicht das nicht, bekommt das Spiel einen langsameren Prozessor: Zeit und Ton laufen weiter, es berechnet aber weniger Bilder.
-Große Spiele kommen so auf volles Tempo, manche davon nur mit 6 bis 15 Bildern in der Sekunde. Danach wird das Spiel selbst langsamer.
+Das hilft nur Spielen, die sich nach der Uhr richten. Viele andere gehen mit jedem berechneten Bild einen festen Schritt weiter und wären
+dann in Zeitlupe, obwohl der Takt der Bildausgabe stimmt. Werden die berechneten Bilder weniger, wird die Bremse deshalb wieder gelöst,
+außer das Spiel liegt ohne sie unter 85 %. Große Spiele zeigen oft nur 6 bis 15 Bilder in der Sekunde.
 Kommt sie länger nicht nach, werden außerdem die Stimmen mit halber Abtastrate gerechnet; die Höhen klingen dann weicher.
 
 ## Stand
@@ -65,6 +67,9 @@ Gemessen in Flycast, je 15 Sekunden vom Start an, mit 189 Homebrew-ROMs:
 | mindestens die Hälfte | 14 |
 | langsamer | 9 |
 | kein Messwert | 7: drei bleiben am Anfang stehen, vier kommen in dieser Zeit nicht auf 60 Bilder |
+
+Das Tempo ist hier der Takt der Bildausgabe. Ob ein Spiel dabei auch alle seine Bilder berechnet, zeigt erst `made` bei `STATS=1`, verglichen
+mit `host -g` auf dem PC. Für die 189 ROMs ist das nicht nachgemessen, und die Tabelle stammt von einer früheren Fassung.
 
 Auf einer echten Konsole ist nichts davon getestet. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein. Unter
 100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft.
