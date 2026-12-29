@@ -197,7 +197,7 @@ void video_reset(void) { clear(); }
 int video_init(void) {
 	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 1024 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
-	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-7f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
+	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-12f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
 	for (int i = 0; i < 1024; i++) { u32 v = 0; for (int b = 0; b < 10; b++) v |= (i >> b & 1) << (2 * b); part[i] = v; }
 	for (int i = 0; i < TEXTURES; i++) spare[spares++] = i;
 	pool = memalign(32, CHUNKS * CHUNK * sizeof(Corner)); if (!pool) return -1;

@@ -40,8 +40,10 @@ static struct { u32 at, sum; } drawn[6]; static int ndrawn;
 static float zlevel, zbase, near_iw; static int in_depth, epochs;
 #define STEP 1.000004f
 static struct { s16 x0, y0, x1, y1; } part[8]; static int parts, part_epochs; static float part_level, high;       /* fields of the picture whose depth was cleared by themselves: they do not touch, so all can begin at the same level */
-/* begins low: what follows on the things with depth must stay below 170000, from there on Flycast takes all for equally near */
-static void depth_reset(void) { zlevel = 1 / 32.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
+/* Things with depth lie between zbase and zbase * DEEP, what follows on them above that. Twice in a picture, and the end must stay below 170000: from
+ * there on Flycast takes all for equally near. So it begins low; DEEP is how much farther than the nearest point something may be */
+#define DEEP 16384.f
+static void depth_reset(void) { zlevel = 1 / 26000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
@@ -585,7 +587,7 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 /* ---- depth: see the head of this file */
 static int using_z(void) { return (rdp.lo & 0x30) && CYCLE < 2; }
 static float order(void) {                          /* for things without depth: the next one is nearer */
-	if (in_depth) { in_depth = 0; zlevel = zbase * 65536.f * 2; if (zlevel < high) zlevel = high; }
+	if (in_depth) { in_depth = 0; zlevel = zbase * DEEP * 2; if (zlevel < high) zlevel = high; }
 	zlevel *= STEP;
 	return zlevel;
 }
@@ -720,7 +722,7 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 		float n = fx1 - fx0, p = n * xs, d; if (n > 1) { d = (n - 1) * du / (p - 1); *hu0 -= d * .5f; *hu1 = *hu0 + p * d; }
 		n = fy1 - fy0; p = n * ys; if (n > 1) { d = (n - 1) * dv / (p - 1); *ve0 -= d * .5f; *ve1 = *ve0 + p * d; }
 	}
-	float z; if (rdp.lo & 4 && using_z()) z = base_of_depth() * 65536.f * (1 - (rdp.primz & 0x7FFF) / 32768.f) + zbase; else z = order();
+	float z; if (rdp.lo & 4 && using_z()) z = base_of_depth() * DEEP * (1 - (rdp.primz & 0x7FFF) / 32768.f) + zbase; else z = order();
 	draw_look(&l); rdp.dirty |= 0;
 	quad(fx0 * xs, fy0 * ys, fx1 * xs, fy1 * ys, z, s0 * st.us + st.uo, t0 * st.vs + st.vo, s1 * st.us + st.uo, t1 * st.vs + st.vo, flip, solid_argb, solid_oargb);
 }
@@ -763,7 +765,7 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 		st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;
-	if (z) base = base_of_depth() * 65536.f; else base = order();
+	if (z) base = base_of_depth() * DEEP; else base = order();
 	if (a->iw > most) most = a->iw; if (b->iw > most) most = b->iw; if (c->iw > most) most = c->iw;
 	near_iw = most; float scale = base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
 	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
