@@ -2004,10 +2004,10 @@ void dsp_dma03(scudspregs_struct *sc, u32 inst)
    case 0x01: Counter = sc->MD[1][sc->CT[1]]; break;
    case 0x02: Counter = sc->MD[2][sc->CT[2]]; break;
    case 0x03: Counter = sc->MD[3][sc->CT[3]]; break;
-   case 0x04: Counter = sc->MD[0][sc->CT[0]]; ScuDsp->CT[0]++; break;
-   case 0x05: Counter = sc->MD[1][sc->CT[1]]; ScuDsp->CT[1]++; break;
-   case 0x06: Counter = sc->MD[2][sc->CT[2]]; ScuDsp->CT[2]++; break;
-   case 0x07: Counter = sc->MD[3][sc->CT[3]]; ScuDsp->CT[3]++; break;
+   case 0x04: Counter = sc->MD[0][sc->CT[0]]; ScuDsp->CT[0] = ScuDsp->CT[0] + 1 & 63; break;
+   case 0x05: Counter = sc->MD[1][sc->CT[1]]; ScuDsp->CT[1] = ScuDsp->CT[1] + 1 & 63; break;
+   case 0x06: Counter = sc->MD[2][sc->CT[2]]; ScuDsp->CT[2] = ScuDsp->CT[2] + 1 & 63; break;
+   case 0x07: Counter = sc->MD[3][sc->CT[3]]; ScuDsp->CT[3] = ScuDsp->CT[3] + 1 & 63; break;
    }
 
 	switch (((inst >> 15) & 0x07))
@@ -2120,10 +2120,10 @@ void dsp_dma04(scudspregs_struct *sc, u32 inst)
     case 0x01: Counter = sc->MD[1][sc->CT[1]]; break;
     case 0x02: Counter = sc->MD[2][sc->CT[2]]; break;
     case 0x03: Counter = sc->MD[3][sc->CT[3]]; break;
-    case 0x04: Counter = sc->MD[0][sc->CT[0]]; ScuDsp->CT[0]++; break;
-    case 0x05: Counter = sc->MD[1][sc->CT[1]]; ScuDsp->CT[1]++; break;
-    case 0x06: Counter = sc->MD[2][sc->CT[2]]; ScuDsp->CT[2]++; break;
-    case 0x07: Counter = sc->MD[3][sc->CT[3]]; ScuDsp->CT[3]++; break;
+    case 0x04: Counter = sc->MD[0][sc->CT[0]]; ScuDsp->CT[0] = ScuDsp->CT[0] + 1 & 63; break;
+    case 0x05: Counter = sc->MD[1][sc->CT[1]]; ScuDsp->CT[1] = ScuDsp->CT[1] + 1 & 63; break;
+    case 0x06: Counter = sc->MD[2][sc->CT[2]]; ScuDsp->CT[2] = ScuDsp->CT[2] + 1 & 63; break;
+    case 0x07: Counter = sc->MD[3][sc->CT[3]]; ScuDsp->CT[3] = ScuDsp->CT[3] + 1 & 63; break;
     }
 
     switch (((inst >> 15) & 0x07))
@@ -2802,8 +2802,9 @@ void dsp_interpret(u32 timing) {
    }
 }
 
+int scu_dsp_share = 256;                      /* less when the console is behind, see saturn.c */
 void ScuExec(u32 cycles) {
-   int left = cycles / 2;
+   int left = cycles * scu_dsp_share >> 9;
 
    if (ScuDsp->ProgControlPort.part.EX) {
 #ifdef __sh__

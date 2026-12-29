@@ -4,6 +4,7 @@
 #include <string.h>
 #include "yabause.h"
 #include "scu.h"
+#include "vdp1.h"
 #include "memory.h"
 #include "dspjit.h"
 extern scudspregs_struct *ScuDsp;
@@ -82,6 +83,25 @@ int dsp_test(int first, int tests) {
 		for (int i = 0; i < len; i++) if (a.ProgramRam[i]) printf(" %02x:%08lx", i, a.ProgramRam[i]);
 		printf("\n");
 	}
+	/* transfers alone, the number of longs from a bank and the memory of the VDP1, too */
+	u8 *const v0 = malloc(0x18000), *const v1 = malloc(0x18000);
+	u8 *const v2 = malloc(0x18000); if (v2) memcpy(v2, Vdp1Ram, 0x18000);
+	for (int i = 0; i < AREA; i += 4) T2WriteLong(before, i, in(70));      /* small: what is read may be the next number */
+	for (int i = 0; i < 0x18000; i += 4) T1WriteLong(Vdp1Ram, i, in(70));
+	for (int t = 0; v0 && v1 && t < 1500 && bad < 5; t++) {
+		seed = t * 0x9E3779B1u + 99; for (int i = 0; i < 8; i++) rnd();
+		memset(&a, 0, sizeof a); for (int i = 0; i < 256; i++) a.MD[i >> 6][i & 63] = in(70), a.ProgramRam[i] = 0xF0000000;
+		for (int k = 0; k < 4; k++) a.ProgramRam[k] = 3u << 30 | in(4) << 8 | in(8) << 15 | (in(2) ? 1 << 13 | in(8) : in(66)) | in(2) << 14 | in(2) << 12;
+		for (int i = 0; i < 4; i++) a.CT[i] = in(64);
+		a.RA0 = (in(2) ? 0x1800000 : 0x1700000) + in(4000); a.WA0 = (in(2) ? 0x1800000 : 0x1700000) + in(4000); a.jmpaddr = -1; a.ProgControlPort.part.EX = 1;
+		memcpy(v0, Vdp1Ram, 0x18000); video_now = 7; memset(vdp1_time, 0, sizeof vdp1_time); static u16 marks[4096];
+		b = a; ScuDsp = &b; dsp_dirty = 1; memcpy(HighWram, before, AREA); dsp_run(50); memcpy(after, HighWram, AREA); memcpy(v1, Vdp1Ram, 0x18000); memcpy(marks, vdp1_time, sizeof marks);
+		memset(vdp1_time, 0, sizeof vdp1_time); memcpy(Vdp1Ram, v0, 0x18000); memcpy(HighWram, before, AREA); r = a; ScuDsp = &r; dsp_interpret(50);
+		const char *w = memcmp(after, HighWram, AREA) ? "memory" : memcmp(v1, Vdp1Ram, 0x18000) ? "VDP1" : memcmp(marks, vdp1_time, sizeof marks) ? "marks" : memcmp(r.MD, b.MD, sizeof r.MD) ? "MD" : r.RA0 != b.RA0 || r.WA0 != b.WA0 ? "RA0 WA0" : r.PC != b.PC ? "PC" : NULL;
+		for (int i = 0; i < 4; i++) if ((r.CT[i] ^ b.CT[i]) & 63) w = "CT";
+		if (w) { bad++; printf("transfer %d: %s wrong: %08lx %08lx %08lx %08lx\n", t, w, (long)a.ProgramRam[0], (long)a.ProgramRam[1], (long)a.ProgramRam[2], (long)a.ProgramRam[3]); }
+	}
+	if (v2) memcpy(Vdp1Ram, v2, 0x18000); free(v0); free(v1); free(v2); printf("transfers: %d wrong\n", bad);
 	memcpy(HighWram, keep, AREA); free(keep); free(before); free(after); ScuDsp = real; dsp_dirty = 1;
 	return bad;
 }
