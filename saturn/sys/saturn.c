@@ -70,6 +70,7 @@ void YabauseStartSlave(void) {
       SH2SetRegisters(SSH2, &SSH2->regs);
 
    yabsys.IsSSH2Running = 1;
+   SSH2->cycles = MSH2->cycles + 400;         /* it comes through the ROM first: whoever starts it clears the word it answers in only now (World Series Baseball) */
    side_by_side = long_ago < 300 ? 4000 : 120000; long_ago = 0;      /* the long way costs some 50 ms, not for programs that do it all the time */
 }
 
