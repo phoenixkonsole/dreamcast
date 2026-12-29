@@ -34,6 +34,9 @@ static long Raw(void *to, long at, long size) {
     samDiscBytes += size;
     const uint64_t start = timer_ms_gettime64();
     long n = -1;
+    // SAM_DISC=1 makes an emulator as slow as a real drive: 150 ms to another place, 1 MB a second
+    static const bool slow = getenv("SAM_DISC") != NULL;
+    if (slow) thd_sleep((fs_tell(file) == at ? 1 : 150) + size / 1024);
     if (fs_tell(file) == at || fs_seek(file, at, SEEK_SET) == at) n = fs_read(file, to, size);
     samDiscMs += (unsigned)(timer_ms_gettime64() - start);
     return n;

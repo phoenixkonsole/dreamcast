@@ -1089,7 +1089,7 @@ void CCommunicationInterface::Client_OpenNet_t(ULONG ulServerAddress)
 				// the client has succedeed to connect, so read the uwID from the packet
 				cm_ciLocalClient.ci_adrAddress.adr_ulAddress = ulServerAddress;
 				cm_ciLocalClient.ci_adrAddress.adr_uwPort = net_iPort;
-				cm_ciLocalClient.ci_adrAddress.adr_uwID = *((UWORD*) (ppaReadPacket->pa_pubPacketData + MAX_HEADER_SIZE));
+				cm_ciLocalClient.ci_adrAddress.adr_uwID = *((UWORD_ANY*) (ppaReadPacket->pa_pubPacketData + MAX_HEADER_SIZE));
 				cm_ciLocalClient.ci_bUsed = TRUE;
 				cm_ciLocalClient.ci_bClientLocal = FALSE;
 				cm_ciLocalClient.ci_pciOther = NULL;

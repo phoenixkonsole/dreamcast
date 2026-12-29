@@ -779,14 +779,23 @@ static int Run( int argc, char **argv)
   return 0;
 }
 
+static void Stopped( const char *strError)
+{
+  printf( "[SAM] stopped: %s\n", strError);
+#ifdef _arch_dreamcast
+  extern void Sam_Stopped( const char *strMessage);
+  Sam_Stopped(strError);
+#endif
+}
+
 static int Guarded( int argc, char **argv)
 {
   try {
     return Run( argc, argv);
   } catch( char *strError) {
-    printf( "[SAM] stopped: %s\n", strError);
+    Stopped(strError);
   } catch( const char *strError) {
-    printf( "[SAM] stopped: %s\n", strError);
+    Stopped(strError);
   }
   return 1;
 }
@@ -818,8 +827,11 @@ static void *Thread( void *)
 int main( int argc, char **argv)
 {
   extern void Sam_CatchCrashes(void);
+  extern void Sam_FirstPicture(void);
   Sam_CatchCrashes();
+  Sam_FirstPicture();
   ReadSettings();
+  if( getenv("SAM_CRASH")) __asm__ __volatile__(".word 0xfffd");  // to look at the screen of sam_crash.cpp
   kthread_attr_t attr = { 0 };
   attr.stack_size = 192*1024;    // the engine keeps large arrays on the stack
   attr.prio = PRIO_DEFAULT;

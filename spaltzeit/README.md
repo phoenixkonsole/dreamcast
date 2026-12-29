@@ -279,6 +279,12 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
+Flycast nimmt Zugriffe auf krumme Adressen hin, die echte Konsole bleibt dort
+stehen. `make ALIGN=1 OUT=../build/spaltalign KAP=n pilot` meldet sie als
+`[ALIGN]` (Flycast mit `Dreamcast.RamMod32MB=yes`, `romdisk` und `pakete` vorher
+dorthin kopieren). Die eine Zeile zu `align.cpp` ist der Selbsttest. Alle neun
+Kapitel, Sichern und Fortsetzen: kein Fund.
+
 Letzter Durchlauf aller neun Kapitel von der Disc im Emulator, Bilder über
 30 ms und teuerstes Bild: Kapitel 1: 1 (35,5 ms), 2: 7 (31,8), 3: 2 (33,3),
 4: 2 (30,9), 5: 3 (31,0), 6: 2 (32,7), 7: 7 (31,8), 8: 0 (28,5), 9: 5 (32,4),

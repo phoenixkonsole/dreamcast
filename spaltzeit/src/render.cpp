@@ -14,6 +14,12 @@ unsigned zz[8];
 
 #include "assets.h"
 
+#ifdef SPALT_ALIGN                      // die Prüfung des Compilers sieht nicht in Assembler, siehe align.cpp
+void checkAlign(const char *what, const void *p, unsigned need);
+#else
+#define checkAlign(...) ((void)0)
+#endif
+
 namespace gfx {
 Stats stats;
 bool adapt = false;
@@ -341,6 +347,9 @@ inline void finish(pvr_vertex_t &o, float x, float y, float d, float u, float v,
 // Zielzeile in den Cache, fmov mit SZ = 1 bewegt je 8 Byte.
 inline void copyStrip(pvr_vertex_t *o, const uint16_t *t, int n) {
     int count = n;
+    checkAlign("copyStrip o", o, 32);
+    checkAlign("copyStrip t", t, 2);
+    checkAlign("copyStrip ready", ready, 8);
     asm volatile("fschg\n"
         "1: mov.w @%[t]+, r0\n"
         "   extu.w r0, r0\n"
@@ -2322,6 +2331,7 @@ const Bind *skeleton(Model m, int &bones) { bones = rig[m].bones; return rig[m].
 // Innerste Schleife der Figuren: `set` Einflüsse schreiben ihren Punkt, `add`
 // weitere kommen dazu. Matrix geladen, lx..lz ist das Licht im Raum des Knochens.
 void gather(const Pull *&pull, int set, int add, float lx, float ly, float lz) {
+    checkAlign("gather", pull, 4);           // vor den festen Registern, ein Aufruf überschriebe sie
     register float a asm("fr8") = lx, b asm("fr9") = ly, c asm("fr10") = lz, z asm("fr11") = 0;
 #define PULL "1: fmov.s @%[i]+, fr0\n fmov.s @%[i]+, fr1\n fmov.s @%[i]+, fr2\n fmov.s @%[i]+, fr3\n" \
              "   fmov.s @%[i]+, fr4\n ftrv xmtrx, fv0\n fmov.s @%[i]+, fr5\n fmov.s @%[i]+, fr6\n fldi0 fr7\n" \
