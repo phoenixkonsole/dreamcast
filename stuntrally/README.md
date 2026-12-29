@@ -27,6 +27,10 @@ Konsole sind Grafik, Kollision, Klang und Menü. Deutsch oder Englisch.
 
 Liegt das Auto auf dem Dach, dreht der Stick es wieder um.
 
+Die Belegung steht auch im Spiel, im Menü und in der Pause unter „Steuerung“. Wie das Auto lenkt, stellt „Lenkung“ in den
+Einstellungen ein: Normal, Sanft (kleine Ausschläge wirken weniger, das Steuerkreuz lenkt langsam ein) oder Direkt. Es zählt jeder
+angeschlossene Controller, gleich in welcher Buchse.
+
 ## Disc bauen
 
 Am einfachsten mit dem [Image Creator](../tools/gdicreator/README.md), Eintrag „Stunt Rally“. Selbst übersetzen, mit KallistiOS:
