@@ -83,6 +83,8 @@ PlayInput walkInput(float seconds) {
         return {0, 0, 0, yaw, pitch, 0};
     }
     dead = 0;
+    static int said = -1;
+    if (deaths != said && step == kept && past > 0.5f) { said = deaths; printf("[moh] on with health %d\n", SV_GameClientNum(0)->stats[STAT_HEALTH]); }
     if (past == 0 && s.command[0]) {
         const playerState_t *ps = SV_GameClientNum(0);
         if (sscanf(s.command, "view %f %f", &yaw, &pitch) == 2) {
