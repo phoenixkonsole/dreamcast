@@ -717,7 +717,7 @@ static inline u32 bytes(int a, int r, int g, int b) {
 	return ((u32)a << 8 | r) << 16 | (g << 8 | b);
 }
 #define BYTE(v) ((int)((v) * 255.f + .5f))
-static void colours_quick(const Point *p, u32 *argb, u32 *oargb) {
+static __attribute__((noinline)) void colours_quick(const Point *p, u32 *argb, u32 *oargb) {
 	const float *q = st.run, *in = &p->r; const float r = *in++, g = *in++, b = *in++, a = *in++; float x, y, z, w, f = 0, h = 0;
 	x = *q++; x += *q++ * r; x += *q++ * a; y = *q++; y += *q++ * g; y += *q++ * a; z = *q++; z += *q++ * b; z += *q++ * a; w = *q++; w += *q++ * a;
 	if (st.textured && !st.look.texalpha) { float v = *q++; v += *q++ * a; w = v + w; }
@@ -732,10 +732,8 @@ static void colours_quick(const Point *p, u32 *argb, u32 *oargb) {
 	if (st.foggy) { x = x * h + fog[0] * f; y = y * h + fog[1] * f; z = z * h + fog[2] * f; }
 	*oargb = bytes(0, BYTE(x), BYTE(y), BYTE(z));
 }
-static void colours(const Point *p, u32 *argb, u32 *oargb) {
+static void colours_all(const Point *p, u32 *argb, u32 *oargb) {
 	float c[4], o[4];
-	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; return; }
-	if (st.quick) { colours_quick(p, argb, oargb); return; }
 	if (st.shaded) {
 		const float (*m)[4] = st.m, (*k)[4] = st.k; float a = p->a;
 		c[0] = m[0][0] + m[0][1] * p->r + m[0][2] * a; c[1] = m[1][0] + m[1][1] * p->g + m[1][2] * a; c[2] = m[2][0] + m[2][1] * p->b + m[2][2] * a; c[3] = m[3][0] + m[3][2] * a;
@@ -751,6 +749,11 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 	}
 	*argb = byte(c[3]) << 24 | byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2]);
 	*oargb = st.look.offset ? byte(o[0]) << 16 | byte(o[1]) << 8 | byte(o[2]) : 0;
+}
+
+static inline void colours(const Point *p, u32 *argb, u32 *oargb) {
+	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; }
+	else if (st.quick) colours_quick(p, argb, oargb); else colours_all(p, argb, oargb);
 }
 
 /* ---- depth: see the head of this file */
@@ -976,6 +979,28 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 		*w++ = deep; *w++ = tu * us + uo; *w++ = tv * vs + vo; o->argb = argb; o->oargb = oargb; o++; __builtin_prefetch(o);
 	}
 	draw_done(3); things_();
+}
+
+/* the same for many at once: everything that does not change between them stays in registers */
+struct Same rdp_same;
+int rdp_same_look(int tile, int textured, int shaded) {
+	if (!using_z() || !is_screen()) return -1;
+	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1) || rdp.cimg.addr != scene.addr || !decided || skipping || line_age != frame_no || draw_looks != my_look) return 0;
+	rdp_same.most = near_iw > 1 && nearest < near_iw ? nearest : near_iw; rdp_same.solid = st.solid; rdp_same.stamp = stamp; return 1;
+}
+void rdp_same_colour(Point *p) { colours(p, &p->argb, &p->oargb); p->stamp = stamp; }
+void rdp_same_draw(const Point **v, int n) {
+	float scale = base_of_depth() * DEEP / near_iw; if ((rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
+	float *w = (float *)draw_room(n * 3); stats.tris += n; draw_done(n * 3); things_(); scene.things += n - 1;
+	const float us = st.us, vs = st.vs, uo = st.uo, vo = st.vo, xk = xs, yk = ys, far_ = zfit * near_iw; const int solid = st.solid;
+	for (; n; n--) for (int i = 3; i; i--) {
+		const float *q = &(*v++)->x; float x = *q++, y = *q++, iw = *q++, deep = *q++, tu = *q++, tv = *q++;
+		__builtin_prefetch(w + 8);
+		*(u32 *)w = i == 1 ? END : VERTEX; w++; *w++ = x * xk; *w++ = y * yk;
+		if (iw <= 0) iw = (1.001f - deep) * far_;
+		*w++ = scale * iw; *w++ = tu * us + uo; *w++ = tv * vs + vo;
+		if (solid) { *(u32 *)w = solid_argb; w++; *(u32 *)w = solid_oargb; w++; } else { const u32 *c = (const u32 *)(q + 6); *(u32 *)w = *c++; w++; *(u32 *)w = *c; w++; }
+	}
 }
 
 /* ---- triangles as the drawing processor gets them: edges and slopes */
