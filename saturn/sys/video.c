@@ -301,7 +301,7 @@ typedef struct {
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before;     /* when it was looked through first in this and in the last picture; full: in this one everything */
-	u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
+	u16 cleared; u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
 typedef struct {
@@ -620,8 +620,8 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	 * A picture can be in bands, each of which asks for another part. */
 	const int since = i->isbitmap ? 0 : g->time;
 	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
-		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); } }
-	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); }
+		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; } }
+	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
 	const u16 before = g->before; u32 moved[8] = { 0 };
 	const int moves = g->full == frame_no ? 65 : i->isbitmap ? 0 : dots_moved(g->dots, before, bytes >> 5, moved), quiet = moves < 65;
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
@@ -632,7 +632,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
-		for (int x = x0, next = x0, same = 0; x <= x1; x++) {
+		for (int x = x0, next = x0, same = 0, seen = 0, known = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
 				next = (x | 7) + 1;
 				const u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk; const u8 need = 255 << (x & 7) & 255 >> (x1 < next ? next - 1 - x1 : 0);
@@ -644,6 +644,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					same = same && sum == c->sum; c->sum = sum;
 				}
 				int skip = same && quiet && c->time >= before;
+				seen = skip && (i->colornumber < 2 || !fresh); known = same && c->time > g->cleared;
 				if (skip && moves) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
 				if (skip && fresh) {
 					if (i->colornumber > 1) skip = 0;
@@ -658,6 +659,14 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				c->uses = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
 			Square *q = row + (x & mx);
+			if (seen) {                               /* right in the last picture: then only its dots or its colours can have changed */
+				const u32 u = q->key;
+				if (!(moved[u >> 5 & 7] >> (u & 31) & 1)) {
+					if (!fresh) continue;
+					const int b = (((u >> 13 & 0x7F0) + i->coloroffset) & 0x7FF) >> 5 & 31; const u32 in = i->colornumber ? q->used : 1;
+					if (!((in << b | (b ? in >> (32 - b) : 0)) & fresh)) continue;
+				}
+			}
 			u32 key, at; int pal, flip = 0, special = 0, specialc = 0, stale;
 			if (i->isbitmap) {
 				int bx = x & ((i->cellw >> 3) - 1), by = y & ((i->cellh >> 3) - 1);
@@ -672,7 +681,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
 					stale = q->key != key;
 				}
-				READS(at); READS(at + bytes - 1); need_dots(g->dots, at, bytes);
+				if (!known) { READS(at); READS(at + bytes - 1); need_dots(g->dots, at, bytes); }
 				if (!stale) for (int b = 0; b < bytes && !stale; b += 32) stale = vdp2_time[((at + b) & 0x7FFFF) >> 5] >= q->time;
 			}
 			int p = (pal + i->coloroffset) & 0x7FF; const int old_look = stale;
@@ -919,9 +928,64 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 /* ---- the screen that turns */
 /* A big map in a quarter of its size, for the lines that lie far away: they see more of it than the big texture holds.
  * It holds 256 squares each way around the middle of what is seen, and is filled and renewed a part at a time. */
-static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[512], used[64]; int next, full; u16 lines[1024], line_time[16]; u8 late[1024]; } far;     /* lines: of 16 colours, which are in it (a bit for every 16th) */
+static struct { u16 row[1024], checked, changed; u8 tag[1024]; u32 format[4], planes, reads[512], used[64]; int next, full; u16 lines[1024], line_time[16]; u8 late[1024], lates; u16 pass; u32 pages[4]; } far;     /* lines: of 16 colours, which are in it (a bit for every 16th).
+   pass: when all rows were last found to be right, 0: not yet. pages: where the map says what is in them, a bit for each 4 KB */
 static struct Small { u32 key; u16 time, lines, c[4]; } *small;     /* squares in small: what the same name looks like */
 #define SMALL 4096
+/* The keys of 64 names in a row, as name_in() makes them. Functions of their own: there are 65536 when a new map comes, and in the
+ * big one below nothing stays in a register */
+static __attribute__((noinline)) void keys_short(u32 *key, const u8 *name, const vdp2draw_struct *i, int y) {
+	const u32 more = i->supplementdata, turn = i->auxmode ? 0 : 3; const int two = i->patternwh == 2, plenty = i->colornumber, units = !plenty ? 1 : plenty == 1 ? 2 : plenty < 4 ? 4 : 8;
+	const u32 few = i->auxmode ? 0xFFF : 0x3FF, low = two ? (more & 3) | (i->auxmode ? (more & 0x10) << 10 : (more & 0x1C) << 10) : i->auxmode ? (more & 0x1C) << 10 : (more & 0x1F) << 10,
+	          always = 0x40000000 | (more >> 9 & 1) << 28 | (more >> 8 & 1) << 29 | (plenty ? 0 : (more & 0xE0) << 16), colours = plenty ? 0x7000 : 0xF000; const int up = plenty ? 9 : 5;
+	const u16 *n = (const u16 *)name; u32 *const end = key + 64; y = (y & 1) * 2;
+	if (!two) for (; key < end; key++) { const u32 t = __builtin_bswap16(*n++); *key = always | (t >> 10 & turn) << 15 | (t & colours) << up | (t & few) | low; }
+	else for (; key < end; key += 2) {
+		const u32 t = __builtin_bswap16(*n++), f = t >> 10 & turn, k = always | f << 15 | (t & colours) << up, ch = ((t & few) << 2 | low) + (y ^ (f & 2)) * units;
+		key[0] = k | (ch + (f & 1) * units & 0x7FFF); key[1] = k | (ch + (~f & 1) * units & 0x7FFF);
+	}
+}
+static __attribute__((noinline)) void keys_long(u32 *key, const u8 *name, const vdp2draw_struct *i, int y) {
+	const int two = i->patternwh == 2, plenty = i->colornumber, units = !plenty ? 1 : plenty == 1 ? 2 : plenty < 4 ? 4 : 8;
+	for (int x = 0; x < 64; x++) {
+		const u32 u = vram16(name - Vdp2Ram + (x >> two) * 4), f = u >> 14; u32 ch = vram16(name - Vdp2Ram + (x >> two) * 4 + 2) & 0x7FFF;
+		if (two) ch += (((y & 1) ^ f >> 1) * 2 + ((x & 1) ^ (f & 1))) * units;
+		*key++ = 0x40000000 | (ch & 0x7FFF) | f << 15 | (plenty ? (u & 0x70) << 17 : (u & 0x7F) << 17) | (u >> 13 & 1) << 28 | (u >> 12 & 1) << 29;
+	}
+}
+/* writes them as far as they are known. Where it stopped, NULL: all done */
+static __attribute__((noinline)) const u32 *put_row(const u32 *key, const u32 *end, const u32 *to_x, u32 line, u32 changed, u32 newest_line, u32 *lines) {
+	const struct Small *const all = small; u32 in = *lines;
+	for (; key < end; key++) {
+		const u32 k = *key; const struct Small *q = all + (k * 2654435761u >> 20); const u32 time = q->time;
+		if (q->key != k || time <= changed) break;
+		if (time <= newest_line) { int stale = 0; for (u32 b = q->lines, n = 0; b && !stale; b >>= 1, n++) stale = b & 1 && time <= far.line_time[n]; if (stale) break; }
+		in |= q->lines;
+		volatile u32 *to = (volatile u32 *)(line + *to_x++); const u32 *c = (const u32 *)q->c; to[0] = c[0]; to[1] = c[1];
+	}
+	*lines = in; return key < end ? key : NULL;
+}
+static __attribute__((noinline)) int small_square(const Layer *l, const u32 key, const Name m, const u16 *with) {
+	const vdp2draw_struct *i = &l->i; const int bytes = i->colornumber == 0 ? 32 : i->colornumber == 1 ? 64 : i->colornumber < 4 ? 128 : 256; struct Small *q = small + (key * 2654435761u >> 20);
+	need_dots(far.reads, m.at, bytes);
+	const int p = (m.pal + i->coloroffset) & 0x7FF;
+	int kind = make_square(l, m.at, bytes >> 3, m.flip, with + p, 0, NULL);
+	u32 in = 0;
+	if (i->colornumber == 0) { far.used[p >> 5] |= 0xFFFFu << (p & 16); in = 1u << (p >> 4 & 15); }
+	if (i->colornumber == 1) for (int k = 0; k < 64; k++) { int c = (p + Vdp2Ram[(m.at + k) & 0x7FFFF]) & 2047; far.used[c >> 5] |= 1u << (c & 31); in |= 1u << (c >> 4 & 15); }
+	for (int k = 0; k < 4; k++) {
+		u32 a = 0, n = 0;                /* the three sums and how many, side by side */
+		if (l->split) {
+			u32 plain = 0; for (const u16 *d = dots + k * 16, *e = d + 16; d < e; d++) { const u32 v = *d; plain += v >> 15; a += (v & 0x7C00) << 10 | (v & 0x3E0) << 5 | v & 31; }
+			q->c[k] = (plain > 7) << 15 | (a >> 24) << 10 | (a >> 14 & 31) << 5 | (a & 1023) >> 4; continue;
+		}
+		if (kind) for (const u16 *d = dots + k * 16, *e = d + 16; d < e; d++) { const u32 v = *d; if (v & 0x8000) { n++; a += (v & 0x7C00) << 10 | (v & 0x3E0) << 5 | v & 31; } }
+		const u32 part = n < 8 ? 0 : (65535 + n) / n;
+		q->c[k] = n < 8 ? 0 : 0x8000 | ((a >> 20) * part >> 16) << 10 | ((a >> 10 & 1023) * part >> 16) << 5 | (a & 1023) * part >> 16;
+	}
+	q->key = key; q->time = video_now + 1; q->lines = in;
+	return 1;
+}
 static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	Ring *g = ring + 5; const vdp2draw_struct *i = &l->i; const int now = video_now;
 	const int from_x = whole_w > 256 ? (mid_x - 128 + 32) & ~63 : 0, from_y = whole_h > 256 ? mid_y - 128 : 0;
@@ -933,14 +997,14 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	const u32 f[4] = { i->colornumber | i->transparencyenable << 4 | l->colors << 5 | i->coloroffset << 8 | i->patterndatasize << 21 | i->patternwh << 23 | color_mode << 26 | i->auxmode << 28 | l->split << 30, i->supplementdata, whole_w | whole_h << 12, l->n };
 	u32 planes = 0; for (int k = 0; k < i->mapwh * i->mapwh; k++) planes = planes * 31 + l->plane[k];
 	if (!g->time || memcmp(f, far.format, sizeof f)) { memset(&far, 0, sizeof far); memcpy(far.format, f, sizeof f); far.planes = planes; far.changed = now; g->time = 1; }
-	if (planes != far.planes) { far.planes = planes; memset(far.row, 0, sizeof far.row); far.full = 0; }
+	if (planes != far.planes) { far.planes = planes; memset(far.row, 0, sizeof far.row); memset(far.pages, 0, sizeof far.pages); far.pass = far.full = 0; }
 	if (far.checked) {
 		int hit = i->colornumber > 1 && newest_color >= far.checked;
 		if (i->colornumber < 2 && newest_color >= far.checked) {      /* a few colours blink: only what shows them is made again */
 			u32 lines = 0;
 			for (int k = 0; k < 128; k++) if (colors_time[l->colors][k] >= far.checked) for (int c = k * 16; c < k * 16 + 16; c++)
 				if (far.used[c >> 5] >> (c & 31) & 1 && color_time[l->colors][c] >= far.checked) { lines |= 1u << (k & 15); far.line_time[k & 15] = now; break; }
-			if (lines) for (int k = 0; k < 1024; k++) if (far.lines[k] & lines) far.late[k] = 1;
+			if (lines) for (int k = 0; k < 1024; k++) if (far.lines[k] & lines) far.late[k] = far.lates = 1;
 		}
 		if (!hit) hit = dots_changed(far.reads, far.checked);
 		if (hit) far.changed = now;
@@ -951,10 +1015,14 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	const u32 names = i->patterndatasize * 2 * (i->patternwh == 2 ? 32 : 64);
 	int work = far.full ? 500 : 4000, spare = 40, first = -1;      /* spare: for places that only blink. Far away that may lag */
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors]; const int across = __builtin_ctz(per); int at = far.next;      /* all of these are powers of two */
+	int still = far.pass && !far.lates && far.changed < far.pass;       /* mostly nothing is new but the rows that come into view */
+	if (still && vdp2_last >= far.pass) for (int k = 0; k < 128 && still; k++) still = !(far.pages[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= far.pass);
+	u16 newest_line = 0; for (int k = 0; k < 16; k++) if (far.line_time[k] > newest_line) newest_line = far.line_time[k];
 	for (int n = 0; n < all && work > 0; n++) {
 		const int s = at; at = (s + 1) & (all - 1);
 		const int tx = (s & (per - 1)) << 6, ty = s >> across, x0 = (from_x + ((tx - from_x) & (whole_w - 1))) & l->mapx, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy, tag = x0 >> 8 << 4 | y >> 8;
 		if (far.tag[s] != tag) { far.tag[s] = tag; far.row[s] = 0; }
+		if (still && far.row[s]) continue;
 		if (far.row[s] > far.changed) {            /* its 64 names lie in a row */
 			const u32 a = vdp2_last < far.row[s] ? 0 : name_at(l, x0, y) & 0x7FFFF; int same = 1;
 			if (vdp2_last >= far.row[s] && (vdp2_page[a >> 12] >= far.row[s] || vdp2_page[(a + names - 1) >> 12 & 127] >= far.row[s]))
@@ -968,39 +1036,15 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 		const int before = work;
 		far.row[s] = now + 1; far.late[s] = 0; work -= 2; u32 lines = 0;
 		const int two = i->patternwh == 2, wide = i->patterndatasize * 2; const u32 from = name_at(l, x0, y);
+		for (int k = 0; k < 2; k++) { const u32 a = from + (k ? names - 1 : 0) & 0x7FFFF; far.pages[a >> 17] |= 1u << (a >> 12 & 31); }
 		const u32 line = 0xA4000000 + g->mem + (place(0, ty, lw + 2, lh + 2) << 3);
-		for (int x = x0; x < x0 + 64; x++) {
-			Name m = name_in(l, from + ((x - x0) >> two) * wide, x, y);
-			struct Small *q = small + (m.key * 2654435761u >> 20);
-			int stale = q->key != m.key || q->time <= far.changed;
-			for (u32 b = q->lines, k = 0; b && !stale; b >>= 1, k++) stale = b & 1 && q->time <= far.line_time[k];
-			if (stale) {
-					need_dots(far.reads, m.at, bytes);
-					const int p = (m.pal + i->coloroffset) & 0x7FF;
-					int kind = make_square(l, m.at, bytes >> 3, m.flip, with + p, 0, NULL); work--;
-					u32 in = 0;
-					if (i->colornumber == 0) { far.used[p >> 5] |= 0xFFFFu << (p & 16); in = 1u << (p >> 4 & 15); }
-					if (i->colornumber == 1) for (int k = 0; k < 64; k++) { int c = (p + Vdp2Ram[(m.at + k) & 0x7FFFF]) & 2047; far.used[c >> 5] |= 1u << (c & 31); in |= 1u << (c >> 4 & 15); }
-					for (int k = 0; k < 4; k++) {
-						u32 a = 0, n = 0;                /* the three sums and how many, side by side */
-						if (l->split) {
-							u32 plain = 0; for (const u16 *d = dots + k * 16, *e = d + 16; d < e; d++) { const u32 v = *d; plain += v >> 15; a += (v & 0x7C00) << 10 | (v & 0x3E0) << 5 | v & 31; }
-							q->c[k] = (plain > 7) << 15 | (a >> 24) << 10 | (a >> 14 & 31) << 5 | (a & 1023) >> 4; continue;
-						}
-						if (kind) for (const u16 *d = dots + k * 16, *e = d + 16; d < e; d++) { const u32 v = *d; if (v & 0x8000) { n++; a += (v & 0x7C00) << 10 | (v & 0x3E0) << 5 | v & 31; } }
-						const u32 part = n < 8 ? 0 : (65535 + n) / n;
-						q->c[k] = n < 8 ? 0 : 0x8000 | ((a >> 20) * part >> 16) << 10 | ((a >> 10 & 1023) * part >> 16) << 5 | (a & 1023) * part >> 16;
-					}
-					q->key = m.key; q->time = now + 1; q->lines = in;
-			}
-			lines |= q->lines;
-			volatile u32 *to = (volatile u32 *)(line + column[tx + x - x0]);
-			to[0] = q->c[0] | q->c[1] << 16; to[1] = q->c[2] | q->c[3] << 16;
-		}
+		static u32 key[64]; if (wide == 2) keys_short(key, Vdp2Ram + (from & 0x7FFFF), i, y); else keys_long(key, Vdp2Ram + (from & 0x7FFFF), i, y);
+		for (const u32 *k = key, *to_x = column + tx; (k = put_row(k, key + 64, to_x + (k - key), line, far.changed, newest_line, &lines)); )
+			work -= small_square(l, *k, name_in(l, from + ((k - key) >> two) * wide, x0 + (k - key), y), with);      /* this one is new */
 		far.lines[s] = lines; spare -= before - work;
 	}
-	far.next = at;
-	if (work > 0) { far.full = 1; if (first >= 0) far.next = first; }
+	far.next = at; far.pass = 0;
+	if (work > 0) { far.full = 1; far.pass = now + 1; far.lates = first >= 0; if (first >= 0) far.next = first; }
 	return 1;
 }
 static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
@@ -1627,7 +1671,11 @@ static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_str
 				if (!sprite_colors) {                 /* two at once: bytes and red and blue change places */
 					for (; x < w; x += 2, s += 4) {
 						u32 b = *(const u32 *)s; b = (b >> 8 & 0xFF00FF) | (b & 0xFF00FF) << 8;
-						if ((b & 0x80008000) != 0x80008000) break;
+						if (!b && !spd) { *(u32 *)(o + x) = 0; continue; }
+						if ((b & 0x80008000) != 0x80008000) {      /* with dots that are not there */
+							if (ends && ((b & 0xFFFF) == 0x7FFF || b >> 16 == 0x7FFF)) break;
+							if (spd) b |= 0x80008000; else b &= (b >> 15 & 0x00010001) * 0xFFFF;
+						}
 						*(u32 *)(o + x) = (b & 0x83E083E0) | (b & 0x001F001F) << 10 | (b >> 10 & 0x001F001F);
 					}
 				}
@@ -1888,11 +1936,23 @@ static int tinted_channel(float g, int k) {  /* 0 to 31 of a colour without a te
 	if (D.tinted) { x = (x * (D.tint.mul[k] + 1) >> 8) + D.tint.plus[k]; if (x > 255) x = 255; }
 	return D.half ? x >> 1 : x;
 }
+/* The light of one channel in steps of 1/16: what it multiplies, and above that what it adds. The second one: for half the light */
+static u16 light_of[2][512];
+static void lights(void) {
+	for (int g = 0; g < 512; g++) {
+		const int d = g < 256 ? 77 + (g * 178 >> 8) : 255, b = g < 256 ? 0 : (g - 256) >> 1;
+		light_of[0][g] = b << 8 | d; light_of[1][g] = b >> 1 << 8 | d >> 1;
+	}
+}
 static void color_of(const P *p, u32 *a, u32 *o) {
 	if (!D.gouraud) { *a = D.alpha << 24 | D.flat; *o = D.plus; return; }
 	if (D.gouraud == 2) { *a = D.alpha << 24 | tinted_channel(p->c[0], 0) << 16 | tinted_channel(p->c[1], 1) << 8 | tinted_channel(p->c[2], 2); *o = 0; return; }
 	/* 16 of 31 leaves a dot as it is, more is added, less taken off. The PowerVR can only multiply: 0.3 for 0 is nearest to that over
 	 * all colours, for white it is still too dark. With 0 what stands in the dark would be a black hole */
+	if (!D.tinted) {
+		const u16 *t = light_of[D.half]; const u32 r = t[(int)(p->c[0] * 16)], g = t[(int)(p->c[1] * 16)], b = t[(int)(p->c[2] * 16)];
+		*a = D.alpha << 24 | (r & 255) << 16 | (g & 255) << 8 | (b & 255); *o = (r >> 8) << 16 | (g & 0xFF00) | b >> 8; return;
+	}
 	u32 m = 0, s = 0;
 	for (int k = 0; k < 3; k++) {
 		float g = p->c[k]; int d = 255, b = 0;
@@ -1925,6 +1985,23 @@ static void clipped(const P *p, const s16 *c) {
 	if (out & 8) { n = cut(a, n, b, 1, c[3], 0); memcpy(a, b, sizeof *a * n); }
 	if (n > 2) polygon(a, n);
 }
+/* n + 1 corners along one side, every second one of a strip */
+static void side(Vert *v, const P *a, const P *b, int n, float s, u32 alpha, u32 flat, u32 plus) {
+	const float fx = D.fx, fy = D.fy, z = D.z, x1 = b->x * fx + ox, y1 = b->y * fy + oy;
+	float x = a->x * fx + ox, y = a->y * fy + oy, u = a->u, w = a->v; const float dx = (x1 - x) * s, dy = (y1 - y) * s, du = (b->u - u) * s, dw = (b->v - w) * s;
+	const int light = D.gouraud; const u16 *const t = light_of[D.half];
+	int c0 = 0, c1 = 0, c2 = 0, d0 = 0, d1 = 0, d2 = 0; const float k = 1048576.0f;
+	if (light) { c0 = a->c[0] * k; c1 = a->c[1] * k; c2 = a->c[2] * k; d0 = (b->c[0] - a->c[0]) * k * s; d1 = (b->c[1] - a->c[1]) * k * s; d2 = (b->c[2] - a->c[2]) * k * s; }
+	for (int j = n; ; j--) {
+		if (!j) { x = x1; y = y1; u = b->u; w = b->v; if (light) c0 = b->c[0] * k, c1 = b->c[1] * k, c2 = b->c[2] * k; }
+		dcache_alloc_block(v, 0xE0000000);         /* all of it is written: nothing has to be read before */
+		v->x = x; v->y = y; v->z = z; v->u = u; v->v = w;
+		if (light) { const u32 r = t[c0 >> 16], g = t[c1 >> 16], e = t[c2 >> 16]; v->argb = alpha | (r & 255) << 16 | (g & 255) << 8 | (e & 255); v->oargb = (r >> 8) << 16 | (g & 0xFF00) | e >> 8; c0 += d0; c1 += d1; c2 += d2; }
+		else { v->argb = alpha | flat; v->oargb = plus; }
+		if (!j) break;
+		x += dx; y += dy; u += du; w += dw; v += 2;
+	}
+}
 static void divided(const P *p, const s16 *c) {
 	/* Two triangles bend a texture; the Saturn draws lines from side to side. In n parts between such lines the middle of each is off by
 	 * e / 4n dots: half a dot at most, as long as 36 parts do. They are one strip */
@@ -1949,6 +2026,13 @@ static void divided(const P *p, const s16 *c) {
 			if (j == n) l = p[3], r = p[2]; else for (int k = 0; k < all; k++) { (&l.x)[k] += dl[k]; (&r.x)[k] += dr[k]; }
 			q[2] = r; q[3] = l; clipped(q, c);
 		}
+		return;
+	}
+	if (!D.gouraud || (D.gouraud == 1 && !D.tinted)) {
+		static Vert parts[74] __attribute__((aligned(32))); Vert *v = D.l == TR ? parts : room(D.l, &D.h, 2 * n + 2); if (!v) return;
+		side(v, p, p + 3, n, s, D.alpha << 24, D.flat, D.plus); side(v + 1, p + 1, p + 2, n, s, D.alpha << 24, D.flat, D.plus);
+		if (D.l != TR) { v[2 * n + 1].flags = 0xF0000000; return; }
+		for (int j = 0; j < n; j++, v += 2) { Vert *q = room_blended(&D.h, D.z); if (!q) return; memcpy(q, v, 4 * sizeof *q); q[3].flags = 0xF0000000; }
 		return;
 	}
 	u32 a, o; color_of(p, &a, &o);
@@ -2255,7 +2339,7 @@ int video_init(void) {
 	PVR_SET(PVR_CHEAP_SHADOW, 0x100);
 	for (int i = 0; i < 6; i++) { const int n = 1 << (i == 4 ? 14 : i == 5 ? 12 : 13); if (!(ring[i].sq = calloc(n, sizeof(Square))) || !(ring[i].names = calloc(n >> 3, sizeof *ring[i].names))) return -1; }
 	pvr_set_pal_format(PVR_PAL_ARGB1555); for (int k = 0; k < 1024; k++) pvr_set_pal_entry(k, 0);
-	tables(); heads();
+	tables(); heads(); lights();
 	u32 all = pvr_mem_available() & ~0xFFF, at = (u32)pvr_mem_malloc(all - 0x1000);
 	if (!at) return -1;
 	at = ((at & 0x7FFFFF) + 0x7FF) & ~0x7FF; all -= 0x2000;
