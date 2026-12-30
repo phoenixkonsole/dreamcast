@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vm"))
 from assembler import Maker, Memory  # noqa: E402
 from blueprint import Loader  # noqa: E402
+from bundle import Bundle  # noqa: E402
 from machine import Machine  # noqa: E402
 from natives import V  # noqa: E402
 from world import World  # noqa: E402
@@ -164,6 +165,12 @@ def build(new=True):
     return w
 
 
+def pack(w):
+    """The village as one file for the runtime in dc/."""
+    colours = {"Bakery": (0xE8D8B8, 0xB2543E), "Station": (0xC8CCD8, 0x56607A), "Inn": (0xDCC49C, 0x98683A), "Smithy": (0xA8A09C, 0x5E5454)}
+    return Bundle(list({o.cls.name: o.cls for o in w.actors}.values())).write(w, [(n, box, *colours[n]) for n, box in HOUSES.items()])
+
+
 def go(w, target, near=110, dt=1 / 30, limit=60.0):
     """Holds the stick towards a place or a person until close. A generator: one step each."""
     t = 0.0
@@ -242,7 +249,12 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--gif")
     a.add_argument("--png", help="one picture of the moment when the bread is handed over")
+    a.add_argument("--bundle", metavar="FILE", help="only write the village for the runtime in dc/")
     o = a.parse_args()
+    if o.bundle:
+        with open(o.bundle, "wb") as f:
+            f.write(pack(build()))
+        return
     w, frames, seen, said, since = build(), [], 0, "", 0
     for i, _ in enumerate(morning(w)):
         since += 1

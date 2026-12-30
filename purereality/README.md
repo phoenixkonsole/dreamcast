@@ -4,8 +4,9 @@ Eine eigene Laufzeit für die Dreamcast, die Inhalte und Blueprint-Bytecode von 
 ausführen soll, dazu ein Konverter für den PC. Sie ist allgemein gehalten und nicht für ein bestimmtes Spiel gemacht.
 PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enthält keinen Code der Unreal Engine.
 
-**Stand: Es gibt das Analysewerkzeug, einen ersten Interpreter und eine einfache Spielwelt, alles für den PC. Auf der Dreamcast
-läuft noch nichts.**
+**Stand: Analysewerkzeug, Interpreter und Spielwelt laufen am PC. Interpreter und Spielwelt laufen auch auf der Dreamcast, mit dem Dorf
+Morgenau als Probe. Geprüft im Emulator, noch nicht auf der echten Konsole. Modelle, Texturen und Töne echter Spiele liest
+PureReality noch nicht.**
 
 - Du brauchst deine eigenen Spieldateien. Hier liegen keine, und keine werden geladen.
 - Verschlüsselte Pakete werden gemeldet, nicht geöffnet.
@@ -16,7 +17,7 @@ läuft noch nichts.**
 | 1 | Pakete lesen, Inhalt und Anteil der Logik zeigen | fertig, Grenzen siehe unten |
 | 2 | Interpreter für den Bytecode, zuerst am PC | läuft, viele Funktionen der Engine fehlen noch |
 | 3 | Konverter für Modelle, Texturen, Animationen, Töne | offen |
-| 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | offen |
+| 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | Probe mit Morgenau läuft im Emulator, Creator offen |
 
 ## Analyse
 
@@ -70,5 +71,25 @@ Botengang. Ihr Verhalten ist Bytecode, geschrieben mit `vm/assembler.py`. Dorf, 
 
     python purereality/demo/morgenau.py                    spielt einen Morgen vor und zeigt die Gespräche
     python purereality/demo/morgenau.py --gif dorf.gif     dasselbe als Bild von oben (braucht Pillow)
+
+## Dreamcast
+
+`vm/bundle.py` löst Klassen, Namen und Bytecode am PC auf und schreibt alles in eine kleine Datei. `dc/pr.c` führt sie aus, in einfachem
+C für die Konsole und für Tests am PC. `dc/main.c` zeigt Morgenau in 3D. Was der Interpreter in C nicht kann, lehnt `bundle.py` mit
+einer Meldung ab.
+
+    source $KOS_BASE/environ.sh
+    make -C purereality/dc disc             build/purereality/purereality.elf, purereality.cdi und gdi/disc.gdi
+    make -C purereality/dc PILOT=1          spielt von selbst, für Bilder und Messungen
+    python purereality/dc/tests/shots.py build/purereality-pilot/purereality.elf bilder/
+
+Steuerung: Stick oder Steuerkreuz laufen, **A** ansprechen, **L** und **R** Kamera drehen, **X** halten lässt die Zeit schneller vergehen.
+
+- **Geprüft:** Die Programme aus den Tests und ein ganzer Morgen im Dorf ergeben in C und in Python dasselbe (`vm/tests/test_dc.py`)
+- **Gemessen in Flycast:** 60 Bilder pro Sekunde, 0,4 ms je Bild für den Interpreter, 3,2 ms für die Figuren, 8 bis 10 ms für das Zeichnen,
+  rund 100 KB vom Heap. Der Emulator bildet Speicherzugriffe nicht genau nach, die Konsole wird langsamer sein
+- **Fehlt:** Ton, Speichern, echte Modelle und Animationen, Actors während des Spiels erzeugen, deutsche Texte
+
+Die Texturen stammen aus `spaltzeit/art` (CC0, siehe `spaltzeit/CREDITS.md`).
 
 Tests: `python -m pytest purereality/scan/tests purereality/vm/tests`

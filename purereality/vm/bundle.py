@@ -1,0 +1,251 @@
+"""Packs classes, their code and a world into one file for the runtime in dc/. Names, variables and calls are looked up here,
+so the console does not need to know anything about packages. What the runtime cannot do is refused, not left out quietly.
+
+(c) 2026 Pascal Papara. GPL v3.
+"""
+
+from __future__ import annotations
+
+import struct
+
+from blueprint import Class, zero
+from kismet import Op
+from values import Delegate, Obj, Struct
+
+P = struct.pack
+NONE, OBJ, BOOL, INT, FLOAT, NAME, STR, VEC, ROT, ARR, DELEGATE, OTHER, CLASS = range(13)
+PARTS = {"X": 0, "Y": 1, "Z": 2, "Pitch": 0, "Yaw": 1, "Roll": 2}
+
+
+class Unsupported(Exception):
+    pass
+
+
+class Bundle:
+    def __init__(self, classes):
+        self.names, self.strings, self.natives, self.functions, self.classes = {}, {}, {}, {}, []
+        for c in classes:
+            for x in reversed([x for x in c.chain() if isinstance(x, Class)]):
+                if x not in self.classes:
+                    self.classes.append(x)
+        for c in self.classes:
+            for f in c.functions.values():
+                self.functions[f] = len(self.functions)
+
+    def name(self, s):
+        """Names do not tell large from small letters."""
+        return self.names.setdefault(s.lower(), (len(self.names), s))[0]
+
+    def string(self, s):
+        return self.strings.setdefault(s, len(self.strings))
+
+    # -------------------------------------------------------------- values
+    @staticmethod
+    def kind(v):
+        if v is None or isinstance(v, Obj):
+            return CLASS if v is not None and isinstance(v.vars.get("#class"), Class) else OBJ
+        if isinstance(v, Struct):
+            return {"Vector": VEC, "Rotator": ROT}.get(v.kind, OTHER)
+        return {bool: BOOL, int: INT, float: FLOAT, str: STR, list: ARR, Delegate: DELEGATE}[type(v)]
+
+    def value(self, v, actors=(), name=False):
+        k = NAME if name else self.kind(v)
+        out = P("<B", k)
+        if k == OBJ:
+            return out + P("<i", actors.index(v) if v in actors else -1)
+        if k == CLASS:
+            return out + P("<i", self.classes.index(v.vars["#class"]))
+        if k in (BOOL, INT):
+            return out + P("<i", v)
+        if k == FLOAT:
+            return out + P("<f", v)
+        if k in (NAME, STR):
+            return out + P("<i", self.name(v) if k == NAME else self.string(v))
+        if k in (VEC, ROT):
+            return out + P("<fff", *v.f.values())
+        if k == ARR:
+            return out + P("<i", len(v)) + b"".join(self.value(x, actors) for x in v)
+        return out
+
+    def variables(self, c):
+        out = {}
+        for x in reversed([x for x in c.chain() if isinstance(x, Class)]):
+            for v in x.variables.values():
+                out[v.name] = [v, zero(v)]
+        for x in reversed([x for x in c.chain() if isinstance(x, Class)]):
+            for k, value in x.defaults.items():
+                if k in out:
+                    out[k][1] = value
+        return out
+
+    # ---------------------------------------------------------------- code
+    def code(self, f):
+        """The statements in the runtime's form, and where each one went."""
+        slots, package = {n: i for i, n in enumerate(f.variables)}, f.cls.package
+        places, first = {}, True
+
+        def slot(p):
+            if p.name not in slots:
+                raise Unsupported(f"{f}: variable {p.name} is not known")
+            return slots[p.name]
+
+        def target(ref):
+            i = ref.index
+            if i > 0:
+                e = package.package.exports[i - 1]
+                c = package.classes.get(package.package.name_of(e.outer))
+                return self.functions[c.functions[e.name]]
+            imp = package.package.imports[-i - 1]
+            owner = package.package.name_of(imp.outer)
+            for c in self.classes:
+                if c.name == owner and (g := c.find(imp.name)):
+                    return self.functions[g]
+            return 0x8000 | self.natives.setdefault(imp.name, len(self.natives))
+
+        def args(ops):
+            if len(ops) > 12:
+                raise Unsupported(f"{f}: more than 12 arguments")
+            return P("<B", len(ops)) + b"".join(map(e, ops))
+
+        def many(ops):
+            return P("<H", len(ops)) + b"".join(map(e, ops))
+
+        def sized(op):
+            b = e(op)
+            return P("<H", len(b)) + b
+
+        def e(op: Op) -> bytes:
+            n, a = op.name, op.args
+            if n in ("LocalVariable", "LocalOutVariable"):
+                return P("<BH", 0x00, slot(a[0]))
+            if n in ("InstanceVariable", "DefaultVariable"):
+                return P("<BH", 0x01, self.name(a[0].name))
+            if n == "StructMemberContext" and a[0].name in PARTS:
+                return P("<BB", 0x42, PARTS[a[0].name]) + e(a[1])
+            if n in ("Let", "LetBool", "LetObj", "LetWeakObjPtr", "LetDelegate", "LetMulticastDelegate"):
+                return b"\x0f" + e(a[-2]) + e(a[-1])
+            if n == "LetValueOnPersistentFrame":
+                g = f.cls.functions[package.package.name_of(a[0].owner)]
+                return P("<BHH", 0x64, self.functions[g], list(g.variables).index(a[0].name)) + e(a[1])
+            if n in ("Context", "ContextFailSilent"):
+                return (b"\x19" if n == "Context" else b"\x1a") + e(a[0]) + sized(a[3])
+            if n in ("VirtualFunction", "LocalVirtualFunction"):
+                self.natives.setdefault(a[0], len(self.natives))        # may turn out to be one of the engine
+                return P("<BH", 0x1B, self.name(a[0])) + args(a[1])
+            if n in ("FinalFunction", "LocalFinalFunction", "CallMath"):
+                return P("<BH", 0x1C, target(a[0])) + args(a[1])
+            if n in ("IntConst", "ByteConst", "IntConstByte", "SkipOffsetConst"):
+                return P("<Bi", 0x1D, a[0])
+            if n in ("IntZero", "IntOne"):
+                return P("<Bi", 0x1D, n == "IntOne")
+            if n == "FloatConst":
+                return P("<Bf", 0x1E, a[0])
+            if n in ("StringConst", "UnicodeStringConst"):
+                return P("<BH", 0x1F, self.string(a[0]))
+            if n == "TextConst" and a[0] in (0, 1, 2, 3):
+                return P("<BH", 0x1F, self.string(a[1][0].args[0] if a[1] else ""))
+            if n == "NameConst":
+                return P("<BH", 0x21, self.name(a[0]))
+            if n in ("VectorConst", "RotationConst"):
+                return P("<Bfff", 0x23 if n == "VectorConst" else 0x22, *a)
+            if n in ("True", "False"):
+                return b"\x27" if n == "True" else b"\x28"
+            if n in ("Nothing", "NoObject", "NoInterface", "Self"):
+                return {"Nothing": b"\x0b", "Self": b"\x17"}.get(n, b"\x2a")
+            if n == "ObjectConst":
+                o = package.object(a[0])
+                c = o.vars.get("#class") if o else None
+                if o is not None and c not in self.classes:
+                    raise Unsupported(f"{f}: object {o} is not in the bundle")
+                return P("<BH", 0x20, self.classes.index(c)) if o else b"\x2a"
+            if n == "DynamicCast":
+                return P("<BH", 0x2E, self.name(package.package.name_of(a[0].index))) + e(a[1])
+            if n == "StructConst" and package.package.name_of(a[0].index) == "LatentActionInfo":
+                return b"\x2f" + b"".join(map(e, a[2]))
+            if n == "PrimitiveCast":
+                return (b"\x38" if a[0] in (0x47, 0x49) else b"") + e(a[1])
+            if n == "SetArray":
+                return b"\x31" + e(a[0]) + many(a[1])
+            if n == "ArrayConst":
+                return b"\x65" + many(a[2])
+            if n == "ArrayGetByRef":
+                return b"\x6b" + e(a[0]) + e(a[1])
+            if n == "SwitchValue":
+                return b"\x69" + e(a[1]) + P("<H", len(a[2])) + b"".join(e(v) + sized(r) for v, r in a[2]) + e(a[3])
+            if n == "InstanceDelegate":
+                return P("<BH", 0x4B, self.name(a[0]))
+            if n == "BindDelegate":
+                return P("<BH", 0x61, self.name(a[0])) + e(a[1]) + e(a[2])
+            if n in ("AddMulticastDelegate", "RemoveMulticastDelegate"):
+                return (b"\x5c" if n[0] == "A" else b"\x62") + e(a[0]) + e(a[1])
+            if n == "ClearMulticastDelegate":
+                return b"\x5d" + e(a[0])
+            if n == "CallMulticastDelegate":
+                return b"\x63" + e(a[1][0]) + args(a[1][1:])
+            if n in ("Jump", "PushExecutionFlow"):
+                return P("<BI", 0x06 if n == "Jump" else 0x4C, places.get(a[0], 0))
+            if n == "JumpIfNot":
+                return P("<BI", 0x07, places.get(a[0], 0)) + e(a[1])
+            if n in ("Return", "ComputedJump", "PopExecutionFlowIfNot"):
+                return {"Return": b"\x04", "ComputedJump": b"\x4e", "PopExecutionFlowIfNot": b"\x4f"}[n] + e(a[0])
+            if n in ("PopExecutionFlow", "EndOfScript"):
+                return b"\x4d" if n[0] == "P" else b"\x53"
+            raise Unsupported(f"{f}: {n} at {op.at}")
+
+        while True:
+            out = b""
+            now = {}
+            for at, op in f.ops.items():
+                now[at] = len(out)
+                if op.name not in ("Tracepoint", "WireTracepoint", "Breakpoint"):
+                    out += e(op)
+            if not first:
+                break
+            places, first = now, False
+        table = list(now.items()) if any(op.name == "ComputedJump" for op in f.ops.values()) else []
+        return out + b"\x53", table
+
+    # ---------------------------------------------------------------- file
+    def write(self, world=None, houses=()) -> bytes:
+        actors = world.actors if world else []
+        funcs = b""
+        for f, _ in self.functions.items():
+            code, table = self.code(f)
+            vs = list(f.variables.values())
+            order = [list(f.variables).index(v.name) for v in f.params]
+            if order != list(range(len(order))):
+                raise Unsupported(f"{f}: parameters do not come first")
+            result = list(f.variables).index(f.result.name) if f.result else -1
+            funcs += P("<HBBhH", self.name(f.name), f.persistent, len(f.params), result, len(vs))
+            funcs += b"".join(P("<BB", NAME if v.kind == "NameProperty" else self.kind(zero(v)), bool(v.flags & 0x100)) for v in vs)
+            funcs += P("<H", len(table)) + b"".join(P("<II", *t) for t in table) + P("<I", len(code)) + code
+        classes, slots = b"", {}
+        for c in self.classes:
+            vs = self.variables(c)
+            slots[c] = list(vs)
+            chain = [self.name(x.name if isinstance(x, Class) else x) for x in c.chain()]
+            classes += P("<HB", self.name(c.name), len(chain)) + b"".join(P("<H", x) for x in chain)
+            classes += P("<H", len(vs)) + b"".join(P("<H", self.name(n)) + self.value(d, name=v.kind == "NameProperty") for n, (v, d) in vs.items())
+            found = {}
+            for x in c.chain():
+                if isinstance(x, Class):
+                    for n, f in x.functions.items():
+                        found.setdefault(self.name(n), self.functions[f])
+            classes += P("<H", len(found)) + b"".join(P("<HH", *x) for x in sorted(found.items()))
+        placed = P("<H", len(actors))
+        for o in actors:
+            vs = self.variables(o.cls)
+            placed += P("<HH", self.string(o.name), self.classes.index(o.cls)) + P("<ffffff", *o.place.f.values(), o.turn.f["Yaw"], o.radius, o.speed)
+            placed += P("<H", len(vs)) + b"".join(self.value(o.vars[n], actors, v.kind == "NameProperty") for n, (v, _) in vs.items())
+        placed += P("<h", actors.index(world.player) if world and world.player else -1)
+        walls = world.walls if world else []
+        placed += P("<H", len(walls)) + b"".join(P("<ffff", *x) for x in walls)
+        placed += P("<H", len(houses)) + b"".join(P("<ffffIIH", *box, wall, roof, self.string(name)) for name, box, wall, roof in houses)
+
+        def letters(s):
+            b = s.encode("latin-1", "replace")
+            return P("<H", len(b)) + b
+        none = self.name("None")
+        head = b"PRB1" + P("<H", len(self.names)) + b"".join(letters(s) for _, s in self.names.values()) + P("<H", none)
+        head += P("<H", len(self.strings)) + b"".join(map(letters, self.strings)) + P("<H", len(self.natives)) + b"".join(map(letters, self.natives))
+        return head + P("<H", len(self.functions)) + funcs + P("<H", len(self.classes)) + classes + placed
