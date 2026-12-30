@@ -141,4 +141,9 @@ void Sam_FirstPicture(void) {
     static const char loading[] = "Loading ...";
     Draw((vid_mode->width - (int)(sizeof(loading) - 1) * BFONT_THIN_WIDTH) / 2, 392, loading);
 }
+
+void Sam_WaitPicture(void) {
+    static const char waiting[] = "Waiting for the disc ...";
+    Draw((vid_mode->width - (int)(sizeof(waiting) - 1) * BFONT_THIN_WIDTH) / 2, 424, waiting);
+}
 #endif

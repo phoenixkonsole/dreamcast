@@ -117,6 +117,7 @@ def run():
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
     os.environ["ADPCM_WASM"] = os.path.join(build.RESOURCES, "adpcm.wasm")
+    full, image.COMPACT = image.COMPACT, True       # 1.2 GB for each image is too much for the disk of a build machine
     with tempfile.TemporaryDirectory() as tmp:
         with ProcessPoolExecutor(max_workers=2) as ex:
             sizes = list(ex.map(_texture, [os.path.join(tmp, f"{i}.dt") for i in range(4)]))
@@ -174,5 +175,6 @@ def run():
         _serious_sam(os.path.join(tmp, "sam"))
         _cromag(os.path.join(tmp, "cromag"))
         image.write_cdi(os.path.join(tmp, "a.cdi"), {"demo/a.txt": b"x"}, boot, ip)
+        image.COMPACT = full                        # one as the players get it
         image.write_gdi(os.path.join(tmp, "g"), {"demo/a.txt": b"x"}, boot, ip)
     print("selftest ok")

@@ -338,7 +338,7 @@ static INDEX MenuKeys( Menu &m, unsigned a)
 static void DrawMenu( CDrawPort *pdp, const Menu &m, BOOL bLogo)
 {
   // under the logo or on the picture of the game
-  const FLOAT fTop = bLogo ? 0.48f : 0.32f;
+  const FLOAT fTop = !bLogo ? 0.32f : m.strTitle!=NULL ? 0.48f : 0.45f;
   if( bLogo) DrawBackdrop(pdp); else pdp->Fill( C_BLACK|0x80);
   if( m.strTitle!=NULL) PutLine( pdp, m.strTitle, bLogo ? 0.415f : 0.2f, C_ORANGE, 1.3f);
   const INDEX ctVisible = 7;
@@ -830,7 +830,11 @@ static int Run( int argc, char **argv)
       if( eState==CONTROLS) DrawControls( _pdp, !bGame);
       else DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : eState==SPLIT ? mSplit : _game.ctPlayers>1 ? mPauseSplit : mPause, !bGame);
       if( eState==LEVELS && mLevels.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
-      if( strNote!=NULL) PutLine( _pdp, strNote, 0.93f, C_ORANGE);
+      if( strNote!=NULL) PutLine( _pdp, strNote, 0.9f, C_ORANGE);
+      else if( eState==TITLE) {
+        PutLine( _pdp, "Dreamcast Port by Pascal Papara", 0.885f, C_ORANGE);
+        PutLine( _pdp, "Tested by Pavel Popov", 0.925f, C_lGRAY);
+      }
       _pdp->Unlock();
     }
     _pvp->SwapBuffers();
@@ -915,6 +919,8 @@ int main( int argc, char **argv)
   extern void Sam_FirstPicture(void);
   Sam_CatchCrashes();
   Sam_FirstPicture();
+  extern void Sam_WaitForDisc(void);
+  Sam_WaitForDisc();
   ReadSettings();
   if( getenv("SAM_CRASH")) __asm__ __volatile__(".word 0xfffd");  // to look at the screen of sam_crash.cpp
   kthread_attr_t attr = { 0 };

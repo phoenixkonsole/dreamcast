@@ -14,6 +14,7 @@ or ".../Doom 3 Demo/demo".
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -343,6 +344,19 @@ def _merged(overlay, vfs, name, on):
                         overlay, pipeline.load_materials(vfs))
 
 
+def _finished(overlay):
+    """name of a static model -> its surfaces, None if the scripts step did not finish it"""
+    from d3dc import statics
+
+    def read(name):
+        path = os.path.join(overlay, name + ".dsm")
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as f:
+            return statics.read_dsm(f.read())
+    return functools.lru_cache(None)(read)
+
+
 def _world_job(args):
     from d3dc import proc as procmod, world
     gamedir, name, index, dst, overlay, merge = args
@@ -350,7 +364,7 @@ def _world_job(args):
     try:
         data, st = world.write_dcw(procmod.parse_proc(vfs.read(name + ".proc")), vfs.read(name + ".map"),
                                    pipeline.load_materials(vfs), index, world.LightImages(vfs),
-                                   _merged(overlay, vfs, name, merge))
+                                   _merged(overlay, vfs, name, merge), _finished(overlay))
     except Exception as ex:
         ex.add_note(f"in {name}")           # the log names the map
         raise

@@ -386,7 +386,7 @@ static void DoDMA(u32 ReadAddress, unsigned int ReadAdd,
                const u32 *source_32 = (u32 *)source_ptr;
                u32 *dest_32 = (u32 *)dest_ptr;
                u32 counter;
-               for (counter = 0; counter + 12 < TransferSize;
+               for (counter = 0; counter + 16 <= TransferSize;
                      counter += 16, source_32 += 4, dest_32 += 4) {
                   u32 val0 = BSWAP16(source_32[0]);
                   u32 val1 = BSWAP16(source_32[1]);
@@ -476,6 +476,29 @@ int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd)
    if ((from >> 19) == (0x05A80000 >> 19) || (to >> 19) == (0x05A80000 >> 19)) return 0;     /* past the end of the sound RAM */
    if (!(source_type & 0x30) || !(dest_type & 0x30) || !DMAMemoryPointer(from) || !DMAMemoryPointer(to)) return 0;
    DoDMA(from, 4, to, dest_type & 2 ? 2 : 4, bytes);
+   return 1;
+}
+
+/* The same value, out of the work RAM, for all of a piece of video memory or work RAM. size: 0 bytes, 1 words, 2 longs */
+int ScuFillAtOnce(u32 from, u32 to, u32 bytes, int size)
+{
+   if ((from | to) >> 30 || !bytes || (to | bytes) & 1 || (from | to) & ((1 << size) - 1)) return 0;
+   from &= 0x1FFFFFFF; to &= 0x1FFFFFFF;
+   if (((from & 0x1E000000) != 0x06000000 && (from & 0x1FF00000) != 0x00200000)) return 0;
+   const int work = (to & 0x1E000000) == 0x06000000 || (to & 0x1FF00000) == 0x00200000;
+   if ((!work && (to & 0x1FF80000) != 0x05C00000 && (to & 0x1FF00000) != 0x05E00000) || (to & 0x7FFFF) + bytes > 0x80000) return 0;
+   if (work && (from >> 25 == 3) == (to >> 25 == 3) && (from & 0xFFFFF) - (to & 0xFFFFF) < bytes) return 0;      /* the value lies in there */
+   u8 *dest = DMAMemoryPointer(to); u32 same[32];
+   if (!dest) return 0;
+   u32 v = size == 2 ? MappedMemoryReadLongNocache(MSH2, from) : size ? (u16)MappedMemoryReadWordNocache(MSH2, from) * 0x10001u : (u8)MappedMemoryReadByteNocache(MSH2, from) * 0x01010101u;
+   v = work ? v << 16 | v >> 16 : __builtin_bswap32(v);
+   for (int i = 0; i < 32; i++) same[i] = v;
+   for (u32 at = 0; at < bytes; at += 128)
+   {
+      const u32 n = bytes - at < 128 ? bytes - at : 128;
+      if (work) memcpy(dest + at, same, n); else VideoCopies(to + at, n, dest + at, (const u8 *)same, 0);
+   }
+   if (work) SH2WriteNotify(to, bytes);
    return 1;
 }
 

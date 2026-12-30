@@ -2,6 +2,7 @@
 import os
 import struct
 import sys
+import types
 
 import numpy as np
 import pytest
@@ -9,6 +10,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from d3dc import world  # noqa: E402
 from d3dc.materials import parse_materials  # noqa: E402
+from d3dc.proc import Surface  # noqa: E402
 
 
 def grid(n, step=16.0):
@@ -410,3 +412,23 @@ def test_huge_surfaces_with_a_deform_fit(deform, order):
     # what fits stays as it is
     small = world.fit_deformed(v[4:], np.array(order).reshape(-1, 3), deform)
     assert np.array_equal(small[0], v[4:]) and np.array_equal(small[1].ravel(), order)
+
+
+def test_large_model_is_lit_where_its_corners_are():
+    lib = types.SimpleNamespace(get=lambda n: (None, None), ambient=lambda n: False, spectrum=lambda n: "0")
+    # a shaft whose centre is far below the lamp at its top, as the rock around the hangar
+    v = np.array([(0, 0, 0, 0, 0, 1, 0, 0), (0, 64, 0, 0, 0, 1, 0, 0), (0, 0, -2000, 0, 0, 1, 0, 0)], np.float32)
+    small = np.array([(0, 0, 0, 0, 0, 1, 0, 0), (0, 64, 0, 0, 0, 1, 0, 0), (0, 0, 64, 0, 0, 1, 0, 0)], np.float32)
+    models = {"models/rock.lwo": [Surface("a", v, np.arange(3)), Surface("b", v[:2], np.arange(0))],
+              "models/box.lwo": [Surface("a", small, np.arange(3))]}
+    place = {"classname": "func_static", "origin": "100 -20.5 8"}
+    entities = [dict(place, name="rock", model="models/Rock.lwo"), dict(place, name="box", model="models/box.lwo"),
+                dict(place, name="gone", model="models/none.lwo"), dict(place, name="merged", model="models/rock.lwo", origin="0 0 0")]
+    light = world.Light({"classname": "light", "origin": "180 0 8", "light_radius": "300 300 300"}, lib)
+    light.lamp = False
+    (key, data), = world.large_models(entities, [light], None, models.get, {"merged"})
+    assert key == world.path_hash("_lit models/rock.lwo 100 -20 8") and len(data) % 32 == 0
+    n, a, b, *colours = struct.unpack_from("<8I", data)
+    assert (n, a, b) == (2, 3, 2) and colours[:2] == colours[3:5]
+    dark = round(255 * world.AMBIENT ** (1 / world.GAMMA))
+    assert colours[0] >> 24 == 255 and colours[0] & 255 > dark + 20 and colours[2] & 255 == dark

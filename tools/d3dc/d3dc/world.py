@@ -871,10 +871,44 @@ def blob(surfaces, lamps: Lamps | None = None, coarse: bool = False) -> tuple[by
     return out + bytes(-len(out) % 32), stats
 
 
+LARGE = 400.0           # units: one light for all of a model shows from here on
+
+
+def large_models(entities: list[dict], lights: list[Light], casters, models, done=()) -> list[tuple[int, bytes]]:
+    """Light on every vertex of large models that stay where they are, such as
+    the rock around the hangar: the engine takes the lamps at the centre of a
+    model, and that one's is far below the lit hall. "_lit <model> <origin>":
+    uint32 surfaces, per surface uint32 vertices, then the colours, 0xAARRGGBB.
+    models(name): the surfaces of the finished model (.dsm) or None"""
+    out = {}
+    for e in entities:
+        name = e.get("model", "").lower().replace("\\", "/")
+        if e.get("classname") != "func_static" or "." not in name or e.get("name") in done or e.get("bind"):
+            continue
+        surfaces = models(name)
+        if not surfaces:
+            continue
+        origin, axis = _vec(e.get("origin")), _axis(e)
+        v = np.concatenate([s.verts for s in surfaces])
+        if np.ptp(v[:, :3], axis=0).max() < LARGE:
+            continue
+        total, lamps = bake_linear(v[:, :3] @ axis + origin, v[:, 5:8] @ axis, lights, casters)
+        own = [x for x in lights if x.lamp]
+        for n, c in lamps.items():
+            if own[n].start is None:            # as at the start of the map
+                total = total + c
+        rgb = np.rint(to_colour(total) * 255).astype(np.uint32)
+        colour = 0xFF000000 | rgb[:, 0] << 16 | rgb[:, 1] << 8 | rgb[:, 2]
+        data = struct.pack(f"<{len(surfaces) + 1}I", len(surfaces), *(len(s.verts) for s in surfaces))
+        data += colour.astype("<u4").tobytes()
+        out[path_hash("_lit %s %d %d %d" % (name, *(int(x) for x in origin)))] = data + bytes(-len(data) % 32)
+    return list(out.items())
+
+
 def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: LightImages,
-              merged=()) -> tuple[bytes, dict]:
+              merged=(), models=None) -> tuple[bytes, dict]:
     """merged: decoration drawn with its area, see statics.py: "_area<n>.<k>",
-    k = 0, 1, ... without a gap"""
+    k = 0, 1, ... without a gap; models: see large_models()"""
     entities = parse_entities(map_raw)
     lights = map_lights(entities, lib)
     boxes = fog_boxes(entities, lib)
@@ -977,6 +1011,10 @@ def write_dcw(proc, map_raw: bytes, mats: dict, index: dict[str, int], lib: Ligh
                                                      *_vec(room.get("origin") if room else None))))
     if lamps.lights:
         blobs.append((path_hash("_lights"), lamps.table()))
+    if models:
+        lit = large_models(entities, lights, casters, models, {s.name for s in merged})
+        blobs += lit
+        total["large_models"] = len(lit)
     total["lights"] = len(lights)
     total["lamps"] = len(lamps.lights)
     return pack(blobs), dict(total)

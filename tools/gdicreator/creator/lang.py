@@ -80,6 +80,8 @@ GERMAN = {
         "Die Demos enthalten keine Lizenz von Electronic Arts, nur diesen Hinweis:",
     "Download the free game ({})": "Kostenloses Spiel herunterladen ({})",
     "From a public archive, checked and never run.": "Aus einem öffentlichen Archiv, geprüft und nie ausgeführt.",
+    "Not enough free space: a GDI image takes 1.2 GB. Choose another folder, or only the CDI image.":
+        "Zu wenig freier Platz: Ein GDI-Image braucht 1,2 GB. Wähle einen anderen Ordner oder nur das CDI-Image.",
     "Needs {} of free space.": "Braucht {} freien Platz.",
     "Use my own folder": "Eigenen Ordner verwenden",
     "One mission makes one image.": "Eine Mission ergibt ein Image.",

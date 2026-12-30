@@ -304,9 +304,23 @@ static void resample1(int flags, u32 pitch, u32 at) {
 }
 static struct { u16 dry, wet_l, wet_r, vol[2], to[2], gain[2]; u32 rate[2]; } e1;
 static inline float factor(u32 r) { return (s32)r * (1 / 65536.f); }
+/* Eight samples at once as long as none of the eight volumes reaches the target: only the one that is nearest to it is looked at, for the
+ * others stay behind it. What is left over is done one by one. OP: how they grow */
+#define STEADY(OP) { \
+	float x0 = v[0], x1 = v[1], x2 = v[2], x3 = v[3], x4 = v[4], x5 = v[5], x6 = v[6], x7 = v[7], m = x0; \
+	for (int j = 1; j < 8; j++) if (up ? v[j] > m : v[j] < m) m = v[j]; \
+	for (; n > 0; n -= 8, i += 8, o += 8) { \
+		float q = m OP f; if (up ? q > t : q < t) break; m = q; __builtin_prefetch(i + 8); \
+		x0 = x0 OP f; x1 = x1 OP f; o[0] = x0 * i[0]; o[1] = x1 * i[1]; x2 = x2 OP f; x3 = x3 OP f; o[2] = x2 * i[2]; o[3] = x3 * i[3]; \
+		x4 = x4 OP f; x5 = x5 OP f; o[4] = x4 * i[4]; o[5] = x5 * i[5]; x6 = x6 OP f; x7 = x7 OP f; o[6] = x6 * i[6]; o[7] = x7 * i[7]; \
+	} \
+	v[0] = x0; v[1] = x1; v[2] = x2; v[3] = x3; v[4] = x4; v[5] = x5; v[6] = x6; v[7] = x7; }
+static int none_below(const float *v) { for (int j = 0; j < 8; j++) if (!(v[j] >= 0)) return 0; return 1; }
 /* n samples with a volume that grows by a factor for every 8, up to the target or down to it */
 static __attribute__((noinline)) void ramp(const float *i, float *o, float *v, float f, float t, int up, int first, int n) {
+	int steady = f >= 0 && none_below(v);
 	for (; n > 0; n -= 8, i += 8, o += 8) {
+		if (!first && steady) { steady = 0; STEADY(*) if (n <= 0) return; }
 		int past = 0;
 		for (int j = 0; j < 8; j++) { float x = v[j]; if (!first) x *= f; if (up ? x > t || x < 0 : x < t) { x = t; past++; } v[j] = x; o[j] = x * i[j]; }
 		first = 0; if (past == 8) { for (i += 8, o += 8, n -= 8; n > 0; n -= 4, i += 4, o += 4) { float a = i[0], b = i[1], c = i[2], d = i[3]; a *= t; b *= t; c *= t; d *= t; o[0] = a; o[1] = b; o[2] = c; o[3] = d; } return; }
@@ -314,7 +328,9 @@ static __attribute__((noinline)) void ramp(const float *i, float *o, float *v, f
 }
 /* n samples with a volume that grows by f for every 8, up to t or down to it */
 static __attribute__((noinline)) void ramp_even(const float *i, float *o, float *v, float f, float t, int up, int first, int n) {
+	int steady = 1;
 	for (; n > 0; n -= 8, i += 8, o += 8, first = 0) {
+		if (!first && steady) { steady = 0; STEADY(+) if (n <= 0) return; }
 		int past = 0;
 		for (int j = 0; j < 8; j++) { float x = v[j]; if (!first) x += f; if (up ? x > t : x < t) { x = t; past++; } v[j] = x; o[j] = x * i[j]; }
 		if (past == 8) { for (i += 8, o += 8, n -= 8; n > 0; n -= 4, i += 4, o += 4) { float a = i[0], b = i[1], c = i[2], d = i[3]; a *= t; b *= t; c *= t; d *= t; o[0] = a; o[1] = b; o[2] = c; o[3] = d; } return; }

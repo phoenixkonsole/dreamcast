@@ -442,16 +442,28 @@ def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | N
         args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0,
                                   statics=False)
         convert.cmd_engine(args)
-        step(.55, .85, tr("Computing the lighting of the maps"))
-        convert.cmd_render(args)
-        step(.85, .88, tr("Packing game data"))
+        step(.55, .58, tr("Packing game data"))
         _menu_images(vfs, overlay)
-        pack = os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4")
-        _slim_pack(vfs, overlay, pack)
-        step(.88, .9, tr("Compiling game scripts"))
-        _compile_scripts(disc, folder, overlay, line)
-        # again without the models that this step finished
-        os.remove(pack)
+        pack = "demo00.pk4" if folder == "demo" else "pak000.pk4"
+        report = step(.58, .6, tr("Compiling game scripts"))
+        # not in the chosen folder: on a player's computer the compiler did not see the pack there
+        for place in (None, work):
+            with tempfile.TemporaryDirectory(dir=place) as tmp:
+                os.mkdir(os.path.join(tmp, folder))
+                _slim_pack(vfs, overlay, os.path.join(tmp, folder, pack))
+                try:
+                    _compile_scripts(tmp, folder, overlay, line)
+                    break
+                except DataError as e:
+                    if place or "default.cfg" not in str(e):
+                        raise
+                    line(f"{e}\n{tmp}: {[(f, os.path.getsize(os.path.join(tmp, folder, f))) for f in os.listdir(os.path.join(tmp, folder))]}")
+                    report(0, 1)
+        # needs the static models of that step: large ones get their light here
+        step(.6, .9, tr("Computing the lighting of the maps"))
+        convert.cmd_render(args)
+        # without the models that this step finished
+        pack = os.path.join(overlay, pack)
         _slim_pack(vfs, overlay, pack)
         lean.texts(pack, overlay)
         name = "Doom3Demo" if folder == "demo" else "Doom3"

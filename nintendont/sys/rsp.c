@@ -132,9 +132,13 @@ void rsp_load(u32 op) {
 	case 1: if (!((a | e) & 1)) { v->u[e >> 1] = *(u16 *)(dmem + ((a & 0xFFF) ^ 2)); return; } n = 2; goto bytes;
 	case 0: n = 1; goto bytes;
 	case 2: n = 4; goto bytes;
-	case 3: n = 8;
+	case 3: n = 8; if (!((a | e) & 1) && e <= 8) { u16 *d = &v->u[e >> 1]; for (int i = 0; i < 4; i++, a += 2) d[i] = *(const u16 *)(dmem + ((a & 0xFFE) ^ 2)); return; }
 	bytes: for (; n-- && e < 16; e++, a++) vb(v, e, DB(a)); return;
-	case 5: { int at = 16 - ((a & 15) - e); a &= ~15u; for (; at < 16; at++, a++) if (at >= 0) vb(v, at, DB(a)); return; }
+	case 5: if (!((a | e) & 1) && !e) {             /* what sound programs do all the time: whole samples */
+			const u8 *p = dmem + (a & 0xFF0); int n = a >> 1 & 7; u16 *d = &v->u[8 - n];
+			for (int i = 0; i < n; i++) d[i] = *(const u16 *)(p + (i * 2 ^ 2)); return;
+		}
+		{ int at = 16 - ((a & 15) - e); a &= ~15u; for (; at < 16; at++, a++) if (at >= 0) vb(v, at, DB(a)); return; }
 	case 6: case 7: { int x = (a & 7) - e; a &= ~7u; for (int i = 0; i < 8; i++) v->u[i] = DB(a + ((x + i) & 15)) << (k == 6 ? 8 : 7); return; }
 	case 8: { int x = (a & 7) - e; a &= ~7u; for (int i = 0; i < 8; i++) v->u[i] = DB(a + ((x + i * 2) & 15)) << 7; return; }
 	case 9: {
