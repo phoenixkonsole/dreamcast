@@ -56,9 +56,9 @@ static u32 *seen_of(const Block *b) { return (u32 *)(part_of(b) + b->parts); }
  * from 'oldest' on, 'living' of them, and begin again at 1 and at code_base behind their last places */
 static Block *blocks; static int nblocks, oldest, living;      /* nblocks: the number of the next one */
 static int block_next(int i) { return i + 1 < BLOCKS ? i + 1 : 1; }
-static struct { u32 *site; u16 next; } *links; static int nlinks, link_free, nfree;      /* those nobody needs any more are in a list */
+static u32 **link_site; static u16 *link_next; static int nlinks, link_free, nfree;      /* those nobody needs any more are in a list */
 #define LINKS_FULL (nlinks + 40 > LINKS && nfree < 40)
-static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_free = links[l].next; nfree--; return l; }
+static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_free = link_next[l]; nfree--; return l; }
 static u16 heads[4096];
 static u16 *code_base, *code_end, *code_limit, *o;       /* limit: so far may be written now */
 typedef struct { u16 first, last, next; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
@@ -1176,7 +1176,7 @@ static u32 code_at(u32 pc) { return RAM32(code_place(pc)); }
 /* a jump to r0 remembered this block: it has to learn again where it goes, unless it has given that up, see jit_learn() */
 static void forget_way(u32 *site) { site[1] = 1; if (site[4]) site[2] = (u32)(uintptr_t)jit_back, site[3] = 0; }
 static void unlink_to(Block *b) {
-	for (int l = b->link, next; l; l = next) { u32 *site = links[l].site; next = links[l].next; links[l].next = link_free; link_free = l; nfree++; if ((uintptr_t)site & 1) forget_way((u32 *)((u8 *)site - 1)); else { site_far(site); site[0] = SITE_ALONE(site); } }
+	for (int l = b->link, next; l; l = next) { u32 *site = link_site[l]; next = link_next[l]; link_next[l] = link_free; link_free = l; nfree++; if ((uintptr_t)site & 1) forget_way((u32 *)((u8 *)site - 1)); else { site_far(site); site[0] = SITE_ALONE(site); } }
 	b->link = 0;
 }
 static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
@@ -1208,9 +1208,9 @@ static void make_room(void) {
 	/* jumps from code that is no more: nobody may write there later */
 	const u16 *first = blocks[oldest].code; int i = oldest;
 	for (int n = living; n; n--, i = block_next(i)) for (u16 *l = &blocks[i].link; *l; ) {
-		const u16 *at = (const u16 *)((uintptr_t)links[*l].site & ~1u);
-		if (first < end ? at >= first && at < end : at >= first || at < end) { l = &links[*l].next; continue; }
-		int gone = *l; *l = links[gone].next; links[gone].next = link_free; link_free = gone; nfree++;
+		const u16 *at = (const u16 *)((uintptr_t)link_site[*l] & ~1u);
+		if (first < end ? at >= first && at < end : at >= first || at < end) { l = &link_next[*l]; continue; }
+		int gone = *l; *l = link_next[gone]; link_next[gone] = link_free; link_free = gone; nfree++;
 	}
 	if (no_room()) flush_all();
 }
@@ -1700,7 +1700,7 @@ void jit_learn(u32 *site, u32 to) {
 	if (LINKS_FULL) return;
 	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w && !blocks[i].dead)) i = blocks[i].next;
 	if (!i || blocks[i].code != t->code) return;
-	int l = link_new(); links[l].site = (u32 *)((u8 *)site + 1); links[l].next = blocks[i].link; blocks[i].link = l; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
+	int l = link_new(); link_site[l] = (u32 *)((u8 *)site + 1); link_next[l] = blocks[i].link; blocks[i].link = l; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
 #endif
 }
 #define ASKS 2                                      /* so long is the question */
@@ -1713,7 +1713,7 @@ const void *jit_link(u32 *site) {
 	if (was & 1) narrow();
 	Block *b = get(pc); if (!b || cpu.left <= 0) return NULL;
 	if (before != evictions || LINKS_FULL || was != b->mode) return b->code;     /* the site may be gone; in wide mode the way back is looked for here */
-	int l = link_new(); links[l].site = site; links[l].next = b->link; b->link = l;
+	int l = link_new(); link_site[l] = site; link_next[l] = b->link; b->link = l;
 	/* A block begins with the question whether time is up. Whoever comes from a lower address need not ask: every circle has a way back */
 	const u16 *to = b->code + (pc > blocks[jit_block_at((u32)(uintptr_t)site)].pc ? ASKS : 0);
 	site[0] = (u32)(uintptr_t)to; site_near(site, to);
@@ -1820,9 +1820,9 @@ void jit_fault(Frame *f) {
 }
 int jit_map(void);                                  /* by the platform: puts rdram in its places */
 int jit_start(void) {
-	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); line_has = calloc(1, 8 << 20 >> 8); reach = malloc(BLOCKS * sizeof *reach);
+	blocks = malloc(BLOCKS * sizeof *blocks); link_site = malloc(LINKS * sizeof *link_site); link_next = malloc(LINKS * sizeof *link_next); line_has = calloc(1, 8 << 20 >> 8); reach = malloc(BLOCKS * sizeof *reach);
 	if (!code_base) { extern void *jit_code_space(u32 n); code_base = jit_code_space(CODE_SIZE); }
-	if (!blocks || !links || !reach || !line_has || !code_base || !jit_map()) return 0;
+	if (!blocks || !link_site || !link_next || !reach || !line_has || !code_base || !jit_map()) return 0;
 	code_end = code_base + CODE_SIZE / 2;
 	flush_all(); cpu_forget = forget; cpu_moved = moved; cpu_go = go; jit_table_set();
 	return 1;
