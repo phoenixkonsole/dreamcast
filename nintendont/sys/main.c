@@ -136,9 +136,10 @@ static int game_load(int g) {                       /* the game is in memory as 
 	static u32 h[1024] __attribute__((aligned(32))); if (fs_read(rom_file, h, 4096) != 4096) return -1;
 	for (int i = 0; i < 1024; i++) h[i] = __builtin_bswap32(h[i]);
 	rom.size = size; if (rom_open((u8 *)h)) return -1;
-	/* 700 KB stay for the pictures that textures are made of, and the rest */
+	/* 800 KB stay in one piece: 512 of them for what is translated for the signal processor, if there is something (rspjit.c; without them it is
+	 * interpreted), and the pictures that textures are made of. volatile: the compiler leaves out a malloc() that is only freed again */
 	for (u32 want = (size + 31) & ~31u; ; want = want > 11 << 19 ? 11 << 19 : want - (256 << 10)) {
-		void *spare = malloc(700 << 10); rom_mem = spare ? memalign(32, want) : NULL; free(spare);
+		void *volatile spare = malloc(800 << 10); rom_mem = spare ? memalign(32, want) : NULL; free(spare);
 		if (rom_mem) { rom_mem_size = want; break; } if (want < 1 << 20) return -1;
 	}
 	if (rom_mem_size >= size) {
