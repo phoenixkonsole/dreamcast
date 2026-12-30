@@ -57,7 +57,7 @@ class Package:
     @property
     def bulk(self) -> int:
         """Where the large data of the file begins, which other offsets count from."""
-        for more in (0, 8):                     # one list more since about 4.14
+        for more in (0, 4, 8):                  # one list more since about 4.13
             r = Reader(self._after.data, self._after.at)
             try:
                 r.take(4 + 8 + more + 4 + 16)

@@ -57,7 +57,7 @@ class Asset:
     def bulk(self) -> bytes:
         """Large data: here, at the end of the file or in a file beside it."""
         r = self.r
-        flags, count, size, offset = r.get("IiiQ")
+        flags, count, size, offset = r.get("Iiiq")
         if flags & 0x1000000 or count < 0 or size < 0:
             raise PakError(f"{self.path}: large data in an unknown form")
         if flags & 0x20:                        # not there
@@ -72,7 +72,7 @@ class Asset:
                 whole = source.read(other)
             else:
                 whole = source.read(self.path)
-            start = offset if flags & 0x100 and offset + size <= len(whole) else offset + self.loaded.package.bulk
+            start = offset if flags & 0x10000 else offset + self.loaded.package.bulk
             if not 0 <= start <= start + size <= len(whole):
                 raise PakError(f"{self.path}: large data lies outside the file")
             data = whole[start:start + size]
@@ -223,6 +223,14 @@ def texture(loader, path, name=None) -> Texture:
             if not any((mw, mh) == (max(least, w >> k), max(least, h >> k)) for k in (i, i + first) for least in (1, 4)):    # blocks are never smaller than 4
                 raise PakError(f"{path}: size {i} is {mw} x {mh}")
             mips.append((mw, mh, data))
+        at = r.at                               # since 4.23 a switch before the next format
+        try:
+            ok = (name := p._name(r)) == "None" or name.startswith("PF_")
+        except PakError:
+            ok = False
+        r.at = at
+        if not ok and r.get("i") != 0:
+            raise PakError(f"{path}: texture made of tiles, not supported")
         best = best or Texture(a.name, form, w, h, mips, a.values.get("SRGB", True))
     if not best:
         raise PakError(f"{path}: no picture in the file")
@@ -315,15 +323,7 @@ def _static_level(a, at, n, materials):
         uv = v[:, base:base + (8 if full else 4)].copy().view("<f4" if full else "<f2").astype(np.float32)
     else:                                       # since 4.19: directions and texture places apart
         r.at = start
-        again, full, fine, each, count = r.get("iiiii")
-        if again != n or count != n or full not in (0, 1) or fine not in (0, 1) or each != (16 if fine else 8):
-            raise PakError(f"{a.path}: points in an unknown form")
-        v = np.frombuffer(r.take(n * each), np.uint8).reshape(n, each)
-        normals = _wide_normals(v[:, 8:16]) if fine else _normals(v[:, 4:8])
-        each, count = r.get("ii")
-        if each != (8 if full else 4) or count != n * sets:
-            raise PakError(f"{a.path}: texture places in an unknown form")
-        uv = np.frombuffer(r.take(each * count), "<f4" if full else "<f2").reshape(n, sets, 2)[:, 0].astype(np.float32)
+        normals, uv = _apart(r, n, sets, a.path)
     r.take(2)
     stride, count = r.get("ii")
     colours = None
@@ -339,7 +339,7 @@ def _static_level(a, at, n, materials):
     if len(index) and index.max() >= n:
         raise PakError(f"{a.path}: triangles with points that do not exist")
     # the parts stand before the points: material, first, triangles, lowest and highest point, two switches; then one number
-    for k, gap in ((k, gap) for k in range(1, 65) for gap in (4, 12)):    # since 4.23 two more
+    for k, gap in ((k, gap) for k in range(1, 65) for gap in (4, 12, 14)):    # later versions say more between
         s = at - gap - 28 * k
         if s < 4 or struct.unpack_from("<i", b, s - 4)[0] != k:
             continue
@@ -355,6 +355,19 @@ def _static_level(a, at, n, materials):
             raise PakError(f"{a.path}: parts of the model do not fit")
         parts.append((int(m), t.reshape(-1, 3)))
     return Mesh(name, points, normals, uv, parts, materials, colours=colours), r.at
+
+
+def _apart(r, n, sets, path):
+    """Directions and texture places one after the other, as models and figures have them since 4.19."""
+    again, full, fine, each, count = r.get("iiiii")
+    if again != n or count != n or full not in (0, 1) or fine not in (0, 1) or each != (16 if fine else 8):
+        raise PakError(f"{path}: points in an unknown form")
+    v = np.frombuffer(r.take(n * each), np.uint8).reshape(n, each)
+    normals = _wide_normals(v[:, 8:16]) if fine else _normals(v[:, 4:8])
+    each, count = r.get("ii")
+    if each != (8 if full else 4) or count != n * sets:
+        raise PakError(f"{path}: texture places in an unknown form")
+    return normals, np.frombuffer(r.take(each * count), "<f4" if full else "<f2").reshape(n, sets, 2)[:, 0].astype(np.float32)
 
 
 def _wide_normals(v):
@@ -414,7 +427,9 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
                 refs.append(r.get("i"))
                 r.take(each - 4)
             skeleton = _bones(a)
-            break
+            if len(skeleton.names):
+                break
+            skeleton = None
         except (PakError, struct.error):
             pass
     if not skeleton:
@@ -433,70 +448,92 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
         index = np.frombuffer(b, "<u2" if s == 2 else "<u4", many, at + 9).astype(np.int64)
         end, count = at + 9 + many * s, int(index.max()) + 1
         v = next((i - 4 for i in _all(b, struct.pack("<i", count), end + 4)
-                  if 28 <= (stride := struct.unpack_from("<i", b, i - 4)[0]) <= 80 and stride % 4 == 0 and i + 4 + stride * count <= len(b)), None)
+                  if (28 <= (stride := struct.unpack_from("<i", b, i - 4)[0]) <= 80 and stride % 4 == 0 and i + 4 + stride * count <= len(b))
+                  or b[i - 4:i + 8] == struct.pack("<iii", 12, count, 12) and i + 12 + 12 * count <= len(b)), None)
         if v is not None:
             break
     else:
-        raise PakError(f"{path}: triangles and points not found, perhaps version 4.19 or later, not supported yet")
+        raise PakError(f"{path}: triangles and points not found")
     stride, n = struct.unpack_from("<ii", b, v)
-    d, after = np.frombuffer(b, np.uint8, stride * n, v + 8).reshape(n, stride), v + 8 + stride * n
-    sets, full, many = struct.unpack_from("<iii", b, v - 36)
-    if 1 <= sets <= 4 and full in (0, 1) and many in (0, 1) and stride == 20 + (16 if many else 8) + sets * (8 if full else 4):
-        inside, carried = 16 if many else 8, d[:, 8:]
-    else:                                       # since about 4.15 bones and weights stand on their own
-        sets, full = struct.unpack_from("<ii", b, v - 32)
-        many, count, each, again = struct.unpack_from("<iiii", b, after + 2) if after + 18 <= len(b) else (0,) * 4
-        if not 1 <= sets <= 4 or stride != 20 + sets * (8 if full else 4) or count != n or again != n or each != (16 if many else 8) or after + 18 + each * n > len(b):
+    if stride == 12:                            # since 4.19 all things apart, as in models
+        r.at = v + 16
+        points = np.frombuffer(r.take(12 * n), "<f4").reshape(n, 3)
+        r.take(2)
+        sets = r.get("i")
+        if not 1 <= sets <= 8:
             raise PakError(f"{path}: points in an unknown form")
-        inside, carried = 0, np.frombuffer(b, np.uint8, each * n, after + 18).reshape(n, each)
+        normals, uv = _apart(r, n, sets, path)
+        r.take(2)
+        many, count = r.get("ii")
+        if count in (8, 16) and count != n:     # since 4.24 the size is said twice
+            count = r.get("i")
+        each, again = r.get("ii")
+        if many not in (0, 1) or count != n or again != n or each != (16 if many else 8):
+            raise PakError(f"{path}: weights in an unknown form")
+        carried = np.frombuffer(r.take(each * n), np.uint8).reshape(n, each)
+    else:
+        d, after = np.frombuffer(b, np.uint8, stride * n, v + 8).reshape(n, stride), v + 8 + stride * n
+        sets, full, many = struct.unpack_from("<iii", b, v - 36)
+        if 1 <= sets <= 4 and full in (0, 1) and many in (0, 1) and stride == 20 + (16 if many else 8) + sets * (8 if full else 4):
+            inside, carried = 16 if many else 8, d[:, 8:]
+        else:                                       # since about 4.15 bones and weights stand on their own
+            sets, full = struct.unpack_from("<ii", b, v - 32)
+            many, count, each, again = struct.unpack_from("<iiii", b, after + 2) if after + 18 <= len(b) else (0,) * 4
+            if not 1 <= sets <= 4 or stride != 20 + sets * (8 if full else 4) or count != n or again != n or each != (16 if many else 8) or after + 18 + each * n > len(b):
+                raise PakError(f"{path}: points in an unknown form")
+            inside, carried = 0, np.frombuffer(b, np.uint8, each * n, after + 18).reshape(n, each)
+        points = d[:, 8 + inside:20 + inside].copy().view("<f4")
+        uv = d[:, 20 + inside:20 + inside + (8 if full else 4)].copy().view("<f4" if full else "<f2").astype(np.float32)
+        normals = _normals(d[:, 4:8])
     k = 8 if many else 4
     local, weights = carried[:, :k].astype(np.int64), carried[:, k:2 * k].astype(np.int64)
     if (np.abs(weights.sum(1) - 255) > 3).any():
         raise PakError(f"{path}: weights do not add up")
-    points = d[:, 8 + inside:20 + inside].copy().view("<f4")
     if not np.isfinite(points).all():
         raise PakError(f"{path}: points are not numbers")
-    uv = d[:, 20 + inside:20 + inside + (8 if full else 4)].copy().view("<f4" if full else "<f2").astype(np.float32)
     bones, q, base = np.full_like(local, -1), begin, 0
-    while base < n:                             # which bones the numbers mean, group by group
-        while q < v:
-            first, m = struct.unpack_from("<ii", b, q)
-            if first == base and 0 < m <= len(skeleton.names) and q + 8 + 2 * m + 12 <= v:
-                table = np.frombuffer(b, "<u2", m, q + 8).astype(np.int64)
-                hard, soft, most = struct.unpack_from("<iii", b, q + 8 + 2 * m)
+
+    def group():                                # which bones the numbers mean; since about 4.19 a count of cloth points stands between, here 0
+        for at in _all(b, struct.pack("<i", base), q):
+            if at >= v:
+                break
+            for gap in (4, 8) if b[at + 4:at + 8] == bytes(4) else (4,):
+                m = struct.unpack_from("<i", b, at + gap)[0]
+                end = at + gap + 4 + 2 * m
+                if not 0 < m <= len(skeleton.names) or end + 12 > v:
+                    continue
+                table = np.frombuffer(b, "<u2", m, at + gap + 4).astype(np.int64)
+                hard, soft, most = struct.unpack_from("<iii", b, end)
                 if not (1 <= most <= 8 and hard + soft <= n - base):    # since 4.13 one number less
                     soft, most = 0, soft
                 if table.max() < len(skeleton.names) and len(set(table.tolist())) == m and hard >= 0 and soft >= 0 and 0 < hard + soft <= n - base and 1 <= most <= 8:
-                    break
-            q += 1
-        else:
-            raise PakError(f"{path}: bones of the points not found")
-        part = local[base:base + hard + soft]
-        if part[weights[base:base + hard + soft] > 0].max() >= m:
-            raise PakError(f"{path}: points with bones that do not exist")
-        bones[base:base + hard + soft] = table[np.minimum(part, m - 1)]
-        base, q = base + hard + soft, q + 8 + 2 * m
-    # parts: material, group, first, triangles, just before the triangles of all
-    parts, where = [], begin
-    while sum(len(t) for _, t in parts) * 3 < len(index):
-        first = sum(len(t) for _, t in parts) * 3
-        while where < at - 12:
-            if b[where - 2:where] == b"\1\0":      # what was left out: the editor's part
-                m, group, start, count = struct.unpack_from("<HHii", b, where)
-                if start == first and 0 < count <= (len(index) - first) // 3 and m < max(len(refs), 1) and group < 64:
-                    break
-                m, start, count = struct.unpack_from("<Hii", b, where)       # since 4.13
-                if start == first and 0 < count <= (len(index) - first) // 3 and m < max(len(refs), 1):
-                    break
-            where += 1
-        else:
-            raise PakError(f"{path}: parts of the figure not found")
-        parts.append((m, index[first:first + 3 * count].reshape(-1, 3)))
-        where += 12
+                    part, on = local[base:base + hard + soft], weights[base:base + hard + soft] > 0
+                    if part[on].max() < m:
+                        return table[np.minimum(part, m - 1)], hard + soft, end
+        raise PakError(f"{path}: bones of the points not found")
+
+    while base < n:
+        table, many, q = group()
+        bones[base:base + many] = table
+        base += many
+    # parts: material, first, triangles, before 4.13 a group between; just before the triangles of all. The form that covers all is right
+    for form, long in (("<Hii", 10), ("<HHii", 12)):
+        parts, first = [], 0
+        for where in _all(b[:at], b"\1\0", begin):       # what was left out: the editor's part
+            if where + 2 + long > at:
+                break
+            m, *group, start, count = struct.unpack_from(form, b, where + 2)
+            if start == first and 0 < count <= (len(index) - first) // 3 and m < max(len(refs), 1) and not (group and group[0] >= 64):
+                parts.append((m, index[first:first + 3 * count].reshape(-1, 3)))
+                first += 3 * count
+        if first == len(index):
+            break
+    else:
+        raise PakError(f"{path}: parts of the figure not found")
     order = np.argsort(-weights, axis=1)[:, :4]
     take = np.take_along_axis
     w = take(weights, order, 1).astype(np.float32)
-    return Mesh(a.name, points, _normals(d[:, 4:8]), uv, parts, materials, take(bones, order, 1), w / w.sum(1, keepdims=True)), skeleton
+    return Mesh(a.name, points, normals, uv, parts, materials, take(bones, order, 1), w / w.sum(1, keepdims=True)), skeleton
 
 
 # ------------------------------------------------------------ movements
@@ -539,6 +576,9 @@ def movement(loader, path, name=None) -> Movement:
     r.take(16 + 2)                              # id of the skeleton
     if r.get("i") != 1:
         raise PakError(f"{path}: movement without packed data")
+    listed = [t.f.get("BoneTreeIndex", 0) for t in a.values.get("TrackToSkeletonMapTable", []) if isinstance(t, Struct)]
+    if later := _later_movement(a, r, frames, seconds):
+        return later
     keys, places, turns, sizes = r.get("BBBB")
     if keys not in (0, 1):
         raise PakError(f"{path}: keys of a movement in form {keys}, not supported")
@@ -547,7 +587,13 @@ def movement(loader, path, name=None) -> Movement:
     offsets = np.array(r.get("i" * r.count(4)), dtype=np.int64).reshape(-1, 4)
     r.take(4 * r.count(4))                      # changes of size are not used
     r.take(4)
-    bones = np.array(r.get("i" * r.count(4))) if len(offsets) > 1 else np.array([r.get("ii")[1]])
+    at = r.at
+    try:
+        bones = np.array(r.get("i" * r.count(4))) if len(offsets) > 1 else np.array([r.get("ii")[1]])
+    except PakError:
+        bones = []
+    if len(bones) != len(offsets) and len(listed) == len(offsets):          # since about 4.20 only among the values
+        r.at, bones = at, np.array(listed)
     if len(bones) != len(offsets) or not frames:
         raise PakError(f"{path}: {len(offsets)} tracks for {len(bones)} bones")
     begin, last, error = r.at, int(offsets[:, [0, 2]].max(initial=0)), PakError(f"{path}: data of the movement not found")
@@ -561,6 +607,30 @@ def movement(loader, path, name=None) -> Movement:
     raise error
 
 
+def _later_movement(a, r, frames, seconds):
+    """Since 4.23: size of the raw data, the bones, how things are packed, and at the end places and data in one piece."""
+    start = r.at
+    try:
+        r.take(4)
+        bones = np.array(r.get("i" * r.count(4)), dtype=np.int64)
+        n = len(bones)
+        for at in range(r.at, min(r.at + 4096, len(a.body) - 32)):
+            frames2, count, sizes, _, stream, both, away = struct.unpack_from("<7i", a.body, at)
+            if n and (count, sizes, away) == (4 * n, 0, 0) and both == stream + 16 * n and 0 < frames2 <= 65535 and at + 28 + both <= len(a.body):
+                keys, places, turns, _ = a.body[at - 4:at]
+                if keys > 1 or places > 1:
+                    raise PakError(f"{a.path}: movement packed in the forms {keys} {places} {turns}, not supported")
+                data = a.body[at + 28:at + 28 + both]
+                offsets = np.frombuffer(data, "<i4", 4 * n).reshape(-1, 4).astype(np.int64)
+                return _tracks(Movement(a.name, frames2, seconds, bones), data[16 * n:], offsets, keys, turns, a.path)
+    except PakError as e:
+        if "movement" in str(e) or "turns" in str(e):
+            raise
+    r.at = start
+    return None
+
+
+@np.errstate(all="ignore")                   # also tried at places where no movement is
 def _tracks(out, data, offsets, keys, turns, path):
     frames, used = out.frames, 0
 
