@@ -292,14 +292,14 @@ static void site_far(u32 *site) {
 	if (c[1] == 0x0009) { c[0] = 0xD001; c[1] = 0x402B; } else { c[0] = c[1]; c[1] = 0xD001; } jit_flush_icache(c, 4);
 }
 #define SITE_ALONE(site) (u32)(uintptr_t)((site) + 2)
+static void load_near(const u32 *from, int n) { u32 d = (u32)((uintptr_t)from - (((uintptr_t)o + 4) & ~(uintptr_t)3)) >> 2; E(0xD000 | n << 8 | d); }
 /* a jump to r0, for returns and the like: seven of ten go where the last one went. The place that is remembered lies behind the
  * code: where the translated code is, for which address, what to do if it is another one, and how often that has happened */
 static void jump_back_code(int cycles) {
 	if (cycles > 120) { cycles_off(cycles); cycles = 0; }
 	u16 slot = cycles ? 0x7C00 | (-cycles & 255) : 9; u32 *site = (u32 *)(((uintptr_t)(o + 10) + 2) & ~(uintptr_t)3);
-#define FROM_SITE(k, n) E(0xD000 | n << 8 | (u32)((uintptr_t)(site + k) - (((uintptr_t)o + 4) & ~(uintptr_t)3)) >> 2)
-	FROM_SITE(1, 2); FROM_SITE(0, 1); E(0x3200); E(0x8B01); E(0x412B); E(slot);
-	FROM_SITE(2, 2); FROM_SITE(4, 1); E(0x422B); E(slot); align4();
+	load_near(site + 1, 2); load_near(site + 0, 1); E(0x3200); E(0x8B01); E(0x412B); E(slot);
+	load_near(site + 2, 2); load_near(site + 4, 1); E(0x422B); E(slot); align4();
 	word(0); word(1); word((u32)(uintptr_t)jit_back); word(0); word((u32)(uintptr_t)site);
 }
 static void go_to(void *f) { constant((u32)(uintptr_t)f, 2); E(0x422B); NOP(); }
@@ -1595,11 +1595,29 @@ const void *jit_find(void) {
 	Place *t = &jit_table[cpu.pc >> 2 & ((1 << J_HASH) - 1)]; t->pc = cpu.pc; t->code = b->code;
 	return b->code;
 }
-/* a jump to an address that went somewhere else the last time. After a few times it stays as it is */
+/* A jump to an address that went somewhere else the last time. After a few times its next PROBES ways are counted: when enough go
+ * to the same address, that one stays, otherwise the jump asks the table at once and compares nothing any more.
+ * site[3]: how often it was here, and above that how many of the counted ones went to the address, which is in site[0] meanwhile */
+#define PROBES 16
 void jit_learn(u32 *site, u32 to) {
-	if (++site[3] >= 4) site[2] = (u32)(uintptr_t)jit_jump;
-#ifndef CHECK
-	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to || LINKS_FULL) return;
+	u32 n = ++site[3] & 0xFFFF;
+#ifdef CHECK
+	if (n >= 4) site[2] = (u32)(uintptr_t)jit_jump;
+#else
+	if (n >= 5) {
+		site[1] = 1; if (n == 5) return;            /* this one is here because it was another one: not a fair choice */
+		if (n == 6) site[0] = to;
+		int same = site[0] == to; site[3] += (u32)same << 16; if (n < 5 + PROBES) return;
+		if (site[3] >> 16 < PROBES * 3 / 8) {
+			u16 *c = (u16 *)site - 10; if (c[8] != 0x422B) c--;             /* see jump_back_code. c[5] counts the time */
+			c[0] = 0xD200 | (u32)((uintptr_t)(site + 2) - (((uintptr_t)c + 4) & ~(uintptr_t)3)) >> 2; c[1] = 0x422B; c[2] = c[5];
+			site[2] = (u32)(uintptr_t)jit_jump; jit_flush_icache(c, 6); return;
+		}
+		if (!same) return;                          /* the next one that goes there */
+	}
+	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to) return;
+	if (n >= 5) site[2] = (u32)(uintptr_t)jit_jump;
+	if (LINKS_FULL) return;
 	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w && !blocks[i].dead)) i = blocks[i].next;
 	if (!i || blocks[i].code != t->code) return;
 	int l = link_new(); links[l].site = (u32 *)((u8 *)site + 1); links[l].next = blocks[i].link; blocks[i].link = l; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
