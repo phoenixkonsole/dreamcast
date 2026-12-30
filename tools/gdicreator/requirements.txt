@@ -3,3 +3,4 @@ Pillow
 wasmtime
 certifi
 miniaudio
+zstandard

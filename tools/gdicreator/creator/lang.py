@@ -162,6 +162,17 @@ GERMAN = {
         "deiner eigenen PC-Demo von Need for Speed Underground dazu.",
     "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …":
         "Ordner mit der Demo: entpackt, als .exe, als .zip oder in Teilen .001, .002 …",
+    "Arcade racing through heavy traffic": "Arcade-Rennen durch dichten Verkehr",
+    "A coast road and a car of its own, traffic in both directions, rivals, and boost for everyone who passes close by. Fifteen missions, "
+    "single races and best laps on the memory card. Roads, cars, engine sounds and music come along from the image of your own "
+    "GameCube disc of Burnout.":
+        "Eine eigene Küstenstraße und ein eigenes Auto, Verkehr in beiden Richtungen, Gegner und Boost für alle, die knapp vorbeifahren. "
+        "Fünfzehn Missionen, Einzelrennen und Bestzeiten auf der Memory Card. Strecken, Autos, Motorklänge und Musik kommen aus dem Image "
+        "deiner eigenen GameCube-Disc von Burnout dazu.",
+    "Image of your GameCube disc: ISO, GCM or RVZ": "Image deiner GameCube-Disc: ISO, GCM oder RVZ",
+    "Converting the roads and the cars": "Strecken und Autos werden umgewandelt",
+    "No disc image that {} can read was found here. It reads the GameCube version of Burnout as ISO, GCM or RVZ.":
+        "Hier ist kein Disc-Image, das {} lesen kann. Es liest die GameCube-Fassung von Burnout als ISO, GCM oder RVZ.",
     "Converting the city and the cars": "Stadt und Autos werden umgewandelt",
     "No city that {} can read was found here. It reads the PC demo of Need for Speed Underground.":
         "Hier ist keine Stadt, die {} lesen kann. Es liest die PC-Demo von Need for Speed Underground.",

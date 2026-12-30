@@ -21,6 +21,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [Boreout DC](#boreout-dc) | none needed; the image of your own GameCube disc of Burnout adds roads, cars, sounds and music |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -325,6 +326,22 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### Boreout DC
+
+An arcade racer made for this project: a coast road and a car of its own, traffic in both directions, three rivals, boost for close passes,
+fifteen missions, and best laps on the memory card. If you have Burnout for the GameCube, give the creator the image of your disc as ISO, GCM
+or RVZ. Then eleven roads, nine cars with their handling numbers, engine sounds, effects and thirteen songs come along; that takes about half
+a minute. The creator downloads nothing for this game, runs nothing on your disc and reads none of its program code. Keep such a disc to
+yourself. Boreout DC is no remake and no product of the makers of Burnout. Tested with one image (GBOP51), the disc in Flycast only. More:
+[boreout/README.md](../../boreout/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --boreout OUTPUT --cdi
+python tools/gdicreator/gdicreator.py YOUR_DISC.rvz --boreout OUTPUT --cdi
+```
+
+After changes: `make -C boreout creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -502,6 +519,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [Boreout DC](#boreout-dc-1) | keine nötig; das Image deiner eigenen GameCube-Disc von Burnout bringt Strecken, Autos, Klänge und Musik dazu |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -813,6 +831,22 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### Boreout DC
+
+Ein Arcade-Rennspiel aus diesem Projekt: eine eigene Küstenstraße und ein eigenes Auto, Verkehr in beiden Richtungen, drei Gegner, Boost für
+knappes Vorbeifahren, fünfzehn Missionen und Bestzeiten auf der Memory Card. Hast du Burnout für den GameCube, gib dem Creator das Image
+deiner Disc als ISO, GCM oder RVZ. Dann kommen elf Strecken, neun Autos mit ihren Fahrwerten, Motorklänge, Effekte und dreizehn Lieder mit;
+das dauert etwa eine halbe Minute. Der Creator lädt für dieses Spiel nichts herunter, startet nichts von deiner Disc und liest nichts von ihrem
+Programmcode. Behalte so eine Disc für dich. Boreout DC ist kein Nachbau und kein Produkt der Macher von Burnout. Getestet mit einem Image
+(GBOP51), die Disc nur in Flycast. Mehr: [boreout/README.md](../../boreout/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --boreout ZIEL --cdi
+python tools/gdicreator/gdicreator.py DEINE_DISC.rvz --boreout ZIEL --cdi
+```
+
+Nach Änderungen: `make -C boreout creator`.
 
 ### Sodium Nights
 

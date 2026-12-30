@@ -26,6 +26,9 @@
                                                     disc with this free game
     gdicreator.py --cromag FOLDER [GAME] [--gdi] [--cdi]
                                                     disc with this free game, which is downloaded
+    gdicreator.py [IMAGE] --boreout FOLDER [--gdi] [--cdi]
+                                                    disc with this free game; IMAGE: your GameCube disc of Burnout (.iso, .gcm, .rvz)
+                                                    adds its roads, cars, sounds and music
     gdicreator.py --redline FOLDER [TRACKS] [--gdi] [--cdi]
     gdicreator.py [DEMO] --sodium FOLDER [--gdi] [--cdi]
                                                     the same, with tracks and cars of two free demos or of a folder or .zip of yours;
@@ -45,7 +48,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+DEMOS, FREE = ("descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("boreout", "dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
 LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("nintendont",)
 
 

@@ -36,6 +36,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Cro-Mag Rally](cromag/README.md) | das ganze freie Spiel, bis zu vier Spieler im geteilten Bild |
 | [Dullsville Drift](dullsville/README.md) | eigenes Rennspiel, ohne fremde Spieldaten |
 | [Redline Atlas](redline/README.md) | eigenes Rennspiel, mit Verkehr, Polizei und Karriere; nimmt Strecken, Autos, Klänge und Musik aus zwei kostenlosen Demos oder aus Need for Speed II bis Brennender Asphalt von dir dazu |
+| [Boreout DC](boreout/README.md) | eigenes Arcade-Rennspiel durch dichten Verkehr mit Missionen; nimmt Strecken, Autos, Klänge und Musik aus dem Image deiner GameCube-Disc von Burnout dazu |
 | [Sodium Nights](sodium/README.md) | eigenes Straßenrennspiel bei Nacht, mit Drift, Drag, Garage und zwei Spielern; nimmt Stadt, Autos und Klänge aus deiner PC-Demo von Need for Speed Underground dazu |
 | [Speed Dreams](speeddreams/README.md) | freier Rennsimulator mit Originalphysik, 14 Strecken, bis zu vier Spieler an einem Bildschirm |
 | [Racer](racer/README.md) | Fahrsimulator von Ruud van Gaal mit Originalphysik, geteilter Bildschirm für zwei, Netzwerk bis vier; nur nicht kommerziell |
