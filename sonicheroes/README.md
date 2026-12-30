@@ -18,6 +18,27 @@ liegen keine Daten des Spiels. Die Demo (`heroes_trial.zip`, 139 MB, mit dem Lev
 **Was herauskommt, enthält Daten von Sega und ist nur für dich.** Lies die Lizenz deiner Version: Sie kann Bearbeiten und Weitergeben verbieten.
 Dieses Projekt gehört nicht zu Sega.
 
+## Ansehen auf der Dreamcast
+
+`viewer/` zeigt, was der Konverter geschrieben hat: Es fliegt frei durch ein Level und dreht einzelne Modelle. Es ist kein Spiel.
+
+```sh
+source $KOS_BASE/environ.sh
+make -C sonicheroes/viewer DATA=/voller/pfad/zu/ZIEL              # build/sonicheroes/viewer.cdi und gdi/
+sonicheroes/viewer/test.sh /voller/pfad/zu/ZIEL /ordner/bilder    # geht in Flycast von selbst durch alles und macht Bilder
+```
+
+| Eingabe | Level | Modelle |
+|---|---|---|
+| Stick | umsehen | drehen |
+| Steuerkreuz, L, R | fliegen, mit A schneller | anderes Modell; ferner, näher |
+| A | nächster Ort | – |
+| X | Kollision zeigen, eine Farbe je Art | – |
+| Start, B, Y | nächste Datei, Musik, Hilfe | ebenso |
+
+In Flycast mit 16 MB belegt das Level der Demo 2,2 MB Speicher und 0,3 MB Grafikspeicher für Bilder. Auf einer echten Konsole und mit einem Controller lief
+es noch nicht. Der Himmel fehlt noch, und Musik wurde im Emulator noch nicht angehört.
+
 ## Was gelesen wird
 
 | Datei | Inhalt | Stand |
