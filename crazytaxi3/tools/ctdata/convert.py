@@ -1,12 +1,12 @@
 """Turns the files of the PC demo of Crazy Taxi 3 into those for the Dreamcast. (c) 2026 Pascal Papara, GPL v3.
 
-BANKnn.CTM, little end first:  CTM1, u32 pictures, meshes, blocks, batches, corners, indices, bytes of pictures; then
+BANKnn.CTM, little end first:  CTM2, u32 pictures, meshes, blocks, batches, corners, indices, bytes of pictures; then
   pictures  u32 place, u16 width, height, flags, 0        VQ with smaller copies; flags 1: holes (1555), 4: soft (4444)
   meshes    f32 x y z radius, u32 first block, u32 blocks
   blocks    f32 x y z radius scale, u32 first corner, u32 first batch, u16 corners, batches
   batches   u16 picture (0xffff: none), u8 kind (0 solid, 1 holes, 2 see-through), u8 alpha, u32 first index, u16 indices,
             i8 direction * 127, i8 limit, u16 indices of what is large in it: from places where (batch - eye) . direction > limit / 127 all of it is seen from behind
-  corners   s16 x y z (times scale, plus the middle of the block), u16 colour 565, s16 u v (1024: once the picture)
+  corners   s16 x y z (times scale, plus the middle of the block), s16 u v (1024: once the picture), u16 0, u32 colour 888; in the order the indices need them
   indices   u16 rows of triangles, the last of each with 0x8000; then from a multiple of 32 on the pictures
 name.CTS, pictures for the screen: see ctdata/screen.py. START.CTG: 6 f32, where the taxi starts and which way it looks.
 MOVES.CTV, LANES.CTL, FARES.CTF: see ctdata/city.py; THINGS.CTO: ctdata/things.py; SOUNDS.CTA, MUSICn.CTA: ctdata/sound.py.
@@ -29,7 +29,10 @@ STREET = sorted({n for k, (first, step, pieces) in things.KINDS.items() for n in
 KEEP = {"00": [*range(28), 45, 46, 47, 48, 49, 50, 164, *STREET], "07": [167, 245, 275, 305, 335, 365, 112, 141, 193, 219], "72": [0, 1, 39, 58],
         **{n: [f + p for f in first for p in figure.PARTS] for n, first in PEOPLE.items()}}
 # the night of Glitter Oasis, measured on the screen of the demo: light from everywhere, yellow street light
-AROUND, ABOVE = np.array([.42, .38, .36]), np.array([.74, .76, .5])
+AROUND, ABOVE = np.array([.42, .38, .36]), np.array([.74, .76, .5])          # on people and things
+LIVELY = np.array([1, .95, .74])
+CITY = np.array([1, 1, .61]), 1.02, .52                 # on what has no light of its own in its corners: colour, from everywhere, from the lamps. The game changes the colour from district to district
+FINE = 36                                               # so many pictures of the city stay twice as large: those of the most ground and walls
 LAMPS = np.array([.29, 1, .97])                          # where the street light comes from; 1 on flat ground
 MOST = 4000                                             # corners of a block
 
@@ -96,13 +99,15 @@ def colour(words):
     return np.array([words >> 24, words >> 16 & 255, words >> 8 & 255]) / 255
 
 
-def pack565(c):
+def pack888(c):
+    """as fine as 565, so that equal corners stay equal"""
     c = np.rint(np.clip(c, 0, 1) * (31, 63, 31)).astype(int)
-    return c[..., 0] << 11 | c[..., 1] << 5 | c[..., 2]
+    return (c[..., 0] << 3 | c[..., 0] >> 2) << 16 | (c[..., 1] << 2 | c[..., 1] >> 4) << 8 | c[..., 2] << 3 | c[..., 2] >> 2
 
 
-def sample(picture, uv):
+def sample(picture, uv, way=3):
     h, w = picture.shape[:2]
+    uv = np.stack([np.clip(uv[:, i], 0, .9999) if way >> 4 + i & 1 else 1 - np.abs(uv[:, i] % 2 - 1) * .9999 if way >> 2 + i & 1 else uv[:, i] for i in (0, 1)], 1)
     ij = np.floor(uv * (w, h)).astype(int) % (w, h)
     return picture[ij[:, 1], ij[:, 0], :3] / 255
 
@@ -158,9 +163,10 @@ def kind(part):
     return 0 if s & 0xffff == 1 else 1 if s >> 16 & 0xff > 8 else 2
 
 
-def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, street=()):
+def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, street=(), chrome=False, lively=()):
     """keep: numbers of the models that are needed; stance: how those of a figure are turned when it stands, for the light;
-    street: models whose pictures are kept small"""
+    street: models whose pictures are kept small; chrome: it mirrors as a ball seen from behind the car;
+    lively: which models (or True: all) are people and things that move"""
     b = model.Bank(mdl)
     pictures = [texture.decode(art, p) for p in texture.places(art)]
     if letters:                                         # they shine: only the bands of the ball's picture, dark above and light below one sharp edge
@@ -182,45 +188,79 @@ def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, st
                 if t < len(use):
                     use[t] = max(use[t], kind(part))
     new = {t: t for t in range(len(use))} if keep is None else {t: i for i, t in enumerate(sorted(t for t in seen if t < len(use)))}
-    for data, w, h, flags in run(screen.encode, [pictures[t] for t in new], [limit if t in large or letters and t == len(pictures) - 1 or not street else 32 for t in new], [use[t] for t in new]):
+    size = [0.] * len(use)
+    for m in b.meshes if keep is None else ():
+        for part in m.parts:
+            if part.textures and len(part.tris):
+                p = b.corners(part.buffer)[0][part.tris]
+                n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+                for t in part.textures[:2]:
+                    if t < len(use):
+                        size[t] += float(np.linalg.norm(n, axis=1).sum() + 3 * np.abs(n[:, 1]).sum())
+    if keep is None and max(m.box[3] for m in b.meshes) > 500:          # shop windows and signs shine: brighter than a picture can be lit
+        shine = np.zeros((len(use), 2))
+        for part in (p for m in b.meshes for p in m.parts if p.textures and p.textures[0] < len(use)):
+            shine[part.textures[0]] += len(part.tris), len(part.tris) * (.25 < colour(part.state[6]).max() < .85)
+        for t in np.flatnonzero(shine[:, 1] > .8 * np.maximum(shine[:, 0], 1)):
+            pictures[t] = np.dstack((np.minimum(pictures[t][..., :3] * 1.5, 255).astype(pictures[t].dtype), pictures[t][..., 3:]))
+    fine = set(np.argsort(size)[-FINE:].tolist()) if len(b.meshes) > 20 and keep is None and max(m.box[3] for m in b.meshes) > 500 else set()
+    for data, w, h, flags in run(screen.encode, [pictures[t] for t in new], [limit * 2 if t in fine else limit if t in large or letters and t == len(pictures) - 1 or not street else 32 for t in new], [use[t] for t in new]):
         heads.append(struct.pack("<IHHHH", len(body), w, h, flags, 0))
         body += data + bytes(-len(data) % 32)
     corners = [b.corners(i) for i in range(len(b.buffers))]
     meshes, blocks, batches, verts, index = [], [], [], [], []
     city = max(m.box[3] for m in b.meshes) > 500
     nv = ni = 0
+    ways = {(t, 0): i for t, i in new.items()}          # a picture that also goes on in other ways has a record for each
     for number, m in enumerate(b.meshes):
         first, groups = len(blocks), []
         for part in m.parts if keep is None or number in keep else ():
             if not len(part.tris):
                 continue
             p, uv1, uv2, own = corners[part.buffer]
-            white, black = np.ones((1, 3)), np.zeros((1, 3))
-            baked = white if own is None else np.stack((own >> 16 & 255, own >> 8 & 255, own & 255), 1) / 255
+            around, lamp, glow = (colour(part.state[i])[None] for i in (4, 3, 6))
+            if own is not None and not (own[np.unique(part.tris)] & 0xffffff).any():
+                own = None                              # all nought: no colours, the lamps shine on it
+            baked = None if own is None else np.stack((own >> 16 & 255, own >> 8 & 255, own & 255), 1) / 255
             source = int(part.state[8])                 # where the colours for the lamps and for its own glow come from
             normal = b.normals(part.buffer)
             if stance and normal is not None:
                 normal = normal @ stance[number].T
             up = np.clip((normal @ LAMPS)[:, None] if city else normal[:, 1:2] * 1.4, 0, 1.4 if city else 1) if normal is not None else 1
-            light = np.tile(colour(part.state[4]) * AROUND, (len(p), 1))
-            light = light + (colour(part.state[3])[None], baked, white)[min(source >> 8 & 255, 2)] * ABOVE * up
-            light = light + (colour(part.state[6])[None], baked if own is not None else black, black)[min(source >> 16 & 255, 2)]
+            # the colour of a corner counts only where there is one, else that of the material
+            shone = baked if source >> 8 & 255 == 1 and own is not None else lamp
+            grey = False
+            if lively and (lively is True or number in lively):         # it turns: lit from above and a little on all sides
+                light = ((around * CITY[1] + shone * CITY[2] * np.clip(up + .45, 0, 1)) * LIVELY + (baked if source >> 16 & 255 == 1 and own is not None else glow))
+            elif not city:
+                light = around * AROUND + shone * ABOVE * up + (baked if source >> 16 & 255 == 1 and own is not None else glow)
+            elif source >> 16 & 255 == 1 and own is not None:           # painted light: the demo shows picture times corner, nothing else
+                light = baked * (1 + (shone if lamp.any() else 0) * .5 * up)
+            else:
+                light = (around * CITY[1] + shone * CITY[2] * up) * CITY[0] + glow
+                grey = not glow.any() and max(np.ptp(around), np.ptp(shone, axis=1).max()) < .03
+            light = np.broadcast_to(light, (len(p), 3))
             light = np.minimum(light, 1)
-            uv, pic = uv1, part.textures[0] if part.textures else 0xffff
+            uv, pic, way = uv1, part.textures[0] if part.textures else 0xffff, part.ways[0] if part.textures else 3
             if len(part.textures) > 1 and uv2 is not None and uv1 is not None:
-                light = light * sample(small[pic], uv1)   # two layers become one: the soft one goes into the corners
-                uv, pic = uv2, part.textures[1]
+                light = light * sample(small[pic], uv1, way)   # two layers become one: the soft one goes into the corners
+                uv, pic, way = uv2, part.textures[1], part.ways[1]
+            if way & 64:
+                uv = None
             if uv is None and pic != 0xffff and normal is not None:     # chrome: the picture of a ball
                 near = p - (p[part.tris].reshape(-1, 3).min(0) + p[part.tris].reshape(-1, 3).max(0)) / 2
                 uv = ((.5, .5) + np.clip(normal[:, :2] * (.06, -.03) + near[:, :2] * (.02, .3), -.45, .45) if letters and number < 16
+                      else (.5, .5) + np.clip(normal[:, :2] * (.46, -.46), -.46, .46) if chrome
                       else (.5, .38) + np.clip(normal[:, :2] * (.2, -.1) + near[:, :2] * (.04, .17), -.36, .36))
             if letters and number < 16 and pic != 0xffff:
                 pic, light = len(pictures) - 1, light * (.3 + .7 * np.abs(normal[:, 2:3])) if normal is not None else light
             if uv is None:
                 uv, pic = np.zeros((len(p), 2)), 0xffff
+            if pic != 0xffff:
+                pic = (pic, way & 60 | (64 if int(part.state[0]) & 0xffff == 0x104 else 0))
             for tris in [t for f in (facing(p, part.tris) if kind(part) == 0 else [part.tris]) for t in split(p, f)]:
-                groups.append((p, uv, light, pic, tris, kind(part) | (int(part.state[3]) & 255) << 8))
-        groups.sort(key=lambda g: g[5] & 255 == 2 and g[3] != 0xffff)       # signs on a dark pane come after it
+                groups.append((p, uv, light, pic, tris, kind(part) | (4 if grey else 0) | (int(part.state[3]) & 255) << 8))
+        groups.sort(key=lambda g: g[5] & 3 == 2 and g[3] != 0xffff)       # signs on a dark pane come after it
         pile, room = [], 0
         for g in groups + [None]:                       # small parts share a block
             n = 0 if g is None else len(np.unique(g[4]))
@@ -234,10 +274,13 @@ def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, st
                     used, t = np.unique(tris, return_inverse=True)
                     t = t.reshape(-1, 3)
                     u = uv[used].astype(np.float64)
-                    u -= np.round((u.min(0) + u.max(0)) / 2)
-                    v = np.zeros(len(used), [("p", "<i2", 3), ("c", "<u2"), ("uv", "<i2", 2)])
+                    way = pic[1] if pic != 0xffff else 0
+                    for i in (0, 1):                    # near nought, there they are exact; a mirrored one by two at a time, one that ends not at all
+                        step = 0 if way >> 4 + i & 1 else 2 if way >> 2 + i & 1 else 1
+                        u[:, i] -= step and step * np.round((u[:, i].min() + u[:, i].max()) / 2 / step)
+                    v = np.zeros(len(used), [("p", "<i2", 3), ("uv", "<i2", 2), ("zero", "<u2"), ("c", "<u4")])
                     v["p"] = np.rint((p[used] - mid) / scale)
-                    v["c"] = pack565(light[used])
+                    v["c"] = pack888(light[used])
                     v["uv"] = np.clip(np.rint(u * 1024), -32768, 32767)
                     v, same = np.unique(v, return_inverse=True)     # corners differed in what is no longer kept
                     t = same.reshape(-1)[t]
@@ -245,10 +288,14 @@ def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, st
                     if not len(t):
                         continue
                     row, large = ordered(strips(t), v["p"] * scale)
+                    old, at_ = np.unique(row & 0x7fff, return_index=True)       # numbered as they are needed: from afar only the first ones are
+                    turn = np.zeros(len(v), int)
+                    turn[old[np.argsort(at_)]] = np.arange(len(old))
+                    v, row = v[old[np.argsort(at_)]], turn[row & 0x7fff] | row & 0x8000
                     row += count
                     verts.append(v.tobytes())
                     index.append(row.astype("<u2").tobytes())
-                    batches.append(struct.pack("<HHIH4bH", new.get(pic, 0xffff), how, ni, len(row), *(cone(p, tris) if how & 255 == 0 else (0, 0, 0, 127)), large))
+                    batches.append(struct.pack("<HHIH4bH", 0xffff if pic == 0xffff else ways.setdefault(pic, len(ways)), how, ni, len(row), *(cone(p, tris) if how & 3 == 0 else (0, 0, 0, 127)), large))
                     ni, nv, count = ni + len(row), nv + len(v), count + len(v)
                 blocks.append(struct.pack("<5f2I2H", *mid, radius, scale, start, nb, count, len(batches) - nb))
                 pile, room = [], 0
@@ -256,7 +303,10 @@ def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, st
                 pile.append(g)
                 room += n
         meshes.append(struct.pack("<4f2I", *m.box[:4], first, len(blocks) - first))
-    out = b"CTM1" + struct.pack("<7I", len(heads), len(meshes), len(blocks), len(batches), nv, ni, len(body))
+    for (t, way), i in list(ways.items())[len(new):]:
+        place, w, h, flags, _ = struct.unpack("<IHHHH", heads[new[t]])
+        heads.append(struct.pack("<IHHHH", place, w, h, flags | way << 6, 0))
+    out = b"CTM2" + struct.pack("<7I", len(heads), len(meshes), len(blocks), len(batches), nv, ni, len(body))
     out += b"".join(heads + meshes + blocks + batches + verts + index)
     return out + bytes(-len(out) % 32) + body, len(body)
 
@@ -284,11 +334,11 @@ def convert(read, banks=BANKS, limit=64, pool=None, progress=lambda part: None, 
     def later(call, *args):
         return pool.submit(call, *args).result if pool else lambda: call(*args)
     files = {n: read(n) for n in {n for n, _ in city.MOVES}}
-    rest = [later(city.moves, files), later(sound.sounds, {n: read(n) for n in {n for n, _ in sound.SOUNDS}})] + [later(sound.music, read(n)) for n in sound.MUSIC]
+    rest = [later(city.moves, files), later(sound.sounds, {n: read(n) for n in {n for n, _ in sound.SOUNDS} | set(sound.ENGINE)})] + [later(sound.music, read(n)) for n in sound.MUSIC]
     still = [turn for turn, _ in figure.pose(motion.read(files["fcvdata.bin"])[105].sample(0))]
     for i, n in enumerate(banks):
         stance = {f + p: turn for f in PEOPLE.get(n, ()) for p, turn in zip(figure.PARTS, still)}
-        data, pictures = bank(read(f"bank{n}.mdl"), read(f"bank{n}.art"), NEAR.get(n, limit), run, KEEP.get(n), stance, n == "00", STREET if n == "00" else ())
+        data, pictures = bank(read(f"bank{n}.mdl"), read(f"bank{n}.art"), NEAR.get(n, limit), run, KEEP.get(n), stance, n == "00", STREET if n == "00" else (), n == "80", STREET if n == "00" else n in ("07", "51", "60", "72"))
         put(f"BANK{n}.CTM", data, .7 * (i + 1) / len(banks), f", of these pictures {pictures / 1024:.0f} KB")
     needs = [{f: read("../" + f if f.endswith(".avi") else f) for f in screen.needs(n)} for n in screen.PACKS]
     for name, data in run(screen.pack, screen.PACKS, needs):

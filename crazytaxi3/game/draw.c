@@ -10,13 +10,13 @@
 #include "game.h"
 #define NEARZ 4.f
 #define FAR 12000.f                                      /* at most; nearer where too much is to be seen */
-#define MOST 56000                                      /* corners in a frame: 32 bytes each in video memory */
+#define MOST 52000                                      /* corners in a frame: 32 bytes each in video memory */
 typedef struct { float x, y, d, w, u, v; uint32_t c, out; } Point;
 typedef struct { const Bank *b; int mesh, mode; uint32_t tint; float light, at[3]; matrix_t m; } Job;                          /* mode 0: city, 1: a model in it, 2: sky, 3: on the screen, 4: one model that has its place in the city */
 typedef struct { const pvr_poly_hdr_t *h; float xy[8], u0, v0, u1, v1; uint32_t c; } Quad;
 static Point point[4096] __attribute__((aligned(32)));
 static Job job[640] __attribute__((aligned(32))); static Quad quad[224]; static int jobs, quads, low_quads;
-static matrix_t view __attribute__((aligned(32))), flat __attribute__((aligned(32)));
+static matrix_t sight __attribute__((aligned(32))), view __attribute__((aligned(32))), flat __attribute__((aligned(32)));
 static pvr_poly_hdr_t beam __attribute__((aligned(32))); static int lamps; static float glow[9][7][3];
 static float eye[3], right[3], up[3], ahead[3], zoom_ = 540; static pvr_poly_hdr_t plain __attribute__((aligned(32)));
 int corners, lost, shown; float range = FAR; static uint32_t shade[3]; static int shaded;
@@ -51,7 +51,7 @@ void *load(const char *name, uint32_t *size) {
 
 void bank_load(Bank *b, const char *name, int fog) {
     uint32_t size, *h = load(name, &size);
-    if (size < 32 || memcmp(h, "CTM1", 4)) stop("not a model file:", name);
+    if (size < 32 || memcmp(h, "CTM2", 4)) stop("not a model file:", name);
     memcpy(b, h + 1, 28);
     const PicRec *pic = (const PicRec *)(h + 8);
     b->mesh = (const MeshRec *)(pic + b->pics);
@@ -79,6 +79,9 @@ void bank_load(Bank *b, const char *name, int fog) {
             c.txr.mipmap = PVR_MIPMAP_ENABLE;
             if (!fog) c.txr.mipmap_bias = PVR_MIPBIAS_0_50;
             c.txr.env = i % 3 == 2 ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE;
+            c.txr.uv_flip = (t->flags & 256 ? PVR_UVFLIP_U : 0) | (t->flags & 512 ? PVR_UVFLIP_V : 0);
+            c.txr.uv_clamp = (t->flags & 1024 ? PVR_UVCLAMP_U : 0) | (t->flags & 2048 ? PVR_UVCLAMP_V : 0);
+            if (t->flags & 4096 && i % 3 == 2) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; }       /* a shine */
         } else pvr_poly_cxt_col(&c, lists[i % 3]);
         c.gen.culling = PVR_CULLING_NONE;
         c.gen.fog_type = fog ? PVR_FOG_TABLE : PVR_FOG_DISABLE;
@@ -106,6 +109,8 @@ void bank_load(Bank *b, const char *name, int fog) {
             o->corner = k->corner + low;
             o->corners = high - low + 1;
             o->low = low;
+            o->large = 0;
+            for (uint32_t n = t->first; n < t->first + t->large; n++) if ((b->index[n] & 0x7fff) - low >= o->large) o->large = (b->index[n] & 0x7fff) - low + 1;
         }
     }
     /* the pictures are in video memory now */
@@ -166,11 +171,6 @@ void pack_free(Pack *p) {
 }
 
 /* ------------------------------------------------------------------ drawing */
-static inline uint32_t colour(uint16_t c) {
-    uint32_t r = c >> 11, g = c >> 5 & 63, b = c & 31;
-    return 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-}
-
 static inline void put(const Point *p, uint32_t flags) {
     pvr_vertex_t *o = pvr_dr_target();
     o->flags = flags; o->x = p->x * p->w; o->y = p->y * p->w; o->z = p->w;
@@ -219,31 +219,93 @@ static inline int behind(const BatchRec *t, const Bound *o, const float *e) {
     return d > 0 && d * d > (x * x + y * y + z * z) * t->limit * t->limit;
 }
 
+static void header(const Bank *b, const BatchRec *t, const pvr_poly_hdr_t **last) {
+    const pvr_poly_hdr_t *h = &b->head[(t->pic < b->pics ? t->pic : b->pics) * 3 + (t->kind & 3)];
+    if (h == *last) return;
+    pvr_poly_hdr_t *q = (pvr_poly_hdr_t *)pvr_dr_target(); *q = *h; pvr_dr_commit(q); *last = h;
+}
+
+/* corners as the graphics chip wants them: place on the screen, 1 / depth, u, v, colour. Most of the time of a picture is spent here and in rows() */
+static inline void ready(const Corner *v, uint32_t *to, int n, uint32_t alpha) {
+    register float part __asm__("fr2") = 1 / 1024.f;
+    uint32_t skip = 60, t0, t1; to += 7;
+    __asm__ volatile(
+        ".align 4\n"
+        "1: mov.w @%[v]+,r0\n   mov.w @%[v]+,%[t0]\n   lds r0,fpul\n   float fpul,fr4\n"
+        "   lds %[t0],fpul\n    mov.w @%[v]+,r0\n      float fpul,fr5\n  mov.w @%[v]+,%[t0]\n"
+        "   lds r0,fpul\n       float fpul,fr6\n       mov.w @%[v]+,r0\n lds %[t0],fpul\n"
+        "   fldi1 fr7\n         float fpul,fr0\n       add #2,%[v]\n     lds r0,fpul\n"
+        "   ftrv xmtrx,fv4\n    float fpul,fr1\n       mov.l @%[v]+,%[t1]\n"
+        "   fmul fr2,fr0\n      mov %[v],r0\n          fmov fr6,fr3\n    add #64,r0\n"
+        "   fmul fr6,fr3\n      or %[a],%[t1]\n        fmul fr2,fr1\n    pref @r0\n"
+        "   fsrra fr3\n         mov.l %[t1],@-%[to]\n  dt %[n]\n         fmov.s fr1,@-%[to]\n"
+        "   fmul fr3,fr4\n      fmov.s fr0,@-%[to]\n   fmul fr3,fr5\n    fmov.s fr3,@-%[to]\n"
+        "   fmov.s fr5,@-%[to]\n fmov.s fr4,@-%[to]\n  mov.l %[f],@-%[to]\n bf.s 1b\n         add %[s],%[to]\n"
+        : [v] "+r"(v), [to] "+r"(to), [n] "+r"(n), [t0] "=&r"(t0), [t1] "=&r"(t1), "+f"(part)
+        : [a] "r"(alpha), [s] "r"(skip), [f] "r"(PVR_CMD_VERTEX) : "r0", "fr0", "fr1", "fr3", "fr4", "fr5", "fr6", "fr7", "fpul", "t", "memory");
+}
+
+static void tint(uint32_t *p, int n) {
+    if (shade[0] == shade[1] && shade[1] == shade[2] && shade[0] <= 256) {           /* only darker: two colours at once, nothing to be cut off */
+        for (const uint32_t m = 0xff00ff, k = shade[0]; n > 0; n--, p += 8) { uint32_t c = p[6]; p[6] = (c & 0xff000000) | ((c & m) * k >> 8 & m) | ((c & 0xff00) * k >> 8 & 0xff00); }
+        return;
+    }
+    for (; n > 0; n--, p += 8) {
+        uint32_t c = p[6], r = (c >> 16 & 255) * shade[0] >> 8, g = (c >> 8 & 255) * shade[1] >> 8, l = (c & 255) * shade[2] >> 8;
+        p[6] = (c & 0xff000000) | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (l > 255 ? 255 : l);
+    }
+}
+
+/* rows of triangles straight to the graphics chip, 8 bytes at once; its door is 8 MB wide, so that the place only has to grow */
+static inline void rows(const uint16_t *k, int n, const char *base) {
+    uint32_t to = (pvr_dr_addr ^ 32) + 32, five = 5, t0;
+    __asm__ volatile(
+        "fschg\n"
+        ".align 4\n"
+        "1: mov.w @%[k]+,%[t0]\n mov %[mask],r0\n     and %[t0],r0\n       shld %[five],r0\n"
+        "   add %[b],r0\n        cmp/pz %[t0]\n         fmov.d @r0+,dr0\n    fmov.d @r0+,dr2\n"
+        "   fmov.d @r0+,dr4\n    fmov.d @r0+,dr6\n      fmov.d dr6,@-%[to]\n fmov.d dr4,@-%[to]\n"
+        "   fmov.d dr2,@-%[to]\n bt.s 2f\n              fmov.d dr0,@-%[to]\n mov.l %[e],@%[to]\n"
+        "2: dt %[n]\n            pref @%[to]\n          bf.s 1b\n            add #64,%[to]\n"
+        "fschg\n"
+        : [k] "+r"(k), [n] "+r"(n), [to] "+r"(to), [t0] "=&r"(t0)
+        : [b] "r"(base), [mask] "r"(0x7fff), [five] "r"(five), [e] "r"(PVR_CMD_VERTEX_EOL)
+        : "r0", "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "t", "memory");
+    pvr_dr_addr = ((to - 64) & 32) | (pvr_dr_addr & ~32);
+}
+
+static void batch_whole(const Bank *b, uint32_t j, int far, const pvr_poly_hdr_t **last) {
+    const BatchRec *t = &b->batch[j]; const Bound *o = &b->bound[j];
+    const int n = far ? o->large : o->corners, count = far ? t->large : t->count;
+    if (!count) return;
+    ready(&b->corner[o->corner], (uint32_t *)point, n, (uint32_t)t->alpha << 24);
+    if (shaded) tint((uint32_t *)point, n);
+    header(b, t, last);
+    corners += count; shown++;
+    rows(&b->index[t->first], count, (const char *)point - (o->low << 5));
+}
+
 static void batch(const Bank *b, uint32_t j, int whole, int far, const pvr_poly_hdr_t **last) {
     const BatchRec *t = &b->batch[j];
     const Bound *o = &b->bound[j];
     if (corners + (int)t->count > MOST) { lost++; return; }
+    if (whole) { batch_whole(b, j, far, last); return; }
     const Corner *v = &b->corner[o->corner];
     for (int i = 0; i < o->corners; i++, v++) {
         register float x __asm__("fr4") = v->x, y __asm__("fr5") = v->y, z __asm__("fr6") = v->z, w __asm__("fr7") = 1;
         __asm__ volatile("ftrv xmtrx,fv4" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
         Point *p = &point[i];
         p->x = x; p->y = y; p->d = z; p->w = 1 / z;
-        p->u = v->u * (1 / 1024.f); p->v = v->v * (1 / 1024.f); p->c = (colour(v->c) & 0xffffff) | (uint32_t)t->alpha << 24;
+        p->u = v->u * (1 / 1024.f); p->v = v->v * (1 / 1024.f); p->c = v->c | (uint32_t)t->alpha << 24;
         if (shaded) {
             uint32_t r = (p->c >> 16 & 255) * shade[0] >> 8, g = (p->c >> 8 & 255) * shade[1] >> 8, l = (p->c & 255) * shade[2] >> 8;
             p->c = (p->c & 0xff000000) | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (l > 255 ? 255 : l);
         }
     }
-    const pvr_poly_hdr_t *h = &b->head[(t->pic < b->pics ? t->pic : b->pics) * 3 + t->kind];
-    if (h != *last) { pvr_poly_hdr_t *q = (pvr_poly_hdr_t *)pvr_dr_target(); *q = *h; pvr_dr_commit(q); *last = h; }
+    header(b, t, last);
     const int low = o->low;
     const uint16_t *k = &b->index[t->first], *end = k + (far ? t->large : t->count);
     shown++;
-    if (whole) {
-        for (; k < end; k++) put(&point[(*k & 0x7fff) - low], *k & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
-        return;
-    }
     const Point *a = NULL, *c = NULL;
     for (; k < end; k++) {
         const Point *p = &point[(*k & 0x7fff) - low];
@@ -253,35 +315,96 @@ static void batch(const Bank *b, uint32_t j, int whole, int far, const pvr_poly_
     }
 }
 
-/* one list of something */
-static void model(const Job *q, int kind) {
-    const pvr_poly_hdr_t *last = NULL;
+/* the lamps of a district colour all that has no light painted into it (kind & 4) while the taxi is there: in the demo the
+   whole view changes within a second. Its brightness is kept apart; a part of the city is done in each picture */
+float lamp[3] = { 1, 1, .61f };
+void lamps_colour(Bank *b, const float to[3], float dt) {
+    static uint8_t *grey; static uint32_t at, next, left;
+    if (!grey) {
+        uint32_t n = 0, i = 0;
+        for (uint32_t j = 0; j < b->batches; j++) if (b->batch[j].kind & 4) n += b->bound[j].corners;
+        if (!(grey = malloc(n + 1))) stop("not enough memory for", "the lamps");
+        for (uint32_t j = 0; j < b->batches; j++) if (b->batch[j].kind & 4) for (int k = 0; k < b->bound[j].corners; k++) grey[i++] = b->corner[b->bound[j].corner + k].c >> 16;
+    }
+    for (int i = 0; i < 3; i++) {
+        float d = to[i] - lamp[i], most = dt * (i ? .3f : .6f);
+        if (fabsf(d) > .001f) { lamp[i] += fmaxf(-most, fminf(most, d)); left = b->batches; }
+    }
+    const uint32_t r = lamp[0] * 256, g = lamp[1] * 256, l = lamp[2] * 256;
+    for (int work = 20000; work > 0 && left; left--) {
+        if (at >= b->batches) at = next = 0;
+        const int gray = b->batch[at].kind & 4; const Bound *o = &b->bound[at++];
+        work -= 8;
+        if (!gray) continue;
+        Corner *c = (Corner *)&b->corner[o->corner]; const uint8_t *k = grey + next; next += o->corners; work -= o->corners;
+        for (int n = o->corners; n; n--, c++) { uint32_t w = *k++; c->c = (w * r << 8 & 0xff0000) | (w * g & 0xff00) | w * l >> 8; }
+    }
+}
+
+/* what is seen of everything is found once in a picture, then drawn list by list */
+#define PARTS 6000
+typedef struct { uint32_t batch; uint16_t block, job; uint8_t whole, far; int16_t next; } Part;
+static Part part[PARTS]; static int parts, first_[2][3], end_[2][3];       /* models, city; each kind */
+
+static void find(int n) {
+    const Job *q = &job[n];
     const Bank *b = q->b;
-    const int city = q->mode == 0 || q->mode == 4;
+    const int city = q->mode == 0 || q->mode == 4, large = !q->mode;
     uint32_t m = q->mode ? q->mesh : 0, to = q->mode ? m + 1 : b->meshes;
-    for (int i = 0; i < 3; i++) shade[i] = (q->tint >> (16 - 8 * i) & 255) * q->light * (256 / 255.f);
-    shaded = q->light != 1 || q->tint != 0xffffff;
     float e[3] = { eye[0], eye[1], eye[2] };
     if (q->mode == 1) for (int i = 0; i < 3; i++) e[i] = (eye[0] - q->m[3][0]) * q->m[i][0] + (eye[1] - q->m[3][1]) * q->m[i][1] + (eye[2] - q->m[3][2]) * q->m[i][2];
     for (; m < to; m++) for (uint32_t i = b->mesh[m].first; i < b->mesh[m].first + b->mesh[m].count; i++) {
         const BlockRec *k = &b->block[i];
-        int s = city ? seen(k->x, k->y, k->z, k->r, range) : q->mode == 1 ? seen(q->at[0], q->at[1], q->at[2], sqrtf(k->x * k->x + k->y * k->y + k->z * k->z) + k->r, range) : q->mode == 2 ? 2 : 1, ready = 0;
+        int s = city ? seen(k->x, k->y, k->z, k->r, range) : q->mode == 1 ? seen(q->at[0], q->at[1], q->at[2], sqrtf(k->x * k->x + k->y * k->y + k->z * k->z) + k->r, range) : q->mode == 2 ? 2 : 1;
         if (!s) continue;
-        for (uint32_t j = k->batch; j < k->batch + k->batches; j++) {
-            const Bound *o = &b->bound[j];
-            if (b->batch[j].kind != kind || ((q->mode < 2 || city) && q->light > 0 && behind(&b->batch[j], o, e))) continue;
-            /* small things vanish earlier */
-            int t = !city ? s : seen(o->x, o->y, o->z, o->r, o->r * 100 < range ? o->r * 100 : range);
-            if (!t) continue;
-            if (!ready) {
-                mat_load(q->mode == 3 ? &flat : &view);
-                if (q->mode) mat_apply(&q->m);
-                mat_translate(k->x, k->y, k->z);
-                mat_scale(k->scale, k->scale, k->scale);
-                ready = 1;
-            }
-            batch(b, j, t == 1, !q->mode && depth > o->r * 12, &last);
+        const float away = depth;
+        if (city) mat_load(&sight);
+        const Bound *o = &b->bound[k->batch];
+        for (uint32_t j = k->batch; j < k->batch + k->batches; j++, o++) {
+            int t = s; float d = away;
+            __builtin_prefetch(o + 2);
+            if (city) {                                 /* as seen(), with the matrix; small things vanish earlier */
+                register float x __asm__("fr4") = o->x, y __asm__("fr5") = o->y, z __asm__("fr6") = o->z, w __asm__("fr7") = 1;
+                __asm__ volatile("ftrv xmtrx,fv4" : "+f"(x), "+f"(y), "+f"(z), "+f"(w));
+                const float l = o->r; d = z;
+                if (d - l > range || d - l > l * 100 || d + l < NEARZ) continue;
+                if (fabsf(x) - d * 320 > l * edge[0] || fabsf(y) - d * 240 > l * edge[1]) continue;
+                t = d - l >= NEARZ ? 1 : 2;
+            } else if (q->mode == 1 && d > o->r * 90) continue;
+            const BatchRec *c = &b->batch[j];
+            if ((q->mode < 2 || city) && q->light > 0 && behind(c, o, e)) continue;
+            if (parts == PARTS) { lost++; return; }
+            int kind = c->kind & 3;
+            part[parts] = (Part){ j, i, n, t == 1, large ? d > o->r * 12 : q->mode == 1 && d > o->r * 45, -1 };
+            if (first_[large][kind] < 0) first_[large][kind] = parts; else part[end_[large][kind]].next = parts;
+            end_[large][kind] = parts++;
         }
+    }
+}
+
+static void find_all(void) {
+    parts = 0; memset(first_, -1, sizeof first_);
+    for (int i = 0; i < jobs; i++) if (job[i].mode) find(i);           /* first, so that they are not left out */
+    for (int i = 0; i < jobs; i++) if (!job[i].mode) find(i);
+}
+
+static void draw(int large, int kind) {
+    const pvr_poly_hdr_t *last = NULL; int of = -1, block = -1;
+    for (int i = first_[large][kind]; i >= 0; i = part[i].next) {
+        const Part *p = &part[i]; const Job *q = &job[p->job]; const Bank *b = q->b;
+        if (p->job != of) {
+            of = p->job; block = -1;
+            for (int k = 0; k < 3; k++) shade[k] = (q->tint >> (16 - 8 * k) & 255) * q->light * (256 / 255.f);
+            shaded = q->light != 1 || q->tint != 0xffffff;
+        }
+        if (p->block != block) {
+            const BlockRec *k = &b->block[block = p->block];
+            mat_load(q->mode == 3 ? &flat : &view);
+            if (q->mode) mat_apply(&((Job *)q)->m);
+            mat_translate(k->x, k->y, k->z);
+            mat_scale(k->scale, k->scale, k->scale);
+        }
+        batch(b, p->batch, p->whole, p->far, &last);
     }
 }
 
@@ -386,7 +509,7 @@ void add_lamps(void) {
     float s = sinf(yaw), c = cosf(yaw);
     lamps = 1;
     for (int i = 0; i < 9; i++) for (int k = 0; k < 7; k++) {
-        float d = 24 + i * 42, w = (k - 3) * (9 + i * 10), *p = glow[i][k];
+        float d = 24 + i * 42, w = (k - 3) * (3 + i * 4.7f), *p = glow[i][k];
         p[0] = pos[0] + s * d + c * w; p[2] = pos[2] + c * d - s * w;
         p[1] = ground(p[0], p[2], pos[1] + 30, NULL);
         p[1] = p[1] < -1e5f ? pos[1] : p[1] + .4f + i * .15f;
@@ -394,7 +517,7 @@ void add_lamps(void) {
 }
 
 static void lamps_draw(void) {
-    static const float along[9] = { 0, .8f, 1, 1, .9f, .7f, .45f, .2f, 0 }, across[7] = { 0, .6f, 1, 1, 1, .6f, 0 };
+    static const float along[9] = { 0, .8f, 1, 1, .9f, .7f, .45f, .2f, 0 }, across[7] = { 0, .85f, 1, 1, 1, .85f, 0 };
     for (int pass = 0; pass < 2; pass++) {
         pvr_poly_hdr_t *o = (pvr_poly_hdr_t *)pvr_dr_target(); *o = beam; pvr_dr_commit(o);
         for (int i = 0; i < 8; i++) for (int k = 0; k < 7; k++) for (int j = 0; j < 2; j++) {
@@ -443,10 +566,11 @@ void sprite(const Pack *p, int n, float x, float y, float w, float h, uint32_t c
 void box(float x, float y, float w, float h, uint32_t c) { sprite(NULL, 0, x, y, w, h, c); }
 
 void draw_init(void) {
-    pvr_init_params_t p = { { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1920 * 1024, 0, 0, 0, 3 };
+    pvr_init_params_t p = { { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1792 * 1024, 0, 0, 0, 3 };
     vid_set_mode(DM_640x480, PM_RGB565);
     pvr_init(&p);
     PVR_SET(PVR_PT_ALPHA_REF, 0x80);
+    pvr_set_zclip(.00001f);                             /* the sky is 28,000 away: before the background, not behind it */
     pvr_poly_cxt_t c;
     pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
     c.gen.culling = PVR_CULLING_NONE;
@@ -460,11 +584,17 @@ void draw_init(void) {
     flat[3][0] = 1600; flat[3][1] = 1200; flat[3][2] = 5; flat[3][3] = 1;
 }
 
+#ifdef TOUR
+int spent[8];
+void spend(int n) { static uint64_t last; uint64_t t = timer_us_gettime64(); if (n) spent[n] += (int)(t - last); last = t; }
+#endif
+
 /* back: colour of what is behind everything, and of the haze */
 void frame(uint32_t back) {
     float r = (back >> 16 & 255) / 255.f, g = (back >> 8 & 255) / 255.f, b = (back & 255) / 255.f;
     corners = lost = shown = 0;
-    pvr_wait_ready();
+    find_all(); CLOCK(3);
+    uint64_t w = timer_us_gettime64(); pvr_wait_ready(); int waited = (int)(timer_us_gettime64() - w); CLOCK(4);
     pvr_set_bg_color(r, g, b);
     pvr_fog_table_color(1, r, g, b);
     pvr_fog_table_linear(range * .8f, range);
@@ -472,8 +602,10 @@ void frame(uint32_t back) {
     for (int kind = 0; kind < 3; kind++) {
         pvr_list_begin(kind == 0 ? PVR_LIST_OP_POLY : kind == 1 ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
         if (kind == 2) { patches_draw(); puffs_draw(); if (lamps) lamps_draw(); }
-        for (int i = 0; i < jobs; i++) if (job[i].mode) model(&job[i], kind);       /* first, so that they are not left out */
-        for (int i = 0; i < jobs; i++) if (!job[i].mode) model(&job[i], kind);
+        draw(0, kind);
+        CLOCK(5);
+        draw(1, kind);
+        CLOCK(6);
         if (kind == 2) for (int i = 0; i < quads; i++) {
             const Quad *q = &quad[i];
             pvr_poly_hdr_t *o = (pvr_poly_hdr_t *)pvr_dr_target(); *o = *q->h; pvr_dr_commit(o);
@@ -486,9 +618,12 @@ void frame(uint32_t back) {
         }
         pvr_list_finish();
     }
-    pvr_scene_finish();
-    if (lost || corners > MOST * .85f) range = fmaxf(range * .95f, 1500);
-    else if (corners < MOST * .75f) range = fminf(range * 1.01f, FAR);
+    pvr_scene_finish(); CLOCK(7);
+    /* sees as far as there is time for 60 pictures a second, but at least 600 m if they fit into the video memory */
+    static uint64_t since; uint64_t t = timer_us_gettime64(); int took = (int)(t - since) - waited; since = t;
+    if (lost || corners > MOST * .92f) range = fmaxf(range * .95f, 1500);
+    else if (took > 15800 && range > 6000) range = fmaxf(range * .97f, 6000);
+    else if (corners < MOST * .84f && took < 14800) range = fminf(range * 1.01f, FAR);
     jobs = quads = low_quads = patches = puffs = 0;
 }
 
@@ -510,6 +645,12 @@ void look(const float *from, const float *to, float zoom) {
         view[i][1] = -up[i] * zoom + ahead[i] * 240;
         view[i][2] = ahead[i];
         for (int k = 0; k < 3; k++) m[k] -= view[i][k] * from[i];
+    }
+    /* x, y and depth from the middle of the screen, for find() */
+    memset(sight, 0, sizeof sight); sight[3][3] = 1;
+    for (int i = 0; i < 3; i++) {
+        sight[i][0] = right[i] * zoom; sight[i][1] = up[i] * zoom; sight[i][2] = ahead[i];
+        for (int k = 0; k < 3; k++) sight[3][k] -= sight[i][k] * from[i];
     }
     view[3][0] = m[0]; view[3][1] = m[1]; view[3][2] = m[2]; view[3][3] = 1;
 }

@@ -17,6 +17,7 @@ class Part:
     textures: list              # numbers in bankNN.art
     buffer: int
     tris: np.ndarray
+    ways: list                  # for each texture: bits 0, 1 repeated in u, v; 2, 3 mirrored; 4, 5 only its edge goes on; 6: it is a mirrored ball
 
 
 @dataclass
@@ -77,7 +78,7 @@ class Bank:
         mark, *box = struct.unpack_from("<I7f", d, p)
         if mark >> 16 != 0xcc00:
             raise ValueError("unknown part in the model file")
-        state, textures = struct.unpack_from("<9I", d, p + 32), []
+        state, textures, ways = struct.unpack_from("<9I", d, p + 32), [], []
         p += 68
         while True:                             # stages of textures, then the triangles
             word, = struct.unpack_from("<I", d, p)
@@ -85,13 +86,14 @@ class Bank:
                 break
             if word >> 31:
                 textures.append(word & 0xfff)
+                ways.append(word >> 21 & 63 | word >> 24 & 64)
             p += 16 if word >> 31 else 12
         n, = struct.unpack_from("<I", d, p + 4)
         row = struct.unpack_from(f"<{n}H", d, p + 8)
         buffer = word & 0xfff
         if buffer >= len(self.buffers) or n and max(row) >= self.buffers[buffer][1]:
             raise ValueError("a triangle without corners in the model file")
-        return Part(tuple(box), state, textures, buffer, triangles(word >> 28, row)), p + 8 + (2 * n + 3) // 4 * 4
+        return Part(tuple(box), state, textures, buffer, triangles(word >> 28, row), ways), p + 8 + (2 * n + 3) // 4 * 4
 
     def corners(self, i):
         """places, first and second place in the picture (or None), colours (or None)"""

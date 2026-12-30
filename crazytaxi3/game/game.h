@@ -8,21 +8,31 @@ extern float pos[3], yaw, speed, turn, slide, hop_; extern int bumps, dashing, d
 void  world_load(void);
 void  world_start(const float *at);                     /* place and direction */
 float ground(float x, float z, float top, float *n);
+void  before_walls(float *a, const float *b);
 void  drive(float dt, float steer, float gas, float brake, int back);
 void  dash(void);
 void  drift(float side);
+void  shift(void);                                      /* gear from R to D */
 void  hop(void);
 void  shove(float x, float z, float slower);             /* somebody hit the taxi */
 void  stand(matrix_t m);
 void  placed(matrix_t m, const float *at, float a);      /* z of the model looks along a */
+
+/* where the time goes, for tests */
+#ifdef TOUR
+extern int spent[8]; void spend(int n);
+#define CLOCK(n) spend(n)
+#else
+#define CLOCK(n) (void)0
+#endif
 
 /* draw.c */
 typedef struct { uint32_t place; uint16_t w, h, flags, zero; } PicRec;
 typedef struct { float x, y, z, r; uint32_t first, count; } MeshRec;
 typedef struct { float x, y, z, r, scale; uint32_t corner, batch; uint16_t corners, batches; } BlockRec;
 typedef struct { uint16_t pic; uint8_t kind, alpha; uint32_t first; uint16_t count; int8_t dir[3], limit; uint16_t large; } BatchRec;
-typedef struct { int16_t x, y, z; uint16_t c; int16_t u, v; } Corner;
-typedef struct { float x, y, z, r; uint32_t corner; uint16_t corners, low; } Bound;
+typedef struct { int16_t x, y, z, u, v, zero; uint32_t c; } Corner;
+typedef struct { float x, y, z, r; uint32_t corner; uint16_t corners, low, large; } Bound;
 typedef struct {
     uint32_t pics, meshes, blocks, batches, corners, indices, bytes;
     const MeshRec *mesh; const BlockRec *block; const BatchRec *batch; const Corner *corner; const uint16_t *index;
@@ -36,6 +46,8 @@ void  stop(const char *what, const char *name) __attribute__((noreturn));
 void *load(const char *name, uint32_t *size);
 void  draw_init(void);
 void  bank_load(Bank *b, const char *name, int fog);
+void  lamps_colour(Bank *b, const float to[3], float dt);
+extern float lamp[3];
 void  bank_free(Bank *b);
 void  pack_load(Pack *p, const char *name);
 void  pack_free(Pack *p);
@@ -69,9 +81,9 @@ enum { FREE, BOARDS, RIDES, LEAVES };
 #define LOOKS 6
 extern Bank people, angel;
 #define MOST_GUESTS 4
-typedef struct { int state, customer, goal, look[MOST_GUESTS], out[MOST_GUESTS], side; float t, limit, clock, fare, far_, at[3], from[3], heading; int done, rating; double tip;
+typedef struct { int state, customer, goal, look[MOST_GUESTS], out[MOST_GUESTS], side; float t, limit, clock, fare, far_, at[3], from[3], heading; int done, rating; float tip;
                  int guests, stops, stop; uint8_t to[3]; } Ride;       /* guests: how many got in; stop: which of the stops is next; out: who has left */
-extern Ride ride; extern double earned; extern int served;
+extern Ride ride; extern long earned; extern int served;                              /* earned: in cents; double must not be used, sine and cosine would fail beside it */
 void  moves_load(void);
 void  fares_load(void);
 float lasts(int move);
@@ -109,12 +121,12 @@ void  things_step(float dt, float gas, float brake);
 void  things_show(void);
 
 /* sound.c */
-enum { S_YES, S_BOARD, S_CRASH, S_CRASH2, S_KNOCK, S_SKID, S_HORN, S_HORN2, S_SPLASH, S_THUD, S_COIN, S_CALL, S_HELLO, S_CHAT, S_CHAT2, S_GO, S_LETS, S_JOIN, S_NAG, S_GUEST, S_GUEST2, S_GUEST3, S_IDLE, S_MOTOR };
+enum { S_YES, S_BOARD, S_CRASH, S_CRASH2, S_KNOCK, S_SKID, S_HORN, S_HORN2, S_SPLASH, S_THUD, S_COIN, S_CALL, S_HELLO, S_CHAT, S_CHAT2, S_GO, S_LETS, S_JOIN, S_NAG, S_GUEST, S_GUEST2, S_GUEST3, S_MOTOR, S_ALL = S_MOTOR + 6 };
 extern Bank things;
 void  sound_init(void);
 void  sound_poll(void);
 void  sound_play(int n, int volume, int pan);
 void  sound_at(int n, const float *at, int volume);
 void  sound_say(int n);                                 /* one voice after the other */
-void  sound_engine(int on, float gas, float speed);
+void  sound_engine(int on, float dt, float gas, float speed);
 void  sound_music(int n);                               /* -1: none, 0: menus, 1: work */

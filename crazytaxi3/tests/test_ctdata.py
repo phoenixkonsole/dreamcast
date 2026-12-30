@@ -37,15 +37,15 @@ def test_picture():
 
 
 def places(data):
-    """all triangles of a CTM1 file as places of their corners, read as the header of convert.py says"""
+    """all triangles of a CTM2 file as places of their corners, read as the header of convert.py says"""
     npic, nmesh, nblock, nbatch, nv, ni, _ = struct.unpack_from("<7I", data, 4)
     at = 32 + 12 * npic + 24 * nmesh
     blocks = [struct.unpack_from("<5f2I2H", data, at + 32 * i) for i in range(nblock)]
     at += 32 * nblock
     batches = [struct.unpack_from("<HHIH", data, at + 16 * i) for i in range(nbatch)]
     at += 16 * nbatch
-    v = np.frombuffer(data, "<i2", nv * 6, at).reshape(-1, 6)
-    index = np.frombuffer(data, "<u2", ni, at + 12 * nv)
+    v = np.frombuffer(data, "<i2", nv * 8, at).reshape(-1, 8)
+    index = np.frombuffer(data, "<u2", ni, at + 16 * nv)
     out = []
     for x, y, z, _, scale, first, batch, _, n in blocks:
         for pic, _, start, count in batches[batch:batch + n]:
@@ -90,13 +90,11 @@ def test_convert_demo(n):
     assert np.abs(key(got) - key(want)).max() <= 1
 
 
-def test_dented():
-    up = np.float32([[0, 1, 0]])
-    for turn in range(4):                               # the dent may be at any corner
-        p = np.float32([[[1, 0, 1], [4, 0, 0], [0, 0, 0], [0, 0, 4]]])[:, np.roll(range(4), turn)]
-        _, q, s, k = collision.convex(up, p, np.uint32([7]), np.uint32([3]))
-        area = np.abs(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, 1]) / 2
-        assert len(q) == 2 and abs(area.sum() - 4) < 1e-5 and list(s) == [7, 7] and list(k) == [3, 3]
+def test_triangles_on_the_ground():
+    up = np.float32([[0, 1, 0]] * 2)
+    p = np.float32([[[1, 0, 1], [3, 0, 0], [0, 0, 0], [0, 0, 3]], [[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]]])
+    _, q, s, k = collision.convex(up, p, np.uint32([7, 8]), np.uint32([3, 4]))
+    assert q[0].tolist() == [[3, 0, 0], [0, 0, 0], [0, 0, 3], [0, 0, 3]] and (q[1] == p[1]).all() and list(s) == [7, 8] and list(k) == [3, 4]
 
 
 @pytest.mark.skipif(not DEMO, reason="needs CT3_DEMO")
@@ -111,8 +109,11 @@ def test_demo():
         assert all(t < len(pictures) for m in b.meshes for p in m.parts for t in p.textures), n
         for i in range(len(b.buffers)):
             assert np.isfinite(b.corners(i)[0]).all(), (n, i)
-    normals, corners, _, _ = collision.read(open(os.path.join(media, "collision/col_lv.bin"), "rb").read())
+    normals, corners, _, used = collision.read(open(os.path.join(media, "collision/col_lv.bin"), "rb").read())
     assert len(normals) > 25000 and np.isfinite(corners[:, :3]).all()
+    three = corners[used == 3].astype(float)
+    far = np.linalg.norm(three[:, 1:] - three[:, :1], axis=2).max(1)          # the first is the middle of the ball around them, not a corner
+    assert (far <= np.linalg.norm(three[:, 1:] - np.roll(three[:, 1:], 1, 1), axis=2).max(1) * .667 + .1).all()
 
 
 def test_motion():
@@ -172,7 +173,7 @@ def test_demo_rest():
             assert np.isclose(np.linalg.det(part), 1)
     fares = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"))
     assert fares[:4] == b"CTF1" and struct.unpack_from("<I", fares, 4)[0] > 100
-    s = sound.sounds({n: read(n) for n in {n for n, _ in sound.SOUNDS}})
+    s = sound.sounds({n: read(n) for n in {n for n, _ in sound.SOUNDS} | set(sound.ENGINE)})
     assert struct.unpack_from("<I", s, 4)[0] == len(sound.SOUNDS)
     assert sum(fares[16 + 24 * i + 12] > 63 for i in range(struct.unpack_from("<I", fares, 4)[0])) == 0
     groups = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"), read("pasdat/ct2kc2_1.d00"))

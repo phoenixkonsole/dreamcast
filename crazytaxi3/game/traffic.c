@@ -145,7 +145,7 @@ void traffic_show(void) {
         const int16_t *a = point[l->first + j];
         float up = (a[4] - a[1]) / step_of(c);                                           /* uphill */
         m[2][1] = up; m[1][0] = -up * m[2][0]; m[1][2] = -up * m[2][2];
-        add_tinted(k->bank ? &large : &cars, k->mesh, m, 1.35f, c->tint);
+        add_tinted(k->bank ? &large : &cars, k->mesh, m, 1.05f, c->tint);
         float q[4][3], s = m[2][0], co = m[2][2];
         for (int n = 0; n < 4; n++) {
             float x = (n & 1 ? -k->wide : k->wide) * 1.1f, z = n & 2 ? -k->front : k->front;
