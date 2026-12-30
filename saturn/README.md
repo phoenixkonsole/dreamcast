@@ -106,7 +106,7 @@ mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher ni
 | Shining Force III (Demo-Disc) | zweiter Kampf, am Wasserfall | 80 % | 29 % der Zeit | 65 % | 23 | 73 % |
 | Shining Force III, Szenario 1 (Flash Vol. 23) | erster Kampf, auf dem Zug | 99 % | 93 % der Zeit | 98 % | 33 | 80 % |
 | Street Fighter Zero 2 | Vorspann, Kampf | 99 % | 92 % der Zeit | 97 % | 52 | 92 % |
-| Sonic R | Rennen | 99 % | 66 % der Zeit | 82 % | 25 | 74 % |
+| Sonic R | Rennen | 100 % | 97 % der Zeit | 98 % | 33 | 93 % |
 | Sonic Jam | Menü, Sonic | 100 % | 92 % der Zeit | 98 % | 56 | 95 % |
 | Machi | Erzählung mit Filmen | 99 % | 98 % der Zeit | 98 % | 52 | 97 % |
 | Darius II | erster Abschnitt | 99 % | 98 % der Zeit | 99 % | 59 | 99 % |
@@ -120,13 +120,13 @@ mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher ni
 | Hansha de Spark! | Spiel | 99 % | 91 % der Zeit | 99 % | 56 | 94 % |
 | Solo Crisis | Spiel | 99 % | 94 % der Zeit | 99 % | 57 | 97 % |
 | Roommate | Vorspann | 99 % | 97 % der Zeit | 99 % | 58 | 98 % |
-| Enemy Zero | Film | 100 % | 99 % der Zeit | 99 % | 38 | 98 % |
-| Enemy Zero (zweite Disc) | Film | 100 % | 100 % der Zeit | 99 % | 39 | 99 % |
-| Panzer Dragoon Saga | Film | 99 % | 93 % der Zeit | 97 % | 28 | 74 % |
-| Sonic R | Film | 99 % | 94 % der Zeit | 99 % | 58 | 97 % |
+| Enemy Zero | Film | 100 % | 100 % der Zeit | 99 % | 59 | 98 % |
+| Enemy Zero (zweite Disc) | Film | 99 % | 100 % der Zeit | 99 % | 59 | 100 % |
+| Panzer Dragoon Saga | Film | 99 % | 100 % der Zeit | 99 % | 58 | 98 % |
+| Sonic R | Film | 100 % | 95 % der Zeit | 99 % | 56 | 95 % |
 | Sonic R (zweite Disc) | Film | 99 % | 100 % der Zeit | 99 % | 58 | 99 % |
-| The Lost World | Film | 100 % | 94 % der Zeit | 98 % | 58 | 97 % |
-| NBA-Basketball | Film | 99 % | 94 % der Zeit | 99 % | 58 | 97 % |
+| The Lost World | Film | 100 % | 96 % der Zeit | 99 % | 57 | 96 % |
+| NBA-Basketball | Film | 100 % | 96 % der Zeit | 98 % | 57 | 96 % |
 | Winter Heat | Film | 99 % | 99 % der Zeit | 99 % | 59 | 99 % |
 | Rockman X3 | Film | 99 % | 98 % der Zeit | 99 % | 58 | 99 % |
 | NiGHTS into Dreams | Film | 99 % | 98 % der Zeit | 98 % | 58 | 99 % |
@@ -159,7 +159,7 @@ Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, 
 „Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
 nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
 69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
-Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach Sonic R (im langsamsten Zehntel 82 %), die großen Räume von
+Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach die großen Räume von
 Burning Rangers und Tactics Formula.
 
 Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
