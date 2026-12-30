@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert  # noqa: E402
-from ctdata import collision, model, texture  # noqa: E402
+from ctdata import city, collision, figure, model, motion, sound, texture  # noqa: E402
 
 DEMO = os.environ.get("CT3_DEMO")
 
@@ -111,3 +111,64 @@ def test_demo():
             assert np.isfinite(b.corners(i)[0]).all(), (n, i)
     normals, corners, _, _ = collision.read(open(os.path.join(media, "collision/col_lv.bin"), "rb").read())
     assert len(normals) > 25000 and np.isfinite(corners[:, :3]).all()
+
+
+def test_motion():
+    curve = struct.pack("<2I", 2, 2) + struct.pack("<3f", 0, 10, 20) + struct.pack("<8f", 0, 0, 1, 5, 0, 0, 0, 15)
+    m, = motion.read(struct.pack("<3If", 20, 1, 21, 60) + curve)
+    assert [m.sample(t)[0] for t in (0, 5, 10, 30)] == [5, 10, 15, 15]
+
+
+def test_limb():
+    a, b = np.float64([0, 10, 0]), np.float64([0, 2, 1])
+    (thigh, start), (shin, knee) = figure.limb(a, np.float64([0, 6, -5]), b, 5, 5, 1)[0]
+    assert np.allclose(start, a) and np.allclose(knee, a + thigh[:, 0] * 5) and np.allclose(knee + shin[:, 0] * 5, b) and knee[2] < 0
+    for m in (thigh, shin):
+        assert np.allclose(m @ m.T, np.eye(3)) and np.isclose(np.linalg.det(m), 1)
+    assert sorted(figure.PARTS) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15, 16, 20]
+
+
+def test_quaternion():
+    for v in ((10, 20, 30), (180, 0, 0), (0, 180, 0), (0, 0, 180), (170, -120, 90)):
+        m = figure.turn(v)
+        x, y, z, w = city.quaternion(m)
+        assert np.allclose(m, [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                               [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def test_lanes():
+    one, two = np.zeros((9, 3), "<f4"), np.zeros((9, 3), "<f4")
+    one[:, 0], two[:, 0] = np.arange(9) * 30, 240 + np.arange(9) * 30
+    data = b"".join(p.tobytes() + struct.pack("<2I", len(p), 0xeeeeeeee) for p in (one, two))
+    out = city.lanes(data)
+    assert struct.unpack_from("<2I", out, 4) == (2, 6)
+    assert struct.unpack_from("<I3H", out, 12) == (0, 3, 1, 1) and struct.unpack_from("<I2H", out, 28) == (3, 3, 0)
+
+
+def test_adpcm():
+    """read back as the sound chip does"""
+    want = np.sin(np.arange(4000) * .05) * 12000
+    value, step, got = 0, 127, []
+    for b in sound.adpcm(want):
+        for c in (b & 15, b >> 4):
+            change = step * (2 * (c & 7) + 1) >> 3
+            value = min(max(value + (-change if c & 8 else change), -32768), 32767)
+            step = min(max(step * int(sound.STEPS[c & 7]) >> 8, 127), 24576)
+            got.append(value)
+    assert np.abs(np.array(got) - want)[200:].max() < 1500
+
+
+@pytest.mark.skipif(not DEMO, reason="needs CT3_DEMO")
+def test_demo_rest():
+    def read(n):
+        with open(os.path.join(DEMO, "media", n), "rb") as f:
+            return f.read()
+    assert len(motion.read(read("fcvsel.bin"))) == 21
+    for name, n in city.MOVES:
+        m = motion.read(read(name))[n]
+        for part, _ in figure.pose(m.sample(m.frames / 2)):
+            assert np.isclose(np.linalg.det(part), 1)
+    fares = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"))
+    assert fares[:4] == b"CTF1" and struct.unpack_from("<I", fares, 4)[0] > 100
+    s = sound.sounds({n: read(n) for n in {n for n, _ in sound.SOUNDS}})
+    assert struct.unpack_from("<I", s, 4)[0] == len(sound.SOUNDS)
