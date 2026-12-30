@@ -1,0 +1,384 @@
+"""What stands in a level, and how it is shown. (c) 2026 Pascal Papara, GPL v3.
+
+Snn_db.bin, _pb.bin, _p1.bin ... (big end first): 2048 x 48 bytes: f32 x y z, s32 turn x y z (65536: once around), u32 flags, 12 bytes, u8 list, u8 kind,
+u8 link, u8 range (hundreds of units, less one), u16 0, u16 which numbers; from 0x18000 on 1024 x 36 bytes: 4 bytes, 32 bytes of numbers.
+
+Snn.SHO, little end first: SHO1, u32 things, parts, lights; then
+  things  f32 x y z, s32 turn x y z, u32 flags, u8 file (0 db, 1 pb, 2 p1 ...), u8 list, u8 kind, u8 link, u16 range (units), u16 parts, u32 first part,
+          32 bytes of numbers as they are in the original, big end first
+  parts   u16 model, model far away, models in a row (a flip book), motion + 1, motion after it + 1, way it moves, light, 1: a shadow (its first number: how dark, the second: seen from how far, 0: always); f32 turn and size (3 x 3), place;
+          f32 how fast, f32 x 6 for the way it moves. The models are those of SnnO.SHM, the motions those of SnnO.SHN
+  lights  f32 all around r g b, sun r g b, where it shines to x y z
+Ways to move, a to f:
+  0 none; with f: sleeps until the eye is as near as f, then the motion once and the one after it for ever
+  1 turns: a degrees a second                            2 a ring: 7 x 1024 / 2 pi x (1 - cos( 2 pi t / 17.07 s )) degrees
+  3 goes up and down: a units, b seconds                 4 a ruin: a: how high it lies before, b: units a second, c d e f: where one has to be, and how near
+  5 a wave: comes and goes with its motion               6 leaps out of the water when one is nearer than c to d e f: a: how high, b: size
+  7 a gull: a: how far, b: degrees a second, c: where it begins       8 the big bird: a, b, c the same, d: size
+The names of the kinds and what the numbers mean are those of the original program (its own editor needs them)."""
+import math
+import random
+import re
+import struct
+
+import numpy as np
+
+COMMON, OWN, PAWN, SEARCHER = "comobj.one", "{0}obj.one", "en_pawn.one", "en_searcher.one"
+STILL, TURN, RING, HOVER, RUIN, WAVE, LEAP, GULL, BIRD = range(9)
+ITEMS = "o_ring5 o_ring10 o_ring20 o_bar o_1up o_speed o_sfa o_muteki o_lvupb o_lvupy o_lvupr o_fgage".split()
+FILES = "db pb p1 p2 p3 p4 p5".split()
+
+
+class Thing:
+    def __init__(self, file, place, turn, flags, lst, kind, link, reach, data):
+        self.file, self.place, self.turn, self.flags, self.list, self.kind, self.link, self.reach, self.data = file, place, turn, flags, lst, kind, link, reach, data
+        self.parts = []
+
+    @property
+    def what(self):
+        return self.list << 8 | self.kind
+
+    def get(self, form, at=0):
+        return struct.unpack_from(">" + form, self.data, at)[0]
+
+
+class Piece:
+    """model: (archive, name, frames or None, ((name of a picture, the one or the colour instead of it), ...), ((other model of the archive, number of a bone, True: its middle is that of the bone, False: of the whole), ...))"""
+    def __init__(self, model, matrix, way=STILL, numbers=(), far=None, row=1, motion=None, then=None, speed=1., light=0):
+        self.model, self.matrix, self.way, self.numbers, self.far, self.row = model, matrix, way, tuple(numbers), far or model, row
+        self.motion, self.then, self.speed, self.light, self.shadow = motion, then, speed, light, 0
+
+
+def read(data, file=0):
+    if len(data) != 0x21000:
+        raise ValueError("not a list of the things in a level")
+    out = []
+    for i in range(2048):
+        x, y, z, rx, ry, rz, flags = struct.unpack_from(">3f3iI", data, 48 * i)
+        lst, kind, link, reach, _, at = struct.unpack_from(">4B2H", data, 48 * i + 0x28)
+        if (lst, kind) in ((0, 0), (0xff, 0xff), (0xff, 0xf0)):
+            continue
+        at = 0x18000 + 36 * (at & 1023) + 4
+        out.append(Thing(file, (x, y, z), (rx, ry, rz), flags, lst, kind, link, 100 * (reach + 1), data[at:at + 32]))
+    return out
+
+
+# ------------------------------------------------------------------ rows are directions, the last one the place
+def move(x, y, z):
+    m = np.eye(4)
+    m[3, :3] = x, y, z
+    return m
+
+
+def size(x, y=None, z=None):
+    return np.diag([x, x if y is None else y, x if z is None else z, 1.])
+
+
+def _turn(a, i, k):
+    m, c, s = np.eye(4), math.cos(a * math.pi / 32768), math.sin(a * math.pi / 32768)
+    m[i, i] = m[k, k] = c
+    m[i, k], m[k, i] = s, -s
+    return m
+
+
+def rx(a):
+    return _turn(a, 1, 2)
+
+
+def ry(a):
+    return _turn(a, 2, 0)
+
+
+def rz(a):
+    return _turn(a, 0, 1)
+
+
+def place(t, turn=True):
+    """most things: about y, x, z"""
+    x, y, z = t.turn
+    return (ry(y) @ rx(x) @ rz(z) if turn else ry(y)) @ move(*t.place)
+
+
+# ------------------------------------------------------------------ what each kind shows
+def rings(t):
+    shape, count, p1, p2 = t.get("h") & 255, max(t.get("h", 2), 1), t.get("f", 4), t.get("f", 8)
+    turn, out, dice = place(t), [], random.Random(repr(t.place))
+    if shape == 0:
+        count = 1
+    for i in range(count):
+        part = i / (count if shape == 2 else max(count - 1, 1))
+        if shape == 1:
+            m = move(0, 0, p1 * part) @ turn
+        elif shape == 2:
+            m = move(0, 0, p2) @ ry(65536 * part) @ turn
+        elif shape == 3 and p2:
+            m = move(0, 0, p2) @ ry(p1 / (2 * math.pi * p2) * 65536 * part) @ move(0, 0, -p2) @ ry(16384) @ turn
+        elif shape == 4:
+            m = move(0, p1 * dice.random(), p2 * dice.random()) @ ry(65536 * dice.random()) @ turn
+        else:
+            m = turn
+        out.append(m)
+    return [Piece((COMMON, "obj_ring", None, (("obj_rinf", (0, 0, 0)),)), move(*m[3, :3]), RING, far=(COMMON, "obj_ringl")) for m in out]
+
+
+def three_springs(t):
+    wide = t.get("f", 4) + 1
+    return [Piece((COMMON, "obj_bob_b" + n), size(wide, 1, 1) @ move(x * wide, 0, 0) @ rx(6371) @ place(t)) for n, x in (("b", 0), ("c", 9.9), ("a", -9.9))]
+
+
+def dash_ring(t):
+    x, y, z = t.turn
+    m = rz(z) @ rx(x) @ ry(y) @ move(*t.place)
+    return [Piece((COMMON, "obj_dshr"), m), Piece((COMMON, "obj_dshr_light"), m)]
+
+
+BIG = (((0, 0, 0), (0, 0, 15), (0, 0, 30)), ((0, 0, 0), (0, -15, 0), (0, -30, 0)), ((0, 0, 0), (0, -10, 5), (0, -20, 10)), ((0, 0, 0), (10, 0, 10), (-10, 0, 10)),
+       ((0, 0, 0), (7, 15, 10), (-7, 15, 10)))
+
+
+def big_rings(t):
+    shape, off, out = min(t.get("H"), 4), t.get("f", 8), []
+    for i, (x, y, z) in enumerate(BIG[shape]):
+        if shape == 1:
+            y -= i * off
+        else:
+            z += i * off
+        if shape > 2:
+            x *= 1 + off * .0667
+        m = (rx(16384) if shape == 1 else np.eye(4)) @ move(x, y, z) @ place(t)
+        out += [Piece((COMMON, "obj_bigring"), m, TURN, (-337.5,)), Piece((COMMON, "obj_bigring_ef"), m)]
+    return out
+
+
+def goal(t):
+    m = place(t)
+    if t.get("b"):
+        return [Piece((COMMON, "obj_backring"), m, TURN, (90,))]
+    return [Piece((COMMON, "obj_goalring"), m, TURN, (90,)), Piece((COMMON, "obj_star"), m)]
+
+
+def item(t):
+    n = min(max(t.get("b"), 1), len(ITEMS)) - 1
+    if t.kind == 0x18:
+        return [Piece((COMMON, "obj_itembox_2", None, ((None, ITEMS[n]),)), place(t))]
+    return [Piece((COMMON, "obj_itembox_3", None, (("obj_bob1", "obj_bob1"),)), size(t.get("f", 4) + 1) @ place(t))]
+
+
+def hint(t):
+    """a white question mark and a smaller red one before it"""
+    return [Piece((COMMON, "obj_hintring", None, ((None, c),)), move(0, -10, z) @ size(s) @ move(0, 10, 0) @ place(t), TURN, (90,))
+            for c, s, z in (((255, 255, 255), 1, 0), ((255, 50, 80), .9, .1))]
+
+
+def cage(t):
+    k = t.get("b")
+    out = [Piece((COMMON, "obj_boxc_b" if k > 1 else "obj_boxc"), place(t))]
+    return out + ([Piece((COMMON, "obj_prop"), move(0, 20, 0) @ place(t))] if k & 1 else [])
+
+
+def _sign(t):
+    return ("o_sigb", ("o_sigb", "o_sigy", "o_sigr")[min(max(t.get("b"), 0), 2)])
+
+
+def signal(t):
+    return [Piece((COMMON, "obj_signal_ps2", None, (_sign(t),)), place(t), HOVER, (.8, 256 / 60)), Piece((COMMON, "obj_signal_shade"), place(t))]
+
+
+def gate(t):
+    wide, high, m, name = t.get("f", 4) / 2, t.get("f", 8), place(t), "obj_fchg_ps2"
+    return [Piece((COMMON, name, (2, 3, 8), (_sign(t),)), move(0, high, 0) @ m, HOVER, (.8, 256 / 60)), Piece((COMMON, name, (4, 7)), move(wide, 0, 0) @ m),
+            Piece((COMMON, name, (5, 6)), move(-wide, 0, 0) @ m), Piece((COMMON, "ef_fchg_beam"), move(wide, 0, 0) @ m),
+            Piece((COMMON, "ef_fchg_beam"), move(wide, 0, -20) @ ry(32768) @ m)]
+
+
+def ruin(t, things):
+    k = min(max(t.get("b"), 0), 2) + 1
+    low, fast = t.get("f", 4), {0: 1.}.get(t.get("f", 8), t.get("f", 8))
+    way, numbers = STILL, ()
+    if t.place[1] >= low and not t.flags & 0x100:       # it rises when somebody comes into the place with the same link
+        near = [o for o in things if o.what == 0x108 and o.link == t.link] if t.link else []
+        o = min(near, key=lambda o: math.dist(o.place, t.place), default=t)
+        reach = max(abs(o.get("f", i)) for i in (0, 4, 8)) if near else 100. * (t.reach // 100)
+        way, numbers = RUIN, (low - t.place[1], fast * 60, *o.place, reach)
+    return [Piece((OWN, n.format(k)), place(t, False), way, numbers) for n in ("s1_o00{}", "s1_o00{}water")]
+
+
+def flowers(t):
+    k = min(max(t.get("b"), 0), 8)
+    return [Piece((OWN, "s01_pn_hana" + "1_1 1_2 1_3 2 3_1 3_2 4_1 4_2 5".split()[k]), size(t.get("f", 4) or 1) @ place(t))]
+
+
+def flag(t):
+    k, big = min(max(t.get("b"), 0), 11), size(t.get("f", 8) or 1)
+    out = [Piece((OWN, "s01_on_hata" + ("1_" if k < 4 or k > 7 else "2_") + str(k % 4 + 1)), big @ place(t))]
+    return out + ([Piece((OWN, "s01_pn_hata0"), big @ ry(t.get("i", 4)) @ place(t), motion=(OWN, "s01_pn_hata0"), speed=1.2)] if k < 8 else [])
+
+
+def whale(t):
+    return [Piece((OWN, "s01_on_syati2" if t.get("b") else "s01_on_syati"), place(t), LEAP, (t.get("f", 8), t.get("f", 4) or 1, t.get("H", 2), *(t.get("f", i) for i in (12, 16, 20))))]
+
+
+def gulls(t):
+    dice, out, far, fast = random.Random(repr(t.place)), [], t.get("f", 4) or 100, t.get("f", 8) or 1.7
+    for i in range(max(t.get("b"), 1)):
+        n = (far * (.3 + .7 * dice.random()), fast * (.7 + .3 * dice.random()) * 60 * (-1 if i & 1 else 1), 360 * dice.random())
+        out += [Piece((OWN, "s01_on_kamome_karada"), place(t), GULL, n), Piece((OWN, "s01_pn_kamome_hane_01"), place(t), GULL, n, row=45, speed=1.5)]
+    return out
+
+
+def bird(t):
+    n = (t.get("f") or 500, t.get("f", 4) * 60, 0, t.get("f", 8) or 1)
+    return [Piece((OWN, "s01_on_tori_karada"), place(t), BIRD, n), Piece((OWN, "s01_pn_tori_hane"), place(t), BIRD, n, motion=(OWN, "s01_pn_tori_hane"), speed=1.44)]
+
+
+def wave(t):
+    n = f"s01_tn_nami0{min(max(t.get('b'), 0), 2) + 1}"
+    return [Piece((OWN, n), place(t), WAVE, motion=(OWN, n), speed=1.98)]
+
+
+def fall(t):
+    return [Piece((OWN, f"s01_afn_taki0{min(max(t.get('b'), 0), 2) + 1}"), size(t.get("f", 4) or 1) @ place(t, False), speed=t.get("f", 8) or 1)]
+
+
+def pawn(t):
+    kind, arm, shield = t.get("b", 1), t.get("b", 2), t.get("b", 3)
+    extra = ()
+    if 0 < shield < 4:
+        extra += (("en_eq_shield_" + "cmt"[shield - 1], 1000, False),)
+    if arm == 1:
+        extra += (("en_eq_lance", 1001, False),)
+    elif 1 < arm < 7:
+        extra += (("en_eq_cannon" if arm == 2 else "en_eq_mgun", 1002, True),)
+    start, m = t.get("b"), ry(t.turn[1] + 32768) @ move(*t.place)
+    model = PAWN, "en_pawn_leader" if kind in (2, 3) else "en_zpawn", None, (), extra
+    if start:
+        return [Piece(model, m, motion=(PAWN, "en_pawn_" + {1: "walk", 2: "run", 3: "fall"}.get(start, "search")))]
+    return [Piece(model, m, STILL, (0, 0, 0, 0, 0, t.get("h", 4) + 100), motion=(PAWN, "en_pawn_standup"), then=(PAWN, "en_pawn_walk"))]
+
+
+def searcher(t):
+    m = ry(t.turn[1] + 32768) @ move(*t.place)
+    arm = {1: "needle", 2: "cannon", 3: "gun", 4: "laser", 6: "light"}.get(t.get("b", 3))
+    out = [Piece((SEARCHER, "en_searcher_solid" if t.get("b") else "en_searcher", None, (), (("en_eq_srchr_" + arm, 1103, False),) if arm else ()), m,
+                 motion=(SEARCHER, "en_searcher"))]
+    return out + [Piece((SEARCHER, "en_ef_seach_j" + n), m) for n in ("l0", "r0")]
+
+
+def _one(archive, name, turn=True, grow=None):
+    return lambda t: [Piece((archive, name), (size(t.get("f", grow) or 1) if grow is not None else np.eye(4)) @ place(t, turn))]
+
+
+SHOW = {0x01: _one(COMMON, "obj_boba"), 0x02: three_springs, 0x03: rings, 0x04: hint, 0x0b: _one(COMMON, "obj_dushp"), 0x0c: dash_ring,
+        0x0d: big_rings, 0x0e: lambda t: [Piece((COMMON, n), place(t)) for n in ("obj_checkp", "obj_checkp_ef")],
+        0x0f: lambda t: [Piece((COMMON, "obj_jboard"), rx(t.turn[0]) @ ry(t.turn[1] + 32768) @ move(*t.place))], 0x10: _one(COMMON, "obj_cannon", False),
+        0x18: item, 0x19: item, 0x1b: goal, 0x24: cage, 0x25: signal, 0x26: gate, 0x104: _one(OWN, "s01_koware"), 0x105: ruin, 0x180: flowers, 0x181: flag,
+        0x182: whale, 0x183: gulls, 0x184: bird, 0x186: lambda t: [Piece((OWN, "s01_an_iwamizu"), size(t.get("f") or 1) @ place(t, False), speed=1.6)],
+        0x187: wave, 0x188: _one(OWN, "s1_o005", grow=0), 0x189: fall, 0x1500: searcher, 0x1510: pawn}
+HIDDEN = {0x05: "another hint", 0x50: "ground", 0x56: "place of a hint", 0x59: "place of a light", 0x82: "no edge", 0x108: "place that starts ruins",
+          0x10a: "light in the lens"}
+FIRST = {1}                                             # the kinds from 0x100 to 0x1ff belong to the level with this number
+
+
+def show(things, level):
+    """gives each thing its parts; those that are not known stay without"""
+    for t in things:
+        if t.flags & 4 and not t.flags & 0x400:
+            continue
+        f = SHOW.get(t.what)
+        if f and not (0x100 <= t.what < 0x200 and level not in FIRST):
+            t.parts = f(t, things) if f is ruin else f(t)
+            group = t.flags >> 18 & 7
+            for p in t.parts:
+                p.light = (8 if t.list == 0x15 else 4) + group
+
+
+def lights(data):
+    """Snn_light.bin: 52 bytes each: all around r g b a, sun r g b a, where it shines to"""
+    out = []
+    for i in range(min(len(data) // 52, 16)):
+        v = struct.unpack_from(">11f", data, 52 * i)
+        out.append(v[:3] + v[4:7] + v[8:] if all(math.isfinite(x) and abs(x) < 4 for x in v) else (.3, .33, .37, 1, 1, 1, 0, -1, 0))
+    return out or [(.3, .33, .37, 1, 1, 1, 0, -1, 0)]
+
+
+def steps(data):
+    """Snn.txc: {picture: (length, [(picture, time)])}"""
+    at, out = 0, {}
+    while at + 0x248 <= len(data) and data[at:at + 4] != b"\xff" * 4:
+        length, = struct.unpack_from("<I", data, at)
+        name, base = (data[at + k:at + k + 32].split(b"\0")[0].decode("ascii", "replace").lower() for k in (0x208, 0x228))
+        at += 0x248
+        own = []
+        while at + 4 <= len(data) and data[at:at + 4] != b"\xff" * 4:
+            time, number = struct.unpack_from("<2H", data, at)
+            own.append((f"{base}.{number}", time))
+            at += 4
+        at += 4
+        if own:
+            out[name] = length, own
+    return out
+
+
+# picture, width and depth, turns with it, seen from how far; the game takes them from the ground below
+SHADOW = "textures/eff_shadow.txd"
+SHADE = (.75, .8, .7)                                  # the game takes (.6, .6, .46) away; the console can only multiply
+SHADOWS = {0x03: ("eff_sdw1", 8.5, 2.5, 300), 0x25: ("sd_o_sig", 25, 17, 0), 0x26: ("sd_o_sig", 25, 17, 0), 0x1510: ("eff_sdw1", 12, 12, 0), 0x1500: ("sd_e_sc", 12, 12, 0)}
+
+
+def shadows(things, below):
+    """adds them; below: place -> (height of the ground, its normal) or None"""
+    for t in things:
+        s = SHADOWS.get(t.what)
+        for p in (t.parts if t.what == 3 else t.parts[:1]) if s else ():
+            at = p.matrix[3, :3]
+            hit = below(at)
+            if hit is None:
+                continue
+            y, up = hit
+            dark = 1 - .004 * (at[1] - y)
+            if t.what == 0x1500:
+                dark = min(max(dark, .2), 1)
+            if dark <= .02:
+                continue
+            m = np.eye(4) if t.what == 3 else ry(0)
+            if t.what != 3:
+                m[:3, :3] = p.matrix[:3, :3]
+            across = np.cross((0, 1, 0), up)            # from straight up to the way the ground looks
+            k = np.array([[0, across[2], -across[1]], [-across[2], 0, across[0]], [across[1], -across[0], 0]])
+            m[:3, :3] = m[:3, :3] @ (np.eye(3) + k + k @ k / (1 + up[1]))
+            m[3, :3] = np.array((at[0], y, at[2])) + .4 * up
+            q = Piece((SHADOW, s[0], s[1:3]), m, p.way if t.what == 3 else STILL, (dark, s[3]), light=p.light)
+            q.shadow = 1
+            t.parts = t.parts + [q]
+
+
+def write(things, models, motions, lamps):
+    """models: {what Piece.model holds: number}, motions: {(archive, name): number}"""
+    heads, parts = [], []
+    for t in things:
+        heads.append(struct.pack("<3f3iI4B2HI", *t.place, *t.turn, t.flags, t.file, t.list, t.kind, t.link, t.reach, len(t.parts), len(parts)) + t.data)
+        for p in t.parts:
+            n = (p.numbers + (0,) * 6)[:6]
+            parts.append(struct.pack("<8H12f7f", models[p.model], models[p.far], p.row, motions[p.motion] + 1 if p.motion else 0, motions[p.then] + 1 if p.then else 0, p.way,
+                                     min(p.light, len(lamps) - 1), p.shadow, *p.matrix[:3, :3].ravel(), *p.matrix[3, :3], p.speed, *n))
+    return b"SHO1" + struct.pack("<3I", len(things), len(parts), len(lamps)) + b"".join(heads + parts) + b"".join(struct.pack("<9f", *x) for x in lamps)
+
+
+def used(things):
+    """the models, and the motions, that the parts need"""
+    parts = [p for t in things for p in t.parts]
+    models = []
+    for p in parts:
+        archive, name, *rest = p.model
+        flip = [(archive, f"{name[:-2]}{i + 1:02}", *rest) for i in range(p.row)] if p.row > 1 else [p.model]
+        models += [m for m in flip + [p.far] if m not in models]
+    return models, sorted({m for p in parts for m in (p.motion, p.then) if m})
+
+
+def files(names, key):
+    """the lists of a level, in the order of FILES"""
+    return [(i, f"{key}_{n}.bin") for i, n in enumerate(FILES) if f"{key}_{n}.bin" in names]
+
+
+def number_of(key):
+    return int(re.sub(r"\D", "", key))

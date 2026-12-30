@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, rw, sound  # noqa: E402
+from shdata import archive, bank, collision, convert, motion, objects, rw, sound  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -116,30 +116,32 @@ def test_level_becomes_bank():
     assert sorted(map(tuple, np.rint(np.concatenate(back[0][2])).astype(int).tolist())) == sorted([(0, 0, 0), (10, 0, 0), (10, 0, 10), (0, 0, 0), (10, 0, 10), (0, 0, 10)])
 
 
-def read_bank(data):
-    """[(name, part, triangles)], read as bank.py says"""
-    np_, nm, nb, nt, nv, ni, size = struct.unpack_from("<7I", data, 4)
-    at = 32 + 12 * np_
-    meshes = [struct.unpack_from("<24s4f4I", data, at + 56 * i) for i in range(nm)]
-    at += 56 * nm
-    blocks = [struct.unpack_from("<5f2I2H", data, at + 32 * i) for i in range(nb)]
-    at += 32 * nb
-    batches = [struct.unpack_from("<HBBIHH", data, at + 12 * i) for i in range(nt)]
-    at += 12 * nt
+def read_bank(data, whole=False):
+    """[(name, part, triangles)], read as bank.py says; whole: a dictionary with everything"""
+    assert data[:4] == b"SHM2"
+    np_, nm, nb, nt, nv, ni, size, moves, bones, extras, shapes = struct.unpack_from("<11I", data, 4)
+    at, r = 64 + 12 * np_, {}
+    for name, form, n in (("meshes", "<24s4f4I2H3I", nm), ("moves", "<2If104s", moves), ("blocks", "<5f2I2H", nb), ("batches", "<HBBI4H", nt), ("bones", "<iI12f", bones),
+                          ("extras", "<3bB4B4B", extras), ("shapes", "<3h", shapes)):
+        r[name] = [struct.unpack_from(form, data, at + struct.calcsize(form) * i) for i in range(n)]
+        at += struct.calcsize(form) * n
+    at += -at % 4
     v = np.frombuffer(data, "<i2", nv * 6, at).reshape(-1, 6)
     index = np.frombuffer(data, "<u2", ni, at + 12 * nv)
     end = at + 12 * nv + 2 * ni
     assert len(data) == end + -end % 32 + size
     for i in range(np_):
-        place, w, h, _, _ = struct.unpack_from("<I4H", data, 32 + 12 * i)
+        place, w, h, _, _ = struct.unpack_from("<I4H", data, 64 + 12 * i)
         assert place % 32 == 0 and place < size and w == h and w in (8, 16, 32, 64, 128, 256)
     out = []
-    for name, _, _, _, _, first, count, area, _ in meshes:
+    for name, _, _, _, _, first, count, area, bone, nbones, nshapes, extra, shape, _ in r["meshes"]:
         tris = []
-        for x, y, z, _, scale, corner, batch, corners, n in blocks[first:first + count]:
+        assert bone + nbones <= bones and (extra == 0xffffffff or extra + sum(b[7] for b in r["blocks"][first:first + count]) <= extras)
+        assert not nshapes or count == 1 and shape + nshapes * r["blocks"][first][7] <= shapes
+        for x, y, z, _, scale, corner, batch, corners, n in r["blocks"][first:first + count]:
             assert corners <= 32767
-            for pic, kind, _, start, length, _ in batches[batch:batch + n]:
-                assert (pic == 0xffff or pic < np_) and kind < 4 and length > 2
+            for pic, kind, _, start, length, move, shine, much in r["batches"][batch:batch + n]:
+                assert (pic == 0xffff or pic < np_) and kind < 5 and length > 2 and move <= moves and (shine < np_ or shine == 0xffff and not much)
                 row = []
                 for k in index[start:start + length]:
                     assert k & 0x7fff < corners
@@ -150,7 +152,85 @@ def read_bank(data):
                         row = []
                 assert not row
         out.append((name.split(b"\0")[0].decode(), area, tris))
-    return out
+    r["models"] = out
+    return r if whole else out
+
+
+def test_moves_shapes_and_bones():
+    pos, tris = np.array([[0, 0, 0], [4, 0, 0], [0, 4, 0.]]), np.array([[0, 1, 2]])
+    white = np.full((8, 8, 4), 255, "u1")
+    b = bank.Bank({n: rw.Picture(n, white, 0x11, False) for n in ("a", "a.1", "a.2", "sky")}, 128, convert.ALONE)
+    extra = np.zeros((3, 12), "u1")
+    extra[:, 3], extra[:, 8] = 255, 255
+    b.add("m", [bank.Part(pos, pos[:, :2] / 4, np.ones((3, 4)), tris, "a", bank.SOLID, extra, [pos * 2], bank.turns(60, [("a.1", 1), ("a.2", 30)]), ("sky", .5))], 0,
+          [(-1, 7, np.eye(4))])
+    r = read_bank(b.write(), True)
+    kind, n, length, keys = r["moves"][0]
+    a, t, c, u = struct.unpack_from("<4H", keys)
+    assert (kind, n, length, t, u) == (2, 2, 60, 1, 30) and a != c
+    assert r["batches"][0][5] == 1 and r["batches"][0][7] == 128
+    assert r["bones"][0][:2] == (-1, 7) and len(r["extras"]) == 3
+    scale = r["blocks"][0][4]
+    assert sorted(tuple(round(q * scale) for q in x) for x in r["shapes"]) == [(0, 0, 0), (0, 8, 0), (8, 0, 0)]
+
+
+def test_motion():
+    t = np.array([0, 1, 2.])
+    q = np.array([[0, 0, 0, 1], [0, 1, 0, 0], [0, 0, 0, 1.]])
+    data = motion.write([("run", motion.bones(rw.Motion(2., [(t, q, np.array([[0, 0, 0], [0, 5, 0], [0, 0, -10.]]))])))])
+    name, length, bones, first, size, kind, _ = struct.unpack_from("<24sf2If2I", data, 16)
+    assert name.rstrip(b"\0") == b"run" and (length, bones, first, size, kind) == (2, 1, 0, 10, 0)
+    k = np.frombuffer(data, motion.KEY, 3, 16 + 48 + 8)
+    assert k["t"].tolist() == [0, 32768, 65535] and k["q"][1].tolist() == [0, 32767, 0, 0] and k["p"][2].tolist() == [0, 0, -32767]
+    kind, length, size, (one,) = motion.shapes([[(0, 1, .5), (1, 0, 1.5)]])
+    assert (kind, length, size) == (1, 2, 1) and one["q"][:, 0].tolist() == [0, 32767, 0] and one["t"].tolist() == [0, 16384, 65535]
+
+
+def placement(rows):
+    data, more = bytearray(0x21000), bytearray()
+    for i, (at, turn, what, numbers) in enumerate(rows):
+        struct.pack_into(">3f3iI", data, 48 * i, *at, *turn, 0x22009)
+        struct.pack_into(">4B2H", data, 48 * i + 0x28, what >> 8, what & 255, 0, 9, 0, i)
+        data[0x18000 + 36 * i + 4:0x18000 + 36 * i + 4 + len(numbers)] = numbers
+    return bytes(data + more)
+
+
+def test_things_stand_where_they_should():
+    data = placement([((100, 5, -20), (0, 16384, 0), 0x0003, struct.pack(">2H2f", 0x100, 3, 40, 0)), ((1, 2, 3), (0, 0, 0), 0x0082, b""), ((0, 9, 0), (0, 0, 0), 0x7777, b"")])
+    all_ = objects.read(data)
+    assert [t.what for t in all_] == [3, 0x82, 0x7777] and all_[0].reach == 1000
+    objects.show(all_, 1)
+    assert not all_[1].parts and not all_[2].parts
+    r = objects.rings(objects.Thing(0, (100, 5, -20), (0, 16384, 0), 0, 0, 3, 0, 1000, struct.pack(">2H2f", 1, 3, 40, 0).ljust(32, b"\0")))
+    assert np.allclose([p.matrix[3, :3] for p in r], [(100, 5, -20), (120, 5, -20), (140, 5, -20)])      # a quarter to the left: +z is +x now
+    models, moves = objects.used(all_)
+    out = objects.write(all_, {m: i for i, m in enumerate(models)}, {}, objects.lights(b""))
+    n, parts, lamps = struct.unpack_from("<3I", out, 4)
+    assert len(out) == 16 + 72 * n + 92 * parts + 36 * lamps and n == 3
+    with pytest.raises(ValueError):
+        objects.read(data[:-1])
+
+
+def test_shadows_lie_on_the_ground():
+    flat = lambda x, y, z: struct.pack(">3f", x, y, z)  # noqa: E731
+    head = struct.pack(">4I", 40 + 32 + 36, 0, 40, 72) + flat(0, 0, 0) + struct.pack(">f", 9) + struct.pack(">4H", 1, 1, 3, 1)
+    land = head + struct.pack(">6H3f2I", 0, 1, 2, 0, 0, 0, 0, 2 ** -.5, -2 ** -.5, 0, 0) + flat(-99, -99, -99) + flat(-99, 99, 99) + flat(99, 99, 99)
+    under = convert.below(land)
+    y, up = under(np.array([0, 50, 20.]))
+    assert abs(y - 20) < 1e-3 and np.allclose(up, (0, 2 ** -.5, -2 ** -.5)) and under(np.array([0, 5, 20.])) is None and under(np.array([500, 50, 0.])) is None
+    t = objects.Thing(0, (0, 50, 20), (0, 0, 0), 0, 0, 3, 0, 1000, bytes(32))
+    objects.show([t], 1)
+    objects.shadows([t], under)
+    ring, dark = t.parts
+    assert dark.shadow and abs(dark.numbers[0] - .88) < 1e-3 and dark.numbers[1] == 300
+    assert np.allclose(dark.matrix[1, :3], up) and np.allclose(dark.matrix[3, :3], np.array((0, 20, 20)) + .4 * np.array(up))
+    assert len(convert.shade("sd_e_sc", 12, 12)[0]) == 2
+
+
+def test_pictures_in_a_row():
+    name = lambda x: x.encode().ljust(32, b"\0")  # noqa: E731
+    one_ = struct.pack("<I", 60).ljust(0x208, b"\0") + name("Sea.1") + name("sea") + struct.pack("<4H", 1, 1, 30, 2) + b"\xff" * 4
+    assert objects.steps(one_ + b"\xff" * 4) == {"sea.1": (60, [("sea.1", 1), ("sea.2", 30)])}
 
 
 def test_collision():
@@ -168,12 +248,49 @@ def test_sound():
     s = np.rint(8000 * np.sin(np.arange(4000) / 20)).astype("<i2")
     wave = struct.pack("<2H2I2H", 1, 1, 22050, 44100, 2, 16).ljust(28, b"\0") + struct.pack("<I", 8000) + s.tobytes()
     data = struct.pack("<4I", 1, 32, len(wave), 64).ljust(32, b"\0") + struct.pack("<4B3I", 2, 9, 0, 0, 0, 0, 0).ljust(32, b"\0") + wave
-    (n, rate, got), = sound.sounds(data)
-    assert (n, rate) == (9, 22050) and (got == s).all()
+    (n, rate, got, flags), = sound.sounds(data)
+    assert (n, rate, flags) == (9, 22050, (0, 0)) and (got[:, 0] == s).all()
     out = sound.pack(data)
-    assert struct.unpack_from("<2I4H", out, 16) == (0, 4000, 22050, 4, 9, 0)
+    assert struct.unpack_from("<2I3H2B", out, 16) == (0, 4000, 22050, 1, 9, 0, 0)
+    c = np.frombuffer(out, "u1", 2000, 32)
+    assert noise(played(np.stack((c & 15, c >> 4), 1).ravel()), s.astype(float)) < .05
+
+
+def played(codes, back=None, times=0):
+    """what the sound chip makes of them; back: goes on there, so often"""
+    value, step, out = 0, 127, []
+    for c in codes.tolist() + (codes.tolist()[back:] * times if times else []):
+        d = step * (2 * (c & 7) + 1) >> 3
+        value = max(-32768, value - d) if c & 8 else min(32767, value + d)
+        step = min(max(step * sound.STEPS[c & 7] >> 8, 127), 24576)
+        out.append(value)
+    return np.array(out, float)
+
+
+def noise(got, want):
+    return np.sqrt(((got - want) ** 2).mean() / (want ** 2).mean())
+
+
+def test_music_goes_on_without_a_click(monkeypatch):
+    t = np.arange(40000)
+    s = 8000 * np.sin(t / 20) * (.2 + np.abs(np.sin(t / 3000)))
+    s[33000:] = 0
+    monkeypatch.setattr(sound, "adx", lambda data: (8000, s[:, None]))
+    monkeypatch.setattr(sound, "adx_loop", lambda data: (5000, 33000))
+    way = sound.music_channel(b"", 0)
+    out = sound.music_file(way, None)
+    mark, rate, size, channels, again = struct.unpack_from("<4s4I", out)
+    assert (mark, rate, channels) == (b"SHA2", 8000, 1) and 2 * (size - again) == 28000 and again * 2 >= 5000
+    c = np.frombuffer(out, "u1", size, 32)
+    c = np.stack((c & 15, c >> 4), 1).ravel()
+    want = np.concatenate((s[:33000], *[s[5000:33000]] * 10))
+    p = played(c, 2 * again, 9)
+    assert noise(p, want[:len(p)]) < .06 and noise(p[-28000:], want[len(p) - 28000:len(p)]) < .06     # after going back nine times it still sounds the same
+
+
+def test_broken_sounds():
     with pytest.raises(ValueError):
-        sound.sounds(data[:-1])
+        sound.sounds(struct.pack("<4I", 9, 32, 0, 64))
 
 
 def test_disc_names():
@@ -237,3 +354,37 @@ def test_real_collision(files):
             g = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
             g /= np.maximum(np.linalg.norm(g, axis=1), 1e-9)[:, None]
             assert (np.einsum("ij,ij->i", g, normal) > .99).mean() > .99
+
+
+@real
+def test_real_motions_fit(files):
+    """each motion of a figure finds a model with as many bones, and begins and ends on time"""
+    for who in ("so", "kn", "ta"):
+        r = read_bank(convert.models(files, f"playmodel/{who}_dff.one", {})[0], True)
+        bones = {m[9] for m in r["meshes"]}
+        data = convert.motions(files, f"playmodel/{who}_anm.one")
+        n, tracks, keys = struct.unpack_from("<3I", data, 4)
+        assert n > 40
+        track = np.frombuffer(data, "<u4", 2 * tracks, 16 + 48 * n).reshape(-1, 2)
+        t = np.frombuffer(data, motion.KEY, keys, 16 + 48 * n + 8 * tracks)["t"].astype(int)
+        assert (t[track[:, 0]] == 0).all() and (t[track[:, 0] + track[:, 1] - 1] == 65535).mean() > .99
+        assert {struct.unpack_from("<24sf2I", data, 16 + 48 * i)[2] for i in range(n)} <= bones
+
+
+@real
+def test_real_things(files):
+    """every thing of the level is there with all its numbers, and what is not shown is known"""
+    key = convert.levels(files)[0]
+    shared = rw.pictures(files.read("textures/obj_common.txd"))
+    what, own, moves, missing, unknown = convert.things(files, key, {**shared, **rw.pictures(files.read(f"textures/{key}.txd")), **rw.pictures(files.read(objects.SHADOW))})
+    n, parts, lamps = struct.unpack_from("<3I", what, 4)
+    models = len(read_bank(own))
+    raw = [t for i, f in objects.files(files.names(), key) for t in objects.read(files.read(f), i)]
+    assert n == len(raw) > 1000 and not missing and not unknown and lamps == 16
+    for i, t in enumerate(raw):
+        r = struct.unpack_from("<3f3iI4B2HI32s", what, 16 + 72 * i)
+        assert r[:3] == t.place and r[3:6] == t.turn and r[8] << 8 | r[9] == t.what and r[14] == t.data
+        assert r[12] or t.what in objects.HIDDEN or t.flags & 4
+    for i in range(parts):
+        p = struct.unpack_from("<8H", what, 16 + 72 * n + 92 * i)
+        assert p[0] + p[2] <= models and p[1] < models and max(p[3:5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
