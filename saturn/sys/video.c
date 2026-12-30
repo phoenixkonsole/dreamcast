@@ -495,6 +495,7 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 			const u32 high = 0xF800F800, low = 0x00F800F8, on = 0x80008000;
 			for (; y < 8 && flags & 0x80; y += 2, at += 2 * pitch, o = (u32 *)dots + ((y & 2) | (y & 4) << 1)) {
 				const u32 *a = (const u32 *)(v + (at & 0x7FFFC)), *b = (const u32 *)(v + ((at + pitch) & 0x7FFFC));
+				__builtin_prefetch(b); __builtin_prefetch(v + ((at + 2 * pitch) & 0x7FFFC));
 #define TWO(i) ({ const u32 c = a[i], d = b[i], up = c >> 16 | (d & 0xFFFF0000), down = (c & 0xFFFF) | d << 16; flags &= c & d; (up & high) >> 1 | (up & low) << 2 | (down & high) >> 11 | on; })
 				o[0] = TWO(0); o[1] = TWO(1); o[4] = TWO(2); o[5] = TWO(3); o[16] = TWO(4); o[17] = TWO(5); o[20] = TWO(6); o[21] = TWO(7);
 #undef TWO
@@ -632,10 +633,12 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
+		u32 names = 0;                            /* where the names of these eight squares are */
 		for (int x = x0, next = x0, same = 0, seen = 0, known = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
 				next = (x | 7) + 1;
 				const u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk; const u8 need = 255 << (x & 7) & 255 >> (x1 < next ? next - 1 - x1 : 0);
+				names = a;
 				struct Names *c = g->names + (((y & my) << g->lw | (x & mx)) >> 3); u32 sum = 0;
 				same = since && c->at == (a | 1) && (c->mask & need) == need;
 				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
@@ -677,7 +680,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 			} else {
 				if (same) { key = q->key; at = (key & 0x3FFF) << 5; pal = key >> 13 & 0x7F0; flip = key >> 15 & 3; special = key >> 28 & 1; specialc = key >> 29 & 1; stale = 0; }
 				else {
-					Name m = name_of(l, x & l->mapx, y & l->mapy);
+					Name m = name_in(l, names + ((x & 7) >> (i->patternwh == 2)) * i->patterndatasize * 2, x & l->mapx, y & l->mapy);
 					READS(m.from); key = m.key; at = m.at; pal = m.pal; flip = m.flip; special = m.special; specialc = m.specialc;
 					stale = q->key != key;
 				}

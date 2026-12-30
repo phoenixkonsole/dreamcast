@@ -33,7 +33,7 @@ extern opcodefunc opcodes[0x10000]; extern u16 *const scsp_chosen;
 extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
-extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
+extern u8 jit_video[], jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
 extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_wb_near[], jit_ww_near[], jit_wl_near[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 const int jit_levels_at = offsetof(SH2_struct, interrupts) + offsetof(interrupt_struct, level) - sizeof(interrupt_struct) - J_REGS;      /* the highest is the last one */
@@ -285,7 +285,7 @@ typedef struct {
 	u32 pc, value; int cycles;
 	s8 add[18];
 } Stub;
-enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL };
+enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL, S_NOVIDEO };
 static Stub stubs[24]; static int nstubs, stub_bytes;
 
 /* the state while a block is made */
@@ -414,6 +414,7 @@ static void put_stubs(void) {
 			bra(s->back); E(NOP);
 			break;
 		case S_TIME: leave_to(s->pc, jit_leave_time); break;
+		case S_NOVIDEO: settle_from(s->add); add_to(13, -s->cycles); literal((u32)cur, 9); leave_to(s->pc, jit_leave_deopt); break;
 		case S_INTERP: settle_from(s->add); add_to(13, -s->cycles); leave_to(s->pc, jit_leave_interp); break;
 		}
 	}
@@ -575,6 +576,46 @@ static u32 fixed(const Info *f, int off, int store) {
 	const u32 a = known[f->base].v + add[f->base] + off;
 	return a & ((1 << f->size) - 1) || a >= 0x40000000 || !host_page(a) || (store && (a >> 20 & ~0x200u) != 0x060) ? 0 : a;
 }
+/* r9 is about to be taken: its address may be needed again */
+static void keep_base(int i, int g) {
+	if (ptr_reg < 0 || ptr_reg == g || ptr_parity & 8 || !worth(i, ptr_reg, ptr_add) || (two.reg >= 0 && worth(i, two.reg, two.add))) return;
+	STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
+}
+/* Films write their dots to the memory of the VDP2 in groups of eight or more long words, all with the same base register. One question
+ * at the start of each 32 bytes, where they are, and then the words go there directly. Whether they change something is noted on the
+ * stack as r9, jit_video and jit_leave tell video.c. Returns how many bytes from r9, -1: not here. ptr_parity 8: r9 is such an address */
+static int video_base(int i, const Info *f, int off) {
+	const int g = f->base, d = add[g] + off - ptr_add;
+	if (ptr_reg == g && ptr_parity & 8 && d >= 0 && d <= 28 && !(d & 3)) return d;
+	if (io_site[op_pc >> 1 & 4095] || !known[g].k || on_stack || ((known[g].v + add[g] + off) & 0xDFF80003) != 0x05E00000) return -1;
+	int at = add[g], lo = 999, hi = -999, count = 0;
+	if (f->post < 0) at -= f->post;            /* has been done already */
+	for (int k = i; k < nops; k++) {
+		const Info *e = ops + k;
+		if (e->kind == INTERP) break;
+		if (e->kind == MEM && e->base == g && !e->index) {
+			const int a = at + e->disp + (e->post < 0 ? e->post : 0), l = a < lo ? a : lo, h = a > hi ? a : hi;
+			if (!e->store || e->size != 2 || h - l > 28) break;
+			lo = l; hi = h; count++; at += e->post;
+			continue;
+		}
+		if (e->wr >> g & 1) {
+			const u16 op = peek(op_at[k]);
+			if (op >> 12 != 7) break;
+			at += (s8)op;
+			if (at > 110 || at < -110) break;
+		}
+	}
+	if (count < 3) return -1;
+	keep_base(i, g);
+	const int back = add[g]; add[g] = 0; lose_t();
+	address(g, lo, 0);
+	add[g] = back;
+	call(jit_video);
+	Stub *s = stub(S_NOVIDEO, 40); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof s->add); E(BF);
+	ptr_reg = g; ptr_add = lo; ptr_parity = 8; jit_stats.pointers++;
+	return add[g] + off - lo;
+}
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
@@ -583,16 +624,14 @@ static int near_base(int i, const Info *f, int off, int store) {
 		const int e = add[g] + off - two.add;
 		if (e >= 0 && e <= 124 && (!store || g == 15 || two.parity & 2)) { through_two = 1; return e; }
 	}
-	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
+	if (ptr_reg == g && !(ptr_parity & 8) && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
 	if (count < 4 && fixed(f, off, store)) return -1;
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
 	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
-	if (ptr_reg >= 0 && ptr_reg != g && worth(i, ptr_reg, ptr_add) && (two.reg < 0 || !worth(i, two.reg, two.add))) {      /* comes back later */
-		STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
-	}
+	keep_base(i, g);
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
@@ -699,7 +738,15 @@ static int signalled;
 static void store(int i, const Info *f, int off, int val) { /* val: register of the Saturn or TMP */
 	const int g = f->base, size = f->size;
 	settle(val); waiting(f, off);
-	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
+	int d = f->index || size != 2 ? -1 : video_base(i, f, off), r = host_of[val];
+	if (d >= 0) {
+		lose_t(); if (r < 0) LDS(SLOT(val), r = 1);
+		E(0x6108 | r << 4); SWAPW(1, 1); E(0x6118);
+		use_r0(); E(0x5090 | d >> 2); E(0x1910 | d >> 2); E(0x3100);      /* mov.l @(d,r9),r0; mov.l r1,@(d,r9); cmp/eq r0,r1 */
+		E(BT); E(0x1F90);                         /* bt over: mov.l r9,@(0,r15) */
+		return;
+	}
+	d = f->index ? -1 : near_base(i, f, off, 1);
 	if (d >= 0 && through_two) {
 		if (r < 0) LDS(SLOT(val), r = 1);
 		if (size == 2) {
