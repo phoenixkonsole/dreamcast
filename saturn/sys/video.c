@@ -782,11 +782,25 @@ static int column_reads(const Vdp2 *r, u32 what) {
 	}
 	return n;
 }
+/* While a program loads, all colours are often black, and it writes over the tables that move the lines: those of Sonic Jam then cut it into 8175
+ * parts, 9639 squares of them found no room, and the back showed. One black area is the same picture. Which of two priorities a square
+ * has does not count then: only where lines and columns are moved both, so that a whole screen is not put wrongly before sprites */
+static int all_black(const Layer *l) {
+	const vdp2draw_struct *i = &l->i; const u32 *c = (const u32 *)colors[l->colors];
+	if (i->transparencyenable || i->colornumber > 2 || l->cc || (i->specialprimode && !(i->islinescroll && i->isverticalscroll))) return 0;
+	for (int k = 0; k < 1024; k++) if (c[k] != 0x80008000) return 0;
+	return 1;
+}
 static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	vdp2draw_struct *i = &l->i;
 	Ring *g = ring + l->n;
 	Region see, mix; region(&see, r, i->wctl, y0, y1);
 	if (!see.n) return;
+	if (all_black(l)) {
+		const Head h = head(OP, 0, 0, 0, 0, 0);
+		for (int k = 0; k < see.n; k++) rect(OP, &h, see.r[k].x0, see.r[k].y0, see.r[k].x1, see.r[k].y1, DEPTH(l->prio, l->rank), 0, 0, 0, 0, 0xFF000000 | plus_of(&l->tint), 0);
+		return;
+	}
 	int ccw = l->cc ? r->WCTLD >> 8 & 0x8F : 0;
 	if (ccw & 10) region(&mix, r, ccw, y0, y1); else mix.n = 0;
 
