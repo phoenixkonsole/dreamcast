@@ -1183,8 +1183,8 @@ static void tlut_now(u32 a, u32 at, int k) {
 /* in a picture that is left out they are only noted, and done when something is drawn again */
 static struct { u32 a, at; int k; } tluts[16];
 static void tluts_now(void) { int n = ntluts; ntluts = 0; for (int i = 0; i < n; i++) tlut_now(tluts[i].a, tluts[i].at, tluts[i].k); }
-static void load_tlut(int n, int sl, int sh) {
-	u32 a = rdp.timg.addr + (sl >> 2) * 2, at = rdp.tile[n].tmem * 8; int k = ((sh - sl) >> 2) + 1;
+static void load_tlut(int n, int sl, int tl, int sh) {     /* the line counts as well: from the 1024th colour on the column is too small */
+	u32 a = rdp.timg.addr + ((tl >> 2) * rdp.timg.width + (sl >> 2)) * 2, at = rdp.tile[n].tmem * 8; int k = ((sh - sl) >> 2) + 1;
 	if (rdp_skips) {
 		int m = 0; for (int i = 0; i < ntluts; i++) if (tluts[i].at < at || tluts[i].at + tluts[i].k * 8 > at + k * 8) tluts[m++] = tluts[i];
 		if ((ntluts = m) == 16) tluts_now();
@@ -1201,7 +1201,7 @@ void rdp_command(const u32 *w) {
 	case 0x2D: rdp.sx0 = a >> 12 & 0xFFF; rdp.sy0 = a & 0xFFF; rdp.sx1 = b >> 12 & 0xFFF; rdp.sy1 = b & 0xFFF; rdp.tight = -1; break;
 	case 0x2E: rdp.primz = b >> 16; break;
 	case 0x2F: rdp.hi = a & 0xFFFFFF; rdp.lo = b; rdp.dirty |= 1; break;
-	case 0x30: load_tlut(n, a >> 12 & 0xFFF, b >> 12 & 0xFFF); break;
+	case 0x30: load_tlut(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF); break;
 	case 0x32: { Tile *t = &rdp.tile[n]; t->sl = a >> 12 & 0xFFF; t->tl = a & 0xFFF; t->sh = b >> 12 & 0xFFF; t->th = b & 0xFFF; rdp.dirty |= 2; break; }
 	case 0x33: if (rdp_skips) break; load_block(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
 	case 0x34: if (rdp_skips) break; load_tile(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
