@@ -15,7 +15,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "scan"), os.path.join(HERE, "..", "vm")]
-from blueprint import Loader  # noqa: E402,F401
+from blueprint import Class, Loader  # noqa: E402,F401
 from pak import PakError, Reader  # noqa: E402
 from values import Obj, Struct  # noqa: E402
 
@@ -997,7 +997,7 @@ class Things:
         if (path, i) not in self.known:
             l = self.loader.load(path)
             e, out = l.package.exports[i - 1], {}
-            up = self.template(path, e.template) if e.template and deep < 8 else None
+            up = self.above(path, i) if deep < 8 else None
             if up:
                 try:
                     out.update(self.values(*up, deep + 1))
@@ -1006,6 +1006,31 @@ class Things:
             out.update({k: (v, path) for k, v in l.tagged(l.body(i)).items()})
             self.known[path, i] = out
         return self.known[path, i]
+
+    def above(self, path, i):
+        """(package, number) of what an object takes its values from. Before version 4.14 the files do not say it: then by the names"""
+        l = self.loader.load(path)
+        e = l.package.exports[i - 1]
+        if e.template:
+            return self.template(path, e.template)
+        if e.outer <= 0:
+            return None
+        if not hasattr(l, "told"):
+            l.told = any(x.template for x in l.package.exports)
+        if l.told:
+            return None
+        on, name = l.object(e.outer), e.name.removesuffix("_GEN_VARIABLE")
+        mine = l.classes.get(on.name)       # a part a class describes: only what the classes above say
+        c = mine or (on.cls if isinstance(on.cls, Class) else None)
+        if c is None:
+            return None
+        skip = mine is not None or on.name == f"Default__{c.name}"
+        for x in list(c.chain())[skip:]:
+            if isinstance(x, Class) and x.package:
+                for k, o in enumerate(x.package.package.exports, 1):
+                    if o.outer > 0 and o.name in (name, name + "_GEN_VARIABLE") and x.package.package.exports[o.outer - 1].name in (x.name, "Default__" + x.name) and x.package.kind(k) == l.kind(i):
+                        return x.package.name, k
+        return None
 
     def template(self, path, i):
         p = self.loader.load(path).package

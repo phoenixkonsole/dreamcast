@@ -89,10 +89,11 @@ static void sky(void) {
 }
 static void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t c) { put(x0, y1, 10, u0, v1, c, 0); put(x0, y0, 10, u0, v0, c, 0); put(x1, y1, 10, u1, v1, c, 0); put(x1, y0, 10, u1, v0, c, 1); }
 void stage_box(float x0, float y0, float x1, float y1, uint32_t c) { header(&h_flat); quad(x0, y0, x1, y1, 0, 0, 0, 0, c); }
+static float slim = 1; void stage_slim(float k) { slim = k; }
 int stage_wide(const char *q, int n) { int w = 0; while (n-- && *q) w += ((const uint16_t *)letters)[4 * (uint8_t)*q++ + 2]; return w; }
 void stage_letters(float x, float y, float size, uint32_t c, const char *q, int n) {
     header(&h_text); float k = size / 26, e = k < 1 ? k : 1; uint32_t dark_ = (c >> 24) * 3 / 4 << 24;
-    while (n-- && *q) { const uint16_t *l = (const uint16_t *)letters + 4 * (uint8_t)*q++; float u = l[0], v = l[1], w = l[2] + 3, a = w * k; if (l[2]) { quad(x + e, y + e, x + e + a, y + e + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, dark_); quad(x, y, x + a, y + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, c); } x += l[2] * k; }
+    while (n-- && *q) { const uint16_t *l = (const uint16_t *)letters + 4 * (uint8_t)*q++; float u = l[0], v = l[1], w = l[2] + 3, a = w * k * slim; if (l[2]) { quad(x + e, y + e, x + e + a, y + e + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, dark_); quad(x, y, x + a, y + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, c); } x += l[2] * k * slim; }
 }
 void stage_text(float x, float y, uint32_t c, const char *q, int n) { stage_letters(x, y, 26, c, q, n); }
 void stage_picture(float x0, float y0, float x1, float y1, uint32_t c, int material) {

@@ -182,7 +182,7 @@ static void run(const Func *f, Obj *me, Val **a, int n, Val *r) {
         case 0x53: goto end;
         case 0x06: F.pc = f->code + u32_(F.pc + 1); break;
         case 0x07: { uint32_t to = u32_(F.pc + 1); F.pc += 5; if (!truth(&F)) F.pc = f->code + to; break; }
-        case 0x4e: { F.pc++; v = place(&F, me, &t); int k; for (k = 0; k < f->njump && (int)u32_(f->jumps + 8 * k) != v->i; k++) ; if (k == f->njump) fail("%s: no place %d", pr_name(f->name), v->i); else F.pc = f->code + u32_(f->jumps + 8 * k + 4); break; }
+        case 0x4e: { F.pc++; v = place(&F, me, &t); int k = 0, e = f->njump; while (k < e) { int c = (k + e) / 2; if ((int)u32_(f->jumps + 8 * c) < v->i) k = c + 1; else e = c; } if (k == f->njump || (int)u32_(f->jumps + 8 * k) != v->i) fail("%s: no place %d", pr_name(f->name), v->i); else F.pc = f->code + u32_(f->jumps + 8 * k + 4); break; }
         case 0x4c: if (nflow == 24) fail("%s: too many branches", pr_name(f->name)); else flow[nflow++] = u32_(F.pc + 1); F.pc += 5; break;
         case 0x4f: F.pc++; if (truth(&F)) break;        /* fall through */
         case 0x4d: if (!nflow) goto end; F.pc = f->code + flow[--nflow]; break;
@@ -239,6 +239,7 @@ void pr_advance(double s) {
         if (b < 0) break;
         typeof(waits[0]) w = waits[b]; waits[b] = waits[--nwait]; if (w.when > pr.time) pr.time = w.when;
         if (w.every > 0) later(w.every, w.o, w.name, w.link, w.uuid, w.every);
+        if (w.uuid && w.link < 0) continue;     /* nothing follows */
         Val a = zero(T_INT); a.i = w.link; event(w.o, w.name, &a, w.uuid ? 1 : 0, NULL);
     }
     pr.time = end;

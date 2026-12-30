@@ -44,6 +44,7 @@ void stage_boxes(const Box *b, int n);                 /* for the pictures from 
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
 int  stage_wide(const char *s, int n);
 void stage_text(float x, float y, uint32_t c, const char *s, int n);
+void stage_slim(float k);        /* how wide letters are, 1: as they are drawn */
 void stage_letters(float x, float y, float size, uint32_t c, const char *s, int n);      /* size: how high a line is; stage_text: 26 */
 void stage_picture(float x0, float y0, float x1, float y1, uint32_t c, int material);     /* a material that is see-through */
 int  stage_where(const float *p, float *o);         /* a point of the world on the picture, o[2]: how large 1 is there. 0: too near or behind */

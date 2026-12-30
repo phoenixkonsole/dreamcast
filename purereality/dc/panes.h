@@ -98,7 +98,7 @@ static void lay(Pane *w, float x, float y) { float b[4] = { 320 - x / 2, 240 - y
 /* the games' own functions that say what is to be read there */
 static void fills(Pane *w) {
     for (int i = 0; i < w->n; i++) { Leaf *l = &w->leaf[i]; if (l->sub) fills(l->sub); const uint8_t *p = l->fill; for (int k = 0; k < l->nfill; k++) { int what = *p++, f = g2(&p); static const char *const names[] = { "Text", "Percent", "Visibility", "", "bIsEnabled" };
-        Val r = zero(T_NONE); event(w->o, f, NULL, 0, &r); if (pr.err[0]) { printf("PR in %s.%s: %s\n", w->o->name, pr_name(f), pr.err); pr.err[0] = 0; pr.warnings++; } else if (what == 3) { Val *s = part(&r, ID("SpecifiedColor")); if (!s) s = &r; l->colour[0] = field(s, ID("R"), 1); l->colour[1] = field(s, ID("G"), 1); l->colour[2] = field(s, ID("B"), 1); l->colour[3] = field(s, ID("A"), 1); }
+        Val r = zero(T_NONE); if (what & 16) { what &= 15; const Val *s = var(w->o, f); if (s) r = copy(s); } else event(w->o, f, NULL, 0, &r); if (pr.err[0]) { printf("PR in %s.%s: %s\n", w->o->name, pr_name(f), pr.err); pr.err[0] = 0; pr.warnings++; } else if (what == 3) { Val *s = part(&r, ID("SpecifiedColor")); if (!s) s = &r; l->colour[0] = field(s, ID("R"), 1); l->colour[1] = field(s, ID("G"), 1); l->colour[2] = field(s, ID("B"), 1); l->colour[3] = field(s, ID("A"), 1); }
         else if (what == 5) { Val *s = part(&r, ID("ResourceObject")); typeof(things) t = s && s->t == T_OBJ && s->o && s->o->kind == K_ASSET ? s->o->thing : NULL; if (t && t->what == 5) l->look = t->i; } else if (what < 5 && r.t != T_NONE) set(l->o, name_id(names[what]), copy(&r)); drop(&r); } }
 }
 static void cliptick(Clip *c, float dt) {
@@ -124,7 +124,7 @@ static void widgets(float dt, const Pad *pad, uint32_t down) {
     menu(pad, down);
 }
 void live_panes(void) {
-    for (int i = 0; i < nparts; i++) { Piece *p = parts_[i]; if (!p || !p->board || p->dark || p->a->dark) continue; Pane *w = PANE(p->board); float at[3]; if (!shown_(w) || !w->n) continue; where(p); float q[3] = { p->w[0][3], p->w[1][3], p->w[2][3] }; if (!live_where(q, at)) continue; int screen = geti(p->o, ID("Space"), 0); float z = screen ? 1 : at[2] * p->size[2] / SCALE; if (z < .12f) continue; paint(w, 1, z > 3 ? 3 : z, at); }
+    for (int i = 0; i < nparts; i++) { Piece *p = parts_[i]; if (!p || !p->board || p->dark || p->a->dark) continue; Pane *w = PANE(p->board); float at[3]; if (!shown_(w) || !w->n) continue; where(p); float q[3] = { p->w[0][3], p->w[1][3], p->w[2][3] }; if (!live_where(q, at)) continue; int screen = geti(p->o, ID("Space"), 0); if (!screen && (game.eye[0] - q[0]) * p->w[0][0] + (game.eye[1] - q[1]) * p->w[1][0] + (game.eye[2] - q[2]) * p->w[2][0] <= 0) continue; float z = screen ? 1 : at[2] * p->size[2] / SCALE; if (z < .12f) continue; paint(w, 1, z > 3 ? 3 : z, at); }
     for (int i = 0; i < npanes; i++) { Pane *w = PANE(panes[i]); if (shown_(w)) paint(w, getf(w->o, ID("RenderOpacity"), 1), 1, NULL); }
 }
 /* what the games ask for */

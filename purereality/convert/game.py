@@ -28,13 +28,13 @@ P = struct.pack
 # variables of the engine's classes. V R: vector and rotator, 1 behind them: ones. O object, C class, M list of listeners, N name, S text, A list, <...> a structure
 NATIVE = {
     "Actor": "bHidden=False CustomTimeDilation=1. InitialLifeSpan=0. RootComponent=O Owner=O Instigator=O Tags=AN bCanBeDamaged=True OnActorBeginOverlap=M OnActorEndOverlap=M OnActorHit=M OnDestroyed=M OnTakeAnyDamage=M OnEndPlay=M",
-    "Pawn": "bUseControllerRotationPitch=False bUseControllerRotationYaw=False bUseControllerRotationRoll=False Controller=O AIControllerClass=C AutoPossessAI=1 BaseEyeHeight=64.",
+    "Pawn": "bUseControllerRotationPitch=False bUseControllerRotationYaw=False bUseControllerRotationRoll=False Controller=O AIControllerClass=C AutoPossessAI=1 AutoPossessPlayer=0 BaseEyeHeight=64.",
     "Character": "Mesh=O CharacterMovement=O CapsuleComponent=O bUseControllerRotationYaw=True JumpMaxHoldTime=0. JumpMaxCount=1 JumpKeyHoldTime=0. bPressedJump=False bIsCrouched=False CrouchedEyeHeight=32.",
     "Controller": "Pawn=O ControlRotation=R",
     "PlayerController": "bShowMouseCursor=False bEnableClickEvents=False bEnableMouseOverEvents=False PlayerCameraManager=O InputYawScale=2.5 InputPitchScale=-2.5",
     "PlayerCameraManager": "ViewPitchMin=-89.9 ViewPitchMax=89.9",
     "GameModeBase": "DefaultPawnClass=C PlayerControllerClass=C HUDClass=C GameStateClass=C",
-    "SceneComponent": "RelativeLocation=V RelativeRotation=R RelativeScale3D=V1 bVisible=True bHiddenInGame=False",
+    "SceneComponent": "RelativeLocation=V RelativeRotation=R RelativeScale3D=V1 bVisible=True bHiddenInGame=False ComponentTags=AN",
     "PrimitiveComponent": "OnComponentHit=M OnComponentBeginOverlap=M OnComponentEndOverlap=M bGenerateOverlapEvents=True BodyInstance=O bOwnerNoSee=False bOnlyOwnerSee=False",
     "StaticMeshComponent": "StaticMesh=O", "SkeletalMeshComponent": "SkeletalMesh=O AnimClass=C GlobalAnimRateScale=1. bPauseAnims=False",
     "BoxComponent": "BoxExtent=V32", "SphereComponent": "SphereRadius=32.", "CapsuleComponent": "CapsuleRadius=22. CapsuleHalfHeight=44.",
@@ -60,7 +60,7 @@ STRUCTS = {
 }
 ENUMS = {
     "EMovementMode": "MOVE_None MOVE_Walking MOVE_NavWalking MOVE_Falling MOVE_Swimming MOVE_Flying MOVE_Custom", "ESlateVisibility": "Visible Collapsed Hidden HitTestInvisible SelfHitTestInvisible",
-    "ECollisionEnabled": "NoCollision QueryOnly PhysicsOnly QueryAndPhysics", "ECollisionResponse": "ECR_Ignore ECR_Overlap ECR_Block", "EAutoPossessAI": "Disabled PlacedInWorld Spawned PlacedInWorldOrSpawned",
+    "ECollisionEnabled": "NoCollision QueryOnly PhysicsOnly QueryAndPhysics", "ECollisionResponse": "ECR_Ignore ECR_Overlap ECR_Block", "EAutoReceiveInput": "Disabled Player0 Player1 Player2 Player3", "EAutoPossessAI": "Disabled PlacedInWorld Spawned PlacedInWorldOrSpawned",
     "EUMGSequencePlayMode": "Forward Reverse PingPong", "EInputEvent": "IE_Pressed IE_Released IE_Repeat IE_DoubleClick", "EPathFollowingResult": "Success Blocked OffPath Aborted Skipped_DEPRECATED Invalid", "EPathFollowingRequestResult": "Failed AlreadyAtGoal RequestSuccessful", "ESlateColorStylingMode": "UseColor_Specified UseColor_Specified_Link UseColor_Foreground UseColor_Foreground_Subdued",
 }
 CHANNELS = "WorldStatic WorldDynamic Pawn Visibility Camera PhysicsBody Vehicle Destructible".split()       # then 6 of the engine, then those of the game
@@ -187,6 +187,33 @@ class Matters:
         if m := re.fullmatch(r"ECC_GameTraceChannel(\d+)", s):
             return 13 + int(m[1])
         return self.names.get(s.removeprefix("ECC_"), 0)
+
+
+def outermost(q):
+    """Order of points: first those that lie farthest out in some direction (outermost.most of them)"""
+    k = np.arange(96) + .5
+    z, a = 1 - k / 48, k * np.pi * (1 + 5 ** .5)
+    w = np.sqrt(1 - z * z)
+    d = np.concatenate([np.stack([np.cos(a) * w, np.sin(a) * w, z], 1), np.eye(3), -np.eye(3)])
+    first = np.unique(np.argmax(q @ d.T, axis=0)) if len(q) > 48 else np.arange(len(q))
+    outermost.most = len(first)
+    return np.concatenate([first, np.setdiff1d(np.arange(len(q)), first)])
+
+
+def near_together(tris):
+    """Triangles in an order in which each 8, and each 64, are near each other: the runtime asks for their boxes first"""
+    mid, out, todo = tris.mean(1), [], [np.arange(len(tris))]
+    while todo:
+        k = todo.pop()
+        if len(k) <= 8:
+            out.append(k)
+            continue
+        half = 8
+        while half * 2 < len(k):
+            half *= 2
+        k = k[np.argsort(mid[k][:, np.argmax(np.ptp(mid[k], axis=0))], kind="stable")]
+        todo += [k[half:], k[:half]]
+    return tris[np.concatenate(out)] if out else tris
 
 
 class Game(Panes, Minds, Montages, Bundle):
@@ -336,7 +363,7 @@ class Game(Panes, Minds, Montages, Bundle):
 
     def fit(self, v, value):
         k = v.kind.removesuffix("Property")
-        if isinstance(value, str) and k in ("Byte", "Enum"):
+        if isinstance(value, str) and (k in ("Byte", "Enum") or k == "Int" and "::" in value):
             return self.number(value) if value != "None" else 0
         if isinstance(value, str) and k == "Array" and v.detail in ("ByteProperty", "EnumProperty"):
             return 0
@@ -366,7 +393,7 @@ class Game(Panes, Minds, Montages, Bundle):
             l = self.loader.load(path)
             e, out = l.package.exports[i - 1], {}
             try:
-                up = self.things.template(path, e.template) if e.template and deep < 8 else None
+                up = self.things.above(path, i) if deep < 8 else None
                 out = dict(self.values(*up, deep + 1)) if up else {}
             except PakError:
                 pass
@@ -519,7 +546,7 @@ class Game(Panes, Minds, Montages, Bundle):
     def keep(self, tris):
         if not len(tris):
             return -1
-        self.solids.append(tris)
+        self.solids.append(near_together(np.asarray(tris)))
         return len(self.solids) - 1
 
     @staticmethod
@@ -966,7 +993,11 @@ class Game(Panes, Minds, Montages, Bundle):
         solids = P("<H", len(self.solids))
         for t in self.solids:
             q, i = np.unique(np.round(t.reshape(-1, 3), 3), axis=0, return_inverse=True)
-            solids += P("<HH", len(q), len(t)) + q.astype("<f4").tobytes() + i.reshape(-1).astype("<u2").tobytes()
+            far = outermost(q)
+            at = np.empty(len(q), int)
+            at[far] = np.arange(len(q))
+            q, i, most = q[far], at[i.reshape(-1)], outermost.most
+            solids += P("<HHH", len(q), len(t), most) + q.astype("<f4").tobytes() + i.reshape(-1).astype("<u2").tobytes()
         mode = [self.classes.index(self.mode[k]) if k in self.mode else -1 for k in ("mode", "pawn", "controller", "hud")]
         start = self.scene.start
         turn = float(np.degrees(np.arctan2(start[1, 0], start[0, 0])))

@@ -38,7 +38,29 @@ G(GetObjectClass, 1) Obj *o = a[0]->t == T_OBJ ? a[0]->o : NULL; if (o) { r->t =
 static int sameclass(const Val *x, const Val *y) { return x->t == T_CLASS && y->t == T_CLASS ? x->i == y->i : x->t != T_CLASS && y->t != T_CLASS; } G(EqualEqual_ClassClass, 2) BOOL(sameclass(a[0], a[1])) } G(NotEqual_ClassClass, 2) BOOL(!sameclass(a[0], a[1])) } G(IsValidClass, 1) BOOL(a[0]->t == T_CLASS) }
 G(ClassIsChildOf, 2) int k = 0; if (a[0]->t == T_CLASS && a[1]->t == T_CLASS) { const Cls *c = &pr.cls[a[0]->i]; for (int i = 0; i < c->nis; i++) k |= c->is[i] == pr.cls[a[1]->i].name; } BOOL(k) }
 G(DoesImplementInterface, 2) BOOL(a[0]->o && a[1]->t == T_CLASS && is_a(a[0]->o, pr.cls[a[1]->i].name)) } G(GetAllActorsWithInterface, 3) Val v = zero(T_ARR), *z; Arr *l = arr(&v); for (int i = 0; l && a[1]->t == T_CLASS && i < pr.nactor; i++) if (!pr.actor[i]->gone && is_a(pr.actor[i], pr.cls[a[1]->i].name) && (z = room(l))) *z = obj(pr.actor[i]); give(a[2], v); }
-G(GetGameInstance, 0) static Obj *one; if (!one) { int k = class_(ID("GameInstance")); for (int i = 0; i < pr.ncls; i++) for (int j = 0; j < pr.cls[i].nis; j++) if (pr.cls[i].is[j] == ID("GameInstance") && pr.cls[i].nis > pr.cls[k].nis) k = i; one = thing(k, pr.cls[k].name, K_ASSET, NULL); if (one) happen(one, ID("ReceiveInit"), NULL, 0); } OBJ(one) }
+/* what a game keeps from one level to the next */
+static const char *kept;
+static Val *along(Val *v, const char **p) {     /* .NAME.NAME, up to a tab */
+    while (v && **p == '.') { char w[96]; int n = 0; (*p)++; while (**p && **p != '.' && **p != '\t' && n < 95) w[n++] = *(*p)++; w[n] = 0; int id = name_id(w); v = id >= 0 ? part(v, id) : NULL; } return **p == '\t' ? v : NULL;
+}
+static void recall(Obj *o) {
+    const char *p = kept; char w[96]; while (*p) {
+        const char *line = p; int n = 0; while (*p && *p != '\t' && *p != '.' && n < 95) w[n++] = *p++; w[n] = 0; (void)line; int id = name_id(w); Val *v = id >= 0 ? var(o, id) : NULL; v = along(v, &p); while (*p && *p != '\t') p++; if (*p) p++;
+        char kind = *p; if (*p) p++; n = 0; while (*p && *p != '\n' && n < 95) w[n++] = *p++; w[n] = 0; while (*p && *p != '\n') p++; if (*p) p++;
+        if (!v) continue; if (kind == 'i' && (v->t == T_INT || v->t == T_BOOL)) v->i = atoi(w); else if (kind == 'f' && v->t == T_FLOAT) v->f = strtof(w, NULL); else if (kind == 'v' && (v->t == T_VEC || v->t == T_ROT)) sscanf(w, "%f %f %f", v->v, v->v + 1, v->v + 2);
+        else if (kind == 'n' && v->t == T_NAME && (id = name_id(w)) >= 0) v->i = id; else if (kind == 'c') { if ((id = name_id(w)) >= 0) for (int i = 0; i < pr.ncls; i++) if (pr.cls[i].name == id) { drop(v); *v = zero(T_CLASS); v->i = i; } }
+    }
+}
+static int keep_(char *to, int most, const char *name, Val *v) {
+    char w[96]; const char *k; switch (v->t) { case T_INT: case T_BOOL: k = "i"; snprintf(w, sizeof w, "%d", v->i); break; case T_FLOAT: k = "f"; snprintf(w, sizeof w, "%g", (double)v->f); break; case T_NAME: k = "n"; snprintf(w, sizeof w, "%s", pr_name(v->i)); break;
+        case T_VEC: case T_ROT: k = "v"; snprintf(w, sizeof w, "%g %g %g", (double)v->v[0], (double)v->v[1], (double)v->v[2]); break; case T_CLASS: k = "c"; if (v->i < 0 || v->i >= pr.ncls) return 0; snprintf(w, sizeof w, "%s", pr_name(pr.cls[v->i].name)); break;
+        case T_STRUCT: { int n = 0; if (strlen(name) > 150 || !parts(v)) return 0; const struct Shape *s = &shapes[v->h]; for (int i = 0; i < s->n && i < v->a->n; i++) { char deep[200]; snprintf(deep, sizeof deep, "%s.%s", name, pr_name(s->field[i])); n += keep_(to + n, most - n, deep, &v->a->v[i]); } return n; } default: return 0; }
+    int n = snprintf(NULL, 0, "%s\t%s%s\n", name, k, w); if (n >= most) return 0; return snprintf(to, most, "%s\t%s%s\n", name, k, w);
+}
+static Obj *one;
+int game_keep(char *to, int most) { *to = 0; int n = 0; for (int i = 0; one && i < pr.cls[one->cls].nvar; i++) { int name = pr.cls[one->cls].vname[i]; Val *v = var(one, name); if (v) n += keep_(to + n, most - n, pr_name(name), v); } return n; }
+void game_recall(const char *text) { kept = text; }
+G(GetGameInstance, 0) if (!one) { int k = class_(ID("GameInstance")); for (int i = 0; i < pr.ncls; i++) for (int j = 0; j < pr.cls[i].nis; j++) if (pr.cls[i].is[j] == ID("GameInstance") && pr.cls[i].nis > pr.cls[k].nis) k = i; one = thing(k, pr.cls[k].name, K_ASSET, NULL); if (one && kept) recall(one); else if (one) happen(one, ID("ReceiveInit"), NULL, 0); } OBJ(one) }
 G(GetCharacterOwner, 0) Actor *q = walker(me); OBJ(q ? q->o : NULL) } G(GetPawnOwner, 0) Actor *q = walker(me); OBJ(q ? q->o : NULL) } G(GetOwningPlayerPawn, 0) OBJ(player) } G(GetOwningPlayer, 0) OBJ(boss) } G(GetOwningPawn, 0) OBJ(player) }
 #define BYNAME(k) G(Set##k##PropertyByName, 3) if (a[0]->t == T_OBJ && a[0]->o) set(a[0]->o, a[1]->i, copy(a[2])); }
 BYNAME(Float) BYNAME(Object) BYNAME(Byte) BYNAME(Int) BYNAME(Bool) BYNAME(Name) BYNAME(Vector) BYNAME(Rotator) BYNAME(String) BYNAME(Text) BYNAME(Class) BYNAME(Structure) BYNAME(LinearColor)

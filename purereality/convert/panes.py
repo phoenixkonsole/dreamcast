@@ -68,6 +68,9 @@ class Panes:
         for b in told.get("Bindings") or []:
             segments = pick(b, "SourcePath", "Segments") or []
             f = next((n for n in [str(pick(s, "Name")) for s in segments[-1:]] + [str(b.f.get("FunctionName"))] if c.find(n)), None)
+            plain = len(segments) == 1 and str(pick(segments[0], "Name"))       # a variable instead of a function
+            if not f and plain and b.f.get("PropertyName") in FILLED and plain in self.kinds_of(c):
+                filled.setdefault(str(b.f["ObjectName"]).lower(), []).append((FILLED[b.f["PropertyName"]] | 16, self.name(plain)))
             if f and b.f.get("PropertyName") in FILLED:
                 filled.setdefault(str(b.f["ObjectName"]).lower(), []).append((FILLED[b.f["PropertyName"]], self.name(f)))
         out = P("<H", len(rows))

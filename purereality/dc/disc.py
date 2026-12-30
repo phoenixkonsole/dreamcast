@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""disc.py 1ST_READ.BIN OUTDIR [SCENE.PRS [WORLD.PRB | GAME.PRG] [MUSIC.PRM ...]]: writes purereality.cdi (for a CD-R) and gdi/disc.gdi (emulators, drive emulators).
+"""disc.py 1ST_READ.BIN OUTDIR [SCENE.PRS [WORLD.PRB | GAME.PRG] [MUSIC.PRM ...]]
+disc.py LIVE.BIN OUTDIR --level NAME BASE [--level NAME BASE ...] [PILOT.TXT]: several levels, BASE.prs and BASE.prg each; the first one begins
+writes purereality.cdi (for a CD-R) and gdi/disc.gdi (emulators, drive emulators).
 
 (c) 2026 Pascal Papara. GPL v3."""
 import os
@@ -22,8 +24,20 @@ with open(sys.argv[1], "rb") as f:
     boot = f.read()
 shutil.rmtree(os.path.join(out, "gdi"), ignore_errors=True)
 files = {"README.TXT": b"PureReality: Morgenau. GPL v3, https://github.com/phoenixkonsole/dreamcast\r\n"}
+more, levels = sys.argv[3:], []
+while "--level" in more:
+    i = more.index("--level")
+    levels.append(more[i + 1:i + 3])
+    del more[i:i + 3]
+if levels:                                      # the program starts itself again for the next one
+    files["LEVELS.TXT"] = "".join(f"{name} L{k}\n" for k, (name, _) in enumerate(levels)).encode()
+    files["LIVE.BIN"] = boot
+    for k, (_, base) in enumerate(levels):
+        for end in ("PRS", "PRG"):
+            with open(f"{base}.{end.lower()}", "rb") as f:
+                files[f"L{k}.{end}"] = f.read()
 if len(sys.argv) > 3:                           # made from somebody's own game: not to be passed on
-    for path in sys.argv[3:]:
+    for path in more:
         name = {".prs": "SCENE.PRS", ".prb": "WORLD.PRB", ".prg": "GAME.PRG"}.get(os.path.splitext(path)[1].lower(), os.path.basename(path).upper())
         with open(path, "rb") as f:
             files[name] = f.read()

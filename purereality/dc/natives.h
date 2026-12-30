@@ -46,6 +46,7 @@ G(BeginDeferredActorSpawnFromClass, 3) r->t = T_OBJ; r->o = NULL; if (a[1]->t ==
 G(FinishSpawningActor, 1) if (a[0]->t == T_OBJ && a[0]->o) born(a[0]->o); OBJ(a[0]->t == T_OBJ ? a[0]->o : NULL) }
 G(GetComponentByClass, 1) Actor *q = ACTOR(me); OBJ(NULL) for (int i = 0; q && a[0]->t == T_CLASS && i < q->nparts; i++) if (!q->part[i]->o->gone && is_a(q->part[i]->o, pr.cls[a[0]->i].name)) { OBJ(q->part[i]->o) return; } }
 GA(K2_GetRootComponent, 0) OBJ(p->o) }
+G(ComponentHasTag, 1) Val *v = var(me, ID("ComponentTags")); int k = 0; for (int i = 0; v && v->t == T_ARR && v->a && i < v->a->n; i++) k |= v->a->v[i].i == a[0]->i; BOOL(k) }
 GA(ActorHasTag, 1) (void)p; Val *v = var(me, ID("Tags")); int k = 0; for (int i = 0; v && v->t == T_ARR && v->a && i < v->a->n; i++) k |= v->a->v[i].i == a[0]->i; BOOL(k) }
 G(GetOwner, 0) Piece *p = PART(me); OBJ(p ? p->a->o : geto(me, ID("Owner"))) }
 G(EnableInput, 0) Actor *q = ACTOR(me); if (q) { q->listens = 1; q->deaf = 0; } }
@@ -204,7 +205,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(K2_TeleportTo), E(K2_SetActorTransform), E(K2_AddActorWorldOffset), E(K2_AddActorLocalOffset), E(K2_AddActorLocalRotation), E(K2_AddActorWorldRotation), E(GetActorForwardVector),
     E(GetActorRightVector), E(GetActorUpVector), E(GetForwardVector), E(GetRightVector), E(GetUpVector), E(GetTransform), E(GetDistanceTo), E(K2_DestroyActor), E(SetLifeSpan),
     E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(GetComponentByClass), E(K2_GetRootComponent),
-    E(ActorHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
+    E(ActorHasTag), E(ComponentHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
     E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
     E(SetRelativeScale3D), E(K2_AddRelativeLocation), E(K2_AddRelativeRotation), E(K2_AddLocalOffset), E(K2_AddLocalRotation), E(K2_AddWorldOffset), E(K2_SetWorldLocation),
     E(K2_SetWorldRotation), E(K2_SetWorldLocationAndRotation), E(K2_SetWorldTransform), E(SetWorldScale3D), E(K2_DestroyComponent), E(GetAttachParent), 

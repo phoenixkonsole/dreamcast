@@ -9,7 +9,7 @@ enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP, K_LEAF, K_THO
 enum { S_NONE, S_BOX, S_BALL, S_PILL, S_SOLID };
 typedef struct Piece Piece; typedef struct Actor Actor; typedef struct Line Line; typedef struct Anim Anim;
 typedef struct { float t; Piece *part; float at[3], n[3]; int hit; } Hit;
-typedef struct { uint16_t nv, nt; const uint8_t *v, *t; float low[3], high[3]; } Solid;
+typedef struct { uint16_t nv, nt, nfar; const uint8_t *v, *t; float low[3], high[3]; float (*box)[6]; int nbox; } Solid;     /* box: around each 8 triangles, then around each 64 */
 struct Piece {
     Obj *o; Actor *a; Piece *up, *kid, *next; int16_t bone, model, figure, anim; uint8_t limp, scene, shape, on, type, sim, stale, moved, dark, calm, tells; uint32_t block, notice;
     float dims[3], at[3], turn[3], size[3], w[3][4], mid[3], was[3], r, late, vel[3], spin[3]; const float *socket; Anim *play; int person; Piece **with; uint16_t nwith, roomwith; Obj *board;         /* with: what it touches now */
@@ -138,6 +138,16 @@ static void plain(const Piece *p, int i, float (*v)[3]) {   /* one side, as the 
     if (p->shape == S_BOX) for (int k = 0; k < 3; k++) { int c = faces[i][k]; v[k][0] = c & 4 ? p->dims[0] : -p->dims[0]; v[k][1] = c & 2 ? p->dims[1] : -p->dims[1]; v[k][2] = c & 1 ? p->dims[2] : -p->dims[2]; }
     else { const Solid *s = &solids[(int)p->dims[0]]; const uint8_t *t = s->t + 6 * i; for (int k = 0; k < 3; k++) memcpy(v[k], s->v + 12 * (t[2 * k] | t[2 * k + 1] << 8), 12); }
 }
+/* the next side at or after i that may lie between low and high, or along o + t d for t up to most. -1: none left */
+static int inbox(const float *b, const float *low, const float *high) { return b[0] <= high[0] && b[3] >= low[0] && b[1] <= high[1] && b[4] >= low[1] && b[2] <= high[2] && b[5] >= low[2]; }
+static int onway(const float *b, const float *o, const float *by, float most) {     /* by: 1 / d */
+    float t0 = 0, t1 = most; for (int k = 0; k < 3; k++) { float x = (b[k] - .1f - o[k]) * by[k], y = (b[k + 3] + .1f - o[k]) * by[k]; if (x > y) { float z = x; x = y; y = z; } if (x > t0) t0 = x; if (y < t1) t1 = y; } return t0 <= t1;
+}
+static int nextside(const Piece *p, int i, const float *low, const float *high, const float *o, const float *by, float most) {
+    if (p->shape != S_SOLID) return i < sides(p) ? i : -1; const Solid *s = &solids[(int)p->dims[0]]; if (!s->box) return i < s->nt ? i : -1;
+    while (i < s->nt) { if (i & 7) return i; const float *b; if (!(i & 63)) { b = s->box[s->nbox + (i >> 6)]; if (!(o ? onway(b, o, by, most) : inbox(b, low, high))) { i += 64; continue; } } b = s->box[i >> 3]; if (o ? onway(b, o, by, most) : inbox(b, low, high)) return i; i += 8; }
+    return -1;
+}
 static void side(const Piece *p, int i, float (*v)[3]) {
     if (p->shape == S_BOX) for (int k = 0; k < 3; k++) { int c = faces[i][k]; float q[3] = { c & 4 ? p->dims[0] : -p->dims[0], c & 2 ? p->dims[1] : -p->dims[1], c & 1 ? p->dims[2] : -p->dims[2] }; through(v[k], (const float (*)[4])p->w, q); }
     else { const Solid *s = &solids[(int)p->dims[0]]; const uint8_t *t = s->t + 6 * i; for (int k = 0; k < 3; k++) { float q[3]; memcpy(q, s->v + 12 * (t[2 * k] | t[2 * k + 1] << 8), 12); through(v[k], (const float (*)[4])p->w, q); } }
@@ -188,8 +198,8 @@ static void ray(const float *a, const float *b, int type, uint32_t block, const 
             float r = p->shape == S_BALL ? p->r : p->dims[0] * (p->r / fmaxf(p->dims[1], 1e-3f)), m[3] = { p->mid[0], p->mid[1], p->mid[2] }; if (p->shape == S_PILL) { float z = a[2] + d[2] * (l > 0 ? c / l : 0), h_ = p->r - r; m[2] = z > m[2] + h_ ? m[2] + h_ : z < m[2] - h_ ? m[2] - h_ : z; }
             float s[3] = { a[0] - m[0], a[1] - m[1], a[2] - m[2] }, A = dot3(d, d), B = dot3(s, d), C = dot3(s, s) - r * r, D = B * B - A * C; if (D < 0 || A <= 0) continue; float t = (-B - sqrtf(D)) / A; if (t < 0) t = C < 0 ? 0 : 2; if (t < h->t) { h->t = t; h->hit = 1; h->part = p; for (int j = 0; j < 3; j++) h->n[j] = (a[j] + d[j] * t - m[j]) / r; }
         } else {                                        /* the way as the shape sees it */
-            float q[3][4], o[3], e_[3], w_[3]; int best = -1; inverse(q, (const float (*)[4])p->w); through(o, (const float (*)[4])q, a); through(w_, (const float (*)[4])q, b); for (int j = 0; j < 3; j++) e_[j] = w_[j] - o[j];
-            for (int j = sides(p); j--;) { plain(p, j, v); if (cut(o, e_, v, &h->t, n)) best = j; }
+            float q[3][4], o[3], e_[3], w_[3]; int best = -1; float by_[3]; inverse(q, (const float (*)[4])p->w); through(o, (const float (*)[4])q, a); through(w_, (const float (*)[4])q, b); for (int j = 0; j < 3; j++) { e_[j] = w_[j] - o[j]; by_[j] = fabsf(e_[j]) > 1e-9f ? 1 / e_[j] : 1e9f; }
+            for (int j = -1; (j = nextside(p, j + 1, NULL, NULL, o, by_, h->t)) >= 0;) { plain(p, j, v); if (cut(o, e_, v, &h->t, n)) best = j; }
             if (best >= 0) { float t = 2; side(p, best, v); cut(a, d, v, &t, n); if (t < 2) memcpy(h->n, n, 12); h->hit = 1; h->part = p; }
         }
       }
@@ -202,7 +212,7 @@ static void far_(const Piece *p, const float *d, float *o) {
     if (p->shape == S_BOX) for (int i = 0; i < 3; i++) q[i] = l[i] < 0 ? -p->dims[i] : p->dims[i];
     else if (p->shape == S_BALL) r = p->r;
     else if (p->shape == S_PILL) { float k = p->r / fmaxf(p->dims[1], 1e-3f); r = p->dims[0] * k; q[2] = (l[2] < 0 ? -1 : 1) * (p->dims[1] - p->dims[0]); }
-    else { const Solid *s = &solids[(int)p->dims[0]]; float best = -1e30f; for (int i = 0; i < s->nv; i++) { float v[3]; memcpy(v, s->v + 12 * i, 12); float e = dot3(v, l); if (e > best) { best = e; memcpy(q, v, 12); } } }
+    else { const Solid *s = &solids[(int)p->dims[0]]; float best = -1e30f; for (int i = 0; i < s->nfar; i++) { float v[3]; memcpy(v, s->v + 12 * i, 12); float e = dot3(v, l); if (e > best) { best = e; memcpy(q, v, 12); } } }
     through(o, w, q); if (r) for (int i = 0; i < 3; i++) o[i] += d[i] / n * r;
 }
 static int touches(const Piece *a, const Piece *b) {
@@ -444,7 +454,10 @@ static void squeeze(Actor *a, float *at, float low, float high, float r, int fla
       for (int i = 0; i < q_->nparts; i++) {
         Piece *p = q_->part[i]; if (!p->shape || p->o->gone || !may(p, type, block)) continue; where(p); float d[3] = { p->mid[0] - at[0], p->mid[1] - at[1], p->mid[2] - at[2] }, h = high + r; if (d[0] * d[0] + d[1] * d[1] > (p->r + r) * (p->r + r) || fabsf(d[2]) > p->r + h) continue;
         if (p->shape == S_BALL || p->shape == S_PILL) { float r2 = p->shape == S_BALL ? p->r : p->dims[0] * p->r / fmaxf(p->dims[1], 1e-3f), h2 = p->r - r2, z = d[2] > high + h2 ? d[2] - high - h2 : d[2] < low - h2 ? d[2] - low + h2 : 0, l = sqrtf(d[0] * d[0] + d[1] * d[1] + z * z); if (l >= r + r2) continue; if (l < .01f) { d[0] = -1; d[1] = 0; z = 0; l = 1; } n[0] = -d[0] / l; n[1] = -d[1] / l; n[2] = -z / l; by = r + r2 - l; if (flat) { float k = sqrtf(n[0] * n[0] + n[1] * n[1]); if (k < .2f) continue; n[0] /= k; n[1] /= k; n[2] = 0; } for (int k = 0; k < 3; k++) at[k] += n[k] * by; bump(b, n, p); }
-        else for (int j = sides(p); j--;) { side(p, j, v); OUT(p) }
+        else {
+            float q[3][4], mid[3], e[3], c[3], l_[3], h_[3]; if (p->shape == S_SOLID) { inverse(q, (const float (*)[4])p->w); for (int k = 0; k < 3; k++) { c[k] = (lo[k] + hi[k]) / 2; e[k] = (hi[k] - lo[k]) / 2 + 5; } through(mid, (const float (*)[4])q, c); for (int k = 0; k < 3; k++) { float x = fabsf(q[k][0]) * e[0] + fabsf(q[k][1]) * e[1] + fabsf(q[k][2]) * e[2]; l_[k] = mid[k] - x; h_[k] = mid[k] + x; } }
+            for (int j = -1; (j = nextside(p, j + 1, l_, h_, NULL, NULL, 0)) >= 0;) { side(p, j, v); OUT(p) }
+        }
       }
     }
 }
@@ -584,7 +597,10 @@ static void sortgrid(void) {                             /* which triangles lie 
 const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     scene = s; if (!pr_load(file, size)) return pr.err; here = file + ((at - file + 3) & ~3); end_ = file + size; if (memcmp(here, "GAME", 4)) return "no game in this file"; here += 4; for (int i = 0; i < 4; i++) modes[i] = (int16_t)g2(&here); for (int i = 0; i < 4; i++) start_[i] = gf(&here); kill_ = gf(&here); uint32_t first = g4(&here);
     nsolids = g2(&here); solids = get((nsolids + 1) * sizeof *solids); if (!solids) return pr.err;
-    for (int i = 0; i < nsolids; i++) { Solid *q = &solids[i]; q->nv = g2(&here); q->nt = g2(&here); q->v = here; here += 12 * q->nv; q->t = here; here += 6 * q->nt; for (int k = 0; k < 3; k++) { q->low[k] = 1e30f; q->high[k] = -1e30f; } for (int j = 0; j < q->nv; j++) { float v[3]; memcpy(v, q->v + 12 * j, 12); for (int k = 0; k < 3; k++) { q->low[k] = fminf(q->low[k], v[k]); q->high[k] = fmaxf(q->high[k], v[k]); } } }
+    for (int i = 0; i < nsolids; i++) { Solid *q = &solids[i]; q->nv = g2(&here); q->nt = g2(&here); q->nfar = g2(&here); q->v = here; here += 12 * q->nv; q->t = here; here += 6 * q->nt; for (int k = 0; k < 3; k++) { q->low[k] = 1e30f; q->high[k] = -1e30f; } for (int j = 0; j < q->nv; j++) { float v[3]; memcpy(v, q->v + 12 * j, 12); for (int k = 0; k < 3; k++) { q->low[k] = fminf(q->low[k], v[k]); q->high[k] = fmaxf(q->high[k], v[k]); } }
+        int a = (q->nt + 7) / 8, b = (q->nt + 63) / 64; if (q->nt <= 16 || !(q->box = get((a + b) * sizeof *q->box))) { q->box = NULL; continue; } q->nbox = a; for (int j = 0; j < a + b; j++) for (int k = 0; k < 3; k++) { q->box[j][k] = 1e30f; q->box[j][k + 3] = -1e30f; }
+        for (int j = 0; j < q->nt; j++) for (int c = 0; c < 3; c++) { const uint8_t *t = q->t + 6 * j + 2 * c; float v[3]; memcpy(v, q->v + 12 * (t[0] | t[1] << 8), 12); for (int e = 0; e < 2; e++) { float *x = q->box[e ? a + (j >> 6) : j >> 3]; for (int k = 0; k < 3; k++) { x[k] = fminf(x[k], v[k]); x[k + 3] = fmaxf(x[k + 3], v[k]); } } }
+    }
     nlands = g2(&here); lands = get((nlands + 1) * sizeof *lands); if (!lands) return pr.err;
     for (int i = 0; i < nlands; i++) { int n = lands[i].n = g2(&here); float *m = get(48); int16_t *h = get(n * n * 2); if (!m || !h) return pr.err; memcpy(m, here, 48); here += 48; memcpy(h, here, n * n * 2); here += n * n * 2; lands[i].m = m; lands[i].h = h; inverse(lands[i].back, (const float (*)[4])m); float a[3] = { 0, 0, 0 }, b[3] = { n - 1, n - 1, 0 }; through(a, (const float (*)[4])m, a); through(b, (const float (*)[4])m, b); for (int k = 0; k < 2; k++) { lands[i].low[k] = fminf(a[k], b[k]) - .1f; lands[i].high[k] = fmaxf(a[k], b[k]) + .1f; } }
     int n = g2(&here); matters = get((n + 1) * sizeof *matters); if (!matters) return pr.err; for (int i = 0; i < n; i++) { matters[i].type = g4(&here); matters[i].block = g4(&here); matters[i].notice = g4(&here); }
@@ -607,7 +623,9 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     for (int i = 0; i < pr.nactor; i++) { Actor *a = ACTOR(pr.actor[i]); for (int j = 0; a && j < a->nparts; j++) show_(a->part[j]); if (a && a->root) tellplace(a->root); if (a) a->dark = geti(a->o, ID("bHidden"), 0); }
     if (modes[0] >= 0) spawn(modes[0], NULL, NULL, NULL);
     boss = spawn(modes[2] >= 0 ? modes[2] : class_(ID("PlayerController")), NULL, NULL, NULL); float t[3] = { 0, start_[3], 0 }; memcpy(gaze, t, 12);
-    if (modes[1] >= 0) { player = spawn(modes[1], start_, t, NULL); if (player) { possess(boss, player); Actor *a = ACTOR(player); for (int i = 0; i < a->nparts; i++) light_(a->part[i]); } } view = player; for (int i = 0; i < pr.nactor; i++) if (pr.actor[i] == player) pr.player = i;
+    for (int i = 0; i < pr.nactor && !player; i++) if (geti(pr.actor[i], ID("AutoPossessPlayer"), 0) == 1 && is_a(pr.actor[i], ID("Pawn"))) { player = pr.actor[i]; Actor *a = ACTOR(player); if (a && a->root) { float r[3]; where(a->root); apart((const float (*)[4])a->root->w, NULL, r, NULL); t[1] = r[1]; memcpy(gaze, t, 12); } }    /* it waits in the level */
+    if (modes[1] >= 0 && !player) player = spawn(modes[1], start_, t, NULL);
+    { if (player) { possess(boss, player); Actor *a = ACTOR(player); for (int i = 0; i < a->nparts; i++) light_(a->part[i]); } } view = player; for (int i = 0; i < pr.nactor; i++) if (pr.actor[i] == player) pr.player = i;
     if (modes[3] >= 0) hud = spawn(modes[3], NULL, NULL, NULL);
     n = pr.nactor; if (player) born(player); if (boss) born(boss); for (int i = 0; i < n; i++) if (pr.actor[i] != script_) born(pr.actor[i]);
     if (script_) born(script_);                                /* the level itself last: it finds everybody ready */

@@ -33,6 +33,7 @@ play-disc: $(B)/play.elf
 	python3 -B ../demo/music.py $(B)/music
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/PLAY.BIN $(B)/play $(SCENE) $(WORLD) $(B)/music/TAG.PRM $(B)/music/NACHT.PRM $(B)/music/KAMPF.PRM
 # a level of a game with its own Blueprints (convert/game.py): make live-disc SCENE=file.prs LOGIC=file.prg [SCRIPT=PILOT.TXT]
+# or several levels, the first one begins: make live-disc LEVELS="--level Menu menu --level Map1 map1" for menu.prs, menu.prg ...
 live: $(B)/live.elf
 $(B)/live.elf: $(B)/live.o $(B)/game.o $(B)/scene.o $(B)/stage.o
 	kos-cc -o $@ $^ -lm
@@ -40,7 +41,7 @@ $(B)/live.elf: $(B)/live.o $(B)/game.o $(B)/scene.o $(B)/stage.o
 live-disc: $(B)/live.elf
 	sh-elf-objcopy -O binary -R .stack $< $(B)/LIVE.BIN
 	mkdir -p $(B)/live
-	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/LIVE.BIN $(B)/live $(SCENE) $(LOGIC) $(SCRIPT)
+	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/LIVE.BIN $(B)/live $(LEVELS) $(SCENE) $(LOGIC) $(SCRIPT)
 # the program and what else the disc creator needs (tools/gdicreator)
 CREATOR := ../../tools/gdicreator/resources/purereality
 creator: $(B)/play.elf

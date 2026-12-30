@@ -4,10 +4,12 @@
 #include <kos.h>
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/stream.h>
+#include <arch/exec.h>
 #include <malloc.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "game.h"
 #include "live.h"
 #include "pr.h"
@@ -19,19 +21,31 @@ static void fatal(const char *e) { printf("[pr] error: %s\n", e); vid_set_mode(D
 static uint8_t *load(const char *name, size_t *size) { file_t f = fs_open(name, O_RDONLY); if (f < 0) return NULL; *size = fs_total(f); uint8_t *b = memalign(32, *size + 32); if (!b || fs_read(f, b, *size) != (ssize_t)*size) fatal("a file on the disc is not readable"); fs_close(f); b[*size] = 0; return b; }
 static void hear(int n, float loud) { uint64_t now = timer_ms_gettime64(); if (n < 0 || n >= (int)s.nsounds || sound[n] == SFXHND_INVALID || (n < 64 && now - heard[n] < 60)) return; if (n < 64) heard[n] = now; snd_sfx_play(sound[n], (int)(loud * 255), 128); }
 static void output(Obj *who, const char *text) { printf("[say] %s: %s\n", who ? who->name : "?", text); }
-int live_wide(const char *q, int n) { return stage_wide(q, n); }
-void live_text(float x, float y, float size, uint32_t c, const char *q, int n) { stage_letters(x, y, size, c, q, n); }
+int live_wide(const char *q, int n) { return (int)(stage_wide(q, n) * .88f + .5f); }
+void live_text(float x, float y, float size, uint32_t c, const char *q, int n) { stage_slim(.88f); stage_letters(x, y, size, c, q, n); stage_slim(1); }       /* the letters of the engine are narrower */
 void live_box(float x0, float y0, float x1, float y1, uint32_t c) { stage_box(x0, y0, x1, y1, c); }
 void live_picture(float x0, float y0, float x1, float y1, uint32_t c, int m) { stage_picture(x0, y0, x1, y1, c, m); }
 int live_where(const float *p, float *o) { return stage_where(p, o); }
+/* From one level to the next the program starts itself again, with an empty memory. What it has to know then lies below the program, where nobody writes */
+#define NOTE ((volatile struct Note *)0x8c009000)
+struct Note { uint32_t magic; char level[40]; int pilot; char kept[20000]; };
+static char scene_[20] = "/cd/SCENE.PRS", game_[20] = "/cd/GAME.PRG"; static char *levels; static uint8_t *files_[2];
+static int choose(const char *name) {           /* the files of a level by its name, or of the first */
+    for (char *p = levels; p && *p; ) { char n[40], f[12]; if (sscanf(p, "%39s %11s", n, f) == 2 && (!name || !strcasecmp(n, name))) { snprintf(scene_, sizeof scene_, "/cd/%s.PRS", f); snprintf(game_, sizeof game_, "/cd/%s.PRG", f); return 1; } p = strchr(p, '\n'); if (p) p++; } return 0;
+}
+static void go_on(const char *level, int pilot) {
+    size_t size; struct Note *n = (struct Note *)NOTE; char *end = strrchr(level, '/'); int first = !strcmp(level, "?quit"); if (first || !levels || !choose(end ? end + 1 : level)) return; memset(n, 0, sizeof *n); snprintf(n->level, sizeof n->level, "%s", end ? end + 1 : level); n->pilot = pilot; game_keep(n->kept, sizeof n->kept);
+    file_t f = fs_open("/cd/LIVE.BIN", O_RDONLY); if (f < 0) return; size = fs_total(f); for (int i = 0; i < 2; i++) free(files_[i]); uint8_t *b = memalign(32, size + 32); if (!b || fs_read(f, b, size) != (ssize_t)size) fatal("the program on the disc is not readable"); fs_close(f); n->magic = 0x50524e54; dcache_wback_range((uintptr_t)n, sizeof *n); printf("[pr] on to %s\n", n->level); arch_exec(b, size);
+}
 static void over(void) { live_panes(); if (*line) stage_text(20, 20, 0xffffffff, line, sizeof line); }
 int main(void) {
-    size_t size, more, most; uint8_t *file = load("/cd/SCENE.PRS", &size), *logic = load("/cd/GAME.PRG", &more), *pilot = load("/cd/PILOT.TXT", &most); if (!file || !logic) fatal("no SCENE.PRS or no GAME.PRG on the disc");
-    scene_spare = 400; const char *e = scene_open(&s, file, size); if (e) fatal(e); if (!(sound = malloc(s.nsounds * sizeof *sound + 4))) fatal("out of memory");
+    size_t size, more, most; levels = (char *)load("/cd/LEVELS.TXT", &size); static struct Note note; if (NOTE->magic == 0x50524e54) { note = *(struct Note *)NOTE; NOTE->magic = 0; } if (!note.magic || !choose(note.level)) { note.magic = 0; choose(NULL); } if (note.magic) game_recall(note.kept);
+    uint8_t *file = load(scene_, &size), *logic = load(game_, &more), *pilot = load("/cd/PILOT.TXT", &most); if (!file || !logic) fatal("no SCENE.PRS or no GAME.PRG on the disc");
+    files_[0] = file; files_[1] = logic; scene_spare = 400; const char *e = scene_open(&s, file, size); if (e) fatal(e); if (!(sound = malloc(s.nsounds * sizeof *sound + 4))) fatal("out of memory");
     uint64_t t0 = timer_ms_gettime64(); snd_stream_init(); for (uint32_t i = 0; i < s.nsounds; i++) sound[i] = snd_sfx_load_raw_buf((char *)s.sound[i].data, s.sound[i].size, s.sound[i].rate, 4, 1);
     pr.output = output; game.sound = hear; if ((e = game_open(logic, more, &s)) || (e = stage_init(&s, font))) fatal(e); stage_hour(12);
     printf("[pr] %d actors, ready after %d ms, %d KB free\n", game.nactors, (int)(timer_ms_gettime64() - t0), (int)((0x8cff0000 - (uint32_t)sbrk(0)) / 1024));
-    uint64_t last = timer_us_gettime64(), think = 0, draw = 0; float left = 0, shown = 0; char *p = (char *)pilot, shot[32] = ""; Pad own; memset(&own, 0, sizeof own); int frames = 0, points = 0, worst = 0;
+    uint64_t last = timer_us_gettime64(), think = 0, draw = 0; float left = 0, shown = 0; char *p = (char *)pilot, shot[32] = ""; if (pilot && note.pilot > 0) p = (char *)pilot + note.pilot; Pad own; memset(&own, 0, sizeof own); int frames = 0, points = 0, worst = 0;
     for (;;) {
         uint64_t now = timer_us_gettime64(); float dt = (now - last) / 1e6f; last = now; if (dt > .05f) dt = .05f; Pad d; memset(&d, 0, sizeof d);
         maple_device_t *m = maple_enum_type(0, MAPLE_FUNC_CONTROLLER); cont_state_t *c = m ? (cont_state_t *)maple_dev_status(m) : NULL;
@@ -58,6 +72,6 @@ int main(void) {
         }
         uint64_t a = timer_us_gettime64(); if (dt > 0) game_step(dt, &d); int took = timer_us_gettime64() - a; think += took; if (took > worst) worst = took;
         stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
-        if (*game.next) { printf("[pr] the game wants to go to %s\n", game.next); snprintf(line, sizeof line, "%s", game.next); *game.next = 0; }
+        if (*game.next) { printf("[pr] the game wants to go to %s\n", game.next); go_on(game.next, p ? p - (char *)pilot : 0); snprintf(line, sizeof line, "%s", game.next); *game.next = 0; }
     }
 }
