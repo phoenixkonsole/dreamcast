@@ -1077,6 +1077,7 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 		if (g >= 4096) low_mark[g - 4096] = 1; else MARK(0)[g] = MARK(1)[g] = 1;
 	}
 }
+static struct CopySite *copies_off[8]; static int ncopies_off;      /* see jit_c_copy() */
 static u32 looks[128][2], looks_dsp[16][2];   /* see only_picture() and waits_for_dsp() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
@@ -1084,7 +1085,7 @@ void jit_flush(void) {
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
-	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp);
+	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp); ncopies_off = 0;
 }
 static void kill_block(Block *k) {
 	if (k->flags & DEAD) return;
@@ -1268,6 +1269,101 @@ static void put_front(Block *k) {            /* behind the first variant: the wa
 	f->code = o; literal((u32)f, 1); literal(f->pc, 0); E(0x5911); E(0x6112); E(0x412B); E(NOP);      /* mov.l @(4,r1),r9; mov.l @r1,r1; jmp @r1 */
 	put_pool();
 }
+static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
+static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
+/* ---- loops that copy: mov @Rs+,Rt; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd and the like, also with the same value for all. When one is entered,
+ * all but the last round are done at once, as far as the time goes and where it is memory; the last one leaves the registers as they have to be */
+typedef struct CopySite { u16 *at, skip, go; s8 from, to, count, val; u8 size, cycles, fails; } CopySite;
+extern void jit_copy(void);
+static void copy_loop(u32 pc) {
+	int end = 0, from = -1, to = -1, count = -1, val = -1, size = 0, stores = 0, cost = 0; s8 more[16] = { 0 };
+	while (end < nops && end < 8 && ops[end].kind != COND) end++;
+	if (end < 3 || end == nops || end == 8) return;
+	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400;
+	if ((jump & 0xFB00) != 0x8B00 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
+	for (int i = 0; i <= end + !!slotted; i++) {
+		cost += ops[i].cycles; if (i == end) { cost = cost - ops[i].cycles + (slotted ? 2 : 3); continue; }
+		const u16 op = peek(op_at[i]); const int n = op >> 8 & 15, m = op >> 4 & 15, f = op & 0xF00F;
+		if (op == NOP) continue;
+		if (op_at[i] != pc + i * 2) return;
+		if (((f & ~4) == 0x6000 || (f & ~4) == 0x6001 || (f & ~4) == 0x6002) && val < 0) { from = m; val = n; size = 1 << (f & 3); if (f & 4) more[m] += size; }
+		else if ((f == 0x2000 || f == 0x2001 || f == 0x2002) && !stores) {
+			if (more[n] || (val >= 0 && (val != m || size != 1 << (f & 3)))) return;
+			to = n; val = m; size = 1 << (f & 3); stores = 1;
+		} else if (op >> 12 == 7 && (n == from ? !(more[n]) : n == to)) more[n] += (s8)op;
+		else if ((op & 0xF0FF) == 0x4010 && count < 0 && i < end) count = n;
+		else return;
+	}
+	if (!stores || count < 0 || more[to] != size || (from >= 0 && more[from] != size) || to == from || to == count || to == val || from == count || from == val || count == val) return;
+	u16 *const at = o; MOVI(6, 0); const int h = src(count, 1); E(0x3002 | h << 8); u16 *over = o; E(BF);
+	literal((u32)at, 0); const int told = npool - 1; call(jit_copy);
+	u16 *past = o; E(0xA000); E(NOP); if ((size_t)o & 2) E(NOP);      /* what it has to know stands in the program */
+	CopySite *s = (CopySite *)o; *s = (CopySite){ at, 0, *at, from, to, count, val, size, cost, 0 }; o += sizeof *s / 2; pool[told].val = (u32)s;
+	*past |= o - past - 2; r0_is = -1; stored = NULL;
+	branch_to(over, o); s->skip = 0xA000 | ((o - at - 2) & 0xFFF);
+}
+static u8 *video_ram(u32 a, u32 bytes) {
+	const u32 v = a & 0x1FFFFFFF; if (a >= 0x40000000) return NULL;
+	if (v - 0x05C00000 < 0x80000) return (v & 0x7FFFF) + bytes <= 0x80000 ? Vdp1Ram + (v & 0x7FFFF) : NULL;
+	if (v - 0x05E00000 < 0x80000) return (v & 0x7FFFF) + bytes <= 0x80000 ? Vdp2Ram + (v & 0x7FFFF) : NULL;
+	return NULL;                              /* the colours stand there in another order, and are few */
+}
+u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v);
+int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
+#define REG(g) (*((g) > 6 ? sh->regs.R + (g) : saved + ((g) == 6 ? 0 : 10 - (g))))
+	const u32 count = REG(s->count) - 1, d = REG(s->to), a = s->from < 0 ? 0 : REG(s->from); const int size = s->size;
+	u32 n = left > 0 ? left / s->cycles : 0; if (n > count) n = count;
+	if (n < 4) return 0;
+	const u32 bytes = n * size, di = d & 0xFFFFF, ai = a & 0xFFFFF;
+	u8 *p = d < 0x40000000 ? host_page(d) : NULL; const u8 *q = s->from < 0 ? (u8 *)1 : a < 0x40000000 ? host_page(a) : NULL;
+	if (((d | a) & (size - 1)) || di + bytes > 0x100000 || ai + bytes > 0x100000) goto no;
+	const u8 *seen = q ? NULL : video_ram(a, bytes);
+	if (!p) {                                 /* the memory of the VDPs */
+		const u32 odd = d & 1; u8 *to = video_ram(d, bytes);
+		if (!to || !q || (s->from >= 0 && (d ^ a) & 1)) goto no;
+		if (odd) jit_c_wb(sh, d, s->from < 0 ? REG(s->val) : q[ai ^ 1]);      /* the first one alone, then two at a time */
+		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size; to += odd;
+		if (s->from >= 0) VideoCopies(v, b, to, q + ai + odd, 1);
+		else {
+			static u32 same[32]; const u32 x = REG(s->val), w = size == 1 ? (x & 255) * 0x01010101 : __builtin_bswap32(size == 2 ? x << 16 | (x & 0xFFFF) : x);
+			for (int i = 0; i < 32; i++) same[i] = w;
+			for (u32 i = 0; i < b; i += 128) VideoCopies(v + i, b - i < 128 ? b - i : 128, to + i, (u8 *)same, 0);
+		}
+		goto done;
+	}
+	if (!q && !seen) goto no;
+	for (u32 g = d & ~255; g < d + bytes; g += 256) if (marked(g)) for (u32 l = g; l < g + 256; l += 32) if (l + 32 > d && l < d + bytes && is_code(l)) goto no;
+	if (s->from < 0) {
+		const u32 v = REG(s->val);
+		if (size == 1) { u32 i = 0; if (di & 1) p[(di + i++) ^ 1] = v; const u16 two = (v & 255) * 0x101; for (; i + 1 < bytes; i += 2) *(u16 *)(p + di + i) = two; if (i < bytes) p[(di + i) ^ 1] = v; }
+		else if (size == 2) for (u32 i = 0; i < bytes; i += 2) *(u16 *)(p + di + i) = v;
+		else { const u32 w = v >> 16 | v << 16; for (u32 i = 0; i < bytes; i += 4) *(u32 *)(p + di + i) = w; }
+		goto done;
+	}
+	if (seen) {                               /* out of them; there the bytes stand as in a Saturn */
+		if ((d ^ a) & 1) { for (u32 i = 0; i < bytes; i++) p[(di + i) ^ 1] = seen[i]; goto done; }
+		u32 i = 0; if (di & 1) p[di ^ 1] = seen[0], i = 1;
+		for (; i + 1 < bytes; i += 2) *(u16 *)(p + di + i) = __builtin_bswap16(*(const u16 *)(seen + i));
+		if (i < bytes) p[(di + i) ^ 1] = seen[i];
+		goto done;
+	}
+	if (p == q && di - ai < bytes) goto no;   /* what was just written is read again */
+	if ((di ^ ai) & 1) { for (u32 i = 0; i < bytes; i++) p[(di + i) ^ 1] = q[(ai + i) ^ 1]; }
+	else {
+		u32 i = 0; if (di & 1) p[di ^ 1] = q[ai ^ 1], i = 1;
+		const u32 pairs = (bytes - i) & ~1;
+		if (!((di ^ ai) & 2) && (p != q || di > ai || ai - di >= 64)) memcpy(p + di + i, q + ai + i, pairs);
+		else for (u16 *t = (u16 *)(p + di + i), *const e = t + (pairs >> 1), *f = (u16 *)(q + ai + i); t < e; ) *t++ = *f++;
+		i += pairs; if (i < bytes) p[(di + i) ^ 1] = q[(ai + i) ^ 1];
+	}
+done:
+	s->fails = 0; jit_stats.copied += n; REG(s->count) -= n; REG(s->to) += n * size; if (s->from >= 0) REG(s->from) += n * size;
+	return n * s->cycles;
+no:	/* round by round, then; it is tried again after the next interrupt */
+	if (++s->fails > 3) { s->fails = 0; *s->at = s->skip; icache_sync_range((uintptr_t)s->at, 2); if (ncopies_off < 8) copies_off[ncopies_off++] = s; }
+	return 0;
+#undef REG
+}
 static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 100 || code_end - o < 4096) flush_wanted = 1;
 	if (flush_wanted) jit_flush();
@@ -1343,7 +1439,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
-	stored = NULL; put_guards(k);
+	stored = NULL; put_guards(k); copy_loop(pc);
 	int i = 0, ended = 0; signalled = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
@@ -1509,8 +1605,6 @@ static void link_exit(Exit *e, Block *k) {
 }
 
 /* ---- memory for translated code: everything but the common case */
-static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
-static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
 #ifdef STATS_WHERE
 u32 jit_where[1024][2];                       /* what goes the slow way: address / 4 and kind, number */
 #ifndef WHERE_MASK
@@ -1629,6 +1723,7 @@ static int for_nobody(const SH2_struct *c, u32 vector) {
 	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
 	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
 }
+static void copies_on(void) { while (ncopies_off) { CopySite *s = copies_off[--ncopies_off]; *s->at = s->go; icache_sync_range((uintptr_t)s->at, 2); } }
 static void interrupts(SH2_struct *c) {
 	interrupt_struct *i;
 	for (;;) {
@@ -1638,7 +1733,7 @@ static void interrupts(SH2_struct *c) {
 		if (!for_nobody(c, i->vector)) break;
 		c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0; c->cycles += 60;
 	}
-	nap[c == SSH2].still = 0;
+	nap[c == SSH2].still = 0; if (ncopies_off) copies_on();
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
 	c->regs.SR.part.I = i->level;

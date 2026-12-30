@@ -108,6 +108,50 @@ _jit_leave_deopt:
 	bra	_jit_leave
 	mov	#LEAVE_DEOPT,r1
 
+#define SAVE \
+	mov.l	r2,@-r15 ;\
+	mov.l	r3,@-r15 ;\
+	mov.l	r4,@-r15 ;\
+	mov.l	r5,@-r15 ;\
+	mov.l	r6,@-r15 ;\
+	mov.l	r7,@-r15 ;\
+	stc	sr,r2 ;\
+	mov.l	r2,@-r15 ;\
+	sts.l	mach,@-r15 ;\
+	sts.l	macl,@-r15 ;\
+	sts.l	pr,@-r15
+#define RESTORE \
+	lds.l	@r15+,pr ;\
+	lds.l	@r15+,macl ;\
+	lds.l	@r15+,mach ;\
+	mov.l	@r15+,r2 ;\
+	ldc	r2,sr ;\
+	mov.l	@r15+,r7 ;\
+	mov.l	@r15+,r6 ;\
+	mov.l	@r15+,r5 ;\
+	mov.l	@r15+,r4 ;\
+	mov.l	@r15+,r3
+! at the start of a loop that copies, r0: its CopySite. What it has copied comes off the time. Changes r0, r1 and T
+	.align 2
+	.global _jit_copy
+_jit_copy:
+	SAVE
+	mov.l	r8,@-r15
+	mov.l	c_copy,r1
+	mov	r14,r4
+	mov	r0,r5
+	mov	r15,r6
+	mov	r13,r7
+	jsr	@r1
+	add	#-J_REGS,r4
+	sub	r0,r13
+	mov.l	@r15+,r8
+	RESTORE
+	rts
+	mov.l	@r15+,r2
+	.align 2
+c_copy:	.long	_jit_c_copy
+
 ! a jump to an address known only now, in r0
 	.align 5
 	.global _jit_jump
@@ -215,29 +259,6 @@ c_levels:	.long	_jit_levels_at
 
 ! Memory outside of what was expected.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
 ! jit_pages has two words for each megabyte: where it is here, 0: no RAM, and the marks of translated code.
-#define SAVE \
-	mov.l	r2,@-r15 ;\
-	mov.l	r3,@-r15 ;\
-	mov.l	r4,@-r15 ;\
-	mov.l	r5,@-r15 ;\
-	mov.l	r6,@-r15 ;\
-	mov.l	r7,@-r15 ;\
-	stc	sr,r2 ;\
-	mov.l	r2,@-r15 ;\
-	sts.l	mach,@-r15 ;\
-	sts.l	macl,@-r15 ;\
-	sts.l	pr,@-r15
-#define RESTORE \
-	lds.l	@r15+,pr ;\
-	lds.l	@r15+,macl ;\
-	lds.l	@r15+,mach ;\
-	mov.l	@r15+,r2 ;\
-	ldc	r2,sr ;\
-	mov.l	@r15+,r7 ;\
-	mov.l	@r15+,r6 ;\
-	mov.l	@r15+,r5 ;\
-	mov.l	@r15+,r4 ;\
-	mov.l	@r15+,r3
 #define PAGE \
 	mov	r0,r1 ;\
 	shlr16	r1 ;\

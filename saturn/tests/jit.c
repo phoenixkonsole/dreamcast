@@ -159,6 +159,7 @@ static int differs(sh2regs_struct r, int say) {
 }
 /* mistakes there have been, and the divider with numbers of every size */
 static void code(const u16 *c, int n) { memcpy(prog, c, n * 2); len = n; put(); }
+static int places_of[4];
 static int special(void) {
 	int bad = 0;
 	/* a constant next to a jump counts from the target: bra; mov.l @(0,PC),r1 */
@@ -207,6 +208,24 @@ static int special(void) {
 		for (int j = 0; j < 4; j++) if (((u32)m[j * 2] << 16 | m[j * 2 + 1]) != v) ok = 0;
 		if (!ok) { printf("a row next to the program, %d at %02lx: constant %08lx, %04x %04x .. %04x of %08lx\n", i, (long)at, (long)c->regs.R[9], m[0], m[1], m[7], (long)v); bad++; }
 	}
+	/* loops that copy or fill, of every size and between all places: [mov @Rs+,Rt or mov @Rs,Rt with add]; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd */
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		if (!(i % 10)) {
+			const int size = in(3), fill = !in(4), post = in(2), slot = in(2); int g[4], n = 0;
+			for (int k = 0; k < 4; k++) { again: g[k] = in(15); for (int j = 0; j < k; j++) if (g[j] == g[k]) goto again; }
+			u16 c[12]; if (!fill) c[n++] = 0x6000 | g[2] << 8 | g[0] << 4 | size | post << 2;
+			c[n++] = 0x2000 | g[1] << 8 | g[2] << 4 | size; if (!fill && !post) c[n++] = 0x7000 | g[0] << 8 | 1 << size;
+			if (!slot) c[n++] = 0x7000 | g[1] << 8 | 1 << size;
+			c[n++] = 0x4010 | g[3] << 8; c[n] = (slot ? 0x8F00 : 0x8B00) | (-(n + 2) & 255); n++; if (slot) c[n++] = 0x7000 | g[1] << 8 | 1 << size;
+			c[n++] = 0xAFFE; c[n++] = 9; code(c, n); places_of[0] = g[0]; places_of[1] = g[1]; places_of[2] = g[3]; places_of[3] = size;
+		}
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25F00000 - 0x1000 };
+		const u32 k = places_of[3], from = where[in(4)] + 400 + in(0x1400), to = in(3) ? where[in(4)] + in(0x1800) : from + in(200) - 100;
+		r = start(0); r.PC = CODE; r.R[places_of[0]] = from >> k << k; r.R[places_of[1]] = to >> k << k; r.R[places_of[2]] = 1 + in(in(2) ? 12 : 3500 >> k);
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop that copies, %d: %08lx to %08lx, %lx of %d\n", i, (long)r.R[places_of[0]], (long)r.R[places_of[1]], (long)r.R[places_of[2]], 1 << places_of[3]); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
+	}
+	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a program that starts in the middle of a word whose other half is a variable, and changes: mov #n,r3; mov.w @(PC),r9; bra */
 	static const u16 half[] = { 0, 0xE300, 0x9904, 0xAFFE, 9, 9, 9, 9, 0, 9 };
 	code(half, 10); extern u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v);
