@@ -18,7 +18,7 @@ MOVIE = 45                                              # pictures of the loadin
 # file, number (or None: a png), form
 PACKS = {
     "LOGO": [("sega.png", None, 0), ("hitmaker.png", None, 0), ("strange.png", None, 0)],
-    "TITLE": [("j_title.png", "flip", 0), (GS, 6, 1), (PF, 11, 1)],
+    "TITLE": [("j_title.png", "flip", 0), (GS, 6, 1), (PF, 11, 1), (PF, 5, 1)],
     "MENU": [(MS, 60, 0), (MS, 61, 0), (MS, 10, 0), (MS, 9, 0), (PF, 5, 1), ("j_guide_00.png", "glow", 1)],
     "DRIVER": [(SS, i, 1) for i in (7, 8, 9, 10, 65, 78, 104, 109, 125, 127)] + [("j_guide_00.png", "glow", 1)],
     "LOAD": [(GS, 0, 1), (TS, 0, 1), (TS, 6, 1)] + [("avi/loading.avi", 2 * i, 2) for i in range(MOVIE)],

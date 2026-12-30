@@ -308,6 +308,15 @@ GERMAN = {
     "This is the full version of Aliens versus Predator. Only the free demos work.":
         "Das ist die Vollversion von Aliens versus Predator. Es gehen nur die kostenlosen Demos.",
     "There is no demo of Aliens versus Predator in this folder.": "In diesem Ordner ist keine Demo von Aliens versus Predator.",
+    # Crazy Taxi 3
+    "Three crazy minutes in Glitter Oasis": "Drei verrückte Minuten in Glitter Oasis",
+    "The way through the PC demo of 2004 with its own data: Angel, the city at night, customers and groups, traffic, dash and drift. "
+    "A hobby project, not by Sega. The licence of the demo is strict, the creator shows it before.":
+        "Der Ablauf der PC-Demo von 2004 mit ihren eigenen Daten: Angel, die Stadt bei Nacht, Fahrgäste und Gruppen, Verkehr, Dash und Drift. "
+        "Ein Hobbyprojekt, nicht von Sega. Die Lizenz der Demo ist streng, der Creator zeigt sie vorher.",
+    "Folder with the demo: its installer (.exe) or unpacked": "Ordner mit der Demo: ihr Installer (.exe) oder ausgepackt",
+    "There is no demo of Crazy Taxi 3 in this folder.": "In diesem Ordner ist keine Demo von Crazy Taxi 3.",
+    "A file of the demo is missing: {}": "Eine Datei der Demo fehlt: {}",
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "

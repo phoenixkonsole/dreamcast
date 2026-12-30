@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
-import convert  # noqa: E402
-from ctdata import city, collision, figure, model, motion, sound, texture  # noqa: E402
+import convert as _  # noqa: E402,F401  (sets the path)
+from ctdata import city, collision, convert, figure, model, motion, sound, texture, things  # noqa: E402
 
 DEMO = os.environ.get("CT3_DEMO")
 
@@ -32,6 +32,8 @@ def test_model():
 def test_picture():
     head = b"GXTX" + struct.pack("<HHIHH", 2, 2, 8, 1, 5)
     assert texture.decode(head + struct.pack("<4H", 0xf800, 0x07e0, 0x001f, 0xffff))[..., :3].tolist() == [[[255, 0, 0], [0, 255, 0]], [[0, 0, 255], [255, 255, 255]]]
+    head = b"GXTX" + struct.pack("<HHIHH", 2, 2, 8, 1, 4)
+    assert texture.decode(head + struct.pack("<4H", 0x00ff, 0xffcb, 0x8000, 0xff52)).tolist() == [[[255, 255, 255, 0], [0xcb, 0xcb, 0xcb, 255]], [[0, 0, 0, 128], [0x52, 0x52, 0x52, 255]]]
 
 
 def places(data):
@@ -172,3 +174,30 @@ def test_demo_rest():
     assert fares[:4] == b"CTF1" and struct.unpack_from("<I", fares, 4)[0] > 100
     s = sound.sounds({n: read(n) for n in {n for n, _ in sound.SOUNDS}})
     assert struct.unpack_from("<I", s, 4)[0] == len(sound.SOUNDS)
+    assert sum(fares[16 + 24 * i + 12] > 63 for i in range(struct.unpack_from("<I", fares, 4)[0])) == 0
+    groups = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"), read("pasdat/ct2kc2_1.d00"))
+    found = [groups[16 + 24 * i + 12:40 + 24 * i] for i in range(struct.unpack_from("<I", groups, 4)[0]) if groups[16 + 24 * i + 12] > 63]
+    assert len(found) > 100 and all(g[1] < 40 and g[2] < 40 and g[1] != g[2] for g in found)
+    rows = things.read(read("setobj/sobj_c2.bin"))
+    assert len(rows) > 400
+    packed = things.pack(rows, model.Bank(read("bank00.mdl")))
+    models, kinds, count = struct.unpack_from("<3I", packed, 4)
+    assert count == len(rows) and len(packed) == 16 + 16 * models + 8 * kinds + 16 * count
+
+
+def test_things():
+    """a thing in two groups counts once, one of an unknown kind not at all"""
+    data = struct.pack("<3f3I8x", 0, 0, 0, 0, 2, 96) + struct.pack("<3f3I8x", 9, 0, 0, 0, 1, 96) + bytes(32)
+    data += struct.pack("<3fI2H12x", 1, 2, 3, 0x4000, 8, 2) + struct.pack("<3fI2H12x", 1, 2, 3, 0, 99, 0)
+    assert things.read(data) == [(1, 2, 3, 0x4000, 8, 2)]
+    assert things.model_of(8, 2) == 91 and things.models(things.read(data)) == [88, 91] and things.model_of(29, 2) == 40
+
+
+def test_knees():
+    """the thigh ends where the shin begins, whatever the pose"""
+    v = np.zeros((17, 3))
+    v[11], v[12], v[14], v[15] = (-1, -3, -4), (-1, -8, 0), (1, -3, -4), (1, -7, 1)
+    bones = figure.pose(v.reshape(-1))
+    for thigh in (1, 4):
+        (turn, at), (_, knee) = bones[thigh:thigh + 2]
+        assert np.allclose(at + turn @ (figure.THIGH, 0, 0), knee)

@@ -44,6 +44,8 @@
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
+- **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `crazytaxi3`) and holds
+  nothing of Sega. The demo is not included: the creator downloads it unchanged from archive.org after showing what its licence says.
 - **Aliens versus Predator**, source code (c) 1999-2000 Rebellion, with changes by icculus.org and NakedAVP: **not free software, for
   non-commercial use only.** `avp/MARINE.BIN` and `avp/ALIEN.BIN`, programs of their own that must not be sold. Terms:
   `avp/LICENCE.TXT`, also on each disc. Source code: this repository, `engine/avp` and `avp`. The demos are not included, the
@@ -135,6 +137,8 @@
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
+- **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `crazytaxi3`) und
+  enthält nichts von Sega. Die Demo ist nicht dabei: Der Creator lädt sie unverändert von archive.org, nachdem er gezeigt hat, was ihre Lizenz sagt.
 - **Aliens versus Predator**, Quelltext (c) 1999-2000 Rebellion, mit Änderungen von icculus.org und NakedAVP: **keine freie Software, nur
   für nicht kommerzielle Nutzung.** `avp/MARINE.BIN` und `avp/ALIEN.BIN`, eigene Programme, die nicht verkauft werden dürfen.
   Bedingungen: `avp/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses Repository, `engine/avp` und `avp`. Die Demos sind nicht

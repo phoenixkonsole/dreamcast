@@ -3,7 +3,8 @@
 MOVES.CTV: CTV1, u32 movements; each: u32 first frame, u16 frames, u16 frames in a second; then the frames: for each of the 15 parts of
   figure.PARTS s16 turn (x y z w, 32767 is 1) and s16 place (256: one unit). Their order is that of MOVES.
 LANES.CTL: CTL1, u32 lanes, points; each lane: u32 first point, u16 points, u16 lanes that go on from its end, u16 which (4); then s16 x y z of the points.
-FARES.CTF: CTF1, u32 customers, u32 zones of people, 0; each customer: f32 x y z, u8 look, 11 u8 where to: 3 near, 4 middle, 4 far (255: none);
+FARES.CTF: CTF1, u32 customers, u32 zones of people, 0; each customer: f32 x y z, u8 look (+ 64, 128, 192: a group of 2, 3, 4), 11 u8 where to:
+  3 near, 4 middle, 4 far (255: none), for a group 3 one after the other;
   GOALS places: f32 x y z (y -1e6: unknown); zones: f32 x y z radius; then the pictures of GOALS, 565 with VQ, 128 x 128."""
 import struct
 
@@ -125,7 +126,7 @@ def picture(data):
     return p.transpose(0, 2, 1, 3, 4).reshape(128, 128, 3)[::-1].astype("u1")
 
 
-def fares(customers, zones, pictures, spline):
+def fares(customers, zones, pictures, spline, groups=b""):
     r = np.frombuffer(customers, "u1").reshape(-1, 28)
     where = r[:, :12].copy().view("<f4")
     road = np.concatenate(roads(spline))
@@ -139,7 +140,14 @@ def fares(customers, zones, pictures, spline):
         to = np.concatenate((b[1:4], b[5:9], b[9:13]))
         to = np.array([k if k in PLACES and np.linalg.norm(goals[k] - p) > 800 else 255 for k in to], "u1")
         if (to < 255).any():
-            out.append(p.astype("<f4").tobytes() + bytes([b[0]]) + to.tobytes())
+            out.append(p.astype("<f4").tobytes() + bytes([b[0] & 63]) + to.tobytes())
+    r = np.frombuffer(groups, "u1").reshape(-1, 28)
+    for p, b in zip(r[:, :12].copy().view("<f4"), r[:, 12:]):
+        if b[0] == 255 or not np.isfinite(p).all() or np.abs(p).max() > 3e4 or not p.any():
+            continue
+        to = list(dict.fromkeys(int(k) for k in b[1:4] if k in PLACES and np.linalg.norm(goals[k] - p) > 800))
+        if len(to) > 1:                                 # 1 to 3 more than one: a guess that agrees with the two signs seen in the demo
+            out.append(p.astype("<f4").tobytes() + bytes([(b[0] + 1) % 3 + 1 << 6 | b[0] & 63] + (to + [255] * 11)[:11]))
     u = np.frombuffer(zones, "<u4")
     first = int(u[:384][u[:384] > 0].min()) // 4
     count = (int(u[:384].max()) // 4 - first) // 6 + 1

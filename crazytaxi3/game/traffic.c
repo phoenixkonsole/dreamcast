@@ -100,7 +100,7 @@ void traffic_step(float dt) {
         c->horn -= dt; c->close = fmaxf(0, c->close - dt);
         if (c->hit > .5f) { c->close = 3; near_count = 0; }
         if (fabsf(speed) > 190 && c->close <= 0 && fabsf(along) < 20 && fabsf(side) < wide + 22 && fabsf(pos[1] - c->p[1]) < 20) {
-            c->close = 4; near_count = near_last > 0 ? near_count + 1 : 1; near_last = 3; near_shown = 1.8f;
+            c->close = 4; near_count = near_last > 0 ? near_count + 1 : 1; near_last = 3; near_shown = 1.8f; printf("CT3 passed closely, %d in a row\n", near_count);
             if (ride.state == RIDES) ride.fare += .5f * near_count;
         }
         for (int j = 0; j < CARS; j++) if (j != i && car[j].on) {
@@ -166,3 +166,58 @@ void plane_show(float t) {
     mat_load(&m); mat_translate(0, 8, 0); mat_rotate_z(t * 40); mat_translate(0, -8, 0); mat_store(&m);
     add_model(&large, 1, m, 1.6f);
 }
+
+#ifdef TOUR
+int traffic_beside(void) {
+    for (int i = 0; i < CARS; i++) {
+        const Car *c = &car[i];
+        if (!c->on || c->hit > 0 || c->close > 0 || c->v < 60 || lane[c->lane].points - c->at < 8) continue;
+        float s = sinf(c->a), k = cosf(c->a), w = kinds[c->kind].wide + 15, p[3] = { c->p[0] - s * 110 + k * w, c->p[1], c->p[2] - k * 110 - s * w }, y = ground(p[0], p[2], p[1] + 15, NULL);
+        if (fabsf(y - c->p[1]) > 12) continue;
+        memcpy(pos, p, sizeof pos); pos[1] = y; yaw = c->a; speed = 280; slide = 0;
+        return 1;
+    }
+    return 0;
+}
+/* for the drive that shows everything: where to steer to along the lanes, moved aside when a car is in the way; again: finds the lane anew */
+void lanes_ahead(float far, int again, float *to) {
+    static int l_ = -1; static float at;
+    if (again || l_ < 0) {
+        float best = 1e9f;
+        for (int l = 0; l < lanes; l++) for (int i = 0; i < lane[l].points - 1; i++) {
+            const int16_t *a = point[lane[l].first + i];
+            float d = hypotf(a[0] - pos[0], a[2] - pos[2]) + fabsf(a[1] - pos[1]) * 3;
+            if (d < best && cosf(atan2f(a[3] - a[0], a[5] - a[2]) - yaw) > .7f) { best = d; l_ = l; at = i; }
+        }
+        if (l_ < 0) l_ = 0;
+    }
+    for (int n = 0; n < 60; n++) {
+        const int16_t *a = point[lane[l_].first + (int)at];
+        if (hypotf(a[0] - pos[0], a[2] - pos[2]) > far) break;
+        if (++at >= lane[l_].points) {
+            if (!lane[l_].follow) { at--; break; }
+            int best = lane[l_].to[0]; float most = -9;                                  /* as straight on as can be */
+            for (int k = 0; k < lane[l_].follow; k++) { const int16_t *b = point[lane[lane[l_].to[k]].first]; float c = cosf(atan2f(b[3] - b[0], b[5] - b[2]) - yaw); if (c > most) { most = c; best = lane[l_].to[k]; } }
+            l_ = best; at = 0;
+        }
+    }
+    const int16_t *a = point[lane[l_].first + (int)at];
+    float s = sinf(yaw), c = cosf(yaw), aside = 0;
+    for (int i = 0; i < CARS; i++) if (car[i].on) {
+        float x = car[i].p[0] - pos[0], z = car[i].p[2] - pos[2], along = x * s + z * c, side = x * c - z * s, w = kinds[car[i].kind].wide + 15;
+        if (along > -25 && along < 330 && fabsf(side) < w && fabsf(car[i].p[1] - pos[1]) < 30) aside = side > 0 ? side - w : side + w;
+    }
+    to[0] = a[0]; to[1] = a[1]; to[2] = a[2];
+    if (aside != 0) { to[0] = pos[0] + s * far * .7f + c * aside; to[2] = pos[2] + c * far * .7f - s * aside; }
+}
+/* a place on a lane that leads to g: x, y, z, direction */
+int lanes_toward(const float *g, float *out) {
+    float best = 0;
+    for (int l = 0; l < lanes; l++) for (int i = 0; i < lane[l].points - 1; i++) {
+        const int16_t *a = point[lane[l].first + i];
+        float x = g[0] - a[0], z = g[2] - a[2], d = hypotf(x, z), t = atan2f(a[3] - a[0], a[5] - a[2]), c = (sinf(t) * x + cosf(t) * z) / (d + 1);
+        if (d > 450 && d < 800 && fabsf(g[1] - a[1]) < 25 && c > best) { best = c; out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; out[3] = t; }
+    }
+    return best > .8f;
+}
+#endif
