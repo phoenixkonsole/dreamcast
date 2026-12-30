@@ -1,4 +1,5 @@
 /* The Saturn's CD drive. Part of the Saturn emulator, GPL v2 or later. */
+#include <stdlib.h>
 #include <string.h>
 #include "cdbase.h"
 #include "disc.h"
@@ -71,17 +72,26 @@ static void ahead(u32 fad) {
 	const DiscTrack *t = track_of(fad);
 	if (t && t->control & 0x40) disc_ahead(t->first + fad - t->fad);
 }
-/* Films read a directory again before each file. That would send the drive across the disc and back while everything waits: the last
- * sectors of directories stay here. */
-#define KEPT 8
-static struct { u32 fad; u8 data[2352]; } kept[KEPT]; static int kept_next;
-static void forget_kept(void) { for (int i = 0; i < KEPT; i++) kept[i].fad = 0; }
+/* Films read directories again before each file: on one demo disc 68 sectors in six places. That would send the drive across the disc and
+ * back while everything waits, so directories stay here, without the zeros at the end of each sector. */
+#define KEPT 128
+#define KEPT_ROOM (160 << 10)
+u32 (*disc_left)(void);
+static struct { u32 fad; int at, size; } kept[KEPT]; static int kepts, kept_used, kept_room; static u8 *kept_data;
+void disc_let_go(void) { free(kept_data); kept_data = NULL; kepts = kept_used = kept_room = 0; }
 static int read_kept(u32 fad, void *to) {
 	if (!disc_patient || !fad) return read_sector(fad, to);
-	for (int i = 0; i < KEPT; i++) if (kept[i].fad == fad) { if (music) { disc_music_stop(); music = 0; } memcpy(to, kept[i].data, 2352); return 1; }
+	for (int i = 0; i < kepts; i++) if (kept[i].fad == fad) {
+		if (music) { disc_music_stop(); music = 0; }
+		memcpy(to, kept_data + kept[i].at, kept[i].size); memset((u8 *)to + kept[i].size, 0, 2352 - kept[i].size);
+		return 1;
+	}
 	if (!read_sector(fad, to)) return 0;
-	kept[kept_next].fad = fad; memcpy(kept[kept_next].data, to, 2352); kept_next = (kept_next + 1) % KEPT;
+	if (!kept_data) { kept_room = !disc_left || disc_left() > 3 * KEPT_ROOM ? KEPT_ROOM : KEPT_ROOM / 8; kept_data = malloc(kept_room); if (!kept_data) return 1; }
+	int n = 2352; while (n && !((u8 *)to)[n - 1]) n--;
+	if (kepts == KEPT || kept_used + n > kept_room) kepts = kept_used = 0;
+	kept[kepts].fad = fad; kept[kepts].at = kept_used; kept[kepts++].size = n; memcpy(kept_data + kept_used, to, n); kept_used += n;
 	return 1;
 }
-static int start_disc(const char *path) { forget_kept(); return start(path); }
+static int start_disc(const char *path) { disc_let_go(); return start(path); }
 CDInterface SaturnDisc = { 1, "disc", start_disc, end, status, toc, toc10, read_kept, ahead };

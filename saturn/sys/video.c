@@ -568,6 +568,7 @@ static inline Name name_in(const Layer *l, const u32 a, int cx, int cy) {
 	return (Name){ a, key, (ch & 0x3FFF) << 5, pal, flip, special, specialc };
 }
 static inline Name name_of(const Layer *l, int cx, int cy) { return name_in(l, name_at(l, cx, cy), cx, cy); }
+static inline float floor_of(float v) { const int i = v; return i - (i > v); }      /* no function for numbers this small */
 /* the squares x0..x1, y0..y1 of a screen are put in order */
 /* when one of these colours changed last, in groups of 32 from p on */
 static u16 newest_of(const u16 *stamps, int p, u32 used) {
@@ -901,11 +902,11 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		}
 		miny += lo; maxy += hi;
 	}
-	if (!fill(l, g, (int)floorf(minx) >> 3, (int)floorf(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
+	if (!fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
 	int kind = common_kind(l);
 	/* squares that differ in how they mix or how near they are */
 	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
-#define PART(x0, y0, x1, y1, u, v, du) do { if (differ && (du) == 1 && incy == 1) squares(l, g, 1, (Rect){ x0, y0, x1, y1 }, (int)floorf(u) & 2047, (int)floorf(v) & 2047); else piece(l, g, kind, 1, x0, y0, x1, y1, u, v, du, incy); } while (0)
+#define PART(x0, y0, x1, y1, u, v, du) do { if (differ && (du) == 1 && incy == 1) squares(l, g, 1, (Rect){ x0, y0, x1, y1 }, (int)floor_of(u) & 2047, (int)floor_of(v) & 2047); else piece(l, g, kind, 1, x0, y0, x1, y1, u, v, du, incy); } while (0)
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		for (int j = a.y0; j < a.y1; ) {
@@ -914,7 +915,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 			/* Columns, too: those side by side that show the same go together. One line is cut off to whole dots: some films lie in memory
 			 * without gaps, there the columns only tell where in the line the next line of the memory begins */
 			const int fine = (int)lx[j] & 7, one = e == j + 1 && incy == 1;
-#define AT(c) (one ? floorf(ly[j] + cy[c]) : ly[j] + cy[c])
+#define AT(c) (one ? floor_of(ly[j] + cy[c]) : ly[j] + cy[c])
 			for (int c = 0; cells && c < cells + 1; ) {
 				const float v = AT(c); int d = c + 1; while (d < cells + 1 && AT(d) == v) d++;
 				int p = c * 8 - fine, q = d * 8 - fine; c = d;
@@ -1075,7 +1076,7 @@ static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, f
 	if (!v) return;
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
 	/* small numbers: the chip has few bits for them */
-	float bu = floorf(uv[0] * iu) , bv = floorf(uv[1] * iv);
+	float bu = floor_of(uv[0] * iu) , bv = floor_of(uv[1] * iv);
 	u32 c = light(l, blend && !l->add ? l->ratio : 255), e = plus_of(&l->tint);
 	x0 = x0 * sx + ox; x1 = x1 * sx + ox; y0 = y0 * sy + oy; y1 = y1 * sy + oy;
 	vert(v + 0, 0, x0, y0, z, uv[0] * iu - bu, uv[1] * iv - bv, c, e); vert(v + 1, 0, x1, y0, z, uv[2] * iu - bu, uv[3] * iv - bv, c, e);
@@ -1143,7 +1144,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	int same = 1; for (int k = 1; k < i->mapwh * i->mapwh; k++) if (l->plane[k] != l->plane[0]) same = 0;
 	if (!i->isbitmap && same) { l->mapx = 64 * i->planew - 1; l->mapy = 64 * i->planeh - 1; }
 	int whole_w = i->isbitmap ? i->cellw >> 3 : l->mapx + 1, whole_h = i->isbitmap ? i->cellh >> 3 : l->mapy + 1;
-	int cx0 = (int)floorf(lo[0]) >> 3, cx1 = (int)hi[0] >> 3, cy0 = (int)floorf(lo[1]) >> 3, cy1 = (int)hi[1] >> 3;
+	int cx0 = (int)floor_of(lo[0]) >> 3, cx1 = (int)hi[0] >> 3, cy0 = (int)floor_of(lo[1]) >> 3, cy1 = (int)hi[1] >> 3;
 	int lw = 7, lh = (l->n == 4 && !(r->BGON & 12)) ? 7 : 6;
 	if (!i->isbitmap && (whole_w > 128 || whole_h > 128)) lh = 6;      /* it has the overview for the rest; two more screens need their memory */
 	if (whole_w <= 64 && (cy1 - cy0 >= 64 || whole_h > 64) && lh == 6) { lw = 6; lh = 7; }
@@ -1173,7 +1174,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 			j = more == 3 ? (m - up <= down - m ? up - 1 : down + 1) : more & 1 ? up - 1 : down + 1;
 		}
 		if (b[0] > b[2]) near0 = near1 = y0;
-		else { near0 = up; near1 = down + 1; cx0 = (int)floorf(b[0]) >> 3; cx1 = (int)floorf(b[2]) >> 3; cy0 = (int)floorf(b[1]) >> 3; cy1 = (int)floorf(b[3]) >> 3; }
+		else { near0 = up; near1 = down + 1; cx0 = (int)floor_of(b[0]) >> 3; cx1 = (int)floor_of(b[2]) >> 3; cy0 = (int)floor_of(b[1]) >> 3; cy1 = (int)floor_of(b[3]) >> 3; }
 	}
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }

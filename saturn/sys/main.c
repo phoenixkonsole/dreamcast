@@ -169,6 +169,7 @@ static void drop(u32 *at) {
 }
 static u32 new_page(void) {
 	for (;;) {
+		if (memory_left() <= KEEP_FREE + SATURN_PAGE) disc_let_go();
 		void *p = memory_left() > KEEP_FREE + SATURN_PAGE ? malloc(SATURN_PAGE) : NULL; if (p) return (u32)p;
 		for (u32 a = SOUND_PAGES; a < 0x00200000; a += SATURN_PAGE) if (!in_use(a)) return a;
 		for (int k = 0; k < lents; k++) if (!in_use(lent[k])) return lent[k];
@@ -425,6 +426,7 @@ int main(void) {
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
 	vid_set_mode(DM_640x480, PM_RGB565);
 	make_icon();
+	disc_left = memory_left;
 	if (video_init() || drive_init()) { printf("SAT no memory\n"); return 1; }
 	set_load(); video_filter = set.filter; video_full = set.full;
 	drive_look(1);
