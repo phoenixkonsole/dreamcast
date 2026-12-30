@@ -2609,6 +2609,17 @@ void DMATransfer(SH2_struct *sh, u32 *CHCR, u32 *SAR, u32 *DAR, u32 *TCR, u32 *V
             goto copied;
          }
       }
+      if (destInc == 1 && (!size || (!srcInc && size < 3)))      /* bytes, or the same value everywhere: programs clear memories that way */
+      {
+         extern int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd), ScuFillAtOnce(u32 from, u32 to, u32 bytes, int size);
+         const u32 bytes = *TCR << size;
+         if (srcInc == 1 ? ScuCopyAtOnce(*SAR, *DAR, bytes, 0) : !srcInc && ScuFillAtOnce(*SAR, *DAR, bytes, size))
+         {
+            if (srcInc) *SAR += bytes;
+            *DAR += bytes; *TCR = 0;
+            goto copied;
+         }
+      }
       switch (size) {
          case 0:
             for (i = 0; i < *TCR; i++) {

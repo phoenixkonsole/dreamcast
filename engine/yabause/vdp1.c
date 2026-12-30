@@ -96,6 +96,17 @@ int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
    else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
    else return 0;
    if (swap) size = (size + 1) & ~1;
+   if (swap && time == vdp2_time && !(((size_t)to | (size_t)from | a) & 3)) {     /* films and scenery: 32 bytes at a time, each word is turned once */
+      for (; size >= 32 && !(a & 31) && a < 0x80000; size -= 32, a += 32, to += 32, from += 32) {
+         u32 *c = (u32 *)to, *const end = c + 8, v; const u32 *d = (const u32 *)from;
+         if (time[a >> 5] != video_now) {
+            do v = swapped(*d++); while (v == *c && ++c != end);
+            if (c == end) continue;
+            *c++ = v; time[a >> 5] = *last = vdp2_page[a >> 12] = video_now;
+         }
+         while (c != end) *c++ = swapped(*d++);
+      }
+   }
    for (; size; size -= n, a += n, to += n, from += n) {
       n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
       u32 k = 0;

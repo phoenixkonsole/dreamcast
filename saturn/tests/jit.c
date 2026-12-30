@@ -325,6 +325,25 @@ static int odd_test(void) {
 	}
 	return bad;
 }
+/* The DMA of the SH-2: bytes, words, longs, the same value again and again, every kind of memory. Compared with what a byte after the other gives */
+static int dma_test(void) {
+	static const u32 places[] = { 0x06030000, 0x00228000, 0x05E10000, 0x25E10000, 0x05C10000, 0x26030000, 0x07F30000 }; static u8 want[0x1000]; int bad = 0, fast = 0;
+	extern int ScuFillAtOnce(u32, u32, u32, int);
+	for (int i = 0; i < 3000 && bad < 5; i++) {
+		SH2_struct *c = in(2) ? MSH2 : SSH2; const int size = in(3), same = in(2), mask = ~((1 << size) - 1);
+		const u32 a = places[in(same ? 2 : 5)] + (in(0x400) & mask), t = places[in(7)] + 0x800, b = t + (in(0x100) & mask), n = 1 + in(in(3) ? 0x100 : 5);
+		for (int k = 0; k < 0x800; k += 2) { MappedMemoryWriteWordNocache(c, (a & ~0xFFFu) + k, rnd()); MappedMemoryWriteWordNocache(c, t + k, rnd()); }
+		for (int k = 0; k < 0x800; k++) want[k] = MappedMemoryReadByteNocache(c, t + k);
+		for (u32 k = 0; k < n << size; k++) want[b - t + k] = MappedMemoryReadByteNocache(c, a + (same ? k & ~mask : k));
+		if (same) { fast += ScuFillAtOnce(a, b, n << size, size); for (int k = 0; k < 0x800; k += 2) MappedMemoryWriteWordNocache(c, t + k, 0x5555); for (int k = 0; k < 0x800; k++) if ((u32)(k - (b - t)) >= n << size) MappedMemoryWriteByteNocache(c, t + k, want[k]); }
+		if (++video_now > 60000) video_now = 5; memset(vdp2_time, 0, sizeof vdp2_time); vdp2_last = 0;
+		c->onchip.SAR0 = a; c->onchip.DAR0 = b; c->onchip.TCR0 = n; c->onchip.CHCR0 = 0x4001 | (same ? 0 : 0x1000) | size << 10; c->onchip.CHCR1 = 0; c->onchip.DMAOR = 1;
+		DMAExec(c); int k = 0; while (k < 0x800 && MappedMemoryReadByteNocache(c, t + k) == want[k]) k++;
+		if (k < 0x800 || c->onchip.SAR0 != a + (same ? 0 : n << size) || c->onchip.DAR0 != b + (n << size) || c->onchip.TCR0 || !(c->onchip.CHCR0 & 2)) {
+			bad++; printf("DMA %d: %d of size %d from %08lx to %08lx, same %d: wrong at %x, SAR %08lx DAR %08lx\n", i, (int)n, size, (long)a, (long)b, same, k, (long)c->onchip.SAR0, (long)c->onchip.DAR0); }
+	}
+	printf("DMA: %d wrong, %d filled at once\n", bad, fast); return bad + !fast;
+}
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
@@ -332,7 +351,7 @@ int main(void) {
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
-	bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
+	bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));
