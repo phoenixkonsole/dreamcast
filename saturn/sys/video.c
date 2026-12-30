@@ -584,6 +584,19 @@ static int dots_changed(const u32 *bits, int since) {
 	}
 	return 0;
 }
+/* the same, but which: a bit for each square that begins at one of them, its place modulo 256. More than 64 are not looked for */
+static int dots_moved(const u32 *bits, int since, int units, u32 *moved) {
+	int n = 0;
+	if (vdp2_last < since) return 0;
+	for (int k = 0; k < 128; k++) if (vdp2_page[k] >= since) for (int w = k * 4; w < k * 4 + 4; w++) {
+		u32 b = bits[w]; const u16 *t = vdp2_time + w * 32;
+		for (; b; b >>= 1, t++) if (b & 1 && *t >= since) {
+			if (++n > 64) return n;
+			for (int u = t - vdp2_time, e = u - units; u > e; u--) moved[u >> 5 & 7] |= 1u << (u & 31);
+		}
+	}
+	return n;
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
@@ -609,7 +622,8 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); } }
 	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); }
-	const u16 before = g->before; const int quiet = g->full != frame_no && !dots_changed(g->dots, before);
+	const u16 before = g->before; u32 moved[8] = { 0 };
+	const int moves = g->full == frame_no ? 65 : i->isbitmap ? 0 : dots_moved(g->dots, before, bytes >> 5, moved), quiet = moves < 65;
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
 	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors];
@@ -630,6 +644,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					same = same && sum == c->sum; c->sum = sum;
 				}
 				int skip = same && quiet && c->time >= before;
+				if (skip && moves) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
 				if (skip && fresh) {
 					if (i->colornumber > 1) skip = 0;
 					else if (!c->uses) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) {
