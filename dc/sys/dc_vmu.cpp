@@ -262,7 +262,7 @@ const dcSaveStore_t store = { Alloc, Free, OpenWrite, OpenRead, Stored };
 
 // ----------------------------------------------------------- the settings
 
-const char *const settings[] = { "joy_invertLook", "in_keyboardMouse", "sensitivity" };
+const char *const settings[] = { "joy_invertLook", "in_keyboardMouse", "sensitivity", "joy_yawSpeed", "joy_pitchSpeed", "in_rumble" };
 const int numSettings = sizeof( settings ) / sizeof( settings[0] );
 char saved[256];		// as they are on the card
 

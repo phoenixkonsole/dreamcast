@@ -47,10 +47,12 @@ void dc_ui_history(bool back, bool forward);
 
 /* surface_dc.c: wakes the thread of NetSurf; waits for that, at most so many ms */
 void dc_wake(void);
+void dc_pointer(float x, float y);       /* puts it there, on the screen */
 void dc_wait(int ms);
 
 /* ---- main_dc.c: settings, on the first memory card */
-struct dc_settings { bool german, keys_german, edge, ads, script; uint8_t zoom; };
+#define DC_SPEEDS 5
+struct dc_settings { bool german, keys_german, edge, ads, script; uint8_t zoom, speed; };
 extern struct dc_settings dc_settings;
 #define dc_german dc_settings.german
 #define T(en, de) (dc_german ? (de) : (en))
@@ -133,5 +135,11 @@ void ui_spinner(float x, float y, uint64_t now);
 struct browser_window;
 struct browser_window *dc_gui_window(void);
 void dc_gui_scroll(int x, int y);
+void dc_gui_scrolled(int *x, int *y);
+
+/* ---- jump_dc.c: from link to link with the D-pad */
+struct dc_box { int x0, y0, x1, y1; bool in_list; };
+bool dc_jump(struct browser_window *bw, int dx, int dy, const struct dc_box *screen, int *x, int *y, struct dc_box *at);
+bool dc_jump_close(struct browser_window *bw);
 
 #endif

@@ -116,7 +116,7 @@ void intro_frame(const Input *in, float dt) {
         walk(cx + 1.7f, 2.6f, 5, dt);
         if (q->pose == MP_STAND) q->yaw = wrap(q->yaw + wrap(-0.45f - q->yaw) * fminf(1, 10 * dt));
         if (in->b && q->menu) { g.events |= E_MENU; leave(); return; }
-        if (in->a) { take(); g.events |= E_PICK; enter(IN_STEAL); }
+        if (in->a || in->start) { take(); g.events |= E_PICK; enter(IN_STEAL); }
         return; }
     case IN_STEAL:
         cam(cx + 3.0f - t * 0.25f, 1.7f, 1.9f - t * 0.1f, cx + 0.5f, 0.95f, 5.6f, 0.98f);

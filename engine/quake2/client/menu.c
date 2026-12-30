@@ -391,13 +391,17 @@ MAIN MENU
 =======================================================================
 */
 void M_Menu_Multiplayer_f (void);
+#ifdef KINGPIN
+#define	MAIN_ITEMS	5
+static void M_Menu_Visuals_f (void);
+#else
 #define	MAIN_ITEMS	4
+#endif
 
 #ifdef KINGPIN
-/* the picture has all the lines; one of them is not for the Dreamcast */
 void M_Main_Draw (void)
 {
-	static const struct { char *name; int x, y; } lines[] = { { "m_game", 110, 66 }, { "m_gang", 74, 110 }, { "m_option", 55, 154 }, { "m_exit", 97, 237 } };
+	static const struct { char *name; int x, y; } lines[] = { { "m_game", 110, 66 }, { "m_gang", 74, 110 }, { "m_option", 55, 154 }, { "m_visuals", 80, 198 }, { "m_exit", 97, 237 } };
 	int w, h, x, y;
 	if (!Com_ServerState ())
 		re.DrawStretchPic (0, 0, viddef.width, viddef.height, "backround");
@@ -407,7 +411,9 @@ void M_Main_Draw (void)
 	re.DrawPic (x, y, "main");
 	re.DrawPic (x + lines[m_main_cursor].x / 2, y + lines[m_main_cursor].y / 2, va("%s%d", lines[m_main_cursor].name, 2 + (cls.realtime / 300 & 1)));
 	M_DrawCharacter (viddef.width / 2 - 70, y + lines[m_main_cursor].y / 2 + 2, '>');
+	M_DrawCharacter (viddef.width / 2 - 78, y + lines[m_main_cursor].y / 2 + 2, '>');
 	M_DrawCharacter (viddef.width / 2 + 58, y + lines[m_main_cursor].y / 2 + 2, '<');
+	M_DrawCharacter (viddef.width / 2 + 66, y + lines[m_main_cursor].y / 2 + 2, '<');
 }
 #else
 
@@ -468,6 +474,8 @@ const char *M_Main_Key (int key)
 	switch (key)
 	{
 	case K_ESCAPE:
+		if (cls.state == ca_disconnected && !Com_ServerState ())
+			break;		/* Dreamcast: behind it is only the console */
 		M_PopMenu ();
 		break;
 
@@ -501,7 +509,13 @@ const char *M_Main_Key (int key)
 			M_Menu_Options_f ();
 			break;
 
+#ifdef KINGPIN
 		case 3:
+			M_Menu_Visuals_f ();
+			break;
+#endif
+
+		case MAIN_ITEMS - 1:
 			M_Menu_Quit_f ();
 			break;
 		}
@@ -541,6 +555,36 @@ static struct { char *name, *cvar; float min, max, factor; const char **names; }
 #define OPTIONS (sizeof(s_options)/sizeof(s_options[0]))
 static union { menuslider_s slider; menulist_s list; menucommon_s generic; } s_option_items[OPTIONS];
 
+static menuaction_s s_controls_action;
+#ifdef KINGPIN
+#define VISUALS ( 1<<2 | 1<<7 | 1<<8 | 1<<9 )		/* its menu has a line of its own for them */
+#else
+#define VISUALS 0
+#endif
+static qboolean s_visuals;
+
+/* which button does what, see q_pad.c */
+const char *Q_PadLine( int i );
+static void Controls_Draw( void )
+{
+	int i;
+	const char *s;
+#ifdef KINGPIN
+	if ( !Com_ServerState () )
+		re.DrawStretchPic( 0, 0, viddef.width, viddef.height, "backround" );
+#endif
+	re.DrawFill( 0, 16, viddef.width, viddef.height - 32, 0 );
+	for ( i = 0; ( s = Q_PadLine( i ) ) != 0; i++ )
+		( i ? Menu_DrawString : Menu_DrawStringDark )( 14, 24 + i * 13, s );
+}
+static const char *Controls_Key( int key )
+{
+	if ( key == K_ESCAPE || key == K_ENTER )
+		M_PopMenu();
+	return NULL;
+}
+static void ControlsFunc( void *self ) { M_PushMenu( Controls_Draw, Controls_Key ); }
+
 static void OptionFunc( void *self )
 {
 	int i = ( (char *)self - (char *)s_option_items ) / sizeof( s_option_items[0] );
@@ -555,7 +599,7 @@ void Options_MenuInit( void )
 	static const char *yesno_names[] = { "no", "yes", 0 };
 	static const char *crosshair_names[] = { "none", "cross", "dot", "angle", 0 };
 	static const char *hand_names[] = { "right", "left", "center", 0 };
-	int i;
+	int i, y = 0;
 
 	s_options_menu.x = viddef.width / 2;
 	s_options_menu.y = viddef.height / 2 - 58;
@@ -564,10 +608,13 @@ void Options_MenuInit( void )
 	{
 		float v = Cvar_VariableValue( s_options[i].cvar ) * s_options[i].factor;
 		menucommon_s *g = &s_option_items[i].generic;
+		if ( ( VISUALS >> i & 1 ) != s_visuals )
+			continue;
 		v = v < s_options[i].min ? s_options[i].min : v > s_options[i].max ? s_options[i].max : v;
 		g->type = i < 5 ? MTYPE_SLIDER : MTYPE_SPINCONTROL;
 		g->x = 0;
-		g->y = i * 10 + ( i > 4 ? 10 : 0 );
+		g->y = y;
+		y += i == 4 ? 20 : 10;
 		g->name = s_options[i].name;
 		g->callback = OptionFunc;
 		if ( i < 5 )
@@ -583,11 +630,19 @@ void Options_MenuInit( void )
 		}
 		Menu_AddItem( &s_options_menu, g );
 	}
+	if ( s_visuals )
+		return;
+	s_controls_action.generic.type = MTYPE_ACTION;
+	s_controls_action.generic.x = 0;
+	s_controls_action.generic.y = y + 10;
+	s_controls_action.generic.name = "controls ...";
+	s_controls_action.generic.callback = ControlsFunc;
+	Menu_AddItem( &s_options_menu, &s_controls_action );
 }
 
 void Options_MenuDraw (void)
 {
-	M_Banner( "m_banner_options" );
+	M_Banner( s_visuals ? "m_visuals2" : "m_banner_options" );
 	Menu_AdjustCursor( &s_options_menu, 1 );
 	Menu_Draw( &s_options_menu );
 }
@@ -597,8 +652,20 @@ const char *Options_MenuKey( int key )
 	return Default_MenuKey( &s_options_menu, key );
 }
 
+#ifdef KINGPIN
+static void M_Menu_Visuals_f (void)
+{
+	s_visuals = true;
+	s_options_menu.cursor = 0;
+	Options_MenuInit();
+	M_PushMenu ( Options_MenuDraw, Options_MenuKey );
+}
+#endif
+
 void M_Menu_Options_f (void)
 {
+	s_visuals = false;
+	s_options_menu.cursor = 0;
 	Options_MenuInit();
 	M_PushMenu ( Options_MenuDraw, Options_MenuKey );
 }
@@ -951,6 +1018,8 @@ void Game_MenuInit( void )
 void Game_MenuDraw( void )
 {
 	M_Banner( "m_banner_game" );
+	s_save_game_action.generic.flags = QMF_LEFT_JUSTIFY | ( Com_ServerState() ? 0 : QMF_GRAYED );
+	s_save_game_action.generic.name = Com_ServerState() ? "save game" : "save game (no game)";
 	Menu_AdjustCursor( &s_game_menu, 1 );
 	Menu_Draw( &s_game_menu );
 }
@@ -1185,7 +1254,11 @@ void M_Quit_Draw (void)
 
 	re.DrawGetPicSize (&w, &h, "quit");
 	re.DrawPic ( (viddef.width-w)/2, (viddef.height-h)/2, "quit");
-	Menu_DrawString (viddef.width / 2 - 56, (viddef.height + h) / 2 + 8, "A: yes   B: no");
+	h = (viddef.height + h) / 2 + 8;
+	if (h > viddef.height - 24)
+		h = viddef.height - 24;		/* the picture of Quake II fills the screen */
+	re.DrawFill (viddef.width / 2 - 64, h - 3, 128, 14, 0);
+	Menu_DrawString (viddef.width / 2 - 56, h, "A: yes   B: no");
 }
 
 
@@ -1234,7 +1307,13 @@ void M_Draw (void)
 	if (cl.cinematictime > 0)
 		re.DrawFill (0,0,viddef.width, viddef.height, 0);
 	else
+	{
+#ifndef KINGPIN
+		if (cls.state == ca_disconnected)	/* the text of the console would shine through */
+			re.DrawStretchPic (0, 0, viddef.width, viddef.height, "conback");
+#endif
 		re.DrawFadeScreen ();
+	}
 
 	m_drawfunc ();
 

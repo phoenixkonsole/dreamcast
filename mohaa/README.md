@@ -71,8 +71,12 @@ Welche Dateien, Figuren und Waffen die Karte braucht, steht in
 | Steuerkreuz oben / unten | Springen / ducken |
 | Steuerkreuz links | Benutzen |
 | Steuerkreuz rechts | Nächste Waffe, gehalten: nachladen |
-| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, speichern, laden, Neustart |
+| START | Menü: Ziele, Blickrichtung, Tempo, Lautstärke, Musik, Untertitel, Tastenbelegung, speichern, laden, Neustart |
 | Y vor dem Start | Weiter mit dem Spielstand der Memory Card |
+
+In den Menüs wählt das Steuerkreuz oder der Analogstick, A bestätigt, B geht zurück.
+Allein spielt jeder angeschlossene Controller, egal in welchem Anschluss. Zu zweit gehört
+der im vorderen Anschluss (A vor B vor C vor D) Spieler 1.
 
 ## Speichern
 
@@ -96,6 +100,11 @@ Dateien nimmt das Spiel ihn nicht mehr. `MOH_SAVE=n` und `MOH_LOAD=n` speichern 
 laden im PC-Test beim Schritt n, `: checkpoint`, `: back`, `: save` und `: load` in
 `walk.txt` auf der Dreamcast.
 
+Blickrichtung, Tempo, Lautstärke, Musik und Untertitel stehen in einer eigenen Datei
+(`MOHAA_CONFIG`, 2 Blöcke), für die Mission und Spearhead gemeinsam, das Tempo und die
+Blickrichtung in Spearhead für jeden Spieler. Geschrieben wird sie von selbst, wenn sich beim
+Schließen des Menüs etwas geändert hat, gelesen beim Start. Mit `walk.txt` bleibt sie unbenutzt.
+
 ## Was nur eine echte Konsole anhält
 
 Der Prozessor der Dreamcast hält an, wenn eine Zahl von vier Byte an einer Adresse liegt,
@@ -111,6 +120,22 @@ grep -a ALIGN build/mohalign/run/log.txt
 Eine Zeile zu `moh_align.cpp` selbst kommt immer, sonst hat die Prüfung nicht gearbeitet.
 Sie meldet nur Stellen, an denen das Spiel vorbeikommt. Bis Version 1.8 las es beim Laden
 Figuren (`skelSurface_t`, `boneFileData_t`) an solchen Adressen.
+
+Zwei weitere Unterschiede ahmt ein eigener Bau nach: Speicher ist auf der Konsole anfangs nicht
+leer, und ein Laufwerk liest manchmal nicht. Mit `MOH_DIRTY` ist jeder neue und jeder freigegebene
+Speicher mit Zahlen gefüllt, mit `MOH_BADDISC=15` schlägt etwa jede siebte Lesung fehl:
+
+```sh
+make -C mohaa -f game.mk dc OUT=../build/mohdirty EXTRA="-DMOH_DIRTY -DMOH_BADDISC=15"
+```
+
+`[stack]` im Protokoll nennt, wie viel vom Stapel jedes Threads nie benutzt wurde. Beim Laden
+gekrümmter Flächen waren es bis Version 1.91 nur 5,5 KB, jetzt 110 KB. Misslingt eine Lesung, fragt
+das Spiel bis zu 5 s lang noch einmal, Stimmen und Musik nur zweimal.
+
+Bleibt das Spiel stehen, zeigt es einen blauen Bildschirm mit der Stelle, dem letzten Ladeschritt
+und der zuletzt gelesenen Datei. Hängt nur das Bild, auch beim Laden: START + unten + X + Y eine
+Sekunde halten. Ein Foto davon genügt für die Suche, siehe [docs/CRASH.md](../docs/CRASH.md).
 
 ## Spearhead: mehrere Spieler an einer Konsole
 

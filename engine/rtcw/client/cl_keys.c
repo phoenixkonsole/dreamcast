@@ -2291,7 +2291,7 @@ void CL_KeyDownEvent( int key, unsigned time )
 	}
 
 #ifdef RTCW_PORT	// the mission text waits for a click on its arrow; Start and A do that too
-	if ( activeMenu == UIMENU_PREGAME && ( key == K_ENTER || key == K_ESCAPE || key == K_SPACE ) ) {
+	if ( activeMenu == UIMENU_PREGAME && ( key == K_ENTER || key == K_ESCAPE || key == K_SPACE || key == K_MOUSE1 || key == K_JOY2 ) ) {
 		VM_Call( uivm, UI_MOUSE_EVENT, 2000, 2000 );
 		VM_Call( uivm, UI_MOUSE_EVENT, -40, -30 );
 		VM_Call( uivm, UI_KEY_EVENT, K_MOUSE1, qtrue );

@@ -338,7 +338,7 @@ static INDEX MenuKeys( Menu &m, unsigned a)
 static void DrawMenu( CDrawPort *pdp, const Menu &m, BOOL bLogo)
 {
   // under the logo or on the picture of the game
-  const FLOAT fTop = bLogo ? 0.48f : 0.32f;
+  const FLOAT fTop = !bLogo ? 0.32f : m.strTitle!=NULL ? 0.48f : 0.45f;
   if( bLogo) DrawBackdrop(pdp); else pdp->Fill( C_BLACK|0x80);
   if( m.strTitle!=NULL) PutLine( pdp, m.strTitle, bLogo ? 0.415f : 0.2f, C_ORANGE, 1.3f);
   const INDEX ctVisible = 7;
@@ -346,6 +346,56 @@ static void DrawMenu( CDrawPort *pdp, const Menu &m, BOOL bLogo)
   for( INDEX i=iFirst; i<m.ctItems && i<iFirst+ctVisible; i++) {
     PutLine( pdp, m.astrItems[i], fTop+(i-iFirst)*0.07f, i==m.iItem ? C_WHITE : C_GREEN, i==m.iItem ? 1.45f : 1.3f);
   }
+}
+
+// ------------------------------------------------------------------ the page "Controls"
+
+static INDEX _iControlsPad = 0;            // whose
+static CTString _astrControls[5];
+static Menu _mControls = { "CONTROLS", _astrControls, 5, 1 };
+
+// false: back
+static bool ControlsPage( unsigned ulNew)
+{
+  _iControlsPad = Min( _iControlsPad, INDEX(Max( Sam_PadCount(), 1)-1));
+  SamControls::Pad &c = samControls.pad[_iControlsPad];
+  const bool bBack = (ulNew&(SAM_B|SAM_START))!=0;
+  const INDEX i = MenuKeys( _mControls, ulNew&~(SAM_B|SAM_START));
+  const INDEX iStep = ulNew&SAM_LEFT ? -1 : (ulNew&SAM_RIGHT) || i>=0 ? 1 : 0;
+  if( iStep!=0) switch( _mControls.iItem) {
+  case 0: { const INDEX ct = Max( Sam_PadCount(), 1);  _iControlsPad = (_iControlsPad+iStep+ct)%ct; }  break;
+  case 1: c.buttonsLook = !c.buttonsLook;  break;
+  case 2: c.speed = (c.speed-1+iStep+10)%10+1;  break;
+  case 3: c.invert = !c.invert;  break;
+  case 4: c.swapTriggers = !c.swapTriggers;  break;
+  }
+  const SamControls::Pad &now = samControls.pad[_iControlsPad];
+  _astrControls[0].PrintF( "Controller: %d", _iControlsPad+1);
+  _astrControls[1] = now.buttonsLook ? "Look with: A B X Y" : "Look with: stick";
+  _astrControls[2].PrintF( "Look speed: %d", now.speed);
+  _astrControls[3] = now.invert ? "Look up/down: inverted" : "Look up/down: normal";
+  _astrControls[4] = now.swapTriggers ? "Fire with: L" : "Fire with: R";
+  return !bBack;
+}
+
+static void DrawControls( CDrawPort *pdp, BOOL bTitle)
+{
+  if( bTitle) DrawBackdrop(pdp);
+  pdp->Fill( C_BLACK|(bTitle ? 0xC0 : 0x90));
+  PutLine( pdp, _mControls.strTitle, 0.07f, C_ORANGE, 1.3f);
+  for( INDEX i=0; i<_mControls.ctItems; i++) {
+    const BOOL bOn = i==_mControls.iItem;
+    PutLine( pdp, _astrControls[i], 0.17f+i*0.07f, bOn ? C_WHITE : C_GREEN, bOn ? 1.45f : 1.3f);
+  }
+  const SamControls::Pad &c = samControls.pad[_iControlsPad];
+  const char *const astr[] = {
+    c.buttonsLook ? "Stick: walk" : "Stick: look",
+    c.buttonsLook ? "Y, A, X, B: look up, down, left, right" : "Y, A, X, B: forward, back, left, right",
+    c.swapTriggers ? "L: fire      R: jump, swim up" : "R: fire      L: jump, swim up",
+    "D-pad left, right: weapon      down: duck",
+    "D-pad up: use, NETRICSA      Start: pause" };
+  for( INDEX i=0; i<ARRAYCOUNT(astr); i++) PutLine( pdp, astr[i], 0.58f+i*0.055f, C_lGRAY, 1.0f);
+  PutLine( pdp, "B: back", 0.89f, C_ORANGE, 1.0f);
 }
 
 static CDynamicStackArray<CTFileName> _afnmLevels;
@@ -518,21 +568,23 @@ static int Run( int argc, char **argv)
   LoadPictures();
   Sam_LoadCard();
   static const char *const astrDifficulty[] = { "Tourist", "Easy", "Normal", "Hard", "Serious" };
-  CTString astrTitle[5];
-  Menu mTitle  = { NULL, astrTitle, 5, samSave.magic[0] ? 0 : 1 };
+  CTString astrTitle[6];
+  Menu mTitle  = { NULL, astrTitle, 6, samSave.magic[0] ? 0 : 1 };
   Menu mLevels = { "LEVELS", _astrLevels.Count() ? &_astrLevels[0] : NULL, _astrLevels.Count(), 0 };
-  CTString astrPause[4];
-  astrPause[0] = "Continue";  astrPause[2] = "Restart level";  astrPause[3] = "Main menu";
-  Menu mPause = { "PAUSE", astrPause, 4, 0 };
-  CTString astrPauseSplit[3];
-  astrPauseSplit[0] = "Continue";  astrPauseSplit[1] = "Restart level";  astrPauseSplit[2] = "Main menu";
-  Menu mPauseSplit = { "PAUSE", astrPauseSplit, 3, 0 };
+  CTString astrPause[5];
+  astrPause[0] = "Continue";  astrPause[2] = "Restart level";  astrPause[3] = "Controls";  astrPause[4] = "Main menu";
+  Menu mPause = { "PAUSE", astrPause, 5, 0 };
+  CTString astrPauseSplit[4];
+  astrPauseSplit[0] = "Continue";  astrPauseSplit[1] = "Restart level";  astrPauseSplit[2] = "Controls";  astrPauseSplit[3] = "Main menu";
+  Menu mPauseSplit = { "PAUSE", astrPauseSplit, 4, 0 };
   CTString astrSplit[6];
   Menu mSplit = { "SPLIT SCREEN", astrSplit, 6, 0 };
   INDEX iSplitLevel = 0;
   bool bFromStart = false;           // not from where it was saved
 
-  enum { TITLE, LEVELS, SPLIT, GAME, PAUSE, DEMO } eState = TITLE;
+  enum { TITLE, LEVELS, SPLIT, GAME, PAUSE, DEMO, CONTROLS } eState = TITLE, eBack = TITLE;
+  SamControls controlsBefore = samControls;
+  const char *strNote = NULL;        // under the menu, until the next button
   CTFileName fnmLevel;
   const char *strStart = getenv("SAM_LEVEL");
   const char *strFrames = getenv("SAM_FRAMES");
@@ -570,7 +622,8 @@ static int Run( int argc, char **argv)
   if( _iDemo==0 && getenv("SAM_DEMO_FIRST")) _iDemo = Max( atoi(getenv("SAM_DEMO_FIRST"))-1, 0);
   CTimerValue tvButton = _pTimer->GetHighPrecisionTimer();
   CTimerValue tvStatus = _pTimer->GetHighPrecisionTimer();
-  unsigned ulLast = ~0u;
+  unsigned ulLast = ~0u, ulStickLast = 0;
+  CTimerValue tvRepeat = tvButton;
   FOREVER {
     _pTimer->HandleTimerHandlers();
     Sam_PollAudio();
@@ -580,11 +633,24 @@ static int Run( int argc, char **argv)
       SamPad other;
       if( !Sam_ReadPad( other, iPad)) continue;
       pad.buttons |= other.buttons;
+      pad.x = Clamp( pad.x+other.x, -1.0f, 1.0f);
       pad.y = Clamp( pad.y+other.y, -1.0f, 1.0f);
     }
     const unsigned ulNew = pad.buttons & ~ulLast;
     ulLast = pad.buttons;
-    if( pad.buttons || (eState!=TITLE && eState!=LEVELS && eState!=SPLIT)) tvButton = _pTimer->GetHighPrecisionTimer();
+    // in the menus the stick does the same as the d-pad, and what is held goes on
+    const float fStick = ulStickLast!=0 ? 0.35f : 0.6f;
+    unsigned ulStick = 0;
+    if( Abs(pad.y)>=Abs(pad.x)) ulStick = pad.y<-fStick ? SAM_UP   : pad.y>fStick ? SAM_DOWN  : 0;
+    else                        ulStick = pad.x<-fStick ? SAM_LEFT : pad.x>fStick ? SAM_RIGHT : 0;
+    unsigned ulMenu = ulNew | (ulStick & ~ulStickLast);
+    ulStickLast = ulStick;
+    const unsigned ulHeld = (pad.buttons|ulStick) & (SAM_UP|SAM_DOWN|SAM_LEFT|SAM_RIGHT);
+    const CTimerValue tvNow = _pTimer->GetHighPrecisionTimer();
+    if( ulHeld==0 || (ulMenu&ulHeld)!=0) tvRepeat = tvNow+CTimerValue(0.45);
+    else if( (tvNow-tvRepeat).GetSeconds()>0) { ulMenu |= ulHeld;  tvRepeat = tvNow+CTimerValue(0.13); }
+    if( ulMenu!=0) strNote = NULL;
+    if( pad.buttons || ulStick || (eState!=TITLE && eState!=LEVELS && eState!=SPLIT)) tvButton = _pTimer->GetHighPrecisionTimer();
     if( _iDemo>=0 && _iDemo<_afnmDemos.Count() && (_pTimer->GetHighPrecisionTimer()-tvButton).GetSeconds()>fDemoWait) {
       if( StartDemo( _afnmDemos[_iDemo])) eState = DEMO; else EndDemo(FALSE);
       ulLast = ~0u;
@@ -598,10 +664,11 @@ static int Run( int argc, char **argv)
       astrTitle[1] = "New game";
       astrTitle[2] = "Levels";
       astrTitle[4] = "Split screen";
+      astrTitle[5] = "Controls";
       astrTitle[3] = CTString("Difficulty: ")+astrDifficulty[iDifficulty+1];
-      INDEX i = MenuKeys( mTitle, ulNew);
-      if( mTitle.iItem==3 && (ulNew&(SAM_LEFT|SAM_RIGHT)) || i==3) {
-        iDifficulty = (iDifficulty+1+((ulNew&SAM_LEFT) ? 4 : 1))%5-1;
+      INDEX i = MenuKeys( mTitle, ulMenu);
+      if( mTitle.iItem==3 && (ulMenu&(SAM_LEFT|SAM_RIGHT)) || i==3) {
+        iDifficulty = (iDifficulty+1+((ulMenu&SAM_LEFT) ? 4 : 1))%5-1;
         _pShell->SetINDEX( "gam_iStartDifficulty", iDifficulty);
       }
       if( i==0 && bSaved) {
@@ -617,6 +684,10 @@ static int Run( int argc, char **argv)
         ulLast = ~0u;
       } else if( i==2) {
         eState = LEVELS;
+      } else if( i==5) {
+        eState = CONTROLS;  eBack = TITLE;
+        controlsBefore = samControls;
+        ControlsPage(0);
       } else if( i==4 && _afnmLevels.Count()>0) {
         eState = SPLIT;
         for( INDEX iLevel=0; iLevel<_afnmLevels.Count(); iLevel++) {
@@ -648,9 +719,9 @@ static int Run( int argc, char **argv)
         default:      str = ctPads>=2 ? "Start" : "Connect a second controller";
         }
       }
-      const INDEX i = MenuKeys( mSplit, ulNew);
+      const INDEX i = MenuKeys( mSplit, ulMenu);
       const int iLine = piLines[Min( mSplit.iItem, mSplit.ctItems-1)];
-      const INDEX iStep = ulNew&SAM_LEFT ? -1 : (ulNew&SAM_RIGHT) || (i>=0 && iLine!=START) ? 1 : 0;
+      const INDEX iStep = ulMenu&SAM_LEFT ? -1 : (ulMenu&SAM_RIGHT) || (i>=0 && iLine!=START) ? 1 : 0;
       if( iStep!=0) switch( iLine) {
       case PLAYERS: { const INDEX ct = Max( ctPads, 2)-1;  _game.ctChosen = 2+(_game.ctChosen-2+iStep+ct)%ct; }  break;
       case MODE:    _game.iMode = (_game.iMode+iStep+3)%3;  break;
@@ -666,7 +737,7 @@ static int Run( int argc, char **argv)
         ulLast = ~0u;
       }
     } else if( eState==LEVELS) {
-      const INDEX i = MenuKeys( mLevels, ulNew);
+      const INDEX i = MenuKeys( mLevels, ulMenu);
       if( i==-2) eState = TITLE;
       if( i>=0) {
         _game.ctPlayers = 1;
@@ -674,8 +745,14 @@ static int Run( int argc, char **argv)
         if( StartLevel( fnmLevel, SamNext::LEVEL)) eState = GAME;
         ulLast = ~0u;
       }
+    } else if( eState==CONTROLS) {
+      if( !ControlsPage( ulMenu)) {
+        eState = eBack;
+        if( memcmp( &samControls, &controlsBefore, sizeof(samControls))!=0) strNote = Sam_StoreControls();
+      }
     } else if( eState==PAUSE) {
-      INDEX i = MenuKeys( _game.ctPlayers>1 ? mPauseSplit : mPause, ulNew);
+      INDEX i = MenuKeys( _game.ctPlayers>1 ? mPauseSplit : mPause, ulMenu);
+      if( ulMenu&SAM_START) i = 0;             // the button that stopped the game lets it go on
       if( _game.ctPlayers>1 && i>=1) i++;      // without saving
       if( i==0 || i==-2) eState = GAME;
       if( i==1) {
@@ -684,7 +761,12 @@ static int Run( int argc, char **argv)
         ulLast = ~0u;
       }
       if( i==2) samRestart = bFromStart = true;
-      if( i==3) { _pGame->StopGame(); eState = TITLE; }
+      if( i==3) {
+        eState = CONTROLS;  eBack = PAUSE;
+        controlsBefore = samControls;
+        ControlsPage(0);
+      }
+      if( i==4) { _pGame->StopGame(); eState = TITLE; }
     } else if( eState==DEMO) {
       if( ulNew || samRestart || samLeave || !_pGame->gm_bGameOn || _pNetwork->IsDemoPlayFinished()) {
         samRestart = samLeave = false;
@@ -720,12 +802,13 @@ static int Run( int argc, char **argv)
       ulLast = ~0u;
     }
 
+    const BOOL bPause = eState==PAUSE || (eState==CONTROLS && eBack==PAUSE);
     const BOOL bInput = eState==GAME && !bComputer;
     if( bInput && !_pInput->IsInputEnabled()) _pInput->EnableInput(_hwndMain);
     if( !bInput) _pInput->DisableInput();
-    _pNetwork->SetLocalPause( eState==PAUSE || bComputer);
+    _pNetwork->SetLocalPause( bPause || bComputer);
 
-    const BOOL bGame = eState==GAME || eState==PAUSE || eState==DEMO;
+    const BOOL bGame = eState==GAME || bPause || eState==DEMO;
     if( bGame) _pGame->GameMainLoop(); else _pNetwork->GameInactive();
 
     // The saved game and what later ones are compared with take a second each.
@@ -736,16 +819,22 @@ static int Run( int argc, char **argv)
     }
 
     if( bGame) {
-      _pGame->GameRedrawView( _pdp, eState==PAUSE ? 0 : GRV_SHOWEXTRAS);
-      if( eState!=PAUSE && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
+      _pGame->GameRedrawView( _pdp, bPause ? 0 : GRV_SHOWEXTRAS);
+      if( !bPause && _pdp->Lock()) { _pGame->ComputerRender(_pdp); _pdp->Unlock(); }
     }
     if( eState==DEMO && (INDEX(_pTimer->GetLerpedCurrentTick()*1.2f)&1) && _pdp->Lock()) {
       PutLine( _pdp, "PRESS START", 0.2f, C_WHITE);
       _pdp->Unlock();
     }
     if( eState!=GAME && eState!=DEMO && _pdp->Lock()) {
-      DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : eState==SPLIT ? mSplit : _game.ctPlayers>1 ? mPauseSplit : mPause, !bGame);
+      if( eState==CONTROLS) DrawControls( _pdp, !bGame);
+      else DrawMenu( _pdp, eState==TITLE ? mTitle : eState==LEVELS ? mLevels : eState==SPLIT ? mSplit : _game.ctPlayers>1 ? mPauseSplit : mPause, !bGame);
       if( eState==LEVELS && mLevels.ctItems==0) PutLine( _pdp, "No levels found", 0.5f, C_WHITE);
+      if( strNote!=NULL) PutLine( _pdp, strNote, 0.9f, C_ORANGE);
+      else if( eState==TITLE) {
+        PutLine( _pdp, "Dreamcast Port by Pascal Papara", 0.885f, C_ORANGE);
+        PutLine( _pdp, "Tested by Pavel Popov", 0.925f, C_lGRAY);
+      }
       _pdp->Unlock();
     }
     _pvp->SwapBuffers();
@@ -806,7 +895,7 @@ static void ReadSettings(void)
 {
   FILE *f = fopen( "/cd/SAM.INI", "r");
   if( f==NULL) return;
-  char str[200];
+  char str[400];
   while( fgets( str, sizeof(str), f)) {
     str[strcspn( str, "\r\n")] = 0;
     char *strValue = strchr( str, '=');
@@ -830,6 +919,8 @@ int main( int argc, char **argv)
   extern void Sam_FirstPicture(void);
   Sam_CatchCrashes();
   Sam_FirstPicture();
+  extern void Sam_WaitForDisc(void);
+  Sam_WaitForDisc();
   ReadSettings();
   if( getenv("SAM_CRASH")) __asm__ __volatile__(".word 0xfffd");  // to look at the screen of sam_crash.cpp
   kthread_attr_t attr = { 0 };

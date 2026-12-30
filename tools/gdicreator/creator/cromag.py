@@ -33,7 +33,7 @@ import zlib
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from . import demo, image, simpler
 from .build import FORMATS, RESOURCES, Cancelled, DataError
@@ -454,6 +454,19 @@ def _tracks(img: Image.Image, text: str) -> tuple[bytes, bytes]:
     return _blob(full, logical=(1536, 1536)), ("\n".join(out) + "\n").encode()
 
 
+def _back_button(img: Image.Image) -> Image.Image:
+    """The main menu has the key that goes back painted on: ESC. The controller has B there."""
+    soft = Image.new("L", (30, 18), 0)
+    soft.paste(255, (2, 2, 28, 16))
+    img.paste(img.crop((474, 441, 504, 459)), (504, 441), soft.filter(ImageFilter.BoxBlur(1)))
+    for dx, dy, color in ((1, 1, (231, 205, 174)), (0, 0, (70, 48, 30))):
+        for y, row in enumerate(("####.", "##.##", "##.##", "####.", "##.##", "##.##", "##.##", "####.")):
+            for x, c in enumerate(row):
+                if c == "#":
+                    img.putpixel((516 + x + dx, 445 + y + dy), color)
+    return img
+
+
 def _picture(name: str, data: bytes) -> bytes:
     img = Image.open(io.BytesIO(data))
     img.load()
@@ -475,6 +488,8 @@ def _picture(name: str, data: bytes) -> bytes:
         return _blob(img, gamma=False, vq=False, size=(256, 256), soft=True)
     if low.endswith("credits.jpg"):
         return _blob(img, gamma=False, size=(1024, 1024))
+    if low.endswith("mainmenubackground.jpg") and img.size == (640, 480):
+        img = _back_button(img.convert("RGB"))
     # one picture of 640x480 fills the screen and is alone in the video memory
     return _blob(img, gamma=False, vq=False, size=(1024, 512), soft=True)
 

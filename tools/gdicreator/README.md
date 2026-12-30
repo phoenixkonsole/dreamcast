@@ -20,6 +20,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
+| [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -309,6 +310,21 @@ python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
 
 After changes: `make -C saturn creator`.
 
+### Nintendon't
+
+An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
+the disc starts with a list. In the creator you choose which ones go onto the disc.
+
+Many small programs reach full speed, larger ones with 3D or their own programs for the signal processor do not. What was measured, in Flycast only,
+is in [nintendont/README.md](../../nintendont/README.md) (German). Only pass on discs with ROMs that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_ROM --nintendont OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C nintendont creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -398,7 +414,7 @@ After changes to the program: `make -C racer creator`.
 
 The free racing simulator with its original physics, opponents and tracks: nine sports cars, 14 tracks, up to seven
 opponents, and one to four players on one screen. The creator shows the licence, downloads two source archives (950 MB) from
-[SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 4 GB of
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) after you have accepted it and checks their SHA-256. It needs 5.5 GB of
 space while it works; converting takes about a minute. With the first archive alone (`…-src-base-…`), unpacked in your own folder,
 there is one track. Tested in Flycast only, not on a real console. Controls and state:
 [speeddreams/README.md](../../speeddreams/README.md) (German).
@@ -485,6 +501,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
+| [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -782,6 +799,21 @@ python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
 
 Nach Änderungen: `make -C saturn creator`.
 
+### Nintendon't
+
+Ein Emulator für Homebrew des N64, ohne BIOS. Gib ihm eine ROM (`.z64`, `.n64`, `.v64`), eine ZIP-Datei oder einen Ordner damit. Bei mehreren ROMs
+beginnt die Disc mit einer Liste. Welche auf die Disc kommen, wählst du im Creator.
+
+Viele kleine Programme laufen in vollem Tempo, größere mit 3D oder eigenen Programmen für den Signalprozessor nicht. Was gemessen wurde, nur in
+Flycast, steht in [nintendont/README.md](../../nintendont/README.md). Gib nur Discs mit ROMs weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_ROM --nintendont ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C nintendont creator`.
+
 ### Sodium Nights
 
 Ein Straßenrennspiel aus diesem Projekt: eine Stadt bei Nacht mit Rundkurs und Drag-Strecke, drei Autos, zwölf Nächte Karriere, eine Garage
@@ -872,7 +904,7 @@ Nach Änderungen am Programm: `make -C racer creator`.
 
 Der freie Rennsimulator mit seiner Originalphysik, seinen Gegnern und Strecken: neun Sportwagen, 14 Strecken, bis zu sieben
 Gegner und ein bis vier Spieler an einem Bildschirm. Der Creator zeigt die Lizenz, lädt danach zwei Quelltext-Archive (950 MB) von
-[SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 4 GB Platz, das
+[SourceForge](https://sourceforge.net/projects/speed-dreams/) und prüft ihre SHA-256. Beim Arbeiten braucht er 5,5 GB Platz, das
 Umwandeln dauert etwa eine Minute. Mit dem ersten Archiv allein (`…-src-base-…`), ausgepackt in deinem eigenen Ordner, gibt es
 eine Strecke. Getestet nur in Flycast, nicht auf einer echten Konsole. Steuerung und Stand:
 [speeddreams/README.md](../../speeddreams/README.md).

@@ -25,7 +25,7 @@ Flycast:
 
 - alle sechs Karten starten mit vier Spielern
 - eigenes Menü: Karte, Spielerzahl, Spielzeit, Eigenbeschuss, Drehtempo,
-  Blickrichtung, Lautstärke
+  Blickrichtung, Lautstärke und eine Seite mit der Tastenbelegung
 - Beitreten mit Start mitten im Spiel, Verlassen über das Menü; das Bild teilt
   sich dabei neu: ganz, zwei Hälften, vier Viertel
 - jeder Spieler hat eigenes Menü (Seite, Klasse, Waffe, Einstiegspunkt, Ziele),
@@ -46,7 +46,7 @@ Noch offen:
 
   Direkt nach dem Laden ist es noch langsamer.
 - Eine Karte zu laden dauert mit den nachgeahmten Wartezeiten eines echten Laufwerks (`make DISC=1`: 150 ms je
-  Sprung, 1 MB je Sekunde) etwa 70 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
+  Sprung, 1 MB je Sekunde) etwa 75 bis 90 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
   kurz, wenn eine Bewegung zum ersten Mal vorkommt.
 - Auf einer echten Konsole ist es nicht getestet. Bis Version 1.8 las es im Spiel eine Farbe als
   Vier-Byte-Zahl an einer Adresse, die nicht durch vier teilbar ist: Dort hält die SH-4 an, Flycast nicht.
@@ -59,7 +59,8 @@ Noch offen:
 - In Gold Rush bleiben mit vier Spielern nur rund 0,1 MB frei. Kein Spiel wurde
   über die volle Zeit gespielt.
 - Erfahrungspunkte und Einstellungen werden nicht auf der Memory Card gespeichert.
-- Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen.
+- Der Ton ist nicht angehört. Im Emulator kommt er an, und die Klänge des Menüs stimmen in der Aufnahme mit den
+  Dateien überein. Bis Version 1.91 war das Spiel stumm.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator per
   Skript gedrückt worden.
 
@@ -100,7 +101,12 @@ Jeder Spieler hat einen Controller.
 | Y | ducken | hinlegen |
 | Start | Menü; auf einem freien Controller: beitreten | |
 
-Im Menü wählt das Steuerkreuz, A bestätigt.
+Im Menü wählt das Steuerkreuz oder der Stick, A bestätigt, B geht zurück. START beginnt im Hauptmenü das
+Level und schließt im Spiel das Menü. Die Belegung steht auch im Spiel: „Controls ...“ im Hauptmenü und unter
+START, „Settings, controls, end“. Die Tabelle am Ende einer Runde verlässt jeder mit A.
+
+Die Controller können in beliebigen Anschlüssen stecken. Wer das Level startet, ist Spieler 1. Nach dem
+Umstecken drückt man START. Einstellungen gelten für alle Spieler und nur bis zum Ausschalten.
 
 ## Entwicklung
 

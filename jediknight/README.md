@@ -60,10 +60,21 @@ auf einer Memory Card (VMU) in Anschluss A1.
 | L + links/rechts | Macht wählen |
 | L + oben/unten | Gegenstand benutzen / wählen |
 | L + R | Machtstoß |
-| L + Start | mitspielen (Spieler 2) |
-| Start | Menü |
+| L + Start | Spieler 2 kommt zu Spieler 1 |
+| Start | Menü, in Filmszenen: überspringen (auch X) |
 
-Im Menü: A bestätigt, B geht zurück.
+In den Menüs wählen Steuerkreuz oder Stick aus, links/rechts ändert einen Wert,
+A bestätigt, B geht zurück. Was gewählt ist, liegt auf einem blauen Balken.
+Start beginnt im Titel das Spiel und geht in den anderen Menüs zurück oder
+weiter.
+
+Die Seite „Controls“ im Titel und im Pausenmenü zeigt diese Tasten. Dort stellt
+jeder Spieler ein, wie schnell der Stick umsieht und ob oben und unten
+vertauscht sind. Nach dem Ausschalten gilt wieder die Voreinstellung.
+
+Die Controller dürfen in jedem Anschluss stecken: Der erste gehört Spieler 1,
+der nächste Spieler 2. An Arcade-Sticks ohne Schultertasten sind C und Z
+dasselbe wie L und R.
 
 ## Stand
 

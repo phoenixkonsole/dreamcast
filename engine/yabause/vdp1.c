@@ -35,28 +35,88 @@
 
 u8 * Vdp1Ram;
 u8 * Vdp1FrameBuffer;
+int vdp1_frame_written;    /* the program has written to it since it was cleared */
 
 VideoInterface_struct *VIDCore=NULL;
 u16 vdp2_page[128], vdp1_time[4096], vdp2_time[16384], cram_time[128], video_now = 1, vdp1_last, vdp2_last, cram_last;
-/* before a transfer to a Saturn address: notes what will be different. swap: the bytes of the words change places */
-static int differs(const u8 *to, const u8 *from, u32 n, int swap)
+/* A transfer to a Saturn address in video memory: notes what becomes different, and only that is written: much is sent again as it was.
+ * swap: the bytes of the words change places. 0: it goes elsewhere, nothing has been done */
+static inline u32 swapped(u32 v) { v = __builtin_bswap32(v); return v << 16 | v >> 16; }
+/* how many bytes at the start are the same already: all, or a multiple of 16 */
+static u32 alike(const u8 *to, const u8 *from, u32 size, int swap)
 {
+   u32 n = size;
    const u16 *a = (const u16 *)to, *b = (const u16 *)from;
-   if (!swap) return memcmp(to, from, n);
-   for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return 1;
-   return 0;
+   if (!swap) return memcmp(to, from, n) ? 0 : n;
+   if (!(((size_t)to | (size_t)from) & 3)) {
+      const u32 *c = (const u32 *)to, *d = (const u32 *)from;
+      for (; n >= 16; n -= 16, c += 4, d += 4)
+         if (c[0] != swapped(d[0]) || c[1] != swapped(d[1]) || c[2] != swapped(d[2]) || c[3] != swapped(d[3])) return size - n;
+      a = (const u16 *)c; b = (const u16 *)d;
+   }
+   const u32 done = size - n;
+   for (n >>= 1; n; n--, a++, b++) if (*a != (u16)(*b >> 8 | *b << 8)) return done & ~15;
+   return size;
 }
-void VideoCopies(u32 addr, u32 size, const u8 *to, const u8 *from, int swap)
+static void send(u8 *to, const u8 *from, u32 n, int swap)
+{
+   u16 *a = (u16 *)to; const u16 *b = (const u16 *)from;
+   if (!swap) { memcpy(to, from, n); return; }
+   if (!(((size_t)to | (size_t)from) & 3)) {
+      u32 *c = (u32 *)to; const u32 *d = (const u32 *)from;
+      for (; n >= 16; n -= 16, c += 4, d += 4) {
+         const u32 v0 = swapped(d[0]), v1 = swapped(d[1]), v2 = swapped(d[2]), v3 = swapped(d[3]);
+         c[0] = v0; c[1] = v1; c[2] = v2; c[3] = v3;
+      }
+      a = (u16 *)c; b = (const u16 *)d;
+   }
+   for (n >>= 1; n; n--, a++, b++) *a = *b >> 8 | *b << 8;
+}
+/* A command for the VDP1 out of high work RAM, 32 bytes or less: Fighting Vipers sends a list of a thousand of them for a picture, each
+ * as a transfer of its own. 0: it is something else */
+int VideoCommand(u32 addr, u32 source, u32 size)
+{
+   const u32 at = addr & 0x7FFFF, src = source & 0xFFFFF;
+   if ((addr & 0x1FF80000) != 0x05C00000 || (source & 0x1E000000) != 0x06000000 || ((at | src) & 3) | (size & 1) || size - 4 > 28 || (at & 127) + size > 128 || (src & 0x7FFFF) + size > 0x80000) return 0;
+   u32 *to = (u32 *)(Vdp1Ram + at), *const end = (u32 *)(Vdp1Ram + at + (size & ~3)); const u32 *from = (const u32 *)(HighWram + src);
+   if (vdp1_time[at >> 7] != video_now) {
+      while (to != end && *to == swapped(*from)) to++, from++;
+      if (to == end && (!(size & 2) || *(u16 *)to == __builtin_bswap16(*(const u16 *)from))) return 1;
+      VDP1_TOUCH(at);
+   }
+   while (to != end) *to++ = swapped(*from++);
+   if (size & 2) *(u16 *)to = __builtin_bswap16(*(const u16 *)from);      /* most have 30 bytes, the last two mean nothing */
+   return 1;
+}
+int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
 {
    u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
    if (a >= 0x05C00000 && a < 0x05C80000) { a &= 0x7FFFF; shift = 7; time = vdp1_time; last = &vdp1_last; }
    else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; }
    else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
-   else return;
+   else return 0;
+   if (swap) size = (size + 1) & ~1;
+   if (swap && time == vdp2_time && !(((size_t)to | (size_t)from | a) & 3)) {     /* films and scenery: 32 bytes at a time, each word is turned once */
+      for (; size >= 32 && !(a & 31) && a < 0x80000; size -= 32, a += 32, to += 32, from += 32) {
+         u32 *c = (u32 *)to, *const end = c + 8, v; const u32 *d = (const u32 *)from;
+         if (time[a >> 5] != video_now) {
+            do v = swapped(*d++); while (v == *c && ++c != end);
+            if (c == end) continue;
+            *c++ = v; time[a >> 5] = *last = vdp2_page[a >> 12] = video_now;
+         }
+         while (c != end) *c++ = swapped(*d++);
+      }
+   }
    for (; size; size -= n, a += n, to += n, from += n) {
       n = (1 << shift) - (a & ((1 << shift) - 1)); if (n > size) n = size;
-      if (time[a >> shift] != video_now && differs(to, from, n, swap)) { time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now; }
+      u32 k = 0;
+      if (time[a >> shift] != video_now) {
+         k = alike(to, from, n, swap); if (k == n) continue;
+         time[a >> shift] = *last = video_now; if (time == vdp2_time) vdp2_page[a >> 12] = video_now;
+      }
+      send(to + k, from + k, n - k, swap);
    }
+   return 1;
 }
 extern VideoInterface_struct *VIDCoreList[];
 int VideoUseGL = 1;
@@ -153,6 +213,7 @@ void FASTCALL Vdp1FrameBufferWriteByte(u32 addr, u8 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteByte(Vdp1FrameBuffer, addr, val);
 }
 
@@ -167,6 +228,7 @@ void FASTCALL Vdp1FrameBufferWriteWord(u32 addr, u16 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteWord(Vdp1FrameBuffer, addr, val);
 }
 
@@ -181,6 +243,7 @@ void FASTCALL Vdp1FrameBufferWriteLong(u32 addr, u32 val) {
       return;
    }
 
+   vdp1_frame_written = 1;
    T1WriteLong(Vdp1FrameBuffer, addr, val);
 }
 
@@ -635,6 +698,11 @@ void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs)
    }
 }
 
+/* Drawing takes the console a while. A program that only starts to count the ends of drawing after a new picture
+ * has begun (the menu of Flash Sega Saturn 5) must still get this one, so it comes some lines later. */
+#define VDP1_END_LINES 6
+int vdp1_end_in;
+
 void Vdp1Draw(void) 
 {
    if (!Vdp1External.disptoggle)
@@ -657,7 +725,7 @@ void Vdp1Draw(void)
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
    Vdp1Regs->COPR = Vdp1Regs->addr >> 3;
-   ScuSendDrawEnd();
+   vdp1_end_in = VDP1_END_LINES;
    VIDCore->Vdp1DrawEnd();
 }
 
@@ -675,7 +743,7 @@ void Vdp1NoDraw(void) {
 
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
-   ScuSendDrawEnd();
+   vdp1_end_in = VDP1_END_LINES;
    Vdp1External.manualchange = 0;
 }
 
@@ -748,6 +816,7 @@ int Vdp1LoadState(STATE *fp, int version, int size)
 
    if (version >= 2) yread(&check, (void *)&Vdp1External, sizeof(Vdp1External), 1, fp);
    else Vdp1External.manualchange = (Vdp1Regs->FBCR & 2) != 0;       // it was not kept: once too often does no harm
+   vdp1_end_in = Vdp1Regs->PTMR == 2 ? VDP1_END_LINES : 0;       // a state is taken between two pictures, right after the start of drawing
 
 #ifdef IMPROVED_SAVESTATES
    yread(&check, (void *)back_framebuffer, 0x40000, 1, fp);

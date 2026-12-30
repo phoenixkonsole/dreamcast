@@ -3,6 +3,7 @@ import struct
 import sys
 import zipfile
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -36,6 +37,27 @@ def read_iso(data, base):
                 walk(child, n, name + "/") if r[25] & 2 else out.__setitem__(name, (child, at(child, n)))
     walk(struct.unpack_from("<I", pvd, 158)[0], struct.unpack_from("<I", pvd, 166)[0], "")
     return out
+
+
+class GdData:
+    """the data tracks from sector 45000 on as one row of 2048 byte sectors, seen from the given sector"""
+
+    def __init__(self, folder, start=45000):
+        self.start, self.tracks = start, []
+        for line in open(os.path.join(folder, "disc.gdi")).read().splitlines()[3:]:
+            _, lba, kind, size, name, _ = line.split()
+            if kind == "4":
+                self.tracks.append((int(lba), np.memmap(os.path.join(folder, name), np.uint8, "r").reshape(-1, int(size))))
+
+    def sector(self, lba):
+        first, track = max((t for t in self.tracks if t[0] <= lba), key=lambda t: t[0])
+        return track[lba - first]
+
+    def __getitem__(self, s):
+        a = self.start + s.start // 2048
+        whole = b"".join(self.sector(n).tobytes() if len(self.sector(n)) == 2048
+                         else self.sector(n)[16:2064].tobytes() for n in range(a, self.start + (s.stop + 2047) // 2048))
+        return whole[s.start % 2048:][:s.stop - s.start]
 
 
 def files(n=150):
@@ -126,7 +148,7 @@ def test_every_text_is_translated():
     from creator import catalog, lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):

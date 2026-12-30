@@ -363,6 +363,7 @@ tGameToggles Game_toggles = { // toggles specified in general settings.
 #define IDV_DCONFIG 15 // detail level config
 #define IDV_HCONFIG 16 // hud config
 #define IDV_CCONFIG 17 // controller config
+#define IDV_PADPAGE 18 // the Dreamcast controller
 #define IDV_QUIT 0xff
 
 #define UID_GAMMASLIDER 0x1000
@@ -1436,8 +1437,11 @@ void OptionsMenu() {
     if (state == 1) {
       // enter controller config menu
       LOG_DEBUG << "CONTROLLER CONFIG MENU HERE!";
-      CtlConfig(CTLCONFIG_KEYBOARD);
+      CtlConfig(padui_On() ? CTLCONFIG_CONTROLLER : CTLCONFIG_KEYBOARD);
       state = 0; // goto options menu.
+    } else if (state == 3) {
+      padui_ControllerPage();
+      state = 0;
     } else {
       // open menu
 
@@ -1452,6 +1456,7 @@ void OptionsMenu() {
       toggles.setup(&menu); // setup general menu. IDV_GCONFIG
       hud.setup(&menu);     // setup hud menu. IDV_HCONFIG
 
+      menu.AddSimpleOption(IDV_PADPAGE, "CONTROLLER");
       menu.AddSimpleOption(IDV_CCONFIG, TXT_OPTCONFIG);
       menu.AddSimpleOption(UID_CANCEL, TXT_DONE);
 
@@ -1470,6 +1475,9 @@ void OptionsMenu() {
         } else if (res == IDV_CCONFIG) {
           state = 1;
           break; // next pass will enter controller menu
+        } else if (res == IDV_PADPAGE) {
+          state = 3;
+          break;
         }
 
         // handle any processing needed by current option.

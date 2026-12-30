@@ -122,11 +122,13 @@ void Game::reset() {
     const Notice told = notice;
     const float since = noticeTime;
     const bool typed = keys;
+    const Handling hands = handling;
     *this = Game{};
     saved = was;
     notice = told;
     noticeTime = since;
     keys = typed;
+    handling = hands;
     travel(BAY);
     settle();
 }
@@ -138,7 +140,7 @@ void Game::title() {                    // das Spiel verrät am Anfang nichts vo
     pick = last;
     beginNight(night::MUSTER);
     screen = TITLE;
-    row = resumable() ? CONTINUE : CHAPTER;
+    row = begin = resumable() ? CONTINUE : CHAPTER;
     lineTime = 0;
 }
 
@@ -958,6 +960,25 @@ void Game::mission(const Input &in, float dt) {
     (void)in;
 }
 
+// Tastenbelegung und Einstellungen. START schließt die Seite, in der Pause geht damit das Spiel weiter.
+void Game::stepPanel(const Input &in) {
+    if (in.back || in.use || (in.ok && slot == SLOT_BACK)) { panel = false; if (in.use && !in.back) paused = false; return; }
+    slot = int(clamp(float(slot + in.dy), SLOT_SENSE, SLOT_BACK));
+    if (slot == SLOT_SENSE) {
+        if (in.dx) handling.sense = uint8_t(clamp(float(handling.sense + in.dx), 1, Handling::MOST));
+        else if (in.ok) handling.sense = uint8_t(handling.sense % Handling::MOST + 1);
+    }
+    if (slot == SLOT_FLIP && (in.dx || in.ok)) handling.flip = !handling.flip;
+}
+
+void Game::stepPause(const Input &in) {
+    if (panel) { stepPanel(in); return; }
+    choice = int(clamp(float(choice + in.dy), RESUME, QUIT));
+    if (in.use || in.back || (in.ok && choice == RESUME)) paused = false;
+    else if (in.ok && choice == SETUP) openPanel();
+    else if (in.ok) { paused = false; title(); }
+}
+
 void Game::step(const Input &in, float dt) {
     time += dt;
     screenTime += dt;
@@ -983,11 +1004,15 @@ void Game::step(const Input &in, float dt) {
         return;
     }
     if (screen == TITLE) {
+        if (panel) { stepPanel(in); return; }
         const int top = resumable() ? CONTINUE : CHAPTER;
-        if (in.dy) row = Row(int(clamp(float(row + in.dy), float(top), float(LANGUAGE))));
+        if (in.dy) row = Row(int(clamp(float(row + in.dy), float(top), float(CONTROLS))));
+        if (row == CONTINUE || (row == CHAPTER && in.dx)) begin = row;         // nur vorbeigehen wählt kein Kapitel
         if (row == CHAPTER && in.dx) pick = int(clamp(float(pick + in.dx), 1, CHAPTERS));
-        if (row == LANGUAGE) { if (in.dx || in.ok || in.use) text::english = !text::english; }
-        else if (in.use || in.ok) { if (row != CONTINUE || !resume(saved)) embark(pick); }
+        if (in.use && !in.back) { if ((row <= CHAPTER ? row : begin) != CONTINUE || !resume(saved)) embark(pick); }     // START beginnt aus jeder Zeile
+        else if (row == LANGUAGE) { if (in.dx || in.ok) text::english = !text::english; }
+        else if (row == CONTROLS) { if (in.ok) openPanel(); }
+        else if (in.ok) { if (row != CONTINUE || !resume(saved)) embark(pick); }
         return;
     }
     lineTime -= dt;

@@ -443,3 +443,33 @@ void UIEdit::OnSelect() {
   UIEdit::Deactivate();
   UIGadget::OnSelect();
 }
+
+// Writing with the D-pad: up and down change the last letter, right adds one, left deletes.
+bool UIEdit::PadKey(int dx, int dy, bool act) {
+  static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_: ";
+  if (!m_Active)
+    return false;
+  if (!act)
+    return true;
+  const bool numbers = CHECK_FLAG(m_Flags, UIED_NUMBERS);
+  const char *set = numbers ? "0123456789" : letters;
+  const int n = strlen(set);
+  int len = strlen(m_TextBuf);
+  if (dx < 0) {
+    if (len)
+      m_TextBuf[--len] = 0;
+  } else if (dx > 0 || !len) {
+    if (len < m_BufSize) {
+      m_TextBuf[len++] = numbers ? '0' : len ? 'a' : 'A';
+      m_TextBuf[len] = 0;
+    }
+  } else {
+    const char *p = strchr(set, m_TextBuf[len - 1]);
+    m_TextBuf[len - 1] = set[((p ? p - set : 0) + (dy > 0 ? 1 : n - 1)) % n];
+  }
+  m_CurPos = len;
+  if (m_StartPos > len)
+    m_StartPos = len;
+  m_UpdateCount = true;
+  return true;
+}

@@ -3,7 +3,7 @@
 #
 #   FLYCAST=scripts/flycast-flatpak.sh cromag/tools/shots.sh disc.gdi OUTDIR [seconds] [between]
 #
-# PADS=1..4 controllers are connected. Needs Xvfb and ImageMagick.
+# PADS=1..4 controllers are connected. CONFIG=section:key=value,... more settings of Flycast. Needs Xvfb and ImageMagick.
 set -eu
 image=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); limit=${3:-60}; every=${4:-5}
 runner=$(realpath "${FLYCAST:?Set FLYCAST to the emulator}")
@@ -16,7 +16,7 @@ devices=
 for n in 1 2 3 4; do (( n <= ${PADS:-1} )) && devices+=,input:device$n=0,input:device$n.1=1 || devices+=,input:device$n=10; done
 HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_RUNTIME_DIR=$home DISPLAY=$display \
 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 "$runner" \
-    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null,window:width=640,window:height=480,config:rend.vsync=no$devices \
+    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=null,window:width=640,window:height=480,config:rend.vsync=no$devices${CONFIG:+,$CONFIG} \
     "$image" >"$out/log.txt" 2>&1 & emu=$!
 start=$SECONDS; n=0
 while (( SECONDS - start < limit )) && kill -0 $emu 2>/dev/null; do

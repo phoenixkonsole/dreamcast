@@ -144,6 +144,7 @@ enum tGameState {
 #define GAME_DEMO_LOOP 14
 #define GAME_LEVEL_WARP 15
 #define GAME_DEBUGGRAPH_INTERFACE 16
+#define GAME_PAD_INTERFACE 17 // Start on the controller
 
 //	variables
 extern tGameState Game_state;

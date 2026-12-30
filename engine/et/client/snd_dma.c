@@ -224,7 +224,11 @@ void S_Init( void ) {
 		snd.s_soundMute = 1;
 //		snd.s_numSfx = 0;
 
+#ifdef ET_PORT		// the menu of the game fades it up, ours does not
+		snd.volTarget = snd.volCurrent = 1.0f;
+#else
 		snd.volTarget = 0.0f;
+#endif
 		//snd.volTarget = 1.0f;	// full volume
 
 		s_soundtime = 0;
@@ -568,8 +572,8 @@ sfxHandle_t S_RegisterSound( const char *name, qboolean compressed ) {
 	sfx->soundCompressed = compressed;
 
 #ifdef ET_PORT
-	if ( !SND_HasPlace() ) {        // later, when it is played
-		sfx->defaultSound = sfx->soundName[0] != '*' && FS_ReadFile( sfx->soundName, NULL ) <= 0;
+	if ( !SND_HasPlace() ) {        // later, when it is played; not opened now, that is a jump of the drive
+		sfx->defaultSound = sfx->soundName[0] != '*' && FS_FOpenFileRead( sfx->soundName, NULL, qfalse ) <= 0;
 		return sfx->defaultSound ? 0 : sfx - s_knownSfx;
 	}
 #endif
@@ -1690,7 +1694,7 @@ void S_ClearSounds( qboolean clearStreaming, qboolean clearMusic ) {
 	Sys_EnterCriticalSection( crit );
 
 	// stop looping sounds
-	Com_Memset( snd.loopSounds, 0, MAX_GENTITIES * sizeof( loopSound_t ) );
+	Com_Memset( snd.loopSounds, 0, sizeof( snd.loopSounds ) );
 	Com_Memset( loop_channels, 0, MAX_CHANNELS * sizeof( channel_t ) );
 	numLoopChannels = 0;
 

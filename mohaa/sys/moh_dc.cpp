@@ -31,8 +31,12 @@
 #define matrix_t kos_matrix_t
 #include <kos.h>
 #undef matrix_t
+#include "../../dc/sys/dc_crash.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
+#ifdef MOH_DIRTY
+extern "C" void MOH_dirty(), MOH_stacks();       // moh_small.cpp
+#endif
 
 namespace {
 
@@ -46,9 +50,22 @@ void loaded(int percent) {                  // the bar at the bottom of the brie
         for (int x = 0; x < 260; ++x) vram_s[y * 640 + 190 + x] = y < 458 || y > 465 || x < 2 || x > 257 ? 0x4208 : (x - 2) * 100 < percent * 256 ? 0x9800 : 0;
 }
 
-cont_state_t *controller(int player) {      // the one in the lowest port is player 1
-    maple_device_t *device = maple_enum_type(player, MAPLE_FUNC_CONTROLLER);
+constexpr int kPorts = 4;
+constexpr float kPushed = 64;
+bool anyone = true;                         // one player, or before the game: every controller works
+
+cont_state_t *plug(int n) {                 // whatever the ports are
+    maple_device_t *device = maple_enum_type(n, MAPLE_FUNC_CONTROLLER);
     return device ? static_cast<cont_state_t *>(maple_dev_status(device)) : nullptr;
+}
+
+cont_state_t *controller(int player) {      // the one in the lowest port is player 1
+    static int used;                        // the last that somebody touched
+    if (!anyone || player) return plug(player);
+    if (!plug(used)) used = 0;
+    auto touched = [](const cont_state_t *s) { return s && (s->buttons || abs(s->joyx) > kPushed || abs(s->joyy) > kPushed || s->ltrig > 64 || s->rtrig > 64); };
+    if (!touched(plug(used))) for (int n = 0; n < kPorts; ++n) if (touched(plug(n))) { used = n; break; }
+    return plug(used);
 }
 
 uint32_t buttons(int player = 0) {
@@ -61,18 +78,25 @@ bool waitForStart(const char *text, bool orY = false) {      // true: it was Y
     printf("[moh] waiting for START\n");
     auto pause = [] { soundVolume(1, options.music * 0.1f); thd_sleep(20); };
     soundMusic("sound/music/mus_maintheme.mp3");
-    while (buttons() & CONT_START) pause();
-    const uint32_t keys = CONT_START | (orY ? CONT_Y : 0);
-    while (!(buttons() & keys)) pause();
-    const bool y = !(buttons() & CONT_START);
+    const uint32_t keys = CONT_START | CONT_A | (orY ? CONT_Y : 0);
+    while (buttons() & keys) pause();
+    uint32_t pressed;
+    while (!(pressed = buttons() & keys)) pause();
+    const bool y = !(pressed & (CONT_START | CONT_A));
     soundMusic(nullptr);
     for (int i = 0; i < 40; ++i) pause();       // until it is silent
     return y;
 }
 
-unsigned menuButtons(int player = 0) {
+unsigned menuButtons(int player = 0) {       // the stick works like the d-pad
     static uint32_t all[kPlayers];
-    uint32_t &before = all[player], now = buttons(player), pressed = now & ~before;
+    const cont_state_t *s = controller(player);
+    uint32_t now = s ? s->buttons : 0;
+    if (s && s->joyy < -kPushed) now |= CONT_DPAD_UP;
+    if (s && s->joyy > kPushed) now |= CONT_DPAD_DOWN;
+    if (s && s->joyx < -kPushed) now |= CONT_DPAD_LEFT;
+    if (s && s->joyx > kPushed) now |= CONT_DPAD_RIGHT;
+    uint32_t &before = all[player], pressed = now & ~before;
     unsigned out = 0;
     before = now;
     static const struct { uint32_t from; unsigned to; } keys[] = {{CONT_START, HUD_START}, {CONT_DPAD_UP, HUD_UP}, {CONT_DPAD_DOWN, HUD_DOWN},
@@ -85,17 +109,16 @@ void write(int line, const char *text) { bfont_draw_str(vram_s + 640 * (200 + li
 
 [[noreturn]] void stop(const char *why) {
     printf("[moh] Error: %s\n", why);
-    vid_set_mode(DM_640x480, PM_RGB565);
-    vid_clear(40, 0, 0);
-    write(0, why);
-    write(1, "Disc without data? See mohaa/README.md");
-    for (;;) thd_sleep(1000);
+    DC_CrashText(va("%s\nIs all data on the disc? See mohaa/README.md", why));
+    for (;;) {}
 }
 
 float stick(int v) {
     float a = fabsf(float(v)) - 12;
     return a <= 0 ? 0 : (v < 0 ? -a : a) / 116;
 }
+
+uint32_t ignored[kPlayers] = {~0u, ~0u};   // what closed a menu does nothing in the game until it is let go
 
 bool looksAnew;                          // a saved game brings its own direction
 
@@ -109,7 +132,8 @@ PlayInput pad(int player, float seconds, bool stands) {
     PlayInput in = {0, 0, 0, yaw, pitch, BUTTON_RUN};
     cont_state_t *s = controller(player);
     if (!s || stands) { since = -1; return in; }
-    auto held = [&](uint32_t b) { return (s->buttons & b) != 0; };
+    ignored[player] &= s->buttons;
+    auto held = [&](uint32_t b) { return (s->buttons & ~ignored[player] & b) != 0; };
     float delta = SHORT2ANGLE(ps->delta_angles[PITCH]);
     float fine = look.speed * 0.2f * (ps->fov < 60 ? ps->fov / 80 : 1);    // slower with the scope
     yaw -= stick(s->joyx) * 150 * fine * seconds;
@@ -138,12 +162,20 @@ PlayInput pad(int player, float seconds, bool stands) {
 bool checkpoint;                        // a script wants one
 unsigned menuKeys;                      // ": menu 1" presses START and so on
 bool waited;                            // for a picture of the place: no time for the game
+void crashTest(const char *how) {           // to look at the screen of dc/sys/dc_crash.cpp
+    if (!strcmp(how, "error")) Com_Error(ERR_FATAL, "a test");
+    if (!strcmp(how, "abort")) abort();
+    if (!strcmp(how, "hang")) for (;;) {}
+    __asm__(".word 0xfffd");                // no such instruction
+}
+
 bool ownCommand(const char *text) {
     if (!strncmp(text, "menu ", 5)) menuKeys = atoi(text + 5);
     else if (!strcmp(text, "checkpoint")) checkpoint = true;
     else if (!strcmp(text, "back")) options.again = true;
     else if (!strcmp(text, "save")) options.save = true;
     else if (!strcmp(text, "load")) options.load = true;
+    else if (!strncmp(text, "crash ", 6)) crashTest(text + 6);
     else if (!strncmp(text, "effect ", 7)) {                // "effect name distance", in front of the player
         const playerState_t *ps = SV_GameClientNum(0);
         char name[64];
@@ -157,6 +189,9 @@ bool ownCommand(const char *text) {
 }
 
 void placed(bool last) {
+#ifdef MOH_DIRTY
+    MOH_stacks();
+#endif
     if (walkFilm) {                         // the log takes time, and nobody shall see that
         if (last) printf("[moh] tour complete\n");
         return;
@@ -237,7 +272,7 @@ bool readGames() {
 
 int plugged() {
     int n = 0;
-    while (n < kPlayers && controller(n)) ++n;
+    while (n < kPlayers && plug(n)) ++n;
     return n ? n : 1;
 }
 
@@ -265,9 +300,12 @@ void chooseGame() {
                 const char *what = i == 0 ? setup.maps[setup.map].title : i == 1 ? setup.kinds[setup.kind].title : va("%d", setup.players);
                 Com_sprintf(line, sizeof(line), "%c %-8s < %s >", i == row ? '>' : ' ', names[i], what);
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
-                bfont_draw_str(vram_s + 640 * (330 + i * 28) + 44, 640, true, line);
+                bfont_set_foreground_color(i == row ? 0xff0c : 0xffff);
+                bfont_draw_str(vram_s + 640 * (318 + i * 28) + 44, 640, true, line);
             }
-            bfont_draw_str(vram_s + 640 * 424 + 44, 640, true, "START: play    two players: plug in a controller");
+            bfont_set_foreground_color(0xffff);
+            bfont_draw_str(vram_s + 640 * 408 + 44, 640, true, "D-pad: choose and change    START: play");
+            bfont_draw_str(vram_s + 640 * 434 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
         }
         thd_sleep(20);
     }
@@ -346,7 +384,7 @@ void saves() {                          // between two pictures
     char text[80];
     if (cardSaid(text, sizeof(text))) hudSay(text);
     if (options.load) { options.load = false; fromCard(); return; }
-    if (options.again) { options.again = false; if (!goBack()) arch_reboot(); return; }
+    if (options.again) { options.again = false; if (!goBack()) { while (cardBusy()) thd_sleep(10); arch_reboot(); } return; }
     static int soon;                    // first a picture with the news, then it stands still for a moment
     if ((!checkpoint && !options.save) || cardBusy()) { soon = 0; return; }       // what the card writes must not change
     if (!soon) hudSay(options.save ? "Saving ... do not switch off" : "Checkpoint");
@@ -361,9 +399,50 @@ void saves() {                          // between two pictures
     MOH_SamplePrint("saving");
 #endif
     printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
-    if (!good) hudSay("The game cannot be saved now");
-    else if (options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
+    if (good) walkKept(); else hudSay("The game cannot be saved now");
+    if (good && options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
+}
+
+// -------------------------------------------------------------- settings
+// Both games use one file. Written when a menu closes, if something has changed.
+
+struct Settings {
+    uint8_t version, inverted, speed, volume, music, subtitles;
+    struct { uint8_t inverted, speed; } sticks[kPlayers];
+} stored;
+
+Settings settingsNow() {
+    Settings s = {1, options.inverted, uint8_t(options.speed), uint8_t(options.volume), uint8_t(options.music), options.subtitles, {}};
+    for (int n = 0; n < kPlayers; ++n) s.sticks[n] = {sticks[n].inverted, uint8_t(sticks[n].speed)};
+    return s;
+}
+
+void settingsLoad() {
+    Settings s;
+    stored = settingsNow();
+    if (!settingsRead(&s, sizeof(s)) || s.version != stored.version) { printf("[moh] no settings on a memory card\n"); return; }
+    auto within = [](int v, int least, int most) { return v < least ? least : v > most ? most : v; };
+    options.inverted = s.inverted; options.subtitles = s.subtitles;
+    options.speed = within(s.speed, 1, 10); options.volume = within(s.volume, 0, 10); options.music = within(s.music, 0, 10);
+    for (int n = 0; n < kPlayers; ++n) sticks[n] = {s.sticks[n].inverted != 0, within(s.sticks[n].speed, 1, 10)};
+    stored = settingsNow();
+    printf("[moh] settings from the memory card\n");
+}
+
+void settingsStore() {                  // the card must not be busy
+    const Settings now = settingsNow();
+    if (!memcmp(&now, &stored, sizeof(now))) return;
+    stored = now;                       // also without a card: not again for the same
+    settingsWrite(&now, sizeof(now));
+}
+
+[[noreturn]] void reboot(bool store) {  // what goes to the card arrives there first
+    while (cardBusy()) thd_sleep(10);
+    if (store) settingsStore();
+    while (cardBusy()) thd_sleep(10);
+    arch_reboot();
+    __builtin_unreachable();
 }
 
 void *game(void *) {
@@ -374,6 +453,7 @@ void *game(void *) {
     if (!soundOpen("/cd/streams.dat")) printf("[moh] no voices and no music\n");
     FILE *tour = fopen("/cd/walk.txt", "r");
     const bool party = readGames();
+    if (!tour) settingsLoad();
     if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
     if (party) {
         if (tour) chosenByTour(tour); else chooseGame();
@@ -426,6 +506,7 @@ void *game(void *) {
     viewTick();
     printf("[moh] loaded in %lu ms, %d entities\n", (unsigned long)(timer_ms_gettime64() - begin), ge->num_entities);
     MOH_SamplePrint("loading");
+    MOH_stage = "loaded";
 
     bool resumed = false;
     if (!party) {
@@ -434,12 +515,14 @@ void *game(void *) {
         while (cardBusy()) thd_sleep(10);
     }
     if (!tour) resumed = waitForStart(!party && *cardLabel() ? "START: new mission    Y: saved game" : "Press START", !party && *cardLabel());
+    anyone = setup.players == 1;
     if (resumed) fromCard();
     vblank_handler_add(screenBegins, nullptr);
     thd_sleep(40);
     pictureBegan = timer_us_gettime64();
     uint64_t since = pictureBegan, forServer = 0, forPlayer = 0, forPicture = 0;
     unsigned left = 0;
+    MOH_stage = "running";
     for (int frame = 1;; ++frame) {
         unsigned passed = nextPicture();
         uint64_t now = timer_us_gettime64();
@@ -448,8 +531,18 @@ void *game(void *) {
         bool stands[kPlayers] = {}, stopped = false;
         if (partyOn()) for (int n = 0; n < playCount; ++n) stands[n] = partyMenu(n, menuButtons(n) | (tour ? walkButtons(n) : 0) | (n ? 0 : menuKeys));
         else stopped = hudMenu(menuButtons() | menuKeys);
+        for (int n = 0; n < playCount; ++n) if (stopped || stands[n]) ignored[n] = ~0u;
         menuKeys = 0;
-        if (options.restart) arch_reboot();
+        if (options.restart) reboot(!tour);
+        static bool open[kPlayers], closed;
+        for (int n = 0; n < playCount; ++n) {
+            const bool now = stopped || stands[n];
+            closed |= open[n] && !now;
+            open[n] = now;
+        }
+        if (closed && !cardBusy()) { closed = false; if (!tour) settingsStore(); }
+        char news[80];
+        if (party && cardSaid(news, sizeof(news))) for (int n = 0; n < playCount; ++n) partyMessage(n, news, true);
         if (!party) saves();
         soundVolume(options.volume * 0.1f, options.music * 0.1f);
         left += stopped ? 0 : passed;
@@ -517,8 +610,13 @@ void *game(void *) {
 }
 
 int main() {
+#ifdef MOH_DIRTY
+    MOH_dirty();
+#endif
     kthread_attr_t attr = {};
     attr.stack_size = 160 * 1024;           // the engine has large local arrays
     attr.label = "game";
-    thd_join(thd_create_ex(&attr, game, nullptr), nullptr);
+    kthread_t *engine = thd_create_ex(&attr, game, nullptr);
+    DC_CrashInit(engine);
+    thd_join(engine, nullptr);
 }

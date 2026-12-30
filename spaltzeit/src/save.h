@@ -3,7 +3,12 @@
 #include "game.h"
 
 namespace save {
-struct Data { Mark mark; bool english = false; };
+struct Data {
+    Mark mark;
+    bool english = false;
+    Handling handling;
+    bool operator==(const Data &) const = default;
+};
 bool load(Data &out);                   // beim Start, wartet auf die Karte. Falsch: kein Stand
 bool card();                            // steckt eine Memory Card?
 void store(const Data &d);              // kehrt sofort zurück; der letzte Auftrag gilt

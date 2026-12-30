@@ -188,9 +188,12 @@ Damit ist die Geschichte vollständig, siehe [GESCHICHTE.md](GESCHICHTE.md).
 | Steuerkreuz links | Umschalt halten | laufen (Controller: an und aus) |
 | Steuerkreuz rechts | R | nachladen, mit dem Schwert Schildstoß |
 | Start | Esc | Pause |
-| Steuerkreuz und A | Pfeiltasten und Enter | Menü |
+| Steuerkreuz und A, zurück mit B | Pfeiltasten und Enter, zurück mit Esc | Menü |
 
-Alle Geräte gelten zugleich, umschalten muss man nichts.
+Alle Geräte gelten zugleich, in jedem Anschluss, umschalten muss man nichts.
+Die Seite „Steuerung“ (Titelbild und Pause) zeigt die Belegung und stellt
+Empfindlichkeit und Umkehren von hoch und runter ein. Beides steht mit im
+Spielstand; Stände aus 1.9 und älter gelten weiter.
 
 ## Sprache und Spielstand
 
@@ -279,12 +282,19 @@ mit im Mittel 0,3 bis 4,4 ms. Der Mittelwert bleibt bei 30 Bildern. Ein Kapitel
 lädt in rund 2,4 s. Frei bleiben in Kapitel 1 0,24 MB Texturspeicher, in
 Kapitel 2 0,54 MB, in Kapitel 3 nur 0,07 MB.
 
+Flycast nimmt Zugriffe auf krumme Adressen hin, die echte Konsole bleibt dort
+stehen. `make ALIGN=1 OUT=../build/spaltalign KAP=n pilot` meldet sie als
+`[ALIGN]` (Flycast mit `Dreamcast.RamMod32MB=yes`, `romdisk` und `pakete` vorher
+dorthin kopieren). Die eine Zeile zu `align.cpp` ist der Selbsttest. Alle neun
+Kapitel, Sichern und Fortsetzen: kein Fund.
+
 Letzter Durchlauf aller neun Kapitel von der Disc im Emulator, Bilder über
-30 ms und teuerstes Bild: Kapitel 1: 1 (35,3 ms), 2: 8 (31,8), 3: 2 (33,3),
-4: 8 (33,0), 5: 4 (31,7), 6: 82 (35,1), 7: 6 (31,6), 8: 0 (28,5), 9: 3 (31,0).
-Kapitel 6 schwankt je nach Verlauf der Kämpfe stark (davor 7 Bilder), am
-Ufer und am Gegenangriff. In Kapitel 2 und 5 wurden in vier Momenten einige
-Eckpunkte verworfen. In Kapitel 9 bleiben 0,14 MB Texturspeicher frei.
+30 ms und teuerstes Bild: Kapitel 1: 1 (35,5 ms), 2: 7 (31,4), 3: 2 (33,4),
+4: 13 (33,7), 5: 6 (32,2), 6: 5 (32,0), 7: 8 (33,1), 8: 0 (28,5), 9: 0 (30,4),
+nichts verworfen. Kapitel 4 schwankt je nach Verlauf der Kämpfe (davor 2 und 8). Steine kleiner als ein halber Meter erscheinen erst ab dem
+260-fachen ihrer Größe: 30 Kiesel in 100 m kosteten am Strand 2,6 ms. Feste
+Messläufe ohne Zufall: `make KAP=6 tour VIEW=lauf60`. In Kapitel 9 bleiben
+0,14 MB Texturspeicher frei.
 In Kapitel 4 bleiben 0,06 MB Texturspeicher frei. Der Testspieler meldet alle
 300 Bilder als `[takt]`, wie oft der Bildschirm ein altes Bild noch einmal
 zeigen musste, und das teuerste Bild mit seinen Anteilen. Nie je Bild etwas

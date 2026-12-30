@@ -659,7 +659,53 @@ menuDef {{ name "{name}" visible 0 fullscreen 0 rect 100 125 443 340 focusColor 
             "\n}\n}\n").encode()
 
 
+def pad_menu(name, head):
+    """"Controls" is about the keys of a keyboard. A controller has few: the page shows them, the
+    program (rtcw/sys/rt_pad.c) fills in what they do."""
+    row = ("textscale .22 style WINDOW_STYLE_FILLED backcolor 1 1 1 .07 forecolor 1 1 1 1 visible 1 "
+           "textalign ITEM_ALIGN_RIGHT textalignx 142 textaligny 10")
+    out = [f"""#include "ui/menudef.h"
+{{
+menuDef {{ name "{name}" visible 0 fullscreen 0 rect 100 125 443 340 focusColor 1 .75 0 1 style 1 border 1
+	{head}
+	itemDef {{ name window rect 0 2 443 296 style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5
+		forecolor 1 1 1 1 backcolor 0 0 0 .6 visible 1 decoration }}
+	itemDef {{ name layout type ITEM_TYPE_MULTI text "Layout:" cvar "rt_layout"
+		cvarFloatList {{ "Standard" 0 "Buttons A B X Y move" 1 "Stick moves" 2 }} rect 62 8 320 12 {row} }}
+	itemDef {{ name speed type ITEM_TYPE_SLIDER text "Look Speed:" cvarfloat "sensitivity" 5 1 11 rect 62 22 320 12 {row} }}
+	itemDef {{ name invert type ITEM_TYPE_YESNO text "Invert Up and Down:" cvar "rt_invert" rect 62 36 320 12 {row} }}
+	itemDef {{ name aim type ITEM_TYPE_YESNO text "Aim Help:" cvar "rt_aimhelp" rect 62 50 320 12 {row} }}
+	itemDef {{ name run type ITEM_TYPE_YESNO text "Always Run:" cvar "cl_run" rect 62 64 320 12 {row} }}
+	itemDef {{ name change type ITEM_TYPE_MULTI text "Take New Weapon:" cvar "cg_autoswitch"
+		cvarFloatList {{ "Never" 0 "Always" 1 "If New" 2 "If Better" 3 "New or Better" 4 "New and Better" 5 }} rect 62 78 320 12 {row} }}"""]
+
+    def text(x, y, what, color="1 1 1 1"):
+        out.append(f"""	itemDef {{ name keys rect {x} {y} 150 12 {what} style 0 textscale .2 textalign 0 textalignx 0 textaligny 10
+		forecolor {color} visible 1 decoration }}""")
+
+    head_color = "1 .75 0 1"
+    for x, what in ((40, "Button"), (150, "Alone"), (285, "With L held down")):
+        text(x, 94, f'text "{what}"', head_color)
+    rows = (("Stick", "stick"), ("Cross up", 4), ("Cross down", 5), ("Cross left", 6), ("Cross right", 7),
+            ("A", 0), ("B", 1), ("X", 2), ("Y", 3), ("R", 8))
+    y = 109
+    for button, n in rows:
+        text(40, y, f'text "{button}"')
+        text(150, y, f'cvar "rt_key{n}"' if n == "stick" else f'cvar "rt_key{n}a"')
+        if n != "stick":
+            text(285, y, f'cvar "rt_key{n}b"')
+        y += 14
+    text(40, y, 'text "L"')
+    text(150, y, 'text "Next weapon (short press)"')
+    text(40, y + 14, 'text "Start"')
+    text(150, y + 14, 'text "Menu"')
+    text(40, y + 30, 'text "Hold Use and step left or right to lean around a corner."', head_color)
+    return ("\n".join(out) + "\n}\n}\n").encode()
+
+
 MENUS = {
+    "ui/ingame_controls.menu": pad_menu("ingame_controls", "outOfBoundsClick"),
+    "ui/controls.menu": pad_menu("control_menu", "onEsc { close control_menu ; close setup_menu ; open main }"),
     "ui/ingame_system.menu": sound_menu("ingame_system", "outOfBoundsClick"),
     "ui/system.menu": sound_menu("system_menu", "onEsc { close system_menu ; close setup_menu ; open main }"),
 }

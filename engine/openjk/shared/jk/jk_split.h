@@ -9,6 +9,7 @@ extern float jk_view[JK_PLAYERS][3];    /* where player 2 looks */
 int JK_Players( void );                 /* 1 or 2: what the menu says */
 int JK_Versus( void );
 void JK_PadCmd( int n, usercmd_t *cmd );
+extern "C" int jk_scene;               /* 1: a scene is shown, every controller may skip it */
 int JK_PadActions( int n );             /* JK_ACT_* since the last call */
 
 /* ---- jediknight/sys/jk_sound.cpp */

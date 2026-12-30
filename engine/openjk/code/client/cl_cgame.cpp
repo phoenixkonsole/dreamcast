@@ -1200,6 +1200,11 @@ Ghoul2 Insert End
 		return 0;
 
 	case CG_UI_MENUPAINT_ALL:
+#ifdef JK_PORT
+		if ( Key_GetCatcher() & KEYCATCH_UI ) {	// _UI_Refresh paints it in a moment, twice is too much for the command buffer
+			return 0;
+		}
+#endif
 		Menu_PaintAll();
 		return 0;
 

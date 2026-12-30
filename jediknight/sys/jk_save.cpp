@@ -404,6 +404,7 @@ static void beginWrite( void *place ) {
 }
 enum { PLACE = sizeof( pack_t ) + sizeof( fields_t ) + MOST };
 qboolean JK_SaveCreate( void ) {
+	void *piece;
 	if ( busy && ( job.slot == SLOTS || ( !job.data && !record.data ) ) ) {     /* only a checkpoint, or it looks what is there */
 		waitForWork();
 	}
@@ -417,7 +418,9 @@ qboolean JK_SaveCreate( void ) {
 	if ( JK_HeapLeft() > RECORD + PACKS + 2 * NEEDED && ( record.data = (uint8_t *)malloc( RECORD ) ) ) {
 		return qtrue;
 	}
-	if ( JK_HeapLeft() < NEEDED || !scratch || scratchSize < PLACE ) {
+	piece = malloc( 40 * 1024 );            /* what is left may be many small pieces */
+	free( piece );
+	if ( !piece || JK_HeapLeft() < NEEDED || !scratch || scratchSize < PLACE ) {
 		say( "Not enough memory to save here" );
 		return qfalse;
 	}

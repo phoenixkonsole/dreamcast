@@ -261,4 +261,5 @@ void JK_DrawViews( void ) {
 	CGCam_DrawWideScreen();
 	CG_DrawScrollText();
 	CG_DrawCaptionText();
+	CG_DrawCenterString();             /* what happens to a saved game, too */
 }

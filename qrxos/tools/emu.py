@@ -3,7 +3,8 @@
 
   emu.py DISC.gdi OUTDIR STEP...
 Steps: wait:SEC  until:REGEX[:SEC]  shot:NAME  move:X,Y  click:X,Y  dclick:X,Y  rclick:X,Y  down  up
-       type:TEXT  key:NAME (xdotool)  hold:KEY,SEC  log:TEXT
+       pad:A+UP[,SEC]  (needs EMU_DEVICES with a pad: A B X Y L R START UP DOWN LEFT RIGHT SUP SDOWN SLEFT SRIGHT = stick)
+       dcwait:SEC (the Dreamcast's)  type:TEXT  key:NAME (xdotool)  hold:KEY,SEC  log:TEXT
 Screen coordinates are the Dreamcast's 640 x 480. Needs Xvfb, xdotool, ImageMagick and
 FLYCAST (default: ../scripts/flycast-flatpak.sh). The console goes to OUTDIR/console.log.
 Environment: EMU_DEVICES=kbd,mouse,pad (ports A..), EMU_CFG=more Flycast options, EMU_DISPLAY.
@@ -35,6 +36,7 @@ cfg = ['config:Debug.SerialConsoleEnabled=yes', 'config:UseReios=yes', 'config:F
 for i, d in enumerate(devs):
     cfg.append(f'input:device{i + 1}={ids[d]}')
     if d == 'pad':
+        cfg.append(f'input:maple_sdl_keyboard={i}')
         cfg += [f'input:device{i + 1}.1=1', f'input:device{i + 1}.2=10']
     if d == 'mouse':
         cfg.append(f'input:maple_sdl_mouse={i}')
@@ -68,6 +70,13 @@ def move(x, y):
     """The Dreamcast's mouse is relative: steered by what the kernel reports (Startup: debug)"""
     for _ in range(60):
         px, py = pointer()
+        if 'mouse' not in devs:                         # with the controller's pad, in steps
+            if abs(px - x) <= 5 and abs(py - y) <= 5:
+                return
+            k = PAD[('RIGHT' if x > px else 'LEFT') if abs(px - x) > abs(py - y) else ('DOWN' if y > py else 'UP')]
+            far = max(abs(px - x), abs(py - y))
+            xdo('keydown', k); time.sleep(0.02 if far < 12 else 0.08 if far < 50 else 0.2 if far < 140 else 0.4); xdo('keyup', k); time.sleep(0.22)
+            continue
         if abs(px - x) <= 1 and abs(py - y) <= 1:
             time.sleep(0.12)
             if pointer() == (px, py):
@@ -81,6 +90,16 @@ def move(x, y):
     print('pointer stuck at', pointer(), 'wanted', x, y)
 
 
+def dcwait(sec):
+    """by the Dreamcast's clock, which the kernel tells with a controller (Startup: debug)"""
+    now = lambda: int((re.findall(r'\[(\d+) ms\]', text()) or [0])[-1])
+    t0, end = now(), time.time() + 60
+    time.sleep(min(sec, 0.1))
+    while now() - t0 < sec * 1000 and time.time() < end and fc.poll() is None:
+        time.sleep(0.03)
+
+
+PAD = dict(A='x', B='c', X='s', Y='d', L='f', R='v', START='Return', UP='Up', DOWN='Down', LEFT='Left', RIGHT='Right', SUP='i', SDOWN='k', SLEFT='j', SRIGHT='l')
 ok = True
 try:
     for s in steps:
@@ -107,7 +126,8 @@ try:
             time.sleep(0.15)
             b = 3 if op == 'rclick' else 1
             for _ in range(2 if op == 'dclick' else 1):
-                xdo('mousedown', b); time.sleep(0.08); xdo('mouseup', b); time.sleep(0.08)
+                m = ['mouse', b] if 'mouse' in devs else ['key', PAD['B' if b == 3 else 'A']]
+                xdo(m[0] + 'down', m[1]); time.sleep(0.08); xdo(m[0] + 'up', m[1]); time.sleep(0.08)
         elif op == 'down':
             xdo('mousedown', 1)
         elif op == 'up':
@@ -124,6 +144,21 @@ try:
                     xdo('keyup', 'Shift_L'); time.sleep(0.03)
         elif op == 'key':
             xdo('keydown', arg); time.sleep(0.08); xdo('keyup', arg); time.sleep(0.08)
+        elif op == 'pad':
+            names, _, sec = arg.partition(',')
+            ks = [PAD[n] for n in names.split('+')]
+            at = len(text())
+            for k in ks:
+                xdo('keydown', k)
+            end = time.time() + 20                      # a slow game: until the Dreamcast has seen it
+            while ' ms] pad: ' in text() and not re.search(r'pad: (?!0 )', text()[at:]) and time.time() < end:
+                time.sleep(0.02)
+            dcwait(float(sec) if sec and float(sec) > 0.2 else 0.02)
+            for k in ks:
+                xdo('keyup', k)
+            dcwait(0.2)
+        elif op == 'dcwait':
+            dcwait(float(arg))
         elif op == 'hold':          # hold:KEY,SEC
             k, sec = arg.split(',')
             xdo('keydown', k); time.sleep(float(sec)); xdo('keyup', k); time.sleep(0.1)

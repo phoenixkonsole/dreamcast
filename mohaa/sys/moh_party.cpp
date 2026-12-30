@@ -17,10 +17,11 @@ constexpr int kLines = 3, kShown = 4000;
 const Map *map;
 int cross, scopePicture, white, needle;
 
-enum Page { SIDE, WEAPON, PLAY, MENU };
+enum Page { SIDE, WEAPON, PLAY, MENU, CONTROLS };
 struct Player {
     Page page;
     int chosen, hurtTime, hurtFrom;
+    bool joined, onlyWeapon;            // onlyWeapon: chosen from the menu, not after the side
     struct { char text[64]; int time; bool special; } lines[kLines];
 } players[kPlayers];
 bool over;
@@ -29,10 +30,10 @@ int overTime;
 constexpr struct { const char *name, *command; } kSides[] = {{"Allies", "join_team allies"}, {"Axis", "join_team axis"}, {"Automatic", "auto_join_team"}};
 constexpr struct { const char *name, *command; } kWeapons[] = {{"Rifle", "primarydmweapon rifle"}, {"Submachine gun", "primarydmweapon smg"}, {"Machine gun", "primarydmweapon mg"},
     {"Sniper rifle", "primarydmweapon sniper"}, {"Shotgun", "primarydmweapon shotgun"}, {"Rocket launcher", "primarydmweapon heavy"}};
-enum { M_BACK, M_WEAPON, M_SIDE, M_LOOK, M_SPEED, M_VOLUME, M_END, M_ITEMS };
-constexpr const char *kMenu[] = {"Continue", "Weapon", "Side", "Look", "Speed", "Volume", "End the match"};
+enum { M_BACK, M_WEAPON, M_SIDE, M_LOOK, M_SPEED, M_VOLUME, M_CONTROLS, M_END, M_ITEMS };
+constexpr const char *kMenu[] = {"Continue", "Weapon", "Side", "Look", "Speed", "Volume", "Controls", "End the match"};
 
-int entries(Page p) { return p == SIDE ? ARRAY_LEN(kSides) : p == WEAPON ? ARRAY_LEN(kWeapons) : M_ITEMS; }
+int entries(Page p) { return p == SIDE ? ARRAY_LEN(kSides) : p == WEAPON ? ARRAY_LEN(kWeapons) : p == CONTROLS ? kControlLines : M_ITEMS; }
 
 float width(const char *text) { return drawText(text, 0, 0, 0, false); }
 void put(int picture, float x, float y, float w, float h, uint32_t argb = kWhite, float turn = 0) { if (picture >= 0) drawPicture(map->sprites[picture], x, y, w, h, argb, turn); }
@@ -51,11 +52,13 @@ bool teams() { return Cvar_VariableIntegerValue("g_gametype") >= GT_TEAM; }
 
 void menu(int n, const Player &p, const Part2D &a) {
     const int count = entries(p.page), step = 18;
-    const char *title = p.page == SIDE ? "Choose a side" : p.page == WEAPON ? "Choose a weapon" : "Menu";
-    float x = a.w / 2 - 100, y = (a.h - (count + 1) * step) / 2;
-    fill(x - 10, y - 8, 220, (count + 1) * step + 16, 0xb0000000);
+    const char *title = p.page == SIDE ? "Choose a side" : p.page == WEAPON ? "Choose a weapon" : p.page == CONTROLS ? "Controls" : "Menu";
+    const float wide = p.page == CONTROLS ? 340 : 200;
+    float x = (a.w - wide) / 2, y = (a.h - (count + 1) * step) / 2;
+    fill(x - 10, y - 8, wide + 20, (count + 1) * step + 16, 0xb0000000);
     drawText(title, x, y, kColours[n]);
     y += step;
+    if (p.page == CONTROLS) { hudControls(x, y, step); return; }
     for (int i = 0; i < count; ++i, y += step) {
         uint32_t colour = i == p.chosen ? kYellow : kWhite;
         if (i == p.chosen) drawText(">", x, y, colour);
@@ -113,15 +116,28 @@ bool partyMenu(int n, unsigned pressed) {
         playSay(n, kSides[p.chosen].command);
         p.page = WEAPON;
         p.chosen = 0;
+        p.onlyWeapon = false;
     } else if (p.page == WEAPON && pressed & HUD_YES) {
         playSay(n, kWeapons[p.chosen].command);
         p.page = PLAY;
+        p.joined = true;
+    } else if (p.page != MENU && p.joined && pressed & HUD_START) {
+        p.page = PLAY;
+    } else if (p.page == WEAPON && pressed & HUD_NO) {
+        p.page = p.onlyWeapon ? MENU : SIDE;
+        p.chosen = p.onlyWeapon ? M_WEAPON : 0;
+    } else if (p.page == SIDE && p.joined && pressed & HUD_NO) {
+        p.page = MENU;
+        p.chosen = M_SIDE;
+    } else if (p.page == CONTROLS) {
+        if (pressed & (HUD_YES | HUD_NO)) { p.page = MENU; p.chosen = M_CONTROLS; }
     } else if (p.page == MENU) {
         int step = !!(pressed & (HUD_RIGHT | HUD_YES)) - !!(pressed & HUD_LEFT), chosen = p.chosen;
         if (step && chosen == M_LOOK) sticks[n].inverted = !sticks[n].inverted;
         if (step && chosen == M_SPEED) sticks[n].speed = int(Com_Clamp(1, 10, sticks[n].speed + step));
         if (step && chosen == M_VOLUME) options.volume = int(Com_Clamp(0, 10, options.volume + step));
-        if (pressed & HUD_YES && (chosen == M_WEAPON || chosen == M_SIDE)) { p.page = chosen == M_WEAPON ? WEAPON : SIDE; p.chosen = 0; }
+        if (pressed & HUD_YES && (chosen == M_WEAPON || chosen == M_SIDE)) { p.page = chosen == M_WEAPON ? WEAPON : SIDE; p.chosen = 0; p.onlyWeapon = chosen == M_WEAPON; }
+        else if (pressed & HUD_YES && chosen == M_CONTROLS) p.page = CONTROLS;
         else if (pressed & HUD_YES && chosen == M_END) partyOver();
         else if (pressed & (HUD_NO | HUD_START) || (pressed & HUD_YES && chosen == M_BACK)) p.page = PLAY;
     }

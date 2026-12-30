@@ -44,8 +44,10 @@ _jit_enter:
 	mov.l	@r0+,r5
 	mov.l	@r0+,r6
 	mov.l	@r0+,r7
-	jmp	@r1
 	mov.l	@r0+,r8
+	mov	#0,r0                ! what jit_video does with the memory of the VDP2
+	jmp	@r1
+	mov.l	r0,@-r15
 c_mq:	.word	0x0300
 c_nmq:	.word	0xFCFC
 	.align 2
@@ -82,7 +84,10 @@ _jit_leave:
 	and	r1,r2
 	or	r0,r2
 	mov.l	r2,@(J_SR,r14)
-	mov	r13,r0
+	mov.l	@r15+,r1
+	tst	r1,r1
+	bf	2f
+1:	mov	r13,r0
 	lds.l	@r15+,macl
 	lds.l	@r15+,mach
 	lds.l	@r15+,pr
@@ -94,6 +99,10 @@ _jit_leave:
 	mov.l	@r15+,r9
 	rts
 	mov.l	@r15+,r8
+2:	bsr	video_changed
+	nop
+	bra	1b
+	nop
 c_nmq2:	.word	0xFCFF
 c_mq2:	.word	0x0300
 
@@ -108,25 +117,74 @@ _jit_leave_deopt:
 	bra	_jit_leave
 	mov	#LEAVE_DEOPT,r1
 
-! a jump to an address known only now, in r0
+#define SAVE \
+	mov.l	r2,@-r15 ;\
+	mov.l	r3,@-r15 ;\
+	mov.l	r4,@-r15 ;\
+	mov.l	r5,@-r15 ;\
+	mov.l	r6,@-r15 ;\
+	mov.l	r7,@-r15 ;\
+	stc	sr,r2 ;\
+	mov.l	r2,@-r15 ;\
+	sts.l	mach,@-r15 ;\
+	sts.l	macl,@-r15 ;\
+	sts.l	pr,@-r15
+#define RESTORE \
+	lds.l	@r15+,pr ;\
+	lds.l	@r15+,macl ;\
+	lds.l	@r15+,mach ;\
+	mov.l	@r15+,r2 ;\
+	ldc	r2,sr ;\
+	mov.l	@r15+,r7 ;\
+	mov.l	@r15+,r6 ;\
+	mov.l	@r15+,r5 ;\
+	mov.l	@r15+,r4 ;\
+	mov.l	@r15+,r3
+! at the start of a loop that copies, r0: its CopySite. What it has copied comes off the time. Changes r0, r1 and T
+	.align 2
+	.global _jit_copy
+_jit_copy:
+	SAVE
+	mov.l	r8,@-r15
+	mov.l	c_copy,r1
+	mov	r14,r4
+	mov	r0,r5
+	mov	r15,r6
+	mov	r13,r7
+	jsr	@r1
+	add	#-J_REGS,r4
+	sub	r0,r13
+	mov.l	@r15+,r8
+	RESTORE
+	rts
+	mov.l	@r15+,r2
+	.align 2
+c_copy:	.long	_jit_c_copy
+
+! a jump to an address known only now, in r0, that is not where it went the last time: its line of the table goes into the long behind the call
 	.align 5
 	.global _jit_jump
 _jit_jump:
 	cmp/pl	r13
-	bf/s	1f
+	bf/s	2f
 	mov	r0,r1
 	shll2	r1
 	mov.l	c_hmask,r9
 	and	r9,r1
 	mov.l	c_hash,r9
 	add	r9,r1
-	mov.l	@r1+,r9
+	mov.l	@r1,r9
 	cmp/eq	r0,r9
-	bf	1f
-	mov.l	@r1,r1
+	bf	2f
+	sts	pr,r9
+	add	#3,r9
+	mov	#-4,r0
+	and	r0,r9
+	mov.l	r1,@r9
+	mov.l	@(4,r1),r1
 	jmp	@r1
 	nop
-1:	bra	_jit_leave
+2:	bra	_jit_leave
 	mov	#LEAVE_TIME,r1
 	.align 2
 c_hmask:	.long	((1 << J_HASH) - 1) << 3
@@ -181,12 +239,16 @@ _jit_ldc:
 	mov.l	@(r0,r14),r0
 	tst	r0,r0
 	bt	2f
-	mov	r1,r0                ! some wait: only when the level does not go down
+	add	r0,r0                ! some wait: only when the level is not below that of the highest one
+	mov.l	c_levels,r9          ! (House of the Dead goes there and back 500 times in a picture, while one waits that is not wanted)
+	mov.l	@r9,r9
+	add	r9,r0
+	mov.b	@(r0,r14),r9
+	mov	r1,r0
+	shll2	r9
 	and	#0xF0,r0
-	mov	r0,r9
-	mov.l	@(J_SR,r14),r0
-	and	#0xF0,r0
-	cmp/hs	r0,r9
+	shll2	r9
+	cmp/hs	r9,r0
 	bf	3f
 2:	mov.l	r1,@(J_SR,r14)
 	stc	sr,r0
@@ -207,32 +269,10 @@ c_srbits:	.word	0x03F3
 c_mq3:	.word	0x0300
 	.align 2
 c_pending:	.long	_jit_pending_at
+c_levels:	.long	_jit_levels_at
 
 ! Memory outside of what was expected.  r0: address - 0x06000000, result in r0.  Only r0, r1 and T change.
 ! jit_pages has two words for each megabyte: where it is here, 0: no RAM, and the marks of translated code.
-#define SAVE \
-	mov.l	r2,@-r15 ;\
-	mov.l	r3,@-r15 ;\
-	mov.l	r4,@-r15 ;\
-	mov.l	r5,@-r15 ;\
-	mov.l	r6,@-r15 ;\
-	mov.l	r7,@-r15 ;\
-	stc	sr,r2 ;\
-	mov.l	r2,@-r15 ;\
-	sts.l	mach,@-r15 ;\
-	sts.l	macl,@-r15 ;\
-	sts.l	pr,@-r15
-#define RESTORE \
-	lds.l	@r15+,pr ;\
-	lds.l	@r15+,macl ;\
-	lds.l	@r15+,mach ;\
-	mov.l	@r15+,r2 ;\
-	ldc	r2,sr ;\
-	mov.l	@r15+,r7 ;\
-	mov.l	@r15+,r6 ;\
-	mov.l	@r15+,r5 ;\
-	mov.l	@r15+,r4 ;\
-	mov.l	@r15+,r3
 #define PAGE \
 	mov	r0,r1 ;\
 	shlr16	r1 ;\
@@ -266,12 +306,19 @@ name##_slow: ;\
 	mov	r14,r4 ;\
 	mov	r0,r5 ;\
 	mov	r15,r6 ;\
+	mov	r13,r7 ;\
 	jsr	@r1 ;\
 	add	#-J_REGS,r4 ;\
+	mov.l	4f,r1 ;\
+	mov.l	@r1,r2 ;\
+	sub	r2,r13 ;\
+	mov	#0,r2 ;\
+	mov.l	r2,@r1 ;\
 	RESTORE ;\
 	rts ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
+4:	.long	_jit_wait ;\
 2:	.long	_jit_pages ;\
 1:	.long	cname
 ! the value has been pushed, it is taken off; what the store costs beyond the instruction comes back
@@ -321,7 +368,9 @@ name##_slow: ;\
 	mov.l	@r15+,r2 ;\
 	rts ;\
 	add	#4,r15
-#define STORE(name, cname, access, order, move) \
+/* near code (8): what is there already, or a write known to hit no code (jit_harm), needs no help. as, get: the value as move
+ * reads it, and that; bits: the size as in jit_harm */
+#define STORE(name, cname, access, order, move, as, get, bits) \
 	.align 5 ;\
 	.global name ;\
 name: ;\
@@ -358,12 +407,41 @@ name##_on: ;\
 	shld	r0,r1 ;\
 	mov	r1,r0 ;\
 	tst	#1,r0 ;\
-	bf	3f ;\
+	bf	8f ;\
 4:	not	r11,r1 ;\
 	mov.l	@r15+,r0 ;\
 	and	r1,r0 ;\
 	mov.l	@(4,r15),r1 ;\
 	access ;\
+	mov.l	@r15+,r2 ;\
+	rts ;\
+	add	#4,r15 ;\
+8:	mov.l	r3,@-r15 ;\
+	not	r11,r1 ;\
+	mov.l	@(4,r15),r0 ;\
+	and	r1,r0 ;\
+	mov.l	@(12,r15),r1 ;\
+	get ;\
+	as ;\
+	cmp/eq	r1,r3 ;\
+	bt	9f ;\
+	mov.l	@(4,r15),r0 ;\
+	mov.l	93f,r1 ;\
+	mov.l	92f,r3 ;\
+	and	r0,r1 ;\
+	shll2	r0 ;\
+	and	r3,r0 ;\
+	mov.l	94f,r3 ;\
+	mov.l	@(r0,r3),r3 ;\
+	mov.l	95f,r0 ;\
+	or	r0,r1 ;\
+	cmp/eq	r1,r3 ;\
+	bf/s	3f ;\
+	mov.l	@r15+,r3 ;\
+	bra	4b ;\
+	nop ;\
+9:	mov.l	@r15+,r3 ;\
+	add	#4,r15 ;\
 	mov.l	@r15+,r2 ;\
 	rts ;\
 	add	#4,r15 ;\
@@ -395,6 +473,10 @@ name##_on: ;\
 	mov.l	@r15+,r2 ;\
 	.align 2 ;\
 2:	.long	_jit_pages ;\
+92:	.long	0x1FFC ;\
+93:	.long	0x07FFFFFF ;\
+94:	.long	_jit_harm ;\
+95:	.long	bits << 28 ;\
 1:	.long	cname
 
 	.macro ORDER_W
@@ -410,6 +492,7 @@ name##_on: ;\
 	swap.b	r3,r3
 	.endm
 #define CD_R bra cd_read ; mov r0,r2
+#define VDP1_R bra vdp1_read ; mov r0,r2
 #define BYTE_R xor #1,r0 ; mov.b @(r0,r1),r0
 #define WORD_R mov.w @(r0,r1),r0
 #define LONG_R mov.l @(r0,r1),r0
@@ -417,7 +500,37 @@ name##_on: ;\
 #define WORD_W mov.w r1,@(r0,r2)
 #define BYTE_W xor #1,r0 ; mov.b r1,@(r0,r2)
 #define LONG_W swap.w r1,r1 ; mov.l r1,@(r0,r2)
-	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, )
+#define BYTE_G xor #1,r0 ; mov.b @(r0,r2),r3
+#define WORD_G mov.w @(r0,r2),r3
+#define LONG_G mov.l @(r0,r2),r3
+#define AS_B exts.b r1,r1
+#define AS_W exts.w r1,r1
+#define AS_L swap.w r1,r1
+	LOAD(_jit_rb, _jit_c_rb, BYTE_R, nop, VDP1_R)
+
+! Bytes from the memory of the VDP1: some programs keep the data of a film there. They lie in the order of the Saturn
+	.align 5
+vdp1_read:
+	mov.w	c_vdp1mask,r1
+	shlr16	r2
+	and	r1,r2
+	mov.w	c_vdp1page,r1
+	cmp/eq	r1,r2
+	bf	9f
+	mov.l	c_vdp1low,r1
+	mov.l	c_vdp1,r2
+	and	r1,r0
+	mov.l	@r2,r2
+	mov.b	@(r0,r2),r0
+	rts
+	mov.l	@r15+,r2
+9:	bra	_jit_rb_slow
+	nop
+c_vdp1mask:	.word	0x1FF8       /* 05C0..05C7 and 25C0..25C7 */
+c_vdp1page:	.word	0x05C0
+	.align 2
+c_vdp1low:	.long	0x7FFFF
+c_vdp1:	.long	_Vdp1Ram
 	LOAD(_jit_rw, _jit_c_rw, WORD_R, nop, CD_R)
 
 ! The state of the CD block, as Cs2ReadWord: films ask for it some 100000 times a second. Such a read crosses the A-bus, which takes
@@ -484,53 +597,138 @@ c_cdpage:	.word	0x0589
 c_cd:	.long	_Cs2Area
 c_cdflags:	.long	CD_FLAGS
 
-	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R, )
-	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b)
-	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w)
-	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l)
+	LOAD(_jit_rl, _jit_l_rl, LONG_R, SWAP_R, )
+	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b, AS_B, BYTE_G, 1)
+	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w, AS_W, WORD_G, 2)
+	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l, AS_L, LONG_G, 4)
+
+! High work RAM where code is in the same 256 bytes: programs often have their variables there. The bits of each 32 bytes tell. r0 is the
+! offset, r12 the memory, the value has been pushed
+#define NEAR(name, full, move...) \
+	.align 5 ;\
+	.global name ;\
+name: ;\
+	mov.l	r2,@-r15 ;\
+	mov	r0,r1 ;\
+	mov.l	c_fine,r2 ;\
+	shlr8	r1 ;\
+	add	r14,r1 ;\
+	mov.l	r0,@-r15 ;\
+	add	r2,r1 ;\
+	mov.b	@r1,r1 ;\
+	shlr2	r0 ;\
+	shlr2	r0 ;\
+	shlr	r0 ;\
+	and	#7,r0 ;\
+	neg	r0,r0 ;\
+	shad	r0,r1 ;\
+	mov	r1,r0 ;\
+	tst	#1,r0 ;\
+	mov.l	@r15+,r0 ;\
+	bf	3f ;\
+	mov.l	@(4,r15),r1 ;\
+	mov.l	@r15+,r2 ;\
+	move ;\
+	rts ;\
+	add	#4,r15 ;\
+3:	bra	full ;\
+	mov.l	@r15+,r2
+	NEAR(_jit_wb_near, _jit_wb, xor #1,r0 ; mov.b r1,@(r0,r12))
+	NEAR(_jit_ww_near, _jit_ww, mov.w r1,@(r0,r12))
+	NEAR(_jit_wl_near, _jit_wl_any, swap.w r1,r1 ; mov.l r1,@(r0,r12))
+	.align 2
+c_fine:	.long	J_FLAGS + J_FINE
 
 ! Films write their dots to the memory of the VDP2 one after the other. When a value is there already nothing is to do, and when these
-! 32 bytes are known to have changed in this picture nothing but to write
+! 32 bytes are known to have changed in this picture nothing but to write. The 32 bytes of the last one are remembered: the next one is
+! mostly there, too. jit_line: their address as it comes in r0 (0x7FFFFFE0: none), where they are, and if they have changed in this picture
 	.align 5
 	.global _jit_wl
 _jit_wl:
 	mov.l	r2,@-r15
-	sub	r10,r0
-	mov	r0,r1
-	mov.w	c_vmask,r2
-	shlr16	r1
-	and	r2,r1
-	mov.w	c_vdp2,r2
-	cmp/eq	r2,r1
-	bf	8f
-	mov.l	r3,@-r15
-	not	r11,r1
-	shlr	r1
-	and	r1,r0
-	mov.l	c_vram,r1
-	mov.l	@(8,r15),r2
+	mov.l	v_line,r1
+	sub	r1,r0
+	mov	#-32,r2
+	tst	r2,r0
+	bf	6f
+	mov.l	v_host,r2
+	mov.l	@(4,r15),r1
+	add	r0,r2
+	swap.b	r1,r1
+	mov.l	@r2,r0
+	swap.w	r1,r1
+	swap.b	r1,r1
+	cmp/eq	r0,r1                ! the same again, more than half of what a film writes
+	bt	1f
+	mov.l	v_new,r0
+	tst	r0,r0
+	bt	4f
+	mov.l	r1,@r2
+1:	mov.l	@r15+,r2
+	rts
+	add	#4,r15
+	.align 2
+	.global _jit_line
+_jit_line:
+v_line:	.long	0x7FFFFFE0
+v_host:	.long	0
+v_new:	.long	0
+4:	mov.l	c_line,r1
+	mov	r2,r0
+	mov.l	@(4,r1),r2
+	sub	r2,r0
 	mov.l	@r1,r1
-	swap.b	r2,r2
-	mov.l	@(r0,r1),r3
-	swap.w	r2,r2
-	swap.b	r2,r2
-	cmp/eq	r2,r3                ! the same again, more than half of what a film writes
-	bt/s	7f
-	mov	r0,r1
-	shlr2	r1
-	shlr2	r1
-	mov.l	c_vtime,r3
-	shlr	r1
-	add	r1,r1
-	add	r3,r1
-	mov.w	@r1,r3
+6:	add	r1,r0
+	mov	r0,r2
+	sub	r10,r0
+	mov.w	c_vmask,r1
+	mov.l	r0,@-r15
+	shlr16	r0
+	and	r1,r0
+	mov.w	c_vdp2,r1
+	cmp/eq	r1,r0
+	bf/s	8f
+	mov.l	@r15+,r0
+	mov.l	r3,@-r15
+	mov	#-32,r3
+	and	r3,r2
+	mov.l	c_line,r1
+	mov.l	r2,@r1
+	not	r11,r2
+	shlr	r2
+	and	r2,r0
+	and	r0,r3
+	mov.l	c_vram,r2
+	mov.l	@r2,r2
+	add	r2,r3
+	mov.l	r3,@(4,r1)
+	mov	#0,r3
+	mov.l	r3,@(8,r1)
+	mov	r0,r3
+	add	r0,r2                ! where it is
+	shlr2	r3
+	mov.l	c_vtime,r1
+	shlr2	r3
+	shlr	r3
+	add	r3,r3
+	add	r1,r3
 	mov.l	c_vnow,r1
+	mov.w	@r3,r3
 	mov.w	@r1,r1
 	cmp/eq	r1,r3
+	mov.l	@(8,r15),r1
+	swap.b	r1,r1
+	mov.l	@r2,r3
+	swap.w	r1,r1
+	bf/s	3f
+	swap.b	r1,r1
+	mov.l	r1,@r2
+	mov.l	c_line,r1
+	mov	#1,r3
+	bra	7f
+	mov.l	r3,@(8,r1)
+3:	cmp/eq	r1,r3
 	bf	9f
-	mov.l	c_vram,r1
-	mov.l	@r1,r1
-	mov.l	r2,@(r0,r1)
 7:	mov.l	@r15+,r3
 	mov.l	@r15+,r2
 	rts
@@ -543,10 +741,92 @@ _jit_wl:
 c_vmask:	.word	0xDFF8       /* 05E0..05E7 and 25E0..25E7 */
 c_vdp2:	.word	0x05E0
 	.align 2
+c_line:	.long	_jit_line
 c_vtime:	.long	_vdp2_time
 c_vnow:	.long	_video_now
 c_vram:	.long	_Vdp2Ram
 c_vbase:	.long	0x05E00000
+
+! A group of long words for the memory of the VDP2 comes, at most 32 bytes from r0 on. r9: where that is in our memory, T = 1. T = 0: it is
+! somewhere else. What the group before has changed (its r9 is on the stack then) is told to video.c. r0, r1 change
+	.align 5
+	.global _jit_video
+_jit_video:
+	mov.l	@r15,r1
+	tst	r1,r1
+	bf	2f
+1:	tst	#3,r0
+	bf	3f
+	mov	r0,r9
+	mov.w	c_vmask2,r1
+	shlr16	r9
+	and	r1,r9
+	mov.w	c_vdp22,r1
+	cmp/eq	r1,r9
+	bf	4f
+	mov.l	c_vlast,r1
+	not	r11,r9
+	shlr	r9
+	and	r9,r0                ! the memory is there twice
+	cmp/hs	r0,r1
+	mov.l	c_vram2,r9
+	mov.l	@r9,r9
+	rts
+	add	r0,r9
+2:	sts.l	pr,@-r15
+	mov.l	r2,@-r15
+	mov.l	r3,@-r15
+	mov.l	r0,@-r15
+	bsr	video_changed
+	nop
+	mov.l	@r15+,r0
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	lds.l	@r15+,pr
+	mov	#0,r1
+	bra	1b
+	mov.l	r1,@r15
+3:	clrt
+4:	rts
+	nop
+! the 32 bytes from r1 on have changed. r0..r3 change
+video_changed:
+	mov.l	c_vram2,r0
+	mov.l	@r0,r0
+	sub	r0,r1
+	mov.l	c_vnow2,r0
+	mov.w	@r0,r2
+	mov.l	c_vdp2last,r0
+	mov.w	r2,@r0
+	mov	#1,r3
+1:	mov.l	c_vtime2,r0
+	mov	r1,r9
+	shlr2	r9
+	shlr2	r9
+	shlr	r9
+	add	r9,r9
+	mov.w	r2,@(r0,r9)
+	mov	r1,r9
+	mov.l	c_vpage,r0
+	shlr8	r9
+	shlr2	r9
+	shlr2	r9
+	add	r9,r9
+	mov.w	r2,@(r0,r9)
+	dt	r3
+	bt/s	1b
+	add	#28,r1               ! the end can be in the next 32 bytes
+	rts
+	nop
+c_vmask2:	.word	0xDFF8
+c_vdp22:	.word	0x05E0
+	.align 2
+c_vlast:	.long	0x7FFE0
+c_vram2:	.long	_Vdp2Ram
+c_vtime2:	.long	_vdp2_time
+c_vnow2:	.long	_video_now
+c_vdp2last:	.long	_vdp2_last
+c_vpage:	.long	_vdp2_page
 
 ! the divider of the SH7604, as jit_rl and jit_wl
 	.align 5
@@ -850,7 +1130,21 @@ c_dvsr2:	.long	J_DVSR
 	.align 5
 	.global _jit_ptr
 _jit_ptr:
-	sub	r10,r0
+	tst	r11,r0                  ! high work RAM: is there code in the 128 bytes from here on?
+	bf	5f
+	mov	r0,r9
+	mov.l	c_near,r1
+	shlr2	r0
+	shlr2	r0
+	shlr	r0
+	mov.b	@(r0,r1),r1
+	tst	r1,r1
+	bf	6f
+	rts
+	add	r12,r9
+6:	mov	r9,r0
+	mov	#1,r1
+5:	sub	r10,r0
 	SAVE
 	mov	r0,r4
 	mov	r1,r5
@@ -867,6 +1161,7 @@ _jit_ptr:
 	tst	r0,r0
 	.align 2
 1:	.long	_jit_c_ptr
+c_near:	.long	_jit_near
 
 ! a counter in memory: r0 its address, r9 how, the number of rounds has been pushed and stays there
 	.align 5

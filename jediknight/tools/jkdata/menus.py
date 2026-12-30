@@ -69,6 +69,27 @@ def label(text, y, scale=1.0, color="1 .682 0 1", cvar=None):
 """
 
 
+def text(words, x, y, scale, color):
+    """on the left, without a choice"""
+    return f"""	itemDef
+	{{
+		name text
+		group none
+		text "{words}"
+		style WINDOW_STYLE_EMPTY
+		rect {x} {y} 280 20
+		font 2
+		textscale {scale}
+		textalign ITEM_ALIGN_LEFT
+		textalignx 0
+		textaligny 0
+		forecolor {color}
+		visible 1
+		decoration
+	}}
+"""
+
+
 def button(name, text, y, action):
     return f"""	itemDef
 	{{
@@ -94,7 +115,7 @@ def button(name, text, y, action):
 """
 
 
-def choice(name, text, y, cvar, values, strings=False):
+def choice(name, text, y, cvar, values, strings=False, wide=0):
     kind = "cvarStrList" if strings else "cvarFloatList"
     items = " ".join(f'"{n}" {chr(34) + v + chr(34) if strings else v}' for n, v in values)
     return f"""	itemDef
@@ -106,11 +127,11 @@ def choice(name, text, y, cvar, values, strings=False):
 		text "{text}"
 		cvar "{cvar}"
 		{kind} {{ {items} }}
-		rect 120 {y} 400 26
+		rect {120 - wide} {y} {400 + 2 * wide} 26
 		font 2
 		textscale 1
 		textalign ITEM_ALIGN_RIGHT
-		textalignx 185
+		textalignx {185 + 2 * wide}
 		textaligny 0
 		forecolor 1 .682 0 1
 		visible 1
@@ -163,7 +184,32 @@ def slots(name, title, command, before, inside, behind=()):
         items.append(label("", y + 24, .7, ".8 .8 .9 1", f"jk_slot{i}"))
     items.append(button("back", "Back", 340, f"close {name} ; open {before}"))
     items.append(label("", 376, .7, "1 .4 .3 1", "jk_saveText"))
-    return menu(name, items, "slot1", bool(behind), f"close {name} ; open {before}", 'exec "jk_slots"', "ignoreescape 0")
+    return menu(name, items, "slot1", bool(behind), f"close {name} ; open {before}", 'exec "jk_slots"', "ignoreescape 1")
+
+
+KEYS = (
+    (("Stick", "look around"), ("D-Pad", "walk"), ("R", "attack"), ("B", "second attack"), ("A", "jump"),
+     ("X", "use"), ("Y", "use the Force"), ("Start", "menu")),
+    (("L", "next weapon"), ("L + A", "crouch"), ("L + B", "saber style"), ("L + X", "bacta"), ("L + R", "Force push"),
+     ("L + left/right", "choose Force"), ("L + up", "use item"), ("L + down", "next item")),
+)
+SPEEDS = [("Slow", ".6"), ("Normal", "1"), ("Fast", "1.4"), ("Very fast", "2")]
+
+
+def controls(name, before, behind=()):
+    """what the buttons do (jediknight/sys/jk_pad.cpp) and how the stick looks around"""
+    items = [*behind, panel(24, 40, 592, 400), label("Controls", 48, 1.1)]
+    for column, x, wide in ((KEYS[0], 44, 72), (KEYS[1], 312, 136)):
+        for i, (key, what) in enumerate(column):
+            items.append(text(key, x, 84 + 22 * i, .62, ".85 .88 1 1"))
+            items.append(text(what, x + wide, 84 + 22 * i, .62, "1 .682 0 1"))
+    items.append(label("X or Start: skip a scene     L + Start: player 2 comes to player 1", 264, .58, ".85 .88 1 1"))
+    for n in (1, 2):
+        y = 236 + 56 * n
+        items.append(choice(f"look{n}", f"Player {n}, up and down:", y, f"jk_invert{n}", [("Normal", "0"), ("Inverted", "1")], wide=60))
+        items.append(choice(f"speed{n}", f"Player {n}, look speed:", y + 28, f"jk_lookspeed{n}", SPEEDS, wide=60))
+    items.append(button("back", "Back", 408, f"close {name} ; open {before}"))
+    return menu(name, items, "look1", bool(behind), f"close {name} ; open {before}", "", "ignoreescape 1")       # else B leaves all menus
 
 
 PLAYERS = [("1", "1"), ("2", "2")]
@@ -179,30 +225,34 @@ def files(game):
     if not ja:
         main.append(label("Jedi Outcast", 120, 1.6))
     y = 174
-    main.append(panel(100, y - 16, 440, 260 if ja else 226))
+    main.append(panel(100, y - 10, 440, 266 if ja else 236))
     main.append(button("start", "Start", y, 'exec "jk_start"'))
-    y += 34
+    y += 30
     main.append(button("load", "Load a saved game", y, "close mainMenu ; open jk_loadmain"))
-    y += 36
+    y += 30
+    main.append(button("controls", "Controls", y, "close mainMenu ; open jk_controlsmain"))
+    y += 32
     main.append(choice("players", "Players:", y, "jk_players", PLAYERS))
-    y += 34
+    y += 30
     main.append(choice("mode", "Mode:", y, "jk_versus", MODES))
-    y += 34
+    y += 30
     if ja:
         main.append(choice("level", "Level:", y, "jk_map", [("Tatooine", "t1_sour"), ("Rift", "t3_rift")], True))
-        y += 34
+        y += 30
     main.append(choice("skill", "Difficulty:", y, "g_spskill", SKILL))
+    main.append(label("A: choose    left / right: change    B: back    Start: play", y + 34, .6, ".85 .88 1 1"))
     main.append(label("Data of the PC demo, (c) LucasArts / Raven Software", 440, .6, ".6 .6 .7 1"))
     ingame = [
-        panel(150, 110, 340, 260), label("Pause", 126, 1.2),
-        button("resume", "Continue", 170, "close ingameMainMenu ; uiScript closeingame"),
-        button("save", "Save", 206, "close ingameMainMenu ; open jk_save"),
-        button("load", "Load", 242, "close ingameMainMenu ; open jk_load"),
-        button("again", "Start the level again", 278, 'close ingameMainMenu ; uiScript closeingame ; exec "jk_start"'),
-        button("leave", "Leave the game", 314, 'close ingameMainMenu ; uiScript closeingame ; exec "jk_leave"'),
+        panel(110, 104, 420, 280), label("Pause", 120, 1.2),
+        button("resume", "Continue", 162, "close ingameMainMenu ; uiScript closeingame"),
+        button("save", "Save", 196, "close ingameMainMenu ; open jk_save"),
+        button("load", "Load", 230, "close ingameMainMenu ; open jk_load"),
+        button("controls", "Controls", 264, "close ingameMainMenu ; open jk_controls"),
+        button("again", "Start the level again", 298, 'close ingameMainMenu ; uiScript closeingame ; exec "jk_start"'),
+        button("leave", "Leave the game", 332, 'close ingameMainMenu ; uiScript closeingame ; exec "jk_leave"'),
     ]
     failed = [
-        panel(150, 120, 340, 230), label("Mission failed", 136, 1.2, "1 .2 .1 1"),
+        panel(110, 120, 420, 230), label("Mission failed", 136, 1.2, "1 .2 .1 1"),
         button("again", "Try again", 190, 'close missionfailed_menu ; uiScript closeingame ; exec "load *respawn"'),
         button("load", "Load a saved game", 230, "close missionfailed_menu ; open jk_loadfailed"),
         button("leave", "Leave the game", 270, 'close missionfailed_menu ; uiScript closeingame ; exec "jk_leave"'),
@@ -221,16 +271,19 @@ def files(game):
     out["ui/jk_save.menu"] = slots("jk_save", "Save", "save", "ingameMainMenu", True)
     out["ui/jk_load.menu"] = slots("jk_load", "Load", "load", "ingameMainMenu", True)
     out["ui/jk_loadfailed.menu"] = slots("jk_loadfailed", "Load", "load", "missionfailed_menu", True)
-    inside = [f"ui/jk_{n}.menu" for n in ("ingame", "failed", "save", "load", "loadfailed")]
+    out["ui/jk_controlsmain.menu"] = controls("jk_controlsmain", "mainMenu", background(ja)[:1])
+    out["ui/jk_controls.menu"] = controls("jk_controls", "ingameMainMenu")
+    inside = [f"ui/jk_{n}.menu" for n in ("ingame", "controls", "failed", "save", "load", "loadfailed")]
+    first = ["ui/jk_main.menu", "ui/jk_loadmain.menu", "ui/jk_controlsmain.menu"]
     load = ["ui/jk_error.menu"] + (["ui/loadscreen.menu"] if ja else [])
 
     def listing(names):
         return "{\n" + "".join(f'	loadMenu {{ "{n}" }}\n' for n in names) + "}\n"
     if ja:
-        out["ui/menus.txt"] = listing(["ui/jk_main.menu", "ui/jk_loadmain.menu"] + load)
+        out["ui/menus.txt"] = listing(first + load)
         out["ui/ingame.txt"] = listing(inside + load)
     else:
-        out["ui/menus.txt"] = listing(["ui/jk_main.menu", "ui/jk_loadmain.menu"] + inside + load)
+        out["ui/menus.txt"] = listing(first + inside + load)
     return out
 
 

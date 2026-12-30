@@ -42,6 +42,7 @@ bool Sam_Restarted(void);        // are they from before a start?
 
 void Sam_LoadCard(void);         // looks for a saved game
 const char *Sam_StoreCard(void); // NULL or what is wrong
+const char *Sam_StoreControls(void);  // the page "Controls", a file of its own
 const char *Sam_SaveGame(void);  // with the state of the level
 
 extern bool samStateFailed;      // loading ended in the middle

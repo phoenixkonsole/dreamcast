@@ -12,6 +12,13 @@ Zusatzbedingungen).
 **Hier sind keine Spieldaten enthalten.** Umgewandelte Daten und fertige Abbilder
 gehören weiter Electronic Arts: nicht weitergeben und nicht einchecken.
 
+### Prüfung für die echte Konsole
+
+Die SH-4 hält an, wenn eine Zahl an einer Adresse liegt, die nicht zu ihrer Größe passt; Flycast macht weiter.
+`make -C renegade ALIGN=1 OUT=../build/renegadealign` baut eine Version, die solche Stellen als `[ALIGN]` meldet
+(Flycast mit `Dreamcast.RamMod32MB=yes`). Es darf nur die eine Zeile zu `ren_align.cpp` kommen, der Selbsttest.
+Stand 29.12.2026: keine Funde.
+
 ## Stand
 
 Läuft mit den 16 MB einer unveränderten Dreamcast, geprüft im Emulator Flycast:
@@ -75,6 +82,10 @@ der Rest wird abgeschnitten. Die Musik liegt im Arbeitsspeicher, das Laufwerk ru
 | Steuerkreuz links | im eigenen Gebäude: Munition und Gesundheit auffüllen |
 | Steuerkreuz rechts | nächste Waffe |
 | START | Kaufterminal und Menü; links und rechts wechseln zwischen Soldaten und Fahrzeugen |
+
+In den Menüs wählen und ändern Steuerkreuz oder Stick, A bestätigt, B geht zurück. Die Seite „Controls“ zeigt im
+Hauptmenü und während einer Partie diese Belegung; dort lassen sich auch Drehgeschwindigkeit und Umkehren
+einstellen. Der Controller darf in jedem Anschluss stecken: Es gilt der zuletzt benutzte.
 
 Fahrzeuge gibt es nur an einem Terminal im eigenen Gebäude. Sie stehen nach fünf Sekunden
 vor der Waffenfabrik oder auf der Landebahn. Im Fahrzeug gilt:

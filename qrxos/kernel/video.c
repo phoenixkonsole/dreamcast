@@ -51,7 +51,7 @@ static int sheet_fits(int x, int y, int w, int h, int *next)
     return 1;
 }
 static struct srect *sheet_find(void *t);
-void *sheet_alloc(int w, int h)
+static void *sheet_take(int w, int h)
 {
     int i, x, y, slot = -1;
     w = (w + 31) & ~31;
@@ -69,6 +69,25 @@ void *sheet_alloc(int w, int h)
     }
     return NULL;
 }
+void *sheet_alloc(int w, int h)
+{
+    void *t = sheet_take(w, h);
+    if (!t && pad_room_gone()) t = sheet_take(w, h);
+    if (!t && input_debug) {
+        int i;
+        for (i = 0; i < SHEET_MAX; i++) if (rects[i].used) qrx_log("sheet: %d x %d wanted; %d,%d %d x %d%s", w, h, rects[i].x, rects[i].y, rects[i].w, rects[i].h, rects[i].free_at ? " due" : "");
+    }
+    return t;
+}
+/* the same at the very end, where it splits nothing */
+void *sheet_last(int w, int h)
+{
+    int i, next = 0;
+    for (i = 0; i < SHEET_MAX && rects[i].used; i++) ;
+    if (i == SHEET_MAX || !sheet_fits(SHEET_W - w, sheet_h - h, w, h, &next)) return NULL;
+    rects[i] = (struct srect){ 1, SHEET_W - w, sheet_h - h, w, h, 0, NULL };
+    return sheet + ((sheet_h - h) * SHEET_W + SHEET_W - w) * 2;
+}
 static struct srect *sheet_find(void *t)
 {
     int i, off = ((uint8_t *)t - sheet) / 2;
@@ -85,7 +104,11 @@ void *qrx_spare_memory(size_t *n)
     int h = 64;
     *n = SHEET_W * 2 * h;
     qrx_lock();
-    t = video_sheet_free() < SPARE_KEEP + *n ? NULL : sheet_alloc(SHEET_W, h);
+    t = video_sheet_free() < SPARE_KEEP + *n ? NULL : sheet_take(SHEET_W, h);
+    if (t) {                                            /* a whole picture has to fit in one piece afterwards */
+        void *whole = sheet_take(SHEET_W, QRX_SCREEN_H);
+        if (whole) sheet_free_now(whole); else { sheet_free_now(t); t = NULL; }
+    }
     if (t) sheet_find(t)->proc = proc_current();
     qrx_unlock();
     if (!t) return NULL;
@@ -145,6 +168,24 @@ static void upload(void *tex, const uint16_t *pix, int spitch, int x, int y, int
 int wm_listed(QWin *w) { return !(w->flags & (QWF_SHELL | QWF_DESKTOP | QWF_HIDDEN | QWF_POPUP)); }
 
 static void over_gone(QWin *w), over_forget(QWin *w);
+/* The menus over a game that has all of the memory: what they are drawn in lies in texture memory
+ * too, whole rows of the sheet, through the cache like qrx_spare_memory(). */
+#define CACHED(t) (((uintptr_t)(t) & 0x1FFFFFFF) | 0x80000000)
+static uint16_t *pix_in_sheet(int bytes)
+{
+    void *t = sheet_alloc(SHEET_W, (bytes + SHEET_W * 2 - 1) / (SHEET_W * 2));
+    if (!t) return NULL;
+    dcache_inval_range(CACHED(t), bytes);
+    return (uint16_t *)CACHED(t);
+}
+static void pix_free(uint16_t *pix)
+{
+    uintptr_t off = CACHED(pix) - CACHED(sheet);
+    struct srect *r = pix && sheet && off < (uintptr_t)sheet_h * SHEET_W * 2 ? sheet_find(sheet + off) : NULL;
+    if (!r) { free(pix); return; }
+    dcache_purge_range(CACHED(pix), r->h * SHEET_W * 2);
+    r->used = 0;
+}
 static int win_memory(QWin *w, int nw, int nh)
 {
     int sw = (w->flags & QWF_SCALED) ? w->src_w : nw, sh = (w->flags & QWF_SCALED) ? w->src_h : nh;
@@ -153,11 +194,12 @@ static int win_memory(QWin *w, int nw, int nh)
     void *tex;
     if (!(w->flags & QWF_NOBACKING)) {
         pix = memalign(32, pitch * sh * 2);
+        if (!pix && (w->flags & QWF_SHELL) && (w->flags & QWF_TOPMOST)) pix = pix_in_sheet(pitch * sh * 2);
         if (!pix) return 0;
         memset(pix, 0, pitch * sh * 2);
     }
     tex = sheet_alloc(pitch, sh);
-    if (!tex) { free(pix); return 0; }
+    if (!tex) { pix_free(pix); return 0; }
     if (!pix) { int i; for (i = 0; i < sh; i++) sq_set((uint8_t *)tex + i * SHEET_W * 2, 0, pitch * 2); }
     if (pix && w->bm.pix) {                             /* what was drawn stays */
         int i, cw = w->bm.w - w->bl - w->br, ch = w->bm.h - w->bt - w->bb;
@@ -165,7 +207,7 @@ static int win_memory(QWin *w, int nw, int nh)
         if (ch > sh - w->bt - w->bb) ch = sh - w->bt - w->bb;
         for (i = 0; i < ch; i++) memcpy(pix + (w->bt + i) * pitch + w->bl, w->bm.pix + (w->bt + i) * w->bm.pitch + w->bl, cw * 2);
     }
-    free(w->bm.pix);
+    pix_free(w->bm.pix);
     over_gone(w);
     video_free_later(w->tex);
     w->bm.pix = pix; w->bm.w = sw; w->bm.h = sh; w->bm.pitch = pitch;
@@ -320,7 +362,7 @@ void qwin_close(QWin *w)
     hg_window_gone(w);
     over_gone(w); over_forget(w);
     video_free_later(w->tex);
-    free(w->bm.pix);
+    pix_free(w->bm.pix);
     qrx_unlock();
     free(w);
     video_dirty();
@@ -731,6 +773,18 @@ static void flush_windows(void)
     }
 }
 
+static void cursor(float z)
+{
+    if (cursor_tex && pad_pointer < 2) { int k = pad_pointer ? 2 : 1; quad(cursor_tex, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED, 16, 32, 0, wm_mx, wm_my, 16 * k, 32 * k, 1, 1, 0xFFFFFFFF, z); }
+}
+/* over the picture of a 3D program that has the whole screen, in its scene (hg_direct()) */
+void video_flush(void) { free_due(); flush_windows(); }
+void video_overlays(QWin *w)
+{
+    float z = 100000;
+    for (; w; w = w->above) if (!w->minimized && !(w->flags & QWF_HIDDEN)) draw_win(w, w->x, w->y, w->w, w->h, &z, w->alpha), z += 1000;
+    cursor(z);
+}
 void video_frame(void)
 {
     QWin *w;
@@ -738,7 +792,7 @@ void video_frame(void)
     if (expo_on && expo_t < 1) { expo_t += 0.12f; if (expo_t > 1) expo_t = 1; need = 1; }
     if (!expo_on && expo_t > 0) { expo_t -= 0.15f; if (expo_t < 0) expo_t = 0; need = 1; }
     if (qgl_pending() || hg_pending()) need = 1;
-    if (hg_direct(expo_on || expo_t > 0 || peek_win != NULL)) { need = 0; return; }
+    if (hg_direct(expo_on || expo_t > 0 || peek_win != NULL, need)) { need = 0; return; }
     if (!need) return;
     if (pvr_wait_ready() < 0) return;
     need = 0;
@@ -779,14 +833,18 @@ void video_frame(void)
         box(px - 6, QRX_SCREEN_H - BAR_H - 14 - ph, peek_win->w * k + 12, ph + 12, 0xF0000000 | SH_PANEL, z); z += 0.1f;
         draw_win(peek_win, px, QRX_SCREEN_H - BAR_H - 8 - ph, peek_win->w * k, ph, &z, 255);
     }
-    if (cursor_tex) quad(cursor_tex, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED, 16, 32, 0, wm_mx, wm_my, 16, 32, 1, 1, 0xFFFFFFFF, z + 1);
+    cursor(z + 1);
     pvr_list_finish();
     pvr_scene_finish();
     qrx_unlock();
 }
 
+static char wall_path[160];
+static int wall_lent;
 int video_load_wallpaper(const char *path)
 {
+    if (path != wall_path) snprintf(wall_path, sizeof wall_path, "%s", path);
+    wall_lent = 0;
     /* 640 x 480 RGB565, little endian, made by tools/assets.py */
     static uint16_t line[640 * 8] __attribute__((aligned(32)));
     FILE *f = fopen(path, "rb");
@@ -830,7 +888,17 @@ void video_init(void)
     make_cursor();
     dbglog(DBG_INFO, "video: sheet of %d x %d, %lu KB for textures\n", SHEET_W, sheet_h, (unsigned long)pvr_mem_available() / 1024);
 }
-void video_no_wallpaper(void) { video_free_later(wall_tex); wall_tex = NULL; }
+void video_no_wallpaper(void) { video_free_later(wall_tex); wall_tex = NULL; wall_lent = 0; }
+/* The background gives its memory for a menu over a game that has all the rest, and is read again
+ * when there is plenty: after the game. */
+int video_lend_wallpaper(void)
+{
+    if (!wall_tex) return 0;
+    sheet_free_now(wall_tex); wall_tex = NULL; wall_lent = 1; need = 1;
+    qrx_log("the wallpaper makes room for a menu");
+    return 1;
+}
+void video_wallpaper_back(void) { if (wall_lent && video_sheet_free() > 1600 * 1024) { wall_lent = 0; video_load_wallpaper(wall_path); } }
 const char *video_cable_text(void)
 {
     int c = vid_check_cable();
