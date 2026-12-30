@@ -518,5 +518,7 @@ Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
 - 🟠 Direkt nach einem Teilwechsel verkleinert `ShrinkTextures` viele Texturen mit
   256 Punkten, obwohl danach 1,6 bis 1,9 MB Grafikspeicher frei sind
 - 🟠 Rückmeldung zu 1.92 abwarten: GDI im MODE und in Demul (Will Fowler), Aufzüge
-  auf echter Konsole (Carlos David Cuello), „Couldn't load default.cfg“ bei der
-  Vollversion unter Windows (Eric Peters; hier nicht nachgestellt)
+  auf echter Konsole (Carlos David Cuello)
+- 🟠 „Couldn't load default.cfg“ bei der Vollversion: Ursache war `binary.conf` aus
+  `game00.pk4` im gemeinsamen Archiv (nachgestellt und behoben, kommt nach 1.92).
+  Bestätigung mit der echten Vollversion steht aus
