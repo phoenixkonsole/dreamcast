@@ -356,6 +356,16 @@ static void put_link(u32 target) {
 	e->literal = jit_link; e->target = target; e->next = NULL;
 	o = (u16 *)(e + 1);
 }
+/* To the address in r0. Behind the jump stands which line of jit_hash it was the last time; the line itself says whether that is right */
+static void put_jump(void) {
+	u16 *at = o++, *miss[2];
+	E(0x6196); E(0x3100); miss[0] = o; E(BF); E(0x4D15); miss[1] = o; E(BF); E(0x6192); E(0x412B); E(NOP);
+	for (int k = 0; k < 2; k++) branch_to(miss[k], o);
+	literal((u32)jit_jump, 1); E(0x410B); E(NOP);
+	if ((u32)o & 2) E(NOP);
+	*at = 0xD900 | ((u32)o - (((u32)at + 4) & ~3)) >> 2;
+	*(u32 *)o = (u32)jit_hash; o += 2;
+}
 static void leave_to(u32 pc, void *how) { literal(pc, 0); literal((u32)how, 1); E(0x412B); E(NOP); }
 static void put_exit(u32 target, u32 from, int cycles) {
 	if (cycles < 0) MOVI(0, 13); else add_to(13, -cycles);
@@ -1529,7 +1539,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				add_to(13, -cyc);
 				int h = host_of[reg];
 				if (h >= 0) MOV(h, 0); else LDS(SLOT(reg), 0);
-				literal((u32)jit_jump, 1); E(0x412B); E(NOP);
+				put_jump();
 			}
 			ended = 1; break;
 		}
