@@ -877,7 +877,7 @@ static struct Small { u32 key; u16 time, lines, c[4]; } *small;     /* squares i
 #define SMALL 4096
 static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	Ring *g = ring + 5; const vdp2draw_struct *i = &l->i; const int now = video_now;
-	const int from_x = whole_w > 256 ? (mid_x - 128) & ~63 : 0, from_y = whole_h > 256 ? mid_y - 128 : 0;
+	const int from_x = whole_w > 256 ? (mid_x - 128 + 32) & ~63 : 0, from_y = whole_h > 256 ? mid_y - 128 : 0;
 	if (whole_w > 256) whole_w = 256;
 	if (whole_h > 256) whole_h = 256;
 	int lw = 0, lh = 0; while ((4 << lw) < whole_w) lw++; while ((4 << lh) < whole_h) lh++;
