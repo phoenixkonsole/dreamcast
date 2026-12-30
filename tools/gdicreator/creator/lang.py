@@ -197,9 +197,15 @@ GERMAN = {
     "Needs a broadband or LAN adapter.":
         "NetSurf mit Bedienung für Joypad, Maus und Tastatur, mit JavaScript, Filmen und Werbeblocker. "
         "Braucht einen Breitband- oder LAN-Adapter.",
-    "A desktop for programs of Windows, Amiga and Linux": "Ein Desktop für Programme von Windows, Amiga und Linux",
-    "Put your own programs on the disc and start them on the console. 16 MB of memory limit what runs.":
-        "Lege eigene Programme auf die Disc und starte sie auf der Konsole. 16 MB Speicher begrenzen, was läuft.",
+    "A desktop for programs of Windows, AmigaOS and Linux": "Ein Desktop für Programme von Windows, AmigaOS und Linux",
+    "Runs programs for Windows (32 bit, also with DirectX, OpenGL and Glide), for AmigaOS 3.x (68k, also with MUI and ReAction) and simple ones for Linux. "
+    "With windows, a start menu, a terminal, sound and network, for joypad, mouse and keyboard. "
+    "Put your own programs on the disc: files, folders, .zip or .lha. "
+    "DOS, 16-bit Windows and Amiga games that use the chips directly do not run, and 16 MB of memory set a limit.":
+        "Startet Programme für Windows (32 Bit, auch mit DirectX, OpenGL und Glide), für AmigaOS 3.x (68k, auch mit MUI und ReAction) und einfache für Linux. "
+        "Mit Fenstern, Startmenü, Terminal, Ton und Netzwerk, für Joypad, Maus und Tastatur. "
+        "Lege eigene Programme auf die Disc: Dateien, Ordner, .zip oder .lha. "
+        "DOS, 16-Bit-Windows und Amiga-Spiele, die direkt auf die Chips zugreifen, laufen nicht, und 16 MB Speicher setzen eine Grenze.",
     # Medal of Honor
     "Only the free demo of Medal of Honor: Allied Assault works, not the full game.":
         "Es geht nur die kostenlose Demo von Medal of Honor: Allied Assault, nicht das ganze Spiel.",
