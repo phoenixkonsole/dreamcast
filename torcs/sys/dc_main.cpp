@@ -584,8 +584,9 @@ static void frame_box(const char *name, const char *help) {
 }
 static void draw_title(void) {
     picture(&title, 0, 0, 640, 480, WHITE);
-    box(0, 400, 640, 480, 0x00000000, 0xc0000000);
-    center(320, 428, .65f, fmodf(idle, 1.2f) < .8f ? WHITE : DIM, T("START drücken", "PRESS START"));
+    box(0, 400, 640, 480, 0x00000000, 0xd0000000);
+    center(320, 421, .6f, fmodf(idle, 1.2f) < .8f ? WHITE : DIM, T("START drücken", "PRESS START"));
+    center(320, 445, .4f, WHITE, "Dreamcast Port by Pascal Papara");
 }
 static void draw_keys(void) { frame_box(T("Steuerung", "Controls"), T("Steuerkreuz ändert    B zurück", "D-pad changes    B back")); keys_table(82); }
 #define NMAIN 6
