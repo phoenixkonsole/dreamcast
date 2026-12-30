@@ -135,10 +135,10 @@ ENTRIES = (
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),
     Entry("qrx", "QRX OS One", SYSTEM, "A desktop for programs of Windows, AmigaOS and Linux",
-          "Runs programs for Windows (32 bit, also with DirectX, OpenGL and Glide), for AmigaOS 3.x (68k, also with MUI and ReAction) and simple ones for Linux. "
+          "Runs many programs for Windows (32 bit, also with DirectX, OpenGL and Glide) and AmigaOS 3.x (68k, also with MUI and ReAction), and simple ones for Linux. "
           "With windows, a start menu, a terminal, sound and network, for joypad, mouse and keyboard. "
           "Put your own programs on the disc: files, folders, .zip or .lha. "
-          "DOS, 16-bit Windows and Amiga games that use the chips directly do not run, and 16 MB of memory set a limit."),
+          "DOS, 16-bit Windows and Amiga games that use the chips directly do not run, Windows programs have no network, and 16 MB of memory set a limit."),
 )
 
 
