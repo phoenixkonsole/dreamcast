@@ -1169,8 +1169,10 @@ static int is_code(u32 pc) { return (pc & 0xC0000003) == 0x80000000 ? (pc & 0x1F
 static u32 code_place(u32 pc) { return (pc & 0xC0000000) == 0x80000000 ? pc & 0x7FFFFF : mem_code(pc) & 0x7FFFFF; }       /* only after is_code */
 static u32 code_at(u32 pc) { return RAM32(code_place(pc)); }
 
+/* a jump to r0 remembered this block: it has to learn again where it goes, unless it has given that up, see jit_learn() */
+static void forget_way(u32 *site) { site[1] = 1; if (site[4]) site[2] = (u32)(uintptr_t)jit_back, site[3] = 0; }
 static void unlink_to(Block *b) {
-	for (int l = b->link, next; l; l = next) { u32 *site = links[l].site; next = links[l].next; links[l].next = link_free; link_free = l; nfree++; if ((uintptr_t)site & 1) ((u32 *)((u8 *)site - 1))[1] = 1; else { site_far(site); site[0] = SITE_ALONE(site); } }
+	for (int l = b->link, next; l; l = next) { u32 *site = links[l].site; next = links[l].next; links[l].next = link_free; link_free = l; nfree++; if ((uintptr_t)site & 1) forget_way((u32 *)((u8 *)site - 1)); else { site_far(site); site[0] = SITE_ALONE(site); } }
 	b->link = 0;
 }
 static void empty(Place *t) { for (int i = 0; i < 1 << J_HASH; i++) { t[i].pc = 1; t[i].code = 0; } }
@@ -1681,7 +1683,7 @@ void jit_learn(u32 *site, u32 to) {
 		if (site[3] >> 16 < PROBES * 3 / 8) {
 			u16 *c = (u16 *)site - 10; if (c[8] != 0x422B) c--;             /* see jump_back_code. c[5] counts the time */
 			c[0] = 0xD200 | (u32)((uintptr_t)(site + 2) - (((uintptr_t)c + 4) & ~(uintptr_t)3)) >> 2; c[1] = 0x422B; c[2] = c[5];
-			site[2] = (u32)(uintptr_t)jit_jump; jit_flush_icache(c, 6); return;
+			site[2] = (u32)(uintptr_t)jit_jump; site[4] = 0; jit_flush_icache(c, 6); return;
 		}
 		if (!same) return;                          /* the next one that goes there */
 	}
