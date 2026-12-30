@@ -44,8 +44,10 @@ _jit_enter:
 	mov.l	@r0+,r5
 	mov.l	@r0+,r6
 	mov.l	@r0+,r7
-	jmp	@r1
 	mov.l	@r0+,r8
+	mov	#0,r0                ! what jit_video does with the memory of the VDP2
+	jmp	@r1
+	mov.l	r0,@-r15
 c_mq:	.word	0x0300
 c_nmq:	.word	0xFCFC
 	.align 2
@@ -82,7 +84,10 @@ _jit_leave:
 	and	r1,r2
 	or	r0,r2
 	mov.l	r2,@(J_SR,r14)
-	mov	r13,r0
+	mov.l	@r15+,r1
+	tst	r1,r1
+	bf	2f
+1:	mov	r13,r0
 	lds.l	@r15+,macl
 	lds.l	@r15+,mach
 	lds.l	@r15+,pr
@@ -94,6 +99,10 @@ _jit_leave:
 	mov.l	@r15+,r9
 	rts
 	mov.l	@r15+,r8
+2:	bsr	video_changed
+	nop
+	bra	1b
+	nop
 c_nmq2:	.word	0xFCFF
 c_mq2:	.word	0x0300
 
@@ -737,6 +746,87 @@ c_vtime:	.long	_vdp2_time
 c_vnow:	.long	_video_now
 c_vram:	.long	_Vdp2Ram
 c_vbase:	.long	0x05E00000
+
+! A group of long words for the memory of the VDP2 comes, at most 32 bytes from r0 on. r9: where that is in our memory, T = 1. T = 0: it is
+! somewhere else. What the group before has changed (its r9 is on the stack then) is told to video.c. r0, r1 change
+	.align 5
+	.global _jit_video
+_jit_video:
+	mov.l	@r15,r1
+	tst	r1,r1
+	bf	2f
+1:	tst	#3,r0
+	bf	3f
+	mov	r0,r9
+	mov.w	c_vmask2,r1
+	shlr16	r9
+	and	r1,r9
+	mov.w	c_vdp22,r1
+	cmp/eq	r1,r9
+	bf	4f
+	mov.l	c_vlast,r1
+	not	r11,r9
+	shlr	r9
+	and	r9,r0                ! the memory is there twice
+	cmp/hs	r0,r1
+	mov.l	c_vram2,r9
+	mov.l	@r9,r9
+	rts
+	add	r0,r9
+2:	sts.l	pr,@-r15
+	mov.l	r2,@-r15
+	mov.l	r3,@-r15
+	mov.l	r0,@-r15
+	bsr	video_changed
+	nop
+	mov.l	@r15+,r0
+	mov.l	@r15+,r3
+	mov.l	@r15+,r2
+	lds.l	@r15+,pr
+	mov	#0,r1
+	bra	1b
+	mov.l	r1,@r15
+3:	clrt
+4:	rts
+	nop
+! the 32 bytes from r1 on have changed. r0..r3 change
+video_changed:
+	mov.l	c_vram2,r0
+	mov.l	@r0,r0
+	sub	r0,r1
+	mov.l	c_vnow2,r0
+	mov.w	@r0,r2
+	mov.l	c_vdp2last,r0
+	mov.w	r2,@r0
+	mov	#1,r3
+1:	mov.l	c_vtime2,r0
+	mov	r1,r9
+	shlr2	r9
+	shlr2	r9
+	shlr	r9
+	add	r9,r9
+	mov.w	r2,@(r0,r9)
+	mov	r1,r9
+	mov.l	c_vpage,r0
+	shlr8	r9
+	shlr2	r9
+	shlr2	r9
+	add	r9,r9
+	mov.w	r2,@(r0,r9)
+	dt	r3
+	bt/s	1b
+	add	#28,r1               ! the end can be in the next 32 bytes
+	rts
+	nop
+c_vmask2:	.word	0xDFF8
+c_vdp22:	.word	0x05E0
+	.align 2
+c_vlast:	.long	0x7FFE0
+c_vram2:	.long	_Vdp2Ram
+c_vtime2:	.long	_vdp2_time
+c_vnow2:	.long	_video_now
+c_vdp2last:	.long	_vdp2_last
+c_vpage:	.long	_vdp2_page
 
 ! the divider of the SH7604, as jit_rl and jit_wl
 	.align 5
