@@ -2004,20 +2004,26 @@ static int asleep(SH2_struct *c, u32 cycles) {
 	return 0;
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
-	Exit *link = NULL;
-	interrupts(c);
-	if (asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
-	c->jit[0] = -1; nap[c == SSH2].still = 0;
+	Exit *link = NULL; Nap *const mine = nap + (c == SSH2); int first = 1;
+	if (c->NumberOfInterrupts) interrupts(c);
+	if (mine->pc && asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1; mine->still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
+		const int h = pc >> 1 & ((1 << J_HASH) - 1); void *code;
+		/* As a jump to an address known only now does it. Only to begin with: a guarded block that fits in none of its
+		 * variants comes back to the same address, for block_at to make another */
+		if (first && jit_hash[h].pc == pc) { first = 0; code = jit_hash[h].code; goto known_code; }
+		first = 0;
 		if (!host_page(pc)) { if (pc != 0x480 || !yabsys.emulatebios || !BiosHandleFunc(c)) step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
 		if (link && flushes == jit_stats.flushes) link_exit(link, k);
-		link = NULL;
+		link = NULL; code = ENTRY(k);
+	known_code:
 		c->regs.jT = c->regs.SR.part.T;
-		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, ENTRY(k), HighWram);
+		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, code, HighWram);
 		c->regs.SR.part.T = c->regs.jT;
 		switch (c->jit[0]) {
 		case LEAVE_INTERP: {
