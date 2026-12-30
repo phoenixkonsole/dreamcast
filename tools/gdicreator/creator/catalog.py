@@ -64,6 +64,14 @@ ENTRIES = (
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
           149, "Folder of the demo (pak1.pk3)", space="2 GB"),
+    Entry("avp", "Aliens versus Predator", DEMO, "Marine or Alien, both demos of 1999",
+          "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+          "Game by Rebellion. For non-commercial use only. For adults only.",
+          121, "Folder of a demo or of both, unpacked or as .zip"),
+    Entry("crazytaxi3", "Crazy Taxi 3", DEMO, "Three crazy minutes in Glitter Oasis",
+          "The way through the PC demo of 2004 with its own data: Angel, the city at night, customers and groups, traffic, dash and drift. "
+          "A hobby project, not by Sega. The licence of the demo is strict, the creator shows it before.",
+          102, "Folder with the demo: its installer (.exe) or unpacked", space="1 GB"),
     Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
           "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
           70, "Folder of the demo (assets0.pk3)"),

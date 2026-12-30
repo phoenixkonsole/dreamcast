@@ -19,7 +19,7 @@ static struct { u32 dram, cart, status, dom[8], open; u8 held; } pi;
 static struct { u32 dram, status; } si;
 static u32 ri[8], rdreg[16];
 static u32 flash_status[2]; static int flash_mode; static u32 flash_at; static u8 flash_page[128];
-static struct { u32 mask, hi, lo[2]; } tlb[32];
+typedef struct { u32 mask, hi, lo[2]; } Tlb; static Tlb tlb[32];
 struct mem_seen mem_seen[64];                       /* what was translated last */
 #define seen mem_seen
 static struct mem_seen wrote[64];                     /* the same for pages that may be written to */
@@ -90,6 +90,20 @@ u32 mem_code(u32 pc) {
 void (*mem_map)(u32 a, u32 to);                     /* by the platform: this MB is there from now on; to ~0: no longer */
 static u32 big[8];                                  /* what is there: the address, or 0. An entry is given away once */
 int mem_direct(u32 a) { if (a < 0xC0000000) return 0; for (int x = 0; x < 8; x++) if (big[x] == (a & 0xFFF00000)) return 1; return 0; }
+/* Programs that are at such pages below 0x80000000 as a whole get at their own variables all the time, at addresses that are known
+ * when they are translated. The entry is remembered: when another one takes its place, what was made with it is void */
+static u32 fixed;
+u32 mem_fixed(u32 a) {
+	static u32 page = ~0u, place; if (a >= 0x80000000 || !mapped) return ~0u;
+	if (fixed && a >> 20 == page) return place | (a & 0xFFFFF);
+	for (int i = 0; i < 32; i++) {
+		u32 lo, p; if (tlb[i].mask < 0x1FE000 || !(tlb[i].lo[0] & tlb[i].lo[1] & 1)) continue;
+		p = found(i, a, &lo); if (p == ~0u) continue;
+		if ((lo & 6) != 6 || (p & ~0xFFFFFu) + (1 << 20) > rdram_size) return ~0u;
+		fixed |= 1u << i; page = a >> 20; place = p & ~0xFFFFFu; return p;
+	}
+	return ~0u;
+}
 static void map_big(int i, int on) {
 	u32 half = (tlb[i].mask + 0x2000) >> 1, lo; if (!mem_map || half < 1 << 20 || tlb[i].hi < 0xC0000000 || (on && !(tlb[i].lo[0] & tlb[i].lo[1] & 1))) return;
 	for (u32 k = 0; k < half * 2 && k < 32 << 20; k += 1 << 20) {
@@ -104,8 +118,9 @@ void tlb_write(int i) {
 	u32 m = cpu.cop0[C0_MASK] & 0x1FFE000, l0 = cpu.cop0[C0_LO0], l1 = cpu.cop0[C0_LO1];
 	/* The start of many programs makes entries for a debugger, at 0xC0000000 or to places where no N64 has anything */
 	int code = (l0 & 2 && (l0 >> 6) < 0x20000) || (l1 & 2 && (l1 >> 6) < 0x20000);
-	map_big(i, 0);
+	map_big(i, 0); const Tlb was = tlb[i];
 	tlb[i].mask = m; tlb[i].hi = cpu.cop0[C0_HI] & ~m; tlb[i].lo[0] = l0; tlb[i].lo[1] = l1;
+	if (fixed >> i & 1 && (was.mask != tlb[i].mask || was.hi != tlb[i].hi || was.lo[0] != tlb[i].lo[0] || was.lo[1] != tlb[i].lo[1])) { fixed = 0; cpu_forget(0, ~0u); }
 	tlb_forget(); map_big(i, 1);
 	/* From now on addresses are translated. Above 0x80000000 translated programs find out by themselves */
 	if (code && (tlb[i].hi < 0x80000000 || tlb[i].hi >= 0xC0000000)) { mapped = 1; cpu_forget(~0u, 0); }
@@ -534,7 +549,7 @@ void mem_write(u32 a, u32 v, int size) {
 void mem_reset(void) {
 	memset(rdram, 0, rdram_size); memset(over, 0, sizeof over); dp_held = 0; memset(spmem, 0, sizeof spmem); memset(&vi, 0, sizeof vi); memset(&sp, 0, sizeof sp); memset(&dp, 0, sizeof dp);
 	memset(&mi, 0, sizeof mi); memset(&ai, 0, sizeof ai); memset(&pi, 0, sizeof pi); memset(&si, 0, sizeof si); memset(tlb, 0, sizeof tlb); memset(pif_ram, 0, sizeof pif_ram);
-	tlb_forget(); memset(code_page, 0, sizeof code_page); mapped = 0; near_at = ~0u; faulted = 0; flash_mode = 0;
+	tlb_forget(); memset(code_page, 0, sizeof code_page); mapped = 0; fixed = 0; near_at = ~0u; faulted = 0; flash_mode = 0;
 	sp.status = 1; dp.status = 0x80; vi.r[VI_INTR] = 0x3FF; mi.mode = 0;
 	ri[0] = 0xE; ri[1] = 0x40; ri[3] = 0x14; ri[4] = 0x63634;      /* the memory counts as set up */
 	rdreg[0] = 0xB4190010;
