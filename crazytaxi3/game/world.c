@@ -95,6 +95,17 @@ static int walls(float *p, float r) {
 }
 
 /* is there road all around? */
+/* moves a towards b until no wall is between them */
+void before_walls(float *a, const float *b) {
+    float d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] }, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    for (float t = 14; t < l + 4; t += 6) {
+        float p[3] = { b[0] + d[0] * t / l, b[1] + d[1] * t / l, b[2] + d[2] * t / l };
+        if (!walls(p, 4)) continue;
+        for (int i = 0; i < 3; i++) a[i] = b[i] + d[i] * fmaxf(12, t - 5) / l;
+        return;
+    }
+}
+
 static int walls_free(const float *p) {
     for (int i = 0; i < 4; i++) if (fabsf(ground(p[0] + (i & 1 ? 40 : -40), p[2] + (i & 2 ? 40 : -40), p[1] + 12, NULL) - p[1]) > 10) return 0;
     return 1;

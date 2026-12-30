@@ -93,8 +93,7 @@ static void clock_show(float t) {
 }
 
 /* drums with figures on the board, which hangs a little askew */
-static void drums(double money, float below) {
-    long c = (long)(money * 100 + .5);
+static void drums(long c, float below) {       /* c: cents */
     char s[12]; snprintf(s, sizeof s, "%8ld", c < 0 ? 0 : c);
     const float roll = ASKEW;
     static const float column[8] = { -31, -18, -5, 13, 26, 39, 59, 72 };                 /* pixels from the middle of the board */
@@ -175,7 +174,7 @@ static void tyres(void) {                               /* black lines of slidin
     for (int i = 0; i < MARKS; i++) if (mark_age[i] > 0) { mark_age[i] -= dt; add_patch(mark[i], (uint32_t)(fminf(1, mark_age[i] / 2) * 150) << 24 | 0x0a0a0c); }
 }
 
-/* the lights stand high on the left: the taxi's outline on the ground, a bit to the right and back */
+/* the lights stand high in the west: the taxi's outline on the ground, and as far to the east as each part is high */
 static void taxi_shadow(matrix_t m) {
     static const float edge[9][3] = { { 27, 8.2f, .8f }, { 21, 10, 1.6f }, { 8, 10.2f, 2.6f }, { 2, 10.2f, 4.2f }, { -8, 10.2f, 4 }, { -14, 10.2f, 2.4f }, { -22, 10.2f, 2.2f }, { -29, 9, 1.6f }, { -31, 6, 1.4f } };
     float low = ground(pos[0], pos[2], pos[1] + 12, NULL), sink = low < -1e5f ? 0 : pos[1] - low;
@@ -183,9 +182,13 @@ static void taxi_shadow(matrix_t m) {
         float q[4][3];
         for (int k = 0; k < 4; k++) {
             const float *e = edge[i + (k > 1)];
-            float x = (k & 1 ? -e[1] - e[2] * 1.9f : e[1] - 1) - sink * .3f, z = e[0] - e[2] * .45f;
+            const float left_ = m[0][0] * 2 - m[0][2] * .35f, on = m[2][0] * 2 - m[2][2] * .35f;      /* east, seen from the taxi */
+            const int far = (k & 1) == (left_ < 0);
+            float x = (k & 1 ? -e[1] : e[1]) + (far ? e[2] * left_ : 0) + sink * left_ * .3f, z = e[0] + (far ? e[2] : e[2] * .5f) * on;
             for (int a = 0; a < 3; a++) q[k][a] = m[3][a] + m[0][a] * x + m[2][a] * z;
+            float under = ground(q[k][0], q[k][2], low + 9, NULL);
             q[k][1] += .35f - sink;
+            if (under > low - 6) q[k][1] = fmaxf(q[k][1], under + .35f);          /* kerbs */
         }
         add_patch(q, 0xb8000004);
     }
@@ -195,7 +198,11 @@ static void city_show(void) {
     matrix_t m __attribute__((aligned(32))), p __attribute__((aligned(32)));
     float a[3], b[3];
     stand(m);
-    if (flies(a, b) || ride_camera(a, b)) { look(a, b, 540); fresh = 1; }
+    int ride_ = 0;
+    if (flies(a, b) || (ride_ = ride_camera(a, b))) {
+        if (ride_) before_walls(a, b);
+        if (ride_ && fabsf(a[0] - b[0]) + fabsf(a[2] - b[2]) < 24) { a[0] = b[0] - fsin(yaw) * 30; a[1] = b[1] + 34; a[2] = b[2] - fcos(yaw) * 30; }     /* no room beside it: from above */
+        look(a, b, 540); fresh = 1; }
     else {
         /* measured in the demo: 58 units behind the taxi when it stands, 1.85 more for each unit a step; it turns a little later than the taxi */
         static float after, away; float a_ = yaw - after, back = 58.4f + fabsf(speed) * (1.85f / 60);
@@ -254,7 +261,7 @@ static void board(void) {
     if (r->state == BOARDS || r->state == RIDES) {
         float fold = r->state == BOARDS && r->t < .4f ? (1 - r->t / .4f) * 1.5f : 0;
         add_screen(&things, FARE, 476, 63, 17.2f, ASKEW, 0, fold, 0xffffff); add_screen(&things, FARE_RIM, 476, 63, 17.2f, ASKEW, 0, fold, 0xffffff);
-        if (fold == 0) drums(r->state == BOARDS && r->t < .9f ? r->fare * (r->t - .4f) * 2 : r->fare, 28);
+        if (fold == 0) drums((r->state == BOARDS && r->t < .9f ? r->fare * (r->t - .4f) * 2 : r->fare) * 100 + .5f, 28);
         if (shown_goal != r->goal) { shown_goal = r->goal; slot_set(&place_, goal_picture(r->goal)); }
         if (state == PLAY && (r->state == BOARDS || r->t < 7)) {
             box(52, 139, 129, 129, 0xff20d020); sprite(&place_, 0, 53, 140, 127, 127, WHITE);
@@ -333,7 +340,7 @@ static void pad(void) {
         if (stage && wait > 8 && wait < 9) steer = 1;
         if (stage && wait > 14 && left > 14) left = 14;
         if (left > 60 && clock_ > 70) left = 14;
-        if (TOUR == 3 && left > 11) { left = 11; earned = 1234.56; served = 4; }       /* at once to the end */
+        if (TOUR == 3 && left > 11) { left = 11; earned = 123456; served = 4; }       /* at once to the end */
     }
     if (TOUR == 5 && state == PLAY && clock_ > INTRO) {  /* shows everything */
         static const float run[3][5] = { { 2044, -12076, 4.29f, 8, 4.4f }, { 671, -12692, 1.15f, 9, 4.8f }, { 592, -3956, 1.88f, 10, 4 } };        /* x, z, direction, height, seconds */
@@ -432,7 +439,7 @@ static void result(void) {
     static const int least[] = { 5000, 3000, 2000, 1000, 500 };                         /* dollars for the classes S to D */
     char s[16]; float x = 112;
     sprite(&page, 0, 0, 0, 512, 480, WHITE); sprite(&page, 1, 512, 0, 128, 480, WHITE); sprite(&page, 2, 0, 0, 640, 128, WHITE);
-    long c = (long)(earned * fmin(1, clock_ / 1.5) * 100 + .5);
+    long c = clock_ >= 1.5f ? earned : earned / 1000 * (long)(clock_ * (1000 / 1.5f));
     snprintf(s, sizeof s, "%ld", c / 100);
     for (const char *q = s; *q; q++) x = stamp(*q, x, 208, .6f, 0xff101010);
     box(x + 3, 238, 6, 6, 0xff101010); x += 12;
@@ -443,8 +450,8 @@ static void result(void) {
     for (const char *q = s; *q; q++) x = stamp(*q, x, 36, .55f, WHITE);
     if (clock_ > .5f) sprite(&page, 4, 332, 196, 226, 128, WHITE);                      /* the licence */
     if (clock_ > 2.2f) {                                                                 /* and the class stamped on it */
-        float z = clock_ < 2.4f ? 1 + (2.4f - clock_) * 6 : 1; int n = 0; while (n < 5 && earned < least[n]) n++;
-        if (earned < 1) sprite(&page, 5, 150 - 128 * (z - 1), 290 - 64 * (z - 1), 256 * z, 128 * z, WHITE);
+        float z = clock_ < 2.4f ? 1 + (2.4f - clock_) * 6 : 1; int n = 0; while (n < 5 && earned < least[n] * 100) n++;
+        if (earned < 100) sprite(&page, 5, 150 - 128 * (z - 1), 290 - 64 * (z - 1), 256 * z, 128 * z, WHITE);
         else stamp("SABCDE"[n], 200 - 40 * (z - 1), 284 - 40 * (z - 1), 1.9f * z, 0xffc01010);
     }
 }

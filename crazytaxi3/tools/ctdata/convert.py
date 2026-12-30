@@ -197,6 +197,12 @@ def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False, st
                 for t in part.textures[:2]:
                     if t < len(use):
                         size[t] += float(np.linalg.norm(n, axis=1).sum() + 3 * np.abs(n[:, 1]).sum())
+    if keep is None and max(m.box[3] for m in b.meshes) > 500:          # shop windows and signs shine: brighter than a picture can be lit
+        shine = np.zeros((len(use), 2))
+        for part in (p for m in b.meshes for p in m.parts if p.textures and p.textures[0] < len(use)):
+            shine[part.textures[0]] += len(part.tris), len(part.tris) * (.25 < colour(part.state[6]).max() < .85)
+        for t in np.flatnonzero(shine[:, 1] > .8 * np.maximum(shine[:, 0], 1)):
+            pictures[t] = np.dstack((np.minimum(pictures[t][..., :3] * 1.5, 255).astype(pictures[t].dtype), pictures[t][..., 3:]))
     fine = set(np.argsort(size)[-FINE:].tolist()) if len(b.meshes) > 20 and keep is None and max(m.box[3] for m in b.meshes) > 500 else set()
     for data, w, h, flags in run(screen.encode, [pictures[t] for t in new], [limit * 2 if t in fine else limit if t in large or letters and t == len(pictures) - 1 or not street else 32 for t in new], [use[t] for t in new]):
         heads.append(struct.pack("<IHHHH", len(body), w, h, flags, 0))

@@ -2,7 +2,7 @@
 #   source $KOS_BASE/environ.sh && make DATA=/folder/of/convert.py       -> ../../build/crazytaxi3/ct3demo.cdi and gdi/
 #   TOUR=1: goes through everything by itself, for tests
 B  := ../../build/crazytaxi3$(if $(TOUR),-tour)
-CF := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP $(if $(TOUR),-DTOUR=$(TOUR))
+CF := -O3 -ffast-math -fno-finite-math-only -fsingle-precision-constant -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP $(if $(TOUR),-DTOUR=$(TOUR))
 O  := $(addprefix $(B)/,main.o draw.o world.o car.o people.o traffic.o things.o sound.o)
 D  := BANK11.CTM BANK21.CTM BANK80.CTM BANK00.CTM BANK60.CTM BANK51.CTM BANK07.CTM BANK72.CTM WORLD.CTC START.CTG LOGO.CTS TITLE.CTS MENU.CTS DRIVER.CTS LOAD.CTS HUD.CTS RESULT.CTS MOVES.CTV LANES.CTL FARES.CTF THINGS.CTO SOUNDS.CTA \
       $(notdir $(wildcard $(DATA)/MUSIC*.CTA))

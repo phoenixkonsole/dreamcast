@@ -8,6 +8,7 @@ extern float pos[3], yaw, speed, turn, slide, hop_; extern int bumps, dashing, d
 void  world_load(void);
 void  world_start(const float *at);                     /* place and direction */
 float ground(float x, float z, float top, float *n);
+void  before_walls(float *a, const float *b);
 void  drive(float dt, float steer, float gas, float brake, int back);
 void  dash(void);
 void  drift(float side);
@@ -80,9 +81,9 @@ enum { FREE, BOARDS, RIDES, LEAVES };
 #define LOOKS 6
 extern Bank people, angel;
 #define MOST_GUESTS 4
-typedef struct { int state, customer, goal, look[MOST_GUESTS], out[MOST_GUESTS], side; float t, limit, clock, fare, far_, at[3], from[3], heading; int done, rating; double tip;
+typedef struct { int state, customer, goal, look[MOST_GUESTS], out[MOST_GUESTS], side; float t, limit, clock, fare, far_, at[3], from[3], heading; int done, rating; float tip;
                  int guests, stops, stop; uint8_t to[3]; } Ride;       /* guests: how many got in; stop: which of the stops is next; out: who has left */
-extern Ride ride; extern double earned; extern int served;
+extern Ride ride; extern long earned; extern int served;                              /* earned: in cents; double must not be used, sine and cosine would fail beside it */
 void  moves_load(void);
 void  fares_load(void);
 float lasts(int move);

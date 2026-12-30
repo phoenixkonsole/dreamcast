@@ -20,7 +20,7 @@ static const Customer *customer; static const float (*goal)[3], (*zone)[4]; stat
 static uint8_t wish[640], used[640];                    /* where each wants to go; has been taken */
 static const float seat[MOST_GUESTS][2] = { { SEAT_X, SEAT_Z }, { SEAT_X - 5, SEAT_Z }, { SEAT_X + 5, SEAT_Z }, { 4.2f, -1 } };      /* the fourth sits beside the driver */
 static int crowd_of(int c) { return (customer[c].look >> 6) + 1; }                      /* how many wait there together */
-Bank people, angel; Ride ride; double earned; int served; static float now;
+Bank people, angel; Ride ride; long earned; int served; static float now;
 
 static float rnd(void) { return (rand() & 0x7fff) / 32768.f; }
 
@@ -230,9 +230,9 @@ void ride_step(float dt) {
         if (slow < 4 && !flying && flat_(pos, goal[r->goal]) < 170 && fabsf(pos[1] - goal[r->goal][1]) < 80) {
             float s = r->clock / r->limit;
             r->state = LEAVES; r->t = 0; r->done = 1; r->rating = s > .4f ? 3 : s > .15f ? 1 : 2; r->side = 0;       /* speedy, normal, slow */
-            earned += r->fare + r->tip; speed = 0; r->stop++;
+            earned += (long)(r->fare * 100 + .5f) + (long)(r->tip * 100 + .5f); speed = 0; r->stop++;
             for (int i = r->guests - 1; i >= 0; i--) if (!r->out[i] && (r->stop == r->stops || i == r->stop - 1)) { r->out[i] = 1; served++; }      /* one at each stop, at the last one the rest */
-            printf("CT3 stop %d of %d, %d served, %d dollars\n", r->stop, r->stops, served, (int)earned);
+            printf("CT3 stop %d of %d, %d served, %d dollars\n", r->stop, r->stops, served, (int)(earned / 100));
             sound_play(S_COIN, 230, 128); sound_say(S_GO);
         }
         break;
