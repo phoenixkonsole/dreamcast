@@ -78,7 +78,9 @@ static void depth_line(const Point *a, const Point *b, u32 now) {
 	float d = a->iw - b->iw, h = a->z - b->z; if (fabsf(d) < a->iw * .02f || d * h >= 0 || a->z <= 0 || b->z <= 0 || a->z >= 1 || b->z >= 1) return;
 	line_b = d / h; line_a = a->iw - line_b * a->z; line_age = now;
 }
-static void depth_reset(void) { zlevel = 1 / 430000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
+static int had_depth, has_depth;                    /* is there something with depth in the last picture, in this one */
+static int piled;                                   /* the fields of the pile are of this picture */
+static void depth_reset(void) { piled = 0; had_depth = has_depth; has_depth = 0; zlevel = 1 / 430000.f; in_depth = 0; epochs = 0; zbase = 0; parts = 0; high = 0; }
 
 /* ---- textures */
 #define TEXTURES 1024
@@ -789,8 +791,9 @@ static float order(void) {                          /* for things without depth:
 	zlevel *= STEP;
 	return zlevel;
 }
+static int stacked;                                 /* the depth of this triangle comes from the pile */
 static float base_of_depth(void) {
-	if (!in_depth) { in_depth = 1; if (epochs < 2) { zbase = zlevel * 2; epochs++; } }
+	if (!in_depth) { has_depth = 1; in_depth = 1; if (epochs < 2) { zbase = zlevel * 2; epochs++; } }
 	return zbase;
 }
 static void depth_cleared(int x0, int y0, int x1, int y1) {
@@ -1001,11 +1004,11 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 		st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;
-	if (z) base = base_of_depth() * DEEP; else base = order();
+	if (z) base = base_of_depth() * DEEP; else base = stacked ? 0 : order();
 	if (a->iw > most) most = a->iw; if (b->iw > most) most = b->iw; if (c->iw > most) most = c->iw;
-	if (most > 1) { float m = a->iw > b->iw ? a->iw : b->iw; if (c->iw > m) m = c->iw; if (m > nearest) nearest = m; }
+	if (most > 1 && !stacked) { float m = a->iw > b->iw ? a->iw : b->iw; if (c->iw > m) m = c->iw; if (m > nearest) nearest = m; }
 	if (z && line_age != frame_no) { if (a->iw > 0 && b->iw > 0 && c->iw > 0) { depth_line(a, b, frame_no); if (line_age != frame_no) depth_line(a, c, frame_no); } else line_age = 0; }
-	near_iw = most; float scale = base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
+	if (!stacked) near_iw = most; float scale = stacked ? 1 : base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
 	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	Corner *o = draw_room(3); if (!o) return;
 	const float us = st.us, vs = st.vs, uo = st.uo, vo = st.vo, xk = xs, yk = ys, far_ = zfit * most; const int solid = st.solid; const u32 now = stamp;
@@ -1054,6 +1057,49 @@ void rdp_same_draw(const Point **v, int n) {
 }
 
 /* ---- triangles as the drawing processor gets them: edges and slopes */
+/* Without depth the last one counts, and there are programs whose 1/w begins anew with each triangle, so it does not say what is
+ * nearer. Such a triangle lies before everything that is there already in the fields of the picture it touches. All before all would
+ * need more room than there is: from its near end to its far one it can be 20 times as deep. Where the room gets short, or a triangle
+ * is almost even, its texture lies flat: that is seen less than a wheel in front of the car. byx, byy: how 1/w grows */
+#define FIELDS 32
+#define PILE_END 100000.f
+static void pile(Point *p, int n, float byx, float byy) {
+	static float field[FIELDS][FIELDS], ground, seen; if (!piled) { piled = 1; memset(field, 0, sizeof field); seen = 0; } if (zlevel != seen) ground = zlevel;      /* something else was drawn, maybe everywhere */
+	float x0 = p->x, x1 = x0, y0 = p->y, y1 = y0, least = p->iw, most = least, at = least, k = 0; const float ox = x0, oy = y0;
+	for (int i = 1; i < n; i++) { const float x = p[i].x, y = p[i].y, w = p[i].iw; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (w < least) least = w; if (w > most) most = w; }
+	const float end = had_depth | has_depth ? 1.f : PILE_END; int even = most < least * (zlevel < end * .001f ? 1.05f : 1.25f);
+	const float fw = (float)rdp.width / FIELDS, fh = (float)rdp.height / FIELDS, aw = 1 / fw, ah = 1 / fh;
+#define FIELD(v) ((v) < 0 ? 0 : (v) > FIELDS - 1 ? FIELDS - 1 : (int)(v))
+	const int c = FIELD(y0 * ah), d = FIELD(y1 * ah); u8 from[FIELDS], to[FIELDS];
+	if (c == d || x1 - x0 < fw * 2) { const int a = FIELD(x0 * aw), b = FIELD(x1 * aw); for (int y = c; y <= d; y++) { from[y] = a; to[y] = b; } }
+	else {                                      /* which ones it touches in each line */
+		float l[FIELDS], r[FIELDS]; for (int y = c; y <= d; y++) { l[y] = 1e9f; r[y] = -1e9f; }
+		for (int i = 0; i < n; i++) {
+			const Point *a = p + i, *b = p + (i + 1 < n ? i + 1 : 0); if (a->y > b->y) { const Point *t = a; a = b; b = t; }
+			const int e = FIELD(b->y * ah); const float h = b->y - a->y, m = h > .01f ? (b->x - a->x) / h : 0; float u = a->x;
+			for (int y = FIELD(a->y * ah); y <= e; y++) { const float v = y == e ? b->x : a->x + ((y + 1) * fh - a->y) * m, lo = u < v ? u : v, hi = u < v ? v : u; if (lo < l[y]) l[y] = lo; if (hi > r[y]) r[y] = hi; u = v; }
+		}
+		for (int y = c; y <= d; y++) { from[y] = FIELD(l[y] * aw); to[y] = FIELD(r[y] * aw); }
+	}
+	for (;; even = 1) {
+		if (even) { least = most = at = 1; byx = byy = 0; k = 0; }
+		const float gx = byx * fw, gy = byy * fh, out = (fabsf(gx) + fabsf(gy)) * .5f; at += (fw * .5f - ox) * byx + (fh * .5f - oy) * byy;
+		for (int y = c; y <= d; y++) for (int x = from[y]; x <= to[y]; x++) { float w = at + x * gx + y * gy - out, f = field[y][x]; if (w < least) w = least; if (f < ground) f = ground; if (f > k * w) k = f / w; }
+		k *= STEP; if (!even && k * most > end) continue;
+		for (int y = c; y <= d; y++) for (int x = from[y]; x <= to[y]; x++) { float w = at + x * gx + y * gy + out; if (w > most) w = most; w *= k; if (w > field[y][x]) field[y][x] = w; }
+		break;
+	}
+	if (k * most > zlevel) zlevel = k * most; seen = zlevel; for (int i = 0; i < n; i++) p[i].iw = even ? k : p[i].iw * k;
+}
+/* only what the scissor leaves: a corner more at most for each side */
+static int cut_side(float *u, float *v, int n, float at, int below) {      /* u: along the axis it is cut on */
+	float a[12], b[12]; int k = 0; memcpy(a, u, n * 4); memcpy(b, v, n * 4);
+	for (int i = 0; i < n; i++) {
+		const int j = i + 1 < n ? i + 1 : 0; const float p = below ? at - a[i] : a[i] - at, q = below ? at - a[j] : a[j] - at;
+		if (p >= 0) { u[k] = a[i]; v[k++] = b[i]; } if ((p >= 0) != (q >= 0) && k < 12) { u[k] = at; v[k++] = b[i] + (b[j] - b[i]) * (p / (p - q)); } if (k > 11) break;
+	}
+	return k;
+}
 static void edges(const u32 *w, int op) {
 	int shade = op & 4, tex = op & 2, zb = op & 1, left = w[0] >> 23 & 1, tile = w[0] >> 16 & 7; (void)left;
 #define S14(x) ((s32)((x) << 18) >> 18)
@@ -1067,7 +1113,7 @@ static void edges(const u32 *w, int op) {
 	if (shade) for (int i = 0; i < 4; i++) { base[i] = CO(sc, i >> 1, i & 1); dx[i] = CO(sc, 2 + (i >> 1), i & 1); de[i] = CO(sc, 8 + (i >> 1), i & 1); }
 	if (tex) for (int i = 0; i < 3; i++) { base[4 + i] = CO(tc, i >> 1, i & 1); dx[4 + i] = CO(tc, 2 + (i >> 1), i & 1); de[4 + i] = CO(tc, 8 + (i >> 1), i & 1); }
 	if (zb) { base[7] = FX(zc - w + 0); dx[7] = FX(zc - w + 1); de[7] = FX(zc - w + 2); }
-	float px[6], py[6]; int n = 0;
+	float px[12], py[12]; int n = 0;
 	float th = xh + (yh - top) * dh, tm = xm + (yh - top) * dm, mm = xm + (ym - top) * dm, bh = xh + (yl - top) * dh, bl = xl + (yl - ym) * dl;
 	px[n] = th; py[n++] = yh;
 	if (fabsf(tm - th) > 1.5f) { px[n] = tm; py[n++] = yh; }
@@ -1076,13 +1122,18 @@ static void edges(const u32 *w, int op) {
 	if (fabsf(bl - bh) > 1.5f || (n == 1 && bl != bh)) { px[n] = bl; py[n++] = yl; }
 	px[n] = bh; py[n++] = yl;
 	if (n < 3) return;
-	Point pt[6];
+	{ float l = px[0], r = l; for (int i = 1; i < n; i++) { if (px[i] < l) l = px[i]; if (px[i] > r) r = px[i]; } const float o[4] = { rdp.sx0 * .25f, rdp.sx1 * .25f, rdp.sy0 * .25f, rdp.sy1 * .25f };
+	  if (l >= o[1] || r <= o[0] || yh >= o[3] || yl <= o[2]) { if (is_screen() && rdp_late()) rdp_none(); stats.tris++; return; }
+	  if (l < o[0]) n = cut_side(px, py, n, o[0], 0); if (r > o[1]) n = cut_side(px, py, n, o[1], 1); if (yh < o[2]) n = cut_side(py, px, n, o[2], 0); if (yl > o[3]) n = cut_side(py, px, n, o[3], 1); if (n < 3) return; }
+	Point pt[12];
 	for (int i = 0; i < n; i++) {
 		float y = py[i] - top, x = px[i] - (xh + y * dh), v[8]; for (int k = 0; k < 8; k++) v[k] = base[k] + de[k] * y + dx[k] * x;
 		Point *p = &pt[i]; p->stamp = 0; p->x = px[i]; p->y = py[i]; p->r = v[0] / 255; p->g = v[1] / 255; p->b = v[2] / 255; p->a = p->fog = v[3] / 255; p->z = v[7] / 32768.f; if (p->z < 0) p->z = 0; if (p->z > 1) p->z = 1;
 		if (tex && persp) { float W = v[6] < 1 ? 1 : v[6]; p->iw = W / 32768.f; p->s = v[4] / W * 1024.f; p->t = v[5] / W * 1024.f; } else { p->iw = 0; p->s = v[4] / 32.f; p->t = v[5] / 32.f; }
 	}
+	if (tex && persp && !using_z() && is_screen() && (rdp_target(), !in_depth)) { pile(pt, n, dx[6] * (1 / 32768.f), (de[6] - dx[6] * dh) * (1 / 32768.f)); stacked = 1; }
 	for (int i = 2; i < n; i++) rdp_triangle(&pt[0], &pt[i - 1], &pt[i], tile, !!tex, !!shade);
+	stacked = 0;
 }
 
 /* ---- loads into the texture memory */
