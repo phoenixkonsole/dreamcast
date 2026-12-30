@@ -726,10 +726,12 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
 	return 1;
 }
-/* all of that: with numbers if it can be, else with colours */
+/* All of that: with numbers if it can be, else with colours. 0: it does not work, 2: there is nothing but clear dots. Then no quarter of the colours
+ * is known, and it must not be drawn: with those of another, number 0 may well be seen (Daytona USA: one colour over all of the race) */
 static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	if (update(l, g, x0, y0, x1, y1)) {
-		if (!g->numbers || g->group < 0) return 1;
+		if (!g->numbers) return 1;
+		if (g->group < 0) return 2;
 		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
 	}
 	g->plain = 1; g->plain_for = format_for(l); g->plain_at = frame_no;
@@ -858,7 +860,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
 	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	if (plain) {
-		if (!fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3)) return;
+		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
 		for (int k = 0; k < see.n; k++) {
 			Rect a = see.r[k];
 			if (!(ccw & 10)) { squares(l, g, 1, a, (int)x + a.x0, (int)y + a.y0); continue; }
@@ -902,7 +904,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		}
 		miny += lo; maxy += hi;
 	}
-	if (!fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
+	if (fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3) != 1) return;
 	int kind = common_kind(l);
 	/* squares that differ in how they mix or how near they are */
 	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
@@ -1179,9 +1181,9 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
-	if (near0 < near1 && !fill(l, g, cx0, cy0, cx1, cy1)) return;
+	const int near = near0 < near1 ? fill(l, g, cx0, cy0, cx1, cy1) : 1; if (!near) return;
 	if (l->split && split_holes) { no_split = frame_no + 3600; no_split_for = split_format(l); draw_turning(l, r, y0, y1, which); return; }
-#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
+#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else if (near == 1) strip(l, g, 0, __VA_ARGS__, q); } while (0)
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (flat && over < 2) {
