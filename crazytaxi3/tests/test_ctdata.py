@@ -40,8 +40,8 @@ def places(data):
     at = 32 + 12 * npic + 24 * nmesh
     blocks = [struct.unpack_from("<5f2I2H", data, at + 32 * i) for i in range(nblock)]
     at += 32 * nblock
-    batches = [struct.unpack_from("<HHII", data, at + 12 * i) for i in range(nbatch)]
-    at += 12 * nbatch
+    batches = [struct.unpack_from("<HHIH", data, at + 16 * i) for i in range(nbatch)]
+    at += 16 * nbatch
     v = np.frombuffer(data, "<i2", nv * 6, at).reshape(-1, 6)
     index = np.frombuffer(data, "<u2", ni, at + 12 * nv)
     out = []
@@ -86,6 +86,15 @@ def test_convert_demo(n):
         mid = np.sort(np.rint(t.mean(1) * 10), 0)
         return mid
     assert np.abs(key(got) - key(want)).max() <= 1
+
+
+def test_dented():
+    up = np.float32([[0, 1, 0]])
+    for turn in range(4):                               # the dent may be at any corner
+        p = np.float32([[[1, 0, 1], [4, 0, 0], [0, 0, 0], [0, 0, 4]]])[:, np.roll(range(4), turn)]
+        _, q, s, k = collision.convex(up, p, np.uint32([7]), np.uint32([3]))
+        area = np.abs(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, 1]) / 2
+        assert len(q) == 2 and abs(area.sum() - 4) < 1e-5 and list(s) == [7, 7] and list(k) == [3, 3]
 
 
 @pytest.mark.skipif(not DEMO, reason="needs CT3_DEMO")
