@@ -726,10 +726,12 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	g->time = now + 1; g->x0 = x0; g->y0 = y0; g->x1 = x1; g->y1 = y1;
 	return 1;
 }
-/* all of that: with numbers if it can be, else with colours */
+/* All of that: with numbers if it can be, else with colours. 0: it does not work, 2: there is nothing but clear dots. Then no quarter of the colours
+ * is known, and it must not be drawn: with those of another, number 0 may well be seen (Daytona USA: one colour over all of the race) */
 static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
 	if (update(l, g, x0, y0, x1, y1)) {
-		if (!g->numbers || g->group < 0) return 1;
+		if (!g->numbers) return 1;
+		if (g->group < 0) return 2;
 		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
 	}
 	g->plain = 1; g->plain_for = format_for(l); g->plain_at = frame_no;
@@ -858,7 +860,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
 	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	if (plain) {
-		if (!fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3)) return;
+		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
 		for (int k = 0; k < see.n; k++) {
 			Rect a = see.r[k];
 			if (!(ccw & 10)) { squares(l, g, 1, a, (int)x + a.x0, (int)y + a.y0); continue; }
@@ -902,7 +904,7 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 		}
 		miny += lo; maxy += hi;
 	}
-	if (!fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3)) return;
+	if (fill(l, g, (int)floor_of(minx) >> 3, (int)floor_of(miny) >> 3, (int)maxx >> 3, (int)maxy >> 3) != 1) return;
 	int kind = common_kind(l);
 	/* squares that differ in how they mix or how near they are */
 	const int differ = (l->cc && i->specialcolormode) || i->specialprimode;
@@ -1179,9 +1181,9 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	/* the map repeats: when it fits, all of it is there and the texture repeats with it */
 	if (cx1 - cx0 >= mw) { int c = whole_w <= mw ? 0 : (cx0 + cx1 - mw) / 2; cx0 = c; cx1 = c + mw - 1; }
 	if (cy1 - cy0 >= mh) { int c = whole_h <= mh ? 0 : cy1 - mh; cy0 = c; cy1 = c + mh - 1; }
-	if (near0 < near1 && !fill(l, g, cx0, cy0, cx1, cy1)) return;
+	const int near = near0 < near1 ? fill(l, g, cx0, cy0, cx1, cy1) : 1; if (!near) return;
 	if (l->split && split_holes) { no_split = frame_no + 3600; no_split_for = split_format(l); draw_turning(l, r, y0, y1, which); return; }
-#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else strip(l, g, 0, __VA_ARGS__, q); } while (0)
+#define STRIP(j, ...) do { float u_[8]; if (split && ((j) < near0 || (j) >= near1)) { for (int k_ = 0; k_ < 8; k_++) u_[k_] = q[k_] * 0.25f; strip(l, ring + 5, 0, __VA_ARGS__, u_); } else if (near == 1) strip(l, g, 0, __VA_ARGS__, q); } while (0)
 	for (int k = 0; k < see.n; k++) {
 		Rect a = see.r[k];
 		if (flat && over < 2) {
@@ -1914,10 +1916,11 @@ static void v_start(void) {
 	if (f->first) forget_same(f);
 	drawn_last = now; read_new(f);
 }
+static int moved = 1;                /* another frame buffer is shown than in the last picture that was drawn */
 static void swap_frames(void) {
 	int by_itself = !(Vdp1Regs->FBCR & 2);
 	if (!by_itself && !Vdp1External.manualchange) return;
-	back ^= 1; Vdp1External.manualchange = 0;
+	back ^= 1; Vdp1External.manualchange = 0; moved = 1;
 	if (by_itself || Vdp1External.manualerase) { erased(frame + back); Vdp1External.manualerase = 0; }
 }
 
@@ -2102,7 +2105,7 @@ static void sprites(const Vdp2 *r) {
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
 	D.fx = sx * (width > 512 ? (narrow ? 1 : 2) : (narrow ? 0.5f : 1));
 	D.fy = sy * (height > 256 && !(f->fbcr & 8) ? 2 : height <= 256 && (f->fbcr & 8) ? 0.5f : 1);
-	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each */
+	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 || saturn_clock < 184 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each. Nor when time is short: a dot is off at most */
 	float seq = 0; const float step = 0.95f / (f->n > 2000 ? f->n : 2000);
 	Region see; region(&see, r, r->WCTLC >> 8 & 0xAF, 0, height);
 	s16 window[4] = { 0, 0, 0x7FFF, 0x7FFF };
@@ -2295,6 +2298,21 @@ static void bars(void) {                      /* black above and below the pictu
 	const Head h = head(OP, 0, 0, 0, 0, 0); Vert *v;
 	for (int k = 0; k < 2; k++) if ((v = room(OP, &h, 4))) for (int i = 0; i < 4; i++) vert(v + i, i == 3, i & 1 ? 640 : 0, (k ? 480 - oy : 0) + (i & 2 ? oy : 0), 66, 0, 0, 0xFF000000, 0);
 }
+/* Many games bring a new picture only every second or third time. What would be the same again is not drawn again. */
+static int nothing_new(void) {
+	static Vdp2Band was[8]; static int bands = -1, again; static u16 since; static u32 wrote;
+	const int n = vdp2_bands ? vdp2_bands : 1; u32 text = overs; for (u32 *w = (u32 *)over, *e = (u32 *)(over + overs); w != e; w++) text = text * 33 ^ *w;
+	int same = !moved && text == wrote && bands == vdp2_bands && n <= 8 && since && since <= video_now && vdp2_last < since && cram_last < since && again < 30;
+	for (int b = 0; b < n && same; b++) {     /* TVSTAT, HCNT and VCNT tell where the beam is */
+		const Vdp2Band *k = vdp2_band + b; const Vdp2 *r = vdp2_bands ? &k->regs : Vdp2Regs;
+		same = (!vdp2_bands || k->line == was[b].line) && r->TVMD == was[b].regs.TVMD && r->EXTEN == was[b].regs.EXTEN && !memcmp((const char *)r + 12, (const char *)&was[b].regs + 12, sizeof *r - 12);
+	}
+	if (same) { again++; overs = 0; return 1; }
+	if (saturn_skip) return 0;
+	for (int b = 0; b < n && b < 8; b++) { was[b].line = vdp2_band[b].line; was[b].regs = vdp2_bands ? vdp2_band[b].regs : *Vdp2Regs; }
+	bands = vdp2_bands; wrote = text; moved = again = 0; since = video_now + 1;
+	return 0;
+}
 static void draw(void) {
 	u64 t = timer_us_gettime64();
 	frame_no++;
@@ -2325,9 +2343,9 @@ static void draw(void) {
 	video_stats.pictures++; jit_line[2] = 0;
 	if (++video_now >= 65000) video_flush();
 }
-void video_again(void) { draw(); }
+void video_again(void) { moved = 1; draw(); }
 void video_flush(void) {
-	video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
+	moved = 1; video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
 	 vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
@@ -2370,7 +2388,7 @@ u32 video_lend(u32 bytes) {
 
 /* ---- the interface of a video core */
 static int i_init(void) { return 0; } static void i_exit(void) { } static void i_size(unsigned a, unsigned b, int c) { } static int i_zero(void) { return 0; } static void i_none(void) { }
-static void i_end(void) { if (!saturn_skip) draw(); }
+static void i_end(void) { if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,
