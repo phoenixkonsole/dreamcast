@@ -1026,11 +1026,15 @@ CM_PatchCollideFromGrid
 static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	int				i, j;
 	float			*p1, *p2, *p3;
-	int				gridPlanes[MAX_GRID_SIZE][MAX_GRID_SIZE][2];
+	// MOHAA_PORT: 130 KB, too large for the stack of a console
+	int				(*gridPlanes)[MAX_GRID_SIZE][2] = malloc( MAX_GRID_SIZE * sizeof( *gridPlanes ) );
 	facet_t			*facet;
 	int				borders[4];
 	int				noAdjust[4];
 
+	if ( !gridPlanes ) {
+		Com_Error( ERR_FATAL, "no memory for the curved surfaces" );
+	}
 	numPlanes = 0;
 	numFacets = 0;
 
@@ -1171,6 +1175,7 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 		}
 	}
 
+	free( gridPlanes );
 #ifdef MOHAA_PORT
 	CM_PackPatch( pf );
 	return;

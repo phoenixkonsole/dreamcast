@@ -505,3 +505,13 @@ Im Hauptmenü unter MULTIPLAYER: Schwierigkeit wählen, los geht es zu zweit.
 
 Testdauer in Flycast: ohne Disc 2 s, Demo-Menü ~21 s, Karte ~17 s.
 Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
+
+## Zuletzt
+
+- 🟠 Figuren und Gesichter: Sahen sie früher besser aus? Rückmeldung vom 30.12.2026,
+  auf Wunsch zurückgestellt. Bisher verglichen: das Ende des Intros mit dem Stand vor
+  dem Koop-Modus (380eb88e). Dort war es viel dunkler, ein Verlust an Gesichtern oder
+  Texturen war in den kleinen Bildern nicht zu sehen, abgeschlossen ist der Vergleich
+  nicht. Offen: Nahaufnahmen bei gleichem Licht, auch im Spiel. Im Hangar
+  verkleinert `ShrinkTextures` einmal eine Textur mit 512 Punkten, weil der
+  Grafikspeicher knapp ist; welche, ist nicht geklärt
