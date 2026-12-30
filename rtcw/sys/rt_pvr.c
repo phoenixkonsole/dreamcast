@@ -15,11 +15,17 @@ void RT_DiscLog( void );
 #define RT_BLEND_KB 512
 #endif
 #define MAXTEX 1280
+/* For the corners of a picture, twice. More than fits stops the chip of a real console (Flycast has no
+ * such limit), so RTB_Triangles() counts and leaves out what is too much. The last part is kept for
+ * what is painted over the picture, more for all that is not opaque: as much as the last picture had. */
+#define TA_KB 1000
+#define TA_FLAT ( 12 * 1024 )
 
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, alpha, used; } tex[MAXTEX];
 static uint32_t *wait[2];           /* punch-through grows up, blended grows down */
 static uint32_t *buffer, *bufferEnd;
 static int frames, dropped, triangles, blendTris, corners;
+static int taken, takenOpaque, blendRoom;        /* bytes of TA_KB */
 static rtState_t last;
 static int lastList = -1;
 static pvr_dr_state_t dr;
@@ -33,7 +39,7 @@ void RTB_Init( int *w, int *h ) {
 	if ( !ready ) {
 		pvr_init_params_t p = {
 			{ PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_8 },
-			900 * 1024, 0, 0, 1 /* no sorting */, 3, 0
+			TA_KB * 1024, 0, 0, 1 /* no sorting */, 3, 0
 		};
 		vid_set_mode( DM_640x480, PM_RGB565 );
 		pvr_init( &p );
@@ -160,6 +166,52 @@ static void header( pvr_poly_hdr_t *out, const rtState_t *s ) {
 	memset( (char *)out + 16, 0, 16 );
 }
 
+#ifdef RT_CHECK
+/* CHECK=1: what the tile accelerator needs for a picture. Flycast has no limit there, the chip leaves
+ * out triangles. It keeps 24 bytes for a corner and 12 for a strip of up to six triangles, and a pointer
+ * to the strip for each tile (32 x 32 dots) that it touches; blocks of pointers that are full go on in
+ * the room for overflow, three times the size of the first blocks. */
+static struct { unsigned short n[3][15][20]; int bytes, corners, most, mostRoom, over; float x0, x1, y0, y1; } ta;
+static const int taBlock[3] = { 16, 8, 16 };
+static void taCorner( int list, float x, float y, int end ) {
+	if ( !ta.corners++ ) { ta.x0 = ta.x1 = x; ta.y0 = ta.y1 = y; }
+	if ( x < ta.x0 ) { ta.x0 = x; }
+	if ( x > ta.x1 ) { ta.x1 = x; }
+	if ( y < ta.y0 ) { ta.y0 = y; }
+	if ( y > ta.y1 ) { ta.y1 = y; }
+	if ( end || ta.corners == 8 ) {
+		int i, k, x0 = ta.x0 < 0 ? 0 : (int)ta.x0 / 32, x1 = ta.x1 > 639 ? 19 : (int)ta.x1 / 32;
+		int y0 = ta.y0 < 0 ? 0 : (int)ta.y0 / 32, y1 = ta.y1 > 479 ? 14 : (int)ta.y1 / 32;
+		ta.bytes += 12 + ta.corners * 24;
+		if ( ta.x1 >= 0 && ta.y1 >= 0 ) {
+			for ( i = y0; i <= y1; i++ ) { for ( k = x0; k <= x1; k++ ) { ta.n[list][i][k]++; } }
+		}
+		ta.corners = 0;
+		if ( !end ) { taCorner( list, x, y, 0 ); ta.corners = 2; }      /* the next part repeats two */
+	}
+}
+static void taEnd( void ) {
+	int l, i, k, room = 0, all = 300 * ( 16 + 16 + 8 ) * 4 * 3;
+	for ( l = 0; l < 3; l++ ) {
+		for ( i = 0; i < 15; i++ ) {
+			for ( k = 0; k < 20; k++ ) { room += ( ta.n[l][i][k] ? ( ta.n[l][i][k] - 1 ) / ( taBlock[l] - 1 ) : 0 ) * taBlock[l] * 4; }
+		}
+	}
+	if ( ta.bytes > ta.most ) { ta.most = ta.bytes; }
+	if ( room > ta.mostRoom ) { ta.mostRoom = room; }
+	if ( ta.bytes > TA_KB * 1024 || room > all ) {
+		if ( ta.over++ < 20 ) { printf( "[TA] TOO MUCH in picture %d: %d KB of %d, pointers %d of %d\n", frames, ta.bytes / 1024, TA_KB, room, all ); }
+	}
+	if ( ta.bytes > taken ) { printf( "[TA] counted %d, needs %d\n", taken, ta.bytes ); }
+	if ( frames % 120 == 119 ) { printf( "[TA] most so far: %d KB of %d, pointers %d of %d, %d too much\n", ta.most / 1024, TA_KB, ta.mostRoom, all, ta.over ); }
+	memset( ta.n, 0, sizeof( ta.n ) );
+	ta.bytes = ta.corners = 0;
+}
+#else
+#define taCorner( list, x, y, end )
+#define taEnd()
+#endif
+
 static void fill( pvr_vertex_t *o, const rtVertex_t *v, int end ) {
 	o->flags = end ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
 	o->x = v->x;
@@ -180,7 +232,9 @@ void RTB_BeginFrame( void ) {
 	wait[0] = buffer;
 	wait[1] = bufferEnd;
 	lastList = -1;
-	triangles = blendTris = corners = 0;
+	blendRoom = ( taken - takenOpaque ) + 4 * 1024;
+	if ( blendRoom > TA_KB * 512 ) { blendRoom = TA_KB * 512; }
+	triangles = blendTris = corners = taken = takenOpaque = 0;
 }
 
 /* Joins neighbouring triangles to strips: half of the corners for the chip, and for its memory.
@@ -189,7 +243,7 @@ void RTB_BeginFrame( void ) {
 #define MAXSTRIP 6144
 static unsigned short strip[MAXSTRIP];
 extern int rt_sameTriangles;
-static int stripsOf, stripsNow;
+static int stripsOf, stripsNow, stripsBytes;
 static inline int has( const unsigned short *t, int a, int b ) {       /* the third corner, if a and b are corners */
 	if ( t[0] == a ) { return t[1] == b ? t[2] : t[2] == b ? t[1] : -1; }
 	if ( t[1] == a ) { return t[0] == b ? t[2] : t[2] == b ? t[0] : -1; }
@@ -199,7 +253,9 @@ static inline int has( const unsigned short *t, int a, int b ) {       /* the th
 static int strips( const unsigned short *t, int count ) {
 	const unsigned short *end = t + count;
 	int n = 0;
+	stripsBytes = 0;
 	while ( t < end ) {
+		int first = n;
 		int a = t[0], b = t[1], c = t[2], next = -1;
 		t += 3;
 		if ( t < end && a != b && b != c && a != c ) {
@@ -227,6 +283,10 @@ static int strips( const unsigned short *t, int count ) {
 			next = t < end ? has( t, b, c ) : -1;
 		}
 		strip[n - 1] |= LAST;
+		{       /* the chip cuts it to parts of six triangles: 12 bytes each, and two corners more */
+			int parts = ( n - first + 3 ) / 6;
+			stripsBytes += parts * 12 + ( n - first + 2 * ( parts - 1 ) ) * 24;
+		}
 	}
 	return n;
 }
@@ -255,7 +315,7 @@ static void packHeader( uint32_t *o, const rtState_t *s ) {
 /* The two waiting lists share one buffer. Blended triangles have to keep their
  * order, so they are written downwards as whole packets and sent from the top. */
 void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned short *idx, int count ) {
-	int i, n, fresh;
+	int i, n, fresh, keep;
 	while ( count > MAXSTRIP ) {
 		stripsOf = 0;
 		RTB_Triangles( s, v, idx, MAXSTRIP );
@@ -271,7 +331,17 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 		n = stripsNow = strips( idx, count );
 		stripsOf = count;
 	}
+	keep = s->depth == RT_DEPTH_ALWAYS ? 64 : TA_FLAT;
+	if ( s->list == RT_LIST_OPAQUE && blendRoom > taken - takenOpaque ) {
+		keep += blendRoom - ( taken - takenOpaque );     /* still to come */
+	}
+	if ( taken + stripsBytes > TA_KB * 1024 - keep ) {
+		dropped += count / 3;
+		return;
+	}
+	taken += stripsBytes;
 	if ( s->list == RT_LIST_OPAQUE ) {
+		takenOpaque += stripsBytes;
 		if ( fresh ) {
 			pvr_poly_hdr_t *h = (pvr_poly_hdr_t *)pvr_dr_target( dr ), tmp;
 			header( &tmp, s );
@@ -282,12 +352,14 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 		for ( i = 0; i < n; i++ ) {
 			pvr_vertex_t *o = pvr_dr_target( dr );
 			fill( o, &v[strip[i] & ~LAST], strip[i] & LAST );
+			taCorner( 0, o->x, o->y, strip[i] & LAST );
 			pvr_dr_commit( o );
 		}
 	} else {
 		int words = ( n + fresh ) * PACK;
 		uint32_t *o;
 		if ( wait[0] + words > wait[1] ) {
+			taken -= stripsBytes;
 			dropped += count / 3;
 			return;
 		}
@@ -309,7 +381,7 @@ void RTB_Triangles( const rtState_t *s, const rtVertex_t *v, const unsigned shor
 	lastList = s->list;
 }
 
-static void submit( const uint32_t *p ) {
+static void submit( const uint32_t *p, int list ) {
 	uint32_t *o = (uint32_t *)pvr_dr_target( dr );
 	if ( !p[0] ) {
 		o[0] = p[1];
@@ -326,6 +398,7 @@ static void submit( const uint32_t *p ) {
 		o[5] = p[4];
 		o[6] = p[5];
 		o[7] = 0;
+		taCorner( list, ( (const float *)p )[1], ( (const float *)p )[2], p[0] >> 31 );
 	}
 	pvr_dr_commit( o );
 }
@@ -337,15 +410,16 @@ void RTB_EndFrame( void ) {
 	pvr_list_finish();
 	pvr_list_begin( PVR_LIST_PT_POLY );
 	pvr_dr_init( &dr );
-	for ( p = buffer; p < wait[0]; p += PACK ) { submit( p ); }
+	for ( p = buffer; p < wait[0]; p += PACK ) { submit( p, 1 ); }
 	pvr_dr_finish();
 	pvr_list_finish();
 	pvr_list_begin( PVR_LIST_TR_POLY );
 	pvr_dr_init( &dr );
-	for ( p = bufferEnd - PACK; p >= wait[1]; p -= PACK ) { submit( p ); }
+	for ( p = bufferEnd - PACK; p >= wait[1]; p -= PACK ) { submit( p, 2 ); }
 	pvr_dr_finish();
 	pvr_list_finish();
 	pvr_scene_finish();
+	taEnd();
 	busy += timer_us_gettime64() - started;
 	{
 		uint64_t t = timer_us_gettime64();

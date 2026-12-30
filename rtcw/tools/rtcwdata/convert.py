@@ -671,12 +671,13 @@ menuDef {{ name "{name}" visible 0 fullscreen 0 rect 100 125 443 340 focusColor 
 	itemDef {{ name window rect 0 2 443 296 style WINDOW_STYLE_FILLED border 1 bordercolor .5 .5 .5 .5
 		forecolor 1 1 1 1 backcolor 0 0 0 .6 visible 1 decoration }}
 	itemDef {{ name layout type ITEM_TYPE_MULTI text "Layout:" cvar "rt_layout"
-		cvarFloatList {{ "Standard" 0 "Buttons A B X Y move" 1 "Stick moves" 2 }} rect 62 10 320 13 {row} }}
-	itemDef {{ name speed type ITEM_TYPE_SLIDER text "Look Speed:" cvarfloat "sensitivity" 5 1 11 rect 62 26 320 13 {row} }}
-	itemDef {{ name invert type ITEM_TYPE_YESNO text "Invert Up and Down:" cvar "rt_invert" rect 62 42 320 13 {row} }}
-	itemDef {{ name run type ITEM_TYPE_YESNO text "Always Run:" cvar "cl_run" rect 62 58 320 13 {row} }}
+		cvarFloatList {{ "Standard" 0 "Buttons A B X Y move" 1 "Stick moves" 2 }} rect 62 8 320 12 {row} }}
+	itemDef {{ name speed type ITEM_TYPE_SLIDER text "Look Speed:" cvarfloat "sensitivity" 5 1 11 rect 62 22 320 12 {row} }}
+	itemDef {{ name invert type ITEM_TYPE_YESNO text "Invert Up and Down:" cvar "rt_invert" rect 62 36 320 12 {row} }}
+	itemDef {{ name aim type ITEM_TYPE_YESNO text "Aim Help:" cvar "rt_aimhelp" rect 62 50 320 12 {row} }}
+	itemDef {{ name run type ITEM_TYPE_YESNO text "Always Run:" cvar "cl_run" rect 62 64 320 12 {row} }}
 	itemDef {{ name change type ITEM_TYPE_MULTI text "Take New Weapon:" cvar "cg_autoswitch"
-		cvarFloatList {{ "Never" 0 "Always" 1 "If New" 2 "If Better" 3 "New or Better" 4 "New and Better" 5 }} rect 62 74 320 13 {row} }}"""]
+		cvarFloatList {{ "Never" 0 "Always" 1 "If New" 2 "If Better" 3 "New or Better" 4 "New and Better" 5 }} rect 62 78 320 12 {row} }}"""]
 
     def text(x, y, what, color="1 1 1 1"):
         out.append(f"""	itemDef {{ name keys rect {x} {y} 150 12 {what} style 0 textscale .2 textalign 0 textalignx 0 textaligny 10

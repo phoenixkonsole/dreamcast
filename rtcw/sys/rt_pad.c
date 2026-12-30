@@ -83,7 +83,7 @@ float RT_PadStick( float down, int menu ) {
 
 /* ---- what the menus change stays on the memory card */
 static const struct { const char *name, *normal; } kept[] = {     /* normal: the title does not know those of the game itself */
-	{ "rt_layout" }, { "rt_invert" }, { "sensitivity" }, { "cl_run" }, { "s_volume" }, { "s_musicvolume" }, { "r_dynamiclight" },
+	{ "rt_layout" }, { "rt_invert" }, { "rt_aimhelp", "1" }, { "sensitivity" }, { "cl_run" }, { "s_volume" }, { "s_musicvolume" }, { "r_dynamiclight" },
 	{ "r_fastsky" }, { "r_gamma" }, { "cg_autoswitch", "2" }, { "cg_markTime", "20000" }, { "cg_brassTime", "1250" },
 	{ "cg_coronafardist", "1536" }, { "cg_wolfparticles", "1" }, { "cg_particleDist", "1024" }, { "cg_cursorHints", "1" },
 	{ "cg_drawCrosshair", "4" }, { "cg_crosshairSize", "24" }, { "cg_crosshairAlpha", "0.5" }, { "cg_hudAlpha", "0.8" },
