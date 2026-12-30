@@ -6,7 +6,7 @@
 #define ROT3(f) { VEC3(f) r->t = T_ROT; }
 #define OBJ(e) { Obj *x_ = (e); r->t = T_OBJ; r->o = x_; }
 static void give(Val *to, Val v) { assign(to, &v); drop(&v); }
-static Obj *cameraman, *paint_; static int uionly; static struct { Obj *of; int name; Val v; } notes_[64]; static int nnotes;
+static Obj *cameraman, *paint_; static int uionly;
 static Val transform(const float (*m)[4]) { float a[3], t[3], s[3]; apart(m, a, t, s); Val v = make(ID("Transform")); put(&v, ID("Rotation"), rot(t)); put(&v, ID("Translation"), vec(a)); put(&v, ID("Scale3D"), vec(s)); return v; }
 static void parts3(Val *v, float *a, float *t, float *s) { static const float o[3], one[3] = { 1, 1, 1 }; Val *x = part(v, ID("Translation")), *y = part(v, ID("Rotation")), *z = part(v, ID("Scale3D")); memcpy(a, x ? x->v : o, 12); memcpy(t, y ? y->v : o, 12); memcpy(s, z ? z->v : one, 12); }
 /* actors */
@@ -64,7 +64,6 @@ GP(K2_GetComponentLocation, 0) float f[3]; place_(p, f); VEC3(f) }
 GP(K2_GetComponentRotation, 0) float t[3]; where(p); apart((const float (*)[4])p->w, NULL, t, NULL); ROT3(t) }
 GP(K2_GetComponentScale, 0) float t[3]; where(p); apart((const float (*)[4])p->w, NULL, NULL, t); VEC3(t) }
 GP(K2_GetComponentToWorld, 0) where(p); *r = transform((const float (*)[4])p->w); }
-GP(GetSocketLocation, 0) float f[3]; place_(p, f); VEC3(f) }
 GP(K2_SetRelativeLocation, 1) memcpy(p->at, a[0]->v, 12); tellplace(p); }
 GP(K2_SetRelativeRotation, 1) memcpy(p->turn, a[0]->v, 12); tellplace(p); }
 GP(K2_SetRelativeLocationAndRotation, 2) memcpy(p->at, a[0]->v, 12); memcpy(p->turn, a[1]->v, 12); tellplace(p); }
@@ -82,7 +81,6 @@ GP(K2_SetWorldTransform, 1) float x[3], t[3], s[3]; parts3(a[0], x, t, s); world
 GP(SetWorldScale3D, 1) worldpart(p, NULL, NULL, a[0]->v); }
 GP(K2_DestroyComponent, 0) unpart(p); }
 GP(GetAttachParent, 0) OBJ(p->up ? p->up->o : NULL) }
-GP(K2_AttachToComponent, 1) Piece *u = a[0]->t == T_OBJ ? PART(a[0]->o) : NULL; if (!u || u == p) { BOOL(0) return; } int snap = n > 2 && a[2]->i == 2; float w[3][4]; where(p); memcpy(w, p->w, sizeof w); hang(p, u); p->bone = -1; if (snap) { memset(p->at, 0, 12); memset(p->turn, 0, 12); tellplace(p); } else setworld(p, (const float (*)[4])w); BOOL(1) }
 GP(K2_DetachFromComponent, 0) float w[3][4]; where(p); memcpy(w, p->w, sizeof w); hang(p, NULL); setworld(p, (const float (*)[4])w); }
 G(SetVisibility, 1) Piece *p = PART(me); if (!p) { set(me, ID("Visibility"), whole(a[0]->i)); return; } set(me, ID("bVisible"), yes(a[0]->i)); light_(p); if (n > 1 && a[1]->i) for (int i = 0; i < p->a->nparts; i++) { Piece *u = p->a->part[i]->up; while (u && u != p) u = u->up; if (u) { set(p->a->part[i]->o, ID("bVisible"), yes(a[0]->i)); light_(p->a->part[i]); } } }
 G(SetHiddenInGame, 1) set(me, ID("bHiddenInGame"), yes(a[0]->i)); if (PART(me)) light_(PART(me)); }
@@ -90,7 +88,6 @@ G(IsVisible, 0) BOOL(geti(me, ID("bVisible"), geti(me, ID("Visibility"), 0) != 1
 GP(SetCollisionEnabled, 1) p->on = a[0]->i; p->moved = 1; }
 GP(SetCollisionResponseToAllChannels, 1) p->block = a[0]->i == 2 ? ~0u : 0; p->notice = a[0]->i == 1 ? ~0u : 0; p->moved = 1; }
 GP(SetCollisionResponseToChannel, 2) uint32_t b = 1u << (a[0]->i & 31); p->block = a[1]->i == 2 ? p->block | b : p->block & ~b; p->notice = a[1]->i == 1 ? p->notice | b : p->notice & ~b; p->moved = 1; }
-GP(SetSimulatePhysics, 1) p->sim = a[0]->i; p->calm = 0; }
 static void impulse(Piece *p, const float *v, int direct) { where(p); float k = direct ? 1 : 1 / fmaxf(p->r * p->r * p->r * .0015f, 1); for (int i = 0; i < 3; i++) { p->vel[i] += v[i] * k; p->spin[i] += v[(i + 1) % 3] * k * .5f; } float l = sqrtf(dot3(p->vel, p->vel)); if (l > 3000) for (int i = 0; i < 3; i++) p->vel[i] *= 3000 / l; p->calm = 0; }
 GP(AddImpulse, 1) impulse(p, a[0]->v, n > 2 && a[2]->i); }
 GP(AddImpulseAtLocation, 1) impulse(p, a[0]->v, 0); }
@@ -143,8 +140,8 @@ G(GetObjectName, 1) const char *s = a[0]->t == T_OBJ && a[0]->o ? a[0]->o->name 
 static int tracetype(int query) { return query == 0 ? 3 : query == 1 ? 4 : query + 12; }
 G(LineTraceSingle, 8) Hit h; ray(a[1]->v, a[2]->v, tracetype(a[3]->i), ~0u, n > 8 && a[8]->i ? walker(me) : NULL, &h); give(a[7], hitval(&h, a[1]->v, a[2]->v, NULL)); BOOL(h.hit) }
 G(SphereTraceSingle, 9) Hit h; ray(a[1]->v, a[2]->v, tracetype(a[4]->i), ~0u, n > 9 && a[9]->i ? walker(me) : NULL, &h); give(a[8], hitval(&h, a[1]->v, a[2]->v, NULL)); BOOL(h.hit) }
-G(BreakHitResult, 16) static const char *const f[] = { "bBlockingHit", "bStartPenetrating", "Time", "Distance", "Location", "ImpactPoint", "Normal", "ImpactNormal", "PhysMaterial", "Actor", "Component", "BoneName", "Item", "ElementIndex", "FaceIndex", "TraceStart", "TraceEnd" };
-    static int id[17], done; if (!done) { done = 1; for (int i = 0; i < 17; i++) id[i] = name_id(f[i]); } int k = 1; for (int i = 0; i < 17 && k < n; i++) { if ((i == 3 && n < 17) || (i == 13 && n < 18)) continue; Val *v = part(a[0], id[i]); if (v) assign(a[k], v); k++; } }
+G(BreakHitResult, 14) static const char *const f[] = { "bBlockingHit", "bStartPenetrating", "Time", "Distance", "Location", "ImpactPoint", "Normal", "ImpactNormal", "PhysMaterial", "Actor", "Component", "BoneName", "Item", "ElementIndex", "FaceIndex", "TraceStart", "TraceEnd" };
+    static int id[17], done; if (!done) { done = 1; for (int i = 0; i < 17; i++) id[i] = name_id(f[i]); } int k = 1; for (int i = 0; i < 17 && k < n; i++) { if ((i == 3 && n < 17) || (i == 13 && n < 18) || (i == 14 && n < 16)) continue; Val *v = part(a[0], id[i]); if (v) assign(a[k], v); k++; } }
 /* timelines, sounds */
 static void go(Obj *o, int start, int back) { if (o && o->kind == K_LINE) { Line *l = o->thing; l->back = back; if (start) l->at = back ? l->length : 0; l->on = 1; } }
 static void hear(Val *s, float loud) { if (s->t == T_OBJ && s->o && s->o->kind == K_ASSET && s->o->thing && game.sound && loud > .01f) { typeof(things) t = s->o->thing; if (t->what == 1) game.sound(t->i, loud > 1 ? 1 : loud); } }
@@ -196,15 +193,10 @@ G(MakeTimespan, 4) Val v = make(ID("Timespan")); put(&v, ID("Ticks"), num(F(0) *
 G(BreakTimespan, 5) float s = field(a[0], ID("Ticks"), 0); int k = (int)s; give(a[1], whole(k / 86400)); give(a[2], whole(k / 3600 % 24)); give(a[3], whole(k / 60 % 60)); give(a[4], whole(k % 60)); if (n > 5) give(a[5], whole((int)((s - k) * 1000))); }
 G(FromSeconds, 1) Val v = make(ID("Timespan")); put(&v, ID("Ticks"), num(F(0))); *r = v; }
 G(MakeVector2D, 2) Val v = make(ID("Vector2D")); put(&v, ID("X"), num(F(0))); put(&v, ID("Y"), num(F(1))); *r = v; } G(BreakVector2D, 3) give(a[1], num(field(a[0], ID("X"), 0))); give(a[2], num(field(a[0], ID("Y"), 0))); }
-/* what somebody with a mind remembers */
-static void note(Obj *o, Val **a) { for (int i = 0; i < nnotes; i++) if (notes_[i].of == o && notes_[i].name == a[0]->i) { give(&notes_[i].v, copy(a[1])); return; } if (nnotes < 64) { notes_[nnotes].of = o; notes_[nnotes].name = a[0]->i; notes_[nnotes++].v = copy(a[1]); } }
-static Val *noted(Obj *o, int name) { for (int i = 0; i < nnotes; i++) if (notes_[i].of == o && notes_[i].name == name) return &notes_[i].v; return NULL; }
-#define NOTE(k) G(SetValueAs##k, 2) note(me, a); } G(GetValueAs##k, 1) Val *v = noted(me, a[0]->i); if (v) *r = copy(v); }
-NOTE(Vector) NOTE(Object) NOTE(Bool) NOTE(Float) NOTE(Int) NOTE(Enum) NOTE(Name) NOTE(Rotator)
-static Obj *mind(Obj *o) { if (o && is_a(o, ID("Pawn")) && geto(o, ID("Controller"))) o = geto(o, ID("Controller")); return o; }     /* the controller stands for its blackboard */
-G(GetBlackboard, 0) OBJ(mind(n ? a[0]->o : me)) } G(UseBlackboard, 1) if (n > 1) give(a[1], obj(me)); BOOL(1) } G(RunBehaviorTree, 1) BOOL(1) }
+#include "minds.h"
 /* what lies above the picture */
 #include "panes.h"
+#include "more.h"
 #undef E
 #define E(x) { #x, g_##x }
 static const struct { const char *name; Native f; } more[] = {
@@ -213,11 +205,11 @@ static const struct { const char *name; Native f; } more[] = {
     E(GetActorRightVector), E(GetActorUpVector), E(GetForwardVector), E(GetRightVector), E(GetUpVector), E(GetTransform), E(GetDistanceTo), E(K2_DestroyActor), E(SetLifeSpan),
     E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(GetComponentByClass), E(K2_GetRootComponent),
     E(ActorHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
-    E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(GetSocketLocation), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
+    E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
     E(SetRelativeScale3D), E(K2_AddRelativeLocation), E(K2_AddRelativeRotation), E(K2_AddLocalOffset), E(K2_AddLocalRotation), E(K2_AddWorldOffset), E(K2_SetWorldLocation),
-    E(K2_SetWorldRotation), E(K2_SetWorldLocationAndRotation), E(K2_SetWorldTransform), E(SetWorldScale3D), E(K2_DestroyComponent), E(GetAttachParent), E(K2_AttachToComponent),
+    E(K2_SetWorldRotation), E(K2_SetWorldLocationAndRotation), E(K2_SetWorldTransform), E(SetWorldScale3D), E(K2_DestroyComponent), E(GetAttachParent), 
     E(K2_DetachFromComponent), E(SetVisibility), E(SetHiddenInGame), E(IsVisible), E(SetCollisionEnabled), E(SetCollisionResponseToAllChannels), E(SetCollisionResponseToChannel),
-    E(SetSimulatePhysics), E(AddImpulse), E(AddImpulseAtLocation), E(SetPhysicsLinearVelocity), E(SetStaticMesh), E(CreateDynamicMaterialInstance), E(SetVectorParameterValue),
+    E(AddImpulse), E(AddImpulseAtLocation), E(SetPhysicsLinearVelocity), E(SetStaticMesh), E(CreateDynamicMaterialInstance), E(SetVectorParameterValue),
     E(SetScalarParameterValue), E(SetMaterial), E(AddMovementInput), E(Jump), E(StopJumping), E(LaunchCharacter), E(IsFalling), E(IsMovingOnGround), E(IsFlying), E(IsCrouching),
     E(StopMovementImmediately), E(SetMovementMode), E(DisableMovement), E(GetMovementComponent), E(GetPlayerController), E(GetPlayerPawn), E(GetGameMode), E(GetController),
     E(K2_GetPawn), E(GetPlayerCameraManager), E(GetCameraRotation), E(GetCameraLocation), E(GetControlRotation), E(SetControlRotation), E(AddControllerPitchInput), E(AddControllerYawInput),
@@ -235,5 +227,24 @@ static const struct { const char *name; Native f; } more[] = {
     E(SetPositionInViewport), E(PlayAnimation), E(StopAnimation), E(IsAnimationPlaying), E(RemoveAllWidgets), E(GetAllWidgetsOfClass), E(GetUserWidgetObject), E(SetText), E(GetText), E(SetPercent), E(SetIsEnabled), E(SetRenderOpacity),
     E(SetColorAndOpacity), E(SetFillColorAndOpacity), E(SetBackgroundColor), E(SetBrushColor), E(SetActiveWidgetIndex), E(IsHovered), E(SetValueAsVector), E(GetValueAsVector), E(SetValueAsObject), E(GetValueAsObject), E(SetValueAsBool), E(GetValueAsBool), E(SetValueAsFloat),
     E(GetValueAsFloat), E(SetValueAsInt), E(GetValueAsInt), E(SetValueAsEnum), E(GetValueAsEnum), E(SetValueAsName), E(GetValueAsName), E(SetValueAsRotator), E(GetValueAsRotator),
+    E(SetBlackboardValueAsVector), E(GetBlackboardValueAsVector), E(SetBlackboardValueAsObject), E(GetBlackboardValueAsObject), E(SetBlackboardValueAsBool), E(GetBlackboardValueAsBool), E(SetBlackboardValueAsFloat), E(GetBlackboardValueAsFloat), E(SetBlackboardValueAsInt), E(GetBlackboardValueAsInt), E(SetBlackboardValueAsEnum), E(GetBlackboardValueAsEnum), E(SetBlackboardValueAsName), E(GetBlackboardValueAsName), E(SetBlackboardValueAsRotator), E(GetBlackboardValueAsRotator), E(SetBlackboardValueAsString), E(GetBlackboardValueAsString), E(SetBlackboardValueAsClass), E(GetBlackboardValueAsClass), E(SetValueAsString), E(GetValueAsString), E(SetValueAsClass), E(GetValueAsClass),
+    E(GetBlackboardValueAsActor), E(ClearBlackboardValue), E(ClearValue), E(IsVectorValueSet), E(FinishExecute), E(FinishAbort), E(StopLogic), E(RestartLogic), E(CreateMoveToProxyObject), E(MoveToActor), E(MoveToLocation), E(SimpleMoveToActor), E(SimpleMoveToLocation), E(StopMovement), E(GetCurrentlyPerceivedActors), E(GetPerceivedActors), E(GetKnownPerceivedActors), E(GetPerceivedHostileActors), E(GetRandomReachablePointInRadius), E(K2_GetRandomReachablePointInRadius), E(K2_GetRandomPointInNavigableRadius), E(GetRandomPointInNavigableRadius),
+    E(PlayAnimMontage), E(Montage_Play), E(StopAnimMontage), E(Montage_Stop), E(Montage_JumpToSection), E(GetCurrentMontage), E(GetCurrentActiveMontage), E(Montage_IsPlaying),
+    E(IsAnyMontagePlaying), E(GetSocketLocation), E(GetSocketRotation), E(GetSocketTransform), E(DoesSocketExist), E(K2_AttachTo), E(K2_AttachToComponent), E(K2_AttachRootComponentTo),
+    E(K2_AttachRootComponentToActor), E(K2_AttachToActor), E(DetachFromParent), E(DetachRootComponentFromParent), E(K2_DetachFromActor), E(AddComponent), E(BoxTraceSingle),
+    E(BoxTraceSingleForObjects), E(BoxTraceMulti), E(BoxTraceMultiForObjects), E(LineTraceMulti), E(LineTraceSingleForObjects), E(SphereTraceSingleForObjects), E(SphereTraceMultiForObjects),
+    E(GetHitResultUnderCursorByChannel), E(ApplyDamage), E(ApplyPointDamage), E(ApplyRadialDamage), E(GetObjectClass), E(EqualEqual_ClassClass), E(NotEqual_ClassClass), E(IsValidClass),
+    E(ClassIsChildOf), E(DoesImplementInterface), E(GetAllActorsWithInterface), E(GetGameInstance), E(GetCharacterOwner), E(GetPawnOwner), E(GetOwningPlayerPawn), E(GetOwningPlayer),
+    E(GetOwningPawn), E(GetInputAxisValue), E(GetInputAxisKeyValue), E(GetInputAnalogKeyState), E(GetInputMouseDelta), E(SetInputMode_GameAndUI), E(SetInputMode_UIOnly), E(SetCapsuleHalfHeight),
+    E(SetCapsuleSize), E(SetCapsuleRadius), E(SetBoxExtent), E(SetSphereRadius), E(SetCollisionObjectType), E(GetCollisionObjectType), E(IsAnySimulatingPhysics), E(IsSimulatingPhysics),
+    E(SetOwnerNoSee), E(SetOnlyOwnerSee), E(SetSimulatePhysics), E(SetAllBodiesSimulatePhysics), E(SetAllBodiesBelowSimulatePhysics), E(GetChildrenComponents), E(StopMovementKeepPathing),
+    E(FInterpTo_Constant), E(VInterpTo_Constant), E(RInterpTo_Constant), E(EqualEqual_RotatorRotator), E(MakeRotFromX), E(MakeRotFromZ), E(RandomRotator), E(RandomUnitVectorInCone),
+    E(MirrorVectorByNormal), E(Multiply_RotatorInt), E(DegAcos), E(DegAsin), E(GetGlobalTimeDilation), E(SetBrushFromTexture), E(SetBrush), E(SetRenderCustomDepth), E(SetAvoidanceEnabled),
+    E(SetCastShadow), E(SetLinearDamping), E(SetAngularDamping), E(DrawDebugLine), E(SetShadowColorAndOpacity), E(SetRenderAngle), E(SetInterpolationSpeed), E(PlayWorldCameraShake),
+    E(SpawnEmitterAtLocation), E(SpawnEmitterAttached), E(SpawnDecalAtLocation), E(SetActive), E(Activate), E(Deactivate), E(SetConstraintMode), E(SetBrushFromMaterial), E(SetDecalMaterial),
+    E(SetEnableGravity), E(SetBeamTargetPoint), E(SetBeamTargetTangent), E(SetBeamSourceTangent), E(SetFloatPropertyByName), E(SetObjectPropertyByName), E(SetBytePropertyByName),
+    E(SetIntPropertyByName), E(SetBoolPropertyByName), E(SetNamePropertyByName), E(SetVectorPropertyByName), E(SetRotatorPropertyByName), E(SetStringPropertyByName), E(SetTextPropertyByName),
+    E(SetClassPropertyByName), E(SetStructurePropertyByName), E(SetLinearColorPropertyByName),
+    { "SetActorRotation", g_K2_SetActorRotation }, { "LineTraceMulti_NEW", g_LineTraceMulti }, { "SphereTraceSingle_NEW", g_SphereTraceSingle },
     { "RemoveFromViewport", g_RemoveFromParent }, { "GetPlayerCharacter", g_GetPlayerPawn }, { "GetAnimAssetPlayerTimeFromEndFraction", g_GetInstanceAssetPlayerTimeFromEndFraction }, { "GetRelevantAnimTimeRemaining", g_GetInstanceAssetPlayerTimeFromEnd }, { "LineTraceSingle_NEW", g_LineTraceSingle }, { "K2_GetActorTransform", g_GetTransform } };
 static Native game_native(const char *s) { for (unsigned i = 0; i < sizeof more / sizeof *more; i++) if (!strcmp(more[i].name, s)) return more[i].f; return NULL; }

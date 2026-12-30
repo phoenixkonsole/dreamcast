@@ -30,7 +30,7 @@ PARENTS = {"Actor": "Object", "ActorComponent": "Object", "SceneComponent": "Act
            "ArrowComponent": "PrimitiveComponent", "BillboardComponent": "PrimitiveComponent", "CameraComponent": "SceneComponent", "CineCameraComponent": "CameraComponent", "SpringArmComponent": "SceneComponent", "AudioComponent": "SceneComponent",
            "LightComponent": "SceneComponent", "PointLightComponent": "LightComponent", "SpotLightComponent": "PointLightComponent", "DirectionalLightComponent": "LightComponent", "ChildActorComponent": "SceneComponent", "SplineComponent": "PrimitiveComponent",
            "MovementComponent": "ActorComponent", "PawnMovementComponent": "MovementComponent", "CharacterMovementComponent": "PawnMovementComponent", "FloatingPawnMovement": "PawnMovementComponent", "ProjectileMovementComponent": "MovementComponent",
-           "RotatingMovementComponent": "MovementComponent", "TimelineComponent": "ActorComponent", "AIPerceptionComponent": "ActorComponent", "BlackboardComponent": "ActorComponent", "BrainComponent": "ActorComponent", "BehaviorTreeComponent": "BrainComponent",
+           "RotatingMovementComponent": "MovementComponent", "TimelineComponent": "ActorComponent", "AIPerceptionComponent": "ActorComponent", "PawnSensingComponent": "ActorComponent", "BlackboardComponent": "ActorComponent", "BrainComponent": "ActorComponent", "BehaviorTreeComponent": "BrainComponent",
            "PathFollowingComponent": "ActorComponent", "InputComponent": "ActorComponent", "StaticMeshActor": "Actor", "SkeletalMeshActor": "Actor", "CameraActor": "Actor", "CineCameraActor": "CameraActor", "Brush": "Actor", "Volume": "Brush", "TriggerVolume": "Volume",
            "BlockingVolume": "Volume", "PhysicsVolume": "Volume", "KillZVolume": "PhysicsVolume", "TriggerBase": "Actor", "TriggerBox": "TriggerBase", "TriggerSphere": "TriggerBase", "TriggerCapsule": "TriggerBase", "NavigationObjectBase": "Actor", "PlayerStart": "NavigationObjectBase",
            "TargetPoint": "Actor", "Light": "Actor", "PointLight": "Light", "SpotLight": "Light", "DirectionalLight": "Light", "AmbientSound": "Actor", "HUD": "Actor", "PlayerCameraManager": "Actor", "PlayerState": "Info", "SaveGame": "Object",
@@ -352,10 +352,13 @@ class Loaded:
             if detail == "Transform":
                 return Struct(detail, {n: Struct("Quat" if n == "Rotation" else "Vector") for n in names} | self._tags(r))
             if detail in ("LatentActionInfo", "TimerHandle"):
-                raise PakError("structure")
+                return None
             return Struct(detail, dict(zip(names, r.get(("B" if detail == "Color" else "f") * len(names)))))
         if k == "Struct" and detail == "RichCurveKey":
             return Struct(detail, dict(zip(KEY, r.get("BBBffffff"))))
+        if k == "Struct" and detail == "Box2D":
+            x, y, z, w = r.get("ffff")
+            return Struct(detail, {"Min": Struct("Vector2D", {"X": x, "Y": y}), "Max": Struct("Vector2D", {"X": z, "Y": w})})
         if k == "Struct" and detail == "IntPoint":
             return Struct(detail, dict(zip("XY", r.get("ii"))))
         if k == "Struct" and detail == "Vector4":

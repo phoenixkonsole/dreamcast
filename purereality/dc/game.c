@@ -5,22 +5,22 @@
 #include "game.h"
 #include "pr.c"
 #include "live.h"
-enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP, K_LEAF };
+enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP, K_LEAF, K_THOUGHT };
 enum { S_NONE, S_BOX, S_BALL, S_PILL, S_SOLID };
 typedef struct Piece Piece; typedef struct Actor Actor; typedef struct Line Line; typedef struct Anim Anim;
 typedef struct { float t; Piece *part; float at[3], n[3]; int hit; } Hit;
 typedef struct { uint16_t nv, nt; const uint8_t *v, *t; float low[3], high[3]; } Solid;
 struct Piece {
-    Obj *o; Actor *a; Piece *up, *kid, *next; int16_t bone, model, figure, anim; uint8_t scene, shape, on, type, sim, stale, moved, dark, calm, tells; uint32_t block, notice;
+    Obj *o; Actor *a; Piece *up, *kid, *next; int16_t bone, model, figure, anim; uint8_t limp, scene, shape, on, type, sim, stale, moved, dark, calm, tells; uint32_t block, notice;
     float dims[3], at[3], turn[3], size[3], w[3][4], mid[3], was[3], r, late, vel[3], spin[3]; const float *socket; Anim *play; int person; Piece **with; uint16_t nwith, roomwith; Obj *board;         /* with: what it touches now */
 };
 struct Line { Obj *o; Actor *a; const uint8_t *data; float at, rate, length; uint8_t on, back, loop; uint16_t name; };
-struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; };
+struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; const struct Montage *mont; float mtime, mrate, mblend; uint8_t mout, said; };
 struct Actor {
     Obj *o; Piece *root, **part; int nparts; Line **line; int nlines; Piece *walk; float vel[3], push[3], air, gaze[3]; uint8_t mode, jump, jumps, listens, deaf, spawned, launched, ready; float launch[3]; Piece *floor; float dies, late, mid[3], r; uint8_t wide, rest, dark;
 };
 Game game;
-static Scene *scene; static Solid *solids; static int nsolids; static const uint8_t **kinds, **singles; static struct { const uint8_t *lines, *keys, *axes, *ears, *anim, *pane; } *ways; static int nsingles; static struct { uint8_t what; int16_t i; } *things;
+static Scene *scene; static Solid *solids; static int nsolids; static const uint8_t **kinds, **singles; static struct { const uint8_t *lines, *keys, *axes, *ears, *anim, *pane, *spares; } *ways; static int nsingles; static struct { uint8_t what; int16_t i; } *things;
 static struct { int n; const float *m; const int16_t *h; float back[3][4], low[2], high[2]; } *lands; static int nlands;
 static struct { uint32_t type, block, notice; } *matters; static const uint8_t *tris; static int ntris;
 static struct { float x, y, cell; int nx, ny; uint32_t *from; uint16_t *what; } grid;
@@ -305,7 +305,7 @@ static void listeners(Actor *a) {
     const uint8_t *k = ways[a->o->cls].ears; int m = g2(&k);
     while (m--) { int c = g2(&k), l = g2(&k), f = g2(&k); Obj *q = geto(a->o, c); Val *v = var(q, l); if (!v) continue; Arr *x = arr(v); Val d = zero(T_DELEGATE), *z; d.o = a->o; d.h = f; int known = 0; for (int i = 0; x && i < x->n; i++) known |= same(&x->v[i], &d); if (x && !known && (z = room(x))) *z = d; }
 }
-static void light_(Piece *p) { p->dark = geti(p->o, ID("bHiddenInGame"), 0) || !geti(p->o, ID("bVisible"), 1); }        /* whether it is to be seen: asked when it changes */
+static void light_(Piece *p) { p->dark = geti(p->o, ID("bHiddenInGame"), 0) || !geti(p->o, ID("bVisible"), 1) || (player && geti(p->o, p->a->o == player ? ID("bOwnerNoSee") : ID("bOnlyOwnerSee"), 0)); }        /* whether it is to be seen: asked when it changes */
 static void show_(Piece *p) { track(p); p->tells = geti(p->o, ID("bGenerateOverlapEvents"), 1); light_(p); if (p->figure >= 0) figureof(p); }
 static Obj *spawn(int cls, const float *at, const float *turn, const float *size) {
     if (pr.nactor == MAXACTOR) { int k = 0; for (int i = 0; i < pr.nactor; i++) if (!pr.actor[i]->gone) pr.actor[k++] = pr.actor[i]; pr.nactor = k; if (k == MAXACTOR) { printf("PR too many actors\n"); return NULL; } }
@@ -313,7 +313,7 @@ static Obj *spawn(int cls, const float *at, const float *turn, const float *size
     if (a->root) { if (at) memcpy(a->root->at, at, 12); if (turn) memcpy(a->root->turn, turn, 12); if (size) for (int i = 0; i < 3; i++) a->root->size[i] *= size[i]; }
     for (int i = 0; i < a->nparts; i++) show_(a->part[i]); if (a->root) tellplace(a->root); a->dark = geti(o, ID("bHidden"), 0); return o;
 }
-static void possess(Obj *who, Obj *pawn) { set(who, ID("Pawn"), obj(pawn)); if (pawn) set(pawn, ID("Controller"), obj(who)); }
+static void possess(Obj *who, Obj *pawn) { set(who, ID("Pawn"), obj(pawn)); if (!pawn) return; set(pawn, ID("Controller"), obj(who)); Actor *a = ACTOR(pawn); if (a && a->root && who != boss) { float t[3]; where(a->root); apart((const float (*)[4])a->root->w, NULL, t, NULL); set(who, ID("ControlRotation"), rot(t)); } }
 static void board(Piece *p);
 static void born(Obj *o) {
     Actor *a = ACTOR(o); if (!a || a->ready) return; if (a->spawned) happen(o, n_build, NULL, 0); if (o->gone) return; a->ready = 1; if (a->walk) set(a->walk->o, ID("MovementMode"), whole(1)); listeners(a); for (int i = 0; i < a->nparts; i++) if (is_a(a->part[i]->o, ID("WidgetComponent"))) board(a->part[i]);
@@ -379,7 +379,10 @@ static void now(Anim *m, int state, Now *w) {
     if (kind == 1 || k == 0) { ROW(0, 0, 1) w->n = 1; } else if (k == n) { ROW(n - 1, 0, 1) w->n = 1; } else { float g = next > at_ ? (x - at_) / (next - at_) : 0; ROW(k - 1, 0, 1 - g) ROW(k, 1, g) w->n = 2; }
     for (int i = 0; i < w->n; i++) { const uint8_t *q = moveof(m->told, w->move[i]); float l = gf(&q), s = gf(&q); w->length += w->weight[i] * l / (s > 0 ? s : 1); }
 }
-static int animmix(Piece *p, Mix *x) {       /* the movements that count at the moment */
+static int montmix(const Piece *p, Mix *x, int n);
+static int animmix_(Piece *p, Mix *x);
+static int animmix(Piece *p, Mix *x) { int n = animmix_(p, x); return p->play && p->play->mont ? montmix(p, x, n) : n; }
+static int animmix_(Piece *p, Mix *x) {       /* the movements that count at the moment */
     Anim *m = p->play; if (!m) return 0; if (!m->data) { x[0].move = 0; x[0].weight = 1; x[0].time = m->told && *m->told ? m->time * gf(&(const uint8_t *){ m->told + 1 }) : 0; return 1; } Now a; now(m, m->state, &a); int n = 0; float g = m->fade > 0 && m->last >= 0 ? 1 - m->fading / m->fade : 1;
     for (int i = 0; i < a.n; i++) { const uint8_t *q = moveof(m->told, a.move[i]); x[n].move = a.move[i]; x[n].time = m->time * gf(&q); x[n++].weight = a.weight[i] * g; }
     if (g < 1) { now(m, m->last, &a); for (int i = 0; i < a.n && n < 4; i++) { const uint8_t *q = moveof(m->told, a.move[i]); x[n].move = a.move[i]; x[n].time = m->lasttime * gf(&q); x[n++].weight = a.weight[i] * (1 - g); } }
@@ -389,8 +392,9 @@ static void notify(Anim *m, int move, float a, float b, int wrapped) {
     const uint8_t *q = moveof(m->told, move); float l = gf(&q); gf(&q); int n = *q++; Obj *who = m->o ? m->o : m->p->a->o; while (n--) { float t = l > 0 ? gf(&q) / l : 0; int name = g2(&q), s = (int16_t)g2(&q); if (t > 1) t = 1; if (wrapped ? t > a || t <= b : t > a && t <= b) { if (s >= 0 && game.sound) game.sound(s, 1); happen(who, name, NULL, 0); } }
 }
 static float left(Anim *m, const Now *w) { return w->length > 0 ? (1 - m->time) * w->length / fmaxf(w->rate, 1e-3f) : 0; }
+#include "montage.h"
 static void animtick(Piece *p, float dt) {      /* time: how much of the movement is over, 0 to 1 */
-    Anim *m = p->play; Obj *o = m->o; if (geti(p->o, ID("bPauseAnims"), 0)) return; dt *= getf(p->o, ID("GlobalAnimRateScale"), 1);
+    Anim *m = p->play; Obj *o = m->o; if (p->limp) { limp_(p, dt); return; } if (geti(p->o, ID("bPauseAnims"), 0)) return; if (m->mont) monttick(p, dt); dt *= getf(p->o, ID("GlobalAnimRateScale"), 1);
     if (!m->data) { if (m->told && *m->told) { const uint8_t *q = m->told; q++; float l = gf(&q), s = gf(&q), was = m->time; if (l > 0) { m->time += dt * s * m->fade / l; int w = m->time > 1; m->time = m->fading ? m->time - floorf(m->time) : fminf(m->time, 1); if (was < 1) notify(m, 0, was, m->time, w && m->fading); } } return; }
     Val v = num(dt); happen(o, ID("BlueprintUpdateAnimation"), &v, 1); if (o->gone) return; Now w;
     for (int turns = 0; turns < 3; turns++) {
@@ -528,6 +532,7 @@ static void camera(float dt) {
 }
 
 /* ------------------------------------------------------------- buttons */
+static const Pad *pad_;
 static void listen(Obj *o, const Pad *p, uint32_t down, uint32_t up, int paused) {
     Actor *a = ACTOR(o); if (!a) return; const uint8_t *k = ways[o->cls].keys; int m = g2(&k); Val none_ = zero(T_NONE);
     while (m--) { int b = g2(&k), when = *k++, always = *k++, f = g2(&k); if ((!paused || always) && (when == 0 ? down & b : when == 1 ? up & b : 0) && !o->gone) happen(o, f, &none_, 1); }
@@ -537,12 +542,12 @@ static void listen(Obj *o, const Pad *p, uint32_t down, uint32_t up, int paused)
 
 /* ---------------------------------------------------------------- all */
 void game_step(float dt, const Pad *pad) {
-    frame_++; game.moving = 0; dt *= slow; pr.dt = dt; uint32_t down = pad->buttons & ~before, up = before & ~pad->buttons; before = pad->buttons; int paused = game.paused; Obj *who[3] = { boss, script_, player };
+    frame_++; pad_ = pad; game.moving = 0; dt *= slow; pr.dt = dt; uint32_t down = pad->buttons & ~before, up = before & ~pad->buttons; before = pad->buttons; int paused = game.paused; Obj *who[3] = { boss, script_, player };
     for (int i = 0; i < 3; i++) if (who[i] && !who[i]->gone && !(uionly && i != 1) && !(ACTOR(who[i]) && ACTOR(who[i])->deaf)) listen(who[i], pad, down, up, paused);
     for (int i = 0; i < pr.nactor; i++) { Obj *o = pr.actor[i]; Actor *a = ACTOR(o); if (a && a->listens && o != boss && o != player && o != script_) listen(o, pad, down, up, paused); }
     widgets(dt, pad, down); if (game.paused) { camera(0); goto pictures; }
     if (boss) { gaze[0] = level_(gaze[0]); if (gaze[0] > 89.9f) gaze[0] = 89.9f; if (gaze[0] < -89.9f) gaze[0] = -89.9f; gaze[1] = level_(gaze[1]); set(boss, ID("ControlRotation"), rot(gaze)); }
-    int n = pr.nactor; Val v = num(dt); for (int i = 0; i < n && i < pr.nactor; i++) {
+    thinking(dt); int n = pr.nactor; Val v = num(dt); for (int i = 0; i < n && i < pr.nactor; i++) {
         Obj *o = pr.actor[i]; Actor *a = ACTOR(o); if (!a || !a->ready) continue; happen(o, n_tick, &v, 1); if (o->gone) continue;
         for (int j = 0; j < a->nparts && !o->gone; j++) { Piece *p = a->part[j]; if (!p->scene && !p->o->gone && is_a(p->o, ID("MovementComponent"))) { if (is_a(p->o, ID("CharacterMovementComponent"))) { if (p == a->walk) walktick(a, dt); } else flytick(a, p, dt); } }
         for (int j = 0; j < a->nparts && !o->gone; j++) { if (a->part[j]->play && !a->part[j]->o->gone) animtick(a->part[j], dt); if (a->part[j]->sim && a->part[j]->shape) falltick(a->part[j], dt); }
@@ -558,7 +563,7 @@ pictures:
     static Person crowd[PEOPLE_MOST]; static int before_; game.person = crowd; game.npeople = 0;
     for (int i = 0; i < nparts; i++) {
         Piece *p = parts_[i]; if (!p || (p->model < 0 && p->person < 0)) continue; if (p->dark || p->a->dark) continue; where(p);
-        if (p->model >= 0) { const Placed *o = &scene->placed[p->model]; const Mesh *q = &scene->mesh[o->mesh[0]]; float big = 0; for (int j = 0; j < 3; j++) { float l = p->w[0][j] * p->w[0][j] + p->w[1][j] * p->w[1][j] + p->w[2][j] * p->w[2][j]; if (l > big) big = l; } if (big < 1e-6f) continue; if (shown == nspare) { static int told; if (!told++) printf("PR more things than can be shown\n"); continue; } Placed *d = &spare[shown++]; *d = *o; d->m = (const float (*)[4])p->w; through(d->middle, (const float (*)[4])p->w, q->middle); d->reach = q->reach * sqrtf(big); }
+        if (p->model >= 0) { const Placed *o = &scene->placed[p->model]; const Mesh *q = &scene->mesh[o->mesh[0]]; float big = 0; for (int j = 0; j < 3; j++) { float l = p->w[0][j] * p->w[0][j] + p->w[1][j] * p->w[1][j] + p->w[2][j] * p->w[2][j]; if (l > big) big = l; } if (big < 1e-6f) continue; float mid[3], reach = q->reach * sqrtf(big), z = 0; through(mid, (const float (*)[4])p->w, q->middle); for (int j = 0; j < 3; j++) z += (mid[j] - game.eye[j]) * (game.at[j] - game.eye[j]) * .01f; float side_ = 0; for (int j = 0; j < 3; j++) { float e = mid[j] - game.eye[j]; side_ += e * e; } side_ = side_ - z * z; float w_ = fmaxf(z, 0) * 1.4f + reach * 1.8f; if (z < -reach || z - reach > 9000 || side_ > w_ * w_) continue;        /* behind the eye, too far away, or beside the picture */ if (shown == nspare) { static int told; if (!told++) printf("PR more things than can be shown\n"); continue; } Placed *d = &spare[shown++]; *d = *o; d->m = (const float (*)[4])p->w; memcpy(d->middle, mid, 12); d->reach = reach; }
         else if (game.npeople < PEOPLE_MOST) { Person *q = &crowd[game.npeople++]; memset(q, 0, sizeof *q); q->figure = p->figure; q->place = (const float (*)[4])p->w; for (int j = 0; j < 3; j++) q->at[j] = p->w[j][3]; q->nmix = animmix(p, q->mix); }
     }
     for (int i = shown; i < before_; i++) spare[i].seen = -1;
@@ -586,9 +591,9 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     ntris = g4(&here); here = file + ((here - file + 3) & ~3); tris = here; here += 40 * ntris; if (ntris > 65535) { printf("PR %d hard triangles, 65535 are used\n", ntris); ntris = 65535; } sortgrid();
     n = g2(&here); things = get((n + 1) * sizeof *things); if (!things) return pr.err; for (int i = 0; i < n; i++) { things[i].what = *here++; things[i].i = g2(&here); if (i < nasset) assets[i]->thing = &things[i]; }
     kinds = get(pr.ncls * sizeof *kinds); ways = get(pr.ncls * sizeof *ways); if (!kinds || !ways) return pr.err; const uint8_t *k = here;
-    for (int i = 0; i < pr.ncls; i++) { kinds[i] = k; k = skipparts(k); ways[i].lines = k; int m = g2(&k); while (m--) k = skipline(k); ways[i].keys = k; m = g2(&k); k += 6 * m; m = g2(&k); while (m--) { k += 4; int c = *k++; k += 5 * c; } ways[i].ears = k; m = g2(&k); k += 6 * m; if (*k++) { ways[i].anim = k; k = toldof(k); k = moveof(k, *k); } ways[i].pane = *k || k[1] ? k : NULL; k = skippanes(k); }
+    for (int i = 0; i < pr.ncls; i++) { kinds[i] = k; k = skipparts(k); ways[i].lines = k; int m = g2(&k); while (m--) k = skipline(k); ways[i].keys = k; m = g2(&k); k += 6 * m; m = g2(&k); while (m--) { k += 4; int c = *k++; k += 5 * c; } ways[i].ears = k; m = g2(&k); k += 6 * m; if (*k++) { ways[i].anim = k; k = toldof(k); k = moveof(k, *k); } ways[i].pane = *k || k[1] ? k : NULL; k = skippanes(k); ways[i].spares = k; m = g2(&k); while (m--) { k += 2; const uint8_t *h = here; int u; here = k; readpart(NULL, NULL, &u); k = here; here = h; } }
     nsingles = g2(&k); singles = get((nsingles + 1) * sizeof *singles); if (!singles) return pr.err; for (int i = 0; i < nsingles; i++) { int f = (int16_t)g2(&k); if (f >= 0 && f < nsingles) singles[f] = k; if (*k++) { k += 5; k = moveof(k, *k); } }
-    here = k; int no = g2(&here), na = g2(&here), script = (int16_t)g2(&here); nlevel = no; level = get((no + 1) * sizeof *level); if (!level || pr.err[0]) return pr.err; k = here;
+    k = readtrees(k); k = readmontages(k); here = k; int no = g2(&here), na = g2(&here), script = (int16_t)g2(&here); nlevel = no; level = get((no + 1) * sizeof *level); if (!level || pr.err[0]) return pr.err; k = here;
     spare = scene->placed + scene->nplaced; nspare = scene_spare; for (int i = 0; i < nspare; i++) { spare[i] = scene->placed[first < scene->nplaced ? first : 0]; spare[i].m = NULL; spare[i].seen = -1; } scene->nplaced += nspare;
     world_ = thing(class_(ID("Actor")), ID("Actor"), K_ASSET, NULL);
     for (int pass = 0; pass < 2; pass++) {
@@ -602,7 +607,7 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     for (int i = 0; i < pr.nactor; i++) { Actor *a = ACTOR(pr.actor[i]); for (int j = 0; a && j < a->nparts; j++) show_(a->part[j]); if (a && a->root) tellplace(a->root); if (a) a->dark = geti(a->o, ID("bHidden"), 0); }
     if (modes[0] >= 0) spawn(modes[0], NULL, NULL, NULL);
     boss = spawn(modes[2] >= 0 ? modes[2] : class_(ID("PlayerController")), NULL, NULL, NULL); float t[3] = { 0, start_[3], 0 }; memcpy(gaze, t, 12);
-    if (modes[1] >= 0) { player = spawn(modes[1], start_, t, NULL); if (player) possess(boss, player); } view = player; for (int i = 0; i < pr.nactor; i++) if (pr.actor[i] == player) pr.player = i;
+    if (modes[1] >= 0) { player = spawn(modes[1], start_, t, NULL); if (player) { possess(boss, player); Actor *a = ACTOR(player); for (int i = 0; i < a->nparts; i++) light_(a->part[i]); } } view = player; for (int i = 0; i < pr.nactor; i++) if (pr.actor[i] == player) pr.player = i;
     if (modes[3] >= 0) hud = spawn(modes[3], NULL, NULL, NULL);
     n = pr.nactor; if (player) born(player); if (boss) born(boss); for (int i = 0; i < n; i++) if (pr.actor[i] != script_) born(pr.actor[i]);
     if (script_) born(script_);                                /* the level itself last: it finds everybody ready */

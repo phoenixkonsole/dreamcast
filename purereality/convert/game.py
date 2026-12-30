@@ -16,6 +16,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from assets import Loader, PakError, Things, _copies, _ref_of, _turn_of, movement, skeletal_mesh, static_mesh  # noqa: E402
+from montage import Montages  # noqa: E402
+from minds import Minds  # noqa: E402
 from panes import Panes  # noqa: E402
 from scene import Scene  # noqa: E402
 from blueprint import PARENTS, Class, Variable, zero  # noqa: E402
@@ -33,7 +35,7 @@ NATIVE = {
     "PlayerCameraManager": "ViewPitchMin=-89.9 ViewPitchMax=89.9",
     "GameModeBase": "DefaultPawnClass=C PlayerControllerClass=C HUDClass=C GameStateClass=C",
     "SceneComponent": "RelativeLocation=V RelativeRotation=R RelativeScale3D=V1 bVisible=True bHiddenInGame=False",
-    "PrimitiveComponent": "OnComponentHit=M OnComponentBeginOverlap=M OnComponentEndOverlap=M bGenerateOverlapEvents=True BodyInstance=O",
+    "PrimitiveComponent": "OnComponentHit=M OnComponentBeginOverlap=M OnComponentEndOverlap=M bGenerateOverlapEvents=True BodyInstance=O bOwnerNoSee=False bOnlyOwnerSee=False",
     "StaticMeshComponent": "StaticMesh=O", "SkeletalMeshComponent": "SkeletalMesh=O AnimClass=C GlobalAnimRateScale=1. bPauseAnims=False",
     "BoxComponent": "BoxExtent=V32", "SphereComponent": "SphereRadius=32.", "CapsuleComponent": "CapsuleRadius=22. CapsuleHalfHeight=44.",
     "SpringArmComponent": "TargetArmLength=300. SocketOffset=V TargetOffset=V ProbeSize=12. bDoCollisionTest=True bUsePawnControlRotation=False bInheritPitch=True bInheritYaw=True bInheritRoll=True bEnableCameraLag=False bEnableCameraRotationLag=False CameraLagSpeed=10. CameraRotationLagSpeed=10.",
@@ -44,7 +46,7 @@ NATIVE = {
     "FloatingPawnMovement": "MaxSpeed=1200. Acceleration=4000. Deceleration=8000.",
     "ProjectileMovementComponent": "Velocity=V1,0,0 InitialSpeed=0. MaxSpeed=0. ProjectileGravityScale=1. bRotationFollowsVelocity=False bShouldBounce=False Bounciness=.6 Friction=.2 bIsHomingProjectile=False HomingTargetComponent=O HomingAccelerationMagnitude=0. OnProjectileStop=M OnProjectileBounce=M",
     "RotatingMovementComponent": "RotationRate=R0,180,0 PivotTranslation=V bRotationInLocalSpace=True",
-    "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M",
+    "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M OnTargetPerceptionUpdated=M", "PawnSensingComponent": "OnSeePawn=M OnHearNoise=M SensingInterval=.5 bOnlySensePlayers=True",
     "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "WidgetSwitcher": "ActiveWidgetIndex=0", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
     "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M",
     "AnimInstance": "bUseMultiThreadedAnimationUpdate=False", "PlayerState": "Score=0.",
@@ -54,12 +56,12 @@ STRUCTS = {
     "Transform": "Rotation=R Translation=V Scale3D=V1", "Quat": "X=0. Y=0. Z=0. W=1.", "Key": "KeyName=N", "InputChord": "Key=<Key> bShift=False bCtrl=False bAlt=False bCmd=False", "Timespan": "Ticks=0.", "DateTime": "Ticks=0.",
     "HitResult": "bBlockingHit=False bStartPenetrating=False Time=1. Distance=0. Location=V ImpactPoint=V Normal=V ImpactNormal=V TraceStart=V TraceEnd=V PhysMaterial=O Actor=O Component=O BoneName=N Item=0 FaceIndex=0",
     "AnimNode_TransitionResult": "bCanEnterTransition=False", "AnimNode_BlendSpacePlayer": "X=0. Y=0. Z=0. PlayRate=1. BlendSpace=O InternalTimeAccumulator=0.", "AnimNode_SequencePlayer": "Sequence=O PlayRate=1. InternalTimeAccumulator=0.",
-    "AnimNode_AssetPlayerBase": "InternalTimeAccumulator=0.", "BlackboardKeySelector": "SelectedKeyName=N",
+    "AnimNode_AssetPlayerBase": "InternalTimeAccumulator=0.", "BlackboardKeySelector": "SelectedKeyName=N", "SlateBrush": "ImageSize=<Vector2D> Margin=<Margin> TintColor=<SlateColor> ResourceObject=O", "SlateFontInfo": "Size=24", "AIStimulus": "Age=0. ExpirationAge=0. Strength=1. StimulusLocation=V ReceiverLocation=V Tag=N bSuccessfullySensed=True",
 }
 ENUMS = {
     "EMovementMode": "MOVE_None MOVE_Walking MOVE_NavWalking MOVE_Falling MOVE_Swimming MOVE_Flying MOVE_Custom", "ESlateVisibility": "Visible Collapsed Hidden HitTestInvisible SelfHitTestInvisible",
     "ECollisionEnabled": "NoCollision QueryOnly PhysicsOnly QueryAndPhysics", "ECollisionResponse": "ECR_Ignore ECR_Overlap ECR_Block", "EAutoPossessAI": "Disabled PlacedInWorld Spawned PlacedInWorldOrSpawned",
-    "EUMGSequencePlayMode": "Forward Reverse PingPong", "EInputEvent": "IE_Pressed IE_Released IE_Repeat IE_DoubleClick", "ESlateColorStylingMode": "UseColor_Specified UseColor_Specified_Link UseColor_Foreground UseColor_Foreground_Subdued",
+    "EUMGSequencePlayMode": "Forward Reverse PingPong", "EInputEvent": "IE_Pressed IE_Released IE_Repeat IE_DoubleClick", "EPathFollowingResult": "Success Blocked OffPath Aborted Skipped_DEPRECATED Invalid", "EPathFollowingRequestResult": "Failed AlreadyAtGoal RequestSuccessful", "ESlateColorStylingMode": "UseColor_Specified UseColor_Specified_Link UseColor_Foreground UseColor_Foreground_Subdued",
 }
 CHANNELS = "WorldStatic WorldDynamic Pawn Visibility Camera PhysicsBody Vehicle Destructible".split()       # then 6 of the engine, then those of the game
 PAD = {"Gamepad_FaceButton_Bottom": "A", "Gamepad_FaceButton_Right": "B", "Gamepad_FaceButton_Left": "X", "Gamepad_FaceButton_Top": "Y", "Gamepad_Special_Right": "START", "Gamepad_LeftTrigger": "L", "Gamepad_RightTrigger": "R",
@@ -187,13 +189,14 @@ class Matters:
         return self.names.get(s.removeprefix("ECC_"), 0)
 
 
-class Game(Panes, Bundle):
+class Game(Panes, Minds, Montages, Bundle):
     def __init__(self, loader: Loader, path, size=128, triangles=1200, figure=1400, pawn=None, copies=350):
         self.loader, self.path, self.things, self.notes, self.made = loader, path, Things(loader), [], {}
         self.scene = Scene(loader, size, triangles)
         self.copies, self.figure_triangles, self.matters, self.level = copies, figure, Matters(loader.source), {}
         self.values_, self.solids, self.solid_no, self.models, self.figures, self.machines, self.waves = {}, [], {}, {}, {}, {}, {}
         self.lists, self.enums, self.wanted, self.queue, self.found = {}, {k: {n: i for i, n in enumerate(v.split())} for k, v in ENUMS.items()}, {}, [], []
+        self.trees, self.montages = {}, {}
         self.native("Object")                   # number 0: what is nothing more special
         self.settings()
         self.l = loader.load(path)
@@ -201,6 +204,11 @@ class Game(Panes, Bundle):
         self.mode = self._mode(pawn)
         for c in [*self.l.classes.values(), *[c for _, _, c in self.actors], *self.mode.values()]:
             self.want(c)
+        for t in self.ini:
+            for m in re.findall(r"^GameInstanceClass=\"?(/Game[^\s\".]+)", t, re.M):
+                file = self.loader.find(m)
+                for c in self.loader.load(file).classes.values() if file else ():
+                    self.want(c)
         while self.queue:
             self._walk(self.queue.pop(0))
         for c in self.found:
@@ -259,6 +267,10 @@ class Game(Panes, Bundle):
             if isinstance(o, Obj):
                 if isinstance(o.vars.get("#class"), Class):
                     self.want(o.vars["#class"])
+                elif str(o.cls) == "AnimMontage":
+                    self.montage(o)
+                elif str(o.cls) == "BehaviorTree":
+                    self.behaviour(o)
             elif isinstance(o, Struct):
                 for x in o.f.values():
                     see(x)
@@ -547,6 +559,7 @@ class Game(Panes, Bundle):
         if key not in self.figures:
             self.figures[key] = -1
             moves = self.machine(machine)[0] if machine else [single] if single else []
+            moves = moves + self.montage_moves(ref, len(moves))
             try:
                 self.scene.add_figure(ref[0], [m[0] for m in moves], self.figure_triangles, whole_moves=True)
                 self.figures[key] = len(self.scene.figures) - 1
@@ -624,6 +637,12 @@ class Game(Panes, Bundle):
             k = self.at(l, v.get("BrushBodySetup")) if b else 0
             n = self.keep(self.shapes_of(self.values(path, k), lambda: np.zeros((0, 3, 3)))) if k else -1
             shape, dims = (4, [float(n), 0.0, 0.0]) if n >= 0 else (0, dims)
+        elif cls.is_a("AIPerceptionComponent") or kind == "PawnSensingComponent":     # how far it sees, where it loses sight, how wide
+            eye = next((self.values(path, self.at(l, x)) for x in v.get("SensesConfig") or [] if isinstance(x, Obj) and str(x.cls).endswith("Sight") and self.at(l, x)), {} if kind == "PawnSensingComponent" else None)
+            if kind == "PawnSensingComponent":
+                dims = [v.get("SightRadius", 5000.0)] * 2 + [v.get("PeripheralVisionAngle", 90.0)]
+            elif eye is not None:
+                dims = [eye.get("SightRadius", 3000.0), eye.get("LoseSightRadius", 3500.0), eye.get("PeripheralVisionAngleDegrees", 90.0)]
         out += P("<BBBBII", shape, on, what, bool(body and body.f.get("bSimulatePhysics")), block, notice) + P("<3f", *dims)
         model = figure = -1
         if cls.is_a("StaticMeshComponent") and self.home(v.get("StaticMesh")):
@@ -933,10 +952,11 @@ class Game(Panes, Bundle):
                 kinds += P("<B", bool(data)) + (data + self.told(moves) if data else b"")
             else:
                 kinds += P("<B", 0)
-            kinds += self.widgets(c) if real and c.is_a("UserWidget") else P("<HH", 0, 0)
+            kinds += (self.widgets(c) if real and c.is_a("UserWidget") else P("<HH", 0, 0)) + (self.templates(c) if real and actor else P("<H", 0))
         single = P("<H", len(self.figures))
         for (ref, anim, one), n in self.figures.items():
             single += P("<h", n) + (P("<BfB", 1, one[3] or 1.0, bool(one[2])) + self.told([one[:2]]) if one and n >= 0 else P("<B", 0))
+        single += self.minds() + self.montage_table()
         # objects that are no actors
         done, table = 0, b""
         while done < len(self.assets):
@@ -965,6 +985,12 @@ class Game(Panes, Bundle):
                 return 1, self.wave(o)
             if c == "StaticMesh" and self.home(o):
                 return 2, self.model(self.home(o), ())
+            if c == "AnimMontage":
+                return 4, self.montage(o)
+            if c == "Texture2D":
+                return 5, self.scene.sign(self.home(o)) if self.home(o) else -1
+            if c == "BehaviorTree":
+                return 3, self.behaviour(o)
         except PakError as e:
             self.note(f"{o.name}: {e}")
         return 0, -1

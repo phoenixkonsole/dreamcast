@@ -123,6 +123,9 @@ class Decoder:
             return [out]
         if kind == "t":
             form = self.r.get("B")
+            if form in (0x1F, 0x34):            # before 4.12: at once the text, its number and where it belongs
+                self.r.at -= 1
+                return [1, [self.op() for _ in range(3)]]
             if form not in TEXTS:
                 raise PakError(f"unknown kind of text {form}")
             return [form, [x for k in TEXTS[form] for x in self._part(k, name)]]

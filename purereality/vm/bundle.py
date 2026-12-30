@@ -282,7 +282,7 @@ class Bundle:
                 return {"Return": b"\x04", "ComputedJump": b"\x4e", "PopExecutionFlowIfNot": b"\x4f"}[n] + e(a[0])
             if n in ("PopExecutionFlow", "EndOfScript"):
                 return b"\x4d" if n[0] == "P" else b"\x53"
-            raise Unsupported(f"{f}: {n} at {op.at}")
+            raise Unsupported(f"{f}: {n} at {op.at}" + (f" ({package.package.name_of(a[0].owner)}.{a[0].name})" if n == "StructMemberContext" else ""))
 
         while True:
             out = b""

@@ -11,7 +11,7 @@ P = struct.pack
 KINDS = {k: i for i, ks in enumerate(("CanvasPanel", "VerticalBox ScrollBox StackBox", "HorizontalBox WrapBox", "Overlay ScaleBox UniformGridPanel GridPanel SafeZone InvalidationBox RetainerBox NamedSlot BackgroundBlur",
                                       "Button CheckBox", "Border", "TextBlock RichTextBlock EditableText EditableTextBox", "Image", "ProgressBar Slider", "Spacer", "SizeBox", "UserWidget", "WidgetSwitcher")) for k in ks.split()}
 CANVAS, V, H, OVER, BUTTON, BORDER, TEXT, IMAGE, BAR, SPACER, SIZE, USER, SWITCH = range(13)
-FILLED = {"Text": 0, "Percent": 1, "Visibility": 2, "ColorAndOpacity": 3, "bIsEnabled": 4, "FillColorAndOpacity": 3, "Image": 5}
+FILLED = {"Text": 0, "Percent": 1, "Visibility": 2, "ColorAndOpacity": 3, "bIsEnabled": 4, "FillColorAndOpacity": 3, "Brush": 5}
 ALIGN = ("Fill", "Left", "Center", "Right")
 WHITE = (1.0, 1.0, 1.0, 1.0)
 

@@ -99,7 +99,7 @@ static void lay(Pane *w, float x, float y) { float b[4] = { 320 - x / 2, 240 - y
 static void fills(Pane *w) {
     for (int i = 0; i < w->n; i++) { Leaf *l = &w->leaf[i]; if (l->sub) fills(l->sub); const uint8_t *p = l->fill; for (int k = 0; k < l->nfill; k++) { int what = *p++, f = g2(&p); static const char *const names[] = { "Text", "Percent", "Visibility", "", "bIsEnabled" };
         Val r = zero(T_NONE); event(w->o, f, NULL, 0, &r); if (pr.err[0]) { printf("PR in %s.%s: %s\n", w->o->name, pr_name(f), pr.err); pr.err[0] = 0; pr.warnings++; } else if (what == 3) { Val *s = part(&r, ID("SpecifiedColor")); if (!s) s = &r; l->colour[0] = field(s, ID("R"), 1); l->colour[1] = field(s, ID("G"), 1); l->colour[2] = field(s, ID("B"), 1); l->colour[3] = field(s, ID("A"), 1); }
-        else if (what < 5 && r.t != T_NONE) set(l->o, name_id(names[what]), copy(&r)); drop(&r); } }
+        else if (what == 5) { Val *s = part(&r, ID("ResourceObject")); typeof(things) t = s && s->t == T_OBJ && s->o && s->o->kind == K_ASSET ? s->o->thing : NULL; if (t && t->what == 5) l->look = t->i; } else if (what < 5 && r.t != T_NONE) set(l->o, name_id(names[what]), copy(&r)); drop(&r); } }
 }
 static void cliptick(Clip *c, float dt) {
     if (!c->on) return; Pane *w = c->in; c->at += dt * c->rate; int over = 0; if (c->at >= c->length) { if (c->turns) c->back ^= 1; if (c->loops == 1) { c->at = c->length; over = 1; } else { if (c->loops) c->loops--; c->at = c->length > 0 ? fmodf(c->at, c->length) : 0; } }

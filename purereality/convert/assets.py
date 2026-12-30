@@ -272,6 +272,8 @@ def _reference(a: Asset, i: int):
 
 def _last_materials(a: Asset) -> list:
     """The list at the end of a model: material and name of its place, since 4.15 also how dense its texture is"""
+    if getattr(a, "loaded", None) is None:
+        return []
     p, b = a.loaded.package, a.body
     for each in (36, 12):
         for n in range(1, min(65, (len(b) - 4) // each + 1)):
