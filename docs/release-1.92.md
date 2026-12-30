@@ -17,6 +17,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
   - New recompiler for the DSP of the Saturn. Sonic R, Shining Force III, Fighting Vipers and films run faster
   - 85 programs were tried: demos, films and homebrew, no full version of a game. The [README](../saturn/README.md) lists how fast each one is
   - Known: the second battle of Shining Force III mostly runs at 65 to 80 % of the speed
+- **Nintendo 64 emulator (Nintendon't):** a fault that could send a game to the wrong place after a loop is corrected. One game no longer hangs, one no longer flickers black, colours from palettes are right, and it needs a little less computing time
 
 ### Please note
 
@@ -36,6 +37,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
   - Neuer Recompiler für den DSP des Saturn. Sonic R, Shining Force III, Fighting Vipers und Filme laufen schneller
   - 85 Programme sind ausprobiert: Demos, Filme und Homebrew, keine Vollversion eines Spiels. Die [README](../saturn/README.md) nennt das Tempo jedes Programms
   - Bekannt: Der zweite Kampf von Shining Force III läuft meist mit 65 bis 80 % des Tempos
+- **Nintendo-64-Emulator (Nintendon't):** Ein Fehler, durch den ein Spiel nach einer Schleife an die falsche Stelle springen konnte, ist behoben. Ein Spiel bleibt nicht mehr stehen, eines flackert nicht mehr schwarz, Farben aus Paletten stimmen, und der Emulator braucht etwas weniger Rechenzeit
 
 ### Bitte beachten
 

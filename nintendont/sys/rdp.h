@@ -26,6 +26,11 @@ enum { CYC_1, CYC_2, CYC_COPY, CYC_FILL };
 void rdp_command(const u32 *w);
 void rdp_settle(void);                              /* what was loaded has to be in the TMEM now: the program goes on */             /* one command of known length, except triangles and rectangles with texture */
 void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int textured, int shaded);
+/* Many triangles in a row in the same look. rdp_same_look: 1 if the next ones may come together (what they need is in rdp_same then), 0 if one has to go through
+ * rdp_triangle first, -1 if these never may. Then rdp_same_colour for corners with an old stamp, and rdp_same_draw for up to RUN triangles */
+#define RUN 10
+extern struct Same { float most; int solid; u32 stamp; } rdp_same;       /* most: with a larger 1/w it is not the same any more; solid: no colours needed */
+int rdp_same_look(int tile, int textured, int shaded); void rdp_same_colour(Point *p); void rdp_same_draw(const Point **v, int n);
 void rdp_rect(int x0, int y0, int x1, int y1);      /* fill rectangle, quarters */
 void rdp_texrect(int x0, int y0, int x1, int y1, int tile, int s, int t, int dsdx, int dtdy, int flip);
 void rdp_image(u32 at, u32 tlut, int stride, int x, int y, int w, int h, int fmt, int siz, float px, float py, float ds, float dt, int flip_x, int flip_y, int pal);
