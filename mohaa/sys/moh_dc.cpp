@@ -107,6 +107,13 @@ unsigned menuButtons(int player = 0) {       // the stick works like the d-pad
 
 void write(int line, const char *text) { bfont_draw_str(vram_s + 640 * (200 + line * 30) + 40, 640, true, text); }
 
+void credit(int y) {                        // at the bottom of the title
+    static const char text[] = "Dreamcast Port by Pascal Papara";
+    bfont_set_foreground_color(0xff0c);
+    bfont_draw_str(vram_s + 640 * y + 320 - int(sizeof(text) - 1) * 6, 640, true, text);
+    bfont_set_foreground_color(0xffff);
+}
+
 [[noreturn]] void stop(const char *why) {
     printf("[moh] Error: %s\n", why);
     DC_CrashText(va("%s\nIs all data on the disc? See mohaa/README.md", why));
@@ -457,7 +464,7 @@ void *game(void *) {
     FILE *tour = fopen("/cd/walk.txt", "r");
     const bool party = readGames();
     if (!tour) settingsLoad();
-    if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
+    if (picture("/cd/title.565") && !tour && !party) { credit(446); waitForStart("Press START"); }
     if (party) {
         if (tour) chosenByTour(tour); else chooseGame();
         Com_sprintf(line, sizeof(line), "+set dedicated 1 +set sv_maxclients %d +set g_gametype %d +set g_maxintermission 1000000%s +map %s", kPlayers, setup.kinds[setup.kind].number, setup.settings, setup.maps[setup.map].folder);
