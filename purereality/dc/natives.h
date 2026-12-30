@@ -6,7 +6,7 @@
 #define ROT3(f) { VEC3(f) r->t = T_ROT; }
 #define OBJ(e) { Obj *x_ = (e); r->t = T_OBJ; r->o = x_; }
 static void give(Val *to, Val v) { assign(to, &v); drop(&v); }
-static Obj *cameraman, *paint_, *uiof; static int uionly; static struct { Obj *of; int name; Val v; } notes_[64]; static int nnotes;
+static Obj *cameraman, *paint_; static int uionly; static struct { Obj *of; int name; Val v; } notes_[64]; static int nnotes;
 static Val transform(const float (*m)[4]) { float a[3], t[3], s[3]; apart(m, a, t, s); Val v = make(ID("Transform")); put(&v, ID("Rotation"), rot(t)); put(&v, ID("Translation"), vec(a)); put(&v, ID("Scale3D"), vec(s)); return v; }
 static void parts3(Val *v, float *a, float *t, float *s) { static const float o[3], one[3] = { 1, 1, 1 }; Val *x = part(v, ID("Translation")), *y = part(v, ID("Rotation")), *z = part(v, ID("Scale3D")); memcpy(a, x ? x->v : o, 12); memcpy(t, y ? y->v : o, 12); memcpy(s, z ? z->v : one, 12); }
 /* actors */
@@ -204,15 +204,7 @@ NOTE(Vector) NOTE(Object) NOTE(Bool) NOTE(Float) NOTE(Int) NOTE(Enum) NOTE(Name)
 static Obj *mind(Obj *o) { if (o && is_a(o, ID("Pawn")) && geto(o, ID("Controller"))) o = geto(o, ID("Controller")); return o; }     /* the controller stands for its blackboard */
 G(GetBlackboard, 0) OBJ(mind(n ? a[0]->o : me)) } G(UseBlackboard, 1) if (n > 1) give(a[1], obj(me)); BOOL(1) } G(RunBehaviorTree, 1) BOOL(1) }
 /* what lies above the picture */
-static Obj *panes[32]; static int npanes;
-G(Create, 2) OBJ(NULL) if (a[1]->t != T_CLASS) return; Obj *o = thing(a[1]->i, pr.cls[a[1]->i].name, K_WIDGET, NULL); if (o) happen(o, ID("OnInitialized"), NULL, 0); OBJ(o) }
-G(AddToViewport, 0) if (!me || npanes == 32) return; for (int i = 0; i < npanes; i++) if (panes[i] == me) return; panes[npanes++] = me; if (!me->begun) { me->begun = 1; happen(me, ID("PreConstruct"), &(Val){ .t = T_BOOL }, 1); } happen(me, ID("Construct"), NULL, 0); }
-G(RemoveFromParent, 0) for (int i = 0; i < npanes; i++) if (panes[i] == me) { memmove(&panes[i], &panes[i + 1], (--npanes - i) * sizeof *panes); happen(me, ID("Destruct"), NULL, 0); return; } }
-G(IsInViewport, 0) int k = 0; for (int i = 0; i < npanes; i++) k |= panes[i] == me; BOOL(k) }
-G(SetInputMode_UIOnlyEx, 0) uionly = 1; uiof = n > 1 ? a[1]->o : NULL; } G(SetInputMode_GameAndUIEx, 0) uionly = 0; } G(SetInputMode_GameOnly, 0) uionly = 0; }
-G(GetViewportSize, 0) if (n == 1) { Val v = make(ID("Vector2D")); put(&v, ID("X"), num(640)); put(&v, ID("Y"), num(480)); *r = v; } else if (n > 1) { give(a[0], whole(640)); give(a[1], whole(480)); } }
-G(SetPositionInViewport, 0) } G(PlayAnimation, 0) }
-static void widgets(float dt, const Pad *pad, uint32_t down) { (void)pad; (void)down; for (int i = 0; i < npanes; i++) { Val v[2] = { zero(T_OTHER), num(dt) }; happen(panes[i], ID("Tick"), v, 2); } }
+#include "panes.h"
 #undef E
 #define E(x) { #x, g_##x }
 static const struct { const char *name; Native f; } more[] = {
@@ -240,8 +232,8 @@ static const struct { const char *name; Native f; } more[] = {
     E(Conv_IntToText), E(Conv_FloatToText), E(Conv_TextToString), E(Conv_NameToText), E(Conv_StringToName), E(Conv_VectorToLinearColor), E(Conv_ColorToLinearColor), E(MakeColor),
     E(LinearColorLerp), E(GetLinearColorValue), E(MakeTimespan), E(BreakTimespan), E(FromSeconds), E(MakeVector2D), E(BreakVector2D), E(GetBlackboard), E(UseBlackboard), E(RunBehaviorTree),
     E(Create), E(AddToViewport), E(RemoveFromParent), E(IsInViewport), E(SetInputMode_UIOnlyEx), E(SetInputMode_GameAndUIEx), E(SetInputMode_GameOnly), E(GetViewportSize),
-    E(SetPositionInViewport), E(PlayAnimation), E(SetValueAsVector), E(GetValueAsVector), E(SetValueAsObject), E(GetValueAsObject), E(SetValueAsBool), E(GetValueAsBool), E(SetValueAsFloat),
+    E(SetPositionInViewport), E(PlayAnimation), E(StopAnimation), E(IsAnimationPlaying), E(RemoveAllWidgets), E(GetAllWidgetsOfClass), E(GetUserWidgetObject), E(SetText), E(GetText), E(SetPercent), E(SetIsEnabled), E(SetRenderOpacity),
+    E(SetColorAndOpacity), E(SetFillColorAndOpacity), E(SetBackgroundColor), E(SetBrushColor), E(SetActiveWidgetIndex), E(IsHovered), E(SetValueAsVector), E(GetValueAsVector), E(SetValueAsObject), E(GetValueAsObject), E(SetValueAsBool), E(GetValueAsBool), E(SetValueAsFloat),
     E(GetValueAsFloat), E(SetValueAsInt), E(GetValueAsInt), E(SetValueAsEnum), E(GetValueAsEnum), E(SetValueAsName), E(GetValueAsName), E(SetValueAsRotator), E(GetValueAsRotator),
-    { "GetPlayerCharacter", g_GetPlayerPawn }, { "GetAnimAssetPlayerTimeFromEndFraction", g_GetInstanceAssetPlayerTimeFromEndFraction }, { "GetRelevantAnimTimeRemaining", g_GetInstanceAssetPlayerTimeFromEnd }, { "LineTraceSingle_NEW", g_LineTraceSingle }, { "K2_GetActorTransform", g_GetTransform } };
+    { "RemoveFromViewport", g_RemoveFromParent }, { "GetPlayerCharacter", g_GetPlayerPawn }, { "GetAnimAssetPlayerTimeFromEndFraction", g_GetInstanceAssetPlayerTimeFromEndFraction }, { "GetRelevantAnimTimeRemaining", g_GetInstanceAssetPlayerTimeFromEnd }, { "LineTraceSingle_NEW", g_LineTraceSingle }, { "K2_GetActorTransform", g_GetTransform } };
 static Native game_native(const char *s) { for (unsigned i = 0; i < sizeof more / sizeof *more; i++) if (!strcmp(more[i].name, s)) return more[i].f; return NULL; }
-void live_panes(void) { }

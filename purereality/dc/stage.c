@@ -90,10 +90,15 @@ static void sky(void) {
 static void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t c) { put(x0, y1, 10, u0, v1, c, 0); put(x0, y0, 10, u0, v0, c, 0); put(x1, y1, 10, u1, v1, c, 0); put(x1, y0, 10, u1, v0, c, 1); }
 void stage_box(float x0, float y0, float x1, float y1, uint32_t c) { header(&h_flat); quad(x0, y0, x1, y1, 0, 0, 0, 0, c); }
 int stage_wide(const char *q, int n) { int w = 0; while (n-- && *q) w += ((const uint16_t *)letters)[4 * (uint8_t)*q++ + 2]; return w; }
-void stage_text(float x, float y, uint32_t c, const char *q, int n) {
-    header(&h_text);
-    while (n-- && *q) { const uint16_t *l = (const uint16_t *)letters + 4 * (uint8_t)*q++; float u = l[0], v = l[1], w = l[2] + 3; if (l[2]) { quad(x + 1, y + 1, x + 1 + w, y + 27, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, 0xc0000000); quad(x, y, x + w, y + 26, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, c); } x += l[2]; }
+void stage_letters(float x, float y, float size, uint32_t c, const char *q, int n) {
+    header(&h_text); float k = size / 26, e = k < 1 ? k : 1; uint32_t dark_ = (c >> 24) * 3 / 4 << 24;
+    while (n-- && *q) { const uint16_t *l = (const uint16_t *)letters + 4 * (uint8_t)*q++; float u = l[0], v = l[1], w = l[2] + 3, a = w * k; if (l[2]) { quad(x + e, y + e, x + e + a, y + e + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, dark_); quad(x, y, x + a, y + size, u / 512, v / 256, (u + w) / 512, (v + 26) / 256, c); } x += l[2] * k; }
 }
+void stage_text(float x, float y, uint32_t c, const char *q, int n) { stage_letters(x, y, 26, c, q, n); }
+void stage_picture(float x0, float y0, float x1, float y1, uint32_t c, int material) {
+    pvr_poly_hdr_t h = hdr[0][material]; uint32_t *w = (uint32_t *)&h; w[1] = (w[1] & 0x03ffffff) | 7u << 29 | 1 << 26; w[2] = (w[2] & ~(3u << 22)) | 2 << 22; header(&h); quad(x0, y0, x1, y1, 0, 0, 1, 1, c);
+}
+int stage_where(const float *p, float *o) { float d[3] = { p[0] - eye[0], p[1] - eye[1], p[2] - eye[2] }, z = dot(d, az); if (z < NEAR) return 0; o[2] = zoom / z; o[0] = 320 + dot(d, ax) * o[2]; o[1] = 240 - dot(d, ay) * o[2]; return 1; }
 void stage_big(float x, float y, float size, uint32_t c, char q) { const uint16_t *l = (const uint16_t *)letters + 4 * (uint8_t)q; float w = l[2] * size / 26; header(&h_text); quad(x - w / 2, y - size / 2, x + w / 2, y + size / 2, l[0] / 512.f, l[1] / 256.f, (l[0] + l[2]) / 512.f, (l[1] + 26) / 256.f, c); }
 void stage_disc(float x, float y, float r, uint32_t c) { header(&h_flat); for (int i = 0; i < 20; i++) { put(x, y, 10, 0, 0, c, 0); for (int k = 0; k < 2; k++) put(x + r * cosf((i + k) * PI / 10), y + r * sinf((i + k) * PI / 10), 10, 0, 0, c, k); } }
 static void spot(const float *at, float r) {                /* a soft shadow below somebody */

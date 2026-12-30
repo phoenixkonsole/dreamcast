@@ -5,14 +5,14 @@
 #include "game.h"
 #include "pr.c"
 #include "live.h"
-enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP };
+enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP, K_LEAF };
 enum { S_NONE, S_BOX, S_BALL, S_PILL, S_SOLID };
 typedef struct Piece Piece; typedef struct Actor Actor; typedef struct Line Line; typedef struct Anim Anim;
 typedef struct { float t; Piece *part; float at[3], n[3]; int hit; } Hit;
 typedef struct { uint16_t nv, nt; const uint8_t *v, *t; float low[3], high[3]; } Solid;
 struct Piece {
     Obj *o; Actor *a; Piece *up, *kid, *next; int16_t bone, model, figure, anim; uint8_t scene, shape, on, type, sim, stale, moved, dark, calm, tells; uint32_t block, notice;
-    float dims[3], at[3], turn[3], size[3], w[3][4], mid[3], was[3], r, late, vel[3], spin[3]; const float *socket; Anim *play; int person; Piece **with; uint16_t nwith, roomwith;         /* with: what it touches now */
+    float dims[3], at[3], turn[3], size[3], w[3][4], mid[3], was[3], r, late, vel[3], spin[3]; const float *socket; Anim *play; int person; Piece **with; uint16_t nwith, roomwith; Obj *board;         /* with: what it touches now */
 };
 struct Line { Obj *o; Actor *a; const uint8_t *data; float at, rate, length; uint8_t on, back, loop; uint16_t name; };
 struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; };
@@ -20,7 +20,7 @@ struct Actor {
     Obj *o; Piece *root, **part; int nparts; Line **line; int nlines; Piece *walk; float vel[3], push[3], air, gaze[3]; uint8_t mode, jump, jumps, listens, deaf, spawned, launched, ready; float launch[3]; Piece *floor; float dies, late, mid[3], r; uint8_t wide, rest, dark;
 };
 Game game;
-static Scene *scene; static Solid *solids; static int nsolids; static const uint8_t **kinds, **singles; static struct { const uint8_t *lines, *keys, *axes, *ears, *anim; } *ways; static int nsingles; static struct { uint8_t what; int16_t i; } *things;
+static Scene *scene; static Solid *solids; static int nsolids; static const uint8_t **kinds, **singles; static struct { const uint8_t *lines, *keys, *axes, *ears, *anim, *pane; } *ways; static int nsingles; static struct { uint8_t what; int16_t i; } *things;
 static struct { int n; const float *m; const int16_t *h; float back[3][4], low[2], high[2]; } *lands; static int nlands;
 static struct { uint32_t type, block, notice; } *matters; static const uint8_t *tris; static int ntris;
 static struct { float x, y, cell; int nx, ny; uint32_t *from; uint16_t *what; } grid;
@@ -314,8 +314,9 @@ static Obj *spawn(int cls, const float *at, const float *turn, const float *size
     for (int i = 0; i < a->nparts; i++) show_(a->part[i]); if (a->root) tellplace(a->root); a->dark = geti(o, ID("bHidden"), 0); return o;
 }
 static void possess(Obj *who, Obj *pawn) { set(who, ID("Pawn"), obj(pawn)); if (pawn) set(pawn, ID("Controller"), obj(who)); }
+static void board(Piece *p);
 static void born(Obj *o) {
-    Actor *a = ACTOR(o); if (!a || a->ready) return; if (a->spawned) happen(o, n_build, NULL, 0); if (o->gone) return; a->ready = 1; if (a->walk) set(a->walk->o, ID("MovementMode"), whole(1)); listeners(a);
+    Actor *a = ACTOR(o); if (!a || a->ready) return; if (a->spawned) happen(o, n_build, NULL, 0); if (o->gone) return; a->ready = 1; if (a->walk) set(a->walk->o, ID("MovementMode"), whole(1)); listeners(a); for (int i = 0; i < a->nparts; i++) if (is_a(a->part[i]->o, ID("WidgetComponent"))) board(a->part[i]);
     Val *c = var(o, ID("AIControllerClass")); if (o != player && c && !geto(o, ID("Controller")) && is_a(o, ID("Pawn"))) { int k = c->t == T_CLASS ? c->i : class_(ID("PlayerController")); Obj *b = spawn(k, NULL, NULL, NULL); if (b) { possess(b, o); born(b); } }
     for (int i = 0; i < a->nparts; i++) if (a->part[i]->play && a->part[i]->play->o) { happen(a->part[i]->play->o, ID("BlueprintInitializeAnimation"), NULL, 0); happen(a->part[i]->play->o, ID("BlueprintBeginPlay"), NULL, 0); }
     float life = getf(o, ID("InitialLifeSpan"), 0); a->dies = life > 0 ? (float)pr.time + life : 0; o->begun = 1; happen(o, n_begin, NULL, 0);
@@ -585,7 +586,7 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     ntris = g4(&here); here = file + ((here - file + 3) & ~3); tris = here; here += 40 * ntris; if (ntris > 65535) { printf("PR %d hard triangles, 65535 are used\n", ntris); ntris = 65535; } sortgrid();
     n = g2(&here); things = get((n + 1) * sizeof *things); if (!things) return pr.err; for (int i = 0; i < n; i++) { things[i].what = *here++; things[i].i = g2(&here); if (i < nasset) assets[i]->thing = &things[i]; }
     kinds = get(pr.ncls * sizeof *kinds); ways = get(pr.ncls * sizeof *ways); if (!kinds || !ways) return pr.err; const uint8_t *k = here;
-    for (int i = 0; i < pr.ncls; i++) { kinds[i] = k; k = skipparts(k); ways[i].lines = k; int m = g2(&k); while (m--) k = skipline(k); ways[i].keys = k; m = g2(&k); k += 6 * m; m = g2(&k); while (m--) { k += 4; int c = *k++; k += 5 * c; } ways[i].ears = k; m = g2(&k); k += 6 * m; if (*k++) { ways[i].anim = k; k = toldof(k); k = moveof(k, *k); } }
+    for (int i = 0; i < pr.ncls; i++) { kinds[i] = k; k = skipparts(k); ways[i].lines = k; int m = g2(&k); while (m--) k = skipline(k); ways[i].keys = k; m = g2(&k); k += 6 * m; m = g2(&k); while (m--) { k += 4; int c = *k++; k += 5 * c; } ways[i].ears = k; m = g2(&k); k += 6 * m; if (*k++) { ways[i].anim = k; k = toldof(k); k = moveof(k, *k); } ways[i].pane = *k || k[1] ? k : NULL; k = skippanes(k); }
     nsingles = g2(&k); singles = get((nsingles + 1) * sizeof *singles); if (!singles) return pr.err; for (int i = 0; i < nsingles; i++) { int f = (int16_t)g2(&k); if (f >= 0 && f < nsingles) singles[f] = k; if (*k++) { k += 5; k = moveof(k, *k); } }
     here = k; int no = g2(&here), na = g2(&here), script = (int16_t)g2(&here); nlevel = no; level = get((no + 1) * sizeof *level); if (!level || pr.err[0]) return pr.err; k = here;
     spare = scene->placed + scene->nplaced; nspare = scene_spare; for (int i = 0; i < nspare; i++) { spare[i] = scene->placed[first < scene->nplaced ? first : 0]; spare[i].m = NULL; spare[i].seen = -1; } scene->nplaced += nspare;

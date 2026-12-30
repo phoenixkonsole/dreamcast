@@ -1,8 +1,13 @@
-/* A whole level on a PC, for tests: ghost SCENE LOGIC SCRIPT. Lines "seconds x y rx ry buttons" (buttons as a number), or "see NAME" and "at x y z" (puts the player there).
+/* A whole level on a PC, for tests: ghost SCENE LOGIC SCRIPT. Lines "seconds x y rx ry buttons" (buttons as a number), or "see NAME", "panes" (what is above the picture) and "at x y z" (puts the player there).
    (c) 2026 Pascal Papara, GPL v3 */
 #include "game.c"
 #include <time.h>
 static uint8_t *file(const char *n, uint32_t *l) { FILE *f = fopen(n, "rb"); if (!f) exit(2); fseek(f, 0, SEEK_END); *l = ftell(f); rewind(f); uint8_t *b = malloc(*l + 1); if (fread(b, 1, *l, f) != *l) exit(2); fclose(f); return b; }
+int live_wide(const char *q, int n) { int w = 0; while (n-- && *q++) w += 12; return w; }
+void live_text(float x, float y, float size, uint32_t c, const char *q, int n) { printf("  text %.0f %.0f size %.0f %08x '%.*s'\n", (double)x, (double)y, (double)size, c, n, q); }
+void live_box(float a, float b, float c, float d, uint32_t e) { printf("  box %.0f %.0f %.0f %.0f %08x\n", (double)a, (double)b, (double)c, (double)d, e); }
+void live_picture(float a, float b, float c, float d, uint32_t e, int m) { printf("  picture %d %.0f %.0f %.0f %.0f %08x\n", m, (double)a, (double)b, (double)c, (double)d, e); }
+int live_where(const float *p, float *o) { (void)p; o[0] = 320; o[1] = 240; o[2] = .1f; return 0; }
 static void say(Obj *o, const char *s) { printf("say %s: %s\n", o ? o->name : "?", s); }
 static void hear_(int n, float l) { printf("sound %d %.2f\n", n, (double)l); }
 static void print(const Val *v) {
@@ -12,7 +17,7 @@ int main(int n, char **a) {
     static Scene s; uint32_t l, m; if (n < 4) return 2; uint8_t *x = file(a[1], &l), *y = file(a[2], &m); scene_spare = 400; const char *e = scene_open(&s, x, l); if (e) { puts(e); return 1; } pr.output = say; game.sound = hear_; e = game_open(y, m, &s); if (e) { printf("error %s\n", e); return 1; }
     printf("%d hard triangles, squares %d x %d of %.0f\n", ntris, grid.nx, grid.ny, (double)grid.cell); printf("open: %d actors, %d parts, %u bytes\n", pr.nactor, nparts, pr.bytes); FILE *f = fopen(a[3], "r"); char w[256]; if (!f) return 2; double busy = 0; int frames = 0;
     while (fgets(w, sizeof w, f)) {
-        float t, p[4]; int b; char q[64]; if (sscanf(w, "at %f %f %f", p, p + 1, p + 2) == 3) { worldpart(ACTOR(player)->root, p, NULL, NULL); continue; }
+        float t, p[4]; int b; char q[64]; if (!strncmp(w, "panes", 5)) { live_panes(); continue; } if (sscanf(w, "at %f %f %f", p, p + 1, p + 2) == 3) { worldpart(ACTOR(player)->root, p, NULL, NULL); continue; }
         if (sscanf(w, "see %63s", q) == 1) { for (int i = 0; i < pr.nactor; i++) if (!strncmp(pr.actor[i]->name, q, strlen(q))) { Obj *o = pr.actor[i]; printf("%s at %g %g %g\n", o->name, (double)o->pos[0], (double)o->pos[1], (double)o->pos[2]); for (int k = 0; k < pr.cls[o->cls].nvar; k++) { printf("   %s ", pr_name(pr.cls[o->cls].vname[k])); print(&o->var[pr.cls[o->cls].vsorted[k]]); puts(""); } } continue; }
         if (sscanf(w, "%f %f %f %f %f %d", &t, p, p + 1, p + 2, p + 3, &b) != 6) continue; Pad d = { b, { p[0], p[1], p[2], p[3], 0, 0 } };
         for (int i = 0, k = (int)(t * 30 + .5f); i < k; i++) { clock_t c = clock(); game_step(1 / 30.f, &d); busy += clock() - c; frames++; }

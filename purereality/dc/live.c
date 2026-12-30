@@ -19,6 +19,11 @@ static void fatal(const char *e) { printf("[pr] error: %s\n", e); vid_set_mode(D
 static uint8_t *load(const char *name, size_t *size) { file_t f = fs_open(name, O_RDONLY); if (f < 0) return NULL; *size = fs_total(f); uint8_t *b = memalign(32, *size + 32); if (!b || fs_read(f, b, *size) != (ssize_t)*size) fatal("a file on the disc is not readable"); fs_close(f); b[*size] = 0; return b; }
 static void hear(int n, float loud) { uint64_t now = timer_ms_gettime64(); if (n < 0 || n >= (int)s.nsounds || sound[n] == SFXHND_INVALID || (n < 64 && now - heard[n] < 60)) return; if (n < 64) heard[n] = now; snd_sfx_play(sound[n], (int)(loud * 255), 128); }
 static void output(Obj *who, const char *text) { printf("[say] %s: %s\n", who ? who->name : "?", text); }
+int live_wide(const char *q, int n) { return stage_wide(q, n); }
+void live_text(float x, float y, float size, uint32_t c, const char *q, int n) { stage_letters(x, y, size, c, q, n); }
+void live_box(float x0, float y0, float x1, float y1, uint32_t c) { stage_box(x0, y0, x1, y1, c); }
+void live_picture(float x0, float y0, float x1, float y1, uint32_t c, int m) { stage_picture(x0, y0, x1, y1, c, m); }
+int live_where(const float *p, float *o) { return stage_where(p, o); }
 static void over(void) { live_panes(); if (*line) stage_text(20, 20, 0xffffffff, line, sizeof line); }
 int main(void) {
     size_t size, more, most; uint8_t *file = load("/cd/SCENE.PRS", &size), *logic = load("/cd/GAME.PRG", &more), *pilot = load("/cd/PILOT.TXT", &most); if (!file || !logic) fatal("no SCENE.PRS or no GAME.PRG on the disc");

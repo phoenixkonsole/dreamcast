@@ -492,6 +492,15 @@ class Scene:
             self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
 
+    def sign(self, ref):
+        """A picture above everything: always see-through, never lit. Its number as a material, or -1"""
+        t = self.texture(ref, "alpha")
+        if t < 0:
+            return -1
+        data = P("<hHI", t, UNLIT | BOTH | ALPHA, 0xFFFFFF)
+        self.materials["sign", *ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
+        return self.materials["sign", *ref][0]
+
     # -------------------------------------------------------------- models
     @staticmethod
     def surface(m) -> tuple[bytes, list[int]]:

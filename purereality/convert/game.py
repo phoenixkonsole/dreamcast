@@ -16,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from assets import Loader, PakError, Things, _copies, _ref_of, _turn_of, movement, skeletal_mesh, static_mesh  # noqa: E402
+from panes import Panes  # noqa: E402
 from scene import Scene  # noqa: E402
 from blueprint import PARENTS, Class, Variable, zero  # noqa: E402
 from bundle import NAME, OTHER, STR, Bundle, Unsupported, quaternion  # noqa: E402
@@ -37,14 +38,14 @@ NATIVE = {
     "BoxComponent": "BoxExtent=V32", "SphereComponent": "SphereRadius=32.", "CapsuleComponent": "CapsuleRadius=22. CapsuleHalfHeight=44.",
     "SpringArmComponent": "TargetArmLength=300. SocketOffset=V TargetOffset=V ProbeSize=12. bDoCollisionTest=True bUsePawnControlRotation=False bInheritPitch=True bInheritYaw=True bInheritRoll=True bEnableCameraLag=False bEnableCameraRotationLag=False CameraLagSpeed=10. CameraRotationLagSpeed=10.",
     "CameraComponent": "FieldOfView=90. bUsePawnControlRotation=False AspectRatio=1.777778", "AudioComponent": "Sound=O VolumeMultiplier=1. PitchMultiplier=1. bAutoActivate=True", "ParticleSystemComponent": "Template=O bAutoActivate=True",
-    "WidgetComponent": "WidgetClass=C DrawSize=<Vector2D>", "ChildActorComponent": "ChildActorClass=C ChildActor=O",
+    "WidgetComponent": "WidgetClass=C DrawSize=<Vector2D> Space=0", "ChildActorComponent": "ChildActorClass=C ChildActor=O",
     "MovementComponent": "Velocity=V UpdatedComponent=O",
     "CharacterMovementComponent": "GravityScale=1. MaxStepHeight=45. JumpZVelocity=420. WalkableFloorZ=.71 MaxWalkSpeed=600. MaxWalkSpeedCrouched=300. MaxFlySpeed=600. MaxSwimSpeed=300. MaxAcceleration=2048. BrakingDecelerationWalking=2048. BrakingDecelerationFalling=0. BrakingDecelerationFlying=0. GroundFriction=8. BrakingFrictionFactor=2. FallingLateralFriction=0. AirControl=.05 bOrientRotationToMovement=False bUseControllerDesiredRotation=False RotationRate=R0,360,0 MovementMode=1 CustomMovementMode=0 bWantsToCrouch=False",
     "FloatingPawnMovement": "MaxSpeed=1200. Acceleration=4000. Deceleration=8000.",
     "ProjectileMovementComponent": "Velocity=V1,0,0 InitialSpeed=0. MaxSpeed=0. ProjectileGravityScale=1. bRotationFollowsVelocity=False bShouldBounce=False Bounciness=.6 Friction=.2 bIsHomingProjectile=False HomingTargetComponent=O HomingAccelerationMagnitude=0. OnProjectileStop=M OnProjectileBounce=M",
     "RotatingMovementComponent": "RotationRate=R0,180,0 PivotTranslation=V bRotationInLocalSpace=True",
     "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M",
-    "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
+    "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "WidgetSwitcher": "ActiveWidgetIndex=0", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
     "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M",
     "AnimInstance": "bUseMultiThreadedAnimationUpdate=False", "PlayerState": "Score=0.",
 }
@@ -186,7 +187,7 @@ class Matters:
         return self.names.get(s.removeprefix("ECC_"), 0)
 
 
-class Game(Bundle):
+class Game(Panes, Bundle):
     def __init__(self, loader: Loader, path, size=128, triangles=1200, figure=1400, pawn=None, copies=350):
         self.loader, self.path, self.things, self.notes, self.made = loader, path, Things(loader), [], {}
         self.scene = Scene(loader, size, triangles)
@@ -211,8 +212,9 @@ class Game(Bundle):
             faces = [x for x in self.found if x.is_a("Interface") and x is not c and x.functions]
             l = c.package
             for i in range(1, len(l.package.exports) + 1):
-                if l.kind(i).endswith("Component"):
-                    self.native(l.kind(i))
+                if l.kind(i).endswith("Component") or c.is_a("UserWidget") and l.package.exports[i - 1].outer and l.kind(l.package.exports[i - 1].outer) == "WidgetTree":
+                    if not isinstance(l.object(i).cls, Class) or not l.object(i).cls.package:
+                        self.native(l.kind(i))
             c.interfaces = [x.name for x in faces if all(c.find(n) for n in x.functions if not n.startswith("Execute"))]
         for i, *_ in self.actors:
             for k in self.parts_of.get(i, []):
@@ -281,6 +283,8 @@ class Game(Bundle):
                 op(x)
         see(list(c.defaults.values()))
         for i in range(1, len(p.package.exports) + 1):
+            if isinstance(p.object(i).cls, Class) and p.object(i).cls.package and p.object(i).cls.is_a("UserWidget"):
+                self.want(p.object(i).cls)              # a widget inside another
             if p.kind(i).endswith("Component") or p.kind(i) in ("WidgetTree",):
                 see(list(self.values(p.name, i).values()))
 
@@ -929,6 +933,7 @@ class Game(Bundle):
                 kinds += P("<B", bool(data)) + (data + self.told(moves) if data else b"")
             else:
                 kinds += P("<B", 0)
+            kinds += self.widgets(c) if real and c.is_a("UserWidget") else P("<HH", 0, 0)
         single = P("<H", len(self.figures))
         for (ref, anim, one), n in self.figures.items():
             single += P("<h", n) + (P("<BfB", 1, one[3] or 1.0, bool(one[2])) + self.told([one[:2]]) if one and n >= 0 else P("<B", 0))
