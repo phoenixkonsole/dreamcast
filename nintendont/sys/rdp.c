@@ -792,6 +792,14 @@ static void depth_cleared(int x0, int y0, int x1, int y1) {
 static float xs, ys;
 static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything? 16 of 64 bytes in each other line, moving on: letters and numbers are larger */
 	const u32 *p = &RAM32(from & ~3u); u32 y = 0;
+	if (!(but & 0xFFFEFFFE)) {                      /* on black, as nearly always, it is enough to put all bits of a line together */
+		for (; n >= 2 * line; n -= 2 * line, y++, p += line >> 1) {
+			const u32 at = (y & 3) * 4, words = line >> 2; if (at + 4 > words) continue;
+			const u32 *q = p + at; u32 all = 0; int k = ((words - at - 4) >> 4) + 1; do { all |= q[0]; all |= q[1]; all |= q[2]; all |= q[3]; q += 16; } while (--k);
+			if ((all | but) != but) return 1;
+		}
+		return 0;
+	}
 	for (; n >= 2 * line; n -= 2 * line, y++, p += line >> 1) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
 	return 0;
 }
