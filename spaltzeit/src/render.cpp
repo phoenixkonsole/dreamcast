@@ -2702,7 +2702,7 @@ void frame(const Game &g) {
             text(320, 84, "SPALTZEIT", 0xfffff0c8, 2.6f, true);
             text(320, 156, "Vietnam, 1968", 0xffffffff, .9f, true);
             const int top = g.resumable() ? Game::CONTINUE : Game::CHAPTER;
-            float y = 322 - (Game::CHAPTER - top) * 29;
+            float y = 308 - (Game::CHAPTER - top) * 29;
             for (int row = top; row <= Game::CONTROLS; ++row, y += 29) {
                 const bool on = row == g.row;
                 char line[80];
@@ -2712,8 +2712,9 @@ void frame(const Game &g) {
                 if (row == Game::CONTROLS) s = "Steuerung";
                 option(y, s, on, .85f, row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick > 1), row == Game::LANGUAGE || (row == Game::CHAPTER && g.pick < Game::CHAPTERS), g.time);
             }
-            if (sinf(g.time * 3) > -.4f) text(320, 418, g.keys ? "ENTER drücken" : "START drücken", 0xffffe8a0, .8f, true);
-            if (g.notice == Game::NO_CARD) text(320, 446, "Keine Memory Card: Der Spielstand wird nicht gesichert", 0xb0ffffff, .55f, true);
+            if (sinf(g.time * 3) > -.4f) text(320, 401, g.keys ? "ENTER drücken" : "START drücken", 0xffffe8a0, .8f, true);
+            text(320, 443, "A Dreamcast game by Pascal Papara", 0xe0ffffff, .62f, true);
+            if (g.notice == Game::NO_CARD) text(320, 426, "Keine Memory Card: Der Spielstand wird nicht gesichert", 0xb0ffffff, .55f, true);
         }
         if (g.screen == Game::FALLEN) {
             rect(M_FILL, 0, 0, 640, 480, 90, uint32_t(clamp(g.screenTime * .5f, 0, .75f) * 255) << 24 | 0x200404);
