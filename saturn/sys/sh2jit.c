@@ -23,6 +23,7 @@
 #include "yabause.h"
 #include "bios.h"
 #include "cs2.h"
+#include "scu.h"
 #include "sh2jit.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -1076,14 +1077,14 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 		if (g >= 4096) low_mark[g - 4096] = 1; else MARK(0)[g] = MARK(1)[g] = 1;
 	}
 }
-static u32 looks[128][2];                     /* see only_picture() */
+static u32 looks[128][2], looks_dsp[16][2];   /* see only_picture() and waits_for_dsp() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = free_node = asides = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
 	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
-	jit_stats.flushes++; memset(looks, 0, sizeof looks);
+	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp);
 }
 static void kill_block(Block *k) {
 	if (k->flags & DEAD) return;
@@ -1523,13 +1524,13 @@ static void where(u32 a, int w) { u32 k = (a & WHERE_MASK) | w; int h = (k * 265
 u32 jit_wait;                                  /* what a read costs beyond the instruction: sh2jit_asm.S takes it off */
 #define SLOW(T, what) ({ const u32 t_ = sh->cycles; const T v_ = what; jit_wait = sh->cycles - t_; sh->cycles = t_; v_; })
 s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : SLOW(s8, MappedMemoryReadByteNocache(sh, a)); }
+static int block_with(u32 from) { int b = 0; for (int step = 1 << 15; step; step >>= 1) if (b + step <= nblocks && (u32)blocks[b + step].code <= from) b += step; return b; }      /* they lie one behind the other */
 /* A program that reads the state of the screen makes lines two steps long, in case it waits for the end of a line. Most
  * only want to know about the end of the picture: then the code masks other bits. from: where the block goes on */
 static int only_picture(u32 from) {
 	u32 *h = looks[from * 0x9E3779B1u >> 25];
 	if (h[0] == from) return h[1];
-	int b = 0, yes = 0, no = 0;
-	for (int step = 1 << 15; step; step >>= 1) if (b + step <= nblocks && (u32)blocks[b + step].code <= from) b += step;      /* they lie one behind the other */
+	int yes = 0, no = 0; const int b = block_with(from);
 	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, last = 0; a < blocks[b].part[k].hi; a += 2) {
 		const u16 op = peek(a), next = peek(a + 2);
 		if ((op & 0xF00F) == 0x6001 || op >> 8 == 0x85 || (op & 0xF00F) == 0x000D) { last = a; continue; }
@@ -1542,6 +1543,34 @@ extern int vdp2_watched;
 #define SCREEN(a, read) do { if (((a) & 0x1FFFFFFC) == 0x05F80004) { int w = vdp2_watched; u32 v = read; if (only_picture(*from)) vdp2_watched = w; return v; } } while (0)
 s32 jit_c_rw(SH2_struct *sh, u32 a, const u32 *from) { WHERE(0) SCREEN(a, (s32)(s16)MappedMemoryReadWordNocache(sh, a)); u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : SLOW(s16, MappedMemoryReadWordNocache(sh, a)); }
 u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : SLOW(u32, MappedMemoryReadLongNocache(sh, a)); }
+/* Waits for the DSP of the SCU: a loop that reads which interrupts came, and goes round as long as the 20 for the end of its program is not
+ * there. That can only come when these cycles are over, so they are over now: Sonic R went round 56000 times in a second */
+static int waits_for_dsp(u32 from) {
+	u32 *h = looks_dsp[from * 0x9E3779B1u >> 28];
+	if (h[0] == from) return h[1];
+	const int b = block_with(from); int loops = 0;
+	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, to = 0; a < blocks[b].part[k].hi; a += 2) {
+		const u16 op = peek(a), jump = op & 0xFF00;
+		if (jump != 0x8900 && jump != 0x8D00) continue;      /* on when T: the bit is 0 */
+		to = a + 4 + (s8)op * 2; if (to > a || to + 16 < a) continue;
+		int reads = 0, mask = 0, tests = 0, fine = 1;
+		for (u32 i = to >= 8 ? to - 8 : to; i <= a + (jump == 0x8D00 ? 2 : 0); i += 2) {
+			const u16 is = peek(i), f = is & 0xF00F; if (is == op && i == a) continue;
+			if (is >> 12 == 14 ? (is & 255) == 0x20 : (is & 0xFEFF) == 0xC820) mask = 1;      /* mov #32,Rn; tst or and #32,R0 */
+			if (f == 0x6002) reads++;
+			if (i < to) continue;
+			if (f == 0x2008 || is >> 8 == 0xC8) tests = i < a;
+			else if (is != 9 && f != 0x6002 && f != 0x6003 && f != 0x2009 && is >> 12 != 14 && is >> 12 != 13 && is >> 8 != 0xC9) fine = 0;
+		}
+		if (fine && mask && tests && reads) loops++;
+	}
+	h[0] = from; return h[1] = loops == 1;
+}
+extern scudspregs_struct *ScuDsp;
+u32 jit_l_rl(SH2_struct *sh, u32 a, const u32 *from, int left) {
+	if ((a & 0x1FFFFFFF) == 0x05FE00A4 && !(ScuRegs->IST & 0x20) && ScuDsp->ProgControlPort.part.EX && left > 0 && waits_for_dsp(*from)) { jit_wait = left; return ScuRegs->IST; }
+	return jit_c_rl(sh, a);
+}
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }

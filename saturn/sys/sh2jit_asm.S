@@ -271,6 +271,7 @@ name##_slow: ;\
 	mov	r14,r4 ;\
 	mov	r0,r5 ;\
 	mov	r15,r6 ;\
+	mov	r13,r7 ;\
 	jsr	@r1 ;\
 	add	#-J_REGS,r4 ;\
 	mov.l	4f,r1 ;\
@@ -561,7 +562,7 @@ c_cdpage:	.word	0x0589
 c_cd:	.long	_Cs2Area
 c_cdflags:	.long	CD_FLAGS
 
-	LOAD(_jit_rl, _jit_c_rl, LONG_R, SWAP_R, )
+	LOAD(_jit_rl, _jit_l_rl, LONG_R, SWAP_R, )
 	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b, AS_B, BYTE_G, 1)
 	STORE(_jit_ww, _jit_c_ww, WORD_W, ORDER_W, mov.w, AS_W, WORD_G, 2)
 	STORE(_jit_wl_any, _jit_c_wl, LONG_W, ORDER_L, mov.l, AS_L, LONG_G, 4)
