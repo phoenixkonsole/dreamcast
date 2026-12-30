@@ -19,8 +19,10 @@ int hle_task(void) {
 		if ((sp.pc & 0xFFF) != 0) return 0;
 		int k = gfx_kind(t[4] & 0x7FFFFF, t[6] & 0x7FFFFF, t[7]); if (!k) return 0;
 		/* Not at once: a real one is busy for a while. There are programs that start it and only then note that it is busy, and
-		 * wait for ever when it is ready before that */
-		static int ripe; if (!ripe) { ripe = 1; stats.tasks--; ev_in(EV_SP, 20000); return 1; } ripe = 0;
+		 * wait for ever when it is ready before that. With the brake (main.c) the processor needs longer to get there, so the
+		 * first one of each picture takes longer, too; not all of them, for some programs have many small ones */
+		static int ripe; static u64 last;
+		if (!ripe) { u64 t = now(); int first = pace && t - last > 1500000; if (first) last = t; ripe = 1; stats.tasks--; ev_in(EV_SP, first ? 28000 * (pace + 4) : 20000); return 1; } ripe = 0;
 		if (!gfx_task(t[12] & 0x7FFFFF, t[4], k)) { waits = 1; ev_in(EV_SP, 6000); return 1; }
 	} else if (t[0] == 2 && t[6] && !(sp.pc & 0xFFF) && alist_kind(t[6] & 0x7FFFFF)) {
 		if (hle_check) hle_check(t[12], t[13], t[6] & 0x7FFFFF); else alist_task(t[12], t[13], t[6] & 0x7FFFFF);
