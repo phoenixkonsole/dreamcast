@@ -484,6 +484,12 @@ static int prepare(void) {
 	o = leave_; MOV(0, 3); small((s32)(size_t)&rsp.pc, 2); STL(3, 0, 2); MOV(1, 0); E(0x4F26); for (int i = 14; i > 8; i--) E(0x6006 | i << 8 | 15 << 4); E(0x000B); E(0x6006 | 8 << 8 | 15 << 4);
 	miss_ = o; leave(L_MISS); base = o; ctl.leave = leave_; jit_flush_icache(enter, (o - (u16 *)(size_t)enter) * 2); return 1;
 }
+#ifdef PROFILE
+u32 rsp_jit_from(void) { return (u32)(size_t)base & 0x1FFFFFFF; }
+int rsp_jit_block(u32 a) {                          /* the block at this place: its address in the program, or -1 */
+	int r = -1; u16 *best = NULL; if (cur) for (int i = 0; i < 1024; i++) { u16 *p = cur->at[i]; if (p != miss_ && ((u32)(size_t)p & 0x1FFFFFFF) <= a && p > best) best = p, r = i * 4; } return r;
+}
+#endif
 int rsp_go(int many) {
 	if (rsp_jit_off & 1 || (!cur && !prepare())) return rsp_interpret(many);
 	ctl.left = many; int more = 1;

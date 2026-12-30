@@ -256,7 +256,7 @@ static void triangles(const u32 *w, int n, int step) {
 			if (cull && ((bx * cy - cx * by) * turn >= 0 || none)) continue;
 			if (same > 0 && !((p | q | r) & OUT_EDGE)) {
 				const float most = rdp_same.most;
-				if (!(ai > most || bi > most || ci > most)) {
+				if (!(ai > most || bi > most || ci > most || (same == 2 && (ai > 0 || bi > 0 || ci > 0)))) {
 					if (!rdp_same.solid) { const u32 now = rdp_same.stamp; if (a->p.stamp != now) rdp_same_colour(&a->p); if (b->p.stamp != now) rdp_same_colour(&b->p); if (c->p.stamp != now) rdp_same_colour(&c->p); }
 					*o++ = &a->p; *o++ = &b->p; *o++ = &c->p; if (o == v + RUN * 3) { rdp_same_draw(v, RUN); o = v; }
 					continue;
