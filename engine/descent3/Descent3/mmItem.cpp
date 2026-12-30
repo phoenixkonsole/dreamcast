@@ -447,6 +447,13 @@ void mmInterface::CopyrightText() {
   grtext_Printf(x, y, "%s %d.%d.%d %s", type, Program_version.major,
                 Program_version.minor, Program_version.build, D3_GIT_HASH);
 
+#ifdef D3_PORT
+  // above the line of Outrage in the picture
+  grtext_SetAlpha(255);
+  grtext_SetFlags(0);
+  grtext_SetColor(GR_RGB(0, 0, 0));
+  grtext_Printf(32, 422, "Dreamcast Port by Pascal Papara");
+#endif
   grtext_Flush();
 }
 
