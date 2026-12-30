@@ -46,7 +46,7 @@ class Entry(NamedTuple):
 ENTRIES = (
     Entry("doom3", "Doom 3", DEMO, "The horror classic by id Software",
           "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.",
-          485, "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)", "Maps", "Doom3Demo", True, "1 GB"),
+          485, "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)", "Maps", "Doom3Demo", True, "2.5 GB"),
     Entry("mohaa", "Medal of Honor: Allied Assault", DEMO, "A mission in Normandy, 1944",
           "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.",
           186, "Folder of the demo (its .pk3 files)"),
@@ -63,13 +63,13 @@ ENTRIES = (
     Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
-          149, "Folder of the demo (pak1.pk3)", space="0.5 GB"),
+          149, "Folder of the demo (pak1.pk3)", space="2 GB"),
     Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
           "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
           70, "Folder of the demo (assets0.pk3)"),
     Entry("ja", "Jedi Knight: Jedi Academy", DEMO, "A student of the Force, for one or two",
           "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.",
-          196, "Folder of the demo (assets0.pk3)", space="1 GB"),
+          196, "Folder of the demo (assets0.pk3)", space="2.5 GB"),
     Entry("sam", "Serious Sam: The First Encounter", DEMO, "Hordes of monsters in Egypt",
           "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.",
           83, "Folder of the game or of its demo (.gro files)", "Levels", "SeriousSamDemo"),
@@ -81,7 +81,7 @@ ENTRIES = (
           93, "Folder of the demo (ALWAYS.DAT)"),
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
-          2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+          2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "4 GB"),
     Entry("et", "Wolfenstein: Enemy Territory", FREE, "Axis against Allies for up to four players",
           "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
           "so it needs company.",
@@ -110,7 +110,7 @@ ENTRIES = (
     Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 14 tracks, for up to four players",
           "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
           "Races against up to seven opponents, practice, and one to four players on one screen.",
-          950, "Folder of the source archives of Speed Dreams 2.3.0", space="4 GB"),
+          950, "Folder of the source archives of Speed Dreams 2.3.0", space="5.5 GB"),
     Entry("stuntrally", "Stunt Rally", FREE, "Rally with jumps, loops and glass pipes",
           "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
           "of the free original. You race against the ghosts of its record drives."),

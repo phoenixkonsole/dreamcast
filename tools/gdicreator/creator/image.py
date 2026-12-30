@@ -18,10 +18,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import struct
 import time
 
 import numpy as np
+
+from .lang import tr
 
 SECTOR = 2048
 GD_START, GD_END = 45000, 549150        # high-density area of a GD-ROM
@@ -385,6 +388,7 @@ def cd_start(music=()) -> int:
     return sum(_music_size(t[2]) for t in music) + GAP * (len(music) - 1) + CD_START - AUDIO_SECTORS
 
 
+GDI_SIZE = 1_190_000_000
 COMPACT = bool(os.environ.get("DC_COMPACT_GDI"))    # for tests: without filling and error correction, enough for Flycast
 
 
@@ -465,6 +469,8 @@ def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=Non
     for old in os.listdir(folder):              # of an earlier build, maybe with more tracks or other names
         if old.startswith("track") and old[5:7].isdigit() and old[7:] in (".iso", ".raw", ".bin"):
             os.remove(os.path.join(folder, old))
+    if not COMPACT and shutil.disk_usage(folder).free < GDI_SIZE:
+        raise OSError(tr("Not enough free space: a GDI image takes 1.2 GB. Choose another folder, or only the CDI image."))
     if len(music) > 95:
         raise ValueError("too many tracks for a GD-ROM")
 
