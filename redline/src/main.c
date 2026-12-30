@@ -479,6 +479,7 @@ static void draw_menu(void) {
         box(0, 96, 640, 232, 0x00101620, 0xb0101620); box(0, 232, 640, 250, 0xb0101620, 0x00101620);
         center(320, 104, 2.5f, 0xffffffff, "REDLINE"); center(320, 184, 1.1f, GOLD, "A T L A S"); line(150, 206, 218, 206, 3, 0xffff3020); line(422, 206, 490, 206, 3, 0xffff3020);
         if (fmodf(menu_t, 1.2f) < .8f) center(320, 372, .8f, 0xffffffff, "PRESS START");
+        center(320, 420, .5f, 0xffffffff, "A Dreamcast game by Pascal Papara");
         center(320, 446, .42f, PALE, "2026 Pascal Papara  -  free software, GPL v3");
     } else if (menu == S_TRACK) {
         frame_box("CHOOSE A TRACK", "A choose    B back    up and down"); box(24, 84, 340, 422, 0xb0101620, 0xb0101620); box(356, 84, 616, 422, 0xb0101620, 0xb0101620);
