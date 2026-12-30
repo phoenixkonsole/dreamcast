@@ -6870,7 +6870,7 @@ static void Pad_Pointer( void ) {
 
 /* who made and tried this version, below the entries on the right of the title */
 static void Pad_Credits( void ) {
-	static const char *line[] = { "Dreamcast Port by Pascal Papara", "Tested by Carlos David Cuello" };
+	static const char *line[] = { "Dreamcast Port by Pascal Papara", "Tested by Carlos David Cuello and Pavel Popov" };
 	menuDef_t *title = Menus_FindByName( "main" );
 	vec4_t color = { .9, .9, .9, .9 };
 	int i;
