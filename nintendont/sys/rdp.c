@@ -984,7 +984,7 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 	const Point *v[3] = { a, b, c }; stats.tris++;
 	if (!is_screen()) return;
 	if (rdp_late()) { rdp_none(); return; }
-	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1)) { rdp_target(); prepare(tile, textured, shaded, 0); if (rdp.by_list && !(rdp.hi & 0x80000)) { st.us *= .5f; st.vs *= .5f; }       /* without perspective the program hands over half of them */
+	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1)) { rdp_target(); prepare(tile, textured, shaded, 0); if (rdp.by_list == 1 && !(rdp.hi & 0x80000)) { st.us *= .5f; st.vs *= .5f; }       /* without perspective the program hands over half of them */
 		st.flat_one = 4 | textured | shaded << 1; if (st.solid) { Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb); } }
 	else if (rdp.cimg.addr != scene.addr) rdp_target();
 	int z = using_z(); float base, most = near_iw;

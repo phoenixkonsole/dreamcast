@@ -80,7 +80,7 @@ u32 mem_code(u32 pc);                      /* where this instruction and the nex
 extern void (*cpu_moved)(u32 frame);       /* the 4 KB at this place are no longer the program they were */
 u32 mem_phys(u32 a, int write);             /* ~0: no translation */
 void mem_reset(void);
-extern void (*mem_map)(u32 a, u32 to); int mem_direct(u32 a); void tlb_write(int index); void tlb_read(void); void tlb_probe(void);
+extern void (*mem_map)(u32 a, u32 to); int mem_direct(u32 a); u32 mem_fixed(u32 a); void tlb_write(int index); void tlb_read(void); void tlb_probe(void);
 
 enum { MI_SP = 1, MI_SI = 2, MI_AI = 4, MI_VI = 8, MI_PI = 16, MI_DP = 32 };
 void mi_raise(int bits); void mi_drop(int bits);
