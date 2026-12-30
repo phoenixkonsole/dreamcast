@@ -22,32 +22,41 @@ static char *steps;         /* buttons for tests, see a_host.c */
 static int frame;
 
 #ifdef A_WATCH
-/* make EXTRA=-DA_WATCH=50: where the game is, every so many ms, for tools/where.py */
+/* make EXTRA=-DA_WATCH=23: where the game is, every so many ms; written at the end of a test */
+#define SEEN 6000
+static uint32_t seen[SEEN][7];
+static int seenCount;
 static void *watch( void *t )
 {
 	extern char _etext;
 	kthread_t *game = t;
-	for ( ;; )
+	for ( ; seenCount < SEEN; seenCount++ )
 	{
-		uint32_t *sp, v;
-		int i, n = 0;
-		char line[160], *p = line;
+		uint32_t *sp, v, *o = seen[seenCount];
+		int i, n = 2;
 		thd_sleep( A_WATCH );
-		p += sprintf( p, "[AT] %08lx %08lx", (unsigned long)game->context.pc, (unsigned long)game->context.pr );
+		o[0] = game->context.pc;
+		o[1] = game->context.pr;
 		sp = (uint32_t *)game->context.r[15];
-		for ( i = 0; i < 400 && n < 5 && (uint32_t)( sp + i ) < _arch_mem_top; i++ )
+		for ( i = 0; i < 400 && n < 7 && (uint32_t)( sp + i ) < _arch_mem_top; i++ )
 		{
 			v = sp[i];
 			if ( v > 0x8c010000 && v < (uint32_t)&_etext && !( v & 1 ) )
-			{
-				p += sprintf( p, " %08lx", (unsigned long)v );
-				n++;
-			}
+				o[n++] = v;
 		}
-		strcpy( p, "\n" );
-		dbgio_write_str( line );        /* not printf(): the game may be in the middle of it */
 	}
 	return NULL;
+}
+static void watched( void )
+{
+	int i, k;
+	for ( i = 0; i < seenCount; i++ )
+	{
+		printf( "[AT]" );
+		for ( k = 0; k < 7; k++ )
+			printf( " %08lx", (unsigned long)seen[i][k] );
+		printf( "\n" );
+	}
 }
 #endif
 
@@ -148,6 +157,10 @@ void A_Frame( void )
 		for ( p = steps; p && *p; p = strchr( p, ' ' ) ? strchr( p, ' ' ) + 1 : NULL )
 			if ( ( *p == '=' || *p == '!' ) && atoi( p + 1 ) == frame )
 			{
+#ifdef A_WATCH
+				if ( *p == '!' )
+					watched();
+#endif
 				printf( *p == '=' ? "[SHOT] %05d\n" : "[QUIT] %d\n", frame );
 				thd_sleep( 400 );
 				before = A_Milliseconds();

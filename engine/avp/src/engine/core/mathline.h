@@ -3,6 +3,11 @@
 
 #include <math.h>
 
+#ifdef __DREAMCAST__
+/* lrintf() is a function of many steps there; ftrc is one */
+static inline int A_Round(float f) { return (int)(f + (f < 0 ? -0.5f : 0.5f)); }
+#define lrintf A_Round
+#endif
 #define f2i(a, b) a = lrintf(b)
 
 /*

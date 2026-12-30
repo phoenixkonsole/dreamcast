@@ -108,6 +108,11 @@ void KillTextStrings(void)
 
 char *GetTextString(enum TEXTSTRING_ID stringID)
 {
+#ifndef __DREAMCAST__
+	static char said[MAX_NO_OF_TEXTSTRINGS];
+	if (stringID < MAX_NO_OF_TEXTSTRINGS && !*TextStringPtr[stringID] && !said[stringID]++)
+		printf("[AVP] text %d is missing\n", stringID);	/* for A_OwnTexts() */
+#endif
 	// Not good.
 	// These strings do not exist in data.
 	if (stringID > MIN_NEW_TEXTSTRINGS && stringID < MAX_NEW_TEXTSTRINGS) {

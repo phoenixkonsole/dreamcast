@@ -434,6 +434,7 @@ SECTION_DATA *Create_New_Section(SECTION *this_section) {
 	this_section_data->flags=0;
 	
 	/* KJL 17:04:41 31/07/98 - Decal support */
+	this_section_data->Decals = NULL;
 	this_section_data->NumberOfDecals = 0;
 	this_section_data->NextDecalToUse = 0;
 	
@@ -616,6 +617,8 @@ void Destructor_Recursion(SECTION_DATA *doomed_section_data) {
 		}
 
 	}	
+
+	if (doomed_section_data->Decals) DeallocateMem(doomed_section_data->Decals);
 
 	/* Now remove the section... */
 
@@ -2791,6 +2794,8 @@ int Splice_HModels(HMODELCONTROLLER *new_controller,SECTION_DATA *top_section_da
 	/* Now.  Copy the old top_section_data into the new top section. */
 	
 	*new_top_section=*top_section_data;
+	top_section_data->Decals = NULL;	/* the new one has them */
+	top_section_data->NumberOfDecals = top_section_data->NextDecalToUse = 0;
 	
 	top_section_data->tac_ptr=NULL;
 
@@ -5490,6 +5495,8 @@ static void LoadHierarchySectionDecals(SAVE_BLOCK_HEADER* header,SECTION_DATA* s
 
 	COPYELEMENT_LOAD(NumberOfDecals);
 	COPYELEMENT_LOAD(NextDecalToUse);
+	if (section->NumberOfDecals && !section->Decals)
+		section->Decals = (OBJECT_DECAL *)AllocateMem(MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION * sizeof(OBJECT_DECAL));
 
 	for(i=0;i<block->NumberOfDecals;i++)
 	{

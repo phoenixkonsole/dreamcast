@@ -30,20 +30,10 @@ extern void InGameFlipBuffers();
 
 extern void RenderStringCentred(char *stringPtr, int centreX, int y, int colour);
 
-extern void BltImage(RECT *dest, DDSurface *image, RECT *src);
-extern int CreateOGLTexture(D3DTexture *, unsigned char *);
-extern int CreateIMGSurface(D3DTexture *, unsigned char *);
+extern void D3D_Rectangle(int x0, int y0, int x1, int y1, int r, int g, int b, int a);
 };
 
-static const char* Loading_Bar_Empty_Image_Name="Menus\\Loadingbar_empty.rim";
-static const char* Loading_Bar_Full_Image_Name="Menus\\Loadingbar_full.rim";
 
-static DDSurface* LoadingBarEmpty;
-static DDSurface* LoadingBarFull;
-static RECT LoadingBarEmpty_DestRect;
-static RECT LoadingBarEmpty_SrcRect;
-static RECT LoadingBarFull_DestRect;
-static RECT LoadingBarFull_SrcRect;
 
 static int CurrentPosition=0;
 static int LoadingInProgress=0;
@@ -54,12 +44,9 @@ static void Draw_Progress_Bar(void) {
 
 	ColourFillBackBuffer(0);
 
-	if (LoadingInProgress != 0 && LoadingBarEmpty != NULL) {
-		BltImage(&LoadingBarEmpty_DestRect,LoadingBarEmpty,&LoadingBarEmpty_SrcRect);
-	}
-
-	if (LoadingBarFull != NULL) {
-		BltImage(&LoadingBarFull_DestRect,LoadingBarFull,&LoadingBarFull_SrcRect);
+	if (LoadingInProgress != 0) {
+		D3D_Rectangle(120, 436, 520, 442, 24, 40, 32, 255);
+		D3D_Rectangle(120, 436, 120+MUL_FIXED(400,CurrentPosition), 442, 96, 200, 140, 255);
 	}
 
 	FlushD3DZBuffer();
@@ -77,92 +64,11 @@ static void Draw_Progress_Bar(void) {
 
 void Start_Progress_Bar()
 {
-	LoadingBarEmpty = NULL;
-	LoadingBarFull = NULL;
-
 	AAFontImageNumber = CL_LoadImageOnce("Common\\aa_font.RIM",LIO_D3DTEXTURE|LIO_RELATIVEPATH|LIO_RESTORABLE);
 
-	/* load other graphics */
-	{
-		char buffer[100];
-		CL_GetImageFileName(buffer, 100,Loading_Bar_Empty_Image_Name, LIO_RELATIVEPATH);
-		
-		//see if graphic can be found in fast file
-		size_t fastFileLength;
-		void const * pFastFileData = ffreadbuf(buffer,&fastFileLength);
-		
-		if(pFastFileData)
-		{
-			//load from fast file
-			LoadingBarEmpty = AwCreateTexture
-							(
-								"pxf",
-								pFastFileData,
-								fastFileLength,
-								0
-							);
-		}
-		else
-		{
-			//load graphic from rim file
-			LoadingBarEmpty = AwCreateTexture
-							(
-								"sf",
-								buffer,
-								0
-							);
-		}
-	}
-	{
-		char buffer[100];
-		CL_GetImageFileName(buffer, 100,Loading_Bar_Full_Image_Name, LIO_RELATIVEPATH);
-		
-		//see if graphic can be found in fast file
-		size_t fastFileLength;
-		void const * pFastFileData = ffreadbuf(buffer,&fastFileLength);
-		
-		if(pFastFileData)
-		{
-			//load from fast file
-			LoadingBarFull = AwCreateTexture
-							(
-								"pxf",
-								pFastFileData,
-								fastFileLength,
-								0
-							);
-		}
-		else
-		{
-			//load graphic from rim file
-			LoadingBarFull = AwCreateTexture
-							(
-								"sf",
-								buffer,
-								0
-							);
-		}
-	}
-	
+	/* the demos have no pictures for the bar */
 
 	//draw initial progress bar
-	LoadingBarEmpty_SrcRect.left=0;
-	LoadingBarEmpty_SrcRect.right=639;
-	LoadingBarEmpty_SrcRect.top=0;
-	LoadingBarEmpty_SrcRect.bottom=39;
-	LoadingBarEmpty_DestRect.left=0;
-	LoadingBarEmpty_DestRect.right=ScreenDescriptorBlock.SDB_Width-1;
-	LoadingBarEmpty_DestRect.top=(ScreenDescriptorBlock.SDB_Height *11)/12;
-	LoadingBarEmpty_DestRect.bottom=ScreenDescriptorBlock.SDB_Height-1;
-
-	LoadingBarFull_SrcRect.left=0;
-	LoadingBarFull_SrcRect.right=0;
-	LoadingBarFull_SrcRect.top=0;
-	LoadingBarFull_SrcRect.bottom=39;
-	LoadingBarFull_DestRect.left=0;
-	LoadingBarFull_DestRect.right=0;
-	LoadingBarFull_DestRect.top=(ScreenDescriptorBlock.SDB_Height *11)/12;
-	LoadingBarFull_DestRect.bottom=ScreenDescriptorBlock.SDB_Height-1;
 
 	CurrentPosition=0;
 	LoadingInProgress=1;
@@ -176,14 +82,6 @@ void Set_Progress_Bar_Position(int pos)
 	if(NewPosition>CurrentPosition)
 	{
 		CurrentPosition=NewPosition;
-		LoadingBarFull_SrcRect.left=0;
-		LoadingBarFull_SrcRect.right=MUL_FIXED(639,NewPosition);
-		LoadingBarFull_SrcRect.top=0;
-		LoadingBarFull_SrcRect.bottom=39;
-		LoadingBarFull_DestRect.left=0;
-		LoadingBarFull_DestRect.right=MUL_FIXED(ScreenDescriptorBlock.SDB_Width-1,NewPosition);
-		LoadingBarFull_DestRect.top=(ScreenDescriptorBlock.SDB_Height *11)/12;
-		LoadingBarFull_DestRect.bottom=ScreenDescriptorBlock.SDB_Height-1;
 
 		Draw_Progress_Bar();
 
@@ -246,28 +144,12 @@ void Game_Has_Loaded(void)
 
 		if (f)
 		{
-			LoadingBarFull_SrcRect.left=0;
-			LoadingBarFull_SrcRect.right=639;
-			LoadingBarFull_SrcRect.top=0;
-			LoadingBarFull_SrcRect.bottom=39;
-			LoadingBarFull_DestRect.left=MUL_FIXED(ScreenDescriptorBlock.SDB_Width-1,(ONE_FIXED-f)/2);
-			LoadingBarFull_DestRect.right=MUL_FIXED(ScreenDescriptorBlock.SDB_Width-1,f)+LoadingBarFull_DestRect.left;
 
 			int h = MUL_FIXED((ScreenDescriptorBlock.SDB_Height)/24,ONE_FIXED-f);
-			LoadingBarFull_DestRect.top=(ScreenDescriptorBlock.SDB_Height *11)/12+h;
-			LoadingBarFull_DestRect.bottom=ScreenDescriptorBlock.SDB_Height-1-h;
 
 			f-=NormalFrameTime;
 			if (f<0) f=0;
 		} else {
-			LoadingBarFull_SrcRect.left=0;
-			LoadingBarFull_SrcRect.right=0;
-			LoadingBarFull_SrcRect.top=0;
-			LoadingBarFull_SrcRect.bottom=0;
-			LoadingBarFull_DestRect.left=0;
-			LoadingBarFull_DestRect.right=0;
-			LoadingBarFull_DestRect.top=0;
-			LoadingBarFull_DestRect.bottom=0;
 		}
 
 		Draw_Progress_Bar();
@@ -290,15 +172,6 @@ void Game_Has_Loaded(void)
 
 	FadingGameInAfterLoading=ONE_FIXED;
 
-	if (LoadingBarFull != NULL) {
-		ReleaseDDSurface(LoadingBarFull);
-		LoadingBarFull = NULL;
-	}
-
-	if (LoadingBarEmpty != NULL) {
-		ReleaseDDSurface(LoadingBarEmpty);
-		LoadingBarEmpty = NULL;
-	}
 }
 
 };

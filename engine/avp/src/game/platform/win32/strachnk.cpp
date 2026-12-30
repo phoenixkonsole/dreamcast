@@ -1669,7 +1669,7 @@ HierarchyStrategy::~HierarchyStrategy()
 		delete point_effects[i];
 	}
 	if(point_effects) 
-		delete point_effects;
+		delete [] point_effects;
 }
 
 size_t HierarchyStrategy::GetStrategySize()

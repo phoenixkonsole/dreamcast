@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <malloc.h>
 #include <SDL3/SDL.h>
 #include "fixer.h"
 #include "3dc.h"
@@ -48,8 +49,7 @@ JOYCAPS JoystickCaps;
 int WantSound = 1;
 char *AvpCDPath = 0;
 SDL_Window *window;
-static unsigned short menuPixels[640 * 480] __attribute__( ( aligned( 32 ) ) );
-static SDL_Surface menuSurface = { 640, 480, 1280, menuPixels };
+static SDL_Surface menuSurface = { 640, 480, 1280, NULL };
 SDL_Surface *surface = &menuSurface;
 
 extern int ScanDrawMode;
@@ -186,7 +186,7 @@ void InGameFlipBuffers( void )
 }
 void FlipBuffers( void )
 {
-	AR_ShowSurface( menuPixels );
+	AR_ShowSurface( surface->pixels );
 	A_Frame();
 }
 static void screenSize( void )
@@ -297,6 +297,7 @@ static void level( void )
 void A_Main( void )
 {
 	static int once;
+	int start;
 	A_SysInit();
 	InitGameDirectories( "", NULL );
 	LoadCDTrackList();
@@ -331,7 +332,14 @@ void A_Main( void )
 		SetLevelToLoad( AVP_ENVIRONMENT_INVASION );
 #endif
 		screenSize();
-		if ( AvP_MainMenus() || !once )
+		/* the menu draws into memory the level needs */
+		if ( !( surface->pixels = memalign( 32, 640 * 480 * 2 ) ) )
+			A_Fatal( "Not enough memory for the menu" );
+		memset( surface->pixels, 0, 640 * 480 * 2 );
+		start = AvP_MainMenus() || !once;
+		free( surface->pixels );
+		surface->pixels = NULL;
+		if ( start )
 			level();
 	}
 }

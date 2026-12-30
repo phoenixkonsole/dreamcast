@@ -230,7 +230,7 @@ typedef struct section_data {
 	struct section_data *Next_Sibling;
 
 	/* KJL 16:56:51 31/07/98 - decal support */
-	OBJECT_DECAL Decals[MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION];
+	OBJECT_DECAL *Decals;	/* made for the first one: a level has a thousand sections, few are hit */
 	int	NumberOfDecals;
 	int NextDecalToUse;
 

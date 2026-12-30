@@ -49,7 +49,7 @@ static int find( char *o, int size, const char *name )
 /* The engine reads a few bytes at a time and jumps about, the drive wants long pieces: all files
  * share some blocks in memory. */
 #include <kos/fs.h>
-#define BLOCK 32768
+#define BLOCK 16384
 #define BLOCKS 4
 static uint8_t blocks[BLOCKS][BLOCK] __attribute__( ( aligned( 32 ) ) );
 static struct { int file, number, used; } held[BLOCKS];

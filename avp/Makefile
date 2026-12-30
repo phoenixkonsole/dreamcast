@@ -47,7 +47,7 @@ host: $(PROGRAMS:%=$(OUT)/host/%.bin)
 $(OUT)/host/marine.bin: $(host_marine_OBJ)
 $(OUT)/host/alien.bin: $(host_alien_OBJ)
 $(OUT)/host/%.bin:
-	$(host_CXX) -no-pie -rdynamic -Wl,--gc-sections -o $@ $^ -lm
+	$(host_CXX) -no-pie -rdynamic $(EXTRA) -Wl,--gc-sections -o $@ $^ -lm
 
 dc: $(PROGRAMS:%=$(OUT)/dc/%.elf)
 $(OUT)/dc/marine.elf: $(dc_marine_OBJ)

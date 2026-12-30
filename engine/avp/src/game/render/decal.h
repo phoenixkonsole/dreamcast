@@ -114,5 +114,5 @@ extern FIXED_DECAL FixedDecalStorage[];
 extern int NumFixedDecals;
 extern int CurrentFixedDecalIndex;
 
-#define MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION 16
+#define MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION 8
 #endif

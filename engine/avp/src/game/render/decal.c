@@ -1006,6 +1006,10 @@ void AddDecalToHModel(VECTORCH *normalPtr, VECTORCH *positionPtr, SECTION_DATA *
 
 	}
 
+	if (!sectionDataPtr->Decals)
+		sectionDataPtr->Decals = (OBJECT_DECAL *)AllocateMem(MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION * sizeof(OBJECT_DECAL));
+	if (!sectionDataPtr->Decals)
+		return;
 	decalPtr = &sectionDataPtr->Decals[sectionDataPtr->NextDecalToUse];
 	
 	if (sectionDataPtr->NextDecalToUse >= MAX_NO_OF_DECALS_PER_HIERARCHICAL_SECTION-1)

@@ -230,7 +230,7 @@ static int LoadUserProfiles(void)
 static void SetDefaultProfileOptions(AVP_USER_PROFILE *profilePtr)
 {
 	// set Gamma
-	RequestedGammaSetting = 128;
+	RequestedGammaSetting = 190;	/* a television shows less of the dark than a monitor */
 	
 	// controls
 	MarineInputPrimaryConfig = DefaultMarineInputPrimaryConfig;

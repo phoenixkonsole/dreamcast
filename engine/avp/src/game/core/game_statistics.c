@@ -1680,6 +1680,7 @@ extern void DoStatisticsScreen(int completed_level)
 				TEMPLATE_WEAPON_DATA *twPtr;
 
 			    weaponPtr = &(PlayerStatusPtr->WeaponSlot[i]);
+			    if (weaponPtr->WeaponIDNumber < 0) continue;	/* an empty slot */
 			    twPtr = &TemplateWeapon[weaponPtr->WeaponIDNumber];
 				
 				if (twPtr->LogShots) {
@@ -1751,6 +1752,7 @@ extern void DoStatisticsScreen(int completed_level)
 				TEMPLATE_WEAPON_DATA *twPtr;
 
 			    weaponPtr = &(PlayerStatusPtr->WeaponSlot[i]);
+			    if (weaponPtr->WeaponIDNumber < 0) continue;	/* an empty slot */
 			    twPtr = &TemplateWeapon[weaponPtr->WeaponIDNumber];
 				
 				if (twPtr->LogAccuracy) {
@@ -1824,7 +1826,7 @@ extern void DoStatisticsScreen(int completed_level)
 			PLAYER_WEAPON_DATA *weaponPtr;
 
 			for (i=0; i<MAX_NO_OF_WEAPON_SLOTS; i++) {
-				if (CurrentGameStatistics.WeaponTimes[i]>=maxtime) {
+				if (CurrentGameStatistics.WeaponTimes[i]>=maxtime && PlayerStatusPtr->WeaponSlot[i].WeaponIDNumber >= 0) {
 					maxtime=CurrentGameStatistics.WeaponTimes[i];
 					preferred_slot=i;
 				}
@@ -2026,6 +2028,7 @@ extern void DoStatisticsScreen(int completed_level)
 				TEMPLATE_WEAPON_DATA *twPtr;
 
 			    weaponPtr = &(PlayerStatusPtr->WeaponSlot[i]);
+			    if (weaponPtr->WeaponIDNumber < 0) continue;	/* an empty slot */
 			    twPtr = &TemplateWeapon[weaponPtr->WeaponIDNumber];
 				
 				if (twPtr->LogShots) {
@@ -2098,6 +2101,7 @@ extern void DoStatisticsScreen(int completed_level)
 				TEMPLATE_WEAPON_DATA *twPtr;
 
 			    weaponPtr = &(PlayerStatusPtr->WeaponSlot[i]);
+			    if (weaponPtr->WeaponIDNumber < 0) continue;	/* an empty slot */
 			    twPtr = &TemplateWeapon[weaponPtr->WeaponIDNumber];
 				
 				if (twPtr->LogAccuracy) {
@@ -2171,7 +2175,7 @@ extern void DoStatisticsScreen(int completed_level)
 			PLAYER_WEAPON_DATA *weaponPtr;
 
 			for (i=0; i<MAX_NO_OF_WEAPON_SLOTS; i++) {
-				if (CurrentGameStatistics.WeaponTimes[i]>=maxtime) {
+				if (CurrentGameStatistics.WeaponTimes[i]>=maxtime && PlayerStatusPtr->WeaponSlot[i].WeaponIDNumber >= 0) {
 					maxtime=CurrentGameStatistics.WeaponTimes[i];
 					preferred_slot=i;
 				}

@@ -1493,7 +1493,7 @@ void D3D_RenderHUDString_Clipped(char *stringPtr, int x, int y, int colour)
 
 void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour)
 {
-	int x, length = 0;
+	int x, length = 0, scale = HUDScaleFactor;
 	char *ptr = stringPtr;
 	struct VertexTag quadVertices[4];
 
@@ -1506,7 +1506,10 @@ void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour
 	{
 		length += AAFontWidths[(unsigned char)*ptr++];
 	}
-	length = MUL_FIXED(HUDScaleFactor, length);
+	/* the names of the ammunition stand 80 points beside each other */
+	if (length > 76)
+		scale = MUL_FIXED(scale, DIV_FIXED(76, length));
+	length = MUL_FIXED(scale, length);
 
 	x = centreX - length / 2;
 
@@ -1516,7 +1519,7 @@ void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour
 	quadVertices[3].Y = y + MUL_FIXED(HUDScaleFactor, HUD_FONT_HEIGHT + 1);
 
 	/* The briefing and "press any key" strings are scaled to the output height. */
-	CheckFilteringModeIsCorrect(HUDScaleFactor > ONE_FIXED ? FILTERING_BILINEAR_ON : FILTERING_BILINEAR_OFF);
+	CheckFilteringModeIsCorrect(scale != ONE_FIXED ? FILTERING_BILINEAR_ON : FILTERING_BILINEAR_OFF);
 
 	while (*stringPtr)
 	{
@@ -1535,17 +1538,17 @@ void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour
 			quadVertices[3].U = topLeftU - 1;
 			quadVertices[3].V = topLeftV + HUD_FONT_HEIGHT + 1;
 
-			quadVertices[0].X = x - MUL_FIXED(HUDScaleFactor, 1);
-			quadVertices[3].X = x - MUL_FIXED(HUDScaleFactor, 1);
-			quadVertices[1].X = x + MUL_FIXED(HUDScaleFactor, HUD_FONT_WIDTH + 1);
-			quadVertices[2].X = x + MUL_FIXED(HUDScaleFactor, HUD_FONT_WIDTH + 1);
+			quadVertices[0].X = x - MUL_FIXED(scale, 1);
+			quadVertices[3].X = x - MUL_FIXED(scale, 1);
+			quadVertices[1].X = x + MUL_FIXED(scale, HUD_FONT_WIDTH + 1);
+			quadVertices[2].X = x + MUL_FIXED(scale, HUD_FONT_WIDTH + 1);
 
 			D3D_HUDQuad_Output(
 				AAFontImageNumber,
 				quadVertices,
 				colour);
 		}
-		x += MUL_FIXED(HUDScaleFactor, AAFontWidths[(unsigned char)c]);
+		x += MUL_FIXED(scale, AAFontWidths[(unsigned char)c]);
 	}
 }
 
@@ -3212,6 +3215,8 @@ unsigned int MeshVertexColour[256];
 unsigned int MeshVertexSpecular[256];
 char MeshVertexOutcode[256];
 
+/* every third line of the net: four of them made 3600 triangles and took half of the time */
+#define NET 3
 void D3D_DrawWaterPatch(int xOrigin, int yOrigin, int zOrigin)
 {
 	int i = 0;
@@ -3224,6 +3229,12 @@ void D3D_DrawWaterPatch(int xOrigin, int yOrigin, int zOrigin)
 		for (z = 0; z < 16; z++)
 		{
 			VECTORCH *point = &MeshVertex[i];
+
+			if (x % NET || z % NET)
+			{
+				i++;
+				continue;
+			}
 
 			point->vx = xOrigin + (x * MeshXScale) / 15;
 			point->vz = zOrigin + (z * MeshZScale) / 15;
@@ -4298,11 +4309,14 @@ void D3D_DrawMoltenMetalMesh_Unclipped(void)
 	int i, x, y, z;
 	int start;
 
-	CheckTriangleBuffer(256, 0, 450, 0, (D3DTexture *)-1, -1, -1);
+	CheckTriangleBuffer(36, 0, 50, 0, (D3DTexture *)-1, -1, -1);
 
 	start = varrc;
-	for (i = 0; i < 256; i++)
+	for (i = 0; i < 256; i++, point++, pointWS++)
 	{
+		if (i % 16 % NET || i / 16 % NET)
+			continue;
+
 		GLfloat xf, yf, zf;
 		GLfloat sf, tf;
 		GLfloat w;
@@ -4346,27 +4360,23 @@ void D3D_DrawMoltenMetalMesh_Unclipped(void)
 
 		varrp++;
 		varrc++;
-
-		point++;
-		pointWS++;
 	}
 
 	/* CONSTRUCT POLYS */
 
-	for (x = 0; x < 15; x++)
+	for (x = 0; x < 15 / NET; x++)
 	{
-		for (y = 0; y < 15; y++)
+		for (y = 0; y < 15 / NET; y++)
 		{
-			//			OUTPUT_TRIANGLE(0+x+(16*y),1+x+(16*y),16+x+(16*y), 256);
-			//			OUTPUT_TRIANGLE(1+x+(16*y),17+x+(16*y),16+x+(16*y), 256);
+			int line = 15 / NET + 1, c = start + x + line * y;
 
-			tarrp[0].a = start + 0 + x + (16 * y);
-			tarrp[0].b = start + 1 + x + (16 * y);
-			tarrp[0].c = start + 16 + x + (16 * y);
+			tarrp[0].a = c;
+			tarrp[0].b = c + 1;
+			tarrp[0].c = c + line;
 
-			tarrp[1].a = start + 1 + x + (16 * y);
-			tarrp[1].b = start + 17 + x + (16 * y);
-			tarrp[1].c = start + 16 + x + (16 * y);
+			tarrp[1].a = c + 1;
+			tarrp[1].b = c + line + 1;
+			tarrp[1].c = c + line;
 
 			tarrp += 2;
 			tarrc += 2;
