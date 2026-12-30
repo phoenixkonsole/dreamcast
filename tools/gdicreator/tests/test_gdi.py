@@ -107,3 +107,11 @@ def test_music_lies_before_the_files(tmp_path):
     toc = struct.unpack_from("<5I", third[0:4096], 0x104)
     assert toc == (45150 | 0x41 << 24, tracks[4][0] + 150 | 1 << 24, tracks[5][0] + 150 | 1 << 24,
                    tracks[6][0] + 150 | 0x41 << 24, 0xFFFFFFFF)
+
+
+def test_says_that_the_disk_is_full(tmp_path, monkeypatch):
+    monkeypatch.setattr(image, "COMPACT", False)
+    monkeypatch.setattr(image.shutil, "disk_usage", lambda _: type("Usage", (), {"free": 10 ** 9}))
+    with pytest.raises(OSError, match=r"1[.,]2 GB"):
+        image.write_gdi(str(tmp_path), {"a.txt": b"x"}, b"\0" * 4096, b"\0" * 32768)
+    assert not list(tmp_path.glob("track*"))
