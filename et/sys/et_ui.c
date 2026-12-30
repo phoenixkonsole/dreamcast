@@ -295,7 +295,7 @@ static void help( void ) {
 }
 static void refresh( void ) {
 	int i, rows = ui.page == PAGE_MAIN ? M_ROWS : G_ROWS;
-	float top = ui.page == PAGE_MAIN ? 170 : 150;
+	float top = 150;
 	char error[512];
 
 	if ( !ui.page ) {
@@ -329,9 +329,10 @@ static void refresh( void ) {
 		text( 76, top, 15, 300, i == ui.row ? white : grey, left );
 		text( 310, top, 15, 572, i == ui.row ? white : grey, right );
 	}
-	text( 60, ui.page == PAGE_MAIN ? 430 : 366, 12, 640, grey, ui.page == PAGE_MAIN ? "Cross: choose and change   A: ok   START: start the level" : "Cross: choose and change   A: ok   B or START: back" );
+	text( 60, ui.page == PAGE_MAIN ? 410 : 366, 12, 640, grey, ui.page == PAGE_MAIN ? "Cross: choose and change   A: ok   START: start the level" : "Cross: choose and change   A: ok   B or START: back" );
 	if ( ui.page == PAGE_MAIN ) {
-		text( 60, 446, 12, 640, grey, "In the game START on another controller joins" );
+		text( 60, 426, 12, 640, grey, "In the game START on another controller joins" );
+		text( 60, 445, 12, 640, orange, "Dreamcast Port by Pascal Papara" );
 	}
 }
 static void connect( qboolean overlay ) {
