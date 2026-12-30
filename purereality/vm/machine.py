@@ -36,6 +36,7 @@ class Machine:
         self.time, self.steps, self.depth, self.made, self.random = 0.0, 0, 0, 0, 1
         self.waiting: list = []                 # (time, number, object, function, argument, every, key)
         self.output: list[str] = []
+        self.world = None                       # see world.py
         self.missing: dict[str, int] = {}
         self.warnings: list[str] = []
 

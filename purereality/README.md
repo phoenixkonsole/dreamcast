@@ -4,7 +4,8 @@ Eine eigene Laufzeit für die Dreamcast, die Inhalte und Blueprint-Bytecode von 
 ausführen soll, dazu ein Konverter für den PC. Sie ist allgemein gehalten und nicht für ein bestimmtes Spiel gemacht.
 PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enthält keinen Code der Unreal Engine.
 
-**Stand: Es gibt das Analysewerkzeug und einen ersten Interpreter für den PC. Auf der Dreamcast läuft noch nichts.**
+**Stand: Es gibt das Analysewerkzeug, einen ersten Interpreter und eine einfache Spielwelt, alles für den PC. Auf der Dreamcast
+läuft noch nichts.**
 
 - Du brauchst deine eigenen Spieldateien. Hier liegen keine, und keine werden geladen.
 - Verschlüsselte Pakete werden gemeldet, nicht geöffnet.
@@ -52,10 +53,22 @@ rechnet mit einem leeren Ergebnis weiter.
 
 - **Kann:** Variablen und Startwerte, Schleifen, Sprünge, Aufrufe, Ausgabeparameter, Strukturen, Arrays, Casts, Ereignisse mit
   Empfängern, `Delay`, Timer und die häufigsten Funktionen für Zahlen, Text, Vektoren und Arrays (`vm/natives.py`)
-- **Fehlt:** alles, was eine Welt braucht (Actors, Eingabe, Bild, Ton, Physik), viele Bibliotheksfunktionen, Startwerte in der
+- **Fehlt:** Bild, Ton, Animation und Physik, viele Bibliotheksfunktionen, Startwerte in der
   Kurzform ab 4.25, Interfaces nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
 - **Geprüft:** Jede Funktion speichert ihre Länge auf der Disc und im Speicher. Bei allen 428 Funktionen aus echten Paketen
   kommen beide Zahlen genau heraus. Was die Befehle tun, prüfen die Tests an selbst erzeugten Klassen; ein Vergleich mit der
   Unreal Engine selbst steht noch aus
+
+## Spielwelt
+
+`vm/world.py` gibt den Blueprints eine Welt: Actors mit Position und Drehung, Schritte pro Bild, Eingaben, Berührungen und Wände.
+Von oben gesehen ist alles ein Kreis oder ein Rechteck. Echte Level-Dateien lädt sie noch nicht, und bei Aktionen
+unterscheidet sie Drücken und Loslassen nicht.
+
+**Morgenau** ist ein kleines Dorf zum Ausprobieren, mit Uhr, Bewohnern mit Tagesablauf, Gesprächen je nach Zeit und Ort und einem
+Botengang. Ihr Verhalten ist Bytecode, geschrieben mit `vm/assembler.py`. Dorf, Figuren und Texte sind eigens erfunden.
+
+    python purereality/demo/morgenau.py                    spielt einen Morgen vor und zeigt die Gespräche
+    python purereality/demo/morgenau.py --gif dorf.gif     dasselbe als Bild von oben (braucht Pillow)
 
 Tests: `python -m pytest purereality/scan/tests purereality/vm/tests`
