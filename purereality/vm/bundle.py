@@ -349,4 +349,5 @@ class Bundle:
         none = self.name("None")
         head = b"PRB2" + P("<H", len(self.names)) + b"".join(letters(s) for _, s in self.names.values()) + P("<H", none)
         head += P("<H", len(self.strings)) + b"".join(map(letters, self.strings)) + P("<H", len(self.natives)) + b"".join(map(letters, self.natives))
-        return head + P("<H", len(self.structs)) + structs + P("<H", len(self.assets)) + assets + P("<H", len(self.functions)) + funcs + P("<H", len(self.classes)) + classes + placed + more
+        out = head + P("<H", len(self.structs)) + structs + P("<H", len(self.assets)) + assets + P("<H", len(self.functions)) + funcs + P("<H", len(self.classes)) + classes + placed
+        return out + bytes(-len(out) % 4) + more if more else out

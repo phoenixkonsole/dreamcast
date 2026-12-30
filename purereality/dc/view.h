@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 enum { UNLIT = 1, MASKED = 2, ALPHA = 4, ADD = 8, GUESSED = 16, BOTH = 32 };
+enum { PEOPLE_MOST = 64 };                            /* seen at once */
 enum { BLOCKED = -32768, LOW = -32767 };                /* in the ground: nobody walks here; one can look over it */
 typedef struct { uint32_t form, squeezed, size, bytes; const uint8_t *data; } Texture;
 typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
@@ -16,18 +17,23 @@ typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forear
 /* a posture: where the limbs point, seen from the figure (left, forward, up), and how much of it counts; the back leans, all of it spins or falls over backwards (radians) */
 typedef struct { float to[8][3], pull[8], lean, nod, spin, fall; } Pose;
 typedef struct { float at[3]; uint32_t colour; float reach; } Lamp;
-typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move move[4]; uint8_t need[3][255]; const Limb *limb; float front; } Figure;     /* skins: from very near, near, far */
+typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move *move; uint8_t need[3][255]; const Limb *limb; float front; } Figure;     /* skins: from very near, near, far */
 typedef struct { uint32_t rate, size; const uint8_t *data; } Sound;
 typedef struct {
     uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp;
     float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
 } Scene;
+extern int scene_spare;                                /* room for so many things more than the file has, set before opening it */
 const char *scene_open(Scene *s, const uint8_t *file, size_t size);     /* NULL: good. The file has to stay, at a multiple of 4 */
 int   scene_ground(const Scene *s, float x, float y);                   /* height, or BLOCKED or LOW */
 /* skin: 0 to 2; the last one moves in a simple way too. pose: may be NULL. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */
+typedef struct { int move; float time, weight; } Mix;    /* several movements at once; the weights together are 1 */
+/* the same with any movements. place: from the figure into the world */
+void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], float (*pos)[3], float (*nrm)[3]);
+void figure_bone(const Figure *f, const Mix *mix, int n, int bone, float (*out)[4]);     /* where a bone is, seen from the figure */
 void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
 
-typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; } Person;      /* turn: radians, 0 looks along x */
+typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
 void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */

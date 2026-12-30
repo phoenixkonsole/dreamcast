@@ -17,7 +17,7 @@ typedef struct { float x, y, z, w; uint32_t c; } T;     /* x and y already on th
 int stage_vertices; int stage_cost[4];     /* points of what is near, far, people, sky and letters */
 static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h_sky, h_text, h_flat, h_shade; static T *t; static T *room; static uint32_t roomy; enum { ROOM = 24000 };     /* t: the points now in work, one of the places in room */
 static float (*pos)[3], (*nrm)[3]; static uint32_t (*lit)[BURN * STEPS]; static pvr_poly_hdr_t h_glow, h_box; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static const Box *box; static int nbox;
-static float eye[3], ax[3], ay[3], az[3]; static const float zoom = 520; static T **kept; enum { PEOPLE = 64 }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
+static float eye[3], ax[3], ay[3], az[3]; static const float zoom = 520; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
 static int nearer(const void *a, const void *b) { float d = away[*(const int16_t *)a] - away[*(const int16_t *)b]; return (d > 0) - (d < 0); }
 static float sky_c[5][3]; static const float sky_day[5][3] = { { .52f, .58f, .62f }, { .74f, .80f, .84f }, { .62f, .74f, .86f }, { .34f, .52f, .80f }, { .22f, .40f, .72f } };
 
@@ -148,10 +148,10 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
             float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500) continue;
             const Figure *f = &s->figure[q->figure]; int d = z > 600 ? 2 : z > 240 || near++ > 2, use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
             if (use) {
-                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
+                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
                 bands(&k->mesh, k->use, list, z < 150, 0); stage_cost[2] += stage_vertices - had;
             }
-            if (list == 2) { header(&h_shade); spot(q->at, 38); }
+            if (list == 2 && !q->nmix) { header(&h_shade); spot(q->at, 38); }
         }
         if (!list) boxes(); if (list == 2) lamps();
         if (list == 2 && over) over();

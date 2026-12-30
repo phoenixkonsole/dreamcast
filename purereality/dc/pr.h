@@ -10,10 +10,12 @@ typedef struct { int n, room; Val *v; } Arr;
 struct Val { uint8_t t; uint16_t h; union { int i; float f, v[3]; Obj *o; Str *s; Arr *a; struct { Obj *o; int link, uuid; } l; }; };       /* h: the name in delegates and Delay, which kind of structure; a structure without parts is as at its start */
 typedef struct { uint16_t name; uint8_t persistent, nparam; int16_t result; uint16_t nvar; const uint8_t *vars; uint16_t njump; const uint8_t *jumps, *code; uint32_t size; } Func;
 typedef struct { uint16_t name, nis, nvar, nfunc; uint16_t *is, *vname, *vsorted, *fname, *func; Val *start; } Cls;
-struct Obj { const char *name; int cls; Val *var; float pos[3], rot[3], push[2], radius, speed; uint8_t gone, begun; struct Graph *graph; };
+struct Obj { const char *name; int cls; Val *var; float pos[3], rot[3], push[2], radius, speed; uint8_t gone, begun, kind; struct Graph *graph; void *thing; };        /* kind and thing: for whole games, see game.c */
 typedef struct { float x0, y0, x1, y1; } Wall;
 typedef struct { float x0, y0, x1, y1; uint32_t wall, roof; const char *name; } House;
+#ifndef MAXACTOR
 #define MAXACTOR 128
+#endif
 #define PR_NOWHERE -32767
 typedef struct {
     int nactor, nwall, nhouse, ncls, player; Obj *actor[MAXACTOR]; Wall *wall; House *house; Cls *cls;

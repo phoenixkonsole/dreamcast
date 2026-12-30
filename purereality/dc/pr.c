@@ -9,7 +9,9 @@
 #define PI 3.14159265358979f
 #define STACK 2048              /* variables of all running functions */
 #define DEEP 40
+#ifndef NWAIT
 #define NWAIT 64
+#endif
 #define LIMIT 200000
 World pr;
 typedef struct { Val *loc; Obj *self; const Func *f; const uint8_t *pc; } Frame;
@@ -72,6 +74,9 @@ static int look(const uint16_t *t, int n, int key) { int a = 0, b = n; while (a 
 static int function_of(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; int i = look(c->fname, c->nfunc, name); return i < 0 ? -1 : c->func[i]; }
 static int slot_of(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; int i = look(c->vname, c->nvar, name); return i < 0 ? -1 : c->vsorted[i]; }
 static int is_a(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; for (int i = 0; i < c->nis; i++) if (c->is[i] == name) return 1; return 0; }
+#ifdef PR_GAME
+static Native game_native(const char *name);
+#endif
 static inline uint16_t u16(Frame *f) { uint16_t v = f->pc[0] | f->pc[1] << 8; f->pc += 2; return v; }
 static inline uint32_t u32_(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static inline uint32_t u32(Frame *f) { uint32_t v = u32_(f->pc); f->pc += 4; return v; }
@@ -83,7 +88,11 @@ static void native(int i, Obj *me, Val **a, int n, Val *r) {
     if (i >= 0 && nat[i]) { nat[i](me, a, n, r); return; }
     const char *s = i >= 0 ? natname[i] : "?";
     if (!strncmp(s, "Receive", 7) || !strncmp(s, "UserConstructionScript", 22) || !strncmp(s, "K2_On", 5)) return;      /* empty in the engine */
+#ifdef PR_GAME
+    static uint8_t told[2048]; if (i < 0 || (i < 2048 && told[i])) { pr.missing++; return; } if (i < 2048) told[i] = 1; printf("PR missing: %s (%s)\n", s, me ? me->name : "?"); pr.missing++;
+#else
     if (!pr.missing++) printf("PR missing: %s\n", s);
+#endif
 }
 static void call(Frame *f, Obj *me, int virt, Val *r) {
     int what = u16(f), n = *f->pc++; Val tmp[24], *a[24]; memset(tmp, 0, n * sizeof *tmp);
@@ -102,7 +111,11 @@ static Val *place(Frame *f, Obj *me, Val *tmp) {
     if (pr.err[0]) return tmp;
     switch (op) {
     case 0x00: return &f->loc[u16(f)];
-    case 0x01: { int n = u16(f), s = me ? slot_of(me, n) : -1; if (s >= 0) return &me->var[s]; fail("%s has no variable %s", me ? me->name : "nothing", pr_name(n)); return tmp; }
+    case 0x01: { int n = u16(f), s = me ? slot_of(me, n) : -1; if (s >= 0) return &me->var[s];
+#ifdef PR_GAME
+        pr.warnings++; return tmp;
+#endif
+        fail("%s has no variable %s", me ? me->name : "nothing", pr_name(n)); return tmp; }
     case 0x0b: return tmp;
     case 0x17: tmp->t = T_OBJ; tmp->o = me; return tmp;
     case 0x19: case 0x1a: {
@@ -255,7 +268,11 @@ Obj *pr_new(int cls) {
     for (int i = 0; i < pr.cls[cls].nvar; i++) o->var[i] = copy(&pr.cls[cls].start[i]);
     return pr.actor[pr.nactor++] = o;
 }
-static int n_tick, n_begin, n_build, n_over, n_off, n_gone; static uint32_t touching[MAXACTOR][MAXACTOR / 32];
+static int n_tick, n_begin, n_build, n_over, n_off, n_gone; 
+#ifndef PR_GAME
+static uint32_t touching[MAXACTOR][MAXACTOR / 32];
+#endif
+
 static void begin(Obj *o) { if (!o->begun) { o->begun = 1; event(o, n_build, NULL, 0, NULL); event(o, n_begin, NULL, 0, NULL); } }
 void pr_begin(void) { for (int i = 0; i < pr.nactor; i++) begin(pr.actor[i]); }
 static void inputs(const char *kind, const char *name, Val *v) {       /* the editor puts a number behind the names of these events */
@@ -265,6 +282,7 @@ static void inputs(const char *kind, const char *name, Val *v) {       /* the ed
 }
 void pr_press(const char *action) { Val v = zero(T_OTHER); inputs("InpActEvt", action, &v); }
 void pr_axis(const char *name, float value) { Val v = zero(T_FLOAT); v.f = value; inputs("InpAxisEvt", name, &v); }
+#ifndef PR_GAME
 void pr_step(float dt, float forward, float right) {
     pr.dt = dt; Val v = zero(T_FLOAT); v.f = forward; inputs("InpAxisEvt", "MoveForward", &v); v.f = right; inputs("InpAxisEvt", "MoveRight", &v);
     v.f = dt; for (int i = 0; i < pr.nactor; i++) event(pr.actor[i], n_tick, &v, 1, NULL);
@@ -279,6 +297,7 @@ void pr_step(float dt, float forward, float right) {
         if (now != was) { touching[i][j / 32] ^= 1u << (j % 32); Val o = zero(T_OBJ); o.o = b; if (!b->gone) event(a, now ? n_over : n_off, &o, 1, NULL); }
     }
 }
+#endif
 
 /* ---------------------------------------------- what the engine has in C++ */
 #define F(k) (a[k]->t == T_INT ? (float)a[k]->i : a[k]->f)
@@ -367,12 +386,21 @@ static Val value(void) {
     return v;
 }
 int pr_load(const uint8_t *file, uint32_t bytes) {
-    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
+    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; at = file; end_ = file + bytes;
+#ifndef PR_GAME
+    memset(touching, 0, sizeof touching);
+#endif
     if (rd(4) != 0x32425250) { fail("not a PureReality file"); return 0; }
     nname = rd(2); names = get(nname * sizeof *names); for (int i = 0; i < nname && !pr.err[0]; i++) { Str *s = letters(); names[i] = s ? s->c : ""; } none = rd(2);
     nstr = rd(2); strs = get(nstr * sizeof *strs); for (int i = 0; i < nstr && !pr.err[0]; i++) strs[i] = letters();
     nnat = rd(2); natname = get(nnat * sizeof *natname); nat = get(nnat * sizeof *nat); nat_of_name = get(nname * 2); if (pr.err[0]) return 0; memset(nat_of_name, 255, nname * 2);
-    for (int i = 0; i < nnat && !pr.err[0]; i++) { Str *s = letters(); if (!s) return 0; natname[i] = s->c; for (unsigned k = 0; k < sizeof known / sizeof *known; k++) if (!strcmp(known[k].name, s->c)) nat[i] = known[k].f; int id = name_id(s->c); if (id >= 0) nat_of_name[id] = i; }
+    for (int i = 0; i < nnat && !pr.err[0]; i++) { Str *s = letters(); if (!s) return 0; natname[i] = s->c;
+#ifdef PR_GAME
+        nat[i] = game_native(s->c); if (!nat[i])
+#endif
+        for (unsigned k = 0; k < sizeof known / sizeof *known; k++) if (!strcmp(known[k].name, s->c)) nat[i] = known[k].f;
+        int id = name_id(s->c); if (id >= 0) nat_of_name[id] = i;
+    }
     nshape = rd(2); shapes = get(nshape * sizeof *shapes); level = NULL; nlevel = nasset = 0; if (pr.err[0]) return 0;
     const uint8_t *here = at;
     for (int pass = 0; pass < 2; pass++) {               /* structures may point to objects, which stand behind them */
@@ -392,6 +420,7 @@ int pr_load(const uint8_t *file, uint32_t bytes) {
         c->nfunc = rd(2); c->fname = get(2 * c->nfunc); c->func = get(2 * c->nfunc); if (pr.err[0]) return 0;
         for (int k = 0; k < c->nfunc; k++) { c->fname[k] = rd(2); c->func[k] = rd(2); }
     }
+    for (int i = 0; i < nasset && !pr.err[0]; i++) { const Cls *c = &pr.cls[assets[i]->cls < pr.ncls ? assets[i]->cls : 0]; if (!(assets[i]->var = get(c->nvar * sizeof(Val)))) return 0; for (int k = 0; k < c->nvar; k++) assets[i]->var[k] = copy(&c->start[k]); }
     int n = rd(2); const uint8_t *first = at;
     for (int pass = 0; pass < 2; pass++) {                 /* first all actors, then their values, which may be other actors */
         at = first;

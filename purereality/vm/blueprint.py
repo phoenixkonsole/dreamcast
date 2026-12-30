@@ -24,7 +24,18 @@ KEY = "InterpMode TangentMode TangentWeightMode Time Value ArriveTangent ArriveT
 PARENTS = {"Actor": "Object", "ActorComponent": "Object", "SceneComponent": "ActorComponent", "PrimitiveComponent": "SceneComponent", "Pawn": "Actor", "Character": "Pawn",
            "Controller": "Actor", "PlayerController": "Controller", "AIController": "Controller", "Info": "Actor", "GameModeBase": "Info", "GameMode": "GameModeBase",
            "GameStateBase": "Info", "GameState": "GameStateBase", "LevelScriptActor": "Actor", "AnimInstance": "Object", "GameInstance": "Object", "UserWidget": "Widget", "Widget": "Object",
-           "BlueprintFunctionLibrary": "Object"}
+           "BlueprintFunctionLibrary": "Object", "MeshComponent": "PrimitiveComponent", "StaticMeshComponent": "MeshComponent", "SkinnedMeshComponent": "MeshComponent", "SkeletalMeshComponent": "SkinnedMeshComponent",
+           "ShapeComponent": "PrimitiveComponent", "BoxComponent": "ShapeComponent", "SphereComponent": "ShapeComponent", "CapsuleComponent": "ShapeComponent", "DrawSphereComponent": "SphereComponent", "BrushComponent": "PrimitiveComponent",
+           "InstancedStaticMeshComponent": "StaticMeshComponent", "SplineMeshComponent": "StaticMeshComponent", "ParticleSystemComponent": "PrimitiveComponent", "WidgetComponent": "MeshComponent", "TextRenderComponent": "PrimitiveComponent",
+           "ArrowComponent": "PrimitiveComponent", "BillboardComponent": "PrimitiveComponent", "CameraComponent": "SceneComponent", "CineCameraComponent": "CameraComponent", "SpringArmComponent": "SceneComponent", "AudioComponent": "SceneComponent",
+           "LightComponent": "SceneComponent", "PointLightComponent": "LightComponent", "SpotLightComponent": "PointLightComponent", "DirectionalLightComponent": "LightComponent", "ChildActorComponent": "SceneComponent", "SplineComponent": "PrimitiveComponent",
+           "MovementComponent": "ActorComponent", "PawnMovementComponent": "MovementComponent", "CharacterMovementComponent": "PawnMovementComponent", "FloatingPawnMovement": "PawnMovementComponent", "ProjectileMovementComponent": "MovementComponent",
+           "RotatingMovementComponent": "MovementComponent", "TimelineComponent": "ActorComponent", "AIPerceptionComponent": "ActorComponent", "BlackboardComponent": "ActorComponent", "BrainComponent": "ActorComponent", "BehaviorTreeComponent": "BrainComponent",
+           "PathFollowingComponent": "ActorComponent", "InputComponent": "ActorComponent", "StaticMeshActor": "Actor", "SkeletalMeshActor": "Actor", "CameraActor": "Actor", "CineCameraActor": "CameraActor", "Brush": "Actor", "Volume": "Brush", "TriggerVolume": "Volume",
+           "BlockingVolume": "Volume", "PhysicsVolume": "Volume", "KillZVolume": "PhysicsVolume", "TriggerBase": "Actor", "TriggerBox": "TriggerBase", "TriggerSphere": "TriggerBase", "TriggerCapsule": "TriggerBase", "NavigationObjectBase": "Actor", "PlayerStart": "NavigationObjectBase",
+           "TargetPoint": "Actor", "Light": "Actor", "PointLight": "Light", "SpotLight": "Light", "DirectionalLight": "Light", "AmbientSound": "Actor", "HUD": "Actor", "PlayerCameraManager": "Actor", "PlayerState": "Info", "SaveGame": "Object",
+           "PanelWidget": "Widget", "ContentWidget": "PanelWidget", "CanvasPanel": "PanelWidget", "Button": "ContentWidget", "TextBlock": "Widget", "Image": "Widget", "ProgressBar": "Widget", "BTNode": "Object", "BTTaskNode": "BTNode", "BTTask_BlueprintBase": "BTTaskNode",
+           "BTService": "BTNode", "BTService_BlueprintBase": "BTService", "BTDecorator": "BTNode", "BTDecorator_BlueprintBase": "BTDecorator", "AIAsyncTaskBlueprintProxy": "Object"}
 
 
 class Function:
@@ -317,6 +328,21 @@ class Loaded:
             return r.string()
         if k in ("Object", "Class", "Interface"):
             return self.object(Ref(r.get("i")))
+        if k == "AssetObject":                  # what SoftObject was called before 4.18
+            path = r.string()
+            return Struct("SoftObjectPath", {"AssetPathName": path, "SubPathString": ""}) if path and path != "None" else None
+        if k == "Text":
+            r.take(4)
+            how = r.get("b")
+            if how == -1:                       # no text, or one without a translation
+                return r.string() if len(r.data) - r.at > 4 and r.get("i") else ""
+            if how == 0:
+                r.string(), r.string()          # where a translation would be found
+                return r.string()
+            raise PakError("text put together from others")
+        if k in ("Delegate", "MulticastDelegate", "MulticastInlineDelegate"):
+            out = [Delegate(self.object(Ref(r.get("i"))), self.package._name(r)) for _ in range(1 if k == "Delegate" else r.count(12))]
+            return out[0] if k == "Delegate" else out
         if k == "SoftObject":                   # a name and a part: loaded only when it is needed
             path = self.package._name(r)
             return Struct("SoftObjectPath", {"AssetPathName": path, "SubPathString": r.string()}) if path != "None" else None
@@ -371,14 +397,17 @@ class Loaded:
             return [self._value(r, "StructProperty", kind) for _ in range(n)]
         raise PakError("list of unknown structures")
 
-    def object(self, ref: Ref) -> Obj | None:
-        i, p = ref.index, self.package
+    def object(self, ref: Ref | int) -> Obj | None:
+        i, p = getattr(ref, "index", ref), self.package
         if not i:
             return None
         if i not in self.objects:
             if i > 0:
                 e = p.exports[i - 1]
-                self.objects[i] = o = Obj(e.name, self.classes.get(p.name_of(e.kind), p.name_of(e.kind)), self.name)
+                c = self.classes.get(p.name_of(e.kind), p.name_of(e.kind))
+                if isinstance(c, str) and e.kind < 0 and p.imports[-e.kind - 1].kind.endswith("GeneratedClass"):
+                    c = self.loader.imported_class(self, p.imports[-e.kind - 1])
+                self.objects[i] = o = Obj(e.name, c, self.name)
                 if e.name in self.classes:
                     o.vars["#class"] = self.classes[e.name]
             else:

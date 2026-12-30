@@ -1,0 +1,22 @@
+/* A whole level on a PC, for tests: ghost SCENE LOGIC SCRIPT. Lines "seconds x y rx ry buttons" (buttons as a number), or "see NAME" and "at x y z" (puts the player there).
+   (c) 2026 Pascal Papara, GPL v3 */
+#include "game.c"
+#include <time.h>
+static uint8_t *file(const char *n, uint32_t *l) { FILE *f = fopen(n, "rb"); if (!f) exit(2); fseek(f, 0, SEEK_END); *l = ftell(f); rewind(f); uint8_t *b = malloc(*l + 1); if (fread(b, 1, *l, f) != *l) exit(2); fclose(f); return b; }
+static void say(Obj *o, const char *s) { printf("say %s: %s\n", o ? o->name : "?", s); }
+static void hear_(int n, float l) { printf("sound %d %.2f\n", n, (double)l); }
+static void print(const Val *v) {
+    switch (v->t) { case T_BOOL: case T_INT: case T_CLASS: printf("%d", v->i); break; case T_FLOAT: printf("%g", (double)v->f); break; case T_NAME: case T_STR: printf("'%s'", chars(v)); break; case T_VEC: case T_ROT: printf("(%g %g %g)", (double)v->v[0], (double)v->v[1], (double)v->v[2]); break; case T_OBJ: printf("<%s>", v->o ? v->o->name : ""); break; case T_ARR: printf("[%d]", v->a ? v->a->n : 0); break; default: printf("-"); }
+}
+int main(int n, char **a) {
+    static Scene s; uint32_t l, m; if (n < 4) return 2; uint8_t *x = file(a[1], &l), *y = file(a[2], &m); scene_spare = 400; const char *e = scene_open(&s, x, l); if (e) { puts(e); return 1; } pr.output = say; game.sound = hear_; e = game_open(y, m, &s); if (e) { printf("error %s\n", e); return 1; }
+    printf("%d hard triangles, squares %d x %d of %.0f\n", ntris, grid.nx, grid.ny, (double)grid.cell); printf("open: %d actors, %d parts, %d pairs, %u bytes\n", pr.nactor, nparts, npairs, pr.bytes); FILE *f = fopen(a[3], "r"); char w[256]; if (!f) return 2; double busy = 0; int frames = 0;
+    while (fgets(w, sizeof w, f)) {
+        float t, p[4]; int b; char q[64]; if (sscanf(w, "at %f %f %f", p, p + 1, p + 2) == 3) { worldpart(ACTOR(player)->root, p, NULL, NULL); continue; }
+        if (sscanf(w, "see %63s", q) == 1) { for (int i = 0; i < pr.nactor; i++) if (!strncmp(pr.actor[i]->name, q, strlen(q))) { Obj *o = pr.actor[i]; printf("%s at %g %g %g\n", o->name, (double)o->pos[0], (double)o->pos[1], (double)o->pos[2]); for (int k = 0; k < pr.cls[o->cls].nvar; k++) { printf("   %s ", pr_name(pr.cls[o->cls].vname[k])); print(&o->var[pr.cls[o->cls].vsorted[k]]); puts(""); } } continue; }
+        if (sscanf(w, "%f %f %f %f %f %d", &t, p, p + 1, p + 2, p + 3, &b) != 6) continue; Pad d = { b, { p[0], p[1], p[2], p[3], 0, 0 } };
+        for (int i = 0, k = (int)(t * 30 + .5f); i < k; i++) { clock_t c = clock(); game_step(1 / 30.f, &d); busy += clock() - c; frames++; }
+        Actor *k = player ? ACTOR(player) : NULL; if (k) { Val *v = k->walk ? var(k->walk->o, ID("Velocity")) : NULL; printf("%.1f player %.0f %.0f %.0f turn %.0f mode %d speed %.0f %.0f %.0f eye %.0f %.0f %.0f", pr.time, (double)k->root->at[0], (double)k->root->at[1], (double)k->root->at[2], (double)k->root->turn[1], k->mode, v ? (double)v->v[0] : 0, v ? (double)v->v[1] : 0, v ? (double)v->v[2] : 0, (double)game.eye[0], (double)game.eye[1], (double)game.eye[2]); for (int i = 0; i < k->nparts; i++) if (k->part[i]->play) printf(" state %d %.2f", k->part[i]->play->state, (double)k->part[i]->play->time); puts(""); }
+    }
+    printf("%.3f ms a step, warnings %d missing %d, %d actors, next '%s'\n", busy / CLOCKS_PER_SEC * 1000 / (frames ? frames : 1), pr.warnings, pr.missing, pr.nactor, game.next); return 0;
+}

@@ -530,8 +530,23 @@ class Scene:
             self.meshes[key] = same or (len({id(v) for v in self.meshes.values()}), *self.surface(fit), fit)
         return self.meshes[key]
 
-    def add_level(self, path, centre=None, radius=0.0, cell=50.0):
-        """centre, radius: only what stands there. The middle for walking is the start of the game or the centre."""
+    def stand(self, ref, levels, matrix, materials, across):
+        """Puts a model somewhere and gives back the version for near. across: how large it is there"""
+        # far away a thing needs few triangles, and small things are not seen at all
+        m, most = levels[0], int(min(self.most, 30 * 2 ** (np.ceil(2 * np.log2(max(across * .8 / 30, 1))) / 2)))      # in steps, so that many places share one version
+        seen, far = across * 18 + 800, across * 1.5 + 300
+        a = self.mesh(ref, levels, most)
+        n = sum(len(x) for _, x in a[3].parts)
+        b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
+
+        def uses(x):
+            refs = [materials[i] if i < len(materials) and materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in x[2]]
+            return [self.material(r) for r in refs]
+        self.placed.append((a[0], b[0], far, seen, matrix, uses(a), uses(b)))
+        return a[3]
+
+    def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0):
+        """centre, radius: only what stands there. The middle for walking is the start of the game or the centre. leave: names of actors that are added in another way. copies: at most so many of each kind of grass and the like"""
         near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + 8000
         things, extra = level(self.loader, path, near)
         for s, n in Counter(re.sub(r"_?N?\d+(_\d+)*(?=:)", "", s) for s in extra["left out"]).items():
@@ -546,7 +561,21 @@ class Scene:
             self.lamps.sort(key=lambda x: np.linalg.norm(x[0][:2] - centre[:2]))
         self.lamps = self.lamps[:400]
         known, solid = {}, []
+        if copies:
+            many = Counter((t.actor, t.mesh) for t in things if t.mesh)
+            taken = Counter()
+
+            def stays(t):
+                k = t.actor, t.mesh
+                taken[k] += 1
+                return many[k] <= copies or taken[k] * copies // many[k] > (taken[k] - 1) * copies // many[k]
+            things = [t for t in things if stays(t)]
+            for (a, m), n in many.items():
+                if n > copies:
+                    self.note(f"{a}: {copies} of {n} copies of {m[1]}")
         for t in things:
+            if t.actor in leave:
+                continue
             try:
                 if t.ground is not None:
                     levels, ref = [t.ground], ("ground", id(t))
@@ -570,27 +599,15 @@ class Scene:
                 off = np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0))
                 if off > radius:
                     continue
-            # far away a thing needs few triangles, and small things are not seen at all
-            most = int(np.clip(across * .8, 30, self.most))
-            seen, far = across * 18 + 800, across * 1.5 + 300
             try:
-                a = self.mesh(ref, levels, most)
-                n = sum(len(x) for _, x in a[3].parts)
-                b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
+                solid.append((self.stand(ref, levels, t.matrix, t.materials, across), t.matrix))
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
-                continue
-
-            def uses(x):
-                refs = [t.materials[i] if i < len(t.materials) and t.materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in x[2]]
-                return [self.material(r) for r in refs]
-            self.placed.append((a[0], b[0], far, seen, t.matrix, uses(a), uses(b)))
-            solid.append((a[3], t.matrix))
         if radius:
             self.grid = ground_plan(solid, centre, radius, cell)
 
-    def add_figure(self, path, moves, most=1400, fps=15.0):
-        """moves: packages of movements, the first for standing, the second for walking"""
+    def add_figure(self, path, moves, most=1400, fps=15.0, whole_moves=False):
+        """moves: packages of movements, the first for standing, the second for walking; or any, which then stay as long as they are"""
         m, s = skeletal_mesh(self.loader, path)
         if len(s.names) > 255:
             raise PakError(f"{m.name}: {len(s.names)} bones are too many")
@@ -617,13 +634,16 @@ class Scene:
             out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None, min(256, self.size * 2)) for i in use))
             out += np.asarray(x.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
         out += P("<I", len(s.names)) + s.parents.astype("<i2").tobytes() + b"\0" * (len(s.names) % 2 * 2) + np.linalg.inv(rest)[:, :3].astype("<f4").tobytes() + s.size.astype("<f4").tobytes()
-        out += P("<I", len(moves))
+        out += P("<I", max(1, len(moves)))
+        if not moves:                           # stands as it was made
+            out += P("<If", 1, fps) + np.round(s.turn * 32767).astype("<i2").tobytes() + s.move.astype("<f4").tobytes()
         for i, path in enumerate(moves):
             a = movement(self.loader, path)
             names = self._names_for(path, s)
             turn, move = poses(a, s, names, fps)
             real = len(turn) / a.seconds if a.seconds else fps
-            turn, move = cycle(turn, move, s.parents, *((.7, 2.2) if i else (2, 6)), real)
+            if not whole_moves:
+                turn, move = cycle(turn, move, s.parents, *((.7, 2.2) if i else (2, 6)), real)
             flip = np.cumprod(np.where((turn[1:] * turn[:-1]).sum(-1, keepdims=True) < 0, -1, 1), 0)        # neighbours on the same side
             turn = np.concatenate([turn[:1], turn[1:] * flip]) if len(turn) > 1 else turn
             out += P("<If", len(turn), real) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()

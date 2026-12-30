@@ -1045,7 +1045,7 @@ def _copies(body, at):
         if each in (64, 80) and 0 < n <= (len(body) - at - 8) // each:
             m = np.frombuffer(body, "<f4", n * each // 4, at + 8).reshape(n, -1)[:, :16].reshape(n, 4, 4).transpose(0, 2, 1).astype(float)
             if np.isfinite(m).all() and np.allclose(m[:, 3], [0, 0, 0, 1], atol=1e-4):
-                return m
+                return m[np.abs(m[:, :3, 3]).max(1) < 2 ** 21]       # some games have lost copies far outside of the world
     return []
 
 
