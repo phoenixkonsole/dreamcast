@@ -1914,11 +1914,10 @@ static void v_start(void) {
 	if (f->first) forget_same(f);
 	drawn_last = now; read_new(f);
 }
-static int moved = 1;                /* another frame buffer is shown than in the last picture that was drawn */
 static void swap_frames(void) {
 	int by_itself = !(Vdp1Regs->FBCR & 2);
 	if (!by_itself && !Vdp1External.manualchange) return;
-	back ^= 1; Vdp1External.manualchange = 0; moved = 1;
+	back ^= 1; Vdp1External.manualchange = 0;
 	if (by_itself || Vdp1External.manualerase) { erased(frame + back); Vdp1External.manualerase = 0; }
 }
 
@@ -2103,7 +2102,7 @@ static void sprites(const Vdp2 *r) {
 	const int tinted = mul_of(&tint) != 0xFFFFFF || plus_of(&tint); sprite_type = r->SPCTL & 15; sprite_rgb = r->SPCTL >> 5 & 1;
 	D.fx = sx * (width > 512 ? (narrow ? 1 : 2) : (narrow ? 0.5f : 1));
 	D.fy = sy * (height > 256 && !(f->fbcr & 8) ? 2 : height <= 256 && (f->fbcr & 8) ? 0.5f : 1);
-	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 || saturn_clock < 184 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each. Nor when time is short: a dot is off at most */
+	D.coarse = f->n > 1500 ? 0.35f : f->n > 1000 ? 0.6f : 1;      /* thousands of small ones: nobody sees the bend in each */
 	float seq = 0; const float step = 0.95f / (f->n > 2000 ? f->n : 2000);
 	Region see; region(&see, r, r->WCTLC >> 8 & 0xAF, 0, height);
 	s16 window[4] = { 0, 0, 0x7FFF, 0x7FFF };
@@ -2296,21 +2295,6 @@ static void bars(void) {                      /* black above and below the pictu
 	const Head h = head(OP, 0, 0, 0, 0, 0); Vert *v;
 	for (int k = 0; k < 2; k++) if ((v = room(OP, &h, 4))) for (int i = 0; i < 4; i++) vert(v + i, i == 3, i & 1 ? 640 : 0, (k ? 480 - oy : 0) + (i & 2 ? oy : 0), 66, 0, 0, 0xFF000000, 0);
 }
-/* Many games bring a new picture only every second or third time. What would be the same again is not drawn again. */
-static int nothing_new(void) {
-	static Vdp2Band was[8]; static int bands = -1, again; static u16 since; static u32 wrote;
-	const int n = vdp2_bands ? vdp2_bands : 1; u32 text = overs; for (u32 *w = (u32 *)over, *e = (u32 *)(over + overs); w != e; w++) text = text * 33 ^ *w;
-	int same = !moved && text == wrote && bands == vdp2_bands && n <= 8 && since && since <= video_now && vdp2_last < since && cram_last < since && again < 30;
-	for (int b = 0; b < n && same; b++) {     /* TVSTAT, HCNT and VCNT tell where the beam is */
-		const Vdp2Band *k = vdp2_band + b; const Vdp2 *r = vdp2_bands ? &k->regs : Vdp2Regs;
-		same = (!vdp2_bands || k->line == was[b].line) && r->TVMD == was[b].regs.TVMD && r->EXTEN == was[b].regs.EXTEN && !memcmp((const char *)r + 12, (const char *)&was[b].regs + 12, sizeof *r - 12);
-	}
-	if (same) { again++; overs = 0; return 1; }
-	if (saturn_skip) return 0;
-	for (int b = 0; b < n && b < 8; b++) { was[b].line = vdp2_band[b].line; was[b].regs = vdp2_bands ? vdp2_band[b].regs : *Vdp2Regs; }
-	bands = vdp2_bands; wrote = text; moved = again = 0; since = video_now + 1;
-	return 0;
-}
 static void draw(void) {
 	u64 t = timer_us_gettime64();
 	frame_no++;
@@ -2341,9 +2325,9 @@ static void draw(void) {
 	video_stats.pictures++; jit_line[2] = 0;
 	if (++video_now >= 65000) video_flush();
 }
-void video_again(void) { moved = 1; draw(); }
+void video_again(void) { draw(); }
 void video_flush(void) {
-	moved = 1; video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
+	video_now = 2; jit_line[2] = 0; for (int k = 0; k < 2; k++) for (int n = 0; n < frame[k].n; n++) frame[k].item[n].c.CMDLINK = 2;
 	 vdp1_last = vdp2_last = cram_last = 1; cram_done = 0; color_mode = -1;
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
@@ -2386,7 +2370,7 @@ u32 video_lend(u32 bytes) {
 
 /* ---- the interface of a video core */
 static int i_init(void) { return 0; } static void i_exit(void) { } static void i_size(unsigned a, unsigned b, int c) { } static int i_zero(void) { return 0; } static void i_none(void) { }
-static void i_end(void) { if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
+static void i_end(void) { if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,

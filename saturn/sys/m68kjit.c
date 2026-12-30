@@ -753,10 +753,6 @@ static Block *block_at(u32 pc) {
 	if (k) { s = pc >> 1 & ((1 << H68) - 1); m68_hash[s].pc = pc; m68_hash[s].code = k->code; }
 	return k;
 }
-int m68k_step(void) {                             /* one instruction, by the interpreter */
-	inside = 1; const int n = C68k_Exec(&C68K, 1); inside = 0; m68_stop = 0; m68k_stats.interpreted++;
-	return n;
-}
 int m68k_run(int cycles) {
 	int left = cycles; u32 *link = NULL;
 	if (!blocks) {

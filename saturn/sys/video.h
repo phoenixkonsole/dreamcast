@@ -6,7 +6,7 @@ enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_LINES, FILTER_SMOOTH_LINES, FILTERS }
 extern int video_filter;        /* one of the above */
 extern int video_full;          /* 1: the picture fills the screen, 0: whole multiples of its lines */
 extern int video_dim;           /* 1: darkened, a menu lies over it */
-extern struct { u32 pictures, same, quads, cells, texels, ms_make, ms_send; } video_stats;
+extern struct { u32 pictures, quads, cells, texels, ms_make, ms_send; } video_stats;
 
 int video_init(void);
 void video_flush(void);         /* forgets every texture, after loading a state */

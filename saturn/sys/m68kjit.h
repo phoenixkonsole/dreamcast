@@ -13,7 +13,6 @@
 #ifndef __ASSEMBLER__
 extern unsigned char m68k_code[0x80000 / 16];    /* a bit for each word of sound RAM: has been translated */
 extern int m68k_exact;                           /* for the test: keep every flag */
-int m68k_step(void);
 int m68k_run(int cycles);                        /* like C68k_Exec */
 void m68k_flush(void);
 void m68k_code_written(unsigned long a);

@@ -54,8 +54,8 @@ Saturn sichern, landet immer auf der VMU.
 | Teil | Lösung |
 |---|---|
 | zwei SH-2 | Recompiler nach SH-4 (`sys/sh2jit.c`, `sys/sh2jit_asm.S`): Blöcke über mehrere Sprünge, kleine Funktionen werden eingesetzt. Wartet ein Programm, schläft der Prozessor, auch in großen Schleifen und über Interrupts hinweg. Programme, die sich selbst umschreiben, behalten ihre Übersetzung |
-| VDP1, VDP2 | Polygone und Ebenen zeichnet der PowerVR (`sys/video.c`), mit Prioritäten, Fenstern, Halbtransparenz, Zeilenfarben und drehenden Ebenen. Ein Bild, das dem vorigen gleicht, wird nicht noch einmal gezeichnet: viele Spiele liefern nur 20 oder 30 neue je Sekunde |
-| 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), Seltenes macht der Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit, auch wenn das Spiel nebenher Musik in den Tonspeicher schiebt |
+| VDP1, VDP2 | Polygone und Ebenen zeichnet der PowerVR (`sys/video.c`), mit Prioritäten, Fenstern, Halbtransparenz, Zeilenfarben und drehenden Ebenen |
+| 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), Seltenes macht der Interpreter C68K; wartet der Soundtreiber, kostet er keine Zeit |
 | DSP der SCU | Recompiler nach SH-4 (`sys/dspjit.c`), er rechnet in einigen Spielen die 3D-Punkte. Ist er fast ständig beschäftigt und die Konsole im Rückstand, bekommt auch er weniger Takt |
 | krumme Adressen | ein echter SH-4 bricht ab, wo der Saturn weitermacht: `sys/odd.c` fängt das ab (Dragon Ball Z liest beim Laden so) |
 | SCSP | 32 Stimmen auf dem AICA (`sys/scsp.c`, `sys/sound.c`), 6 dB leiser gemischt, damit laute Stellen nicht verzerren |
@@ -67,8 +67,7 @@ Die übrige Maschine stammt aus [Yabause](https://github.com/Yabause/yabause) (G
 ## Stand
 
 Alles wurde **nur im Emulator Flycast** gemessen, mit 16 MB wie in der Konsole. Er bildet den Cache des SH-4 nicht nach, eine echte
-Konsole ist also vermutlich langsamer. Von einer echten Dreamcast gibt es bisher eine Rückmeldung (Will Fowler, Version 1.9): Burning Rangers
-startete dort von einem CDI, lief aber sehr langsam. Neuere Versionen sind auf echter Hardware noch nicht erprobt.
+Konsole ist also vermutlich langsamer. Auf echter Hardware lief es noch nie, und den Ton hat noch niemand mit den Ohren geprüft.
 Ausprobiert sind 85 Programme: spielbare Demos und Filme von Demo-Discs und Homebrew. Manche Titel kamen von
 mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher nicht**.
 
@@ -101,7 +100,7 @@ mehreren Discs. Ein vollständiges Kaufspiel war nicht dabei, auch **Snatcher ni
 | Golden Axe: The Duel | Kampf | 99 % | 95 % der Zeit | 99 % | 58 | 97 % |
 | Steep Slope Sliders | Abfahrt | 99 % | 100 % der Zeit | 99 % | 58 | 99 % |
 | The House of the Dead | erstes Kapitel | 99 % | 95 % der Zeit | 98 % | 46 | 89 % |
-| Burning Rangers | erste Mission | 100 % | 92 % der Zeit | 97 % | 57 | 93 % |
+| Burning Rangers | erste Mission | 99 % | 67 % der Zeit | 83 % | 29 | 77 % |
 | Grandia: Prelude | Stadt, Dungeon | 99 % | 96 % der Zeit | 99 % | 39 | 97 % |
 | WipeOut 2097 | Rennen | 99 % | 95 % der Zeit | 99 % | 51 | 96 % |
 | Shining Force III (Demo-Disc) | zweiter Kampf, am Wasserfall | 80 % | 29 % der Zeit | 65 % | 23 | 73 % |
@@ -160,9 +159,8 @@ Fünf weitere kleine Homebrew-Programme (Shooter, Voxel, Tiny Sonic, VDP2 Maze, 
 „Volles Tempo“ heißt: mindestens 97 %, jeweils über 60 Bilder gemessen. Schwarze Pausen beim Laden zählen mit. Reicht die Zeit nicht, passiert
 nacheinander dies: Bilder fallen aus, höchstens drei von vier. Die beiden SH-2 bekommen weniger Takt, bis hinunter auf
 69 %; manche Spiele zeichnen dann selbst weniger Bilder, bleiben aber im Tempo. Erst danach läuft das Spiel langsamer.
-Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach Tactics Formula. Betritt ein Spiel einen neuen
-Abschnitt, kann es einmal kurz stocken, weil neue Programmteile übersetzt werden (Burning Rangers: eine Viertelsekunde beim Missionsstart).
-„Gezeigte Bilder“ zählt auch die mit, die dem vorigen gleichen.
+Am schwersten ist der zweite Kampf von Shining Force III (meist 65 bis 80 %), danach die großen Räume von
+Burning Rangers und Tactics Formula.
 
 Spielstände: Die Fassung für den PC läuft nach dem Laden Bild für Bild gleich weiter. Auf der Dreamcast-Fassung wurden Speichern und Laden mit
 Die Hard Arcade, Worldwide Soccer '97, Athlete Kings, Daytona USA, Burning Rangers, Grandia und zwei Homebrew-Programmen probiert, die VMU mit einem davon.

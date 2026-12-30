@@ -41,11 +41,8 @@ extern u8 m68k_code[]; void m68k_code_written(unsigned long a);
 #endif
 #define HUNT(D, N) if ((s32)(D) < -20 && CPU->hunt) { CPU->hunt = 2; CCnt -= (N); goto C68k_Exec_Really_End; }
 #define C68K_IN_RAM(A) (!((A) & 0xF80000))
-/* where a waiting program looks, see scsp.c. Not inline: hundreds of instructions read, and few come here at all */
-extern u8 *m68k_looks;
-#define C68K_NOTE(a) if (__builtin_expect(m68k_looks != 0, 0) && C68K_IN_RAM(a)) m68k_looks[(a) >> 7 & 4095] |= 1 << ((a) >> 4 & 7)
-static __attribute__((noinline, unused)) u32 C68K_RB(u32 a) { C68K_NOTE(a); return C68K_IN_RAM(a) ? SoundRam[(a & 0x7FFFF) ^ 1] : C68K.Read_Byte(a); }
-static __attribute__((noinline, unused)) u32 C68K_RW(u32 a) { C68K_NOTE(a); return C68K_IN_RAM(a) ? *(u16 *)(SoundRam + (a & 0x7FFFE)) : C68K.Read_Word(a); }
+static inline __attribute__((always_inline)) u32 C68K_RB(u32 a) { return C68K_IN_RAM(a) ? SoundRam[(a & 0x7FFFF) ^ 1] : C68K.Read_Byte(a); }
+static inline __attribute__((always_inline)) u32 C68K_RW(u32 a) { return C68K_IN_RAM(a) ? *(u16 *)(SoundRam + (a & 0x7FFFE)) : C68K.Read_Word(a); }
 static inline __attribute__((always_inline)) void C68K_WB(u32 a, u32 d) { if (C68K_IN_RAM(a)) { a &= 0x7FFFF;
 	u8 *p = SoundRam + (a ^ 1); if (*p == (u8)d) return;
 	m68k_writes += 8; *p = d; scsp_dirty[a >> 10] = 3; C68K_CODE(a); } else C68K.Write_Byte(a, d); }

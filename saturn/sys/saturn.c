@@ -474,24 +474,16 @@ void saturn_frame(void) {
 	static u32 m68k_frac;
 	int split = beam_matters(); if (vdp2_watched) vdp2_watched--;
 	for (yabsys.LineCount = 0; yabsys.LineCount < yabsys.MaxLineCount; ) {
-		/* behind and nobody looks at the beam: two or four lines in one go, the change between all the parts takes time too */
+		/* behind and nobody looks at the beam: two lines in one go, the change between all the parts takes time too */
 		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount;
-		const int lines = split || saturn_clock == 256 || yabsys.LineCount + 2 > next ? 1 : saturn_clock < 224 && yabsys.LineCount + 4 <= next ? 4 : 2;
+		const int lines = !split && saturn_clock < 256 && yabsys.LineCount + 2 <= next ? 2 : 1;
 		yabsys.SH2CycleFrac += line * lines;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
 		yabsys.SH2CycleFrac &= 2047;
 		const u32 done = all * saturn_clock >> 8;
 		if (split == 2 && saturn_clock < 256) { Vdp2HBlankIN(); run_both(done); }      /* behind: what is started runs before the next line all the same */
 		else if (split) { run_both(done - done / 10); Vdp2HBlankIN(); run_both(done / 10); }
-		else {
-			run_both(done); Vdp2HBlankIN();
-			if (lines > 1) {                  /* nothing happens in the others: they are only counted, unless a timer waits for one */
-				const int more = lines - 1, before = yabsys.LineCount;
-				if ((ScuRegs->T1MD & 1) && (u32)(ScuRegs->T0C - ScuRegs->timer0 - 1) < (u32)more) for (int i = 0; i < more; i++) { Vdp2HBlankOUT(); yabsys.LineCount++; Vdp2HBlankIN(); }
-				else { Vdp2HBlankOUT(); yabsys.LineCount += more; ScuRegs->timer0 += more; }
-				if ((before ^ yabsys.LineCount) & ~7) split = beam_matters();
-			}
-		}
+		else { run_both(done); for (int i = 0; i < lines; i++) { Vdp2HBlankIN(); if (i < lines - 1) { Vdp2HBlankOUT(); if (!(++yabsys.LineCount & 7)) split = beam_matters(); } } }
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
 		if (vdp1_end_in && (vdp1_end_in -= vdp1_end_in > lines ? lines : vdp1_end_in) == 0) ScuSendDrawEnd();
 		scu_dsp_share = 256 - (256 - saturn_clock) * 2;        /* down to 96: some keep the DSP busy all the time (Shining Force III) */
