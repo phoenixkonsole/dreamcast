@@ -588,6 +588,8 @@ void UIWindow::Render() {
 
   UITextItem::SetSaturationFactor(0);
 
+  padui_Draw(this);
+
 // draw ugly looking focus box around current gadget.
 #if 0
 	if (m_GadgetCur && !CHECK_FLAG(m_GadgetCur->m_Flags, UIF_SLAVE) ) {

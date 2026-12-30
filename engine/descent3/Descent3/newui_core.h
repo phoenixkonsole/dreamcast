@@ -385,6 +385,11 @@ public:
 
 class newuiArrowButton final : public newuiButton {
 public:
+  PadKind PadSpot(int n, PadRect *r) override {
+    if (GetDatum() == NEWUI_ARROW_LEFT || GetDatum() == NEWUI_ARROW_RIGHT) // the picture is larger than what is on it
+      r->w = r->w < 18 ? r->w : 18, r->h = r->h < 13 ? r->h : 13;
+    return n || m_hidden ? PAD_NONE : PAD_CLICK;
+  }
   newuiArrowButton(){};
 
   void Create(UIWindow *wnd, int16_t id, int16_t type, const char *name, int16_t x, int16_t y);
@@ -407,6 +412,11 @@ private:
 
 class newuiListBox final : public UIGadget {
 public:
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_ENTER; }
+  bool PadKey(int, int dy, bool act) override {
+    return !act && ((dy < 0 && m_SelectedIndex > 0) || (dy > 0 && m_SelectedIndex < m_NumItems - 1));
+  }
+  bool PadOwnArrows() const override { return true; }
   newuiListBox();
 
   // creates listbox
@@ -533,6 +543,7 @@ private:
   float m_mse_timer;
 
 public:
+  PadKind PadSpot(int n, PadRect *) override { return n ? PAD_NONE : PAD_ENTER; }
   newuiHotspot();
 
   void Create(UIWindow *wnd, int16_t id, const char *title, int16_t x, int16_t y, int16_t w, int16_t h, int16_t flags = 0);

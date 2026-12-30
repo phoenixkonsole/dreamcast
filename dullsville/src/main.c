@@ -150,13 +150,13 @@ static void sound_frame(float dt) {
     }
     float want = revs(p);
     rev += (want - rev) * 0.2f;
-    int quiet = g.state == S_PAUSE || g.state == S_INTRO || g.state == S_MAP || g.state == S_LOBBY || p->wreck > 0;
+    int quiet = g.state == S_PAUSE || g.state == S_INTRO || g.state == S_MAP || g.state == S_KEYS || g.state == S_LOBBY || p->wreck > 0;
     float slow = 0.6f + 0.4f * g.slow;
     int away = g.state == S_INTRO && intro.scene == IN_DRIVE;                       /* only the stolen one is heard */
     if (away) rev = 0.6f + fminf(intro.carv, 30) * 0.035f;
     float own = g.nh > 2 ? -0.5f : g.nh == 2 ? -0.35f : 0;                          /* where the windows are, or one ear for each */
     channel(ch_engine, (int)(SND_RATE * rev * slow), away ? 130 : quiet ? 0 : g.state == S_TITLE ? 40 : 75 + (int)(p->gas * 55), own);
-    float skid = 0, wind = 0, boost = 0, sp = 0, bp = 0; int off = g.state == S_PAUSE || g.state == S_INTRO || g.state == S_MAP || g.state == S_LOBBY;
+    float skid = 0, wind = 0, boost = 0, sp = 0, bp = 0; int off = g.state == S_PAUSE || g.state == S_INTRO || g.state == S_MAP || g.state == S_KEYS || g.state == S_LOBBY;
     for (int k = 0; k < g.nh; k++) {                                                    /* the loudest of the players */
         const Car *c = &cars[k]; if (off || c->wreck > 0) continue;
         float q = c->ground ? clampf((fabsf(c->vl) - 3) * 0.12f, 0, 1) : 0, side = g.nh > 2 ? (k & 1 ? 0.5f : -0.5f) : g.nh == 2 ? (k ? 0.35f : -0.35f) : 0, w = c->boosting ? 200 : clampf(fabsf(c->vf) * 0.8f, 0, 70);
@@ -197,7 +197,12 @@ static void read_input(Input *in, int n) {      /* the n-th controller, whatever
     if (b & CONT_DPAD_RIGHT) x = 1;
     in->steer = clampf(x, -1, 1);
     in->gas = s->rtrig / 255.0f; in->brake = s->ltrig / 255.0f;
-    in->x = !!(p & CONT_X); in->boost = !!(b & CONT_A); in->hand = !!(b & CONT_B); in->back = !!(b & CONT_X);
+    in->x = !!(p & CONT_X); in->boost = !!(b & CONT_A); in->hand = !!(b & CONT_B); in->back = !!(b & CONT_X); in->shift = !!(p & CONT_A);
+    static int pulled[NPLAYER]; int r = s->rtrig > (pulled[n] ? 60 : 110);
+    if (g.pedals) {                                             /* for sticks without triggers and thumbs without patience */
+        in->gas = !!(b & CONT_A); in->brake = !!(b & CONT_X); in->boost = s->rtrig > 60; in->back = s->ltrig > 60; in->shift = r && !pulled[n];
+    }
+    pulled[n] = r;
     in->start = !!(p & CONT_START); in->a = !!(p & CONT_A); in->b = !!(p & CONT_B); in->y = !!(p & CONT_Y);
     int sy = s->joyy < -60 ? -1 : s->joyy > 60 ? 1 : 0;
     in->radio = !!(p & CONT_DPAD_UP) - !!(p & CONT_DPAD_DOWN);
@@ -270,6 +275,9 @@ int main(void) {
     for (;;) {
         uint64_t now = timer_us_gettime64(); float dt = (now - last) * 1e-6f; last = now;
         Input in; read_input(&in, 0); for (int k = 1; k < NPLAYER; k++) read_input(&pads[k], k);
+        static int plugged; int plugs = 0; while (plugs < NPLAYER && maple_enum_type(plugs, MAPLE_FUNC_CONTROLLER)) plugs++;
+        if (plugs < plugged && g.state == S_PLAY) in.start = 1;      /* somebody pulled a plug: wait */
+        plugged = plugs;
 #ifdef DD_TOUR                                    /* make TOUR=1: stands at every sight for the pictures */
         {
             /* x, z, yaw, seconds, hour, what: 0 a sight, 1 the map, 2 the lobby, 3 players n, event e; 4 one player, event e; 5 workshop */

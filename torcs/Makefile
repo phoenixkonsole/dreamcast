@@ -1,6 +1,7 @@
 # TORCS for the Dreamcast
 #   source $KOS_BASE/environ.sh && make -C torcs      ../build/torcs/dc/torcs.elf
 #   make -C torcs host                                the simulation on this PC, for tests
+comma := ,
 RT  := ../engine/torcs
 OUT := ../build/torcs
 TGF     := $(addprefix libs/tgf/,directory hash module os params profiler tgf trace)
@@ -67,6 +68,12 @@ $(addprefix $(OUT)/dc/,$(addsuffix .o,libs/robottools/rttrack modules/simu/simuv
 # a*a - b*b as one fmac can end just below zero, and its root is not a number: the drivers would stop
 $(OUT)/dc/drivers/% $(OUT)/dc/libs/% $(OUT)/dc/modules/%: dc_OPT += -ffp-contract=off
 dc_SYS   := dc_main dc_render dc_sound dc_files
+# ALIGN=1 OUT=../build/torcsalign: reports addresses that do not fit their type, which stop a real console but not the emulator
+ifdef ALIGN
+dc_SYS   += tc_align
+DEFS     += -DTC_ALIGN -fsanitize=alignment
+ALIGN_WRAP := $(addprefix -Wl$(comma)--wrap=,mat_load mat_store mat_apply pvr_prim pvr_txr_load sq_cpy spu_memload_sq cdrom_stream_request cdrom_read_sectors_ex)
+endif
 $(eval $(call platform,host))
 $(eval $(call platform,dc))
 
@@ -79,14 +86,14 @@ $(OUT)/host/torcs: $(host_OBJ)
 
 dc: $(OUT)/dc/torcs.elf
 $(OUT)/dc/torcs.elf: $(dc_OBJ)
-	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
+	kos-c++ -Wl,--gc-sections $(ALIGN_WRAP) -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
 
 # goes through everything by itself, see sys/dc_tour.h: make tour1 .. tour4
 tour%: $(OUT)/dc/torcs-tour%.elf ;
 $(OUT)/dc/torcs-tour%.elf: $(dc_OBJ) sys/dc_tour.h
 	kos-c++ -c $(dc_OPT) $(FLAGS) $(CXXF) -DTC_TOUR=$* $(PROF:1=-DTC_PROF) sys/dc_main.cpp -o $(OUT)/dc/tour$*.o
-	kos-c++ -Wl,--gc-sections -o $@ $(OUT)/dc/tour$*.o $(filter-out %/dc_main.o,$(dc_OBJ)) -lm
+	kos-c++ -Wl,--gc-sections $(ALIGN_WRAP) -o $@ $(OUT)/dc/tour$*.o $(filter-out %/dc_main.o,$(dc_OBJ)) -lm
 
 # TORCS := folder of torcs-1.3.7 with its data; takes ten minutes. BASE=--base only the tables, texts, letters and sounds
 DATA := $(OUT)/data

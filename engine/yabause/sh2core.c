@@ -1059,6 +1059,9 @@ void OnchipReset(SH2_struct *context) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Reading the upper half of the counter keeps the lower one for the read after it. Else it may go on in between and seem to
+ * run backwards, which a program takes for an overflow (the clock of the films of Shiroki Majo) */
+static int frc_low[2] = { -1, -1 };
 u8 FASTCALL OnchipReadByte(SH2_struct *sh, u32 addr) {
    switch(addr)
    {
@@ -1100,9 +1103,13 @@ u8 FASTCALL OnchipReadByte(SH2_struct *sh, u32 addr) {
       case 0x011:
          return sh->onchip.FTCSR;
       case 0x012:         
+         frc_low[sh == SSH2] = sh->onchip.FRC.part.L;
          return sh->onchip.FRC.part.H;
       case 0x013:
-         return sh->onchip.FRC.part.L;
+      {
+         const int low = frc_low[sh == SSH2]; frc_low[sh == SSH2] = -1;
+         return low < 0 ? sh->onchip.FRC.part.L : low;
+      }
       case 0x014:
          if (!(sh->onchip.TOCR & 0x10))
             return sh->onchip.OCRA >> 8;
@@ -2596,6 +2603,17 @@ void DMATransfer(SH2_struct *sh, u32 *CHCR, u32 *SAR, u32 *DAR, u32 *TCR, u32 *V
          extern int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd);
          const u32 bytes = size == 1 ? *TCR * 2 : size == 2 ? *TCR * 4 : (*TCR + 3 & ~3u) * 4;
          if ((srcInc || size > 1) && !((*SAR | *DAR) & (size == 1 ? 1 : 3)) && ScuCopyAtOnce(*SAR, *DAR, bytes, !srcInc))
+         {
+            if (srcInc) *SAR += bytes;
+            *DAR += bytes; *TCR = 0;
+            goto copied;
+         }
+      }
+      if (destInc == 1 && (!size || (!srcInc && size < 3)))      /* bytes, or the same value everywhere: programs clear memories that way */
+      {
+         extern int ScuCopyAtOnce(u32 from, u32 to, u32 bytes, int from_cd), ScuFillAtOnce(u32 from, u32 to, u32 bytes, int size);
+         const u32 bytes = *TCR << size;
+         if (srcInc == 1 ? ScuCopyAtOnce(*SAR, *DAR, bytes, 0) : !srcInc && ScuFillAtOnce(*SAR, *DAR, bytes, size))
          {
             if (srcInc) *SAR += bytes;
             *DAR += bytes; *TCR = 0;

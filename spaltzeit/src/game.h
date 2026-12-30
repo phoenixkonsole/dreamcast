@@ -20,7 +20,16 @@ struct Input {
     bool fire = false, aim = false, crouch = false, jump = false, reload = false, run = false, use = false;
     float turnBy = 0, lookBy = 0;       // Weg der Maus in diesem Bild, im Bogenmaß
     int dx = 0, dy = 0;                 // Menü: gerade gedrückte Richtung
-    bool ok = false;                    // Menü: bestätigen
+    bool ok = false, back = false;      // Menü: bestätigen, zurück
+};
+
+// Einstellungen der Steuerung, gelten für Stick, Maus und Tastatur
+struct Handling {
+    static constexpr int MOST = 10;
+    uint8_t sense = 5;                  // Empfindlichkeit 1..10, bei 5 wie vorgesehen
+    bool flip = false;                  // hoch und runter vertauscht
+    float rate() const { return powf(1.16f, sense - 5.f); }
+    bool operator==(const Handling &) const = default;
 };
 
 // Stelle, an der es weitergeht: Kapitel und Abschnitt, wie ihn ein Neustart aufstellt
@@ -150,12 +159,20 @@ struct Game {
     static constexpr int CHAPTERS = 9, DINOS = 16, PUFFS = 80, CRUMBS = 32;
     enum Act : uint8_t { NIGHT, BAY, VALLEY, ICE, CITY, WAR, DDAY, DOOMSDAY, NEON, RING, ACTS } act = BAY;
     int chapter = 1, pick = 1;          // pick: Auswahl auf dem Titelbild
-    enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE } row = CHAPTER;     // Zeile auf dem Titelbild
+    enum Row : uint8_t { CONTINUE, CHAPTER, LANGUAGE, CONTROLS } row = CHAPTER, begin = CHAPTER;     // Zeile auf dem Titelbild; begin: was START beginnt
     Mark saved;                         // Spielstand von der Memory Card
     enum Notice : uint8_t { NO_NOTICE, NO_CARD, WRITING, WRITTEN, CARD_FULL, WRITE_FAILED } notice = NO_NOTICE;
     float noticeTime = 0;
     bool keys = false;                  // zuletzt mit Tastatur oder Maus gespielt
-    int choice = 0;                     // Pause: 0 weiter, 1 zum Titelbild
+    enum Choice { RESUME, SETUP, QUIT };
+    int choice = RESUME;                // Zeile in der Pause
+    Handling handling;
+    bool panel = false;                 // Seite „Steuerung“ ist offen, vom Titelbild oder aus der Pause
+    enum Slot { SLOT_SENSE, SLOT_FLIP, SLOT_BACK };
+    int slot = SLOT_SENSE;
+    void openPanel() { panel = true; slot = SLOT_SENSE; }
+    void stepPanel(const Input &in);
+    void stepPause(const Input &in);
     bool resumable() const { return saved.chapter >= 1 && saved.chapter <= CHAPTERS; }
     enum Screen { TITLE, INTRO, PLAY, FALLEN, OUTRO } screen = TITLE;
     story::Goal goal = story::WAKE;

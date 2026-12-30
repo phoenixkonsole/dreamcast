@@ -396,6 +396,12 @@ void terminal_tick(void)
 }
 
 /* ------------------------------------------------------------------ what runs in it */
+int terminal_ended(const QWin *w)
+{
+    int i;
+    for (i = 0; w && i < (int)(sizeof cons / sizeof cons[0]); i++) if (cons[i] && cons[i]->win == w) return cons[i]->ended && !cons[i]->closing;
+    return 0;
+}
 static void *shell_thread(void *a)
 {
     QConsole *c = a;
@@ -406,7 +412,7 @@ static void *shell_thread(void *a)
         if (!p) { if (c->lazy) shell_error(c->title, err); else qcon_printf(c, "%s\n", err); }
         else {
             int code = qrx_wait(p);
-            if (c->win && !c->closing) { qcon_printf(c, "\n\033[90m[ended with %d - Return closes the window]\033[0m ", code); c->raw = 0; c->ih = c->it; qcon_read(c, l, 2); }
+            if (c->win && !c->closing) { qcon_printf(c, "\n\033[90m[ended with %d - Return%s closes the window]\033[0m ", code, input_have_pad ? " or A" : ""); c->raw = 0; c->ih = c->it; c->ended = 1; qcon_read(c, l, 2); }
         }
     } else {
         qcon_printf(c, "\033[96mQRX OS One\033[0m for Dreamcast   \033[90mhelp lists the commands\033[0m\n");

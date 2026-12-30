@@ -19,7 +19,7 @@ const Map *map;
 enum { BACK, FACE, NEEDLE, ARROW, BALL, HEALTH, METER, CROSS, SCOPE, WHITE, PICTURES };
 int pictures[PICTURES], rifle, pistol, shotgun, bazooka, schreck, frag, stiel;
 struct Line { char text[80]; int time; bool special; } lines[kLines];
-bool shown;
+bool shown, controls;                                   // controls: the page of the menu
 bool asked;
 int chosen, over, overTime, hurtTime, hurtFrom;             // over: 1 lost, 2 won
 
@@ -172,11 +172,19 @@ void scope() {
     fill(319.5f, 0, 1, 480, 0xff000000);
 }
 
-enum { GO_ON, SAVE, LOAD, LOOK, SPEED, VOLUME, MUSIC, WORDS, RESTART, ITEMS };
+enum { GO_ON, SAVE, LOAD, LOOK, SPEED, VOLUME, MUSIC, WORDS, CONTROLS, RESTART, ITEMS };
 
 void menu() {
-    static const char *const names[] = {"Continue", "Save", "Load", "Look up and down", "Speed of the view", "Volume", "Music", "Subtitles", "Restart the mission"};
+    static const char *const names[] = {"Continue", "Save", "Load", "Look up and down", "Speed of the view", "Volume", "Music", "Subtitles", "Controls", "Restart the mission"};
     fill(0, 0, 640, 480, 0xa0000000);
+    if (controls) {
+        fill(60, 80, 520, 2, kGold);
+        drawText("Controls", 80, 94, kYellow);
+        hudControls(80, 128, 24);
+        fill(60, 128 + kControlLines * 24 + 8, 520, 2, kGold);
+        drawText("B: back", 80, 128 + kControlLines * 24 + 22, kGrey);
+        return;
+    }
     fill(60, 40, 520, 2, kGold);
     float y = objectives(80, 54, true) + 14;
     fill(60, y, 520, 2, kGold);
@@ -194,11 +202,14 @@ void menu() {
         if (i == MUSIC) Com_sprintf(text, sizeof(text), "< %d >", options.music);
         drawText(text, i == SAVE || i == LOAD ? 200 : 340, y, i == LOAD && !*cardLabel() ? kGrey : colour);
     }
-    y = fminf(y + 10, 384);
-    static const char *const help[] = {"R fire    L aim, second fire    Y A X B walk", "D-pad: up jump, down crouch, left use,",
-                                       "right next weapon (hold: reload)"};
-    for (const char *h : help) { drawText(h, 80, y, kGrey); y += 18; }
+    drawText("D-pad: choose and change    A: select    B: back to the game", 80, fminf(y + 10, 440), kGrey);
 }
+}
+
+void hudControls(float x, float y, float step) {
+    static const char *const lines[kControlLines][2] = {{"Stick", "look around"}, {"Y / A", "walk forwards / back"}, {"X / B", "step left / right"}, {"R", "fire"},
+        {"L", "aim or second fire"}, {"D-pad up / down", "jump / crouch"}, {"D-pad left", "use"}, {"D-pad right", "next weapon, hold: reload"}, {"START", "menu"}};
+    for (auto &l : lines) { drawText(l[0], x, y, kWhite); drawText(l[1], x + 130, y, kGrey); y += step; }
 }
 
 void hudInit(const Map &m) {
@@ -253,7 +264,7 @@ static void subtitles() {
 void hudSay(const char *text) { message(text, true); }
 
 void hudReset() {
-    shown = false;
+    shown = controls = false;
     over = 0;
     asked = false;
     stats.there = false;
@@ -280,8 +291,9 @@ bool hudMenu(unsigned pressed) {
         if (pressed & HUD_NO && ready) options.restart = true;
         return over == 2 && ready;
     }
-    if (pressed & HUD_START) { shown = !shown; chosen = 0; if (shown) cardLook(); return shown; }
+    if (pressed & HUD_START) { shown = !shown; controls = false; chosen = 0; if (shown) cardLook(); return shown; }
     if (!shown) return false;
+    if (controls) { if (pressed & (HUD_YES | HUD_NO)) controls = false; return true; }
     if (pressed & HUD_UP) chosen = (chosen + ITEMS - 1) % ITEMS;
     if (pressed & HUD_DOWN) chosen = (chosen + 1) % ITEMS;
     int step = !!(pressed & (HUD_RIGHT | HUD_YES)) - !!(pressed & HUD_LEFT);
@@ -291,6 +303,7 @@ bool hudMenu(unsigned pressed) {
     if (step && chosen == VOLUME) options.volume = int(Com_Clamp(0, 10, options.volume + step));
     if (step && chosen == MUSIC) options.music = int(Com_Clamp(0, 10, options.music + step));
     if (pressed & HUD_NO || (pressed & HUD_YES && chosen == GO_ON)) shown = false;
+    if (pressed & HUD_YES && chosen == CONTROLS) controls = true;
     if (pressed & HUD_YES && chosen == RESTART) options.restart = true;
     if (pressed & HUD_YES && !cardBusy() && (chosen == SAVE || (chosen == LOAD && *cardLabel()))) { (chosen == SAVE ? options.save : options.load) = true; shown = false; }
     return shown;

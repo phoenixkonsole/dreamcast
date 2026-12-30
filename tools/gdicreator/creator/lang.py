@@ -15,6 +15,26 @@ NAMES = {"en": "English", "de": "Deutsch"}
 current = "en"
 
 GERMAN = {
+    # Nintendon't
+    "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
+    "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
+    "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
+    "Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für den Prozessor und Bild vom PowerVR. Bring ein Spiel oder einen ganzen Ordner auf die Disc: "
+        "Bei mehreren gibt es ein Menü. Nicht jedes Spiel läuft, und nicht jedes mit vollem Tempo: Erst fallen Bilder aus, dann wird es "
+        "langsamer. Spiele sind nicht dabei.",
+    "Folder with your games for the N64: .z64, .n64, .v64 or .zip": "Ordner mit deinen Spielen für das N64: .z64, .n64, .v64 oder .zip",
+    "Games": "Spiele",
+    "No game of the N64 was found here. It can be a file ending in Z64, N64 or V64, a ZIP file, or a folder with such files.":
+        "Hier wurde kein Spiel für das N64 gefunden. Möglich sind Dateien mit der Endung Z64, N64 oder V64, eine ZIP-Datei oder ein Ordner damit.",
+    "None of the chosen games is in the folder.": "Keines der gewählten Spiele liegt im Ordner.",
+    "The menu has room for {} games: the others are left out.": "Im Menü ist Platz für {} Spiele: Die übrigen bleiben weg.",
+    "Reading {}": "Lese {}",
+    "N64 game: {}": "N64-Spiel: {}",
+    "These games are too large for a CD-R. A GDI image has room for more, or choose fewer.":
+        "Diese Spiele sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
+    "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs":
+        "Disc mit dem Emulator {} in diesem Ordner erstellen; GAMEDATA ist ein ROM oder ein Ordner mit ROMs",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "
@@ -60,6 +80,8 @@ GERMAN = {
         "Die Demos enthalten keine Lizenz von Electronic Arts, nur diesen Hinweis:",
     "Download the free game ({})": "Kostenloses Spiel herunterladen ({})",
     "From a public archive, checked and never run.": "Aus einem öffentlichen Archiv, geprüft und nie ausgeführt.",
+    "Not enough free space: a GDI image takes 1.2 GB. Choose another folder, or only the CDI image.":
+        "Zu wenig freier Platz: Ein GDI-Image braucht 1,2 GB. Wähle einen anderen Ordner oder nur das CDI-Image.",
     "Needs {} of free space.": "Braucht {} freien Platz.",
     "Use my own folder": "Eigenen Ordner verwenden",
     "One mission makes one image.": "Eine Mission ergibt ein Image.",

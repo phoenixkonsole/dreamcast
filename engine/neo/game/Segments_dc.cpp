@@ -1366,6 +1366,43 @@ bool idSegments::Switch( int to ) {
 	FreeEntityDefs( 16 * 1024 );
 	R_DC_MoveAllGeometry();
 
+	// During a cinematic only its own entities think, see idGameLocal::RunFrame.
+	// The PC has the whole map by then and has run a few steps of it, but these
+	// have not shown themselves to the renderer yet: the hangar of the intro was
+	// without roof, rock and lamps. People need their first animation too.
+	if ( gameLocal.inCinematic ) {
+		const bool newFrame = gameLocal.isNewFrame;
+		gameLocal.isNewFrame = true;
+		for ( i = 0; i < spawned.Num() * 3; i++ ) {
+			idEntity *ent = gameLocal.entities[spawned[i % spawned.Num()]];
+			if ( ent && !ent->cinematic && !ent->IsHidden() && ent->IsType( idActor::Type ) ) {
+				ent->Think();
+			}
+		}
+		// crates drop onto what is below them, ten steps as in idSessionLocal::ExecuteMapChange
+		const int time = gameLocal.time, previousTime = gameLocal.previousTime;
+		for ( int step = 0; step < 10; step++ ) {
+			gameLocal.previousTime = gameLocal.time;
+			gameLocal.time += USERCMD_MSEC;
+			for ( i = 0; i < spawned.Num(); i++ ) {
+				idEntity *ent = gameLocal.entities[spawned[i]];
+				if ( ent && !ent->cinematic && ent->IsType( idMoveable::Type ) && ( ent->thinkFlags & TH_PHYSICS ) ) {
+					ent->Think();
+				}
+			}
+		}
+		gameLocal.time = time;
+		gameLocal.previousTime = previousTime;
+		// heads and what they hold are no entities of the map
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+			const idEntity *root = ent->GetBindMaster() ? ent->GetBindMaster() : ent;
+			if ( !ent->cinematic && !root->IsType( idPlayer::Type ) && !root->IsType( idWeapon::Type ) ) {
+				ent->Present();
+			}
+		}
+		gameLocal.isNewFrame = newFrame;
+	}
+
 	if ( gameLocal.Coop() && !gameLocal.inCinematic ) {
 		GatherPlayers();
 	}

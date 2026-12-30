@@ -17,11 +17,32 @@ Startmenü, Dateifenster und Terminal, dazu Programme für AROS, AmigaOS 3.x, Wi
 | Windows | x86-JIT (`runtimes/jit86.h`) und Win32-HLE aus QRX OS One (`qrx-win32`) mit GDI, DirectDraw, DirectSound, waveOut, MIDI, Threads, Kindprozessen |
 | Linux | i386-Programme (derselbe JIT) über Systemaufruf-HLE (`qrx-i386`), einfache X11-Programme |
 | 3D | `qgl`: Dreiecke, Texturen und Tiefenpuffer der PowerVR2 im Fenster (Cube 3D: 50 Bilder/s); Direct3D, OpenGL und Glide für Windows-Programme |
-| Eingabe | Maus, Tastatur (mehrere Belegungen), Controller (Stick = Zeiger, A/B = Tasten, Start = Menü) |
+| Eingabe | Maus, Tastatur (mehrere Belegungen); alles geht auch nur mit dem Controller, an jedem Anschluss (siehe „Controller“) |
 | Netz | Modem mit PPP, Breitband- und LAN-Adapter mit DHCP; `ping` und `wget` (HTTP ohne TLS) |
 | Ton | gemischte Stimmen auf dem AICA, WAV-Wiedergabe; General MIDI auf 24 Stimmen des Soundchips (`kernel/midi.c`) |
 
 MorphOS und AmigaOS 4 sind bewusst nicht enthalten.
+
+## Controller
+
+Alles lässt sich ohne Maus und Tastatur bedienen; der Controller darf in jedem Anschluss stecken, mehrere gelten zusammen
+als einer. Im Startmenü zeigt „Controls“ die Belegung, in einem Spiel „What the buttons do“ die des Spiels.
+
+| Taste | Oberfläche | Spiel |
+|---|---|---|
+| Stick | Zeiger (größer als mit der Maus) | Pfeiltasten |
+| Steuerkreuz | in Menüs und Dateilisten von Eintrag zu Eintrag, sonst Zeiger | Pfeiltasten |
+| A | Klick, Öffnen | je nach Spiel, meist Schießen oder Gas, in Menüs Bestätigen |
+| B | rechte Maustaste, zurück | je nach Spiel |
+| X | Übersicht aller Fenster | je nach Spiel |
+| Y | Bildschirmtastatur | je nach Spiel |
+| L, R | Blättern | je nach Spiel |
+| Start | Startmenü | Esc oder Enter |
+| **Start gehalten** (0,7 s) | Menü des Programms | dasselbe Menü über dem Spiel |
+
+Das Menü zum gehaltenen Start: weiter, Spieltasten oder Zeiger, Bildschirmtastatur, Belegung, zur Oberfläche, Programm beenden.
+Eigene Belegungen gibt es für Doom, Quake, Daytona USA, Sega Rally und Tomb Raider II (`games[]` in `kernel/pad.c`),
+andere Vollbildprogramme bekommen eine allgemeine. In Sega Rally bestätigt Start, A (Gas) geht in den Menüs zurück. Die Spiele sehen dabei eine Tastatur, keinen Joystick.
 
 ## Grenzen
 

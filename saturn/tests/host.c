@@ -1,9 +1,9 @@
 /* The emulator on a PC: no window, no sound. Plays a disc for some frames, writes pictures of them and
  * says what the machine is doing. It is the reference the Dreamcast version is compared with.
  *
- *   host FOLDER FRAMES [OUT_PREFIX] [-every N] [-keys "60:start 90:a"] [-state N] [-write N FILE]
+ *   host FOLDER FRAMES [OUT_PREFIX] [-every N] [-keys "60:start 90:a"] [-state N] [-write N FILE] [-dump FILE]
  *
- * -write packs the state of that picture into a file; STATE_FILE of ../Makefile starts the Dreamcast version there. */
+ * -dump writes the high work RAM after the last frame, as the Saturn sees it (dc/dis.sh). -write packs the state of that picture into a file; STATE_FILE of ../Makefile starts the Dreamcast version there. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,7 +22,7 @@
 #include "disc.h"
 #include "yabause.h"
 
-SH2Interface_struct *SH2CoreList[] = { &SH2DebugInterpreter, NULL };
+SH2Interface_struct *SH2CoreList[] = { &SH2Interpreter, NULL };
 VideoInterface_struct *VIDCoreList[] = { &VIDSoft, NULL };
 CDInterface *CDCoreList[] = { &SaturnDisc, NULL };
 PerInterface_struct *PERCoreList[] = { &PERDummy, NULL };
@@ -62,13 +62,14 @@ static void picture(const char *name) {
 	fclose(f);
 }
 int main(int n, char **a) {
-	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0, put = 0; const char *put_name = NULL, *get_name = NULL;
+	int frames = n > 2 ? atoi(a[2]) : 60, every = 0, state = 0, put = 0; const char *put_name = NULL, *get_name = NULL, *dump = NULL;
 	const char *out = n > 3 && a[3][0] != '-' ? a[3] : NULL, *keys = "";
 	for (int i = 3; i < n; i++) {
 		if (!strcmp(a[i], "-every")) every = atoi(a[++i]);
 		else if (!strcmp(a[i], "-keys")) keys = a[++i];
 		else if (!strcmp(a[i], "-state")) state = atoi(a[++i]);
 		else if (!strcmp(a[i], "-write")) { put = atoi(a[++i]); put_name = a[++i]; }
+		else if (!strcmp(a[i], "-dump")) dump = a[++i];
 		else if (!strcmp(a[i], "-read")) get_name = a[++i];
 		else if (!strcmp(a[i], "-v")) verbose = 1;
 	}
@@ -97,6 +98,7 @@ int main(int n, char **a) {
 		if (out && every && f % every == 0) { char name[256]; snprintf(name, sizeof name, "%s%04d.ppm", out, f); picture(name); }
 	}
 	if (out && !every) picture(out);
+	if (dump) { FILE *o = fopen(dump, "wb"); if (!o) return 1; for (int i = 0; i < 0x100000; i++) fputc(HighWram[i ^ 1], o); fclose(o); }
 	printf("PC %08X slave %d %08X  BGON %04X TVMD %04X\n", MSH2->regs.PC, yabsys.IsSSH2Running, SSH2->regs.PC, Vdp2Regs->BGON, Vdp2Regs->TVMD);
 	return 0;
 }

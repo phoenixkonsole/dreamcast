@@ -93,10 +93,5 @@ int __wrap_cdrom_stream_request(void *to, size_t n, bool block) {
     Check("cdrom_stream_request", A(to) | n, 32, FROM);
     return __real_cdrom_stream_request(to, n, block);
 }
-int __real_cdrom_read_sectors_ex(void *to, uint32_t sector, size_t n, bool dma);
-int __wrap_cdrom_read_sectors_ex(void *to, uint32_t sector, size_t n, bool dma) {
-    Check("cdrom_read_sectors_ex", A(to), 32, FROM);
-    return __real_cdrom_read_sectors_ex(to, sector, n, dma);
-}
 }
 #endif

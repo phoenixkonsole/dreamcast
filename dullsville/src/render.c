@@ -1555,7 +1555,7 @@ static void hud(void) {                         /* one player, and the menus of 
     }
     if (g.state == S_TITLE) { slab(44, 214, 330, 222, 0xffff50d0); slab(48, 216, 326, 219, 0xffffffff); slab(40, 236 + g.menu * 30, 340, 264 + g.menu * 30, 0xe0e84838); }
     int over = g.state == S_RESULT && g.nh > 1, y = over ? 288 : 262;
-    if (g.state == S_PAUSE || g.state == S_RESULT) { hz += 1; slab(150, over ? 104 : 140, 480, y + 118, 0xe81a1628); slab(150, over ? 104 : 140, 480, over ? 108 : 144, g.mode == G_FREE ? 0xffff50d0 : modecol[g.mode]); slab(170, y + g.menu * 36, 460, y + 32 + g.menu * 36, 0xffe84838); }
+    if (g.state == S_PAUSE || g.state == S_RESULT) { hz += 1; slab(150, over ? 104 : 140, 480, y + (g.state == S_PAUSE ? 154 : 118), 0xe81a1628); slab(150, over ? 104 : 140, 480, over ? 108 : 144, g.mode == G_FREE ? 0xffff50d0 : modecol[g.mode]); slab(170, y + g.menu * 36, 460, y + 32 + g.menu * 36, 0xffe84838); }
     if (g.state == S_RESULT && g.nh < 2) medal(224, 176, 22, g.won3);
 
     head(&h_font);
@@ -1578,12 +1578,12 @@ static void hud(void) {                         /* one player, and the menus of 
         if (drag && p->rpm >= SHIFT0 && p->rpm <= SHIFT1 && p->gear < 6 && g.count <= 0) text(320, 284, L(SHIFT), 1.1f, 0xff40ff80, 1);
         if (g.count > 0.6f) { sprintf(b, "%d", (int)(g.count - 0.6f) + 1); float k = g.count - 0.6f - (int)(g.count - 0.6f); text(320, 190 - 14 * k, b, 3.2f + 0.8f * k, 0xffffd020, 1); }
         else if (g.near_event && g.mode == G_FREE && g.state == S_PLAY) { const Event *e = &events[g.near_event - 1]; text(320, 272, e->name, 1.2f, modecol[e->mode], 1); sprintf(b, "%s  -  %s", LN(FREE, e->mode), L(STARTRACE)); text(320, 308, b, 0.8f, 0xffffffff, 1); }
-        if (g.msgt > 0) { float k = g.count > 0.6f ? 1.4f : 1.4f + fmaxf(0, g.msgt - 2) * 2; fit(320, 124, g.msg, k, 590, g.mode != G_FREE && g.count > 0.6f ? modecol[g.mode] : 0xffffffff, 1); if (g.sub[0]) fit(320, 172, g.sub, 0.8f, 600, 0xffffd020, 1); }
+        if (g.msgt > 0 && g.state != S_PAUSE) { float k = g.count > 0.6f ? 1.4f : 1.4f + fmaxf(0, g.msgt - 2) * 2; fit(320, 124, g.msg, k, 590, g.mode != G_FREE && g.count > 0.6f ? modecol[g.mode] : 0xffffffff, 1); if (g.sub[0]) fit(320, 172, g.sub, 0.8f, 600, 0xffffd020, 1); }
     }
     if (g.state == S_TITLE) {
         text(44, 88, "DULLSVILLE", 2.5f, 0xffffe0a8, 0); text(72, 150, "DRIFT", 2.5f, 0xffff9838, 0);
-        sprintf(b, L(CAR), LN(CAR0, p->model & 3)); const char *const item[6] = { L(FREE), L(RACEMAP), L(MULTI), b, L(INTRO), L(LANGUAGE) };
-        for (int i = 0; i < 6; i++) text(56, 234 + i * 30, item[i], 0.95f, 0xffffffff, 0);
+        sprintf(b, L(CAR), LN(CAR0, p->model & 3)); const char *const item[7] = { L(FREE), L(RACEMAP), L(MULTI), b, L(INTRO), L(KEYS), L(LANGUAGE) };
+        for (int i = 0; i < 7; i++) text(56, 234 + i * 30, item[i], 0.95f, 0xffffffff, 0);
         char c[48]; int n = 0; for (int e = 0; e < NEVENT; e++) n += g.medal[e] > 0; sprintf(c, L(MEDALS), n, NEVENT); text(600, 394, c, 0.7f, 0xffffd020, 2);
         text(600, 420, L(START), 0.8f, 0xffffffff, 2);
     }
@@ -1593,7 +1593,7 @@ static void hud(void) {                         /* one player, and the menus of 
         for (int k = 0; k < 3; k++) { text(158, 332 + 32 * k, what[k][0], 0.85f, 0xffffffff, 0); text(374, 332 + 32 * k, what[k][1], 0.85f, k == 2 && g.neon ? neons[g.neon] : 0xffffffff, 1); }
         text(320, 434, L(DONE), 0.7f, 0xffffd020, 1);
     }
-    if (g.state == S_PAUSE) { text(320, 172, L(PAUSE), 1.6f, 0xffffffff, 1); for (int k = 0; k < 3; k++) text(190, 261 + 36 * k, k == 0 ? L(CONTINUE) : k == 1 ? L(RACEMAP) : L(TOTITLE), 0.95f, 0xffffffff, 0); }
+    if (g.state == S_PAUSE) { text(320, 172, L(PAUSE), 1.6f, 0xffffffff, 1); for (int k = 0; k < 4; k++) text(190, 261 + 36 * k, k == 0 ? L(CONTINUE) : k == 1 ? L(RACEMAP) : k == 2 ? L(KEYS) : L(TOTITLE), 0.95f, 0xffffffff, 0); }
     if (g.state == S_RESULT) {
         for (int k = 0; k < 3; k++) text(190, y - 1 + 36 * k, k == 0 ? L(AGAIN) : k == 1 ? L(RACEMAP) : g.nh > 1 ? L(TOTITLE) : L(FREE), 0.95f, 0xffffffff, 0);
         if (g.nh > 1) {
@@ -1713,13 +1713,28 @@ static void map_screen(void) {
     float km = 0; for (int k = 0; k + 1 < g.nroute; k++) km += CELL / 1000; if (!g.nroute) km = 1.6f;
     if (e->mode == G_HUNT) sprintf(b, "3 / 5 / 8"); else { sprintf(b, "%.1f km", (double)km); if (e->laps) { sprintf(t, L(LAPS), e->laps); strcat(b, "  -  "); strcat(b, t); } }
     text(414, 178, b, 0.75f, 0xffc8c0f0, 0);
-    fit(414, 230, LN(H_FREE, e->mode), 0.62f, 206, 0xffffffff, 0);
+    fit(414, 230, e->mode == G_DRAG && g.pedals ? L(H_DRAG2) : LN(H_FREE, e->mode), 0.62f, 206, 0xffffffff, 0);
     if (g.nh < 2) {
         if (g.best[g.menu] > 0) { if (e->mode == G_DRIFT || e->mode == G_HUNT) sprintf(t, "%d", (int)g.best[g.menu]); else clock_text(t, g.best[g.menu]); sprintf(b, L(BEST), t); } else strcpy(b, L(NEVER));
         fit(414, 254, b, 0.75f, 154, 0xffffd020, 0);
     }
     for (int m = 1, r = 0; m < NMODE; m++, r++) fit(434 + r % 2 * 104, 335 + r / 2 * 21, LN(FREE, m), 0.55f, 74, m == e->mode ? 0xffffffff : 0xffa8a0d0, 0);
     fit(320, 450, g.nh > 1 ? L(MAPKEYS2) : L(MAPKEYS), 0.75f, 600, 0xffffffff, 1);
+}
+/* what the buttons do */
+static void keys_screen(void) {
+    int p = g.pedals; hz = 10;
+    const char *const row[10][2] = { { L(KSTEER), L(KPAD) }, { L(KGAS), p ? "A" : "R" }, { L(KBRAKE), p ? "X" : "L" }, { L(KBOOST), p ? "R" : "A" }, { L(KHAND), "B" }, { L(KLOOK), p ? "L" : "X" },
+        { L(KMAP), "Y" }, { L(KRADIO), L(KUPDOWN) }, { "Pause", "Start" }, { L(KDRAG), p ? "R, L" : "A, X" } };
+    head(&h_trans); rect(0, 0, 640, 480, hz, 0xff0c0a24); hz += 0.01f;
+    slab(38, 82 + g.menu * 32, 604, 110 + g.menu * 32, 0xffe84838);
+    for (int k = 0; k < 10; k += 2) slab(38, 190 + k * 23, 604, 213 + k * 23, 0xff1c1650);
+    if (g.menu < 2) for (int e = -1; e <= 1; e += 2) arrow(460 + e * 104, 96 + g.menu * 32, e * PI / 2, 10, 0xffffd020);
+    head(&h_font); text(38, 26, L(KEYS), 1.3f, 0xffffffff, 0);
+    text(56, 81, L(PEDALS), 0.9f, 0xffffffff, 0); text(460, 81, LN(PDL0, p), 0.9f, 0xffffffff, 1);
+    text(56, 113, L(SENS), 0.9f, 0xffffffff, 0); text(460, 113, LN(SENS0, g.sens), 0.9f, 0xffffffff, 1); text(56, 145, L(BACK), 0.9f, 0xffffffff, 0);
+    for (int k = 0; k < 10; k++) { fit(56, 191 + k * 23, row[k][0], 0.72f, 280, 0xffffffff, 0); fit(352, 191 + k * 23, row[k][1], 0.72f, 240, 0xffffd020, 0); }
+    fit(320, 436, L(KEYSKEYS), 0.75f, 600, 0xffffffff, 1);
 }
 /* the lobby: everybody's car on a turntable */
 static void lobby_camera(int k, Car *c) {
@@ -1758,6 +1773,7 @@ void render_frame(void) {
     if (g.state == S_INTRO) { window(0, 1); camera_matrix(); intro_scene(); return; }
     if (g.state == S_LOBBY) { lobby_scene(); return; }
     if (g.state == S_MAP) { window(0, 1); pvr_wait_ready(); pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); map_screen(); pvr_list_finish(); pvr_scene_finish(); return; }
+    if (g.state == S_KEYS) { window(0, 1); pvr_wait_ready(); pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); keys_screen(); pvr_list_finish(); pvr_scene_finish(); return; }
     follow_cars();
     pvr_wait_ready();
     pvr_scene_begin();

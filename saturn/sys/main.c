@@ -66,10 +66,17 @@ static void show_note(void) {
 	video_box(320 - w / 2 - 12, 436, w + 24, 32, 0xC0101828); video_text(320 - w / 2, 440, WHITE, note);
 }
 
+/* ---- who made it */
+static const char port_by[] = "Dreamcast Port by Pascal Papara", tested_by[] = "Tested by Will Fowler";
+static void middle(int y, u32 color, const char *s) { video_text(320 - video_text_width(s) / 2, y, color, s); }
+
 /* ---- settings, the same for all discs */
 enum { LAYOUTS = 4 };
 static const char *const pad_name[] = { "-", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
-static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, 0, { 1, 2, 4, 3, 7, 8 } };
+#ifndef FIRST_LAYOUT
+#define FIRST_LAYOUT 0
+#endif
+static struct { char id[4]; u8 filter, full, place, layout, own[6]; } set = { "SAC1", 0, 0, 0, FIRST_LAYOUT, { 1, 2, 4, 3, 7, 8 } };
 static const u8 layout[LAYOUTS - 1][6] = {    /* A B X Y L R of the Dreamcast */
 	{ 1, 2, 3, 4, 7, 8 },                     /* adventures: A does, B goes back */
 	{ 1, 2, 4, 5, 3, 6 },                     /* six buttons: C and Z on the triggers */
@@ -166,6 +173,7 @@ static void drop(u32 *at) {
 }
 static u32 new_page(void) {
 	for (;;) {
+		if (memory_left() <= KEEP_FREE + SATURN_PAGE) disc_let_go();
 		void *p = memory_left() > KEEP_FREE + SATURN_PAGE ? malloc(SATURN_PAGE) : NULL; if (p) return (u32)p;
 		for (u32 a = SOUND_PAGES; a < 0x00200000; a += SATURN_PAGE) if (!in_use(a)) return a;
 		for (int k = 0; k < lents; k++) if (!in_use(lent[k])) return lent[k];
@@ -249,6 +257,8 @@ static u32 held(int port) {                    /* buttons of a controller, trigg
 	u32 b = c->buttons;
 	if (c->ltrig > 90) b |= 1 << 16;
 	if (c->rtrig > 90) b |= 1 << 17;
+	if (b & CONT_C) b |= 1 << 16;                /* an arcade stick has two buttons more and no triggers */
+	if (b & CONT_Z) b |= 1 << 17;
 	/* a stick has no edges: eight directions, a slant counts from 22 degrees */
 	int x = c->joyx, y = c->joyy, ax = abs(x), ay = abs(y);
 	if (ax * ax + ay * ay > 48 * 48) { if (ax * 5 > ay * 2) b |= x < 0 ? CONT_DPAD_LEFT : CONT_DPAD_RIGHT; if (ay * 5 > ax * 2) b |= y < 0 ? CONT_DPAD_UP : CONT_DPAD_DOWN; }
@@ -256,9 +266,15 @@ static u32 held(int port) {                    /* buttons of a controller, trigg
 }
 static const struct { u8 i, m; } bit[10] = { { 0, 0 }, { 0, 4 }, { 0, 1 }, { 0, 2 }, { 1, 0x40 }, { 1, 0x20 }, { 1, 0x10 }, { 1, 8 }, { 1, 0x80 }, { 0, 8 } };
 static const u32 dc_button[6] = { CONT_A, CONT_B, CONT_X, CONT_Y, 1 << 16, 1 << 17 };
+/* The Saturn has two buttons more: those that the layout leaves out are at L+R+A and L+R+B */
+static int left_out(int n) { const u8 *k = keys_of(); for (int s = 1; s <= 8; s++) { int i = 0; while (i < 6 && k[i] != s) i++; if (i == 6 && !n--) return s; } return 0; }
 static void press(PerPad_struct *p, u32 b) {
 	p->padbits[0] = p->padbits[1] = 0xFF;
 	const u8 *k = keys_of();
+	if (b >> 16 == 3 && b & (CONT_A | CONT_B)) {
+		for (int i = 0; i < 2; i++) if (b & (i ? CONT_B : CONT_A)) { int s = left_out(i); p->padbits[bit[s].i] &= ~bit[s].m; }
+		b &= ~(3 << 16 | CONT_A | CONT_B);
+	}
 	for (int i = 0; i < 6; i++) if (b & dc_button[i]) p->padbits[bit[k[i]].i] &= ~bit[k[i]].m;
 	if (b & CONT_START) p->padbits[0] &= ~8;
 	if (b & CONT_DPAD_RIGHT) p->padbits[0] &= ~0x80; if (b & CONT_DPAD_LEFT) p->padbits[0] &= ~0x40;
@@ -281,6 +297,7 @@ static u32 scripted(void) {
 /* ---- menu */
 static int swap_disc(int first);
 static void wait_release(void) { while (held(0) & ~(CONT_DPAD_UP | CONT_DPAD_DOWN | CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) thd_sleep(10); }
+static void combo_release(void) { while (held(0) & (3 << 16 | CONT_X | CONT_Y)) thd_sleep(10); }     /* who drives may stay on the gas */
 static u32 again_key(void) {                   /* a new press, or a held direction that repeats */
 	static u32 last; static int n; u32 b = held(0) | held(1), r = b & ~last;
 	if (b == last && b & 0xF0) { if (++n > 20 && n % 5 == 0) r = b & 0xF0; } else n = 0;
@@ -292,9 +309,9 @@ static void menu(void) {
 	int at = 0, change = 0, leave = 0, own = 0; char v[80];
 	sound_pause(1); video_dim = 1; again_key();
 	while (!leave) {
-		video_box(40, 26, 560, 420, 0xB0080C18);
+		video_box(40, 26, 560, 442, 0xB0080C18);
 		video_text(60, 34, GOLD, "SEGA SATURN"); video_text(220, 34, GREY, disc.title[0] ? disc.title : "");
-		for (int i = 0, y = 78; i < ITEMS; i++, y += 32) {
+		for (int i = 0, y = 68; i < ITEMS; i++, y += 30) {
 			const char *n = "", *val = "";
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
@@ -309,10 +326,14 @@ static void menu(void) {
 			case AGAIN: n = T("Restart the game", "Spiel neu starten"); break;
 			case SWAP: n = T("Another disc", "Andere Disc einlegen"); break;
 			}
-			if (i == at) video_box(48, y - 3, 544, 30, 0xC0304878);
-			video_text(60, y, i == at ? WHITE : GREY, n); video_text(300, y, i == at ? GOLD : GREY, val);
+			if (i == at) video_box(48, y - 3, 544, 29, 0xC0304878);
+			video_text(60, y, i == at ? WHITE : GREY, n); video_text(288, y, i == at ? GOLD : GREY, val);
 		}
-		video_text(60, 414, GREY, T("L+R+Start: menu   L+R+X: save   L+R+Y: load", "L+R+Start: Men\xFC   L+R+X: speichern   L+R+Y: laden"));
+		if (at == OWN) sprintf(v, "%s", T("Left, right: choose   A: change", "Links, rechts: w\xE4hlen   A: \xE4ndern"));
+		else sprintf(v, "L+R+A: %s   L+R+B: %s   (Saturn)", pad_name[left_out(0)], pad_name[left_out(1)]);
+		video_text(60, 372, at == OWN ? WHITE : GREY, v);
+		video_text(60, 393, GREY, T("L+R and Start: menu  X: save  Y: load", "L+R und Start: Men\xFC  X: speichern  Y: laden"));
+		video_text(60, 418, GOLD, port_by); video_text(60, 439, GREY, tested_by);
 		show_note();
 		video_filter = set.filter; video_full = set.full;
 		video_again(); vid_waitvbl();
@@ -332,7 +353,7 @@ static void menu(void) {
 		case LOOK: set.filter = (set.filter + (d ? d : 1) + FILTERS) % FILTERS; change = 1; break;
 		case SIZE: set.full ^= 1; change = 1; break;
 		case AGAIN: if (ok) { drive_block(1); if (saturn_restart()) say(T("The disc cannot be started", "Die Disc startet nicht")); drive_block(0); leave = 1; } break;
-		case SWAP: if (ok) leave = swap_disc(0) + 1; break;
+		case SWAP: if (ok) leave = swap_disc(0); break;
 		}
 	}
 	if (change) set_save();
@@ -357,7 +378,7 @@ static int swap_disc(int first) {              /* 1: there is a disc to start, 0
 		video_text(152, 208, WHITE, T("put in a Saturn disc and", "eine Saturn-Disc einlegen und"));
 		video_text(152, 240, WHITE, T("close the lid.", "den Deckel schlie\xDF""en."));
 		video_text(152, 304, GREY, s == DRIVE_OPEN ? T("The lid is open", "Der Deckel ist offen") : s == DRIVE_WAIT ? T("Reading ...", "Lese ...") : s == DRIVE_WRONG ? T("This is no Saturn disc", "Das ist keine Saturn-Disc") : s == DRIVE_EMPTY ? T("No Saturn disc", "Keine Saturn-Disc") : "");
-		if (!first) video_text(152, 360, GREY, T("B: back", "B: zur\xFC""ck"));
+		video_text(152, 360, GREY, first ? T("A: look again", "A: noch einmal nachsehen") : T("A: look again   B: back", "A: noch einmal nachsehen   B: zur\xFC""ck"));
 		video_again(); vid_waitvbl();
 		u32 b = again_key();
 		if (!first && b & CONT_B) return 0;
@@ -365,9 +386,19 @@ static int swap_disc(int first) {              /* 1: there is a disc to start, 0
 	}
 }
 
+/* ---- the title, while the disc is read */
+static void title(void) {
+	for (int i = 0; i < 3; i++) {                 /* until it is the one on the screen */
+		middle(130, GOLD, "SEGA SATURN"); middle(162, WHITE, T("Emulator for the Dreamcast", "Emulator f\xFCr die Dreamcast"));
+		middle(226, WHITE, port_by); middle(258, WHITE, tested_by);
+		middle(322, GREY, T("Based on Yabause, GPL 2 or later", "Beruht auf Yabause, GPL 2 oder neuer")); middle(346, GREY, "Guillaume Duhamel, Theo Berkau and others");
+		video_again(); vid_waitvbl();
+	}
+}
+
 static void fail(const char *s) {
 	printf("SAT stop: %s\n", s);
-	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
+	for (;;) { video_text(320 - video_text_width(s) / 2, 220, WHITE, s); const char *o = T("Open the lid", "Deckel \xF6""ffnen"); video_text(320 - video_text_width(o) / 2, 260, GREY, o); video_again(); vid_waitvbl(); if (drive_state() == DRIVE_OPEN) break; }
 }
 
 #ifdef STATS
@@ -383,19 +414,19 @@ static void watch(u32 code, void *a) {         /* a picture takes longer than 4 
 #ifdef PROFILE
 /* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
 #include <arch/timer.h>
-static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit; extern u8 *code_base; extern char _executable_start, _etext;
+static u32 (*hot)[2]; static u16 *hits; static u32 hits_all, hits_jit, hits_heap; extern u16 *code_base; extern char _executable_start, _etext;
 static void sample(irq_t c, irq_context_t *x, void *a) {
 	timer_clear(TMU1);
 	u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000;
 	hits_all++;
-	if (pc < 0x200000) hits[pc >> 4]++; else { hits_jit++; extern u32 jit_guest(u32); static u32 at; at = jit_guest(x->pc); if (at) hot[at & 0xFFFF][0] = at, hot[at & 0xFFFF][1]++; }
+	if (x->pc < (u32)&_etext && pc < 0x200000) hits[pc >> 5]++; else if (x->pc - (u32)code_base >= 2 << 20) hits_heap++; else { hits_jit++; extern u32 jit_guest(u32); u32 at = hits_all & 15 ? 0 : jit_guest(x->pc); if (at) hot[at >> 1 & 0x3FFF][0] = at, hot[at >> 1 & 0x3FFF][1] += 16; }
 }
 static void profile(void) {
-	if (frames == PROFILE - 120) { hits = calloc(0x20000, 2); hot = calloc(0x10000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - 120) { hits = calloc(0x10000, 2); hot = calloc(0x4000, 8); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
-	for (int i = 0; i < 0x20000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x10000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
+	timer_stop(TMU1); printf("PROF all %lu jit %lu heap %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit, (unsigned long)hits_heap);
+	for (int i = 0; i < 0x10000; i++) if (hits[i] * 12000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 32, hits[i]);
+	for (int k = 0; k < 24; k++) { u32 b = 0; for (u32 i = 0; i < 0x4000; i++) if (hot[i][1] > hot[b][1]) b = i; printf("PROF of the Saturn %08lx %lu.%lu %%\n", (unsigned long)hot[b][0], (unsigned long)(hot[b][1] * 100 / hits_all), (unsigned long)(hot[b][1] * 1000 / hits_all % 10)); hot[b][1] = 0; }
 	printf("PROF end\n");
 }
 #endif
@@ -410,12 +441,14 @@ int main(void) {
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
 	vid_set_mode(DM_640x480, PM_RGB565);
 	make_icon();
+	disc_left = memory_left;
 	if (video_init() || drive_init()) { printf("SAT no memory\n"); return 1; }
 	set_load(); video_filter = set.filter; video_full = set.full;
 	drive_look(1);
 	while (drive_state() == DRIVE_WAIT) thd_sleep(10);
 	static u8 black[sizeof(Vdp2)] __attribute__((aligned(4))); Vdp2 *real = Vdp2Regs; Vdp2Regs = (Vdp2 *)black;
 	if (drive_state() != DRIVE_READY) swap_disc(1);
+	title(); const u64 shown = timer_ms_gettime64();
 	Vdp2Regs = real;
 	drive_block(1);
 	int r = saturn_init(0, SH2_CORE);
@@ -425,6 +458,8 @@ int main(void) {
 	pad[0] = PerPadAdd(&PORTDATA1); pad[1] = NULL;
 	while (r) { fail(T("This disc cannot be started", "Diese Disc startet nicht")); while (drive_state() != DRIVE_READY) swap_disc(1); drive_block(1); r = saturn_restart(); drive_block(0); }
 	bup_load();
+	while (timer_ms_gettime64() - shown < 2500 && !held(0)) thd_sleep(10);        /* long enough to be read, a button goes on */
+	say(T("L+R+Start: menu, buttons, save states", "L+R+Start: Men\xFC, Tasten, Spielst\xE4nde")); note_until += 5000;
 #ifdef STATS
 	vblank_handler_add(watch, NULL);
 #endif
@@ -445,8 +480,8 @@ int main(void) {
 #endif
 		if (b >> 16 == 3) {                       /* both triggers and a button are for the emulator */
 			if (b & CONT_START) { wait_release(); menu(); due = timer_us_gettime64(); continue; }
-			if (b & CONT_X) { state_save(slot_now); wait_release(); due = timer_us_gettime64(); }
-			else if (b & CONT_Y) { state_load(slot_now); wait_release(); due = timer_us_gettime64(); }
+			if (b & CONT_X) { state_save(slot_now); combo_release(); due = timer_us_gettime64(); }
+			else if (b & CONT_Y) { state_load(slot_now); combo_release(); due = timer_us_gettime64(); }
 		}
 		press(pad[0], b);
 		if (!pad[1] && maple_enum_type(1, MAPLE_FUNC_CONTROLLER)) pad[1] = PerPadAdd(&PORTDATA2);
@@ -484,9 +519,9 @@ int main(void) {
 			u32 t = timer_ms_gettime64();
 			printf("S68 %d blocks %d -> %d, %d flushes, %d alone, entered %d: time %d, rare %d, new %d, long jump %d\n", m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.flushes, m68k_stats.interpreted, m68k_stats.enters,
 			       m68k_stats.why[0], m68k_stats.why[1], m68k_stats.why[2], m68k_stats.why[3]); m68k_stats.enters = m68k_stats.interpreted = 0; memset(m68k_stats.why, 0, sizeof m68k_stats.why);
-			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
+			printf("SAT %lu: %lu ms for 60 (busy %lu), %lu drawn, make %lu send %lu ms, %lu quads %lu cells %lu K texels, %d deopts %d interpreted %d flushes %d naps, %d revived, PC %08lx %08lx clock %d\n", (unsigned long)frames, (unsigned long)(t - second), (unsigned long)busy / 1000, (unsigned long)drawn,
 			       (unsigned long)video_stats.ms_make / 1000, (unsigned long)video_stats.ms_send / 1000, (unsigned long)video_stats.quads / (drawn ? drawn : 1), (unsigned long)video_stats.cells, (unsigned long)video_stats.texels >> 10,
-			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
+			       jit_stats.deopts, jit_stats.interpreted, jit_stats.flushes, jit_stats.naps, jit_stats.revived, (unsigned long)MSH2->regs.PC, (unsigned long)SSH2->regs.PC, saturn_clock);
 			{ extern int video_again_vram, video_again_color, video_new, video_lost; printf("SAT textures: %d new, %d without room, %d written, %d other colours, FBCR %x TVMR %x PTMR %x TVMD %x BGON %x erase %x %x\n", video_new, video_lost, video_again_vram, video_again_color, Vdp1Regs->FBCR, Vdp1Regs->TVMR, Vdp1Regs->PTMR, Vdp2Regs->TVMD, Vdp2Regs->BGON, Vdp1Regs->EWLR, Vdp1Regs->EWRR); video_lost = video_new = video_again_vram = video_again_color = 0; }
 #ifdef STATS_WHERE
 			{ extern u32 jit_where[1024][2]; printf("SAT slow:"); for (int k = 0; k < 14; k++) { int b = 0; for (int i = 1; i < 1024; i++) if (jit_where[i][1] > jit_where[b][1]) b = i; printf(" %c%08lx %lu", jit_where[b][0] & 1 ? 'w' : 'r', (unsigned long)jit_where[b][0] & ~3ul, (unsigned long)jit_where[b][1]); jit_where[b][1] = 0; } printf("\n"); memset(jit_where, 0, 1024 * 8); }
@@ -496,7 +531,7 @@ int main(void) {
 				for (int k = 0; k < 10; k++) { int b = 0; for (int i = 1; i < 65536; i++) if (jit_often[i] > jit_often[b]) b = i; printf(" %04x %lu", b, (unsigned long)jit_often[b]); jit_often[b] = 0; }
 				printf("\n"); memset(jit_often, 0, 4 * 65536);
 			}
-			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = 0;
+			memset(&video_stats, 0, sizeof video_stats); second = t; of = drawn = 0; busy = 0; jit_stats.deopts = jit_stats.interpreted = jit_stats.naps = jit_stats.revived = 0;
 		}
 #endif
 	}

@@ -394,7 +394,7 @@ bool PostLevelResults(bool success) {
       break;
     }
 
-    if ((key == KEY_ENTER) || (key == KEY_SPACEBAR)) {
+    if ((key == KEY_ENTER) || (key == KEY_SPACEBAR) || (key == KEY_ESC && padui_TakeStart())) {
       rval = true;
       break;
     } else if (key == KEY_ESC) {

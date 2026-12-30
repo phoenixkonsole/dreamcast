@@ -533,4 +533,10 @@ int         trap_PC_SourceFileAndLine( int handle, char *filename, int *line );
 
 void UI_SetScreenPlacement(screenPlacement_e hpos, screenPlacement_e vpos);
 
+#ifdef RTCW_PORT	// the controller in the menus
+qboolean UI_PadFrame( void );
+qboolean UI_PadKey( int key );
+void UI_PadPointer( void );
+void UI_PadInit( void );
+#endif
 #endif

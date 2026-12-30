@@ -27,3 +27,21 @@ stehen. Flycast zeigt die Seite nur mit `rend.EmulateFramebuffer=yes`.
 `make -C dc ALIGN=1` meldet auf der seriellen Schnittstelle jeden Zugriff auf
 eine Adresse, die nicht passend ausgerichtet ist. Der Emulator lässt so etwas
 durch, die Konsole hält an.
+
+## Medal of Honor und Spearhead
+
+Dieselbe Seite (`mohaa/sys/moh_crash.cpp`) mit zwei Zeilen mehr:
+
+| Zeile | Bedeutung |
+|---|---|
+| `after "engine ready"  free 5348 KB` | der letzte erledigte Schritt beim Laden (`MOH_stage`), freier Speicher |
+| `disc pak0.pk3 3389440+65536: 65536` | zuletzt gelesene Datei, Stelle, Länge und was ankam; `reading`: das Laufwerk antwortet noch nicht, `-1`: Lesefehler |
+
+`way` nennt hier nur Adressen hinter einem Aufruf und endet mit dem Stapel des Threads. Auswerten:
+
+```
+make -C mohaa -f game.mk dc
+scripts/crash.py build/mohaa/dc/mohgame.elf f3939f7b 8c065068 8c05b6d8
+```
+
+Zum Ausprobieren: `: crash illegal`, `error`, `abort` oder `hang` in `walk.txt`.

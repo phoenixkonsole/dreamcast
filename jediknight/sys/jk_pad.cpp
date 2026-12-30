@@ -10,19 +10,21 @@
 #define TAP 350         /* ms: longer is not a short press */
 #define DEAD 14         /* of 128: the stick does not come back to exactly 0 */
 
-extern "C" { unsigned char jk_isLocal[1024]; int jk_foes; }
+extern "C" { unsigned char jk_isLocal[1024]; int jk_foes, jk_scene; }
 jkPad_t jk_pads[JK_PADS], jk_padTest[JK_PADS];
 static_assert( JK_PADS == JK_PLAYERS, "a controller for each player" );
 float jk_view[JK_PLAYERS][3];
 static struct {
 	int before;                 /* buttons */
+	int way, wayTime;           /* PAD_UP and so on in a menu, with the stick too; ms until it counts again */
 	int layer, layerTime;       /* 1: L is down, 2: and was used, or is no longer short */
 	int second;                 /* buttons that were pressed while L was down */
 	int hold, tap;              /* BUTTON_*: now, and since the last command */
 	int forward, right, up, upTap;
 	int actions;                /* JK_ACT_* */
 } player[JK_PLAYERS];
-static cvar_t *invert, *speed;
+static cvar_t *invert[JK_PLAYERS], *speed[JK_PLAYERS];
+const char *JK_MenuName( void );        /* ui_shared.cpp */
 
 static const struct { int pad, first, second; } acts[] = {
 	{ PAD_B, 0, JK_ACT_STYLE }, { PAD_X, 0, JK_ACT_BACTA }, { PAD_R, 0, JK_ACT_PUSH },
@@ -33,13 +35,15 @@ static const char *const commands[] = {     /* in the order of JK_ACT_* */
 	"weapnext", "saberAttackCycle", "use_bacta", "force_throw", "invuse", "invnext", "forceprev", "forcenext"
 };
 static const struct { int pad, key; } menuKeys[] = {
-	{ PAD_A, A_ENTER }, { PAD_R, A_ENTER }, { PAD_X, A_ENTER }, { PAD_B, A_ESCAPE }, { PAD_START, A_ESCAPE },
+	{ PAD_A, A_ENTER }, { PAD_R, A_ENTER }, { PAD_X, A_ENTER }, { PAD_B, A_ESCAPE },
 	{ PAD_UP, A_CURSOR_UP }, { PAD_DOWN, A_CURSOR_DOWN }, { PAD_LEFT, A_CURSOR_LEFT }, { PAD_RIGHT, A_CURSOR_RIGHT },
 };
 
 void JK_PadInit( void ) {
-	invert = Cvar_Get( "jk_invert", "0", CVAR_ARCHIVE );
-	speed = Cvar_Get( "jk_lookspeed", "1", CVAR_ARCHIVE );
+	for ( int n = 0; n < JK_PLAYERS; n++ ) {
+		invert[n] = Cvar_Get( va( "jk_invert%d", n + 1 ), "0", CVAR_ARCHIVE );
+		speed[n] = Cvar_Get( va( "jk_lookspeed%d", n + 1 ), "1", CVAR_ARCHIVE );
+	}
 }
 int JK_Players( void ) {
 	static cvar_t *players;
@@ -58,6 +62,35 @@ int JK_Versus( void ) {
 }
 
 static void key( int k, qboolean down ) { Sys_QueEvent( 0, SE_KEY, k, down, 0, NULL ); }
+static void press( int k ) { key( k, qtrue ); key( k, qfalse ); }
+/* START: begins the game in the first menu, goes on in the others */
+static void menuStart( void ) {
+	const char *name = JK_MenuName();
+	if ( !Q_stricmp( name, "mainMenu" ) ) {
+		Cbuf_AddText( "jk_start\n" );
+	} else {
+		press( Q_stricmp( name, "missionfailed_menu" ) ? A_ESCAPE : A_ENTER );
+	}
+}
+/* the stick does the same as the directions; held down they count again and again */
+static int menuWay( int n, const jkPad_t *p, int ms ) {
+	const int ax = abs( p->x ), ay = abs( p->y );
+	int way = p->buttons & ( PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT );
+	if ( !way && ( ax > 64 || ay > 64 ) ) {
+		way = ay >= ax ? ( p->y < 0 ? PAD_UP : PAD_DOWN ) : ( p->x < 0 ? PAD_LEFT : PAD_RIGHT );
+	}
+	if ( way != player[n].way ) {
+		const int went = way & ~player[n].way;
+		player[n].way = way;
+		player[n].wayTime = 450;
+		return went;
+	}
+	if ( way && ( player[n].wayTime -= ms ) <= 0 ) {
+		player[n].wayTime = 150;
+		return way;
+	}
+	return 0;
+}
 /* slow near the middle: -1 to 1 */
 static float stick( int v ) {
 	float f = ( abs( v ) - DEAD ) / (float)( 120 - DEAD );
@@ -70,8 +103,8 @@ static float stick( int v ) {
 }
 /* once per picture; ms: since the one before */
 void JK_Pad( int ms ) {
-	const int menu = Key_GetCatcher() != 0, players = JK_Players();
-	int n, i;
+	const int menu = Key_GetCatcher() != 0, players = JK_Players(), scene = jk_scene && !menu && cls.state == CA_ACTIVE;
+	int n, i, skip = 0;
 	for ( n = 0; n < JK_PLAYERS; n++ ) {
 		jkPad_t p = jk_pads[n];
 		float *view = n ? jk_view[n] : cl.viewangles, turn;
@@ -80,14 +113,18 @@ void JK_Pad( int ms ) {
 		}
 		const int went = p.buttons & ~player[n].before;
 		int down;
-		if ( ( went & PAD_START ) && !( p.buttons & PAD_L ) && !menu && ( !n || n < players ) ) {
-			key( A_ESCAPE, qtrue );
-			key( A_ESCAPE, qfalse );
+		if ( scene ) {              /* there is no menu then */
+			skip |= went & ( PAD_START | PAD_X );
+		} else if ( ( went & PAD_START ) && !( p.buttons & PAD_L ) && !menu && ( !n || n < players ) ) {
+			press( A_ESCAPE );
 		} else if ( menu ) {
+			const int all = ( went & ~( PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT ) ) | menuWay( n, &p, ms );
+			if ( went & PAD_START ) {
+				menuStart();
+			}
 			for ( i = 0; i < (int)( sizeof( menuKeys ) / sizeof( menuKeys[0] ) ); i++ ) {
-				if ( went & menuKeys[i].pad ) {
-					key( menuKeys[i].key, qtrue );
-					key( menuKeys[i].key, qfalse );
+				if ( all & menuKeys[i].pad ) {
+					press( menuKeys[i].key );
 				}
 			}
 		}
@@ -99,6 +136,7 @@ void JK_Pad( int ms ) {
 			player[n].forward = player[n].right = player[n].up = player[n].upTap = 0;
 			continue;
 		}
+		player[n].way = ~0;         /* the direction walked in is no choice in a menu that opens */
 		player[n].second &= p.buttons;
 		if ( p.buttons & PAD_L ) {
 			if ( !player[n].layer ) {
@@ -125,6 +163,9 @@ void JK_Pad( int ms ) {
 		down = p.buttons & ~player[n].second;
 		player[n].hold = ( down & PAD_R ? BUTTON_ATTACK : 0 ) | ( down & PAD_B ? BUTTON_ALT_ATTACK : 0 ) |
 			( down & PAD_X ? BUTTON_USE : 0 ) | ( down & PAD_Y ? BUTTON_USE_FORCE : 0 );
+		if ( scene ) {
+			player[n].hold &= ~BUTTON_USE;
+		}
 		player[n].tap |= player[n].hold;
 		player[n].forward = ( down & PAD_UP ? 127 : 0 ) - ( down & PAD_DOWN ? 127 : 0 );
 		player[n].right = ( down & PAD_RIGHT ? 127 : 0 ) - ( down & PAD_LEFT ? 127 : 0 );
@@ -132,9 +173,9 @@ void JK_Pad( int ms ) {
 		if ( player[n].up ) {
 			player[n].upTap = player[n].up;
 		}
-		turn = ms * 0.001f * speed->value * ( n ? 1 : cl.cgameSensitivity > 0 ? cl.cgameSensitivity : 1 );
+		turn = ms * 0.001f * speed[n]->value * ( n ? 1 : cl.cgameSensitivity > 0 ? cl.cgameSensitivity : 1 );
 		view[YAW] -= stick( p.x ) * 210 * turn;
-		view[PITCH] += stick( p.y ) * 130 * turn * ( invert->integer ? -1 : 1 );
+		view[PITCH] += stick( p.y ) * 130 * turn * ( invert[n]->integer ? -1 : 1 );
 		if ( n ) {
 			view[YAW] = AngleNormalize180( view[YAW] );
 			view[PITCH] = view[PITCH] > 85 ? 85 : view[PITCH] < -85 ? -85 : view[PITCH];
@@ -146,6 +187,9 @@ void JK_Pad( int ms ) {
 			}
 			player[0].actions = 0;
 		}
+	}
+	if ( skip ) {
+		player[0].tap |= BUTTON_USE;
 	}
 }
 /* what the player does, added to a command */

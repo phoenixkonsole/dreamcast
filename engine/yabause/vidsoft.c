@@ -3518,6 +3518,7 @@ int VIDSoftVdp2Reset(void)
 void VIDSoftVdp2DrawStart(void)
 {
    int titanblendmode = TITAN_BLEND_TOP;
+   VIDSoftVdp1SwapFrameBuffer();   /* at the end of the blank, as the chip does */
    if (Vdp2Regs->CCCTL & 0x100) titanblendmode = TITAN_BLEND_ADD;
    else if (Vdp2Regs->CCCTL & 0x200) titanblendmode = TITAN_BLEND_BOTTOM;
    TitanSetBlendingMode(titanblendmode);
@@ -3902,8 +3903,6 @@ void VIDSoftVdp2DrawEnd(void)
    }
 
    TitanRender(dispbuffer);
-
-   VIDSoftVdp1SwapFrameBuffer();
 
 
 #ifdef USE_OPENGL	
