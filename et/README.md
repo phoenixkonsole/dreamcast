@@ -46,7 +46,7 @@ Noch offen:
 
   Direkt nach dem Laden ist es noch langsamer.
 - Eine Karte zu laden dauert mit den nachgeahmten Wartezeiten eines echten Laufwerks (`make DISC=1`: 150 ms je
-  Sprung, 1 MB je Sekunde) etwa 70 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
+  Sprung, 1 MB je Sekunde) etwa 75 bis 90 Sekunden. In Version 1.7 waren es rund vier Minuten. Im Spiel stockt das Bild
   kurz, wenn eine Bewegung zum ersten Mal vorkommt.
 - Auf einer echten Konsole ist es nicht getestet. Bis Version 1.8 las es im Spiel eine Farbe als
   Vier-Byte-Zahl an einer Adresse, die nicht durch vier teilbar ist: Dort hält die SH-4 an, Flycast nicht.
@@ -59,7 +59,8 @@ Noch offen:
 - In Gold Rush bleiben mit vier Spielern nur rund 0,1 MB frei. Kein Spiel wurde
   über die volle Zeit gespielt.
 - Erfahrungspunkte und Einstellungen werden nicht auf der Memory Card gespeichert.
-- Der Ton ist nicht angehört, nur im Emulator ohne Fehler gelaufen.
+- Der Ton ist nicht angehört. Im Emulator kommt er an, und die Klänge des Menüs stimmen in der Aufnahme mit den
+  Dateien überein. Bis Version 1.91 war das Spiel stumm.
 - Den Controller hatte noch niemand in der Hand: Die Tasten sind im Emulator per
   Skript gedrückt worden.
 

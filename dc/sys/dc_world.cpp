@@ -1398,6 +1398,7 @@ struct EntityLights {
 	idVec3	color[MAX_LIGHTS];		// 0..255
 	idVec3	ambient;
 	idVec3	origin[MAX_LIGHTS];		// in the world
+	const int *	baked;				// large models: light of every vertex from the converter
 } lights;
 const idRenderEntityLocal *lightsOf;
 
@@ -1426,6 +1427,37 @@ void AddLight( const idVec3 &dir, const idVec3 &color, float strength, const idV
 	lights.origin[i] = origin;
 }
 
+// The light of the converter for a large model that stays where it is, see
+// large_models() in world.py. The center of the rock around the hangar is far
+// below the lamps, so it would be black.
+const int *BakedLight( const idRenderEntityLocal *e ) {
+	const idRenderModel *m = e->parms.hModel;
+	const idVec3 size = e->referenceBounds[1] - e->referenceBounds[0];
+	if ( Max3( size.x, size.y, size.z ) < 399.0f || e->parms.joints || !m || m->IsDynamicModel() != DM_STATIC ) {
+		return NULL;
+	}
+	char name[MAX_OSPATH];
+	idStr::snPrintf( name, sizeof( name ), "_lit %s %d %d %d", m->Name(), (int)e->parms.origin.x, (int)e->parms.origin.y, (int)e->parms.origin.z );
+	return (const int *)Blob( mapFile, HashName( name ) );
+}
+
+// The colours of one surface of it, NULL: none. The model may have changed.
+const unsigned *BakedColors( const srfTriangles_t *tri, int numVerts, const idRenderEntityLocal *e ) {
+	const int *baked = lights.baked;
+	const idRenderModel *m = e->parms.hModel;
+	if ( !baked || m->NumSurfaces() != baked[0] ) {
+		return NULL;
+	}
+	const unsigned *colors = (const unsigned *)( baked + 1 + baked[0] );
+	for ( int i = 0; i < baked[0]; i++ ) {
+		if ( m->Surface( i )->geometry == tri ) {
+			return baked[1 + i] == numVerts ? colors : NULL;
+		}
+		colors += baked[1 + i];
+	}
+	return NULL;
+}
+
 // The strongest lights at the center of the entity, without shadows.
 void SetupLights( const idRenderEntityLocal *e ) {
 	if ( lightsOf == e ) {
@@ -1434,6 +1466,7 @@ void SetupLights( const idRenderEntityLocal *e ) {
 	lightsOf = e;
 	lights.num = 0;
 	lights.ambient.Set( 20.0f, 20.0f, 22.0f );
+	lights.baked = BakedLight( e );
 	const idVec3 center = e->parms.origin + e->referenceBounds.GetCenter() * e->parms.axis;
 	const int stamp = ++tr.viewCount;
 	for ( const areaReference_t *ref = e->entityRefs; ref; ref = ref->ownerNext ) {
@@ -2710,11 +2743,21 @@ ID_INLINE void Corner3( const idDrawVert &v, Out &o, float *normal ) {
 	normal[3] = 0.0f;
 }
 
+ID_INLINE unsigned BakedColor( unsigned color ) {
+	return highlight ? Highlight( color ) : color;
+}
+
+void CopyColors( const unsigned *baked, int n ) {
+	for ( int i = 0; i < n; i++ ) {
+		work[i].color = BakedColor( baked[i] );
+	}
+}
+
 // Triangles whose corners are close to each other in the list, as those of
 // most models are: every corner is placed and lit once. Returns how many
 // indexes it has drawn.
 template<class V, class I>
-__attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *indexes, int numIndexes, bool bright ) {
+__attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *indexes, int numIndexes, bool bright, const unsigned *baked ) {
 	int low = 0x7fffffff, high = -1, num = 0;
 	for ( ; num + 2 < numIndexes; num += 3 ) {
 		int a = low, b = high;
@@ -2739,7 +2782,9 @@ __attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *inde
 		clip |= work[i].w < NEAR_Z;
 		work[i].color = brightColor;
 	}
-	if ( !bright ) {
+	if ( baked ) {
+		CopyColors( baked + low, corners );
+	} else if ( !bright ) {
 		ShadeNormals( corners );
 	}
 	if ( fog ) {
@@ -2773,10 +2818,10 @@ __attribute__( ( optimize( "O2" ) ) ) int DrawRun( const V *verts, const I *inde
 
 // the same for a whole surface, up to where it does not pay
 template<class V, class I>
-int DrawRuns( const V *verts, const I *indexes, int numIndexes, bool bright ) {
+int DrawRuns( const V *verts, const I *indexes, int numIndexes, bool bright, const unsigned *baked ) {
 	int done = 0;
 	while ( done + 2 < numIndexes ) {
-		const int num = DrawRun( verts, indexes + done, numIndexes - done, bright );
+		const int num = DrawRun( verts, indexes + done, numIndexes - done, bright, baked );
 		if ( !num ) {
 			break;
 		}
@@ -2862,7 +2907,8 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 	if ( anim.quads && DrawQuads( tri->verts, tri->indexes, tri->numVerts, tri->numIndexes, bright ) ) {
 		return;
 	}
-	const int before = anim.matrix ? 0 : DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright );
+	const unsigned *baked = bright ? NULL : BakedColors( tri, tri->numVerts, e );
+	const int before = anim.matrix ? 0 : DrawRuns( tri->verts, tri->indexes, tri->numIndexes, bright, baked );
 	for ( int i = before; i + 2 < tri->numIndexes; i += 3 ) {
 		const Out *t[3];
 		Out spare[2];
@@ -2881,7 +2927,7 @@ void DrawSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, bool 
 				mat_trans_single3_nodiv_nomod( v.xyz.x, v.xyz.y, v.xyz.z, o.x, o.y, o.w );
 				o.u = v.st.x;
 				o.v = v.st.y;
-				o.color = bright ? brightColor : Shade( v.normal );
+				o.color = bright ? brightColor : baked ? BakedColor( baked[index] ) : Shade( v.normal );
 				if ( anim.matrix ) {
 					MoveTexture( o );
 				}
@@ -3126,6 +3172,7 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 	if ( anim.quads && DrawQuads( verts, indexes, head.numVerts, head.numIndexes, bright ) ) {
 		return;
 	}
+	const unsigned *baked = bright ? NULL : BakedColors( tri, head.numVerts, e );
 	if ( !anim.matrix ) {
 		const byte *s = p + head.strips;
 		for ( int done = 0; done < head.stripped; ) {
@@ -3139,7 +3186,9 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				clip |= work[i].w < NEAR_Z;
 				work[i].color = brightColor;
 			}
-			if ( !bright ) {
+			if ( baked ) {
+				CopyColors( baked + piece.low, n );
+			} else if ( !bright ) {
 				ShadeNormals( n );
 			}
 			EmitStrips( s, piece.bytes, n, clip );
@@ -3165,7 +3214,7 @@ void DrawVideoSurface( const srfTriangles_t *tri, const idRenderEntityLocal *e, 
 				mat_trans_single3_nodiv_nomod( v.xyz[0], v.xyz[1], v.xyz[2], o.x, o.y, o.w );
 				o.u = v.st[0];
 				o.v = v.st[1];
-				o.color = bright ? brightColor : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
+				o.color = bright ? brightColor : baked ? BakedColor( baked[index] ) : Shade( idVec3( v.normal[0], v.normal[1], v.normal[2] ) * ( 1.0f / 127.0f ) );
 				if ( anim.matrix ) {
 					MoveTexture( o );
 				}

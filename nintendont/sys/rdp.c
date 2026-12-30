@@ -16,7 +16,19 @@ struct Rdp rdp;
 static u32 tmem[1024]; static u32 tmem_age = 1;
 /* the last block that was loaded: it is only copied when somebody wants to see it in the TMEM. Most textures are known,
  * and that can be seen where they come from */
-static struct { const u32 *s; u32 at, end; int dxt, on; u32 pitch, line, k, h, begun; } late;    /* on: 1 a block, 2 a tile: h lines of k words */
+static struct Late { const u32 *s; u32 at, end; int dxt, on; u32 pitch, line, k, h; } late;    /* on: 1 a block, 2 a tile: h lines of k words, 3 a block with 32 bits a point: k words in each half */
+/* blocks from before that one which it does not cover completely, the oldest first: something of them may still be needed. Without late there are none */
+#define EARLY 6
+static struct Late early[EARLY]; static int nearly;
+static u32 early_end(void) { u32 e = late.end; for (int i = 0; i < nearly; i++) if (early[i].end > e) e = early[i].end; return e; }
+/* Where the words at..end of the TMEM can be read without copying anything: NULL when that is not possible, tmem when none of the blocks has something of
+ * them, or the words of the last block that has. what: its number for the key, 0 for tmem. The result counts from 0 like tmem */
+static const u32 *from_where(u32 at, u32 end, u32 *what) {
+	*what = 0; if (!late.on) return tmem; if (late.on != 1 || end > 1024) return NULL;
+	const struct Late *q = &late; int i = nearly; while (q->end <= at || q->at >= end) { if (!i) return tmem; q = &early[--i]; }
+	if (at < q->at || end > q->end) return NULL;
+	*what = (q->dxt << 10 ^ (at - q->at)) * 0x01000193u + 0x7777; return q->s - q->at;
+}
 static void settle_(void);
 static inline void settle(void) { if (late.on) settle_(); }
 /* The palettes in the upper half of the TMEM, where each colour lies four times: here once, as in the memory they come from.
@@ -87,7 +99,7 @@ static void cache_old(int most) {                  /* throws away what was not u
 static int ntluts; static void tluts_now(void); /* palettes that are still to be loaded */
 void rdp_reset(void) { ntluts = 0; pal_lost();
 	bufs_clear(); cache_clear(); memset(&rdp, 0, sizeof rdp); memset(&scene, 0, sizeof scene); depth_reset();
-	rdp.width = 320; rdp.height = 240; rdp.sx1 = 320 * 4; rdp.sy1 = 240 * 4; rdp.dirty = 3; tmem_age++; late.on = 0; near_iw = 1; seen_origin = 0; quiet = 0; memset(drawn, 0, sizeof drawn); ndrawn = 0;
+	rdp.width = 320; rdp.height = 240; rdp.sx1 = 320 * 4; rdp.sy1 = 240 * 4; rdp.dirty = 3; tmem_age++; late.on = nearly = 0; near_iw = 1; seen_origin = 0; quiet = 0; memset(drawn, 0, sizeof drawn); ndrawn = 0;
 }
 
 static u32 yuv(int y, int u, int v) {               /* photos and films */
@@ -163,6 +175,7 @@ static struct {
 	u8 inverse;                                     /* bits: these colours of the texture are the other way round */
 	const Tex *tex; float us, vs, uo, vo;           /* texels to 0..1 */
 	int cut, nw, nh; int tile; int flat_one; int direct;             /* the colours of the corners as they are */
+	int quick; float run[24];                       /* the same as m and k, one after the other as they are needed: for corners with colours that are not multiplied */
 } st;
 
 typedef struct { float t0[4], t1[4], shade[4], comb[4]; } In;
@@ -379,6 +392,21 @@ static void sums_once(const u32 *p, u32 n, u32 *x, u32 *y) {
 	u32 a = *x + k->a; *y += k->n * *x + k->b + (a << 7 | a >> 25); *x = a;
 }
 static int half_u, half_v;                          /* the second texture is so much smaller, as a shift */
+static int fine_u, fine_v;                          /* or it lies otherwise over the first: so many 256ths of its points for one of the first; 0: it does not */
+/* A row of it for the points of the first, between its points where it has to be */
+static u32 blend(u32 a, u32 b, u32 k) { u32 m = 0xFF00FF, j = 256 - k; return (((a & m) * j + (b & m) * k) >> 8 & m) | (((a >> 8 & m) * j + (b >> 8 & m) * k) & ~m); }
+static int second_at(int x, int mask, int mirror, int n) {
+	if (!mask) return x < 0 ? 0 : x >= n ? n - 1 : x; int m = 1 << mask; if (mirror && x & m) x = ~x; return x & (m - 1);
+}
+static void second_row(const Tile *t, int y, int cols, int tlut, u32 *out) {
+	static u32 r[2][256]; int w = t->masks ? 1 << t->masks : ((t->sh - t->sl) >> 2) + 1, h = ((t->th - t->tl) >> 2) + 1; if (w > 256) w = 256;
+	int v = (y * 2 + 1) * fine_v / 2 - 128; for (int k = 0; k < 2; k++) texel_row(t, second_at((v >> 8) + k, t->maskt, t->mt, h), 0, w, tlut, r[k]);
+	for (int x = 0; x < cols; x++) {
+		int u = (x * 2 + 1) * fine_u / 2 - 128, a = second_at(u >> 8, t->masks, t->ms, w), b = second_at((u >> 8) + 1, t->masks, t->ms, w);
+		out[x] = blend(blend(r[0][a], r[0][b], u & 255), blend(r[1][a], r[1][b], u & 255), v & 255);
+	}
+}
+
 static u32 grain; static int grained;               /* the first texture is only grain on the second one: its mean instead */
 static u32 mean(const Tile *t, u32 sum) {
 	static struct { u32 sum, mean; } known[16]; int k = (sum ^ sum >> 9) & 15; if (known[k].sum == sum && known[k].mean) return known[k].mean;
@@ -429,12 +457,20 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 	const u32 *from = tmem; u32 lines = 0;
 	if (late.on) {                                  /* is everything still where it comes from? */
 		u32 at = t->tmem * 2, end = at + (rows - 1) * t->line * 2 + ((bytes + 7) >> 3) * 2;
-		if (late.on == 2) {
+		if (late.on == 3) {
+			u32 n = (((bytes >> 1) + 7) >> 3) * 2, line = t->line * 2;
+			if (big.on || t->siz != 3 || second || at < late.at || at + (rows - 1) * line + n > late.at + late.k) settle_();
+			else {
+				const u32 *p = late.s + (at - late.at) * 2; lines = 1; b += (late.dxt << 10 ^ (at - late.at)) * 0x01000193u + 0x3333;
+				if (n == line) sums_once(p, n * 2 * rows, &a, &b); else for (int y = rows; y; y--, p += line * 2) sums(p, n * 2, &a, &b);
+			}
+		} else if (late.on == 2) {
 			u32 n = ((bytes + 7) >> 3) * 2;
 			if (big.on || t->siz == 3 || second || at != late.at || t->line * 2u != late.line || (u32)rows > late.h || n > late.k || ((t->fmt == 2 || tlut) && late.end > 512)) settle_();
 			else { lines = 1; b += late.line * 0x01000193u + 0x9999; if (late.pitch == n) sums_once(late.s, n * rows, &a, &b); else { const u32 *p = late.s; for (int y = rows; y; y--, p += late.pitch) sums(p, n, &a, &b); } }
-		} else if (big.on || t->siz == 3 || second || at < late.at || end > late.end || ((t->fmt == 2 || tlut) && late.end > 512)) settle_();
-		else { from = late.s - late.at; b += (late.dxt << 10 ^ (at - late.at)) * 0x01000193u + 0x7777; }
+		} else {
+			u32 what; if (big.on || t->siz == 3 || ((t->fmt == 2 || tlut) && early_end() > 512) || !(from = from_where(at, end, &what))) { settle_(); from = tmem; } else b += what;
+		}
 	}
 	if (!big.on && !lines) for (int y = 0; y < rows; y++) {
 		/* two sums, the second one of the first: this is most of the work for textures that are known */
@@ -497,7 +533,8 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 			else if (variant == 2) {
 				static struct { u32 in, out; } known[256];      /* most textures have few colours */
 				In q; float o[4]; if (!y) { combine_prepare(); for (int i = 0; i < 256; i++) known[i].in = i ? 0 : 1; } u32 last = line[0] + 1, res = 0; static u32 row2[1024];
-				if (second) {
+				if (second && fine_u) second_row(second, sy, cols, tlut, row2);
+				else if (second) {
 					texel_row(second, sy >> half_v, 0, ((cols - 1) >> half_u) + 1, tlut, row2);
 					if (half_u) for (int x = cols - 1; x > 0; x--) row2[x] = row2[x >> half_u];
 				}
@@ -612,12 +649,17 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		hash_state = hash_base = hs;
 		const Tile *t2 = NULL; int second = (tile + 1) & 7;
 		if (t1 & 8 && cyc == CYC_2 && !(rdp.hi >> 16 & 1) && rdp.tile[second].line) tile = second;      /* only the second counts */
-		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = 0;
+		else if (st.variant == 2 && t1 && cyc == CYC_2 && !(rdp.hi >> 16 & 1)) { const Tile *a = &rdp.tile[tile], *b = &rdp.tile[second]; int du = b->shs - a->shs, dv = b->sht - a->sht; half_u = half_v = fine_u = fine_v = 0;
 			int fits_ = b->masks == a->masks && b->maskt == a->maskt && b->sh - b->sl == a->sh - a->sl;
 			if (!fits_ && b->shs < 4 && b->sht < 4 && du >= 0 && dv >= 0 && du + dv && b->sl == 0 && b->tl == 0 && a->sl == 0 && a->tl == 0 && (a->masks ? a->masks - b->masks == du : !b->masks && b->sh >> 2 >= (a->sh >> 2) >> du) && (a->maskt ? a->maskt - b->maskt == dv : !b->maskt && b->th >> 2 >= (a->th >> 2) >> dv)) fits_ = 1, half_u = du, half_v = dv;
+			/* any other size, as long as both begin at the same point: a small one with the colours over a grey one */
+			if (!fits_ && b->siz < 3 && a->sl < 4 && a->tl < 4 && b->sl == a->sl && b->tl == a->tl && b->masks < 9 && b->maskt < 9) {
+				du = (b->shs > 10 ? b->shs - 16 : b->shs) - (a->shs > 10 ? a->shs - 16 : a->shs); dv = (b->sht > 10 ? b->sht - 16 : b->sht) - (a->sht > 10 ? a->sht - 16 : a->sht);
+				if (du >= -2 && dv >= -2 && du <= 5 && dv <= 5) fits_ = 1, fine_u = du < 0 ? 256 << -du : 256 >> du, fine_v = dv < 0 ? 256 << -dv : 256 >> dv;
+			}
 			if (b->line && fits_ && b->tmem != a->tmem) {
-			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4; if (n > 1024 - at) n = 1024 - at;
-			hash_base ^= (x * 0x85EBCA6Bu ^ y) * 0x9E3779B1u; settle(); sums(&tmem[at], n, &x, &y); if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
+			t2 = b; u32 at = b->tmem * 2 & 1023, rows = b->maskt ? 1 << b->maskt : ((b->th - b->tl) >> 2) + 1, n = rows * b->line * 2, x = b->siz | b->fmt << 2 | b->line << 5 | b->pal << 14, y = b->ms | b->mt << 1 | half_u << 2 | half_v << 4 | fine_u << 8 | fine_v << 19; if (n > 1024 - at) n = 1024 - at;
+			hash_base ^= (x * 0x85EBCA6Bu ^ y) * 0x9E3779B1u; u32 what; const u32 *from = b->fmt == 2 || b->siz == 3 ? NULL : from_where(at, at + n, &what); if (from && from != tmem) { y += what; sums_once(from + at, n, &x, &y); } else { if (!from) settle(); sums(&tmem[at], n, &x, &y); } if (b->fmt == 2) sums(&tmem[512], 512, &x, &y); hash_state ^= x * 0x3001 ^ y;
 		} else if (a->fmt == 4 && b->fmt < 3 && b->line && b->tmem != a->tmem && !(t1 & 8)) {
 			u32 at = a->tmem * 2 & 1023, rows = a->maskt ? 1 << a->maskt : ((a->th - a->tl) >> 2) + 1, n = rows * a->line * 2, x = a->siz | a->line << 5 | a->pal << 14, y = a->masks | a->maskt << 4; if (n > 1024 - at) n = 1024 - at;
 			settle(); sums(&tmem[at], n, &x, &y); grain = mean(a, x ^ y * 5); grained = 1; hash_state ^= grain * 0x5005 + 1; hash_base ^= grain * 0x5005 + 1; tile = second;
@@ -672,14 +714,39 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 	const float (*v)[4] = st.textured ? st.m : st.k;
 	st.direct = st.shaded && !st.foggy && !l->offset && v[0][1] == 1 && v[1][1] == 1 && v[2][1] == 1 && v[3][2] == 1 && v[3][0] == 0 && (!st.textured || (l->texalpha && st.k[3][0] == 0 && st.k[3][2] == 0));
 	for (int c = 0; c < 3; c++) if (v[c][0] != 0 || v[c][2] != 0 || st.cross) st.direct = 0;
+	st.quick = st.shaded && !st.cross;
+	if (st.quick) {
+		float *q = st.run; for (int c = 0; c < 4; c++) for (int s = 0; s < 3; s++) if (c < 3 || s != 1) *q++ = v[c][s];
+		if (st.textured && !l->texalpha) { *q++ = st.k[3][0]; *q++ = st.k[3][2]; }
+		if (st.textured && l->offset) for (int c = 0; c < 3; c++) for (int s = 0; s < 3; s++) *q++ = st.k[c][s];
+	}
 	rdp.dirty = 0;
 }
 
 static inline u32 byte(float v) { int i = (int)(v * 255.f + .5f); return i < 0 ? 0 : i > 255 ? 255 : i; }
 static u32 solid_argb, solid_oargb;
-static void colours(const Point *p, u32 *argb, u32 *oargb) {
+static inline u32 bytes(int a, int r, int g, int b) {
+	if ((a | r | g | b) & ~255) { a = a < 0 ? 0 : a > 255 ? 255 : a; r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b; }
+	return ((u32)a << 8 | r) << 16 | (g << 8 | b);
+}
+#define BYTE(v) ((int)((v) * 255.f + .5f))
+static __attribute__((noinline)) void colours_quick(const Point *p, u32 *argb, u32 *oargb) {
+	const float *q = st.run, *in = &p->r; const float r = *in++, g = *in++, b = *in++, a = *in++; float x, y, z, w, f = 0, h = 0;
+	x = *q++; x += *q++ * r; x += *q++ * a; y = *q++; y += *q++ * g; y += *q++ * a; z = *q++; z += *q++ * b; z += *q++ * a; w = *q++; w += *q++ * a;
+	if (st.textured && !st.look.texalpha) { float v = *q++; v += *q++ * a; w = v + w; }
+	static float fog[4]; static u32 fog_is;
+	if (st.foggy) {
+		if (fog_is != rdp.fog) { fog_is = rdp.fog; fog[0] = fog_is >> 24; fog[1] = fog_is >> 16 & 255; fog[2] = fog_is >> 8 & 255; fog[3] = (fog_is & 255) / 255.f; }
+		f = st.foggy == 1 ? *in : fog[3]; h = 1 - f; f = f / 255.f; x *= h; y *= h; z *= h;
+		if (!st.textured) { x += fog[0] * f; y += fog[1] * f; z += fog[2] * f; }
+	}
+	*argb = bytes(BYTE(w), BYTE(x), BYTE(y), BYTE(z)); if (!st.textured || !st.look.offset) { *oargb = 0; return; }
+	x = *q++; x += *q++ * r; x += *q++ * a; y = *q++; y += *q++ * g; y += *q++ * a; z = *q++; z += *q++ * b; z += *q++ * a;
+	if (st.foggy) { x = x * h + fog[0] * f; y = y * h + fog[1] * f; z = z * h + fog[2] * f; }
+	*oargb = bytes(0, BYTE(x), BYTE(y), BYTE(z));
+}
+static void colours_all(const Point *p, u32 *argb, u32 *oargb) {
 	float c[4], o[4];
-	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; return; }
 	if (st.shaded) {
 		const float (*m)[4] = st.m, (*k)[4] = st.k; float a = p->a;
 		c[0] = m[0][0] + m[0][1] * p->r + m[0][2] * a; c[1] = m[1][0] + m[1][1] * p->g + m[1][2] * a; c[2] = m[2][0] + m[2][1] * p->b + m[2][2] * a; c[3] = m[3][0] + m[3][2] * a;
@@ -695,6 +762,11 @@ static void colours(const Point *p, u32 *argb, u32 *oargb) {
 	}
 	*argb = byte(c[3]) << 24 | byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2]);
 	*oargb = st.look.offset ? byte(o[0]) << 16 | byte(o[1]) << 8 | byte(o[2]) : 0;
+}
+
+static inline void colours(const Point *p, u32 *argb, u32 *oargb) {
+	if (st.direct) { *argb = byte(p->a) << 24 | byte(p->r) << 16 | byte(p->g) << 8 | byte(p->b); *oargb = 0; }
+	else if (st.quick) colours_quick(p, argb, oargb); else colours_all(p, argb, oargb);
 }
 
 /* ---- depth: see the head of this file */
@@ -723,13 +795,18 @@ static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything
 	for (; n >= 2 * line; n -= 2 * line, y++, p += line >> 1) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
 	return 0;
 }
-static void show(void);
+static void show(void); static int tail(void); static u32 vi_shown;      /* vi_shown: the picture that rdp_vi gave out */
 static int is_screen(void) { return rdp.cimg.siz >= 2 && rdp.cimg.width >= 200 && rdp.cimg.addr != rdp.zimg; }
 int rdp_screen(const u32 *c) { return (c[0] >> 19 & 3) >= 2 && (c[0] & 1023) + 1 >= 200 && (c[1] & 0xFFFFFF) != rdp.zimg; }      /* does this command choose a picture that is shown? */
 void rdp_target(void) {
 	if (is_screen()) {
 		u32 a = rdp.cimg.addr;
-		if (a != scene.addr) { if (scene.things) show(); scene.addr = a; }
+		if (a != scene.addr) {
+			/* a few more things for the picture that is on the screen already, and then the next one: by themselves they would be a dark picture */
+			if (scene.things && scene.things < 16 && scene.addr == vi_shown && tail()) scene.things = 0;
+			if (scene.things) show();
+			scene.addr = a; vi_shown = 0;
+		}
 		scene.size = rdp.cimg.siz == 3 ? 4 : 2; scene.wide = rdp.cimg.width;
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
@@ -910,15 +987,38 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 	near_iw = most; float scale = base / most; if (z && (rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
 	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	Corner *o = draw_room(3); if (!o) return;
-	for (int i = 0; i < 3; i++, o++) {
-		const Point *p = v[i]; o->flags = i == 2 ? END : VERTEX; o->x = p->x * xs; o->y = p->y * ys;
-		float iw = p->iw;
-		if (z) { if (iw <= 0) iw = (1.001f - p->z) * zfit * most; o->z = scale * iw; }
-		else o->z = iw > 0 ? scale * iw : base;
-		o->u = p->s * st.us + st.uo; o->v = p->t * st.vs + st.vo;
-		if (st.solid) { o->argb = solid_argb; o->oargb = solid_oargb; } else { if (p->stamp != stamp) { Point *w = (Point *)p; colours(p, &w->argb, &w->oargb); w->stamp = stamp; } o->argb = p->argb; o->oargb = p->oargb; }
+	const float us = st.us, vs = st.vs, uo = st.uo, vo = st.vo, xk = xs, yk = ys, far_ = zfit * most; const int solid = st.solid; const u32 now = stamp;
+	for (int i = 0; i < 3; i++) {                   /* read and written in the order of the memory: the SH-4 has no address with an offset for floats */
+		const Point *p = v[i]; const float *q = &p->x; float *w = (float *)o; u32 argb = solid_argb, oargb = solid_oargb;
+		if (!solid) { if (p->stamp != now) { Point *k = (Point *)p; colours(p, &k->argb, &k->oargb); k->stamp = now; } argb = p->argb; oargb = p->oargb; }
+		float x = *q++, y = *q++, iw = *q++, deep = *q++, tu = *q++, tv = *q++;
+		o->flags = i == 2 ? END : VERTEX; w++; *w++ = x * xk; *w++ = y * yk;
+		if (z) { if (iw <= 0) iw = (1.001f - deep) * far_; deep = scale * iw; } else deep = iw > 0 ? scale * iw : base;
+		*w++ = deep; *w++ = tu * us + uo; *w++ = tv * vs + vo; o->argb = argb; o->oargb = oargb; o++; __builtin_prefetch(o);
 	}
 	draw_done(3); things_();
+}
+
+/* the same for many at once: everything that does not change between them stays in registers */
+struct Same rdp_same;
+int rdp_same_look(int tile, int textured, int shaded) {
+	if (!using_z() || !is_screen()) return -1;
+	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1) || rdp.cimg.addr != scene.addr || !decided || skipping || line_age != frame_no || draw_looks != my_look) return 0;
+	rdp_same.most = near_iw > 1 && nearest < near_iw ? nearest : near_iw; rdp_same.solid = st.solid; rdp_same.stamp = stamp; return 1;
+}
+void rdp_same_colour(Point *p) { colours(p, &p->argb, &p->oargb); p->stamp = stamp; }
+void rdp_same_draw(const Point **v, int n) {
+	float scale = base_of_depth() * DEEP / near_iw; if ((rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
+	float *w = (float *)draw_room(n * 3); stats.tris += n; draw_done(n * 3); things_(); scene.things += n - 1;
+	const float us = st.us, vs = st.vs, uo = st.uo, vo = st.vo, xk = xs, yk = ys, far_ = zfit * near_iw; const int solid = st.solid;
+	for (; n; n--) for (int i = 3; i; i--) {
+		const float *q = &(*v++)->x; float x = *q++, y = *q++, iw = *q++, deep = *q++, tu = *q++, tv = *q++;
+		__builtin_prefetch(w + 8);
+		*(u32 *)w = i == 1 ? END : VERTEX; w++; *w++ = x * xk; *w++ = y * yk;
+		if (iw <= 0) iw = (1.001f - deep) * far_;
+		*w++ = scale * iw; *w++ = tu * us + uo; *w++ = tv * vs + vo;
+		if (solid) { *(u32 *)w = solid_argb; w++; *(u32 *)w = solid_oargb; w++; } else { const u32 *c = (const u32 *)(q + 6); *(u32 *)w = *c++; w++; *(u32 *)w = *c; w++; }
+	}
 }
 
 /* ---- triangles as the drawing processor gets them: edges and slopes */
@@ -954,8 +1054,18 @@ static void edges(const u32 *w, int op) {
 }
 
 /* ---- loads into the texture memory */
-static void settle_(void) {                         /* a line of the picture at once, every second one turned round */
+static void settle_one(void);
+static void settle_(void) {
+	if (nearly) { const struct Late last = late; const int n = nearly; nearly = 0; for (int i = 0; i < n; i++) { late = early[i]; settle_one(); } late = last; }
+	settle_one();
+}
+static void settle_one(void) {                      /* a line of the picture at once, every second one turned round */
 	if (late.end > 512) pal_lost();
+	if (late.on == 3) {                             /* red and green in the lower half, blue and alpha in the upper one */
+		const u32 *s = late.s; u32 at = late.at, line = 0; late.on = 0;
+		for (u32 i = late.k; i; i--, s += 2, at++, line += late.dxt) { u32 u = s[0], v = s[1], q = at ^ (line >> 11 & 1); tmem[q & 511] = (u & 0xFFFF0000) | v >> 16; tmem[(q & 511) | 512] = u << 16 | (v & 0xFFFF); }
+		return;
+	}
 	if (late.on == 2) {
 		const u32 *r = late.s; u32 at = late.at; late.on = 0;
 		for (u32 y = 0; y < late.h; y++, r += late.pitch, at += late.line) {      /* in pairs, every second line turned round */
@@ -968,16 +1078,19 @@ static void settle_(void) {                         /* a line of the picture at 
 	const u32 *s = late.s, *end = s + (late.end - late.at); u32 *d = &tmem[late.at]; int dxt = late.dxt; late.on = 0;
 	if (!dxt) { for (; s + 8 <= end; s += 8, d += 8) { u32 p = s[0], q = s[1], v = s[2], w = s[3]; d[0] = p; d[1] = q; d[2] = v; d[3] = w; p = s[4]; q = s[5]; v = s[6]; w = s[7]; d[4] = p; d[5] = q; d[6] = v; d[7] = w; } for (; s < end; s += 2, d += 2) { d[0] = s[0]; d[1] = s[1]; } return; }
 	dxt = -dxt;                   /* counts down, the bit below 0 says when a line ends */
-	s32 left = 0x800 - (late.begun & 0x7FF); int turned = late.begun >> 11 & 1;
+	s32 left = 0x800; int turned = 0;
 	while (s < end) {
 		if (!turned) do { u32 p = s[0], q = s[1]; s += 2; d[0] = p; d[1] = q; d += 2; left += dxt; } while (left > 0 && s < end);
 		else do { u32 p = s[0], q = s[1]; s += 2; d[0] = q; d[1] = p; d += 2; left += dxt; } while (left > 0 && s < end);
 		while (left <= 0) { left += 0x800; turned ^= 1; }
 	}
 }
-static void settle_from(u32 from) {                /* only what lies behind: the rest is overwritten */
-	if (late.on == 1 && from > late.at) { u32 k = (from - late.at) >> 1; late.s += k * 2; late.at += k * 2; late.begun += k * late.dxt; }
-	settle_();
+/* the next block is loaded over from..end: what it covers is not needed any more, the rest waits */
+static void put_aside(u32 from, u32 end) {
+	int k = 0; for (int i = 0; i < nearly; i++) if (early[i].at < from || early[i].end > end) { if (k != i) early[k] = early[i]; k++; } nearly = k;
+	if (late.at >= from && late.end <= end) return;
+	if (late.on != 1 || nearly == EARLY) { settle_(); return; }
+	early[nearly++] = late;
 }
 /* from an address inside a word */
 static void load_shifted(u32 at, u32 odd, u32 a, int n) {
@@ -997,10 +1110,14 @@ static void load_block(int n, int sl, int tl, int sh, int dxt) {
 	}
 	if (a + words * 8 > rdram_size) return;
 	const u32 *s = &RAM32(a);
+	if (t->siz == 3 && at + words <= 512) {
+		if (late.on && (nearly || !(late.on == 3 && late.at == at && late.k <= (u32)words))) settle_();
+		late.s = s; late.at = at; late.end = 1024; late.k = words; late.dxt = dxt; late.on = 3; return;
+	}
 	if (t->siz == 3) { settle(); pal_lost(); for (int i = 0; i < words * 2; i++) { int odd = line >> 11 & 1; u32 v = s[i], x = (at * 4 + i * 2) ^ (odd ? 4 : 0); TH(x & 0x7FF) = v >> 16; TH((x & 0x7FF) | 0x800) = v; if (i & 1) line += dxt; } return; }
 	if (at + words * 2 <= 1024) {
-		if (late.on) { if (late.at < at) settle_(); else if (late.end > at + words * 2) settle_from(at + words * 2); }
-		late.s = s; late.at = at; late.end = at + words * 2; late.dxt = dxt; late.begun = 0; late.on = 1; return;
+		if (late.on) put_aside(at, at + words * 2);
+		late.s = s; late.at = at; late.end = at + words * 2; late.dxt = dxt; late.on = 1; return;
 	}
 	settle(); pal_lost();
 	for (int i = 0; i < words; i++, line += dxt) { int o = line >> 11 & 1; tmem[(at + i * 2 + o) & 1023] = s[i * 2]; tmem[(at + i * 2 + 1 - o) & 1023] = s[i * 2 + 1]; }
@@ -1010,9 +1127,9 @@ static void load_tile(int n, int sl, int tl, int sh, int th) {
 	Tile *t = &rdp.tile[n]; int siz = rdp.timg.siz, w = ((sh - sl) >> 2) + 1, h = ((th - tl) >> 2) + 1; u32 pitch = rdp.timg.width * 4 << siz >> 3, a = rdp.timg.addr + (tl >> 2) * pitch + (((sl >> 2) * 4 << siz) >> 3), row = (w * 4 << siz) >> 3; from_.at = a; from_.pitch = pitch;
 	t->sl = sl; t->tl = tl; t->sh = sh; t->th = th; tmem_age++; rdp.dirty |= 2;
 	{	/* as a block: only when the texture is new */
-		u32 at = t->tmem * 2, line = t->line * 2, k = (row + 3) >> 2, end = at + (h - 1) * line + ((k + 1) & ~1u);
+		u32 at = t->tmem * 2, line = t->line * 2, k = (row + 7) >> 3 << 1, end = at + (h - 1) * line + k;      /* always whole words of 64 bits */
 		if (siz != 3 && h > 0 && w > 0 && !(a & 3) && !(pitch & 3) && k <= line && end <= 1024 && a + (h - 1) * pitch + row + 8 <= rdram_size) {
-			if (late.on && !(at <= late.at && end >= late.end && (k == line || (late.on == 2 && at == late.at && line == late.line && k >= late.k)))) settle_();
+			if (late.on && (nearly || !(at <= late.at && end >= late.end && (k == line || (late.on == 2 && at == late.at && line == late.line && k >= late.k))))) settle_();
 			late.s = &RAM32(a); late.at = at; late.end = end; late.pitch = pitch >> 2; late.line = line; late.k = k; late.h = h; late.on = 2; return;
 		}
 	}
@@ -1037,7 +1154,7 @@ static void load_tile(int n, int sl, int tl, int sh, int th) {
 }
 static int tlut_same(const u32 *d, u32 a, int k) { for (; k > 0; k--, a += 2, d += 2) { u32 v = RAM16(a); v |= v << 16; if (d[0] != v || d[1] != v) return 0; } return 1; }
 static void tlut_now(u32 a, u32 at, int k) {
-	if (late.end > at >> 2 || (at >> 2) + k * 2 > 1024) settle();
+	if (late.on && (early_end() > at >> 2 || (at >> 2) + k * 2 > 1024)) settle_();
 	if (at + k * 8 <= 4096 && a + k * 2 <= rdram_size) {
 		u32 *d = &tmem[at >> 2]; int e = ((int)at - 2048) >> 3, plain = e >= 0 && k > 0 && !((a | e << 1 | k << 1) & 3) && !(at & 7);
 		u32 groups = plain ? ((2u << ((e + k - 1) >> 4)) - 1) & ~((1u << (e >> 4)) - 1) : 0;
@@ -1066,8 +1183,8 @@ static void tlut_now(u32 a, u32 at, int k) {
 /* in a picture that is left out they are only noted, and done when something is drawn again */
 static struct { u32 a, at; int k; } tluts[16];
 static void tluts_now(void) { int n = ntluts; ntluts = 0; for (int i = 0; i < n; i++) tlut_now(tluts[i].a, tluts[i].at, tluts[i].k); }
-static void load_tlut(int n, int sl, int sh) {
-	u32 a = rdp.timg.addr + (sl >> 2) * 2, at = rdp.tile[n].tmem * 8; int k = ((sh - sl) >> 2) + 1;
+static void load_tlut(int n, int sl, int tl, int sh) {     /* the line counts as well: from the 1024th colour on the column is too small */
+	u32 a = rdp.timg.addr + ((tl >> 2) * rdp.timg.width + (sl >> 2)) * 2, at = rdp.tile[n].tmem * 8; int k = ((sh - sl) >> 2) + 1;
 	if (rdp_skips) {
 		int m = 0; for (int i = 0; i < ntluts; i++) if (tluts[i].at < at || tluts[i].at + tluts[i].k * 8 > at + k * 8) tluts[m++] = tluts[i];
 		if ((ntluts = m) == 16) tluts_now();
@@ -1084,7 +1201,7 @@ void rdp_command(const u32 *w) {
 	case 0x2D: rdp.sx0 = a >> 12 & 0xFFF; rdp.sy0 = a & 0xFFF; rdp.sx1 = b >> 12 & 0xFFF; rdp.sy1 = b & 0xFFF; rdp.tight = -1; break;
 	case 0x2E: rdp.primz = b >> 16; break;
 	case 0x2F: rdp.hi = a & 0xFFFFFF; rdp.lo = b; rdp.dirty |= 1; break;
-	case 0x30: load_tlut(n, a >> 12 & 0xFFF, b >> 12 & 0xFFF); break;
+	case 0x30: load_tlut(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF); break;
 	case 0x32: { Tile *t = &rdp.tile[n]; t->sl = a >> 12 & 0xFFF; t->tl = a & 0xFFF; t->sh = b >> 12 & 0xFFF; t->th = b & 0xFFF; rdp.dirty |= 2; break; }
 	case 0x33: if (rdp_skips) break; load_block(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
 	case 0x34: if (rdp_skips) break; load_tile(n, a >> 12 & 0xFFF, a & 0xFFF, b >> 12 & 0xFFF, b & 0xFFF); break;
@@ -1163,7 +1280,10 @@ static int dots(u32 at, int siz, int w, int h, int stride, u32 but) {
 	for (int y = 0; y < h; y++) {
 		if (siz == 2) {
 			const u32 *s = &RAM32((at + y * stride * 2) & ~3u);
-			for (int x = 0; x + 1 < w; x += 2) { u32 v = *s++; if (v == but) continue; if (v >> 16 != half) DOT(x, v >> 16) if ((v & 0xFFFF) != half) DOT(x + 1, v & 0xFFFF) }
+			for (int x = 0; x + 1 < w; x += 2) {
+				while (x + 16 < w && !((s[0] ^ but) | (s[1] ^ but) | (s[2] ^ but) | (s[3] ^ but) | (s[4] ^ but) | (s[5] ^ but) | (s[6] ^ but) | (s[7] ^ but))) { s += 8; x += 16; __builtin_prefetch(s + 8); }
+				u32 v = *s++; if (v == but) continue; if (v >> 16 != half) DOT(x, v >> 16) if ((v & 0xFFFF) != half) DOT(x + 1, v & 0xFFFF)
+			}
 		} else { const u32 *s = &RAM32((at + y * stride * 4) & ~3u); for (int x = 0; x < w; x++) { u32 v = *s++; if (v != but) DOT(x, v) } }
 	}
 	Look l; memset(&l, 0, sizeof l); l.tex = -1; l.src = B_ONE; l.depth = F_NEAR_OR_SAME; l.write = 1; draw_look(&l);
@@ -1182,6 +1302,10 @@ static int shot(int old, const struct Buf *b) {     /* the scene as a texture; t
 	return t;
 }
 /* the scene is finished. Where the picture was filled first, points in memory that differ were drawn by the program itself: they lie on top */
+static int tail(void) {
+	if (scene.filled || skipping || seen_origin < scene.addr || seen_origin >= scene.addr + 4096) return 0;
+	draw_show(0); depth_reset(); scene.complete = 0; decided = rdp_skips = 0; rdp.dirty = 3; return 1;
+}
 static void show(void) {
 	if (scene.things) {
 		if (scene.filled && scene.span && !skipping) {
@@ -1230,7 +1354,7 @@ void rdp_vi(void) {
 	if (scene.things) {
 		if (mine && (scene.complete || fresh)) {
 			if (ndrawn < 60 && drawn_at(start) < 0) { int o, i = ndrawn++ % 6; drawn[i].at = start + 1; drawn[i].sum = look_at(start, span, 0, &o); }
-			show();
+			show(); vi_shown = scene.addr;
 		}
 		return;
 	}

@@ -442,14 +442,15 @@ def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | N
         args = argparse.Namespace(gamedir=game, overlay=overlay, textures=textures, map=None, maps=maps, segment_mb=2.0,
                                   statics=False)
         convert.cmd_engine(args)
-        step(.55, .85, tr("Computing the lighting of the maps"))
-        convert.cmd_render(args)
-        step(.85, .88, tr("Packing game data"))
+        step(.55, .58, tr("Packing game data"))
         _menu_images(vfs, overlay)
         pack = os.path.join(overlay, "demo00.pk4" if folder == "demo" else "pak000.pk4")
         _slim_pack(vfs, overlay, pack)
-        step(.88, .9, tr("Compiling game scripts"))
+        step(.58, .6, tr("Compiling game scripts"))
         _compile_scripts(disc, folder, overlay, line)
+        # needs the static models of that step: large ones get their light here
+        step(.6, .9, tr("Computing the lighting of the maps"))
+        convert.cmd_render(args)
         # again without the models that this step finished
         os.remove(pack)
         _slim_pack(vfs, overlay, pack)

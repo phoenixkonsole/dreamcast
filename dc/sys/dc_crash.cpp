@@ -29,7 +29,9 @@ int main(int, char **);
 
 namespace {
 
-#ifdef DC_TDM
+#ifdef DC_CRASH_GAME              // another game with this screen
+#define GAME DC_CRASH_GAME
+#elif defined(DC_TDM)
 #define GAME "The Dark Mod"
 #else
 #define GAME "DOOM 3"
@@ -41,7 +43,13 @@ int line;
 kthread_t *engine;
 
 bool isCode(unsigned address) {
+#ifdef DC_CRASH_GAME              // only what is behind a call (jsr, bsr, bsrf): fewer old numbers
+    if ((address & 1) || address < CODE + 4 || address >= reinterpret_cast<unsigned>(&etext)) return false;
+    const unsigned call = reinterpret_cast<const uint16_t *>(address)[-2];
+    return (call & 0xf0ff) == 0x400b || (call & 0xf000) == 0xb000 || (call & 0xf0ff) == 0x0003;
+#else
     return address >= CODE && address < reinterpret_cast<unsigned>(&etext);
+#endif
 }
 
 void print(const char *format, ...) __attribute__((format(printf, 1, 2)));
@@ -89,11 +97,18 @@ void show(const char *what, const irq_context_t *context, const char *detail) {
     for (const uint16_t *p = reinterpret_cast<const uint16_t *>(&main); p < reinterpret_cast<const uint16_t *>(&mat_load); ++p) {
         sum = (sum << 1 | sum >> 31) + *p;
     }
+#ifdef DC_CRASH_GAME              // a longer name
+    print(GAME " for Dreamcast stopped. Please\ntake a photo of it and send it to the developer.\n ");
+#else
     print(GAME " for Dreamcast stopped. Please take a photo\nof this screen and send it to the developer.\n ");
+#endif
     print("%s", what);
     if (detail) print("%s", detail);
     print("code %08x  graphics %06lx of %06lx-%06lx", sum, PVR_GET(PVR_TA_VERTBUF_POS), PVR_GET(PVR_TA_VERTBUF_START),
           PVR_GET(PVR_TA_VERTBUF_END));
+#ifdef DC_CRASH_GAME
+    print("%s", DC_CrashWhere());
+#endif
     unsigned sp = reinterpret_cast<unsigned>(__builtin_frame_address(0));
     if (context) {
         const uint32_t *r = context->r;
@@ -105,7 +120,13 @@ void show(const char *what, const irq_context_t *context, const char *detail) {
     char row[COLUMNS + 1];
     int n = snprintf(row, sizeof(row), "way");
     if (sp >= CODE && sp < 0x8d000000 && !(sp & 3)) {
-        for (const unsigned *p = reinterpret_cast<const unsigned *>(sp); reinterpret_cast<unsigned>(p) < 0x8cfffffc && line < LINES;
+        unsigned end = 0x8cfffffc;
+#ifdef DC_CRASH_GAME              // not beyond the stack of the thread
+        const kthread_t *thread = thd_get_current();
+        const unsigned stack = thread ? reinterpret_cast<unsigned>(thread->stack) : 0;
+        if (stack && sp >= stack && sp < stack + thread->stack_size) end = stack + thread->stack_size;
+#endif
+        for (const unsigned *p = reinterpret_cast<const unsigned *>(sp); reinterpret_cast<unsigned>(p) < end && line < LINES;
              ++p) {
             if (!isCode(*p)) continue;
             n += snprintf(row + n, sizeof(row) - n, " %x", *p);

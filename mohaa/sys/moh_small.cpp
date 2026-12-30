@@ -5,6 +5,7 @@
 // GPL 2 or later, like the engine.
 #include <kos.h>
 #include <malloc.h>
+#include <unistd.h>
 #include <cstdint>
 #include <cstring>
 
@@ -24,10 +25,49 @@ void *__real_malloc(size_t);
 void __real_free(void *);
 void *__real_calloc(size_t, size_t);
 void *__real_realloc(void *, size_t);
+#ifdef MOH_DIRTY
+// EXTRA=-DMOH_DIRTY: memory is never clean, neither new nor given back. In Flycast it starts as zeros,
+// on the console with what was there before: whoever counts on zeros works only here.
+static void *cleanMalloc(size_t);
+static void cleanFree(void *);
+static size_t room(void *p) { const unsigned k = kind(p); return k ? k * 8 : malloc_usable_size(p); }
+void *__wrap_malloc(size_t n) {
+    void *p = cleanMalloc(n);
+    if (p) memset(p, 0xc5, room(p));
+    return p;
+}
+void __wrap_free(void *p) {
+    if (p) memset(p, 0xd6, room(p));
+    cleanFree(p);
+}
+void MOH_dirty() {                          // everything that is free when the program starts
+    uint8_t *from = static_cast<uint8_t *>(sbrk(0)), *to = reinterpret_cast<uint8_t *>(_arch_mem_top - THD_KERNEL_STACK_SIZE - 4096);
+    printf("[dirty] %u KB\n", unsigned(to - from) / 1024);
+    memset(from, 0xe7, to - from);
+    void *p = __real_malloc(1 << 20);       // begins with what KallistiOS had already asked for
+    if (p) memset(p, 0xe7, 1 << 20);
+    __real_free(p);
+}
+void MOH_stacks() {                         // how much of each stack was never used, the lowest since the start
+    thd_each([](kthread_t *t, void *) {
+        const uint32_t *p = static_cast<const uint32_t *>(t->stack);
+        const size_t size = t->stack_size / 4;
+        size_t n = size > 1000 ? 16 : 1;    // the first ones are not clean: from the memory's own list
+        while (p && n + 1 < size && p[n] == p[n + 1]) ++n;
+        printf("[stack] %s: %u of %u bytes free\n", t->label, unsigned(n * 4), unsigned(size * 4));
+        return 0;
+    }, nullptr);
+}
+#define __wrap_malloc cleanMalloc
+#define __wrap_free cleanFree
+#define FRESH static
+#else
+#define FRESH
+#endif
 unsigned MOH_smallPages, MOH_smallUsed;
 bool MOH_smallOn;
 
-void *__wrap_malloc(size_t n) {
+FRESH void *__wrap_malloc(size_t n) {
     if (n > kMost || !MOH_smallOn) return __real_malloc(n);
     const unsigned k = n ? (n + 7) / 8 : 1;
     const irq_mask_t old = irq_disable();
@@ -56,7 +96,7 @@ void *__wrap_malloc(size_t n) {
     return p;
 }
 
-void __wrap_free(void *p) {
+FRESH void __wrap_free(void *p) {
     const unsigned k = kind(p);
     if (!k) { __real_free(p); return; }
     const irq_mask_t old = irq_disable();
