@@ -321,6 +321,12 @@ void ExecuteFreeMovement(STRATEGYBLOCK* sbPtr)
 	Call the (platform dependant) game input reading fn.
 	------------------------------------------------------*/ 
 	ReadPlayerGameInput(sbPtr);
+	#ifdef A_FILM
+	{
+		extern void A_Film(STRATEGYBLOCK *sbPtr);
+		A_Film(sbPtr);
+	}
+	#endif
  
 	/* KJL 11:07:42 10/09/98 - Bonus Abilities */
 	switch (AvP.PlayerType)

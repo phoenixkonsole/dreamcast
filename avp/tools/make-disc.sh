@@ -23,6 +23,7 @@ for game in ${GAMES:-marine alien}; do
     [[ -e $work/hd/1ST_READ.BIN ]] || cp "$work/hd/${game^^}.BIN" "$work/hd/1ST_READ.BIN"
 done
 [[ -z ${3:-} ]] || echo -n "$3" > "$work/hd/avp.steps"
+[[ -z ${PLAN:-} ]] || echo -n "$PLAN" > "$work/hd/avp.plan"       # places for EXTRA=-DA_FILM, see sys/a_film.c
 "$KOS_BASE/utils/makeip/makeip" -f -g "ALIENS VS PREDATOR TEST" -c "LOCAL TEST" "$work/IP.BIN" >/dev/null
 genisoimage -quiet -f -l -r -D -C 0,45000 -V AVP_DC -G "$work/IP.BIN" -o "$out/track03.iso" "$work/hd"
 echo "Local test disc" > "$work/ld/README.TXT"
