@@ -59,6 +59,13 @@ def places(data):
     return np.array(out)
 
 
+def test_normals():
+    b = model.Bank.__new__(model.Bank)
+    b.data = struct.pack("<3fI", 0, 0, 0, 1023) + struct.pack("<3fI", 0, 0, 0, (1025 << 11) | 511 << 22)
+    b.buffers = [(0, 2, 4, model.NORMAL)]
+    assert b.normals(0).tolist() == [[1, 0, 0], [0, -1, 1]]
+
+
 def test_convert_small():
     art = struct.pack("<8I", 6, *[32] * 6, 0) + b"GXTX" + struct.pack("<HHIHH", 8, 8, 128, 1, 5) + bytes(128)
     got = places(convert.bank(small(), art, 16)[0])

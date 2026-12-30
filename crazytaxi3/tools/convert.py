@@ -31,6 +31,7 @@ from installer import Cabinet, Shield  # noqa: E402
 from rk import tex  # noqa: E402
 from rk.mesh import strips  # noqa: E402
 
+SUN = np.array([.45, .8, .4]) / 1.0012
 MOST = 4000                                             # corners of a block
 
 
@@ -102,7 +103,11 @@ def bank(mdl, art, limit=128, run=map):
             p, uv1, uv2, own = corners[part.buffer]
             base = colour(part.state[3] if part.state[3] >> 8 else part.state[4])
             light = np.tile(base, (len(p), 1))
-            if own is not None:                         # corners keep blue in the lowest byte
+            normal = b.normals(part.buffer)
+            if own is None or not own[part.tris].any():     # 0, clear black: the light is worked out, not stored
+                if normal is not None:
+                    light = light * (.62 + .38 * np.clip(normal @ SUN, 0, 1))[:, None]
+            else:                                       # corners keep blue in the lowest byte
                 light = light * np.stack((own >> 16 & 255, own >> 8 & 255, own & 255), 1) / 255
             uv, pic = uv1, part.textures[0] if part.textures else 0xffff
             if len(part.textures) > 1 and uv2 is not None and uv1 is not None:

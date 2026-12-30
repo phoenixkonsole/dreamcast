@@ -105,3 +105,12 @@ class Bank:
         uv1 = f[:, o:o + 2] if flags & UV1 else None
         o += 2 * bool(flags & UV1)
         return f[:, :3], uv1, f[:, o:o + 2] if flags & UV2 else None, colour
+
+    def normals(self, i):
+        """x y z of 11, 11 and 10 bits from the lowest up; None: the buffer has none"""
+        at, n, words, flags = self.buffers[i]
+        if not flags & NORMAL:
+            return None
+        used = 4 + bool(flags & COLOUR) + 2 * bool(flags & UV1) + 2 * bool(flags & UV2)
+        w = np.frombuffer(self.data, "<i4", n * words, at).reshape(n, words)[:, 3 + max(0, words - used)]
+        return np.stack((w << 21 >> 21, w << 10 >> 21, w >> 22), 1) / (1023, 1023, 511)
