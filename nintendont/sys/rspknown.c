@@ -239,10 +239,10 @@ static s32 whole(int k) { const s32 x = (s32)((u32)HALF(0xCB0 + k * 2) << 16 | H
 static void flat(u32 at, s32 x) { const u32 w = (u32)x << 16 | (x & 0xFFFF); u32 *d = &WORD(at); for (int i = 96; i; i--) *d++ = w; }
 int rsp_music(u32 list, int parts, u32 text, u32 data) {       /* 0: it is another program */
 	static u32 seen, good; if (rsp_known_off || text + 3956 > rdram_size || data + 0x228 > rdram_size || RAM32(text) != 0x40065800) return 0;
-	const int first = RAM32(text + 0x588) == 0x4b271094; if (!first && RAM32(text + 0x3EC) != 0x4b271094) return 0;
-	if (seen != text || !good) { u32 sum = 0; for (int i = 0; i < (first ? 973 : 989); i++) sum = (sum << 5 | sum >> 27) * 3 + RAM32(text + i * 4); seen = text; good = sum == (first ? 0x92dc81a9u : 0x364cc3c9u); }
+	const int first = RAM32(text + 0x588) == 0x4b271094 ? 973 : RAM32(text + 0x590) == 0x4b271094 ? 975 : 0;      /* how long the first edition is: there are two */ if (!first && RAM32(text + 0x3EC) != 0x4b271094) return 0;
+	if (seen != text || !good) { u32 sum = 0; for (int i = 0; i < (first ? first : 989); i++) sum = (sum << 5 | sum >> 27) * 3 + RAM32(text + i * 4); seen = text; good = sum == (first == 975 ? 0x66106c2eu : first ? 0x92dc81a9u : 0x364cc3c9u); }
 	if (!good || RAM32(data + 16) != 1 || RAM32(data + 20) != 0x20003 || RAM32(data + 24) != 0x40005 || RAM32(data + 28) != 0x60007) return 0;
-	early = first; take(0x20, data + (first ? 0x28 : 0x20), 0x200); good_curve = curve_ok((const u32 *)SAMPLES(0x20)); u32 part = list; take(0x340, part, 16); take(0xCB0, WORD(0x348) + 256, 0x198);
+	early = first != 0; take(0x20, data + (first ? 0x28 : 0x20), 0x200); good_curve = curve_ok((const u32 *)SAMPLES(0x20)); u32 part = list; take(0x340, part, 16); take(0xCB0, WORD(0x348) + 256, 0x198);
 	for (;;) {
 		/* the four volumes: 32 numbers for each may be added, and they go down all the time */
 		take(0x6F0, WORD(0x348), 256); const u32 which = WORD(0x344);
