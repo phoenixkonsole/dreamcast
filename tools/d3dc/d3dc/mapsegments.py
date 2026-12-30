@@ -219,6 +219,13 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             p = p + (mb[:3] + mb[3:]) / 2
         pos[i] = p
         has_pos[i] = True
+    # a door or the cabin of a lift made of a model file has no model in the .cm
+    if costs is not None:
+        for i, d in enumerate(kv):
+            if has_pos[i] and np.isnan(ent_bounds[i, 0]) and not d.get(b"bind"):
+                b = costs.solid_bounds({k.decode("latin-1"): v.decode("latin-1") for k, v in d.items()})
+                if b is not None:
+                    ent_bounds[i] = b
     ent_area = np.full(len(ents), -1, np.int64)
     idx = np.nonzero(has_pos)[0]
     ent_area[idx] = _probe(proc, pos[idx])

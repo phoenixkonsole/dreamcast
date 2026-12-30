@@ -3,7 +3,9 @@
 (c) 2026 Pascal Papara. Licensed under the GPL v3.
 
 GDI is the image of a GD-ROM, for emulators and optical drive emulators. A
-GD-ROM cannot be burned: its data starts at sector 45000. CDI is a CD in two
+GD-ROM cannot be burned: its data starts at sector 45000. The layout is the
+one of GDIbuilder by Sappharad (https://github.com/Sappharad/GDIbuilder), but
+no code of it is in here. CDI is a CD in two
 sessions (MIL-CD), which a Dreamcast boots from a CD-R: four seconds of
 silence, then the data at sector 11702 with a scrambled 1ST_READ.BIN.
 
@@ -114,9 +116,11 @@ def _digest(source) -> bytes:
 
 class Iso:
     """files: path on the disc -> bytes or path of a file. Files with the same
-    content (map segments share a lot) are stored once."""
+    content (map segments share a lot) are stored once. last: name of the file
+    behind all others; end: sector where the files end, right behind the
+    directories without it."""
 
-    def __init__(self, files: dict, base: int, label: str = "DOOM3_DC", ip_bin: bytes = b""):
+    def __init__(self, files: dict, base: int, label: str = "DOOM3_DC", ip_bin: bytes = b"", last: str = "", end: int = 0):
         self.base, self.label, self.ip_bin = base, label, ip_bin
         files = dict(files)
         with_index = bool(ip_bin)
@@ -142,7 +146,8 @@ class Iso:
                 d = d.dirs.setdefault(f, _Dir(f, d))
             d.files[name] = known[key]
             self.paths.append((path, known[key]))
-        self._layout()
+        self.order = sorted(range(len(self.contents)), key=lambda c: (last, c) in self.paths)
+        self._layout(end)
         if with_index:
             entries = sorted((path_hash(p), self.contents[c][2], self.contents[c][1]) for p, c in self.paths)
             if len({e[0] for e in entries}) != len(entries):
@@ -150,7 +155,7 @@ class Iso:
             self.contents[known[INDEX]][0] = b"DCX1" + struct.pack("<I", len(entries)) \
                 + b"".join(struct.pack("<III", *e) for e in entries)
 
-    def _layout(self):
+    def _layout(self, end: int):
         self.dirs, level = [self.root], [self.root]
         while level:
             following = []
@@ -162,14 +167,18 @@ class Iso:
                     following.append(d.dirs[name])
             self.dirs += following
             level = following
-        self.when = bytes((*(lambda t: (t[0] - 1900, *t[1:6]))(time.gmtime()), 0))
+        self.time = time.gmtime()
+        self.when = bytes((self.time[0] - 1900, *self.time[1:6], 0))
         self.path_size = len(self._path_table("<"))
         lba = self.base + 18 + 2 * _align(self.path_size)
         for d in self.dirs:
             d.size = len(self._dir_data(d))     # does not depend on the sectors
             d.lba = lba
             lba += d.size // SECTOR
-        for c in self.contents:
+        self.head = lba - self.base             # sectors up to the first file
+        self.body = sum(_align(c[1]) for c in self.contents)
+        lba = max(lba, end - self.body)
+        for c in map(self.contents.__getitem__, self.order):
             c[2] = lba
             lba += _align(c[1])
         self.sectors = lba - self.base
@@ -193,7 +202,7 @@ class Iso:
         return _pack_records(records)
 
     def _volume(self) -> bytes:
-        date = time.strftime("%Y%m%d%H%M%S00", time.gmtime()).encode() + b"\0"
+        date = time.strftime("%Y%m%d%H%M%S00", self.time).encode() + b"\0"
         never = b"0" * 16 + b"\0"
         text = lambda s, n: s.encode("ascii").ljust(n)[:n]
         table = self.base + 18
@@ -208,6 +217,10 @@ class Iso:
 
     def write(self, f, progress=None):
         """progress( sectors written, all sectors ) after every block"""
+        self.write_head(f)
+        self.write_files(f, progress)
+
+    def write_head(self, f):
         head = self.ip_bin.ljust(16 * SECTOR, b"\0")
         if len(head) != 16 * SECTOR:
             raise ValueError("IP.BIN has the wrong size")
@@ -217,7 +230,9 @@ class Iso:
             f.write(t + bytes(-len(t) % SECTOR))
         for d in self.dirs:
             f.write(self._dir_data(d))
-        for source, size, lba in self.contents:
+
+    def write_files(self, f, progress=None):
+        for source, size, lba in map(self.contents.__getitem__, self.order):
             left = size
             if isinstance(source, bytes):
                 f.write(source)
@@ -370,33 +385,155 @@ def cd_start(music=()) -> int:
     return sum(_music_size(t[2]) for t in music) + GAP * (len(music) - 1) + CD_START - AUDIO_SECTORS
 
 
+COMPACT = bool(os.environ.get("DC_COMPACT_GDI"))    # for tests: without filling and error correction, enough for Flycast
+
+
+def _mode1(sectors: np.ndarray) -> np.ndarray:
+    """completes whole sectors (sync, header and data are there) with checksum and error correction"""
+    columns = np.asfortranarray(sectors[:, :2064])
+    sectors[:, 2064:2068] = _edc(columns)
+    sectors[:, 2076:2248] = _parity(sectors[:, 12:], 86, 24, 2, 86)
+    sectors[:, 2248:2352] = _parity(sectors[:, 12:], 52, 43, 86, 88)
+    return sectors
+
+
+def _address(lba: int, n: int) -> np.ndarray:
+    """minute, second and frame of n sectors, as in their headers"""
+    at = np.arange(lba + 150, lba + 150 + n)
+    msf = np.stack((at // 4500, at // 75 % 60, at % 75), 1)
+    return msf // 10 * 16 + msf % 10
+
+
+class _RawWriter:
+    """a data track with sectors of 2352 bytes, as copies of real discs have it; takes the 2048 bytes of each"""
+    BATCH = 1024 * SECTOR
+    empty = None
+
+    def __init__(self, f, lba: int):
+        self.f, self.rest, self.lba = f, bytearray(), lba
+
+    def write(self, data: bytes):
+        self.rest += data
+        while len(self.rest) >= self.BATCH:
+            self._out(self.BATCH)
+
+    def _out(self, size: int):
+        n = size // SECTOR
+        s = np.zeros((n, 2352), np.uint8)
+        s[:, 1:11], s[:, 15] = 255, 1
+        s[:, 12:15] = _address(self.lba, n)
+        s[:, 16:16 + SECTOR] = np.frombuffer(bytes(self.rest[:size]), np.uint8).reshape(n, SECTOR)
+        self.f.write(_mode1(s).tobytes())
+        del self.rest[:size]
+        self.lba += n
+
+    def fill(self, lba: int, progress=lambda n: None):
+        """empty sectors up to this one. Checksum and correction of a sum are the sum of both, so tables do."""
+        self._out(len(self.rest))
+        if self.empty is None:
+            s = np.zeros((3 * 256 + 1, 2352), np.uint8)
+            s[np.arange(768), 12 + np.arange(768) // 256] = np.arange(768) % 256
+            s[768, 1:11], s[768, 15] = 255, 1
+            _RawWriter.empty = _mode1(s)
+        while self.lba < lba:
+            n = min(lba - self.lba, 2048)
+            a = _address(self.lba, n)
+            self.f.write((self.empty[a[:, 0]] ^ self.empty[256 + a[:, 1]] ^ self.empty[512 + a[:, 2]] ^ self.empty[768]).tobytes())
+            self.lba += n
+            progress(n)
+
+
+def _gd_ip_bin(ip_bin: bytes, tracks) -> bytes:
+    """for a GD-ROM, with the table of its tracks from the third on. tracks: (sector, data or not)"""
+    b = bytearray(ip_bin.ljust(16 * SECTOR, b"\0"))
+    if b[0x25:0x2B] == b"CD-ROM":
+        b[0x25:0x27] = b"GD"
+    entries = [struct.pack("<I", lba + 150 | (0x41 if data else 1) << 24) for lba, data in tracks]
+    b[0x100:0x104 + 97 * 4] = b"TOC1" + b"".join(entries).ljust(97 * 4, b"\xff")
+    return bytes(b)
+
+
 def write_gdi(folder: str, files: dict, boot: bytes, ip_bin: bytes, progress=None, label: str = "DOOM3_DC",
               note: bytes = GAME_NOTE, music=()) -> str:
-    """music: tracks (file, place in it, sectors) that follow the data, from track 4 on"""
+    """music: tracks (file, place in it, sectors), from track 4 on. As on the
+    discs of Sega and in the images of GDIbuilder, which drive emulators and
+    the BIOS expect: the program is the last file, 150 sectors before the end
+    of the disc, all tracks have their full length, and behind music follows
+    one more data track with the files. That one begins with the directories
+    again, as KallistiOS looks for them in the last data track."""
     os.makedirs(folder, exist_ok=True)
-    iso = Iso({"1ST_READ.BIN": boot, **files}, GD_START, label, ip_bin)
-    if GD_START + iso.sectors + sum(_music_size(t[2]) + GAP for t in music) > GD_END:
+    for old in os.listdir(folder):              # of an earlier build, maybe with more tracks or other names
+        if old.startswith("track") and old[5:7].isdigit() and old[7:] in (".iso", ".raw", ".bin"):
+            os.remove(os.path.join(folder, old))
+    if len(music) > 95:
+        raise ValueError("too many tracks for a GD-ROM")
+
+    def disc(ip_bin):
+        return Iso({"1ST_READ.BIN": boot, **files}, GD_START, label, ip_bin, "1ST_READ.BIN", 0 if COMPACT and not music else GD_END - GAP)
+    iso = disc(ip_bin)
+    data = GD_END - GAP - iso.body - iso.head if music else GD_START
+    starts, at = [], data - GAP - sum(_music_size(t[2]) for t in music)
+    for t in music:
+        starts.append(at)
+        at += _music_size(t[2])
+    if (starts[0] - GAP - 300 if music else GD_END - GAP - iso.body) < GD_START + iso.head:
         raise ValueError("too much data for a GD-ROM")
+    iso.ip_bin = _gd_ip_bin(ip_bin, [(GD_START, True), *((lba, False) for lba in starts), *([(data, True)] if music else [])])
     low = Iso({"README.TXT": note}, 0, label)
-    with open(os.path.join(folder, "track01.iso"), "wb") as f:
-        low.write(f)
-        f.write(bytes(max(0, 300 - low.sectors) * SECTOR))      # a track has at least 4 seconds
-    first = max(300, low.sectors)
+    first = max(300, low.sectors)               # a track has at least 4 seconds
+    kind = "4 2048" if COMPACT else "4 2352"
+    end = ".iso" if COMPACT else ".bin"
+    lines = [f"1 0 {kind} track01{end} 0", f"2 {first + 150} 0 2352 track02.raw 0", f"3 {GD_START} {kind} track03{end} 0"]
+
+    whole = (iso.body + sum(t[2] for t in music)) * 8 + GD_END - GD_START
+    done = [0.0]
+
+    def step(n):                                # an empty sector takes an eighth of the time
+        done[0] += n
+        if progress:
+            progress(int(done[0]), whole)
+
+    def write(name, lba, until, parts):
+        with open(os.path.join(folder, name + end), "wb") as f:
+            out = f if COMPACT else _RawWriter(f, lba)
+
+            def fill(to):
+                if COMPACT:                     # a hole in the file
+                    f.truncate(max(f.seek(0, 2), (to - lba) * SECTOR))
+                    f.seek(0, 2)
+                else:
+                    out.fill(to, step)
+            for part in parts:
+                part(out, fill)
+            if not COMPACT or until != GD_END:
+                fill(until)
+
+    def content(out, fill):
+        fill(GD_START + iso.sectors - iso.body)
+        before = done[0]
+
+        def report(now, _):
+            now = now - (iso.sectors - iso.body)
+            step(before + now * 8 - done[0])
+        iso.write_files(out, report)
+
+    def head(out, _):
+        iso.write_head(out)
+    write("track01", 0, first, [lambda out, _: low.write(out)])
     with open(os.path.join(folder, "track02.raw"), "wb") as f:
         f.write(bytes(300 * 2352))
-    report, step = _with_music(progress, iso.sectors, music)
-    with open(os.path.join(folder, "track03.iso"), "wb") as f:
-        iso.write(f, report)
-    step(iso.sectors)
-    lines, at = "", GD_START + iso.sectors
-    for n, t in enumerate(music, 4):
+    write("track03", GD_START, starts[0] - GAP if music else GD_END, [head] if music else [head, content])
+    for n, (t, lba) in enumerate(zip(music, starts), 4):
         with open(os.path.join(folder, f"track{n:02d}.raw"), "wb") as f:
-            _copy_music(f, t, step)
-        lines += f"{n} {at + GAP} 0 2352 track{n:02d}.raw 0\n"
-        at += GAP + _music_size(t[2])
+            _copy_music(f, t, lambda k: step(k * 8))
+        lines.append(f"{n} {lba} 0 2352 track{n:02d}.raw 0")
+    if music:
+        n = len(music) + 4
+        write(f"track{n:02d}", data, GD_END, [head, content])
+        lines.append(f"{n} {data} {kind} track{n:02d}{end} 0")
     path = os.path.join(folder, "disc.gdi")
     with open(path, "w", newline="\r\n") as f:
-        f.write(f"{3 + len(music)}\n1 0 4 2048 track01.iso 0\n2 {first + 150} 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n{lines}")
+        f.write("\n".join([str(len(lines)), *lines]) + "\n")
     return path
 
 

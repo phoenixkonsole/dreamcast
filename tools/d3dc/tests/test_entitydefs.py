@@ -69,3 +69,31 @@ def test_missing_brace():
     d = entitydefs.EntityDefs()
     d.parse('entityDef a { "k" "v" }\nentityDef b { "k" "w"')
     assert d.resolve("a") == {"k": "v"} and "b" not in d.raw
+
+
+def test_bounds_of_a_door_from_a_model_file():
+    import struct
+
+    import numpy as np
+    points = struct.pack(">6f", 0, 0, 0, 10, 80, 2)         # x, height, y
+    lwo = b"FORM" + struct.pack(">I", 12 + len(points)) + b"LWO2PNTS" + struct.pack(">I", len(points)) + points
+    ase = b"*MESH_VERTEX    0\t0.0\t0.0\t0.0\n*MESH_VERTEX    1\t10.0\t2.0\t80.0\n"
+
+    class VFS(FakeVFS):
+        data = {"models/d.lwo": lwo, "models/d.ase": ase}
+
+        def exists(self, name):
+            return name in self.data
+
+        def read(self, name):
+            return self.data[name]
+    d = entitydefs.EntityDefs()
+    d.parse('entityDef door { "spawnclass" "idDoor" }\nentityDef light { "spawnclass" "idLight" }')
+    cm = entitydefs.CostModel(VFS(), d)
+    door = {"classname": "door", "model": "Models\\d.lwo", "origin": "100 200 16"}
+    assert cm.solid_bounds(door).tolist() == [100, 200, 16, 110, 202, 96]
+    assert cm.solid_bounds({**door, "model": "models/d.ase"}).tolist() == [100, 200, 16, 110, 202, 96]
+    assert cm.solid_bounds({**door, "rotation": "-1 0 0 0 -1 0 0 0 1"}).tolist() == [90, 198, 16, 100, 200, 96]
+    assert np.allclose(cm.solid_bounds({**door, "angle": "90"}), [98, 200, 16, 100, 210, 96], atol=.01)
+    for other in ({"classname": "light"}, {"solid": "0"}, {"noclipmodel": "1"}, {"model": "models/none.lwo"}):
+        assert cm.solid_bounds({**door, **other}) is None
