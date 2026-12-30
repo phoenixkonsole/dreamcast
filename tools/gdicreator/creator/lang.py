@@ -388,6 +388,8 @@ GERMAN = {
     "Compiling game scripts": "Spielskripte übersetzen",
     "Writing {}": "{} schreiben",
     # messages
+    "This Doom 3 is without the patch 1.3.1. Please install the patch first.":
+        "Diesem Doom 3 fehlt der Patch 1.3.1. Bitte installiere ihn zuerst.",
     "This is the BFG Edition. The original Doom 3 (pak000.pk4 …) or the demo (demo00.pk4) is needed.":
         "Das ist die BFG Edition. Gebraucht wird das ursprüngliche Doom 3 (pak000.pk4 …) oder die Demo (demo00.pk4).",
     "There is no game data in this folder (pak000.pk4, demo00.pk4, tdm_base01.pk4 or .gro files).":

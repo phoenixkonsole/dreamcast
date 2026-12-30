@@ -2,6 +2,10 @@
 
 Collected as the changes arrive in `main`; becomes `docs/release-<number>.md`.
 
+- **Doom 3, full version:** the creator stopped with "Couldn't load default.cfg", probably for everybody with it. Its `game00.pk4`
+  holds a mark for program files, and in our single archive that mark hid the whole game. Reproduced with the demo and such a mark, and corrected; not yet confirmed with the real full version. The version without
+  the patch 1.3.1 is refused with a clear message, because the game would stop at the start.
+- **Doom 3:** the title names the testers Carlos David Cuello and Retro Gaming Systems.
 - **New: Aliens versus Predator.** The Marine and the Alien demo for the PC on one disc. The creator downloads them. The source code is
   (c) 1999-2000 Rebellion, for non-commercial use only. Films, music and multiplayer are missing, the full version is not supported.
 - **Nintendo 64 emulator:** 0.5 to 18 % less computing time, depending on the game: a whole sound program runs as code of the
