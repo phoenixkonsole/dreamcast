@@ -63,7 +63,9 @@ def decode(data, at=0):
         c = (v >> 11) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31, v * 0 + 255
     elif kind == 0:
         c = (v >> 10 & 31) * 255 // 31, (v >> 5 & 31) * 255 // 31, (v & 31) * 255 // 31, (v >> 15) * 255
-    elif kind in (1, 4):
+    elif kind == 4:                             # grey and how solid
+        c = v & 255, v & 255, v & 255, v >> 8
+    elif kind == 1:
         c = (v >> 8 & 15) * 17, (v >> 4 & 15) * 17, (v & 15) * 17, (v >> 12) * 17
     else:
         raise ValueError(f"unknown picture format {kind}")

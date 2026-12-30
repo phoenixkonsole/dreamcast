@@ -1,6 +1,6 @@
 /* The way through the demo: logos, title, menus, cabbie, loading, three minutes of work, time up.
    Everything to be seen comes from the files of tools/convert.py; places and times were measured on the screen of the demo.
-   Stick: steer; R: gas; L: brake; A: gear D; B: gear R; Start. In the menus: up, down, A and B. TOUR: goes by itself, for tests (2: at once to work, 3: and to its end).
+   Stick: steer; R: gas; L: brake; A: gear D; B: gear R; Start. In the menus: up, down, A and B. TOUR: goes by itself, for tests (2: at once to work, 3: and to its end, 4: things, a group, cars passed closely, 5: shows all of it).
    (c) 2026 Pascal Papara, GPL v3 */
 #include <dc/fmath.h>
 #include <malloc.h>
@@ -218,7 +218,7 @@ static void city_show(void) {
         seated(m, WHEEL_X - e[0], 0, WHEEL_Z - e[2], p);
         if (clock_ < jump) figure(&angel, 0, M_WAVE, clock_ - wave, p, 1.3f); else figure(&angel, 0, M_VAULT, clock_ - jump, p, 1.3f);
     } else { seated(m, WHEEL_X, 0, WHEEL_Z, p); figure(&angel, 0, M_STEER, (turn + 1) * .5f * lasts(M_STEER), p, 1.3f); }
-    ride_show(m); people_show(); traffic_show();
+    ride_show(m); people_show(); traffic_show(); things_show();
     if (state == PLAY) plane_show(clock_ - 7.4f);
     static float water; water = fmodf(water + dt * 20, 30);     /* 30 pictures of falling water, 30 of a river, and a lake */
     add_part(&sky, (int)water); add_part(&sky, 38); add_part(&sky, 39); add_part(&sky, 40 + (int)water);
@@ -287,12 +287,12 @@ static void pad(void) {
     }
     down = held & ~before;
 #ifdef TOUR                                             /* 2: at once to work */
-    if (TOUR > 1 && state < PLAY) { clock_ = 9; if (state == LOGOS) down = CONT_A; }
-    if (TOUR == 1 || state >= PLAY) down = held = 0;
+    if (TOUR > 1 && TOUR < 5 && state < PLAY) { clock_ = 9; if (state == LOGOS) down = CONT_A; }
+    if (TOUR == 1 || TOUR == 5 || state >= PLAY) down = held = 0;
     steer = gas = brake = 0;
     if ((state == TITLE || state == MODES || state == WORKS || state == CABBIE) && clock_ > 3) down = state == TITLE ? CONT_START : CONT_A;
     if (TOUR == 3 && (state == RESULT_ || state == OVER) && clock_ > 4) down = CONT_A;
-    if (state == PLAY && clock_ > INTRO) {              /* to the first customer, a ride, then beside the goal */
+    if (TOUR < 4 && state == PLAY && clock_ > INTRO) {   /* to the first customer, a ride, then beside the goal */
         static int far_, stage; static float wait;
         if (clock_ < INTRO + .1f) stage = far_ = 0;
         float g[3] = { 271.7f, 0, -2555 };
@@ -312,6 +312,76 @@ static void pad(void) {
         if (stage && wait > 14 && left > 14) left = 14;
         if (left > 60 && clock_ > 70) left = 14;
         if (TOUR == 3 && left > 11) { left = 11; earned = 1234.56; served = 4; }       /* at once to the end */
+    }
+    if (TOUR == 5 && state == PLAY && clock_ > INTRO) {  /* shows everything */
+        static const float run[3][5] = { { 2044, -12076, 4.29f, 8, 4.4f }, { 671, -12692, 1.15f, 9, 4.8f }, { 592, -3956, 1.88f, 10, 4 } };        /* x, z, direction, height, seconds */
+        static int part, stop_, n_, trick; static float wait, turn_;
+        if (clock_ < INTRO + .1f) { part = n_ = trick = 0; wait = 0; stop_ = -1; }
+        wait += dt; steer = brake = 0; gas = 1;
+        float to[3] = { pos[0] + sinf(yaw) * 100, 0, pos[2] + cosf(yaw) * 100 };
+        if (part == 0) {                                 /* the first customer */
+            float d = hypotf(271.7f - pos[0], -2555 - pos[2]);
+            to[0] = 271.7f; to[2] = -2555; gas = d > 60 + speed * .8f; brake = !gas && d < 60 + speed * .5f;
+            if (ride.state == RIDES) { part = 1; wait = 0; lanes_ahead(100, 1, to); printf("CT3 scene ride\n"); }
+        } else if (part == 1) {                          /* to the lagoon */
+            const float *g = goal_at(ride.goal); float d = hypotf(g[0] - pos[0], g[2] - pos[2]);
+            lanes_ahead(90 + fabsf(speed) * .35f, 0, to);
+            if (wait > 1 && !trick) { trick = 1; dash(); }
+            if (wait > 9 && trick == 1) { trick = 2; dash(); }
+            if (d < 900) { to[0] = g[0]; to[2] = g[2]; }
+            if (d < 90 + speed * .55f) { gas = 0; brake = 1; }
+            float at[4];
+            if (ride.state == RIDES && wait > 13 && trick == 2 && lanes_toward(g, at)) { trick = 3; memcpy(pos, at, 12); pos[1] = ground(pos[0], pos[2], at[1] + 40, NULL); yaw = at[3]; speed = 200; slide = 0; fresh = 1; printf("CT3 scene arrive\n"); }
+            if (ride.state == FREE && ride.done) { part = 2; wait = 0; }
+        } else if (part == 2 && wait > 1) {              /* two go to different places */
+            part = 3; pos[0] = -220; pos[2] = -2369; pos[1] = ground(pos[0], pos[2], 30, NULL); yaw = M_PI; speed = 0; fresh = 1; wait = 0; stop_ = -1; printf("CT3 scene group\n");
+        } else if (part == 3) {
+            gas = 0; brake = 1;
+            if (ride.state == RIDES && ride.t > 2.4f && stop_ != ride.stop) {
+                stop_ = ride.stop; const float *g = goal_at(ride.goal);
+                pos[0] = g[0]; pos[2] = g[2]; pos[1] = ground(pos[0], pos[2], g[1] + 40, NULL); fresh = 1; if (pos[1] < -1e5f) memcpy(pos, g, 12);
+            }
+            if (ride.state == FREE && ride.done && stop_ >= 0) { part = 4; wait = 9; }
+        } else if (part == 4) {                          /* things in the way */
+            static float line[4];
+            if (wait > (n_ ? run[n_ - 1][4] : 0)) {
+                if (n_ == 3) { part = 5; wait = 9; n_ = 0; printf("CT3 scene cars\n"); }
+                else {
+                    const float *r = run[n_++]; wait = 0; yaw = r[2]; speed = 200; slide = 0; line[0] = r[0]; line[1] = r[1]; line[2] = sinf(yaw); line[3] = cosf(yaw);
+                    pos[0] = r[0] - line[2] * 260; pos[2] = r[1] - line[3] * 260; pos[1] = ground(pos[0], pos[2], r[3] + 25, NULL); fresh = 1; printf("CT3 scene things\n");
+                }
+            }
+            if (part == 4) { float l = (pos[0] - line[0]) * line[2] + (pos[2] - line[1]) * line[3] + 130; to[0] = line[0] + line[2] * l; to[2] = line[1] + line[3] * l; }
+        } else if (part == 5) {                          /* cars passed closely, then a drift */
+            if (wait > 2.8f && n_ < 5 && traffic_beside()) { wait = 0; n_++; fresh = 1; turn_ = yaw; }
+            to[0] = pos[0] + sinf(turn_) * 100; to[2] = pos[2] + cosf(turn_) * 100;
+            if (n_ == 5 && wait > 1.6f) { part = 6; wait = 0; pos[0] = 260; pos[2] = -5200; pos[1] = ground(pos[0], pos[2], 20, NULL); yaw = 0; speed = 280; fresh = 1; printf("CT3 scene drift\n"); }
+        } else if (part == 6) {
+            if (wait < .8f) trick = 3;
+            if (wait > .8f && trick == 3) { trick = 4; hop(); }
+            if (wait > 2.4f && trick == 4) { trick = 5; dash(); }
+            if (wait > 3.4f && trick == 5) { trick = 6; drift(1); }
+            if (wait > 3.4f && wait < 4.6f) { to[0] = pos[0] + sinf(yaw - .7f) * 100; to[2] = pos[2] + cosf(yaw - .7f) * 100; }
+            if (wait > 6 && left > 1.5f) left = 1.5f;
+        }
+        float a = atan2f(to[0] - pos[0], to[2] - pos[2]) - yaw;
+        while (a > M_PI) a -= 2 * M_PI;
+        while (a < -M_PI) a += 2 * M_PI;
+        steer = a > .5f ? -1 : a < -.5f ? 1 : -a * 2.4f;
+    }
+    if (TOUR == 4 && state == PLAY && clock_ > INTRO) {  /* things in the way, a group with its stops, cars passed closely */
+        static int part, stop_; static float wait;
+        if (clock_ < INTRO + .1f) { part = 0; wait = 0; stop_ = -1; }
+        wait += dt; steer = brake = 0; gas = 1;
+        if (part == 0) { part = 1; pos[0] = 271; pos[2] = -2470; yaw = M_PI; speed = 0; }
+        else if (part == 1 && wait > 3) { part = 2; pos[0] = -30; pos[1] = 100; pos[2] = -796; pos[1] = ground(pos[0], pos[2], 110, NULL); speed = 0; }
+        else if (part == 2) {
+            gas = 0; brake = 1;
+            if (ride.state == FREE && ride.done && ride.stop) { part = 3; wait = 0; }
+            if (ride.state == RIDES && ride.t > 4 && stop_ != ride.stop) { stop_ = ride.stop; const float *g = goal_at(ride.goal); pos[0] = g[0] + 60; pos[2] = g[2]; pos[1] = ground(pos[0], pos[2], g[1] + 40, NULL); if (pos[1] < -1e5f) memcpy(pos, g, 12); }
+            if (wait > 50) { part = 3; wait = 0; }
+        } else if (part == 3 && wait > 2.5f && traffic_beside()) wait = 0;
+        if (clock_ > 75 && left > 5) left = 5;
     }
 #endif
 }
@@ -353,7 +423,7 @@ int main(void) {
     static const char *const modes[] = { "WEST COAST", "GLITTER OASIS", "SMALL APPLE", "CRAZY X", "REPLAY", "OPTIONS", "RECORDS", "EXIT" };
     static const char *const works[] = { "PLAY BY NORMAL RULES", "WORK FOR 3 MINUTES", "WORK FOR 5 MINUTES", "WORK FOR 10 MINUTES", "EXIT" };
     draw_init();
-    sound_init(); moves_load(); fares_load(); lanes_load(); world_load();                 /* what stays; the rest comes and goes above it */
+    sound_init(); moves_load(); fares_load(); lanes_load(); world_load(); things_load();                 /* what stays; the rest comes and goes above it */
     bank_load(&angel, "BANK60.CTM", 0);
     pack_load(&page, "LOGO.CTS");
     int step = 0, frames = 0, work = 0, worst = 0; uint64_t last = timer_us_gettime64(), told = last;
@@ -364,7 +434,8 @@ int main(void) {
         pad(); sound_poll();
         sound_music(state == MODES || state == WORKS || state == CABBIE || state == RESULT_ ? 0 : state == PLAY || state == TIMEUP || state == OVER ? 1 : -1);
         const int yes = down & (CONT_A | CONT_START);
-        if (yes && state > LOGOS && state < LOADING) sound_play(S_YES, 220, 128);
+        static float chosen;                            /* since when the cabbie is chosen */
+        if (yes && state > LOGOS && state < LOADING && !(state == CABBIE && chosen > 0)) sound_play(S_YES, 220, 128);
         uint32_t back = 0; const int was = state;
         switch (state) {
         case LOGOS: {
@@ -377,6 +448,7 @@ int main(void) {
             break; }
         case TITLE:
             sprite(&page, 0, 0, 0, 640, 480, WHITE); sprite(&page, 1, 421, 314, 96, 48, WHITE);
+            { const char *line = "DREAMCAST PORT BY PASCAL PAPARA"; write_(&page, 3, line, 320 - write_(&page, 3, line, 0, 0, 0) * .5f, 444, 0xff701000); }
             if (fmodf(clock_, 1) > .4f) {
                 static const uint16_t x[][2] = { { 294,314 }, { 334,354 }, { 82,101 }, { 355,374 }, { 355,374 }, { 0,0 }, { 355,374 }, { 374,392 }, { 0,20 }, { 334,354 }, { 374,392 } };
                 float at = 267;
@@ -399,7 +471,7 @@ int main(void) {
             break;
         case CABBIE: {
             back = WHITE;
-            static float chosen; if (clock_ < .1f) chosen = 0;
+            if (clock_ < .1f) chosen = 0;
             float in = clock_ < .3f ? (1 - clock_ / .3f) * 640 : 0;                                     /* the taxi comes from the right, the name last */
             if (in <= 0) sprite(&page, 4, 0, 18, 512, 128, WHITE);                               /* white around the name: below the taxi */
             for (int i = 0; i < 4; i++) sprite(&page, i, (i ? 0 : 64) + in, 64 + i * 128, 512, i == 3 ? 32 : 128, WHITE);
@@ -429,7 +501,7 @@ int main(void) {
                 pack_free(&page);
                 if (!city.file) city_load();
                 pack_load(&hud, "HUD.CTS");
-                world_start(start); left = 180; reverse = 0; shown_goal = -1; people_start(); traffic_start(); last = timer_us_gettime64();
+                world_start(start); left = 180; reverse = 0; shown_goal = -1; people_start(); traffic_start(); things_start(); last = timer_us_gettime64();
                 frame(0); go(PLAY); continue;
             }
             break; }
@@ -474,6 +546,7 @@ int main(void) {
             }
             drive(dt, steer, clock_ > INTRO || state == TIMEUP ? gas : 0, brake, reverse);
             if (state == PLAY) { traffic_step(dt); people_step(dt); }
+            things_step(dt, clock_ > INTRO ? gas : 0, brake);
             sound_engine(clock_ > 6 || state == TIMEUP, gas, speed);
             city_show(); board();
             if (left > 0 && (state != PLAY || clock_ > .2f)) { clock_show(left); sprite(&hud, 7, 84, 97, 128, 32, WHITE); }
@@ -495,8 +568,8 @@ int main(void) {
         int took = (int)(timer_us_gettime64() - now);
         work += took; frames++; if (took > worst) worst = took;
         if (now - told > 2000000) {
-            printf("CT3 at %d %d %d: %d frames in %d ms, %d us (most %d), %d corners, %d batches, %d left out, %d km/h, %d bumps, sight %d m\n", (int)pos[0], (int)pos[1], (int)pos[2],
-                   frames, (int)((now - told) / 1000), work / frames, worst, corners, shown, lost, (int)(speed * .36f), bumps, (int)(range / 10));
+            printf("CT3 at %d %d %d: %d frames in %d ms, %d us (most %d), %d corners, %d batches, %d left out, %d km/h, %d bumps, %d knocked, sight %d m\n", (int)pos[0], (int)pos[1], (int)pos[2],
+                   frames, (int)((now - told) / 1000), work / frames, worst, corners, shown, lost, (int)(speed * .36f), bumps, knocked, (int)(range / 10));
             told = now; frames = work = worst = 0;
         }
     }

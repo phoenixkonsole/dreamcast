@@ -20,7 +20,8 @@ static matrix_t view __attribute__((aligned(32))), flat __attribute__((aligned(3
 static pvr_poly_hdr_t beam __attribute__((aligned(32))); static int lamps; static float glow[9][7][3];
 static float eye[3], right[3], up[3], ahead[3], zoom_ = 540; static pvr_poly_hdr_t plain __attribute__((aligned(32)));
 int corners, lost, shown; float range = FAR; static uint32_t shade[3]; static int shaded;
-typedef struct { float p[4][3]; uint32_t c; } Patch; static Patch patch[224]; static int patches; static pvr_poly_hdr_t dark __attribute__((aligned(32)));
+typedef struct { float p[4][3]; uint32_t c; } Patch; static Patch patch[224]; static int patches;
+static struct { float p[3], size; uint32_t c; } puff[80]; static int puffs; static pvr_poly_hdr_t soft __attribute__((aligned(32))); static pvr_poly_hdr_t dark __attribute__((aligned(32)));
 
 void stop(const char *what, const char *name) {
     printf("CT3 fatal: %s %s\n", what, name);
@@ -154,7 +155,7 @@ void pack_load(Pack *p, const char *name) {
     free(h);
 }
 
-void forget(void) { jobs = quads = low_quads = lamps = patches = 0; }
+void forget(void) { jobs = quads = low_quads = lamps = patches = puffs = 0; }
 void under(void) { low_quads = quads; }
 
 void pack_free(Pack *p) {
@@ -324,6 +325,44 @@ static void patches_draw(void) {
     }
 }
 
+/* a soft ball that always faces the eye */
+void add_smoke(const float *p, float size, uint32_t c) {
+    if (puffs == (int)(sizeof puff / sizeof *puff)) return;
+    memcpy(puff[puffs].p, p, 12); puff[puffs].size = size; puff[puffs++].c = c;
+}
+
+static void puffs_draw(void) {
+    if (!puffs) return;
+    pvr_poly_hdr_t *o = (pvr_poly_hdr_t *)pvr_dr_target(); *o = soft; pvr_dr_commit(o);
+    for (int i = 0; i < puffs; i++) {
+        float x = 0, y = 0, z = 0;
+        for (int a = 0; a < 3; a++) { float q = puff[i].p[a] - eye[a]; x += q * right[a]; y += q * up[a]; z += q * ahead[a]; }
+        if (z < NEARZ * 2) continue;
+        z = 1 / z; x = 320 + x * zoom_ * z; y = 240 - y * zoom_ * z;
+        float r = puff[i].size * zoom_ * z;
+        for (int k = 0; k < 4; k++) {
+            pvr_vertex_t *v = pvr_dr_target();
+            v->flags = k == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; v->x = x + (k & 1 ? r : -r); v->y = y + (k & 2 ? r : -r) * .8f; v->z = z * 1.01f; v->u = k & 1; v->v = k >> 1; v->argb = puff[i].c; v->oargb = 0;
+            pvr_dr_commit(v);
+        }
+    }
+}
+
+static void soft_make(void) {
+    static uint16_t dot[32 * 32] __attribute__((aligned(32)));
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        float a = (x - 15.5f) / 16, b = (y - 15.5f) / 16, f = 1 - a * a - b * b; int at = 0, l = f > 0 ? (int)(f * f * 15.9f) : 0;
+        for (int i = 0; i < 5; i++) at |= (y >> i & 1) << (2 * i) | (x >> i & 1) << (2 * i + 1);
+        dot[at] = l << 12 | 0xfff;
+    }
+    pvr_ptr_t m = pvr_mem_malloc(sizeof dot); pvr_poly_cxt_t c;
+    if (!m) stop("not enough video memory for", "smoke");
+    pvr_txr_load(dot, m, sizeof dot);
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED, 32, 32, m, PVR_FILTER_BILINEAR);
+    c.gen.culling = PVR_CULLING_NONE; c.txr.env = PVR_TXRENV_MODULATEALPHA; c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    pvr_poly_compile(&soft, &c);
+}
+
 /* close before the eye but turned as in the city: the arrow; x, y: pixels */
 void add_before(const Bank *b, int mesh, float x, float y, float far, float size, float a, uint32_t tint) {
     float p[3]; matrix_t m __attribute__((aligned(32)));
@@ -413,6 +452,7 @@ void draw_init(void) {
     c.gen.culling = PVR_CULLING_NONE;
     pvr_poly_compile(&plain, &c);
     pvr_poly_cxt_t d = c; d.depth.write = PVR_DEPTHWRITE_DISABLE; pvr_poly_compile(&dark, &d);
+    soft_make();
     c.blend.src = PVR_BLEND_DESTCOLOR; c.blend.dst = PVR_BLEND_ONE;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(&beam, &c);
@@ -431,7 +471,7 @@ void frame(uint32_t back) {
     pvr_scene_begin();
     for (int kind = 0; kind < 3; kind++) {
         pvr_list_begin(kind == 0 ? PVR_LIST_OP_POLY : kind == 1 ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
-        if (kind == 2) { patches_draw(); if (lamps) lamps_draw(); }
+        if (kind == 2) { patches_draw(); puffs_draw(); if (lamps) lamps_draw(); }
         for (int i = 0; i < jobs; i++) if (job[i].mode) model(&job[i], kind);       /* first, so that they are not left out */
         for (int i = 0; i < jobs; i++) if (!job[i].mode) model(&job[i], kind);
         if (kind == 2) for (int i = 0; i < quads; i++) {
@@ -449,7 +489,7 @@ void frame(uint32_t back) {
     pvr_scene_finish();
     if (lost || corners > MOST * .85f) range = fmaxf(range * .95f, 1500);
     else if (corners < MOST * .75f) range = fminf(range * 1.01f, FAR);
-    jobs = quads = low_quads = patches = 0;
+    jobs = quads = low_quads = patches = puffs = 0;
 }
 
 void look(const float *from, const float *to, float zoom) {
