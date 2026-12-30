@@ -13,7 +13,7 @@ extern struct Rdp {
 	Tile tile[8];
 	struct { u32 addr; int fmt, siz, width; } timg, cimg; u32 zimg;
 	s16 sx0, sy0, sx1, sy1;             /* scissor in quarters */
-	int by_list;                        /* 1: triangles come from gfx.c, 0: from the program itself */
+	int by_list;                        /* 1: triangles come from gfx.c, 2: from there with whole places in the texture even without perspective, 0: from the program itself */
 	int tight;                          /* bits 6 to 9: the open part ends well inside the picture at the left, right, top, bottom; below 0: not known yet */
 	float width, height;                /* of the picture shown */
 	int dirty;                          /* bits: 1 colours or modes, 2 texture */

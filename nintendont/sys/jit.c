@@ -62,15 +62,17 @@ static int link_new(void) { int l = link_free; if (!l) return nlinks++; link_fre
 static u16 heads[4096];
 static u16 *code_base, *code_end, *code_limit, *o;       /* limit: so far may be written now */
 typedef struct { u16 first, last, next; } Reach; static Reach *reach;      /* where the parts of a block lie, in 256 bytes: for a quick search */
-/* The blocks that are not dead, by the 2 KB where they begin. Those that reach further than that are in the last list */
+/* The blocks that are not dead, by the 2 KB where they begin. Those that reach further than that are in lists for 64 KB each,
+ * and those that reach even further than this are in the last one */
 #define NEARS 4096
-static u16 near_by[NEARS + 1];
-static u16 *near_of(int i) { return &near_by[reach[i].last - reach[i].first > 8 ? NEARS : reach[i].first >> 3]; }
+#define WIDES 128
+static u16 near_by[NEARS + WIDES + 1];
+static u16 *near_of(int i) { const u32 n = reach[i].last - reach[i].first; return &near_by[n > 256 ? NEARS + WIDES : n > 8 ? NEARS + (reach[i].first >> 8 & (WIDES - 1)) : reach[i].first >> 3]; }
 static void near_out(int i) { u16 *q = near_of(i); while (*q && *q != i) q = &reach[*q].next; if (*q) *q = reach[i].next; }
-typedef struct { u32 a, z; int at, end, next; } Walk;      /* all blocks that reach into a..z */
-static Walk walk_from(u32 from, u32 to) { u32 a = from >> 8, z = (to - 1) >> 8; Walk w = { a, z, (a > 8 ? a - 8 : 0) >> 3, z >> 3 < NEARS ? z >> 3 : NEARS - 1, near_by[NEARS] }; return w; }
+typedef struct { u32 a, z; int at, end, next, wide, wides; } Walk;      /* all blocks that reach into a..z */
+static Walk walk_from(u32 from, u32 to) { u32 a = from >> 8, z = (to - 1) >> 8; Walk w = { a, z, (a > 8 ? a - 8 : 0) >> 3, z >> 3 < NEARS ? z >> 3 : NEARS - 1, near_by[NEARS + WIDES], NEARS + ((a > 256 ? a - 256 : 0) >> 8), NEARS + (z >> 8 < WIDES ? z >> 8 : WIDES - 1) }; return w; }
 static int walk(Walk *w) {                          /* the block may be taken out of its list before the next call */
-	for (;;) { int i = w->next; if (!i) { if (w->at > w->end) return 0; w->next = near_by[w->at++]; continue; } w->next = reach[i].next; if (reach[i].first <= w->z && reach[i].last >= w->a) return i; }
+	for (;;) { int i = w->next; if (!i) { if (w->wide <= w->wides) { w->next = near_by[w->wide++]; continue; } if (w->at > w->end) return 0; w->next = near_by[w->at++]; continue; } w->next = reach[i].next; if (reach[i].first <= w->z && reach[i].last >= w->a) return i; }
 }
 static u8 *line_has;                                /* a bit for 32 bytes of memory: there is code from here */
 static u8 slow_at[8192];                            /* by address of the instruction: this access was none to memory */
@@ -639,6 +641,12 @@ u32 jit_load(u32 at, int size) {
 	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; at = m->frame | (at & 4095); return size == 2 ? RAM32(at & ~3u) : size ? RAM16(at & ~1u) : RAM8(at); }
 	u32 v = mem_read(at, size); failed = mem_fault(); return v; }
 void jit_store(u32 at, u32 v, int size) { mem_write(at, v, size); failed = mem_fault(); }
+/* the same for a double in two registers of the FPU, the lower half first */
+void jit_load_two(u32 at, u32 *to) {
+	const struct mem_seen *m = &mem_seen[at >> 12 & 63]; u32 h;
+	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; const u32 *p = &RAM32(m->frame | (at & 4088)); h = p[0]; to[0] = p[1]; to[1] = h; return; }
+	h = mem_read(at & ~7u, 2); failed = mem_fault(); if (failed) return; u32 l = mem_read((at & ~7u) + 4, 2); failed = mem_fault(); if (!failed) to[0] = l, to[1] = h; }
+void jit_store_two(u32 at, const u32 *from) { mem_write(at & ~7u, from[1], 2); failed = mem_fault(); if (!failed) { mem_write((at & ~7u) + 4, from[0], 2); failed = mem_fault(); } }
 static void check_failed(int i) {                   /* only where addresses are translated. r0 stays */
 	if (!use_tlb) return;
 	constant((u32)(uintptr_t)&failed, 2); E(0x6002 | 2 << 8 | 2 << 4); TST(2, 2); u16 *b = o; E(0x8900);
@@ -648,9 +656,9 @@ static void check_failed(int i) {                   /* only where addresses are 
 	*b |= (int)(o - b) - 2; t_reg = -1;
 }
 static int mem_const(int rs, s32 imm, u32 *at) { if (rs && !(q.konst & BIT(rs))) return 0; *at = v_const(rs) + imm; return 1; }
-static int in_ram(u32 a) { return ((a & 0xC0000000) == 0x80000000 && (a & 0x1FFFFFFF) < rdram_size) || mem_direct(a); }
+static int in_ram(u32 a) { return ((a & 0xC0000000) == 0x80000000 && (a & 0x1FFFFFFF) < rdram_size) || mem_direct(a) || mem_fixed(a) != ~0u; }
 /* where a fixed address is on this machine. What the TLB has put somewhere is used where the MMU has it: that can change */
-static u32 place_of(u32 at) { return at >= 0xC0000000 ? at + ((u32)J_SHIFT << 24) : (u32)(uintptr_t)rdram + (at & 0x7FFFFF); }
+static u32 place_of(u32 at) { if (at < 0x80000000) return (u32)(uintptr_t)rdram + mem_fixed(at); return at >= 0xC0000000 ? at + ((u32)J_SHIFT << 24) : (u32)(uintptr_t)rdram + (at & 0x7FFFFF); }
 /* register for the address of an access of 4 bytes: r1 and a distance, or -1 with r0 seen from r3 */
 /* which registers are multiples of 4 before each instruction: those that words were read by, and what was made from them */
 static u32 even_at[MOST + 4];                       /* only asked for accesses to bytes and halves, only made when there are some */
@@ -1106,7 +1114,7 @@ static void translate_(int i) {
 		if (slow_access(i, rs, imm)) {
 			save_low(); if (k == 57) { int h = fuse(rt, 0); E(0xF01D | h << 8); } call_args(rs, imm);
 			if (k == 57) { E(0x055A); MOVI(2, 6); call_c(jit_store); after_call(); check_failed(i); return; }
-			MOVI(2, 5); call_c(jit_load); after_call(); check_failed(i); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
+			MOVI(2, 5); constant((u32)(uintptr_t)jit_quick, 0); E(0x400B); NOP(); after_call(); check_failed(i); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
 		}
 		if (mem_const(rs, imm, &at)) { if (k == 57) { int h = fuse(rt, 0); constant(place_of(at & ~3u), 0); E(0xF00A | 0 << 8 | h << 4); } else { constant(place_of(at & ~3u), 0); int h = fdef(rt, 0); E(0xF008 | h << 8); fdone(rt, h); } return; }
 		if (!near_have(rs, imm, -128, 127, 1)) {    /* are there more like this? */
@@ -1128,23 +1136,26 @@ static void translate_(int i) {
 		return;
 	}
 	case 53: case 61: {                             /* doubles go through r2 */
-		if (slow_access(i, rs, imm)) break;
 		int m = f_at(fr1() ? rt : rt & 30);
-		int h = use(rs, 1); base_reg = -1; if (h != 1) MOV(h, 1); if (imm >= -128 && imm < 128) { if (imm) ADDI(imm, 1); } else { constant(imm, 0); ADD(0, 1); } ADD(3, 1);
+		if (slow_access(i, rs, imm)) { save_low(); call_args(rs, imm); constant(m, 5); ADD(14, 5); call_c(op >> 26 == 53 ? (void *)jit_load_two : (void *)jit_store_two); after_call(); check_failed(i); return; }
+		base_reg = -1; if (mem_const(rs, imm, &at)) constant(place_of(at & ~7u), 1);
+		else { int h = use(rs, 1); if (h != 1) MOV(h, 1); if (imm >= -128 && imm < 128) { if (imm) ADDI(imm, 1); } else { constant(imm, 0); ADD(0, 1); } ADD(3, 1); }
 		if (op >> 26 == 53) { LDL(4, 1, 2); ctx_store(2, m); LDL(0, 1, 2); ctx_store(2, m + 4); } else { ctx_load(m + 4, 2); STL(2, 0, 1); ctx_load(m, 2); STL(2, 4, 1); }
 		return;
 	}
 	case 55: {
 		if (slow_access(i, rs, imm)) break;
 		if (!rt) return;
+		if (mem_const(rs, imm, &at)) { base_reg = -1; constant(place_of(at & ~7u), 1); LDL(0, 1, 2); ctx_store(2, C_HI + rt * 4); int d = def(rt, 2); LDL(4, 1, d); done(rt, d); q.wide |= BIT(rt); return; }
 		int k = near(i, rs, imm, 2);
 		if (k >= 0 && k < 60) { const int b = near_h; LDL(k, b, 2); ctx_store(2, C_HI + rt * 4); int d = def(rt, 2); LDL(k + 4, b, d); done(rt, d); q.wide |= BIT(rt); return; }
 		addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); LDL(0, 1, 2); ctx_store(2, C_HI + rt * 4); int d = def(rt, 2); LDL(4, 1, d); done(rt, d); q.wide |= BIT(rt); return;
 	}
 	case 63: {
 		if (slow_access(i, rs, imm)) break;
-		int k = near(i, rs, imm, 2); int c = t_reg;
-		if (k < 0 || k >= 60) { addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); k = 0; near_h = 1; }
+		const int is_const = mem_const(rs, imm, &at); int k = is_const ? 0 : near(i, rs, imm, 2), c = t_reg;
+		if (is_const) { base_reg = -1; constant(place_of(at & ~7u), 1); near_h = 1; }
+		else if (k < 0 || k >= 60) { addr0(rs, imm, 0); base_reg = -1; MOV(0, 1); ADD(3, 1); k = 0; near_h = 1; }
 		const int b = near_h; int h = use(rt, 2); STL(h, k + 4, b);
 		if (!rt) { STL(h, k, b); return; }
 		if (q.wide & BIT(rt)) { ctx_load(C_HI + rt * 4, 2); } else if (q.konst & BIT(rt)) MOVI((s32)kval[rt] < 0 ? -1 : 0, 2); else { if (h != 2) MOV(h, 2); SHLL(2); SUBC(2, 2); c = -1; }

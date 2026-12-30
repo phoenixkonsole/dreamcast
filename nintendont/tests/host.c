@@ -188,7 +188,7 @@ int main(int argc, char **argv) { setvbuf(stdout, NULL, _IOLBF, 0);
 	const char *name = NULL, *shots = "", *out = ".", *keys = "", *memory = NULL; int n = 300, sums = 0, made = 0, eight = 0, pads = 1;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-n")) n = atoi(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i];
-		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-g")) made = 1; else if (!strcmp(argv[i], "-x")) { extern int rsp_known_off; rsp_known_off = 1; }
+		else if (!strcmp(argv[i], "-i") && i + 1 < argc) pace = (atoi(argv[++i]) - 2) * 2; else if (!strcmp(argv[i], "-c")) sums = 1; else if (!strcmp(argv[i], "-g")) made = 1; else if (!strcmp(argv[i], "-x")) { extern int rsp_known_off; rsp_known_off = 1; } else if (!strcmp(argv[i], "-X")) { extern int rsp_exact; rsp_exact = 1; }
 		else if (!strcmp(argv[i], "-p") && i + 1 < argc) pads = atoi(argv[++i]); else if (!strcmp(argv[i], "-q")) talk = 0; else if (!strcmp(argv[i], "-8")) eight = 1;
 #ifdef RSP_JIT
 		else if (!strcmp(argv[i], "-r")) { extern int rsp_jit_off; rsp_jit_off = 1; }      /* the signal processor without recompiler */
