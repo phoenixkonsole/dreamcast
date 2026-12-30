@@ -78,6 +78,7 @@ public:
 
 ///////////////////////////////////////////////
 
+#include <stdio.h>
 class Object_Chunk;
 class Shape_Chunk;
 class Dummy_Object_Chunk;
@@ -110,6 +111,11 @@ public:
 	// copy string when constructed
 	// to this variable
 	char * filename;
+
+	// The converter puts the large parts of a rif (points and polygons of the shapes, animations)
+	// behind the tree. They are only in memory while they are used.
+	char * read_bulk(const char * place);	// place: BULKDATA block, offset and size; delete [] it
+	FILE * bulk_file;
 
 
 	// some easy access functions

@@ -94,7 +94,6 @@ typedef struct keyframe_data {
 	Removed oneoversinomega , since I can save a far amount of memory by doing so ,
 	and the value is just calculated using a lookup table anyway. -Richard
 	*/
-	int oneoversequencelength;
 
 	unsigned short omega:12;
 	/* Quats */

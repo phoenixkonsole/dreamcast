@@ -7,15 +7,15 @@ E_  := ../engine/avp
 OUT ?= ../build/avp
 SKIP := engine/render/render_workers.c engine/core/files.c frontend/main.c media/audio/cdplayer.c
 SRC := $(filter-out $(SKIP),$(patsubst $(E_)/src/%,%,$(shell find $(E_)/src -name '*.c' -o -name '*.cpp')))
-SYS := a_main a_files a_sound a_movie a_tex a_texts
+SYS := a_main a_files a_sound a_movie a_tex a_texts a_steps
 INC := -I sys -I compat $(addprefix -I$(E_)/src/,$(sort $(patsubst $(E_)/src/%/,%,$(dir $(shell find $(E_)/src -name '*.h' -o -name '*.hpp'))))) -I$(E_)/src/game -I$(E_)/include/nakedavp
 DEFS := -DNDEBUG -D_GNU_SOURCE $(EXTRA)
 FLAGS = $(DEFS) $(INC) -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
 C_ := -std=gnu11
 CXX_ := -std=gnu++14 -fno-exceptions -fno-rtti -fpermissive
-PROGRAMS := marine alien
-marine_DEFS := -DMARINE_DEMO=1
-alien_DEFS := -DALIEN_DEMO=1
+PROGRAMS ?= marine alien
+marine_DEFS := -DMARINE_DEMO=1 -DA_BASE='"/cd/marine"'
+alien_DEFS := -DALIEN_DEMO=1 -DA_BASE='"/cd/alien"'
 
 .PHONY: all dc host creator
 all: dc
@@ -47,7 +47,7 @@ host: $(PROGRAMS:%=$(OUT)/host/%.bin)
 $(OUT)/host/marine.bin: $(host_marine_OBJ)
 $(OUT)/host/alien.bin: $(host_alien_OBJ)
 $(OUT)/host/%.bin:
-	$(host_CXX) -no-pie -Wl,--gc-sections -o $@ $^ -lm
+	$(host_CXX) -no-pie -rdynamic -Wl,--gc-sections -o $@ $^ -lm
 
 dc: $(PROGRAMS:%=$(OUT)/dc/%.elf)
 $(OUT)/dc/marine.elf: $(dc_marine_OBJ)

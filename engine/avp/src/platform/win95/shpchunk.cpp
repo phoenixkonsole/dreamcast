@@ -51,6 +51,9 @@ Shape_Chunk::Shape_Chunk(Chunk_With_Children * parent, const char *data, size_t 
 	const char * buffer_ptr = data;
 
 	shape_data_store = (ChunkShape *) &shape_data;
+	bulk_owner = 0;
+	bulk_first = 0;
+	bulk_texture_animation = FALSE;
 	
 	while ((data-buffer_ptr)< (signed)size) {
 
@@ -72,7 +75,13 @@ Shape_Chunk::Shape_Chunk(Chunk_With_Children * parent, const char *data, size_t 
 ** Oy READ THE NOTES, also destroy_auxiliary_chunks should be changed as well **
 **----------------------------------------------------------------------------*/
 
-		DynCreate(data);
+		if (!strncmp(data, "BULKDATA", 8))
+		{
+			bulk_owner = Parent_File;
+			memcpy(bulk_place, data + 12, 8);
+		}
+		else
+			DynCreate(data);
 		data += *(int *)(data + 8);
 
 /*--------------------------------------------------------------------**
@@ -95,6 +104,9 @@ Shape_Chunk::Shape_Chunk (Chunk_With_Children * parent, ChunkShape &shp_dat)
 : Lockable_Chunk_With_Children (parent, "REBSHAPE"), shape_data (shp_dat)
 {
 	shape_data_store = (ChunkShape *) &shape_data;
+	bulk_owner = 0;
+	bulk_first = 0;
+	bulk_texture_animation = FALSE;
 	
 	new Shape_Header_Chunk (this);
 
@@ -129,6 +141,48 @@ Shape_Chunk::Shape_Chunk (Chunk_With_Children * parent, ChunkShape &shp_dat)
 
 Shape_Chunk::~Shape_Chunk ()
 {
+}
+
+void Shape_Chunk::load_bulk()
+{
+	if (!bulk_owner || bulk_first) return;
+	Chunk * last = children;
+	while (last && last->next) last = last->next;
+	Parent_File = bulk_owner;
+	char * data = bulk_owner->read_bulk((char*)bulk_place);
+	for (char * p = data; !bulk_owner->error_code && p < data + bulk_place[1]; p += *(int *)(p + 8))
+		DynCreate(p);
+	delete [] data;
+	bulk_first = last ? last->next : children;
+	for (Chunk * c = bulk_first; c; c = c->next)
+		c->post_input_processing();
+	if (lookup_single_child("TEXTANIM")) bulk_texture_animation = TRUE;
+}
+
+void Shape_Chunk::unload_bulk()
+{
+	if (!bulk_first) return;
+	while (bulk_first)
+	{
+		Chunk * next = bulk_first->next;
+		delete bulk_first;
+		bulk_first = next;
+	}
+	ChunkShape * s = shape_data_store;
+	delete [] s->v_list; s->v_list = 0;
+	delete [] s->v_normal_list; s->v_normal_list = 0;
+	delete [] s->p_normal_list; s->p_normal_list = 0;
+	delete [] s->poly_list; s->poly_list = 0;
+	delete [] s->uv_list; s->uv_list = 0;
+	if (s->texture_fns)
+		for (int i = 0; i<s->num_texfiles; i++) delete [] s->texture_fns[i];
+	delete [] s->texture_fns; s->texture_fns = 0;
+	s->num_texfiles = 0;
+}
+
+BOOL Shape_Chunk::has_texture_animation()
+{
+	return bulk_texture_animation || lookup_single_child("TEXTANIM") != 0;
 }
 
 Shape_Chunk* Shape_Chunk::make_copy_of_chunk()

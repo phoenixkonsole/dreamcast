@@ -8110,7 +8110,6 @@ KEYFRAME_DATA Handle_First_Frame = {
 	{0,0,0,0,}, /* Next quat */
 	0,	/* Omega */
 	0,	/* oneoversinomega */
-	0,  /* oneoversequencelength */
 	65535, /* Time to next frame */
 	NULL, /* Pointer to next frame */
 };
@@ -8122,7 +8121,6 @@ KEYFRAME_DATA Barrel_Second_Frame = {
 	{0,0,0,0,}, /* Next quat */
 	0,	/* Omega */
 	0,	/* oneoversinomega */
-	0,  /* oneoversequencelength */
 	ONE_FIXED, /* Time to next frame */
 	NULL, /* Pointer to next frame */
 };
@@ -8134,7 +8132,6 @@ KEYFRAME_DATA Barrel_First_Frame = {
 	{0,0,0,0,}, /* Next quat */
 	0,	/* Omega */
 	0,	/* oneoversinomega */
-	0,  /* oneoversequencelength */
 	ONE_FIXED, /* Time to next frame */
 	&Barrel_Second_Frame, /* Pointer to next frame */
 };

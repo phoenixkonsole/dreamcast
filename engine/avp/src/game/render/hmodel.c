@@ -191,7 +191,6 @@ void New_Preprocess_Keyframe(KEYFRAME_DATA *this_keyframe, KEYFRAME_DATA *next_k
 	this_keyframe->omega=(unsigned short)ArcCos(cosom);
 
 	GLOBALASSERT(this_keyframe->Sequence_Length>0);
-	this_keyframe->oneoversequencelength=DIV_FIXED(one,(int)this_keyframe->Sequence_Length);
 
 }
 
@@ -779,7 +778,7 @@ void Process_Delta_Controller(SECTION_DATA *this_section_data,DELTA_CONTROLLER *
 	}
 			
 	/* Now, this_frame and next_frame are set, and working_timer<this_frame->Sequence_Length. */
-	lerp=MUL_FIXED(working_timer,this_frame->oneoversequencelength);
+	lerp=DIV_FIXED(working_timer,(int)this_frame->Sequence_Length);
 	
 	GetKeyFrameOffset(this_frame,output_offset);
 	if(next_frame->shift_offset)
@@ -1076,7 +1075,7 @@ void New_Analyse_Keyframe_Data(HMODELCONTROLLER *controller,SECTION_DATA *this_s
 	/* Now, this_frame and next_frame are set, and working_timer<this_frame->Sequence_Length. */
 	
 
-	lerp=MUL_FIXED(working_timer,this_frame->oneoversequencelength);
+	lerp=DIV_FIXED(working_timer,(int)this_frame->Sequence_Length);
 
 	{
 		KEYFRAME_DATA* next_frame=this_frame->Next_Frame;
@@ -3241,7 +3240,7 @@ void ReSnap(HMODELCONTROLLER *controller,SECTION_DATA *this_section_data, int el
 		GLOBALASSERT(working_timer>=0);
 		/* Now we should have a frame and a timer. */
 
-		lerp=MUL_FIXED(working_timer,this_frame->oneoversequencelength);
+		lerp=DIV_FIXED(working_timer,(int)this_frame->Sequence_Length);
 
 		GetKeyFrameOffset(this_frame,&this_section_data->target_offset);
 		
@@ -4343,7 +4342,7 @@ void Init_Tweening_ToTheMiddle_Recursion(SECTION_DATA *this_section_data, int ta
 		}
 		GLOBALASSERT(working_timer>=0);
 		/* Now we should have a frame and a timer. */
-		lerp=MUL_FIXED(working_timer,this_frame->oneoversequencelength);
+		lerp=DIV_FIXED(working_timer,(int)this_frame->Sequence_Length);
 
 		GetKeyFrameOffset(this_frame,&this_section_data->target_offset);
 		

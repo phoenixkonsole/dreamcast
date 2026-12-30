@@ -1,12 +1,13 @@
 /* The PowerVR2 as a program, for tests on the PC: the same three lists, depth 1/w, second colour. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <string.h>
 #include <math.h>
 #include "a_tex.h"
 #define W 640
 #define H 480
-typedef struct { int w, h, holes; uint8_t *p; } tex_t;
+typedef struct { int w, h, holes; uint8_t *p; size_t size; } tex_t;
 static tex_t tex[1024];
 static float depth[W * H];
 uint8_t a_picture[W * H * 3];
@@ -15,6 +16,7 @@ typedef struct { arState_t s; arVertex_t v[3]; } waiting_t;
 static waiting_t *list[2];
 static int count[2], room[2], open_, drawn;
 int a_triangles, a_blended;
+int a_wanted = 1;        /* 0: only counts, nobody looks at this picture */
 
 void AR_Init( void ) { }
 void AR_Background( uint32_t rgb ) { background = rgb; }
@@ -25,7 +27,7 @@ void AR_Begin( void )
 		return;
 	open_ = 1;
 	drawn = 0;
-	for ( i = 0; i < W * H; i++ )
+	for ( i = 0; i < W * H && a_wanted; i++ )
 	{
 		depth[i] = 0;
 		a_picture[i * 3] = background >> 16;
@@ -116,6 +118,8 @@ void AR_Triangles( const arState_t *s, const arVertex_t *v, int corners, const a
 {
 	int i;
 	drawn += n;
+	if ( !a_wanted )
+		return;
 	for ( i = 0; i < n; i++, t++ )
 	{
 		if ( s->list == AR_OPAQUE )
@@ -163,7 +167,8 @@ int AR_NewTexture( int w, int h, const uint8_t *rgba )
 		return 0;
 	tex[i].w = w;
 	tex[i].h = h;
-	tex[i].p = malloc( w * h * 4 );
+	tex[i].size = w * h * 4;
+	tex[i].p = mmap( NULL, w * h * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );   /* not in the heap: it is video memory */
 	memcpy( tex[i].p, rgba, w * h * 4 );
 	tex[i].holes = 0;
 	for ( k = 0; k < w * h; k++ )
@@ -172,7 +177,7 @@ int AR_NewTexture( int w, int h, const uint8_t *rgba )
 }
 int AR_NewPacked( const arPacked_t *p )
 {
-	uint8_t *rgba = malloc( p->tw * p->th * 4 );
+	static uint8_t rgba[1024 * 1024 * 4];
 	int x, y, t;
 	for ( y = 0; y < p->th; y++ )
 		for ( x = 0; x < p->tw; x++ )
@@ -185,7 +190,6 @@ int AR_NewPacked( const arPacked_t *p )
 			o[3] = p->format == AR_565 || c & 0x8000 ? 255 : 0;
 		}
 	t = AR_NewTexture( p->tw, p->th, rgba );
-	free( rgba );
 	return t;
 }
 void AR_UpdateTexture( int t, int x, int y, int w, int h, const uint8_t *rgba )
@@ -195,7 +199,7 @@ void AR_UpdateTexture( int t, int x, int y, int w, int h, const uint8_t *rgba )
 }
 void AR_FreeTexture( int t )
 {
-	free( tex[t].p );
+	munmap( tex[t].p, tex[t].size );
 	memset( &tex[t], 0, sizeof( tex[t] ) );
 }
 int AR_HasHoles( int t ) { return tex[t].holes; }

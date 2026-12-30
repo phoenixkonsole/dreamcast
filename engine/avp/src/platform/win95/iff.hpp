@@ -173,7 +173,7 @@ namespace IFF
 		inline bool operator ! () const { return !m_nID; }
 	};
 	
-	ID const ID_ANY(0U);
+	ID const ID_ANY((UINT32)0);
 	
 	#ifndef IFF_READ_ONLY
 	

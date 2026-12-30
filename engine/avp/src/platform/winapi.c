@@ -215,28 +215,10 @@ int AVPSetEndOfFile(HANDLE file)
 
 #ifndef _WIN32
 /* time in miliseconds */
+extern int A_Milliseconds(void);
 unsigned int timeGetTime()
 {
-	static struct timeval tv0;
-	struct timeval tv1;
-	int secs, usecs;
-	
-	if (tv0.tv_sec == 0) {
-		gettimeofday(&tv0, NULL);
-	
-		return 0;
-	}
-	
-	gettimeofday(&tv1, NULL);
-	
-	secs = tv1.tv_sec - tv0.tv_sec;
-	usecs = tv1.tv_usec - tv0.tv_usec;
-	if (usecs < 0) {
-		usecs += 1000000;
-		secs--;
-	}
-
-	return secs * 1000 + (usecs / 1000);
+	return A_Milliseconds();
 }
 
 unsigned int GetTickCount()

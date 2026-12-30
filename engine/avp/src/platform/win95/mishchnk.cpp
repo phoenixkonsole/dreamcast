@@ -424,6 +424,7 @@ File_Chunk::File_Chunk(const char * file_name)
 	error_code = 0;
 	object_array_size=0;
 	object_array=0;
+	bulk_file=0;
 
 	filename = new char [strlen(file_name) + 1];
 
@@ -459,6 +460,16 @@ File_Chunk::File_Chunk(const char * file_name)
 		return;
 	}	
 
+	if (!rifIsCompressed)
+	{
+		// the tree only, see read_bulk()
+		if (fread(&file_size_from_file, 1, 4, rif_file) != 4 || file_size_from_file > file_size) {
+			error_code = CHUNK_FAILED_ON_LOAD_NOT_RECOGNISED;
+			fclose(rif_file);
+			return;
+		}
+		file_size = file_size_from_file;
+	}
 	buffer = new char [file_size];
 
 	/* KJL 17:57:44 19/09/98 - if the rif is compressed, we must load the whole
@@ -480,18 +491,6 @@ File_Chunk::File_Chunk(const char * file_name)
 	}
 	else // the normal uncompressed approach:
 	{
-		if (fread(&file_size_from_file, 1, 4, rif_file) != 4) {
-			error_code = CHUNK_FAILED_ON_LOAD;
-			fclose(rif_file);
-			return;
-		}	
-
-		if (file_size != file_size_from_file) {
-			error_code = CHUNK_FAILED_ON_LOAD_NOT_RECOGNISED;
-			fclose(rif_file);
-			return;
-		}	
-
 		if (fread(buffer, 1, (file_size-12), rif_file) != (file_size-12)) {
 			error_code = CHUNK_FAILED_ON_LOAD;
 			fclose(rif_file);
@@ -500,7 +499,7 @@ File_Chunk::File_Chunk(const char * file_name)
 		buffer_ptr = buffer;
 	}
 
-	fclose(rif_file);
+	bulk_file = rif_file;
 	
 	// Process the RIF
 	// The start of the first chunk
@@ -538,6 +537,16 @@ File_Chunk::File_Chunk()
 
 	object_array_size=0;
 	object_array=0;
+	bulk_file=0;
+}
+
+char * File_Chunk::read_bulk(const char * place)
+{
+	const unsigned int* p = (const unsigned int*) place;
+	char * data = new char[p[1]];
+	if (!bulk_file || fseek(bulk_file, p[0], SEEK_SET) || fread(data, 1, p[1], bulk_file) != p[1])
+		error_code = CHUNK_FAILED_ON_LOAD;
+	return data;
 }
 
 
@@ -548,6 +557,8 @@ File_Chunk::~File_Chunk()
 
 	if(object_array)
 		free(object_array);
+	if(bulk_file)
+		fclose(bulk_file);
 }
 
 #define SAVE_USING_COMPRESSION 1

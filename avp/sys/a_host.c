@@ -3,6 +3,7 @@
  * A_STEPS="from-to:buttons[,x,y] ..." presses buttons in the pictures from..to (A B X Y S U D L R l r, l and r are
  * the triggers), A_SHOT="10 20" writes these pictures to A_SHOTDIR, A_FRAMES ends it, A_MS is the time of a picture. */
 #include <stdio.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
@@ -21,31 +22,20 @@ int A_Milliseconds( void )
 }
 int A_Pad( float *x, float *y )
 {
-	static const char names[] = "ABXYSUDLRlr";
-	const char *p = getenv( "A_STEPS" );
-	int pad = 0, a, b, n;
 	*x = *y = 0;
-	while ( p && *p )
-	{
-		if ( sscanf( p, "%d-%d:%n", &a, &b, &n ) >= 2 )
-		{
-			if ( frame >= a && frame <= b )
-			{
-				const char *q = p + n;
-				for ( ; *q && *q != ' ' && *q != ','; q++ )
-					if ( strchr( names, *q ) )
-						pad |= 1 << ( strchr( names, *q ) - names );
-				if ( *q == ',' )
-					sscanf( q, ",%f,%f", x, y );
-			}
-		}
-		p = strchr( p, ' ' );
-		p = p ? p + 1 : NULL;
-	}
-	return pad;
+	return A_Steps( getenv( "A_STEPS" ), frame, x, y );
+}
+static int wanted( int n )
+{
+	const char *p = getenv( "A_SHOT" );
+	for ( ; p && *p; p = strchr( p, ' ' ) ? strchr( p, ' ' ) + 1 : "" )
+		if ( atoi( p ) == n )
+			return 1;
+	return 0;
 }
 void A_Frame( void )
 {
+	extern int a_wanted;
 	const char *p = getenv( "A_SHOT" ), *d = getenv( "A_SHOTDIR" );
 	char name[256];
 	frame++;
@@ -62,13 +52,18 @@ void A_Frame( void )
 			}
 			printf( "[AVP] picture %d: %d triangles, %d blended\n", frame, a_triangles, a_blended );
 		}
+	a_wanted = wanted( frame + 1 );
 	if ( getenv( "A_FRAMES" ) && frame >= atoi( getenv( "A_FRAMES" ) ) )
 	{
 		A_Memory( "end" );
 		exit( 0 );
 	}
 }
-void A_Memory( const char *what ) { printf( "[AVP] %s: %d KB in use, picture %d\n", what, (int)( mallinfo2().uordblks + mallinfo2().hblkhd ) / 1024, frame ); fflush( stdout ); }
+void A_Memory( const char *what ) {
+	void ( *memdump )( const char * ) = dlsym( RTLD_DEFAULT, "memdump" );      /* a preloaded library for tests */
+	if ( memdump )
+		memdump( what );
+ printf( "[AVP] %s: %d KB in use, picture %d\n", what, (int)( mallinfo2().uordblks + mallinfo2().hblkhd ) / 1024, frame ); fflush( stdout ); }
 void A_Fatal( const char *t ) { printf( "[AVP] FATAL %s\n", t ); fflush( stdout ); abort(); }
 FILE *A_SaveOpen( const char *name, int write )
 {

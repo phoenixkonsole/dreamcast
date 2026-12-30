@@ -4,6 +4,7 @@
 #include "chunk.hpp"
 #include "chnktype.hpp"
 
+class File_Chunk;
 class Object_Animation_Sequence_Header_Chunk;
 class Object_Animation_Sequence_Frame_Chunk;
 class Object_Animation_Sequence_Chunk;
@@ -277,6 +278,13 @@ public:
 	Object_Animation_All_Sequence_Chunk (Chunk_With_Children * parent);
 	Object_Animation_All_Sequence_Chunk (Chunk_With_Children * const parent,const char *, const size_t);
 	~Object_Animation_All_Sequence_Chunk () {delete [] sequences;}
+	void load_bulk();	// see File_Chunk::read_bulk()
+	void unload_bulk();
+private:
+	File_Chunk * bulk_owner;
+	unsigned int bulk_place[2];
+	void take(const char * data);
+public:
 
 	virtual void fill_data_block (char *);
 	virtual size_t size_chunk ();

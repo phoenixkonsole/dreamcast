@@ -1,5 +1,6 @@
 #include "hierchnk.hpp"
 #include "animobs.hpp"
+#include "mishchnk.hpp"
 #include "list_tem.hpp"
 #include <math.h>
 
@@ -434,10 +435,40 @@ Object_Animation_All_Sequence_Chunk::Object_Animation_All_Sequence_Chunk(Chunk_W
 {
 	num_sequences=0;
 	sequences=0;
+	bulk_owner=0;
 }
 
 Object_Animation_All_Sequence_Chunk::Object_Animation_All_Sequence_Chunk(Chunk_With_Children * const parent,const char * data, const size_t)
 :Chunk(parent,"OBANALLS")
+{
+	num_sequences=0;
+	sequences=0;
+	bulk_owner=0;
+	if (!strncmp(data, "BULKDATA", 8))
+	{
+		bulk_owner = Parent_File;
+		memcpy(bulk_place, data + 12, 8);
+	}
+	else take(data);
+}
+
+void Object_Animation_All_Sequence_Chunk::load_bulk()
+{
+	if (!bulk_owner || sequences) return;
+	char * data = bulk_owner->read_bulk((char*)bulk_place);
+	if (!bulk_owner->error_code) take(data);
+	delete [] data;
+}
+
+void Object_Animation_All_Sequence_Chunk::unload_bulk()
+{
+	if (!bulk_owner) return;
+	delete [] sequences;
+	sequences=0;
+	num_sequences=0;
+}
+
+void Object_Animation_All_Sequence_Chunk::take(const char * data)
 {
 	num_sequences=*(int*)data;
 	data+=4;

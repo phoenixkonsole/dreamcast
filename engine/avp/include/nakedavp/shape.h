@@ -879,15 +879,9 @@ typedef struct txanimheader {
 
 */
 
+/* Turning and scaling are never used in the data: taken out, there are thousands of these. */
 typedef struct txanimframe {
 
-	int txf_flags;
-	int txf_scale;
-	int txf_scalex;
-	int txf_scaley;
-	int txf_orient;
-	int txf_orientx;
-	int txf_orienty;
 	int txf_numuvs;
 	int *txf_uvdata;
 	intptr_t txf_image; // SBF: 64HACK - needed to match TXANIMFRAME_MVS
@@ -899,13 +893,6 @@ typedef struct txanimframe {
 
 typedef struct txanimframe_mvs {
 
-	int txf_flags;
-	int txf_scale;
-	int txf_scalex;
-	int txf_scaley;
-	int txf_orient;
-	int txf_orientx;
-	int txf_orienty;
 	int txf_numuvs;
 
 	int **txf_uvdata;	/* Pointer to array of pointers to UV array per image */

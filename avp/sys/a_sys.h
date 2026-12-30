@@ -11,6 +11,7 @@ extern const char *a_base;                      /* folder of the game data, with
 void A_SysInit( void );
 int A_Milliseconds( void );
 int A_Pad( float *x, float *y );                /* PAD_*, the stick from -1 to 1, right and down */
+int A_Steps( const char *steps, int frame, float *x, float *y );    /* for tests */
 void A_Frame( void );                           /* after every picture */
 void A_Memory( const char *what );
 void A_Fatal( const char *text );

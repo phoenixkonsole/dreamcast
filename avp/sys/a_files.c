@@ -1,4 +1,5 @@
 /* Files of the game: read from the disc, settings and saved games in memory (a_save.c on the Dreamcast). */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,81 @@ static int find( char *o, int size, const char *name )
 	}
 	return 1;
 }
+#ifdef __DREAMCAST__
+/* The engine reads a few bytes at a time and jumps about, the drive wants long pieces: all files
+ * share some blocks in memory. */
+#include <kos/fs.h>
+#define BLOCK 32768
+#define BLOCKS 4
+static uint8_t blocks[BLOCKS][BLOCK] __attribute__( ( aligned( 32 ) ) );
+static struct { int file, number, used; } held[BLOCKS];
+typedef struct { file_t f; int id, at, size; } disc_t;
+static ssize_t discRead( void *c, char *o, size_t want )
+{
+	static int clock;
+	disc_t *d = c;
+	int done = 0, n, i, k, b;
+	if ( (int)want > d->size - d->at )
+		want = d->size - d->at;
+	while ( done < (int)want )
+	{
+		b = d->at / BLOCK;
+		for ( i = k = 0; i < BLOCKS && !( held[i].file == d->id && held[i].number == b ); i++ )
+			if ( held[i].used < held[k].used )
+				k = i;
+		if ( i == BLOCKS )
+		{
+			i = k;
+			held[i].file = 0;
+			fs_seek( d->f, b * BLOCK, SEEK_SET );
+			for ( n = 0; n < BLOCK && b * BLOCK + n < d->size; n += k )
+				if ( ( k = fs_read( d->f, blocks[i] + n, BLOCK - n ) ) <= 0 )
+					A_Fatal( "The disc cannot be read" );
+			held[i].file = d->id;
+			held[i].number = b;
+		}
+		held[i].used = ++clock;
+		n = BLOCK - d->at % BLOCK;
+		n = n > (int)want - done ? (int)want - done : n;
+		memcpy( o + done, blocks[i] + d->at % BLOCK, n );
+		done += n;
+		d->at += n;
+	}
+	return done;
+}
+static int discSeek( void *c, off_t *to, int from )
+{
+	disc_t *d = c;
+	int at = (int)*to + ( from == SEEK_CUR ? d->at : from == SEEK_END ? d->size : 0 );
+	if ( at < 0 || at > d->size )
+		return -1;
+	*to = d->at = at;
+	return 0;
+}
+static int discClose( void *c )
+{
+	disc_t *d = c;
+	fs_close( d->f );
+	free( d );
+	return 0;
+}
+static FILE *discOpen( const char *path )
+{
+	static int ids;
+	cookie_io_functions_t io = { discRead, NULL, discSeek, discClose };
+	file_t f = fs_open( path, O_RDONLY );
+	disc_t *d;
+	if ( f == FILEHND_INVALID )
+		return NULL;
+	d = malloc( sizeof( *d ) );
+	d->f = f;
+	d->id = ++ids;
+	d->at = 0;
+	d->size = fs_total( f );
+	return fopencookie( d, "rb", io );
+}
+#define fopen( path, mode ) discOpen( path )
+#endif
 FILE *A_SaveOpen( const char *name, int write );
 FILE *OpenGameFile( const char *name, int mode, int type )
 {
@@ -53,7 +129,7 @@ FILE *OpenGameFile( const char *name, int mode, int type )
 		return A_SaveOpen( name, mode != FILEMODE_READONLY );
 	f = find( path, sizeof( path ), name ) ? fopen( path, "rb" ) : NULL;
 	if ( !f )
-		printf( "[AVP] not there: %s\n", name );
+		printf( "[AVP] not there: %s (%p)\n", name, __builtin_return_address( 0 ) );
 	return f;
 }
 int CloseGameFile( FILE *f ) { return fclose( f ); }

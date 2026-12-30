@@ -747,7 +747,7 @@ void CopyShapeAnimationHeader(SHAPEHEADER* shpfrom,SHAPEHEADER* shpto)
 }
 
 // copies shape to msl
-CTM_ReturnType copy_to_mainshapelist(RIFFHANDLE h, Shape_Chunk * tmpshp, int flags,const ChunkObject* object)
+static CTM_ReturnType copy_loaded_to_mainshapelist(RIFFHANDLE h, Shape_Chunk * tmpshp, int flags,const ChunkObject* object)
 {
 	int local_max_index;
 	int * local_tex_index_nos;
@@ -1161,6 +1161,14 @@ CTM_ReturnType copy_to_mainshapelist(RIFFHANDLE h, Shape_Chunk * tmpshp, int fla
 	return list_pos;
 
 	#endif
+}
+
+CTM_ReturnType copy_to_mainshapelist(RIFFHANDLE h, Shape_Chunk * tmpshp, int flags,const ChunkObject* object)
+{
+	tmpshp->load_bulk();
+	CTM_ReturnType r = copy_loaded_to_mainshapelist(h, tmpshp, flags, object);
+	tmpshp->unload_bulk();
+	return r;
 }
 
 // load textures for environment
@@ -1862,13 +1870,6 @@ void SetupAnimOnTriangle(SHAPEHEADER* shp,TEXANIM* ta,int poly, int * local_tex_
 		for(int j=0;j<th->txa_numframes;j++)
 		{
 			tf=&th->txa_framedata[j];
-			tf->txf_flags=0;
-			tf->txf_scale=ONE_FIXED;
-			tf->txf_scalex=0;
-			tf->txf_scaley=0;
-			tf->txf_orient=0;
-			tf->txf_orientx=0;
-			tf->txf_orienty=0;
 			tf->txf_numuvs=3;
 			tf->txf_uvdata=(int*)PoolAllocateMem(6*sizeof(int));
 			if(j==fl->NumFrames)
@@ -1954,13 +1955,6 @@ void SetupAnimOnQuad(Shape_Chunk* sc,SHAPEHEADER* shp,TEXANIM* ta1,TEXANIM* ta2,
 		for(int j=0;j<th->txa_numframes;j++)
 		{
 			tf=&th->txa_framedata[j];
-			tf->txf_flags=0;
-			tf->txf_scale=ONE_FIXED;
-			tf->txf_scalex=0;
-			tf->txf_scaley=0;
-			tf->txf_orient=0;
-			tf->txf_orientx=0;
-			tf->txf_orienty=0;
 			tf->txf_numuvs=4;
 			tf->txf_uvdata=(int*)PoolAllocateMem(8*sizeof(int));
 			if(j==fl1->NumFrames)
@@ -2833,13 +2827,6 @@ BOOL copy_sprite_to_shapeheader (RIFFHANDLE h, SHAPEHEADER *& shphd,Sprite_Heade
 			int framefrom=j;
 			if(j==sac->NumFrames) framefrom=0;
 			tf=(txanimframe_mvs*)&th->txa_framedata[j];
-			tf->txf_flags=0;
-			tf->txf_scale=ONE_FIXED;
-			tf->txf_scalex=0;
-			tf->txf_scaley=0;
-			tf->txf_orient=0;
-			tf->txf_orientx=0;
-			tf->txf_orienty=0;
 			tf->txf_numuvs=4;
 			
 			tf->txf_uvdata=(int**)PoolAllocateMem((th->txa_num_mvs_images)*sizeof(int*));

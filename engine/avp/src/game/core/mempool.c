@@ -5,8 +5,10 @@
 
 #if USE_LEVEL_MEMORY_POOL
 
-#define MAX_NUM_MEMORY_BLOCK 64
-#define MEMORY_BLOCK_SIZE (8192*1024)
+/* 16 MB in all: small blocks, large requests get one of their own */
+#define MAX_NUM_MEMORY_BLOCK 512
+#define MEMORY_BLOCK_SIZE (64*1024)
+#define LARGE_REQUEST (8*1024)
 
 static char* MemoryBlocks[MAX_NUM_MEMORY_BLOCK];
 static int CurrentMemoryBlock =-1;
@@ -23,15 +25,14 @@ void* PoolAllocateMem(unsigned int amount)
 {
 	char* retval;
 
-	GLOBALASSERT(amount<=MEMORY_BLOCK_SIZE)
-	if (amount > MEMORY_BLOCK_SIZE)
-	{
-		// fatal error
-		return NULL;
-	}
-	
 	// align up
-	amount = (amount + 7) & ~7;
+	amount = (amount + 3) & ~3;
+
+	if (amount >= LARGE_REQUEST && amount > MemoryLeft)
+	{
+		if (CurrentMemoryBlock + 1 >= MAX_NUM_MEMORY_BLOCK) return NULL;
+		return MemoryBlocks[++CurrentMemoryBlock] = AllocateMem(amount);
+	}
 
 	if(amount>MemoryLeft)
 	{

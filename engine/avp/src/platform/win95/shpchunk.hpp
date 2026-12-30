@@ -83,6 +83,11 @@ public:
 
 	const ChunkShape shape_data;
 
+	// see File_Chunk::read_bulk()
+	void load_bulk();
+	void unload_bulk();
+	BOOL has_texture_animation();
+
 	Shape_Header_Chunk * get_header();
 
 	Shape_Chunk* make_copy_of_chunk();
@@ -120,6 +125,10 @@ public:
 	BOOL has_door;
 	
 private:
+	File_Chunk * bulk_owner;
+	unsigned int bulk_place[2];
+	Chunk * bulk_first;
+	BOOL bulk_texture_animation;
 
 	friend class Object_Chunk;
 	friend class Shape_Vertex_Chunk;

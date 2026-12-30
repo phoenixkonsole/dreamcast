@@ -385,23 +385,171 @@ def texts(d: bytes, game: str) -> bytes:
     return "".join('%d"%s"\n' % x for x in zip(numbers, found) if x[0]).encode("latin-1") + b"@"
 
 
+# ---- the models (RIF: a tree of blocks, 8 letters and the size with both)
+FOLDERS = {"REBSHAPE", "SUBSHAPE", "SHPMORPH", "SHPFRAGS", "OBJCHIER", "OBANSEQS", "OBANSEQC", "REBENVDT", "SPECLOBJ", "GAMEMODE"}
+EDITOR = {"SHPPCINF", "MATCHIMG", "BMPMD5ID", "OBJNOTES", "SHPZSPDT"}        # only for the tools of 1998
+SHAPE_OF_OBJECT, NUMBER_OF_SHAPE = 56, 20                # where in OBJHEAD1, SHPHEAD1
+SMALL = {"SHPHEAD1", "SHPEXTFL", "SHPCENTR"}                     # of a shape, needed before it is loaded
+
+
+def _branches(d: bytes, a: int, b: int) -> list[tuple[str, bytes]]:
+    out = []
+    while a + 12 <= b:
+        size = struct.unpack_from("<I", d, a + 8)[0]
+        if size < 12 or a + size > b:
+            raise DataError("a damaged model")
+        out.append((d[a:a + 8].rstrip(b"\0").decode("latin-1"), d[a + 12:a + size]))
+        a += size
+    return out
+
+
+def _block(name: str, data: bytes) -> bytes:
+    data += b"\0" * (-len(data) & 3)
+    return name.encode("latin-1").ljust(8, b"\0") + struct.pack("<I", len(data) + 12) + data
+
+
+def _fewer(frames: list[bytes]) -> list[int]:
+    """which frames are needed: the others lie between their neighbours, less than 0.6 degrees and 2 mm beside"""
+    turn = np.array([struct.unpack_from("<4f", f, 0) for f in frames])
+    move = np.array([struct.unpack_from("<3i", f, 16) for f in frames], float)
+    at = np.array([struct.unpack_from("<i", f, 28)[0] for f in frames], float)
+    marked = [struct.unpack_from("<i", f, 32)[0] != 0 for f in frames]
+    keep, i = [0], 0
+    while i < len(frames) - 1:
+        j = i + 1
+        while j + 1 < len(frames) and not marked[j]:
+            m, end = slice(i + 1, j + 1), turn[j + 1] if turn[i] @ turn[j + 1] >= 0 else -turn[j + 1]
+            w = ((at[m] - at[i]) / max(at[j + 1] - at[i], 1))[:, None]
+            q = turn[i] * (1 - w) + end * w
+            q /= np.maximum(np.linalg.norm(q, axis=1), 1e-9)[:, None]
+            if abs((q * turn[m]).sum(1)).min() < 1 - 0.0052 ** 2 / 2 or abs(move[i] * (1 - w) + move[j + 1] * w - move[m]).max() > 2:
+                break
+            j += 1
+        keep.append(j)
+        i = j
+    return keep
+
+
+def _sequences(d: bytes, times: dict) -> bytes:
+    """OBANSEQS, a block for every frame, as OBANALLS of the later program"""
+    out, many = b"", 0
+    for name, seq in _branches(d, 0, len(d)):
+        if name != "OBANSEQC":
+            continue
+        frames, head = {}, None
+        for kind, data in _branches(seq, 0, len(seq)):
+            if kind == "OBASEQHD":
+                head = struct.unpack_from("<3i", data, 0)
+            elif kind == "OBASEQFR":
+                at, ref, flags = struct.unpack_from("<3i", data, 28)
+                frames[ref] = data[:28] + struct.pack("<2i", at, flags)
+        if head is None or sorted(frames) != list(range(len(frames))):
+            raise DataError("a damaged animation")
+        frames = [frames[i] for i in range(len(frames))]
+        frames = [frames[i] for i in _fewer(frames)]
+        out += struct.pack("<I3i", len(frames), head[1], head[2], times.get(head[1:], 0)) + b"".join(frames)
+        many += 1
+    return struct.pack("<I", many) + out
+
+
+def _times(d: bytes) -> dict:
+    """the length of the sequences is only written in the uppermost part of a figure"""
+    out = {}
+    for name, seq in _branches(d, 0, len(d)):
+        head = time = None
+        for kind, data in _branches(seq, 0, len(seq)) if name == "OBANSEQC" else []:
+            if kind == "OBASEQHD":
+                head = struct.unpack_from("<3i", data, 0)
+            elif kind == "OBASEQTM":
+                time = struct.unpack_from("<i", data, 0)[0]
+        if head and time:
+            out.setdefault(head[1:], time)
+    return out
+
+
+def model(d: bytes) -> bytes:
+    """the tree without what is large; that is behind it, and in the tree BULKDATA says where"""
+    d = unhuff(d)
+    if d[:8] != b"REBINFF2":
+        raise DataError("not a model")
+    bulk = bytearray()
+    places: list[int] = []
+
+    def away(data: bytes) -> bytes:
+        places.append(len(bulk))
+        bulk.extend(data)
+        bulk.extend(b"\0" * (-len(bulk) & 31))
+        return _block("BULKDATA", b"BULK" + struct.pack("<I", len(data)))       # the first word is replaced below
+
+    def inside(name: str, data: bytes) -> bytes:
+        if name not in FOLDERS:
+            return _block(name, data)
+        return _block(name, b"".join(inside(n, x) for n, x in _branches(data, 0, len(data)) if n not in EDITOR))
+
+    def figure(data: bytes, times: dict | None) -> bytes:
+        parts = _branches(data, 0, len(data))
+        if times is None:       # above the uppermost part
+            return b"".join(_block(n, figure(x, dict(next((_times(y) for m, y in _branches(x, 0, len(x)) if m == "OBANSEQS"), {}))))
+                            if n == "OBJCHIER" else _block(n, x) for n, x in parts)
+        out = b""
+        for n, x in parts:
+            if n == "OBANSEQS":
+                n, x = "OBANALLS", away(_sequences(x, times))
+            elif n == "OBJCHIER":
+                x = figure(x, times)
+            out += _block(n, x)
+        return out
+
+    parts = _branches(d, 12, len(d))
+    # the shapes of a figure are read in the order of its objects
+    order = {}
+    for name, data in parts:
+        if name == "RBOBJECT":
+            for n, x in _branches(data, 0, len(data)):
+                if n == "OBJHEAD1":
+                    order.setdefault(struct.unpack_from("<i", x, SHAPE_OF_OBJECT)[0], len(order))
+    if any(name == "OBJCHIER" for name, _ in parts):
+        def rank(part):
+            if part[0] != "REBSHAPE":
+                return 0
+            head = next(x for n, x in _branches(part[1], 0, len(part[1])) if n == "SHPHEAD1")
+            return 1 + order.get(struct.unpack_from("<i", head, NUMBER_OF_SHAPE)[0], len(order))
+        parts.sort(key=rank)
+    tree = b""
+    for name, data in parts:
+        if name == "REBSHAPE":
+            inner = [(n, x) for n, x in _branches(data, 0, len(data)) if n not in EDITOR]
+            tree += _block(name, b"".join(inside(n, x) for n, x in inner if n in SMALL) +
+                           away(b"".join(inside(n, x) for n, x in inner if n not in SMALL)))
+        elif name == "OBJCHIER":
+            tree += _block(name, figure(data, None))
+        elif name not in EDITOR:
+            tree += inside(name, data)
+    start = len(tree) + 12 + 31 & ~31
+    pieces, at = tree.split(b"BULKDATA\x14\0\0\0BULK"), 0
+    if len(pieces) != len(places) + 1:
+        raise DataError("a damaged model")
+    tree = pieces[0] + b"".join(b"BULKDATA\x14\0\0\0" + struct.pack("<I", start + p) + x for p, x in zip(places, pieces[1:]))
+    return (b"REBINFF2" + struct.pack("<I", len(tree) + 12) + tree).ljust(start, b"\0") + bytes(bulk)
+
+
 # ---- what the Marine demo does not have, but the menus of the later program ask for
 def _letters(tall: np.ndarray) -> np.ndarray:
     """a small font in the cells of aa_font from the large capitals of IntroFont (30x21 each)"""
     out = np.zeros((256, 256, 4), np.uint8)
     out[..., 3] = 255
     grey = tall[..., :3].max(2).astype(np.float32)
-    high, scale = 21, 0.62
+    high, scale = 21, 0.5
     for c in range(33, 32 + len(grey) // high):
         cell = grey[1 + (c - 32) * high:1 + (c - 32) * high + high - 1]
-        n = 12
+        n = 10
         small = np.zeros((n, 15), np.float32)
         for y in range(n):
             for x in range(15):
                 y0, x0 = y / scale, x / scale
                 part = cell[int(y0):max(int(y0) + 1, int(np.ceil(y0 + 1 / scale))), int(x0):int(np.ceil(x0 + 1 / scale))]
                 small[y, x] = part.mean() if part.size else 0
-        small = (small * 1.25).clip(0, 255)
+        small = (small * 1.4).clip(0, 255)
         for code in (c, c + 32) if 65 <= c <= 90 else (c,):
             y, x = 1 + (code - 32 >> 4) * 16, 1 + (code - 32 & 15) * 16
             out[y + 1:y + 1 + n, x:x + 15, :3] = small[..., None]
@@ -476,7 +624,7 @@ def convert(names: list[str], read, progress=lambda part, text: None, pool=None)
                 banks[low] = split_bank(data)
         elif folder in ("avp_rifs", "avp_huds", "alienavp_huds") and low.endswith(".rif") or \
                 folder in ("fastfile", "alienfastfile") and not low.endswith(".ffl"):
-            out[low] = read(name)
+            out[low] = model(read(name)) if low.endswith(".rif") else read(name)
         elif low == TEXT[game]:
             out[low] = texts(read(name), game)
     _add_missing(archives)

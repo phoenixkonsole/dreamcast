@@ -895,6 +895,7 @@ SECTION * Global_Hierarchy_Store::build_hierarchy (Object_Hierarchy_Chunk * ohc,
 	Object_Animation_All_Sequence_Chunk* all_seq=Get_Object_Animation_All_Sequence_Chunk(ohc);
 	if(all_seq)
 	{
+		all_seq->load_bulk();
 		currsection->num_sequences=all_seq->num_sequences;
 		currsection->sequence_array = 0;
 		if(all_seq->num_sequences)
@@ -994,7 +995,7 @@ SECTION * Global_Hierarchy_Store::build_hierarchy (Object_Hierarchy_Chunk * ohc,
 					if (frame_no<seq->num_frames)
 					{
 						//calculate sequence length , making sure it doesn't overflow an unsigned short
-						kfd->Sequence_Length =(unsigned short) std::min(seq->frames[frame_no].at_frame_no - this_frame_no,65535);
+						kfd->Sequence_Length =(unsigned short) std::min((int)(seq->frames[frame_no].at_frame_no - this_frame_no),65535);
 					}
 					else
 					{
@@ -1073,6 +1074,7 @@ SECTION * Global_Hierarchy_Store::build_hierarchy (Object_Hierarchy_Chunk * ohc,
 			}
 		
 		}
+		all_seq->unload_bulk();
 	}
 	else
 	{
@@ -1987,7 +1989,7 @@ BOOL copy_rif_data (RIFFHANDLE h, int flags,int progress_start,int progress_inte
 					#endif
 
 					int AnimationShape=-1;
-					if (shplif()->lookup_single_child("TEXTANIM"))
+					if (shplif()->has_texture_animation())
 					{
 						AnimationShape=list_pos;
 					}
@@ -2068,7 +2070,7 @@ BOOL copy_rif_data (RIFFHANDLE h, int flags,int progress_start,int progress_inte
 						}
 						#if 1
 						int AnimationShape=-1;
-						if (shplif()->lookup_single_child("TEXTANIM"))
+						if (shplif()->has_texture_animation())
 						{
 							AnimationShape=list_pos;
 						}
