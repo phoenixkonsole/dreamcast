@@ -62,12 +62,14 @@ class Asset:
             raise PakError(f"{self.path}: large data in an unknown form")
         if flags & 0x20:                        # not there
             return b""
-        if flags & 0x40 or not flags & 0x501:
+        if flags & 0x40 or not flags & 0xD01:
             data = r.take(size)
         else:
             stem = self.path.rsplit(".", 1)[0]
-            other = stem + (".ubulk" if flags & 0x100 else ".uexp")
+            other = stem + (".uptnl" if flags & 0x800 else ".ubulk" if flags & 0x100 else ".uexp")      # the largest pictures can lie in a file that may be missing
             source = self.loader.source
+            if flags & 0x800 and other not in source.entries:
+                return b""
             if flags & 0x100 or other in source.entries:
                 whole = source.read(other)
             else:
@@ -154,7 +156,7 @@ def pixels(form: str, data: bytes, w: int, h: int) -> np.ndarray:
             out[..., 1] = _ramp(b[:, 8:]) if form == "PF_BC5" else out[..., 0]
             out[..., 2] = out[..., 0] if form == "PF_BC4" else np.sqrt(np.clip(1 - (out[..., 0] / 127.5 - 1) ** 2 - (out[..., 1] / 127.5 - 1) ** 2, 0, 1)) * 127.5 + 127.5
         return out.reshape(bh, bw, 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(bh * 4, bw * 4, 4)[:h, :w].astype(np.uint8)
-    each = {"PF_B8G8R8A8": 4, "PF_R8G8B8A8": 4, "PF_G8": 1, "PF_A8": 1}.get(form)
+    each = {"PF_B8G8R8A8": 4, "PF_R8G8B8A8": 4, "PF_G8": 1, "PF_A8": 1, "PF_FloatRGBA": 8}.get(form)
     if not each:
         raise PakError(f"pixel format {form} is not supported")
     if len(b) != w * h * each:
@@ -162,6 +164,9 @@ def pixels(form: str, data: bytes, w: int, h: int) -> np.ndarray:
     b = b.reshape(h, w, each)
     if form == "PF_B8G8R8A8":
         return b[..., [2, 1, 0, 3]].copy()
+    if form == "PF_FloatRGBA":                  # brighter than white is possible: cut off
+        f = np.nan_to_num(b.reshape(-1).copy().view("<f2").astype(np.float32), posinf=1, neginf=0).reshape(h, w, 4).clip(0, 1)
+        return (np.concatenate([f[..., :3] ** (1 / 2.2), f[..., 3:]], -1) * 255 + .5).astype(np.uint8)
     if form == "PF_G8":
         return np.concatenate([b, b, b, np.full_like(b, 255)], -1)
     if form == "PF_A8":
@@ -339,11 +344,11 @@ def _static_level(a, at, n, materials):
     if len(index) and index.max() >= n:
         raise PakError(f"{a.path}: triangles with points that do not exist")
     # the parts stand before the points: material, first, triangles, lowest and highest point, two switches; then one number
-    for k, gap in ((k, gap) for k in range(1, 65) for gap in (4, 12, 14)):    # later versions say more between
-        s = at - gap - 28 * k
+    for k, gap, wide in ((k, gap, wide) for k in range(1, 65) for gap in (4, 12, 14) for wide in (7, 8, 9)):    # later versions say more between, and one or two switches more since 4.25
+        s = at - gap - 4 * wide * k
         if s < 4 or struct.unpack_from("<i", b, s - 4)[0] != k:
             continue
-        rows = np.frombuffer(b, "<i4", 7 * k, s).reshape(k, 7)
+        rows = np.frombuffer(b, "<i4", wide * k, s).reshape(k, wide)
         if rows[:, 2].sum() * 3 == len(index) and (rows[:, 1] == np.cumsum([0, *rows[:-1, 2] * 3])).all() and (rows[:, 5:] >> 1 == 0).all():
             break
     else:
@@ -413,6 +418,24 @@ def _all(b, what, at):
         at += 1
 
 
+def _weights(r, n, path):
+    """For every point: the numbers of its bones, and how much each of them pulls"""
+    at = r.at
+    any_, k, all_, count, long, one, size = r.get("iiiiiii")
+    if any_ == 0 and 1 <= k <= 12 and all_ == k * n and count == n and long in (0, 1) and one == 1 and size == n * k * (2 + long):      # since 4.25
+        raw = np.frombuffer(r.take(size), np.uint8).reshape(n, -1)
+        return raw[:, :2 * k].copy().view("<u2") if long else raw[:, :k], raw[:, -k:]
+    r.at = at
+    many, count = r.get("ii")
+    if count in (8, 16) and count != n:     # since 4.24 the size is said twice
+        count = r.get("i")
+    each, again = r.get("ii")
+    if many not in (0, 1) or count != n or again != n or each != (16 if many else 8):
+        raise PakError(f"{path}: weights in an unknown form")
+    d = np.frombuffer(r.take(each * n), np.uint8).reshape(n, each)
+    return d[:, :each // 2], d[:, each // 2:]
+
+
 def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
     """The finest level of detail."""
     a = Asset(loader, path, name, ("SkeletalMesh",))
@@ -464,13 +487,7 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
             raise PakError(f"{path}: points in an unknown form")
         normals, uv = _apart(r, n, sets, path)
         r.take(2)
-        many, count = r.get("ii")
-        if count in (8, 16) and count != n:     # since 4.24 the size is said twice
-            count = r.get("i")
-        each, again = r.get("ii")
-        if many not in (0, 1) or count != n or again != n or each != (16 if many else 8):
-            raise PakError(f"{path}: weights in an unknown form")
-        carried = np.frombuffer(r.take(each * n), np.uint8).reshape(n, each)
+        carried = _weights(r, n, path)
     else:
         d, after = np.frombuffer(b, np.uint8, stride * n, v + 8).reshape(n, stride), v + 8 + stride * n
         sets, full, many = struct.unpack_from("<iii", b, v - 36)
@@ -485,8 +502,9 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
         points = d[:, 8 + inside:20 + inside].copy().view("<f4")
         uv = d[:, 20 + inside:20 + inside + (8 if full else 4)].copy().view("<f4" if full else "<f2").astype(np.float32)
         normals = _normals(d[:, 4:8])
-    k = 8 if many else 4
-    local, weights = carried[:, :k].astype(np.int64), carried[:, k:2 * k].astype(np.int64)
+        k = 8 if many else 4
+        carried = carried[:, :k], carried[:, k:2 * k]
+    local, weights = (x.astype(np.int64) for x in carried)
     if (np.abs(weights.sum(1) - 255) > 3).any():
         raise PakError(f"{path}: weights do not add up")
     if not np.isfinite(points).all():
@@ -504,9 +522,9 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
                     continue
                 table = np.frombuffer(b, "<u2", m, at + gap + 4).astype(np.int64)
                 hard, soft, most = struct.unpack_from("<iii", b, end)
-                if not (1 <= most <= 8 and hard + soft <= n - base):    # since 4.13 one number less
+                if not (1 <= most <= 12 and hard + soft <= n - base):    # since 4.13 one number less
                     soft, most = 0, soft
-                if table.max() < len(skeleton.names) and len(set(table.tolist())) == m and hard >= 0 and soft >= 0 and 0 < hard + soft <= n - base and 1 <= most <= 8:
+                if table.max() < len(skeleton.names) and len(set(table.tolist())) == m and hard >= 0 and soft >= 0 and 0 < hard + soft <= n - base and 1 <= most <= 12:
                     part, on = local[base:base + hard + soft], weights[base:base + hard + soft] > 0
                     if part[on].max() < m:
                         return table[np.minimum(part, m - 1)], hard + soft, end
@@ -577,7 +595,7 @@ def movement(loader, path, name=None) -> Movement:
     if r.get("i") != 1:
         raise PakError(f"{path}: movement without packed data")
     listed = [t.f.get("BoneTreeIndex", 0) for t in a.values.get("TrackToSkeletonMapTable", []) if isinstance(t, Struct)]
-    if later := _later_movement(a, r, frames, seconds):
+    if later := _newest_movement(a, r, seconds) or _later_movement(a, r, frames, seconds):
         return later
     keys, places, turns, sizes = r.get("BBBB")
     if keys not in (0, 1):
@@ -605,6 +623,82 @@ def movement(loader, path, name=None) -> Movement:
             except PakError as e:
                 error = e
     raise error
+
+
+def _newest_movement(a, r, seconds):
+    """Since 4.25: the packed data in one piece, the names of what packed it, and only then how. None: another form."""
+    start = r.at
+    try:
+        r.take(4)
+        bones = np.array(r.get("i" * r.count(4)), dtype=np.int64).reshape(-1)
+        for _ in range(r.count(8)):             # names of curves
+            a.loaded.package._name(r)
+        size, away = r.get("ii")
+        if away or size < 0:
+            raise PakError("elsewhere")
+        data, codec = r.take(size), r.string()
+        r.string()
+        r.take(r.count(1))
+        frames = r.get("i")
+        keys, places, turns, _ = r.get("BBBB")
+        stream, both, sizes, _ = r.get("iiii")
+        if not 0 < frames <= 65535 or 4 * both + 4 * sizes + stream != size or len(bones) == 0 or both not in (2 * len(bones), 4 * len(bones)):
+            raise PakError("another form")
+    except (PakError, struct.error):
+        r.at = start
+        return None
+    offsets = np.frombuffer(data, "<i4", both).reshape(len(bones), -1).astype(np.int64)
+    out, rest = Movement(a.name, frames, seconds, bones), data[4 * (both + sizes):]
+    if keys == 2 and offsets.shape[1] == 2:
+        return _own_tracks(out, rest, offsets, a.path)
+    if keys > 1 or places > 1 or offsets.shape[1] != 4:
+        raise PakError(f"{a.path}: movement packed by {codec} in the forms {keys} {places} {turns}, not supported")
+    return _tracks(out, rest, offsets, keys, turns, a.path)
+
+
+def _own_tracks(out, data, offsets, path):
+    """Every track says itself how it is packed: how many keys, which of the three numbers are there, whether it has times."""
+    def track(at, turn):
+        if at < 0:
+            return np.zeros(1), np.array([[0, 0, 0, 1.]] if turn else [[0, 0, 0.]], np.float32)
+        q = Reader(data, int(at))
+        head = q.get("I")
+        n, there, timed, form = head & 0xFFFFFF, [k for k in range(3) if head >> 24 + k & 1], head >> 27 & 1, head >> 28
+        if not 0 < n <= out.frames:
+            raise PakError(f"{path}: track of a movement in an unknown form")
+        v = np.zeros((n, 3), np.float32)
+        if form == 6:
+            pass
+        elif form == 0 and turn:
+            v = np.frombuffer(q.take(16 * n), "<f4").reshape(n, 4)
+        elif form in (0, 1):
+            use = there if there and not turn else [0, 1, 2]
+            v[:, use] = np.frombuffer(q.take(4 * n * len(use)), "<f4").reshape(n, -1)
+        elif form == 2:
+            v[:, there] = np.frombuffer(q.take(2 * n * len(there)), "<u2").reshape(n, -1).astype(np.float32) - (32767 if turn else 255)
+            v /= 32767 if turn else 1
+        elif form in (3, 4):
+            low, wide = np.zeros(3, np.float32), np.zeros(3, np.float32)
+            for k in there if form == 3 else ():
+                low[k], wide[k] = q.get("ff")
+            raw = np.frombuffer(q.take(4 * n), "<u4")
+            v = np.stack([(raw >> 21).astype(np.float32) / 1023 - 1, (raw >> 10 & 2047).astype(np.float32) / 1023 - 1, (raw & 1023).astype(np.float32) / 511 - 1], 1)
+            v = v * wide + low if form == 3 else v
+        else:
+            raise PakError(f"{path}: track packed in form {form}, not supported")
+        if turn and v.shape[1] == 3:
+            v = np.concatenate([v, np.sqrt(np.clip(1 - (v ** 2).sum(1, keepdims=True), 0, 1))], 1)
+        if not np.isfinite(v).all() or turn and not np.allclose(np.linalg.norm(v, axis=1), 1, atol=.03):
+            raise PakError(f"{path}: movement does not make sense")
+        t = np.linspace(0, out.frames - 1, n) if n > 1 else np.zeros(1)
+        if timed and n > 1:
+            q.at = q.at + 3 & ~3
+            t = np.frombuffer(q.take(n * (1 if out.frames < 256 else 2)), "<u1" if out.frames < 256 else "<u2").astype(np.float64)
+            if (np.diff(t) <= 0).any() or t[-1] >= out.frames:
+                raise PakError(f"{path}: times of a movement are not in order")
+        return t, v
+    out.tracks = [(track(p, False), track(t, True)) for p, t in offsets]
+    return out
 
 
 def _later_movement(a, r, frames, seconds):
@@ -974,9 +1068,46 @@ def _ground(things, loader, path, i, pictures):
 
 
 def level(loader, path, near=None) -> tuple[list[Placed], dict]:
+    """A level together with those it loads while it runs, wherever they stand."""
+    out, extra, todo, seen = [], None, [(path, np.eye(4))], set()
+    while todo:
+        path, at = todo.pop(0)
+        if path in seen:
+            continue
+        seen.add(path)
+        things, more = _one_level(loader, path, near and (lambda m, at=at: near(at @ m)))
+        for x in things:
+            x.matrix = at @ x.matrix
+        out += things
+        more["points"] = [(k, at @ m) for k, m in more["points"]]
+        more["lamps"] = [((at @ np.array([*p, 1.0]))[:3], c, r) for p, c, r in more["lamps"]]
+        if extra is None:
+            extra = more
+        else:
+            extra["light"], extra["start"] = extra["light"] or more["light"], extra["start"] if extra["start"] is not None or more["start"] is None else at @ more["start"]
+            for k in ("points", "left out", "lamps"):
+                extra[k] += more[k]
+        l = loader.load(path)
+        for i in range(1, len(l.package.exports) + 1):
+            if l.kind(i).startswith("LevelStreaming"):
+                v = l.tagged(l.body(i))
+                world, t = v.get("WorldAsset"), v.get("LevelTransform")
+                there = loader.find(world.f["AssetPathName"].rsplit(".", 1)[0]) if isinstance(world, Struct) else None
+                if not there:
+                    extra["left out"].append(f"{l.package.exports[i - 1].name}: level not in the files")
+                    continue
+                m = np.eye(4)
+                if isinstance(t, Struct):
+                    r, p = t.f["Rotation"].f, t.f["Translation"].f
+                    m = matrices(np.array([[r.get(k, float(k == "W")) for k in "XYZW"]]), np.array([[p.get(k, 0.0) for k in "XYZ"]]))[0]
+                todo.append((there, at @ m))
+    return out, extra
+
+
+def _one_level(loader, path, near=None) -> tuple[list[Placed], dict]:
     """Models with their places, and light, start, points of interest and what was left out. near(matrix): whether a place is wanted."""
     l = loader.load(path)
-    p, out, extra = l.package, [], {"light": None, "start": None, "points": [], "left out": []}
+    p, out, extra = l.package, [], {"light": None, "start": None, "points": [], "left out": [], "lamps": []}
     t, pictures, want = Things(loader), {}, near or (lambda m: True)
     for i, e in enumerate(p.exports, 1):
         kind = l.kind(i)
@@ -1010,6 +1141,11 @@ def level(loader, path, near=None) -> tuple[list[Placed], dict]:
                 c, d = v.get("LightColor", (None,))[0], t.matrix(path, i)[:3, 0]
                 if v.get("Intensity", (3.14,))[0] > 0 and d[2] < 0:     # others are turned by the game while it runs
                     extra["light"] = d, tuple(c.f[k] / 255 for k in "RGB") if isinstance(c, Struct) else (1.0, 1.0, 1.0), v.get("Intensity", (3.14,))[0]
+            elif kind in ("PointLightComponent", "SpotLightComponent"):
+                v, m = t.values(path, i), t.matrix(path, i)
+                if want(m):
+                    c = v.get("LightColor", (None,))[0]
+                    extra["lamps"].append((m[:3, 3], tuple(c.f[k] / 255 for k in "RGB") if isinstance(c, Struct) else (1.0, 1.0, 1.0), float(v.get("AttenuationRadius", (1000.0,))[0])))
             elif kind == "PlayerStart" or "Spawn" in kind or "TargetPoint" in kind:
                 root = t.index(t.values(path, i).get("RootComponent"))
                 if root:

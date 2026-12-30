@@ -286,6 +286,11 @@ def PrintText(vm, me, world, s, *_):
 
 
 @native
+def PlaySound2D(vm, me, world, what, *_):
+    vm.sounds.append(what.get().name if what.get() is not None else "None")
+
+
+@native
 def GetGameTimeInSeconds(vm, me, *_):
     return f32(vm.time)
 

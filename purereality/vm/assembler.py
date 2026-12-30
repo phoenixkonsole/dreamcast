@@ -113,12 +113,13 @@ class Maker:
         return out + b"\x53", mem + 1
 
     def field(self, name, kind, flags):
+        kind, _, inner = kind.partition("#")        # a list says what is in it
         out = self.n(kind) + self.n(name) + P("<IiiQ", 0, 1, 4, flags) + bytes(2) + self.n("None") + b"\0"
         k = kind.split(":")[0]
-        return out + (bytes(6) if k == "BoolProperty" else bytes(4) if k in ("ObjectProperty", "DelegateProperty", "MulticastInlineDelegateProperty") else self.field(name, "IntProperty", 0) if k == "ArrayProperty" else b"")
+        return out + (bytes(6) if k == "BoolProperty" else bytes(4) if k in ("ObjectProperty", "DelegateProperty", "MulticastInlineDelegateProperty") else self.field_(name, inner or "IntProperty", 0) if k == "ArrayProperty" else b"")
 
     def field_(self, name, kind, flags):
-        if ":" in kind:
+        if ":" in kind and "#" not in kind:
             k, detail = kind.split(":")
             return self.n(k) + self.n(name) + P("<IiiQ", 0, 1, 4, flags) + bytes(2) + self.n("None") + b"\0" + P("<i", self.struct(detail))
         return self.field(name, kind, flags)

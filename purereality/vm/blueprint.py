@@ -78,11 +78,15 @@ class Loader:
     """source: a Pak or a Folder of ue4scan. Loads packages when they are needed, also those that others refer to."""
 
     def __init__(self, source):
-        self.source, self.packages, self.notes, self.ends = source, {}, [], {}
+        self.source, self.packages, self.notes, self.ends, self.logic = source, {}, [], {}, {}
         for name in source.entries:
             low = name.replace("\\", "/")
             if low.lower().endswith((".uasset", ".umap")):
                 self.ends[low.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()] = self.ends.get(low.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower(), []) + [name]
+
+    def supply(self, classes: dict):
+        """Classes that a game has in C++, written again with logic.py: name -> Class. Before anything is loaded."""
+        self.logic.update(classes)
 
     def find(self, path: str) -> str | None:
         """/Game/Maps/Level1 -> the file of that package."""
@@ -111,7 +115,7 @@ class Loader:
                 return self.load(file).classes.get(imp.name, imp.name)
             except PakError as e:
                 self.notes.append(f"{file}: {e}")
-        return imp.name
+        return self.logic.get(imp.name, imp.name)
 
 
 class Loaded:
@@ -247,7 +251,7 @@ class Loaded:
             r.take(4)
             self._field(r)
         elif k in ("Array", "Set"):
-            self._field(r)
+            detail = self._field(r).kind
         elif k == "Map":
             self._field(r)
             self._field(r)
@@ -312,6 +316,9 @@ class Loaded:
             return r.string()
         if k in ("Object", "Class", "Interface"):
             return self.object(Ref(r.get("i")))
+        if k == "SoftObject":                   # a name and a part: loaded only when it is needed
+            path = self.package._name(r)
+            return Struct("SoftObjectPath", {"AssetPathName": path, "SubPathString": r.string()}) if path != "None" else None
         if k == "Struct" and detail in FIELDS:
             names = FIELDS[detail]
             if detail == "Transform":

@@ -81,12 +81,12 @@ def test_strips_keep_every_triangle_and_its_side():
     assert sum(map(len, C.strips(grid(20)[1]))) < 1.4 * len(grid(20)[1])
 
 
-def body(new=False, signed=False, full=False):
+def body(new=False, signed=False, full=False, more=0):
     p, t = grid(6)
     n, nrm, uv = len(p), np.tile(np.array([0, 0, 127 if signed else 255, 0], np.uint8), (36, 1)), (p[:, :2] / 50).astype("<f4" if full else "<f2")
     nrm[:, :2] = 0 if signed else 128
     each = 8 if full else 4
-    b = b"\7" * 20 + P("<i7i", 1, 0, 0, len(t), 0, n - 1, 1, 0) + P("<f", 0)
+    b = b"\7" * 20 + P("<i7i", 1, 0, 0, len(t), 0, n - 1, 1, 0) + P("<i", 1) * more + P("<f", 0)
     b += P("<4i", 12, n, 12, n) + p.astype("<f4").tobytes() + b"\1\0" + P("<i", 1)
     if new:
         b += P("<3i", n, full, 0) + P("<2i", 8, n) + np.concatenate([nrm, nrm], 1).tobytes() + P("<2i", each, n) + uv.tobytes()
@@ -109,6 +109,94 @@ def test_model(monkeypatch, new, signed, full):
         give(monkeypatch, b[:end])
         with pytest.raises(A.PakError):
             A.static_mesh(None, "x")
+
+
+# ------------------------------------------- what is new since 4.25
+@pytest.mark.parametrize("more", [1, 2])
+def test_model_with_more_switches(monkeypatch, more):
+    give(monkeypatch, body(True, True, False, more))
+    m, = A.static_mesh(None, "x")
+    assert len(m.parts) == 1 and (m.parts[0][1] == grid(6)[1]).all()
+
+
+@pytest.mark.parametrize("long, k", [(0, 4), (1, 4), (0, 8), (1, 12)])
+def test_weights_with_long_numbers(long, k):
+    rng, n = np.random.default_rng(3), 20
+    bones, pull = rng.integers(0, 300 if long else 200, (n, k)), rng.integers(0, 255, (n, k)).astype(np.uint8)
+    b = P("<7i", 0, k, k * n, n, long, 1, n * k * (2 + long)) + b"".join(bones[i].astype("<u2" if long else "<u1").tobytes() + pull[i].tobytes() for i in range(n))
+    r = A.Reader(b, 0)
+    x, w = A._weights(r, n, "x")
+    assert (x == bones).all() and (w == pull).all() and r.at == len(b)
+    old = P("<4i", k == 8, n, 2 * k, n) + np.concatenate([bones, pull], 1).astype(np.uint8).tobytes()
+    if k <= 8:                                  # as before
+        x, w = A._weights(A.Reader(old, 0), n, "x")
+        assert (x == bones % 256).all() and (w == pull).all()
+    with pytest.raises(A.PakError):
+        A._weights(A.Reader(b[:-3], 0), n, "x")
+
+
+def packed(frames=30):
+    """A movement of two bones as since 4.25: every track says itself how it is packed"""
+    t = np.linspace(0, 1, frames)
+    q = np.stack([np.sin(t), 0 * t, 0 * t], 1).astype(np.float32)
+    parts = [P("<I", 1 | 0 << 24 | 0 << 28) + P("<3f", 1, 2, 3),                                                     # one place
+             P("<I", frames | 1 << 24 | 2 << 28) + (np.round(q[:, 0] * 32767) + 32767).astype("<u2").tobytes(),       # turns about x in 16 bits
+             P("<I", 2 | 7 << 24 | 1 << 27) + P("<6f", 0, 0, 0, 10, 20, 30) + bytes([0, frames - 1]),                 # two places with times
+             None]
+    data, at = b"", []
+    for p in parts:
+        at.append(len(data) if p else -1)
+        data += (p or b"") + b"\0" * (-len(p or b"") % 4)
+    size = 16 + len(data)
+    whole = P("<4i", *at) + data
+    word = lambda s: P("<i", len(s) + 1) + s.encode() + b"\0"         # noqa: E731
+    return P("<i", 7) + P("<3i", 2, 0, 1) + P("<i", 0) + P("<2i", size, 0) + whole + word("Codec") + word("Curves") + P("<i", 0) + P("<i", frames) + bytes([2, 1, 1, 0]) + P("<4i", len(data), 4, 0, 0)
+
+
+def test_movement_with_tracks_that_say_how(monkeypatch):
+    b = packed()
+    a = SimpleNamespace(name="m", path="x")
+    m = A._newest_movement(a, A.Reader(b, 0), 1.0)
+    assert m.frames == 30 and m.bones.tolist() == [0, 1]
+    ((_, place), (_, turn)), ((times, way), (_, still)) = m.tracks
+    assert place.tolist() == [[1, 2, 3]] and np.allclose(turn[:, 0], np.sin(np.linspace(0, 1, 30)), atol=1e-4) and np.allclose(np.linalg.norm(turn, axis=1), 1, atol=1e-3)
+    assert times.tolist() == [0, 29] and way.tolist() == [[0, 0, 0], [10, 20, 30]] and still.tolist() == [[0, 0, 0, 1]]
+    for end in range(0, len(b), 5):             # cut off: another form, or refused
+        try:
+            assert A._newest_movement(a, A.Reader(b[:end], 0), 1.0) is None
+        except A.PakError:
+            pass
+
+
+def test_bright_pictures():
+    v = np.array([[[0, .25, 1, 1], [9, -1, np.inf, .5]]], np.float16)
+    assert A.pixels("PF_FloatRGBA", v.tobytes(), 2, 1).tolist() == [[[0, 136, 255, 255], [255, 0, 255, 128]]]
+
+
+def test_levels_inside_levels(monkeypatch):
+    """Two streets loaded by a third level, one of them moved and turned, and in it once more the first"""
+    S = A.Struct
+    turned = S("Transform", {"Rotation": S("Quat", {"X": 0.0, "Y": 0.0, "Z": 2 ** -.5, "W": 2 ** -.5}), "Translation": S("Vector", {"X": 100.0, "Y": 0.0, "Z": 0.0})})
+    has = {"top": [("side", turned), ("gone", None)], "side": [("top", None)]}
+
+    class Loader:
+        def find(self, p):
+            return None if p == "/Game/gone" else p.split("/")[-1]
+
+        def load(self, p):
+            sub = has[p]
+            return SimpleNamespace(package=SimpleNamespace(exports=[SimpleNamespace(name=f"s{i}") for i in range(len(sub))]), kind=lambda i: "LevelStreamingDynamic", body=lambda i: i,
+                                   tagged=lambda i: {"WorldAsset": S("SoftObjectPath", {"AssetPathName": f"/Game/{sub[i - 1][0]}.{sub[i - 1][0]}"}), "LevelTransform": sub[i - 1][1]})
+
+    def one(loader, path, near):
+        m = np.eye(4)
+        m[:3, 3] = 10, 0, 5
+        return [SimpleNamespace(name=path, matrix=m)] * bool(near is None or near(m)), {"light": None, "start": m if path == "side" else None, "points": [(path, m)], "left out": [], "lamps": [(m[:3, 3], (1, 1, 1), 500.0)]}
+    monkeypatch.setattr(A, "_one_level", one)
+    things, extra = A.level(Loader(), "top")
+    assert [t.name for t in things] == ["top", "side"] and np.allclose(things[1].matrix[:3, 3], [100, 10, 5]) and np.allclose(extra["start"][:3, 3], [100, 10, 5])
+    assert np.allclose([p for p, _, _ in extra["lamps"]], [[10, 0, 5], [100, 10, 5]]) and extra["left out"] == ["s1: level not in the files"]
+    assert [t.name for t in A.level(Loader(), "top", lambda m: m[0, 3] > 50)[0]] == ["side"]
 
 
 # --------------------------------------------------------------- scene

@@ -39,6 +39,7 @@ class Machine:
         self.world = None                       # see world.py
         self.missing: dict[str, int] = {}
         self.warnings: list[str] = []
+        self.sounds: list[str] = []            # what was to be heard
 
     # ------------------------------------------------------------- objects
     def new(self, cls: Class, name: str | None = None) -> Obj:
@@ -241,6 +242,8 @@ class Machine:
             for c in me.cls.chain():
                 if isinstance(c, Class) and c.name == owner.name:
                     return imp.name, c.functions.get(imp.name)
+        if owner is not None and self.loader and owner.name in self.loader.logic:
+            return imp.name, self.loader.logic[owner.name].find(imp.name)
         if owner is not None and owner.kind.endswith("BlueprintGeneratedClass") and self.loader:
             c = self.loader.imported_class(loaded, owner)
             if isinstance(c, Class):

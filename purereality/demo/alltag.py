@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Alltag: a small everyday life for any converted level. A clock, people with a daily round, a job, a shop, food and strength.
+"""Alltag: a small everyday life for any converted level. A clock, people with a daily round, a job, a shop, a bag, a chest of drawers,
+keys to press in time, a trial of skill, food and strength.
 
     alltag.py SCENE.PRS WORLD.PRB       finds places in the level and writes the world for dc/play.c
     alltag.py SCENE.PRS --play          plays the first morning here and tells what happens
 
-SCENE.PRS comes from convert/convert.py with --at and --radius. As in Morgenau, everything the people do is bytecode; this file
-only puts them somewhere. People and texts are made for this demo. (c) 2026 Pascal Papara. GPL v3.
+SCENE.PRS comes from convert/convert.py with --at and --radius. What the people do stands in alltag.prl and becomes bytecode;
+this file only puts them somewhere. People and texts are made for this demo. (c) 2026 Pascal Papara. GPL v3.
 """
 
 from __future__ import annotations
@@ -16,71 +17,32 @@ import os
 import random
 import struct
 import sys
+from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "vm"), os.path.join(HERE, "..", "convert"), HERE]
-from assembler import Memory  # noqa: E402
-from blueprint import Loader  # noqa: E402
 from bundle import Bundle  # noqa: E402
 from machine import Machine  # noqa: E402
-from morgenau import DONE, PARM, I, Writer, clock, of, villager, walker  # noqa: E402
+from logic import read  # noqa: E402
 from natives import V  # noqa: E402
 from world import NOWHERE, World  # noqa: E402
 
-NONE = "NameConst", "None"
-WORDS = ["Tag", "Münzen", "Kraft", "Sprechen", "Essen", "Laufen"]       # what dc/play.c writes
-
-
-def time():
-    m = clock()
-    m.variables.append(("Words", "ArrayProperty"))
-    return m
-
-
-def resident():
-    """A villager of Morgenau who has the same job for somebody every day, or sells something at the second stop."""
-    m = villager()
-    m.name = "Resident_C" if m.name.endswith("_C") else "Resident"
-    m.variables += [("Figure", "IntProperty"), ("Day", "IntProperty"), ("GivesDaily", "NameProperty"), ("WantsDaily", "NameProperty"),
-                    ("Sells", "NameProperty"), ("Price", "IntProperty"), ("Sale", "StrProperty"), ("Short", "StrProperty")]
-    tick = next(f for f in m.functions if f[0] == "ReceiveTick")
-    today = of(I("Clock"), I("Day"))
-    tick[2][:0] = [("JumpIfNot", "same", m.lib("NotEqual_IntInt", I("Day"), today)), m.let("Day", today), m.let("Gives", I("GivesDaily")), m.let("Wants", I("WantsDaily")), "same"]
-    talk = next(f for f in m.functions if f[0] == "Talk")
-    who = ("LocalVariable", ("Who", 4))
-    carries, coins = of(who, I("Carries")), of(who, I("Coins"))
-    at = talk[2].index("chat")
-    talk[2][at + 1:at + 1] = [
-        ("JumpIfNot", "talk", m.lib("NotEqual_NameName", I("Sells"), NONE)), ("JumpIfNot", "talk", m.lib("EqualEqual_NameName", carries, NONE)),
-        ("JumpIfNot", "talk", m.lib("EqualEqual_IntInt", I("Stop"), ("IntOne",))), ("JumpIfNot", "talk", m.lib("Not_PreBool", I("Moving"))),
-        ("JumpIfNot", "short", m.lib("GreaterEqual_IntInt", coins, I("Price"))), ("Let", ("Coins", 1), coins, m.lib("Subtract_IntInt", coins, I("Price"))),
-        ("Let", ("Carries", 1), carries, I("Sells")), m.say(I("Sale")), DONE, "short", m.say(I("Short")), DONE, "talk"]
-    return m
-
-
-def player():
-    m = walker()
-    m.name = "Player_C" if m.name.endswith("_C") else "Player"
-    m.variables += [("Figure", "IntProperty"), ("Strength", "FloatProperty"), ("Food", "NameProperty"), ("Good", "StrProperty")]
-    people = m.imp("BlueprintGeneratedClass", m.imp("Package", 0, "/Game/Resident"), "Resident_C")
-    use = next(f for f in m.functions if f[0].startswith("InpActEvt_Use"))
-    use[2][0] = m.lib("GetAllActorsOfClass", ("Self",), ("ObjectConst", people), ("LocalVariable", ("all", 4)), cls="GameplayStatics")
-    m.function("InpActEvt_Eat_K2Node_InputActionEvent_1", [("Key", "StructProperty:Key", PARM)], [
-        ("JumpIfNot", "end", m.lib("EqualEqual_NameName", I("Carries"), I("Food"))), m.let("Carries", NONE), m.let("Strength", ("FloatConst", 100.0)), m.say(I("Good")), "end", DONE])
-    m.function("ReceiveTick", [("DeltaSeconds", "FloatProperty", PARM)], [      # ten minutes until nobody can run any more
-        m.let("Strength", m.lib("FMax", ("FloatConst", 0.0), m.lib("Subtract_FloatFloat", I("Strength"), m.lib("Multiply_FloatFloat", ("LocalVariable", ("DeltaSeconds", 6)), ("FloatConst", 1 / 6))))), DONE])
-    return m
-
-
 PEOPLE = {
-    "Juri": dict(Figure=0, Hours=[0.0, 7.0, 17.0], Lines=["Um sieben mache ich das Lager auf.", "Morgen kommt die nächste Lieferung.", "Feierabend. Die Kisten laufen nicht weg."],
+    "Juri": dict(Figure=0, Hours=[0.0, 7.0, 17.0], Lines=["Um sieben mache ich das Lager auf.", "Morgen kommt die nächste Lieferung. Schau ruhig in die Kommode, da liegt Kram für alle.", "Feierabend. Die Kisten laufen nicht weg."],
                  GivesDaily="Paket", Offer="Gut, dass du kommst! Bring dieses Paket zu Frau Okafor. Sie zahlt bei Lieferung.", OnTheWay="Ich muss ins Lager, bis gleich."),
     "Frau Okafor": dict(Figure=1, Hours=[0.0, 8.0, 14.0], Lines=["Hat Juri schon ein Paket für mich?", "Von hier sieht man, wer zu spät kommt.", "Nachmittags gehört die Straße mir."],
                         WantsDaily="Paket", Pay=5, Thanks="Meine Saatkartoffeln! Hier sind fünf Münzen, und grüß Juri.", OnTheWay="Geh ruhig ein Stück mit."),
     "Ines": dict(Figure=1, Hours=[0.0, 6.5, 18.0], Lines=["Der Teig ruht noch, und ich auch.", "Iss erst einmal auf, was du trägst.", "Ausverkauft. Morgen wieder."],
-                 Sells="Brot", Price=2, Sale="Zwei Münzen, bitte. Es ist noch warm.", Short="Ein Brot kostet zwei Münzen. Juri sucht immer jemanden zum Tragen.", OnTheWay="Der Ofen wartet!"),
-    "Tomas": dict(Figure=0, Hours=[0.0, 7.5, 9.0, 11.0, 13.0, 15.0, 17.0, 19.0], Lines=["Ich gehe hier jeden Tag. Es ist jeden Tag anders.", "Frau Okafor zählt meine Runden."], OnTheWay="Nicht stehen bleiben, sonst wird man eingeplant."),
-    "Lena": dict(Figure=1, Hours=[0.0, 7.2, 10.0, 12.0, 16.0, 20.0], Lines=["Ines backt das beste Brot. Sag ihr nicht, dass ich das gesagt habe.", "Wer hungrig ist, läuft nicht weit."], OnTheWay="Später, ich bin verabredet!")}
+                 Sells=["Brot", "Tee", "Apfel"], Prices=[2, 3, 1], Greeting="Was darf es sein?", Sale="Bitte sehr. Lass es dir schmecken!", Short="Dafür reichen deine Münzen nicht. Juri sucht immer jemanden zum Tragen.", OnTheWay="Der Ofen wartet!"),
+    "Tomas": dict(Figure=0, Hours=[0.0, 7.2, 19.0], Lines=["Morgen üben wir weiter.", "Bereit?", "Feierabend. Morgen üben wir weiter."], Trains=True,
+                  Ready="Eine Runde Übungskampf? Deck dich, wenn ich aushole. Ein Wurf geht durch jede Deckung.", Won="Sauber! Zweimal schlagen, dann treten, das merke ich mir.", Lost="Nicht schlimm. Beobachte meine Schultern, dann kommst du drauf.",
+                  OnTheWay="Lauf mit, das ist die beste Übung."),
+    "Lena": dict(Figure=1, Hours=[0.0, 7.2, 12.0, 16.0, 20.0], Lines=["Ines backt das beste Brot. Sag ihr nicht, dass ich das gesagt habe.", "Danke noch mal fürs Auffangen!", "Wer hungrig ist, läuft nicht weit."],
+                 Quick=["A", "B", "X", "A", "Y"], Start="Vorsicht, die Kisten rutschen! Fang sie auf, schnell!", Missed="Na ja, es waren nur Äpfel. Sprich mich an, dann stapeln wir noch einmal.", Caught="Alle gefangen! Hier, einer davon ist für dich.", Prize="Apfel",
+                 OnTheWay="Später, ich bin verabredet!")}
+# name: what it says, strength, health
+THINGS = {"Brot": ("Noch warm, mit dunkler Kruste.", 40.0, 0.0), "Tee": ("Riecht nach Minze.", 25.0, 50.0), "Apfel": ("Ein kleiner roter Apfel.", 15.0, 0.0), "Paket": ("Für Frau Okafor. Es raschelt.", 0.0, 0.0),
+          "Foto": ("Diese Straße vor vielen Jahren. Die Bäume waren noch klein.", 0.0, 0.0), "Knopf": ("Ein blauer Knopf. Irgendwem fehlt er.", 0.0, 0.0)}
 
 
 class Places:
@@ -88,7 +50,7 @@ class Places:
 
     def __init__(self, heights, low, cell, start, seed=5):
         self.h, self.low, self.cell, self.random = heights, low, cell, random.Random(seed)
-        self.taken = []
+        self.taken, self.shut = [], None
         n = [(x, y) for y in range(heights.shape[0]) for x in range(heights.shape[1]) if heights[y, x] > NOWHERE]
         self.free = [p for p in ((low[0] + (x + .5) * cell, low[1] + (y + .5) * cell) for x, y in n) if self.stands(*p)]
         if not self.free:
@@ -107,6 +69,10 @@ class Places:
         n = max(1, int(math.dist(a, b) / 20))
         return all(self.stands(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1))
 
+    def block(self, p):
+        self.taken.append(p)
+        self.shut = p
+
     def point(self, near, least, most, seen=()):
         """somewhere around, in sight of all the others"""
         for i in range(4000):
@@ -120,37 +86,33 @@ class Places:
         return (*p, float(self.ground(*p)))
 
 
-def build(heights, low, cell, start, figures=1, new=True):
-    files = {}
-    for m in (time(), resident(), player()):
-        m.new = new
-        head, rest = m.make()
-        name = f"Alltag/Content/{m.name.removesuffix('_C')}"
-        files.update({name + ".uasset": head, name + ".uexp": rest} if new else {name + ".uasset": head + rest})
-    loader = Loader(Memory(files))
-    cls = {n: loader.load(f"Alltag/Content/{n}.uasset").classes[n + "_C"] for n in ("Clock", "Resident", "Player")}
-    if loader.notes:
-        raise RuntimeError(loader.notes)
+def build(heights, low, cell, start, figures=1, scene=False):
+    program = read(os.path.join(HERE, "alltag.prl"))
+    cls = program.load()
     where = Places(heights, low, cell, start)
-    w = World(Machine(loader))
+    w = World(Machine(program.loader))
     w.ground, w.places = where.ground, where
-    w.clock = w.spawn(cls["Clock"], (-1e6, -1e6, 0), name="Clock", Hour=7.25, Words=WORDS)
+    w.clock = w.spawn(cls["Clock"], (-1e6, -1e6, 0), name="Clock", Hour=7.25)
     w.clock.radius = 0.0
     where.taken.append(where.start)
     w.people = {}
     for i, (name, p) in enumerate(PEOPLE.items()):
         # the second stop, where they are in the morning, lies in sight of the start for the first three
-        work = where.point(where.start, 350 + 250 * i, 900 + 450 * i, [where.start] if i < 3 else ())
+        work = where.point(where.start, 350 + 250 * min(i, 3), 900 + 450 * min(i, 3), [where.start] if i < 3 else ())
         stops = [work]
         while len(stops) < len(p["Hours"]):
             stops.append(where.point(stops[-1], 400, 1600, [stops[-1]] + ([work] if len(stops) == len(p["Hours"]) - 1 else [])))
         stops = stops[-1:] + stops[:-1]
-        lines = [p["Lines"][k % len(p["Lines"])] for k in range(len(p["Hours"]))]
-        texts = {k: v for k, v in p.items() if k not in ("Lines", "Figure")}
-        w.people[name] = w.spawn(cls["Resident"], where.at(stops[1 if p["Hours"][1] <= 7.25 else 0]), name=name, Stops=[V(*where.at(s)) for s in stops], Lines=lines, Clock=w.clock,
-                                 Figure=p["Figure"] % figures, Speed=130.0, **{k: "None" for k in ("Gives", "Wants", "GivesDaily", "WantsDaily", "Sells") if k not in p}, **texts)
-    w.player = w.spawn(cls["Player"], where.at(where.start), name="Du", Carries="None", Food="Brot", Strength=60.0, Good="Das tat gut. Jetzt kannst du wieder laufen.")
-    w.player.speed, w.player.radius = 330.0, 30.0
+        values = p | {"Lines": [p["Lines"][k % len(p["Lines"])] for k in range(len(p["Hours"]))], "Figure": p["Figure"] % figures}
+        w.people[name] = w.spawn(cls["Resident"], where.at(stops[1 if p["Hours"][1] <= 7.25 else 0]), name=name, Stops=[V(*where.at(s)) for s in stops], Clock=w.clock, **values)
+    box = beside(where, (lambda p: (p.f["X"], p.f["Y"]))(w.people["Juri"].place))
+    where.block(box)
+    w.chest = w.spawn(cls["Chest"], where.at(box), name="Kommode", Inside=["Foto", "Tee", "Knopf"])
+    w.walls.append((box[0] - 25, box[1] - 25, box[0] + 25, box[1] + 25))
+    w.player = w.spawn(cls["Player"], where.at(where.start), name="Du", begin=not scene, Clock=w.clock, Things=list(THINGS), About=[t[0] for t in THINGS.values()], Gives=[t[1] for t in THINGS.values()], Heals=[t[2] for t in THINGS.values()],
+                       Good="Das tat gut.", Full="Mehr geht gerade nicht hinein.", Nothing="Ich habe nichts zu essen dabei.", Hello=w.people["Juri"] if scene else None,
+                       Arrival=["Ein neuer Morgen in einer fremden Straße. Die Taschen sind leer, aber es gibt Arbeit.", "He, du da! Suchst du etwas zu tun?"] if scene else [])
+    w.player.speed, w.player.radius, w.chest.radius = 330.0, 30.0, 30.0
     for o in w.people.values():
         o.radius = 30.0
     return w
@@ -160,9 +122,17 @@ def pack(w):
     return Bundle(list({o.cls.name: o.cls for o in w.actors}.values())).write(w)
 
 
-def way(where, a, b):
-    """The way for the trial here: over the ground, around everything"""
-    from collections import deque
+def beside(where, near):
+    """A place for a chest: near, at an edge, and nobody has to go round it"""
+    edge = [p for p in where.free if 170 < math.dist(p, near) < 900 and all(math.dist(p, q) > 160 for q in where.taken) and not all(where.ground(p[0] + a, p[1] + b) > NOWHERE for a in (-110, 0, 110) for b in (-110, 0, 110))]
+    for p in sorted(edge, key=lambda p: math.dist(p, near)):
+        if all(way(where, near, q, p) for q in where.taken):
+            return p
+    return where.point(near, 170, 330)
+
+
+def way(where, a, b, shut=None):
+    """The way for the trial here: over the ground, around everything. shut: and not near there"""
     c = where.cell
     key = lambda p: (math.floor((p[0] - where.low[0]) / c), math.floor((p[1] - where.low[1]) / c))
     mid = lambda k: (where.low[0] + (k[0] + .5) * c, where.low[1] + (k[1] + .5) * c)
@@ -173,6 +143,8 @@ def way(where, a, b):
         for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             n = k[0] + d[0], k[1] + d[1]
             if n not in came and where.stands(*mid(n), wide=35) and abs(where.ground(*mid(n)) - where.ground(*mid(k))) <= 45:
+                if shut and max(abs(mid(n)[0] - shut[0]), abs(mid(n)[1] - shut[1])) < 65 and n != a:
+                    continue
                 came[n] = k
                 todo.append(n)
     out = []
@@ -183,11 +155,12 @@ def way(where, a, b):
 
 
 def visit(w, name, dt=1 / 30):
-    """Walks to somebody and talks"""
-    o, me = w.people[name], w.player
+    """Walks to somebody or something and presses the key"""
+    o, me = w.people.get(name) or w.chest, w.player
     here = lambda x: (x.place.f["X"], x.place.f["Y"])
     for _ in range(40):
-        path = way(w.places, here(me), here(o))[1:25]
+        if not (path := way(w.places, here(me), here(o), None if o is w.chest else w.places.shut)[1:25]) and math.dist(here(me), here(o)) > 160:
+            return False
         for p in path:
             t = 0.0
             while math.dist(here(me), p) > 12 and t < 2 and math.dist(here(me), here(o)) > 110:
@@ -203,30 +176,91 @@ def visit(w, name, dt=1 / 30):
     return False
 
 
+def rest(w, seconds, dt=1 / 30):
+    w.axes = {}
+    for _ in range(round(seconds / dt)):
+        w.step(dt)
+
+
+def keys(w, *names):
+    """One after the other, each with a step between"""
+    for n in names:
+        w.press(n)
+        w.step(1 / 30)
+
+
+def fight(w, most=90.0, dt=1 / 30):
+    """Fights as somebody would who has read the hints: guard when the other one moves, then punch, punch, kick"""
+    me, t, n = w.player, 0.0, 0
+    while me.vars["Foe"] and t < most:
+        foe, here = me.vars["Foe"], lambda x: (x.place.f["X"], x.place.f["Y"])
+        (x, y), (a, b), far = here(me), here(foe), max(math.dist(here(me), here(foe)), .01)
+        danger = foe.vars["Act"] in ("Punch", "Kick") and foe.vars["ActTime"] < .5 and me.vars["Act"] in ("None", "Block")
+        w.axes = {"Hold": float(danger), "MoveForward": 0.0 if far < 100 or danger else -(b - y) / far, "MoveRight": 0.0 if far < 100 or danger else (a - x) / far}
+        if not danger and far < 130 and me.vars["Act"] == "None" and foe.vars["Act"] != "Down":
+            if foe.vars["Act"] == "Block":
+                w.press("Other")
+                n = 0
+            else:
+                w.press("Eat" if n % 3 == 2 else "Use")
+                n += 1
+        w.step(dt)
+        t += dt
+    w.axes = {}
+
+
+def day(w):
+    """Everything there is to do, one after the other. A generator: the name of what comes, then it is done"""
+    me = w.player.vars
+    yield "Laden ohne Geld"
+    visit(w, "Ines"), rest(w, .5), keys(w, "Use"), rest(w, .5)
+    yield "Arbeit"
+    visit(w, "Juri"), rest(w, 1.5)
+    yield "Kommode"
+    visit(w, "Kommode")
+    for i in range(3):
+        keys(w, "Use"), rest(w, .6), keys(w, "Use"), rest(w, .4), keys(w, "Use", "Down")
+    keys(w, "Back"), rest(w, .5)
+    yield "Lohn"
+    visit(w, "Frau Okafor"), rest(w, 1.5)
+    yield "Laden"
+    visit(w, "Ines"), rest(w, .5), keys(w, "Down", "Up", "Use"), rest(w, 1)
+    yield "Essen"
+    keys(w, "Eat"), rest(w, 1.5)
+    yield "Tasche"
+    keys(w, "Bag", "Use"), rest(w, .5)
+    yield "Tasten"
+    visit(w, "Lena"), rest(w, 3), keys(w, "Use", "Use")
+    while me["Quick"]:
+        keys(w, {"A": "Use", "B": "Back", "X": "Eat", "Y": "Other"}[me["Quick"][me["QuickAt"]]]), rest(w, .2)
+    rest(w, 1.5)
+    yield "Kampf"
+    visit(w, "Tomas"), rest(w, 3), fight(w), rest(w, 1)
+
+
 def main():
     from scene import ground_of
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("scene")
     a.add_argument("out", nargs="?")
-    a.add_argument("--play", action="store_true")
+    a.add_argument("--play", action="store_true", help="plays a day here and tells what happens")
     o = a.parse_args()
     with open(o.scene, "rb") as f:
         data = f.read()
-    w = build(*ground_of(data), max(1, struct.unpack_from("<I", data, 20)[0]))
+    w = build(*ground_of(data), max(1, struct.unpack_from("<I", data, 20)[0]), scene=not o.play)
     if o.out:
         with open(o.out, "wb") as f:
             f.write(pack(w))
         print(f"{o.out}: {len(w.actors)} actors")
     if o.play:
-        told = 0
-        for name in ("Ines", "Juri", "Frau Okafor", "Ines"):
-            if not visit(w, name):
-                print(f"no way to {name}")
+        told, me = 0, w.player.vars
+        for what in day(w):
             for s in w.vm.output[told:]:
-                print(f"{int(w.clock.vars['Hour']):02}:{int(w.clock.vars['Hour'] % 1 * 60):02}  {s}   (Münzen {w.player.vars['Coins']}, trägt {w.player.vars['Carries']})")
-            told = len(w.vm.output)
-        w.press("Eat")
-        print(w.vm.output[-1], w.vm.warnings or "keine Warnungen", w.vm.missing or "nichts fehlt")
+                print("    " + s)
+            told, hour = len(w.vm.output), w.clock.vars["Hour"]
+            print(f"{int(hour):02}:{int(hour % 1 * 60):02} {what}  (Münzen {me['Coins']}, Kraft {me['Strength']:.0f}, Übung {me['Skill']}, Tasche {', '.join(f'{n} x{k}' for n, k in zip(me['Bag'], me['Counts'])) or 'leer'})")
+        print("\n".join("    " + s for s in w.vm.output[told:]))
+        print(w.vm.warnings or "keine Warnungen", w.vm.missing or "nichts fehlt")
 
 
 if __name__ == "__main__":

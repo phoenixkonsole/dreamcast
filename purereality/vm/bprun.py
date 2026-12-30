@@ -55,9 +55,16 @@ def main():
     a.add_argument("--code", action="store_true")
     a.add_argument("--trace", action="store_true")
     a.add_argument("--lenient", action="store_true")
+    a.add_argument("--logic", metavar="FILE.prl", help="what the game does in C++, written again (see logic.py)")
     a.add_argument("--time", type=float, default=0)
     o = a.parse_args()
     loader = Loader(open_source(o.source))
+    if o.logic:
+        from logic import LogicError, read
+        try:
+            loader.supply(read(o.logic).load())
+        except (LogicError, OSError) as e:
+            sys.exit(f"error: {e}")
     classes: dict[str, Class] = {}
     for name in loader.source.entries:
         if name.lower().endswith((".uasset", ".umap")):

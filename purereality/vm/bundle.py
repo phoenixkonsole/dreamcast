@@ -48,8 +48,13 @@ class Bundle:
             return {"Vector": VEC, "Rotator": ROT}.get(v.kind, OTHER)
         return {bool: BOOL, int: INT, float: FLOAT, str: STR, list: ARR, Delegate: DELEGATE}[type(v)]
 
+    @staticmethod
+    def named(v):
+        """Python does not tell names from texts: a variable that holds names, or a list of them"""
+        return v.kind == "NameProperty" or v.kind == "ArrayProperty" and v.detail == "NameProperty"
+
     def value(self, v, actors=(), name=False):
-        k = NAME if name else self.kind(v)
+        k = NAME if name and not isinstance(v, list) else self.kind(v)
         out = P("<B", k)
         if k == OBJ:
             return out + P("<i", actors.index(v) if v in actors else -1)
@@ -64,7 +69,7 @@ class Bundle:
         if k in (VEC, ROT):
             return out + P("<fff", *v.f.values())
         if k == ARR:
-            return out + P("<i", len(v)) + b"".join(self.value(x, actors) for x in v)
+            return out + P("<i", len(v)) + b"".join(self.value(x, actors, name) for x in v)
         return out
 
     def variables(self, c):
@@ -155,6 +160,8 @@ class Bundle:
             if n == "ObjectConst":
                 o = package.object(a[0])
                 c = o.vars.get("#class") if o else None
+                if o is not None and c is None and o.cls in ("SoundWave", "SoundCue"):
+                    return P("<BH", 0x21, self.name(o.name))        # the runtime plays it by its name
                 if o is not None and c not in self.classes:
                     raise Unsupported(f"{f}: object {o} is not in the bundle")
                 return P("<BH", 0x20, self.classes.index(c)) if o else b"\x2a"
@@ -225,7 +232,7 @@ class Bundle:
             slots[c] = list(vs)
             chain = [self.name(x.name if isinstance(x, Class) else x) for x in c.chain()]
             classes += P("<HB", self.name(c.name), len(chain)) + b"".join(P("<H", x) for x in chain)
-            classes += P("<H", len(vs)) + b"".join(P("<H", self.name(n)) + self.value(d, name=v.kind == "NameProperty") for n, (v, d) in vs.items())
+            classes += P("<H", len(vs)) + b"".join(P("<H", self.name(n)) + self.value(d, name=self.named(v)) for n, (v, d) in vs.items())
             found = {}
             for x in c.chain():
                 if isinstance(x, Class):
@@ -236,7 +243,7 @@ class Bundle:
         for o in actors:
             vs = self.variables(o.cls)
             placed += P("<HH", self.string(o.name), self.classes.index(o.cls)) + P("<ffffff", *o.place.f.values(), o.turn.f["Yaw"], o.radius, o.speed)
-            placed += P("<H", len(vs)) + b"".join(self.value(o.vars[n], actors, v.kind == "NameProperty") for n, (v, _) in vs.items())
+            placed += P("<H", len(vs)) + b"".join(self.value(o.vars[n], actors, self.named(v)) for n, (v, _) in vs.items())
         placed += P("<h", actors.index(world.player) if world and world.player else -1)
         walls = world.walls if world else []
         placed += P("<H", len(walls)) + b"".join(P("<ffff", *x) for x in walls)

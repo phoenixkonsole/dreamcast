@@ -143,19 +143,24 @@ def test_numbers(host):
 def together(host, w, data, play, land=None):
     """Plays here and there: the same words at the same moment and everybody at the same place."""
     script, places, words = [], [], []
-    step, press, pressed, count = w.step, w.press, [0], [0]
+    w.vm.output.clear()
+    step, press, pressed, count = w.step, w.press, [], [0]
 
     def one(dt):
-        script.append(f"{dt} {w.axes.get('MoveForward', 0.0)} {w.axes.get('MoveRight', 0.0)} {pressed[0]}")
-        pressed[0] = 0
+        script.append(f"{dt} {w.axes.get('MoveForward', 0.0)} {w.axes.get('MoveRight', 0.0)} {w.axes.get('Hold', -1.0)} {','.join(pressed) or '-'}")
+        pressed.clear()
         step(dt)
+        heard()
         count[0] += 1
         if count[0] % 30 == 0:
             places.append([v for o in w.actors for v in (o.place.f["X"], o.place.f["Y"], o.turn.f["Yaw"])])
 
     def use(action):
         press(action)
-        pressed[0] = 2 if action == "Eat" else 1
+        pressed.append(action)
+        heard()
+
+    def heard():
         words.extend((count[0], s) for s in w.vm.output[len(words):])
     w.step, w.press = one, use
     play()
@@ -188,22 +193,25 @@ def land():
     return h, (-3000.0, -3000.0), 50.0
 
 
-@pytest.mark.parametrize("new", [False, True])
-def test_everyday_life_on_a_converted_ground(host, new):
+@pytest.mark.parametrize("scene", [False, True])
+def test_everyday_life_on_a_converted_ground(host, scene):
+    """Everything there is to do in demo/alltag.prl, here and in C"""
     h, low, cell = land()
-    w = alltag.build(h, low, cell, (0.0, 0.0, 0.0), 2, new)
+    w = alltag.build(h, low, cell, (0.0, 0.0, 0.0), 2, scene)
     data, me = alltag.pack(w), w.player.vars
+    if scene:                                   # the world begins with its own film
+        w.begin(w.player)
 
     def day():
-        for name, coins, carries in (("Ines", 0, "None"), ("Juri", 0, "Paket"), ("Ines", 0, "Paket"), ("Frau Okafor", 5, "None"), ("Frau Okafor", 5, "None"), ("Ines", 3, "Brot")):
-            assert alltag.visit(w, name)
-            assert (me["Coins"], me["Carries"]) == (coins, carries), name
-        w.step(1 / 30)
-        weak = me["Strength"]
-        w.press("Eat")
-        assert weak < 60 and me["Strength"] == 100 and me["Carries"] == "None"
+        if scene:
+            alltag.rest(w, 9.5)
+            assert not me["Scene"] and len(w.vm.output) == 2
+        seen = [what for what in alltag.day(w)]
+        assert len(seen) == 9
+        assert dict(zip(me["Bag"], me["Counts"])) == {"Foto": 1, "Tee": 1, "Knopf": 1, "Apfel": 1} and me["Coins"] == 3
+        assert me["Skill"] == 2 and not me["Foe"] and me["Strength"] > 60 and w.vm.sounds.count("Treffer") > 5
     words, places = together(host, w, data, day, struct.pack("<iifff", h.shape[1], h.shape[0], *low, cell) + h.tobytes())
-    assert len(words) == 7 and len(places) > 15
+    assert len(words) >= 14 and len(places) > 30
     for o in [w.player, *w.people.values()]:
         assert o.place.f["Z"] == w.ground(o.place.f["X"], o.place.f["Y"]) > -32767
     w.clock.vars["Hour"] = 23.99               # and tomorrow the same again
@@ -211,6 +219,23 @@ def test_everyday_life_on_a_converted_ground(host, new):
         w.step(1 / 30)
     w.step(1 / 30)
     assert w.people["Juri"].vars["Gives"] == "Paket" and w.people["Frau Okafor"].vars["Wants"] == "Paket"
+
+
+def test_losing_and_being_too_slow():
+    """Without doing anything the fight is lost and the crates fall. Nobody is stuck afterwards."""
+    h, low, cell = land()
+    w = alltag.build(h, low, cell, (0.0, 0.0, 0.0), 2)
+    me = w.player.vars
+    assert alltag.visit(w, "Tomas")
+    alltag.rest(w, 3)
+    assert me["Foe"]
+    alltag.rest(w, 90)
+    assert not me["Foe"] and me["Health"] == 100 and me["Act"] == "None" and "Nicht schlimm" in w.vm.output[-1]
+    w.clock.vars["Hour"] = 7.5
+    assert alltag.visit(w, "Lena")
+    alltag.rest(w, 9)
+    assert not me["Quick"] and not me["Partner"] and "Apfel" not in me["Bag"]
+    assert not w.vm.warnings and not w.vm.missing
 
 
 def test_damaged_files(host):

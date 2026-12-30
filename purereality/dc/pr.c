@@ -57,7 +57,7 @@ static int same(const Val *a, const Val *b) {
     default: return a->i == b->i;
     }
 }
-static Val text(const char *s, int n) { Val v = zero(T_STR); v.s = malloc(sizeof(Str) + n + 1); if (!v.s) { fail("out of memory"); return v; } v.s->ref = 1; v.s->n = n; memcpy(v.s->c, s, n); v.s->c[n] = 0; return v; }
+static Val text(const char *s, int n) { Val v = zero(T_STR); v.s = malloc(sizeof(Str) + n + 1); if (!v.s) { fail("out of memory"); return v; } v.s->ref = 1; v.s->n = n; if (s) memcpy(v.s->c, s, n); v.s->c[n] = 0; return v; }
 static const char *chars(const Val *v) { return v->t == T_STR && v->s ? v->s->c : v->t == T_NAME ? pr_name(v->i) : ""; }
 
 /* ---------------------------------------------------------------- calls */
@@ -134,10 +134,11 @@ static Val *place(Frame *f, Obj *me, Val *tmp) {
     }
 }
 
-static Val *graph(Obj *o, const Func *f) {              /* the event graph keeps its variables */
-    if (!o->frame) { o->frame = get(f->nvar * sizeof(Val)); o->frame_of = f - funcs; for (int i = 0; o->frame && i < f->nvar; i++) o->frame[i] = zero(f->vars[2 * i]); }
-    if (o->frame_of != f - funcs) fail("%s: two event graphs in one object", o->name);
-    return o->frame;
+struct Graph { struct Graph *next; const Func *of; Val v[]; };
+static Val *graph(Obj *o, const Func *f) {              /* event graphs keep their variables; every class of an object can have one */
+    struct Graph *g = o->graph; while (g && g->of != f) g = g->next;
+    if (!g && (g = get(sizeof *g + f->nvar * sizeof(Val)))) { g->of = f; g->next = o->graph; o->graph = g; for (int i = 0; i < f->nvar; i++) g->v[i] = zero(f->vars[2 * i]); }
+    return g ? g->v : NULL;
 }
 static void run(const Func *f, Obj *me, Val **a, int n, Val *r) {
     Val *loc; int base = sp, flow[24], nflow = 0; if (n > f->nparam) n = f->nparam;
@@ -250,6 +251,7 @@ static void inputs(const char *kind, const char *name, Val *v) {       /* the ed
     for (int i = 0; i < c->nfunc; i++) if (!strncmp(names[c->fname[i]], s, l)) event(o, c->fname[i], v, 1, NULL);
 }
 void pr_press(const char *action) { Val v = zero(T_OTHER); inputs("InpActEvt", action, &v); }
+void pr_axis(const char *name, float value) { Val v = zero(T_FLOAT); v.f = value; inputs("InpAxisEvt", name, &v); }
 void pr_step(float dt, float forward, float right) {
     pr.dt = dt; Val v = zero(T_FLOAT); v.f = forward; inputs("InpAxisEvt", "MoveForward", &v); v.f = right; inputs("InpAxisEvt", "MoveRight", &v);
     v.f = dt; for (int i = 0; i < pr.nactor; i++) event(pr.actor[i], n_tick, &v, 1, NULL);
@@ -297,10 +299,13 @@ N(Normal, 1) float l = size(a[0]->v), k = l > 1e-4f ? 1 / l : 0; VEC(a[0]->v[0] 
 N(BreakVector, 4) for (int k = 0; k < 3; k++) { Val v = zero(T_FLOAT); v.f = a[0]->v[k]; assign(a[k + 1], &v); } } N(GetForwardVector, 1) float p = a[0]->v[0] * PI / 180, y = a[0]->v[1] * PI / 180; VEC(cosf(p) * cosf(y), cosf(p) * sinf(y), sinf(p)) }
 N(FindLookAtRotation, 2) float x = a[1]->v[0] - a[0]->v[0], y = a[1]->v[1] - a[0]->v[1], z = a[1]->v[2] - a[0]->v[2]; VEC(atan2f(z, sqrtf(x * x + y * y)) * 180 / PI, atan2f(y, x) * 180 / PI, 0) r->t = T_ROT; }
 /* text */
-N(Concat_StrStr, 2) const char *x = chars(a[0]), *y = chars(a[1]); int l = strlen(x), m = strlen(y); Val v = text(x, l + m); if (v.s) { memcpy(v.s->c + l, y, m); } *r = v; }
+N(Concat_StrStr, 2) const char *x = chars(a[0]), *y = chars(a[1]); int l = strlen(x), m = strlen(y); Val v = text(NULL, l + m); if (v.s) { memcpy(v.s->c, x, l); memcpy(v.s->c + l, y, m); } *r = v; }
 N(Conv_IntToString, 1) char s[16]; *r = text(s, sprintf(s, "%d", a[0]->i)); } N(Conv_BoolToString, 1) *r = a[0]->i ? text("true", 4) : text("false", 5); } N(Conv_NameToString, 1) *r = text(chars(a[0]), strlen(chars(a[0]))); } N(Conv_StringToText, 1) *r = copy(a[0]); }
 N(Conv_FloatToString, 1) char s[64]; int l = snprintf(s, sizeof s, "%.6f", (double)F(0)); while (l > 1 && s[l - 1] == '0' && s[l - 2] != '.') l--; *r = text(s, l); }
-N(PrintString, 2) if (pr.output) pr.output(me, chars(a[1])); }
+N(PrintString, 2) if (pr.output) pr.output(me, chars(a[1])); } N(PlaySound2D, 2) if (pr.sound) pr.sound(chars(a[1])); }
+/* chance: the same row of numbers as in vm/natives.py */
+static uint32_t dice; static float chance(void) { dice = (dice * 1103515245u + 12345u) & 0x7fffffff; return (dice >> 8) / 8388608.f; }
+N(RandomFloat, 0) FLT(chance()) } N(RandomIntegerInRange, 2) INT(a[0]->i + (int)(chance() * (a[1]->i - a[0]->i + 1))) } N(RandomFloatInRange, 2) FLT(F(0) + chance() * (F(1) - F(0))) } N(RandomBool, 0) BOOL(chance() < .5f) }
 /* arrays */
 #define A(name, least) N(name, least) Arr *l = arr(a[0]); if (!l) { pr.warnings++; return; }
 static int index_of(Arr *l, const Val *v) { for (int i = 0; i < l->n; i++) if (same(&l->v[i], v)) return i; return -1; }
@@ -325,7 +330,7 @@ static const struct { const char *name; Native f; } known[] = { E(Add_IntInt), E
     E(BooleanAND), E(BooleanOR), E(BooleanXOR), E(EqualEqual_NameName), E(NotEqual_NameName), E(Add_FloatFloat), E(Subtract_FloatFloat), E(Multiply_FloatFloat), E(Divide_FloatFloat), E(FMin), E(FMax), E(Atan2), E(Less_FloatFloat), E(Greater_FloatFloat), E(LessEqual_FloatFloat),
     E(GreaterEqual_FloatFloat), E(EqualEqual_FloatFloat), E(NotEqual_FloatFloat), E(Abs), E(Sin), E(Cos), E(Sqrt), E(Conv_IntToFloat), E(Conv_BoolToFloat), E(FFloor), E(FCeil), E(FTrunc), E(Round), E(Not_PreBool), E(Conv_BoolToInt), E(Conv_IntToBool), E(Conv_ByteToInt), E(Clamp), E(FClamp), E(Lerp),
     E(SelectFloat), E(SelectInt), E(MapRangeUnclamped), E(MapRangeClamped), E(EqualEqual_ObjectObject), E(NotEqual_ObjectObject), E(EqualEqual_StrStr), E(NotEqual_StrStr), E(IsValid), E(Add_VectorVector), E(Subtract_VectorVector), E(Multiply_VectorVector), E(Multiply_VectorFloat), E(VSize),
-    E(Dot_VectorVector), E(Normal), E(MakeVector), E(BreakVector), E(GetForwardVector), E(FindLookAtRotation), E(Concat_StrStr), E(Conv_IntToString), E(Conv_BoolToString), E(Conv_NameToString), E(Conv_StringToText), E(Conv_FloatToString), E(PrintString), E(Array_Length), E(Array_LastIndex),
+    E(Dot_VectorVector), E(Normal), E(MakeVector), E(BreakVector), E(GetForwardVector), E(FindLookAtRotation), E(Concat_StrStr), E(Conv_IntToString), E(Conv_BoolToString), E(Conv_NameToString), E(Conv_StringToText), E(Conv_FloatToString), E(PrintString), E(PlaySound2D), E(RandomFloat), E(RandomIntegerInRange), E(RandomFloatInRange), E(RandomBool), E(Array_Length), E(Array_LastIndex),
     E(Array_IsValidIndex), E(Array_Find), E(Array_Contains), E(Array_Add), E(Array_AddUnique), E(Array_Get), E(Array_Set), E(Array_Remove), E(Array_RemoveItem), E(Array_Clear), E(K2_GetActorLocation), E(K2_GetActorRotation), E(K2_SetActorLocation), E(K2_SetActorRotation), E(GetActorForwardVector),
     E(GetDistanceTo), E(AddMovementInput), E(GetWorldDeltaSeconds), E(GetGameTimeInSeconds), E(GetPlayerPawn), E(GetAllActorsOfClass), E(K2_DestroyActor), E(Delay), E(K2_SetTimer), E(K2_SetTimerDelegate), E(K2_ClearTimer) };
 
@@ -348,7 +353,7 @@ static Val value(void) {
     return v;
 }
 int pr_load(const uint8_t *file, uint32_t bytes) {
-    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
+    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
     if (rd(4) != 0x31425250) { fail("not a PureReality file"); return 0; }
     nname = rd(2); names = get(nname * sizeof *names); for (int i = 0; i < nname && !pr.err[0]; i++) { Str *s = letters(); names[i] = s ? s->c : ""; } none = rd(2);
     nstr = rd(2); strs = get(nstr * sizeof *strs); for (int i = 0; i < nstr && !pr.err[0]; i++) strs[i] = letters();

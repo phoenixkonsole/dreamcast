@@ -67,7 +67,7 @@ class World:
 
     # ------------------------------------------------------------------ time
     def step(self, dt: float):
-        self.dt = f32(dt)
+        self.dt = dt = f32(dt)
         for axis, value in self.axes.items():
             self._inputs(f"InpAxisEvt_{axis}_", f32(value))
         for o in list(self.actors):
