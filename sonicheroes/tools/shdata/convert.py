@@ -1,6 +1,7 @@
 """Turns files of the PC version into those for the Dreamcast. (c) 2026 Pascal Papara, GPL v3.
 
-Snn.SHM the level, name.SHM models: see bank.py. MUSICn.SHA, name.SHA: see sound.py.
+Snn.SHM the level, name.SHM models: see bank.py; name.SHN how they move: see motion.py. MUSICn.SHA, name.SHA: see sound.py.
+Snn.SHO what stands in the level, SnnO.SHM and SnnO.SHN only the models and motions for it: see objects.py.
 Snn.SHB which parts of the level are seen: SHB1, u32 count; each: i32 part, i32 low x y z, i32 high x y z of where the eye is.
 Snn.SHC collision: SHC1, u32 corners, triangles, 0; f32 x y z of each corner; triangles: 3 u16 corners, u16 0, f32 normal x y z, u32 what it is."""
 import os
@@ -9,12 +10,15 @@ import struct
 
 import numpy as np
 
-from . import archive, bank, collision, rw, sound
+from . import archive, bank, collision, motion, objects, rw, sound
 
-SUN = np.array([.35, .8, .5]) / np.linalg.norm([.35, .8, .5])
+# how pictures slide: file: (models, picture or None for all of them)
+SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
+          "ef_fchgbeam": (("ef_fchg_beam",), None), "ef_dush": (("ef_dush",), None), "s01_iwamizu_anm": (("s01_an_iwamizu",), None), "obj_bbslauncher": (("obj_bbs_launcher",), None)}
+ALONE = 1e9                                             # models are not cut into blocks
 
 
-def level_parts(name, meshes, pictures):
+def level_parts(name, meshes, pictures, steps={}):
     """a piece of the level; the letters in its name say how it is drawn"""
     letters = name.split("_")[1]
     for m in meshes:
@@ -26,49 +30,197 @@ def level_parts(name, meshes, pictures):
             kind = (bank.LIGHT if letters[0] == "K" else bank.HOLES if letters[0] == "P" else bank.CLEAR if letters[0] == "A" or soft else bank.SOLID)
             if kind == bank.SOLID and x.name in pictures and pictures[x.name].alpha and (pictures[x.name].pixels[..., 3] < 128).any():
                 kind = bank.HOLES
-            yield m.pos, m.uv, c, tris, x.name, kind
+            yield bank.Part(m.pos, m.uv, c, tris, x.name, kind, move=bank.turns(*steps[x.name]) if x.name in steps else None)
 
 
-def model_parts(model, pictures):
-    where = model.whole()
-    for m in model.meshes:
-        at = where[m.frame]
-        pos = m.pos @ at[:3, :3] + at[3, :3]
+def _unit(n):
+    return n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+
+
+def model_parts(model, pictures, frames=None, instead=(), others=(), slides=None):
+    """parts and bones of a model. frames: only these; instead: other pictures, or colours; others: (model, number of a bone, True: its middle is that of the
+    bone); slides: {picture or None: move}"""
+    where, slides, parts = model.whole(), slides or {}, []
+    own = {b[1]: i for i, b in enumerate(model.bones)}
+    skins = [m.skin[2] for m in model.meshes if m.skin]
+    if skins and any(len(s) != len(model.bones) or np.abs(s - skins[0]).max() > 1e-3 for s in skins):
+        raise ValueError("the skins of a model do not fit together")
+    back = skins[0] if skins else [np.linalg.inv(where[f]) for _, f, _ in model.bones]
+    bones = [(up, number, m) for (number, _, up), m in zip(model.bones, back)]
+    if len(bones) < 2:
+        bones, own = [], {}
+
+    def bone_of(frame):
+        while frame >= 0 and frame not in own:
+            frame = model.parents[frame]
+        return own.get(frame, 0)
+
+    def add(m, at, bone, skin):
+        pos, uv = m.pos @ at[:3, :3] + at[3, :3], m.uv
         colour = np.ones((len(pos), 4)) if m.colour is None else m.colour / 255
-        if m.normal is not None:                        # light of the day, once and for all
-            n = m.normal @ at[:3, :3]
-            n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
-            colour = colour * np.column_stack([.55 + .45 * np.clip(n @ SUN, 0, 1)] * 3 + [np.ones(len(n))])
+        extra = np.zeros((len(pos), 12), "u1")
+        if m.normal is not None:
+            extra[:, :3] = np.rint(_unit(m.normal @ at[:3, :3]) * 127).astype("i1").view("u1")
+        if skin:
+            much = np.floor(skin[1] / np.maximum(skin[1].sum(1), 1e-9)[:, None] * 255)
+            much[np.arange(len(much)), much.argmax(1)] += 255 - much.sum(1)
+            extra[:, 4:8], extra[:, 8:12] = np.where(much > 0, skin[0], 0), much
+        else:
+            extra[:, 4], extra[:, 8] = bone, 255
         for w in np.unique(m.which):
             x = m.materials[w]
-            tris, c = m.tris[m.which == w], colour * np.array(x.colour) / 255
-            yield pos, m.uv, c, tris, x.name, bank.kind_of(pictures.get(x.name), x.colour, c[np.unique(tris), 3].min() * 255)
+            name = dict(instead).get(x.name, x.name)
+            paint = x.colour
+            if isinstance(name, tuple):
+                name, paint = None, (*name, 255)
+            tris, c, e = m.tris[m.which == w], colour * np.array(paint) / 255, extra.copy()
+            if m.lit:
+                e[:, 3] = 255 if m.colour is None else min(254, max(1, round(max(paint[:3]))))
+            parts.append(bank.Part(pos, uv, c, tris, name, bank.kind_of(pictures.get(name), paint, c[np.unique(tris), 3].min() * 255), e,
+                                   [far @ at[:3, :3] for _, far in m.shapes], slides.get(x.name, slides.get(None)), x.shine if m.normal is not None else None))
+
+    for m in model.meshes:
+        if frames is None or m.frame in frames:
+            b = bone_of(m.frame)
+            add(m, np.eye(4) if m.skin else where[m.frame] @ (np.linalg.inv(where[model.bones[b][1]]) @ np.linalg.inv(back[b]) if bones else np.eye(4)), b, m.skin)
+    for other, number, local in others:
+        b = next((i for i, x in enumerate(model.bones) if x[0] == number), 0)
+        there = other.whole()
+        for m in other.meshes:
+            add(m, there[m.frame] @ (where[model.bones[b][1]] if local else np.eye(4)), b, None)
+    if any(p.shapes for p in parts):                    # those without take part as they are
+        n = max(len(p.shapes) for p in parts)
+        for p in parts:
+            p.shapes = p.shapes or [np.zeros((len(p.pos), 3))] * n
+    return parts, bones
 
 
-def level(files, key, run=map, limit=128):
+def level(files, key, run=map, limit=256):
     pictures = rw.pictures(files.read(f"textures/{key}.txd"))
     b = bank.Bank(pictures, limit)
+    steps = objects.steps(files.read(key + ".txc")) if key + ".txc" in files.names() else {}
     for name, data in archive.one(files.read(key + ".one")):
         m = re.fullmatch(r"\w+?_[a-z]+_(\d+)\.bsp", name.lower())
         if m:
-            b.add(name.lower()[:-4], level_parts(name.upper(), rw.level(data), pictures), int(m[1]))
+            b.add(name.lower()[:-4], level_parts(name.upper(), rw.level(data), pictures, steps), int(m[1]))
     if not b.meshes:
         raise ValueError(f"no level in {key}.one")
     return b.write(run), b.missing
 
 
-def models(files, name, pictures, run=map, limit=128):
+class Set:
+    """an archive with models"""
+    def __init__(self, files, name, pictures):
+        self.items = {n.lower(): d for n, d in archive.one(files.read(name))}
+        self.pictures = dict(pictures)
+        for n, d in self.items.items():
+            if n.endswith(".txd"):
+                self.pictures.update(rw.pictures(d))
+        self.slides = {}
+        for n, d in self.items.items():
+            if n.endswith(".uvb"):
+                n = n[:-4]
+                who, pic = SLIDES.get(n, ((n, n.removesuffix("_anm")), None))
+                length, rows = rw.slide(d)
+                start = rows[0][0]                      # the first key is at 1, or at 0
+                move = bank.slide(max(length - start, 1), [(t - start, u, v) for t, _, u, v, _, _ in rows])
+                self.slides.update({w: {pic: move} for w in who})
+
+    def models(self):
+        return [n[:-4] for n in self.items if n.endswith(".dff")]
+
+    def model(self, name):
+        if name + ".dff" not in self.items:
+            raise ValueError(f"the model {name} is missing")
+        return rw.model(self.items[name + ".dff"])
+
+    def parts(self, name, frames=None, instead=(), others=()):
+        return model_parts(self.model(name), self.pictures, frames, instead, [(self.model(o), n, local) for o, n, local in others], self.slides.get(name))
+
+    def motions(self):
+        out = [(n[:-4], motion.bones(rw.motion(d))) for n, d in self.items.items() if n.endswith(".anm")]
+        return out + [(n[:-4], motion.shapes(rw.change(d))) for n, d in self.items.items() if n.endswith(".dma")]
+
+
+def models(files, name, pictures, run=map, limit=256):
     """all models of an archive; None: there are none"""
-    items = archive.one(files.read(name))
-    have = dict(pictures)
-    for n, data in items:
-        if n.lower().endswith(".txd"):
-            have.update(rw.pictures(data))
-    b = bank.Bank(have, limit, 1e9)
-    for n, data in items:
-        if n.lower().endswith(".dff"):
-            b.add(n.lower()[:-4], model_parts(rw.model(data), have))
+    s = Set(files, name, pictures)
+    b = bank.Bank(s.pictures, limit, ALONE)
+    for n in s.models():
+        b.add(n, *_named(s.parts(n)))
     return (b.write(run), b.missing) if b.meshes else None
+
+
+def _named(parts_bones, area=0):
+    return parts_bones[0], area, parts_bones[1]
+
+
+def motions(files, name):
+    """all motions of an archive, or None"""
+    out = Set(files, name, {}).motions()
+    return motion.write(out) if out else None
+
+
+def shade(name, wide, deep):
+    """a shadow: parts and bones"""
+    corner = np.array([[-.5, 0, -.5], [-.5, 0, .5], [.5, 0, -.5], [.5, 0, .5]])
+    def part(x, uv):
+        return bank.Part((corner + (x, 0, 0)) * (wide, 1, deep), uv, np.tile((*objects.SHADE, 1.), (4, 1)), np.array([[0, 1, 2], [2, 1, 3]]), name, bank.DARK)
+    uv = corner[:, ::2] * .96 + .5                      # not quite to the edge, where the other side would shine through
+    if name.startswith("sd_e_"):                        # only the left half is in the picture
+        return [part(-.5, uv), part(.5, np.abs(uv - (1, 0)))], []
+    return [part(0, uv)], []
+
+
+def below(data):
+    """what finds the ground under a place, from a file of collisions"""
+    p, t, n, _ = collision.read(data)
+    n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    keep = n[:, 1] > .3
+    a, b, c, n = (*(p[t[keep, i]].astype(float) for i in range(3)), n[keep].astype(float))
+    low, high = np.minimum(np.minimum(a, b), c)[:, ::2], np.maximum(np.maximum(a, b), c)[:, ::2]
+
+    def find(at):
+        x, y, z = at
+        k = np.flatnonzero((low <= (x, z)).all(1) & (high >= (x, z)).all(1))
+        side = [(v[k, 0] - u[k, 0]) * (z - u[k, 2]) - (v[k, 2] - u[k, 2]) * (x - u[k, 0]) for u, v in ((a, b), (b, c), (c, a))]
+        k = k[(np.min(side, 0) >= -1e-3) | (np.max(side, 0) <= 1e-3)] if len(k) else k
+        h = a[k, 1] - (n[k, 0] * (x - a[k, 0]) + n[k, 2] * (z - a[k, 2])) / n[k, 1]
+        k, h = k[h < y + 2], h[h < y + 2]
+        return (h.max(), n[k[h.argmax()]]) if len(k) else None
+    return find
+
+
+def things(files, key, pictures, run=map, limit=256):
+    """what stands in a level: the list, its models, its motions, pictures that are missing, kinds that are not known"""
+    names = set(files.names())
+    all_ = [t for i, n in objects.files(names, key) for t in objects.read(files.read(n), i)]
+    objects.show(all_, objects.number_of(key))
+    if objects.SHADOW in names and f"collisions/{key}.cl" in names:
+        objects.shadows(all_, below(files.read(f"collisions/{key}.cl")))
+    for t in all_:
+        for p in t.parts:
+            for at in ("model", "far"):
+                m = getattr(p, at)
+                setattr(p, at, (m[0].format(key), *m[1:]))
+            for at in ("motion", "then"):
+                m = getattr(p, at)
+                setattr(p, at, m and (m[0].format(key), *m[1:]))
+    want, moves = objects.used(all_)
+    sets = {a: Set(files, a, pictures) for a in sorted({m[0] for m in want} - {objects.SHADOW})}
+    have = {n: p for n, p in pictures.items() if (objects.SHADOW, n) in {m[:2] for m in want}}
+    for s in sets.values():
+        have.update(s.pictures)
+    b = bank.Bank(have, limit, ALONE)
+    number = {}
+    for m in want:
+        number[m] = len(b.meshes)
+        b.add(m[1], *_named(shade(m[1], *m[2]) if m[0] == objects.SHADOW else sets[m[0]].parts(*m[1:])))
+    known = {(a, n): x for a, s in sets.items() for n, x in s.motions()}
+    motion_file = motion.write([(n, known[a, n]) for a, n in moves])
+    unknown = sorted({t.what for t in all_ if t.what not in objects.SHOW and t.what not in objects.HIDDEN})
+    lamps = objects.lights(files.read(key + "_light.bin") if key + "_light.bin" in names else b"")
+    return objects.write(all_, number, {m: i for i, m in enumerate(moves)}, lamps), b.write(run), motion_file, b.missing, unknown
 
 
 def seen(data):
@@ -102,7 +254,7 @@ def levels(files):
     return sorted(k for k in (m[1] for m in (re.fullmatch(r"(s\d\d)\.one", n) for n in names) if m) if f"textures/{k}.txd" in names)
 
 
-def convert(files, keys=None, pool=None, limit=128, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True):
+def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True):
     """yields name on the disc, content. pool: for several processes"""
     run, names, used = pool.map if pool else map, set(files.names()), set()
     keys = levels(files) if keys is None else keys
@@ -114,11 +266,16 @@ def convert(files, keys=None, pool=None, limit=128, progress=lambda part: None, 
             shared.update(rw.pictures(files.read(n)))
     skip = re.compile(r"advertise/|stgtitle/|game_disp|result|bob|.*_anm\.one|s\d\d(_h)?\.one")
     sets = [n for n in sorted(names) if n.endswith(".one") and not skip.match(n) and (not re.match(r"s\d\d", n) or n[:3] in keys)]
+    moving = [n for n in sorted(names) if re.search(r"_anm\.one$", n)]
     songs = [n for n in sorted(names) if n.startswith("bgm/") and n.endswith(".adx")] if bgm else []
     banks = [n for n in sorted(names) if n.startswith("sound/") and n.endswith(".pac")] if sfx else []
-    total, done = len(keys) * 3 + len(sets) + len(songs) + len(banks), 0
-    submit = (lambda f, x: pool.submit(f, x).result) if pool else (lambda f, x: lambda: f(x))
-    late = [(n, disc_name(n.replace("sng_", ""), ".SHA", used), submit(sound.music, files.read(n))) for n in songs]
+    total, done = len(keys) * 6 + len(sets) + len(moving) + len(songs) + len(banks), 0
+    submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
+
+    def song(n):
+        both = [submit(sound.music_channel, files.read(n), c) for c in (0, 1)]
+        return lambda: sound.music_file(both[0](), both[1]())
+    late = [(n, disc_name(n.replace("sng_", ""), ".SHA", used), song(n)) for n in songs]
     late += [(n, disc_name(n, ".SHA", used), submit(sound.pack, files.read(n))) for n in banks]
 
     def out(name, data, note=""):
@@ -138,13 +295,23 @@ def convert(files, keys=None, pool=None, limit=128, progress=lambda part: None, 
         for n in [f"collisions/{k}{x}.cl" for x in ("", "_wt", "_xx")]:
             if n in names:
                 yield out(disc_name(n, ".SHC", used), ground(files.read(n)))
+        if objects.files(names, k):
+            pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
+            what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
+            yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
+            yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
+            yield out(k.upper() + "O.SHN", moves)
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):
             pictures.update(rw.pictures(files.read(f"textures/{n[:3]}.txd")))
         got = models(files, n, pictures, run, limit)
         if got:
-            yield out(disc_name(n, ".SHM", used), got[0], note(got[1]))
+            name = disc_name(n, ".SHM", used)
+            yield out(name, got[0], note(got[1]))
+            moves = motions(files, n.replace("_dff.one", "_anm.one") if n.replace("_dff.one", "_anm.one") in moving else n)
+            if moves:
+                yield out(name[:-1] + "N", moves)
     for n, name, result in late:
         yield out(name, result())
     progress(1)
