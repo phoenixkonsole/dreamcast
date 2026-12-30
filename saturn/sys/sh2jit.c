@@ -1898,10 +1898,7 @@ static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for 
 	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
-static void consider(SH2_struct *c) {
-	static u32 turn; u8 *f = failure(c, c->regs.PC);
-	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
-	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : *f > 8 ? 255 : 63))) return;
+static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
@@ -1970,6 +1967,12 @@ static void consider(SH2_struct *c) {
 		return;
 	}
 	steps = *f + 1 + steps / 32; *f = steps < 255 ? steps : 255;      /* what took long is not tried again soon */
+}
+static inline void consider(SH2_struct *c) {        /* 20000 times a second, and nearly always there is nothing to do */
+	static u32 turn; u8 *f = failure(c, c->regs.PC);
+	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
+	if (*f >= 3) { const u32 t = ++turn; if (t & 7 || (t & (*f > 8 ? 255 : 63) && (peek(c->regs.PC) & 0xF0FF) != 0x401B)) return; }
+	look_closer(c, f);
 }
 static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
