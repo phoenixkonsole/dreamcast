@@ -6,6 +6,7 @@
     gdicreator.py --browser FOLDER [--gdi] [--cdi]  disc with the web browser
     gdicreator.py --qrx FOLDER [--windows PATH] [--amiga PATH] [--linux PATH] [--gdi] [--cdi]
                                                     disc with QRX OS One and these programs
+    gdicreator.py --avp FOLDER [DEMOS] [--gdi] [--cdi]
     gdicreator.py --descent3 FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --et FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --jk2 FOLDER [DEMO] [--gdi] [--cdi]
@@ -45,7 +46,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+DEMOS, FREE = ("avp", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
 LOADED, IMAGES, ROMS = ("cromag",), ("saturn",), ("nintendont",)
 
 

@@ -298,6 +298,16 @@ GERMAN = {
         "Das kostenlose Spiel mit seinen sechs Karten, für einen bis vier Spieler an einem Bildschirm. Es gibt keine Bots "
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
+    # Aliens versus Predator
+    "Marine or Alien, both demos of 1999": "Marine oder Alien, beide Demos von 1999",
+    "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+    "Game by Rebellion. For non-commercial use only. For adults only.":
+        "Die zwei kostenlosen Demos auf einer Disc: als Marine mit Bewegungsmelder und Pulsgewehr und als Alien an Wänden und Decken. "
+        "Spiel von Rebellion. Nur für nicht kommerzielle Nutzung. Nur für Erwachsene.",
+    "Folder of a demo or of both, unpacked or as .zip": "Ordner einer Demo oder beider, ausgepackt oder als .zip",
+    "This is the full version of Aliens versus Predator. Only the free demos work.":
+        "Das ist die Vollversion von Aliens versus Predator. Es gehen nur die kostenlosen Demos.",
+    "There is no demo of Aliens versus Predator in this folder.": "In diesem Ordner ist keine Demo von Aliens versus Predator.",
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "
