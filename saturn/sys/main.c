@@ -66,6 +66,10 @@ static void show_note(void) {
 	video_box(320 - w / 2 - 12, 436, w + 24, 32, 0xC0101828); video_text(320 - w / 2, 440, WHITE, note);
 }
 
+/* ---- who made it */
+static const char port_by[] = "Dreamcast Port by Pascal Papara", tested_by[] = "Tested by Will Fowler";
+static void middle(int y, u32 color, const char *s) { video_text(320 - video_text_width(s) / 2, y, color, s); }
+
 /* ---- settings, the same for all discs */
 enum { LAYOUTS = 4 };
 static const char *const pad_name[] = { "-", "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
@@ -305,9 +309,9 @@ static void menu(void) {
 	int at = 0, change = 0, leave = 0, own = 0; char v[80];
 	sound_pause(1); video_dim = 1; again_key();
 	while (!leave) {
-		video_box(40, 26, 560, 420, 0xB0080C18);
+		video_box(40, 26, 560, 442, 0xB0080C18);
 		video_text(60, 34, GOLD, "SEGA SATURN"); video_text(220, 34, GREY, disc.title[0] ? disc.title : "");
-		for (int i = 0, y = 78; i < ITEMS; i++, y += 32) {
+		for (int i = 0, y = 68; i < ITEMS; i++, y += 30) {
 			const char *n = "", *val = "";
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
@@ -322,13 +326,14 @@ static void menu(void) {
 			case AGAIN: n = T("Restart the game", "Spiel neu starten"); break;
 			case SWAP: n = T("Another disc", "Andere Disc einlegen"); break;
 			}
-			if (i == at) video_box(48, y - 3, 544, 30, 0xC0304878);
+			if (i == at) video_box(48, y - 3, 544, 29, 0xC0304878);
 			video_text(60, y, i == at ? WHITE : GREY, n); video_text(288, y, i == at ? GOLD : GREY, val);
 		}
 		if (at == OWN) sprintf(v, "%s", T("Left, right: choose   A: change", "Links, rechts: w\xE4hlen   A: \xE4ndern"));
 		else sprintf(v, "L+R+A: %s   L+R+B: %s   (Saturn)", pad_name[left_out(0)], pad_name[left_out(1)]);
-		video_text(60, 396, at == OWN ? WHITE : GREY, v);
-		video_text(60, 419, GREY, T("L+R+Start: menu   L+R+X: save   L+R+Y: load", "L+R+Start: Men\xFC   L+R+X: speichern   L+R+Y: laden"));
+		video_text(60, 372, at == OWN ? WHITE : GREY, v);
+		video_text(60, 393, GREY, T("L+R and Start: menu  X: save  Y: load", "L+R und Start: Men\xFC  X: speichern  Y: laden"));
+		video_text(60, 418, GOLD, port_by); video_text(60, 439, GREY, tested_by);
 		show_note();
 		video_filter = set.filter; video_full = set.full;
 		video_again(); vid_waitvbl();
@@ -378,6 +383,16 @@ static int swap_disc(int first) {              /* 1: there is a disc to start, 0
 		u32 b = again_key();
 		if (!first && b & CONT_B) return 0;
 		if (b & CONT_A && s != DRIVE_WAIT) drive_look(0);
+	}
+}
+
+/* ---- the title, while the disc is read */
+static void title(void) {
+	for (int i = 0; i < 3; i++) {                 /* until it is the one on the screen */
+		middle(130, GOLD, "SEGA SATURN"); middle(162, WHITE, T("Emulator for the Dreamcast", "Emulator f\xFCr die Dreamcast"));
+		middle(226, WHITE, port_by); middle(258, WHITE, tested_by);
+		middle(322, GREY, T("Based on Yabause, GPL 2 or later", "Beruht auf Yabause, GPL 2 oder neuer")); middle(346, GREY, "Guillaume Duhamel, Theo Berkau and others");
+		video_again(); vid_waitvbl();
 	}
 }
 
@@ -433,6 +448,7 @@ int main(void) {
 	while (drive_state() == DRIVE_WAIT) thd_sleep(10);
 	static u8 black[sizeof(Vdp2)] __attribute__((aligned(4))); Vdp2 *real = Vdp2Regs; Vdp2Regs = (Vdp2 *)black;
 	if (drive_state() != DRIVE_READY) swap_disc(1);
+	title(); const u64 shown = timer_ms_gettime64();
 	Vdp2Regs = real;
 	drive_block(1);
 	int r = saturn_init(0, SH2_CORE);
@@ -442,6 +458,7 @@ int main(void) {
 	pad[0] = PerPadAdd(&PORTDATA1); pad[1] = NULL;
 	while (r) { fail(T("This disc cannot be started", "Diese Disc startet nicht")); while (drive_state() != DRIVE_READY) swap_disc(1); drive_block(1); r = saturn_restart(); drive_block(0); }
 	bup_load();
+	while (timer_ms_gettime64() - shown < 2500 && !held(0)) thd_sleep(10);        /* long enough to be read, a button goes on */
 	say(T("L+R+Start: menu, buttons, save states", "L+R+Start: Men\xFC, Tasten, Spielst\xE4nde")); note_until += 5000;
 #ifdef STATS
 	vblank_handler_add(watch, NULL);
