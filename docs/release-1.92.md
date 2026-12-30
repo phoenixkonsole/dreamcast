@@ -12,10 +12,11 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 - **GDI images of all games:** they now have the layout of real discs (full length, sectors with error correction, program at the end), because they did not load on a Terraonion MODE and in Demul. Each GDI takes 1.2 GB now. Not yet confirmed on a MODE
 - **Serious Sam:** reads a disc again when an old drive or a burnt CD-R gives an error, and says so if it cannot be read
 - **Return to Castle Wolfenstein:** the intro of the episode Escape from the Castle needed more graphics memory than was reserved. That is probably why it did not run on real consoles, please test. New: aim help that can be switched off, and faster turning when the stick is held at its end
-- **Doom 3, Wolfenstein, Serious Sam, Saturn emulator:** the title names the port and the players who tested it. Thank you!
+- **All ports of games** name who ported them in the title or main menu. Doom 3, Wolfenstein, Serious Sam and the Saturn emulator also name the players who tested them. Thank you!
 - **Quake II** and **Kingpin:** every write to the memory card, also the automatic one at a change of the map, damaged other memory. In Kingpin the bar did not load any more with some memory cards. Corrected
 - **Enemy Territory:** the game was silent in all versions since 1.7. Now it has sound. Loading takes about 15 seconds longer because of it, measured with an imitated drive
 - **Medal of Honor** and **Spearhead:** look, speed, volume, music and subtitles are kept on the memory card (2 blocks)
+- **Medal of Honor** and **Spearhead:** nobody is stuck at a checkpoint with 10 health any more. After loading one has at least 50 of 100
 - **Medal of Honor** and **Spearhead:** loading leaves more reserve in memory and tries again when the drive fails to read
 - **Medal of Honor** and **Spearhead:** if the game stops, a blue screen says where. If only the picture hangs, also while loading, hold START + down + X + Y for a second. Please send a photo of it
 - **Sega Saturn emulator:**
@@ -40,10 +41,11 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 - **GDI-Images aller Spiele:** Sie sind jetzt aufgebaut wie echte Discs (volle Länge, Sektoren mit Fehlerkorrektur, Programm am Ende), denn im Terraonion MODE und in Demul luden sie nicht. Jedes GDI braucht nun 1,2 GB. Auf einem MODE noch nicht bestätigt
 - **Serious Sam:** liest die Disc neu, wenn ein altes Laufwerk oder eine gebrannte CD-R einen Fehler meldet, und sagt es, wenn sie nicht lesbar ist
 - **Return to Castle Wolfenstein:** Der Vorspann der Episode Escape from the Castle brauchte mehr Grafikspeicher, als reserviert war. Wahrscheinlich lief sie deshalb auf echten Konsolen nicht, bitte testen. Neu: abschaltbare Zielhilfe und schnelleres Drehen, wenn der Stick am Anschlag gehalten wird
-- **Doom 3, Wolfenstein, Serious Sam, Saturn-Emulator:** Der Titel nennt den Port und die Spieler, die getestet haben. Danke!
+- **Alle portierten Spiele** nennen im Titel oder Hauptmenü, von wem der Port stammt. Doom 3, Wolfenstein, Serious Sam und der Saturn-Emulator nennen auch die Spieler, die getestet haben. Danke!
 - **Quake II** und **Kingpin:** Jedes Schreiben auf die Memory Card, auch das automatische beim Kartenwechsel, beschädigte fremden Speicher. In Kingpin lud mit manchen Memory Cards die Bar nicht mehr. Das ist behoben
 - **Enemy Territory:** Das Spiel war in allen Versionen seit 1.7 stumm. Jetzt hat es Ton. Das Laden dauert dadurch etwa 15 Sekunden länger, gemessen mit einem nachgeahmten Laufwerk
 - **Medal of Honor** und **Spearhead:** Blickrichtung, Tempo, Lautstärke, Musik und Untertitel bleiben auf der Memory Card gespeichert (2 Blöcke)
+- **Medal of Honor** und **Spearhead:** Niemand hängt mehr mit 10 Lebenspunkten an einem Speicherpunkt fest. Nach dem Laden hat man mindestens 50 von 100
 - **Medal of Honor** und **Spearhead:** Das Laden hat mehr Speicherreserve und versucht es bei Lesefehlern erneut
 - **Medal of Honor** und **Spearhead:** Bleibt das Spiel stehen, zeigt ein blauer Bildschirm die Stelle. Hängt nur das Bild, auch beim Laden, START + unten + X + Y eine Sekunde halten. Bitte ein Foto davon schicken
 - **Saturn-Emulator:**
