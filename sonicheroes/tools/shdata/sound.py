@@ -1,12 +1,15 @@
 """Music (.adx) and sounds (.pac). (c) 2026 Pascal Papara, GPL v3.
 
 .adx, high end first: u16 0x8000, u16 place of the sound - 4, u8 kind 3, u8 bytes of a frame 18, u8 bits 4, u8 channels, u32 rate, u32 samples,
-u16 lowest frequency, u8 version; frames of 32 samples, one channel after the other: u16 scale, 32 differences.
+u16 lowest frequency, u8 version, u8 locked; version 3: u32 how often it goes back (0: never), u32 kind, u32 first sample again, u32, u32 the one after
+the last; frames of 32 samples, one channel after the other: u16 scale, 32 differences.
 .pac: u32 sounds, place of the list, bytes, place of the sounds; list of 16 bytes: u8 bank, number, 2 flags, u32 place;
 a sound: WAVEFORMATEX in 28 bytes, u32 bytes, then as many bytes.
 
-MUSICn.SHA: SHA1, u32 rate, u32 bytes, 0, then Yamaha's ADPCM, one channel.
-name.SHA: SHA1, u32 sounds, u32 bytes, 0; each: u32 place, u32 samples, u16 rate, u16 bits (4), u16 number, u16 0; then the sounds."""
+MUSICn.SHA: SHA2, u32 rate, u32 bytes, u32 channels, u32 byte from which it goes on after the end (0xffffffff: it ends), 3 x 0; then Yamaha's ADPCM;
+of two channels each byte holds the left one in the high half and the right one in the low half.
+name.SHA: SHA1, u32 sounds, u32 bytes, 0; each: u32 place, u32 samples, u16 rate, u16 channels, u16 number, u8 x 2 the
+flags of the original (the first one: it goes on for ever); then the sounds, the right half of one starts at the next multiple of 32."""
 import math
 import struct
 
@@ -53,54 +56,96 @@ def adx(data):
     return rate, np.clip(out.transpose(0, 2, 1).reshape(-1, channels)[:count], -32768, 32767)
 
 
-def adpcm(sound):
-    """for the sound chip, low half first"""
+def adx_loop(data):
+    """the first sample again, and the one after the last; None: it ends"""
+    if data[18] != 3 or struct.unpack_from(">H", data, 2)[0] < 0x28 or not struct.unpack_from(">H", data, 22)[0]:
+        return None
+    first, _, last = struct.unpack_from(">3I", data, 28)
+    count, = struct.unpack_from(">I", data, 12)
+    return (first, last) if first + 64 < last <= count else None
+
+
+def codes(sound, back=None):
+    """Yamaha's ADPCM, a byte for each sample. back: the end is led to the value that was there, since from there it goes on"""
     sound = np.clip(np.rint(sound), -32768, 32767).astype(int).tolist()
-    out, value, step, low = bytearray(), 0, 127, 0
-    for k in range(len(sound) & ~1):
+    out, value, step = bytearray(), 0, 127
+    lead = len(sound) - 256 if back is not None else len(sound)
+    for k in range(len(sound)):
+        if k == back:
+            there = value
+        if k == lead:
+            far = there - sound[-1]
+            sound[k:] = [min(max(round(x + far * (i + 1) / 256), -32768), 32767) for i, x in enumerate(sound[k:])]
         d = sound[k] - value
         size = min(abs(d) * 4 // step, 7, (32767 * 8 // step - 1) // 2)
         change = step * (2 * size + 1) >> 3
         value = max(value - change, -32768) if d < 0 else min(value + change, 32767)
         step = min(max(step * STEPS[size] >> 8, 127), 24576)
-        code = size | (8 if d < 0 else 0)
-        if k & 1:
-            out.append(low | code << 4)
-        else:
-            low = code
+        out.append(size | (8 if d < 0 else 0))
     return bytes(out)
 
 
-def music(data):
+def adpcm(sound):
+    """for the sound chip, low half first"""
+    c = np.frombuffer(codes(sound[:len(sound) // 2 * 2]), "u1").reshape(-1, 2)
+    return (c[:, 0] | c[:, 1] << 4).astype("u1").tobytes()
+
+
+def music_channel(data, channel):
+    """rate, first sample again or None, codes of the left (0) or right one; None: there is no right one"""
     rate, sound = adx(data)
-    code = adpcm(sound.mean(1))
-    return b"SHA1" + struct.pack("<3I", rate, len(code), 0) + code + bytes(-len(code) % 32)
+    if channel >= sound.shape[1]:
+        return None
+    loop = adx_loop(data)
+    if loop:                                            # in steps of 64, so that the player can read whole blocks
+        start = (loop[0] + 63) // 64 * 64
+        end = start + round((loop[1] - loop[0]) / 64) * 64
+        while end > len(sound):
+            end -= 64
+        return rate, start, codes(sound[:end, channel], start)
+    sound = sound[:, channel]
+    return rate, None, codes(np.concatenate((sound, np.zeros(-len(sound) % 64))))
+
+
+def music_file(left, right):
+    rate, start, c = left
+    c = np.frombuffer(c, "u1")
+    if right:
+        body, each = c << 4 | np.frombuffer(right[2], "u1"), 1
+    else:
+        body, each = c[::2] | c[1::2] << 4, 2
+    return b"SHA2" + struct.pack("<7I", rate, len(body), 2 if right else 1, 0xffffffff if start is None else start // each, 0, 0, 0) + body.astype("u1").tobytes()
+
+
+def music(data):
+    return music_file(music_channel(data, 0), music_channel(data, 1))
 
 
 def sounds(data):
-    """[(number, rate, samples)]"""
+    """[(number, rate, samples (n, channels), flags)]"""
     count, at, size, start = struct.unpack_from("<4I", data)
     if at + 16 * count > start or start > len(data):
         raise ValueError("not a file of sounds")
     out = []
     for i in range(count):
-        _, number, _, _, place = struct.unpack_from("<4BI", data, at + 16 * i)
+        _, number, flag, other, place = struct.unpack_from("<4BI", data, at + 16 * i)
         p = start + place
         kind, channels, rate, _, _, bits = struct.unpack_from("<2H2I2H", data, p)
         length, = struct.unpack_from("<I", data, p + 28)
         if (kind, bits) != (1, 16) or channels not in (1, 2) or p + 32 + length > len(data):
             raise ValueError("unknown kind of sound")
-        s = np.frombuffer(data, "<i2", length // 2 // channels * channels, p + 32).reshape(-1, channels).astype(float).mean(1)
-        out.append((number, rate, s))
+        s = np.frombuffer(data, "<i2", length // 2 // channels * channels, p + 32).reshape(-1, channels).astype(float)
+        out.append((number, rate, s, (flag, other)))
     return out
 
 
 def pack(data):
     head, body = [], b""
-    for number, rate, s in sounds(data):
+    for number, rate, s, flags in sounds(data):
         while len(s) > 65000:                           # the sound chip cannot play longer ones at once
-            s, rate = (s[:len(s) // 2 * 2].reshape(-1, 2).mean(1)), rate // 2
-        code = adpcm(s)
-        head.append(struct.pack("<2I4H", len(body), len(code) * 2, rate, 4, number, 0))
-        body += code + bytes(-len(code) % 32)
+            s, rate = s[:len(s) // 2 * 2].reshape(-1, 2, s.shape[1]).mean(1), rate // 2
+        head.append(struct.pack("<2I3H2B", len(body), len(s) // 2 * 2, rate, s.shape[1], number, *flags))
+        for c in s.T:
+            code = adpcm(c)
+            body += code + bytes(-len(code) % 32)
     return b"SHA1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body
