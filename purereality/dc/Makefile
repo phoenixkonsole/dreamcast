@@ -19,7 +19,16 @@ $(B)/purereality.elf: $(B)/main.o $(B)/pr.o
 disc: $(B)/purereality.elf
 	sh-elf-objcopy -O binary -R .stack $< $(B)/1ST_READ.BIN
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/1ST_READ.BIN $(B)
+# shows what convert/convert.py made: make view-disc SCENE=file
+view: $(B)/view.elf
+$(B)/view.elf: $(B)/view.o $(B)/scene.o
+	kos-cc -o $@ $^ -lm
+	@sh-elf-size $@
+view-disc: $(B)/view.elf
+	sh-elf-objcopy -O binary -R .stack $< $(B)/VIEW.BIN
+	mkdir -p $(B)/view
+	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/VIEW.BIN $(B)/view $(SCENE)
 clean:
 	rm -rf $(B)
-.PHONY: all disc clean
+.PHONY: all disc view view-disc clean
 -include $(wildcard $(B)/*.d)

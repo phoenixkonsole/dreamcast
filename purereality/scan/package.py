@@ -49,9 +49,37 @@ class Package:
         if v >= 459:
             r.take(8)
         exports, exports_at, imports, imports_at = r.get("iiii")
+        self._after, self._legacy = Reader(head, r.at), legacy
         self.names = self._names(head, names, names_at, v)
         self.imports = self._imports(head, imports, imports_at, exports_at)
         self.exports = self._exports(head, exports, exports_at)
+
+    @property
+    def bulk(self) -> int:
+        """Where the large data of the file begins, which other offsets count from."""
+        for more in (0, 8):                     # one list more since about 4.14
+            r = Reader(self._after.data, self._after.at)
+            try:
+                r.take(4 + 8 + more + 4 + 16)
+                r.take(8 * r.count(8))
+                for _ in range(2):              # versions of the engine
+                    r.take(10)
+                    r.string()
+                r.take(4)
+                if r.get("i"):
+                    continue
+                r.take(4)
+                for _ in range(r.count(4)):
+                    r.string()
+                if self._legacy > -7:
+                    r.take(4)
+                r.take(4)
+                at = r.get("q")
+                if self.header <= at < 1 << 40 and at >= max((e.offset + e.size for e in self.exports), default=0):
+                    return at
+            except PakError:
+                pass
+        raise PakError("start of the large data not found")
 
     @staticmethod
     def _start(head, n, at, least):

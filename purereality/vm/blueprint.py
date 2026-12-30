@@ -255,25 +255,40 @@ class Loaded:
 
     # -- values that differ from zero
     def tagged(self, body: bytes) -> dict:
-        r, out = Reader(body), {}
+        """The values of an object. self.end is where they end; what follows depends on the class."""
         if self.package.flags & 0x2000:
             self.loader.notes.append(f"{self.name}: values at the start are in the short form without names, not supported")
-            return out
+            self.end = None
+            return {}
+        r = Reader(body)
+        out = self._tags(r)
+        self.end = r.at
+        return out
+
+    def _tag(self, r: Reader):
+        name = self.package._name(r)
+        if name == "None":
+            return None
+        kind, size, index = self.package._name(r), *r.get("ii")
+        detail, flag = "", False
+        if kind == "StructProperty":
+            detail = self.package._name(r)
+            r.take(16)
+        elif kind == "BoolProperty":
+            flag = bool(r.get("B"))
+        elif kind in ("ByteProperty", "EnumProperty", "ArrayProperty", "SetProperty"):
+            detail = self.package._name(r)
+        elif kind == "MapProperty":
+            r.take(16)
+        if r.get("B"):
+            r.take(16)
+        return name, kind, size, index, detail, flag
+
+    def _tags(self, r: Reader) -> dict:
+        out = {}
         try:
-            while (name := self.package._name(r)) != "None":
-                kind, size, index = self.package._name(r), *r.get("ii")
-                detail, flag = "", False
-                if kind == "StructProperty":
-                    detail = self.package._name(r)
-                    r.take(16)
-                elif kind == "BoolProperty":
-                    flag = bool(r.get("B"))
-                elif kind in ("ByteProperty", "EnumProperty", "ArrayProperty", "SetProperty"):
-                    detail = self.package._name(r)
-                elif kind == "MapProperty":
-                    r.take(16)
-                if r.get("B"):
-                    r.take(16)
+            while tag := self._tag(r):
+                name, kind, size, index, detail, flag = tag
                 value = Reader(r.take(size))
                 if index == 0:
                     try:
@@ -299,12 +314,21 @@ class Loaded:
             return self.object(Ref(r.get("i")))
         if k == "Struct" and detail in FIELDS:
             names = FIELDS[detail]
-            if detail in ("LatentActionInfo", "Transform", "TimerHandle"):
+            if detail == "Transform":
+                return Struct(detail, {n: Struct("Quat" if n == "Rotation" else "Vector") for n in names} | self._tags(r))
+            if detail in ("LatentActionInfo", "TimerHandle"):
                 raise PakError("structure")
             return Struct(detail, dict(zip(names, r.get(("B" if detail == "Color" else "f") * len(names)))))
+        if k == "Struct" and detail == "IntPoint":
+            return Struct(detail, dict(zip("XY", r.get("ii"))))
+        if k == "Struct" and detail == "Guid":
+            return Struct(detail, {"Hex": r.take(16).hex()})
         if k == "Struct":
-            inner = Loaded.tagged(self, r.data)
-            return Struct(detail, inner)
+            return Struct(detail, self._tags(r))
+        if k == "Array" and detail == "StructProperty":
+            n = r.count(0)
+            _, _, _, _, inner, _ = self._tag(r)     # says once what is in it
+            return [self._value(r, "StructProperty", inner) for _ in range(n)]
         if k == "Array" and detail not in ("StructProperty", "BoolProperty", "ByteProperty"):
             return [self._value(r, detail, "") for _ in range(r.count(1))]
         if k == "Array" and detail == "BoolProperty":
