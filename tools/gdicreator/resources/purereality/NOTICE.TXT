@@ -1,0 +1,14 @@
+PureReality: a level of your own game on the Dreamcast
+
+The program on the disc, its people, texts and music are written for this
+project (GPL v3, the music CC0). Level, figures and movements come from your
+game. Its story does not come along: you live a day with the people of
+PureReality in that place.
+
+The images contain data of the game they are made from. They are only for
+yourself: do not pass them on, upload or sell them. Whether you may convert
+your game for yourself depends on its licence and the law of your country.
+That is your responsibility.
+
+PureReality has nothing to do with Epic Games. Unreal is a trademark of Epic
+Games.

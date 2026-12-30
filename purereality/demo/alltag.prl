@@ -434,6 +434,12 @@ class Player(Person):
         self.Last.clear()
         self.Foe = who
 
+    def Apart(self, who: Person):
+        """Nobody stands inside somebody else"""
+        far = self.far(who)
+        if far < 62.0 and far > 1.0:
+            self.slide(self.at() + normal(self.at() - who.at()) * (62.0 - far))
+
     def Attack(self, act: name):
         if self.Foe.Act == "Down" or self.Act == "Down" or not self.Free():
             return
@@ -629,6 +635,10 @@ class Player(Person):
         self.Strength = max(0.0, self.Strength - DeltaSeconds / 6.0)        # ten minutes until nobody can run any more
         self.LastFor -= DeltaSeconds
         self.Around()
+        if self.Foe:
+            self.Apart(self.Foe)
+        elif self.Near:
+            self.Apart(self.Near)
         if self.Glide > 0.0:
             k = min(1.0, DeltaSeconds / self.Glide)
             self.Eye = self.Eye + (self.EyeTo - self.Eye) * k

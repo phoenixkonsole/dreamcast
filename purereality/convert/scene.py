@@ -321,6 +321,11 @@ def limbs_of(names, parents, rest):
     return out, out[-1][0]
 
 
+def hairy(m, i):
+    """Hair lets the skin through, even if the holes are in another picture than the colours"""
+    return i < len(m.materials) and bool(m.materials[i]) and any(w in m.materials[i][1].lower() for w in ("hair", "brow", "lash", "beard", "fur"))
+
+
 def eyes_of(m, look):
     return [i for i, _ in m.parts if i < len(m.materials) and m.materials[i] and "eye" in m.materials[i][1].lower() and look[i] and look[i].blend == "opaque" and look[i].texture]
 
@@ -343,7 +348,7 @@ def clear_eyes(m, look):         # look: number of the material -> how it looks,
     if named and parts:
         boxes = eye_boxes(m, look)
         for n, (i, t) in enumerate(parts):
-            if look[i] and look[i].blend == "masked" and i not in named and len(t):
+            if look[i] and (look[i].blend == "masked" or hairy(m, i)) and i not in named and len(t):
                 piece = islands(m.points, t)
                 size = np.bincount(piece)
                 mid = np.stack([np.bincount(piece, m.points[t].mean(1)[:, k]) / size for k in range(3)], 1)
@@ -593,7 +598,7 @@ class Scene:
         out, look = b"", [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
         kinds = {i: x for (i, _), x in zip(m.parts, look)}
         m = clear_eyes(m, kinds)
-        m = visible(m, {i for i, (k, _) in enumerate(m.parts) if kinds[k] and kinds[k].blend == "opaque"}, stays=eyes_of(m, kinds))
+        m = visible(m, {i for i, (k, _) in enumerate(m.parts) if kinds[k] and kinds[k].blend == "opaque" and not hairy(m, k)}, stays=eyes_of(m, kinds))
         limbs, head = limbs_of(s.names, s.parents, rest)
         shape = m.points
         if head >= 0:                           # faces: three times as large while choosing which triangles stay

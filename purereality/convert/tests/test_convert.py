@@ -444,3 +444,10 @@ def test_everything_in_a_game():
         pytest.skip("PUREREALITY_GAME is not set")
     r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "convert.py"), game, "check"], capture_output=True, text=True, timeout=600)
     assert r.returncode == 0 and "      0  not read" in r.stdout, r.stdout[-2000:] + r.stderr
+
+
+def test_names_of_textures():
+    assert max(("Brick_01_SPEC", "Brick_01", "Brick_01_NRM", "DefaultDiffuse"), key=A._rate) == "Brick_01"
+    assert A._rate("Wall_BaseColor") > A._rate("Wall") > A._rate("DefaultDiffuse") > A._rate("Wall_ORM") == A._rate("Wall_SPEC")
+    assert max(("GroundLeaves01", "Asphalt_01", "Grass_02", "Soil_01", "SnowRainIce_Multi"), key=A._earth) == "Grass_02" and not A._earth("Asphalt_01")
+    assert A._alike("RoadAsphaltNew", "Asphalt_01") == 7 and A._alike("RoadAsphaltNew", "Grass_02") == 0

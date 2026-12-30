@@ -855,7 +855,13 @@ def material(loader, path, name, deep=0) -> Material:
         if up:
             out = material(loader, *up, deep + 1)
             out.name = name
+        ground = [(a.path_of(-i), imp.name) for i, imp in enumerate(p.imports, 1) if imp.kind == "Texture2D"] if a.kind.startswith("Landscape") else []
+        ground = [t for t in ground if t[0] and _earth(t[1]) and _rate(t[1]) > 0 and _shows_colours(loader, t)]
+        if ground and not (out.texture and _earth(out.texture[1])):     # several layers: one that looks like ground stands for all
+            out.texture, out.known = max(ground, key=lambda t: _earth(t[1])), True
         for s in v.get("TextureParameterValues", []):
+            if _parameter(s).lower().startswith(("weightmap", "heightmap")):
+                continue
             label, t = _parameter(s), _ref_of(a, s.f.get("ParameterValue"))
             if t and _shows_colours(loader, t) and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
                 out.texture, out.known = t, True
@@ -867,7 +873,7 @@ def material(loader, path, name, deep=0) -> Material:
         found = [(a.path_of(-i), imp.name) for i, imp in enumerate(p.imports, 1) if imp.kind == "Texture2D"]
         found = [t for t in found if _shows_colours(loader, t)]
         if found:
-            best = max(found, key=lambda t: _rate(t[1]))
+            best = max(found, key=lambda t: (_rate(t[1]), "/plugins/" not in (t[0] or "").lower(), _alike(name, t[1])))
             out.texture = best if _rate(best[1]) >= 0 else None
         for i, e in enumerate(p.exports, 1):    # colours that can be changed are still there, with what they are at first
             if not out.texture and a.loaded.kind(i) == "MaterialExpressionVectorParameter":
@@ -904,11 +910,24 @@ def _parameter(s):
     return str(n or "")
 
 
+def _alike(a: str, b: str) -> int:
+    """How many letters in a row two names have in common, from four on"""
+    a, b = a.lower(), b.lower()
+    return next((n for n in range(min(len(a), len(b)), 3, -1) if any(a[i:i + n] in b for i in range(len(a) - n + 1))), 0)
+
+
+def _earth(name: str) -> int:
+    n = name.lower()
+    return next((k for k, w in ((3, "grass"), (2, "ground"), (2, "dirt"), (2, "soil"), (2, "sand"), (1, "rock"), (1, "snow")) if w in n and "leaves" not in n and "multi" not in n), 0)
+
+
 def _rate(name: str) -> int:
     """How likely this is the picture of the surface and not its bumps or shine."""
     n = name.lower()
-    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s")) or any(w in n for w in ("normal", "rough", "metal", "mask", "height", "occlusion", "specular", "noise", "cube")):
+    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump")) or any(w in n for w in ("normal", "rough", "metal", "mask", "height", "occlusion", "specular", "noise", "cube")):
         return -1
+    if n.startswith("default"):                 # of the engine, for what has none
+        return 0
     return 2 if n.endswith(("_d", "_diff", "_bc", "_c", "_albedo", "_a")) or any(w in n for w in ("diffuse", "basecolor", "albedo", "color")) else 1
 
 

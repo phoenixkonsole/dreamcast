@@ -11,11 +11,15 @@ sys.path.insert(0, gdi)
 from creator import image  # noqa: E402
 
 out = sys.argv[2]
-with open(sys.argv[1], "rb") as f:
-    boot = f.read()
 with open(os.path.join(gdi, "resources/IP.BIN"), "rb") as f:
     ip = bytearray(f.read())
-ip[0x80:0x100] = b"PUREREALITY MORGENAU".ljust(128)     # title of the boot block
+ip[0x80:0x100] = (b"PUREREALITY MORGENAU" if len(sys.argv) == 3 and sys.argv[1] != "--ip" else b"PUREREALITY").ljust(128)      # title of the boot block
+if sys.argv[1] == "--ip":                       # only that, for the disc creator
+    with open(out, "wb") as f:
+        f.write(ip)
+    sys.exit()
+with open(sys.argv[1], "rb") as f:
+    boot = f.read()
 shutil.rmtree(os.path.join(out, "gdi"), ignore_errors=True)
 files = {"README.TXT": b"PureReality: Morgenau. GPL v3, https://github.com/phoenixkonsole/dreamcast\r\n"}
 if len(sys.argv) > 3:                           # made from somebody's own game: not to be passed on

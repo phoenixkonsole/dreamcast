@@ -170,7 +170,10 @@ def visible(m, covers, deep=9.0, beside=2.5, stays=()):
     stays: numbers of materials that are never below anything and hide nothing, such as eyes."""
     from dataclasses import replace
     normal = m.normals / np.maximum(np.linalg.norm(m.normals, axis=1), 1e-6)[:, None]
-    named = lambda k: m.materials[k] if k < len(m.materials) and m.materials[k] else k      # noqa: E731   skin does not hide skin
+
+    def named(k):                               # skin does not hide skin
+        x = m.materials[k] if k < len(m.materials) and m.materials[k] else k
+        return "skin" if x is not k and "skin" in x[1].lower() else x
     new = []
     for i, (number, tris) in enumerate(m.parts):
         over = [t for j, (_, t) in enumerate(m.parts) if j != i and j in covers and len(t) and m.parts[j][0] not in stays and named(m.parts[j][0]) != named(number)]

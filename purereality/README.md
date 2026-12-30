@@ -4,20 +4,43 @@ Eine eigene Laufzeit für die Dreamcast, die Inhalte und Blueprint-Bytecode von 
 ausführen soll, dazu ein Konverter für den PC. Sie ist allgemein gehalten und nicht für ein bestimmtes Spiel gemacht.
 PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enthält keinen Code der Unreal Engine.
 
-**Stand: Analyse, Konverter, Interpreter und Darstellung laufen zusammen. Ein Stück eines echten Levels wird umgewandelt und ist auf der
-Dreamcast begehbar, mit Bewohnern, Arbeit, Laden und Ausdauer, deren Verhalten Bytecode ist. Diese Logik ist eigens geschrieben; die
-vollständige Logik eines fremden Spiels läuft noch nicht. Geprüft im Emulator, noch nicht auf der echten Konsole.**
+**Stand: Der Disc Creator macht aus einem Level deines eigenen, unverschlüsselten Spiels eine Disc. Dort erlebst du einen Tag mit Arbeit,
+Laden, Schubladen, Übungskampf, schnellen Tastenfolgen, Vorspann, Tasche und Musik. Diese Handlung, ihre Leute und Texte gehören zu
+PureReality. Handlung und Regeln des fremden Spiels laufen nicht mit. Geprüft im Emulator, noch nicht auf der echten Konsole.**
 
 - Du brauchst deine eigenen Spieldateien. Hier liegen keine, und keine werden geladen.
 - Verschlüsselte Pakete werden gemeldet, nicht geöffnet.
-- Was ein Spiel in C++ macht, steckt in seinem Programm und nicht in den Daten. Dieser Teil fehlt der Laufzeit.
+- Was ein Spiel in C++ macht, steckt in seinem Programm und nicht in den Daten. Dafür gibt es eine eigene kleine Sprache (siehe „Logik ergänzen“),
+  geschrieben werden muss dieser Teil für jedes Spiel von Hand.
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
 | 1 | Pakete lesen, Inhalt und Anteil der Logik zeigen | fertig, Grenzen siehe unten |
 | 2 | Interpreter für den Bytecode, zuerst am PC | läuft, viele Funktionen der Engine fehlen noch |
-| 3 | Konverter für Modelle, Texturen, Animationen, Töne | läuft mit 4.12, 4.21 und 4.24, Grenzen siehe unten |
-| 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | läuft im Emulator, Creator und echte Konsole offen |
+| 3 | Konverter für Modelle, Texturen, Animationen, Töne | läuft mit 4.12, 4.21 und 4.24 bis 4.27, Grenzen siehe unten |
+| 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | läuft im Emulator und im Creator, echte Konsole offen |
+
+## Eine Disc machen
+
+    python tools/gdicreator/gdicreator.py ORDNER_DES_SPIELS --purereality ZIEL [--maps LEVEL] --gdi --cdi
+
+Dasselbe geht im Fenster des Creators unter „PureReality“. Ohne `--maps` nimmt er das größte Level, das kein Menü ist. `convert/choose.py` sucht
+von selbst eine Stelle mit genug Boden, zuerst am Startpunkt des Spiels, und bis zu zwei erwachsene Figuren mit Bewegungen zum Stehen und
+Gehen. Passt alles nicht in den Speicher, wird der Ausschnitt kleiner. Kinderfiguren bleiben draußen, denn hier wird auch gekämpft.
+Ist der Creator auf Englisch gestellt, sprechen auch die Leute Englisch.
+
+| Taste | Unterwegs | Im Kampf | Im Menü |
+|---|---|---|---|
+| Stick | gehen | nähern, ausweichen | |
+| Steuerkreuz | | | auswählen |
+| **A** | ansprechen, suchen | Schlag | nehmen |
+| **B** | gedrückt: laufen | | zurück |
+| **X** | essen | Tritt | |
+| **Y** | | Wurf, geht durch die Deckung | |
+| **Start** | Tasche | | |
+| **R** | Kamera (mit **L**) | decken | |
+
+Zweimal schlagen und dann treten ergibt einen Drehtritt. **L** und **Y** zusammen zeigen Messwerte.
 
 ## Analyse
 
@@ -37,8 +60,8 @@ Die Ausgabe zeigt:
 
 - Liest `.pak` Version 1 bis 11 mit Zlib oder Gzip und lose `.uasset`/`.umap`. Oodle, IoStore (`.utoc`/`.ucas`) und die
   Unreal Engine 5 gehen nicht
-- Geprüft an 59 einzelnen echten Paketen und an einem ganzen gepackten Spiel (`.pak` der Unreal Engine 4.12:
-  [UE4-SteamVR-Fundamentals](https://github.com/1runeberg/UE4-SteamVR-Fundamentals), MIT). Neuere `.pak` bisher nur an selbst erzeugten
+- Geprüft an 59 einzelnen echten Paketen und an zwei ganzen gepackten Spielen (CARLA 0.9.5 mit 4.21 und `.pak` der Unreal Engine 4.12:
+  [UE4-SteamVR-Fundamentals](https://github.com/1runeberg/UE4-SteamVR-Fundamentals), MIT). `.pak` ab 4.22 bisher nur an selbst erzeugten
 
 ## Interpreter
 
@@ -55,7 +78,7 @@ rechnet mit einem leeren Ergebnis weiter.
 - **Kann:** Variablen und Startwerte, Schleifen, Sprünge, Aufrufe, Ausgabeparameter, Strukturen, Arrays, Casts, Ereignisse mit
   Empfängern, `Delay`, Timer und die häufigsten Funktionen für Zahlen, Text, Vektoren und Arrays (`vm/natives.py`)
 - **Fehlt:** Bild, Ton, Animation und Physik, viele Bibliotheksfunktionen, Startwerte in der
-  Kurzform ab 4.25, Interfaces nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
+  Kurzform (siehe Konverter), Interfaces nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
 - **Geprüft:** Jede Funktion speichert ihre Länge auf der Disc und im Speicher. Bei allen 428 Funktionen aus echten Paketen
   kommen beide Zahlen genau heraus. Was die Befehle tun, prüfen die Tests an selbst erzeugten Klassen; ein Vergleich mit der
   Unreal Engine selbst steht noch aus
@@ -72,16 +95,28 @@ Botengang. Ihr Verhalten ist Bytecode, geschrieben mit `vm/assembler.py`. Dorf, 
     python purereality/demo/morgenau.py                    spielt einen Morgen vor und zeigt die Gespräche
     python purereality/demo/morgenau.py --gif dorf.gif     dasselbe als Bild von oben (braucht Pillow)
 
+## Logik ergänzen
+
+`vm/logic.py` übersetzt eine kleine Sprache, die wie Python aussieht, in denselben Bytecode, den die Spiele mitbringen. Damit schreibt man,
+was im Original in C++ steckt, ohne an der Laufzeit etwas zu ändern. `demo/alltag.prl` ist ein ganzes Beispiel.
+
+    python purereality/vm/logic.py SPIEL.pak --template LOGIK.prl       Gerüst mit den C++-Klassen und Funktionen, die die Daten aufrufen
+    python purereality/vm/logic.py LOGIK.prl                            prüfen
+    python purereality/vm/bprun.py SPIEL.pak KLASSE FUNKTION --logic LOGIK.prl
+
+Das Gerüst enthält Namen und leere Funktionen. Was sie tun sollen, weiß es nicht. Eigene Welten laufen so auf der Dreamcast; ein
+vollständiges fremdes Spiel mit ergänzter Logik ist noch nicht gelaufen.
+
 ## Konverter
 
     python purereality/convert/convert.py SPIEL check                  versucht alles und sagt, was nicht lesbar ist
     python purereality/convert/convert.py SPIEL list [WORT]            Level, Figuren, Bewegungen, Modelle, Töne
-    python purereality/convert/convert.py SPIEL scene SCENE.PRS --level NAME --figure NAME --stand NAME --walk NAME --sound NAME
+    python purereality/convert/convert.py SPIEL scene SCENE.PRS --level NAME --at X,Y,Z --radius METER --figure FIGUR,STEHEN,GEHEN
     python purereality/demo/alltag.py SCENE.PRS WORLD.PRB              Bewohner und Alltag für dieses Level, --play spielt es am PC durch
     make -C purereality/dc play-disc SCENE=/pfad/SCENE.PRS WORLD=/pfad/WORLD.PRB     build/purereality/play/purereality.cdi und gdi/disc.gdi
 
 `SPIEL` ist eine `.pak` oder ein Ordner. Braucht numpy und Pillow, für Töne ffmpeg. `WORLD` kann fehlen, dann laufen nur
-Passanten umher. Steuerung: Stick gehen, **B** laufen, **A** ansprechen, **X** essen, **L** und **R** Kamera, **Y** Messwerte. Was aus einem fremden Spiel umgewandelt wurde, bleibt bei dir: Weitergeben darfst du es
+Passanten umher. Was aus einem fremden Spiel umgewandelt wurde, bleibt bei dir: Weitergeben darfst du es
 nur, wenn die Lizenz des Spiels es erlaubt.
 
 - **Texturen:** DXT1, DXT3, DXT5, BC4, BC5, BGRA und Graustufen. Sie werden quadratisch, höchstens 256 Punkte groß und bekommen Mipmaps
@@ -98,23 +133,33 @@ Grenzen:
 
 - **Materialien:** Berechnete Farben sind in Shader übersetzt und stehen nicht in den Daten. Solche Flächen werden grau und gemeldet.
   `--instead MATERIAL=RRGGBB` oder `--instead MATERIAL=TEXTUR` ersetzt sie von Hand
-- **Versionen:** Gelesen wurden ein ganzes Spiel mit 4.12 und zwei Ausgaben des Fahrsimulators [CARLA](https://github.com/carla-simulator/carla):
-  0.9.5 (4.21, `.pak`, 2630 Texturen, 6138 Modelle, 28 Figuren) und 0.9.9.4 (4.24, lose Dateien, 2573 Texturen, 4591 Modelle, 32 Figuren).
-  Nicht lesbar waren dort nur 1 und 2 Hilfstexturen im Format PF_FloatRGBA. 4.25 bis 4.27 sind ungeprüft
-- **Fehlt:** Partikel, Lichtkarten, Musik, Zwischensequenzen, Bewegungen in den anderen Formen als „VariableKeyLerp mit Float96NoW“
-- **Aussehen:** Vereinfachte Modelle verlieren Einzelheiten, Gesichter wirken von nahem grob, in der Ferne tauchen Dinge sichtbar auf
-- **Gemessen in Flycast:** vier Ausschnitte mit 70 m Umkreis aus drei Städten, je 2,5 bis 4 MB, sechs Personen: im Mittel 33 bis 41 Bilder pro
-  Sekunde, im schlechtesten Abschnitt 25, bis zu 44000 Eckpunkte. Der Interpreter braucht 0,8 ms je Bild. Wird es zu viel,
-  verringert die Darstellung die Sichtweite von selbst
+- **Versionen:** Gelesen wurden ein ganzes Spiel mit 4.12, die Fahrsimulatoren [CARLA](https://github.com/carla-simulator/carla) 0.9.5 (4.21),
+  0.9.9.4 (4.24) und Teile von 0.9.12 (4.26) und [AirSim](https://github.com/microsoft/AirSim) 1.5.0 (4.25) und 1.8.1 (4.27). Level mit Figuren
+  aus 4.24, 4.26 und 4.27 laufen im Emulator; bei 4.25 gab es keine Figur im Spiel, dort ist nur das Lesen geprüft. Die Kurzform für Werte
+  ohne Namen („unversioned properties“, in 4.25 bis 4.27 wählbar) geht nicht und wird gemeldet
+- **Landschaften:** Mehrere Schichten werden zu einer, meistens Gras
+- **Fehlt:** Partikel, Lichtkarten, Zwischensequenzen und Musik des fremden Spiels
+- **Aussehen:** Von Nahem bekommt eine Figur mehr Dreiecke, vor allem Gesicht und Augen. Wimpern fallen weg. Haare aus vielen Karten wirken
+  weiterhin grob, in der Ferne tauchen Dinge sichtbar auf
+- **Gemessen in Flycast** mit sechs Personen, je ein ganzer Tag mit Kampf und Laden: CARLA Town02 (4.24, 70 m, 3,1 MB) meist um 30 Bilder pro
+  Sekunde, im schlechtesten Abschnitt 23; Town10HD (4.26, 50 m, 5,3 MB) um 22, schlechtestens 17; AirSim (4.27, 5,1 MB) um 23,
+  schlechtestens 21. Bis zu 69000 Eckpunkte, der Interpreter braucht 1,9 ms je Bild. Die Konsole wird eher langsamer sein als der Emulator
 
-CARLA dient nur zum Testen und liegt nicht hier. Sein Code steht unter MIT, seine Inhalte unter CC-BY: Wer Bilder oder Umgewandeltes
-weitergibt, muss CARLA nennen.
+CARLA und AirSim dienen nur zum Testen und liegen nicht hier. Der Code beider steht unter MIT, die Inhalte von CARLA unter CC-BY: Wer Bilder oder
+Umgewandeltes davon weitergibt, muss CARLA nennen.
 
 ## Alltag
 
-`demo/alltag.py` setzt in ein beliebiges umgewandeltes Level fünf Bewohner und sucht ihnen auf dem Raster passende Plätze. Morgens gibt es
-ein Paket zum Ausliefern, dafür Münzen, im Laden Brot, und Essen bringt die Kraft zurück, die beim Laufen sinkt. Am nächsten Tag beginnt
-es von vorn. Himmel und Licht folgen der Uhr. Figuren und Texte sind eigens erfunden.
+`demo/alltag.prl` ist die Handlung, `demo/alltag.py` setzt sie in ein beliebiges umgewandeltes Level und sucht auf dem Raster passende Plätze:
+
+- ein Vorspann mit Kamerafahrt und Untertiteln
+- Arbeit: jeden Morgen ein Paket, für das es Münzen gibt; ein Laden mit Auswahl; Essen bringt die Kraft zurück, die beim Laufen sinkt
+- eine Kommode, deren Schubladen man einzeln öffnet, und eine Tasche für alles Gefundene
+- rutschende Kisten: fünf Tasten, jede rechtzeitig, bei einem Fehler von vorn
+- ein Übungskampf mit Schlag, Tritt, Wurf, Deckung und Drehtritt; Üben macht stärker
+- Himmel, Laternen und Musik folgen der Uhr (`demo/music.py`, eigene Stücke, CC0)
+
+`alltag.py SCENE.PRS --play` spielt einen Tag am PC durch. Die Gesten rechnet `dc/act.c` aus den Knochen, egal aus welchem Spiel die Figur stammt.
 
 ## Was Spiele zum Erkunden brauchen
 
@@ -125,15 +170,15 @@ hierher.
 |---|---|
 | Umherlaufen, Kamera, Ansprechen auf Knopfdruck, Tag und Nacht | läuft, auch in umgewandelten Leveln |
 | Bewohner, die Auskunft geben und zu anderen schicken | läuft in Morgenau, einfach |
-| Geld, Läden, Tausch | läuft in Alltag, ein Gegenstand zur Zeit |
-| Tabellen für Gegenstände, Inventar | offen |
+| Geld, Läden, Tausch | läuft in Alltag |
+| Inventar | läuft in Alltag; Tabellen des Spiels (DataTable) offen |
 | Arbeit gegen Lohn, jeden Tag neu | läuft in Alltag als Botengang |
-| Übungen als kleine Spiele, Fertigkeiten mit Stufen | offen |
+| Übungen, Fertigkeiten mit Stufen | läuft in Alltag, eine Übung |
 | Ausdauer, die beim Laufen sinkt und durch Essen steigt | läuft in Alltag |
-| Kampf mit fünf Tasten, Blocken und Übungsstufen | offen |
-| Kurze Tastenfolgen, die bei einem Fehler neu beginnen | offen |
-| Schubladen und Gegenstände untersuchen, Sammeln | offen |
-| Zwischensequenzen mit Kamera, Sprache und Untertitel | offen |
+| Kampf mit mehreren Tasten, Blocken und Übungsstufen | läuft in Alltag |
+| Kurze Tastenfolgen, die bei einem Fehler neu beginnen | läuft in Alltag |
+| Schubladen und Gegenstände untersuchen, Sammeln | läuft in Alltag |
+| Zwischensequenzen mit Kamera und Untertitel | läuft in Alltag, ohne Sprachaufnahmen; die des Spiels offen |
 
 Shenmue III selbst: Nach einem [Beitrag im GOG-Forum](https://www.gog.com/forum/shenmue_iii/guide_how_to_create_mods_for_shenmue_3) nutzt es
 die Version 4.20, und Werkzeuge verlangen für seine Archive einen AES-Schlüssel. Verschlüsselte Archive öffnet PureReality nicht.
@@ -157,6 +202,8 @@ Steuerung in Morgenau: Stick oder Steuerkreuz laufen, **A** ansprechen, **L** un
 - **Fehlt in Morgenau:** Ton, Speichern, umgewandelte Modelle und Animationen, Actors während des Spiels erzeugen, deutsche Texte
 
 Die Texturen stammen aus `spaltzeit/art` (CC0, siehe `spaltzeit/CREDITS.md`).
+
+Nach Änderungen an der Laufzeit oder der Musik: `make -C purereality/dc creator`, das legt beides in den Disc Creator.
 
 Tests: `python -m pytest purereality/scan/tests purereality/vm/tests purereality/convert/tests`. Mit `PUREREALITY_GAME=spiel.pak` wird auch jeder
 Inhalt eines ganzen Spiels gelesen.

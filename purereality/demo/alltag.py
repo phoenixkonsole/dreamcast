@@ -44,6 +44,74 @@ PEOPLE = {
 THINGS = {"Brot": ("Noch warm, mit dunkler Kruste.", 40.0, 0.0), "Tee": ("Riecht nach Minze.", 25.0, 50.0), "Apfel": ("Ein kleiner roter Apfel.", 15.0, 0.0), "Paket": ("Für Frau Okafor. Es raschelt.", 0.0, 0.0),
           "Foto": ("Diese Straße vor vielen Jahren. Die Bäume waren noch klein.", 0.0, 0.0), "Knopf": ("Ein blauer Knopf. Irgendwem fehlt er.", 0.0, 0.0)}
 
+ENGLISH = {
+    "Um sieben mache ich das Lager auf.": "I open the store at seven.",
+    "Morgen kommt die nächste Lieferung. Schau ruhig in die Kommode, da liegt Kram für alle.": "The next delivery comes tomorrow. Have a look in the drawers, there are odds and ends for everybody.",
+    "Feierabend. Die Kisten laufen nicht weg.": "Done for today. The crates won't run away.",
+    "Gut, dass du kommst! Bring dieses Paket zu Frau Okafor. Sie zahlt bei Lieferung.": "Good that you are here! Take this parcel to Mrs Okafor. She pays on delivery.",
+    "Ich muss ins Lager, bis gleich.": "I have to get to the store, see you there.",
+    "Paket": "Parcel",
+    "Frau Okafor": "Mrs Okafor",
+    "Hat Juri schon ein Paket für mich?": "Does Juri have a parcel for me yet?",
+    "Von hier sieht man, wer zu spät kommt.": "From here you can see who is late.",
+    "Nachmittags gehört die Straße mir.": "In the afternoon the street is mine.",
+    "Meine Saatkartoffeln! Hier sind fünf Münzen, und grüß Juri.": "My seed potatoes! Here are five coins, and say hello to Juri.",
+    "Geh ruhig ein Stück mit.": "Walk with me for a bit.",
+    "Der Teig ruht noch, und ich auch.": "The dough is still resting, and so am I.",
+    "Iss erst einmal auf, was du trägst.": "Eat what you are carrying first.",
+    "Ausverkauft. Morgen wieder.": "Sold out. Come back tomorrow.",
+    "Brot": "Bread",
+    "Tee": "Tea",
+    "Apfel": "Apple",
+    "Was darf es sein?": "What would you like?",
+    "Bitte sehr. Lass es dir schmecken!": "Here you are. Enjoy!",
+    "Dafür reichen deine Münzen nicht. Juri sucht immer jemanden zum Tragen.": "You don't have enough coins. Juri always needs somebody to carry things.",
+    "Der Ofen wartet!": "The oven is waiting!",
+    "Morgen üben wir weiter.": "We go on training tomorrow.",
+    "Bereit?": "Ready?",
+    "Feierabend. Morgen üben wir weiter.": "That's it for today. We go on tomorrow.",
+    "Eine Runde Übungskampf? Deck dich, wenn ich aushole. Ein Wurf geht durch jede Deckung.": "A round of sparring? Guard when I swing. A throw goes through any guard.",
+    "Sauber! Zweimal schlagen, dann treten, das merke ich mir.": "Nice! Two punches, then a kick, I'll remember that.",
+    "Nicht schlimm. Beobachte meine Schultern, dann kommst du drauf.": "Never mind. Watch my shoulders and you'll get it.",
+    "Lauf mit, das ist die beste Übung.": "Run with me, that's the best training.",
+    "Ines backt das beste Brot. Sag ihr nicht, dass ich das gesagt habe.": "Ines bakes the best bread. Don't tell her I said so.",
+    "Danke noch mal fürs Auffangen!": "Thanks again for catching them!",
+    "Wer hungrig ist, läuft nicht weit.": "Nobody walks far on an empty stomach.",
+    "Vorsicht, die Kisten rutschen! Fang sie auf, schnell!": "Look out, the crates are slipping! Catch them, quick!",
+    "Na ja, es waren nur Äpfel. Sprich mich an, dann stapeln wir noch einmal.": "Oh well, it was only apples. Talk to me and we stack them again.",
+    "Alle gefangen! Hier, einer davon ist für dich.": "Got them all! Here, one of these is for you.",
+    "Später, ich bin verabredet!": "Later, I'm meeting somebody!",
+    "Noch warm, mit dunkler Kruste.": "Still warm, with a dark crust.",
+    "Riecht nach Minze.": "Smells of mint.",
+    "Ein kleiner roter Apfel.": "A small red apple.",
+    "Für Frau Okafor. Es raschelt.": "For Mrs Okafor. It rustles.",
+    "Diese Straße vor vielen Jahren. Die Bäume waren noch klein.": "This street many years ago. The trees were still small.",
+    "Ein blauer Knopf. Irgendwem fehlt er.": "A blue button. Somebody is missing it.",
+    "Foto": "Photo",
+    "Knopf": "Button",
+    "Kommode": "Drawers",
+    "Du": "You",
+    "Das tat gut.": "That was good.",
+    "Mehr geht gerade nicht hinein.": "I can't eat any more right now.",
+    "Ich habe nichts zu essen dabei.": "I have nothing to eat with me.",
+    "Ein neuer Morgen in einer fremden Straße. Die Taschen sind leer, aber es gibt Arbeit.": "A new morning in a strange street. Empty pockets, but there is work.",
+    "He, du da! Suchst du etwas zu tun?": "Hey, you there! Looking for something to do?",
+}
+WORDS = ["Day", "Coins", "Strength", "Talk", "Bag", "Back", "Skill", "Look", "Punch", "Kick", "Throw", "Guard", "Take", "Next", "Empty"]
+
+
+def in_english(v):
+    """The same with every text and every name of a thing in English"""
+    if isinstance(v, dict):
+        return {in_english(k): in_english(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return type(v)(in_english(x) for x in v)
+    return ENGLISH.get(v, v) if isinstance(v, str) else v
+
+
+class NoGround(SystemExit):
+    pass
+
 
 class Places:
     """Finds places with a clear straight way between them."""
@@ -54,7 +122,7 @@ class Places:
         n = [(x, y) for y in range(heights.shape[0]) for x in range(heights.shape[1]) if heights[y, x] > NOWHERE]
         self.free = [p for p in ((low[0] + (x + .5) * cell, low[1] + (y + .5) * cell) for x, y in n) if self.stands(*p)]
         if not self.free:
-            raise SystemExit("nobody can stand anywhere in this level: convert it with --at and --radius")
+            raise NoGround("nobody can stand anywhere in this level: convert it with --at and --radius")
         self.start = min(self.free, key=lambda p: math.dist(p, start[:2]))
 
     def ground(self, x, y):
@@ -86,17 +154,18 @@ class Places:
         return (*p, float(self.ground(*p)))
 
 
-def build(heights, low, cell, start, figures=1, scene=False):
+def build(heights, low, cell, start, figures=1, scene=False, english=False):
+    tr = in_english if english else lambda v: v
     program = read(os.path.join(HERE, "alltag.prl"))
     cls = program.load()
     where = Places(heights, low, cell, start)
     w = World(Machine(program.loader))
     w.ground, w.places = where.ground, where
-    w.clock = w.spawn(cls["Clock"], (-1e6, -1e6, 0), name="Clock", Hour=7.25)
+    w.clock = w.spawn(cls["Clock"], (-1e6, -1e6, 0), name="Clock", Hour=7.25, **({"Words": WORDS} if english else {}))
     w.clock.radius = 0.0
     where.taken.append(where.start)
     w.people = {}
-    for i, (name, p) in enumerate(PEOPLE.items()):
+    for i, (name, p) in enumerate(tr(PEOPLE).items()):
         # the second stop, where they are in the morning, lies in sight of the start for the first three
         work = where.point(where.start, 350 + 250 * min(i, 3), 900 + 450 * min(i, 3), [where.start] if i < 3 else ())
         stops = [work]
@@ -107,11 +176,11 @@ def build(heights, low, cell, start, figures=1, scene=False):
         w.people[name] = w.spawn(cls["Resident"], where.at(stops[1 if p["Hours"][1] <= 7.25 else 0]), name=name, Stops=[V(*where.at(s)) for s in stops], Clock=w.clock, **values)
     box, turn = beside(where, (lambda p: (p.f["X"], p.f["Y"]))(w.people["Juri"].place))
     where.block(box)
-    w.chest = w.spawn(cls["Chest"], where.at(box), turn, name="Kommode", Inside=["Foto", "Tee", "Knopf"])
+    w.chest = w.spawn(cls["Chest"], where.at(box), turn, name=tr("Kommode"), Inside=tr(["Foto", "Tee", "Knopf"]))
     w.walls.append((box[0] - 25, box[1] - 25, box[0] + 25, box[1] + 25))
-    w.player = w.spawn(cls["Player"], where.at(where.start), name="Du", begin=not scene, Clock=w.clock, Things=list(THINGS), About=[t[0] for t in THINGS.values()], Gives=[t[1] for t in THINGS.values()], Heals=[t[2] for t in THINGS.values()],
-                       Good="Das tat gut.", Full="Mehr geht gerade nicht hinein.", Nothing="Ich habe nichts zu essen dabei.", Hello=w.people["Juri"] if scene else None,
-                       Arrival=["Ein neuer Morgen in einer fremden Straße. Die Taschen sind leer, aber es gibt Arbeit.", "He, du da! Suchst du etwas zu tun?"] if scene else [])
+    w.player = w.spawn(cls["Player"], where.at(where.start), name=tr("Du"), begin=not scene, Clock=w.clock, Things=list(tr(THINGS)), About=[t[0] for t in tr(THINGS).values()], Gives=[t[1] for t in tr(THINGS).values()], Heals=[t[2] for t in tr(THINGS).values()],
+                       **tr(dict(Good="Das tat gut.", Full="Mehr geht gerade nicht hinein.", Nothing="Ich habe nichts zu essen dabei.")), Hello=w.people["Juri"] if scene else None,
+                       Arrival=tr(["Ein neuer Morgen in einer fremden Straße. Die Taschen sind leer, aber es gibt Arbeit.", "He, du da! Suchst du etwas zu tun?"]) if scene else [])
     w.player.speed, w.player.radius, w.chest.radius = 330.0, 30.0, 30.0
     for o in w.people.values():
         o.radius = 30.0
@@ -245,11 +314,12 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("scene")
     a.add_argument("out", nargs="?")
+    a.add_argument("--english", action="store_true")
     a.add_argument("--play", action="store_true", help="plays a day here and tells what happens")
     o = a.parse_args()
     with open(o.scene, "rb") as f:
         data = f.read()
-    w = build(*ground_of(data), max(1, struct.unpack_from("<I", data, 20)[0]), scene=not o.play)
+    w = build(*ground_of(data), max(1, struct.unpack_from("<I", data, 20)[0]), scene=not o.play, english=o.english)
     if o.out:
         with open(o.out, "wb") as f:
             f.write(pack(w))

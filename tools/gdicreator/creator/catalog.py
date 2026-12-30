@@ -139,6 +139,11 @@ ENTRIES = (
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("purereality", "PureReality", SYSTEM, "A day in a level of your own Unreal Engine 4 game",
+          "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
+          "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
+          "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.",
+          0, "Folder of a game with the Unreal Engine 4 (its .pak files in it)", "Levels"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

@@ -42,6 +42,8 @@ class Folder:
         return os.path.getsize(os.path.join(self.root, name))
 
     def read(self, name):
+        if not os.path.isfile(os.path.join(self.root, name)):
+            raise PakError(f"{name}: not there")
         with open(os.path.join(self.root, name), "rb") as f:
             return f.read()
 

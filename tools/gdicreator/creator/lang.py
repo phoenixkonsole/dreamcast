@@ -317,6 +317,32 @@ GERMAN = {
     "Folder with the demo: its installer (.exe) or unpacked": "Ordner mit der Demo: ihr Installer (.exe) oder ausgepackt",
     "There is no demo of Crazy Taxi 3 in this folder.": "In diesem Ordner ist keine Demo von Crazy Taxi 3.",
     "A file of the demo is missing: {}": "Eine Datei der Demo fehlt: {}",
+    # PureReality
+    "A day in a level of your own Unreal Engine 4 game": "Ein Tag in einem Level deines eigenen Unreal-Engine-4-Spiels",
+    "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
+    "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
+    "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.":
+        "Geh durch ein Level deines eigenen Spiels: reden, arbeiten, einkaufen, Schubladen durchsuchen, Kisten rechtzeitig auffangen und Übungskämpfe, bei Tag und Nacht. "
+        "Die Leute, ihre Texte und die Musik gehören zu PureReality; Handlung und Regeln des Spiels kommen nicht mit. Nötig ist ein unverschlüsseltes Spiel "
+        "mit der Unreal Engine 4.12 bis 4.27, in dem erwachsene Figuren vorkommen. Viele Spiele sind verschlüsselt, und nicht jedes Level passt.",
+    "Folder of a game with the Unreal Engine 4 (its .pak files in it)": "Ordner eines Spiels mit der Unreal Engine 4 (mit seinen .pak-Dateien)",
+    "Levels": "Level",
+    "Looking for levels and people": "Suche Level und Figuren",
+    "Converting the level": "Wandle das Level um",
+    "Converting people and their movements": "Wandle Figuren und Bewegungen um",
+    "Placing the people": "Verteile die Leute",
+    "Level: {}": "Level: {}",
+    "There is no level in this game that PureReality can read.": "In diesem Spiel ist kein Level, das PureReality lesen kann.",
+    "There is no grown person with movements for standing and walking in this game. PureReality needs one.":
+        "In diesem Spiel ist keine erwachsene Figur mit Bewegungen zum Stehen und Gehen. PureReality braucht eine.",
+    "There is not enough ground to walk on in this level. Choose another one.": "In diesem Level ist zu wenig Boden zum Gehen. Wähle ein anderes.",
+    "This level is too much for the memory of the Dreamcast. Choose another one.": "Dieses Level ist zu groß für den Speicher der Dreamcast. Wähle ein anderes.",
+    "This game is encrypted. PureReality does not open encrypted games.": "Dieses Spiel ist verschlüsselt. PureReality öffnet keine verschlüsselten Spiele.",
+    "PureReality cannot read this game: {}": "PureReality kann dieses Spiel nicht lesen: {}",
+    "There is no game with the Unreal Engine 4 in this folder.": "In diesem Ordner ist kein Spiel mit der Unreal Engine 4.",
+    "PureReality puts one level on a disc. Choose one.": "PureReality bringt ein Level auf eine Disc. Wähle eines.",
+    "make a disc with a day in a level of your own game in this folder; GAMEDATA is the game, --maps one level":
+        "erzeugt eine Disc mit einem Tag in einem Level des eigenen Spiels in diesem Ordner; GAMEDATA ist das Spiel, --maps ein Level",
     # Racer
     "Simulation of a sports car, alone, against others or for two": "Fahrsimulator: allein, gegen andere oder zu zweit",
     "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "

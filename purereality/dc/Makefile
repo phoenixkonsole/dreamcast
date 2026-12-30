@@ -32,7 +32,13 @@ play-disc: $(B)/play.elf
 	mkdir -p $(B)/play
 	python3 -B ../demo/music.py $(B)/music
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/PLAY.BIN $(B)/play $(SCENE) $(WORLD) $(B)/music/TAG.PRM $(B)/music/NACHT.PRM $(B)/music/KAMPF.PRM
+# the program and what else the disc creator needs (tools/gdicreator)
+CREATOR := ../../tools/gdicreator/resources/purereality
+creator: $(B)/play.elf
+	sh-elf-objcopy -O binary -R .stack $< $(CREATOR)/1ST_READ.BIN
+	python3 -B ../demo/music.py $(CREATOR)
+	python3 -B disc.py --ip $(CREATOR)/IP.BIN
 clean:
 	rm -rf $(B)
-.PHONY: all disc play play-disc clean
+.PHONY: all disc play play-disc creator clean
 -include $(wildcard $(B)/*.d)

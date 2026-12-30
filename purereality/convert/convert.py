@@ -18,40 +18,10 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from assets import TEXTURES, Loader, PakError, movement, skeletal_mesh, skeleton, sound, static_mesh, texture  # noqa: E402
 import numpy as np  # noqa: E402
+from choose import one, source, things  # noqa: E402
 from scene import LOW, Scene  # noqa: E402
 
 READ = {**dict.fromkeys(TEXTURES, lambda *a: texture(*a).image()), "StaticMesh": static_mesh, "SkeletalMesh": skeletal_mesh, "AnimSequence": movement, "Skeleton": skeleton, "SoundWave": sound}
-
-
-def source(path):
-    from pak import Pak
-    if os.path.isfile(path):
-        return Pak(path)
-    from ue4scan import Folder
-    return Folder(path, [os.path.relpath(os.path.join(at, f), path) for at, _, files in os.walk(path) for f in files])
-
-
-def things(loader, only=None):
-    for f in only or sorted(loader.source.entries):
-        if f.lower().endswith((".uasset", ".umap")):
-            try:
-                l = loader.load(f)
-                for i, e in enumerate(l.package.exports, 1):
-                    yield f, l.kind(i), e.name
-            except PakError as e:
-                yield f, None, str(e)
-
-
-def one(loader, name, kinds):
-    low = name.lower()
-    named = [f for f in loader.source.entries if f.lower().endswith((".uasset", ".umap")) and low in (f.lower(), f.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())]
-    for only in ([named] if named else []) + [None]:        # packages are called like what is in them, nearly always
-        found = sorted({f for f, k, n in things(loader, only) if k in kinds and (only or n.lower() == low)})
-        if len(found) == 1:
-            return found[0]
-        if found:
-            raise PakError(f"{name}: more than one: " + ", ".join(found))
-    raise PakError(f"{name}: not found")
 
 
 def main():
