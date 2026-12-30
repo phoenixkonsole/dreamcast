@@ -795,13 +795,18 @@ static int something(u32 from, u32 n, u32 line, u32 but) {  /* is there anything
 	for (; n >= 2 * line; n -= 2 * line, y++, p += line >> 1) for (u32 x = (y & 3) * 4; x + 4 <= line >> 2; x += 16) { const u32 *q = p + x; if ((q[0] ^ but) | (q[1] ^ but) | (q[2] ^ but) | (q[3] ^ but)) return 1; }
 	return 0;
 }
-static void show(void);
+static void show(void); static int tail(void); static u32 vi_shown;      /* vi_shown: the picture that rdp_vi gave out */
 static int is_screen(void) { return rdp.cimg.siz >= 2 && rdp.cimg.width >= 200 && rdp.cimg.addr != rdp.zimg; }
 int rdp_screen(const u32 *c) { return (c[0] >> 19 & 3) >= 2 && (c[0] & 1023) + 1 >= 200 && (c[1] & 0xFFFFFF) != rdp.zimg; }      /* does this command choose a picture that is shown? */
 void rdp_target(void) {
 	if (is_screen()) {
 		u32 a = rdp.cimg.addr;
-		if (a != scene.addr) { if (scene.things) show(); scene.addr = a; }
+		if (a != scene.addr) {
+			/* a few more things for the picture that is on the screen already, and then the next one: by themselves they would be a dark picture */
+			if (scene.things && scene.things < 16 && scene.addr == vi_shown && tail()) scene.things = 0;
+			if (scene.things) show();
+			scene.addr = a; vi_shown = 0;
+		}
 		scene.size = rdp.cimg.siz == 3 ? 4 : 2; scene.wide = rdp.cimg.width;
 	}
 	xs = 640.f / rdp.width; ys = 480.f / rdp.height;
@@ -1297,6 +1302,10 @@ static int shot(int old, const struct Buf *b) {     /* the scene as a texture; t
 	return t;
 }
 /* the scene is finished. Where the picture was filled first, points in memory that differ were drawn by the program itself: they lie on top */
+static int tail(void) {
+	if (scene.filled || skipping || seen_origin < scene.addr || seen_origin >= scene.addr + 4096) return 0;
+	draw_show(0); depth_reset(); scene.complete = 0; decided = rdp_skips = 0; rdp.dirty = 3; return 1;
+}
 static void show(void) {
 	if (scene.things) {
 		if (scene.filled && scene.span && !skipping) {
@@ -1345,7 +1354,7 @@ void rdp_vi(void) {
 	if (scene.things) {
 		if (mine && (scene.complete || fresh)) {
 			if (ndrawn < 60 && drawn_at(start) < 0) { int o, i = ndrawn++ % 6; drawn[i].at = start + 1; drawn[i].sum = look_at(start, span, 0, &o); }
-			show();
+			show(); vi_shown = scene.addr;
 		}
 		return;
 	}
