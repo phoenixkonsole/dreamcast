@@ -1130,27 +1130,15 @@ c_dvsr2:	.long	J_DVSR
 	.align 5
 	.global _jit_ptr
 _jit_ptr:
-	tst	r11,r0                  ! high work RAM: is there code in the 128 bytes from here on? The bits of two pages, from this address
+	tst	r11,r0                  ! high work RAM: is there code in the 128 bytes from here on?
 	bf	5f
 	mov	r0,r9
-	mov.l	c_fine2,r1
-	shlr8	r9
-	add	r14,r9
-	add	r1,r9
-	mov.b	@r9+,r1
-	mov.b	@r9,r9
-	extu.b	r1,r1
-	shll8	r9
-	or	r9,r1
-	mov	r0,r9
+	mov.l	c_near,r1
 	shlr2	r0
 	shlr2	r0
 	shlr	r0
-	and	#7,r0
-	neg	r0,r0
-	shld	r0,r1
-	mov	r1,r0
-	tst	#31,r0
+	mov.b	@(r0,r1),r1
+	tst	r1,r1
 	bf	6f
 	rts
 	add	r12,r9
@@ -1173,7 +1161,7 @@ _jit_ptr:
 	tst	r0,r0
 	.align 2
 1:	.long	_jit_c_ptr
-c_fine2:	.long	J_FLAGS + J_FINE
+c_near:	.long	_jit_near
 
 ! a counter in memory: r0 its address, r9 how, the number of rounds has been pushed and stays there
 	.align 5
