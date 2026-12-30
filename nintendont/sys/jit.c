@@ -26,7 +26,7 @@ void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
 typedef struct { u32 pc; const void *code; } Place;
-#define TABLES 5                                    /* a program does not use all kinds */
+#define TABLES 6                                    /* as many kinds as the hungriest program found so far uses; one less is emptied once a picture there */
 static Place pool[TABLES][1 << J_HASH] __attribute__((aligned(32))), *table[8];
 Place *jit_table;
 static void empty(Place *t);
@@ -74,6 +74,7 @@ static int all_void, use_tlb;
 struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 #define HEAD(pc, wide) (((pc) >> 2 ^ (pc) >> 14 ^ (wide) << 11) & 4095)
 
+static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int now_at; static jmp_buf too_long; static int most;
 #define FAR() longjmp(too_long, 1)
 
@@ -123,6 +124,8 @@ static struct { u32 op, pc; u8 slot, last; } ins[MOST + 4]; static int nins;
 #define CMPEQ(m, n) E(0x3000 | (n) << 8 | (m) << 4)
 #define CMPGT(m, n) E(0x3007 | (n) << 8 | (m) << 4)     /* n > m */
 #define CMPHI(m, n) E(0x3006 | (n) << 8 | (m) << 4)
+#define NEGC(m, n) E(0x600A | (n) << 8 | (m) << 4)      /* n = 0 - m - T */
+#define MULL(m, n) E(0x0007 | (n) << 8 | (m) << 4)      /* to MACL */
 #define CMPPL(n) E(0x4015 | (n) << 8)
 #define CMPPZ(n) E(0x4011 | (n) << 8)
 #define MOVT(n) E(0x0029 | (n) << 8)
@@ -198,6 +201,10 @@ static void hi_done(int r, int h) { ctx_store(h, C_HI + r * 4); q.wide |= BIT(r)
 /* ---- leaving: everything goes to memory */
 static const State *fs;                             /* the state that is written back */
 static void mac_store(void) {
+	if (q.mac == 4) {
+		E(0x021A); ctx_store(2, C_MISC); E(0x020A); ctx_store(2, C_MISC + 8); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 4); ctx_store(2, C_MISC + 12);
+		q.mac = 0; t_reg = -1; return;
+	}
 	if (q.mac != 2) return;
 	E(0x021A); ctx_store(2, C_MISC); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 8);
 	E(0x020A); ctx_store(2, C_MISC + 4); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 12);
@@ -236,13 +243,13 @@ static void flush(void) { write_back(~0u); mac_store(); fp_store(~0u); }
 /* the end of the block's work: upper halves. ret: a function returns, or is called: scratch registers do not count */
 enum { K_PLAIN, K_CALL, K_RETURN };
 static void check_wide(u32 m) {                     /* narrow mode: r2 becomes something else than 0 if one of them needs 64 bits */
-	int first = 1;
+	int first = 1, zero = 0;                        /* zero: r1 is 0 */
 	for (int i = 1; i < 32; i++) if (m & BIT(i)) {
 		ctx_load(C_HI + i * 4, 0);
-		int h = q.in & BIT(i) && host[i] >= 0 ? host[i] : (ctx_load(i * 4, 1), 1);  /* offsets of the lower halves do not need r0 */
-		MOV(h, 1); SHLL(1); MOVI(0, 1); ADDC(1, 0);
+		if (q.in & BIT(i) && host[i] >= 0) { if (!zero) MOVI(0, 1); CMPGT(host[i], 1); NEGC(0, 0); }    /* 0 - upper half - (lower half < 0) */
+		else { ctx_load(i * 4, 1); SHLL(1); MOVI(0, 1); ADDC(1, 0); }       /* offsets of the lower halves do not need r0 */
 		if (first) MOV(0, 2); else OR(0, 2);
-		first = 0;
+		first = 0; zero = 1;
 	}
 }
 static u32 exit_wide;
@@ -272,30 +279,34 @@ static void flush_lits(void) {
 	}
 	nlit = 0;
 }
+#define SITE_PAD 0xDEAD                             /* between the jump and its two words, where they would not lie even. Nobody gets there */
 static void jump_code(u32 pc, int cycles) {         /* a jump that can be joined; r0, r1, r2 are free */
-	if (cycles > 0 && cycles <= 120) { align4(); ADDI(-cycles, 12); E(0xD000 | 1); E(0x402B); NOP(); }      /* mov.l site,r0; jmp @r0 */
+	if (cycles > 0 && cycles <= 120) { ADDI(-cycles, 12); E(0xD000 | 1); E(0x402B); NOP(); if ((uintptr_t)o & 2) E(SITE_PAD); }     /* mov.l site,r0; jmp @r0 */
 	else { cycles_off(cycles); align4(); E(0xD000 | 1); E(0x402B); NOP(); NOP(); }
 	u32 *site = (u32 *)o; o += 4; site[0] = (u32)(uintptr_t)o; site[1] = pc;
 	E(0xD000 | 2); E(0xD200 | 1); E(0x422B); NOP(); /* not joined: r0 = site, to jit_unlinked */
 	word((u32)(uintptr_t)jit_unlinked); word((u32)(uintptr_t)site);
 }
 /* the first two instructions of such a jump: to a place nearby it takes only bra, and the time is counted behind it */
+static u16 *site_code(u32 *site) { u16 *s = (u16 *)site; return s[-1] == SITE_PAD ? s - 5 : s - 4; }
 static void site_near(u32 *site, const u16 *to) {
-	u16 *c = (u16 *)(site - 2); int d = (int)(to - c) - 2; if (d < -2048 || d > 2047) return;
-	u32 v = (0xA000 | (d & 0xFFF)) | (u32)(c[0] == 0xD001 ? 0x0009 : c[0]) << 16; *(u32 *)c = v; jit_flush_icache(c, 4);
+	u16 *c = site_code(site); int d = (int)(to - c) - 2; if (d < -2048 || d > 2047) return;
+	c[1] = c[0] == 0xD001 ? 0x0009 : c[0]; c[0] = 0xA000 | (d & 0xFFF); jit_flush_icache(c, 4);
 }
 static void site_far(u32 *site) {
-	u16 *c = (u16 *)(site - 2); if (c[0] >> 12 != 0xA) return;
-	*(u32 *)c = c[1] == 0x0009 ? 0x402BD001 : 0xD0010000 | c[1]; jit_flush_icache(c, 4);
+	u16 *c = site_code(site); if (c[0] >> 12 != 0xA) return;
+	if (c[1] == 0x0009) { c[0] = 0xD001; c[1] = 0x402B; } else { c[0] = c[1]; c[1] = 0xD001; } jit_flush_icache(c, 4);
 }
 #define SITE_ALONE(site) (u32)(uintptr_t)((site) + 2)
+static void load_near(const u32 *from, int n) { u32 d = (u32)((uintptr_t)from - (((uintptr_t)o + 4) & ~(uintptr_t)3)) >> 2; E(0xD000 | n << 8 | d); }
 /* a jump to r0, for returns and the like: seven of ten go where the last one went. The place that is remembered lies behind the
  * code: where the translated code is, for which address, what to do if it is another one, and how often that has happened */
-static void jump_back_code(void) {
-	align4();
-	E(0xD200 | 5); E(0xD100 | 4); E(0x3200); E(0x8B01); E(0x412B); NOP();
-	E(0xD200 | 3); E(0xD100 | 5); E(0x422B); NOP();
-	u32 *site = (u32 *)o; word(0); word(1); word((u32)(uintptr_t)jit_back); word(0); word((u32)(uintptr_t)site);
+static void jump_back_code(int cycles) {
+	if (cycles > 120) { cycles_off(cycles); cycles = 0; }
+	u16 slot = cycles ? 0x7C00 | (-cycles & 255) : 9; u32 *site = (u32 *)(((uintptr_t)(o + 10) + 2) & ~(uintptr_t)3);
+	load_near(site + 1, 2); load_near(site + 0, 1); E(0x3200); E(0x8B01); E(0x412B); E(slot);
+	load_near(site + 2, 2); load_near(site + 4, 1); E(0x422B); E(slot); align4();
+	word(0); word(1); word((u32)(uintptr_t)jit_back); word(0); word((u32)(uintptr_t)site);
 }
 static void go_to(void *f) { constant((u32)(uintptr_t)f, 2); E(0x422B); NOP(); }
 extern u32 jit_scratch; static u32 dead_at(int kind);
@@ -305,7 +316,7 @@ static void crossed(int kind) {
 	if (!wide_mode) q.wide &= ~dead_at(kind);
 	if (kind == K_RETURN) q.fdirty &= ~jit_scratch;
 #endif
-	if (q.mac == 2) q.mac = 1;
+	if (q.mac == 2 || q.mac == 4) q.mac = 1;
 }
 static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K_CALL ? 0x0300FF0Eu : 0; }
 /* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead: registers that get something
@@ -384,17 +395,17 @@ static int mac_dead(u32 pc) {
 	Sets w = { 0, 0, ~0u }; return dead_from(pc, w).m != 0;
 }
 static int owed;                                     /* cycles that are still to be counted */
-static void leave_code(u32 pc, int how, int kind) {
-	int cyc = owed; owed = 0; if (how != X_JUMP) { cycles_off(cyc); cyc = 0; }
+static void leave_code(u32 pc, int how, int kind) {    /* with X_REG the time in owed stays owed, and register pc has the address; 0: C_HOLD has it */
+	int cyc = owed; if (how != X_REG) owed = 0; if (how != X_JUMP && how != X_REG) { cycles_off(cyc); cyc = 0; }
 	u32 gone = 0;
 #ifndef CHECK
 	if (how == X_JUMP || how == X_TIME) {
-		Sets w = { (q.dirty | (wide_mode ? written : q.wide)) & ~1u, q.fdirty, q.mac == 2 ? ~0u : 0 };
+		Sets w = { (q.dirty | (wide_mode ? written : q.wide)) & ~1u, q.fdirty, q.mac == 2 || q.mac == 4 ? ~0u : 0 };
 		if (w.i | w.f | w.m) { w = dead_from(pc, w); gone = w.i; q.dirty &= ~w.i; q.fdirty &= ~w.f; if (w.m) q.mac = 1; }
 	}
 	if (how == X_REG && kind == K_RETURN) q.fdirty &= ~jit_scratch;
 #endif
-	if (kind != K_PLAIN && q.mac == 2) q.mac = 1;   /* LO and HI do not outlive a call */
+	if (kind != K_PLAIN && (q.mac == 2 || q.mac == 4)) q.mac = 1;   /* LO and HI do not outlive a call */
 	flush();
 	if (wide_mode) {                                /* the upper halves of what was calculated with 32 bits */
 		u32 m = written & ~q.wide & ~1u & ~gone;
@@ -402,9 +413,9 @@ static void leave_code(u32 pc, int how, int kind) {
 	} else {
 		u32 m = q.wide & ~1u & ~dead_at(kind) & ~gone;
 		if (m) {
-			cycles_off(cyc); cyc = 0; check_wide(m); TST(2, 2); u16 *b = o; E(0x8900);
-			constant(~m, 4); call_c(jit_widen);
-			if (how == X_REG) { ctx_load(C_HOLD, 0); go_to(jit_jump); }
+			check_wide(m); TST(2, 2); u16 *b = o; E(0x8900);
+			cycles_off(cyc); constant(~m, 4); call_c(jit_widen);
+			if (how == X_REG) { ctx_load(pc ? (int)pc * 4 : C_HOLD, 0); go_to(jit_jump); }
 			if (how == X_JUMP) { constant(pc, 0); go_to(jit_miss); }        /* not where the others go: it needs the other translation */
 			int d = (int)(o - b) - 2; if (d > 127) FAR(); *b |= d;
 		}
@@ -802,9 +813,27 @@ static void set_less_64(int rd, int rs, int rt, s32 imm, int uns) {    /* rt < 0
 }
 static int wideuse(u32 op) { return q.wide & reads(op) & ~1u; }
 
+/* Does nobody read HI after instruction i? Then it does not matter that the product of numbers with a sign has another one */
+static int hi_dead(int i) {
+#ifdef CHECK
+	return 0;
+#endif
+	if (ins[i].slot) return 0;                      /* where the jump goes is not looked at */
+	for (int k = i + 1; k < nins; k++) {
+		u32 op = ins[k].op; int j = kind_of(op), m = known_op(op)->kind, f = op & 63;
+		if (!j) { if (m == N_WRITES_MAC) return !ins[k].slot; if (m == N_END || (m == N_READS_MAC && f != 18)) return 0; continue; }
+		if (k + 1 >= nins) return 0;
+		int c = op >> 26, s = known_op(ins[k + 1].op)->kind, last = k + 2 >= nins; u32 to = c == 2 || c == 3 ? ((ins[k].pc + 4) & 0xF0000000) | op << 6 >> 4 : ins[k].pc + 4 + ((s32)(s16)op << 2);
+		if (s == N_END || (s == N_READS_MAC && (ins[k + 1].op & 63) != 18)) return 0;
+		if (j == 1) { if (!mac_dead(to)) return 0; }
+		else if (last && fall_pc == 1) return j == 3 ? (op >> 21 & 31) == 31 || f == 9 : c == 3 || mac_dead(to);
+	}
+	return fall_pc != 1 && ins[nins].last != 4 && mac_dead(fall_pc);
+}
 static void lo_hi(int rd, int hi) {                 /* mflo, mfhi */
 	if (!rd) return;
 	int d = def(rd, 2);
+	if (q.mac == 4) { E((hi ? 0x000A : 0x001A) | d << 8); if (hi) { SHLL(d); SUBC(d, d); t_reg = -1; } done(rd, d); if (!hi) { E(0x020A); hi_done(rd, 2); } return; }
 	if (q.mac && q.mac < 3) { E((hi ? 0x000A : 0x001A) | d << 8); done(rd, d); return; }
 	ctx_load(C_MISC + (hi ? 4 : 0), d); done(rd, d);
 	if (!q.mac) { ctx_load(C_MISC + (hi ? 12 : 8), 2); hi_done(rd, 2); }
@@ -936,6 +965,15 @@ static void translate_(int i) {
 		}
 		case 16: lo_hi(rd, 1); return;
 		case 18: lo_hi(rd, 0); return;
+		case 28: case 29:                               /* 64 bits, but numbers of 32: the machine can do that */
+			if ((wideuse(op) || op & 1) && !hi_dead(i)) break;
+			if (wideuse(op)) {                      /* the lower 64 bits, which are the same with and without a sign */
+				hi_of(rs, 1); int b = use(rt, 2); MULL(b, 1); E(0x011A);
+				hi_of(rt, 2); int a = use(rs, 0); MULL(a, 2); E(0x021A); ADD(2, 1);
+				a = use(rs, 0); b = use(rt, 2); E(0x3005 | b << 8 | a << 4);
+				E(0x021A); ctx_store(2, C_MISC); E(0x020A); ADD(2, 1); ctx_store(1, C_MISC + 8); q.mac = 0; base_reg = t_reg = -1; return;
+			}
+			{ int a = use(rs, 2), b = use(rt, a == 2 ? 0 : 2); E(0x300D | b << 8 | a << 4); q.mac = 4; return; }
 		case 24: case 25: {
 			int a = use(rs, 2), b = use(rt, a == 2 ? 0 : 2); E(((op & 63) == 24 ? 0x300D : 0x3005) | b << 8 | a << 4); q.mac = 2;
 			/* the upper halves of LO and HI, for what comes later */
@@ -1228,7 +1266,6 @@ static void note_access(u32 pc) {
 	for (int k = 1, r = op >> 21 & 31; k < 24 && !(writes(op) & BIT(r)) && (pc + k * 4) & 4095; k++) { op = RAM32(at + k * 4); if (kind_of(op) == 3) break; if (is_access(op) && (int)(op >> 21 & 31) == r) slow_at[(at + k * 4) >> 5 & 8191] |= 1 << ((at >> 2) + k & 7); }
 	Walk w = walk_from(at, at + 4); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], at, at + 4)) forget_block(i), blocks[i].dead = 2;
 }
-static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
 static int bad_slot(u32 slot) { return kind_of(slot) || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4 && !only_kept(slot)) || (slot >> 26 == 47 && !no_cache(slot)); }
 /* Short functions that call nothing become a part of the block: how many instructions until this one returns? 0: too many, or something else */
@@ -1452,13 +1489,13 @@ static u16 *build(u32 pc, Block *b) {
 		q.cycles += cpi; int want = 3;
 		if (k == 3 && (i + 2 < nins || fall_pc != 1)) { translate(i + 1); i++; crossed(K_RETURN); continue; }      /* back from a short function */
 		if (k == 3) {
-			int rs = op >> 21 & 31, rd = op >> 11 & 31, h = use(rs, 2); if (h != 2) MOV(h, 2);
-			ctx_store(2, C_HOLD);
+			int rs = op >> 21 & 31, rd = op >> 11 & 31, own = rs && !(writes(ins[i + 1].op) & BIT(rs)) && rd != rs;     /* own: the register still has it at the end */
+			if (!own || q.none & BIT(rs)) { int h = use(rs, 2); if (!own) { if (h != 2) MOV(h, 2); ctx_store(2, C_HOLD); } }
 			if ((op & 63) == 9 && rd) set_const(rd, here + 8), written |= BIT(rd);
-			translate(i + 1); q.cycles -= 0;
-			room(70); cycles_off(q.cycles);
-			leave_code(0, X_REG, rs == 31 ? K_RETURN : (op & 63) == 9 ? K_CALL : K_PLAIN);
-			ctx_load(C_HOLD, 0); jump_back_code();
+			translate(i + 1);
+			room(70); owed = q.cycles;
+			leave_code(own ? rs : 0, X_REG, rs == 31 ? K_RETURN : (op & 63) == 9 ? K_CALL : K_PLAIN);
+			{ int c = owed; owed = 0; if (own && host[rs] >= 0 && q.in & BIT(rs)) MOV(host[rs], 0); else ctx_load(own ? rs * 4 : C_HOLD, 0); jump_back_code(c); }
 			ended = 1; break;
 		}
 		if (k == 2) {
@@ -1489,7 +1526,7 @@ static u16 *build(u32 pc, Block *b) {
 			for (int r = 1; r < 32; r++) if (host[r] >= 0) { if (q.konst & BIT(r) && !(q.in & BIT(r))) { constant(kval[r], host[r]); q.in |= BIT(r); } else if (q.none & BIT(r)) { q.none &= ~BIT(r); q.in |= BIT(r); q.dirty |= BIT(r); } else use(r, 0); }
 			for (int r = 0; r < 32; r++) if (fhost[r] >= 0) fuse(r, 0);
 			/* what has no place must be in memory */
-			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if (q.mac == 2 && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
+			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if ((q.mac == 2 || q.mac == 4) && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
 			int cyc = q.cycles; State end = q; q = first; q.dirty |= end.dirty; q.fdirty |= end.fdirty; q.cycles = 0;
 			if (to == here && !ins[i].op) MOVI(0, 12);       /* nothing can change it but an interrupt */
 			else if (spins) { MOVI(100, 0); SUB(0, 12); }
@@ -1590,11 +1627,29 @@ const void *jit_find(void) {
 	Place *t = &jit_table[cpu.pc >> 2 & ((1 << J_HASH) - 1)]; t->pc = cpu.pc; t->code = b->code;
 	return b->code;
 }
-/* a jump to an address that went somewhere else the last time. After a few times it stays as it is */
+/* A jump to an address that went somewhere else the last time. After a few times its next PROBES ways are counted: when enough go
+ * to the same address, that one stays, otherwise the jump asks the table at once and compares nothing any more.
+ * site[3]: how often it was here, and above that how many of the counted ones went to the address, which is in site[0] meanwhile */
+#define PROBES 16
 void jit_learn(u32 *site, u32 to) {
-	if (++site[3] >= 4) site[2] = (u32)(uintptr_t)jit_jump;
-#ifndef CHECK
-	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to || LINKS_FULL) return;
+	u32 n = ++site[3] & 0xFFFF;
+#ifdef CHECK
+	if (n >= 4) site[2] = (u32)(uintptr_t)jit_jump;
+#else
+	if (n >= 5) {
+		site[1] = 1; if (n == 5) return;            /* this one is here because it was another one: not a fair choice */
+		if (n == 6) site[0] = to;
+		int same = site[0] == to; site[3] += (u32)same << 16; if (n < 5 + PROBES) return;
+		if (site[3] >> 16 < PROBES * 3 / 8) {
+			u16 *c = (u16 *)site - 10; if (c[8] != 0x422B) c--;             /* see jump_back_code. c[5] counts the time */
+			c[0] = 0xD200 | (u32)((uintptr_t)(site + 2) - (((uintptr_t)c + 4) & ~(uintptr_t)3)) >> 2; c[1] = 0x422B; c[2] = c[5];
+			site[2] = (u32)(uintptr_t)jit_jump; jit_flush_icache(c, 6); return;
+		}
+		if (!same) return;                          /* the next one that goes there */
+	}
+	const Place *t = &jit_table[to >> 2 & ((1 << J_HASH) - 1)]; if (t->pc != to) return;
+	if (n >= 5) site[2] = (u32)(uintptr_t)jit_jump;
+	if (LINKS_FULL) return;
 	int w = mode(), i = heads[HEAD(to, w)]; while (i && !(blocks[i].pc == to && blocks[i].mode == w && !blocks[i].dead)) i = blocks[i].next;
 	if (!i || blocks[i].code != t->code) return;
 	int l = link_new(); links[l].site = (u32 *)((u8 *)site + 1); links[l].next = blocks[i].link; blocks[i].link = l; site[0] = (u32)(uintptr_t)t->code; site[1] = to;
