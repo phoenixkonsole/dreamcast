@@ -6,7 +6,7 @@ u8 link, u8 range (hundreds of units, less one), u16 0, u16 which numbers; from 
 Snn.SHO, little end first: SHO1, u32 things, parts, lights; then
   things  f32 x y z, s32 turn x y z, u32 flags, u8 file (0 db, 1 pb, 2 p1 ...), u8 list, u8 kind, u8 link, u16 range (units), u16 parts, u32 first part,
           32 bytes of numbers as they are in the original, big end first
-  parts   u16 model, model far away, models in a row (a flip book), motion + 1, motion after it + 1, way it moves, light, 0; f32 turn and size (3 x 3), place;
+  parts   u16 model, model far away, models in a row (a flip book), motion + 1, motion after it + 1, way it moves, light, 1: a shadow (its first number: how dark, the second: seen from how far, 0: always); f32 turn and size (3 x 3), place;
           f32 how fast, f32 x 6 for the way it moves. The models are those of SnnO.SHM, the motions those of SnnO.SHN
   lights  f32 all around r g b, sun r g b, where it shines to x y z
 Ways to move, a to f:
@@ -46,7 +46,7 @@ class Piece:
     """model: (archive, name, frames or None, ((name of a picture, the one or the colour instead of it), ...), ((other model of the archive, number of a bone, True: its middle is that of the bone, False: of the whole), ...))"""
     def __init__(self, model, matrix, way=STILL, numbers=(), far=None, row=1, motion=None, then=None, speed=1., light=0):
         self.model, self.matrix, self.way, self.numbers, self.far, self.row = model, matrix, way, tuple(numbers), far or model, row
-        self.motion, self.then, self.speed, self.light = motion, then, speed, light
+        self.motion, self.then, self.speed, self.light, self.shadow = motion, then, speed, light, 0
 
 
 def read(data, file=0):
@@ -118,7 +118,7 @@ def rings(t):
         else:
             m = turn
         out.append(m)
-    return [Piece((COMMON, "obj_ring"), move(*m[3, :3]), RING, far=(COMMON, "obj_ringl")) for m in out]
+    return [Piece((COMMON, "obj_ring", None, (("obj_rinf", (0, 0, 0)),)), move(*m[3, :3]), RING, far=(COMMON, "obj_ringl")) for m in out]
 
 
 def three_springs(t):
@@ -319,6 +319,39 @@ def steps(data):
     return out
 
 
+# picture, width and depth, turns with it, seen from how far; the game takes them from the ground below
+SHADOW = "textures/eff_shadow.txd"
+SHADE = (.75, .8, .7)                                  # the game takes (.6, .6, .46) away; the console can only multiply
+SHADOWS = {0x03: ("eff_sdw1", 8.5, 2.5, 300), 0x25: ("sd_o_sig", 25, 17, 0), 0x26: ("sd_o_sig", 25, 17, 0), 0x1510: ("eff_sdw1", 12, 12, 0), 0x1500: ("sd_e_sc", 12, 12, 0)}
+
+
+def shadows(things, below):
+    """adds them; below: place -> (height of the ground, its normal) or None"""
+    for t in things:
+        s = SHADOWS.get(t.what)
+        for p in (t.parts if t.what == 3 else t.parts[:1]) if s else ():
+            at = p.matrix[3, :3]
+            hit = below(at)
+            if hit is None:
+                continue
+            y, up = hit
+            dark = 1 - .004 * (at[1] - y)
+            if t.what == 0x1500:
+                dark = min(max(dark, .2), 1)
+            if dark <= .02:
+                continue
+            m = np.eye(4) if t.what == 3 else ry(0)
+            if t.what != 3:
+                m[:3, :3] = p.matrix[:3, :3]
+            across = np.cross((0, 1, 0), up)            # from straight up to the way the ground looks
+            k = np.array([[0, across[2], -across[1]], [-across[2], 0, across[0]], [across[1], -across[0], 0]])
+            m[:3, :3] = m[:3, :3] @ (np.eye(3) + k + k @ k / (1 + up[1]))
+            m[3, :3] = np.array((at[0], y, at[2])) + .4 * up
+            q = Piece((SHADOW, s[0], s[1:3]), m, p.way if t.what == 3 else STILL, (dark, s[3]), light=p.light)
+            q.shadow = 1
+            t.parts = t.parts + [q]
+
+
 def write(things, models, motions, lamps):
     """models: {what Piece.model holds: number}, motions: {(archive, name): number}"""
     heads, parts = [], []
@@ -327,7 +360,7 @@ def write(things, models, motions, lamps):
         for p in t.parts:
             n = (p.numbers + (0,) * 6)[:6]
             parts.append(struct.pack("<8H12f7f", models[p.model], models[p.far], p.row, motions[p.motion] + 1 if p.motion else 0, motions[p.then] + 1 if p.then else 0, p.way,
-                                     min(p.light, len(lamps) - 1), 0, *p.matrix[:3, :3].ravel(), *p.matrix[3, :3], p.speed, *n))
+                                     min(p.light, len(lamps) - 1), p.shadow, *p.matrix[:3, :3].ravel(), *p.matrix[3, :3], p.speed, *n))
     return b"SHO1" + struct.pack("<3I", len(things), len(parts), len(lamps)) + b"".join(heads + parts) + b"".join(struct.pack("<9f", *x) for x in lamps)
 
 

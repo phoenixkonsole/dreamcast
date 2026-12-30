@@ -7,7 +7,7 @@ name.SHM, little end first: SHM2, u32 pictures, meshes, blocks, batches, corners
   moves     u32 kind (1: the picture slides, 2: one picture after the other), u32 steps, f32 length in 60ths of a second, then 26 x 4 bytes:
             1: steps x f32 time u v; 2: steps x u16 picture, u16 time it comes
   blocks    f32 x y z radius scale, u32 first corner, u32 first batch, u16 corners, batches
-  batches   u16 picture (0xffff: none), u8 kind (0 solid, 1 holes, 2 see-through, 3 adds light), u8 0, u32 first index, u16 indices, u16 move + 1 (0: none),
+  batches   u16 picture (0xffff: none), u8 kind (0 solid, 1 holes, 2 see-through, 3 adds light, 4 takes light away), u8 0, u32 first index, u16 indices, u16 move + 1 (0: none),
             u16 picture that it mirrors (0xffff: none), u16 how much (256: all): added on top, where the normal looks to right and up, seen from the eye
   bones     s32 bone above (-1: none), u32 number, f32 x 12: from the model at rest to the bone, 3 rows of directions and a place
   extras    one for each corner of a mesh that has them: s8 normal x y z, u8 how much light it takes (0: none, the colour is all), u8 bones[4], u8 how much[4]
@@ -22,7 +22,7 @@ from PIL import Image
 from rk import tex
 from rk.mesh import strips
 
-SOLID, HOLES, CLEAR, LIGHT = range(4)
+SOLID, HOLES, CLEAR, LIGHT, DARK = range(5)
 SOFT = 4
 WIDE, MOST = 1500, 3000                                 # a block: longest side in units of the level, corners
 
@@ -122,7 +122,7 @@ def turns(length, steps):
 
 class Bank:
     """add( name, parts ) for each model, then write()"""
-    def __init__(self, pictures, limit=128, wide=WIDE):
+    def __init__(self, pictures, limit=256, wide=WIDE):
         self.have, self.limit, self.wide = pictures, limit, wide
         self.use, self.meshes, self.blocks, self.batches, self.corners, self.index, self.nv, self.ni = {}, [], [], [], [], [], 0, 0
         self.missing, self.moves, self.bones, self.extras, self.shapes, self.names = set(), [], [], [], [], {}

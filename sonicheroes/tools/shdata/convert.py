@@ -95,7 +95,7 @@ def model_parts(model, pictures, frames=None, instead=(), others=(), slides=None
     return parts, bones
 
 
-def level(files, key, run=map, limit=128):
+def level(files, key, run=map, limit=256):
     pictures = rw.pictures(files.read(f"textures/{key}.txd"))
     b = bank.Bank(pictures, limit)
     steps = objects.steps(files.read(key + ".txc")) if key + ".txc" in files.names() else {}
@@ -142,7 +142,7 @@ class Set:
         return out + [(n[:-4], motion.shapes(rw.change(d))) for n, d in self.items.items() if n.endswith(".dma")]
 
 
-def models(files, name, pictures, run=map, limit=128):
+def models(files, name, pictures, run=map, limit=256):
     """all models of an archive; None: there are none"""
     s = Set(files, name, pictures)
     b = bank.Bank(s.pictures, limit, ALONE)
@@ -161,11 +161,43 @@ def motions(files, name):
     return motion.write(out) if out else None
 
 
-def things(files, key, pictures, run=map, limit=64):
+def shade(name, wide, deep):
+    """a shadow: parts and bones"""
+    corner = np.array([[-.5, 0, -.5], [-.5, 0, .5], [.5, 0, -.5], [.5, 0, .5]])
+    def part(x, uv):
+        return bank.Part((corner + (x, 0, 0)) * (wide, 1, deep), uv, np.tile((*objects.SHADE, 1.), (4, 1)), np.array([[0, 1, 2], [2, 1, 3]]), name, bank.DARK)
+    uv = corner[:, ::2] * .96 + .5                      # not quite to the edge, where the other side would shine through
+    if name.startswith("sd_e_"):                        # only the left half is in the picture
+        return [part(-.5, uv), part(.5, np.abs(uv - (1, 0)))], []
+    return [part(0, uv)], []
+
+
+def below(data):
+    """what finds the ground under a place, from a file of collisions"""
+    p, t, n, _ = collision.read(data)
+    n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    keep = n[:, 1] > .3
+    a, b, c, n = (*(p[t[keep, i]].astype(float) for i in range(3)), n[keep].astype(float))
+    low, high = np.minimum(np.minimum(a, b), c)[:, ::2], np.maximum(np.maximum(a, b), c)[:, ::2]
+
+    def find(at):
+        x, y, z = at
+        k = np.flatnonzero((low <= (x, z)).all(1) & (high >= (x, z)).all(1))
+        side = [(v[k, 0] - u[k, 0]) * (z - u[k, 2]) - (v[k, 2] - u[k, 2]) * (x - u[k, 0]) for u, v in ((a, b), (b, c), (c, a))]
+        k = k[(np.min(side, 0) >= -1e-3) | (np.max(side, 0) <= 1e-3)] if len(k) else k
+        h = a[k, 1] - (n[k, 0] * (x - a[k, 0]) + n[k, 2] * (z - a[k, 2])) / n[k, 1]
+        k, h = k[h < y + 2], h[h < y + 2]
+        return (h.max(), n[k[h.argmax()]]) if len(k) else None
+    return find
+
+
+def things(files, key, pictures, run=map, limit=256):
     """what stands in a level: the list, its models, its motions, pictures that are missing, kinds that are not known"""
     names = set(files.names())
     all_ = [t for i, n in objects.files(names, key) for t in objects.read(files.read(n), i)]
     objects.show(all_, objects.number_of(key))
+    if objects.SHADOW in names and f"collisions/{key}.cl" in names:
+        objects.shadows(all_, below(files.read(f"collisions/{key}.cl")))
     for t in all_:
         for p in t.parts:
             for at in ("model", "far"):
@@ -175,15 +207,15 @@ def things(files, key, pictures, run=map, limit=64):
                 m = getattr(p, at)
                 setattr(p, at, m and (m[0].format(key), *m[1:]))
     want, moves = objects.used(all_)
-    sets = {a: Set(files, a, pictures) for a in sorted({m[0] for m in want})}
-    have = {}
+    sets = {a: Set(files, a, pictures) for a in sorted({m[0] for m in want} - {objects.SHADOW})}
+    have = {n: p for n, p in pictures.items() if (objects.SHADOW, n) in {m[:2] for m in want}}
     for s in sets.values():
         have.update(s.pictures)
     b = bank.Bank(have, limit, ALONE)
     number = {}
     for m in want:
         number[m] = len(b.meshes)
-        b.add(m[1], *_named(sets[m[0]].parts(*m[1:])))
+        b.add(m[1], *_named(shade(m[1], *m[2]) if m[0] == objects.SHADOW else sets[m[0]].parts(*m[1:])))
     known = {(a, n): x for a, s in sets.items() for n, x in s.motions()}
     motion_file = motion.write([(n, known[a, n]) for a, n in moves])
     unknown = sorted({t.what for t in all_ if t.what not in objects.SHOW and t.what not in objects.HIDDEN})
@@ -222,7 +254,7 @@ def levels(files):
     return sorted(k for k in (m[1] for m in (re.fullmatch(r"(s\d\d)\.one", n) for n in names) if m) if f"textures/{k}.txd" in names)
 
 
-def convert(files, keys=None, pool=None, limit=128, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True):
+def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, line=lambda text: None, bgm=True, sfx=True):
     """yields name on the disc, content. pool: for several processes"""
     run, names, used = pool.map if pool else map, set(files.names()), set()
     keys = levels(files) if keys is None else keys
@@ -265,7 +297,7 @@ def convert(files, keys=None, pool=None, limit=128, progress=lambda part: None, 
                 yield out(disc_name(n, ".SHC", used), ground(files.read(n)))
         if objects.files(names, k):
             pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
-            what, own, moves, missing, unknown = things(files, k, pictures, run, min(limit, 64))
+            what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
             yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
             yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
             yield out(k.upper() + "O.SHN", moves)

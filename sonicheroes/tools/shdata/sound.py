@@ -9,7 +9,8 @@ a sound: WAVEFORMATEX in 28 bytes, u32 bytes, then as many bytes.
 MUSICn.SHA: SHA2, u32 rate, u32 bytes, u32 channels, u32 byte from which it goes on after the end (0xffffffff: it ends), 3 x 0; then Yamaha's ADPCM;
 of two channels each byte holds the left one in the high half and the right one in the low half.
 name.SHA: SHA1, u32 sounds, u32 bytes, 0; each: u32 place, u32 samples, u16 rate, u16 channels, u16 number, u8 x 2 the
-flags of the original (the first one: it goes on for ever); then the sounds, the right half of one starts at the next multiple of 32."""
+flags of the original (what they mean is not known); then the sounds, the right half of one starts at the next multiple of 32.
+The sound chip plays at most 65534 samples at once: longer ones have to be streamed, like music."""
 import math
 import struct
 
@@ -65,24 +66,61 @@ def adx_loop(data):
     return (first, last) if first + 64 < last <= count else None
 
 
-def codes(sound, back=None):
-    """Yamaha's ADPCM, a byte for each sample. back: the end is led to the value that was there, since from there it goes on"""
-    sound = np.clip(np.rint(sound), -32768, 32767).astype(int).tolist()
+def codes(sound, watch=()):
+    """Yamaha's ADPCM, a byte for each sample. watch: what the chip knows before these samples, its value and its step, is put into this dictionary"""
     out, value, step = bytearray(), 0, 127
-    lead = len(sound) - 256 if back is not None else len(sound)
-    for k in range(len(sound)):
-        if k == back:
-            there = value
-        if k == lead:
-            far = there - sound[-1]
-            sound[k:] = [min(max(round(x + far * (i + 1) / 256), -32768), 32767) for i, x in enumerate(sound[k:])]
-        d = sound[k] - value
+    for k, x in enumerate(np.clip(np.rint(sound), -32768, 32767).astype(int).tolist()):
+        if k in watch:
+            watch[k] = value, step
+        d = x - value
         size = min(abs(d) * 4 // step, 7, (32767 * 8 // step - 1) // 2)
         change = step * (2 * size + 1) >> 3
         value = max(value - change, -32768) if d < 0 else min(value + change, 32767)
         step = min(max(step * STEPS[size] >> 8, 127), 24576)
         out.append(size | (8 if d < 0 else 0))
     return bytes(out)
+
+
+TAIL = 256
+
+
+def _calm(sound, start, span, step, count=12):
+    """how many samples after the start it is calm: there the chip takes small steps, and it is easy to come back to"""
+    loud = np.abs(np.diff(sound[start - 1:start + span], axis=0)).max(1)
+    loud = np.max(np.lib.stride_tricks.sliding_window_view(loud, 65), 1)[::step]       # up to 64 samples later
+    out = []
+    for k in np.argsort(loud, kind="stable"):
+        if all(abs(k - o) * step >= TAIL for o in out):
+            out.append(int(k))
+            if len(out) == count:
+                break
+    return [k * step + 64 // step * step for k in out]
+
+
+def _landing(tail, start, goal, wide=6000):
+    """how bad, codes for the tail that end with just the value and the step of the goal; of all ways the ones nearest to the sound are followed"""
+    value, step, cost = np.array([start[0]]), np.array([start[1]]), np.zeros(1)
+    code, steps, trace = np.arange(16), np.array(STEPS), []
+    for i, x in enumerate(tail):
+        size, left = code & 7, len(tail) - 1 - i
+        change = step[:, None] * (2 * size + 1) >> 3
+        v = np.clip(value[:, None] + np.where(code & 8, -change, change), -32768, 32767).ravel()
+        s = np.clip(step[:, None] * steps[size] >> 8, 127, 24576).ravel()
+        c = (cost[:, None] + (v.reshape(-1, 16) - x) ** 2).ravel()
+        order = c + np.log2(s / goal[1]) ** 2 * 1e7 / (1 + left) if left < 24 else c
+        order = np.argsort(order, kind="stable")[:4 * wide]
+        order = order[np.sort(np.unique(s[order].astype(np.int64) << 20 | v[order] + 32768 >> 3, return_index=True)[1])]
+        near = order[np.sort(np.unique(s[order], return_index=True)[1])][:wide // 2]       # of each step the best one, so that there is a choice at the end
+        order = np.unique(np.concatenate((near, order[:wide // 2])))
+        trace.append(order)
+        value, step, cost = v[order], s[order], c[order]
+    at = int(np.argmin(cost + 1e5 * (value - goal[0]) ** 2 + 1e7 * (step - goal[1]) ** 2))
+    bad = abs(int(value[at]) - goal[0]) + 4 * abs(int(step[at]) - goal[1])
+    out = bytearray()
+    for order in trace[::-1]:
+        out.append(int(order[at]) & 15)
+        at = int(order[at]) >> 4
+    return bad, bytes(out[::-1])
 
 
 def adpcm(sound):
@@ -92,29 +130,42 @@ def adpcm(sound):
 
 
 def music_channel(data, channel):
-    """rate, first sample again or None, codes of the left (0) or right one; None: there is no right one"""
+    """rate, codes of the left (0) or right one, ways to go back: {(sample again, samples): (how bad, codes of the end)}; None: there is no right one"""
     rate, sound = adx(data)
     if channel >= sound.shape[1]:
         return None
     loop = adx_loop(data)
-    if loop:                                            # in steps of 64, so that the player can read whole blocks
-        start = (loop[0] + 63) // 64 * 64
-        end = start + round((loop[1] - loop[0]) / 64) * 64
-        while end > len(sound):
-            end -= 64
-        return rate, start, codes(sound[:end, channel], start)
-    sound = sound[:, channel]
-    return rate, None, codes(np.concatenate((sound, np.zeros(-len(sound) % 64))))
+    one = sound[:, channel]
+    if not loop:
+        return rate, codes(np.concatenate((one, np.zeros(-len(one) % 64)))), {}
+    step = 3 - sound.shape[1]                           # of one channel two samples share a byte
+    start = loop[0] // step * step
+    end = start + (loop[1] - loop[0]) // step * step
+    span = min(2 * rate, end - start - TAIL)
+    whole = np.concatenate((one[:end], one[start:start + span]))      # what is heard anyway: so it can go back a little later
+    calm = _calm(sound, start, span - 64, step)
+    watch = dict.fromkeys([start + k for k in calm] + [end + k - TAIL for k in calm])
+    code, ways = codes(whole, watch), {}
+    for k in calm:
+        there, at = watch[start + k], end + k - TAIL
+        tail = whole[at:at + TAIL].copy()
+        tail[-32:] += (there[0] - tail[-1]) * np.arange(1, 33) / 32
+        ways[start + k, end + k] = _landing(np.clip(tail, -32768, 32767), watch[at], there)
+    return rate, code, ways
 
 
 def music_file(left, right):
-    rate, start, c = left
-    c = np.frombuffer(c, "u1")
+    rate, c, ways = left
+    again, bodies = None, [c] + ([right[1]] if right else [])
+    if ways:
+        again, end = min(ways, key=lambda k: max(w[2][k][0] for w in (left, right) if w))
+        bodies = [w[1][:end - TAIL] + w[2][again, end][1] for w in (left, right) if w]
+    c = [np.frombuffer(b, "u1") for b in bodies]
     if right:
-        body, each = c << 4 | np.frombuffer(right[2], "u1"), 1
+        body, each = c[0] << 4 | c[1], 1
     else:
-        body, each = c[::2] | c[1::2] << 4, 2
-    return b"SHA2" + struct.pack("<7I", rate, len(body), 2 if right else 1, 0xffffffff if start is None else start // each, 0, 0, 0) + body.astype("u1").tobytes()
+        body, each = c[0][::2] | c[0][1::2] << 4, 2
+    return b"SHA2" + struct.pack("<7I", rate, len(body), len(c), 0xffffffff if again is None else again // each, 0, 0, 0) + body.astype("u1").tobytes()
 
 
 def music(data):
@@ -142,8 +193,6 @@ def sounds(data):
 def pack(data):
     head, body = [], b""
     for number, rate, s, flags in sounds(data):
-        while len(s) > 65000:                           # the sound chip cannot play longer ones at once
-            s, rate = s[:len(s) // 2 * 2].reshape(-1, 2, s.shape[1]).mean(1), rate // 2
         head.append(struct.pack("<2I3H2B", len(body), len(s) // 2 * 2, rate, s.shape[1], number, *flags))
         for c in s.T:
             code = adpcm(c)

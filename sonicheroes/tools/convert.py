@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the files of your own copy of Sonic Heroes for the PC into files for the Dreamcast.
 
-  convert.py GAME OUTPUT [--levels s01,s02] [--limit 128] [--no-music] [--no-sounds]
+  convert.py GAME OUTPUT [--levels s01,s02] [--limit 256] [--no-music] [--no-sounds]
 
 GAME: the installer of the demo (heroes_trial.exe), or the folder of the game, demo or full version. Nothing in it is run.
 What comes out holds data of Sega and is only for yourself: do not pass it on. The formats are described in shdata/.
@@ -22,7 +22,7 @@ def main():
     a.add_argument("game")
     a.add_argument("output")
     a.add_argument("--levels", help="such as s01,s02; without it all that are there")
-    a.add_argument("--limit", type=int, default=128, choices=(32, 64, 128, 256), help="longest side of a picture")
+    a.add_argument("--limit", type=int, default=256, choices=(32, 64, 128, 256), help="longest side of a picture")
     a.add_argument("--no-music", action="store_true")
     a.add_argument("--no-sounds", action="store_true")
     o = a.parse_args()

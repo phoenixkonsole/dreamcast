@@ -141,7 +141,7 @@ def read_bank(data, whole=False):
         for x, y, z, _, scale, corner, batch, corners, n in r["blocks"][first:first + count]:
             assert corners <= 32767
             for pic, kind, _, start, length, move, shine, much in r["batches"][batch:batch + n]:
-                assert (pic == 0xffff or pic < np_) and kind < 4 and length > 2 and move <= moves and (shine < np_ or shine == 0xffff and not much)
+                assert (pic == 0xffff or pic < np_) and kind < 5 and length > 2 and move <= moves and (shine < np_ or shine == 0xffff and not much)
                 row = []
                 for k in index[start:start + length]:
                     assert k & 0x7fff < corners
@@ -211,6 +211,22 @@ def test_things_stand_where_they_should():
         objects.read(data[:-1])
 
 
+def test_shadows_lie_on_the_ground():
+    flat = lambda x, y, z: struct.pack(">3f", x, y, z)  # noqa: E731
+    head = struct.pack(">4I", 40 + 32 + 36, 0, 40, 72) + flat(0, 0, 0) + struct.pack(">f", 9) + struct.pack(">4H", 1, 1, 3, 1)
+    land = head + struct.pack(">6H3f2I", 0, 1, 2, 0, 0, 0, 0, 2 ** -.5, -2 ** -.5, 0, 0) + flat(-99, -99, -99) + flat(-99, 99, 99) + flat(99, 99, 99)
+    under = convert.below(land)
+    y, up = under(np.array([0, 50, 20.]))
+    assert abs(y - 20) < 1e-3 and np.allclose(up, (0, 2 ** -.5, -2 ** -.5)) and under(np.array([0, 5, 20.])) is None and under(np.array([500, 50, 0.])) is None
+    t = objects.Thing(0, (0, 50, 20), (0, 0, 0), 0, 0, 3, 0, 1000, bytes(32))
+    objects.show([t], 1)
+    objects.shadows([t], under)
+    ring, dark = t.parts
+    assert dark.shadow and abs(dark.numbers[0] - .88) < 1e-3 and dark.numbers[1] == 300
+    assert np.allclose(dark.matrix[1, :3], up) and np.allclose(dark.matrix[3, :3], np.array((0, 20, 20)) + .4 * np.array(up))
+    assert len(convert.shade("sd_e_sc", 12, 12)[0]) == 2
+
+
 def test_pictures_in_a_row():
     name = lambda x: x.encode().ljust(32, b"\0")  # noqa: E731
     one_ = struct.pack("<I", 60).ljust(0x208, b"\0") + name("Sea.1") + name("sea") + struct.pack("<4H", 1, 1, 30, 2) + b"\xff" * 4
@@ -240,10 +256,10 @@ def test_sound():
     assert noise(played(np.stack((c & 15, c >> 4), 1).ravel()), s.astype(float)) < .05
 
 
-def played(codes):
-    """what the sound chip makes of them"""
+def played(codes, back=None, times=0):
+    """what the sound chip makes of them; back: goes on there, so often"""
     value, step, out = 0, 127, []
-    for c in codes.tolist():
+    for c in codes.tolist() + (codes.tolist()[back:] * times if times else []):
         d = step * (2 * (c & 7) + 1) >> 3
         value = max(-32768, value - d) if c & 8 else min(32767, value + d)
         step = min(max(step * sound.STEPS[c & 7] >> 8, 127), 24576)
@@ -255,13 +271,21 @@ def noise(got, want):
     return np.sqrt(((got - want) ** 2).mean() / (want ** 2).mean())
 
 
-def test_music_goes_on_without_a_click():
-    s = 8000 * np.sin(np.arange(6400) / 20)
-    c = np.frombuffer(sound.codes(s, 640), "u1")
-    p = played(c)
-    assert noise(p[:-256], s[:-256]) < .05 and abs(p[-1] - p[639]) < 600
-    out = sound.music_file((32000, 640, bytes(c)), (32000, 640, bytes(c)))
-    assert struct.unpack_from("<4s4I", out) == (b"SHA2", 32000, 6400, 2, 640) and out[32] == c[0] * 17
+def test_music_goes_on_without_a_click(monkeypatch):
+    t = np.arange(40000)
+    s = 8000 * np.sin(t / 20) * (.2 + np.abs(np.sin(t / 3000)))
+    s[33000:] = 0
+    monkeypatch.setattr(sound, "adx", lambda data: (8000, s[:, None]))
+    monkeypatch.setattr(sound, "adx_loop", lambda data: (5000, 33000))
+    way = sound.music_channel(b"", 0)
+    out = sound.music_file(way, None)
+    mark, rate, size, channels, again = struct.unpack_from("<4s4I", out)
+    assert (mark, rate, channels) == (b"SHA2", 8000, 1) and 2 * (size - again) == 28000 and again * 2 >= 5000
+    c = np.frombuffer(out, "u1", size, 32)
+    c = np.stack((c & 15, c >> 4), 1).ravel()
+    want = np.concatenate((s[:33000], *[s[5000:33000]] * 10))
+    p = played(c, 2 * again, 9)
+    assert noise(p, want[:len(p)]) < .06 and noise(p[-28000:], want[len(p) - 28000:len(p)]) < .06     # after going back nine times it still sounds the same
 
 
 def test_broken_sounds():
@@ -352,7 +376,7 @@ def test_real_things(files):
     """every thing of the level is there with all its numbers, and what is not shown is known"""
     key = convert.levels(files)[0]
     shared = rw.pictures(files.read("textures/obj_common.txd"))
-    what, own, moves, missing, unknown = convert.things(files, key, {**shared, **rw.pictures(files.read(f"textures/{key}.txd"))})
+    what, own, moves, missing, unknown = convert.things(files, key, {**shared, **rw.pictures(files.read(f"textures/{key}.txd")), **rw.pictures(files.read(objects.SHADOW))})
     n, parts, lamps = struct.unpack_from("<3I", what, 4)
     models = len(read_bank(own))
     raw = [t for i, f in objects.files(files.names(), key) for t in objects.read(files.read(f), i)]

@@ -28,7 +28,7 @@ typedef struct { int16_t x, y, z; uint16_t c; int16_t u, v; } Corner;
 typedef struct { char name[24]; float length; uint32_t count, first; float size; uint32_t kind, zero; } MotionRec;
 typedef struct { uint16_t t; int16_t q[4], p[3]; } KeyRec;
 typedef struct { float p[3]; int32_t turn[3]; uint32_t flags; uint8_t file, list, kind, link; uint16_t reach, parts; uint32_t first; uint8_t data[32]; } ThingRec;
-typedef struct { uint16_t model, far_, row, motion, then, way, light, zero; float m[12], speed, n[6]; } PartRec;
+typedef struct { uint16_t model, far_, row, motion, then, way, light, shadow; float m[12], speed, n[6]; } PartRec;
 typedef struct { float around[3], sun[3], to[3]; } LampRec;
 typedef struct { int32_t part, low[3], high[3]; } SeenRec;
 typedef struct { uint16_t c[3], zero; float n[3]; uint32_t kind; } GroundRec;
@@ -121,14 +121,14 @@ static void open_bank(Bank *b, const char *n) {
     b->memory = pvr_mem_malloc(b->bytes ? b->bytes : 32);
     if (!b->memory) stop("not enough video memory for", n);
     if (b->bytes) pvr_txr_load((uint8_t *)h + models, b->memory, b->bytes);
-    b->head = memalign(32, (b->pics + 1) * 4 * sizeof *b->head);
+    b->head = memalign(32, (b->pics + 1) * 5 * sizeof *b->head);
     if (!b->head) stop("not enough memory for", n);
-    static const int lists[4] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY };
-    for (uint32_t i = 0; i < (b->pics + 1) * 4; i++) {
+    static const int lists[5] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY };
+    for (uint32_t i = 0; i < (b->pics + 1) * 5; i++) {
         pvr_poly_cxt_t c;
-        const PicRec *t = &pic[i / 4];
-        int kind = i % 4;
-        if (i / 4 < b->pics) {
+        const PicRec *t = &pic[i / 5];
+        int kind = i % 5;
+        if (i / 5 < b->pics) {
             pvr_poly_cxt_txr(&c, lists[kind], (t->flags & 4 ? PVR_TXRFMT_ARGB4444 : t->flags & 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_VQ_ENABLE | PVR_TXRFMT_TWIDDLED,
                              t->w, t->h, (uint8_t *)b->memory + t->place, PVR_FILTER_BILINEAR);
             c.txr.mipmap = PVR_MIPMAP_ENABLE;
@@ -137,6 +137,7 @@ static void open_bank(Bank *b, const char *n) {
         c.gen.culling = PVR_CULLING_NONE;
         if (kind >= 2) c.depth.write = PVR_DEPTHWRITE_DISABLE;
         if (kind == 3) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; }
+        if (kind == 4) { c.blend.src = PVR_BLEND_ZERO; c.blend.dst = PVR_BLEND_INVDESTCOLOR; }
         pvr_poly_compile(&b->head[i], &c);
     }
     b->file = h;
@@ -315,7 +316,7 @@ static void draw_mesh(const Bank *b, const MeshRec *m, int list, const How *how)
                 } else for (uint32_t i = 0; i < q->count; i++) if (!i || q->k.turn[2 * i + 1] <= a + 1) pic = q->k.turn[2 * i];
             }
             if (shine) pic = t->shine;
-            header(&b->head[(pic < b->pics ? pic : b->pics) * 4 + (shine ? 3 : t->kind)]);
+            header(&b->head[(pic < b->pics ? pic : b->pics) * 5 + (shine ? 3 : t->kind)]);
             /* corners as they are needed: batches of a block have their own, one after the other */
             const uint16_t *i = &b->index[t->first], *ie = i + t->count;
             const Corner *v = &b->corner[k->corner];
@@ -360,7 +361,8 @@ static void draw_mesh(const Bank *b, const MeshRec *m, int list, const How *how)
                         for (int j = 0; j < 3; j++) l[j] = how->lamp->around[j] + how->lamp->sun[j] * f;
                         p->c = bright(p->c, l, x->light);
                     }
-                    if (how->alpha < 1) p->c = (p->c & 0xffffff) | (uint32_t)((p->c >> 24) * how->alpha) << 24;
+                    if (t->kind == 4) p->c = bright(p->c, (float[3]){ how->alpha, how->alpha, how->alpha }, 255);
+                    else if (how->alpha < 1) p->c = (p->c & 0xffffff) | (uint32_t)((p->c >> 24) * how->alpha) << 24;
                     have_block[slot] = round; have[slot] = n;
                 }
                 if (s == 1) put(p, *i & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
@@ -476,8 +478,15 @@ static void draw_things(int list) {
         for (uint32_t k = t->first; k < t->first + t->parts; k++) {
             const PartRec *p = &things.part[k]; How how = { m, 1, NULL, NULL, &things.lamp[p->light], p->speed, 1, far > 400 * 400 }; float at;
             if (!placed(p, &things.since[k], m, &how, &at)) continue;
+            float near = far;
+            if (p->way == RING) { float e[3] = { p->m[9] - eye[0], p->m[10] - eye[1], p->m[11] - eye[2] }; near = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; how.dull = 0; }
+            if (p->shadow) {
+                float most = p->n[1] * p->n[1];
+                how.alpha = p->n[0] * (most > 0 ? fminf((most - near) * 4.4444e-5f, 1) : 1);
+                if (how.alpha <= 0) continue;
+            }
             how.grow = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
-            uint32_t n = far > 150 * 150 ? p->far_ : p->model;
+            uint32_t n = near > 150 * 150 ? p->far_ : p->model;
             if (p->row > 1) n = p->model + (uint32_t)(at * 60) % p->row;
             const MeshRec *mesh = &extra_bank.mesh[n];
             const MotionRec *q = p->motion ? &extra_bank.motion[p->motion - 1] : NULL;
@@ -601,6 +610,7 @@ static void next_song(void) {
     if (music == FILEHND_INVALID || fs_read(music, head, 32) != 32 || memcmp(head, "SHA2", 4)) stop("not music:", song[playing]);
     left = bytes_ = head[2]; again = head[4]; ended = 0;
     snd_stream_start_adpcm(stream, head[1], head[3] == 2);
+    printf("SHV music %s: %lu Hz, %lu channels\n", song[playing], (unsigned long)head[1], (unsigned long)head[3]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -630,6 +640,21 @@ static void stand(uint32_t n, uint32_t count, float *from, float *to) {
         const float *p = ground.tris ? &ground.p[3 * ground.t[i].c[0]] : &bank.mesh[0].x;
         out[k][0] = p[0]; out[k][1] = p[1] + (k ? 60 : 180); out[k][2] = p[2];
     }
+}
+
+/* where a level begins to be shown: in front of the first row of rings; 0: there is none */
+static int first_row(float *from, float *to) {
+    for (uint32_t i = 0; i < things.count; i++) {
+        const ThingRec *t = &things.r[i];
+        if (t->list || t->kind != 3 || t->parts < 6) continue;
+        const float *a = things.part[t->first].m + 9, *b = things.part[t->first + t->parts / 2 - 1].m + 9;     /* the shadows come after the rings */
+        float x = b[0] - a[0], z = b[2] - a[2], l = sqrtf(x * x + z * z);
+        if (l < 60) continue;
+        memcpy(to, b, 12);
+        from[0] = a[0] - x / l * 60; from[1] = a[1] + 35; from[2] = a[2] - z / l * 60;
+        return 1;
+    }
+    return 0;
 }
 
 /* the next one that fits the model; -1: none, at rest */
@@ -703,7 +728,7 @@ int main(void) {
             open_file(name[now]); fresh = 0; one = 0; solid_ground = 0; yaw = 3.6f; pitch = -.2f; far = 2.1f; place = 0;
             level = ground.tris != 0 || seen_.count; motion = -1;
             near_ = level ? 8 : .5f;
-            if (level) { stand(0, 24, at, to); yaw = atan2f(to[0] - at[0], to[2] - at[2]); }
+            if (level) { if (!first_row(at, to)) stand(0, 24, at, to); yaw = atan2f(to[0] - at[0], to[2] - at[2]); }
         }
         uint32_t held = 0; float jx = 0, jy = 0, lift = 0;
         maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
@@ -713,6 +738,8 @@ int main(void) {
             jx = abs(s->joyx) > 12 ? s->joyx / 128.f : 0; jy = abs(s->joyy) > 12 ? s->joyy / 128.f : 0;
         }
         uint32_t hit = held & ~was; was = held;
+        if (hit) printf("SHV pressed %s%s%s%s%s%s%s%s%s\n", hit & CONT_A ? "A " : "", hit & CONT_B ? "B " : "", hit & CONT_X ? "X " : "", hit & CONT_Y ? "Y " : "", hit & CONT_START ? "START " : "",
+                        hit & CONT_DPAD_UP ? "UP " : "", hit & CONT_DPAD_DOWN ? "DOWN " : "", hit & CONT_DPAD_LEFT ? "LEFT " : "", hit & CONT_DPAD_RIGHT ? "RIGHT " : "");
         uint64_t t = timer_ms_gettime64(); float dt = fminf((t - before) / 1000.f, .1f); before = t; now_ += dt;
         yaw -= jx * 2 * dt; pitch = fminf(fmaxf(pitch - jy * 1.5f * dt, -1.45f), 1.45f);
         if (hit & CONT_START) { now = (now + 1) % names; fresh = 1; continue; }
