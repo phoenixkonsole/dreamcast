@@ -29,6 +29,60 @@ unsigned char *Sam_DiscMemory(void) {
     return memory;
 }
 
+// A burnt disc in an old drive: what cannot be read at once often can a little later.
+// All reading of the system goes through these two (--wrap in the Makefile).
+static bool plain;       // without the mode in which the drive goes on by itself
+unsigned samDiscAgain;   // how often something had to be read again
+
+// SAM_DISC_FAIL=9 lets every ninth access fail, 1 all of them, to try this out
+static bool Fails(void) {
+    static unsigned count;
+    static const char *const every = getenv("SAM_DISC_FAIL");
+    return every && ++count % (atoi(every) > 0 ? atoi(every) : 1) == 0;
+}
+
+extern "C" {
+int __real_cdrom_read_sectors_ex(void *buffer, uint32_t sector, size_t count, bool dma);
+int __real_cdrom_stream_start(int sector, int count, bool dma);
+
+int __wrap_cdrom_read_sectors_ex(void *buffer, uint32_t sector, size_t count, bool dma) {
+    int error = ERR_SYS;
+    for (int i = 0; i < 6; ++i) {
+        if (i) {
+            if (irq_inside_int()) break;
+            samDiscAgain++;
+            printf("[SAM] disc: sector %u, error %d, again\n", (unsigned)sector, error);
+            thd_sleep(25 << i);
+        }
+        error = i < 5 && samDiscReads && Fails() ? ERR_SYS : __real_cdrom_read_sectors_ex(buffer, sector, count, dma && i < 4);
+        if (error == ERR_OK) break;
+    }
+    return error;
+}
+
+int __wrap_cdrom_stream_start(int sector, int count, bool dma) {
+    return plain ? ERR_SYS : __real_cdrom_stream_start(sector, count, dma);
+}
+}
+
+extern void Sam_Stopped(const char *message);
+extern void Sam_WaitPicture(void);
+
+// Before anything else: is the disc there? The drive may still be busy after the start.
+void Sam_WaitForDisc(void) {
+    static unsigned char first[SECTOR] __attribute__((aligned(32)));
+    for (int i = 0; i < 40; ++i) {
+        const file_t f = fs_open("/cd/SAM.EH", O_RDONLY);
+        const bool there = f != FILEHND_INVALID && fs_read(f, first, sizeof(first)) > 0;
+        if (f != FILEHND_INVALID) fs_close(f);
+        if (there) return;
+        printf("[SAM] disc: not there yet\n");
+        if (i == 2) Sam_WaitPicture();
+        thd_sleep(250);
+    }
+    Sam_Stopped("The disc cannot be read. Clean it, or burn it\nagain at a lower speed.");
+}
+
 static long Raw(void *to, long at, long size) {
     samDiscReads++;
     samDiscBytes += size;
@@ -37,7 +91,21 @@ static long Raw(void *to, long at, long size) {
     // SAM_DISC=1 makes an emulator as slow as a real drive: 150 ms to another place, 1 MB a second
     static const bool slow = getenv("SAM_DISC") != NULL;
     if (slow) thd_sleep((fs_tell(file) == at ? 1 : 150) + size / 1024);
-    if (fs_tell(file) == at || fs_seek(file, at, SEEK_SET) == at) n = fs_read(file, to, size);
+    for (int i = 0; i < 6 && n < 0; ++i) {
+        if (i) {                    // opened anew, so nothing is left of what went wrong
+            samDiscAgain++;
+            printf("[SAM] disc: %ld bytes at %ld, again\n", size, at);
+            plain = true;
+            fs_close(file);
+            thd_sleep(100 * i);
+            file = fs_open(fileName, O_RDONLY);
+            if (file == FILEHND_INVALID) continue;
+        }
+        if (!Fails() && (fs_tell(file) == at || fs_seek(file, at, SEEK_SET) == at)) n = fs_read(file, to, size);
+    }
+    plain = false;
+    // going on with holes in the data would only end in something nobody understands
+    if (n < 0) Sam_Stopped("The disc cannot be read. Clean it, or burn it\nagain at a lower speed.");
     samDiscMs += (unsigned)(timer_ms_gettime64() - start);
     return n;
 }
