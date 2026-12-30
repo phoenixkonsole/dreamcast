@@ -4,12 +4,17 @@
 #include <stdint.h>
 
 /* world.c */
-extern float pos[3], yaw, speed, turn; extern int bumps;
+extern float pos[3], yaw, speed, turn, slide, hop_; extern int bumps, dashing, drifting, flying;     /* slide: how far the car moves beside the way it looks */
 void  world_load(void);
 void  world_start(const float *at);                     /* place and direction */
 float ground(float x, float z, float top, float *n);
 void  drive(float dt, float steer, float gas, float brake, int back);
+void  dash(void);
+void  drift(float side);
+void  hop(void);
+void  shove(float x, float z, float slower);             /* somebody hit the taxi */
 void  stand(matrix_t m);
+void  placed(matrix_t m, const float *at, float a);      /* z of the model looks along a */
 
 /* draw.c */
 typedef struct { uint32_t place; uint16_t w, h, flags, zero; } PicRec;
@@ -37,12 +42,66 @@ void  pack_free(Pack *p);
 void  look(const float *from, const float *to, float zoom);
 /* what is to be drawn, in the next frame() */
 void  add_city(const Bank *b);
+void  add_part(const Bank *b, int mesh);
 void  add_model(const Bank *b, int mesh, matrix_t where, float light);
 void  add_lamps(void);                                  /* the light of the taxi on the road */
 void  add_sky(const Bank *b, int mesh);
-void  add_screen(const Bank *b, int mesh, float x, float y, float size, float roll, float yaw, float pitch);   /* size: pixels of one unit */
+void  add_tinted(const Bank *b, int mesh, matrix_t where, float light, uint32_t tint);
+void  add_patch(float p[4][3], uint32_t c);
+void  add_before(const Bank *b, int mesh, float x, float y, float far, float size, float a, uint32_t tint);
+int   project(const float *p, float *x, float *y);          /* where it is on the screen; 0: behind the eye */
+float eye_to(const float *p);
+void  slot_make(Pack *p);
+void  slot_set(Pack *p, const void *picture);
+void  add_screen(const Bank *b, int mesh, float x, float y, float size, float roll, float yaw, float pitch, uint32_t tint);   /* size: pixels of one unit */
 void  sprite(const Pack *p, int n, float x, float y, float w, float h, uint32_t c);
 void  piece(const Pack *p, int n, const float *xy, float u0, float v0, float u1, float v1, uint32_t c);          /* xy: left top, right top, left bottom, right bottom; u, v in pixels */
 void  box(float x, float y, float w, float h, uint32_t c);
+void  under(void);                                      /* the pictures so far lie behind the models */
 void  forget(void);                                     /* what was to be drawn */
 void  frame(uint32_t back);
+
+/* people.c */
+enum { M_DANCE, M_CHOSEN, M_STEER, M_SIT, M_WAVE, M_VAULT, M_IN_RIGHT, M_IN_LEFT, M_OUT_RIGHT, M_OUT_LEFT, M_RUN, M_WALK, M_WAIT, M_CALL, M_HAIL, M_HAIL2,
+       M_JUMP, M_JUMP2, M_CHEER, M_CHEER2, M_CHEER3, M_CHEER4 };
+enum { FREE, BOARDS, RIDES, LEAVES };
+#define LOOKS 6
+extern Bank people, angel;
+typedef struct { int state, customer, goal, look, side; float t, limit, clock, fare, far_, at[3], from[3], heading; int done, rating; double tip; } Ride;
+extern Ride ride; extern double earned; extern int served;
+void  moves_load(void);
+void  fares_load(void);
+float lasts(int move);
+int   ride_camera(float *from, float *to);
+void  figure(const Bank *b, int first, int move, float t, matrix_t where, float light);
+void  seated(matrix_t car, float x, float y, float z, matrix_t out);           /* for who sits in the car: looks ahead, moved in units of the figure */
+void  people_start(void);
+void  people_step(float dt);
+void  people_show(void);
+void  ride_step(float dt);
+void  ride_show(matrix_t car);
+const float *goal_at(int n);
+const void *goal_picture(int n);
+const char *goal_name(int n);
+void  end_of(int move, float *p);                       /* where the hips are at last */
+
+/* traffic.c */
+extern float near_shown; extern int near_count;         /* passed a car closely: how long that is told, how many in a row */
+void  lanes_load(void);
+void  traffic_load(void);
+void  traffic_free(void);
+void  traffic_start(void);
+void  traffic_step(float dt);
+void  traffic_show(void);
+void  plane_show(float t);
+
+/* sound.c */
+enum { S_YES, S_BOARD, S_CRASH, S_CRASH2, S_KNOCK, S_SKID, S_HORN, S_HORN2, S_SPLASH, S_THUD, S_COIN, S_CALL, S_HELLO, S_CHAT, S_CHAT2, S_GO, S_LETS, S_JOIN, S_NAG, S_GUEST, S_GUEST2, S_GUEST3, S_IDLE, S_MOTOR };
+extern Bank things;
+void  sound_init(void);
+void  sound_poll(void);
+void  sound_play(int n, int volume, int pan);
+void  sound_at(int n, const float *at, int volume);
+void  sound_say(int n);                                 /* one voice after the other */
+void  sound_engine(int on, float gas, float speed);
+void  sound_music(int n);                               /* -1: none, 0: menus, 1: work */

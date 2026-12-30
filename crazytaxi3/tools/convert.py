@@ -15,6 +15,7 @@ BANKnn.CTM, little end first:  CTM1, u32 pictures, meshes, blocks, batches, corn
   corners   s16 x y z (times scale, plus the middle of the block), u16 colour 565, s16 u v (1024: once the picture)
   indices   u16 rows of triangles, the last of each with 0x8000; then from a multiple of 32 on the pictures
 name.CTS, pictures for the screen: see ctdata/screen.py. START.CTG: 6 f32, where the taxi starts and which way it looks.
+MOVES.CTV, LANES.CTL, FARES.CTF: see ctdata/city.py; SOUNDS.CTA, MUSICn.CTA: ctdata/sound.py.
 WORLD.CTC: CTC1, u32 count; each: 3 f32 normal, 12 f32 corners, u8 surface, u8 corners used, u16 0"""
 import argparse
 import concurrent.futures
@@ -25,15 +26,20 @@ import sys
 import tempfile
 
 import numpy as np
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "../../racekit/tools"), os.path.join(HERE, "../../jediknight/tools/jkdata")]
-from ctdata import collision, model, screen, texture  # noqa: E402
+from ctdata import city, collision, figure, model, motion, screen, sound, texture  # noqa: E402
 from installer import Cabinet, Shield  # noqa: E402
 from rk import tex  # noqa: E402
 from rk.mesh import strips  # noqa: E402
 
-NEAR = {"00": 256, "80": 128}                           # models close to the eye keep larger pictures
+NEAR = {"00": 256, "80": 128, "51": 32}                 # models close to the eye keep larger pictures, people on the pavement smaller ones
+PEOPLE = {"51": (0, 21, 105, 126, 147, 252), "60": (0,)}    # first of the 21 parts of each figure
+# only these models are needed; the others stay empty so that the numbers remain. 07 and 72: cars seen from some way off, and the plane
+KEEP = {"00": [*range(28), 45, 46, 47, 48, 49, 50, 164], "07": [167, 245, 275, 305, 335, 365, 112, 141, 193, 219], "72": [0, 1, 39, 58],
+        **{n: [f + p for f in first for p in figure.PARTS] for n, first in PEOPLE.items()}}
 # the night of Glitter Oasis, measured on the screen of the demo: light from everywhere, yellow street light
 AROUND, ABOVE = np.array([.42, .38, .36]), np.array([.74, .76, .5])
 LAMPS = np.array([.29, 1, .97])                          # where the street light comes from; 1 on flat ground
@@ -54,7 +60,8 @@ def unpack(path, folder):
     with open(os.path.join(folder, "data1.hdr"), "rb") as f:
         shield = Shield(f.read(), lambda n: open(os.path.join(folder, n), "rb"))
     for name in shield.files:
-        if re.fullmatch(r"media/(bank\d+\.(mdl|art)|collision/col_\w+\.bin|\w+\.png|sprites/\w+\.art|replay/rpy_car_adv_lv\.bin)|avi/loading\.avi", name):
+        if re.fullmatch(r"media/(bank\d+\.(mdl|art)|collision/col_\w+\.bin|\w+\.png|sprites/\w+\.art|replay/rpy_car_adv_lv\.bin|fcv\w+\.bin|landmark_\w+\.bin|spline/\w+\.bin"
+                        r"|pasdat/\w+\.d00|people/\w+\.bin|se/taxi\w+\.bin|music/\w+\.ogg|aiff/\w+\.aif)|avi/loading\.avi", name):
             to = os.path.join(folder, name)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             with open(to, "wb") as o:
@@ -129,27 +136,38 @@ def kind(part):
     return 0 if s & 0xffff == 1 else 1 if s >> 16 & 0xff > 8 else 2
 
 
-def bank(mdl, art, limit=128, run=map):
+def bank(mdl, art, limit=128, run=map, keep=None, stance=None, letters=False):
+    """keep: numbers of the models that are needed; stance: how those of a figure are turned when it stands, for the light"""
     b = model.Bank(mdl)
     pictures = [texture.decode(art, p) for p in texture.places(art)]
+    if letters:                                         # they shine: only the bands of the ball's picture, dark above and light below one sharp edge
+        h, w = pictures[0].shape[:2]
+        band = np.concatenate((pictures[0][:h * 47 // 100], pictures[0][h * 66 // 100:h * 95 // 100]))[:, w * 3 // 8:w * 5 // 8, :3].astype(float).mean(1)
+        band[:h * 47 // 100] = np.clip(band[:h * 47 // 100] * np.linspace(1, 2.1, h * 47 // 100)[:, None], 0, 255)
+        band = np.asarray(Image.fromarray(np.dstack((np.tile(band[:, None], (1, 8, 1)), np.full((len(band), 8), 255))).astype("u1")).resize((8, 128), Image.BOX))
+        pictures.append(np.tile(band, (1, 16, 1)))
     small = [p[::8, ::8] if min(p.shape[:2]) >= 32 else p for p in pictures]
     heads, body = [], b""
     use = [0] * len(pictures)                           # how a picture is needed most
-    for m in b.meshes:
-        for part in m.parts:
+    seen = set()
+    for i, m in enumerate(b.meshes):
+        for part in m.parts if keep is None or i in keep else ():
+            seen.update(part.textures)
+            seen.update([len(pictures) - 1] if letters else [])
             for t in part.textures:
                 if t < len(use):
                     use[t] = max(use[t], kind(part))
-    for data, w, h, flags in run(screen.encode, pictures, [limit] * len(pictures), use):
+    new = {t: t for t in range(len(use))} if keep is None else {t: i for i, t in enumerate(sorted(t for t in seen if t < len(use)))}
+    for data, w, h, flags in run(screen.encode, [pictures[t] for t in new], [limit] * len(new), [use[t] for t in new]):
         heads.append(struct.pack("<IHHHH", len(body), w, h, flags, 0))
         body += data + bytes(-len(data) % 32)
     corners = [b.corners(i) for i in range(len(b.buffers))]
     meshes, blocks, batches, verts, index = [], [], [], [], []
     city = max(m.box[3] for m in b.meshes) > 500
     nv = ni = 0
-    for m in b.meshes:
+    for number, m in enumerate(b.meshes):
         first, groups = len(blocks), []
-        for part in m.parts:
+        for part in m.parts if keep is None or number in keep else ():
             if not len(part.tris):
                 continue
             p, uv1, uv2, own = corners[part.buffer]
@@ -157,6 +175,8 @@ def bank(mdl, art, limit=128, run=map):
             baked = white if own is None else np.stack((own >> 16 & 255, own >> 8 & 255, own & 255), 1) / 255
             source = int(part.state[8])                 # where the colours for the lamps and for its own glow come from
             normal = b.normals(part.buffer)
+            if stance and normal is not None:
+                normal = normal @ stance[number].T
             up = np.clip((normal @ LAMPS)[:, None] if city else normal[:, 1:2] * 1.4, 0, 1.4 if city else 1) if normal is not None else 1
             light = np.tile(colour(part.state[4]) * AROUND, (len(p), 1))
             light = light + (colour(part.state[3])[None], baked, white)[min(source >> 8 & 255, 2)] * ABOVE * up
@@ -168,11 +188,15 @@ def bank(mdl, art, limit=128, run=map):
                 uv, pic = uv2, part.textures[1]
             if uv is None and pic != 0xffff and normal is not None:     # chrome: the picture of a ball
                 near = p - (p[part.tris].reshape(-1, 3).min(0) + p[part.tris].reshape(-1, 3).max(0)) / 2
-                uv = (.5, .38) + np.clip(normal[:, :2] * (.2, -.1) + near[:, :2] * (.04, .17), -.36, .36)
+                uv = ((.5, .5) + np.clip(normal[:, :2] * (.06, -.03) + near[:, :2] * (.02, .3), -.45, .45) if letters and number < 16
+                      else (.5, .38) + np.clip(normal[:, :2] * (.2, -.1) + near[:, :2] * (.04, .17), -.36, .36))
+            if letters and number < 16 and pic != 0xffff:
+                pic, light = len(pictures) - 1, light * (.3 + .7 * np.abs(normal[:, 2:3])) if normal is not None else light
             if uv is None:
                 uv, pic = np.zeros((len(p), 2)), 0xffff
             for tris in [t for f in (facing(p, part.tris) if kind(part) == 0 else [part.tris]) for t in split(p, f)]:
                 groups.append((p, uv, light, pic, tris, kind(part) | (int(part.state[3]) & 255) << 8))
+        groups.sort(key=lambda g: g[5] & 255 == 2 and g[3] != 0xffff)       # signs on a dark pane come after it
         pile, room = [], 0
         for g in groups + [None]:                       # small parts share a block
             n = 0 if g is None else len(np.unique(g[4]))
@@ -200,7 +224,7 @@ def bank(mdl, art, limit=128, run=map):
                     row += count
                     verts.append(v.tobytes())
                     index.append(row.astype("<u2").tobytes())
-                    batches.append(struct.pack("<HHIH4bH", pic, how, ni, len(row), *(cone(p, tris) if how & 255 == 0 else (0, 0, 0, 127)), large))
+                    batches.append(struct.pack("<HHIH4bH", new.get(pic, 0xffff), how, ni, len(row), *(cone(p, tris) if how & 255 == 0 else (0, 0, 0, 127)), large))
                     ni, nv, count = ni + len(row), nv + len(v), count + len(v)
                 blocks.append(struct.pack("<5f2I2H", *mid, radius, scale, start, nb, count, len(batches) - nb))
                 pile, room = [], 0
@@ -224,7 +248,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("demo")
     a.add_argument("output")
-    a.add_argument("--banks", default="11,21,07,00,80,81,82,83", help="numbers of the model files, or all")
+    a.add_argument("--banks", default="11,21,07,00,80,60,51,72", help="numbers of the model files, or all")
     a.add_argument("--limit", type=int, default=64, choices=(16, 32, 64, 128, 256), help="longest side of a picture")
     o = a.parse_args()
     with tempfile.TemporaryDirectory() as room, concurrent.futures.ProcessPoolExecutor() as pool:
@@ -238,8 +262,10 @@ def main():
         def read(name):
             with open(os.path.join(media, name), "rb") as f:
                 return f.read()
+        still = [turn for turn, _ in figure.pose(motion.read(read("fcvdata.bin"))[105].sample(0))]
         for n in want:
-            data, pictures = bank(read(f"bank{n}.mdl"), read(f"bank{n}.art"), max(o.limit, NEAR.get(n, 0)), pool.map)
+            stance = {f + p: turn for f in PEOPLE.get(n, ()) for p, turn in zip(figure.PARTS, still)}
+            data, pictures = bank(read(f"bank{n}.mdl"), read(f"bank{n}.art"), NEAR.get(n, o.limit), pool.map, KEEP.get(n), stance, n == "00")
             with open(os.path.join(o.output, f"BANK{n}.CTM"), "wb") as f:
                 f.write(data)
             print(f"BANK{n}.CTM  models {(len(data) - pictures) / 1024:.0f} KB, pictures {pictures / 1024:.0f} KB", flush=True)
@@ -252,6 +278,19 @@ def main():
         with open(os.path.join(o.output, "START.CTG"), "wb") as f:
             car = np.frombuffer(read("replay/rpy_car_adv_lv.bin"), "<f4", 24)
             f.write(car[4:7].tobytes() + car[17:20].tobytes())
+        def write(name, data):
+            with open(os.path.join(o.output, name), "wb") as f:
+                f.write(data)
+            print(f"{name}  {len(data) / 1024:.0f} KB", flush=True)
+        rest = [pool.submit(city.moves, {n: read(n) for n in {n for n, _ in city.MOVES}}),
+                pool.submit(sound.sounds, {n: read(n) for n in {n for n, _ in sound.SOUNDS}})] + [pool.submit(sound.music, read(n)) for n in sound.MUSIC]
+        write("LANES.CTL", city.lanes(read("spline/spl_lv.bin")))
+        write("FARES.CTF", city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin")))
+        for name, job in zip(["MOVES.CTV", "SOUNDS.CTA"] + [f"MUSIC{i}.CTA" for i in range(len(sound.MUSIC))], rest):
+            if job.result() is None:
+                print(f"{name}: left out, ffmpeg is needed for the music")
+            else:
+                write(name, job.result())
         for n in os.listdir(os.path.join(media, "collision")):
             if n.startswith("col_"):
                 with open(os.path.join(o.output, "WORLD.CTC"), "wb") as f:

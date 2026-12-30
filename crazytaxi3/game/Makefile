@@ -3,8 +3,9 @@
 #   TOUR=1: goes through everything by itself, for tests
 B  := ../../build/crazytaxi3$(if $(TOUR),-tour)
 CF := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP $(if $(TOUR),-DTOUR=$(TOUR))
-O  := $(addprefix $(B)/,main.o draw.o world.o)
-D  := BANK11.CTM BANK21.CTM BANK80.CTM BANK00.CTM WORLD.CTC START.CTG LOGO.CTS TITLE.CTS MENU.CTS DRIVER.CTS LOAD.CTS HUD.CTS
+O  := $(addprefix $(B)/,main.o draw.o world.o people.o traffic.o sound.o)
+D  := BANK11.CTM BANK21.CTM BANK80.CTM BANK00.CTM BANK60.CTM BANK51.CTM BANK07.CTM BANK72.CTM WORLD.CTC START.CTG LOGO.CTS TITLE.CTS MENU.CTS DRIVER.CTS LOAD.CTS HUD.CTS RESULT.CTS MOVES.CTV LANES.CTL FARES.CTF SOUNDS.CTA \
+      $(notdir $(wildcard $(DATA)/MUSIC*.CTA))
 
 all: $(B)/1ST_READ.BIN
 	@test -f "$(DATA)/START.CTG" || { echo "DATA=folder with the files of convert.py is missing"; false; }
@@ -25,3 +26,4 @@ clean:
 
 .PHONY: all clean
 -include $(O:.o=.d)
+$(B)/traffic.o $(B)/sound.o: CF += -mno-fsca                          # with it the compiler breaks down here

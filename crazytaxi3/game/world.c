@@ -87,37 +87,73 @@ static int walls(float *p, float r) {
     return hits;
 }
 
+/* is there road all around? */
+static int walls_free(const float *p) {
+    for (int i = 0; i < 4; i++) if (fabsf(ground(p[0] + (i & 1 ? 40 : -40), p[2] + (i & 2 ? 40 : -40), p[1] + 12, NULL) - p[1]) > 10) return 0;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the car */
-float pos[3], yaw, speed, turn; int bumps;
-static float fall, floor_[3] = { 0, 1, 0 };
+float pos[3], yaw, speed, turn, slide, hop_; int bumps, dashing, drifting, flying;
+static float dash_, drift_, way, fall, floor_[3] = { 0, 1, 0 };
 
 void world_start(const float *at) {
     memcpy(pos, at, sizeof pos);
     yaw = atan2f(at[3], at[5]);
-    speed = fall = turn = 0;
+    speed = fall = turn = slide = dash_ = drift_ = 0; dashing = drifting = flying = 0;
     pos[1] = ground(pos[0], pos[2], pos[1] + 30, floor_);
     if (pos[1] < -1e5f) stop("no ground at", "the start");
 }
 
+/* what the demo calls crazy dash, drift and hop */
+void dash(void) { if (!flying) { dash_ = .9f; if (speed < 60) speed = 60; } }
+void drift(float side) { if (!flying) { drift_ = 1.5f; way = side > 0 ? 1 : -1; } }
+void hop(void) { if (!flying) { fall = 62; pos[1] += .5f; flying = 1; } }
+void shove(float x, float z, float slower) {
+    float b[3] = { pos[0] + x, pos[1] + 11, pos[2] + z };
+    walls(b, 9);
+    pos[0] = b[0]; pos[2] = b[2]; speed *= slower; if (slower < .97f) dash_ = 0;
+}
+
 void drive(float dt, float steer, float gas, float brake, int back) {
-    float push = gas * (back ? -170 : 220), slow = brake * 500 * dt;
-    speed += (push - speed * .35f) * dt;
+    float push = gas * (back ? -190 : 252), slow = brake * 500 * dt;
+    if (dash_ > 0) { dash_ -= dt; if (gas > .2f && !back) push += 420; else dash_ = 0; }
+    if (drift_ > 0) { drift_ -= dt; if (fabsf(speed) < 60 || steer * way < -.3f) drift_ = 0; }
+    dashing = dash_ > 0; drifting = drift_ > 0 || fabsf(slide) > .3f;
+    if (flying) push = slow = 0;                         /* no grip in the air */
+    /* measured on a recording of the demo: 280 units a second at most (100 km/h), 160 units after the first 1.35 s; what a dash gave above that fades slowly */
+    float usual = fmaxf(-280, fminf(280, speed));
+    if (!flying) push -= usual * (gas > .1f ? .9f : .5f) + (speed - usual) * .35f;
+    speed += push * dt;
     speed = speed > slow ? speed - slow : speed < -slow ? speed + slow : 0;
     turn += (steer - turn) * fminf(1, dt * 8);
-    float grip = speed / (120 + fabsf(speed) * .9f);
-    yaw -= turn * grip * 1.9f * dt;
+    float grip = speed / (120 + fabsf(speed) * .9f), more = turn * grip * (drift_ > 0 ? 3.1f : 1.9f) * dt;
+    if (flying) more *= .4f;
+    yaw -= more; slide += more;                         /* it goes on where it went, until the tyres hold */
+    slide *= 1 - fminf(1, dt * (flying ? 0 : drift_ > 0 ? 1.5f : 7));
+    if (slide > 1.2f) slide = 1.2f;
+    if (slide < -1.2f) slide = -1.2f;
+    speed *= 1 - fminf(1, fabsf(slide) * .5f * dt);
+    static float bumped; bumped = fmaxf(0, bumped - dt);
     int steps = 1 + (int)(fabsf(speed) * dt / 8);
     for (int i = 0; i < steps; i++) {
-        float t = dt / steps, s = sinf(yaw), c = cosf(yaw), old[3] = { pos[0], pos[1], pos[2] };
-        pos[0] += s * speed * t; pos[2] += c * speed * t;
+        float t = dt / steps, s = sinf(yaw), c = cosf(yaw), sw = sinf(yaw + slide), cw = cosf(yaw + slide);
+        pos[0] += sw * speed * t; pos[2] += cw * speed * t;
         for (int k = -1; k < 2; k += 2) {               /* one ball in front, one behind */
             float b[3] = { pos[0] + s * 14 * k, pos[1] + 11, pos[2] + c * 14 * k }, x = b[0], z = b[2];
-            if (walls(b, 9)) { pos[0] += b[0] - x; pos[2] += b[2] - z; speed *= 1 - fminf(1, 3 * t); bumps++; }
+            if (walls(b, 9)) { pos[0] += b[0] - x; pos[2] += b[2] - z; if (!bumped) sound_play(fabsf(speed) > 190 ? S_CRASH : S_CRASH2, fminf(230, fabsf(speed) * .7f), 128); bumped = .5f; speed *= 1 - fminf(1, 3 * t); bumps++; }
         }
         float n[3], y = ground(pos[0], pos[2], pos[1] + 12, n);
-        if (y < -1e5f) { memcpy(pos, old, sizeof pos); speed = 0; break; }
+        static float safe[4], since;
         fall -= 98 * t; pos[1] += fall * t;
-        if (pos[1] <= y) { pos[1] = y; fall = 0; for (int k = 0; k < 3; k++) floor_[k] += (n[k] - floor_[k]) * fminf(1, t * 10); }
+        if (y < -1e5f) {                                /* nothing below: down into the water, then back to the road */
+            flying = 1;
+            if (pos[1] < safe[1] - 70) { sound_play(S_SPLASH, 255, 128); memcpy(pos, safe, sizeof pos); yaw = safe[3]; speed = fall = slide = dash_ = drift_ = 0; pos[1] += 4; break; }
+            continue;
+        }
+        if (!flying && (since += t) > .5f && walls_free(pos)) { memcpy(safe, pos, sizeof pos); safe[3] = yaw; since = 0; }
+        if (pos[1] > y + 3) flying = 1;
+        if (pos[1] <= y) { if (flying && fall < -35) { sound_play(S_THUD, 200, 128); hop_ = .3f; } flying = 0; pos[1] = y; fall = 0; for (int k = 0; k < 3; k++) floor_[k] += (n[k] - floor_[k]) * fminf(1, t * 10); }
     }
 }
 
