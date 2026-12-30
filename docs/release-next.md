@@ -13,7 +13,7 @@ Collected as the changes arrive in `main`; becomes `docs/release-<number>.md`.
   scene and loading are faster. Corrected: the sky was missing in some games; in others there was a frame at the edge of the picture,
   hidden parts shone through and lines were missing. Not all games reach full speed.
 - **New: Crazy Taxi 3.** The way through the PC demo of 2004 with its own data: customers and groups, traffic, dash and drift, sound and
-  music. The creator downloads the demo after showing its licence, which is strict: it forbids passing the demo on and adapting it.
+  music. The driving follows measurements of the running demo; 50 to 60 pictures a second in the emulator. The creator downloads the demo after showing its licence, which is strict: it forbids passing the demo on and adapting it.
   Everybody decides for themselves whether the law of their country allows the conversion of their own copy.
 - **Sonic Heroes:** a converter for the files of the PC version is in the repository. It is no playable port and not in the creator.
 - Building the packages: 25 instead of 10 minutes for the tests, a slow Windows runner had stopped the package.

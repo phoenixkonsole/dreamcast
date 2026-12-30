@@ -111,7 +111,7 @@ static void show(const Model *m, int lies, const float *p, float a, float tilt, 
             o[i][1] = up * c - along * s; o[i][0] += (a2 - along) * fx; o[i][2] += (a2 - along) * fz;
         }
     }
-    add_model(&things, m->mesh, o, 1.25f);
+    add_model(&things, m->mesh, o, 1.05f);
 }
 
 static void shade_(const float *p, float y, float r) {
