@@ -34,7 +34,7 @@ PEOPLE = {
                         WantsDaily="Paket", Pay=5, Thanks="Meine Saatkartoffeln! Hier sind fünf Münzen, und grüß Juri.", OnTheWay="Geh ruhig ein Stück mit."),
     "Ines": dict(Figure=1, Hours=[0.0, 6.5, 18.0], Lines=["Der Teig ruht noch, und ich auch.", "Iss erst einmal auf, was du trägst.", "Ausverkauft. Morgen wieder."],
                  Sells=["Brot", "Tee", "Apfel"], Prices=[2, 3, 1], Greeting="Was darf es sein?", Sale="Bitte sehr. Lass es dir schmecken!", Short="Dafür reichen deine Münzen nicht. Juri sucht immer jemanden zum Tragen.", OnTheWay="Der Ofen wartet!"),
-    "Tomas": dict(Figure=0, Hours=[0.0, 7.2, 19.0], Lines=["Morgen üben wir weiter.", "Bereit?", "Feierabend. Morgen üben wir weiter."], Trains=True,
+    "Mira": dict(Figure=1, Hours=[0.0, 7.2, 19.0], Lines=["Morgen üben wir weiter.", "Bereit?", "Feierabend. Morgen üben wir weiter."], Trains=True,
                   Ready="Eine Runde Übungskampf? Deck dich, wenn ich aushole. Ein Wurf geht durch jede Deckung.", Won="Sauber! Zweimal schlagen, dann treten, das merke ich mir.", Lost="Nicht schlimm. Beobachte meine Schultern, dann kommst du drauf.",
                   OnTheWay="Lauf mit, das ist die beste Übung."),
     "Lena": dict(Figure=1, Hours=[0.0, 7.2, 12.0, 16.0, 20.0], Lines=["Ines backt das beste Brot. Sag ihr nicht, dass ich das gesagt habe.", "Danke noch mal fürs Auffangen!", "Wer hungrig ist, läuft nicht weit."],
@@ -105,9 +105,9 @@ def build(heights, low, cell, start, figures=1, scene=False):
         stops = stops[-1:] + stops[:-1]
         values = p | {"Lines": [p["Lines"][k % len(p["Lines"])] for k in range(len(p["Hours"]))], "Figure": p["Figure"] % figures}
         w.people[name] = w.spawn(cls["Resident"], where.at(stops[1 if p["Hours"][1] <= 7.25 else 0]), name=name, Stops=[V(*where.at(s)) for s in stops], Clock=w.clock, **values)
-    box = beside(where, (lambda p: (p.f["X"], p.f["Y"]))(w.people["Juri"].place))
+    box, turn = beside(where, (lambda p: (p.f["X"], p.f["Y"]))(w.people["Juri"].place))
     where.block(box)
-    w.chest = w.spawn(cls["Chest"], where.at(box), name="Kommode", Inside=["Foto", "Tee", "Knopf"])
+    w.chest = w.spawn(cls["Chest"], where.at(box), turn, name="Kommode", Inside=["Foto", "Tee", "Knopf"])
     w.walls.append((box[0] - 25, box[1] - 25, box[0] + 25, box[1] + 25))
     w.player = w.spawn(cls["Player"], where.at(where.start), name="Du", begin=not scene, Clock=w.clock, Things=list(THINGS), About=[t[0] for t in THINGS.values()], Gives=[t[1] for t in THINGS.values()], Heals=[t[2] for t in THINGS.values()],
                        Good="Das tat gut.", Full="Mehr geht gerade nicht hinein.", Nothing="Ich habe nichts zu essen dabei.", Hello=w.people["Juri"] if scene else None,
@@ -126,9 +126,11 @@ def beside(where, near):
     """A place for a chest: near, at an edge, and nobody has to go round it"""
     edge = [p for p in where.free if 170 < math.dist(p, near) < 900 and all(math.dist(p, q) > 160 for q in where.taken) and not all(where.ground(p[0] + a, p[1] + b) > NOWHERE for a in (-110, 0, 110) for b in (-110, 0, 110))]
     for p in sorted(edge, key=lambda p: math.dist(p, near)):
-        if all(way(where, near, q, p) for q in where.taken):
-            return p
-    return where.point(near, 170, 330)
+        for turn in (0, 90, 180, 270):          # somebody has to stand in front of it, and behind it is nothing to be seen
+            c, d = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            if where.stands(p[0] + c * 85, p[1] + d * 85) and where.stands(p[0] + c * 140, p[1] + d * 140) and where.ground(p[0] - c * 85, p[1] - d * 85) <= NOWHERE and all(way(where, near, q, p) for q in where.taken):
+                return p, turn
+    return where.point(near, 170, 330), 0
 
 
 def way(where, a, b, shut=None):
@@ -235,7 +237,7 @@ def day(w):
         keys(w, {"A": "Use", "B": "Back", "X": "Eat", "Y": "Other"}[me["Quick"][me["QuickAt"]]]), rest(w, .2)
     rest(w, 1.5)
     yield "Kampf"
-    visit(w, "Tomas"), rest(w, 3), fight(w), rest(w, 1)
+    visit(w, "Mira"), rest(w, 3), fight(w), rest(w, 1)
 
 
 def main():

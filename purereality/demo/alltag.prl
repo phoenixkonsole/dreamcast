@@ -472,6 +472,7 @@ class Player(Person):
     def Look(self, chest: Chest):
         self.Search = chest
         self.Picked = 0
+        self.place(chest.at() + chest.facing() * 82.0)      # right in front of it
         self.turn(look(self.at(), chest.at()))
 
     def Drawer(self):

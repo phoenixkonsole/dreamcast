@@ -165,14 +165,16 @@ def simpler(points, tris, part, most: int, carried=None, look=None):
     return keep, np.array(T, np.int64).reshape(-1, 3)[keep]
 
 
-def visible(m, covers, deep=9.0, beside=2.5):
-    """Without what lies below clothes. A coarse body would look through coarse clothes. covers: parts one cannot look through."""
+def visible(m, covers, deep=9.0, beside=2.5, stays=()):
+    """Without what lies below clothes. A coarse body would look through coarse clothes. covers: parts one cannot look through.
+    stays: numbers of materials that are never below anything and hide nothing, such as eyes."""
     from dataclasses import replace
     normal = m.normals / np.maximum(np.linalg.norm(m.normals, axis=1), 1e-6)[:, None]
+    named = lambda k: m.materials[k] if k < len(m.materials) and m.materials[k] else k      # noqa: E731   skin does not hide skin
     new = []
     for i, (number, tris) in enumerate(m.parts):
-        over = [t for j, (_, t) in enumerate(m.parts) if j != i and j in covers and len(t)]
-        if not over or not len(tris):
+        over = [t for j, (_, t) in enumerate(m.parts) if j != i and j in covers and len(t) and m.parts[j][0] not in stays and named(m.parts[j][0]) != named(number)]
+        if not over or not len(tris) or number in stays:
             new.append((number, tris))
             continue
         over = np.concatenate(over)
@@ -239,9 +241,10 @@ def _fewer(points, tris, most, grows):
     return keep, points
 
 
-def shrunk(m, most: int, loose=False, leaves=()):
+def shrunk(m, most: int, loose=False, leaves=(), shape=None):
     """The same for a Mesh of assets.py, without the points that are no longer used. loose: for models far away, where
-    seams and small pieces may go. leaves: parts made of many cards, such as leaves and hair, become fewer and larger instead."""
+    seams and small pieces may go. leaves: parts made of many cards, such as leaves and hair, become fewer and larger instead.
+    shape: other places for the points while choosing. What is larger there keeps more triangles, such as faces."""
     from dataclasses import replace
     all_ = [t for _, t in m.parts if len(t)]
     whole = sum(map(len, all_))
@@ -277,7 +280,7 @@ def shrunk(m, most: int, loose=False, leaves=()):
         m = replace(m, parts=[(p, x[stays[number == i]]) for i, (p, x) in enumerate(m.parts)])
         all_ = [t for _, t in m.parts if len(t)]
         number = number[stays]
-    keep, tris = simpler(m.points, np.concatenate(all_), number, most, None if m.bones is None else (m.bones, m.weights), np.c_[m.uv, m.normals * .5] if loose else None)
+    keep, tris = simpler(m.points if shape is None else shape, np.concatenate(all_), number, most, None if m.bones is None else (m.bones, m.weights), np.c_[m.uv, m.normals * .5] if loose else None)
     points = m.points
     if loose and len(tris) > most * 1.15:
         some, points = _fewer(points, tris, most, False)

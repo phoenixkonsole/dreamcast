@@ -226,7 +226,7 @@ def test_losing_and_being_too_slow():
     h, low, cell = land()
     w = alltag.build(h, low, cell, (0.0, 0.0, 0.0), 2)
     me = w.player.vars
-    assert alltag.visit(w, "Tomas")
+    assert alltag.visit(w, "Mira")
     alltag.rest(w, 3)
     assert me["Foe"]
     alltag.rest(w, 90)

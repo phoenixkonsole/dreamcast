@@ -12,24 +12,32 @@ typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8
 typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored; } Placed;
 typedef struct { uint32_t frames; float fps; const int16_t (*turn)[4]; const float (*move)[3]; } Move;
 typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
-typedef struct { Skin skin[2]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move move[4]; uint8_t need[2][255]; } Figure;
+typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forearm, thigh, calf, the same right, back, head; bone -1: has none */
+/* a posture: where the limbs point, seen from the figure (left, forward, up), and how much of it counts; the back leans, all of it spins or falls over backwards (radians) */
+typedef struct { float to[8][3], pull[8], lean, nod, spin, fall; } Pose;
+typedef struct { float at[3]; uint32_t colour; float reach; } Lamp;
+typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move move[4]; uint8_t need[3][255]; const Limb *limb; float front; } Figure;     /* skins: from very near, near, far */
 typedef struct { uint32_t rate, size; const uint8_t *data; } Sound;
 typedef struct {
-    uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound;
+    uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp;
     float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
 } Scene;
 const char *scene_open(Scene *s, const uint8_t *file, size_t size);     /* NULL: good. The file has to stay, at a multiple of 4 */
 int   scene_ground(const Scene *s, float x, float y);                   /* height, or BLOCKED or LOW */
-/* far: the simple version, moved in a simple way too. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */
-void figure_pose(const Figure *f, int far, float time, float way, float walk, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
+/* skin: 0 to 2; the last one moves in a simple way too. pose: may be NULL. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */
+void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
 
-typedef struct { int figure; float at[3], turn, walk, time, way; } Person;      /* turn: radians, 0 looks along x */
+typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; } Person;      /* turn: radians, 0 looks along x */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
 void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */
 void stage_look(const float *from, const float *at);
+typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */
+void stage_boxes(const Box *b, int n);                 /* for the pictures from now on; they have to stay */
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
 int  stage_wide(const char *s, int n);
 void stage_text(float x, float y, uint32_t c, const char *s, int n);
+void stage_big(float x, float y, float size, uint32_t c, char q);        /* one letter around x, y */
+void stage_disc(float x, float y, float r, uint32_t c);
 void stage_box(float x0, float y0, float x1, float y1, uint32_t c);
 #endif

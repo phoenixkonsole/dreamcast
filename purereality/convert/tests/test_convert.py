@@ -250,9 +250,9 @@ int main(int c, char **v) {
     Scene s; const char *e = scene_open(&s, b, n);
     if (e) { puts(e); return 3; }
     if (c < 5) return 0;
-    static float p[65536][3], q[65536][3]; const float at[3] = { 0, 0, 0 }; float now = atof(v[2]); int far = c > 5; if (!s.nfigures) return 0;
+    static float p[65536][3], q[65536][3]; const float at[3] = { 0, 0, 0 }; float now = atof(v[2]); int far = c > 5 ? 2 : 1; if (!s.nfigures) return 0;
     if (c > 6) { for (int y = -75; y < 125; y += 50) for (int x = -125; x < 125; x += 50) printf("%d\\n", scene_ground(&s, x, y)); return 0; }
-    figure_pose(&s.figure[0], far, now, now, atof(v[3]), at, atof(v[4]), p, q);
+    figure_pose(&s.figure[0], far, now, now, atof(v[3]), NULL, at, atof(v[4]) + s.figure[0].front, p, q);
     for (uint32_t i = 0; i < s.figure[0].skin[far].mesh.n; i++) printf("%f %f %f\\n", p[i][0], p[i][1], p[i][2]);
     return 0; }''')
     subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Wno-misleading-indentation", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", f"-I{DC}", f"{DC}/scene.c", d / "h.c", "-lm", "-o", d / "h"], check=True)
@@ -351,7 +351,25 @@ def test_skin_below_clothes_goes():
     m = A.Mesh("m", p, np.tile(np.float32([0, 0, 1]), (200, 1)), p[:, :2], [(0, t), (1, t + 100)], [])
     s = K.visible(m, {1})
     assert len(s.parts[1][1]) == len(t) and .6 * len(t) < len(s.parts[0][1]) < .9 * len(t)
-    assert len(K.visible(m, set()).parts[0][1]) == len(t)
+    assert len(K.visible(m, set()).parts[0][1]) == len(t) == len(K.visible(m, {1}, stays=[0]).parts[0][1])
+
+
+def test_eyes_can_be_seen():
+    """Lashes over the eyes and the clear skin before them go, hair somewhere else and the eyes stay"""
+    p, t = grid(4)
+    p = p.astype(np.float32) / 40
+    n = len(p)
+    many = np.concatenate([p + v for v in ([-4, 10, 170], [3, 10, 170], [-4, 10.5, 170], [0, 10, 180], [-4, 10.2, 170])])
+    m = A.Mesh("m", many, np.tile(np.float32([0, 1, 0]), (5 * n, 1)), many[:, :2], [(0, np.concatenate([t, t + n])), (1, np.concatenate([t + 2 * n, t + 3 * n])), (2, t + 4 * n)], [("a", "MI_Eyes"), ("a", "MI_Hair"), ("a", "MI_EyeTrans")])
+    look = {0: SimpleNamespace(blend="opaque", texture=("a", "b")), 1: SimpleNamespace(blend="masked", texture=("a", "b")), 2: SimpleNamespace(blend="alpha", texture=None)}
+    s = C.clear_eyes(m, look)
+    assert [i for i, _ in s.parts] == [0, 1] and len(s.parts[0][1]) == 2 * len(t) and (s.parts[1][1] == t + 3 * n).all() and C.eyes_of(s, look) == [0]
+
+
+@pytest.mark.parametrize("name, what", [("upperarm_l", ("upperarm", "l")), ("lowerarm_r", ("forearm", "r")), ("crl_foreArm__L", ("forearm", "l")), ("crl_leg__R", ("calf", "r")), ("crl_Head__C", ("head", "")), ("mixamorig:LeftUpLeg", ("thigh", "l")), ("mixamorig:RightHand", ("hand", "r")),
+                                        ("Bip01 L UpperArm", ("upperarm", "l")), ("Bip01_R_Calf", ("calf", "r")), ("spine_01", ("spine", "")), ("upperarm_twist_01_l", (None, "l")), ("ik_hand_l", (None, "l")), ("LeftArm", ("upperarm", "l")), ("LeftHandThumb1", (None, "l"))])
+def test_names_of_bones(name, what):
+    assert C.role(name) == what
 
 
 # ---------------------------------------------------- squeezed pictures

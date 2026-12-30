@@ -5,6 +5,9 @@
 B  := ../../build/purereality$(if $(PILOT),-pilot)
 CF := -O2 -ffast-math -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP -Wa,-I$(B) $(if $(PILOT),-DPILOT)
 
+# the compiler stops with an error of its own at the many sines in there otherwise
+$(B)/noise.o: CF += -fno-fast-math
+
 all: $(B)/purereality.elf
 $(B)/world.bin: $(wildcard ../vm/*.py ../scan/*.py) ../demo/morgenau.py
 	@mkdir -p $(B)
@@ -21,13 +24,14 @@ disc: $(B)/purereality.elf
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/1ST_READ.BIN $(B)
 # what convert/convert.py made, and a world inside it (demo/alltag.py), if one is given: make play-disc SCENE=file [WORLD=file]
 play: $(B)/play.elf
-$(B)/play.elf: $(B)/play.o $(B)/scene.o $(B)/stage.o $(B)/pr.o
+$(B)/play.elf: $(B)/play.o $(B)/hud.o $(B)/act.o $(B)/noise.o $(B)/scene.o $(B)/stage.o $(B)/pr.o
 	kos-cc -o $@ $^ -lm
 	@sh-elf-size $@
 play-disc: $(B)/play.elf
 	sh-elf-objcopy -O binary -R .stack $< $(B)/PLAY.BIN
 	mkdir -p $(B)/play
-	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/PLAY.BIN $(B)/play $(SCENE) $(WORLD)
+	python3 -B ../demo/music.py $(B)/music
+	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/PLAY.BIN $(B)/play $(SCENE) $(WORLD) $(B)/music/TAG.PRM $(B)/music/NACHT.PRM $(B)/music/KAMPF.PRM
 clean:
 	rm -rf $(B)
 .PHONY: all disc play play-disc clean

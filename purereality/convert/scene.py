@@ -8,10 +8,11 @@ import re
 import struct
 import subprocess
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
-from shrink import shrunk, visible
+from shrink import islands, shrunk, visible
 
 P = struct.pack
 LONGEST = 65534 & ~63
@@ -147,6 +148,16 @@ def adpcm(values) -> bytes:
     return (c[::2] | c[1::2] << 4).tobytes()
 
 
+def music(values, rate) -> bytes:
+    """A .PRM file for dc/noise.c: 32 bytes of head, then sound that begins again at the end"""
+    v = np.asarray(values, float)
+    v = np.append(v, np.zeros(-len(v) % 64))
+    fade = min(300, len(v) // 2)                # the end quiet, then the beginning fits
+    v[len(v) - fade:] *= np.linspace(1, 0, fade)
+    data = adpcm(v)
+    return P("<4s7I", b"PRM1", rate, len(data), 0, 0, 0, 0, 0) + data
+
+
 def samples(ogg: bytes, rate: int) -> np.ndarray:
     try:
         r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "pipe:1"], input=ogg, capture_output=True)
@@ -264,14 +275,102 @@ def ground_plan(solid, centre, radius, cell, step=45.0, tall=180.0):
     return out.clip(BLOCKED, 32767).astype("<i2"), low, cell
 
 
+# arms and legs, left then right, and what follows on each: with this the runtime can point with them. At last the back and the head
+LIMBS = [("upperarm", "forearm"), ("forearm", "hand"), ("thigh", "calf"), ("calf", "foot")] * 2 + [("spine", None), ("head", None)]
+
+
+def role(name):
+    """What a bone is, by its name, as many tools name them: (what, side)"""
+    n = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name.split(":")[-1]).lower()
+    words = [w for w in re.split(r"[^a-z]+", n) if w]
+    side = next((s for s, all_ in (("l", ("l", "left", "lf", "lft")), ("r", ("r", "right", "rt", "rgt"))) if any(w in all_ for w in words)), "")
+    n = "".join(w for w in words if w not in ("c", "m", "l", "r", "left", "right", "lf", "rt", "lft", "rgt"))
+    if any(w in n for w in ("twist", "roll", "ik", "end", "tip", "nub", "helper", "target", "pole", "sleeve", "armor", "holder", "adj")):
+        return None, side
+    for what, ways in (("forearm", ("forearm", "lowerarm", "elbow", "lowarm")), ("upperarm", ("upperarm", "uparm", "shoulderarm")), ("thigh", ("thigh", "upleg", "upperleg", "hip")), ("calf", ("calf", "shin", "lowerleg", "lowleg", "knee")),
+                       ("foot", ("foot", "ankle")), ("hand", ("hand", "wrist"))):
+        if side and any(n.endswith(w) for w in ways):
+            return what, side
+    if side and n.endswith("arm"):
+        return "upperarm", side
+    if side and n.endswith("leg"):
+        return "calf", side
+    if not side and "spine" in n:
+        return "spine", ""
+    return ("head", "") if not side and n.endswith("head") else (None, side)
+
+
+def limbs_of(names, parents, rest):
+    """For each of LIMBS the bone (or -1) and where the next one begins, as the bone sees it. And the head."""
+    found = {}
+    for i, n in enumerate(names):
+        what, side = role(n)
+        if what:
+            found.setdefault((what, side), i)   # the first is the one nearest to the root
+    out = []
+    for k, (what, then) in enumerate(LIMBS):
+        side = "" if not then else "lr"[k // 4]
+        b, c = found.get((what, side), -1), found.get((then, side), -1)
+        up = c
+        while then and up >= 0 and up != b:     # must really hang on it
+            up = parents[up]
+        if b < 0 or then and (c < 0 or up != b):
+            out.append((-1, (0.0, 0.0, 0.0)))
+        else:
+            out.append((b, tuple((np.linalg.inv(rest[b]) @ rest[c])[:3, 3]) if then else (0.0, 0.0, 0.0)))
+    return out, out[-1][0]
+
+
+def eyes_of(m, look):
+    return [i for i, _ in m.parts if i < len(m.materials) and m.materials[i] and "eye" in m.materials[i][1].lower() and look[i] and look[i].blend == "opaque" and look[i].texture]
+
+
+def eye_boxes(m, look):
+    """Where the eyes are, with a little room around: lowest and highest corner of each"""
+    named = eyes_of(m, look)
+    if not named:
+        return []
+    p = m.points[np.concatenate([t for i, t in m.parts if i in named]).ravel()]
+    axis = int(np.ptp(p[:, 1]) > np.ptp(p[:, 0]))           # one beside the other
+    middle = (p[:, axis].min() + p[:, axis].max()) / 2
+    return [(q.min(0) - .9, q.max(0) + .9) for q in (p[p[:, axis] < middle], p[p[:, axis] >= middle]) if len(q)]
+
+
+def clear_eyes(m, look):         # look: number of the material -> how it looks, or None
+    """Without the lashes, which are only dark spots in a small picture, and without the clear skin that lies over the eyes. Then one sees them."""
+    named = eyes_of(m, look)
+    parts = [(i, t) for i, t in m.parts if not (look[i] and look[i].blend in ("alpha", "add") and not (look[i].texture and look[i].texture[0]))]
+    if named and parts:
+        boxes = eye_boxes(m, look)
+        for n, (i, t) in enumerate(parts):
+            if look[i] and look[i].blend == "masked" and i not in named and len(t):
+                piece = islands(m.points, t)
+                size = np.bincount(piece)
+                mid = np.stack([np.bincount(piece, m.points[t].mean(1)[:, k]) / size for k in range(3)], 1)
+                away = np.zeros(len(size), bool)
+                for low, high in boxes:
+                    away |= ((mid > low) & (mid < high - [0, 0, .8])).all(1)       # the brows are higher
+                parts[n] = i, t[~away[piece] | (size[piece] > 400)]          # the skin itself can have holes too
+    return replace(m, parts=[(i, t) for i, t in parts if len(t)])
+
+
+def front(limbs, rest):
+    """Where somebody looks, as an angle: most models to y, some to x. The arms tell."""
+    pair = next(((limbs[k][0], limbs[k + 4][0]) for k in (0, 2) if limbs[k][0] >= 0 and limbs[k + 4][0] >= 0), None)
+    if not pair:
+        return np.pi / 2
+    right = rest[pair[1]][:2, 3] - rest[pair[0]][:2, 3]
+    return float(np.round(np.arctan2(-right[0], right[1]) / (np.pi / 2)) * np.pi / 2)
+
+
 def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
-        magic, ntex, nmat, nmesh, nplaced, nfig, nsound, wide, high, x0, y0, cell = struct.unpack_from("<4s8I3f", data)
-        if magic != b"PRS2":
+        magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
+        if magic != b"PRS3":
             raise PakError("not a file of convert.py, or of an older one")
-        start = np.frombuffer(data, "<f4", 12, 48 + 24).reshape(3, 4)[:, 3]
-        at = 48 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
+        start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
+        at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
 
         def num():
             nonlocal at
@@ -294,7 +393,7 @@ def ground_of(data: bytes):
             a, b = num(), num()
             at += 4 * (a + b)
         for _ in range(nfig):
-            for _ in range(2):
+            for _ in range(3):
                 n, parts = mesh()
                 at += 4 * parts + 8 * n
             n = num()
@@ -302,6 +401,7 @@ def ground_of(data: bytes):
             for _ in range(num()):
                 frames = num()
                 at += 4 + 20 * frames * n
+            at += 16 * len(LIMBS) + 4
         at += 8 * nsound
         return np.frombuffer(data, "<i2", wide * high, at).reshape(high, wide), (x0, y0), cell, start
     except (struct.error, ValueError) as e:
@@ -314,7 +414,7 @@ class Scene:
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
         self.textures, self.materials, self.meshes, self.placed, self.sounds = {}, {}, {}, [], []
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
-        self.grid, self.whole, self.points = None, {}, []
+        self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
     def note(self, s):
         if s not in self.notes:
@@ -330,13 +430,14 @@ class Scene:
                 self.whole[ref] = True
         return self.whole[ref]
 
-    def texture(self, ref, blend):
+    def texture(self, ref, blend, size=0):
+        size = size or self.size
         form = {"opaque": 0, "masked": 2}.get(blend, 1)
         key = (*ref, form)
         if key not in self.textures:
             try:
-                px = texture(self.loader, *ref).image(self.size * 2)
-                self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, self.size, form, self.squeeze)
+                px = texture(self.loader, *ref).image(size * 2)
+                self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, size, form, self.squeeze)
             except PakError as e:
                 self.note(f"texture {ref[1]}: {e}")
                 self.textures[key] = None
@@ -353,7 +454,8 @@ class Scene:
             m.blend = "opaque"
         return m
 
-    def material(self, ref):
+    def material(self, ref, size=0):
+        """size: of its texture, if it is seen from closer than others"""
         if ref not in self.materials:
             m, tex, colour, flags = None, -1, 0xB4B4B4, GUESSED
             if ref and ref[0]:
@@ -366,12 +468,12 @@ class Scene:
             if isinstance(other, tuple):
                 colour, flags = other[0] << 16 | other[1] << 8 | other[2], 0
             elif other:
-                tex, colour, flags = self.texture((other, other.rsplit("/", 1)[-1].split(".")[0]), blend), 0xFFFFFF, 0
+                tex, colour, flags = self.texture((other, other.rsplit("/", 1)[-1].split(".")[0]), blend, size), 0xFFFFFF, 0
             elif m:
                 if m.texture and m.texture[0]:
                     if blend == "masked" and self.solid(m.texture):
                         blend = "opaque"
-                    tex, colour, flags = self.texture(m.texture, blend), 0xFFFFFF, 0
+                    tex, colour, flags = self.texture(m.texture, blend, size), 0xFFFFFF, 0
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
@@ -434,6 +536,10 @@ class Scene:
         if extra["start"] is not None:
             self.start = extra["start"]
         self.points = extra["points"]
+        self.lamps = [x for x in extra.get("lamps", []) if not radius or np.linalg.norm(x[0][:2] - centre[:2]) < radius + 3000]
+        if centre is not None:
+            self.lamps.sort(key=lambda x: np.linalg.norm(x[0][:2] - centre[:2]))
+        self.lamps = self.lamps[:400]
         known, solid = {}, []
         for t in things:
             try:
@@ -485,13 +591,25 @@ class Scene:
             raise PakError(f"{m.name}: {len(s.names)} bones are too many")
         rest = whole(matrices(s.turn, s.move, s.size), s.parents)
         out, look = b"", [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
-        m = visible(m, {i for i, x in enumerate(look) if x and x.blend == "opaque"})
-        for k in (most, most // 5):             # near and far
-            x = shrunk(m, k, True)
+        kinds = {i: x for (i, _), x in zip(m.parts, look)}
+        m = clear_eyes(m, kinds)
+        m = visible(m, {i for i, (k, _) in enumerate(m.parts) if kinds[k] and kinds[k].blend == "opaque"}, stays=eyes_of(m, kinds))
+        limbs, head = limbs_of(s.names, s.parents, rest)
+        shape = m.points
+        if head >= 0:                           # faces: three times as large while choosing which triangles stay
+            on = np.zeros(len(s.names), bool)
+            for b in range(len(s.names)):
+                on[b] = b == head or s.parents[b] >= 0 and on[s.parents[b]]
+            shape = m.points + (m.points - rest[head][:3, 3]) * 2 * (m.weights * on[m.bones]).sum(1, keepdims=True)
+        for low, high in eye_boxes(m, kinds):   # and what is around the eyes even more
+            mid = (low + high) / 2
+            shape = shape + (m.points - mid) * 9 * np.exp(-((m.points - mid) ** 2).sum(1, keepdims=True) / 2.4 ** 2)
+        for k in (int(most * 2.2), most, most // 5):       # from very near, near and far
+            x = shrunk(m, k, True, shape=shape)
             data, use = self.surface(x)
             w = np.floor(x.weights * 255 + .5).astype(np.int64)
             w[:, 0] += 255 - w.sum(1)
-            out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None) for i in use))
+            out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None, min(256, self.size * 2)) for i in use))
             out += np.asarray(x.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
         out += P("<I", len(s.names)) + s.parents.astype("<i2").tobytes() + b"\0" * (len(s.names) % 2 * 2) + np.linalg.inv(rest)[:, :3].astype("<f4").tobytes() + s.size.astype("<f4").tobytes()
         out += P("<I", len(moves))
@@ -504,7 +622,7 @@ class Scene:
             flip = np.cumprod(np.where((turn[1:] * turn[:-1]).sum(-1, keepdims=True) < 0, -1, 1), 0)        # neighbours on the same side
             turn = np.concatenate([turn[:1], turn[1:] * flip]) if len(turn) > 1 else turn
             out += P("<If", len(turn), real) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()
-        self.figures.append(out)
+        self.figures.append(out + b"".join(P("<i3f", b, *v) for b, v in limbs) + P("<f", front(limbs, rest)))
 
     def _names_for(self, path, s):
         l = self.loader.load(path)
@@ -533,7 +651,7 @@ class Scene:
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s8I3f", b"PRS2", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS3", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
@@ -545,6 +663,8 @@ class Scene:
             body += P("<II", rate, len(data))
         body += plan.astype("<i2").tobytes()
         body += b"\0" * (-len(body) % 4)
+        for place, colour, reach in self.lamps:
+            body += P("<3fIf", *place, sum(int(255 * min(1, max(0, c))) << k for c, k in zip(colour, (16, 8, 0))), reach)
         at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
         at += -at % 32
         table, blob = b"", b""

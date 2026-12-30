@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""disc.py 1ST_READ.BIN OUTDIR [SCENE.PRS [WORLD.PRB]]: writes purereality.cdi (for a CD-R) and gdi/disc.gdi (emulators, drive emulators).
+"""disc.py 1ST_READ.BIN OUTDIR [SCENE.PRS [WORLD.PRB] [MUSIC.PRM ...]]: writes purereality.cdi (for a CD-R) and gdi/disc.gdi (emulators, drive emulators).
 
 (c) 2026 Pascal Papara. GPL v3."""
 import os
@@ -19,7 +19,8 @@ ip[0x80:0x100] = b"PUREREALITY MORGENAU".ljust(128)     # title of the boot bloc
 shutil.rmtree(os.path.join(out, "gdi"), ignore_errors=True)
 files = {"README.TXT": b"PureReality: Morgenau. GPL v3, https://github.com/phoenixkonsole/dreamcast\r\n"}
 if len(sys.argv) > 3:                           # made from somebody's own game: not to be passed on
-    for name, path in zip(("SCENE.PRS", "WORLD.PRB"), sys.argv[3:]):
+    for path in sys.argv[3:]:
+        name = {".prs": "SCENE.PRS", ".prb": "WORLD.PRB"}.get(os.path.splitext(path)[1].lower(), os.path.basename(path).upper())
         with open(path, "rb") as f:
             files[name] = f.read()
 print(image.write_cdi(os.path.join(out, "purereality.cdi"), files, boot, bytes(ip), label="PUREREALITY"))
