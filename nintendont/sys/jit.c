@@ -1262,7 +1262,7 @@ static void collect(u32 pc) {
 		if (k == 1) {
 			u32 to = pc + 4 + ((s32)(s16)op << 2); if (to == seen[0] && parts == 1) { loop_pc = to; }
 			pc += 8; fall_pc = pc;
-			if (to == seen[0]) return;
+			if (to == seen[0]) { ins[nins].last = 0; return; }      /* what is left there from an earlier block is not meant */
 			continue;
 		}
 		if (k == 2) {
