@@ -346,11 +346,11 @@ static void settle_from(const s8 *a) {     /* the waiting additions; leaves add[
 	}
 }
 /* A jump out of the block. It starts as a call of jit_link, which writes the target into the record behind it. */
-static void put_link(u32 target) {
+static void put_link(u32 target, u16 slot) {
 	u16 *at = o;
 	u32 rec = ((u32)(o + 3) + 3) & ~3;
 	E(0xD000 | (rec - (((u32)at + 4) & ~3)) >> 2);
-	E(0x400B); E(NOP);
+	E(0x400B); E(slot);
 	if ((u32)o & 2) E(NOP);
 	Exit *e = (Exit *)o;
 	e->literal = jit_link; e->target = target; e->next = NULL;
@@ -368,12 +368,16 @@ static void put_jump(void) {
 }
 static void leave_to(u32 pc, void *how) { literal(pc, 0); literal((u32)how, 1); E(0x412B); E(NOP); }
 static void put_exit(u32 target, u32 from, int cycles) {
+	if (target > from) {                     /* the cycles go behind the jump */
+		if (cycles > 128) { add_to(13, 128 - cycles); cycles = 128; }
+		put_link(target, cycles < 0 ? 0xED00 : cycles ? 0x7D00 | (-cycles & 255) : NOP); return;
+	}
 	if (cycles < 0) MOVI(0, 13); else add_to(13, -cycles);
-	if (target <= from) {                    /* only jumps back look at the clock */
+	{                    /* only jumps back look at the clock */
 		E(0x4D15);
 		Stub *s = stub(S_TIME, 12); s->pc = target; E(BF);
 	}
-	put_link(target);
+	put_link(target, NOP);
 }
 static void put_stubs(void) {
 	for (int i = 0; i < nstubs; i++) {       /* S_SIDE can add one */
@@ -1150,9 +1154,9 @@ static void kill_block(Block *k) {
 	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
 	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
 	for (Exit *e = k->in; e; e = e->next) {      /* jumps to it ask again */
-		u16 *at = (u16 *)(((u32)e - 6) & ~3);
+		u16 *at = (u16 *)((u32)e - 6);
 		e->literal = jit_link;
-		while ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at++;
+		if ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at--;      /* there was a nop before the record; what stands before the jump can be anything */
 		at[0] = 0xD000 | ((u32)e - (((u32)at + 4) & ~3)) >> 2; at[1] = 0x400B;
 		icache_sync_range((uintptr_t)at, 4);
 	}
@@ -1656,7 +1660,7 @@ static void link_exit(Exit *e, Block *k) {
 	if (at[0] >> 8 != 0xD0) at--;                /* there was a nop before the record */
 	e->literal = to; e->next = k->in; k->in = e;
 	int d = to - at - 2;
-	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = NOP; }
+	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = at[2]; }     /* what stands behind the jump comes along */
 	else at[1] = 0x402B;
 	icache_sync_range((uintptr_t)at, 4);
 }
