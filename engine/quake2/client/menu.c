@@ -63,6 +63,13 @@ typedef struct
 menulayer_t	m_layers[MAX_MENU_DEPTH];
 int		m_menudepth;
 
+/* who brought it to the Dreamcast, below the title */
+static void M_Port( void )
+{
+	static const char *text = "Dreamcast Port by Pascal Papara";
+	Menu_DrawString( ( viddef.width - 8 * (int)strlen( text ) ) / 2, viddef.height - 16, text );
+}
+
 static void M_Banner( char *name )
 {
 	int w, h;
@@ -414,6 +421,7 @@ void M_Main_Draw (void)
 	M_DrawCharacter (viddef.width / 2 - 78, y + lines[m_main_cursor].y / 2 + 2, '>');
 	M_DrawCharacter (viddef.width / 2 + 58, y + lines[m_main_cursor].y / 2 + 2, '<');
 	M_DrawCharacter (viddef.width / 2 + 66, y + lines[m_main_cursor].y / 2 + 2, '<');
+	M_Port ();
 }
 #else
 
@@ -463,6 +471,7 @@ void M_Main_Draw (void)
 	re.DrawPic( xoffset - 30 - w, ystart, "m_main_plaque" );
 
 	re.DrawPic( xoffset - 30 - w, ystart + h + 5, "m_main_logo" );
+	M_Port ();
 }
 #endif
 
