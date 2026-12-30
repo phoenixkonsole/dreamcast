@@ -198,7 +198,9 @@ class Bundle:
                 g = f.cls.functions[package.package.name_of(a[0].owner)]
                 return P("<BHH", 0x64, self.functions[g], list(g.variables).index(a[0].name)) + e(a[1])
             if n in ("Context", "ContextFailSilent") and a[0].name == "ObjectConst" and package.package.name_of(a[0].args[0].index).startswith("Default__") and "Function" in a[3].name:
-                return e(a[3])                  # a library: which object it is does not matter
+                o = package.object(a[0].args[0])        # a library: which object it is does not matter
+                g = o.cls.find(a[3].args[0]) if o and isinstance(o.cls, Class) and o.cls in self.classes and "Virtual" in a[3].name else None
+                return P("<BH", 0x1C, self.functions[g]) + args(a[3].args[1]) if g in self.functions else e(a[3])
             if n in ("Context", "ContextFailSilent"):
                 return (b"\x19" if n == "Context" else b"\x1a") + e(a[0]) + sized(a[3])
             if n in ("VirtualFunction", "LocalVirtualFunction"):

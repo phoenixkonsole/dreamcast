@@ -18,7 +18,7 @@ typedef struct { Val *loc; Obj *self; const Func *f; const uint8_t *pc; } Frame;
 typedef void (*Native)(Obj *me, Val **a, int n, Val *r);
 static char **names; static Str **strs; static int nname, nstr, nnat, nfunc, none, sp, deep; static Func *funcs; static Native *nat; static char **natname; static int16_t *nat_of_name;
 static Val stack[STACK]; static struct Shape { uint16_t name, n, *field; Val *start; } *shapes; static int nshape, nasset, nlevel; static Obj **assets, **level;      /* structures; objects that are no actors; those of a level */
-static struct { double when; int no; Obj *o; int name, link, uuid; float every; } waits[NWAIT]; static int nwait, made;
+static struct { double when, from; int no; Obj *o; int name, link, uuid; float every; } waits[NWAIT]; static int nwait, made;
 
 static void fail(const char *f, ...) { if (pr.err[0]) return; va_list a; va_start(a, f); vsnprintf(pr.err, sizeof pr.err, f, a); va_end(a); }
 static void *get(size_t n) { void *p = calloc(1, n ? n : 1); if (!p) { fail("out of memory (%u bytes)", (unsigned)n); return NULL; } pr.bytes += n; return p; }
@@ -230,12 +230,12 @@ Obj *pr_find(const char *name) { for (int i = 0; i < pr.nactor; i++) if (!strcmp
 /* ----------------------------------------------------------------- time */
 static int later(double s, Obj *o, int name, int link, int uuid, float every) {
     if (nwait == NWAIT) { fail("too many timers"); return 0; }
-    waits[nwait].when = pr.time + (s > 0 ? s : 0); waits[nwait].no = ++made; waits[nwait].o = o; waits[nwait].name = name; waits[nwait].link = link; waits[nwait].uuid = uuid; waits[nwait].every = every; nwait++; return made;
+    waits[nwait].when = pr.time + (s > 0 ? s : 0); waits[nwait].from = pr.time; waits[nwait].no = ++made; waits[nwait].o = o; waits[nwait].name = name; waits[nwait].link = link; waits[nwait].uuid = uuid; waits[nwait].every = every; nwait++; return made;
 }
 void pr_advance(double s) {
-    double end = pr.time + s;
+    double end = pr.time + s; int before = made;       /* no wait at all still means: not before the next step */
     while (!pr.err[0]) {
-        int b = -1; for (int i = 0; i < nwait; i++) if (waits[i].when <= end && (b < 0 || waits[i].when < waits[b].when || (waits[i].when == waits[b].when && waits[i].no < waits[b].no))) b = i;
+        int b = -1; for (int i = 0; i < nwait; i++) if (waits[i].when <= end && (waits[i].no <= before || waits[i].when > waits[i].from) && (b < 0 || waits[i].when < waits[b].when || (waits[i].when == waits[b].when && waits[i].no < waits[b].no))) b = i;
         if (b < 0) break;
         typeof(waits[0]) w = waits[b]; waits[b] = waits[--nwait]; if (w.when > pr.time) pr.time = w.when;
         if (w.every > 0) later(w.every, w.o, w.name, w.link, w.uuid, w.every);

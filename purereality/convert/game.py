@@ -48,7 +48,7 @@ NATIVE = {
     "RotatingMovementComponent": "RotationRate=R0,180,0 PivotTranslation=V bRotationInLocalSpace=True",
     "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M OnTargetPerceptionUpdated=M", "PawnSensingComponent": "OnSeePawn=M OnHearNoise=M SensingInterval=.5 bOnlySensePlayers=True",
     "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "WidgetSwitcher": "ActiveWidgetIndex=0", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
-    "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M",
+    "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M", "NavigationPath": "PathPoints=A",
     "AnimInstance": "bUseMultiThreadedAnimationUpdate=False", "PlayerState": "Score=0.",
 }
 STRUCTS = {
@@ -146,6 +146,12 @@ class Matters:
         for end in ("engine/config/baseengine.ini", "config/defaultengine.ini"):
             texts += [source.read(n).decode("utf-8", "replace") for n in source.entries if n.replace("\\", "/").lower().endswith(end)]
         answer = {"ECR_Ignore": 0, "ECR_Overlap": 1, "ECR_Block": 2}
+        self.rays, self.kinds, more = [3, 4], [0, 1, 2, 5, 6, 7], {}      # the channels as the functions of the engine count them: those for rays, those of things
+        for t in texts:
+            for channel, kind in re.findall(r"^\+?DefaultChannelResponses=\(Channel=ECC_GameTraceChannel(\d+),.*?bTraceType=(\w+)", t, re.M):
+                more[int(channel)] = kind.lower() == "true"
+        for channel, is_ray in sorted(more.items()):
+            (self.rays if is_ray else self.kinds).append(13 + channel)
         for t in texts:
             for channel, name, how in re.findall(r"^\+?DefaultChannelResponses=\(Channel=ECC_GameTraceChannel(\d+),.*?Name=\"?(\w+)\"?.*?DefaultResponse=(\w+)", t, re.M):
                 self.names[name], self.start[13 + int(channel)] = 13 + int(channel), answer.get(how, 2)
@@ -250,15 +256,41 @@ class Game(Panes, Minds, Montages, Bundle):
                 if l.kind(i).endswith("Component") or c.is_a("UserWidget") and l.package.exports[i - 1].outer and l.kind(l.package.exports[i - 1].outer) == "WidgetTree":
                     if not isinstance(l.object(i).cls, Class) or not l.object(i).cls.package:
                         self.native(l.kind(i))
-            c.interfaces = [x.name for x in faces if all(c.find(n) for n in x.functions if not n.startswith("Execute"))]
+            said = self.promised(c)
+            c.interfaces = said if said is not None else [x.name for x in faces if all(c.find(n) for n in x.functions if not n.startswith("Execute"))]
         for i, *_ in self.actors:
             for k in self.parts_of.get(i, []):
                 if self.l.kind(k).endswith("Component"):
                     self.native(self.l.kind(k))
-        for n in ("Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy"):
+        for n in ("Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy", "NavigationPath"):
             self.native(n)
         super().__init__([*self.made.values(), *self.found], self.fields)
         self._numbers()
+
+    @staticmethod
+    def promised(c):
+        """The interfaces a class says it has: they stand at the end of it. None: not found there"""
+        if not c.package:
+            return None
+        out = []
+        for x in c.chain():
+            if not isinstance(x, Class) or not x.package:
+                break
+            p = x.package.package
+            b = x.package.body(next(i for i, e in enumerate(p.exports, 1) if e.name == x.name))
+            end = len(b) - 20               # then: a truth, a name, a truth, the object with the usual values
+            at = struct.unpack_from("<i", b, len(b) - 4)[0] if end > 0 else 0
+            if not 0 < at <= len(p.exports) or not p.exports[at - 1].name.startswith("Default__"):
+                return None
+            for n in range(min(40, (end - 4) // 12), -1, -1):     # the most that fit: the end of a longer list looks like a shorter one
+                if struct.unpack_from("<i", b, end - 12 * n - 4)[0] == n:
+                    rows = [struct.unpack_from("<iii", b, end - 12 * k) for k in range(n, 0, -1)]
+                    if all(r[0] and -len(p.imports) <= r[0] <= len(p.exports) and r[1] >= 0 and r[2] in (0, 1) for r in rows):
+                        out += [p.name_of(r[0]) for r in rows]
+                        break
+            else:
+                return None
+        return out
 
     def note(self, s):
         if s not in self.notes:
@@ -298,6 +330,8 @@ class Game(Panes, Minds, Montages, Bundle):
                     self.montage(o)
                 elif str(o.cls) == "BehaviorTree":
                     self.behaviour(o)
+                elif isinstance(o.cls, Class) and o.cls.package and o.name.startswith("Default__"):
+                    self.want(o.cls)                    # a library of the game
             elif isinstance(o, Struct):
                 for x in o.f.values():
                     see(x)
@@ -453,18 +487,32 @@ class Game(Panes, Minds, Montages, Bundle):
         """Which button does what"""
         s = self.loader.source
         self.ini = [s.read(n).decode("utf-8", "replace") for n in s.entries if n.replace("\\", "/").lower().endswith(("config/defaultengine.ini", "config/defaultinput.ini", "config/defaultgame.ini"))]
-        self.actions, self.axes = {}, {}
+        self.actions, self.axes, self.mouse, alone = {}, {}, {}, []
         for t in self.ini:
             for n, k in re.findall(r"^\+?ActionMappings=\(ActionName=\"?([^\",]+)\"?,.*?Key=(\w+)", t, re.M):
                 if k in PAD:
                     self.actions.setdefault(n, []).append((k.startswith("Gamepad"), BUTTONS[PAD[k]]))
+                elif k != "None" and n not in alone:
+                    alone.append(n)
             for n, a, b in re.findall(r"^\+?AxisMappings=\(AxisName=\"?([^\",]+)\"?,(.*?(?:Key|Scale)=[^,)]+),(.*?)\)", t, re.M):
                 k, by = re.search(r"Key=(\w+)", a + "," + b)[1], float(re.search(r"Scale=([-\d.]+)", a + "," + b)[1])
                 if k in AXES or k in PAD:
                     self.axes.setdefault(n, {})[AXES.get(k, BUTTONS.get(PAD.get(k)))] = by
+                elif k in ("MouseX", "MouseY"):
+                    self.mouse.setdefault(n, {})[AXES["Gamepad_RightX" if k == "MouseX" else "Gamepad_RightY"]] = by
         for n, keys in self.actions.items():    # what the game itself says about a pad counts more
             pad = [b for real, b in keys if real]
             self.actions[n] = sum(1 << b for b in set(pad or [b for _, b in keys]))
+        for n, keys in self.axes.items():       # with a stick the digital pad is free to look around
+            if any(k >= 16 for k in keys):
+                self.axes[n] = {k: by for k, by in keys.items() if k >= 16}
+        free = [b for b in ("X", "Y", "B") if not any(m >> BUTTONS[b] & 1 for m in self.actions.values()) and not any(BUTTONS[b] in k for k in self.axes.values())]
+        for n in alone:                         # keys nobody has thought of on a pad
+            if n not in self.actions and free:
+                self.actions[n] = 1 << BUTTONS[free[0]]
+                self.note(f"{n}: button {free.pop(0)}")
+            elif n not in self.actions:
+                self.note(f"{n}: no button left")
 
     # -------------------------------------------------------------- level
     def _actors(self):
@@ -643,6 +691,10 @@ class Game(Panes, Minds, Montages, Bundle):
         cls = self.native(kind)
         if cls not in self.classes:
             raise PakError(f"{kind}: class came too late")
+        if kind == "CapsuleComponent" and c.is_a("Character"):              # what the engine gives its figures
+            v = {"CapsuleRadius": 34.0, "CapsuleHalfHeight": 88.0, **v}
+        elif kind == "SphereComponent" and c.is_a("DefaultPawn"):
+            v = {"SphereRadius": 35.0, **v}
         g = lambda k, d: [float(v[k].f.get(n, d)) for n in FIELDS[v[k].kind]] if isinstance(v.get(k), Struct) else [float(d)] * 3
         size = g("RelativeScale3D", 1)
         out = P("<HHhH", self.classes.index(cls), self.name(l.package.exports[i - 1].name.removesuffix("_GEN_VARIABLE")), up, len(names)) + b"".join(P("<H", self.name(n)) for n in names)
@@ -834,7 +886,10 @@ class Game(Panes, Minds, Montages, Bundle):
         out = P("<H", len(buttons)) + b"".join(P("<HBBH", mask, self.number(f"EInputEvent::{b.get('InputKeyEvent', 'IE_Pressed')}".replace("EInputEvent::EInputEvent::", "EInputEvent::")), bool(b.get("bExecuteWhenPaused")), self.name(b["FunctionNameToBind"])) for mask, b in buttons)
         out += P("<H", len(axes))
         for name, f in axes:
-            keys = {AXES[name[1:]]: 1.0} if name[1:] in AXES else self.axes.get(name, {})
+            keys = {AXES[name[1:]]: 1.0} if name[1:] in AXES else dict(self.axes.get(name, {}))
+            for k, by in self.mouse.get(name, {}).items():      # the mouse is the right stick, if nothing else is
+                if not any(k in self.axes.get(n, {}) or n[:1] == "#" and AXES.get(n[1:]) == k for n, _ in axes):
+                    keys[k] = by
             out += P("<HHB", self.name(f), self.name(name), len(keys)) + b"".join(P("<Bf", *k) for k in keys.items())
         return out + P("<H", len(own)) + b"".join(P("<HHH", *map(self.name, b)) for b in own)
 
@@ -1002,7 +1057,7 @@ class Game(Panes, Minds, Montages, Bundle):
         start = self.scene.start
         turn = float(np.degrees(np.arctan2(start[1, 0], start[0, 0])))
         kill = next((self.values(self.path, i).get("KillZ", -1048575.0) for i in range(1, len(self.l.package.exports) + 1) if self.l.kind(i) == "WorldSettings"), -1048575.0)
-        head = P("<4s4h4ffI", b"GAME", *mode, *start[:3, 3], turn, kill, first)
+        head = P("<4s4h4ffI", b"GAME", *mode, *start[:3, 3], turn, kill, first) + bytes((x + [31] * 24)[k] for x in (self.matters.rays, self.matters.kinds) for k in range(24))
         script = next((k for k, (i, *_) in enumerate(self.order) if i == self.script), -1)
         n = sum(1 + len(own) for *_, own, _ in self.order)
         front = head + solids + ground

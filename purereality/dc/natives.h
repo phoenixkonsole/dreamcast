@@ -138,7 +138,7 @@ G(OpenLevel, 2) snprintf(game.next, sizeof game.next, "%s", chars(a[1])); }
 G(QuitGame, 0) snprintf(game.next, sizeof game.next, "?quit"); }
 G(GetObjectName, 1) const char *s = a[0]->t == T_OBJ && a[0]->o ? a[0]->o->name : "None"; *r = text(s, strlen(s)); }
 /* what is on the way */
-static int tracetype(int query) { return query == 0 ? 3 : query == 1 ? 4 : query + 12; }
+static int tracetype(int query) { return channels[0][query < 0 || query > 23 ? 0 : query]; }
 G(LineTraceSingle, 8) Hit h; ray(a[1]->v, a[2]->v, tracetype(a[3]->i), ~0u, n > 8 && a[8]->i ? walker(me) : NULL, &h); give(a[7], hitval(&h, a[1]->v, a[2]->v, NULL)); BOOL(h.hit) }
 G(SphereTraceSingle, 9) Hit h; ray(a[1]->v, a[2]->v, tracetype(a[4]->i), ~0u, n > 9 && a[9]->i ? walker(me) : NULL, &h); give(a[8], hitval(&h, a[1]->v, a[2]->v, NULL)); BOOL(h.hit) }
 G(BreakHitResult, 14) static const char *const f[] = { "bBlockingHit", "bStartPenetrating", "Time", "Distance", "Location", "ImpactPoint", "Normal", "ImpactNormal", "PhysMaterial", "Actor", "Component", "BoneName", "Item", "ElementIndex", "FaceIndex", "TraceStart", "TraceEnd" };
@@ -205,7 +205,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(K2_TeleportTo), E(K2_SetActorTransform), E(K2_AddActorWorldOffset), E(K2_AddActorLocalOffset), E(K2_AddActorLocalRotation), E(K2_AddActorWorldRotation), E(GetActorForwardVector),
     E(GetActorRightVector), E(GetActorUpVector), E(GetForwardVector), E(GetRightVector), E(GetUpVector), E(GetTransform), E(GetDistanceTo), E(K2_DestroyActor), E(SetLifeSpan),
     E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(GetComponentByClass), E(K2_GetRootComponent),
-    E(ActorHasTag), E(ComponentHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
+    E(ActorHasTag), E(ExecuteConsoleCommand), { "SetAllPhysicsLinearVelocity", g_SetPhysicsLinearVelocity }, E(ComponentHasTag), E(FindPathToLocationSynchronously), E(FindPathToActorSynchronously), E(IsPartial), E(IsStringPulled), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
     E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
     E(SetRelativeScale3D), E(K2_AddRelativeLocation), E(K2_AddRelativeRotation), E(K2_AddLocalOffset), E(K2_AddLocalRotation), E(K2_AddWorldOffset), E(K2_SetWorldLocation),
     E(K2_SetWorldRotation), E(K2_SetWorldLocationAndRotation), E(K2_SetWorldTransform), E(SetWorldScale3D), E(K2_DestroyComponent), E(GetAttachParent), 

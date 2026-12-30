@@ -120,15 +120,16 @@ class Loader:
             p.classes_()
         return self.packages[name]
 
-    def imported_class(self, p: "Loaded", imp):
+    def imported_class(self, p: "Loaded", imp, name=None):
         """A class of another package if its file is here, else only its name."""
+        name = name or imp.name
         path = p.package.module(imp)
         if not path.startswith("/Script/") and (file := self.find(path)):
             try:
-                return self.load(file).classes.get(imp.name, imp.name)
+                return self.load(file).classes.get(name, name)
             except PakError as e:
                 self.notes.append(f"{file}: {e}")
-        return self.logic.get(imp.name, imp.name)
+        return self.logic.get(name, name)
 
 
 class Loaded:
@@ -419,6 +420,8 @@ class Loaded:
                 self.objects[i] = o = Obj(imp.name, imp.kind, p.module(imp))
                 if imp.kind.endswith("Class"):
                     o.vars["#class"] = self.loader.imported_class(self, imp)
+                elif imp.name == "Default__" + imp.kind:                # stands for its class, a library for example
+                    o.cls = self.loader.imported_class(self, imp, imp.kind)
         return self.objects[i]
 
 

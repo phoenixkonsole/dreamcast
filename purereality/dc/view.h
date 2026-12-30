@@ -31,6 +31,7 @@ typedef struct { int move; float time, weight; } Mix;    /* several movements at
 /* the same with any movements. place: from the figure into the world */
 void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], float (*pos)[3], float (*nrm)[3]);
 void figure_bone(const Figure *f, const Mix *mix, int n, int bone, float (*out)[4]);     /* where a bone is, seen from the figure */
+void figure_bones(const Figure *f, const Mix *mix, int n, int most, float (*at)[3]);
 void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
 
 typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */

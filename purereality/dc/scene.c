@@ -88,6 +88,11 @@ static void several(const Figure *f, const Mix *x, int n, uint32_t b, float *q, 
         if (!sum) { memcpy(q, r, 16); memcpy(v, u, 12); sum = x[i].weight; if (rough) return; } else { sum += x[i].weight; mix(q, q, r, x[i].weight / sum, 4); mix(v, v, u, x[i].weight / sum, 3); }
     }
 }
+/* where all bones are, seen from the figure. The ones above always come first in the list */
+void figure_bones(const Figure *f, const Mix *x, int n, int most, float (*at)[3]) {
+    static float m[255][3][4]; int nb = f->nbones < 255 ? f->nbones : 255; if (nb > most) nb = most;
+    for (int b = 0; b < nb; b++) { float q[4] = { 0, 0, 0, 1 }, v[3] = { 0, 0, 0 }, o[3][4]; several(f, x, n, b, q, v, 0); quads(o, q, f->size[b], v); int u = f->parent[b]; if (u >= 0 && u < b) after(m[b], (const float (*)[4])m[u], (const float (*)[4])o); else memcpy(m[b], o, sizeof o); for (int k = 0; k < 3; k++) at[b][k] = m[b][k][3]; }
+}
 void figure_bone(const Figure *f, const Mix *x, int n, int bone, float (*out)[4]) {
     static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; memcpy(out, still, sizeof still);
     for (int b = bone; b >= 0 && b < (int)f->nbones; b = f->parent[b]) { float q[4] = { 0, 0, 0, 1 }, v[3] = { 0, 0, 0 }, m[3][4], o[3][4]; several(f, x, n, b, q, v, 0); quads(m, q, f->size[b], v); after(o, (const float (*)[4])m, (const float (*)[4])out); memcpy(out, o, sizeof o); }

@@ -19,6 +19,9 @@ static int bonenamed(int figure, int name, const float **socket) {
     for (int k = 0; k < named[figure].n; k++) { const uint8_t *q = p; int n = g2(&q), b = (int16_t)g2(&q); int more = *q++; if (n == name) { found = b; if (more) { float *s = get(36); if (s) memcpy(s, q, 36); *socket = s; } else *socket = NULL; } p = q + (more ? 36 : 0); }
     return found;
 }
+static int bonename(int figure, int bone) {
+    const uint8_t *p = named[figure].row; for (int k = 0; k < named[figure].n; k++) { const uint8_t *q = p; int n = g2(&q), b = (int16_t)g2(&q); int more = *q++; if (b == bone && !more) return n; p = q + (more ? 36 : 0); } return 0;
+}
 /* where a socket is in the world */
 static void socketat(Piece *u, int name, float (*o)[4]) {
     static Piece t; static struct { int figure, name, bone; const float *socket; } seen[32]; static int nseen; int k = 0; while (k < nseen && !(seen[k].figure == u->figure && seen[k].name == name)) k++;
