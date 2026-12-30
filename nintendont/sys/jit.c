@@ -39,7 +39,7 @@ void jit_table_set(void) {
 	empty(pool[k]); jit_table = table[m] = pool[k];
 }
 #ifndef CODE_SIZE
-#define CODE_SIZE (2048 << 10)
+#define CODE_SIZE (2560 << 10)                      /* with 2048 four of five translations in a race were made before and had been thrown away */
 #endif
 #define BLOCKS 10000
 #define LINKS 24000
@@ -1190,11 +1190,12 @@ static void evict(void) {
 #define LONGEST 6000                                /* a block with all its exits is shorter */
 static int no_room(void) { return living >= BLOCKS - 2 || LINKS_FULL || o + LONGEST > code_limit; }
 static u32 evictions;
+#define STEPS 32                                    /* so much of the space is made free at once: what goes later may be used until then */
 static void make_room(void) {
 	if (!no_room()) return;
-	const u16 *end = o; int few = living >= BLOCKS - 2 || LINKS_FULL ? living - BLOCKS / 8 : living; evictions++; deaths++;
+	const u16 *end = o; int few = living >= BLOCKS - 2 || LINKS_FULL ? living - BLOCKS / STEPS : living; evictions++; deaths++;
 	if (code_limit == code_end && o + LONGEST > code_end) o = code_base;      /* begins again: from here on the limit is the oldest one */
-	const u16 *want = o + (code_end - code_base) / 8;
+	const u16 *want = o + (code_end - code_base) / STEPS;
 	while (living && (living > few || (blocks[oldest].code >= o && blocks[oldest].code < want))) evict();
 	if (!living) { flush_all(); return; }
 	code_limit = blocks[oldest].code >= o ? blocks[oldest].code : code_end;
