@@ -241,6 +241,7 @@ def files(game):
         y += 30
     main.append(choice("skill", "Difficulty:", y, "g_spskill", SKILL))
     main.append(label("A: choose    left / right: change    B: back    Start: play", y + 34, .6, ".85 .88 1 1"))
+    main.append(label("Dreamcast Port by Pascal Papara", 416, .8, ".85 .88 1 1"))
     main.append(label("Data of the PC demo, (c) LucasArts / Raven Software", 440, .6, ".6 .6 .7 1"))
     ingame = [
         panel(110, 104, 420, 280), label("Pause", 120, 1.2),
