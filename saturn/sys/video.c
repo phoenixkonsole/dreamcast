@@ -921,13 +921,14 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	static u32 column[256]; static int column_for; if (column_for != (lw << 4 | lh | 256)) { column_for = lw << 4 | lh | 256; for (int x = 0; x < whole_w; x++) column[x] = place(x, 0, lw + 2, lh + 2) << 3; }
 	const u32 names = i->patterndatasize * 2 * (i->patternwh == 2 ? 32 : 64);
 	int work = far.full ? 500 : 4000, spare = 40, first = -1;      /* spare: for places that only blink. Far away that may lag */
+	const u16 *with = l->split ? split_colors(l) : colors[l->colors]; const int across = __builtin_ctz(per); int at = far.next;      /* all of these are powers of two */
 	for (int n = 0; n < all && work > 0; n++) {
-		const int s = far.next; far.next = s + 1 == all ? 0 : s + 1;
-		const int tx = (s % per) << 6, ty = s / per, x0 = (from_x + ((tx - from_x) & (whole_w - 1))) & l->mapx, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy, tag = x0 >> 8 << 4 | y >> 8;
+		const int s = at; at = (s + 1) & (all - 1);
+		const int tx = (s & (per - 1)) << 6, ty = s >> across, x0 = (from_x + ((tx - from_x) & (whole_w - 1))) & l->mapx, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy, tag = x0 >> 8 << 4 | y >> 8;
 		if (far.tag[s] != tag) { far.tag[s] = tag; far.row[s] = 0; }
 		if (far.row[s] > far.changed) {            /* its 64 names lie in a row */
-			const u32 a = name_at(l, x0, y) & 0x7FFFF; int same = 1;
-			if (vdp2_page[a >> 12] >= far.row[s] || vdp2_page[(a + names - 1) >> 12 & 127] >= far.row[s])
+			const u32 a = vdp2_last < far.row[s] ? 0 : name_at(l, x0, y) & 0x7FFFF; int same = 1;
+			if (vdp2_last >= far.row[s] && (vdp2_page[a >> 12] >= far.row[s] || vdp2_page[(a + names - 1) >> 12 & 127] >= far.row[s]))
 				for (u32 u = a >> 5; u <= (a + names - 1) >> 5 && same; u++) same = vdp2_time[u & 16383] < far.row[s];
 			if (same) {
 				if (!far.late[s]) continue;
@@ -947,7 +948,7 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 			if (stale) {
 					need_dots(far.reads, m.at, bytes);
 					const int p = (m.pal + i->coloroffset) & 0x7FF;
-					int kind = make_square(l, m.at, bytes >> 3, m.flip, (l->split ? split_colors(l) : colors[l->colors]) + p, 0, NULL); work--;
+					int kind = make_square(l, m.at, bytes >> 3, m.flip, with + p, 0, NULL); work--;
 					u32 in = 0;
 					if (i->colornumber == 0) { far.used[p >> 5] |= 0xFFFFu << (p & 16); in = 1u << (p >> 4 & 15); }
 					if (i->colornumber == 1) for (int k = 0; k < 64; k++) { int c = (p + Vdp2Ram[(m.at + k) & 0x7FFFF]) & 2047; far.used[c >> 5] |= 1u << (c & 31); in |= 1u << (c >> 4 & 15); }
@@ -969,6 +970,7 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 		}
 		far.lines[s] = lines; spare -= before - work;
 	}
+	far.next = at;
 	if (work > 0) { far.full = 1; if (first >= 0) far.next = first; }
 	return 1;
 }
