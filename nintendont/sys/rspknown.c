@@ -162,7 +162,7 @@ void (*rsp_known(u32 pc))(void) {
 
 /* ---- One of these programs from beginning to end: as good as every instruction of it was for a loop above or stood between
  * two of them. A task has some parts of 192 samples, each with voices in a row. The memory is used as the program does it:
- * 0x20 the curve, 0x220 the books of a voice, 0x340 the part, 0x350 the voice, 0x3F0 left, 0x570 right, 0x6F0 the second
+ * 0x20 the curve (the first edition has all of this 0xF0 earlier, and the books behind it), 0x220 the books of a voice, 0x340 the part, 0x350 the voice, 0x3F0 left, 0x570 right, 0x6F0 the second
  * samples of a voice and what else is needed for a moment, up to 0xAF0 its samples, 0xCB0 what stays from task to task: four
  * volumes, 0xCC0 the third sum, 0xE40 the end of the echo; 0xE50 the fourth sum */
 #define HALF(a) (((u16 *)spmem)[((a) & 0xFFE) >> 1 ^ 1])
@@ -180,11 +180,11 @@ static void samples_of(u32 list, u32 to) {          /* in two pieces: the voice 
 	const u32 n = HALF(list + 8), m = HALF(list + 10); take(to, WORD(list), n ? n : 0x1000); if (m) take(to + n, WORD(list + 4), m);
 }
 static void unpack_all(int skip, int n, u32 from, u32 to) { Pack at = { from + (skip ? 24 : 8), from + (skip ? 4 : 0), to, skip != 0 }; unpack_do(0x220, n, &at); }
-static int good_curve;
+static int good_curve, early;                           /* early: the first edition of the program */
 static void one_voice(const u32 out) {              /* out: where the last volumes go */
 	const u32 v = 0x350; s32 vol[4][8], add[4]; int on[4], straight[4], any = 0;
-	for (int k = 0; k < 4; k++) {                   /* the last one is counted in the upper half only */
-		const s32 x = (s32)WORD(v + k * 4), by = (s32)WORD(v + 16 + k * 4); const u32 mask = k == 3 ? 0xFFFF0000 : ~0u; add[k] = (s32)(((u32)by << 3) & mask); on[k] = add[k] != 0;
+	for (int k = 0; k < 4; k++) {                   /* the last one is counted in the upper half only, by a slip that the first edition does not have */
+		const s32 x = (s32)WORD(v + k * 4), by = (s32)WORD(v + 16 + k * 4); const u32 mask = k == 3 && !early ? 0xFFFF0000 : ~0u; add[k] = (s32)(((u32)by << 3) & mask); on[k] = add[k] != 0;
 		for (int i = 0; i < 8; i++) { const s32 y = vol[k][i ^ 1] = (s32)((u32)later(x, by, i) & mask); on[k] |= y >> 16 != 0; if (y >> 16 != vol[k][1] >> 16) on[k] |= 2; }
 		if (add[k]) on[k] |= 2;
 		straight[k] = add[k] < 64 << 16 && add[k] > -(64 << 16); for (int i = 1; i < 8; i++) { const s32 e = vol[k][i ^ 1] - vol[k][1] - (add[k] >> 3) * i; if (e >= 65536 || e <= -65536) straight[k] = 0; }
@@ -212,7 +212,7 @@ static void one_voice(const u32 out) {              /* out: where the last volum
 		static const u32 to[4] = { 0x3F0, 0x570, 0xCC0, 0xE50 }; last = 0;
 		for (int n = 0; n < 24; n++) for (int i = 0; i < 8; i++) {
 			const u32 p = pos[i], a = p >> 15 & 0xFFFE; const s16 *c = SAMPLES(0x20 + (p >> 10 & 63) * 8); last = clamp(clamp(part_of(S16(a), c[1]) + part_of(S16(a + 2), c[0])) + clamp(part_of(S16(a + 4), c[3]) + part_of(S16(a + 6), c[2])));
-			for (int k = 0; k < 4; k++) { s16 *d = SAMPLES(to[k] + n * 16) + (i ^ 1); s32 *x = &vol[k][i ^ 1]; end[k] = *x >> 16; *d = clamp(*d + ((last * (*x >> 16) + 0x4000) >> 15)); *x = k == 3 ? *x + add[k] : later(*x, add[k], 1); }
+			for (int k = 0; k < 4; k++) { s16 *d = SAMPLES(to[k] + n * 16) + (i ^ 1); s32 *x = &vol[k][i ^ 1]; end[k] = *x >> 16; *d = clamp(*d + ((last * (*x >> 16) + 0x4000) >> 15)); *x = k == 3 && !early ? *x + add[k] : later(*x, add[k], 1); }
 			s32 q = later((s32)p, (s32)step, 1); if (q >> 16 >= limit) q = (s32)((u32)clamp(clamp((q >> 16) - limit) + again) << 16 | (q & 0xFFFF)); pos[i] = (u32)q;
 		}
 	}
@@ -238,10 +238,11 @@ static void echo(u32 at) {
 static s32 whole(int k) { const s32 x = (s32)((u32)HALF(0xCB0 + k * 2) << 16 | HALF(0xCB8 + k * 2)); return clamp(x); }
 static void flat(u32 at, s32 x) { const u32 w = (u32)x << 16 | (x & 0xFFFF); u32 *d = &WORD(at); for (int i = 96; i; i--) *d++ = w; }
 int rsp_music(u32 list, int parts, u32 text, u32 data) {       /* 0: it is another program */
-	static u32 seen, good; if (rsp_known_off || text + 3956 > rdram_size || data + 0x220 > rdram_size || RAM32(text) != 0x40065800 || RAM32(text + 0x3EC) != 0x4b271094) return 0;
-	if (seen != text || !good) { u32 sum = 0; for (int i = 0; i < 989; i++) sum = (sum << 5 | sum >> 27) * 3 + RAM32(text + i * 4); seen = text; good = sum == 0x364cc3c9; }
+	static u32 seen, good; if (rsp_known_off || text + 3956 > rdram_size || data + 0x228 > rdram_size || RAM32(text) != 0x40065800) return 0;
+	const int first = RAM32(text + 0x588) == 0x4b271094; if (!first && RAM32(text + 0x3EC) != 0x4b271094) return 0;
+	if (seen != text || !good) { u32 sum = 0; for (int i = 0; i < (first ? 973 : 989); i++) sum = (sum << 5 | sum >> 27) * 3 + RAM32(text + i * 4); seen = text; good = sum == (first ? 0x92dc81a9u : 0x364cc3c9u); }
 	if (!good || RAM32(data + 16) != 1 || RAM32(data + 20) != 0x20003 || RAM32(data + 24) != 0x40005 || RAM32(data + 28) != 0x60007) return 0;
-	take(0, data, 0x220); good_curve = curve_ok((const u32 *)SAMPLES(0x20)); u32 part = list; take(0x340, part, 16); take(0xCB0, WORD(0x348) + 256, 0x198);
+	early = first; take(0x20, data + (first ? 0x28 : 0x20), 0x200); good_curve = curve_ok((const u32 *)SAMPLES(0x20)); u32 part = list; take(0x340, part, 16); take(0xCB0, WORD(0x348) + 256, 0x198);
 	for (;;) {
 		/* the four volumes: 32 numbers for each may be added, and they go down all the time */
 		take(0x6F0, WORD(0x348), 256); const u32 which = WORD(0x344);
