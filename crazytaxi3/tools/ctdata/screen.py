@@ -13,7 +13,7 @@ from rk import tex
 from . import texture
 
 SOFT = 4
-GM, GS, MS, SS, TS, RS, PF = ("sprites/%s.art" % n for n in ("gmcsprites", "gsprites", "msprites", "ssprites", "tsprites", "rsprites", "pfont"))
+GA, GM, GS, MS, SS, TS, RS, PF = ("sprites/%s.art" % n for n in ("gamesprites", "gmcsprites", "gsprites", "msprites", "ssprites", "tsprites", "rsprites", "pfont"))
 MOVIE = 45                                              # pictures of the loading movie: every other one
 # file, number (or None: a png), form
 PACKS = {
@@ -22,7 +22,7 @@ PACKS = {
     "MENU": [(MS, 60, 0), (MS, 61, 0), (MS, 10, 0), (MS, 9, 0), (PF, 5, 1), ("j_guide_00.png", "glow", 1)],
     "DRIVER": [(SS, i, 1) for i in (7, 8, 9, 10, 65, 78, 104, 109, 125, 127)] + [("j_guide_00.png", "glow", 1)],
     "LOAD": [(GS, 0, 1), (TS, 0, 1), (TS, 6, 1)] + [("avi/loading.avi", 2 * i, 2) for i in range(MOVIE)],
-    "HUD": [(GM, i, 3) for i in (7, 1, 5, 6, 4, 2, 3, 0, 20)] + [("bank00.art", 8, 1)],
+    "HUD": [(GM, i, 3) for i in (7, 1, 5, 6, 4, 2, 3, 0, 20)] + [("bank00.art", 8, 1), (PF, 9, 3)] + [(GA, i, 3) for i in (0, 3, 5, 7)],
     "RESULT": [(RS, i, 1) for i in (61, 62, 63, 46, 49, 41)],
 }
 

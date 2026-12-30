@@ -2,7 +2,7 @@
 
 Liest Modelle, Bilder und Kollision deiner eigenen Demo und schreibt sie in Formaten, die zur Dreamcast passen: Dreiecke in Reihen,
 Ecken mit 16 Bit, Bilder mit VQ und kleineren Kopien. Das Programm in `game/` geht damit denselben Weg wie die Demo.
-**Fertig ist das Spiel noch nicht**, siehe unten.
+Was noch fehlt oder geschätzt ist, steht unten.
 
 ```sh
 python crazytaxi3/tools/convert.py /ordner/crazytaxi3_demo.exe ZIEL             # Stadt, Taxis, Verkehr und Gegenstände
@@ -21,26 +21,32 @@ Bearbeitung; ob du sie trotzdem umwandeln darfst, hängt von deinem Land ab. Die
 ```sh
 source $KOS_BASE/environ.sh
 make -C crazytaxi3/game DATA=/voller/pfad/zu/ZIEL            # build/crazytaxi3/ct3demo.cdi und gdi/
-make -C crazytaxi3/game DATA=/voller/pfad/zu/ZIEL TOUR=1     # geht von selbst durch alles, zum Testen; 2: gleich an die Arbeit
+make -C crazytaxi3/game DATA=/voller/pfad/zu/ZIEL TOUR=1     # geht von selbst durch alles, zum Testen; 2: gleich an die Arbeit, 3: und gleich ans Ende
 ```
 
-Stick lenkt, R gibt Gas, L bremst, A legt den Gang D ein, B den Gang R. In den Menüs: hoch, runter, A oder Start, B zurück.
+Stick lenkt, R gibt Gas, L bremst, A legt den Gang D ein, B den Gang R, X oder Y springt. Dash: A und Gas zugleich. Drift: bei Tempo lenken und
+kurz nacheinander B und A. In den Menüs: hoch, runter, A oder Start, B zurück.
 
 Ablauf, Lage der Bilder, Zeiten, Kamera und Licht sind am Bildschirm des Originals gemessen:
 
 | Teil | Stand |
 |---|---|
 | Firmenzeichen, Titel, beide Menüs, Ladebild | wie im Original |
-| Wahl des Fahrers | ja, ohne die tanzende Figur; nur Angel |
+| Wahl des Fahrers | ja, mit Tanz und Schatten; nur Angel, wie in der Demo |
+| Kameraflug, Sprung ins Taxi, Flugzeug, HERE WE GO! | ja |
 | Stadt bei Nacht, Taxi, Uhr, Einnahmen, Gang | ja; in der Ferne fehlen kleine Dreiecke, wo zu viel zu sehen ist, sinkt die Sichtweite |
-| HERE WE GO!, TIME UP, GAME OVER | ja; danach wieder MODE SELECTION |
-| Kameraflug und Einsteigen am Anfang | fehlt |
-| Fahrer im Taxi, Verkehr, Fahrgäste, Fahrpreis, Pfeil, Ergebnisseite | fehlt |
-| Fahrgefühl, Sonderbewegungen (Dash, Drift, Sprung) | erst grob, die Aufnahmen der Demo sind noch nicht verglichen |
-| Ton und Musik | fehlt |
+| Verkehr und Fußgänger | ja, 14 Autos auf den Spuren der Demo und 12 Menschen zugleich |
+| Fahrgäste, Ringe, Pfeil, Fahrpreis, Zeit, Bewertung | ja; Gruppen und Trinkgeld außer für knappes Vorbeifahren fehlen |
+| TIME UP, Ergebnisseite, GAME OVER | ja; danach wieder MODE SELECTION |
+| Fahrgefühl | Anfahren und Höchstgeschwindigkeit nach einer Aufnahme; Dash, Drift, Sprung und Lenkung nach Gefühl |
+| Ton und Musik | ja; die Musik braucht `ffmpeg` beim Umwandeln und bleibt sonst weg |
 
-In Flycast mit 16 MB: 9 MB Speicher belegt, 0,4 MB Grafikspeicher frei, am Start etwa 30 Bilder in der Sekunde, sonst 30 bis 47.
-Auf einer echten Konsole lief es noch nicht.
+**Geschätzt, weil keine gelesene Datei es sagt:** wo die Ziele liegen und wie sie heißen (nach Schildern und Gebäuden auf ihren Bildern; elf unklare
+Ziele kommen nicht vor), die Klänge für Aufprall, Hupe, Wasser und Geld, ab wann es welche Klasse und welche Bewertung gibt, und der Fahrpreis
+(aus einer einzigen Fahrt).
+
+In Flycast mit 16 MB: 9,6 MB Speicher belegt, 0,3 MB Grafikspeicher frei, meist 25 bis 38 Bilder in der Sekunde.
+Auf einer echten Konsole und mit einem Controller lief es noch nicht.
 
 ## Was gelesen wird
 
@@ -50,8 +56,11 @@ Auf einer echten Konsole lief es noch nicht.
 | `collision/col_lv.bin` | Flächen der Stadt mit Untergrund | Flächen ja, das Gitter dazu nicht |
 | `replay/rpy_car_adv_lv.bin` | wo das Taxi beginnt | ja |
 | `*.png`, `sprites/*.art`, `avi/loading.avi` | Bilder für Menüs und Anzeigen | was gebraucht wird |
-| `setobj/`, `spline/`, `people/`, `se/`, `fcvdata*.bin` | Gegenstände, Wege, Figuren, Klänge | noch nicht |
+| `fcvsel.bin`, `fcvdata*.bin` | Bewegungen der Figuren | ja |
+| `spline/`, `people/`, `pasdat/`, `landmark_lv.bin` | Spuren, Fußgänger, Fahrgäste, Bilder der Ziele | was gebraucht wird |
+| `se/`, `aiff/`, `music/` | Klänge, Motor, Musik | ja |
+| `setobj/` | Gegenstände auf der Straße | noch nicht |
 
-Die Formate der Ausgabe stehen oben in `tools/convert.py`. Schattenkörper und Bewegungen werden nicht übernommen. Bilder mit zwei Lagen werden
+Die Formate der Ausgabe stehen oben in `tools/convert.py`. Schattenkörper werden nicht übernommen. Bilder mit zwei Lagen werden
 zu einer: Die weiche Lage wird zur Farbe der Ecken. Licht der Nacht, eingebackenes Licht und Farben des Materials
 werden zu einer Farbe je Ecke. Eingeknickte Vierecke der Kollision werden in zwei Dreiecke geteilt.
