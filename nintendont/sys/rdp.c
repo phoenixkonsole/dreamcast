@@ -1063,8 +1063,10 @@ void rdp_same_draw(const Point **v, int n) {
  * is almost even, its texture lies flat: that is seen less than a wheel in front of the car. byx, byy: how 1/w grows */
 #define FIELDS 32
 #define PILE_END 100000.f
-static void pile(Point *p, int n, float byx, float byy) {
-	static float field[FIELDS][FIELDS], ground, seen; if (!piled) { piled = 1; memset(field, 0, sizeof field); seen = 0; } if (zlevel != seen) ground = zlevel;      /* something else was drawn, maybe everywhere */
+static int pile(Point *p, int n, float byx, float byy) {
+	static float (*field)[FIELDS], ground, seen;      /* few programs need it */
+	if (!field && !(field = malloc(sizeof *field * FIELDS))) return 0;
+	if (!piled) { piled = 1; memset(field, 0, sizeof *field * FIELDS); seen = 0; } if (zlevel != seen) ground = zlevel;      /* something else was drawn, maybe everywhere */
 	float x0 = p->x, x1 = x0, y0 = p->y, y1 = y0, least = p->iw, most = least, at = least, k = 0; const float ox = x0, oy = y0;
 	for (int i = 1; i < n; i++) { const float x = p[i].x, y = p[i].y, w = p[i].iw; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (w < least) least = w; if (w > most) most = w; }
 	const float end = had_depth | has_depth ? 1.f : PILE_END; int even = most < least * (zlevel < end * .001f ? 1.05f : 1.25f);
@@ -1090,6 +1092,7 @@ static void pile(Point *p, int n, float byx, float byy) {
 		break;
 	}
 	if (k * most > zlevel) zlevel = k * most; seen = zlevel; for (int i = 0; i < n; i++) p[i].iw = even ? k : p[i].iw * k;
+	return 1;
 }
 /* only what the scissor leaves: a corner more at most for each side */
 static int cut_side(float *u, float *v, int n, float at, int below) {      /* u: along the axis it is cut on */
@@ -1131,7 +1134,7 @@ static void edges(const u32 *w, int op) {
 		Point *p = &pt[i]; p->stamp = 0; p->x = px[i]; p->y = py[i]; p->r = v[0] / 255; p->g = v[1] / 255; p->b = v[2] / 255; p->a = p->fog = v[3] / 255; p->z = v[7] / 32768.f; if (p->z < 0) p->z = 0; if (p->z > 1) p->z = 1;
 		if (tex && persp) { float W = v[6] < 1 ? 1 : v[6]; p->iw = W / 32768.f; p->s = v[4] / W * 1024.f; p->t = v[5] / W * 1024.f; } else { p->iw = 0; p->s = v[4] / 32.f; p->t = v[5] / 32.f; }
 	}
-	if (tex && persp && !using_z() && is_screen() && (rdp_target(), !in_depth)) { pile(pt, n, dx[6] * (1 / 32768.f), (de[6] - dx[6] * dh) * (1 / 32768.f)); stacked = 1; }
+	if (tex && persp && !using_z() && is_screen() && (rdp_target(), !in_depth)) stacked = pile(pt, n, dx[6] * (1 / 32768.f), (de[6] - dx[6] * dh) * (1 / 32768.f));
 	for (int i = 2; i < n; i++) rdp_triangle(&pt[0], &pt[i - 1], &pt[i], tile, !!tex, !!shade);
 	stacked = 0;
 }
