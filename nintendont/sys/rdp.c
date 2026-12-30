@@ -425,6 +425,11 @@ static void sum_points(const Tile *t, int w, int h, u32 *x, u32 *y) {
 	}
 	*x = a; *y = b;
 }
+/* Memory for a picture. There may be none for a big one: then not again for a while, as each try takes long and talks about it */
+static void *room_for(u32 n) {
+	static u32 no, since; if (no && n >= no) { if (frame_no - since < 300) return NULL; no = 0; }
+	void *p = malloc(n); if (!p) no = n, since = frame_no; return p;
+}
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	if (ntluts) tluts_now();
 	const Tile *t = &rdp.tile[n]; int tlut = rdp.hi >> 14 & 3;
@@ -442,7 +447,15 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 		int k = (t->line * (t->siz == 3 ? 128 : 64)) >> (2 + t->siz);
 		if (t->masks && !cut_w && w == (1 << t->masks > 1024 ? 1024 : 1 << t->masks) && w > k && w > 256 && tw <= k) w = k - tw < 16 >> t->siz ? tw : k, cut_w = 1;
 		if (t->maskt && !cut_h && h == (1 << t->maskt > 1024 ? 1024 : 1 << t->maskt) && h > most && h > 256 && th <= most) h = th, cut_h = 1;
+		/* a tile that is bigger than the memory both ways has its size in the wrong unit: some programs do that, and only draw what is there */
+		if (!t->masks && !t->maskt && !second && most > 0 && k > 0 && w > k && h > most) {
+			const int wide = ((tw - 1) >> 3) + 1, high = ((th - 1) >> 3) + 1;      /* eight times too much: in the unit of the corners */
+			if (!((tw - 1) & 7 || (th - 1) & 7) && wide <= k && high <= most) { if (only_w <= wide + 1 && only_h <= high + 1) w = wide, h = high, cut_w = cut_h = 2; }
+			else if (!only_w && !only_h) w = k, h = most;
+		}
+
 	}
+	if (!big.on && !t->line && !t->maskt && !second) h = 1;      /* all lines are the first one */
 	int rows = t->maskt && h > 1 << t->maskt ? 1 << t->maskt : h; if (rows > most && most > 0) rows = most;
 	int cols = t->masks && w > 1 << t->masks ? 1 << t->masks : w;
 	/* the key: what is in the TMEM there, and how it is read */
@@ -499,7 +512,7 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 
 	int pw = up2(w), ph = up2(h);
 	static u32 *pix; static u16 *out; if (!pix) { pix = malloc(1024 * 4 * 2); }
-	out = malloc(pw * ph * 2 + 4); if (!out) { cache_old(TEXTURES / 2); return NULL; }
+	out = room_for(pw * ph * 2 + 4); if (!out) return NULL;
 	u32 *line = pix, alphas = 0, notone = 0; int format;
 	if (t->siz < 2 && !second) {                    /* at most 256 colours: each is calculated once */
 		int from = t->siz ? 0 : t->pal * 16, count = t->siz ? 256 : 16, easy = !variant && !inverse && (tlut == 2 || (t->fmt == 2 && tlut != 3));
@@ -522,7 +535,7 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 		int holes = texture_16(t, w, h, cols, pw, ph, out); if (easy) notone = holes; goto made;
 	}
 	if (!variant && !inverse && t->siz == 2 && t->fmt == 0 && !tlut) { notone = texture_16(t, w, h, cols, pw, ph, out); format = T_1555; goto made; }
-	u32 *all = malloc(w * 4 * h); if (!all) { free(out); return NULL; }
+	u32 *all = room_for(w * 4 * h); if (!all) { free(out); return NULL; }
 	for (int y = 0; y < h; y++) {
 		int sy = y; if (t->maskt) { int m = 1 << t->maskt; sy = y & (m - 1); if (t->mt && y & m) sy = m - 1 - sy; }
 		if (y != sy && sy < y) memcpy(all + y * w, all + sy * w, w * 4);
@@ -925,7 +938,7 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 	float ax = a1 - (s0 < s1 ? fabsf(ds) : 0) + 1, bx = b1 - (t0 < t1 ? fabsf(dt) : 0) + 1; if (ax < a1) ax = a1; if (bx < b1) bx = b1;
 	int nw = a0 >= 0 && a1 < 512 && !tl->shs ? (int)(ax + .99f) : 0, nh = b0 >= 0 && b1 < 512 && !tl->sht ? (int)(bx + .99f) : 0;
 	if (rdp.dirty || st.tile != tile || !st.textured || st.shaded || st.flat_one != 2 || (st.cut && (!nw || !nh || nw > st.nw || nh > st.nh))) {
-		only_w = nw; only_h = nh; prepare(tile, 1, 0, 1); only_w = only_h = 0; int q = ((tl->sh - tl->sl) >> 2) + 1; st.nw = !nw ? 0 : nw <= q ? q : up2(nw); q = ((tl->th - tl->tl) >> 2) + 1; st.nh = !nh ? 0 : nh <= q ? q : up2(nh); st.flat_one = 2;
+		only_w = nw; only_h = nh; prepare(tile, 1, 0, 1); only_w = only_h = 0; int q = ((tl->sh - tl->sl) >> 2) + 1; st.nw = !nw ? 0 : nw <= q ? q : up2(nw); q = ((tl->th - tl->tl) >> 2) + 1; st.nh = !nh ? 0 : nh <= q ? q : up2(nh); if (st.cut & 2) st.nw = nw, st.nh = nh; st.flat_one = 2;
 		if (using_z() && !(rdp.lo & 4)) { }         /* rectangles take the depth of a register, or none */
 		if (!(rdp.lo & 4 && using_z())) st.look.depth = st.look.list == L_OPAQUE ? F_ALWAYS : F_NEAR_OR_SAME;
 		Point p = { 0 }; colours(&p, &solid_argb, &solid_oargb);
