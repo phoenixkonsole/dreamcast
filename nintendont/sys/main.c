@@ -302,14 +302,16 @@ void again(void) { sq_windows = 0; mmu_shutdown_basic(); arch_reboot(); }    /* 
 #define PROFILE_N 60
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit; static u16 jhits[10000]; int jit_block_at(u32 pc); u32 jit_block(int i, int *n);
+static u16 *hits, *rhits; static u32 hits_all, hits_jit, hits_rsp, rsp_at; u32 rsp_jit_from(void); int rsp_jit_block(u32 a); static u16 jhits[10000]; int jit_block_at(u32 pc); u32 jit_block(int i, int *n);
 static struct { u32 pr; int n; } callers[64];         /* of memcpy, memset and the like */
 static void caller(u32 pr) { for (int i = 0; i < 64; i++) if (callers[i].pr == pr || !callers[i].n) { callers[i].pr = pr; callers[i].n++; return; } }
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); { u32 p = x->pc; if ((p >= (u32)memcpy && p < (u32)memcpy + 512) || (p >= (u32)memset && p < (u32)memset + 256)) caller(x->pr); } u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (jit_is_code(x->pc)) { hits_jit++; jhits[jit_block_at(x->pc)]++; } }
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); { u32 p = x->pc; if ((p >= (u32)memcpy && p < (u32)memcpy + 512) || (p >= (u32)memset && p < (u32)memset + 256)) caller(x->pr); } u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (rsp_at && (x->pc & 0x1FFFFFFF) - rsp_at < 0x40000) { hits_rsp++; rhits[((x->pc & 0x1FFFFFFF) - rsp_at) >> 4]++; } else if (jit_is_code(x->pc)) { hits_jit++; jhits[jit_block_at(x->pc)]++; } }
 static void profile(void) {
-	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); rhits = calloc(0x4000, 2); rsp_at = rsp_jit_from(); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
+	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit); printf("PROF rsp %lu\n", (unsigned long)hits_rsp);
+	{ static u16 at[1024]; for (int i = 0; i < 0x4000; i++) if (rhits[i]) { int b = rsp_jit_block(rsp_at + i * 16 + 15); if (b >= 0) at[b >> 2] += rhits[i]; }
+	for (int i = 0; i < 1024; i++) if (at[i] * 300 > hits_all) printf("PROF rspblock %03x %d %08lx\n", i * 4, at[i], (unsigned long)spmem[1024 + i]); }
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 8000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
 	for (int k = 0; k < 14; k++) { int m = 0, n; for (int i = 0; i < 10000; i++) if (jhits[i] > jhits[m]) m = i; if (!jhits[m]) break; u32 a = jit_block(m, &n); printf("PROF block %08lx %d words %d:", (unsigned long)a, jhits[m], n); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)RAM32((a & 0x7FFFFF) + i * 4)); printf("\n"); jhits[m] = 0; }
 	for (int i = 0; i < 64; i++) if (callers[i].n > 8) printf("CALLER %08lx %d\n", (unsigned long)callers[i].pr, callers[i].n);
