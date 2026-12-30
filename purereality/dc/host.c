@@ -1,11 +1,14 @@
 /* The runtime on a PC, for tests.
-     host FILE play SCRIPT        lines "dt forward right press"; prints what is said and where everybody is
+     host FILE play SCRIPT [GROUND]   lines "dt forward right press" (1: Use, 2: Eat); prints what is said and where everybody is
+                                  GROUND: width, height, x, y and size of a square, then heights of 16 bits
      host FILE run SCRIPT         lines "FUNCTION NUMBER INT ..." or "wait SECONDS", for a new object of the first class */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pr.h"
-static int step;
+static int step, wide, high; static float low[3]; static int16_t *heights;
+static int ground(float x, float y) { int i = (int)floorf((x - low[0]) / low[2]), j = (int)floorf((y - low[1]) / low[2]); return i < 0 || j < 0 || i >= wide || j >= high ? PR_NOWHERE : heights[j * wide + i]; }
 static void say(Obj *who, const char *s) { printf("say %d %s: %s\n", step, who ? who->name : "?", s); }
 static void show(const Val *v) {
     switch (v->t) {
@@ -20,13 +23,14 @@ static void show(const Val *v) {
     }
 }
 int main(int n, char **a) {
-    FILE *f = n == 4 ? fopen(a[1], "rb") : NULL; if (!f) return 2;
+    FILE *f = n >= 4 ? fopen(a[1], "rb") : NULL; if (!f) return 2;
     fseek(f, 0, SEEK_END); long l = ftell(f); rewind(f); uint8_t *b = malloc(l ? l : 1); if (fread(b, 1, l, f) != (size_t)l) return 2; fclose(f);
+    if (n > 4) { int size[2]; if (!(f = fopen(a[4], "rb")) || fread(size, 4, 2, f) != 2 || fread(low, 4, 3, f) != 3) return 2; wide = size[0]; high = size[1]; heights = malloc(wide * high * 2); if (fread(heights, 2, wide * high, f) != (size_t)(wide * high)) return 2; fclose(f); pr.ground = ground; }
     pr.output = say; if (!pr_load(b, l)) { printf("error %s\n", pr.err); return 1; }
     if (!strcmp(a[2], "play")) {
         pr_begin(); f = fopen(a[3], "r"); float dt, x, y; int p; if (!f) return 2;
         while (fscanf(f, "%f %f %f %d", &dt, &x, &y, &p) == 4 && !pr.err[0]) {
-            if (p) pr_press("Use");
+            if (p) pr_press(p == 2 ? "Eat" : "Use");
             pr_step(dt, x, y);
             if (++step % 30 == 0) { printf("at %d", step); for (int i = 0; i < pr.nactor; i++) printf(" %.2f %.2f %.2f", (double)pr.actor[i]->pos[0], (double)pr.actor[i]->pos[1], (double)pr.actor[i]->rot[1]); puts(""); }
         }

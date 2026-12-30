@@ -108,10 +108,18 @@ def simpler(points, tris, part, most: int, carried=None, look=None):
             ok &= partner.setdefault(a, b) == b
         stay = [t for t in around[u] if t not in gone]
         ok = ok and all(T[t][S[t].index(u)] in partner for t in stay)
-        if not stay and looks and not paid:     # a corner is cut off: a hole, if it is large
-            lost = sum(sqrt(sum(x * x for x in _cross(*(W[c] for c in S[t])))) for t in gone)
-            heapq.heappush(heap, (price + 4 * lost * lost, u, v, su, sv, True))
-            continue
+        if looks and not paid:                  # what a border gives away is a hole, if it is large
+            lost = [0.0, 0.0, 0.0]
+            for t in around[u]:
+                i = S[t].index(u)
+                p, q = W[S[t][i - 2]], W[S[t][i - 1]]
+                old, new = _cross(W[u], p, q), _cross(W[v], p, q)
+                for k in range(3):
+                    lost[k] += old[k] - new[k]
+            lost = sum(map(mul, lost, lost))
+            if lost > 1e-12:
+                heapq.heappush(heap, (price + 4 * lost + (0 if ok else price * 2), u, v, su, sv, True))
+                continue
         if not ok and looks:                    # closing a seam costs extra
             if not paid:
                 far = sum((x - y) ** 2 for x, y in zip(W[u], W[v]))

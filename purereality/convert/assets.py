@@ -763,7 +763,7 @@ def material(loader, path, name, deep=0) -> Material:
             out.name = name
         for s in v.get("TextureParameterValues", []):
             label, t = _parameter(s), _ref_of(a, s.f.get("ParameterValue"))
-            if t and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
+            if t and _shows_colours(loader, t) and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
                 out.texture, out.known = t, True
         for s in v.get("VectorParameterValues", []):
             c = s.f.get("ParameterValue")
@@ -771,6 +771,7 @@ def material(loader, path, name, deep=0) -> Material:
                 out.colour, out.known = tuple(c.f[k] for k in "RGB"), True
     else:
         found = [(a.path_of(-i), imp.name) for i, imp in enumerate(p.imports, 1) if imp.kind == "Texture2D"]
+        found = [t for t in found if _shows_colours(loader, t)]
         if found:
             best = max(found, key=lambda t: _rate(t[1]))
             out.texture = best if _rate(best[1]) >= 0 else None
@@ -789,6 +790,19 @@ def material(loader, path, name, deep=0) -> Material:
     if "Unlit" in str(v.get("ShadingModel", "")):
         out.unlit = True
     return out
+
+
+def _shows_colours(loader, t) -> bool:
+    """The texture says itself what it is for: bumps and masks are packed in another way than colours."""
+    known = loader.__dict__.setdefault("colours", {})
+    if t not in known:
+        try:
+            v = Asset(loader, *t).values if t[0] else {}
+            for_ = str(v.get("CompressionSettings", ""))        # a clear name counts more than being packed like a mask
+            known[t] = not for_.endswith(("TC_Normalmap", "TC_DistanceFieldFont") if _rate(t[1]) == 2 else ("TC_Normalmap", "TC_Masks", "TC_Displacementmap", "TC_VectorDisplacementmap", "TC_DistanceFieldFont"))
+        except PakError:
+            known[t] = True
+    return known[t]
 
 
 def _parameter(s):

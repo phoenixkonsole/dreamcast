@@ -14,10 +14,12 @@ struct Obj { const char *name; int cls; Val *var; float pos[3], rot[3], push[2],
 typedef struct { float x0, y0, x1, y1; } Wall;
 typedef struct { float x0, y0, x1, y1; uint32_t wall, roof; const char *name; } House;
 #define MAXACTOR 128
+#define PR_NOWHERE -32767
 typedef struct {
     int nactor, nwall, nhouse, ncls, player; Obj *actor[MAXACTOR]; Wall *wall; House *house; Cls *cls;
     double time; float dt; uint32_t steps, bytes; char err[160]; int warnings, missing;
     void (*output)(Obj *who, const char *text);
+    int (*ground)(float x, float y);                    /* optional: how high it is there, or PR_NOWHERE and less */
 } World;
 extern World pr;
 int   pr_load(const uint8_t *file, uint32_t size);      /* the file has to stay. 0: see pr.err */

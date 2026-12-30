@@ -17,11 +17,15 @@ def rotator(yaw):
     return Struct("Rotator", {"Pitch": 0.0, "Yaw": f32(yaw), "Roll": 0.0})
 
 
+NOWHERE = -32767                                # the height where there is no ground
+
+
 class World:
     def __init__(self, vm: Machine):
         self.vm, self.actors, self.walls, self.player, self.dt = vm, [], [], None, 0.0
         self.axes: dict[str, float] = {}
         self.touching: set = set()
+        self.ground = None                      # function of x and y: how high it is there, or NOWHERE and less
         vm.world = self
 
     def spawn(self, cls: Class, at=(0.0, 0.0, 0.0), yaw=0.0, name=None, begin=True, **values) -> Obj:
@@ -76,11 +80,18 @@ class World:
                 k = o.speed * dt / max(1.0, long)
                 self.move(o, x * k, y * k)
                 o.turn = rotator(math.degrees(math.atan2(y, x)))
+        for o in list(self.actors) if self.ground else ():
+            self.stand(o)
         self.vm.advance(dt)
         self._touch()
 
     def free(self, o, x, y):
         r = o.radius
+        if self.ground:
+            for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+                g = self.ground(x + a * r, y + b * r)
+                if g <= NOWHERE or abs(g - o.place.f["Z"]) > 60:
+                    return False
         return not any(x0 - r < x < x1 + r and y0 - r < y < y1 + r for x0, y0, x1, y1 in self.walls)
 
     def move(self, o, dx, dy):
@@ -92,6 +103,14 @@ class World:
                 to = {"X": p["X"], "Y": p["Y"], axis: f32(p[axis] + d)}
                 if self.free(o, to["X"], to["Y"]):
                     p[axis] = to[axis]
+                    self.stand(o)
+
+    def stand(self, o):
+        """on the ground, if there is some near the feet"""
+        p = o.place.f
+        g = self.ground(p["X"], p["Y"]) if self.ground else NOWHERE
+        if g > NOWHERE and abs(g - p["Z"]) <= 100:
+            p["Z"] = float(g)
 
     def _touch(self):
         now = {(id(a), id(b)): (a, b) for a in self.actors for b in self.actors if a is not b and distance(a, b) < a.radius + b.radius}

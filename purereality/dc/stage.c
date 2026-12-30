@@ -17,7 +17,7 @@ static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h
 static float (*pos)[3], (*nrm)[3]; static uint32_t (*lit)[STEPS];
 static float eye[3], ax[3], ay[3], az[3]; static const float zoom = 520; static T **kept; enum { PEOPLE = 64 }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
 static int nearer(const void *a, const void *b) { float d = away[*(const int16_t *)a] - away[*(const int16_t *)b]; return (d > 0) - (d < 0); }
-static const float sky_c[5][3] = { { .52f, .58f, .62f }, { .74f, .80f, .84f }, { .62f, .74f, .86f }, { .34f, .52f, .80f }, { .22f, .40f, .72f } };
+static float sky_c[5][3]; static const float sky_day[5][3] = { { .52f, .58f, .62f }, { .74f, .80f, .84f }, { .62f, .74f, .86f }, { .34f, .52f, .80f }, { .22f, .40f, .72f } };
 
 static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static void norm(float *a) { float l = dot(a, a); if (l > 0) { l = 1 / sqrtf(l); for (int i = 0; i < 3; i++) a[i] *= l; } }
@@ -93,8 +93,8 @@ static void spot(const float *at, float r) {                /* a soft shadow bel
     for (int i = 0; i < 10; i++) { float q[3][3]; int ok = 1; for (int k = 0; k < 3; k++) { float a = (i + (k == 2)) * PI / 5, d[3] = { at[0] + (k ? r * cosf(a) : 0) - eye[0], at[1] + (k ? r * sinf(a) : 0) - eye[1], at[2] + 2 - eye[2] }; q[k][0] = dot(d, ax) * zoom; q[k][1] = dot(d, ay) * zoom; q[k][2] = dot(d, az); ok &= q[k][2] > NEAR; } if (ok) for (int k = 0; k < 3; k++) { float w = 1 / q[k][2]; put(320 + q[k][0] * w, 240 - q[k][1] * w, w * 1.004f, 0, 0, k ? 0 : 0x70000000, k == 2); } }
 }
 void stage_draw(Person *p, int n, void (*over)(void)) {
-    static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; float z; static float ease = 1; static uint64_t work; nsight = 0; ease *= work > 30500 ? .97f : work < 27000 ? 1.01f : 1; ease = ease > 1 ? 1 : ease < .3f ? .3f : ease;     /* heavy views: simple models sooner, so that 30 pictures stay */ stage_vertices = 0; memset(stage_cost, 0, sizeof stage_cost);
-    for (uint32_t i = 0; i < s->nplaced; i++) { const Placed *q = &s->placed[i]; if (visible(q->middle, q->reach, &z) && z - q->reach < q->seen * (.5f + .5f * ease)) { away[i] = z - q->reach; less[i] = away[i] > q->far * ease; sight[nsight++] = i; } }
+    static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; float z; static float ease = 1; static uint64_t work; nsight = 0; ease *= work > 30500 ? .95f : work < 27000 ? 1.01f : 1; ease = ease > 1 ? 1 : ease < .3f ? .3f : ease;     /* heavy views: simple models sooner, so that 30 pictures stay */ stage_vertices = 0; memset(stage_cost, 0, sizeof stage_cost);
+    for (uint32_t i = 0; i < s->nplaced; i++) { const Placed *q = &s->placed[i]; if (visible(q->middle, q->reach, &z) && z - q->reach < q->seen * (.25f + .75f * ease)) { away[i] = z - q->reach; less[i] = away[i] > q->far * ease; sight[nsight++] = i; } }
     qsort(sight, nsight, 2, nearer);
     pvr_wait_ready(); work = timer_us_gettime64(); pvr_scene_begin(); sq = SQ; roomy = 0;
     if (n > PEOPLE) n = PEOPLE; for (int j = 0; j < nsight + n; j++) kept[j] = NULL;
@@ -120,6 +120,18 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
     }
     pvr_scene_finish(); work = timer_us_gettime64() - work;
 }
+static float soft(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
+void stage_hour(float h) {                              /* sun, sky and fog as they are at this time */
+    static const float dusk[5][3] = { { .30f, .24f, .26f }, { .86f, .56f, .40f }, { .66f, .48f, .52f }, { .30f, .32f, .52f }, { .16f, .20f, .40f } }, night[5][3] = { { .03f, .04f, .07f }, { .07f, .09f, .16f }, { .05f, .07f, .14f }, { .03f, .04f, .10f }, { .02f, .03f, .07f } };
+    float day = soft(5.2f, 7.6f, h) * (1 - soft(18, 20.6f, h)), red = soft(4.9f, 6.2f, h) * (1 - soft(6.6f, 8.6f, h)) + soft(16.6f, 18.6f, h) * (1 - soft(19.2f, 20.8f, h));
+    for (int j = 0; j < 5; j++) for (int k = 0; k < 3; k++) { float c = night[j][k] + (sky_day[j][k] - night[j][k]) * day; sky_c[j][k] = c + (dusk[j][k] - c) * red * .8f; }
+    float sun[3] = { (.10f + .56f * day) * (1 + .15f * red), (.11f + .53f * day) * (1 - .10f * red), (.16f + .44f * day) * (1 - .32f * red) }, all[3] = { .17f + .33f * day, .19f + .33f * day, .29f + .26f * day };
+    for (uint32_t i = 0; i < s->nmaterials; i++) {
+        const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000;
+        for (int k = 0; k < STEPS; k++) { float d = (k - STEPS / 2) / (STEPS / 2.f), l = d > 0 ? d : 0, low = 1 + .28f * d; lit[i][k] = a | (m->flags & UNLIT ? rgb(col[0], col[1], col[2]) : rgb(col[0] * (all[0] * low + sun[0] * l * s->light_colour[0]), col[1] * (all[1] * low + sun[1] * l * s->light_colour[1]), col[2] * (all[2] * low + sun[2] * l * s->light_colour[2]))); }
+    }
+    pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(3500, FAR);
+}
 const char *stage_init(Scene *scene, const uint8_t *font) {
     s = scene; letters = font; pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1536 * 1024, 0, 0, 0, 3, 0 }; pvr_init(&p); pvr_poly_cxt_t c;
     uint32_t n = 0; for (uint32_t i = 0; i < s->nmeshes; i++) if (s->mesh[i].n > n) n = s->mesh[i].n; uint32_t f = 0; for (uint32_t i = 0; i < s->nfigures; i++) if (s->figure[i].skin[0].mesh.n > f) f = s->figure[i].skin[0].mesh.n; if (f > n) n = f;
@@ -128,15 +140,13 @@ const char *stage_init(Scene *scene, const uint8_t *font) {
     for (uint32_t i = 0; i < s->ntextures; i++) { const Texture *x = &s->texture[i]; uint32_t b = (x->bytes + 31) & ~31; if (!(tex[i] = pvr_mem_malloc(b))) return "the textures do not fit"; pvr_txr_load(x->data, tex[i], b); }
     static const uint32_t form[3] = { PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444, PVR_TXRFMT_ARGB1555 };
     for (uint32_t i = 0; i < s->nmaterials; i++) {
-        const Material *m = &s->material[i]; int tr = m->flags & (ALPHA | ADD), list = tr ? PVR_LIST_TR_POLY : m->flags & MASKED ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f };
+        const Material *m = &s->material[i]; int tr = m->flags & (ALPHA | ADD), list = tr ? PVR_LIST_TR_POLY : m->flags & MASKED ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY; 
         if (m->texture >= 0) { const Texture *x = &s->texture[m->texture]; pvr_poly_cxt_txr(&c, list, form[x->form] | PVR_TXRFMT_TWIDDLED | (x->squeezed ? PVR_TXRFMT_VQ_ENABLE : 0), x->size, x->size, tex[m->texture], PVR_FILTER_BILINEAR); c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = tr || m->flags & MASKED ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; } else pvr_poly_cxt_col(&c, list);
         c.gen.fog_type = PVR_FOG_TABLE; if (m->flags & ADD) c.blend.dst = PVR_BLEND_ONE;
         for (int k = 0; k < 2; k++) { c.gen.culling = m->flags & BOTH ? PVR_CULLING_NONE : k ? PVR_CULLING_CCW : PVR_CULLING_CW; pvr_poly_compile(&hdr[k][i], &c); }
-        uint32_t a = tr && m->texture < 0 ? 0x90000000 : 0xff000000;
-        for (int k = 0; k < STEPS; k++) { float d = (k - STEPS / 2) / (STEPS / 2.f), sun = d > 0 ? d : 0, low = .50f + .14f * d; if (m->flags & UNLIT) sun = 0, low = 1; lit[i][k] = a | rgb(col[0] * (low + .62f * sun * s->light_colour[0]), col[1] * (low * 1.02f + .60f * sun * s->light_colour[1]), col[2] * (low * 1.08f + .56f * sun * s->light_colour[2])); }
     }
     free(tex); pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; pvr_poly_compile(&h_sky, &c);
     pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.write = PVR_DEPTHWRITE_DISABLE; pvr_poly_compile(&h_shade, &c); c.depth.comparison = PVR_DEPTHCMP_ALWAYS; pvr_poly_compile(&h_flat, &c);
     pvr_ptr_t x = pvr_mem_malloc(512 * 256 * 2); if (!x) return "the letters do not fit"; pvr_txr_load(font + 2048, x, 512 * 256 * 2); pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED, 512, 256, x, PVR_FILTER_BILINEAR); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_DISABLE; c.depth.comparison = PVR_DEPTHCMP_ALWAYS; pvr_poly_compile(&h_text, &c);
-    pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(3500, FAR); return NULL;
+stage_hour(12); return NULL;
 }

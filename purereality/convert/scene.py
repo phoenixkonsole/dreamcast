@@ -264,6 +264,50 @@ def ground_plan(solid, centre, radius, cell, step=45.0, tall=180.0):
     return out.clip(BLOCKED, 32767).astype("<i2"), low, cell
 
 
+def ground_of(data: bytes):
+    """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
+    try:
+        magic, ntex, nmat, nmesh, nplaced, nfig, nsound, wide, high, x0, y0, cell = struct.unpack_from("<4s8I3f", data)
+        if magic != b"PRS2":
+            raise PakError("not a file of convert.py, or of an older one")
+        start = np.frombuffer(data, "<f4", 12, 48 + 24).reshape(3, 4)[:, 3]
+        at = 48 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
+
+        def num():
+            nonlocal at
+            at += 4
+            return struct.unpack_from("<I", data, at - 4)[0]
+
+        def mesh():
+            nonlocal at
+            n = num()
+            at += 24 * n
+            parts = num()
+            for _ in range(parts):
+                k = num()
+                at += 2 * k
+            return n, parts
+        for _ in range(nmesh):
+            mesh()
+        for _ in range(nplaced):
+            at += 64
+            a, b = num(), num()
+            at += 4 * (a + b)
+        for _ in range(nfig):
+            for _ in range(2):
+                n, parts = mesh()
+                at += 4 * parts + 8 * n
+            n = num()
+            at += 2 * (n + n % 2) + 60 * n
+            for _ in range(num()):
+                frames = num()
+                at += 4 + 20 * frames * n
+        at += 8 * nsound
+        return np.frombuffer(data, "<i2", wide * high, at).reshape(high, wide), (x0, y0), cell, start
+    except (struct.error, ValueError) as e:
+        raise PakError(f"damaged file: {e}") from e
+
+
 class Scene:
     def __init__(self, loader: Loader, size=128, most=2000, instead=None, squeeze=True):
         self.loader, self.size, self.most, self.squeeze = loader, size, most, squeeze

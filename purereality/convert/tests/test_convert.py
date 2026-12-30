@@ -204,6 +204,8 @@ def test_far_figures_move_with_one_bone(monkeypatch, host):
 def test_ground_on_the_dreamcast(monkeypatch, host):
     out = list(map(int, host(write(monkeypatch)[0], 0, 0, 0, 1, 1).stdout.split()))
     B = C.BLOCKED
+    h, low, cell, start = C.ground_of(write(monkeypatch)[0])
+    assert (h == np.arange(12).reshape(3, 4)).all() and (*low, cell) == (-100, -50, 50) and (start == 0).all()
     assert out == [B] * 5 + [B, 0, 1, 2, 3] + [B, 4, 5, 6, 7] + [B, 8, 9, 10, 11]
 
 
@@ -288,6 +290,18 @@ def test_leaves_keep_their_cover_in_small_pictures():
 
 
 # ------------------------------------------------------------- walking
+def test_bumps_are_no_colours(monkeypatch):
+    """What a texture is packed for decides, a clear name only against being packed like a mask."""
+    packed = {"T_Bark": "TC_Normalmap", "T_Bark_D": "TC_Normalmap", "T_Leaf_D": "TC_Masks", "T_Leaf": "TC_Masks", "T_Wall": "TC_Default", "T_Old": None}
+
+    class Fake:
+        def __init__(self, loader, path, name):
+            self.values = {"CompressionSettings": "TextureCompressionSettings::" + packed[name]} if packed[name] else {}
+    monkeypatch.setattr(A, "Asset", Fake)
+    loader = type("L", (), {})()
+    assert [n for n in packed if A._shows_colours(loader, ("p", n))] == ["T_Leaf_D", "T_Wall", "T_Old"]
+
+
 def test_where_somebody_can_walk():
     def box(x0, y0, x1, y1, z0, z1):
         p = np.float32([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])

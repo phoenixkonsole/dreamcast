@@ -219,13 +219,19 @@ void pr_advance(double s) {
 
 /* ---------------------------------------------------------------- world */
 static float away(const Obj *a, const Obj *b) { float x = a->pos[0] - b->pos[0], y = a->pos[1] - b->pos[1], z = a->pos[2] - b->pos[2]; return sqrtf(x * x + y * y + z * z); }
+static int blocked(const Obj *o, float x, float y) {    /* by the ground: nothing there, or a step too high */
+    static const float side[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    for (int i = 0; i < 5 && pr.ground; i++) { int g = pr.ground(x + side[i][0] * o->radius, y + side[i][1] * o->radius); if (g <= PR_NOWHERE || fabsf(g - o->pos[2]) > 60) return 1; }
+    return 0;
+}
+static void stand(Obj *o) { int g = pr.ground ? pr.ground(o->pos[0], o->pos[1]) : PR_NOWHERE; if (g > PR_NOWHERE && fabsf(g - o->pos[2]) <= 100) o->pos[2] = g; }
 static void move(Obj *o, float dx, float dy) {          /* slides along walls, in parts so that nobody jumps through one */
     int parts = (int)ceilf(sqrtf(dx * dx + dy * dy) / 20); if (parts < 1) parts = 1;
     float d[2] = { dx / parts, dy / parts };
     while (parts--) for (int k = 0; k < 2; k++) {
         float x = o->pos[0] + (k ? 0 : d[0]), y = o->pos[1] + (k ? d[1] : 0), r = o->radius; int hit = 0;
         for (int i = 0; i < pr.nwall && !hit; i++) hit = pr.wall[i].x0 - r < x && x < pr.wall[i].x1 + r && pr.wall[i].y0 - r < y && y < pr.wall[i].y1 + r;
-        if (!hit) { o->pos[0] = x; o->pos[1] = y; }
+        if (!hit && !blocked(o, x, y)) { o->pos[0] = x; o->pos[1] = y; stand(o); }
     }
 }
 Obj *pr_new(int cls) {
@@ -251,6 +257,7 @@ void pr_step(float dt, float forward, float right) {
         Obj *o = pr.actor[i]; float x = o->push[0], y = o->push[1], l = sqrtf(x * x + y * y); o->push[0] = o->push[1] = 0; if (o->gone || l <= 1e-4f) continue;
         float k = o->speed * dt / (l > 1 ? l : 1); move(o, x * k, y * k); o->rot[1] = atan2f(y, x) * 180 / PI;
     }
+    if (pr.ground) for (int i = 0; i < pr.nactor; i++) if (!pr.actor[i]->gone) stand(pr.actor[i]);
     pr_advance(dt);
     for (int i = 0; i < pr.nactor; i++) for (int j = 0; j < pr.nactor; j++) if (i != j) {
         Obj *a = pr.actor[i], *b = pr.actor[j]; int now = !a->gone && !b->gone && away(a, b) < a->radius + b->radius, was = touching[i][j / 32] >> (j % 32) & 1;
@@ -341,7 +348,7 @@ static Val value(void) {
     return v;
 }
 int pr_load(const uint8_t *file, uint32_t bytes) {
-    void (*o)(Obj *, const char *) = pr.output; memset(&pr, 0, sizeof pr); pr.output = o; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
+    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
     if (rd(4) != 0x31425250) { fail("not a PureReality file"); return 0; }
     nname = rd(2); names = get(nname * sizeof *names); for (int i = 0; i < nname && !pr.err[0]; i++) { Str *s = letters(); names[i] = s ? s->c : ""; } none = rd(2);
     nstr = rd(2); strs = get(nstr * sizeof *strs); for (int i = 0; i < nstr && !pr.err[0]; i++) strs[i] = letters();

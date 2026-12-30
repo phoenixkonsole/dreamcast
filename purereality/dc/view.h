@@ -26,6 +26,7 @@ void figure_pose(const Figure *f, int far, float time, float way, float walk, co
 typedef struct { int figure; float at[3], turn, walk, time, way; } Person;      /* turn: radians, 0 looks along x */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
+void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */
 void stage_look(const float *from, const float *at);
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
 int  stage_wide(const char *s, int n);

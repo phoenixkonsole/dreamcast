@@ -5,13 +5,16 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "..", "demo")]
+import alltag  # noqa: E402
 import morgenau  # noqa: E402
 import test_vm as T  # noqa: E402
 from assembler import Maker  # noqa: E402
@@ -27,10 +30,12 @@ def host(tmp_path_factory):
     exe = tmp_path_factory.mktemp("host") / "host"
     subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", f"{DC}/pr.c", f"{DC}/host.c", "-lm", "-o", exe], check=True)
 
-    def go(data, mode, script, ok=True):
+    def go(data, mode, script, ok=True, land=None):
         (exe.parent / "f").write_bytes(data)
         (exe.parent / "s").write_text(script)
-        r = subprocess.run([exe, exe.parent / "f", mode, exe.parent / "s"], capture_output=True, text=True, timeout=50, env={"ASAN_OPTIONS": "detect_leaks=0"})
+        if land:
+            (exe.parent / "g").write_bytes(land)
+        r = subprocess.run([exe, exe.parent / "f", mode, exe.parent / "s"] + [exe.parent / "g"] * bool(land), capture_output=True, encoding="latin-1", timeout=50, env={"ASAN_OPTIONS": "detect_leaks=0"})
         assert "Sanitizer" not in r.stderr and "runtime error" not in r.stderr, r.stderr[-1500:]
         if ok:
             assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
@@ -135,10 +140,9 @@ def test_numbers(host):
         check(host, vm, o, [f"Go 2 {a} {b}"], [None])
 
 
-def test_village(host):
-    """A whole morning: the same words at the same moment and everybody at the same place."""
-    w = morgenau.build()
-    data, script, places, words = morgenau.pack(w), [], [], []
+def together(host, w, data, play, land=None):
+    """Plays here and there: the same words at the same moment and everybody at the same place."""
+    script, places, words = [], [], []
     step, press, pressed, count = w.step, w.press, [0], [0]
 
     def one(dt):
@@ -151,18 +155,62 @@ def test_village(host):
 
     def use(action):
         press(action)
-        pressed[0] = 1
+        pressed[0] = 2 if action == "Eat" else 1
         words.extend((count[0], s) for s in w.vm.output[len(words):])
     w.step, w.press = one, use
-    for _ in morgenau.morning(w):
-        pass
-    out = host(data, "play", "\n".join(script))
+    play()
+    one(1 / 30)                                 # what was pressed last is told with the next step
+    out = host(data, "play", "\n".join(script), land=land)
     assert [(int(a), b) for a, b in (re.match(r"say (\d+) [^:]*: (.*)", l).groups() for l in out if l.startswith("say"))] == words
     got = [[float(v) for v in l.split()[2:]] for l in out if l.startswith("at ")]
-    assert len(got) == len(places) > 100
-    far = max(abs((p - q + 180) % 360 - 180 if i % 3 == 2 else p - q) for a, b in zip(got, places) for i, (p, q) in enumerate(zip(a, b)))
+    assert len(got) == len(places)
+    far = max(abs((p - q + 180) % 360 - 180 if i % 3 == 2 else p - q) for a, b in zip(got, places) for i, (p, q) in enumerate(zip(a, b)) if abs(q) < 1e5)
     assert far < 0.5
     assert out[-1] == "warnings 0 missing 0"
+    return words, places
+
+
+def test_village(host):
+    """A whole morning"""
+    w = morgenau.build()
+    _, places = together(host, w, morgenau.pack(w), lambda: list(morgenau.morning(w)))
+    assert len(places) > 100
+
+
+def land():
+    """Hills, kerbs, a wall with a gap and a bench"""
+    y, x = np.mgrid[:120, :120]
+    h = (np.sin(x / 17) * 60 + y).astype(np.int16)
+    h[40:43] += 20
+    h[:, 80] = -32768
+    h[55:62, 80] = h[55:62, 79]
+    h[60:62, 50:54] = -32767
+    return h, (-3000.0, -3000.0), 50.0
+
+
+@pytest.mark.parametrize("new", [False, True])
+def test_everyday_life_on_a_converted_ground(host, new):
+    h, low, cell = land()
+    w = alltag.build(h, low, cell, (0.0, 0.0, 0.0), 2, new)
+    data, me = alltag.pack(w), w.player.vars
+
+    def day():
+        for name, coins, carries in (("Ines", 0, "None"), ("Juri", 0, "Paket"), ("Ines", 0, "Paket"), ("Frau Okafor", 5, "None"), ("Frau Okafor", 5, "None"), ("Ines", 3, "Brot")):
+            assert alltag.visit(w, name)
+            assert (me["Coins"], me["Carries"]) == (coins, carries), name
+        w.step(1 / 30)
+        weak = me["Strength"]
+        w.press("Eat")
+        assert weak < 60 and me["Strength"] == 100 and me["Carries"] == "None"
+    words, places = together(host, w, data, day, struct.pack("<iifff", h.shape[1], h.shape[0], *low, cell) + h.tobytes())
+    assert len(words) == 7 and len(places) > 15
+    for o in [w.player, *w.people.values()]:
+        assert o.place.f["Z"] == w.ground(o.place.f["X"], o.place.f["Y"]) > -32767
+    w.clock.vars["Hour"] = 23.99               # and tomorrow the same again
+    while w.clock.vars["Day"] < 2:
+        w.step(1 / 30)
+    w.step(1 / 30)
+    assert w.people["Juri"].vars["Gives"] == "Paket" and w.people["Frau Okafor"].vars["Wants"] == "Paket"
 
 
 def test_damaged_files(host):
