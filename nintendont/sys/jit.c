@@ -26,7 +26,7 @@ void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
 typedef struct { u32 pc; const void *code; } Place;
-#define TABLES 5                                    /* a program does not use all kinds */
+#define TABLES 6                                    /* as many kinds as the hungriest program found so far uses; one less is emptied once a picture there */
 static Place pool[TABLES][1 << J_HASH] __attribute__((aligned(32))), *table[8];
 Place *jit_table;
 static void empty(Place *t);
