@@ -1491,6 +1491,7 @@ void D3D_RenderHUDString_Clipped(char *stringPtr, int x, int y, int colour)
 	}
 }
 
+int HUDStringLimit;	/* longer ones get narrower letters */
 void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour)
 {
 	int x, length = 0, scale = HUDScaleFactor;
@@ -1507,8 +1508,8 @@ void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour
 		length += AAFontWidths[(unsigned char)*ptr++];
 	}
 	/* the names of the ammunition stand 80 points beside each other */
-	if (length > 76)
-		scale = MUL_FIXED(scale, DIV_FIXED(76, length));
+	if (HUDStringLimit && length > HUDStringLimit)
+		scale = MUL_FIXED(scale, DIV_FIXED(HUDStringLimit, length));
 	length = MUL_FIXED(scale, length);
 
 	x = centreX - length / 2;

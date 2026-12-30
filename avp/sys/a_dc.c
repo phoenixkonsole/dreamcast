@@ -20,6 +20,7 @@ const char *a_base = A_BASE "/";
 static uint32_t *stackEnd;
 static char *steps;         /* buttons for tests, see a_host.c */
 static int frame;
+static void readNote( void );
 
 #ifdef A_WATCH
 /* make EXTRA=-DA_WATCH=23: where the game is, every so many ms; written at the end of a test */
@@ -97,6 +98,7 @@ void A_SysInit( void )
 #endif
 	steps = text( "/cd/avp.steps" );
 	A_SaveInit();
+	readNote();
 }
 int A_Milliseconds( void ) { return (int)timer_ms_gettime64(); }
 
@@ -168,6 +170,7 @@ void A_Frame( void )
 	}
 }
 
+static int atOnce;
 /* ---- controller */
 static float curve( int v )
 {
@@ -195,6 +198,11 @@ int A_Pad( float *x, float *y )
 		*x = curve( c->joyx );
 		*y = curve( c->joyy );
 		pad |= ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
+	}
+	if ( atOnce && frame > 2 )      /* the first line of the menu is this demo */
+	{
+		pad |= frame < 6 ? PAD_A : 0;
+		atOnce = frame < 6;
 	}
 	return pad | A_Steps( steps, frame, x, y );
 }
@@ -248,7 +256,20 @@ void AC_Set( int ch, int rate, int volume, int pan )
 }
 void AC_Stop( int ch ) { order( ch, AICA_CH_CMD_STOP, 0, 0, 0, 0, 0, 0 ); }
 
-/* ---- the other demo is a program of its own */
+/* ---- the other demo is a program of its own. A note for it stays in memory that IP.BIN used and
+ * nobody uses now: start at once, and how difficult. */
+extern int A_Difficulty;
+#define NOTE ( (volatile uint32_t *)0x8c00f000 )
+#define NOTE_SAYS 0x41765021
+static void readNote( void )
+{
+	if ( NOTE[0] == NOTE_SAYS && NOTE[1] < 3 )
+	{
+		A_Difficulty = NOTE[1];
+		atOnce = 1;
+	}
+	NOTE[0] = 0;
+}
 int A_OtherGame( int start )
 {
 	static const char other[] =
@@ -270,6 +291,9 @@ int A_OtherGame( int start )
 		{
 			fs_close( f );
 			snd_shutdown();
+			NOTE[0] = NOTE_SAYS;
+			NOTE[1] = A_Difficulty;
+			dcache_flush_range( (uint32_t)NOTE, 32 );
 			arch_exec( p, n );
 		}
 		A_Fatal( "The other demo cannot be read" );

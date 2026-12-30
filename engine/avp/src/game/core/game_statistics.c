@@ -2224,7 +2224,7 @@ extern void DoStatisticsScreen(int completed_level)
 
 	/* Unlock a cheat mode? */
 	
-	if (NotCheating) {
+	if (0) {	/* the demo has no levels for them */
 		if (targets) {
 			if (targets==targetspassed) {
 				if (LevelStatsTargets[AvP.Difficulty][level_num].CheatModeToActivate!=CHEATMODE_NONACTIVE) {

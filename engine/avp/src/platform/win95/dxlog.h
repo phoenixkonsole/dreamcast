@@ -37,6 +37,14 @@ void dx_strf_log(char const * fmt, ...);
 */
 #endif
 
+#ifdef __DREAMCAST__	/* nobody reads them there */
+#undef LOGDXERR
+#undef LOGDXSTR
+#undef LOGDXFMT
+#define LOGDXERR(error) (void)0
+#define LOGDXSTR(str) (void)0
+#define LOGDXFMT(args) (void)0
+#endif
 
 #ifdef __cplusplus
 }

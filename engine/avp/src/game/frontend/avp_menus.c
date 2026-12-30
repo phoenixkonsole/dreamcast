@@ -234,6 +234,7 @@ static const char* MultiplayerConfigurationName=0; //ditto
 extern int DebuggingCommandsActive;
 
 extern int A_Difficulty;
+extern void Show_WinnerScreen(void);
 extern int A_OtherGame(int start);	/* avp/sys: is it on the disc? does not return when started */
 extern void A_OnlyOneGame(void);
 /* there is one player; the settings are on the memory card */
@@ -310,8 +311,10 @@ int AvP_MainMenus(void)
 
 	if(AvP.LevelCompleted && CheatMode_Active == CHEATMODE_NONACTIVE && !DebuggingCommandsActive)
 	{
-		HandlePostGameFMVs();
-		OkayToPlayNextEpisode();
+		/* the demo has one level: its last picture, then back to the start */
+		SaveUserProfile(UserProfilePtr);
+		Show_WinnerScreen();
+		SetupNewMenu(AVPMENU_MAIN);
 		AvP.LevelCompleted = 0;
 		AvPMenus.MenusState = MENUSSTATE_MAINMENUS;
 	}
@@ -823,14 +826,7 @@ static void SetupNewMenu(enum AVPMENU_ID menuID)
 					SetupNewMenu(AVPMENU_DEBUG_MAIN);
 				}
 			}
-			else
-			{
-				if (AnyCheatModesAllowed())
-				{
-					// turn on cheats
-					SetupNewMenu(AVPMENU_MAIN_WITHCHEATS);
-				}
-			}
+			/* the menu with the cheats leads to levels the demo does not have */
 			break;
 		}
 		

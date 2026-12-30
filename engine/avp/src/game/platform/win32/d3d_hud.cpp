@@ -29,6 +29,7 @@ extern "C" {
 #include "language.h"
 
 
+extern int HUDStringLimit;
 extern void D3D_RenderHUDString_Centred(char *stringPtr, int centreX, int y, int colour);
 extern void D3D_RenderHUDNumber_Centred(unsigned int number,int x,int y,int colour);
 
@@ -102,7 +103,7 @@ int AAFontImageNumber;
 int WaterShaftImageNumber;
 
 
-int HUDScaleFactor;
+int HUDScaleFactor = ONE_FIXED;	/* the alien has no such HUD, but texts */
 
 static struct HUDFontDescTag HUDFontDesc[] =
 {
@@ -843,6 +844,7 @@ void Render_MarineAmmo(enum TEXTSTRING_ID ammoText, enum TEXTSTRING_ID magazines
 	int xCentre = MUL_FIXED(HUDLayout_RightmostTextCentre,HUDScaleFactor)+ScreenDescriptorBlock.SDB_Width;
 	if(!primaryAmmo) xCentre+=MUL_FIXED(HUDScaleFactor,HUDLayout_RightmostTextCentre*2);
 
+	HUDStringLimit = 76;
 	D3D_RenderHUDString_Centred
 	(
 		GetTextString(ammoText),
@@ -871,6 +873,7 @@ void Render_MarineAmmo(enum TEXTSTRING_ID ammoText, enum TEXTSTRING_ID magazines
 		ScreenDescriptorBlock.SDB_Height - MUL_FIXED(HUDScaleFactor,HUDLayout_Rounds_TopY),
 		HUDLayout_Colour_BrightWhite
 	);
+	HUDStringLimit = 0;
 	D3D_RenderHUDNumber_Centred
 	(
 		rounds,
