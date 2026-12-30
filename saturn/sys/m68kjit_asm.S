@@ -199,4 +199,23 @@ _m68_ww:
 2:	WRITE ww
 	.align 2
 _m68_wl:
-	WRITE wl
+	tst	r11,r0
+	bf	2f
+	tst	#1,r0
+	bf	2f
+	add	#2,r0
+	mov.w	@(r0,r12),r2
+	xor	r1,r2
+	extu.w	r2,r2
+	tst	r2,r2
+	bf/s	2f
+	add	#-2,r0
+	mov.w	@(r0,r12),r2
+	shll16	r2
+	xor	r1,r2
+	shlr16	r2
+	tst	r2,r2
+	bf	2f
+	rts
+	nop
+2:	WRITE wl

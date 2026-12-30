@@ -26,3 +26,5 @@ void disc_music(const DiscTrack *t, u32 fad, u32 end);  /* called as long as mus
 void disc_music_stop(void);
 int disc_tray(void);                           /* 0: closed */
 extern int disc_patient;         /* 1: disc_data waits for the drive, for directories */
+extern u32 (*disc_left)(void);   /* how much memory is free, if somebody knows */
+void disc_let_go(void);          /* gives back the memory with the directories */

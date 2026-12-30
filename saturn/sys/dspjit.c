@@ -31,7 +31,7 @@ enum { FZ = 1, FS = 2, FC = 4 };
 
 #define SLOTS 6                                 /* Shining Force III changes between 5 all the time */
 #define SIZE (20 << 10)
-typedef struct { u32 sum; int used, bad; u8 wants[257]; u16 *code, *o; void *table[256]; } Program;
+typedef struct { u32 sum; int used, bad; u8 wants[257], simple[256]; u16 *code, *o; void *table[256]; } Program;
 static Program *programs, *now;
 static int debt, clock_;
 int dsp_dirty = 1;
@@ -242,6 +242,189 @@ static void plain(u32 in, int want) {
 		if (over) land(over);
 	}
 }
+
+/* ---- sums of products. Programs that multiply matrices are rows of them: numbers from two banks into RX and RY, their product into P,
+ * P to A, and the middle 32 bits to a bank. Where the places in the banks are known when it is translated, nothing of that is done one by
+ * one: what is in RX, RY, P and A is only noted, and a sum becomes mac.l @r+,@r+. The first instructions of such a run compare the places
+ * with those it was made for; if they are others, it is made again without all this. r9 to r12 point into the banks meanwhile */
+enum { REG, CELL, CONST, ZERO = 0 };
+typedef struct { u8 k; u32 v; } Value;           /* CELL: where; CONST: the number */
+typedef struct { Value a, b; } Product;
+static struct { int on, places, turn; int ct[4], was[4]; u32 at[4]; int last[4]; Value x, y; int plazy; Product p; int areg, n; Product t[6]; } F;     /* places: r9 to r12 are those of the program */
+static s32 same[4][32] __attribute__((aligned(32))); static int sames;
+static int row_of(u32 v) {
+	for (int i = 0; i < sames; i++) if ((u32)same[i][0] == v) return i;
+	if (sames == 4) return -1;
+	for (int k = 0; k < 32; k++) same[sames][k] = v;
+	return sames++;
+}
+static u32 cell(int b) { return (u32)&ScuDsp->MD[b][F.ct[b]]; }
+static void pointers(void) { if (F.places) { F.places = 0; for (int i = 0; i < 4; i++) F.at[i] = 0; } }
+static int point(u32 a, int not) {            /* one of r9 to r12 that points to it */
+	int best = -1, least = 65; pointers();
+	for (int i = 0; i < 4; i++) if (i != not && F.at[i]) { const int d = abs((int)(a - F.at[i])); if (d < least) least = d, best = i; }
+	if (best >= 0) { if (least) E(0x7900 + (best << 8) | (a - F.at[best] & 255)); }
+	else {
+		for (int i = 0; i < 4; i++) if (i != not && (best < 0 || !F.at[i] || (F.at[best] && F.last[i] < F.last[best]))) best = i;
+		number(a, 9 + best);
+	}
+	F.at[best] = a; F.last[best] = ++F.turn; return best;
+}
+static int near(u32 a, int *by) {             /* without moving it, if one is not far */
+	pointers();
+	for (int i = 0; i < 4; i++) if (F.at[i] && a - F.at[i] <= 60) { *by = a - F.at[i] >> 2; F.last[i] = ++F.turn; return i; }
+	*by = 0; return point(a, -1);
+}
+static void load(Value v, int r) { int by; if (v.k == CONST) number(v.v, r); else if (v.k == CELL) { const int i = near(v.v, &by); OP(0x5000 | by, r, 9 + i); } }
+static void store(int r, u32 a) { int by; const int i = near(a, &by); OP(0x1000 | by, 9 + i, r); }
+static u32 where(Value v) {
+	if (v.k == CELL) return v.v;
+	const u32 row = (u32)same[row_of(v.v)]; pointers();
+	for (int i = 0; i < 4; i++) if (F.at[i] >= row && F.at[i] < row + 128) return F.at[i];
+	return row;
+}
+static void sum(void) {                       /* A in MACH, MACL */
+	if (F.areg) { E(0x431A); E(0x440A); } else E(0x0028);
+	for (int i = 0; i < F.n; i++) {
+		const int a = point(where(F.t[i].a), -1), b = point(where(F.t[i].b), a);
+		OP(0x000F, 9 + b, 9 + a); F.at[a] += 4; F.at[b] += 4;
+	}
+}
+static void real_a(void) {
+	if (F.areg && !F.n) return;
+	if (!F.n) { MOVI(0, 3); MOVI(0, 4); } else { sum(); E(0x031A); E(0x040A); }
+	F.areg = 1; F.n = 0;
+}
+static void real_p(void) { if (F.plazy) { load(F.p.a, 0); load(F.p.b, 1); OP(0x300D, 1, 0); E(0x051A); E(0x060A); F.plazy = 0; } }
+static void real_x(void) { load(F.x, 7); F.x.k = REG; }
+static void real_y(void) { load(F.y, 8); F.y.k = REG; }
+static void place_known(int i) { MOVI(F.ct[i] * 4, 9 + i); if (F.ct[i] > 31) OP(0x600C, 9 + i, 9 + i); F.was[i] = F.ct[i]; }
+static void settle(void) {                    /* everything is where it is without all this */
+	if (!F.on) return;
+	real_a(); real_p(); real_x(); real_y();
+	for (int i = 0; i < 4; i++) if (!F.places || F.was[i] != F.ct[i]) place_known(i);
+	F.places = 1;
+}
+static int in_range(Value v, u32 a, u32 n) { return v.k == CELL && v.v - a < n; }
+static int noted(u32 a, u32 n) {              /* is one of these numbers still to be read? */
+	if (in_range(F.x, a, n) || in_range(F.y, a, n) || (F.plazy && (in_range(F.p.a, a, n) || in_range(F.p.b, a, n)))) return 1;
+	for (int i = 0; i < F.n; i++) if (in_range(F.t[i].a, a, n) || in_range(F.t[i].b, a, n)) return 1;
+	return 0;
+}
+static int short_operation(u32 in, int want) {      /* 0: not one for this */
+	const int a = in >> 26, x = in >> 23 & 7, y = in >> 17 & 7, s = in >> 20 & 7, t = in >> 14 & 7, bus = in >> 12 & 3, from = bus == 3 ? in & 15 : 0, to = in >> 8 & 15;
+	if ((a && a != 6) || (a && want) || (x & 3) == 3 || (y & 3) == 3) return 0;
+	if (bus && !(to < 5 || (bus == 1 && to > 11))) return 0;
+	if (from == 9 || from > 10) return 0;
+	/* an earlier P in registers goes to A in registers: only when the old A is not wanted any more */
+	const int keeps = !(y & 3), adds = a == 6 && ((y & 3) == 2 || from == 10);
+	if (adds && (keeps || (F.plazy && F.n == 6))) return 0;
+	if (from == 10 && keeps && F.n) return 0;
+	int inc = 0; if (x & 4) inc |= (s >> 2) << (s & 3); if (y & 4) inc |= (t >> 2) << (t & 3);
+	if (bus && to < 4) {                         /* what is overwritten must not be waited for */
+		const u32 w = (u32)&ScuDsp->MD[to][(F.ct[to] + (inc >> to & 1)) & 63];
+		if (noted(w, 4) || ((x & 4) && cell(s & 3) == w) || ((y & 4) && cell(t & 3) == w)) return 0;
+	}
+	const int multiply = (x & 3) == 2, lazy = multiply && F.x.k != REG && F.y.k != REG && !(F.x.k == CONST && F.y.k == CONST)
+		&& (F.x.k != CONST || row_of(F.x.v) >= 0) && (F.y.k != CONST || row_of(F.y.v) >= 0);
+	if (adds) {
+		if (F.plazy) F.t[F.n++] = F.p;
+		else { real_a(); E(8); OP(0x300E, 3, 5); OP(0x300E, 4, 6); }
+	}
+	int result = 0;                              /* ALH in r1 */
+	if (from == 10) {
+		if (!F.n && F.areg) { MOV(3, 1); OP(0x200D, 1, 4); }
+		else { sum(); if ((y & 3) == 2 || keeps) { E(0x031A); E(0x040A); MOV(3, 1); OP(0x200D, 1, 4); F.areg = 1; F.n = 0; } else { E(0x000A); E(0x011A); OP(0x200D, 1, 0); } }
+		result = 1;
+	}
+	if (multiply) {
+		if (lazy) { F.plazy = 1; F.p.a = F.x; F.p.b = F.y; }
+		else { const int keep = result; if (keep) MOV(1, 2); real_x(); real_y(); OP(0x300D, 7, 8); E(0x051A); E(0x060A); F.plazy = 0; if (keep) MOV(2, 1); }
+	}
+	if (x & 4) { F.x.k = CELL; F.x.v = cell(s & 3); }
+	if (y & 4) { F.y.k = CELL; F.y.v = cell(t & 3); }
+	if ((y & 3) == 1) F.areg = F.n = 0;
+	for (int n = 0; n < 4; n++) if (inc >> n & 1) F.ct[n] = (F.ct[n] + 1) & 63;
+	if (bus == 1) {
+		const int v = (s8)in;
+		if (to == 4) { F.x.k = CONST; F.x.v = v; }
+		else if (to > 11) F.ct[to - 12] = v & 63;
+		else { MOVI(v, 1); store(1, cell(to)); F.ct[to] = (F.ct[to] + 1) & 63; }
+	}
+	if (bus == 3) {
+		if (!result) {
+			Value v = { CELL, cell(from & 3) };
+			if (to == 4) F.x = v; else { load(v, 1); store(1, cell(to)); }
+		} else if (to == 4) { MOV(1, 7); F.x.k = REG; }
+		else store(1, cell(to));
+		if (to < 4) F.ct[to] = (F.ct[to] + 1) & 63;
+		if (from < 8 && from & 4) F.ct[from & 3] = (F.ct[from & 3] + 1) & 63;
+	}
+	return 1;
+}
+static int short_transfer(u32 in) {
+	const int m = in >> 10 & 31, out = m >> 2 & 1, k = in >> 8 & 3, n = in & 255;
+	if (m & ~20 || !n || n > 16 || F.ct[k] + n > 64 || steps[out][in >> 15 & 7] != 1 || yabsys.use_scu_dma_timing) return 0;
+	const u32 from = cell(k); if (!out && noted(from, n * 4)) return 0;
+	const int what = out ? WA0 : RA0;
+	GET(what, 1); E(0x4108); MOV(1, 0); E(0x4029); E(0x4019); E(0x4001); E(0x8803); u16 *const no = o; E(BF);
+	number(0xFFFFF, 0); OP(0x2009, 1, 0);
+	number(0x100000 - 4 - n * 4, 0); OP(0x3006, 1, 0); u16 *const far = o; E(BT);
+	number((u32)HighWram, 0); OP(0x300C, 1, 0);
+	if (!(m & 16)) { GET(what, 0); E(0x7000 | n); PUT(0, what); }
+	const int p = 9 + point(from, -1);
+	for (int i = 0; i < n; i += 2) {              /* two at a time, a load takes a moment */
+		const int two = i + 1 < n;
+		if (out) { OP(0x5000 | i, 0, p); if (two) OP(0x5001 | i, 2, p); } else { OP(0x5000 | i, 0, 1); if (two) OP(0x5001 | i, 2, 1); }
+		OP(0x6009, 0, 0); if (two) OP(0x6009, 2, 2);
+		if (out) { OP(0x1000 | i, 1, 0); if (two) OP(0x1001 | i, 1, 2); } else { OP(0x1000 | i, p, 0); if (two) OP(0x1001 | i, p, 2); }
+	}
+	u16 *const over = o; E(0xA000); E(9);
+	land(no); land(far);
+	for (int i = 0; i < 4; i++) place_known(i);
+	call_dma(in);
+	*over |= (o - over - 2) & 0xFFF;
+	F.places = 0; for (int i = 0; i < 4; i++) F.at[i] = 0;
+	F.ct[k] = (F.ct[k] + n) & 63; return 1;
+}
+/* after an instruction that was translated alone: are the places still known? */
+static void follow(u32 in) {
+	const int k = kind(in);
+	if (k == DMA) { if (in >> 10 & 31 & ~20) F.on = 0; else F.ct[in >> 8 & 3] = (F.ct[in >> 8 & 3] + in) & 63; return; }
+	if (k == LOAD) { const int d = in >> 26 & 15; if (d < 4) { if (condition(in) > 0) F.on = 0; else if (!condition(in)) F.ct[d] = (F.ct[d] + 1) & 63; } return; }
+	if (k != OPS) return;
+	const int x = in >> 23 & 7, y = in >> 17 & 7, s = in >> 20 & 7, t = in >> 14 & 7, bus = in >> 12 & 3, to = in >> 8 & 15, from = in & 15; int inc = 0;
+	if (x & 4 || (x & 3) == 3) inc |= (s >> 2) << (s & 3);
+	if (y & 4 || (y & 3) == 3) inc |= (t >> 2) << (t & 3);
+	for (int n = 0; n < 4; n++) if (inc >> n & 1) F.ct[n] = (F.ct[n] + 1) & 63;
+	if (bus != 1 && bus != 3) return;
+	if (to < 4) F.ct[to] = (F.ct[to] + 1) & 63;
+	if (to > 11) { if (bus == 1) F.ct[to - 12] = in & 63; else F.on = 0; }
+	if (bus == 3 && from < 8 && from & 4) F.ct[from & 3] = (F.ct[from & 3] + 1) & 63;
+}
+static void one(u32 in, int want) {
+	if (F.on) {
+		if (kind(in) == OPS && short_operation(in, want)) return;
+		if (kind(in) == DMA && short_transfer(in)) return;
+		if (kind(in) == NOTHING) return;
+		settle();
+	}
+	plain(in, want); if (F.on) { follow(in); memcpy(F.was, F.ct, sizeof F.was); }
+}
+static int worth_it(int pc) { int n = 0; for (int i = 0; i < 100; i++) { const u32 in = ScuDsp->ProgramRam[(pc + i) & 255]; if (kind(in) >= JUMP) break; if (in >> 26 == 6 && ++n == 6) return 1; } return 0; }
+static void begin(int pc) {                   /* the places have to be those of now */
+	u16 *no[4];
+	F.on = !now->simple[pc] && worth_it(pc); if (!F.on) return;
+	for (int i = 0; i < 4; i++) {
+		F.ct[i] = F.was[i] = D.ct[i] >> 2 & 63; MOVI(F.ct[i] * 4, 0); if (F.ct[i] > 31) E(0x600C);
+		OP(0x3000, 0, 9 + i); no[i] = o; E(BF);
+	}
+	u16 *const over = o; E(0xA000); E(9);
+	for (int i = 0; i < 4; i++) land(no[i]);
+	MOVI(pc, 0); PUT(0, PC); MOVI(4, 0); PUT(0, ENDED); number((u32)dsp_leave, 1); E(0x412B); E(9);
+	*over |= (o - over - 2) & 0xFFF;
+	F.places = 1; F.x.k = F.y.k = REG; F.plazy = F.n = 0; F.areg = 1;
+}
 static void leave_with(int pc, int n) { if (n) E(0x7D00 | (-n & 255)); MOVI(pc, 0); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9); }
 static void go(int to, int n) {               /* to < 0: to where PC says */
 	E(0x7D00 | (-n & 255));
@@ -254,26 +437,27 @@ static void go(int to, int n) {               /* to < 0: to where PC says */
 }
 static void stop(u32 in, int pc, int n) { number(1 | (in >> 27 & 1) << 1 | pc << 8, 0); PUT(0, ENDED); leave_with(pc + 1, n); }
 static void run(int pc) {
-	int n = 0; u16 *const start = o;
+	int n = 0; u16 *const start = o; F.on = 0;
 	for (int first = 1; ; first = 0, pc = (pc + 1) & 255) {
 		if (o > end || failed) { failed = 1; return; }
 		if (npool && (o - pool[0].at > 260 || npool > 40)) put_pool(1);
-		if (!first && now->table[pc] != dsp_leave) { go(pc, n); break; }
-		if (n > 100) { go(pc, n); break; }
-		if (first) now->table[pc] = start;
+		if (!first && now->table[pc] != dsp_leave) { settle(); go(pc, n); break; }
+		if (n > (F.on ? 120 : 100)) { settle(); go(pc, n); break; }
+		if (first) { now->table[pc] = start; begin(pc); }
 		const u32 in = ScuDsp->ProgramRam[pc]; const int k = kind(in);
 		n++;
-		if (k == STOP) { stop(in, pc, n); break; }
-		if (loads(in)) { plain(in, now->wants[256]); leave_with((pc + 1) & 255, n); break; }
-		if (k != JUMP && k != LOOP) { plain(in, now->wants[(pc + 1) & 255]); continue; }
-		int to = in & 255, c = 0; u16 *over = NULL;
+		if (k == STOP) { settle(); stop(in, pc, n); break; }
+		if (loads(in)) { settle(); plain(in, now->wants[256]); leave_with((pc + 1) & 255, n); break; }
+		if (k != JUMP && k != LOOP) { one(in, now->wants[(pc + 1) & 255]); continue; }
+		settle();
+		int to = in & 255, c = 0; u16 *over = NULL; const int on = F.on; F.on = 0;
 		if (k == LOOP) {
 			to = in & 0x8000000 ? pc : -1;
 			GET(LOP, 0); OP(0x2008, 0, 0); over = o; E(BT); E(0x70FF); PUT(0, LOP);
 			if (to < 0) { GET(TOP, 0); PUT(0, PC); }        /* the next instruction may change it */
 		} else {
-			if ((c = condition(in)) < 0) continue;
-			if (in >> 30 == 3 && (in >> 19 & 0x7F) == 0x48 && to == pc) continue;      /* waits for a transfer to begin: they are over at once */
+			if ((c = condition(in)) < 0) { F.on = on; continue; }
+			if (in >> 30 == 3 && (in >> 19 & 0x7F) == 0x48 && to == pc) { F.on = on; continue; }      /* waits for a transfer to begin: they are over at once */
 			if (c) over = unless(c);
 			if (in >> 30 == 2) { MOVI(pc + 1, 0); E(0x600C); PUT(0, TOP); }
 		}
@@ -287,12 +471,12 @@ static void run(int pc) {
 			}
 			if (second) go(to, n + 1);
 			if (!over) break;
-			land(over); continue;
+			land(over); F.on = on; continue;
 		}
 		if (s == JUMP || s == LOOP || s == STOP || loads(slot)) { failed = 1; return; }
 		plain(slot, now->wants[to < 0 ? 256 : to]); go(to, n + 1);
 		if (!over) break;
-		land(over);
+		land(over); F.on = on;
 	}
 	put_pool(0);
 }
@@ -339,7 +523,7 @@ static void choose(void) {                    /* the program has changed: is it 
 		if (p->used && p->sum == sum) { now = p; p->used = clock_; return; }
 		if (p->used < old->used) old = p;
 	}
-	now = old; now->sum = sum; now->used = clock_; now->bad = 0; clear(now); find_wanted(now->wants);
+	now = old; now->sum = sum; now->used = clock_; now->bad = 0; memset(now->simple, 0, sizeof now->simple); clear(now); find_wanted(now->wants);
 }
 /* Goes on with the program for so many instructions. The result are those that are left for the interpreter */
 int dsp_run(int count) {
@@ -372,6 +556,7 @@ int dsp_run(int count) {
 			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
 		}
 		dsp_enter(&D, now->table[D.pc]);
+		if (D.ended == 4) { D.ended = 0; now->simple[D.pc & 255] = 1; clear(now); }      /* other places than when it was translated */
 		if (dsp_dirty) { choose(); D.table = now->table; if (now->bad) break; }      /* it has loaded another one */
 	}
 	s->PC = D.pc; s->ProgControlPort.part.Z = !D.z; s->ProgControlPort.part.S = D.s >> 31; s->ProgControlPort.part.C = D.c != 0;

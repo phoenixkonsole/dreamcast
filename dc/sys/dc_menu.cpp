@@ -68,6 +68,7 @@ void rect(int x, int y, int w, int h, unsigned color, float z = 2) {
 
 float textZ = 3;
 const char credit[] = "Dreamcast Port by Pascal Papara";
+const char testers[] = "Tested by Carlos David Cuello and Eric Peters";
 
 void text(int x, int y, int scale, const char *s, unsigned color) {
     for (; *s; ++s, x += 6 * scale) {
@@ -298,7 +299,8 @@ void pcDraw() {
         dcPad_t pad;
         DC_MenuState(pad);
         text(24,20,2,pad.connected ? "D PAD OR STICK  MOVE     A  SELECT" : "CONNECT CONTROLLER",pad.connected ? muted : 0xffff5031);
-        text((640-int(sizeof(credit)-1)*12)/2,382,2,credit,white);
+        text((640-int(sizeof(credit)-1)*12)/2,366,2,credit,white);
+        text((640-int(sizeof(testers)-1)*12)/2,386,2,testers,muted);
     } else if (page == Controls) {
         rect(30,60,580,340,0xff101924);
         rect(30,60,580,3,focus,2.5f);
@@ -327,9 +329,10 @@ void pcDraw() {
                 text(60,184+i*23,2,labels[i],i == setting ? white : muted);
             }
         } else if (page == Credits) {
-            text(55,205,2,credit,white);
-            text(55,238,2,"ID SOFTWARE     DHEWM3",muted);
-            text(55,271,2,"KALLISTIOS",muted);
+            text(55,194,2,credit,white);
+            text(55,216,2,testers,white);
+            text(55,249,2,"ID SOFTWARE     DHEWM3",muted);
+            text(55,282,2,"KALLISTIOS",muted);
         } else if (page == Exit) text(55,218,2,"A  CONFIRM EXIT",white);
         else text(55,218,2,selected==0 ? "AREA FILE MISSING OR INVALID" :
             selected==1 ? savedGame ? savedGame : "NO SAVED GAMES" : "SINGLE PLAYER BUILD",white);

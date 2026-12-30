@@ -159,6 +159,7 @@ static int differs(sh2regs_struct r, int say) {
 }
 /* mistakes there have been, and the divider with numbers of every size */
 static void code(const u16 *c, int n) { memcpy(prog, c, n * 2); len = n; put(); }
+static int places_of[4];
 static int special(void) {
 	int bad = 0;
 	/* a constant next to a jump counts from the target: bra; mov.l @(0,PC),r1 */
@@ -207,6 +208,24 @@ static int special(void) {
 		for (int j = 0; j < 4; j++) if (((u32)m[j * 2] << 16 | m[j * 2 + 1]) != v) ok = 0;
 		if (!ok) { printf("a row next to the program, %d at %02lx: constant %08lx, %04x %04x .. %04x of %08lx\n", i, (long)at, (long)c->regs.R[9], m[0], m[1], m[7], (long)v); bad++; }
 	}
+	/* loops that copy or fill, of every size and between all places: [mov @Rs+,Rt or mov @Rs,Rt with add]; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd */
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		if (!(i % 10)) {
+			const int size = in(3), fill = !in(4), post = in(2), slot = in(2); int g[4], n = 0;
+			for (int k = 0; k < 4; k++) { again: g[k] = in(15); for (int j = 0; j < k; j++) if (g[j] == g[k]) goto again; }
+			u16 c[12]; if (!fill) c[n++] = 0x6000 | g[2] << 8 | g[0] << 4 | size | post << 2;
+			c[n++] = 0x2000 | g[1] << 8 | g[2] << 4 | size; if (!fill && !post) c[n++] = 0x7000 | g[0] << 8 | 1 << size;
+			if (!slot) c[n++] = 0x7000 | g[1] << 8 | 1 << size;
+			c[n++] = 0x4010 | g[3] << 8; c[n] = (slot ? 0x8F00 : 0x8B00) | (-(n + 2) & 255); n++; if (slot) c[n++] = 0x7000 | g[1] << 8 | 1 << size;
+			c[n++] = 0xAFFE; c[n++] = 9; code(c, n); places_of[0] = g[0]; places_of[1] = g[1]; places_of[2] = g[3]; places_of[3] = size;
+		}
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25F00000 - 0x1000 };
+		const u32 k = places_of[3], from = where[in(4)] + 400 + in(0x1400), to = in(3) ? where[in(4)] + in(0x1800) : from + in(200) - 100;
+		r = start(0); r.PC = CODE; r.R[places_of[0]] = from >> k << k; r.R[places_of[1]] = to >> k << k; r.R[places_of[2]] = 1 + in(in(2) ? 12 : 3500 >> k);
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop that copies, %d: %08lx to %08lx, %lx of %d\n", i, (long)r.R[places_of[0]], (long)r.R[places_of[1]], (long)r.R[places_of[2]], 1 << places_of[3]); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
+	}
+	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a program that starts in the middle of a word whose other half is a variable, and changes: mov #n,r3; mov.w @(PC),r9; bra */
 	static const u16 half[] = { 0, 0xE300, 0x9904, 0xAFFE, 9, 9, 9, 9, 0, 9 };
 	code(half, 10); extern u32 jit_c_ww(SH2_struct *sh, u32 a, u32 v);
@@ -215,6 +234,16 @@ static int special(void) {
 		jit_c_ww(MSH2, CODE + 2, 0xE300 | n); jit_c_ww(MSH2, CODE, rnd()); if (in(2)) jit_c_ww(MSH2, CODE + 16, v);
 		r = start(0); r.PC = CODE + 2; MSH2->regs = r; MSH2->cycles = 0; SH2Jit.Exec(MSH2, 1000);
 		if (MSH2->regs.R[3] != n || MSH2->regs.R[9] != (u32)(s32)*(s16 *)(HighWram + ((CODE + 16) & 0xFFFFF))) { printf("half a word, %d: %lx should be %lx, constant %lx\n", i, (long)MSH2->regs.R[3], (long)n, (long)MSH2->regs.R[9]); bad++; }
+	}
+	/* a function that is too long to become part of its callers and gets other instructions, one of nine sets, for one or many calls:
+	 * bsr; mov #1,r1; bsr; nop; bra. The function: mov #a,r3; ..; add #b,r3; ..; add r3,r8; ..; rts; nop. Sometimes it is written as a whole, with another end */
+	for (int i = 0, a = 0, b = 0, end = 0, calls = 0; i < 4000 && bad < 6; i++) {
+		static const u16 twice[] = { 0xB07E, 0xE101, 0xB07C, 9, 0xAFFE, 9 };
+		if (!(i % 400)) { for (int j = 0; j < 0xC0; j++) prog[j] = 9; memcpy(prog, twice, sizeof twice); prog[0x80] = 0xE300 | a; prog[0x84] = 0x7300 | b; prog[0x86] = 0x383C; prog[0xB0] = 0x7900 | (end = i / 400); prog[0xB1] = 0xB; len = 0xC0; put(); }
+		if (--calls < 0) { calls = in(3) ? 0 : in(12); if (in(3)) jit_c_ww(MSH2, CODE + 0x100, 0xE300 | (a = in(3))); if (in(3)) jit_c_ww(SSH2, CODE + 0x108, 0x7300 | (b = in(3) * 8)); }
+		SH2_struct *c = in(4) ? MSH2 : SSH2; r = start(0); r.PC = CODE; c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000);
+		if (c->regs.R[8] != r.R[8] + 2 * (a + b) || c->regs.R[3] != a + b || c->regs.R[9] != r.R[9] + 2 * end) { printf("a function in variants, %d: %lx should be %lx, end %lx, %lx\n", i, (long)c->regs.R[3], (long)(a + b), (long)(c->regs.R[9] - r.R[9]), (long)(2 * end)); bad++; }
+		static int made; if (i == 100) made = jit_stats.blocks; if (i == 399 && jit_stats.blocks - made > 12) { printf("variants: %d blocks made for them\n", jit_stats.blocks - made); bad++; }
 	}
 	/* addresses that are constants of the program, often right next to it or in its own constant (the one for r11), against the interpreter:
 	 * r4, r5, r6 = @(PC); mov.b r1,@r4; mov.w r2,@r5; mov.l r3,@(4,r6); mov.b @r4,r8; mov.w @r5,r9; mov.l @(4,r6),r10; mov.l @(PC),r11; bra */
@@ -244,22 +273,31 @@ static int special(void) {
 		}
 	}
 	/* films: longs into the memory of the VDP2, some of them there already, new pictures in between. The memory has to be right, and what
-	 * has changed has to be known as changed in this picture, nothing else: mov.l r1..r5,@(d,r6), @(d,r7); bra */
-	static const u16 film[] = { 0x1613, 0x1627, 0x1732, 0x1642, 0x1656, 0x1711, 0xAFFE, 9 }; static const u8 which[][3] = { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } };
-	static u16 is[0x1000 / 2], times[0x1000 / 32]; u16 *const ram = (u16 *)(Vdp2Ram + 0x3000);
+	 * has changed has to be known as changed in this picture, nothing else but the 32 bytes beside it: mov.l r1..r5,@(d,r6), @(d,r7); bra.
+	 * Then downwards: mov.l r1,@-r6; r8; r2; add #-4,r6; mov.l @r7,r4 (that is there, too); mov.l r3,@-r6 */
+	static const u16 films[2][8] = { { 0x1613, 0x1627, 0x1732, 0x1642, 0x1656, 0x1711, 0xAFFE, 9 }, { 0x2616, 0x2686, 0x2626, 0x76FC, 0x6472, 0x2636, 0xAFFE, 9 } };
+	static const s8 whichs[2][6][3] = { { { 6, 1, 3 }, { 6, 2, 7 }, { 7, 3, 2 }, { 6, 4, 2 }, { 6, 5, 6 }, { 7, 1, 1 } }, { { 6, 1, -1 }, { 6, 8, -2 }, { 6, 2, -3 }, { 6, 3, -5 } } };
+	static u16 is[0x1000 / 2], times[0x1000 / 32 + 1]; u16 *const ram = (u16 *)(Vdp2Ram + 0x3000);
 	for (int i = 0; i < 0x800; i++) { is[i] = rnd(); ram[i] = is[i] << 8 | is[i] >> 8; }
-	memset(vdp2_time, 0, sizeof vdp2_time); memset(times, 0, sizeof times); video_now = 5; jit_line[2] = 0; code(film, 8);
-	for (int i = 0; i < 4000 && bad < 6; i++) {
+	SH2Jit.Reset(MSH2);                       /* what it knows about these addresses is from other programs */
+	const int bases = jit_stats.pointers;
+	memset(vdp2_time, 0, sizeof vdp2_time); memset(times, 0, sizeof times); video_now = 5; jit_line[2] = 0;
+	for (int i = 0; i < 8000 && bad < 6; i++) {
+		const int way = i / 1000 & 1, all = way ? 4 : 6; const s8 (*which)[3] = whichs[way]; if (i % 1000 == 0) code(films[way], 8);
 		SH2_struct *c = in(8) ? MSH2 : SSH2; if (!in(5)) { video_now++; jit_line[2] = 0; }
 		static u32 at6 = 0x05E03000, at7 = 0x25E03000; if (in(2)) at6 = (in(4) ? 0x25E03000 : 0x05E03000) + in(120) * 32 + (in(4) ? 0 : in(8) * 4); if (in(2)) at7 = in(3) ? at6 & ~31 : 0x05E03000 + in(120) * 32;
-		r = start(0); r.PC = CODE; r.R[6] = at6; r.R[7] = at7;
-		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4; if (in(5) < 3) r.R[which[k][1]] = (u32)is[o / 2] << 16 | is[o / 2 + 1]; }
-		for (int k = 0; k < 6; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4, v = r.R[which[k][1]]; if (((u32)is[o / 2] << 16 | is[o / 2 + 1]) != v) times[o / 32] = video_now; is[o / 2] = v >> 16; is[o / 2 + 1] = v; }
+		r = start(0); r.PC = CODE; r.R[6] = at6 + way * 32; r.R[7] = at7;
+		for (int k = 0; k < all; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4; if (in(5) < 3) r.R[which[k][1]] = (u32)is[o / 2] << 16 | is[o / 2 + 1]; }
+		for (int k = 0; k < all; k++) { const u32 o = (r.R[which[k][0]] & 0xFFF) + which[k][2] * 4, v = r.R[which[k][1]]; if (((u32)is[o / 2] << 16 | is[o / 2 + 1]) != v) times[o / 32] = video_now; is[o / 2] = v >> 16; is[o / 2 + 1] = v; }
 		c->regs = r; c->cycles = 0; SH2Jit.Exec(c, 1000);
 		int m = -1, t = -1; for (int k = 0; k < 0x800 && m < 0; k++) if (ram[k] != (u16)(is[k] << 8 | is[k] >> 8)) m = k * 2;
-		for (int k = 0; k < 0x80 && t < 0; k++) if (vdp2_time[0x3000 / 32 + k] != times[k]) t = k * 32;
+		for (int k = 0; k < 0x80 && t < 0; k++) {
+			const u16 is = vdp2_time[0x3000 / 32 + k]; if (is == times[k]) continue;
+			if (is == video_now && ((k && times[k - 1] == is) || times[k + 1] == is)) times[k] = is; else t = k * 32;
+		}
 		if (m >= 0 || t >= 0) { printf("a film, %d, picture %d: memory %x, changed %x, addresses %08lx %08lx\n", i, video_now, m, t, (long)at6, (long)at7); bad++; }
 	}
+	if (jit_stats.pointers == bases) { printf("films: no group of words\n"); bad++; }
 	return bad;
 }
 /* The SH-4 stops at odd addresses and Flycast does not, so the replacement is compared with what the processor does at right ones */
@@ -287,6 +325,25 @@ static int odd_test(void) {
 	}
 	return bad;
 }
+/* The DMA of the SH-2: bytes, words, longs, the same value again and again, every kind of memory. Compared with what a byte after the other gives */
+static int dma_test(void) {
+	static const u32 places[] = { 0x06030000, 0x00228000, 0x05E10000, 0x25E10000, 0x05C10000, 0x26030000, 0x07F30000 }; static u8 want[0x1000]; int bad = 0, fast = 0;
+	extern int ScuFillAtOnce(u32, u32, u32, int);
+	for (int i = 0; i < 3000 && bad < 5; i++) {
+		SH2_struct *c = in(2) ? MSH2 : SSH2; const int size = in(3), same = in(2), mask = ~((1 << size) - 1);
+		const u32 a = places[in(same ? 2 : 5)] + (in(0x400) & mask), t = places[in(7)] + 0x800, b = t + (in(0x100) & mask), n = 1 + in(in(3) ? 0x100 : 5);
+		for (int k = 0; k < 0x800; k += 2) { MappedMemoryWriteWordNocache(c, (a & ~0xFFFu) + k, rnd()); MappedMemoryWriteWordNocache(c, t + k, rnd()); }
+		for (int k = 0; k < 0x800; k++) want[k] = MappedMemoryReadByteNocache(c, t + k);
+		for (u32 k = 0; k < n << size; k++) want[b - t + k] = MappedMemoryReadByteNocache(c, a + (same ? k & ~mask : k));
+		if (same) { fast += ScuFillAtOnce(a, b, n << size, size); for (int k = 0; k < 0x800; k += 2) MappedMemoryWriteWordNocache(c, t + k, 0x5555); for (int k = 0; k < 0x800; k++) if ((u32)(k - (b - t)) >= n << size) MappedMemoryWriteByteNocache(c, t + k, want[k]); }
+		if (++video_now > 60000) video_now = 5; memset(vdp2_time, 0, sizeof vdp2_time); vdp2_last = 0;
+		c->onchip.SAR0 = a; c->onchip.DAR0 = b; c->onchip.TCR0 = n; c->onchip.CHCR0 = 0x4001 | (same ? 0 : 0x1000) | size << 10; c->onchip.CHCR1 = 0; c->onchip.DMAOR = 1;
+		DMAExec(c); int k = 0; while (k < 0x800 && MappedMemoryReadByteNocache(c, t + k) == want[k]) k++;
+		if (k < 0x800 || c->onchip.SAR0 != a + (same ? 0 : n << size) || c->onchip.DAR0 != b + (n << size) || c->onchip.TCR0 || !(c->onchip.CHCR0 & 2)) {
+			bad++; printf("DMA %d: %d of size %d from %08lx to %08lx, same %d: wrong at %x, SAR %08lx DAR %08lx\n", i, (int)n, size, (long)a, (long)b, same, k, (long)c->onchip.SAR0, (long)c->onchip.DAR0); }
+	}
+	printf("DMA: %d wrong, %d filled at once\n", bad, fast); return bad + !fast;
+}
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
@@ -294,7 +351,7 @@ int main(void) {
 	for (int i = 0; i < 3; i++) { before[i] = malloc(DATA / 2); after[i] = malloc(DATA / 2); for (int j = 0; j < DATA / 2; j++) areas[i][j] = rnd(); }
 	int bad = m68k_test(FIRST, TESTS / 4), runs = 0;
 	bad += dsp_test(FIRST, TESTS); printf("DSP: %d wrong\n", bad);
-	bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
+	bad += dma_test(); bad += special(); { const int n = odd_test(); printf("odd addresses: %d wrong\n", n); bad += n; }
 	for (int t = FIRST; t < FIRST + TESTS && bad < 4; t++) {
 		if (t % 100 == 0) printf("%d at %d ms\n", t, (int)timer_ms_gettime64());
 		seed = 1000 + t; program(4 + in(t < 300 ? 6 : 90));

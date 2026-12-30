@@ -5,6 +5,10 @@ its inherit chain resolved, and the mesh of every model decl.
 """
 from __future__ import annotations
 
+import re
+
+import numpy as np
+
 from d3dc import lexer
 
 
@@ -97,6 +101,28 @@ def view_classes(defs: EntityDefs) -> frozenset[str]:
                      or n == "info_player_teleport")
 
 
+# what one stands on, walks into or waits for at the border of two parts of a map
+SOLID = {"idDoor", "idElevator", "idMover", "idPlat", "idStaticEntity", "idMover_Binary", "CMultiStateMover", "CFrobDoor"}
+
+
+def model_bounds(data: bytes) -> np.ndarray | None:
+    """of the points of a .lwo or .ase file, in the axes of the game"""
+    points = []
+    if data[:4] == b"FORM":
+        at = 12
+        while at + 8 <= len(data):
+            size = int.from_bytes(data[at + 4:at + 8], "big")
+            if data[at:at + 4] == b"PNTS":
+                points.append(np.frombuffer(data, ">f4", size // 12 * 3, at + 8).reshape(-1, 3)[:, (0, 2, 1)])
+            at += 8 + size + (size & 1)
+    else:
+        found = re.findall(rb"\*MESH_VERTEX\s+\d+\s+(\S+)\s+(\S+)\s+(\S+)", data)
+        if found:
+            points.append(np.array(found, "S32").astype(np.float32))
+    points = [p for p in points if len(p)]
+    return np.concatenate([np.concatenate(points).min(0), np.concatenate(points).max(0)]).astype(np.float32) if points else None
+
+
 class CostModel:
     """Estimates the spawn heap of map entities (see SPAWN_COST)."""
 
@@ -104,6 +130,7 @@ class CostModel:
         self.vfs = vfs
         self.defs = defs
         self._size: dict[str, int] = {}
+        self._bounds: dict[str, np.ndarray | None] = {}
 
     def size(self, name: str) -> int:
         if name not in self._size:
@@ -125,6 +152,33 @@ class CostModel:
             if m and m.endswith(".md5mesh"):
                 meshes.append(m)
         return cost, meshes
+
+    def solid_bounds(self, kv: dict[str, str]) -> np.ndarray | None:
+        """min and max of a door, lift or fixture made of a model file, where it
+        stands in the map, a lift on all its floors; None for all other entities"""
+        d = dict(self.defs.resolve(kv.get("classname", "")))
+        d.update(kv)
+        name = d.get("model", "").lower().replace("\\", "/")
+        if d.get("spawnclass", "") not in SOLID or d.get("solid", "1") == "0" or d.get("noclipmodel", "0") != "0":
+            return None
+        if name not in self._bounds:
+            self._bounds[name] = model_bounds(self.vfs.read(name)) if self.vfs.exists(name) else None
+        b = self._bounds[name]
+        if b is None:
+            return None
+        turn = np.eye(3, dtype=np.float32)
+        try:
+            stops = [d.get("origin", "0 0 0"), *(v for k, v in d.items() if k.lower().startswith("floorpos_"))]
+            stops = np.array([v.split() for v in stops], np.float32).reshape(-1, 3)
+            if "rotation" in d:
+                turn = np.array(d["rotation"].split(), np.float32).reshape(3, 3)
+            elif d.get("angle"):
+                a = np.radians(float(d["angle"]))
+                turn = np.array(((np.cos(a), np.sin(a), 0), (-np.sin(a), np.cos(a), 0), (0, 0, 1)), np.float32)
+        except ValueError:
+            return None
+        corners = np.array([[b[x], b[1 + y], b[2 + z]] for x in (0, 3) for y in (0, 3) for z in (0, 3)]) @ turn
+        return np.concatenate([corners.min(0) + stops.min(0), corners.max(0) + stops.max(0)])
 
     def mesh(self, name: str) -> int:
         return int(MESH_FACTOR * self.size(name))

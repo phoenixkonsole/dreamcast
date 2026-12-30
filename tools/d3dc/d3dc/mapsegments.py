@@ -37,6 +37,7 @@ from d3dc import aas as aasmod, collision, engine_maps, segment as segmod, stati
 
 
 MARGIN = 192.0          # units of world collision beyond a border portal
+RELAYS = {b"trigger_relay", b"trigger_count"}
 DOOR_MARGIN = 48.0      # entities with a collision model this close to it
 
 
@@ -84,6 +85,17 @@ def cast(kv: list, names: dict, views: set) -> dict[int, set]:
         actors = {i for i in targets if kv[i].get(b"cinematic", b"0") != b"0" and i not in views}
         for i in targets & views:
             out.setdefault(i, set()).update(actors)
+    return out
+
+
+def relays(kv: list, names: dict, inside: set) -> set:
+    """the relays and counters that these entities trigger, one behind the other. They only pass a call on:
+    in another segment they would hold it back until the player is there, and a door they open here stays shut."""
+    out, new = set(), inside
+    while new:
+        targets = {names[v] for i in new for k, v in kv[i].items() if k.lower().startswith(b"target") and v in names}
+        new = {i for i in targets if kv[i].get(b"classname", b"").lower() in RELAYS} - inside - out
+        out |= new
     return out
 
 
@@ -219,6 +231,13 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             p = p + (mb[:3] + mb[3:]) / 2
         pos[i] = p
         has_pos[i] = True
+    # a door or the cabin of a lift made of a model file has no model in the .cm
+    if costs is not None:
+        for i, d in enumerate(kv):
+            if has_pos[i] and np.isnan(ent_bounds[i, 0]) and not d.get(b"bind"):
+                b = costs.solid_bounds({k.decode("latin-1"): v.decode("latin-1") for k, v in d.items()})
+                if b is not None:
+                    ent_bounds[i] = b
     ent_area = np.full(len(ents), -1, np.int64)
     idx = np.nonzero(has_pos)[0]
     ent_area[idx] = _probe(proc, pos[idx])
@@ -262,10 +281,15 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
     # doors and lifts of one team hold pointers to each other: all or none
     # (monsters have a "team" too, their side; they have no collision model)
     teams: dict[bytes, set] = {}
-    for i in ent_model:
-        if kv[i].get(b"team"):
+    for i in range(len(ents)):
+        if kv[i].get(b"team") and (i in ent_model or not np.isnan(ent_bounds[i, 0])):
             teams.setdefault(kv[i][b"team"], set()).add(root(i))
     team_of = {i: t for t in teams.values() for i in t}
+    # a lift moves its doors on all floors
+    for i, d in enumerate(kv):
+        doors = {root(names[v]) for k, v in d.items() if k.lower().startswith((b"floordoor_", b"innerdoor")) and v in names}
+        if doors:
+            team_of[i] = set().union({i}, *(team_of.get(k, {k}) for k in doors))
 
     # area costs: world items plus entity models
     bounds = np.array(collision.item_bounds(world), np.float32).reshape(-1, 6)
@@ -367,6 +391,7 @@ def split(map_raw: bytes, cm_raw: bytes, proc, budget: int, aas_raw: dict | None
             if int(ent_area[i]) in areas:
                 near |= {root(k) for k in who}
         keep = [i for i in range(len(ents)) if ent_area[i] < 0 or int(ent_area[i]) in areas or root(i) in near]
+        keep = sorted({*keep, *relays(kv, names, set(keep))})
         near_item = _near(bounds, border, MARGIN)
         sel = [i for i, a in enumerate(item_area) if a < 0 or int(a) in areas or near_item[i]]
         sub = collision.subset_model(world, [i for i in sel if i < npoly],

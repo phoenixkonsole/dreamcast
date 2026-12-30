@@ -36,6 +36,10 @@ Noch offen:
 - Auf einer echten Dreamcast startet das Spiel; das hat ein Tester gemeldet. Im
   Menü ging bei ihm nur der Stick. Die Menüs mit dem Steuerkreuz und die drei
   Belegungen sind seitdem neu und bisher nur im Emulator probiert.
+- Ein zweiter Tester kam mit Version 1.8 auf der Konsole nur in die Katakomben.
+  Der Grund ist vermutlich `cutscene1`: Dort brauchten manche Bilder mehr Platz
+  im Grafikchip, als er hatte (937 von 900 KB). Jetzt sind es 1000 KB, und was
+  nicht passt, wird weggelassen. Auf der Konsole ist das noch nicht bestätigt.
 - Die Vollversion ist nicht ausprobiert. Ihre Karten müssten erst geteilt
   werden.
 
@@ -127,7 +131,10 @@ Im Spiel, Belegung „Standard“:
 Unter „Controls“ (im Titel bei „Options“, im Spiel im Menü) stehen alle Tasten.
 Dort wählt man auch die Belegung („Standard“, „Buttons A B X Y move“: laufen mit
 den vier Knöpfen, „Stick moves“: laufen und drehen mit dem Stick), wie schnell
-man sich umsieht und ob hoch und runter vertauscht sind. Diese Einstellungen
+man sich umsieht, ob hoch und runter vertauscht sind und ob die Zielhilfe an ist
+(„Aim Help“, `rtcw/sys/rt_aim.c`): Nahe an einem sichtbaren Gegner wird der
+Blick langsamer und zieht leicht zu ihm hin. Wer den Stick länger ganz zur Seite
+drückt, dreht sich schneller. Diese Einstellungen
 und die Lautstärke kommen auf die Memory Card (2 Blöcke); „Defaults“ setzt sie
 zurück. Die Seite entsteht beim Umwandeln der Daten: Für ein älteres Image muss
 der Creator noch einmal laufen.
@@ -163,6 +170,11 @@ Ist die Karte voll, weichen ältere automatische Stände.
 
 ## Für die Entwicklung
 
+- Der Grafikchip hat für die Eckpunkte eines Bildes nur so viel Platz, wie
+  `TA_KB` in `rtcw/sys/rt_pvr.c` angibt. Flycast kennt diese Grenze nicht.
+  `make -C rtcw dc CHECK=1 OUT=../build/rtcwcheck` schreibt den Bedarf ins
+  Protokoll (`[TA]`) und füllt den Speicher beim Start mit Müll, wie ihn eine
+  Konsole nach einem anderen Programm hat.
 - Eine echte Konsole hält bei einer Zahl von vier Byte an einer Adresse an, die
   nicht durch vier teilbar ist; Flycast läuft weiter. Zum Suchen:
   `make -C rtcw dc ALIGN=1 OUT=../build/rtcwalign`, in Flycast mit

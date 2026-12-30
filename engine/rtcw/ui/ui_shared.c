@@ -6868,10 +6868,25 @@ static void Pad_Pointer( void ) {
 	}
 }
 
+/* who made and tried this version, below the entries on the right of the title */
+static void Pad_Credits( void ) {
+	static const char *line[] = { "Dreamcast Port by Pascal Papara", "Tested by Carlos David Cuello and Pavel Popov" };
+	menuDef_t *title = Menus_FindByName( "main" );
+	vec4_t color = { .9, .9, .9, .9 };
+	int i;
+	if ( !title || !( title->window.flags & WINDOW_VISIBLE ) ) {
+		return;
+	}
+	for ( i = 0; i < 2; i++ ) {
+		DC->drawText( 632 - DC->textWidth( line[i], UI_FONT_NORMAL, .22, 0 ), 440 + i * 17, UI_FONT_NORMAL, .22, color, line[i], 0, 0, ITEM_TEXTSTYLE_SHADOWED );
+	}
+}
+
 /* once per picture, after the menus are painted. Returns whether the pointer of the game is to be drawn. */
 qboolean UI_PadFrame( void ) {
 	menuDef_t *focus = Menu_GetFocused();
 	padSpot_t *s;
+	Pad_Credits();
 	if ( Pad_Foreign( focus ) || g_waitingForKey || g_editingField ) {
 		if ( focus != padMenu && focus && !Q_stricmp( focus->window.name, "pregame" ) ) {   // on its arrow
 			DC->cursorx = 600;

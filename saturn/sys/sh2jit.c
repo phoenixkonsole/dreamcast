@@ -23,6 +23,7 @@
 #include "yabause.h"
 #include "bios.h"
 #include "cs2.h"
+#include "scu.h"
 #include "sh2jit.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -32,7 +33,7 @@ extern opcodefunc opcodes[0x10000]; extern u16 *const scsp_chosen;
 extern fetchfunc fetchlist[0x100];
 
 int jit_enter(void *regs, int cycles, void *code, u8 *ram);
-extern u8 jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
+extern u8 jit_video[], jit_leave_time[], jit_leave_interp[], jit_leave_deopt[], jit_jump[], jit_link[];
 extern u8 jit_rb[], jit_rw[], jit_rl[], jit_wb[], jit_ww[], jit_wl[], jit_wb_near[], jit_ww_near[], jit_wl_near[], jit_ptr[], jit_stc[], jit_ldc[], jit_rounds[], jit_count[], jit_div_r[], jit_div_w[], jit_div_go[], jit_frt_r[];
 const int jit_pending_at = offsetof(SH2_struct, NumberOfInterrupts) - J_REGS;
 const int jit_levels_at = offsetof(SH2_struct, interrupts) + offsetof(interrupt_struct, level) - sizeof(interrupt_struct) - J_REGS;      /* the highest is the last one */
@@ -71,7 +72,12 @@ static u16 aside[64]; static int asides;
  * the block was made. Such a write voids nothing then. If they are not, the block goes on in the next variant for the same
  * place, and at the end of this chain the program here looks for one, or makes it */
 #define GUARDS 6
-static struct { u32 at[GUARDS], is[GUARDS]; u8 half[GUARDS]; int n; void **other; } guards[256]; static int nguards;
+static struct { u32 at[GUARDS], is[GUARDS]; u8 half[GUARDS]; int n, front; void **other; } guards[256]; static int nguards;
+/* All jumps to such a place go to `code` here, and from there to the variant that was right the last time: a program changes itself
+ * for an object and then calls that for each of its points. If it is not right now, all are asked from the first one on.
+ * r9 tells a variant who asks: the first one's address, or 0 when it is the turn of all */
+static struct { void *front, *first; u32 pc; u16 *code; } fronts[256]; static int nfronts;
+#define ENTRY(k) ((k)->flags & GUARDED ? fronts[guards[(k)->flags >> 3].front].code : (k)->code)
 static struct { u32 at; int n; } rewritten[256];       /* words (their addresses / 4) and how often a write to them has voided something */
 #define REWRITTEN(a) (rewritten + (((a) >> 2 ^ (a) >> 10) & 255))
 static int is_rewritten(u32 a) { return REWRITTEN(a)->at == a >> 2 && REWRITTEN(a)->n >= 3 && REWRITTEN(a)->n < 1000; }
@@ -275,11 +281,11 @@ typedef struct {
 	u8 save_t;                             /* 1, 2: T was 0, 1 */
 	u8 near;                               /* to work RAM where code is not far */
 	u8 pushed;                             /* a value that nobody will fetch is on the stack */
-	u16 *branch, *back;
+	u16 *branch, *back, *direct;
 	u32 pc, value; int cycles;
 	s8 add[18];
 } Stub;
-enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL };
+enum { S_LOAD, S_STORE, S_PTR, S_SIDE, S_TIME, S_INTERP, S_FULL, S_NOVIDEO };
 static Stub stubs[24]; static int nstubs, stub_bytes;
 
 /* the state while a block is made */
@@ -317,6 +323,7 @@ static void put_pool(void) {
 	}
 	o = (u16 *)end; npool = 0;
 }
+extern u32 jit_harm[2048];
 static int on_stack;                         /* mac: the first value is on the stack */
 static int bad;                              /* a branch does not reach its target: once more with fewer instructions */
 static void branch_to(u16 *at, u16 *to) { stored = NULL; if (to - at - 2 > 127) bad = 1; *at = (*at & 0xFF00) | ((to - at - 2) & 255); }
@@ -339,24 +346,38 @@ static void settle_from(const s8 *a) {     /* the waiting additions; leaves add[
 	}
 }
 /* A jump out of the block. It starts as a call of jit_link, which writes the target into the record behind it. */
-static void put_link(u32 target) {
+static void put_link(u32 target, u16 slot) {
 	u16 *at = o;
 	u32 rec = ((u32)(o + 3) + 3) & ~3;
 	E(0xD000 | (rec - (((u32)at + 4) & ~3)) >> 2);
-	E(0x400B); E(NOP);
+	E(0x400B); E(slot);
 	if ((u32)o & 2) E(NOP);
 	Exit *e = (Exit *)o;
 	e->literal = jit_link; e->target = target; e->next = NULL;
 	o = (u16 *)(e + 1);
 }
+/* To the address in r0. Behind the jump stands which line of jit_hash it was the last time; the line itself says whether that is right */
+static void put_jump(void) {
+	u16 *at = o++, *miss[2];
+	E(0x6196); E(0x3100); miss[0] = o; E(BF); E(0x4D15); miss[1] = o; E(BF); E(0x6192); E(0x412B); E(NOP);
+	for (int k = 0; k < 2; k++) branch_to(miss[k], o);
+	literal((u32)jit_jump, 1); E(0x410B); E(NOP);
+	if ((u32)o & 2) E(NOP);
+	*at = 0xD900 | ((u32)o - (((u32)at + 4) & ~3)) >> 2;
+	*(u32 *)o = (u32)jit_hash; o += 2;
+}
 static void leave_to(u32 pc, void *how) { literal(pc, 0); literal((u32)how, 1); E(0x412B); E(NOP); }
 static void put_exit(u32 target, u32 from, int cycles) {
+	if (target > from) {                     /* the cycles go behind the jump */
+		if (cycles > 128) { add_to(13, 128 - cycles); cycles = 128; }
+		put_link(target, cycles < 0 ? 0xED00 : cycles ? 0x7D00 | (-cycles & 255) : NOP); return;
+	}
 	if (cycles < 0) MOVI(0, 13); else add_to(13, -cycles);
-	if (target <= from) {                    /* only jumps back look at the clock */
+	{                    /* only jumps back look at the clock */
 		E(0x4D15);
 		Stub *s = stub(S_TIME, 12); s->pc = target; E(BF);
 	}
-	put_link(target);
+	put_link(target, NOP);
 }
 static void put_stubs(void) {
 	for (int i = 0; i < nstubs; i++) {       /* S_SIDE can add one */
@@ -374,6 +395,10 @@ static void put_stubs(void) {
 		case S_STORE: {
 			static u8 *const f[6] = { jit_wb, jit_ww, jit_wl, jit_wb_near, jit_ww_near, jit_wl_near };
 			int r = host_of[s->val];
+			if (s->pc) {                         /* fixed(): is it known to hit no code? Then as if there were none */
+				literal((u32)&jit_harm[s->pc & 2047], 0); E(0x6002); literal(0x06000000 | (s->pc & 0xFFFFF) | 1u << s->size << 28, 1); E(0x3010);
+				u16 *no = o; E(BF); bra(s->direct); E(NOP); branch_to(no, o);
+			}
 			if (r < 0) LDS(SLOT(s->val), r = 1);
 			PUSH(r);
 			if (s->value) { literal(s->value, 1); ADD(1, 0); }
@@ -403,6 +428,7 @@ static void put_stubs(void) {
 			bra(s->back); E(NOP);
 			break;
 		case S_TIME: leave_to(s->pc, jit_leave_time); break;
+		case S_NOVIDEO: settle_from(s->add); add_to(13, -s->cycles); literal((u32)cur, 9); leave_to(s->pc, jit_leave_deopt); break;
 		case S_INTERP: settle_from(s->add); add_to(13, -s->cycles); leave_to(s->pc, jit_leave_interp); break;
 		}
 	}
@@ -564,6 +590,46 @@ static u32 fixed(const Info *f, int off, int store) {
 	const u32 a = known[f->base].v + add[f->base] + off;
 	return a & ((1 << f->size) - 1) || a >= 0x40000000 || !host_page(a) || (store && (a >> 20 & ~0x200u) != 0x060) ? 0 : a;
 }
+/* r9 is about to be taken: its address may be needed again */
+static void keep_base(int i, int g) {
+	if (ptr_reg < 0 || ptr_reg == g || ptr_parity & 8 || !worth(i, ptr_reg, ptr_add) || (two.reg >= 0 && worth(i, two.reg, two.add))) return;
+	STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
+}
+/* Films write their dots to the memory of the VDP2 in groups of eight or more long words, all with the same base register. One question
+ * at the start of each 32 bytes, where they are, and then the words go there directly. Whether they change something is noted on the
+ * stack as r9, jit_video and jit_leave tell video.c. Returns how many bytes from r9, -1: not here. ptr_parity 8: r9 is such an address */
+static int video_base(int i, const Info *f, int off) {
+	const int g = f->base, d = add[g] + off - ptr_add;
+	if (ptr_reg == g && ptr_parity & 8 && d >= 0 && d <= 28 && !(d & 3)) return d;
+	if (io_site[op_pc >> 1 & 4095] || !known[g].k || on_stack || ((known[g].v + add[g] + off) & 0xDFF80003) != 0x05E00000) return -1;
+	int at = add[g], lo = 999, hi = -999, count = 0;
+	if (f->post < 0) at -= f->post;            /* has been done already */
+	for (int k = i; k < nops; k++) {
+		const Info *e = ops + k;
+		if (e->kind == INTERP) break;
+		if (e->kind == MEM && e->base == g && !e->index) {
+			const int a = at + e->disp + (e->post < 0 ? e->post : 0), l = a < lo ? a : lo, h = a > hi ? a : hi;
+			if (!e->store || e->size != 2 || h - l > 28) break;
+			lo = l; hi = h; count++; at += e->post;
+			continue;
+		}
+		if (e->wr >> g & 1) {
+			const u16 op = peek(op_at[k]);
+			if (op >> 12 != 7) break;
+			at += (s8)op;
+			if (at > 110 || at < -110) break;
+		}
+	}
+	if (count < 3) return -1;
+	keep_base(i, g);
+	const int back = add[g]; add[g] = 0; lose_t();
+	address(g, lo, 0);
+	add[g] = back;
+	call(jit_video);
+	Stub *s = stub(S_NOVIDEO, 40); s->pc = op_pc; s->cycles = cyc0; memcpy(s->add, add0, sizeof s->add); E(BF);
+	ptr_reg = g; ptr_add = lo; ptr_parity = 8; jit_stats.pointers++;
+	return add[g] + off - lo;
+}
 /* Is the access possible through r9? Makes r9 when it is worth it. Returns the offset from r9, -1: no */
 static int near_base(int i, const Info *f, int off, int store) {
 	int g = f->base, lo, hi, st, parity;
@@ -572,16 +638,14 @@ static int near_base(int i, const Info *f, int off, int store) {
 		const int e = add[g] + off - two.add;
 		if (e >= 0 && e <= 124 && (!store || g == 15 || two.parity & 2)) { through_two = 1; return e; }
 	}
-	if (ptr_reg == g && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
+	if (ptr_reg == g && !(ptr_parity & 8) && d >= 0 && d <= 124 && (!store || g == 15 || ptr_parity & 2)) return d;
 	if (region(g, off, 0) == 3) return -1;
 	int count = run(i, g, &lo, &hi, &st, &parity);
 	if (count < 4 && fixed(f, off, store)) return -1;
 	int where = region(g, off, 0); u32 rb = region_base(g, off, 0);
 	if (where == 4) { if (!count || lo > add[g] + off || hi < add[g] + off) lo = hi = add[g] + off; } else if (count < 2) return -1;
 	else if (ptr_reg >= 0 && ptr_reg != g) { int a, b, c, d; if (run(i, ptr_reg, &a, &b, &c, &d) > count && a >= ptr_add && a <= ptr_add + 124) return where == 1 ? second(i, g, off, count, lo, st, parity) : -1; }      /* the other one needs it more */
-	if (ptr_reg >= 0 && ptr_reg != g && worth(i, ptr_reg, ptr_add) && (two.reg < 0 || !worth(i, two.reg, two.add))) {      /* comes back later */
-		STS(9, SLOT_TWO); two.reg = ptr_reg; two.add = ptr_add; two.parity = ptr_parity; if (r0_is == IS_TWO) r0_is = -1;
-	}
+	keep_base(i, g);
 	int back = add[g]; add[g] = 0; lose_t();
 	address(g, lo, 0);
 	add[g] = back;
@@ -688,7 +752,15 @@ static int signalled;
 static void store(int i, const Info *f, int off, int val) { /* val: register of the Saturn or TMP */
 	const int g = f->base, size = f->size;
 	settle(val); waiting(f, off);
-	int d = f->index ? -1 : near_base(i, f, off, 1), r = host_of[val];
+	int d = f->index || size != 2 ? -1 : video_base(i, f, off), r = host_of[val];
+	if (d >= 0) {
+		lose_t(); if (r < 0) LDS(SLOT(val), r = 1);
+		E(0x6108 | r << 4); SWAPW(1, 1); E(0x6118);
+		use_r0(); E(0x5090 | d >> 2); E(0x1910 | d >> 2); E(0x3100);      /* mov.l @(d,r9),r0; mov.l r1,@(d,r9); cmp/eq r0,r1 */
+		E(BT); E(0x1F90);                         /* bt over: mov.l r9,@(0,r15) */
+		return;
+	}
+	d = f->index ? -1 : near_base(i, f, off, 1);
 	if (d >= 0 && through_two) {
 		if (r < 0) LDS(SLOT(val), r = 1);
 		if (size == 2) {
@@ -720,7 +792,7 @@ static void store(int i, const Info *f, int off, int val) { /* val: register of 
 	if (at) {                                 /* is there code in these 32 bytes? */
 		lose_t(); use_r0();
 		literal((u32)&FINE(at >> 8 & 4095), 1); E(0x6010); E(0xC800 | 1 << (at >> 5 & 7));      /* mov.b @r1,r0; tst #,r0 */
-		Stub *s = stub(S_STORE, 22); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF);
+		Stub *s = stub(S_STORE, 48); s->val = val; s->size = size; s->near = 1; s->pc = at; E(BF); s->direct = o;
 		if (r < 0) LDS(SLOT(val), r = 1);
 		if (size == 2) { SWAPW(r, 1); r = 1; }
 		literal((u32)host_page(at) + ((at & 0xFFFFF) ^ !size), 0); E(0x2000 | size | r << 4);
@@ -1051,7 +1123,19 @@ static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 u32 jit_harm[2048];                         /* writes near code that hit none, with their size: true until there is more code */
 static u8 harm_used;                        /* is one in there? */
-static void mark_line(u32 q) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
+/* For every 32 bytes of high work RAM: is there code in the 128 bytes from any address in them on? What jit_ptr asks */
+u8 jit_near[0x8000] __attribute__((aligned(32)));
+static void mark_line(u32 q) {
+	const int g = granule_of(q), bit = 1 << (q >> 5 & 7);
+	if (FINE(g) & bit) return;
+	FINE(g) |= bit; if (g >= 4096) return;
+	MARK(1)[g + J_FINE] = FINE(g);
+	const int n = q >> 5 & 0x7FFF; for (int i = n < 4 ? 0 : n - 4; i <= n; i++) jit_near[i] = 1;
+}
+static void near_again(int g) {              /* the marks of these 256 bytes are gone */
+	const u32 bits = (g ? FINE(g - 1) : 0) | (g < 4095 ? FINE(g + 1) << 16 : 0);
+	for (int i = g ? 4 : 8; i < 16; i++) jit_near[g * 8 - 8 + i] = (bits >> i & 31) != 0;
+}
 /* marks a range and the 256 bytes before and after. code: 0 for a range with constants of the program from lo to hi. Its variables can lie between them, so only lines with constants count, see hits() */
 static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 	if (harm_used) { memset(jit_harm, 0, sizeof jit_harm); harm_used = 0; }
@@ -1066,14 +1150,15 @@ static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 		if (g >= 4096) low_mark[g - 4096] = 1; else MARK(0)[g] = MARK(1)[g] = 1;
 	}
 }
-static u32 looks[128][2];                     /* see only_picture() */
+static struct CopySite *copies_off[8]; static int ncopies_off;      /* see jit_c_copy() */
+static u32 looks[128][2], looks_dsp[16][2];   /* see only_picture() and waits_for_dsp() */
 void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
-	o = code_base; nblocks = nnodes = free_node = asides = nguards = 0; memset(aside, 0, sizeof aside);
+	o = code_base; nblocks = nnodes = free_node = asides = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
-	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
+	memset(jit_near, 0, sizeof jit_near); memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
-	jit_stats.flushes++; memset(looks, 0, sizeof looks);
+	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp); ncopies_off = 0;
 }
 static void kill_block(Block *k) {
 	if (k->flags & DEAD) return;
@@ -1081,15 +1166,20 @@ static void kill_block(Block *k) {
 	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
 	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
 	for (Exit *e = k->in; e; e = e->next) {      /* jumps to it ask again */
-		u16 *at = (u16 *)(((u32)e - 6) & ~3);
+		u16 *at = (u16 *)((u32)e - 6);
 		e->literal = jit_link;
-		while ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at++;
+		if ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at--;      /* there was a nop before the record; what stands before the jump can be anything */
 		at[0] = 0xD000 | ((u32)e - (((u32)at + 4) & ~3)) >> 2; at[1] = 0x400B;
 		icache_sync_range((uintptr_t)at, 4);
 	}
 	k->in = NULL;
 	jit_stats.killed++;
 	if (k->flags & GUARDED) for (int i = 1; i <= nblocks; i++) if (blocks[i].flags & GUARDED && *guards[blocks[i].flags >> 3].other == k->code) *guards[blocks[i].flags >> 3].other = *guards[k->flags >> 3].other;
+	if (k->flags & GUARDED) {
+		__typeof__(fronts[0]) *f = &fronts[guards[k->flags >> 3].front];
+		if (f->first == k->code) f->first = *guards[k->flags >> 3].other;
+		if (f->front == k->code) f->front = f->first;
+	}
 }
 static int guarded(const Block *k, u32 a, u32 b) {     /* does it look at all of this itself? */
 	if (!(k->flags & GUARDED)) return 0;
@@ -1135,7 +1225,7 @@ static void written(u32 a, u32 size) {
 			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
 		}
-		if (!left) { FINE(g) = 0; if (g < 4096) MARK(1)[g + J_FINE] = 0; }
+		if (!left && FINE(g)) { FINE(g) = 0; if (g < 4096) { MARK(1)[g + J_FINE] = 0; near_again(g); } }
 		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
@@ -1218,14 +1308,16 @@ static int variants(u32 pc, Block **last) {
 }
 static void put_guards(Block *k) {
 	u32 at[GUARDS]; u8 half[GUARDS]; const int n = words_of(k, at, half); u16 *miss[GUARDS]; Block *last;
-	if (!n || nguards == 255) return;
+	int front = 0; while (front < nfronts && fronts[front].pc != k->pc) front++;
+	if (!n || nguards == 255 || front == 255) return;
 	if (variants(k->pc, &last) >= 12) {        /* always something new: then it is not worth it */
 		for (int i = 0; i < n; i++) REWRITTEN(at[i])->n = 1000;
 		for (int i = 1; i < nblocks; i++) if (blocks[i].pc == k->pc && blocks[i].flags & GUARDED) kill_block(blocks + i);
 		return;
 	}
 	const int me = ++nguards;
-	k->flags = GUARDED | me << 3; guards[me].n = n;
+	k->flags = GUARDED | me << 3; guards[me].n = n; guards[me].front = front;
+	if (front == nfronts) { memset(&fronts[front], 0, sizeof fronts[0]); fronts[nfronts++].pc = k->pc; }
 	for (int i = 0; i < n; i++) {
 		const u32 *p = (u32 *)(host_page(at[i]) + (at[i] & 0xFFFFC)); guards[me].at[i] = at[i]; guards[me].half[i] = half[i]; guards[me].is[i] = halves(at[i], half[i]);
 		if (half[i] == 3) { literal((u32)p, 0); E(0x6002); literal(*p, 1); }                         /* mov.l @r0,r0 */
@@ -1235,11 +1327,115 @@ static void put_guards(Block *k) {
 	}
 	u16 *over = miss[n - 1];
 	for (int i = 0; i + 1 < n; i++) branch_to(miss[i], o);
+	E(0x2998); u16 *all = o; E(BT); E(0x492B); MOVI(0, 9); branch_to(all, o);      /* tst r9,r9; jmp @r9 */
 	literal(k->pc, 0); if (!((u32)o & 2)) E(NOP);
 	E(0xD101); E(0x412B); E(NOP);              /* mov.l at the end,r1; jmp @r1 */
 	if ((u32)o & 2) E(NOP);
 	guards[me].other = (void **)o; *guards[me].other = jit_leave_time; o += 2;
 	branch_to(over, o);
+	E(0x2998); u16 *known_one = o; E(BF); literal((u32)&fronts[front].front, 0); literal((u32)k->code, 1); E(0x2012); branch_to(known_one, o);
+}
+static void put_front(Block *k) {            /* behind the first variant: the way to all of them */
+	__typeof__(fronts[0]) *f = &fronts[guards[k->flags >> 3].front];
+	if (f->code) return;
+	while ((u32)o & 31) E(NOP);
+	f->code = o; literal((u32)f, 1); literal(f->pc, 0); E(0x5911); E(0x6112); E(0x412B); E(NOP);      /* mov.l @(4,r1),r9; mov.l @r1,r1; jmp @r1 */
+	put_pool();
+}
+static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
+static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
+/* ---- loops that copy: mov @Rs+,Rt; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd and the like, also with the same value for all. When one is entered,
+ * all but the last round are done at once, as far as the time goes and where it is memory; the last one leaves the registers as they have to be */
+typedef struct CopySite { u16 *at, skip, go; s8 from, to, count, val; u8 size, cycles, fails; } CopySite;
+extern void jit_copy(void);
+static void copy_loop(u32 pc) {
+	int end = 0, from = -1, to = -1, count = -1, val = -1, size = 0, stores = 0, cost = 0; s8 more[16] = { 0 };
+	while (end < nops && end < 8 && ops[end].kind != COND) end++;
+	if (end < 3 || end == nops || end == 8) return;
+	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400;
+	if ((jump & 0xFB00) != 0x8B00 || op_at[end] + 4 + (s8)jump * 2 != pc || op_at[0] != pc) return;
+	for (int i = 0; i <= end + !!slotted; i++) {
+		cost += ops[i].cycles; if (i == end) { cost = cost - ops[i].cycles + (slotted ? 2 : 3); continue; }
+		const u16 op = peek(op_at[i]); const int n = op >> 8 & 15, m = op >> 4 & 15, f = op & 0xF00F;
+		if (op == NOP) continue;
+		if (op_at[i] != pc + i * 2) return;
+		if (((f & ~4) == 0x6000 || (f & ~4) == 0x6001 || (f & ~4) == 0x6002) && val < 0) { from = m; val = n; size = 1 << (f & 3); if (f & 4) more[m] += size; }
+		else if ((f == 0x2000 || f == 0x2001 || f == 0x2002) && !stores) {
+			if (more[n] || (val >= 0 && (val != m || size != 1 << (f & 3)))) return;
+			to = n; val = m; size = 1 << (f & 3); stores = 1;
+		} else if (op >> 12 == 7 && (n == from ? !(more[n]) : n == to)) more[n] += (s8)op;
+		else if ((op & 0xF0FF) == 0x4010 && count < 0 && i < end) count = n;
+		else return;
+	}
+	if (!stores || count < 0 || more[to] != size || (from >= 0 && more[from] != size) || to == from || to == count || to == val || from == count || from == val || count == val) return;
+	u16 *const at = o; MOVI(6, 0); const int h = src(count, 1); E(0x3002 | h << 8); u16 *over = o; E(BF);
+	literal((u32)at, 0); const int told = npool - 1; call(jit_copy);
+	u16 *past = o; E(0xA000); E(NOP); if ((size_t)o & 2) E(NOP);      /* what it has to know stands in the program */
+	CopySite *s = (CopySite *)o; *s = (CopySite){ at, 0, *at, from, to, count, val, size, cost, 0 }; o += sizeof *s / 2; pool[told].val = (u32)s;
+	*past |= o - past - 2; r0_is = -1; stored = NULL;
+	branch_to(over, o); s->skip = 0xA000 | ((o - at - 2) & 0xFFF);
+}
+static u8 *video_ram(u32 a, u32 bytes) {
+	const u32 v = a & 0x1FFFFFFF; if (a >= 0x40000000) return NULL;
+	if (v - 0x05C00000 < 0x80000) return (v & 0x7FFFF) + bytes <= 0x80000 ? Vdp1Ram + (v & 0x7FFFF) : NULL;
+	if (v - 0x05E00000 < 0x80000) return (v & 0x7FFFF) + bytes <= 0x80000 ? Vdp2Ram + (v & 0x7FFFF) : NULL;
+	return NULL;                              /* the colours stand there in another order, and are few */
+}
+u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v);
+int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
+#define REG(g) (*((g) > 6 ? sh->regs.R + (g) : saved + ((g) == 6 ? 0 : 10 - (g))))
+	const u32 count = REG(s->count) - 1, d = REG(s->to), a = s->from < 0 ? 0 : REG(s->from); const int size = s->size;
+	u32 n = left > 0 ? left / s->cycles : 0; if (n > count) n = count;
+	if (n < 4) return 0;
+	const u32 bytes = n * size, di = d & 0xFFFFF, ai = a & 0xFFFFF;
+	u8 *p = d < 0x40000000 ? host_page(d) : NULL; const u8 *q = s->from < 0 ? (u8 *)1 : a < 0x40000000 ? host_page(a) : NULL;
+	if (((d | a) & (size - 1)) || di + bytes > 0x100000 || ai + bytes > 0x100000) goto no;
+	const u8 *seen = q ? NULL : video_ram(a, bytes);
+	if (!p) {                                 /* the memory of the VDPs */
+		const u32 odd = d & 1; u8 *to = video_ram(d, bytes);
+		if (!to || !q || (s->from >= 0 && (d ^ a) & 1)) goto no;
+		if (odd) jit_c_wb(sh, d, s->from < 0 ? REG(s->val) : q[ai ^ 1]);      /* the first one alone, then two at a time */
+		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size; to += odd;
+		if (s->from >= 0) VideoCopies(v, b, to, q + ai + odd, 1);
+		else {
+			static u32 same[32]; const u32 x = REG(s->val), w = size == 1 ? (x & 255) * 0x01010101 : __builtin_bswap32(size == 2 ? x << 16 | (x & 0xFFFF) : x);
+			for (int i = 0; i < 32; i++) same[i] = w;
+			for (u32 i = 0; i < b; i += 128) VideoCopies(v + i, b - i < 128 ? b - i : 128, to + i, (u8 *)same, 0);
+		}
+		goto done;
+	}
+	if (!q && !seen) goto no;
+	for (u32 g = d & ~255; g < d + bytes; g += 256) if (marked(g)) for (u32 l = g; l < g + 256; l += 32) if (l + 32 > d && l < d + bytes && is_code(l)) goto no;
+	if (s->from < 0) {
+		const u32 v = REG(s->val);
+		if (size == 1) { u32 i = 0; if (di & 1) p[(di + i++) ^ 1] = v; const u16 two = (v & 255) * 0x101; for (; i + 1 < bytes; i += 2) *(u16 *)(p + di + i) = two; if (i < bytes) p[(di + i) ^ 1] = v; }
+		else if (size == 2) for (u32 i = 0; i < bytes; i += 2) *(u16 *)(p + di + i) = v;
+		else { const u32 w = v >> 16 | v << 16; for (u32 i = 0; i < bytes; i += 4) *(u32 *)(p + di + i) = w; }
+		goto done;
+	}
+	if (seen) {                               /* out of them; there the bytes stand as in a Saturn */
+		if ((d ^ a) & 1) { for (u32 i = 0; i < bytes; i++) p[(di + i) ^ 1] = seen[i]; goto done; }
+		u32 i = 0; if (di & 1) p[di ^ 1] = seen[0], i = 1;
+		for (; i + 1 < bytes; i += 2) *(u16 *)(p + di + i) = __builtin_bswap16(*(const u16 *)(seen + i));
+		if (i < bytes) p[(di + i) ^ 1] = seen[i];
+		goto done;
+	}
+	if (p == q && di - ai < bytes) goto no;   /* what was just written is read again */
+	if ((di ^ ai) & 1) { for (u32 i = 0; i < bytes; i++) p[(di + i) ^ 1] = q[(ai + i) ^ 1]; }
+	else {
+		u32 i = 0; if (di & 1) p[di ^ 1] = q[ai ^ 1], i = 1;
+		const u32 pairs = (bytes - i) & ~1;
+		if (!((di ^ ai) & 2) && (p != q || di > ai || ai - di >= 64)) memcpy(p + di + i, q + ai + i, pairs);
+		else for (u16 *t = (u16 *)(p + di + i), *const e = t + (pairs >> 1), *f = (u16 *)(q + ai + i); t < e; ) *t++ = *f++;
+		i += pairs; if (i < bytes) p[(di + i) ^ 1] = q[(ai + i) ^ 1];
+	}
+done:
+	s->fails = 0; jit_stats.copied += n; REG(s->count) -= n; REG(s->to) += n * size; if (s->from >= 0) REG(s->from) += n * size;
+	return n * s->cycles;
+no:	/* round by round, then; it is tried again after the next interrupt */
+	if (++s->fails > 3) { s->fails = 0; *s->at = s->skip; icache_sync_range((uintptr_t)s->at, 2); if (ncopies_off < 8) copies_off[ncopies_off++] = s; }
+	return 0;
+#undef REG
 }
 static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	if (nblocks >= BLOCKS - 1 || nnodes > NODES - 100 || code_end - o < 4096) flush_wanted = 1;
@@ -1316,7 +1512,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	for (int g = 0; g < 16; g++) { known[g].k = 1; known[g].v = sh->regs.R[g]; }
 	known[GBR].k = 1; known[GBR].v = sh->regs.GBR; known[PR].k = 0;
 	nstubs = npool = stub_bytes = s_known = 0; s_on = sh->regs.SR.part.S;
-	stored = NULL; put_guards(k);
+	stored = NULL; put_guards(k); copy_loop(pc);
 	int i = 0, ended = 0; signalled = 0;
 	for (; i < nops; i++) {
 		const u32 at = op_at[i];
@@ -1406,7 +1602,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				add_to(13, -cyc);
 				int h = host_of[reg];
 				if (h >= 0) MOV(h, 0); else LDS(SLOT(reg), 0);
-				literal((u32)jit_jump, 1); E(0x412B); E(NOP);
+				put_jump();
 			}
 			ended = 1; break;
 		}
@@ -1423,6 +1619,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 	}
 	put_stubs();
 	if (bad) { bad = 0; o = k->code; if (k->flags & GUARDED) nguards--; k->flags = 0; nblocks--; jit_stats.again++; return translate_most(sh, pc, most / 2); }
+	if (k->flags & GUARDED) put_front(k);
 	if (o > code_end) { dbglog(DBG_ERROR, "jit: no room\n"); arch_exit(); }
 #ifdef ALIGN
 	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("sh2", (u16 *)k->code, (u16 *)o);
@@ -1435,7 +1632,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 		b -= a; a &= 0x07FFFFFF; if ((a & 0x07F00000) != 0x00200000) a = 0x06000000 | (a & 0xFFFFF);      /* all mirrors are one */
 		k->part[n].lo = a; k->part[n].hi = a + b;
 	}
-	if (k->flags & GUARDED) { Block *last; variants(pc, &last); if (last) *guards[last->flags >> 3].other = k->code; }
+	if (k->flags & GUARDED) { Block *last; variants(pc, &last); if (last) *guards[last->flags >> 3].other = k->code; else fronts[guards[k->flags >> 3].front].first = k->code; }
 	k->sum = sum_of(k); enter(k);
 	jit_stats.blocks++; jit_stats.guest += nops; jit_stats.host += o - k->code;
 	return k;
@@ -1462,7 +1659,8 @@ static Block *block_at(SH2_struct *sh, u32 pc) {
 	if (!(k = translate(sh, pc))) return NULL;
 found:;
 	int h = pc >> 1 & ((1 << J_HASH) - 1);
-	jit_hash[h].pc = pc; jit_hash[h].code = k->code;
+	if (k->flags & GUARDED) fronts[guards[k->flags >> 3].front].front = k->code;
+	jit_hash[h].pc = pc; jit_hash[h].code = ENTRY(k);
 	return k;
 }
 u32 jit_guest(u32 at) {                       /* for profiles: the program of the block at this address */
@@ -1470,18 +1668,16 @@ u32 jit_guest(u32 at) {                       /* for profiles: the program of th
 	return b && (u32)blocks[b].code + 4096 > at ? blocks[b].pc : 0;
 }
 static void link_exit(Exit *e, Block *k) {
-	u16 *at = (u16 *)((u32)e - 6), *to = k->code;
+	u16 *at = (u16 *)((u32)e - 6), *to = ENTRY(k);
 	if (at[0] >> 8 != 0xD0) at--;                /* there was a nop before the record */
 	e->literal = to; e->next = k->in; k->in = e;
 	int d = to - at - 2;
-	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = NOP; }
+	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = at[2]; }     /* what stands behind the jump comes along */
 	else at[1] = 0x402B;
 	icache_sync_range((uintptr_t)at, 4);
 }
 
 /* ---- memory for translated code: everything but the common case */
-static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
-static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
 #ifdef STATS_WHERE
 u32 jit_where[1024][2];                       /* what goes the slow way: address / 4 and kind, number */
 #ifndef WHERE_MASK
@@ -1495,13 +1691,13 @@ static void where(u32 a, int w) { u32 k = (a & WHERE_MASK) | w; int h = (k * 265
 u32 jit_wait;                                  /* what a read costs beyond the instruction: sh2jit_asm.S takes it off */
 #define SLOW(T, what) ({ const u32 t_ = sh->cycles; const T v_ = what; jit_wait = sh->cycles - t_; sh->cycles = t_; v_; })
 s32 jit_c_rb(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? (s8)p[(a & 0xFFFFF) ^ 1] : SLOW(s8, MappedMemoryReadByteNocache(sh, a)); }
+static int block_with(u32 from) { int b = 0; for (int step = 1 << 15; step; step >>= 1) if (b + step <= nblocks && (u32)blocks[b + step].code <= from) b += step; return b; }      /* they lie one behind the other */
 /* A program that reads the state of the screen makes lines two steps long, in case it waits for the end of a line. Most
  * only want to know about the end of the picture: then the code masks other bits. from: where the block goes on */
 static int only_picture(u32 from) {
 	u32 *h = looks[from * 0x9E3779B1u >> 25];
 	if (h[0] == from) return h[1];
-	int b = 0, yes = 0, no = 0;
-	for (int step = 1 << 15; step; step >>= 1) if (b + step <= nblocks && (u32)blocks[b + step].code <= from) b += step;      /* they lie one behind the other */
+	int yes = 0, no = 0; const int b = block_with(from);
 	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, last = 0; a < blocks[b].part[k].hi; a += 2) {
 		const u16 op = peek(a), next = peek(a + 2);
 		if ((op & 0xF00F) == 0x6001 || op >> 8 == 0x85 || (op & 0xF00F) == 0x000D) { last = a; continue; }
@@ -1514,6 +1710,34 @@ extern int vdp2_watched;
 #define SCREEN(a, read) do { if (((a) & 0x1FFFFFFC) == 0x05F80004) { int w = vdp2_watched; u32 v = read; if (only_picture(*from)) vdp2_watched = w; return v; } } while (0)
 s32 jit_c_rw(SH2_struct *sh, u32 a, const u32 *from) { WHERE(0) SCREEN(a, (s32)(s16)MappedMemoryReadWordNocache(sh, a)); u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? *(s16 *)(p + (a & 0xFFFFE)) : SLOW(s16, MappedMemoryReadWordNocache(sh, a)); }
 u32 jit_c_rl(SH2_struct *sh, u32 a) { WHERE(0) u8 *p = a < 0x40000000 ? host_page(a) : NULL; return p ? T2ReadLong(p, a & 0xFFFFC) : SLOW(u32, MappedMemoryReadLongNocache(sh, a)); }
+/* Waits for the DSP of the SCU: a loop that reads which interrupts came, and goes round as long as the 20 for the end of its program is not
+ * there. That can only come when these cycles are over, so they are over now: Sonic R went round 56000 times in a second */
+static int waits_for_dsp(u32 from) {
+	u32 *h = looks_dsp[from * 0x9E3779B1u >> 28];
+	if (h[0] == from) return h[1];
+	const int b = block_with(from); int loops = 0;
+	if (b) for (int k = 0; k < blocks[b].parts; k++) for (u32 a = blocks[b].part[k].lo, to = 0; a < blocks[b].part[k].hi; a += 2) {
+		const u16 op = peek(a), jump = op & 0xFF00;
+		if (jump != 0x8900 && jump != 0x8D00) continue;      /* on when T: the bit is 0 */
+		to = a + 4 + (s8)op * 2; if (to > a || to + 16 < a) continue;
+		int reads = 0, mask = 0, tests = 0, fine = 1;
+		for (u32 i = to >= 8 ? to - 8 : to; i <= a + (jump == 0x8D00 ? 2 : 0); i += 2) {
+			const u16 is = peek(i), f = is & 0xF00F; if (is == op && i == a) continue;
+			if (is >> 12 == 14 ? (is & 255) == 0x20 : (is & 0xFEFF) == 0xC820) mask = 1;      /* mov #32,Rn; tst or and #32,R0 */
+			if (f == 0x6002) reads++;
+			if (i < to) continue;
+			if (f == 0x2008 || is >> 8 == 0xC8) tests = i < a;
+			else if (is != 9 && f != 0x6002 && f != 0x6003 && f != 0x2009 && is >> 12 != 14 && is >> 12 != 13 && is >> 8 != 0xC9) fine = 0;
+		}
+		if (fine && mask && tests && reads) loops++;
+	}
+	h[0] = from; return h[1] = loops == 1;
+}
+extern scudspregs_struct *ScuDsp;
+u32 jit_l_rl(SH2_struct *sh, u32 a, const u32 *from, int left) {
+	if ((a & 0x1FFFFFFF) == 0x05FE00A4 && !(ScuRegs->IST & 0x20) && ScuDsp->ProgControlPort.part.EX && left > 0 && waits_for_dsp(*from)) { jit_wait = left; return ScuRegs->IST; }
+	return jit_c_rl(sh, a);
+}
 u32 jit_c_wb(SH2_struct *sh, u32 a, u32 v) { WHERE(1)
 	u8 *p = a < 0x40000000 ? host_page(a) : NULL;
 	if (!p) { u32 t = sh->cycles; MappedMemoryWriteByteNocache(sh, a, v); t = sh->cycles - t; sh->cycles -= t; return t; }
@@ -1572,6 +1796,7 @@ static int for_nobody(const SH2_struct *c, u32 vector) {
 	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
 	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
 }
+static void copies_on(void) { while (ncopies_off) { CopySite *s = copies_off[--ncopies_off]; *s->at = s->go; icache_sync_range((uintptr_t)s->at, 2); } }
 static void interrupts(SH2_struct *c) {
 	interrupt_struct *i;
 	for (;;) {
@@ -1581,7 +1806,7 @@ static void interrupts(SH2_struct *c) {
 		if (!for_nobody(c, i->vector)) break;
 		c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0; c->cycles += 60;
 	}
-	nap[c == SSH2].still = 0;
+	nap[c == SSH2].still = 0; if (ncopies_off) copies_on();
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.SR.all);
 	c->regs.R[15] -= 4; jit_c_wl(c, c->regs.R[15], c->regs.PC);
 	c->regs.SR.part.I = i->level;
@@ -1685,10 +1910,7 @@ static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for 
 	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
-static void consider(SH2_struct *c) {
-	static u32 turn; u8 *f = failure(c, c->regs.PC);
-	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
-	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : *f > 8 ? 255 : 63))) return;
+static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
@@ -1758,6 +1980,12 @@ static void consider(SH2_struct *c) {
 	}
 	steps = *f + 1 + steps / 32; *f = steps < 255 ? steps : 255;      /* what took long is not tried again soon */
 }
+static inline void consider(SH2_struct *c) {        /* 20000 times a second, and nearly always there is nothing to do */
+	static u32 turn; u8 *f = failure(c, c->regs.PC);
+	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
+	if (*f >= 3) { const u32 t = ++turn; if (t & 7 || (t & (*f > 8 ? 255 : 63) && (peek(c->regs.PC) & 0xF0FF) != 0x401B)) return; }
+	look_closer(c, f);
+}
 static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
 	if (!k->pc) return 0;
@@ -1788,20 +2016,26 @@ static int asleep(SH2_struct *c, u32 cycles) {
 	return 0;
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
-	Exit *link = NULL;
-	interrupts(c);
-	if (asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
-	c->jit[0] = -1; nap[c == SSH2].still = 0;
+	Exit *link = NULL; Nap *const mine = nap + (c == SSH2); int first = 1;
+	if (c->NumberOfInterrupts) interrupts(c);
+	if (mine->pc && asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1; mine->still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
+		const int h = pc >> 1 & ((1 << J_HASH) - 1); void *code;
+		/* As a jump to an address known only now does it. Only to begin with: a guarded block that fits in none of its
+		 * variants comes back to the same address, for block_at to make another */
+		if (first && jit_hash[h].pc == pc) { first = 0; code = jit_hash[h].code; goto known_code; }
+		first = 0;
 		if (!host_page(pc)) { if (pc != 0x480 || !yabsys.emulatebios || !BiosHandleFunc(c)) step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
 		if (link && flushes == jit_stats.flushes) link_exit(link, k);
-		link = NULL;
+		link = NULL; code = ENTRY(k);
+	known_code:
 		c->regs.jT = c->regs.SR.part.T;
-		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, k->code, HighWram);
+		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, code, HighWram);
 		c->regs.SR.part.T = c->regs.jT;
 		switch (c->jit[0]) {
 		case LEAVE_INTERP: {

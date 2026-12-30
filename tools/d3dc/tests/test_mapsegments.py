@@ -46,6 +46,16 @@ class SegmentDirectoryTests(unittest.TestCase):
         names = {d[b"name"]: i for i, d in enumerate(kv)}
         self.assertEqual(mapsegments.cast(kv, names, {1}), {1: {2}})
 
+    def test_relays_are_where_they_are_triggered(self):
+        kv = [{b"name": b"start", b"target1": b"r1", b"target2": b"far"}, {b"name": b"far", b"target": b"r3"},
+              {b"name": b"r1", b"classname": b"trigger_relay", b"target": b"r2", b"target1": b"far"},
+              {b"name": b"r2", b"classname": b"trigger_count", b"target": b"r1"},
+              {b"name": b"r3", b"classname": b"trigger_relay"}]
+        names = {d[b"name"]: i for i, d in enumerate(kv)}
+        self.assertEqual(mapsegments.relays(kv, names, {0}), {2, 3})
+        self.assertEqual(mapsegments.relays(kv, names, {1}), {4})
+        self.assertEqual(mapsegments.relays(kv, names, {2, 3}), set())
+
     def test_what_rules_the_whole_map(self):
         for name in (b"atdm:location_settings", b"info_location", b"info_locationSeparator",
                      b"atdm:target_addobjectives", b"atdm:target_setobjective_state"):
