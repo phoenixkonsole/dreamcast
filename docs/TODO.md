@@ -520,5 +520,5 @@ Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
 - 🟠 Rückmeldung zu 1.92 abwarten: GDI im MODE und in Demul (Will Fowler), Aufzüge
   auf echter Konsole (Carlos David Cuello)
 - 🟠 „Couldn't load default.cfg“ bei der Vollversion: Ursache war `binary.conf` aus
-  `game00.pk4` im gemeinsamen Archiv (nachgestellt und behoben, kommt nach 1.92).
+  `game00.pk4` im gemeinsamen Archiv (nachgestellt und behoben in 1.93).
   Bestätigung mit der echten Vollversion steht aus

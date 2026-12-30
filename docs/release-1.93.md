@@ -1,0 +1,34 @@
+[English](#english) · [Deutsch](#deutsch)
+
+The full version of Doom 3 builds again, and two new games.
+
+**Make your disc images again with this version**, otherwise the changes are not on them.
+
+## English
+
+- **Doom 3, full version:** the creator stopped with "Couldn't load default.cfg", also in 1.92 and probably for everybody. The full version has a mark for program files in `game00.pk4`, and in our single archive that mark hid the whole game. Reproduced with the data of the demo and such a mark, and corrected. Thanks to Retro Gaming Systems for the log
+- **Doom 3, full version:** without the patch 1.3.1 the creator says so at once. The game would stop at the start
+- **Doom 3:** the title names Retro Gaming Systems as tester
+- **New: Aliens versus Predator.** The Marine demo and the Alien demo for the PC on one disc, the creator downloads both. Films, music and multiplayer are missing, the full version of the game is not supported. The source code is (c) 1999-2000 Rebellion and for non-commercial use only. For adults only
+- **New: Crazy Taxi 3.** The PC demo of 2004 with its own data in a program of our own: customers and groups, traffic, dash and drift, sound and music, at 50 to 60 pictures a second in the emulator. The creator shows the licence of the demo before it downloads it. The licence is strict and forbids passing the demo on and adapting it. Everybody decides for themselves whether the law of their country allows converting their own copy
+- **Nintendo 64 emulator (Nintendon't):** the sound programs of seven more games run as code of the Dreamcast. Three games show 22 instead of 5, 33 instead of 12 and 25 instead of 8 pictures a second at their start. Many games need a little less computing time, and changes of scene and loading are faster. The sky was missing in some games. In others there was a frame at the edge of the picture, hidden parts shone through and lines were missing. Not all games reach full speed
+
+### Please note
+
+- Tested in the emulator Flycast only, not on a real console. Reports are welcome
+- Everything else is as in [1.92](release-1.92.md)
+
+## Deutsch
+
+- **Doom 3, Vollversion:** Der Creator brach mit „Couldn't load default.cfg“ ab, auch in 1.92 und wahrscheinlich bei allen. In `game00.pk4` der Vollversion steckt eine Markierung für Programmdateien, und in unserem gemeinsamen Archiv versteckte sie das ganze Spiel. Mit den Daten der Demo und so einer Markierung nachgestellt und behoben. Danke an Retro Gaming Systems für das Protokoll
+- **Doom 3, Vollversion:** Fehlt der Patch 1.3.1, sagt der Creator das sofort. Das Spiel würde sonst beim Start stehen bleiben
+- **Doom 3:** Der Titel nennt Retro Gaming Systems als Tester
+- **Neu: Aliens versus Predator.** Die Marine-Demo und die Alien-Demo für den PC auf einer Disc, der Creator lädt beide herunter. Filme, Musik und Mehrspieler fehlen, die Vollversion des Spiels wird nicht unterstützt. Der Quellcode ist (c) 1999-2000 Rebellion und nur für nicht kommerzielle Nutzung. Nur für Erwachsene
+- **Neu: Crazy Taxi 3.** Die PC-Demo von 2004 mit ihren eigenen Daten in einem eigenen Programm: Fahrgäste und Gruppen, Verkehr, Dash und Drift, Ton und Musik, mit 50 bis 60 Bildern je Sekunde im Emulator. Der Creator zeigt vor dem Herunterladen die Lizenz der Demo. Sie ist streng und verbietet, die Demo weiterzugeben und anzupassen. Ob das Recht des eigenen Landes die Umwandlung der eigenen Kopie erlaubt, entscheidet jeder selbst
+- **Nintendo-64-Emulator (Nintendon't):** Die Tonprogramme von sieben weiteren Spielen laufen als Code der Dreamcast. Drei Spiele zeigen am Anfang 22 statt 5, 33 statt 12 und 25 statt 8 Bilder je Sekunde. Viele Spiele brauchen etwas weniger Rechenzeit, Szenenwechsel und Laden gehen schneller. In manchen Spielen fehlte der Himmel. In anderen gab es einen Rahmen am Bildrand, verdeckte Teile schienen durch, und Linien fehlten. Nicht alle Spiele erreichen das volle Tempo
+
+### Bitte beachten
+
+- **Images mit dieser Version neu erstellen**, sonst sind die Änderungen nicht darauf
+- Nur im Emulator Flycast getestet, nicht auf einer echten Konsole. Rückmeldungen sind willkommen
+- Alles andere ist wie in [1.92](release-1.92.md)
