@@ -1123,7 +1123,19 @@ static void slot(int i, u32 pc) { one(i, pc); cyc += ops[i].cycles; }
 
 u32 jit_harm[2048];                         /* writes near code that hit none, with their size: true until there is more code */
 static u8 harm_used;                        /* is one in there? */
-static void mark_line(u32 q) { const int g = granule_of(q); FINE(g) |= 1 << (q >> 5 & 7); if (g < 4096) MARK(1)[g + J_FINE] = FINE(g); }
+/* For every 32 bytes of high work RAM: is there code in the 128 bytes from any address in them on? What jit_ptr asks */
+u8 jit_near[0x8000] __attribute__((aligned(32)));
+static void mark_line(u32 q) {
+	const int g = granule_of(q), bit = 1 << (q >> 5 & 7);
+	if (FINE(g) & bit) return;
+	FINE(g) |= bit; if (g >= 4096) return;
+	MARK(1)[g + J_FINE] = FINE(g);
+	const int n = q >> 5 & 0x7FFF; for (int i = n < 4 ? 0 : n - 4; i <= n; i++) jit_near[i] = 1;
+}
+static void near_again(int g) {              /* the marks of these 256 bytes are gone */
+	const u32 bits = (g ? FINE(g - 1) : 0) | (g < 4095 ? FINE(g + 1) << 16 : 0);
+	for (int i = g ? 4 : 8; i < 16; i++) jit_near[g * 8 - 8 + i] = (bits >> i & 31) != 0;
+}
 /* marks a range and the 256 bytes before and after. code: 0 for a range with constants of the program from lo to hi. Its variables can lie between them, so only lines with constants count, see hits() */
 static void mark(u32 a, u32 b, int code, u32 lo, u32 hi) {
 	if (harm_used) { memset(jit_harm, 0, sizeof jit_harm); harm_used = 0; }
@@ -1144,7 +1156,7 @@ void jit_flush(void) {
 	flush_wanted = 0; nap[0].pc = nap[1].pc = 0;
 	o = code_base; nblocks = nnodes = free_node = asides = nguards = nfronts = 0; memset(aside, 0, sizeof aside);
 	memset(jit_hash, 0xFF, sizeof jit_hash); memset(look, 0, sizeof look); memset(granule, 0, sizeof granule);
-	memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
+	memset(jit_near, 0, sizeof jit_near); memset(MARK(0), 0, 4 * J_FINE); memset(MARK(1), 0, 2 * J_FINE);
 	memset(live_at, 0, sizeof live_at); lives = 0;
 	jit_stats.flushes++; memset(looks, 0, sizeof looks); memset(looks_dsp, 0, sizeof looks_dsp); ncopies_off = 0;
 }
@@ -1213,7 +1225,7 @@ static void written(u32 a, u32 size) {
 			if (k->flags & DEAD) { const int n = *link; *link = nodes[n].next; nodes[n].next = free_node; free_node = n; }
 			else { link = &nodes[*link].next; left++; }
 		}
-		if (!left) { FINE(g) = 0; if (g < 4096) MARK(1)[g + J_FINE] = 0; }
+		if (!left && FINE(g)) { FINE(g) = 0; if (g < 4096) { MARK(1)[g + J_FINE] = 0; near_again(g); } }
 		if (!left && !(g & 4095 ? granule[g - 1] : 0) && !((g + 1) & 4095 ? granule[g + 1] : 0)) {
 			if (g >= 4096) low_mark[g - 4096] = 0; else MARK(0)[g] = MARK(1)[g] = 0;
 		}
