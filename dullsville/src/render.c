@@ -1553,7 +1553,7 @@ static void hud(void) {                         /* one player, and the menus of 
         slab(130, 326, 510, 462, 0xe01a1628); slab(146, 334 + g.menu * 32, 494, 364 + g.menu * 32, 0xffe84838);
         for (int k = 0; k < 3; k++) for (int e = -1; e <= 1; e += 2) arrow(e < 0 ? 266 : 482, 349 + k * 32, e * PI / 2, 8, 0xffffd020);
     }
-    if (g.state == S_TITLE) { slab(44, 214, 330, 222, 0xffff50d0); slab(48, 216, 326, 219, 0xffffffff); slab(40, 236 + g.menu * 30, 340, 264 + g.menu * 30, 0xe0e84838); }
+    if (g.state == S_TITLE) { slab(44, 214, 330, 222, 0xffff50d0); slab(48, 216, 326, 219, 0xffffffff); slab(40, 234 + g.menu * 28, 340, 261 + g.menu * 28, 0xe0e84838); }
     int over = g.state == S_RESULT && g.nh > 1, y = over ? 288 : 262;
     if (g.state == S_PAUSE || g.state == S_RESULT) { hz += 1; slab(150, over ? 104 : 140, 480, y + (g.state == S_PAUSE ? 154 : 118), 0xe81a1628); slab(150, over ? 104 : 140, 480, over ? 108 : 144, g.mode == G_FREE ? 0xffff50d0 : modecol[g.mode]); slab(170, y + g.menu * 36, 460, y + 32 + g.menu * 36, 0xffe84838); }
     if (g.state == S_RESULT && g.nh < 2) medal(224, 176, 22, g.won3);
@@ -1583,9 +1583,10 @@ static void hud(void) {                         /* one player, and the menus of 
     if (g.state == S_TITLE) {
         text(44, 88, "DULLSVILLE", 2.5f, 0xffffe0a8, 0); text(72, 150, "DRIFT", 2.5f, 0xffff9838, 0);
         sprintf(b, L(CAR), LN(CAR0, p->model & 3)); const char *const item[7] = { L(FREE), L(RACEMAP), L(MULTI), b, L(INTRO), L(KEYS), L(LANGUAGE) };
-        for (int i = 0; i < 7; i++) text(56, 234 + i * 30, item[i], 0.95f, 0xffffffff, 0);
-        char c[48]; int n = 0; for (int e = 0; e < NEVENT; e++) n += g.medal[e] > 0; sprintf(c, L(MEDALS), n, NEVENT); text(600, 394, c, 0.7f, 0xffffd020, 2);
-        text(600, 420, L(START), 0.8f, 0xffffffff, 2);
+        for (int i = 0; i < 7; i++) text(56, 232 + i * 28, item[i], 0.95f, 0xffffffff, 0);
+        char c[48]; int n = 0; for (int e = 0; e < NEVENT; e++) n += g.medal[e] > 0; sprintf(c, L(MEDALS), n, NEVENT); text(600, 380, c, 0.7f, 0xffffd020, 2);
+        text(600, 404, L(START), 0.8f, 0xffffffff, 2);
+        text(320, 434, "A Dreamcast game by Pascal Papara", 0.6f, 0xffffffff, 1);
     }
     if (g.state == S_PAINT) {
         text(320, 40, L(WORKSHOP), 1.8f, 0xffff90c0, 1);
