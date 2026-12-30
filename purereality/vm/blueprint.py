@@ -19,6 +19,7 @@ from values import FIELDS, Delegate, Obj, Struct  # noqa: E402
 
 PARM, OUT, RETURN = 0x80, 0x100, 0x400
 Variable = namedtuple("Variable", "name kind flags detail")     # detail: name of the structure
+KEY = "InterpMode TangentMode TangentWeightMode Time Value ArriveTangent ArriveTangentWeight LeaveTangent LeaveTangentWeight".split()
 # what the engine's classes are derived from, as far as casts need it
 PARENTS = {"Actor": "Object", "ActorComponent": "Object", "SceneComponent": "ActorComponent", "PrimitiveComponent": "SceneComponent", "Pawn": "Actor", "Character": "Pawn",
            "Controller": "Actor", "PlayerController": "Controller", "AIController": "Controller", "Info": "Actor", "GameModeBase": "Info", "GameMode": "GameModeBase",
@@ -284,7 +285,7 @@ class Loaded:
             detail = self.package._name(r)
         elif kind == "MapProperty":
             r.take(16)
-        if r.get("B"):
+        if (self.package.version or 999) >= 503 and r.get("B"):     # since 4.12; shipped games mostly leave the version out
             r.take(16)
         return name, kind, size, index, detail, flag
 
@@ -326,6 +327,8 @@ class Loaded:
             if detail in ("LatentActionInfo", "TimerHandle"):
                 raise PakError("structure")
             return Struct(detail, dict(zip(names, r.get(("B" if detail == "Color" else "f") * len(names)))))
+        if k == "Struct" and detail == "RichCurveKey":
+            return Struct(detail, dict(zip(KEY, r.get("BBBffffff"))))
         if k == "Struct" and detail == "IntPoint":
             return Struct(detail, dict(zip("XY", r.get("ii"))))
         if k == "Struct" and detail == "Vector4":
@@ -339,6 +342,8 @@ class Loaded:
             return Struct(detail, self._tags(r))
         if k == "Array" and detail == "StructProperty":
             n = r.count(0)
+            if 0 < (self.package.version or 999) < 500:     # before 4.12 nothing says what is in it
+                return self._unnamed(r, n)
             _, _, _, _, inner, _ = self._tag(r)     # says once what is in it
             return [self._value(r, "StructProperty", inner) for _ in range(n)]
         if k == "Array" and detail not in ("StructProperty", "BoolProperty", "ByteProperty"):
@@ -346,6 +351,25 @@ class Loaded:
         if k == "Array" and detail == "BoolProperty":
             return [bool(r.get("B")) for _ in range(r.count(1))]
         raise PakError("not supported")
+
+    def _unnamed(self, r: Reader, n: int) -> list:
+        """Structures without a name: with named values, or one of the short ones that the size gives away"""
+        at, notes = r.at, len(self.loader.notes)
+        try:
+            out = [Struct("", self._tags(r)) for _ in range(n)]
+            if r.at == len(r.data) and len(self.loader.notes) == notes:
+                return out
+        except PakError:
+            pass
+        del self.loader.notes[notes:]
+        r.at = at
+        each = (len(r.data) - at) / n if n else 0
+        if each == 27:
+            return [Struct("RichCurveKey", dict(zip(KEY, r.get("BBBffffff")))) for _ in range(n)]
+        kind = {12: "Vector", 16: "LinearColor", 8: "Vector2D", 4: "Color"}.get(each)
+        if kind:
+            return [self._value(r, "StructProperty", kind) for _ in range(n)]
+        raise PakError("list of unknown structures")
 
     def object(self, ref: Ref) -> Obj | None:
         i, p = ref.index, self.package

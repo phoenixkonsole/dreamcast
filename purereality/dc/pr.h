@@ -3,11 +3,11 @@
 #ifndef PR_H
 #define PR_H
 #include <stdint.h>
-enum { T_NONE, T_OBJ, T_BOOL, T_INT, T_FLOAT, T_NAME, T_STR, T_VEC, T_ROT, T_ARR, T_DELEGATE, T_OTHER, T_CLASS, T_LATENT };
+enum { T_NONE, T_OBJ, T_BOOL, T_INT, T_FLOAT, T_NAME, T_STR, T_VEC, T_ROT, T_ARR, T_DELEGATE, T_OTHER, T_CLASS, T_LATENT, T_STRUCT };
 typedef struct Obj Obj; typedef struct Val Val;
 typedef struct { int ref, n; char c[]; } Str;
 typedef struct { int n, room; Val *v; } Arr;
-struct Val { uint8_t t; uint16_t h; union { int i; float f, v[3]; Obj *o; Str *s; Arr *a; struct { Obj *o; int link, uuid; } l; }; };       /* h: the name in delegates and Delay */
+struct Val { uint8_t t; uint16_t h; union { int i; float f, v[3]; Obj *o; Str *s; Arr *a; struct { Obj *o; int link, uuid; } l; }; };       /* h: the name in delegates and Delay, which kind of structure; a structure without parts is as at its start */
 typedef struct { uint16_t name; uint8_t persistent, nparam; int16_t result; uint16_t nvar; const uint8_t *vars; uint16_t njump; const uint8_t *jumps, *code; uint32_t size; } Func;
 typedef struct { uint16_t name, nis, nvar, nfunc; uint16_t *is, *vname, *vsorted, *fname, *func; Val *start; } Cls;
 struct Obj { const char *name; int cls; Val *var; float pos[3], rot[3], push[2], radius, speed; uint8_t gone, begun; struct Graph *graph; };

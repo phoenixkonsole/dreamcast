@@ -318,6 +318,9 @@ def _static_level(a, at, n, materials):
     start = r.at
     try:                                        # up to 4.18: all in one
         stride, count, full, fine, each, again = r.get("iiiiii")
+        if fine == stride and each == n:        # before 4.12 nothing says how fine the directions are
+            again, each, fine = each, fine, 0
+            r.at -= 4
         ok = count == n and again == n and each == stride == (16 if fine else 8) + sets * (8 if full else 4) and full in (0, 1) and fine in (0, 1)
     except PakError:
         ok = False
@@ -442,7 +445,7 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
     r = a.r
     r.take(2 + 28)
     start, skeleton = r.at, None
-    for each in (12, 16, 20, 24, 28, 32, 36, 40, 44):   # how long a material is depends on the version
+    for each in (12, 8, 16, 20, 24, 28, 32, 36, 40, 44):   # how long a material is depends on the version
         r.at = start
         try:
             refs = []
@@ -471,7 +474,7 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
         index = np.frombuffer(b, "<u2" if s == 2 else "<u4", many, at + 9).astype(np.int64)
         end, count = at + 9 + many * s, int(index.max()) + 1
         v = next((i - 4 for i in _all(b, struct.pack("<i", count), end + 4)
-                  if (28 <= (stride := struct.unpack_from("<i", b, i - 4)[0]) <= 80 and stride % 4 == 0 and i + 4 + stride * count <= len(b))
+                  if (24 <= (stride := struct.unpack_from("<i", b, i - 4)[0]) <= 80 and stride % 4 == 0 and i + 4 + stride * count <= len(b))
                   or b[i - 4:i + 8] == struct.pack("<iii", 12, count, 12) and i + 12 + 12 * count <= len(b)), None)
         if v is not None:
             break
@@ -592,9 +595,23 @@ def movement(loader, path, name=None) -> Movement:
     r = a.r
     frames, seconds = a.values.get("NumFrames", 0), a.values.get("SequenceLength", 0.0)
     r.take(16 + 2)                              # id of the skeleton
+    listed = [t.f.get("BoneTreeIndex", 0) for t in a.values.get("TrackToSkeletonMapTable", []) if isinstance(t, Struct)]
+    if "CompressedTrackOffsets" in a.values:    # before 4.12 only the packed data is not among the values
+        def form(what, known, usual):
+            name = a.values.get(what, known[usual])
+            if name not in known:
+                raise PakError(f"{path}: movement packed in form {name}, not supported")
+            return known.index(name)
+        kinds = ["ACF_None", "ACF_Float96NoW", "ACF_Fixed48NoW", "ACF_IntervalFixed32NoW", "ACF_Fixed32NoW", "ACF_Float32NoW", "ACF_Identity"]
+        if form("TranslationCompressionFormat", kinds, 0) > 1:
+            raise PakError(f"{path}: places packed, not supported")
+        offsets = np.array(a.values["CompressedTrackOffsets"], dtype=np.int64)
+        if len(offsets) != 4 * len(listed) or not frames:
+            raise PakError(f"{path}: {len(offsets)} places for {len(listed)} tracks")
+        return _tracks(Movement(a.name, frames, seconds, np.array(listed)), r.take(r.count(1)), offsets.reshape(-1, 4), form("KeyEncodingFormat", ["AKF_ConstantKeyLerp", "AKF_VariableKeyLerp"], 0),
+                       form("RotationCompressionFormat", kinds, 1), path)
     if r.get("i") != 1:
         raise PakError(f"{path}: movement without packed data")
-    listed = [t.f.get("BoneTreeIndex", 0) for t in a.values.get("TrackToSkeletonMapTable", []) if isinstance(t, Struct)]
     if later := _newest_movement(a, r, seconds) or _later_movement(a, r, frames, seconds):
         return later
     keys, places, turns, sizes = r.get("BBBB")
@@ -751,7 +768,7 @@ def _tracks(out, data, offsets, keys, turns, path):
         if not np.isfinite(v).all() or not np.allclose(np.linalg.norm(t, axis=1), 1, atol=.02):
             raise PakError(f"{path}: movement does not make sense")
         out.tracks.append((first, second))
-    if not len(data) - 4 < used <= len(data):
+    if not len(data) - 16 < used <= len(data):        # the last ones can be empty
         raise PakError(f"{path}: {used} of {len(data)} bytes of the movement used")
     return out
 

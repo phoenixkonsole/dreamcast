@@ -15,7 +15,7 @@ World pr;
 typedef struct { Val *loc; Obj *self; const Func *f; const uint8_t *pc; } Frame;
 typedef void (*Native)(Obj *me, Val **a, int n, Val *r);
 static char **names; static Str **strs; static int nname, nstr, nnat, nfunc, none, sp, deep; static Func *funcs; static Native *nat; static char **natname; static int16_t *nat_of_name;
-static Val stack[STACK];
+static Val stack[STACK]; static struct Shape { uint16_t name, n, *field; Val *start; } *shapes; static int nshape, nasset, nlevel; static Obj **assets, **level;      /* structures; objects that are no actors; those of a level */
 static struct { double when; int no; Obj *o; int name, link, uuid; float every; } waits[NWAIT]; static int nwait, made;
 
 static void fail(const char *f, ...) { if (pr.err[0]) return; va_list a; va_start(a, f); vsnprintf(pr.err, sizeof pr.err, f, a); va_end(a); }
@@ -25,17 +25,17 @@ const char *pr_name(int id) { return id >= 0 && id < nname ? names[id] : "?"; }
 /* -------------------------------------------------------------- values */
 static void drop(Val *v) {
     if (v->t == T_STR && v->s && --v->s->ref == 0) free(v->s);
-    if (v->t == T_ARR && v->a) { for (int i = 0; i < v->a->n; i++) drop(&v->a->v[i]); free(v->a->v); free(v->a); }
+    if ((v->t == T_ARR || v->t == T_STRUCT) && v->a) { for (int i = 0; i < v->a->n; i++) drop(&v->a->v[i]); free(v->a->v); free(v->a); }
     v->t = T_NONE; v->a = NULL;
 }
-static Arr *arr(Val *v) { if (v->t != T_ARR) return NULL; if (!v->a) v->a = calloc(1, sizeof(Arr)); if (!v->a) fail("out of memory"); return v->a; }
+static Arr *arr(Val *v) { if (v->t != T_ARR && v->t != T_STRUCT) return NULL; if (!v->a) v->a = calloc(1, sizeof(Arr)); if (!v->a) fail("out of memory"); return v->a; }
 static Val *room(Arr *a) {                              /* one more at the end */
     if (a->n == a->room) { int r = a->room ? a->room * 2 : 4; Val *v = realloc(a->v, r * sizeof(Val)); if (!v) { fail("out of memory"); return NULL; } a->v = v; a->room = r; }
     memset(&a->v[a->n], 0, sizeof(Val)); return &a->v[a->n++];
 }
 static Val copy(const Val *v) {
     Val r = *v; if (v->t == T_STR && v->s) v->s->ref++;
-    if (v->t == T_ARR) { r.a = NULL; if (v->a && v->a->n) { Arr *a = arr(&r); for (int i = 0; a && i < v->a->n; i++) { Val x = copy(&v->a->v[i]), *to = room(a); if (to) *to = x; } } }
+    if (v->t == T_ARR || v->t == T_STRUCT) { r.a = NULL; if (v->a && v->a->n) { Arr *a = arr(&r); for (int i = 0; a && i < v->a->n; i++) { Val x = copy(&v->a->v[i]), *to = room(a); if (to) *to = x; } } }
     return r;
 }
 static void assign(Val *to, const Val *from) {
@@ -44,7 +44,13 @@ static void assign(Val *to, const Val *from) {
     else { n = copy(from); if (to->t == T_FLOAT && n.t == T_INT) { n.t = T_FLOAT; n.f = (float)n.i; } if (to->t == T_BOOL && n.t == T_INT) n.t = T_BOOL; }
     drop(to); *to = n;
 }
-static Val zero(int t) { Val v; memset(&v, 0, sizeof v); v.t = t; if (t == T_NAME) v.i = none; return v; }
+static Val zero(int t) { Val v; memset(&v, 0, sizeof v); if (t >= 32) { v.t = T_STRUCT; v.h = t - 32; return v; } v.t = t; if (t == T_NAME) v.i = none; return v; }
+static Arr *parts(Val *v) {                             /* of a structure: made when somebody needs them */
+    if (v->t != T_STRUCT) return NULL;
+    if (!v->a) { const struct Shape *s = &shapes[v->h]; Arr *a = arr(v); for (int i = 0; a && i < s->n; i++) { Val x = copy(&s->start[i]), *to = room(a); if (to) *to = x; } }
+    return v->a;
+}
+static Val *part(Val *v, int name) { if (v->t != T_STRUCT) return NULL; const struct Shape *s = &shapes[v->h]; for (int i = 0; i < s->n; i++) if (s->field[i] == name) { Arr *a = parts(v); return a && i < a->n ? &a->v[i] : NULL; } return NULL; }
 static int same(const Val *a, const Val *b) {
     if (a->t != b->t) return 0;
     switch (a->t) {
@@ -53,6 +59,7 @@ static int same(const Val *a, const Val *b) {
     case T_VEC: case T_ROT: return a->v[0] == b->v[0] && a->v[1] == b->v[1] && a->v[2] == b->v[2];
     case T_OBJ: return a->o == b->o;
     case T_DELEGATE: return a->o == b->o && a->h == b->h;
+    case T_STRUCT: if (a->h != b->h) return 0; if (a->a == b->a) return 1; if (!parts((Val *)a) || !parts((Val *)b)) return 0;       /* fall through */
     case T_ARR: { int n = a->a ? a->a->n : 0; if (n != (b->a ? b->a->n : 0)) return 0; for (int i = 0; i < n; i++) if (!same(&a->a->v[i], &b->a->v[i])) return 0; return 1; }
     default: return a->i == b->i;
     }
@@ -79,7 +86,7 @@ static void native(int i, Obj *me, Val **a, int n, Val *r) {
     if (!pr.missing++) printf("PR missing: %s\n", s);
 }
 static void call(Frame *f, Obj *me, int virt, Val *r) {
-    int what = u16(f), n = *f->pc++; Val tmp[12], *a[12]; memset(tmp, 0, n * sizeof *tmp);
+    int what = u16(f), n = *f->pc++; Val tmp[24], *a[24]; memset(tmp, 0, n * sizeof *tmp);
     for (int i = 0; i < n; i++) a[i] = place(f, f->self, &tmp[i]);
     if (!pr.err[0]) {
         if (virt) { int k = me ? function_of(me, what) : -1; if (k >= 0) run(&funcs[k], me, a, n, r); else native(nat_of_name[what], me, a, n, r); }
@@ -118,6 +125,12 @@ static Val *place(Frame *f, Obj *me, Val *tmp) {
         tmp->t = T_LATENT; tmp->h = v[2]->i; tmp->l.o = v[3]->o; tmp->l.link = v[0]->i; tmp->l.uuid = v[1]->i; return tmp; }
     case 0x38: { Val t = zero(0), *v = place(f, me, &t); int k = v->t == T_OBJ && v->o; drop(&t); tmp->t = T_BOOL; tmp->i = k; return tmp; }
     case 0x42: { int k = *f->pc++; Val t = zero(0), *v = place(f, me, &t); tmp->f = v->t == T_VEC || v->t == T_ROT ? v->v[k] : 0; tmp->t = T_FLOAT; return tmp; }
+    case 0x43: {                                        /* a part of a structure */
+        int k = u16(f); Val t = zero(0), *v = place(f, me, &t), *w = part(v, k); if (!w) { if (v->t != T_NONE) pr.warnings++; drop(&t); return tmp; }
+        if (v == &t) { *tmp = copy(w); drop(&t); return tmp; } return w; }
+    case 0x44: tmp->t = T_OBJ; tmp->o = assets[u16(f)]; return tmp;
+    case 0x45: {
+        int k = u16(f), n = *f->pc++; *tmp = zero(32 + k); Arr *a = parts(tmp); for (int i = 0; i < n && !pr.err[0]; i++) { Val t = zero(0), *v = place(f, f->self, &t); if (a && i < a->n) assign(&a->v[i], v); drop(&t); } return tmp; }
     case 0x4b: tmp->t = T_DELEGATE; tmp->h = u16(f); tmp->o = f->self; return tmp;
     case 0x65: { int n = u16(f); tmp->t = T_ARR; tmp->a = NULL; Arr *a = arr(tmp); while (n-- && a) { Val t = zero(0), *v = place(f, f->self, &t), c = copy(v), *to = room(a); if (to) *to = c; drop(&t); } return tmp; }
     case 0x69: {
@@ -177,7 +190,7 @@ static void run(const Func *f, Obj *me, Val **a, int n, Val *r) {
             for (int i = 0; i < x->n; i++) if (!same(&x->v[i], w)) x->v[k++] = x->v[i];
             x->n = k; if (op == 0x5c) { Val *z = room(x); if (z) *z = copy(w); } drop(&t2); break; }
         case 0x63: {
-            F.pc++; v = place(&F, me, &t); Val l = copy(v), tmp[12], *b[12]; int c = *F.pc++; memset(tmp, 0, sizeof tmp); for (int i = 0; i < c; i++) b[i] = place(&F, me, &tmp[i]);
+            F.pc++; v = place(&F, me, &t); Val l = copy(v), tmp[24], *b[24]; int c = *F.pc++; memset(tmp, 0, sizeof tmp); for (int i = 0; i < c; i++) b[i] = place(&F, me, &tmp[i]);
             for (int i = 0; l.t == T_ARR && l.a && i < l.a->n; i++) { Val *d = &l.a->v[i], res = zero(0); if (!d->o || d->o->gone) continue; int k = function_of(d->o, d->h); if (k >= 0) run(&funcs[k], d->o, b, c, &res); drop(&res); }
             for (int i = 0; i < c; i++) drop(&tmp[i]);
             drop(&l); break; }
@@ -343,7 +356,8 @@ static Str *letters(void) { int n = rd(2); const uint8_t *p = skip(n); if (pr.er
 static Val value(void) {
     Val v = zero(rd(1));
     switch (v.t) {
-    case T_OBJ: { int i = (int)rd(4); v.o = i >= 0 && i < pr.nactor ? pr.actor[i] : NULL; break; }
+    case T_OBJ: { int i = (int)rd(4); v.o = i >= 0x4000 ? i - 0x4000 < nasset ? assets[i - 0x4000] : NULL : i < 0 ? NULL : level ? i < nlevel ? level[i] : NULL : i < pr.nactor ? pr.actor[i] : NULL; break; }
+    case T_STRUCT: { v.h = rd(2); int n = rd(2); if (v.h >= nshape) { fail("damaged file"); break; } while (n-- > 0 && !pr.err[0]) { Val x = value(); Arr *a = arr(&v); Val *to = a ? room(a) : NULL; if (to) *to = x; } break; }
     case T_FLOAT: v.f = rf(); break;
     case T_STR: { uint32_t i = rd(4); if (i < (uint32_t)nstr) { v.s = strs[i]; v.s->ref++; } break; }
     case T_BOOL: case T_INT: case T_NAME: case T_CLASS: v.i = (int)rd(4); break;
@@ -354,11 +368,20 @@ static Val value(void) {
 }
 int pr_load(const uint8_t *file, uint32_t bytes) {
     void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; memset(touching, 0, sizeof touching); at = file; end_ = file + bytes;
-    if (rd(4) != 0x31425250) { fail("not a PureReality file"); return 0; }
+    if (rd(4) != 0x32425250) { fail("not a PureReality file"); return 0; }
     nname = rd(2); names = get(nname * sizeof *names); for (int i = 0; i < nname && !pr.err[0]; i++) { Str *s = letters(); names[i] = s ? s->c : ""; } none = rd(2);
     nstr = rd(2); strs = get(nstr * sizeof *strs); for (int i = 0; i < nstr && !pr.err[0]; i++) strs[i] = letters();
     nnat = rd(2); natname = get(nnat * sizeof *natname); nat = get(nnat * sizeof *nat); nat_of_name = get(nname * 2); if (pr.err[0]) return 0; memset(nat_of_name, 255, nname * 2);
     for (int i = 0; i < nnat && !pr.err[0]; i++) { Str *s = letters(); if (!s) return 0; natname[i] = s->c; for (unsigned k = 0; k < sizeof known / sizeof *known; k++) if (!strcmp(known[k].name, s->c)) nat[i] = known[k].f; int id = name_id(s->c); if (id >= 0) nat_of_name[id] = i; }
+    nshape = rd(2); shapes = get(nshape * sizeof *shapes); level = NULL; nlevel = nasset = 0; if (pr.err[0]) return 0;
+    const uint8_t *here = at;
+    for (int pass = 0; pass < 2; pass++) {               /* structures may point to objects, which stand behind them */
+        at = here;
+        for (int i = 0; i < nshape; i++) { struct Shape *s = &shapes[i]; s->name = rd(2); s->n = rd(2); if (!pass) { s->field = get(2 * s->n); s->start = get(s->n * sizeof(Val)); } if (pr.err[0]) return 0; for (int k = 0; k < s->n; k++) { s->field[k] = rd(2); drop(&s->start[k]); s->start[k] = value(); } }
+        int n = rd(2); if (pass) at += 4 * n; else assets = get(n * sizeof *assets);
+        for (int i = 0; !pass && i < n && !pr.err[0]; i++) { int a = rd(2), c = rd(2); if (!(assets[i] = get(sizeof(Obj)))) return 0; if (a >= nstr) { fail("damaged file"); return 0; } assets[i]->name = strs[a]->c; assets[i]->cls = c; }
+        nasset = n;
+    }
     nfunc = rd(2); funcs = get(nfunc * sizeof *funcs);
     for (int i = 0; i < nfunc && !pr.err[0]; i++) { Func *f = &funcs[i]; f->name = rd(2); f->persistent = rd(1); f->nparam = rd(1); f->result = (int16_t)rd(2); f->nvar = rd(2); f->vars = skip(2 * f->nvar); f->njump = rd(2); f->jumps = skip(8 * f->njump); f->size = rd(4); f->code = skip(f->size); }
     pr.ncls = rd(2); pr.cls = get(pr.ncls * sizeof *pr.cls);
