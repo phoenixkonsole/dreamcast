@@ -17,7 +17,7 @@ typedef struct { float x, y, z, w; uint32_t c; } T;     /* x and y already on th
 int stage_vertices; int stage_cost[4];     /* points of what is near, far, people, sky and letters */
 static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h_sky, h_text, h_flat, h_shade; static T *t; static T *room; static uint32_t roomy; enum { ROOM = 24000 };     /* t: the points now in work, one of the places in room */
 static float (*pos)[3], (*nrm)[3]; static uint32_t (*lit)[BURN * STEPS]; static pvr_poly_hdr_t h_glow, h_box; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static const Box *box; static int nbox;
-static float eye[3], ax[3], ay[3], az[3]; static const float zoom = 520; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
+static float eye[3], ax[3], ay[3], az[3]; static float zoom = 520, slope[2] = { 612, 574 }; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
 static int nearer(const void *a, const void *b) { float d = away[*(const int16_t *)a] - away[*(const int16_t *)b]; return (d > 0) - (d < 0); }
 static float sky_c[5][3]; static const float sky_day[5][3] = { { .52f, .58f, .62f }, { .74f, .80f, .84f }, { .62f, .74f, .86f }, { .34f, .52f, .80f }, { .22f, .40f, .72f } };
 
@@ -25,6 +25,7 @@ static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b
 static void norm(float *a) { float l = dot(a, a); if (l > 0) { l = 1 / sqrtf(l); for (int i = 0; i < 3; i++) a[i] *= l; } }
 static void cross(float *o, const float *a, const float *b) { o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0]; }
 void stage_look(const float *from, const float *at) { const float up[3] = { 0, 0, 1 }; for (int i = 0; i < 3; i++) { eye[i] = from[i]; az[i] = at[i] - from[i]; } norm(az); cross(ax, up, az); norm(ax); cross(ay, az, ax); }
+void stage_wideness(float d) { zoom = 240 / (tanf(d * PI / 360) * 9 / 16); slope[0] = sqrtf(zoom * zoom + 322 * 322); slope[1] = sqrtf(zoom * zoom + 242 * 242); }
 static uint32_t rgb(float r, float g, float b) { r = r < 0 ? 0 : r > 1 ? 1 : r; g = g < 0 ? 0 : g > 1 ? 1 : g; b = b < 0 ? 0 : b > 1 ? 1 : b; return (int)(r * 255) << 16 | (int)(g * 255) << 8 | (int)(b * 255); }
 /* straight into the two store queues, one after the other */
 static pvr_vertex_t *sq;
@@ -80,7 +81,7 @@ static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], co
 }
 static int visible(const float *c, float r, float *far) {
     float d[3] = { c[0] - eye[0], c[1] - eye[1], c[2] - eye[2] }, z = dot(d, az); *far = z; if (z < NEAR - r || z - r > FAR) return 0;
-    float x = fabsf(dot(d, ax)), y = fabsf(dot(d, ay)); return x * zoom - 322 * z < r * 612 && y * zoom - 242 * z < r * 574;     /* the edges of the picture are planes through the eye */
+    float x = fabsf(dot(d, ax)), y = fabsf(dot(d, ay)); return x * zoom - 322 * z < r * slope[0] && y * zoom - 242 * z < r * slope[1];     /* the edges of the picture are planes through the eye */
 }
 static void sky(void) {
     static const float el[5] = { -1.5f, .0f, .12f, .5f, 1.5f }; header(&h_sky);

@@ -51,11 +51,14 @@ G(GetOwner, 0) Piece *p = PART(me); OBJ(p ? p->a->o : geto(me, ID("Owner"))) }
 G(EnableInput, 0) Actor *q = ACTOR(me); if (q) { q->listens = 1; q->deaf = 0; } }
 G(DisableInput, 0) Actor *q = ACTOR(me); if (q) { q->listens = 0; q->deaf = 1; } }
 static void overlaps(Val **a, Piece *p, Actor *q, int actors, int cls) {
-    Val v = zero(T_ARR); Arr *l = arr(&v); for (int i = 0; l && i < npairs; i++) for (int k = 0; k < 2; k++) { Piece *x = k ? pairs[i].b : pairs[i].a, *y = k ? pairs[i].a : pairs[i].b; if ((p && x != p) || (q && x->a != q)) continue; Val o = obj(actors ? y->a->o : y->o); if ((cls >= 0 && !is_a(o.o, cls)) || index_of(l, &o) >= 0) continue; Val *z = room(l); if (z) *z = o; } drop(a[0]); *a[0] = v; }
+    Val v = zero(T_ARR); Arr *l = arr(&v); int m = p ? 1 : q ? q->nparts : 0;
+    for (int i = 0; l && i < m; i++) { const Piece *x = p ? p : q->part[i]; for (int k = 0; k < x->nwith; k++) { const Piece *y = x->with[k]; Val o = obj(actors ? y->a->o : y->o); if ((cls >= 0 && !is_a(o.o, cls)) || index_of(l, &o) >= 0) continue; Val *z = room(l); if (z) *z = o; } }
+    drop(a[0]); *a[0] = v; }
 static int classname_(Val **a, int n, int i) { return n > i && a[i]->t == T_CLASS ? pr.cls[a[i]->i].name : -1; }
 G(GetOverlappingComponents, 1) overlaps(a, PART(me), ACTOR(me), 0, -1); }
 G(GetOverlappingActors, 1) overlaps(a, PART(me), ACTOR(me), 1, classname_(a, n, 1)); }
-G(IsOverlappingActor, 1) int k = 0; for (int i = 0; i < npairs; i++) { Obj *x = pairs[i].a->a->o, *y = pairs[i].b->a->o, *m = PART(me) ? PART(me)->a->o : me; k |= (x == m && y == a[0]->o) || (y == m && x == a[0]->o); } BOOL(k) }
+G(IsOverlappingActor, 1) Actor *o = a[0]->t == T_OBJ ? ACTOR(a[0]->o) : NULL, *q = ACTOR(me); Piece *p = PART(me); int k = 0; if (o && p) { for (int i = 0; i < p->nwith; i++) k |= p->with[i]->a == o; } else if (o && q && q->nparts) k = others(q->part[0], o); BOOL(k) }
+G(SetGenerateOverlapEvents, 1) Piece *p = PART(me); if (p) { p->tells = a[0]->i; p->moved = 1; } set(me, ID("bGenerateOverlapEvents"), yes(a[0]->i)); }
 /* components */
 GP(K2_GetComponentLocation, 0) float f[3]; place_(p, f); VEC3(f) }
 GP(K2_GetComponentRotation, 0) float t[3]; where(p); apart((const float (*)[4])p->w, NULL, t, NULL); ROT3(t) }
@@ -217,7 +220,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(K2_TeleportTo), E(K2_SetActorTransform), E(K2_AddActorWorldOffset), E(K2_AddActorLocalOffset), E(K2_AddActorLocalRotation), E(K2_AddActorWorldRotation), E(GetActorForwardVector),
     E(GetActorRightVector), E(GetActorUpVector), E(GetForwardVector), E(GetRightVector), E(GetUpVector), E(GetTransform), E(GetDistanceTo), E(K2_DestroyActor), E(SetLifeSpan),
     E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(GetComponentByClass), E(K2_GetRootComponent),
-    E(ActorHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
+    E(ActorHasTag), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
     E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(GetSocketLocation), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
     E(SetRelativeScale3D), E(K2_AddRelativeLocation), E(K2_AddRelativeRotation), E(K2_AddLocalOffset), E(K2_AddLocalRotation), E(K2_AddWorldOffset), E(K2_SetWorldLocation),
     E(K2_SetWorldRotation), E(K2_SetWorldLocationAndRotation), E(K2_SetWorldTransform), E(SetWorldScale3D), E(K2_DestroyComponent), E(GetAttachParent), E(K2_AttachToComponent),
@@ -241,3 +244,4 @@ static const struct { const char *name; Native f; } more[] = {
     E(GetValueAsFloat), E(SetValueAsInt), E(GetValueAsInt), E(SetValueAsEnum), E(GetValueAsEnum), E(SetValueAsName), E(GetValueAsName), E(SetValueAsRotator), E(GetValueAsRotator),
     { "GetPlayerCharacter", g_GetPlayerPawn }, { "GetAnimAssetPlayerTimeFromEndFraction", g_GetInstanceAssetPlayerTimeFromEndFraction }, { "GetRelevantAnimTimeRemaining", g_GetInstanceAssetPlayerTimeFromEnd }, { "LineTraceSingle_NEW", g_LineTraceSingle }, { "K2_GetActorTransform", g_GetTransform } };
 static Native game_native(const char *s) { for (unsigned i = 0; i < sizeof more / sizeof *more; i++) if (!strcmp(more[i].name, s)) return more[i].f; return NULL; }
+void live_panes(void) { }

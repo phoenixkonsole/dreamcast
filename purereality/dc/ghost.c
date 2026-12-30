@@ -10,7 +10,7 @@ static void print(const Val *v) {
 }
 int main(int n, char **a) {
     static Scene s; uint32_t l, m; if (n < 4) return 2; uint8_t *x = file(a[1], &l), *y = file(a[2], &m); scene_spare = 400; const char *e = scene_open(&s, x, l); if (e) { puts(e); return 1; } pr.output = say; game.sound = hear_; e = game_open(y, m, &s); if (e) { printf("error %s\n", e); return 1; }
-    printf("%d hard triangles, squares %d x %d of %.0f\n", ntris, grid.nx, grid.ny, (double)grid.cell); printf("open: %d actors, %d parts, %d pairs, %u bytes\n", pr.nactor, nparts, npairs, pr.bytes); FILE *f = fopen(a[3], "r"); char w[256]; if (!f) return 2; double busy = 0; int frames = 0;
+    printf("%d hard triangles, squares %d x %d of %.0f\n", ntris, grid.nx, grid.ny, (double)grid.cell); printf("open: %d actors, %d parts, %u bytes\n", pr.nactor, nparts, pr.bytes); FILE *f = fopen(a[3], "r"); char w[256]; if (!f) return 2; double busy = 0; int frames = 0;
     while (fgets(w, sizeof w, f)) {
         float t, p[4]; int b; char q[64]; if (sscanf(w, "at %f %f %f", p, p + 1, p + 2) == 3) { worldpart(ACTOR(player)->root, p, NULL, NULL); continue; }
         if (sscanf(w, "see %63s", q) == 1) { for (int i = 0; i < pr.nactor; i++) if (!strncmp(pr.actor[i]->name, q, strlen(q))) { Obj *o = pr.actor[i]; printf("%s at %g %g %g\n", o->name, (double)o->pos[0], (double)o->pos[1], (double)o->pos[2]); for (int k = 0; k < pr.cls[o->cls].nvar; k++) { printf("   %s ", pr_name(pr.cls[o->cls].vname[k])); print(&o->var[pr.cls[o->cls].vsorted[k]]); puts(""); } } continue; }

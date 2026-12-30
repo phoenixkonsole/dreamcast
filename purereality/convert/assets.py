@@ -270,6 +270,21 @@ def _reference(a: Asset, i: int):
     return (a.path_of(i), a.loaded.package.name_of(i)) if i else None
 
 
+def _last_materials(a: Asset) -> list:
+    """The list at the end of a model: material and name of its place, since 4.15 also how dense its texture is"""
+    p, b = a.loaded.package, a.body
+    for each in (36, 12):
+        for n in range(1, min(65, (len(b) - 4) // each + 1)):
+            at = len(b) - n * each
+            if struct.unpack_from("<i", b, at - 4)[0] != n:
+                continue
+            row = [struct.unpack_from("<iii", b, at + k * each) for k in range(n)]
+            if all(-len(p.imports) <= i <= len(p.exports) and 0 <= name < len(p.names) for i, name, _ in row) and any(i for i, *_ in row) and all(
+                    not i or "Material" in (p.imports[-i - 1].kind if i < 0 else a.loaded.kind(i)) for i, *_ in row):
+                return [_reference(a, i) for i, *_ in row]
+    return []
+
+
 def static_mesh(loader, path, name=None) -> list[Mesh]:
     """All levels of detail, finest first."""
     a = Asset(loader, path, name, ("StaticMesh",))
@@ -277,6 +292,8 @@ def static_mesh(loader, path, name=None) -> list[Mesh]:
     materials = [_ref_of(a, o) for o in a.values.get("Materials", [])]
     if not materials:                           # since 4.14
         materials = [_ref_of(a, s.f.get("MaterialInterface")) for s in a.values.get("StaticMaterials", []) if isinstance(s, Struct)]
+    if not any(materials):                      # in most versions they are the last thing in the file
+        materials = _last_materials(a) or materials
     while True:
         found = None                            # the points: 12 bytes each, said twice
         while (at := b.find(b"\x0c\0\0\0", at)) >= 0:
