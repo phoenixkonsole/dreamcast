@@ -331,6 +331,9 @@ void viewer_text(const char *s, int n) { printf("%.*s", n, s); }
 #ifndef PACE
 #define PACE 12
 #endif
+/* Only KallistiOS asks for it, for terminals nobody opens here. The real one takes many KB, and the memory is short */
+int sscanf(const char *s, const char *f, ...) { (void)s; (void)f; return 0; }
+
 int main(void) {
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);     /* a full texture memory is nothing to talk about, and talking takes time */
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;

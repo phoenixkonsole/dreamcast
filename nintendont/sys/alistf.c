@@ -223,6 +223,7 @@ static __attribute__((noinline)) void envelope(u32 w0, u32 w1, int ready) {     
 static void louder(const u32 *w, float *s, int n) { if (!w) return; float g = (int)(w[0] >> 4 & 0xF000) * (1 / 65536.f) + (w[0] >> 20 & 15); if (g != 1) while (n--) *s++ *= g; }
 /* What most voices are: resampled, perhaps made louder and filtered, and mixed. Done without taking the samples to the
  * DMEM in between, if nobody else reads them there. Returns the last command that was done */
+static int kind_; u32 alist_as_1(int kind, u32 x);
 static const u32 *voice(const u32 *w, const u32 *end) {
 	const u32 *p = w + 2, *gain = NULL, *load = NULL, *run = NULL, *vol = NULL, *step = NULL; u32 b = a.out & 0xFFE; int n = (a.count + 15) >> 4 << 3; if (n < 16 || n > 248 || b & 15) return NULL;
 #define CODE(p) ((p)[0] >> 24 & 31)
@@ -236,7 +237,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (p < end && CODE(p) == 18) { step = p; p += 2; } if (p < end && CODE(p) == 22) { vol = p; p += 2; }
 	if (p >= end || CODE(p) != 19 || (p[0] >> 12 & 0xFF0) != b || (((p[0] >> 8 & 255) + 15) >> 4 << 4) != ((n + 15) & ~15)) return NULL;
-	const u32 *last = p; u32 out = 0, e = b + n * 2 + 32; int room = 40;
+	const u32 *last = p, turned = kind_ == 1 ? p[0] : alist_as_1(kind_, p[0]); u32 out = 0, e = b + n * 2 + 32; int room = 40;
 	for (p += 2; ; p += 2) {                        /* the next voice writes over them: does somebody read them before? */
 		if (p >= end) break; if (!room--) return NULL; u32 x = p[0], y = p[1], from; int k;
 #define READS(at, bytes) (from = (at) & 0xFFE, k = (bytes), from < e && from + k > b)
@@ -254,6 +255,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (step) { u32 x = step[0]; a.vol[4] = x >> 8 & 0xFF00; a.vol[5] = a.vol[4] + x; a.step[2] = x; a.step[0] = step[1] >> 16; a.step[1] = step[1]; }
 	if (vol) { a.vol[0] = vol[1] >> 16; a.vol[1] = a.vol[0] + a.step[0]; a.vol[2] = vol[1]; a.vol[3] = a.vol[2] + a.step[1]; }
+	if (kind_ == 8 && !a.vol[5]) a.vol[4] = a.step[2] = 0;
 	few = !a.step[0] && !a.step[1] && (a.vol[0] | a.vol[2]) < 64;       /* 60 dB below the loudest: only what is needed for the next time */
 	if (halves && !few) {
 		int h = n >> 1; float *s = wait.v[wait.n].s, *to = run ? x + 9 : s; half_rate = 1; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to); half_rate = 0;
@@ -266,7 +268,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 			af_four(fir2[0], x + 5, s, (h + 3) >> 2); af_four_more(fir2[1], x + 9, s, (h + 3) >> 2);
 		}
 		for (int i = h; i & 7; i++) s[i] = 0;
-		envelope(last[0], last[1], 2); return last;
+		envelope(turned, last[1], 2); return last;
 	}
 	float *s = wait.v[wait.n].s, *to = run ? x + 8 : s; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to);
 	if (run) {
@@ -276,7 +278,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (few) { few = 0; int k = ((last[0] >> 8 & 255) + 15) >> 4; a.vol[4] += a.step[2] * 2 * k; a.vol[5] += a.step[2] * 2 * k; return last; }
 	for (int i = n; i & 15; i++) s[i] = 0;
-	envelope(last[0], last[1], 1); return last;
+	envelope(turned, last[1], 1); return last;
 }
 static void copy(u32 to, u32 from, int bytes) {     /* in steps of 16, forwards, whatever kind it is */
 	if (bytes <= 0) return; int n = (bytes + 15) >> 4 << 3; from &= 0xFFE; to &= 0xFFE;
@@ -482,14 +484,15 @@ static void taskm(const u32 *w, const u32 *end) {
 	flush(); bus_base = 0;
 }
 void alistf_task(u32 list, u32 size, u32 data) {
-	const int kind = alist_kind(data), one = kind == 2 || kind == 4 || kind == 5; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 6 ? 0x100 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
+	const int kind = alist_kind(data), one = kind == 2 || kind == 4 || kind == 5; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 6 || kind == 9 ? 0x100 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
 	if (curve_of != data) { for (int i = 0; i < 256; i++) curve[i] = (s16)RAM16(curve_at + i * 2) * (1 / 32768.f); for (int k = 0; k < 13; k++) for (int i = 0; i < 16; i++) nibble[k][i] = ((i ^ 8) - 8) * (4096 >> k); curve_of = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return; halves = sound_half;
 	if (one) { task1(&RAM32(list), &RAM32(list + size), kind >= 4 ? 2 : 0); return; }
 	if (kind == 6) { taskm(&RAM32(list), &RAM32(list + size)); return; }
 	if (kind == 3) { taskn(&RAM32(list), &RAM32(list + size)); return; }
+	kind_ = kind;
 	for (const u32 *w = &RAM32(list), *end = w + (size >> 2); w < end; w += 2) {
-		u32 x = w[0], y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
+		u32 x = kind == 1 ? w[0] : alist_as_1(kind, w[0]), y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
 		switch (x >> 24 & 31) {
 		case 1: adpcm(hi, at); break;
 		case 2: if (yl) { int k = (yl + 15) >> 4 << 3; zero(fw(lo, k), k); } break;
@@ -508,12 +511,15 @@ void alistf_task(u32 list, u32 size, u32 data) {
 		case 16: { int k = (yl + 31) >> 5 << 5; if (!k) k = 32; do { copy(yh, lo, k); yh += k; lo += k; } while (--hi > 0 && hi < 256); break; }
 		case 17: { int k = ((int)lo + 7) >> 3 << 3; if (k < 8) k = 8; static float t[0x800]; if (k > 0x400) break; const float *s = fr(yh, k * 2); for (int i = 0; i < k; i++) t[i] = s[i * 2]; memcpy(fw(yl, k), t, k * 4); break; }
 		case 18: a.vol[4] = x >> 8 & 0xFF00; a.vol[5] = a.vol[4] + x; a.step[2] = x; a.step[0] = yh; a.step[1] = yl; break;
-		case 19: envelope(x, y, 0); break;
+		case 19: if (kind == 8 && !a.vol[5]) a.vol[4] = a.step[2] = 0; envelope(x, y, 0); break;
 		case 20: if (n) { int k = (n + 7) >> 3 << 2; at &= 0xFFFFF8; if (fits(at, k * 2)) { iw(lo & ~7u, k); fast(D + ((lo & 0xFF8) >> 1), &RAM32(at), k * 2); } } break;
 		case 21: if (n) { int k = (n + 7) >> 3 << 2; u32 f = lo & 0xFF8; at &= 0xFFFFF8; if (!fits(at, k * 2)) break;
 			if (is_f[f >> 4] && !(k & 7)) { af_int(fr(f, k), &RAM32(at), k); } else fast(&RAM32(at), ir(f, k), k * 2); } break;
 		case 22: a.vol[0] = yh; a.vol[1] = yh + a.step[0]; a.vol[2] = yl; a.vol[3] = yl + a.step[1]; break;
 		case 23: { int k = (n = a.count) > 0 ? (n + 31) >> 5 << 4 : 0; ir(a.in, k / 2 + 1); const u8 *d = (const u8 *)D; float *o = fw(a.out, 16 + k); begin(hi, at, o); for (int i = 0; i < k; i++) o[16 + i] = (s16)(d[((a.in & 0xFFF) + i) ^ 3] << 8); keep_put(o + k, at); break; }
+		case 27: pole1(hi, lo, at); break;
+		case 28: if ((int)a.count > 0 && !((a.out | yh | yl) & 3)) leave(a.out & 0xFFE, yh & 0xFFE, yl & 0xFFE, ((int)a.count + 15) >> 4 << 3); break;
+		case 29: { int k = (int)lo < 64 ? 32 : ((int)lo + 63) >> 6 << 5; const s16 *t = ir(yl + hi, 32); s16 c[32]; for (int i = 0; i < 32; i++) c[i] = S(t, i); float *d = fr(yh, k); for (int i = 0; i < k; i++) { float v = d[i] * c[i & 31]; d[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v; } break; }
 		}
 	}
 	flush();
