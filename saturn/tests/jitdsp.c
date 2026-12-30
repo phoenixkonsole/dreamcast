@@ -12,7 +12,21 @@ void dsp_interpret(u32 timing);
 static u32 seed;
 static u32 rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; return seed ^= seed << 5; }
 static u32 in(u32 n) { return (rnd() >> 7) % n; }
+static int rows;                                /* like those that multiply matrices */
+static u32 row(void) {
+	static const u8 to[] = { 0, 1, 2, 3, 4, 3, 3, 2 };
+	if (!in(24)) return 3u << 30 | 1 << 15 | in(2) << 12 | in(4) << 8 | in(18);
+	u32 v = (in(5) ? 6u : 0) << 26 | (in(5) ? in(2) * 4 + (in(4) ? 2 : 0) : in(8)) << 23 | in(8) << 20 | (in(5) ? in(2) * 4 + in(3) : in(8)) << 17 | in(8) << 14;
+	switch (in(6)) {
+	case 0: return v | 3 << 12 | to[in(8)] << 8 | 10;
+	case 1: return v | 3 << 12 | to[in(8)] << 8 | in(8);
+	case 2: return v | 1 << 12 | to[in(8)] << 8 | (rnd() >> 9 & 255);
+	case 3: return v | 1 << 12 | (12 + in(4)) << 8 | in(64);
+	}
+	return v;
+}
 static u32 plain(void) {
+	if (rows && in(rows)) return row();
 	static const u8 alu[] = { 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 15 }, cond[] = { 1, 2, 3, 4, 8, 0x21, 0x22, 0x23, 0x24, 0x28 };
 	static const u8 to[] = { 0, 1, 2, 3, 4, 5, 6, 7, 10 }, from[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10 };
 	if (!in(6)) { const u32 d = to[in(9)] << 26 | 2u << 30; if (d << 2 >> 28 == 6) return d | 0x1800000 | in(4000); return in(3) ? d | (rnd() >> 7) : d | 1 << 25 | cond[in(10)] << 19 | rnd() >> 13; }
@@ -55,11 +69,11 @@ int dsp_test(int first, int tests) {
 		seed = t * 0x9E3779B1u + 77; for (int i = 0; i < 8; i++) rnd();
 		memset(&a, 0, sizeof a);
 		static const u8 cond[] = { 0, 0x41, 0x42, 0x43, 0x44, 0x48, 0x61, 0x62, 0x63, 0x64, 0x68 };
-		const int len = 10 + in(180); int slot = 0;
+		const int len = 10 + in(180); int slot = 0; rows = in(2) ? 5 + in(40) : 0; const int jumps = rows ? 40 : 9;
 		for (int i = 0; i < 256; i++) {
 			u32 v = plain();
 			if (i >= len) v = 0xF0000000 | in(2) << 27;
-			else if (!slot && !in(9)) {
+			else if (!slot && !in(jumps)) {
 				const int k = in(6), fwd = i + 2 + in(12);
 				v = k < 4 ? 0xD0000000 | cond[in(11)] << 19 | (fwd & 255) : k == 4 ? 0xE0000000 | in(2) << 27 : 2u << 30 | 12 << 26 | (fwd & 255);
 				if (k == 5 && in(2)) v |= 1 << 25 | (in(2) ? 0x21 : 4) << 19;
@@ -71,7 +85,9 @@ int dsp_test(int first, int tests) {
 		for (int i = 0; i < 4; i++) a.CT[i] = in(64);
 		a.RX = rnd(); a.RY = rnd(); a.MUL.all = (s64)a.RX * a.RY; a.AC.all = (s64)(s32)rnd() * in(9000); a.P.all = (s32)rnd(); a.LOP = in(9); a.TOP = in(len);
 		a.RA0 = 0x1800000 + in(4000); a.WA0 = 0x1800000 + in(4000); a.jmpaddr = -1; a.ProgControlPort.part.EX = 1; a.ALU.all = 0;
-		const char *what = differs(); if (!what) continue;
+		const char *what = differs();
+		if (!what) { for (int i = 0; i < 4; i++) if (in(2)) a.CT[i] = in(64); what = differs(); }      /* the same program from other places */
+		if (!what) continue;
 		bad++;
 		for (int again = 1; again; ) for (int i = again = 0; i < 256; i++) if (a.ProgramRam[i] && a.ProgramRam[i] >> 28 != 15) {      /* what of it is needed for the mistake? */
 			const u32 was = a.ProgramRam[i]; a.ProgramRam[i] = 0;
