@@ -5,7 +5,8 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <string.h>
 #include "rsp.h"
-int rsp_known_off, rsp_exact;                       /* for tests; exact: voices are added up as slowly and exactly as the program does it */
+#include "rdp.h"
+int rsp_known_whole, rsp_known_off, rsp_exact;                       /* for tests; exact: voices are added up as slowly and exactly as the program does it */
 #define S16(a) (*(s16 *)((u8 *)spmem + (((a) & 0xFFE) ^ 2)))
 #define U8(a) (((u8 *)spmem)[((a) & 0xFFF) ^ 3])
 static inline s32 clamp(s32 x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
@@ -142,9 +143,91 @@ static void unpack(const u32 books) {
 static void unpack_a(void) { unpack(0xEE0); }
 static void unpack_b(void) { unpack(0x220); }
 
+/* ---- A program for races that does everything: points, triangles, and the sound, too */
+#define HALF(a) (((u16 *)spmem)[((a) & 0xFFE) >> 1 ^ 1])
+#define WORD(a) spmem[((a) & 0xFFC) >> 2]
+/* its sound comes in pieces of 9 bytes for 16 samples. Of each round: what the four bits give by themselves, times the scale, and then what the two samples before add */
+static void race_unpack(void) {
+	u32 *const r = rsp.r; int n = (s32)r[28] / 9 - 1; if (n < 1 || n > 64 || (s32)r[28] % 9) return;
+	u32 from = r[6], to = r[7]; s32 x = (s16)HALF(0), y = (s16)HALF(2); r[28] -= n * 9;
+	s16 back[16] __attribute__((aligned(8))); const u32 *book = 0; back[7] = 2048;
+	do {
+		const int c = U8(from); const u32 at = (0x630 + (c & 15) * 32) & 0xFFF; const s32 scale = (s16)(1 << (c >> 4)); from++;
+		const u32 *const b = &spmem[at >> 2]; if (b != book) { book = b; for (int i = 0; i < 7; i++) back[6 - i] = HALF(at + 16 + i * 2); }
+		for (int half = 0; half < 2; half++, from += 4, to += 16) {
+			s16 e[8] __attribute__((aligned(8))); for (int i = 0; i < 4; i++) { const int v = (s8)U8(from + i); e[i * 2] = v >> 4; e[i * 2 + 1] = (s8)(v << 4) >> 4; }
+			s32 p = 0, q = 0; const s16 *w = back + 7;
+#define STEP_(i, macs) { const s32 t = SUM(0, e, w, macs, i + 1); w--; const s64 m = (s64)t * scale; s32 v = (s32)m; if (__builtin_expect(v != m, 0)) v = (m < 0 ? (s32)0x80000000 : 0x7FFF0000) | (v & 0xFFFF); \
+	const u32 k = book[i >> 1], l = book[(i >> 1) + 4]; const s32 s = (s32)((u32)(x * (i & 1 ? (s16)k : (s32)k >> 16)) + (u32)(y * (i & 1 ? (s16)l : (s32)l >> 16))); \
+	s32 o = ((s >> 1) + (v >> 1) + (s & v & 1)) >> 10; o = fit(o); HALF(to + i * 2) = o; p = q; q = o; }
+			STEP_(0, M1) STEP_(1, M1 M1) STEP_(2, M1 M1 M1) STEP_(3, M1 M1 M1 M1) STEP_(4, M1 M1 M1 M1 M1) STEP_(5, M1 M1 M1 M1 M1 M1) STEP_(6, M1 M1 M1 M1 M1 M1 M1) STEP_(7, M1 M1 M1 M1 M1 M1 M1 M1)
+			x = p; y = q;
+		}
+	} while (--n);
+	HALF(0) = x; HALF(2) = y; r[6] = from; r[7] = to;
+}
+/* a voice in its pitch and with its two volumes into the sum: four samples in a round, each for left and right */
+static void race_mix(void) {
+	u32 *const r = rsp.r; Vec *const v = rsp.v; int n = ((s32)r[6] + 3) / 4 - 1; u32 to = r[11]; if (n < 1 || n > 512 || to & 15) return;
+	r[6] -= n * 4; r[11] += n * 16; const u32 left = v[11].u[0], right = v[11].u[1]; u32 at[4], by[4];
+	for (int k = 0; k < 4; k++) { at[k] = (u32)v[8].u[k * 2] << 16 | v[7].u[k * 2]; by[k] = (u32)v[6].u[k * 2] << 16 | v[5].u[k * 2]; }
+	do {
+		u32 last = 0; for (int k = 0; k < 4; k++, to += 4) {
+			const u32 p = at[k], a = 0x30 + (p >> 15 & 0xFFFE); const s32 s = (s16)HALF(a), d = clamp((s16)HALF(a + 2) - s), x = clamp(s + (d * (s32)(p & 0xFFFF) >> 16));
+			u32 *const o = &WORD(to); const s32 l = ((s32)*o >> 16) + (x * (s32)left >> 16), m = (s16)*o + (x * (s32)right >> 16); *o = (u32)fit(l) << 16 | (fit(m) & 0xFFFF); last = p;
+		}
+		for (int k = 0; k < 4; k++) at[k] = by[k] + last;
+	} while (--n);
+	for (int k = 0; k < 4; k++) { v[8].u[k * 2] = v[8].u[k * 2 + 1] = at[k] >> 16; v[7].u[k * 2] = v[7].u[k * 2 + 1] = at[k]; }
+}
+
+/* points, two in a round: times the matrix, which sides of the picture they lie behind, 1/w, and where on the screen they are. What a
+ * round finds out at its end the next one stores, so it is kept here in the same way */
+static void race_points(void) {
+	u32 *const r = rsp.r; Vec *const v = rsp.v; u32 t3 = r[11], from = r[12], to = r[27], by = r[14], cut = r[13]; if ((s32)t3 < 0 || (from & 1) || (to & 3)) return;
+	s32 m[4][4], scale[2], move[2]; for (int k = 0; k < 4; k++) for (int c = 0; c < 4; c++) m[k][c] = (s32)((u32)v[1 + k].u[c] << 16 | v[5 + k].u[c]);
+	for (int c = 0; c < 2; c++) { scale[c] = (s32)((u32)v[19].u[c] << 16 | v[20].u[c]); move[c] = v[21].s[c]; }
+	const u32 flat = v[13].u[1], thick = v[24].u[0]; const s32 fog = v[25].s[0];
+	s32 at[2][3] = { { v[9].s[0], v[9].s[1], v[9].s[2] }, { v[9].s[4], v[9].s[5], v[9].s[6] } }; u32 place[2] = { (u32)v[18].u[0] << 16 | v[18].u[1], (u32)v[18].u[4] << 16 | v[18].u[5] }; s32 far_[2] = { v[23].s[3], v[23].s[7] };
+	do {
+		from += 6; const u32 o = to, high = cut & 0x7070, low = cut & 0x707; to += by; by = 32; t3 -= 2; cut = 0;
+		WORD(o) = place[0]; WORD(o + 16) = place[1]; U8(o + 28) = (high | high << 4) >> 8; U8(o + 12) = low | low >> 4; U8(o + 13) = U8(0x7B0 + far_[0]); U8(o + 29) = U8(0x7B0 + far_[1]);
+		for (int k = 0; k < 2; k++) {
+			const s32 x = at[k][0], y = at[k][1], z = at[k][2]; s32 p[4];
+			for (int c = 0; c < 4; c++) { const s64 a = (s64)m[0][c] * x + (s64)m[1][c] * y + (s64)m[2][c] * z + m[3][c]; const s32 q = (s32)a; p[c] = __builtin_expect(q == a, 1) ? q : a < 0 ? (s32)0x80000000 : 0x7FFFFFFF; }
+			const s32 w = p[3], n = rsp_reciprocal((s32)((s64)w * flat >> 16)); u32 bits = 0;
+			for (int c = 0; c < 4; c++) { const s32 q = p[c]; if ((q ^ w) < 0) bits |= (q + w <= 0) << c | (w < 0) << (c + 8); else bits |= (w < 0) << c | (q >= w) << (c + 8); }
+			cut |= bits << k * 4; far_[k] = clamp(fog + ((w >> 16) * (s32)thick >> 16));
+			WORD(to + k * 16 + 8) = (u32)(p[0] >> 16) << 16 | (u32)p[1] >> 16; WORD(to + k * 16 + 12) = (u32)(p[2] >> 16) << 16 | (u32)w >> 16; WORD(to + k * 16 + 4) = n;
+			const s32 up = n < 0 ? 0x7FFF : n >> 16; const u32 down = n & 0xFFFF; u32 xy = 0;
+			for (int c = 0; c < 2; c++) {
+				const s64 a = ((s64)p[c] * down >> 16) + (s64)(s32)(p[c] & 0xFFFF) * up; const s32 h = (s32)(a >> 16); const u32 l = h == (s16)h ? (u32)a & 0xFFFF : h < 0 ? 0 : 0xFFFF; const s32 g = clamp(h + (p[c] >> 16) * up);
+				const s64 b = ((s64)scale[c] * l >> 16) + (s64)scale[c] * g; xy = xy << 16 | (clamp((s32)(b >> 16) + move[c]) & 0xFFFF);
+			}
+			place[k] = xy;
+		}
+		for (int c = 0; c < 3; c++) at[0][c] = (s16)HALF(from + c * 2), at[1][c] = (s16)HALF(from + 6 + c * 2); from += 6;
+	} while ((s32)t3 >= 0);
+	for (int c = 0; c < 4; c++) v[9].u[c] = HALF(from - 6 + c * 2), v[9].u[c + 4] = HALF(from + c * 2);
+	v[18].u[0] = place[0] >> 16; v[18].u[1] = place[0]; v[18].u[4] = place[1] >> 16; v[18].u[5] = place[1]; v[23].s[3] = far_[0]; v[23].s[7] = far_[1];
+	r[11] = t3; r[12] = from; r[27] = to; r[14] = by; r[13] = (s32)(s16)cut;
+}
+
+/* A triangle: the program works out edges and slopes for the drawing processor, 160 bytes of them, and drawing here needs the corners
+ * again. So they go there as they are, in the same place and as long, with a number no program uses. This one is done as a whole */
+static void race_corners(u32 from) {
+	const u32 to = 0xC20 + rsp.r[23]; if (((from | to) & 7) || to + 0xA0 > 0x1000 || from + 48 > 0x1000) { rsp_known_off = 1; return; }
+	const u32 *a = &spmem[from >> 2]; u32 *b = &spmem[to >> 2]; b[0] = 0x01000000 | HALF(0xC1E); b[1] = RDP_CORNERS; b += 2; for (int i = 0; i < 12; i++) b[i] = a[i];
+	rsp.r[23] += 0xA0;
+}
+static void race_first(void) { race_corners(rsp.r[3] + 32); }
+static void race_second(void) { race_corners(rsp.r[3] + 16); }
+
 static const struct { u32 first; int words; u32 sum; void (*fn)(void); } known[] = {
 	{ 0x4b271094, 89, 0x1835c7f7, voice_a }, { 0x4a05296c, 146, 0xc565cba0, unpack_a },
 	{ 0x4b271094, 89, 0x4e340609, voice_b }, { 0x4a05296c, 146, 0x6601c20c, unpack_b },
+	{ 0x90c90000, 137, 0x1bafcb96, race_unpack }, { 0x48074000, 30, 0x76c27583, race_mix }, { 0x4b1f4306, 61, 0x28e0eb8d, race_points },
+	{ 0x22e20c20, 178, 0x1ce5a70e, race_first }, { 0xc8612001, 181, 0x7c88183e, race_second },
 };
 /* is there one at this place? */
 void (*rsp_known(u32 pc))(void) {
@@ -152,7 +235,7 @@ void (*rsp_known(u32 pc))(void) {
 	for (int k = 0; k < (int)(sizeof known / sizeof *known); k++) {
 		if (m[0] != known[k].first || (pc >> 2) + known[k].words > 1024 || rsp_known_off) continue;
 		u32 sum = 0; for (int i = 0; i < known[k].words; i++) sum = (sum << 5 | sum >> 27) * 3 + m[i];
-		if (sum == known[k].sum) return known[k].fn;
+		if (sum == known[k].sum) { rsp_known_whole = known[k].fn == race_first || known[k].fn == race_second; return known[k].fn; }
 #ifdef RSP_SUMS
 		say("RSP loop %d at %03x: sum %08x", k, (unsigned)pc, (unsigned)sum);
 #endif
@@ -165,9 +248,7 @@ void (*rsp_known(u32 pc))(void) {
  * 0x20 the curve (the first edition has all of this 0xF0 earlier, and the books behind it), 0x220 the books of a voice, 0x340 the part, 0x350 the voice, 0x3F0 left, 0x570 right, 0x6F0 the second
  * samples of a voice and what else is needed for a moment, up to 0xAF0 its samples, 0xCB0 what stays from task to task: four
  * volumes, 0xCC0 the third sum, 0xE40 the end of the echo; 0xE50 the fourth sum */
-#define HALF(a) (((u16 *)spmem)[((a) & 0xFFE) >> 1 ^ 1])
 #define BYTE(a) U8(a)
-#define WORD(a) spmem[((a) & 0xFFC) >> 2]
 #define SAMPLES(a) ((s16 *)((u8 *)spmem + (a)))
 static void take(u32 to, u32 from, u32 n) { sp.mem = to & 0xFF8; sp.dram = from & 0xFFFFF8; sp_dma(0, n - 1); }
 static void give(u32 from, u32 to, u32 n) { sp.mem = from & 0xFF8; sp.dram = to & 0xFFFFF8; sp_dma(1, n - 1); }

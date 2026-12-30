@@ -444,7 +444,8 @@ static void *translate(u32 at) {
 	else {
 		int all = n + (jump >= 0 ? 2 : 0);
 		LDL(4, 10, 0); ADDI(-all, 0); CMPPZ(0); STL(0, 4, 10); { SKIP_T(x); small(at, 0); leave(L_TIME); HERE(x); }
-		{ void (*f)(void) = rsp_known(at); if (f) { call((void *)f, 0); forget(); zero = 0; } }
+		{ void (*f)(void) = rsp_known(at); if (f) { call((void *)f, 0); forget(); zero = 0; }
+		  if (f && rsp_known_whole) { int a = get(31, 1, -1); MOV(a, 9); AND(11, 9); MOVI(3, 0); NOT(0, 0); AND(0, 9); MOV(9, 0); go_r0(); goto done; } }
 		pc = at; int stop = n;
 		for (int i = 0; i < n;) {
 			if (nslow > 50 || o - start > limit) { stop = i; break; }
@@ -465,7 +466,7 @@ static void *translate(u32 at) {
 			}
 			one(op[jump + 1], at_ + 4, live[jump + 1], 1); MOV(9, 0); go_r0();
 		}
-		too_far = 0; slows(); if (too_far) { int was = limit; limit /= 2; o = start; void *r = translate(at); limit = was; return r; }
+	done:	too_far = 0; slows(); if (too_far) { int was = limit; limit /= 2; o = start; void *r = translate(at); limit = was; return r; }
 	}
 	jit_flush_icache(start, (o - start) * 2); rsp_jit_stats.blocks++; rsp_jit_stats.bytes += (o - start) * 2; cur->at[at >> 2] = start; return start;
 }
