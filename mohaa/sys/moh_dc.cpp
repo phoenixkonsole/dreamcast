@@ -289,6 +289,7 @@ void chooseGame() {
     printf("[moh] waiting for the choice of the game\n");
     while (buttons() & CONT_START) thd_sleep(20);
     menuButtons();
+    credit(446);
     for (bool fresh = true;; fresh = false) {
         unsigned pressed = menuButtons();
         const int most = plugged();
@@ -308,11 +309,11 @@ void chooseGame() {
                 Com_sprintf(line, sizeof(line), "%c %-8s < %s >", i == row ? '>' : ' ', names[i], what);
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
                 bfont_set_foreground_color(i == row ? 0xff0c : 0xffff);
-                bfont_draw_str(vram_s + 640 * (318 + i * 28) + 44, 640, true, line);
+                bfont_draw_str(vram_s + 640 * (298 + i * 27) + 44, 640, true, line);
             }
             bfont_set_foreground_color(0xffff);
-            bfont_draw_str(vram_s + 640 * 408 + 44, 640, true, "D-pad: choose and change    START: play");
-            bfont_draw_str(vram_s + 640 * 434 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
+            bfont_draw_str(vram_s + 640 * 384 + 44, 640, true, "D-pad: choose and change    START: play");
+            bfont_draw_str(vram_s + 640 * 410 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
         }
         thd_sleep(20);
     }
