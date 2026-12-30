@@ -196,7 +196,7 @@ static inline Head head(int l, int blend, u32 tex, int lw, int lh, int clamp) {
 	}
 	return h;
 }
-#define NUMBERS(h, b) ((h).w[3] |= 6 << 27 | (b) << 25)
+#define NUMBERS(h, b) ((h).w[3] |= (b) < 64 ? 6 << 27 | (b) << 25 : 5 << 27 | ((b) - 64) << 21)      /* 256 colours, or 16 of them */
 static Vert *room(int l, const Head *h, int verts) {
 	List *k = list + l;
 	if (k->at + verts + 1 > k->end) return NULL;
@@ -343,11 +343,20 @@ static u16 dots[64] __attribute__((aligned(32)));
 /* ---- the colours in the PowerVR: four times 256 */
 static u16 pal_want[1024], pal_have[1024];
 static struct { int key; u32 used; u16 time; } bank[4];
+/* some of the quarters hold sets of 16 for sprites, see set_for() */
+static struct Set { u32 k0, k1; u32 used; u16 time, seen; u8 prio, cc, shadow, msb, groups; } set[64];      /* seen: a bit for each colour that is not clear; groups: which 256 colours they are from */
+static u8 set_at[256], set_quarters; static int set_limit; static u32 set_short;      /* the quarters are bits; no more than so many until this picture */
+static int set_idle(int q) { for (int k = 0; k < 16; k++) if (set[q * 16 + k].k0 && set[q * 16 + k].used == frame_no) return 0; return 1; }
+static void set_release(int q) { set_quarters &= ~(1 << q); memset(set + q * 16, 0, sizeof(struct Set) * 16); }
 static int bank_with(int table, int group, int clear) {      /* a quarter with these colours, -1: all are in use */
 	const int key = 1 | clear << 1 | group << 3 | table << 6; int b = -1;
 	for (int k = 0; k < 4 && b < 0; k++) if (bank[k].key == key) b = k;
 	if (b < 0) {
-		for (int k = 0; k < 4; k++) if (bank[k].used != frame_no && (b < 0 || frame_no - bank[k].used > frame_no - bank[b].used)) b = k;
+		for (int k = 0; k < 4; k++) if (!(set_quarters >> k & 1) && bank[k].used != frame_no && (b < 0 || frame_no - bank[k].used > frame_no - bank[b].used)) b = k;
+		if (b < 0 && set_quarters) {          /* these come first. The next pictures leave them one */
+			for (int k = 0; k < 4 && b < 0; k++) if (set_quarters >> k & 1 && set_idle(k)) { set_release(k); b = k; }
+			set_limit = __builtin_popcount(set_quarters) - (b < 0); set_short = frame_no + 600;
+		}
 		if (b < 0) return -1;
 		bank[b].key = key; bank[b].time = 0;
 	}
@@ -1194,7 +1203,7 @@ static void cover(const Vdp2 *r, int y0, int y1) {
 /* ---- VDP1: textures of sprites, kept in a ring */
 typedef struct {
 	u32 key[3]; u32 mem, size; u16 time, used; u16 next; u8 lw, lh, kind, prio, cc, shadow, msb, live, bank;
-	u16 made, before, after; u8 old;          /* versions: when it was made for the frame buffer, the one before, the one after; old: no longer found by its key */
+	u16 numbers; u16 made, before, after; u8 old;          /* versions: when it was made for the frame buffer, the one before, the one after; old: no longer found by its key */
 } Tex;                                        /* kind: like squares; prio, cc: numbers of the registers */
 #define TEXS 2048
 static Tex tex[TEXS]; static u16 tex_hash[512], tex_first, tex_count, tex_free[TEXS], tex_frees;
@@ -1296,6 +1305,110 @@ static int group_of(u32 colr) {               /* 0 for a frame buffer of 8 bits 
 	kept[k].in = decoded_in; kept[k].colr = colr; kept[k].group = group; kept[k].shadow = group_shadow = shadow;
 	return group;
 }
+/* Sprites of 16 colours become textures of numbers too. Many programs draw the same picture with ever other colours: a landscape gets
+ * paler with the distance, a car takes the light of the road, all of it is faded in. Only 16 colours are new then */
+#define LUTS 512
+static struct Lut { u32 serial; u16 at, time, made, next, raw[16]; } lut[LUTS]; static u16 lut_head[128], lut_turn; static u32 lut_serial;      /* tables in the memory of the VDP1; made: as in a texture */
+static void lut_clear(void) { memset(lut_head, 0xFF, sizeof lut_head); memset(lut, 0, sizeof lut); lut_turn = 0; }
+static struct Lut *lut_of(u32 colr) {
+	u16 *head = lut_head + ((colr ^ colr >> 7) & 127); int k = *head; u16 now[16];
+	const u32 a = colr << 3 & 0x7FFFF; const int w = vdp1_time[a >> 7];
+	while (k != 0xFFFF && lut[k].at != colr) k = lut[k].next;
+	if (k != 0xFFFF) {
+		if (!tex_now) for (int o = k; lut[k].made > tex_front; k = o) {      /* that is for the next picture */
+			do o = lut[o].next; while (o != 0xFFFF && lut[o].at != colr);
+			if (o == 0xFFFF) break;
+		}
+		if (w < lut[k].time || (!tex_now && w >= tex_front)) return lut + k;
+	}
+	for (int i = 0; i < 16; i++) now[i] = v1(a + i * 2);
+	if (k != 0xFFFF) {
+		if (!memcmp(lut[k].raw, now, 32)) { lut[k].time = video_now + 1; return lut + k; }
+		if (!tex_now) goto fill;
+	}
+	k = lut_turn; lut_turn = (k + 1) % LUTS;
+	if (lut[k].serial) { u16 *p = lut_head + ((lut[k].at ^ lut[k].at >> 7) & 127); while (*p != k) p = &lut[*p].next; *p = lut[k].next; }
+	lut[k].at = colr; lut[k].made = tex_now ? video_now + 1 : 0; lut[k].next = *head; *head = k;
+fill:
+	memcpy(lut[k].raw, now, 32); lut[k].time = video_now + 1; lut[k].serial = ++lut_serial;
+	return lut + k;
+}
+static int set_new(void) {                    /* where the next set goes, -1: all are in use */
+	int best = -1, more = -1;
+	if (set_limit && frame_no >= set_short) set_limit = 0;
+	const int limit = set_short > frame_no ? set_limit : 4;
+	for (int q = 3; q >= 0 && __builtin_popcount(set_quarters) > limit; q--) if (set_quarters >> q & 1 && set_idle(q)) set_release(q);
+	for (int k = 0; k < 64; k++) if (set_quarters >> (k >> 4) & 1) { if (!set[k].k0) return k; if (set[k].used != frame_no && (best < 0 || set[k].used < set[best].used)) best = k; }
+	if (best >= 0 && frame_no - set[best].used > 2) return best;
+	if (__builtin_popcount(set_quarters) < limit) for (int q = 0; q < 4; q++) if (!(set_quarters >> q & 1) && (!bank[q].key || frame_no - bank[q].used > 60)) more = q;
+	if (more < 0) return best;
+	set_quarters |= 1 << more; bank[more].key = 0; memset(set + more * 16, 0, sizeof(struct Set) * 16);
+	return more * 16;
+}
+static __attribute__((noinline)) int set_for(const vdp1cmd_struct *c, int mode, int narrow) {
+	const int spd = c->CMDPMOD & 0x40, ends = !(c->CMDPMOD & 0x80); const u32 colr = mode ? c->CMDCOLR : c->CMDCOLR & 0xFFF0;
+	const struct Lut *l = mode ? lut_of(colr) : NULL;
+	if (tex_now) return 0;
+	const u32 k1 = l ? l->serial : 0, k0 = colr | mode << 16 | (spd != 0) << 17 | ends << 18 | narrow << 19 | sprite_colors << 20 | sprite_type << 22 | sprite_rgb << 26 | sprite_offset >> 8 << 27 | 1u << 31;
+	u8 *at = set_at + ((k0 ^ k0 >> 7 ^ k0 >> 20 ^ k1 * 5) & 255); int k = *at;
+	if (set[k].k0 != k0 || set[k].k1 != k1) {
+		for (k = 0; k < 64 && (set[k].k0 != k0 || set[k].k1 != k1); k++) ;
+		if (k == 64) { if ((k = set_new()) < 0) return -1; set[k].k0 = k0; set[k].k1 = k1; set[k].time = 0; set[k].used = 0; }
+		*at = k;
+	}
+	struct Set *t = set + k; if (t->used == frame_no) return k;
+	t->used = frame_no;
+	if (t->time) {
+		int newest = offset_time[sprite_colors]; for (int g = 0; g < 8; g++) if (t->groups >> g & 1 && big_time[sprite_colors][g] > newest) newest = big_time[sprite_colors][g];
+		if (newest < t->time || (!mode && offset_time[sprite_colors] < t->time && colors_time[sprite_colors][decode(colr | 1).index >> 4] < t->time)) return k;
+	}
+	u16 *to = pal_want + k * 16; Pixel first = { 0 }; int got = 0, seen = 0; t->groups = 0;
+	for (int i = 0; i < 16; i++) {
+		u32 v = l ? l->raw[i] : colr | i; if (narrow) v &= 0xFF;
+		const Pixel q = decode(v); to[i] = q.color; if (v && !q.rgb) t->groups |= 1 << (q.index >> 8);
+		if (i && q.color && !got) { first = q; got = 1; }
+	}
+	if (!mode && first.color) first.shadow = decode(colr | 14).shadow;
+	if (!spd) to[0] = 0; if (ends) to[15] = 0;
+	for (int i = 0; i < 16; i++) seen |= (to[i] >> 15) << i;
+	t->seen = seen; t->prio = first.prio; t->cc = first.cc; t->shadow = first.shadow; t->msb = first.msb; t->time = video_now + 1;
+	return k;
+}
+/* The numbers, two dots in a byte. What ends a line is number 15, which is clear then, and so is what follows */
+static void half_numbers_of(Tex *t, u32 src, int w, int h, int ends) {
+	static u32 row[8][66]; static u16 pair[256]; if (!pair[0]) for (int i = 0; i < 256; i++) pair[i] = 1 << (i >> 4) | 1 << (i & 15);
+	const int cw = 1 << (t->lw - 3), high = 1 << (t->lh - 3), cols = (w >> 3) + 1, words = w >> 3; u32 used = 0;
+	for (int by = 0; by < high && by * 8 <= h; by++) {
+		for (int y = 0; y < 8; y++) {
+			const int sy = by * 8 + y; u32 *o = row[y];
+			if (sy >= h) { if (sy == h) memcpy(o, row[(y - 1) & 7], (words + 1) * 4); else memset(o, ends ? 0xFF : 0, (words + 1) * 4); continue; }
+			int x = 0, end = 0;
+			for (; x < words; x++) {
+				u32 v = *(const u32 *)(Vdp1Ram + ((src + sy * words * 4 + x * 4) & 0x7FFFC));
+				if (ends && ((~v - 0x11111111) & v & 0x88888888)) for (int k = 4; k < 36; k += 8) for (int half = 0; half < 2 && end < 2; half++) {
+					const int bit = k - half * 4;
+					if ((v >> bit & 15) == 15 && ++end == 2) { if (!half) v |= 15u << (bit - 4); if (k < 28) v |= ~0u << (k + 4); }
+				}
+				o[x] = v; used |= pair[v & 255] | pair[v >> 8 & 255] | pair[v >> 16 & 255] | pair[v >> 24];
+				if (end == 2) { x++; break; }
+			}
+			if (x < words) { used |= 1 << 15; memset(o + x, 0xFF, (words - x) * 4); }
+			o[words] = (ends ? 0xFFFFFF0F : 0) | (o[words - 1] >> 24 & 15) << 4;      /* the last dot once more */
+		}
+		for (int bx = 0; bx < cols && bx < cw; bx++) {
+			u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + ring_mem + t->mem + (place(bx, by, t->lw - 3, t->lh - 3) << 5)) & 0x03FFFFE0));
+			for (int k = 0; k < 8; k += 4) {
+				const u32 a = row[k][bx], b = row[k + 1][bx], c = row[k + 2][bx], d = row[k + 3][bx];
+				const u32 e = (a >> 4 & 0x0F0F0F0F) | (b & 0xF0F0F0F0), f = (a & 0x0F0F0F0F) | (b & 0x0F0F0F0F) << 4, g = (c >> 4 & 0x0F0F0F0F) | (d & 0xF0F0F0F0), i = (c & 0x0F0F0F0F) | (d & 0x0F0F0F0F) << 4;
+#define ONE(n) ((e >> (n) & 255) | (f >> (n) & 255) << 8 | (g >> (n) & 255) << 16 | (i >> (n) & 255) << 24)
+				q[k >> 1] = ONE(0); q[(k >> 1) + 1] = ONE(8); q[(k >> 1) + 4] = ONE(16); q[(k >> 1) + 5] = ONE(24);
+#undef ONE
+			}
+			__asm__("pref @%0" : : "r"(q) : "memory");
+		}
+	}
+	t->numbers = used;
+}
 static u8 number_rows[8][520] __attribute__((aligned(32)));
 static void put_number_lines(u32 to, int x) {
 	u32 *q = (u32 *)(0xE0000000 | ((0x11000000 + to) & 0x03FFFFE0));
@@ -1327,7 +1440,7 @@ static void numbers_of(Tex *t, u32 src, int w, int h, int ends, int shadow) {
 	}
 	t->kind = !any ? 0 : hole ? 1 : 2;
 }
-static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
+static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_struct *c, int w, int h, int sixteen) {      /* the last: only the numbers of 16 colours */
 	int mode = c->CMDPMOD >> 3 & 7, narrow = Vdp1Regs->TVMR & 1;
 	u32 bytes = mode < 2 ? w >> 1 : mode < 5 ? w : w * 2, src = c->CMDSRCA << 3;
 	u32 k0 = c->CMDSRCA | (u32)c->CMDSIZE << 16, k1 = c->CMDCOLR | (u32)(c->CMDPMOD & 0xF8) << 16, k2 = sprite_offset | sprite_colors << 12 | sprite_type << 16 | sprite_rgb << 20 | narrow << 21;
@@ -1335,6 +1448,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 	int group = -1, table = -1;
 	if (mode == 4 && !(c->CMDPMOD & 0x40) && (group = group_of(colr)) >= 0 && changing[sprite_colors][group] > frame_no) table = bank_with(sprite_colors, group, 1);
 	if (table >= 0) k2 |= 1 << 22;
+	if (sixteen) k1 = c->CMDPMOD & 0x80, k2 = 1 << 23;
 	u16 *p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 	Tex *t = NULL;
 	for (int i = *p; i != 0xFFFF; i = tex[i].next) if (tex[i].key[0] == k0 && tex[i].key[1] == k1 && tex[i].key[2] == k2) { t = tex + i; break; }
@@ -1348,7 +1462,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		int stale = 0, late = 0;
 		if (vdp1_last >= t->time) {
 			for (u32 a = src >> 7, e = (src + bytes * h - 1) >> 7; a <= e && !stale; a++) { const int w = vdp1_time[a & 4095]; if (w >= tex_front) late = 1; else stale = w >= t->time; }
-			if (mode == 1 && !stale) { const int w = vdp1_time[(c->CMDCOLR << 3 & 0x7FFFF) >> 7]; if (w >= tex_front) late = 1; else stale = w >= t->time; }
+			if (mode == 1 && !stale && !sixteen) { const int w = vdp1_time[(c->CMDCOLR << 3 & 0x7FFFF) >> 7]; if (w >= tex_front) late = 1; else stale = w >= t->time; }
 		}
 		if (tex_now) {
 			t->used = frame_no; if (!stale) return t;
@@ -1363,7 +1477,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		if (table >= 0) {
 			t->used = frame_no; t->bank = table;
 			if (!stale) { const Pixel *q = &decode(colr | 1); t->prio = q->prio; t->cc = q->cc; t->msb = q->msb; return t; }
-		} else if (!stale && mode < 5) {
+		} else if (!stale && mode < 5 && !sixteen) {
 			stale = newest_color_of(mode, c->CMDCOLR, narrow) >= t->time;
 			if (stale && group >= 0) changing[sprite_colors][group] = frame_no + 600;       /* from the next picture on */
 		}
@@ -1382,13 +1496,13 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		video_new++;
 #endif
 		int lw = 3, lh = 3; while ((1 << lw) < w) lw++; while ((1 << lh) < h) lh++;
-		u32 size = (table >= 0 ? 1 : 2) << (lw + lh), at = tex_room(size);
+		u32 size = (sixteen ? 1 : table >= 0 ? 2 : 4) << (lw + lh) >> 1, at = tex_room(size);
 		if (at == ~0u) { video_lost++; return NULL; }
 		int i = tex_free[--tex_frees]; t = tex + i;
 		if (before != 0xFFFF && (!tex[before].live || tex[before].old)) before = 0xFFFF;
 		if (before != 0xFFFF) { tex_unlink(before); tex[before].after = i; }
 		p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
-		*t = (Tex){ { k0, k1, k2 }, at, size, 0, frame_no, *p, lw, lh, 0, 0, 0, 0, 0, 1, 0, tex_now ? video_now + 1 : 0, before };
+		*t = (Tex){ { k0, k1, k2 }, at, size, 0, frame_no, *p, lw, lh, 0, 0, 0, 0, 0, 1, 0, 0, tex_now ? video_now + 1 : 0, before };
 		*p = i; fifo[(tex_first + tex_count++) % TEXS].t = i; ring_at = at + size;
 	}
 	t->time = video_now + 1; t->used = frame_no;
@@ -1398,6 +1512,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		t->bank = table; t->prio = q->prio; t->cc = q->cc; t->shadow = 0; t->msb = q->msb;
 		numbers_of(t, src, w, h, !(c->CMDPMOD & 0x80), group_shadow); return t;
 	}
+	if (sixteen) { half_numbers_of(t, src, w, h, !(c->CMDPMOD & 0x80)); return t; }
 	t->bank = 255;
 	/* the colours */
 	static u16 pal[256]; static struct { u32 in, key; Pixel first; } kept; int n = 0, spd = c->CMDPMOD & 0x40, ends = !(c->CMDPMOD & 0x80), got = 0;
@@ -1470,6 +1585,25 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		}
 	}
 	t->kind = !(any & 0x80008000) ? 0 : all == 0x80008000 ? 2 : 1;
+	return t;
+}
+
+static __attribute__((noinline)) Tex *texture_16(const vdp1cmd_struct *c, int w, int h) { return texture_with(c, w, h, 1); }
+static __attribute__((noinline)) Tex *texture_colors(const vdp1cmd_struct *c, int w, int h) { return texture_with(c, w, h, 0); }
+static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
+	static u32 crowded = -1000; const int mode = c->CMDPMOD >> 3 & 7, k = mode < 2 ? set_for(c, mode, Vdp1Regs->TVMR & 1) : -1;
+	if (mode < 2 && k < 0) crowded = frame_no;
+	if (tex_now) {                            /* that with colours may be needed too when there were too many sets */
+		Tex *t = k < 0 ? NULL : texture_16(c, w, h);
+		return k < 0 || frame_no - crowded <= 60 ? texture_colors(c, w, h) : t;
+	}
+	static struct { u32 k0, k1; int front; u32 in; Tex *t; } last[256];      /* what this picture has asked for already */
+	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? c->CMDCOLR | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
+	__typeof__(*last) *m = last + ((k0 ^ k0 >> 8 ^ k0 >> 15 ^ k1 ^ k1 >> 6) & 255);
+	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) { m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
+	Tex *t = m->t; if (!t || k < 0) return t;
+	const struct Set *s = set + k; const int seen = t->numbers & s->seen;
+	t->bank = 64 + k; t->kind = !seen ? 0 : seen == t->numbers ? 2 : 1; t->prio = s->prio; t->cc = s->cc; t->shadow = s->shadow; t->msb = s->msb;
 	return t;
 }
 
@@ -2049,7 +2183,7 @@ void video_flush(void) {
 	memset(vdp1_time, 0, sizeof vdp1_time); memset(vdp2_time, 0, sizeof vdp2_time); memset(vdp2_page, 0, sizeof vdp2_page); memset(cram_time, 0, sizeof cram_time);
 	memset(colors_time, 0, sizeof colors_time); memset(big_time, 0, sizeof big_time); memset(color_time, 0, sizeof color_time); memset(offset_time, 0, sizeof offset_time);
 	for (int i = 0; i < 6; i++) { ring[i].time = 0; if (ring[i].lw) forget(ring + i); }
-	memset(bank, 0, sizeof bank);
+	memset(bank, 0, sizeof bank); memset(set, 0, sizeof set); set_quarters = 0; lut_clear();
 	tex_clear();
 	vdp2_touched = 1;
 }
