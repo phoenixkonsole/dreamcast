@@ -19,6 +19,8 @@ class Batch:
     color: tuple
     texture: int            # offset of the texture, 0: none
     tris: np.ndarray        # t x 3 indices into the arrays of the mesh
+    gloss: float = 0        # how much of what is around it mirrors
+    kind: int = 0           # 1 paint, 2 trim, 3 what never shines, 4 panes, from 10 on lamps
 
 
 @dataclass
@@ -69,7 +71,13 @@ class Image:
                 continue
             tris = [gx.triangles(k, x)[:, :, 0] for k, x in gx.draws(self.b[at:at + size], (wide,) * 3)]
             m.batches.append(Batch(order.index(mat), tuple(self.b[mat + 4:mat + 8]), self.p(mat) or 0,
-                                   np.concatenate(tris) if tris else np.zeros((0, 3), int)))
+                                   np.concatenate(tris) if tris else np.zeros((0, 3), int), struct.unpack_from(">f", self.b, mat + 16)[0], self.u(mat + 28)))
+        m.matrix = matrix.copy()                            # x the other way round, as in tracks.py
+        for a in (m.pos, m.nrm, m.matrix):
+            a[:, 0] *= -1
+        m.matrix[0] *= -1
+        for b in m.batches:
+            b.tris = b.tris[:, ::-1]
         return m
 
     def atomic(self, a):

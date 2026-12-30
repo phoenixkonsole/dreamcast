@@ -5,12 +5,18 @@
 #define NMODEL 12
 enum { V_CHASE, V_FAR, V_BUMPER, NVIEW };
 enum { W_NONE, W_ROAD, W_SHOW };                         /* what lies behind the flat things */
-extern int view_kind, stat_tris, stat_verts, stat_sent, stat_us[6]; int render_reach(void); extern uint64_t render_began;       /* when the chip was free for this picture */
+extern int look_back, wide_screen; extern int view_kind, stat_tris, stat_verts, stat_sent, stat_us[6]; int render_reach(void); extern uint64_t render_began;       /* when the chip was free for this picture */
 extern float eye[3];
 int   render_init(void);
 int   render_track(const void *file);                   /* the file has to stay in memory */
 int   render_car(int model, const void *file, uint32_t size);     /* so has this one */
 void  render_drop(void);
+void  replay_note(void);                                 /* after every step of the game: remembers how the cars stood */
+int   replay_begin(void);                              /* puts the cars where the camera of a crash sees them; 0: they are there */
+void  replay_end(void);
+int   replay_shown(void);                              /* the camera shows what was */
+void  render_mirror(int side, void *mem);               /* what a car mirrors in the showroom */
+int   replay_event(void);                               /* 1: a camera has just shown the crash once more */
 void  render_frame(void (*overlay)(void), int world, float dt);
 void  render_show(int model, uint32_t paint, float turn, float x, float far);       /* a car in the showroom; model -1: none */
 void  car_model(int car, int model, uint32_t paint);

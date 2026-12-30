@@ -51,6 +51,13 @@ def test_without_data(tmp_path):
         boreout.build("", str(tmp_path), cancelled=lambda: True)
 
 
+def test_program_and_data_belong_together():
+    here = os.path.join(os.path.dirname(boreout.__file__), "..", "resources", "boreout")
+    read = lambda n: open(os.path.join(here, n), "rb").read()
+    for name in ("T00.BIN", "C00.BIN", "CATALOG.BIN"):
+        assert read(name)[:4] in read("1ST_READ.BIN"), name
+
+
 def test_only_our_own_data_is_shipped():
     assert set(os.listdir(boreout.FOLDER)) == OWN | {"1ST_READ.BIN", "IP.BIN"}
 

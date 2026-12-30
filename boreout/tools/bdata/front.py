@@ -15,9 +15,9 @@ P, T, L = PLAIN, THROUGH, LIGHT
 # name on the disc, tiles side by side, side of a tile, kind
 PLAN = [("title", 1, 256, P), ("burnlogo", 1, 256, T), ("deflt_bg", 2, 256, P), ("car_bg", 2, 256, P), ("winscrn", 2, 256, P), ("legalgcn", 2, 256, P),
         ("acclaim", 2, 256, P), ("critgame", 2, 256, P), ("rendware", 2, 256, P), ("dolby", 2, 256, P), ("tyretrak", 1, 128, P), ("iconb_2_gc", 1, 128, T),
-        ("speedo", 1, 256, T), ("brnmtr", 1, 128, T), ("pos", 1, 128, T), ("check", 1, 128, T), ("start", 1, 128, T), ("finish", 1, 128, T), ("d_arrws1", 1, 128, T),
+        ("speedo", 1, 256, T), ("brnmtr", 1, 128, T), ("pos", 1, 128, T), ("check", 1, 128, T), ("start", 1, 128, T), ("finish", 1, 128, T), ("d_arrws1", 1, 128, T), ("turnind", 1, 128, T),
         *((f"sign{i:02}_8", 1, 64, T) for i in range(1, 13)), ("warnsign", 1, 64, T), ("shadow", 1, 64, T), ("fxcorona", 1, 128, L), ("fxcarcor", 1, 64, L),
-        ("fxglass", 1, 32, T), ("spark", 1, 32, L), ("puff", 1, 64, T), ("fxdust", 1, 64, T), ("fxfflash", 1, 64, T), ("fxskid", 1, 64, T), ("fxbodywk", 1, 64, T), ("glassb", 1, 256, T),
+        ("fxglass", 1, 32, T), ("spark", 1, 32, L), ("puff", 1, 64, T), ("fxdust", 1, 64, T), ("fxfflash", 1, 64, T), ("fxskid", 1, 64, T), ("fxbodywk", 1, 64, T), ("fire", 1, 64, L), ("fxblksmk", 1, 64, T), ("glassb", 1, 256, T),
         *((f"track_{i}", 1, 256, T) for i in range(1, 8)), *((f"trackb{i:02}", 1, 256, P) for i in range(1, 17))]
 FONTS = "headline", "haet", "smfnton2"          # smfntof2 is the outline of the last one
 LETTERS = 224
@@ -61,6 +61,24 @@ def _puff():
     return p.clip(0, 255).astype(np.uint8)
 
 
+def _fire(px):
+    """the ball of fire, cut to its size and soft at the edge, to be added to what is behind it"""
+    y, x = np.nonzero(px[..., 3] > 40)
+    if len(y):
+        px = px[y.min():y.max() + 1, x.min():x.max() + 1]
+    px = np.asarray(Image.fromarray(np.ascontiguousarray(px, np.uint8), "RGBA").resize((64, 64), Image.BILINEAR)).astype(float)
+    y, x = np.mgrid[-1:1:64j, -1:1:64j]
+    px[..., 3] *= np.clip(1.9 * (1 - np.hypot(x, y)), 0, 1)
+    return px.clip(0, 255).astype(np.uint8)
+
+
+def _black(px):
+    """the disc's black smoke is very thin; as dense as ours"""
+    px = px.astype(float)
+    px[..., 3] *= 215 / max(px[..., 3].max(), 1)
+    return px.clip(0, 255).astype(np.uint8)
+
+
 def _grain():
     rng = np.random.default_rng(9)
     p = np.zeros((64, 64, 4), np.uint8)
@@ -73,7 +91,7 @@ def own():
     shard = _drawn(32, 32, lambda d: d.polygon([(20, 30), (100, 14), (116, 80), (50, 116)], (215, 235, 240, 220)))
     metal = _drawn(64, 64, lambda d: d.polygon([(30, 60), (190, 20), (236, 150), (130, 180), (60, 230)], (150, 152, 158, 255)))
     return {"spark": _dot(32, 1.6, (255, 214, 130)), "puff": _puff(), "shadow": np.where(np.arange(4) < 3, 0, _dot(64, .55)), "fxcorona": _dot(128, 3), "fxcarcor": _dot(64, 3), "fxglass": shard, "fxdust": _dot(64, 1.5, (170, 150, 120)),
-            "fxfflash": _dot(64, 1.2, (255, 190, 90)), "fxskid": _grain(), "fxbodywk": metal, "d_arrws1": arrow, "sign01_8": _sign(-1), "sign02_8": _sign(1),
+            "fxfflash": _dot(64, 1.2, (255, 190, 90)), "fxskid": _grain(), "fxbodywk": metal, "fxblksmk": (_puff() * np.array([.16, .16, .17, 1])).astype(np.uint8), "d_arrws1": arrow, "turnind": _drawn(64, 128, lambda d: d.polygon([(4, 8), (120, 8), (250, 256), (120, 504), (4, 504), (130, 256)], (255, 255, 255, 255))), "sign01_8": _sign(-1), "sign02_8": _sign(1),
             "check": _gate(3), "start": _gate(1), "finish": _gate(2)}
 
 
@@ -93,6 +111,7 @@ def front(read=None, say=None):
     for name in ("misc/texture.dic", "frontend/frontend.dic") if read else ():
         have.update(pictures.dictionary(read(name) or b"", say))
     have.update({k: mine[k] for k in ALWAYS})
+    have["fire"], have["fxblksmk"] = _fire(have["fxfflash"]), _black(have["fxblksmk"])
     letters, pages = [], []
     for name in FONTS if read else ():
         table, px = pictures.font(read(f"fonts/{name}.fnt") or b"")

@@ -15,11 +15,11 @@ int ui_load(const void *file, uint32_t size) {
         if (p->side < 8 || p->side > 256 || p->side & (p->side - 1) || p->tiles < 1 || p->tiles > 2 || !p->w || !p->h || p->at & 31 || p->at > room || one * p->tiles > ((room - p->at + 31) & ~31u)) { p->side = 0; continue; }
         for (int t = 0; t < p->tiles; t++) {
             pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, (p->kind == 2 ? PVR_TXRFMT_ARGB4444 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_VQ_ENABLE | PVR_TXRFMT_TWIDDLED, p->side, p->side, (char *)mem + p->at + one * t, PVR_FILTER_BILINEAR);
-            c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = PVR_TXRENV_MODULATEALPHA; c.gen.culling = PVR_CULLING_NONE; c.txr.uv_clamp = i == P_SKID || i == P_TYRE ? PVR_UVCLAMP_NONE : PVR_UVCLAMP_UV; c.gen.alpha = PVR_ALPHA_ENABLE; c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = p->kind == 3 ? PVR_BLEND_ONE : PVR_BLEND_INVSRCALPHA;
+            c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = PVR_TXRENV_MODULATEALPHA; c.gen.culling = PVR_CULLING_NONE; c.txr.uv_clamp = i == P_SKID || i == P_ARROW || i == P_TYRE || i == P_CRACK ? PVR_UVCLAMP_NONE : PVR_UVCLAMP_UV; c.gen.alpha = PVR_ALPHA_ENABLE; c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = p->kind == 3 ? PVR_BLEND_ONE : PVR_BLEND_INVSRCALPHA;
             if (i >= P_CHECK && i <= P_CRACK) c.depth.write = PVR_DEPTHWRITE_DISABLE; pvr_poly_compile(&heads[i][t], &c);
         }
     }
-    for (int f_ = 0; f_ < NFONT; f_++) { lettered[f_] = pics[NPIC + f_].side != 0; for (int k = 0; k < 224; k++) { LetterRec *l = &letters[f_][k]; if (!(l->u0 >= 0 && l->u1 <= 1 && l->v0 >= 0 && l->v1 <= 1 && l->width >= 0 && l->width < 4 && fabsf(l->before) < 2 && fabsf(l->after) < 2)) memset(l, 0, sizeof *l); } } return 0;
+    for (int f_ = 0; f_ < NFONT; f_++) { lettered[f_] = pics[NPIC + f_].side != 0; for (int k = 0; k < 224; k++) { LetterRec *l = &letters[f_][k]; if (!(l->u0 >= 0 && l->u1 <= 1 && l->v0 >= 0 && l->v1 <= 1 && l->width >= 0 && l->width < 4 && fabsf(l->before) < 2 && fabsf(l->after) < 2)) memset(l, 0, sizeof *l); } } if (pics[P_CARBG].side) render_mirror(pics[P_CARBG].side, (char *)mem + pics[P_CARBG].at); return 0;
 }
 int ui_has(int p) { return p >= 0 && p < NPIC && pics[p].side; }
 int ui_head(int p, int t) { if (p < 0 || p >= NPIC + NFONT || !pics[p].side || t >= pics[p].tiles) return 0; pvr_prim(&heads[p][t], sizeof heads[0][0]); return 1; }
@@ -38,17 +38,21 @@ float ui_text(int f, float x, float y, float size, uint32_t c, const char *s, fl
 void ui_centre(int f, float x, float y, float size, uint32_t c, const char *s, float slant) { ui_text(f, x - ui_width(f, size, s) / 2, y, size, c, s, slant); }
 void ui_right(int f, float x, float y, float size, uint32_t c, const char *s, float slant) { ui_text(f, x - ui_width(f, size, s), y, size, c, s, slant); }
 
+static float opened = 9; static int row_;
+void ui_fly(float open) { opened = open; row_ = 0; }
+static float fly(void) { const float t = clampf((opened - .05f - .1f * row_++) / .2f, 0, 1), k = 1 - t; return -560 * k * k; }
 void ui_frame(const char *title, int back) {
     if (back >= 0 && !ui_pic(back, 0, 60, 640, 480, 0xffffffff)) box(0, 60, 640, 480, 0xff1c3f7c, 0xff081430);
     if (ui_has(P_TYRE)) { layer(); ui_head(P_TYRE, 0); quad(0, 10, 640, 90, 0, 0, 5, 1, 0xffb0b0b0, 0xffb0b0b0, 0); box(0, 0, 640, 14, 0xff000000, 0xff000000); } else box(0, 0, 640, 90, 0xff101216, 0xff24282e);
-    box(0, 88, 640, 91, 0xff000000, 0xff000000); ui_text(F_HEAD, 72, 38, 34, 0xffd82824, title, 0);
+    box(0, 88, 640, 91, 0xff000000, 0xff000000); ui_text(F_HEAD, 72 + fly(), 38, 34, 0xffd82824, title, 0);
 }
+void ui_title(const char *title) { ui_text(F_HEAD, 72 + fly(), 40, 36, 0xffd82824, title, 0); }
 void ui_buttons(const char *b, const char *a) {
     if (b) { ui_text(F_EDGE, 96, 412, 24, 0xffffffff, b, 0); if (!ui_part(P_BUTTONS, 154, 413, 178, 437, 58, 1, 82, 25, 0xffffffff)) text(156, 414, 22, 0xffff5050, "B"); }
     if (a) { ui_right(F_EDGE, 536, 410, 24, 0xffffffff, a, 0); if (!ui_part(P_BUTTONS, 552, 406, 586, 440, 93, 1, 127, 35, 0xffffffff)) text(558, 412, 24, 0xff50e060, "A"); }
 }
 void ui_item(float x, float y, const char *s, int on, int open) {
-    if (on) { const float w = ui_width(F_HEAD, 30, s); layer(); flat_head(); shade(x - 14, y - 4, x + 14, y + 32, 0x001c3cc8, 0xff1c3cc8); shade(x + 14, y - 4, x + w + 20, y + 32, 0xff1c3cc8, 0xff16309c); shade(x + w + 20, y - 4, x + w + 52, y + 32, 0xff16309c, 0x0016309c); x += 20; }
+    const float away = fly(); if (away < -540) return; x += away; if (on && away > -1) { const float w = ui_width(F_HEAD, 30, s); layer(); flat_head(); shade(x - 14, y - 4, x + 14, y + 32, 0x001c3cc8, 0xff1c3cc8); shade(x + 14, y - 4, x + w + 20, y + 32, 0xff1c3cc8, 0xff16309c); shade(x + w + 20, y - 4, x + w + 52, y + 32, 0xff16309c, 0x0016309c); } if (on) x += 20;
     ui_text(F_HEAD, x, y, 30, open ? 0xffffffff : 0xff7c808c, s, 0);
 }
 void ui_dial(float x, float y, int mph, float rpm, int gear) {

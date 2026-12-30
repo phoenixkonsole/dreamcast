@@ -13,15 +13,17 @@ from sdata.sound import at_rate, loud, record
 
 RATE, SONG = 22050, 32000
 # the order is that of src/sound.h; loops come first
-NAMES = "SKID ROAD WIND SCRAPE CRASH1 CRASH2 CRASH3 CRASH4 CRASH5 CRASH6 CRASH7 NUDGE1 NUDGE2 NUDGE3 GLASS1 GLASS2 GLASS3 GLASS4 WALL1 WALL2 WALL3 HORN1 HORN2 HORN3 HORN4 HORN5 HORN6 PASS1 PASS2 PASS3 PASS4 BEEP GO NEAR CHECK HEART MOVE PICK BACK SHIFT BLAZE CURB".split()
+NAMES = "SKID ROAD WIND SCRAPE CRASH1 CRASH2 CRASH3 CRASH4 CRASH5 CRASH6 CRASH7 NUDGE1 NUDGE2 NUDGE3 GLASS1 GLASS2 GLASS3 GLASS4 WALL1 WALL2 WALL3 HORN1 HORN2 HORN3 HORN4 HORN5 HORN6 RUSH1 RUSH2 SHIFT2 SHIFT3 BEEP GO NEAR CHECK HEART MOVE PICK BACK SHIFT BLAZE CURB CARS VANS BIGS".split()
 ID = {n: i for i, n in enumerate(NAMES)}
 # name, bank, sound, loudness, does it go round
-PLAN = (("SKID", "compactn", "cpsr20", .2, 1), ("ROAD", "compactn", "cpsr26", .14, 1), ("WIND", "damage1", "wind1", .16, 1), ("SCRAPE", "damage1", "armcos1", .2, 1),
+PLAN = (("SKID", "compactn", "cpsr20", .2, 1), ("ROAD", "compactn", "cpsr26", .14, 1), ("WIND", "compactn", "cpsr04", .16, 1), ("SCRAPE", "damage1", "armcos1", .2, 1),
         *((f"CRASH{i}", "damage1", f"carim{i}", .3, 0) for i in range(1, 8)), ("NUDGE1", "damage1", "nudge1", .25, 0), ("NUDGE2", "damage1", "nudge4", .25, 0), ("NUDGE3", "damage1", "nudge5", .25, 0),
         ("GLASS1", "damage1", "sweet2", .2, 0), ("GLASS2", "damage1", "sweet8", .2, 0), ("GLASS3", "damage1", "sweet10", .2, 0), ("GLASS4", "damage1", "sweet5", .16, 0),
         ("WALL1", "damage1", "armcoi1", .28, 0), ("WALL2", "damage1", "swalli1", .28, 0), ("WALL3", "damage1", "raili1", .28, 0),
         *((f"HORN{i}", "npc", n, .2, 0) for i, n in enumerate(("carh1", "carh2", "carh4", "carh5", "midh3", "bush2"), 1)),
-        *((f"PASS{i}", "npc", n, .22, 0) for i, n in enumerate(("cars1", "cars2", "mids2", "buss2"), 1)),
+        # traffic: what it sounds like and the air around it, together, as long as it is near; the rush is for who comes really close
+        ("CARS", "npc", "cars1+carw1", .24, 1), ("VANS", "npc", "mids1+midw1", .24, 1), ("BIGS", "npc", "buss1+busw1", .26, 1), ("RUSH1", "damage1", "wind1", .24, 0), ("RUSH2", "damage1", "wind2", .24, 0),
+        ("SHIFT2", "compactn", "cpsr25b", .16, 0), ("SHIFT3", "compactn", "cpsr25c", .16, 0),
         ("BEEP", "interhud", "hudig01a", .2, 0), ("GO", "interhud", "hudig01b", .22, 0), ("NEAR", "interhud", "hudig02", .2, 0), ("CHECK", "interhud", "hudig03", .22, 0), ("HEART", "interhud", "heart1", .28, 0),
         ("MOVE", "interhud", "intfr01", .16, 0), ("PICK", "interhud", "intfr02", .18, 0), ("BACK", "interhud", "intfr03", .16, 0), ("SHIFT", "compactn", "cpsr25a", .16, 0), ("CURB", "damage1", "curb1", .2, 0))
 PARTS, VOL, PEDAL, GEARS = 9, 16, 8, 7
@@ -126,7 +128,11 @@ def own_effects():
         out[f"WALL{i + 1}"] = hit(.45, 9, 3 + 3 * i) + .5 * tone(150 - 30 * i, .45, 11), .28, -1
     for i in range(4):
         out[f"GLASS{i + 1}"] = sum(tone(2300 + 730 * k + 210 * i, .5, 12 + 5 * k) for k in range(5)) + .4 * hit(.5, 9, 1), .18, -1
-        out[f"PASS{i + 1}"] = passing[:: 1 if i % 2 else -1] * (1 + .2 * i), .22, -1
+    for i in range(2):
+        out[f"RUSH{i + 1}"] = passing[int(RATE * .45):] * (1 + .2 * i), .24, -1
+        out[f"SHIFT{i + 2}"] = hit(.09 + .02 * i, 40, 6 + i), .16, -1
+    for i, k in enumerate(("CARS", "VANS", "BIGS")):
+        out[k] = base._loop(rng, .9, 9 + 5 * i), .24, 0
     for i in range(6):
         out[f"HORN{i + 1}"] = horn[:int(RATE * (.26 + .04 * i))] if i % 2 else np.interp(np.arange(0, len(horn) - 1, 1 + .08 * i), np.arange(len(horn)), horn), .2, -1
     return out
@@ -139,8 +145,10 @@ def effects(read=None):
     for what, name, sound, level, way in PLAN if read else ():
         if name not in banks:
             banks[name] = bank(read(name) or b"")
-        if sound in banks[name]:
-            x, rate = at_rate(*banks[name][sound])
+        both = [banks[name].get(s) for s in sound.split("+")]
+        if all(both):
+            n = min(len(x) for x, _ in both)
+            x, rate = at_rate(sum(x[:n] for x, _ in both), both[0][1])
             out[ID[what]] = ID[what], rate, loud(x, level), 0 if way else -1
     return record([out[k] for k in sorted(out)])
 

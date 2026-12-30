@@ -62,7 +62,7 @@ def make(image=None, say=print, step=lambda part: None):
                 segs, pics = tracks.load(d.read(low[base + ".psw"]))
                 line = course.nodes(d.read(low[base + "1gcn.sgd"]))
                 ground.fill(segs, line, course.segments_under(line[0], segs)[0], {k for k, p in pics.items() if (p[..., 3] > 127).all()})
-                b = pack.track(segs, pics, line, haze=haze, around=around, more=more)
+                b = pack.track(segs, pics, line, haze=haze, around=around, more=more, night=bool(r))
                 step(.6 * (n + 1) / len(jobs))
                 if len(b) > ROOM:
                     say(f"{t}: too large for the console, left out")
@@ -81,7 +81,7 @@ def make(image=None, say=print, step=lambda part: None):
                     continue
                 pics = {b.texture: im.texture(b.texture)[1] for x in ms.values() for b in x.batches if b.texture}
                 f = f"C{len(models):02}.BIN"
-                out[f] = pack.car(sorted(ms.items()), pics, numbers(d.read(low[base + ".cfg"])), lamps=cars.lamps(im))
+                out[f] = pack.car(sorted(ms.items()), pics, numbers(d.read(low[base + ".cfg"])), lamps=cars.lamps(im), full=True)
                 models.append((MODELS[m], f))
                 bank, parts = sound.bank(d.read(low[base + "e.gcb"])) if base + "e.gcb" in low else {}, []
                 if base + ".esm" in low:

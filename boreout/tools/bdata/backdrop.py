@@ -13,6 +13,7 @@ from . import cars, gx
 BASE, HAZE, ATOMIC = 0x80DA0000, 0x58, 0x01000501
 SKY = 400.0             # metres of the dome's radius in our files
 LEFT_OUT = "beam", "envmap", "sun"
+ENV = "envmap", "envmap2"
 
 
 @dataclass
@@ -39,11 +40,11 @@ def _model(im, a):
         t = [gx.triangles(k, x)[:, :, 0] for k, x in gx.draws(im.b[at:at + size], (wide,) * 4)]
         if t:
             out.append((im.p(mat), np.concatenate(t)))
-    return out, get(0x30, 3, ">f4").astype(np.float32), get(0x3C, 2, ">f4").astype(np.float32), get(0x38, 4, np.uint8)[:, :3]
+    return [(m, t[:, ::-1]) for m, t in out], get(0x30, 3, ">f4").astype(np.float32) * np.array([-1, 1, 1], np.float32), get(0x3C, 2, ">f4").astype(np.float32), get(0x38, 4, np.uint8)[:, :3]
 
 
 def load(data):
-    """-> colour of the haze (r, g, b), pieces, name -> picture"""
+    """-> colour of the haze (r, g, b), pieces, name -> picture. envmap and envmap2 of these are what cars mirror: outside, and below a roof"""
     im = cars.Image.__new__(cars.Image)
     im.b, im.base = data, BASE
     pieces, pics, seen = [], {}, set()
@@ -63,6 +64,10 @@ def load(data):
             p = pos * (SKY / np.linalg.norm(pos, axis=1).max()) if sky else pos
             pics["~" + name] = px                           # may be called as one of the road's
             pieces.append(Piece(sky, "~" + name, p[t], uv[t], rgb[t]))
+    for name in ENV:
+        at = data.find(name.encode() + b"\0")
+        if at >= 16:
+            pics[name] = im.texture(at - 16)[1]
     haze, far = np.frombuffer(data, np.uint8, 3, HAZE).astype(float), [p for p in pieces if not p.sky]
     if far:                                                 # we see less far than the original: between the haze and what stands in it
         shade = np.mean([p.rgb.reshape(-1, 3).mean(0) * 2 * pics[p.texture][..., :3].reshape(-1, 3).mean(0) / 255 for p in far], 0)

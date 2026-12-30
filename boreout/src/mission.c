@@ -20,6 +20,6 @@ int mission_won(const Mission *m, const Tally *t) {
 }
 int mission_open(const Save *s, int i) { int n = 0; for (int k = 0; k < NMISSION; k++) n += s->done >> k & 1; return i >= 0 && i < NMISSION && i < n + 3; }
 void save_fit(Save *s, int roads, int cars_) {
-    const uint32_t disc = roads * 1000 + cars_; int bad = memcmp(s->magic, "BDS2", 4) || s->disc != disc || s->music > 10 || s->effects > 10 || !(s->score >= 0 && s->score < 1e9f); for (int i = 0; i < NBEST && !bad; i++) bad = !(s->best[i] >= 0 && s->best[i] < 36000);
+    const uint32_t disc = roads * 1000 + cars_; int bad = memcmp(s->magic, "BDS2", 4) || s->disc != disc || s->music > 10 || s->effects > 10 || s->view > 2 || !(s->score >= 0 && s->score < 1e9f); for (int i = 0; i < NBEST && !bad; i++) bad = !(s->best[i] >= 0 && s->best[i] < 36000);
     if (bad) { memset(s, 0, sizeof *s); s->music = s->effects = 8; } memcpy(s->magic, "BDS2", 4); s->disc = disc; s->done &= (1u << NMISSION) - 1;
 }

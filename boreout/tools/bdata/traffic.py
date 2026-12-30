@@ -41,7 +41,7 @@ def _join(meshes, name=0):
         pos.append(m.pos @ m.matrix[:3] + m.matrix[3] + off)
         nrm.append(m.nrm @ m.matrix[:3])
         uv.append(m.uv)
-        batches += [cars.Batch(b.material, b.color, b.texture, b.tris + n) for b in m.batches if len(b.tris)]
+        batches += [cars.Batch(b.material, b.color, b.texture, b.tris + n, b.gloss, b.kind) for b in m.batches if len(b.tris)]
         n += len(m.pos)
     return cars.Mesh(name, np.concatenate(pos), np.concatenate(nrm), np.concatenate(uv), np.eye(4, 3, dtype=np.float32), batches)
 

@@ -15,7 +15,8 @@ def nodes(data):
     if n < 8 or at < 0:
         raise ValueError("no driving line")
     f = np.frombuffer(data, ">f4", n * 20, at).reshape(n, 20).astype(np.float32)
-    return f[:, :3], f[:, [4, 6]], f[:, 7], f[:, 11], f[:, 3]
+    turn = np.array([-1, 1, 1], np.float32)                              # x the other way round, as in tracks.py
+    return f[:, :3] * turn, f[:, [4, 6]] * turn[[0, 2]], f[:, 7], f[:, 11], f[:, 3]
 
 
 def _floor(points, faces, x, y, z):

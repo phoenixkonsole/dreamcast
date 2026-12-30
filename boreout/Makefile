@@ -6,7 +6,7 @@
 #   make test                                      -> whole races on this computer, needs no KallistiOS
 B    := ../build/boreout$(if $(TOUR),-tour)$(if $(FLOW),-flow)
 PY   ?= python3
-OBJ  := $(addprefix $(B)/,game.o render.o ui.o fx.o sound.o mission.o main.o)
+OBJ  := $(addprefix $(B)/,game.o render.o ui.o fx.o sound.o mission.o options.o main.o)
 CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-parentheses -MMD -MP $(if $(TOUR),-DBD_TOUR=$(TOUR)) $(if $(FLOW),-DBD_FLOW=$(FLOW)) $(SHOTS)
 all: $(B)/boreout.cdi
 $(B)/%.o: src/%.c Makefile
@@ -31,6 +31,12 @@ $(B)/boreout.cdi: $(B)/boreout.elf tools/make_disc.py $(B)/data/CATALOG.BIN
 test: $(B)/data/CATALOG.BIN
 	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=undefined,address -fno-sanitize-recover src/game.c tests/sim_test.c -lm -o $(B)/sim_test
 	ls $(B)/data/T*.BIN | xargs -P 6 -n 1 $(B)/sim_test
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-parentheses -fsanitize=undefined,address -fno-sanitize-recover src/game.c tests/wall_test.c -lm -o $(B)/wall_test
+	$(B)/wall_test $(B)/data/T*.BIN
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -fsanitize=undefined,address -fno-sanitize-recover src/game.c tests/turn_test.c -lm -o $(B)/turn_test
+	$(B)/turn_test $(B)/data/T00.BIN
+	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -fsanitize=undefined,address -fno-sanitize-recover src/game.c tests/traffic_test.c -lm -o $(B)/traffic_test
+	$(B)/traffic_test $(B)/data/T00.BIN
 	cc -std=gnu11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -fsanitize=undefined,address -fno-sanitize-recover src/game.c src/mission.c tests/mission_test.c -lm -o $(B)/mission_test
 	$(B)/mission_test
 clean:
@@ -40,9 +46,10 @@ CREATOR := ../tools/gdicreator/resources/boreout
 creator:
 	$(MAKE) all GAME= TOUR= FLOW=
 	@mkdir -p $(CREATOR)
-	cp ../build/boreout/1ST_READ.BIN $(CREATOR)/
+	cp $(B)/1ST_READ.BIN $(CREATOR)/
 	$(PY) -I tools/bdata/make.py $(CREATOR)       # made here, never copied: a build folder may hold data of a disc
 	$(KOS_BASE)/utils/makeip/makeip -f -g "BOREOUT DC" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	chmod 644 $(CREATOR)/*
+	@grep -qa "$$(head -c 4 $(CREATOR)/T00.BIN)" $(CREATOR)/1ST_READ.BIN || { echo 'the program does not know this kind of track file'; exit 1; }
 .PHONY: all test clean creator FORCE
 -include $(OBJ:.o=.d)

@@ -28,7 +28,7 @@ def _mesh(tris, uv, matrix):
     i = np.arange(len(v)).reshape(-1, 3)
     uv = np.array(uv, np.float32).reshape(-1, 2)
     body = uv[i][:, :, 1].max(1) < .74          # the upper part of the picture is paint, the lower one glass, rubber and lamps
-    return Mesh(0, v, n, uv, matrix, [Batch(k, (255, 255, 255, 255), 1, i[x]) for k, x in enumerate((body, ~body)) if x.any()])
+    return Mesh(0, v, n, uv, matrix, [Batch(k, (255, 255, 255, 255), 1, i[x], .6 * (k == 0)) for k, x in enumerate((body, ~body)) if x.any()])
 
 
 def meshes():

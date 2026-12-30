@@ -97,8 +97,8 @@ def track():
             at = lambda k, off, h=0.0: p[k] + side[k] * off + up * h
             m.quad("road", at(i, -HALF), at(i, HALF), at(j, -HALF), at(j, HALF), sq, 128, 1)
             for e in (-1, 1):                                       # kerb wall, then the land: rock up on the left, down to the sea on the right
-                q = lambda a, b, c, f, tex, uv, l: m.quad(tex, *((a, b, c, f) if e > 0 else (b, a, f, c)), uv, l)
-                q(at(i, e * HALF), at(i, e * (HALF + .4), .9), at(j, e * HALF), at(j, e * (HALF + .4), .9), "wall", ((0, 1), (0, 0), (2, 1), (2, 0)), 124)
+                q = lambda a, b, c, f, tex, uv, l, solid=0: m.quad(tex, *((a, b, c, f) if e > 0 else (b, a, f, c)), uv, l, solid)
+                q(at(i, e * HALF), at(i, e * (HALF + .4), .9), at(j, e * HALF), at(j, e * (HALF + .4), .9), "wall", ((0, 1), (0, 0), (2, 1), (2, 0)), 124, 1)
                 if e < 0:
                     h = lambda k: 9 + 5 * np.sin(k * .7) + 3 * np.sin(k * 1.9)
                     q(at(i, -8, .9), at(i, -15, h(i)), at(j, -8, .9), at(j, -15, h(j)), "rock", ((0, 1), (0, 0), (1, 1), (1, 0)), 112)

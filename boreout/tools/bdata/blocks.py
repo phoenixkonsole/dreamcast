@@ -6,7 +6,7 @@ of 2 KB and the head of the next block is in the last 16 bytes of the one before
 import struct
 from dataclasses import dataclass
 
-TEXTURE, SEGMENT = 2, 4
+TEXTURE, OBJECTS, SEGMENT = 2, 3, 4
 
 
 @dataclass

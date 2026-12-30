@@ -7,7 +7,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "../tools"), os.path.join(HERE, "../../sodium/tools"), os.path.join(HERE, "../../redline/tools")]
-from bdata import backdrop, course, front, ground, make, own, pack, pictures, tracks, traffic  # noqa: E402
+from bdata import backdrop, course, front, ground, make, own, pack, sight, pictures, tracks, traffic, walls  # noqa: E402
 
 IMAGE = os.environ.get("BOREOUT_IMAGE")
 
@@ -61,6 +61,23 @@ def test_missing_ground_is_filled():
     assert np.nanmin(np.abs(h - line[0][40][1])) < .5
 
 
+def test_arrows_point_down_the_road():
+    p = np.array([[4, 0, 2], [4, 9, 2], [4, 9, 8], [4, 0, 8]], np.float32)
+    s = tracks.Segment(None, None, None, None, points=p, faces=np.array([[0, 1, 2, walls.ARROWS], [0, 2, 3, walls.ARROWS]]))
+    at = np.array([[0, 0, z] for z in range(0, 40, 5)], np.float32)
+    for way in (1, -1):
+        bar = walls.bars([s], (at, np.tile(np.float32([0, way]), (8, 1)))).reshape(-1, 4, 3)
+        assert len(bar) == 1 and np.sign(bar[0, 2, 2] - bar[0, 0, 2]) == way
+        assert bar[0, 0, 1] == walls.TALL and bar[0, 1, 1] == 0         # above, then below
+
+
+def test_lamps_shine_at_the_end_of_their_arms():
+    post = [[0, 0, 0], [0, 13, 0]]
+    assert len(tracks._shines("lamp01", np.float32(post + [[3.7, 13, 0]]))) == 1
+    assert len(tracks._shines("lamp01", np.float32(post + [[4, 13, 0], [-4, 13, 0]]))) == 2
+    assert not len(tracks._shines("trunk", np.float32(post)))
+
+
 def test_sky_and_backdrop_become_chunks():
     segments, pics, line = own.track()
     tri = np.array([[[0, 0, 0], [30, 0, 0], [0, 30, 0]]], np.float32)
@@ -68,10 +85,21 @@ def test_sky_and_backdrop_become_chunks():
     on_road = piece(False, (0, 0, 0))
     on_road.pos = (np.array([[[0, 0, 0], [4, 0, 0], [0, 0, 4]]]) + line[0][10]).astype(np.float32)
     b = pack.track(segments, pics, line, haze=(1, 2, 3), around=[piece(True, (0, 0, 0)), piece(False, (900, 50, 900)), on_road], more={"~x": np.full((8, 8, 4), 255, np.uint8)})
-    head = np.frombuffer(b, "<u4", 21)
-    assert b[:4] == b"BDT3" and head[8] == 0x010203
-    far = [b[head[11] + 44 * i + 42] for i in range(head[4])]
+    head = np.frombuffer(b, "<u4", 25)
+    assert b[:4] == b"BDT7" and head[8] == 0x010203
+    far = [b[head[14] + 44 * i + 42] for i in range(head[4])]
     assert [far.count(k) for k in (1, 2, 3)] == [1, 1, 1]
+
+
+def test_only_what_nothing_hides_is_seen():
+    quad = lambda a, b, c, d: [[a, b, c], [a, c, d]]
+    board = lambda z, x0, x1, h: quad((x0, -9 if z == 50 else 0, z), (x1, -9 if z == 50 else 0, z), (x1, h, z), (x0, h, z))
+    tri = np.array(board(50, -60, 60, 20) + board(120, -10, 10, 8) + board(120, -10, 10, 90) + board(-120, -10, 10, 8), float)     # a wall; behind it a low and a high house; one to the back
+    owner = np.arange(8) // 2
+    line = (np.zeros((1, 3)), np.array([[0, 1.0]]), np.array([[-4, 4.0]]), np.zeros(1))
+    look = lambda solid: sight.measure(tri, owner, solid, 4, *line, threads=1)[1][0].tolist()
+    assert look(np.ones(8, bool)) == [True, False, True, True]
+    assert look(owner > 0) == [True] * 4                                # through a fence one sees
 
 
 @pytest.mark.skipif(not IMAGE, reason="BOREOUT_IMAGE is not set")
