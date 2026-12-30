@@ -110,9 +110,19 @@ def sounds(files):
 
 def music(data):
     """None: there is no program to unpack it"""
+    try:
+        import miniaudio
+        raw = miniaudio.decode(data, miniaudio.SampleFormat.SIGNED16, 1, RATE).samples.tobytes()
+        return _music(raw)
+    except ImportError:
+        pass
     tool = shutil.which("ffmpeg")
     if not tool:
         return None
     raw = subprocess.run([tool, "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"], input=data, capture_output=True, check=True).stdout
+    return _music(raw)
+
+
+def _music(raw):
     code = adpcm(np.frombuffer(raw, "<i2") * .8)
     return b"CTA1" + struct.pack("<3I", RATE, len(code), 0) + code + bytes(-len(code) % 32)

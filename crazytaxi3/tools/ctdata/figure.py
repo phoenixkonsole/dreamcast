@@ -5,7 +5,7 @@ A bone points along its x. Curves of a movement by threes: 0 place, 1 turn of al
 7 8 9 the other arm, 10 hips, 11 12 13 knee's side, ankle, foot, 14 15 16 the other leg. A figure looks to -z."""
 import numpy as np
 
-THIGH, SHIN, ARM, FORE = 4.7, 4.8, 2.8, 2.5
+THIGH, SHIN, ARM, FORE = 4.1, 5.0, 2.5, 2.6             # where the last ring of corners of a part is the first of the next
 NECK, SHOULDER, HIP = (4.3, .1, 0), (3.7, .15, 2.1), (.3, 0, 1.1)       # on the chest and the hips
 PARTS = (0, 4, 5, 6, 1, 2, 3, 7, 14, 15, 16, 8, 9, 10, 20)     # the model of each: those of the one side hang at x > 0
 
