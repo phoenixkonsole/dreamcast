@@ -35,6 +35,9 @@ commoutside_lq comm1 recycling1 recycling2 monorail delta1 delta2a delta2b delta
 site3 caverns1 caverns2 hellhole""".split()
 # replaced by converted files, or (video) not played by the port yet
 UNUSED = (".tga", ".dds", ".jpg", ".png", ".roq", ".ogg", ".wav", ".proc")
+WEAPONS = "script/weapon_base.script"
+# in an archive they tell the engine to ignore all of it: program files (game00.pk4 of the full version has one), or a mod to switch on
+MARKERS = ("binary.conf", "addon.conf")
 MENU_IMAGES = {"guis/assets/mainmenu/stars.tga": (256, 256), "guis/assets/mainmenu/marshighlight.tga": (256, 256),
                "guis/assets/mainmenu/doom3.tga": (256, 128), "models/wipes/hst_mars.tga": (1024, 512)}
 
@@ -166,7 +169,7 @@ def _slim_pack(vfs, overlay: str, target: str):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
         for e in sorted(vfs.files("", ""), key=lambda e: e.name.lower()):
             low = e.name.replace("\\", "/").lower()
-            if low.endswith(UNUSED) or low in have or low.startswith("maps/") \
+            if low.endswith(UNUSED) or low in MARKERS or low in have or low.startswith("maps/") \
                     or low + ".dca" in have or low + ".dmb" in have \
                     or low + ".dsm" in have or low.endswith((".pk4", ".exe", ".dll")):
                 continue
@@ -389,6 +392,9 @@ def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | N
     tdm = is_tdm(game)
     vfs = None if tdm else GameVFS(game)
     folder = "demo" if vfs and vfs.flavour == "demo" else "base"
+    # the engine stops without this variable of the last patch; the demo is excepted there
+    if vfs and folder == "base" and vfs.exists(WEAPONS) and b"WEAPON_NETFIRING" not in vfs.read(WEAPONS):
+        raise DataError(tr("This Doom 3 is without the patch 1.3.1. Please install the patch first."))
     if missions and not tdm:
         raise DataError(tr("Missions need the data of The Dark Mod (tdm_base01.pk4)."))
     for path in missions:
@@ -445,20 +451,11 @@ def _build(source: str, target: str, formats=("gdi", "cdi"), maps: list[str] | N
         step(.55, .58, tr("Packing game data"))
         _menu_images(vfs, overlay)
         pack = "demo00.pk4" if folder == "demo" else "pak000.pk4"
-        report = step(.58, .6, tr("Compiling game scripts"))
-        # not in the chosen folder: on a player's computer the compiler did not see the pack there
-        for place in (None, work):
-            with tempfile.TemporaryDirectory(dir=place) as tmp:
-                os.mkdir(os.path.join(tmp, folder))
-                _slim_pack(vfs, overlay, os.path.join(tmp, folder, pack))
-                try:
-                    _compile_scripts(tmp, folder, overlay, line)
-                    break
-                except DataError as e:
-                    if place or "default.cfg" not in str(e):
-                        raise
-                    line(f"{e}\n{tmp}: {[(f, os.path.getsize(os.path.join(tmp, folder, f))) for f in os.listdir(os.path.join(tmp, folder))]}")
-                    report(0, 1)
+        step(.58, .6, tr("Compiling game scripts"))
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            os.mkdir(os.path.join(tmp, folder))
+            _slim_pack(vfs, overlay, os.path.join(tmp, folder, pack))
+            _compile_scripts(tmp, folder, overlay, line)
         # needs the static models of that step: large ones get their light here
         step(.6, .9, tr("Computing the lighting of the maps"))
         convert.cmd_render(args)

@@ -10,15 +10,19 @@
 #include <string.h>
 #include "game.h"
 #define PIECE 16384
+#define LOUD(v) ((int)((v) * .56f))                       /* all at once must stay below what the chip can play, else it crackles */
 typedef struct { uint32_t place, samples; uint16_t rate, bits; } SoundRec;
-static sfxhnd_t sound[S_MOTOR + 1]; static uint32_t rate[S_MOTOR + 1]; static float long_[S_MOTOR + 1];
+static sfxhnd_t sound[S_ALL]; static uint32_t rate[S_ALL]; static float long_[S_ALL];
 static snd_stream_hnd_t stream = SND_STREAM_INVALID; static file_t song = FILEHND_INVALID; static uint32_t song_rate, song_bytes, song_at; static volatile int playing = -1; static int ready;
 /* a thread reads ahead: the disc is slow, and pictures must not wait for it */
 #define AHEAD (8 * PIECE)
 static uint8_t ahead_[AHEAD] __attribute__((aligned(32))); static volatile uint32_t in_, out_; static volatile int reads;
 static uint8_t piece_[PIECE * 2] __attribute__((aligned(32)));
 static int voice[4], voices; static uint64_t quiet;                                    /* what is to be said, and until when somebody speaks */
-static int motor[2] = { -1, -1 };
+/* the engine: six sounds that never stop, mixed after the demo's own lists (turns 0 to 127) */
+#define PARTS (S_ALL - S_MOTOR)
+typedef struct { uint16_t sound, high; float pitch[4], loud[6]; } Layer;
+static Layer *layer; static int layers, motor[PARTS]; static float turns, load_;
 
 static void fill(void) {
     uint32_t part = PIECE;
@@ -55,10 +59,13 @@ static void *more(snd_stream_hnd_t h, int wanted, int *got) {
 void sound_init(void) {
     snd_stream_init();
     uint32_t size, *h = load("SOUNDS.CTA", &size);
-    if (memcmp(h, "CTA1", 4) || h[1] < S_MOTOR + 1 || 16 + h[1] * sizeof(SoundRec) + h[2] != size) stop("not sounds:", "SOUNDS.CTA");
+    if (memcmp(h, "CTA1", 4) || h[1] < S_ALL || 16 + h[1] * sizeof(SoundRec) + h[3] * sizeof(Layer) + h[2] != size) stop("not sounds:", "SOUNDS.CTA");
     const SoundRec *r = (const SoundRec *)(h + 4);
-    const uint8_t *data = (const uint8_t *)(r + h[1]);
-    for (int i = 0; i <= S_MOTOR; i++) {
+    const uint8_t *data = (const uint8_t *)(r + h[1]) + h[3] * sizeof(Layer);
+    layers = h[3]; if (!(layer = malloc(layers * sizeof *layer + 1))) stop("not enough memory for", "the engine");
+    memcpy(layer, r + h[1], layers * sizeof *layer);
+    for (int i = 0; i < PARTS; i++) motor[i] = -1;
+    for (int i = 0; i < S_ALL; i++) {
         uint32_t bytes = r[i].samples * r[i].bits / 8;
         void *copy = memalign(32, (bytes + 63) & ~31);
         if (!copy) stop("not enough memory for", "sounds");
@@ -81,12 +88,12 @@ void sound_poll(void) {
     uint64_t t = timer_ms_gettime64();
     if (voices && t > quiet) {
         int n = voice[0]; memmove(voice, voice + 1, --voices * sizeof *voice);
-        snd_sfx_play(sound[n], 255, 128);
+        snd_sfx_play(sound[n], LOUD(255), 128);
         quiet = t + (uint64_t)(long_[n] * 1000) + 150;
     }
 }
 
-void sound_play(int n, int volume, int pan) { if (ready) snd_sfx_play(sound[n], volume, pan); }
+void sound_play(int n, int volume, int pan) { if (ready) snd_sfx_play(sound[n], LOUD(volume), pan); }
 
 void sound_at(int n, const float *at, int volume) {
     float d = eye_to(at), x = at[0] - pos[0], z = at[2] - pos[2], side = (z * sinf(yaw) - x * cosf(yaw)) / fmaxf(40, hypotf(x, z));
@@ -109,24 +116,39 @@ static void change(int ch, uint32_t freq, int volume) {
     snd_sh4_to_aica(tmp, cmd->size);
 }
 
-void sound_engine(int on, float gas, float v) {
+static float between(const float *p, int n, float x) {
+    if (x <= p[0]) return p[1];
+    for (; n > 1; n--, p += 2) if (x < p[2]) return p[1] + (p[3] - p[1]) * (x - p[0]) / (p[2] - p[0]);
+    return p[1];
+}
+
+void sound_engine(int on, float dt, float gas, float v) {
     if (!ready) return;
-    if (!on) { for (int i = 0; i < 2; i++) if (motor[i] >= 0) { snd_sfx_stop(motor[i]); snd_sfx_chn_free(motor[i]); motor[i] = -1; } return; }
-    v = fabsf(v);
-    static const float gear[] = { 0, 90, 190, 320, 480, 1e9f };
-    int g = 0; while (v > gear[g + 1]) g++;
-    float turns = g > 3 ? .55f + (v - 480) * .001f : .35f + .65f * (v - gear[g]) / (gear[g + 1] - gear[g]) * (g ? .7f : 1) + (g ? .15f : 0);     /* 0 to 1 */
-    if (v < 5) turns = gas * .5f;
-    for (int i = 0; i < 2; i++) {
-        int n = S_IDLE + i, volume = i ? 40 + 60 * gas : fmaxf(20, 90 - 90 * turns);
-        uint32_t f = rate[n] * (i ? .6f + turns * .9f : .9f + turns);
-        if (i && v < 5 && gas < .1f) volume = 0;
+    if (!on) { for (int i = 0; i < PARTS; i++) if (motor[i] >= 0) { snd_sfx_stop(motor[i]); snd_sfx_chn_free(motor[i]); motor[i] = -1; } turns = load_ = 0; return; }
+    v = fabsf(v) / 60;
+    /* as the demo counts it: 460 with gas from standing, 600 at 2 units a step, 950 at 4, 1310 at 6, 1750 at 8 */
+    static const float count[] = { 0, 460, 2, 600, 4, 950, 6, 1310, 8, 1750, 9, 1830 };
+    float want = (gas > .1f ? between(count, 6, v) : v < .4f ? 0 : between(count, 6, v) * .92f) * 127 / 1830;
+    turns += (want - turns) * fminf(1, dt * 7); load_ += (gas - load_) * fminf(1, dt * 9);
+    for (int i = 0; i < PARTS; i++) {
+        float loud = 0, pitch = 0, sum = 0;
+        for (int k = 0; k < layers; k++) if (layer[k].sound == S_MOTOR + i) {
+            float w = layer[k].high ? load_ : 1 - load_, l = turns < layer[k].pitch[0] ? 0 : between(layer[k].loud, 3, turns) * w;
+            loud += l; pitch += (l + .001f) * between(layer[k].pitch, 2, turns); sum += l + .001f;
+        }
+        int volume = LOUD(loud * 105); uint32_t f = rate[S_MOTOR + i] * pitch / sum;
+        static int volume_[PARTS]; static uint32_t f_[PARTS];
         if (motor[i] < 0) {
             motor[i] = snd_sfx_chn_alloc();
             if (motor[i] < 0) continue;
-            sfx_play_data_t d = { .chn = motor[i], .idx = sound[n], .vol = volume, .pan = 128, .loop = 1, .freq = f };
+            sfx_play_data_t d = { .chn = motor[i], .idx = sound[S_MOTOR + i], .vol = volume, .pan = 128, .loop = 1, .freq = f };
             snd_sfx_play_ex(&d);
-        } else change(motor[i], f, volume);
+        } else {
+            volume = volume_[i] + (volume > volume_[i] + 12 ? 12 : volume < volume_[i] - 12 ? -12 : volume - volume_[i]);      /* no steps to be heard */
+            if (volume == volume_[i] && abs((int)f - (int)f_[i]) * 400 < (int)f) continue;
+            change(motor[i], f, volume);
+        }
+        volume_[i] = volume; f_[i] = f;
     }
 }
 
@@ -145,5 +167,5 @@ void sound_music(int n) {
     for (int i = 0; i < 4; i++) fill();
     playing = n;
     snd_stream_start_adpcm(stream, song_rate, 0);
-    snd_stream_volume(stream, 150);
+    snd_stream_volume(stream, LOUD(150));
 }
