@@ -1,4 +1,4 @@
-/* Our own driving model, fed with the numbers of a car's file. GPL v3 */
+/* Our own driving model, fed with the numbers of a car's file, and our own rules. GPL v3 */
 #include <string.h>
 #include "game.h"
 #define APART static __attribute__((noinline))
@@ -9,7 +9,7 @@ static float chance(void) { dice = dice * 1103515245 + 12345; return (float)(dic
 /* a damaged file must not take the console down: everything that is followed later is looked at once here */
 int track_use(const void *file, uint32_t size) {
     const TrackHead *h = file; const char *f = file;
-    if (size < sizeof *h || memcmp(h->magic, "BDT2", 4) || h->size > size || h->nnode < 8 || !h->nseg) return -1;
+    if (size < sizeof *h || memcmp(h->magic, "BDT3", 4) || h->size > size || h->nnode < 8 || !h->nseg) return -1;
     const uint32_t *o = &h->segs; for (int i = 0; i < 12; i++) if (o[i] > h->size || o[i] & 31 || (i && o[i] < o[i - 1])) return -1;
 #define ROOM(a, b, type) ((h->b - h->a) / sizeof(type))
     if (h->nseg > ROOM(segs, nodes, SegRec) || h->nnode > ROOM(nodes, chunks, NodeRec) || h->nchunk > ROOM(chunks, batches, ChunkRec) || h->ntex > ROOM(textable, texdata, TexRec) || h->texbytes > h->size - h->texdata) return -1;
@@ -17,7 +17,7 @@ int track_use(const void *file, uint32_t size) {
     const ChunkRec *c = (const void *)(f + h->chunks); const BatchRec *b = (const void *)(f + h->batches); const uint16_t *ix = (const void *)(f + h->index); const TexRec *t = (const void *)(f + h->textable);
     for (uint32_t i = 0; i < h->ntex; i++) if (t[i].at >= h->texbytes || t[i].kind > 1) return -1;
     for (uint32_t i = 0; i < h->nchunk; i++, c++) {
-        if (c->nvert > CORNERS || c->vert > nv || c->nvert > nv - c->vert || c->batch > nb || c->nbatch > nb - c->batch) return -1;
+        if (c->far > 3 || c->nvert > CORNERS || c->vert > nv || c->nvert > nv - c->vert || c->batch > nb || c->nbatch > nb - c->batch) return -1;
         for (int k = 0; k < c->nbatch; k++) { const BatchRec *q = &b[c->batch + k]; if (q->tex >= h->ntex || t[q->tex].kind != c->kind || q->index > ni || q->n > ni - q->index || !q->n || !(ix[q->index + q->n - 1] & 0x8000)) return -1; for (int j = 0; j < q->n; j++) if ((ix[q->index + j] & 0x7fff) >= c->nvert) return -1; }
     }
     segs = (const void *)(f + h->segs); node = (const void *)(f + h->nodes); points = (const void *)(f + h->points); faces = (const void *)(f + h->faces); first = (const void *)(f + h->first); lists = (const void *)(f + h->lists);
@@ -67,74 +67,191 @@ static void place(Car *c, int i, float side) {
     c->yaw = atan2f(a->d[0], a->d[1]) + (c->way < 0 ? PI : 0); float h; if (ground(c->x, a->p[1] + 1, c->z, a->seg, &h, 0) && fabsf(h - a->p[1]) < 5) c->y = h;
 }
 static float middle(int i, float part) { return node[i].left + (node[i].right - node[i].left) * part; }
-void race_start(const CarNum *const *num, int racers, int civils, int laps) {
-    memset(cars, 0, sizeof cars); g = (Game){ .laps = laps, .count = 3 };
+int ahead(int i, float m) { for (int k = nnode; k-- && m > 0; ) { m -= len_of(i) + .01f; i = (i + 1) % nnode; } for (int k = nnode; k-- && m < 0; ) { i = (i + nnode - 1) % nnode; m += len_of(i) + .01f; } return i; }
+float bend(int i, float m) { const NodeRec *a = &node[i], *b = &node[ahead(i, m)]; return wrap(atan2f(b->d[0], b->d[1]) - atan2f(a->d[0], a->d[1])); }
+static float gap_of(const Car *c, const Car *o) { float d = node[o->node].dist - node[c->node].dist; if (d > lap_len / 2) d -= lap_len; else if (d < -lap_len / 2) d += lap_len; return d; }      /* metres down the road from c to o */
+static float side_of(const Car *c) { const NodeRec *a = &node[c->node]; return (c->x - a->p[0]) * a->d[1] - (c->z - a->p[2]) * a->d[0]; }
+static float weight(const Car *c) { return 2 * c->n->half * c->n->high * (c->n->nose - c->n->tail); }
+
+/* a car of the traffic down the road, out of sight; near: at the start anywhere */
+static void enter(Car *c, int near) {
+    const int me = c - cars; for (int t = 0; t < 6; t++) {
+        c->way = me & 1 ? 1 : -1; int k = ahead(cars[0].node, near ? 45 + 380 * chance() : 390 + 60 * chance()); const float w = node[k].right - node[k].left; const int lanes = w > 26 ? 3 : w > 14 ? 2 : 1, l = (int)(chance() * lanes * .999f);
+        c->lane = .5f + c->way * .5f * (l + .5f) / lanes; place(c, k, middle(k, c->lane)); int ok = 1; for (int j = 0; j < NCAR && ok; j++) if (j != me && cars[j].n) { const float dx = cars[j].x - c->x, dz = cars[j].z - c->z; ok = dx * dx + dz * dz > (near ? 500 : 900); } if (ok) break;
+    }
+    c->cruise = c->way > 0 ? 15 + 6 * chance() : 13 + 6 * chance(); c->vf = c->cruise; c->crash = c->age = c->pitch = c->roll = c->lean = c->dive = c->steer = 0; c->ndent = c->brakes = 0; for (int i = 0; i < NRACER; i++) cars[i].near &= ~(1u << me);
+}
+static float par_[NCHECK];                              /* seconds the road between two checkpoints takes somebody who drives well */
+static void par(void) {
+    memset(par_, 0, sizeof par_); float v = 20; for (int i = 0; i < nnode; i++) { const float turn = fabsf(bend(i, 40)) / 40, safe = clampf(sqrtf(15 / (turn + 1e-4f)), 14, 50), l = len_of(i); v = safe < v ? safe : fminf(safe, v + l * .06f); int k = (int)(node[i].dist / lap_len * NCHECK); par_[k < 0 ? 0 : k >= NCHECK ? NCHECK - 1 : k] += l / v; }
+}
+static float sector_time(int i) { return par_[i % NCHECK] * (g.timed == 1 ? 1.4f : 1.15f) + (i == 0 ? 12 : 0); }
+void race_start(const CarNum *const *num, int racers, int civils, int laps, int timed) {
+    memset(cars, 0, sizeof cars); g = (Game){ .laps = laps, .count = 3, .timed = timed, .next = 1 }; par(); g.clock = sector_time(0);
     for (int i = 0; i < NCAR; i++) {
         Car *c = &cars[i]; c->way = 1; c->n = i < racers || i >= NRACER ? num[i] : 0; if (!c->n || i >= NRACER + civils) { c->n = 0; continue; }
         c->gear = 1; c->civil = i >= NRACER; c->lap = 0;
-        if (c->civil) { c->way = i & 1 ? 1 : -1; c->cruise = 14 + 4 * chance(); c->lane = c->way > 0 ? .68f : .32f; int k = nnode * (i - NRACER + 1) / (civils + 1); place(c, k, middle(k, c->lane)); }
-        else { c->lane = .35f + .1f * i; int k = nnode - 2 - i; place(c, k, middle(k, i & 1 ? .4f : .6f)); c->progress = node[k].dist - lap_len; }
+        if (c->civil) enter(c, 1); else { const int at = i ? racers - 1 - i : racers - 1; c->place = i ? i : racers; c->lane = .35f + .1f * i; int k = nnode - 2 - at; place(c, k, middle(k, at & 1 ? .4f : .6f)); c->progress = node[k].dist - lap_len; }
     }
+}
+void car_axes(const Car *c, float m[3][3]) {
+    if (c->crash > 0) { memcpy(m, c->body, sizeof c->body); return; }
+    const float p = c->pitch + c->dive, r = c->roll + c->lean, sy = sinf(c->yaw), cy = cosf(c->yaw), sp = sinf(p), cp = cosf(p), sr = sinf(r), cr = cosf(r);
+    const float f[3] = { sy * cp, sp, cy * cp }, x[3] = { cy, 0, -sy }, u[3] = { f[1] * x[2] - f[2] * x[1], f[2] * x[0] - f[0] * x[2], f[0] * x[1] - f[1] * x[0] };
+    for (int k = 0; k < 3; k++) { m[0][k] = x[k] * cr + u[k] * sr; m[1][k] = u[k] * cr - x[k] * sr; m[2][k] = f[k]; }
 }
 void autopilot(const Car *c, Input *in) {
-    float v = fabsf(c->vf), ahead = 9 + v * .55f; int i = c->node; float left = ahead; while (left > 0) { left -= len_of(i) + .01f; i = (i + 1) % nnode; }
-    float lane = middle(i, c->lane); 
-    for (int k = NRACER; k < NCAR; k++) { const Car *o = &cars[k]; if (!o->n) continue; int gap = (o->node - c->node + nnode) % nnode; if (gap < 7) { float s = (o->x - node[o->node].p[0]) * node[o->node].d[1] - (o->z - node[o->node].p[2]) * node[o->node].d[0]; if (fabsf(s - lane) < 2.6f) lane = s > (node[i].left + node[i].right) / 2 ? s - 3.4f : s + 3.4f; } }
-    lane = clampf(lane, node[i].left + 1.6f, node[i].right - 1.6f); const NodeRec *a = &node[i]; float e = wrap(atan2f(a->p[0] + a->d[1] * lane - c->x, a->p[2] - a->d[0] * lane - c->z) - c->yaw);
-    in->steer = clampf(e * 3.2f, -1, 1); int j = i; float bend = 0; for (int k = 0; k < 5; k++) { const NodeRec *p = &node[j], *q = &node[j = (j + 1) % nnode]; bend = fmaxf(bend, fabsf(p->d[0] * q->d[1] - p->d[1] * q->d[0]) / (len_of(p - node) + 1)); }
-    float safe = sqrtf(15 / (bend + 1e-4f)); in->gas = v < safe; in->brake = v > safe * 1.15f; in->boost = c->boost > .5f && safe > 60;
-}
-static void crash(Car *c, uint32_t *ev) { if (c->crash > 0) return; c->crash = 2; c->burning = 0; *ev |= E_CRASH; }
-APART void drive(Car *c, const Input *in, uint32_t *ev) {
-    const CarNum *n = c->n; const float dt = TICK; c->pedal = in->brake > .1f ? -in->brake : in->gas;
-    if (c->crash > 0) { c->crash -= dt; c->vf *= .96f; c->vl *= .94f; c->yaw += c->turn * dt; c->turn *= .97f; if (c->crash <= 0) { c->crash = 0; c->vl = c->turn = c->vy = 0; place(c, c->node, middle(c->node, .5f)); c->vf = 12; } }
-    else {
-        float v = fabsf(c->vf), top = n->boost_top / 2.237f, q = clampf((v - 14) / 9, 0, 1), most = (n->steer_slow + (n->steer_fast - n->steer_slow) * q) * PI / 180 * 1.25f;
-        c->steer += (in->steer * most - c->steer) * clampf(n->response * 1.2f, .05f, 1); c->rpm = clampf(v / .3f * n->gear[c->gear] * n->final * 9.55f, 1000, n->red);
-        if (c->rpm > n->up && c->gear < 5 && n->gear[c->gear + 1] > 0) c->gear++; else if (c->rpm < n->down && c->gear > 1) c->gear--;
-        c->burning = in->boost && c->boost > 0 && in->gas > .1f; if (c->burning) { if (c->boost >= .99f) *ev |= E_BOOST; c->boost = fmaxf(0, c->boost - dt / 6); }
-        float cap = top * (c->burning ? 1 : .84f), pull = n->torque * n->gear[c->gear] * n->final / .3f / n->mass * .42f * (c->burning ? 1.5f : 1);
-        c->vf += (in->gas * pull * clampf((cap - c->vf) / (cap * .3f), -.3f, 1) - in->brake * (c->vf > 0 ? 11 * n->brake : 4) - n->drag * .05f * c->vf * .3f) * dt; c->vf = fmaxf(c->vf, -8);
-        float want = c->vf * tanf(c->steer) / (n->front - n->rear), grip = 17 / (v + 1), hold = in->brake > .3f && v > 22 ? 1.5f : 1; want = clampf(want, -grip * hold, grip * hold);
-        c->turn += (want - c->turn) * .2f; c->yaw = wrap(c->yaw + c->turn * dt); c->vl += (-c->turn * c->vf * (hold > 1 ? .5f : .12f) - c->vl * (hold > 1 ? 2.2f : 7)) * dt;
-        if (fabsf(c->vl) > 3) c->boost = fminf(1, c->boost + dt * .1f);
+    float v = fabsf(c->vf), far = 9 + v * .55f; const float side = side_of(c); int i = c->node; float left = far, lo = -1e9f, hi = 1e9f, tight = v * 1.3f + 25;
+    for (int k = c->node; tight > 0; k = (k + 1) % nnode) { const NodeRec *q = &node[k]; if (q->left + 1.7f > hi || q->right - 1.7f < lo) break; lo = fmaxf(lo, q->left + 1.7f); hi = fminf(hi, q->right - 1.7f); tight -= len_of(k) + .01f; }       /* what stays free up to there */
+    if (hi < lo) lo = hi = (lo + hi) / 2;
+    left += hypotf(c->x - node[i].p[0], c->z - node[i].p[2]); while (left > len_of(i)) { left -= len_of(i) + .01f; i = (i + 1) % nnode; } const NodeRec *a = &node[i], *b = &node[(i + 1) % nnode]; const float part = left / (len_of(i) + .01f), like = clampf(middle(i, c->lane), lo, hi); float lane = like, least = 1e9f, slow = 0;
+    for (int k = 0; k < 9; k++) {                        /* the freest of nine tracks across the road */
+        const float s = lo + (hi - lo) * k / 8; float cost = fabsf(s - like) * .05f + fabsf(s - side) * .12f, block = 0;
+        for (int j = 0; j < NCAR; j++) {
+            const Car *o = &cars[j]; if (!o->n || o == c) continue; const float d = gap_of(c, o) - (o->n->nose - o->n->tail) / 2; if (d < -4 || d > 130) continue; const float own = o->crash > 0 ? 0 : o->vf * o->way, meet_ = d / fmaxf(v - own, 1); if (meet_ > 3.2f) continue;
+            const float wide = c->n->half + o->n->half + .7f, at = fabsf(side_of(o) - s); if (at < wide) { const float x = (3.4f - meet_) * (o->civil || o->crash > 0 ? 6 : 1.5f) * (1.2f - at / wide); cost += x; if (o->civil || o->crash > 0) block = fmaxf(block, meet_ < 1.1f ? 1.1f - meet_ : 0); } }
+        if (cost < least) { least = cost; lane = s; slow = block; }
     }
-    float fx = sinf(c->yaw), fz = cosf(c->yaw), side, along, h, nr[3] = { 0, 1, 0 }; int was = c->node; c->x += (fx * c->vf + fz * c->vl) * dt; c->z += (fz * c->vf - fx * c->vl) * dt; locate(c, &side, &along);
+    lane = clampf(lane, side - far * .22f, side + far * .22f); const float dx = a->d[0] + (b->d[0] - a->d[0]) * part, dz = a->d[1] + (b->d[1] - a->d[1]) * part;
+    float e = wrap(atan2f(a->p[0] + (b->p[0] - a->p[0]) * part + dz * lane - c->x, a->p[2] + (b->p[2] - a->p[2]) * part - dx * lane - c->z) - c->yaw);
+    in->steer = clampf(e * 3.2f, -1, 1); int j = i; float most = 0; for (int k = 0; k < 5; k++) { const NodeRec *p = &node[j], *q = &node[j = (j + 1) % nnode]; most = fmaxf(most, fabsf(p->d[0] * q->d[1] - p->d[1] * q->d[0]) / (len_of(p - node) + 1)); }
+    float safe = sqrtf(15 / (most + 1e-4f)); in->gas = v < safe && slow < .4f; in->brake = v > safe * 1.15f || slow > .4f; in->boost = c->ready && safe > 60 && slow <= 0;
+}
+
+/* ---- wrecks: a box with speed and spin that lands on the floor below it ---- */
+static void dent(Car *c, float px, float py, float pz, float deep) {
+    float m[3][3]; car_axes(c, m); const float d[3] = { px - c->x, py - c->y, pz - c->z }, r[3] = { d[0] * m[0][0] + d[1] * m[0][1] + d[2] * m[0][2], d[0] * m[1][0] + d[1] * m[1][1] + d[2] * m[1][2], d[0] * m[2][0] + d[1] * m[2][1] + d[2] * m[2][2] };
+    int k = c->ndent; if (k < NDENT) c->ndent++; else { k = 0; for (int i = 1; i < NDENT; i++) if (c->dent[i][3] < c->dent[k][3]) k = i; if (c->dent[k][3] >= deep) return; }
+    c->dent[k][0] = clampf(r[0], -c->n->half, c->n->half); c->dent[k][1] = clampf(r[1], .1f, c->n->high); c->dent[k][2] = clampf(r[2], c->n->tail, c->n->nose); c->dent[k][3] = clampf(deep, .1f, .75f);
+}
+static void wreck(Car *c, float time) {
+    if (c->crash > 0) return; float m[3][3]; car_axes(c, m); const float s = sinf(c->yaw), e = cosf(c->yaw); memcpy(c->body, m, sizeof m); c->vel[0] = s * c->vf + e * c->vl; c->vel[1] = 0; c->vel[2] = e * c->vf - s * c->vl; c->spin[0] = c->spin[2] = 0; c->spin[1] = c->turn;
+    c->crash = time; c->age = 0; c->burning = c->ready = c->drift = 0; c->lean = c->dive = 0; c->boost *= .66f;
+}
+static float inertia(const Car *c) { const float l = c->n->nose - c->n->tail; return (l * l + 4) / 12; }            /* for a mass of 1 */
+static void kick(Car *c, float px, float py, float pz, float jx, float jy, float jz) {       /* a push at a place, for a mass of 1 */
+    const float r[3] = { px - c->x, py - c->y - .5f, pz - c->z }, k = 1 / inertia(c); c->vel[0] += jx; c->vel[1] += jy; c->vel[2] += jz; c->spin[0] += (r[1] * jz - r[2] * jy) * k; c->spin[1] += (r[2] * jx - r[0] * jz) * k; c->spin[2] += (r[0] * jy - r[1] * jx) * k;
+    for (int i = 0; i < 3; i++) { c->spin[i] = clampf(c->spin[i], -9, 9); c->vel[i] = clampf(c->vel[i], -80, 80); } c->vel[1] = fminf(c->vel[1], 9);
+}
+APART void tumble(Car *c, uint32_t *ev) {
+    const float dt = TICK; float (*m)[3] = c->body, h, nr[3] = { 0, 1, 0 }, side, along; c->vel[1] -= 10 * dt; c->x += c->vel[0] * dt; c->y += c->vel[1] * dt; c->z += c->vel[2] * dt; locate(c, &side, &along);
+    for (int i = 0; i < 3; i++) { const float *w = c->spin, r[3] = { m[i][0], m[i][1], m[i][2] }; m[i][0] += (w[1] * r[2] - w[2] * r[1]) * dt; m[i][1] += (w[2] * r[0] - w[0] * r[2]) * dt; m[i][2] += (w[0] * r[1] - w[1] * r[0]) * dt; }
+    float l = 1 / sqrtf(m[2][0] * m[2][0] + m[2][1] * m[2][1] + m[2][2] * m[2][2] + 1e-9f), d; for (int k = 0; k < 3; k++) m[2][k] *= l; d = m[1][0] * m[2][0] + m[1][1] * m[2][1] + m[1][2] * m[2][2]; for (int k = 0; k < 3; k++) m[1][k] -= d * m[2][k];
+    l = 1 / sqrtf(m[1][0] * m[1][0] + m[1][1] * m[1][1] + m[1][2] * m[1][2] + 1e-9f); for (int k = 0; k < 3; k++) m[1][k] *= l; m[0][0] = m[1][1] * m[2][2] - m[1][2] * m[2][1]; m[0][1] = m[1][2] * m[2][0] - m[1][0] * m[2][2]; m[0][2] = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    const NodeRec *a = &node[c->node], *b = &node[(c->node + 1) % nnode]; const float road = a->p[1] + (b->p[1] - a->p[1]) * along; if (!ground(c->x, fmaxf(c->y, road + .2f), c->z, a->seg, &h, nr) || fabsf(h - road) > 5) { h = road; nr[0] = nr[2] = 0; nr[1] = 1; }
+    const float L = a->left + (b->left - a->left) * along + 1, R = a->right + (b->right - a->right) * along - 1, over = side < L ? L - side : side > R ? R - side : 0;
+    if (over != 0 && R > L) { const float nx = a->d[1] * (over > 0 ? 1 : -1), nz = -a->d[0] * (over > 0 ? 1 : -1), in_ = c->vel[0] * nx + c->vel[2] * nz; c->x += a->d[1] * over; c->z -= a->d[0] * over; if (in_ < 0) { const float px = c->x - nx * c->n->half, pz = c->z - nz * c->n->half; if (in_ < -5) { *ev |= E_WALL; dent(c, px, c->y + .6f, pz, -in_ * .03f); } kick(c, px, c->y + .6f, pz, -nx * in_ * 1.35f, 0, -nz * in_ * 1.35f); } }
+    int touch = 0; const float I = 1 / inertia(c); for (int i = 0; i < 8; i++) {
+        const float u = i & 1 ? c->n->half : -c->n->half, v = i & 2 ? c->n->high * .92f : 0, w = i & 4 ? c->n->nose : c->n->tail, q[3] = { m[0][0] * u + m[1][0] * v + m[2][0] * w, m[0][1] * u + m[1][1] * v + m[2][1] * w, m[0][2] * u + m[1][2] * v + m[2][2] * w };
+        const float deep = h - (nr[0] * q[0] + nr[2] * q[2]) / nr[1] - c->y - q[1]; if (deep <= 0) continue; touch++;
+        const float r[3] = { q[0], q[1] - .5f, q[2] }, *s = c->spin; float vel[3] = { c->vel[0] + s[1] * r[2] - s[2] * r[1], c->vel[1] + s[2] * r[0] - s[0] * r[2], c->vel[2] + s[0] * r[1] - s[1] * r[0] };
+        const float vn = vel[0] * nr[0] + vel[1] * nr[1] + vel[2] * nr[2], t[3] = { r[1] * nr[2] - r[2] * nr[1], r[2] * nr[0] - r[0] * nr[2], r[0] * nr[1] - r[1] * nr[0] }, eff = 1 / (1 + (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) * I); float j = (-(vn < -2 ? 1.3f : 1) * vn + fminf(deep, .3f) * 5) * eff; if (j <= 0) continue;
+        if (vn < -4 && v > 0) { dent(c, c->x + q[0], c->y + q[1], c->z + q[2], -vn * .04f); *ev |= E_WALL; }
+        for (int k = 0; k < 3; k++) vel[k] -= vn * nr[k]; const float slide = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]) + 1e-6f, rub = fminf(slide * eff, .6f * j + .035f) / slide; kick(c, c->x + q[0], c->y + q[1], c->z + q[2], nr[0] * j - vel[0] * rub, nr[1] * j - vel[1] * rub, nr[2] * j - vel[2] * rub);
+    }
+    if (touch) { for (int k = 0; k < 3; k++) { c->spin[k] *= .985f; c->vel[k] *= .996f; } } if (c->y < h - 1.5f) { c->y = h; c->vel[1] = 0; }
+    if (!isfinite(c->x + c->y + c->z + m[0][0] + m[1][1] + m[2][2] + c->vel[0])) { place(c, c->node, 0); memset(c->vel, 0, sizeof c->vel); memset(c->spin, 0, sizeof c->spin); memset(m, 0, 36); m[0][0] = m[1][1] = m[2][2] = 1; }
+    c->yaw = atan2f(m[2][0], m[2][2]); c->vf = c->vel[0] * m[2][0] + c->vel[2] * m[2][2]; c->turn = 0;
+}
+static void laps_of(Car *c, int was, float along) { int step = c->node - was; if (step < -nnode / 2) c->lap++; else if (step > nnode / 2) c->lap--; c->progress = (float)(c->lap - 1) * lap_len + node[c->node].dist + along * len_of(c->node); }
+
+APART void drive(Car *c, const Input *in, uint32_t *ev) {
+    const CarNum *n = c->n; const float dt = TICK; const int was = c->node; c->sore = fmaxf(0, c->sore - dt); c->brakes = in->brake > .1f; c->pedal = c->brakes ? -in->brake : in->gas;
+    if (c->crash > 0) {
+        c->crash -= dt; c->age += dt; tumble(c, ev); if (in->skip && c->age > 1) c->crash = 0;
+        if (c->crash <= 0) { const float s = clampf(side_of(c), middle(c->node, .55f), middle(c->node, .8f)); memset(&c->pitch, 0, 8); c->crash = c->vl = c->turn = c->vy = c->slip = c->steer = 0; c->ndent = 0; c->sore = 2; place(c, c->node, s); c->vf = 19.7f; c->gear = 2; *ev |= E_BACK; for (int k = NRACER; k < NCAR; k++) if (cars[k].n && (cars[k].crash > 0 || cars[k].way < 0)) { const float d = gap_of(c, &cars[k]); if (d > -20 && d < 90) enter(&cars[k], 0); } }
+        locate(c, &(float){ 0 }, &(float){ 0 }); laps_of(c, was, 0); return;
+    }
+    const float v = fabsf(c->vf), mph = v * 2.237f, top = n->boost_top / 2.237f, q = clampf((v - n->v_slow) / fmaxf(n->v_fast - n->v_slow, 1), 0, 1), before = c->vf;
+    const float most = (n->steer_slow + (n->steer_fast - n->steer_slow) * q + (mph < n->low_speed ? (n->low_angle - n->steer_slow) * (1 - mph / n->low_speed) : 0)) * PI / 180 * 1.25f;
+    c->steer += (in->steer * most - c->steer) * clampf(n->response * 1.2f, .05f, 1); c->rpm = clampf(v / .3f * n->gear[c->gear] * n->final * 9.55f, 1000, n->red);
+    if (c->rpm > n->up && c->gear < 5 && n->gear[c->gear + 1] > 0) c->gear++; else if (c->rpm < n->down && c->gear > 1) c->gear--;
+    if (c->boost >= 1 && !c->ready) { c->ready = 1; *ev |= E_FULL; } const int hot = in->boost && c->ready && in->gas > .1f; if (hot && !c->burning) *ev |= E_BOOST; c->burning = hot; if (hot) { c->boost -= dt / 5.5f; if (c->boost <= 0) c->boost = c->ready = c->burning = 0; }
+    const float cap = top * (c->burning ? 1 : .84f), pull = n->torque * n->gear[c->gear] * n->final / .3f / n->mass * .42f * (c->burning ? 1.7f : 1);
+    c->vf += (in->gas * pull * clampf((cap - c->vf) / (cap * .3f), -.3f, 1) - in->brake * (c->vf > 0 ? (c->drift ? 3 : 11) * n->brake * .8f : 4) - n->drag * .015f * c->vf + (in->gas < .1f && c->vf > 2 ? n->engine_brake / n->mass * .3f : 0)) * dt; c->vf = fmaxf(c->vf, -8);
+    /* drift: with the brake in a bend, or with the wheel held at its stop at high speed */
+    c->hold = fabsf(in->steer) > .92f && mph > n->drift_speed + 15 ? c->hold + dt : 0; const float need = (1 + (n->drift_press - 1) * clampf((mph - n->drift_speed) / fmaxf(130 - n->drift_speed, 1), 0, 1)) * .8f;
+    if (in->human && !c->drift && mph > n->drift_speed && fabsf(in->steer) > .3f && (in->brake > need || c->hold > n->drift_auto * 1.6f)) { c->drift = in->steer > 0 ? 1 : -1; c->age = 0; }
+    if (c->drift) {
+        const float w = (n->drift_60 + (n->drift_110 - n->drift_60) * clampf((mph - 60) / 50, 0, 1)) * .001f * clampf(n->drift_rate, .3f, 2), limit = asinf(clampf(n->drift_sin, .1f, .95f)), loose = n->drift_min + (n->drift_max - n->drift_min) * in->gas; float want = in->steer * w * .62f;
+        c->age += dt; c->slip = atan2f(-c->vl, fmaxf(c->vf, 1)); if (want * c->slip > 0) want *= clampf(1.6f - fabsf(c->slip) / limit * 1.6f, 0, 1); c->turn += (want - c->turn) * .14f; c->yaw = wrap(c->yaw + c->turn * dt);
+        const float f = c->vf, s = c->vl, bite = (26 - 11 * loose) * dt; c->vf = f + c->turn * s * dt; c->vl = s - c->turn * f * dt; c->vl = fabsf(c->vl) < bite ? 0 : c->vl - copysignf(bite, c->vl); c->boost = fminf(1, c->boost + dt * .09f);
+        if ((c->age > .4f && fabsf(c->slip) < .07f) || mph < n->drift_speed * .55f || (in->steer * c->drift < -.2f && fabsf(c->slip) < .2f)) { c->drift = 0; c->hold = 0; }
+    } else {
+        float want = c->vf * tanf(c->steer) / fmaxf(n->front - n->rear, 1), grip = 17 / (v + 1), hold = in->brake > .3f && v > 22 ? 1.4f : 1; want = clampf(want, -grip * hold, grip * hold); c->slip *= .85f;
+        c->turn += (want - c->turn) * .2f; c->yaw = wrap(c->yaw + c->turn * dt); c->vl += (-c->turn * c->vf * .12f - c->vl * 7) * dt; c->vf -= n->steer_drag * .06f * fabsf(c->turn * c->vf) * dt;
+    }
+    const float acc = clampf((c->vf - before) / dt, -14, 9), lat = clampf(c->turn * c->vf, -20, 20); c->lean += (lat * (c->drift ? n->roll_drift : n->roll_steer) * -.032f - c->lean) * .1f; c->dive += (acc * (acc < 0 ? -n->roll_brake * .0075f : -n->roll_accel * .055f) - c->dive) * .1f;
+    float fx = sinf(c->yaw), fz = cosf(c->yaw), side, along, h, nr[3] = { 0, 1, 0 }; c->x += (fx * c->vf + fz * c->vl) * dt; c->z += (fz * c->vf - fx * c->vl) * dt; locate(c, &side, &along);
     const NodeRec *a = &node[c->node], *b = &node[(c->node + 1) % nnode]; float l = a->left + (b->left - a->left) * along + 1, r = a->right + (b->right - a->right) * along - 1, over = side < l ? l - side : side > r ? r - side : 0;
     if (over != 0 && r > l) {                            /* the edge of the road: slide along it, or crash when it is hit square */
-        c->x += a->d[1] * over; c->z -= a->d[0] * over; float in_ = fabsf((fx * a->d[1] - fz * a->d[0]) * c->vf); if (in_ > 15) crash(c, ev); else { *ev |= E_SCRAPE; float e = wrap(atan2f(a->d[0], a->d[1]) - c->yaw); if (fabsf(e) > PI / 2) e = wrap(e + PI); c->yaw = wrap(c->yaw + e * .15f); c->vf *= .985f; c->vl *= .5f; } }
-    c->vy -= 9.81f * dt; c->y += c->vy * dt; const float road = a->p[1] + (b->p[1] - a->p[1]) * along;
-    if (!ground(c->x, fmaxf(c->y, road - 1), c->z, a->seg, &h, nr) || fabsf(h - road) > 5) { h = road; nr[0] = nr[2] = 0; nr[1] = 1; }      /* no floor, or that of the land below a bridge */
-    c->air = c->y > h + .15f; if (c->y <= h + .15f) { c->y = h; c->vy = fminf(0, c->vy); if (c->vy < -2) c->vy = 0; float up = clampf(-(nr[0] * fx + nr[2] * fz) / nr[1], -.35f, .35f), ro = clampf(-(nr[0] * fz - nr[2] * fx) / nr[1], -.35f, .35f); c->pitch += (up - c->pitch) * .3f; c->roll += (ro - c->roll) * .3f; c->vy = clampf(up * c->vf, -12, 5); }
-    int step = c->node - was; if (step < -nnode / 2) c->lap++; else if (step > nnode / 2) c->lap--;
-    c->progress = (float)(c->lap - 1) * lap_len + a->dist + along * len_of(c->node);
+        const float s = over > 0 ? 1 : -1, nx = a->d[1] * s, nz = -a->d[0] * s, hit = -((fx * c->vf + fz * c->vl) * nx + (fz * c->vf - fx * c->vl) * nz); c->x += a->d[1] * over; c->z -= a->d[0] * over; g.spark[0] = c->x - nx * n->half; g.spark[1] = c->y + .5f; g.spark[2] = c->z - nz * n->half;
+        if (hit > 15 && c->sore <= 0) { dent(c, c->x + fx * n->nose * .8f - nx * n->half * .5f, c->y + .5f, c->z + fz * n->nose * .8f - nz * n->half * .5f, .55f); wreck(c, in->human ? CRASH_TIME : 2.4f); kick(c, c->x + fx * n->nose, c->y + .35f, c->z + fz * n->nose, nx * hit * 1.35f, 2.2f + hit * .05f, nz * hit * 1.35f); *ev |= E_CRASH; g.pile += c == cars; return; }
+        *ev |= E_SCRAPE; if (hit > 4) *ev |= E_BUMP; float e = wrap(atan2f(a->d[0], a->d[1]) - c->yaw); if (fabsf(e) > PI / 2) e = wrap(e + PI); c->yaw = wrap(c->yaw + e * .15f); c->vf *= clampf(n->wall, .9f, 1) * .996f; c->vl *= .5f; c->drift = 0;
+    }
+    c->vy -= 10 * dt; c->y += c->vy * dt; const float road = a->p[1] + (b->p[1] - a->p[1]) * along;
+    if (!ground(c->x, fmaxf(c->y, road + .2f), c->z, a->seg, &h, nr) || fabsf(h - road) > 5) { h = road; nr[0] = nr[2] = 0; nr[1] = 1; }      /* no floor, or that of the land below a bridge */
+    c->air = c->y > h + .15f; if (!c->air) { c->y = h; c->vy = fminf(0, c->vy); if (c->vy < -2) c->vy = 0; float up = clampf(-(nr[0] * fx + nr[2] * fz) / nr[1], -.35f, .35f), ro = clampf(-(nr[0] * fz - nr[2] * fx) / nr[1], -.35f, .35f); c->pitch += (up - c->pitch) * .3f; c->roll += (ro - c->roll) * .3f; c->vy = clampf(up * c->vf, -12, 5); }
+    laps_of(c, was, along); c->against = side < (a->left + a->right) / 2 - 1.2f && v > 18; if (c->against) c->boost = fminf(1, c->boost + dt * .055f);
 }
 APART void civil(Car *c) {
-    if (c->crash > 0) { c->crash -= TICK; c->vf *= .95f; if (c->crash > 0) return; c->crash = 0; int k = (cars[0].node + nnode / 3) % nnode; place(c, k, middle(k, c->lane)); }
-    c->vf += (c->cruise - c->vf) * .02f; float side, along; int i = c->node; float go = c->vf * TICK * c->way; const NodeRec *a = &node[i]; c->x += a->d[0] * go; c->z += a->d[1] * go; locate(c, &side, &along);
+    const float d = gap_of(&cars[0], c); if ((cars[0].crash <= 0 && d < -45) || d < -120 || d > 480) { enter(c, 0); return; } if (c->crash > 0) { c->age += TICK; if (c->age < 7) tumble(c, &(uint32_t){ 0 }); return; }
+    float go = c->cruise; for (int j = 0; j < NCAR; j++) {                /* brakes for what is in its lane, but often too late */
+        const Car *o = &cars[j]; if (!o->n || o == c || (o->crash <= 0 && (!o->civil || o->way != c->way))) continue; const float e = gap_of(c, o) * c->way - (o->n->nose - o->n->tail) / 2 + c->n->tail; if (e < -1 || e > 32 || fabsf(side_of(o) - side_of(c)) > 2.4f) continue; go = o->crash > 0 ? 0 : fminf(go, e < 9 ? o->vf - 1 : o->vf + 2); }
+    c->brakes = go < c->vf - 1; c->vf += clampf(go - c->vf, -8.5f * TICK, 3 * TICK); if (c->vf < 0) c->vf = 0; float side, along; int i = c->node; go = c->vf * TICK * c->way; const NodeRec *a = &node[i]; c->x += a->d[0] * go; c->z += a->d[1] * go; locate(c, &side, &along);
     a = &node[c->node]; float e = middle(c->node, c->lane) - side; c->x += a->d[1] * e * .06f; c->z -= a->d[0] * e * .06f; c->yaw = wrap(c->yaw + wrap(atan2f(a->d[0], a->d[1]) + (c->way < 0 ? PI : 0) - c->yaw) * .1f);
-    float h; const float road = a->p[1] + (node[(c->node + 1) % nnode].p[1] - a->p[1]) * along; c->y = ground(c->x, road + .5f, c->z, a->seg, &h, 0) && fabsf(h - road) < 5 ? h : road;
+    float h, nr[3]; const float road = a->p[1] + (node[(c->node + 1) % nnode].p[1] - a->p[1]) * along; if (ground(c->x, road + .5f, c->z, a->seg, &h, nr) && fabsf(h - road) < 5) { const float fx = sinf(c->yaw), fz = cosf(c->yaw); c->y = h; c->pitch += (clampf(-(nr[0] * fx + nr[2] * fz) / nr[1], -.3f, .3f) - c->pitch) * .2f; } else c->y = road;
 }
-APART void meet(uint32_t *ev) {
-    for (int i = 0; i < NRACER; i++) for (int j = i + 1; j < NCAR; j++) {
-        Car *a = &cars[i], *b = &cars[j]; if (!a->n || !b->n || a->crash > 0 || b->crash > 0) continue; float dx = b->x - a->x, dz = b->z - a->z, d = dx * dx + dz * dz; uint32_t *e = i ? &(uint32_t){ 0 } : ev;
-        if (fabsf(b->y - a->y) > 2.5f || d > 36) { a->near &= ~(1u << j); continue; }
-        float fx = sinf(a->yaw), fz = cosf(a->yaw), f = dx * fx + dz * fz, s = dx * fz - dz * fx, rel = a->vf - b->vf * cosf(a->yaw - b->yaw);
-        if (fabsf(f) < 3.9f && fabsf(s) < 1.75f) { float push = (1.75f - fabsf(s)) * (s > 0 ? -.5f : .5f); a->x += fz * push; a->z -= fx * push; if (fabsf(rel) > (b->civil ? 14 : 24) && fabsf(f) > 2) { crash(a, e); a->turn = s > 0 ? -3 : 3; b->crash = 2.5f; } else if (f > 0) { if (fabsf(rel) > 2) *e |= E_HIT; a->vf -= rel * .5f; b->vf += rel * .3f; } }
-        else if (b->civil && fabsf(s) < 3.4f && fabsf(f) < 3 && a->vf > 22 && !(a->near >> j & 1)) { a->near |= 1u << j; a->boost = fminf(1, a->boost + (b->way < 0 ? .3f : .2f)); *e |= E_NEAR; }
+typedef struct { float x, z, r[2], f[2], hw, hl; } Box;
+static Box box_of(const Car *c) { const float s = sinf(c->yaw), e = cosf(c->yaw), m = (c->n->nose + c->n->tail) / 2; return (Box){ c->x + s * m, c->z + e * m, { e, -s }, { s, e }, c->n->half, (c->n->nose - c->n->tail) / 2 }; }
+static float span(const Box *b, float x, float z) { return fabsf(b->r[0] * x + b->r[1] * z) * b->hw + fabsf(b->f[0] * x + b->f[1] * z) * b->hl; }
+/* two boxes seen from above: how deep they are in each other, along which way from a to b, and where */
+static float overlap(const Box *a, const Box *b, float *n, float *p) {
+    const float dx = b->x - a->x, dz = b->z - a->z, *ax[4] = { a->r, a->f, b->r, b->f }; float least = 1e9f;
+    for (int i = 0; i < 4; i++) { const float x = ax[i][0], z = ax[i][1], d = dx * x + dz * z, o = span(a, x, z) + span(b, x, z) - fabsf(d); if (o <= 0) return 0; if (o < least) { least = o; n[0] = d < 0 ? -x : x; n[1] = d < 0 ? -z : z; } }
+    p[0] = p[1] = 0; int k = 0; for (int t = 0; t < 2; t++) { const Box *q = t ? b : a, *o = t ? a : b; for (int i = 0; i < 4; i++) { const float u = i & 1 ? q->hw : -q->hw, w = i & 2 ? q->hl : -q->hl, x = q->x + q->r[0] * u + q->f[0] * w, z = q->z + q->r[1] * u + q->f[1] * w, ex = x - o->x, ez = z - o->z; if (fabsf(ex * o->r[0] + ez * o->r[1]) <= o->hw + .05f && fabsf(ex * o->f[0] + ez * o->f[1]) <= o->hl + .05f) { p[0] += x; p[1] += z; k++; } } }
+    if (k) { p[0] /= k; p[1] /= k; } else { p[0] = (a->x + b->x) / 2; p[1] = (a->z + b->z) / 2; } return least;
+}
+static void speed_of(const Car *c, float *v) { if (c->crash > 0) { v[0] = c->vel[0]; v[1] = c->vel[2]; } else { const float s = sinf(c->yaw), e = cosf(c->yaw); v[0] = s * c->vf + e * c->vl; v[1] = e * c->vf - s * c->vl; } }
+static void nudge(Car *c, float jx, float jz) { const float s = sinf(c->yaw), e = cosf(c->yaw); c->vf += s * jx + e * jz; if (!c->civil) c->vl += e * jx - s * jz; else c->vf = fmaxf(c->vf, 0); }
+APART void meet(uint32_t *ev, int human) {
+    for (int i = 0; i < NCAR; i++) for (int j = i + 1; j < NCAR; j++) {
+        Car *a = &cars[i], *b = &cars[j]; if (!a->n || !b->n || (a->civil && b->civil && a->crash <= 0 && b->crash <= 0)) continue; const float dx = b->x - a->x, dz = b->z - a->z, d = dx * dx + dz * dz, reach = a->n->nose - a->n->tail + b->n->nose - b->n->tail;
+        if (fabsf(b->y - a->y) > 2.6f || d > reach * reach * .36f + 4) { a->near &= ~(1u << j); continue; } if (a->sore > 0 || b->sore > 0) continue;
+        const Box p = box_of(a), q = box_of(b); float n[2], at[2], va[2], vb[2]; const float deep = overlap(&p, &q, n, at); speed_of(a, va); speed_of(b, vb); uint32_t none = 0, *e = i ? &none : ev;
+        if (deep > 0) {
+            const float ma = weight(a), mb = weight(b), sum = ma + mb, close = (va[0] - vb[0]) * n[0] + (va[1] - vb[1]) * n[1], limit = a->crash > 0 || b->crash > 0 ? 4.5f : b->civil ? 9 : 22, y = fminf(a->y, b->y) + .55f; const int still = a->crash <= 0 || b->crash <= 0;
+            const float pa = deep * mb / sum, pb = deep * ma / sum; a->x -= n[0] * pa; a->z -= n[1] * pa; b->x += n[0] * pb; b->z += n[1] * pb; if (close <= 0) continue; const float J = 1.25f * close * ma * mb / sum;
+            if (close > limit && (still || close > 3)) {
+                const int old = (a->crash > 0) + (b->crash > 0), mine = i == 0 || cars[0].crash > 0; const float up = still ? 1.5f + close * .07f : 0, dpt = close * .022f; dent(a, at[0], y, at[1], dpt * 2 * mb / sum); dent(b, at[0], y, at[1], dpt * 2 * ma / sum);
+                wreck(a, a->civil ? 1e6f : i ? 2.4f : human ? CRASH_TIME : 2.4f); wreck(b, b->civil ? 1e6f : 2.4f); kick(a, at[0], y - .1f, at[1], -n[0] * J / ma, up * clampf(mb / ma, .2f, 1), -n[1] * J / ma); kick(b, at[0], y - .1f, at[1], n[0] * J / mb, up * clampf(ma / mb, .2f, 1), n[1] * J / mb);
+                if (i == 0 && old < 2 && a->age == 0) *e |= E_CRASH; else if (mine && old < 2) *ev |= E_PILE; if (mine && old < 2) { const int k = 2 - old - (i == 0 && a->age == 0); g.pile += k < 1 ? 1 : k; g.money += ((int)(close * (ma + mb) * .32f) + 5) * 100; } g.spark[0] = at[0]; g.spark[1] = y; g.spark[2] = at[1];
+            } else if (a->crash > 0 && b->crash > 0) { kick(a, at[0], y, at[1], -n[0] * J / ma, 0, -n[1] * J / ma); kick(b, at[0], y, at[1], n[0] * J / mb, 0, n[1] * J / mb); }
+            else { if (a->crash <= 0) nudge(a, -n[0] * J / ma, -n[1] * J / ma); if (b->crash <= 0) nudge(b, n[0] * J / mb, n[1] * J / mb); if (close > .8f && !i) { *e |= E_HIT; g.spark[0] = at[0]; g.spark[1] = y; g.spark[2] = at[1]; } }
+        } else if (!a->civil && b->civil && a->crash <= 0 && b->crash <= 0 && a->vf > 22 && !(a->near >> j & 1)) {
+            const float s = fabsf(dx * p.r[0] + dz * p.r[1]) - p.hw - q.hw, f = fabsf(dx * p.f[0] + dz * p.f[1]) - p.hl - q.hl, rel = hypotf(va[0] - vb[0], va[1] - vb[1]); if (s < 1.15f && f < 0 && rel > 12) { a->near |= 1u << j; a->boost = fminf(1, a->boost + (b->way < 0 ? .16f : .1f)); *e |= E_NEAR; }
+        }
     }
 }
 void race_tick(const Input *player) {
     uint32_t ev = 0, none; Input in; g.events = 0;
     if (g.state == S_GRID) { g.count -= TICK; if (g.count <= 0) { g.state = S_DRIVE; g.events = E_GO; } for (int i = NRACER; i < NCAR; i++) if (cars[i].n) civil(&cars[i]); return; }
-    g.t += TICK;
+    g.t += TICK; Car *me = &cars[0]; if (me->crash <= 0 && g.state == S_DRIVE && g.timed) { g.clock -= TICK; if (g.clock <= 0) { g.clock = 0; g.state = S_OVER; ev |= E_OVER; } }
     for (int i = 0; i < NCAR; i++) {
         Car *c = &cars[i]; if (!c->n) continue; if (c->civil) { civil(c); continue; }
-        memset(&in, 0, sizeof in); if (!i && player && !c->done) in = *player; else autopilot(c, &in);
-        if (i) { float gap = c->progress - cars[0].progress; in.gas *= clampf(1 - gap * .0012f, .72f, 1); }
+        memset(&in, 0, sizeof in); const int hands = !i && player && !c->done && g.state == S_DRIVE; if (hands) { in = *player; in.human = 1; } else autopilot(c, &in); if (!i && g.state == S_OVER) { in.gas = 0; in.brake = .7f; in.human = 1; }
+        if (i) { float gap = c->progress - me->progress; in.gas *= clampf(1 - gap * .0012f, .72f, 1); }
         int lap = c->lap; none = 0; drive(c, &in, i ? &none : &ev); c->laptime += TICK;
-        if (c->lap > lap && c->lap > c->done) { if (lap >= 1) { if (!c->best || c->laptime < c->best) c->best = c->laptime; if (!i) ev |= E_LAP; } c->laptime = 0; if (c->lap > g.laps && !c->finish) { c->finish = g.t; c->done = 1000; if (!i) { ev |= E_FINISH; g.state = S_FINISH; } } }
+        if (c->lap > lap && c->lap > c->seen) { c->seen = c->lap; if (lap >= 1) { if (!c->finish && (!c->best || c->laptime < c->best)) c->best = c->laptime; if (!i) ev |= E_LAP; } c->laptime = 0; if (c->lap > g.laps && !c->finish && g.state != S_OVER) { c->finish = g.t; c->done = 1000; if (!i) { ev |= E_FINISH; g.state = S_FINISH; } } }
     }
-    meet(&ev); for (int i = 0; i < NRACER; i++) { cars[i].place = 1; for (int j = 0; j < NRACER; j++) if (i != j && cars[j].n && (cars[j].finish ? !cars[i].finish || cars[j].finish < cars[i].finish : !cars[i].finish && cars[j].progress > cars[i].progress)) cars[i].place++; }
+    if (g.state == S_DRIVE && me->progress >= g.next * lap_len / NCHECK) { g.given = sector_time(g.next); g.clock += g.given; g.sector = g.t; g.next++; ev |= E_CHECK; }
+    if (me->crash <= 0 && g.state == S_DRIVE) {          /* what is worth points, counted while it lasts */
+        const float go = me->done ? 0 : fabsf(me->vf) * TICK;        /* nothing counts after the finish */
+        if (me->against) { g.against += go; g.score += go * 2; g.chain = 0; } else if (g.against > 0) { g.chain += TICK; if (g.chain > 1.2f) g.against = 0; }
+        if (me->drift) { g.drifted += go; g.score += go * 5; } else if (g.drifted > 0 && (g.drifted -= .6f + g.drifted * .02f) < 0) g.drifted = 0; g.score += go * .2f;
+    } else g.against = g.drifted = 0;
+    if (me->crash <= 0) { if (g.pile) g.lastmoney = g.money; g.pile = g.money = 0; }
+    meet(&ev, player != 0 && !me->done); if (ev & E_NEAR && !me->done && g.state == S_DRIVE) g.score += 500;
+    for (int i = 0; i < NRACER; i++) { cars[i].place = 1; for (int j = 0; j < NRACER; j++) if (i != j && cars[j].n && (cars[j].finish ? !cars[i].finish || cars[j].finish < cars[i].finish : !cars[i].finish && cars[j].progress > cars[i].progress)) cars[i].place++; }
     g.events = ev;
 }

@@ -104,8 +104,8 @@ ENTRIES = (
           0, "Folder with the demo: unpacked, its .exe, a .zip or the parts .001, .002 …", bare=True),
     Entry("boreout", "Boreout DC", FREE, "Arcade racing through heavy traffic",
           "A coast road and a car of its own, traffic in both directions, rivals, and boost for everyone who passes close by. Fifteen missions, "
-          "single races and best laps on the memory card. Roads, cars, engine sounds and music come along from the image of your own "
-          "GameCube disc of Burnout.",
+          "single races and best laps on the memory card. Roads, cars, traffic, sounds, music, intro and menu pictures come along from the image "
+          "of your own GameCube disc of Burnout.",
           0, "Image of your GameCube disc: ISO, GCM or RVZ", bare=True, files="*.iso *.gcm *.rvz *.wia"),
     Entry("racer", "Racer", FREE, "Simulation of a sports car, alone, against others or for two",
           "The car simulator by Ruud van Gaal with its original physics: a Renault Alpine A110 on the track Carlswood. Race against three "

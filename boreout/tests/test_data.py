@@ -7,7 +7,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "../tools"), os.path.join(HERE, "../../sodium/tools"), os.path.join(HERE, "../../redline/tools")]
-from bdata import course, make, own, tracks  # noqa: E402
+from bdata import backdrop, course, front, ground, make, own, pack, pictures, tracks, traffic  # noqa: E402
 
 IMAGE = os.environ.get("BOREOUT_IMAGE")
 
@@ -46,7 +46,46 @@ def test_own_road_is_visible():
 
 def test_files_without_an_image():
     out = make.make()
-    assert set(out) == {"T00.BIN", "C00.BIN", "E00.BIN", "M00.BIN", "M01.BIN", "SOUNDS.BIN", "CATALOG.BIN"} and out["CATALOG.BIN"][:4] == b"BDK1"
+    assert set(out) == {"T00.BIN", "C00.BIN", "E00.BIN", "M00.BIN", "M01.BIN", "SOUNDS.BIN", "FRONT.BIN", "CATALOG.BIN"} and out["CATALOG.BIN"][:4] == b"BDK2"
+
+
+def test_missing_ground_is_filled():
+    segments, pics, line = own.track()
+    under = course.segments_under(line[0], segments)[0]
+    whole = set(pics)
+    assert ground.fill(segments, line, under, whole) == 0           # nothing is missing on our own road
+    s = segments[under[40]]
+    before, s.faces = len(s.faces), s.faces[:0]
+    assert before and ground.fill(segments, line, under, whole) > 0 and len(s.faces)
+    h = ground._under(s.points[s.faces[:, :3]], line[0][40][None, [0, 2]])
+    assert np.nanmin(np.abs(h - line[0][40][1])) < .5
+
+
+def test_sky_and_backdrop_become_chunks():
+    segments, pics, line = own.track()
+    tri = np.array([[[0, 0, 0], [30, 0, 0], [0, 30, 0]]], np.float32)
+    piece = lambda sky, at: backdrop.Piece(sky, "~x", tri + np.float32(at), np.zeros((1, 3, 2), np.float32), np.full((1, 3, 3), 128, np.uint8))
+    on_road = piece(False, (0, 0, 0))
+    on_road.pos = (np.array([[[0, 0, 0], [4, 0, 0], [0, 0, 4]]]) + line[0][10]).astype(np.float32)
+    b = pack.track(segments, pics, line, haze=(1, 2, 3), around=[piece(True, (0, 0, 0)), piece(False, (900, 50, 900)), on_road], more={"~x": np.full((8, 8, 4), 255, np.uint8)})
+    head = np.frombuffer(b, "<u4", 21)
+    assert b[:4] == b"BDT3" and head[8] == 0x010203
+    far = [b[head[11] + 44 * i + 42] for i in range(head[4])]
+    assert [far.count(k) for k in (1, 2, 3)] == [1, 1, 1]
+
+
+@pytest.mark.skipif(not IMAGE, reason="BOREOUT_IMAGE is not set")
+def test_all_of_the_disc_is_understood():
+    d = make.Disc(IMAGE)
+    low = {k.lower(): k for k in d.files}
+    assert len(traffic.load(d.read(low["trafcars/trafficgcn.tra"]))[1]) == 15
+    lines = []
+    assert front.front(lambda k: d.read(low[k]) if k in low else None, lines.append)[:4] == b"BDP1" and not lines
+    for k in low:
+        if k.endswith(".pss"):
+            haze, pieces, pics = backdrop.load(d.read(low[k]))
+            assert any(p.sky for p in pieces) and any(not p.sky for p in pieces) and all(p.texture in pics for p in pieces), k
+            assert not [n for n, px in pics.items() if px.shape == (8, 8, 4)], k            # every picture could be read
 
 
 @pytest.mark.skipif(not IMAGE, reason="BOREOUT_IMAGE is not set")

@@ -9,7 +9,7 @@ from test_creator import read_iso  # noqa: E402  (also sets the path)
 
 from creator import boreout, build, games, image  # noqa: E402
 
-OWN = {"T00.BIN", "C00.BIN", "E00.BIN", "M00.BIN", "M01.BIN", "SOUNDS.BIN", "CATALOG.BIN"}
+OWN = {"T00.BIN", "C00.BIN", "E00.BIN", "M00.BIN", "M01.BIN", "SOUNDS.BIN", "FRONT.BIN", "CATALOG.BIN"}
 
 
 def disc(folder):
@@ -44,7 +44,7 @@ def test_without_data(tmp_path):
     assert made == [str(tmp_path / "BoreoutDC_GDI" / "disc.gdi"), str(tmp_path / "BoreoutDC.cdi")]
     assert seen == sorted(seen) and seen[-1] == 1
     files = disc(tmp_path)
-    assert files["CATALOG.BIN"][1][:16] == b"BDK1" + struct.pack("<3I", 1, 1, 2)
+    assert files["CATALOG.BIN"][1][:20] == b"BDK2" + struct.pack("<4I", 1, 1, 2, 0)
     assert OWN <= set(files) and "IP.BIN" not in files
     assert sorted(os.listdir(tmp_path)) == ["BoreoutDC.cdi", "BoreoutDC_GDI"]
     with pytest.raises(build.Cancelled):

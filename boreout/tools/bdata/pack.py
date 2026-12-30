@@ -10,7 +10,9 @@ from .course import segments_under
 from .tracks import UNIT
 
 CELL = 16.0             # metres of a square of the search grid of the collision
-SPAN, CORNERS = 48.0, 256        # most metres and corners of a piece that is drawn or left out as one
+FRONT, REAR = 18, 19             # of a car's numbers: where the axles are
+NEAR = 6.0                      # metres: closer than this to the road's own surfaces is a stand-in for them
+SPAN, FAR_SPAN, CORNERS = 48.0, 400.0, 256        # most metres and corners of a piece that is drawn or left out as one
 
 CELLS = 0, .13, .3                 # metres that three versions of a car leave out: near, further away, far
 
@@ -27,10 +29,10 @@ def _picture(px, most):
     return kind, side, encode(px, kind, side)
 
 
-def _pictures(names, pics, most):
+def _pictures(names, pics, most, large=()):
     table, data = b"", bytearray()
     for n in names:
-        kind, side, d = _picture(pics[n], most)
+        kind, side, d = _picture(pics[n], 256 if n in large else most)
         table += struct.pack("<IHBB", len(data), side, kind, 0)
         data += d
         _pad(data)
@@ -65,14 +67,14 @@ def _grid(points, faces):
     return lo, nx, nz, first.astype("<u2").tobytes(), np.array([i for c in cells for i in c], "<u2").tobytes()
 
 
-def _chunks(key, place):
+def _chunks(key, place, span=SPAN):
     """Splits triangles (n x 3 numbers of corners) until a piece is small in metres and its corners fit the console's cache"""
     todo, done = [np.arange(len(key))], []
     while todo:
         t = todo.pop()
         p = place[key[t]].reshape(-1, 3)
         size = p.max(0) - p.min(0)
-        if len(t) == 1 or (len(np.unique(key[t])) <= CORNERS and size.max() <= SPAN):
+        if len(t) == 1 or (len(np.unique(key[t])) <= CORNERS and size.max() <= span):
             done.append(t)
             continue
         mid = place[key[t]].mean(1)
@@ -81,10 +83,80 @@ def _chunks(key, place):
     return done
 
 
-def track(segments, pics, line, most=128):
-    names = sorted({p.texture for s in segments for p in s.parts if p.texture in pics})
+def _places(tris):
+    """points spread over triangles (n x 3 x 3), about one in NEAR metres"""
+    long = np.ceil(np.linalg.norm(tris - np.roll(tris, 1, 1), axis=2).max(1) / NEAR).clip(1, 24).astype(int)
+    out = []
+    for n in np.unique(long):
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        i, j = i[i + j <= n] / n, j[i + j <= n] / n
+        t = tris[long == n]
+        out.append(((1 - i - j)[None, :, None] * t[:, None, 0] + i[None, :, None] * t[:, None, 1] + j[None, :, None] * t[:, None, 2]).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def _stand_ins(piece, known):
+    """which triangles only repeat what the road itself shows from near"""
+    if piece.sky or not known:
+        return np.zeros(len(piece.pos), bool)
+    out = []
+    for t in piece.pos:
+        c = np.unique(np.floor(_places(t[None]) / NEAR).astype(int), axis=0)
+        out.append(np.mean([tuple(x) in known for x in c.tolist()]) > .5)
+    return np.array(out)
+
+
+def _around(around, of, kind, batches, index, verts, segments):
+    """Sky and backdrop as chunks: far ones are drawn at any distance and without haze"""
+    chunks, known = bytearray(), set()
+    if any(not p.sky for p in around):
+        for s in segments:
+            pos = (s.pos @ s.matrix[:3]) / UNIT + s.matrix[3]
+            t = [p.tris[..., 0] for p in s.parts if len(p.tris)]
+            if t:
+                c = np.unique(np.floor(_places(pos[np.concatenate(t)]) / NEAR).astype(int), axis=0)
+                for x in (-1, 0, 1):
+                    for y in (-1, 0, 1):
+                        for z in (-1, 0, 1):
+                            known.update(map(tuple, (c + (x, y, z)).tolist()))
+    whole, around = around, []
+    for p in whole:
+        twice = _stand_ins(p, known)
+        for far, use in ((2 if p.sky else 1, ~twice), (3, twice)):
+            if use.any():
+                around.append((far, p.texture, p.pos[use], p.uv[use], p.rgb[use]))
+    for far, texture, tri, uv, rgb in around:
+        t, sky = of[texture], far == 2
+        n = len(tri)
+        uv = uv - np.floor(uv.min(1, keepdims=True).min(0, keepdims=True))
+        row = np.concatenate([tri.reshape(n * 3, 3), uv.reshape(n * 3, 2), rgb.reshape(n * 3, 3).astype(np.float32)], 1)
+        row, key = np.unique(row, axis=0, return_inverse=True)
+        key = key.reshape(-1, 3)
+        for c in _chunks(key, row[:, :3], 1e4 if sky else FAR_SPAN if far == 1 else FAR_SPAN / 3):
+            r = strips(key[c].tolist())
+            if not r:
+                continue
+            new = {}
+            batch0, vert0, index0 = len(batches) // 8, len(verts) // 16, len(index) // 2
+            index += np.array([new.setdefault(v & 0x7FFF, len(new)) | v & 0x8000 for v in r], "<u2").tobytes()
+            batches += struct.pack("<HHI", t, len(r), index0)
+            q = row[list(new)]
+            mid = (q[:, :3].min(0) + q[:, :3].max(0)) / 2
+            at = np.zeros(3) if sky else np.rint(mid)
+            v = np.zeros(len(q), [("p", "<i2", 3), ("uv", "<i2", 2), ("pad", "<i2"), ("c", "<u4")])
+            light = np.minimum(q[:, 5:] * 2, 255).astype(np.uint32)
+            v["p"], v["uv"] = np.clip(np.rint((q[:, :3] - at) * UNIT), -32768, 32767), np.clip(np.rint(q[:, 3:5] * 1024), -32768, 32767)
+            v["c"] = 0xFF000000 | light[:, 0] << 16 | light[:, 1] << 8 | light[:, 2]
+            verts += v.tobytes()
+            chunks += struct.pack("<3f3ffII4H", *at, *mid, float(np.linalg.norm(q[:, :3] - mid, axis=1).max()), vert0, batch0, len(q), 1, kind[t], far)
+    return chunks
+
+
+def track(segments, pics, line, most=128, haze=(148, 184, 219), around=(), more=None):
+    pics = {**pics, **(more or {})}
+    names = sorted({p.texture for s in segments for p in s.parts if p.texture in pics} | {p.texture for p in around})
     of = {n: i for i, n in enumerate(names)}
-    table, data = _pictures(names, pics, most)
+    table, data = _pictures(names, pics, most, {p.texture for p in around})
     kind = [table[8 * i + 6] for i in range(len(names))]
     segs, chunks, batches, index, verts, points, faces, first, lists = (bytearray() for _ in range(9))
     ntri = 0
@@ -130,10 +202,11 @@ def track(segments, pics, line, most=128):
         faces += q.tobytes()
         first += f
         lists += l
+    chunks += _around(around, of, kind, batches, index, verts, segments)
     pos, way, left, right, dist = line
     seg, _ = segments_under(pos, segments)
     node = b"".join(struct.pack("<3f2f2ffI", *pos[i], *way[i], left[i], right[i], dist[i], seg[i]) for i in range(len(pos)))
-    return _file(b"BDT2", (len(segments), len(pos), len(chunks) // 44, len(names), ntri, len(data)),
+    return _file(b"BDT3", (len(segments), len(pos), len(chunks) // 44, len(names), ntri, len(data), haze[0] << 16 | haze[1] << 8 | haze[2]),
                  (segs, node, chunks, batches, index, verts, points, faces, first, lists, table, data))
 
 
@@ -191,12 +264,19 @@ def _spots(wheels, body, front, rear):
     return out
 
 
-def car(meshes, pics, numbers, most=256):
-    """meshes: [(slot, Mesh)], body first; pics: offset of a texture -> picture"""
+def _lamps(body, lift):
+    """front and rear lamp on one side, where a car usually has them"""
+    lo, hi = body.pos.min(0), body.pos.max(0)
+    y = lift + lo[1] + min(.55, .4 * (hi[1] - lo[1]))
+    return (hi[0] * .72, y, hi[2] - .06), (hi[0] * .74, y + .08, lo[2] + .02)
+
+
+def car(meshes, pics, numbers, most=256, lamps=None, far=None):
+    """meshes: [(slot, Mesh)], body first; pics: offset of a texture -> picture; lamps: front, rear; far: a simple body"""
     body, wheels = meshes[0][1], [m for k, m in meshes if 4 <= k <= 7]
-    keys = sorted({b.texture for _, m in meshes for b in m.batches if b.texture})
+    keys = sorted({b.texture for m in [m for _, m in meshes] + [far] if m for b in m.batches if b.texture})
     of = {k: i for i, k in enumerate(keys)}
-    spots = _spots(wheels, body, numbers[-2], numbers[-1]) if wheels else []
+    spots = _spots(wheels, body, numbers[FRONT], numbers[REAR]) if wheels else []
     paint = _painted(body, pics)
     ms, batches, index, verts, known = bytearray(), bytearray(), bytearray(), bytearray(), {}
 
@@ -208,7 +288,7 @@ def car(meshes, pics, numbers, most=256):
                 if not row:
                     continue
                 # 0: the paint of this car. Panes have no picture in the file
-                color = 0 if b is paint else 0xFFFFFFFF if b.texture else 0xFF20303C if b.color[3] < 255 else 0xFF101418
+                color = 0 if paint and not any(m is w for w in wheels) and b.texture == paint.texture and b.color[3] == 255 else 0xFFFFFFFF if b.texture else 0xFF20303C if b.color[3] < 255 else 0xFF101418
                 batches.extend(struct.pack("<HHIIII", of.get(b.texture, 0xFFFF), len(row), len(index) // 2, color, len(verts) // 14, len(pos)))
                 index.extend(np.array(row, "<u2").tobytes())
                 v = np.zeros(len(pos), [("p", "<i2", 3), ("n", "i1", 3), ("pad", "i1"), ("uv", "<i2", 2)])
@@ -218,7 +298,12 @@ def car(meshes, pics, numbers, most=256):
         return known[id(m), cell]
     lift = spots[0][2] if spots else 0
     for lod, cell in enumerate(CELLS):
-        for m, place, r, front in [(body, (0, lift, 0), 0, 0)] + spots:
-            ms += struct.pack("<4f4I", *place, r, lod, front, *put(m, cell))
+        for m, place, r, front in [(far if far and lod == 2 else body, (0, lift, 0), 0, 0)] + spots:
+            ms += struct.pack("<4f4I", *place, r, lod, front, *put(m, 0 if m is far else cell))
     table, data = _pictures(keys, pics, most)
-    return _file(b"BDC2", (len(ms) // 32, len(keys), len(data)), (ms, batches, index, verts, table, data, struct.pack(f"<{len(numbers)}f", *numbers)))
+    lo, hi = body.pos.min(0), body.pos.max(0)
+    front, rear = _lamps(body, lift)
+    if lamps:
+        front, rear = [(x, y + lift, z) for x, y, z in lamps]
+    numbers = (*numbers, max(hi[0], -lo[0]), hi[1] + lift, hi[2], lo[2], *front, *rear)
+    return _file(b"BDC3", (len(ms) // 32, len(keys), len(data)), (ms, batches, index, verts, table, data, struct.pack(f"<{len(numbers)}f", *numbers)))

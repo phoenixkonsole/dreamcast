@@ -1,11 +1,13 @@
 # Boreout DC
 
-Ein Arcade-Rennspiel für die Dreamcast: dichter Verkehr in beiden Richtungen, drei Gegner, und wer knapp vorbeifährt oder driftet, sammelt Boost.
+Ein Arcade-Rennspiel für die Dreamcast: dichter Verkehr in beiden Richtungen, drei Gegner, und wer knapp vorbeifährt, im Gegenverkehr fährt oder
+driftet, füllt den Boost. Wer trifft, sieht seinen Crash aus drei Kameras: Wagen verbeulen, überschlagen sich und reißen andere mit.
 Programm, Fahrmodell, Menüs und Missionen sind selbst geschrieben. Dabei sind eine eigene Küstenstraße (Cape Ledger), ein eigenes Auto
 (Ledger GT), eigene Klänge und zwei eigene Lieder.
 
-Hast du Burnout für den GameCube, kommen aus dem Image **deiner eigenen Disc** dazu: elf Strecken mit Texturen und Kollision, neun Autos mit
-Fahrwerten, Motorklänge nach den Beschreibungen der Disc, Effekte und dreizehn Lieder. Gelesen werden nur Datendateien; Programmcode der Disc
+Hast du Burnout für den GameCube, kommen aus dem Image **deiner eigenen Disc** dazu: elf Strecken mit Himmel, Kulisse,
+Texturen und Kollision, neun Autos und 15 Verkehrsfahrzeuge, Fahrwerte, Motorklänge, Effekte, Stimmen, dreizehn Lieder sowie Vorspann, Titel,
+Menübilder, Karten, Schriften und Anzeigen. Gelesen werden nur Datendateien; Programmcode der Disc
 wird weder gelesen noch gestartet. In diesem Repository liegen keine Daten daraus. Behalte so eine Disc für dich.
 Boreout DC ist kein Nachbau und kein Produkt der Macher von Burnout.
 
@@ -40,14 +42,14 @@ python -m pytest boreout/tests                  # Konverter; mit BOREOUT_IMAGE=/
 
 | | |
 |---|---|
-| Von der Disc | Strecken EU2, EU3, EU4, USA2, USA3, USA4 (außer EU4 auch rückwärts), Autos, Räder, Fahrwerte, Motoren, Effekte, Musik |
-| Selbst gemacht | Menüs, Schrift, Missionen, Fahrmodell, Verhalten von Gegnern und Verkehr |
-| Fehlt noch | die langen Strecken EUM und USAM (zu groß für 16 MB), Schadensmodelle, Verkehrsautos, Menüs, Schriften und Spielregeln der Disc |
+| Von der Disc | Strecken EU2, EU3, EU4, USA2, USA3, USA4 (außer EU4 auch rückwärts) mit Himmel, Sonne im Himmelsbild, Dunstfarbe und Kulisse; Autos, Verkehr, Räder, Fahr- und Driftwerte, Motoren, Effekte, Stimmen, Musik; Vorspann, Titel, Menübilder, Karten, Schriften, Tacho, Boost-Anzeige, Schilder |
+| Selbst gemacht | Programm, Ablauf der Menüs, Missionen, Fahrmodell, Crashs und Verformung, Kameras, Rauch, Funken, Verhalten von Gegnern und Verkehr. Nach dem Augenschein des laufenden Originals, nicht nach seinem Programmcode |
+| Fehlt noch | die langen Strecken EUM und USAM (zu groß für 16 MB), Meisterschaften, Zweispieler, Spiegelungen auf dem Lack; die Stimmen sind nur in den Optionen zu hören, weil noch nicht zugeordnet ist, was welche sagt |
 | Getestet | mit einem Image (GBOP51) in Flycast. **Auf einer echten Konsole noch nicht.** |
 
 Die Zuordnung einiger Klänge (Reifen, Rollen, Schalten) und die Abspielrate der Musik (32 kHz) sind aus den Daten errechnet, nicht nach Gehör geprüft.
 
 ## Sicherheit auf der Konsole
 
-Jede Datei wird vor dem Benutzen vollständig geprüft, Lesefehler werden wiederholt, im Rennen ruht das Laufwerk (die Musik liegt im Speicher), die
+Jede Datei wird vor dem Benutzen geprüft, Lesefehler werden wiederholt, im Rennen ruht das Laufwerk (die Musik liegt im Speicher), die
 Menge der Eckpunkte ist begrenzt, und die Sichtweite sinkt, wenn ein Bild zu lange braucht. Ohne Memory Card oder Controller läuft das Spiel weiter.

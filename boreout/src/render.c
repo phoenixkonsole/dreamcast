@@ -6,17 +6,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include "render.h"
+#include "fx.h"
 #define NEARZ .4f
 #define FARTHEST 420.0f
 #define NEAREST 190.0f
 #define VERTEX_KB 1536
 #define MOST (VERTEX_KB * 1024 / 32 - 6000)           /* corners of the land: more would run over the memory of the chip. The rest is for cars and letters */
-#define NMODEL 8
 #define MAXTEX 256
 typedef struct { float x, y, z, w, u, v; uint32_t c; } TV;
-typedef struct { const CarHead *h; pvr_poly_hdr_t head[8]; pvr_ptr_t mem; uint32_t paint; float reach; int guest; } Model;
-extern int stat_verts; int view_kind, stat_tris; uint64_t render_began; static Model models[NMODEL]; static int model_of[NCAR]; static TV *cache; static uint32_t ncache;
-static pvr_poly_hdr_t heads[MAXTEX], flat, flat_tr, letters; static pvr_ptr_t texmem, fontmem; static matrix_t view __attribute__((aligned(32))); static float eye[3], F = 430, camyaw, side_x, side_y;
+typedef struct { const CarHead *h; pvr_poly_hdr_t head[8]; pvr_ptr_t mem; float reach; int guest; } Model;
+extern int stat_verts; int view_kind, stat_tris; uint64_t render_began; static Model models[NMODEL]; static int model_of[NCAR]; static uint32_t paint_of[NCAR]; static TV *cache; static uint32_t ncache;
+static pvr_poly_hdr_t heads[MAXTEX], far_heads[MAXTEX], flat, flat_tr, letters; static pvr_ptr_t texmem, fontmem; static matrix_t view __attribute__((aligned(32))); float eye[3]; static float F = 430, camyaw, side_x, side_y, dim = 1; static struct { int model; uint32_t paint; float turn, x, far; } show = { -1, 0, 0, 0, 6 };
+#define NCOPY 5
+#define COPY 4200
+static struct { int car, n; float sum; const CarHead *h; CarVert *v; } copies[NCOPY];                    /* bodies that are pushed in */
 static const char *base(const TrackHead *t) { return (const char *)t; }
 
 static float reach_ = FARTHEST;                          /* how far one sees: follows the time a picture takes */
@@ -57,75 +60,129 @@ static void look(const float *from, const float *to) {
     l = 1 / sqrtf(d[0] * d[0] + d[2] * d[2]); r[0] = d[2] * l; r[1] = 0; r[2] = -d[0] * l; u[0] = d[1] * r[2]; u[1] = d[2] * r[0] - d[0] * r[2]; u[2] = -d[1] * r[0]; float dc = 0, rc = 0, uc = 0; for (int k = 0; k < 3; k++) { dc += d[k] * from[k]; rc += r[k] * from[k]; uc += u[k] * from[k]; }
     for (int k = 0; k < 3; k++) { view[k][0] = 320 * d[k] + F * r[k]; view[k][1] = 240 * d[k] - F * u[k]; view[k][2] = 0; view[k][3] = d[k]; } view[3][0] = -(320 * dc + F * rc); view[3][1] = -(240 * dc - F * uc); view[3][2] = 0; view[3][3] = -dc;
 }
+static float shake; static uint32_t noise = 9; static float jitter(void) { noise = noise * 1103515245 + 12345; return (float)(noise >> 16 & 1023) / 511.5f - 1; }
+/* a place beside the road, so far before or behind the wreck */
+static void roadside(const Car *c, float metres, float part, float up, float *p) { const NodeRec *a = &node[ahead(c->node, metres)]; const float s = clampf(a->left + (a->right - a->left) * part, a->left + 1.5f, a->right - 1.5f); p[0] = a->p[0] + a->d[1] * s; p[2] = a->p[2] - a->d[0] * s; p[1] = a->p[1] + up; float h; if (ground(p[0], p[1] - up + 1, p[2], a->seg, &h, 0) && fabsf(h - a->p[1]) < 5) p[1] = h + up; }
 static void camera(float dt) {
-    const Car *c = &cars[0]; camyaw = wrap(camyaw + wrap(c->yaw - camyaw) * fminf(1, dt * 7)); F = 430 - fabsf(c->vf) * 1.3f - (c->burning ? 40 : 0); float a = view_kind == V_BUMPER ? c->yaw : camyaw, fx = sinf(a), fz = cosf(a), back = view_kind == V_BUMPER ? -1 : view_kind == V_FAR ? 8 : 5.6f, up = view_kind == V_BUMPER ? .8f : view_kind == V_FAR ? 2.7f : 1.8f;
-    float p = c->pitch * back, from[3] = { c->x - fx * back, c->y + up - p, c->z - fz * back }, to[3] = { c->x + fx * 9, c->y + .8f + c->pitch * 9, c->z + fz * 9 }; look(from, to);
+    const Car *c = &cars[0]; static float at[3], spin; static int shot, shown_crash;
+    if (c->crash > 0) {                                  /* three cuts: from the side, close and low; turning from above; from down the road, slowly rising */
+        const int k = c->age < .55f ? 0 : c->age < 1.2f ? 2 : 1; float from[3], to[3] = { c->x, c->y + .6f, c->z }; if (!shown_crash || k != shot) { shot = k; shown_crash = 1; if (k == 0) { const NodeRec *q = &node[c->node]; const float mid = (q->left + q->right) / 2, at_ = (c->x - q->p[0]) * q->d[1] - (c->z - q->p[2]) * q->d[0], s = clampf(at_ + (at_ < mid ? 7.5f : -7.5f), q->left + 1, q->right - 1); at[0] = q->p[0] + q->d[1] * s + q->d[0] * 4; at[1] = c->y + .9f; at[2] = q->p[2] - q->d[0] * s + q->d[1] * 4; }
+            else roadside(c, 14, c->node & 1 ? .7f : .4f, 2.6f, at); spin = c->yaw; F = k == 0 ? 440 : k == 1 ? 560 : 430; }
+        spin += dt * .55f; for (int i = 0; i < 3; i++) from[i] = at[i]; if (k == 1) from[1] += (c->age - 1.2f) * .7f; if (k == 2) { from[0] = c->x + sinf(spin) * 5.5f; from[1] = c->y + 6.5f; from[2] = c->z + cosf(spin) * 5.5f; }
+        const float dx = to[0] - from[0], dz = to[2] - from[2]; if (dx * dx + dz * dz < 9) { from[0] -= 4; from[1] += 2.5f; } shake = c->age < .4f ? .12f : 0; for (int i = 0; i < 3; i++) from[i] += jitter() * shake; look(from, to); return;
+    }
+    if (shown_crash) { shown_crash = 0; camyaw = c->yaw; }
+    if (g.state == S_FINISH || g.state == S_OVER) { spin += dt * .35f; F += (440 - F) * .05f; const float from[3] = { c->x + sinf(spin) * 7, c->y + 1.6f, c->z + cosf(spin) * 7 }, to[3] = { c->x, c->y + .7f, c->z }; look(from, to); camyaw = c->yaw; return; }
+    spin = c->yaw + PI; const float aim = c->yaw - c->slip * .55f; camyaw = wrap(camyaw + wrap(aim - camyaw) * fminf(1, dt * 7)); const float v = fabsf(c->vf), wish = 440 - v * 1.7f - (c->burning ? 75 : 0); F += (wish - F) * fminf(1, dt * (c->burning ? 5 : 2.5f));
+    static float push; push += ((c->burning ? c->n->boost_fwd : 0) - push) * fminf(1, dt * 3); const float high = g.state == S_GRID ? clampf((g.count - .4f) / 2.6f, 0, 1) : 0, lift = high * high * (3 - 2 * high);
+    const int in = view_kind == V_BUMPER; const float a = in ? c->yaw : camyaw + lift * .5f, fx = sinf(a), fz = cosf(a), back = in ? -(c->n->nose - .5f) : (view_kind == V_FAR ? 7.6f : 5.4f) - push + lift * 3, up = (in ? .75f : view_kind == V_FAR ? 2.5f : 1.75f) + lift * 6;
+    shake = (c->burning ? .018f : 0) + (v > 50 ? .006f : 0) + (g.events & (E_SCRAPE | E_HIT) ? .03f : 0); const float p = c->pitch * back, jx = jitter() * shake, jy = jitter() * shake;
+    float from[3] = { c->x - fx * back + fz * jx, c->y + up - p + jy, c->z - fz * back - fx * jx }, to[3] = { c->x + fx * 9, c->y + .8f + c->pitch * 9 - lift * 1.2f, c->z + fz * 9 }; look(from, to);
 }
+static void showcamera(void) { const float from[3] = { -show.x, 1.75f, -show.far }, to[3] = { -show.x, .28f, 0 }; F = 560; look(from, to); }
 int render_reach(void) { return (int)reach_; }
 static int seen(const ChunkRec *s, float *w) {
-    float dx = s->mid[0] - eye[0], dy = s->mid[1] - eye[1], dz = s->mid[2] - eye[2]; *w = dx * view[0][3] + dy * view[1][3] + dz * view[2][3]; if (*w < NEARZ - s->r || *w > reach_ + s->r || s->r * F < *w * 2) return 0;      /* behind, too far, or a few points of the screen */
+    if (s->far == 2) { *w = 0; return 1; } const float reach = s->far ? 1500 : reach_;
+    float dx = s->mid[0] - eye[0], dy = s->mid[1] - eye[1], dz = s->mid[2] - eye[2]; *w = dx * view[0][3] + dy * view[1][3] + dz * view[2][3]; if (*w < NEARZ - s->r || *w > reach + s->r || (s->far == 3 && *w - s->r < reach_ * .7f) || s->r * F < *w * 2) return 0;      /* behind, too far, or a few points of the screen */
     float x = dx * view[0][0] + dy * view[1][0] + dz * view[2][0] - 320 * *w, y = dx * view[0][1] + dy * view[1][1] + dz * view[2][1] - 240 * *w; return fabsf(x) - *w * 320 < s->r * side_x && fabsf(y) - *w * 240 < s->r * side_y;
 }
 static void place(const float m[3][3], const float *at, float scale) { static matrix_t k __attribute__((aligned(32))); for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) k[i][j] = m[i][j] * scale; k[i][3] = 0; k[3][i] = at[i]; } k[3][3] = 1; mat_load(&view); mat_apply(&k); }
 
 static void draw_track(int kind) {
-    const char *f = base(track); const ChunkRec *s = (const void *)(f + track->chunks); static const float one[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }; float w; side_x = sqrtf(F * F + 320 * 320); side_y = sqrtf(F * F + 240 * 240);
+    const char *f = base(track); const ChunkRec *s = (const void *)(f + track->chunks); static const float one[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }; float w;
     for (uint32_t i = track->nchunk; i--; s++) {
-        if (s->kind != kind || !seen(s, &w)) continue; if (stat_sent > MOST) return; place(one, s->at, 1 / 64.0f); const VertRec *v = (const VertRec *)(f + track->verts) + s->vert; TV *o = cache;
+        if (s->kind != kind || !seen(s, &w)) continue; if (stat_sent > MOST) return; place(one, s->far == 2 ? eye : s->at, s->far == 2 ? 10 / 64.0f : 1 / 64.0f); const VertRec *v = (const VertRec *)(f + track->verts) + s->vert; TV *o = cache;
         for (int k = s->nvert; k--; v++, o++) { __builtin_prefetch(v + 4); project(v->p[0], v->p[1], v->p[2], o); o->u = v->uv[0] * (1 / 1024.0f); o->v = v->uv[1] * (1 / 1024.0f); o->c = v->c; }
-        stat_verts += s->nvert; const BatchRec *b = (const BatchRec *)(f + track->batches) + s->batch; for (int k = s->nbatch; k--; b++) { head(&heads[b->tex]); rows(cache, (const uint16_t *)(f + track->index) + b->index, b->n, w - s->r > NEARZ); }
+        stat_verts += s->nvert; const BatchRec *b = (const BatchRec *)(f + track->batches) + s->batch; for (int k = s->nbatch; k--; b++) { head(s->far ? &far_heads[b->tex] : &heads[b->tex]); rows(cache, (const uint16_t *)(f + track->index) + b->index, b->n, w - s->r > NEARZ); }
     }
 }
-static void draw_mesh(const Model *m, const MeshRec *r, const float turn[3][3], const float *at, int whole) {
+static void draw_mesh(const Model *m, const MeshRec *r, const float turn[3][3], const float *at, int whole, uint32_t paint, const CarVert *verts) {
     const char *f = (const char *)m->h; const CarBatch *b = (const CarBatch *)(f + m->h->batches) + r->batch; place(turn, at, 1 / 4096.0f);
-    float l[3]; for (int k = 0; k < 3; k++) l[k] = (turn[k][0] * .3f + turn[k][1] * .8f - turn[k][2] * .5f) * (110 / 127.0f);
+    float l[3]; for (int k = 0; k < 3; k++) l[k] = (turn[k][0] * .3f + turn[k][1] * .8f - turn[k][2] * .5f) * (110 / 127.0f) * dim; const int grey = 160 * dim, dark = 90 * dim;
     for (uint32_t k = 0; k < r->nbatch; k++, b++) {
-        const uint32_t c = b->color ? b->color : m->paint; const int cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255; head(b->tex < m->h->ntex ? &m->head[b->tex] : &flat);
-        const CarVert *v = (const CarVert *)(f + m->h->verts) + b->vert; TV *o = cache;
-        for (uint32_t j = b->nvert; j--; v++, o++) { __builtin_prefetch(v + 3); project(v->p[0], v->p[1], v->p[2], o); o->u = v->uv[0] * (1 / 1024.0f); o->v = v->uv[1] * (1 / 1024.0f); int q = 160 + (int)(v->n[0] * l[0] + v->n[1] * l[1] + v->n[2] * l[2]); q = q < 90 ? 90 : q > 256 ? 256 : q; o->c = 0xff000000 | (cr * q >> 8) << 16 | (cg * q >> 8) << 8 | cb * q >> 8; }
+        const uint32_t c = b->color ? b->color : paint; const int cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255; head(b->tex < m->h->ntex ? &m->head[b->tex] : &flat);
+        const CarVert *v = (verts ? verts : (const CarVert *)(f + m->h->verts)) + b->vert; TV *o = cache;
+        for (uint32_t j = b->nvert; j--; v++, o++) { __builtin_prefetch(v + 3); project(v->p[0], v->p[1], v->p[2], o); o->u = v->uv[0] * (1 / 1024.0f); o->v = v->uv[1] * (1 / 1024.0f); int q = grey + (int)(v->n[0] * l[0] + v->n[1] * l[1] + v->n[2] * l[2]); q = q < dark ? dark : q > 256 ? 256 : q; o->c = 0xff000000 | (cr * q >> 8) << 16 | (cg * q >> 8) << 8 | cb * q >> 8; }
         rows(cache, (const uint16_t *)(f + m->h->index) + b->index, b->n, whole);
     }
 }
-static void draw_car(int n) {
-    const Car *c = &cars[n]; const Model *m = &models[model_of[n]]; if (!c->n || !m->h || (n == 0 && view_kind == V_BUMPER)) return; const float R = m->reach;
-    const float dx = c->x - eye[0], dy = c->y + 1 - eye[1], dz = c->z - eye[2], w = dx * view[0][3] + dy * view[1][3] + dz * view[2][3]; if (w < NEARZ - R || w > 260 || fabsf(dx * view[0][0] + dy * view[1][0] + dz * view[2][0] - 320 * w) - w * 320 > R * side_x) return;
-    if (n && dy > -4.5f && dy < 2) { const float s = sinf(c->yaw), e = cosf(c->yaw); if (fabsf(dx * e - dz * s) < 1.7f && fabsf(dx * s + dz * e) < R + .3f) return; }       /* the eye is inside this one: a bus would hide the road */
-    const uint32_t lod = n && w > 50 ? 2 : n && w > 16 ? 1 : 0; const float over = c->crash > 0 ? c->crash * PI : 0;
-    const float sy = sinf(c->yaw), cy = cosf(c->yaw), pi_ = c->pitch + (c->crash > 0 ? sinf(c->crash * 3) * .5f : 0), sp = sinf(pi_), cp = cosf(pi_), sr = sinf(c->roll + over), cr = cosf(c->roll + over);
-    float fw[3] = { sy * cp, sp, cy * cp }, rt[3] = { cy, 0, -sy }, up[3], t[3][3]; up[0] = fw[1] * rt[2] - fw[2] * rt[1]; up[1] = fw[2] * rt[0] - fw[0] * rt[2]; up[2] = fw[0] * rt[1] - fw[1] * rt[0];
-    for (int k = 0; k < 3; k++) { t[0][k] = rt[k] * cr + up[k] * sr; t[1][k] = up[k] * cr - rt[k] * sr; t[2][k] = fw[k]; }
-    const MeshRec *r = (const MeshRec *)((const char *)m->h + m->h->meshes); static float roll[NCAR]; const float lift = c->crash > 0 ? fabsf(sinf(c->crash * 2.4f)) * 1.2f : 0;
+/* a copy of the body near a dent moves towards the middle of the car, ragged; the same corner always the same way */
+static const CarVert *dented(int n, const Car *c, const Model *m) {
+    float sum = 0; for (int i = 0; i < c->ndent; i++) sum += c->dent[i][3] + c->dent[i][2] * .01f; int k = -1, free_ = -1; for (int i = 0; i < NCOPY; i++) { if (copies[i].car == n && copies[i].h == m->h) k = i; else if (copies[i].car < 0 || !cars[copies[i].car].n || !cars[copies[i].car].ndent) free_ = i; }
+    if (k >= 0 && copies[k].n == c->ndent && copies[k].sum == sum) return copies[k].v; if (k < 0) { if (n == 0 && free_ < 0) free_ = 0; if (free_ < 0) return NULL; k = free_; } if (!copies[k].v) return NULL;
+    const char *f = (const char *)m->h; const MeshRec *r = (const MeshRec *)(f + m->h->meshes); const CarBatch *b = (const CarBatch *)(f + m->h->batches) + r->batch; uint32_t end = 0; for (uint32_t i = 0; i < r->nbatch; i++) if (b[i].vert + b[i].nvert > end) end = b[i].vert + b[i].nvert; if (end > COPY) return NULL;
+    copies[k].car = n; copies[k].n = c->ndent; copies[k].sum = sum; copies[k].h = m->h; const CarVert *v = (const CarVert *)(f + m->h->verts); CarVert *o = copies[k].v; const float lift = r->at[1], low = .12f - lift;
+    for (uint32_t i = 0; i < end; i++, v++, o++) {
+        *o = *v; float p[3] = { v->p[0] * (1 / 4096.0f), v->p[1] * (1 / 4096.0f), v->p[2] * (1 / 4096.0f) }; uint32_t h = (uint32_t)(v->p[0] >> 5) * 73856093u ^ (uint32_t)(v->p[1] >> 5) * 19349663u ^ (uint32_t)(v->p[2] >> 5) * 83492791u; int hit = 0;
+        for (int j = 0; j < c->ndent; j++) {
+            const float *d = c->dent[j], deep = d[3], wide = .75f + deep * 1.3f, ex = p[0] - d[0], ey = (p[1] + lift - d[1]) * .8f, ez = p[2] - d[2], q = ex * ex + ey * ey + ez * ez; if (q > wide * wide) continue; const float t = 1 - sqrtf(q) / wide, z = d[2] * .75f, len = sqrtf(d[0] * d[0] + z * z) + .05f, a = deep * t * (1.5f - .5f * t); hit = 1; h = h * 1664525u + 1013904223u;
+            p[0] -= d[0] / len * a - ((float)(h >> 8 & 255) / 255 - .5f) * a * .55f; p[1] += ((float)(h >> 16 & 255) / 255 - .55f) * a * .6f; p[2] -= z / len * a - ((float)(h >> 24) / 255 - .5f) * a * .55f; }
+        if (!hit) continue; if (p[1] < low) p[1] = low; for (int k_ = 0; k_ < 3; k_++) { o->p[k_] = (int)clampf(p[k_] * 4096, -32767, 32767); o->n[k_] = (int)clampf(v->n[k_] + (float)((int)(h >> (8 * k_) & 127) - 64), -127, 127); }
+    }
+    return copies[k].v;
+}
+static void draw_model(const Model *m, const Car *c, int n, const float t[3][3], const float *place_, uint32_t lod, int whole, uint32_t paint, const CarVert *verts, float turned, float steer) {
+    const MeshRec *r = (const MeshRec *)((const char *)m->h + m->h->meshes); static float roll[NCAR + 1]; (void)c;
     for (uint32_t i = 0; i < m->h->nmesh; i++, r++) {
-        if (r->lod != lod) continue; const float at[3] = { c->x + t[0][0] * r->at[0] + t[1][0] * r->at[1] + t[2][0] * r->at[2], c->y + lift + t[0][1] * r->at[0] + t[1][1] * r->at[1] + t[2][1] * r->at[2], c->z + t[0][2] * r->at[0] + t[1][2] * r->at[1] + t[2][2] * r->at[2] };
-        const int whole = w - R > NEARZ; if (r->radius <= 0) { draw_mesh(m, r, t, at, whole); continue; }
-        if (r->front) roll[n] = wrap(roll[n] + clampf(c->vf * TICK * .5f / r->radius, -1.5f, 1.5f)); float q[3][3]; const float s = sinf(roll[n]), e = cosf(roll[n]); memcpy(q, t, sizeof q); if (r->front) { const float a = sinf(c->steer), b = cosf(c->steer); for (int k = 0; k < 3; k++) { q[0][k] = t[0][k] * b - t[2][k] * a; q[2][k] = t[2][k] * b + t[0][k] * a; } }
-        for (int k = 0; k < 3; k++) { const float a = q[1][k], b = q[2][k]; q[1][k] = a * e + b * s; q[2][k] = b * e - a * s; } draw_mesh(m, r, q, at, whole);
+        if (r->lod != lod) continue; float at[3]; for (int k = 0; k < 3; k++) at[k] = place_[k] + t[0][k] * r->at[0] + t[1][k] * r->at[1] + t[2][k] * r->at[2];
+        if (r->radius <= 0) { draw_mesh(m, r, t, at, whole, paint, verts); continue; }
+        if (r->front) roll[n] = wrap(roll[n] + clampf(turned * .5f / r->radius, -1.5f, 1.5f)); float q[3][3]; const float s = sinf(roll[n]), e = cosf(roll[n]); memcpy(q, t, sizeof q); if (r->front) { const float a = sinf(steer), b = cosf(steer); for (int k = 0; k < 3; k++) { q[0][k] = t[0][k] * b - t[2][k] * a; q[2][k] = t[2][k] * b + t[0][k] * a; } }
+        for (int k = 0; k < 3; k++) { const float a = q[1][k], b = q[2][k]; q[1][k] = a * e + b * s; q[2][k] = b * e - a * s; } draw_mesh(m, r, q, at, whole, paint, NULL);
     }
 }
+static void draw_car(int n) {
+    const Car *c = &cars[n]; const Model *m = &models[model_of[n]]; if (!c->n || !m->h || (n == 0 && view_kind == V_BUMPER && c->crash <= 0 && g.state < S_FINISH)) return; const float R = m->reach;
+    const float dx = c->x - eye[0], dy = c->y + 1 - eye[1], dz = c->z - eye[2], w = dx * view[0][3] + dy * view[1][3] + dz * view[2][3]; if (w < NEARZ - R || w > fminf(320, reach_) || fabsf(dx * view[0][0] + dy * view[1][0] + dz * view[2][0] - 320 * w) - w * 320 > R * side_x) return;
+    if (n && dy > -4.5f && dy < 2) { const float s = sinf(c->yaw), e = cosf(c->yaw); if (fabsf(dx * e - dz * s) < c->n->half + .5f && fabsf(dx * s + dz * e) < R + .3f) return; }       /* the eye is inside this one: a bus would hide the road */
+    float t[3][3]; car_axes(c, t); const CarVert *v = c->ndent && w < 70 ? dented(n, c, m) : NULL; const uint32_t lod = v || !n ? 0 : w > 55 ? 2 : w > 18 ? 1 : 0; const float at[3] = { c->x, c->y, c->z };
+    draw_model(m, c, n, t, at, lod, w - R > NEARZ, paint_of[n], v, c->crash > 0 && c->age > 1.5f ? 0 : c->vf * TICK, c->steer);
+}
+static void draw_show(void) {
+    const Model *m = show.model >= 0 && show.model < NMODEL ? &models[show.model] : NULL; if (!m || !m->h) return; const float s = sinf(show.turn), e = cosf(show.turn), at[3] = { 0, 0, 0 };
+    float t[3][3] = { { e, 0, -s }, { 0, 1, 0 }, { s, 0, e } }; draw_model(m, NULL, NCAR, t, at, 0, 1, show.paint, NULL, 0, .3f); t[1][1] = -1; dim = .5f; draw_model(m, NULL, NCAR, t, at, 0, 1, show.paint, NULL, 0, .3f); dim = 1;      /* and once more, as the floor shows it */
+}
 static float front;                                      /* each thing on the screen lies a little nearer than the one before: the chip sorts by depth */
-static void quad2(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t a, uint32_t b) { TV t[4] = { { x0, y1, front, 1, u0, v1, b }, { x0, y0, front, 1, u0, v0, a }, { x1, y1, front, 1, u1, v1, b }, { x1, y0, front, 1, u1, v0, a } }; for (int i = 0; i < 4; i++) emit(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[i]); }
-void box(float x0, float y0, float x1, float y1, uint32_t a, uint32_t b) { front += .01f; head(&flat_tr); quad2(x0, y0, x1, y1, 0, 0, 0, 0, a, b); }
+static float far_front;
+void depth(int behind) { if (behind) { if (front > 1) { far_front = front; front = .001f; } } else if (front < 1) front = fmaxf(far_front, 50); }
+void layer(void) { front += front < 1 ? .0001f : .01f; }
+void flat_head(void) { head(&flat_tr); }
+void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t a, uint32_t b, float k) { const TV t[4] = { { x0, y1, front, 1, u0, v1, b }, { x0 + k, y0, front, 1, u0, v0, a }, { x1, y1, front, 1, u1, v1, b }, { x1 + k, y0, front, 1, u1, v0, a } }; for (int i = 0; i < 4; i++) emit(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[i]); }
+void shade(float x0, float y0, float x1, float y1, uint32_t l, uint32_t r) { const TV t[4] = { { x0, y1, front, 1, 0, 0, l }, { x0, y0, front, 1, 0, 0, l }, { x1, y1, front, 1, 0, 0, r }, { x1, y0, front, 1, 0, 0, r } }; for (int i = 0; i < 4; i++) emit(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[i]); }
+void tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t c) { const TV t[3] = { { x0, y0, front, 1, 0, 0, c }, { x1, y1, front, 1, 0, 0, c }, { x2, y2, front, 1, 0, 0, c } }; for (int i = 0; i < 3; i++) emit(i == 2 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[i]); }
+void box(float x0, float y0, float x1, float y1, uint32_t a, uint32_t b) { layer(); head(&flat_tr); quad(x0, y0, x1, y1, 0, 0, 0, 0, a, b, 0); }
 float text_width(float size, const char *s) { return strlen(s) * size * .5f; }
-float text(float x, float y, float size, uint32_t c, const char *s) { front += .01f; head(&letters); for (; *s; s++, x += size * .5f) { int k = (uint8_t)*s - 33; if (k < 0 || k > 93) continue; float u = (k % 16) * 16 / 256.0f, v = (k / 16) * 24 / 256.0f; quad2(x, y, x + size * .5f, y + size, u, v, u + 12 / 256.0f, v + 24 / 256.0f, c, c); } return x; }
+float text(float x, float y, float size, uint32_t c, const char *s) { layer(); head(&letters); for (; *s; s++, x += size * .5f) { int k = (uint8_t)*s - 33; if (k < 0 || k > 93) continue; float u = (k % 16) * 16 / 256.0f, v = (k / 16) * 24 / 256.0f; quad(x, y, x + size * .5f, y + size, u, v, u + 12 / 256.0f, v + 24 / 256.0f, c, c, 0); } return x; }
+
+void world_begin(void) { mat_load(&view); }
+void face(const float *a, const float *b, const float *c, const float *d, float u0, float v0, float u1, float v1, uint32_t ab, uint32_t cd, float nearer) {
+    TV t[4]; const float *p[4] = { c, a, d, b }; int gone = 0; for (int i = 0; i < 4; i++) { project(p[i][0], p[i][1], p[i][2], &t[i]); t[i].u = i < 2 ? u0 : u1; t[i].v = i & 1 ? v0 : v1; t[i].c = i & 1 ? ab : cd; gone += t[i].z == 0; t[i].z *= nearer; }
+    if (gone == 4) return; if (gone) { cut(&t[0], &t[1], &t[2]); cut(&t[1], &t[3], &t[2]); return; } if (off(&t[0], &t[1], &t[2]) && off(&t[1], &t[2], &t[3])) return; for (int i = 0; i < 4; i++) emit(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t[i]);
+}
+void spot(const float *p, float size, float angle, uint32_t c, float nearer, float u0, float v0, float u1, float v1) {
+    TV m; project(p[0], p[1], p[2], &m); if (m.z == 0) return; const float r = size * F * m.z; if (r < .4f || r > 700 || m.x < -r || m.x > 640 + r || m.y < -r || m.y > 480 + r) return; const float s = angle ? sinf(angle) * r : 0, e = angle ? cosf(angle) * r : r; m.z *= nearer; m.c = c;
+    for (int i = 0; i < 4; i++) { const float x = i & 2 ? 1 : -1, y = i & 1 ? -1 : 1; TV t = m; t.x += x * e - y * s; t.y += x * s + y * e; t.u = i & 2 ? u1 : u0; t.v = i & 1 ? v0 : v1; emit(i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX, &t); }
+}
 
 static void make_head(pvr_poly_hdr_t *h, int kind, int side, pvr_ptr_t mem) {
     pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, kind ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY, (kind ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_VQ_ENABLE | PVR_TXRFMT_TWIDDLED, side, side, mem, PVR_FILTER_BILINEAR);
     c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.env = kind ? PVR_TXRENV_MODULATEALPHA : PVR_TXRENV_MODULATE; c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; pvr_poly_compile(h, &c);
 }
 int render_init(void) {
-    pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, VERTEX_KB * 1024, 0, 0, 1, 3, 0 }; if (pvr_init(&p) < 0) return -1; pvr_set_bg_color(.58f, .72f, .86f); pvr_fog_table_color(1, .58f, .72f, .86f); pvr_fog_table_linear(reach_ * .45f, reach_); PVR_SET(PVR_CHEAP_SHADOW, 0);
+    pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, VERTEX_KB * 1024, 0, 0, 1, 3, 0 }; if (pvr_init(&p) < 0) return -1; pvr_set_bg_color(.58f, .72f, .86f); pvr_fog_table_color(1, .58f, .72f, .86f); pvr_fog_table_linear(reach_ * .72f, reach_); PVR_SET(PVR_CHEAP_SHADOW, 0);
     pvr_poly_cxt_t c; pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; pvr_poly_compile(&flat, &c); pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY); c.gen.culling = PVR_CULLING_NONE; pvr_poly_compile(&flat_tr, &c);
     ncache = 6000; cache = memalign(32, ncache * sizeof *cache); fontmem = pvr_mem_malloc(256 * 256 * 2); uint16_t *b = memalign(32, 256 * 256 * 2); if (!cache || !fontmem || !b) return -1; memset(b, 0, 256 * 256 * 2);
     bfont_set_encoding(BFONT_CODE_ISO8859_1); for (int k = 0; k < 94; k++) { const uint8_t *g_ = bfont_find_char(33 + k); uint16_t *o = b + (k / 16) * 24 * 256 + (k % 16) * 16; for (int y = 0; y < 24; y++) for (int x = 0; x < 12; x++) { int bit = y * 12 + x; if (g_[bit >> 3] >> (7 - (bit & 7)) & 1) o[y * 256 + x] = 0xffff; } }
-    pvr_txr_load(b, fontmem, 256 * 256 * 2); free(b); pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED, 256, 256, fontmem, PVR_FILTER_BILINEAR); c.gen.culling = PVR_CULLING_NONE; pvr_poly_compile(&letters, &c); return 0;
+    pvr_txr_load(b, fontmem, 256 * 256 * 2); free(b); for (int i = 0; i < NCOPY; i++) { copies[i].car = -1; copies[i].v = memalign(32, COPY * sizeof(CarVert)); } pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED, 256, 256, fontmem, PVR_FILTER_BILINEAR); c.gen.culling = PVR_CULLING_NONE; pvr_poly_compile(&letters, &c); return 0;
 }
-void render_drop(void) { pvr_wait_ready(); pvr_wait_render_done(); if (texmem) pvr_mem_free(texmem); texmem = 0; for (int i = 0; i < NMODEL; i++) { if (models[i].mem && !models[i].guest) pvr_mem_free(models[i].mem); memset(&models[i], 0, sizeof models[i]); } }
+void render_drop(void) { pvr_wait_ready(); pvr_wait_render_done(); if (texmem) pvr_mem_free(texmem); texmem = 0; for (int i = 0; i < NMODEL; i++) { if (models[i].mem && !models[i].guest) pvr_mem_free(models[i].mem); memset(&models[i], 0, sizeof models[i]); } for (int i = 0; i < NCOPY; i++) copies[i].car = -1; show.model = -1; }
 int render_track(const void *file) {
     const TrackHead *t = file; const TexRec *r = (const void *)((const char *)file + t->textable); if (t->ntex > MAXTEX || !t->texbytes || !(texmem = pvr_mem_malloc(t->texbytes))) return -1; pvr_txr_load((const char *)file + t->texdata, texmem, t->texbytes);
-    for (uint32_t i = 0; i < t->ntex; i++) { if (r[i].at >= t->texbytes) return -1; make_head(&heads[i], r[i].kind, r[i].side, (char *)texmem + r[i].at); } camyaw = 0; return 0;
+    for (uint32_t i = 0; i < t->ntex; i++) { if (r[i].at >= t->texbytes) return -1; make_head(&heads[i], r[i].kind, r[i].side, (char *)texmem + r[i].at); far_heads[i] = heads[i]; far_heads[i].mode2 = (far_heads[i].mode2 & ~(3u << 22 | 15u << 8)) | 2u << 22 | 1u << 8; }        /* no haze, and finer steps of the picture: a front is wide and low */
+    const float R = (t->haze >> 16 & 255) / 255.0f, G = (t->haze >> 8 & 255) / 255.0f, B = (t->haze & 255) / 255.0f; pvr_set_bg_color(R, G, B); pvr_fog_table_color(1, R, G, B); camyaw = 0; return 0;
 }
-int render_car(int n, const void *file, uint32_t size, uint32_t paint) {
-    const CarHead *h = file; const char *f = file; if (n < 0 || n >= NMODEL || size < sizeof *h || memcmp(h->magic, "BDC2", 4) || h->size > size || h->ntex > 8 || !h->nmesh) return -1;
+void render_show(int model, uint32_t paint, float turn, float x, float far) { show.model = model; show.paint = paint; show.turn = turn; show.x = x; show.far = far; }
+int render_car(int n, const void *file, uint32_t size) {
+    const CarHead *h = file; const char *f = file; if (n < 0 || n >= NMODEL || size < sizeof *h || memcmp(h->magic, "BDC3", 4) || h->size > size || h->ntex > 8 || !h->nmesh) return -1;
     const uint32_t *p = &h->meshes; for (int i = 0; i < 7; i++) if (p[i] > h->size || p[i] & 31 || (i && p[i] < p[i - 1])) return -1;
     const uint32_t nb = (h->index - h->batches) / sizeof(CarBatch), ni = (h->verts - h->index) / 2, nv = (h->textable - h->verts) / sizeof(CarVert); if (h->nmesh > (h->batches - h->meshes) / sizeof(MeshRec) || h->ntex > (h->texdata - h->textable) / sizeof(TexRec) || h->texbytes > h->numbers - h->texdata || h->size - h->numbers < sizeof(CarNum)) return -1;
     const MeshRec *r = (const void *)(f + h->meshes); const CarBatch *b = (const void *)(f + h->batches); const uint16_t *ix = (const void *)(f + h->index); const CarVert *v = (const void *)(f + h->verts); const TexRec *t = (const void *)(f + h->textable); float far = 0;
@@ -136,16 +193,16 @@ int render_car(int n, const void *file, uint32_t size, uint32_t paint) {
     for (uint32_t i = 0; i < h->ntex; i++) if (t[i].at >= h->texbytes || t[i].kind > 1) return -1;
     Model *m = &models[n]; for (int i = 0; i < n && !m->mem; i++) if (models[i].h == h) { m->mem = models[i].mem; m->guest = 1; }      /* the same car in another colour shares the pictures */
     if (h->texbytes && !m->mem) { if (!(m->mem = pvr_mem_malloc(h->texbytes))) return -1; pvr_txr_load(f + h->texdata, m->mem, h->texbytes); } for (uint32_t i = 0; i < h->ntex; i++) make_head(&m->head[i], t[i].kind, t[i].side, (char *)m->mem + t[i].at); for (uint32_t i = 0; i < h->ntex; i++) if (t[i].kind) make_head(&m->head[i], 0, t[i].side, (char *)m->mem + t[i].at);
-    m->reach = sqrtf(far) / 4096 + 1; m->h = h; m->paint = paint; return 0;
+    m->reach = sqrtf(far) / 4096 + 1; m->h = h; return 0;
 }
-void car_model(int car, int model) { model_of[car] = model; }
+void car_model(int car, int model, uint32_t paint) { model_of[car] = model; paint_of[car] = paint; }
 int stat_us[6], stat_verts;                             /* land, cars, land with holes, letters; waiting for the chip */
 void render_frame(void (*overlay)(void), int world, float dt) {
     uint64_t t0 = timer_us_gettime64(), t1; pvr_wait_ready(); render_began = t1 = timer_us_gettime64(); stat_us[4] = t1 - t0; t0 = t1; stat_tris = stat_verts = stat_sent = 0; front = 50;
 #define LAP(k) (t1 = timer_us_gettime64(), stat_us[k] = t1 - t0, t0 = t1)
-    pvr_scene_begin(); if (world) camera(dt);
-    pvr_list_begin(PVR_LIST_OP_POLY); if (world) draw_track(0); LAP(0); if (world) for (int i = 0; i < NCAR; i++) draw_car(i); pvr_list_finish(); LAP(1);
-    pvr_list_begin(PVR_LIST_PT_POLY); if (world) draw_track(1); pvr_list_finish(); LAP(2);
-    pvr_list_begin(PVR_LIST_TR_POLY); if (overlay) overlay(); pvr_list_finish(); pvr_scene_finish(); LAP(3);
-    static float fog = FARTHEST; if (world) { const int us = t1 - render_began; reach_ = clampf(reach_ + (us > 14500 ? -8 : us < 12000 ? 2 : 0), NEAREST, FARTHEST); if (fabsf(reach_ - fog) > 6) { fog = reach_; pvr_fog_table_linear(fog * .45f, fog); } }
+    pvr_scene_begin(); if (world == W_ROAD) camera(dt); else if (world) showcamera(); if (world) { side_x = sqrtf(F * F + 320 * 320); side_y = sqrtf(F * F + 240 * 240); }
+    pvr_list_begin(PVR_LIST_OP_POLY); if (world == W_ROAD) draw_track(0); else if (world) draw_show(); LAP(0); if (world == W_ROAD) for (int i = 0; i < NCAR; i++) draw_car(i); pvr_list_finish(); LAP(1);
+    pvr_list_begin(PVR_LIST_PT_POLY); if (world == W_ROAD) draw_track(1); pvr_list_finish(); LAP(2);
+    pvr_list_begin(PVR_LIST_TR_POLY); if (world == W_ROAD) { world_begin(); fx_draw(); } if (overlay) overlay(); pvr_list_finish(); pvr_scene_finish(); LAP(3);
+    static float fog = FARTHEST; if (world == W_ROAD) { const int us = t1 - render_began; reach_ = clampf(reach_ + (us > 14500 ? -8 : us < 12000 ? 2 : 0), NEAREST, FARTHEST); if (fabsf(reach_ - fog) > 6) { fog = reach_; pvr_fog_table_linear(fog * .72f, fog); } }
 }

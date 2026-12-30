@@ -6,7 +6,7 @@
 #define NBEST 32
 enum { G_PLACE, G_TIME, G_CLOSE, G_CLEAN, NGOAL };
 typedef struct { int goal, road, car, laps; float want; char text[48]; } Mission;    /* want: place, seconds a lap, passes, wrecks */
-typedef struct { char magic[4]; uint32_t disc, done; float best[NBEST]; } Save;
+typedef struct { char magic[4]; uint32_t disc, done; float best[NBEST]; uint8_t music, effects, pad[2]; uint32_t money; float score; } Save;
 typedef struct { int wrecks, close; } Tally;
 void mission_get(int i, int roads, int cars, Mission *m);                            /* text without the seconds of a lap */
 void mission_par(const Mission *m, Mission *out);                                    /* once the road is there: how long its lap may take */

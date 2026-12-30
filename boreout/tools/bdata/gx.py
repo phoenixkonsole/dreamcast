@@ -3,7 +3,7 @@ import struct
 
 import numpy as np
 
-C4, C8, CMPR = 8, 9, 14
+RGB565, RGB5A3, C4, C8, CMPR = 4, 5, 8, 9, 14
 
 
 def cmpr(data, w, h):
@@ -63,6 +63,10 @@ def raster(b, r, offset):
         return None
     if kind == CMPR:
         return cmpr(b[px:px + max(w, 8) * max(h, 8) // 2], w, h)
+    if kind in (RGB565, RGB5A3):                            # tiles of 4 x 4
+        bw, bh = (w + 3) // 4, (h + 3) // 4
+        c = _colours(b[px:px + bw * bh * 32], 1 if kind == RGB565 else 2)
+        return None if len(c) < bw * bh * 16 else c.reshape(bh, bw, 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(bh * 4, bw * 4, 4)[:h, :w].astype(np.uint8)
     if kind in (C4, C8):
         pal = offset(struct.unpack_from(">I", b, r + 0x54)[0])
         return None if pal is None else paletted(b[px:], b[pal:], w, h, struct.unpack_from(">I", b, r + 0x44)[0], 8 if kind == C8 else 4)

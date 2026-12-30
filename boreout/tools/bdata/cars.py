@@ -100,3 +100,14 @@ def load(data):
         if m:
             out[slot] = m
     return im, out
+
+
+def lamps(im):
+    """front and rear lamp: slot 19 has records of place, kind (1 front, 2 rear), colour, size. None: not there"""
+    o, found = im.p(19 * 4), {}
+    for i in range(40 if o is not None and o + 40 * 32 <= len(im.b) else 0):
+        x, y, z = struct.unpack_from(">3f", im.b, o + 32 * i)
+        kind = im.u(o + 32 * i + 12)
+        if kind in (1, 2) and all(abs(v) < 9 for v in (x, y, z)):
+            found.setdefault(kind, (abs(x), y, z))
+    return (found[1], found[2]) if len(found) == 2 else None

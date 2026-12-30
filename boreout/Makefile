@@ -6,8 +6,8 @@
 #   make test                                      -> whole races on this computer, needs no KallistiOS
 B    := ../build/boreout$(if $(TOUR),-tour)$(if $(FLOW),-flow)
 PY   ?= python3
-OBJ  := $(addprefix $(B)/,game.o render.o sound.o mission.o main.o)
-CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-parentheses -MMD -MP $(if $(TOUR),-DBD_TOUR=$(TOUR)) $(if $(FLOW),-DBD_FLOW)
+OBJ  := $(addprefix $(B)/,game.o render.o ui.o fx.o sound.o mission.o main.o)
+CF   := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -Wno-parentheses -MMD -MP $(if $(TOUR),-DBD_TOUR=$(TOUR)) $(if $(FLOW),-DBD_FLOW=$(FLOW)) $(SHOTS)
 all: $(B)/boreout.cdi
 $(B)/%.o: src/%.c Makefile
 	@mkdir -p $(B)
@@ -17,9 +17,13 @@ $(B)/game.o: CF += -O2 -fno-inline-functions
 $(B)/boreout.elf: $(OBJ)
 	kos-cc -o $@ $^ -lm
 	@sh-elf-size $@
-$(B)/data/CATALOG.BIN: $(wildcard tools/bdata/*.py) $(if $(GAME),FORCE)
+# made again when the disc is another one or none: data of a disc must never stay behind in a build without it
+$(B)/data/CATALOG.BIN: $(wildcard tools/bdata/*.py) $(B)/disc.txt $(if $(GAME),FORCE)
 	rm -rf $(B)/data
 	$(PY) -I tools/bdata/make.py $(B)/data $(if $(GAME),"$(GAME)")
+$(B)/disc.txt: FORCE
+	@mkdir -p $(B)
+	@echo "$(GAME)" | cmp -s - $@ || echo "$(GAME)" > $@
 FORCE:
 $(B)/boreout.cdi: $(B)/boreout.elf tools/make_disc.py $(B)/data/CATALOG.BIN
 	sh-elf-objcopy -O binary -R .stack $< $(B)/1ST_READ.BIN
@@ -36,7 +40,8 @@ CREATOR := ../tools/gdicreator/resources/boreout
 creator:
 	$(MAKE) all GAME= TOUR= FLOW=
 	@mkdir -p $(CREATOR)
-	cp ../build/boreout/1ST_READ.BIN ../build/boreout/data/*.BIN $(CREATOR)/
+	cp ../build/boreout/1ST_READ.BIN $(CREATOR)/
+	$(PY) -I tools/bdata/make.py $(CREATOR)       # made here, never copied: a build folder may hold data of a disc
 	$(KOS_BASE)/utils/makeip/makeip -f -g "BOREOUT DC" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	chmod 644 $(CREATOR)/*
 .PHONY: all test clean creator FORCE

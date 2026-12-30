@@ -330,8 +330,8 @@ After changes: `make -C nintendont creator`.
 
 An arcade racer made for this project: a coast road and a car of its own, traffic in both directions, three rivals, boost for close passes,
 fifteen missions, and best laps on the memory card. If you have Burnout for the GameCube, give the creator the image of your disc as ISO, GCM
-or RVZ. Then eleven roads, nine cars with their handling numbers, engine sounds, effects and thirteen songs come along; that takes about half
-a minute. The creator downloads nothing for this game, runs nothing on your disc and reads none of its program code. Keep such a disc to
+or RVZ. Then eleven roads with sky and scenery, nine cars with their handling numbers, fifteen vehicles of the traffic, engine sounds, effects,
+voices, thirteen songs, and intro, title, menu pictures, fonts and dials come along; that takes about a minute. The creator downloads nothing for this game, runs nothing on your disc and reads none of its program code. Keep such a disc to
 yourself. Boreout DC is no remake and no product of the makers of Burnout. Tested with one image (GBOP51), the disc in Flycast only. More:
 [boreout/README.md](../../boreout/README.md) (German).
 
@@ -836,8 +836,9 @@ Nach Änderungen: `make -C nintendont creator`.
 
 Ein Arcade-Rennspiel aus diesem Projekt: eine eigene Küstenstraße und ein eigenes Auto, Verkehr in beiden Richtungen, drei Gegner, Boost für
 knappes Vorbeifahren, fünfzehn Missionen und Bestzeiten auf der Memory Card. Hast du Burnout für den GameCube, gib dem Creator das Image
-deiner Disc als ISO, GCM oder RVZ. Dann kommen elf Strecken, neun Autos mit ihren Fahrwerten, Motorklänge, Effekte und dreizehn Lieder mit;
-das dauert etwa eine halbe Minute. Der Creator lädt für dieses Spiel nichts herunter, startet nichts von deiner Disc und liest nichts von ihrem
+deiner Disc als ISO, GCM oder RVZ. Dann kommen elf Strecken mit Himmel und Kulisse, neun Autos mit ihren Fahrwerten, fünfzehn
+Verkehrsfahrzeuge, Motorklänge, Effekte, Stimmen, dreizehn Lieder sowie Vorspann, Titel, Menübilder, Schriften und Anzeigen mit; das dauert
+etwa eine Minute. Der Creator lädt für dieses Spiel nichts herunter, startet nichts von deiner Disc und liest nichts von ihrem
 Programmcode. Behalte so eine Disc für dich. Boreout DC ist kein Nachbau und kein Produkt der Macher von Burnout. Getestet mit einem Image
 (GBOP51), die Disc nur in Flycast. Mehr: [boreout/README.md](../../boreout/README.md).
 

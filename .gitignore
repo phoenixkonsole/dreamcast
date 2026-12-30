@@ -9,6 +9,7 @@ __pycache__/
 *.elf
 *.bin
 !speeddreams/tools/sddata/letters.bin
+!tools/gdicreator/resources/boreout/FRONT.BIN
 *.cdi
 *.gdi
 *.iso

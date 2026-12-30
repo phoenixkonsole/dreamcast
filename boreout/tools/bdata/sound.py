@@ -12,12 +12,18 @@ from rdata import sound as base
 from sdata.sound import at_rate, loud, record
 
 RATE, SONG = 22050, 32000
-SKID, ROAD, WIND, SCRAPE, CRASH, NUDGE, HORN, PASS, BEEP, GO, MOVE, PICK, NEAR, SHIFT, BLAZE = 0, 1, 2, 3, 4, 7, 9, 11, 13, 14, 15, 16, 17, 18, 19
-# number, bank, sound, loudness, does it go round
-PLAN = ((SKID, "compactn", "cpsr20", .2, 1), (ROAD, "compactn", "cpsr26", .16, 1), (SHIFT, "compactn", "cpsr25a", .16, 0), (WIND, "damage1", "wind1", .16, 1), (SCRAPE, "damage1", "swalls1", .2, 1), (CRASH, "damage1", "carim1", .3, 0), (CRASH + 1, "damage1", "carim4", .3, 0),
-        (CRASH + 2, "damage1", "carim7", .3, 0), (NUDGE, "damage1", "nudge1", .25, 0), (NUDGE + 1, "damage1", "nudge4", .25, 0), (HORN, "npc", "carh1", .2, 0),
-        (HORN + 1, "npc", "carh4", .2, 0), (PASS, "npc", "cars1", .2, 0), (PASS + 1, "npc", "cars2", .2, 0), (BEEP, "interhud", "hudig01a", .2, 0),
-        (GO, "interhud", "hudig01b", .2, 0), (MOVE, "interhud", "intfr01", .2, 0), (PICK, "interhud", "intfr02", .2, 0), (NEAR, "interhud", "hudig02", .2, 0))
+# the order is that of src/sound.h; loops come first
+NAMES = "SKID ROAD WIND SCRAPE CRASH1 CRASH2 CRASH3 CRASH4 CRASH5 CRASH6 CRASH7 NUDGE1 NUDGE2 NUDGE3 GLASS1 GLASS2 GLASS3 GLASS4 WALL1 WALL2 WALL3 HORN1 HORN2 HORN3 HORN4 HORN5 HORN6 PASS1 PASS2 PASS3 PASS4 BEEP GO NEAR CHECK HEART MOVE PICK BACK SHIFT BLAZE CURB".split()
+ID = {n: i for i, n in enumerate(NAMES)}
+# name, bank, sound, loudness, does it go round
+PLAN = (("SKID", "compactn", "cpsr20", .2, 1), ("ROAD", "compactn", "cpsr26", .14, 1), ("WIND", "damage1", "wind1", .16, 1), ("SCRAPE", "damage1", "armcos1", .2, 1),
+        *((f"CRASH{i}", "damage1", f"carim{i}", .3, 0) for i in range(1, 8)), ("NUDGE1", "damage1", "nudge1", .25, 0), ("NUDGE2", "damage1", "nudge4", .25, 0), ("NUDGE3", "damage1", "nudge5", .25, 0),
+        ("GLASS1", "damage1", "sweet2", .2, 0), ("GLASS2", "damage1", "sweet8", .2, 0), ("GLASS3", "damage1", "sweet10", .2, 0), ("GLASS4", "damage1", "sweet5", .16, 0),
+        ("WALL1", "damage1", "armcoi1", .28, 0), ("WALL2", "damage1", "swalli1", .28, 0), ("WALL3", "damage1", "raili1", .28, 0),
+        *((f"HORN{i}", "npc", n, .2, 0) for i, n in enumerate(("carh1", "carh2", "carh4", "carh5", "midh3", "bush2"), 1)),
+        *((f"PASS{i}", "npc", n, .22, 0) for i, n in enumerate(("cars1", "cars2", "mids2", "buss2"), 1)),
+        ("BEEP", "interhud", "hudig01a", .2, 0), ("GO", "interhud", "hudig01b", .22, 0), ("NEAR", "interhud", "hudig02", .2, 0), ("CHECK", "interhud", "hudig03", .22, 0), ("HEART", "interhud", "heart1", .28, 0),
+        ("MOVE", "interhud", "intfr01", .16, 0), ("PICK", "interhud", "intfr02", .18, 0), ("BACK", "interhud", "intfr03", .16, 0), ("SHIFT", "compactn", "cpsr25a", .16, 0), ("CURB", "damage1", "curb1", .2, 0))
 PARTS, VOL, PEDAL, GEARS = 9, 16, 8, 7
 RECORD = 32 + 4 * (VOL + PEDAL + GEARS)
 
@@ -107,28 +113,42 @@ def own_effects():
     horn = np.sign(np.sin(2 * np.pi * 392 * t(.5))) * .3 + np.sign(np.sin(2 * np.pi * 494 * t(.5))) * .3
     passing = hit(1.1, 0, 7) * np.exp(-((t(1.1) - .5) * 5) ** 2)
     noise = base._loop(rng, .9, 24)
-    out = {SKID: (fx["SKID"], .2, 0), ROAD: (noise, .16, 0), WIND: (fx["WIND"], .16, 0), SCRAPE: (base._loop(rng, .6, 2) * .5, .2, 0), HORN: (horn, .2, -1), HORN + 1: (horn[::2], .2, -1),
-           PASS: (passing, .2, -1), PASS + 1: (passing[::-1], .2, -1), BEEP: (tone(660, .22, 9), .2, -1), GO: (tone(1320, .5, 5), .2, -1), MOVE: (tone(520, .07, 30), .2, -1),
-           PICK: (np.concatenate([tone(660, .07, 20), tone(990, .16, 14)]), .2, -1), NEAR: (np.concatenate([tone(880, .06, 14), tone(1175, .2, 10)]), .2, -1),
-           SHIFT: (hit(.09, 45, 5), .16, -1), BLAZE: (base._loop(rng, .8, 5), .16, 0)}
-    for i, (s, fall, n) in enumerate(((1.1, 4, 6), (.9, 5, 9), (1.3, 3.5, 4))):
-        out[CRASH + i] = hit(s, fall, n) + .4 * tone(70 + 20 * i, s, 7), .3, -1
-    for i in range(2):
-        out[NUDGE + i] = hit(.25, 18, 12 + 6 * i) + .5 * tone(110 - 20 * i, .25, 16), .25, -1
+    out = {"SKID": (fx["SKID"], .2, 0), "ROAD": (noise, .14, 0), "WIND": (fx["WIND"], .16, 0), "SCRAPE": (base._loop(rng, .6, 2) * .5, .2, 0),
+           "BEEP": (tone(660, .22, 9), .2, -1), "GO": (tone(1320, .5, 5), .22, -1), "MOVE": (tone(520, .07, 30), .16, -1), "BACK": (tone(390, .1, 24), .16, -1),
+           "PICK": (np.concatenate([tone(660, .07, 20), tone(990, .16, 14)]), .18, -1), "NEAR": (np.concatenate([tone(880, .06, 14), tone(1175, .2, 10)]), .2, -1),
+           "CHECK": (np.concatenate([tone(784, .08, 9), tone(988, .08, 9), tone(1318, .3, 8)]), .22, -1), "HEART": (tone(52, .24, 14) + tone(104, .24, 22) * .5, .28, -1),
+           "SHIFT": (hit(.09, 45, 5), .16, -1), "BLAZE": (base._loop(rng, .8, 5), .16, 0), "CURB": (hit(.3, 14, 14), .2, -1)}
+    for i in range(7):
+        s, fall, n = 1.1 - .06 * i, 4 + .3 * i, 4 + i
+        out[f"CRASH{i + 1}"] = hit(s, fall, n) + .4 * tone(66 + 8 * i, s, 7), .3, -1
+    for i in range(3):
+        out[f"NUDGE{i + 1}"] = hit(.25, 18, 12 + 5 * i) + .5 * tone(110 - 14 * i, .25, 16), .25, -1
+        out[f"WALL{i + 1}"] = hit(.45, 9, 3 + 3 * i) + .5 * tone(150 - 30 * i, .45, 11), .28, -1
+    for i in range(4):
+        out[f"GLASS{i + 1}"] = sum(tone(2300 + 730 * k + 210 * i, .5, 12 + 5 * k) for k in range(5)) + .4 * hit(.5, 9, 1), .18, -1
+        out[f"PASS{i + 1}"] = passing[:: 1 if i % 2 else -1] * (1 + .2 * i), .22, -1
+    for i in range(6):
+        out[f"HORN{i + 1}"] = horn[:int(RATE * (.26 + .04 * i))] if i % 2 else np.interp(np.arange(0, len(horn) - 1, 1 + .08 * i), np.arange(len(horn)), horn), .2, -1
     return out
 
 
 def effects(read=None):
     """read: name of a bank -> its bytes or None. What the disc lacks is ours"""
-    out = {k: (k, base.RATE, loud(x, level), way) for k, (x, level, way) in own_effects().items()}
+    out = {ID[k]: (ID[k], base.RATE, loud(x, level), way) for k, (x, level, way) in own_effects().items()}
     banks = {}
-    for number, name, sound, level, way in PLAN if read else ():
+    for what, name, sound, level, way in PLAN if read else ():
         if name not in banks:
             banks[name] = bank(read(name) or b"")
         if sound in banks[name]:
             x, rate = at_rate(*banks[name][sound])
-            out[number] = number, rate, loud(x, level), 0 if way else -1
+            out[ID[what]] = ID[what], rate, loud(x, level), 0 if way else -1
     return record([out[k] for k in sorted(out)])
+
+
+def voices(read):
+    """what the disc says aloud, for the console's list of voices"""
+    b = bank(read("speech") or b"")
+    return record([(i, rate, loud(x, .2), -1) for i, (x, rate) in enumerate(at_rate(*b[k]) for k in sorted(b))]) if b else None
 
 
 def own_songs():
