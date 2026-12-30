@@ -321,6 +321,11 @@ class Loaded:
             return Struct(detail, dict(zip(names, r.get(("B" if detail == "Color" else "f") * len(names)))))
         if k == "Struct" and detail == "IntPoint":
             return Struct(detail, dict(zip("XY", r.get("ii"))))
+        if k == "Struct" and detail == "Vector4":
+            return Struct(detail, dict(zip("XYZW", r.get("ffff"))))
+        if k == "Struct" and detail == "Box":
+            v = r.get("ffffffB")
+            return Struct(detail, {"Min": Struct("Vector", dict(zip("XYZ", v))), "Max": Struct("Vector", dict(zip("XYZ", v[3:]))), "IsValid": v[6]})
         if k == "Struct" and detail == "Guid":
             return Struct(detail, {"Hex": r.take(16).hex()})
         if k == "Struct":

@@ -12,7 +12,7 @@ from pak import PakError, Reader
 
 MAGIC, NATIVE, NET, END_OF_SCRIPT = 0x9E2A83C1, 0x400, 0x40, 0x53
 Import = namedtuple("Import", "package kind outer name")
-Export = namedtuple("Export", "kind outer name size offset parent")
+Export = namedtuple("Export", "kind outer name size offset parent template", defaults=(0,))
 Script = namedtuple("Script", "name memory code flags start")   # memory: bytes once loaded; start: where the code is in the object
 
 
@@ -128,12 +128,11 @@ class Package:
     def _export(self, r: Reader, stride: int) -> Export:
         kind = r.get("i")
         parent = r.get("i")
-        if stride >= 96:
-            r.take(4)                           # its template
+        template = r.get("i") if stride >= 96 else 0        # where its values come from if it has none of its own
         outer, name = r.get("i"), self._name(r)
         r.take(4)
         size, offset = r.get("qq" if stride >= 104 else "ii")
-        return Export(kind, outer, name, size, offset, parent)
+        return Export(kind, outer, name, size, offset, parent, template)
 
     def name_of(self, i: int) -> str:
         """Name of an object: above 0 its own, below 0 an import."""

@@ -744,6 +744,7 @@ class Material:
     colour: tuple | None = None                 # red green blue, 0 to 1, not yet for the screen
     blend: str = "opaque"
     unlit: bool = False
+    both: bool = False                          # can also be seen from behind
     known: bool = True                          # False: colour or texture were calculated and are not in the data
 
 
@@ -755,7 +756,7 @@ def material(loader, path, name, deep=0) -> Material:
         return out
     a = Asset(loader, path, name)
     v, p = a.values, a.loaded.package
-    if a.kind.startswith("MaterialInstance"):
+    if "MaterialInstance" in a.kind:
         up = _ref_of(a, v.get("Parent"))
         if up:
             out = material(loader, *up, deep + 1)
@@ -773,8 +774,17 @@ def material(loader, path, name, deep=0) -> Material:
         if found:
             best = max(found, key=lambda t: _rate(t[1]))
             out.texture = best if _rate(best[1]) >= 0 else None
-        out.known = out.texture is not None
-    mode = str(v.get("BlendMode", ""))
+        for i, e in enumerate(p.exports, 1):    # colours that can be changed are still there, with what they are at first
+            if not out.texture and a.loaded.kind(i) == "MaterialExpressionVectorParameter":
+                w = a.loaded.tagged(a.loaded.body(i))
+                c = w.get("DefaultValue")
+                if isinstance(c, Struct) and any(x in str(w.get("ParameterName", "")).lower() for x in ("color", "colour", "tint", "diffuse", "albedo")):
+                    out.colour = tuple(c.f[k] for k in "RGB")
+        out.known = out.texture is not None or out.colour is not None
+    own = v.get("BasePropertyOverrides")
+    own = {k: x for k, x in own.f.items() if own.f.get("bOverride_" + k)} if isinstance(own, Struct) else {}
+    mode = str(own.get("BlendMode", v.get("BlendMode", "")))
+    out.both = bool(own.get("TwoSided", v.get("TwoSided", out.both)))
     out.blend = {"BLEND_Masked": "masked", "BLEND_Translucent": "alpha", "BLEND_Additive": "add"}.get(mode.split("::")[-1], out.blend)
     if "Unlit" in str(v.get("ShadingModel", "")):
         out.unlit = True
@@ -801,6 +811,8 @@ class Placed:
     mesh: tuple
     matrix: np.ndarray
     materials: list
+    bend: tuple | None = None                   # curve and the axis that follows it
+    ground: Mesh | None = None                  # a piece of a landscape, made here
 
 
 def _turn_of(v):
@@ -811,57 +823,190 @@ def _turn_of(v):
     return np.array([[cp * cy, cp * sy, sp], [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp], [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp]]).T
 
 
-def level(loader, path) -> tuple[list[Placed], dict]:
-    """Models with their places, and light, start and what was left out."""
-    l = loader.load(path)
-    p, out, extra = l.package, [], {"light": None, "start": None, "left out": []}
-    values = {}
+class Things:
+    """The objects of a level with what their classes say about them."""
 
-    def of(i):
-        if i not in values:
-            values[i] = l.tagged(l.body(i))
-        return values[i]
+    def __init__(self, loader):
+        self.loader, self.known, self.trees = loader, {}, {}
 
-    def index(o):
-        return next((i for i, x in l.objects.items() if x is o), 0) if o is not None else 0
+    def values(self, path, i, deep=0) -> dict:
+        """name -> (value, package it stands in), own ones before those of the template"""
+        if (path, i) not in self.known:
+            l = self.loader.load(path)
+            e, out = l.package.exports[i - 1], {}
+            up = self.template(path, e.template) if e.template and deep < 8 else None
+            if up:
+                try:
+                    out.update(self.values(*up, deep + 1))
+                except PakError:
+                    pass
+            out.update({k: (v, path) for k, v in l.tagged(l.body(i)).items()})
+            self.known[path, i] = out
+        return self.known[path, i]
 
-    def matrix(i, deep=0):
-        v, m = of(i), np.eye(4)
-        size = v.get("RelativeScale3D")
-        m[:3, :3] = _turn_of(v.get("RelativeRotation")) * (np.array([size.f[k] for k in "XYZ"]) if isinstance(size, Struct) else 1)
-        move = v.get("RelativeLocation")
-        if isinstance(move, Struct):
-            m[:3, 3] = [move.f[k] for k in "XYZ"]
-        up = index(v.get("AttachParent"))
-        if up > 0 and deep < 32:
-            m = matrix(up, deep + 1) @ m
+    def template(self, path, i):
+        p = self.loader.load(path).package
+        if i > 0:
+            return path, i
+        imp = p.imports[-i - 1]
+        above, at = "", imp.outer
+        if at < 0:
+            above = p.imports[-at - 1].name
+        while at < 0 and p.imports[-at - 1].outer:
+            at = p.imports[-at - 1].outer
+        file = self.loader.find(p.imports[-at - 1].name) if at < 0 else None
+        if not file:
+            return None
+        other = self.loader.load(file).package
+        found = [n for n, e in enumerate(other.exports, 1) if e.name == imp.name]
+        return (file, next((n for n in found if other.name_of(other.exports[n - 1].outer) == above), found[0])) if found else None
+
+    def ref(self, value):
+        """(package, name) of an object among the values"""
+        if not value or value[0] is None:
+            return None
+        o, path = value
+        holder = Asset.__new__(Asset)
+        holder.loader, holder.path, holder.loaded = self.loader, path, self.loader.load(path)
+        return _ref_of(holder, o)
+
+    def index(self, value):
+        if not value or value[0] is None:
+            return 0
+        return next((i for i, x in self.loader.load(value[1]).objects.items() if x is value[0]), 0)
+
+    def matrix(self, path, i, deep=0):
+        if (path, i) in self.trees:
+            return self.trees[path, i]
+        v, m = self.values(path, i), np.eye(4)
+        m[:3, :3] = _turn_of(v.get("RelativeRotation", (None,))[0]) * _xyz(v.get("RelativeScale3D"), 1)
+        m[:3, 3] = _xyz(v.get("RelativeLocation"), 0)
+        up = v.get("AttachParent")
+        at = self.index(up)
+        if at > 0 and up[1] == path and deep < 32:
+            m = self.matrix(path, at, deep + 1) @ m
+        self.trees[path, i] = m
         return m
-    holder = Asset.__new__(Asset)
-    holder.loader, holder.path, holder.loaded = loader, path, l
+
+
+def _xyz(value, other):
+    v = value[0] if isinstance(value, tuple) else value
+    return np.array([v.f.get(k, other) for k in "XYZ"], float) if isinstance(v, Struct) else np.full(3, float(other))
+
+
+def _copies(body, at):
+    """Places of the copies of one model: size of one, how many, then a matrix each, rows for columns."""
+    for at in range(at, min(at + 64, len(body) - 8)):
+        each, n = struct.unpack_from("<ii", body, at)
+        if each in (64, 80) and 0 < n <= (len(body) - at - 8) // each:
+            m = np.frombuffer(body, "<f4", n * each // 4, at + 8).reshape(n, -1)[:, :16].reshape(n, 4, 4).transpose(0, 2, 1).astype(float)
+            if np.isfinite(m).all() and np.allclose(m[:, 3], [0, 0, 0, 1], atol=1e-4):
+                return m
+    return []
+
+
+def bent(m: Mesh, v: Struct, axis=0) -> Mesh:
+    """A model along a curve, as fences and kerbs are made."""
+    def get(k, d=0, n="XYZ"):
+        x = v.f.get(k)
+        return np.array([x.f.get(c, d) for c in n], float) if isinstance(x, Struct) else np.full(len(n), float(d))
+    p0, t0, p1, t1 = get("StartPos"), get("StartTangent"), get("EndPos"), get("EndTangent")
+    side, high = [(1, 2), (2, 0), (0, 1)][axis]
+    low, span = m.points[:, axis].min(), max(np.ptp(m.points[:, axis]), 1e-3)
+    k = ((m.points[:, axis] - low) / span)[:, None]
+    at = (2 * k ** 3 - 3 * k ** 2 + 1) * p0 + (k ** 3 - 2 * k ** 2 + k) * t0 + (3 * k ** 2 - 2 * k ** 3) * p1 + (k ** 3 - k ** 2) * t1
+    way = (6 * k ** 2 - 6 * k) * p0 + (3 * k ** 2 - 4 * k + 1) * t0 + (6 * k - 6 * k ** 2) * p1 + (3 * k ** 2 - 2 * k) * t1
+    way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-6)
+    up = get("SplineUpDir") if "SplineUpDir" in v.f else np.array([0., 0, 1])
+    y = np.cross(up, way)
+    y /= np.maximum(np.linalg.norm(y, axis=1, keepdims=True), 1e-6)
+    z = np.cross(way, y)
+    roll = v.f.get("StartRoll", 0.0) * (1 - k) + v.f.get("EndRoll", 0.0) * k
+    y, z = np.cos(roll) * y - np.sin(roll) * z, np.cos(roll) * z + np.sin(roll) * y
+    size = get("StartScale", 1, "XY") * (1 - k) + get("EndScale", 1, "XY") * k
+    q, n = m.points, m.normals
+    points = at + y * (q[:, side] * size[:, 0])[:, None] + z * (q[:, high] * size[:, 1])[:, None]
+    normals = way * n[:, [axis]] + y * n[:, [side]] + z * n[:, [high]]
+    return Mesh(m.name, points.astype(np.float32), normals.astype(np.float32), m.uv, m.parts, m.materials)
+
+
+def _ground(things, loader, path, i, pictures):
+    """One piece of a landscape as a model. Heights are in the red and green of a texture."""
+    v = things.values(path, i)
+    quads, inner, n = v["ComponentSizeQuads"][0], v["SubsectionSizeQuads"][0], v.get("NumSubsections", (1,))[0]
+    ref = things.ref(v.get("HeightmapTexture"))
+    if ref not in pictures:
+        pictures[ref] = texture(loader, *ref).image(16384).astype(np.float32)
+    px, off = pictures[ref], v.get("HeightmapScaleBias", (Struct("Vector4"),))[0].f
+    h, w = px.shape[:2]
+    k = np.arange(quads + 1)
+    c = np.minimum(k // inner, n - 1)
+    texel = c * (inner + 1) + k - c * inner     # the edge of each part is there twice
+    x, y = np.round(off.get("Z", 0) * w).astype(int) + texel, np.round(off.get("W", 0) * h).astype(int) + texel
+    if x.max() >= w or y.max() >= h:
+        raise PakError(f"{path}: height map too small")
+    z = (px[y][:, x, 0] * 256 + px[y][:, x, 1] - 32768) / 128
+    gy, gx = np.meshgrid(k, k, indexing="ij")
+    points = np.stack([gx, gy, z], -1).reshape(-1, 3).astype(np.float32)
+    dy, dx = np.gradient(z)
+    size = np.linalg.norm(things.matrix(path, i)[:3, :3], axis=0)
+    normal = np.stack([-dx * size[2] / size[0], -dy * size[2] / size[1], np.ones_like(z)], -1).reshape(-1, 3)
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    a = (gy[:-1, :-1] * (quads + 1) + gx[:-1, :-1]).ravel()
+    q = quads + 1
+    tris = np.stack([a, a + q, a + 1, a + 1, a + q, a + q + 1], 1).reshape(-1, 3)
+    base = np.array([v.get("SectionBaseX", (0,))[0] % 4096, v.get("SectionBaseY", (0,))[0] % 4096])
+    return Mesh(f"ground {i}", points, normal.astype(np.float32), (points[:, :2] + base) / 4, [(0, tris)], [])
+
+
+def level(loader, path, near=None) -> tuple[list[Placed], dict]:
+    """Models with their places, and light, start, points of interest and what was left out. near(matrix): whether a place is wanted."""
+    l = loader.load(path)
+    p, out, extra = l.package, [], {"light": None, "start": None, "points": [], "left out": []}
+    t, pictures, want = Things(loader), {}, near or (lambda m: True)
     for i, e in enumerate(p.exports, 1):
         kind = l.kind(i)
-        if "StaticMeshComponent" in kind:
-            v = of(i)
-            owner = p.exports[e.outer - 1].name if e.outer > 0 else ""
-            if not v.get("StaticMesh"):
-                extra["left out"].append(f"{owner}: model given by its class")
-                continue
-            many = v.get("PerInstanceSMData")
-            if "Instanced" in kind and not many:
-                extra["left out"].append(f"{owner}: many copies of one model")
-                continue
-            if v.get("bVisible") is False or v.get("bHiddenInGame") is True:
-                continue
-            out.append(Placed(owner, _ref_of(holder, v["StaticMesh"]), matrix(i), [_ref_of(holder, o) for o in v.get("OverrideMaterials", [])]))
-        elif kind == "DirectionalLightComponent" and not extra["light"]:
-            v, c = of(i), of(i).get("LightColor")
-            extra["light"] = matrix(i)[:3, 0], tuple(c.f[k] / 255 for k in "RGB") if isinstance(c, Struct) else (1.0, 1.0, 1.0), v.get("Intensity", 3.14)
-        elif kind == "PlayerStart":
-            root = index(of(i).get("RootComponent"))
-            extra["start"] = matrix(root) if root else None
-        elif kind in ("SkeletalMeshComponent", "LandscapeComponent"):
-            extra["left out"].append(f"{e.name}: {kind}")
+        owner = p.exports[e.outer - 1].name if e.outer > 0 else ""
+        try:
+            if "StaticMeshComponent" in kind or kind == "SplineMeshComponent":
+                v = t.values(path, i)
+                mesh = t.ref(v.get("StaticMesh"))
+                if not mesh or not mesh[0]:
+                    extra["left out"].append(f"{owner}: no model, or not in the files")
+                    continue
+                if v.get("bVisible", (True,))[0] is False or v.get("bHiddenInGame", (False,))[0] is True:
+                    continue
+                m, use = t.matrix(path, i), [t.ref((o, v["OverrideMaterials"][1])) for o in v.get("OverrideMaterials", ([],))[0]]
+                if kind == "SplineMeshComponent":
+                    if want(m) and isinstance(v.get("SplineParams", (None,))[0], Struct):
+                        out.append(Placed(owner, mesh, m, use, (v["SplineParams"][0], {"X": 0, "Y": 1, "Z": 2}.get(str(v.get("ForwardAxis", ("X",))[0])[-1], 0))))
+                    continue
+                body = l.body(i)
+                l.tagged(body)
+                copies = _copies(body, l.end) if "Instanced" in kind and l.end else [np.eye(4)]
+                out += [Placed(owner, mesh, m @ c, use) for c in copies if want(m @ c)]
+            elif kind == "LandscapeComponent":
+                m = t.matrix(path, i)
+                if want(m):
+                    v = t.values(path, i)
+                    use = v.get("MaterialInstances", ([None],))
+                    out.append(Placed(owner or "ground", None, m, [t.ref((use[0][0], use[1]))] if use[0] and use[0][0] else [], ground=_ground(t, loader, path, i, pictures)))
+            elif kind == "DirectionalLightComponent" and not extra["light"]:
+                v = t.values(path, i)
+                c, d = v.get("LightColor", (None,))[0], t.matrix(path, i)[:3, 0]
+                if v.get("Intensity", (3.14,))[0] > 0 and d[2] < 0:     # others are turned by the game while it runs
+                    extra["light"] = d, tuple(c.f[k] / 255 for k in "RGB") if isinstance(c, Struct) else (1.0, 1.0, 1.0), v.get("Intensity", (3.14,))[0]
+            elif kind == "PlayerStart" or "Spawn" in kind or "TargetPoint" in kind:
+                root = t.index(t.values(path, i).get("RootComponent"))
+                if root:
+                    extra["points"].append((kind, t.matrix(path, root)))
+                    if kind == "PlayerStart":
+                        extra["start"] = t.matrix(path, root)
+            elif kind == "SkeletalMeshComponent":
+                extra["left out"].append(f"{e.name}: figure in the level")
+        except (PakError, KeyError) as x:
+            extra["left out"].append(f"{owner}.{e.name}: {x}")
     return out, extra
 
 
-__all__ = ["Loader", "PakError", "Asset", "Obj", "texture", "static_mesh", "skeletal_mesh", "skeleton", "movement", "poses", "matrices", "whole", "sound", "material", "level"]
+__all__ = ["Loader", "PakError", "Asset", "Obj", "texture", "static_mesh", "skeletal_mesh", "skeleton", "movement", "poses", "matrices", "whole", "sound", "material", "level", "bent", "Things"]

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE)]
 import assets as A  # noqa: E402
 import scene as C  # noqa: E402
+import shrink as K  # noqa: E402
 
 DC = os.path.join(HERE, "..", "..", "dc")
 P = struct.pack
@@ -125,7 +126,8 @@ def made():
     s.materials = {("a", "a"): (0, P("<hHI", 0, 0, 0xFFFFFF)), ("b", "b"): (1, P("<hHI", -1, C.ALPHA, 0x102030))}
     data, use = s.surface(m)
     s.meshes["m"] = 0, data, use, m
-    s.placed.append((0, np.eye(4), [0, 1]))
+    s.placed.append((0, 0, 100, 1000, np.eye(4), [0, 1], [0, 1]))
+    s.grid = np.arange(12, dtype='<i2').reshape(3, 4), (-100, -50), 50
     s.sounds.append((22050, b"\x80" * 100))
     rng = np.random.default_rng(5)
     m.bones, w = rng.integers(0, 4, (36, 4)), -np.sort(-rng.random((36, 4)), 1)
@@ -140,9 +142,10 @@ def write(monkeypatch):
     monkeypatch.setattr(C, "skeletal_mesh", lambda *a: (m, k))
     monkeypatch.setattr(C, "movement", lambda l, path: SimpleNamespace(seconds=1.0, n=int(path)))
     monkeypatch.setattr(C, "poses", lambda a, *_: moves[a.n])
+    monkeypatch.setattr(C.Scene, "looks", lambda *a: None)
     monkeypatch.setattr(C.Scene, "_names_for", lambda *a: k.names)
     s.add_figure("f", ["0", "1"])
-    return s.write(), m, k, moves
+    return s.write(), m, k, [C.cycle(*x, k.parents, 1, 2, 5) for x in moves]          # as it is written: on the spot
 
 
 @pytest.fixture(scope="module")
@@ -159,10 +162,12 @@ int main(int c, char **v) {
     Scene s; const char *e = scene_open(&s, b, n);
     if (e) { puts(e); return 3; }
     if (c < 5) return 0;
-    static float p[65536][3], q[65536][3]; const float at[3] = { 0, 0, 0 }; figure_pose(&s, atof(v[2]), atof(v[3]), at, atof(v[4]), p, q);
-    for (uint32_t i = 0; i < s.figure.mesh.n; i++) printf("%f %f %f\\n", p[i][0], p[i][1], p[i][2]);
+    static float p[65536][3], q[65536][3]; const float at[3] = { 0, 0, 0 }; float now = atof(v[2]); int far = c > 5; if (!s.nfigures) return 0;
+    if (c > 6) { for (int y = -75; y < 125; y += 50) for (int x = -125; x < 125; x += 50) printf("%d\\n", scene_ground(&s, x, y)); return 0; }
+    figure_pose(&s.figure[0], far, now, now, atof(v[3]), at, atof(v[4]), p, q);
+    for (uint32_t i = 0; i < s.figure[0].skin[far].mesh.n; i++) printf("%f %f %f\\n", p[i][0], p[i][1], p[i][2]);
     return 0; }''')
-    subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", f"-I{DC}", f"{DC}/scene.c", d / "h.c", "-lm", "-o", d / "h"], check=True)
+    subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Wno-misleading-indentation", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", f"-I{DC}", f"{DC}/scene.c", d / "h.c", "-lm", "-o", d / "h"], check=True)
 
     def go(data, *a):
         (d / "f").write_bytes(data)
@@ -185,6 +190,119 @@ def test_figure_on_the_dreamcast_like_here(monkeypatch, host):
             assert np.abs(got - want).max() < .05
     got = np.array([l.split() for l in host(data, .8 + 1e-7, 1, np.pi / 2).stdout.splitlines()], float)
     assert np.abs(got - want @ np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])).max() < .05
+
+
+def test_far_figures_move_with_one_bone(monkeypatch, host):
+    data, m, k, moves = write(monkeypatch)
+    rest = np.linalg.inv(A.whole(A.matrices(k.turn, k.move, k.size), k.parents))
+    to = A.whole(A.matrices(moves[1][0][2], moves[1][1][2], k.size), k.parents) @ rest
+    want = np.einsum("nij,nj->ni", to[m.bones[:, 0]], np.c_[m.points, np.ones(36)])[:, :3]
+    got = np.array([l.split() for l in host(data, .5, 1, 0, "far").stdout.splitlines()], float)      # between two pictures: the earlier
+    assert np.abs(got - want).max() < .05
+
+
+def test_ground_on_the_dreamcast(monkeypatch, host):
+    out = list(map(int, host(write(monkeypatch)[0], 0, 0, 0, 1, 1).stdout.split()))
+    B = C.BLOCKED
+    assert out == [B] * 5 + [B, 0, 1, 2, 3] + [B, 4, 5, 6, 7] + [B, 8, 9, 10, 11]
+
+
+def test_a_loop_out_of_a_long_walk():
+    t = np.arange(300) / 15
+    turn = np.zeros((300, 2, 4))
+    turn[:, 1, 0], turn[:, 1, 3], turn[:, 0, 3] = np.sin(.6 * np.sin(2 * np.pi * t / 1.2)), np.cos(.6 * np.sin(2 * np.pi * t / 1.2)), 1
+    move = np.zeros((300, 2, 3))
+    move[:, 0, 0], move[:, 0, 2] = t * 140, 90
+    a, b = C.cycle(turn, move, np.array([-1, 0]), .7, 2.2, 15)
+    assert len(a) == 18 and np.abs(b[:, 0] - [0, 0, 90]).max() < 1e-6      # 1.2 seconds, and it does not run away
+
+
+# ------------------------------------------------------ simpler models
+def area(p, t):
+    return np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1).sum() / 2
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_things_stay_whole(loose):
+    p, t = grid(20)
+    m = A.Mesh("m", p, np.tile(np.float32([0, 0, 1]), (400, 1)), p[:, :2] / 50, [(0, t[:361]), (1, t[361:])], [])
+    s = K.shrunk(m, 60, loose)
+    q = np.concatenate([x for _, x in s.parts])
+    assert len(q) <= 60 and len(s.parts) == 2 and q.max() == len(s.points) - 1
+    n = np.cross(s.points[q[:, 1]] - s.points[q[:, 0]], s.points[q[:, 2]] - s.points[q[:, 0]])[:, 2]
+    assert (n > 0).all() or (n < 0).all()       # nothing turned over
+    assert abs(area(s.points, q) / area(p, t) - 1) < .01
+
+
+def test_seams_close_only_far_away():
+    p, t = grid(12)                             # every triangle with points of its own, all with another place on the texture
+    own = np.arange(len(t) * 3).reshape(-1, 3)
+    m = A.Mesh("m", p[t.ravel()], np.tile(np.float32([0, 0, 1]), (len(t) * 3, 1)), np.random.default_rng(1).random((len(t) * 3, 2)), [(0, own)], [])
+    assert len(K.shrunk(m, 40).parts[0][1]) > 150
+    s = K.shrunk(m, 40, True)
+    assert len(s.parts[0][1]) <= 40 and abs(area(s.points, s.parts[0][1]) / area(p, t) - 1) < .02
+
+
+def test_leaves_become_fewer_and_larger():
+    rng = np.random.default_rng(2)
+    leaf = np.float32([[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4]])
+    p = np.concatenate([leaf + rng.random(3) * 300 for _ in range(200)])
+    t = np.concatenate([np.array([[0, 1, 2], [0, 2, 3]]) + 4 * i for i in range(200)])
+    s = K.shrunk(A.Mesh("m", p, np.tile(np.float32([0, 1, 0]), (800, 1)), p[:, :2], [(0, t)], []), 100, True, {0})
+    q = s.parts[0][1]
+    assert 60 < len(q) <= 100 and area(s.points, q) > .7 * area(p, t)
+
+
+def test_skin_below_clothes_goes():
+    p, t = grid(10)
+    p[:, 2] = 0
+    p = np.concatenate([p, p + [0, 0, 2]]).astype(np.float32)
+    p[:100, :2] *= 2                            # the skin is twice as wide
+    m = A.Mesh("m", p, np.tile(np.float32([0, 0, 1]), (200, 1)), p[:, :2], [(0, t), (1, t + 100)], [])
+    s = K.visible(m, {1})
+    assert len(s.parts[1][1]) == len(t) and .6 * len(t) < len(s.parts[0][1]) < .9 * len(t)
+    assert len(K.visible(m, set()).parts[0][1]) == len(t)
+
+
+# ---------------------------------------------------- squeezed pictures
+def test_few_colours_come_back_exactly():
+    rng = np.random.default_rng(3)
+    px = np.full((64, 64, 4), 255, np.uint8)
+    px[..., :3] = rng.choice([0, 255], (4, 3))[rng.integers(0, 4, (32, 32))].repeat(2, 0).repeat(2, 1)
+    size, data = C.picture(px, 64, 0, True)
+    assert size == 64 and len(data) >= 2048 + 1 + (64 * 64 * 4 - 1) // 3 // 4
+    book = np.frombuffer(data[:2048], "<u2").reshape(256, 4)
+    start = 2048 + 1 + sum((s // 2) ** 2 for s in (2, 4, 8, 16, 32))
+    want = np.frombuffer(C.twiddled(px, 0), "<u2").reshape(-1, 4)
+    assert (book[np.frombuffer(data[start:start + 1024], np.uint8)] == want).all()
+
+
+def test_leaves_keep_their_cover_in_small_pictures():
+    px = np.zeros((128, 128, 4), np.uint8)
+    px[..., 3] = (np.random.default_rng(4).random((128, 128)) < .3) * 255
+    px[..., :3] = np.where(px[..., 3:] > 0, [0, 255, 0], 0)
+    data = C.picture(px, 128, 2)[1]
+    v = np.frombuffer(data[6 + 2 * 85:6 + 2 * 341], "<u2")           # 16 x 16
+    assert abs((v >> 15).mean() - .3) < .02
+    assert ((v[v >> 15 == 1] >> 5 & 31) > 28).all()                   # and do not become dark
+
+
+# ------------------------------------------------------------- walking
+def test_where_somebody_can_walk():
+    def box(x0, y0, x1, y1, z0, z1):
+        p = np.float32([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+        q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        t = np.array([x for a, b, c, d in q for x in ((a, b, c), (a, c, d))])
+        return A.Mesh("b", p, np.zeros((8, 3), np.float32), np.zeros((8, 2), np.float32), [(0, t)], [])
+    solid = [box(-1000, -1000, 1000, 1000, -50, 0), box(200, -1000, 250, 1000, 0, 300), box(-400, -100, -300, 100, 0, 60), box(-100, 300, 100, 500, 0, 20), box(-1000, -600, 1000, -300, 250, 260)]
+    plan, low, cell = C.ground_plan([(m, np.eye(4)) for m in solid], np.array([0, 0, 0.]), 800, 50)
+    at = lambda x, y: int(plan[int((y - low[1]) / cell), int((x - low[0]) / cell)])
+    assert abs(at(0, 0)) <= 5                   # the ground
+    assert at(225, 0) == C.BLOCKED              # a wall hides what is behind it
+    assert at(500, 0) <= C.LOW                  # nobody gets there
+    assert at(-350, 0) == C.LOW                 # a bench: too high to step on, but the camera looks over it
+    assert abs(at(0, 400) - 20) <= 5            # a kerb
+    assert abs(at(0, -450)) <= 5                # below a roof
 
 
 def test_damaged_scenes_are_refused(monkeypatch, host):

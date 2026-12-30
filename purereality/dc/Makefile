@@ -21,7 +21,7 @@ disc: $(B)/purereality.elf
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/1ST_READ.BIN $(B)
 # shows what convert/convert.py made: make view-disc SCENE=file
 view: $(B)/view.elf
-$(B)/view.elf: $(B)/view.o $(B)/scene.o
+$(B)/view.elf: $(B)/view.o $(B)/scene.o $(B)/stage.o
 	kos-cc -o $@ $^ -lm
 	@sh-elf-size $@
 view-disc: $(B)/view.elf

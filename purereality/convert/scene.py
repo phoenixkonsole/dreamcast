@@ -4,15 +4,18 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import subprocess
+from collections import Counter
 
 import numpy as np
-from assets import PakError, Loader, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
+from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
+from shrink import shrunk, visible
 
 P = struct.pack
 LONGEST = 65534 & ~63
-UNLIT, MASKED, ALPHA, ADD, GUESSED = 1, 2, 4, 8, 16
+UNLIT, MASKED, ALPHA, ADD, GUESSED, BOTH = 1, 2, 4, 8, 16, 32
 
 
 def spread(v):
@@ -32,18 +35,68 @@ def twiddled(px: np.ndarray, form: int) -> bytes:
     return out.tobytes()
 
 
-def picture(px: np.ndarray, most: int, form: int) -> tuple[int, bytes]:
+def _parts(v, form):
+    """The numbers in a point, evenly weighed"""
+    bits = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4), ((15, 10, 5, 0), (1, 31, 31, 31))][form]
+    return np.stack([(v >> s & m) / m for s, m in zip(*bits)], -1).astype(np.float32)
+
+
+def squeezed(sizes: list, form: int) -> bytes:
+    """Vector quantisation as the PVR reads it: a table of 256 pieces of 2 x 2 points, then one byte for each piece, smallest size first.
+    Takes an eighth of the room. sizes: largest first, each twiddled."""
+    blocks = np.concatenate([np.frombuffer(s, "<u2").reshape(-1, 4) for s in sizes if len(s) > 2])
+    v = _parts(blocks, form).reshape(len(blocks), -1)
+    order = np.argsort(v.sum(1), kind="stable")
+    table = v[order[np.linspace(0, len(v) - 1, 256).astype(int)]].copy()
+    table += np.random.default_rng(1).normal(0, .004, table.shape).astype(np.float32)
+    square = (v ** 2).sum(1)[:, None]
+    for turn in range(12):
+        near = square - 2 * v @ table.T + (table ** 2).sum(1)
+        which, off = near.argmin(1), near.min(1)
+        n = np.bincount(which, minlength=256)
+        for c in range(v.shape[1]):
+            table[:, c] = np.where(n > 0, np.bincount(which, v[:, c], 256) / np.maximum(n, 1), table[:, c])
+        empty = np.nonzero(n == 0)[0]
+        if len(empty):                          # to where it fits worst
+            table[empty] = v[np.argsort(-off, kind="stable")[:len(empty)]] if len(v) >= len(empty) else 0
+    which = (square - 2 * v @ table.T + (table ** 2).sum(1)).argmin(1)
+    shifts, most = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4), ((15, 10, 5, 0), (1, 31, 31, 31))][form]
+    whole_ = np.round(np.clip(table.reshape(256, 4, -1), 0, 1) * most).astype(np.uint32)
+    codes = sum(whole_[..., i] << s for i, s in enumerate(shifts)).astype("<u2").tobytes()
+    out, at, rows = codes, 0, []
+    for s in sizes:
+        if len(s) > 2:
+            rows.append(which[at:at + len(s) // 8].astype(np.uint8).tobytes())
+            at += len(s) // 8
+    return out + rows[-1] + b"".join(reversed(rows))      # the size of one point uses the piece of the next
+
+
+def picture(px: np.ndarray, most: int, form: int, squeeze=False) -> tuple[int, bytes]:
     """All sizes from 1 up, as the PVR wants them: the first point sits at byte 6."""
     from PIL import Image
     size = 8
     while size < most and size < max(px.shape[:2]):
         size *= 2
     im, sizes = Image.fromarray(px, "RGBA") if px.shape[2] == 4 else Image.fromarray(px).convert("RGBA"), []
-    s = size
+    s, cover = size, None
+    how = lambda i, s: np.asarray(i.resize((s, s), Image.BOX if s < min(px.shape[:2]) else Image.BICUBIC))
+    if form:                                    # what cannot be seen must not colour the rest
+        p = np.asarray(im).astype(np.float32)
+        thick = Image.fromarray((p * (p[..., 3:] / 255) + .5).astype(np.uint8)[..., :3])
     while s:
-        sizes.append(twiddled(np.asarray(im.resize((s, s), Image.BOX if s < min(px.shape[:2]) else Image.BICUBIC)), form))
+        q = how(im, s)
+        if form:
+            q, a = q.copy(), q[..., 3:].astype(np.float32)
+            q[..., :3] = np.where(a > 8, np.minimum(how(thick, s).astype(np.float32) * 255 / np.maximum(a, 1), 255), q[..., :3]).astype(np.uint8)
+        if form == 2:                           # leaves should not become thinner in the distance
+            cover = (q[..., 3] >= 128).mean() if cover is None else cover
+            many = round(cover * s * s)
+            thickest = np.argsort(-q[..., 3].ravel().astype(int), kind="stable")[:many]
+            q[..., 3] = 0
+            q.reshape(-1, 4)[thickest, 3] = 255
+        sizes.append(twiddled(q, form))
         s //= 2
-    data = b"\0" * 6 + b"".join(reversed(sizes))
+    data = squeezed(sizes, form) if squeeze else b"\0" * 6 + b"".join(reversed(sizes))
     return size, data + b"\0" * (-len(data) % 32)
 
 
@@ -104,30 +157,157 @@ def samples(ogg: bytes, rate: int) -> np.ndarray:
     return np.frombuffer(r.stdout, "<i2")
 
 
+def cycle(turn, move, parents, least, most, fps):
+    """The piece of a long recording that ends as it begins, on the spot."""
+    n, a, b = len(turn), max(2, round(least * fps)), round(most * fps)
+    if n > b:
+        best = None
+        for start in range(1, min(n - a - 1, round(12 * fps))):
+            stop = np.arange(start + a, min(start + b, n - 1))
+            if not len(stop):
+                break
+            def off(k):
+                return (1 - np.abs((turn[start + k] * turn[stop + k]).sum(-1))).mean(1)
+            d = off(0) + off(1) + off(-1)
+            i = int(d.argmin())
+            if best is None or d[i] < best[0]:
+                best = d[i], start, int(stop[i])
+        turn, move = turn[best[1]:best[2]].copy(), move[best[1]:best[2]].copy()
+    move = move.copy()
+    for i, up in enumerate(parents):
+        if up < 0 or parents[up] < 0:           # what leads away from the place is up to the game
+            t = np.linspace(0, 1, len(move))[:, None]
+            move[:, i] -= (move[-1, i] - move[0, i]) * t
+            if up < 0:
+                move[:, i] = move[:, i] * [0, 0, 1]
+    return turn, move
+
+
+BLOCKED, LOW = -32768, -32767                   # nobody walks here; the second: one can look over it
+
+
+def ground_plan(solid, centre, radius, cell, step=45.0, tall=180.0):
+    """How high the ground is, for squares of one cell each, as far as somebody can walk from the centre. Everything else is blocked."""
+    n = int(2 * radius / cell)
+    low = np.array([centre[0] - radius, centre[1] - radius])
+    hits = []
+    for m, matrix in solid:
+        p = np.asarray(m.points, float) @ matrix[:3, :3].T + matrix[:3, 3]
+        t = np.concatenate([x for _, x in m.parts])
+        a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+        lo, hi = np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c)
+        keep = (hi[:, 0] > low[0]) & (hi[:, 1] > low[1]) & (lo[:, 0] < low[0] + n * cell) & (lo[:, 1] < low[1] + n * cell)
+        a, b, c = a[keep], b[keep], c[keep]
+        if not len(a):
+            continue
+        cuts = np.ceil(np.maximum.reduce([np.linalg.norm(b - a, axis=1), np.linalg.norm(c - a, axis=1), np.linalg.norm(c - b, axis=1)]) / (cell * .5)).astype(int).clip(1, 2000)
+        rough = 2 ** np.ceil(np.log2(cuts)).astype(int)
+        for k in np.unique(rough):              # points all over the triangles, closer than the squares
+            i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+            u, v = (i / k)[i + j <= k], (j / k)[i + j <= k]
+            s = np.nonzero(rough == k)[0]
+            for part in np.array_split(s, max(1, len(s) * len(u) // 2000000)):
+                q = a[part][:, None] + (b[part] - a[part])[:, None] * u[None, :, None] + (c[part] - a[part])[:, None] * v[None, :, None]
+                q = q.reshape(-1, 3)
+                x = np.floor((q[:, :2] - low) / cell).astype(int)
+                ok = ((x >= 0) & (x < n)).all(1)
+                hits.append(np.unique((x[ok, 1] * n + x[ok, 0]) * 65536 + np.round(q[ok, 2] / 5).astype(np.int64).clip(-32000, 32000) + 32768))
+    out = np.full((n, n), BLOCKED, np.int64)
+    if not hits:
+        return out.astype("<i2"), low, cell
+    h = np.unique(np.concatenate(hits))
+    h = np.c_[h >> 16, (h & 65535) - 32768]
+    first, last = np.searchsorted(h[:, 0], np.arange(n * n)), np.searchsorted(h[:, 0], np.arange(n * n), "right")
+    z = (h[:, 1] * 5).tolist()
+
+    def floor(k, now):
+        """The highest surface that can be stepped on, with room to stand above it"""
+        best = None
+        for i in range(first[k], last[k]):
+            if z[i] <= now + step:
+                best = z[i]
+            elif best is None or z[i] < best + tall:
+                return None                     # something at the height of a body
+            else:
+                break
+        return best if best is not None and best > now - 120 else None
+    at = [int((centre[0] - low[0]) / cell), int((centre[1] - low[1]) / cell)]
+    todo = []
+    for dy in range(-6, 7):
+        for dx in range(-6, 7):
+            k = (at[1] + dy) * n + at[0] + dx
+            if 0 <= k < n * n and (f := floor(k, centre[2])) is not None:
+                todo.append((abs(dx) + abs(dy), k, f))
+    todo = [x[1:] for x in sorted(todo)[:1]]
+    flat = out.ravel()
+    for k, f in todo:
+        flat[k] = f
+    while todo:
+        k, now = todo.pop()
+        for d in (1, -1, n, -n):
+            o = k + d
+            if 0 <= o < n * n and flat[o] == BLOCKED and (abs(d) == n or o // n == k // n) and (f := floor(o, now)) is not None:
+                flat[o] = f
+                todo.append((o, f))
+    # what stands in the way of a camera: something at its height above the ground beside it
+    wide = np.where(out == BLOCKED, np.nan, out.astype(float))
+    for _ in range(8):
+        q = np.pad(wide, 1, constant_values=np.nan)
+        around = np.stack([q[:-2, 1:-1], q[2:, 1:-1], q[1:-1, :-2], q[1:-1, 2:]])
+        there = ~np.isnan(around)
+        mean = np.where(there, around, 0).sum(0) / np.maximum(there.sum(0), 1)
+        wide = np.where(np.isnan(wide) & there.any(0), mean, wide)
+    base = np.where(np.isnan(wide), centre[2], wide).ravel()[h[:, 0]]
+    tall_ = np.zeros(n * n, bool)
+    tall_[h[(h[:, 1] * 5 > base + 80) & (h[:, 1] * 5 < base + 240), 0]] = True
+    out[(out == BLOCKED) & ~tall_.reshape(n, n)] = LOW
+    return out.clip(BLOCKED, 32767).astype("<i2"), low, cell
+
+
 class Scene:
-    def __init__(self, loader: Loader, size=128, most=2000, instead=None):
-        self.loader, self.size, self.most = loader, size, most
+    def __init__(self, loader: Loader, size=128, most=2000, instead=None, squeeze=True):
+        self.loader, self.size, self.most, self.squeeze = loader, size, most, squeeze
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
         self.textures, self.materials, self.meshes, self.placed, self.sounds = {}, {}, {}, [], []
-        self.figure, self.light, self.start, self.notes = b"", ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
+        self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
+        self.grid, self.whole, self.points = None, {}, []
 
     def note(self, s):
         if s not in self.notes:
             self.notes.append(s)
 
     # ------------------------------------------------------------ surfaces
+    def solid(self, ref):
+        """Many a masked material has its mask somewhere else, or none that is used. Then it has no holes here."""
+        if ref not in self.whole:
+            try:
+                self.whole[ref] = bool((texture(self.loader, *ref).image(128)[..., 3:] < 128).mean() < .01)
+            except PakError:
+                self.whole[ref] = True
+        return self.whole[ref]
+
     def texture(self, ref, blend):
         form = {"opaque": 0, "masked": 2}.get(blend, 1)
         key = (*ref, form)
         if key not in self.textures:
             try:
                 px = texture(self.loader, *ref).image(self.size * 2)
-                self.textures[key] = len([v for v in self.textures.values() if v]), form, *picture(px, self.size, form)
+                self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, self.size, form, self.squeeze)
             except PakError as e:
                 self.note(f"texture {ref[1]}: {e}")
                 self.textures[key] = None
         t = self.textures[key]
         return t[0] if t else -1
+
+    def looks(self, ref):
+        """The material with the blending it needs here, or None"""
+        try:
+            m = material(self.loader, *ref) if ref and ref[0] else None
+        except PakError:
+            return None
+        if m and m.blend == "masked" and m.texture and m.texture[0] and self.solid(m.texture):
+            m.blend = "opaque"
+        return m
 
     def material(self, ref):
         if ref not in self.materials:
@@ -145,15 +325,20 @@ class Scene:
                 tex, colour, flags = self.texture((other, other.rsplit("/", 1)[-1].split(".")[0]), blend), 0xFFFFFF, 0
             elif m:
                 if m.texture and m.texture[0]:
+                    if blend == "masked" and self.solid(m.texture):
+                        blend = "opaque"
                     tex, colour, flags = self.texture(m.texture, blend), 0xFFFFFF, 0
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
                 if tex < 0 and not m.colour:
                     colour, flags = 0xB4B4B4, GUESSED
+                    if any(w in ref[1].lower() for w in ("glass", "window", "floorwin")):
+                        colour = 0x38424C
                     self.note(f"material {ref[1]}: its colour is calculated and not in the data, grey instead")
-            flags |= (UNLIT if m and m.unlit else 0) | {"masked": MASKED, "alpha": ALPHA, "add": ADD}.get(blend, 0)
-            self.materials[ref] = len(self.materials), P("<hHI", tex, flags, colour)
+            flags |= (UNLIT if m and m.unlit else 0) | (BOTH if not m or m.both else 0) | {"masked": MASKED, "alpha": ALPHA, "add": ADD}.get(blend, 0)
+            data = P("<hHI", tex, flags, colour)
+            self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
 
     # -------------------------------------------------------------- models
@@ -170,63 +355,112 @@ class Scene:
         for number, tris in m.parts:
             bands = strips(tris)
             words = np.array([w for s in bands for w in (*s, 0xFFFF)], "<u2").tobytes()
-            words += b"\0" * (-len(words) % 4)
+            words += b"\xff" * (-len(words) % 4)     # an empty band
             parts += P("<I", len(words) // 2) + words
             use.append(number)
         return out + P("<I", len(use)) + parts, use
 
-    def mesh(self, ref):
-        if ref not in self.meshes:
-            levels = static_mesh(self.loader, *ref)
-            m = next((x for x in levels if sum(len(t) for _, t in x.parts) <= self.most), levels[-1])
-            n = sum(len(t) for _, t in m.parts)
-            if n > self.most:
-                self.note(f"model {ref[1]}: {n} triangles, more than {self.most}, and no simpler version in the file")
-            data, use = self.surface(m)
-            self.meshes[ref] = len(self.meshes), data, use, m
-        return self.meshes[ref]
+    def leaves(self, m):
+        look = [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
+        return {i for i, x in enumerate(look) if x and x.blend == "masked"}
 
-    def add_level(self, path):
-        things, extra = level(self.loader, path)
-        for s in extra["left out"]:
-            self.note(f"left out: {s}")
+    def mesh(self, ref, m, most):
+        """One model with at most so many triangles, from the game's own simpler version if it has one near that."""
+        key = ref, most
+        if key not in self.meshes:
+            count = lambda x: sum(len(t) for _, t in x.parts)
+            levels = m if isinstance(m, list) else [m]
+            i = next((i for i, x in enumerate(levels) if count(x) <= most), len(levels))
+            fit = levels[i] if i < len(levels) else None
+            if fit is None or i and count(fit) < most * .5:
+                x = levels[i - 1]
+                fit = shrunk(x, most, True, self.leaves(x))
+            same = next((v for k, v in self.meshes.items() if k[0] == ref and count(v[3]) == count(fit)), None)
+            self.meshes[key] = same or (len({id(v) for v in self.meshes.values()}), *self.surface(fit), fit)
+        return self.meshes[key]
+
+    def add_level(self, path, centre=None, radius=0.0, cell=50.0):
+        """centre, radius: only what stands there. The middle for walking is the start of the game or the centre."""
+        near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + 8000
+        things, extra = level(self.loader, path, near)
+        for s, n in Counter(re.sub(r"_?N?\d+(_\d+)*(?=:)", "", s) for s in extra["left out"]).items():
+            self.note(f"left out: {s}" + (f" ({n} times)" if n > 1 else ""))
         if extra["light"]:
             self.light = extra["light"][:2]
         if extra["start"] is not None:
             self.start = extra["start"]
+        self.points = extra["points"]
+        known, solid = {}, []
         for t in things:
             try:
-                number, _, use, m = self.mesh(t.mesh) if t.mesh and t.mesh[0] else (None,) * 4
+                if t.ground is not None:
+                    levels, ref = [t.ground], ("ground", id(t))
+                elif t.mesh not in known:
+                    known[t.mesh] = levels = static_mesh(self.loader, *t.mesh)
+                    ref = t.mesh
+                else:
+                    levels, ref = known[t.mesh], t.mesh
+                if t.bend:
+                    levels, ref = [bent(x, *t.bend) for x in levels], ("bent", id(t))
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
                 continue
-            if number is None:
-                self.note(f"left out: {t.actor}: its model is not in the files")
+            m = levels[0]
+            if not len(m.points):
                 continue
-            refs = [t.materials[i] if i < len(t.materials) and t.materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in use]
-            self.placed.append((number, t.matrix, [self.material(r) for r in refs]))
+            corners = np.array([[x, y, z, 1] for x in (m.points[:, 0].min(), m.points[:, 0].max()) for y in (m.points[:, 1].min(), m.points[:, 1].max()) for z in (m.points[:, 2].min(), m.points[:, 2].max())]) @ t.matrix[:3].T
+            low, high = corners.min(0), corners.max(0)
+            across = float(np.linalg.norm(high - low))
+            if radius:
+                off = np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0))
+                if off > radius:
+                    continue
+            # far away a thing needs few triangles, and small things are not seen at all
+            most = int(np.clip(across * .8, 30, self.most))
+            seen, far = across * 18 + 800, across * 1.5 + 300
+            try:
+                a = self.mesh(ref, levels, most)
+                n = sum(len(x) for _, x in a[3].parts)
+                b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
+            except PakError as e:
+                self.note(f"left out: {t.actor}: {e}")
+                continue
 
-    def add_figure(self, path, moves, fps=15.0):
+            def uses(x):
+                refs = [t.materials[i] if i < len(t.materials) and t.materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in x[2]]
+                return [self.material(r) for r in refs]
+            self.placed.append((a[0], b[0], far, seen, t.matrix, uses(a), uses(b)))
+            solid.append((a[3], t.matrix))
+        if radius:
+            self.grid = ground_plan(solid, centre, radius, cell)
+
+    def add_figure(self, path, moves, most=1400, fps=15.0):
         """moves: packages of movements, the first for standing, the second for walking"""
         m, s = skeletal_mesh(self.loader, path)
         if len(s.names) > 255:
             raise PakError(f"{m.name}: {len(s.names)} bones are too many")
         rest = whole(matrices(s.turn, s.move, s.size), s.parents)
-        data, use = self.surface(m)
-        w = np.floor(m.weights * 255 + .5).astype(np.int64)
-        w[:, 0] += 255 - w.sum(1)
-        out = data + P("<" + "I" * len(use), *(self.material(m.materials[i] if i < len(m.materials) else None) for i in use))
-        out += np.asarray(m.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
+        out, look = b"", [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
+        m = visible(m, {i for i, x in enumerate(look) if x and x.blend == "opaque"})
+        for k in (most, most // 5):             # near and far
+            x = shrunk(m, k, True)
+            data, use = self.surface(x)
+            w = np.floor(x.weights * 255 + .5).astype(np.int64)
+            w[:, 0] += 255 - w.sum(1)
+            out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None) for i in use))
+            out += np.asarray(x.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
         out += P("<I", len(s.names)) + s.parents.astype("<i2").tobytes() + b"\0" * (len(s.names) % 2 * 2) + np.linalg.inv(rest)[:, :3].astype("<f4").tobytes() + s.size.astype("<f4").tobytes()
         out += P("<I", len(moves))
-        for path in moves:
+        for i, path in enumerate(moves):
             a = movement(self.loader, path)
             names = self._names_for(path, s)
             turn, move = poses(a, s, names, fps)
+            real = len(turn) / a.seconds if a.seconds else fps
+            turn, move = cycle(turn, move, s.parents, *((.7, 2.2) if i else (2, 6)), real)
             flip = np.cumprod(np.where((turn[1:] * turn[:-1]).sum(-1, keepdims=True) < 0, -1, 1), 0)        # neighbours on the same side
             turn = np.concatenate([turn[:1], turn[1:] * flip]) if len(turn) > 1 else turn
-            out += P("<If", len(turn), len(turn) / a.seconds if a.seconds else fps) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()
-        self.figure = out
+            out += P("<If", len(turn), real) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()
+        self.figures.append(out)
 
     def _names_for(self, path, s):
         l = self.loader.load(path)
@@ -252,15 +486,21 @@ class Scene:
     # ---------------------------------------------------------------- file
     def write(self) -> bytes:
         there = sorted((t for t in self.textures.values() if t), key=lambda t: t[0])
-        head = P("<4s6I", b"PRS1", len(there), len(self.materials), len(self.meshes), len(self.placed), bool(self.figure), len(self.sounds))
+        meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
+        looks = sorted({v for v in self.materials.values()})
+        plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
+        head = P("<4s8I3f", b"PRS2", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
-        body = b"".join(m for _, m in self.materials.values()) + b"".join(d for _, d, *_ in self.meshes.values())
-        for number, matrix, use in self.placed:
-            body += P("<I", number) + matrix[:3].astype("<f4").tobytes() + P("<I", len(use)) + P("<" + "I" * len(use), *use)
-        body += self.figure
+        body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
+        body = [body]
+        for near, far, when, seen, matrix, use, less in self.placed:
+            body.append(P("<IIff", near, far, when, seen) + matrix[:3].astype("<f4").tobytes() + P(f"<II{len(use)}I{len(less)}I", len(use), len(less), *use, *less))
+        body = b"".join(body) + b"".join(self.figures)
         for rate, data in self.sounds:
             body += P("<II", rate, len(data))
+        body += plan.astype("<i2").tobytes()
+        body += b"\0" * (-len(body) % 4)
         at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
         at += -at % 32
         table, blob = b"", b""

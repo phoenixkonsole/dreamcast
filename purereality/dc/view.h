@@ -1,19 +1,34 @@
-/* The files of convert/scene.py and the figure in them. (c) 2026 Pascal Papara, GPL v3 */
+/* The files of convert/scene.py, and how they come on the screen. (c) 2026 Pascal Papara, GPL v3 */
 #ifndef VIEW_H
 #define VIEW_H
 #include <stddef.h>
 #include <stdint.h>
-enum { UNLIT = 1, MASKED = 2, ALPHA = 4, ADD = 8, GUESSED = 16 };
-typedef struct { uint32_t form, size; const uint8_t *data; } Texture;
+enum { UNLIT = 1, MASKED = 2, ALPHA = 4, ADD = 8, GUESSED = 16, BOTH = 32 };
+enum { BLOCKED = -32768, LOW = -32767 };                /* in the ground: nobody walks here; one can look over it */
+typedef struct { uint32_t form, squeezed, size, bytes; const uint8_t *data; } Texture;
 typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
 typedef struct { uint32_t n; const uint16_t *w; } Part;
-typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; } Mesh;
-typedef struct { uint32_t mesh, nuse; const float (*m)[4]; const uint32_t *use; } Placed;
+typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; float middle[3], reach; } Mesh;
+typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored; } Placed;
 typedef struct { uint32_t frames; float fps; const int16_t (*turn)[4]; const float (*move)[3]; } Move;
-typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move move[2]; } Figure;
+typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
+typedef struct { Skin skin[2]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move move[4]; uint8_t need[2][255]; } Figure;
 typedef struct { uint32_t rate, size; const uint8_t *data; } Sound;
-typedef struct { uint32_t ntextures, nmaterials, nmeshes, nplaced, nsounds; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure figure; Sound *sound; float light[3], light_colour[3], start[3][4]; } Scene;
+typedef struct {
+    uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound;
+    float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
+} Scene;
 const char *scene_open(Scene *s, const uint8_t *file, size_t size);     /* NULL: good. The file has to stay, at a multiple of 4 */
-/* walk: 0 stands, 1 walks, between is mixed. Points and directions go to pos and nrm, in the world */
-void figure_pose(const Scene *s, float time, float walk, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
+int   scene_ground(const Scene *s, float x, float y);                   /* height, or BLOCKED or LOW */
+/* far: the simple version, moved in a simple way too. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */
+void figure_pose(const Figure *f, int far, float time, float way, float walk, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
+
+typedef struct { int figure; float at[3], turn, walk, time, way; } Person;      /* turn: radians, 0 looks along x */
+extern int stage_vertices, stage_cost[4];
+const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
+void stage_look(const float *from, const float *at);
+void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
+int  stage_wide(const char *s, int n);
+void stage_text(float x, float y, uint32_t c, const char *s, int n);
+void stage_box(float x0, float y0, float x1, float y1, uint32_t c);
 #endif
