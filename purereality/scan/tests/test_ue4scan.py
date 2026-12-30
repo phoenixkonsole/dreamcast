@@ -153,3 +153,11 @@ def test_scan(tmp_path, loose, capsys):
     assert r["kinds"] == {"BlueprintGeneratedClass": [1, len(head) + len(rest)]} and r["problems"] == {"not a package": 1}
     ue4scan.show(r, 5)
     assert "MyGame.Hero.Fight" in capsys.readouterr().out
+
+
+def test_one_file(tmp_path):
+    """Up to 4.15 the objects are in the .uasset itself."""
+    head, rest = make_package({"Run": make_function(CODE, 60)})
+    (tmp_path / "Hero.uasset").write_bytes(head + rest)
+    r = ue4scan.scan([str(tmp_path)])
+    assert (r["total"]["code"], r["problems"]) == (len(CODE), {})

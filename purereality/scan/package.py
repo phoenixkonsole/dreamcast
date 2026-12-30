@@ -124,7 +124,8 @@ class Package:
         return "?"
 
     def body(self, e: Export, head: bytes, rest: bytes) -> bytes:
-        data, at = (head, e.offset) if e.offset < self.header else (rest, e.offset - self.header)
+        # older versions keep everything in one file, later ones the objects in the .uexp
+        data, at = (head, e.offset) if len(head) > self.header else (rest, e.offset - self.header)
         if at < 0 or e.size < 0 or at + e.size > len(data):
             raise PakError("data of the objects missing (.uexp)")
         return data[at:at + e.size]

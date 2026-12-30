@@ -35,6 +35,7 @@ Die Ausgabe zeigt:
 
 - Liest `.pak` Version 1 bis 11 mit Zlib oder Gzip und lose `.uasset`/`.umap`. Oodle, IoStore (`.utoc`/`.ucas`) und die
   Unreal Engine 5 gehen nicht
-- Die Paketinhalte sind an echten Dateien geprüft, das Lesen von `.pak` bisher nur an selbst erzeugten
+- Geprüft an 59 einzelnen echten Paketen und an einem ganzen gepackten Spiel (`.pak` der Unreal Engine 4.12:
+  [UE4-SteamVR-Fundamentals](https://github.com/1runeberg/UE4-SteamVR-Fundamentals), MIT). Neuere `.pak` bisher nur an selbst erzeugten
 
 Tests: `python -m pytest purereality/scan/tests`
