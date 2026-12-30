@@ -25,6 +25,9 @@ int A_Pad( float *x, float *y )
 	*x = *y = 0;
 	return A_Steps( getenv( "A_STEPS" ), frame, x, y );
 }
+#ifdef A_FILM
+const char *A_FilmPlan( void ) { return getenv( "A_PLAN" ); }
+#endif
 static int wanted( int n )
 {
 	const char *p = getenv( "A_SHOT" );
