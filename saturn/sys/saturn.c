@@ -447,7 +447,8 @@ static void timers(SH2_struct *c, u32 n) {
 extern int vdp2_watched;
 static int beam_matters(void) {
 	if (vdp2_watched) return 1;
-	return 2 * (!(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8)) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
+	/* the timer for the lines goes off in one of them, the others do not matter. This is asked every 8 lines */
+	return 2 * (!(ScuRegs->IMS & 4) || ((ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8) && (u32)(ScuRegs->T0C - ScuRegs->timer0) <= 12) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2)
 	    || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3);
 }
 /* How much of their speed both SH-2 have, of 256. In a Saturn they wait for their memory much of the time, which is not
