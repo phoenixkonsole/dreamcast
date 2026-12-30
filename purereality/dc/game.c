@@ -174,7 +174,7 @@ static int beside(int i, const int16_t *q) { const int16_t *e = edge[i]; return 
 static int bonename(int figure, int bone);
 /* figures are hit at their bones: each is a stick as thick as a part of the whole figure */
 static void rayfigure(Piece *p, const float *a, const float *d, Hit *h) {
-    enum { KEPT = 8, MOST = 128 }; static struct { const Piece *p; uint32_t frame; float from[3], mid[3], r, far; float at[MOST][3]; } kept[KEPT]; static int turn_;       /* the last ones asked for, for this moment */
+    enum { KEPT = 40, MOST = 128 }; static struct { const Piece *p; uint32_t frame; float from[3], mid[3], r, far; float at[MOST][3]; } kept[KEPT]; static int turn_;       /* the last ones asked for, for this moment */
     const Figure *f = &scene->figure[p->figure]; int nb = f->nbones < MOST ? f->nbones : MOST; if (nb < 2) return; where(p); int c = 0; while (c < KEPT && !(kept[c].p == p && kept[c].frame == frame_ && kept[c].from[0] == p->w[0][3] && kept[c].from[1] == p->w[1][3] && kept[c].from[2] == p->w[2][3])) c++;
     if (c == KEPT) {
         c = turn_; turn_ = (turn_ + 1) % KEPT; kept[c].p = p; kept[c].frame = frame_; for (int k = 0; k < 3; k++) kept[c].from[k] = p->w[k][3];

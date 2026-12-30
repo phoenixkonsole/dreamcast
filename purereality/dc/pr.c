@@ -234,9 +234,19 @@ static int later(double s, Obj *o, int name, int link, int uuid, float every) {
 }
 void pr_advance(double s) {
     double end = pr.time + s; int before = made;       /* no wait at all still means: not before the next step */
+#ifdef PR_GAME
+    struct { int name, link, n; } same_[32]; int nsame = 0;        /* when many of a kind wake up at once, the later ones in line do so in the next pictures; from then on they wake up apart */
+#endif
     while (!pr.err[0]) {
         int b = -1; for (int i = 0; i < nwait; i++) if (waits[i].when <= end && (waits[i].no <= before || waits[i].when > waits[i].from) && (b < 0 || waits[i].when < waits[b].when || (waits[i].when == waits[b].when && waits[i].no < waits[b].no))) b = i;
         if (b < 0) break;
+#ifdef PR_GAME
+        if (waits[b].uuid && waits[b].when > waits[b].from) {
+            int k = 0; while (k < nsame && !(same_[k].name == waits[b].name && same_[k].link == waits[b].link)) k++;
+            if (k == nsame && k < 32) { same_[k].name = waits[b].name; same_[k].link = waits[b].link; same_[nsame++].n = 0; }
+            if (k < nsame && same_[k].n++ >= 4) { waits[b].when = end + 1e-6; continue; }
+        }
+#endif
         typeof(waits[0]) w = waits[b]; waits[b] = waits[--nwait]; if (w.when > pr.time) pr.time = w.when;
         if (w.every > 0) later(w.every, w.o, w.name, w.link, w.uuid, w.every);
         if (w.uuid && w.link < 0) continue;     /* nothing follows */

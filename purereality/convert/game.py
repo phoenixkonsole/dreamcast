@@ -1166,3 +1166,28 @@ class Game(Panes, Minds, Montages, Bundle):
         n = int(round(len(m.points) ** .5))
         z = np.round(m.points[:, 2] * 128)
         return P("<H", n) + self.things.matrix(self.path, i)[:3].astype("<f4").tobytes() + np.clip(z, -32768, 32767).astype("<i2").tobytes()
+
+
+def main():
+    import argparse
+    from choose import one, source
+    a = argparse.ArgumentParser(description="A level of a game with its own Blueprints, for the Dreamcast. Needs your own, unencrypted game.")
+    a.add_argument("game", help="a .pak or a folder")
+    a.add_argument("level", help="name of the level")
+    a.add_argument("out", help="makes OUT.prs (what is to be seen) and OUT.prg (what happens)")
+    a = a.parse_args()
+    try:
+        loader = Loader(source(a.game))
+        g = Game(loader, one(loader, a.level, ("World",)))
+        for end, data in zip((".prs", ".prg"), g.write_all()):
+            with open(a.out + end, "wb") as f:
+                f.write(data)
+            print(f"{a.out}{end}: {len(data) // 1024} KB")
+    except PakError as e:
+        sys.exit(str(e))
+    for n in g.notes:
+        print("  ", n)
+
+
+if __name__ == "__main__":
+    main()

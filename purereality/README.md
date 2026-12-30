@@ -6,7 +6,8 @@ PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enth
 
 **Stand: Der Disc Creator macht aus einem Level deines eigenen, unverschlüsselten Spiels eine Disc. Dort erlebst du einen Tag mit Arbeit,
 Laden, Schubladen, Übungskampf, schnellen Tastenfolgen, Vorspann, Tasche und Musik. Diese Handlung, ihre Leute und Texte gehören zu
-PureReality. Handlung und Regeln des fremden Spiels laufen nicht mit. Geprüft im Emulator, noch nicht auf der echten Konsole.**
+PureReality. Von Hand geht mehr: Ein Level läuft dann mit den eigenen Blueprints des Spiels (siehe „Das eigene Spiel“). Geprüft im
+Emulator, noch nicht auf der echten Konsole.**
 
 - Du brauchst deine eigenen Spieldateien. Hier liegen keine, und keine werden geladen.
 - Verschlüsselte Pakete werden gemeldet, nicht geöffnet.
@@ -17,7 +18,7 @@ PureReality. Handlung und Regeln des fremden Spiels laufen nicht mit. Geprüft i
 |---|---|---|
 | 1 | Pakete lesen, Inhalt und Anteil der Logik zeigen | fertig, Grenzen siehe unten |
 | 2 | Interpreter für den Bytecode, zuerst am PC | läuft, viele Funktionen der Engine fehlen noch |
-| 3 | Konverter für Modelle, Texturen, Animationen, Töne | läuft mit 4.12, 4.21 und 4.24 bis 4.27, Grenzen siehe unten |
+| 3 | Konverter für Modelle, Texturen, Animationen, Töne | läuft mit 4.11, 4.12, 4.15, 4.21 und 4.24 bis 4.27, Grenzen siehe unten |
 | 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | läuft im Emulator und im Creator, echte Konsole offen |
 
 ## Eine Disc machen
@@ -41,6 +42,25 @@ Ist der Creator auf Englisch gestellt, sprechen auch die Leute Englisch.
 | **R** | Kamera (mit **L**) | decken | |
 
 Zweimal schlagen und dann treten ergibt einen Drehtritt. **L** und **Y** zusammen zeigen Messwerte.
+
+## Das eigene Spiel
+
+Hier laufen die Blueprints des Spiels selbst: Steuerung, Gegner, Punkte, Menüs. Noch von Hand und nicht im Disc Creator.
+
+    python purereality/convert/game.py SPIEL LEVEL map1                       macht map1.prs (Bild) und map1.prg (Logik)
+    make -C purereality/dc live-disc SCENE=/pfad/map1.prs LOGIC=/pfad/map1.prg
+    make -C purereality/dc live-disc LEVELS="--level Menu /pfad/menu --level Map1 /pfad/map1"      mehrere Level, das erste beginnt
+
+Ergebnis: `build/purereality/live/gdi/disc.gdi`. Was fehlt oder ersetzt wurde, steht in der Ausgabe von `game.py` und auf der Konsole.
+
+| Spiel | Version | Was im Emulator läuft |
+|---|---|---|
+| Billie Bust Up, frühe Demo | 4.15 | Laufen, Springen, Fässer, Sammelstücke mit Zähler, Gegner, Pausenmenü |
+| Sword With Sauce, Alpha | 4.11 | Hauptmenü mit Auswahl, Start ins Level, Schwertkampf, Streife gehende und schießende Gegner, Tod |
+
+Grenzen: Es gibt keine Wegekarte, Gegner laufen geradeaus. Leblose Körper kippen als Ganzes um. Partikel, Decals und Waffenwechsel an der
+Hand fehlen, dichter Bewuchs wird ausgedünnt. Nicht jede Taste einer Tastatur findet einen Platz auf dem Pad. C++-Logik fehlt wie überall.
+Volle Level sind langsam: In „Map1“ mit 37 Gegnern dauert ein Bild etwa 40 bis 110 Millisekunden.
 
 ## Analyse
 
@@ -78,7 +98,7 @@ rechnet mit einem leeren Ergebnis weiter.
 - **Kann:** Variablen und Startwerte, Schleifen, Sprünge, Aufrufe, Ausgabeparameter, Strukturen, Arrays, Casts, Ereignisse mit
   Empfängern, `Delay`, Timer und die häufigsten Funktionen für Zahlen, Text, Vektoren und Arrays (`vm/natives.py`)
 - **Fehlt:** Bild, Ton, Animation und Physik, viele Bibliotheksfunktionen, Startwerte in der
-  Kurzform (siehe Konverter), Interfaces nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
+  Kurzform (siehe Konverter), Interfaces hier nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
 - **Geprüft:** Jede Funktion speichert ihre Länge auf der Disc und im Speicher. Bei allen 428 Funktionen aus echten Paketen
   kommen beide Zahlen genau heraus. Was die Befehle tun, prüfen die Tests an selbst erzeugten Klassen; ein Vergleich mit der
   Unreal Engine selbst steht noch aus
@@ -105,7 +125,7 @@ was im Original in C++ steckt, ohne an der Laufzeit etwas zu ändern. `demo/allt
     python purereality/vm/bprun.py SPIEL.pak KLASSE FUNKTION --logic LOGIK.prl
 
 Das Gerüst enthält Namen und leere Funktionen. Was sie tun sollen, weiß es nicht. Eigene Welten laufen so auf der Dreamcast; ein
-vollständiges fremdes Spiel mit ergänzter Logik ist noch nicht gelaufen.
+vollständiges fremdes Spiel mit ergänzter C++-Logik ist noch nicht gelaufen.
 
 ## Konverter
 
