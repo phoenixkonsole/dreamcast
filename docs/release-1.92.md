@@ -6,6 +6,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 
 ## English
 
+- **Doom 3:** in the intro the hangar was without roof, rock walls, towers, railings, crates and lamps when the shuttle lands. All of it is there now. The rock around the hangar and other very large models are lit correctly, before they were almost black
 - **Quake II** and **Kingpin:** every write to the memory card, also the automatic one at a change of the map, damaged other memory. In Kingpin the bar did not load any more with some memory cards. Corrected
 - **Enemy Territory:** the game was silent in all versions since 1.7. Now it has sound. Loading takes about 15 seconds longer because of it, measured with an imitated drive
 - **Medal of Honor** and **Spearhead:** look, speed, volume, music and subtitles are kept on the memory card (2 blocks)
@@ -26,6 +27,7 @@ Corrections since v1.91, and a much faster Sega Saturn emulator.
 
 ## Deutsch
 
+- **Doom 3:** Im Intro fehlten bei der Landung des Shuttles Dach, Felswände, Türme, Geländer, Kisten und Lampen des Hangars. Jetzt ist alles da. Der Fels um den Hangar und andere sehr große Modelle sind richtig beleuchtet, vorher waren sie fast schwarz
 - **Quake II** und **Kingpin:** Jedes Schreiben auf die Memory Card, auch das automatische beim Kartenwechsel, beschädigte fremden Speicher. In Kingpin lud mit manchen Memory Cards die Bar nicht mehr. Das ist behoben
 - **Enemy Territory:** Das Spiel war in allen Versionen seit 1.7 stumm. Jetzt hat es Ton. Das Laden dauert dadurch etwa 15 Sekunden länger, gemessen mit einem nachgeahmten Laufwerk
 - **Medal of Honor** und **Spearhead:** Blickrichtung, Tempo, Lautstärke, Musik und Untertitel bleiben auf der Memory Card gespeichert (2 Blöcke)

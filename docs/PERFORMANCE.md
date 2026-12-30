@@ -1386,6 +1386,21 @@ Verworfen: die Dekoration der Karte zusammenfassen (`--statics`). Das bringt hie
 2 % und kostet 390 KB freien Grafikspeicher. Auch gröbere Modelle lohnen nicht, die
 Vorlagen haben kaum Dreiecke übrig.
 
+### Der Hangar im Intro war fast leer
+
+Dach, Fels, Türme, Kisten und Lampen fehlten bei der Landung. Zwei Ursachen:
+
+- **Nachladen in einer Zwischensequenz:** Dann denken nur Entities, die zu ihr gehören
+  (`idGameLocal::RunFrame`), und erst dabei melden sie sich beim Renderer an. Auf dem PC
+  ist die Karte vorher ganz geladen. `idSegments` holt das jetzt nach: anmelden, drei
+  Schritte für Figuren (sonst Grundhaltung), zehn für bewegliche Kisten.
+- **Ein Licht für das ganze Modell:** Es galt an der Mitte des Modells, beim Fels weit
+  unter der Halle. Feste Modelle ab 400 Einheiten haben jetzt Licht je Eckpunkt aus dem
+  Konverter (`large_models` in `world.py`, 24 KB für `demo_mars_city1`).
+
+Das vollständige Bild kostet Tempo: Die 35 Sekunden im Hangar zeigen in Flycast rund 31
+statt 40 verschiedene Bilder pro Sekunde (gezählt in der Aufnahme).
+
 ### Zweiter Durchgang: Spiellogik und ferne Kleinteile
 
 Zu zweit 112 → 104 ms, allein 68 → 67 ms. Rund 70 % der Spiellogik waren die beiden
