@@ -28,6 +28,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
 | [Quake II](quake2/README.md) | die drei Level der freien Demo |
 | [Kingpin: Life of Crime](quake2/README.md) | die Level der PC-Demo in einem eigenen Programm, nur für Erwachsene |
+| [Aliens versus Predator](avp/README.md) | die Demos als Marine und als Alien auf einer Disc; nur nicht kommerziell, nur für Erwachsene |
 | [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für zwei Spieler |
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |

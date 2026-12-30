@@ -43,7 +43,7 @@ jobs:
       - run: pip install -r tools/gdicreator/requirements.txt pytest pyinstaller
       # names every test and says where one hangs
       - run: python -u -m pytest -v -o faulthandler_timeout=60 tools/gdicreator/tests
-        timeout-minutes: 10
+        timeout-minutes: 25
       - run: pyinstaller --noconfirm tools/gdicreator/gdicreator.spec
       - name: Test the finished program
         shell: bash

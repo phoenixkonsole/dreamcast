@@ -64,6 +64,10 @@ ENTRIES = (
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
           149, "Folder of the demo (pak1.pk3)", space="2 GB"),
+    Entry("avp", "Aliens versus Predator", DEMO, "Marine or Alien, both demos of 1999",
+          "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+          "Game by Rebellion. For non-commercial use only. For adults only.",
+          121, "Folder of a demo or of both, unpacked or as .zip"),
     Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
           "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
           70, "Folder of the demo (assets0.pk3)"),

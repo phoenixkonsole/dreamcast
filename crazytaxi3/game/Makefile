@@ -1,0 +1,27 @@
+# Test on the Dreamcast of what tools/convert.py made; the disc holds data of the demo and is only for yourself.
+#   source $KOS_BASE/environ.sh && make DATA=/folder/of/convert.py       -> ../../build/crazytaxi3/ct3demo.cdi and gdi/
+#   TOUR=1: goes through everything by itself, for tests
+B  := ../../build/crazytaxi3$(if $(TOUR),-tour)
+CF := -O3 -ffast-math -fno-finite-math-only -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -MMD -MP $(if $(TOUR),-DTOUR=$(TOUR))
+O  := $(addprefix $(B)/,main.o draw.o world.o)
+D  := BANK11.CTM BANK21.CTM BANK80.CTM BANK00.CTM WORLD.CTC START.CTG LOGO.CTS TITLE.CTS MENU.CTS DRIVER.CTS LOAD.CTS HUD.CTS
+
+all: $(B)/1ST_READ.BIN
+	@test -f "$(DATA)/START.CTG" || { echo "DATA=folder with the files of convert.py is missing"; false; }
+	@rm -rf $(B)/data && mkdir -p $(B)/data
+	cp $(addprefix $(DATA)/,$(D)) $(B)/data/
+	DC_COMPACT_GDI=1 python3 ../../racekit/tools/make_disc.py $< $(B)/data $(B) ct3demo "CONVERTER TEST" "Converter test"
+
+$(B)/%.o: %.c Makefile
+	@mkdir -p $(B)
+	kos-cc $(CF) -c $< -o $@
+
+$(B)/1ST_READ.BIN: $(O)
+	kos-cc -o $(B)/ct3.elf $^ -lm
+	sh-elf-objcopy -O binary -R .stack $(B)/ct3.elf $@
+
+clean:
+	rm -rf $(B)
+
+.PHONY: all clean
+-include $(O:.o=.d)
