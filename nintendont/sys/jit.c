@@ -44,10 +44,14 @@ void jit_table_set(void) {
 #define BLOCKS 10000
 #define LINKS 24000
 #define MOST 60                                     /* instructions in a block */
-#define PARTS 8
+#define PARTS 8                                     /* so many times a block goes on somewhere else */
 #define AT(p) ((u32)(p).w << 2)                      /* where this part is in memory */
 #define LOOK 5                                       /* times 32 words */
-typedef struct { u32 pc; u16 *code; u16 link, next; u8 mode, parts, dead, slow, doubt, pages; struct { u32 w : 21, n : 11; } part[PARTS]; u16 size; u32 sum, look, seen[LOOK]; } Block;      /* look, seen: what was looked at behind it, a bit for a word. dead: 1: its program is gone, 2: it is wrong. pages: its program is in more than one page of translated addresses */
+typedef struct { u32 w : 21, n : 11; } Part;
+typedef struct { u32 pc; u16 *code; u32 sum, look; u16 link, next, size; u8 mode, parts, looks, dead, slow, doubt, pages; } Block;      /* dead: 1: its program is gone, 2: it is wrong. pages: its program is in more than one page of translated addresses */
+/* Behind the code of a block and as long as needed: its parts, and what was looked at behind it from 'look' on, a bit for a word */
+static Part *part_of(const Block *b) { return (Part *)(((uintptr_t)(b->code + b->size) + 3) & ~(uintptr_t)3); }
+static u32 *seen_of(const Block *b) { return (u32 *)(part_of(b) + b->parts); }
 /* Blocks and their code are used in turns: when the space is full, only the oldest ones go. So both are in the order of their age,
  * from 'oldest' on, 'living' of them, and begin again at 1 and at code_base behind their last places */
 static Block *blocks; static int nblocks, oldest, living;      /* nblocks: the number of the next one */
@@ -1189,7 +1193,7 @@ static void evict(void) {
 	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
 	oldest = block_next(k); living--;
 }
-#define LONGEST 6000                                /* a block with all its exits is shorter */
+#define LONGEST 6200                                /* a block with all its exits is shorter */
 static int no_room(void) { return living >= BLOCKS - 2 || LINKS_FULL || o + LONGEST > code_limit; }
 static u32 evictions;
 #define STEPS 32                                    /* so much of the space is made free at once: what goes later may be used until then */
@@ -1220,11 +1224,12 @@ static void mark_line(u32 a) {
 	if (!(line_has[l >> 3] & bit)) { line_has[l >> 3] |= bit; lines[k].line = l; lines[k].sum = line_sum(a); }
 	else if (lines[k].line == l && lines[k].sum != line_sum(a)) lines[k].line = ~0u;
 }
-#define SEEN(b, a) for (int k_ = 0; k_ < LOOK; k_++) for (u32 m_ = (b)->seen[k_], a = ((b)->look + k_ * 32) << 2; m_; m_ >>= 1, a += 4) if (m_ & 1)
+#define SEEN(b, a) for (int k_ = 0; k_ < (b)->looks; k_++) for (u32 m_ = seen_of(b)[k_], a = ((b)->look + k_ * 32) << 2; m_; m_ >>= 1, a += 4) if (m_ & 1)
 static void mark_seen(const Block *b) { u32 l = ~0u; SEEN(b, a) if (a >> 5 != l) mark_line(a), l = a >> 5; }
 static u32 sum_of(const Block *b) {
-	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(AT(b->part[p])); for (int n = b->part[p].n; n > 0; n--) { x += *s++; y += x; } }
-	const u32 *s = &RAM32(b->look << 2); for (int k = 0; k < LOOK; k++, s += 32) { const u32 *w = s; for (u32 m = b->seen[k]; m; m >>= 1, w++) if (m & 1) { x += *w; y += x; } }
+	const Part *part = part_of(b); const u32 *seen = seen_of(b);
+	u32 x = 0, y = 0; for (int p = 0; p < b->parts; p++) { const u32 *s = &RAM32(AT(part[p])); for (int n = part[p].n; n > 0; n--) { x += *s++; y += x; } }
+	const u32 *s = &RAM32(b->look << 2); for (int k = 0; k < b->looks; k++, s += 32) { const u32 *w = s; for (u32 m = seen[k]; m; m >>= 1, w++) if (m & 1) { x += *w; y += x; } }
 	return y ^ (x << 13 | x >> 19);
 }
 /* A dead one stays in its list: often the same program comes back, and then it only has to be found again (see revive()) */
@@ -1263,12 +1268,12 @@ static void forget(u32 from, u32 to) {
 	from = lo; to = hi;                              /* whole lines: what is left over them afterwards is right as it is now */
 	Walk w = walk_from(from, to);
 	for (int i; (i = walk(&w)); ) {
-		Block *b = &blocks[i];
-		int in = 0; for (int p = 0; p < b->parts; p++) in |= AT(b->part[p]) < to && AT(b->part[p]) + b->part[p].n * 4 > from;
-		if (!in && (b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) in |= at < to && at + 4 > from;
+		Block *b = &blocks[i]; const Part *part = part_of(b);
+		int in = 0; for (int p = 0; p < b->parts; p++) in |= AT(part[p]) < to && AT(part[p]) + part[p].n * 4 > from;
+		if (!in && (b->look << 2) < to && ((b->look + b->looks * 32) << 2) > from) SEEN(b, at) in |= at < to && at + 4 > from;
 		if (in) { int p;
 			if (sum_of(b) != b->sum) forget_block(i);
-			else for (p = 0; p < b->parts; p++) for (u32 a = AT(b->part[p]) & ~31u; a < AT(b->part[p]) + b->part[p].n * 4; a += 32) mark_line(a);
+			else for (p = 0; p < b->parts; p++) for (u32 a = AT(part[p]) & ~31u; a < AT(part[p]) + part[p].n * 4; a += 32) mark_line(a);
 			if (!b->dead) mark_seen(b);
 		}
 	}
@@ -1276,8 +1281,8 @@ static void forget(u32 from, u32 to) {
 
 /* a page of translated addresses is somewhere else now */
 static int block_in(const Block *b, u32 from, u32 to) {
-	for (int p = 0; p < b->parts; p++) if (AT(b->part[p]) < to && AT(b->part[p]) + b->part[p].n * 4 > from) return 1;
-	if ((b->look << 2) < to && ((b->look + LOOK * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
+	const Part *part = part_of(b); for (int p = 0; p < b->parts; p++) if (AT(part[p]) < to && AT(part[p]) + part[p].n * 4 > from) return 1;
+	if ((b->look << 2) < to && ((b->look + b->looks * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
 	return 0;
 }
 static void moved(u32 frame) { Walk w = walk_from(frame, frame + 4096); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
@@ -1467,6 +1472,7 @@ int jit_wait(u32 top) {
 	}
 	no: if (n->pc != top) { n->pc = top; n->rest = 60; } n->rest++; return 0;
 }
+static Part part[MOST + 4];                         /* of the block that is made now, see part_of() */
 static u16 *build(u32 pc, Block *b) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
@@ -1588,29 +1594,28 @@ static u16 *build(u32 pc, Block *b) {
 	for (int i = 0, n; i < all; i += n) {           /* pieces that lie in one row */
 		u32 pc = ins[i].pc, a = code_place(pc), z = pc + 4; for (n = 1; i + n < all && ins[i + n].pc == z && z & 4095; n++) z += 4;
 		for (u32 l = a >> 5; l <= (a + n * 4 - 4) >> 5; l++) if (l != line) mark_line(l << 5), line = l;
-		int p = b->parts - 1; if (p >= 0 && AT(b->part[p]) + b->part[p].n * 4 == a) b->part[p].n += n; else if (b->parts < PARTS) { b->part[b->parts].w = a >> 2; b->part[b->parts++].n = n; }
+		int p = b->parts - 1; if (p >= 0 && AT(part[p]) + part[p].n * 4 == a) part[p].n += n; else { part[b->parts].w = a >> 2; part[b->parts++].n = n; }
 	}
-	b->look = look_at; if (looked) memcpy(b->seen, look_seen, sizeof look_seen); else memset(b->seen, 0, sizeof b->seen); mark_seen(b);
-	if (!nins) { b->part[0].w = code_place(pc) >> 2; b->part[0].n = 1; b->parts = 1; mark_line(code_place(pc)); }
+	if (!nins) { part[0].w = code_place(pc) >> 2; part[0].n = 1; b->parts = 1; mark_line(code_place(pc)); }
 	return begin;
 }
 
 static void reach_of(int i) {
-	const Block *b = &blocks[i]; u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = AT(b->part[p]), y = x + b->part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
+	const Block *b = &blocks[i]; const Part *part = part_of(b); u32 lo = ~0u, hi = 0; for (int p = 0; p < b->parts; p++) { u32 x = AT(part[p]), y = x + part[p].n * 4 - 1; if (x < lo) lo = x; if (y > hi) hi = y; }
 	SEEN(b, at) { if (at < lo) lo = at; if (at + 3 > hi) hi = at + 3; } reach[i].first = lo >> 8; reach[i].last = hi >> 8;
 	u16 *q = near_of(i); reach[i].next = *q; *q = i;
 }
 /* Is a dead block right again? Programs load parts of themselves in turns, with translated addresses also to another place each time */
 static int revive(int i, u32 at) {
-	Block *b = &blocks[i]; const u32 was = AT(b->part[0]), by = at - was;
+	Block *b = &blocks[i]; Part *part = part_of(b); const u32 was = AT(part[0]), by = at - was;
 	if ((b->pc & 0xC0000000) != 0x80000000) {
 		if (b->pages || by & 4095) return 0;
-		if (by && ((b->look << 2) + by >= rdram_size || (b->look << 2) + by + LOOK * 128 > rdram_size)) return 0;
+		if (by && ((b->look << 2) + by >= rdram_size || (b->look << 2) + by + b->looks * 128 > rdram_size)) return 0;
 	} else if (by) return 0;
-	for (int p = 0; p < b->parts; p++) b->part[p].w += by >> 2; b->look += (s32)by >> 2;
-	if (sum_of(b) != b->sum) { for (int p = 0; p < b->parts; p++) b->part[p].w -= by >> 2; b->look -= (s32)by >> 2; return 0; }
+	for (int p = 0; p < b->parts; p++) part[p].w += by >> 2; b->look += (s32)by >> 2;
+	if (sum_of(b) != b->sum) { for (int p = 0; p < b->parts; p++) part[p].w -= by >> 2; b->look -= (s32)by >> 2; return 0; }
 	b->dead = b->doubt = b->slow = 0; reach_of(i); jit_stats.again++;
-	for (int p = 0; p < b->parts; p++) for (u32 a = AT(b->part[p]) & ~31u; a < AT(b->part[p]) + b->part[p].n * 4; a += 32) mark_line(a);
+	for (int p = 0; p < b->parts; p++) for (u32 a = AT(part[p]) & ~31u; a < AT(part[p]) + part[p].n * 4; a += 32) mark_line(a);
 	mark_seen(b); return 1;
 }
 static Block *get(u32 pc) {
@@ -1628,9 +1633,12 @@ static Block *get(u32 pc) {
 	memset(keep, 0, sizeof keep); build_pc = pc; build_pages = 0;
 	{ int r = setjmp(too_long); if (r) o = from; if (r == 1) { most = most * 2 / 3; tries++; } }
 	c = tries < 9 ? build(pc, b) : NULL; if (!c) { o = from; return NULL; }
-	b->pc = pc; b->code = c; b->mode = w; b->sum = sum_of(b);
-	b->pages = build_pages; reach_of(nblocks); b->next = heads[h]; b->size = (int)(o - c); heads[h] = nblocks; nblocks = block_next(nblocks); living++; all_void = 0;
-	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += (o - c) * 2;
+	b->pc = pc; b->code = c; b->mode = w; b->size = (int)(o - c);
+	int first = 0, n = looked ? LOOK : 0; while (n && !look_seen[n - 1]) n--; while (first < n && !look_seen[first]) first++;
+	b->look = look_at + first * 32; b->looks = n - first; memcpy(part_of(b), part, b->parts * sizeof *part); memcpy(seen_of(b), look_seen + first, b->looks * 4);
+	o = (u16 *)(seen_of(b) + b->looks); b->sum = sum_of(b); mark_seen(b);
+	b->pages = build_pages; reach_of(nblocks); b->next = heads[h]; heads[h] = nblocks; nblocks = block_next(nblocks); living++; all_void = 0;
+	jit_flush_icache(from, (o - from) * 2); jit_stats.blocks++; jit_stats.bytes += b->size * 2;
 	return b;
 }
 /* one instruction, or a jump and what is behind it, by the interpreter: it wants upper halves and may leave some */
@@ -1757,7 +1765,7 @@ int jit_block_at(u32 pc) {
 	int lo = 0, hi = living - 1; while (lo < hi) { int m = (lo + hi + 1) / 2; u32 at = (u32)(uintptr_t)blocks[by_age(m)].code - first; if ((s32)at < 0) at += CODE_SIZE; if (at <= pc) lo = m; else hi = m - 1; }
 	return by_age(lo);
 }
-u32 jit_block(int i, int *n) { *n = 0; for (int p = 0; p < blocks[i].parts; p++) *n += blocks[i].part[p].n; return blocks[i].pc; }
+u32 jit_block(int i, int *n) { *n = 0; for (int p = 0; p < blocks[i].parts; p++) *n += part_of(&blocks[i])[p].n; return blocks[i].pc; }
 static u32 *reg_of(Frame *f, int n) {
 	static const u8 at[13] = { 16, 15, 18, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5 };     /* behind fr: fpul is 0 */
 	return n < 13 ? &f->fpul + at[n] : NULL;
@@ -1795,9 +1803,9 @@ void jit_fault(Frame *f) {
 	if (living) for (int k = jit_block_at(pc), once = 1; once; once = 0) {
 		Block *b = &blocks[k]; if ((u32)(uintptr_t)b->code > pc || (u32)(uintptr_t)(b->code + b->size) <= pc) continue;
 		if (b->slow++ < 2) break;                   /* once is no reason */
-		b->slow = 0;
-		for (int p = 0; p < b->parts; p++) for (int x = 0; x < b->part[p].n; x++) {
-			u32 op = RAM32(AT(b->part[p]) + x * 4), c = op >> 26, at = AT(b->part[p]) + x * 4;
+		b->slow = 0; const Part *part = part_of(b);
+		for (int p = 0; p < b->parts; p++) for (int x = 0; x < part[p].n; x++) {
+			u32 op = RAM32(AT(part[p]) + x * 4), c = op >> 26, at = AT(part[p]) + x * 4;
 			int kind = c == 32 || c == 36 || c == 40 ? 0 : c == 33 || c == 37 || c == 41 ? 1 : c == 35 || c == 43 || c == 39 || c == 49 || c == 57 || c == 55 || c == 63 || c == 53 || c == 61 ? 2 : 9;
 			if (kind != size || (c >= 40 && c != 49 && c != 53 && c != 55) != st) continue;
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
