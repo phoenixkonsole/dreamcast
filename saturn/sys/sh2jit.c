@@ -346,24 +346,38 @@ static void settle_from(const s8 *a) {     /* the waiting additions; leaves add[
 	}
 }
 /* A jump out of the block. It starts as a call of jit_link, which writes the target into the record behind it. */
-static void put_link(u32 target) {
+static void put_link(u32 target, u16 slot) {
 	u16 *at = o;
 	u32 rec = ((u32)(o + 3) + 3) & ~3;
 	E(0xD000 | (rec - (((u32)at + 4) & ~3)) >> 2);
-	E(0x400B); E(NOP);
+	E(0x400B); E(slot);
 	if ((u32)o & 2) E(NOP);
 	Exit *e = (Exit *)o;
 	e->literal = jit_link; e->target = target; e->next = NULL;
 	o = (u16 *)(e + 1);
 }
+/* To the address in r0. Behind the jump stands which line of jit_hash it was the last time; the line itself says whether that is right */
+static void put_jump(void) {
+	u16 *at = o++, *miss[2];
+	E(0x6196); E(0x3100); miss[0] = o; E(BF); E(0x4D15); miss[1] = o; E(BF); E(0x6192); E(0x412B); E(NOP);
+	for (int k = 0; k < 2; k++) branch_to(miss[k], o);
+	literal((u32)jit_jump, 1); E(0x410B); E(NOP);
+	if ((u32)o & 2) E(NOP);
+	*at = 0xD900 | ((u32)o - (((u32)at + 4) & ~3)) >> 2;
+	*(u32 *)o = (u32)jit_hash; o += 2;
+}
 static void leave_to(u32 pc, void *how) { literal(pc, 0); literal((u32)how, 1); E(0x412B); E(NOP); }
 static void put_exit(u32 target, u32 from, int cycles) {
+	if (target > from) {                     /* the cycles go behind the jump */
+		if (cycles > 128) { add_to(13, 128 - cycles); cycles = 128; }
+		put_link(target, cycles < 0 ? 0xED00 : cycles ? 0x7D00 | (-cycles & 255) : NOP); return;
+	}
 	if (cycles < 0) MOVI(0, 13); else add_to(13, -cycles);
-	if (target <= from) {                    /* only jumps back look at the clock */
+	{                    /* only jumps back look at the clock */
 		E(0x4D15);
 		Stub *s = stub(S_TIME, 12); s->pc = target; E(BF);
 	}
-	put_link(target);
+	put_link(target, NOP);
 }
 static void put_stubs(void) {
 	for (int i = 0; i < nstubs; i++) {       /* S_SIDE can add one */
@@ -1140,9 +1154,9 @@ static void kill_block(Block *k) {
 	const int h = k->pc << 2 >> 3 & ((1 << J_HASH) - 1);
 	if (jit_hash[h].pc == k->pc) jit_hash[h].pc = ~0u;
 	for (Exit *e = k->in; e; e = e->next) {      /* jumps to it ask again */
-		u16 *at = (u16 *)(((u32)e - 6) & ~3);
+		u16 *at = (u16 *)((u32)e - 6);
 		e->literal = jit_link;
-		while ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at++;
+		if ((at[0] & 0xF000) != 0xA000 && (at[0] & 0xFF00) != 0xD000) at--;      /* there was a nop before the record; what stands before the jump can be anything */
 		at[0] = 0xD000 | ((u32)e - (((u32)at + 4) & ~3)) >> 2; at[1] = 0x400B;
 		icache_sync_range((uintptr_t)at, 4);
 	}
@@ -1576,7 +1590,7 @@ static Block *translate_most(SH2_struct *sh, u32 pc, int most) {
 				add_to(13, -cyc);
 				int h = host_of[reg];
 				if (h >= 0) MOV(h, 0); else LDS(SLOT(reg), 0);
-				literal((u32)jit_jump, 1); E(0x412B); E(NOP);
+				put_jump();
 			}
 			ended = 1; break;
 		}
@@ -1646,7 +1660,7 @@ static void link_exit(Exit *e, Block *k) {
 	if (at[0] >> 8 != 0xD0) at--;                /* there was a nop before the record */
 	e->literal = to; e->next = k->in; k->in = e;
 	int d = to - at - 2;
-	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = NOP; }
+	if (d >= -2048 && d < 2048) { at[0] = 0xA000 | (d & 0xFFF); at[1] = at[2]; }     /* what stands behind the jump comes along */
 	else at[1] = 0x402B;
 	icache_sync_range((uintptr_t)at, 4);
 }
@@ -1884,10 +1898,7 @@ static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for 
 	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
-static void consider(SH2_struct *c) {
-	static u32 turn; u8 *f = failure(c, c->regs.PC);
-	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
-	if (*f >= 3 && (++turn & ((peek(c->regs.PC) & 0xF0FF) == 0x401B ? 7 : *f > 8 ? 255 : 63))) return;
+static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 	if (!dream) {
 		if (!(dream = calloc(1, sizeof *dream))) return;
 		dream->MappedMemoryReadByte = (void *)d_rb; dream->MappedMemoryReadWord = (void *)d_rw; dream->MappedMemoryReadLong = (void *)d_rl;
@@ -1957,6 +1968,12 @@ static void consider(SH2_struct *c) {
 	}
 	steps = *f + 1 + steps / 32; *f = steps < 255 ? steps : 255;      /* what took long is not tried again soon */
 }
+static inline void consider(SH2_struct *c) {        /* 20000 times a second, and nearly always there is nothing to do */
+	static u32 turn; u8 *f = failure(c, c->regs.PC);
+	if (!f[1]) { f[1] = 1; return; }           /* a loop comes by again, most other places do not */
+	if (*f >= 3) { const u32 t = ++turn; if (t & 7 || (t & (*f > 8 ? 255 : 63) && (peek(c->regs.PC) & 0xF0FF) != 0x401B)) return; }
+	look_closer(c, f);
+}
 static int asleep(SH2_struct *c, u32 cycles) {
 	Nap *k = nap + (c == SSH2);
 	if (!k->pc) return 0;
@@ -1987,20 +2004,26 @@ static int asleep(SH2_struct *c, u32 cycles) {
 	return 0;
 }
 FASTCALL void jit_exec(SH2_struct *c, u32 cycles) {
-	Exit *link = NULL;
-	interrupts(c);
-	if (asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
-	c->jit[0] = -1; nap[c == SSH2].still = 0;
+	Exit *link = NULL; Nap *const mine = nap + (c == SSH2); int first = 1;
+	if (c->NumberOfInterrupts) interrupts(c);
+	if (mine->pc && asleep(c, cycles)) { sleeps: if ((s32)c->cycles < (s32)cycles) c->cycles = cycles; return; }
+	c->jit[0] = -1; mine->still = 0;
 	while ((s32)c->cycles < (s32)cycles) {
 		const u32 pc = c->regs.PC;
+		const int h = pc >> 1 & ((1 << J_HASH) - 1); void *code;
+		/* As a jump to an address known only now does it. Only to begin with: a guarded block that fits in none of its
+		 * variants comes back to the same address, for block_at to make another */
+		if (first && jit_hash[h].pc == pc) { first = 0; code = jit_hash[h].code; goto known_code; }
+		first = 0;
 		if (!host_page(pc)) { if (pc != 0x480 || !yabsys.emulatebios || !BiosHandleFunc(c)) step(c); interrupts(c); link = NULL; if (nap[c == SSH2].pc == c->regs.PC && asleep(c, cycles)) goto sleeps; continue; }
 		const int flushes = jit_stats.flushes;
 		Block *k = block_at(c, pc);
 		if (!k) { step(c); continue; }
 		if (link && flushes == jit_stats.flushes) link_exit(link, k);
-		link = NULL;
+		link = NULL; code = ENTRY(k);
+	known_code:
 		c->regs.jT = c->regs.SR.part.T;
-		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, ENTRY(k), HighWram);
+		c->cycles = cycles - jit_enter((u8 *)&c->regs + J_REGS, cycles - c->cycles, code, HighWram);
 		c->regs.SR.part.T = c->regs.jT;
 		switch (c->jit[0]) {
 		case LEAVE_INTERP: {

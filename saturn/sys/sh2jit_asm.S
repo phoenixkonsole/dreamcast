@@ -161,25 +161,30 @@ _jit_copy:
 	.align 2
 c_copy:	.long	_jit_c_copy
 
-! a jump to an address known only now, in r0
+! a jump to an address known only now, in r0, that is not where it went the last time: its line of the table goes into the long behind the call
 	.align 5
 	.global _jit_jump
 _jit_jump:
 	cmp/pl	r13
-	bf/s	1f
+	bf/s	2f
 	mov	r0,r1
 	shll2	r1
 	mov.l	c_hmask,r9
 	and	r9,r1
 	mov.l	c_hash,r9
 	add	r9,r1
-	mov.l	@r1+,r9
+	mov.l	@r1,r9
 	cmp/eq	r0,r9
-	bf	1f
-	mov.l	@r1,r1
+	bf	2f
+	sts	pr,r9
+	add	#3,r9
+	mov	#-4,r0
+	and	r0,r9
+	mov.l	r1,@r9
+	mov.l	@(4,r1),r1
 	jmp	@r1
 	nop
-1:	bra	_jit_leave
+2:	bra	_jit_leave
 	mov	#LEAVE_TIME,r1
 	.align 2
 c_hmask:	.long	((1 << J_HASH) - 1) << 3
