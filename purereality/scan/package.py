@@ -12,8 +12,8 @@ from pak import PakError, Reader
 
 MAGIC, NATIVE, NET, END_OF_SCRIPT = 0x9E2A83C1, 0x400, 0x40, 0x53
 Import = namedtuple("Import", "package kind outer name")
-Export = namedtuple("Export", "kind outer name size offset")
-Script = namedtuple("Script", "name memory code flags")         # memory: bytes once loaded
+Export = namedtuple("Export", "kind outer name size offset parent")
+Script = namedtuple("Script", "name memory code flags start")   # memory: bytes once loaded; start: where the code is in the object
 
 
 class Package:
@@ -99,11 +99,13 @@ class Package:
 
     def _export(self, r: Reader, stride: int) -> Export:
         kind = r.get("i")
-        r.take(8 if stride >= 96 else 4)            # what it is derived from; later also its template
+        parent = r.get("i")
+        if stride >= 96:
+            r.take(4)                           # its template
         outer, name = r.get("i"), self._name(r)
         r.take(4)
         size, offset = r.get("qq" if stride >= 104 else "ii")
-        return Export(kind, outer, name, size, offset)
+        return Export(kind, outer, name, size, offset, parent)
 
     def name_of(self, i: int) -> str:
         """Name of an object: above 0 its own, below 0 an import."""
@@ -135,14 +137,28 @@ class Package:
         found, failed = [], []
         for e in self.exports:
             if self.name_of(e.kind) in ("Function", "DelegateFunction", "SparseDelegateFunction"):
-                s = find_script(e.name, self.body(e, head, rest))
+                s = self.script(e.name, self.body(e, head, rest))
                 (found if s else failed).append(s or e.name)
         return found, failed
 
 
-def find_script(name: str, b: bytes) -> Script | None:
+    def script(self, name: str, body: bytes) -> Script | None:
+        found = find_scripts(name, body)
+        if len(found) > 1:                      # numbers that fit by chance; only the true code can be taken apart
+            from kismet import decode_any
+            for s in found:
+                try:
+                    decode_any(self, s.code, s.memory)
+                    return s
+                except PakError:
+                    pass
+        return found[0] if found else None
+
+
+def find_scripts(name: str, b: bytes) -> list[Script]:
     """What stands before the code differs from version to version, what follows does not: flags (4 bytes), for
     network functions 2 more, then the function of the event graph and the place in it (8). So look from the end."""
+    out = []
     for tail in (12, 14):
         end = len(b) - tail
         if end < 8:
@@ -154,7 +170,7 @@ def find_script(name: str, b: bytes) -> Script | None:
             for at in range(end - 9, -1, -1):
                 memory, size = struct.unpack_from("<ii", b, at)
                 if size == end - at - 8 and size <= 8 * memory and memory <= 8 * size + 64:
-                    return Script(name, memory, b[at + 8:end], flags)
-        if b[end - 8:end] == bytes(8):          # no code: native, or only a signature
-            return Script(name, 0, b"", flags)
-    return None
+                    out.append(Script(name, memory, b[at + 8:end], flags, at + 8))
+        elif b[end - 8:end] == bytes(8):        # no code: native, or only a signature
+            out.append(Script(name, 0, b"", flags, end))
+    return out

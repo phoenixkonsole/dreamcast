@@ -4,7 +4,7 @@ Eine eigene Laufzeit für die Dreamcast, die Inhalte und Blueprint-Bytecode von 
 ausführen soll, dazu ein Konverter für den PC. Sie ist allgemein gehalten und nicht für ein bestimmtes Spiel gemacht.
 PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enthält keinen Code der Unreal Engine.
 
-**Stand: Es gibt nur das Analysewerkzeug (Schritt 1). Auf der Dreamcast läuft noch nichts.**
+**Stand: Es gibt das Analysewerkzeug und einen ersten Interpreter für den PC. Auf der Dreamcast läuft noch nichts.**
 
 - Du brauchst deine eigenen Spieldateien. Hier liegen keine, und keine werden geladen.
 - Verschlüsselte Pakete werden gemeldet, nicht geöffnet.
@@ -13,7 +13,7 @@ PureReality ist ein unabhängiges Projekt ohne Verbindung zu Epic Games und enth
 | Schritt | Inhalt | Stand |
 |---|---|---|
 | 1 | Pakete lesen, Inhalt und Anteil der Logik zeigen | fertig, Grenzen siehe unten |
-| 2 | Interpreter für den Bytecode | offen |
+| 2 | Interpreter für den Bytecode, zuerst am PC | läuft, viele Funktionen der Engine fehlen noch |
 | 3 | Konverter für Modelle, Texturen, Animationen, Töne | offen |
 | 4 | Laufzeit auf der Dreamcast, Einbau in den Creator | offen |
 
@@ -38,4 +38,24 @@ Die Ausgabe zeigt:
 - Geprüft an 59 einzelnen echten Paketen und an einem ganzen gepackten Spiel (`.pak` der Unreal Engine 4.12:
   [UE4-SteamVR-Fundamentals](https://github.com/1runeberg/UE4-SteamVR-Fundamentals), MIT). Neuere `.pak` bisher nur an selbst erzeugten
 
-Tests: `python -m pytest purereality/scan/tests`
+## Interpreter
+
+Führt Funktionen von Blueprint-Klassen am PC aus. Er ist das Vorbild für die spätere Fassung auf der Dreamcast: Er soll
+stimmen und nachprüfbar sein, nicht schnell.
+
+    python purereality/vm/bprun.py SPIEL.pak                                Klassen und Funktionen zeigen
+    python purereality/vm/bprun.py SPIEL.pak KLASSE FUNKTION --code         eine Funktion zerlegt zeigen
+    python purereality/vm/bprun.py SPIEL.pak KLASSE FUNKTION [WERTE] --lenient --time 5
+
+Ohne `--lenient` hält er an, sobald eine Funktion der Engine oder des Spiels fehlt. Mit `--lenient` zählt er sie und
+rechnet mit einem leeren Ergebnis weiter.
+
+- **Kann:** Variablen und Startwerte, Schleifen, Sprünge, Aufrufe, Ausgabeparameter, Strukturen, Arrays, Casts, Ereignisse mit
+  Empfängern, `Delay`, Timer und die häufigsten Funktionen für Zahlen, Text, Vektoren und Arrays (`vm/natives.py`)
+- **Fehlt:** alles, was eine Welt braucht (Actors, Eingabe, Bild, Ton, Physik), viele Bibliotheksfunktionen, Startwerte in der
+  Kurzform ab 4.25, Interfaces nur ohne Prüfung. `SwitchValue` ist eingebaut, aber nicht eigens getestet
+- **Geprüft:** Jede Funktion speichert ihre Länge auf der Disc und im Speicher. Bei allen 428 Funktionen aus echten Paketen
+  kommen beide Zahlen genau heraus. Was die Befehle tun, prüfen die Tests an selbst erzeugten Klassen; ein Vergleich mit der
+  Unreal Engine selbst steht noch aus
+
+Tests: `python -m pytest purereality/scan/tests purereality/vm/tests`

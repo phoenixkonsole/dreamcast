@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ue4scan  # noqa: E402
-from package import NET, Package, find_script  # noqa: E402
+from package import NET, Package, find_scripts  # noqa: E402
 from pak import Encrypted, Pak, PakError  # noqa: E402
 
 P = struct.pack
@@ -131,10 +131,10 @@ def test_damaged(tmp_path):
 @pytest.mark.parametrize("flags", [0, NET])
 @pytest.mark.parametrize("memory", [25, 43, 90])
 def test_script(flags, memory):
-    s = find_script("F", make_function(CODE, memory, flags))
+    s, = find_scripts("F", make_function(CODE, memory, flags))
     assert (s.code, s.memory, s.flags) == (CODE, memory, flags)
-    assert find_script("F", make_function(b"", 0, flags)).code == b""
-    assert find_script("F", b"\x11" * 60) is None
+    assert find_scripts("F", make_function(b"", 0, flags))[0].code == b""
+    assert find_scripts("F", b"\x11" * 60) == []
 
 
 @pytest.mark.parametrize("loose", [False, True])
