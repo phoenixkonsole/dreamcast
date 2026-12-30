@@ -1001,17 +1001,28 @@ void rdp_triangle(const Point *a, const Point *b, const Point *c, int tile, int 
 
 /* the same for many at once: everything that does not change between them stays in registers */
 struct Same rdp_same;
+/* -1: never, 0: not yet, 1: yes, 2: only without perspective */
 int rdp_same_look(int tile, int textured, int shaded) {
-	if (!using_z() || !is_screen()) return -1;
-	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1) || rdp.cimg.addr != scene.addr || !decided || skipping || line_age != frame_no || draw_looks != my_look) return 0;
-	rdp_same.most = near_iw > 1 && nearest < near_iw ? nearest : near_iw; rdp_same.solid = st.solid; rdp_same.stamp = stamp; return 1;
+	if (!is_screen()) return -1;
+	if (rdp.dirty || st.tile != tile || st.flat_one != (4 | textured | shaded << 1) || rdp.cimg.addr != scene.addr || !decided || skipping || draw_looks != my_look) return 0;
+	rdp_same.most = near_iw > 1 && nearest < near_iw ? nearest : near_iw; rdp_same.solid = st.solid; rdp_same.stamp = stamp; return using_z() && line_age != frame_no ? 2 : 1;
 }
 void rdp_same_colour(Point *p) { colours(p, &p->argb, &p->oargb); p->stamp = stamp; }
 void rdp_same_draw(const Point **v, int n) {
-	float scale = base_of_depth() * DEEP / near_iw; if ((rdp.lo >> 10 & 3) == 3) scale *= 1.0005f;
+	const int z = using_z(); float scale = 0; if (z) { scale = base_of_depth() * DEEP / near_iw; if ((rdp.lo >> 10 & 3) == 3) scale *= 1.0005f; if (line_age != frame_no) line_age = 0; }
 	float *w = (float *)draw_room(n * 3); stats.tris += n; draw_done(n * 3); things_(); scene.things += n - 1;
 	const float us = st.us, vs = st.vs, uo = st.uo, vo = st.vo, xk = xs, yk = ys, far_ = zfit * near_iw; const int solid = st.solid;
-	for (; n; n--) for (int i = 3; i; i--) {
+	if (!z) for (; n; n--) {                        /* each one nearer than the last */
+		const float base = order(), by = base / near_iw;
+		for (int i = 3; i; i--) {
+			const float *q = &(*v++)->x; float x = *q++, y = *q++, iw = *q++, tu, tv; q++; tu = *q++; tv = *q++;
+			__builtin_prefetch(w + 8);
+			*(u32 *)w = i == 1 ? END : VERTEX; w++; *w++ = x * xk; *w++ = y * yk;
+			*w++ = iw > 0 ? by * iw : base; *w++ = tu * us + uo; *w++ = tv * vs + vo;
+			if (solid) { *(u32 *)w = solid_argb; w++; *(u32 *)w = solid_oargb; w++; } else { const u32 *c = (const u32 *)(q + 6); *(u32 *)w = *c++; w++; *(u32 *)w = *c; w++; }
+		}
+	}
+	else for (; n; n--) for (int i = 3; i; i--) {
 		const float *q = &(*v++)->x; float x = *q++, y = *q++, iw = *q++, deep = *q++, tu = *q++, tv = *q++;
 		__builtin_prefetch(w + 8);
 		*(u32 *)w = i == 1 ? END : VERTEX; w++; *w++ = x * xk; *w++ = y * yk;
