@@ -155,7 +155,7 @@ class CostModel:
 
     def solid_bounds(self, kv: dict[str, str]) -> np.ndarray | None:
         """min and max of a door, lift or fixture made of a model file, where it
-        stands in the map; None for all other entities"""
+        stands in the map, a lift on all its floors; None for all other entities"""
         d = dict(self.defs.resolve(kv.get("classname", "")))
         d.update(kv)
         name = d.get("model", "").lower().replace("\\", "/")
@@ -168,7 +168,8 @@ class CostModel:
             return None
         turn = np.eye(3, dtype=np.float32)
         try:
-            place = np.array(d.get("origin", "0 0 0").split(), np.float32).reshape(3)
+            stops = [d.get("origin", "0 0 0"), *(v for k, v in d.items() if k.lower().startswith("floorpos_"))]
+            stops = np.array([v.split() for v in stops], np.float32).reshape(-1, 3)
             if "rotation" in d:
                 turn = np.array(d["rotation"].split(), np.float32).reshape(3, 3)
             elif d.get("angle"):
@@ -176,8 +177,8 @@ class CostModel:
                 turn = np.array(((np.cos(a), np.sin(a), 0), (-np.sin(a), np.cos(a), 0), (0, 0, 1)), np.float32)
         except ValueError:
             return None
-        corners = np.array([[b[x], b[1 + y], b[2 + z]] for x in (0, 3) for y in (0, 3) for z in (0, 3)]) @ turn + place
-        return np.concatenate([corners.min(0), corners.max(0)])
+        corners = np.array([[b[x], b[1 + y], b[2 + z]] for x in (0, 3) for y in (0, 3) for z in (0, 3)]) @ turn
+        return np.concatenate([corners.min(0) + stops.min(0), corners.max(0) + stops.max(0)])
 
     def mesh(self, name: str) -> int:
         return int(MESH_FACTOR * self.size(name))

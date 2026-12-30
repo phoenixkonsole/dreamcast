@@ -95,5 +95,7 @@ def test_bounds_of_a_door_from_a_model_file():
     assert cm.solid_bounds({**door, "model": "models/d.ase"}).tolist() == [100, 200, 16, 110, 202, 96]
     assert cm.solid_bounds({**door, "rotation": "-1 0 0 0 -1 0 0 0 1"}).tolist() == [90, 198, 16, 100, 200, 96]
     assert np.allclose(cm.solid_bounds({**door, "angle": "90"}), [98, 200, 16, 100, 210, 96], atol=.01)
+    lift = {**door, "floorPos_1": "100 200 16", "floorPos_2": "100 200 416"}
+    assert cm.solid_bounds(lift).tolist() == [100, 200, 16, 110, 202, 496]
     for other in ({"classname": "light"}, {"solid": "0"}, {"noclipmodel": "1"}, {"model": "models/none.lwo"}):
         assert cm.solid_bounds({**door, **other}) is None
