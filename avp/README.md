@@ -59,6 +59,9 @@ scripts/test-avp.sh ZIEL NAME "100-102:A =300 !400" 60
 cd tools/gdicreator && python3 -m pytest tests/test_avp.py
 ```
 
+Für Videos spielt mit `make -C avp dc OUT=../build/avpf EXTRA=-DA_FILM` ein Autopilot (`sys/a_film.c`). Die Orte stehen in
+`PLAN="ms:Raum,Eingang ..."` für `make-disc.sh`; in den normalen Programmen ist davon nichts enthalten.
+
 | Ordner | Inhalt |
 |---|---|
 | `sys/` | Dreamcast: Start, Bild (PowerVR2), Ton (AICA), Dateien, Memory Card, eigene Texte |

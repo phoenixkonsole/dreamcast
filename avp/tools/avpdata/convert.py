@@ -573,7 +573,14 @@ def _add_missing(folders: dict[str, dict[str, bytes]]):
     if menus is None or common is None:
         raise DataError("the pictures of the menu are not there")
     if "graphics\\common\\aa_font.rim" not in everything:
-        common["graphics\\Common\\aa_font.RIM"] = _letters(read_rim(everything["graphics\\menus\\introfont.rim"]))
+        # the Marine demo; its font has ^ in the place of the apostrophe: a comma at the top instead
+        tall = read_rim(everything["graphics\\menus\\introfont.rim"]).copy()
+        if len(tall) > 13 * 21:
+            comma = tall[1 + 12 * 21:12 * 21 + 21].copy()
+            rows = np.flatnonzero(comma[..., :3].max((1, 2)))
+            tall[1 + 7 * 21:7 * 21 + 21] = np.roll(comma, -int(rows[0]) if len(rows) else 0, 0)
+            menus[next(k for k in menus if k.lower() == "graphics\\menus\\introfont.rim")] = tall
+        common["graphics\\Common\\aa_font.RIM"] = _letters(tall)
     if "graphics\\menus\\fractal.rim" not in everything:
         menus["graphics\\Menus\\fractal.RIM"] = everything["graphics\\common\\cloudy.rim"]
     for name, side, w in (("left", -1, 18), ("middle", 0, 640), ("right", 1, 18)):

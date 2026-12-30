@@ -91,12 +91,19 @@ int main( int argc, char **argv )
 	thd_join( thd_create_ex( &attr, game, NULL ), NULL );
 	return 0;
 }
+#ifdef A_FILM
+static const char *film;
+const char *A_FilmPlan( void ) { return film; }
+#endif
 void A_SysInit( void )
 {
 #ifdef A_WATCH
 	thd_create( 1, watch, thd_get_current() );
 #endif
 	steps = text( "/cd/avp.steps" );
+#ifdef A_FILM
+	film = text( "/cd/avp.plan" );
+#endif
 	A_SaveInit();
 	readNote();
 }
