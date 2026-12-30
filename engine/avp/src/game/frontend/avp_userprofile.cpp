@@ -101,6 +101,7 @@ static void EmptyUserProfilesList(void)
 	}
 }
 
+extern int A_Difficulty, A_DifficultyGiven;
 extern int SaveUserProfile(AVP_USER_PROFILE *profilePtr)
 {
 	char *filename = new char [strlen(USER_PROFILES_PATH)+strlen(profilePtr->Name)+strlen(USER_PROFILES_SUFFIX)+1];
@@ -113,6 +114,7 @@ extern int SaveUserProfile(AVP_USER_PROFILE *profilePtr)
 	if (!file) return 0;
 	
 	SaveSettingsToUserProfile(profilePtr);
+	A_DifficultyGiven = 0;
 	
 	fwrite(profilePtr,sizeof(AVP_USER_PROFILE),1,file);
 	fclose(file);
@@ -274,6 +276,8 @@ static void SetDefaultProfileOptions(AVP_USER_PROFILE *profilePtr)
 			
 extern void GetSettingsFromUserProfile(void)
 {
+	if (!A_DifficultyGiven && UserProfilePtr->Padding[5] >= 1 && UserProfilePtr->Padding[5] <= 3)
+		A_Difficulty = UserProfilePtr->Padding[5] - 1;
 	RequestedGammaSetting = UserProfilePtr->GammaSetting;
 	MenuTextScale = (UserProfilePtr->Padding[0] >= 1 && UserProfilePtr->Padding[0] <= 3)
 		? (UserProfilePtr->Padding[0] - 1) : 0;
@@ -322,6 +326,7 @@ extern void SaveSettingsToUserProfile(AVP_USER_PROFILE *profilePtr)
 	profilePtr->Padding[2] = (char)(OpenGLMultisampleSamples + 1);
 	profilePtr->Padding[3] = 'B';
 	profilePtr->Padding[4] = 'L';
+	profilePtr->Padding[5] = (char)(A_Difficulty + 1);
 	profilePtr->Padding[6] = 'D';
 	profilePtr->Padding[7] = 'L';
 	profilePtr->Padding[8] = AVP_DynamicLightingEnabled ? '1' : '0';

@@ -209,8 +209,11 @@ static void place( int a, int *volume, int *pan )
 			*pan = 128 + (int)( side * 100 );
 		}
 	}
+	else
+		v = v * 3 / 4;     /* VOLUME_PLAT2DSCALE of the original */
 	v = v * global / VOLUME_MAX;
-	*volume = v < 0 ? 0 : v > 127 ? 255 : v * 2;
+	/* the sounds are loud and the chip cuts off a sum that is too large, so not the full 255 */
+	*volume = v < 0 ? 0 : v > 127 ? 178 : v * 7 / 5;
 }
 static int start( int a )
 {
@@ -234,6 +237,9 @@ static int start( int a )
 	voice[a].start = now;
 	voice[a].length = (int)( s->frames * 1000LL / ( voice[a].rate ? voice[a].rate : 1 ) );
 	place( a, &voice[a].volume, &voice[a].pan );
+#ifdef A_HEAR
+	printf( "[HEAR] %d ms: sound %d volume %d of %d%s%s, %d frames\n", now, ActiveSounds[a].soundIndex, voice[a].volume, ActiveSounds[a].volume, ActiveSounds[a].threedee ? " 3d" : "", voice[a].loop ? " loop" : "", s->frames );
+#endif
 	AC_Play( i, s->at, s->frames, voice[a].loop, voice[a].rate, voice[a].volume, voice[a].pan );
 	return 1;
 }

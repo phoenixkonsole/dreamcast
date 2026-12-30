@@ -144,8 +144,22 @@ int GetGameFileAttributes( const char *name, int type )
 }
 int DeleteGameFile( const char *name ) { return 0; }
 int CreateGameDirectory( const char *name ) { return 0; }
-void *OpenGameDirectory( const char *name, const char *pattern, int type ) { return NULL; }
-GameDirectoryFile *ScanGameDirectory( void *d ) { return NULL; }
+/* only asked for the profiles of the players; there is one, "player.prf", and it goes before the empty one of now */
+static int listed;
+void *OpenGameDirectory( const char *name, const char *pattern, int type )
+{
+	FILE *f = A_SaveOpen( "User_Profiles/player.prf", 0 );
+	if ( !f )
+		return NULL;
+	fclose( f );
+	listed = 0;
+	return &listed;
+}
+GameDirectoryFile *ScanGameDirectory( void *d )
+{
+	static GameDirectoryFile one = { "player.prf", FILEATTR_READABLE, 0x7fffffff };
+	return listed++ ? NULL : &one;
+}
 int CloseGameDirectory( void *d ) { return 0; }
 int SetGameDirectories( const char *l, const char *g ) { return 0; }
 void InitGameDirectories( char *a, char *d ) { }

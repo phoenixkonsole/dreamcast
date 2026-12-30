@@ -258,7 +258,7 @@ void AC_Stop( int ch ) { order( ch, AICA_CH_CMD_STOP, 0, 0, 0, 0, 0, 0 ); }
 
 /* ---- the other demo is a program of its own. A note for it stays in memory that IP.BIN used and
  * nobody uses now: start at once, and how difficult. */
-extern int A_Difficulty;
+extern int A_Difficulty, A_DifficultyGiven;
 #define NOTE ( (volatile uint32_t *)0x8c00f000 )
 #define NOTE_SAYS 0x41765021
 static void readNote( void )
@@ -266,6 +266,7 @@ static void readNote( void )
 	if ( NOTE[0] == NOTE_SAYS && NOTE[1] < 3 )
 	{
 		A_Difficulty = NOTE[1];
+		A_DifficultyGiven = 1;
 		atOnce = 1;
 	}
 	NOTE[0] = 0;

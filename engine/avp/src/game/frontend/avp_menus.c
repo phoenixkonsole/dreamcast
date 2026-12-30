@@ -2854,6 +2854,7 @@ static void InteractWithMenuElement(enum AVPMENU_ELEMENT_INTERACTION_ID interact
 				AvPMenus.MenusState = MENUSSTATE_STARTGAME;
 				AvP.PlayerType = I_Marine;
 				AvP.Difficulty = A_Difficulty;
+				SaveUserProfile(UserProfilePtr);
 				SetLevelToLoad(AVP_ENVIRONMENT_INVASION);
 			}
 			break;
@@ -2880,6 +2881,7 @@ static void InteractWithMenuElement(enum AVPMENU_ELEMENT_INTERACTION_ID interact
 				AvPMenus.MenusState = MENUSSTATE_STARTGAME;
 				AvP.PlayerType = I_Alien;
 				AvP.Difficulty = A_Difficulty;
+				SaveUserProfile(UserProfilePtr);
 				SetLevelToLoad(AVP_ENVIRONMENT_INVASION_A);
 			}
 			break;

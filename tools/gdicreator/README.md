@@ -11,7 +11,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Aliens versus Predator](#aliens-versus-predator), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
@@ -186,6 +186,24 @@ python tools/gdicreator/gdicreator.py --kingpin OUTPUT --gdi
 ```
 
 After changes to one of the two: `make -C quake2 creator creator-pc SDL=FOLDER`.
+
+### Aliens versus Predator
+
+The creator downloads the Marine Demo and the Alien Demo of 1998 and 1999 (121 MB together) from
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), checks their SHA-256 and puts both on one disc. Before that
+it shows the terms, which you have to accept. Nothing in the archives is run. You can also give a folder with one demo or both,
+unpacked or as `.zip`. Converting takes seconds.
+
+The game is by Rebellion. Its source code, and so the disc, is for **non-commercial use only**. For adults only. Tested in Flycast
+only, not on a real console, and the full version does not work. The images contain data of the demos and are only for yourself.
+Controls and state: [avp/README.md](../../avp/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --avp OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --avp OUTPUT DEMOS --cdi
+```
+
+After changes: `make -C avp creator`.
 
 ### Wolfenstein: Enemy Territory
 
@@ -492,7 +510,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Aliens versus Predator](#aliens-versus-predator-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
@@ -670,6 +688,24 @@ python tools/gdicreator/gdicreator.py --kingpin ZIEL --gdi
 ```
 
 Nach Änderungen an einem der beiden: `make -C quake2 creator creator-pc SDL=ORDNER`.
+
+### Aliens versus Predator
+
+Der Creator lädt die Marine Demo und die Alien Demo von 1998 und 1999 (zusammen 121 MB) von
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), prüft ihre SHA-256 und bringt beide auf eine Disc. Vorher
+zeigt er die Bedingungen, denen du zustimmen musst. Aus den Archiven wird nichts ausgeführt. Es geht auch mit einem Ordner, in dem
+eine Demo oder beide liegen, ausgepackt oder als `.zip`. Das Umwandeln dauert Sekunden.
+
+Das Spiel ist von Rebellion. Sein Quelltext und damit die Disc sind **nur für nicht kommerzielle Nutzung**. Nur für Erwachsene. Nur in
+Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten der Demos und sind nur für
+dich selbst. Steuerung und Stand: [avp/README.md](../../avp/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --avp ZIEL --gdi
+python tools/gdicreator/gdicreator.py --avp ZIEL DEMOS --cdi
+```
+
+Nach Änderungen: `make -C avp creator`.
 
 ### Wolfenstein: Enemy Territory
 

@@ -55,3 +55,14 @@ $(OUT)/dc/alien.elf: $(dc_alien_OBJ)
 $(OUT)/dc/%.elf:
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
+
+# the programs and what else the disc creator needs (tools/gdicreator)
+CREATOR := ../tools/gdicreator/resources/avp
+creator: dc
+	@mkdir -p $(CREATOR)
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/marine.elf $(CREATOR)/MARINE.BIN
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/alien.elf $(CREATOR)/ALIEN.BIN
+	$(KOS_BASE)/utils/makeip/makeip -f -g "ALIENS VS PREDATOR" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
+	cp LICENSE $(CREATOR)/LICENCE.TXT
+	chmod 644 $(CREATOR)/*
+.PHONY: creator

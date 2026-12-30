@@ -11,7 +11,7 @@ static const struct { short number; const char *text; } own[] = {
 	{ TEXTSTRING_DIFFICULTY_LEVEL, "Difficulty" },
 	{ TEXTSTRING_DIFFICULTY_EASY, "Training" },
 	{ TEXTSTRING_DIFFICULTY_MEDIUM, "Realistic" },
-	{ TEXTSTRING_DIFFICULTY_HARD, "Director's Cut" },
+	{ TEXTSTRING_DIFFICULTY_HARD, "Directors Cut" },
 	{ TEXTSTRING_AVOPTIONS_TITLE, "Picture and Sound" },
 	{ TEXTSTRING_AVOPTIONS_GAMMASETTING, "Brightness" },
 	{ TEXTSTRING_AVOPTIONS_EFFECTSVOLUME, "Volume" },

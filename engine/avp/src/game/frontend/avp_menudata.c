@@ -54,7 +54,7 @@ extern AVPMENU_ELEMENT* AvPMenu_Multiplayer_LoadConfig;
 extern AVPMENU_ELEMENT* AvPMenu_Multiplayer_LoadIPAddress;
 
 #if MARINE_DEMO || ALIEN_DEMO
-int A_Difficulty = 1;
+int A_Difficulty = 1, A_DifficultyGiven = 0;	/* given: by the other demo, counts more than the profile */
 static AVPMENU_ELEMENT AvPMenu_MainMenu[] =
 {
 #if MARINE_DEMO

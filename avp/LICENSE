@@ -1,0 +1,41 @@
+Aliens versus Predator for the Dreamcast consists of two parts.
+
+1. The game: engine/avp, and so the programs 1ST_READ.BIN, MARINE.BIN and ALIEN.BIN
+
+The source code to Aliens Vs Predator is copyright (c) 1999-2000 Rebellion and
+is provided as is with no warranty for its suitability for use. You may not
+use this source code in full or in part for commercial purposes. Any use must
+include a clearly visible credit to Rebellion as the creators and owners, and
+reiteration of this license.
+
+Any changes made after the fact are not copyright Rebellion and are provided
+as is with no warranty for its suitability for use.  You still may not use
+this source code in full or in part for commercial purposes.
+
+So these programs and the discs that are made with them must not be sold. The
+changes come from the ports by icculus.org (Steven Fuller, Ryan C. Gordon) and
+from NakedAVP, and from this project. None of it is covered by the GPL of other
+parts of this repository.
+
+2. The files in this folder (avp/)
+
+Copyright (c) 2026 Pascal Papara. MIT licence:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The programs contain KallistiOS, (c) its authors, http://gamedev.allusion.net/softprj/kos/, under the KOS licence.
+
+The data of the two demos is not included. ALIENS TM & (c) 1986, 1998, PREDATOR TM & (c) 1987, 1998 and ALIENS VERSUS
+PREDATOR TM & (c) 1998 Twentieth Century Fox Film Corporation. The demos were published by Fox Interactive for free, a disc
+with their data is for yourself only. This project has nothing to do with Rebellion or Fox.
