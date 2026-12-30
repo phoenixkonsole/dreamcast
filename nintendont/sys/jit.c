@@ -74,6 +74,7 @@ static int all_void, use_tlb;
 struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 #define HEAD(pc, wide) (((pc) >> 2 ^ (pc) >> 14 ^ (wide) << 11) & 4095)
 
+static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int now_at; static jmp_buf too_long; static int most;
 #define FAR() longjmp(too_long, 1)
 
@@ -124,6 +125,7 @@ static struct { u32 op, pc; u8 slot, last; } ins[MOST + 4]; static int nins;
 #define CMPGT(m, n) E(0x3007 | (n) << 8 | (m) << 4)     /* n > m */
 #define CMPHI(m, n) E(0x3006 | (n) << 8 | (m) << 4)
 #define NEGC(m, n) E(0x600A | (n) << 8 | (m) << 4)      /* n = 0 - m - T */
+#define MULL(m, n) E(0x0007 | (n) << 8 | (m) << 4)      /* to MACL */
 #define CMPPL(n) E(0x4015 | (n) << 8)
 #define CMPPZ(n) E(0x4011 | (n) << 8)
 #define MOVT(n) E(0x0029 | (n) << 8)
@@ -199,6 +201,10 @@ static void hi_done(int r, int h) { ctx_store(h, C_HI + r * 4); q.wide |= BIT(r)
 /* ---- leaving: everything goes to memory */
 static const State *fs;                             /* the state that is written back */
 static void mac_store(void) {
+	if (q.mac == 4) {
+		E(0x021A); ctx_store(2, C_MISC); E(0x020A); ctx_store(2, C_MISC + 8); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 4); ctx_store(2, C_MISC + 12);
+		q.mac = 0; t_reg = -1; return;
+	}
 	if (q.mac != 2) return;
 	E(0x021A); ctx_store(2, C_MISC); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 8);
 	E(0x020A); ctx_store(2, C_MISC + 4); SHLL(2); SUBC(2, 2); ctx_store(2, C_MISC + 12);
@@ -310,7 +316,7 @@ static void crossed(int kind) {
 	if (!wide_mode) q.wide &= ~dead_at(kind);
 	if (kind == K_RETURN) q.fdirty &= ~jit_scratch;
 #endif
-	if (q.mac == 2) q.mac = 1;
+	if (q.mac == 2 || q.mac == 4) q.mac = 1;
 }
 static u32 dead_at(int kind) { return kind == K_RETURN ? 0x0300FFF2u : kind == K_CALL ? 0x0300FF0Eu : 0; }
 /* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead: registers that get something
@@ -394,12 +400,12 @@ static void leave_code(u32 pc, int how, int kind) {    /* with X_REG the time in
 	u32 gone = 0;
 #ifndef CHECK
 	if (how == X_JUMP || how == X_TIME) {
-		Sets w = { (q.dirty | (wide_mode ? written : q.wide)) & ~1u, q.fdirty, q.mac == 2 ? ~0u : 0 };
+		Sets w = { (q.dirty | (wide_mode ? written : q.wide)) & ~1u, q.fdirty, q.mac == 2 || q.mac == 4 ? ~0u : 0 };
 		if (w.i | w.f | w.m) { w = dead_from(pc, w); gone = w.i; q.dirty &= ~w.i; q.fdirty &= ~w.f; if (w.m) q.mac = 1; }
 	}
 	if (how == X_REG && kind == K_RETURN) q.fdirty &= ~jit_scratch;
 #endif
-	if (kind != K_PLAIN && q.mac == 2) q.mac = 1;   /* LO and HI do not outlive a call */
+	if (kind != K_PLAIN && (q.mac == 2 || q.mac == 4)) q.mac = 1;   /* LO and HI do not outlive a call */
 	flush();
 	if (wide_mode) {                                /* the upper halves of what was calculated with 32 bits */
 		u32 m = written & ~q.wide & ~1u & ~gone;
@@ -807,9 +813,27 @@ static void set_less_64(int rd, int rs, int rt, s32 imm, int uns) {    /* rt < 0
 }
 static int wideuse(u32 op) { return q.wide & reads(op) & ~1u; }
 
+/* Does nobody read HI after instruction i? Then it does not matter that the product of numbers with a sign has another one */
+static int hi_dead(int i) {
+#ifdef CHECK
+	return 0;
+#endif
+	if (ins[i].slot) return 0;                      /* where the jump goes is not looked at */
+	for (int k = i + 1; k < nins; k++) {
+		u32 op = ins[k].op; int j = kind_of(op), m = known_op(op)->kind, f = op & 63;
+		if (!j) { if (m == N_WRITES_MAC) return !ins[k].slot; if (m == N_END || (m == N_READS_MAC && f != 18)) return 0; continue; }
+		if (k + 1 >= nins) return 0;
+		int c = op >> 26, s = known_op(ins[k + 1].op)->kind, last = k + 2 >= nins; u32 to = c == 2 || c == 3 ? ((ins[k].pc + 4) & 0xF0000000) | op << 6 >> 4 : ins[k].pc + 4 + ((s32)(s16)op << 2);
+		if (s == N_END || (s == N_READS_MAC && (ins[k + 1].op & 63) != 18)) return 0;
+		if (j == 1) { if (!mac_dead(to)) return 0; }
+		else if (last && fall_pc == 1) return j == 3 ? (op >> 21 & 31) == 31 || f == 9 : c == 3 || mac_dead(to);
+	}
+	return fall_pc != 1 && ins[nins].last != 4 && mac_dead(fall_pc);
+}
 static void lo_hi(int rd, int hi) {                 /* mflo, mfhi */
 	if (!rd) return;
 	int d = def(rd, 2);
+	if (q.mac == 4) { E((hi ? 0x000A : 0x001A) | d << 8); if (hi) { SHLL(d); SUBC(d, d); t_reg = -1; } done(rd, d); if (!hi) { E(0x020A); hi_done(rd, 2); } return; }
 	if (q.mac && q.mac < 3) { E((hi ? 0x000A : 0x001A) | d << 8); done(rd, d); return; }
 	ctx_load(C_MISC + (hi ? 4 : 0), d); done(rd, d);
 	if (!q.mac) { ctx_load(C_MISC + (hi ? 12 : 8), 2); hi_done(rd, 2); }
@@ -941,6 +965,15 @@ static void translate_(int i) {
 		}
 		case 16: lo_hi(rd, 1); return;
 		case 18: lo_hi(rd, 0); return;
+		case 28: case 29:                               /* 64 bits, but numbers of 32: the machine can do that */
+			if ((wideuse(op) || op & 1) && !hi_dead(i)) break;
+			if (wideuse(op)) {                      /* the lower 64 bits, which are the same with and without a sign */
+				hi_of(rs, 1); int b = use(rt, 2); MULL(b, 1); E(0x011A);
+				hi_of(rt, 2); int a = use(rs, 0); MULL(a, 2); E(0x021A); ADD(2, 1);
+				a = use(rs, 0); b = use(rt, 2); E(0x3005 | b << 8 | a << 4);
+				E(0x021A); ctx_store(2, C_MISC); E(0x020A); ADD(2, 1); ctx_store(1, C_MISC + 8); q.mac = 0; base_reg = t_reg = -1; return;
+			}
+			{ int a = use(rs, 2), b = use(rt, a == 2 ? 0 : 2); E(0x300D | b << 8 | a << 4); q.mac = 4; return; }
 		case 24: case 25: {
 			int a = use(rs, 2), b = use(rt, a == 2 ? 0 : 2); E(((op & 63) == 24 ? 0x300D : 0x3005) | b << 8 | a << 4); q.mac = 2;
 			/* the upper halves of LO and HI, for what comes later */
@@ -1233,7 +1266,6 @@ static void note_access(u32 pc) {
 	for (int k = 1, r = op >> 21 & 31; k < 24 && !(writes(op) & BIT(r)) && (pc + k * 4) & 4095; k++) { op = RAM32(at + k * 4); if (kind_of(op) == 3) break; if (is_access(op) && (int)(op >> 21 & 31) == r) slow_at[(at + k * 4) >> 5 & 8191] |= 1 << ((at >> 2) + k & 7); }
 	Walk w = walk_from(at, at + 4); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], at, at + 4)) forget_block(i), blocks[i].dead = 2;
 }
-static u32 fall_pc;                                 /* where the program goes on behind the block; 1: the block has ended itself */
 static int used_loop;
 static int bad_slot(u32 slot) { return kind_of(slot) || (slot >> 26 == 16 && (slot >> 21 & 31) >= 4 && !only_kept(slot)) || (slot >> 26 == 47 && !no_cache(slot)); }
 /* Short functions that call nothing become a part of the block: how many instructions until this one returns? 0: too many, or something else */
@@ -1494,7 +1526,7 @@ static u16 *build(u32 pc, Block *b) {
 			for (int r = 1; r < 32; r++) if (host[r] >= 0) { if (q.konst & BIT(r) && !(q.in & BIT(r))) { constant(kval[r], host[r]); q.in |= BIT(r); } else if (q.none & BIT(r)) { q.none &= ~BIT(r); q.in |= BIT(r); q.dirty |= BIT(r); } else use(r, 0); }
 			for (int r = 0; r < 32; r++) if (fhost[r] >= 0) fuse(r, 0);
 			/* what has no place must be in memory */
-			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if (q.mac == 2 && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
+			{ u32 m = 0; for (int r = 1; r < 32; r++) if (host[r] < 0) m |= BIT(r); write_back(m); if ((q.mac == 2 || q.mac == 4) && mac_dead(loop_pc)) q.mac = 1; mac_store(); }
 			int cyc = q.cycles; State end = q; q = first; q.dirty |= end.dirty; q.fdirty |= end.fdirty; q.cycles = 0;
 			if (to == here && !ins[i].op) MOVI(0, 12);       /* nothing can change it but an interrupt */
 			else if (spins) { MOVI(100, 0); SUB(0, 12); }
