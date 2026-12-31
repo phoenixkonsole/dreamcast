@@ -1109,14 +1109,23 @@ bool hw_scene_is_shown(void)
 }
 
 int picture_skipped;
+extern unsigned int frame_counter;
 void renderer_notify_screen_change(const struct psx_gpu_screen *screen)
 {
 	if (screen->src_x == pvr.view_x && screen->src_y == pvr.view_y)
 		return;
 
 	/* the program shows what it has drawn, all of it unless the picture was left out */
-	if (started && screen_bpp != 24 && !(picture_skipped && pvr.new_frame))
+	static unsigned int at, count;
+	if (at != frame_counter) {
+		at = frame_counter;
+		count = 0;
+	}
+	/* some move the picture in each line of the screen */
+	if (started && screen_bpp != 24 && !(picture_skipped && pvr.new_frame) && count < 2) {
 		hw_render_picture(false);
+		count++;
+	}
 
 	if (abs(screen->src_x - pvr.view_x) >= gpu.screen.hres / 2 || abs(screen->src_y - pvr.view_y) >= gpu.screen.vres / 2) {
 		pvr.old_x[1] = pvr.old_x[0];

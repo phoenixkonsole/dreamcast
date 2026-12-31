@@ -632,11 +632,8 @@ static void lightrec_plugin_execute_internal(bool block_only)
 		flags = lightrec_exit_flags(lightrec_state);
 
 		if (flags & LIGHTREC_EXIT_SEGFAULT) {
-			fprintf(stderr, "Exiting at cycle 0x%08x\n",
-				psxRegs.cycle);
-			if (lightrec_debug)
-				print_for_big_ass_debugger();
-			exit(1);
+			playstation_ended();
+			return;
 		}
 		else if (flags & LIGHTREC_EXIT_SYSCALL)
 			psxException(R3000E_Syscall << 2, 0, (psxCP0Regs *)regs->cp0);

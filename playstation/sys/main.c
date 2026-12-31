@@ -334,6 +334,9 @@ static void menu(void) {
 	wait_release(); sound_pause(0); disc_pause(0);
 }
 
+/* many programs of the Net Yaroze return to the PC they came from; here they begin again, or another one can be chosen */
+void playstation_ended(void) { printf("PS ended\n"); restart = disc_count > 1 ? 3 : 1; psxRegs.stop = 1; }
+
 #ifdef PROFILE
 /* PROFILE=n: where the program is, 4000 times a second, printed in picture n and counted from n - 120 on (tests/profile.py) */
 static uint16_t *hits; static unsigned hits_all, hits_jit, hits_heap; extern char _etext; extern void *code_buffer;
@@ -374,7 +377,7 @@ void pl_frame_limit(void) {
 	/* a program that returns, or crashes, ends in this loop of OpenBIOS: begin again, or choose another one */
 	static int ended; ended = (psxRegs.pc & 0x1FFFFFFF) == BIOS_HALT ? ended + 1 : 0;
 	if (ended == 1) { psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, (void *)1); printf("PS halt: cause %08x epc %08x ra %08x\n", (unsigned)psxRegs.CP0.n.Cause, (unsigned)psxRegs.CP0.n.EPC, (unsigned)psxRegs.GPR.n.ra); }
-	if (ended == 60) { ended = 0; restart = disc_count > 1 ? 3 : 1; }
+	if (ended == 60) { ended = 0; playstation_ended(); }
 	if (restart) psxRegs.stop = 1;
 #ifdef PROFILE
 	profile();
@@ -401,7 +404,8 @@ int playstation_boot(void) {
 	psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, (void *)1);
 	const uint32_t pc = psxRegs.pc; psxRegs.pc = 0x80030000;
 	const int r = LoadCdromMainExe(NULL);
-	if (r) psxRegs.pc = pc;               /* OpenBIOS goes on by itself */
+	/* OpenBIOS goes on by itself: jal 0xBFC0667C; addiu $a0, $fp, -0x7240, this place is compiled already */
+	if (r) { psxRegs.pc = 0xBFC0667C; psxRegs.GPR.n.ra = pc + 8; psxRegs.GPR.n.a0 = psxRegs.GPR.n.fp - 0x7240; }
 	psxCpu->Notify(R3000ACPU_NOTIFY_AFTER_LOAD, (void *)1);
 	printf("PS boot: %d, pc %08x\n", r, (unsigned)psxRegs.pc);
 	return r;
