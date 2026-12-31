@@ -29,7 +29,17 @@
 #include <time.h>
 
 static FILE *g_disc; static int g_raw, g_skip; static uint32_t g_sector, g_reads;
-static uint32_t g_picture[384 * 288 * 4 * 2];
+static uint32_t g_picture[384 * 288];
+static void line(const struct opera_vdlp_line_s *l) {            /* by its number: a program may mix lines of 320 and 384 pixels */
+    int w = opera_region_width(), x; uint32_t *d = g_picture + l->y * w;
+    if((unsigned)l->y >= opera_region_height()) return;
+    for(x = 0; x < w; x++) {
+        uint32_t p = l->src && x < l->width ? l->src[x] >> (l->low ? 0 : 16) & 0xFFFF : 0;
+        if(!p) d[x] = l->src ? l->background & 0xFFFFFF : 0;
+        else if(l->bypass && p & 0x8000) d[x] = (p & 0x7C00) << 9 | (p & 0x3E0) << 6 | (p & 31) << 3;
+        else d[x] = l->clut[0][p >> 10 & 31] << 16 | l->clut[1][p >> 5 & 31] << 8 | l->clut[2][p & 31];
+    }
+}
 static uint32_t *g_sound; static size_t g_sounds, g_soundroom;
 
 static void disc_open(const char *name) {
@@ -99,11 +109,12 @@ int main(int argc, char **argv) {
     opera_cdrom_set_callbacks(disc_size, disc_seek, disc_read, NULL); opera_cdrom_set_speed(2);
     opera_region_set_NTSC();
     opera_vdlp_set_pixel_format(VDLP_PIXEL_FORMAT_XRGB8888);
-    opera_vdlp_set_video_buffer(g_picture);
+    opera_vdlp_set_video_buffer(g_picture); opera_vdlp_line_hook = line;
     prng16_seed(1); prng32_seed(1);
     for(i = 4; i < argc; i++) {
         if(!strcmp(argv[i], "-v")) { opera_madam_kprint_enable(); setvbuf(stdout, NULL, _IOLBF, 0); }
         else if(!strcmp(argv[i], "-P")) opera_region_set_PAL1();
+        else if(!strcmp(argv[i], "-Q")) opera_region_set_PAL2();         /* for programs with pictures of 384 x 288 */
         else if(i + 1 >= argc) return 2;
         else if(!strcmp(argv[i], "-S")) { save_at = atoi(argv[++i]); save_to = strchr(argv[i], ':') + 1; }
         else if(!strcmp(argv[i], "-L")) load_from = argv[++i];
