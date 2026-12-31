@@ -35,12 +35,15 @@ float car_step(Car *c, const Pedals *in, float h) {
     if (gas < .5f || in->steer * c->donut < .5f || in->brake > .3f) c->donut = 0;
     if (!c->air) {
         float push = c->on * sqrtf(c->on);
+        if (c->rub > 0) { c->rub -= h; if (fast < 5) push *= .2f; }          /* along a wall and shortly after it hardly gets faster */
         if (in->back) c->v -= h * (c->v > 0 ? .15f * gas : gas * push * AT(backward, fast));
         else if (c->donut) c->v = toward(c->v, .28f, h * .02f);
         else if (c->v < 0) c->v = toward(c->v, 0, h * gas * .06f);
         else if (c->dash > 0) c->v += h * push * AT(dashed, fast);
         else if (gas > .05f) c->v += h * push * (gas * (fmaxf(AT(usual, fast), c->kick > 0 && fast < 9 ? .022f : -1) - fabsf(c->turn) * .005f) - (1 - gas) * .009f);
-        if (gas <= .05f) c->v = toward(c->v, 0, h * .009f);
+        if (gas < .2f || in->brake > .2f || in->back) c->spare = 0;
+        else if (c->spare > 0) { float back = c->spare * fminf(1, .13f * h); c->v += back; c->spare -= back; }
+        if (gas <= .05f) c->v = toward(c->v, 0, h * (.0062f + .00035f * fast));      /* the same uphill and downhill, as everything here */
         if (in->brake > .05f) c->v = toward(c->v, 0, h * in->brake * AT(braked, fast));
     }
     c->turn += (in->steer - c->turn) * fminf(1, h * .19f);

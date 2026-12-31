@@ -26,6 +26,7 @@
 
 #include <stdlib.h>
 #include "vdp1.h"
+#include "yabause.h"
 #include "debug.h"
 #include "scu.h"
 #include "vdp2.h"
@@ -88,11 +89,21 @@ int VideoCommand(u32 addr, u32 source, u32 size)
    if (size & 2) *(u16 *)to = __builtin_bswap16(*(const u16 *)from);      /* most have 30 bytes, the last two mean nothing */
    return 1;
 }
+/* What was copied to the memory of the VDP2 while the picture is on: the first and last place, how much, and in which lines */
+struct Vdp2Pour vdp2_pour;
+static void pour(u32 a, u32 size) {
+   struct Vdp2Pour *p = &vdp2_pour; const int line = yabsys.LineCount;
+   if (line >= yabsys.VBlankLineCount) return;
+   if (!p->bytes) { p->from = a; p->to = a + size; p->first = line; }
+   if (a < p->from) p->from = a;
+   if (a + size > p->to) p->to = a + size;
+   p->bytes += size; p->last = line;
+}
 int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap)
 {
    u32 a = addr & 0x1FFFFFFF, n; int shift; u16 *time, *last;
    if (a >= 0x05C00000 && a < 0x05C80000) { a &= 0x7FFFF; shift = 7; time = vdp1_time; last = &vdp1_last; }
-   else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; }
+   else if (a >= 0x05E00000 && a < 0x05F00000) { a &= 0x7FFFF; shift = 5; time = vdp2_time; last = &vdp2_last; if (size >= 256) pour(a, size); }
    else if (a >= 0x05F00000 && a < 0x05F80000) { a &= 0xFFF; shift = 5; time = cram_time; last = &cram_last; }
    else return 0;
    if (swap) size = (size + 1) & ~1;

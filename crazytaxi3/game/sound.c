@@ -82,13 +82,19 @@ void sound_init(void) {
     printf("CT3 sounds: %lu KB\n", (unsigned long)size >> 10);
 }
 
+static struct { int n; uint64_t at; } later[8];
+void sound_later(int n, float wait) {
+    for (int i = 0; i < 8; i++) if (!later[i].at) { later[i].n = n; later[i].at = timer_ms_gettime64() + (int)(wait * 1000); return; }
+}
+
 void sound_poll(void) {
     if (!ready) return;
     if (playing >= 0) snd_stream_poll(stream);
     uint64_t t = timer_ms_gettime64();
+    for (int i = 0; i < 8; i++) if (later[i].at && t >= later[i].at) { later[i].at = 0; snd_sfx_play(sound[later[i].n], LOUD(NEWS), 128); }
     if (voices && t > quiet) {
         int n = voice[0]; memmove(voice, voice + 1, --voices * sizeof *voice);
-        snd_sfx_play(sound[n], LOUD(255), 128);
+        snd_sfx_play(sound[n], LOUD(SAYS), 128);
         quiet = t + (uint64_t)(long_[n] * 1000) + 150;
     }
 }
@@ -136,7 +142,7 @@ void sound_engine(int on, float dt, float gas, float v) {
             float w = layer[k].high ? load_ : 1 - load_, l = turns < layer[k].pitch[0] ? 0 : between(layer[k].loud, 3, turns) * w;
             loud += l; pitch += (l + .001f) * between(layer[k].pitch, 2, turns); sum += l + .001f;
         }
-        int volume = LOUD(loud * 105); uint32_t f = rate[S_MOTOR + i] * pitch / sum;
+        int volume = LOUD(loud * MOTOR); uint32_t f = rate[S_MOTOR + i] * pitch / sum;
         static int volume_[PARTS]; static uint32_t f_[PARTS];
         if (motor[i] < 0) {
             motor[i] = snd_sfx_chn_alloc();
@@ -167,5 +173,5 @@ void sound_music(int n) {
     for (int i = 0; i < 4; i++) fill();
     playing = n;
     snd_stream_start_adpcm(stream, song_rate, 0);
-    snd_stream_volume(stream, LOUD(150));
+    snd_stream_volume(stream, LOUD(SONG));
 }

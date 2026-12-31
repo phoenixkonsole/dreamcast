@@ -7,7 +7,7 @@ TEAM.SHP, little end first: SHP1, u32 colours, numbers of each, sprays, motions 
   numbers  f32 for Sonic, Tails, Knuckles: see NUMBERS; all speeds are units in 1/60 s
   sprays   those of cmn_ptcl.bin in their order, then the one of a ring that is taken; see objects.py
   motions  u16 number in TEAM.SHN + 1 for each of MOTIONS, for the three and for the tails of Tails, then zeros up to 4 bytes
-The colours and the numbers are read from the program of the player's own game; where it cannot be read (it may be packed), RAINBOW and FALLBACK are close to them."""
+The colours and the numbers are read from the program of the player's own game; where it cannot be read (it may be packed), RAINBOW and FALLBACK stand in, round values of our own."""
 import re
 import struct
 
@@ -17,9 +17,9 @@ from . import bank, motion, objects
 
 NUMBERS = """ticks a jump may be held, , , , top speed, , jump, , slides, jogs from, runs from, rushes from, crashes from, dash, more while held, faster a tick, in the air, slower, brake,
  in the air, drag, , , , friction, , , , wide, high, weight, eyes, middle"""
-FALLBACK = [[60, 2, 32, 32, top, .6, 1.66, 3, .2, .46, 1.39, 2.3, 3.7, 5.09, .076, quick, .035, -.07, -.16, -.15, -.028, -.008, -.01, -.4, -.25, -.8, -.6, .3, 4, 10, .08, 7, 5.4]
-            for top, quick in ((6, .1), (2.5, .05), (2, .07))]
-KEY = struct.pack("<6f", .46, 1.39, 2.3, 3.7, 5.09, .076)                  # where they are: the steps from jogging to dashing are the same for all
+# our own round values, for a team that runs and jumps much like theirs
+FALLBACK = [[60, 2, 30, 30, top, .5, 1.5, 3, .2, .5, 1.5, 2.5, 3.5, 5, .1, quick, .04, -.1, -.2, -.2, -.03, -.01, -.01, -.5, -.3, -1, -.5, .3, 4, 10, .1, 7, 5]
+            for top, quick in ((6, .1), (2.5, .05), (2, .05))]
 RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
            (4, 26, 31), (10, 22, 31))
 STEPS = 90
@@ -51,12 +51,26 @@ def rainbow(program):
 
 
 def numbers(program):
-    """three rows of numbers for the player from a program, or None"""
-    at = program.find(KEY)
-    if at < 36 or at + 24 + 23 * 4 + 264 > len(program):
-        return None
-    rows = [list(struct.unpack_from("<i32f", program, at - 36 + 132 * i)) for i in range(3)]
-    return rows if all(all(np.isfinite(r)) and max(map(abs, r)) < 1000 and r[28] > 0 for r in rows) else None
+    """three rows of numbers for the player from a program, or None. They are known by their build: 33 numbers each; the 10th to 15th, the same in all three, are
+    five steps from jogging to dashing, each higher than the one before, and how quickly"""
+    found = []
+    for shift in range(4):
+        count = (len(program) - shift) // 4
+        if count < 99:
+            continue
+        u = np.frombuffer(program, "<u4", count, shift)
+        f, n = u.view("<f4"), count - 98
+        with np.errstate(all="ignore"):
+            good = (f[9:9 + n] > .1) & (f[13:13 + n] < 20) & (f[14:14 + n] > 0) & (f[14:14 + n] < .5) & (u[:n] > 0) & (u[:n] < 1000)
+            for k in range(9, 13):
+                good &= f[k + 1:k + 1 + n] > f[k:k + n]
+            for k in range(9, 15):
+                good &= (u[k:k + n] == u[k + 33:k + 33 + n]) & (u[k:k + n] == u[k + 66:k + 66 + n])
+        for at in np.flatnonzero(good).tolist():
+            rows = [list(struct.unpack_from("<i32f", program, shift + 4 * at + 132 * i)) for i in range(3)]
+            if all(all(np.isfinite(r)) and max(map(abs, r)) < 1000 and r[4] > .5 and r[28] > 0 for r in rows):
+                found.append((shift + 4 * at, rows))
+    return min(found)[1] if found else None      # more teams may follow: the first one is Sonic's
 
 
 def own_rainbow():

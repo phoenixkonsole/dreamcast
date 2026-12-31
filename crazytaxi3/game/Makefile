@@ -34,4 +34,4 @@ clean:
 
 .PHONY: all clean creator
 -include $(O:.o=.d)
-$(B)/traffic.o $(B)/sound.o: CF += -mno-fsca                          # with it the compiler breaks down here
+$(B)/traffic.o $(B)/sound.o $(B)/things.o: CF += -mno-fsca                          # with it the compiler breaks down here

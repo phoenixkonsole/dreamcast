@@ -1,5 +1,6 @@
 """python -m pytest crazytaxi3/tests; with CT3_DEMO=folder of the unpacked demo also against the real files"""
 import os
+import re
 import struct
 import sys
 
@@ -8,7 +9,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from ctdata import city, collision, convert, figure, model, motion, sound, texture, things  # noqa: E402
+from ctdata import city, collision, convert, figure, model, motion, program, sound, texture, things  # noqa: E402
 
 DEMO = os.environ.get("CT3_DEMO")
 
@@ -37,7 +38,7 @@ def test_picture():
 
 
 def places(data):
-    """all triangles of a CTM2 file as places of their corners, read as the header of convert.py says"""
+    """all triangles of a CTM3 file as places of their corners, read as the header of convert.py says"""
     npic, nmesh, nblock, nbatch, nv, ni, _ = struct.unpack_from("<7I", data, 4)
     at = 32 + 12 * npic + 24 * nmesh
     blocks = [struct.unpack_from("<5f2I2H", data, at + 32 * i) for i in range(nblock)]
@@ -143,9 +144,13 @@ def test_lanes():
     one, two = np.zeros((9, 3), "<f4"), np.zeros((9, 3), "<f4")
     one[:, 0], two[:, 0] = np.arange(9) * 30, 240 + np.arange(9) * 30
     data = b"".join(p.tobytes() + struct.pack("<2I", len(p), 0xeeeeeeee) for p in (one, two))
-    out = city.lanes(data)
-    assert struct.unpack_from("<2I", out, 4) == (2, 6)
-    assert struct.unpack_from("<I3H", out, 12) == (0, 3, 1, 1) and struct.unpack_from("<I2H", out, 28) == (3, 3, 0)
+    cars = bytearray(50 * 16)                           # one group: its head, then place 48; the other heads are empty
+    struct.pack_into("<3f2H", cars, 16, 5, 6, 7, 0x4000, 48)
+    struct.pack_into("<3f2H", cars, 48 * 16, 8, 9, 10, 0x8000, 0xffff)
+    out = city.lanes(data, bytes(cars))
+    assert struct.unpack_from("<3I", out, 4) == (2, 6, 2)
+    assert np.allclose(np.frombuffer(out, "<f4", 8, 16), [5, 6, 7, np.pi / 2, 8, 9, 10, np.pi])
+    assert struct.unpack_from("<I3H", out, 48) == (0, 3, 1, 1) and struct.unpack_from("<I2H", out, 64) == (3, 3, 0)
 
 
 def test_adpcm():
@@ -171,19 +176,26 @@ def test_demo_rest():
         m = motion.read(read(name))[n]
         for part, _ in figure.pose(m.sample(m.frames / 2)):
             assert np.isclose(np.linalg.det(part), 1)
-    fares = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"))
-    assert fares[:4] == b"CTF1" and struct.unpack_from("<I", fares, 4)[0] > 100
+    exe = read("../ct3demo.exe")
+    grounds, (night, lamps), bodies = program.goals(exe), program.lamps(exe), program.bodies(exe)
+    assert len(grounds) == 40 and len(lamps) == 16 and len(bodies) == 44 and 0 < night.min() and lamps[:, 4:].max() <= 1 and max(map(len, bodies)) <= 20
+    middle = [g.mean(0) for g in grounds]
+    fares = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), city.Ways(read("spline/spl_lv.bin")), grounds)
+    assert fares[:4] == b"CTF2"
+    rides = [struct.unpack_from("<3f3I2B12B", fares, 16 + 40 * i) for i in range(struct.unpack_from("<I", fares, 4)[0])]
+    assert len(rides) > 340 and {r[7] for r in rides} == {0, 1}
+    for r in rides:
+        to = [[k for k in r[8 + 4 * n:12 + 4 * n] if k != 255] for n in range(3)]
+        assert all(k < city.GOALS for x in to for k in x) and max(map(len, to)) >= (2 if r[7] else 1) and (r[7] or max(map(len, to)) == 1)
+        # the way along the roads is never much shorter than the straight one
+        assert all(np.linalg.norm(middle[to[n][0]] - r[:3]) - 1 <= r[3 + n] / 2.5 < 2e5 for n in range(3) if to[n])
     s = sound.sounds({n: read(n) for n in {n for n, _ in sound.SOUNDS} | set(sound.ENGINE)})
     assert struct.unpack_from("<I", s, 4)[0] == len(sound.SOUNDS)
-    assert sum(fares[16 + 24 * i + 12] > 63 for i in range(struct.unpack_from("<I", fares, 4)[0])) == 0
-    groups = city.fares(read("pasdat/ct2kc2_0.d00"), read("people/ppl_c2.bin"), read("landmark_lv.bin"), read("spline/spl_lv.bin"), read("pasdat/ct2kc2_1.d00"))
-    found = [groups[16 + 24 * i + 12:40 + 24 * i] for i in range(struct.unpack_from("<I", groups, 4)[0]) if groups[16 + 24 * i + 12] > 63]
-    assert len(found) > 100 and all(g[1] < 40 and g[2] < 40 and g[1] != g[2] for g in found)
     rows = things.read(read("setobj/sobj_c2.bin"))
     assert len(rows) > 400
-    packed = things.pack(rows, model.Bank(read("bank00.mdl")))
+    packed = things.pack(rows, model.Bank(read("bank00.mdl")), bodies)
     models, kinds, count = struct.unpack_from("<3I", packed, 4)
-    assert count == len(rows) and len(packed) == 16 + 16 * models + 8 * kinds + 16 * count
+    assert count == len(rows) and len(packed) == 16 + 100 * models + 16 * kinds + 16 * count
 
 
 def test_things():
@@ -191,7 +203,7 @@ def test_things():
     data = struct.pack("<3f3I8x", 0, 0, 0, 0, 2, 96) + struct.pack("<3f3I8x", 9, 0, 0, 0, 1, 96) + bytes(32)
     data += struct.pack("<3fI2H12x", 1, 2, 3, 0x4000, 8, 2) + struct.pack("<3fI2H12x", 1, 2, 3, 0, 99, 0)
     assert things.read(data) == [(1, 2, 3, 0x4000, 8, 2)]
-    assert things.model_of(8, 2) == 91 and things.models(things.read(data)) == [88, 91] and things.model_of(29, 2) == 40
+    assert things.model_of(8, 2) == 91 and things.models(things.read(data)) == [81, 91] and things.model_of(29, 2) == 40
 
 
 def test_knees():
@@ -202,3 +214,108 @@ def test_knees():
     for thigh in (1, 4):
         (turn, at), (_, knee) = bones[thigh:thigh + 2]
         assert np.allclose(at + turn @ (figure.THIGH, 0, 0), knee)
+
+
+def test_light():
+    """light where the game starts: from everywhere, from the lamps, its own; painted corners keep their colour for other lights"""
+    from ctdata import convert
+    one, front, laws = np.ones((1, 3)), np.array([[0.], [1.]]), {}
+    light, keeps, which = convert.shine([one * .5, one * .5, one * 0, front, 0, 1, front], np.arange(2), laws)
+    assert np.allclose(light, [[.5, .4, .25], [1, .9, .6]]) and keeps.tolist() == [0, 255] and which == 0
+    light, keeps, which = convert.shine([one, one * 0, one * 0, front, 1, 2, np.array([[1, 0, 0], [0, 1, .0]])], np.arange(2), laws)
+    assert np.allclose(light, [[2, 0, 0], [0, 1.6, 0]]) and keeps.tolist() == [0xf800, 0x7e0] and which == 1 and len(laws) == 2
+
+
+def test_bodies():
+    """what flies off: numbers of the demo, or those of a box around it; signs break into the next number"""
+    turns, corners = things.body(86, np.zeros((1, 3)), [np.array([[0, k, 0], [0, -k, 0.]]) for k in range(1, 45)])
+    assert abs(turns - 2.5 / 14 ** 2) < 1e-9 and corners.tolist() == [[0, 140, 0], [0, -140, 0]]      # a barrel rolls
+    turns, corners = things.body(9999, np.array([[-1, -2, 0], [1, 2, 3.]]), [])
+    assert abs(turns - 2.5 / 14) < 1e-6 and corners.min(0).tolist() == [-10, -20, 0] and corners.max(0).tolist() == [10, 20, 30]
+    assert things.pieces(6, 1) == (104,) and things.pieces(1, 0) == () and all(len(things.pieces(k, 0)) <= 10 for k in things.KINDS)
+    assert {n for q in things.HEARD.values() for n in q} == set(sound.KNOCKS) and set(things.HEARD) == set(things.KINDS)
+
+
+def test_gain():
+    """a picture shown twice as bright everywhere becomes twice as bright, one shown once stays"""
+    from ctdata import convert
+    dark, area = np.full((8, 8, 4), 60, "u1"), np.ones(5)
+    assert convert.best_gain(dark, np.ones(5), area) == 1 and abs(convert.best_gain(dark, np.full(5, 2.), area) - 2) < .11
+
+
+def test_layers():
+    """a picture that covers another becomes a part of its own, by the second place"""
+    from ctdata import model
+    part = model.Part((0,) * 7, (0x8000001,) + (0,) * 8, [16, 315], 0, np.zeros((1, 3), int), True, [("*", 1), ("over", 1)], [3, 0])
+    one, two = model.layers(part)
+    assert (one.textures, one.lit, one.second) == ([16], True, False) and (two.textures, two.lit, two.second, two.ways) == ([315], False, True, [0])
+    part.how[1] = ("*", 1)
+    assert model.layers(part) == [part]
+
+
+def test_seams():
+    """a square that glows gets one seam around it, outward; next to more of the same or where it is dark there is none"""
+    from ctdata import halo
+    q = np.array([[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0.]])
+    square = q[[[0, 1, 2], [0, 2, 3]]]
+    (places_, ways, light, last, own), = halo.seams(square, np.ones((2, 3, 3)))
+    assert len(places_) == 5 and last.tolist() == [False] * 4 + [True] and len(own) == 2
+    assert (np.sign(places_ - 10)[:, :2] == np.sign(ways)[:, :2]).all() and not ways[:, 2].any() and set(np.abs(ways[:, :2]).ravel()) == {64}
+    assert not list(halo.seams(square, np.full((2, 3, 3), .05)))
+    both = np.concatenate((square, square + (20, 0, 0)))
+    assert sum(len(p) for p, *_ in halo.seams(both, np.ones((4, 3, 3)))) == 7               # nothing between the two
+    box = np.array([[[0, 0, 0], [20, 0, 0], [20, 20, 0]], [[20, 0, 0], [0, 0, 0], [0, 0, 20.]]])
+    assert [len(p) for p, *_ in halo.seams(box, np.ones((2, 3, 3)))] == [3, 3] and [len(p) for p, *_ in halo.seams(box[:, ::-1], np.ones((2, 3, 3)))] == [4, 4]    # in a corner none, at one outward two
+
+
+def test_soft_picture():
+    """the light stays the same, its edges become soft in each smaller copy"""
+    from ctdata import halo
+    p = np.zeros((64, 64, 3))
+    p[:, :32] = 200
+    assert np.allclose(halo.blur(p, 4).mean(), p.mean()) and 90 < halo.blur(p, 4)[5, 31, 0] < 125 and halo.blur(p, 4)[5, 16, 0] > 195
+    data, w, h, flags = halo.encode(p, 64, 1)
+    assert (w, h, flags) == (64, 64, 0) and len(data) == 2048 + sum(max(1, (64 >> k) ** 2 // 4) for k in range(7))
+
+
+def test_loudness():
+    """a thing sounds when hit and when it comes down, both are on the disc"""
+    for hit, down in things.HEARD.values():
+        assert (sound.TAXI, hit) in sound.SOUNDS and (sound.TAXI, down) in sound.SOUNDS
+    assert things.HEARD[8] == (28, 25)
+
+
+def test_unpacks_all():
+    """every file the source names is taken out of the installer"""
+    folder = os.path.dirname(convert.__file__)
+    source = "".join(open(os.path.join(folder, n), encoding="utf-8").read() for n in os.listdir(folder) if n.endswith(".py"))
+    names = set(re.findall(r'"((?:aiff|collision|ics|music|pasdat|people|se|setobj|spline|sprites)/[\w/]+\.\w{3})"', source))
+    assert "ics/angellow.ics" in names and not [n for n in names if not convert.WANTED.fullmatch("media/" + n)]
+
+
+def test_ways():
+    """along the lines, over the gap between two of them, never less than straight on; the thin lanes do not count"""
+    def line(*p):
+        return struct.pack(f"<{3 * len(p)}fI", *np.ravel(p), len(p))
+    data = line(*((300 * i, 0, 0) for i in range(11))) + line(*((3000, 0, 300 * i) for i in range(1, 11))) + line(*((30 * i, 0, 30 * i) for i in range(101)))
+    w = city.Ways(data)
+    assert len(w.p) == 21
+    to = (3000, 0, 3000)
+    assert np.isclose(w.far((0, 0, 0), w.field(to), to), 5700, atol=600) and np.isclose(w.far((3000, 0, 2900), w.field(to), to), 100)
+
+
+def test_program():
+    """tables are taken only from the program of the demo, and by its own places"""
+    b = bytearray(program.SIZE)
+    b[:2] = b"MZ"
+    for i in range(program.COUNT):
+        struct.pack_into("<2I", b, program.GOALS + 8 * i, 3, program.BASE + 0x140000 + 36 * i)
+        struct.pack_into("<9f", b, 0x140000 + 36 * i, i, 0, 0, i, 0, 3, i + 3, 0, 0)
+    struct.pack_into("<27f", b, program.LAMPS, 1, 2, 3, 400, .5, *[7] * 22)
+    grounds = program.goals(bytes(b))
+    assert len(grounds) == 40 and grounds[5].tolist() == [[5, 0, 0], [5, 0, 3], [8, 0, 0]]
+    night, lamps = program.lamps(bytes(b))
+    assert lamps[:, :4].tolist() == [[1, 3, 400, .5]] and len(night) == 6
+    for bad in (b"MZ", bytes(program.SIZE), bytes(b)):
+        with pytest.raises(ValueError):
+            program.bodies(bad)
