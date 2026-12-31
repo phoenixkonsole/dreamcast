@@ -1,7 +1,7 @@
 /* How the taxi drives, in steps of 1/60 s, fitted to the state of the taxi in the running demo. (c) 2026 Pascal Papara, GPL v3
    Units a step: 8.47 are 183 km/h on the display. No KallistiOS in here, so that tests can build it on any computer. */
 #pragma once
-typedef struct { float v, turn, slide, on, stood; float dash, drift, kick; int side, air, donut; } Car;    /* on: how far the engine has come, slide: way beside where it looks */
+typedef struct { float v, turn, slide, on, stood; float dash, drift, kick, spare, rub; int side, air, donut; } Car;    /* on: how far the engine has come, slide: way beside where it looks, spare: speed that a hit took and the engine gives back, rub: steps since it slid along a wall */
 typedef struct { float steer, gas, brake; int back; } Pedals;
 void  car_dash(Car *c);
 void  car_shift(Car *c);

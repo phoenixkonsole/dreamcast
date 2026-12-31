@@ -2318,15 +2318,20 @@ static void bars(void) {                      /* black above and below the pictu
 }
 /* Many games bring a new picture only every second or third time. What would be the same again is not drawn again. */
 static int nothing_new(void) {
-	static Vdp2Band was[8]; static int bands = -1, again; static u16 since; static u32 wrote;
+	static Vdp2Band was[8]; static int bands = -1, again, figures; static u16 since; static u32 wrote;
 	const int n = vdp2_bands ? vdp2_bands : 1; u32 text = overs; for (u32 *w = (u32 *)over, *e = (u32 *)(over + overs); w != e; w++) text = text * 33 ^ *w;
-	int same = !moved && text == wrote && bands == vdp2_bands && n <= 8 && since && since <= video_now && vdp2_last < since && cram_last < since && again < 30;
+	int same = !moved && bands == vdp2_bands && n <= 8 && since && since <= video_now;
 	for (int b = 0; b < n && same; b++) {     /* TVSTAT, HCNT and VCNT tell where the beam is */
 		const Vdp2Band *k = vdp2_band + b; const Vdp2 *r = vdp2_bands ? &k->regs : Vdp2Regs;
 		same = (!vdp2_bands || k->line == was[b].line) && r->TVMD == was[b].regs.TVMD && r->EXTEN == was[b].regs.EXTEN && !memcmp((const char *)r + 12, (const char *)&was[b].regs + 12, sizeof *r - 12);
 	}
+	/* The same figures, no screen has moved, only dots or colours are new: a clock, or the water of Sonic R. Its figures move in every second
+	 * picture. While time is short that can wait for the next picture, but never for two */
+	const int still = same; same = same && text == wrote && vdp2_last < since && cram_last < since && again < 30;
 	if (same) { again++; overs = 0; return 1; }
 	if (saturn_skip) return 0;
+	if (still && figures && saturn_clock < 256) { figures = 0; overs = 0; return 1; }
+	figures = moved && frame[!back].n > 64;
 	for (int b = 0; b < n && b < 8; b++) { was[b].line = vdp2_band[b].line; was[b].regs = vdp2_bands ? vdp2_band[b].regs : *Vdp2Regs; }
 	bands = vdp2_bands; wrote = text; moved = again = 0; since = video_now + 1;
 	return 0;
@@ -2406,7 +2411,22 @@ u32 video_lend(u32 bytes) {
 
 /* ---- the interface of a video core */
 static int i_init(void) { return 0; } static void i_exit(void) { } static void i_size(unsigned a, unsigned b, int c) { } static int i_zero(void) { return 0; } static void i_none(void) { }
-static void i_end(void) { if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
+/* A film can be written over the picture that is shown, behind the beam: Grandia waits until half of it is on the screen, copies the upper
+ * half and, when the picture is over, the lower one. The Saturn shows all of the old one until then. Here it is drawn in between and
+ * would be cut in two, so the last picture stays, but never twice in a row */
+static int half_written(void) {
+	static int held; const struct Vdp2Pour p = vdp2_pour; const Vdp2 *r = Vdp2Regs; vdp2_pour.bytes = 0;
+	if (p.bytes >= 0x4000 && !held && !(r->TVMD & 0xC0)) for (int n = 0; n < 2; n++) {
+		const int c = r->CHCTLA >> n * 8, color = n ? c >> 4 & 3 : c >> 4 & 7;
+		if (!(r->BGON >> n & 1) || !(c & 2)) continue;       /* only a screen that is one big picture */
+		const u32 base = (r->MPOFN >> n * 4 & 7) << 17, pitch = (c & 8 ? 1024 : 512) * (color == 0 ? 1 : color == 1 ? 2 : color < 4 ? 4 : 8) >> 1, h = c & 4 ? 512 : 256;
+		if (p.from < base || p.to > base + pitch * h) continue;
+		const int down = (n ? r->SCYIN1 : r->SCYIN0) & (h - 1), top = (int)((p.from - base) / pitch) - down, end = (int)((p.to - 1 - base) / pitch) + 1 - down;
+		if (top < p.first && end <= p.last + 1 && end > height / 20 && (top > height / 20 || end < height - height / 20)) return held = 1;
+	}
+	return held = 0;
+}
+static void i_end(void) { if (half_written()) return; if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,

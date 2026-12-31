@@ -15,8 +15,9 @@ import subprocess
 import numpy as np
 
 TAXI, GUESTS, ANGEL = "se/taxi0.bin", "se/taxi1.bin", "se/taxi2ang.bin"
-# which sound is heard when was found by comparing them with a recording of the demo; crashes and horns by their shape
-SOUNDS = [(TAXI, 67), (TAXI, 54), (TAXI, 22), (TAXI, 28), (TAXI, 101), (TAXI, 9), (TAXI, 95), (TAXI, 98), (TAXI, 104), (TAXI, 94), (TAXI, 142),
+# which sound is heard when was found by looking for each of them in recordings of the demo; those of KNOCKS are for things that are hit
+KNOCKS = [12, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 28]
+SOUNDS = [*((TAXI, n) for n in (67, 54, 39, 36, 37, 31, 21, 9, 64, 65, 66, 133, 134, 113, 52, 5, 83, 58, 57, 56, *KNOCKS)),
           (ANGEL, 16), (ANGEL, 32), (ANGEL, 42), (ANGEL, 50), (ANGEL, 56), (ANGEL, 46), (ANGEL, 7), (ANGEL, 9), (GUESTS, 2395), (GUESTS, 2186), (GUESTS, 2209),
           *((f"aiff/{n}.aif", None) for n in ("idle_car3251", "idle_construction7848", "add1757d_low", "add2054e_low", "engin_car20", "track_39"))]
 ENGINE = ["ics/angelhigh.ics", "ics/angellow.ics"]      # with and without gas

@@ -20,7 +20,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 enum { LOGOS, TITLE, MODES, WORKS, CABBIE, LOADING, PLAY, TIMEUP, OVER, RESULT_ };
 enum { BODY = 11, SIGN = 15, GEAR = 16, GEAR_D, GEAR_R, GEAR_RIM, EARNED = 26, EARNED_RIM, FARE = 20, FARE_RIM, ARROW = 164 };            /* models of bank 80 and 00 */
 
-static Bank city, sky, cab; Bank things; static Pack page, hud, place_;
+static Bank city, sky, cab; Bank things; static Pack page, hud, place_[4]; static uint8_t in_slot[4];
 static float start[6], from[3], left, clock_, dt; static int state, item, reverse, fresh, shown_goal;
 static uint32_t held, down; static float steer, gas, brake;
 #define INTRO 9.5f                                      /* seconds until the clock runs */
@@ -31,36 +31,40 @@ static const uint16_t row0[] = { 0,18, 18,36, 36,53, 52,69, 69,86, 85,100, 99,11
 static const uint16_t row1[] = { 1,17, 16,35, 34,52, 51,67, 66,84, 83,102, 101,120, 119,143, 142,162, 161,180, 179,197 };
 static const uint16_t row2[] = { 64,79, 79,91, 90,105, 105,120, 121,136, 135,150, 149,164, 163,178, 177,192, 191,206 };
 static const uint16_t thin0[] = { 1,14, 15,27, 28,40, 41,53, 54,66, 67,78, 79,92, 93,106, 107,113, 114,125, 126,139, 140,150, 151,166, 167,180, 181,194, 196,207, 208,221, 222,234, 235,247 };
-static const uint16_t thin1[] = { 1,13, 14,27, 28,41, 42,58, 59,72, 73,86, 87,99 }, thin2[] = { 140,151, 152,161, 162,173, 174,185, 186,197, 198,209, 210,221, 222,232, 233,244, 245,256 }, thin3[] = { 228,243 };
+static const uint16_t thin1[] = { 1,13, 14,27, 28,41, 42,58, 59,72, 73,86, 87,99, 100,110, 111,122, 123,134, 135,146, 147,158, 159,167, 168,179, 180,190, 192,198, 199,206, 209,219, 221,227, 228,243, 245,255 }, thin2[] = { 2,12, 13,24, 26,36, 38,46, 48,57, 58,66, 67,77, 78,88, 89,104, 105,116, 117,128, 129,139, 140,151, 152,161, 162,173, 174,185, 186,197, 198,209, 210,221, 222,232, 233,244, 245,256 }, thin3[] = { 1,6, 7,13, 14,21, 22,28, 108,113 };
 static const Row wide[] = { { "ABCDEFGHIJKLMNO", 0, 19, row0 }, { "PQRSTUVWXYZ", 20, 19, row1 }, { "0123456789", 60, 19, row2 }, { "", 0, 0, NULL } };
-static const Row thin[] = { { "ABCDEFGHIJKLMNOPQRS", 4, 14, thin0 }, { "TUVWXYZ", 22, 14, thin1 }, { "0123456789", 42, 14, thin2 }, { "m", 22, 14, thin3 } };
+static const Row thin[] = { { "ABCDEFGHIJKLMNOPQRS", 4, 14, thin0 }, { "TUVWXYZabcdefghijklmn", 22, 16, thin1 }, { "opqrstuvwxyz0123456789", 42, 15, thin2 }, { ",.-!'", 61, 14, thin3 } };
 
-static float write_(const Pack *p, int n, const char *s, float x, float y, uint32_t c) {
+static float write_at(const Pack *p, int n, const char *s, float x, float y, float size, uint32_t c) {
     const Row *set = p == &hud ? thin : wide;       /* c 0: only measure */
     for (; *s; s++) {
-        if (*s == ' ') { x += 9; continue; }
+        if (*s == ' ') { x += 9 * size; continue; }
         for (int i = 0; i < 4; i++) {
             const char *q = strchr(set[i].set, *s);
             if (!q) continue;
             const uint16_t *u = &set[i].x[(q - set[i].set) * 2];
-            float w = u[1] - u[0], xy[8] = { x, y, x + w, y, x, y + set[i].h, x + w, y + set[i].h };
+            float w = (u[1] - u[0]) * size, h = set[i].h * size, xy[8] = { x, y, x + w, y, x, y + h, x + w, y + h };
             if (c) piece(p, n, xy, u[0], set[i].y, u[1], set[i].y + set[i].h, c);
-            x += w - 1;
+            x += w - size;
         }
     }
     return x;
 }
 
+static float write_(const Pack *p, int n, const char *s, float x, float y, uint32_t c) { return write_at(p, n, s, x, y, 1, c); }
 static void center(const char *s, float y, uint32_t c) { write_(&page, 4, s, 320 - write_(&page, 4, s, 0, 0, 0) * .5f, y, c); }
 
-#include "lamps.h"
-static const float *district(const float at[3]) {       /* that of the nearest road that was looked at */
-    int best = 0; float least = 1e12f;
-    for (unsigned i = 0; i < sizeof road_ / sizeof *road_; i++) {
-        float x = road_[i].x * 10 - at[0], z = road_[i].z * 10 - at[2], d = x * x + z * z;
-        if (d < least) { least = d; best = road_[i].lamps; }
+/* the lamps of the city as the demo has them in a table: around a middle, x z, as far as r all of it, less from r * inner on. The light from
+   everywhere and that of a lamp from one side; where grounds overlap, what each adds to the night outside comes together */
+static struct { float at[3], other[3], night[6]; struct { float x, z, r, inner, light[6]; } lamp[]; } *start_; static int lamps_n;
+static const float *district(const float at[3]) {
+    static float sum[6];
+    memcpy(sum, start_->night, sizeof sum);
+    for (int i = 0; i < lamps_n; i++) {
+        const float r = start_->lamp[i].r, w = fminf(1, (r - hypotf(at[0] - start_->lamp[i].x, at[2] - start_->lamp[i].z)) / (r - r * start_->lamp[i].inner));
+        if (w > 0) for (int k = 0; k < 6; k++) sum[k] += w * (start_->lamp[i].light[k] - start_->night[k]);
     }
-    return lamps_[best];
+    return sum;
 }
 
 /* the clock: silver side, red face, orange below, yellow at the bottom */
@@ -217,14 +221,12 @@ static void city_show(void) {
         look(from, to, 540);
         fresh = 0;
     }
-    lamps_colour(&city, district(pos), dt);
-    float lit[3]; for (int i = 0; i < 3; i++) lit[i] = .5f + .5f * lamp[i] / (i == 2 ? .61f : 1);
-    const uint32_t shine = (uint32_t)(255 * fminf(1, lit[0])) << 16 | (uint32_t)(236 * fminf(1, lit[1])) << 8 | (uint32_t)(205 * fminf(1.2f, lit[2]));
+    lamps_colour(&city, district(pos));
     add_sky(&sky, 70);
     tyres(); taxi_shadow(m);
     add_lamps();
-    add_tinted(&cab, BODY, m, 1.7f, shine);
-    add_model(&cab, SIGN, m, ride.state == FREE ? 1 : .4f);
+    add_model(&cab, BODY, m, 1);
+    add_model(&cab, SIGN, m, ride.state == FREE ? 1 : .15f);
     add_model(&cab, brake > .1f || fabsf(speed) < 3 ? 9 : 8, m, 1);       /* its lamps at night */
     for (int w = 0; w < 4; w++) {
         matrix_t q __attribute__((aligned(32)));
@@ -258,20 +260,27 @@ static void board(void) {
     add_screen(&things, GEAR_RIM, 561 + off, 389, 17.2f, 0, side, 0, 0xffffff);
     if (k == 0) drums(earned, 0);
     const Ride *r = &ride;
-    if (r->state == BOARDS || r->state == RIDES) {
+    if (r->state == BOARDS || r->state == RIDES || (r->state == LEAVES && r->rating)) {
         float fold = r->state == BOARDS && r->t < .4f ? (1 - r->t / .4f) * 1.5f : 0;
         add_screen(&things, FARE, 476, 63, 17.2f, ASKEW, 0, fold, 0xffffff); add_screen(&things, FARE_RIM, 476, 63, 17.2f, ASKEW, 0, fold, 0xffffff);
         if (fold == 0) drums((r->state == BOARDS && r->t < .9f ? r->fare * (r->t - .4f) * 2 : r->fare) * 100 + .5f, 28);
-        if (shown_goal != r->goal) { shown_goal = r->goal; slot_set(&place_, goal_picture(r->goal)); }
-        if (state == PLAY && (r->state == BOARDS || r->t < 7)) {
-            box(52, 139, 129, 129, 0xff20d020); sprite(&place_, 0, 53, 140, 127, 127, WHITE);
-            write_(&hud, 10, goal_name(r->goal), 53, 268, 0xffc8e020);
+        if (shown_goal != r->customer) { shown_goal = r->customer; memset(in_slot, 255, sizeof in_slot); }
+        for (int i = r->stop; i < r->stops; i++) if (in_slot[i] != r->to[i]) { slot_set(&place_[i], goal_picture(r->to[i])); in_slot[i] = r->to[i]; }
+        if (state == PLAY && (r->state == BOARDS || r->t < 7)) {                         /* where to: large for one guest, a list for a tour */
+            for (int i = r->stop; i < r->stops; i++) {
+                const float *g = goal_at(r->to[i]); char s[24];
+                const int tour = r->stops > 1; const float y = tour ? 127 + 77.5f * (i - r->stop) : 139, w = tour ? 61 : 127;
+                const float on = hypotf(g[0] - pos[0], g[2] - pos[2]) * .1f;
+                box(52, y, w + 2, w + 2, goal_colour(r->to[i])); sprite(&place_[i], 0, 53, y + 1, w, w, WHITE);
+                if (on < 1000) snprintf(s, sizeof s, "%dm", (int)on); else snprintf(s, sizeof s, "%d.%02dkm", (int)on / 1000, (int)on / 10 % 100);
+                write_at(&hud, 10, goal_name(r->to[i]), 53, y + w + (tour ? -5 : 2), 1, 0xffc8e020);
+                if (tour) write_(&hud, 10, s, 173 - write_(&hud, 10, s, 0, 0, 0), y + w - 19, 0xffd0d0d0); else write_(&hud, 10, s, 73, y + w + 17, 0xffd0d0d0);
+            }
         }
         if (r->state == RIDES) {
-            const float *g = goal_at(r->goal); char s[12];
+            const float *g = goal_at(r->goal);
             float x = g[0] - pos[0], z = g[2] - pos[2];
-            if (r->t < 7) { snprintf(s, sizeof s, "%dm", (int)(hypotf(x, z) * .1f)); write_(&hud, 10, s, 73, 283, 0xffd0d0d0); }
-            add_before(&things, ARROW, 325, 62, 6.4f, 7, atan2f(x, z) + M_PI, 0x20ff60);
+            add_before(&things, ARROW, 325, 62, 6.4f, 7, atan2f(x, z) + M_PI, ride_there() ? 0xff1810 : 0x20ff60); bright();
             matrix_t m; stand(m);
             float p[3], u, v; int n = (int)r->clock + 1;
             for (int i = 0; i < 3; i++) p[i] = m[3][i] + m[1][i] * 23 - m[2][i] * 7;
@@ -280,8 +289,12 @@ static void board(void) {
     }
     if (near_shown > 0) {
         char s[24]; near_shown -= dt;
-        write_(&hud, 10, "CRAZY THROUGH", 459, 126, 0xfff0d820);
+        write_(&hud, 10, "Crazy Through!", 459, 126, 0xfff0d820);
         if (near_count > 1) { snprintf(s, sizeof s, "COMBO %d", near_count); write_(&hud, 10, s, 485, 150, 0xfff0d820); }
+    }
+    if (r->stop && r->t < 2.6f && (r->state == LEAVES || r->state == FREE) && (r->rating || !r->done)) {    /* where one has arrived */
+        const char *s = goal_name(r->to[r->stop - 1]);
+        write_at(&hud, 10, s, 325 - write_at(&hud, 10, s, 0, 0, 1.3f, 0) * .5f, 384, 1.3f, 0xffc8e020);
     }
     if (r->done && r->t < 2.6f && (r->state == LEAVES || r->state == FREE)) {
         float s = r->t < .25f ? 2 - r->t * 4 : 1;
@@ -290,11 +303,12 @@ static void board(void) {
 }
 
 static void city_load(void) {
-    uint32_t size; float *p = load("START.CTG", &size);
-    if (size != sizeof start) stop("not a start:", "START.CTG");
-    memcpy(start, p, size); free(p);
+    uint32_t size; start_ = load("START.CTG", &size);
+    lamps_n = ((int)size - (int)sizeof *start_) / (int)sizeof *start_->lamp;
+    if (lamps_n < 0 || size != sizeof *start_ + lamps_n * sizeof *start_->lamp) stop("not a start:", "START.CTG");
+    memcpy(start, start_, sizeof start);
     bank_load(&city, "BANK11.CTM", 1); bank_load(&sky, "BANK21.CTM", 0); bank_load(&cab, "BANK80.CTM", 0); bank_load(&things, "BANK00.CTM", 0);
-    bank_load(&people, "BANK51.CTM", 0); traffic_load(); slot_make(&place_);
+    bank_load(&people, "BANK51.CTM", 0); traffic_load(); for (int i = 0; i < 4; i++) slot_make(&place_[i]);
     printf("CT3 loaded; %d KB used, %d KB of video memory free\n", (int)(mallinfo().uordblks >> 10), (int)(pvr_mem_available() >> 10));
 }
 
@@ -363,7 +377,7 @@ static void pad(void) {
             if (ride.state == RIDES && wait > 13 && trick == 2 && lanes_toward(g, at)) { trick = 3; memcpy(pos, at, 12); pos[1] = ground(pos[0], pos[2], at[1] + 40, NULL); yaw = at[3]; speed = 200; slide = 0; fresh = 1; printf("CT3 scene arrive\n"); }
             if (ride.state == FREE && ride.done) { part = 2; wait = 0; }
         } else if (part == 2 && wait > 1) {              /* two go to different places */
-            part = 3; pos[0] = -220; pos[2] = -2369; pos[1] = ground(pos[0], pos[2], 30, NULL); yaw = M_PI; speed = 0; fresh = 1; wait = 0; stop_ = -1; printf("CT3 scene group\n");
+            part = 3; pos[0] = -270; pos[2] = -2570; pos[1] = ground(pos[0], pos[2], 30, NULL); yaw = M_PI; speed = 0; fresh = 1; wait = 0; stop_ = -1; printf("CT3 scene group\n");
         } else if (part == 3) {
             gas = 0; brake = 1;
             if (ride.state == RIDES && ride.t > 2.4f && stop_ != ride.stop) {
@@ -404,18 +418,25 @@ static void pad(void) {
         };
         static float wait; static int n = -1; wait += dt;
         if (n < 0 || wait > 2) { wait = 0; n = (n + 1) % (int)(sizeof pose / sizeof *pose); fresh = 1; printf("CT3 pose %d\n", n); }
-        pos[0] = pose[n][0]; pos[2] = pose[n][1]; pos[1] = ground(pos[0], pos[2], 20, NULL); yaw = pose[n][2]; speed = pose[n][3]; slide = 0; left = 170;
+        pos[0] = pose[n][0]; pos[2] = pose[n][1]; pos[1] = ground(pos[0], pos[2], pose[n][4] + 12, NULL); yaw = pose[n][2]; speed = pose[n][3]; slide = 0; left = 170;
     }
     if (TOUR == 4 && state == PLAY && clock_ > INTRO) {  /* things in the way, a group with its stops, cars passed closely */
         static int part, stop_; static float wait;
         if (clock_ < INTRO + .1f) { part = 0; wait = 0; stop_ = -1; }
         wait += dt; steer = brake = 0; gas = 1;
-        if (part == 0) { part = 1; pos[0] = 271; pos[2] = -2470; yaw = M_PI; speed = 0; }
-        else if (part == 1 && wait > 3) { part = 2; pos[0] = -30; pos[1] = 100; pos[2] = -796; pos[1] = ground(pos[0], pos[2], 110, NULL); speed = 0; }
+        if (part == 0) { part = 1; pos[0] = 271; pos[2] = -2420; yaw = M_PI; speed = 0; }
+        else if (part == 1 && wait > 3) { part = 2; pos[0] = -270; pos[2] = -2570; pos[1] = ground(pos[0], pos[2], 20, NULL); speed = 0; }
         else if (part == 2) {
             gas = 0; brake = 1;
             if (ride.state == FREE && ride.done && ride.stop) { part = 3; wait = 0; }
-            if (ride.state == RIDES && ride.t > 4 && stop_ != ride.stop) { stop_ = ride.stop; const float *g = goal_at(ride.goal); pos[0] = g[0] + 60; pos[2] = g[2]; pos[1] = ground(pos[0], pos[2], g[1] + 40, NULL); if (pos[1] < -1e5f) memcpy(pos, g, 12); }
+            if (ride.state == RIDES && ride.t > 4 && stop_ != ride.stop * 2 + (ride.t > 7)) {    /* look at the ground of a goal, then onto it */
+                stop_ = ride.stop * 2 + (ride.t > 7); const float *g = goal_at(ride.goal);
+for (int k = 0; k < 8; k++) {
+                    yaw = k * M_PI / 4; pos[0] = g[0] - (ride.t > 7 ? 0 : sinf(yaw) * 850); pos[2] = g[2] - (ride.t > 7 ? 0 : cosf(yaw) * 850);
+                    pos[1] = ground(pos[0], pos[2], g[1] + 40, NULL); if (fabsf(pos[1] - g[1]) < 30) break;
+                    pos[1] = g[1];
+                }
+            }
             if (wait > 50) { part = 3; wait = 0; }
         } else if (part == 3 && wait > 2.5f && traffic_beside()) wait = 0;
         if (clock_ > 75 && left > 5) left = 5;
@@ -472,7 +493,7 @@ int main(void) {
         sound_music(state == MODES || state == WORKS || state == CABBIE || state == RESULT_ ? 0 : state == PLAY || state == TIMEUP || state == OVER ? 1 : -1);
         const int yes = down & (CONT_A | CONT_START);
         static float chosen;                            /* since when the cabbie is chosen */
-        if (yes && state > LOGOS && state < LOADING && !(state == CABBIE && chosen > 0)) sound_play(S_YES, 220, 128);
+        if (yes && state > LOGOS && state < LOADING && !(state == CABBIE && chosen > 0)) sound_play(S_YES, NEWS, 128);
         uint32_t back = 0; const int was = state;
         switch (state) {
         case LOGOS: {
@@ -558,16 +579,16 @@ int main(void) {
                     }
                     reverse = 0;
                 }
-                if (clock_ > INTRO && fabsf(d_at - gas_at) < DASH_WINDOW + dt && !reverse && (down & CONT_A || gas_at == clock_)) { dash(); sound_play(S_SKID, 160, 128); d_at = -9; }
+                if (clock_ > INTRO && fabsf(d_at - gas_at) < DASH_WINDOW + dt && !reverse && (down & CONT_A || gas_at == clock_)) { dash(); sound_play(S_SKID, EFFECT, 128); d_at = -9; }
                 if (down & (CONT_X | CONT_Y) && clock_ > INTRO && ride.state != BOARDS) hop();
-                if (clock_ > INTRO) left -= dt;
+                if (clock_ > INTRO && !(ride.state == LEAVES && (ride.rating || !ride.done))) left -= dt;       /* it stands still while guests get out */
                 if (clock_ > 8.3f && clock_ < 8.95f) for (int i = 0; i < 4; i++) {        /* they drop in one after the other */
                     static const char here[] = "H\0E\0R\0E"; float q = fmaxf(0, .3f - (clock_ - 8.3f - i * .06f));
                     letters(&here[i * 2], 220 + i * 65, (i & 1 ? 285 : 196) - q * 900, 26, 0);
                 } else if (clock_ > 8.95f && clock_ < 9.5f) { float q = fmaxf(0, 9.15f - clock_); letters("W", 280 - q * 900, 165, 26, 0); letters("E", 330 + q * 900, 310, 26, 0); }
                 else if (clock_ > 9.5f && clock_ < 10.5f) { float q = clock_ < 9.7f ? 2 - (clock_ - 9.5f) * 5 : 1; letters("GO", 320 - 90 * q, 240, 62 * q, 180 * q); }
                 static float before; if (clock_ < before) before = 0;
-                if (before < 2.7f && clock_ >= 2.7f) sound_play(S_BOARD, 220, 128);
+                if (before < 2.7f && clock_ >= 2.7f) sound_play(S_BOARD, NEWS, 128);
                 if (before < 9.2f && clock_ >= 9.2f) sound_say(S_LETS);
                 before = clock_;
                 if (left <= 0) { left = 0; go(TIMEUP); fresh = 0; }
@@ -575,20 +596,20 @@ int main(void) {
                 letters("TIME UP", 105, 240, 28, 73);
                 gas = 0; brake = 1; if (clock_ > 4) {
                     sound_engine(0, 0, 0, 0); pvr_wait_ready(); pvr_wait_render_done(); forget(); pack_free(&hud); bank_free(&city); bank_free(&sky); bank_free(&cab);
-                    bank_free(&people); traffic_free(); pack_free(&place_);
+                    bank_free(&people); traffic_free(); for (int i = 0; i < 4; i++) pack_free(&place_[i]);
                     pack_load(&page, "RESULT.CTS"); go(RESULT_); continue;
                 }
             }
-            if (ride.state == BOARDS || (ride.state == LEAVES && ride.rating)) { gas = steer = 0; brake = 1; }
+            if (ride.state == BOARDS || (ride.state == LEAVES && (ride.rating || !ride.done))) { gas = steer = 0; brake = 1; }
             {
                 static int skids; int now_ = (drifting || (brake > .6f && speed > 120)) && !flying;
-                if (now_ && !skids) sound_play(S_SKID, 170, 128);
+                if (now_ && !skids) sound_play(S_SKID, EFFECT, 128);
                 skids = now_;
             }
             CLOCK(0);
             if (!STILL) drive(dt, steer, clock_ > INTRO || state == TIMEUP ? gas : 0, brake, reverse);
             CLOCK(1);
-            if (state == PLAY) { traffic_step(dt); people_step(dt); }
+            if (state == PLAY) { traffic_step(dt); people_step(dt, left); }
             things_step(dt, clock_ > INTRO ? gas : 0, brake);
             CLOCK(2);
             sound_engine(clock_ > 6 || state == TIMEUP, dt, gas, speed);
