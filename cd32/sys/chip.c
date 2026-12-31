@@ -310,7 +310,7 @@ static void bpl_begin(void)
     if (n > 8) n = 0;
     if (!(C.fmode & 3)) { if (res == 1 && n > 4) n = 4; else if (res == 2 && n > 2) n = 2; }    /* there is no more time */
     u = bpl_unit();
-    stop = C.ddfstop & 0xFC; if (stop > 0xD8) stop = 0xD8;
+    stop = C.ddfstop & 0xFE; if (stop > 0xD8) stop = 0xD8;
     if (stop < C.ddfstrt) return;
     words = (((stop - C.ddfstrt + u - 1) / u + 1) * u) >> (3 - res);
     L.planes = (uint8_t)n; L.bytes = words * 2; L.res = (uint8_t)res; L.unit = u;
@@ -414,7 +414,7 @@ void chip_write(unsigned r, unsigned v, int h)
     case 0x08E: fetches(h); C.diwstrt = (uint16_t)v; C.diwhigh_set = 0; return;
     case 0x090: fetches(h); C.diwstop = (uint16_t)v; C.diwhigh_set = 0; return;
     case 0x1E4: fetches(h); C.diwhigh = (uint16_t)v; C.diwhigh_set = 1; return;
-    case 0x092: fetches(h); C.ddfstrt = v & 0xFC; if (C.ddfstrt < 0x18) C.ddfstrt = 0x18; return;
+    case 0x092: fetches(h); C.ddfstrt = v & 0xFE; if (C.ddfstrt < 0x18) C.ddfstrt = 0x18; return;
     case 0x094: fetches(h); C.ddfstop = v & 0xFC; return;
     case 0x096: {
         uint16_t was = dmacon;

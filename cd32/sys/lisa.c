@@ -259,7 +259,7 @@ static void __attribute__((noinline)) look_at_line(int bytes)
     uint32_t a = 1, b = 0; int i, k, n = (bytes + 3) >> 2;
     ADD(R.sum); ADD((uint32_t)R.con0 << 16 | R.con1); ADD((uint32_t)R.con2 << 16 | R.con3); ADD((uint32_t)R.con4 << 16 | C.fmode);
     ADD((uint32_t)C.diwstrt << 16 | C.diwstop); ADD((uint32_t)C.diwhigh << 16 | (uint32_t)L.window << 8 | C.diwhigh_set);
-    ADD((uint32_t)L.planes << 24 | (uint32_t)L.res << 20 | (uint32_t)L.unit << 12 | (uint32_t)L.ddf); ADD((uint32_t)L.bytes);
+    ADD((uint32_t)L.planes << 24 | (uint32_t)L.res << 20 | (uint32_t)L.unit << 12 | (C.fmode & 3u) << 9 | (uint32_t)L.ddf); ADD((uint32_t)L.bytes);
     for (i = 0; i < L.n; i++) { ADD((uint32_t)L.e[i].h << 16 | L.e[i].r); ADD(L.e[i].v); }
     for (i = 0; i < 8; i++) if (R.s[i].armed) {
         const uint32_t *q = (const uint32_t *)(const void *)R.s[i].a;
@@ -334,12 +334,12 @@ void lisa_line(void)
         if (!L.window || wx1 < wx0) wx0 = wx1 = 0;
     }
     if (L.planes && L.window) {
-        int u = L.unit, start = ((L.ddf - 0x18 + u - 1) / u * u + 0x18) * 2 + 17 - X0, d1 = delay(0, 0, r), d2, bytes = L.bytes, at, most, fast;
+        /* the fetches of one round: they may begin at each multiple, and the pixels are there when the first round is over */
+        int q = (L.res == 2 ? 2 : L.res ? 4 : 8) * ((C.fmode & 3) == 3 ? 4 : (C.fmode & 3) ? 2 : 1);
+        int start = ((L.ddf - 0x18 + q - 1) / q * q + 0x18) * 2 + 1 + (q < 8 ? 2 * q : 16) - X0, d1 = delay(0, 0, r), d2, bytes = L.bytes, at, most, fast;
         unsigned c1 = R.con1;
         for (i = 0; i < L.n && L.e[i].h * 2 < L.ddf * 2 + 16; i++) if (L.e[i].r == 0x102) c1 = L.e[i].v;
         d1 = delay((c1 & 0x0F) | (c1 & 0x0C00) | (c1 & 0x300), 0, r); d2 = delay((c1 >> 4 & 0x0F) | (c1 >> 4 & 0x0C00) | (c1 >> 4 & 0x300), 0, r);
-        if (L.res == 1 && u == 8) start -= 8;                   /* its first pixels are there earlier */
-        if (L.res == 2 && u == 8) start -= 12;
         start *= r;
         fast = !touch && L.res < 2 && (d1 == d2 || L.planes < 2) && !(R.con0 & 0x800) && start + d1 > -192;
         {                                                       /* sprites in front of everything are laid over it afterwards */

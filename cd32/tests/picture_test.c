@@ -29,7 +29,7 @@ static void is(const char *what, long got, long want) { if (got != want) { print
 static int top(int x) { int y; for (y = 0; y < FB_H && !pic[y][x]; y++) ; return y; }
 int main(void)
 {
-    enum { RED = 0xF800, GREEN = 0x7E0, BLUE = 0x1F }; int i, y0, y1, x;
+    enum { RED = 0xF800, GREEN = 0x7E0, BLUE = 0x1F }; int i, y0, y1, x, x0 = 0;
     for (i = 0; i < (int)ROM_SIZE; i += 2) wr16(rom + i, 0x60FE);
     wr32(rom, 0x1000); wr32(rom + 4, 0xF80100); machine_reset();
     begin(); memset(ram + 0x10000, 0xFF, 0x4000); show(); y0 = top(180);
@@ -43,6 +43,16 @@ int main(void)
     begin(); put(0x1FC, 0x4000); put(0x108, 0xFFD8); put(0x10A, 0);
     for (i = 0; i < 128; i++) { memset(ram + 0x10000 + i * 40, i & 1 ? 0xFF : 0, 40); memset(ram + 0x20000 + i * 40, i & 2 ? 0xFF : 0, 40); }
     show(); for (i = 0; i < 200; i++) { static const uint16_t c[4] = { 0, RED, GREEN, BLUE }; if (pic[y0 + i][180] != c[i / 2 & 3]) { is("BSCAN2, line", i, -1); break; } }
+
+    /* the first pixel of a line is at the same place, however many are fetched at a time */
+    for (i = 0; i < 6; i++) {
+        static const struct { const char *what; unsigned con0, fmode, ddf, end; } D[6] = { { "320 pixels", 0x2201, 0, 0x38, 0xD0 }, { "640 pixels", 0xA201, 0, 0x3C, 0xD4 }, { "640 pixels, 32 bits", 0xA201, 1, 0x38, 0xD0 },
+            { "640 pixels, 64 bits", 0xA201, 3, 0x38, 0xC8 }, { "320 pixels, 64 bits", 0x2201, 3, 0x38, 0xB8 }, { "1280 pixels", 0x2241, 0, 0x3E, 0xD6 } };
+        begin(); put(0x1FC, D[i].fmode); put(0x100, D[i].con0); put(0x092, D[i].ddf); put(0x094, D[i].end); put(0x108, 0xFF00); put(0x10A, 0xFF00);
+        memset(ram + 0x10000 - 0x8000, 0, 0x10000); wr16(ram + 0x10000, 0xE000);
+        show(); for (x = 0; x < FB_W && !pic[y0][x]; x++) ;
+        is(D[i].what, D[i].con0 & 0x8040 ? x / 2 : x, x0 ? x0 : (x0 = x));
+    }
 
     /* SSCAN2: a sprite is there twice, 256 pixels apart; with the highest bit of its place every line of it is, too */
     for (x = 0; x < 2; x++) {

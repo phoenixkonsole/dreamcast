@@ -110,10 +110,30 @@ index b2f12c1f..cba46800 100644
              }
              configDev->cd_Flags |= CDF_PROCESSED;
 diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
-index 02bc6895..08d52ec0 100644
+index 02bc6895..43383a46 100644
 --- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
 +++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
-@@ -290,6 +290,9 @@ VOID resetmode(struct amigavideo_staticdata *csd)
+@@ -46,11 +46,14 @@ static BYTE bestbplfetchmode(struct amigabm_data *bm)
+ 
+     if (alignment & 1)
+         return -1;
+-    if (!(alignment & 7))
+-        return 2;
+-    if (!(alignment & 3))
+-        return 1;
+-    return 0;
++    /*
++     * No wider than the depth needs: programs that go to the hardware
++     * themselves were often made for the older chips, and leave FMODE as it is.
++     */
++    for (i = 0; i < 2; i++)
++        if (bm->depth <= (1 << fm_maxplanes[i * 4 + bm->res]) || (alignment & ((4 << i) - 1)))
++            break;
++    return i;
+ }
+ 
+ /* the visible height of a screen: at most the nominal display height, and
+@@ -290,6 +293,9 @@ VOID resetmode(struct amigavideo_staticdata *csd)
      custom->copjmp2 = 0;
  
      resetcustom(csd);
