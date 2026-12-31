@@ -679,6 +679,7 @@ static int copy_lr(uint32_t src, int32_t row_bytes, int start, int i, int rows, 
     return i - first;
 }
 
+static inline uint32_t work_now(void) { return g_CEL_TEXELS_WALKED > g_CEL_PIXELS_DRAWN ? g_CEL_TEXELS_WALKED : g_CEL_PIXELS_DRAWN; }
 static void cel_draw(void) {
     bool packed = CCBFLAGS & CCB_PACKED, lr = !packed && (PRE1 & PRE1_LRFORM); int bpp = BPP[PRE0 & PRE0_BPP_MASK], i, n, start = 0, rows;
     int32_t x0 = XPOS1616, y0 = YPOS1616, vx = VDX1616, vy = VDY1616, x, y; uint32_t row_bytes = 0, skipx = PRE0_SKIPX(PRE0), src = PDATA, width = 0;
@@ -696,10 +697,12 @@ static void cel_draw(void) {
     { uint32_t reach = (MADAM.clipy + 2) / 2 * (g_wmod > g_rmod ? g_wmod : g_rmod) + MADAM.clipx * 4 + 4, r = REGCTL2 & ~3u, t = REGCTL3 & ~3u;
       if(r + reach > PORT_RAM_BLOCK || t + reach > PORT_RAM_BLOCK || r >= PORT_RAM_BLOCK || t >= PORT_RAM_BLOCK) goto end;     /* would leave the memory */
       g_from = DRAM + r; g_to = DRAM + t; }
-    if(picture_left_out(REGCTL3 & ~3u, (MADAM.clipy + 1) / 2 * g_wmod)) {
+    if(picture_left_out(REGCTL3 & ~3u)) {
         if(TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY) { HDX1616 += HDDX1616 * SPRHI; HDY1616 += HDDY1616 * SPRHI; }
+        g_CEL_TEXELS_WALKED += g_CEL_LAST_WORK; g_CEL_PIXELS_DRAWN += g_CEL_LAST_WORK;
         goto end;
     }
+    const uint32_t before = work_now();
     cel_setup(packed); g_drawn = 0; x = XPOS1616; y = YPOS1616; rows = SPRHI; i = 0; n = 0;
     int line = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_LINE, any = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY, check = 0, room = ROOM;
     if(line) {
@@ -746,6 +749,7 @@ static void cel_draw(void) {
         }
     }
     g_CEL_PIXELS_DRAWN += g_drawn;
+    g_CEL_LAST_WORK += ((int32_t)(work_now() - before) - (int32_t)g_CEL_LAST_WORK) / 32;
 end:
     if(packed) SPRWI++;
     StoreXYPosFromDrawHeight(x0, y0, vx, vy, SPRHI);

@@ -516,6 +516,7 @@ static int ME_MODE = ME_MODE_HARDWARE;
 static uint64_t g_CEL_PIXELS_DRAWN  = 0;
 static uint64_t g_CEL_TEXELS_WALKED = 0;
 static uint64_t g_CEL_LIST_CELS     = 0;
+uint32_t        g_CEL_LAST_WORK     = 0; /* Port: what the last cels cost on average; one that is left out takes as long */
 static uint64_t g_CEL_BUSY_UNTIL    = 0;
 static bool     g_CEL_DRAW_PENDING  = false;
 static uint32_t g_CEL_SPEED_PERCENT = 100;

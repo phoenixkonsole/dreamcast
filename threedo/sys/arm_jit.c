@@ -47,7 +47,7 @@ struct jit {
 #define PAGES (3072 + ROM_PAGES)
 static struct { uint32_t pc; void *code; } g_hash[HASH] __attribute__((aligned(32)));
 typedef struct Link { struct Link *next; uint32_t *slot, stub; } Link;
-typedef struct Page { void *code[256]; uint32_t bits[8]; Link *links; } Page;
+typedef struct Page { void *code[256]; uint32_t bits[8], soft[8]; Link *links; } Page;     /* soft: words that were written since. They are read, not taken for constants */
 #define MAX_PAGES 700
 #define MAX_LINKS 24000
 static Page *g_page[PAGES], *g_pages; static Link *g_links; static int g_npages, g_nlinks;
@@ -114,7 +114,7 @@ void machine_code_written(uint32_t at, uint32_t bytes) {
 /* A word in a page with translated code was written. */
 static void written(uint32_t addr) {
     uint32_t p = addr >> 10, w = addr >> 2 & 255; Page *g = p < 3072 ? g_page[p] : NULL;
-    if(g && g->bits[w >> 5] >> (w & 31) & 1) page_drop(p);
+    if(g && g->bits[w >> 5] >> (w & 31) & 1) { page_drop(p); g->soft[w >> 5] |= 1u << (w & 31); }
 }
 uint32_t arm_jit_c_io(uint32_t addr, uint32_t val, uint32_t info) __attribute__((used));
 uint32_t arm_jit_c_io(uint32_t addr, uint32_t val, uint32_t info) {
@@ -131,10 +131,13 @@ uint32_t arm_jit_c_io(uint32_t addr, uint32_t val, uint32_t info) {
     jit.cyc = cpu_left >> 12; g_frac = cpu_left & 4095;
     return val;
 }
+int opera_clio_fiq_needed(void);
+int opera_arm_status_move(uint32_t op);
 void arm_jit_c_fallback(void) __attribute__((used));
 void arm_jit_c_fallback(void) {
     uint32_t pc = g_cpu->USER[15], op;
     flags_out();
+    if(pc < RAM_SIZE && !opera_clio_fiq_needed() && opera_arm_status_move(opera_mem_read32(pc))) { flags_in(); jit.cyc--; return; }
     cpu_left = jit.cyc << 12 | g_frac;
     cpu_left -= opera_arm_execute();
     if(pc < RAM_SIZE) { /* a store among them? */
@@ -651,7 +654,7 @@ static void *compile(uint32_t pc0) {
         case I_LDR: case I_STR: {
             bool load = i->kind == I_LDR, byte = op >> 22 & 1, pre = op >> 24 & 1, up = op >> 23 & 1, wb = !pre || op >> 21 & 1; int b = -1, a, d, back_imm = 0; uint16_t *br, *br2 = NULL;
             if(op >> 25 & 1) b = operand2(op & ~0x02000000, 1, &imm, false, pc + 8); else imm = up ? op & 0xFFF : -(op & 0xFFF);
-            if(load && rn == 15 && b < 0 && !byte && pc + 8 + imm < RAM_SIZE && (pc + 8 + imm) >> 10 == pc >> 10 && !((pc + imm) & 3) && rd != 15) { /* a constant of the program */
+            if(load && rn == 15 && b < 0 && !byte && pc + 8 + imm < RAM_SIZE && (pc + 8 + imm) >> 10 == pc >> 10 && !((pc + imm) & 3) && rd != 15 && !(pg->soft[(pc + 8 + imm) >> 7 & 7] >> ((pc + 8 + imm) >> 2 & 31) & 1)) { /* a constant of the program */
                 uint32_t at = pc + 8 + imm; d = dst(rd, 3); constant(fetch(at), d); done(rd, d); pg->bits[at >> 7 & 7] |= 1u << (at >> 2 & 31); extra = 4; break;
             }
             a = src(rn, 0, pc + 8);

@@ -26,7 +26,7 @@ static void row_make(uint32_t at, int bpp, int width, uint32_t *next) {      /* 
     *next = at + words * 4;
 }
 #ifdef __sh__
-int picture_left_out(uint32_t base, uint32_t bytes) { return 0; }
+int picture_left_out(uint32_t base) { return 0; }
 void picture_page(uint32_t page, int from, int whole) { }
 #endif
 int main(int argc, char **argv) {

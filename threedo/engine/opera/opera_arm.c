@@ -1664,6 +1664,33 @@ static const int is_logic[] =
     true,true,true,true
   };
 
+/* Port: the moves from and to the status registers, which the system uses all the time, without the way through opera_arm_execute().
+   Returns 0 if this is none of them. */
+int
+opera_arm_status_move(uint32_t const cmd_)
+{
+  if((cmd_ & 0xFFBF0FFF) == 0xE10F0000)
+    {
+      CPU.USER[(cmd_ >> 12) & 0xF] = (cmd_ & (1 << 22)) ? CPU.SPSR[arm_mode_table[CPU.CPSR & 0x1F]] : CPU.CPSR;
+    }
+  else if(((cmd_ & 0xFFBFFFF0) == 0xE129F000) || ((cmd_ & 0xFFBFFFF0) == 0xE121F000))
+    {
+      if(((cmd_ & 0xF) == 0xF) || !arm_mode_table[MODE])
+        return 0;
+      if(cmd_ & (1 << 22))
+        CPU.SPSR[arm_mode_table[MODE]] = CPU.USER[cmd_ & 0xF] & 0xF00000DF;
+      else
+        arm_cpsr_set(CPU.USER[cmd_ & 0xF]);
+    }
+  else
+    {
+      return 0;
+    }
+
+  CPU.USER[15] += 4;
+  return 1;
+}
+
 int32_t
 opera_arm_execute(void)
 {

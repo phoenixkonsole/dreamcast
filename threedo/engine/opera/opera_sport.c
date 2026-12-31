@@ -74,6 +74,19 @@ sport_set_color(const uint32_t idx_)
   int i;
   uint32_t * const vram = (uint32_t * const)&VRAM[idx_];
 
+#ifdef __sh__
+  const uint32_t c = SPORT.color;
+  if(!((uintptr_t)vram & 31))
+    {
+      for(i = 0; i < SPORT_ELEM_COUNT; i += 8)     /* a line of the cache that is written as a whole need not be read */
+        {
+          uint32_t *p = vram + i;
+          __asm__ volatile("movca.l r0,@%1" : "=m" (*(uint32_t (*)[8])p) : "r" (p), "z" (c));
+          p[1] = c; p[2] = c; p[3] = c; p[4] = c; p[5] = c; p[6] = c; p[7] = c;
+        }
+      return;
+    }
+#endif
   for(i = 0; i < SPORT_ELEM_COUNT; i++)
     vram[i] = SPORT.color;
 }
@@ -97,6 +110,23 @@ void
 sport_memcpy(const uint32_t didx_,
              const uint32_t sidx_)
 {
+#ifdef __sh__
+  const uint32_t *s = (const uint32_t*)&VRAM[sidx_];
+  uint32_t *d = (uint32_t*)&VRAM[didx_];
+  int n;
+  if(!(((uintptr_t)s | (uintptr_t)d) & 31))
+    {
+      for(n = SPORT_BUFSIZE / 32; n; n--, s += 8, d += 8)
+        {
+          __builtin_prefetch(s + 8);
+          const uint32_t a = s[0], b = s[1], c = s[2], e = s[3];
+          __asm__ volatile("movca.l r0,@%1" : "=m" (*(uint32_t (*)[8])d) : "r" (d), "z" (a));
+          d[1] = b; d[2] = c; d[3] = e;
+          { const uint32_t f = s[4], g = s[5], h = s[6], i = s[7]; d[4] = f; d[5] = g; d[6] = h; d[7] = i; }
+        }
+      return;
+    }
+#endif
   memcpy(&VRAM[didx_],&VRAM[sidx_],SPORT_BUFSIZE);
 }
 

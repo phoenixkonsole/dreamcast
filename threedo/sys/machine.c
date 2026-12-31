@@ -34,8 +34,10 @@ static int32_t g_line_acc, g_sample_acc, g_timer_acc; /* 16.16 */
 static int32_t g_per_line = 1 << 30;
 static int g_field;
 
+#define PAGES_SHOWN 75                                          /* 320 * 240 pixels, of 2 KB */
+#define BUFFERS 8
 int picture_late, pictures_left_out;
-static uint32_t g_filled[16]; static struct { uint32_t base; int out, left; } g_picture[4]; static int g_clean, g_turn, g_in_row;
+static uint32_t g_filled[16], g_drawn_at; static struct { uint32_t base, page; int out, begun; } g_picture[BUFFERS]; static int g_clean, g_turn;
 
 static void reset_time(void) {
     g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
@@ -121,29 +123,31 @@ void opera_3do_process_frame(void) {
 }
 
 /* A program that fills its whole buffer before it draws into it owes nothing to what was there. If eight pictures in a row began that way
- * and the Dreamcast is behind, the cels of the next one are not drawn and the screen keeps the picture before. The program notices nothing. */
+ * and the Dreamcast is behind, the cels of the next one are not drawn and the screen keeps the picture before. The program notices nothing.
+ * Which buffers there are is known from what the screen showed so far; a program may draw into parts of one. */
 static int filled(uint32_t p) { return g_filled[p >> 5 & 15] >> (p & 31) & 1; }
+static int unclean(void) { if(g_clean > 0) g_clean = 0; return 0; }
 void picture_page(uint32_t page, int from, int whole) {
-    if(whole) g_filled[page >> 5 & 15] |= 1u << (page & 31); else g_clean = 0;
-    if(from >= 0) for(int i = 0; i < 4; i++) if(g_picture[i].out && (uint32_t)from - ((g_picture[i].base & 0xFFFFF) >> 11) < 75) g_clean = -1000;      /* it wanted to use what was not drawn */
+    if(whole) g_filled[page >> 5 & 15] |= 1u << (page & 31); else unclean();
+    if(from >= 0) for(int i = 0; i < BUFFERS; i++) if(g_picture[i].out && (uint32_t)from - g_picture[i].page < PAGES_SHOWN) g_clean = -1000;      /* it wanted to use what was not drawn */
 }
-int picture_left_out(uint32_t base, uint32_t bytes) {
-    uint32_t p, first = (base & 0xFFFFF) >> 11, last = ((base & 0xFFFFF) + bytes - 1) >> 11; int i;
-    if(base < 0x200000 || bytes < 0x10000 || last > 511) return 0;
-    for(i = 0; i < 4 && g_picture[i].base != base; i++);
-    if(!filled(first)) {                                        /* goes on with a picture, or begins one on top of the last */
-        if(i == 4 || !g_picture[i].left) { g_clean = g_clean < 0 ? g_clean : 0; return 0; }
-        return g_picture[i].out;
-    }
-    for(p = first; p <= last; p++) if(!filled(p)) { g_clean = g_clean < 0 ? g_clean : 0; return 0; }
-    for(p = first; p <= last; p++) g_filled[p >> 5] &= ~(1u << (p & 31));
-    if(i == 4) { i = g_turn++ & 3; g_picture[i].base = base; }
-    g_clean++; g_picture[i].left = 1;
-    g_picture[i].out = g_clean > 8 && picture_late > 0 && g_in_row < 2; g_in_row = g_picture[i].out ? g_in_row + 1 : 0; pictures_left_out += g_picture[i].out;
+int picture_left_out(uint32_t base) {
+    uint32_t p, n = 0, first = (base & 0xFFFFF) >> 11; int i;
+    if(base < 0x200000) return 0;
+    for(i = 0; i < BUFFERS && !(g_picture[i].base && base >= g_picture[i].base && base < g_picture[i].base + PAGES_SHOWN * 2048); i++);
+    if(i == BUFFERS) return 0;                                  /* a picture that is used later, or a buffer not seen yet */
+    if(!filled(first)) return g_picture[i].begun ? g_picture[i].out : unclean();
+    for(p = 0; p < PAGES_SHOWN; p++) n += filled(g_picture[i].page + p);
+    if(n < PAGES_SHOWN) return g_picture[i].begun = g_picture[i].out = 0, unclean();
+    for(p = 0; p < PAGES_SHOWN; p++) g_filled[(g_picture[i].page + p) >> 5 & 15] &= ~(1u << ((g_picture[i].page + p) & 31));
+    g_clean++; g_picture[i].begun = 1;
+    g_picture[i].out = g_clean > 8 && picture_late > 0 && machine_fields - g_drawn_at < (picture_late > 6 ? 5u : 3u);
+    if(g_picture[i].out) pictures_left_out++; else g_drawn_at = machine_fields;
     return g_picture[i].out;
 }
-int picture_shown(uint32_t base) {
-    for(int i = 0; i < 4; i++) if(g_picture[i].base == base) { return !g_picture[i].out; }
+int picture_shown(uint32_t base, int first) {
+    for(int i = 0; i < BUFFERS; i++) if(g_picture[i].base == base) return !g_picture[i].out;
+    if(first && base >= 0x200000) { int i = g_turn++ % BUFFERS; memset(&g_picture[i], 0, sizeof g_picture[i]); g_picture[i].base = base; g_picture[i].page = (base & 0xFFFFF) >> 11; }
     return 1;
 }
 
