@@ -10,7 +10,7 @@
 #include "a_sys.h"
 
 #define MAXTEX 512
-#define WAIT ( 160 * 1024 )     /* bytes, for punch-through and blended together */
+#define WAIT ( 256 * 1024 )     /* bytes, for punch-through and blended together */
 static struct { pvr_ptr_t mem; int size; uint16_t w, h; uint8_t format, vq, mips, holes, used; } tex[MAXTEX];
 static pvr_dr_state_t dr;
 static int open_, frames, triangles, waiting, dropped, most, mostWaiting;
@@ -192,13 +192,31 @@ static inline void corner( uint32_t *o, const arVertex_t *v, uint32_t command )
 	o[6] = v->argb;
 	o[7] = v->oargb;
 }
+/* the corners of a polygon in the order of a strip: 0, 1, last, 2, last but one ... */
+static inline int strip( const arTriangle_t *t, int *order )
+{
+	int i, a, b;
+	if ( t->a != AR_POLYGON )
+	{
+		order[0] = t->a, order[1] = t->b, order[2] = t->c;
+		return 3;
+	}
+	order[0] = t->b;
+	for ( i = 1, a = t->b + 1, b = t->b + t->c - 1; a <= b; )
+	{
+		order[i++] = a++;
+		if ( a <= b )
+			order[i++] = b--;
+	}
+	return i;
+}
+#define CORNERS 32
 void AR_Triangles( const arState_t *s, const arVertex_t *v, int corners, const arTriangle_t *t, int n )
 {
-	int list = s->list, fresh = !begun[list] || memcmp( s, &last[list], sizeof( *s ) ), i, words;
+	int list = s->list, fresh = !begun[list] || memcmp( s, &last[list], sizeof( *s ) ), i, k, order[CORNERS];
 	uint32_t *o, h[8];
 	if ( !open_ || n < 1 )
 		return;
-	triangles += n;
 	if ( fresh )
 	{
 		header( h, s );
@@ -216,30 +234,27 @@ void AR_Triangles( const arState_t *s, const arVertex_t *v, int corners, const a
 		}
 		for ( ; n > 0; n--, t++ )
 		{
-			o = (uint32_t *)pvr_dr_target( dr );
-			corner( o, &v[t->a], PVR_CMD_VERTEX );
-			pvr_dr_commit( o );
-			o = (uint32_t *)pvr_dr_target( dr );
-			corner( o, &v[t->b], PVR_CMD_VERTEX );
-			pvr_dr_commit( o );
-			o = (uint32_t *)pvr_dr_target( dr );
-			corner( o, &v[t->c], PVR_CMD_VERTEX_EOL );
-			pvr_dr_commit( o );
+			k = strip( t, order );
+			triangles += k - 2;
+			for ( i = 0; i < k; i++ )
+			{
+				o = (uint32_t *)pvr_dr_target( dr );
+				corner( o, &v[order[i]], i == k - 1 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX );
+				pvr_dr_commit( o );
+			}
 		}
 		return;
 	}
 	/* whole orders of 32 bytes: holes from below, blended from above and read backwards */
-	words = ( n * 3 + fresh ) * 8;
-	if ( wait_[0] + words > wait_[1] )
-	{
-		dropped += n;
-		begun[list] = 0;
-		return;
-	}
-	waiting += n;
 	{
 		int step = list == AR_PUNCH ? 8 : -8;
 		o = list == AR_PUNCH ? wait_[0] : wait_[1] - 8;
+		if ( wait_[1] - wait_[0] < ( CORNERS + 1 ) * 8 )
+		{
+			dropped += n;
+			begun[list] = 0;
+			return;
+		}
 		if ( fresh )
 		{
 			memcpy( o, h, 32 );
@@ -247,17 +262,21 @@ void AR_Triangles( const arState_t *s, const arVertex_t *v, int corners, const a
 		}
 		for ( ; n > 0; n--, t++ )
 		{
-			corner( o, &v[t->a], PVR_CMD_VERTEX );
-			o += step;
-			corner( o, &v[t->b], PVR_CMD_VERTEX );
-			o += step;
-			corner( o, &v[t->c], PVR_CMD_VERTEX_EOL );
-			o += step;
+			if ( ( list == AR_PUNCH ? wait_[1] - o : o + 8 - wait_[0] ) < CORNERS * 8 )
+			{
+				dropped += n;
+				break;
+			}
+			k = strip( t, order );
+			triangles += k - 2;
+			waiting += k - 2;
+			for ( i = 0; i < k; i++, o += step )
+				corner( o, &v[order[i]], i == k - 1 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX );
 		}
 		if ( list == AR_PUNCH )
-			wait_[0] += words;
+			wait_[0] = o;
 		else
-			wait_[1] -= words;
+			wait_[1] = o + 8;
 	}
 }
 static void sendAll( const uint32_t *p, int step, int n )

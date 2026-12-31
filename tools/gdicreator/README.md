@@ -189,10 +189,11 @@ After changes to one of the two: `make -C quake2 creator creator-pc SDL=FOLDER`.
 
 ### Aliens versus Predator
 
-The creator downloads the Marine Demo and the Alien Demo of 1998 and 1999 (121 MB together) from
-[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), checks their SHA-256 and puts both on one disc. Before that
-it shows the terms, which you have to accept. Nothing in the archives is run. You can also give a folder with one demo or both,
-unpacked or as `.zip`. Converting takes seconds.
+The creator downloads the Marine Demo, the Alien Demo and the Predator Demo of 1998 and 1999 (146 MB together) from
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), checks their SHA-256 and puts all three on one disc. The
+Predator Demo is read out of the disc of a magazine there, only its own files and not the whole disc. Before that the creator shows the
+terms, which you have to accept. Nothing in the archives is run. You can also give a folder with one or more of the demos, unpacked or
+as `.zip`. Converting takes seconds.
 
 The game is by Rebellion. Its source code, and so the disc, is for **non-commercial use only**. For adults only. Tested in Flycast
 only, not on a real console, and the full version does not work. The images contain data of the demos and are only for yourself.
@@ -712,10 +713,11 @@ Nach Änderungen an einem der beiden: `make -C quake2 creator creator-pc SDL=ORD
 
 ### Aliens versus Predator
 
-Der Creator lädt die Marine Demo und die Alien Demo von 1998 und 1999 (zusammen 121 MB) von
-[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), prüft ihre SHA-256 und bringt beide auf eine Disc. Vorher
-zeigt er die Bedingungen, denen du zustimmen musst. Aus den Archiven wird nichts ausgeführt. Es geht auch mit einem Ordner, in dem
-eine Demo oder beide liegen, ausgepackt oder als `.zip`. Das Umwandeln dauert Sekunden.
+Der Creator lädt die Marine Demo, die Alien Demo und die Predator Demo von 1998 und 1999 (zusammen 146 MB) von
+[archive.org](https://archive.org/details/AliensVersusPredatorMarineDemo), prüft ihre SHA-256 und bringt alle drei auf eine Disc. Die
+Predator Demo liest er dort aus der CD einer Zeitschrift, nur ihre eigenen Dateien und nicht die ganze CD. Vorher zeigt er die
+Bedingungen, denen du zustimmen musst. Aus den Archiven wird nichts ausgeführt. Es geht auch mit einem Ordner, in dem eine oder mehrere
+der Demos liegen, ausgepackt oder als `.zip`. Das Umwandeln dauert Sekunden.
 
 Das Spiel ist von Rebellion. Sein Quelltext und damit die Disc sind **nur für nicht kommerzielle Nutzung**. Nur für Erwachsene. Nur in
 Flycast getestet, nicht auf einer echten Konsole. Die Vollversion geht nicht. Die Images enthalten Daten der Demos und sind nur für

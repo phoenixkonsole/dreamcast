@@ -2,7 +2,9 @@
 
 Snn.SHM the level, name.SHM models: see bank.py; name.SHN how they move: see motion.py. MUSICn.SHA, name.SHA: see sound.py.
 Snn.SHO what stands in the level, SnnO.SHM and SnnO.SHN only the models and motions for it: see objects.py.
+TEAM.SHM, TEAM.SHN, TEAM.SHP what it takes to play: see play.py.
 Snn.SHB which parts of the level are seen: SHB1, u32 count; each: i32 part, i32 low x y z, i32 high x y z of where the eye is.
+Snn.SHW cameras and loops: see ways.py. TEAM.SHS the sounds of playing: see sound.py.
 Snn.SHC collision: SHC1, u32 corners, triangles, 0; f32 x y z of each corner; triangles: 3 u16 corners, u16 0, f32 normal x y z, u32 what it is."""
 import os
 import re
@@ -10,7 +12,7 @@ import struct
 
 import numpy as np
 
-from . import archive, bank, collision, motion, objects, rw, sound
+from . import archive, bank, collision, motion, objects, play, rw, sound, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -200,49 +202,10 @@ def _finder(a, b, c, n):
     return find
 
 
-def spark(pic, add):
-    """a square with the picture of sparks; only the picture is used"""
+def spark(pic, how):
+    """a square with the picture of sparks; only the picture is used. how: one of Spray.CLEAR, LIGHT, DARK"""
     corner = np.array([[-.5, -.5, 0], [.5, -.5, 0], [-.5, .5, 0], [.5, .5, 0]])
-    return [bank.Part(corner, corner[:, :2] + .5, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), pic, bank.LIGHT if add else bank.CLEAR)], []
-
-
-def painted(files, key, pictures):
-    """what tells the colour of the level around a place: how bright the ground under a shadow is"""
-    rows = []
-    for name, data in archive.one(files.read(key + ".one")):
-        if re.fullmatch(r"\w+?_[a-z]+_\d+\.bsp", name.lower()) and name.upper().split("_")[1][0] not in "KA":
-            for m in rw.level(data):
-                colour = np.ones((len(m.pos), 4)) if m.colour is None else m.colour / 255
-                for w in np.unique(m.which):
-                    x, t = m.materials[w], m.tris[m.which == w]
-                    if x.name in pictures and m.uv is not None:
-                        rows.append((m.pos[t].astype(float), m.uv[t], colour[t][..., :3] * np.array(x.colour[:3]) / 255, np.full(len(t), len(rows)), x.name))
-    if not rows:
-        return lambda *_: None
-    p, uv, c, which = (np.concatenate([r[i] for r in rows]) for i in range(4))
-    low, high = p.min(1), p.max(1)
-
-    def paint(m, wide, deep):
-        s = (np.arange(5) - 2) / 6                      # most of a shadow is in its middle
-        spots = np.array([(a * wide, 0, b * deep) for a in s for b in s]) @ m[:3, :3] + m[3, :3]
-        k = np.flatnonzero((low <= spots.max(0) + (0, 4, 0)).all(1) & (high >= spots.min(0) - (0, 6, 0)).all(1))
-        a, b, d = p[k, 0], p[k, 1], p[k, 2]
-        area = (b[:, 0] - a[:, 0]) * (d[:, 2] - a[:, 2]) - (b[:, 2] - a[:, 2]) * (d[:, 0] - a[:, 0])
-        k, a, b, d, area = (x[np.abs(area) > 1e-6] for x in (k, a, b, d, area))
-        out = []
-        for x, y, z in spots:
-            v = ((x - a[:, 0]) * (d[:, 2] - a[:, 2]) - (z - a[:, 2]) * (d[:, 0] - a[:, 0])) / area
-            w = ((b[:, 0] - a[:, 0]) * (z - a[:, 2]) - (b[:, 2] - a[:, 2]) * (x - a[:, 0])) / area
-            h = a[:, 1] + (b[:, 1] - a[:, 1]) * v + (d[:, 1] - a[:, 1]) * w
-            good = np.flatnonzero((v >= -1e-3) & (w >= -1e-3) & (v + w <= 1.001) & (np.abs(h - y) < 6))
-            if len(good):
-                i = good[h[good].argmax()]
-                f = np.array((1 - v[i] - w[i], v[i], w[i]))
-                pic = pictures[rows[which[k[i]]][4]].pixels
-                u = f @ uv[k[i]]
-                out.append(f @ c[k[i]] * pic[int(u[1] % 1 * len(pic)) % len(pic), int(u[0] % 1 * pic.shape[1]) % pic.shape[1], :3] / 255)
-        return np.mean(out, 0) if out else None
-    return paint
+    return [bank.Part(corner, corner[:, :2] + .5, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), pic, (bank.CLEAR, bank.LIGHT, bank.DARK)[how])], []
 
 
 def things(files, key, pictures, run=map, limit=256):
@@ -252,12 +215,13 @@ def things(files, key, pictures, run=map, limit=256):
     objects.show(all_, objects.number_of(key))
     if objects.SHADOW in names and f"collisions/{key}.cl" in names:
         find = below(files.read(f"collisions/{key}.cl"))
-        objects.shadows(all_, find, painted(files, key, pictures))
+        objects.shadows(all_, find)
         for t in all_:
             if t.walker:
                 t.walker.walk(find.near)
     sparks = objects.sprays(all_, *(files.read(n) if n in names else None for n in ("cmn_ptcl.bin", key + "_ptcl.bin")))
     for t in all_:
+        t.pieces = [(m[0].format(key), *m[1:]) for m in t.pieces]
         for p in t.parts:
             for at in ("model", "far"):
                 m = getattr(p, at)
@@ -280,13 +244,22 @@ def things(files, key, pictures, run=map, limit=256):
     squares = {}
     for n, s in sparks.items():
         squares[n] = len(b.meshes)
-        b.add("ef " + n, *_named(spark(s.pic, s.add)))
+        b.add("ef " + n, *_named(spark(s.pic, s.how)))
     known = {(a, n): x for a, s in sets.items() for n, x in s.motions()}
     moves = [m for m in moves if m in known]
     motion_file = motion.write([(n, known[a, n]) for a, n in moves])
     unknown = sorted({t.what for t in all_ if t.what not in objects.SHOW and t.what not in objects.HIDDEN})
     lamps = objects.lights(files.read(key + "_light.bin") if key + "_light.bin" in names else b"")
     return objects.write(all_, number, {m: i for i, m in enumerate(moves)}, lamps, sparks, squares), b.write(run), motion_file, b.missing, unknown
+
+
+def team(files, pictures, run=map, limit=256):
+    """the files for playing; None: the three are not there"""
+    names = set(files.names())
+    if not names.issuperset(play.NEEDED):
+        return None
+    have = {**{n: p for f in SPARKS if f in names for n, p in rw.pictures(files.read(f)).items()}, **pictures}
+    return play.team(files, lambda n: Set(files, n, {}), have, _named, spark, shade, run, limit)
 
 
 def seen(data):
@@ -302,6 +275,16 @@ def ground(data):
     r = np.zeros(len(t), [("c", "<u2", 4), ("n", "<f4", 3), ("k", "<u4")])
     r["c"][:, :3], r["n"], r["k"] = t, n, k
     return b"SHC1" + struct.pack("<3I", len(p), len(t), 0) + p.tobytes() + r.tobytes()
+
+
+def led(files, k):
+    """cameras and loops of a level, a note"""
+    n, got = f"collisions/{k}.cl", []
+    if n in files.names():
+        base = collision.read(files.read(n))[:3]
+        for p in files.programs():
+            got = got or ways.loops(p, base)
+    return ways.write(ways.cameras(files.read(k + "_cam.bin")), got), "" if got else "  without loops: the program cannot be read"
 
 
 def disc_name(name, ending, used):
@@ -335,7 +318,7 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
     moving = [n for n in sorted(names) if re.search(r"_anm\.one$", n)]
     songs = [n for n in sorted(names) if n.startswith("bgm/") and n.endswith(".adx")] if bgm else []
     banks = [n for n in sorted(names) if n.startswith("sound/") and n.endswith(".pac")] if sfx else []
-    total, done = len(keys) * 6 + len(sets) + len(moving) + len(songs) + len(banks), 0
+    total, done = len(keys) * 7 + 4 + len(sets) + len(moving) + len(songs) + len(banks), 0
     submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
 
     def song(n):
@@ -361,12 +344,20 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
         for n in [f"collisions/{k}{x}.cl" for x in ("", "_wt", "_xx")]:
             if n in names:
                 yield out(disc_name(n, ".SHC", used), ground(files.read(n)))
+        if k + "_cam.bin" in names:
+            yield out(k.upper() + ".SHW", *led(files, k))
         if objects.files(names, k):
             pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
             what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
             yield out(k.upper() + ".SHO", what, "  not shown: kinds " + ", ".join(f"{u:04x}" for u in unknown) if unknown else "")
             yield out(disc_name(k + "o", ".SHM", used), own, note(missing))
             yield out(k.upper() + "O.SHN", moves)
+    three = team(files, shared, run, limit)
+    if three:
+        yield out(disc_name("team", ".SHM", used), three[0], note(three[3]))
+        yield out("TEAM.SHN", three[1])
+        yield out("TEAM.SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
+        yield out("TEAM.SHS", sound.pick(files.read, names) if sfx else b"SHS1" + bytes(12))
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):

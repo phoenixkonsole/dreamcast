@@ -10,7 +10,8 @@ Snn.SHO, little end first: SHO2, u32 things, parts, lights, walkers, heights, sp
           32 bytes of numbers as they are in the original, big end first
   parts   u16 model, model far away, models in a row (a flip book), motion + 1, motion after it + 1, way it moves, light, 1: a shadow (its first number: how dark, the second: seen from how far, 0: always); f32 turn and size (3 x 3), place;
           f32 how fast, f32 x 6 for the way it moves. The models are those of SnnO.SHM, the motions those of SnnO.SHN
-          a shadow: f32 how dark, seen from how far (0: always), how much of red, green and blue it takes from the ground; the sixth is that of the way
+          a shadow: f32 how dark, seen from how far (0: always), how much of red, green and blue it takes away from the ground, 1: all of it; the sixth is that of the way;
+          instead of the motion after it: number of the bone under which it lies, 0: the place of the thing
   lights  f32 all around r g b, sun r g b, where it shines to x y z
   walkers the pawns: f32 place, turn (65536: once around), how far it goes, how far it sees, x and z of the middle of what it sees; u16 start (0 stands, 1 walks,
           4 comes when one is near, 6 searches), arm (1 lance, 2 cannon), motions + 1: stand up, walk, run, search, lance, run with the lance, cannon,
@@ -45,7 +46,7 @@ FILES = "db pb p1 p2 p3 p4 p5".split()
 class Thing:
     def __init__(self, file, place, turn, flags, lst, kind, link, reach, data):
         self.file, self.place, self.turn, self.flags, self.list, self.kind, self.link, self.reach, self.data = file, place, turn, flags, lst, kind, link, reach, data
-        self.parts, self.walker, self.sparks = [], None, []
+        self.parts, self.walker, self.sparks, self.pieces = [], None, [], []      # pieces: models into which it breaks
 
     @property
     def what(self):
@@ -59,6 +60,7 @@ class Spray:
     """a kind of sparks: u8 form << 4 | sheet, times, how many, more, first, last picture, two bytes of flags, colour, change; s16 wait, most, life, more, what is left of the
     speed, 0, fall (1/1000), 0, u32, s16 turn, more, a tick, more; f32 picture a tick, more, box, speed, more, size, more, growth, more; name of the picture"""
     RADIAL, SPREAD, FRACTION, STAY, LIFE, FADE, MIRROR, SIDES, UPDOWN, LOOP, ANY = 2, 4, 16, 32, 64, 128, 256, 1024, 2048, 4096, 8192    # ANY is not in the files
+    CLEAR, LIGHT, DARK = range(3)                       # how it mixes: over what is behind it, added to it, taken from it
 
     def __init__(self, **values):
         self.form, self.sheet, self.times, self.many, self.first, self.last, self.flags, self.wait, self.most, self.life = 0, 0, 255, (1, 0), 0, 0, 0, 0, 0, (0, 0)
@@ -77,7 +79,7 @@ class Spray:
         return cls(form=q[0] >> 4, sheet=q[0] & 15, times=q[1] or 1, many=(many, more), first=first, last=last, flags=q[6] << 8 | q[7], colour=tuple(q[8:12]),
                    change=struct.unpack_from("4b", q, 12), wait=wait, most=max(most, 0), life=(life, lifer), keep=keep / 1000 if keep else 1., fall=fall / 1000,
                    roll=struct.unpack_from(">4h", q, 36), step=f[:2], box=f[2:5], speed=f[5:8], more=f[8:11], size=f[11:],
-                   pic=q[0x68:].split(b"\0")[0].decode("ascii", "replace").lower(), add=bool(struct.unpack_from(">I", q, 32)[0] & 4))
+                   pic=q[0x68:].split(b"\0")[0].decode("ascii", "replace").lower(), how=cls.DARK if q[35] & 16 else cls.LIGHT if q[35] & 4 else cls.CLEAR)
 
     def write(self, model):
         side = {0: 4, 1: 2, 2: 1, 3: 8}.get(self.sheet, 1)
@@ -90,6 +92,7 @@ class Piece:
     def __init__(self, model, matrix, way=STILL, numbers=(), far=None, row=1, motion=None, then=None, speed=1., light=0):
         self.model, self.matrix, self.way, self.numbers, self.far, self.row = model, matrix, way, tuple(numbers), far or model, row
         self.motion, self.then, self.speed, self.light, self.shadow = motion, then, speed, light, 0
+        self.bone = 0
 
 
 def read(data, file=0):
@@ -351,6 +354,11 @@ def searcher(t):
     return out + [Piece((SEARCHER, "en_ef_seach_j" + n), m) for n in ("l0", "r0")]
 
 
+def breaks(t):
+    t.pieces = [(OWN, f"s01_koware_0{i}") for i in range(1, 8)]
+    return [Piece((OWN, "s01_koware"), place(t))]
+
+
 def _one(archive, name, turn=True, grow=None):
     return lambda t: [Piece((archive, name), (size(t.get("f", grow) or 1) if grow is not None else np.eye(4)) @ place(t, turn))]
 
@@ -358,7 +366,7 @@ def _one(archive, name, turn=True, grow=None):
 SHOW = {0x01: lambda t: _spring("obj_boba", place(t)), 0x02: three_springs, 0x03: rings, 0x04: hint, 0x0b: _one(COMMON, "obj_dushp"), 0x0c: dash_ring,
         0x0d: big_rings, 0x0e: lambda t: [Piece((COMMON, n), place(t)) for n in ("obj_checkp", "obj_checkp_ef")],
         0x0f: lambda t: [Piece((COMMON, "obj_jboard"), rx(t.turn[0]) @ ry(t.turn[1] + 32768) @ move(*t.place))], 0x10: _one(COMMON, "obj_cannon", False),
-        0x18: item, 0x19: item, 0x1b: goal, 0x24: cage, 0x25: signal, 0x26: gate, 0x104: _one(OWN, "s01_koware"), 0x105: ruin, 0x180: flowers, 0x181: flag,
+        0x18: item, 0x19: item, 0x1b: goal, 0x24: cage, 0x25: signal, 0x26: gate, 0x104: breaks, 0x105: ruin, 0x180: flowers, 0x181: flag,
         0x182: whale, 0x183: gulls, 0x184: bird, 0x186: lambda t: [Piece((OWN, "s01_an_iwamizu"), size(t.get("f") or 1) @ place(t, False), speed=1.6)],
         0x187: wave, 0x188: _one(OWN, "s1_o005", grow=0), 0x189: fall, 0x1500: searcher, 0x1510: pawn}
 HIDDEN = {0x05: "another hint", 0x50: "ground", 0x56: "place of a hint", 0x59: "place of a light", 0x82: "no edge", 0x108: "place that starts ruins",
@@ -412,9 +420,11 @@ SHADE = (.6, .6, .46)                                   # so much of red, green 
 SHADOWS = {0x03: ("eff_sdw1", 8.5, 2.5, 300), 0x25: ("sd_o_sig", 25, 17, 0), 0x26: ("sd_o_sig", 25, 17, 0), 0x1510: ("eff_sdw1", 12, 12, 0), 0x1500: ("sd_e_sc", 12, 12, 0)}
 
 
-def shadows(things, below, paint=None):
-    """adds them; below: place -> (height of the ground, its normal) or None; paint: (4 x 3, width, depth) -> colour of the ground there, 0 to 1. The console can only
-    multiply, so the shadow gets the colour with which this ground becomes as dark as in the game"""
+FEET = {0x1510: ((1106, 1108), 4, 4)}                   # smaller ones under the bones with these numbers
+
+
+def shadows(things, below):
+    """adds them; below: place -> (height of the ground, its normal) or None"""
     for t in things:
         s = SHADOWS.get(t.what)
         for p in (t.parts if t.what == 3 else t.parts[:1]) if s else ():
@@ -435,23 +445,25 @@ def shadows(things, below, paint=None):
             k = np.array([[0, across[2], -across[1]], [-across[2], 0, across[0]], [across[1], -across[0], 0]])
             m[:3, :3] = m[:3, :3] @ (np.eye(3) + k + k @ k / (1 + up[1]))
             m[3, :3] = np.array((at[0], y, at[2])) + .4 * up
-            ground = paint(m, *s[1:3]) if paint else None
-            most = [min(a / max(b, .05), 1) for a, b in zip(SHADE, (.8, .75, .66) if ground is None else ground)]
-            q = Piece((SHADOW, s[0], s[1:3]), m, p.way if t.what == 3 or t.walker else STILL, (dark, s[3], *most), light=p.light)
-            q.shadow = 1
-            t.parts = t.parts + [q]
+            bones, *wide = FEET.get(t.what, ((), 0, 0)) if t.walker else ((), 0, 0)
+            for i, bone in enumerate((0, *bones)):      # one a little above the other: they must not mix
+                k = m.copy()
+                k[3, :3] += .12 * i * up
+                q = Piece((SHADOW, s[0], tuple(wide) if bone else s[1:3]), k, p.way if t.what == 3 or t.walker else STILL, (dark, s[3], *SHADE), light=p.light)
+                q.shadow, q.bone = 1, bone
+                t.parts = t.parts + [q]
 
 
 def _goal():
     """what comes out of the goal ring; made by the program, not in a file"""
     return Spray(form=3, first=0, last=15, flags=Spray.ANY, keep=.964, fall=-.005, roll=(0, 65535, -182, 364), step=(.12, 0.), box=(8., 4., 0.), speed=(-.15, 0., 0.),
-                 more=(-.25, 0., 0.), size=(1.8, 1., .05, 0.), most=140, pic="ef_uv00", add=True)
+                 more=(-.25, 0., 0.), size=(1.8, 1., .05, 0.), most=140, pic="ef_uv00", how=Spray.LIGHT)
 
 
 def sprays(things, common, own):
     """{name: Spray} that the things need; common, own: the files of the game or None"""
     need = {s[0] for t in things for s in t.sparks} | ({"come"} if any(t.walker and t.walker.start == 4 for t in things) else set())
-    have = {"goal": _goal(), "hint": Spray(pic="o_hr0", add=True)}
+    have = {"goal": _goal(), "hint": Spray(pic="o_hr0", how=Spray.LIGHT)}
     if common:
         have["come"] = Spray.read(common, 0x20)
     if own:
@@ -470,7 +482,7 @@ def write(things, models, motions, lamps, sprays_=None, pictures=None):
             n = [*(p.numbers + (0,) * 6)[:6]]
             if t.walker:
                 n[5] = len(walkers)
-            parts.append(struct.pack("<8H12f7f", models[p.model], models[p.far], p.row, motions[p.motion] + 1 if p.motion else 0, motions[p.then] + 1 if p.then else 0, p.way,
+            parts.append(struct.pack("<8H12f7f", models[p.model], models[p.far], p.row, motions[p.motion] + 1 if p.motion else 0, motions[p.then] + 1 if p.then else p.bone, p.way,
                                      min(p.light, len(lamps) - 1), p.shadow, *p.matrix[:3, :3].ravel(), *p.matrix[3, :3], p.speed, *n))
         w = t.walker
         if w:
@@ -490,7 +502,7 @@ def write(things, models, motions, lamps, sprays_=None, pictures=None):
 def used(things):
     """the models, and the motions, that the parts need"""
     parts = [p for t in things for p in t.parts]
-    models = []
+    models = list(dict.fromkeys(m for t in things for m in t.pieces))
     for p in parts:
         archive, name, *rest = p.model
         flip = [(archive, f"{name[:-2]}{i + 1:02}", *rest) for i in range(p.row)] if p.row > 1 else [p.model]

@@ -15,6 +15,8 @@
 #include "pfarlocs.h"
 #include "pheromon.h"
 #include "los.h"
+#include "equipmnt.h"
+#include "weapons.h"
 #include "a_sys.h"
 extern VIEWDESCRIPTORBLOCK *Global_VDB_Ptr;
 extern int NormalFrameTime;
@@ -99,6 +101,45 @@ static void plan( STRATEGYBLOCK *me )
 		if ( i == planned && now >= at )
 		{
 			planned++;
+			if ( r <= -2 )          /* "ms:-2,n": to the marine n, "ms:-3,n": he dies of a fall */
+			{
+				extern DAMAGE_PROFILE FallingDamage;
+				int die = r == -3;
+				for ( r = 0; r < NumActiveStBlocks; r++ )
+				{
+					STRATEGYBLOCK *s = ActiveStBlockList[r];
+					if ( s->I_SBtype == I_BehaviourMarine && !NPC_IsDead( s ) && s->containingModule && e-- <= 0 )
+					{
+						if ( die )
+						{
+							printf( "[FILM] marine at %d %d %d dies\n", s->DynPtr->Position.vx, s->DynPtr->Position.vy, s->DynPtr->Position.vz );
+							CauseDamageToObject( s, &FallingDamage, 50 * ONE_FIXED, NULL );
+							break;
+						}
+						place( me, s->containingModule->m_aimodule->m_index, 0 );
+						/* before him, where it is open, eye to eye */
+						me->DynPtr->Position = s->DynPtr->Position;
+						me->DynPtr->Position.vx += s->DynPtr->OrientMat.mat31 / 26;
+						me->DynPtr->Position.vz += s->DynPtr->OrientMat.mat33 / 26;
+						me->DynPtr->Position.vy -= 200;
+						me->DynPtr->PrevPosition = me->DynPtr->Position;
+						me->DynPtr->OrientEuler.EulerY = ( s->DynPtr->OrientEuler.EulerY + 2048 ) & 4095;
+						CreateEulerMatrix( &me->DynPtr->OrientEuler, &me->DynPtr->OrientMat );
+						TransposeMatrixCH( &me->DynPtr->OrientMat );
+						printf( "[FILM] marine at %d %d %d\n", s->DynPtr->Position.vx, s->DynPtr->Position.vy, s->DynPtr->Position.vz );
+						break;
+					}
+				}
+				return;
+			}
+			if ( r < 0 )            /* "ms:-1,n": as if mission n was done; what it leads to is written in the level */
+			{
+				extern void SendRequestToMissionStrategy( STRATEGYBLOCK *, BOOL, int );
+				for ( r = 0; r < NumActiveStBlocks; r++ )
+					if ( ActiveStBlockList[r]->I_SBtype == I_BehaviourMissionComplete && e-- == 0 )
+						SendRequestToMissionStrategy( ActiveStBlockList[r], 1, 0 );
+				return;
+			}
 			place( me, r, e );
 			return;
 		}
@@ -123,6 +164,7 @@ void A_Film( STRATEGYBLOCK *me )
 	AIMODULE *here = room ? room->m_aimodule : NULL;
 	float near = 1e9f, x, y, z, lx, ly, lz, yaw, pitch, dt = NormalFrameTime / 65536.0f, eye;
 	int i, seen = 0, alive = 0, aim, close = 0, alien = AvP.PlayerType == I_Alien;
+	static int arms;
 	if ( !p->IsAlive )
 		return;
 	plan( me );
@@ -134,11 +176,26 @@ void A_Film( STRATEGYBLOCK *me )
 	if ( PlayerDamagedOverlayIntensity > ONE_FIXED / 5 )      /* the film shall show the game, not the pain */
 		PlayerDamagedOverlayIntensity = ONE_FIXED / 5;
 	eye = Global_VDB_Ptr->VDB_World.vy;
+	if ( AvP.PlayerType == I_Predator )
+	{
+		/* shows the weapons, 12 seconds each; with the blades it has to go close, too */
+		int weapon = p->WeaponSlot[p->SelectedWeaponSlot].WeaponIDNumber;
+		p->FieldCharge = 30 * ONE_FIXED;
+		alien = weapon == WEAPON_PRED_WRISTBLADE;
+		if ( ( arms += NormalFrameTime ) > 12 * ONE_FIXED || ( weapon == WEAPON_PRED_MEDICOMP && arms > ONE_FIXED ) )
+			p->Mvt_InputRequests.Flags.Rqst_NextWeapon = 1, arms = 0;
+	}
 	if ( here )
 	{
 		if ( last != here->m_index )
 			printf( "[FILM] %d ms: room %d at %d %d %d\n", A_Milliseconds(), last = here->m_index, at->vx, at->vy, at->vz );
 	}
+	/* asks ten times a second, not to slow down what is measured with this */
+	static STRATEGYBLOCK *lastEnemy;
+	static int lastSeen, ask;
+	int asking = ( ask -= NormalFrameTime ) < 0;
+	if ( asking )
+		ask = ONE_FIXED / 10;
 	for ( i = 0; i < NumActiveStBlocks; i++ )
 	{
 		STRATEGYBLOCK *s = ActiveStBlockList[i];
@@ -148,10 +205,11 @@ void A_Film( STRATEGYBLOCK *me )
 			continue;
 		alive++;
 		r = away( at, &s->DynPtr->Position );
-		v = s->SBdptr && r < 30000 && IsThisObjectVisibleFromThisPosition_WithIgnore( s->SBdptr, me->SBdptr, &Global_VDB_Ptr->VDB_World, 30000 );
+		v = !asking ? s == lastEnemy && lastSeen : s->SBdptr && r < 30000 && IsThisObjectVisibleFromThisPosition_WithIgnore( s->SBdptr, me->SBdptr, &Global_VDB_Ptr->VDB_World, 30000 );
 		if ( v > seen || ( v == seen && r < near ) )
 			enemy = s, near = r, seen = v;
 	}
+	lastEnemy = enemy, lastSeen = seen;
 	if ( alive < lastAlive )
 		printf( "[FILM] %d ms: hit %d, %d left\n", A_Milliseconds(), ++kills, alive );
 	score_hits += alive < lastAlive;

@@ -1,4 +1,4 @@
-"""Aliens versus Predator (1999), from its two free demos.
+"""Aliens versus Predator (1999), from its three free demos.
 
 (c) 2026 Pascal Papara. Licensed under the GPL v3 like the converter.
 
@@ -34,9 +34,32 @@ DEMOS = (                               # file, address, size, SHA-256
     ("AliensVersusPredator-AlienDemo.zip", SERVER + "AliensVersusPredatorAlienDemo/AliensVersusPredator-AlienDemo.zip",
      60875186, "83f819a961435050e1e5dcd6084bc40764a7977f533cdc721ad59c1d276ff99b"),
 )
-PROGRAMS = {"marine": "MARINE.BIN", "alien": "ALIEN.BIN"}       # the first one there starts, it can start the other
+# The Predator demo of October 1998 is only there unpacked on the discs of two magazines. Just its files are read, not
+# the whole disc: pieces of the image that start at a sector and may hold several files one after the other.
+PREDATOR = "AliensVersusPredator-PredatorDemo.zip"
+DISCS = (SERVER + "pcgamer-disc-4.7-jan-1999/PCGAMER%20Disc%204.7%20JAN%201999.iso", SERVER + "LEVEL0199R/LEVEL0199R.iso")
+SECTOR = 2048
+PIECES = (                              # first sector on each of the discs, size, SHA-256, files: first sector in the piece, size
+    ((28690, 89577), 36748, "ea3e69e46776fd91ddffc1bc4fb7496c2fc7b3fa8973823e7bf4059c2fe7155d", (
+        ("ENGLISH.txt", 0, 36748),)),
+    ((28908, 89795), 6673020, "dbc00141da9c9d6b4bbb13bdff9400f7ae5ecd620dab035c9bf855e2e0cc95fc", (
+        ("avp_huds/hnpcalien.rif", 0, 838560), ("avp_huds/hnpcmarine.RIF", 410, 2575672),
+        ("avp_huds/pred_hud.RIF", 1668, 503244), ("avp_huds/predator.rif", 1914, 115256),
+        ("avp_rifs/Invasion_P.RIF", 1971, 2636412),)),
+    ((39000, 99887), 2678561, "ee83e9ee1dde5f45a407772bb8b4c80331c1214abe0456153a5527f3896e97e1", (
+        ("fastfile/Common.FFL", 0, 2678561),)),
+    ((40308, 108731), 429, "f33e5eb771082b2e141514cf3988716c3c13dc55ceca0341b86de875fa30ada3", (
+        ("fastfile/ffinfo.txt", 0, 429),)),
+    ((40309, 101195), 15432924, "46093e3f7291d1cf2494fe93717888acd7a71ca8210ed40384a30c528d0597b5", (
+        ("fastfile/Snd15.FFL", 0, 1346080), ("fastfile/Snd25.FFL", 658, 215104), ("fastfile/Snd26.FFL", 764, 161948),
+        ("fastfile/Snd27.FFL", 844, 143660), ("fastfile/Tex1.FFL", 915, 1826848), ("fastfile/Tex15.FFL", 1808, 1798820),
+        ("fastfile/Tex25.FFL", 2687, 126336), ("fastfile/Tex28.FFL", 2749, 832272), ("fastfile/Tex29.FFL", 3156, 2530388),
+        ("fastfile/Tex30.FFL", 4392, 374144), ("fastfile/Tex33.FFL", 4575, 344432), ("fastfile/Tex35.FFL", 4744, 144584),
+        ("fastfile/Tex39.FFL", 4815, 159064), ("fastfile/Tex40.FFL", 4893, 5412060),)),
+)
+PROGRAMS = {"marine": "MARINE.BIN", "alien": "ALIEN.BIN", "predator": "PREDATOR.BIN"}      # the first one there starts, it can start the others
 FULL = "This is the full version of Aliens versus Predator. Only the free demos work."
-MARKS = ("avp_rifs/invasion.rif", "avp_rifs/invasion_a.rif")
+MARKS = {"avp_rifs/invasion.rif": "marine", "avp_rifs/invasion_a.rif": "alien", "avp_rifs/invasion_p.rif": "predator"}
 WHOLE = ("avp_rifs/temple.rif", "avp_rifs/derelict.rif")
 
 
@@ -48,7 +71,7 @@ class Demo:
         low = {n.lower() for n in names}
         if low & set(WHOLE):
             raise DataError(tr(FULL))
-        self.game = "marine" if MARKS[0] in low else "alien"
+        self.game = next(game for mark, game in MARKS.items() if mark in low)
 
     def read(self, name: str) -> bytes:
         if os.path.isdir(self.path):
@@ -70,7 +93,7 @@ def _below(names) -> list[dict[str, str]]:
 
 
 def demos(path: str) -> dict[str, Demo]:
-    """marine, alien: what is there in this folder, in folders in it, and in .zip files"""
+    """marine, alien, predator: what is there in this folder, in folders in it, and in .zip files"""
     if not path:
         return {}
     if os.path.isfile(path):
@@ -93,20 +116,51 @@ def demos(path: str) -> dict[str, Demo]:
     return {d.game: d for d in found}
 
 
+def _predator(path: str, progress, line, cancelled):
+    """makes the .zip of the Predator demo from pieces of a disc"""
+    whole, done, parts = sum(piece[1] for piece in PIECES), 0, []
+    for i, (sectors, size, sha256, _) in enumerate(PIECES):
+        part = f"{path}.{i + 1}"
+        parts.append(part)
+        if not (os.path.isfile(part) and os.path.getsize(part) == size and demo._checksum(part, cancelled) == sha256):
+            for url, sector in zip(DISCS, sectors):
+                try:
+                    demo._download(part, lambda got, text: progress((done + got * size) / whole, text), line, cancelled,
+                                   (url,), size, sha256, sector * SECTOR)
+                    break
+                except DataError:
+                    if url == DISCS[-1]:
+                        raise
+        done += size
+    with zipfile.ZipFile(path + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+        for part, (_, _, _, files) in zip(parts, PIECES):
+            with open(part, "rb") as f:
+                for name, sector, size in files:
+                    f.seek(sector * SECTOR)
+                    z.writestr(name, f.read(size))
+    os.replace(path + ".part", path)
+    for part in parts:
+        os.remove(part)
+
+
 def fetch(folder: str, accept, progress=lambda part, text: None, line=print, cancelled=lambda: False) -> str:
     """The folder with the archives of the demos, downloaded when they are not there yet. accept( licence text ) asks."""
     data = os.path.join(folder, DATA)
-    if len(demos(data)) == len(DEMOS):
+    there = demos(data)
+    if len(there) == len(PROGRAMS):
         return data
     if not accept(_read("LICENCE.TXT").decode("utf-8")):
         raise Cancelled()
     os.makedirs(data, exist_ok=True)
-    whole, done = sum(size for _, _, size, _ in DEMOS), 0
+    pieces = sum(piece[1] for piece in PIECES)
+    whole, done = sum(size for _, _, size, _ in DEMOS) + pieces, 0
     for name, url, size, sha256 in DEMOS:
         path = os.path.join(data, name)
         if not (os.path.isfile(path) and os.path.getsize(path) == size and demo._checksum(path, cancelled) == sha256):
             demo._download(path, lambda part, text: progress((done + part * size) / whole, text), line, cancelled, (url,), size, sha256)
         done += size
+    if "predator" not in there:
+        _predator(os.path.join(data, PREDATOR), lambda part, text: progress((done + part * pieces) / whole, text), line, cancelled)
     progress(1, tr("Done"))
     return data
 
@@ -137,7 +191,7 @@ def _convert(d: Demo, progress) -> dict[str, bytes]:
 
 def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
           cancelled=lambda: False, accept=None) -> list[str]:
-    """Makes the images and returns them. source: folder with one demo or both, "" downloads them and asks accept( licence )"""
+    """Makes the images and returns them. source: folder with one or more of the demos, "" downloads them and asks accept( licence )"""
     start = 0.0
     if not source:
         start = .5

@@ -1,6 +1,7 @@
 """python -m pytest sonicheroes/tests; with HEROES=installer of the demo or folder of the game also against the real files"""
 import io
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, motion, objects, rw, sound  # noqa: E402
+from shdata import archive, bank, collision, convert, motion, objects, play, rw, sound, ways  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -224,10 +225,7 @@ def test_shadows_lie_on_the_ground():
     ring, dark = t.parts
     assert dark.shadow and abs(dark.numbers[0] - .88) < 1e-3 and dark.numbers[1] == 300
     assert np.allclose(dark.matrix[1, :3], up) and np.allclose(dark.matrix[3, :3], np.array((0, 20, 20)) + .4 * np.array(up))
-    assert np.allclose(dark.numbers[2:5], np.minimum(np.array(objects.SHADE) / (.8, .75, .66), 1))
-    t.parts = t.parts[:1]
-    objects.shadows([t], under, lambda *_: (.5, 1, .92))      # what the game takes away, as a part of what is there
-    assert np.allclose(t.parts[1].numbers[2:5], (1, .6, .5))
+    assert np.allclose(dark.numbers[2:5], objects.SHADE)
     assert len(convert.shade("sd_e_sc", 12, 12)[0]) == 2
 
 
@@ -235,11 +233,36 @@ def test_sparks():
     head = bytes([0x11, 255, 3, 2, 8, 15, 0x40, 1, 10, 20, 30, 40, 1, 2, 255, 0])
     raw = head + struct.pack(">8hI4h15f", 5, 20, 30, 4, 900, 0, -50, 0, 4, 1, 2, 3, 4, *range(15)).ljust(88, b"\0") + b"EF_x"
     s = objects.Spray.read(bytes(128) + raw.ljust(128, b"\0"), 1)
-    assert (s.form, s.sheet, s.many, s.first, s.last, s.wait, s.most, s.life) == (1, 1, (3, 2), 8, 15, 5, 20, (30, 4)) and s.flags == 0x4001 and s.pic == "ef_x" and s.add
+    assert (s.form, s.sheet, s.many, s.first, s.last, s.wait, s.most, s.life) == (1, 1, (3, 2), 8, 15, 5, 20, (30, 4)) and s.flags == 0x4001 and s.pic == "ef_x" and s.how == s.LIGHT
     assert s.keep == .9 and s.fall == -.05 and s.change == (1, 2, -1, 0) and s.roll == (1, 2, 3, 4) and s.box == (2, 3, 4) and s.size == (11, 12, 13, 14)
     assert len(s.write(7)) == 144 and struct.unpack_from("<3H", s.write(7)) == (7, 1, 2)
     with pytest.raises(ValueError):
         objects.Spray.read(raw, 1)
+
+
+def test_shadows_under_the_feet():
+    t = objects.Thing(0, (0, 20, 0), (0, 0, 0), 0, 0x15, 0x10, 0, 1000, struct.pack(">4B2h2f", 0, 0, 1, 0, 50, 30, 60, 0).ljust(32, b"\0"))
+    objects.show([t], 1)
+    objects.shadows([t], lambda at: (at[1] - 5, np.array((0, 1., 0))))
+    body, *feet = [p for p in t.parts if p.shadow]
+    assert body.bone == 0 and [p.bone for p in feet] == [1106, 1108] and all(p.model[2] == (4, 4) for p in feet)
+    assert len({round(float(p.matrix[3, 1]), 3) for p in (body, *feet)}) == 3       # they do not lie in one another
+
+
+def test_numbers_of_the_program():
+    """invented tables in an invented program are found, and nothing in noise"""
+    noise = np.random.default_rng(3).integers(0, 256, 1 << 18, np.uint8).tobytes()
+    assert play.rainbow(noise) is None and play.numbers(noise) is None and play.rainbow(b"") is None and play.numbers(bytes(5000)) is None
+    colours = play.own_rainbow()
+    assert len(colours) == play.STEPS and max(colours) < 1 << 15
+    wheel = np.rint(np.clip(np.abs((np.arange(play.STEPS)[:, None] / 15 + (0, 4, 2)) % 6 - 3) - 1, 0, 1) * 31).astype(int)
+    colours = [int(a | b << 5 | c << 10) for a, b, c in wheel]
+    rows = [[7] + [float(i + k) for i in range(8)] + list(struct.unpack("<6f", play.KEY)) + [.5] * 18 for k in range(3)]
+    data = noise[:1001] + struct.pack(f"<{len(colours)}H", *colours) + noise[:777] + b"".join(struct.pack("<i32f", *r) for r in rows) + noise[:999]
+    assert play.rainbow(data) == colours
+    got = play.numbers(data)
+    assert np.allclose(got, rows) and [len(r) for r in play.FALLBACK] == [33] * 3
+    assert play.numbers(data[:-990 - 132]) is None      # cut off
 
 
 def test_pawns_stay_on_the_ground():
@@ -304,6 +327,71 @@ def played(codes, back=None, times=0):
 
 def noise(got, want):
     return np.sqrt(((got - want) ** 2).mean() / (want ** 2).mean())
+
+
+def camera(mode=11, whom=7, slot=3, shape=3, **more):
+    r = bytearray(ways.SIZE)
+    struct.pack_into(">5I", r, 0, mode, 30, whom, slot, shape)
+    struct.pack_into(">3f3i3f", r, 20, 1, 2, 3, 0, more.get("turn", 0), 0, 10, 20, 30)
+    struct.pack_into(">2f", r, 124, 60, 25)
+    return bytes(r)
+
+
+def test_cameras():
+    data = camera(slot=1) + camera(slot=9, turn=16384) + camera(mode=0) + camera(whom=7 | 2 << 8) + camera(shape=2) + camera(whom=2)
+    got = ways.cameras(data)
+    assert [(r[1], r[2]) for r in got] == [(9, 7), (3, 4), (1, 7)]             # more important ones first; the strong one is the third here
+    assert {len(r) for r in got} == {132}
+    place, axes = np.frombuffer(got[0], "<f4", 3, 8), np.frombuffer(got[0], "<f4", 9, 20).reshape(3, 3)
+    assert place.tolist() == [1, 2, 3] and np.allclose(axes @ axes.T, np.eye(3), atol=1e-6) and abs(axes[0, 0]) < 1e-6
+    with pytest.raises(ValueError):
+        ways.cameras(data[:-1])
+
+
+def program(points, places=2):
+    """a made up program: a list of ways, their heads and their points"""
+    base, start = 0x400000, 512
+    body = bytearray(4096)
+    for i in range(places):
+        struct.pack_into("<I", body, 4 * i, base + 0x1000 + 64 + 16 * i)
+        struct.pack_into("<HHf2I", body, 64 + 16 * i, 1, len(points), sum(np.linalg.norm(np.diff(points, axis=0), axis=1)), base + 0x1000 + 256, 0x401234)
+    for i, p in enumerate(points):
+        struct.pack_into("<2hf3f", body, 256 + 20 * i, 0, 0, 0, *p)
+    head = bytearray(start)
+    head[:2] = b"MZ"
+    struct.pack_into("<I", head, 60, 128)
+    head[128:132] = b"PE\0\0"
+    struct.pack_into("<H", head, 134, 1)
+    struct.pack_into("<H", head, 148, 96)
+    struct.pack_into("<I", head, 180, base)
+    struct.pack_into("<4I", head, 128 + 24 + 96 + 8, 4096, 0x1000, 4096, start)
+    return bytes(head + body)
+
+
+def test_loops():
+    points = [(0, 0, 0), (0, 0, -100), (0, 30, -180), (0, 80, -230)]
+    p, t, n = np.array([[-500, 0, -500], [500, 0, -500], [0, 0, 500.]]), np.array([[0, 1, 2]]), np.array([[0, 1, 0.]])
+    exe = program(points)
+    got = ways.loops(exe, (p, t, n))
+    assert len(got) == 2 and np.allclose(got[0][0], points)
+    along = np.gradient(got[0][0], axis=0)
+    assert np.allclose((got[0][1] * along).sum(1), 0, atol=1e-6) and np.allclose(np.linalg.norm(got[0][1], axis=1), 1)
+    assert ways.loops(exe, (p + [0, 900, 0], t, n)) == []                      # of another level
+    for broken in (b"", b"MZ", exe[:300], exe[:700], bytes(5000), exe[1:]):
+        assert ways.loops(broken, (p, t, n)) == []
+    out = ways.write(ways.cameras(camera()), got)
+    assert struct.unpack_from("<4s3I", out) == (b"SHW1", 1, 2, 8) and len(out) == 16 + 132 + 2 * 16 + 8 * 28
+    assert abs(struct.unpack_from("<f", out, 16 + 132 + 8)[0] - np.linalg.norm(np.diff(points, axis=0), axis=1).sum()) < 1e-3
+
+
+def test_sounds_of_the_team_are_found_or_silent():
+    out = sound.pick(lambda n: b"", set())
+    n = len(sound.PICKED)
+    assert struct.unpack_from("<4s3I", out) == (b"SHS1", n, 0, 0) and out[16:] == bytes(16 * n)
+    out = sound.pick(lambda n: struct.pack(">H2Bb7x", sound.PICKED[0], 1, 4, 0), {"se_a_tbl.bin"})     # its bank is missing
+    assert out[16:] == bytes(16 * n)
+    names = re.search(r"enum \{ (S_[^}]*), SOUNDS \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
+    assert len(names[1].split(",")) == n                                       # the viewer counts them in the same way
 
 
 def test_music_goes_on_without_a_click(monkeypatch):
@@ -423,4 +511,39 @@ def test_real_things(files):
         assert r[12] or t.what in objects.HIDDEN or t.flags & 4
     for i in range(parts):
         p = struct.unpack_from("<8H", what, 32 + 72 * n + 92 * i)
-        assert p[0] + p[2] <= models and p[1] < models and max(p[3:5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
+        assert p[0] + p[2] <= models and p[1] < models and max(p[3:4 if p[7] else 5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
+
+
+@real
+def test_real_team(files):
+    """all three can do everything, and nothing in the file points beyond its end"""
+    models, moves, data, missing, found = convert.team(files, {n: p for f in files.names() if re.fullmatch(r"(textures|playmodel)/(?!s\d\d).*\.txd", f) for n, p in rw.pictures(files.read(f)).items()})
+    count = len(read_bank(models))
+    colours, numbers, sprays, motions = struct.unpack_from("<4I", data, 4)
+    at = 20 + 2 * (colours + colours % 2)
+    assert data[:4] == b"SHP1" and (colours, numbers, motions) == (play.STEPS, 33, len(play.MOTIONS)) and set(missing) <= {"ef_solid"}
+    assert len(data) == at + 3 * 132 + 144 * sprays + 8 * motions
+    assert all(struct.unpack_from("<H", data, at + 396 + 144 * i)[0] < count for i in range(sprays))
+    table = np.frombuffer(data, "<u2", 4 * motions, len(data) - 8 * motions).reshape(4, -1)
+    assert table.max() == struct.unpack_from("<I", moves, 4)[0] and (table[:3] > 0).mean() > .9
+    speeds = np.frombuffer(data, "<f4", 99, at).reshape(3, 33)
+    assert (speeds[:, 4] > 1).all() and speeds[0, 4] >= speeds[1:, 4].max()
+
+
+@real
+def test_real_ways(files):
+    cams = ways.cameras(files.read("s01_cam.bin"))
+    assert len(cams) == 316
+    data, note = convert.led(files, "s01")
+    assert not note and data[:4] == b"SHW1" and struct.unpack_from("<3I", data, 4)[:2] == (316, 15)
+    first, points, length, _ = struct.unpack_from("<2I2f", data, 16 + 316 * 132)
+    assert first == 0 and points > 10 and 200 < length < 5000
+
+
+@real
+def test_real_sounds_of_the_team(files):
+    data = sound.pick(files.read, set(files.names()))
+    count, size = struct.unpack_from("<2I", data, 4)
+    heads = [struct.unpack_from("<I2HB", data, 16 + 16 * i) for i in range(count)]
+    assert all(500 < n <= 65534 and 4000 < rate <= 44100 and loud for _, n, rate, loud in heads)
+    assert len(data) == 16 + 16 * count + size and size < 600 << 10                 # sound memory has 2 MB

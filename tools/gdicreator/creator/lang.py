@@ -302,12 +302,12 @@ GERMAN = {
         "und kein Netzwerkspiel, es braucht also Gesellschaft.",
     "Folder of the game or of its test version (pak0.pk3)": "Ordner des Spiels oder seiner Testversion (pak0.pk3)",
     # Aliens versus Predator
-    "Marine or Alien, both demos of 1999": "Marine oder Alien, beide Demos von 1999",
-    "The two free demos on one disc: as a Marine with motion tracker and pulse rifle, and as an Alien on walls and ceilings. "
+    "Marine, Alien or Predator: all three demos": "Marine, Alien oder Predator: alle drei Demos",
+    "The three free demos on one disc: as a Marine with motion tracker and pulse rifle, as an Alien on walls and ceilings, and as a cloaked Predator. "
     "Game by Rebellion. For non-commercial use only. For adults only.":
-        "Die zwei kostenlosen Demos auf einer Disc: als Marine mit Bewegungsmelder und Pulsgewehr und als Alien an Wänden und Decken. "
+        "Die drei kostenlosen Demos auf einer Disc: als Marine mit Bewegungsmelder und Pulsgewehr, als Alien an Wänden und Decken und als getarnter Predator. "
         "Spiel von Rebellion. Nur für nicht kommerzielle Nutzung. Nur für Erwachsene.",
-    "Folder of a demo or of both, unpacked or as .zip": "Ordner einer Demo oder beider, ausgepackt oder als .zip",
+    "Folder of one or more of the demos, unpacked or as .zip": "Ordner mit einer oder mehreren der Demos, ausgepackt oder als .zip",
     "This is the full version of Aliens versus Predator. Only the free demos work.":
         "Das ist die Vollversion von Aliens versus Predator. Es gehen nur die kostenlosen Demos.",
     "There is no demo of Aliens versus Predator in this folder.": "In diesem Ordner ist keine Demo von Aliens versus Predator.",

@@ -235,8 +235,8 @@ extern int DebuggingCommandsActive;
 
 extern int A_Difficulty;
 extern void Show_WinnerScreen(void);
-extern int A_OtherGame(int start);	/* avp/sys: is it on the disc? does not return when started */
-extern void A_OnlyOneGame(void);
+extern int A_OtherGame(int species, int start);	/* avp/sys: is it on the disc? does not return when started */
+extern void A_OnlyGamesThere(void);
 /* there is one player; the settings are on the memory card */
 static void A_OneProfile(void)
 {
@@ -247,8 +247,7 @@ static void A_OneProfile(void)
 		GetSettingsFromUserProfile();
 	else
 		strcpy(UserProfilePtr->Name, "PLAYER");
-	if (!A_OtherGame(0))
-		A_OnlyOneGame();
+	A_OnlyGamesThere();
 }
 int AvP_MainMenus(void)
 {
@@ -2847,8 +2846,8 @@ static void InteractWithMenuElement(enum AVPMENU_ELEMENT_INTERACTION_ID interact
 		{
 			if (interactionID == AVPMENU_ELEMENT_INTERACTION_SELECT)
 			{
-				#if ALIEN_DEMO
-				A_OtherGame(1);
+				#if !MARINE_DEMO
+				A_OtherGame(I_Marine, 1);
 				break;
 				#endif
 				AvPMenus.MenusState = MENUSSTATE_STARTGAME;
@@ -2863,9 +2862,14 @@ static void InteractWithMenuElement(enum AVPMENU_ELEMENT_INTERACTION_ID interact
 		{
 			if (interactionID == AVPMENU_ELEMENT_INTERACTION_SELECT)
 			{
+				#if !PREDATOR_DEMO
+				A_OtherGame(I_Predator, 1);
+				break;
+				#endif
 				AvPMenus.MenusState = MENUSSTATE_STARTGAME;
 				AvP.PlayerType = I_Predator;
-				AvP.Difficulty = 1;
+				AvP.Difficulty = A_Difficulty;
+				SaveUserProfile(UserProfilePtr);
 				SetLevelToLoad(AVP_ENVIRONMENT_INVASION_P);
 			}
 			break;
@@ -2874,8 +2878,8 @@ static void InteractWithMenuElement(enum AVPMENU_ELEMENT_INTERACTION_ID interact
 		{
 			if (interactionID == AVPMENU_ELEMENT_INTERACTION_SELECT)
 			{
-				#if MARINE_DEMO
-				A_OtherGame(1);
+				#if !ALIEN_DEMO
+				A_OtherGame(I_Alien, 1);
 				break;
 				#endif
 				AvPMenus.MenusState = MENUSSTATE_STARTGAME;
