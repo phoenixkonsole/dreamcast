@@ -220,7 +220,7 @@ static void back(u16 to) {
 static void one(void) {
 	u8 op = RD(z.pc); z.pc++;
 	switch (op) {
-	case 0x00: T(4);
+	case 0x00: while (z.left > 4 && !RD(z.pc)) { z.pc++; z.left -= 4; } T(4);      /* discs without a sound program leave empty memory */
 	case 0x01: BC = rd2(z.pc); z.pc += 2; T(10);
 	case 0x02: WR(BC, A); T(7);
 	case 0x03: BC++; T(6);

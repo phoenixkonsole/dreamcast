@@ -29,6 +29,8 @@ static u32 rgb(int i) {
 	return r | g << 8 | b << 16 | 0xFF000000;
 }
 void gfx_begin(void) { }
+int gfx_keep_sprite(int i, int line) { return 0; }
+int gfx_keep_colours(int n, int line) { return 0; }
 void gfx_end(void) { }
 static const u8 hshrink[16][16] = {
 	{0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0},{0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0},{0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0},{0,0,1,0,1,0,0,0,1,0,0,0,1,0,0,0},{0,0,1,0,1,0,0,0,1,0,0,0,1,0,1,0},{0,0,1,0,1,0,1,0,1,0,0,0,1,0,1,0},

@@ -262,7 +262,22 @@ static void game_end(void) { sound_pause(1); if (neo.cd) cdda_pause(); free(neo.
 /* one picture of the Neo Geo for each of the screen */
 static volatile u32 screens; static semaphore_t screen;
 static void new_screen(uint32_t code, void *data) { screens++; sem_signal(&screen); }
+#ifdef STATS
+/* says where the program is when no picture comes for some seconds */
+static kthread_t *first_thread;
+static void *watch(void *x) {
+	int was = -1, times = 0;
+	for (;;) {
+		thd_sleep(3000); if ((int)neo.frame != was) { was = neo.frame; times = 0; continue; }
+		if (times++ < 6) { irq_context_t *c = &first_thread->context; printf("NEO stands still: frame %d line %d at %08lx from %08lx, r0-r15", was, (int)neo.line, (unsigned long)c->pc, (unsigned long)c->pr); for (int i = 0; i < 16; i++) printf(" %lx", (unsigned long)c->r[i]); printf("\n"); }
+	}
+	return x;
+}
+#endif
 int main(void) {
+#ifdef STATS
+	first_thread = thd_current; thd_create(1, watch, NULL);
+#endif
 	sem_init(&screen, 0);
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;

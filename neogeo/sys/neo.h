@@ -71,6 +71,8 @@ void gfx_spr_write(u32 at, const u8 *from, u32 bytes);   /* as on the disc */
 void gfx_spr_read(u32 at, u8 *to, u32 bytes);
 void gfx_fix_changed(u32 at, u32 bytes);
 void gfx_begin(void);
+int gfx_keep_sprite(int i, int line);                 /* this sprite changes at a line: 1 if that is kept and drawn at the end */
+int gfx_keep_colours(int n, int line);               /* the same for a table of colours */
 void gfx_sprites(int y0, int y1);                  /* draw with what is in neo now; lines from 0 to 263 */
 void gfx_fix(int y0, int y1);
 void gfx_end(void);

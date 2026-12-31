@@ -702,10 +702,18 @@ static int only_waits(u32 pc) {
 }
 
 static u32 bank_of(u32 pc) { return pc >> 20 == 2 ? neo.bank << 4 : 0; }      /* the bank belongs to the address */
+/* Some programs write out a loop thousands of times and would be translated again for every picture: they get more memory, if there is some */
+static u32 code_size = CODE_SIZE, full_at; static int full;
+static void more_room(void) {
+	if (neo.frame > full_at + 60) full = 0; full_at = neo.frame;
+	if (++full < 3 || code_size > CODE_SIZE) return;
+	u16 *p = memalign(32, 6 * CODE_SIZE); full = 0; if (!p) return;
+	free(base); base = p; code_size = 6 * CODE_SIZE; limit = base + code_size / 2;
+}
 static Block *translate(u32 pc) {
 	int most = MOST;
 again:
-	if (nblocks >= BLOCKS || limit - o < 4096) { m68k_flush(); }
+	if (nblocks >= BLOCKS || limit - o < 4096) { more_room(); m68k_flush(); }
 	u32 p = pc; nops = 0;
 	int out = ALL, closed = 0; start_pc = pc;
 	while (nops < most) {

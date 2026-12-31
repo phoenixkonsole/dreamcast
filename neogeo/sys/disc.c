@@ -127,7 +127,7 @@ int disc_fill(u32 keep) {                           /* keep: bytes that others s
 	if (neo.cd) return 0;
 	u32 from = PART(3).page, pages = head.h.pages - from; room_of = malloc(head.h.pages * 2); if (!room_of) return -1; memset(room_of, 255, head.h.pages * 2);
 	void *volatile spare = malloc(keep); for (rooms = pages; rooms && !(room = memalign(32, rooms * PAGE)); rooms -= rooms > 64 ? 8 : 1) ; free(spare);
-	page_in = malloc(rooms * 2 + 2); used = calloc(rooms + 1, 4); if (!rooms || !page_in || !used) return -1; memset(page_in, 255, rooms * 2);
+	page_in = malloc(rooms * 2 + 2); used = calloc(rooms + 1, 4); if ((!rooms && pages) || !page_in || !used) return -1; memset(page_in, 255, rooms * 2);
 	printf("NEO memory: %lu of %lu pages\n", (unsigned long)rooms, (unsigned long)pages);
 	for (u32 i = 0; i < rooms; i += 4) {
 		u32 k = rooms - i < 4 ? rooms - i : 4; if (read_at((from + i) * PAGE, room + i * PAGE, k * PAGE)) return -1;

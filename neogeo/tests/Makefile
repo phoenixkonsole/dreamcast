@@ -21,6 +21,6 @@ $(B)/c68k_ini.inc: $(Y)/c68k/gen68k.c
 	cd $(B) && ./gen68k >/dev/null
 .PHONY: all
 parts: $(B)/c68k_ini.inc
-	sed -n '/^static void make_parts/,/^}/p' ../sys/video.c > $(B)/parts.inc
+	sed -n '/^static const struct .* piece/,/^#define SY/{/^#define SY/!p}' ../sys/video.c > $(B)/parts.inc
 	cc $(F) -I$(B) -o $(B)/parts parts.c ../sys/draw.c && $(B)/parts
 .PHONY: parts
