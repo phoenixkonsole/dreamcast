@@ -13,7 +13,7 @@
 #include "dc.h"
 #include "draw.h"
 struct Video video_stats;
-#define LIST (448 * 1024)
+#define LIST (544 * 1024)
 #define NONE 0xFFFF
 #define TILE_BLOCK 32                               /* tiles that are loaded together: 4 KB */
 
@@ -25,6 +25,9 @@ static u32 scene_no = 1; static u32 last_header; static u32 h0, h1, h2;
 /* The picture before is still being drawn while the next one is put together. What it uses stays as it is; only when there is
  * nothing else left that can be replaced its end is waited for. This tells whether something last used then may go */
 static int waited;
+/* Exact pieces of tiles made smaller take up to nine times the room. A picture with thousands of tiles gets one piece for each: by what the last picture
+ * took or would have taken with all pieces, or at once when the list gets full */
+static int coarse, need[2];                        /* 0: all pieces, 1: only those of rows, 2: none; bytes that a picture takes with 0 and 1 */
 static int may_go(u32 used) {
 	if (used == scene_no) return 0;
 	if (used + 1 == scene_no && !waited) { u64 t = timer_us_gettime64(); pvr_wait_render_done(); video_stats.us_wait += timer_us_gettime64() - t; waited = 1; }
@@ -32,7 +35,8 @@ static int may_go(u32 used) {
 }
 static void begin_scene(void) {
 	u64 t = timer_us_gettime64(); pvr_wait_ready(); video_stats.us_wait += timer_us_gettime64() - t; waited = 0;
-	pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); scene = 1; scene_no++; room_left = LIST - 65536; last_header = 0;
+	pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); scene = 1; scene_no++; last_header = 0;
+	{ const int all = LIST - 65536, most = all - 32768; coarse = need[0] < most ? 0 : need[1] < most ? 1 : 2; room_left = all; need[0] = need[1] = 0; }
 }
 static void open_sq(void) { if (!scene) begin_scene(); sq = sq_lock((void *)PVR_TA_INPUT); last_header = 0; }
 static void close_sq(void) { sq_unlock(); }
@@ -343,7 +347,9 @@ static void make_parts(int y, int size, int v, int top, int bottom) {
 }
 #define SY(y) ((float)((y) - TOP + 8))
 static u32 base; static int pal, tab;
+static const u8 many_v[17] = { 1, 1, 1, 2, 1, 2, 2, 2, 1, 2, 3, 2, 1, 2, 2, 2, 1 }, many_h[16] = { 1, 1, 1, 2, 3, 2, 1, 1, 2, 3, 3, 2, 2, 2, 2, 1 };     /* how many pieces */
 static inline void wide_quad(float x, int h, int turned, float y0, float y1, u32 v0, u32 v1) {
+	if (coarse && narrow[h][1].count) { quad(x, y0, x + h + 1, y1, UV(uv16[turned ? 16 : 0], v0), UV(uv16[turned ? 0 : 16], v0), UV(uv16[turned ? 0 : 16], v1)); return; }
 	for (int k = 0; k < 3 && narrow[h][k].count; k++) { const u32 *u = wide_u[h][k][turned]; float a = x + narrow[h][k].from; quad(a, y0, a + narrow[h][k].count, y1, UV(u[0], v0), UV(u[1], v0), UV(u[1], v1)); }
 }
 /* a part of a tile whose colours change within it */
@@ -375,13 +381,15 @@ static void column(int i, const u16 *scb2, int count, u32 c, u32 at, int top, in
 				header(PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + sheet * 16)); w -= sheet;
 				extern u8 tile_x[], tile_y[]; u32 u = tile_x[w & 4095], s = tile_y[w & 4095];
 				u32 u0 = uv64[u + (a & 1)], u1 = uv64[u + (~a & 1)], v0 = uv64[s + (a >> 1 & 1)], v1 = uv64[s + (~a >> 1 & 1)];
-				quad(x0, SY(p->y0), x1, SY(p->y1), UV(u0, v0), UV(u1, v0), UV(u1, v1));
+				quad(x0, SY(p->y0), x1, SY(p->y1), UV(u0, v0), UV(u1, v0), UV(u1, v1)); need[0] += 64; need[1] += 64;
 				continue;
 			}
 			u32 head = tab >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + w * 16) : with_colours(w, n);
 			if (!head) continue;
 			mode(mode_tile); header(head);
-			if (p->n < 16) {
+			if (room_left < 65536) coarse = 2;
+			{ const int v = many_v[p->n] * 64; need[0] += v * many_h[h] + 32; need[1] += v + 32; }
+			if (p->n < 16 && !(coarse > 1 && many_v[p->n] > 1)) {
 				for (int i = 0, s, e, r0, r1; i < 3; i++) if (piece_of(p, i, &s, &e, &r0, &r1)) {
 					if (a & 2) r0 = 512 - r0, r1 = 512 - r1; u32 v0 = half(r0 * (1 / 512.f)), v1 = half(r1 * (1 / 512.f));
 					wide_quad(x0, h, a & 1, SY(p->y0 + s), SY(p->y0 + e), v0, v1);
