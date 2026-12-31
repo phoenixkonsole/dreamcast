@@ -77,7 +77,7 @@ static void dc_vout_close(void)
 		return;
 
 	if (HARDWARE_ACCELERATED)
-		hw_render_stop();
+		hw_render_stop(false);
 
 	if (!HARDWARE_ACCELERATED || frame_was_24bpp)
 		pvr_mem_free(pvram);
@@ -197,8 +197,8 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 		return;
 
 	if (HARDWARE_ACCELERATED && !frame_was_24bpp) {
-		/* Render the old frame */
-		hw_render_stop();
+		/* Pictures that are switched to are rendered by renderer_notify_screen_change() */
+		hw_render_picture(true);
 
 		if (bgr24) {
 			invalidate_all_textures();
@@ -207,11 +207,10 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 	}
 
 	if (HARDWARE_ACCELERATED && !bgr24) {
-		if (frame_was_24bpp)
+		if (frame_was_24bpp) {
 			pvr_mem_free(pvram);
-
-		/* Prepare the next frame */
-		hw_render_start();
+			hw_render_start();
+		}
 	} else {
 		vram = (void *)((uintptr_t)vram + offset);
 		assert(!((unsigned int)vram & 0x3));
@@ -282,11 +281,10 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 			pvr_list_finish();
 		}
 		pvr_scene_finish();
+		frames_drawn++;
 	}
 
 	frame_was_24bpp = bgr24;
-
-	frames_drawn++;
 }
 
 struct rearmed_cbs dc_rearmed_cbs = {

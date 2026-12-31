@@ -419,6 +419,9 @@ void GPUwriteStatus(uint32_t data)
         gpu.screen.src_x = src_x;
         gpu.screen.src_y = src_y;
         check_draw_to_display(&gpu);
+        // Dreamcast: before anything of the next picture is drawn, which a pending fill is
+        if (changed)
+          renderer_notify_screen_change(&gpu.screen);
         if (gpu.frameskip.set) {
           uint32_t flip_delay = frame - gpu.frameskip.last_flip_frame;
           if (flip_delay)
@@ -427,12 +430,6 @@ void GPUwriteStatus(uint32_t data)
             frameskip_prepare_noskip(&gpu);
         }
         gpu.frameskip.last_flip_frame = *gpu.state.frame_count;
-      }
-      if (changed) {
-        if (gpu_async_enabled(&gpu))
-          gpu_async_notify_screen_change(&gpu);
-        else
-          renderer_notify_screen_change(&gpu.screen);
       }
       fb_dirty = 0;
       break;

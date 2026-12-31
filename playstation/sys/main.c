@@ -126,7 +126,7 @@ static void mc_load(void) {
 	int n; strcpy(mc_now, mc_name()); mc_blank((uint8_t *)Mcd1Data);
 	uint8_t *p = card_load(mc_now, &n);
 	if (p && !unpack(p, n, mc_copy, MCD_SIZE)) { memcpy(Mcd1Data, mc_copy, MCD_SIZE); printf("PS memory card %s: loaded\n", mc_now); }
-	free(p); McdDisable[0] = 0; McdDisable[1] = 1; McdFlag[0] |= 8; mc_quiet = 0;
+	memcpy(mc_copy, Mcd1Data, MCD_SIZE); free(p); McdDisable[0] = 0; McdDisable[1] = 1; McdFlag[0] |= 8; mc_quiet = 0;
 }
 void card_written(void) { mc_quiet = 120; }
 static void *mc_thread(void *a) {
@@ -140,7 +140,10 @@ static void mc_frame(int now) {
 	if (!mc_quiet || (--mc_quiet && !now)) return;
 	while (mc_busy && now) thd_sleep(10);
 	if (mc_busy) { mc_quiet = 30; return; }
-	mc_quiet = 0; memcpy(mc_copy, Mcd1Data, MCD_SIZE); strcpy(mc_file, mc_now); mc_busy = 1;
+	mc_quiet = 0;
+	/* the kernel writes sector 63 to see whether a card works */
+	if (!memcmp(mc_copy, Mcd1Data, 63 * 128) && !memcmp(mc_copy + 64 * 128, Mcd1Data + 64 * 128, MCD_SIZE - 64 * 128)) return;
+	memcpy(mc_copy, Mcd1Data, MCD_SIZE); strcpy(mc_file, mc_now); mc_busy = 1;
 	if (now) mc_thread(NULL); else thd_create(1, mc_thread, NULL);
 }
 
@@ -349,6 +352,10 @@ void pl_frame_limit(void) {
 	if ((held(0) & (LT | RT | CONT_START)) == (LT | RT | CONT_START) || (scripted() & (CONT_START | LT)) == (CONT_START | LT)) { wait_release(); menu(); pad[0].start = 0; due = timer_us_gettime64(); }
 	if (disc_frame()) LidInterrupt();
 	mc_frame(0); show_note();
+	/* a program that returns, or crashes, ends in this loop of OpenBIOS: begin again, or choose another one */
+	static int ended; ended = (psxRegs.pc & 0x1FFFFFFF) == BIOS_HALT ? ended + 1 : 0;
+	if (ended == 1) { psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, (void *)1); printf("PS halt: cause %08x epc %08x ra %08x\n", (unsigned)psxRegs.CP0.n.Cause, (unsigned)psxRegs.CP0.n.EPC, (unsigned)psxRegs.GPR.n.ra); }
+	if (ended == 60) { ended = 0; restart = disc_count > 1 ? 3 : 1; }
 	if (restart) psxRegs.stop = 1;
 #ifdef PROFILE
 	profile();

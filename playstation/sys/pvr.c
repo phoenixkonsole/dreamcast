@@ -216,6 +216,8 @@ struct pvr_renderer {
 	int16_t draw_offt_x;
 	int16_t draw_offt_y;
 	int16_t start_x, start_y, view_x, view_y;
+	int16_t old_x[2], old_y[2];		/* what was shown before */
+	int16_t area_x1, area_y1, area_x2, area_y2;	/* drawing area in the video memory */
 
 	uint32_t new_frame :1;
 	uint32_t has_bg :1;
@@ -409,6 +411,7 @@ void pvr_renderer_init(void)
 	pvr_set_pal_entry(0, 0x0000);
 	pvr_set_pal_entry(1, 0xffff);
 
+	pvr.old_x[0] = pvr.old_x[1] = -1;
 	pvr.start_x = 0;
 	pvr.start_y = 0;
 
@@ -1022,6 +1025,7 @@ static bool is_cleared(int x, int y, int w, int h, uint16_t color)
 	return false;
 }
 
+static inline bool pvr_clip_test(void);
 static void pvr_update_caches(int x, int y, int w, int h, bool invalidate_only)
 {
 	unsigned int x2, y2, dx, dy, page_offset;
@@ -1066,10 +1070,62 @@ void renderer_update_caches(int x, int y, int w, int h, int state_changed)
 	pvr_update_caches(x, y, w, h, false);
 }
 
+/* The PlayStation draws into one picture and shows another one, and a scene of the PVR is for the one that is drawn. Which one that
+ * is, the drawing area tells: the one on the screen, or one that was there before. Upstream takes the picture that was on the screen
+ * at the last vertical blank, which fails for all programs that do not draw 60 pictures a second. */
+static bool in_picture(int x, int y, int px, int py)
+{
+	return px >= 0 && x >= px && x < px + gpu.screen.hres && y >= py && y < py + gpu.screen.vres;
+}
+
+static void set_scene_area(int x, int y)
+{
+	if (in_picture(x, y, pvr.view_x, pvr.view_y)) {
+		x = pvr.view_x; y = pvr.view_y;
+	} else if (in_picture(x, y, pvr.old_x[0], pvr.old_y[0])) {
+		x = pvr.old_x[0]; y = pvr.old_y[0];
+	} else if (in_picture(x, y, pvr.old_x[1], pvr.old_y[1])) {
+		x = pvr.old_x[1]; y = pvr.old_y[1];
+	} else if (pvr.old_x[0] >= 0) {		/* something else, a texture maybe */
+		x = pvr.start_x; y = pvr.start_y;
+	}
+
+	pvr.start_x = x;
+	pvr.start_y = y;
+	pvr.draw_offt_x = pvr.draw_dx - x + gpu.screen.x;
+	pvr.draw_offt_y = pvr.draw_dy - y + gpu.screen.y;
+	pvr.draw_x1 = pvr.area_x1 - x;
+	pvr.draw_y1 = pvr.area_y1 - y;
+	pvr.draw_x2 = pvr.area_x2 - x;
+	pvr.draw_y2 = pvr.area_y2 - y;
+	if (WITH_CLIPPING)
+		pvr.clip_test = pvr_clip_test();
+}
+
+bool hw_scene_is_shown(void)
+{
+	return abs(pvr.start_x - pvr.view_x) < gpu.screen.hres / 2 && abs(pvr.start_y - pvr.view_y) < gpu.screen.vres / 2;
+}
+
 void renderer_notify_screen_change(const struct psx_gpu_screen *screen)
 {
+	if (screen->src_x == pvr.view_x && screen->src_y == pvr.view_y)
+		return;
+
+	/* the program shows what it has drawn */
+	if (started && screen_bpp != 24)
+		hw_render_picture(false);
+
+	if (abs(screen->src_x - pvr.view_x) >= gpu.screen.hres / 2 || abs(screen->src_y - pvr.view_y) >= gpu.screen.vres / 2) {
+		pvr.old_x[1] = pvr.old_x[0];
+		pvr.old_y[1] = pvr.old_y[0];
+		pvr.old_x[0] = pvr.view_x;
+		pvr.old_y[0] = pvr.view_y;
+	}
 	pvr.view_x = screen->src_x;
 	pvr.view_y = screen->src_y;
+	if (pvr.new_frame)
+		set_scene_area(pvr.area_x1, pvr.area_y1);
 }
 
 void renderer_set_interlace(int enable, int is_odd)
@@ -2461,6 +2517,9 @@ static void cmd_clear_image(const union PacketBuffer *pbuffer)
 
 	pvr_update_caches(x0, y0, w0, h0, true);
 
+	if (pvr.new_frame && w0 >= gpu.screen.hres / 2 && h0 >= gpu.screen.vres / 2)
+		set_scene_area(x0, y0);
+
 	if (screen_bpp != 24 && overlap_draw_area(x0, y0, x0 + w0, y0 + h0)) {
 		color32 = __builtin_bswap32(pbuffer->U4[0]) >> 8;
 
@@ -2573,6 +2632,13 @@ static void process_gpu_commands(void)
 				draw_updated = draw_x - pvr.start_x != pvr.draw_x1
 					|| draw_y - pvr.start_y != pvr.draw_y1;
 
+				pvr.area_x1 = draw_x;
+				pvr.area_y1 = draw_y;
+				if (pvr.new_frame) {
+					set_scene_area(pvr.area_x1, pvr.area_y1);
+					break;
+				}
+
 				pvr.draw_x1 = draw_x - pvr.start_x;
 				pvr.draw_y1 = draw_y - pvr.start_y;
 
@@ -2590,6 +2656,13 @@ static void process_gpu_commands(void)
 				draw_y = ((pbuffer->U4[0] >> 10) & 0x1ff) + 1;
 				draw_updated = draw_x - pvr.start_x != pvr.draw_x2
 					|| draw_y - pvr.start_y != pvr.draw_y2;
+
+				pvr.area_x2 = draw_x;
+				pvr.area_y2 = draw_y;
+				if (pvr.new_frame) {
+					set_scene_area(pvr.area_x1, pvr.area_y1);
+					break;
+				}
 
 				pvr.draw_x2 = draw_x - pvr.start_x;
 				pvr.draw_y2 = draw_y - pvr.start_y;
@@ -3022,6 +3095,7 @@ void hw_render_start(void)
 	pvr.nb_clips = 0;
 
 	reset_texture_pages();
+	set_scene_area(pvr.area_x1, pvr.area_y1);
 }
 
 static void pvr_render_black_square(uint16_t x0, uint16_t x1,
@@ -3176,10 +3250,21 @@ static void pvr_render_modifier_volumes(void)
 	pvr_list_finish();
 }
 
-void hw_render_stop(void)
+/* on_blank: the program draws into the picture that is on the screen, and this is the vertical blank */
+void hw_render_picture(bool on_blank)
 {
-	bool overpaint;
+	process_gpu_commands();
+	if (pvr.new_frame && !pvr.polybuf_cnt_start)
+		return;
+	if (on_blank && !hw_scene_is_shown())
+		return;
+	hw_render_stop(on_blank);
+	hw_render_start();
+	frames_drawn++;
+}
 
+void hw_render_stop(bool overpaint)
+{
 	process_gpu_commands();
 
 	if (unlikely(pvr.new_frame)) {
@@ -3193,8 +3278,6 @@ void hw_render_stop(void)
 		polybuf_render_from_start();
 
 	if (!WITH_24BPP) {
-		overpaint = pvr.start_x == pvr.view_x
-			&& pvr.start_y == pvr.view_y;
 		vid_set_dithering(!overpaint);
 
 		if (overpaint) {
@@ -3238,10 +3321,6 @@ void hw_render_stop(void)
 	pvr_update_caches(pvr.start_x, pvr.start_y,
 			  gpu.screen.hres, gpu.screen.vres, true);
 
-	pvr.start_x = pvr.view_x;
-	pvr.start_y = pvr.view_y;
-	pvr.draw_offt_x = pvr.draw_dx - pvr.start_x + gpu.screen.x;
-	pvr.draw_offt_y = pvr.draw_dy - pvr.start_y + gpu.screen.y;
 }
 
 void renderer_flush_queues(void)
