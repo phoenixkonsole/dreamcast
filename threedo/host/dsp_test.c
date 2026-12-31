@@ -31,7 +31,7 @@ static void make(void) {
         switch(pick(10)) {
         case 0: prog[i++] = 0x9000 | pick(0x400); prog[i++] = operand(); break;
         case 1: prog[i++] = 0x9800 | target() | (pick(8) ? 0 : 0x400); prog[i++] = operand(); break;
-        case 2: if(!pick(3)) { prog[i++] = 0x8000 | (pick(4) ? pick(2) + 2 : 5) << 7 | pick(128); if((prog[i - 1] >> 7 & 0xFF) == 5) { if(pick(3)) prog[i - 1] = 0x8000; } } break;
+        case 2: if(!pick(3)) { prog[i++] = 0x8000 | (pick(4) ? pick(2) + 2 : 5) << 7 | pick(128); if((prog[i - 1] >> 7 & 0xFF) == 5) { if(!pick(3)) prog[i - 1] = 0x8000; } } break;
         case 3: prog[i++] = (pick(4) ? 0x8400 : 0x8800) | to; break;
         case 4: case 5: prog[i++] = 0xA000 + pick(0x18) * 0x400 | to; break;
         default: { uint32_t in = pick(0x8000), n; if(!pick(3)) in &= ~15; ITAG_t t; t.raw = in; prog[i++] = in; n = t.aif.NUMOPS; if(!n && DSP.INSTTRAS[in].req.raw) n = 4; for(k = 0; k < (int)n; k++) prog[i++] = operand(); }
@@ -47,7 +47,7 @@ static void run(Result *r, bool jit) {
     memset(r, 0, sizeof *r); memcpy(r->mem, DSP.IMem, sizeof mem); r->seen = seen; r->r = DSP.dregs; r->r.PC = 0;
 }
 static bool differs(bool show) {
-    static Result a, b; int i; run(&a, false); if(dsp_endless) return false; dj_stale = true; run(&b, true); if(dj_plain) run(&b, true);
+    static Result a, b; int i; run(&a, false); if(dsp_endless) return false; dj_stale = true; run(&b, true);
     if(show) { for(i = 0; i < 1024; i++) if(a.mem[i] != b.mem[i]) printf("  [%x]: %x, recompiled %x (before %x)\n", i, a.mem[i], b.mem[i], mem[i]); if(a.seen != b.seen) printf("  outside: different\n"); }
     return memcmp(&a, &b, sizeof a) != 0;
 }

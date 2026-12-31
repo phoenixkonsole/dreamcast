@@ -23,6 +23,7 @@
 #include <string.h>
 
 extern int flagtime;
+arm_core_t *opera_arm_core(void);
 int32_t cpu_left;
 uint32_t machine_line, machine_fields;
 void (*machine_line_hook)(uint32_t line);
@@ -67,6 +68,18 @@ void machine_sync(void) {
 void machine_break(void) {
     /* What is left of this run is given back: the loop below starts again from the line's own count. */
     machine_sync(); g_run = cpu_left = 0;
+}
+
+/* A program that asks again and again from the same place is waiting: the time in between passes at once. */
+void machine_poll(uint64_t until) {
+    static uint32_t pc[2]; static uint64_t at; uint64_t now = opera_clock_cpu_get_cycles(); const uint32_t here = opera_arm_core()->USER[15];
+    if((pc[0] == here || pc[1] == here) && now - at < 400 && until > now) {      /* the system asks in two places */
+        int32_t skip = cpu_left >> OPERA_ARM_CYCLE_SHIFT;
+        if((uint64_t)skip > until - now) skip = until - now;
+        if(skip > 0) { cpu_left -= skip << OPERA_ARM_CYCLE_SHIFT; machine_sync(); now = opera_clock_cpu_get_cycles(); }
+    }
+    if(pc[0] != here) { pc[1] = pc[0]; pc[0] = here; }
+    at = now;
 }
 
 /* Lines are taken together, up to SLICE of them, but never beyond one that has an interrupt at its end. */

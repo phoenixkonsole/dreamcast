@@ -28,6 +28,7 @@
   *  Felix Lazarev
   */
 
+#include "../../sys/machine.h"
 #include "boolean.h"
 #include "endianness.h"
 #include "flags.h"
@@ -557,6 +558,17 @@ opera_madam_cel_tick(void)
 
   if(opera_clock_cpu_get_cycles() >= g_CEL_BUSY_UNTIL)
     MADAM.FSM = FSM_IDLE;
+}
+
+/* Port: STATBITS is read; see machine_poll(). */
+void
+opera_madam_cel_poll(void)
+{
+  opera_madam_cel_tick();
+  if((MADAM.FSM != FSM_INPROCESS) || g_CEL_DRAW_PENDING)
+    return;
+  machine_poll(g_CEL_BUSY_UNTIL);
+  opera_madam_cel_tick();
 }
 
 void

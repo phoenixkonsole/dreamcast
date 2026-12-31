@@ -54,6 +54,7 @@ uint32_t  opera_madam_mctl(void);
 
 void      opera_madam_cel_handle(void);
 void      opera_madam_cel_tick(void);
+void      opera_madam_cel_poll(void);
 /* Rendering speed in percent of stock; 0 draws each list instantly. */
 void      opera_madam_cel_speed_set(uint32_t percent);
 

@@ -1049,7 +1049,6 @@ opera_dsp_soft_reset(void)
 }
 
 static bool dsp_endless;
-static bool dsp_masked;     /* the program keeps operands from earlier instructions */
 
 /* Runs the program from the current address up to "sleep". */
 static
@@ -1091,7 +1090,6 @@ dsp_interpret(uint32_t Y,       /* accumulator */
               DSP.dregs.PC = RBSR;
               break;
             case 5:         /* set op_mask */
-              dsp_masked |= ((inst.cif.BCH_ADDR & 0x1F) != 0);
               DSP.flags.nOP_MASK = ~(inst.cif.BCH_ADDR & 0x1F);
               break;
             case 6:         /* -not used2- ins */

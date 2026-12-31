@@ -2032,8 +2032,10 @@ mwritew_internal(uint32_t const addr_,
    index = (addr ^ 0x03300000);
    if(!(index & ~0x7FF))
    {
+      uint32_t const was = opera_madam_fsm_get();
+
       opera_madam_poke(index,val_);
-      if(index >= 0x100 && index < 0x110)
+      if(index >= 0x100 && index < 0x110 && (index != 0x108 || was == FSM_SUSPENDED)) /* 0x108: go on, asked for while it runs already */
         {
           machine_break(); /* the cel engine starts or stops: at once, the program may change its registers next */
           opera_madam_cel_tick();
@@ -2106,7 +2108,7 @@ mreadw(uint32_t const addr_)
       if(index == 0x28)
         {
           machine_sync();
-          opera_madam_cel_tick();
+          opera_madam_cel_poll();
         }
       return opera_madam_peek(index);
     }
