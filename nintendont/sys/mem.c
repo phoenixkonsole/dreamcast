@@ -165,6 +165,11 @@ void rom_read(u32 at, u32 to, u32 n) {
 	if (rom_whole) {
 		u32 have = at < rom.size ? rom.size - at : 0, k = n < have ? n : have, i = 0;
 		if (!((at | to) & 3)) { i = k & ~3u; memcpy(rdram + to, (const u8 *)rom_whole + at, i); }
+		else if (!((at | to) & 1) && k > 3) {       /* half a word further here than there */
+			if (to & 2) { RAM16(to) = *(const u16 *)((const u8 *)rom_whole + (at ^ 2)); i = 2; }
+			if ((at + i) & 3) { const u32 *s = (const u32 *)((const u8 *)rom_whole + (at + i - 2)); u32 *d = &RAM32(to + i), v = *s++; for (u32 n = (k - i) >> 2; n; n--) { u32 w = *s++; *d++ = v << 16 | w >> 16; v = w; } i += (k - i) & ~3u; }
+			else { memcpy(rdram + to + i, (const u8 *)rom_whole + at + i, (k - i) & ~3u); i += (k - i) & ~3u; }
+		}
 		for (; i < k; i++) RAM8(to + i) = ((const u8 *)rom_whole)[(at + i) ^ 3];
 		for (; i < n; i++) RAM8(to + i) = 0;
 		return;
