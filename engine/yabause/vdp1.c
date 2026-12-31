@@ -549,6 +549,7 @@ void FASTCALL Sh2Vdp1WriteLong(SH2_struct *sh, u32 addr, UNUSED u32 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+static int vdp1_spins;      /* this program has lists that jump to themselves: from then on they are looked through before they are drawn */
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
 {
    u16 command = T1ReadWord(ram, regs->addr);
@@ -606,7 +607,11 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
          regs->addr += 0x20;
          break;
       case 1: // ASSIGN, jump to CMDLINK
-         regs->addr = T1ReadWord(ram, regs->addr + 2) * 8;
+         {
+            const u32 to = T1ReadWord(ram, regs->addr + 2) * 8;
+            if (to == regs->addr) { vdp1_spins = 1; return; }
+            regs->addr = to;
+         }
          break;
       case 2: // CALL, call a subroutine
          if (returnAddr == 0xFFFFFFFF)
@@ -753,8 +758,11 @@ void Vdp1Draw(void)
    /* this should be done after a frame change or a plot trigger */
    Vdp1Regs->COPR = 0;
 
-   if ((vdp1_spin = spin_at())) { Vdp1Regs->COPR = (vdp1_spin - 1) >> 3; vdp1_end_in = 0; return; }
-   draw();
+   /* The first of these lists is drawn as far as it goes, and once more when it is whole. All others need not be read twice for that */
+   const int known = vdp1_spins;
+   if (!known) draw();
+   if (vdp1_spins && (vdp1_spin = spin_at())) { Vdp1Regs->COPR = (vdp1_spin - 1) >> 3; vdp1_end_in = 0; return; }
+   if (known) draw();
 
    // we set two bits to 1
    Vdp1Regs->EDSR |= 2;
