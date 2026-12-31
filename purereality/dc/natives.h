@@ -39,7 +39,7 @@ G(GetDistanceTo, 1) Actor *q = ACTOR(me), *o = a[0]->t == T_OBJ ? ACTOR(a[0]->o)
 G(K2_DestroyActor, 0) if (me) destroy(me); }
 GA(SetLifeSpan, 1) (void)p; q->dies = F(0) > 0 ? pr.time + F(0) : 0; }
 G(SetActorHiddenInGame, 1) set(me, ID("bHidden"), yes(a[0]->i)); if (ACTOR(me)) ACTOR(me)->dark = a[0]->i; }
-GA(SetActorEnableCollision, 1) (void)p; for (int i = 0; i < q->nparts; i++) { Piece *k = q->part[i]; if (!a[0]->i) { if (k->on < 16) k->on = k->on << 4; } else if (k->on >= 16) k->on >>= 4; k->moved = 1; } }
+GA(SetActorEnableCollision, 1) (void)p; for (int i = 0; i < q->nparts; i++) { Piece *k = q->part[i]; if (!a[0]->i) { if (k->on < 16) k->on = k->on << 4; } else if (k->on >= 16) k->on >>= 4; queue(k); } }
 GA(GetVelocity, 0) (void)p; Val *v = q->walk ? var(q->walk->o, ID("Velocity")) : NULL; if (v) VEC3(v->v) else VEC(0, 0, 0) }
 static Obj *spawning(int cls, Val *t) { float x[3], y[3], s[3]; parts3(t, x, y, s); return spawn(cls, x, y, s); }
 G(BeginDeferredActorSpawnFromClass, 3) r->t = T_OBJ; r->o = NULL; if (a[1]->t == T_CLASS && a[1]->i < pr.ncls) { Obj *o = spawning(a[1]->i, a[2]); if (o && n > 4 && a[4]->t == T_OBJ) set(o, ID("Owner"), obj(a[4]->o)); OBJ(o) } }
@@ -59,7 +59,7 @@ static int classname_(Val **a, int n, int i) { return n > i && a[i]->t == T_CLAS
 G(GetOverlappingComponents, 1) overlaps(a, PART(me), ACTOR(me), 0, -1); }
 G(GetOverlappingActors, 1) overlaps(a, PART(me), ACTOR(me), 1, classname_(a, n, 1)); }
 G(IsOverlappingActor, 1) Actor *o = a[0]->t == T_OBJ ? ACTOR(a[0]->o) : NULL, *q = ACTOR(me); Piece *p = PART(me); int k = 0; if (o && p) { for (int i = 0; i < p->nwith; i++) k |= p->with[i]->a == o; } else if (o && q && q->nparts) k = others(q->part[0], o); BOOL(k) }
-G(SetGenerateOverlapEvents, 1) Piece *p = PART(me); if (p) { p->tells = a[0]->i; p->moved = 1; } set(me, ID("bGenerateOverlapEvents"), yes(a[0]->i)); }
+G(SetGenerateOverlapEvents, 1) Piece *p = PART(me); if (p) { p->tells = a[0]->i; queue(p); } set(me, ID("bGenerateOverlapEvents"), yes(a[0]->i)); }
 /* components */
 GP(K2_GetComponentLocation, 0) float f[3]; place_(p, f); VEC3(f) }
 GP(K2_GetComponentRotation, 0) float t[3]; where(p); apart((const float (*)[4])p->w, NULL, t, NULL); ROT3(t) }
@@ -86,9 +86,9 @@ GP(K2_DetachFromComponent, 0) float w[3][4]; where(p); memcpy(w, p->w, sizeof w)
 G(SetVisibility, 1) Piece *p = PART(me); if (!p) { set(me, ID("Visibility"), whole(a[0]->i)); return; } set(me, ID("bVisible"), yes(a[0]->i)); light_(p); if (n > 1 && a[1]->i) for (int i = 0; i < p->a->nparts; i++) { Piece *u = p->a->part[i]->up; while (u && u != p) u = u->up; if (u) { set(p->a->part[i]->o, ID("bVisible"), yes(a[0]->i)); light_(p->a->part[i]); } } }
 G(SetHiddenInGame, 1) set(me, ID("bHiddenInGame"), yes(a[0]->i)); if (PART(me)) light_(PART(me)); }
 G(IsVisible, 0) BOOL(geti(me, ID("bVisible"), geti(me, ID("Visibility"), 0) != 1)) }
-GP(SetCollisionEnabled, 1) p->on = a[0]->i; p->moved = 1; }
-GP(SetCollisionResponseToAllChannels, 1) p->block = a[0]->i == 2 ? ~0u : 0; p->notice = a[0]->i == 1 ? ~0u : 0; p->moved = 1; }
-GP(SetCollisionResponseToChannel, 2) uint32_t b = 1u << (a[0]->i & 31); p->block = a[1]->i == 2 ? p->block | b : p->block & ~b; p->notice = a[1]->i == 1 ? p->notice | b : p->notice & ~b; p->moved = 1; }
+GP(SetCollisionEnabled, 1) p->on = a[0]->i; queue(p); }
+GP(SetCollisionResponseToAllChannels, 1) p->block = a[0]->i == 2 ? ~0u : 0; p->notice = a[0]->i == 1 ? ~0u : 0; queue(p); }
+GP(SetCollisionResponseToChannel, 2) uint32_t b = 1u << (a[0]->i & 31); p->block = a[1]->i == 2 ? p->block | b : p->block & ~b; p->notice = a[1]->i == 1 ? p->notice | b : p->notice & ~b; queue(p); }
 static void impulse(Piece *p, const float *v, int direct) { where(p); float k = direct ? 1 : 1 / fmaxf(p->r * p->r * p->r * .0015f, 1); for (int i = 0; i < 3; i++) { p->vel[i] += v[i] * k; p->spin[i] += v[(i + 1) % 3] * k * .5f; } float l = sqrtf(dot3(p->vel, p->vel)); if (l > 3000) for (int i = 0; i < 3; i++) p->vel[i] *= 3000 / l; p->calm = 0; }
 GP(AddImpulse, 1) impulse(p, a[0]->v, n > 2 && a[2]->i); }
 GP(AddImpulseAtLocation, 1) impulse(p, a[0]->v, 0); }

@@ -20,7 +20,7 @@ G(AddComponent, 1) Actor *q = ACTOR(me); OBJ(NULL) if (!q) return; const uint8_t
 static int objects_(Val *v) { int m = 0; for (int i = 0; v->t == T_ARR && v->a && i < v->a->n; i++) { int k = v->a->v[i].i; if (k >= 0 && k < 24) m |= 1 << channels[1][k]; } return m; }
 static void thick(const float *a, const float *b, const float *half, int type, uint32_t block, const Actor *not, Hit *h) {        /* a box or a ball on its way: five rays */
     ray(a, b, type, block, not, h); float d[3], u[3], w[3], up[3] = { 0, 0, 1 }; for (int i = 0; i < 3; i++) d[i] = b[i] - a[i]; cross3(u, d, up); float l = sqrtf(dot3(u, u)); if (l < 1e-3f) { u[0] = 1; u[1] = u[2] = 0; l = 1; } for (int i = 0; i < 3; i++) u[i] /= l; cross3(w, u, d); l = fmaxf(sqrtf(dot3(w, w)), 1e-3f); for (int i = 0; i < 3; i++) w[i] /= l;
-    for (int k = 0; k < 4; k++) { float x = (k & 1 ? 1 : -1) * fmaxf(half[0], half[1]) * .8f, y = (k & 2 ? 1 : -1) * half[2] * .8f, p[3], q[3]; for (int i = 0; i < 3; i++) { float o = u[i] * x + w[i] * y; p[i] = a[i] + o; q[i] = b[i] + o; } Hit g; ray(p, q, type, block, not, &g); if (g.hit && (!h->hit || g.t < h->t)) *h = g; }
+    for (int k = 0; k < 4; k++) { float x = (k & 1 ? 1 : -1) * fmaxf(half[0], half[1]) * .8f, y = (k & 2 ? 1 : -1) * half[2] * .8f, p[3], q[3]; for (int i = 0; i < 3; i++) { float o = u[i] * x + w[i] * y; p[i] = a[i] + o; q[i] = b[i] + o; } Hit g; rayto(p, q, type, block, not, &g, h->hit ? h->t : 1); if (g.hit && (!h->hit || g.t < h->t)) *h = g; }
 }
 static void hits(Val *to, const Hit *h, const float *a, const float *b) { Val list = zero(T_ARR), *z; Arr *x = arr(&list); if (h->hit && x && (z = room(x))) *z = hitval(h, a, b, NULL); give(to, list); }
 #define SELF(k) (n > k && a[k]->i ? walker(me) : NULL)

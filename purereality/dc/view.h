@@ -10,7 +10,7 @@ typedef struct { uint32_t form, squeezed, size, bytes; const uint8_t *data; } Te
 typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
 typedef struct { uint32_t n; const uint16_t *w; } Part;
 typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; float middle[3], reach; } Mesh;
-typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored; } Placed;
+typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored, model; int of; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
 typedef struct { uint32_t frames; float fps; const int16_t (*turn)[4]; const float (*move)[3]; } Move;
 typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
 typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forearm, thigh, calf, the same right, back, head; bone -1: has none */

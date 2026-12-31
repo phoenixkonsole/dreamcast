@@ -623,8 +623,9 @@ class Game(Panes, Minds, Montages, Bundle):
                 levels = static_mesh(self.loader, *ref)
                 size = float(np.linalg.norm(np.ptp(levels[0].points, 0))) if len(levels[0].points) else 0
                 if size:
-                    self.scene.stand(ref, levels, np.eye(4), list(use), size * scale)
-                    self.models[key] = len(self.scene.placed) - 1
+                    n = len(self.scene.placed)
+                    self.scene.stand(ref, levels, np.eye(4), list(use), size * scale, True)
+                    self.models[key] = n
             except PakError as e:
                 self.note(f"model {ref[1]}: {e}")
         return self.models[key]

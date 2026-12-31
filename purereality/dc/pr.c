@@ -25,28 +25,33 @@ static void *get(size_t n) { void *p = calloc(1, n ? n : 1); if (!p) { fail("out
 const char *pr_name(int id) { return id >= 0 && id < nname ? names[id] : "?"; }
 
 /* -------------------------------------------------------------- values */
-static void drop(Val *v) {
+#define HEAVY(k) ((k) == T_STR || (k) == T_ARR || (k) == T_STRUCT)       /* values that own something */
+static inline void drop(Val *v);
+static void drop_(Val *v) {
     if (v->t == T_STR && v->s && --v->s->ref == 0) free(v->s);
     if ((v->t == T_ARR || v->t == T_STRUCT) && v->a) { for (int i = 0; i < v->a->n; i++) drop(&v->a->v[i]); free(v->a->v); free(v->a); }
     v->t = T_NONE; v->a = NULL;
 }
+static inline void drop(Val *v) { if (HEAVY(v->t)) drop_(v); else { v->t = T_NONE; v->a = NULL; } }
 static Arr *arr(Val *v) { if (v->t != T_ARR && v->t != T_STRUCT) return NULL; if (!v->a) v->a = calloc(1, sizeof(Arr)); if (!v->a) fail("out of memory"); return v->a; }
 static Val *room(Arr *a) {                              /* one more at the end */
     if (a->n == a->room) { int r = a->room ? a->room * 2 : 4; Val *v = realloc(a->v, r * sizeof(Val)); if (!v) { fail("out of memory"); return NULL; } a->v = v; a->room = r; }
     memset(&a->v[a->n], 0, sizeof(Val)); return &a->v[a->n++];
 }
 static Val copy(const Val *v) {
-    Val r = *v; if (v->t == T_STR && v->s) v->s->ref++;
+    Val r = *v; if (!HEAVY(v->t)) return r; if (v->t == T_STR && v->s) v->s->ref++;
     if (v->t == T_ARR || v->t == T_STRUCT) { r.a = NULL; if (v->a && v->a->n) { Arr *a = arr(&r); for (int i = 0; a && i < v->a->n; i++) { Val x = copy(&v->a->v[i]), *to = room(a); if (to) *to = x; } } }
     return r;
 }
-static void assign(Val *to, const Val *from) {
+static void assign_(Val *to, const Val *from);
+static inline void assign(Val *to, const Val *from) { int k = from->t; if (k == to->t && k != T_NONE && !HEAVY(k)) *to = *from; else assign_(to, from); }
+static void assign_(Val *to, const Val *from) {
     Val n;
     if (from->t == T_NONE) { memset(&n, 0, sizeof n); n.t = to->t; if (n.t == T_NAME) n.i = none; if (n.t == T_CLASS) n.t = T_OBJ; }        /* nothing came back: zero of its kind */
     else { n = copy(from); if (to->t == T_FLOAT && n.t == T_INT) { n.t = T_FLOAT; n.f = (float)n.i; } if (to->t == T_BOOL && n.t == T_INT) n.t = T_BOOL; }
     drop(to); *to = n;
 }
-static Val zero(int t) { Val v; memset(&v, 0, sizeof v); if (t >= 32) { v.t = T_STRUCT; v.h = t - 32; return v; } v.t = t; if (t == T_NAME) v.i = none; return v; }
+static inline Val zero(int t) { Val v; v.t = 0; v.h = 0; v.v[0] = v.v[1] = v.v[2] = 0; if (t >= 32) { v.t = T_STRUCT; v.h = t - 32; return v; } v.t = t; if (t == T_NAME) v.i = none; return v; }
 static Arr *parts(Val *v) {                             /* of a structure: made when somebody needs them */
     if (v->t != T_STRUCT) return NULL;
     if (!v->a) { const struct Shape *s = &shapes[v->h]; Arr *a = arr(v); for (int i = 0; a && i < s->n; i++) { Val x = copy(&s->start[i]), *to = room(a); if (to) *to = x; } }
@@ -71,9 +76,23 @@ static const char *chars(const Val *v) { return v->t == T_STR && v->s ? v->s->c 
 
 /* ---------------------------------------------------------------- calls */
 static int look(const uint16_t *t, int n, int key) { int a = 0, b = n; while (a < b) { int m = (a + b) / 2; if (t[m] < key) a = m + 1; else b = m; } return a < n && t[a] == key ? a : -1; }
-static int function_of(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; int i = look(c->fname, c->nfunc, name); return i < 0 ? -1 : c->func[i]; }
-static int slot_of(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; int i = look(c->vname, c->nvar, name); return i < 0 ? -1 : c->vsorted[i]; }
-static int is_a(const Obj *o, int name) { const Cls *c = &pr.cls[o->cls]; for (int i = 0; i < c->nis; i++) if (c->is[i] == name) return 1; return 0; }
+/* what was looked up before is found at once */
+static struct { uint16_t cls, name; int at; } slots_[1024], calls_[256];        /* name + 1, so that 0 is empty */
+static int function_of(const Obj *o, int name) {
+    if (name < 0) return -1;
+    unsigned k = (name ^ o->cls * 37) & 255; if (calls_[k].name == (uint16_t)(name + 1) && calls_[k].cls == o->cls) return calls_[k].at;
+    const Cls *c = &pr.cls[o->cls]; int i = look(c->fname, c->nfunc, name); i = i < 0 ? -1 : c->func[i]; if (name >= 0 && name < 65535) { calls_[k].cls = o->cls; calls_[k].name = name + 1; calls_[k].at = i; } return i;
+}
+static int slot_of(const Obj *o, int name) {
+    if (name < 0) return -1;
+    unsigned k = (name ^ o->cls * 37) & 1023; if (slots_[k].name == (uint16_t)(name + 1) && slots_[k].cls == o->cls) return slots_[k].at;
+    const Cls *c = &pr.cls[o->cls]; int i = look(c->vname, c->nvar, name); i = i < 0 ? -1 : c->vsorted[i]; if (name >= 0 && name < 65535) { slots_[k].cls = o->cls; slots_[k].name = name + 1; slots_[k].at = i; } return i;
+}
+static struct { uint16_t cls, name; uint8_t yes; } kinds_[512];
+static int is_a(const Obj *o, int name) {
+    unsigned k = (name ^ o->cls * 37) & 511; if (kinds_[k].name == (uint16_t)(name + 1) && kinds_[k].cls == o->cls) return kinds_[k].yes;
+    const Cls *c = &pr.cls[o->cls]; int yes = 0; for (int i = 0; i < c->nis && !yes; i++) yes = c->is[i] == name; if (name >= 0 && name < 65535) { kinds_[k].cls = o->cls; kinds_[k].name = name + 1; kinds_[k].yes = yes; } return yes;
+}
 #ifdef PR_GAME
 static Native game_native(const char *name);
 #endif
@@ -95,20 +114,20 @@ static void native(int i, Obj *me, Val **a, int n, Val *r) {
 #endif
 }
 static void call(Frame *f, Obj *me, int virt, Val *r) {
-    int what = u16(f), n = *f->pc++; Val tmp[24], *a[24]; memset(tmp, 0, n * sizeof *tmp);
-    for (int i = 0; i < n; i++) a[i] = place(f, f->self, &tmp[i]);
+    int what = u16(f), n = *f->pc++; Val tmp[24], *a[24];
+    for (int i = 0; i < n; i++) { if (*f->pc == 0) { tmp[i].t = 0; tmp[i].a = NULL; f->pc++; a[i] = &f->loc[u16(f)]; } else { tmp[i] = zero(0); a[i] = place(f, f->self, &tmp[i]); } }
     if (!pr.err[0]) {
         if (virt) { int k = me ? function_of(me, what) : -1; if (k >= 0) run(&funcs[k], me, a, n, r); else native(nat_of_name[what], me, a, n, r); }
         else if (what & 0x8000) native(what & 0x7fff, me, a, n, r); else run(&funcs[what], me, a, n, r);
     }
     for (int i = 0; i < n; i++) drop(&tmp[i]);
 }
-static int truth(Frame *f) { Val t = zero(0), *v = place(f, f->self, &t); int r = v->t == T_BOOL || v->t == T_INT ? v->i : 0; drop(&t); return r; }
+static int truth(Frame *f) { if (*f->pc == 0) { f->pc++; const Val *w = &f->loc[u16(f)]; return w->t == T_BOOL || w->t == T_INT ? w->i : 0; } Val t = zero(0), *v = place(f, f->self, &t); int r = v->t == T_BOOL || v->t == T_INT ? v->i : 0; drop(&t); return r; }
 
+static inline Val *fast(Frame *f, Obj *me, Val *tmp) { if (*f->pc == 0) { f->pc++; return &f->loc[u16(f)]; } return place(f, me, tmp); }      /* what stands there most often */
 /* Where an expression points to; what has no place of its own goes to tmp, which the caller drops */
 static Val *place(Frame *f, Obj *me, Val *tmp) {
     int op = *f->pc++;
-    if (pr.err[0]) return tmp;
     switch (op) {
     case 0x00: return &f->loc[u16(f)];
     case 0x01: { int n = u16(f), s = me ? slot_of(me, n) : -1; if (s >= 0) return &me->var[s];
@@ -192,7 +211,7 @@ static void run(const Func *f, Obj *me, Val **a, int n, Val *r) {
                 int k = F.pc[1]; F.pc += 2; Val *to = place(&F, me, &t), t2 = zero(0), *w = place(&F, me, &t2);
                 if (to->t == T_VEC || to->t == T_ROT) to->v[k] = w->t == T_INT ? (float)w->i : w->t == T_FLOAT ? w->f : 0;
                 drop(&t2);
-            } else { Val *to = place(&F, me, &t), t2 = zero(0), *w = place(&F, me, &t2); if (to != &t && to != w) assign(to, w); drop(&t2); }
+            } else { Val *to, t2 = zero(0), *w; if (*F.pc == 0) { F.pc++; to = &loc[u16(&F)]; } else to = place(&F, me, &t); w = fast(&F, me, &t2); if (to != &t && to != w) assign(to, w); drop(&t2); }
             break;
         case 0x64: { F.pc++; const Func *g = &funcs[u16(&F)]; int k = u16(&F); Val *to = graph(me, g); v = place(&F, me, &t); if (to) assign(&to[k], v); break; }
         case 0x31: { F.pc++; Val *to = place(&F, me, &t), l = zero(T_ARR); int c = u16(&F); Arr *x = arr(&l); while (c-- && x) { Val e = zero(0), *w = place(&F, me, &e), y = copy(w), *z = room(x); if (z) *z = y; drop(&e); } drop(to); *to = l; break; }
@@ -221,7 +240,7 @@ static int name_id(const char *s) { for (int i = 0; i < nname; i++) if (!strcase
 static int event(Obj *o, int name, Val *args, int n, Val *r) {
     int k = o->gone || name < 0 || pr.err[0] ? -1 : function_of(o, name); if (k < 0) return 0;
     Val *a[8], none_ = zero(0); for (int i = 0; i < n && i < 8; i++) a[i] = &args[i];
-    pr.steps = 0; run(&funcs[k], o, a, n, r ? r : &none_); drop(&none_); return 1;
+    pr.all += pr.steps; pr.steps = 0; run(&funcs[k], o, a, n, r ? r : &none_); drop(&none_); return 1;
 }
 int pr_call(Obj *me, const char *name, Val *args, int n, Val *r) { return event(me, name_id(name), args, n, r); }
 Val *pr_var(Obj *o, const char *name) { int i = name_id(name), s = o && i >= 0 ? slot_of(o, i) : -1; return s < 0 ? NULL : &o->var[s]; }
@@ -402,7 +421,7 @@ static Val value(void) {
     return v;
 }
 int pr_load(const uint8_t *file, uint32_t bytes) {
-    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; at = file; end_ = file + bytes;
+    void (*o)(Obj *, const char *) = pr.output; int (*g)(float, float) = pr.ground; void (*h)(const char *) = pr.sound; memset(&pr, 0, sizeof pr); pr.output = o; pr.ground = g; pr.sound = h; dice = 1; pr.player = -1; nwait = sp = deep = made = 0; memset(slots_, 0, sizeof slots_); memset(calls_, 0, sizeof calls_); memset(kinds_, 0, sizeof kinds_); at = file; end_ = file + bytes;
 #ifndef PR_GAME
     memset(touching, 0, sizeof touching);
 #endif

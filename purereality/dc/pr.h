@@ -19,7 +19,7 @@ typedef struct { float x0, y0, x1, y1; uint32_t wall, roof; const char *name; } 
 #define PR_NOWHERE -32767
 typedef struct {
     int nactor, nwall, nhouse, ncls, player; Obj *actor[MAXACTOR]; Wall *wall; House *house; Cls *cls;
-    double time; float dt; uint32_t steps, bytes; char err[160]; int warnings, missing;
+    double time; float dt; uint32_t steps, all, bytes; char err[160]; int warnings, missing;
     void (*output)(Obj *who, const char *text);
     void (*sound)(const char *name);                    /* optional: what a Blueprint wants to be heard */
     int (*ground)(float x, float y);                    /* optional: how high it is there, or PR_NOWHERE and less */

@@ -14,7 +14,7 @@
 #define LAMPS 3
 #define SQ ((pvr_vertex_t *)0xe0000000)
 typedef struct { float x, y, z, w; uint32_t c; } T;     /* x and y already on the screen if z >= NEAR */
-int stage_vertices; int stage_cost[4];     /* points of what is near, far, people, sky and letters */
+uint32_t stage_busy; int stage_seen, stage_vertices; int stage_cost[4];     /* points of what is near, far, people, sky and letters */
 static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h_sky, h_text, h_flat, h_shade; static T *t; static T *room; static uint32_t roomy; enum { ROOM = 24000 };     /* t: the points now in work, one of the places in room */
 static float (*pos)[3], (*nrm)[3]; static uint32_t (*lit)[BURN * STEPS]; static pvr_poly_hdr_t h_glow, h_box; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static const Box *box; static int nbox;
 static float eye[3], ax[3], ay[3], az[3]; static float zoom = 520, slope[2] = { 612, 574 }; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
@@ -83,6 +83,8 @@ static int visible(const float *c, float r, float *far) {
     float d[3] = { c[0] - eye[0], c[1] - eye[1], c[2] - eye[2] }, z = dot(d, az); *far = z; if (z < NEAR - r || z - r > FAR) return 0;
     float x = fabsf(dot(d, ax)), y = fabsf(dot(d, ay)); return x * zoom - 322 * z < r * slope[0] && y * zoom - 242 * z < r * slope[1];     /* the edges of the picture are planes through the eye */
 }
+#include "hide.h"
+static uint8_t behind[PEOPLE];
 static void sky(void) {
     static const float el[5] = { -1.5f, .0f, .12f, .5f, 1.5f }; header(&h_sky);
     for (int j = 0; j < 4; j++) for (int i = 0; i < 24; i++) { float o[4][3]; int ok = 1; for (int k = 0; k < 4; k++) { float a = (i + (k & 1)) * PI / 12, e = el[j + (k > 1)], d[3] = { 9500 * cosf(a) * cosf(e), 9500 * sinf(a) * cosf(e), 9500 * sinf(e) }; o[k][0] = dot(d, ax) * zoom; o[k][1] = dot(d, ay) * zoom; o[k][2] = dot(d, az); ok &= o[k][2] > 200; } if (ok) for (int k = 0; k < 4; k++) { float w = 1 / o[k][2]; const float *q = sky_c[j + (k > 1)]; put(320 + o[k][0] * w, 240 - o[k][1] * w, w, 0, 0, 0xff000000 | rgb(q[0], q[1], q[2]), k == 3); } }
@@ -138,9 +140,9 @@ static void refresh(int many) {                         /* the brightness of the
     }
 }
 void stage_draw(Person *p, int n, void (*over)(void)) {
-    static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; float z; static float ease = 1; static uint64_t work; nsight = 0; ease *= work > 30500 ? .95f : work < 27000 ? 1.01f : 1; ease = ease > 1 ? 1 : ease < .3f ? .3f : ease;     /* heavy views: simple models sooner, so that 30 pictures stay */ stage_vertices = 0; memset(stage_cost, 0, sizeof stage_cost);
-    for (uint32_t i = 0; i < s->nplaced; i++) { const Placed *q = &s->placed[i]; if (visible(q->middle, q->reach, &z) && z - q->reach < q->seen * (.25f + .75f * ease)) { away[i] = z - q->reach; less[i] = away[i] > q->far * ease; sight[nsight++] = i; } }
-    qsort(sight, nsight, 2, nearer);
+    static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; float z; static float ease = 1; static uint64_t work; nsight = 0; ease *= work > 19000 ? .95f : work < 16500 ? 1.01f : 1; ease = ease > 1 ? 1 : ease < .3f ? .3f : ease;     /* heavy views: simple models sooner, so that 30 pictures stay */ stage_vertices = 0; memset(stage_cost, 0, sizeof stage_cost);
+    for (uint32_t i = 0; i < s->nplaced; i++) { const Placed *q = &s->placed[i]; if (q->model || q->seen < 0) continue; if (visible(q->middle, q->reach, &z) && z - q->reach < q->seen * (.25f + .75f * ease)) { away[i] = z - q->reach; less[i] = away[i] > q->far * ease; sight[nsight++] = i; } }
+    qsort(sight, nsight, 2, nearer); veil_(); if (veiled) { int k = 0; for (int i = 0; i < nsight; i++) { const Placed *q = &s->placed[sight[i]]; if (!hidden((const float (*)[3])bounds[q->mesh[0]], q->m)) sight[k++] = sight[i]; } nsight = k; } stage_seen = nsight;
     refresh(s->nmaterials / 12 + 1); pvr_wait_ready(); work = timer_us_gettime64(); pvr_scene_begin(); sq = SQ; roomy = 0;
     if (n > PEOPLE) n = PEOPLE; for (int j = 0; j < nsight + n; j++) kept[j] = NULL;
     for (int list = 0; list < 3; list++) {
@@ -152,8 +154,8 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
         }
         int near = 0; for (int j = 0; j < n; j++) {
             const Person *q = &p[j]; if (q->figure < 0 || q->figure >= (int)s->nfigures) continue;
-            float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500) continue;
-            const Figure *f = &s->figure[q->figure]; int d = z > 600 ? 2 : z > 240 || near++ > 2, use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
+            float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500) continue; if (!list) { static const float body[2][3] = { { -60, -60, -10 }, { 60, 60, 200 } }; float m[3][4] = { { 1, 0, 0, q->at[0] }, { 0, 1, 0, q->at[1] }, { 0, 0, 1, q->at[2] } }; behind[j] = z > 250 && hidden(body, (const float (*)[4])m); } if (behind[j]) continue;
+            const Figure *f = &s->figure[q->figure]; int d = z > 600 * ease ? 2 : z > 240 * ease || near++ > 1, use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
             if (use) {
                 T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
                 bands(&k->mesh, k->use, list, z < 150, 0); stage_cost[2] += stage_vertices - had;
@@ -164,7 +166,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
         if (list == 2 && over) over();
         pvr_list_finish();
     }
-    pvr_scene_finish(); work = timer_us_gettime64() - work;
+    pvr_scene_finish(); work = timer_us_gettime64() - work; stage_busy = work;
 }
 static float soft(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 void stage_hour(float h) {                              /* sun, sky and fog as they are at this time */
@@ -196,5 +198,5 @@ const char *stage_init(Scene *scene, const uint8_t *font) {
     warm[0] = warm[1] = warm[2] = 0; for (uint32_t i = 0; i < s->nlamps; i++) { const Lamp *l = &s->lamp[i]; for (int k = 0; k < 3; k++) warm[k] += (l->colour >> (16 - 8 * k) & 255) / 255.f / s->nlamps;
         float g = -1e9f; for (int a = -2; a < 3; a++) for (int b = -2; b < 3; b++) { int h = scene_ground(s, l->at[0] + a * 60, l->at[1] + b * 60); if (h > LOW && h < l->at[2] && h > g) g = h; } under[i] = g; }
     warm[1] *= .84f; warm[2] *= .58f; if (!s->nlamps) { warm[0] = 1; warm[1] = .8f; warm[2] = .5f; } for (uint32_t i = 0; i < s->nplaced; i++) closest(by[i], s->placed[i].middle, s->placed[i].reach);
-    stage_hour(12); refresh(1 << 30); return NULL;
+    walls_init(); stage_hour(12); refresh(1 << 30); return NULL;
 }

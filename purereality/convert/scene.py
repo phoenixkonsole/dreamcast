@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import heapq
 import re
 import struct
 import subprocess
@@ -112,21 +113,83 @@ def strips(tris: np.ndarray) -> list[list[int]]:
 
     def follow(t, k):
         s, mine = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]], []
+        seen = {first}
         while True:
             a, b = (s[-1], s[-2]) if len(s) % 2 else (s[-2], s[-1])
             # the next triangle holds this edge the other way round than the last one
-            n = next((i for i in edges.get((a, b), ()) if not used[i] and i not in mine and i != first), None)
+            n = next((i for i in edges.get((a, b), ()) if not used[i] and i not in seen), None)
             if n is None:
                 return s, mine
             mine.append(n)
+            seen.add(n)
             s.append(next(v for v in tris[n] if v not in (a, b)))
-    for first, t in enumerate(tris):
-        if not used[first]:
-            s, mine = max((follow(t, k) for k in range(3)), key=lambda x: len(x[0]))
-            used[first] = True
-            for i in mine:
-                used[i] = True
-            out.append(s)
+    # those that hang on by the fewest sides begin, else they stay alone in the end
+    beside = [[j for k in range(3) for j in edges.get((t[(k + 1) % 3], t[k]), ()) if j != i] for i, t in enumerate(tris)]
+    free = [len(b) for b in beside]
+    heap = [(n, i) for i, n in enumerate(free)]
+    heapq.heapify(heap)
+    while heap:
+        n, first = heapq.heappop(heap)
+        if used[first] or n != free[first]:
+            continue
+        t = tris[first]
+        s, mine = max((follow(t, k) for k in range(3)), key=lambda x: len(x[0]))
+        for i in (first, *mine):
+            used[i] = True
+        for i in (first, *mine):
+            for j in beside[i]:
+                if not used[j]:
+                    free[j] -= 1
+                    heapq.heappush(heap, (free[j], j))
+        out.append(s)
+    return out
+
+
+def welded(m, bare=(), round_=False):
+    """Points that differ in nothing one could see become one, so that the bands get longer. bare: parts without a picture, where
+    the place on it means nothing. round_: directions become common ones too, for models that are seen from far away."""
+    uv, new = m.uv.copy(), []
+    for i, (_, t) in enumerate(m.parts):
+        if i in bare and len(t):
+            only = np.setdiff1d(t, np.concatenate([x for j, (_, x) in enumerate(m.parts) if j not in bare] or [np.zeros(0, np.int64)]))
+            uv[only.astype(np.int64)] = 0
+    key = [np.round(m.points * 20), np.round(uv * 2048)] + ([] if round_ else [np.round(m.normals * 12)]) + ([m.bones, np.round(m.weights * 64)] if m.bones is not None else [])
+    _, first, spot = np.unique(np.concatenate([np.asarray(k, np.float64) for k in key], 1), axis=0, return_index=True, return_inverse=True)
+    order = np.argsort(first)                   # as they came
+    back = np.empty_like(order)
+    back[order] = np.arange(len(order))
+    first, spot = first[order], back[spot.ravel()]
+    normals = np.zeros((len(first), 3))
+    np.add.at(normals, spot, m.normals)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1), 1e-6)[:, None]
+    for number, t in m.parts:
+        t = spot[np.asarray(t, np.int64)]
+        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])] if len(t) else t
+        new.append((number, t))
+    pick = {k: getattr(m, k)[first] for k in ("points", "bones", "weights", "colours") if getattr(m, k) is not None}
+    return replace(m, parts=new, uv=uv[first], normals=normals, **pick)
+
+
+def split(m, wide: float, few=40):
+    """One large model as several, so that only those in sight have to be drawn"""
+    number = np.concatenate([np.full(len(t), i) for i, (_, t) in enumerate(m.parts)])
+    tris = np.concatenate([np.asarray(t, np.int64).reshape(-1, 3) for _, t in m.parts])
+    mid, todo, done = m.points[tris].mean(1), [np.arange(len(tris))], []
+    while todo:
+        x = todo.pop()
+        size = np.ptp(mid[x], axis=0)
+        k = int(size.argmax())
+        if size[k] <= wide or len(x) <= few:
+            done.append(x)
+            continue
+        side = mid[x, k] < (mid[x, k].min() + mid[x, k].max()) / 2
+        todo += [x[side], x[~side]]
+    out = []
+    for x in done:
+        used, new = np.unique(tris[x], return_inverse=True)
+        new = new.reshape(-1, 3)
+        pick = {k: getattr(m, k)[used] for k in ("points", "normals", "uv", "colours") if getattr(m, k) is not None}
+        out.append(replace(m, parts=[(n, new[number[x] == i]) for i, (n, _) in enumerate(m.parts) if (number[x] == i).any()], **pick))
     return out
 
 
@@ -419,6 +482,7 @@ class Scene:
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
         self.textures, self.materials, self.meshes, self.placed, self.sounds = {}, {}, {}, [], []
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
+        self.pieces = {}
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
     def note(self, s):
@@ -524,6 +588,10 @@ class Scene:
         look = [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
         return {i for i, x in enumerate(look) if x and x.blend == "masked"}
 
+    def weld(self, m, round_=False):
+        look = [self.looks(m.materials[i]) if i < len(m.materials) else None for i, _ in m.parts]
+        return welded(m, {i for i, x in enumerate(look) if not x or not (x.texture and x.texture[0])} if not self.instead else (), round_)
+
     def mesh(self, ref, m, most):
         """One model with at most so many triangles, from the game's own simpler version if it has one near that."""
         key = ref, most
@@ -535,22 +603,35 @@ class Scene:
             if fit is None or i and count(fit) < most * .5:
                 x = levels[i - 1]
                 fit = shrunk(x, most, True, self.leaves(x))
+            fit = self.weld(fit)
             same = next((v for k, v in self.meshes.items() if k[0] == ref and count(v[3]) == count(fit)), None)
             self.meshes[key] = same or (len({id(v) for v in self.meshes.values()}), *self.surface(fit), fit)
         return self.meshes[key]
 
-    def stand(self, ref, levels, matrix, materials, across):
-        """Puts a model somewhere and gives back the version for near. across: how large it is there"""
+    def stand(self, ref, levels, matrix, materials, across, whole_=False):
+        """Puts a model somewhere and gives back the version for near. across: how large it is there. whole_: only the first piece says how far it is seen"""
         # far away a thing needs few triangles, and small things are not seen at all
         m, most = levels[0], int(min(self.most, 30 * 2 ** (np.ceil(2 * np.log2(max(across * .8 / 30, 1))) / 2)))      # in steps, so that many places share one version
         seen, far = across * 18 + 800, across * 1.5 + 300
         a = self.mesh(ref, levels, most)
         n = sum(len(x) for _, x in a[3].parts)
-        b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
 
         def uses(x):
             refs = [materials[i] if i < len(materials) and materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in x[2]]
             return [self.material(r) for r in refs]
+        scale = float(np.linalg.norm(matrix[:3, :3], axis=0).max())
+        if across > 1800 and n > 120 and scale > 0:
+            wide = 1100 / 2 ** (np.round(2 * np.log2(scale)) / 2)
+            if (ref, most, wide) not in self.pieces:
+                self.pieces[ref, most, wide] = split(a[3], wide)
+            for i, x in enumerate(self.pieces[ref, most, wide]):
+                size = float(np.linalg.norm(np.ptp(x.points, axis=0))) * scale
+                k = sum(len(t) for _, t in x.parts)
+                near = self.mesh((ref, wide, i), x, k)
+                less = self.mesh((ref, wide, i), x, max(12, k // 3)) if k > 40 else near
+                self.placed.append((near[0], less[0], size * 1.5 + 500, -2 if whole_ and i else seen, matrix, uses(near), uses(less)))
+            return a[3]
+        b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
         self.placed.append((a[0], b[0], far, seen, matrix, uses(a), uses(b)))
         return a[3]
 
@@ -635,8 +716,11 @@ class Scene:
         for low, high in eye_boxes(m, kinds):   # and what is around the eyes even more
             mid = (low + high) / 2
             shape = shape + (m.points - mid) * 9 * np.exp(-((m.points - mid) ** 2).sum(1, keepdims=True) / 2.4 ** 2)
+        flat = False
         for k in (int(most * 2.2), most, most // 5):       # from very near, near and far
-            x = shrunk(m, k, True, shape=shape)
+            x = shrunk(m, int(k * .7) if flat and k == most else k, True, shape=shape)
+            x = self.weld(x, k < most or flat)
+            flat = k > most and len(x.points) > 1.8 * sum(len(t) for _, t in x.parts)      # every side with an edge of its own: only from very near
             data, use = self.surface(x)
             w = np.floor(x.weights * 255 + .5).astype(np.int64)
             w[:, 0] += 255 - w.sum(1)

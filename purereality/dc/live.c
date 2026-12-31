@@ -45,7 +45,7 @@ int main(void) {
     uint64_t t0 = timer_ms_gettime64(); snd_stream_init(); for (uint32_t i = 0; i < s.nsounds; i++) sound[i] = snd_sfx_load_raw_buf((char *)s.sound[i].data, s.sound[i].size, s.sound[i].rate, 4, 1);
     pr.output = output; game.sound = hear; if ((e = game_open(logic, more, &s)) || (e = stage_init(&s, font))) fatal(e); stage_hour(12);
     printf("[pr] %d actors, ready after %d ms, %d KB free\n", game.nactors, (int)(timer_ms_gettime64() - t0), (int)((0x8cff0000 - (uint32_t)sbrk(0)) / 1024));
-    uint64_t last = timer_us_gettime64(), think = 0, draw = 0; float left = 0, shown = 0; char *p = (char *)pilot, shot[32] = ""; if (pilot && note.pilot > 0) p = (char *)pilot + note.pilot; Pad own; memset(&own, 0, sizeof own); int frames = 0, points = 0, worst = 0;
+    uint64_t last = timer_us_gettime64(), think = 0, draw = 0; float left = 0, shown = 0; char *p = (char *)pilot, shot[32] = ""; if (pilot && note.pilot > 0) p = (char *)pilot + note.pilot; Pad own; memset(&own, 0, sizeof own); int frames = 0, steps = 0, points = 0, worst = 0;
     for (;;) {
         uint64_t now = timer_us_gettime64(); float dt = (now - last) / 1e6f; last = now; if (dt > .05f) dt = .05f; Pad d; memset(&d, 0, sizeof d);
         maple_device_t *m = maple_enum_type(0, MAPLE_FUNC_CONTROLLER); cont_state_t *c = m ? (cont_state_t *)maple_dev_status(m) : NULL;
@@ -61,7 +61,11 @@ int main(void) {
             shown -= dt; if (*shot && shown <= 0) { printf("[shot] %s\n", shot); *shot = 0; shown = 1.5f; }
             left -= dt; while (left <= 0 && !*shot && shown <= 0 && p && *p) {
                 char *n = strchr(p, '\n'); if (n) *n = 0; float v[5]; int b; memset(&own, 0, sizeof own);
-                if (!strncmp(p, "shot ", 5)) { snprintf(shot, sizeof shot, "%s", p + 5); shown = 0; if (frames) printf("[pr] %s: logic %d us, drawing %d us, worst %d us, %d points, %d people\n", shot, (int)(think / frames), (int)(draw / frames), worst, points, game.npeople); think = draw = frames = worst = 0; }
+                if (!strncmp(p, "shot ", 5)) { snprintf(shot, sizeof shot, "%s", p + 5); shown = 0; if (frames) printf("[pr] %s: logic %d us, drawing %d us, worst %d us, %d points, %d people\n", shot, (int)(think / (steps ? steps : 1)), (int)(draw / frames), worst, points, game.npeople);
+#ifdef PROF
+                    { extern uint32_t prof[10], stage_busy; extern int stage_seen; static const char *const n_[] = { "input+ui", "rest", "ticks", "walk", "anim+fall", "delays", "meet", "show" }; for (int i = 0; i < 8; i++) { printf("[prof] %s %d\n", n_[i], (int)(prof[i] / (steps ? steps : 1))); prof[i] = 0; } printf("[prof] stage work %d, seen %d, last cost %d %d %d %d\n", (int)stage_busy, stage_seen, stage_cost[0], stage_cost[1], stage_cost[2], stage_cost[3]); }
+#endif
+                    think = draw = frames = steps = worst = 0; }
                 else if (sscanf(p, "at %f %f %f", v, v + 1, v + 2) == 3) game_put(v);
                 else if (sscanf(p, "%f %f %f %f %f %d", v, v + 1, v + 2, v + 3, v + 4, &b) == 6) { left = v[0]; own.buttons = b; memcpy(own.axis, v + 1, 16); }
                 p = n ? n + 1 : NULL;
@@ -70,7 +74,7 @@ int main(void) {
             if (shown > 0) dt = 0;
             d = own;
         }
-        uint64_t a = timer_us_gettime64(); if (dt > 0) game_step(dt, &d); int took = timer_us_gettime64() - a; think += took; if (took > worst) worst = took;
+        uint64_t a = timer_us_gettime64(); if (dt > 0) { game_step(dt, &d); steps++; } int took = timer_us_gettime64() - a; think += took; if (took > worst) worst = took;
         stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
         if (*game.next) { printf("[pr] the game wants to go to %s\n", game.next); go_on(game.next, p ? p - (char *)pilot : 0); snprintf(line, sizeof line, "%s", game.next); *game.next = 0; }
     }
