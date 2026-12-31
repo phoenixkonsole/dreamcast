@@ -45,6 +45,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [TORCS](torcs/README.md) | die freie Rennsimulation mit 36 Strecken und geteiltem Bildschirm für bis zu vier Spieler |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
+| [Amiga CD32](cd32/README.md) | Emulator ohne Kickstart und Firmware, mit Recompiler und CD-Wechsel; für eigene CDs und die Spiele und Demos aus dem Aminet |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |

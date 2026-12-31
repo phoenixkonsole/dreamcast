@@ -20,6 +20,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
+| [Amiga CD32](#amiga-cd32) | games and demos for the Amiga, images of your own CDs, or none, for real CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -350,6 +351,39 @@ python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
 
 After changes: `make -C saturn creator`.
 
+### Amiga CD32
+
+An emulator for the Amiga CD32 on the Dreamcast. **No Kickstart and no firmware are needed**: the free system AROS takes their place, with nothing
+by Commodore in it. Give it a folder, or a single file, with
+
+- images of your own CDs for the CD32: CUE with BIN or WAV, CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks
+- games and demos for the Amiga 1200 as they are on [Aminet](https://aminet.net): `.lha` or `.zip`, or an unpacked folder. The creator makes a CD that starts of each
+
+Up to 99 of them go on a disc, and a list lets you choose. **You can change the CD while a program runs:** L + R + Start, "Change the disc". The CD
+in the drive is on that list too: open the lid, put in a CD of the CD32, close the lid. Whether the drive of a real Dreamcast goes along with it is
+**not tested**. Without any image the creator makes a disc that only asks for such a CD.
+
+Games save to the VMU. Controller, mouse and keyboard work. When the creator starts the wrong program of an archive, a file `CD32.INI` beside it says
+which one to take:
+
+```ini
+[Galaxians.lha]
+start = Galaxians/Galaxians
+pad = joystick
+```
+
+`title`, `workbench` (yes), `pad` (cd32, joystick, mouse), `tv` (pal, ntsc) and `memory` (2, 4, 6, 8) are the other keys, all of them optional.
+
+Tested in Flycast only, with software that may be passed on freely, and with no game that was sold: the README of the emulator lists what was tried and how
+fast it was. Not every program runs. Keep discs with bought games to yourself. More: [cd32/README.md](../../cd32/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER --cd32 OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --cd32 OUTPUT --cdi
+```
+
+After changes: `make -C cd32 creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -541,6 +575,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
+| [Amiga CD32](#amiga-cd32-1) | Spiele und Demos für den Amiga, Images deiner eigenen CDs oder keine, für echte CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -878,6 +913,39 @@ python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C saturn creator`.
+
+### Amiga CD32
+
+Ein Emulator für den Amiga CD32 auf der Dreamcast. **Kickstart und Firmware braucht er nicht**: An ihre Stelle tritt das freie System AROS, das nichts von
+Commodore enthält. Gib ihm einen Ordner oder eine einzelne Datei mit
+
+- Images deiner eigenen CDs für den CD32: CUE mit BIN oder WAV, CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren
+- Spielen und Demos für den Amiga 1200, wie sie im [Aminet](https://aminet.net) liegen: `.lha` oder `.zip` oder ein ausgepackter Ordner. Aus jedem macht der Creator eine startende CD
+
+Bis zu 99 passen auf eine Disc, eine Liste lässt dich wählen. **Die CD lässt sich wechseln, während ein Programm läuft:** L + R + Start, „CD wechseln“. Die CD
+im Laufwerk steht auch auf der Liste: Deckel auf, CD des CD32 hinein, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist
+**nicht geprüft**. Ganz ohne Image entsteht eine Disc, die nur nach so einer CD fragt.
+
+Spiele sichern auf die VMU. Controller, Maus und Tastatur gehen. Startet der Creator das falsche Programm eines Archivs, nennt eine Datei `CD32.INI`
+daneben das richtige:
+
+```ini
+[Galaxians.lha]
+start = Galaxians/Galaxians
+pad = joystick
+```
+
+Außerdem gibt es `title`, `workbench` (yes), `pad` (cd32, joystick, mouse), `tv` (pal, ntsc) und `memory` (2, 4, 6, 8), alles freiwillig.
+
+Getestet nur in Flycast, mit Software, die frei weitergegeben werden darf, und mit keinem Kaufspiel: Was probiert wurde und wie schnell es war, steht in
+[cd32/README.md](../../cd32/README.md). Nicht jedes Programm läuft. Behalte Discs mit gekauften Spielen für dich.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER --cd32 ZIEL --gdi
+python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi
+```
+
+Nach Änderungen: `make -C cd32 creator`.
 
 ### Nintendon't
 
