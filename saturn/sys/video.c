@@ -2318,15 +2318,20 @@ static void bars(void) {                      /* black above and below the pictu
 }
 /* Many games bring a new picture only every second or third time. What would be the same again is not drawn again. */
 static int nothing_new(void) {
-	static Vdp2Band was[8]; static int bands = -1, again; static u16 since; static u32 wrote;
+	static Vdp2Band was[8]; static int bands = -1, again, figures; static u16 since; static u32 wrote;
 	const int n = vdp2_bands ? vdp2_bands : 1; u32 text = overs; for (u32 *w = (u32 *)over, *e = (u32 *)(over + overs); w != e; w++) text = text * 33 ^ *w;
-	int same = !moved && text == wrote && bands == vdp2_bands && n <= 8 && since && since <= video_now && vdp2_last < since && cram_last < since && again < 30;
+	int same = !moved && bands == vdp2_bands && n <= 8 && since && since <= video_now;
 	for (int b = 0; b < n && same; b++) {     /* TVSTAT, HCNT and VCNT tell where the beam is */
 		const Vdp2Band *k = vdp2_band + b; const Vdp2 *r = vdp2_bands ? &k->regs : Vdp2Regs;
 		same = (!vdp2_bands || k->line == was[b].line) && r->TVMD == was[b].regs.TVMD && r->EXTEN == was[b].regs.EXTEN && !memcmp((const char *)r + 12, (const char *)&was[b].regs + 12, sizeof *r - 12);
 	}
+	/* The same figures, no screen has moved, only dots or colours are new: a clock, or the water of Sonic R. Its figures move in every second
+	 * picture. While time is short that can wait for the next picture, but never for two */
+	const int still = same; same = same && text == wrote && vdp2_last < since && cram_last < since && again < 30;
 	if (same) { again++; overs = 0; return 1; }
 	if (saturn_skip) return 0;
+	if (still && figures && saturn_clock < 256) { figures = 0; overs = 0; return 1; }
+	figures = moved && frame[!back].n > 64;
 	for (int b = 0; b < n && b < 8; b++) { was[b].line = vdp2_band[b].line; was[b].regs = vdp2_bands ? vdp2_band[b].regs : *Vdp2Regs; }
 	bands = vdp2_bands; wrote = text; moved = again = 0; since = video_now + 1;
 	return 0;
