@@ -478,6 +478,8 @@ static void *compile(uint32_t pc0) {
     for(;;) {
         Ins *i = &ins[n]; i->op = fetch(pc); classify(i);
         pg->bits[pc >> 7 & 7] |= 1u << (pc >> 2 & 31);
+        /* a variable among the code: str rd,[pc,#n]. What this block reads there is no constant */
+        if((i->op & 0x0F7F0000) == 0x050F0000) { uint32_t at = pc + 8 + (i->op >> 23 & 1 ? i->op & 0xFFF : -(i->op & 0xFFF)); if(at >> 10 == pc >> 10) pg->soft[at >> 7 & 7] |= 1u << (at >> 2 & 31); }
         n++; pc += 4;
         if(ends(i) || n == MAXINS || !(pc & 1023) || !valid(pc)) break;
     }

@@ -3,7 +3,7 @@
 # WORK is a folder outside of the repository. Leaves WORK/TAG.DISC.log and .png and prints for each disc the pace (100 % = 60 fields a
 # second), the time that a field takes, and how many of the 60 pictures a second are shown.
 # A file DISC.state beside a disc is where it starts (made on the PC: host/refhost.c, -S); a link to a disc can have another name.
-# KEYS="300:start 320:-" for all, or a file DISC.keys beside the disc. WITH="PROFILE=1800" for make, FLYCAST as with the other scripts.
+# KEYS="300:start 320:-" (a P before it: PAL, 50 fields a second) for all, or a file DISC.keys beside the disc. WITH="PROFILE=1800" for make, FLYCAST as with the other scripts.
 set -e; R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
 [ -n "$BUILT" ] || make -s -j4 -C "$R/threedo" NAME=-measure STATS=1 $WITH >/dev/null
@@ -23,12 +23,13 @@ P
 	FLYCAST=${FLYCAST:-$R/scripts/flycast-flatpak.sh} TAIL=1 timeout $((L+40)) "$R/cromag/tools/shots.sh" "$(ls "$O"/*_GDI/*.gdi | head -1)" "$O/shots" "$L" "${EVERY:-6}" >/dev/null 2>&1 || true
 	grep -a "3DO\|PROF\|xcept\|ssert\|jit\|PC \|emit" "$O/shots/log.txt" > "$W/$T.$N.log" || true; montage "$O"/shots/[0-9]*.png -tile 6x -geometry 240x180+2+2 "$W/$T.$N.png" 2>/dev/null || true
 	[ -n "$KEEP" ] && { mkdir -p "$W/$T.$N"; mv "$O"/shots/[0-9]*.png "$W/$T.$N"/; }
-	python3 - "$N" "$W/$T.$N.log" <<'P'
+	python3 - "$N" "$W/$T.$N.log" "$K" <<'P'
 import re, sys
-n, f = sys.argv[1:]; L = [tuple(map(int, x)) for x in re.findall(r'3DO (\d+): (\d+) ms, busy (\d+) .*?shown (\d+)', open(f, errors='replace').read())]
+n, f, keys = sys.argv[1:]; L = [tuple(map(int, x)) for x in re.findall(r'3DO (\d+): (\d+) ms, busy (\d+) .*?shown (\d+)', open(f, errors='replace').read())]
+full = 1.2e5 if keys[:1] == 'P' else 1e5
 if len(L) < 4: print(n, 'only %d lines' % len(L)); sys.exit()
 k = L[2:] if len(L) > 4 else L[1:]; b = sorted(x[2] for x in k)
-print('%-34s to %5d: pace %3.0f %%, worst second %3.0f %%, busy %4.1f ms, worst %4.1f, shown %.0f' % (n[:34], L[-1][0], 1e5 * len(k) / sum(x[1] for x in k), 1e5 / max(x[1] for x in k), sum(b) / len(b) / 1e3, b[-1] / 1e3, sum(x[3] for x in k) / len(k)))
+print('%-34s to %5d: pace %3.0f %%, worst second %3.0f %%, busy %4.1f ms, worst %4.1f, shown %.0f' % (n[:34], L[-1][0], full * len(k) / sum(x[1] for x in k), full / max(x[1] for x in k), sum(b) / len(b) / 1e3, b[-1] / 1e3, sum(x[3] for x in k) / len(k)))
 P
 	rm -r "${O:?}"; }
 i=0; for g in "$@"; do one "$g" & i=$((i+1)); [ $((i%${JOBS:-3})) = 0 ] && wait; done; wait

@@ -33,10 +33,11 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #ifndef SWAP
 #define SWAP ""
 #endif
-static char keys[8192] = KEYS;                           /* with STATS the disc can have others, in KEYS.TXT */
+static char keys[8192] = KEYS;                           /* with STATS the disc can have others, in KEYS.TXT; a P before them: PAL */
 static int german, playing = -1, pal, layout; static uint32_t field; static volatile uint32_t blanks;
 static char note[80]; static uint64_t note_until;
 static void say(const char *s) { strncpy(note, s, sizeof note - 1); note_until = timer_ms_gettime64() + 3000; printf("3DO %s\n", s); }
+static uint32_t fields_due(void) { return pal ? (uint32_t)(timer_us_gettime64() / 20000) : blanks; }        /* the fields that television has shown */
 static void middle(int y, uint32_t c, const char *s) { video_text(320 - video_width(s) / 2, y, c, s); }
 static void show_note(void) {
     if(timer_ms_gettime64() >= note_until) return;
@@ -195,7 +196,7 @@ int main(void) {
     vid_set_mode(DM_640x480, PM_RGB565);
     file_t f = fs_open("/cd/BOOT.ROM", O_RDONLY); int got = f < 0 ? 0 : fs_read(f, rom, sizeof rom); if(f >= 0) fs_close(f);
 #ifdef STATS
-    if((f = fs_open("/cd/KEYS.TXT", O_RDONLY)) >= 0) { int k = fs_read(f, keys, sizeof keys - 1); keys[k > 0 ? k : 0] = 0; fs_close(f); }
+    if((f = fs_open("/cd/KEYS.TXT", O_RDONLY)) >= 0) { int k = fs_read(f, keys, sizeof keys - 1); keys[k > 0 ? k : 0] = 0; fs_close(f); if(*keys == 'P') { pal = 1; *keys = ' '; } }
     if((f = fs_open("/cd/STATE.BIN", O_RDONLY)) >= 0) { state_size = fs_total(f); state = memalign(32, state_size + 32); if(state) fs_read(f, state, state_size); fs_close(f); }
 #endif
     if(got != sizeof rom || opera_mem_init(DRAM_VRAM_STOCK) || video_init() || sound_init() || drive_init()) { printf("3DO cannot start: %d\n", got); return 1; }
@@ -209,25 +210,25 @@ int main(void) {
 #endif
     released(); power_on();
     say(T("L+R+Start: menu, change of discs", "L+R+Start: Men\xFC, Discwechsel"));
-    uint32_t begun = blanks, made = 0; int skipped = 0; uint64_t busy = 0, t0, second = timer_us_gettime64(); (void)busy; (void)second; int opened = 0;
+    uint32_t begun = fields_due(), made = 0; int skipped = 0; uint64_t busy = 0, t0, second = timer_us_gettime64(); (void)busy; (void)second; int opened = 0;
     for(;;) {
         uint32_t b = held(0);
         field++;
-        if((b >> 16) == 3 && b & CONT_START) { menu(); if(restart) { restart = 0; power_on(); } begun = blanks; made = 0; }
+        if((b >> 16) == 3 && b & CONT_START) { menu(); if(restart) { restart = 0; power_on(); } begun = fields_due(); made = 0; }
         opera_pbus_reset(); press(b | scripted()); if((b = maple_enum_type(1, MAPLE_FUNC_CONTROLLER) != NULL)) press(held(1)); opera_pbus_pad();
         /* the lid: the 3DO notices too, and the next disc may be another one */
         int s = drive_state();
         if((s == DRIVE_OPEN || s == DRIVE_EMPTY) && !opened) { opened = 1; drive_choose(-1); opera_xbus_device_eject(0); say(T("The lid is open", "Der Deckel ist offen")); }
         if(opened && s == DRIVE_READY) {
-            opened = 0; if(drive_games > 1) { sound_pause(); video_dim = 1; playing = pick(0); video_dim = 0; released(); begun = blanks; made = 0; } else playing = 0;
+            opened = 0; if(drive_games > 1) { sound_pause(); video_dim = 1; playing = pick(0); video_dim = 0; released(); begun = fields_due(); made = 0; } else playing = 0;
             changing = 60;
         }
         if(opened && s == DRIVE_WRONG && !(field & 127)) say(T("This is no disc of the 3DO", "Das ist keine Disc des 3DO"));
         { const char *p = SWAP; unsigned at, n; int used; while(sscanf(p, " %u:%u%n", &at, &n, &used) == 2) { p += used; if(at == field) { printf("3DO swap to %u\n", n); put_in(n); } } }
         if(changing && !--changing) { drive_choose(playing); opera_xbus_device_load(0, NULL); say(drive_game[playing].title); }
         /* behind the screen: the machine goes on, up to three pictures in a row are left out */
-        int behind = pal ? 0 : (int)(blanks - begun - made);
-        if(behind > 12) { begun = blanks; made = 0; }
+        int behind = (int)(fields_due() - begun - made);
+        if(behind > 12) { begun = fields_due(); made = 0; }
         picture_late = behind;
         video_skip = behind > 0 && skipped < 3; skipped = video_skip ? skipped + 1 : 0;
         t0 = timer_us_gettime64();
@@ -236,8 +237,7 @@ int main(void) {
         if(!video_skip) { show_note(); video_show(); }
         nvram_watch(0);
         if(nvram_result) { say(nvram_result > 0 ? T("Saved on the memory card", "Auf der Speicherkarte gesichert") : T("No memory card with room: not saved", "Keine Speicherkarte mit Platz: nicht gesichert")); nvram_result = 0; }
-        if(pal) { static uint64_t due; uint64_t n = timer_us_gettime64(); if(n < due) thd_sleep((due - n) / 1000); if(n > due + 200000) due = n; due += 20000; }
-        else while((int)(blanks - begun - made) < 0) thd_pass();
+        while((int)(fields_due() - begun - made) < 0) { if(pal) thd_sleep(1); else thd_pass(); }
 #ifdef PROFILE
         profile();
 #endif
