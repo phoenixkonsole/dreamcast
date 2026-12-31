@@ -458,6 +458,7 @@ static uint32_t j68c_shift(F68 *s, uint32_t v, uint32_t n, uint32_t k) { return 
 /* a slow access: R4 the address, R1 the instruction's, R2 the value; back with R2 (load), all else kept */
 #define J68_SLOW(name, fn, z, after) \
     ".align 2\n" name ":\n sts.l pr,@-r15\n mov.l r1,@-r15\n mov.l r4,@-r15\n mov.l r5,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov.l r2,@-r15\n" \
+    " mov r6,r0\n mov.l r7,@-r0\n mov.l r11,@-r0\n mov.l r10,@-r0\n mov.l r9,@-r0\n mov.l r8,@-r0\n"         /* D0-D4 for poll.c */ \
     " mov #64,r0\n mov.l r1,@(r0,r6)\n mov #68,r0\n mov.l r3,@(r0,r6)\n mov r6,r5\n add #-20,r5\n mov r2,r6\n mov.l 1f,r1\n jsr @r1\n mov #" #z ",r7\n tst r1,r1\n bf 3f\n bra j68_give\n nop\n3:" \
     " mov r0,r1\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r5\n mov.l @r15+,r4\n mov #68,r0\n mov.l @(r0,r6),r3\n add #4,r15\n lds.l @r15+,pr\n" \
     " rts\n " after "\n .align 2\n1: .long " J68_C(fn) "\n"

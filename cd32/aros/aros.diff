@@ -123,6 +123,35 @@ index 02bc6895..08d52ec0 100644
  }
  
  static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
+diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
+index 7c229157..b0abae18 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
++++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
+@@ -1177,6 +1177,24 @@ static ULONG AmigaVideo_BuildViewPort(struct amigavideo_staticdata *csd,
+ 
+     if (!bmdata->bmcl->CopLStart)
+     {
++#if USE_UCOP_DIRECT
++        /*
++         * The copper list of the program goes behind the one of the screen, into
++         * the same memory. A WAIT may take two instructions, see ParseCopperlist.
++         */
++        if (vp->UCopIns)
++        {
++            struct CopList *ucl;
++            ULONG room = 0;
++
++            for (ucl = vp->UCopIns->FirstCopList; ucl; ucl = ucl->Next)
++                if (ucl->Count > 0)
++                    room += ucl->Count * 2 + 2;
++            if (room > 0x7FFF - (ULONG)bmdata->bmcl->MaxCount)
++                room = 0x7FFF - (ULONG)bmdata->bmcl->MaxCount;
++            bmdata->bmcl->MaxCount += room;
++        }
++#endif
+         bmdata->bmcl->CopLStart = AllocVec(
+             bmdata->bmcl->MaxCount << 2, MEMF_CLEAR | MEMF_CHIP);
+         if (!bmdata->bmcl->CopLStart)
 diff --git a/arch/m68k-amiga/hidd/amigavideo/startup.c b/arch/m68k-amiga/hidd/amigavideo/startup.c
 index 5f321b16..21e674fd 100644
 --- a/arch/m68k-amiga/hidd/amigavideo/startup.c

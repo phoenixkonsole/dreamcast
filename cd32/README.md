@@ -61,7 +61,7 @@ memory = 8                    ; 2, 4, 6 oder 8 MB
 | Paula | vier Stimmen, 44,1 kHz (`sys/paula.c`) |
 | Akiko | Umwandlung von Punkten in Bitebenen, Laufwerk, Speicher für Spielstände (`sys/akiko.c`) |
 | CD | ein eigener Thread liest voraus, Musikspuren spielt das Laufwerk der Dreamcast (`sys/dcdisc.c`) |
-| Kickstart | AROS, Zweig für den Amiga, in sieben Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
+| Kickstart | AROS, Zweig für den Amiga, in acht Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
 
 Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier. Das Programm und der Ton behalten so lange wie möglich ihr Tempo.
 
