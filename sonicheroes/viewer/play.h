@@ -1,0 +1,818 @@
+/* Playing in a level: the team runs, enemies and boxes can be hit, rings are taken. Part of viewer.c. (c) 2026 Pascal Papara, GPL v3
+   Speeds, weight and the wait of what shoots are those of the game (TEAM.SHP, Snn.SHO); how the team attacks is our own, after what the game shows. All of it goes in ticks of 1/60 s */
+enum { HOLD = 0, TOP = 4, JUMP = 6, JOGS = 9, RUNS, RUSHES, CRASHES, DASH, MORE, QUICK, IN_AIR, SLOWER, BRAKE, WEIGHT = 30, MIDDLE = 32 };     /* play.py: NUMBERS */
+enum { I_IDLE, I_WALK, I_SLOW, I_MID, I_TOP, I_START, I_BALL, I_FALL, I_LAND, I_HURT, I_HOMING, I_ATTACK, I_SPRING, I_FLY, I_GLIDE, I_BRAKE };  /* play.py: MOTIONS */
+enum { RUNNING, AIR, HOMING, WHIRL, PUNCH, DUNK, FLYING, GLIDING, HURT };
+enum { FLAMES = 0x0a, LEAVES = 0x0b, SMOKE = 0x0c, PARTS = 0x0f, OPENED = 0x15, DUST = 0x16 };                                                /* numbers in cmn_ptcl.bin */
+#define BEHIND 64
+typedef struct { float p[3], v[3], up[3], look[3]; int state, ticks, ground, act, was; float at; } Body;
+typedef struct { float p[3], look[3], up[3]; int act; } Step;
+typedef struct { float p[3], v[3], charge, grow, fade; int life, state, roll, mine; } Shot;
+typedef struct { float p[3], v[3]; int life, ground; float roll; } Loose;
+typedef struct { const Bank *b; int model, life, all, on, kind, light; float m[12], v[3], turn, spin, grow, fall; } Show;
+static Bank team_bank;
+static struct { void *file; uint32_t colours, sprays, moves; const uint16_t *colour, *motion; const float (*n)[33]; const SprayRec *spray; } rules;
+static struct { int on, who, rings, hits, safe, lock, held, barrier, fast, sure, used, jumped, gift, gift_ticks, won, lives; float yaw, back[3], back_look[3]; Body b[3]; Step step[BEHIND]; uint32_t steps; const float *prey; float prey_at[3]; } team;
+static Shot shot[32]; static Loose loose[32]; static Show shows[48];
+static int team_model[5]; static float team_hand[2][3];
+static struct { uint32_t *first; uint16_t *list; float x, z; int w, d; } grid;
+#define CELL 256.f
+#define GONE -9.f                                       /* things.since of what is no longer there */
+
+static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static float apart(const float *a, const float *b) { float d[3] = { a[0] - b[0], a[1] - b[1], a[2] - b[2] }; return sqrtf(dot3(d, d)); }
+static void add(float *a, const float *b, float k) { for (int i = 0; i < 3; i++) a[i] += b[i] * k; }
+static void one_long(float *a) { float l = dot3(a, a); if (l > 1e-9f) { l = 1 / sqrtf(l); for (int i = 0; i < 3; i++) a[i] *= l; } }
+static void cross(float *o, const float *a, const float *b) { o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0]; }
+/* models look to -z */
+static void stand_at(float *m, const float *p, const float *up_, const float *look_) {
+    float z[3] = { -look_[0], -look_[1], -look_[2] }, x[3], y[3];
+    cross(x, up_, z); one_long(x); cross(y, z, x); one_long(y); cross(z, x, y);
+    memcpy(m, x, 12); memcpy(m + 3, y, 12); memcpy(m + 6, z, 12); memcpy(m + 9, p, 12);
+}
+
+/* ------------------------------------------------------------------ the ground and the walls */
+static void open_grid(void) {
+    float low[2] = { 1e9f, 1e9f }, high[2] = { -1e9f, -1e9f };
+    free(grid.first); free(grid.list); memset(&grid, 0, sizeof grid);
+    if (!ground.tris) return;
+    for (uint32_t i = 0; i < ground.corners; i++) for (int k = 0; k < 2; k++) { float v = ground.p[3 * i + 2 * k]; low[k] = fminf(low[k], v); high[k] = fmaxf(high[k], v); }
+    grid.x = low[0]; grid.z = low[1]; grid.w = (high[0] - low[0]) / CELL + 1; grid.d = (high[1] - low[1]) / CELL + 1;
+    if (ground.tris > 65535 || !(grid.first = calloc(grid.w * grid.d + 2, 4))) { grid.w = 0; return; }
+    for (int turn_ = 0; turn_ < 2; turn_++) {
+        for (uint32_t i = 0; i < ground.tris; i++) {
+            const uint16_t *c = ground.t[i].c; const float *a = &ground.p[3 * c[0]], *b = &ground.p[3 * c[1]], *e = &ground.p[3 * c[2]];
+            int x0 = (fminf(fminf(a[0], b[0]), e[0]) - grid.x) / CELL, x1 = (fmaxf(fmaxf(a[0], b[0]), e[0]) - grid.x) / CELL;
+            int z0 = (fminf(fminf(a[2], b[2]), e[2]) - grid.z) / CELL, z1 = (fmaxf(fmaxf(a[2], b[2]), e[2]) - grid.z) / CELL;
+            for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) { uint32_t *f = &grid.first[z * grid.w + x + 1]; if (turn_) grid.list[(*f)++] = i; else ++*(f + 1); }
+        }
+        if (turn_) break;
+        for (int i = 0; i < grid.w * grid.d; i++) grid.first[i + 2] += grid.first[i + 1];
+        if (!(grid.list = malloc(2 * grid.first[grid.w * grid.d + 1] + 2))) { grid.w = 0; return; }
+    }
+}
+
+static int cells(const float *p, float r, int *x0, int *x1, int *z0, int *z1) {
+    *x0 = floorf((p[0] - r - grid.x) / CELL); *x1 = floorf((p[0] + r - grid.x) / CELL); *z0 = floorf((p[2] - r - grid.z) / CELL); *z1 = floorf((p[2] + r - grid.z) / CELL);
+    if (*x0 < 0) *x0 = 0;
+    if (*z0 < 0) *z0 = 0;
+    if (*x1 >= grid.w) *x1 = grid.w - 1;
+    if (*z1 >= grid.d) *z1 = grid.d - 1;
+    return *x0 <= *x1 && *z0 <= *z1;
+}
+
+static int within(const float *q, const float *a, const float *b, const float *c, const float *n) {
+    const float *k[4] = { a, b, c, a }; int up_ = 0, down = 0;
+    for (int i = 0; i < 3; i++) {
+        float e[3] = { k[i + 1][0] - k[i][0], k[i + 1][1] - k[i][1], k[i + 1][2] - k[i][2] }, d[3] = { q[0] - k[i][0], q[1] - k[i][1], q[2] - k[i][2] }, x[3];
+        cross(x, e, d);
+        float s = dot3(x, n);
+        if (s > 1e-3f) up_ = 1; else if (s < -1e-3f) down = 1;
+    }
+    return !(up_ && down);
+}
+
+/* things one can stand on or run into: ruins, what breaks, the cage */
+static int placed(const PartRec *p, float *since, float *out, How *how, float *own);
+static struct { uint16_t part; float reach; } solid[160]; static int solids;
+static void open_solids(void) {
+    solids = 0;
+    for (uint32_t i = 0; i < things.count && solids < 160; i++) {
+        const ThingRec *t = &things.r[i]; int k = t->list << 8 | t->kind;
+        if (!t->parts || (k != 0x104 && k != 0x105 && k != 0x188 && k != 0x24)) continue;
+        const PartRec *p = &things.part[t->first];
+        solid[solids].part = t->first; solid[solids++].reach = extra_bank.mesh[p->model].r * sqrtf(dot3(p->m, p->m));
+    }
+}
+
+/* the solid i near a place: where it is now, as rows, and one over its size twice; 0: it is not there */
+static int solid_at(int i, const float *p, float r, float *m, float *less) {
+    const PartRec *q = &things.part[solid[i].part]; const MeshRec *e = &extra_bank.mesh[q->model]; float c[3], own; How how = { 0 };
+    float far = solid[i].reach + r;
+    if (fabsf(q->m[9] + e->x * q->m[0] + e->z * q->m[6] - p[0]) > far || fabsf(q->m[11] + e->x * q->m[2] + e->z * q->m[8] - p[2]) > far) return 0;
+    if (!placed(q, &things.since[solid[i].part], m, &how, &own)) return 0;
+    for (int k = 0; k < 3; k++) c[k] = m[9 + k] + e->x * m[k] + e->y * m[3 + k] + e->z * m[6 + k];
+    *less = 1 / dot3(m, m);
+    return apart(c, p) < far;
+}
+
+static void into(float *o, const float *p, const float *m, float less) { float d[3] = { p[0] - m[9], p[1] - m[10], p[2] - m[11] }; for (int k = 0; k < 3; k++) o[k] = dot3(d, m + 3 * k) * less; }
+
+/* all triangles of a model, one after the other: 0 at the end */
+typedef struct { const MeshRec *m; uint32_t block, batch, index; int have; float p[3][3]; } Tris;
+static int next_tri(Tris *t) {
+    const Bank *b = &extra_bank;
+    for (;;) {
+        if (t->block >= t->m->count) return 0;
+        const BlockRec *k = &b->block[t->m->first + t->block];
+        if (t->batch >= k->batches) { t->block++; t->batch = 0; t->index = 0; t->have = 0; continue; }
+        const BatchRec *q = &b->batch[k->batch + t->batch];
+        if (t->index >= q->count) { t->batch++; t->index = 0; t->have = 0; continue; }
+        uint16_t i = b->index[q->first + t->index++]; const Corner *c = &b->corner[k->corner + (i & 0x7fff)];
+        memmove(t->p[0], t->p[1], 24);
+        t->p[2][0] = c->x * k->scale + k->x; t->p[2][1] = c->y * k->scale + k->y; t->p[2][2] = c->z * k->scale + k->z;
+        int full = ++t->have >= 3; if (i & 0x8000) t->have = 0;
+        if (full) return 1;
+    }
+}
+
+static int flat_of(const Tris *t, float *n) {
+    float a[3], b[3]; for (int i = 0; i < 3; i++) { a[i] = t->p[1][i] - t->p[0][i]; b[i] = t->p[2][i] - t->p[0][i]; }
+    cross(n, a, b); if (dot3(n, n) < 1e-6f) return 0;
+    one_long(n);
+    return 1;
+}
+
+/* from a to b: how much of the way is free (1: all of it), and what the ground there looks to */
+static float ray(const float *a, const float *b, float *n) {
+    float mid[3] = { (a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2 }, d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, best = 1;
+    int x0, x1, z0, z1;
+    if (!grid.w || !cells(mid, fmaxf(fabsf(d[0]), fabsf(d[2])) / 2 + .1f, &x0, &x1, &z0, &z1)) return 1;
+    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) for (uint32_t i = grid.first[z * grid.w + x], e = grid.first[z * grid.w + x + 1]; i < e; i++) {
+        const GroundRec *t = &ground.t[grid.list[i]]; const float *p = &ground.p[3 * t->c[0]];
+        float s = dot3(d, t->n), h = (a[0] - p[0]) * t->n[0] + (a[1] - p[1]) * t->n[1] + (a[2] - p[2]) * t->n[2];
+        if (s >= 0 || h < 0 || h + s * best > 0) continue;
+        float f = -h / s, q[3] = { a[0] + d[0] * f, a[1] + d[1] * f, a[2] + d[2] * f };
+        if (within(q, p, &ground.p[3 * t->c[1]], &ground.p[3 * t->c[2]], t->n)) { best = f; if (n) { memcpy(n, t->n, 12); one_long(n); } }
+    }
+    mid[1] = (a[1] + b[1]) / 2;
+    for (int i = 0; i < solids; i++) {
+        float m[12], less, u[3], v[3], w[3], g[3]; Tris t = { .m = &extra_bank.mesh[things.part[solid[i].part].model] };
+        if (!solid_at(i, mid, sqrtf(dot3(d, d)) / 2, m, &less)) continue;
+        into(u, a, m, less); into(v, b, m, less); for (int k = 0; k < 3; k++) w[k] = v[k] - u[k];
+        while (next_tri(&t)) {
+            if (!flat_of(&t, g)) continue;
+            float s = dot3(w, g), h = (u[0] - t.p[0][0]) * g[0] + (u[1] - t.p[0][1]) * g[1] + (u[2] - t.p[0][2]) * g[2];
+            if (s > 0) { s = -s; h = -h; for (int k = 0; k < 3; k++) g[k] = -g[k]; }
+            if (h < 0 || h + s * best > 0 || s > -1e-6f) continue;
+            float f = -h / s, q[3] = { u[0] + w[0] * f, u[1] + w[1] * f, u[2] + w[2] * f };
+            if (!within(q, t.p[0], t.p[1], t.p[2], g)) continue;
+            best = f; if (n) { for (int k = 0; k < 3; k++) n[k] = g[0] * m[k] + g[1] * m[3 + k] + g[2] * m[6 + k]; one_long(n); }
+        }
+    }
+    return best;
+}
+
+/* a ball leaves the walls; what is not steeper than the ground for up_ is none */
+static void leave_walls(float *p, float *v, const float *up_, float r) {
+    int x0, x1, z0, z1;
+    if (!grid.w || !cells(p, r, &x0, &x1, &z0, &z1)) return;
+    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) for (uint32_t i = grid.first[z * grid.w + x], e = grid.first[z * grid.w + x + 1]; i < e; i++) {
+        const GroundRec *t = &ground.t[grid.list[i]]; const float *a = &ground.p[3 * t->c[0]];
+        float l = sqrtf(dot3(t->n, t->n)); if (l < .5f) continue;
+        float n[3] = { t->n[0] / l, t->n[1] / l, t->n[2] / l }, h = (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] + (p[2] - a[2]) * n[2];
+        if (h < -r * .5f || h >= r || dot3(n, up_) > .5f) continue;
+        float q[3] = { p[0] - n[0] * h, p[1] - n[1] * h, p[2] - n[2] * h };
+        if (!within(q, a, &ground.p[3 * t->c[1]], &ground.p[3 * t->c[2]], n)) continue;
+        if (v[1] > 0 && n[1] < 0 && n[1] > -.8f) { n[1] = 0; one_long(n); }     /* it slides up at what hangs over */
+        add(p, n, r - h);
+        float s = dot3(v, n); if (s < 0) add(v, n, -s);
+    }
+    for (int i = 0; i < solids; i++) {
+        float m[12], less, u[3], g[3], n[3]; Tris t = { .m = &extra_bank.mesh[things.part[solid[i].part].model] };
+        if (!solid_at(i, p, r, m, &less)) continue;
+        into(u, p, m, less); float big = 1 / sqrtf(less);
+        while (next_tri(&t)) {
+            if (!flat_of(&t, g)) continue;
+            float h = ((u[0] - t.p[0][0]) * g[0] + (u[1] - t.p[0][1]) * g[1] + (u[2] - t.p[0][2]) * g[2]);
+            if (h < 0) { h = -h; for (int k = 0; k < 3; k++) g[k] = -g[k]; }
+            if (h * big >= r) continue;
+            for (int k = 0; k < 3; k++) n[k] = g[0] * m[k] + g[1] * m[3 + k] + g[2] * m[6 + k];
+            one_long(n);
+            float q[3] = { u[0] - g[0] * h, u[1] - g[1] * h, u[2] - g[2] * h };
+            if (dot3(n, up_) > .5f || !within(q, t.p[0], t.p[1], t.p[2], g)) continue;
+            if (v[1] > 0 && n[1] < 0 && n[1] > -.8f) { n[1] = 0; one_long(n); }
+            add(p, n, r - h * big); into(u, p, m, less);
+            float s = dot3(v, n); if (s < 0) add(v, n, -s);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ what is to be seen for a while */
+static int model_of(const Bank *b, const char *n) { for (uint32_t i = 0; i < b->meshes; i++) if (!strcmp(b->mesh[i].name, n)) return i; return -1; }
+
+/* sparks of the game's own list at a place; the source, or NULL */
+static Jet *start(int number, const float *p, float turn_) {
+    if ((uint32_t)number >= rules.sprays) return NULL;
+    for (int i = 0; i < JETS; i++) {
+        Jet *j = &live.jet[live.springs + live.count + i];
+        if (j->on) continue;
+        memset(j, 0, sizeof *j); j->s = &rules.spray[number]; j->b = &team_bank; memcpy(j->p, p, 12); j->left = j->s->times; j->turn = turn_; j->on = 1; j->once = 1;
+        return j;
+    }
+    return NULL;
+}
+
+/* keeps the sparks going at a place, for as long as it is called each tick */
+static void burn(Jet **j, int number, const float *p, const float *look_) {
+    if (*j && (!(*j)->on || (*j)->s != &rules.spray[number])) *j = NULL;
+    if (!*j) *j = start(number, p, 0);
+    if (*j) { memcpy((*j)->p, p, 12); (*j)->left = 1; (*j)->turn = atan2f(-look_[0], -look_[2]); }
+}
+
+static Show *show(const Bank *b, int model, const float *p, const float *look_, float size, int ticks_) {
+    static const float straight[3] = { 0, 1, 0 };
+    if (model < 0) return NULL;
+    for (unsigned i = 0; i < sizeof shows / sizeof *shows; i++) if (!shows[i].on) {
+        Show *s = &shows[i]; memset(s, 0, sizeof *s);
+        s->b = b; s->model = model; s->life = s->all = ticks_; s->on = 1; s->grow = 1; s->light = !strncmp(b->mesh[model].name, "ef_tornade", 10);
+        stand_at(s->m, p, straight, look_);
+        for (int k = 0; k < 9; k++) s->m[k] *= size;
+        return s;
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ hits */
+static void vanish(const ThingRec *t) { for (uint32_t k = t->first; k < t->first + t->parts; k++) things.since[k] = GONE; }
+static int gone(const ThingRec *t) { return !t->parts || things.since[t->first] == GONE; }
+static float number_in(const ThingRec *t, int at) { uint32_t u = (uint32_t)t->data[at] << 24 | t->data[at + 1] << 16 | t->data[at + 2] << 8 | t->data[at + 3]; float f; memcpy(&f, &u, 4); return f; }
+static int short_in(const ThingRec *t, int at) { return (int16_t)(t->data[at] << 8 | t->data[at + 1]); }
+static int enemy(const ThingRec *t) { return t->list == 0x15 && t->parts && (things.part[t->first].way == PAWN || !t->kind); }
+
+/* 0: it is not to be hit now */
+static int place_of(const ThingRec *t, float *p, float *r) {
+    const PartRec *q = &things.part[t->first];
+    if (gone(t)) return 0;
+    if (q->way == PAWN) {
+        const Walk *w = &live.w[(int)q->n[5]];
+        if (w->ticks < 0 || w->state == HIDDEN || w->state == COMING || !w->p[0]) return 0;
+        memcpy(p, w->p, 12); p[1] += 9; *r = 7;
+        return 1;
+    }
+    memcpy(p, q->m + 9, 12);
+    if (enemy(t)) { p[1] += 6; *r = 8; return 1; }
+    switch (t->list << 8 | t->kind) {
+    case 0x18: case 0x19: p[1] += 9; *r = 9; return 1;
+    case 0x24: p[1] += 10; *r = 12; return 1;
+    case 0x104: { const MeshRec *m = &extra_bank.mesh[q->model]; for (int i = 0; i < 3; i++) p[i] += m->x * q->m[i] + m->y * q->m[3 + i] + m->z * q->m[6 + i]; *r = m->r * .6f; return 1; }
+    }
+    return 0;
+}
+
+static void drop(const float *p, int n, float up_, float side) {
+    int a = 65536 * chance();
+    for (int i = 0; i < 32 && n > 0; i++) if (!loose[i].life) {
+        loose[i] = (Loose){ { p[0], p[1], p[2] }, { side * fsin_of(a), up_, side * fcos_of(a) }, 180, 0, 0 };     /* 180 ticks, then they are gone: as in the game */
+        a += 65536 * .381966f; n--;
+    }
+}
+
+static void gift(int n) {
+    static const uint8_t rings[] = { 5, 10, 20 };
+    team.gift = n; team.gift_ticks = 150;
+    if (n >= 1 && n <= 3) team.rings += rings[n - 1];
+    else if (n == 4) team.barrier = 1;
+    else if (n == 5) team.lives++;
+    else if (n == 6) team.fast = 900;
+    else if (n == 8) team.sure = team.safe = 1200;
+}
+
+static void broken(const ThingRec *t) {
+    static const char *const cage[] = { "obj_boxc_x", "obj_boxc_y", "obj_boxc_z" };
+    float p[3], r; if (!place_of(t, p, &r)) return;
+    int kind = t->list << 8 | t->kind, wide = kind == 0x104;
+    for (int i = wide ? 20 : 10; i > 0; i--) {
+        char n[24]; if (wide) snprintf(n, sizeof n, "s01_koware_0%d", 1 + (i - 1) % 7);
+        const Bank *b = wide ? &extra_bank : &team_bank;
+        float at[3] = { p[0] + 20 * (.5f - chance()), p[1] + (wide ? 25 : 0) + 10 * (.5f - chance()), p[2] + 20 * (.5f - chance()) }, d[3] = { at[0] - p[0], 0, at[2] - p[2] };
+        Show *s = show(b, model_of(b, wide ? n : cage[i % 3]), at, (float[3]){ 0, 0, 1 }, wide ? 1 : .4f, 100);
+        if (!s) break;
+        one_long(d); s->v[0] = d[0] * (wide ? 1.1f : .9f); s->v[2] = d[2] * (wide ? 1.1f : .9f); s->v[1] = wide ? 0 : 1 + 1.2f * chance(); s->fall = -.06f; s->turn = 8 * chance() - 4; s->spin = 8 * chance() - 4;
+    }
+    start(DUST, p, 0);
+    vanish(t);
+}
+
+static void hit_it(const ThingRec *t) {
+    float p[3], r; if (!place_of(t, p, &r)) return;
+    if (enemy(t)) {
+        float low[3] = { p[0], p[1] - 9, p[2] }, top[3] = { p[0], p[1] - 1, p[2] };
+        start(6, top, 0); start(2, low, 0); start(PARTS, low, 0);
+        drop(top, 3, 1.4f, .5f);
+        Show *s = show(&team_bank, model_of(&team_bank, "en_powcore"), top, (float[3]){ 0, 0, 1 }, 1, 100);
+        if (s) { s->v[1] = 1.2f; s->fall = -.02f; s->turn = 6; s->kind = 1; }
+        team.hits++;
+        vanish(t);
+    } else if (t->kind == 0x18 || (t->kind == 0x19 && !t->list)) {
+        float at[3] = { things.part[t->first].m[9], things.part[t->first].m[10] + 12.5f, things.part[t->first].m[11] };
+        start(OPENED, at, 0);
+        gift(t->data[0]);
+        vanish(t);
+    } else broken(t);
+}
+
+/* hits all that is near; how many */
+static int strike(const float *p, float far) {
+    int n = 0;
+    for (uint32_t i = 0; i < things.count; i++) {
+        const ThingRec *t = &things.r[i]; float q[3], r;
+        if (fabsf(t->p[0] - p[0]) > 400 || fabsf(t->p[2] - p[2]) > 400 || !place_of(t, q, &r) || apart(p, q) > far + r) continue;
+        hit_it(t); n++;
+    }
+    return n;
+}
+
+/* the nearest that can be hit, before the figure */
+static const ThingRec *prey(const Body *b, float far, float *at) {
+    const ThingRec *best = NULL;
+    for (uint32_t i = 0; i < things.count; i++) {
+        const ThingRec *t = &things.r[i]; float q[3], r;
+        if (fabsf(t->p[0] - b->p[0]) > 500 || fabsf(t->p[2] - b->p[2]) > 500 || t->kind == 4 || (t->list << 8 | t->kind) == 0x104 || !place_of(t, q, &r)) continue;
+        float d[3] = { q[0] - b->p[0], q[1] - b->p[1] - 5, q[2] - b->p[2] }, l = sqrtf(dot3(d, d));
+        if (l < far && dot3(d, b->look) > .2f * l) { far = l; best = t; memcpy(at, q, 12); }
+    }
+    return best;
+}
+
+static void lead(int who_) {                            /* another one goes ahead */
+    Body x = team.b[team.who], y = team.b[who_];
+    team.who = who_;
+    Body *b = &team.b[who_];
+    float back[3]; memcpy(back, y.p, 12);
+    *b = x; b->state = x.ground ? RUNNING : AIR; b->act = x.ground ? I_IDLE : I_FALL;
+}
+
+static void place_team(const float *p, const float *look_) {
+    for (int i = 0; i < 3; i++) { Body *b = &team.b[i]; memset(b, 0, sizeof *b); memcpy(b->p, p, 12); b->up[1] = 1; memcpy(b->look, look_, 12); b->look[1] = 0; one_long(b->look); b->state = AIR; b->act = I_FALL; b->was = -1; }
+    team.steps = 0; team.lock = team.used = 0; team.yaw = atan2f(look_[0], look_[2]);
+    memcpy(team.back, p, 12); memcpy(team.back_look, team.b[0].look, 12);
+}
+
+static void lost_(void) {
+    float p[3], l[3]; memcpy(p, team.back, 12); memcpy(l, team.back_look, 12);
+    place_team(p, l); team.rings = 0; team.barrier = 0; team.safe = 120;
+}
+
+static void hurt(const float *from) {
+    Body *b = &team.b[team.who];
+    if (team.safe) return;
+    float d[3] = { b->p[0] - from[0], 0, b->p[2] - from[2] }; one_long(d);
+    team.safe = 150;
+    if (team.barrier) { team.barrier = 0; return; }
+    if (!team.rings) { lost_(); return; }
+    float p[3] = { b->p[0], b->p[1] + 6, b->p[2] };
+    drop(p, team.rings < 20 ? team.rings : 20, 2, .5f); team.rings = 0;
+    b->state = HURT; b->ticks = 0; b->ground = 0; b->act = I_HURT;
+    for (int i = 0; i < 3; i++) b->v[i] = d[i] * 1.2f;
+    b->v[1] = 1.2f;
+}
+
+/* ------------------------------------------------------------------ shots */
+static void fire(const float *from, const float *to, float speed, int mine) {
+    for (int i = 0; i < 32; i++) if (!shot[i].state) {
+        Shot *s = &shot[i]; memset(s, 0, sizeof *s);
+        float d[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] }; one_long(d);
+        memcpy(s->p, from, 12); for (int k = 0; k < 3; k++) s->v[k] = d[k] * speed;
+        s->charge = mine ? 0 : 15; s->grow = 1; s->state = 1; s->mine = mine;
+        return;
+    }
+}
+
+/* where the shots of a pawn come from, and off they go */
+static void muzzle(const ThingRec *t, const WalkRec *r, const Walk *w) {
+    static float bones[BONES][12]; float m[12], p[3];
+    const PartRec *q = &things.part[t->first]; const MeshRec *mesh = &extra_bank.mesh[q->model]; int k = r->motion[M_CANNON];
+    about_y(m, ((w->a + 32768) & 65535) * (360 / 65536.f), w->p[0], w->p[1], w->p[2]);
+    memcpy(p, w->p, 12); p[1] += 12; p[0] += 12 * fsin_of(w->a); p[2] += 12 * fcos_of(w->a);
+    if (k && fits(mesh, &extra_bank.motion[k - 1])) {
+        pose(&extra_bank, mesh, &extra_bank.motion[k - 1], fminf(w->at, extra_bank.motion[k - 1].length), bones);
+        if (bone_at(&extra_bank, mesh, 1002, m, p)) { p[0] += 10 * fsin_of(w->a); p[2] += 10 * fcos_of(w->a); }
+    }
+    float to[3] = { who[0], who[1] + (team.on ? 5 : 0), who[2] };
+    fire(p, to, fminf(fmaxf(number_in(t, 0x14), .5f), 8), 0);
+}
+
+static void shots(void) {
+    float c[3] = { who[0], who[1] + 5, who[2] };
+    for (int i = 0; i < 32; i++) {
+        Shot *s = &shot[i]; if (!s->state) continue;
+        s->roll += 0x800;
+        if (s->state == 2) { if (s->grow < 25) s->grow++; else if ((s->fade -= .05f) <= 0) s->state = 0; continue; }
+        if (s->charge > .5f) { s->charge *= .925f; continue; }       /* it gathers first: 15 becomes .5 in 45 ticks */
+        float was[3], n[3]; memcpy(was, s->p, 12);
+        if (s->mine && team.prey) { float d[3] = { team.prey_at[0] - s->p[0], team.prey_at[1] - s->p[1], team.prey_at[2] - s->p[2] }; one_long(d); for (int k = 0; k < 3; k++) s->v[k] = d[k] * 6; }
+        add(s->p, s->v, 1); s->grow = fminf(s->grow + .1f, 1.5f); s->life++;
+        int burst = s->mine ? s->life > 60 || strike(s->p, 5) : 0;
+        if (!s->mine && team.on && apart(s->p, c) < 7) { burst = 1; if (team.b[team.who].state != WHIRL) hurt(was); }
+        if (s->life > (s->mine ? 0 : 20) && ray(was, s->p, n) < 1) { memcpy(s->p, was, 12); burst = 1; }
+        if (burst) {
+            if (s->mine) { Show *q = show(&team_bank, model_of(&team_bank, "ef_tshoot_hita"), s->p, (float[3]){ 0, 0, 1 }, 1, 24); if (q) q->grow = 1.03f; start(8, s->p, 0); }
+            s->state = 2; s->grow = 5; s->fade = 1;
+        } else if (apart(s->p, c) > 1000) s->state = 0;
+    }
+}
+
+/* ------------------------------------------------------------------ the figure */
+static float turn_to(float *a, const float *b, float most) {    /* both one long; the angle that is left */
+    float c = fminf(fmaxf(dot3(a, b), -1), 1), g = acosf(c);
+    if (g <= most) { memcpy(a, b, 12); return 0; }
+    float side[3] = { b[0] - a[0] * c, b[1] - a[1] * c, b[2] - a[2] * c };
+    if (dot3(side, side) < 1e-6f) { side[0] = -a[2]; side[1] = 0; side[2] = a[0]; }
+    one_long(side);
+    float k = fcos(most), s = fsin(most);
+    for (int i = 0; i < 3; i++) a[i] = a[i] * k + side[i] * s;
+    one_long(a);
+    return g - most;
+}
+
+static void touch(Body *b) {
+    float c[3] = { b->p[0] + b->up[0] * 5, b->p[1] + b->up[1] * 5, b->p[2] + b->up[2] * 5 };
+    int curled = (b->state == AIR && team.jumped) || b->state == HOMING || b->state == DUNK || b->state == WHIRL || team.sure;
+    for (uint32_t i = 0; i < things.count; i++) {
+        const ThingRec *t = &things.r[i]; int kind = t->list << 8 | t->kind; float q[3], r;
+        if (fabsf(t->p[0] - c[0]) > 600 || fabsf(t->p[2] - c[2]) > 600 || !t->parts) continue;
+        const PartRec *p = &things.part[t->first]; const float *m = p->m;
+        if (kind == 3) {
+            for (uint32_t k = t->first; k < t->first + t->parts; k++) {
+                const PartRec *g = &things.part[k];
+                if (g->shadow || things.since[k] == GONE || fabsf(g->m[9] - c[0]) > 9 || fabsf(g->m[11] - c[2]) > 9 || fabsf(g->m[10] + 4.6f - c[1]) > 11) continue;
+                float at[3] = { g->m[9], g->m[10] + 4.6f, g->m[11] };
+                for (uint32_t j = k; j < t->first + t->parts; j++) if (things.part[j].m[9] == g->m[9] && things.part[j].m[11] == g->m[11]) things.since[j] = GONE;
+                start(rules.sprays - 1, at, 0); team.rings++;
+            }
+            continue;
+        }
+        if (gone(t)) continue;
+        memcpy(q, m + 9, 12);
+        float d[3] = { c[0] - q[0], c[1] - q[1], c[2] - q[2] }, up_ = dot3(d, m + 3) / fmaxf(dot3(m + 3, m + 3), .01f), far = sqrtf(dot3(d, d));
+        if ((kind == 1 || kind == 2) && far < (kind == 1 ? 11 : 16) && up_ > -2 && dot3(b->v, m + 3) <= .5f) {
+            float n[3] = { m[3], m[4], m[5] }; one_long(n);
+            
+            if (kind == 2) { n[0] = n[2] = 0; n[1] = 1.3f; }     /* three springs: our own, high enough for the walls behind them */
+            memcpy(b->p, q, 12); add(b->p, n, 5);
+            for (int k = 0; k < 3; k++) b->v[k] = n[k] * number_in(t, 0);
+            team.lock = short_in(t, kind == 1 ? 4 : 8); b->state = AIR; b->ground = 0; b->act = I_SPRING; team.jumped = team.used = 0;
+            float l[3] = { n[0], 0, n[2] }; if (dot3(l, l) > .05f) { one_long(l); memcpy(b->look, l, 12); }
+            return;
+        }
+        if (kind == 0x0b && b->ground && fabsf(d[0]) < 14 && fabsf(d[2]) < 14 && fabsf(d[1]) < 14 && !team.lock) {
+            float n[3] = { -m[6], -m[7], -m[8] }; one_long(n);
+            for (int k = 0; k < 3; k++) b->v[k] = n[k] * number_in(t, 0);
+            memcpy(b->look, n, 12); team.lock = short_in(t, 4);
+        }
+        if (kind == 0x0c && far < 16 && !team.lock) {
+            float n[3] = { m[6], m[7], m[8] }; one_long(n);
+            memcpy(b->p, q, 12); for (int k = 0; k < 3; k++) b->v[k] = n[k] * number_in(t, 0);
+            float l[3] = { n[0], 0, n[2] }; one_long(l); memcpy(b->look, l, 12);
+            team.lock = short_in(t, 4); b->state = AIR; b->ground = 0; b->act = I_SPRING; team.used = team.jumped = 0;
+        }
+        if (kind == 0x0e && far < 16) { memcpy(team.back, q, 12); team.back[1] += 4; memcpy(team.back_look, b->look, 12); }
+        if (kind == 0x1b && !t->data[0] && far < 25) team.won = 1;
+        if (!place_of(t, q, &r)) continue;
+        float dist = apart(c, q);
+        if (enemy(t)) {
+            if (dist < r + (curled ? 7 : 3)) {
+                if (!curled) { hurt(q); continue; }
+                hit_it(t);
+                if (!b->ground && b->state != DUNK && b->state != FLYING) { b->v[0] *= .3f; b->v[2] *= .3f; b->v[1] = 1.5f; b->state = AIR; team.jumped = 1; team.used = 0; b->act = I_BALL; }
+            } else if (p->way == PAWN) {                /* the lance goes before it */
+                const Walk *w = &live.w[(int)p->n[5]];
+                if (w->state == RUSH && (w->motion == M_AT || w->motion == M_ATRUN)) {
+                    float tip[3] = { w->p[0] + 16 * fsin_of(w->a), w->p[1] + 9, w->p[2] + 16 * fcos_of(w->a) };
+                    if (apart(tip, c) < 8) hurt(q);
+                }
+            }
+        } else if (dist < r + 5) {
+            if (curled || kind == 0x19) { hit_it(t); if (curled && !b->ground && kind != 0x19) { b->v[1] = 1.2f; b->state = AIR; team.used = 0; } }
+            else if (kind == 0x18) { float o[3] = { c[0] - q[0], 0, c[2] - q[2] }; one_long(o); float in = dot3(b->v, o); if (in < 0) add(b->v, o, -in); add(b->p, o, fmaxf(r + 5 - dist, 0) * .5f); }
+        }
+    }
+    for (int i = 0; i < 32; i++) if (loose[i].life && loose[i].life < 150 && apart(loose[i].p, c) < 10) { start(rules.sprays - 1, loose[i].p, 0); loose[i].life = 0; team.rings++; }
+}
+
+static void scattered(void) {
+    for (int i = 0; i < 32; i++) {
+        Loose *l = &loose[i]; if (!l->life) continue;
+        l->life--; l->roll += 6;
+        if (!l->ground) l->v[1] -= .04f;
+        float to[3] = { l->p[0] + l->v[0], l->p[1] + l->v[1] - 1, l->p[2] + l->v[2] }, from[3] = { l->p[0], l->p[1] + 2, l->p[2] }, n[3];
+        float f = ray(from, to, n);
+        add(l->p, l->v, 1);
+        if (f < 1 && n[1] > .3f) {
+            for (int k = 0; k < 3; k++) l->p[k] = from[k] + (to[k] - from[k]) * f;
+            l->p[1] += 1;
+            l->v[0] *= .4f; l->v[2] *= .4f; l->v[1] *= -.85f;                   /* the numbers of the game: 0.04, 0.4, 0.85 */
+            if (fabsf(l->v[1]) < .15f) { l->ground = 1; l->v[1] = 0; }
+        }
+    }
+    for (unsigned i = 0; i < sizeof shows / sizeof *shows; i++) {
+        Show *s = &shows[i]; if (!s->on) continue;
+        if (!s->life--) { s->on = 0; continue; }
+        if (s->kind == 1 && team.on && s->life < 60) {  /* what is left of an enemy flies to the team */
+            float d[3] = { who[0] - s->m[9], who[1] + 5 - s->m[10], who[2] - s->m[11] };
+            if (dot3(d, d) < 60) { start(8, s->m + 9, 0); s->on = 0; continue; }
+            one_long(d); for (int k = 0; k < 3; k++) s->v[k] = d[k] * 4;
+        } else s->v[1] += s->fall;
+        add(s->m + 9, s->v, 1);
+        float a[12], b[12]; about_y(a, s->turn, 0, 0, 0);
+        float c = fcos(s->spin * F_PI / 180), g = fsin(s->spin * F_PI / 180), x[12] = { 1, 0, 0, 0, c, g, 0, -g, c, 0, 0, 0 };
+        mix(b, x, a); mix(a, b, s->m); memcpy(s->m, a, 48);
+        if (s->grow != 1) for (int k = 0; k < 9; k++) s->m[k] *= s->grow;
+    }
+}
+
+static void bodies(Body *b) {                           /* the others follow on the way of the first */
+    Step *s = &team.step[team.steps++ % BEHIND];
+    memcpy(s->p, b->p, 12); memcpy(s->look, b->look, 12); memcpy(s->up, b->up, 12); s->act = b->act;
+    int n = 0;
+    for (int i = 0; i < 3; i++) if (i != team.who) {
+        Body *f = &team.b[i]; uint32_t late = 4 * ++n; if (late >= team.steps) late = team.steps - 1;
+        const Step *q = &team.step[(team.steps - 1 - late) % BEHIND]; float side[3], to[3];
+        cross(side, q->look, q->up); memcpy(to, q->p, 12); add(to, side, n == 1 ? 7 : -7); add(to, q->look, -4);
+        float from[3] = { to[0] + q->up[0] * 7, to[1] + q->up[1] * 7, to[2] + q->up[2] * 7 }, down[3] = { to[0] - q->up[0] * 7, to[1] - q->up[1] * 7, to[2] - q->up[2] * 7 };
+        float g = ray(from, down, NULL);
+        int walks = q->act <= I_TOP || q->act == I_BRAKE;
+        if (g < 1 && walks) for (int k = 0; k < 3; k++) to[k] = from[k] + (down[k] - from[k]) * g;
+        else if (walks) { memcpy(to, q->p, 12); add(to, q->look, -5 * n); }     /* there is no ground beside */
+        float near = apart(f->p, to);
+        for (int k = 0; k < 3; k++) f->p[k] += (to[k] - f->p[k]) * (near > 200 ? 1 : .35f);
+        memcpy(f->look, q->look, 12); memcpy(f->up, q->up, 12); f->act = b->ground && q->act == I_ATTACK ? I_IDLE : q->act == I_HOMING || q->act == I_ATTACK || q->act == I_FLY || q->act == I_GLIDE ? (i == 1 && !b->ground ? I_FLY : I_FALL) : q->act;
+        if (b->ground && f->act >= I_HOMING && f->act != I_BRAKE) f->act = I_IDLE;
+    }
+}
+
+/* one tick. jx: to the right, jy: ahead */
+static void play(uint32_t held, uint32_t hit, float jx, float jy) {
+    static Jet *left_[2], *right_[2], *leaf;
+    Body *b = &team.b[team.who]; const float *n = rules.n[team.who];
+    if (hit & CONT_B) { lead((team.who + 1) % 3); b = &team.b[team.who]; n = rules.n[team.who]; start(8, b->p, 0); }
+    if (team.safe) team.safe--;
+    if (team.sure) team.sure--;
+    if (team.fast) team.fast--;
+    if (team.gift_ticks) team.gift_ticks--;
+    b->ticks++;
+    float m = fminf(sqrtf(jx * jx + jy * jy), 1), d[3] = { fsin(team.yaw) * jy - fcos(team.yaw) * jx, 0, fcos(team.yaw) * jy + fsin(team.yaw) * jx };
+    if (team.lock > 0) { team.lock--; m = b->ground; memcpy(d, b->look, 12); }
+    if (b->state == HURT || b->state == WHIRL || b->state == PUNCH) m = 0;
+    if (b->up[1] < .75f && m > 0) {                     /* on a slope the way follows it; upside down it just goes on */
+        add(d, b->up, -dot3(d, b->up));
+        if (b->up[1] < .3f || dot3(d, d) < .09f) memcpy(d, b->look, 12);
+    }
+    if (m > 0) one_long(d);
+    float s = sqrtf(dot3(b->v, b->v)), top = n[CRASHES] + (team.fast ? 1.5f : 0);
+    if (b->ground) {
+        float dir[3] = { b->look[0], b->look[1], b->look[2] }; int act;
+        add(d, b->up, -dot3(d, b->up)); one_long(d);
+        add(dir, b->up, -dot3(dir, b->up)); one_long(dir);
+        if (s > .05f) { memcpy(dir, b->v, 12); one_long(dir); }
+        if (m > 0 && s > n[RUNS] && dot3(dir, d) < -.4f) {
+            s = fmaxf(s + n[BRAKE], 0); act = I_BRAKE;
+            if (b->ticks % 6 == 0) start(DUST, b->p, 0);
+        } else if (m > 0) {
+            turn_to(dir, d, s < n[RUNS] ? .22f : .07f);
+            if (s < top * m) s = fminf(s + n[QUICK] * (1 - .6f * s / top), top * m); else if (!team.lock) s = fmaxf(s - .03f, top * m);
+            act = s < n[JOGS] ? I_WALK : s < n[RUNS] ? I_SLOW : s < n[RUSHES] ? I_MID : I_TOP;
+        } else { s = fmaxf(s + n[SLOWER], 0); act = s < .05f ? I_IDLE : s < n[JOGS] ? I_WALK : s < n[RUNS] ? I_SLOW : s < n[RUSHES] ? I_MID : I_TOP; }
+        for (int i = 0; i < 3; i++) b->v[i] = dir[i] * s;
+        if (b->up[1] < .97f && (s > .2f || b->up[1] < .7f)) { float g[3] = { 0, -n[WEIGHT] * .5f, 0 }; add(g, b->up, -dot3(g, b->up)); add(b->v, g, 1); }
+        memcpy(b->look, dir, 12);
+        if (b->state == RUNNING) { if (b->act != I_LAND || b->ticks > 14 || s > .3f) b->act = act; }
+        if (hit & CONT_A && b->state == RUNNING) {
+            add(b->v, b->up, n[JUMP]); b->ground = 0; b->state = AIR; b->act = I_BALL; b->ticks = 0; team.held = 24; team.jumped = 1; team.used = 0; hit &= ~CONT_A;
+        }
+        if (b->up[1] < .5f && s < n[RUNS]) { b->ground = 0; b->state = AIR; b->act = I_FALL; add(b->v, b->up, .5f); team.jumped = 0; }
+    } else {
+        float heavy = n[WEIGHT], look_[3] = { b->look[0], 0, b->look[2] };
+        if (m > 0) { one_long(look_); turn_to(look_, d, .1f); memcpy(b->look, look_, 12); }
+        if (b->state == AIR && team.held > 0) { if (held & CONT_A) { b->v[1] += n[MORE]; team.held--; } else team.held = 0; }
+        if (b->state == AIR || b->state == GLIDING || b->state == FLYING) {
+            float flat = about(b->v[0], b->v[2]);
+            add(b->v, d, m * n[IN_AIR] * 2);
+            float now2 = about(b->v[0], b->v[2]), most = fmaxf(flat, top);
+            if (now2 > most) { b->v[0] *= most / now2; b->v[2] *= most / now2; }
+            if (!team.lock) { b->v[0] *= .995f; b->v[2] *= .995f; }
+        }
+        if (b->state == AIR && hit & CONT_A && !team.used) {
+            if (team.who == 0) {
+                const ThingRec *t = prey(b, 130, team.prey_at);
+                team.prey = t ? team.prey_at : NULL; team.used = 1; b->ticks = 0;
+                Show *q = show(&team_bank, model_of(&team_bank, "ef_dush"), b->p, b->look, .5f, 14); if (q) memcpy(q->v, b->v, 12);
+                if (t) { b->state = HOMING; b->act = I_HOMING; } else { for (int i = 0; i < 3; i++) b->v[i] = b->look[i] * n[CRASHES]; b->v[1] = .3f; team.jumped = 1; b->act = I_HOMING; }
+            } else if (team.who == 1) { b->state = FLYING; b->ticks = 0; team.used = 1; b->act = I_FLY; }
+            else { b->state = GLIDING; b->ticks = 0; b->act = I_GLIDE; }
+        }
+        if (b->state == AIR && b->act == I_SPRING && b->v[1] < 0) b->act = I_FALL;
+        if (b->state == HOMING) {
+            float to[3] = { team.prey_at[0] - b->p[0], team.prey_at[1] - 5 - b->p[1], team.prey_at[2] - b->p[2] }; one_long(to);
+            for (int i = 0; i < 3; i++) b->v[i] = to[i] * n[DASH];
+            heavy = 0; float l[3] = { to[0], 0, to[2] }; if (dot3(l, l) > .01f) { one_long(l); memcpy(b->look, l, 12); }
+            if (b->ticks > 40) { b->state = AIR; b->act = I_FALL; }
+        } else if (b->state == FLYING) {
+            heavy = 0; b->v[1] += held & CONT_A ? .05f : -.03f; b->v[1] = fminf(fmaxf(b->v[1], -.8f), .9f);
+            if (b->ticks > 300) { b->state = AIR; b->act = I_FALL; }
+        } else if (b->state == GLIDING) {
+            heavy = 0; b->v[1] = fmaxf(b->v[1] - n[WEIGHT], -.35f);
+            if (!(held & CONT_A)) { b->state = AIR; b->act = I_FALL; }
+        } else if (b->state == DUNK) heavy = 0;
+        if (team.lock && b->act == I_SPRING) heavy = 0;     /* out of a spring or a ring it goes straight on for a while */
+        b->v[1] = fmaxf(b->v[1] - heavy, b->state == DUNK ? -5 : -4.5f);
+        turn_to(b->up, (float[3]){ 0, 1, 0 }, .12f);
+    }
+    /* attacks */
+    if (hit & CONT_X && b->state != HURT && b->state != WHIRL && b->state != PUNCH && b->state != DUNK) {
+        if (team.who == 0) {
+            b->state = WHIRL; b->ticks = 0; b->act = I_ATTACK;
+            static const char *const all[] = { "ef_tornade", "ef_tornadeb", "ef_tornado_ring" };
+            for (int i = 0; i < 3; i++) { Show *q = show(&team_bank, model_of(&team_bank, all[i]), b->p, b->look, i == 2 ? .4f : .9f, 44); if (q) { q->turn = i ? 17 : 23; q->grow = 1.008f; q->v[1] = i == 1 ? .35f : .05f; } }
+            leaf = NULL;
+        } else if (team.who == 1) {
+            team.prey = prey(b, 220, team.prey_at) ? team.prey_at : NULL;
+            float from[3] = { b->p[0] + b->look[0] * 5, b->p[1] + 6, b->p[2] + b->look[2] * 5 }, to[3] = { from[0] + b->look[0] * 90, from[1], from[2] + b->look[2] * 90 };
+            fire(from, team.prey ? team.prey_at : to, 6, 1);
+            b->act = I_ATTACK; b->ticks = 0; if (b->ground) { b->state = PUNCH; b->v[0] = b->v[1] = b->v[2] = 0; }
+        } else if (b->ground) { b->state = PUNCH; b->ticks = 0; b->act = I_ATTACK; }
+        else {
+            b->state = DUNK; b->ticks = 0; b->act = I_BALL; b->v[0] = b->v[2] = 0; b->v[1] = -3; team.jumped = 1;
+        }
+    }
+    if (b->state == WHIRL) {
+        float c[3] = { b->p[0], b->p[1] + 5, b->p[2] };
+        burn(&leaf, LEAVES, b->p, b->look); strike(c, 18);
+        if (b->ticks > 40) { b->state = b->ground ? RUNNING : AIR; b->act = I_FALL; team.jumped = 0; }
+    }
+    if (b->state == PUNCH) {
+        if (team.who == 2) {
+            float c[3] = { b->p[0] + b->look[0] * 8, b->p[1] + 5, b->p[2] + b->look[2] * 8 };
+            burn(&left_[0], FLAMES, team_hand[0], b->look); burn(&left_[1], SMOKE, team_hand[0], b->look); burn(&right_[0], FLAMES, team_hand[1], b->look); burn(&right_[1], SMOKE, team_hand[1], b->look);
+            if (b->ticks == 8 || b->ticks == 20) { for (int i = 0; i < 3; i++) b->v[i] = b->look[i] * 1.6f; }
+            if (b->ticks > 6 && strike(c, 11)) start(8, c, 0);
+        }
+        if (b->ticks > 34 || !b->ground) { b->state = b->ground ? RUNNING : AIR; if (!b->ground) b->act = I_FALL; team.jumped = 0; }
+    }
+    if (b->state == DUNK) { float c[3] = { b->p[0], b->p[1] + 5, b->p[2] }; burn(&left_[0], FLAMES, c, b->look); burn(&left_[1], SMOKE, c, b->look); }
+    /* the way of this tick */
+    float v[3]; memcpy(v, b->v, 12);
+    int parts = ceilf(sqrtf(dot3(v, v)) / 3); if (parts < 1) parts = 1;
+    for (int k = 0; k < parts; k++) {
+        float c[3]; add(b->p, b->v, 1.f / parts);
+        memcpy(c, b->p, 12); add(c, b->up, 6);
+        float old[3]; memcpy(old, c, 12);
+        leave_walls(c, b->v, b->up, 4);
+        for (int i = 0; i < 3; i++) b->p[i] += c[i] - old[i];
+        float low[3], g[3]; memcpy(low, b->p, 12); add(low, b->up, b->ground ? -4 : -.5f);
+        float f = b->ground || dot3(b->v, b->up) <= 0 ? ray(c, low, g) : 1;
+        if (f < 1 && dot3(g, b->up) > (b->ground ? .6f : .4f)) {
+            for (int i = 0; i < 3; i++) b->p[i] = c[i] + (low[i] - c[i]) * f;
+            if (!b->ground) {
+                add(b->v, g, -dot3(b->v, g)); memcpy(b->up, g, 12);
+                if (b->state == DUNK) {
+                    float c2[3] = { b->p[0], b->p[1] + 5, b->p[2] };
+                    strike(c2, 40); start(0x14, b->p, 0); start(3, b->p, 0); start(8, c2, 0); start(0x24, c2, 0);
+                    static const char *const all[] = { "ef_fdunk_hita", "ef_fdunk_hitb" };
+                    for (int i = 0; i < 2; i++) { Show *q = show(&team_bank, model_of(&team_bank, all[i]), c2, b->look, 1.4f, 26); if (q) { q->grow = 1.045f; q->turn = 9; } }
+                } else if (b->state != HURT && b->v[1] < -1) start(DUST, b->p, 0);
+                b->ground = 1; b->state = b->state == WHIRL ? WHIRL : RUNNING; b->ticks = b->state == WHIRL ? b->ticks : 0; if (b->state == RUNNING) b->act = I_LAND;
+                team.used = 0; team.jumped = 0; if (team.lock && b->act == I_SPRING) team.lock = 0;
+            } else for (int i = 0; i < 3; i++) b->up[i] += (g[i] - b->up[i]) * .4f;
+            one_long(b->up); add(b->v, b->up, -dot3(b->v, b->up));
+        } else if (b->ground) { b->ground = 0; if (b->state == RUNNING) { b->state = AIR; b->act = I_FALL; b->ticks = 0; } team.jumped = 0; break; }
+    }
+    if (b->state == HURT && b->ground && b->ticks > 20) b->state = RUNNING;
+    touch(b);
+    float l = sqrtf(dot3(b->v, b->v));
+    if (b->ground && l > n[CRASHES] + .4f && b->ticks % 8 == 0) { Show *q = show(&team_bank, model_of(&team_bank, "ef_dush"), b->p, b->look, .5f, 10); if (q) for (int i = 0; i < 3; i++) q->v[i] = b->v[i] * .8f; }
+    static int fell; float deep[3] = { b->p[0], b->p[1] - 3000, b->p[2] };
+    fell = !b->ground && b->v[1] < -3 && ray(b->p, deep, NULL) == 1 ? fell + 1 : 0;
+    for (uint32_t i = 0; i < death.tris; i++) {
+        const GroundRec *t = &death.t[i]; const float *a = &death.p[3 * t->c[0]];
+        float was[3], h, h2; memcpy(was, b->p, 12); add(was, v, -1); was[1] += 1;
+        h = (was[0] - a[0]) * t->n[0] + (was[1] - a[1]) * t->n[1] + (was[2] - a[2]) * t->n[2]; h2 = (b->p[0] - a[0]) * t->n[0] + (b->p[1] - a[1]) * t->n[1] + (b->p[2] - a[2]) * t->n[2];
+        if (t->n[1] < 0) { h = -h; h2 = -h2; }              /* some of them look down */
+        if (h >= 0 && h2 < 0 && within(b->p, a, &death.p[3 * t->c[1]], &death.p[3 * t->c[2]], t->n)) { lost_(); return; }
+    }
+    if (fell > 90) { fell = 0; lost_(); return; }
+    bodies(&team.b[team.who]);
+    /* the way it looks: slowly behind the figure */
+    if (l > .4f && b->up[1] > .4f && b->act != I_BRAKE) {
+        float a = atan2f(b->look[0], b->look[2]) - team.yaw; a -= 2 * F_PI * floorf(a / (2 * F_PI) + .5f);
+        if (fabsf(a) < 2.6f) team.yaw += a * fminf(l * .012f, .06f);
+    }
+}
+
+static void camera(float *at, float *to) {
+    const Body *b = &team.b[team.who]; static float soft[3];
+    float head[3] = { b->p[0], b->p[1] + 12, b->p[2] }, back[3] = { head[0] - fsin(team.yaw) * 70, head[1] + 16, head[2] - fcos(team.yaw) * 70 };
+    if (b->ground && b->up[1] > .4f)                    /* behind it along the slope, not into it */
+        back[1] += fminf(fmaxf((b->up[0] * fsin(team.yaw) + b->up[2] * fcos(team.yaw)) / b->up[1], -.2f), 1) * 60;
+    if (apart(soft, back) > 150) memcpy(soft, back, 12);
+    for (int i = 0; i < 3; i++) soft[i] += (back[i] - soft[i]) * (i == 1 ? .2f : .5f);
+    float f = ray(head, soft, NULL);
+    for (int i = 0; i < 3; i++) { at[i] = head[i] + (soft[i] - head[i]) * (f < 1 ? fmaxf(f - .06f, .15f) : 1); to[i] = head[i] - (i == 1 ? 1 : 0); }
+}
+
+/* ------------------------------------------------------------------ what is to be seen of it */
+static int moving(int who_, int act, float *at, const MeshRec *mesh) {           /* number of the motion, and the time in it */
+    static const uint8_t once[] = { [I_START] = 1, [I_LAND] = 1, [I_HURT] = 1, [I_ATTACK] = 2 };
+    int k = rules.motion[who_ * rules.moves + act];
+    if (!k && who_ == 3) k = rules.motion[3 * rules.moves + I_IDLE];
+    if (!k || !fits(mesh, &team_bank.motion[k - 1])) return -1;
+    float length = team_bank.motion[k - 1].length;
+    *at = act < (int)sizeof once && once[act] == 1 ? fminf(*at, length) : fmodf(*at, length);
+    return k - 1;
+}
+
+static void draw_team(int list) {
+    static float bones[3][BONES][12], tails[BONES][12], m[3][12], hang[12]; static int ok[3], ok_tails; static float before;
+    float one[12], dt = now_ - before;
+    if (!list) {
+        before = now_; if (dt < 0 || dt > .2f) dt = 0;
+        for (int i = 0; i < 3; i++) {
+            Body *b = &team.b[i]; const MeshRec *mesh = &team_bank.mesh[team_model[i]]; float fast = 1, at;
+            if (b->act != b->was) { b->was = b->act; b->at = 0; }
+            float s = sqrtf(dot3(team.b[team.who].v, team.b[team.who].v));
+            if (b->act == I_WALK) fast = .6f + s * 2; else if (b->act == I_SLOW) fast = .6f + s * .5f; else if (b->act == I_MID) fast = .5f + s * .3f; else if (b->act == I_TOP) fast = i == 1 ? 1 : .5f + s * .2f;
+            b->at += dt * fast; at = b->at;
+            stand_at(m[i], b->p, b->up, b->look);
+            int q = moving(i, b->act, &at, mesh); if (q < 0) q = moving(i, I_IDLE, &at, mesh);
+            ok[i] = q >= 0;
+            if (q < 0) continue;
+            pose(&team_bank, mesh, &team_bank.motion[q], at, bones[i]);
+            if (i == team.who) for (int k = 0; k < 2; k++) if (!bone_at(&team_bank, mesh, 5 + k, m[i], team_hand[k])) memcpy(team_hand[k], b->p, 12);
+            if (i == 1 && team_model[3] >= 0) {         /* its tails have motions of their own, and hang on its hip */
+                float w[12]; ok_tails = bone_whole(&team_bank, mesh, 2, w); mix(hang, w, m[i]);
+                const MeshRec *t = &team_bank.mesh[team_model[3]]; at = b->at;
+                int k = moving(3, b->act, &at, t); if (k >= 0) pose(&team_bank, t, &team_bank.motion[k], at, tails); else ok_tails = 0;
+            }
+        }
+    }
+    How how = { NULL, 1, NULL, NULL, &things.lamp[things.lamps > 4 ? 4 : 0], 1, 1, 0, NULL, 0, 0, 0 };
+    if (!(team.safe && !team.sure && ticks / 3 & 1)) for (int i = 0; i < 3; i++) {
+        how.m = m[i]; how.bone = ok[i] ? (const float (*)[12])bones[i] : NULL; draw_mesh(&team_bank, &team_bank.mesh[team_model[i]], list, &how);
+        if (i == 1 && ok_tails) { how.m = hang; how.bone = (const float (*)[12])tails; draw_mesh(&team_bank, &team_bank.mesh[team_model[3]], list, &how); }
+    }
+    how.bone = NULL; how.m = one;
+    if (list == 2) for (int i = 0; i < 3; i++) {        /* on the ground below, weaker the higher they are */
+        const Body *b = &team.b[i]; float from[3], low[3], n[3], p[3], g, f;
+        memcpy(from, b->p, 12); add(from, b->up, 5); memcpy(low, b->p, 12); add(low, b->up, -100);
+        if (team_model[4] < 0 || (f = ray(from, low, n)) == 1) continue;
+        for (int k = 0; k < 3; k++) p[k] = from[k] + (low[k] - from[k]) * f + n[k] * (.5f + .15f * i);
+        g = 1 - .01f * fmaxf(105 * f - 5, 0);
+        stand_at(one, p, n, b->look);
+        draw_shade(&team_bank, &team_bank.mesh[team_model[4]], one, g, (float[3]){ .6f, .6f, .46f });
+    }
+    how.light = 1;
+    const Body *b = &team.b[team.who];
+    static const char *const ball[] = { "ef_chrball", "ef_chrball2", "ef_chrball3" };
+    float c[3]; memcpy(c, b->p, 12); add(c, b->up, 5);
+    if (b->act == I_BALL || b->state == HOMING) { int k = model_of(&team_bank, ball[team.who]); if (k >= 0) { stand_at(one, c, b->up, b->look); static const float paint[3][3] = { { .15f, .3f, 1 }, { 1, .7f, .15f }, { 1, .2f, .15f } }; how.tint = paint[team.who]; how.alpha = .7f; draw_mesh(&team_bank, &team_bank.mesh[k], list, &how); how.alpha = 1; how.tint = NULL; } }
+    if (b->state == DUNK) { int k = model_of(&team_bank, "ef_fdunk_fire"); if (k >= 0) { stand_at(one, c, b->look, b->v[1] ? (float[3]){ 0, -1, 0 } : b->look); draw_mesh(&team_bank, &team_bank.mesh[k], list, &how); } }
+    how.light = 0;
+    if (team.barrier) { int k = model_of(&team_bank, "ef_barrier"); if (k >= 0) { float l[3] = { fsin_of(ticks * 700), 0, fcos_of(ticks * 700) }; stand_at(one, c, (float[3]){ 0, 1, 0 }, l); draw_mesh(&team_bank, &team_bank.mesh[k], list, &how); } }
+}
+
+static void draw_hits(int list) {                       /* shots, scattered rings, pieces; they are there without the team too */
+    float m[12];
+    How how = { m, 1, NULL, NULL, &things.lamp[things.lamps > 4 ? 4 : 0], 1, 1, 0, NULL, 0, 0, 0 };
+    static int ball = -2, muzzle_, ring, bolt; if (ball == -2) { ball = model_of(&team_bank, "en_ef_canshot"); muzzle_ = model_of(&team_bank, "en_ef_canfire"); ring = model_of(&team_bank, "obj_ring"); bolt = model_of(&team_bank, "ef_tshoot_main"); }
+    for (int i = 0; i < 32; i++) {
+        const Shot *s = &shot[i]; if (!s->state) continue;
+        float l[3]; memcpy(l, s->v, 12); one_long(l);
+        if (s->state == 2) {
+            if (list < 2 || !rules.sprays) continue;
+            mat_load(&view); header(head_in(&team_bank, rules.spray[8].model, 3));
+            dot(s->p, s->grow * 1.6f, s->roll / 4, 0, rules.spray[8].side, packed((float[3]){ 255, 190, 110 }, s->fade, 255));
+            continue;
+        }
+        int k = s->mine ? bolt : s->charge > .5f ? muzzle_ : ball; if (k < 0) continue;
+        stand_at(m, s->p, fabsf(l[1]) > .95f ? (float[3]){ 1, 0, 0 } : (float[3]){ 0, 1, 0 }, l);
+        float a = (s->roll & 65535) * (F_PI / 32768), e = fcos(a), g = fsin(a), z[12] = { e, g, 0, -g, e, 0, 0, 0, 1, 0, 0, 0 }, o[12]; mix(o, z, m);
+        how.grow = s->charge > .5f ? 1.1f - s->charge / 15 : s->grow * (s->mine ? .7f : 1); memcpy(m, o, 48); for (int j = 0; j < 9; j++) m[j] *= how.grow;
+        draw_mesh(&team_bank, &team_bank.mesh[k], list, &how);
+    }
+    how.grow = 1;
+    for (int i = 0; i < 32 && ring >= 0; i++) if (loose[i].life && (loose[i].life > 40 || loose[i].life / 2 & 1)) {
+        about_y(m, fmodf(loose[i].roll, 360), loose[i].p[0], loose[i].p[1], loose[i].p[2]);
+        draw_mesh(&team_bank, &team_bank.mesh[ring], list, &how);
+    }
+    for (unsigned i = 0; i < sizeof shows / sizeof *shows; i++) {
+        const Show *s = &shows[i]; if (!s->on) continue;
+        memcpy(m, s->m, 48); how.grow = sqrtf(dot3(m, m)); how.alpha = fminf(s->life / (s->all * .4f), 1); how.light = s->light;
+        draw_mesh(s->b, &s->b->mesh[s->model], list, &how);
+    }
+}
+
+static void draw_gift(void) {                           /* what was in the box, at the lower edge as in the game */
+    char n[8]; snprintf(n, sizeof n, "it %d", team.gift);
+    int k = team.gift_ticks ? model_of(&team_bank, n) : -1; if (k < 0) return;
+    pvr_vertex_t *o; header(head_in(&team_bank, k, 0));
+    for (int i = 0; i < 4; i++) { o = pvr_dr_target(); o->flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; o->x = 296 + (i & 1) * 48; o->y = 400 + (i >> 1) * 48; o->z = 1.2f; o->u = i & 1; o->v = i >> 1; o->argb = 0xffffffff; o->oargb = 0; pvr_dr_commit(o); }
+}
+
+/* the files of the team; without them there is only flying */
+static void open_team(void) {
+    uint32_t size, *h;
+    if (rules.file || !(rules.file = h = load("TEAM.SHP", &size, 0))) return;
+    rules.colours = h[1]; rules.sprays = h[3]; rules.moves = h[4];
+    rules.colour = (const uint16_t *)(h + 5); rules.n = (const float (*)[33])(rules.colour + ((rules.colours + 1) & ~1)); rules.spray = (const SprayRec *)(rules.n + 3);
+    rules.motion = (const uint16_t *)(rules.spray + rules.sprays);
+    if (memcmp(h, "SHP1", 4) || h[2] != 33 || rules.moves != I_BRAKE + 1 || (uint32_t)((const uint8_t *)(rules.motion + 4 * rules.moves) - (uint8_t *)h) != size) stop("wrong file:", "TEAM.SHP");
+    open_bank(&team_bank, "TEAM.SHM");
+    static const char *const n[] = { "sonic_locator", "tails_locator", "knuckles_locator", "ta_sippo", "shade" };
+    for (int i = 0; i < 5; i++) if ((team_model[i] = model_of(&team_bank, n[i])) < 0 && i < 3) stop("missing in TEAM.SHM:", n[i]);
+}
+
+static void close_play(void) {                          /* another level */
+    memset(&team, 0, sizeof team); memset(shot, 0, sizeof shot); memset(loose, 0, sizeof loose); memset(shows, 0, sizeof shows);
+    team.lives = 3; who = eye;
+}

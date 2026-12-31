@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lets the viewer go through all files in Flycast and takes pictures of the screen.
 #   sonicheroes/viewer/test.sh DATA OUTPUT [SECONDS]
-# TOUR.TXT in DATA: only the places in it, see viewer.c. BUILD=folder: for several at the same time.
+# TOUR.TXT in DATA: only the places in it, see viewer.c. PLAY.TXT: buttons to press, see acted() there. BUILD=folder: for several at the same time.
 # DATA: folder of tools/convert.py. Needs KallistiOS (environ.sh), FLYCAST (see scripts/flycast-flatpak.sh), Xvfb and ImageMagick.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
