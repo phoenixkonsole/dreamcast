@@ -650,6 +650,11 @@ static void lightrec_plugin_execute_internal(bool block_only)
 				psxHLEt[hlec]();
 				lightrec_plugin_sync_regs_from_pcsx(0);
 			}
+			else if ((psxRegs.pc & 0x1ffffff0) == 0x80) {
+				/* the program has written over the exception handler: no way on */
+				playstation_ended();
+				return;
+			}
 			else
 				psxException(R3000E_RI << 2, 0, (psxCP0Regs *)regs->cp0);
 		}
