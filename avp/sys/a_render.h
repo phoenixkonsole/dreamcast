@@ -23,7 +23,9 @@ typedef struct {
 	uint8_t nearest;
 } arState_t;
 
+/* a triangle, or with AR_POLYGON in a: c corners from b on, convex */
 typedef struct { unsigned short a, b, c; } arTriangle_t;
+#define AR_POLYGON 0xffff
 
 void AR_Init( void );
 void AR_Begin( void );          /* may be called again before AR_End() */

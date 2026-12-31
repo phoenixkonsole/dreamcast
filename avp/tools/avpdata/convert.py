@@ -21,7 +21,8 @@ import numpy as np
 MAGIC = b"AVPT"
 C1555, C565 = 0, 1
 CODES = 256
-PLAIN = ("aa_font", "hudfonts", "dbfont", "fontlite", "fontdark", "smallfont")     # read letter by letter
+# read letter by letter; partclfx has many small pictures in one: smaller sizes and VQ would mix the neighbours
+PLAIN = ("aa_font", "hudfonts", "dbfont", "fontlite", "fontdark", "smallfont", "partclfx")
 
 
 class DataError(Exception):

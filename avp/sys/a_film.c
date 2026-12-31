@@ -139,6 +139,12 @@ void A_Film( STRATEGYBLOCK *me )
 		if ( last != here->m_index )
 			printf( "[FILM] %d ms: room %d at %d %d %d\n", A_Milliseconds(), last = here->m_index, at->vx, at->vy, at->vz );
 	}
+	/* asks ten times a second, not to slow down what is measured with this */
+	static STRATEGYBLOCK *lastEnemy;
+	static int lastSeen, ask;
+	int asking = ( ask -= NormalFrameTime ) < 0;
+	if ( asking )
+		ask = ONE_FIXED / 10;
 	for ( i = 0; i < NumActiveStBlocks; i++ )
 	{
 		STRATEGYBLOCK *s = ActiveStBlockList[i];
@@ -148,10 +154,11 @@ void A_Film( STRATEGYBLOCK *me )
 			continue;
 		alive++;
 		r = away( at, &s->DynPtr->Position );
-		v = s->SBdptr && r < 30000 && IsThisObjectVisibleFromThisPosition_WithIgnore( s->SBdptr, me->SBdptr, &Global_VDB_Ptr->VDB_World, 30000 );
+		v = !asking ? s == lastEnemy && lastSeen : s->SBdptr && r < 30000 && IsThisObjectVisibleFromThisPosition_WithIgnore( s->SBdptr, me->SBdptr, &Global_VDB_Ptr->VDB_World, 30000 );
 		if ( v > seen || ( v == seen && r < near ) )
 			enemy = s, near = r, seen = v;
 	}
+	lastEnemy = enemy, lastSeen = seen;
 	if ( alive < lastAlive )
 		printf( "[FILM] %d ms: hit %d, %d left\n", A_Milliseconds(), ++kills, alive );
 	score_hits += alive < lastAlive;

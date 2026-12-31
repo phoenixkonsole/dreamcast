@@ -3164,6 +3164,7 @@ void HandleParticleSystem(void)
 	
 }
 
+/* the depth of a particle is found once per picture: this is called before every blended polygon */
 void RenderAllParticlesFurtherAwayThan(int zThreshold)
 {
 	/* now render particles */
@@ -3173,10 +3174,15 @@ void RenderAllParticlesFurtherAwayThan(int zThreshold)
 	{
 		if (particlePtr->NotYetRendered)
 		{
-			VECTORCH position = particlePtr->Position;
-			TranslatePointIntoViewspace(&position);
+			if (particlePtr->NotYetRendered == 1)
+			{
+				VECTORCH position = particlePtr->Position;
+				TranslatePointIntoViewspace(&position);
+				particlePtr->Depth = position.vz;
+				particlePtr->NotYetRendered = 2;
+			}
 
-			if (position.vz>zThreshold)
+			if (particlePtr->Depth>zThreshold)
 			{
 				particlePtr->NotYetRendered = 0;
 				switch(particlePtr->ParticleID)

@@ -153,6 +153,9 @@ void A_Frame( void )
 	before = now;
 	frame++;
 	longest = ms > longest ? ms : longest;
+#ifdef A_WATCH
+	{ static int from; if ( ms > 60 && frame > 500 ) printf( "[SLOW] %d %d %d %d\n", frame, ms, from, seenCount ); from = seenCount; }
+#endif
 	sum += ms;
 	if ( frame % 100 == 0 )
 	{

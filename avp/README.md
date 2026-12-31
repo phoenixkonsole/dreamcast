@@ -42,9 +42,9 @@ Lautstärke. Einstellungen, Schwierigkeitsgrad und Bestleistungen kommen auf die
 ## Stand
 
 - Beide Level von Anfang bis Ende mit Statistik, Neustart, drei Schwierigkeitsgraden und Wechsel zwischen den Demos.
-- Getestet **nur in Flycast** mit den 16 MB der Konsole, nicht auf einer echten Dreamcast. Meist 40 bis 60 Bilder je Sekunde,
-  beim ersten Auftauchen von Gegnern auch kurz weniger. Laden etwa 5 Sekunden (im Emulator).
-- Frei bleiben beim Marine rund 4,8 MB, beim Alien rund 1,2 MB.
+- Getestet **nur in Flycast** mit den 16 MB der Konsole, nicht auf einer echten Dreamcast. In Kämpfen beim Marine im
+  Mittel rund 50, beim Alien rund 30 Bilder je Sekunde, mit vielen Gegnern auf einmal kurz 10 bis 15. Laden etwa 5 Sekunden (im Emulator).
+- Frei bleiben beim Marine rund 4,8 MB, beim Alien rund 1 MB.
 - Es fehlen: Filme und Musik der Demos, Mehrspieler, Sprachen außer Englisch. Mit der Vollversion geht es nicht.
 
 ## Bauen und testen
