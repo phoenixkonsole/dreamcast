@@ -406,6 +406,8 @@ int playstation_boot(void) {
 	const int r = LoadCdromMainExe(NULL);
 	/* OpenBIOS goes on by itself: jal 0xBFC0667C; addiu $a0, $fp, -0x7240, this place is compiled already */
 	if (r) { psxRegs.pc = 0xBFC0667C; psxRegs.GPR.n.ra = pc + 8; psxRegs.GPR.n.a0 = psxRegs.GPR.n.fp - 0x7240; }
+	/* some programs read registers they never wrote */
+	else for (int i = 1; i < 32; i++) if ((i < 4 || i > 5) && (i < 26 || i > 30)) psxRegs.GPR.r[i] = 0;
 	psxCpu->Notify(R3000ACPU_NOTIFY_AFTER_LOAD, (void *)1);
 	printf("PS boot: %d, pc %08x\n", r, (unsigned)psxRegs.pc);
 	return r;
