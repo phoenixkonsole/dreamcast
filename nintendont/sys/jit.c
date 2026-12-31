@@ -116,8 +116,8 @@ typedef struct { s8 h, reg; s32 k; } Base;
 static int kind_of(u32 op);
 static Base bases[8]; static int nbases, base_turn;
 static void bases_gone(int below) { for (int i = 0; i < nbases; i++) if (bases[i].h < below) bases[i].reg = -1; }
-/* The instructions of the block, and what known_op() says about each. k: see kind_of() */
-static struct { u32 op, pc; u8 slot, last, k, is; u32 r, w, fr, fw; u8 skip, join, ends, spare; } ins[MOST + 4]; static int nins;
+/* The instructions of the block, and what known_op() says about each. k: see kind_of(); done: with an earlier one, see any_place() */
+static struct { u32 op, pc; u8 slot, last, k, is; u32 r, w, fr, fw; u8 skip, join, ends, done; } ins[MOST + 4]; static int nins;
 enum { I_SIZE = 3, I_FPU = 4, I_DOUBLE = 8, I_ACCESS = 16 };      /* I_SIZE: an access near() can do: 1, 2 or 3 for 1, 2 or 4 bytes */
 
 #define E(x) (*o++ = (u16)(x))
@@ -649,6 +649,17 @@ u32 jit_load(u32 at, int size) {
 	const struct mem_seen *m = &mem_seen[MEM_SEEN(at)];
 	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; at = m->frame | (at & 4095); return size == 2 ? RAM32(at & ~3u) : size ? RAM16(at & ~1u) : RAM8(at); }
 	u32 v = mem_read(at, size); failed = mem_fault(); return v; }
+/* four bytes at any address: what lwl and lwr, or swl and swr, do together */
+u32 jit_load_any(u32 at) {
+	const int s = (at & 3) * 8; u32 v = jit_load(at & ~3u, 2); if (!s || failed) return v;
+	u32 w = jit_load((at & ~3u) + 4, 2); return v << s | w >> (32 - s);
+}
+void jit_store_any(u32 at, u32 v) {                 /* a page that is not there is noticed before the other half is written */
+	const int s = (at & 3) * 8; if (!s) { mem_write(at, v, 2); failed = mem_fault(); return; } at &= ~3u;
+	u32 a = mem_read(at, 2); failed = mem_fault(); if (failed) return; u32 b = mem_read(at + 4, 2); failed = mem_fault(); if (failed) return;
+	mem_write(at + 4, v << (32 - s) | (b & ~0u >> s), 2); failed = mem_fault(); if (failed) return;
+	mem_write(at, v >> s | (a & ~(~0u >> s)), 2); failed = mem_fault();
+}
 void jit_store(u32 at, u32 v, int size) { mem_write(at, v, size); failed = mem_fault(); }
 /* the same for a double in two registers of the FPU, the lower half first */
 void jit_load_two(u32 at, u32 *to) {
@@ -775,6 +786,45 @@ static void store(int i, int rt, int rs, s32 imm, int size) {
 	if (h == 2 && (imm < -128 || imm >= 128) && host[rs] < 0) { /* both need a register: the address first */ addr0(rs, imm, flip[size]); h = use(rt, 2); }
 	else addr0(rs, imm, flip[size]);
 	E(0x0004 | size | 3 << 8 | h << 4);
+}
+
+/* Four bytes at any address are two instructions, lwl and lwr or swl and swr, perhaps with others in between. Does the other half of
+ * instruction i follow, and is it all the same when the first one does everything? Returns it, or 0. Should the block be left between
+ * them, then the second half is only done once more */
+static int other_half(int i) {
+	const u32 op = ins[i].op; const int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31, imm = (s16)op, load = c == 34;
+	if (ins[i].slot || (load && (rs == rt || !rt))) return 0;
+	for (int k = i + 1; k < nins && k < i + 12; k++) {
+		const u32 p = ins[k].op; const int d = p >> 26, m = (s16)p; if (ins[k].k || ins[k].join || ins[k].slot) return 0;
+		if (d == c + 4 && !((p ^ op) >> 16 & 1023) && m == imm + 3) return k;
+		if (ins[k].w & (BIT(rs) | BIT(rt)) || (load && ins[k].r & BIT(rt)) || d == 16 || d == 47) return 0;
+		if (!is_access(p) || (load && (d < 40 || d == 49 || d == 53 || d == 55))) continue;
+		/* somewhere else for sure? 8 bytes around it cover all kinds */
+		if ((int)(p >> 21 & 31) != rs || (m < imm + 11 && m > imm - 11)) return 0;
+	}
+	return 0;
+}
+static int any_place(int i) {                       /* 1: done, and the other half with it */
+	const u32 op = ins[i].op; const int load = op >> 26 == 34, rs = op >> 21 & 31, rt = op >> 16 & 31; const s32 imm = (s16)op; u32 at;
+	const int k = other_half(i); if (!k) return 0; ins[k].done = 1;
+	if (mem_const(rs, imm, &at) ? (at & 0xC0000000) != 0x80000000 || !in_ram(at) : slow_access(i, rs, imm)) {
+		save_low();
+		if (load) { call_args(rs, imm); call_c(jit_load_any); }
+		else {
+			int c = mem_const(rs, imm, &at), h = use(rt, 2); if (h == 4) { MOV(h, 2); h = 2; } int b = c ? -1 : use(rs, 0); if (h != 5 && b == 5) { MOV(b, 0); b = 0; } if (h != 5) MOV(h, 5);
+			if (c) constant(at, 4); else { if (b != 4) MOV(b, 4); if (imm >= -128 && imm < 128) { if (imm) ADDI(imm, 4); } else { constant(imm, 0); ADD(0, 4); } }
+			call_c(jit_store_any);
+		}
+		after_call(); check_failed(i); if (load) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return 1;
+	}
+	addr0(rs, imm, 0); base_reg = t_reg = -1;
+	if (load) {                                     /* both words, and what is wanted of them */
+		int d = def(rt, 2); MOV(0, 1); ANDI0(3); SUB(0, 1); E(0x4008); ADD(3, 1); SHLL(0);
+		LDL(0, 1, d); SHLD(0, d); LDL(4, 1, 1); ADDI(-32, 0); SHLD(0, 1); OR(1, d); done(rt, d); return 1;
+	}
+	int h = use(rt, 2); MOV(h, 1); ADDI(3, 0);      /* byte by byte, the last one first */
+	for (int n = 0; n < 4; n++) { if (n) { XORI0(3); E(0x4019 | 1 << 8); ADDI(-1, 0); } XORI0(3); E(0x0004 | 3 << 8 | 1 << 4); }
+	return 1;
 }
 
 /* ---- arithmetic */
@@ -1112,6 +1162,7 @@ static void translate_(int i) {
 		if (no_cache(op)) return;    /* the data cache; and there is no other than ours */
 		save_low(); call_args(rs, imm); MOVI(rt, 5); constant(ins[i].pc, 6); call_c(jit_cache); after_call(); TST(0, 0); q_abort(); return;
 	case 34: case 38: case 42: case 46: {
+		if (ins[i].done) return; if (!(op & 1 << 28) && any_place(i)) return;
 		if (use_tlb && slow_access(i, rs, imm)) break;
 		void *f = op >> 26 == 34 ? (void *)jit_lwl : op >> 26 == 38 ? (void *)jit_lwr : op >> 26 == 42 ? (void *)jit_swl : (void *)jit_swr;
 		save_low(); int h = use(rt, 2); if (h == 4) { MOV(h, 2); h = 2; }
@@ -1601,7 +1652,7 @@ static u16 *build(u32 pc, Block *b) {
 	collect(pc);
 	if (!nins && ins[0].last == 4) { nins = 0; }
 	else if (!nins) return NULL;
-	find_skips();
+	find_skips(); for (int i = 0; i < nins; i++) ins[i].done = 0;
 	/* the places for the registers */
 	int weight[32] = { 0 }, fweight[32] = { 0 }; u32 fbad = 0, used = 0, fused = 0;
 	written = fwritten = 0; int parts_of = 0;       /* parts_of: there are accesses to bytes or halves */
@@ -1939,7 +1990,11 @@ void jit_fault(Frame *f) {
 #ifdef FAULTS
 	{ static int n; if (n++ < FAULTS) say("access %04x at %08x: %s %08x size %d, program at %08x", i, (unsigned)pc, st ? "write" : "read", (unsigned)a, size, (unsigned)cpu.pc); }
 #endif
-	if (st) { u32 v = fl ? ((u32 *)f->fr)[m] : R(m); mem_write(a, v, size); }
+	if (st) {
+		u32 v = fl ? ((u32 *)f->fr)[m] : R(m);
+		if (!size && m == 1) { int k = 24 - (a & 3) * 8; mem_write(a & ~3u, (mem_read(a & ~3u, 2) & ~(255u << k)) | (v & 255) << k, 2); }       /* from any_place(): devices take whole words */
+		else mem_write(a, v, size);
+	}
 	else {
 		u32 v = mem_read(a, size); if (size == 0) v = (s8)v; else if (size == 1) v = (s16)v;
 		if (fl) ((u32 *)f->fr)[n] = v; else { r = reg_of(f, n); if (r) *r = v; }
@@ -1953,7 +2008,7 @@ void jit_fault(Frame *f) {
 		b->slow = 0; const Part *part = part_of(b);
 		for (int p = 0; p < b->parts; p++) for (int x = 0; x < part[p].n; x++) {
 			u32 op = RAM32(AT(part[p]) + x * 4), c = op >> 26, at = AT(part[p]) + x * 4;
-			int kind = c == 32 || c == 36 || c == 40 ? 0 : c == 33 || c == 37 || c == 41 ? 1 : c == 35 || c == 43 || c == 39 || c == 49 || c == 57 || c == 55 || c == 63 || c == 53 || c == 61 ? 2 : 9;
+			int kind = c == 32 || c == 36 || c == 40 ? 0 : c == 33 || c == 37 || c == 41 ? 1 : c == 35 || c == 43 || c == 39 || c == 49 || c == 57 || c == 55 || c == 63 || c == 53 || c == 61 || c == 34 ? 2 : c == 42 ? 0 : 9;
 			if (kind != size || (c >= 40 && c != 49 && c != 53 && c != 55) != st) continue;
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 		}
