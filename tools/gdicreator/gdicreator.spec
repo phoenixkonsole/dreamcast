@@ -29,7 +29,7 @@ binaries = [(os.path.join(r, f), os.path.join("wasmtime", os.path.relpath(r, roo
 assert binaries, "no wasmtime library"
 datas = []
 datas += [(os.path.join(here, "resources", f), "resources")
-          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm")]
+          for f in ("1ST_READ.BIN", "IP.BIN", "pvrtex.wasm", "doomscript.wasm", "adpcm.wasm", "neotiles.wasm")]
 datas += [(os.path.join(here, "resources", "tdm", f), os.path.join("resources", "tdm"))
           for f in ("1ST_READ.BIN", "IP.BIN", "doomscript.wasm")]
 datas += [(os.path.join(here, "resources", "browser", f), os.path.join("resources", "browser"))
