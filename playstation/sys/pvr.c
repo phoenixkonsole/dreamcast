@@ -1116,16 +1116,16 @@ void renderer_notify_screen_change(const struct psx_gpu_screen *screen)
 		return;
 
 	/* the program shows what it has drawn, all of it unless the picture was left out */
-	static unsigned int at, count;
+	static unsigned int at, count, many;
 	if (at != frame_counter) {
 		at = frame_counter;
+		many = count < 3 ? 0 : many < 8 ? many + 1 : many;
 		count = 0;
 	}
-	/* some move the picture in each line of the screen */
-	if (started && screen_bpp != 24 && !(picture_skipped && pvr.new_frame) && count < 2) {
+	/* some move the picture in each line of the screen: that is no new picture, and each waits for the PowerVR */
+	if (started && screen_bpp != 24 && !(picture_skipped && pvr.new_frame) && count < (many < 8 ? 2 : 1))
 		hw_render_picture(false);
-		count++;
-	}
+	count++;
 
 	if (abs(screen->src_x - pvr.view_x) >= gpu.screen.hres / 2 || abs(screen->src_y - pvr.view_y) >= gpu.screen.vres / 2) {
 		pvr.old_x[1] = pvr.old_x[0];

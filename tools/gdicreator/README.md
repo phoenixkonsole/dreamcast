@@ -20,6 +20,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
+| [PlayStation](#playstation) | images of your own PlayStation discs or homebrew, one or a folder; or none, for original CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -350,6 +351,27 @@ python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
 
 After changes: `make -C saturn creator`.
 
+### PlayStation
+
+An emulator that starts discs and homebrew of the first PlayStation on the Dreamcast, without a BIOS of Sony: OpenBIOS comes along. Give it one
+disc (CUE with BIN, CCD with IMG, ISO), one program (PS-X EXE) or a folder with many of them. With several there is a list at the start.
+Music tracks stay music tracks when the CUE or CCD is chosen. Keep images of bought games to yourself.
+
+**Change of the disc:** L + R + START opens the menu. "Change the disc" opens the lid of the emulated PlayStation and puts in another disc
+of the same image, for games with several discs. **Without a game** the creator makes a disc that asks for an original PlayStation CD: open
+the lid, change the disc, close the lid. The change within an image was tested in Flycast, the way with an original CD could **not be tested**.
+
+Not every game runs, and not every one at full speed. What was tried and how fast it was, in Flycast only:
+[playstation/README.md](../../playstation/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py DISC_OR_FOLDER --playstation OUTPUT --gdi
+python tools/gdicreator/gdicreator.py DISC_OR_FOLDER --playstation OUTPUT --gdi --maps "TITLE 1,TITLE 2"
+python tools/gdicreator/gdicreator.py --playstation OUTPUT --cdi
+```
+
+After changes: `make -C playstation creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -541,6 +563,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
+| [PlayStation](#playstation-1) | Images deiner eigenen PlayStation-Discs oder Homebrew, einzeln oder als Ordner; oder keine, für originale CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -878,6 +901,27 @@ python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C saturn creator`.
+
+### PlayStation
+
+Ein Emulator, der Discs und Homebrew der ersten PlayStation auf der Dreamcast startet, ohne BIOS von Sony: OpenBIOS ist dabei. Gib ihm eine Disc
+(CUE mit BIN, CCD mit IMG, ISO), ein Programm (PS-X EXE) oder einen Ordner mit vielen davon. Bei mehreren gibt es am Anfang eine Liste.
+Musikspuren bleiben Musikspuren, wenn du die CUE oder CCD wählst. Images gekaufter Spiele behältst du für dich.
+
+**Disc-Wechsel:** L + R + START öffnet das Menü. „Disc wechseln“ öffnet den Deckel der nachgebildeten PlayStation und legt eine andere Disc
+desselben Images ein, für Spiele mit mehreren Discs. **Ohne Spiel** entsteht eine Disc, die nach einer originalen PlayStation-CD fragt: Deckel auf,
+Disc wechseln, Deckel zu. Der Wechsel innerhalb eines Images ist in Flycast geprüft, der Weg mit einer originalen CD ließ sich **nicht prüfen**.
+
+Nicht jedes Spiel läuft, und nicht jedes mit vollem Tempo. Was probiert wurde und wie schnell es war, nur in Flycast, steht in
+[playstation/README.md](../../playstation/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py DISC_ODER_ORDNER --playstation ZIEL --gdi
+python tools/gdicreator/gdicreator.py DISC_ODER_ORDNER --playstation ZIEL --gdi --maps "TITEL 1,TITEL 2"
+python tools/gdicreator/gdicreator.py --playstation ZIEL --cdi
+```
+
+Nach Änderungen: `make -C playstation creator`.
 
 ### Nintendon't
 
