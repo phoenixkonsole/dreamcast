@@ -97,5 +97,5 @@ G(GetGlobalTimeDilation, 0) FLT(slow) }
 static void look__(Obj *me, const Val *v) { Leaf *l = LEAF(me); typeof(things) t = v->t == T_OBJ && v->o && v->o->kind == K_ASSET ? v->o->thing : NULL; if (l && t && t->what == 5) l->look = t->i; } G(SetBrushFromTexture, 1) look__(me, a[0]); } G(SetBrush, 1) Val *v = part(a[0], ID("ResourceObject")); if (v) look__(me, v); }
 /* asked for, but nothing to be seen or felt of them here */
 #define QUIET(x) G(x, 0) }
-QUIET(SetRenderCustomDepth) QUIET(SetAvoidanceEnabled) QUIET(SetCastShadow) QUIET(SetLinearDamping) QUIET(SetAngularDamping) QUIET(DrawDebugLine) QUIET(SetShadowColorAndOpacity) QUIET(SetRenderAngle) QUIET(SetInterpolationSpeed) QUIET(PlayWorldCameraShake) QUIET(SpawnEmitterAtLocation) QUIET(SpawnEmitterAttached) QUIET(SpawnDecalAtLocation)
-QUIET(SetActive) QUIET(Activate) QUIET(Deactivate) QUIET(SetConstraintMode) QUIET(SetBrushFromMaterial) QUIET(SetDecalMaterial) QUIET(SetEnableGravity) QUIET(SetBeamTargetPoint) QUIET(SetBeamTargetTangent) QUIET(SetBeamSourceTangent)
+QUIET(SetRenderCustomDepth) QUIET(SetAvoidanceEnabled) QUIET(SetCastShadow) QUIET(SetLinearDamping) QUIET(SetAngularDamping) QUIET(DrawDebugLine) QUIET(SetShadowColorAndOpacity) QUIET(SetRenderAngle) QUIET(SetInterpolationSpeed) QUIET(PlayWorldCameraShake)   
+   QUIET(SetConstraintMode) QUIET(SetBrushFromMaterial)  QUIET(SetEnableGravity) QUIET(SetBeamTargetPoint) QUIET(SetBeamTargetTangent) QUIET(SetBeamSourceTangent)

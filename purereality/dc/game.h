@@ -9,6 +9,7 @@ typedef struct { uint32_t buttons; float axis[6]; } Pad;         /* left stick r
 typedef struct {
     float eye[3], at[3], up[3], fov;                      /* where the camera is, what it looks at, how wide (degrees) */
     Person *person; int npeople, paused, moving, nactors; char next[40];        /* next: the level the game wants to go to, or ?quit */
+    const Spark *spark; int nsparks; const Mark *mark; int nmarks;
     void (*sound)(int number, float loud);
 } Game;
 extern Game game;

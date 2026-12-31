@@ -13,6 +13,7 @@ from dataclasses import replace
 
 import numpy as np
 from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
+from colours import by_name, look, screen
 from shrink import islands, shrunk, visible
 
 P = struct.pack
@@ -546,15 +547,62 @@ class Scene:
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
-                if tex < 0 and not m.colour:
-                    colour, flags = 0xB4B4B4, GUESSED
-                    if any(w in ref[1].lower() for w in ("glass", "window", "floorwin")):
-                        colour = 0x38424C
-                    self.note(f"material {ref[1]}: its colour is calculated and not in the data, grey instead")
+                if tex < 0:                     # worked out from how it is calculated, if that is still there
+                    seen = look(self.loader, *ref)
+                    if seen:
+                        c, flags = screen(seen[0]), 0
+                        if c.shape[0] > 1:
+                            tex, colour = self.painted(ref, np.concatenate([c, np.full((*c.shape[:2], 1), 255, np.uint8)], 2), "opaque"), 0xFFFFFF
+                        else:
+                            colour = int(c[0, 0, 0]) << 16 | int(c[0, 0, 1]) << 8 | int(c[0, 0, 2])
+                    elif not m.colour:
+                        guess = by_name(ref[1])
+                        colour, flags = (0x38424C if any(w in ref[1].lower() for w in ("glass", "window", "floorwin")) else 0xB4B4B4), GUESSED
+                        if guess:
+                            c = screen(np.array(guess))
+                            colour = int(c[0]) << 16 | int(c[1]) << 8 | int(c[2])
+                        self.note(f"material {ref[1]}: its colour is calculated and not in the data, {'guessed by its name' if guess else 'grey instead'}")
             flags |= (UNLIT if m and m.unlit else 0) | (BOTH if not m or m.both else 0) | {"masked": MASKED, "alpha": ALPHA, "add": ADD}.get(blend, 0)
             data = P("<hHI", tex, flags, colour)
             self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
+
+    def painted(self, ref, px, blend, size=0):
+        """A picture made here as a texture"""
+        form = {"opaque": 0, "masked": 2}.get(blend, 1)
+        key = ("made", *ref, form)
+        if key not in self.textures:
+            self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, size or self.size, form, self.squeeze)
+        return self.textures[key][0]
+
+    def sprite(self, ref, moment=0.0):
+        """A material for particles or for what lies on a surface: see-through, its brightness comes from elsewhere. Its number, or -1"""
+        if ("sprite", *ref) not in self.materials:
+            m, size = material(self.loader, *ref), 128
+            seen = look(self.loader, *ref, size, moment)
+            c, thick = seen if seen else (np.ones((1, 1, 3), np.float32), np.ones((1, 1, 1), np.float32))
+            if not seen or c.shape[0] == 1 and thick.shape[0] == 1 and (thick.mean() > .9 or thick.mean() < .02):
+                try:
+                    if any(w in ref[1].lower() for w in ("distort", "refract")):
+                        return -1               # bends what is behind it: not possible here
+                    if m.texture and m.texture[0]:
+                        px = np.asarray(texture(self.loader, *m.texture).image(size * 2)).astype(np.float32) / 255
+                        c, thick = px[..., :3] ** 2.2, px[..., 3:] if np.ptp(px[..., 3]) > .1 else px[..., :3].max(2, keepdims=True)
+                    else:                       # nothing is known of it: a soft spot
+                        y, x = np.mgrid[-1:1:32j, -1:1:32j]
+                        thick = np.clip(1 - np.sqrt(x * x + y * y), 0, 1)[..., None] ** 1.5
+                except PakError as e:
+                    self.note(f"texture {m.texture[1]}: {e}")
+                    return -1
+            n = max(c.shape[0], thick.shape[0])
+            c, thick = (np.broadcast_to(v, (n, n, v.shape[2])) for v in (c, thick))
+            if n > 1 and np.ptp(thick) < .02 and np.ptp(c.max(2)) > .05:      # black is what is not there
+                top = c.max(2, keepdims=True)
+                thick = np.clip(top, 0, 1) ** (1 / 1.6)
+                c = c / np.maximum(top, 1e-3)
+            data = P("<hHI", self.painted(ref, np.concatenate([screen(c), (thick * 255 + .5).astype(np.uint8)], 2), "alpha", size), UNLIT | BOTH | (ADD if m.blend == "add" else ALPHA), 0xFFFFFF)
+            self.materials["sprite", *ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
+        return self.materials["sprite", *ref][0]
 
     def sign(self, ref):
         """A picture above everything: always see-through, never lit. Its number as a material, or -1"""

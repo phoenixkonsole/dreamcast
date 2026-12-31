@@ -198,6 +198,7 @@ G(MakeVector2D, 2) Val v = make(ID("Vector2D")); put(&v, ID("X"), num(F(0))); pu
 /* what lies above the picture */
 #include "panes.h"
 #include "more.h"
+#include "sparks.h"
 #undef E
 #define E(x) { #x, g_##x }
 static const struct { const char *name; Native f; } more[] = {
@@ -242,7 +243,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(FInterpTo_Constant), E(VInterpTo_Constant), E(RInterpTo_Constant), E(EqualEqual_RotatorRotator), E(MakeRotFromX), E(MakeRotFromZ), E(RandomRotator), E(RandomUnitVectorInCone),
     E(MirrorVectorByNormal), E(Multiply_RotatorInt), E(DegAcos), E(DegAsin), E(GetGlobalTimeDilation), E(SetBrushFromTexture), E(SetBrush), E(SetRenderCustomDepth), E(SetAvoidanceEnabled),
     E(SetCastShadow), E(SetLinearDamping), E(SetAngularDamping), E(DrawDebugLine), E(SetShadowColorAndOpacity), E(SetRenderAngle), E(SetInterpolationSpeed), E(PlayWorldCameraShake),
-    E(SpawnEmitterAtLocation), E(SpawnEmitterAttached), E(SpawnDecalAtLocation), E(SetActive), E(Activate), E(Deactivate), E(SetConstraintMode), E(SetBrushFromMaterial), E(SetDecalMaterial),
+    E(SpawnEmitterAtLocation), E(SpawnEmitterAttached), E(SpawnDecalAtLocation), E(SpawnDecalAttached), E(ActivateSystem), E(DeactivateSystem), E(SetTemplate), E(SetActive), E(Activate), E(Deactivate), E(SetConstraintMode), E(SetBrushFromMaterial), E(SetDecalMaterial),
     E(SetEnableGravity), E(SetBeamTargetPoint), E(SetBeamTargetTangent), E(SetBeamSourceTangent), E(SetFloatPropertyByName), E(SetObjectPropertyByName), E(SetBytePropertyByName),
     E(SetIntPropertyByName), E(SetBoolPropertyByName), E(SetNamePropertyByName), E(SetVectorPropertyByName), E(SetRotatorPropertyByName), E(SetStringPropertyByName), E(SetTextPropertyByName),
     E(SetClassPropertyByName), E(SetStructurePropertyByName), E(SetLinearColorPropertyByName),

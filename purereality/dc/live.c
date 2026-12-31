@@ -75,7 +75,7 @@ int main(void) {
             d = own;
         }
         uint64_t a = timer_us_gettime64(); if (dt > 0) { game_step(dt, &d); steps++; } int took = timer_us_gettime64() - a; think += took; if (took > worst) worst = took;
-        stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
+        stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_sparks(game.spark, game.nsparks, game.mark, game.nmarks); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
         if (*game.next) { printf("[pr] the game wants to go to %s\n", game.next); go_on(game.next, p ? p - (char *)pilot : 0); snprintf(line, sizeof line, "%s", game.next); *game.next = 0; }
     }
 }

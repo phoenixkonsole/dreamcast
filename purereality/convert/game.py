@@ -20,6 +20,7 @@ from montage import Montages  # noqa: E402
 from minds import Minds  # noqa: E402
 from panes import Panes  # noqa: E402
 from scene import Scene  # noqa: E402
+from sparks import Sparks  # noqa: E402
 from blueprint import PARENTS, Class, Variable, zero  # noqa: E402
 from bundle import NAME, OTHER, STR, Bundle, Unsupported, quaternion  # noqa: E402
 from values import FIELDS, Delegate, Obj, Struct  # noqa: E402
@@ -39,7 +40,7 @@ NATIVE = {
     "StaticMeshComponent": "StaticMesh=O", "SkeletalMeshComponent": "SkeletalMesh=O AnimClass=C GlobalAnimRateScale=1. bPauseAnims=False",
     "BoxComponent": "BoxExtent=V32", "SphereComponent": "SphereRadius=32.", "CapsuleComponent": "CapsuleRadius=22. CapsuleHalfHeight=44.",
     "SpringArmComponent": "TargetArmLength=300. SocketOffset=V TargetOffset=V ProbeSize=12. bDoCollisionTest=True bUsePawnControlRotation=False bInheritPitch=True bInheritYaw=True bInheritRoll=True bEnableCameraLag=False bEnableCameraRotationLag=False CameraLagSpeed=10. CameraRotationLagSpeed=10.",
-    "CameraComponent": "FieldOfView=90. bUsePawnControlRotation=False AspectRatio=1.777778", "AudioComponent": "Sound=O VolumeMultiplier=1. PitchMultiplier=1. bAutoActivate=True", "ParticleSystemComponent": "Template=O bAutoActivate=True",
+    "CameraComponent": "FieldOfView=90. bUsePawnControlRotation=False AspectRatio=1.777778", "AudioComponent": "Sound=O VolumeMultiplier=1. PitchMultiplier=1. bAutoActivate=True", "ParticleSystemComponent": "Template=O bAutoActivate=True", "DecalComponent": "DecalMaterial=O DecalSize=V128,256,256",
     "WidgetComponent": "WidgetClass=C DrawSize=<Vector2D> Space=0", "ChildActorComponent": "ChildActorClass=C ChildActor=O",
     "MovementComponent": "Velocity=V UpdatedComponent=O",
     "CharacterMovementComponent": "GravityScale=1. MaxStepHeight=45. JumpZVelocity=420. WalkableFloorZ=.71 MaxWalkSpeed=600. MaxWalkSpeedCrouched=300. MaxFlySpeed=600. MaxSwimSpeed=300. MaxAcceleration=2048. BrakingDecelerationWalking=2048. BrakingDecelerationFalling=0. BrakingDecelerationFlying=0. GroundFriction=8. BrakingFrictionFactor=2. FallingLateralFriction=0. AirControl=.05 bOrientRotationToMovement=False bUseControllerDesiredRotation=False RotationRate=R0,360,0 MovementMode=1 CustomMovementMode=0 bWantsToCrouch=False",
@@ -222,14 +223,14 @@ def near_together(tris):
     return tris[np.concatenate(out)] if out else tris
 
 
-class Game(Panes, Minds, Montages, Bundle):
+class Game(Sparks, Panes, Minds, Montages, Bundle):
     def __init__(self, loader: Loader, path, size=128, triangles=1200, figure=1400, pawn=None, copies=350):
         self.loader, self.path, self.things, self.notes, self.made = loader, path, Things(loader), [], {}
         self.scene = Scene(loader, size, triangles)
         self.copies, self.figure_triangles, self.matters, self.level = copies, figure, Matters(loader.source), {}
         self.values_, self.solids, self.solid_no, self.models, self.figures, self.machines, self.waves = {}, [], {}, {}, {}, {}, {}
         self.lists, self.enums, self.wanted, self.queue, self.found = {}, {k: {n: i for i, n in enumerate(v.split())} for k, v in ENUMS.items()}, {}, [], []
-        self.trees, self.montages = {}, {}
+        self.trees, self.montages, self.effects = {}, {}, {}
         self.native("Object")                   # number 0: what is nothing more special
         self.settings()
         self.l = loader.load(path)
@@ -262,7 +263,7 @@ class Game(Panes, Minds, Montages, Bundle):
             for k in self.parts_of.get(i, []):
                 if self.l.kind(k).endswith("Component"):
                     self.native(self.l.kind(k))
-        for n in ("Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy", "NavigationPath"):
+        for n in ("Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy", "NavigationPath", "ParticleSystemComponent", "DecalComponent"):
             self.native(n)
         super().__init__([*self.made.values(), *self.found], self.fields)
         self._numbers()
@@ -529,7 +530,7 @@ class Game(Panes, Minds, Montages, Bundle):
             c = l.object(i).cls
             if isinstance(c, Class):
                 self.actors.append((i, e.name, c))
-            elif PARENTS.get(c) in ("TriggerBase",) or c in ("CameraActor", "CineCameraActor", "TargetPoint", "PlayerStart", "TriggerVolume", "SkeletalMeshActor", "KillZVolume", "Note") or c == "StaticMeshActor" and self._told(i):
+            elif PARENTS.get(c) in ("TriggerBase",) or c in ("CameraActor", "CineCameraActor", "TargetPoint", "PlayerStart", "TriggerVolume", "SkeletalMeshActor", "KillZVolume", "Note", "Emitter", "DecalActor") or c == "StaticMeshActor" and self._told(i):
                 self.actors.append((i, e.name, self.native(c)))
         self.script = next((i for i, _, c in self.actors if c.is_a("LevelScriptActor")), None)
 
@@ -1040,12 +1041,12 @@ class Game(Panes, Minds, Montages, Bundle):
         for (ref, anim, one), n in self.figures.items():
             single += P("<h", n) + (P("<BfB", 1, one[3] or 1.0, bool(one[2])) + self.told([one[:2]]) if one and n >= 0 else P("<B", 0))
         single += self.minds() + self.montage_table()
-        # objects that are no actors
         done, table = 0, b""
         while done < len(self.assets):
             _, o = list(self.assets.values())[done]
             table += P("<Bh", *self._asset(o))
             done += 1
+        sparks = self.effect_table()
         solids = P("<H", len(self.solids))
         for t in self.solids:
             q, i = np.unique(np.round(t.reshape(-1, 3), 3), axis=0, return_inverse=True)
@@ -1062,7 +1063,7 @@ class Game(Panes, Minds, Montages, Bundle):
         script = next((k for k, (i, *_) in enumerate(self.order) if i == self.script), -1)
         n = sum(1 + len(own) for *_, own, _ in self.order)
         front = head + solids + ground
-        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + P("<HHh", n, len(self.order), script) + level
+        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + sparks + P("<HHh", n, len(self.order), script) + level
 
     def _asset(self, o):
         """What it is, and its number among its kind"""
@@ -1078,9 +1079,24 @@ class Game(Panes, Minds, Montages, Bundle):
                 return 5, self.scene.sign(self.home(o)) if self.home(o) else -1
             if c == "BehaviorTree":
                 return 3, self.behaviour(o)
+            if c == "ParticleSystem":
+                return 6, self.effect(o)
+            if c.startswith("Material") and self.home(o) and self.on_walls(self.home(o)):
+                return 7, self.scene.sprite(self.home(o), .8)
         except PakError as e:
             self.note(f"{o.name}: {e}")
         return 0, -1
+
+    def on_walls(self, ref):
+        """Whether a material is made to lie on other things"""
+        for _ in range(8):
+            l = self.loader.load(ref[0])
+            v = self.values(ref[0], next(i for i, e in enumerate(l.package.exports, 1) if e.name == ref[1]))
+            up = self.home(v.get("Parent"))
+            if not up:
+                return "Decal" in str(v.get("MaterialDomain", ""))
+            ref = up
+        return False
 
     def _actor(self, i, name, c, own, v):
         l = self.l

@@ -133,6 +133,21 @@ static void boxes(void) {
         for (int k = 0; k < 6; k++) { float n[3] = { c * to[k][0] - e * to[k][1], e * to[k][0] + c * to[k][1], to[k][2] }, d = -dot(n, s->light) * .86f + n[2] * .14f, l = d > 0 ? d : 0, low = 1 + .28f * d, q[3]; for (int j = 0; j < 3; j++) q[j] = (b->colour >> (16 - 8 * j) & 255) / 255.f * (all_[j] * low + sun_[j] * l * s->light_colour[j] + burn * .35f * dark * warm[j]); uint32_t h = 0xff000000 | rgb(q[0], q[1], q[2]); for (int j = 0; j < 4; j++) { const float *v = o[side[k][j]]; put(v[0], v[1], v[2], 0, 0, h, j == 3); } }
     }
 }
+static const Spark *spark_; static int nspark_, nmark_; static const Mark *mark_; void stage_sparks(const Spark *q, int n, const Mark *m, int many) { spark_ = q; nspark_ = n; mark_ = m; nmark_ = many; }
+static void sparks_(void) {
+    int last = -1; for (int i = 0; i < nmark_; i++) {
+        const Mark *m = &mark_[i]; float z, o[4][4][3]; int ok[4][4]; if (m->material < 0 || m->dark || !visible(m->mid, m->reach, &z) || z > 4000 || z * .004f > m->reach) continue; if (m->material != last) header(&hdr[0][last = m->material]);
+        float d = -dot(m->n, s->light), l = d > 0 ? d : 0, low = 1 + .28f * d; const uint32_t c = (m->colour & 0xff000000) | rgb(all_[0] * low + sun_[0] * l * s->light_colour[0], all_[1] * low + sun_[1] * l * s->light_colour[1], all_[2] * low + sun_[2] * l * s->light_colour[2]);
+        int n = z < m->reach * 2 + 60 ? 3 : 1; for (int y = 0; y <= n; y++) for (int x = 0; x <= n; x++) { float p[3], u = (float)x / n, v = (float)y / n; for (int k = 0; k < 3; k++) p[k] = (m->at[0][k] * (1 - u) + m->at[1][k] * u) * (1 - v) + (m->at[2][k] * (1 - u) + m->at[3][k] * u) * v; ok[y][x] = seen(p, o[y][x]); }
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (ok[y][x] && ok[y + 1][x] && ok[y][x + 1] && ok[y + 1][x + 1]) for (int k = 0; k < 4; k++) { const float *v = o[y + !(k & 1)][x + (k >> 1)]; put(v[0], v[1], v[2] * 1.002f, (float)(x + (k >> 1)) / n, (float)(y + !(k & 1)) / n, c, k == 3); }
+    }
+    for (int i = 0; i < nspark_; i++) {
+        const Spark *q = &spark_[i]; float d[3] = { q->at[0] - eye[0], q->at[1] - eye[1], q->at[2] - eye[2] }, z = dot(d, az); if (z < 12) continue; float w = 1 / z, k = zoom * w, x = 320 + dot(d, ax) * k, y = 240 - dot(d, ay) * k, a = q->wide * k, b = q->high * k, far = fabsf(a) + fabsf(b); if (far < .7f || x + far < 0 || x - far > 640 || y + far < 0 || y - far > 480) continue;
+        float up[2], c_, e; if (q->lies) { up[0] = dot(q->along, ax); up[1] = -dot(q->along, ay); e = up[0] * up[0] + up[1] * up[1]; if (e > 1e-6f) { e = 1 / sqrtf(e); up[0] *= e; up[1] *= e; } else { up[0] = 0; up[1] = -1; } } else { e = sinf(q->turn); c_ = cosf(q->turn); up[0] = e; up[1] = -c_; }
+        if (q->material != last) header(&hdr[0][last = q->material]); uint32_t c = q->colour; if (z < 80) c = (c & 0xffffff) | (uint32_t)((c >> 24) * (z - 12) / 68) << 24;
+        for (int j = 0; j < 4; j++) { float g = j & 2 ? a : -a, h = j & 1 ? b : -b; put(x - up[1] * g + up[0] * h, y + up[0] * g + up[1] * h, w * 1.001f, q->uv[j & 2 ? 2 : 0], q->uv[j & 1 ? 1 : 3], c, j == 3); }
+    }
+}
 static void refresh(int many) {                         /* the brightness of the materials, a few with every picture */
     for (; many > 0 && fresh; many--) {
         uint32_t i = --fresh; const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000;
@@ -162,7 +177,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
             }
             if (list == 2 && !q->nmix) { header(&h_shade); spot(q->at, 38); }
         }
-        if (!list) boxes(); if (list == 2) lamps();
+        if (!list) boxes(); if (list == 2) { lamps(); sparks_(); }
         if (list == 2 && over) over();
         pvr_list_finish();
     }

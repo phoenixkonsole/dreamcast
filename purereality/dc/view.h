@@ -37,6 +37,8 @@ void figure_bones(const Figure *f, const Mix *mix, int n, int most, float (*at)[
 void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
 
 typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; const float (*along)[3]; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */
+typedef struct { float at[3], along[3], turn, wide, high, uv[4]; uint32_t colour; int16_t material; uint8_t lies; } Spark;     /* half its size; turn: radians; lies: its long side goes along */
+typedef struct { float at[4][3], n[3], mid[3], reach; uint32_t colour; int16_t material; uint8_t dark; } Mark;     /* a picture on a wall or a floor; material -1: none */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
 void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */
@@ -44,6 +46,7 @@ void stage_look(const float *from, const float *at);
 void stage_wideness(float degrees);                    /* how much is to be seen from left to right on a wide screen, as the Unreal Engine counts */
 typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */
 void stage_boxes(const Box *b, int n);                 /* for the pictures from now on; they have to stay */
+void stage_sparks(const Spark *q, int n, const Mark *m, int many);      /* the same */
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
 int  stage_wide(const char *s, int n);
 void stage_text(float x, float y, uint32_t c, const char *s, int n);
