@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, nintendont, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, nintendont, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -163,6 +163,7 @@ def run():
         assert len(stuntrally.build("", os.path.join(tmp, "own"))) == 2
         assert len(torcs.build("", os.path.join(tmp, "torcs"))) == 2
         assert len(redline.build("", os.path.join(tmp, "redline"))) == 2
+        assert len(cd32.build("", os.path.join(tmp, "cd32"))) == 2 and cd32.system()
         assert len(saturn.build("", os.path.join(tmp, "saturn"))) == 2
         with open(os.path.join(tmp, "test.z64"), "wb") as f:
             f.write(b"\x80\x37\x12\x40" + bytes(8188))

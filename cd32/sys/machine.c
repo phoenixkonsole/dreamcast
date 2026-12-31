@@ -2,10 +2,12 @@
 #include "cd32.h"
 uint32_t clk, clk_end, frames, bus_unknown;
 cpu_state cs;
-int fast_on = 1, ntsc;
+int fast_on = 3, ntsc;                  /* fast memory: how many times 2 MB */
 uint32_t ev_at[EV_N], ev_on;
 static int stop_frame;
-static uint8_t board_done, overlay_seen;
+static uint8_t overlay_seen;
+static int board_done;
+static uint32_t ram_top;
 
 void ev_set(int ev, uint32_t at)
 {
@@ -24,16 +26,16 @@ void machine_frame(void)
     while (!stop_frame) {
         uint32_t t = 0x7FFFFFFF, m, due;
         int i;
-        for (m = ev_on; m; m &= m - 1) { uint32_t d = ev_at[i = __builtin_ctz(m)] - clk; if ((int32_t)d < 0) d = 0; if (d < t) t = d; }
+        for (i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1) { int32_t d = (int32_t)(ev_at[i] - clk); if (d < 0) d = 0; if ((uint32_t)d < t) t = (uint32_t)d; }
         if (t) {
             int over = cpu_left;                                /* what the last block took too much */
             clk_end = clk + t; cpu_left = (int)(t << 2) + over;
             if (cpu_left > 0) cpu_run();
             clk = clk_end;
         }
-        for (due = 0, m = ev_on; m; m &= m - 1) { i = __builtin_ctz(m); if ((int32_t)(ev_at[i] - clk) <= 0) due |= 1u << i; }
+        for (due = 0, i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1 && (int32_t)(ev_at[i] - clk) <= 0) due |= 1u << i;
         ev_on &= ~due;
-        for (; due; due &= due - 1) switch (i = __builtin_ctz(due)) {
+        for (i = 0; due; due >>= 1, i++) if (due & 1) switch (i) {
             case EV_LINE: chip_line(); if (!vpos) { frames++; stop_frame = 1; } break;
             case EV_COP: copper_event(); break;
             case EV_BLT: blit_event(); break;
@@ -48,27 +50,33 @@ void machine_frame(void)
     }
 }
 
-/* ---- the board with the fast memory: it is found by AutoConfig at E80000 */
+/* ---- the boards with the fast memory: AutoConfig finds one after the other at E80000. three times 2 MB, from 200000 on */
 static const uint8_t *board(void)
 {
     static uint8_t b[64];
-    /* type: Zorro II memory, free for the system; size code 6: 2 MB, 7: 4 MB, 0: 8 MB */
-    unsigned size = FAST_SIZE == 0x200000 ? 6 : FAST_SIZE == 0x400000 ? 7 : 0;
+    /* type: Zorro II memory, free for the system; size code 6: 2 MB */
     static const uint8_t head[14] = { 0, 1, 0xC0, 0, 0x07, 0xDB, 0, 0, 0, 1 };
     int i;
     for (i = 0; i < 16; i++) {
         uint8_t v = i < 14 ? head[i] : 0;
-        if (!i) v = (uint8_t)(0xE0 | size); else v = (uint8_t)~v;
+        if (!i) v = (uint8_t)(0xE0 | 6); else v = (uint8_t)~(i == 1 ? 1 + board_done : v);
         b[i * 4] = v & 0xF0; b[i * 4 + 2] = (uint8_t)(v << 4);
     }
     return b;
 }
-static uint32_t acia_r(uint32_t a) { return fast_on && !board_done && (a & 0xFFFF) < 0x40 ? board()[a & 0x3E] : (a & 0xFFFF) < 0x40 ? 0xFF : 0; }
+static uint32_t acia_r(uint32_t a) { return board_done < fast_on && (a & 0xFFFF) < 0x40 ? board()[a & 0x3E] : (a & 0xFFFF) < 0x40 ? 0xFF : 0; }
+static void board_w(uint32_t a, uint32_t v)
+{
+    unsigned r = a & 0xFF;
+    if (board_done >= fast_on || (r != 0x48 && r != 0x4C)) return;
+    if (r == 0x48 && (v & 0xF0) == 0x20u * (unsigned)(board_done + 1)) { ram_top += 0x200000; cpu_top(ram_top); }
+    board_done++;
+}
 
 uint32_t bus_r(uint32_t a, int z)
 {
     a &= 0xFFFFFF;
-    if (a < RAM_SIZE && (a < CHIP_SIZE || board_done)) {    /* an odd address, or a long one on half */
+    if (a < ram_top) {    /* an odd address, or a long one on half */
         const uint8_t *p = ram + a;
         return z == 2 ? (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3] : z ? (uint32_t)p[0] << 8 | p[1] : p[0];
     }
@@ -97,7 +105,7 @@ uint32_t bus_r(uint32_t a, int z)
 void bus_w(uint32_t a, uint32_t v, int z)
 {
     a &= 0xFFFFFF;
-    if (a < RAM_SIZE && (a < CHIP_SIZE || board_done)) {
+    if (a < ram_top) {
         uint8_t *p = ram + a;
         mem_dirty(a, 1u << z);
         if (z == 2) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
@@ -119,14 +127,14 @@ void bus_w(uint32_t a, uint32_t v, int z)
         else cia_w(a, v & 255);
         return;
     }
-    if ((a >> 16) == 0xE8) { unsigned r = a & 0xFF; if (fast_on && !board_done && (r == 0x48 || r == 0x4C)) { board_done = 1; if (r == 0x48) cpu_top(RAM_SIZE); } return; }
+    if ((a >> 16) == 0xE8) { if (z == 1) v >>= 8; else if (z == 2) v >>= 24; board_w(a, v); return; }
     bus_unknown++;
 }
 int board_ready(void) { return board_done; }
 
 void machine_reset(void)
 {
-    clk = clk_end = 0; cpu_left = 0; ev_on = 0; board_done = 0; overlay_seen = 0;
+    clk = clk_end = 0; cpu_left = 0; ev_on = 0; board_done = 0; ram_top = CHIP_SIZE; overlay_seen = 0;
     chip_reset(); paula_reset(); cia_reset(); floppy_reset(); akiko_reset();
     cpu_reset();
 }

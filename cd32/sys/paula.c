@@ -72,13 +72,16 @@ int paula_out(int16_t *out, int max)
     for (max = 0; max < n; max++, rget++) { out[max * 2] = ring[(rget & (RING - 1)) * 2]; out[max * 2 + 1] = ring[(rget & (RING - 1)) * 2 + 1]; }
     return n;
 }
+/* the end of the block. The longest one takes 2^33 clocks: then the event only looks again */
+static uint8_t far_[4];
+static void ends(int c, uint32_t t, uint64_t d) { far_[c] = d > 0x3FFFFFFF; ev_set(EV_AUD + c, t + (far_[c] ? 0x3FFFFFFF : (uint32_t)d)); }
 static void block(int c, uint32_t t)
 {
     voice *v = &V[c];
     v->ptr = v->lc; v->words = v->len; v->bytes = v->len ? v->len * 2u : 131072u; v->pos = 0; v->on = 1; v->manual = 0;
     v->phase = period(v) << 8;
     sample(v, c);
-    ev_set(EV_AUD + c, t + v->bytes * (uint32_t)period(v));
+    ends(c, t, (uint64_t)v->bytes * (uint32_t)period(v));
 }
 /* the rest of the block takes longer or shorter from now on */
 static void again(int c)
@@ -87,12 +90,13 @@ static void again(int c)
     int32_t p = period(v) << 8;
     if (!v->on) return;
     if (v->phase > p) v->phase = p;
-    ev_set(EV_AUD + c, now() + (uint32_t)(v->phase >> 8) + (v->bytes - v->pos - 1) * (uint32_t)period(v));
+    ends(c, now(), (uint64_t)(uint32_t)(v->phase >> 8) + (uint64_t)(v->bytes - v->pos - 1) * (uint32_t)period(v));
 }
 void paula_event(int c)
 {
     voice *v = &V[c];
     mix(clk);
+    if (far_[c]) { again(c); return; }
     if (dmacon >> c & 1 && dmacon & 0x200) { block(c, clk); intreq_set(INT_AUD0 + c); return; }
     if (v->manual && v->dat != 0xFFFF && !(intreq >> (INT_AUD0 + c) & 1)) { v->on = 0; return; }
     v->on = 0; v->cur = 0;
@@ -121,7 +125,7 @@ void paula_w(uint32_t r, uint32_t v)
         x->dat = (uint16_t)v;
         if (!((dmacon >> c & 1) && (dmacon & 0x200))) {         /* two samples by the CPU, then it is asked for more */
             mix(now());
-            x->own[0] = (int8_t)(v >> 8); x->own[1] = (int8_t)v; x->manual = 1; x->on = 1; x->bytes = 2; x->pos = 0; x->phase = period(x) << 8; x->cur = x->own[0];
+            x->own[0] = (int8_t)(v >> 8); x->own[1] = (int8_t)v; x->manual = 1; x->on = 1; x->bytes = 2; x->pos = 0; far_[c] = 0; x->phase = period(x) << 8; x->cur = x->own[0];
             ev_set(EV_AUD + c, now() + 2u * (uint32_t)period(x));
             intreq_set(INT_AUD0 + c);
         }

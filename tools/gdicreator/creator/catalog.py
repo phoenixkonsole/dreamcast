@@ -134,6 +134,12 @@ ENTRIES = (
           "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
           0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
+    Entry("cd32", "Amiga CD32", SYSTEM, "Amiga CDs and freeware on the Dreamcast",
+          "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
+          "Put images of your own CD32 discs on the disc, or games and demos for the Amiga 1200 as they are on Aminet, up to 99 of them. "
+          "You can change the CD while a program runs, also for a real one. Not every program runs.",
+          0, "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program", "CDs", bare=True,
+          alone="No image: open the lid and put in a CD of the CD32"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "

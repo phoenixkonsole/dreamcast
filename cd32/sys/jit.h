@@ -57,6 +57,7 @@ static struct {
 __attribute__((used)) j68_jumpto j68_table[J68_HASH];
 _Static_assert(offsetof(F68, n) == 64 && offsetof(F68, x) == 80 && offsetof(F68, pc) == 84 && offsetof(F68, left) == 88 && offsetof(F68, map) == 108, "the code below counts on it");
 
+uint32_t jit_info(int i) { return i == 2 ? j68.flushes : i ? j68.nuse * J68_CHUNK : j68.blocks; }
 /* ---------------------------------------------------------------- code that changes */
 static void j68_kill(j68_block *b)
 {
@@ -1152,6 +1153,9 @@ static void j68_run(void)
         if (link && drops == j68.flushes) j68_link(link, b);
         else { j68_jumpto *t = &j68_table[pc >> 1 & (J68_HASH - 1)]; t->pc = pc; t->code = b->code; }
         s->link = 0; s->bail = 0; drops = j68.flushes;
+#ifdef J68_WHERE
+        { static unsigned n; if (n++ > J68_WHERE) printf("%x>%p m %p map %p\n", (unsigned)pc, b->code, s->m, s->map); }
+#endif
         j68_enter(b->code, s);
         J68_LOG("block %x -> pc %x left %d bail %x n %x z %x v %x c %x x %x\n", pc, s->pc, s->left, s->bail, s->n, s->z, s->v, s->c, s->x);
         link = drops == j68.flushes ? (j68_exit *)(uintptr_t)s->link : NULL;

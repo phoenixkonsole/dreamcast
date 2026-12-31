@@ -2,16 +2,16 @@
  * R is what Lisa knows at the place in the line that is being drawn; the log of the line brings it up to date. */
 #include "cd32.h"
 #include "chip.h"
-uint16_t *fb;
-uint8_t fb_wide[FB_H];
-int fb_lines, fb_x0, fb_x1, fb_y0, fb_y1, fb_skip, fb_changed;
+static uint16_t line_[FB_W + 512] __attribute__((aligned(32))); /* a line is made here, with room before and behind it */
+#define LINE (line_ + 256)
+int fb_lines, fb_x0, fb_x1, fb_y0, fb_y1, fb_skip;
 #define X0 105                          /* the first pixel of a line of fb, counted as DIWSTRT does */
 #define XN 368
 #define EDGE 64                         /* room before and behind the line for pixels nobody sees */
-typedef struct { uint16_t pos, ctl; uint8_t a[8], b[8], w, armed, shown; } rsprite;
+typedef struct { uint8_t a[8] __attribute__((aligned(4))), b[8]; uint16_t pos, ctl; uint8_t w, armed, shown; } rsprite;
 static struct {
     uint16_t con0, con1, con2, con3, con4, clxcon;
-    uint32_t rgb[256];
+    uint32_t rgb[256], sum;             /* sum: changes with each colour, and is the same again when the colours are */
     uint16_t c565[256];                 /* rgb for the frame buffer */
     uint16_t loct[256];                 /* as written, for reading back */
     rsprite s[8];
@@ -37,13 +37,18 @@ uint32_t lisa_color(unsigned r)
     if (!(R.con2 & 0x100)) return 0xFFFF;
     { uint32_t c = R.rgb[(r - 0x180) / 2 + (R.con3 >> 13) * 32]; if (R.con3 & 0x200) return (c >> 8 & 0xF00) | (c >> 4 & 0xF0) | (c & 15); return (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); }
 }
+/* colours that change their places must give another sum */
+static inline uint32_t SUM(unsigned i, uint32_t c) { uint32_t x = (c + 1 + (i << 24)) * 0x9E3779B1u; x ^= x >> 16; return x * 0x85EBCA6Bu; }
 static void apply(unsigned r, unsigned v)
 {
     if (r >= 0x180 && r < 0x1C0) {
         unsigned i = (r - 0x180) / 2 + (R.con3 >> 13) * 32;
         uint32_t c = (v & 0xF00) << 8 | (v & 0xF0) << 4 | (v & 15);
         if (R.con3 & 0x200) c |= R.rgb[i] & 0xF0F0F0; else c |= c << 4;
-        if (R.rgb[i] != c) { R.rgb[i] = c; R.c565[i] = to565(c); fb_changed = 1; }
+        if (R.rgb[i] != c) {
+            R.sum += SUM(i, c) - SUM(i, R.rgb[i]);
+            R.rgb[i] = c; R.c565[i] = to565(c);
+        }
         return;
     }
     switch (r) {
@@ -93,7 +98,7 @@ void lisa_catch_up(int h)
 }
 
 /* ---- planes to pixels. Those of `set` (a bit each) go to out, one byte a pixel */
-static void chunky(uint8_t *out, unsigned set, int bytes)
+static void __attribute__((noinline)) chunky(uint8_t *out, unsigned set, int bytes)
 {
     const uint8_t *p[8];
     int i, k = 0, sh[8];
@@ -138,6 +143,118 @@ static void chunky(uint8_t *out, unsigned set, int bytes)
         o[0] = x; o[1] = y;
     }
 }
+/* ---- what a pixel's number looks like: the colours themselves, or a table for the modes that count otherwise */
+static uint32_t tables;                 /* how many times it was made */
+static const uint16_t *colours(int bpu, int ehb)
+{
+    static uint16_t t[256]; static uint32_t sum_, key_ = 1;
+    unsigned x, dpf = R.con0 >> 10 & 1, xor = R.con4 >> 8;
+    uint32_t key;
+    (void)bpu;
+    if (!dpf && !ehb && !xor) return R.c565;
+    key = dpf << 1 | (unsigned)ehb << 2 | xor << 3 | (uint32_t)(R.con3 & 0x1C00) << 6 | (uint32_t)(R.con2 & 0x40) << 24;
+    if (key == key_ && sum_ == R.sum) return t;
+    key_ = key; sum_ = R.sum; tables++;
+    if (dpf) {
+        static const uint8_t ofs[8] = { 0, 2, 4, 8, 16, 32, 64, 128 };
+        unsigned o2 = ofs[R.con3 >> 10 & 7];
+        for (x = 0; x < 256; x++) {
+            unsigned a = (x & 1) | (x >> 1 & 2) | (x >> 2 & 4) | (x >> 3 & 8), b = (x >> 1 & 1) | (x >> 2 & 2) | (x >> 3 & 4) | (x >> 4 & 8);
+            t[x] = R.c565[R.con2 & 0x40 ? b ? b + o2 : a : a ? a : b ? b + o2 : 0];
+        }
+    } else for (x = 0; x < 256; x++) t[x] = ehb && x & 32 ? (uint16_t)(R.c565[x & 31] >> 1 & 0x7BEF) : R.c565[x ^ xor];
+    return t;
+}
+#define SWAP(a, b, s, m) (t = ((a) ^ (b) >> (s)) & (m), (a) ^= t, (b) ^= t << (s))
+/* 32 pixels of eight planes, or of the lower four: each byte of w[j] is one of the pixels j, j + 8, j + 16, j + 24 */
+static inline void __attribute__((always_inline)) turn(uint32_t *a, uint32_t *b, uint32_t *e, uint32_t *f)
+{
+    const uint32_t m3 = 0x33333333, m5 = 0x55555555; uint32_t t;
+    SWAP(*a, *e, 2, m3); SWAP(*b, *f, 2, m3); SWAP(*a, *b, 1, m5); SWAP(*e, *f, 1, m5);
+}
+static void __attribute__((noinline)) four_low(uint32_t *w, const uint32_t *const *p, int i)
+{
+    const uint32_t m = 0x0F0F0F0F; uint32_t a = p[3][i], b = p[2][i], e = p[1][i], f = p[0][i];
+    turn(&a, &b, &e, &f);
+    w[0] = a >> 4 & m; w[4] = a & m; w[1] = b >> 4 & m; w[5] = b & m; w[2] = e >> 4 & m; w[6] = e & m; w[3] = f >> 4 & m; w[7] = f & m;
+}
+static void __attribute__((noinline)) four(uint32_t *w, const uint32_t *const *p, int i)
+{
+    uint32_t a = p[7][i], b = p[6][i], e = p[5][i], f = p[4][i], h, m;
+    if (!(a | b | e | f)) { four_low(w, p, i); return; }
+    turn(&a, &b, &e, &f);
+    w[0] = a; w[1] = b; w[2] = e; w[3] = f;
+    a = p[3][i]; b = p[2][i]; e = p[1][i]; f = p[0][i];
+    turn(&a, &b, &e, &f);
+    m = 0x0F0F0F0F;
+    h = w[0]; w[0] = (h & ~m) | (a >> 4 & m); w[4] = (h & m) << 4 | (a & m);
+    h = w[1]; w[1] = (h & ~m) | (b >> 4 & m); w[5] = (h & m) << 4 | (b & m);
+    h = w[2]; w[2] = (h & ~m) | (e >> 4 & m); w[6] = (h & m) << 4 | (e & m);
+    h = w[3]; w[3] = (h & ~m) | (f >> 4 & m); w[7] = (h & m) << 4 | (f & m);
+}
+/* ---- a whole line at once: 32 pixels in each step, from the planes to their colours */
+static void __attribute__((noinline)) direct(uint16_t *o, int bytes, const uint16_t *c)
+{
+    static const uint32_t none[80];
+    static uint32_t even[8][64] __attribute__((aligned(32)));
+    const uint32_t *p[8];
+    int i, n = (bytes + 3) >> 2, k = L.planes;
+    for (i = 0; i < 8; i++) {
+        const uint8_t *q = ram + L.pt[i];
+        if (i >= k) { p[i] = none; continue; }
+        if (L.pt[i] + (uint32_t)bytes + 4 > CHIP_SIZE) q = ram;
+        if ((uintptr_t)q & 3) {
+            const uint16_t *a = (const uint16_t *)(const void *)q, *e = a + n * 2; uint16_t *d = (uint16_t *)(void *)even[i];
+            while (a < e) { d[0] = a[0]; d[1] = a[1]; d += 2; a += 2; }
+            p[i] = even[i];
+        } else p[i] = (const uint32_t *)(const void *)q;
+    }
+    if (k <= 4 && !((uintptr_t)o & 2)) {
+        /* two pixels are one of 256: a table of pairs, if the colours stay for a while */
+        static uint32_t pair[256], sum_ = 1, of; static int calm; const uint32_t now_ = c == R.c565 ? 0 : tables;
+        if (sum_ != R.sum || of != now_) { sum_ = R.sum; of = now_; calm = 0; }
+        else if (++calm == 1) { uint32_t *d = pair; int j; for (i = 0; i < 16; i++) { uint32_t a = c[i]; for (j = 0; j < 16; j++) *d++ = a | (uint32_t)c[j] << 16; } }
+        if (calm) {
+            const uint32_t *p0 = p[0], *p1 = p[1], *p2 = p[2], *p3 = p[3], m = 0x0F0F0F0F; uint32_t *d = (uint32_t *)(void *)o;
+            for (; n--; d += 16) {
+                uint32_t a = *p3++, b = *p2++, e = *p1++, f = *p0++, t; int j;
+                SWAP(a, e, 2, 0x33333333u); SWAP(b, f, 2, 0x33333333u); SWAP(a, b, 1, 0x55555555u); SWAP(e, f, 1, 0x55555555u);
+                { uint32_t w[4] = { (a & ~m) | (b >> 4 & m), (e & ~m) | (f >> 4 & m), (a & m) << 4 | (b & m), (e & m) << 4 | (f & m) };
+                  uint32_t *d0 = d + 4, *d1 = d + 8, *d2 = d + 12, *d3 = d + 16;
+                  for (j = 4; j--; ) { uint32_t v = w[j]; *--d0 = pair[v & 255]; v >>= 8; *--d1 = pair[v & 255]; v >>= 8; *--d2 = pair[v & 255]; *--d3 = pair[v >> 8]; } }
+            }
+            return;
+        }
+    }
+    for (i = 0; i < n; i++, o += 32) {
+        uint32_t w[8]; int j;
+        if (k > 4) four(w, p, i); else four_low(w, p, i);
+        { uint16_t *d0 = o + 8, *d1 = o + 16, *d2 = o + 24, *d3 = o + 32; const uint32_t *q = w + 8;
+          for (j = 8; j--; ) { uint32_t v = *--q; *--d0 = c[(uint8_t)v]; v >>= 8; *--d1 = c[(uint8_t)v]; v >>= 8; *--d2 = c[(uint8_t)v]; v >>= 8; *--d3 = c[v]; } }
+    }
+}
+/* ---- what a line is made of, as a number: is it the one that this texture has already? */
+static uint32_t sum_a, sum_b;
+#define ADD(v) (a = (a ^ (v)) * 0x9E3779B1u, b = (b << 1 | b >> 31) + a)
+static void __attribute__((noinline)) look_at_line(int bytes)
+{
+    uint32_t a = 1, b = 0; int i, k, n = (bytes + 3) >> 2;
+    ADD(R.sum); ADD((uint32_t)R.con0 << 16 | R.con1); ADD((uint32_t)R.con2 << 16 | R.con3); ADD((uint32_t)R.con4 << 16 | C.fmode);
+    ADD((uint32_t)C.diwstrt << 16 | C.diwstop); ADD((uint32_t)C.diwhigh << 16 | (uint32_t)L.window << 8 | C.diwhigh_set);
+    ADD((uint32_t)L.planes << 24 | (uint32_t)L.res << 20 | (uint32_t)L.unit << 12 | (uint32_t)L.ddf); ADD((uint32_t)L.bytes);
+    for (i = 0; i < L.n; i++) { ADD((uint32_t)L.e[i].h << 16 | L.e[i].r); ADD(L.e[i].v); }
+    for (i = 0; i < 8; i++) if (R.s[i].armed) {
+        const uint32_t *q = (const uint32_t *)(const void *)R.s[i].a;
+        ADD((uint32_t)R.s[i].pos << 16 | R.s[i].ctl); ADD((uint32_t)i << 8 | R.s[i].w); ADD(q[0]); ADD(q[1]); ADD(q[2]); ADD(q[3]);
+    }
+    for (k = 0; k < L.planes; k++) {
+        const uint8_t *q = ram + L.pt[k];
+        if (L.pt[k] + (uint32_t)bytes + 4 > CHIP_SIZE) q = ram;
+        if ((uintptr_t)q & 3) { const uint16_t *w = (const uint16_t *)(const void *)q; for (i = 0; i < n * 2; i++) ADD(w[i]); }
+        else { const uint32_t *w = (const uint32_t *)(const void *)q; for (i = 0; i < n; i++) ADD(w[i]); }
+    }
+    sum_a = a; sum_b = b;
+}
 /* the delay of a playfield in pixels of the output */
 static int delay(unsigned c, int z, int r)
 {
@@ -147,10 +264,18 @@ static int delay(unsigned c, int z, int r)
 }
 static void sprites_draw(uint16_t *out, int r, int raw0, int from, int to);
 
+static void used_area(int y)
+{
+    int hs = C.diwstrt & 255, he = (C.diwstop & 255) | 256;
+    if (C.diwhigh_set) { hs |= C.diwhigh << 3 & 256; he = (C.diwstop & 255) | (C.diwhigh >> 5 & 256); }
+    hs -= X0; he -= X0; if (hs < 0) hs = 0; if (he > XN) he = XN;
+    if (y < fb_y0) fb_y0 = y; if (y + 1 > fb_y1) fb_y1 = y + 1;
+    if (hs < fb_x0) fb_x0 = hs; if (he > fb_x1) fb_x1 = he;
+}
 static int row_of(void) { return vpos - (ntsc ? 18 : 28); }
 void lisa_line(void)
 {
-    int y = row_of(), r, i, x, blank = 0, wx0, wx1, have = 0;
+    int y = row_of(), r, i, x, blank = 0, wx0, wx1, have = 0, touch;
     uint16_t *out;
     uint8_t *px = pix + EDGE * 2;
     nvis = 0; memset(shown_to, 0, sizeof shown_to);
@@ -161,14 +286,22 @@ void lisa_line(void)
         if (s->armed) { memcpy(R.s[i].a, s->a, 8); memcpy(R.s[i].b, s->b, 8); R.s[i].w = s->w; R.s[i].armed = 1; s->armed = 0; }
         else if (dmacon & 0x20) R.s[i].armed = 0;
     }
-    if (y < 0 || y >= FB_H || y >= (ntsc ? 240 : FB_H) || fb_skip || !fb) {
+    if (y < 0 || y >= FB_H || y >= (ntsc ? 240 : FB_H) || fb_skip) {
         for (i = 0; i < L.n; i++) { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, 2000); else apply(g, L.e[i].v); }
         return;
     }
     r = 1;
     if (L.planes && L.res) r = 2;
-    out = fb + y * FB_W;
-    if (fb_wide[y] != r) fb_wide[y] = (uint8_t)r;
+    touch = clx_read && frames - clx_read < 50;
+    if (!touch) {
+        look_at_line(L.window ? L.bytes : 0);
+        if (video_known(y, sum_a, sum_b)) {                     /* nothing to draw, but what was written counts for the next one */
+            for (i = 0; i < L.n; i++) { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, 2000); else apply(g, L.e[i].v); }
+            if (L.planes && L.window) used_area(y);
+            return;
+        }
+    } else video_known(y, 0, 0);
+    out = LINE;
     if (y + 1 > fb_lines) fb_lines = y + 1;
     /* where the window is open, in pixels of the output */
     {
@@ -179,13 +312,38 @@ void lisa_line(void)
         if (!L.window || wx1 < wx0) wx0 = wx1 = 0;
     }
     if (L.planes && L.window) {
-        int u = L.unit, start = ((L.ddf - 0x18 + u - 1) / u * u + 0x18) * 2 + 17 - X0, d1 = delay(0, 0, r), d2, bytes = L.bytes, at, most;
+        int u = L.unit, start = ((L.ddf - 0x18 + u - 1) / u * u + 0x18) * 2 + 17 - X0, d1 = delay(0, 0, r), d2, bytes = L.bytes, at, most, fast;
         unsigned c1 = R.con1;
         for (i = 0; i < L.n && L.e[i].h * 2 < L.ddf * 2 + 16; i++) if (L.e[i].r == 0x102) c1 = L.e[i].v;
         d1 = delay((c1 & 0x0F) | (c1 & 0x0C00) | (c1 & 0x300), 0, r); d2 = delay((c1 >> 4 & 0x0F) | (c1 >> 4 & 0x0C00) | (c1 >> 4 & 0x300), 0, r);
         if (L.res == 1 && u == 8) start -= 8;                   /* its first pixels are there earlier */
         if (L.res == 2 && u == 8) start -= 12;
         start *= r;
+        fast = !touch && L.res < 2 && (d1 == d2 || L.planes < 2) && !(R.con0 & 0x800) && start + d1 > -192;
+        for (i = 0; fast && i < L.n; i++) { unsigned g = L.e[i].r; if ((g >= 0x140 && g < 0x180) || (L.e[i].h * 2 + 1 - X0) * r < wx1) fast = 0; }
+        for (i = 0; fast && i < 8; i++) if (R.s[i].armed) fast = 0;
+        if (fast && (R.con0 >> 12 & 7 || R.con0 & 16) && !((R.con3 & 0x20) && (R.con0 & 1))) {
+            /* the whole line in one go */
+            int bpu = (R.con0 >> 12 & 7) | (R.con0 >> 1 & 8); const uint16_t *t = colours(bpu, bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6);
+            uint16_t bg = R.c565[0], none = t[0];
+            x = start + d1; most = (XN * r - x) / 8 + 1; if (bytes > most) bytes = most;
+            if (bytes > 0 && wx1 > wx0) {
+                direct(out + x, bytes, t);
+                for (i = wx0; i < x; i++) out[i] = none;
+                for (i = x + bytes * 8; i < wx1; i++) out[i] = none;
+            } else for (i = wx0; i < wx1; i++) out[i] = none;
+            for (i = 0; i < wx0; i++) out[i] = bg;
+            for (x = wx1, i = 0; ; i++) {                       /* behind the window the ground may still change */
+                int to = i < L.n ? (L.e[i].h * 2 + 1 - X0) * r : XN * r;
+                if (to > XN * r) to = XN * r;
+                bg = (R.con3 & 0x20) && (R.con0 & 1) ? 0 : R.c565[0];
+                for (; x < to; x++) out[x] = bg;
+                if (i == L.n) break;
+                apply(L.e[i].r, L.e[i].v);
+            }
+            used_area(y); video_line(y, r, LINE);
+            return;
+        }
         if (L.res == 2) {                                       /* 1280 pixels: every second one */
             static uint8_t big[1280 + 1024] __attribute__((aligned(32)));
             if (bytes > 240) bytes = 240;
@@ -196,7 +354,7 @@ void lisa_line(void)
         } else {
             most = (XN * r + EDGE - start) / 8 + 1; if (bytes > most) bytes = most;
             if (bytes < 0) bytes = 0;
-            if (start < -EDGE) start = -EDGE;
+            if (start < -EDGE * r) start = -EDGE * r;
             /* the aligned place it is made at, then moved */
             {
                 static uint8_t line[XN * 2 + EDGE * 8] __attribute__((aligned(32)));
@@ -216,15 +374,14 @@ void lisa_line(void)
             }
         }
         have = 1;
-        if (y < fb_y0) fb_y0 = y; if (y + 1 > fb_y1) fb_y1 = y + 1;
-        if (wx0 / r < fb_x0) fb_x0 = wx0 / r; if (wx1 / r > fb_x1) fb_x1 = wx1 / r;
+        used_area(y);
     }
     /* the line in pieces: from one write to the next */
     {
         int e = 0, from = 0, w = XN * r, hy = 0;
         uint32_t ham = R.rgb[0];
         while (from < w || e < L.n) {
-            int to = w, a, b, bpu, ehb, dpf, xor;
+            int to = w, a, b, bpu, ehb, xor;
             while (e < L.n) {
                 int at = (L.e[e].h * 2 + 1 - X0) * r;
                 if (at > from && from < w) { to = at < w ? at : w; break; }
@@ -242,7 +399,7 @@ void lisa_line(void)
                 for (x = from; x < a; x++) out[x] = bg;
                 for (x = b; x < to; x++) out[x] = bg;
             }
-            dpf = R.con0 >> 10 & 1; xor = R.con4 >> 8;
+            xor = R.con4 >> 8;
             ehb = bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6;
             if (R.con0 & 0x800) {
                 int six = bpu <= 6;
@@ -256,18 +413,8 @@ void lisa_line(void)
                     else { if (k == 1) ham = (ham & 0xFFFF03) | d; else if (k == 2) ham = (ham & 0x03FFFF) | d << 16; else ham = (ham & 0xFF03FF) | d << 8; }
                     out[x] = to565(ham);
                 }
-            } else if (dpf) {
-                static uint8_t map1[256], map2[256]; static uint16_t col[256]; static int made;
-                static const uint8_t ofs[8] = { 0, 2, 4, 8, 16, 32, 64, 128 };
-                int o2 = ofs[R.con3 >> 10 & 7];
-                if (!made) { for (x = 0; x < 256; x++) { map1[x] = (uint8_t)((x & 1) | (x >> 1 & 2) | (x >> 2 & 4) | (x >> 3 & 8)); map2[x] = (uint8_t)((x >> 1 & 1) | (x >> 2 & 2) | (x >> 3 & 4) | (x >> 4 & 8)); } made = 1; }
-                (void)col;
-                if (R.con2 & 0x40) for (x = a; x < b; x++) { unsigned v = px[x], p = map2[v]; out[x] = R.c565[p ? p + (unsigned)o2 : map1[v]]; }
-                else for (x = a; x < b; x++) { unsigned v = px[x], p = map1[v]; out[x] = R.c565[p ? p : map2[v] ? map2[v] + (unsigned)o2 : 0]; }
-            } else if (ehb) for (x = a; x < b; x++) { unsigned v = px[x]; out[x] = v & 32 ? (uint16_t)(R.c565[v & 31] >> 1 & 0x7BEF) : R.c565[v]; }
-            else if (xor) for (x = a; x < b; x++) out[x] = R.c565[px[x] ^ xor];
-            else {
-                const uint16_t *c = R.c565; const uint8_t *q = px + a; uint16_t *o = out + a, *oe = out + b - 3;
+            } else {
+                const uint16_t *c = colours(bpu, ehb); const uint8_t *q = px + a; uint16_t *o = out + a, *oe = out + b - 3;
                 for (; o < oe; o += 4, q += 4) { o[0] = c[q[0]]; o[1] = c[q[1]]; o[2] = c[q[2]]; o[3] = c[q[3]]; }
                 for (oe += 3; o < oe; ) *o++ = c[*q++];
             }
@@ -276,6 +423,7 @@ void lisa_line(void)
     }
     for (i = 0; i < 8; i++) { int at = (R.s[i].pos & 255) << 1 | (R.s[i].ctl & 1); if (R.s[i].armed && at >= shown_to[i]) show(i, 2000); }
     if (nvis) sprites_draw(out, r, have, L.window ? wx0 : 0, L.window ? wx1 : 0);
+    video_line(y, r, LINE);
 }
 static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
 {

@@ -1,0 +1,74 @@
+diff --git a/arch/m68k-amiga/expansion/configchain.c b/arch/m68k-amiga/expansion/configchain.c
+index b2f12c1f..b774e01b 100644
+--- a/arch/m68k-amiga/expansion/configchain.c
++++ b/arch/m68k-amiga/expansion/configchain.c
+@@ -440,7 +440,7 @@ static void detectexpram(struct ExpansionBase *ExpansionBase)
+                     }
+                     else
+                         AddTail(&boardChunks, &memChunk->bmc_Node);
+-                    break;
++                    /* there may be more than one board */
+                 }
+             }
+             configDev->cd_Flags |= CDF_PROCESSED;
+diff --git a/rom/exec/alert.c b/rom/exec/alert.c
+index 19b85ed3..e874b737 100644
+--- a/rom/exec/alert.c
++++ b/rom/exec/alert.c
+@@ -166,6 +166,17 @@ void Exec_ExtAlert(ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR d
+      */
+     if (!usesystemalert)
+     {
++        /*
++         * CD32 on another machine: nobody is there to click a requester
++         * away. What the program can survive goes to the debug output only.
++         */
++        if (!(alertNum & AT_DeadEnd))
++        {
++            bug("[Exec] Alert %08lX at 0x%p ignored\n", (unsigned long)alertNum, location);
++            if (iet)
++                ResetETask(iet);
++            return;
++        }
+         alertNum = Exec_UserAlert(alertNum, SysBase);
+         if (!alertNum)
+         {
+diff --git a/rom/exec/semaphores.c b/rom/exec/semaphores.c
+index 60e8afdb..2b6bafd2 100644
+--- a/rom/exec/semaphores.c
++++ b/rom/exec/semaphores.c
+@@ -18,6 +18,9 @@ BOOL CheckSemaphore(struct SignalSemaphore *sigSem, struct TraceLocation *caller
+ {
+     /* TODO: Introduce AlertContext for this */
+ 
++    /* Kickstart does not check it, and programs that took over the machine run in supervisor mode
++     * (Blitz Basic's do) and call graphics.library and others all the time */
++#if !defined(__mc68000__) || DEBUG
+     if (KernelBase && KrnIsSuper())
+     {
+         /* FindTask() is called only here, for speedup */
+@@ -29,6 +32,7 @@ BOOL CheckSemaphore(struct SignalSemaphore *sigSem, struct TraceLocation *caller
+ 
+         return FALSE;
+     }
++#endif
+ 
+     /* Some m68k programs initialize semaphores manually, without setting up ln_Type */
+ #if !defined(__mc68000__) || DEBUG
+diff --git a/rom/graphics/allocbitmap.c b/rom/graphics/allocbitmap.c
+index 1e8fee69..119ac7a2 100644
+--- a/rom/graphics/allocbitmap.c
++++ b/rom/graphics/allocbitmap.c
+@@ -684,10 +684,10 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+                 if(flags & BMF_INTERLEAVED) {
+                     ULONG planeoffset = nbm->BytesPerRow;
+ 
+-                    if((nbm->Planes[plane++] = AllocRaster(sizex * depth, sizey)) != NULL) {
++                    if((nbm->Planes[plane++] = AllocRaster(planeoffset * 8 * depth, sizey)) != NULL) {
+                         if(clear)
+                             BltClear(nbm->Planes[0],
+-                                RASSIZE(sizex * depth, sizey), 1);
++                                RASSIZE(planeoffset * 8 * depth, sizey), 1);
+ 
+                         /* Interleave the planes within each scanline. */
+                         for(; plane < depth; plane++) {

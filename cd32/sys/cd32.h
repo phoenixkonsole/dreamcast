@@ -8,7 +8,7 @@
 
 #define CHIP_SIZE 0x200000u
 #ifndef FAST_SIZE
-#define FAST_SIZE 0x200000u             /* behind the chip memory; the board configures itself there */
+#define FAST_SIZE 0x600000u             /* behind the chip memory; two boards configure themselves there */
 #endif
 #ifndef RAM_SIZE
 #define RAM_SIZE (CHIP_SIZE + FAST_SIZE)
@@ -61,6 +61,7 @@ extern uint32_t frames;
 
 /* ---- the CPU: cpu.c */
 void cpu_reset(void);
+uint32_t jit_info(int what);             /* how many blocks, bytes, times that all was thrown away */
 void cpu_drop(void);                    /* all translated code */
 uint32_t blt_info(void);
 void cpu_top(uint32_t bytes);           /* so much memory there is, from 0 on */
@@ -96,12 +97,14 @@ void irq_update(void);
 void chip_line(void);                   /* EV_LINE */
 void copper_event(void);
 void blit_event(void);
-/* The picture: 565, FB_W wide, one line of the Amiga each; wide[y]: 2 when it has 736 pixels, else 1 (368) */
+/* The picture: 565, one line of the Amiga each, 736 pixels or 368 */
 #define FB_W 736
 #define FB_H 288
-extern uint16_t *fb;
-extern uint8_t fb_wide[FB_H];
-extern int fb_lines, fb_x0, fb_x1, fb_y0, fb_y1, fb_skip, fb_changed;    /* x0-y1: what the display windows used; skip: do not draw */
+extern int fb_lines, fb_x0, fb_x1, fb_y0, fb_y1, fb_skip;           /* x0-y1: what the display windows used; skip: do not draw */
+/* the front end's: line y, r * 368 pixels of it; the 32 bytes before and behind it may be read. And before that:
+ * does the picture that is made have the line of this number already? If not it gets it now */
+void video_line(int y, int r, const uint16_t *pixels);
+int video_known(int y, uint32_t a, uint32_t b);
 void serial_out(int c);                 /* the front end's: AROS tells here what goes wrong */
 void video_frame(void);                 /* the front end's: a picture is ready */
 

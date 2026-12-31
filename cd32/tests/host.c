@@ -1,5 +1,5 @@
 /* The CD32 on the PC: runs a disc without a screen, writes pictures and sound.
- *   host ROMDIR DISC.cue|.iso|- [-n frames] [-s 100,200] [-S every] [-o out] [-k "120:red 200-260:right"] [-a sound.wav] [-f disk.adf] [-F] [-N] [-v]
+ *   host ROMDIR DISC.cue|.iso|- [-n frames] [-s 100,200] [-S every] [-o out] [-k "120:red 200-260:right"] [-a sound.wav] [-f disk.adf] [-F 0|1|2] [-N] [-v]
  * -F: without fast memory; -N: NTSC; -m: port 1 is a mouse; -c 500:other.cue changes the CD; -v tells where the CPU is */
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +11,9 @@
 #include "../sys/disc.h"
 static uint8_t mem[RAM_SIZE + 64] __attribute__((aligned(64))), r0[ROM_SIZE], r1[ROM_SIZE];
 uint8_t *ram = mem, *rom = r0, *ext = r1;
-static uint16_t pic[FB_W * FB_H];
+static uint16_t pic[FB_W * FB_H]; static uint8_t fb_wide[FB_H]; static uint32_t known[FB_H][2]; unsigned lines_same, lines_drawn;
+void video_line(int y, int r, const uint16_t *p) { memcpy(pic + y * FB_W, p, (size_t)r * 736); fb_wide[y] = (uint8_t)r; lines_drawn++; }
+int video_known(int y, uint32_t a, uint32_t b) { if (!getenv("ALL") && known[y][0] == a && known[y][1] == b && b) { lines_same++; return 1; } known[y][0] = a; known[y][1] = b; return 0; }
 static const char *out = "."; static int shots[256], nshots, every;
 static struct { int from, to; uint32_t pad; int key, port, dx, dy; } K[256]; static int nk;
 
@@ -60,7 +62,7 @@ void cd32_trace(unsigned pc)
     static unsigned ring[256], at; static int done; unsigned i;
     ring[at++ & 255] = pc;
     if (done) return;
-    { static unsigned bp = ~0u; if (bp == ~0u) { const char *e = getenv("BP"); bp = e ? (unsigned)strtoul(e, NULL, 16) : 0; } if (bp && pc == bp) { fprintf(stderr, "bp %x", pc); for (i = 0; i < 16; i++) fprintf(stderr, " %08x", cpu_reg((int)i)); fprintf(stderr, " stack"); for (i = 0; i < 6; i++) fprintf(stderr, " %08x", bus_r(cpu_reg(15) + i * 4, 4)); fputc('\n', stderr); } }
+    { static unsigned bp = ~0u; if (bp == ~0u) { const char *e = getenv("BP"); bp = e ? (unsigned)strtoul(e, NULL, 16) : 0; } if (bp && pc == bp) { fprintf(stderr, "bp %x", pc); for (i = 0; i < 16; i++) fprintf(stderr, " %08x", cpu_reg((int)i)); fprintf(stderr, " stack"); for (i = 0; i < 6; i++) fprintf(stderr, " %08x", bus_r(cpu_reg(15) + i * 4, 4)); fputc('\n', stderr); if (getenv("STR")) { uint32_t a = cpu_reg(atoi(getenv("STR"))) & 0xFFFFFF, k; fputs(" string ", stderr); for (k = 0; k < 60 && a + k < RAM_SIZE && ram[a + k]; k++) fputc(ram[a + k], stderr); fputc('\n', stderr); } if (getenv("RING")) goto dump; } }
     { static int at_f = -1; if (at_f < 0) { const char *e = getenv("AT"); at_f = e ? atoi(e) : 0; } if (at_f && frames >= (unsigned)at_f) goto dump; }
     if (pc == 0xF800E0 && frames > 5) goto dump;
     if (pc >= 0xF80000 && pc < 0x1000000) return; if (pc >= 0xE00000 && pc < 0xE80000) return; if (pc < RAM_SIZE) return;
@@ -94,7 +96,7 @@ int main(int n, char **v)
 {
     int i, last = 600, verbose = 0, swap_at = 0; FILE *snd = NULL; long total = 0; const char *other = NULL; clock_t t0;
     static int16_t s[4096]; static uint8_t disk[901120];
-    if (n < 3) { fprintf(stderr, "host ROMDIR DISC [-n frames] [-s 100,200] [-S every] [-o dir] [-k keys] [-a wav] [-f adf] [-F] [-N] [-m] [-c frame:disc]\n"); return 2; }
+    if (n < 3) { fprintf(stderr, "host ROMDIR DISC [-n frames] [-s 100,200] [-S every] [-o dir] [-k keys] [-a wav] [-f adf] [-F 0|1|2] [-N] [-m] [-c frame:disc]\n"); return 2; }
     for (i = 3; i < n; i++) switch (v[i][1]) {
         case 'n': last = atoi(v[++i]); break;
         case 's': { char *t = strtok(v[++i], ","); for (; t; t = strtok(NULL, ",")) shots[nshots++] = atoi(t); break; }
@@ -103,7 +105,7 @@ int main(int n, char **v)
         case 'k': keys(v[++i]); break;
         case 'a': snd = fopen(v[++i], "wb"); fseek(snd, 44, SEEK_SET); break;
         case 'f': { FILE *f = fopen(v[++i], "rb"); if (f && fread(disk, 1, sizeof disk, f)) { floppy_on = 1; floppy_insert(disk, sizeof disk); fclose(f); } break; }
-        case 'F': fast_on = 0; break;
+        case 'F': fast_on = atoi(v[++i]); break;
         case 'N': ntsc = 1; break;
         case 'm': pad_is_mouse = 1; break;
         case 'c': swap_at = atoi(v[++i]); other = strchr(v[i], ':') + 1; break;
@@ -111,7 +113,6 @@ int main(int n, char **v)
     }
     if (!load(v[1], "aros-rom.bin", rom) || !load(v[1], "aros-ext.bin", ext)) return 1;
     if (strcmp(v[2], "-") && !disc_open(v[2])) { fprintf(stderr, "no disc %s\n", v[2]); return 1; }
-    fb = pic;
     machine_reset();
     t0 = clock();
     while ((int)frames < last) {
@@ -133,6 +134,6 @@ int main(int n, char **v)
         uint32_t b = (uint32_t)total * 4, h[11] = { 0x46464952, b + 36, 0x45564157, 0x20746D66, 16, 0x00020001, SOUND_HZ, SOUND_HZ * 4, 0x00100004, 0x61746164, b };
         rewind(snd); fwrite(h, 4, 11, snd); fclose(snd);
     }
-    fprintf(stderr, "%u frames in %.1f s\n", frames, (double)(clock() - t0) / CLOCKS_PER_SEC);
+    fprintf(stderr, "%u frames in %.1f s, lines drawn %u, the same %u\n", frames, (double)(clock() - t0) / CLOCKS_PER_SEC, lines_drawn, lines_same);
     return 0;
 }
