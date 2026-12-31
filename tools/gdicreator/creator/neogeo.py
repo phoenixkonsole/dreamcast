@@ -87,7 +87,7 @@ def _set(names) -> dict[tuple[str, int], str] | None:
         if r:
             found.setdefault(r, n)
     have = {k for k, _ in found}
-    return found if {"p", "c"} <= have and ("m" in have or "s" in have) else None
+    return found if "p" in have and ("s" in have or {"c", "m"} <= have) else None     # small demos have letters only
 
 
 def _look_zip(path: str) -> list[Game]:
@@ -248,12 +248,11 @@ def _parts(game: Game) -> Parts:
     else:
         v1, v2 = b"".join(get(n) for n in kinds["v"]), b""
     c, planes = b"", {i: n for (q, i), n in roles.items() if q == "c"}
-    for i in range(1, max(planes) + 1, 2):
+    for i in range(1, max(planes, default=0) + 1, 2):
         if i in planes and i + 1 in planes:
             c += _pair(get(planes[i]), get(planes[i + 1]))
-    first = kinds["c"][0]
-    if not c:                                   # one file with all, already put together
-        c = get(first)
+    if not c:                                   # one file with all, already put together; or none
+        c = (get(kinds["c"][0]) if planes else b"") or bytes(0x10000)
     s = b"".join(get(n) for n in kinds["s"]) or bytes(0x20000)
     m = b"".join(get(n) for n in kinds["m"]) or bytes(0x20000)
     return Parts(p, s, m, v1, v2, c, int.from_bytes(p[0x108:0x10A], "little") if len(p) > 0x110 else 0)
