@@ -8,7 +8,7 @@ OUT  := ../build/threedo
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(SWAP),'-DSWAP="$(SWAP)"') $(if $(GAME),-DGAME=$(GAME)) $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused -Wno-parentheses -Wno-incompatible-pointer-types -MMD -MP \
-	-ffunction-sections -fdata-sections -Isys -Iengine/opera -Iengine/opera/compat
+	-DFAST_CELS_ONLY -ffunction-sections -fdata-sections -Isys -Iengine/opera -Iengine/opera/compat
 SRC  := $(filter-out sys/arm_plain.c,$(wildcard sys/*.c)) $(wildcard engine/opera/*.c)
 OBJS := $(patsubst %.c,$(OBJ)/%.o,$(notdir $(SRC)))
 ELF  := $(OUT)/threedo$(NAME).elf

@@ -151,6 +151,7 @@ static void menu(void) {
 
 /* ---- the machine */
 static void *callback(int cmd, void *data) { if(cmd == EXT_DSP_TRIGGER) sound_sample(opera_dsp_loop()); return NULL; }
+extern int arm_jit_blocks, arm_jit_drops, dsp_jit_blocks;
 static uint8_t rom[ROM1_SIZE];
 static void power_on(void) {
     static int again;
@@ -238,8 +239,8 @@ int main(void) {
 #ifdef STATS
         if(field % 60 == 0) {
             uint64_t n = timer_us_gettime64();
-            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, sound ahead %d late %d, disc %lu waits %lu\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
-                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, sound_stats.lead, sound_stats.late, (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits);
+            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, sound ahead %d late %d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
+                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, sound_stats.lead, sound_stats.late, (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
             second = n; busy = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
         }
 #endif

@@ -734,6 +734,11 @@ opera_madam_state_load(const void     *buf_,
 #define PACKED   true
 #define UNPACKED false
 
+static void    cel_draw(void); /* the port's own, at the end of this file */
+static int     g_plut_changed;
+#ifndef FAST_CELS_ONLY
+int            opera_madam_plain_cels;
+#endif
 static bool    TestInitVisual(bool const packed);
 static bool    InitLineMap(void);
 static void    InitScaleMap(void);
@@ -1195,7 +1200,13 @@ LoadPLUT(uint32_t pnt_,
   int i;
 
   for(i = 0; i < n_; i++)
-    MADAM.PLUT[i] = opera_mem_read16((((pnt_ >> 1) + i)) << 1);
+    {
+      uint16_t const c = opera_mem_read16((((pnt_ >> 1) + i)) << 1);
+      if(MADAM.PLUT[i] == c)
+        continue;
+      MADAM.PLUT[i]  = c;
+      g_plut_changed = 1;
+    }
 }
 
 void
@@ -1412,12 +1423,19 @@ opera_madam_cel_handle(void)
       if(flag_is_set(CCBFLAGS,CCB_SKIP))
         continue;
 
+#ifndef FAST_CELS_ONLY
+      if(opera_madam_plain_cels)
+        {
       if(flag_is_set(CCBFLAGS,CCB_PACKED))
         DrawPackedCel();
       else if(flag_is_set(PRE1,PRE1_LRFORM) && (BPP[PRE0 & PRE0_BPP_MASK] == 16))
         DrawLRCel();
       else
         DrawLiteralCel();
+          continue;
+        }
+#endif
+      cel_draw();
     }
 
   clr_flag(STATBITS,SPRON);
@@ -3688,3 +3706,5 @@ TexelDrawArbitrary(uint16_t curpix_,
 
   return result;
 }
+
+#include "../../sys/cel.h"

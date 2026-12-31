@@ -1,0 +1,409 @@
+/* The cel engine of the 3DO, made fast. Part of opera_madam.c, takes the place of DrawPackedCel, DrawLiteralCel and DrawLRCel.
+ *
+ * What the pixel processor does is the same for each of the three colours and depends on little: so its results stand in tables
+ * (struct prog, one for each half of PIXC), and a source pixel becomes a finished "ent" once per row:
+ *     bit 31        transparent
+ *     bit 30 = 0    the 16 bits for the frame buffer
+ *     bit 30 = 1    has to be mixed with what is there, by the program of half bit 29; bit 28 and 27: bits 15 and 0 of the result.
+ *                   Below that the part of this pixel, spread so that sums fit: blue 0-5, green 10-15, red 21-26
+ * Then short loops put the row where it belongs. host/cel_test.c compares it with Opera's own way of drawing. */
+#define ENT_SKIP 0x80000000u
+#define ENT_UNSET 0xC0000001u
+#define ENT_MIX 0x40000000u
+#define SPREAD 0x03E07C1Fu
+#define OVER5 0x04008020u                                     /* the bit above each spread colour */
+#define ROOM 4096
+enum { P_PLAIN, P_ADD, P_SUB, P_BUS, P_FRAME, P_SLOW };       /* no frame; cel + frame; cel - frame; frame - cel; frame alone; anything */
+struct prog { uint32_t key, used; uint8_t kind, mul, sh, half; uint32_t mask; uint8_t tab[8][32]; };
+static struct prog g_progs[16]; static uint32_t g_prog_clock;
+static struct {
+    struct prog *p[2];
+    uint32_t key[6];
+    uint32_t vand, vor; uint8_t vh, black, pixc_h, swap, bgnd, lsb_shift, lsb_mask, identity;
+    uint32_t lut[256];
+    int lut_ready;
+} cel;
+static uint32_t g_ent[ROOM + 64] __attribute__((aligned(32))), g_wide[1100] __attribute__((aligned(32)));
+static int g_plut_changed = 1;
+
+/* PPROC for one colour (the bit XTEND changes nothing there, so not here either). in: 5 bits of the cel, f: of the frame, m: of the pixel's own multiplier */
+static int channel(uint32_t x, uint32_t flags, int in, int f, int m) {
+    int av = x >> 1 & 31, use = !!(flags & CCB_USEAV), neg = use && av & 1, noclip = use && av & 4, dv3 = use ? av >> 3 : 0;
+    int s2 = x >> 6 & 3, dv1 = x >> 8 & 3, mxf = x >> 10 & 7, ms = x >> 13 & 3, i1 = x >> 15 & 1 ? f : in; int8_t c1, c2, a, b;
+    c2 = s2 == 0 ? 0 : s2 == 1 ? av >> dv3 : s2 == 2 ? f >> dv3 : in >> dv3;
+    c1 = PSCALAR[ms == 0 ? mxf : ms == 1 ? m : in >> 2][ms == 2 ? in & 3 : dv1][i1];
+    a = c1 & (int8_t)PXOR1; c1 &= (int8_t)PXOR2;
+    b = neg ? c2 ^ 0xFF : c2 ^ c1;
+    c2 = (a + b + neg) >> (x & 1);
+    if(!noclip) c2 = c2 < 0 ? 0 : c2 > 31 ? 31 : c2;
+    return c2 & 31;
+}
+static struct prog *program(uint32_t x) {
+    uint32_t key = x | (CCBFLAGS & (CCB_USEAV | CCB_PXOR)) << 8 | 0x80000000; struct prog *p = g_progs; int i, m, v;
+    for(i = 0; i < 16; i++) { if(g_progs[i].key == key) { g_progs[i].used = ++g_prog_clock; return g_progs + i; } if(g_progs[i].used < p->used) p = g_progs + i; }
+    p->key = key; p->used = ++g_prog_clock; cel.lut_ready = 0;
+    int s1 = x >> 15 & 1, s2 = x >> 6 & 3, ms = x >> 13 & 3, dv1 = x >> 8 & 3, mxf = x >> 10 & 7, av = x >> 1 & 31, use = !!(CCBFLAGS & CCB_USEAV);
+    int neg = use && av & 1, odd = (CCBFLAGS & CCB_PXOR) || (use && av & 4), dv3 = use ? av >> 3 : 0, most = 0;
+    p->half = x & 1; p->mul = 1; p->sh = 0;
+    if(!s1 && s2 != 2) p->kind = P_PLAIN;
+    else if(s1 && ms == 0 && (s2 == 0 || s2 == 2)) p->kind = P_FRAME;          /* also with clipping off, exclusive or and the like */
+    else if(odd) p->kind = P_SLOW;
+    else if(!s1) { p->kind = neg ? P_SUB : P_ADD; p->sh = dv3; }
+    else if(ms == 0) { p->kind = neg ? P_BUS : P_ADD; p->mul = mxf + 1; p->sh = PDV(dv1); }
+    else p->kind = P_SLOW;
+    if(p->kind == P_ADD || p->kind == P_SUB || p->kind == P_BUS) {
+        if((31 * p->mul) >> p->sh > 62) p->kind = P_SLOW;
+        for(m = 0; m < 8; m++) for(v = 0; v < 32; v++) {
+            int a = !s1 ? PSCALAR[ms == 0 ? mxf : ms == 1 ? m : v >> 2][ms == 2 ? v & 3 : dv1][v] : s2 == 0 ? 0 : s2 == 1 ? av >> dv3 : v >> dv3;
+            if(a > most) most = a;
+            p->tab[m][v] = a;
+        }
+        if(most > 62) p->kind = P_SLOW;
+        m = (31 * p->mul) >> p->sh; m |= m >> 1; m |= m >> 2; m |= m >> 4; p->mask = m | m << 10 | m << 21;
+    }
+    if(p->kind == P_PLAIN) for(m = 0; m < 8; m++) for(v = 0; v < 32; v++) p->tab[m][v] = channel(x, CCBFLAGS, v, 0, m);
+    if(p->kind == P_FRAME) for(v = 0; v < 32; v++) p->tab[0][v] = channel(x, CCBFLAGS, 0, v, 0);
+    return p;
+}
+static uint32_t ent_of(uint32_t pres, uint32_t amv) {
+    uint32_t vh, p, v, h, half; const struct prog *g;
+    if(!(pres & 0x7FFF) && !cel.bgnd) return ENT_SKIP;
+    vh = cel.vh ? pres & 0x8001 : CEL_ORIGIN_VH_VALUE;
+    if(cel.swap) vh = vh >> 15 | (vh & 1) << 15;
+    vh = (vh & cel.vand) | cel.vor;
+    p = (pres & ~1u) | (pres >> cel.lsb_shift & cel.lsb_mask);
+    p = (p | pproj.pmodeORmask) & pproj.pmodeANDmask;
+    half = p >> 15 & 1; g = cel.p[half];
+    if(g->kind == P_SLOW) return ENT_MIX | half << 29 | (vh & 0x8000) << 13 | (vh & 1) << 27 | amv << 16 | (p & 0xFFFF);
+    if(g->kind == P_PLAIN) {
+        uint32_t c = g->tab[amv >> 6 & 7][p >> 10 & 31] << 10 | g->tab[amv >> 3 & 7][p >> 5 & 31] << 5 | g->tab[amv & 7][p & 31];
+        if(!c && !cel.black) c = RGB15_NEAR_BLACK;
+        return (c & 0x7FFE) | vh | (cel.pixc_h ? c & 1 : 0);
+    }
+    if(g->kind == P_FRAME) return ENT_MIX | half << 29 | (vh & 0x8000) << 13 | (vh & 1) << 27;
+    return ENT_MIX | half << 29 | (vh & 0x8000) << 13 | (vh & 1) << 27
+        | g->tab[amv >> 3 & 7][p >> 5 & 31] << 21 | g->tab[amv >> 6 & 7][p >> 10 & 31] << 10 | g->tab[amv & 7][p & 31];
+}
+static uint32_t ent_code(uint32_t code) {                     /* of a pixel with up to 8 bits */
+    uint32_t t = PRE0 & PRE0_BPP_MASK, e;
+    if(t == PRE0_BPP_8) e = PRE0 & PRE0_LINEAR ? ent_of(MAPu8b[code], 0x49) : ent_of(MADAM.PLUT[code & 31], MAPc8bAMV[code]);
+    else if(t == PRE0_BPP_6) e = ent_of((MADAM.PLUT[code & 31] & 0x7FFF) | (code & 32) << 10, 0x49);
+    else e = ent_of(MADAM.PLUT[(pdec.plutaCCBbits >> 1) + code], 0x49);
+    return cel.lut[code] = e;
+}
+static inline uint32_t ent_16(uint32_t c) {
+    if(PRE0 & PRE0_LINEAR) return ent_of(c, 0x49);
+    return ent_of((MADAM.PLUT[c & 31] & 0x7FFF) | (c & 0x8000), c >> 5 & 0x1FF);
+}
+static void cel_setup(bool packed) {
+    uint32_t t = PRE0 & PRE0_BPP_MASK, k[6]; int i, lsb = packed ? (CECONTROL & PDCLSB_MASK) >> PDCLSB_SHIFT : (PRE1 & PRE1_TLLSB_MASK) >> PRE1_TLLSB_SHIFT;
+    k[0] = CCBFLAGS & 0xFFF & ~CCB_PACKED; k[1] = (PRE0 & (PRE0_LINEAR | PRE0_BPP_MASK)) | lsb << 8 | (PRE1 & PRE1_NOSWAP); k[2] = PIXC; k[3] = CECONTROL; k[4] = CEL_ORIGIN_VH_VALUE;
+    k[5] = 1;
+    if(memcmp(k, cel.key, sizeof k)) {
+        memcpy(cel.key, k, sizeof k); cel.lut_ready = 0;
+        cel.p[0] = program(PIXC & 0xFFFF); cel.p[1] = program(PIXC >> 16);
+        cel.vh = !!(CCBFLAGS & CCB_PLUTPOS); cel.black = !!(CCBFLAGS & CCB_NOBLK); cel.bgnd = !!(CCBFLAGS & CCB_BGND);
+        cel.swap = (CECONTROL & SWAPHV) && !(PRE1 & PRE1_NOSWAP);
+        cel.vand = 0x8001; cel.vor = 0; cel.pixc_h = 0;
+        if((CECONTROL & B15POS_MASK) == B15POS_0) cel.vand &= 1; else if((CECONTROL & B15POS_MASK) == B15POS_1) cel.vor |= 0x8000;
+        switch(CECONTROL & B0POS_MASK) { case B0POS_PIXC: cel.vand &= 0x8000; cel.pixc_h = 1; break; case B0POS_0: cel.vand &= 0x8000; break; case B0POS_1: cel.vor |= 1; }
+        cel.lsb_mask = !!lsb; cel.lsb_shift = lsb == 2 ? 4 : lsb == 3 ? 5 : 0;
+        /* plain copy of 16 bit pixels? */
+        cel.identity = 0;
+        if(cel.p[0]->kind == P_PLAIN && cel.p[1]->kind == P_PLAIN && cel.vh && !cel.swap && !(cel.pixc_h && lsb > 1)) {
+            for(i = 0; i < 32 && cel.p[0]->tab[1][i] == i && cel.p[1]->tab[1][i] == i; i++);
+            cel.identity = i == 32;
+            if(cel.pixc_h && lsb == 1) cel.vand |= 0x10000;     /* bit 0 stays, see row_16 */
+        }
+    }
+    if(t < PRE0_BPP_16 && (!cel.lut_ready || g_plut_changed)) {
+        int n = t == PRE0_BPP_8 ? 256 : t == PRE0_BPP_6 ? 64 : pdec.pixelBitsMask + 1;
+        if(n <= 16) for(i = 0; i < n; i++) ent_code(i); else for(i = 0; i < n; i++) cel.lut[i] = ENT_UNSET;
+        cel.lut_ready = 1; g_plut_changed = 0;
+    }
+}
+
+/* ---- source rows. bits: how far into the row */
+#define WORD_AT(a) ((const uint32_t *)(DRAM + ((a) & (PORT_RAM_BLOCK - 4))))
+static inline uint32_t look(uint32_t code) { uint32_t e = cel.lut[code]; return e == ENT_UNSET ? ent_code(code) : e; }
+static void row_16(uint32_t *e, const uint32_t *w, int odd, int step, int n) {     /* step 1: halves follow each other, 2: every word's half (odd) */
+    #define EACH(EXPR) \
+        if(step == 2) { int sh = odd ? 0 : 16; for(; n > 0; n--) { uint32_t c = *w++ >> sh & 0xFFFF; *e++ = EXPR; } } \
+        else { if(odd && n > 0) { uint32_t c = *w++ & 0xFFFF; *e++ = EXPR; n--; } \
+            for(; n > 1; n -= 2) { uint32_t v = *w++, c = v >> 16; __builtin_prefetch(w + 8); *e++ = EXPR; c = v & 0xFFFF; *e++ = EXPR; } \
+            if(n > 0) { uint32_t c = *w >> 16; *e++ = EXPR; } }
+    if((PRE0 & PRE0_LINEAR) && cel.identity) {
+        uint32_t keep = 0x7FFE | (cel.vand & 0x8001) | cel.vand >> 16, set = cel.vor, dark = cel.black ? 0 : RGB15_NEAR_BLACK, zero = cel.bgnd ? 0 : ENT_SKIP;
+        uint32_t lsb = cel.lsb_mask && !cel.lsb_shift ? 0x7FFF : 0x7FFE, fifth = cel.lsb_mask ? cel.lsb_shift ? 1 << cel.lsb_shift : 0 : 0;
+        /* black after the change of bit 0 is what the 3DO makes nearly black */
+        EACH((c & 0x7FFF) ? ((c & lsb) | (c & fifth)) ? (c & keep) | set : (c & keep & 0x8001) | dark | set
+             : zero ? zero : (c & keep & 0x8001) | dark | set)
+    } else EACH(ent_16(c))
+    #undef EACH
+}
+/* a stream of bits: a holds the next (left) bits at its top */
+#define STREAM_START(base, bits) const uint32_t *w = (base) + ((bits) >> 5); uint32_t a = *w++ << ((bits) & 31); int left = 32 - ((bits) & 31)
+#define TAKE(v, n) do { if(left > (n)) { v = a >> (32 - (n)); a <<= (n); left -= (n); } \
+    else { uint32_t n_ = *w++; int need_ = (n) - left; v = left ? a >> (32 - left) << need_ : 0; if(need_) { v |= n_ >> (32 - need_); a = n_ << need_; } else a = n_; left = 32 - need_; } } while(0)
+static void row_bits(uint32_t *e, const uint32_t *base, uint32_t bits, int bpp, int n) {
+    if(bpp == 8) {
+        const uint32_t *w = base + (bits >> 5); int k = bits >> 3 & 3; uint32_t v;
+        if(k) { v = *w++; for(; k < 4 && n > 0; k++, n--) *e++ = look(v >> (24 - k * 8) & 255); }
+        for(; n > 3; n -= 4) { v = *w++; __builtin_prefetch(w + 8); *e++ = look(v >> 24); *e++ = look(v >> 16 & 255); *e++ = look(v >> 8 & 255); *e++ = look(v & 255); }
+        if(n > 0) { v = *w; do { *e++ = look(v >> 24); v <<= 8; } while(--n); }
+        return;
+    }
+    STREAM_START(base, bits);
+    if(bpp == 4 && !(bits & 3)) {
+        for(; n > 0 && left < 32; n--, left -= 4) { if(!left) { a = *w++; left = 32; break; } *e++ = cel.lut[a >> 28]; a <<= 4; }
+        if(n > 0 && !left) { a = *w++; left = 32; }
+        for(; n >= 8; n -= 8, e += 8) {
+            e[0] = cel.lut[a >> 28]; e[1] = cel.lut[a >> 24 & 15]; e[2] = cel.lut[a >> 20 & 15]; e[3] = cel.lut[a >> 16 & 15];
+            e[4] = cel.lut[a >> 12 & 15]; e[5] = cel.lut[a >> 8 & 15]; e[6] = cel.lut[a >> 4 & 15]; e[7] = cel.lut[a & 15]; a = *w++;
+        }
+        for(; n > 0; n--, a <<= 4) *e++ = cel.lut[a >> 28];
+        return;
+    }
+    for(; n > 0; n--) { uint32_t c; TAKE(c, bpp); *e++ = look(c); }
+}
+static void row_lr(uint32_t *e, const uint32_t *w, int low, uint32_t bits, int bpp, int n) {        /* two rows side by side, as in the frame buffer */
+    int at = bits & 15, sh = low ? 0 : 16; w += bits >> 4;
+    for(; n > 0; n--) {
+        uint32_t v = (w[0] >> sh) << 16 | (w[1] >> sh & 0xFFFF);
+        *e++ = look(v << at >> (32 - bpp)); at += bpp; if(at >= 16) { at -= 16; w++; }
+    }
+}
+/* one row of a packed cel; the first ent is that of pixel start. Returns how many there are (at most room), *next: the next row */
+static int row_packed(uint32_t *e, uint32_t from, int bpp, int start, int room, uint32_t *next) {
+    const uint32_t *base = WORD_AT(from); uint32_t offset, end, skip = PRE0_SKIPX(PRE0) + start; int n = 0;
+    STREAM_START(base, 0);
+    TAKE(offset, bpp < 8 ? 8 : 16);
+    end = (offset + 2) * 32; if(next) *next = from + end / 8;
+    if(!e) return 0;
+    for(;;) {
+        uint32_t type, count, c; if((uint32_t)((w - base) * 32 - left) + 2 >= end) break;
+        TAKE(c, 8); type = c >> 6; count = (c & 63) + 1;
+        if(type == PACK_EOL) break;
+        if(skip) {
+            uint32_t k = skip < count ? skip : count, b; skip -= k; count -= k;
+            if(type == PACK_LITERAL) b = k * bpp; else b = type == PACK_PACKED && !count ? bpp : 0;
+            if(b) { b += (w - base) * 32 - left; w = base + (b >> 5); a = *w++ << (b & 31); left = 32 - (b & 31); }
+            if(!count) continue;
+        }
+        if((int)count > room - n) count = room - n;
+        if(type == PACK_TRANSPARENT) { do e[n++] = ENT_SKIP; while(--count); }
+        else if(type == PACK_PACKED) {
+            uint32_t v; TAKE(c, bpp); v = bpp == 16 ? ent_16(c) : look(c); do e[n++] = v; while(--count);
+        } else if(bpp == 16) do { TAKE(c, 16); e[n++] = ent_16(c); } while(--count);
+        else if(bpp == 8) do { TAKE(c, 8); e[n++] = look(c); } while(--count);
+        else do { TAKE(c, bpp); e[n++] = look(c); } while(--count);
+        if(n >= room) break;
+    }
+    return n;
+}
+
+/* ---- frame buffer */
+static uint8_t *g_from, *g_to; static int32_t g_rmod, g_wmod; static uint32_t g_drawn;
+static inline int32_t place(int x, int y, int mod) { return (y >> 1) * mod + ((y & 1) ? 0 : 2) + (x << 2); }
+static uint32_t mix_slow(uint32_t e, uint32_t f) {
+    uint32_t c = PPROC(e & 0xFFFF, f, e >> 16 & 0x1FF);
+    return (c & 0x7FFE) | (e >> 13 & 0x8000) | (cel.pixc_h ? c & 1 : e >> 27 & 1);
+}
+static inline uint32_t mix_end(uint32_t s, uint32_t e) {       /* spread colours to 15 bits, with the two bits of the cel */
+    uint32_t c = (s & 0x7C1F) | (s >> 16 & 0x3E0);
+    if(!c && !cel.black) c = RGB15_NEAR_BLACK;
+    return (c & 0x7FFE) | (e >> 13 & 0x8000) | (cel.pixc_h ? c & 1 : e >> 27 & 1);
+}
+static inline uint32_t mix(uint32_t e, uint32_t f, const struct prog *g, int kind) {
+    uint32_t s, o;
+    if(kind == P_SLOW) return mix_slow(e, f);
+    if(kind == P_FRAME) { s = g->tab[0][f >> 5 & 31] << 21 | g->tab[0][f >> 10 & 31] << 10 | g->tab[0][f & 31]; return mix_end(s, e); }
+    f = (f | f << 16) & SPREAD; f = (f * g->mul) >> g->sh & g->mask; e &= 0x07E0FC3F | ENT_MIX | 0x18000000;
+    if(kind == P_ADD) {
+        s = (e & 0x07E0FC3F) + f; if(g->half) s = s >> 1 & 0x07E0FC3F;
+        o = (s | s >> 1) & OVER5; s |= o - (o >> 5); return mix_end(s & SPREAD, e);
+    }
+    /* fields of 6 bits: borrow from a bit above them */
+    { uint32_t h = OVER5 << 1, x = e & 0x07E0FC3F, r = kind == P_SUB ? (x | h) - f : (f | h) - x, k = r & h; s = r & (k - (k >> 6)); }
+    if(g->half) s = s >> 1 & 0x03E07C1F; else { o = s & OVER5; s |= o - (o >> 5); }
+    return mix_end(s & SPREAD, e);
+}
+#define F16(p) (*(uint16_t *)(p))
+/* a row to the right (step 4) or left (-4) */
+static void across(const uint32_t *e, int n, int x, int y, int step) {
+    uint8_t *d = g_to + place(x, y, g_wmod); const uint8_t *s = g_from + place(x, y, g_rmod); intptr_t delta = s - d; const uint32_t *end = e + n; uint32_t v;
+    #define RUN(KIND) do { F16(d) = mix(v, F16(d + delta), g, KIND); g_drawn++; d += step; if(e == end) return; v = *e++; } while((v & 0xE0000000) == same); break;
+    if(!n) return;
+    v = *e++;
+    for(;;) {
+        if((int32_t)v < 0) { d += step; if(e == end) return; v = *e++; }
+        else if(v < ENT_MIX) {
+            const uint32_t *was = e;
+            do { F16(d) = v; d += step; if(e == end) { g_drawn += e - was + 1; return; } v = *e++; } while(v < ENT_MIX);
+            g_drawn += e - was;
+        } else {
+            uint32_t same = v & 0xE0000000; const struct prog *g = cel.p[v >> 29 & 1];
+            switch(g->kind) { case P_ADD: RUN(P_ADD) case P_SUB: RUN(P_SUB) case P_BUS: RUN(P_BUS) case P_FRAME: RUN(P_FRAME) default: RUN(P_SLOW) }
+        }
+    }
+}
+static inline void dot(uint32_t v, int x, int y) {
+    if((int32_t)v < 0) return;
+    if(v < ENT_MIX) F16(g_to + place(x, y, g_wmod)) = v;
+    else { const struct prog *g = cel.p[v >> 29 & 1]; F16(g_to + place(x, y, g_wmod)) = mix(v, F16(g_from + place(x, y, g_rmod)), g, g->kind); }
+    g_drawn++;
+}
+static void down(const uint32_t *e, int n, int x, int y, int step) { for(; n > 0; n--, y += step) dot(*e++, x, y); }
+
+/* a row whose pixels are upright rectangles */
+static void scaled(const uint32_t *e, int n, int32_t x, int32_t y) {
+    int cx = MADAM.clipx, cy = MADAM.clipy, maria = !!(CCBFLAGS & CCB_MARIA), j, k;
+    if(!HDY1616) {
+        int y0 = y >> 16, y1 = (y + VDY1616) >> 16, lo = 1 << 30, hi = -1, inc = TEXEL_INCX, iy = TEXEL_INCY;
+        if(y0 == y1 || cx > 1023) return;
+        /* what is no longer on the screen */
+        if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 >= cy) { if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 > cy - 0) return; }
+        for(j = 0; j < n; j++) {
+            int x0 = x >> 16, x1 = (x + HDX1616) >> 16; uint32_t v = e[j]; x += HDX1616;
+            if(x0 == x1) continue;
+            if(inc > 0) {
+                if(x0 > cx) break;
+                if(x0 < 0) x0 = 0;
+                if(x1 > cx + 1) x1 = cx + 1;
+                if(x0 >= x1) continue;
+                if(lo > x0) lo = x0; 
+                if(hi < x1 - 1) hi = x1 - 1;
+                g_wide[x0] = v; for(k = x0 + 1; k < x1; k++) g_wide[k] = maria ? ENT_SKIP : v;
+            } else {
+                if(x0 < 0) break;
+                if(x0 > cx) x0 = cx;
+                if(x1 < -1) x1 = -1;
+                if(x0 <= x1) continue;
+                if(hi < x0) hi = x0; 
+                if(lo > x1 + 1) lo = x1 + 1;
+                g_wide[x0] = v; for(k = x0 - 1; k > x1; k--) g_wide[k] = maria ? ENT_SKIP : v;
+            }
+        }
+        if(hi < lo) return;
+        for(; y0 != y1; y0 += iy) {
+            if((unsigned)y0 > (unsigned)cy) { if(iy > 0 ? y0 > cy : y0 < 0) return; continue; }
+            across(g_wide + lo, hi - lo + 1, lo, y0, 4);
+            if(maria) return;
+        }
+    } else {
+        int x0 = x >> 16, x1 = (x + VDX1616) >> 16, ix = TEXEL_INCX, iy = TEXEL_INCY, a, b;
+        if(x0 == x1) return;
+        for(j = 0; j < n; j++, y += HDY1616) {
+            int y0 = y >> 16, y1 = (y + HDY1616) >> 16; uint32_t v = e[j];
+            if(iy > 0 ? y0 > cy : y0 < 0) break;
+            if((int32_t)v < 0) continue;
+            for(b = y0; b != y1; b += iy) {
+                if((unsigned)b > (unsigned)cy) { if(iy > 0 ? b > cy : b < 0) break; continue; }
+                for(a = x0; a != x1; a += ix) { if((unsigned)a > (unsigned)cx) { if(ix > 0 ? a > cx : a < 0) break; continue; } dot(v, a, b); if(maria) goto next; }
+            }
+            next:;
+        }
+    }
+}
+
+/* a pixel that is any quadrangle; the corners as whole numbers. The rules are Opera's */
+static inline int cross_at(int x0, int y0, int x1, int y1, int y) {
+    int k = y - y0, dx = x1 - x0; if(!k || !dx) return x0;
+    if((unsigned)(dx + 4096) < 8192 && (unsigned)(y1 - y0) < 4096) return (int)((float)(dx * k) / (float)(y1 - y0)) + x0;
+    return dx * k / (y1 - y0) + x0;
+}
+static void quad(uint32_t v, int xA, int yA, int xB, int yB, int xC, int yC, int xD, int yD) {
+    int lo = yA, hi = yA, end = MADAM.clipy + 1, right = MADAM.clipx + 1, y, x, m, p[4], u[4]; const int acw = !!(CCBFLAGS & CCB_ACW), accw = !!(CCBFLAGS & CCB_ACCW), maria = !!(CCBFLAGS & CCB_MARIA);
+    if(yB < lo) lo = yB; else if(yB > hi) hi = yB;
+    if(yC < lo) lo = yC; else if(yC > hi) hi = yC;
+    if(yD < lo) lo = yD; else if(yD > hi) hi = yD;
+    if(lo == hi) return;
+    if(xA == xB && xB == xC && xC == xD) return;
+    if(lo < 0) lo = 0;
+    if(hi < end) end = hi;
+    for(y = lo; y < end; y++) {
+        int n = 0;
+        if(y < yB) { if(y >= yA) p[n] = cross_at(xA, yA, xB, yB, y), u[n++] = 1; } else if(y < yA) p[n] = cross_at(xB, yB, xA, yA, y), u[n++] = 0;
+        if(y < yC) { if(y >= yB) p[n] = cross_at(xB, yB, xC, yC, y), u[n++] = 1; } else if(y < yB) p[n] = cross_at(xC, yC, xB, yB, y), u[n++] = 0;
+        if(y < yD) { if(y >= yC) p[n] = cross_at(xC, yC, xD, yD, y), u[n++] = 1; } else if(y < yC) p[n] = cross_at(xD, yD, xC, yC, y), u[n++] = 0;
+        if(n & 1) { if(y < yA) { if(y >= yD) p[n] = cross_at(xD, yD, xA, yA, y), u[n] = 1; } else if(y < yD) p[n] = cross_at(xA, yA, xD, yD, y), u[n] = 0; }
+        if(!n) continue;
+        if(p[0] > p[1]) { x = p[0]; p[0] = p[1]; p[1] = x; x = u[0]; u[0] = u[1]; u[1] = x; }
+        if(n > 2 && (u[2] ? accw : acw)) {
+            x = p[2] < 0 ? 0 : p[2]; m = p[3] + 1 > right ? right : p[3] + 1;
+            for(; x < m; x++) { dot(v, x, y); if(maria) return; }
+        }
+        if(u[0] ? accw : acw) {
+            x = p[0] < 0 ? 0 : p[0]; m = p[1] + 1 > right ? right : p[1] + 1;
+            for(; x < m; x++) { dot(v, x, y); if(maria) return; }
+        }
+    }
+}
+static void any_shape(const uint32_t *e, int n, int32_t x, int32_t y, int32_t hx, int32_t hy, int32_t x2, int32_t y2, int32_t hx2, int32_t hy2, int check) {
+    int xA = x >> 16, yA = y >> 16, xD = x2 >> 16, yD = y2 >> 16, cx = MADAM.clipx, cy = MADAM.clipy, j;
+    for(j = 0; j < n; j++) {
+        uint32_t v = e[j]; int32_t bx = x + hx, by = y + hy, cx2 = x2 + hx2, cy2 = y2 + hy2; int xB = bx >> 16, yB = by >> 16, xC = cx2 >> 16, yC = cy2 >> 16;
+        if((int32_t)v >= 0) {
+            g_CEL_TEXELS_WALKED++;
+            if(!check || (CCBFLAGS & TexelFacing(x, y, bx, by, cx2, cy2, x2, y2))) {
+                if((xA & xB & xC & xD) < 0) { if(hx2 < 0 && HDDX1616 < 0) return; }
+                else if(xA > cx && xB > cx && xC > cx && xD > cx) { if(hx2 > 0 && HDDX1616 > 0) return; }
+                else if((yA & yB & yC & yD) < 0) { if(hy2 < 0 && HDDY1616 < 0) return; }
+                else if(yA > cy && yB > cy && yC > cy && yD > cy) { if(hy2 > 0 && HDDY1616 > 0) return; }
+                else quad(v, xA, yA, xB, yB, xC, yC, xD, yD);
+            }
+        }
+        x = bx; y = by; x2 = cx2; y2 = cy2; xA = xB; yA = yB; xD = xC; yD = yC;
+    }
+}
+
+static void cel_draw(void) {
+    bool packed = CCBFLAGS & CCB_PACKED, lr = !packed && (PRE1 & PRE1_LRFORM); int bpp = BPP[PRE0 & PRE0_BPP_MASK], i, n, start = 0, rows;
+    int32_t x0 = XPOS1616, y0 = YPOS1616, vx = VDX1616, vy = VDY1616, x, y; uint32_t row_bytes = 0, skipx = PRE0_SKIPX(PRE0), src = PDATA, width = 0;
+    SPRHI = ((PRE0 & PRE0_VCNT_MASK) >> PRE0_VCNT_SHIFT) + 1;
+    if(!packed) {
+        if(lr) SPRHI <<= 1;
+        if(lr && bpp == 16) skipx = 0;                          /* as Opera has it */
+        row_bytes = ((bpp < 8 ? (PRE1 & PRE1_WOFFSET8_MASK) >> PRE1_WOFFSET8_SHIFT : (PRE1 & PRE1_WOFFSET10_MASK) >> PRE1_WOFFSET10_SHIFT) + 2) << 2;
+        width = 1 + (PRE1 & PRE1_TLHPCNT_MASK);
+        if(skipx >= width) { SPRWI = 0; HDX1616 += HDDX1616 * SPRHI; HDY1616 += HDDY1616 * SPRHI; goto end; }
+        SPRWI = width - skipx;
+    }
+    if(TestInitVisual(packed)) goto end;
+    g_rmod = MADAM.rmod; g_wmod = MADAM.wmod;
+    { uint32_t reach = (MADAM.clipy + 2) / 2 * (g_wmod > g_rmod ? g_wmod : g_rmod) + MADAM.clipx * 4 + 4, r = REGCTL2 & ~3u, t = REGCTL3 & ~3u;
+      if(r + reach > PORT_RAM_BLOCK || t + reach > PORT_RAM_BLOCK || r >= PORT_RAM_BLOCK || t >= PORT_RAM_BLOCK) goto end;     /* would leave the memory */
+      g_from = DRAM + r; g_to = DRAM + t; }
+    cel_setup(packed); g_drawn = 0; x = XPOS1616; y = YPOS1616; rows = SPRHI; i = 0; n = 0;
+    int line = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_LINE, any = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY, check = 0, room = ROOM;
+    if(line) {
+        start = TEXTURE_WI_START; rows = TEXTURE_HI_LIM; room = TEXTURE_WI_LIM - start; if(room <= 0) goto end;
+        if(!packed) { i = TEXTURE_HI_START; if(room > SPRWI - start) room = SPRWI - start; }
+        if(room <= 0) goto end;
+        if(room > ROOM) room = ROOM;
+    } else if(!packed) room = SPRWI;
+    if(any && (CCBFLAGS & (CCB_ACW | CCB_ACCW)) != (CCB_ACW | CCB_ACCW)) check = 1;
+    if(!packed && i) { x += i * VDX1616; y += i * VDY1616; }
+    for(; i < rows; i++, x += VDX1616, y += VDY1616) {
+        int show = !line || i >= TEXTURE_HI_START;
+        if(packed) { uint32_t at = src; n = row_packed(show ? g_ent : NULL, at, bpp, start, room, &src); if(!show) continue; }
+        else {
+            uint32_t at = src + (lr ? (uint32_t)XY2OFF(0, i, row_bytes) : row_bytes * i), bits = (skipx + start) * bpp; n = room;
+            if(bpp == 16) { if(lr) row_16(g_ent, WORD_AT(at) + start + skipx, at >> 1 & 1, 2, n); else row_16(g_ent, WORD_AT(at) + (bits >> 5), bits >> 4 & 1, 1, n); }
+            else if(lr) row_lr(g_ent, WORD_AT(at), at >> 1 & 1, bits, bpp, n);
+            else row_bits(g_ent, WORD_AT(at), bits, bpp, n);
+        }
+        if(line) {
+            int px = (x + start * HDX1616) >> 16, py = (y + start * HDY1616) >> 16;
+            if(HDX1616) across(g_ent, n, px, py, HDX1616 > 0 ? 4 : -4); else down(g_ent, n, px, py, HDY1616 > 0 ? 1 : -1);
+        } else if(!any) scaled(g_ent, n, x, y);
+        else {
+            int32_t hx = HDX1616, hy = HDY1616; HDX1616 += HDDX1616; HDY1616 += HDDY1616;
+            any_shape(g_ent, n, x, y, hx, hy, x + VDX1616, y + VDY1616, HDX1616, HDY1616, check);
+        }
+    }
+    g_CEL_PIXELS_DRAWN += g_drawn;
+end:
+    if(packed) SPRWI++;
+    StoreXYPosFromDrawHeight(x0, y0, vx, vy, SPRHI);
+}

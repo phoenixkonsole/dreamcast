@@ -2,10 +2,10 @@
 # measure.sh WORK TAG SECONDS DISC...: one build with STATS, then the discs in Flycast, JOBS (3) at a time.
 # WORK is a folder outside of the repository. Leaves WORK/TAG.DISC.log and .png and prints for each disc the pace (100 % = 60 fields a
 # second), the time that a field takes, and how many of the 60 pictures a second are shown.
-# KEYS="300:start 320:-" for all, or a file DISC.keys beside the disc. EXTRA="PROFILE=1800" for make, FLYCAST as with the other scripts.
+# KEYS="300:start 320:-" for all, or a file DISC.keys beside the disc. WITH="PROFILE=1800" for make, FLYCAST as with the other scripts.
 set -e; R=$(cd "$(dirname "$0")/../.." && pwd); W=$1; T=$2; L=$3; shift 3; mkdir -p "$W"; W=$(cd "$W" && pwd)
 [ -n "$KOS_BASE" ] || source "${KOS_ENV:-/opt/toolchains/dc/kos/environ.sh}" >/dev/null
-[ -n "$BUILT" ] || make -s -j4 -C "$R/threedo" NAME=-measure STATS=1 $EXTRA >/dev/null
+[ -n "$BUILT" ] || make -s -j4 -C "$R/threedo" NAME=-measure STATS=1 $WITH >/dev/null
 sh-elf-objcopy -O binary -R .stack "$R/build/threedo/threedo-measure.elf" "$W/$T.bin"; cp "$R/build/threedo/threedo-measure.elf" "$W/$T.elf"
 one() { G=$(realpath "$1"); N=$(basename "${G%.*}"); O=$(mktemp -d "$W/run.XXXXXX"); K=$KEYS; [ -f "${G%.*}.keys" ] && K=$(cat "${G%.*}.keys")
 	(cd "$R/tools/gdicreator"; python3 - "$G" "$O" "$W/$T.bin" "$K" <<'P'
