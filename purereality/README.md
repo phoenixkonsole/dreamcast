@@ -151,7 +151,14 @@ vollständiges fremdes Spiel mit ergänzter C++-Logik ist noch nicht gelaufen.
 Passanten umher. Was aus einem fremden Spiel umgewandelt wurde, bleibt bei dir: Weitergeben darfst du es
 nur, wenn die Lizenz des Spiels es erlaubt.
 
-- **Texturen:** DXT1, DXT3, DXT5, BC4, BC5, BGRA und Graustufen. Sie werden quadratisch, höchstens 256 Punkte groß und bekommen Mipmaps
+- **Texturen:** DXT1, DXT3, DXT5, BC4, BC5, BGRA und Graustufen. Sie werden quadratisch und bekommen Mipmaps.
+  Jede beginnt klein, dann verteilt `convert/share.py` den freien Grafikspeicher (knapp 3 MB) dorthin, wo man es am meisten sieht: auf große,
+  nahe Flächen, Figuren und Waffen, bis 512 × 512. `--size` begrenzt es. Beim Laden gehen Texturen und Töne von der Disc direkt in den
+  Grafik- und den Tonchip und belegen keinen Hauptspeicher
+- **Relief und feine Schatten:** Aus Normal- und AO-Texturen rechnet `convert/relief.py` Vertiefungen, Kanten und Schatten in die Farben. Beim
+  Spielen kostet das nichts. Die Richtung des Lichts ist darin fest
+- **Festes Licht:** Bringt ein Level Lichtkarten mit (bis 4.14 im Level, später in `NAME_BuiltData`), gibt `convert/baked.py` jedem Eckpunkt elf
+  Stufen Helligkeit mit, auch den Schatten der Sonne. Große Flächen bekommen dafür mehr Punkte. Tageszeit und Lampen kommen im Spiel dazu
 - **Modelle:** alle Detailstufen, genommen wird die erste mit höchstens `--triangles` Dreiecken
 - **Figuren:** Punkte mit bis zu vier Knochen, Skelett, Bewegungen mit Zwischenbildern
 - **Töne:** OGG, wird zu ADPCM mit einem Kanal, höchstens 65472 Werte lang (3 Sekunden bei 22050 Hz)
@@ -170,7 +177,9 @@ Grenzen:
   aus 4.24, 4.26 und 4.27 laufen im Emulator; bei 4.25 gab es keine Figur im Spiel, dort ist nur das Lesen geprüft. Die Kurzform für Werte
   ohne Namen („unversioned properties“, in 4.25 bis 4.27 wählbar) geht nicht und wird gemeldet
 - **Landschaften:** Mehrere Schichten werden zu einer, meistens Gras
-- **Fehlt:** Partikel, Lichtkarten, Zwischensequenzen und Musik des fremden Spiels
+- **Festes Licht:** Es sitzt in den Eckpunkten, scharfe Schattenränder werden weich. Die Farbe des Lichts fällt weg, ebenso das Licht auf Gras und
+  anderen Dingen, die viele Male in einem Actor stehen. Wandert die Sonne im Spiel, bleiben ihre festen Schatten stehen
+- **Fehlt:** Partikel, Zwischensequenzen und Musik des fremden Spiels
 - **Aussehen:** Von Nahem bekommt eine Figur mehr Dreiecke, vor allem Gesicht und Augen. Wimpern fallen weg. Haare aus vielen Karten wirken
   weiterhin grob, in der Ferne tauchen Dinge sichtbar auf
 - **Gemessen in Flycast** mit sechs Personen, je ein ganzer Tag mit Kampf und Laden: CARLA Town02 (4.24, 70 m, 3,1 MB) meist um 30 Bilder pro

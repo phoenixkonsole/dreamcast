@@ -47,6 +47,13 @@ class Folder:
         with open(os.path.join(self.root, name), "rb") as f:
             return f.read()
 
+    def part(self, name, start, size):
+        if not os.path.isfile(os.path.join(self.root, name)):
+            raise PakError(f"{name}: not there")
+        with open(os.path.join(self.root, name), "rb") as f:
+            f.seek(start)
+            return f.read(size)
+
     def close(self):
         pass
 

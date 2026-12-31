@@ -20,6 +20,7 @@ DATA(font);
 static Scene s; static sfxhnd_t *sound; static char line[96]; static uint64_t heard[64];
 static void fatal(const char *e) { printf("[pr] error: %s\n", e); vid_set_mode(DM_640x480, PM_RGB565); vid_clear(60, 0, 0); bfont_draw_str(vram_s + 640 * 200 + 40, 640, 1, e); for (;;) thd_sleep(100); }
 static uint8_t *load(const char *name, size_t *size) { file_t f = fs_open(name, O_RDONLY); if (f < 0) return NULL; *size = fs_total(f); uint8_t *b = memalign(32, *size + 32); if (!b || fs_read(f, b, *size) != (ssize_t)*size) fatal("a file on the disc is not readable"); fs_close(f); b[*size] = 0; return b; }
+#include "tail.h"
 static void hear(int n, float loud) { uint64_t now = timer_ms_gettime64(); if (n < 0 || n >= (int)s.nsounds || sound[n] == SFXHND_INVALID || (n < 64 && now - heard[n] < 60)) return; if (n < 64) heard[n] = now; snd_sfx_play(sound[n], (int)(loud * 255), 128); }
 static void tune(const char *name, float loud, int again) { noise_loud(loud * 1.3f, again); noise_music(name); }
 static void output(Obj *who, const char *text) { printf("[say] %s: %s\n", who ? who->name : "?", text); }
@@ -42,10 +43,10 @@ static void go_on(const char *level, int pilot) {
 static void over(void) { live_panes(); if (*line) stage_text(20, 20, 0xffffffff, line, sizeof line); }
 int main(void) {
     size_t size, more, most; levels = (char *)load("/cd/LEVELS.TXT", &size); static struct Note note; if (NOTE->magic == 0x50524e54) { note = *(struct Note *)NOTE; NOTE->magic = 0; } if (!note.magic || !choose(note.level)) { note.magic = 0; choose(NULL); } if (note.magic) game_recall(note.kept);
-    uint8_t *file = load(scene_, &size), *logic = load(game_, &more), *pilot = load("/cd/PILOT.TXT", &most); if (!file || !logic) fatal("no SCENE.PRS or no GAME.PRG on the disc");
+    stage_fetch = tail_fetch; uint8_t *file = scene_load(scene_, &size), *logic = load(game_, &more), *pilot = load("/cd/PILOT.TXT", &most); if (!file || !logic) fatal("no SCENE.PRS or no GAME.PRG on the disc");
     files_[0] = file; files_[1] = logic; scene_spare = 400; const char *e = scene_open(&s, file, size); if (e) fatal(e); if (!(sound = malloc(s.nsounds * sizeof *sound + 4))) fatal("out of memory");
-    uint64_t t0 = timer_ms_gettime64(); noise_open(); for (uint32_t i = 0; i < s.nsounds; i++) sound[i] = snd_sfx_load_raw_buf((char *)s.sound[i].data, s.sound[i].size, s.sound[i].rate, 4, 1);
-    pr.output = output; game.sound = hear; game.music = tune; if ((e = game_open(logic, more, &s)) || (e = stage_init(&s, font))) fatal(e); stage_hour(game.relit ? game.hour : 12); game.relit = 0;
+    uint64_t t0 = timer_ms_gettime64(); noise_open(); for (uint32_t i = 0; i < s.nsounds; i++) sound[i] = tail_sound(&s.sound[i]);
+    pr.output = output; game.sound = hear; game.music = tune; if ((e = game_open(logic, more, &s)) || (e = stage_init(&s, font))) fatal(e); tail_done(); stage_hour(game.relit ? game.hour : 12); game.relit = 0;
     printf("[pr] %d actors, ready after %d ms, %d KB free\n", game.nactors, (int)(timer_ms_gettime64() - t0), (int)((0x8cff0000 - (uint32_t)sbrk(0)) / 1024));
     uint64_t last = timer_us_gettime64(), think = 0, draw = 0; float left = 0, shown = 0; char *p = (char *)pilot, shot[32] = ""; if (pilot && note.pilot > 0) p = (char *)pilot + note.pilot; Pad own; memset(&own, 0, sizeof own); int frames = 0, steps = 0, points = 0, worst = 0;
     for (;;) {

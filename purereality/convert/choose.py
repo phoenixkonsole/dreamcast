@@ -15,8 +15,8 @@ from assets import Loader, PakError, level, matrices, skeletal_mesh, whole  # no
 from pak import Encrypted, Pak  # noqa: E402
 from scene import LOW, Scene, limbs_of  # noqa: E402
 
-# what the console holds: letters, picture and lists of the PowerVR stand beside the textures, program, world and music beside the rest
-MOST_TEXTURES, MOST = 3_600_000, 6_000_000
+# what the console holds without textures and sounds, which have room of their own (share.py)
+MOST = 6_000_000
 MAGIC = b"\xe1\x12\x6f\x5a"
 YOUNG = re.compile(r"girl|boy|kid|child|baby|toddler", re.I)
 
@@ -244,7 +244,7 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
     tell(.35, "level")
     places = [np.array(at, float)] if at else starts(loader, path)
     scene = plan = None
-    for radius, size, triangles in ((70, 128, 1200), (50, 128, 900), (45, 64, 700), (30, 64, 500)):
+    for radius, size, triangles in ((70, 512, 1200), (50, 512, 900), (45, 256, 700), (30, 256, 500)):
         for i, p in enumerate(places[:6]):
             tell(.35 + .3 * i / min(6, len(places)), "level")
             s = Scene(loader, size, triangles)
@@ -263,7 +263,7 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
             scene.add_figure(f, moves, 2200)
             tell(.65 + .2 * (n + 1) / len(who), "figures")
         data = scene.write()
-        if len(data) <= MOST and sum(len(t[3]) for t in scene.textures.values() if t) <= MOST_TEXTURES:
+        if scene.core <= MOST:
             tell(.9, "people")
             from scene import ground_of
             plan = alltag.pack(alltag.build(*ground_of(data), len(who), scene=True, english=english))

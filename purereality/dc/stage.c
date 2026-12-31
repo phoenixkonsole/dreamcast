@@ -10,13 +10,14 @@
 #define NEAR 8.f
 #define FAR 9000.f
 #define STEPS 32
+#define DIM 7                                           /* so many steps darker can the light of a level be that was calculated before */
 #define BURN 6                                          /* how strong lamps are, in steps */
 #define LAMPS 3
 #define SQ ((pvr_vertex_t *)0xe0000000)
-typedef struct { float x, y, z, w; uint32_t c; } T;     /* x and y already on the screen if z >= NEAR */
+typedef struct { float x, y, z, w; int32_t c; } T;     /* x and y already on the screen if z >= NEAR */
 uint32_t stage_busy; int stage_seen, stage_vertices; int stage_cost[4];     /* points of what is near, far, people, sky and letters */
 static Scene *s; static const uint8_t *letters; static pvr_poly_hdr_t *hdr[2], h_sky, h_text, h_flat, h_shade; static T *t; static T *room; static uint32_t roomy; enum { ROOM = 24000 };     /* t: the points now in work, one of the places in room */
-static float (*pos)[3], (*nrm)[3]; static uint32_t (*lit)[BURN * STEPS]; static pvr_poly_hdr_t h_glow, h_box, h_beam; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static const Box *box; static int nbox;
+static float (*pos)[3], (*nrm)[3]; static uint32_t *lit; static pvr_poly_hdr_t h_glow, h_box, h_beam; static int16_t (*by)[LAMPS]; static float *under; static float dark, all_[3], sun_[3], warm[3]; static uint32_t fresh; static int dim; static const Box *box; static int nbox;
 static float eye[3], ax[3], ay[3], az[3]; static float zoom = 520, slope[2] = { 612, 574 }; static T **kept; enum { PEOPLE = PEOPLE_MOST }; static int16_t *sight; static uint8_t *less; static int nsight; static float *away; enum { MOST = 45000 };       /* points in one picture; what is far falls away first */
 static int nearer(const void *a, const void *b) { float d = away[*(const int16_t *)a] - away[*(const int16_t *)b]; return (d > 0) - (d < 0); }
 static float sky_c[5][3]; static const float sky_day[5][3] = { { .52f, .58f, .62f }, { .74f, .80f, .84f }, { .62f, .74f, .86f }, { .34f, .52f, .80f }, { .22f, .40f, .72f } };
@@ -55,7 +56,7 @@ static void clipped(const T *const *p, const float (*uv)[2], const uint16_t *i) 
 static void bands(const Mesh *m, const uint32_t *use, int list, int cut, int mirrored) {
     for (uint32_t k = 0; k < m->nparts; k++) {
         int f = s->material[use[k]].flags; if ((f & (ALPHA | ADD) ? 2 : f & MASKED ? 1 : 0) != list) continue;
-        const uint32_t *l = lit[use[k]]; const uint16_t *w = m->part[k].w, *end = w + m->part[k].n; const float (*uv)[2] = m->uv; header(&hdr[mirrored][use[k]]);
+        const uint32_t *l = lit + (use[k] * (dim + BURN) + dim) * STEPS; const uint16_t *w = m->part[k].w, *end = w + m->part[k].n; const float (*uv)[2] = m->uv; header(&hdr[mirrored][use[k]]);
         if (!cut) { while (w < end) { band(t, uv, l, w); while (*w++ != 0xffff); } continue; }
         while (w < end) {
             const uint16_t *e = w, *from = w; int whole = 1; while (*e != 0xffff) whole &= t[*e++].z >= NEAR;
@@ -66,7 +67,7 @@ static void bands(const Mesh *m, const uint32_t *use, int list, int cut, int mir
     }
 }
 /* m: from the model into the world; lamp: the light as the model sees it, for directions of length 127 */
-static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], const float (*dir)[3], const int16_t *near) {
+static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], const float (*dir)[3], const int16_t *near, const uint8_t *baked) {
     float d[3] = { k[0][3] - eye[0], k[1][3] - eye[1], k[2][3] - eye[2] }, lamp[3]; static matrix_t v __attribute__((aligned(8)));     /* columns one after the other */
     for (int j = 0; j < 3; j++) { float c[3] = { k[0][j], k[1][j], k[2][j] }, l = sqrtf(dot(c, c)); v[j][0] = dot(c, ax) * zoom; v[j][1] = dot(c, ay) * zoom; v[j][2] = dot(c, az); v[j][3] = 0; l = l > 0 ? 1 / l : 0; lamp[j] = (-dot(c, s->light) * .86f + c[2] * .14f) * l * (own ? STEPS / 2 - 1 : (STEPS / 2 - 1) / 127.f); }
     v[3][0] = dot(d, ax) * zoom; v[3][1] = dot(d, ay) * zoom; v[3][2] = dot(d, az); v[3][3] = 1; mat_load(&v);
@@ -77,6 +78,13 @@ static void points(const Mesh *m, const float (*k)[4], const float (*own)[3], co
         if (z >= NEAR) { float q = 1 / z; o->x = 320 + x * q; o->y = 240 - y * q; o->w = q; } else { o->x = x; o->y = y; } o->z = z;
         float b = own ? dir[i][0] * lamp[0] + dir[i][1] * lamp[1] + dir[i][2] * lamp[2] : m->nrm[i][0] * lamp[0] + m->nrm[i][1] * lamp[1] + m->nrm[i][2] * lamp[2]; int c = (int)(b + STEPS / 2); o->c = c < 0 ? 0 : c >= STEPS ? STEPS - 1 : c;
         if (lamps) { float g = 0; for (int i = 0; i < lamps; i++) { float a = at[i][0] - p[0], e = at[i][1] - p[1], f = at[i][2] - p[2], d = 1 - (a * a + e * e + f * f) * at[i][3]; if (d > 0) g += d * d; } int q = (int)(g * dark * 7); o->c += STEPS * (q >= BURN ? BURN - 1 : q); }
+    }
+    if (baked) {                                        /* the light that was there before the game began: eight points with each number, and most are as usual */
+        const uint32_t *b = (const uint32_t *)baked; T *e = t + m->n; for (o = t; o < e; o += 8) {
+            uint32_t v = *b++; if (v == 0x77777777) continue; T *x = o, *y = o + 8 < e ? o + 8 : e;
+            if (!lamps) for (; x < y; x++, v >>= 4) x->c += ((int)(v & 15) - DIM) * STEPS;
+            else for (; x < y; x++, v >>= 4) { int up = (int)(v & 15) - DIM, q = x->c / STEPS, n = q && up > 0 ? q > up ? q : up : up + q; x->c += STEPS * (n - q); }
+        }
     }
 }
 static int visible(const float *c, float r, float *far) {
@@ -191,7 +199,7 @@ static void meadows(float ease) {
 static void refresh(int many) {                         /* the brightness of the materials, a few with every picture */
     for (; many > 0 && fresh; many--) {
         uint32_t i = --fresh; const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000;
-        for (int k = 0; k < STEPS; k++) { float d = (k - STEPS / 2) / (STEPS / 2.f), l = d > 0 ? d : 0, low = 1 + .28f * d; for (int b = 0; b < BURN; b++) { float g = b * (.62f / (BURN - 1)); lit[i][b * STEPS + k] = a | (m->flags & UNLIT ? rgb(col[0], col[1], col[2]) : rgb(col[0] * (all_[0] * low + sun_[0] * l * s->light_colour[0] + g * warm[0]), col[1] * (all_[1] * low + sun_[1] * l * s->light_colour[1] + g * warm[1]), col[2] * (all_[2] * low + sun_[2] * l * s->light_colour[2] + g * warm[2]))); } }
+        for (int k = 0; k < STEPS; k++) { float d = (k - STEPS / 2) / (STEPS / 2.f), l = d > 0 ? d : 0, low = 1 + .28f * d; for (int b = -dim; b < BURN; b++) { float g = b > 0 ? b * (.62f / (BURN - 1)) : 0, e = b < 0 ? 1 + b * .1f : 1; lit[(i * (dim + BURN) + dim + b) * STEPS + k] = a | (m->flags & UNLIT ? rgb(col[0], col[1], col[2]) : rgb(col[0] * (e * (all_[0] * low + sun_[0] * l * s->light_colour[0]) + g * warm[0]), col[1] * (e * (all_[1] * low + sun_[1] * l * s->light_colour[1]) + g * warm[1]), col[2] * (e * (all_[2] * low + sun_[2] * l * s->light_colour[2]) + g * warm[2]))); } }
     }
 }
 void stage_draw(Person *p, int n, void (*over)(void)) {
@@ -204,7 +212,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
         static const int kind[3] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY }; pvr_list_begin(kind[list]); if (!list) { sky(); stars(); }
         for (int j = 0; j < nsight; j++) {
             const Placed *q = &s->placed[sight[j]]; if (!(q->lists & 1 << list) || (stage_vertices > MOST && !kept[j])) continue;
-            int f = less[sight[j]], had = stage_vertices; const Mesh *m = &s->mesh[q->mesh[f]]; if (kept[j]) t = kept[j]; else { t = room + (roomy + m->n <= ROOM ? roomy : ROOM); points(m, q->m, NULL, NULL, by[sight[j]]); if (roomy + m->n <= ROOM) { kept[j] = t; roomy += m->n; } }
+            int f = less[sight[j]], had = stage_vertices; const Mesh *m = &s->mesh[q->mesh[f]]; if (kept[j]) t = kept[j]; else { t = room + (roomy + m->n <= ROOM ? roomy : ROOM); points(m, q->m, NULL, NULL, by[sight[j]], q->baked[f]); if (roomy + m->n <= ROOM) { kept[j] = t; roomy += m->n; } }
             bands(m, q->use[f], list, away[sight[j]] < NEAR, q->mirrored); stage_cost[!!f] += stage_vertices - had;
         }
         int near = 0; for (int j = 0; j < n; j++) {
@@ -212,7 +220,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
             float c[3] = { q->at[0], q->at[1], q->at[2] + 90 }; if (!visible(c, 130, &z) || z > 4500) continue; if (!list) { static const float body[2][3] = { { -60, -60, -10 }, { 60, 60, 200 } }; float m[3][4] = { { 1, 0, 0, q->at[0] }, { 0, 1, 0, q->at[1] }, { 0, 0, 1, q->at[2] } }; behind[j] = z > 250 && hidden(body, (const float (*)[4])m); } if (behind[j]) continue;
             const Figure *f = &s->figure[q->figure]; int d = z > 600 * ease ? 2 : z > 240 * ease || near++ > 1, use = 0, had = stage_vertices; const Skin *k = &f->skin[d]; for (uint32_t i = 0; i < k->mesh.nparts; i++) { int g = s->material[k->use[i]].flags; use |= (g & (ALPHA | ADD) ? 2 : g & MASKED ? 1 : 0) == list; }
             if (use) {
-                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, q->along, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
+                T **g = &kept[nsight + j]; if (*g) t = *g; else { t = room + (roomy + k->mesh.n <= ROOM ? roomy : ROOM); if (q->nmix) figure_mix(f, d, q->mix, q->nmix, q->place, q->along, pos, nrm); else figure_pose(f, d, q->time, q->way, q->walk, q->posed ? &q->pose : NULL, q->at, q->turn, pos, nrm); int16_t l[LAMPS]; closest(l, q->at, 100); points(&k->mesh, still, (const float (*)[3])pos, (const float (*)[3])nrm, l, NULL); if (roomy + k->mesh.n <= ROOM) { *g = t; roomy += k->mesh.n; } }
                 bands(&k->mesh, k->use, list, z < 150, 0); stage_cost[2] += stage_vertices - had;
             }
             if (list == 2 && !q->nmix) { header(&h_shade); spot(q->at, 38); }
@@ -233,12 +241,13 @@ void stage_hour(float h) {                              /* sun, sky and fog as t
     memcpy(all_, all, 12); memcpy(sun_, sun, 12); dark = 1 - soft(5.4f, 6.8f, h) * (1 - soft(18.4f, 19.8f, h)); if (!fresh || h == 12) fresh = s->nmaterials;
     pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(3500, FAR);
 }
+const uint8_t *(*stage_fetch)(const uint8_t *data, uint32_t bytes);
 const char *stage_init(Scene *scene, const uint8_t *font) {
-    s = scene; letters = font; pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1536 * 1024, 0, 0, 0, 3, 0 }; pvr_init(&p); pvr_poly_cxt_t c;
+    s = scene; letters = font; pvr_init_params_t p = { { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_16 }, 1536 * 1024, 0, 0, 0, 3, 0 }; pvr_init(&p); printf("[stage] %u bytes of graphics memory\n", (unsigned)pvr_mem_available()); pvr_poly_cxt_t c;
     uint32_t n = 0; for (uint32_t i = 0; i < s->nmeshes; i++) if (s->mesh[i].n > n) n = s->mesh[i].n; uint32_t f = 0; for (uint32_t i = 0; i < s->nfigures; i++) if (s->figure[i].skin[0].mesh.n > f) f = s->figure[i].skin[0].mesh.n; if (f > n) n = f;
-    pvr_ptr_t *tex = calloc(s->ntextures + 1, sizeof *tex); for (int k = 0; k < 2; k++) hdr[k] = memalign(32, (s->nmaterials + 1) * sizeof **hdr); room = memalign(32, (n + 1 + ROOM) * sizeof *t); kept = malloc((s->nplaced + PEOPLE) * sizeof *kept); pos = malloc((f + 1) * 12); nrm = malloc((f + 1) * 12); lit = malloc((s->nmaterials + 1) * sizeof *lit); sight = malloc((s->nplaced + 1) * 2); less = malloc(s->nplaced + 1); away = malloc((s->nplaced + 1) * 4); by = malloc((s->nplaced + 1) * sizeof *by); under = malloc((s->nlamps + 1) * 4);
+    pvr_ptr_t *tex = calloc(s->ntextures + 1, sizeof *tex); for (int k = 0; k < 2; k++) hdr[k] = memalign(32, (s->nmaterials + 1) * sizeof **hdr); room = memalign(32, (n + 1 + ROOM) * sizeof *t); kept = malloc((s->nplaced + PEOPLE) * sizeof *kept); pos = malloc((f + 1) * 12); nrm = malloc((f + 1) * 12); dim = s->baked ? DIM : 0; lit = malloc((s->nmaterials + 1) * (dim + BURN) * STEPS * sizeof *lit); sight = malloc((s->nplaced + 1) * 2); less = malloc(s->nplaced + 1); away = malloc((s->nplaced + 1) * 4); by = malloc((s->nplaced + 1) * sizeof *by); under = malloc((s->nlamps + 1) * 4);
     if (!tex || !hdr[0] || !hdr[1] || !room || !kept || !pos || !nrm || !lit || !sight || !less || !away || !by || !under) return "out of memory";
-    for (uint32_t i = 0; i < s->ntextures; i++) { const Texture *x = &s->texture[i]; uint32_t b = (x->bytes + 31) & ~31; if (!(tex[i] = pvr_mem_malloc(b))) return "the textures do not fit"; pvr_txr_load(x->data, tex[i], b); }
+    for (uint32_t i = 0; i < s->ntextures; i++) { const Texture *x = &s->texture[i]; uint32_t b = (x->bytes + 31) & ~31; if (!(tex[i] = pvr_mem_malloc(b))) return "the textures do not fit"; pvr_txr_load(stage_fetch ? stage_fetch(x->data, b) : x->data, tex[i], b); }
     static const uint32_t form[3] = { PVR_TXRFMT_RGB565, PVR_TXRFMT_ARGB4444, PVR_TXRFMT_ARGB1555 };
     for (uint32_t i = 0; i < s->nmaterials; i++) {
         const Material *m = &s->material[i]; int tr = m->flags & (ALPHA | ADD), list = tr ? PVR_LIST_TR_POLY : m->flags & MASKED ? PVR_LIST_PT_POLY : PVR_LIST_OP_POLY; 

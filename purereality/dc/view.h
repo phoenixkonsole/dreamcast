@@ -10,7 +10,7 @@ typedef struct { uint32_t form, squeezed, size, bytes; const uint8_t *data; } Te
 typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
 typedef struct { uint32_t n; const uint16_t *w; } Part;
 typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; float middle[3], reach; } Mesh;
-typedef struct { uint32_t mesh[3]; float far, seen; const float (*m)[4]; uint32_t nuse[3]; const uint32_t *use[3]; float middle[3], reach; uint8_t lists, mirrored, model; int of; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
+typedef struct { uint32_t mesh[3]; float far, seen; const float (*m)[4]; uint32_t nuse[3]; const uint32_t *use[3]; float middle[3], reach; uint8_t lists, mirrored, model; int of; const uint8_t *baked[3]; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
 typedef struct { uint32_t frames; float fps; uint16_t nt, nm; const int16_t *turns, *moves, (*turn)[4], (*turn0)[4]; const float (*move)[3], (*move0)[3]; } Move;     /* turns, moves: which column belongs to a bone, or -1 - which place among those that stay the same */
 typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
 typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forearm, thigh, calf, the same right, back, head; bone -1: has none */
@@ -25,9 +25,11 @@ typedef struct { uint8_t x, y; uint16_t z; uint8_t wide, high, turn, shade; } Tu
 typedef struct { uint32_t material, nsquares, ntufts; float wide, high, sink, seen, x0, y0, cell, spare; const Square *square; const Tuft *tuft; } Meadow;
 typedef struct {
     uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high, nmeadows; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp; Meadow *meadow;
-    float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
+    int baked; float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
 } Scene;
 extern int scene_spare;                                /* room for so many things more than the file has, set before opening it */
+size_t scene_core(const uint8_t *head, size_t size);     /* head: 136 bytes. So much of the file has to be in memory. Behind it, textures and sounds only have an address, for stage_fetch */
+extern const uint8_t *(*stage_fetch)(const uint8_t *data, uint32_t bytes);      /* gets a texture, NULL: they are in memory */
 const char *scene_open(Scene *s, const uint8_t *file, size_t size);     /* NULL: good. The file has to stay, at a multiple of 4 */
 int   scene_ground(const Scene *s, float x, float y);                   /* height, or BLOCKED or LOW */
 /* skin: 0 to 2; the last one moves in a simple way too. pose: may be NULL. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */

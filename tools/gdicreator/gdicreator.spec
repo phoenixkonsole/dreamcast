@@ -57,7 +57,7 @@ hidden += ["creator.crazytaxi3", "ctdata", "rk", "rk.tex", "rk.mesh"]
 hidden += ["ctdata." + f[:-3] for f in os.listdir(os.path.join(crazytaxi3, "ctdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "purereality", f), os.path.join("resources", "purereality")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", "TAG.PRM", "NACHT.PRM", "KAMPF.PRM")]
 datas += [(os.path.join(purereality[3], "alltag.prl"), ".")]
-hidden += ["creator.purereality", "choose", "scene", "shrink", "assets", "pak", "package", "kismet", "ue4scan", "alltag",
+hidden += ["creator.purereality", "choose", "scene", "baked", "relief", "share", "shrink", "assets", "pak", "package", "kismet", "ue4scan", "alltag",
            "assembler", "blueprint", "bundle", "logic", "machine", "natives", "values", "world"]
 hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.order", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]

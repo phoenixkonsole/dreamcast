@@ -10,12 +10,15 @@ import struct
 import subprocess
 import zlib
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
 from meadow import MOST as MOST_PLACES, meadow, portrait  # noqa: E402
 from colours import cut, by_name, look, screen
+import baked
+from relief import worked_in
+from share import ROOM, loss, shared
 from shrink import islands, shrunk, visible
 
 P = struct.pack
@@ -54,7 +57,10 @@ def squeezed(sizes: list, form: int) -> bytes:
     order = np.argsort(v.sum(1), kind="stable")
     table = v[order[np.linspace(0, len(v) - 1, 256).astype(int)]].copy()
     table += np.random.default_rng(1).normal(0, .004, table.shape).astype(np.float32)
-    square = (v ** 2).sum(1)[:, None]
+    everything, square = v, (v ** 2).sum(1)[:, None]
+    if len(v) > 12000:                          # the table is learned from a part, then all are looked up
+        v = v[np.random.default_rng(2).permutation(len(v))[:12000]]
+        square = (v ** 2).sum(1)[:, None]
     for turn in range(12):
         near = square - 2 * v @ table.T + (table ** 2).sum(1)
         which, off = near.argmin(1), near.min(1)
@@ -64,7 +70,7 @@ def squeezed(sizes: list, form: int) -> bytes:
         empty = np.nonzero(n == 0)[0]
         if len(empty):                          # to where it fits worst
             table[empty] = v[np.argsort(-off, kind="stable")[:len(empty)]] if len(v) >= len(empty) else 0
-    which = (square - 2 * v @ table.T + (table ** 2).sum(1)).argmin(1)
+    which = np.concatenate([((table ** 2).sum(1) - 2 * x @ table.T).argmin(1) for x in np.array_split(everything, len(everything) // 16384 + 1)])
     shifts, most = [((11, 5, 0), (31, 63, 31)), ((12, 8, 4, 0), (15,) * 4), ((15, 10, 5, 0), (1, 31, 31, 31))][form]
     whole_ = np.round(np.clip(table.reshape(256, 4, -1), 0, 1) * most).astype(np.uint32)
     codes = sum(whole_[..., i] << s for i, s in enumerate(shifts)).astype("<u2").tobytes()
@@ -464,7 +470,7 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS6":
+        if magic != b"PRS7":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
         at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
@@ -489,6 +495,8 @@ def ground_of(data: bytes):
             at += 68
             a, b, c = num(), num(), num()
             at += 4 * (a + b + c)
+            k = num()
+            at += k
         for _ in range(nfig):
             for _ in range(3):
                 n, parts = mesh()
@@ -508,11 +516,37 @@ def ground_of(data: bytes):
         raise PakError(f"damaged file: {e}") from e
 
 
+FINEST = 512
+
+
+@dataclass
+class Picture:
+    number: int
+    form: int
+    px: np.ndarray
+    most: int                                   # how large the original is
+    least: int
+    size: int = 0
+    data: bytes | None = None
+
+
+def spans(m):
+    """Of each part of a model: how large it is and how far its texture goes over it once"""
+    out = []
+    for _, t in m.parts:
+        p, u = m.points[t].astype(float), m.uv[t].astype(float)
+        area = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2
+        a, b = u[:, 1] - u[:, 0], u[:, 2] - u[:, 0]
+        flat = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2
+        out.append((area, np.sqrt(area / flat) if flat > 1e-9 else 1.0))
+    return out
+
+
 class Scene:
-    def __init__(self, loader: Loader, size=128, most=2000, instead=None, squeeze=True):
-        self.loader, self.size, self.most, self.squeeze = loader, size, most, squeeze
+    def __init__(self, loader: Loader, finest=FINEST, most=2000, instead=None, squeeze=True, room=ROOM):
+        self.loader, self.finest, self.most, self.squeeze, self.room, self.worn, self.spread, self.around = loader, finest, most, squeeze, room, [], {}, {}
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
-        self.textures, self.materials, self.meshes, self.placed, self.sounds, self.meadows, self.cuts, self.chains, self.halfway = {}, {}, {}, [], [], [], {}, {}, {}
+        self.textures, self.materials, self.meshes, self.placed, self.lights, self.sounds, self.meadows, self.cuts, self.chains, self.halfway = {}, {}, {}, [], {}, [], [], {}, {}, {}
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
         self.pieces, self.bones_of, self.clips = {}, [], {}
         self.music, self.tunes = {}, []         # long sounds as files; of each sound: seconds here, seconds in the original, its file or ""
@@ -550,19 +584,71 @@ class Scene:
                 self.cuts[ref] = None
         return self.cuts[ref]
 
-    def texture(self, ref, blend, size=0):
-        size = size or self.size
+    def texture(self, ref, blend, size=0, bumps=None, dark=None):
+        """size: the least it needs"""
         form = {"opaque": 0, "masked": 2}.get(blend, 1)
-        key = (*ref, form)
+        key = (*ref, form, *((bumps, dark) if bumps or dark else ()))
         if key not in self.textures:
             try:
-                px = texture(self.loader, *ref).image(size * 2)
-                self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, size, form, self.squeeze)
+                t = texture(self.loader, *ref, most=FINEST)
+                px, most = t.image(FINEST), max(max(m[:2]) for m in t.mips)
+                if bumps or dark:
+                    px = self.carved(px, bumps, dark)
+                self.textures[key] = Picture(self.count(), form, px, most, size)
             except PakError as e:
                 self.note(f"texture {ref[1]}: {e}")
                 self.textures[key] = None
         t = self.textures[key]
-        return t[0] if t else -1
+        if t:
+            t.least = max(t.least, size)
+        return t.number if t else -1
+
+    def count(self):
+        return sum(1 for t in self.textures.values() if t)
+
+    def carved(self, px, bumps, dark):
+        """Bumps and fine shadows worked into the colours"""
+        def same(ref):
+            v = texture(self.loader, *ref, most=FINEST).image(FINEST)
+            return np.asarray(Image.fromarray(v[..., :3]).resize(px.shape[1::-1], Image.BILINEAR)).astype(np.float32) / 255
+        from PIL import Image
+        n = d = None
+        try:
+            n = same(bumps) if bumps else None
+            d = same(dark)[..., 0] if dark else None
+        except PakError as e:
+            self.note(f"bumps of {(bumps or dark)[1]}: {e}")
+        return worked_in(np.asarray(px), n, d)
+
+    def finish(self):
+        """All textures in the size the room allows. Afterwards nothing can be added"""
+        there = sorted((t for t in self.textures.values() if t), key=lambda t: t.number)
+        of = {}
+        for ref, (n, data) in self.materials.items():
+            of[n] = struct.unpack_from("<h", data)[0]
+        uses, known = [[] for _ in there], {}
+        for near, *_, matrix, use, _, _ in self.placed:
+            if near not in known:
+                known[near] = spans(next(v[3] for v in self.meshes.values() if v[0] == near))
+            big = abs(np.linalg.det(matrix[:3, :3])) ** (1 / 3)
+            for m, (area, wide) in zip(use, known[near]):
+                if of.get(m, -1) >= 0:
+                    uses[of[m]].append((area * big * big, wide * big))
+        for m, area, wide in self.worn:         # figures, meadows and what is held in a hand
+            if of.get(m, -1) >= 0:
+                uses[of[m]].append((area, wide))
+        def together(u):                        # the same surface in many places counts as one large one
+            out = {}
+            for area, wide in u:
+                k = round(np.log2(max(wide, .01)))
+                a, b = out.get(k, (0, 0))
+                out[k] = a + area, b + area * wide
+            return [(a, b / a) for a, b in out.values() if a > 0] or [(4e4, 60)]
+        wants = [(loss(t.px), min(max(64, t.most), self.finest), max(t.least, 64 if t.form == 2 else 0), together(u)) for t, u in zip(there, uses)]
+        for t, size in zip(there, shared(wants, self.room, self.squeeze)):
+            if t.data is None or t.size != size:
+                t.size, t.data = picture(t.px, size, t.form, self.squeeze)
+        return there
 
     def looks(self, ref):
         """The material with the blending it needs here, or None"""
@@ -595,7 +681,7 @@ class Scene:
                         px = self.stencil(m.texture)
                         blend = "opaque" if px is None else blend
                         tex = -1 if px is None else self.painted(("cut", *m.texture), px, "masked", size)
-                    tex, colour, flags = self.texture(m.texture, blend, size) if tex < 0 else tex, 0xFFFFFF, 0
+                    tex, colour, flags = self.texture(m.texture, blend, size, m.bumps, m.dark) if tex < 0 else tex, 0xFFFFFF, 0
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
@@ -604,7 +690,7 @@ class Scene:
                     if seen:
                         c, flags = screen(seen[0]), 0
                         if c.shape[0] > 1:
-                            tex, colour = self.painted(ref, np.concatenate([c, np.full((*c.shape[:2], 1), 255, np.uint8)], 2), "opaque"), 0xFFFFFF
+                            tex, colour = self.painted(ref, np.concatenate([c, np.full((*c.shape[:2], 1), 255, np.uint8)], 2), "opaque", size, m.bumps, m.dark), 0xFFFFFF
                         else:
                             colour = int(c[0, 0, 0]) << 16 | int(c[0, 0, 1]) << 8 | int(c[0, 0, 2])
                     elif not m.colour:
@@ -619,13 +705,16 @@ class Scene:
             self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
 
-    def painted(self, ref, px, blend, size=0):
+    def painted(self, ref, px, blend, size=0, bumps=None, dark=None):
         """A picture made here as a texture"""
         form = {"opaque": 0, "masked": 2}.get(blend, 1)
         key = ("made", *ref, form)
         if key not in self.textures:
-            self.textures[key] = len([v for v in self.textures.values() if v]), form | self.squeeze << 2, *picture(px, size or self.size, form, self.squeeze)
-        return self.textures[key][0]
+            if bumps or dark:
+                from PIL import Image
+                px = self.carved(np.asarray(Image.fromarray(px).resize((FINEST, FINEST), Image.BICUBIC)) if len(px) < FINEST else px, bumps, dark)
+            self.textures[key] = Picture(self.count(), form, px, max(px.shape[:2]), size)
+        return self.textures[key].number
 
     def sprite(self, ref, moment=0.0):
         """A material for particles or for what lies on a surface: see-through, its brightness comes from elsewhere. Its number, or -1"""
@@ -712,17 +801,23 @@ class Scene:
             self.meshes[key] = same or (len({id(v) for v in self.meshes.values()}), *self.surface(fit), fit)
         return self.meshes[key]
 
-    def stand(self, ref, levels, matrix, materials, across, whole_=False):
+    def stand(self, ref, levels, matrix, materials, across, whole_=False, lit=None):
         """Puts a model somewhere and gives back the version for near. across: how large it is there. whole_: only the first piece says how far it is seen"""
         # far away a thing needs few triangles, and small things are not seen at all
         m, most = levels[0], int(min(self.most, 30 * 2 ** (np.ceil(2 * np.log2(max(across * .8 / 30, 1))) / 2)))      # in steps, so that many places share one version
         seen, far = across * 18 + 800, across * 1.5 + 300
         a = self.mesh(ref, levels, most)
         n = sum(len(x) for _, x in a[3].parts)
+        lit = self.shone(ref, m, lit, matrix)
+        if lit:
+            a = self.often(ref, most, a, lit, matrix)
 
         def uses(x):
             refs = [materials[i] if i < len(materials) and materials[i] else (m.materials[i] if i < len(m.materials) else None) for i in x[2]]
-            return [self.material(r) for r in refs]
+            out = [self.material(r) for r in refs]
+            if whole_ and x is a:               # may be held in a hand, or be picked up and turned about
+                self.worn += [(n, area * 30, wide) for n, (area, wide) in zip(out, spans(x[3]))]
+            return out
         scale = float(np.linalg.norm(matrix[:3, :3], axis=0).max())
         if across > 1800 and n > 120 and scale > 0:
             wide = 1100 / 2 ** (np.round(2 * np.log2(scale)) / 2)
@@ -734,13 +829,57 @@ class Scene:
                 near = self.mesh((ref, wide, i), x, k)
                 less = self.mesh((ref, wide, i), x, max(12, k // 3)) if k > 40 else near
                 least = self.mesh((ref, wide, i), x, k // 9) if k > 300 else less
+                self.glow(lit, near, less, least)
                 self.placed.append((near[0], less[0], least[0], size * 1.5 + 500, -2 if whole_ and i else seen, matrix, uses(near), uses(less), uses(least)))
             return a[3]
         b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
         k = sum(len(x) for _, x in b[3].parts)
         c = self.mesh(ref, levels, k // 3) if k > 60 else b         # three times as far away, or sooner where there is a lot to be seen
+        self.glow(lit, a, b, c)
         self.placed.append((a[0], b[0], c[0], far, seen, matrix, uses(a), uses(b), uses(c)))
         return a[3]
+
+    def shone(self, ref, m, lit, matrix):
+        """What is known of the light on a model at one place: (name, places on it, how bright each is)"""
+        if not lit or m.light is None or len(m.light) != len(m.points):
+            return None
+        if ref not in self.spread:
+            self.spread[ref] = baked.spread(m, m.light)
+        at = self.spread[ref]
+        try:
+            if not at:
+                return None
+            light, sun = lit[0].at(lit[1], at[2])
+            top = np.zeros(len(light))
+            if lit[0].sun:
+                n = at[1] @ np.linalg.inv(matrix[:3, :3])
+                top = np.maximum(-(n @ lit[0].sun[1]) / np.maximum(np.linalg.norm(n, axis=1), 1e-9), 0) * lit[0].sun[2]
+            return ref, at, light, sun * top, top
+        except PakError as e:
+            self.note(f"light on {m.name}: {e}")
+            return None
+
+    def often(self, ref, most, a, lit, matrix):
+        """A model with more points, where a large side has light and shadow on it and nothing between its corners to show them"""
+        scale, f, n = float(np.linalg.norm(matrix[:3, :3], axis=0).max()), (lit[2] + lit[3]) ** (1 / 2.2), sum(len(x) for _, x in a[3].parts)
+        if n > 200 or not scale > 0 or f.std() < .12 * f.mean():
+            return a
+        key = (ref, "often", most), round(float(np.log2(scale)) * 2)
+        if key not in self.meshes:
+            x = baked.finer(a[3], 260 / 2 ** (key[1] / 2))
+            k = sum(len(t) for _, t in x.parts)
+            self.meshes[key] = a if k == n or k > n + 500 else (len({id(v) for v in self.meshes.values()}), *self.surface(x), x)
+        return self.meshes[key]
+
+    def glow(self, lit, *versions):
+        if lit:
+            out = []
+            for x in versions:
+                k = lit[0], x[0]
+                if k not in self.around:
+                    self.around[k] = baked.nearest(lit[1], x[3])
+                out.append([v[self.around[k]].mean(1) for v in lit[2:]])
+            self.lights[len(self.placed)] = lit[1][3], out
 
     def chain(self, ref, levels):
         """Simpler versions of a large model that is bent another way at each place: made once, before it is bent"""
@@ -797,7 +936,7 @@ class Scene:
                 self.note(f"{mesh[1]}: nothing to be seen of it from the side")
                 continue
             px = np.concatenate([screen(px[..., :3]), (px[..., 3:] * 255 + .5).astype(np.uint8)], 2)
-            data = P("<hHI", self.painted(("meadow", *mesh), px, "masked"), MASKED | BOTH, 0xFFFFFF)
+            data = P("<hHI", self.painted(("meadow", *mesh), px, "masked", 128), MASKED | BOTH, 0xFFFFFF)
             self.materials["meadow", *mesh] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
             share = min(1.0, MOST_PLACES / total)
             self.meadows.append(meadow(self.materials["meadow", *mesh][0], half, tall, sink, at, share))
@@ -864,7 +1003,7 @@ class Scene:
                 if off > radius:
                     continue
             try:
-                solid.append((self.stand(ref, levels, t.matrix, t.materials, across), t.matrix))
+                solid.append((self.stand(ref, levels, t.matrix, t.materials, across, lit=t.lit), t.matrix))
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
         if radius:
@@ -898,7 +1037,9 @@ class Scene:
             data, use = self.surface(x)
             w = np.floor(x.weights * 255 + .5).astype(np.int64)
             w[:, 0] += 255 - w.sum(1)
-            out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None, min(256, self.size * 2)) for i in use))
+            out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None, 128) for i in use))
+            if k == most:
+                self.worn += [(self.material(x.materials[i] if i < len(x.materials) else None), area * 60, wide) for i, (area, wide) in zip(use, spans(x))]      # looked at from nearby all the time
             out += np.asarray(x.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
         out += P("<I", len(s.names)) + s.parents.astype("<i2").tobytes() + b"\0" * (len(s.names) % 2 * 2) + np.linalg.inv(rest)[:, :3].astype("<f4").tobytes() + s.size.astype("<f4").tobytes()
         if like >= 0 and self.bones_of[like] == s.names:
@@ -958,17 +1099,20 @@ class Scene:
 
     # ---------------------------------------------------------------- file
     def write(self) -> bytes:
-        there = sorted((t for t in self.textures.values() if t), key=lambda t: t[0])
+        there = self.finish()
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS6", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS7", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
         body = [body]
-        for near, far, least, when, seen, matrix, *use in self.placed:
+        norm = baked.usual([(area, *v[0][:2]) for area, v in self.lights.values()]) if self.lights else 1
+        for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
             body.append(P("<IIIff", near, far, least, when, seen) + matrix[:3].astype("<f4").tobytes() + P("<III", *map(len, use)) + b"".join(P(f"<{len(x)}I", *x) for x in use))
+            light = b"".join(baked.packed(baked.steps(*v, norm)) for v in self.lights[i][1]) if i in self.lights else b""
+            body.append(P("<I", len(light)) + light)
         body = b"".join(body) + b"".join(self.figures)
         for rate, data in self.sounds:
             body += P("<II", rate, len(data))
@@ -979,10 +1123,11 @@ class Scene:
         body += P("<I", len(self.meadows)) + b"".join(self.meadows)
         at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
         at += -at % 32
+        self.core = at                          # textures and sounds behind it go straight to their chips
         table, blob = b"", b""
-        for _, form, size, data in there:
-            table += P("<III", form, size, at + len(blob))
-            blob += data
+        for t in there:
+            table += P("<III", t.form | self.squeeze << 2, t.size, at + len(blob))
+            blob += t.data
         sounds = b""
         for _, data in self.sounds:
             sounds += P("<I", at + len(blob))

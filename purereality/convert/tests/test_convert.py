@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE)]
 import assets as A  # noqa: E402
 import scene as C  # noqa: E402
+import baked as B  # noqa: E402
 import shrink as K  # noqa: E402
 
 DC = os.path.join(HERE, "..", "..", "dc")
@@ -210,7 +211,7 @@ def made():
     p, t = grid(6)
     m = A.Mesh("m", p, np.tile(np.float32([0, 0, 1]), (36, 1)), p[:, :2] / 50, [(0, t[:20]), (1, t[20:])], [("a", "a"), ("b", "b")])
     s = C.Scene(None)
-    s.textures[("t", 0)] = 0, 0, *C.picture(np.full((8, 8, 4), 200, np.uint8), 8, 0)
+    s.textures[("t", 0)] = C.Picture(0, 0, np.full((8, 8, 4), 200, np.uint8), 8, 0)
     s.materials = {("a", "a"): (0, P("<hHI", 0, 0, 0xFFFFFF)), ("b", "b"): (1, P("<hHI", -1, C.ALPHA, 0x102030))}
     data, use = s.surface(m)
     s.meshes["m"] = 0, data, use, m
@@ -488,3 +489,31 @@ def test_a_thing_of_metal_still_has_a_picture():
     assert _rate("Metal_Barrel_1_BaseColor") == _rate("Basecolor Metal_Barrel_1_BaseColor") == 2
     assert _rate("Barrel_Metallic") == _rate("T_Barrel_Metal") == _rate("Barrel_N") == -1
     assert _rate("Default_Basecolor") == 0 and _rate("Metal_Door") == 1
+
+
+class Light:
+    """A light map that is bright on the left"""
+    sun = None
+
+    def at(self, ref, uv):
+        return np.where(uv[:, 0] < .5, 1.0, .01), np.zeros(len(uv))
+
+
+def test_light_travels_with_the_things(monkeypatch, host):
+    monkeypatch.setattr(C.Scene, "looks", lambda *a: None)
+    s = C.Scene(None)
+    p, t = grid(6)
+    p = p / np.ptp(p[:, 0]) * 500
+    m = A.Mesh("m", p.astype(np.float32), np.tile(np.float32([0, 0, 1]), (36, 1)), p[:, :2] / 500, [(0, t)], [], light=((p - p.min(0)) / 500)[:, :2])
+    s.start, s.light = np.eye(4), (np.array([0, 0, -1.0]), (1.0, 1.0, 1.0))
+    s.stand("dark", [m], np.eye(4), [], 500)
+    s.stand("lit", [m], np.eye(4), [], 500, lit=(Light(), None))
+    assert list(s.lights) == [1] and len(s.lights[1][1]) == 3
+    x = next(v[3] for v in s.meshes.values() if v[0] == s.placed[1][0])
+    light = np.array(s.lights[1][1][0][0])
+    assert light[x.points[:, 0] < m.points[:, 0].min() + 100].min() > light[x.points[:, 0] > m.points[:, 0].max() - 100].max()
+    data = s.write()
+    assert not host(data).stdout
+    C.ground_of(data)
+    i = data.index(B.packed(B.steps(*s.lights[1][1][0], B.usual([(s.lights[1][0], *s.lights[1][1][0][:2])]))))
+    assert "damaged" in host(data[:i] + b"\xff" + data[i + 1:]).stdout

@@ -179,6 +179,13 @@ class Pak:
             return self.methods[e.method - 1] if e.method <= len(self.methods) else "?"
         return {1: "Zlib", 2: "Gzip"}.get(e.method, "?")
 
+    def part(self, name: str, start: int, size: int) -> bytes:
+        """Some bytes out of the middle, without reading everything where that is possible"""
+        e = self.entries[name]
+        if e.encrypted or e.method or not 0 <= start <= start + size <= e.size:
+            return self.read(name)[start:start + size]
+        return self._at(e.offset + e.head + start, size)
+
     def read(self, name: str) -> bytes:
         e = self.entries[name]
         if e.encrypted:

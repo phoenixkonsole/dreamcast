@@ -23,6 +23,7 @@ static void placed(Scene *s, Placed *p) {
     p->mesh[0] = num(); p->mesh[1] = num(); p->mesh[2] = num(); p->far = real(); p->seen = real(); p->m = take(12, 4); p->nuse[0] = num(); p->nuse[1] = num(); p->nuse[2] = num(); if (bad) return;
     for (int k = 0; k < 3; k++) { p->use[k] = take(p->nuse[k], 4); if (p->mesh[k] >= s->nmeshes || p->nuse[k] != s->mesh[p->mesh[k]].nparts) { bad = 1; return; } materials(p->use[k], p->nuse[k], s->nmaterials); if (bad) return;
         for (uint32_t i = 0; i < p->nuse[k]; i++) { int f = s->material[p->use[k][i]].flags; p->lists |= f & (ALPHA | ADD) ? 4 : f & MASKED ? 2 : 1; } }
+    uint32_t lit = num(), all = 0; for (int k = 0; lit && k < 3; k++) { uint32_t b = (s->mesh[p->mesh[k]].n + 7) / 8 * 4; p->baked[k] = take(b, 1); for (uint32_t i = 0; !bad && i < b; i++) if ((p->baked[k][i] & 15) > 10 || p->baked[k][i] >> 4 > 10) bad = 1; all += b; s->baked = 1; } if (bad || (lit && lit != all)) { bad = 1; return; }      /* two points in each byte: 7 as usual, below it darker, above it lighter */
     const Mesh *m = &s->mesh[p->mesh[0]]; float big = 0; for (int i = 0; i < 3; i++) p->middle[i] = p->m[i][0] * m->middle[0] + p->m[i][1] * m->middle[1] + p->m[i][2] * m->middle[2] + p->m[i][3];
     for (int i = 0; i < 3; i++) { float l = p->m[0][i] * p->m[0][i] + p->m[1][i] * p->m[1][i] + p->m[2][i] * p->m[2][i]; if (l > big) big = l; }
     p->reach = m->reach * sqrtf(big); const float (*k)[4] = p->m;
@@ -44,8 +45,11 @@ static void figure(const Scene *s, Figure *f) {
     f->limb = take(10, sizeof(Limb)); f->front = real(); for (int i = 0; i < 10 && !bad; i++) if (f->limb[i].bone >= (int)f->nbones) bad = 1;
     crown(f);
 }
+size_t scene_core(const uint8_t *head, size_t size) {   /* the first texture, or the first sound, stands behind everything else */
+    uint32_t n[34]; memcpy(n, head, sizeof n); if (memcmp(head, "PRS7", 4)) return size; uint32_t o = n[1] ? n[31 + 2] : n[6] ? n[31] : size; return o < 124 || o > size ? size : o;
+}
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS6", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (size >= 136) end = file + scene_core(file, size); if (memcmp(take(1, 4), "PRS7", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
     memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48);
     if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0)) return "damaged file";

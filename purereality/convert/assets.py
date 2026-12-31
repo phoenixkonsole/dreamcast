@@ -54,8 +54,8 @@ class Asset:
             index = imp.outer
         return None
 
-    def bulk(self) -> bytes:
-        """Large data: here, at the end of the file or in a file beside it."""
+    def bulk(self, want=True) -> bytes:
+        """Large data: here, at the end of the file or in a file beside it. want: whether it is needed when it is not here"""
         r = self.r
         flags, count, size, offset = r.get("Iiiq")
         if flags & 0x1000000 or count < 0 or size < 0:
@@ -64,20 +64,22 @@ class Asset:
             return b""
         if flags & 0x40 or not flags & 0xD01:
             data = r.take(size)
+        elif not want:
+            return b""
         else:
             stem = self.path.rsplit(".", 1)[0]
             other = stem + (".uptnl" if flags & 0x800 else ".ubulk" if flags & 0x100 else ".uexp")      # the largest pictures can lie in a file that may be missing
             source = self.loader.source
             if flags & 0x800 and other not in source.entries:
                 return b""
-            if flags & 0x100 or other in source.entries:
-                whole = source.read(other)
-            else:
-                whole = source.read(self.path)
+            where = other if flags & 0x100 or other in source.entries else self.path
             start = offset if flags & 0x10000 else offset + self.loaded.package.bulk
-            if not 0 <= start <= start + size <= len(whole):
+            if hasattr(source, "part"):         # some of these files have gigabytes
+                data = source.part(where, start, size) if start >= 0 else b""
+            else:
+                data = source.read(where)[max(start, 0):max(start, 0) + size]
+            if start < 0 or len(data) != size:
                 raise PakError(f"{self.path}: large data lies outside the file")
-            data = whole[start:start + size]
         if flags & 0x02:
             import zlib
             data = _chunks(data, zlib.decompress)
@@ -192,7 +194,8 @@ class Texture:
         return pixels(self.form, data, w, h)
 
 
-def texture(loader, path, name=None) -> Texture:
+def texture(loader, path, name=None, most=16384) -> Texture:
+    """most: larger versions are not needed"""
     a = Asset(loader, path, name, TEXTURES)
     r = a.r
     r.take(4)                                   # what was left out, for both classes
@@ -221,7 +224,7 @@ def texture(loader, path, name=None) -> Texture:
         for i in range(n):
             if r.get("i") not in (0, 1):
                 raise PakError(f"{path}: sizes not readable")
-            data = a.bulk()
+            data = a.bulk(max(w, h) >> i <= most)
             mw, mh = r.get("ii")
             if last == 8:
                 r.take(4)
@@ -254,6 +257,7 @@ class Mesh:
     bones: np.ndarray | None = None             # n x 4 numbers and weights, for figures
     weights: np.ndarray | None = None
     colours: np.ndarray | None = None
+    light: np.ndarray | None = None             # n x 2, places on a light map
 
 
 def _normals(b):
@@ -350,10 +354,11 @@ def _static_level(a, at, n, materials):
         v = np.frombuffer(r.take(n * stride), np.uint8).reshape(n, stride)
         base = 16 if fine else 8
         normals = _wide_normals(v[:, 8:16]) if fine else _normals(v[:, 4:8])
-        uv = v[:, base:base + (8 if full else 4)].copy().view("<f4" if full else "<f2").astype(np.float32)
+        uvs = v[:, base:].copy().view("<f4" if full else "<f2").reshape(n, sets, 2).astype(np.float32)
     else:                                       # since 4.19: directions and texture places apart
         r.at = start
-        normals, uv = _apart(r, n, sets, a.path)
+        normals, uvs = _apart(r, n, sets, a.path)
+    lit = a.values.get("LightMapCoordinateIndex", 0)
     r.take(2)
     stride, count = r.get("ii")
     colours = None
@@ -384,7 +389,7 @@ def _static_level(a, at, n, materials):
         if len(t) and (t.min() < low or t.max() > high):
             raise PakError(f"{a.path}: parts of the model do not fit")
         parts.append((int(m), t.reshape(-1, 3)))
-    return Mesh(name, points, normals, uv, parts, materials, colours=colours), r.at
+    return Mesh(name, points, normals, uvs[:, 0], parts, materials, colours=colours, light=uvs[:, lit] if isinstance(lit, int) and 0 <= lit < sets else None), r.at
 
 
 def _apart(r, n, sets, path):
@@ -397,7 +402,7 @@ def _apart(r, n, sets, path):
     each, count = r.get("ii")
     if each != (8 if full else 4) or count != n * sets:
         raise PakError(f"{path}: texture places in an unknown form")
-    return normals, np.frombuffer(r.take(each * count), "<f4" if full else "<f2").reshape(n, sets, 2)[:, 0].astype(np.float32)
+    return normals, np.frombuffer(r.take(each * count), "<f4" if full else "<f2").reshape(n, sets, 2).astype(np.float32)
 
 
 def _wide_normals(v):
@@ -511,6 +516,7 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
         if not 1 <= sets <= 8:
             raise PakError(f"{path}: points in an unknown form")
         normals, uv = _apart(r, n, sets, path)
+        uv = uv[:, 0]
         r.take(2)
         carried = _weights(r, n, path)
     else:
@@ -879,6 +885,8 @@ class Material:
     blend: str = "opaque"
     unlit: bool = False
     both: bool = False                          # can also be seen from behind
+    bumps: tuple | None = None                  # textures that say how the surface lies
+    dark: tuple | None = None                   # and where light does not get, in red
     known: bool = True                          # False: colour or texture were calculated and are not in the data
 
 
@@ -905,12 +913,17 @@ def material(loader, path, name, deep=0) -> Material:
             label, t = _parameter(s), _ref_of(a, s.f.get("ParameterValue"))
             if t and _shows_colours(loader, t) and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
                 out.texture, out.known = t, True
+            if t and (k := _side(label, t[1])):
+                setattr(out, k, t)
         for s in v.get("VectorParameterValues", []):
             c = s.f.get("ParameterValue")
             if isinstance(c, Struct) and any(w in _parameter(s).lower() for w in ("color", "colour", "tint", "diffuse", "albedo")):
                 out.colour, out.known = tuple(c.f[k] for k in "RGB"), True
     else:
         found = [(a.path_of(-i), imp.name) for i, imp in enumerate(p.imports, 1) if imp.kind == "Texture2D"]
+        for k in ("bumps", "dark"):
+            fit = [t for t in found if t[0] and _side("", t[1]) == k]
+            setattr(out, k, max(fit, key=lambda t: _alike(name, t[1]), default=None))
         found = [t for t in found if _shows_colours(loader, t)]
         if found:
             best = max(found, key=lambda t: (_rate(t[1]), "/plugins/" not in (t[0] or "").lower(), _alike(name, t[1])))
@@ -943,6 +956,18 @@ def _shows_colours(loader, t) -> bool:
         except PakError:
             known[t] = True
     return known[t]
+
+
+def _side(label: str, name: str) -> str:
+    """bumps, dark or nothing: what else a texture says about a surface. Not what is repeated finer or wider than its colours"""
+    a, n = label.lower(), name.lower()
+    if any(w in a + " " + n for w in ("detail", "macro", "noise", "_det", "water", "wave", "blend", "default", "flat", "weightmap", "heightmap", "tile", "micro")):
+        return ""
+    if n.endswith(("_n", "_nrm", "_norm", "_normal", "_nm", "_normals")) or "normal" in n or a in ("normal", "normalmap", "normal map"):
+        return "bumps"
+    if n.endswith(("_ao", "_orm", "_arm", "_occlusion", "_occlusionroughnessmetallic")) or "ambientocclusion" in n or "ambient_occlusion" in n:
+        return "dark"
+    return ""
 
 
 def _parameter(s):
@@ -982,6 +1007,7 @@ class Placed:
     materials: list
     bend: tuple | None = None                   # curve and the axis that follows it
     ground: Mesh | None = None                  # a piece of a landscape, made here
+    lit: tuple | None = None                    # light calculated before, for baked.py
     level: int = 0                              # which one of those that are loaded together
 
 
@@ -1151,7 +1177,7 @@ def _ground(things, loader, path, i, pictures):
     q = quads + 1
     tris = np.stack([a, a + q, a + 1, a + 1, a + q, a + q + 1], 1).reshape(-1, 3)
     base = np.array([v.get("SectionBaseX", (0,))[0] % 4096, v.get("SectionBaseY", (0,))[0] % 4096])
-    return Mesh(f"ground {i}", points, normal.astype(np.float32), (points[:, :2] + base) / 4, [(0, tris)], [])
+    return Mesh(f"ground {i}", points, normal.astype(np.float32), (points[:, :2] + base) / 4, [(0, tris)], [], light=points[:, :2] / quads)
 
 
 def streamed(loader, path):
@@ -1209,6 +1235,14 @@ def _one_level(loader, path, near=None) -> tuple[list[Placed], dict]:
     l = loader.load(path)
     p, out, extra = l.package, [], {"light": None, "start": None, "points": [], "left out": [], "lamps": []}
     t, pictures, want = Things(loader), {}, near or (lambda m: True)
+    from baked import Baked
+    try:
+        light = Baked(loader, path)
+    except PakError:
+        light = None
+    def lit(body, end):
+        x = light and light.of(l, body, end)
+        return x and (light, x)
     for i, e in enumerate(p.exports, 1):
         kind = l.kind(i)
         owner = p.exports[e.outer - 1].name if e.outer > 0 else ""
@@ -1224,23 +1258,28 @@ def _one_level(loader, path, near=None) -> tuple[list[Placed], dict]:
                 m, use = t.matrix(path, i), [t.ref((o, v["OverrideMaterials"][1])) for o in v.get("OverrideMaterials", ([],))[0]]
                 if kind == "SplineMeshComponent":
                     if want(m) and isinstance(v.get("SplineParams", (None,))[0], Struct):
-                        out.append(Placed(owner, mesh, m, use, (v["SplineParams"][0], {"X": 0, "Y": 1, "Z": 2}.get(str(v.get("ForwardAxis", ("X",))[0])[-1], 0))))
+                        out.append(Placed(owner, mesh, m, use, (v["SplineParams"][0], {"X": 0, "Y": 1, "Z": 2}.get(str(v.get("ForwardAxis", ("X",))[0])[-1], 0)), lit=lit(l.body(i), None)))
                     continue
                 body = l.body(i)
                 l.tagged(body)
                 copies = _copies(body, l.end) if "Instanced" in kind and l.end else [np.eye(4)]
-                out += [Placed(owner, mesh, m @ c, use) for c in copies if want(m @ c)]
+                has = lit(body, l.end) if "Instanced" not in kind else None
+                out += [Placed(owner, mesh, m @ c, use, lit=has) for c in copies if want(m @ c)]
             elif kind == "LandscapeComponent":
                 m = t.matrix(path, i)
                 if want(m):
                     v = t.values(path, i)
                     use = v.get("MaterialInstances", ([None],))
-                    out.append(Placed(owner or "ground", None, m, [t.ref((use[0][0], use[1]))] if use[0] and use[0][0] else [], ground=_ground(t, loader, path, i, pictures)))
+                    out.append(Placed(owner or "ground", None, m, [t.ref((use[0][0], use[1]))] if use[0] and use[0][0] else [], ground=_ground(t, loader, path, i, pictures), lit=lit(l.body(i), None)))
             elif kind == "DirectionalLightComponent" and not extra["light"]:
                 v = t.values(path, i)
                 c, d = v.get("LightColor", (None,))[0], t.matrix(path, i)[:3, 0]
+                if light and not light.sun and "Movable" not in str(v.get("Mobility", ("",))[0]) and isinstance(g := v.get("LightGuid", (None,))[0], Struct):
+                    light.sun = bytes.fromhex(g.f["Hex"]), d, float(np.clip(v.get("Intensity", (3.14,))[0] / np.pi, .3, 3)), v.get("ShadowMapChannel", (-1,))[0]
                 if v.get("Intensity", (3.14,))[0] > 0 and d[2] < 0:     # others are turned by the game while it runs
                     extra["light"] = d, tuple(c.f[k] / 255 for k in "RGB") if isinstance(c, Struct) else (1.0, 1.0, 1.0), v.get("Intensity", (3.14,))[0]
+            elif kind == "SkyLightComponent" and light and "Movable" in str(t.values(path, i).get("Mobility", ("",))[0]):
+                light.sky = .3                  # is added while the game runs and not in the light map
             elif kind in ("PointLightComponent", "SpotLightComponent"):
                 v, m = t.values(path, i), t.matrix(path, i)
                 if want(m):

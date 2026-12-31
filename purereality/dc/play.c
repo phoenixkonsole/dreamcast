@@ -38,6 +38,7 @@ static float room(const float *at, float yaw, float most) { float r = 40; for (;
 static int ground(float x, float y) { return scene_ground(&s, x, y); }
 static void output(Obj *o, const char *t) { snprintf(said, sizeof said, "%s", t); speaker = o; said_for = 2.5f + strlen(t) * .055f; printf("[say] %.2f %s: %s\n", pr.time, o ? o->name : "", t); }
 static uint8_t *load(const char *name, size_t *size) { file_t f = fs_open(name, O_RDONLY); if (f < 0) return NULL; *size = fs_total(f); uint8_t *b = memalign(32, *size + 32); if (!b || fs_read(f, b, *size) != (ssize_t)*size) fatal("a file on the disc is not readable"); fs_close(f); return b; }
+#include "tail.h"
 #ifdef PILOT                                            /* finds a way over the ground, so that it plays by itself */
 static uint8_t *step_;
 static int path(const float *a, const float *b, float *to) {
@@ -56,10 +57,10 @@ static int act, held;
 #endif
 static void over(void) { if (me_o) hud(me_o); if (numbers) { stage_box(20, 20, 40 + stage_wide(line, 95), 54, 0x90101018); stage_text(30, 24, 0xffffffff, line, 95); } }
 int main(void) {
-    size_t size, more = 0; uint8_t *file = load("/cd/SCENE.PRS", &size), *world = load("/cd/WORLD.PRB", &more); if (!file) fatal("no SCENE.PRS on the disc");
+    size_t size, more = 0; stage_fetch = tail_fetch; uint8_t *file = scene_load("/cd/SCENE.PRS", &size), *world = load("/cd/WORLD.PRB", &more); if (!file) fatal("no SCENE.PRS on the disc");
     const char *e = scene_open(&s, file, size); if (!e) e = stage_init(&s, font); if (e) fatal(e);
     if (world) { pr.output = output; pr.sound = noise_effect; pr.ground = ground; if (!pr_load(world, more)) fatal(pr.err); if (pr.player < 0) fatal("the world has no player"); pr_begin(); me_o = pr.actor[pr.player]; }
-    sfxhnd_t sound[2] = { SFXHND_INVALID, SFXHND_INVALID }; noise_init(); for (uint32_t i = 0; i < s.nsounds && i < 2; i++) sound[i] = snd_sfx_load_raw_buf((char *)s.sound[i].data, s.sound[i].size, s.sound[i].rate, 4, 1);
+    sfxhnd_t sound[2] = { SFXHND_INVALID, SFXHND_INVALID }; noise_init(); for (uint32_t i = 0; i < s.nsounds && i < 2; i++) sound[i] = tail_sound(&s.sound[i]); tail_done();
     /* the first one near the start, the others anywhere */
     float yaw = 0, best = 1e30f, goal[CROWD + 1] = { 0 }, dist = 330; Person *me = &who[0]; people = 1; me->figure = s.nfigures ? 0 : -1; for (int i = 0; i < 3; i++) me->at[i] = s.start[i][3]; srand(3);
     for (uint32_t y = 0; y < s.high; y++) for (uint32_t x = 0; x < s.wide; x++) { Person q = *me; int g = s.ground[y * s.wide + x]; float a = s.x0 + (x + .5f) * s.cell, b = s.y0 + (y + .5f) * s.cell, d = (a - s.start[0][3]) * (a - s.start[0][3]) + (b - s.start[1][3]) * (b - s.start[1][3]); if (g <= LOW || d >= best) continue; q.at[2] = g; if (steps_on(&q, a, b)) { best = d; me->at[0] = a; me->at[1] = b; me->at[2] = g; } }

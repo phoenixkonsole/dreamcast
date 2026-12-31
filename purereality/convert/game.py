@@ -228,7 +228,7 @@ def near_together(tris):
 
 
 class Game(Sparks, Panes, Minds, Montages, Bundle):
-    def __init__(self, loader: Loader, path, size=128, triangles=1200, figure=1400, pawn=None, copies=350):
+    def __init__(self, loader: Loader, path, size=512, triangles=1200, figure=1400, pawn=None, copies=350):
         self.loader, self.path, self.things, self.notes, self.made = loader, path, Things(loader), [], {}
         self.scene = Scene(loader, size, triangles)
         self.copies, self.figure_triangles, self.matters, self.level = copies, figure, Matters(loader.source), {}

@@ -36,7 +36,7 @@ def main():
     a.add_argument("--figure-triangles", type=int, default=1400)
     a.add_argument("--plain", action="store_true", help="textures without compression")
     a.add_argument("--sound", action="append", default=[])
-    a.add_argument("--size", type=int, default=128, choices=[32, 64, 128, 256], help="largest texture")
+    a.add_argument("--size", type=int, default=512, choices=[64, 128, 256, 512], help="largest texture; how large each one becomes depends on what it is good for and on the room")
     a.add_argument("--triangles", type=int, default=2000, help="take a simpler version of models above this")
     a.add_argument("--instead", action="append", default=[], metavar="MATERIAL=RRGGBB|TEXTURE", help="for materials whose colour is calculated")
     o = a.parse_args()
