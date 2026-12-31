@@ -1204,6 +1204,11 @@ static void put_aside(u32 from, u32 end) {
 /* from an address inside a word */
 static void load_shifted(u32 at, u32 odd, u32 a, int n) {
 	const u32 *s = &RAM32(a & ~3u); int l = (a & 3) * 8, r = 32 - l; u32 v = *s++;
+	if (!(at & 1)) while (n > 1) {                  /* in pairs */
+		at &= 1023; int k = (n < 1024 - (int)at ? n : 1024 - (int)at) >> 1; u32 *d = &tmem[at], *e = d + (odd & 1); d += !(odd & 1); n -= k * 2; at += k * 2;      /* e: the first one */
+		if (l == 16) do { u32 p = s[0], q = s[1]; s += 2; *e = v << 16 | p >> 16; e += 2; *d = p << 16 | q >> 16; d += 2; v = q; } while (--k);
+		else do { u32 p = s[0], q = s[1]; s += 2; *e = v << l | p >> r; e += 2; *d = p << l | q >> r; d += 2; v = q; } while (--k);
+	}
 	for (; n > 0; n--, at++) { u32 w = *s++; tmem[(at ^ odd) & 1023] = v << l | w >> r; v = w; }
 }
 static void load_block(int n, int sl, int tl, int sh, int dxt) {
