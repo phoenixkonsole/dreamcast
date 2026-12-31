@@ -123,7 +123,7 @@ def one(data):
 class Files:
     """all files of a game: an installer, or a folder of the game with dvdroot (full version) or dvdroot.dat (demo). Names are in small letters"""
     def __init__(self, path):
-        self.packed, self.loose = {}, {}
+        self.packed, self.loose, self._programs = {}, {}, []
         if os.path.isfile(path):
             with open(path, "rb") as f:
                 have = installer(f)
@@ -132,12 +132,15 @@ class Files:
                         raise ValueError(f"{n} is not in this installer")
                     f.seek(have[n][0])
                     self._add(f.read(have[n][1]))
+                self._programs = [(path, *have[n]) for n in have if n.lower().endswith(".exe")]
         else:
             for n in os.listdir(path):
                 full = os.path.join(path, n)
                 if n.lower() in ("dvdroot.dat", "bgm.dat"):
                     with open(full, "rb") as f:
                         self._add(f.read())
+                elif n.lower().endswith(".exe") and os.path.isfile(full):
+                    self._programs.append((full, 0, os.path.getsize(full)))
                 elif n.lower() == "dvdroot" and os.path.isdir(full):
                     for folder, _, files in os.walk(full):
                         for m in files:
@@ -148,6 +151,13 @@ class Files:
 
     def _add(self, data):
         self.packed.update((n.lower().removeprefix("dvdroot/"), b) for n, b in container(data).items())
+
+    def programs(self):
+        """the content of the programs that come with the game; they are only read"""
+        for path, at, size in self._programs:
+            with open(path, "rb") as f:
+                f.seek(at)
+                yield f.read(min(size, 1 << 25))
 
     def names(self):
         return sorted({*self.packed, *self.loose})
