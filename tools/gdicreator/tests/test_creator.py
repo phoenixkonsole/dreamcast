@@ -456,3 +456,12 @@ def test_dark_mod_list_is_complete():
     files = tdm._files()
     assert len(files) == 62 and len({n for _, _, n in files}) == 62 and all(len(h) == 64 for h, _, _ in files)
     assert all(n.endswith(".pk4") and ".." not in n for _, _, n in files)
+
+
+def test_spec_names_resources():
+    """what lies directly in resources is named one by one in the spec, else the packages lack it"""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(here, "gdicreator.spec"), encoding="utf-8") as f:
+        spec = f.read()
+    top = os.path.join(here, "resources")
+    assert [f for f in os.listdir(top) if os.path.isfile(os.path.join(top, f)) and f'"{f}"' not in spec] == []
