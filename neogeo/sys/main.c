@@ -29,6 +29,7 @@ static int german;
 static char note[48]; static u64 note_until;
 static void tell(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(note, sizeof note, f, a); va_end(a); note_until = timer_ms_gettime64() + 2500; printf("NEO %s\n", note); }
 static void middle(int y, u32 c, const char *t) { video_text(160 - video_text_width(t) / 2, y, c, t); }
+static void credit(void) { middle(216, GOLD, "Dreamcast Port by Pascal Papara"); }
 static void show_note(void) { if (timer_ms_gettime64() >= note_until) return; int w = video_text_width(note); video_box(160 - w / 2 - 6, 208, w + 12, 20, 0xC0101828); middle(210, WHITE, note); }
 void neo_say(const char *f, ...) {
 #ifdef STATS
@@ -42,7 +43,7 @@ static u64 last_picture; static int loads;
 void loading(u32 done, u32 all) {
 	u64 now = timer_ms_gettime64(); if (!all) { sound_pause(1); loads = 1; } if (now - last_picture < (all ? 60 : 300) || !video_idle()) return; last_picture = now;
 	middle(90, WHITE, neo.title[0] ? neo.title : game[chosen].title);
-	if (all) { video_box(60, 118, 200, 6, 0xFF283858); video_box(60, 118, 200.f * done / all, 6, GOLD); } else middle(118, GOLD, T("Loading", "L\xE4""dt"));
+	credit(); if (all) { video_box(60, 118, 200, 6, 0xFF283858); video_box(60, 118, 200.f * done / all, 6, GOLD); } else middle(118, GOLD, T("Loading", "L\xE4""dt"));
 	video_again();
 }
 
@@ -166,18 +167,18 @@ static void change_disc(void) {
 	for (int was_open = 0, wait = 0; ; ) {
 		int s = disc_drive(); if (s == 1) was_open = 1;
 		middle(60, GOLD, "NEO GEO"); middle(96, WHITE, s == 1 ? T("Put in a disc and close the lid", "Disc einlegen, Deckel schliessen") : was_open ? T("Reading the disc", "Lese die Disc") : T("Open the lid", "\xD6""ffne den Deckel"));
-		middle(128, GREY, T("Neo Geo CD or a disc of the creator", "Neo Geo CD oder Disc vom Creator")); if (!was_open) middle(190, GREY, T("B: back", "B: zur\xFC""ck"));
-		video_again(); if (!was_open && again_key() & CONT_B) { wait_release(); return; }
+		middle(128, GREY, T("Neo Geo CD or a disc of the creator", "Neo Geo CD oder Disc vom Creator")); if (!was_open) middle(180, GREY, T("B: back", "B: zur\xFC""ck"));
+		credit(); video_again(); if (!was_open && again_key() & CONT_B) { wait_release(); return; }
 		if (was_open && !s && ++wait > 60) { disc_changed(); look_for_games(); return; } if (s) wait = 0;
 	}
 }
 static void choose(void) {
-	enum { ROWS = 9 }; again_key(); if (games == 1) { chosen = 0; return; }
+	enum { ROWS = 8 }; again_key(); if (games == 1) { chosen = 0; return; }
 	for (;;) {
 		int top = chosen - ROWS / 2; if (top > games - ROWS) top = games - ROWS; if (top < 0) top = 0;
 		video_text(16, 12, GOLD, "NEO GEO"); video_text(88, 12, GREY, games ? T("Choose a game", "Spiel ausw\xE4hlen") : T("No game on this disc", "Kein Spiel auf der Disc"));
 		for (int i = 0; i < ROWS && top + i < games; i++) { int y = 36 + i * 19; if (top + i == chosen) video_box(8, y - 1, 304, 18, MARK); video_text(16, y, top + i == chosen ? WHITE : GREY, game[top + i].title); }
-		video_text(16, 216, GREY, games ? T("A: play   Y: change the disc", "A: spielen   Y: Disc wechseln") : T("Y: change the disc", "Y: Disc wechseln"));
+		credit(); video_text(16, 194, GREY, games ? T("A: play   Y: change the disc", "A: spielen   Y: Disc wechseln") : T("Y: change the disc", "Y: Disc wechseln"));
 		video_again(); u32 b = again_key(); if (b & CONT_Y) { change_disc(); if (games == 1) return; continue; } if (!games) continue;
 		if (b & CONT_DPAD_DOWN) chosen = (chosen + 1) % games; if (b & CONT_DPAD_UP) chosen = (chosen + games - 1) % games;
 		if (b & CONT_DPAD_RIGHT) chosen = chosen + ROWS < games ? chosen + ROWS : games - 1; if (b & CONT_DPAD_LEFT) chosen = chosen > ROWS ? chosen - ROWS : 0;
@@ -206,7 +207,7 @@ static int menu(void) {
 			}
 			if (i == at) video_box(8, y - 3, 304, 21, MARK); video_text(16, y, i == at ? WHITE : GREY, n); video_text(136, y, i == at ? GOLD : GREY, v);
 		}
-		video_text(16, 212, GREY, T("Country, console: after a new start", "Land, Ger\xE4t: nach neuem Start"));
+		credit(); video_text(16, 196, GREY, T("Country, console: after a new start", "Land, Ger\xE4t: nach neuem Start"));
 		show_note(); video_again(); u32 b = again_key(); int ok = b & (CONT_A | CONT_DPAD_LEFT | CONT_DPAD_RIGHT), d = b & CONT_DPAD_LEFT ? 2 : 1;
 		if (b & CONT_DPAD_DOWN) at = (at + 1) % ITEMS; if (b & CONT_DPAD_UP) at = (at + ITEMS - 1) % ITEMS; if (b & (CONT_B | CONT_START)) leave = 1; if (!ok) continue;
 		switch (at) {
