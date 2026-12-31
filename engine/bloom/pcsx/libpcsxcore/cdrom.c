@@ -291,6 +291,7 @@ void cdrLidSeekInterrupt(void)
 			if (cdr.CmdInProgress || was_reading) {
 				psxRegs.interrupt &= ~(1 << PSXINT_CDR);
 				cdr.CmdInProgress = 0;
+				cdr.Ctrl &= ~0x80; /* or who waits for the end of this command waits forever */
 				cdr.Result[0] = cdr.StatP | STATUS_ERROR;
 				cdr.Result[1] = ERROR_NOTREADY;
 			}

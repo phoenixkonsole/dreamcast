@@ -312,6 +312,7 @@ u32 psxHwRead32(psxRegisters *regs, u32 add) {
 	return hard;
 }
 
+extern void playstation_says(int c);
 void psxHwWrite8(psxRegisters *regs, u32 add, u32 value) {
 	u32 ofs = add & 0xffff;
 	switch (ofs) {
@@ -329,6 +330,7 @@ void psxHwWrite8(psxRegisters *regs, u32 add, u32 value) {
 		log_unhandled("ro w8  %08x %08x @%08x\n", add, value, regs->pc);
 		// fallthrough
 	case 0x2041: // "POST (external 7 segment display)"
+		playstation_says(value);
 		return;
 
 	default:

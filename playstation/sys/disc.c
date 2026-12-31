@@ -242,7 +242,8 @@ int cdra_readTrack(const unsigned char *time) {
 	/* disc.size * n does not fit into 32 bits */
 	uint32_t s = n / 2048 * disc.size, o = n % 2048 * disc.size;
 	if (disc.size == raw) { s = n; o = 0; }
-	if (disc.size == 2048) { if (local[15] == 2) local[18] = local[22] = 8; return fetch(s, o, local + (local[15] == 2 ? 24 : 16), 2048) ? 0 : -1; }
+	/* a plain image; on a disc of the PlayStation these are sectors of mode 2, whatever the image says */
+	if (disc.size == 2048) { local[15] = 2; local[18] = local[22] = 8; return fetch(s, o, local + 24, 2048) ? 0 : -1; }
 	if (disc.size == 2336) return fetch(s, o, local + 16, 2336) ? 0 : -1;
 	return fetch(s, o, local, 2352) ? 0 : -1;
 }

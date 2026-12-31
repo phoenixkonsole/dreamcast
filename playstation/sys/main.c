@@ -45,6 +45,12 @@ bool started;
 /* ---- what the parts of PCSX ask for */
 void SysPrintf(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
 void SysMessage(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
+void playstation_says(int c) {                 /* tests/swap.c */
+#ifdef STATS
+	static char said[80]; static int n;
+	if (c == '\n' || n > 78) { said[n] = 0; printf("PS says %s\n", said); n = 0; } else said[n++] = c;
+#endif
+}
 mode_t umask(mode_t m) { return m; }
 int chmod(const char *p, mode_t m) { return 0; }
 void lightrec_code_inv(void *p, uint32_t n) { icache_sync_range((uintptr_t)p, n); }
@@ -242,6 +248,10 @@ static uint32_t again_key(void) {              /* a new press, or a held directi
 	uint32_t b = held(0) | held(1) | (c ? stick(c->joyx, c->joyy) : 0), r = b & ~last;
 	if (b == last && b & 0xF0) { if (++n > 20 && n % 5 == 0) r = b & 0xF0; } else n = 0;
 	last = b;
+#ifdef STATS
+	/* tests: "m:dda" are the buttons in the menus, one after the other */
+	static int calls, k; const char *m = strstr(KEYS, "m:"); if (m && ++calls % 20 == 0 && m[2 + k] > ' ') { const char *a = "duabs"; static const uint32_t B[] = { CONT_DPAD_DOWN, CONT_DPAD_UP, CONT_A, CONT_B, CONT_START }; const char *w = strchr(a, m[2 + k++]); if (w) r = B[w - a]; }
+#endif
 	return r;
 }
 static void background(void) { ui_box(0, 0, 640, 480, 0xFF0A1018); ui_box(0, 0, 640, 60, 0xFF18243C); ui_box(0, 60, 640, 2, 0xFF4068B0); }

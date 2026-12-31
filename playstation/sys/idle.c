@@ -15,7 +15,7 @@
 #define WORDS 14
 #define SEEN 24
 
-struct run { uint32_t r[32], hi, lo; uint32_t at[WORDS], value[WORDS]; int words, steps, loads, branches; uint32_t load[SEEN], branch[SEEN][2]; };
+struct run { uint32_t r[32], hi, lo; uint32_t at[WORDS], value[WORDS]; int words, steps, loads, branches, compares; uint32_t load[SEEN], branch[SEEN][2]; int64_t compare[SEEN]; };
 
 static uint32_t *place(uint32_t a) {
 	a &= 0x1FFFFFFF;
@@ -42,10 +42,12 @@ static int store(struct run *s, uint32_t a, uint32_t v, uint32_t mask) {
 	return 1;
 }
 
+static int less(struct run *s, int64_t distance) { if (s->compares < SEEN) s->compare[s->compares++] = distance; else s->steps = STEPS; return distance < 0; }
+
 /* once around, from pc back to pc */
 static int turn(struct run *s, const uint32_t start) {
 	uint32_t pc = start, next = pc + 4, *r = s->r;
-	s->steps = s->loads = s->branches = 0;
+	s->steps = s->loads = s->branches = s->compares = 0;
 	do {
 		const uint32_t *p = place(pc); uint32_t c, v = 0, go = next + 4; int take = -1;
 		if (!p) { if ((pc & 0x1FF80000) != 0x1FC00000) return 0; p = (uint32_t *)(psxRegs.ptrs.psxR + (pc & 0x7FFFC)); }
@@ -69,8 +71,8 @@ static int turn(struct run *s, const uint32_t start) {
 			case 0x25: v = rs | rt; break;
 			case 0x26: v = rs ^ rt; break;
 			case 0x27: v = ~(rs | rt); break;
-			case 0x2A: v = (int32_t)rs < (int32_t)rt; break;
-			case 0x2B: v = rs < rt; break;
+			case 0x2A: v = less(s, (int64_t)(int32_t)rs - (int32_t)rt); break;
+			case 0x2B: v = less(s, (int64_t)rs - rt); break;
 			default: return 0;
 			}
 			break;
@@ -83,8 +85,8 @@ static int turn(struct run *s, const uint32_t start) {
 		case 6: take = (int32_t)rs <= 0; to = 0; break;
 		case 7: take = (int32_t)rs > 0; to = 0; break;
 		case 8: case 9: v = rs + im; break;
-		case 10: v = (int32_t)rs < im; break;
-		case 11: v = rs < (uint32_t)im; break;
+		case 10: v = less(s, (int64_t)(int32_t)rs - im); break;
+		case 11: v = less(s, (int64_t)rs - (uint32_t)im); break;
 		case 12: v = rs & (uint16_t)c; break;
 		case 13: v = rs | (uint16_t)c; break;
 		case 14: v = rs ^ (uint16_t)c; break;
@@ -122,10 +124,11 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 	a = base;
 	if (!turn(&a, pc) || a.words != base.words) goto vain;
 	uint32_t times = left / (a.steps * cycles_per_op / 100); if (!times) return 0;
+	const uint32_t whole = times;
 	if (memcmp(a.r, base.r, sizeof a.r) || memcmp(a.value, base.value, a.words * 4)) {
 		/* something is counted. The next turn must read the same places and count on by as much */
 		b = a;
-		if (!turn(&b, pc) || b.words != a.words || b.steps != a.steps || b.loads != a.loads || b.branches != a.branches || !a.loads) goto vain;
+		if (!turn(&b, pc) || b.words != a.words || b.steps != a.steps || b.loads != a.loads || b.branches != a.branches || b.compares != a.compares || !a.loads) goto vain;
 		if (memcmp(a.load, b.load, a.loads * 4)) goto vain;
 		int up = 0;
 #define COUNTS(x, y, z) { const int32_t d = (y) - (x), v = (z); if ((int32_t)((z) - (y)) != d) goto vain; \
@@ -134,10 +137,18 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 			if (d < 0 && times > (uint32_t)(v - 2000) / -d) times = (v - 2000) / -d; } }      /* a time limit is not reached this way */
 		for (int i = 0; i < 32; i++) COUNTS(base.r[i], a.r[i], b.r[i])
 		for (int i = 0; i < a.words; i++) COUNTS(base.value[i], a.value[i], b.value[i])
+		/* the turn in which a counter passes its limit is left to the program */
+		for (int i = 0; i < a.compares; i++) {
+			const int64_t d = b.compare[i] - a.compare[i], v = b.compare[i];
+			if (!d || (v < 0) == (d < 0)) continue;
+			const uint32_t turns = (v < 0 ? -v : v) / (d < 0 ? -d : d); if (turns < 4) goto vain;
+			if (times > turns - 3) times = turns - 3;
+		}
 		if (up && memcmp(a.branch, b.branch, a.branches * 8)) goto vain;      /* "until it is 1000" must not be jumped over */
 	}
 	for (int i = 0; i < 32; i++) gpr[i] = base.r[i] + (a.r[i] - base.r[i]) * times;
 	for (int i = 0; i < a.words; i++) *place(a.at[i]) = base.value[i] + (a.value[i] - base.value[i]) * times;
+	if (times < whole) left = times * (a.steps * cycles_per_op / 100);
 	idle_skipped += left; return left;
 vain:
 	no[n].pc = pc; no[n].rest = 40;
