@@ -1365,6 +1365,11 @@ static int block_in(const Block *b, u32 from, u32 to) {
 	if ((b->look << 2) < to && ((b->look + b->looks * 32) << 2) > from) SEEN(b, at) if (at < to && at + 4 > from) return 1;
 	return 0;
 }
+static void bury(int k) {                          /* for good: it is not found again, though the program is the same */
+	Block *b = &blocks[k]; if (b->dead == 2) return; if (!b->dead) forget_block(k); b->dead = 2;
+	u16 *h = &heads[HEAD(b->pc, b->mode)]; while (*h && *h != k) h = &blocks[*h].next; if (*h) *h = b->next;
+}
+static void forget_at(u32 at) { Walk w = walk_from(at, at + 4); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], at, at + 4)) bury(i); }
 static void moved(u32 frame) { Walk w = walk_from(frame, frame + 4096); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
 /* the interpreter had to do this access because of its address: from now on it is a call */
 static void note_access(u32 pc) {
@@ -1520,11 +1525,13 @@ static void skip_cleaning(u32 pc) {                 /* the registers are where t
 	*none |= (int)(o - none) - 2; *late |= (int)(o - late) - 2; t_reg = -1;
 }
 /* A loop that waits, but with jumps in it: then it is in several blocks. It writes nothing, and nothing is counted from round to round */
-static int asks(u32 pc) {                           /* for ever, by calling a function: many do that when there is nothing to do */
+static int is_back(u32 op) { int c = op >> 26; return op >> 15 & 1 && ((c >= 4 && c < 8) || (c >= 20 && c < 24) || (c == 1 && (op >> 16 & 31) < 4)); }       /* a jump back with a condition */
+static int asks(u32 pc) {                           /* by calling a function, for ever or as long as it says so: many do that when there is nothing to do */
 	for (int i = 0, calls = 0; i < 10; i++) {
 		u32 at = pc + i * 4; if (!is_code(at) || !is_code(at + 4)) return 0;
 		u32 op = code_at(at); int c = op >> 26, f = op & 63;
 		if (c == 2 || op >> 16 == 0x1000) return calls && !code_at(at + 4) && pc == (c == 2 ? ((at + 4) & 0xF0000000) | op << 6 >> 4 : at + 4 + (u32)(s16)op * 4);
+		if (is_back(op)) return calls && !code_at(at + 4) && pc == at + 4 + (u32)(s16)op * 4;
 		if (c == 3 || (!c && f == 9)) calls++; else if (c >= 40 || (c >= 16 && c < 24) || (c && c < 8) || (!c && f >= 8 && f < 32)) return 0;
 	}
 	return 0;
@@ -1543,12 +1550,14 @@ static int waits(u32 pc) {
 }
 /* It is at the start of the loop. One round is only thought through: if it comes back and has read nothing that it changed, the
  * next one is the same, and the time goes on to the next event. (What nobody reads any more may be old in cpu.lo) */
+static u32 works[64];                               /* loops that look like waiting but never were: they are made again without this */
+static void forget_at(u32 at);
 int jit_wait(u32 top) {
-	static struct { u32 pc, rest; } not[16]; __typeof__(not[0]) *n = &not[top >> 2 & 15]; if (n->pc == top && n->rest & 63) { n->rest++; return 0; }
+	static struct { u32 pc, rest, vain; } not[16]; __typeof__(not[0]) *n = &not[top >> 2 & 15]; if (n->pc == top && n->rest & 63) { n->rest++; return 0; }
 	u32 r[32], pc = top, to = 0, need = 0, set = 0; int slot = 0; if (cpu.left <= 0) return 0; memcpy(r, cpu.lo, sizeof r); r[0] = 0;
 	for (int i = 0; i < 48; i++) {
 		if (!is_code(pc)) break;
-		u32 op = code_at(pc); int c = op >> 26, f = op & 63, sa = op >> 6 & 31; u32 a = r[op >> 21 & 31], b = r[op >> 16 & 31], v, at; s32 im = (s16)op; int d = op >> 16 & 31, go = -1, likely = c >= 20;
+		u32 op = code_at(pc); int c = op >> 26, f = op & 63, sa = op >> 6 & 31; u32 a = r[op >> 21 & 31], b = r[op >> 16 & 31], v, at; s32 im = (s16)op; int d = op >> 16 & 31, go = -1, likely = c >= 20 || (c == 1 && d > 1);
 		u32 asked = reads(op) & ~set & ~1u; need |= asked; set |= writes(op);
 		if (cpu.wide) EACH(k, asked) if (cpu.hi[k] != (u32)((s32)cpu.lo[k] >> 31)) goto no;       /* a real number of 64 bits */
 		switch (c) {
@@ -1557,7 +1566,7 @@ int jit_wait(u32 top) {
 			case 8: case 9: if (slot) goto no; if (f == 9 && d) r[d] = pc + 8; to = a; slot = 1; pc += 4; continue;
 			case 0: v = b << sa; break; case 2: v = b >> sa; break; case 3: v = (u32)((s32)b >> sa); break; case 33: v = a + b; break; case 35: v = a - b; break; case 36: v = a & b; break; case 37: v = a | b; break;
 			case 38: v = a ^ b; break; case 39: v = ~(a | b); break; case 42: v = (s32)a < (s32)b; break; case 43: v = a < b; break; default: goto no; } break;
-		case 1: if (d > 1) goto no; go = d ? (s32)a >= 0 : (s32)a < 0; v = 0; d = 0; break;
+		case 1: if (d > 3) goto no; go = d & 1 ? (s32)a >= 0 : (s32)a < 0; v = 0; d = 0; break;
 		case 4: case 20: go = a == b; v = 0; d = 0; break; case 5: case 21: go = a != b; v = 0; d = 0; break;
 		case 6: case 22: go = (s32)a <= 0; v = 0; d = 0; break; case 7: case 23: go = (s32)a > 0; v = 0; d = 0; break;
 		case 9: v = a + im; break; case 10: v = (s32)a < im; break; case 11: v = a < (u32)im; break; case 12: v = a & (u16)im; break; case 13: v = a | (u16)im; break; case 14: v = a ^ (u16)im; break; case 15: v = (u32)im << 16; break;
@@ -1568,9 +1577,12 @@ int jit_wait(u32 top) {
 		if (d) r[d] = v;
 		if (go >= 0) { if (slot) goto no; if (!go) { pc += likely ? 8 : 4; continue; } to = pc + 4 + im * 4; slot = 1; pc += 4; continue; }
 		pc += 4; if (slot) { slot = 0; pc = to; }
-		if (pc == top) { if (need & set & ~1u) break; n->pc = 0; cpu.left = 0; cpu.pc = top; cpu.npc = top + 4; return 1; }
+		if (pc == top) { u32 both = need & set & ~1u; EACH(k, both) if (r[k] != cpu.lo[k]) goto no;      /* it may change what it needs, when that is the same again in the end */
+			n->pc = 0; n->vain = 0; cpu.left = 0; cpu.pc = top; cpu.npc = top + 4; return 1; }
 	}
-	no: if (n->pc != top) { n->pc = top; n->rest = 60; } n->rest++; return 0;
+	no: if (n->pc != top) { n->pc = top; n->rest = 60; n->vain = 0; } n->rest++;
+	if (++n->vain > 40) { n->pc = 0; works[top >> 2 & 63] = top; forget_at(code_place(top)); return go_on_at(top - 4); }
+	return 0;
 }
 /* ---- jumps ahead inside of a block: a few instructions are left out, and the registers stay where they are.
  * What is known at the first of these jumps holds where it arrives, too: who comes there on another way brings everything into that order.
@@ -1681,7 +1693,8 @@ static u16 *build(u32 pc, Block *b) {
 	CMPPL(12); out(0, pc, X_TIME, -1);
 #ifndef CHECK
 	u32 top = pc; if (nins > 1 && ins[0].op >> 26 == 2 && !ins[1].op) top = ((pc + 4) & 0xF0000000) | ins[0].op << 6 >> 4;      /* the jump back is the start of a block, too */
-	if (!loop_pc && (top == pc ? waits(pc) : (top & 0xC0000000) == 0x80000000 && asks(top))) { constant(top, 4); call_c(jit_wait); after_call(); TST(0, 0); q_abort(); }
+	int tests = nins > 1 && is_back(ins[0].op) && !ins[1].op && (pc & 0xC0000000) == 0x80000000 && asks(pc + 4 + (u32)(s16)ins[0].op * 4);
+	if (!loop_pc && works[top >> 2 & 63] != top && (tests || top == pc ? tests || waits(pc) : (top & 0xC0000000) == 0x80000000 && asks(top))) { constant(top, 4); call_c(jit_wait); after_call(); TST(0, 0); q_abort(); }
 #endif
 	int fp = 0; for (int i = 0; i < nins; i++) fp |= ins[i].is & I_FPU;
 	if (fp && loop_pc) { may_fpu(pc); fp = 0; }
