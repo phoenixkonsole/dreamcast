@@ -153,6 +153,9 @@ void A_Frame( void )
 	before = now;
 	frame++;
 	longest = ms > longest ? ms : longest;
+#ifdef A_WATCH
+	{ static int from; if ( ms > 60 && frame > 500 ) printf( "[SLOW] %d %d %d %d\n", frame, ms, from, seenCount ); from = seenCount; }
+#endif
 	sum += ms;
 	if ( frame % 100 == 0 )
 	{
@@ -263,7 +266,7 @@ void AC_Set( int ch, int rate, int volume, int pan )
 }
 void AC_Stop( int ch ) { order( ch, AICA_CH_CMD_STOP, 0, 0, 0, 0, 0, 0 ); }
 
-/* ---- the other demo is a program of its own. A note for it stays in memory that IP.BIN used and
+/* ---- the other demos are programs of their own. A note for them stays in memory that IP.BIN used and
  * nobody uses now: start at once, and how difficult. */
 extern int A_Difficulty, A_DifficultyGiven;
 #define NOTE ( (volatile uint32_t *)0x8c00f000 )
@@ -278,15 +281,10 @@ static void readNote( void )
 	}
 	NOTE[0] = 0;
 }
-int A_OtherGame( int start )
+int A_OtherGame( int species, int start )
 {
-	static const char other[] =
-#if MARINE_DEMO
-		"/cd/ALIEN.BIN";
-#else
-		"/cd/MARINE.BIN";
-#endif
-	file_t f = fs_open( other, O_RDONLY );
+	static const char *const programs[] = { "/cd/MARINE.BIN", "/cd/PREDATOR.BIN", "/cd/ALIEN.BIN" };        /* as in I_PLAYER_TYPE */
+	file_t f = fs_open( programs[species], O_RDONLY );
 	void *p;
 	int n;
 	if ( f == FILEHND_INVALID )

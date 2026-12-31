@@ -88,7 +88,8 @@ struct ColourComponents
 
 typedef struct
 {
-	unsigned int NotYetRendered;
+	unsigned int NotYetRendered;	/* 1, or 2 when Depth is known */
+	int Depth;
 
 	enum PARTICLE_ID ParticleID;
 	signed int LifeTime;
@@ -205,7 +206,7 @@ void DrawPredatorPlasmaBolt(VECTORCH *positionPtr,VECTORCH *directionPtr);
 void DrawSmallPredatorPlasmaBolt(VECTORCH *positionPtr,VECTORCH *directionPtr);
 
 
-#define MAX_NO_OF_BLOOD_PARTICLES 500
+#define MAX_NO_OF_BLOOD_PARTICLES 250	/* 500 on the PC */
 extern int NumberOfBloodParticles;
 
 #endif

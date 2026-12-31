@@ -1,6 +1,6 @@
 Aliens versus Predator for the Dreamcast consists of two parts.
 
-1. The game: engine/avp, and so the programs 1ST_READ.BIN, MARINE.BIN and ALIEN.BIN
+1. The game: engine/avp, and so the programs 1ST_READ.BIN, MARINE.BIN, ALIEN.BIN and PREDATOR.BIN
 
 The source code to Aliens Vs Predator is copyright (c) 1999-2000 Rebellion and
 is provided as is with no warranty for its suitability for use. You may not

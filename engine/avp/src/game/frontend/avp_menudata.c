@@ -53,28 +53,42 @@ extern int IntroOutroMoviesAreActive;
 extern AVPMENU_ELEMENT* AvPMenu_Multiplayer_LoadConfig;
 extern AVPMENU_ELEMENT* AvPMenu_Multiplayer_LoadIPAddress;
 
-#if MARINE_DEMO || ALIEN_DEMO
+#if MARINE_DEMO || ALIEN_DEMO || PREDATOR_DEMO
 int A_Difficulty = 1, A_DifficultyGiven = 0;	/* given: by the other demo, counts more than the profile */
 static AVPMENU_ELEMENT AvPMenu_MainMenu[] =
 {
 #if MARINE_DEMO
 	{AVPMENU_ELEMENT_STARTMARINEDEMO, {TEXTSTRING_START_MARINE_DEMO}},
 	{AVPMENU_ELEMENT_STARTALIENDEMO, {TEXTSTRING_START_ALIEN_DEMO}},
+	{AVPMENU_ELEMENT_STARTPREDATORDEMO, {TEXTSTRING_START_PREDATOR_DEMO}},
+#elif PREDATOR_DEMO
+	{AVPMENU_ELEMENT_STARTPREDATORDEMO, {TEXTSTRING_START_PREDATOR_DEMO}},
+	{AVPMENU_ELEMENT_STARTMARINEDEMO, {TEXTSTRING_START_MARINE_DEMO}},
+	{AVPMENU_ELEMENT_STARTALIENDEMO, {TEXTSTRING_START_ALIEN_DEMO}},
 #else
 	{AVPMENU_ELEMENT_STARTALIENDEMO, {TEXTSTRING_START_ALIEN_DEMO}},
 	{AVPMENU_ELEMENT_STARTMARINEDEMO, {TEXTSTRING_START_MARINE_DEMO}},
+	{AVPMENU_ELEMENT_STARTPREDATORDEMO, {TEXTSTRING_START_PREDATOR_DEMO}},
 #endif
 	{AVPMENU_ELEMENT_TEXTSLIDER,	{TEXTSTRING_DIFFICULTY_LEVEL},	{2},	{&A_Difficulty},	{TEXTSTRING_DIFFICULTY_EASY}},
 	{AVPMENU_ELEMENT_GOTOMENU, {TEXTSTRING_MAINMENU_GAMEPLAYOPTIONS},	{AVPMENU_CONTROLS}},
 	{AVPMENU_ELEMENT_GOTOMENU, {TEXTSTRING_AVOPTIONS_TITLE},			{AVPMENU_MAINMENUAVOPTIONS}},
 	{AVPMENU_ELEMENT_ENDOFMENU}
 };
-/* without the other demo on the disc there is no line for it */
-void A_OnlyOneGame(void)
+/* there is no line for a demo that is not on the disc */
+extern int A_OtherGame(int species, int start);
+void A_OnlyGamesThere(void)
 {
-	int i;
-	for (i = 1; i < 5; i++)
-		AvPMenu_MainMenu[i] = AvPMenu_MainMenu[i+1];
+	int i, k = 1;
+	for (i = 1; i < sizeof(AvPMenu_MainMenu)/sizeof(AvPMenu_MainMenu[0]); i++)
+	{
+		int id = AvPMenu_MainMenu[i].ElementID;
+		if ((id == AVPMENU_ELEMENT_STARTMARINEDEMO && !A_OtherGame(I_Marine, 0))
+		 || (id == AVPMENU_ELEMENT_STARTPREDATORDEMO && !A_OtherGame(I_Predator, 0))
+		 || (id == AVPMENU_ELEMENT_STARTALIENDEMO && !A_OtherGame(I_Alien, 0)))
+			continue;
+		AvPMenu_MainMenu[k++] = AvPMenu_MainMenu[i];
+	}
 }
 #elif DEATHMATCH_DEMO
 static AVPMENU_ELEMENT AvPMenu_MainMenu[] =

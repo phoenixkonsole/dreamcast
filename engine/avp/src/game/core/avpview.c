@@ -226,7 +226,7 @@ void LightSourcesInRangeOfObject(DISPLAYBLOCK *dptr)
 	DISPLAYBLOCK **aptr;
 	DISPLAYBLOCK *dptr2;
 	LIGHTBLOCK *lptr;
-	int i, j;
+	int i, j, cached;
 
 	aptr = ActiveBlockList;
 	NumLightSourcesForObject = 0;
@@ -235,8 +235,26 @@ void LightSourcesInRangeOfObject(DISPLAYBLOCK *dptr)
 	if (!AVP_DynamicLightingEnabled)
 		return;
 
-	/* Light sources attached to other objects. */
-	for (i = NumActiveBlocks;
+	/* Light sources attached to other objects: in the same order from the list of this picture. */
+	cached = EnsureRenderingLightCache();
+	for (i = 0; cached && i < (int)RenderingLightCacheCount && NumLightSourcesForObject < MaxLightsPerObject; i++)
+	{
+		VECTORCH vertexToLight;
+
+		lptr = RenderingLightCache[i].light;
+		vertexToLight.vx = (DrawingAReflection ? MirroringAxis - lptr->LightWorld.vx : lptr->LightWorld.vx) - dptr->ObWorld.vx;
+		vertexToLight.vy = lptr->LightWorld.vy - dptr->ObWorld.vy;
+		vertexToLight.vz = lptr->LightWorld.vz - dptr->ObWorld.vz;
+		if (Approximate3dMagnitude(&vertexToLight) >= RenderingLightCache[i].effectiveRange + dptr->ObRadius)
+			continue;
+		if (!lptr->LightBright || !(lptr->RedScale || lptr->GreenScale || lptr->BlueScale))
+			continue;
+		if ((lptr->LightFlags & LFlag_PreLitSource)
+		 && (CurrentVisionMode == VISION_MODE_IMAGEINTENSIFIER || (dptr->ObFlags3 & ObFlag3_PreLit)))
+			continue;
+		AddDynamicLightForObject(lptr, &vertexToLight);
+	}
+	for (i = cached ? 0 : NumActiveBlocks;
 		 i != 0 && NumLightSourcesForObject < MaxLightsPerObject; i--)
 	{
 		dptr2 = *aptr++;
