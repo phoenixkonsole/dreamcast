@@ -141,18 +141,24 @@ static void pads(void) {
 		neo.pad[i] = b;
 	}
 }
-static char keys[600] = KEYS;                       /* or, for tests made with STATS, the file KEYS.TXT of the disc */
+static int menu_asked; static char keys[600] = KEYS;                       /* or, for tests made with STATS, the file KEYS.TXT of the disc */
 static void scripted(void) {                        /* as in host.c: "200:s,210:,400:a" */
 	static u8 pad, start; const char *k = keys;
 	while (k) {
-		if (strtoul(k, NULL, 10) == neo.frame) { pad = start = 0; for (const char *p = strchr(k, ':') + 1; *p && *p != ','; p++) { const char *q = strchr("udlrabcx", *p); if (q) pad |= 1 << (q - "udlrabcx"); if (*p == 's') start |= 1; if (*p == 'e') start |= 2; } }
+		if (strtoul(k, NULL, 10) == neo.frame) { pad = start = 0; for (const char *p = strchr(k, ':') + 1; *p && *p != ','; p++) { const char *q = strchr("udlrabcx", *p); if (q) pad |= 1 << (q - "udlrabcx"); if (*p == 's') start |= 1; if (*p == 'e') start |= 2; if (*p == 'm') menu_asked = 1; } }
 		k = strchr(k, ','); if (k) k++;
 	}
 	neo.pad[0] |= pad; neo.start |= start;
 }
 
 /* ---- menus */
-static u32 held_any(void) { return held(0) | held(1) | held(2) | held(3); }
+static char menu_keys[64]; static int menu_asked;     /* for tests, the second line of KEYS.TXT: one key each half second */
+static u32 held_any(void) {
+	u32 b = held(0) | held(1) | held(2) | held(3); static u32 at, quiet; if (!menu_keys[0]) return b;
+	static u64 since; u64 now = timer_ms_gettime64(); if (now - since < 500) return now - since < 100 ? b | quiet : b;
+	since = now; quiet = 0; switch (menu_keys[at] ? menu_keys[at++] : 0) { case 'u': quiet = CONT_DPAD_UP; break; case 'd': quiet = CONT_DPAD_DOWN; break; case 'r': quiet = CONT_DPAD_RIGHT; break; case 'a': quiet = CONT_A; break; case 'b': quiet = CONT_B; break; case 'y': quiet = CONT_Y; break; }
+	return b | quiet;
+}
 static void wait_release(void) { while (held_any() & (CONT_START | CONT_A | CONT_B)) thd_sleep(10); }
 static u32 again_key(void) { static u32 last; static int n; u32 b = held_any(), r = b & ~last; if (b == last && b & 0xF0) { if (++n > 20 && n % 4 == 0) r = b & 0xF0; } else n = 0; last = b; return r; }
 /* another disc: one of the creator with more games, or a Neo Geo CD */
@@ -266,15 +272,16 @@ int main(void) {
 	if (!m68k_init()) stop("no memory");      /* before the rest of the memory is filled with the game */
 #endif
 #ifdef STATS
-	{ FILE *f = fopen("/cd/keys.txt", "r"); if (f) { if (fgets(keys, sizeof keys, f)) keys[strcspn(keys, "\r\n")] = 0; fclose(f); } }
+	{ FILE *f = fopen("/cd/keys.txt", "r"); if (f) { if (fgets(keys, sizeof keys, f)) keys[strcspn(keys, "\r\n")] = 0; if (fgets(menu_keys, sizeof menu_keys, f)) menu_keys[strcspn(menu_keys, "\r\n")] = 0; fclose(f); } }
 #endif
 	set_load(); look_for_games(); while (choose(), !games) ; game_start();
 	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0; int skipped = 0;
 	for (;;) {
 		int asked = 0; for (int i = 0; i < 2; i++) { u32 b = held(i); asked |= b >> 16 == 3 && b & CONT_START; }
+		asked |= menu_asked; menu_asked = 0;
 		int what = asked ? menu() : STAY;
 		if (what) { game_end(); if (what == OTHER) choose(); if (what == DISC) { change_disc(); while (choose(), !games) ; } game_start(); }
-		if (asked) due = screens;
+		if (asked) { due = screens; memset(&video_stats, 0, sizeof video_stats); of = 0; busy = longest = 0; left_out = 0; second = timer_us_gettime64(); }
 		pads(); if (keys[0]) scripted();
 		/* behind: the machine goes on, pictures are left out, at most two one after another */
 		while ((s32)(screens - due) < 0) { sem_wait_timed(&screen, 50); }

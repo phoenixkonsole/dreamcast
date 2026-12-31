@@ -97,7 +97,7 @@ fill:
 }
 
 /* ---- tiles in the video memory */
-static u32 tiles_at, tiles_got; static u32 places;              /* address in the video memory; tiles there is room for */
+static u32 tiles_at, tiles_got; static int last_sheet; static u32 places;              /* address in the video memory; tiles there is room for */
 static u16 *place_of, *block_in; static u32 *block_used; static u32 slots, clock_hand;
 static u32 spread[2][256];                          /* 8 points of one plane, 4 bits for each */
 static u8 *cd_empty; static u8 *spare_tile;
@@ -279,7 +279,8 @@ void gfx_sprites(int top, int bottom) {
 			int n = a >> 8; if (n != pal) { pal = n; tab = table_for(n); }
 			video_stats.tiles++;
 			if (tab >= 0 && !p->clipped && p->v1 - p->v0 == 16) {
-				header(PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + ((w >> 12) << 16)));
+				int sheet = w & ~4095; if (sheet > last_sheet) sheet = last_sheet;       /* 1024 x 1024 points must end inside the memory */
+				header(PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + sheet * 16)); w -= sheet;
 				extern u8 tile_x[], tile_y[]; u32 u = tile_x[w & 4095], s = tile_y[w & 4095];
 				u32 u0 = uv64[u + (a & 1)], u1 = uv64[u + (~a & 1)], v0 = uv64[s + (a >> 1 & 1)], v1 = uv64[s + (~a >> 1 & 1)];
 				quad(x0, SY(p->y0), x1, SY(p->y1), UV(u0, v0), UV(u1, v0), UV(u1, v1));
@@ -396,7 +397,7 @@ int video_game(void) {
 	u32 all = pvr_mem_available() - 4096; if (neo.cd) all = 4 << 20;
 	else { all &= ~4095u; u32 need = block_count * TILE_BLOCK * 128; if (all > need) all = need; }
 	while (!(tiles_at = (u32)pvr_mem_malloc(all + 128)) && all > 1 << 20) all -= 65536; if (!tiles_at) return -1;
-	tiles_got = tiles_at; tiles_at = (tiles_at + 127) & ~127u; places = all / 128;
+	tiles_got = tiles_at; tiles_at = (tiles_at + 127) & ~127u; places = all / 128; last_sheet = (0x780000 - (int)(tiles_at & 0x7FFFFF)) / 128;
 	if (neo.cd) { cd_empty = malloc(4096); memset(cd_empty, 255, 4096); static const u32 none[512] __attribute__((aligned(32))); for (u32 i = 0; i < 4 << 20; i += sizeof none) to_video(tiles_at + i, none, sizeof none); return 0; }
 	slots = places / TILE_BLOCK; place_of = malloc(block_count * 2); block_in = malloc(slots * 2); block_used = calloc(slots, 4); if (!place_of || !block_in || !block_used) return -1;
 	memset(place_of, 255, block_count * 2); memset(block_in, 255, slots * 2);
