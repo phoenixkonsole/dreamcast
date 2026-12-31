@@ -146,6 +146,22 @@ def test_ccd_iso_and_wave(tmp_path):
     assert (tmp_path / "out" / "SaturnATestOfAll_GDI" / "track04.raw").read_bytes() == music(3, FIRST)
 
 
+@pytest.mark.parametrize("one", (False, True))
+def test_music_is_not_forgotten(tmp_path, one):
+    """the file with the data was chosen in place of the sheet"""
+    folder, said = cue(tmp_path / "in", one=one), []
+    data = folder / ("Game.bin" if one else "Game (Track 1).bin")
+    assert [t.mode for t in saturn.read(str(data))] == [1, 0, 0]
+    saturn.build(str(data), str(tmp_path / "out"), ("gdi",), line=said.append)
+    assert any("2" in s and "usi" in s for s in said)
+    (folder / "Game.cue").unlink()
+    (folder / "Other.cue").write_text('FILE "missing.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
+    said.clear()
+    if not one:
+        saturn.build(str(data), str(tmp_path / "out2"), ("gdi",), line=said.append)
+        assert any("CUE" in s for s in said)
+
+
 def test_without_a_game(tmp_path):
     made = saturn.build("", str(tmp_path), line=lambda s: None)
     assert made == [str(tmp_path / "SaturnEmulator_GDI" / "disc.gdi"), str(tmp_path / "SaturnEmulator.cdi")]
