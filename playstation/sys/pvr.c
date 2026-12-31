@@ -100,6 +100,14 @@ enum texture_bpp {
 	TEXTURE_16BPP,
 };
 
+/* the fourth value is reserved, the PlayStation takes it for 16 bits */
+static inline enum texture_bpp texture_bpp(uint32_t page)
+{
+	page = (page >> 7) & 0x3;
+
+	return (enum texture_bpp)(page > TEXTURE_16BPP ? TEXTURE_16BPP : page);
+}
+
 struct texture_settings {
 	enum texture_bpp bpp :2;
 	unsigned int mask_x :5;
@@ -1185,7 +1193,7 @@ static void pvr_add_clip(uint16_t zoffset)
 		return;
 
 	if (unlikely(pvr.nb_clips == ARRAY_SIZE(pvr.clips))) {
-		printf("Too many clip areas\n");
+		/* more than one picture can have: the last one stays */
 	} else {
 		x1 = (pvr.draw_x1 + gpu.screen.x) * screen_fw;
 		y1 = (pvr.draw_y1 + gpu.screen.y) * screen_fh;
@@ -1432,6 +1440,8 @@ poly_get_texture_page(const struct poly *poly)
 		if (unlikely(!page->tex)) {
 			pvr_free_unused_pages();
 			page->tex = pvr_mem_malloc(texpage_size[poly->bpp]);
+			if (unlikely(!page->tex))
+				return NULL;	/* no room for it in this picture */
 		}
 
 		if (likely(poly->bpp == TEXTURE_4BPP)) {
@@ -2303,6 +2313,8 @@ static void process_poly(struct poly *poly, bool scissor)
 		}
 
 		page = poly_get_texture_page(poly);
+		if (unlikely(!page))
+			return;
 
 		if (unlikely(poly->bpp == TEXTURE_16BPP)) {
 			poly->tex = page->tex;
@@ -2626,7 +2638,7 @@ static void process_gpu_commands(void)
 				/* Set texture page */
 				pvr.gp1 = (pvr.gp1 & ~0x7ff) | (pbuffer->U4[0] & 0x7ff);
 
-				pvr.settings.bpp = (enum texture_bpp)((pvr.gp1 >> 7) & 0x3);
+				pvr.settings.bpp = texture_bpp(pvr.gp1);
 				pvr.blending_mode = (enum blending_mode)((pvr.gp1 >> 5) & 0x3);
 				pvr.page_x = pvr.gp1 & 0xf;
 				pvr.page_y = pvr.gp1 >> 4;
@@ -2799,7 +2811,7 @@ static void process_gpu_commands(void)
 				texpage = texcoord[1] >> 16;
 
 				poly.clut = (texcoord[0] >> 16) & 0x7fff;
-				poly.bpp = (texpage >> 7) & 0x3;
+				poly.bpp = texture_bpp(texpage);
 				poly.texpage_id = texpage & 0x1f;
 
 				if (semi_trans)
