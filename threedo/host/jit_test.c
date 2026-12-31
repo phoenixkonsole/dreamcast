@@ -98,7 +98,7 @@ static int differs(const Case *c, bool show) {
     return memcmp(&a, &b, sizeof a) != 0;
 }
 void machine_poll(uint64_t until) { }
-int picture_left_out(uint32_t base) { return 0; }
+int picture_late; int picture_left_out(uint32_t base, int x0, int y0, int x1, int y1) { return 0; }
 void picture_page(uint32_t page, int from, int whole) { }
 int main(int argc, char **argv) {
     int n = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, i, k, bad = 0; static Case c;

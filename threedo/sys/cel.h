@@ -760,7 +760,12 @@ static void cel_draw(void) {
     { uint32_t reach = (MADAM.clipy + 2) / 2 * (g_wmod > g_rmod ? g_wmod : g_rmod) + MADAM.clipx * 4 + 4, r = REGCTL2 & ~3u, t = REGCTL3 & ~3u;
       if(r + reach > PORT_RAM_BLOCK || t + reach > PORT_RAM_BLOCK || r >= PORT_RAM_BLOCK || t >= PORT_RAM_BLOCK) goto end;     /* would leave the memory */
       g_from = DRAM + r; g_to = DRAM + t; }
-    if(picture_left_out(REGCTL3 & ~3u)) {
+    int w = packed ? 1 : SPRWI, l = XPOS1616 >> 16, r = l, a = YPOS1616 >> 16, b = a;        /* about where it is; how wide a packed one is only its rows know */
+    if(picture_late > 0) for(int k = 1; k < 4; k++) {
+        const int x = (XPOS1616 + (int64_t)(k & 1) * w * HDX1616 + (int64_t)(k >> 1) * SPRHI * VDX1616) >> 16, y = (YPOS1616 + (int64_t)(k & 1) * w * HDY1616 + (int64_t)(k >> 1) * SPRHI * VDY1616) >> 16;
+        if(x < l) l = x; if(x > r) r = x; if(y < a) a = y; if(y > b) b = y;
+    }
+    if(picture_left_out(REGCTL3 & ~3u, l, a, r - 1, b - 1)) {
         if(TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY) { HDX1616 += HDDX1616 * SPRHI; HDY1616 += HDDY1616 * SPRHI; }
         g_CEL_TEXELS_WALKED += g_CEL_LAST_WORK; g_CEL_PIXELS_DRAWN += g_CEL_LAST_WORK;
         goto end;

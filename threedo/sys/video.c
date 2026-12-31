@@ -32,8 +32,9 @@ static inline uint32_t one(uint32_t p, int bypass) {
     return lut[0][p >> 10 & 31] | lut[1][p >> 5 & 31] | lut[2][p & 31];
 }
 static void line(const struct opera_vdlp_line_s *l) {
-    if(video_skip || keep || (unsigned)l->y >= (unsigned)high) return;
-    if(l->src && !l->low && !picture_shown((const uint8_t *)l->src - DRAM, !seen++)) { keep = 1; return; }      /* it was left out: the last one stays */
+    if(keep || (unsigned)l->y >= (unsigned)high) return;
+    if(l->src && !l->low && (!video_skip || !seen) && !picture_shown((const uint8_t *)l->src - DRAM, !seen++, l->width)) { keep = 1; return; }      /* it was left out: the last one stays */
+    if(video_skip) return;
     if(l->src && l->width != lines) { lines = l->width; wide = lines == 384 && opera_region_get() != OPERA_REGION_NTSC ? 384 : 320; }       /* the program decides */
     int w = l->width < wide ? l->width : wide;
     uint32_t *d = sq_lock((void *)(((uint32_t)tex[at] & 0xFFFFFF) + PVR_TA_TEX_MEM + l->y * STRIDE * 2)); const uint32_t *s = l->src;

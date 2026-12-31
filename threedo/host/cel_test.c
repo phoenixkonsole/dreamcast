@@ -26,7 +26,7 @@ static void row_make(uint32_t at, int bpp, int width, uint32_t *next) {      /* 
     *next = at + words * 4;
 }
 #ifdef __sh__
-int picture_left_out(uint32_t base) { return 0; }
+int picture_late; int picture_left_out(uint32_t base, int x0, int y0, int x1, int y1) { return 0; }
 void picture_page(uint32_t page, int from, int whole) { }
 #endif
 int main(int argc, char **argv) {
@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
         if(shape == 0) { hx = s1 << 20; hy = 0; vx = 0; vy = s2 << 16; if(one(3)) { hy = hx; hx = 0; vx = vy; vy = 0; } }
         else if(shape == 1) { hx = s1 * (int)(rnd() % (4 << 20)); hy = 0; vx = 0; vy = s2 * (int)(rnd() % (4 << 16)); if(one(4)) hx = 1 << 20; x += rnd() & 0xFFFF; y += rnd() & 0xFFFF; if(one(3)) { hy = hx; hx = 0; vx = vy; vy = 0; } }
         else { int r = one(3) ? 22 : 20; hx = (int)(rnd() << 8 >> 8 << 8) >> (32 - r); hy = (int)rnd() >> (32 - r); vx = (int)rnd() >> (36 - r); vy = (int)rnd() >> (36 - r); hx = (int)rnd() >> (32 - r);
-            if(shape == 3) hdx = (int)rnd() >> 16, hdy = (int)rnd() >> 16; x += rnd() & 0xFFFF; y += rnd() & 0xFFFF; }
+            if(shape == 3) hdx = (int)rnd() >> 16, hdy = (int)rnd() >> 16; if(shape == 3 && one(2)) hy = hdy = 0, hx = one(2) ? hx >> 2 : hx; x += rnd() & 0xFFFF; y += rnd() & 0xFFFF; }
         if(screen && one(2)) { hx = 1 << 20; hy = vx = 0; vy = 1 << 16; }
         put(at + 16, x); put(at + 20, y); put(at + 24, hx); put(at + 28, hy); put(at + 32, vx); put(at + 36, vy); put(at + 40, hdx); put(at + 44, hdy);
         put(at + 48, screen && one(2) ? 0x1F001F00 : one(3) ? rnd() : usual[rnd() % 10]); put(at + 52, pre0); put(at + 56, pre1);

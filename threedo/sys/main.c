@@ -244,9 +244,9 @@ int main(void) {
 #ifdef STATS
         if(field % 60 == 0) {
             uint64_t n = timer_us_gettime64();
-            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
-                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
-            second = n; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
+            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, marks %d %d/%d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
+                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, marks_seen[0], marks_seen[1], marks_seen[2], (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
+            marks_seen[0] = 0; second = n; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
         }
 #endif
     }

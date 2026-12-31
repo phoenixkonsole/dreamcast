@@ -37,10 +37,11 @@ static int g_field;
 #define PAGES_SHOWN 75                                          /* 320 * 240 pixels, of 2 KB */
 #define BUFFERS 8
 int picture_late, pictures_left_out;
-static uint32_t g_filled[16], g_drawn_at; static struct { uint32_t base, page; int out, begun; } g_picture[BUFFERS]; static int g_clean, g_turn;
+static uint32_t g_filled[16], g_drawn_at; static struct { uint32_t base, page; int out, begun, marked, old; } g_picture[BUFFERS]; static int g_clean, g_turn;
+static void marks_forget(void); int marks_seen[3];
 
 static void reset_time(void) {
-    g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
+    marks_forget(); g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
     cpu_left = g_run = g_frac = g_line_acc = g_sample_acc = g_timer_acc = 0; g_field = 0;
     opera_clock_reset(); opera_pbus_reset(); opera_sport_init();
 }
@@ -127,28 +128,90 @@ void opera_3do_process_frame(void) {
  * Which buffers there are is known from what the screen showed so far; a program may draw into parts of one. */
 static int filled(uint32_t p) { return g_filled[p >> 5 & 15] >> (p & 31) & 1; }
 static int unclean(void) { if(g_clean > 0) g_clean = 0; return 0; }
+/* one at least, and more as long as the screen does not stand still for long */
+static int g_row;
+static int may_leave_out(void) { return picture_late > 0 && (!g_row || machine_fields - g_drawn_at < (picture_late > 6 ? 5u : 3u)); }
+static void left_out(int is) { if(is) pictures_left_out++, g_row++; else g_row = 0, g_drawn_at = machine_fields; }
+
+/* Most programs do not clear, they paint over all of it. To find out, one pixel in each square of 16 x 16 of a buffer is marked before a
+ * picture is drawn into it, and looked at when the picture is shown: a mark that is still there was not painted over, and the pixel gets
+ * its old value back before anybody sees it. Squares that were painted in each of the last twelve pictures owe nothing to
+ * the picture before. If they are a third of the screen at least, a picture may be left out, except for cels that reach into other squares. */
+#define ACROSS 24
+#define SQUARES (ACROSS * 18)
+#define SURE 12
+static uint16_t g_mark[SQUARES], g_under[SQUARES]; static uint8_t g_square[SQUARES]; static int g_sure, g_copies, g_width = 320; static uint32_t g_late_at, g_last_shown;
+static void marks_forget(void) { g_sure = g_copies = 0; g_last_shown = 0; memset(g_square, 0, sizeof g_square); }
+static uint16_t *square_at(int i, uint32_t base) {
+    int x = i % ACROSS, y = i / ACROSS, h = opera_region_height(); x = x * 16 + (y * 7 + 3 & 15); y = y * 16 + ((i % ACROSS) * 5 + 2 & 15);
+    return x < g_width && y < h ? (uint16_t *)(DRAM + base + (y >> 1) * g_width * 4 + x * 4 + (y & 1 ? 0 : 2)) : NULL;
+}
+static void marks_set(int b) {
+    static uint32_t r = 1; g_picture[b].marked = 1;
+    for(int i = 0; i < SQUARES; i++) { uint16_t *p = square_at(i, g_picture[b].base); if(p) { r = r * 1664525 + 1013904223; g_under[i] = *p; *p = g_mark[i] = r >> 16; } }
+}
+static void marks_look(int b, int count) {
+    int all = 0, sure = 0; g_picture[b].marked = 0;
+    for(int i = 0; i < SQUARES; i++) {
+        uint16_t *p = square_at(i, g_picture[b].base); int is; if(!p) continue;
+        is = *p != g_mark[i]; if(!is) *p = g_under[i];
+        if(count) { if(!is) g_square[i] = 0; else if(g_square[i] < SURE) g_square[i]++; }
+        all++; sure += g_square[i] >= SURE;
+    }
+    marks_seen[0]++; marks_seen[1] = sure; marks_seen[2] = all; g_sure = sure * 3 >= all;
+}
+/* Another buffer is on the screen. */
+static void turned(int now) {
+    for(int i = 0; i < BUFFERS; i++) if(g_picture[i].marked) marks_look(i, i == now);
+    g_picture[now].old = 1;
+}
+/* The first cel for a buffer that was on the screen: a new picture. Is it left out? */
+static void begins(int b) {
+    g_picture[b].old = 0; if(picture_late > 0) g_late_at = machine_fields;
+    if(g_clean > 8) return;                                     /* those that clear are known to begin afresh */
+    if(g_copies) g_copies--;
+    g_picture[b].out = g_sure && !g_copies && may_leave_out() ? 2 : 0; left_out(g_picture[b].out);
+    if(!g_picture[b].out && machine_fields - g_late_at < 120) marks_set(b);
+}
 void picture_page(uint32_t page, int from, int whole) {
     if(whole) g_filled[page >> 5 & 15] |= 1u << (page & 31); else unclean();
-    if(from >= 0) for(int i = 0; i < BUFFERS; i++) if(g_picture[i].out && (uint32_t)from - g_picture[i].page < PAGES_SHOWN) g_clean = -1000;      /* it wanted to use what was not drawn */
+    if(from >= 0) for(int i = 0; i < BUFFERS; i++) if((uint32_t)from - g_picture[i].page < PAGES_SHOWN) {      /* it wants to use what was not drawn? */
+        if(g_picture[i].out == 1) g_clean = -1000;
+        if(g_picture[i].out == 2) g_copies = 1000;
+        if(g_picture[i].marked) marks_look(i, 0);
+    }
 }
-int picture_left_out(uint32_t base) {
+int picture_left_out(uint32_t base, int x0, int y0, int x1, int y1) {
     uint32_t p, n = 0, first = (base & 0xFFFFF) >> 11; int i;
     if(base < 0x200000) return 0;
     for(i = 0; i < BUFFERS && !(g_picture[i].base && base >= g_picture[i].base && base < g_picture[i].base + PAGES_SHOWN * 2048); i++);
     if(i == BUFFERS) return 0;                                  /* a picture that is used later, or a buffer not seen yet */
+    if(g_picture[i].old && g_width) begins(i);
+    if(g_picture[i].out == 2) {
+        if(base != g_picture[i].base) return 1;
+        x0 = x0 < 0 ? 0 : x0 >> 4; y0 = y0 < 0 ? 0 : y0 >> 4; x1 = x1 >> 4 >= ACROSS ? ACROSS - 1 : x1 >> 4; y1 = y1 >= (int)opera_region_height() ? opera_region_height() - 1 >> 4 : y1 >> 4;
+        for(; y0 <= y1; y0++) for(int x = x0; x <= x1; x++) if(g_square[y0 * ACROSS + x] < SURE && square_at(y0 * ACROSS + x, 0)) return 0;
+        return 1;
+    }
     if(!filled(first)) return g_picture[i].begun ? g_picture[i].out : unclean();
     for(p = 0; p < PAGES_SHOWN; p++) n += filled(g_picture[i].page + p);
     if(n < PAGES_SHOWN) return g_picture[i].begun = g_picture[i].out = 0, unclean();
     for(p = 0; p < PAGES_SHOWN; p++) g_filled[(g_picture[i].page + p) >> 5 & 15] &= ~(1u << ((g_picture[i].page + p) & 31));
     g_clean++; g_picture[i].begun = 1;
-    g_picture[i].out = g_clean > 8 && picture_late > 0 && machine_fields - g_drawn_at < (picture_late > 6 ? 5u : 3u);
-    if(g_picture[i].out) pictures_left_out++; else g_drawn_at = machine_fields;
+    g_picture[i].out = g_clean > 8 && may_leave_out();
+    left_out(g_picture[i].out);
     return g_picture[i].out;
 }
-int picture_shown(uint32_t base, int first) {
-    for(int i = 0; i < BUFFERS; i++) if(g_picture[i].base == base) return !g_picture[i].out;
-    if(first && base >= 0x200000) { int i = g_turn++ % BUFFERS; memset(&g_picture[i], 0, sizeof g_picture[i]); g_picture[i].base = base; g_picture[i].page = (base & 0xFFFFF) >> 11; }
-    return 1;
+int picture_shown(uint32_t base, int first, int width) {
+    int i; g_width = width;
+    for(i = 0; i < BUFFERS && g_picture[i].base != base; i++);
+    if(i == BUFFERS) {
+        if(!first || base < 0x200000) return 1;
+        i = g_turn++ % BUFFERS; g_picture[i].marked = 0;
+        memset(&g_picture[i], 0, sizeof g_picture[i]); g_picture[i].base = base; g_picture[i].page = (base & 0xFFFFF) >> 11;
+    }
+    if(first && base != g_last_shown) { g_last_shown = base; turned(i); }
+    return !g_picture[i].out;
 }
 
 /* The whole machine as a row of bytes, the same on the PC and on the Dreamcast. */
@@ -182,6 +245,6 @@ int machine_state_load(const void *from, uint32_t n) {
     PARTS(X)
     #undef X
     g_field = h[1]; g_frac = h[2]; g_line_acc = h[3]; g_sample_acc = h[4]; g_timer_acc = h[5]; prng16_state_set(h[6]); prng32_state_set(h[7]); machine_fields = h[8]; g_run = cpu_left = h[9];
-    machine_code_written(0, 0x300000); g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
+    machine_code_written(0, 0x300000); marks_forget(); g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
     return 0;
 }
