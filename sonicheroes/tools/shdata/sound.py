@@ -10,6 +10,8 @@ MUSICn.SHA: SHA2, u32 rate, u32 bytes, u32 channels, u32 byte from which it goes
 of two channels each byte holds the left one in the high half and the right one in the low half.
 name.SHA: SHA1, u32 sounds, u32 bytes, 0; each: u32 place, u32 samples, u16 rate, u16 channels, u16 number, u8 x 2 the
 flags of the original (what they mean is not known); then the sounds, the right half of one starts at the next multiple of 32.
+TEAM.SHS, the few that are heard while one plays: SHS1, u32 sounds, u32 bytes, 0; each as PICKED: u32 place, u16 samples (0: there is none), u16 rate, u8 how loud (255: as it is), 7 x 0; then the sounds.
+Which sound of which bank a number stands for is in se_*_tbl.bin, 12 bytes each: u16 number, u8 bank, u8 sound (255: none), i8 louder, ...
 The sound chip plays at most 65534 samples at once: longer ones have to be streamed, like music."""
 import math
 import struct
@@ -198,3 +200,38 @@ def pack(data):
             code = adpcm(c)
             body += code + bytes(-len(code) % 32)
     return b"SHA1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body
+
+
+# jump, home in, whirl, throw lightning, fire fist, down in flames, it lands, fly; a team, ring, scattered rings, spring, three springs, dash panel, dash ring, checkpoint, box, balloon, one more life,
+# barrier, goal, into a loop, cage, ruin; an enemy goes, shot, gathers, is hurt; other one ahead; into a cannon, out of it
+PICKED = (0x2000, 0x2002, 0x202a, 0x2031, 0x200c, 0x2030, 0x2032, 0x2005, 0x2078, 0x1004, 0x1056, 0x1000, 0x1003, 0x101d, 0x101e, 0x1024, 0x1033, 0x102f, 0x1034,
+          0x1036, 0x1020, 0x1038, 0x104d, 0x5004, 0x4000, 0x4006, 0x4005, 0x2034, 0xe005, 0x1027, 0x1028)
+
+
+def pick(read, names, longest=65534):
+    """TEAM.SHS. read: content of a file, names: those there are"""
+    table, banks, head, body = {}, {}, [], b""
+    for n in sorted(names):
+        if n.startswith("se_") and n.endswith("_tbl.bin"):
+            data = read(n)
+            for at in range(0, len(data) // 12 * 12, 12):
+                number, bank, one, louder = struct.unpack_from(">H2Bb", data, at)
+                table.setdefault(number, (n, bank, one, louder))
+    for number in PICKED:
+        n, bank, one, louder = table.get(number, ("", 0, 255, 0))
+        stage = n[3:n.rfind("_")].lstrip("s") if bank == 5 else ""
+        file = f"sound/bank{bank}{'_' + stage if stage else ''}.pac"
+        if one == 255 or file not in names:
+            head.append(bytes(16))
+            continue
+        if file not in banks:
+            banks[file] = {k: (rate, s) for k, rate, s, _ in sounds(read(file))}
+        if one not in banks[file]:
+            head.append(bytes(16))
+            continue
+        rate, s = banks[file][one]
+        s = s.mean(1)[:longest // 2 * 2]
+        code = adpcm(s)
+        head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, max(0, min(255, round(200 * (1 + louder / 100))))))
+        body += code + bytes(-len(code) % 32)
+    return b"SHS1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body

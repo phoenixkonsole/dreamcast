@@ -4,6 +4,7 @@ Snn.SHM the level, name.SHM models: see bank.py; name.SHN how they move: see mot
 Snn.SHO what stands in the level, SnnO.SHM and SnnO.SHN only the models and motions for it: see objects.py.
 TEAM.SHM, TEAM.SHN, TEAM.SHP what it takes to play: see play.py.
 Snn.SHB which parts of the level are seen: SHB1, u32 count; each: i32 part, i32 low x y z, i32 high x y z of where the eye is.
+Snn.SHW cameras and loops: see ways.py. TEAM.SHS the sounds of playing: see sound.py.
 Snn.SHC collision: SHC1, u32 corners, triangles, 0; f32 x y z of each corner; triangles: 3 u16 corners, u16 0, f32 normal x y z, u32 what it is."""
 import os
 import re
@@ -11,7 +12,7 @@ import struct
 
 import numpy as np
 
-from . import archive, bank, collision, motion, objects, play, rw, sound
+from . import archive, bank, collision, motion, objects, play, rw, sound, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -276,6 +277,16 @@ def ground(data):
     return b"SHC1" + struct.pack("<3I", len(p), len(t), 0) + p.tobytes() + r.tobytes()
 
 
+def led(files, k):
+    """cameras and loops of a level, a note"""
+    n, got = f"collisions/{k}.cl", []
+    if n in files.names():
+        base = collision.read(files.read(n))[:3]
+        for p in files.programs():
+            got = got or ways.loops(p, base)
+    return ways.write(ways.cameras(files.read(k + "_cam.bin")), got), "" if got else "  without loops: the program cannot be read"
+
+
 def disc_name(name, ending, used):
     """at most 8 letters, each only once"""
     base = re.sub(r"[^A-Z0-9_]", "", os.path.basename(name).rsplit(".", 1)[0].upper())
@@ -307,7 +318,7 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
     moving = [n for n in sorted(names) if re.search(r"_anm\.one$", n)]
     songs = [n for n in sorted(names) if n.startswith("bgm/") and n.endswith(".adx")] if bgm else []
     banks = [n for n in sorted(names) if n.startswith("sound/") and n.endswith(".pac")] if sfx else []
-    total, done = len(keys) * 6 + 3 + len(sets) + len(moving) + len(songs) + len(banks), 0
+    total, done = len(keys) * 7 + 4 + len(sets) + len(moving) + len(songs) + len(banks), 0
     submit = (lambda f, *x: pool.submit(f, *x).result) if pool else (lambda f, *x: lambda: f(*x))
 
     def song(n):
@@ -333,6 +344,8 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
         for n in [f"collisions/{k}{x}.cl" for x in ("", "_wt", "_xx")]:
             if n in names:
                 yield out(disc_name(n, ".SHC", used), ground(files.read(n)))
+        if k + "_cam.bin" in names:
+            yield out(k.upper() + ".SHW", *led(files, k))
         if objects.files(names, k):
             pictures = {**shared, **rw.pictures(files.read(f"textures/{k}.txd"))}
             what, own, moves, missing, unknown = things(files, k, pictures, run, limit)
@@ -344,6 +357,7 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
         yield out(disc_name("team", ".SHM", used), three[0], note(three[3]))
         yield out("TEAM.SHN", three[1])
         yield out("TEAM.SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
+        yield out("TEAM.SHS", sound.pick(files.read, names) if sfx else b"SHS1" + bytes(12))
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):
