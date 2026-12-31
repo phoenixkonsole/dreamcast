@@ -99,3 +99,9 @@ static void look__(Obj *me, const Val *v) { Leaf *l = LEAF(me); typeof(things) t
 #define QUIET(x) G(x, 0) }
 QUIET(SetRenderCustomDepth) QUIET(SetAvoidanceEnabled) QUIET(SetCastShadow) QUIET(SetLinearDamping) QUIET(SetAngularDamping) QUIET(DrawDebugLine) QUIET(SetShadowColorAndOpacity) QUIET(SetRenderAngle) QUIET(SetInterpolationSpeed) QUIET(PlayWorldCameraShake)   
    QUIET(SetConstraintMode) QUIET(SetBrushFromMaterial)  QUIET(SetEnableGravity) QUIET(SetBeamTargetPoint) QUIET(SetBeamTargetTangent) QUIET(SetBeamSourceTangent)
+/* another model for a figure, with the movements it had. Nothing: it is not to be seen */
+static int nclothes, nfig_; static const uint8_t *clothes;
+static const uint8_t *readclothes(const uint8_t *k) { nclothes = g2(&k); nfig_ = scene->nfigures; clothes = k; return k + 2 * nclothes * nfig_; }
+GP(SetSkeletalMesh, 1) Obj *o = a[0]->t == T_OBJ ? a[0]->o : NULL; Val *own = var(me, ID("SkeletalMesh")); if (own && own->t == T_OBJ && own->o == o && !p->bare) return; if (own) { Val v = copy(a[0]); assign(own, &v); drop(&v); }
+    if (!o) { p->bare = 1; light_(p); return; } if (p->bare) { p->bare = 0; light_(p); } typeof(things) t = o->kind == K_ASSET ? o->thing : NULL; if (!t || t->what != 8 || t->i < 0 || t->i >= nclothes || p->figure < 0 || p->figure >= nfig_) return;
+    if (p->first < 0) p->first = p->figure; const uint8_t *q = clothes + 2 * (t->i * nfig_ + p->first); int f = (int16_t)g2(&q); if (f >= 0 && f < nfig_) p->figure = f; }

@@ -32,11 +32,12 @@ static void crown(Figure *f) {                          /* which way the head's 
 static void figure(const Scene *s, Figure *f) {
     for (int k = 0; k < 3; k++) { Skin *q = &f->skin[k]; mesh(&q->mesh); if (bad) return; q->use = take(q->mesh.nparts, 4); materials(q->use, q->mesh.nparts, s->nmaterials); q->bone = take(q->mesh.n, 4); q->weight = take(q->mesh.n, 4); }
     f->nbones = num(); if (bad || !f->nbones || f->nbones > 255) { bad = 1; return; }
-    f->parent = take((f->nbones + 1) & ~1u, 2); f->back = take(f->nbones, 48); f->size = take(f->nbones, 12); f->nmoves = num(); if (f->nmoves > 256 || !(f->move = calloc(f->nmoves + 1, sizeof(Move)))) { bad = 1; return; }
+    f->parent = take((f->nbones + 1) & ~1u, 2); f->back = take(f->nbones, 48); f->size = take(f->nbones, 12); f->nmoves = num(); int like_ = f->nmoves >> 16 ? (int)(f->nmoves & 0xffff) : -1; if (like_ >= 0) { if (like_ >= f - s->figure || s->figure[like_].nbones != f->nbones) { bad = 1; return; } f->move = s->figure[like_].move; f->nmoves = s->figure[like_].nmoves; }     /* moves like another one */
+    else if (f->nmoves > 256 || !(f->move = calloc(f->nmoves + 1, sizeof(Move)))) { bad = 1; return; }
     for (uint32_t i = 0; i < f->nbones && !bad; i++) if (f->parent[i] >= (int)i) bad = 1;
     for (int q = 0; q < 3; q++) for (uint32_t i = 0; i < f->skin[q].mesh.n && !bad; i++) for (int k = 0; k < 4; k++) { int b = f->skin[q].bone[i][k]; if (b >= (int)f->nbones) bad = 1; else if (!k || (q < 2 && f->skin[q].weight[i][k])) f->need[q][b] = 1; }
     for (int q = 0; q < 3 && !bad; q++) for (int i = f->nbones - 1; i >= 0; i--) if (f->need[q][i] && f->parent[i] >= 0) f->need[q][f->parent[i]] = 1;
-    for (uint32_t i = 0; i < f->nmoves && !bad; i++) { Move *m = &f->move[i]; m->frames = num(); m->fps = real(); if (bad || !m->frames || m->frames > 100000 || !(m->fps > 0 && m->fps < 1000)) { bad = 1; return; } m->turn = take(m->frames * f->nbones, 8); m->move = take(m->frames * f->nbones, 12); }
+    for (uint32_t i = 0; like_ < 0 && i < f->nmoves && !bad; i++) { Move *m = &f->move[i]; m->frames = num(); m->fps = real(); if (bad || !m->frames || m->frames > 100000 || !(m->fps > 0 && m->fps < 1000)) { bad = 1; return; } m->turn = take(m->frames * f->nbones, 8); m->move = take(m->frames * f->nbones, 12); }
     f->limb = take(10, sizeof(Limb)); f->front = real(); for (int i = 0; i < 10 && !bad; i++) if (f->limb[i].bone >= (int)f->nbones) bad = 1;
     crown(f);
 }

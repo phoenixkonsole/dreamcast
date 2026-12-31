@@ -69,6 +69,7 @@ PAD = {"Gamepad_FaceButton_Bottom": "A", "Gamepad_FaceButton_Right": "B", "Gamep
        "Gamepad_LeftShoulder": "L", "Gamepad_RightShoulder": "R", "Gamepad_DPad_Up": "UP", "Gamepad_DPad_Down": "DOWN", "Gamepad_DPad_Left": "LEFT", "Gamepad_DPad_Right": "RIGHT", "LeftMouseButton": "R", "RightMouseButton": "L",
        "SpaceBar": "A", "Enter": "START", "Escape": "START", "E": "Y", "F": "X", "LeftShift": "B", "LeftControl": "B", "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT"}
 BUTTONS = {b: i for i, b in enumerate("A B X Y START L R UP DOWN LEFT RIGHT".split())}
+SECOND = "XYBAR"                                # with START held; dc/game.c knows this order
 AXES = {"Gamepad_LeftX": 16, "Gamepad_LeftY": 17, "Gamepad_RightX": 18, "Gamepad_RightY": 19, "Gamepad_LeftTriggerAxis": 20, "Gamepad_RightTriggerAxis": 21}
 NONE_ = 0xFFFF
 
@@ -230,7 +231,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         self.copies, self.figure_triangles, self.matters, self.level = copies, figure, Matters(loader.source), {}
         self.values_, self.solids, self.solid_no, self.models, self.figures, self.machines, self.waves = {}, [], {}, {}, {}, {}, {}
         self.lists, self.enums, self.wanted, self.queue, self.found = {}, {k: {n: i for i, n in enumerate(v.split())} for k, v in ENUMS.items()}, {}, [], []
-        self.trees, self.montages, self.effects = {}, {}, {}
+        self.trees, self.montages, self.effects, self.clothes, self.dressing, self.changing = {}, {}, {}, {}, {}, set()
         self.native("Object")                   # number 0: what is nothing more special
         self.settings()
         self.l = loader.load(path)
@@ -508,10 +509,15 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
             if any(k >= 16 for k in keys):
                 self.axes[n] = {k: by for k, by in keys.items() if k >= 16}
         free = [b for b in ("X", "Y", "B") if not any(m >> BUTTONS[b] & 1 for m in self.actions.values()) and not any(BUTTONS[b] in k for k in self.axes.values())]
+        second = []
         for n in alone:                         # keys nobody has thought of on a pad
             if n not in self.actions and free:
                 self.actions[n] = 1 << BUTTONS[free[0]]
                 self.note(f"{n}: button {free.pop(0)}")
+            elif n not in self.actions and len(second) < len(SECOND):       # start held down gives the others a second meaning
+                second.append(n)
+                self.actions[n] = 1 << len(BUTTONS) + len(second) - 1
+                self.note(f"{n}: START held and {SECOND[len(second) - 1]}")
             elif n not in self.actions:
                 self.note(f"{n}: no button left")
 
@@ -631,14 +637,27 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 self.note(f"model {ref[1]}: {e}")
         return self.models[key]
 
-    def figure(self, ref, machine, single):
+    def dress(self):
+        """Figures that can become others while the game runs: for each model a Blueprint may put on, which figure that makes of which"""
+        rows = []
+        for ref in self.clothes:
+            row = {}
+            for key, n in list(self.figures.items()):
+                if n in self.changing and n >= 0:
+                    same = self.skeleton(ref) and self.skeleton(ref) == self.skeleton(key[0])
+                    if same:                    # other bones would need other movements
+                        row[n] = n if key[0] == ref else self.figure(ref, *key[1:], n)
+            rows.append(row)
+        return P("<H", len(rows)) + b"".join(P("<%dh" % len(self.scene.figures), *(r.get(i, -1) for i in range(len(self.scene.figures)))) for r in rows)
+
+    def figure(self, ref, machine, single, like=-1):
         key = ref, machine, single
         if key not in self.figures:
             self.figures[key] = -1
             moves = self.machine(machine)[0] if machine else [single] if single else []
             moves = moves + self.montage_moves(ref, len(moves))
             try:
-                self.scene.add_figure(ref[0], [m[0] for m in moves], self.figure_triangles, whole_moves=True)
+                self.scene.add_figure(ref[0], [m[0] for m in moves], self.figure_triangles, whole_moves=True, like=like)
                 self.figures[key] = len(self.scene.figures) - 1
             except PakError as e:
                 self.note(f"figure {ref[1]}: {e}")
@@ -738,6 +757,8 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
             move = self.home(one.f.get("AnimToPlay")) if isinstance(one, Struct) else None
             single = (*move, one.f.get("bSavedLooping", True), one.f.get("SavedPlayRate", 1.0)) if move else None
             figure = self.figure(self.home(v["SkeletalMesh"]), anim, single)
+            if self.dresses(c):
+                self.changing.add(figure)
         hang = str(v.get("AttachSocketName", bone_of[1] if bone_of else "None")).lower()
         if bone_of and hang != "none":
             bones, sockets = self.bones(bone_of[0])
@@ -1037,6 +1058,10 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
             else:
                 kinds += P("<B", 0)
             kinds += (self.widgets(c) if real and c.is_a("UserWidget") else P("<HH", 0, 0)) + (self.templates(c) if real and actor else P("<H", 0))
+        for _, o in list(self.assets.values()):
+            if str(getattr(o.cls, "name", o.cls)) == "SkeletalMesh" and self.home(o) and self.changing:
+                self.clothes.setdefault(self.home(o), len(self.clothes))
+        clothes = self.dress()
         single = P("<H", len(self.figures))
         for (ref, anim, one), n in self.figures.items():
             single += P("<h", n) + (P("<BfB", 1, one[3] or 1.0, bool(one[2])) + self.told([one[:2]]) if one and n >= 0 else P("<B", 0))
@@ -1063,7 +1088,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         script = next((k for k, (i, *_) in enumerate(self.order) if i == self.script), -1)
         n = sum(1 + len(own) for *_, own, _ in self.order)
         front = head + solids + ground
-        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + sparks + P("<HHh", n, len(self.order), script) + level
+        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + sparks + clothes + P("<HHh", n, len(self.order), script) + level
 
     def _asset(self, o):
         """What it is, and its number among its kind"""
@@ -1079,6 +1104,8 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 return 5, self.scene.sign(self.home(o)) if self.home(o) else -1
             if c == "BehaviorTree":
                 return 3, self.behaviour(o)
+            if c == "SkeletalMesh":
+                return 8, self.clothes.get(self.home(o), -1)
             if c == "ParticleSystem":
                 return 6, self.effect(o)
             if c.startswith("Material") and self.home(o) and self.on_walls(self.home(o)):
@@ -1086,6 +1113,13 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         except PakError as e:
             self.note(f"{o.name}: {e}")
         return 0, -1
+
+    def dresses(self, c):
+        """Whether this class gives its figures other models"""
+        if c not in self.dressing:
+            says = lambda x: getattr(x, "name", "") == "SetSkeletalMesh" or "SetSkeletalMesh" in map(str, x if isinstance(x, (list, tuple)) else getattr(x, "args", [])) or any(says(q) for q in (x if isinstance(x, (list, tuple)) else getattr(x, "args", [])) if hasattr(q, "args") or isinstance(q, (list, tuple)))
+            self.dressing[c] = any(says(o) for x in c.chain() if isinstance(x, Class) for f in x.functions.values() for o in f.ops.values())
+        return self.dressing[c]
 
     def on_walls(self, ref):
         """Whether a material is made to lie on other things"""

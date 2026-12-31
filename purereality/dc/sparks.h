@@ -57,7 +57,7 @@ static const Spark *sparks_shown(int *n) {
 enum { MARKS = 96 };
 static Mark marks_[MARKS]; static Piece *markof[MARKS]; static float markend[MARKS]; static int nmarks, oldest;
 static int markmaterial(const Val *v) { typeof(things) t = v && v->t == T_OBJ && v->o && v->o->kind == K_ASSET ? v->o->thing : NULL; return t && t->what == 7 ? t->i : -1; }
-static int laid(int material, const float (*m)[4], const float *half, float lasts, Piece *of) {    /* m: its x axis goes into the surface */
+static int lay_(int material, const float (*m)[4], const float *half, float lasts, Piece *of) {    /* m: its x axis goes into the surface */
     if (material < 0) return -1; float a[3][3], l[3]; for (int j = 0; j < 3; j++) { for (int i = 0; i < 3; i++) a[j][i] = m[i][j]; l[j] = sqrtf(dot3(a[j], a[j])); for (int i = 0; i < 3; i++) a[j][i] /= fmaxf(l[j], 1e-6f); }
     float deep_ = fmaxf(half[0] * l[0], 12), at[3] = { m[0][3], m[1][3], m[2][3] }, p[3], q[3]; Hit h, g; memset(&h, 0, sizeof h); fixed_ = 1;
     for (int turn = 0; turn < 2 && !h.hit; turn++) { float s = turn ? -1 : 1; for (int k = 0; k < 3; k++) { p[k] = at[k] - a[0][k] * deep_ * s; q[k] = at[k] + a[0][k] * deep_ * s; } ray(p, q, 2, 1, NULL, &h); }
@@ -69,9 +69,17 @@ static int laid(int material, const float (*m)[4], const float *half, float last
     } fixed_ = 0;
     w->material = material; w->colour = 0xffffffff; w->reach = sqrtf(dot3(side[0], side[0]) + dot3(side[1], side[1])); memcpy(w->mid, mid, 12); memcpy(w->n, n, 12); markof[i] = of; markend[i] = lasts > 0 ? (float)pr.time + lasts : 0; return i;
 }
-static void unmark(Piece *p) { for (int i = 0; i < nmarks; i++) if (markof[i] == p) { marks_[i].material = -1; markof[i] = NULL; } }
-static void remark(Piece *p) { unmark(p); float half[3] = { 128, 256, 256 }; Val *v = var(p->o, ID("DecalSize")); if (v && v->t == T_VEC) memcpy(half, v->v, 12); where(p); laid(markmaterial(var(p->o, ID("DecalMaterial"))), (const float (*)[4])p->w, half, 0, p); }
-static void fademarks(void) { for (int i = 0; i < nmarks; i++) { if (marks_[i].material < 0) continue; if ((markof[i] && markof[i]->o->gone) || (markend[i] && pr.time > markend[i])) { marks_[i].material = -1; markof[i] = NULL; continue; } if (markof[i]) marks_[i].dark = markof[i]->dark || markof[i]->a->dark; if (markend[i] && markend[i] - pr.time < 1) marks_[i].colour = (uint32_t)((markend[i] - pr.time) * 255) << 24 | 0xffffff; } }
+/* components that are such a picture: laid again when they moved or look different */
+static struct { Piece *p; float w[3][4]; int mark, material; } decals[MARKS];
+static void unmark(Piece *p) { for (int i = 0; i < MARKS; i++) if (decals[i].p == p) decals[i].p = NULL; for (int i = 0; i < nmarks; i++) if (markof[i] == p) { marks_[i].material = -1; markof[i] = NULL; } }
+static void remark(Piece *p) { int m = markmaterial(var(p->o, ID("DecalMaterial"))), k = -1; for (int i = 0; i < MARKS; i++) { if (decals[i].p == p) { k = i; break; } if (!decals[i].p && k < 0) k = i; } if (k < 0) return; if (decals[k].p != p) { memset(&decals[k], 0, sizeof decals[k]); decals[k].p = p; decals[k].mark = -1; decals[k].material = -1; } if (m >= 0 && m != decals[k].material) { decals[k].material = m; decals[k].w[0][0] = 1e30f; } }
+static void relay(void) {
+    static int turn; for (int n = 0; n < MARKS; n++) {   /* one with every step is enough */
+        int i = (turn + n) % MARKS; Piece *p = decals[i].p; if (!p || p->o->gone) continue; where(p); if (!memcmp(p->w, decals[i].w, 48)) continue; memcpy(decals[i].w, p->w, 48); for (int k = 0; k < nmarks; k++) if (markof[k] == p) { marks_[k].material = -1; markof[k] = NULL; }
+        float half[3] = { 128, 256, 256 }; Val *v = var(p->o, ID("DecalSize")); if (v && v->t == T_VEC) memcpy(half, v->v, 12); lay_(decals[i].material, (const float (*)[4])p->w, half, 0, p); turn = i + 1; return;
+    }
+}
+static void fademarks(void) { relay(); for (int i = 0; i < nmarks; i++) { if (marks_[i].material < 0) continue; if ((markof[i] && markof[i]->o->gone) || (markend[i] && pr.time > markend[i])) { marks_[i].material = -1; markof[i] = NULL; continue; } if (markof[i]) marks_[i].dark = markof[i]->dark || markof[i]->a->dark; if (markend[i] && markend[i] - pr.time < 1) marks_[i].colour = (uint32_t)((markend[i] - pr.time) * 255) << 24 | 0xffffff; } }
 /* what a component of a level or a class begins with */
 static void lights_up(Piece *p) {
     if (is_a(p->o, ID("ParticleSystemComponent"))) { if (geti(p->o, ID("bAutoActivate"), 1)) kindle(p, effectof(var(p->o, ID("Template")))); }
@@ -92,8 +100,8 @@ static Piece *effect_(const Val *what, Piece *on, int name, const float *at, con
 }
 G(SpawnEmitterAtLocation, 3) const float *z = n > 4 && a[4]->t == T_VEC ? a[4]->v : NULL; Piece *p = effect_(a[1], NULL, 0, a[2]->v, n > 3 ? a[3]->v : NULL, z, 0); OBJ(p ? p->o : NULL) }
 G(SpawnEmitterAttached, 2) Piece *on = PART(a[1]->o); const float *z = n > 5 && a[5]->t == T_VEC ? a[5]->v : NULL; int how = n > 5 + !!z ? a[5 + !!z]->i : 0; Piece *p = on ? effect_(a[0], on, n > 2 ? a[2]->i : 0, n > 3 ? a[3]->v : NULL, n > 4 ? a[4]->v : NULL, z, how) : NULL; OBJ(p ? p->o : NULL) }
-G(SpawnDecalAtLocation, 5) float m[3][4], one_[3] = { 1, 1, 1 }; turned(a[4]->v, m, one_); for (int i = 0; i < 3; i++) m[i][3] = a[3]->v[i]; laid(markmaterial(a[1]), (const float (*)[4])m, a[2]->v, n > 5 ? a[5]->f : 0, NULL); OBJ(NULL) }
-G(SpawnDecalAttached, 6) Piece *on = PART(a[2]->o); float m[3][4], w[3][4], one_[3] = { 1, 1, 1 }; turned(a[5]->v, m, one_); for (int i = 0; i < 3; i++) m[i][3] = a[4]->v[i]; if (on && !(n > 6 && a[6]->i == 1)) { where(on); times(w, (const float (*)[4])on->w, (const float (*)[4])m); memcpy(m, w, sizeof m); } laid(markmaterial(a[0]), (const float (*)[4])m, a[1]->v, n > 7 ? a[7]->f : 0, NULL); OBJ(NULL) }
+G(SpawnDecalAtLocation, 5) float m[3][4], one_[3] = { 1, 1, 1 }; turned(a[4]->v, m, one_); for (int i = 0; i < 3; i++) m[i][3] = a[3]->v[i]; lay_(markmaterial(a[1]), (const float (*)[4])m, a[2]->v, n > 5 ? a[5]->f : 0, NULL); OBJ(NULL) }
+G(SpawnDecalAttached, 6) Piece *on = PART(a[2]->o); float m[3][4], w[3][4], one_[3] = { 1, 1, 1 }; turned(a[5]->v, m, one_); for (int i = 0; i < 3; i++) m[i][3] = a[4]->v[i]; if (on && !(n > 6 && a[6]->i == 1)) { where(on); times(w, (const float (*)[4])on->w, (const float (*)[4])m); memcpy(m, w, sizeof m); } lay_(markmaterial(a[0]), (const float (*)[4])m, a[1]->v, n > 7 ? a[7]->f : 0, NULL); OBJ(NULL) }
 static void burns(Obj *me, int on) { Piece *p = PART(me); if (!p || !is_a(me, ID("ParticleSystemComponent"))) return; Source *s = sourceof(p); if (on) { if (!s || !s->on) kindle(p, effectof(var(me, ID("Template")))); } else if (s) s->on = 0; }
 G(SetActive, 1) burns(me, a[0]->i); } G(Activate, 0) burns(me, 1); } G(ActivateSystem, 0) burns(me, 1); } G(Deactivate, 0) burns(me, 0); } G(DeactivateSystem, 0) burns(me, 0); }
 G(SetTemplate, 1) set(me, ID("Template"), copy(a[0])); Piece *p = PART(me); if (p) { quench(p); kindle(p, effectof(a[0])); } }

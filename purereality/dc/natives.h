@@ -94,7 +94,7 @@ GP(AddImpulse, 1) if (p->limp) { int big = n > 2 && a[2]->i; float v[3]; for (in
 GP(AddImpulseAtLocation, 1) if (p->limp) { float v[3]; for (int k = 0; k < 3; k++) v[k] = fmaxf(-900, fminf(900, a[0]->v[k] * (1 / 60.f))); if (!p->rag) p->rag = ragbegin(p); if (p->rag) ragpush(p->rag, n > 1 ? a[1]->v : NULL, v); } else impulse(p, a[0]->v, 0); }
 GP(SetPhysicsLinearVelocity, 1) memcpy(p->vel, a[0]->v, 12); p->calm = 0; }
 GP(SetStaticMesh, 1) const Obj *o = a[0]->t == T_OBJ ? a[0]->o : NULL; set(me, ID("StaticMesh"), obj((Obj *)o)); int k = o && o->kind == K_ASSET && o->thing && ((typeof(things))o->thing)->what == 2 ? ((typeof(things))o->thing)->i : -1; p->model = k; p->stale = 1; BOOL(1) }
-G(CreateDynamicMaterialInstance, 0) if (!paint_) paint_ = thing(0, ID("Object"), K_ASSET, NULL); OBJ(paint_) }
+G(CreateDynamicMaterialInstance, 0) for (int i = 0; i < n && i < 2; i++) if (a[i]->t == T_OBJ && a[i]->o && a[i]->o->kind == K_ASSET && a[i]->o->thing) { OBJ(a[i]->o) return; } if (!paint_) paint_ = thing(0, ID("Object"), K_ASSET, NULL); OBJ(paint_) }
 G(SetVectorParameterValue, 0) }
 G(SetScalarParameterValue, 0) }
 G(SetMaterial, 0) }
@@ -243,7 +243,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(FInterpTo_Constant), E(VInterpTo_Constant), E(RInterpTo_Constant), E(EqualEqual_RotatorRotator), E(MakeRotFromX), E(MakeRotFromZ), E(RandomRotator), E(RandomUnitVectorInCone),
     E(MirrorVectorByNormal), E(Multiply_RotatorInt), E(DegAcos), E(DegAsin), E(GetGlobalTimeDilation), E(SetBrushFromTexture), E(SetBrush), E(SetRenderCustomDepth), E(SetAvoidanceEnabled),
     E(SetCastShadow), E(SetLinearDamping), E(SetAngularDamping), E(DrawDebugLine), E(SetShadowColorAndOpacity), E(SetRenderAngle), E(SetInterpolationSpeed), E(PlayWorldCameraShake),
-    E(SpawnEmitterAtLocation), E(SpawnEmitterAttached), E(SpawnDecalAtLocation), E(SpawnDecalAttached), E(ActivateSystem), E(DeactivateSystem), E(SetTemplate), E(SetActive), E(Activate), E(Deactivate), E(SetConstraintMode), E(SetBrushFromMaterial), E(SetDecalMaterial),
+    E(SpawnEmitterAtLocation), E(SpawnEmitterAttached), E(SpawnDecalAtLocation), E(SpawnDecalAttached), E(SetSkeletalMesh), E(ActivateSystem), E(DeactivateSystem), E(SetTemplate), E(SetActive), E(Activate), E(Deactivate), E(SetConstraintMode), E(SetBrushFromMaterial), E(SetDecalMaterial),
     E(SetEnableGravity), E(SetBeamTargetPoint), E(SetBeamTargetTangent), E(SetBeamSourceTangent), E(SetFloatPropertyByName), E(SetObjectPropertyByName), E(SetBytePropertyByName),
     E(SetIntPropertyByName), E(SetBoolPropertyByName), E(SetNamePropertyByName), E(SetVectorPropertyByName), E(SetRotatorPropertyByName), E(SetStringPropertyByName), E(SetTextPropertyByName),
     E(SetClassPropertyByName), E(SetStructurePropertyByName), E(SetLinearColorPropertyByName),

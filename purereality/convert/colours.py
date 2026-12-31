@@ -113,14 +113,16 @@ class Graph:
         t = self.pictures.get(str(v.get("ParameterName", ""))) or _ref_of(a, v.get("Texture"))
         if not t or not t[0]:
             raise Unknown("no texture")
-        if t not in self.images:
-            im = texture(self.loader, *t).image(256).astype(np.float32) / 255
+        uv = np.broadcast_to(_wide(uv, np.zeros((1, 1, 2), np.float32))[0][:, :, :2], (self.size, self.size, 2)) if uv.shape[:2] == (1, 1) else uv[:, :, :2]
+        far = float(np.median(np.abs(np.diff(uv[:, :, 0], axis=1)))) if uv.shape[1] > 1 else 1
+        fine = 1024 if 0 < far * 256 < .6 else 256     # only a small part of it is seen, as with many pictures in one
+        if (t, fine) not in self.images:
+            im = texture(self.loader, *t).image(fine).astype(np.float32) / 255
             q = Asset(self.loader, *t).values
             if q.get("SRGB", True) and not str(q.get("CompressionSettings", "")).endswith(("Normalmap", "Masks", "Grayscale", "Displacementmap")):
                 im[..., :3] = im[..., :3] ** 2.2
-            self.images[t] = im
-        im = self.images[t]
-        uv = np.broadcast_to(_wide(uv, np.zeros((1, 1, 2), np.float32))[0][:, :, :2], (self.size, self.size, 2)) if uv.shape[:2] == (1, 1) else uv[:, :, :2]
+            self.images[t, fine] = im
+        im = self.images[t, fine]
         h, w = im.shape[:2]
         step = max(1, int(np.abs(np.diff(uv[:, :, 0], axis=1)).max(initial=0) * w + .5)) if uv.shape[1] > 1 else 1
         if 1 < step < w:                        # seen from further away
@@ -162,7 +164,7 @@ class Graph:
             return g("Coordinate", self.uv) if kind != "RotateAboutAxis" else _full(0, 0, 0)
         if kind in ("Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power", "DotProduct", "Distance", "Fmod", "CrossProduct"):
             x = g("A" if kind != "Power" else "Base", v.get("ConstA", 1.0 if kind in ("Subtract", "Divide") else 0.0))
-            y = g("B" if kind != "Power" else "Exponent", v.get("ConstB", {"Add": 1.0, "Subtract": 1.0, "Divide": 2.0, "Max": 1.0}.get(kind, 0.0)) if kind != "Power" else v.get("ConstExponent", 2.0))
+            y = g("B" if kind != "Power" else "Exponent", v.get("ConstB", {"Add": 1.0, "Subtract": 1.0, "Multiply": 1.0, "Divide": 2.0, "Min": 1.0, "Max": 1.0}.get(kind, 0.0)) if kind != "Power" else v.get("ConstExponent", 2.0))
             x, y = _wide(x, y)
             if kind == "DotProduct":
                 return (x * y).sum(2, keepdims=True)

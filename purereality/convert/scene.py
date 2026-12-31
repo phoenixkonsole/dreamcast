@@ -483,7 +483,7 @@ class Scene:
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
         self.textures, self.materials, self.meshes, self.placed, self.sounds = {}, {}, {}, [], []
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
-        self.pieces = {}
+        self.pieces, self.bones_of = {}, []
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
     def note(self, s):
@@ -744,8 +744,8 @@ class Scene:
         if radius:
             self.grid = ground_plan(solid, centre, radius, cell)
 
-    def add_figure(self, path, moves, most=1400, fps=15.0, whole_moves=False):
-        """moves: packages of movements, the first for standing, the second for walking; or any, which then stay as long as they are"""
+    def add_figure(self, path, moves, most=1400, fps=15.0, whole_moves=False, like=-1):
+        """like: number of a figure with the same bones whose movements it does. moves: packages of movements, the first for standing, the second for walking; or any, which then stay as long as they are"""
         m, s = skeletal_mesh(self.loader, path)
         if len(s.names) > 255:
             raise PakError(f"{m.name}: {len(s.names)} bones are too many")
@@ -775,10 +775,14 @@ class Scene:
             out += data + P("<" + "I" * len(use), *(self.material(x.materials[i] if i < len(x.materials) else None, min(256, self.size * 2)) for i in use))
             out += np.asarray(x.bones, np.uint8).tobytes() + w.astype(np.uint8).tobytes()
         out += P("<I", len(s.names)) + s.parents.astype("<i2").tobytes() + b"\0" * (len(s.names) % 2 * 2) + np.linalg.inv(rest)[:, :3].astype("<f4").tobytes() + s.size.astype("<f4").tobytes()
-        out += P("<I", max(1, len(moves)))
-        if not moves:                           # stands as it was made
+        if like >= 0 and self.bones_of[like] == s.names:
+            moves = None
+            out += P("<I", 1 << 16 | like)
+        else:
+            out += P("<I", max(1, len(moves)))
+        if moves == []:                           # stands as it was made
             out += P("<If", 1, fps) + np.round(s.turn * 32767).astype("<i2").tobytes() + s.move.astype("<f4").tobytes()
-        for i, path in enumerate(moves):
+        for i, path in enumerate(moves or []):
             a = movement(self.loader, path)
             names = self._names_for(path, s)
             turn, move = poses(a, s, names, fps)
@@ -788,6 +792,7 @@ class Scene:
             flip = np.cumprod(np.where((turn[1:] * turn[:-1]).sum(-1, keepdims=True) < 0, -1, 1), 0)        # neighbours on the same side
             turn = np.concatenate([turn[:1], turn[1:] * flip]) if len(turn) > 1 else turn
             out += P("<If", len(turn), real) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()
+        self.bones_of.append(s.names)
         self.figures.append(out + b"".join(P("<i3f", b, *v) for b, v in limbs) + P("<f", front(limbs, rest)))
 
     def _names_for(self, path, s):
