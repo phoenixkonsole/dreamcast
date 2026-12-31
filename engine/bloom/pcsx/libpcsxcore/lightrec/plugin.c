@@ -144,6 +144,26 @@ static void lightrec_transition_from_pcsx(struct lightrec_state *state)
 	}
 }
 
+/* Registers that can be read without any effect on the rest of the machine: the time need not be settled for them. */
+int playstation_fast_read(struct lightrec_state *state, u32 addr, u32 *value)
+{
+	const u32 before = psxRegs.cycle;
+
+	switch (addr) {
+	case 0x1f801070:
+	case 0x1f801074:
+		*value = psxHu32(addr);
+		return 1;
+	case 0x1f801110:
+	case 0x1f801814:
+		psxRegs.cycle += (u64)lightrec_current_cycle_count(state) * clock_inverse >> 32;
+		*value = addr == 0x1f801110 ? psxRcntRcount1() : psxHwReadGpuSR();
+		psxRegs.cycle = before;
+		return 1;
+	}
+	return 0;
+}
+
 static void hw_write_byte(struct lightrec_state *state,
 			  u32 op, void *host, u32 mem, u32 val)
 {

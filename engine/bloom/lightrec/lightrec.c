@@ -402,9 +402,30 @@ static void lightrec_rw_helper(struct lightrec_state *state,
 	}
 }
 
+extern int playstation_fast_read(struct lightrec_state *state, u32 addr, u32 *value);
+
 static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
 {
-	lightrec_rw_helper(state, (union code) arg, NULL, NULL, 0);
+	union code op = (union code) arg;
+
+	/* Dreamcast: programs read some registers again and again */
+	if (op.i.op == OP_LW || op.i.op == OP_LHU) {
+		u32 addr = kunseg(state->regs.gpr[op.i.rs] + (s16) op.i.imm), ret;
+
+		if (playstation_fast_read(state, addr, &ret)) {
+			if (op.i.op == OP_LHU)
+				ret = (u16) ret;
+			if (OPT_HANDLE_LOAD_DELAYS && unlikely(!state->in_delay_slot_n)) {
+				state->temp_reg = ret;
+				state->in_delay_slot_n = 0xff;
+			} else if (op.i.rt) {
+				state->regs.gpr[op.i.rt] = ret;
+			}
+			return;
+		}
+	}
+
+	lightrec_rw_helper(state, op, NULL, NULL, 0);
 }
 
 static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
