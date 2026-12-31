@@ -54,11 +54,97 @@ Kommt die Konsole nicht nach, lässt sie Bilder aus, höchstens zwei nacheinande
 nach; echte Hardware ist vermutlich langsamer. „Tempo“ ist die Geschwindigkeit von Spiel und Ton, „gezeigt“ der Anteil der 60 Bilder, der
 auf den Schirm kommt, „Rechenzeit“ der Anteil der verfügbaren Zeit.
 
-<!-- table -->
+Gemessen mit **67 Homebrew-Titeln und Demos** für Modul und Disc, je etwa 20 bis 30 Sekunden:
+
+| Ergebnis | Titel |
+|---|---|
+| volles Tempo, mindestens 99 % der Bilder gezeigt | 55 |
+| volles Tempo (mindestens 97 %), weniger Bilder gezeigt | 10 |
+| zu langsam für einen Messwert in dieser Zeit | 2 |
+
+Die Titel mit Abstrichen:
+
+| Titel | Tempo | gezeigt | Rechenzeit | höchstens |
+|---|---|---|---|---|
+| Xmas 2017 (Modul) | 99,8 % | 67,9 % | 85 % | 89 % |
+| Xmas 2017 | 99,8 % | 69,0 % | 84 % | 88 % |
+| BioLab | 98,4 % | 85,1 % | 71 % | 105 % |
+| We love Alice | 98,4 % | 87,6 % | 63 % | 85 % |
+| 'DIFF' | 99,7 % | 96,3 % | 45 % | 82 % |
+| Shadow League | 99,5 % | 96,4 % | 53 % | 92 % |
+| Maiya | 99,3 % | 98,7 % | 22 % | 44 % |
+| Maiya, Neo Geo CD | 99,4 % | 98,8 % | 21 % | 48 % |
+| Sky Lance | 99,4 % | 98,9 % | 25 % | 50 % |
+| Wolf3D | 97,1 % | 99,8 % | 46 % | 71 % |
+| Chunky Mode, zwei Fassungen | kein Messwert | etwa zwei Drittel | – | – |
+
+<details><summary>Alle Titel mit vollem Tempo</summary>
+
+| Titel | Tempo | gezeigt | Rechenzeit | höchstens |
+|---|---|---|---|---|
+| 2 Player Tetris | 99,8 % | 99,9 % | 19 % | 26 % |
+| 2048 | 99,8 % | 100,0 % | 13 % | 13 % |
+| 3D Line Sprite | 99,8 % | 100,0 % | 17 % | 17 % |
+| 3D Line Sprite Chain | 99,8 % | 100,0 % | 18 % | 18 % |
+| 3D Line Sprite, scrolling | 99,8 % | 100,0 % | 21 % | 24 % |
+| ADPCM-B Demo | 99,8 % | 100,0 % | 43 % | 51 % |
+| Baja Outrun (neodrift) | 99,8 % | 99,2 % | 42 % | 56 % |
+| Blutengel | 99,8 % | 100,0 % | 44 % | 49 % |
+| Century XI | 99,5 % | 99,7 % | 21 % | 40 % |
+| Chaos | 99,8 % | 100,0 % | 21 % | 21 % |
+| Citadel | 99,0 % | 99,8 % | 42 % | 57 % |
+| DATlib-Demo | 99,8 % | 100,0 % | 22 % | 38 % |
+| Eira | 99,8 % | 100,0 % | 43 % | 44 % |
+| ESRG | 99,8 % | 100,0 % | 52 % | 56 % |
+| Fieras Fighters | 99,8 % | 99,3 % | 70 % | 89 % |
+| Flappy Chicken | 99,8 % | 99,8 % | 48 % | 53 % |
+| Frog Feast | 99,8 % | 100,0 % | 18 % | 22 % |
+| Frog Feast, Neo Geo CD | 99,8 % | 100,0 % | 15 % | 16 % |
+| Galerie 68 | 99,8 % | 100,0 % | 29 % | 45 % |
+| Green Space | 99,8 % | 100,0 % | 15 % | 15 % |
+| Hello (Homebrew Kit) | 99,8 % | 100,0 % | 49 % | 49 % |
+| Hello (NeoDev) | 99,8 % | 100,0 % | 21 % | 21 % |
+| Hello World (PeterLemon) | 99,8 % | 100,0 % | 18 % | 18 % |
+| Ion Rift | 99,8 % | 100,0 % | 35 % | 48 % |
+| Looptris | 99,8 % | 99,8 % | 55 % | 68 % |
+| Looptris, Neo Geo CD | 99,8 % | 99,8 % | 54 % | 67 % |
+| Mahjong Demo | 99,8 % | 99,7 % | 49 % | 58 % |
+| Maiya Luna | 99,8 % | 99,3 % | 50 % | 63 % |
+| Maiya Luna, Neo Geo CD | 99,8 % | 99,7 % | 18 % | 34 % |
+| Neo 3D | 99,8 % | 100,0 % | 36 % | 38 % |
+| Neo Pétanque | 99,8 % | 99,5 % | 69 % | 85 % |
+| NeoDev Sprites | 99,8 % | 100,0 % | 21 % | 22 % |
+| NeoThunder | 99,8 % | 100,0 % | 21 % | 30 % |
+| No Signal | 99,8 % | 99,2 % | 50 % | 63 % |
+| No Signal, Neo Geo CD | 99,1 % | 99,7 % | 18 % | 38 % |
+| NoneOnoParty | 99,8 % | 99,9 % | 50 % | 53 % |
+| Ntris 3D | 99,8 % | 100,0 % | 72 % | 74 % |
+| Nyan MVS | 99,8 % | 100,0 % | 15 % | 15 % |
+| Pixel Dungeon | 99,8 % | 100,0 % | 12 % | 17 % |
+| Puzzle (ngdevkit) | 99,8 % | 100,0 % | 30 % | 31 % |
+| Rapid Fire | 99,8 % | 100,0 % | 35 % | 36 % |
+| Red Space | 99,8 % | 100,0 % | 17 % | 17 % |
+| Refrain | 99,8 % | 100,0 % | 18 % | 43 % |
+| Seven Wonders | 99,8 % | 99,7 % | 52 % | 65 % |
+| Sky Lance, Neo Geo CD | 99,8 % | 99,6 % | 18 % | 36 % |
+| Sound Loop | 99,8 % | 100,0 % | 45 % | 46 % |
+| SubSpecies | 99,8 % | 100,0 % | 63 % | 66 % |
+| Twister in a mirror | 99,8 % | 100,0 % | 67 % | 69 % |
+| Twister in a mirror (Modul) | 99,8 % | 100,0 % | 68 % | 70 % |
+| Vaporous | 99,8 % | 100,0 % | 38 % | 48 % |
+| Video Dump | 99,8 % | 100,0 % | 15 % | 15 % |
+| VU Meter | 99,8 % | 100,0 % | 27 % | 27 % |
+| World Racer | 99,8 % | 99,8 % | 46 % | 51 % |
+| Xeno Fighters | 99,8 % | 100,0 % | 54 % | 62 % |
+| YM2610 Test | 99,8 % | 100,0 % | 47 % | 48 % |
+
+</details>
 
 Bekannte Grenzen:
 
 - **NoneOnoParty**, ein Intro von 4 KB, zeigt keine Laufschrift: es benutzt Buchstaben aus dem BIOS von SNK
+- **2048** ist erst im Modus „Automat“ (Menü) spielbar. **Refrain** und **Sea Fighter** (hier nicht mitgezählt) sind unfertige ROMs, die auch in der Referenz für den PC stehen bleiben oder
+  schwarz sind
 - Demos, die mit sehr vielen Farben je Zeile arbeiten (Xmas 2017, Alice, BioLab, Chunky), lassen Bilder aus
 - **Ntris 3D** auf Disc hat ein defektes Tonprogramm
 - Große Module laden nach: im ersten Moment einer neuen Szene können Kacheln fehlen
