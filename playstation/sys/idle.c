@@ -127,7 +127,9 @@ static int turn(struct run *s, const uint32_t start) {
 	return 1;
 }
 
-static struct { uint32_t pc, rest; } no[64];    /* where it was in vain, and how often it is not tried again */
+/* where it was in vain, and how often it is not tried again: longer each time, as a loop that has just come to its end is one to skip
+ * the next time */
+static struct { uint32_t pc; uint8_t rest, next; } no[64];
 uint32_t idle_skipped;
 
 /* the program is at *pc with these registers and until the next event are left cycles: how many of them it only waits */
@@ -167,8 +169,10 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 	for (int i = 0; i < 32; i++) gpr[i] = base.r[i] + (a.r[i] - base.r[i]) * times;
 	for (int i = 0; i < a.words; i++) *place(a.at[i]) = base.value[i] + (a.value[i] - base.value[i]) * times;
 	if (times < whole) left = times * (a.steps * cycles_per_op / 100);
+	if (no[n].pc == pc) no[n].next = 0;
 	idle_skipped += left; return left;
 vain:
-	no[n].pc = pc; no[n].rest = 40;
+	if (no[n].pc != pc) { no[n].pc = pc; no[n].next = 0; }
+	no[n].rest = no[n].next; no[n].next = no[n].next < 20 ? no[n].next * 2 + 1 : 40;
 	return 0;
 }
