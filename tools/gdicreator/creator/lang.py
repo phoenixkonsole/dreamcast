@@ -247,6 +247,7 @@ GERMAN = {
     "Game data": "Spieldaten",
     "Output folder": "Zielordner",
     "Choose …": "Auswählen …",
+    "Folder …": "Ordner …",
     "Keep intermediate files (makes the next run faster)":
         "Zwischendateien behalten (nächster Lauf geht schneller)",
     "Add mission …": "Mission hinzufügen …",

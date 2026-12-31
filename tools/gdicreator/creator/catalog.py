@@ -33,6 +33,7 @@ class Entry(NamedTuple):
     bare: bool = False  # complete without the download
     alone: str = ""     # what "bare" means, when it is not a game of its own
     files: str = ""     # what the player picks is one of these files, not a folder
+    folders: bool = False  # or a folder full of them
 
     @property
     def module(self):
@@ -139,7 +140,7 @@ ENTRIES = (
           "folder full of discs and homebrew programs on the disc: with several there is a list, and games with several discs can be changed "
           "while they run. A disc without a game takes CDs of the PlayStation. Not every game runs, and not every one at full speed.",
           0, "Images of your PlayStation discs (CUE, CCD, ISO) or homebrew (PS-X EXE), also a whole folder", "Discs", bare=True,
-          alone="No game: open the lid and put in a CD of the PlayStation", files="*.cue *.ccd *.iso *.img *.bin *.exe *.zip"),
+          alone="No game: open the lid and put in a CD of the PlayStation", files="*.cue *.ccd *.iso *.img *.bin *.exe *.zip", folders=True),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
