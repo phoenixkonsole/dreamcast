@@ -521,6 +521,14 @@ static uint64_t g_CEL_BUSY_UNTIL    = 0;
 static bool     g_CEL_DRAW_PENDING  = false;
 static uint32_t g_CEL_SPEED_PERCENT = 100;
 
+/* Port: a relative address may point beyond the memory (Ballz has such cels); nothing is there. */
+static
+uint32_t
+cel_read32(uint32_t const addr_)
+{
+  return ((addr_ < PORT_RAM_BLOCK) ? opera_mem_read32(addr_) : 0);
+}
+
 static
 void
 madam_cel_busy_start(void)
@@ -1214,7 +1222,7 @@ LoadPLUT(uint32_t pnt_,
 
   for(i = 0; i < n_; i++)
     {
-      uint16_t const c = opera_mem_read16((((pnt_ >> 1) + i)) << 1);
+      uint16_t const c = ((pnt_ < PORT_RAM_BLOCK - 64) ? opera_mem_read16((((pnt_ >> 1) + i)) << 1) : 0);
       if(MADAM.PLUT[i] == c)
         continue;
       MADAM.PLUT[i]  = c;
@@ -1373,11 +1381,11 @@ opera_madam_cel_handle(void)
         }
       else
         {
-          PRE0   = opera_mem_read32(PDATA);
+          PRE0   = cel_read32(PDATA);
           PDATA += 4;
           if(flag_is_clr(CCBFLAGS,CCB_PACKED))
             {
-              PRE1   = opera_mem_read32(PDATA);
+              PRE1   = cel_read32(PDATA);
               PDATA += 4;
             }
         }
