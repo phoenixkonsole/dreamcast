@@ -48,7 +48,7 @@ datas += [(os.path.join(here, "resources", game, f), os.path.join("resources", g
 datas += [(os.path.join(here, "resources", "quake2", "online.txt"), os.path.join("resources", "quake2"))]
 hidden += ["creator.quake2", "creator.kingpin", "q2data"]
 hidden += ["q2data." + f[:-3] for f in os.listdir(os.path.join(quake2, "q2data")) if f.endswith(".py") and f != "__init__.py"]
-datas += [(os.path.join(here, "resources", "avp", f), os.path.join("resources", "avp")) for f in ("MARINE.BIN", "ALIEN.BIN", "IP.BIN", "LICENCE.TXT")]
+datas += [(os.path.join(here, "resources", "avp", f), os.path.join("resources", "avp")) for f in ("MARINE.BIN", "ALIEN.BIN", "PREDATOR.BIN", "IP.BIN", "LICENCE.TXT")]
 hidden += ["creator.avp", "avpdata", "avpdata.convert"]
 datas += [(os.path.join(here, "resources", "crazytaxi3", f), os.path.join("resources", "crazytaxi3")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT")]
 hidden += ["creator.crazytaxi3", "ctdata", "rk", "rk.tex", "rk.mesh"]
