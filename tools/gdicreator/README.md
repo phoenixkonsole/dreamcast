@@ -20,6 +20,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Racer](#racer) | a free car simulator, downloaded by the creator; your folder of Racer 0.5 adds cars and tracks |
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
+| [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -350,6 +351,21 @@ python tools/gdicreator/gdicreator.py --saturn OUTPUT --cdi
 
 After changes: `make -C saturn creator`.
 
+### Neo Geo
+
+An emulator for discs of the Neo Geo CD and for cartridges (AES and MVS), without a BIOS. Give it one game or a folder: `.neo` files, ZIP files or
+folders with the ROMs of a cartridge (`p1`, `s1`, `m1`, `v1`, `c1`, `c2` …), and CUE, CCD or ISO images of discs. With several games there is a menu.
+The music of discs comes along as CD tracks. **Without a game** the creator makes a disc that asks for an original CD of the Neo Geo CD.
+Cartridges with a chip for protection do not run. Only pass on discs with games that you may pass on.
+Tested in Flycast only; what was tried and how fast it was: [neogeo/README.md](../../neogeo/README.md) (German).
+
+```
+python tools/gdicreator/gdicreator.py FOLDER_OR_GAME --neogeo OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py --neogeo OUTPUT --cdi
+```
+
+After changes: `make -C neogeo creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -541,6 +557,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Racer](#racer-1) | kostenloser Fahrsimulator, der Creator lädt ihn; dein Ordner von Racer 0.5 bringt Autos und Strecken dazu |
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
+| [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -878,6 +895,21 @@ python tools/gdicreator/gdicreator.py --saturn ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C saturn creator`.
+
+### Neo Geo
+
+Ein Emulator für Discs des Neo Geo CD und für Module (AES und MVS), ohne BIOS. Gib ihm ein Spiel oder einen Ordner: `.neo`-Dateien, ZIP-Dateien
+oder Ordner mit den ROMs eines Moduls (`p1`, `s1`, `m1`, `v1`, `c1`, `c2` …) und CUE-, CCD- oder ISO-Images von Discs. Bei mehreren Spielen gibt es
+ein Menü. Die Musik der Discs kommt als CD-Spuren mit. **Ohne Spiel** entsteht eine Disc, die nach einer originalen CD des Neo Geo CD fragt.
+Module mit Schutzchip laufen nicht. Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+Nur in Flycast getestet; was probiert wurde und wie schnell es war, steht in [neogeo/README.md](../../neogeo/README.md).
+
+```
+python tools/gdicreator/gdicreator.py ORDNER_ODER_SPIEL --neogeo ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py --neogeo ZIEL --cdi
+```
+
+Nach Änderungen: `make -C neogeo creator`.
 
 ### Nintendon't
 

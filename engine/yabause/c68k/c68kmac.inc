@@ -28,7 +28,14 @@
 
 #define ROL_8(A, C)     (LSL(A, C) | LSR(A, 8-(C)))
 /* Sound RAM without a call, everything else through the handlers */
-#ifndef C68K_GEN
+#ifdef C68K_NEOGEO          /* the 68000 of the Neo Geo has its memory in neogeo/sys/mem.c */
+extern u32 rd8(u32 a), rd16(u32 a); extern void wr8(u32 a, u32 v), wr16(u32 a, u32 v);
+#define HUNT(D, N)
+#define C68K_RB rd8
+#define C68K_RW rd16
+#define C68K_WB wr8
+#define C68K_WW wr16
+#elif !defined C68K_GEN
 extern u8 *SoundRam;
 extern u8 scsp_dirty[512];
 /* the last values that were changed, see scsp.c */

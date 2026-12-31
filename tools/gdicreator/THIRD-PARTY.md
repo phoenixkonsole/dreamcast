@@ -40,6 +40,10 @@
 - **Yabause**, Guillaume Duhamel, Theo Berkau and others, with the 68000 **C68K** by Stéphane Dallongeville: GPL v2 or later.
   `saturn/1ST_READ.BIN`, a program of its own with a recompiler, picture and sound for the Dreamcast; license `saturn/LICENCE.TXT`,
   also on each disc. It holds no BIOS and no game. Source code: this repository, `saturn` and `engine/yabause`.
+- **Neo Geo emulator**, `neogeo/1ST_READ.BIN`: written for this project, GPL v2 or later, with the 68000 of the C68k core in `engine/yabause`
+  (Stéphane Dallongeville, Yabause team; GPL v2 or later) as reserve for its recompiler; license `neogeo/LICENCE.TXT`, also on each disc.
+  `neotiles.wasm` is built from `wasm/neotiles.c`. It holds no program, font or game of SNK and has nothing to do with SNK. Source code: this
+  repository, `neogeo` and `engine/yabause`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: written for this project, GPL v3 or later, license `nintendont/LICENCE.TXT`, also on each disc.
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
@@ -63,7 +67,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -133,6 +137,10 @@
 - **Yabause**, Guillaume Duhamel, Theo Berkau und andere, mit dem 68000 **C68K** von Stéphane Dallongeville: GPL v2 oder neuer.
   `saturn/1ST_READ.BIN`, ein eigenes Programm mit Recompiler, Bild und Ton für die Dreamcast; Lizenz `saturn/LICENCE.TXT`,
   auch auf jeder Disc. Es enthält weder ein BIOS noch ein Spiel. Quelltext: dieses Repository, `saturn` und `engine/yabause`.
+- **Neo-Geo-Emulator**, `neogeo/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v2 oder neuer, mit dem 68000 aus dem Kern C68k in
+  `engine/yabause` (Stéphane Dallongeville, Yabause-Team; GPL v2 oder neuer) als Reserve für den Recompiler; Lizenz `neogeo/LICENCE.TXT`, auch
+  auf jeder Disc. `neotiles.wasm` entsteht aus `wasm/neotiles.c`. Es enthält weder Programm noch Zeichensatz noch Spiel von SNK und hat mit SNK
+  nichts zu tun. Quelltext: dieses Repository, `neogeo` und `engine/yabause`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `nintendont/LICENCE.TXT`, auch auf jeder
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
@@ -156,7 +164,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

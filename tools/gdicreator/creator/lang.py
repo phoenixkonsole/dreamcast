@@ -15,6 +15,27 @@ NAMES = {"en": "English", "de": "Deutsch"}
 current = "en"
 
 GERMAN = {
+    # Neo Geo
+    "Neo Geo CD and cartridges on the Dreamcast": "Neo Geo CD und Module auf der Dreamcast",
+    "An emulator with a recompiler, for discs of the Neo Geo CD and for cartridges, with pictures by the PowerVR and the music of the discs. It needs no BIOS. "
+    "Put one game or a folder full of them on the disc: with several there is a menu. Or make a disc without a game and swap it for a CD of the Neo Geo. "
+    "Cartridges with a chip for protection do not run. Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für Discs des Neo Geo CD und für Module, mit Bild vom PowerVR und der Musik der Discs. Er braucht kein BIOS. "
+        "Bring ein Spiel oder einen ganzen Ordner auf die Disc: Bei mehreren gibt es ein Menü. Oder erstelle eine Disc ohne Spiel und tausche "
+        "sie gegen eine CD des Neo Geo. Module mit Schutzchip laufen nicht. Spiele sind nicht dabei.",
+    "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs":
+        "Ordner mit deinen Spielen: .neo, .zip oder ROM-Sätze und CUE, CCD oder ISO von Discs",
+    "No game: open the lid and put in a CD of the Neo Geo": "Ohne Spiel: Deckel öffnen und eine CD des Neo Geo einlegen",
+    "Neo Geo CD: {}, {} music tracks": "Neo Geo CD: {}, {} Musikspuren",
+    "Neo Geo cartridge: {}, graphics {} instead of {} MB": "Neo-Geo-Modul: {}, Grafik {} statt {} MB",
+    "No game of the Neo Geo was found here. It can be a .neo file, a ZIP file or folder with the ROMs of a cartridge, or a CUE, CCD or ISO file of a disc.":
+        "Hier wurde kein Spiel für das Neo Geo gefunden. Möglich sind eine .neo-Datei, eine ZIP-Datei oder ein Ordner mit den ROMs eines Moduls "
+        "oder eine CUE-, CCD- oder ISO-Datei einer Disc.",
+    "its cartridge has a chip for protection that this emulator does not know": "sein Modul hat einen Schutzchip, den dieser Emulator nicht kennt",
+    "its program is encrypted or not for the Neo Geo": "sein Programm ist verschlüsselt oder nicht für das Neo Geo",
+    "parts are missing": "Teile fehlen",
+    "{} is left out: {}.": "{} bleibt weg: {}.",
+    "{}: there is no room for its music on this disc.": "{}: Für seine Musik ist auf dieser Disc kein Platz.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
