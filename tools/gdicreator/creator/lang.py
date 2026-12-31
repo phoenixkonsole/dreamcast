@@ -58,6 +58,9 @@ GERMAN = {
         "Hier wurde kein Image einer Saturn-Disc gefunden. Möglich sind CUE mit BIN, CCD mit IMG oder eine ISO-Datei.",
     "Reading the Saturn disc": "Lese die Saturn-Disc",
     "Saturn disc: {}": "Saturn-Disc: {}",
+    "Music tracks: {}": "Musikspuren: {}",
+    "This image has no music tracks. If the game should have music, choose the CUE or CCD file with all files beside it.":
+        "Dieses Image hat keine Musikspuren. Soll das Spiel Musik haben, wähle die CUE- oder CCD-Datei, mit allen Dateien daneben.",
     "This game is too large for a CD-R. A GDI image has room for it.": "Dieses Spiel ist zu groß für eine CD-R. In ein GDI-Image passt es.",
     "make a disc with the {} emulator in this folder; GAMEDATA is the image of a disc, without it the console asks for one":
         "Disc mit dem {}-Emulator in diesem Ordner erstellen; GAMEDATA ist das Image einer Disc, ohne es fragt die Konsole danach",

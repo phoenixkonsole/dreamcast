@@ -334,7 +334,8 @@ After changes: `make -C redline creator`.
 ### Sega Saturn
 
 An emulator that starts a game of the Sega Saturn on the Dreamcast, without a BIOS. Give it an image of your own disc: CUE with BIN or WAV,
-CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks. Keep such discs to yourself.
+CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks; choose the CUE or CCD for that, a BIN alone knows of no
+music (when the sheet lies beside it, the creator uses it). Keep such discs to yourself.
 
 **Without a game** the creator makes a disc that asks for an original Saturn CD: open the lid, change the disc, close the lid.
 Whether the drive of a real Dreamcast goes along with it is **not tested**; an emulator can only show the course of it.
@@ -862,7 +863,8 @@ Nach Änderungen: `make -C redline creator`.
 ### Sega Saturn
 
 Ein Emulator, der ein Spiel des Sega Saturn auf der Dreamcast startet, ohne BIOS. Gib ihm das Image deiner eigenen Disc: CUE mit BIN oder WAV,
-CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren. Behalte solche Discs für dich.
+CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren; wähle dafür die CUE oder CCD, eine BIN allein
+weiß nichts von Musik (liegt die CUE daneben, nimmt der Creator sie). Behalte solche Discs für dich.
 
 **Ohne Spiel** entsteht eine Disc, die nach einer originalen Saturn-CD fragt: Deckel auf, Disc wechseln, Deckel zu.
 Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist **nicht geprüft**. Ein Emulator zeigt nur den Ablauf.
