@@ -101,7 +101,7 @@ static int card_save(const char *file, const char *text, const void *data, int s
 	return r < 0 ? -1 : (n + 511) / 512;
 }
 /* settings, the same for all discs */
-static struct { char id[4]; uint8_t triggers, analog, rumble, hz; } set = { "PSC1", 0, 0, 1, 0 };
+static struct { char id[4]; uint8_t triggers, analog, rumble, clock; } set = { "PSC1", 0, 0, 1, 0 };
 static void set_load(void) { int n; void *p = card_load("PLAYST_SET", &n); if (p && n >= (int)sizeof set && !memcmp(p, "PSC1", 4)) memcpy(&set, p, sizeof set); free(p); }
 static void set_save(void) { card_save("PLAYST_SET", T("Settings", "Einstellungen"), &set, sizeof set); }
 
@@ -275,14 +275,28 @@ static void want_disc(void) {                  /* until there is one */
 		if (again_key() & CONT_A && s != DRIVE_WAIT) drive_look();
 	}
 }
+/* What is too much for the SH-4: the game shall not become slow motion. The program gets a slower processor and draws fewer pictures
+ * then, while its time, its music and the screen go on as they should. Looked at each half second; the menu can switch it off. */
+static unsigned clock_now = 1024;
+static void clock_reset(void) { clock_now = 1024; playstation_clock(1024); }
+static void clock_frame(uint32_t took, uint32_t slept, uint32_t nominal) {
+	static uint32_t t, s, n, k, slow;
+	t += took; s += slept; n += nominal; if (++k < 30) return;
+	unsigned c = clock_now;
+	if (set.clock) c = 1024;
+	else if (t > n + n / 32) { if (++slow >= 2) { uint32_t f = (uint64_t)n * 1000 / t; if (f < 750) f = 750; c = c * f / 1000; if (c < 410) c = 410; } }
+	else { slow = 0; if (s > n / 12) c = c * 17 / 16 + 1; if (c > 1024) c = 1024; }
+	if (c != clock_now) playstation_clock(clock_now = c);
+	t = s = n = k = 0;
+}
 static int restart = 0;                        /* 1: the program again, 2: another one has been chosen */
 static void menu(void) {
-	enum { GO, SWAP, TRIGGERS, ANALOG, RUMBLE, AGAIN, OTHER, ITEMS };
+	enum { GO, SWAP, TRIGGERS, ANALOG, RUMBLE, CLOCK, AGAIN, OTHER, ITEMS };
 	int at = 0, change = 0, leave = 0;
 	sound_pause(1); disc_pause(1); again_key();
 	while (!leave) {
 		background(); ui_text(36, 18, GOLD, "PLAYSTATION"); char v[40]; snprintf(v, sizeof v, "%.34s", disc.title); ui_text(192, 18, GREY, v);
-		for (int i = 0, y = 84; i < ITEMS; i++, y += 34) {
+		for (int i = 0, y = 66; i < ITEMS; i++, y += 33) {
 			const char *n = "", *val = "";
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
@@ -290,6 +304,7 @@ static void menu(void) {
 			case TRIGGERS: n = "L, R"; val = set.triggers ? "L2, R2" : "L1, R1"; break;
 			case ANALOG: n = T("Stick", "Stick"); val = set.analog ? T("Analog", "Analog") : T("Like the pad", "Wie das Steuerkreuz"); break;
 			case RUMBLE: n = T("Vibration", "Vibration"); val = set.rumble ? T("On", "An") : T("Off", "Aus"); break;
+			case CLOCK: n = T("Processor", "Prozessor"); val = set.clock ? T("Always the full clock", "Immer voller Takt") : T("Slower if needed", "Langsamer, wenn n\xF6""tig"); break;
 			case AGAIN: n = T("Restart", "Neu starten"); break;
 			case OTHER: n = T("Another program", "Anderes Programm"); break;
 			}
@@ -310,6 +325,7 @@ static void menu(void) {
 		case TRIGGERS: set.triggers ^= 1; change = 1; break;
 		case ANALOG: set.analog ^= 1; change = 1; break;
 		case RUMBLE: set.rumble ^= 1; change = 1; break;
+		case CLOCK: set.clock ^= 1; change = 1; clock_reset(); break;
 		case AGAIN: if (ok) { restart = 1; leave = 1; } break;
 		case OTHER: if (ok && disc_count > 1) { int n = choose(disc_now, 1); if (n >= 0) { mc_frame(1); disc_select(n); restart = 2; leave = 1; } } break;
 		}
@@ -343,7 +359,10 @@ void pl_frame_limit(void) {
 	uint64_t now = timer_us_gettime64(); const uint32_t step = Config.PsxType ? 20000 : 16683;
 	busy += now - busy_from; frames++;
 	/* behind: the machine goes on, pictures are left out */
-	if (now + 1000 < due) thd_sleep((due - now) / 1000);
+	static uint64_t last; uint32_t took = last ? now - last : step, slept = 0; last = now;
+	if (now + 1000 < due) { thd_sleep((due - now) / 1000); slept = timer_us_gettime64() - now; }
+	extern unsigned screen_waited; slept += screen_waited; screen_waited = 0;
+	if (took < 500000) clock_frame(took, slept, step);
 	int64_t late = (int64_t)(now - due);
 	dc_rearmed_cbs.fskip_advice = late > (int64_t)step && skipped < 3; skipped = dc_rearmed_cbs.fskip_advice ? skipped + 1 : 0;
 	if (late > 150000) due = now;
@@ -361,10 +380,11 @@ void pl_frame_limit(void) {
 	profile();
 #endif
 #ifdef STATS
+	extern unsigned lightrec_compiled, lightrec_code_full;
 	if (++of == 60) {
 		uint32_t t = timer_ms_gettime64();
-		printf("PS %u: %u ms for 60 (busy %u) of %u, %u drawn, %ux%u-%u, sound %u keys %u blocks %u dry %u full, disc %u reads %u waits %u errors, idle %u%%, pc %08x\n", frames, (unsigned)(t - second), (unsigned)(busy / 1000), Config.PsxType ? 1200 : 1001, frames_drawn - drawn, (unsigned)(640 / screen_fw), (unsigned)(480 / screen_fh), screen_bpp,
-		       sound_stats.keys, sound_stats.blocks, sound_stats.dry, sound_stats.full, drive_stats.reads, drive_stats.waits, drive_stats.errors, (unsigned)(idle_skipped / (Config.PsxType ? 406428 : 338688)), (unsigned)psxRegs.pc); idle_skipped = 0;
+		printf("PS %u: %u ms for 60 (busy %u) of %u, %u drawn, %ux%u-%u, sound %u keys %u blocks %u dry %u full, disc %u reads %u waits %u errors, idle %u%%, clock %u, compiled %u full %u, pc %08x\n", frames, (unsigned)(t - second), (unsigned)(busy / 1000), Config.PsxType ? 1200 : 1001, frames_drawn - drawn, (unsigned)(640 / screen_fw), (unsigned)(480 / screen_fh), screen_bpp,
+		       sound_stats.keys, sound_stats.blocks, sound_stats.dry, sound_stats.full, drive_stats.reads, drive_stats.waits, drive_stats.errors, (unsigned)(idle_skipped / (Config.PsxType ? 406428 : 338688)), clock_now * 100 / 1024, lightrec_compiled, lightrec_code_full, (unsigned)psxRegs.pc); idle_skipped = lightrec_compiled = 0;
 		memset(&sound_stats, 0, sizeof sound_stats); memset(&drive_stats, 0, sizeof drive_stats); second = t; of = 0; busy = 0; drawn = frames_drawn;
 	}
 #endif
@@ -426,7 +446,7 @@ int main(void) {
 		if (OpenPlugins(1) < 0) return 1;
 		if (CheckCdrom()) printf("PS disc: no program found\n");
 		disc.pal |= Config.PsxType;
-		mc_load(); fast_boot(1); EmuReset();
+		mc_load(); clock_reset(); fast_boot(1); EmuReset();
 		say(T("L+R+Start: menu, change the disc", "L+R+Start: Men\xFC, Disc wechseln")); due = timer_us_gettime64();
 		psxRegs.stop = 0;
 		while (!psxRegs.stop) psxCpu->Execute(&psxRegs);

@@ -6,6 +6,7 @@
  */
 
 #include <arch/cache.h>
+#include <arch/timer.h>
 #include <dc/pvr.h>
 #include <dc/video.h>
 #include <gpulib/gpu.h>
@@ -1107,13 +1108,14 @@ bool hw_scene_is_shown(void)
 	return abs(pvr.start_x - pvr.view_x) < gpu.screen.hres / 2 && abs(pvr.start_y - pvr.view_y) < gpu.screen.vres / 2;
 }
 
+int picture_skipped;
 void renderer_notify_screen_change(const struct psx_gpu_screen *screen)
 {
 	if (screen->src_x == pvr.view_x && screen->src_y == pvr.view_y)
 		return;
 
-	/* the program shows what it has drawn */
-	if (started && screen_bpp != 24)
+	/* the program shows what it has drawn, all of it unless the picture was left out */
+	if (started && screen_bpp != 24 && !(picture_skipped && pvr.new_frame))
 		hw_render_picture(false);
 
 	if (abs(screen->src_x - pvr.view_x) >= gpu.screen.hres / 2 || abs(screen->src_y - pvr.view_y) >= gpu.screen.vres / 2) {
@@ -2010,10 +2012,14 @@ static void pvr_set_list(pvr_list_t list)
 	}
 }
 
+unsigned int screen_waited;		/* microseconds, for the clock of the program */
+
 __noinline
 static void pvr_start_scene(pvr_list_t list)
 {
+	uint64_t from = timer_us_gettime64();
 	pvr_wait_ready();
+	screen_waited += timer_us_gettime64() - from;
 	pvr_reap_textures();
 
 	pvr_scene_begin();

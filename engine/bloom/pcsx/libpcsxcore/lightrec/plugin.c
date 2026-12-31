@@ -112,9 +112,19 @@ static bool has_interrupt(void)
 		(regs->cp0[12] & regs->cp0[13] & 0x0300);
 }
 
+/* The clock of the program: 1024 is the one of the PlayStation. Below that, the program gets less done between two events of the
+ * machine, which go on in real time. */
+static u32 clock_scale = 1024, clock_inverse = 1u << 22;
+
+void playstation_clock(unsigned scale)
+{
+	clock_scale = scale;
+	clock_inverse = 0xffffffffu / scale + 1;
+}
+
 static void lightrec_transition_to_pcsx(struct lightrec_state *state)
 {
-	psxRegs.cycle += lightrec_current_cycle_count(state) / 1024;
+	psxRegs.cycle += (u64)lightrec_current_cycle_count(state) * clock_inverse >> 32;
 	lightrec_reset_cycle_count(state, 0);
 }
 
@@ -130,7 +140,7 @@ static void lightrec_transition_from_pcsx(struct lightrec_state *state)
 	if (block_stepping || cycles_left <= 0 || has_interrupt())
 		lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
 	else {
-		lightrec_set_target_cycle_count(state, cycles_left * 1024);
+		lightrec_set_target_cycle_count(state, cycles_left * clock_scale);
 	}
 }
 
@@ -590,7 +600,7 @@ static void lightrec_plugin_execute_internal(bool block_only)
 	if (cycles_pcsx > SLICE)
 		cycles_pcsx = SLICE;
 	if (!block_only) {
-		u32 idle = idle_loop(regs->gpr, psxRegs.pc, psxRegs.next_interupt - psxRegs.cycle, Config.cycle_multiplier);
+		u32 idle = idle_loop(regs->gpr, psxRegs.pc, psxRegs.next_interupt - psxRegs.cycle, Config.cycle_multiplier * 1024 / clock_scale);
 		if (idle) {
 			psxRegs.cycle += idle;
 			return;
@@ -607,7 +617,7 @@ static void lightrec_plugin_execute_internal(bool block_only)
 	if (use_pcsx_interpreter) {
 		psxInt.ExecuteBlock(&psxRegs, 0);
 	} else {
-		u32 cycles_lightrec = cycles_pcsx * 1024;
+		u32 cycles_lightrec = cycles_pcsx * clock_scale;
 		if (unlikely(use_lightrec_interpreter)) {
 			psxRegs.pc = lightrec_run_interpreter(lightrec_state,
 							      psxRegs.pc,

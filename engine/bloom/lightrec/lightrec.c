@@ -866,6 +866,7 @@ static void lightrec_free_code(struct lightrec_state *state, void *ptr)
 }
 
 static char lightning_code_data[0x80000];
+unsigned int lightrec_compiled, lightrec_code_full;
 
 static void * lightrec_emit_code(struct lightrec_state *state,
 				 const struct block *block,
@@ -894,6 +895,7 @@ static void * lightrec_emit_code(struct lightrec_state *state,
 		code = lightrec_alloc_code(state, (size_t) code_size);
 
 		if (!code) {
+			lightrec_code_full++;
 			if (ENABLE_THREADED_COMPILER) {
 				/* If we're using the threaded compiler, return
 				 * an allocation error here. The threaded
@@ -926,6 +928,7 @@ static void * lightrec_emit_code(struct lightrec_state *state,
 	}
 
 	jit_get_code(&new_code_size);
+	lightrec_compiled++;
 	lightrec_register(MEM_FOR_CODE, new_code_size);
 
 	if (has_code_buffer) {

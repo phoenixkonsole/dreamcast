@@ -420,13 +420,16 @@ void GPUwriteStatus(uint32_t data)
         gpu.screen.src_y = src_y;
         check_draw_to_display(&gpu);
         // Dreamcast: before anything of the next picture is drawn, which a pending fill is
-        if (changed)
+        if (changed) {
+          extern int picture_skipped;
+          picture_skipped = gpu.frameskip.active;
           renderer_notify_screen_change(&gpu.screen);
+        }
         if (gpu.frameskip.set) {
           uint32_t flip_delay = frame - gpu.frameskip.last_flip_frame;
           if (flip_delay)
             decide_frameskip(&gpu, flip_delay);
-          if (!gpu.frameskip.active || !gpu.frameskip.allow)
+          if (!gpu.frameskip.active)
             frameskip_prepare_noskip(&gpu);
         }
         gpu.frameskip.last_flip_frame = *gpu.state.frame_count;
@@ -721,7 +724,12 @@ static noinline int do_cmd_list_skip(struct psx_gpu *gpu, uint32_t *data, int li
       case 0x02:
         w = ((LE16TOH(slist[4]) & 0x3ff) + 0xf) & ~0xf;
         h =   LE16TOH(slist[5]) & 0x1ff;
-        if (w > gpu->screen.w || h > gpu->screen.h)
+        // Dreamcast: exactly the drawing area is the picture that is left out, also when it is larger than the screen
+        if ((w > gpu->screen.w || h > gpu->screen.h) &&
+            ((LE32TOH(list[1]) & 0x3ff) < (gpu->ex_regs[3] & 0x3ff) ||
+             (LE32TOH(list[1]) >> 16 & 0x1ff) < (gpu->ex_regs[3] >> 10 & 0x1ff) ||
+             (LE32TOH(list[1]) & 0x3ff) + w > ((gpu->ex_regs[4] & 0x3ff) + 16) ||
+             (LE32TOH(list[1]) >> 16 & 0x1ff) + h > (gpu->ex_regs[4] >> 10 & 0x1ff) + 1))
         {
           // clearing something large, don't skip
           if (gpu_async_enabled(gpu))
@@ -892,6 +900,14 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
       continue;
     }
 
+    // Dreamcast: the new picture begins with its drawing area, which has to be known before the list goes to the renderer
+    if (gpu->frameskip.active && !gpu->frameskip.allow && cmd == 0xe3) {
+      gpu->ex_regs[3] = LE32TOH(data[pos]);
+      check_draw_to_display(gpu);
+    }
+    if (gpu->frameskip.active && !gpu->frameskip.allow)
+      frameskip_prepare_noskip(gpu);
+
     if (gpu->frameskip.active && gpu->frameskip.allow)
       pos += do_cmd_list_skip(gpu, data + pos, count - pos,
                cycles_sum, cycles_last, &cmd);
@@ -977,10 +993,22 @@ long GPUdmaChain(uint32_t *rambase, uint32_t start_addr,
   addr = ld_addr = start_addr & 0xffffff;
   for (count = 0; (addr & 0x800000) == 0; count++)
   {
+    uint32_t head;
     list = rambase + (addr & 0x1fffff) / 4;
-    len = LE32TOH(list[0]) >> 24;
-    addr = LE32TOH(list[0]) & 0xffffff;
-    preload(rambase + (addr & 0x1fffff) / 4);
+    head = LE32TOH(list[0]);
+    // Dreamcast: most entries of an ordering table are empty
+    if (!progress_addr) {
+      while (head < 0x800000 && head != ld_addr && count < ld_count) {
+        list = rambase + (head & 0x1fffff) / 4;
+        cpu_cycles_sum += 10;
+        count++;
+        head = LE32TOH(list[0]);
+      }
+    }
+    len = head >> 24;
+    addr = head & 0xffffff;
+    if (len)
+      preload(rambase + (addr & 0x1fffff) / 4);
 
     cpu_cycles_sum += 10;
     if (len > 0)
