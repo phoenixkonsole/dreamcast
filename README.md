@@ -46,6 +46,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
+| [3DO](threedo/README.md) | Emulator ohne BIOS und Firmware für Homebrew, Demos und eigene Discs, mit Recompilern und Disc-Wechsel; nur nicht kommerziell, schwere Spiele laufen langsamer |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
 

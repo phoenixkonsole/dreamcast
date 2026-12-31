@@ -683,7 +683,7 @@ class App(tk.Tk):
             note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
                     "saturn": "" if not self.used else tr("Only for you: the image contains game data."),
-                    **dict.fromkeys(("qrx", "nintendont"), tr("Only pass on images with software that you may pass on."))}.get(
+                    **dict.fromkeys(("qrx", "nintendont", "threedo"), tr("Only pass on images with software that you may pass on."))}.get(
                         key, tr("Only for you: the image contains game data."))
             text = "\n\n".join(["\n".join(made), *warnings, *([note] if note else [])])
             messagebox.showinfo(TITLE, text)

@@ -14,12 +14,16 @@ $(OUT)/emu.sh4: $(DEPS)
 	@mkdir -p $(OUT)
 	sh4-linux-gnu-gcc $(FLAGS) -static -o $@ $(SRC) ../sys/arm_jit.c ../sys/sh4emit.c -lm
 $(OUT)/jit_test: $(DEPS) jit_test.c
+	@mkdir -p $(OUT)
 	sh4-linux-gnu-gcc $(FLAGS) -static -o $@ jit_test.c $(wildcard $(ENG)/*.c) ../sys/arm_jit.c ../sys/sh4emit.c -lm
 $(OUT)/dsp_test: $(DEPS) dsp_test.c
+	@mkdir -p $(OUT)
 	sh4-linux-gnu-gcc $(FLAGS) -static -o $@ dsp_test.c ../engine/opera/opera_state.c ../sys/sh4emit.c -lm
 $(OUT)/cel_test: $(DEPS) cel_test.c
+	@mkdir -p $(OUT)
 	gcc $(FLAGS) -w -o $@ cel_test.c $(filter-out %/opera_madam.c,$(wildcard $(ENG)/*.c)) ../sys/machine.c ../sys/arm_plain.c -lm
 $(OUT)/cel_test.sh4: $(DEPS) cel_test.c
+	@mkdir -p $(OUT)
 	sh4-linux-gnu-gcc $(FLAGS) -w -static -o $@ cel_test.c $(filter-out %/opera_madam.c,$(wildcard $(ENG)/*.c)) -lm
 test: $(OUT)/jit_test $(OUT)/dsp_test $(OUT)/cel_test $(OUT)/cel_test.sh4
 	$(OUT)/cel_test 5000

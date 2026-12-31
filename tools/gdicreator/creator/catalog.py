@@ -139,6 +139,11 @@ ENTRIES = (
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("threedo", "3DO", SYSTEM, "Homebrew, demos and your own discs of the 3DO",
+          "An emulator with recompilers for the processor and the sound chip. It needs no BIOS and no firmware. Put one disc or a folder full "
+          "of them on the disc: with several there is a menu, and games of more than one disc are changed there or by opening the lid. Many games "
+          "keep full speed, heavy ones run slower. For non-commercial use only. Games themselves do not come along.",
+          0, "Folder with your discs of the 3DO: .iso, .bin, .img or .zip", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

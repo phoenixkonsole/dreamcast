@@ -21,6 +21,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Redline Atlas](#redline-atlas) | none needed; two free demos, downloaded by the creator, or your own racing games add tracks, cars and sounds |
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [3DO](#3do) | homebrew, demos and your own discs of the 3DO: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -365,6 +366,22 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### 3DO
+
+An emulator for the 3DO, without a BIOS or firmware of the console: discs start with the free opera-boot. Give it an image (`.iso`, `.bin`, `.img`, `.cue`),
+a ZIP or a folder with them. With more than one image the disc starts with a list. Games of several discs are changed in the menu or by opening the lid.
+
+Many games keep full speed, heavy ones do not, and some Japanese programs need the character ROM of the console, which is not included. What was tried
+and how fast it was, in Flycast only, is in [threedo/README.md](../../threedo/README.md) (German). The emulator is **for non-commercial use only**.
+Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_IMAGE --threedo OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --threedo OUTPUT --gdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C threedo creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -542,6 +559,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Redline Atlas](#redline-atlas-1) | keine nötig; zwei kostenlose Demos, die der Creator lädt, oder deine Rennspiele bringen Strecken, Autos und Klänge dazu |
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [3DO](#3do-1) | Homebrew, Demos und deine eigenen Discs für das 3DO: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -893,6 +911,23 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### 3DO
+
+Ein Emulator für das 3DO, ohne BIOS oder Firmware der Konsole: Discs starten mit dem freien opera-boot. Gib ihm ein Image (`.iso`, `.bin`, `.img`, `.cue`),
+eine ZIP-Datei oder einen Ordner damit. Bei mehreren beginnt die Disc mit einer Liste. Spiele mit mehreren Discs wechselst du im Menü oder durch Öffnen
+des Deckels.
+
+Viele Spiele halten das volle Tempo, schwere nicht, und manche japanischen Programme brauchen das Zeichen-ROM der Konsole, das nicht dabei ist. Was
+probiert wurde und wie schnell es war, nur in Flycast, steht in [threedo/README.md](../../threedo/README.md). Der Emulator ist **nur für nicht
+kommerzielle Nutzung**. Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_IMAGE --threedo ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --threedo ZIEL --gdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C threedo creator`.
 
 ### Sodium Nights
 

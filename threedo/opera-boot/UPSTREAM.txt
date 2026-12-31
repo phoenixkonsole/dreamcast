@@ -1,0 +1,3 @@
+opera-boot by Antonio SJ Musumeci (trapexit), GPL v2, unchanged:
+https://github.com/trapexit/opera-boot, commit f218d9f49ee47c261df8d015ec40c83ca5019766
+Its binary is tools/gdicreator/resources/threedo/BOOT.ROM, a file of its own beside the emulator.
