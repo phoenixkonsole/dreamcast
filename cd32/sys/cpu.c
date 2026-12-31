@@ -61,5 +61,10 @@ void cpu_run(void)
 void cpu_run(void) { m68k_cd32_run(); }
 #endif
 void cpu_ipl(int l) { m68k_cd32_ipl(l); }
+#ifdef CD32_JIT
+uint32_t cpu_at(void) { return cs.pc; }
+#else
+uint32_t cpu_at(void) { return m68k_get_reg(NULL, M68K_REG_PPC); }
+#endif
 uint32_t cpu_pc(void) { return cs.pc; }
 uint32_t cpu_reg(int i) { return cs.r[i]; }

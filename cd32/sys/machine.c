@@ -87,8 +87,12 @@ uint32_t bus_r(uint32_t a, int z)
     cpu_left -= 4;
     if (a >= 0xDFF000 && a < 0xE00000) {
         cpu_left -= 4;
-        if (z == 2) { uint32_t v = custom_r(a & 0x1FE) << 16; return v | custom_r((a + 2) & 0x1FE); }
-        { uint32_t v = custom_r(a & 0x1FE); return z ? v : a & 1 ? v & 255 : v >> 8; }
+        {
+            uint32_t r = a & 0x1FE, v = custom_r(r);
+            if (z == 2) v = v << 16 | custom_r((a + 2) & 0x1FE); else if (!z) v = a & 1 ? v & 255 : v >> 8;
+            if ((r - 2u < 6u || r - 0x1Cu < 4u) && cpu_left > 0) { uint32_t n = poll_wait(cpu_at(), a); if (n) cpu_left = cpu_left > (int)(n << 2) ? cpu_left - (int)(n << 2) : 0; }        /* perhaps it only waits */
+            return v;
+        }
     }
     if (a >= 0xB80000 && a < 0xB90000) return akiko_r(a & 0xFFFF, z);
     if ((a >> 16) == 0xBF) {

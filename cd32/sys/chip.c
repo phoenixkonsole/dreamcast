@@ -442,16 +442,21 @@ void custom_w(uint32_t r, uint32_t v)
     chip_write(r, v, hpos());
     if (ev_on >> EV_COP & 1 && (int32_t)(ev_at[EV_COP] - now()) <= 0) cpu_cut();
 }
+/* how long the blitter is still busy */
+uint32_t blit_left(void) { int32_t n = (int32_t)(blt_end - now()); return blt_busy && n > 0 ? (uint32_t)n : 0; }
+/* the registers that programs wait by */
+uint32_t custom_look(uint32_t r)
+{
+    if (r == 2) return (dmacon & 0x7FFu) | (blit_left() ? 0x4000u : 0) | (C.bltzero ? 0x2000u : 0);
+    if (r >= 0x1C) return r == 0x1C ? intena : intreq;
+    return r == 4 ? (uint32_t)lof << 15 | (ntsc ? 0x3300u : 0x2300u) | (uint32_t)vpos >> 8 : (uint32_t)(vpos & 255) << 8 | (uint32_t)hpos();
+}
 uint32_t custom_r(uint32_t r)
 {
     switch (r) {
     case 0x000: return C.bltdat[0];
-    case 0x002: {
-        int busy = blt_busy && (int32_t)(blt_end - now()) > 0;
-        if (busy) { cpu_left -= 8; }
-        return (dmacon & 0x7FFu) | (busy ? 0x4000u : 0) | (C.bltzero ? 0x2000u : 0); }
-    case 0x004: return (uint32_t)lof << 15 | (ntsc ? 0x3300u : 0x2300u) | (uint32_t)vpos >> 8;
-    case 0x006: return (uint32_t)(vpos & 255) << 8 | (uint32_t)hpos();
+    case 0x002: if (blit_left()) cpu_left -= 8; /* fall through */
+    case 0x004: case 0x006: return custom_look(r);
     case 0x008: return 0;
     case 0x00A: return joydat_r(0);
     case 0x00C: return joydat_r(1);

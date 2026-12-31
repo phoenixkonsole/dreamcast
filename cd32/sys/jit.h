@@ -30,7 +30,7 @@ void jit_sync(void *p, uint32_t n);
 #endif
 #define J68_BLOCKS 8192
 #define J68_HASH 4096
-#define J68_PAGES 1024
+#define J68_PAGES 4096
 #define J68_DEAD 0xFFFFFFFFu
 #define J68_REL 20                      /* R6 points to D5: this far into F68 */
 typedef cpu_state F68;
@@ -47,7 +47,7 @@ typedef struct j68_block { uint32_t pc, end; uint8_t *code; j68_exit *in; struct
 typedef struct j68_pref { j68_block *b; struct j68_pref *next; } j68_pref;
 static struct {
     j68_block *hash[J68_BLOCKS];
-    j68_pref *page[J68_PAGES];
+    j68_pref *page[J68_PAGES]; uint32_t mask[J68_PAGES];        /* a bit for 8 bytes of the 256: perhaps code */
     uint8_t warm[8192], churn[J68_PAGES];
     uint8_t *all[J68_LIMIT / J68_CHUNK], *chunk, *map;
     unsigned nall, nuse, used, blocks, killed, flushes, off;
@@ -71,18 +71,28 @@ static void j68_kill(j68_block *b)
     b->pc = J68_DEAD;
     j68.killed++;
 }
+/* the bits of the 8 bytes from..to within the 256 */
+#define J68_BITS(from, to) (~0u << ((from) >> 3) & ~0u >> (31 - ((to) >> 3)))
+static uint32_t j68_bits(const j68_block *b, uint32_t page)
+{
+    uint32_t from = b->pc >> 8 == page ? b->pc & 255 : 0, to = (b->end - 1) >> 8 == page ? (b->end - 1) & 255 : 255;
+    return J68_BITS(from, to);
+}
 /* [a, a + n) within one 256: does a block hold it? kill: and it goes */
 static int j68_holds(uint32_t a, uint32_t n, int kill)
 {
     j68_pref **p, *r;
-    int hit = 0, left = 0;
+    int hit = 0, left = 0; uint32_t *mask = &j68.mask[a >> 8 & (J68_PAGES - 1)], m = 0;
+    if (!(*mask & J68_BITS(a & 255, (a & 255) + n - 1))) return 0;
     for (p = &j68.page[a >> 8 & (J68_PAGES - 1)]; (r = *p); ) {
         if (r->b->pc == J68_DEAD) { *p = r->next; continue; }
         if (r->b->pc < a + n && r->b->end > a) { hit = 1; if (!kill) return 1; j68_kill(r->b); continue; }
         if (r->b->pc >> 8 <= a >> 8 && (r->b->end - 1) >> 8 >= a >> 8) left = 1;
+        m |= j68_bits(r->b, (r->b->pc >> 8) + (uint32_t)(r - (j68_pref *)(r->b + 1)));
         p = &r->next;
     }
     if (!left) j68.map[a >> 8] = 0;
+    *mask = m;
     if (hit && j68.churn[a >> 8 & (J68_PAGES - 1)] < 255) j68.churn[a >> 8 & (J68_PAGES - 1)]++;
     return hit;
 }
@@ -103,7 +113,7 @@ static void j68_empty(void) { unsigned i; for (i = 0; i < J68_HASH; i++) j68_tab
 static void j68_drop(void)
 {
     j68_empty();
-    memset(j68.hash, 0, sizeof j68.hash); memset(j68.page, 0, sizeof j68.page);
+    memset(j68.hash, 0, sizeof j68.hash); memset(j68.page, 0, sizeof j68.page); memset(j68.mask, 0, sizeof j68.mask);
     memset(j68.map, 0, (j68.ram + 255) >> 8); memset(j68.churn, 0, sizeof j68.churn);
     j68.chunk = NULL; j68.nuse = 0; j68.flushes++;
 }
@@ -448,7 +458,7 @@ static uint32_t j68c_shift(F68 *s, uint32_t v, uint32_t n, uint32_t k) { return 
 /* a slow access: R4 the address, R1 the instruction's, R2 the value; back with R2 (load), all else kept */
 #define J68_SLOW(name, fn, z, after) \
     ".align 2\n" name ":\n sts.l pr,@-r15\n mov.l r1,@-r15\n mov.l r4,@-r15\n mov.l r5,@-r15\n mov.l r6,@-r15\n mov.l r7,@-r15\n mov.l r2,@-r15\n" \
-    " mov #68,r0\n mov.l r3,@(r0,r6)\n mov r6,r5\n add #-20,r5\n mov r2,r6\n mov.l 1f,r1\n jsr @r1\n mov #" #z ",r7\n tst r1,r1\n bf 3f\n bra j68_give\n nop\n3:" \
+    " mov #64,r0\n mov.l r1,@(r0,r6)\n mov #68,r0\n mov.l r3,@(r0,r6)\n mov r6,r5\n add #-20,r5\n mov r2,r6\n mov.l 1f,r1\n jsr @r1\n mov #" #z ",r7\n tst r1,r1\n bf 3f\n bra j68_give\n nop\n3:" \
     " mov r0,r1\n mov.l @r15+,r2\n mov.l @r15+,r7\n mov.l @r15+,r6\n mov.l @r15+,r5\n mov.l @r15+,r4\n mov #68,r0\n mov.l @(r0,r6),r3\n add #4,r15\n lds.l @r15+,pr\n" \
     " rts\n " after "\n .align 2\n1: .long " J68_C(fn) "\n"
 __asm__(".text\n .align 2\n"
@@ -1130,7 +1140,7 @@ again:
     for (i = 0; i < npref; i++) {
         uint32_t q = (pc >> 8) + i;
         r[i].b = b; r[i].next = j68.page[q & (J68_PAGES - 1)]; j68.page[q & (J68_PAGES - 1)] = &r[i];
-        j68.map[q] = 1;
+        j68.map[q] = 1; j68.mask[q & (J68_PAGES - 1)] |= j68_bits(b, q);
     }
     to += e->n * 2;
     for (i = 0; i < exits; i++) {

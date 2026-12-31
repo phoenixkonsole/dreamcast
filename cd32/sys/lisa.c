@@ -292,7 +292,11 @@ void lisa_line(void)
     }
     r = 1;
     if (L.planes && L.res) r = 2;
-    touch = clx_read && frames - clx_read < 50;
+    touch = clx_read && frames - clx_read < 50;                 /* a program asks what touches what: that is worked out where a sprite is */
+    if (touch) {
+        for (i = 0; i < 8 && !R.s[i].armed; i++) ;
+        if (i == 8) { for (i = 0; i < L.n && !(L.e[i].r >= 0x140 && L.e[i].r < 0x180); i++) ; if (i == L.n) touch = 0; }
+    }
     if (!touch) {
         look_at_line(L.window ? L.bytes : 0);
         if (video_known(y, sum_a, sum_b)) {                     /* nothing to draw, but what was written counts for the next one */
@@ -320,8 +324,11 @@ void lisa_line(void)
         if (L.res == 2 && u == 8) start -= 12;
         start *= r;
         fast = !touch && L.res < 2 && (d1 == d2 || L.planes < 2) && !(R.con0 & 0x800) && start + d1 > -192;
-        for (i = 0; fast && i < L.n; i++) { unsigned g = L.e[i].r; if ((g >= 0x140 && g < 0x180) || (L.e[i].h * 2 + 1 - X0) * r < wx1) fast = 0; }
-        for (i = 0; fast && i < 8; i++) if (R.s[i].armed) fast = 0;
+        {                                                       /* sprites in front of everything are laid over it afterwards */
+            int front = (int)(R.con2 & 7) < (int)(R.con2 >> 3 & 7) ? (int)(R.con2 & 7) : (int)(R.con2 >> 3 & 7);
+            for (i = 0; fast && i < L.n; i++) { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) { if ((int)(g - 0x140) >> 4 >= front) fast = 0; } else if ((L.e[i].h * 2 + 1 - X0) * r < wx1) fast = 0; }
+            for (i = 0; fast && i < 8; i++) if (R.s[i].armed && i >> 1 >= front) fast = 0;
+        }
         if (fast && (R.con0 >> 12 & 7 || R.con0 & 16) && !((R.con3 & 0x20) && (R.con0 & 1))) {
             /* the whole line in one go */
             int bpu = (R.con0 >> 12 & 7) | (R.con0 >> 1 & 8); const uint16_t *t = colours(bpu, bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6);
@@ -339,8 +346,10 @@ void lisa_line(void)
                 bg = (R.con3 & 0x20) && (R.con0 & 1) ? 0 : R.c565[0];
                 for (; x < to; x++) out[x] = bg;
                 if (i == L.n) break;
-                apply(L.e[i].r, L.e[i].v);
+                { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, L.e[i].h * 2); else apply(g, L.e[i].v); }
             }
+            for (i = 0; i < 8; i++) { int at = (R.s[i].pos & 255) << 1 | (R.s[i].ctl & 1); if (R.s[i].armed && at >= shown_to[i]) show(i, 2000); }
+            if (nvis) sprites_draw(out, r, 0, wx0, wx1);
             used_area(y); video_line(y, r, LINE);
             return;
         }
