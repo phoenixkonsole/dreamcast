@@ -42,7 +42,7 @@ static void figure(const Scene *s, Figure *f) {
     crown(f);
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS3", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS4", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
     memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48);
     if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0)) return "damaged file";
@@ -59,6 +59,11 @@ const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
     for (uint32_t i = 0; i < s->nfigures && !bad; i++) figure(s, &s->figure[i]);
     for (uint32_t i = 0; i < s->nsounds; i++) { s->sound[i].rate = num(); s->sound[i].size = num(); if (s->sound[i].size > size - (s->sound[i].data - file)) bad = 1; }
     s->ground = take((size_t)s->wide * s->high, 2); if (s->wide * s->high & 1) take(1, 2); s->lamp = take(s->nlamps, sizeof(Lamp));
+    s->nmeadows = num(); if (bad || s->nmeadows > 256 || !(s->meadow = calloc(s->nmeadows + 1, sizeof(Meadow)))) return "damaged file";
+    for (uint32_t i = 0; i < s->nmeadows && !bad; i++) {
+        Meadow *m = &s->meadow[i]; m->material = num(); m->nsquares = num(); m->ntufts = num(); memcpy(&m->wide, take(8, 4), 32); m->square = take(m->nsquares, sizeof(Square)); m->tuft = take(m->ntufts, sizeof(Tuft));
+        if (bad || m->material >= s->nmaterials || !(m->cell > 0)) { bad = 1; break; } for (uint32_t k = 0; k < m->nsquares; k++) if (m->square[k].first > m->ntufts || m->square[k].n > m->ntufts - m->square[k].first) bad = 1;
+    }
     return bad ? "damaged file" : NULL;
 }
 int scene_ground(const Scene *s, float x, float y) {

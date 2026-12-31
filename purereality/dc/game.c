@@ -244,7 +244,7 @@ static void rayto(const float *a, const float *b, int type, uint32_t block, cons
     }
     float flat = sqrtf(d[0] * d[0] + d[1] * d[1]); if (block & 1) for (int k = 0; k < nlands; k++) {
         if (flat < 1) { float z = height(k, a[0], a[1], n); if (z > -1e29f && ((a[2] >= z && b[2] <= z) || (a[2] <= z && b[2] >= z)) && d[2] != 0) { float t = (z - a[2]) / d[2]; if (t < h->t) { h->t = t; h->hit = 1; memcpy(h->n, n, 12); } } continue; }
-        int steps = (int)(flat / 60) + 1; float was = 0; for (int i = 0; i <= steps; i++) { float t = (float)i / steps; if (t > h->t) break; float z = height(k, a[0] + d[0] * t, a[1] + d[1] * t, n), e = z > -1e29f ? a[2] + d[2] * t - z : 1; if (i && was > 0 && e <= 0) { h->t = t - e / (e - was) / steps * -1 - 1.f / steps + 1.f / steps; if (h->t < 0) h->t = 0; h->hit = 1; memcpy(h->n, n, 12); break; } was = e; }
+        int steps = (int)(flat / 60) + 1; float was = 0; for (int i = 0; i <= steps; i++) { float t = (float)i / steps; if (t > h->t) break; float z = height(k, a[0] + d[0] * t, a[1] + d[1] * t, n), e = z > -1e29f ? a[2] + d[2] * t - z : 1; if (i && was > 0 && e <= 0) { h->t = t - e / (e - was) / steps; if (h->t < 0) h->t = 0; h->hit = 1; memcpy(h->n, n, 12); break; } was = e; }
     }
     float l = sqrtf(dot3(d, d)); Piece *last[16]; int nlast = 0; float lo_[3], hi_[3], b_[3]; for (int k = 0; k < 3; k++) { b_[k] = a[k] + d[k] * h->t; lo_[k] = fminf(a[k], b_[k]); hi_[k] = fmaxf(a[k], b_[k]); } Actor *who_[pr.nactor + 1]; int nwho = whoin(lo_, hi_, not, a, d, who_); effort += nwho * 10; for (int w = 0; w < nwho; w++) {
       Actor *q_ = who_[w]; if (!close_(q_->mid, q_->r, a, d, l)) continue;

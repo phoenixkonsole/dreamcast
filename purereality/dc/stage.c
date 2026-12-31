@@ -148,6 +148,32 @@ static void sparks_(void) {
         for (int j = 0; j < 4; j++) { float g = j & 2 ? a : -a, h = j & 1 ? b : -b; put(x - up[1] * g + up[0] * h, y + up[0] * g + up[1] * h, w * 1.001f, q->uv[j & 2 ? 2 : 0], q->uv[j & 1 ? 1 : 3], c, j == 3); }
     }
 }
+/* Grass and the like: near the eye two pictures that cross each other, further away one that faces it, and fewer and fewer of them. The last ones grow out of the ground instead of appearing */
+static void meadows(float ease) {
+    for (uint32_t i = 0; i < s->nmeadows; i++) {
+        const Meadow *m = &s->meadow[i]; float seen = m->seen * (.3f + .7f * ease), full = seen * .22f; int begun = 0; float way[32][3]; uint32_t c[4];
+        float d = -s->light[2], l = d > 0 ? d : 0, low = 1 + .28f * d; for (int k = 0; k < 4; k++) { float g = .82f + .08f * k; c[k] = 0xff000000 | rgb(g * (all_[0] * low + sun_[0] * l * s->light_colour[0]), g * (all_[1] * low + sun_[1] * l * s->light_colour[1]), g * (all_[2] * low + sun_[2] * l * s->light_colour[2])); }
+        for (int k = 0; k < 32; k++) { float a = k * (6.2831853f / 32), x = cosf(a) * m->wide * (1 / 255.f), y = sinf(a) * m->wide * (1 / 255.f); way[k][0] = ax[0] * x + ax[1] * y; way[k][1] = ay[0] * x + ay[1] * y; way[k][2] = az[0] * x + az[1] * y; }
+        const float up[3] = { ax[2] * m->high * (1 / 255.f), ay[2] * m->high * (1 / 255.f), az[2] * m->high * (1 / 255.f) }; const float sink = m->high > 0 ? m->sink / m->high : 0;
+        for (uint32_t j = 0; j < m->nsquares; j++) {
+            const Square *q = &m->square[j]; float mid[3] = { m->x0 + (q->x + .5f) * m->cell, m->y0 + (q->y + .5f) * m->cell, q->low + q->range / 2 }, z, e = m->cell * .71f, h = q->range / 2 + m->high, near = 0;
+            for (int k = 0; k < 2; k++) { float o = fabsf(mid[k] - eye[k]) - m->cell / 2; if (o > 0) near += o * o; } if (near > seen * seen || !visible(mid, sqrtf(e * e + h * h), &z)) continue; near = sqrtf(near);
+            float k0 = near <= full ? 1 : 1 - (near - full) / (seen - full); int n = q->n * k0 * k0 + .99f; if (n > (int)q->n) n = q->n;     /* the rest of them is too far away for sure */
+            const Tuft *t = &m->tuft[q->first]; const float bx = m->x0 + q->x * m->cell - eye[0], by_ = m->y0 + q->y * m->cell - eye[1], bz = q->low - eye[2], g = m->cell / 256, gz = q->range / 65535, one = 1.f / q->n;
+            for (int k = 0; k < n; k++, t++) {
+                if (stage_vertices > MOST) return; __builtin_prefetch(t + 8); float x = bx + (t->x + .5f) * g, y = by_ + (t->y + .5f) * g, v = bz + t->z * gz, f = az[0] * x + az[1] * y + az[2] * v; if (f < 24 || f > seen) continue;
+                float r = ax[0] * x + ax[1] * y + ax[2] * v, w = ay[0] * x + ay[1] * y + ay[2] * v, a = f > full ? 1 - (f - full) / (seen - full) : 1; a = (a * a - k * one) * 6; if (a <= 0) continue; if (a > 1 || k * one < .02f) a = 1;     /* how far it has grown */
+                if (fabsf(r) > f * 640 / zoom + m->wide) continue; if (!begun) { header(&hdr[0][m->material]); begun = 1; }
+                float hi = t->high * a, ux = up[0] * hi, uy = up[1] * hi, uz = up[2] * hi, lo[3] = { r + ux * sink, w + uy * sink, f + uz * sink }; const uint32_t col = c[t->shade & 3];
+                int cards = f < full * 1.2f ? 2 : 1; for (int p = 0; p < cards; p++) {
+                    float sx, sy, sz; if (cards == 1) { sx = m->wide * t->wide * (1 / 255.f); sy = sz = 0; } else { const float *o = way[(t->turn + p * 8) & 31]; sx = o[0] * t->wide; sy = o[1] * t->wide; sz = o[2] * t->wide; }
+                    if (lo[2] - fabsf(sz) < 16 || lo[2] + uz - fabsf(sz) < 16) continue;
+                    for (int b = 0; b < 4; b++) { float e_ = b & 2 ? 1 : -1, px = lo[0] + sx * e_, py = lo[1] + sy * e_, pz = lo[2] + sz * e_; if (b & 1) { px += ux; py += uy; pz += uz; } float i_ = 1 / pz, zz = zoom * i_; put(320 + px * zz, 240 - py * zz, i_, b & 2 ? 1 : 0, b & 1 ? 0 : 1, col, b == 3); }
+                }
+            }
+        }
+    }
+}
 static void refresh(int many) {                         /* the brightness of the materials, a few with every picture */
     for (; many > 0 && fresh; many--) {
         uint32_t i = --fresh; const Material *m = &s->material[i]; float col[3] = { (m->colour >> 16 & 255) / 255.f, (m->colour >> 8 & 255) / 255.f, (m->colour & 255) / 255.f }; uint32_t a = m->flags & (ALPHA | ADD) && m->texture < 0 ? 0x90000000 : 0xff000000;
@@ -177,7 +203,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
             }
             if (list == 2 && !q->nmix) { header(&h_shade); spot(q->at, 38); }
         }
-        if (!list) boxes(); if (list == 2) { lamps(); sparks_(); }
+        if (!list) boxes(); if (list == 1) meadows(ease); if (list == 2) { lamps(); sparks_(); }
         if (list == 2 && over) over();
         pvr_list_finish();
     }

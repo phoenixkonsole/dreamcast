@@ -19,8 +19,12 @@ typedef struct { float to[8][3], pull[8], lean, nod, spin, fall; } Pose;
 typedef struct { float at[3]; uint32_t colour; float reach; } Lamp;
 typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move *move; uint8_t need[3][255]; const Limb *limb; float front, crown[3]; } Figure;     /* skins: from very near, near, far */
 typedef struct { uint32_t rate, size; const uint8_t *data; } Sound;
+/* grass and the like: a picture that stands at many places. Any first part of the places of a square is spread evenly */
+typedef struct { int16_t x, y; float low, range; uint32_t first, n; } Square;
+typedef struct { uint8_t x, y; uint16_t z; uint8_t wide, high, turn, shade; } Tuft;     /* turn: 32 are once around */
+typedef struct { uint32_t material, nsquares, ntufts; float wide, high, sink, seen, x0, y0, cell, spare; const Square *square; const Tuft *tuft; } Meadow;
 typedef struct {
-    uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp;
+    uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high, nmeadows; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp; Meadow *meadow;
     float light[3], light_colour[3], start[3][4], x0, y0, cell; const int16_t *ground;
 } Scene;
 extern int scene_spare;                                /* room for so many things more than the file has, set before opening it */

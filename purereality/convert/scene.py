@@ -13,7 +13,8 @@ from dataclasses import replace
 
 import numpy as np
 from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
-from colours import by_name, look, screen
+from meadow import MOST as MOST_PLACES, meadow, portrait  # noqa: E402
+from colours import cut, by_name, look, screen
 from shrink import islands, shrunk, visible
 
 P = struct.pack
@@ -436,7 +437,7 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS3":
+        if magic != b"PRS4":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
         at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
@@ -481,7 +482,7 @@ class Scene:
     def __init__(self, loader: Loader, size=128, most=2000, instead=None, squeeze=True):
         self.loader, self.size, self.most, self.squeeze = loader, size, most, squeeze
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
-        self.textures, self.materials, self.meshes, self.placed, self.sounds = {}, {}, {}, [], []
+        self.textures, self.materials, self.meshes, self.placed, self.sounds, self.meadows, self.cuts = {}, {}, {}, [], [], [], {}
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
         self.pieces, self.bones_of = {}, []
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
@@ -499,6 +500,23 @@ class Scene:
             except PakError:
                 self.whole[ref] = True
         return self.whole[ref]
+
+    def stencil(self, ref):
+        """A picture without a mask, cut out of its ground; None: there is none"""
+        if ref not in self.cuts:
+            try:
+                px = np.array(texture(self.loader, *ref).image(256))
+                thick = cut(px.astype(np.float32) / 255)
+                edge = np.median(px[0, :, :3], 0)
+                if thick is not None and edge.max() > 215 and edge.min() < 40:
+                    c = np.array(by_name(ref[1]) or (.35,) * 3)
+                    away = np.abs(px[..., :3].astype(float) - edge).mean(2, keepdims=True) / 255
+                    px = screen(c * (.6 + .7 * away))
+                    self.note(f"texture {ref[1]}: holds numbers and no colours, guessed by its name")
+                self.cuts[ref] = None if thick is None else np.concatenate([px[..., :3], (thick[..., None] * 255 + .5).astype(np.uint8)], 2)
+            except PakError:
+                self.cuts[ref] = None
+        return self.cuts[ref]
 
     def texture(self, ref, blend, size=0):
         size = size or self.size
@@ -520,7 +538,7 @@ class Scene:
             m = material(self.loader, *ref) if ref and ref[0] else None
         except PakError:
             return None
-        if m and m.blend == "masked" and m.texture and m.texture[0] and self.solid(m.texture):
+        if m and m.blend == "masked" and m.texture and m.texture[0] and self.solid(m.texture) and self.stencil(m.texture) is None:
             m.blend = "opaque"
         return m
 
@@ -542,8 +560,10 @@ class Scene:
             elif m:
                 if m.texture and m.texture[0]:
                     if blend == "masked" and self.solid(m.texture):
-                        blend = "opaque"
-                    tex, colour, flags = self.texture(m.texture, blend, size), 0xFFFFFF, 0
+                        px = self.stencil(m.texture)
+                        blend = "opaque" if px is None else blend
+                        tex = -1 if px is None else self.painted(("cut", *m.texture), px, "masked", size)
+                    tex, colour, flags = self.texture(m.texture, blend, size) if tex < 0 else tex, 0xFFFFFF, 0
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
@@ -683,6 +703,54 @@ class Scene:
         self.placed.append((a[0], b[0], far, seen, matrix, uses(a), uses(b)))
         return a[3]
 
+    def paint(self, m, number):
+        """The colour of a part of a model and how thick it is, as light; both as pictures"""
+        ref = m.materials[number] if number < len(m.materials) else None
+        seen = look(self.loader, *ref) if ref and ref[0] else None
+        if seen:
+            return seen
+        flat, full = (lambda c: np.array(c, np.float32).reshape(1, 1, 3)), np.ones((1, 1, 1), np.float32)
+        q = self.looks(ref)
+        if q and q.texture and q.texture[0]:
+            try:
+                px = self.stencil(q.texture) if q.blend == "masked" and self.solid(q.texture) else None
+                px = np.asarray(px if px is not None else texture(self.loader, *q.texture).image(256)).astype(np.float32) / 255
+                c = px[..., :3] ** 2.2
+                if q.colour and np.ptp(px[..., :3].mean((0, 1))) < .08:      # a grey picture gets its colour elsewhere
+                    c = c * np.array(q.colour[:3], np.float32)
+                return c, px[..., 3:] if q.blend == "masked" else full
+            except PakError:
+                pass
+        return flat(q.colour if q and q.colour else (by_name(ref[1]) if ref and ref[0] else None) or (.45,) * 3), full
+
+    def grow(self, things, many, copies):
+        """Small things that stand there by the thousand become pictures. Gives back what is left"""
+        fields, total = {}, 0
+        for (actor, mesh), n in many.items():
+            if n <= 2 * copies:
+                continue
+            try:
+                m = static_mesh(self.loader, *mesh)
+            except PakError:
+                continue
+            m = m[0] if isinstance(m, list) else m
+            at = np.array([t.matrix for t in things if (t.actor, t.mesh) == (actor, mesh)])
+            if len(m.points) and max(np.ptp(m.points, 0)) * np.median(np.linalg.norm(at[:, :3, 0], axis=1)) < 400:
+                fields[actor, mesh] = m, at
+                total += n
+        for (actor, mesh), (m, at) in fields.items():
+            px, half, tall, sink = portrait(m, lambda i, m=m: self.paint(m, i))
+            if not (px[..., 3] > .5).any():
+                self.note(f"{mesh[1]}: nothing to be seen of it from the side")
+                continue
+            px = np.concatenate([screen(px[..., :3]), (px[..., 3:] * 255 + .5).astype(np.uint8)], 2)
+            data = P("<hHI", self.painted(("meadow", *mesh), px, "masked"), MASKED | BOTH, 0xFFFFFF)
+            self.materials["meadow", *mesh] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
+            share = min(1.0, MOST_PLACES / total)
+            self.meadows.append(meadow(self.materials["meadow", *mesh][0], half, tall, sink, at, share))
+            self.note(f"{actor}: {len(at)} of {mesh[1]} as pictures" + (f", {share:.0%} of them" if share < 1 else ""))
+        return [t for t in things if (t.actor, t.mesh) not in fields], Counter({k: n for k, n in many.items() if k not in fields})
+
     def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0):
         """centre, radius: only what stands there. The middle for walking is the start of the game or the centre. leave: names of actors that are added in another way. copies: at most so many of each kind of grass and the like"""
         near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + 8000
@@ -702,6 +770,7 @@ class Scene:
         if copies:
             many = Counter((t.actor, t.mesh) for t in things if t.mesh)
             taken = Counter()
+            things, many = self.grow(things, many, copies)
 
             def stays(t):
                 k = t.actor, t.mesh
@@ -822,7 +891,7 @@ class Scene:
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS3", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS4", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
@@ -836,6 +905,7 @@ class Scene:
         body += b"\0" * (-len(body) % 4)
         for place, colour, reach in self.lamps:
             body += P("<3fIf", *place, sum(int(255 * min(1, max(0, c))) << k for c, k in zip(colour, (16, 8, 0))), reach)
+        body += P("<I", len(self.meadows)) + b"".join(self.meadows)
         at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
         at += -at % 32
         table, blob = b"", b""

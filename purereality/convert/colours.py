@@ -291,8 +291,20 @@ class Graph:
         raise Unknown(f"{ref[1]}: its way out is not there")
 
 
+def cut(px):
+    """How thick a picture without a mask is meant to be, if it lies on one bright or one black ground; height x width, or None. px: 0 to 1, as on a screen"""
+    c = px[..., :3]
+    edge = np.concatenate([c[0], c[-1], c[:, 0], c[:, -1]])
+    ground = np.median(edge, 0)
+    off = np.abs(c - ground).max(2)
+    coded = ground.max() > .85 and ground.min() < .15       # pure red and the like: no colour, but numbers for something else
+    if .1 < ground.mean() < .85 and not coded or (np.abs(edge - ground).max(1) > .15).mean() > .4 or not .02 < (off > .25).mean() < .97:
+        return None
+    return np.clip(off / .5, 0, 1)
+
+
 NAMES = {"black": (.02,) * 3, "white": (.85,) * 3, "silver": (.6,) * 3, "chrome": (.6,) * 3, "gold": (.8, .55, .15), "grey": (.35,) * 3, "gray": (.35,) * 3, "red": (.55, .03, .03), "green": (.06, .4, .07), "blue": (.05, .12, .55),
-         "yellow": (.75, .6, .05), "orange": (.8, .3, .03), "purple": (.3, .06, .45), "pink": (.8, .3, .45), "brown": (.2, .1, .05), "grass": (.08, .2, .04), "leaf": (.08, .2, .04), "wood": (.25, .14, .07), "dirt": (.2, .13, .08),
+         "yellow": (.75, .6, .05), "orange": (.8, .3, .03), "purple": (.3, .06, .45), "pink": (.8, .3, .45), "brown": (.2, .1, .05), "grass": (.08, .2, .04), "leaf": (.08, .2, .04), "hay": (.5, .36, .12), "straw": (.5, .36, .12), "wheat": (.5, .36, .12), "wood": (.25, .14, .07), "dirt": (.2, .13, .08),
          "sand": (.55, .42, .25), "water": (.05, .15, .22), "blood": (.1, 0, 0), "metal": (.3,) * 3, "steel": (.4,) * 3, "iron": (.25,) * 3, "stone": (.3,) * 3, "rock": (.3,) * 3, "concrete": (.35,) * 3, "rubber": (.03,) * 3, "skin": (.6, .35, .25), "snow": (.85, .88, .9)}
 
 
