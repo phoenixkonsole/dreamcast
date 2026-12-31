@@ -8,6 +8,7 @@ import heapq
 import re
 import struct
 import subprocess
+import zlib
 from collections import Counter
 from dataclasses import replace
 
@@ -223,6 +224,20 @@ def music(values, rate) -> bytes:
     return P("<4s7I", b"PRM1", rate, len(data), 0, 0, 0, 0, 0) + data
 
 
+def tune(ogg: bytes, rate=22050) -> bytes:
+    """A long sound as a .PRM file. The sound chip and ffmpeg know the same way of packing, and this one is fast"""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(rate), "-af", "volume=0.85", "-c:a", "adpcm_yamaha", "-f", "wav", "pipe:1"], input=ogg, capture_output=True)
+    except FileNotFoundError:
+        raise PakError("sounds need ffmpeg") from None
+    at = r.stdout.find(b"data")
+    if r.returncode or at < 0:
+        raise PakError("sound not readable")
+    data = r.stdout[at + 8:]
+    data = data[:len(data) & ~31]
+    return P("<4s7I", b"PRM1", rate, len(data), 0, 0, 0, 0, 0) + data
+
+
 def samples(ogg: bytes, rate: int) -> np.ndarray:
     try:
         r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "pipe:1"], input=ogg, capture_output=True)
@@ -257,6 +272,18 @@ def cycle(turn, move, parents, least, most, fps):
             if up < 0:
                 move[:, i] = move[:, i] * [0, 0, 1]
     return turn, move
+
+
+def clip(fps, turn, move):
+    """A movement: turns and places of all bones. Most bones only turn, and some do not even do that: those have one value for all pictures"""
+    turn, out, columns, still, moves = np.round(turn * 32767).astype("<i2"), b"", [], b"", b""
+    for v, close in (turn, 6), (move.astype("<f4"), .01):
+        alive = (np.abs(v - v[:1].astype(float)) > close).any((0, 2))
+        no = np.empty(v.shape[1], "<i2")
+        no[alive], no[~alive] = np.arange(alive.sum()), -1 - np.arange((~alive).sum())
+        columns.append(int(alive.sum()))
+        out, still, moves = out + no.tobytes(), still + v[0, ~alive].tobytes(), moves + v[:, alive].tobytes()
+    return P("<IfHH", len(turn), fps, *columns) + out + still + moves
 
 
 BLOCKED, LOW = -32768, -32767                   # nobody walks here; the second: one can look over it
@@ -437,7 +464,7 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS4":
+        if magic != b"PRS5":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
         at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
@@ -468,9 +495,12 @@ def ground_of(data: bytes):
                 at += 4 * parts + 8 * n
             n = num()
             at += 2 * (n + n % 2) + 60 * n
-            for _ in range(num()):
+            k = num()
+            for _ in range(0 if k >> 16 else k):
                 frames = num()
-                at += 4 + 20 * frames * n
+                if not frames >> 31:
+                    nt, nm = struct.unpack_from("<HH", data, at + 4)
+                    at += 8 + 4 * n + 8 * (n - nt + frames * nt) + 12 * (n - nm + frames * nm)
             at += 16 * len(LIMBS) + 4
         at += 8 * nsound
         return np.frombuffer(data, "<i2", wide * high, at).reshape(high, wide), (x0, y0), cell, start
@@ -482,9 +512,11 @@ class Scene:
     def __init__(self, loader: Loader, size=128, most=2000, instead=None, squeeze=True):
         self.loader, self.size, self.most, self.squeeze = loader, size, most, squeeze
         self.instead = {k.lower(): v for k, v in (instead or {}).items()}       # material -> colour (r, g, b 0 to 255) or texture path
-        self.textures, self.materials, self.meshes, self.placed, self.sounds, self.meadows, self.cuts = {}, {}, {}, [], [], [], {}
+        self.textures, self.materials, self.meshes, self.placed, self.sounds, self.meadows, self.cuts, self.chains, self.halfway = {}, {}, {}, [], [], [], {}, {}, {}
         self.figures, self.light, self.start, self.notes = [], ((.4, .3, -.85), (1, 1, 1)), np.eye(4), []
-        self.pieces, self.bones_of = {}, []
+        self.pieces, self.bones_of, self.clips = {}, [], {}
+        self.music, self.tunes = {}, []         # long sounds as files; of each sound: seconds here, seconds in the original, its file or ""
+        self.levels, self.suns, self.begins, self.fields = [], [], [0], [0]      # of each level: its file and place, its light, where its things and its meadows begin
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
     def note(self, s):
@@ -670,6 +702,10 @@ class Scene:
             fit = levels[i] if i < len(levels) else None
             if fit is None or i and count(fit) < most * .5:
                 x = levels[i - 1]
+                if count(x) > 8000 and most < 2000:     # the long way only once for all its sizes
+                    if (ref, i) not in self.halfway:
+                        self.halfway[ref, i] = shrunk(x, 4000, True, self.leaves(x))
+                    x = self.halfway[ref, i]
                 fit = shrunk(x, most, True, self.leaves(x))
             fit = self.weld(fit)
             same = next((v for k, v in self.meshes.items() if k[0] == ref and count(v[3]) == count(fit)), None)
@@ -703,6 +739,18 @@ class Scene:
         self.placed.append((a[0], b[0], far, seen, matrix, uses(a), uses(b)))
         return a[3]
 
+    def chain(self, ref, levels):
+        """Simpler versions of a large model that is bent another way at each place: made once, before it is bent"""
+        if ref not in self.chains:
+            out, n = list(levels), sum(len(t) for _, t in levels[-1].parts)
+            if n > 2000:
+                x = self.weld(levels[-1])
+                for k in (1400, 960, 678, 480, 320, 226, 135, 60):
+                    x = shrunk(x, k, True, self.leaves(x))
+                    out.append(x)
+            self.chains[ref] = out
+        return self.chains[ref]
+
     def paint(self, m, number):
         """The colour of a part of a model and how thick it is, as light; both as pictures"""
         ref = m.materials[number] if number < len(m.materials) else None
@@ -726,7 +774,7 @@ class Scene:
     def grow(self, things, many, copies):
         """Small things that stand there by the thousand become pictures. Gives back what is left"""
         fields, total = {}, 0
-        for (actor, mesh), n in many.items():
+        for (actor, mesh, of), n in many.items():
             if n <= 2 * copies:
                 continue
             try:
@@ -734,11 +782,13 @@ class Scene:
             except PakError:
                 continue
             m = m[0] if isinstance(m, list) else m
-            at = np.array([t.matrix for t in things if (t.actor, t.mesh) == (actor, mesh)])
+            at = np.array([t.matrix for t in things if (t.actor, t.mesh, t.level) == (actor, mesh, of)])
             if len(m.points) and max(np.ptp(m.points, 0)) * np.median(np.linalg.norm(at[:, :3, 0], axis=1)) < 400:
-                fields[actor, mesh] = m, at
+                fields[actor, mesh, of] = m, at
                 total += n
-        for (actor, mesh), (m, at) in fields.items():
+        for (actor, mesh, of), (m, at) in fields.items():
+            while len(self.fields) <= of:
+                self.fields.append(len(self.meadows))
             px, half, tall, sink = portrait(m, lambda i, m=m: self.paint(m, i))
             if not (px[..., 3] > .5).any():
                 self.note(f"{mesh[1]}: nothing to be seen of it from the side")
@@ -749,7 +799,7 @@ class Scene:
             share = min(1.0, MOST_PLACES / total)
             self.meadows.append(meadow(self.materials["meadow", *mesh][0], half, tall, sink, at, share))
             self.note(f"{actor}: {len(at)} of {mesh[1]} as pictures" + (f", {share:.0%} of them" if share < 1 else ""))
-        return [t for t in things if (t.actor, t.mesh) not in fields], Counter({k: n for k, n in many.items() if k not in fields})
+        return [t for t in things if (t.actor, t.mesh, t.level) not in fields], Counter({k: n for k, n in many.items() if k not in fields})
 
     def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0):
         """centre, radius: only what stands there. The middle for walking is the start of the game or the centre. leave: names of actors that are added in another way. copies: at most so many of each kind of grass and the like"""
@@ -757,8 +807,10 @@ class Scene:
         things, extra = level(self.loader, path, near)
         for s, n in Counter(re.sub(r"_?N?\d+(_\d+)*(?=:)", "", s) for s in extra["left out"]).items():
             self.note(f"left out: {s}" + (f" ({n} times)" if n > 1 else ""))
-        if extra["light"]:
-            self.light = extra["light"][:2]
+        self.levels, self.suns = extra["levels"], extra["suns"]
+        light = next((x for x, (_, _, on) in zip(self.suns, self.levels) if x and on), None) or extra["light"]
+        if light:
+            self.light = light[:2]
         if extra["start"] is not None:
             self.start = extra["start"]
         self.points = extra["points"]
@@ -768,20 +820,22 @@ class Scene:
         self.lamps = self.lamps[:400]
         known, solid = {}, []
         if copies:
-            many = Counter((t.actor, t.mesh) for t in things if t.mesh)
+            many = Counter((t.actor, t.mesh, t.level) for t in things if t.mesh)
             taken = Counter()
             things, many = self.grow(things, many, copies)
 
             def stays(t):
-                k = t.actor, t.mesh
+                k = t.actor, t.mesh, t.level
                 taken[k] += 1
                 return many[k] <= copies or taken[k] * copies // many[k] > (taken[k] - 1) * copies // many[k]
             things = [t for t in things if stays(t)]
-            for (a, m), n in many.items():
+            for (a, m, _), n in many.items():
                 if n > copies:
                     self.note(f"{a}: {copies} of {n} copies of {m[1]}")
         for t in things:
-            if t.actor in leave:
+            if t.level >= len(self.begins):
+                self.begins += [len(self.placed)] * (t.level + 1 - len(self.begins))
+            if t.actor in leave or (t.level, t.actor) in leave:
                 continue
             try:
                 if t.ground is not None:
@@ -792,7 +846,7 @@ class Scene:
                 else:
                     levels, ref = known[t.mesh], t.mesh
                 if t.bend:
-                    levels, ref = [bent(x, *t.bend) for x in levels], ("bent", id(t))
+                    levels, ref = [bent(x, *t.bend) for x in self.chain(t.mesh, levels)], ("bent", id(t))
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
                 continue
@@ -850,7 +904,8 @@ class Scene:
         else:
             out += P("<I", max(1, len(moves)))
         if moves == []:                           # stands as it was made
-            out += P("<If", 1, fps) + np.round(s.turn * 32767).astype("<i2").tobytes() + s.move.astype("<f4").tobytes()
+            out += clip(fps, s.turn[None], s.move[None])
+        new = {}
         for i, path in enumerate(moves or []):
             a = movement(self.loader, path)
             names = self._names_for(path, s)
@@ -860,8 +915,14 @@ class Scene:
                 turn, move = cycle(turn, move, s.parents, *((.7, 2.2) if i else (2, 6)), real)
             flip = np.cumprod(np.where((turn[1:] * turn[:-1]).sum(-1, keepdims=True) < 0, -1, 1), 0)        # neighbours on the same side
             turn = np.concatenate([turn[:1], turn[1:] * flip]) if len(turn) > 1 else turn
-            out += P("<If", len(turn), real) + np.round(turn * 32767).astype("<i2").tobytes() + move.astype("<f4").tobytes()
+            data = clip(real, turn, move)
+            if data in self.clips:              # another figure with the same bones moves like that already
+                out += P("<I", 1 << 31 | self.clips[data][0] << 16 | self.clips[data][1])
+            else:
+                new.setdefault(data, (len(self.figures), i))
+                out += data
         self.bones_of.append(s.names)
+        self.clips.update(new)
         self.figures.append(out + b"".join(P("<i3f", b, *v) for b, v in limbs) + P("<f", front(limbs, rest)))
 
     def _names_for(self, path, s):
@@ -876,10 +937,17 @@ class Scene:
 
     def add_sound(self, path):
         _, ogg, values = sound(self.loader, path)
-        rate = min(22050, values.get("SampleRate", 22050) or 22050)
+        rate, seconds = min(22050, values.get("SampleRate", 22050) or 22050), values.get("Duration", 0) or 0
+        if seconds * rate > LONGEST:            # the sound chip counts to 65535: rather a little duller than cut off
+            rate = max(8000 if seconds * 8000 <= LONGEST else 11025, min(rate, int(LONGEST / seconds)))
         v = samples(ogg, rate)
         if len(v) > LONGEST:                    # the sound chip counts to 65535
-            self.note(f"sound {path}: cut after {LONGEST / rate:.1f} of {len(v) / rate:.1f} seconds")
+            name = f"{zlib.crc32(path.encode()):08X}"
+            if name not in self.music:
+                self.music[name] = tune(ogg)
+            self.tunes.append((LONGEST / rate, len(v) / rate, name))
+        else:
+            self.tunes.append((len(v) / rate, len(v) / rate, ""))
         v = v[:LONGEST].astype(float)
         fade = min(len(v), 200)
         v[len(v) - fade:] *= np.linspace(1, 0, fade)
@@ -891,7 +959,7 @@ class Scene:
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS4", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS5", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)

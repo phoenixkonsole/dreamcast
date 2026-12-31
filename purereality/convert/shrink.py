@@ -15,6 +15,49 @@ def _cross(o, p, q):
     return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
 
 
+def coarser(points, tris, goal: int):
+    """For models with very many triangles, before the careful way: neighbours in the same small box become one point. Points on
+    seams stay, and only points of the same piece of the texture meet, so that nothing tears. Returns the same as simpler."""
+    p = np.asarray(points, np.float64)
+    size = max(float(np.ptp(p, axis=0).max()), 1e-6)
+    _, spot, often = np.unique(np.round(p / size * 1e5).astype(np.int64), axis=0, return_inverse=True, return_counts=True)
+    fixed = often[spot.ravel()] > 1
+    piece = np.arange(len(p))                   # all points joined by triangles get the smallest number among them
+    for _ in range(200):
+        low = piece[tris].min(1)
+        new = piece.copy()
+        for c in range(3):
+            np.minimum.at(new, tris[:, c], low)
+        new = new[new]
+        if (new == piece).all():
+            break
+        piece = new
+    n = np.zeros_like(p)
+    side = np.cross(p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]])
+    for c in range(3):
+        np.add.at(n, tris[:, c], side)
+    faces = np.abs(n).argmax(1)                 # what looks another way, such as the back of something thin, stays apart
+    faces = faces * 2 + (n[np.arange(len(n)), faces] < 0)
+    best, low, high = (np.arange(len(tris)), tris), size / 2000, size / 8
+    for _ in range(7):
+        cell = sqrt(low * high)
+        key = np.c_[np.floor(p / cell).astype(np.int64), piece, faces]
+        key[fixed] = np.c_[np.nonzero(fixed)[0], np.full((int(fixed.sum()), 4), -1)]
+        _, box = np.unique(key, axis=0, return_inverse=True)
+        box = box.ravel()
+        mid = np.stack([np.bincount(box, p[:, c]) for c in range(3)], 1) / np.bincount(box)[:, None]
+        far = ((p - mid[box]) ** 2).sum(1)
+        order = np.lexsort((far, box))
+        first = np.r_[True, box[order][1:] != box[order][:-1]]
+        t = order[first][box][tris]
+        keep = np.nonzero((t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2]))[0]
+        if len(keep) >= goal:
+            best, low = (keep, t[keep]), cell
+        else:
+            high = cell
+    return best
+
+
 def simpler(points, tris, part, most: int, carried=None, look=None):
     """tris: n x 3, part: the material of each. Returns the numbers of the triangles that stay and the triangles.
     carried: numbers per point that should not change much, such as the weights of the bones as (bones, weights).
@@ -22,6 +65,11 @@ def simpler(points, tris, part, most: int, carried=None, look=None):
     tris, part = np.asarray(tris, np.int64).copy(), np.asarray(part)
     if len(tris) <= most:
         return np.arange(len(tris)), tris
+    if len(tris) > max(5 * most, 9000):
+        first, less = coarser(points, tris, max(int(2.5 * most), 5000))
+        if len(less) < len(tris) * .8:
+            keep, t = simpler(points, less, part[first], most, carried, look)
+            return first[keep], t
     size = max(float(np.ptp(points, axis=0).max()), 1e-6)
     p = np.asarray(points, np.float64) / size
     # points at the same place belong together, though texture or direction may differ there

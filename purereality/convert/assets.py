@@ -318,10 +318,13 @@ def _ref_of(a, o):
     """Where an object from the values comes from."""
     if o is None:
         return None
-    p = a.loaded.package
+    p, same = a.loaded.package, []
     for i, imp in enumerate(p.imports, 1):
         if imp.name == o.name and imp.outer:
-            return a.path_of(-i), o.name
+            same.append(i)
+    if same:                                    # a model and its material often have the same name
+        above = lambda i: p.imports[-p.imports[i - 1].outer - 1].name if p.imports[i - 1].outer < 0 else ""
+        return a.path_of(-next((i for i in same if above(i) == getattr(o, "outer", None)), same[0])), o.name
     return a.path, o.name
 
 
@@ -537,7 +540,8 @@ def skeletal_mesh(loader, path, name=None) -> tuple[Mesh, Skeleton]:
         for at in _all(b, struct.pack("<i", base), q):
             if at >= v:
                 break
-            for gap in (4, 8) if b[at + 4:at + 8] == bytes(4) else (4,):
+            cloth = struct.unpack_from("<i", b, at + 4)[0]          # points of cloth stand there themselves, 64 bytes each
+            for gap in (4, 8) if not cloth else (4, 8 + 64 * cloth) if 0 < cloth and at + 12 + 64 * cloth < v else (4,):
                 m = struct.unpack_from("<i", b, at + gap)[0]
                 end = at + gap + 4 + 2 * m
                 if not 0 < m <= len(skeleton.names) or end + 12 > v:
@@ -976,6 +980,7 @@ class Placed:
     materials: list
     bend: tuple | None = None                   # curve and the axis that follows it
     ground: Mesh | None = None                  # a piece of a landscape, made here
+    level: int = 0                              # which one of those that are loaded together
 
 
 def _turn_of(v):
@@ -1147,40 +1152,53 @@ def _ground(things, loader, path, i, pictures):
     return Mesh(f"ground {i}", points, normal.astype(np.float32), (points[:, :2] + base) / 4, [(0, tris)], [])
 
 
+def streamed(loader, path):
+    """The levels this one loads while it runs: (file or None, name, where it is put, whether it is there from the beginning)"""
+    l, out = loader.load(path), []
+    for i in range(1, len(l.package.exports) + 1):
+        kind = l.kind(i)
+        if not kind.startswith("LevelStreaming") or "Volume" in kind:
+            continue
+        v = l.tagged(l.body(i))
+        world, t = v.get("WorldAsset"), v.get("LevelTransform")
+        name = world.f["AssetPathName"].rsplit(".", 1)[0] if isinstance(world, Struct) else str(v.get("PackageNameToLoad", v.get("PackageName", l.package.exports[i - 1].name)))
+        m = np.eye(4)
+        if isinstance(t, Struct):
+            r, p = t.f["Rotation"].f, t.f["Translation"].f
+            m = matrices(np.array([[r.get(k, float(k == "W")) for k in "XYZW"]]), np.array([[p.get(k, 0.0) for k in "XYZ"]]))[0]
+        on = "Always" in kind or bool(v.get("bInitiallyLoaded", v.get("bShouldBeLoaded", False))) and bool(v.get("bInitiallyVisible", v.get("bShouldBeVisible", False)))
+        out.append((loader.find(name) if name.startswith("/") else None, name.rsplit("/", 1)[-1], m, on))
+    return out
+
+
 def level(loader, path, near=None) -> tuple[list[Placed], dict]:
     """A level together with those it loads while it runs, wherever they stand."""
-    out, extra, todo, seen = [], None, [(path, np.eye(4))], set()
+    out, extra, todo, seen = [], None, [(path, np.eye(4), True)], set()
     while todo:
-        path, at = todo.pop(0)
+        path, at, was = todo.pop(0)
         if path in seen:
             continue
         seen.add(path)
         things, more = _one_level(loader, path, near and (lambda m, at=at: near(at @ m)))
         for x in things:
-            x.matrix = at @ x.matrix
+            x.matrix, x.level = at @ x.matrix, len(extra["levels"]) if extra else 0
         out += things
         more["points"] = [(k, at @ m) for k, m in more["points"]]
         more["lamps"] = [((at @ np.array([*p, 1.0]))[:3], c, r) for p, c, r in more["lamps"]]
         if extra is None:
             extra = more
+            extra["levels"], extra["suns"] = [], [more["light"]]
         else:
+            extra["suns"].append(more["light"])
             extra["light"], extra["start"] = extra["light"] or more["light"], extra["start"] if extra["start"] is not None or more["start"] is None else at @ more["start"]
             for k in ("points", "left out", "lamps"):
                 extra[k] += more[k]
-        l = loader.load(path)
-        for i in range(1, len(l.package.exports) + 1):
-            if l.kind(i).startswith("LevelStreaming"):
-                v = l.tagged(l.body(i))
-                world, t = v.get("WorldAsset"), v.get("LevelTransform")
-                there = loader.find(world.f["AssetPathName"].rsplit(".", 1)[0]) if isinstance(world, Struct) else None
-                if not there:
-                    extra["left out"].append(f"{l.package.exports[i - 1].name}: level not in the files")
-                    continue
-                m = np.eye(4)
-                if isinstance(t, Struct):
-                    r, p = t.f["Rotation"].f, t.f["Translation"].f
-                    m = matrices(np.array([[r.get(k, float(k == "W")) for k in "XYZW"]]), np.array([[p.get(k, 0.0) for k in "XYZ"]]))[0]
-                todo.append((there, at @ m))
+        extra["levels"].append((path, at, was))
+        for there, name, m, on in streamed(loader, path):
+            if there:
+                todo.append((there, at @ m, on))
+            else:
+                extra["left out"].append(f"{name}: level not in the files")
     return out, extra
 
 

@@ -195,7 +195,7 @@ def test_levels_inside_levels(monkeypatch):
     monkeypatch.setattr(A, "_one_level", one)
     things, extra = A.level(Loader(), "top")
     assert [t.name for t in things] == ["top", "side"] and np.allclose(things[1].matrix[:3, 3], [100, 10, 5]) and np.allclose(extra["start"][:3, 3], [100, 10, 5])
-    assert np.allclose([p for p, _, _ in extra["lamps"]], [[10, 0, 5], [100, 10, 5]]) and extra["left out"] == ["s1: level not in the files"]
+    assert np.allclose([p for p, _, _ in extra["lamps"]], [[10, 0, 5], [100, 10, 5]]) and extra["left out"] == ["gone: level not in the files"]
     assert [t.name for t in A.level(Loader(), "top", lambda m: m[0, 3] > 50)[0]] == ["side"]
 
 
@@ -451,3 +451,33 @@ def test_names_of_textures():
     assert A._rate("Wall_BaseColor") > A._rate("Wall") > A._rate("DefaultDiffuse") > A._rate("Wall_ORM") == A._rate("Wall_SPEC")
     assert max(("GroundLeaves01", "Asphalt_01", "Grass_02", "Soil_01", "SnowRainIce_Multi"), key=A._earth) == "Grass_02" and not A._earth("Asphalt_01")
     assert A._alike("RoadAsphaltNew", "Asphalt_01") == 7 and A._alike("RoadAsphaltNew", "Grass_02") == 0
+
+
+def test_a_movement_keeps_only_what_changes():
+    from scene import clip
+    turn = np.tile([0, 0, 0, 1.0], (5, 3, 1))
+    turn[:, 1] = [[np.sin(k / 9), 0, 0, np.cos(k / 9)] for k in range(5)]
+    move = np.zeros((5, 3, 3))
+    move[:, 0, 2] = range(5)
+    b = clip(15.0, turn, move)
+    frames, fps, nt, nm = struct.unpack_from("<IfHH", b)
+    turns, moves = np.frombuffer(b, "<i2", 6, 12).reshape(2, 3).tolist()
+    assert (frames, fps, nt, nm) == (5, 15.0, 1, 1) and turns == [-1, 0, -2] and moves == [0, -1, -2]
+    assert len(b) == 24 + 2 * 8 + 2 * 12 + 5 * 8 + 5 * 12
+    still = np.frombuffer(b, "<i2", 8, 24).reshape(2, 4)
+    assert (still == [0, 0, 0, 32767]).all()
+
+
+def test_very_fine_models_become_coarser_first():
+    from shrink import coarser, simpler
+    n = 90
+    x, y = np.meshgrid(np.arange(n + 1.0), np.arange(n + 1.0))
+    points = np.stack([x.ravel(), y.ravel(), 3 * np.sin(x.ravel() / 9)], 1)
+    a = (np.arange(n)[:, None] * (n + 1) + np.arange(n)).ravel()
+    tris = np.concatenate([np.stack([a, a + 1, a + n + 1], 1), np.stack([a + 1, a + n + 2, a + n + 1], 1)])
+    keep, t = coarser(points, tris, 5000)
+    assert 5000 <= len(t) < len(tris) and len(keep) == len(t) and t.max() < len(points)
+    keep, t = simpler(points, tris, np.zeros(len(tris), int), 300)
+    assert 200 < len(t) <= 300 and len(keep) == len(t)
+    size = np.cross(points[t[:, 1]] - points[t[:, 0]], points[t[:, 2]] - points[t[:, 0]])[:, 2].sum() / 2
+    assert abs(size - n * n) < .02 * n * n     # seen from above it is still the whole square, and nothing lies twice

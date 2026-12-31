@@ -36,6 +36,9 @@ if levels:                                      # the program starts itself agai
         for end in ("PRS", "PRG"):
             with open(f"{base}.{end.lower()}", "rb") as f:
                 files[f"L{k}.{end}"] = f.read()
+        for name in sorted(os.listdir(base + ".music")) if os.path.isdir(base + ".music") else ():      # long sounds: OUT.music/*.PRM
+            with open(os.path.join(base + ".music", name), "rb") as f:
+                files[name.upper()] = f.read()
 if len(sys.argv) > 3:                           # made from somebody's own game: not to be passed on
     for path in more:
         name = {".prs": "SCENE.PRS", ".prb": "WORLD.PRB", ".prg": "GAME.PRG"}.get(os.path.splitext(path)[1].lower(), os.path.basename(path).upper())

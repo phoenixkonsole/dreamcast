@@ -147,11 +147,12 @@ G(BreakHitResult, 14) static const char *const f[] = { "bBlockingHit", "bStartPe
 static void go(Obj *o, int start, int back) { if (o && o->kind == K_LINE) { Line *l = o->thing; l->back = back; if (start) l->at = back ? l->length : 0; l->on = 1; } }
 static void hear(Val *s, float loud) { if (s->t == T_OBJ && s->o && s->o->kind == K_ASSET && s->o->thing && game.sound && loud > .01f) { typeof(things) t = s->o->thing; if (t->what == 1) game.sound(t->i, loud > 1 ? 1 : loud); } }
 static float near_(const float *p) { float d[3] = { p[0] - game.eye[0], p[1] - game.eye[1], p[2] - game.eye[2] }, l = sqrtf(dot3(d, d)); return l < 400 ? 1 : l > 4000 ? 0 : (4000 - l) / 3600; }
-G(Play, 0) if (me && me->kind == K_LINE) go(me, 0, 0); else if (PART(me) && is_a(me, ID("AudioComponent"))) { Val *s = var(me, ID("Sound")); float p[3]; place_(PART(me), p); if (s) hear(s, near_(p) * getf(me, ID("VolumeMultiplier"), 1)); } }
+#include "tunes.h"
+G(Play, 0) if (me && me->kind == K_LINE) go(me, 0, 0); else if (PART(me) && is_a(me, ID("AudioComponent"))) sing(PART(me), 0, 1); }
 G(PlayFromStart, 0) go(me, 1, 0); } G(Reverse, 0) go(me, 0, 1); } G(ReverseFromEnd, 0) go(me, 1, 1); }
-G(Stop, 0) if (me && me->kind == K_LINE) ((Line *)me->thing)->on = 0; }
+G(Stop, 0) if (me && me->kind == K_LINE) ((Line *)me->thing)->on = 0; else if (PART(me)) hush(PART(me)); }
 #define LINE(name, least, e) G(name, least) if (!me || me->kind != K_LINE) return; Line *l = me->thing; e }
-LINE(SetNewTime, 1, l->at = F(0);) LINE(SetPlaybackPosition, 1, l->at = F(0);) LINE(SetPlayRate, 1, l->rate = F(0);) LINE(SetLooping, 1, l->loop = a[0]->i;) LINE(GetPlaybackPosition, 0, FLT(l->at)) LINE(IsPlaying, 0, BOOL(l->on)) LINE(GetTimelineLength, 0, FLT(l->length))
+LINE(SetNewTime, 1, l->at = F(0);) LINE(SetPlaybackPosition, 1, l->at = F(0);) LINE(SetPlayRate, 1, l->rate = F(0);) LINE(SetLooping, 1, l->loop = a[0]->i;) LINE(GetPlaybackPosition, 0, FLT(l->at)) G(IsPlaying, 0) if (me && me->kind == K_LINE) { BOOL(((Line *)me->thing)->on) } else BOOL(PART(me) && voiceof(PART(me)) != NULL) } LINE(GetTimelineLength, 0, FLT(l->length))
 G(PlaySound2D, 2) hear(a[1], n > 2 && a[2]->t == T_FLOAT ? F(2) : 1); }
 G(PlaySoundAtLocation, 3) int k = n > 3 && a[3]->t == T_ROT ? 4 : 3; hear(a[1], near_(a[2]->v) * (n > k && a[k]->t == T_FLOAT ? F(k) : 1)); }
 /* figures */
@@ -194,6 +195,7 @@ G(MakeTimespan, 4) Val v = make(ID("Timespan")); put(&v, ID("Ticks"), num(F(0) *
 G(BreakTimespan, 5) float s = field(a[0], ID("Ticks"), 0); int k = (int)s; give(a[1], whole(k / 86400)); give(a[2], whole(k / 3600 % 24)); give(a[3], whole(k / 60 % 60)); give(a[4], whole(k % 60)); if (n > 5) give(a[5], whole((int)((s - k) * 1000))); }
 G(FromSeconds, 1) Val v = make(ID("Timespan")); put(&v, ID("Ticks"), num(F(0))); *r = v; }
 G(MakeVector2D, 2) Val v = make(ID("Vector2D")); put(&v, ID("X"), num(F(0))); put(&v, ID("Y"), num(F(1))); *r = v; } G(BreakVector2D, 3) give(a[1], num(field(a[0], ID("X"), 0))); give(a[2], num(field(a[0], ID("Y"), 0))); }
+#include "streams.h"
 #include "minds.h"
 /* what lies above the picture */
 #include "panes.h"
@@ -215,7 +217,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(SetScalarParameterValue), E(SetMaterial), E(AddMovementInput), E(Jump), E(StopJumping), E(LaunchCharacter), E(IsFalling), E(IsMovingOnGround), E(IsFlying), E(IsCrouching),
     E(StopMovementImmediately), E(SetMovementMode), E(DisableMovement), E(GetMovementComponent), E(GetPlayerController), E(GetPlayerPawn), E(GetGameMode), E(GetController),
     E(K2_GetPawn), E(GetPlayerCameraManager), E(GetCameraRotation), E(GetCameraLocation), E(GetControlRotation), E(SetControlRotation), E(AddControllerPitchInput), E(AddControllerYawInput),
-    E(SetViewTargetWithBlend), E(GetViewTarget), E(Possess), E(ResetOrientationAndPosition), E(IsGamePaused), E(SetGamePaused), E(SetGlobalTimeDilation), E(OpenLevel), E(QuitGame),
+    E(SetViewTargetWithBlend), E(GetViewTarget), E(Possess), E(ResetOrientationAndPosition), E(IsGamePaused), E(SetGamePaused), E(SetGlobalTimeDilation), E(OpenLevel), E(FadeIn), E(FadeOut), E(AdjustVolume), E(SetVolumeMultiplier), E(SetPitchMultiplier), E(SetSound), E(LoadStreamLevel), E(UnloadStreamLevel), E(GetStreamingLevel), E(SetShouldBeLoaded), E(SetShouldBeVisible), E(IsLevelLoaded), E(IsLevelVisible), E(IsStreamingStatePending), E(GetWorldAssetPackageFName), E(QuitGame),
     E(GetObjectName), E(LineTraceSingle), E(SphereTraceSingle), E(BreakHitResult), E(Play), E(PlayFromStart), E(Reverse), E(ReverseFromEnd), E(Stop), E(SetNewTime), E(SetPlaybackPosition),
     E(SetPlayRate), E(SetLooping), E(GetPlaybackPosition), E(IsPlaying), E(GetTimelineLength), E(PlaySound2D), E(PlaySoundAtLocation), E(TryGetPawnOwner), E(GetOwningActor),
     E(GetAnimInstance), E(GetInstanceAssetPlayerTimeFromEndFraction), E(GetInstanceAssetPlayerTimeFromEnd), E(GetInstanceAssetPlayerTimeFraction), E(VLerp), E(RLerp), E(TLerp),
@@ -231,7 +233,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(GetValueAsFloat), E(SetValueAsInt), E(GetValueAsInt), E(SetValueAsEnum), E(GetValueAsEnum), E(SetValueAsName), E(GetValueAsName), E(SetValueAsRotator), E(GetValueAsRotator),
     E(SetBlackboardValueAsVector), E(GetBlackboardValueAsVector), E(SetBlackboardValueAsObject), E(GetBlackboardValueAsObject), E(SetBlackboardValueAsBool), E(GetBlackboardValueAsBool), E(SetBlackboardValueAsFloat), E(GetBlackboardValueAsFloat), E(SetBlackboardValueAsInt), E(GetBlackboardValueAsInt), E(SetBlackboardValueAsEnum), E(GetBlackboardValueAsEnum), E(SetBlackboardValueAsName), E(GetBlackboardValueAsName), E(SetBlackboardValueAsRotator), E(GetBlackboardValueAsRotator), E(SetBlackboardValueAsString), E(GetBlackboardValueAsString), E(SetBlackboardValueAsClass), E(GetBlackboardValueAsClass), E(SetValueAsString), E(GetValueAsString), E(SetValueAsClass), E(GetValueAsClass),
     E(GetBlackboardValueAsActor), E(ClearBlackboardValue), E(ClearValue), E(IsVectorValueSet), E(FinishExecute), E(FinishAbort), E(StopLogic), E(RestartLogic), E(CreateMoveToProxyObject), E(MoveToActor), E(MoveToLocation), E(SimpleMoveToActor), E(SimpleMoveToLocation), E(StopMovement), E(GetCurrentlyPerceivedActors), E(GetPerceivedActors), E(GetKnownPerceivedActors), E(GetPerceivedHostileActors), E(GetRandomReachablePointInRadius), E(K2_GetRandomReachablePointInRadius), E(K2_GetRandomPointInNavigableRadius), E(GetRandomPointInNavigableRadius),
-    E(PlayAnimMontage), E(Montage_Play), E(StopAnimMontage), E(Montage_Stop), E(Montage_JumpToSection), E(GetCurrentMontage), E(GetCurrentActiveMontage), E(Montage_IsPlaying),
+    E(PlayAnimMontage), E(CreateProxyObjectForPlayMontage), E(Montage_Play), E(StopAnimMontage), E(Montage_Stop), E(Montage_JumpToSection), E(GetCurrentMontage), E(GetCurrentActiveMontage), E(Montage_IsPlaying),
     E(IsAnyMontagePlaying), E(GetSocketLocation), E(GetSocketRotation), E(GetSocketTransform), E(DoesSocketExist), E(K2_AttachTo), E(K2_AttachToComponent), E(K2_AttachRootComponentTo),
     E(K2_AttachRootComponentToActor), E(K2_AttachToActor), E(DetachFromParent), E(DetachRootComponentFromParent), E(K2_DetachFromActor), E(AddComponent), E(BoxTraceSingle),
     E(BoxTraceSingleForObjects), E(BoxTraceMulti), E(BoxTraceMultiForObjects), E(LineTraceMulti), E(LineTraceSingleForObjects), E(SphereTraceSingleForObjects), E(SphereTraceMultiForObjects),

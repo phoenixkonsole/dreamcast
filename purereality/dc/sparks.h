@@ -84,6 +84,7 @@ static void fademarks(void) { relay(); for (int i = 0; i < nmarks; i++) { if (ma
 static void lights_up(Piece *p) {
     if (is_a(p->o, ID("ParticleSystemComponent"))) { if (geti(p->o, ID("bAutoActivate"), 1)) kindle(p, effectof(var(p->o, ID("Template")))); }
     else if (is_a(p->o, ID("DecalComponent"))) remark(p);
+    else if (is_a(p->o, ID("AudioComponent")) && geti(p->o, ID("bAutoActivate"), 1)) sing(p, 0, 1);
 }
 /* a part that belongs to nobody: for effects the functions of the engine make. Those that are over are used again */
 static Piece *loose(int cls) {

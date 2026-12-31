@@ -11,7 +11,7 @@ typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
 typedef struct { uint32_t n; const uint16_t *w; } Part;
 typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; float middle[3], reach; } Mesh;
 typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored, model; int of; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
-typedef struct { uint32_t frames; float fps; const int16_t (*turn)[4]; const float (*move)[3]; } Move;
+typedef struct { uint32_t frames; float fps; uint16_t nt, nm; const int16_t *turns, *moves, (*turn)[4], (*turn0)[4]; const float (*move)[3], (*move0)[3]; } Move;     /* turns, moves: which column belongs to a bone, or -1 - which place among those that stay the same */
 typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
 typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forearm, thigh, calf, the same right, back, head; bone -1: has none */
 /* a posture: where the limbs point, seen from the figure (left, forward, up), and how much of it counts; the back leans, all of it spins or falls over backwards (radians) */
@@ -46,6 +46,7 @@ typedef struct { float at[4][3], n[3], mid[3], reach; uint32_t colour; int16_t m
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
 void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */
+void stage_relight(void);                              /* all brightnesses anew */
 void stage_look(const float *from, const float *at);
 void stage_wideness(float degrees);                    /* how much is to be seen from left to right on a wide screen, as the Unreal Engine counts */
 typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */

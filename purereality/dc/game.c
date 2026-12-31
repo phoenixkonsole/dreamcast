@@ -17,14 +17,14 @@ struct Piece {
     Rag *rag; uint8_t queued, lot, bare; int16_t first; float heart[3], reach;         /* with: what it touches now */
 };
 struct Line { Obj *o; Actor *a; const uint8_t *data; float at, rate, length; uint8_t on, back, loop; uint16_t name; };
-struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; const struct Montage *mont; float mtime, mrate, mblend; uint8_t mout, said; };
+struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; const struct Montage *mont; float mtime, mrate, mblend; uint8_t mout, said, told_; Obj *proxy; };     /* proxy: who wants to hear how a montage goes on */
 struct Actor {
     Obj *o; Piece *root, **part; int nparts; Line **line; int nlines; Piece *walk; float vel[3], push[3], air, gaze[3]; uint8_t mode, jump, jumps, listens, deaf, spawned, launched, ready; float launch[3]; Piece *floor; float dies, mid[3], r; uint8_t wide, rest, dark; float owed, glide[2]; uint8_t flies, listed, alive; Actor *beside, **link, *more;       /* owed: time it has not lived yet, because it is far away */
 };
 Game game;
 static Scene *scene; static Solid *solids; static int nsolids; static const uint8_t **kinds, **singles; static struct { const uint8_t *lines, *keys, *axes, *ears, *anim, *pane, *spares; } *ways; static int nsingles; static struct { uint8_t what; int16_t i; } *things;
-static struct { int n; const float *m; const int16_t *h; float back[3][4], low[2], high[2]; } *lands; static int nlands;
-static struct { uint32_t type, block, notice; } *matters; static const uint8_t *tris; static int ntris;
+static struct { int n; const float *m; const int16_t *h; float back[3][4], low[2], high[2]; int off; } *lands; static int nlands;
+typedef struct { uint32_t type, block, notice; } Matter; static Matter *matters; static const uint8_t *tris; static int ntris;
 static struct { float x, y, cell; int nx, ny; uint32_t *from; uint16_t *what; } grid;
 static Piece **parts_; static int nparts, roomparts; static Piece *people[PEOPLE_MOST]; static int npeople_;
 static uint8_t channels[2][24];       /* channels for rays and those of things, as the functions of the engine count them */
@@ -94,14 +94,18 @@ static float gf(const uint8_t **p) { uint32_t v = g4(p); float f; memcpy(&f, &v,
 /* -------------------------------------------------- where the parts are */
 static int animmix(Piece *p, Mix *x); static const float (*ragalong(const Rag *g))[3];
 static void arm(Piece *p, float (*m)[4]);
+static void where(Piece *p);
+static void holder(Piece *p, float (*b)[4]) {           /* what it hangs on: a part, or a bone of it */
+    Piece *u = p->up; where(u); memcpy(b, u->w, 48);
+    if (u->figure >= 0 && p->bone >= 0) { Mix x[4]; int n = animmix(u, x); float q[3][4]; if (u->rag) figure_held(&scene->figure[u->figure], x, n, p->bone, (const float (*)[4])u->w, ragalong(u->rag), b); else { figure_bone(&scene->figure[u->figure], x, n, p->bone, q); times(b, (const float (*)[4])u->w, (const float (*)[4])q); } if (p->socket) { float s[3][4], o[3][4]; turned(p->socket + 3, s, p->socket + 6); for (int i = 0; i < 3; i++) s[i][3] = p->socket[i]; times(o, (const float (*)[4])b, (const float (*)[4])s); memcpy(b, o, 48); } }
+    else if (is_a(u->o, ID("SpringArmComponent"))) arm(u, b);
+}
 static void where(Piece *p) {
     if (!p->stale) return;
     float m[3][4]; turned(p->turn, m, p->size); for (int i = 0; i < 3; i++) m[i][3] = p->at[i];
     p->stale = 0; p->backed = 0; Piece *u = p->up;
     if (u) {
-        where(u); float b[3][4]; memcpy(b, u->w, sizeof b);
-        if (u->figure >= 0 && p->bone >= 0) { Mix x[4]; int n = animmix(u, x); float q[3][4]; if (u->rag) figure_held(&scene->figure[u->figure], x, n, p->bone, (const float (*)[4])u->w, ragalong(u->rag), b); else { figure_bone(&scene->figure[u->figure], x, n, p->bone, q); times(b, (const float (*)[4])u->w, (const float (*)[4])q); } if (p->socket) { float s[3][4], o[3][4]; turned(p->socket + 3, s, p->socket + 6); for (int i = 0; i < 3; i++) s[i][3] = p->socket[i]; times(o, (const float (*)[4])b, (const float (*)[4])s); memcpy(b, o, sizeof b); } }
-        else if (is_a(u->o, ID("SpringArmComponent"))) arm(u, b);
+        float b[3][4]; holder(p, b);
         times(p->w, (const float (*)[4])b, (const float (*)[4])m);
     } else memcpy(p->w, m, sizeof m);
     /* a ball around it */
@@ -156,13 +160,13 @@ static int whoin(const float *lo, const float *hi, const Actor *not, const float
 }
 static void tellplace(Piece *p) { set(p->o, ID("RelativeLocation"), vec(p->at)); set(p->o, ID("RelativeRotation"), rot(p->turn)); set(p->o, ID("RelativeScale3D"), vec(p->size)); touch(p); if (p->a && p->a->root == p) { where(p); memcpy(p->a->o->pos, p->at, 12); memcpy(p->a->o->rot, p->turn, 12); } }
 static void setworld(Piece *p, const float (*m)[4]) {        /* so that it lies there, whatever it hangs on */
-    if (p->up) { where(p->up); float b[3][4], q[3][4], l[3][4]; memcpy(b, p->up->w, sizeof b); inverse(q, (const float (*)[4])b); times(l, (const float (*)[4])q, m); apart((const float (*)[4])l, p->at, p->turn, p->size); } else apart(m, p->at, p->turn, p->size);
+    if (p->up) { float b[3][4], q[3][4], l[3][4]; holder(p, b); inverse(q, (const float (*)[4])b); times(l, (const float (*)[4])q, m); apart((const float (*)[4])l, p->at, p->turn, p->size); } else apart(m, p->at, p->turn, p->size);
     tellplace(p);
 }
 static void worldpart(Piece *p, const float *at, const float *turn, const float *size) {
     where(p); float a[3], t[3], s[3], m[3][4]; apart((const float (*)[4])p->w, a, t, s); if (at) memcpy(a, at, 12); if (turn) memcpy(t, turn, 12); if (size) memcpy(s, size, 12);
     if (!p->up) { if (at) memcpy(p->at, at, 12); if (turn) memcpy(p->turn, turn, 12); if (size) memcpy(p->size, size, 12); tellplace(p); return; }
-    if (at && !turn && !size) { float q[3][4]; where(p->up); inverse(q, (const float (*)[4])p->up->w); through(p->at, (const float (*)[4])q, at); tellplace(p); return; }
+    if (at && !turn && !size) { float b[3][4], q[3][4]; holder(p, b); inverse(q, (const float (*)[4])b); through(p->at, (const float (*)[4])q, at); tellplace(p); return; }
     turned(t, m, s); for (int i = 0; i < 3; i++) m[i][3] = a[i]; setworld(p, (const float (*)[4])m);
 }
 static void place_(Piece *p, float *at) { where(p); for (int i = 0; i < 3; i++) at[i] = p->w[i][3]; }
@@ -196,7 +200,7 @@ static int cut(const float *o, const float *d, float (*v)[3], float *t, float *n
     *t = r; cross3(n, a, b); float l = sqrtf(dot3(n, n)); if (dot3(n, d) > 0) l = -l; for (int i = 0; i < 3; i++) n[i] /= l ? l : 1; return 1;
 }
 static float height(int k, float x, float y, float *n) {      /* of a landscape, or very low */
-    if (x < lands[k].low[0] || y < lands[k].low[1] || x > lands[k].high[0] || y > lands[k].high[1]) return -1e30f;
+    if (lands[k].off || x < lands[k].low[0] || y < lands[k].low[1] || x > lands[k].high[0] || y > lands[k].high[1]) return -1e30f;
     const float (*m)[4] = (const float (*)[4])lands[k].back; float u = m[0][0] * x + m[0][1] * y + m[0][3], v = m[1][0] * x + m[1][1] * y + m[1][3]; int w = lands[k].n, i = (int)floorf(u), j = (int)floorf(v); if (i == w - 1 && u - i < 1e-3f) i--; if (j == w - 1 && v - j < 1e-3f) j--; if (i < 0 || j < 0 || i >= w - 1 || j >= w - 1) return -1e30f; u -= i; v -= j;
     const int16_t *h = lands[k].h + j * w + i; float a = h[0], b = h[1], c = h[w], d = h[w + 1], dx = u + v < 1 ? b - a : d - c, dy = u + v < 1 ? c - a : d - b, z = (u + v < 1 ? a + dx * u + dy * v : d - dx * (1 - u) - dy * (1 - v)) / 128; const float *g = lands[k].m;
     if (n) { float q[3] = { -dx / 128 * g[10] / g[0], -dy / 128 * g[10] / g[5], 1 }, l = 1 / sqrtf(dot3(q, q)); for (int i = 0; i < 3; i++) n[i] = q[i] * l; } return z * g[10] + g[11];
@@ -616,7 +620,7 @@ static void freshen(Piece *p) { if (p->up) freshen(p->up); p->stale = 1; }
 static void seenby(Obj *who, float *at_, float *turn, float *fov) {
     Actor *a = ACTOR(who); *fov = 90; if (!a) return; Piece *c = NULL; for (int i = 0; i < a->nparts && !c; i++) if (is_a(a->part[i]->o, ID("CameraComponent")) && !a->part[i]->sim) c = a->part[i];
     if (!c) { if (a->root) { place_(a->root, at_); at_[2] += getf(who, ID("BaseEyeHeight"), 0); } if (who == player) memcpy(turn, gaze, 12); else memcpy(turn, who->rot, 12); return; }
-    freshen(c); where(c); apart((const float (*)[4])c->w, at_, turn, NULL); *fov = getf(c->o, ID("FieldOfView"), 90); if (geti(c->o, ID("bUsePawnControlRotation"), 0) && who == player) { if (fabsf(level_(turn[0] - gaze[0])) + fabsf(level_(turn[1] - gaze[1])) + fabsf(level_(turn[2] - gaze[2])) > .02f) worldpart(c, NULL, gaze, NULL); memcpy(turn, gaze, 12); }      /* what hangs on it turns too */
+    freshen(c); where(c); apart((const float (*)[4])c->w, at_, turn, NULL); *fov = getf(c->o, ID("FieldOfView"), 90); if (geti(c->o, ID("bUsePawnControlRotation"), 0) && who == player) { if (fabsf(level_(turn[0] - gaze[0])) + fabsf(level_(turn[1] - gaze[1])) + fabsf(level_(turn[2] - gaze[2])) > .02f) { float x[3], y[3]; memcpy(x, c->at, 12); memcpy(y, c->size, 12); worldpart(c, NULL, gaze, NULL); memcpy(c->at, x, 12); memcpy(c->size, y, 12); tellplace(c); } memcpy(turn, gaze, 12); }      /* what hangs on it turns too */
 }
 static void camera(float dt) {
     float a[3] = { 0, 0, 0 }, t[3] = { 0, 0, 0 }, f = 90; seenby(view && !view->gone ? view : player, a, t, &f); if (mixing > 0) { mixing -= dt; float k = mixing > 0 ? mixing / mixtime : 0; for (int i = 0; i < 3; i++) { a[i] += (eye0[i] - a[i]) * k; t[i] = t[i] + level_(turn0[i] - t[i]) * k; } f += (fov0 - f) * k; }
@@ -649,7 +653,7 @@ static const Pad *layers(const Pad *pad) {
     if (tap) { tap--; p.buttons |= 1 << B_START; } if (!held && last & 1 << B_START && !used) { tap = 1; p.buttons |= 1 << B_START; } last = b; return &p;
 }
 void game_step(float dt, const Pad *pad) {
-    pad = layers(pad); MARK(9) frame_++; pad_ = pad; game.moving = 0; dt *= slow; pr.dt = dt; uint32_t down = pad->buttons & ~before, up = before & ~pad->buttons; before = pad->buttons; int paused = game.paused; Obj *who[3] = { boss, script_, player };
+    streams(); pad = layers(pad); MARK(9) frame_++; pad_ = pad; game.moving = 0; dt *= slow; pr.dt = dt; uint32_t down = pad->buttons & ~before, up = before & ~pad->buttons; before = pad->buttons; int paused = game.paused; Obj *who[3] = { boss, script_, player };
     for (int i = 0; i < 3; i++) if (who[i] && !who[i]->gone && !(uionly && i != 1) && !(ACTOR(who[i]) && ACTOR(who[i])->deaf)) listen(who[i], pad, down, up, paused);
     for (int i = 0; i < pr.nactor; i++) { Obj *o = pr.actor[i]; Actor *a = ACTOR(o); if (a && a->listens && o != boss && o != player && o != script_) listen(o, pad, down, up, paused); }
     widgets(dt, pad, down); if (game.paused) { camera(0); goto pictures; }
@@ -677,7 +681,7 @@ void game_step(float dt, const Pad *pad) {
     from = next < 0 ? 0 : next; MARK(1) pr_advance(dt); MARK(5) if (pr.err[0]) { printf("PR %s\n", pr.err); pr.err[0] = 0; sp = deep = 0; } meetings(); MARK(6) camera(dt); burn(dt); fademarks();
     if (!(frame_ & 63)) { int k = 0; for (int i = 0; i < pr.nactor; i++) if (!pr.actor[i]->gone) pr.actor[k++] = pr.actor[i]; pr.nactor = k; }
 pictures:
-    game.nactors = pr.nactor; game.spark = sparks_shown(&game.nsparks); game.mark = marks_; game.nmarks = nmarks;
+    singing(dt); game.nactors = pr.nactor; game.spark = sparks_shown(&game.nsparks); game.mark = marks_; game.nmarks = nmarks;
     int shown = 0;
     static Person crowd[PEOPLE_MOST]; static int before_; game.person = crowd; game.npeople = 0;
     for (int i = 0; i < nparts; i++) {
@@ -727,6 +731,7 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
             else { Obj *o = level[c++]; const uint8_t *from = here; int m = from[0] | from[1] << 8; if (!readparts(o, cls, from, &level[c], root)) return pr.err; c += m; setvars(o); }
         }
     }
+    here = readtunes(here); { const char *e = readshares(); if (e) return e; }
     for (int i = 0; i < pr.nactor; i++) { Actor *a = ACTOR(pr.actor[i]); for (int j = 0; a && j < a->nparts; j++) show_(a->part[j]); if (a && a->root) tellplace(a->root); if (a) a->dark = geti(a->o, ID("bHidden"), 0); }
     n = pr.nactor; for (int i = 0; i < n; i++) { Actor *a = ACTOR(pr.actor[i]); for (int j = 0; a && j < a->nparts; j++) childof(a->part[j], 0); }
     if (modes[0] >= 0) spawn(modes[0], NULL, NULL, NULL);

@@ -151,7 +151,7 @@ static void sparks_(void) {
 /* Grass and the like: near the eye two pictures that cross each other, further away one that faces it, and fewer and fewer of them. The last ones grow out of the ground instead of appearing */
 static void meadows(float ease) {
     for (uint32_t i = 0; i < s->nmeadows; i++) {
-        const Meadow *m = &s->meadow[i]; float seen = m->seen * (.3f + .7f * ease), full = seen * .22f; int begun = 0; float way[32][3]; uint32_t c[4];
+        const Meadow *m = &s->meadow[i]; if (m->spare > 0) continue; float seen = m->seen * (.3f + .7f * ease), full = seen * .22f; int begun = 0; float way[32][3]; uint32_t c[4];
         float d = -s->light[2], l = d > 0 ? d : 0, low = 1 + .28f * d; for (int k = 0; k < 4; k++) { float g = .82f + .08f * k; c[k] = 0xff000000 | rgb(g * (all_[0] * low + sun_[0] * l * s->light_colour[0]), g * (all_[1] * low + sun_[1] * l * s->light_colour[1]), g * (all_[2] * low + sun_[2] * l * s->light_colour[2])); }
         for (int k = 0; k < 32; k++) { float a = k * (6.2831853f / 32), x = cosf(a) * m->wide * (1 / 255.f), y = sinf(a) * m->wide * (1 / 255.f); way[k][0] = ax[0] * x + ax[1] * y; way[k][1] = ay[0] * x + ay[1] * y; way[k][2] = az[0] * x + az[1] * y; }
         const float up[3] = { ax[2] * m->high * (1 / 255.f), ay[2] * m->high * (1 / 255.f), az[2] * m->high * (1 / 255.f) }; const float sink = m->high > 0 ? m->sink / m->high : 0;
@@ -210,6 +210,7 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
     pvr_scene_finish(); work = timer_us_gettime64() - work; stage_busy = work;
 }
 static float soft(float a, float b, float x) { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
+void stage_relight(void) { fresh = s->nmaterials; refresh(s->nmaterials); }
 void stage_hour(float h) {                              /* sun, sky and fog as they are at this time */
     static const float dusk[5][3] = { { .30f, .24f, .26f }, { .86f, .56f, .40f }, { .66f, .48f, .52f }, { .30f, .32f, .52f }, { .16f, .20f, .40f } }, night[5][3] = { { .08f, .10f, .16f }, { .15f, .18f, .30f }, { .11f, .14f, .27f }, { .07f, .09f, .20f }, { .04f, .06f, .14f } };
     float day = soft(5.2f, 7.6f, h) * (1 - soft(18, 20.6f, h)), red = soft(4.9f, 6.2f, h) * (1 - soft(6.6f, 8.6f, h)) + soft(16.6f, 18.6f, h) * (1 - soft(19.2f, 20.8f, h));

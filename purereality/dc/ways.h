@@ -42,6 +42,7 @@ static int smooth_(int i, int j) {                      /* can one go straight f
 }
 /* one search at a time, in small steps */
 static struct { int from, to, best, on, count; float least; } quest;
+static void ways_forget(void) { if (spots) memset(drawer, 255, HEADS * 2); nspots = 0; }
 static int ways_init(void) {
     if (spots) return 1; spots = malloc(SPOTS * sizeof *spots); drawer = malloc(HEADS * 2); pile_ = malloc(SPOTS * 2 * sizeof *pile_); if (!spots || !drawer || !pile_) { free(spots); spots = NULL; return 0; }
     memset(drawer, 255, HEADS * 2); nspots = 0; feeler.root = &feet_; feet_.a = &feeler; feet_.type = 2; feet_.block = ~0u; return 1;

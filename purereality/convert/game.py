@@ -15,11 +15,12 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from assets import Loader, PakError, Things, _copies, _ref_of, _turn_of, movement, skeletal_mesh, static_mesh  # noqa: E402
+from assets import Loader, PakError, Things, streamed, _copies, _ref_of, _turn_of, movement, skeletal_mesh, static_mesh  # noqa: E402
 from montage import Montages  # noqa: E402
 from minds import Minds  # noqa: E402
 from panes import Panes  # noqa: E402
 from scene import Scene  # noqa: E402
+from shrink import simpler  # noqa: E402
 from sparks import Sparks  # noqa: E402
 from blueprint import PARENTS, Class, Variable, zero  # noqa: E402
 from bundle import NAME, OTHER, STR, Bundle, Unsupported, quaternion  # noqa: E402
@@ -40,7 +41,7 @@ NATIVE = {
     "StaticMeshComponent": "StaticMesh=O", "SkeletalMeshComponent": "SkeletalMesh=O AnimClass=C GlobalAnimRateScale=1. bPauseAnims=False",
     "BoxComponent": "BoxExtent=V32", "SphereComponent": "SphereRadius=32.", "CapsuleComponent": "CapsuleRadius=22. CapsuleHalfHeight=44.",
     "SpringArmComponent": "TargetArmLength=300. SocketOffset=V TargetOffset=V ProbeSize=12. bDoCollisionTest=True bUsePawnControlRotation=False bInheritPitch=True bInheritYaw=True bInheritRoll=True bEnableCameraLag=False bEnableCameraRotationLag=False CameraLagSpeed=10. CameraRotationLagSpeed=10.",
-    "CameraComponent": "FieldOfView=90. bUsePawnControlRotation=False AspectRatio=1.777778", "AudioComponent": "Sound=O VolumeMultiplier=1. PitchMultiplier=1. bAutoActivate=True", "ParticleSystemComponent": "Template=O bAutoActivate=True", "DecalComponent": "DecalMaterial=O DecalSize=V128,256,256",
+    "CameraComponent": "FieldOfView=90. bUsePawnControlRotation=False AspectRatio=1.777778", "AudioComponent": "OnAudioFinished=M bAllowSpatialization=True Sound=O VolumeMultiplier=1. PitchMultiplier=1. bAutoActivate=True", "ParticleSystemComponent": "Template=O bAutoActivate=True", "DecalComponent": "DecalMaterial=O DecalSize=V128,256,256",
     "WidgetComponent": "WidgetClass=C DrawSize=<Vector2D> Space=0", "ChildActorComponent": "ChildActorClass=C ChildActor=O",
     "MovementComponent": "Velocity=V UpdatedComponent=O",
     "CharacterMovementComponent": "GravityScale=1. MaxStepHeight=45. JumpZVelocity=420. WalkableFloorZ=.71 MaxWalkSpeed=600. MaxWalkSpeedCrouched=300. MaxFlySpeed=600. MaxSwimSpeed=300. MaxAcceleration=2048. BrakingDecelerationWalking=2048. BrakingDecelerationFalling=0. BrakingDecelerationFlying=0. GroundFriction=8. BrakingFrictionFactor=2. FallingLateralFriction=0. AirControl=.05 bOrientRotationToMovement=False bUseControllerDesiredRotation=False RotationRate=R0,360,0 MovementMode=1 CustomMovementMode=0 bWantsToCrouch=False",
@@ -49,11 +50,11 @@ NATIVE = {
     "RotatingMovementComponent": "RotationRate=R0,180,0 PivotTranslation=V bRotationInLocalSpace=True",
     "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M OnTargetPerceptionUpdated=M", "PawnSensingComponent": "OnSeePawn=M OnHearNoise=M SensingInterval=.5 bOnlySensePlayers=True",
     "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "WidgetSwitcher": "ActiveWidgetIndex=0", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
-    "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M", "NavigationPath": "PathPoints=A",
+    "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M", "NavigationPath": "PathPoints=A", "PlayMontageCallbackProxy": "OnCompleted=M OnBlendOut=M OnInterrupted=M OnNotifyBegin=M OnNotifyEnd=M", "LevelStreaming": "bShouldBeLoaded=False bShouldBeVisible=False OnLevelLoaded=M OnLevelUnloaded=M OnLevelShown=M OnLevelHidden=M",
     "AnimInstance": "bUseMultiThreadedAnimationUpdate=False", "PlayerState": "Score=0.",
 }
 STRUCTS = {
-    "Vector2D": "X=0. Y=0.", "LinearColor": "R=1. G=1. B=1. A=1.", "Color": "B=255 G=255 R=255 A=255", "SlateColor": "SpecifiedColor=<LinearColor> ColorUseRule=0", "Margin": "Left=0. Top=0. Right=0. Bottom=0.",
+    "Vector2D": "X=0. Y=0.", "IntPoint": "X=0 Y=0", "ParticleSysParam": "Name=N ParamType=0 Scalar=0. Scalar_Low=0. Vector=V Vector_Low=V Color=<Color> Actor=O Material=O", "LinearColor": "R=1. G=1. B=1. A=1.", "Color": "B=255 G=255 R=255 A=255", "SlateColor": "SpecifiedColor=<LinearColor> ColorUseRule=0", "Margin": "Left=0. Top=0. Right=0. Bottom=0.",
     "Transform": "Rotation=R Translation=V Scale3D=V1", "Quat": "X=0. Y=0. Z=0. W=1.", "Key": "KeyName=N", "InputChord": "Key=<Key> bShift=False bCtrl=False bAlt=False bCmd=False", "Timespan": "Ticks=0.", "DateTime": "Ticks=0.",
     "HitResult": "bBlockingHit=False bStartPenetrating=False Time=1. Distance=0. Location=V ImpactPoint=V Normal=V ImpactNormal=V TraceStart=V TraceEnd=V PhysMaterial=O Actor=O Component=O BoneName=N Item=0 FaceIndex=0",
     "AnimNode_TransitionResult": "bCanEnterTransition=False", "AnimNode_BlendSpacePlayer": "X=0. Y=0. Z=0. PlayRate=1. BlendSpace=O InternalTimeAccumulator=0.", "AnimNode_SequencePlayer": "Sequence=O PlayRate=1. InternalTimeAccumulator=0.",
@@ -70,6 +71,7 @@ PAD = {"Gamepad_FaceButton_Bottom": "A", "Gamepad_FaceButton_Right": "B", "Gamep
        "SpaceBar": "A", "Enter": "START", "Escape": "START", "E": "Y", "F": "X", "LeftShift": "B", "LeftControl": "B", "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT"}
 BUTTONS = {b: i for i, b in enumerate("A B X Y START L R UP DOWN LEFT RIGHT".split())}
 SECOND = "XYBAR"                                # with START held; dc/game.c knows this order
+KEYS_LIKE_A_STICK = {"W": (17, 1), "S": (17, -1), "D": (16, 1), "A": (16, -1), "Up": (17, 1), "Down": (17, -1), "Right": (16, 1), "Left": (16, -1)}     # for games that know no pad
 AXES = {"Gamepad_LeftX": 16, "Gamepad_LeftY": 17, "Gamepad_RightX": 18, "Gamepad_RightY": 19, "Gamepad_LeftTriggerAxis": 20, "Gamepad_RightTriggerAxis": 21}
 NONE_ = 0xFFFF
 
@@ -231,19 +233,22 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         self.copies, self.figure_triangles, self.matters, self.level = copies, figure, Matters(loader.source), {}
         self.values_, self.solids, self.solid_no, self.models, self.figures, self.machines, self.waves = {}, [], {}, {}, {}, {}, {}
         self.lists, self.enums, self.wanted, self.queue, self.found = {}, {k: {n: i for i, n in enumerate(v.split())} for k, v in ENUMS.items()}, {}, [], []
+        self.again = []                         # which sounds begin again at the end
         self.trees, self.montages, self.effects, self.clothes, self.dressing, self.changing = {}, {}, {}, {}, {}, set()
         self.native("Object")                   # number 0: what is nothing more special
         self.settings()
         self.l = loader.load(path)
-        self._actors()
+        self.together()
         self.mode = self._mode(pawn)
-        for c in [*self.l.classes.values(), *[c for _, _, c in self.actors], *self.mode.values()]:
+        for c in [*[c for q in self.per for c in q[1].classes.values()], *[c for q in self.per for _, _, c in q[2]], *self.mode.values(), *loader.logic.values()]:
             self.want(c)
         for t in self.ini:
             for m in re.findall(r"^GameInstanceClass=\"?(/Game[^\s\".]+)", t, re.M):
                 file = self.loader.find(m)
                 for c in self.loader.load(file).classes.values() if file else ():
                     self.want(c)
+        if len(self.per) > 1:
+            self.native("LevelStreaming")
         while self.queue:
             self._walk(self.queue.pop(0))
         for c in self.found:
@@ -260,11 +265,12 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                         self.native(l.kind(i))
             said = self.promised(c)
             c.interfaces = said if said is not None else [x.name for x in faces if all(c.find(n) for n in x.functions if not n.startswith("Execute"))]
-        for i, *_ in self.actors:
-            for k in self.parts_of.get(i, []):
-                if self.l.kind(k).endswith("Component"):
-                    self.native(self.l.kind(k))
-        for n in ("Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy", "NavigationPath", "ParticleSystemComponent", "DecalComponent"):
+        for _, l, actors, parts_of, _ in self.per:
+            for i, *_ in actors:
+                for k in parts_of.get(i, []):
+                    if l.kind(k).endswith("Component"):
+                        self.native(l.kind(k))
+        for n in ("PlayMontageCallbackProxy", "Actor", "PlayerController", "PlayerCameraManager", "CharacterMovementComponent", "WidgetAnimation", "AIAsyncTaskBlueprintProxy", "NavigationPath", "ParticleSystemComponent", "DecalComponent"):
             self.native(n)
         super().__init__([*self.made.values(), *self.found], self.fields)
         self._numbers()
@@ -293,6 +299,19 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
             else:
                 return None
         return out
+
+    def own_code(self):
+        """Functions that these classes call and that the game has in C++, without those that were written again"""
+        from logic import ENGINE_MODULES
+        out = {}
+        for c in self.found:
+            p = c.package.package
+            for i in p.imports:
+                if i.kind == "Function" and i.outer < 0 and i.name in self.natives:
+                    module = p.module(i)
+                    if module.startswith("/Script/") and module.split("/")[-1] not in ENGINE_MODULES:
+                        out[f"{p.name_of(i.outer)}.{i.name}"] = 1
+        return list(out)
 
     def note(self, s):
         if s not in self.notes:
@@ -500,15 +519,27 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 k, by = re.search(r"Key=(\w+)", a + "," + b)[1], float(re.search(r"Scale=([-\d.]+)", a + "," + b)[1])
                 if k in AXES or k in PAD:
                     self.axes.setdefault(n, {})[AXES.get(k, BUTTONS.get(PAD.get(k)))] = by
+                elif k in KEYS_LIKE_A_STICK:
+                    axis, sign = KEYS_LIKE_A_STICK[k]
+                    self.mouse.setdefault(n, {})[axis] = by * sign
                 elif k in ("MouseX", "MouseY"):
                     self.mouse.setdefault(n, {})[AXES["Gamepad_RightX" if k == "MouseX" else "Gamepad_RightY"]] = by
+        taken = {b for keys in self.actions.values() for real, b in keys if real}
+        for n, keys in list(self.actions.items()):      # two keys that are the same button here, such as shift and control
+            if not any(real for real, _ in keys):
+                left = [k for k in keys if k[1] not in taken]
+                taken |= {b for _, b in left}
+                self.actions[n] = left
+                if not left:
+                    del self.actions[n]
+                    alone.append(n)
         for n, keys in self.actions.items():    # what the game itself says about a pad counts more
             pad = [b for real, b in keys if real]
             self.actions[n] = sum(1 << b for b in set(pad or [b for _, b in keys]))
         for n, keys in self.axes.items():       # with a stick the digital pad is free to look around
             if any(k >= 16 for k in keys):
                 self.axes[n] = {k: by for k, by in keys.items() if k >= 16}
-        free = [b for b in ("X", "Y", "B") if not any(m >> BUTTONS[b] & 1 for m in self.actions.values()) and not any(BUTTONS[b] in k for k in self.axes.values())]
+        free = [b for b in ("X", "Y", "B", "R", "L", "A") if not any(m >> BUTTONS[b] & 1 for m in self.actions.values()) and not any(BUTTONS[b] in k for k in self.axes.values())]
         second = []
         for n in alone:                         # keys nobody has thought of on a pad
             if n not in self.actions and free:
@@ -522,6 +553,28 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 self.note(f"{n}: no button left")
 
     # -------------------------------------------------------------- level
+    def together(self):
+        """This level and those it loads while it runs, one after the other"""
+        self.per, self.titles, self.at_once, todo, seen = [], [], [], [(self.path, self.path.rsplit("/", 1)[-1].rsplit(".", 1)[0], np.eye(4), True)], set()
+        while todo:                             # in the same order as level() of assets.py
+            path, name, at, on = todo.pop(0)
+            if path in seen:
+                continue
+            seen.add(path)
+            self.path, self.l = path, self.loader.load(path)
+            self.__dict__.pop("known", None)
+            self._actors()
+            self.per.append((self.path, self.l, self.actors, self.parts_of, self.script))
+            self.titles.append(name)
+            self.at_once.append(on)
+            if not np.allclose(at, np.eye(4)):
+                self.note(f"level {name}: its things that move stand where they were made, not where it is put")
+            todo += [(there, n, at @ m, q) for there, n, m, q in streamed(self.loader, path) if there]
+        self.turn(0)
+
+    def turn(self, k):
+        self.path, self.l, self.actors, self.parts_of, self.script = self.per[k]
+
     def _actors(self):
         """What of the level is more than a thing that stands around"""
         l, p = self.l, self.l.package
@@ -558,15 +611,23 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
     def _numbers(self):
         """Every object of the level that a variable may name"""
         n = 0
-        self.order = []
+        self.orders = []
+        for k in range(len(self.per)):
+            self.turn(k)
+            n = self._numbers_of(n)
+        self.turn(0)
+
+    def _numbers_of(self, n):
+        self.orders.append([])
         for i, name, c in self.actors:
             v = self.values(self.path, i)
             comps = [k for k in self.parts_of.get(i, []) if self.l.kind(k).endswith("Component") and self.l.kind(k) != "TimelineComponent"]
             own = [k for k in comps if isinstance(self.l.object(k), Obj)]
-            self.order.append((i, name, c, own, v))
+            self.orders[-1].append((i, name, c, own, v))
             for o in [self.l.object(i), *map(self.l.object, own)]:
                 self.level[o] = n
                 n += 1
+        return n
 
     # --------------------------------------------------------------- parts
     def usual(self, kind, c):
@@ -592,11 +653,21 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 body = self.values(ref[0], mesh).get("BodySetup") if mesh else None
                 i = self.at(l, body) or next((i for i, e in enumerate(l.package.exports, 1) if l.kind(i) == "BodySetup" and e.outer == mesh), 0)
                 if i:
-                    out = self.shapes_of(self.values(ref[0], i), lambda: np.concatenate([m.points[t] for m in static_mesh(self.loader, *ref)[-1:] for _, t in m.parts]))
+                    out = self.plainer(self.shapes_of(self.values(ref[0], i), lambda: np.concatenate([m.points[t] for m in static_mesh(self.loader, *ref)[-1:] for _, t in m.parts])))
             except PakError as e:
                 self.note(f"shape of {ref[1]}: {e}")
             self.solid_no[ref] = self.keep(out)
         return self.solid_no[ref]
+
+    @staticmethod
+    def plainer(tris, most=1500):
+        """What is hit as exactly as it is seen may be very fine; nobody feels that much"""
+        if len(tris) <= most:
+            return tris
+        points = tris.reshape(-1, 3)
+        _, one, i = np.unique(np.round(points, 2), axis=0, return_index=True, return_inverse=True)
+        points, t = points[one], i.reshape(-1, 3)
+        return points[simpler(points, t, np.zeros(len(t), int), most)[1]]
 
     def keep(self, tris):
         if not len(tris):
@@ -694,6 +765,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                         todo.append((file, w.f["AssetPathName"].rsplit(".", 1)[-1])) if file else None
                     elif self.home(w):
                         todo.append(self.home(w))
+            again = any(l.kind(i) == "SoundNodeLooping" or l.kind(i) in ("SoundWave", "SoundNodeWavePlayer") and self.values(ref[0], i).get("bLooping") for i in range(1, len(l.package.exports) + 1))
             for r in todo[:1]:
                 if r != ref and r in self.waves:
                     self.waves[ref] = self.waves[r]
@@ -701,6 +773,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 try:
                     self.scene.add_sound(r[0])
                     self.waves[ref] = self.waves[r] = len(self.scene.sounds) - 1
+                    self.again.append(again or bool(self.values(r[0], next(i for i, e in enumerate(self.loader.load(r[0]).package.exports, 1) if e.name == r[1])).get("bLooping")))
                 except PakError as e:
                     self.note(f"sound {r[1]}: {e}")
         return self.waves[ref]
@@ -932,6 +1005,8 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         gen = next(i for i, e in enumerate(l.package.exports, 1) if e.name == c.name)
         v, cdo = self.values(l.name, gen), c.defaults
         nodes = [n for n in c.variables if n.startswith("AnimGraphNode_")]
+        if nodes and nodes[0].startswith("AnimGraphNode_Root") and not nodes[-1].startswith("AnimGraphNode_Root"):
+            nodes.reverse()                     # from 4.26 on they lie the other way round in the file
         moves = []
 
         def move(o):
@@ -1032,7 +1107,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
     # -------------------------------------------------------------- all
     def write_all(self):
         """(the pictures, the logic)"""
-        self.scene.add_level(self.path, leave={n for _, n, _ in self.actors}, copies=self.copies)
+        self.scene.add_level(self.path, leave={(k, n) for k, q in enumerate(self.per) for _, n, _ in q[2]}, copies=self.copies)
         logic = self.write(more=self.everything)
         for n in self.scene.notes:
             if "figure in the level" not in n:  # they are here
@@ -1043,8 +1118,12 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         first = len(self.scene.placed)
         ground, *still = self._ground()
         level = b""
-        for i, name, c, own, v in self.order:
-            level += self._actor(i, name, c, own, v)
+        for k, order in enumerate(self.orders):
+            self.turn(k)
+            for i, name, c, own, v in order:
+                level += self._actor(i, name, c, own, v)
+        self.turn(0)
+        whole = self.parts_of_the_whole(first)
         kinds = b""
         for c in self.classes:
             real = c.package is not None
@@ -1085,10 +1164,38 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
         turn = float(np.degrees(np.arctan2(start[1, 0], start[0, 0])))
         kill = next((self.values(self.path, i).get("KillZ", -1048575.0) for i in range(1, len(self.l.package.exports) + 1) if self.l.kind(i) == "WorldSettings"), -1048575.0)
         head = P("<4s4h4ffI", b"GAME", *mode, *start[:3, 3], turn, kill, first) + bytes((x + [31] * 24)[k] for x in (self.matters.rays, self.matters.kinds) for k in range(24))
-        script = next((k for k, (i, *_) in enumerate(self.order) if i == self.script), -1)
-        n = sum(1 + len(own) for *_, own, _ in self.order)
+        script = self.scripts()[0]
+        n = sum(1 + len(own) for order in self.orders for *_, own, _ in order)
         front = head + solids + ground
-        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + sparks + clothes + P("<HHh", n, len(self.order), script) + level
+        return front + still[0] + bytes(-(len(front) + len(still[0])) % 4) + still[1] + P("<H", len(self.assets)) + table + kinds + single + sparks + clothes + P("<HHh", n, sum(map(len, self.orders)), script) + level + self.tune_table() + whole
+
+    def scripts(self):
+        """For each level that belongs together: which actor is its own Blueprint, or -1"""
+        out, n = [], 0
+        for q, order in zip(self.per, self.orders):
+            out.append(next((n + k for k, (i, *_) in enumerate(order) if i == q[4]), -1))
+            n += len(order)
+        return out
+
+    def tune_table(self):
+        s = self.scene
+        return P("<H", len(s.tunes)) + b"".join(P("<ffHB", here, all_, self.string(name), again) for (here, all_, name), again in zip(s.tunes, self.again))
+
+    def parts_of_the_whole(self, first):
+        """What of everything belongs to which level: where its share begins; it ends where that of the next one does"""
+        s, out, n = self.scene, P("<H", len(self.per)), 0
+        for k, (order, script) in enumerate(zip(self.orders, self.scripts())):
+            sun = s.suns[k] if k < len(s.suns) else None
+            placed, field = s.begins[k] if k < len(s.begins) else first, s.fields[k] if k < len(s.fields) else len(s.meadows)
+            out += P("<HBhHIHHH", self.string(self.titles[k]), self.at_once[k], script, n, placed, field, *self.ground_begins[k])
+            out += P("<B7f", bool(sun), *(sun[0] if sun else (0, 0, 0)), *(sun[1] if sun else (0, 0, 0)), self.hour(self.titles[k], sun[2] if sun else 1))
+            n += len(order)
+        return out + P("<HIHHH", n, first, len(s.meadows), *self.ground_begins[-1])
+
+    @staticmethod
+    def hour(name, strong):
+        """The time of day that looks like this level: a weak sun is a late one"""
+        return 12.0 if strong >= 1 else 21.0 if "night" in name.lower() or strong < .1 else 18.8
 
     def _asset(self, o):
         """What it is, and its number among its kind"""
@@ -1159,7 +1266,26 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
 
     def _ground(self):
         """Everything nobody asks for but that one can stand on or run into: triangles, and landscapes as heights"""
-        l, p, out, kinds = self.l, self.l.package, [], {}
+        out, kinds, lands, count, self.ground_begins = [], {}, b"", 0, []
+        for k in range(len(self.per)):
+            self.turn(k)
+            self.ground_begins.append((len(kinds), count))
+            more, n = self._ground_of(k, out, kinds)
+            lands += more
+            count += n
+        self.ground_begins.append((len(kinds), count))
+        self.turn(0)
+        all_ = np.concatenate([np.concatenate([t.reshape(-1, 9).astype("<f4").view("<u4"), np.full((len(t), 1), n, "<u4")], 1) for n, t in out]) if out else np.zeros((0, 10), "<u4")
+        if len(all_):                           # what is near together in the level is near together in memory
+            mid = all_[:, :9].copy().view("<f4").reshape(-1, 3, 3).mean(1)
+            x, y = (np.floor((mid[:, k] - mid[:, k].min()) / 200).astype(np.int64) for k in (0, 1))
+            all_ = all_[np.lexsort((mid[:, 2], sum(((x >> i & 1) << 2 * i) | ((y >> i & 1) << 2 * i + 1) for i in range(12))))]
+        still = P("<H", len(kinds)) + b"".join(P("<III", *k[:3]) for k in kinds) + P("<I", len(all_))
+        tris = all_.tobytes()
+        return P("<H", count) + lands, still, tris
+
+    def _ground_of(self, level, out, kinds):
+        l, p = self.l, self.l.package
         mine = {i for i, *_ in self.actors}
         lands = b""
         count = 0
@@ -1194,7 +1320,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
             body = l.body(i)
             l.tagged(body)
             places = _copies(body, l.end) if "Instanced" in kind and l.end else [np.eye(4)]
-            no = kinds.setdefault((what, block, notice), len(kinds))
+            no = kinds.setdefault((what, block, notice, level), len(kinds))
             wide = float(np.linalg.norm(np.ptp(tris.reshape(-1, 3), 0)))
             for k, q in enumerate(places, 1):
                 w = m @ q
@@ -1206,14 +1332,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                     self.note(f"ground {e.name}: too far away or too big")
                     break
                 out.append((no, t[:, ::-1] if np.linalg.det(w[:3, :3]) < 0 else t))
-        all_ = np.concatenate([np.concatenate([t.reshape(-1, 9).astype("<f4").view("<u4"), np.full((len(t), 1), n, "<u4")], 1) for n, t in out]) if out else np.zeros((0, 10), "<u4")
-        if len(all_):                           # what is near together in the level is near together in memory
-            mid = all_[:, :9].copy().view("<f4").reshape(-1, 3, 3).mean(1)
-            x, y = (np.floor((mid[:, k] - mid[:, k].min()) / 200).astype(np.int64) for k in (0, 1))
-            all_ = all_[np.lexsort((mid[:, 2], sum(((x >> i & 1) << 2 * i) | ((y >> i & 1) << 2 * i + 1) for i in range(12))))]
-        still = P("<H", len(kinds)) + b"".join(P("<III", *k) for k in kinds) + P("<I", len(all_))
-        tris = all_.tobytes()
-        return P("<H", count) + lands, still, tris
+        return lands, count
 
     def _heights(self, i):
         from assets import _ground
@@ -1227,20 +1346,33 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
 def main():
     import argparse
     from choose import one, source
+    from logic import LogicError, read
     a = argparse.ArgumentParser(description="A level of a game with its own Blueprints, for the Dreamcast. Needs your own, unencrypted game.")
     a.add_argument("game", help="a .pak or a folder")
     a.add_argument("level", help="name of the level")
     a.add_argument("out", help="makes OUT.prs (what is to be seen) and OUT.prg (what happens)")
+    a.add_argument("--logic", metavar="FILE.prl", help="what the game does in C++, written again (vm/logic.py GAME --template FILE.prl makes the file to fill in)")
     a = a.parse_args()
     try:
         loader = Loader(source(a.game))
+        if a.logic:
+            loader.supply(read(a.logic).load())
         g = Game(loader, one(loader, a.level, ("World",)))
         for end, data in zip((".prs", ".prg"), g.write_all()):
             with open(a.out + end, "wb") as f:
                 f.write(data)
             print(f"{a.out}{end}: {len(data) // 1024} KB")
-    except PakError as e:
+        if g.scene.music:                       # long sounds, played from the disc
+            os.makedirs(a.out + ".music", exist_ok=True)
+            for name, data in g.scene.music.items():
+                with open(os.path.join(a.out + ".music", name + ".PRM"), "wb") as f:
+                    f.write(data)
+            print(f"{a.out}.music: {len(g.scene.music)} long sounds, {sum(map(len, g.scene.music.values())) // 1024} KB")
+    except (PakError, LogicError, OSError) as e:
         sys.exit(str(e))
+    own = g.own_code()
+    if own:
+        print(f"   {len(own)} functions of the game's own C++ are called and are not there: {', '.join(own[:8])}{' ...' * (len(own) > 8)}. See --logic")
     for n in g.notes:
         print("  ", n)
 

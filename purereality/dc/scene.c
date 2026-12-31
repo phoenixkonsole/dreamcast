@@ -6,6 +6,7 @@
 int scene_spare; static const uint8_t *at, *end; static int bad;
 static const void *take(size_t n, size_t each) { static const uint32_t nothing[16]; if (bad || (each && n > (size_t)(end - at) / each)) { bad = 1; return nothing; } const void *p = at; at += n * each; return p; }
 static uint32_t num(void) { return *(const uint32_t *)take(1, 4); }
+static uint32_t half(void) { return *(const uint16_t *)take(1, 2); }
 static float real(void) { return *(const float *)take(1, 4); }
 static void mesh(Mesh *m) {
     m->n = num(); if (m->n > 65000) bad = 1;
@@ -37,12 +38,14 @@ static void figure(const Scene *s, Figure *f) {
     for (uint32_t i = 0; i < f->nbones && !bad; i++) if (f->parent[i] >= (int)i) bad = 1;
     for (int q = 0; q < 3; q++) for (uint32_t i = 0; i < f->skin[q].mesh.n && !bad; i++) for (int k = 0; k < 4; k++) { int b = f->skin[q].bone[i][k]; if (b >= (int)f->nbones) bad = 1; else if (!k || (q < 2 && f->skin[q].weight[i][k])) f->need[q][b] = 1; }
     for (int q = 0; q < 3 && !bad; q++) for (int i = f->nbones - 1; i >= 0; i--) if (f->need[q][i] && f->parent[i] >= 0) f->need[q][f->parent[i]] = 1;
-    for (uint32_t i = 0; like_ < 0 && i < f->nmoves && !bad; i++) { Move *m = &f->move[i]; m->frames = num(); m->fps = real(); if (bad || !m->frames || m->frames > 100000 || !(m->fps > 0 && m->fps < 1000)) { bad = 1; return; } m->turn = take(m->frames * f->nbones, 8); m->move = take(m->frames * f->nbones, 12); }
+    for (uint32_t i = 0; like_ < 0 && i < f->nmoves && !bad; i++) { Move *m = &f->move[i]; m->frames = num(); if (m->frames >> 31) { const uint32_t who = m->frames >> 16 & 0x7fff, no = m->frames & 0xffff; if (who >= (uint32_t)(f - s->figure) || s->figure[who].nbones != f->nbones || no >= s->figure[who].nmoves) { bad = 1; return; } *m = s->figure[who].move[no]; continue; } m->fps = real(); if (bad || !m->frames || m->frames > 100000 || !(m->fps > 0 && m->fps < 1000)) { bad = 1; return; } m->nt = half(); m->nm = half(); if (bad || m->nt > f->nbones || m->nm > f->nbones) { bad = 1; return; }
+        m->turns = take(f->nbones, 2); m->moves = take(f->nbones, 2); if (bad) return; for (uint32_t b = 0; b < f->nbones; b++) if (m->turns[b] >= m->nt || m->moves[b] >= m->nm || -1 - m->turns[b] >= (int)f->nbones - m->nt || -1 - m->moves[b] >= (int)f->nbones - m->nm) { bad = 1; return; }
+        m->turn0 = take(f->nbones - m->nt, 8); m->move0 = take(f->nbones - m->nm, 12); m->turn = take(m->frames * m->nt, 8); m->move = take(m->frames * m->nm, 12); }
     f->limb = take(10, sizeof(Limb)); f->front = real(); for (int i = 0; i < 10 && !bad; i++) if (f->limb[i].bone >= (int)f->nbones) bad = 1;
     crown(f);
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS4", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS5", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
     memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48);
     if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0)) return "damaged file";
@@ -73,10 +76,11 @@ int scene_ground(const Scene *s, float x, float y) {
 }
 static void mix(float *o, const float *a, const float *b, float k, int n) { float d = 0, l = 0; if (n == 4) for (int i = 0; i < 4; i++) d += a[i] * b[i]; float e = d < 0 ? -k : k; for (int i = 0; i < n; i++) o[i] = a[i] * (1 - k) + b[i] * e; if (n == 4) { for (int i = 0; i < 4; i++) l += o[i] * o[i]; l = l > 0 ? 1 / sqrtf(l) : 1; for (int i = 0; i < 4; i++) o[i] *= l; } }
 static void sample(const Move *m, uint32_t bones, uint32_t b, float time, float *q, float *v, int rough) {
-    float p = time * m->fps, w = floorf(p); uint32_t i = (uint32_t)w % m->frames, j = (i + 1) % m->frames; float x[4], y[4]; const int16_t *s = m->turn[i * bones + b], *t = m->turn[j * bones + b];
-    if (rough) { for (int k = 0; k < 4; k++) q[k] = s[k] * (1 / 32767.f); for (int k = 0; k < 3; k++) v[k] = m->move[i * bones + b][k]; return; }
+    float p = time * m->fps, w = floorf(p); uint32_t i = (uint32_t)w % m->frames, j = (i + 1) % m->frames; float x[4], y[4]; (void)bones; const int c = m->turns[b], e = m->moves[b];
+    const int16_t *s = c < 0 ? m->turn0[-1 - c] : m->turn[i * m->nt + c], *t = c < 0 ? s : m->turn[j * m->nt + c]; const float *g = e < 0 ? m->move0[-1 - e] : m->move[i * m->nm + e], *h = e < 0 ? g : m->move[j * m->nm + e];
+    if (rough) { for (int k = 0; k < 4; k++) q[k] = s[k] * (1 / 32767.f); for (int k = 0; k < 3; k++) v[k] = g[k]; return; }
     for (int k = 0; k < 4; k++) { x[k] = s[k]; y[k] = t[k]; }
-    mix(q, x, y, p - w, 4); mix(v, m->move[i * bones + b], m->move[j * bones + b], p - w, 3);
+    mix(q, x, y, p - w, 4); mix(v, g, h, p - w, 3);
 }
 static void turned(float (*m)[4], const float *axis, float sine, float cosine) {     /* the directions of m about an axis of length 1 */
     float x = axis[0], y = axis[1], z = axis[2], k = 1 - cosine; const float r[3][3] = { { x * x * k + cosine, x * y * k - z * sine, x * z * k + y * sine }, { x * y * k + z * sine, y * y * k + cosine, y * z * k - x * sine }, { x * z * k - y * sine, y * z * k + x * sine, z * z * k + cosine } };

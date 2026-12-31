@@ -719,7 +719,7 @@ def template(loader) -> str:
     return "\n".join(out) + "\n"
 
 
-ENGINE_MODULES = {"Engine", "CoreUObject", "UMG", "AIModule", "NavigationSystem", "GameplayTasks", "GameplayTags", "AnimGraphRuntime", "Slate", "SlateCore", "InputCore", "PhysicsCore", "Landscape", "Foliage", "LevelSequence",
+ENGINE_MODULES = {"MagicLeapARPin", "MagicLeap", "Engine", "CoreUObject", "UMG", "AIModule", "NavigationSystem", "GameplayTasks", "GameplayTags", "AnimGraphRuntime", "Slate", "SlateCore", "InputCore", "PhysicsCore", "Landscape", "Foliage", "LevelSequence",
                   "MovieScene", "MovieSceneTracks", "CinematicCamera", "HeadMountedDisplay", "AudioMixer", "Niagara", "MediaAssets", "PhysXVehicles", "ProceduralMeshComponent", "CableComponent", "Paper2D", "ImageWrapper", "SteamVR"}
 
 

@@ -124,6 +124,8 @@ class Maker:
             return self.n(k) + self.n(name) + P("<IiiQ", 0, 1, 4, flags) + bytes(2) + self.n("None") + b"\0" + P("<i", self.struct(detail))
         return self.field(name, kind, flags)
 
+    before = None                               # makes what stands in front of the variables of the class, if anything
+
     def make(self):
         for k in ("BlueprintGeneratedClass", "Function"):
             self.kind(k)
@@ -140,7 +142,7 @@ class Maker:
             self.n(r[0])
         none, bodies = self.n("None"), []
         for owner, variables in owners:
-            body = none + bytes(4)
+            body = (self.before() if owner == 1 and self.before else b"") + none + bytes(4)
             if self.new:
                 body += P("<ii", self.parent if owner == 1 else 0, 0) + P("<i", len(variables)) + b"".join(self.field_(*v) for v in variables)
             else:                               # a chain, as up to 4.1x

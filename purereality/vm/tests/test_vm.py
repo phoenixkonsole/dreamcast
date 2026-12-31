@@ -199,3 +199,15 @@ def test_numbers():
     assert do("Add_FloatFloat", 0.1, 0.2) == f32(0.1 + 0.2) and do("Divide_FloatFloat", 1.0, 0.0) == 0
     assert do("Conv_FloatToString", 1.0) == "1.0" and do("Conv_BoolToString", True) == "true"
     assert do("MapRangeUnclamped", 5.0, 0.0, 10.0, 0.0, 100.0) == 50 and do("MapRangeClamped", 50.0, 0.0, 10.0, 1.0, 0.0) == 0
+
+
+def test_a_class_with_values_of_its_own_before_its_variables():
+    """Since 4.26 a class can begin with values such as the one that builds its parts. The variables come after them"""
+    m = Maker(True)
+    m.variables.append(("Power", "IntProperty"))
+    m.before = lambda: m.n("bTall") + m.n("BoolProperty") + P("<iiBB", 0, 0, 1, 0)
+    for n in ("bTall", "BoolProperty"):
+        m.n(n)
+    head, rest = m.make()
+    c = Loader(Memory({"G/Content/T.uasset": head, "G/Content/T.uexp": rest})).load("G/Content/T.uasset").classes["Test_C"]
+    assert list(c.variables) == ["Power"] and c.variables["Power"].kind == "IntProperty"

@@ -8,9 +8,9 @@ enum { B_A, B_B, B_X, B_Y, B_START, B_L, B_R, B_UP, B_DOWN, B_LEFT, B_RIGHT };
 typedef struct { uint32_t buttons; float axis[6]; } Pad;         /* left stick right and forward, right stick, both triggers */
 typedef struct {
     float eye[3], at[3], up[3], fov;                      /* where the camera is, what it looks at, how wide (degrees) */
-    Person *person; int npeople, paused, moving, nactors; char next[40];        /* next: the level the game wants to go to, or ?quit */
+    Person *person; int npeople, paused, moving, nactors; char next[40]; float hour; int relit;       /* next: the level the game wants to go to, or ?quit */
     const Spark *spark; int nsparks; const Mark *mark; int nmarks;
-    void (*sound)(int number, float loud);
+    void (*sound)(int number, float loud); void (*music)(const char *file, float loud, int again);      /* from the disc; "": quiet */
 } Game;
 extern Game game;
 int  game_keep(char *to, int most);                     /* what the game instance knows, as text for the next level */

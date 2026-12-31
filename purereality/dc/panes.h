@@ -41,7 +41,7 @@ static const char *said_(const Leaf *l) { Val *v = var(l->o, ID("Text")); return
 static float tall(const Leaf *l) { float s = l->font * 1.56f * SCALE; return s < 15 ? 15 : s; }
 /* one line after the other: how many letters the next has. wide: 0: only where the text itself breaks */
 static int nextline(const char *s, float size, float wide) {
-    int n = 0, gap = 0; float w = 0; while (s[n] && s[n] != '\n') { if (s[n] == ' ') gap = n; w += live_wide(s + n, 1) * size / 26; if (wide > 0 && w > wide && n) return gap ? gap : n; n++; } return n;
+    int n = 0, gap = 0; while (s[n] && s[n] != '\n') { if (s[n] == ' ') gap = n; if (wide > 0 && n && live_wide(s, n + 1) * size / 26 > wide + 1) return gap ? gap : n; n++; } return n;
 }
 static int seen_(const Leaf *l) { int v = geti(l->o, ID("Visibility"), 0); return v == 1 ? 0 : v == 2 ? 2 : 1; }      /* 0: not there, 2: only its room */
 static void inner(const Leaf *l, const Leaf *k, float *pad) { for (int i = 0; i < 4; i++) pad[i] = k->place[i] * SCALE; (void)l; }
@@ -64,7 +64,7 @@ static void within(float *a, float *b, float want, int how) { float w = *b - *a;
 static void places(Pane *w, const float *box) {
     if (w->n) memcpy(w->leaf[0].box, box, 16);
     for (int i = 0; i < w->n; i++) {
-        Leaf *u = &w->leaf[i]; if (u->gone) continue; u->last = u->box[2] - u->box[0]; if (u->sub) { places(u->sub, u->box); continue; } if (u->kind == W_TEXT) continue; int along = u->kind == W_H ? 0 : 1; float fixed = 0, shares = 0, at = u->box[along];
+        Leaf *u = &w->leaf[i]; if (u->gone) continue; if (u->kind != W_TEXT || i == 0 || w->leaf[u->up].kind == W_CANVAS) u->last = u->box[2] - u->box[0]; if (u->sub) { places(u->sub, u->box); continue; } if (u->kind == W_TEXT) continue; int along = u->kind == W_H ? 0 : 1; float fixed = 0, shares = 0, at = u->box[along];
         if (u->kind == W_V || u->kind == W_H) { for (int j = i + 1; j < w->n; j++) { Leaf *l = &w->leaf[j]; if (l->up != i || l->gone) continue; shares += l->place[4]; fixed += (l->place[along] + l->place[along + 2]) * SCALE + (l->place[4] ? 0 : l->want[along]); } }
         float spare_ = fmaxf(0, u->box[along + 2] - u->box[along] - fixed);
         for (int j = i + 1; j < w->n; j++) {
@@ -74,7 +74,7 @@ static void places(Pane *w, const float *box) {
                 float size = l->automatic ? l->want[k] : p[k + 2] * SCALE; b[k] = a + p[k] * SCALE - p[8 + k] * size; b[k + 2] = b[k] + size; }
             else {
                 float pad[4]; inner(u, l, pad); memcpy(b, u->box, 16); int kind = u->kind; if (kind == W_V || kind == W_H) { float size = l->place[4] ? spare_ * l->place[4] / shares : l->want[along]; b[along] = at; b[along + 2] = at + size + pad[along] + pad[along + 2]; at = b[along + 2]; }
-                for (int k = 0; k < 2; k++) { b[k] += pad[k]; b[k + 2] -= pad[k + 2]; within(&b[k], &b[k + 2], l->want[k], k ? l->down : l->across); }
+                for (int k = 0; k < 2; k++) { b[k] += pad[k]; b[k + 2] -= pad[k + 2]; if (!k && l->kind == W_TEXT) l->last = b[2] - b[0]; within(&b[k], &b[k + 2], l->want[k], k ? l->down : l->across); }
             }
         }
     }

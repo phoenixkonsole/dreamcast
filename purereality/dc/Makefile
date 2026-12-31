@@ -35,7 +35,7 @@ play-disc: $(B)/play.elf
 # a level of a game with its own Blueprints (convert/game.py): make live-disc SCENE=file.prs LOGIC=file.prg [SCRIPT=PILOT.TXT]
 # or several levels, the first one begins: make live-disc LEVELS="--level Menu menu --level Map1 map1" for menu.prs, menu.prg ...
 live: $(B)/live.elf
-$(B)/live.elf: $(B)/live.o $(B)/game.o $(B)/scene.o $(B)/stage.o
+$(B)/live.elf: $(B)/live.o $(B)/noise.o $(B)/game.o $(B)/scene.o $(B)/stage.o
 	kos-cc -o $@ $^ -lm
 	@sh-elf-size $@
 live-disc: $(B)/live.elf

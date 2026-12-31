@@ -100,6 +100,9 @@ class Loader:
     def supply(self, classes: dict):
         """Classes that a game has in C++, written again with logic.py: name -> Class. Before anything is loaded."""
         self.logic.update(classes)
+        for c in classes.values():
+            if c.package:
+                self.packages.setdefault(c.package.name, c.package)
 
     def find(self, path: str) -> str | None:
         """/Game/Maps/Level1 -> the file of that package."""
@@ -191,7 +194,15 @@ class Loaded:
                 out.append(Variable(self.package.exports[n - 1].name, kind, struct.unpack_from("<Q", b, at + 4)[0], detail))
             return out
         body = self.body(i)
-        for at in (10, 16, 20):                 # behind: no properties (short form since 4.25: 2 bytes), no id, (next), derived from
+        behind = []
+        if self.kind(i).endswith("BlueprintGeneratedClass"):        # may have values of its own before all that, such as what builds its parts
+            try:
+                r = Reader(body)
+                self._tags(r)
+                behind = [r.at + 4, r.at + 8, r.at + 12]
+            except (PakError, struct.error):
+                pass
+        for at in (10, 16, 20, *behind):        # behind: no properties (short form since 4.25: 2 bytes), no id, (next), derived from
             for complete in (True, False):      # for a class more follows the variables, for a function its code
                 try:
                     r = Reader(body, at)

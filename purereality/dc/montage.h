@@ -34,8 +34,9 @@ static int montmix(const Piece *p, Mix *x, int n) {
     const Anim *m = p->play; const Segment *s = segmentat(m->mont, m->mtime); if (!s) return n; int move = (int16_t)(s->move[2 * p->figure] | s->move[2 * p->figure + 1] << 8); if (move < 0) return n; float w = m->mblend; if (n == 0) w = 1; if (n == 4) n = 3;
     float sum = 0; for (int i = 0; i < n; i++) sum += x[i].weight; for (int i = 0; i < n; i++) x[i].weight *= (1 - w) / fmaxf(sum, 1e-3f); x[n].move = move; x[n].time = inmove(s, m->mtime); x[n].weight = w; if (w > .999f) { x[0] = x[n]; return 1; } return n + 1;
 }
+static void montsays(Anim *m, int what, int name) { if (!m->proxy) return; Val v = zero(T_NAME); v.i = name; tell(m->proxy, what, &v, 1); }
 static void montnotify(Anim *m, const uint8_t *told, float a, float b) {
-    if (!*told) return; const uint8_t *q = told + 9; int n = *q++; Obj *who = m->o ? m->o : m->p->a->o; while (n--) { float t = gf(&q); int name = g2(&q), s = (int16_t)g2(&q); if (t > a && t <= b) { if (s >= 0 && game.sound) game.sound(s, 1); happen(who, name, NULL, 0); } }
+    if (!*told) return; const uint8_t *q = told + 9; int n = *q++; Obj *who = m->o ? m->o : m->p->a->o; while (n--) { float t = gf(&q); int name = g2(&q), s = (int16_t)g2(&q); if (t > a && t <= b) { if (s >= 0 && game.sound) game.sound(s, 1); happen(who, name, NULL, 0); if (m->proxy) { const char *w = pr_name(name); int k = strncmp(w, "AnimNotify_", 11) ? name : name_id(w + 11); montsays(m, ID("OnNotifyBegin"), k < 0 ? name : k); } } }
 }
 static int sectionat(const Montage *m, float t) { int k = -1; for (int i = 0; i < m->nsections; i++) { const uint8_t *q = m->section + 7 * i + 2; if (gf(&q) <= t + 1e-4f) k = i; } return k; }
 static float sectionstart(const Montage *m, int i) { const uint8_t *q = m->section + 7 * i + 2; return gf(&q); }
@@ -44,13 +45,15 @@ static void monttick(Piece *p, float dt) {
     if (part >= 0) { next = (int8_t)k->section[7 * part + 6]; for (int i = 0; i < k->nsections; i++) { float s = sectionstart(k, i); if (s > m->mtime + 1e-4f && s < end) end = s; } }
     m->mtime += dt * m->mrate; const Segment *s = segmentat(k, m->mtime); if (s) montnotify(m, s->told, was < 0 ? -1 : inmove(s, was), inmove(s, fminf(m->mtime, end))); if (m->mont != k) return; montnotify(m, k->told, was, fminf(m->mtime, end)); if (m->mont != k) return;
     if (m->mtime >= end) { if (next >= 0) m->mtime = sectionstart(k, next) + (m->mtime - end); else { m->mtime = end; m->mout = 1; } } else if (next < 0 && end - m->mtime < k->out * m->mrate) m->mout = 1;
+    if (m->mout && !m->told_) { m->told_ = 1; montsays(m, ID("OnBlendOut"), 0); if (m->mont != k) return; }
     m->mblend += m->mout ? -dt / fmaxf(k->out, .01f) : dt / fmaxf(k->in, .01f); if (m->mblend > 1) m->mblend = 1;
-    if (m->mout && m->mblend <= 0) { m->mont = NULL; m->mblend = 0; Obj *who = m->o; if (who) { Val v[2] = { zero(T_NONE), yes(0) }; tell(who, ID("OnMontageEnded"), v, 2); } }
+    if (m->mout && m->mblend <= 0) { m->mont = NULL; m->mblend = 0; Obj *who = m->o, *q = m->proxy; m->proxy = NULL; if (q) { Val v = zero(T_NAME); tell(q, ID("OnCompleted"), &v, 1); q->begun = 0; } if (who) { Val v[2] = { zero(T_NONE), yes(0) }; tell(who, ID("OnMontageEnded"), v, 2); } }
     for (int i = 0; i < p->a->nparts; i++) if (p->a->part[i]->up == p && p->a->part[i]->bone >= 0) touch(p->a->part[i]);
 }
 static float startmontage(Piece *p, const Obj *o, float rate, int section) {
     if (!p || !p->play || !o || o->kind != K_ASSET || !o->thing || ((typeof(things))o->thing)->what != 4) return 0; int i = ((typeof(things))o->thing)->i; if (i < 0 || i >= nmontages || !montages[i].nsegments) return 0; Anim *m = p->play; if (!m->mont) m->mblend = 0;
-    m->mont = &montages[i]; m->mtime = 0; m->mrate = rate > 0 ? rate : 1; m->mout = m->said = 0; if (section > 0) for (int k = 0; k < m->mont->nsections; k++) { const uint8_t *q = m->mont->section + 7 * k; if (g2(&q) == section) m->mtime = sectionstart(m->mont, k); } return m->mont->length / m->mrate;
+    if (m->mont && m->proxy) { Obj *q = m->proxy; montsays(m, ID("OnInterrupted"), 0); q->begun = 0; if (m->proxy == q) m->proxy = NULL; }
+    m->told_ = 0; m->mont = &montages[i]; m->mtime = 0; m->mrate = rate > 0 ? rate : 1; m->mout = m->said = 0; if (section > 0) for (int k = 0; k < m->mont->nsections; k++) { const uint8_t *q = m->mont->section + 7 * k; if (g2(&q) == section) m->mtime = sectionstart(m->mont, k); } return m->mont->length / m->mrate;
 }
 /* a body nobody moves any more. Limbs fall one by one, if they are known; anything else tips over as a whole */
 static void limp_(Piece *p, float dt) { if (p->rag) { ragtick(p, dt); return; } if (p->limp == 1 && (p->rag = ragbegin(p))) { p->limp = 2; ragtick(p, dt); return; } if (p->limp > 90) return; int d = (int)(dt * 220) + 1; if (p->limp + d > 91) d = 91 - p->limp; p->limp += d; p->turn[2] += d; tellplace(p); }

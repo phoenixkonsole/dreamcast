@@ -1,6 +1,11 @@
 /* More functions of the engine. Belongs to game.c. (c) 2026 Pascal Papara, GPL v3 */
 static Piece *body(Obj *o) { Piece *p = PART(o); if (p) return p; if (o && o->kind == K_ANIM && o->thing) return ((Anim *)o->thing)->p; Actor *a = ACTOR(o); for (int i = 0; a && i < a->nparts; i++) if (a->part[i]->play && !a->part[i]->o->gone) return a->part[i]; return NULL; }
 #define ASSETOF(v) ((v)->t == T_OBJ ? (v)->o : NULL)
+G(CreateProxyObjectForPlayMontage, 2) static Obj *pool[32]; static int npool; Obj *o = NULL; OBJ(NULL) Piece *p = a[0]->o && a[0]->o->kind == K_PART ? (Piece *)a[0]->o->thing : NULL; int c = ID("PlayMontageCallbackProxy");
+    for (int i = 0; i < npool; i++) if (!pool[i]->begun) o = pool[i];
+    if (!o) { o = thing(class_(c), c, K_ASSET, NULL); if (!o) return; if (npool < 32) pool[npool++] = o; }
+    static const char *const says[5] = { "OnCompleted", "OnBlendOut", "OnInterrupted", "OnNotifyBegin", "OnNotifyEnd" }; for (int i = 0; i < 5; i++) { Val *v = var(o, name_id(says[i])); if (v && v->t == T_ARR && v->a) v->a->n = 0; }
+    if (startmontage(p, ASSETOF(a[1]), n > 2 ? F(2) : 1, n > 4 ? a[4]->i : 0) > 0) { o->begun = 1; p->play->proxy = o; } OBJ(o) }
 G(PlayAnimMontage, 1) FLT(startmontage(body(me), ASSETOF(a[0]), n > 1 ? F(1) : 1, n > 2 ? a[2]->i : 0)) } G(Montage_Play, 1) FLT(startmontage(body(me), ASSETOF(a[0]), n > 1 ? F(1) : 1, 0)) }
 G(StopAnimMontage, 0) Piece *p = body(me); if (p && p->play && p->play->mont) p->play->mout = 1; } G(Montage_Stop, 0) Piece *p = body(me); if (p && p->play && p->play->mont) p->play->mout = 1; }
 G(Montage_JumpToSection, 1) Piece *p = body(me); const Montage *m = p && p->play ? p->play->mont : NULL; for (int k = 0; m && k < m->nsections; k++) { const uint8_t *q = m->section + 7 * k; if (g2(&q) == a[0]->i) p->play->mtime = sectionstart(m, k); } }
