@@ -137,13 +137,26 @@ def unpack(path: str) -> dict[str, bytes]:
         raise DataError(f"{os.path.basename(path)}: {e}") from None
 
 
+def same_case(files: dict[str, bytes]) -> dict[str, bytes]:
+    """an Amiga does not tell A from a: a folder that is spelled in two ways is one, of two files with one name the last counts"""
+    names: dict[str, str] = {}
+    out = {}
+    for path, data in files.items():
+        parts, place = [], ""
+        for part in path.split("/"):
+            place += "/" + part.lower()
+            parts.append(names.setdefault(place, part))
+        out["/".join(parts)] = data
+    return out
+
+
 def boots(files: dict[str, bytes]) -> bool:
     return any(p.lower() == "s/startup-sequence" for p in files)
 
 
 def make_disc(files: dict[str, bytes], target: str, name: str, start: str | None = None, workbench: bool = False) -> str:
     """writes the CD; returns the program it starts"""
-    files = {p.strip("/"): d for p, d in files.items() if p.strip("/") and ".." not in p.split("/")}
+    files = same_case({p.strip("/"): d for p, d in files.items() if p.strip("/") and ".." not in p.split("/")})
     if not boots(files):
         start = start or program(files, name)
         if not start or start not in files:

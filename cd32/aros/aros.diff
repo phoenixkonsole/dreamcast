@@ -79,9 +79,27 @@ index f4ed8947..74d8f23f 100644
              /* CD32 Kickstart consumes word-sized track arguments. Legacy
               * callers may initialise only the low words of these fields. */
 diff --git a/arch/m68k-amiga/expansion/configchain.c b/arch/m68k-amiga/expansion/configchain.c
-index b2f12c1f..b774e01b 100644
+index b2f12c1f..cba46800 100644
 --- a/arch/m68k-amiga/expansion/configchain.c
 +++ b/arch/m68k-amiga/expansion/configchain.c
+@@ -23,7 +23,7 @@ struct mbChunkNode
+     struct MinNode              bmc_Node;
+     const char                  *bmc_TypeStr;
+     ULONG                       bmc_TypeFlags;
+-    APTR                        *bmc_Start;
++    APTR                        bmc_Start;
+     ULONG                       bmc_Size;
+     BYTE                        bmc_Prio;
+ };
+@@ -339,7 +339,7 @@ static void addmergedchunks(struct MinList *chunkList)
+                                                                                    ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start,
+                                                                                    (IPTR)((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start + ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size));
+                 ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start = currChunk->bmc_Start;
+-                ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size = currChunk->bmc_Size;
++                ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size += currChunk->bmc_Size;
+                 Remove(&currChunk->bmc_Node);
+                 FreeMem(currChunk, sizeof(struct mbChunkNode));
+             }
 @@ -440,7 +440,7 @@ static void detectexpram(struct ExpansionBase *ExpansionBase)
                      }
                      else
@@ -91,6 +109,35 @@ index b2f12c1f..b774e01b 100644
                  }
              }
              configDev->cd_Flags |= CDF_PROCESSED;
+diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+index 02bc6895..08d52ec0 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
++++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+@@ -290,6 +290,9 @@ VOID resetmode(struct amigavideo_staticdata *csd)
+     custom->copjmp2 = 0;
+ 
+     resetcustom(csd);
++    /* As on the original system bitplane DMA stays on without a picture: programs
++     * that bring their own copper list after LoadView(NULL) count on it. */
++    custom->dmacon = 0x8100;
+ }
+ 
+ static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
+diff --git a/arch/m68k-amiga/hidd/amigavideo/startup.c b/arch/m68k-amiga/hidd/amigavideo/startup.c
+index 5f321b16..21e674fd 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/startup.c
++++ b/arch/m68k-amiga/hidd/amigavideo/startup.c
+@@ -50,6 +50,10 @@ static int AmigaVideo_Init(LIBBASETYPEPTR LIBBASE)
+ 
+     D(bug("[AmigaVideo] %s: AddDisplayDriver() result: %u\n", __func__, err);)
+ 
++    /* A CD32 has no SetPatch to call: its own ROM lets the programs see and use AGA. */
++    if (!err)
++        SetChipRev(SETCHIPREV_BEST);
++
+     return err ? FALSE : TRUE;
+ }
+ 
 diff --git a/rom/exec/alert.c b/rom/exec/alert.c
 index 19b85ed3..e874b737 100644
 --- a/rom/exec/alert.c

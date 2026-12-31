@@ -33,4 +33,8 @@ jit-test: $(OUT)/mu/m68kops.h
 	@mkdir -p ../../build/cd32-jit
 	sh4-linux-gnu-gcc -static -DCD32_JIT -DRAM_SIZE=0x20000 -O2 -w -std=gnu11 -I../sys -I$(MU) -I$(OUT)/mu -o ../../build/cd32-jit/test jit_test.c $(MU)/m68kcpu.c $(OUT)/mu/m68kops.c -lm
 	qemu-sh4-static ../../build/cd32-jit/test $(JT)
-.PHONY: all clean sh4 jit-test
+# what the AGA chips show
+picture-test: $(addprefix $(OUT)/h/,$(addsuffix .o,$(SYS) m68kcpu m68kops))
+	$(CC) $(CF) $(LF) -o $(OUT)/picture-test picture_test.c $^ $(LZ) -lm
+	$(OUT)/picture-test
+.PHONY: all clean sh4 jit-test picture-test

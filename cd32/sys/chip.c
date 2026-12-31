@@ -282,6 +282,7 @@ static void sprites_fetch(void)
         }
         if (vpos == s->vstart) s->dma = 1;
         if (!s->dma) continue;
+        if ((C.fmode & 0x8000) && (s->pos & 0x80) && ((vpos ^ s->vstart) & 1) && s->w) { s->armed = 1; continue; }     /* SSCAN2: every line twice */
         memcpy(s->a, p, (size_t)n); memcpy(s->b, p + n, (size_t)n);
         s->w = (uint8_t)n; s->armed = 1;
         s->pt += (uint32_t)n * 2;
@@ -318,10 +319,11 @@ static void bpl_begin(void)
 }
 static void bpl_end(void)
 {
-    int i;
+    int i, m[2] = { C.bpl1mod, C.bpl2mod };
     if (!L.bpl) bpl_begin();
     L.bpl = 2;
-    for (i = 0; i < L.planes; i++) C.bplpt[i] = L.pt[i] + (uint32_t)L.bytes + (uint32_t)(int32_t)(i & 1 ? C.bpl2mod : C.bpl1mod);
+    if (C.fmode & 0x4000) m[0] = m[1] = m[(C.diwstrt >> 8 ^ vpos) & 1];      /* BSCAN2: one for this line, the other for the next: every line twice */
+    for (i = 0; i < L.planes; i++) C.bplpt[i] = L.pt[i] + (uint32_t)L.bytes + (uint32_t)m[i & 1];
 }
 /* before something at h changes that a fetch depends on */
 static void fetches(int h)
@@ -349,7 +351,7 @@ void chip_line(void)
         intreq_set(INT_VERTB);
     }
     L.bpl = L.spr_done = 0; L.n = 0; L.planes = 0; L.end = 0;
-    if (vpos < 2) L.window = 0;
+    if (!vpos) L.window = 0;
     ev_set(EV_LINE, line_at + LINE_CCK);
 }
 

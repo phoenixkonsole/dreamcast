@@ -119,3 +119,9 @@ def test_what_the_system_brings_along():
     names = {n.lower() for n in cd32.system()}
     assert {"libs/asl.library", "libs/reqtools.library", "libs/amos.library", "c/assign", "c/wbrun"} <= names
     assert cd32.OPEN_WB[:4] == cd32.HUNK and len(cd32.OPEN_WB) % 4 == 0
+
+
+def test_a_folder_spelled_in_two_ways_is_one(tmp_path):
+    files = {"Game/Game": PROGRAM, "game/data/one": b"1", "GAME/Data/two": b"2", "Game.info": b"i", "game/GAME": PROGRAM * 2}
+    assert cd32.same_case(files) == {"Game/Game": PROGRAM * 2, "Game/data/one": b"1", "Game/data/two": b"2", "Game.info": b"i"}
+    assert cd32.make_disc(files, str(tmp_path / "x.iso"), "Game") == "Game/Game"

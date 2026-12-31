@@ -32,10 +32,22 @@ void lisa_reset(void)
     R.con3 = 0x0C00; R.con4 = 0x0011;
     fb_y0 = FB_H; fb_y1 = 0; fb_x0 = XN; fb_x1 = 0;
 }
+/* twelve bits of a colour come in: the high ones, which fill the low ones too, or the low ones */
+static inline uint32_t mixed(uint32_t old, unsigned v, unsigned low)
+{
+    uint32_t c = (v & 0xF00) << 8 | (v & 0xF0) << 4 | (v & 15);
+    return low ? c | (old & 0xF0F0F0) : c | c << 4;
+}
+/* a colour read back, with what the line at work has changed so far */
 uint32_t lisa_color(unsigned r)
 {
-    if (!(R.con2 & 0x100)) return 0xFFFF;
-    { uint32_t c = R.rgb[(r - 0x180) / 2 + (R.con3 >> 13) * 32]; if (R.con3 & 0x200) return (c >> 8 & 0xF00) | (c >> 4 & 0xF0) | (c & 15); return (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); }
+    unsigned con2 = R.con2, con3 = R.con3, at; uint32_t c; int i;
+    for (i = 0; i < L.n; i++) if (L.e[i].r == 0x104) con2 = L.e[i].v; else if (L.e[i].r == 0x106) con3 = L.e[i].v;
+    if (!(con2 & 0x100)) return 0xFFFF;
+    at = (r - 0x180) / 2 + (con3 >> 13) * 32; c = R.rgb[at];
+    { unsigned k = R.con3; for (i = 0; i < L.n; i++) if (L.e[i].r == 0x106) k = L.e[i].v; else if (L.e[i].r == r && k >> 13 == con3 >> 13) c = mixed(c, L.e[i].v, k & 0x200); }
+    if (con3 & 0x200) return (c >> 8 & 0xF00) | (c >> 4 & 0xF0) | (c & 15);
+    return (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15);
 }
 /* colours that change their places must give another sum */
 static inline uint32_t SUM(unsigned i, uint32_t c) { uint32_t x = (c + 1 + (i << 24)) * 0x9E3779B1u; x ^= x >> 16; return x * 0x85EBCA6Bu; }
@@ -43,8 +55,7 @@ static void apply(unsigned r, unsigned v)
 {
     if (r >= 0x180 && r < 0x1C0) {
         unsigned i = (r - 0x180) / 2 + (R.con3 >> 13) * 32;
-        uint32_t c = (v & 0xF00) << 8 | (v & 0xF0) << 4 | (v & 15);
-        if (R.con3 & 0x200) c |= R.rgb[i] & 0xF0F0F0; else c |= c << 4;
+        uint32_t c = mixed(R.rgb[i], v, R.con3 & 0x200);
         if (R.rgb[i] != c) {
             R.sum += SUM(i, c) - SUM(i, R.rgb[i]);
             R.rgb[i] = c; R.c565[i] = to565(c);
@@ -62,10 +73,9 @@ static void apply(unsigned r, unsigned v)
     }
 }
 /* a sprite register, at pixel x */
-static void show(int n, int x)
+static void show_at(int n, int at, int x)
 {
     rsprite *s = &R.s[n];
-    int at = (s->pos & 255) << 1 | (s->ctl & 1);
     if (!s->armed || at >= x || at < s->shown * 2 || nvis >= 32) return;
     {
         shown *o = &vis[nvis++];
@@ -73,12 +83,20 @@ static void show(int n, int x)
     }
 }
 static uint16_t shown_to[8];
+/* the sprite as it stands, between the last change and x. With SSCAN2 the highest bit of its place is not compared:
+ * it appears twice, 256 pixels apart */
+static void show(int n, int x)
+{
+    int at = (R.s[n].pos & 255) << 1 | (R.s[n].ctl & 1);
+    if (C.fmode & 0x8000) { at &= 255; if (at >= shown_to[n]) show_at(n, at, x); at += 256; }
+    if (at >= shown_to[n]) show_at(n, at, x);
+}
 static void sprite_write(unsigned r, unsigned v, int x)
 {
     int n = (r - 0x140) >> 3;
     rsprite *s = &R.s[n];
     s->shown = 0;
-    { int at = (s->pos & 255) << 1 | (s->ctl & 1); if (at >= shown_to[n]) show(n, x); }
+    show(n, x);
     shown_to[n] = (uint16_t)x;
     switch (r & 7) {
     case 0: s->pos = (uint16_t)v; break;
@@ -348,7 +366,7 @@ void lisa_line(void)
                 if (i == L.n) break;
                 { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, L.e[i].h * 2); else apply(g, L.e[i].v); }
             }
-            for (i = 0; i < 8; i++) { int at = (R.s[i].pos & 255) << 1 | (R.s[i].ctl & 1); if (R.s[i].armed && at >= shown_to[i]) show(i, 2000); }
+            for (i = 0; i < 8; i++) show(i, 2000);
             if (nvis) sprites_draw(out, r, 0, wx0, wx1);
             used_area(y); video_line(y, r, LINE);
             return;
@@ -430,7 +448,7 @@ void lisa_line(void)
             from = to;
         }
     }
-    for (i = 0; i < 8; i++) { int at = (R.s[i].pos & 255) << 1 | (R.s[i].ctl & 1); if (R.s[i].armed && at >= shown_to[i]) show(i, 2000); }
+    for (i = 0; i < 8; i++) show(i, 2000);
     if (nvis) sprites_draw(out, r, have, L.window ? wx0 : 0, L.window ? wx1 : 0);
     video_line(y, r, LINE);
 }
