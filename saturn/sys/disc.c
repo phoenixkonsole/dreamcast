@@ -12,6 +12,12 @@ static int start(const char *path) { return disc_open(&disc) || memcmp(disc.id, 
 static void end(void) { disc_music_stop(); }
 static int status(void) { return disc_tray(); }
 
+/* A disc made from the first file of an image alone has lost its music. Some programs look whether it is there: Sega Rally starts again
+ * and again without it. So a disc without any has 98 tracks of a minute of silence, at a place no disc reaches */
+#define SILENT 0x80000
+#define MINUTE (60 * 75)
+static int no_music(void) { return disc.tracks == 1 && disc.track[0].control & 0x40 && disc.track[0].number == 1; }
+
 static s32 toc(u32 *t) {
 	memset(t, 0xFF, 102 * 4);
 	for (int i = 0; i < disc.tracks; i++) t[disc.track[i].number - 1] = disc.track[i].control << 24 | disc.track[i].fad;
@@ -19,6 +25,10 @@ static s32 toc(u32 *t) {
 	t[99] = a->control << 24 | a->number << 16;
 	t[100] = b->control << 24 | b->number << 16;
 	t[101] = b->control << 24 | disc.leadout;
+	if (no_music()) {
+		for (int i = 0; i < 98; i++) t[i + 1] = 0x01u << 24 | (SILENT + i * MINUTE);
+		t[100] = 0x01u << 24 | 99 << 16; t[101] = 0x01u << 24 | (SILENT + 98 * MINUTE);
+	}
 	return 102 * 4;
 }
 static void msf(u32 fad, u8 *m, u8 *s, u8 *f) { *m = fad / 4500; *s = fad / 75 % 60; *f = fad % 75; }
@@ -49,6 +59,7 @@ static int read_sector(u32 fad, void *to) {
 		return 1;
 	}
 	if (music) { disc_music_stop(); music = 0; }
+	if (fad >= SILENT && no_music()) { memset(p, 0, 2352); return 1; }
 	if (!t)                                     /* the gap before a track of music is silence, not data */
 		for (int i = 0; i < disc.tracks; i++) if (disc.track[i].fad > fad) {
 			if (disc.track[i].control & 0x40) break;
