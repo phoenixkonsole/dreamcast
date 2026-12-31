@@ -1,0 +1,18 @@
+Bloom!, a PlayStation emulator for the Dreamcast, by Paul Cercueil, GPL v2 (COPYING)
+
+  https://github.com/pcercuei/bloom
+  commit dafffa5611b0564d61878303ad10ceede04640fd
+
+Here are the parts that Bloom takes from others, as they are in its repository:
+
+  pcsx/       PCSX-ReARMed, https://github.com/notaz/pcsx_rearmed, GPL v2 or later
+  lightrec/   the recompiler by Paul Cercueil, https://github.com/pcercuei/lightrec, LGPL v2.1 or later
+  lightning/  GNU Lightning, LGPL v3 or later (licences/)
+  openbios/   OpenBIOS of PCSX-Redux, https://github.com/grumpycoders/pcsx-redux, MIT (openbios/LICENSE):
+              a free replacement for the BIOS, not that of Sony
+  zlib/       zlib
+
+Bloom's own source files that are used are in playstation/sys: copy32.s, dynload.c, emu.h, mmap.c, platform.c,
+plugins.c, pvr.c, pvr.h. Left out: its menu, sound, disc drive, memory cards, input and CMake files, CHD images
+and the parts of PCSX-ReARMed for other machines.
+Changes for this repository are in the git history after the commit of the import.

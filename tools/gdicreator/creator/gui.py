@@ -682,6 +682,7 @@ class App(tk.Tk):
         elif kind == "done" and made:
             note = {"browser": "", "dullsville": "", "spaltzeit": "", "stuntrally": "", "torcs": "", "redline": "" if not self.used else tr("Only for you: the image contains game data."),
                     "sodium": "" if not self.used else tr("Only for you: the image contains game data."),
+                    "playstation": "" if not self.used else tr("Only pass on images with software that you may pass on."),
                     "saturn": "" if not self.used else tr("Only for you: the image contains game data."),
                     **dict.fromkeys(("qrx", "nintendont"), tr("Only pass on images with software that you may pass on."))}.get(
                         key, tr("Only for you: the image contains game data."))

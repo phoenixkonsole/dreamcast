@@ -35,6 +35,27 @@ GERMAN = {
         "Diese Spiele sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
     "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs":
         "Disc mit dem Emulator {} in diesem Ordner erstellen; GAMEDATA ist ein ROM oder ein Ordner mit ROMs",
+    # PlayStation
+    "Your PlayStation discs and homebrew on the Dreamcast": "Deine PlayStation-Discs und Homebrew auf der Dreamcast",
+    "An emulator with a recompiler, pictures by the PowerVR and sound by the AICA. It needs no BIOS: OpenBIOS comes along. Put one disc or a "
+    "folder full of discs and homebrew programs on the disc: with several there is a list, and games with several discs can be changed "
+    "while they run. A disc without a game takes CDs of the PlayStation. Not every game runs, and not every one at full speed.":
+        "Ein Emulator mit Recompiler, Bildern vom PowerVR und Ton vom AICA. Er braucht kein BIOS: OpenBIOS ist dabei. Bring eine Disc oder "
+        "einen Ordner voller Discs und Homebrew mit: Bei mehreren gibt es eine Liste, und bei Spielen mit mehreren Discs lässt sich im Spiel "
+        "wechseln. Eine Disc ohne Spiel nimmt CDs der PlayStation. Nicht jedes Spiel läuft, und nicht jedes mit vollem Tempo.",
+    "Images of your PlayStation discs (CUE, CCD, ISO) or homebrew (PS-X EXE), also a whole folder":
+        "Images deiner PlayStation-Discs (CUE, CCD, ISO) oder Homebrew (PS-X EXE), auch ein ganzer Ordner",
+    "Discs": "Discs",
+    "No game: open the lid and put in a CD of the PlayStation": "Ohne Spiel: Deckel öffnen und eine CD der PlayStation einlegen",
+    "{} is not the image of a PlayStation disc.": "{} ist kein Image einer PlayStation-Disc.",
+    "There is no room for the music tracks of {}.": "Für die Musikspuren von {} ist kein Platz.",
+    "PlayStation disc: {}": "PlayStation-Disc: {}",
+    "PlayStation program: {}": "PlayStation-Programm: {}",
+    "Nothing for the PlayStation was found here. It can be CUE with BIN, CCD with IMG, an ISO file, a program (PS-X EXE), or a folder with such files.":
+        "Hier wurde nichts für die PlayStation gefunden. Möglich sind CUE mit BIN, CCD mit IMG, eine ISO-Datei, ein Programm (PS-X EXE) oder ein Ordner damit.",
+    "Reading the PlayStation software": "Lese die PlayStation-Software",
+    "This is too much for a CD-R. A GDI image has room for more, or choose fewer discs.":
+        "Das ist zu viel für eine CD-R. Ein GDI-Image hat Platz für mehr, oder wähle weniger Discs.",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "

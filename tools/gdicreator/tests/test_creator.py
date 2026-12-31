@@ -148,7 +148,7 @@ def test_every_text_is_translated():
     from creator import catalog, lang
     folder = os.path.dirname(os.path.abspath(lang.__file__))
     used = set()
-    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
+    for path in [os.path.join(folder, f) for f in ("build.py", "image.py", "gui.py", "catalog.py", "demo.py", "tdm.py", "browser.py", "qrx.py", "games.py", "playstation.py", "sam.py", "cromag.py", "descent3.py", "et.py", "rtcw.py", "quake2.py", "avp.py", "crazytaxi3.py", "kingpin.py", "renegade.py", "mohaa.py", "spearhead.py", "jedi.py", "jk2.py", "ja.py", "redline.py", "saturn.py", "nintendont.py", "sodium.py", "racer.py", "speeddreams.py")] + [os.path.join(folder, "..", "gdicreator.py")]:
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):

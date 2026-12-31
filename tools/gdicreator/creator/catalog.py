@@ -134,6 +134,12 @@ ENTRIES = (
           "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
           0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
+    Entry("playstation", "PlayStation", SYSTEM, "Your PlayStation discs and homebrew on the Dreamcast",
+          "An emulator with a recompiler, pictures by the PowerVR and sound by the AICA. It needs no BIOS: OpenBIOS comes along. Put one disc or a "
+          "folder full of discs and homebrew programs on the disc: with several there is a list, and games with several discs can be changed "
+          "while they run. A disc without a game takes CDs of the PlayStation. Not every game runs, and not every one at full speed.",
+          0, "Images of your PlayStation discs (CUE, CCD, ISO) or homebrew (PS-X EXE), also a whole folder", "Discs", bare=True,
+          alone="No game: open the lid and put in a CD of the PlayStation", files="*.cue *.ccd *.iso *.img *.bin *.exe *.zip"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
