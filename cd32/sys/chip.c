@@ -1,0 +1,464 @@
+/* Agnus and Lisa: interrupts, copper, blitter, and when what is fetched. The picture itself: lisa.c. */
+#include "cd32.h"
+#include "chip.h"
+#ifdef CD32_TRACE
+#include <stdio.h>
+#include <stdlib.h>
+#endif
+uint16_t dmacon, intena, intreq, adkcon;
+int vpos, lines = 313, lof = 1;
+uint32_t line_at;
+chip_regs C;
+line_log L;
+static uint16_t serper;
+static uint8_t blt_busy;
+static uint32_t blt_end;
+static int hpos(void) { int h = (int)(now() - line_at); return h < 0 ? 0 : h > LINE_CCK - 1 ? LINE_CCK - 1 : h; }
+
+/* ---------------------------------------------------------------- interrupts */
+void irq_update(void)
+{
+    static const uint8_t lev[14] = { 1, 1, 1, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6 };
+    unsigned p = intreq & intena & 0x3FFF;
+    int l = 0;
+    if (p && (intena & 0x4000)) l = lev[31 - __builtin_clz(p)];
+    cpu_ipl(l);
+}
+void intreq_set(int bit) { intreq |= (uint16_t)(1u << bit); irq_update(); }
+
+/* ---------------------------------------------------------------- the copper */
+static struct { uint32_t pc, at; uint8_t on, skip, danger; } cop;
+static void cop_next(uint32_t at) { cop.at = at; ev_set(EV_COP, at); }
+static void cop_start(int which) { cop.pc = which ? C.cop2lc : C.cop1lc; cop.on = 1; cop.skip = 0; cop_next(now() + 4); }
+/* when does the beam reach this? from line v, position h; 0: not in this frame */
+static int cop_reach(int v, int h, unsigned w1, unsigned w2, uint32_t *at)
+{
+    int vp = w1 >> 8, hp = w1 & 0xFE, vm = (w2 >> 8 & 0x7F) | 0x80, hm = w2 & 0xFE, first = v;
+    for (; v < lines; v++, h = 0) {
+        int bv = v & 255 & vm, wv = vp & vm;
+        if (bv > wv) { *at = line_at + (uint32_t)((v - first) * LINE_CCK + h); return 1; }
+        if (bv < wv) {
+            if (vm == 0xFF) { int to = v - (v & 255) + wv; if (to > v) v = to - 1; }
+            continue;
+        }
+        for (h = (h + 1) & ~1; h < 0xE4; h += 2) if ((h & hm) >= (hp & hm)) { *at = line_at + (uint32_t)((v - first) * LINE_CCK + h); return 1; }
+    }
+    return 0;
+}
+/* All the copper does up to the end of this line happens at once; the writes carry their times. */
+void copper_event(void)
+{
+    uint32_t end = line_at + LINE_CCK, t = cop.at;
+    if ((int32_t)(t - clk) < 0) t = clk;
+    while (cop.on) {
+        unsigned w1, w2;
+        if ((dmacon & 0x280) != 0x280) { cop.at = t; return; }  /* goes on when the DMA does */
+        if ((int32_t)(t - end) >= 0) { cop_next(t); return; }
+        w1 = rd16(ram + CHIPA(cop.pc)); w2 = rd16(ram + CHIPA(cop.pc + 2)); cop.pc += 4;
+        if (!(w1 & 1)) {                                        /* MOVE */
+            unsigned r = w1 & 0x1FE;
+            t += 4;
+            if (cop.skip) { cop.skip = 0; continue; }
+            if (r < 0x80 && !(cop.danger && r >= 0x40)) { cop.on = 0; return; }
+            if (r == 0x88 || r == 0x8A) { cop.pc = r == 0x88 ? C.cop1lc : C.cop2lc; t += 2; continue; }
+            chip_write(r, w2, (int)(t - line_at));
+            continue;
+        }
+        {
+            uint32_t at;
+            int h = (int)(t - line_at);
+            if (!(w2 & 0x8000) && blt_busy && (int32_t)(blt_end - t) > 0) {     /* also waits for the blitter */
+                if (w2 & 1) { t += 4; continue; }               /* SKIP: not yet */
+                cop.pc -= 4; cop_next(blt_end + 1); return;
+            }
+            if (w2 & 1) {                                       /* SKIP */
+                t += 4;
+                cop.skip = cop_reach(vpos, h, w1, w2, &at) && (int32_t)(at - t) <= 0;
+                continue;
+            }
+            cop.skip = 0;
+            if (!cop_reach(vpos, h, w1, w2, &at)) { cop.on = 0; return; }
+            t = at + 2;
+            if ((int32_t)(t - line_at - 4) < h) t = line_at + (uint32_t)h + 4;
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- the blitter */
+static uint8_t fill_tab[2][2][256], fill_carry[2][256];         /* [exclusive][carry in] */
+static void fill_init(void)
+{
+    int x, c, v, b;
+    for (x = 0; x < 2; x++) for (c = 0; c < 2; c++) for (v = 0; v < 256; v++) {
+        int f = c, o = 0;
+        for (b = 0; b < 8; b++) { int s = v >> b & 1; f ^= s; o |= (x ? f : f | s) << b; }
+        fill_tab[x][c][v] = (uint8_t)o; fill_carry[c][v] = (uint8_t)f;
+    }
+}
+static inline uint32_t minterm(unsigned mt, uint32_t a, uint32_t b, uint32_t c)
+{
+    switch (mt) {
+    case 0x00: return 0;
+    case 0xF0: return a;
+    case 0xCC: return b;
+    case 0xAA: return c;
+    case 0xCA: return (a & b) | (~a & c);
+    case 0xE2: return (c & ~b) | (a & b);
+    case 0xFC: return a | b;
+    case 0xFA: return a | c;
+    case 0xC0: return a & b;
+    case 0xA0: return a & c;
+    case 0x0A: return ~a & c;
+    case 0x0C: return ~a & b;
+    case 0x5A: return a ^ c;
+    case 0x3C: return a ^ b;
+    case 0xEA: return (a & b) | c;
+    case 0xFE: return a | b | c;
+    case 0x0F: return ~a;
+    case 0xFF: return ~0u;
+    }
+    {
+        uint32_t r = 0;
+        if (mt & 1) r |= ~a & ~b & ~c; if (mt & 2) r |= ~a & ~b & c; if (mt & 4) r |= ~a & b & ~c; if (mt & 8) r |= ~a & b & c;
+        if (mt & 16) r |= a & ~b & ~c; if (mt & 32) r |= a & ~b & c; if (mt & 64) r |= a & b & ~c; if (mt & 128) r |= a & b & c;
+        return r;
+    }
+}
+static uint32_t blit_line(int h)
+{
+    unsigned c0 = C.bltcon0, c1 = C.bltcon1, sh = c0 >> 12, bsh = c1 >> 12, mt = c0 & 255, n = (unsigned)h;
+    uint32_t ap = C.bltpt[0], cp = C.bltpt[2], dp = C.bltpt[3], bdat = C.bltdat[1], z = 0;
+    int sign = c1 >> 6 & 1, one = 0;
+    int16_t acc = (int16_t)ap;
+    bdat = (bdat >> bsh | bdat << (16 - bsh)) & 0xFFFF;
+    while (h--) {
+        uint32_t c = c0 & 0x200 ? rd16(ram + CHIPA(cp)) : C.bltdat[2], a = (C.bltdat[0] & C.bltafwm) >> sh, b = bdat & 1 ? 0xFFFF : 0, d;
+        if (c1 & 2) { if (one) a = 0; }                         /* one dot a line: for filling */
+        d = minterm(mt, a, b, c) & 0xFFFF;
+        one = 1;
+        if (c0 & 0x100) { uint32_t q = CHIPA(dp); wr16(ram + q, d); mem_dirty(q, 2); }
+        z |= d;
+        bdat = (bdat << 1 | bdat >> 15) & 0xFFFF;
+        /* the next dot */
+#define X_RIGHT do { if (++sh > 15) { sh = 0; cp += 2; } } while (0)
+#define X_LEFT do { if (sh-- == 0) { sh = 15; cp -= 2; } } while (0)
+#define Y_DOWN do { cp += (uint32_t)(int32_t)C.bltmod[2]; one = 0; } while (0)
+#define Y_UP do { cp -= (uint32_t)(int32_t)C.bltmod[2]; one = 0; } while (0)
+        if (!sign) { if (c0 & 0x800) acc = (int16_t)(acc + C.bltmod[0]); if (c1 & 16) { if (c1 & 8) Y_UP; else Y_DOWN; } else { if (c1 & 8) X_LEFT; else X_RIGHT; } }
+        else if (c0 & 0x800) acc = (int16_t)(acc + C.bltmod[1]);
+        if (c1 & 16) { if (c1 & 4) X_LEFT; else X_RIGHT; } else { if (c1 & 4) Y_UP; else Y_DOWN; }
+        sign = acc < 0;
+        dp = cp;
+    }
+    C.bltpt[0] = (ap & ~0xFFFFu) | (uint16_t)acc; C.bltpt[2] = cp; C.bltpt[3] = dp;
+    C.bltcon0 = (uint16_t)((c0 & 0x0FFF) | sh << 12);
+    C.bltcon1 = (uint16_t)((c1 & ~0x40u) | (sign ? 0x40 : 0));
+    C.bltzero = !z;
+    return n * 4 + 2;
+}
+/* one row. Its loops exist once for each common use of the channels */
+static inline __attribute__((always_inline)) uint32_t blit_row(int w, unsigned use, unsigned mt, int step, unsigned ash, unsigned bsh, int desc, int fill, int fc,
+    uint32_t *pa, uint32_t *pb, uint32_t *pc, uint32_t *pd, uint32_t *oa, uint32_t *ob)
+{
+    uint32_t a = *pa, b = *pb, c = *pc, d = *pd, ao = *oa, bo = *ob, z = 0;
+    uint32_t adat = C.bltdat[0], bdat = C.bltdat[1], cdat = C.bltdat[2], bh = C.bltbhold;
+    uint32_t fwm = C.bltafwm, lwm = C.bltalwm;
+    int i, x = fill > 1;
+    for (i = 0; i < w; i++) {
+        uint32_t av, r;
+        if (use & 8) { adat = rd16(ram + CHIPA(a)); a += (uint32_t)step; }
+        av = adat;
+        if (!i) av &= fwm;
+        if (i == w - 1) av &= lwm;
+        { uint32_t t = av; av = desc ? (av << 16 | ao) >> (16 - ash) : (ao << 16 | av) >> ash; ao = t; }
+        if (use & 4) { bdat = rd16(ram + CHIPA(b)); b += (uint32_t)step; bh = desc ? (bdat << 16 | bo) >> (16 - bsh) : (bo << 16 | bdat) >> bsh; bo = bdat; }
+        if (use & 2) { cdat = rd16(ram + CHIPA(c)); c += (uint32_t)step; }
+        r = minterm(mt, av, bh, cdat) & 0xFFFF;
+        if (fill) { unsigned l = r & 255, h = r >> 8, k; k = fill_tab[x][fc][l]; fc = fill_carry[fc][l]; r = k | (uint32_t)fill_tab[x][fc][h] << 8; fc = fill_carry[fc][h]; }
+        z |= r;
+        if (use & 1) { wr16(ram + CHIPA(d), r); d += (uint32_t)step; }
+    }
+    C.bltdat[0] = (uint16_t)adat; C.bltdat[1] = (uint16_t)bdat; C.bltdat[2] = (uint16_t)cdat; C.bltbhold = (uint16_t)bh;
+    *pa = a; *pb = b; *pc = c; *pd = d; *oa = ao; *ob = bo;
+    return z;
+}
+static uint32_t blit_area(int w, int h)
+{
+    static const uint8_t cost[16] = { 2, 2, 2, 3, 3, 3, 3, 4, 2, 2, 2, 3, 3, 3, 3, 4 };
+    unsigned c0 = C.bltcon0, c1 = C.bltcon1, use = c0 >> 8 & 15, mt = c0 & 255, ash = c0 >> 12, bsh = c1 >> 12;
+    int desc = c1 >> 1 & 1, step = desc ? -2 : 2, fill = c1 & 0x18 ? (c1 & 0x10 ? 2 : 1) : 0, y;
+    uint32_t p[4], oa = 0, ob = 0, z = 0;
+    int m[4], fast = 0;
+    for (y = 0; y < 4; y++) { p[y] = C.bltpt[y]; m[y] = desc ? -C.bltmod[y] : C.bltmod[y]; }
+    /* plain clearing and copying of whole words */
+    if (!fill && !desc && use == 1 && (mt == 0 || (mt == 0xFF))) fast = 1;
+    else if (!fill && use == 9 && mt == 0xF0 && !ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF) fast = 2;
+    for (y = 0; y < h; y++) {
+        uint32_t d0 = p[3];
+        if (fast == 1) {
+            uint32_t d = CHIPA(p[3]);
+            if (d + (uint32_t)w * 2 <= CHIP_SIZE) { memset(ram + d, mt, (size_t)w * 2); p[3] += (uint32_t)w * 2; if (mt) z = 1; }
+            else { fast = 0; y--; continue; }
+        } else if (fast == 2) {
+            uint32_t a = CHIPA(p[0]), d = CHIPA(p[3]), n = (uint32_t)w * 2;
+            if (desc) { a -= n - 2; d -= n - 2; }
+            if (a + n > CHIP_SIZE || d + n > CHIP_SIZE || (d < a + n && a < d + n && (desc ? d < a : d > a))) { fast = 0; y--; continue; }
+            if (!z) { uint32_t i; for (i = 0; i < n; i += 2) if (*(uint16_t *)(void *)(ram + a + i)) { z = 1; break; } }
+            memmove(ram + d, ram + a, n);
+            if (w) C.bltdat[0] = (uint16_t)rd16(ram + (desc ? a : a + n - 2));
+            p[0] += (uint32_t)(step * w); p[3] += (uint32_t)(step * w);
+        } else {
+#define ROW(u, t, f) z |= blit_row(w, u, t, step, ash, bsh, desc, f, c1 >> 2 & 1, &p[0], &p[1], &p[2], &p[3], &oa, &ob)
+            if (fill) ROW(use, mt, fill);
+            else if (use == 15 && mt == 0xCA) ROW(15, 0xCA, 0);
+            else if (use == 9 && mt == 0xF0) ROW(9, 0xF0, 0);
+            else if (use == 13 && mt == 0xFC) ROW(13, 0xFC, 0);
+            else if (use == 11 && mt == 0xFA) ROW(11, 0xFA, 0);
+            else if (use == 11 && mt == 0x0A) ROW(11, 0x0A, 0);
+            else if (use == 7 && mt == 0xCA) ROW(7, 0xCA, 0);
+            else ROW(use, mt, 0);
+        }
+        if ((use & 1) && w) { uint32_t q = CHIPA(d0), n = (uint32_t)w * 2; if (desc) q -= n - 2; if (q + n <= CHIP_SIZE) mem_dirty(q, n); }
+        if (use & 8) p[0] += (uint32_t)m[0];
+        if (use & 4) p[1] += (uint32_t)m[1];
+        if (use & 2) p[2] += (uint32_t)m[2];
+        if (use & 1) p[3] += (uint32_t)m[3];
+    }
+    for (y = 0; y < 4; y++) C.bltpt[y] = p[y];
+    C.bltzero = !z;
+    return (uint32_t)w * (uint32_t)h * cost[use] + 4;
+}
+static void blit_start(int w, int h, int hp)
+{
+    uint32_t n, t = line_at + (uint32_t)hp;
+    if (blt_busy && (int32_t)(blt_end - t) > 0) t = blt_end;    /* a program that did not wait */
+    n = C.bltcon1 & 1 ? blit_line(h) : blit_area(w, h);
+    /* the picture takes its share of the memory */
+    if (vpos > 40) n += n >> 3;
+#ifdef CD32_TRACE
+    { static int on = -1; if (on < 0) on = getenv("BLT") != NULL; if (on) fprintf(stderr, "blit f%u pc %06x %dx%d con %04x %04x fwm %04x lwm %04x A %06x B %06x C %06x D %06x mod %d %d %d %d dat %04x %04x\n", frames, cpu_pc(), w, h, C.bltcon0, C.bltcon1, C.bltafwm, C.bltalwm, C.bltpt[0], C.bltpt[1], C.bltpt[2], C.bltpt[3], C.bltmod[0], C.bltmod[1], C.bltmod[2], C.bltmod[3], C.bltdat[0], C.bltdat[1]); }
+#endif
+    blt_busy = 1; blt_end = t + n;
+    ev_set(EV_BLT, blt_end);
+    if (dmacon & 0x400) cpu_left -= (int)(n * 3);               /* BLTPRI: the CPU has to wait, unless it runs from its cache */
+}
+uint32_t blt_info(void) { return (uint32_t)C.bltcon0 << 16 | C.bltcon1; }
+void blit_event(void) { blt_busy = 0; intreq_set(INT_BLIT); }
+
+/* ---------------------------------------------------------------- what the picture fetches */
+static int is_pal(void) { return !ntsc; }
+/* sprites: a line's data comes in at its start */
+static void sprites_fetch(void)
+{
+    static const uint8_t wide[4] = { 2, 4, 4, 8 };
+    int i, n = wide[C.fmode >> 2 & 3], first = is_pal() ? 25 : 20;
+    L.spr_done = 1;
+    if ((dmacon & 0x220) != 0x220 || vpos < first) return;
+    for (i = 0; i < 8; i++) {
+        sprite *s = &C.spr[i];
+        const uint8_t *p = ram + CHIPA(s->pt);
+        if (vpos == first || vpos == s->vstop) {
+            s->dma = 0;
+            s->pt += (uint32_t)n * 2;
+            sprite_pos(s, rd16(p)); sprite_ctl(s, rd16(p + n));
+            if (vpos == s->vstart && vpos != s->vstop) s->dma = 1;
+            continue;
+        }
+        if (vpos == s->vstart) s->dma = 1;
+        if (!s->dma) continue;
+        memcpy(s->a, p, (size_t)n); memcpy(s->b, p + n, (size_t)n);
+        s->w = (uint8_t)n; s->armed = 1;
+        s->pt += (uint32_t)n * 2;
+    }
+}
+static int window_open(void)
+{
+    int vs = C.diwstrt >> 8, ve = C.diwstop >> 8, h = C.diwhigh;
+    if (C.diwhigh_set) { vs |= (h & 7) << 8; ve |= (h >> 8 & 7) << 8; } else if (!(ve & 128)) ve |= 256;
+    if (vpos == vs) L.window = 1;
+    if (vpos == ve) L.window = 0;
+    return L.window;
+}
+static int bpl_unit(void)
+{
+    static const uint8_t mult[4] = { 1, 2, 2, 4 };
+    int f = mult[C.fmode & 3], u = C.bplcon0 & 0x40 ? 2 * f : C.bplcon0 & 0x8000 ? 4 * f : 8 * f;
+    return u < 8 ? 8 : u;
+}
+static void bpl_begin(void)
+{
+    int i, n = (C.bplcon0 >> 12 & 7) | (C.bplcon0 >> 1 & 8), res = C.bplcon0 & 0x40 ? 2 : C.bplcon0 & 0x8000 ? 1 : 0, u, stop, words;
+    L.bpl = 1; L.planes = 0;
+    if (!window_open() || (dmacon & 0x300) != 0x300 || !n) return;
+    if (n > 8) n = 0;
+    if (!(C.fmode & 3)) { if (res == 1 && n > 4) n = 4; else if (res == 2 && n > 2) n = 2; }    /* there is no more time */
+    u = bpl_unit();
+    stop = C.ddfstop & 0xFC; if (stop > 0xD8) stop = 0xD8;
+    if (stop < C.ddfstrt) return;
+    words = (((stop - C.ddfstrt + u - 1) / u + 1) * u) >> (3 - res);
+    L.planes = (uint8_t)n; L.bytes = words * 2; L.res = (uint8_t)res; L.unit = u;
+    L.ddf = C.ddfstrt; L.end = C.ddfstrt + ((stop - C.ddfstrt + u - 1) / u + 1) * u;
+    for (i = 0; i < 8; i++) L.pt[i] = CHIPA(C.bplpt[i]);
+}
+static void bpl_end(void)
+{
+    int i;
+    if (!L.bpl) bpl_begin();
+    L.bpl = 2;
+    for (i = 0; i < L.planes; i++) C.bplpt[i] = L.pt[i] + (uint32_t)L.bytes + (uint32_t)(int32_t)(i & 1 ? C.bpl2mod : C.bpl1mod);
+}
+/* before something at h changes that a fetch depends on */
+static void fetches(int h)
+{
+    if (!L.spr_done && h > 0x14) sprites_fetch();
+    if (!L.bpl && h >= C.ddfstrt) bpl_begin();
+    if (L.bpl == 1 && h >= L.end) bpl_end();
+}
+
+/* ---------------------------------------------------------------- the lines */
+void chip_line(void)
+{
+    fetches(LINE_CCK);
+    if (L.bpl != 2) bpl_end();
+    lisa_line();
+    cia_tod(1);
+    line_at += LINE_CCK;
+    if (++vpos >= lines) {
+        vpos = 0;
+        if (C.bplcon0 & 4) lof ^= 1; else lof = 1;
+        lines = ntsc ? 262 + lof : 312 + lof;
+        lisa_frame();
+        cia_tod(0);
+        cop.on = 1; cop.pc = C.cop1lc; cop.skip = 0; cop_next(line_at + 2);
+        intreq_set(INT_VERTB);
+    }
+    L.bpl = L.spr_done = 0; L.n = 0; L.planes = 0; L.end = 0;
+    if (vpos < 2) L.window = 0;
+    ev_set(EV_LINE, line_at + LINE_CCK);
+}
+
+/* ---------------------------------------------------------------- registers */
+#define HI(p, v) ((p) = ((p) & 0xFFFF) | (uint32_t)((v) & 0x1F) << 16)
+#define LO(p, v) ((p) = ((p) & 0xFFFF0000) | ((v) & 0xFFFE))
+static void log_add(int h, unsigned r, unsigned v)
+{
+    int i = L.n;
+    if (i >= LOG_MAX) { lisa_catch_up(h); i = L.n; }
+    for (; i && L.e[i - 1].h > h; i--) L.e[i] = L.e[i - 1];
+    L.e[i].h = (int16_t)h; L.e[i].r = (uint16_t)r; L.e[i].v = (uint16_t)v; L.n++;
+}
+void chip_write(unsigned r, unsigned v, int h)
+{
+    if (r >= 0x180 && r < 0x1C0) { log_add(h, r, v); return; }
+    if (r >= 0x0E0 && r < 0x100) { fetches(h); { uint32_t *p = &C.bplpt[(r - 0xE0) >> 2]; if (r & 2) LO(*p, v); else HI(*p, v); } return; }
+    if (r >= 0x120 && r < 0x140) { fetches(h); { uint32_t *p = &C.spr[(r - 0x120) >> 2].pt; if (r & 2) LO(*p, v); else HI(*p, v); } return; }
+    if (r >= 0x140 && r < 0x180) { fetches(h); log_add(h, r, v); if ((r & 7) == 0) sprite_pos(&C.spr[(r - 0x140) >> 3], v); else if ((r & 7) == 2) sprite_ctl(&C.spr[(r - 0x140) >> 3], v); return; }
+    if (r >= 0x0A0 && r < 0x0E0) { paula_w(r, v); return; }
+    switch (r) {
+    case 0x020: HI(dskpt, v); return;
+    case 0x022: LO(dskpt, v); return;
+    case 0x024: floppy_dsklen(v); return;
+    case 0x02E: cop.danger = v >> 1 & 1; return;
+    case 0x030: serial_out((int)v & 255); intreq_set(INT_TBE); return;
+    case 0x032: serper = (uint16_t)v; return;
+    case 0x034: potgo_w(v); return;
+    case 0x036: return;
+    case 0x040: C.bltcon0 = (uint16_t)v; return;
+    case 0x042: C.bltcon1 = (uint16_t)v; return;
+    case 0x044: C.bltafwm = (uint16_t)v; return;
+    case 0x046: C.bltalwm = (uint16_t)v; return;
+    case 0x048: HI(C.bltpt[2], v); return;
+    case 0x04A: LO(C.bltpt[2], v); return;
+    case 0x04C: HI(C.bltpt[1], v); return;
+    case 0x04E: LO(C.bltpt[1], v); return;
+    case 0x050: HI(C.bltpt[0], v); return;
+    case 0x052: LO(C.bltpt[0], v); return;
+    case 0x054: HI(C.bltpt[3], v); return;
+    case 0x056: LO(C.bltpt[3], v); return;
+    case 0x058: { int bh = v >> 6, bw = v & 63; blit_start(bw ? bw : 64, bh ? bh : 1024, h); return; }
+    case 0x05A: C.bltcon0 = (uint16_t)((C.bltcon0 & 0xFF00) | (v & 255)); return;
+    case 0x05C: C.bltsizv = v & 0x7FFF; return;
+    case 0x05E: { int bh = C.bltsizv, bw = v & 0x7FF; blit_start(bw ? bw : 0x800, bh ? bh : 0x8000, h); return; }
+    case 0x060: C.bltmod[2] = (int16_t)(v & ~1u); return;
+    case 0x062: C.bltmod[1] = (int16_t)(v & ~1u); return;
+    case 0x064: C.bltmod[0] = (int16_t)(v & ~1u); return;
+    case 0x066: C.bltmod[3] = (int16_t)(v & ~1u); return;
+    case 0x070: C.bltdat[2] = (uint16_t)v; return;
+    case 0x072: C.bltdat[1] = (uint16_t)v; C.bltbhold = (uint16_t)(C.bltcon1 & 2 ? v << (C.bltcon1 >> 12) : v >> (C.bltcon1 >> 12)); return;
+    case 0x074: C.bltdat[0] = (uint16_t)v; return;
+    case 0x07E: dsksync = v; return;
+    case 0x080: HI(C.cop1lc, v); return;
+    case 0x082: LO(C.cop1lc, v); return;
+    case 0x084: HI(C.cop2lc, v); return;
+    case 0x086: LO(C.cop2lc, v); return;
+    case 0x088: cop_start(0); return;
+    case 0x08A: cop_start(1); return;
+    case 0x08E: fetches(h); C.diwstrt = (uint16_t)v; C.diwhigh_set = 0; return;
+    case 0x090: fetches(h); C.diwstop = (uint16_t)v; C.diwhigh_set = 0; return;
+    case 0x1E4: fetches(h); C.diwhigh = (uint16_t)v; C.diwhigh_set = 1; return;
+    case 0x092: fetches(h); C.ddfstrt = v & 0xFC; if (C.ddfstrt < 0x18) C.ddfstrt = 0x18; return;
+    case 0x094: fetches(h); C.ddfstop = v & 0xFC; return;
+    case 0x096: {
+        uint16_t was = dmacon;
+        fetches(h);
+        if (v & 0x8000) dmacon |= v & 0x7FF; else dmacon &= (uint16_t)~(v & 0x7FF);
+        if ((was ^ dmacon) & 0x20F) paula_dma(was);
+        if ((dmacon & 0x280) == 0x280 && (was & 0x280) != 0x280 && cop.on) cop_next(line_at + (uint32_t)h + 2);
+        if (!(dmacon & 0x20) && (was & 0x20)) { int i; for (i = 0; i < 8; i++) C.spr[i].dma = 0; }
+        return; }
+    case 0x098: log_add(h, r, v); return;
+    case 0x09A: if (v & 0x8000) intena |= v & 0x7FFF; else intena &= (uint16_t)~(v & 0x7FFF); irq_update(); cpu_cut(); return;
+    case 0x09C: if (v & 0x8000) intreq |= v & 0x7FFF; else intreq &= (uint16_t)~(v & 0x7FFF);
+        if (akiko_irq() || cia_line(0)) intreq |= 1u << INT_PORTS;     /* a wire that is still held keeps asking */
+        if (cia_line(1)) intreq |= 1u << INT_EXTER;
+        irq_update(); if (v & 0x8000) cpu_cut(); return;
+    case 0x09E: if (v & 0x8000) adkcon |= v & 0x7FFF; else adkcon &= (uint16_t)~(v & 0x7FFF); return;
+    case 0x100: fetches(h); C.bplcon0 = (uint16_t)v; log_add(h, r, v); return;
+    case 0x102: case 0x104: case 0x106: case 0x10C: case 0x10E: log_add(h, r, v); return;
+    case 0x108: fetches(h); C.bpl1mod = (int16_t)(v & ~1u); return;
+    case 0x10A: fetches(h); C.bpl2mod = (int16_t)(v & ~1u); return;
+    case 0x1FC: fetches(h); C.fmode = (uint16_t)v; return;
+    case 0x1DC: ntsc = !(v & 0x20); return;                     /* BEAMCON0 */
+    }
+}
+void custom_w(uint32_t r, uint32_t v)
+{
+    chip_write(r, v, hpos());
+    if (ev_on >> EV_COP & 1 && (int32_t)(ev_at[EV_COP] - now()) <= 0) cpu_cut();
+}
+uint32_t custom_r(uint32_t r)
+{
+    switch (r) {
+    case 0x000: return C.bltdat[0];
+    case 0x002: {
+        int busy = blt_busy && (int32_t)(blt_end - now()) > 0;
+        if (busy) { cpu_left -= 8; }
+        return (dmacon & 0x7FFu) | (busy ? 0x4000u : 0) | (C.bltzero ? 0x2000u : 0); }
+    case 0x004: return (uint32_t)lof << 15 | (ntsc ? 0x3300u : 0x2300u) | (uint32_t)vpos >> 8;
+    case 0x006: return (uint32_t)(vpos & 255) << 8 | (uint32_t)hpos();
+    case 0x008: return 0;
+    case 0x00A: return joydat_r(0);
+    case 0x00C: return joydat_r(1);
+    case 0x00E: return lisa_clxdat();
+    case 0x010: return adkcon;
+    case 0x012: case 0x014: return 0;
+    case 0x016: return potgor_r();
+    case 0x018: return 0x3800 | (intreq & 0x800 ? 0x4000 : 0);
+    case 0x01A: return floppy_dskbytr();
+    case 0x01C: return intena;
+    case 0x01E: return intreq;
+    case 0x07C: return 0x00F8;                                  /* Lisa */
+    }
+    /* what can only be written: a read writes what lies on the bus */
+    if (r >= 0x180 && r < 0x1C0) return lisa_color(r);
+    return 0xFFFF;
+}
+void chip_reset(void)
+{
+    memset(&C, 0, sizeof C); memset(&L, 0, sizeof L); memset(&cop, 0, sizeof cop);
+    if (!fill_tab[0][1][0]) fill_init();
+    C.diwstrt = 0x2C81; C.diwstop = 0x2CC1; C.ddfstrt = 0x38; C.ddfstop = 0xD0; C.bltzero = 1;
+    dmacon = intena = intreq = adkcon = 0; vpos = 0; lof = 1; lines = ntsc ? 263 : 313; line_at = 0; blt_busy = 0; serper = 0;
+    lisa_reset();
+    ev_set(EV_LINE, LINE_CCK);
+}
