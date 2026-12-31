@@ -432,6 +432,15 @@ static void *room_for(u32 n) {
 	static u32 no, since; if (no && n >= no) { if (frame_no - since < 300) return NULL; no = 0; }
 	void *p = malloc(n); if (!p) no = n, since = frame_no; return p;
 }
+/* A picture made of wide stripes, and another one each time: two or three of them are more than the video memory holds, and what found no
+ * place was black. For as long as that goes on wide textures have only half of their points in a line */
+static u32 tight, wide_ones; static int tight_from;
+static int half_wide(u16 *p, int w, int h, int format) {
+	const u32 low = format == T_4444 ? 0x7777 : format == T_565 ? 0x7BEF : 0x3DEF, solid = format == T_1555 ? 0x8000 : 0; const u32 *from = (const u32 *)p; u32 *to = (u32 *)p;
+#define HALF_OF(v) (__builtin_expect(((v) ^ (v) >> 16) & solid, 0) ? ((v) & solid ? (v) & 0xFFFF : (v) >> 16) : ((v) & (v) >> 16) + (((v) ^ (v) >> 16) >> 1 & low))
+	for (int i = w * h >> 2; i; i--, from += 2) { if (!(i & 3)) __builtin_prefetch(from + 16); const u32 a = from[0], b = from[1]; *to++ = HALF_OF(a) | HALF_OF(b) << 16; }
+	return w >> 1;
+}
 static const Tex *texture_(int n, int variant, int inverse, const Tile *second) {
 	if (ntluts) tluts_now();
 	const Tile *t = &rdp.tile[n]; int tlut = rdp.hi >> 14 & 3;
@@ -596,8 +605,13 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 	free(all);
 made:
 	if (cached == TEXTURES) cache_old(TEXTURES / 4);
-	int id = cached < TEXTURES ? draw_texture(-1, pw, ph, format, out) : -1;
-	for (int k = 0; id < 0 && k < 6 && cached; k++) { cache_old(cached / 4 + 1); if (cached < TEXTURES) id = draw_texture(-1, pw, ph, format, out); }
+	int kept = pw; if (tight > frame_no) { wide_ones += pw >= 512; if (pw >= tight_from) kept = half_wide(out, pw, ph, format); }
+	int id = cached < TEXTURES ? draw_texture(-1, kept, ph, format, out) : -1;
+	for (int k = 0; id < 0 && k < 6 && cached; k++) {
+		if (tight <= frame_no) tight_from = 512; else if (k && tight_from > 128) tight_from >>= 1;
+		tight = frame_no + 120; if (kept == pw && pw >= tight_from) kept = half_wide(out, pw, ph, format);
+		cache_old(cached / 4 + 1); if (cached < TEXTURES) id = draw_texture(-1, kept, ph, format, out);
+	}
 	free(out); stats.tex++;
 	if (id < 0) return NULL;
 	Tex *c = &cache[cached]; c->key = key; c->exact = exact; c->tex = id; c->w = pw; c->h = ph; c->used = frame_no; c->cut = notone && !alphas; c->blend = alphas;
@@ -1314,7 +1328,7 @@ void rdp_command(const u32 *w) {
 }
 /* a triangle as its three corners: place in quarters of a point, colour, texture, 1/w; see race_corners() in rspknown.c */
 static void corners(const u32 *c) {
-	const int tile = c[0] >> 16 & 7, persp = rdp.hi >> 19 & 1; stats.tris++; if (!is_screen()) return; if (rdp_late()) { rdp_none(); return; } stats.tris--;
+	const int tile = c[0] >> 16 & 7, tex = !(c[0] >> 23 & 1), persp = tex && rdp.hi >> 19 & 1; stats.tris++; if (!is_screen()) return; if (rdp_late()) { rdp_none(); return; } stats.tris--;
 	s32 most = 1; for (int i = 0; i < 3; i++) if ((s32)c[5 + i * 4] > most) most = c[5 + i * 4]; const float down = 1 / (float)most;
 	Point p[8]; float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
 	for (int i = 0; i < 3; i++) {
@@ -1339,7 +1353,7 @@ static void corners(const u32 *c) {
 	}
 	if (!persp) for (int i = 0; i < n; i++) p[i].s *= p[i].iw, p[i].t *= p[i].iw, p[i].iw = 0;
 	else if (!using_z() && (rdp_target(), !in_depth)) stacked = pile(p, n, wx, wy);
-	for (int i = 2; i < n; i++) rdp_triangle(&p[0], &p[i - 1], &p[i], tile, 1, 1);
+	for (int i = 2; i < n; i++) rdp_triangle(&p[0], &p[i - 1], &p[i], tile, tex, 1);
 	stacked = 0;
 }
 int rdp_run(const u32 *w, int n) {
@@ -1430,6 +1444,7 @@ static int tail(void) {
 	draw_show(0); depth_reset(); scene.complete = 0; decided = rdp_skips = 0; rdp.dirty = 3; return 1;
 }
 static void show(void) {
+	if (wide_ones > 32) tight = frame_no + 120; wide_ones = 0;
 	if (scene.things) {
 		if (scene.filled && scene.span && !skipping) {
 			int other = something(scene.addr, scene.span, scene.width * (scene.size == 4 ? 4 : 2), scene.fill);
