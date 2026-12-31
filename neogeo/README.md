@@ -54,9 +54,9 @@ Kommt die Konsole nicht nach, lässt sie Bilder aus, höchstens zwei nacheinande
 nach; echte Hardware ist vermutlich langsamer. „Tempo“ ist die Geschwindigkeit von Spiel und Ton, „gezeigt“ der Anteil der 60 Bilder, der
 auf den Schirm kommt, „Rechenzeit“ der Anteil der verfügbaren Zeit.
 
-Gemessen mit **67 Homebrew-Titeln und Demos** für Modul und Disc, je etwa 20 bis 30 Sekunden:
+Gemessen mit **59 Homebrew-Spielen und Demos in 67 Fassungen** (acht gibt es als Modul und als Disc), je etwa 20 bis 30 Sekunden:
 
-| Ergebnis | Titel |
+| Ergebnis | Fassungen |
 |---|---|
 | volles Tempo, mindestens 99 % der Bilder gezeigt | 55 |
 | volles Tempo (mindestens 97 %), weniger Bilder gezeigt | 10 |
