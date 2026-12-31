@@ -1561,6 +1561,8 @@ static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_str
 	if (mode == 4 && !(c->CMDPMOD & 0x40) && (group = group_of(colr)) >= 0 && changing[sprite_colors][group] > frame_no) table = bank_with(sprite_colors, group, 1);
 	if (table >= 0) k2 |= 1 << 22;
 	if (sixteen) k1 = c->CMDPMOD & 0x80, k2 = 1 << 23;
+	else if (mode > 4) k1 = (u32)(c->CMDPMOD & 0xF8) << 16, k2 = !sprite_colors ? 0 : (offset_now[sprite_colors][0] & 511) | (offset_now[sprite_colors][1] & 511) << 9 | (offset_now[sprite_colors][2] & 511) << 18;
+	/* that was one with its colours in it: the number of a colour means nothing there, but may be another each time. What is added to them counts */
 	u16 *p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 	Tex *t = NULL;
 	for (int i = *p; i != 0xFFFF; i = tex[i].next) if (tex[i].key[0] == k0 && tex[i].key[1] == k1 && tex[i].key[2] == k2) { t = tex + i; break; }
@@ -1714,7 +1716,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		return k < 0 || frame_no - crowded <= 60 ? texture_colors(c, w, h) : t;
 	}
 	static struct { u32 k0, k1; int front; u32 in; Tex *t; } last[256];      /* what this picture has asked for already */
-	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? c->CMDCOLR | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
+	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? (mode > 4 ? 0 : c->CMDCOLR) | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
 	__typeof__(*last) *m = last + ((k0 ^ k0 >> 8 ^ k0 >> 15 ^ k1 ^ k1 >> 6) & 255);
 	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) { m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
 	Tex *t = m->t; if (!t || k < 0) return t;
