@@ -90,8 +90,8 @@ GP(SetCollisionEnabled, 1) p->on = a[0]->i; queue(p); }
 GP(SetCollisionResponseToAllChannels, 1) p->block = a[0]->i == 2 ? ~0u : 0; p->notice = a[0]->i == 1 ? ~0u : 0; queue(p); }
 GP(SetCollisionResponseToChannel, 2) uint32_t b = 1u << (a[0]->i & 31); p->block = a[1]->i == 2 ? p->block | b : p->block & ~b; p->notice = a[1]->i == 1 ? p->notice | b : p->notice & ~b; queue(p); }
 static void impulse(Piece *p, const float *v, int direct) { where(p); float k = direct ? 1 : 1 / fmaxf(p->r * p->r * p->r * .0015f, 1); for (int i = 0; i < 3; i++) { p->vel[i] += v[i] * k; p->spin[i] += v[(i + 1) % 3] * k * .5f; } float l = sqrtf(dot3(p->vel, p->vel)); if (l > 3000) for (int i = 0; i < 3; i++) p->vel[i] *= 3000 / l; p->calm = 0; }
-GP(AddImpulse, 1) impulse(p, a[0]->v, n > 2 && a[2]->i); }
-GP(AddImpulseAtLocation, 1) impulse(p, a[0]->v, 0); }
+GP(AddImpulse, 1) if (p->limp) { int big = n > 2 && a[2]->i; float v[3]; for (int k = 0; k < 3; k++) v[k] = fmaxf(-900, fminf(900, a[0]->v[k] * (big ? 1 : 1 / 60.f))); if (!p->rag) p->rag = ragbegin(p); if (p->rag) ragpush(p->rag, NULL, v); } else impulse(p, a[0]->v, n > 2 && a[2]->i); }
+GP(AddImpulseAtLocation, 1) if (p->limp) { float v[3]; for (int k = 0; k < 3; k++) v[k] = fmaxf(-900, fminf(900, a[0]->v[k] * (1 / 60.f))); if (!p->rag) p->rag = ragbegin(p); if (p->rag) ragpush(p->rag, n > 1 ? a[1]->v : NULL, v); } else impulse(p, a[0]->v, 0); }
 GP(SetPhysicsLinearVelocity, 1) memcpy(p->vel, a[0]->v, 12); p->calm = 0; }
 GP(SetStaticMesh, 1) const Obj *o = a[0]->t == T_OBJ ? a[0]->o : NULL; set(me, ID("StaticMesh"), obj((Obj *)o)); int k = o && o->kind == K_ASSET && o->thing && ((typeof(things))o->thing)->what == 2 ? ((typeof(things))o->thing)->i : -1; p->model = k; p->stale = 1; BOOL(1) }
 G(CreateDynamicMaterialInstance, 0) if (!paint_) paint_ = thing(0, ID("Object"), K_ASSET, NULL); OBJ(paint_) }

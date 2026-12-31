@@ -1,11 +1,13 @@
 /* Who thinks for itself: behaviour trees of convert/minds.py, what somebody sees, how somebody goes to a place. Belongs to game.c. (c) 2026 Pascal Papara, GPL v3 */
 enum { M_SELECTOR, M_SEQUENCE, M_PARALLEL, M_TASK, M_MOVE, M_WAIT, M_SUBTREE, M_OTHER, M_SOUND, M_TURN, M_SERVICE = 20, M_BLACK, M_COOL, M_LOOP, M_CONDITION, M_FLIP, M_LIMIT };
+#include "ways.h"
 enum { WORKS, WELL, BADLY };
 typedef struct Mind Mind;
 typedef struct { const uint8_t *vars; int16_t up, extra, cls; uint16_t key; uint8_t kind, op, stop, inverse; float a, b; } Thought;          /* a node of a tree */
 typedef struct { Obj *o; float t; int16_t at, count; uint8_t on, end; double again; Mind *sub; } Doing;             /* the same for one who thinks */
 struct Mind { Obj *who; const Thought *t; Doing *d; int n; uint8_t busy; Mind *next; };
-typedef struct { Obj *pawn, *target, *proxy; float to[3], near, time, stuck, was[3], round; uint8_t how; } Walk;
+typedef struct { Obj *pawn, *target, *proxy; float to[3], near, time, stuck, was[3], round, goal[3], age, way[TURNS][3]; uint8_t how, nway, at, state; } Walk;     /* state: 0 looks for a way, 1 has one, 2 one that ends before, 3 there is none */
+static Obj *quester; static int asker;
 static struct { const Thought *t; int n; } *trees; static int ntrees; static Mind *minds; static Walk walks[64]; static int nwalks;
 static const uint8_t *readtrees(const uint8_t *p) {
     ntrees = g2(&p); trees = get((ntrees + 1) * sizeof *trees); if (!trees) return p;
@@ -21,7 +23,19 @@ static int held_(Obj *o, int name) { Val *v = noted(o, name); return v && v->t !
 static Obj *mind(Obj *o) { if (!o) return NULL; if (o->kind == K_THOUGHT) return ((Mind *)o->thing)->who; if (is_a(o, ID("Pawn")) && geto(o, ID("Controller"))) o = geto(o, ID("Controller")); return o; }     /* the controller stands for its blackboard */
 static Obj *pawnof(Obj *who) { return who ? geto(who, ID("Pawn")) : NULL; }
 
-/* going somewhere: straight, and around what is in the way. There is no map of the level, as the engine would make one */
+/* going somewhere: from corner to corner of the way that ways.h finds, and around what stands in it */
+static void feetof(Actor *a, float *o) { place_(a->root, o); if (a->root->shape == S_PILL) o[2] -= a->root->dims[1] * a->root->size[2]; }
+static void lookaround(void) {                          /* while loading: the ways between where the game begins and everybody who walks */
+    float p[3], q[3]; int until = effort + 2000000; Actor *me = ACTOR(player); if (!me || !me->root) return; int asks_ = ntrees; for (int i = 0; i < nnat && !asks_; i++) asks_ = strstr(natname[i], "MoveTo") != NULL || strstr(natname[i], "FindPath") != NULL; if (!asks_) return; feetof(me, p);
+    for (int i = 0; i < pr.nactor && effort < until; i++) { Actor *a = ACTOR(pr.actor[i]); if (!a || a == me || !a->walk || !a->root || a->flies) continue; feetof(a, q); likethat(a); if (seek(p, q)) seekon(1 << 30, until - effort); quest.on = 0; }
+}
+static void questions(void) {                           /* one after the other, a little with every picture */
+    if (quester) {
+        int i = 0; while (i < nwalks && walks[i].pawn != quester) i++; if (i == nwalks) { quest.on = 0; quester = NULL; } else {
+        int k = seekon(1 << 30, 1600); if (!k) return; Walk *w = &walks[i]; w->nway = route(w->way, TURNS, w->how > 0); w->at = 0; w->state = k; w->age = 0; quester = NULL; return; }
+    }
+    for (int j = 0; j < nwalks; j++) { int i = (asker + j) % nwalks; Walk *w = &walks[i]; Actor *a = ACTOR(w->pawn), *b = w->target ? ACTOR(w->target) : NULL; if (w->state || !a) continue; float p[3], q[3]; feetof(a, p); if (b) feetof(b, q); else memcpy(q, w->to, 12); memcpy(w->goal, q, 12); likethat(a); asker = i + 1; if (seek(p, q)) quester = w->pawn; else { w->state = 3; w->age = 0; } return; }
+}
 static void arrived(int i, int result) {
     Walk w = walks[i]; walks[i] = walks[--nwalks]; Obj *who = w.pawn && !w.pawn->gone ? geto(w.pawn, ID("Controller")) : NULL; Val v[2] = { whole(0), whole(result) };
     if (w.proxy) { Val x = whole(result); tell(w.proxy, result ? ID("OnFail") : ID("OnSuccess"), &x, 1); w.proxy->begun = 0; } if (who) { happen(who, ID("OnMoveCompleted"), v, 2); Val x[2] = { v[0], whole(result) }; tell(who, ID("ReceiveMoveCompleted"), x, 2); }
@@ -32,10 +46,14 @@ static void walkto(Obj *pawn, const float *to, Obj *target, float near, Obj *pro
 }
 static int going(Obj *pawn) { for (int i = 0; i < nwalks; i++) if (walks[i].pawn == pawn) return 1; return 0; }
 static void walksteps(float dt) {
+    questions();
     for (int i = nwalks; i--;) {
         if (i >= nwalks) continue; Walk *w = &walks[i]; Actor *a = ACTOR(w->pawn), *b = w->target ? ACTOR(w->target) : NULL; if (!a || (w->target && !b)) { arrived(i, 5); continue; }
         float p[3], q[3]; place_(a->root, p); if (b) place_(b->root, q); else memcpy(q, w->to, 12); float d[3] = { q[0] - p[0], q[1] - p[1], 0 }, l = sqrtf(d[0] * d[0] + d[1] * d[1]), near = w->near + radius_(w->pawn) + (b ? radius_(w->target) : 0);
-        if (l <= near && (!b || fabsf(q[2] - p[2]) < 250)) { arrived(i, 0); continue; } w->time += dt; w->stuck += dt; if (w->stuck > .5f) { float e[2] = { p[0] - w->was[0], p[1] - w->was[1] }; int slow_ = e[0] * e[0] + e[1] * e[1] < 30 * 30; memcpy(w->was, p, 12); w->stuck = 0; if (slow_) { w->how++; w->round = (w->how & 1 ? 1 : -1) * (.8f + .25f * (w->how / 2)); } else w->round *= .6f; }
+        if (l <= near && (!b || fabsf(q[2] - p[2]) < 250)) { arrived(i, 0); continue; } w->time += dt; w->age += dt;
+        if (w->state && w->age > .8f) { float e[3]; if (b) feetof(b, e); else memcpy(e, w->goal, 12); for (int k = 0; k < 3; k++) e[k] -= w->goal[k]; if (dot3(e, e) > 150 * 150 || (w->state == 3 && w->age > 3)) w->state = 0; }      /* who is followed has moved on */
+        while (w->at < w->nway) { float *c = w->way[w->at], x = c[0] - p[0], y = c[1] - p[1]; if (x * x + y * y > (w->at + 1 < w->nway || w->state == 2 ? 30 * 30 : 45 * 45)) { d[0] = x; d[1] = y; l = sqrtf(x * x + y * y); break; } w->at++; }
+        if (!w->state && !w->nway && w->time < .6f) continue; if (w->nway == TURNS && w->at == w->nway) { w->state = w->nway = 0; continue; } if (w->state == 2 && w->at == w->nway) { arrived(i, 0); continue; } w->stuck += dt; if (w->stuck > .5f) { float e[2] = { p[0] - w->was[0], p[1] - w->was[1] }; int slow_ = e[0] * e[0] + e[1] * e[1] < 30 * 30; memcpy(w->was, p, 12); w->stuck = 0; if (slow_) { w->how++; if (w->how % 2) w->state = 0; w->round = (w->how & 1 ? 1 : -1) * (.8f + .25f * (w->how / 2)); } else w->round *= .6f; }
         if (w->how > 24 || w->time > 60 || l < 1) { arrived(i, 1); continue; } float s, c; both(w->round * 180 / PI, &s, &c); a->push[0] += (d[0] * c - d[1] * s) / l; a->push[1] += (d[0] * s + d[1] * c) / l; a->rest = 0;
         Obj *who = geto(w->pawn, ID("Controller")); if (who && who != boss) { float t[3] = { 0, atan2f(d[1], d[0]) * 180 / PI, 0 }; set(who, ID("ControlRotation"), rot(t)); }
     }
@@ -123,6 +141,12 @@ G(MoveToActor, 1) Obj *p = pawnof(me); r->t = T_INT; r->i = 0; if (p && a[0]->o)
 G(SimpleMoveToActor, 2) Obj *p = pawnof(a[0]->o); if (p && a[1]->o) walkto(p, NULL, a[1]->o, 0, NULL); } G(SimpleMoveToLocation, 2) Obj *p = pawnof(a[0]->o); if (p) walkto(p, a[1]->v, NULL, 0, NULL); } G(StopMovement, 0) Obj *p = pawnof(me); for (int i = nwalks; i--;) if (walks[i].pawn == p) arrived(i, 3); }
 static void seen_by(Obj *me, Val *to) { Piece *p = PART(me); Val list = zero(T_ARR), *z; Arr *x = arr(&list); if (p && p->calm && x && (z = room(x))) *z = obj(player); give(to, list); }
 G(GetCurrentlyPerceivedActors, 2) seen_by(me, a[1]); } G(GetPerceivedActors, 2) seen_by(me, a[1]); } G(GetKnownPerceivedActors, 2) seen_by(me, a[1]); } G(GetPerceivedHostileActors, 1) seen_by(me, a[0]); }
-/* a place nearby where one can stand; without a map of the level: a throw of the dice and the ground below it */
-static int spot_(const float *from, float far, float *o) { for (int i = 0; i < 12; i++) { float s, c, l = sqrtf(chance()) * far; both(chance() * 360, &s, &c); float a[3] = { from[0] + c * l, from[1] + s * l, from[2] + 200 }, b[3] = { a[0], a[1], from[2] - 400 }; Hit h; ray(a, b, 2, 1, NULL, &h); if (h.hit && h.n[2] > .7f) { memcpy(o, h.at, 12); return 1; } } memcpy(o, from, 12); return 0; }
+/* a place nearby that one can walk to */
+static int spot_(const float *from, float far, float *o) {
+    for (int i = 0; i < 6; i++) {
+        float s, c, l = sqrtf(chance()) * far; both(chance() * 360, &s, &c); float p[3] = { from[0], from[1], from[2] - 60 }, q[3] = { from[0] + c * l, from[1] + s * l, from[2] - 60 }; if (quester) quest.on = 0; if (quester) { for (int k = 0; k < nwalks; k++) if (walks[k].pawn == quester) walks[k].state = 0; quester = NULL; }
+        if (!seek(p, q)) continue; int k = seekon(700, 12000); quest.on = 0; if (!k) k = 2; if (k == 1 || (i > 2 && quest.best != quest.from)) { spotpos(quest.best, o); return 1; }
+    }
+    memcpy(o, from, 12); return 0;
+}
 G(GetRandomReachablePointInRadius, 4) float o[3]; int k = spot_(a[1]->v, F(3), o); give(a[2], vec(o)); BOOL(k) } G(K2_GetRandomReachablePointInRadius, 4) float o[3]; int k = spot_(a[1]->v, F(3), o); give(a[2], vec(o)); BOOL(k) } G(K2_GetRandomPointInNavigableRadius, 4) float o[3]; int k = spot_(a[1]->v, F(3), o); give(a[2], vec(o)); BOOL(k) } G(GetRandomPointInNavigableRadius, 3) float o[3]; spot_(a[1]->v, F(2), o); VEC3(o) }

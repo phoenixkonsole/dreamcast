@@ -52,5 +52,5 @@ static float startmontage(Piece *p, const Obj *o, float rate, int section) {
     if (!p || !p->play || !o || o->kind != K_ASSET || !o->thing || ((typeof(things))o->thing)->what != 4) return 0; int i = ((typeof(things))o->thing)->i; if (i < 0 || i >= nmontages || !montages[i].nsegments) return 0; Anim *m = p->play; if (!m->mont) m->mblend = 0;
     m->mont = &montages[i]; m->mtime = 0; m->mrate = rate > 0 ? rate : 1; m->mout = m->said = 0; if (section > 0) for (int k = 0; k < m->mont->nsections; k++) { const uint8_t *q = m->mont->section + 7 * k; if (g2(&q) == section) m->mtime = sectionstart(m->mont, k); } return m->mont->length / m->mrate;
 }
-/* a body nobody moves any more. The engine would let every bone fall; here the whole figure tips over */
-static void limp_(Piece *p, float dt) { if (p->limp > 90) return; int d = (int)(dt * 220) + 1; if (p->limp + d > 91) d = 91 - p->limp; p->limp += d; p->turn[2] += d; tellplace(p); }
+/* a body nobody moves any more. Limbs fall one by one, if they are known; anything else tips over as a whole */
+static void limp_(Piece *p, float dt) { if (p->rag) { ragtick(p, dt); return; } if (p->limp == 1 && (p->rag = ragbegin(p))) { p->limp = 2; ragtick(p, dt); return; } if (p->limp > 90) return; int d = (int)(dt * 220) + 1; if (p->limp + d > 91) d = 91 - p->limp; p->limp += d; p->turn[2] += d; tellplace(p); }

@@ -17,7 +17,7 @@ typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forear
 /* a posture: where the limbs point, seen from the figure (left, forward, up), and how much of it counts; the back leans, all of it spins or falls over backwards (radians) */
 typedef struct { float to[8][3], pull[8], lean, nod, spin, fall; } Pose;
 typedef struct { float at[3]; uint32_t colour; float reach; } Lamp;
-typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move *move; uint8_t need[3][255]; const Limb *limb; float front; } Figure;     /* skins: from very near, near, far */
+typedef struct { Skin skin[3]; uint32_t nbones, nmoves; const int16_t *parent; const float (*back)[3][4], (*size)[3]; Move *move; uint8_t need[3][255]; const Limb *limb; float front, crown[3]; } Figure;     /* skins: from very near, near, far */
 typedef struct { uint32_t rate, size; const uint8_t *data; } Sound;
 typedef struct {
     uint32_t ntextures, nmaterials, nmeshes, nplaced, nfigures, nsounds, nlamps, wide, high; Texture *texture; const Material *material; Mesh *mesh; Placed *placed; Figure *figure; Sound *sound; const Lamp *lamp;
@@ -29,12 +29,14 @@ int   scene_ground(const Scene *s, float x, float y);                   /* heigh
 /* skin: 0 to 2; the last one moves in a simple way too. pose: may be NULL. walk: 0 stands, 1 walks, between is mixed; time and way: seconds in the two movements */
 typedef struct { int move; float time, weight; } Mix;    /* several movements at once; the weights together are 1 */
 /* the same with any movements. place: from the figure into the world */
-void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], float (*pos)[3], float (*nrm)[3]);
+void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], const float (*along)[3], float (*pos)[3], float (*nrm)[3]);     /* along: which way the limbs lie in the world, or NULL */
+void figure_held(const Figure *f, const Mix *mix, int n, int bone, const float (*place)[4], const float (*along)[3], float (*out)[4]);     /* where a bone is in the world */
+void figure_limbs(const Figure *f, const Mix *mix, int n, const float (*place)[4], float (*at)[3]);     /* 13 joints */
 void figure_bone(const Figure *f, const Mix *mix, int n, int bone, float (*out)[4]);     /* where a bone is, seen from the figure */
 void figure_bones(const Figure *f, const Mix *mix, int n, int most, float (*at)[3]);
 void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *at, float turn, float (*pos)[3], float (*nrm)[3]);
 
-typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */
+typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; const float (*along)[3]; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
 void stage_hour(float hour);                          /* light, sky and fog of the time of day. Not for every picture */

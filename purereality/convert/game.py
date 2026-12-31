@@ -1156,8 +1156,13 @@ class Game(Panes, Minds, Montages, Bundle):
                     self.note(f"ground {e.name}: too far away or too big")
                     break
                 out.append((no, t[:, ::-1] if np.linalg.det(w[:3, :3]) < 0 else t))
-        still = P("<H", len(kinds)) + b"".join(P("<III", *k) for k in kinds) + P("<I", sum(len(t) for _, t in out))
-        tris = b"".join(np.concatenate([t.reshape(-1, 9).astype("<f4").view("<u4"), np.full((len(t), 1), n, "<u4")], 1).tobytes() for n, t in out)
+        all_ = np.concatenate([np.concatenate([t.reshape(-1, 9).astype("<f4").view("<u4"), np.full((len(t), 1), n, "<u4")], 1) for n, t in out]) if out else np.zeros((0, 10), "<u4")
+        if len(all_):                           # what is near together in the level is near together in memory
+            mid = all_[:, :9].copy().view("<f4").reshape(-1, 3, 3).mean(1)
+            x, y = (np.floor((mid[:, k] - mid[:, k].min()) / 200).astype(np.int64) for k in (0, 1))
+            all_ = all_[np.lexsort((mid[:, 2], sum(((x >> i & 1) << 2 * i) | ((y >> i & 1) << 2 * i + 1) for i in range(12))))]
+        still = P("<H", len(kinds)) + b"".join(P("<III", *k) for k in kinds) + P("<I", len(all_))
+        tris = all_.tobytes()
         return P("<H", count) + lands, still, tris
 
     def _heights(self, i):

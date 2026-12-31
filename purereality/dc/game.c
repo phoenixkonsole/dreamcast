@@ -9,11 +9,12 @@ enum { K_ASSET, K_ACTOR, K_PART, K_LINE, K_ANIM, K_WIDGET, K_CLIP, K_LEAF, K_THO
 enum { S_NONE, S_BOX, S_BALL, S_PILL, S_SOLID };
 typedef struct Piece Piece; typedef struct Actor Actor; typedef struct Line Line; typedef struct Anim Anim;
 typedef struct { float t; Piece *part; float at[3], n[3]; int hit, bone; } Hit;       /* bone: its name when a figure was hit, or 0 */
+typedef struct Rag Rag;
 typedef struct { uint16_t nv, nt, nfar; const uint8_t *v, *t; float low[3], high[3]; float (*box)[6]; int nbox; } Solid;     /* box: around each 8 triangles, then around each 64 */
 struct Piece {
     Obj *o; Actor *a; Piece *up, *kid, *next; int16_t bone, model, figure, anim; uint8_t limp, scene, shape, on, type, sim, stale, moved, dark, calm, tells; uint32_t block, notice;
     float dims[3], at[3], turn[3], size[3], w[3][4], mid[3], was[3], r, late, vel[3], spin[3]; const float *socket; Anim *play; int person; Piece **with; uint16_t nwith, roomwith; Obj *board; float (*back)[4]; uint8_t backed;       /* back: from the world into it */
-    uint8_t queued, lot; float heart[3], reach;         /* with: what it touches now */
+    Rag *rag; uint8_t queued, lot; float heart[3], reach;         /* with: what it touches now */
 };
 struct Line { Obj *o; Actor *a; const uint8_t *data; float at, rate, length; uint8_t on, back, loop; uint16_t name; };
 struct Anim { Obj *o; Piece *p; int state, last; float time, before, fade, fading; const uint8_t *data, *told; float lasttime; const struct Montage *mont; float mtime, mrate, mblend; uint8_t mout, said; };
@@ -91,7 +92,7 @@ static uint32_t g4(const uint8_t **p) { uint32_t v = u32_(*p); *p += 4; return v
 static float gf(const uint8_t **p) { uint32_t v = g4(p); float f; memcpy(&f, &v, 4); return f; }
 
 /* -------------------------------------------------- where the parts are */
-static int animmix(Piece *p, Mix *x);
+static int animmix(Piece *p, Mix *x); static const float (*ragalong(const Rag *g))[3];
 static void arm(Piece *p, float (*m)[4]);
 static void where(Piece *p) {
     if (!p->stale) return;
@@ -99,7 +100,7 @@ static void where(Piece *p) {
     p->stale = 0; p->backed = 0; Piece *u = p->up;
     if (u) {
         where(u); float b[3][4]; memcpy(b, u->w, sizeof b);
-        if (u->figure >= 0 && p->bone >= 0) { Mix x[4]; int n = animmix(u, x); float q[3][4]; figure_bone(&scene->figure[u->figure], x, n, p->bone, q); times(b, (const float (*)[4])u->w, (const float (*)[4])q); if (p->socket) { float s[3][4], o[3][4]; turned(p->socket + 3, s, p->socket + 6); for (int i = 0; i < 3; i++) s[i][3] = p->socket[i]; times(o, (const float (*)[4])b, (const float (*)[4])s); memcpy(b, o, sizeof b); } }
+        if (u->figure >= 0 && p->bone >= 0) { Mix x[4]; int n = animmix(u, x); float q[3][4]; if (u->rag) figure_held(&scene->figure[u->figure], x, n, p->bone, (const float (*)[4])u->w, ragalong(u->rag), b); else { figure_bone(&scene->figure[u->figure], x, n, p->bone, q); times(b, (const float (*)[4])u->w, (const float (*)[4])q); } if (p->socket) { float s[3][4], o[3][4]; turned(p->socket + 3, s, p->socket + 6); for (int i = 0; i < 3; i++) s[i][3] = p->socket[i]; times(o, (const float (*)[4])b, (const float (*)[4])s); memcpy(b, o, sizeof b); } }
         else if (is_a(u->o, ID("SpringArmComponent"))) arm(u, b);
         times(p->w, (const float (*)[4])b, (const float (*)[4])m);
     } else memcpy(p->w, m, sizeof m);
@@ -130,6 +131,8 @@ static int around(Actor *a) {
     a->r = 0; if (n) { float d = 0; for (int k = 0; k < 3; k++) { a->mid[k] = (lo[k] + hi[k]) / 2; d += (hi[k] - lo[k]) * (hi[k] - lo[k]); } a->r = sqrtf(d) / 2 + .01f; } return n;
 }
 /* who is where: a net over the world that repeats itself, and those too big for it */
+static int fixed_;                                      /* only what stays where it is counts now */
+static int moves_(const Actor *a) { return a->walk || a->nlines || (a->root && a->root->sim); }
 enum { NET = 64, MESH = 800 }; static Actor *net[NET * NET], *huge;
 static int knot(float x) { return (int)floorf(x * (1.f / MESH)); }
 static void settle(void) {
@@ -141,7 +144,7 @@ static void settle(void) {
 /* all whose ball may reach into the box from lo to hi, at most pr.nactor. way: only near the straight line from there */
 static int whoin(const float *lo, const float *hi, const Actor *not, const float *from, const float *way, Actor **to) {
     settle(); int n = 0, i0 = knot(lo[0] - MESH / 2), i1 = knot(hi[0] + MESH / 2), j0 = knot(lo[1] - MESH / 2), j1 = knot(hi[1] + MESH / 2);
-#define TAKE(a) if (a != not && !a->o->gone && a->mid[0] - a->r <= hi[0] && a->mid[0] + a->r >= lo[0] && a->mid[1] - a->r <= hi[1] && a->mid[1] + a->r >= lo[1] && a->mid[2] - a->r <= hi[2] && a->mid[2] + a->r >= lo[2] && n < pr.nactor) to[n++] = a;
+#define TAKE(a) if (a != not && !a->o->gone && a->mid[0] - a->r <= hi[0] && a->mid[0] + a->r >= lo[0] && a->mid[1] - a->r <= hi[1] && a->mid[1] + a->r >= lo[1] && a->mid[2] - a->r <= hi[2] && a->mid[2] + a->r >= lo[2] && n < pr.nactor && !(fixed_ && moves_(a))) to[n++] = a;
     if (i1 - i0 >= NET || j1 - j0 >= NET) { for (int i = 0; i < pr.nactor; i++) { Actor *a = ACTOR(pr.actor[i]); if (a && a->link) TAKE(a) } return n; }
     for (Actor *a = huge; a; a = a->beside) TAKE(a)
     float l = way ? sqrtf(way[0] * way[0] + way[1] * way[1]) * MESH * 1.25f : 0;
@@ -246,7 +249,7 @@ static void rayto(const float *a, const float *b, int type, uint32_t block, cons
     float l = sqrtf(dot3(d, d)); Piece *last[16]; int nlast = 0; float lo_[3], hi_[3], b_[3]; for (int k = 0; k < 3; k++) { b_[k] = a[k] + d[k] * h->t; lo_[k] = fminf(a[k], b_[k]); hi_[k] = fmaxf(a[k], b_[k]); } Actor *who_[pr.nactor + 1]; int nwho = whoin(lo_, hi_, not, a, d, who_); effort += nwho * 10; for (int w = 0; w < nwho; w++) {
       Actor *q_ = who_[w]; if (!close_(q_->mid, q_->r, a, d, l)) continue;
       for (int i = 0; i < q_->nparts; i++) {
-        Piece *p = q_->part[i]; if (p->o->gone || !may(p, type, block)) continue; if (!p->shape) { if (p->figure >= 0 && nlast < 16) last[nlast++] = p; continue; } int before_ = h->hit; float t_ = h->t;
+        Piece *p = q_->part[i]; if (p->o->gone || !may(p, type, block)) continue; if (!p->shape) { if (p->figure >= 0 && nlast < 16 && !fixed_) last[nlast++] = p; continue; } int before_ = h->hit; float t_ = h->t;
         where(p); float e[3] = { p->mid[0] - a[0], p->mid[1] - a[1], p->mid[2] - a[2] }, k = l > 0 ? dot3(e, d) / l : 0, off = dot3(e, e); if (k < -p->r || k > l + p->r) continue; float c = k < 0 ? 0 : k > l ? l : k, q = off - 2 * c * k + c * c; if (q > p->r * p->r) continue;
         if (p->shape == S_BALL || p->shape == S_PILL) {      /* a pill counts as a ball at the height in question */
             float r = p->shape == S_BALL ? p->r : p->dims[0] * (p->r / fmaxf(p->dims[1], 1e-3f)), m[3] = { p->mid[0], p->mid[1], p->mid[2] }; if (p->shape == S_PILL) { float z = a[2] + d[2] * (l > 0 ? c / l : 0), h_ = p->r - r; m[2] = z > m[2] + h_ ? m[2] + h_ : z < m[2] - h_ ? m[2] - h_ : z; }
@@ -474,6 +477,8 @@ static void notify(Anim *m, int move, float a, float b, int wrapped) {
     const uint8_t *q = moveof(m->told, move); float l = gf(&q); gf(&q); int n = *q++; Obj *who = m->o ? m->o : m->p->a->o; while (n--) { float t = l > 0 ? gf(&q) / l : 0; int name = g2(&q), s = (int16_t)g2(&q); if (t > 1) t = 1; if (wrapped ? t > a || t <= b : t > a && t <= b) { if (s >= 0 && game.sound) game.sound(s, 1); happen(who, name, NULL, 0); } }
 }
 static float left(Anim *m, const Now *w) { return w->length > 0 ? (1 - m->time) * w->length / fmaxf(w->rate, 1e-3f) : 0; }
+#include "rag.h"
+static const float (*ragalong(const Rag *g))[3] { return (const float (*)[3])g->along; }
 #include "montage.h"
 static void animtick(Piece *p, float dt) {      /* time: how much of the movement is over, 0 to 1 */
     Anim *m = p->play; Obj *o = m->o; if (p->limp) { limp_(p, dt); return; } if (geti(p->o, ID("bPauseAnims"), 0)) return; if (m->mont) monttick(p, dt); dt *= getf(p->o, ID("GlobalAnimRateScale"), 1);
@@ -513,7 +518,7 @@ static int press(float *at, float low, float high, float r, float (*v)[3], float
 }
 typedef struct { int n; float way[8][3]; Piece *with[8]; } Bumps;
 static void bump(Bumps *b, const float *n, Piece *p) { if (b->n < 8) { memcpy(b->way[b->n], n, 12); b->with[b->n++] = p; } }
-static void squeeze(Actor *a, float *at, float low, float high, float r, int flat, Bumps *b) { effort += 150;      /* out of everything hard. flat: only sideways, what one can walk on does not count */
+static void squeeze(Actor *a, float *at, float low, float high, float r, int flat, Bumps *b) { effort += 250;      /* out of everything hard. flat: only sideways, what one can walk on does not count */
     int type = solidtype(a); uint32_t block = a->root->block; float v[3][3], n[3], by;
 #define OUT(part) if (press(at, low, high, r, v, n, &by)) { if (flat) { if (n[2] > .7f || n[2] < -.9f) continue; float l = sqrtf(n[0] * n[0] + n[1] * n[1]); if (l < .1f) continue; n[0] /= l; n[1] /= l; n[2] = 0; } for (int i_ = 0; i_ < 3; i_++) at[i_] += n[i_] * (by + .02f); bump(b, n, part); }
     float lo[3] = { at[0] - r - 5, at[1] - r - 5, at[2] + low - r - 5 }, hi[3] = { at[0] + r + 5, at[1] + r + 5, at[2] + high + r + 5 }; int16_t box[6]; rough(lo, hi, box);
@@ -669,7 +674,7 @@ pictures:
         Piece *p = parts_[i]; if (!p || (p->model < 0 && p->person < 0)) continue; if (p->dark || p->a->dark) continue; where(p);
         if (p->model >= 0) for (int k = p->model, more = 1; more; k++) {      /* one after the other, if it is in pieces */
             const Placed *o = &scene->placed[k]; more = k + 1 < here_ && o[1].seen == -2; const Mesh *q = &scene->mesh[o->mesh[0]]; float big = 0; for (int j = 0; j < 3; j++) { float l = p->w[0][j] * p->w[0][j] + p->w[1][j] * p->w[1][j] + p->w[2][j] * p->w[2][j]; if (l > big) big = l; } if (big < 1e-6f) continue; float mid[3], reach = q->reach * sqrtf(big), z = 0; through(mid, (const float (*)[4])p->w, q->middle); for (int j = 0; j < 3; j++) z += (mid[j] - game.eye[j]) * (game.at[j] - game.eye[j]) * .01f; float side_ = 0; for (int j = 0; j < 3; j++) { float e = mid[j] - game.eye[j]; side_ += e * e; } side_ = side_ - z * z; float w_ = fmaxf(z, 0) * 1.4f + reach * 1.8f; if (z < -reach || z - reach > 9000 || side_ > w_ * w_) continue;        /* behind the eye, too far away, or beside the picture */ if (shown == nspare) { static int told; if (!told++) printf("PR more things than can be shown\n"); continue; } Placed *d = &spare[shown++]; *d = *o; d->model = 0; d->of = k + 1; d->seen = scene->placed[p->model].seen; d->m = (const float (*)[4])p->w; memcpy(d->middle, mid, 12); d->reach = reach; }
-        else if (game.npeople < PEOPLE_MOST) { Person *q = &crowd[game.npeople++]; memset(q, 0, sizeof *q); q->figure = p->figure; q->place = (const float (*)[4])p->w; for (int j = 0; j < 3; j++) q->at[j] = p->w[j][3]; q->nmix = animmix(p, q->mix); }
+        else if (game.npeople < PEOPLE_MOST) { Person *q = &crowd[game.npeople++]; memset(q, 0, sizeof *q); q->figure = p->figure; q->place = (const float (*)[4])p->w; for (int j = 0; j < 3; j++) q->at[j] = p->w[j][3]; q->nmix = animmix(p, q->mix); q->along = p->rag ? ragalong(p->rag) : NULL; if (p->rag) for (int j = 0; j < 3; j++) q->at[j] = p->rag->mid[j] - (j == 2 ? 60 : 0); }
     }
     for (int i = shown; i < before_; i++) spare[i].seen = -1;
     before_ = shown; MARK(7)
@@ -722,5 +727,5 @@ const char *game_open(const uint8_t *file, uint32_t size, Scene *s) {
     if (modes[3] >= 0) hud = spawn(modes[3], NULL, NULL, NULL);
     n = pr.nactor; if (player) born(player); if (boss) born(boss); for (int i = 0; i < n; i++) if (pr.actor[i] != script_) born(pr.actor[i]);
     if (script_) born(script_);                                /* the level itself last: it finds everybody ready */
-    Pad none_; memset(&none_, 0, sizeof none_); game_step(1 / 60.f, &none_); return pr.err[0] ? pr.err : NULL;
+    Pad none_; memset(&none_, 0, sizeof none_); game_step(1 / 60.f, &none_); lookaround(); return pr.err[0] ? pr.err : NULL;
 }

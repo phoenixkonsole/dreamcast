@@ -77,8 +77,13 @@ GP(SetSimulatePhysics, 1) if (p->play) { if (a[0]->i && !p->limp) p->limp = 1; }
 GP(GetChildrenComponents, 2) Val v = zero(T_ARR), *z; Arr *l = arr(&v); for (int i = 0; l && i < nparts; i++) { Piece *q = parts_[i]; if (!q || q->o->gone) continue; int k = 0; for (Piece *u = q->up; u; u = a[0]->i ? u->up : NULL) k |= u == p; if (k && (z = room(l))) *z = obj(q->o); } give(a[1], v); }
 G(StopMovementKeepPathing, 0) Actor *q = walker(me); if (q) { memset(q->vel, 0, 12); set(me, ID("Velocity"), vec(q->vel)); } }
 /* there is no map of the ways: every way is a straight line that leads there */
-static Obj *straight(const float *from, const float *to) { static Obj *ways_[16]; static int turn_; Obj **o = &ways_[turn_++ & 15]; if (!*o) *o = thing(class_(ID("NavigationPath")), ID("NavigationPath"), K_ASSET, NULL); if (!*o) return NULL; Val l = zero(T_ARR), *z; Arr *x = arr(&l); if (x && (z = room(x))) *z = vec(from); if (x && (z = room(x))) *z = vec(to); set(*o, ID("PathPoints"), l); return *o; }
-G(FindPathToLocationSynchronously, 3) Obj *o = straight(a[1]->v, a[2]->v); OBJ(o) } G(FindPathToActorSynchronously, 3) float to[3]; Actor *q = ACTOR(a[2]->o); OBJ(NULL) if (!q || !q->root) return; place_(q->root, to); Obj *o = straight(a[1]->v, to); OBJ(o) } G(IsPartial, 0) BOOL(0) } G(IsStringPulled, 0) BOOL(1) }
+static Obj *partly[16]; static uint8_t part_[16];
+static Obj *straight(const float *from, const float *to) {
+    static int turn_; int k = turn_++ & 15; Obj **o = &partly[k]; if (!*o) *o = thing(class_(ID("NavigationPath")), ID("NavigationPath"), K_ASSET, NULL); if (!*o) return NULL; float way[TURNS][3], p[3] = { from[0], from[1], from[2] - 60 }, q[3] = { to[0], to[1], to[2] - 60 }; int n = 0, r = 2;
+    if (quester) { for (int i = 0; i < nwalks; i++) if (walks[i].pawn == quester) walks[i].state = 0; quester = NULL; } if (seek(p, q)) { r = seekon(3000, 60000); quest.on = 0; n = route(way, TURNS, 0); } part_[k] = r != 1;
+    Val l = zero(T_ARR), *z; Arr *x = arr(&l); if (x && (z = room(x))) *z = vec(from); for (int i = 0; i < n; i++) { way[i][2] += 60; if (x && (z = room(x))) *z = vec(way[i]); } if (!n && x && (z = room(x))) *z = vec(to); set(*o, ID("PathPoints"), l); return *o;
+}
+G(FindPathToLocationSynchronously, 3) Obj *o = straight(a[1]->v, a[2]->v); OBJ(o) } G(FindPathToActorSynchronously, 3) float to[3]; Actor *q = ACTOR(a[2]->o); OBJ(NULL) if (!q || !q->root) return; place_(q->root, to); Obj *o = straight(a[1]->v, to); OBJ(o) } G(IsPartial, 0) int k = 0; for (int i = 0; i < 16; i++) if (partly[i] == me) k = part_[i]; BOOL(k) } G(IsStringPulled, 0) BOOL(1) }
 G(ExecuteConsoleCommand, 1) (void)me; }        /* settings of a big machine */
 /* numbers */
 static float steady(float x, float to, float by) { float d = to - x; return fabsf(d) <= by ? to : x + (d < 0 ? -by : by); }

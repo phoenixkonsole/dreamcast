@@ -27,6 +27,8 @@ static void placed(Scene *s, Placed *p) {
     p->reach = m->reach * sqrtf(big); const float (*k)[4] = p->m;
     p->mirrored = k[0][0] * (k[1][1] * k[2][2] - k[1][2] * k[2][1]) - k[0][1] * (k[1][0] * k[2][2] - k[1][2] * k[2][0]) + k[0][2] * (k[1][0] * k[2][1] - k[1][1] * k[2][0]) < 0;
 }
+static void crown(Figure *f) {                          /* which way the head's own bone points up, when it stands as it was made */
+    int b = bad || !f->limb ? -1 : f->limb[9].bone; f->crown[0] = 1; if (b < 0) return; float d[3], l = 0; for (int k = 0; k < 3; k++) { d[k] = f->back[b][k][2]; l += d[k] * d[k]; } l = l > 0 ? 1 / sqrtf(l) : 0; for (int k = 0; k < 3; k++) f->crown[k] = d[k] * l; }
 static void figure(const Scene *s, Figure *f) {
     for (int k = 0; k < 3; k++) { Skin *q = &f->skin[k]; mesh(&q->mesh); if (bad) return; q->use = take(q->mesh.nparts, 4); materials(q->use, q->mesh.nparts, s->nmaterials); q->bone = take(q->mesh.n, 4); q->weight = take(q->mesh.n, 4); }
     f->nbones = num(); if (bad || !f->nbones || f->nbones > 255) { bad = 1; return; }
@@ -36,6 +38,7 @@ static void figure(const Scene *s, Figure *f) {
     for (int q = 0; q < 3 && !bad; q++) for (int i = f->nbones - 1; i >= 0; i--) if (f->need[q][i] && f->parent[i] >= 0) f->need[q][f->parent[i]] = 1;
     for (uint32_t i = 0; i < f->nmoves && !bad; i++) { Move *m = &f->move[i]; m->frames = num(); m->fps = real(); if (bad || !m->frames || m->frames > 100000 || !(m->fps > 0 && m->fps < 1000)) { bad = 1; return; } m->turn = take(m->frames * f->nbones, 8); m->move = take(m->frames * f->nbones, 12); }
     f->limb = take(10, sizeof(Limb)); f->front = real(); for (int i = 0; i < 10 && !bad; i++) if (f->limb[i].bone >= (int)f->nbones) bad = 1;
+    crown(f);
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
     memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS3", 4)) return "not a file of convert.py, or of an older one";
@@ -97,15 +100,28 @@ void figure_bone(const Figure *f, const Mix *x, int n, int bone, float (*out)[4]
     static const float still[3][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } }; memcpy(out, still, sizeof still);
     for (int b = bone; b >= 0 && b < (int)f->nbones; b = f->parent[b]) { float q[4] = { 0, 0, 0, 1 }, v[3] = { 0, 0, 0 }, m[3][4], o[3][4]; several(f, x, n, b, q, v, 0); quads(m, q, f->size[b], v); after(o, (const float (*)[4])m, (const float (*)[4])out); memcpy(out, o, sizeof o); }
 }
-static void posed(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float (*place)[4], const float *left, const float *ahead, const Mix *x, int n, float (*pos)[3], float (*nrm)[3]);
-void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], float (*pos)[3], float (*nrm)[3]) { posed(f, skin, 0, 0, 0, NULL, place, NULL, NULL, mix, n, pos, nrm); }
+/* the same in the world, for a body whose limbs lie in these directions */
+static void lies(const Figure *f, float (*m)[4], int b, const float (*along)[3]) {
+    for (int l = 0; l < 10; l++) if (f->limb[l].bone == b && l != 8) { if (l < 8) point(m, f->limb[l].next, along[l], 1); else point(m, f->crown, along[9], .8f); }
+}
+void figure_held(const Figure *f, const Mix *x, int n, int bone, const float (*place)[4], const float (*along)[3], float (*out)[4]) {
+    int chain[64], c = 0; for (int b = bone; b >= 0 && b < (int)f->nbones && c < 64; b = f->parent[b]) chain[c++] = b; memcpy(out, place, 48);
+    while (c--) { int b = chain[c]; float q[4] = { 0, 0, 0, 1 }, v[3] = { 0, 0, 0 }, m[3][4], o[3][4]; several(f, x, n, b, q, v, 0); quads(m, q, f->size[b], v); after(o, (const float (*)[4])out, (const float (*)[4])m); memcpy(out, o, sizeof o); if (along) lies(f, out, b, along); }
+}
+void figure_limbs(const Figure *f, const Mix *x, int n, const float (*place)[4], float (*at)[3]) {     /* shoulder, elbow, hand, hip, knee, foot on the left, the same right, and above the head */
+    float m[3][4]; for (int l = 0; l < 8; l++) { int i = l / 4 * 6 + (l & 3) + ((l & 3) > 1); const Limb *q = &f->limb[l]; figure_held(f, x, n, q->bone, place, NULL, m); for (int k = 0; k < 3; k++) { at[i][k] = m[k][3]; if (l & 1) at[i + 1][k] = m[k][0] * q->next[0] + m[k][1] * q->next[1] + m[k][2] * q->next[2] + m[k][3]; } }
+    if (f->limb[9].bone >= 0) { figure_held(f, x, n, f->limb[9].bone, place, NULL, m); for (int k = 0; k < 3; k++) at[12][k] = m[k][3]; float d[3], l = 0; for (int k = 0; k < 3; k++) { d[k] = at[12][k] - (at[0][k] + at[6][k]) / 2; l += d[k] * d[k]; } l = l > 1 ? 14 / sqrtf(l) : 0; for (int k = 0; k < 3; k++) at[12][k] += d[k] * l; }
+    else for (int k = 0; k < 3; k++) at[12][k] = (at[0][k] + at[6][k]) / 2 + (k == 2 ? 25 : 0);
+}
+static void posed(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float (*place)[4], const float *left, const float *ahead, const Mix *x, int n, const float (*along)[3], float (*pos)[3], float (*nrm)[3]);
+void figure_mix(const Figure *f, int skin, const Mix *mix, int n, const float (*place)[4], const float (*along)[3], float (*pos)[3], float (*nrm)[3]) { posed(f, skin, 0, 0, 0, NULL, place, NULL, NULL, mix, n, along, pos, nrm); }
 void figure_pose(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float *where, float turn, float (*pos)[3], float (*nrm)[3]) {
     if (pose) turn += pose->spin; float ahead[2] = { cosf(turn), sinf(turn) }; turn -= f->front; float c = cosf(turn), e = sinf(turn); if (!f->nmoves) return;
     float place[3][4] = { { c, -e, 0, where[0] }, { e, c, 0, where[1] }, { 0, 0, 1, where[2] } }; const float left[3] = { ahead[1], -ahead[0], 0 };       /* angles about left are positive backwards */
     if (pose && pose->fall > 0) { turned(place, left, sinf(pose->fall), cosf(pose->fall)); place[2][3] += 13 * sinf(pose->fall); }
-    posed(f, skin, time, way, walk, pose, (const float (*)[4])place, left, ahead, NULL, 0, pos, nrm);
+    posed(f, skin, time, way, walk, pose, (const float (*)[4])place, left, ahead, NULL, 0, NULL, pos, nrm);
 }
-static void posed(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float (*place)[4], const float *left, const float *ahead, const Mix *x, int n, float (*pos)[3], float (*nrm)[3]) {
+static void posed(const Figure *f, int skin, float time, float way, float walk, const Pose *pose, const float (*place)[4], const float *left, const float *ahead, const Mix *x, int n, const float (*along)[3], float (*pos)[3], float (*nrm)[3]) {
     static float w[255][3][4], k[255][3][4]; int far = skin == 2; if (!f->nmoves) return;
     if (far) walk = walk > .5f;
     for (uint32_t b = 0; b < f->nbones; b++) {
@@ -115,6 +131,7 @@ static void posed(const Figure *f, int skin, float time, float way, float walk, 
         else if (f->nmoves < 2 || walk < .99f) sample(&f->move[0], f->nbones, b, time, q, v, far);
         if (!n && f->nmoves > 1 && walk > .01f) { sample(&f->move[1], f->nbones, b, way, r, u, far); if (walk < .99f) { mix(q, q, r, walk, 4); mix(v, v, u, walk, 3); } else { memcpy(q, r, 16); memcpy(v, u, 12); } }
         float m[3][4]; quads(m, q, f->size[b], v); after(w[b], f->parent[b] < 0 ? place : (const float (*)[4])w[f->parent[b]], (const float (*)[4])m);
+        if (along) lies(f, w[b], b, along);
         if (pose) for (int l = 0; l < 10; l++) if (f->limb[l].bone == (int)b) {
             if (l > 7) { float a = l > 8 ? pose->nod : pose->lean; if (a) turned(w[b], left, -sinf(a), cosf(a)); }
             else if (pose->pull[l] > 0) { const float *t = pose->to[l], to[3] = { left[0] * t[0] + ahead[0] * t[1], left[1] * t[0] + ahead[1] * t[1], t[2] }; point(w[b], f->limb[l].next, to, pose->pull[l]); }
