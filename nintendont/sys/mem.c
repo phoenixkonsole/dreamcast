@@ -14,7 +14,7 @@ u8 save_data[131072] __attribute__((aligned(4))); int save_dirty;
 u8 pak_kind[4] = { PAK_MEMORY }, pak_data[32768]; int pak_dirty;
 u8 pif_ram[64];
 static struct { u32 mode, intr, mask; } mi;
-static struct { u32 addr[2], len[2], rate, on; int n; u64 end; } ai;
+static struct { u32 addr[2], len[2], rate, on, carry; int n; u64 end; } ai;
 static struct { u32 dram, cart, status, dom[8], open; u8 held; } pi;
 static struct { u32 dram, status; } si;
 static u32 ri[8], rdreg[16];
@@ -47,7 +47,7 @@ static u32 found(int i, u32 a, u32 *lo) {           /* where entry i has this ad
 }
 u32 mem_phys(u32 a, int write) {
 	if ((a & 0xC0000000) == 0x80000000) return a & 0x1FFFFFFF;
-	u32 h = a >> 12 & 63, lo;
+	u32 h = MEM_SEEN(a), lo;
 	if (write && wrote[h].page == (a >> 12 | 0x100000)) return wrote[h].frame | (a & 4095);
 	if (!write && seen[h].page == (a >> 12 | 0x100000)) return seen[h].frame | (a & 4095);
 	for (int i = 0; i < 32; i++) {
@@ -314,6 +314,10 @@ static void si_dma(int write) {
 static u32 ai_rate(void) { return (rom.pal ? 49656530u : 48681812u) / (ai.rate + 1); }
 static void ai_start(void) {
 	u64 t = (u64)(ai.len[0] >> 2) * 93750000u / ai_rate();
+	/* When a buffer ends at a border of 8 KB the carry is only added when the next one starts: that starts 8 KB behind what the
+	 * program says. Programs know that and say 8 KB less */
+	if (ai.carry) ai.addr[0] = (ai.addr[0] + 0x2000) & 0xFFFFF8;
+	ai.carry = !((ai.addr[0] + ai.len[0]) & 0x1FFF);
 	ai_play(ai.addr[0], ai.len[0], ai_rate());
 	ai.end = now() + t; ev_in(EV_AI, (u32)t);
 	mi_raise(MI_AI);
