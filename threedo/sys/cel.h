@@ -383,21 +383,29 @@ static void scaled(const uint32_t *e, int n, int32_t x, int32_t y) {
         if(y0 == y1 || cx > 1023) return;
         /* what is no longer on the screen */
         if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 >= cy) { if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 > cy - 0) return; }
-        if(inc > 0 && !maria && x >= 0) {                       /* the usual case */
-            uint32_t *w = g_wide + (x >> 16), *stop = g_wide + cx + 1; const uint32_t *in = e, *done = e + n; int32_t f = x; const int32_t h = HDX1616;
-            lo = x >> 16; if(lo > cx) return;
-            if(h == 0x10000) { hi = lo + n - 1; if(hi > cx) hi = cx; w = NULL; }
+        if(!maria) {                                            /* the usual case; g_wide in the order of the way */
+            const uint32_t *in = e, *done = e + n; int32_t f = x; const int32_t h = HDX1616; int first, count;
+            if(inc > 0) { while(in < done && (f + h) >> 16 <= 0) in++, f += h; } else while(in < done && (f + h) >> 16 >= cx) in++, f += h;
+            if(in == done) return;
+            first = f >> 16; if(inc > 0) { if(first < 0) first = 0; if(first > cx) return; } else { if(first > cx) first = cx; if(first < 0) return; }
+            const int room = inc > 0 ? cx - first + 1 : first + 1; const uint32_t *from = in;
+            if((h == 0x10000 || h == -0x10000) && first == f >> 16) { count = done - in; if(count > room) count = room; }
             else {
-                while(in < done && w < stop) {
-                    uint32_t v = *in++, *to; f += h; to = g_wide + (f >> 16); if(to > stop) to = stop;
+                uint32_t *w = g_wide, *stop = g_wide + room; int32_t g = inc > 0 ? f - (first << 16) : (first << 16) + 0xFFFF - f; const int32_t k = abs(h);     /* g: the way so far */
+                if(k <= 0x10000) {                              /* each writes one place, the last one there stays */
+                    while(in < done && w < stop) { *w = *in++; g += k; w = g_wide + (g >> 16); }
+                } else if(k <= 0x20000) while(in < done && w < stop) { const uint32_t v = *in++; w[0] = v; w[1] = v; g += k; w = g_wide + (g >> 16); }
+                else while(in < done && w < stop) {
+                    uint32_t v = *in++, *to; g += k; to = g_wide + (g >> 16); if(to > stop) to = stop;
                     while(w < to) *w++ = v;
                 }
-                hi = (w - g_wide) - 1;
+                if(w > stop) w = stop;
+                count = w - g_wide; from = g_wide;
             }
-            if(hi < lo) return;
+            if(count <= 0) return;
             for(; y0 != y1; y0 += iy) {
                 if((unsigned)y0 > (unsigned)cy) { if(iy > 0 ? y0 > cy : y0 < 0) return; continue; }
-                across(w ? g_wide + lo : e, hi - lo + 1, lo, y0, 4);
+                across(from, count, first, y0, inc > 0 ? 4 : -4);
             }
             return;
         }
@@ -540,7 +548,6 @@ static __attribute__((noinline)) void any_shape(const uint32_t *e, int n, int32_
     struct walk w = { .hx = hx, .hy = hy, .hx2 = hx2, .hy2 = hy2, .end = in1, .to = g_to, .wmod = g_wmod, .face = check ? (flags >> 17 & 3 ? flags >> 17 & 3 : 4) : 0, .shapes = g_shape };
     _Static_assert(sizeof(struct shape) == 68 && offsetof(struct shape, n) == 12 && offsetof(struct shape, s) == 17, "cel_walk() knows these");
 #endif
-    g_CEL_TEXELS_WALKED += n;
     /* Seen from the side most pixels lie between two lines and show nothing: go on to where the next line begins. */
     const int flat = hy > -0x2800 && hy < 0x2800 && hy2 > -0x2800 && hy2 < 0x2800; const float f1 = hy ? 1.0f / (float)abs(hy) : 0, f2 = hy2 ? 1.0f / (float)abs(hy2) : 0;
     /* a corner in one word, x above y, and y never below 0: so differences are those of both */
@@ -612,6 +619,30 @@ static __attribute__((noinline)) void any_shape(const uint32_t *e, int n, int32_
     g_drawn += drawn;
 }
 
+/* A row that lies level, as those of a floor do: between two lines of the screen, y0 and y1, with (x, hx) on the upper and (x2, hx2) on the
+ * lower one. Every pixel covers from one border to the next, both included. For cels that show both sides. */
+static __attribute__((noinline)) void level(const uint32_t *e, int n, int32_t x, int32_t hx, int32_t x2, int32_t hx2, int y0, int y1) {
+    const int cx = MADAM.clipx, cy = MADAM.clipy, high = y1 - y0; uint32_t drawn = 0; const uint32_t *const end = e + n; static int8_t part[128];
+    for(int m = 0; m < high; m++) {
+        const int Y = y0 + m; if(Y < 0) continue; if(Y > cy) break;
+        uint8_t *const line = g_to + place(0, Y, g_wmod); int32_t p = x, q = x2; int A = p >> 16, D = q >> 16, last;
+        if(m) for(int k = -64; k < 64; k++) part[k + 64] = (int)((float)(k * m) / (float)high);
+        /* where the border from (a, y0) to (d, y1) crosses this line */
+        #define AT(a, d) (!m ? (a) : (a) + ((unsigned)((d) - (a) + 64) < 128 ? part[(d) - (a) + 64] : cross_at(0, 0, (d) - (a), high, m)))
+        last = AT(A, D);
+        for(const uint32_t *in = e; in < end;) {
+            const uint32_t v = *in++; p += hx; q += hx2; const int B = p >> 16, C = q >> 16, next = AT(B, C); int lo = last < next ? last : next, hi = last < next ? next : last;
+            const int none = A == B && B == C && C == D; last = next; A = B; D = C;
+            if((int32_t)v < 0 || none) continue;
+            if((unsigned)lo > (unsigned)cx || (unsigned)hi > (unsigned)cx) { if(hi < 0 || lo > cx) continue; if(lo < 0) lo = 0; if(hi > cx) hi = cx; }
+            if(v < ENT_MIX) { uint8_t *to = line + (lo << 2); drawn += hi - lo + 1; do { F16(to) = v; to += 4; } while(++lo <= hi); }
+            else do dot(v, lo, Y); while(++lo <= hi);
+        }
+        #undef AT
+    }
+    g_drawn += drawn;
+}
+
 /* The usual case: all pixels of the cel are the same parallelogram, and which of its few shapes a pixel has is told by the fractions of
  * its first corner: 4 bits for x, 4 for y. */
 static struct shape *g_tab[256]; static struct shape g_tab_shape[48]; static int g_tab_used;
@@ -634,7 +665,9 @@ static __attribute__((noinline)) void parallel(const uint32_t *e, int n, int32_t
         q = g_tab[i]; if(!q) q = tab_make(x & 0xFFFF, y & 0xFFFF, i, hx, hy, vx, vy);
         if(!(s = q->n)) continue;
         X = x >> 16; Y = y >> 16;
-        if(s < 0 || (!inside && ((unsigned)(X + q->x0) > (unsigned)cx || (unsigned)(X + q->x1) > (unsigned)cx || (unsigned)(Y + q->y0) > (unsigned)cy || (unsigned)(Y + q->y1) > (unsigned)cy))) {
+        if(s < 0) { quad(v, X, Y, (x + hx) >> 16, (y + hy) >> 16, (x + hx + vx) >> 16, (y + hy + vy) >> 16, (x + vx) >> 16, (y + vy) >> 16); continue; }
+        if(!inside && ((unsigned)(X + q->x0) > (unsigned)cx || (unsigned)(X + q->x1) > (unsigned)cx || (unsigned)(Y + q->y0) > (unsigned)cy || (unsigned)(Y + q->y1) > (unsigned)cy)) {
+            if(!(CCBFLAGS & CCB_MARIA) && (X + q->x1 < 0 || X + q->x0 > cx || Y + q->y1 < 0 || Y + q->y0 > cy)) continue;
             quad(v, X, Y, (x + hx) >> 16, (y + hy) >> 16, (x + hx + vx) >> 16, (y + hy + vy) >> 16, (x + vx) >> 16, (y + vy) >> 16); continue;
         }
         const struct span *p = q->s;
@@ -644,7 +677,37 @@ static __attribute__((noinline)) void parallel(const uint32_t *e, int n, int32_t
         } while(--s);
         else do { for(k = 0; k < p->len; k++) dot(v, X + p->x + k, Y + p->y); p++; } while(--s);
     }
-    g_CEL_TEXELS_WALKED += n; g_drawn += drawn;
+    g_drawn += drawn;
+}
+
+/* Which texels of a row can touch the screen? The row lies between the lines (x, y) and (x2, y2), each with its own step. *a, *b: from, to.
+ * A little too many rather than one too few: the edges are for those who draw. */
+struct reach { int32_t hx, hy, hx2, hy2; float r[4]; };          /* the steps, and 1 / them */
+static void reach_steps(struct reach *q, int32_t hx, int32_t hy, int32_t hx2, int32_t hy2) {
+    if(hx != q->hx) q->hx = hx, q->r[0] = hx ? 1.0f / (float)hx : 0;
+    if(hx2 != q->hx2) q->hx2 = hx2, q->r[1] = hx2 ? 1.0f / (float)hx2 : 0;
+    if(hy != q->hy) q->hy = hy, q->r[2] = hy ? 1.0f / (float)hy : 0;
+    if(hy2 != q->hy2) q->hy2 = hy2, q->r[3] = hy2 ? 1.0f / (float)hy2 : 0;
+}
+static int in_reach(const struct reach *q, int32_t x, int32_t y, int32_t x2, int32_t y2, int n, int *a, int *b) {
+    const float edge[2] = { (MADAM.clipx + 2) * 65536.0f, (MADAM.clipy + 2) * 65536.0f }, at[4] = { x, x2, y, y2 }; const int32_t step[4] = { q->hx, q->hx2, q->hy, q->hy2 };
+    float lo = 0, hi = n;
+    /* far out the numbers wrap around: such a cel is drawn as a whole */
+    for(int j = 0; j < 4; j++) { const float e = at[j] + (float)step[j] * n; if(e > 2.0e9f || e < -2.0e9f) { *a = 0; *b = n; return n > 0; } }
+    for(int j = 0; j < 4; j += 2) for(int s = 0; s < 2; s++) {   /* not left of (above) the screen; not right of (below) it: true for one of the two lines at least */
+        float from = n, to = 0;
+        for(int k = j; k < j + 2; k++) {
+            const float d = s ? edge[j >> 1] - at[k] : at[k] + 65536.0f; const int up = s ? step[k] < 0 : step[k] > 0;     /* how far inside at texel 0 */
+            if(!step[k]) { if(d >= 0) { from = 0; to = n; } continue; }
+            const float c = s ? d * q->r[k] : -d * q->r[k];      /* where it crosses */
+            if(up) { if(c < from) from = c; to = n; } else { if(c > to) to = c; from = 0; }
+        }
+        if(from > lo) lo = from;
+        if(to < hi) hi = to;
+    }
+    if(hi + 3 < lo) return 0;
+    *a = lo > 2 ? (int)lo - 2 : 0; *b = hi + 3 < n ? (int)hi + 3 : n;
+    return *a < *b;
 }
 
 /* A picture in the layout of the frame buffer, straight onto it and not changed: two rows at once where they lie alike. Returns how many
@@ -729,10 +792,18 @@ static void cel_draw(void) {
         uint32_t a = (src & (PORT_RAM_BLOCK - 4)), len = (rows / 2 + 1) * row_bytes + (start + n + room) * 4 + 8, b = g_to - DRAM, reach = (MADAM.clipy + 2) / 2 * g_wmod + MADAM.clipx * 4 + 8;
         if(a + len <= PORT_RAM_BLOCK && (a + len <= b || b + reach <= a)) { copy_lr(src, row_bytes, start + skipx, i, rows, room, (x + start * HDX1616) >> 16, y >> 16); i = rows; }
     }
+    struct reach reach = { 0 }; const int whole = room;
     for(; i < rows; i++, x += VDX1616, y += VDY1616) {
-        int show = !line || i >= TEXTURE_HI_START;
+        int show = !line || i >= TEXTURE_HI_START, to = whole; const int32_t hx = HDX1616, hy = HDY1616; int flat = 0;
+        if(any) { HDX1616 += HDDX1616; HDY1616 += HDDY1616; }
+        if(!line) {
+            flat = any && !hy && !HDY1616; reach_steps(&reach, hx, hy, HDX1616, HDY1616); show = in_reach(&reach, x, y, x + VDX1616, y + VDY1616, whole, &start, &to); room = to - start;
+            if(flat) { const int a = y >> 16, b = (y + VDY1616) >> 16; if(a == b) show = 0; }              /* between two lines */
+            if(any) g_CEL_TEXELS_WALKED += packed ? (show ? room : 0) : whole;
+        }
         if(packed) { uint32_t at = src; n = row_packed(show ? g_ent : NULL, at, bpp, start, room, &src); if(!show) continue; }
         else {
+            if(!show) continue;
             uint32_t at = src + (lr ? (uint32_t)XY2OFF(0, i, row_bytes) : row_bytes * i), bits = (skipx + start) * bpp; n = room;
             if(bpp == 16) { if(lr) row_16(g_ent, WORD_AT(at) + start + skipx, at >> 1 & 1, 2, n); else row_16(g_ent, WORD_AT(at) + (bits >> 5), bits >> 4 & 1, 1, n); }
             else if(lr) row_lr(g_ent, WORD_AT(at), at >> 1 & 1, bits, bpp, n);
@@ -741,12 +812,12 @@ static void cel_draw(void) {
         if(line) {
             int px = (x + start * HDX1616) >> 16, py = (y + start * HDY1616) >> 16;
             if(HDX1616) across(g_ent, n, px, py, HDX1616 > 0 ? 4 : -4); else down(g_ent, n, px, py, HDY1616 > 0 ? 1 : -1);
-        } else if(!any) scaled(g_ent, n, x, y);
-        else {
-            int32_t hx = HDX1616, hy = HDY1616; HDX1616 += HDDX1616; HDY1616 += HDDY1616;
-            if(same) { parallel(g_ent, n, x, y, hx, hy, VDX1616, VDY1616); continue; }
-            any_shape(g_ent, n, x, y, hx, hy, x + VDX1616, y + VDY1616, HDX1616, HDY1616, check);
-        }
+        } else if(!any) scaled(g_ent, n, x + start * hx, y + start * hy);
+        else if(flat && !check && !(CCBFLAGS & CCB_MARIA)) {
+            const int a = y >> 16, b = (y + VDY1616) >> 16; const int32_t xa = x + start * hx, xb = x + VDX1616 + start * HDX1616;
+            if(a < b) level(g_ent, n, xa, hx, xb, HDX1616, a, b); else level(g_ent, n, xb, HDX1616, xa, hx, b, a);
+        } else if(same) parallel(g_ent, n, x + start * hx, y + start * hy, hx, hy, VDX1616, VDY1616);
+        else any_shape(g_ent, n, x + start * hx, y + start * hy, hx, hy, x + VDX1616 + start * HDX1616, y + VDY1616 + start * HDY1616, HDX1616, HDY1616, check);
     }
     g_CEL_PIXELS_DRAWN += g_drawn;
     g_CEL_LAST_WORK += ((int32_t)(work_now() - before) - (int32_t)g_CEL_LAST_WORK) / 32;
