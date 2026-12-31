@@ -52,11 +52,14 @@ static void *drive(void *a) {
 			mutex_unlock(&busy);
 		}
 		while (ask_out != ask_in && !music_do && room) {
-			int p = asked[ask_out & 63]; if (room_of[p] == 0xFFFE) {
+			/* the page and, as the drive is just there, up to three behind it, where something old can go for them */
+			int p = asked[ask_out & 63]; for (int k = 0; k < 4 && p + k < (int)head.h.pages; k++) {
+				int q = p + k; if (room_of[q] != (k ? 0xFFFF : 0xFFFE)) { if (k) break; continue; }
 				u32 best = 0, old = ~0u; for (u32 i = 0; i < rooms; i++) if (used[i] < old) { old = used[i]; best = i; }
+				if (k && (old + 600 > now || ask_in - ask_out > 1)) break;
 				int irq = irq_disable(); if (page_in[best] != 0xFFFF) room_of[page_in[best]] = 0xFFFF; page_in[best] = 0xFFFF; used[best] = ~0u; irq_restore(irq);
-				read_at(p * PAGE, room + best * PAGE, PAGE); disc_reads++;
-				page_in[best] = p; used[best] = now + 30; room_of[p] = best;
+				read_at(q * PAGE, room + best * PAGE, PAGE); disc_reads++;
+				page_in[best] = q; used[best] = now + 30; room_of[q] = best;
 			}
 			ask_out++;
 		}
@@ -70,6 +73,7 @@ const u8 *disc_page(u32 n) {
 	return NULL;
 }
 void disc_frame(void) { now++; }
+int disc_pending(void) { return ask_in - ask_out; }
 const u8 *pcm_part(int which, u32 at) {
 	static u8 none[PAGE]; if (!none[0]) memset(none, 0x80, PAGE);
 	if (at >= neo.pcm_size[which]) return none;

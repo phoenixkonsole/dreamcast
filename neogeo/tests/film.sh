@@ -4,6 +4,7 @@
 #   FLYCAST=scripts/flycast-flatpak.sh neogeo/tests/film.sh disc.gdi OUT.mp4 [seconds]
 #
 # The log lies beside the film (OUT.log). The films show the games' graphics: only pass on what their authors allow.
+# FAST=no: the drive takes its time.
 # Needs Xvfb and ffmpeg.
 set -eu
 image=$(realpath "$1"); mkdir -p "$(dirname "$2")"; out=$(realpath -m "$2"); limit=${3:-40}; base=${out%.*}
@@ -15,7 +16,7 @@ trap '[ -z "$emu" ] || kill -9 $emu 2>/dev/null || true; kill $screen 2>/dev/nul
 sleep 1
 HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_RUNTIME_DIR=$home DISPLAY=$display \
 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$home/sound.raw LIBGL_ALWAYS_SOFTWARE=1 "$runner" \
-    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes,audio:backend=sdl2,window:width=640,window:height=480,config:rend.vsync=no${CONFIG:+,$CONFIG} \
+    -config config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=${FAST:-yes},audio:backend=sdl2,window:width=640,window:height=480,config:rend.vsync=no${CONFIG:+,$CONFIG} \
     "$image" >"$base.log" 2>&1 & emu=$!
 for _ in $(seq 100); do [ -s "$home/sound.raw" ] && break; sleep 0.05; done
 ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f x11grab -draw_mouse 0 -framerate 60 -video_size 640x480 -i $display -t "$limit" -c:v libx264 -preset ultrafast -crf 14 "$home/v.mkv" & film=$!

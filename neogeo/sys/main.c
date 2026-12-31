@@ -275,7 +275,7 @@ int main(void) {
 	{ FILE *f = fopen("/cd/keys.txt", "r"); if (f) { if (fgets(keys, sizeof keys, f)) keys[strcspn(keys, "\r\n")] = 0; if (fgets(menu_keys, sizeof menu_keys, f)) menu_keys[strcspn(menu_keys, "\r\n")] = 0; fclose(f); } }
 #endif
 	set_load(); look_for_games(); while (choose(), !games) ; game_start();
-	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0; int skipped = 0;
+	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0, held_up = 0; int skipped = 0;
 	for (;;) {
 		int asked = 0; for (int i = 0; i < 2; i++) { u32 b = held(i); asked |= b >> 16 == 3 && b & CONT_START; }
 		asked |= menu_asked; menu_asked = 0;
@@ -288,6 +288,8 @@ int main(void) {
 		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;
 		if (!neo.skip) show_note();
 		disc_frame(); neo_frame(); keep_frame(); { u64 t = timer_us_gettime64() - now; busy += t; if (t > longest) longest = t; }
+		/* another scene of a game that is larger than the memory: the machine stands still until its graphics have come from the disc */
+		if (disc_pending() > 6) { sound_pause(1); loads = 1; for (int i = 0; i < 400 && disc_pending(); i++) thd_sleep(5); held_up++; }
 		if (loads) { loads = 0; sound_pause(0); due = screens; }
 #ifdef PROFILE
 		profile();
@@ -296,7 +298,7 @@ int main(void) {
 		if (++of == 60) {
 			static struct NeoStats was; static __typeof__(m68k_stats) jwas; static u32 dr, dw, sl; u64 t = timer_us_gettime64();
 			if (STATS + 0 < 2)                       /* the long line takes so much time that a picture is left out */
-				printf("NEO %lu: %lu %lu %lu %lu %lu %lu %d\n", (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)(busy - video_stats.us_wait) / 1000, (unsigned long)longest / 1000, (unsigned long)left_out, (unsigned long)video_stats.missing, (unsigned long)(neo_stats.bands - was.bands), sound_late - (int)sl);
+				printf("NEO %lu: %lu %lu %lu %lu %lu %lu %d held %lu\n", (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)(busy - video_stats.us_wait) / 1000, (unsigned long)longest / 1000, (unsigned long)left_out, (unsigned long)video_stats.missing, (unsigned long)(neo_stats.bands - was.bands), sound_late - (int)sl, (unsigned long)held_up);
 			else printf("NEO %lu: %lu ms for 60, busy %lu worst %lu wait %lu draw %lu, left out %lu, tiles %lu letters %lu headers %lu more %lu loads %lu missing %lu, bands %lu pal %lu, blocks %lu flushes %lu interpreted %lu enters %lu waits %lu, sound late %d lead %d, disc %lu %lu, pc %06lx\n",
 			       (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)busy / 1000, (unsigned long)longest / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.us_draw / 1000, (unsigned long)left_out,
 			       (unsigned long)video_stats.tiles / 60, (unsigned long)video_stats.letters / 60, (unsigned long)video_stats.headers / 60, (unsigned long)video_stats.more_colours, (unsigned long)video_stats.loads, (unsigned long)video_stats.missing,

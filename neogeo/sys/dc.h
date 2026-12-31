@@ -17,7 +17,7 @@ int disc_init(void); int disc_original(char *title); int disc_open_original(void
 int disc_drive(void);                               /* 0 there is a disc, 1 the lid is open, 2 busy or empty */
  int disc_open(const char *file); int disc_load(void); int disc_fill(u32 keep);
 const u8 *disc_page(u32 n);                         /* 32 KB of the file, or NULL: comes soon */
-void disc_frame(void);
+void disc_frame(void); int disc_pending(void);
 extern u32 disc_reads, disc_waits;
 extern u32 block_count; extern u32 *block_at; extern u8 *tile_empty;      /* packed graphics, 32 tiles each */
 void loading(u32 done, u32 all);
