@@ -51,6 +51,39 @@ ASM_FN(cel_copy16)
 "  mov.l r0,@r4\n mov.l r2,@(4,r4)\n add #8,r5\n mov.l r1,@(8,r4)\n dt r6\n mov.l r3,@(12,r4)\n bf.s 1b\n add #16,r4\n"
 "2: mov.l @r15+,r0\n sub r6,r0\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"
 ".align 2\n8: .long 0x7FFE7FFE\n9: .long 0x80008000\n");
+/* Texels that are quadrangles, all of it on the screen; see any_shape() in cel.h. Goes on until a pixel is not simply drawn (mixed, or of
+ * a shape not known yet). */
+struct walk { int32_t x, y, x2, y2, hx, hy, hx2, hy2; const uint32_t *e, *end; uint32_t A, D; void *q; uint8_t *to; int32_t wmod; int face; void *shapes; uint32_t drawn; };
+void cel_walk(struct walk *w);
+asm(".text\n.set SHAPE_SIZE, 68\n"
+/* r4 w, r5 A, r6 q, r7 D, r8 x, r9 y, r10 x2, r11 y2, r12 B, r13 C, r14 e */
+ASM_FN(cel_walk)
+"  mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r10,@-r15\n mov.l r11,@-r15\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r14,@-r15\n sts.l macl,@-r15\n sts.l mach,@-r15\n"
+"  mov.l @r4,r8\n mov.l @(4,r4),r9\n mov.l @(8,r4),r10\n mov.l @(12,r4),r11\n mov.l @(32,r4),r14\n mov.l @(40,r4),r5\n mov.l @(44,r4),r7\n bra 2f\n mov.l @(48,r4),r6\n"
+/* the next texel */
+".align 5\n1: mov.l @(16,r4),r0\n add #4,r14\n mov.l @(20,r4),r1\n mov r12,r5\n mov.l @(24,r4),r2\n add r0,r8\n mov.l @(28,r4),r3\n add r1,r9\n add r2,r10\n add r3,r11\n mov r13,r7\n"
+"2: mov.l @(36,r4),r0\n cmp/hs r0,r14\n bt 9f\n"
+/* the corners B and C, x above y */
+"  mov.l @(16,r4),r0\n mov.l @(20,r4),r12\n add r8,r0\n mov.l @(24,r4),r1\n add r9,r12\n mov.l @(28,r4),r13\n add r10,r1\n swap.w r0,r0\n add r11,r13\n swap.w r1,r1\n xtrct r0,r12\n mov.l @r14,r0\n xtrct r1,r13\n"
+"  shll r0\n bt 1b\n cmp/pz r0\n bf 9f\n"
+/* which shape? */
+"  mov r12,r1\n mov.l @r6,r0\n sub r5,r1\n mov r13,r2\n mov r7,r3\n sub r5,r2\n cmp/eq r0,r1\n sub r5,r3\n bf 3f\n mov.l @(4,r6),r0\n cmp/eq r0,r2\n mov.l @(8,r6),r0\n bf 3f\n cmp/eq r0,r3\n bt 4f\n"
+"3: mov.l 21f,r0\n mul.l r0,r1\n mov.l 22f,r0\n sts macl,r6\n mul.l r0,r2\n mov.l 23f,r0\n sts macl,r12\n mul.l r0,r3\n xor r12,r6\n sts macl,r12\n mov #-23,r0\n xor r12,r6\n shld r0,r6\n mov #SHAPE_SIZE,r0\n mulu.w r0,r6\n mov #64,r0\n mov.l @(r0,r4),r6\n sts macl,r0\n add r0,r6\n"
+"  mov.l @r6,r0\n mov r1,r12\n add r5,r12\n cmp/eq r0,r1\n mov.l @(4,r6),r0\n bf 9f\n cmp/eq r0,r2\n mov.l @(8,r6),r0\n bf 9f\n cmp/eq r0,r3\n bf 9f\n"
+"4: mov.b @(12,r6),r0\n tst r0,r0\n bt 1b\n cmp/pz r0\n bf 9f\n mov r0,r3\n"
+/* does it show the side that is drawn? */
+"  mov.l @(60,r4),r0\n tst r0,r0\n bt 5f\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r3,@-r15\n"
+"  mov.l @(24,r4),r0\n mov.l @(28,r4),r1\n add r10,r0\n add r11,r1\n sub r8,r0\n sub r9,r1\n shar r0\n shar r1\n"                       /* C - A */
+"  mov r10,r2\n mov r11,r3\n mov.l @(16,r4),r12\n sub r8,r2\n mov.l @(20,r4),r13\n sub r9,r3\n sub r12,r2\n sub r13,r3\n shar r2\n shar r3\n"   /* D - B */
+"  dmuls.l r1,r2\n sts macl,r12\n sts mach,r13\n dmuls.l r0,r3\n sts macl,r2\n sts mach,r3\n clrt\n subc r2,r12\n mov.l @(60,r4),r0\n subc r3,r13\n shll r13\n movt r1\n mov.l @r15+,r3\n add #1,r1\n mov.l @r15+,r13\n tst r0,r1\n mov.l @r15+,r12\n bf 5f\n bra 1b\n nop\n"
+/* its pixels, span by span */
+"5: mov.l @r14,r1\n mov.l r6,@-r15\n add #17,r6\n mov.l r7,@-r15\n mov.l r12,@-r15\n mov.l @(56,r4),r12\n extu.w r5,r7\n mov.w 24f,r0\n sub r0,r7\n"
+"6: mov.b @r6+,r2\n mov.b @r6+,r0\n add r7,r0\n shlr r0\n bt.s 7f\n mul.l r12,r0\n bra 8f\n mov #2,r0\n7: mov #0,r0\n"
+"8: mov.l r3,@-r15\n swap.w r5,r3\n exts.w r3,r3\n add r3,r2\n shll2 r2\n add r2,r0\n sts macl,r2\n add r2,r0\n mov.l @(52,r4),r2\n add r0,r2\n mov.b @r6+,r0\n mov.l r7,@-r15\n extu.b r0,r0\n mov #68,r7\n add r4,r7\n mov.l @r7,r3\n add r0,r3\n mov.l r3,@r7\n mov.l @r15+,r7\n mov.l @r15+,r3\n"
+"10: mov.w r1,@r2\n dt r0\n bf.s 10b\n add #4,r2\n dt r3\n bf.s 6b\n add #1,r6\n mov.l @r15+,r12\n mov.l @r15+,r7\n bra 1b\n mov.l @r15+,r6\n"
+".align 2\n21: .long 0x9E3779B1\n22: .long 0x85EBCA6B\n23: .long 0xC2B2AE3D\n24: .word 0x4000\n.align 2\n"
+"9: mov.l r8,@r4\n mov.l r9,@(4,r4)\n mov.l r10,@(8,r4)\n mov.l r11,@(12,r4)\n mov.l r14,@(32,r4)\n mov.l r5,@(40,r4)\n mov.l r7,@(44,r4)\n mov.l r6,@(48,r4)\n"
+"  lds.l @r15+,mach\n lds.l @r15+,macl\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n");
 #else
 struct copy { uint32_t keep, set, high; };
 static int cel_plain4(const uint32_t *e, uint8_t *d, int groups, int step) {

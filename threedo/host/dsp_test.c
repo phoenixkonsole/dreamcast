@@ -31,7 +31,7 @@ static void make(void) {
         switch(pick(10)) {
         case 0: prog[i++] = 0x9000 | pick(0x400); prog[i++] = operand(); break;
         case 1: prog[i++] = 0x9800 | target() | (pick(8) ? 0 : 0x400); prog[i++] = operand(); break;
-        case 2: if(!pick(3)) { prog[i++] = 0x8000 | (pick(4) ? pick(2) + 2 : 5) << 7 | pick(128); if((prog[i - 1] >> 7 & 0xFF) == 5) { if(!pick(3)) prog[i - 1] = 0x8000; } } break;
+        case 2: if(!pick(8)) prog[i++] = pick(3) ? 0x8200 : 0x8080; else if(!pick(3)) { prog[i++] = 0x8000 | (pick(4) ? pick(2) + 2 : 5) << 7 | pick(128); if((prog[i - 1] >> 7 & 0xFF) == 5) { if(!pick(3)) prog[i - 1] = 0x8000; } } break;
         case 3: prog[i++] = (pick(4) ? 0x8400 : 0x8800) | to; break;
         case 4: case 5: prog[i++] = 0xA000 + pick(0x18) * 0x400 | to; break;
         default: { uint32_t in = pick(0x8000), n; if(!pick(3)) in &= ~15; ITAG_t t; t.raw = in; prog[i++] = in; n = t.aif.NUMOPS; if(!n && DSP.INSTTRAS[in].req.raw) n = 4; for(k = 0; k < (int)n; k++) prog[i++] = operand(); }
@@ -43,7 +43,10 @@ typedef struct { uint16_t mem[1024]; uint32_t seen; REGSTAG_t r; } Result;
 static void run(Result *r, bool jit) {
     int i; DSP = was; memcpy(DSP.NMem, prog, sizeof prog); memcpy(DSP.IMem, mem, sizeof mem); for(i = 0; i < 16; i++) DSP.CPUSupply[i] = i & 1;
     seen = noise = 0; DSP.flags.nOP_MASK = ~0; DSP.flags.MULT1 = DSP.flags.MULT2 = DSP.flags.ALU1 = DSP.flags.ALU2 = 0;
-    for(i = 0; i < 2; i++) { opera_dsp_reset(); if(jit) dsp_jit_run(); else dsp_interpret(0, 0, 0, 0); if(dsp_endless) break; }
+    for(i = 0; i < 5; i++) {
+        for(int k = 0; i && k < LEN; k++) if(prog[k] >> 14 == 3 && !((k * 7 + i) % 3)) opera_dsp_mem_write(k, 0xC000 | (prog[k] * 31 + i * 977) & 0x3FFF);     /* knobs turned */
+        for(int k = 0; i && k < LEN; k++) if((prog[k] & 0xFC00) == 0x8400 && !((k + i) & 1)) opera_dsp_mem_write(k, 0x8400 | (k + 1 + (k * 5 + i * 3) % 16));
+        opera_dsp_reset(); if(jit) dsp_jit_run(); else dsp_interpret(0, 0, 0, 0); if(dsp_endless) break; }
     memset(r, 0, sizeof *r); memcpy(r->mem, DSP.IMem, sizeof mem); r->seen = seen; r->r = DSP.dregs; r->r.PC = 0;
 }
 static bool differs(bool show) {

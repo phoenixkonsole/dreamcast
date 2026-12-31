@@ -7,7 +7,7 @@
  *   r8  accumulator    r9, r10  operands of the last calculation, r14 its result before the shifter: for the flags
  *   r11 &IMem[0x40]    r12  struct dj    gbr  &IMem[0x100]    r0-r7, r13 free
  *
- * What is rare (computed branches, returns) is left to the interpreter. */
+ * What is rare (an operand that is missing) is left to the interpreter. */
 #include "../../sys/sh4emit.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -25,7 +25,9 @@ static struct dj {
 #define DJ_SPARE (24 * 1024)
 #define DJ_INTERP 0x80000000u
 #define DJ_SLEEP 0xFFFFFFFFu
-#define DJ_KEY(pc, rb, map) ((pc) | (rb) >> 2 << 10 | (map) << 16 | dj_mask << 19)
+#define DJ_KEY(pc, rb, map) ((pc) | (rb) >> 2 << 10 | (map) << 16 | dj_mask << 19 | dj_call_nr << 24)
+static uint32_t dj_call_nr;                                        /* where the subroutine we are in was called from: index into dj_back, 0: not known */
+static uint16_t dj_back[63]; static int dj_backs;
 static uint32_t dj_mask, dj_kept;                                  /* operands that stay as they were (now; anywhere in the program: these are kept) */
 typedef struct DjBlock { struct DjBlock *next; uint32_t key; void *code; } DjBlock;
 static DjBlock dj_block[1024], *dj_at[1024]; static int dj_blocks;
@@ -110,9 +112,28 @@ static void dj_flags_store(int need) {
     for(int i = 0; i < 5; i++) if(need >> i & 1) { int t = dj_flag(1 << i); sh_movt(0); if(!t) sh_xori(1); sh_stld(0, 32 + i * 4, 12); }
 }
 static uint32_t dj_word(uint32_t pc) { pc &= 0x3FF; dj_covered[pc >> 5] |= 1u << (pc & 31); return DSP.NMem[pc]; }
+/* The ARM turns the knobs of a sound by writing numbers into the program. Such a word is "soft" once that was seen: the code reads it. */
+static uint32_t dj_soft[32], dj_soft_used[32]; static int16_t dj_value[1024];
+#define DJ_NUMBER(w) ((w) >> 14 == 3)
+static int16_t dj_number(uint32_t w) { ITAG_t o; o.raw = w; return o.iof.IMMEDIATE << (o.iof.JUSTIFY & 3); }
+/* The same for jumps: that is how the system starts and stops a sound. */
+#define DJ_IS_JUMP(w) (((w) & 0xFC00) == 0x8400)
+static uint32_t dj_target[1024];
+static int32_t dj_budget;                                         /* a program that never ends must not stop the machine */
+static struct { uint32_t to, way_out; int next, pc; } dj_link[256]; static int dj_links, dj_first_link[1024];     /* each translated one; 0: none */
+static bool dj_soft_jump(uint32_t pc) {
+    uint32_t w = DSP.NMem[pc &= 0x3FF]; if(!DJ_IS_JUMP(w) || !(dj_soft[pc >> 5] >> (pc & 31) & 1)) return false;
+    dj_soft_used[pc >> 5] |= 1u << (pc & 31); dj_target[pc] = w & 0x3FF; return true;
+}
+static uint32_t dj_operand(uint32_t pc, int *soft) {
+    uint32_t w = DSP.NMem[pc &= 0x3FF];
+    *soft = -1; if(!DJ_NUMBER(w) || !(dj_soft[pc >> 5] >> (pc & 31) & 1)) return dj_word(pc);
+    dj_soft_used[pc >> 5] |= 1u << (pc & 31); dj_value[pc] = dj_number(w); *soft = pc; return w;
+}
 /* Which flags may be asked for from here on? */
 static int dj_live(uint32_t pc) {
     for(int n = 0; n < 24; n++) {
+        if(dj_soft_jump(pc)) return 31;
         uint32_t w = dj_word(pc++), c = w >> 7 & 0xFF;
         if(!(w & 0x8000)) { ITAG_t i; i.raw = w; return i.aif.ALU == 3 || i.aif.ALU == 5 ? DF_C : 0; }
         if(c == 7) return 0;
@@ -124,7 +145,7 @@ static int dj_live(uint32_t pc) {
 }
 
 /* ---- operands ---- */
-enum { DO_IMM, DO_MEM, DO_TMP, DO_KEPT };
+enum { DO_IMM, DO_MEM, DO_TMP, DO_KEPT, DO_SOFT };
 #define DJ_KEPT(i) ((int)((uint8_t *)(&DSP.flags.MULT1 + (i)) - (uint8_t *)(DSP.IMem + 0x40)))    /* MULT1, MULT2, ALU1, ALU2 */
 typedef struct { int kind, v; } DjOp;
 static int dj_tmps; static uint32_t dj_rb, dj_map, dj_pc;
@@ -149,6 +170,7 @@ static DjOp dj_read(uint32_t a, bool indirect) {
 static int dj_load(DjOp o, int n) {
     if(o.kind == DO_IMM) dj_const(o.v, n);
     else if(o.kind == DO_TMP) sh_ldld(offsetof(struct dj, tmp) + o.v * 4, 12, n);
+    else if(o.kind == DO_SOFT) { dj_literal((uintptr_t)(dj_value + o.v), 0, false); sh_ldw(0, n); }
     else if(o.kind == DO_KEPT) { dj_const(DJ_KEPT(o.v), 0); sh_ldwx(11, n); }
     else if(o.v >= 0x100) { sh_ldwg((o.v - 0x100) * 2); if(n) sh_mov(0, n); }
     else { sh_movi((o.v - 0x40) * 2, 0); sh_ldwx(11, n); }
@@ -174,18 +196,18 @@ static void dj_quit(uint32_t result) { dj_const(result, 0); sh_movi(0, 1); dj_li
 static bool dj_alu(ITAG_t in) {
     REQ_t req = DSP.INSTTRAS[in.raw].req, all = req; int bs = DSP.INSTTRAS[in.raw].BS, want = in.aif.NUMOPS, n = 0, i, alu = in.aif.ALU, live, a, b;
     DjOp op[9], m1 = {0, 0}, m2 = {0, 0}, a1 = {0, 0}, a2 = {0, 0}, bo = {0, 0};
-    uint32_t wb = 0, gwb = 0; int wbt = -1, gwbt = -1; bool acsbu = alu == 3 || alu == 5; uint32_t pc = dj_pc;
+    uint32_t wb = 0, gwb = 0; int soft = -1; int wbt = -1, gwbt = -1; bool acsbu = alu == 3 || alu == 5; uint32_t pc = dj_pc;
     if(!want && req.raw) want = 4;
     if(want) req.raw &= ~dj_mask;
     /* a look ahead first: are there enough operands? */
     if(want) {
         uint32_t p = pc;
-        do { uint32_t t = dj_word(p++) >> 13; n += t < 4 ? 3 : t == 4 ? 1 : t == 5 ? 1 + (DSP.NMem[(p - 1) & 0x3FF] >> 10 & 1) : 1; } while(n < want);
+        do { uint32_t t = dj_operand(p++, &soft) >> 13; n += t < 4 ? 3 : t == 4 ? 1 : t == 5 ? 1 + (DSP.NMem[(p - 1) & 0x3FF] >> 10 & 1) : 1; } while(n < want);
         if(n < __builtin_popcount(req.raw & 31) || n > 8) return false;
         n = 0;
     }
     if(want) do {
-        ITAG_t o; o.raw = dj_word(dj_pc++);
+        ITAG_t o; o.raw = dj_operand(dj_pc++, &soft);
         switch(o.nrof.TYPE) {
         case 0: case 1: case 2: case 3:
             op[n++] = dj_read(dj_reg(o.r3of.R3), o.r3of.R3_DI);
@@ -208,7 +230,7 @@ static bool dj_alu(ITAG_t in) {
             }
             break;
         default:
-            op[n].kind = DO_IMM; op[n].v = (int16_t)(o.iof.IMMEDIATE << (o.iof.JUSTIFY & 3)); wb = (uint16_t)op[n++].v; wbt = -1;
+            op[n].kind = DO_IMM; op[n].v = dj_number(o.raw); wb = (uint16_t)op[n].v; wbt = -1; if(soft >= 0) op[n].kind = DO_SOFT, op[n].v = soft; n++;
         }
         if(dj_tmps > 5) return false;
     } while(n < want);
@@ -222,6 +244,7 @@ static bool dj_alu(ITAG_t in) {
         }
     }
     if(req.rq.BS) { bo = op[i++]; bs = bo.kind == DO_IMM ? (bo.v & 0xFFFF) : -1; }
+    if(soft >= 0 && n != i && (!gwb || gwbt >= 0)) dj_word(soft);                 /* used as an address too */
     int other = -1; uint32_t otherwb = 0; /* where to if the computed address is 0 */
     if(n != i && gwbt >= 0) { other = wbt; otherwb = wb; }
     if(n == i || gwb || gwbt >= 0) { wb = gwb; wbt = gwbt; }
@@ -326,14 +349,27 @@ static void dj_branch(ITAG_t in) {
     sh_mend(no, sh_at);
 }
 static void *dj_compile(uint32_t key) {
-    uint16_t *entry; int n = 0; ITAG_t in; uint32_t c;
-    dj_pc = key & 0x3FF; dj_rb = (key >> 10 & 0x3F) << 2; dj_map = key >> 16 & 7; dj_mask = key >> 19 & 31;
+    uint16_t *entry; int n = 0, back_to = -1, called = 0;                      /* back_to: where "return" leads, if the call was in this block */
+    ITAG_t in; uint32_t c;
+    dj_pc = key & 0x3FF; dj_rb = (key >> 10 & 0x3F) << 2; dj_map = key >> 16 & 7; dj_mask = key >> 19 & 31; dj_call_nr = key >> 24 & 63; if(dj_call_nr) back_to = dj_back[dj_call_nr], called = 1;
     while((uintptr_t)sh_at & 31) sh_nop();
     entry = sh_at; dk = DK_MEM; dj_nlit = 0; dj_first = NULL;
     for(;;) {
         if(dj_first && (sh_at - dj_first > 200 || dj_nlit > 40)) dj_dump(true);
-        if(++n > 200) { dj_flags_store(31); dj_jump(dj_pc); break; }
-        dj_tmps = 0; in.raw = dj_word(dj_pc);
+        if(++n > 200) { dj_flags_store(31); if(called) dj_quit(DJ_KEY(dj_pc & 0x3FF, dj_rb, dj_map)); else dj_jump(dj_pc); break; }
+        dj_tmps = 0;
+        if(dj_soft_jump(dj_pc)) {
+            int l = dj_links < 255 ? ++dj_links : 0, pc = dj_pc & 0x3FF;
+            dj_flags_store(31);
+            if(l) { /* over a word that is changed with the target */
+                dj_literal((uintptr_t)&dj_link[l].to, 1, false); sh_ldl(1, 1); sh_jmp(1); sh_nop();
+                dj_link[l].to = dj_link[l].way_out = (uintptr_t)sh_at; dj_link[l].pc = pc; dj_link[l].next = dj_first_link[pc]; dj_first_link[pc] = l;
+            }
+            dj_literal((uintptr_t)(dj_target + pc), 1, false); sh_ldl(1, 0); dj_const(DJ_KEY(0, dj_rb, dj_map), 1); sh_add(1, 0);
+            if(l) dj_literal((uintptr_t)&dj_link[l].to, 1, false); else sh_movi(0, 1);
+            dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); break;
+        }
+        in.raw = dj_word(dj_pc);
         if(!(in.raw & 0x8000)) {
             uint32_t pc = dj_pc; uint16_t *back = sh_at, *first = dj_first; int lit = dj_nlit;
             dj_pc++;
@@ -346,22 +382,34 @@ static void *dj_compile(uint32_t key) {
         if(c == 3) { dj_map = in.cif.BCH_ADDR & 7; continue; }
         if(c == 7) { dj_quit(DJ_SLEEP); break; }
         if(c == 5 && !(in.raw & 31 & ~dj_kept)) { dj_mask = in.raw & 31; continue; }
+        if(c == 4 && back_to >= 0) { dj_pc = back_to; back_to = -1; called = n > 120 ? 2 : 0; dj_call_nr = 0; continue; }
+        if(c == 1 || c == 4) {                                   /* to where the accumulator or the last call says */
+            dj_flags_store(31);
+            if(c == 4) { dj_literal((uintptr_t)&dj.rbsr, 1, false); sh_ldl(1, 0); } else { sh_mov(8, 0); sh_shlr16(0); }
+            dj_const(0x3FF, 1); sh_and(1, 0); dj_const(DJ_KEY(0, dj_rb, dj_map), 1); sh_add(1, 0);
+            sh_movi(0, 1); dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); break;
+        }
         if(c == 5) { dj_kept |= in.raw & 31; dj_stale = true; }       /* found late: new blocks from the next run on */
-        if(c == 1 || c == 4 || c == 5) { dj_flags_store(31); dj_quit(DJ_INTERP | DJ_KEY(dj_pc - 1, dj_rb, dj_map)); break; }
+        if(c == 5) { dj_flags_store(31); dj_quit(DJ_INTERP | DJ_KEY(dj_pc - 1, dj_rb, dj_map)); break; }
         if(c < 32) {
             uint32_t to = in.cif.BCH_ADDR;
-            if(c >= 16 && c < 24) { dj_const(dj_pc, 0); dj_literal((uintptr_t)&dj.rbsr, 1, false); sh_stl(0, 1); }
+            if(c >= 16 && c < 24) { back_to = dj_pc; dj_call_nr = 0; dj_const(dj_pc, 0); dj_literal((uintptr_t)&dj.rbsr, 1, false); sh_stl(0, 1); }
+            if(c >= 16 && c < 24 && !called) {
+                if(to < dj_pc) { uint16_t *on; dj_literal((uintptr_t)&dj_budget, 1, false); sh_ldl(1, 0); sh_dt(0); sh_stl(0, 1); on = sh_bf(); dj_quit(DJ_SLEEP); sh_mend(on, sh_at); }
+                { int i; for(i = 1; i <= dj_backs && dj_back[i] != dj_pc; i++); if(i > dj_backs && i < 62) dj_back[dj_backs = i] = dj_pc; dj_call_nr = i < 62 ? i : 0; }
+                called = 1; dj_pc = to; continue;
+            }      /* also backwards: once, as a part of this block */
             if(to < dj_pc) { dj_flags_store(dj_live(to)); dj_jump(to); break; }
             dj_pc = to; continue;
         }
         if(c < 64) {
-            ITAG_t o; DjOp v, at; uint32_t a;
-            o.raw = dj_word(dj_pc++);
+            ITAG_t o; DjOp v, at; uint32_t a; int soft;
+            o.raw = dj_operand(dj_pc++, &soft);
             switch(o.nrof.TYPE) {
             case 0: case 1: case 2: case 3: v = dj_read(dj_reg(o.r3of.R3), o.r3of.R3_DI); break;
             case 4: v = dj_read(o.nrof.OP_ADDR, o.nrof.DI); break;
             case 5: v = dj_read(dj_reg(o.r2of.R1), o.r2of.R1_DI); break;
-            default: v.kind = DO_IMM; v.v = (int16_t)(o.iof.IMMEDIATE << (o.iof.JUSTIFY & 3));
+            default: v.kind = DO_IMM; v.v = dj_number(o.raw); if(soft >= 0) v.kind = DO_SOFT, v.v = soft;
             }
             a = c < 48 ? dj_reg(in.r2of.R1) : in.cif.BCH_ADDR;
             if(c < 48 ? in.r2of.R1_DI : in.nrof.DI) {
@@ -386,10 +434,14 @@ static void dj_flush(void) {
 #endif
         dj.read = dsp_read; dj.write = dsp_write;
     }
-    memset(dj_at, 0, sizeof dj_at); memset(dj_covered, 0, sizeof dj_covered); dj_blocks = 0; dj_pos = dj_code; dj_stale = false; dj_kept = 0; dsp_jit_flushes++;
+    memset(dj_at, 0, sizeof dj_at); memset(dj_covered, 0, sizeof dj_covered); memset(dj_soft_used, 0, sizeof dj_soft_used); memset(dj_first_link, 0, sizeof dj_first_link); dj_links = 0; dj_blocks = 0; dj_pos = dj_code; dj_stale = false; dj_kept = 0; dj_backs = 0; dsp_jit_flushes++;
     for(i = 0; i < 1024; i++) if((DSP.NMem[i] & 0xFF80) == 0x8280) dj_kept |= DSP.NMem[i] & 31;
 }
-static void dsp_jit_written(uint32_t at) { if(dj_covered[at >> 5] >> (at & 31) & 1) dj_stale = true; }
+static void dsp_jit_written(uint32_t at, uint32_t now) {             /* before it is written */
+    bool number = DJ_NUMBER(DSP.NMem[at]) && DJ_NUMBER(now), jump = DJ_IS_JUMP(DSP.NMem[at]) && DJ_IS_JUMP(now); uint32_t w = at >> 5, bit = 1u << (at & 31);
+    if(number) dj_value[at] = dj_number(now); else if(jump) { dj_target[at] = now & 0x3FF; for(int l = dj_first_link[at]; l; l = dj_link[l].next) dj_link[l].to = dj_link[l].way_out; } else if(dj_soft_used[w] & bit) dj_stale = true;
+    if(dj_covered[w] & bit) { dj_stale = true; if(number || jump) dj_soft[w] |= bit; }
+}
 static void *dj_find(uint32_t key) {
     DjBlock *b; uint16_t *keep;
     for(b = dj_at[key & 1023]; b; b = b->next) if(b->key == key) return b->code;
@@ -401,7 +453,7 @@ static void *dj_find(uint32_t key) {
 }
 /* One run of the program, up to "sleep". */
 static void dsp_jit_run(void) {
-    uint32_t key = 0; int rounds = 0; dj_mask = 0;
+    uint32_t key = 0; int rounds = 0; dj_mask = dj_call_nr = 0; dj_budget = 20000;
     if(dj_stale || dsp_all_new) { dsp_all_new = false; dj_flush(); }
     memset(dj.flag, 0, sizeof dj.flag); dj.y = dj.rbsr = 0; dj_slot = NULL;
     for(;;) {
@@ -410,11 +462,12 @@ static void dsp_jit_run(void) {
         key = dsp_jit_enter(code, &dj, DSP.IMem + 0x40, DSP.IMem + 0x100);
         if(key == DJ_SLEEP) return;
         dj_slot = (uint32_t *)dj.tmp[7];
+        if((uintptr_t)dj_slot - (uintptr_t)dj_link < sizeof dj_link && (key & 0x3FF) <= (uint32_t)dj_link[((uintptr_t)dj_slot - (uintptr_t)dj_link) / sizeof dj_link[0]].pc) dj_slot = NULL;     /* backwards: counted */
         if(key & DJ_INTERP) {
             DSP.dregs.PC = key & 0x3FF; DSP.RBASEx4 = (key >> 10 & 0x3F) << 2; DSP.REGi = key >> 16 & 7; DSP.flags.nOP_MASK = ~(key >> 19 & 31);
             dsp_interpret(dj.y, dj.rbsr, dj.flag[4] | dj.flag[3] << 8 | dj.flag[2] << 16 | dj.flag[1] << 24, dj.flag[0]);
             return;
         }
-        if(++rounds > 5000) return; /* the program does not come to an end */
+        if(++rounds > 20000) return; /* the program does not come to an end */
     }
 }

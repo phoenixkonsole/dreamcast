@@ -1476,7 +1476,7 @@ opera_dsp_mem_write(uint16_t addr_,
   //mwriteh(addr,val);
 #ifdef __sh__
   if(DSP.NMem[addr_ & 0x3FF] != val_)
-    dsp_jit_written(addr_ & 0x3FF);
+    dsp_jit_written(addr_ & 0x3FF,val_);
 #endif
   DSP.NMem[addr_ & 0x3FF] = val_;
 }

@@ -8,6 +8,8 @@
  *                   Below that the part of this pixel, spread so that sums fit: blue 0-5, green 10-15, red 21-26
  * Then short loops put the row where it belongs. host/cel_test.c compares it with Opera's own way of drawing. */
 #include "cel_loops.h"
+#include <stdlib.h>
+#include <stddef.h>
 #define ENT_SKIP 0x80000000u
 #define ENT_UNSET 0xC0000001u
 #define ENT_MIX 0x40000000u
@@ -475,22 +477,174 @@ static void quad(uint32_t v, int xA, int yA, int xB, int yB, int xC, int yC, int
         }
     }
 }
-static void any_shape(const uint32_t *e, int n, int32_t x, int32_t y, int32_t hx, int32_t hy, int32_t x2, int32_t y2, int32_t hx2, int32_t hy2, int check) {
-    int xA = x >> 16, yA = y >> 16, xD = x2 >> 16, yD = y2 >> 16, cx = MADAM.clipx, cy = MADAM.clipy, j, ends = (CCBFLAGS & CCB_PACKED) || !(PRE1 & PRE1_LRFORM) || (PRE0 & PRE0_BPP_MASK) != PRE0_BPP_16;    /* Opera does not stop a row there */
-    for(j = 0; j < n; j++) {
-        uint32_t v = e[j]; int32_t bx = x + hx, by = y + hy, cx2 = x2 + hx2, cy2 = y2 + hy2; int xB = bx >> 16, yB = by >> 16, xC = cx2 >> 16, yC = cy2 >> 16;
-        if((int32_t)v >= 0) {
-            g_CEL_TEXELS_WALKED++;
-            if(!check || (CCBFLAGS & TexelFacing(x, y, bx, by, cx2, cy2, x2, y2))) {
-                if((xA & xB & xC & xD) < 0) { if(ends && hx2 < 0 && HDDX1616 < 0) return; }
-                else if(xA > cx && xB > cx && xC > cx && xD > cx) { if(ends && hx2 > 0 && HDDX1616 > 0) return; }
-                else if((yA & yB & yC & yD) < 0) { if(ends && hy2 < 0 && HDDY1616 < 0) return; }
-                else if(yA > cy && yB > cy && yC > cy && yD > cy) { if(ends && hy2 > 0 && HDDY1616 > 0) return; }
-                else quad(v, xA, yA, xB, yB, xC, yC, xD, yD);
+/* Which pixels a quadrangle covers depends on where its corners lie to each other only, and the pixels of a cel have few such shapes. So
+ * these are remembered: spans of pixels relative to corner A, in the order quad() draws them. */
+struct span { int8_t x, y; uint8_t len, pad; };
+struct shape { uint32_t k1, k2, k3; int8_t n, x0, x1, y0, y1; struct span s[12]; };
+#define SHAPE_BITS 9
+#define SHAPES (1 << SHAPE_BITS)
+#define IN(a, b) ((unsigned)((a) >> 16) <= (unsigned)cx && (unsigned)((b) >> 16) <= (unsigned)cy)
+static int32_t g_tab_key[4];
+static struct shape g_shape[SHAPES]; static uint32_t g_shape_flags = 1;
+static void shape_make(struct shape *q, int xB, int yB, int xC, int yC, int xD, int yD) {
+    int lo = 0, hi = 0, y, x, m, p[4], u[4]; const int xA = 0, yA = 0, acw = !!(CCBFLAGS & CCB_ACW), accw = !!(CCBFLAGS & CCB_ACCW), maria = !!(CCBFLAGS & CCB_MARIA);
+    q->n = 0; q->x0 = q->y0 = 127; q->x1 = q->y1 = -128;
+    if(yB < lo) lo = yB; else if(yB > hi) hi = yB;
+    if(yC < lo) lo = yC; else if(yC > hi) hi = yC;
+    if(yD < lo) lo = yD; else if(yD > hi) hi = yD;
+    if(lo == hi || (!xB && !xC && !xD)) return;
+    if(hi - lo > 6) { q->n = -1; return; }
+    for(y = lo; y < hi; y++) {
+        int n = 0, i;
+        if(y < yB) { if(y >= yA) p[n] = cross_at(xA, yA, xB, yB, y), u[n++] = 1; } else if(y < yA) p[n] = cross_at(xB, yB, xA, yA, y), u[n++] = 0;
+        if(y < yC) { if(y >= yB) p[n] = cross_at(xB, yB, xC, yC, y), u[n++] = 1; } else if(y < yB) p[n] = cross_at(xC, yC, xB, yB, y), u[n++] = 0;
+        if(y < yD) { if(y >= yC) p[n] = cross_at(xC, yC, xD, yD, y), u[n++] = 1; } else if(y < yC) p[n] = cross_at(xD, yD, xC, yC, y), u[n++] = 0;
+        if(n & 1) { if(y < yA) { if(y >= yD) p[n] = cross_at(xD, yD, xA, yA, y), u[n] = 1; } else if(y < yD) p[n] = cross_at(xA, yA, xD, yD, y), u[n] = 0; }
+        if(!n) continue;
+        if(p[0] > p[1]) { x = p[0]; p[0] = p[1]; p[1] = x; x = u[0]; u[0] = u[1]; u[1] = x; }
+        for(i = n > 2 ? 2 : 0; i >= 0; i -= 2) if(u[i] ? accw : acw) {
+            x = p[i]; m = p[i + 1]; if(x > m) continue;
+            if(maria) m = x;
+            q->s[q->n].x = x; q->s[q->n].y = y; q->s[q->n++].len = m - x + 1;
+            if(x < q->x0) q->x0 = x;
+            if(m > q->x1) q->x1 = m;
+            if(y < q->y0) q->y0 = y;
+            if(y > q->y1) q->y1 = y;
+            if(maria) return;
+        }
+    }
+}
+/* Which way does it face? As TexelFacing(), for pixels that are not huge. */
+static inline uint32_t facing(int32_t ax, int32_t ay, int32_t bx, int32_t by) { return (int64_t)ax * by - (int64_t)ay * bx > 0 ? CCB_ACW : CCB_ACCW; }
+static __attribute__((noinline)) void any_shape(const uint32_t *e, int n, int32_t x, int32_t y, int32_t hx, int32_t hy, int32_t x2, int32_t y2, int32_t hx2, int32_t hy2, int check) {
+    const int cx = MADAM.clipx, cy = MADAM.clipy, ends = (CCBFLAGS & CCB_PACKED) || !(PRE1 & PRE1_LRFORM) || (PRE0 & PRE0_BPP_MASK) != PRE0_BPP_16;    /* Opera does not stop a row there */
+    const uint32_t flags = CCBFLAGS & (CCB_ACW | CCB_ACCW | CCB_MARIA), *const end = e + n; struct shape *q = g_shape; uint32_t drawn = 0, A, D; int j, inside;
+    if(flags != g_shape_flags) { g_shape_flags = flags; for(j = 0; j < SHAPES; j++) g_shape[j].k3 = 0x7FFFFFFF; g_tab_key[0] = 0x7FFFFFFF; }
+    /* The texels from in0 to in1 lie on the screen as a whole. */
+    const uint32_t *in0 = e, *in1 = e;
+    if(abs(hx) < 1 << 20 && abs(hx2) < 1 << 20 && abs(hy) < 1 << 20 && abs(hy2) < 1 << 20) {
+        const int32_t at[4] = { x, x2, y, y2 }, by[4] = { hx, hx2, hy, hy2 }; float lo = 0, hi = n;
+        for(j = 0; j < 4; j++) {
+            const float a = at[j], last = (float)(((j < 2 ? cx : cy) + 1) * 65536 - 1);
+            if(!by[j]) { if(a < 0 || a > last) hi = -1; continue; }
+            const float r = 1.0f / (float)by[j]; float p = -a * r, q = (last - a) * r; if(p > q) { const float s = p; p = q; q = s; }
+            if(p + 1 > lo && p > 0) lo = p + 1;
+            if(q - 1 < hi && q < n) hi = q - 1;
+        }
+        if(hi - lo >= 2) {
+            const int a = (int)lo + (lo > 0), b = (int)hi;
+            if(b > a && IN(x + a * hx, y + a * hy) && IN(x2 + a * hx2, y2 + a * hy2) && IN(x + b * hx, y + b * hy) && IN(x2 + b * hx2, y2 + b * hy2)) in0 = e + a, in1 = e + b;
+        }
+    }
+#ifdef __sh__
+    struct walk w = { .hx = hx, .hy = hy, .hx2 = hx2, .hy2 = hy2, .end = in1, .to = g_to, .wmod = g_wmod, .face = check ? (flags >> 17 & 3 ? flags >> 17 & 3 : 4) : 0, .shapes = g_shape };
+    _Static_assert(sizeof(struct shape) == 68 && offsetof(struct shape, n) == 12 && offsetof(struct shape, s) == 17, "cel_walk() knows these");
+#endif
+    g_CEL_TEXELS_WALKED += n;
+    /* Seen from the side most pixels lie between two lines and show nothing: go on to where the next line begins. */
+    const int flat = hy > -0x2800 && hy < 0x2800 && hy2 > -0x2800 && hy2 < 0x2800; const float f1 = hy ? 1.0f / (float)abs(hy) : 0, f2 = hy2 ? 1.0f / (float)abs(hy2) : 0;
+    /* a corner in one word, x above y, and y never below 0: so differences are those of both */
+    #define CORNER(a, b) (((uint32_t)(a) & 0xFFFF0000) | (uint32_t)(b) >> 16)
+    #define Y_BIAS 0x40000000
+    y += Y_BIAS; y2 += Y_BIAS; A = CORNER(x, y); D = CORNER(x2, y2);
+    for(; e < end; e++) {
+        inside = e >= in0 && e < in1;
+#ifdef __sh__
+        if(inside) {
+            w.x = x; w.y = y; w.x2 = x2; w.y2 = y2; w.e = e; w.A = A; w.D = D; w.q = q;
+            cel_walk(&w);
+            x = w.x; y = w.y; x2 = w.x2; y2 = w.y2; e = w.e; A = w.A; D = w.D; q = w.q;
+            if(e >= end) break;
+            inside = e < in1;
+        }
+#endif
+        if(!inside && flat && !((A ^ D) & 0xFFFF) && IN(x, y - Y_BIAS)) {
+            int k = end - e, a;
+            if(hy) { a = (int)((float)(hy > 0 ? 0xFFFF - (y & 0xFFFF) : y & 0xFFFF) * f1) - 1; if(a < k) k = a; }
+            if(hy2) { a = (int)((float)(hy2 > 0 ? 0xFFFF - (y2 & 0xFFFF) : y2 & 0xFFFF) * f2) - 1; if(a < k) k = a; }
+            if(k > 1 && (unsigned)(x + k * hx) >> 16 <= (unsigned)cx) {
+                x += k * hx; y += k * hy; x2 += k * hx2; y2 += k * hy2; A = CORNER(x, y); D = CORNER(x2, y2); e += k; if(e >= end) break;
+                inside = e >= in0 && e < in1;
             }
         }
-        x = bx; y = by; x2 = cx2; y2 = cy2; xA = xB; yA = yB; xD = xC; yD = yC;
+        const uint32_t v = *e; const int32_t bx = x + hx, by = y + hy, ex = x2 + hx2, ey = y2 + hy2; const uint32_t B = CORNER(bx, by), C = CORNER(ex, ey);
+        if((int32_t)v >= 0) {
+            const uint32_t k1 = B - A, k2 = C - A, k3 = D - A;
+            if(q->k1 != k1 || q->k2 != k2 || q->k3 != k3) {
+                q = g_shape + ((k1 * 0x9E3779B1u ^ k2 * 0x85EBCA6Bu ^ k3 * 0xC2B2AE3Du) >> (32 - SHAPE_BITS));
+                if(q->k1 != k1 || q->k2 != k2 || q->k3 != k3) {
+                    const int X = x >> 16, Y = y >> 16, b = (bx >> 16) - X, c = (ex >> 16) - X, d = (x2 >> 16) - X, f = (by >> 16) - Y, g = (ey >> 16) - Y, h = (y2 >> 16) - Y;
+                    q->k1 = k1; q->k2 = k2; q->k3 = k3;
+                    if((uint32_t)((b + 64) | (c + 64) | (d + 64) | (f + 64) | (g + 64) | (h + 64)) & ~127u) q->n = -1; else shape_make(q, b, f, c, g, d, h);
+                }
+            }
+            int s = q->n;
+            if(!s && inside) goto next;
+            const int X = x >> 16, Y = (y >> 16) - (Y_BIAS >> 16);
+            if(!s && (unsigned)X <= (unsigned)cx && (unsigned)Y <= (unsigned)cy) goto next;
+            if(s >= 0 && check) { if(!(flags & facing((ex - x) >> 1, (ey - y) >> 1, (x2 - bx) >> 1, (y2 - by) >> 1))) goto next; }
+            if(s > 0 && (inside || ((unsigned)(X + q->x0) <= (unsigned)cx && (unsigned)(X + q->x1) <= (unsigned)cx && (unsigned)(Y + q->y0) <= (unsigned)cy && (unsigned)(Y + q->y1) <= (unsigned)cy))) {
+                const struct span *p = q->s; int k;
+                if(v < ENT_MIX) do {
+                    uint8_t *to = g_to + place(X + p->x, Y + p->y, g_wmod); k = p->len; p++; drawn += k;
+                    do { F16(to) = v; to += 4; } while(--k);
+                } while(--s);
+                else do { for(k = 0; k < p->len; k++) dot(v, X + p->x + k, Y + p->y); p++; } while(--s);
+                goto next;
+            }
+            {
+                const int32_t ay = y - Y_BIAS, dy = y2 - Y_BIAS, by_ = by - Y_BIAS, ey_ = ey - Y_BIAS; const int xB = bx >> 16, yB = by_ >> 16, xC = ex >> 16, yC = ey_ >> 16, xD = x2 >> 16, yD = dy >> 16;
+                if(s < 0 && check && !(flags & TexelFacing(x, ay, bx, by_, ex, ey_, x2, dy))) goto next;
+                if((X & xB & xC & xD) < 0) { if(ends && hx2 < 0 && HDDX1616 < 0) break; }
+                else if(X > cx && xB > cx && xC > cx && xD > cx) { if(ends && hx2 > 0 && HDDX1616 > 0) break; }
+                else if((Y & yB & yC & yD) < 0) { if(ends && hy2 < 0 && HDDY1616 < 0) break; }
+                else if(Y > cy && yB > cy && yC > cy && yD > cy) { if(ends && hy2 > 0 && HDDY1616 > 0) break; }
+                else quad(v, X, Y, xB, yB, xC, yC, xD, yD);
+            }
+        }
+        next:
+        x = bx; y = by; x2 = ex; y2 = ey; A = B; D = C;
     }
+    
+#ifdef __sh__
+    drawn += w.drawn;
+#endif
+    g_drawn += drawn;
+}
+
+/* The usual case: all pixels of the cel are the same parallelogram, and which of its few shapes a pixel has is told by the fractions of
+ * its first corner: 4 bits for x, 4 for y. */
+static struct shape *g_tab[256]; static struct shape g_tab_shape[48]; static int g_tab_used;
+static struct shape *tab_make(uint32_t fx, uint32_t fy, int idx, int32_t hx, int32_t hy, int32_t vx, int32_t vy) {
+    int32_t x = fx, y = fy; int b = (x + hx) >> 16, c = (x + hx + vx) >> 16, d = (x + vx) >> 16, f = (y + hy) >> 16, g = (y + hy + vy) >> 16, h = (y + vy) >> 16; struct shape *q;
+    if(g_tab_used == 48) { memset(g_tab, 0, sizeof g_tab); g_tab_used = 0; }
+    q = g_tab_shape + g_tab_used++; g_tab[idx] = q;
+    if((uint32_t)((b + 64) | (c + 64) | (d + 64) | (f + 64) | (g + 64) | (h + 64)) & ~127u) q->n = -1; else shape_make(q, b, f, c, g, d, h);
+    return q;
+}
+static __attribute__((noinline)) void parallel(const uint32_t *e, int n, int32_t x, int32_t y, int32_t hx, int32_t hy, int32_t vx, int32_t vy) {
+    const int cx = MADAM.clipx, cy = MADAM.clipy; const uint32_t hxf = hx & 0xFFFF, hyf = hy & 0xFFFF, vxf = vx & 0xFFFF, vyf = vy & 0xFFFF; const uint32_t *end = e + n; uint32_t drawn = 0; int inside;
+    { int32_t ex = x + n * hx, ey = y + n * hy;
+      inside = IN(x, y) && IN(ex, ey) && IN(x + vx, y + vy) && IN(ex + vx, ey + vy); }
+    for(; e < end; e++, x += hx, y += hy) {
+        uint32_t v = *e, f, a, i; struct shape *q; int X, Y, k, s;
+        if((int32_t)v < 0) continue;
+        f = x & 0xFFFF; a = f + hxf; i = (a + vxf) >> 16 << 2 | a >> 16 | (f + vxf) >> 16 << 1;
+        f = y & 0xFFFF; a = f + hyf; i |= ((a + vyf) >> 16 << 2 | a >> 16 | (f + vyf) >> 16 << 1) << 4;
+        q = g_tab[i]; if(!q) q = tab_make(x & 0xFFFF, y & 0xFFFF, i, hx, hy, vx, vy);
+        if(!(s = q->n)) continue;
+        X = x >> 16; Y = y >> 16;
+        if(s < 0 || (!inside && ((unsigned)(X + q->x0) > (unsigned)cx || (unsigned)(X + q->x1) > (unsigned)cx || (unsigned)(Y + q->y0) > (unsigned)cy || (unsigned)(Y + q->y1) > (unsigned)cy))) {
+            quad(v, X, Y, (x + hx) >> 16, (y + hy) >> 16, (x + hx + vx) >> 16, (y + hy + vy) >> 16, (x + vx) >> 16, (y + vy) >> 16); continue;
+        }
+        const struct span *p = q->s;
+        if(v < ENT_MIX) do {
+            uint8_t *to = g_to + place(X + p->x, Y + p->y, g_wmod); k = p->len; p++; drawn += k;
+            do { F16(to) = v; to += 4; } while(--k);
+        } while(--s);
+        else do { for(k = 0; k < p->len; k++) dot(v, X + p->x + k, Y + p->y); p++; } while(--s);
+    }
+    g_CEL_TEXELS_WALKED += n; g_drawn += drawn;
 }
 
 /* A picture in the layout of the frame buffer, straight onto it and not changed: two rows at once where they lie alike. Returns how many
@@ -551,6 +705,15 @@ static void cel_draw(void) {
         if(room > ROOM) room = ROOM;
     } else if(!packed) room = SPRWI;
     if(any && (CCBFLAGS & (CCB_ACW | CCB_ACCW)) != (CCB_ACW | CCB_ACCW)) check = 1;
+    int same = any && !HDDX1616 && !HDDY1616;
+    if(same) {
+        int32_t key[4] = { HDX1616, HDY1616, VDX1616, VDY1616 }; const uint32_t flags = CCBFLAGS & (CCB_ACW | CCB_ACCW | CCB_MARIA);
+        if(check && !(CCBFLAGS & TexelFacing(x, y, x + HDX1616, y + HDY1616, x + HDX1616 + VDX1616, y + HDY1616 + VDY1616, x + VDX1616, y + VDY1616))) goto end;      /* all show their back */
+        if(memcmp(key, g_tab_key, sizeof key) || flags != g_shape_flags) {
+            memcpy(g_tab_key, key, sizeof key); memset(g_tab, 0, sizeof g_tab); g_tab_used = 0;
+            if(flags != g_shape_flags) { g_shape_flags = flags; for(int j = 0; j < SHAPES; j++) g_shape[j].k3 = 0x7FFFFFFF; }
+        }
+    }
     if(!packed && i) { x += i * VDX1616; y += i * VDY1616; }
     cel.quick = bpp == 16 && cel.low && (PRE0 & PRE0_LINEAR) && !(cel.lsb_mask && cel.lsb_shift);
     if(bpp == 16 && (PRE0 & PRE0_LINEAR) && !(cel.quick && cel.identity)) cel.mixer = mixer();
@@ -574,6 +737,7 @@ static void cel_draw(void) {
         } else if(!any) scaled(g_ent, n, x, y);
         else {
             int32_t hx = HDX1616, hy = HDY1616; HDX1616 += HDDX1616; HDY1616 += HDDY1616;
+            if(same) { parallel(g_ent, n, x, y, hx, hy, VDX1616, VDY1616); continue; }
             any_shape(g_ent, n, x, y, hx, hy, x + VDX1616, y + VDY1616, HDX1616, HDY1616, check);
         }
     }
