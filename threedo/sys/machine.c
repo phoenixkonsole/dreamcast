@@ -34,7 +34,11 @@ static int32_t g_line_acc, g_sample_acc, g_timer_acc; /* 16.16 */
 static int32_t g_per_line = 1 << 30;
 static int g_field;
 
+int picture_late, pictures_left_out;
+static uint32_t g_filled[16]; static struct { uint32_t base; int out, left; } g_picture[4]; static int g_clean, g_turn, g_in_row;
+
 static void reset_time(void) {
+    g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
     cpu_left = g_run = g_frac = g_line_acc = g_sample_acc = g_timer_acc = 0; g_field = 0;
     opera_clock_reset(); opera_pbus_reset(); opera_sport_init();
 }
@@ -116,6 +120,33 @@ void opera_3do_process_frame(void) {
     g_field = !g_field; machine_fields++;
 }
 
+/* A program that fills its whole buffer before it draws into it owes nothing to what was there. If eight pictures in a row began that way
+ * and the Dreamcast is behind, the cels of the next one are not drawn and the screen keeps the picture before. The program notices nothing. */
+static int filled(uint32_t p) { return g_filled[p >> 5 & 15] >> (p & 31) & 1; }
+void picture_page(uint32_t page, int from, int whole) {
+    if(whole) g_filled[page >> 5 & 15] |= 1u << (page & 31); else g_clean = 0;
+    if(from >= 0) for(int i = 0; i < 4; i++) if(g_picture[i].out && (uint32_t)from - ((g_picture[i].base & 0xFFFFF) >> 11) < 75) g_clean = -1000;      /* it wanted to use what was not drawn */
+}
+int picture_left_out(uint32_t base, uint32_t bytes) {
+    uint32_t p, first = (base & 0xFFFFF) >> 11, last = ((base & 0xFFFFF) + bytes - 1) >> 11; int i;
+    if(base < 0x200000 || bytes < 0x10000 || last > 511) return 0;
+    for(i = 0; i < 4 && g_picture[i].base != base; i++);
+    if(!filled(first)) {                                        /* goes on with a picture, or begins one on top of the last */
+        if(i == 4 || !g_picture[i].left) { g_clean = g_clean < 0 ? g_clean : 0; return 0; }
+        return g_picture[i].out;
+    }
+    for(p = first; p <= last; p++) if(!filled(p)) { g_clean = g_clean < 0 ? g_clean : 0; return 0; }
+    for(p = first; p <= last; p++) g_filled[p >> 5] &= ~(1u << (p & 31));
+    if(i == 4) { i = g_turn++ & 3; g_picture[i].base = base; }
+    g_clean++; g_picture[i].left = 1;
+    g_picture[i].out = g_clean > 8 && picture_late > 0 && g_in_row < 2; g_in_row = g_picture[i].out ? g_in_row + 1 : 0; pictures_left_out += g_picture[i].out;
+    return g_picture[i].out;
+}
+int picture_shown(uint32_t base) {
+    for(int i = 0; i < 4; i++) if(g_picture[i].base == base) { return !g_picture[i].out; }
+    return 1;
+}
+
 /* The whole machine as a row of bytes, the same on the PC and on the Dreamcast. */
 static uint32_t memory_state_size(void) { return 0x300000 + NVRAM_SIZE; }
 static uint32_t memory_state_save(void *to) { memcpy(to, DRAM, 0x300000); memcpy((uint8_t *)to + 0x300000, NVRAM, NVRAM_SIZE); return memory_state_size(); }
@@ -147,6 +178,6 @@ int machine_state_load(const void *from, uint32_t n) {
     PARTS(X)
     #undef X
     g_field = h[1]; g_frac = h[2]; g_line_acc = h[3]; g_sample_acc = h[4]; g_timer_acc = h[5]; prng16_state_set(h[6]); prng32_state_set(h[7]); machine_fields = h[8]; g_run = cpu_left = h[9];
-    machine_code_written(0, 0x300000);
+    machine_code_written(0, 0x300000); g_clean = 0; memset(g_filled, 0, sizeof g_filled); memset(g_picture, 0, sizeof g_picture);
     return 0;
 }

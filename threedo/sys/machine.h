@@ -14,3 +14,8 @@ extern void (*machine_line_hook)(uint32_t line);
 uint32_t machine_state_size(void), machine_state_save(void *to);  /* between two fields */
 int machine_state_load(const void *from, uint32_t n);
 #endif
+/* Pictures left out when the Dreamcast is behind: see machine.c. */
+extern int picture_late, pictures_left_out;                    /* the host sets the first: how many fields it is behind */
+void picture_page(uint32_t page, int from, int whole);         /* 2 KB of the video memory were filled, or copied from another page */
+int picture_left_out(uint32_t base, uint32_t bytes);           /* a cel goes to this buffer: leave it out? */
+int picture_shown(uint32_t base);                              /* 0: what this buffer holds was left out, keep the last picture */

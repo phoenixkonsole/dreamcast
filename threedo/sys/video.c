@@ -1,5 +1,7 @@
 /* The picture: each line of the 3DO goes straight from its memory into a texture of the PowerVR, two pixels at a time. */
 #include "dc.h"
+#include "machine.h"
+#include "opera_mem.h"
 #include "opera_vdlp.h"
 #include "opera_region.h"
 #include <dc/biosfont.h>
@@ -11,6 +13,7 @@
 int video_smooth = 1, video_skip, video_dim; struct video_stats video_stats;
 static pvr_ptr_t tex[3], font; static int at, shown = -1, wide = 320, high = 240, quiet;
 static uint16_t lut[3][32]; static uint16_t bg; static int plain; static uint32_t known = ~0u;
+static int keep;
 static struct over { int x, y, w, h; uint32_t argb; int glyph; } over[1500]; static int overs;
 
 static void colors(const struct opera_vdlp_line_s *l) {
@@ -29,7 +32,8 @@ static inline uint32_t one(uint32_t p, int bypass) {
     return lut[0][p >> 10 & 31] | lut[1][p >> 5 & 31] | lut[2][p & 31];
 }
 static void line(const struct opera_vdlp_line_s *l) {
-    if(video_skip || (unsigned)l->y >= (unsigned)high) return;
+    if(video_skip || keep || (unsigned)l->y >= (unsigned)high) return;
+    if(l->src && !picture_shown((const uint8_t *)l->src - DRAM)) { keep = 1; return; }      /* it was left out: the last one stays */
     int w = l->width < wide ? l->width : wide;
     uint32_t *d = sq_lock((void *)(((uint32_t)tex[at] & 0xFFFFFF) + PVR_TA_TEX_MEM + l->y * STRIDE * 2)); const uint32_t *s = l->src;
     if(l->changes != known) colors(l);
@@ -73,7 +77,7 @@ int video_init(void) {
 }
 void video_field(void) {
     wide = opera_region_width() & ~15; high = opera_region_height();
-    if(!video_skip) at = (shown + 1) % 3;
+    keep = 0; if(!video_skip) at = (shown + 1) % 3;
 }
 int video_width(const char *s) { return strlen(s) * 12; }
 void video_text(int x, int y, uint32_t argb, const char *t) {
@@ -90,7 +94,7 @@ static void quad(float x, float y, float w, float h, float z, float u0, float v0
 }
 void video_show(void) {
     pvr_poly_cxt_t c; pvr_poly_hdr_t h; int mode = -1;
-    if(!video_skip && !quiet) shown = at;
+    if(!video_skip && !quiet && !keep) shown = at;
     pvr_wait_ready(); pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if(shown >= 0) {

@@ -25,6 +25,10 @@ static void row_make(uint32_t at, int bpp, int width, uint32_t *next) {      /* 
     for(i = 0; i < words * 4; i++) DRAM[(at + i) ^ 3] = b[i];
     *next = at + words * 4;
 }
+#ifdef __sh__
+int picture_left_out(uint32_t base, uint32_t bytes) { return 0; }
+void picture_page(uint32_t page, int from, int whole) { }
+#endif
 int main(int argc, char **argv) {
     int count = argc > 1 ? atoi(argv[1]) : 1000, seed = argc > 2 ? atoi(argv[2]) : 1, bad = 0, i, k; long drawn = 0, kinds[3] = { 0 };
     opera_mem_init(DRAM_VRAM_STOCK); opera_madam_init(); rs = 12345;

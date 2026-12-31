@@ -696,6 +696,10 @@ static void cel_draw(void) {
     { uint32_t reach = (MADAM.clipy + 2) / 2 * (g_wmod > g_rmod ? g_wmod : g_rmod) + MADAM.clipx * 4 + 4, r = REGCTL2 & ~3u, t = REGCTL3 & ~3u;
       if(r + reach > PORT_RAM_BLOCK || t + reach > PORT_RAM_BLOCK || r >= PORT_RAM_BLOCK || t >= PORT_RAM_BLOCK) goto end;     /* would leave the memory */
       g_from = DRAM + r; g_to = DRAM + t; }
+    if(picture_left_out(REGCTL3 & ~3u, (MADAM.clipy + 1) / 2 * g_wmod)) {
+        if(TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY) { HDX1616 += HDDX1616 * SPRHI; HDY1616 += HDDY1616 * SPRHI; }
+        goto end;
+    }
     cel_setup(packed); g_drawn = 0; x = XPOS1616; y = YPOS1616; rows = SPRHI; i = 0; n = 0;
     int line = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_LINE, any = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY, check = 0, room = ROOM;
     if(line) {

@@ -35,6 +35,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "../../sys/machine.h"
 
 #define SPORT_IDX_SHIFT  9
 #define SPORT_ELEM_COUNT 512
@@ -187,6 +188,8 @@ void
 opera_sport_write_access(const uint32_t idx_,
                          const uint32_t mask_)
 {
+  if((idx_ & 0xE000) != 0x2000) picture_page(SPORT_PAGE_TO_BYTE_OFFSET(idx_) >> 11, (idx_ & 0xE000) == 0x4000 ? -1 : (int)(SPORT.source >> 11), mask_ == 0xFFFFFFFF);
+
   switch(idx_ & 0x0000E000)
     {
     case 0x00000000:
