@@ -102,6 +102,7 @@ extern u16 vdp2_page[128];                  /* the same for 4 KB */
 #define VDP2_TOUCH(a) (vdp2_page[(a) >> 12] = vdp2_time[(a) >> 5] = vdp2_last = video_now)
 #define CRAM_TOUCH(a) (cram_time[(a) >> 5] = cram_last = video_now)
 int VideoCommand(u32 addr, u32 from, u32 size);
+extern struct Vdp2Pour { u32 from, to, bytes; int first, last; } vdp2_pour;
 int VideoCopies(u32 addr, u32 size, u8 *to, const u8 *from, int swap);   /* the same for a transfer, with the transfer */
 
 u8 FASTCALL	Vdp1RamReadByte(u32);

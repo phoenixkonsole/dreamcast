@@ -2406,7 +2406,22 @@ u32 video_lend(u32 bytes) {
 
 /* ---- the interface of a video core */
 static int i_init(void) { return 0; } static void i_exit(void) { } static void i_size(unsigned a, unsigned b, int c) { } static int i_zero(void) { return 0; } static void i_none(void) { }
-static void i_end(void) { if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
+/* A film can be written over the picture that is shown, behind the beam: Grandia waits until half of it is on the screen, copies the upper
+ * half and, when the picture is over, the lower one. The Saturn shows all of the old one until then. Here it is drawn in between and
+ * would be cut in two, so the last picture stays, but never twice in a row */
+static int half_written(void) {
+	static int held; const struct Vdp2Pour p = vdp2_pour; const Vdp2 *r = Vdp2Regs; vdp2_pour.bytes = 0;
+	if (p.bytes >= 0x4000 && !held && !(r->TVMD & 0xC0)) for (int n = 0; n < 2; n++) {
+		const int c = r->CHCTLA >> n * 8, color = n ? c >> 4 & 3 : c >> 4 & 7;
+		if (!(r->BGON >> n & 1) || !(c & 2)) continue;       /* only a screen that is one big picture */
+		const u32 base = (r->MPOFN >> n * 4 & 7) << 17, pitch = (c & 8 ? 1024 : 512) * (color == 0 ? 1 : color == 1 ? 2 : color < 4 ? 4 : 8) >> 1, h = c & 4 ? 512 : 256;
+		if (p.from < base || p.to > base + pitch * h) continue;
+		const int down = (n ? r->SCYIN1 : r->SCYIN0) & (h - 1), top = (int)((p.from - base) / pitch) - down, end = (int)((p.to - 1 - base) / pitch) + 1 - down;
+		if (top < p.first && end <= p.last + 1 && end > height / 20 && (top > height / 20 || end < height - height / 20)) return held = 1;
+	}
+	return held = 0;
+}
+static void i_end(void) { if (half_written()) return; if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,
