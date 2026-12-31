@@ -1,7 +1,7 @@
 /* The 3DO on the Dreamcast: start, controllers, menu, change of discs, pace.
  *
  * For tests: KEYS="60:start 300:a 320:-" presses buttons from that field on, STATS=1 prints what a second costs,
- * SWAP="600:2" puts game 2 of the disc into the drive at field 600, PROFILE=n says where the time goes before field n. */
+ * SWAP="600:2" puts game 2 of the disc into the drive at field 600, PADS as KEYS, but for the menus too, in fields since the start. PROFILE=n says where the time goes before field n. */
 #include "dc.h"
 #include "machine.h"
 #include "opera_3do.h"
@@ -46,22 +46,26 @@ static void show_note(void) {
 static void blank(uint32_t code, void *a) { blanks++; }
 
 /* ---- controllers */
+static uint32_t follow(const char *p, unsigned when, uint32_t now) {      /* what a script presses at that time; now: what it pressed so far */
+    unsigned at; int used; char what[40];
+    static const struct { const char *n; uint32_t b; } key[] = { { "up", CONT_DPAD_UP }, { "down", CONT_DPAD_DOWN }, { "left", CONT_DPAD_LEFT }, { "right", CONT_DPAD_RIGHT },
+        { "a", CONT_A }, { "b", CONT_B }, { "c", CONT_X }, { "x", CONT_Y }, { "start", CONT_START }, { "lt", 1 << 16 }, { "rt", 2 << 16 } };
+    while(sscanf(p, " %u:%39s%n", &at, what, &used) == 2) {
+        p += used; if(at != when) continue;
+        now = 0; for(char *k = strtok(what, "+"); k; k = strtok(NULL, "+")) for(unsigned i = 0; i < sizeof key / sizeof *key; i++) if(!strcmp(k, key[i].n)) now |= key[i].b;
+    }
+    return now;
+}
 static uint32_t held(int port) {
+#ifdef PADS
+    static uint32_t pads, at; if(!port) { for(uint32_t n = blanks; at != n;) pads = follow(PADS, ++at, pads); if(pads) return pads; }
+#endif
     maple_device_t *d = maple_enum_type(port, MAPLE_FUNC_CONTROLLER); cont_state_t *s = d ? maple_dev_status(d) : NULL; uint32_t b;
     if(!s) return 0;
     b = s->buttons; if(s->joyx < -50) b |= CONT_DPAD_LEFT; if(s->joyx > 50) b |= CONT_DPAD_RIGHT; if(s->joyy < -50) b |= CONT_DPAD_UP; if(s->joyy > 50) b |= CONT_DPAD_DOWN;
     return (b & 0xFFFF) | (s->ltrig > 60) << 16 | (s->rtrig > 60) << 17;
 }
-static uint32_t scripted(void) {
-    static uint32_t now; const char *p = keys; unsigned at; int used; char what[40];
-    static const struct { const char *n; uint32_t b; } key[] = { { "up", CONT_DPAD_UP }, { "down", CONT_DPAD_DOWN }, { "left", CONT_DPAD_LEFT }, { "right", CONT_DPAD_RIGHT },
-        { "a", CONT_A }, { "b", CONT_B }, { "c", CONT_X }, { "x", CONT_Y }, { "start", CONT_START }, { "lt", 1 << 16 }, { "rt", 2 << 16 } };
-    while(sscanf(p, " %u:%39s%n", &at, what, &used) == 2) {
-        p += used; if(at != field) continue;
-        now = 0; for(char *k = strtok(what, "+"); k; k = strtok(NULL, "+")) for(unsigned i = 0; i < sizeof key / sizeof *key; i++) if(!strcmp(k, key[i].n)) now |= key[i].b;
-    }
-    return now;
-}
+static uint32_t scripted(void) { static uint32_t now; return now = follow(keys, field, now); }
 /* A B X Y as A B C or, the other way, as the 3DO has them side by side: X A B */
 static const char *layout_name(void) { return layout ? "X A B = A B C, Y = X" : "A B X = A B C, Y = X"; }
 static void press(uint32_t b) {
@@ -118,6 +122,8 @@ static const char *about_text(int i) {
     return i < 0 ? NULL : t[i];
 }
 static int restart;
+/* another disc is in: it belongs to the game that runs, or it is another game */
+static const char *swap_text(int i) { return i < 0 ? NULL : i ? T("Start this disc", "Diese Disc starten") : T("Go on with this disc", "Mit dieser Disc weiter"); }
 static const char *menu_text(int i) {
     static char s[80];
     switch(i) {
@@ -220,8 +226,9 @@ int main(void) {
         int s = drive_state();
         if((s == DRIVE_OPEN || s == DRIVE_EMPTY) && !opened) { opened = 1; drive_choose(-1); opera_xbus_device_eject(0); say(T("The lid is open", "Der Deckel ist offen")); }
         if(opened && s == DRIVE_READY) {
-            opened = 0; if(drive_games > 1) { sound_pause(); video_dim = 1; playing = pick(0); video_dim = 0; released(); begun = fields_due(); made = 0; } else playing = 0;
-            changing = 60;
+            opened = 0; sound_pause(); video_dim = 1; playing = pick(0);
+            if(choose(drive_game[playing].title, swap_text, 2, 0) == 1) power_on(); else changing = 60;
+            released(); video_dim = 0; begun = fields_due(); made = 0;
         }
         if(opened && s == DRIVE_WRONG && !(field & 127)) say(T("This is no disc of the 3DO", "Das ist keine Disc des 3DO"));
         { const char *p = SWAP; unsigned at, n; int used; while(sscanf(p, " %u:%u%n", &at, &n, &used) == 2) { p += used; if(at == field) { printf("3DO swap to %u\n", n); put_in(n); } } }

@@ -43,7 +43,7 @@ EXTERN_C_BEGIN
 
 int32_t  opera_arm_execute(void);
 void     opera_arm_init(void);
-void     opera_arm_soft_reset(void);
+int      opera_arm_soft_reset(void);
 void     opera_arm_destroy(void);
 void     opera_arm_sync_memory_map(void);
 

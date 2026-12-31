@@ -56,9 +56,10 @@ int opera_3do_init(opera_ext_interface_t callback) {
     return 0;
 }
 void opera_3do_destroy(void) { opera_arm_destroy(); opera_xbus_destroy(); }
-void opera_3do_soft_reset(void) { opera_arm_soft_reset(); opera_madam_soft_reset(); opera_dsp_soft_reset(); }
+void opera_3do_soft_reset(void) { opera_arm_soft_reset(); opera_madam_soft_reset(); opera_clio_soft_reset(0); opera_dsp_soft_reset(); }
 void opera_3do_dipir_reset(void) {
-    opera_arm_soft_reset(); opera_madam_soft_reset(); opera_xbus_dipir_reset(); opera_clio_soft_reset(1); opera_dsp_soft_reset();
+    const int on = opera_arm_soft_reset(); opera_xbus_dipir_reset(); opera_clio_soft_reset(1);
+    if(!on) { opera_madam_soft_reset(); opera_dsp_soft_reset(); }           /* else only the disc is another one: the sound plays on */
 }
 
 void machine_sync(void) {

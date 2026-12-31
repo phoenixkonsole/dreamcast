@@ -837,7 +837,7 @@ opera_arm_destroy(void)
 
 }
 
-void
+int /* does the program go on? */
 opera_arm_soft_reset(void)
 {
   uint32_t const return_cpsr = CPU.CPSR;
@@ -862,6 +862,25 @@ opera_arm_soft_reset(void)
 
   CPU.MAS_Access_Exept = false;
   CPU.nFIQ = false;
+
+  /*
+    Port: a running system resets like this when the disc was changed. The
+    first ROM then looks at the disc and either starts it or comes back with
+    r0 set. opera-boot does not know this way and would start the system
+    again on top of itself. Here the program always goes on, with the new
+    disc; to start another one is a matter of the menu. (Below 0x10000 is
+    opera-boot itself, which waits for its own reset.)
+  */
+  if((return_pc >= 0x10000) && (return_pc < RAM_SIZE) && (opera_mem_read32(0x34) == 0xB00710AD))
+    {
+      set_rom_overlay(false);
+      arm_cpsr_set(return_cpsr);
+      CPU.USER[0]  = 1;
+      CPU.USER[15] = return_pc;
+      return 1;
+    }
+
+  return 0;
 }
 
 void

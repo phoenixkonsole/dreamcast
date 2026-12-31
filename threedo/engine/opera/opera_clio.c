@@ -982,6 +982,11 @@ opera_clio_soft_reset(int clear_dipir_)
   uint32_t dipir1;
   uint32_t dipir2;
 
+  /* Port: the processor starts in the first ROM. The system leaves the second one selected while it runs; without this every change of
+     the disc ended in an empty ROM. */
+  CLIO.regs[0x84] &= ~ADBIO_OTHERROM;
+  opera_clio_set_rom();
+
   if(!clear_dipir_)
     return;
 
