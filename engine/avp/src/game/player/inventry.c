@@ -553,6 +553,10 @@ void InitialisePlayersInventory(PLAYER_STATUS *playerStatusPtr)
 			a=SlotForThisWeapon(WEAPON_PRED_WRISTBLADE);
 			playerStatusPtr->WeaponSlot[a].Possessed=1;
 			
+			#if PREDATOR_DEMO	/* the demo has neither, and no model for the disc */
+			StartingEquipment.predator_pistol=0;
+			StartingEquipment.predator_disc=0;
+			#endif
 			if(StartingEquipment.predator_pistol)
 			{
 				a=SlotForThisWeapon(WEAPON_PRED_PISTOL);
@@ -587,8 +591,11 @@ void InitialisePlayersInventory(PLAYER_STATUS *playerStatusPtr)
 				playerStatusPtr->WeaponSlot[a].Possessed=1;
 			}
 			a=SlotForThisWeapon(WEAPON_PRED_STAFF);
-            playerStatusPtr->WeaponSlot[a].PrimaryMagazinesRemaining=0;
-			playerStatusPtr->WeaponSlot[a].Possessed=0;
+			if(a!=-1)	/* no slot has it */
+			{
+	            playerStatusPtr->WeaponSlot[a].PrimaryMagazinesRemaining=0;
+				playerStatusPtr->WeaponSlot[a].Possessed=0;
+			}
 
 			break;
 		}

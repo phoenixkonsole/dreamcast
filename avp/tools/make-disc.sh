@@ -3,12 +3,12 @@
 #
 #   avp/tools/make-disc.sh DATA OUT [steps]
 #
-# DATA has the folders marine and/or alien, made with convert.py. The first one there is the program that starts.
+# DATA has the folders marine, alien and/or predator, made with convert.py. The first one there is the program that starts.
 # Steps press buttons by picture for tests, see sys/a_host.c.
 # The image contains game data: keep it to yourself. Needs the environment of KallistiOS and genisoimage.
 set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd)
-data=$(realpath "${1:?folder with marine and/or alien}")
+data=$(realpath "${1:?folder with marine, alien and/or predator}")
 out=${2:?output folder}
 build=${BUILD:-$here/build/avp/dc}
 : "${KOS_BASE:?Source the KOS environ.sh first}"
@@ -16,7 +16,7 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
 mkdir -p "$work/hd" "$work/ld"
-for game in ${GAMES:-marine alien}; do
+for game in ${GAMES:-marine alien predator}; do
     [[ -d $data/$game ]] || continue
     ln -s "$data/$game" "$work/hd/$game"
     sh-elf-objcopy -O binary -R .stack "$build/$game.elf" "$work/hd/${game^^}.BIN"

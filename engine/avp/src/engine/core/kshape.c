@@ -2196,28 +2196,24 @@ static void VertexIntensity_Standard_Opt(RENDERVERTEX *renderVertexPtr)
 																	  				
 			if(distanceToLight < lptr->LightRange) 
 			{
-				int idot = MUL_FIXED(lptr->LightRange-distanceToLight,lptr->BrightnessOverRange);
+				float idot = (float)(lptr->LightRange-distanceToLight)*(float)lptr->BrightnessOverRange*(1.0f/65536.0f);
 				int r,g,b;
 
 				if(distanceToLight>0)
 				{
-				 	int dotproduct = MUL_FIXED(vertexNormalPtr->vx,vertexToLight.vx)
-					     + MUL_FIXED(vertexNormalPtr->vy,vertexToLight.vy)
-					     + MUL_FIXED(vertexNormalPtr->vz,vertexToLight.vz);
+				 	float dotproduct = ((float)vertexNormalPtr->vx*(float)vertexToLight.vx
+					     + (float)vertexNormalPtr->vy*(float)vertexToLight.vy
+					     + (float)vertexNormalPtr->vz*(float)vertexToLight.vz)*(1.0f/65536.0f);
 
 					if(dotproduct>0)
-					{ 
-						idot = (WideMulNarrowDiv(idot,dotproduct,distanceToLight)+idot/4)/2;
-					}
+						idot = (idot*dotproduct/(float)distanceToLight+idot*0.25f)*0.5f;
 					else
-					{
-						idot /= 8;
-					}
+						idot *= 0.125f;
 				}
-			
-				r = MUL_FIXED(idot,lptr->RedScale);			
-				g = MUL_FIXED(idot,lptr->GreenScale);			
-				b = MUL_FIXED(idot,lptr->BlueScale);			
+				idot *= 1.0f/65536.0f;
+				r = (int)(idot*(float)lptr->RedScale);
+				g = (int)(idot*(float)lptr->GreenScale);
+				b = (int)(idot*(float)lptr->BlueScale);
 
 				redI += r;			
 				greenI += g;			
@@ -4278,15 +4274,12 @@ static void TranslatePoint(const float *source, float *dest, const float *matrix
 
 void TranslatePointIntoViewspace(VECTORCH *pointPtr)
 {
-	Source[0] = pointPtr->vx;
-	Source[1] = pointPtr->vy;
-	Source[2] = pointPtr->vz;
+	const float *m = ViewMatrix;
+	float x = pointPtr->vx, y = pointPtr->vy, z = pointPtr->vz;
 
-	TranslatePoint(Source, Dest, ViewMatrix);
-
-	f2i(pointPtr->vx,Dest[0]);
-	f2i(pointPtr->vy,Dest[1]);
-	f2i(pointPtr->vz,Dest[2]);
+	f2i(pointPtr->vx, m[0] * x + m[1] * y + m[ 2] * z + m[ 3]);
+	f2i(pointPtr->vy, m[4] * x + m[5] * y + m[ 6] * z + m[ 7]);
+	f2i(pointPtr->vz, m[8] * x + m[9] * y + m[10] * z + m[11]);
 }
 
 void SquishPoints(SHAPEINSTR *shapeinstrptr)
@@ -4452,26 +4445,38 @@ void TranslateShapeVertices(SHAPEINSTR *shapeinstrptr)
 		ObjectViewMatrix[3+0*4] = Global_ODB_Ptr->ObWorld.vx;
 		ObjectViewMatrix[3+1*4] = Global_ODB_Ptr->ObWorld.vy;
 		ObjectViewMatrix[3+2*4] = Global_ODB_Ptr->ObWorld.vz;
-		for(i = shapeinstrptr->sh_numitems; i!=0; i--)
 		{
-			Source[0] = srcPtr->vx;
-			Source[1] = srcPtr->vy;
-			Source[2] = srcPtr->vz;
-
-			TranslatePoint(Source, Dest, ObjectViewMatrix);
-			TranslatePoint(Dest, Source, ViewMatrix);
-			
-			f2i(destPtr->vx,Source[0]);
-			f2i(destPtr->vy,Source[1]);
-			f2i(destPtr->vz,Source[2]);
-			srcPtr++;
-			destPtr++;
+			/* both ways in one */
+			float m[12];
+			int r, c;
+			for (r = 0; r < 3; r++)
+			{
+				const float *v = ViewMatrix + r*4;
+				for (c = 0; c < 4; c++)
+					m[r*4+c] = v[0]*ObjectViewMatrix[c] + v[1]*ObjectViewMatrix[4+c] + v[2]*ObjectViewMatrix[8+c];
+				m[r*4+3] += v[3];
+			}
+			for(i = shapeinstrptr->sh_numitems; i!=0; i--)
+			{
+				float x = srcPtr->vx, y = srcPtr->vy, z = srcPtr->vz;
+				f2i(destPtr->vx, m[0]*x + m[1]*y + m[ 2]*z + m[ 3]);
+				f2i(destPtr->vy, m[4]*x + m[5]*y + m[ 6]*z + m[ 7]);
+				f2i(destPtr->vz, m[8]*x + m[9]*y + m[10]*z + m[11]);
+				srcPtr++;
+				destPtr++;
+			}
 		}
 	}
 }
 
 void RenderDecal(DECAL *decalPtr)
 {
+	/* DecalWithinFrustrum() asks too, but only after the work */
+	if (ModuleCurrVisArray[decalPtr->ModuleIndex] != 2
+	#if MIRRORING_ON
+		&& !MirroringActive
+	#endif
+		) return;
 	/* translate decal into view space */
 	{
 		VECTORCH translatedPosition = decalPtr->Vertices[0];
@@ -4885,6 +4890,17 @@ extern void RenderFlechetteParticle(PARTICLE *particlePtr)
 
 }
 
+/* All particles and decals share one picture: half a texel inside their field, or the neighbour shows at the edge */
+#define INSIDE (ONE_FIXED/2)
+static void InsideField(void)
+{
+	int i, u = VerticesBuffer[2].U > VerticesBuffer[0].U ? INSIDE : -INSIDE, v = VerticesBuffer[2].V > VerticesBuffer[0].V ? INSIDE : -INSIDE;
+	for (i = 0; i < 4; i++)
+	{
+		VerticesBuffer[i].U += i == 0 || i == 3 ? u : -u;
+		VerticesBuffer[i].V += i < 2 ? v : -v;
+	}
+}
 static void ParticlePolygon_Construct(PARTICLE *particlePtr)
 {
 	PARTICLE_DESC *particleDescPtr = &ParticleDescription[particlePtr->ParticleID];
@@ -4901,6 +4917,7 @@ static void ParticlePolygon_Construct(PARTICLE *particlePtr)
 
 	VerticesBuffer[3].U = particleDescPtr->StartU;
 	VerticesBuffer[3].V = particleDescPtr->EndV;
+	InsideField();
 
 }
 
@@ -4991,6 +5008,7 @@ static void DecalPolygon_Construct(DECAL *decalPtr)
 
 	VerticesBuffer[3].U = decalDescPtr->StartU+decalPtr->UOffset;
 	VerticesBuffer[3].V = decalDescPtr->EndV;
+	InsideField();
 
 }
 

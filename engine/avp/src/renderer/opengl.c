@@ -118,7 +118,7 @@ static void FlushTriangleBuffers(int backup)
 		const VertexArray *v = varr;
 		arVertex_t *o = screen;
 
-		flat = varr[tarr[0].a].v[3] == 1.0f;
+		flat = varr[tarr[0].a == AR_POLYGON ? tarr[0].b : tarr[0].a].v[3] == 1.0f;
 		AR_Begin();
 		for (i = varrc; i > 0; --i, ++v, ++o)
 		{
@@ -149,6 +149,9 @@ static void FlushTriangleBuffers(int backup)
 			st.src = AR_SRC_ALPHA;
 			st.dst = AR_INV_SRC_ALPHA;
 		}
+		/* what shines through hides nothing: the empty corners of a particle would cut holes in those behind it */
+		if (st.list == AR_BLEND)
+			st.write = 0;
 		AR_Triangles(&st, screen, varrc, tarr, tarrc);
 	}
 	tarrc = 0;
@@ -196,38 +199,14 @@ static void CheckTriangleBuffer(int rver, int sver, int rtri, int stri, D3DTextu
 	if ((int)filter != -1)
 		CheckFilteringModeIsCorrect(filter);
 
-#define OUTPUT_TRIANGLE(x, y, z) \
-	{                            \
-		tarrp->a = varrc + (x);  \
-		tarrp->b = varrc + (y);  \
-		tarrp->c = varrc + (z);  \
-		tarrp++;                 \
-		tarrc++;                 \
-	}
-
-	if (rtri == 0)
+	if (rtri == 0 && rver > 2)	/* a convex polygon, drawn as one strip */
 	{
-		switch (rver)
-		{
-		case 0:
-			break;
-		case 3:
-			OUTPUT_TRIANGLE(0, 2, 1);
-			break;
-		case 5:
-			OUTPUT_TRIANGLE(0, 1, 4);
-			OUTPUT_TRIANGLE(1, 3, 4);
-			OUTPUT_TRIANGLE(1, 2, 3);
-			break;
-		default:
-			{
-				int i;
-				for (i = 2; i < rver; i++)
-					OUTPUT_TRIANGLE(0, i - 1, i);
-			}
-		}
+		tarrp->a = AR_POLYGON;
+		tarrp->b = varrc;
+		tarrp->c = rver;
+		tarrp++;
+		tarrc++;
 	}
-#undef OUTPUT_TRIANGLE
 }
 
 typedef enum {

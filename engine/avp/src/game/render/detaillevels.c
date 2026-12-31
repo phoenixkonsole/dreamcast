@@ -15,7 +15,7 @@ extern void SetToDefaultDetailLevels(void)
 	LocalDetailLevels.ExplosionsDeformToEnvironment=1;
 	LocalDetailLevels.GhostFlameThrowerCollisions=0;
 
-	LocalDetailLevels.MaximumAllowedNumberOfDecals = 1024;
+	LocalDetailLevels.MaximumAllowedNumberOfDecals = 384;	/* 1024 on the PC */
 	LocalDetailLevels.AlienEnergyViewThreshold = 0;
 	LocalDetailLevels.NumberOfSmokeParticlesFromLargeExplosion=10;
 	LocalDetailLevels.NumberOfSmokeParticlesFromSmallExplosion=5;
@@ -81,7 +81,7 @@ extern void SetDetailLevelsFromMenu(void)
 		}
 		case 3:
 		{
-			LocalDetailLevels.MaximumAllowedNumberOfDecals = 1024;
+			LocalDetailLevels.MaximumAllowedNumberOfDecals = 384;	/* 1024 on the PC */
 			break;
 		}
 	}
@@ -110,7 +110,7 @@ extern void SetDetailLevelsFromMenu(void)
 		}
 		case 3:
 		{
-			GlobalLevelOfDetail_Hierarchical = 65536;
+			GlobalLevelOfDetail_Hierarchical = 65536*2;	/* 65536 on the PC */
 			break;
 		}
 	}

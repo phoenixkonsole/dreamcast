@@ -459,7 +459,7 @@ int saturn_clock = 256; extern int scu_dsp_share;
 int saturn_sound = 256;
 /* A line at a time, or two: both SH-2, then the rest. Shorter steps only cost time, no program relies on them. */
 void saturn_frame(void) {
-	extern int saturn_leave, vdp1_end_in; static int since, caught;
+	extern int saturn_leave, vdp1_end_in; extern u32 vdp1_spin; void Vdp1Spin(void); static int since, caught;
 	long_ago++;
 	/* A program that jumps into the ROM of the console (the demo of Virtual-On does when it is over) is caught by the vectors
 	 * at 06000600 and stays there. One that gets there right at the start would only do it again. */
@@ -493,6 +493,7 @@ void saturn_frame(void) {
 			}
 		}
 		timers(MSH2, all); if (yabsys.IsSSH2Running) timers(SSH2, all);
+		if (vdp1_spin) Vdp1Spin();
 		if (vdp1_end_in && (vdp1_end_in -= vdp1_end_in > lines ? lines : vdp1_end_in) == 0) ScuSendDrawEnd();
 		scu_dsp_share = 256 - (256 - saturn_clock) * 2;        /* down to 96: some keep the DSP busy all the time (Shining Force III) */
 		ScuExec(all);
