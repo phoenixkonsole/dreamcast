@@ -29,7 +29,8 @@ def rim(w, h):
 
 def files(game):
     rif = b"REBINFF2" + struct.pack("<I", 12)
-    folder, text, level = {"marine": ("fastfile", "MENGLISH.txt", "Invasion.RIF"), "alien": ("alienfastfile", "AENGLISH.txt", "Invasion_A.RIF")}[game]
+    folder, text, level = {"marine": ("fastfile", "MENGLISH.txt", "Invasion.RIF"), "alien": ("alienfastfile", "AENGLISH.txt", "Invasion_A.RIF"),
+                           "predator": ("fastfile", "ENGLISH.txt", "Invasion_P.RIF")}[game]
     return {"avp_rifs/" + level: rif, folder + "/Tex1.FFL": convert.write_ffl({"graphics\\" + n + ".RIM": rim(32, 64) for n in
             ("wall", "Menus\\IntroFont", "Common\\Cloudy")}),
             folder + "/ffinfo.txt": b"1\r\n", text: b'"Text"\r\n' * sum(many for many, _ in convert.TEXTS[game]) + b"@", "AvP_Demo.exe": b"MZ"}
@@ -53,6 +54,7 @@ def test_disc(tmp_path):
     source, out, seen = tmp_path / "in", tmp_path / "out", []
     write(str(source / "Marine Demo"), "marine")
     pack(str(source / "alien.zip"), "alien", "Alien/")
+    write(str(source / "Predator"), "predator")
     (source / "other.zip").write_bytes(b"no archive")
     assert games.detect(str(source)) == (avp, str(source))
     made = avp.build(str(source), str(out), ["gdi", "cdi"], None, lambda p, t: seen.append(p))
@@ -60,6 +62,7 @@ def test_disc(tmp_path):
     assert seen == sorted(seen) and seen[-1] == 1
     disc = {n.lower(): c for n, (_, c) in read_iso((out / "AliensVersusPredator_GDI/track03.iso").read_bytes(), image.GD_START).items()}
     assert disc["1st_read.bin"] == disc["marine.bin"] == avp._read("MARINE.BIN") and disc["alien.bin"] == avp._read("ALIEN.BIN")
+    assert disc["predator.bin"] == avp._read("PREDATOR.BIN") and {"predator/fastfile/tex1.ffl", "predator/english.txt"} <= set(disc)
     assert b"Rebellion" in disc["licence.txt"]
     assert {"marine/fastfile/tex1.ffl", "alien/alienfastfile/tex1.ffl", "marine/avp_rifs/invasion.rif", "marine/menglish.txt"} <= set(disc)
     assert not any(n.endswith(".exe") for n in disc)
@@ -73,7 +76,7 @@ def test_one_demo_and_wrong_ones(tmp_path):
     assert list(avp.demos(str(tmp_path / "alien"))) == ["alien"]
     avp.build(str(tmp_path / "alien"), str(tmp_path / "out"), ["gdi"])
     disc = {n.lower(): c for n, (_, c) in read_iso((tmp_path / "out/AliensVersusPredator_GDI/track03.iso").read_bytes(), image.GD_START).items()}
-    assert disc["1st_read.bin"] == avp._read("ALIEN.BIN") and "marine.bin" not in disc
+    assert disc["1st_read.bin"] == avp._read("ALIEN.BIN") and "marine.bin" not in disc and "predator.bin" not in disc
     with pytest.raises(build.Cancelled):
         avp.build(str(tmp_path / "alien"), str(tmp_path / "no"), cancelled=lambda: True)
     assert os.listdir(tmp_path / "no") == []
@@ -98,11 +101,22 @@ def test_download(tmp_path, monkeypatch):
         data = (tmp_path / game).read_bytes()
         made.append((*avp.DEMOS[i][:2], len(data), hashlib.sha256(data).hexdigest()))
     monkeypatch.setattr(avp, "DEMOS", tuple(made))
-    asked = []
+    asked, pieces, magazine = [], [], b""       # the files of the Predator demo, each at a sector of the disc
+    for name, data in files("predator").items():
+        pieces.append(((len(magazine) // 2048, 7), len(data), hashlib.sha256(data).hexdigest(), ((name, 0, len(data)),)))
+        magazine += data + bytes(-len(data) % 2048)
+    monkeypatch.setattr(avp, "PIECES", tuple(pieces))
 
-    def download(path, progress, line, cancelled, sources, size, sha256):
-        asked.append(sources[0])
+    def download(path, progress, line, cancelled, sources, size, sha256, first=0):
         progress(.5, "half")
+        if sources[0] in avp.DISCS:
+            assert first % 2048 == 0
+            if sources[0] == avp.DISCS[0] and first == 0:
+                raise build.DataError("not there")          # then the other one is asked
+            with open(path, "wb") as f:
+                f.write(magazine[first:first + size] if first != 7 * 2048 else magazine[:size])
+            return
+        asked.append(sources[0])
         with open(path, "wb") as f:
             f.write((tmp_path / ("marine" if "Marine" in path else "alien")).read_bytes())
     monkeypatch.setattr(demo, "_download", download)
@@ -111,5 +125,6 @@ def test_download(tmp_path, monkeypatch):
         avp.fetch(out, lambda text: False)
     assert not asked and not os.path.exists(out)        # nothing before the player agrees
     got = avp.fetch(out, lambda text: "commercial purposes" in text, lambda p, t: seen.append(p))
-    assert asked == [d[1] for d in made] and seen == sorted(seen) and set(avp.demos(got)) == {"marine", "alien"}
+    assert asked == [d[1] for d in made] and seen == sorted(seen) and set(avp.demos(got)) == {"marine", "alien", "predator"}
+    assert sorted(os.listdir(got)) == sorted([made[0][0], made[1][0], avp.PREDATOR])        # and no pieces
     assert avp.fetch(out, None) == got

@@ -300,7 +300,7 @@ typedef struct {
 	struct Names { u32 at, sum, uses; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
-	u32 picture, full; u16 first, before;     /* when it was looked through first in this and in the last picture; full: in this one everything */
+	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
@@ -621,7 +621,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	 * and then mostly say the same. When neither dots nor colours changed that is all there is to do, eight at a time.
 	 * A picture can be in bands, each of which asks for another part. */
 	const int since = i->isbitmap ? 0 : g->time;
-	if (g->picture != frame_no) { g->before = g->picture + 1 == frame_no ? g->first : now + 1; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
+	if (g->picture != frame_no) { g->before = g->first; g->first = now + 1; g->picture = frame_no; if (!(++g->turns & 31)) g->full = frame_no; else if (g->full == frame_no) g->full = 0;
 		if (g->full == frame_no) { memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; } }
 	if (!since) { g->full = frame_no; memset(g->reads, 0, sizeof g->reads); memset(g->dots, 0, sizeof g->dots); g->cleared = now; }
 	const u16 before = g->before; u32 moved[8] = { 0 };
@@ -629,6 +629,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	u32 fresh = newest_color < before ? 0 : ~0u;       /* which colours are new. Often only a few that move, as in water */
 	if (quiet && fresh && i->colornumber < 2) { fresh = 0; for (int k = 0; k < 128; k++) if (stamps[k] >= before) fresh |= 1u << (k >> 1 & 31); }
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors];
+	const u16 calm = g->calm; if (moves || fresh) g->calm = now + 1;      /* what was out of sight for a while and is older than that has to be looked at */
 	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
@@ -647,7 +648,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					for (int k = 0; k < chunk; k += 4) { sum = (sum ^ *w++) * 0x01000193; sum ^= sum >> 15; }
 					same = same && sum == c->sum; c->sum = sum;
 				}
-				int skip = same && quiet && c->time >= before;
+				int skip = same && quiet && (c->time >= before || (c->time >= calm && c->time > g->cleared));
 				seen = skip && (i->colornumber < 2 || !fresh); known = same && c->time > g->cleared;
 				if (skip && moves) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
 				if (skip && fresh) {
@@ -1560,6 +1561,8 @@ static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_str
 	if (mode == 4 && !(c->CMDPMOD & 0x40) && (group = group_of(colr)) >= 0 && changing[sprite_colors][group] > frame_no) table = bank_with(sprite_colors, group, 1);
 	if (table >= 0) k2 |= 1 << 22;
 	if (sixteen) k1 = c->CMDPMOD & 0x80, k2 = 1 << 23;
+	else if (mode > 4) k1 = (u32)(c->CMDPMOD & 0xF8) << 16, k2 = !sprite_colors ? 0 : (offset_now[sprite_colors][0] & 511) | (offset_now[sprite_colors][1] & 511) << 9 | (offset_now[sprite_colors][2] & 511) << 18;
+	/* that was one with its colours in it: the number of a colour means nothing there, but may be another each time. What is added to them counts */
 	u16 *p = &tex_hash[(k0 ^ k0 >> 9 ^ k1 ^ k2 * 7) & 511];
 	Tex *t = NULL;
 	for (int i = *p; i != 0xFFFF; i = tex[i].next) if (tex[i].key[0] == k0 && tex[i].key[1] == k1 && tex[i].key[2] == k2) { t = tex + i; break; }
@@ -1713,7 +1716,7 @@ static Tex *texture(const vdp1cmd_struct *c, int w, int h) {
 		return k < 0 || frame_no - crowded <= 60 ? texture_colors(c, w, h) : t;
 	}
 	static struct { u32 k0, k1; int front; u32 in; Tex *t; } last[256];      /* what this picture has asked for already */
-	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? c->CMDCOLR | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
+	const u32 k0 = c->CMDSRCA | c->CMDSIZE << 16, k1 = k < 0 ? (mode > 4 ? 0 : c->CMDCOLR) | (c->CMDPMOD & 0xF8) << 16 : (c->CMDPMOD & 0x80) | 1u << 31;
 	__typeof__(*last) *m = last + ((k0 ^ k0 >> 8 ^ k0 >> 15 ^ k1 ^ k1 >> 6) & 255);
 	if (m->k0 != k0 || m->k1 != k1 || m->in != frame_no || m->front != tex_front) { m->t = k < 0 ? texture_colors(c, w, h) : texture_16(c, w, h); m->k0 = k0; m->k1 = k1; m->in = frame_no; m->front = tex_front; }
 	Tex *t = m->t; if (!t || k < 0) return t;
@@ -1793,9 +1796,24 @@ static int clears_sprite(const Item *i, const Vdp1 *r) {
 	frame[back].n = frame[back].first = 0; frame[back].erase = 0;
 	return zero;
 }
+/* only outside of the window of the program: the same up to four times, above, below, left and right of it (the frame around the
+ * films of Stellar Assault). Rare, so it stays out of the way of all others */
+static __attribute__((noinline)) void add_outside(Item *to) {
+	const Item whole = *to; const s16 *c = whole.clip; int lo = whole.x[0], hi = lo, up = whole.y[0], dn = up;
+	s16 w[4] = { Vdp1Regs->userclipX1, Vdp1Regs->userclipY1, Vdp1Regs->userclipX2 + 1, Vdp1Regs->userclipY2 + 1 };
+	for (int k = 0; k < 4; k++) { const int far = c[2 + (k & 1)]; w[k] = w[k] < 0 ? 0 : w[k] > far ? far : w[k]; }
+	if (w[0] >= w[2] || w[1] >= w[3]) w[0] = w[2] = 0, w[1] = w[3] = c[3];       /* no window: all of it, in one */
+	for (int k = 1; k < 4; k++) { if (whole.x[k] < lo) lo = whole.x[k]; if (whole.x[k] > hi) hi = whole.x[k]; if (whole.y[k] < up) up = whole.y[k]; if (whole.y[k] > dn) dn = whole.y[k]; }
+	const s16 part[4][4] = { { 0, 0, c[2], w[1] }, { 0, w[3], c[2], c[3] }, { 0, w[1], w[0], w[3] }, { w[2], w[1], c[2], w[3] } };
+	for (int k = 0; k < 4 && frame[back].n < ITEMS; k++) {
+		const s16 *q = part[k]; if (q[0] >= q[2] || q[1] >= q[3] || lo >= q[2] || hi < q[0] || up >= q[3] || dn < q[1]) continue;
+		to = frame[back].item + frame[back].n++; *to = whole; memcpy(to->clip, q, 8);
+	}
+}
 static void add_item(const Item *i) {          /* it lies behind the last one, or there where that was before the picture was cleared */
-	Item *to = frame[back].item + frame[back].n++;
+	Item *to = frame[back].item + frame[back].n;
 	if (to != i) *to = *i;
+	if (to->clipping) add_outside(to); else frame[back].n++;
 }
 static void corners(const Vdp1 *r, Item *i, int x0, int y0, int x1, int y1) {
 	i->x[0] = i->x[3] = x0; i->x[1] = i->x[2] = x1; i->y[0] = i->y[1] = y0; i->y[2] = i->y[3] = y1;

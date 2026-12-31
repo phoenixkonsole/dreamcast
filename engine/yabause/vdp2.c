@@ -436,6 +436,7 @@ void Vdp2VBlankOUT(void) {
 
    /* The frame buffers change places at the end of the blank: a program that asks for it at the start of the blank gets it now.
       Nothing has been drawn into the new one yet, CEF goes to BEF. Before the video core, it takes the wish back */
+   { extern u32 vdp1_spin; void Vdp1SpinShow(void); if (vdp1_spin && (Vdp1External.manualchange || !(Vdp1Regs->FBCR & 2))) Vdp1SpinShow(); }
    if (Vdp1External.manualchange) { Vdp1External.changed = 1; Vdp1Regs->EDSR >>= 1; }
    VIDCore->Vdp2DrawStart();
 

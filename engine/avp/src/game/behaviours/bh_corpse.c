@@ -529,6 +529,17 @@ void Convert_Xenoborg_To_Corpse(STRATEGYBLOCK *sbPtr,DEATH_DATA *this_death) {
 
 }
 
+/* a part that was cut off is freed: it cannot be asked itself */
+static int SectionIsThere(SECTION_DATA *tree,SECTION_DATA *section)
+{
+	for (; tree; tree=tree->Next_Sibling) {
+		if (tree==section || SectionIsThere(tree->First_Child,section)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 void CorpseBehaveFun(STRATEGYBLOCK *sbPtr)
 {
 	
@@ -644,7 +655,7 @@ void CorpseBehaveFun(STRATEGYBLOCK *sbPtr)
 			/* Is there a gunflash? */
 			if(corpseDataPtr->My_Gunflash_Section) {
 				/* But is it still attached? */
-				if (corpseDataPtr->My_Gunflash_Section->my_controller==&(corpseDataPtr->HModelController)) {
+				if (SectionIsThere(corpseDataPtr->HModelController.section_data,corpseDataPtr->My_Gunflash_Section)) {
 					/* Keep firing! */
 					LOCALASSERT(corpseDataPtr->WeaponMisfireFunction);
 					/* Shouldn't be doing this without knowing why. */

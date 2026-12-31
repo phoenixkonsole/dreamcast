@@ -1,6 +1,6 @@
 # Aliens versus Predator (1999) for the Dreamcast, with the free demos:
 #
-#   source $KOS_BASE/environ.sh && make -C avp      build/avp/dc/marine.elf and alien.elf
+#   source $KOS_BASE/environ.sh && make -C avp      build/avp/dc/marine.elf, alien.elf and predator.elf
 #   make -C avp host                                build/avp/host/ (32-bit Linux without a window, needs gcc-multilib)
 #   make -C avp creator                             what the Disc Creator needs
 E_  := ../engine/avp
@@ -13,9 +13,10 @@ DEFS := -DNDEBUG -D_GNU_SOURCE $(EXTRA)
 FLAGS = $(DEFS) $(INC) -MMD -MP -w -fno-strict-aliasing -fsigned-char -fwrapv -fcommon -ffunction-sections -fdata-sections
 C_ := -std=gnu11
 CXX_ := -std=gnu++14 -fno-exceptions -fno-rtti -fpermissive
-PROGRAMS ?= marine alien
+PROGRAMS ?= marine alien predator
 marine_DEFS := -DMARINE_DEMO=1 -DA_BASE='"/cd/marine"'
 alien_DEFS := -DALIEN_DEMO=1 -DA_BASE='"/cd/alien"'
+predator_DEFS := -DPREDATOR_DEMO=1 -DA_BASE='"/cd/predator"'
 
 .PHONY: all dc host creator
 all: dc
@@ -46,12 +47,14 @@ $(foreach p,host dc,$(foreach g,$(PROGRAMS),$(eval $(call program,$(p),$(g)))))
 host: $(PROGRAMS:%=$(OUT)/host/%.bin)
 $(OUT)/host/marine.bin: $(host_marine_OBJ)
 $(OUT)/host/alien.bin: $(host_alien_OBJ)
+$(OUT)/host/predator.bin: $(host_predator_OBJ)
 $(OUT)/host/%.bin:
 	$(host_CXX) -no-pie -rdynamic $(EXTRA) -Wl,--gc-sections -o $@ $^ -lm
 
 dc: $(PROGRAMS:%=$(OUT)/dc/%.elf)
 $(OUT)/dc/marine.elf: $(dc_marine_OBJ)
 $(OUT)/dc/alien.elf: $(dc_alien_OBJ)
+$(OUT)/dc/predator.elf: $(dc_predator_OBJ)
 $(OUT)/dc/%.elf:
 	kos-c++ -Wl,--gc-sections -Wl,-Map=$@.map -o $@ $^ -lm
 	@sh-elf-size $@
@@ -62,6 +65,7 @@ creator: dc
 	@mkdir -p $(CREATOR)
 	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/marine.elf $(CREATOR)/MARINE.BIN
 	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/alien.elf $(CREATOR)/ALIEN.BIN
+	sh-elf-objcopy -O binary -R .stack $(OUT)/dc/predator.elf $(CREATOR)/PREDATOR.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "ALIENS VS PREDATOR" -c "PASCAL PAPARA" $(CREATOR)/IP.BIN
 	cp LICENSE $(CREATOR)/LICENCE.TXT
 	chmod 644 $(CREATOR)/*

@@ -11,6 +11,8 @@
 
 #if MARINE_DEMO
 #define NAME "AVP_MARINE"
+#elif PREDATOR_DEMO
+#define NAME "AVP_PREDATOR"
 #else
 #define NAME "AVP_ALIEN"
 #endif

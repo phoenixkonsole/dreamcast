@@ -2120,7 +2120,7 @@ void MaintainZoomingLevel(void)
 	float requestedZoomScale;
 
 	i = 0;
-	while (CameraZoomScale<=ZoomLevels[++i]);
+	while (++i<3 && CameraZoomScale<=ZoomLevels[i]);	/* the last one is as near as it gets */
 
 
 	deltaZoom = (ZoomLevels[i-1] - ZoomLevels[i])*(float)NormalFrameTime/32768.0f;

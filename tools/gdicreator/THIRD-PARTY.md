@@ -47,7 +47,7 @@
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `crazytaxi3`) and holds
   nothing of Sega. The demo is not included: the creator downloads it unchanged from archive.org after showing what its licence says.
 - **Aliens versus Predator**, source code (c) 1999-2000 Rebellion, with changes by icculus.org and NakedAVP: **not free software, for
-  non-commercial use only.** `avp/MARINE.BIN` and `avp/ALIEN.BIN`, programs of their own that must not be sold. Terms:
+  non-commercial use only.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` and `avp/PREDATOR.BIN`, programs of their own that must not be sold. Terms:
   `avp/LICENCE.TXT`, also on each disc. Source code: this repository, `engine/avp` and `avp`. The demos are not included, the
   creator downloads them.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **not free software, for non-commercial use only.** `racer/1ST_READ.BIN`, a program of
@@ -140,7 +140,7 @@
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `crazytaxi3`) und
   enthält nichts von Sega. Die Demo ist nicht dabei: Der Creator lädt sie unverändert von archive.org, nachdem er gezeigt hat, was ihre Lizenz sagt.
 - **Aliens versus Predator**, Quelltext (c) 1999-2000 Rebellion, mit Änderungen von icculus.org und NakedAVP: **keine freie Software, nur
-  für nicht kommerzielle Nutzung.** `avp/MARINE.BIN` und `avp/ALIEN.BIN`, eigene Programme, die nicht verkauft werden dürfen.
+  für nicht kommerzielle Nutzung.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` und `avp/PREDATOR.BIN`, eigene Programme, die nicht verkauft werden dürfen.
   Bedingungen: `avp/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses Repository, `engine/avp` und `avp`. Die Demos sind nicht
   enthalten, der Creator lädt sie.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **keine freie Software, nur für nicht kommerzielle Zwecke.** `racer/1ST_READ.BIN`, ein

@@ -486,6 +486,10 @@ __asm__("cdq				\n\t"
 	return retval;
 #else
 	{
+	#ifdef __DREAMCAST__	/* dividing 64 bits takes the SH4 hundreds of cycles */
+	if ((unsigned)(a + 32767) < 65535u) return (a * 65536) / b;
+	return (int)((double)a * 65536.0 / (double)b);
+	#endif
 	__int64 aa = (__int64) a;
 	__int64 bb = (__int64) b;
 	__int64 cc = (aa << 16) / bb;
@@ -574,7 +578,14 @@ __asm__("imull	%2			\n\t"
 	__int64 bb = (__int64) b;
 	__int64 cc = (__int64) c;
 	
+	#ifdef __DREAMCAST__
+	__int64 dd = aa * bb;
+	if (c == 0) return 0;
+	if (dd == (int)dd && c != -1) return (int)dd / c;
+	return (int)((double)a * (double)b / (double)c);
+	#else
 	__int64 dd = (aa * bb) / cc;
+	#endif
 	
 	return (int) (dd & 0xffffffff);
 #endif

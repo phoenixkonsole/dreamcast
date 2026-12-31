@@ -45,6 +45,8 @@ void InitTextStrings(void)
 	filename = "menglish.txt";
 #elif ALIEN_DEMO
 	filename = "aenglish.txt";
+#elif PREDATOR_DEMO
+	filename = "english.txt";
 #elif USE_LANGUAGE_TXT
 	filename = "language.txt";
 #else
