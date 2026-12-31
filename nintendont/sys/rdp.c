@@ -608,8 +608,10 @@ made:
 	int kept = pw; if (tight > frame_no) { wide_ones += pw >= 512; if (pw >= tight_from) kept = half_wide(out, pw, ph, format); }
 	int id = cached < TEXTURES ? draw_texture(-1, kept, ph, format, out) : -1;
 	for (int k = 0; id < 0 && k < 6 && cached; k++) {
-		if (tight <= frame_no) tight_from = 512; else if (k && tight_from > 128) tight_from >>= 1;
-		tight = frame_no + 120; if (kept == pw && pw >= tight_from) kept = half_wide(out, pw, ph, format);
+		if (cached < TEXTURES) {                    /* the memory is full, not the list */
+			if (tight <= frame_no) tight_from = 512; else if (k && tight_from > 256) tight_from >>= 1;
+			tight = frame_no + 120; if (kept == pw && pw >= tight_from) kept = half_wide(out, pw, ph, format);
+		}
 		cache_old(cached / 4 + 1); if (cached < TEXTURES) id = draw_texture(-1, kept, ph, format, out);
 	}
 	free(out); stats.tex++;
