@@ -29,6 +29,9 @@ zehn Sekunden mit Tastendrücken, Median der einzelnen Sekunden:
 „Tempo“ heißt: Das Programm läuft so schnell wie auf dem Original. Reicht die Rechenzeit nicht, senkt der Emulator den Takt des nachgebildeten
 Prozessors. Dann bleibt das Tempo, aber das Programm zeigt weniger Bilder je Sekunde. Bei 93 der Titel lag der Takt am Ende unter 60 %.
 
+Der Test erreicht oft nur das Titelbild. In 44 ausgewählten Szenen, meist mitten im Spiel, hielten 27 mindestens 95 % Tempo, die langsamste 52 %.
+Gebremst wird vor allem beim Betreten einer Szene und bei viel 3D.
+
 Vier ganze Discs liefen ebenfalls: eine Spielesammlung, ein Spiel (PAL), Magic Castle und eine Demo-Disc
 für Kunden. Aufwendige 3D-Spiele dieser Demo-Disc erreichen meist nur 60 bis 100 % bei gesenktem Takt, etwa 15 Bilder je Sekunde.
 
