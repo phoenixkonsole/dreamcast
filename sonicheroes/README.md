@@ -15,7 +15,7 @@ python -m pytest sonicheroes/tests                                           # m
 
 Gebraucht werden Python, numpy und Pillow. Aus dem Spiel wird nichts gestartet. Wo Gegenstände stehen, wie sie sich drehen und was leuchtet, steht zum
 Teil nur im Programm der Demo; dafür wurde es zerlegt und gelesen, aber nie ausgeführt und nicht übernommen. Drei Tabellen (die Farben des Regenbogens,
-das Tempo der Figuren, die Wege durch die Loopings) liest der Konverter aus dem Programm deiner eigenen Version; findet er sie nicht, nimmt er ähnliche Werte und sagt es. In diesem Repository liegen keine Daten
+das Tempo der Figuren, die Wege durch die Loopings) liest der Konverter aus dem Programm deiner eigenen Version; findet er sie nicht, nimmt er eigene, gerundete Werte und sagt es. In diesem Repository liegen keine Daten
 des Spiels. Die Demo (`heroes_trial.zip`, 139 MB, mit dem Level `s01`) gibt es bei
 [archive.org](https://archive.org/details/heroes_trial).
 
