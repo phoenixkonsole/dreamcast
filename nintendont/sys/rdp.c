@@ -1351,7 +1351,7 @@ static void corners(const u32 *c) {
 			q->r = r0 + x * rx + y * ry; q->g = g0 + x * gx + y * gy; q->b = b_0 + x * b_x + y * b_y; q->a = q->fog = a_0 + x * a_x + y * a_y; q->s = (s0 + x * sx + y * sy) / w; q->t = (t0 + x * tx + y * ty) / w;
 		}
 	}
-	if (!persp) for (int i = 0; i < n; i++) p[i].s *= p[i].iw, p[i].t *= p[i].iw, p[i].iw = 0;
+	if (!persp) for (int i = 0; i < n; i++) p[i].s *= p[i].iw * .5f, p[i].t *= p[i].iw * .5f, p[i].iw = 0;      /* as these programs do it: the nearest corner has 1/w = 1/2 */
 	else if (!using_z() && (rdp_target(), !in_depth)) stacked = pile(p, n, wx, wy);
 	for (int i = 2; i < n; i++) rdp_triangle(&p[0], &p[i - 1], &p[i], tile, tex, 1);
 	stacked = 0;
