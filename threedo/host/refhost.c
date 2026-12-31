@@ -1,11 +1,11 @@
 /* Runs the machine on the PC without a window: to compare the recompilers with, and a quick way to look into a disc.
  *
  *   refhost ROM DISC FRAMES [-k "60:start 300:a+left 320:-"] [-e EVERY] [-o DIR] [-w FILE] [-n NVRAM] [-s FRAME:DISC2] [-v]
- *           [-S FRAME:FILE] [-L FILE]
+ *           [-S FRAME:FILE] [-L FILE] [-P]
  *
  * -k keys from that frame on ("-" lets go), -e a picture every so many frames, -w sound as WAV, -s other disc at that frame,
  * -S writes the state of the machine at that frame, -L goes on from such a file,
- * -v prints what the program writes to the debug port.
+ * -P the machine for PAL, -v prints what the program writes to the debug port.
  */
 #include "opera_3do.h"
 #include "opera_arm.h"
@@ -96,13 +96,14 @@ int main(int argc, char **argv) {
     if(!fread(ROM1, 1, ROM1_SIZE, f)) return 1;
     fclose(f);
     opera_mem_rom1_byteswap32_if_le(); opera_mem_rom2_clear();
-    opera_cdrom_set_callbacks(disc_size, disc_seek, disc_read, NULL);
+    opera_cdrom_set_callbacks(disc_size, disc_seek, disc_read, NULL); opera_cdrom_set_speed(2);
     opera_region_set_NTSC();
     opera_vdlp_set_pixel_format(VDLP_PIXEL_FORMAT_XRGB8888);
     opera_vdlp_set_video_buffer(g_picture);
     prng16_seed(1); prng32_seed(1);
     for(i = 4; i < argc; i++) {
         if(!strcmp(argv[i], "-v")) { opera_madam_kprint_enable(); setvbuf(stdout, NULL, _IOLBF, 0); }
+        else if(!strcmp(argv[i], "-P")) opera_region_set_PAL1();
         else if(i + 1 >= argc) return 2;
         else if(!strcmp(argv[i], "-S")) { save_at = atoi(argv[++i]); save_to = strchr(argv[i], ':') + 1; }
         else if(!strcmp(argv[i], "-L")) load_from = argv[++i];

@@ -200,7 +200,7 @@ int main(void) {
 #endif
     if(got != sizeof rom || opera_mem_init(DRAM_VRAM_STOCK) || video_init() || sound_init() || drive_init()) { printf("3DO cannot start: %d\n", got); return 1; }
     vblank_handler_add(blank, NULL);
-    opera_cdrom_sector_there = drive_there; opera_cdrom_set_callbacks(drive_sectors, drive_seek, drive_read, NULL);
+    opera_cdrom_sector_there = drive_there; opera_cdrom_set_callbacks(drive_sectors, drive_seek, drive_read, NULL); opera_cdrom_set_speed(2);      /* as the drive of the 3DO: a program may rely on it */
 #ifdef GAME
     while(drive_state() == DRIVE_BUSY) thd_sleep(10);
     playing = GAME;
