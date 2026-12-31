@@ -27,7 +27,7 @@ arm_core_t *opera_arm_core(void);
 int opera_arm_overlay(void), opera_arm_io(uint32_t addr, uint32_t *val, bool store, bool byte);
 void opera_arm_fiq_check(void);
 
-enum { J_NZ = 0, J_C = 4, J_V = 8, J_SLOT = 12, J_IO = 32, J_FALLBACK = 36, J_IND = 40, J_LINK = 44, J_GBR = 48, J_PR = 52, J_LEAVE = 56, J_HASH = 60, J_CYC = 64, J_EXIT = 68, J_N = 72 };
+enum { J_NZ = 0, J_C = 4, J_V = 8, J_SLOT = 12, J_IO = 32, J_FALLBACK = 36, J_IND = 40, J_LINK = 44, J_GBR = 48, J_PR = 52, J_LEAVE = 56, J_HASH = 60, J_CYC = 64, J_EXIT = 68, J_N = 72, J_FIQ = 76 };
 struct jit {
     uint32_t nz;             /* zero: Z */
     uint32_t c;              /* 0 or 1 */
@@ -39,6 +39,7 @@ struct jit {
     int32_t cyc;
     void *exit;
     uint32_t n;              /* bit 31: N. Usually the same as nz, but a program may set N and Z together */
+    uint32_t fiq;            /* the mode of the fast interrupt, which has its own r8 to r12 */
 } jit __attribute__((aligned(32)));
 #define CODE_BYTES (1536 * 1024)
 #define CODE_SPARE (16 * 1024)      /* more than the largest block */
@@ -105,7 +106,7 @@ static void flags_out(void) {
 }
 static void flags_in(void) {
     uint32_t p = g_cpu->CPSR;
-    jit.nz = ~p & 0x40000000; jit.n = p; jit.c = p >> 29 & 1; jit.v = p << 3;
+    jit.nz = ~p & 0x40000000; jit.n = p; jit.c = p >> 29 & 1; jit.v = p << 3; jit.fiq = (p & 0x1F) == 0x11;
 }
 static void page_drop(int p);
 void machine_code_written(uint32_t at, uint32_t bytes) {
@@ -410,7 +411,7 @@ static void classify(Ins *i) {
         break;
     case 2: case 3:
         if(op >> 25 & 1 && op >> 4 & 1) break;            /* undefined */
-        if(op >> 21 & 1 && !(op >> 24 & 1)) break;        /* with the registers of user mode */
+        if(op >> 21 & 1 && !(op >> 24 & 1) && (op >> 12 & 15) > 12) break;        /* with the registers of user mode; r0 to r12 are the same in all but the fast interrupt, see I_STR */
         if((op >> 16 & 15) == 15 && (op >> 21 & 1 || !(op >> 24 & 1))) break;
         i->kind = op >> 20 & 1 ? I_LDR : I_STR;
         if(op >> 25 & 1 && (op & 0xFF0) == 0x060) i->uses |= F_C;
@@ -654,7 +655,12 @@ static void *compile(uint32_t pc0) {
             done(rn, d); if(s) { fl.nz = K_RES; fl.same = 0; fl.r = D_reg(rn); }
             extra = 6; break; }
         case I_LDR: case I_STR: {
-            bool load = i->kind == I_LDR, byte = op >> 22 & 1, pre = op >> 24 & 1, up = op >> 23 & 1, wb = !pre || op >> 21 & 1; int b = -1, a, d, back_imm = 0; uint16_t *br, *br2 = NULL;
+            bool load = i->kind == I_LDR, byte = op >> 22 & 1, pre = op >> 24 & 1, up = op >> 23 & 1, wb = !pre || op >> 21 & 1; int b = -1, a, d, back_imm = 0; uint16_t *br, *br2 = NULL, *own = NULL;
+            if(!pre && op >> 21 & 1 && rd > 7) {
+                uint16_t *ok; sh_ldlg(J_FIQ); sh_tst(0, 0); ok = sh_bt(); if(cyc) sh_addi(-cyc, 13);
+                flags_store(i->live | i->uses, false); fallback(pc); sh_addi(cyc + scyc + (load ? 4 : 5), 13);      /* the interpreter has counted for itself */
+                own = sh_bra(); sh_nop(); sh_mend(ok, sh_at);
+            }
             if(op >> 25 & 1) b = operand2(op & ~0x02000000, 1, &imm, false, pc + 8); else imm = up ? op & 0xFFF : -(op & 0xFFF);
             if(load && rn == 15 && b < 0 && !byte && pc + 8 + imm < RAM_SIZE && (pc + 8 + imm) >> 10 == pc >> 10 && !((pc + imm) & 3) && rd != 15 && !(pg->soft[(pc + 8 + imm) >> 7 & 7] >> ((pc + 8 + imm) >> 2 & 31) & 1)) { /* a constant of the program */
                 uint32_t at = pc + 8 + imm; d = dst(rd, 3); constant(fetch(at), d); done(rd, d); pg->bits[at >> 7 & 7] |= 1u << (at >> 2 & 31); extra = 4; break;
@@ -692,6 +698,7 @@ static void *compile(uint32_t pc0) {
                 done(rn, w);
             }
             if(load) { if(rd == 15) { jump_indirect(d, cyc + scyc + extra + 4); ended = c == 14; } else done(rd, d); }
+            if(own) sh_mend(own, sh_at);
             break; }
         case I_LDM: case I_STM: {
             bool load = i->kind == I_LDM, pre = op >> 24 & 1, up = op >> 23 & 1, wb = op >> 21 & 1; int cnt = __builtin_popcount(op & 0xFFFF), a = src(rn, 0, 0), start = up ? (pre ? 4 : 0) : (pre ? -4 * cnt : -4 * cnt + 4), r;

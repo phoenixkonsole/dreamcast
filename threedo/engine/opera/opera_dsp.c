@@ -1433,7 +1433,7 @@ dsp_interpret(uint32_t Y,       /* accumulator */
             dsp_write(DSP.flags.WRITEBACK,((int32_t)Y) >> 16);
         }
 
-    } while(work && ++steps < 20000); /* a program without an end must not stop the machine */
+    } while(work && ++steps < 2000); /* a program without an end must not stop the machine; the DSP has the time for 567 steps in a sample */
   dsp_endless = work;
 }
 

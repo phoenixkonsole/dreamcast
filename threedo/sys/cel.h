@@ -375,6 +375,29 @@ static inline void dot(uint32_t v, int x, int y) {
 }
 static void down(const uint32_t *e, int n, int x, int y, int step) { for(; n > 0; n--, y += step) dot(*e++, x, y); }
 
+/* A row of texels with h between them as one texel for each place on the screen, in the order of the way and only what is within 0 and
+ * "last": how many, where the first is and where they stand. */
+static int spread(const uint32_t *e, int n, int32_t f, const int32_t h, int inc, int last, int *at, const uint32_t **out) {
+    const uint32_t *in = e, *done = e + n, *from; int first, count;
+    if(inc > 0) { while(in < done && (f + h) >> 16 <= 0) in++, f += h; } else while(in < done && (f + h) >> 16 >= last) in++, f += h;
+    if(in == done) return 0;
+    first = f >> 16; if(inc > 0) { if(first < 0) first = 0; if(first > last) return 0; } else { if(first > last) first = last; if(first < 0) return 0; }
+    const int room = inc > 0 ? last - first + 1 : first + 1; from = in;
+    if((h == 0x10000 || h == -0x10000) && first == f >> 16) { count = done - in; if(count > room) count = room; }
+    else {
+        uint32_t *w = g_wide, *stop = g_wide + room; int32_t g = inc > 0 ? f - (first << 16) : (first << 16) + 0xFFFF - f; const int32_t k = abs(h);     /* g: the way so far */
+        if(k <= 0x10000) {                              /* each writes one place, the last one there stays */
+            while(in < done && w < stop) { *w = *in++; g += k; w = g_wide + (g >> 16); }
+        } else if(k <= 0x20000) while(in < done && w < stop) { const uint32_t v = *in++; w[0] = v; w[1] = v; g += k; w = g_wide + (g >> 16); }
+        else while(in < done && w < stop) {
+            uint32_t v = *in++, *to; g += k; to = g_wide + (g >> 16); if(to > stop) to = stop;
+            while(w < to) *w++ = v;
+        }
+        if(w > stop) w = stop;
+        count = w - g_wide; from = g_wide;
+    }
+    *at = first; *out = from; return count;
+}
 /* a row whose pixels are upright rectangles */
 static void scaled(const uint32_t *e, int n, int32_t x, int32_t y) {
     int cx = MADAM.clipx, cy = MADAM.clipy, maria = !!(CCBFLAGS & CCB_MARIA), j, k;
@@ -383,29 +406,13 @@ static void scaled(const uint32_t *e, int n, int32_t x, int32_t y) {
         if(y0 == y1 || cx > 1023) return;
         /* what is no longer on the screen */
         if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 >= cy) { if(iy > 0 ? y0 > cy || y1 <= 0 : y0 < 0 || y1 > cy - 0) return; }
-        if(!maria) {                                            /* the usual case; g_wide in the order of the way */
-            const uint32_t *in = e, *done = e + n; int32_t f = x; const int32_t h = HDX1616; int first, count;
-            if(inc > 0) { while(in < done && (f + h) >> 16 <= 0) in++, f += h; } else while(in < done && (f + h) >> 16 >= cx) in++, f += h;
-            if(in == done) return;
-            first = f >> 16; if(inc > 0) { if(first < 0) first = 0; if(first > cx) return; } else { if(first > cx) first = cx; if(first < 0) return; }
-            const int room = inc > 0 ? cx - first + 1 : first + 1; const uint32_t *from = in;
-            if((h == 0x10000 || h == -0x10000) && first == f >> 16) { count = done - in; if(count > room) count = room; }
-            else {
-                uint32_t *w = g_wide, *stop = g_wide + room; int32_t g = inc > 0 ? f - (first << 16) : (first << 16) + 0xFFFF - f; const int32_t k = abs(h);     /* g: the way so far */
-                if(k <= 0x10000) {                              /* each writes one place, the last one there stays */
-                    while(in < done && w < stop) { *w = *in++; g += k; w = g_wide + (g >> 16); }
-                } else if(k <= 0x20000) while(in < done && w < stop) { const uint32_t v = *in++; w[0] = v; w[1] = v; g += k; w = g_wide + (g >> 16); }
-                else while(in < done && w < stop) {
-                    uint32_t v = *in++, *to; g += k; to = g_wide + (g >> 16); if(to > stop) to = stop;
-                    while(w < to) *w++ = v;
-                }
-                if(w > stop) w = stop;
-                count = w - g_wide; from = g_wide;
-            }
+        if(!maria || (HDX1616 >= -0x10000 && HDX1616 <= 0x10000)) {        /* the usual case; g_wide in the order of the way */
+            int first; const uint32_t *from; const int count = spread(e, n, x, HDX1616, inc, cx, &first, &from);
             if(count <= 0) return;
             for(; y0 != y1; y0 += iy) {
                 if((unsigned)y0 > (unsigned)cy) { if(iy > 0 ? y0 > cy : y0 < 0) return; continue; }
                 across(from, count, first, y0, inc > 0 ? 4 : -4);
+                if(maria) return;
             }
             return;
         }
@@ -439,15 +446,47 @@ static void scaled(const uint32_t *e, int n, int32_t x, int32_t y) {
     } else {
         int x0 = x >> 16, x1 = (x + VDX1616) >> 16, ix = TEXEL_INCX, iy = TEXEL_INCY, a, b;
         if(x0 == x1) return;
-        for(j = 0; j < n; j++, y += HDY1616) {
-            int y0 = y >> 16, y1 = (y + HDY1616) >> 16; uint32_t v = e[j];
-            if(iy > 0 ? y0 > cy : y0 < 0) break;
-            if((int32_t)v < 0) continue;
-            for(b = y0; b != y1; b += iy) {
-                if((unsigned)b > (unsigned)cy) { if(iy > 0 ? b > cy : b < 0) break; continue; }
-                for(a = x0; a != x1; a += ix) { if((unsigned)a > (unsigned)cx) { if(ix > 0 ? a > cx : a < 0) break; continue; } dot(v, a, b); if(maria) goto next; }
+        const int one = maria && HDY1616 >= -0x10000 && HDY1616 <= 0x10000;       /* then CCB_MARIA leaves the first column of the others */
+        if(!maria || one) {
+            int first, wide, p = ix > 0 ? x0 : x1 + 1, q = ix > 0 ? x1 : x0 + 1; const uint32_t *from; const int count = spread(e, n, y, HDY1616, iy, cy, &first, &from);
+            if(p < 0) p = 0; if(q > cx + 1) q = cx + 1; wide = q - p; if(wide <= 0) return;
+            const intptr_t delta = g_from - g_to; const int same = g_rmod == g_wmod;
+            if(one) { if(ix < 0) p = q - 1; q = p + 1; wide = 1; }
+            if(wide == 1) for(j = 0; j < count;) {
+                const int at = first + j * iy, turn = iy * g_wmod, s = at & 1 ? iy > 0 ? g_wmod + 2 : 2 : iy > 0 ? -2 : -g_wmod - 2, pairs = (count - j) >> 1; uint32_t v = from[j];
+                if((int32_t)v < 0) { j++; continue; }
+                uint8_t *to = g_to + place(p, at, g_wmod);
+                if(v < ENT_MIX) {
+                    uint32_t skipped = 0;
+                    if(!pairs) { F16(to) = v; g_drawn++; break; }
+                    k = cel_column(from + j, to, pairs, s, turn - s, &skipped) - (from + j); g_drawn += k - skipped; j += k;
+                } else if(!same) { dot(v, p, at); j++; }
+                else {
+                    const struct prog *g = cel.p[v >> 29 & 1]; int st = s;
+                    do { F16(to) = mix(v, F16(to + delta), g, g->kind); g_drawn++; to += st; st = turn - st; if(++j == count) break; } while((from[j] ^ v) >> 29 == 0 && (v = from[j], 1));
+                }
             }
-            next:;
+            else
+            for(j = 0; j < count; j++, first += iy) {
+                const uint32_t v = from[j]; if((int32_t)v < 0) continue;
+                if(v >= ENT_MIX && !same) { for(a = p; a < q; a++) dot(v, a, first); continue; }
+                uint8_t *to = g_to + place(p, first, g_wmod); k = wide; g_drawn += k;
+                if(v < ENT_MIX) do { F16(to) = v; to += 4; } while(--k);
+                else { const struct prog *g = cel.p[v >> 29 & 1]; do { F16(to) = mix(v, F16(to + delta), g, g->kind); to += 4; } while(--k); }
+            }
+            return;
+        }
+        /* with CCB_MARIA a texel is its first pixel on the screen only: all are in one column */
+        a = x0; if(ix > 0) { if(a < 0) a = 0; if(a > cx || a >= x1) return; } else { if(a > cx) a = cx; if(a < 0 || a <= x1) return; }
+        uint8_t *const at = g_to + (a << 2); const intptr_t delta = g_from - g_to; const int same = g_rmod == g_wmod;
+        for(j = 0; j < n; j++, y += HDY1616) {
+            int y0 = y >> 16, y1 = (y + HDY1616) >> 16; const uint32_t v = e[j];
+            if(iy > 0 ? y0 > cy : y0 < 0) break;
+            if((int32_t)v < 0 || y0 == y1) continue;
+            if(iy > 0) { if(y0 < 0) y0 = 0; if(y0 >= y1) continue; } else { if(y0 > cy) y0 = cy; if(y0 <= y1) continue; }
+            if(v >= ENT_MIX && !same) { dot(v, a, y0); continue; }
+            uint8_t *to = at + place(0, y0, g_wmod); g_drawn++;
+            if(v < ENT_MIX) F16(to) = v; else { const struct prog *g = cel.p[v >> 29 & 1]; F16(to) = mix(v, F16(to + delta), g, g->kind); }
         }
     }
 }
@@ -596,7 +635,11 @@ static __attribute__((noinline)) void any_shape(const uint32_t *e, int n, int32_
                     uint8_t *to = g_to + place(X + p->x, Y + p->y, g_wmod); k = p->len; p++; drawn += k;
                     do { F16(to) = v; to += 4; } while(--k);
                 } while(--s);
-                else do { for(k = 0; k < p->len; k++) dot(v, X + p->x + k, Y + p->y); p++; } while(--s);
+                else if(g_rmod != g_wmod) do { for(k = 0; k < p->len; k++) dot(v, X + p->x + k, Y + p->y); p++; } while(--s);
+                else {
+                    const struct prog *g = cel.p[v >> 29 & 1]; const intptr_t delta = g_from - g_to;
+                    do { uint8_t *to = g_to + place(X + p->x, Y + p->y, g_wmod); k = p->len; p++; drawn += k; do { F16(to) = mix(v, F16(to + delta), g, g->kind); to += 4; } while(--k); } while(--s);
+                }
                 goto next;
             }
             {

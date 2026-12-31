@@ -36,7 +36,10 @@ static uint32_t dj_covered[32];                                    /* words of t
 static bool dj_stale = true;
 uint32_t dsp_jit_flushes, dsp_jit_blocks;
 extern uint32_t dsp_jit_enter(void *code, struct dj *, uint16_t *imem40, uint16_t *imem100);
-extern void dsp_jit_leave(void);
+extern void dsp_jit_leave(void); extern void dsp_jit_hop(void);
+/* The jumps whose target is only known when they are made (returns, backwards) look here first and leave for C if it is not there. */
+struct dj_hop { uint32_t key; void *code; } dj_hop[256] __attribute__((aligned(32), used));
+static void dj_hop_set(uint32_t key, void *code) { struct dj_hop *h = &dj_hop[(key + (key >> 24)) & 255]; h->key = key; h->code = code; }
 static uint32_t *dj_slot;                                          /* the jump by which the last block was left */
 #define DJ_STR2(x) #x
 #define DJ_STR(x) DJ_STR2(x)
@@ -46,7 +49,12 @@ asm(".text\n.align 5\n.globl " DJ_SYM(dsp_jit_enter) "\n" DJ_SYM(dsp_jit_enter) 
 "  mov r5,r12\n mov r6,r11\n ldc r7,gbr\n jmp @r4\n mov.l @(52,r12),r8\n"
 /* r0: result, r1: the slot of this jump or 0 */
 ".align 5\n.globl " DJ_SYM(dsp_jit_leave) "\n" DJ_SYM(dsp_jit_leave) ":\n"
-"  mov.l r8,@(52,r12)\n mov.l r1,@(28,r12)\n lds.l @r15+,macl\n ldc.l @r15+,gbr\n lds.l @r15+,pr\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n");
+"  mov.l r8,@(52,r12)\n mov.l r1,@(28,r12)\n lds.l @r15+,macl\n ldc.l @r15+,gbr\n lds.l @r15+,pr\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"
+/* r0: the key of where to go, all flags stored */
+".align 5\n.globl " DJ_SYM(dsp_jit_hop) "\n" DJ_SYM(dsp_jit_hop) ":\n"
+"  mov r0,r3\n mov.l 2f,r2\n shlr16 r3\n shlr8 r3\n add r0,r3\n extu.b r3,r3\n shll2 r3\n shll r3\n add r3,r2\n mov.l @r2,r3\n mov.l 3f,r1\n cmp/eq r3,r0\n bf 1f\n"
+"  mov.l @r1,r3\n dt r3\n bt 1f\n mov.l r3,@r1\n mov.l @(4,r2),r1\n jmp @r1\n nop\n"
+"1: bra " DJ_SYM(dsp_jit_leave) "\n mov #0,r1\n.align 2\n2: .long " DJ_SYM(dj_hop) "\n3: .long " DJ_SYM(dj_budget) "\n");
 
 /* The shifter with an amount that is an operand, and the rotation through carry. */
 static uint32_t dj_shifter(uint32_t Y, uint32_t bs) {
@@ -119,7 +127,7 @@ static int16_t dj_number(uint32_t w) { ITAG_t o; o.raw = w; return o.iof.IMMEDIA
 /* The same for jumps: that is how the system starts and stops a sound. */
 #define DJ_IS_JUMP(w) (((w) & 0xFC00) == 0x8400)
 static uint32_t dj_target[1024];
-static int32_t dj_budget;                                         /* a program that never ends must not stop the machine */
+int32_t dj_budget __attribute__((used));                                         /* a program that never ends must not stop the machine */
 static struct { uint32_t to, way_out; int next, pc; } dj_link[256]; static int dj_links, dj_first_link[1024];     /* each translated one; 0: none */
 static bool dj_soft_jump(uint32_t pc) {
     uint32_t w = DSP.NMem[pc &= 0x3FF]; if(!DJ_IS_JUMP(w) || !(dj_soft[pc >> 5] >> (pc & 31) & 1)) return false;
@@ -187,10 +195,10 @@ static void dj_store(uint32_t a, int n) {
 }
 static void dj_jump(uint32_t pc) { /* flags must be stored already */
     pc &= 0x3FF;
-    if(pc < dj_pc) { dj_const(DJ_KEY(pc, dj_rb, dj_map), 0); sh_movi(0, 1); dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); } /* backwards: counted by dsp_jit_run() */
+    if(pc < dj_pc) { dj_const(DJ_KEY(pc, dj_rb, dj_map), 0); dj_literal((uintptr_t)dsp_jit_hop, 2, false); sh_jmp(2); sh_nop(); } /* backwards: counted by dsp_jit_run() */
     else { dj_literal(DJ_KEY(pc, dj_rb, dj_map), 1, true); sh_jmp(1); sh_nop(); }
 }
-static void dj_quit(uint32_t result) { dj_const(result, 0); sh_movi(0, 1); dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); }
+static void dj_quit(uint32_t result) { dj_const(result, 0); if(!(result & DJ_INTERP)) { dj_literal((uintptr_t)dsp_jit_hop, 2, false); sh_jmp(2); sh_nop(); return; } sh_movi(0, 1); dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); }
 
 /* One calculation. false: leave it to the interpreter. */
 static bool dj_alu(ITAG_t in) {
@@ -365,7 +373,9 @@ static void *dj_compile(uint32_t key) {
                 dj_literal((uintptr_t)&dj_link[l].to, 1, false); sh_ldl(1, 1); sh_jmp(1); sh_nop();
                 dj_link[l].to = dj_link[l].way_out = (uintptr_t)sh_at; dj_link[l].pc = pc; dj_link[l].next = dj_first_link[pc]; dj_first_link[pc] = l;
             }
-            dj_literal((uintptr_t)(dj_target + pc), 1, false); sh_ldl(1, 0); dj_const(DJ_KEY(0, dj_rb, dj_map), 1); sh_add(1, 0);
+            uint16_t *on;
+            dj_literal((uintptr_t)(dj_target + pc), 1, false); sh_ldl(1, 0); dj_const(pc, 2); sh_cmphi(2, 0); dj_const(DJ_KEY(0, dj_rb, dj_map), 1);
+            on = sh_bt(); sh_add(1, 0); dj_literal((uintptr_t)dsp_jit_hop, 2, false); sh_jmp(2); sh_nop(); sh_mend(on, sh_at); sh_add(1, 0);     /* backwards: counted */
             if(l) dj_literal((uintptr_t)&dj_link[l].to, 1, false); else sh_movi(0, 1);
             dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); break;
         }
@@ -387,7 +397,7 @@ static void *dj_compile(uint32_t key) {
             dj_flags_store(31);
             if(c == 4) { dj_literal((uintptr_t)&dj.rbsr, 1, false); sh_ldl(1, 0); } else { sh_mov(8, 0); sh_shlr16(0); }
             dj_const(0x3FF, 1); sh_and(1, 0); dj_const(DJ_KEY(0, dj_rb, dj_map), 1); sh_add(1, 0);
-            sh_movi(0, 1); dj_literal((uintptr_t)dsp_jit_leave, 2, false); sh_jmp(2); sh_nop(); break;
+            dj_literal((uintptr_t)dsp_jit_hop, 2, false); sh_jmp(2); sh_nop(); break;
         }
         if(c == 5) { dj_kept |= in.raw & 31; dj_stale = true; }       /* found late: new blocks from the next run on */
         if(c == 5) { dj_flags_store(31); dj_quit(DJ_INTERP | DJ_KEY(dj_pc - 1, dj_rb, dj_map)); break; }
@@ -434,7 +444,7 @@ static void dj_flush(void) {
 #endif
         dj.read = dsp_read; dj.write = dsp_write;
     }
-    memset(dj_at, 0, sizeof dj_at); memset(dj_covered, 0, sizeof dj_covered); memset(dj_soft_used, 0, sizeof dj_soft_used); memset(dj_first_link, 0, sizeof dj_first_link); dj_links = 0; dj_blocks = 0; dj_pos = dj_code; dj_stale = false; dj_kept = 0; dj_backs = 0; dsp_jit_flushes++;
+    memset(dj_at, 0, sizeof dj_at); memset(dj_hop, 0xFF, sizeof dj_hop); memset(dj_covered, 0, sizeof dj_covered); memset(dj_soft_used, 0, sizeof dj_soft_used); memset(dj_first_link, 0, sizeof dj_first_link); dj_links = 0; dj_blocks = 0; dj_pos = dj_code; dj_stale = false; dj_kept = 0; dj_backs = 0; dsp_jit_flushes++;
     for(i = 0; i < 1024; i++) if((DSP.NMem[i] & 0xFF80) == 0x8280) dj_kept |= DSP.NMem[i] & 31;
 }
 static void dsp_jit_written(uint32_t at, uint32_t now) {             /* before it is written */
@@ -453,11 +463,12 @@ static void *dj_find(uint32_t key) {
 }
 /* One run of the program, up to "sleep". */
 static void dsp_jit_run(void) {
-    uint32_t key = 0; int rounds = 0; dj_mask = dj_call_nr = 0; dj_budget = 20000;
+    uint32_t key = 0; int rounds = 0; dj_mask = dj_call_nr = 0; dj_budget = 400;
     if(dj_stale || dsp_all_new) { dsp_all_new = false; dj_flush(); }
     memset(dj.flag, 0, sizeof dj.flag); dj.y = dj.rbsr = 0; dj_slot = NULL;
     for(;;) {
-        void *code = dj_find(key);
+        const struct dj_hop *h = &dj_hop[(key + (key >> 24)) & 255]; void *code = h->key == key && !dj_slot ? h->code : dj_find(key);
+        if(h->key != key) dj_hop_set(key, code);
         if(dj_slot) *dj_slot = (uintptr_t)code;
         key = dsp_jit_enter(code, &dj, DSP.IMem + 0x40, DSP.IMem + 0x100);
         if(key == DJ_SLEEP) return;
@@ -468,6 +479,6 @@ static void dsp_jit_run(void) {
             dsp_interpret(dj.y, dj.rbsr, dj.flag[4] | dj.flag[3] << 8 | dj.flag[2] << 16 | dj.flag[1] << 24, dj.flag[0]);
             return;
         }
-        if(++rounds > 20000) return; /* the program does not come to an end */
+        if(++rounds > 400) return; /* the program does not come to an end */
     }
 }

@@ -10,6 +10,7 @@ void cel_lut8(uint32_t *e, const uint32_t *w, int words, const uint32_t *lut);
 struct copy { uint32_t keep, set, high; };                     /* both halves of a word */
 int cel_copy4(const uint32_t *s, uint32_t *d, int groups, const struct copy *c);
 int cel_copy16(uint32_t *e, const uint32_t *w, int groups, const struct copy *c);
+const uint32_t *cel_column(const uint32_t *e, uint8_t *d, int pairs, int s1, int s2, uint32_t *skipped);
 asm(".text\n"
 /* four finished pixels to every other half of the frame buffer */
 ASM_FN(cel_plain4)
@@ -18,6 +19,16 @@ ASM_FN(cel_plain4)
 "  mov r0,r8\n or r1,r8\n mov r2,r9\n or r3,r9\n or r9,r8\n tst r11,r8\n bf 2f\n"
 "  mov.w r0,@r5\n add r7,r5\n mov.w r1,@r5\n add r7,r5\n mov.w r2,@r5\n add r7,r5\n mov.w r3,@r5\n add #16,r4\n dt r6\n bf.s 1b\n add r7,r5\n"
 "2: mov r10,r0\n sub r6,r0\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"
+".align 2\n9: .long 0xC0000000\n"
+/* A column, two pixels at a time: s1 from the first to the second, s2 to the next pair. Empty ones are counted; stops before a mixed one
+ * and returns where. */
+ASM_FN(cel_column)
+"  mov.l @r15,r0\n mov.l @(4,r15),r1\n mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r1,@-r15\n mov #0,r9\n mov r0,r8\n mov.l 9f,r2\n"
+"1: mov.l @r4+,r0\n mov.l @r4+,r1\n mov r0,r3\n or r1,r3\n tst r2,r3\n bf 2f\n mov.w r0,@r5\n add r7,r5\n mov.w r1,@r5\n dt r6\n bf.s 1b\n add r8,r5\n bra 7f\n nop\n"
+"2: shll r0\n bf 3f\n bra 4f\n add #1,r9\n3: cmp/pz r0\n bf.s 6f\n shlr r0\n mov.w r0,@r5\n"
+"4: shll r1\n bf.s 5f\n add r7,r5\n add #1,r9\n dt r6\n bf.s 1b\n add r8,r5\n bra 7f\n nop\n"
+"5: cmp/pz r1\n bf.s 8f\n shlr r1\n mov.w r1,@r5\n dt r6\n bf.s 1b\n add r8,r5\n bra 7f\n nop\n"
+"6: add #-4,r4\n8: add #-4,r4\n7: mov.l @r15+,r1\n mov.l @r1,r0\n add r9,r0\n mov.l r0,@r1\n mov.l @r15+,r9\n mov r4,r0\n rts\n mov.l @r15+,r8\n"
 ".align 2\n9: .long 0xC0000000\n"
 /* eight pixels of 4 bits */
 ASM_FN(cel_lut4)
@@ -65,12 +76,12 @@ ASM_FN(cel_walk)
 "2: mov.l @(36,r4),r0\n cmp/hs r0,r14\n bt 9f\n"
 /* the corners B and C, x above y */
 "  mov.l @(16,r4),r0\n mov.l @(20,r4),r12\n add r8,r0\n mov.l @(24,r4),r1\n add r9,r12\n mov.l @(28,r4),r13\n add r10,r1\n swap.w r0,r0\n add r11,r13\n swap.w r1,r1\n xtrct r0,r12\n mov.l @r14,r0\n xtrct r1,r13\n"
-"  shll r0\n bt 1b\n cmp/pz r0\n bf 9f\n"
+"  shll r0\n bt 1b\n"
 /* which shape? */
 "  mov r12,r1\n mov.l @r6,r0\n sub r5,r1\n mov r13,r2\n mov r7,r3\n sub r5,r2\n cmp/eq r0,r1\n sub r5,r3\n bf 3f\n mov.l @(4,r6),r0\n cmp/eq r0,r2\n mov.l @(8,r6),r0\n bf 3f\n cmp/eq r0,r3\n bt 4f\n"
 "3: mov.l 21f,r0\n mul.l r0,r1\n mov.l 22f,r0\n sts macl,r6\n mul.l r0,r2\n mov.l 23f,r0\n sts macl,r12\n mul.l r0,r3\n xor r12,r6\n sts macl,r12\n mov #-23,r0\n xor r12,r6\n shld r0,r6\n mov #SHAPE_SIZE,r0\n mulu.w r0,r6\n mov #64,r0\n mov.l @(r0,r4),r6\n sts macl,r0\n add r0,r6\n"
 "  mov.l @r6,r0\n mov r1,r12\n add r5,r12\n cmp/eq r0,r1\n mov.l @(4,r6),r0\n bf 9f\n cmp/eq r0,r2\n mov.l @(8,r6),r0\n bf 9f\n cmp/eq r0,r3\n bf 9f\n"
-"4: mov.b @(12,r6),r0\n tst r0,r0\n bt 1b\n cmp/pz r0\n bf 9f\n mov r0,r3\n"
+"4: mov.b @(12,r6),r0\n tst r0,r0\n bt 1b\n cmp/pz r0\n bf 9f\n mov r0,r3\n mov.l @r14,r0\n shll r0\n cmp/pz r0\n bf 9f\n"
 /* does it show the side that is drawn? */
 "  mov.l @(60,r4),r0\n tst r0,r0\n bt 5f\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r3,@-r15\n"
 "  mov.l @(24,r4),r0\n mov.l @(28,r4),r1\n add r10,r0\n add r11,r1\n sub r8,r0\n sub r9,r1\n shar r0\n shar r1\n"                       /* C - A */
@@ -89,6 +100,10 @@ struct copy { uint32_t keep, set, high; };
 static int cel_plain4(const uint32_t *e, uint8_t *d, int groups, int step) {
     int g; for(g = 0; g < groups && !((e[0] | e[1] | e[2] | e[3]) >> 30); g++, e += 4) for(int k = 0; k < 4; k++, d += step) *(uint16_t *)d = e[k];
     return g;
+}
+static const uint32_t *cel_column(const uint32_t *e, uint8_t *d, int pairs, int s1, int s2, uint32_t *skipped) {
+    for(; pairs--; d += s2) for(int k = 0; k < 2; k++, e++) { if((int32_t)*e < 0) ++*skipped; else if(*e >> 30) return e; else *(uint16_t *)d = *e; if(!k) d += s1; }
+    return e;
 }
 static void cel_lut4(uint32_t *e, const uint32_t *w, int words, const uint32_t *lut) { for(; words--; w++) for(int k = 28; k >= 0; k -= 4) *e++ = lut[*w >> k & 15]; }
 static void cel_lut8(uint32_t *e, const uint32_t *w, int words, const uint32_t *lut) { for(; words--; w++) for(int k = 24; k >= 0; k -= 8) *e++ = lut[*w >> k & 255]; }

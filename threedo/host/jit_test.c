@@ -37,7 +37,7 @@ static uint32_t value(void) {
 static void make(Case *c) {
     int i, k; for(i = 0; i < 15; i++) c->r[i] = value();
     for(i = 0; i < 4; i++) c->r[base[i]] = DATA + 0x800 + pick(0x400) * 4;
-    c->r[11] = 0x03140040; c->r[15] = CODE; c->cpsr = 0xD3 | rnd() << 28;
+    c->r[11] = 0x03140040; c->r[15] = CODE; c->cpsr = (pick(4) ? 0xD3 : 0xD1) | rnd() << 28;
     for(i = 0; i < DATAN / 4; i++) c->data[i] = rnd();
     for(i = 0; i < LEN - 1; i++) {
         uint32_t cond = pick(3) ? 14 : pick(14), op, s = pick(2) << 20, o;
@@ -51,7 +51,7 @@ static void make(Case *c) {
             break;
         case 7: op = 0x90 | pick(2) << 21 | s | W() << 16 | W() << 12 | W() << 8 | W(); break;
         case 8: case 9: {
-            int b = base[pick(5)], load = pick(2), pre = pick(2), wb = pre && b != 11 ? pick(2) : 0, byte = pick(3) == 0;
+            int b = base[pick(5)], load = pick(2), pre = pick(2), wb = b != 11 ? pick(2) : 0, byte = pick(3) == 0;
             if(b == 11) pre = 1;
             op = 0x04000000 | pre << 24 | pick(2) << 23 | byte << 22 | wb << 21 | load << 20 | b << 16 | (pick(8) ? W() : load ? W() : 15) << 12;
             if(pick(4)) { op |= pick(8) ? pick(16) * 4 : pick(300); if(b == 11 && !(op >> 23 & 1)) op &= ~0xFFF, op |= pick(8) * 4; }
