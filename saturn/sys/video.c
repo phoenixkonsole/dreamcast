@@ -1797,8 +1797,21 @@ static int clears_sprite(const Item *i, const Vdp1 *r) {
 	return zero;
 }
 static void add_item(const Item *i) {          /* it lies behind the last one, or there where that was before the picture was cleared */
-	Item *to = frame[back].item + frame[back].n++;
+	Item *to = frame[back].item + frame[back].n;
 	if (to != i) *to = *i;
+	if (!to->clipping) { frame[back].n++; return; }
+	/* only outside of the window of the program: the same up to four times, above, below, left and right of it (the frame around the
+	 * films of Stellar Assault) */
+	const Item whole = *to; const s16 *c = whole.clip; int lo = whole.x[0], hi = lo, up = whole.y[0], dn = up;
+	s16 w[4] = { Vdp1Regs->userclipX1, Vdp1Regs->userclipY1, Vdp1Regs->userclipX2 + 1, Vdp1Regs->userclipY2 + 1 };
+	for (int k = 0; k < 4; k++) { const int far = c[2 + (k & 1)]; w[k] = w[k] < 0 ? 0 : w[k] > far ? far : w[k]; }
+	if (w[0] >= w[2] || w[1] >= w[3]) w[0] = w[2] = 0, w[1] = w[3] = c[3];       /* no window: all of it, in one */
+	for (int k = 1; k < 4; k++) { if (whole.x[k] < lo) lo = whole.x[k]; if (whole.x[k] > hi) hi = whole.x[k]; if (whole.y[k] < up) up = whole.y[k]; if (whole.y[k] > dn) dn = whole.y[k]; }
+	const s16 part[4][4] = { { 0, 0, c[2], w[1] }, { 0, w[3], c[2], c[3] }, { 0, w[1], w[0], w[3] }, { w[2], w[1], c[2], w[3] } };
+	for (int k = 0; k < 4 && frame[back].n < ITEMS; k++) {
+		const s16 *q = part[k]; if (q[0] >= q[2] || q[1] >= q[3] || lo >= q[2] || hi < q[0] || up >= q[3] || dn < q[1]) continue;
+		to = frame[back].item + frame[back].n++; *to = whole; memcpy(to->clip, q, 8);
+	}
 }
 static void corners(const Vdp1 *r, Item *i, int x0, int y0, int x1, int y1) {
 	i->x[0] = i->x[3] = x0; i->x[1] = i->x[2] = x1; i->y[0] = i->y[1] = y0; i->y[2] = i->y[3] = y1;
