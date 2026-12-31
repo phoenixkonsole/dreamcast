@@ -30,10 +30,13 @@ typedef struct { uint16_t t; int16_t q[4], p[3]; } KeyRec;
 typedef struct { float p[3]; int32_t turn[3]; uint32_t flags; uint8_t file, list, kind, link; uint16_t reach, parts; uint32_t first; uint8_t data[32]; } ThingRec;
 typedef struct { uint16_t model, far_, row, motion, then, way, light, shadow; float m[12], speed, n[6]; } PartRec;
 typedef struct { float around[3], sun[3], to[3]; } LampRec;
+typedef struct { float p[3], turn, range, scope, sx, sz; uint16_t start, arm, motion[7], come; float step; uint32_t first, side, wait; } WalkRec;
+typedef struct { uint16_t model, form, side, times, many, more, first, last, flags, wait, most, life, longer, zero; float roll[4], colour[4], change[4], keep, fall, step[2], box[3], speed[3], faster[3], size[4]; } SprayRec;
+typedef struct { uint32_t thing; uint16_t spray, way; float p[3], turn; } SpringRec;
 typedef struct { int32_t part, low[3], high[3]; } SeenRec;
 typedef struct { uint16_t c[3], zero; float n[3]; uint32_t kind; } GroundRec;
 typedef struct { float x, y, d, w, u, v; uint32_t c, pad; } Point;
-enum { STILL, TURN, RING, HOVER, RUIN, WAVE, LEAP, GULL, BIRD };
+enum { STILL, TURN, RING, HOVER, RUIN, WAVE, LEAP, GULL, BIRD, PAWN, PULSE, RAINBOW, SPIN };
 
 typedef struct {
     uint32_t pics, meshes, blocks, batches, corners, indices, bytes, moves, bones, extras, shapes;
@@ -43,6 +46,12 @@ typedef struct {
 } Bank;
 static Bank bank, extra_bank;                           /* the file that is shown; what stands in the level */
 static struct { void *file; uint32_t count, parts, lamps; const ThingRec *r; const PartRec *part; const LampRec *lamp; float *since; } things;
+/* a pawn on its way; a source of sparks; a spark */
+typedef struct { float p[3], to[2], speed; int a, state, ticks, motion; float at; } Walk;
+typedef struct { const SprayRec *s; float p[3]; int left, wait, alive, on; } Jet;
+typedef struct { float p[3], v[3], size, grow, roll, spin, pic, step, c[4]; int life, jet; } Spark;
+static struct { const WalkRec *r; const int16_t *high; const SprayRec *spray; const SpringRec *spring; uint32_t count, sprays, springs; Walk *w; Jet *jet; } live;
+static Spark spark[640]; static int sparks; static uint32_t ticks;
 static struct { void *file; const float *p; const GroundRec *t; uint32_t corners, tris; } ground;
 static struct { void *file; const SeenRec *r; uint32_t count; } seen_;
 static char name[48][16], song[16][16]; static int names, songs, now, playing = -1;
@@ -71,7 +80,10 @@ static void *load(const char *n, uint32_t *size, int must) {
     uint8_t *p = memalign(32, (*size + 63) & ~31);
     if (!p) stop("not enough memory for", n);
     for (uint32_t at = 0; at < *size;) {
-        ssize_t k = fs_read(f, p + at, *size - at < 65536 ? *size - at : 65536);
+        /* the end of a file goes to an odd address first: so it does not come as a stream, whose last 32 bytes KallistiOS waits for for ever in Flycast */
+        uint32_t left = *size - at, odd = left < 2048 && left > 31;
+        ssize_t k = fs_read(f, p + at + odd, left >= 65536 ? 65536 : left >= 2048 ? left & ~2047 : left);
+        if (odd && k > 0) memmove(p + at, p + at + 1, k);
         if (k <= 0) stop("cannot read", n);
         at += k;
     }
@@ -89,8 +101,9 @@ static void unload(void) {
     if (!bank.file) return;
     pvr_wait_ready(); pvr_wait_render_done();           /* the last frame still needs the pictures */
     unload_bank(&bank); unload_bank(&extra_bank);
-    free(ground.file); free(seen_.file); free(things.file); free(things.since);
+    free(ground.file); free(seen_.file); free(things.file); free(things.since); free(live.w); free(live.jet);
     memset(&ground, 0, sizeof ground); memset(&seen_, 0, sizeof seen_); memset(&things, 0, sizeof things);
+    memset(&live, 0, sizeof live); sparks = 0;
 }
 
 static void open_motions(Bank *b, const char *n) {
@@ -121,14 +134,14 @@ static void open_bank(Bank *b, const char *n) {
     b->memory = pvr_mem_malloc(b->bytes ? b->bytes : 32);
     if (!b->memory) stop("not enough video memory for", n);
     if (b->bytes) pvr_txr_load((uint8_t *)h + models, b->memory, b->bytes);
-    b->head = memalign(32, (b->pics + 1) * 5 * sizeof *b->head);
+    b->head = memalign(32, (b->pics + 1) * 6 * sizeof *b->head);
     if (!b->head) stop("not enough memory for", n);
-    static const int lists[5] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY };
-    for (uint32_t i = 0; i < (b->pics + 1) * 5; i++) {
+    static const int lists[6] = { PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY, PVR_LIST_TR_POLY };
+    for (uint32_t i = 0; i < (b->pics + 1) * 6; i++) {
         pvr_poly_cxt_t c;
-        const PicRec *t = &pic[i / 5];
-        int kind = i % 5;
-        if (i / 5 < b->pics) {
+        const PicRec *t = &pic[i / 6];
+        int kind = i % 6;
+        if (i / 6 < b->pics) {
             pvr_poly_cxt_txr(&c, lists[kind], (t->flags & 4 ? PVR_TXRFMT_ARGB4444 : t->flags & 1 ? PVR_TXRFMT_ARGB1555 : PVR_TXRFMT_RGB565) | PVR_TXRFMT_VQ_ENABLE | PVR_TXRFMT_TWIDDLED,
                              t->w, t->h, (uint8_t *)b->memory + t->place, PVR_FILTER_BILINEAR);
             c.txr.mipmap = PVR_MIPMAP_ENABLE;
@@ -137,6 +150,7 @@ static void open_bank(Bank *b, const char *n) {
         c.gen.culling = PVR_CULLING_NONE;
         if (kind >= 2) c.depth.write = PVR_DEPTHWRITE_DISABLE;
         if (kind == 3) { c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_ONE; }
+        if (kind == 5) { c.blend.src = PVR_BLEND_ONE; c.blend.dst = PVR_BLEND_INVSRCALPHA; }
         if (kind == 4) { c.blend.src = PVR_BLEND_ZERO; c.blend.dst = PVR_BLEND_INVDESTCOLOR; }
         pvr_poly_compile(&b->head[i], &c);
     }
@@ -168,8 +182,13 @@ static void open_file(const char *n) {
     strcpy(dot, ".SHO");
     if ((things.file = h = load(other, &size, 0))) {
         things.count = h[1]; things.parts = h[2]; things.lamps = h[3];
-        things.r = (const ThingRec *)(h + 4); things.part = (const PartRec *)(things.r + things.count); things.lamp = (const LampRec *)(things.part + things.parts);
-        if (memcmp(h, "SHO1", 4) || (uint32_t)((const uint8_t *)(things.lamp + things.lamps) - (uint8_t *)h) != size || !things.lamps) stop("wrong file:", other);
+        live.count = h[4]; live.sprays = h[6]; live.springs = h[7];
+        things.r = (const ThingRec *)(h + 8); things.part = (const PartRec *)(things.r + things.count); things.lamp = (const LampRec *)(things.part + things.parts);
+        live.r = (const WalkRec *)(things.lamp + things.lamps); live.high = (const int16_t *)(live.r + live.count); live.spray = (const SprayRec *)(live.high + h[5]);
+        live.spring = (const SpringRec *)(live.spray + live.sprays);
+        if (memcmp(h, "SHO2", 4) || (uint32_t)((const uint8_t *)(live.spring + live.springs) - (uint8_t *)h) != size || !things.lamps) stop("wrong file:", other);
+        live.w = calloc(live.count + 1, sizeof *live.w); live.jet = calloc(live.springs + live.count + 1, sizeof *live.jet);
+        if (!live.w || !live.jet) stop("not enough memory for", other);
         if (!(things.since = malloc(4 * things.parts + 4))) stop("not enough memory for", other);
         for (uint32_t i = 0; i < things.parts; i++) things.since[i] = -1;
         strcpy(dot, "O.SHM");
@@ -253,7 +272,7 @@ static inline uint32_t colour(uint16_t c, int soft) {
 static void header(const pvr_poly_hdr_t *h) { pvr_poly_hdr_t *q = (pvr_poly_hdr_t *)pvr_dr_target(); *q = *h; pvr_dr_commit(q); }
 
 /* how a model is drawn; what is 0 is not there */
-typedef struct { const float *m; float grow; const float (*bone)[12]; const float *much; const LampRec *lamp; float speed, alpha; int dull; } How;
+typedef struct { const float *m; float grow; const float (*bone)[12]; const float *much; const LampRec *lamp; float speed, alpha; int dull; const float *tint; int glow; } How;
 
 static void mix(float *out, const float *a, const float *b) {   /* first a, then b: rows are directions, the last one the place */
     for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++)
@@ -316,7 +335,7 @@ static void draw_mesh(const Bank *b, const MeshRec *m, int list, const How *how)
                 } else for (uint32_t i = 0; i < q->count; i++) if (!i || q->k.turn[2 * i + 1] <= a + 1) pic = q->k.turn[2 * i];
             }
             if (shine) pic = t->shine;
-            header(&b->head[(pic < b->pics ? pic : b->pics) * 5 + (shine ? 3 : t->kind)]);
+            header(&b->head[(pic < b->pics ? pic : b->pics) * 6 + (shine ? 3 : how->glow && t->kind == 2 ? 5 : t->kind)]);
             /* corners as they are needed: batches of a block have their own, one after the other */
             const uint16_t *i = &b->index[t->first], *ie = i + t->count;
             const Corner *v = &b->corner[k->corner];
@@ -363,6 +382,7 @@ static void draw_mesh(const Bank *b, const MeshRec *m, int list, const How *how)
                     }
                     if (t->kind == 4) p->c = bright(p->c, (float[3]){ how->alpha, how->alpha, how->alpha }, 255);
                     else if (how->alpha < 1) p->c = (p->c & 0xffffff) | (uint32_t)((p->c >> 24) * how->alpha) << 24;
+                    if (how->tint) p->c = bright(p->c, how->tint, 255);
                     have_block[slot] = round; have[slot] = n;
                 }
                 if (s == 1) put(p, *i & 0x8000 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
@@ -424,13 +444,257 @@ static void about_y(float *m, float degrees, float x, float y, float z) {
     memcpy(m, r, sizeof r);
 }
 
+/* the colour at t of a round through the rainbow, 0 to 1 */
+static void rainbow(float t, float *c) {
+    static const uint8_t k[16][3] = { { 20, 16, 31 }, { 28, 12, 31 }, { 31, 10, 31 }, { 31, 8, 28 }, { 31, 10, 18 }, { 31, 12, 10 }, { 31, 16, 2 }, { 26, 22, 0 }, { 16, 26, 0 },
+                                      { 8, 30, 2 }, { 2, 31, 8 }, { 0, 31, 18 }, { 0, 30, 26 }, { 4, 26, 31 }, { 10, 22, 31 }, { 20, 16, 31 } };
+    t = (t - floorf(t)) * 15;
+    int i = t > 14 ? 14 : (int)t; t -= i;
+    for (int j = 0; j < 3; j++) c[j] = (k[i][j] + (k[i + 1][j] - k[i][j]) * t) * (1 / 31.f);
+}
+
+/* ------------------------------------------------------------------ pawns: the rules of the game for those that have not been hit; the eye takes the place of the player.
+   All of it goes in ticks of 1/60 s; turns: 65536 is once around */
+enum { STAND, WAKE, HOME, AIM, RUSH, WATCH, SHOOT, PICK, FACE, STROLL, HIDDEN, COMING, RISE, SEARCH };
+enum { M_UP, M_WALK, M_RUN, M_SEARCH, M_AT, M_ATRUN, M_CANNON };
+
+static float chance(void) {                             /* 0 to 1 */
+    static uint32_t x = 1; x = x * 1103515245 + 12345; return (x >> 16 & 32767) * (1 / 32768.f);
+}
+
+static float about(float a, float b) { return sqrtf(a * a + b * b); }
+static float fsin_of(int a) { return fsin((a & 65535) * (2 * F_PI / 65536)); }
+static float fcos_of(int a) { return fcos((a & 65535) * (2 * F_PI / 65536)); }
+
+/* the ground at a place; 0: it does not go there */
+static int ground_at(const WalkRec *r, float x, float z, float *y) {
+    const int16_t *h = live.high + r->first; int n = r->side, half = n / 2;
+    float u = (x - r->p[0]) / r->step + half, v = (z - r->p[2]) / r->step + half;
+    u = fminf(fmaxf(u, 0), n - 1); v = fminf(fmaxf(v, 0), n - 1);
+    int middle = h[(int)(v + .5f) * n + (int)(u + .5f)], i = u, k = v, i2 = i + 1 < n ? i + 1 : i, k2 = k + 1 < n ? k + 1 : k;
+    if (middle == -32768) return 0;
+    float q[4] = { h[k * n + i], h[k * n + i2], h[k2 * n + i], h[k2 * n + i2] };
+    for (int j = 0; j < 4; j++) if (q[j] == -32768) q[j] = middle;
+    u -= i; v -= k;
+    *y = r->p[1] + ((q[0] * (1 - u) + q[1] * u) * (1 - v) + (q[2] * (1 - u) + q[3] * u) * v) * .125f;
+    return 1;
+}
+
+static void begin(const WalkRec *r, Walk *w, int state) {
+    static const int8_t motion[] = { M_UP, M_UP, M_WALK, M_WALK, M_RUN, M_SEARCH, M_CANNON, M_WALK, M_WALK, M_WALK, M_UP, M_UP, M_UP, M_SEARCH };
+    int m = state == RUSH && r->arm == 1 ? M_AT : motion[state];
+    if (m != w->motion || state == WAKE || state == RISE || state == SHOOT) { w->motion = m; w->at = 0; }
+    w->state = state; w->ticks = 0;
+    if (state == AIM) { w->to[0] = eye[0]; w->to[1] = eye[2]; }
+}
+
+/* turns it to where it wants to go; 1: it looks there */
+static int face(Walk *w) {
+    int a = (int)(atan2f(w->to[0] - w->p[0], w->to[1] - w->p[2]) * (32768 / F_PI)), d = (int16_t)(a - w->a);
+    w->a = abs(d) <= 364 ? a : w->a + (d < 0 ? -364 : 364);
+    return abs(d) < 128;
+}
+
+static void walk(const WalkRec *r, Walk *w, Jet *come) {
+    static const float fast[] = { 1, 1, .8f, .5f, .6f, 1, 1 };
+    float want = 0;
+    int sees = about(eye[0] - r->p[0] - r->sx, eye[2] - r->p[2] - r->sz) < r->scope, then = -1, edge_ = -1;
+    w->ticks++;
+    if (w->state != STAND && w->state != HIDDEN && w->state != COMING) w->at += fast[w->motion] * (w->state == RISE ? 2 : 1) / 60;
+    float length = r->motion[w->motion] ? extra_bank.motion[r->motion[w->motion] - 1].length : 0;
+    switch (w->state) {
+    case STAND: if (sees) then = WAKE; break;
+    case WAKE: case RISE: if (w->at >= length) then = HOME; break;
+    case HOME:
+        if (sees) { then = AIM; break; }
+        w->to[0] = r->p[0]; w->to[1] = r->p[2];
+        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) { if (w->speed <= 0) w->at = 0; } else if (face(w)) want = 1.33f;
+        break;
+    case AIM: if (face(w)) then = r->arm == 2 ? SHOOT : RUSH; break;
+    case RUSH: case STROLL:
+        edge_ = w->state == RUSH ? WATCH : PICK;
+        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) then = PICK; else want = w->state == RUSH ? 1.33f : .5f;
+        if (w->motion == M_AT && w->at >= length) { w->motion = M_ATRUN; w->at = 0; }
+        break;
+    case WATCH:
+        if (!sees) { then = PICK; break; }
+        w->to[0] = eye[0]; w->to[1] = eye[2];
+        if (about(eye[0] - r->p[0], eye[2] - r->p[2]) < r->range) then = AIM; else face(w);
+        break;
+    case SHOOT: if (w->ticks > (int)r->wait + 30) then = PICK; break;
+    case PICK:
+        if (sees) then = AIM;
+        else {
+            float far = r->range * chance(); int a = 65536 * chance();
+            w->to[0] = r->p[0] + far * fsin_of(a); w->to[1] = r->p[2] + far * fcos_of(a);
+            then = FACE;
+        }
+        break;
+    case FACE: if (face(w)) then = STROLL; break;
+    case HIDDEN: if (sees) { then = COMING; if (r->come) { come->s = &live.spray[r->come - 1]; memcpy(come->p, r->p, 12); come->left = come->s->times; come->wait = 0; come->on = 1; } } break;
+    case COMING: if (w->ticks > 60) then = RISE; break;
+    }
+    w->speed = w->speed < want ? fminf(w->speed + .2f, want) : fmaxf(w->speed - .4f, want);
+    if (w->speed > 0) {
+        float x = w->p[0] + w->speed * fsin_of(w->a), z = w->p[2] + w->speed * fcos_of(w->a), far = about(x - r->p[0], z - r->p[2]);
+        if (far > r->range) { x = r->p[0] + (x - r->p[0]) * r->range / far; z = r->p[2] + (z - r->p[2]) * r->range / far; if (edge_ >= 0) then = edge_; }
+        if (ground_at(r, x, z, &w->p[1])) { w->p[0] = x; w->p[2] = z; }
+        else { w->speed = 0; if (edge_ >= 0) then = PICK; }
+    }
+    if (then >= 0) begin(r, w, then);
+}
+
+static void rest(const WalkRec *r, Walk *w) {
+    static const uint8_t first[] = { STAND, PICK, STAND, STAND, HIDDEN, STAND, SEARCH };
+    memset(w, 0, sizeof *w);
+    memcpy(w->p, r->p, 12); w->a = r->turn; w->motion = -1;
+    ground_at(r, r->p[0], r->p[2], &w->p[1]);
+    begin(r, w, first[r->start > 6 ? 0 : r->start]);
+}
+
+/* ------------------------------------------------------------------ sparks */
+enum { RADIAL = 2, SPREAD = 4, FRACTION = 16, STAY = 32, LIFE = 64, FADE = 128, MIRROR = 256, SIDES = 1024, UPDOWN = 2048, LOOP = 4096, ANY = 8192 };
+
+static void shoot(int number, Jet *j) {
+    const SprayRec *s = j->s; int n = s->many + s->more * chance();
+    float part = n ? 65536.f / n : 0, a = s->flags & SPREAD ? part * chance() : 0;
+    for (; n > 0 && sparks < (int)(sizeof spark / sizeof *spark) && (!s->most || j->alive < s->most); n--, a += part) {
+        Spark *q = &spark[sparks++]; float along = fsin_of(a), across = fcos_of(a), v[3];
+        j->alive++; q->jet = number;
+        for (int i = 0; i < 3; i++) v[i] = s->speed[i] + s->faster[i] * chance();
+        if (s->form == 3) {                             /* a ball: to its middle */
+            float far = s->box[1] + (s->box[0] - s->box[1]) * chance(); int b = 65536 * chance(), c = 65536 * chance();
+            float to[3] = { -fsin_of(b), fsin_of(c) * fcos_of(b), fcos_of(c) * fcos_of(b) };
+            for (int i = 0; i < 3; i++) { q->p[i] = to[i] * far; q->v[i] = -to[i] * v[0]; }
+        } else {
+            if (s->form == 1) { float far = s->box[0] + s->box[1] * chance(); q->p[0] = far * along; q->p[1] = s->box[2] * chance(); q->p[2] = far * across; }
+            else for (int i = 0; i < 3; i++) q->p[i] = (.5f - chance()) * s->box[i];
+            if (s->flags & RADIAL) { q->v[0] = v[0] * along + v[2] * across; q->v[1] = v[1]; q->v[2] = v[0] * across - v[2] * along; }
+            else {
+                memcpy(q->v, v, 12);
+                if (s->flags & SIDES) { if (chance() > .5f) q->v[0] = -v[0]; if (chance() > .5f) q->v[2] = -v[2]; }
+                if (s->flags & UPDOWN && chance() < .5f) q->v[1] = -v[1];
+            }
+        }
+        for (int i = 0; i < 3; i++) q->p[i] += j->p[i];
+        q->size = s->size[0] + s->size[1] * chance(); q->grow = s->size[2] + s->size[3] * chance();
+        q->roll = s->roll[0] + s->roll[1] * chance(); q->spin = s->roll[2] + s->roll[3] * chance();
+        if (s->flags & MIRROR && chance() > .5f) { q->roll = -q->roll; q->spin = -q->spin; }
+        q->pic = s->first + (s->flags & (LOOP | ANY) ? (s->last + 1 - s->first) * chance() : s->flags & FRACTION ? chance() : 0);
+        q->step = s->step[0] + s->step[1] * chance();
+        memcpy(q->c, s->colour, 16);
+        q->life = s->flags & LIFE && (s->life || s->longer) ? s->life + (int)(s->longer * chance()) : -1;
+    }
+}
+
+/* 0: it is gone */
+static int fly(Spark *q, const SprayRec *s) {
+    if (q->life >= 0 && !q->life--) return 0;
+    q->roll += q->spin; q->size += q->grow; q->pic += q->step;
+    if (q->size < 0) return 0;
+    for (int i = 0; i < 3; i++) { q->p[i] += q->v[i]; q->v[i] *= s->keep; }
+    q->v[1] += s->fall;
+    for (int i = 0; i < 4; i++) q->c[i] = fminf(fmaxf(q->c[i] + s->change[i], 0), 255);
+    if (s->flags & FADE && q->c[3] <= 0) return 0;
+    if (q->pic >= s->last + 1) { if (s->flags & LOOP) q->pic = s->first; else if (s->flags & STAY) q->pic = s->last; else return s->first == s->last && q->step == 0; }
+    return 1;
+}
+
+/* everything that goes on by itself */
+static void go_on(void) {
+    static float before; float n = (now_ - before) * 60;
+    if (n > 8 || n < 0) { n = 1; before = now_ - 1 / 60.f; }
+    before += (int)n / 60.f;
+    for (uint32_t i = 0; i < things.count; i++) {       /* those far away begin anew */
+        const ThingRec *t = &things.r[i];
+        if (!t->parts || things.part[t->first].way != PAWN) continue;
+        float d[3] = { t->p[0] - eye[0], t->p[1] - eye[1], t->p[2] - eye[2] }, reach = t->reach + 200;
+        uint32_t k = things.part[t->first].n[5]; Walk *w = &live.w[k];
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach) { w->ticks = -1; continue; }
+        if (w->ticks < 0 || !w->p[0]) rest(&live.r[k], w);
+        for (int j = (int)n; j > 0; j--) walk(&live.r[k], w, &live.jet[live.springs + k]);
+    }
+    for (uint32_t i = 0; i < live.springs; i++) {
+        const SpringRec *r = &live.spring[i]; const ThingRec *t = &things.r[r->thing]; Jet *j = &live.jet[i];
+        float d[3] = { t->p[0] - eye[0], t->p[1] - eye[1], t->p[2] - eye[2] }, reach = t->reach + 200;
+        int on = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < reach * reach;
+        if (on && !j->on && !r->way) { j->s = &live.spray[r->spray]; memcpy(j->p, r->p, 12); j->left = j->s->times; j->wait = 0; }
+        j->on = on;
+    }
+    for (int j = (int)n; j > 0; j--) {
+        ticks++;
+        for (int i = 0; i < sparks;) {
+            Jet *k = &live.jet[spark[i].jet];
+            if (k->on && fly(&spark[i], k->s)) i++; else { k->alive--; spark[i] = spark[--sparks]; }
+        }
+        for (uint32_t i = 0; i < live.springs + live.count; i++) {
+            Jet *k = &live.jet[i];
+            if (!k->on || !k->s || !k->left) continue;
+            if (k->wait-- > 0) continue;
+            k->wait = k->s->wait;
+            shoot(i, k);
+            if (k->left != 255) k->left--;
+        }
+    }
+}
+
+/* a square that looks at the eye */
+static void dot(const float *p, float size, float roll, int cell, int side, uint32_t c) {
+    float x = fcos_of(roll) * size * .5f, y = fsin_of(roll) * size * .5f, one = 1.f / side, in = one * .03f, u = cell % side * one, v = cell / side % side * one;
+    Point q[4];
+    for (int i = 0; i < 4; i++) {
+        float a = i & 1 ? 1 : -1, b = i & 2 ? -1 : 1, r = a * x - b * y, t = a * y + b * x;
+        turn(&q[i], p[0] + right[0] * r + up[0] * t, p[1] + right[1] * r + up[1] * t, p[2] + right[2] * r + up[2] * t);
+        if (q[i].d < NEARZ) return;
+        q[i].u = i & 1 ? u + one - in : u + in; q[i].v = i & 2 ? v + one - in : v + in; q[i].c = c;
+    }
+    for (int i = 0; i < 4; i++) put(&q[i], i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX);
+}
+
+static const pvr_poly_hdr_t *head_of(int model, int kind) {
+    const BatchRec *t = &extra_bank.batch[extra_bank.block[extra_bank.mesh[model].first].batch];
+    return &extra_bank.head[(t->pic < extra_bank.pics ? t->pic : extra_bank.pics) * 6 + (kind ? kind : t->kind)];
+}
+
+static uint32_t packed(const float *c, float much, float alpha) {
+    uint32_t out = (uint32_t)alpha << 24;
+    for (int i = 0; i < 3; i++) out |= (uint32_t)fminf(c[i] * much, 255) << (16 - 8 * i);
+    return out;
+}
+
+static void draw_sparks(void) {
+    const SprayRec *was = NULL;
+    mat_load(&view);
+    for (int i = 0; i < sparks && corners < MOST; i++) {
+        const Spark *q = &spark[i]; const SprayRec *s = live.jet[q->jet].s;
+        if (!inside(q->p, q->size)) continue;
+        if (s != was) header(head_of(s->model, 0));
+        was = s;
+        dot(q->p, q->size, q->roll + 16384, q->pic, s->side, packed(q->c, 1, q->c[3]));
+    }
+    for (uint32_t i = 0; i < live.springs; i++) {       /* the dots around a hint */
+        const SpringRec *r = &live.spring[i];
+        if (r->way != 1 || !live.jet[i].on || !inside(r->p, 10)) continue;
+        for (int layer = 0; layer < 2; layer++) {
+            header(head_of(r->spray, layer ? 3 : 4));  /* the first makes it dark there */
+            for (int k = 0; k < 12; k++) {
+                int a = (int16_t)(k * 65536 / 12 + ticks * 256); float c[3], x = -7 * fsin_of(a + 8192), y = 7 * fcos_of(a + 8192);
+                float p[3] = { r->p[0] + x * fcos_of(r->turn), r->p[1] + y, r->p[2] - x * fsin_of(r->turn) };
+                if (layer) for (int j = 0; j < 3; j++) p[j] += (eye[j] - p[j]) * .01f;   /* before the dark ones: the console sorts by depth */
+                rainbow((a & 65535) / 65536.f, c);
+                dot(p, ((32768 - abs(a)) / 16384.f + 2) * (layer ? 1 : .9f), 0, 0, 1, packed(c, (192 + 64 * fsin_of(ticks * 512 + 3 * a)) * (layer ? 1.5f : 6), 255));
+            }
+        }
+    }
+}
+
 /* 0: not to be seen now */
 static int placed(const PartRec *p, float *since, float *out, How *how, float *own) {
     float a[12], b[12], c[12], t = now_; const float *n = p->n;
     memcpy(out, p->m, sizeof p->m);
     *own = t * p->speed;
     switch (p->way) {
-    case TURN: about_y(a, n[0] * fmodf(t, 360), 0, 0, 0); mix(out, a, p->m); break;
+    case TURN: about_y(a, fmodf(n[0] * t, 360), 0, 0, 0); mix(out, a, p->m); break;
     case RING: about_y(a, 7 * 1024 / (2 * F_PI) * (1 - fcos(2 * F_PI * fmodf(t * 60 / 1024, 1))), 0, 0, 0); mix(out, a, p->m); break;
     case HOVER: out[10] += n[0] * fsin(2 * F_PI * fmodf(t / n[1], 1)); break;
     case RUIN: {
@@ -438,6 +702,24 @@ static int placed(const PartRec *p, float *since, float *out, How *how, float *o
         if (*since < 0 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < n[5] * n[5]) *since = t;
         float y = *since < 0 ? n[0] : n[0] + (t - *since) * n[1];
         out[10] += y < 0 ? y : 0;
+        break; }
+    case PULSE: case RAINBOW: {
+        static float c[3];
+        float k = n[0] + (n[2] > 0 ? n[1] * fsin(2 * F_PI * fmodf(t / n[2], 1)) : 0);
+        if (p->way == PULSE) c[0] = c[1] = c[2] = k; else { rainbow(t / 6, c); if (n[0] > 0) { how->alpha = k; how->glow = 1; } }
+        how->tint = c;
+        break; }
+    case SPIN: {
+        float s = fsin(fmodf(n[0] * t, 360) * (F_PI / 180)), k = fcos(fmodf(n[0] * t, 360) * (F_PI / 180)), z[12] = { k, s, 0, -s, k, 0, 0, 0, 1, 0, 0, 0 };
+        about_y(b, fmodf(n[1] * t, 360), 0, 0, 0);
+        mix(c, z, b); mix(out, c, p->m);
+        break; }
+    case PAWN: {
+        const Walk *w = &live.w[(int)n[5]]; const float *h = live.r[(int)n[5]].p;
+        if (w->ticks < 0 || w->state == HIDDEN || w->state == COMING) return 0;
+        if (p->shadow) { float y; ground_at(&live.r[(int)n[5]], h[0], h[2], &y); out[9] += w->p[0] - h[0]; out[10] += w->p[1] - y; out[11] += w->p[2] - h[2]; }
+        else about_y(out, ((w->a + 32768) & 65535) * (360 / 65536.f), w->p[0], w->p[1], w->p[2]);
+        *own = w->at;
         break; }
     case WAVE: how->alpha = -1; break;                  /* its motion says how much */
     case LEAP: {
@@ -476,20 +758,23 @@ static void draw_things(int list) {
         float d[3] = { t->p[0] - eye[0], t->p[1] - eye[1], t->p[2] - eye[2] }, far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], reach = t->reach + 200;
         if (!t->parts || far > reach * reach) continue;
         for (uint32_t k = t->first; k < t->first + t->parts; k++) {
-            const PartRec *p = &things.part[k]; How how = { m, 1, NULL, NULL, &things.lamp[p->light], p->speed, 1, far > 400 * 400 }; float at;
+            const PartRec *p = &things.part[k]; How how = { m, 1, NULL, NULL, &things.lamp[p->light], p->speed, 1, far > 400 * 400, NULL, 0 }; float at;
             if (!placed(p, &things.since[k], m, &how, &at)) continue;
             float near = far;
+            if (p->way == PAWN) { float e[3] = { m[9] - eye[0], m[10] - eye[1], m[11] - eye[2] }; near = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; how.dull = near > 400 * 400; }
             if (p->way == RING) { float e[3] = { p->m[9] - eye[0], p->m[10] - eye[1], p->m[11] - eye[2] }; near = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; how.dull = 0; }
             if (p->shadow) {
                 float most = p->n[1] * p->n[1];
                 how.alpha = p->n[0] * (most > 0 ? fminf((most - near) * 4.4444e-5f, 1) : 1);
                 if (how.alpha <= 0) continue;
+                how.tint = p->n + 2;
             }
             how.grow = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
             uint32_t n = near > 150 * 150 ? p->far_ : p->model;
             if (p->row > 1) n = p->model + (uint32_t)(at * 60) % p->row;
             const MeshRec *mesh = &extra_bank.mesh[n];
-            const MotionRec *q = p->motion ? &extra_bank.motion[p->motion - 1] : NULL;
+            int which = p->way == PAWN && !p->shadow ? live.r[(int)p->n[5]].motion[live.w[(int)p->n[5]].motion] : p->motion;
+            const MotionRec *q = which ? &extra_bank.motion[which - 1] : NULL;
             if (q && p->n[5] > 0 && p->then) {          /* it sleeps until one is near */
                 if (things.since[k] < 0 && far < p->n[5] * p->n[5]) things.since[k] = now_;
                 at = things.since[k] < 0 ? 0 : now_ - things.since[k];
@@ -557,7 +842,7 @@ static int visible(const MeshRec *m) {
 static void frame(int one, int motion, float since, int help) {
     static const LampRec day = { { .29f, .33f, .37f }, { 1, 1, 1 }, { -.34f, -.87f, -.34f } };
     static float bones[BONES][12], much[SHAPES];
-    How how = { NULL, 1, NULL, NULL, &day, 1, 1, 0 };
+    How how = { NULL, 1, NULL, NULL, &day, 1, 1, 0, NULL, 0 };
     corners = lost = 0;
     pvr_wait_ready();
     pvr_set_bg_color(.18f, .2f, .24f);
@@ -573,6 +858,7 @@ static void frame(int one, int motion, float since, int help) {
         else {
             for (uint32_t i = 0; i < bank.meshes; i++) if (visible(&bank.mesh[i])) draw_mesh(&bank, &bank.mesh[i], list, &how);
             draw_things(list);
+            if (list == 2) draw_sparks();
         }
         if (list == 2 && help) {
             quad(&plain[1], 24, 24, 592, 28 * LINES + 12, 0, 0, 0x90000000, 1);
@@ -791,6 +1077,7 @@ int main(void) {
         }
         say(2, "START: next file  X: ground  B: music");
         look(at, to);
+        if (level && things.count) go_on();
         frame(level ? -1 : one, motion, since, help);
         if (playing >= 0) snd_stream_poll(stream);
         if (ended > 3) { ended = 0; snd_stream_stop(stream); }

@@ -108,7 +108,7 @@ static State q;
 #define kval q.val
 static s8 host[32], fhost[32];
 static u32 wide_mode, loop_pc, written, fwritten, start_pc;
-static int has_loop; static u16 *loop_at;
+static int has_loop; static u16 *loop_at, *join_at;     /* somebody jumps to these: what stands before them says nothing */
 static int t_reg;                                   /* T has the value of this register; -1 */
 static int base_reg; static s32 base_k;             /* r1 is the host address of register + base_k; -1 */
 /* the same in host registers that this block has no other use for */
@@ -911,7 +911,7 @@ static int d_get(int f, int ft, int may_swap) {
 static int fpu(int i) {                             /* instruction 17 without branches; 0: not here */
 	u32 op = ins[i].op; int ft = op >> 16 & 31, f = op >> 11 & 31, d = op >> 6 & 31, n = op & 63;
 	switch (op >> 21 & 31) {
-	case 0: { if (!ft) return 1; int s = fuse(f, 0); if (o[-1] != (0xF00D | s << 8) || loop_at == o) E(0xF01D | s << 8); /* it may still be there */ int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
+	case 0: { if (!ft) return 1; int s = fuse(f, 0); if (o[-1] != (0xF00D | s << 8) || loop_at == o || join_at == o) E(0xF01D | s << 8); /* it may still be there */ int h = def(ft, 2); E(0x005A | h << 8); done(ft, h); return 1; }
 	case 4: { int h = use(ft, 2); E(0x405A | h << 8); int s = fdef(f, 0); E(0xF00D | s << 8); fdone(f, s); return 1; }
 	case 16: {
 		int a, b, t;
@@ -1576,7 +1576,7 @@ static int go_on_from(int i) { return joined(i) ? i - 1 : i + 1 < nins && !ins[i
 static SMALL void join_here(int i, int lost) {            /* lost: only those that jumped */
 	int n = join_of(i); joins[n].reached = 1; if (!joins[n].n) return;
 	if (!lost) { room(100); join_order(n); }
-	 q = joins[n].s; t_reg = base_reg = -1; bases_gone(16); just = just_d = NULL; cu1_known = joins[n].cu1;
+	 q = joins[n].s; t_reg = base_reg = -1; bases_gone(16); just = just_d = NULL; join_at = o; cu1_known = joins[n].cu1;
 	for (int k = 0; k < joins[n].n; k++) {
 		u16 *at = joins[n].from[k].at; int d = (int)(o - at) - 2; if (d > (joins[n].from[k].far ? 2047 : 127)) JOIN_FAR(); *at |= d;
 	}

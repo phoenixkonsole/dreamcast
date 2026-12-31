@@ -40,4 +40,5 @@ int rdp_late(void); int rdp_screen(const u32 *c);                         /* thi
 extern u32 rdp_list, rdp_again; void rdp_restart(void);       /* the list that is drawn; one that has to be drawn once more, because a picture was left out that is asked for now */
 extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */
 void rdp_none(void);                        /* something would have been drawn */
+#define RDP_CORNERS 0x436F726E                      /* behind command 1: a triangle as three corners, from rspknown.c */
 #endif
