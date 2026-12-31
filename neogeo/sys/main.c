@@ -141,8 +141,9 @@ static void pads(void) {
 		neo.pad[i] = b;
 	}
 }
+static char keys[600] = KEYS;                       /* or, for tests made with STATS, the file KEYS.TXT of the disc */
 static void scripted(void) {                        /* as in host.c: "200:s,210:,400:a" */
-	static u8 pad, start; const char *k = KEYS;
+	static u8 pad, start; const char *k = keys;
 	while (k) {
 		if (strtoul(k, NULL, 10) == neo.frame) { pad = start = 0; for (const char *p = strchr(k, ':') + 1; *p && *p != ','; p++) { const char *q = strchr("udlrabcx", *p); if (q) pad |= 1 << (q - "udlrabcx"); if (*p == 's') start |= 1; if (*p == 'e') start |= 2; } }
 		k = strchr(k, ','); if (k) k++;
@@ -238,9 +239,9 @@ int cpu_run(int n) { return m68k_run(n); }
 #endif
 
 static void game_start(void) {
-	char path[40]; snprintf(path, sizeof path, "/cd/%s", game[chosen].file); neo.title[0] = 0;
+	neo.title[0] = 0;
 	neo.country = set.country; memset(neo.ram, 0, RAM_SIZE); neo.prog = NULL; neo.prog_size = 0; neo.frame = 0;
-	if (original ? disc_open_original() : disc_open(path)) stop(T("This game cannot be read", "Das Spiel ist nicht lesbar"));
+	if (original ? disc_open_original() : disc_open(game[chosen].file)) stop(T("This game cannot be read", "Das Spiel ist nicht lesbar"));
 	if (original) strcpy(neo.title, game[0].title); neo.mvs = !neo.cd && set.arcade; neo.sram = neo.mvs ? calloc(1, 0x10000) : NULL;
 	if (disc_load() || video_game() || disc_fill(96 << 10)) stop(T("The memory is too small for it", "Der Speicher reicht nicht"));
 	keep_load(); neo_init();
@@ -264,6 +265,9 @@ int main(void) {
 #ifndef INTERPRETER
 	if (!m68k_init()) stop("no memory");      /* before the rest of the memory is filled with the game */
 #endif
+#ifdef STATS
+	{ FILE *f = fopen("/cd/keys.txt", "r"); if (f) { if (fgets(keys, sizeof keys, f)) keys[strcspn(keys, "\r\n")] = 0; fclose(f); } }
+#endif
 	set_load(); look_for_games(); while (choose(), !games) ; game_start();
 	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0; int skipped = 0;
 	for (;;) {
@@ -271,7 +275,7 @@ int main(void) {
 		int what = asked ? menu() : STAY;
 		if (what) { game_end(); if (what == OTHER) choose(); if (what == DISC) { change_disc(); while (choose(), !games) ; } game_start(); }
 		if (asked) due = screens;
-		pads(); if (KEYS[0]) scripted();
+		pads(); if (keys[0]) scripted();
 		/* behind: the machine goes on, pictures are left out, at most two one after another */
 		while ((s32)(screens - due) < 0) { sem_wait_timed(&screen, 50); }
 		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;

@@ -20,8 +20,16 @@ struct Video video_stats;
 static u32 *sq; static int scene;                   /* 0 no, 1 begun */
 static u32 scene_no = 1; static u32 last_header; static u32 h0, h1, h2;
 #define PREF(p) __asm__ __volatile__("pref @%0" : : "r"(p))
+/* The picture before is still being drawn while the next one is put together. What it uses stays as it is; only when there is
+ * nothing else left that can be replaced its end is waited for. This tells whether something last used then may go */
+static int waited;
+static int may_go(u32 used) {
+	if (used == scene_no) return 0;
+	if (used + 1 == scene_no && !waited) { u64 t = timer_us_gettime64(); pvr_wait_render_done(); video_stats.us_wait += timer_us_gettime64() - t; waited = 1; }
+	return 1;
+}
 static void begin_scene(void) {
-	u64 t = timer_us_gettime64(); pvr_wait_ready(); pvr_wait_render_done(); video_stats.us_wait += timer_us_gettime64() - t;      /* the colours belong to all pictures */
+	u64 t = timer_us_gettime64(); pvr_wait_ready(); video_stats.us_wait += timer_us_gettime64() - t; waited = 0;
 	pvr_scene_begin(); pvr_list_begin(PVR_LIST_TR_POLY); scene = 1; scene_no++; last_header = 0;
 }
 static void open_sq(void) { if (!scene) begin_scene(); sq = sq_lock((void *)PVR_TA_INPUT); last_header = 0; }
@@ -77,10 +85,10 @@ static int table_for(int n) {
 	int name = n | neo.palbank << 8 | (neo.shadow ? 512 : 0), v = pal_version[neo.palbank][n], t = table_of[name];
 	if (t < 64 && table[t].name == name) {
 		if (table[t].version == v) { table[t].used = scene_no; return t; }
-		if (table[t].used != scene_no) goto fill;      /* an old one */
+		if (table[t].used + 1 < scene_no) goto fill;      /* an old one */
 	}
 	{ u32 oldest = scene_no; t = -1; static int from; for (int i = 0; i < 64; i++) { int k = (from + i) & 63; if (table[k].used < oldest) { oldest = table[k].used; t = k; } } from++; }
-	if (t < 0) { overflow = 1; return -1; }
+	if (t < 0 || !may_go(table[t].used)) { overflow = 1; return -1; }
 fill:
 	table[t].name = name; table[t].version = v; table[t].used = scene_no; table_of[name] = t;
 	const u16 *p = neo.pal[neo.palbank] + n * 16; volatile u32 *to = (volatile u32 *)(0xA05F9000 + t * 64);
@@ -178,6 +186,7 @@ static u32 __attribute__((noinline)) load_block(u32 b) {
 	/* the place that has not been used for the longest time, looked for in small parts */
 	u32 best = clock_hand % slots, old = ~0u; for (int i = 0; i < 24; i++) { u32 k = (clock_hand + i) % slots; if (block_used[k] < old) { old = block_used[k]; best = k; } } clock_hand = (clock_hand + 24) % slots;
 	if (old == scene_no) { for (u32 k = 0; k < slots; k++) if (block_used[k] < old) { old = block_used[k]; best = k; } if (old == scene_no) { video_stats.missing++; return NONE; } }
+	if (!may_go(old)) { video_stats.missing++; return NONE; }
 	if (block_in[best] != NONE) place_of[block_in[best]] = NONE;
 	block_in[best] = b; place_of[b] = best; block_used[best] = scene_no;
 	sq_unlock(); to_video(tiles_at + best * sizeof room, from, sizeof room); sq = sq_lock((void *)PVR_TA_INPUT);
@@ -199,7 +208,7 @@ static u32 with_colours(int where, int n) {         /* the word for the header, 
 	static u16 t[256] __attribute__((aligned(32))), c[16];
 	u32 key = where | (u32)n << 16 | (neo.palbank ? 1u << 24 : 0) | (neo.shadow ? 1u << 25 : 0), h = (where * 37 + n * 101) % (MORE - 4), best = h; const u16 version = pal_version[neo.palbank][n];
 	for (u32 k = h; k < h + 4; k++) { if (more[k].key == key && more[k].version == version && more[k].used) { more[k].used = scene_no; best = k; goto have; } if (more[k].used < more[best].used) best = k; }
-	if (more[best].used == scene_no) return 0;
+	if (!may_go(more[best].used)) return 0;
 	for (int i = 1; i < 16; i++) { u32 v = colour(neo.pal[neo.palbank][n * 16 + i]); c[i] = 0x8000 | (v >> 9 & 0x7C00) | (v >> 6 & 0x3E0) | (v >> 3 & 31); }
 	{ const volatile u32 *v = (const volatile u32 *)(0xA4000000 + ((tiles_at + where * 128) & 0x7FFFFF)); u16 *q = t; for (int i = 0; i < 32; i++) { u32 x = v[i]; for (int k = 0; k < 8; k++, x >>= 4) *q++ = c[x & 15]; } }
 	sq_unlock(); to_video(more_at + best * 512, t, 512); sq = sq_lock((void *)PVR_TA_INPUT); more[best].key = key; more[best].version = version; more[best].used = scene_no; video_stats.more_colours++;
@@ -365,7 +374,7 @@ void video_again(void) { if (!scene) begin_scene(); open_sq(); plain(0, 0, 320, 
 /* ---- */
 int video_init(void) {
 	vid_set_mode(vid_check_cable() == CT_VGA ? DM_320x240_VGA : DM_320x240_NTSC, PM_RGB565);
-	pvr_init_params_t p = { { PVR_BINSIZE_0, 0, PVR_BINSIZE_32, 0, PVR_BINSIZE_0 }, 512 * 1024, 0, 0, 1, 2, 1 };
+	pvr_init_params_t p = { { PVR_BINSIZE_0, 0, PVR_BINSIZE_32, 0, PVR_BINSIZE_0 }, 448 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0); pvr_set_pal_format(PVR_PAL_ARGB8888);
 	for (int i = 0; i < 4096; i++) { int x = 0, y = 0; for (int b = 0; b < 6; b++) { y |= (i >> (2 * b) & 1) << b; x |= (i >> (2 * b + 1) & 1) << b; } tile_x[i] = x; tile_y[i] = y; }

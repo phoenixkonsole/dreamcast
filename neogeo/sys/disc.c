@@ -12,28 +12,43 @@
 #include "dc.h"
 typedef struct { char id[4]; u32 kind, ngh, fix_kind; struct { u32 page, bytes; } part[6]; u32 tiles, blocks, table, empty; u32 pages; u8 music[100]; char title[48]; } Head;
 static union { Head h; u8 b[2048]; } head __attribute__((aligned(32)));
-static file_t file = -1; static mutex_t busy = MUTEX_INITIALIZER; static semaphore_t work;
+static mutex_t busy = MUTEX_INITIALIZER; static semaphore_t work;
 u32 disc_reads, disc_waits, block_count, *block_at; u8 *tile_empty;
 static u8 *room; static u32 rooms; static u16 *page_in, *room_of; static u32 *used, now;      /* page_in: of a place; room_of: place of a page */
 static volatile int asked[64]; static volatile u32 ask_in, ask_out; static volatile int music_do, music_track, music_loop;
 enum { MUSIC_PLAY = 1, MUSIC_PAUSE, MUSIC_GO };
 
-static int real; static u32 real_at;               /* a Neo Geo CD is in the drive itself */
-static int read_at(u32 at, void *to, u32 n) {
-	if (real) {
-		mutex_lock(&busy); int r = 0; for (u32 k = 0; k < n / 2048 && !r; ) { u32 c = n / 2048 - k > 16 ? 16 : n / 2048 - k; for (int t = 0; t < 4 && (r = cdrom_read_sectors_ex((u8 *)to + k * 2048, real_at + at / 2048 - 1 + k, c, false)); t++) thd_sleep(50); k += c; }
-		mutex_unlock(&busy); return r;
-	}
-	mutex_lock(&busy); fs_seek(file, at, SEEK_SET); u32 got = 0; while (got < n) { int r = fs_read(file, (u8 *)to + got, n - got); if (r <= 0) break; got += r; } mutex_unlock(&busy);
-	if (got < n) memset((u8 *)to + got, 0, n - got);
-	return got < n;
+static u32 file_at;                                /* its first sector */
+/* Sector by sector and not with the files of KallistiOS: those leave the drive in the middle of a long read, and it plays no music then */
+static int sectors(void *to, u32 at, u32 n) {
+	int r = 0; for (int t = 0; t < 5; t++) { if (!(r = cdrom_read_sectors_ex(to, at, n, !((u32)to & 31)))) return 0; thd_sleep(30); } return r;
+}
+static int read_at(u32 at, void *to, u32 n) {      /* at: of a sector */
+	static u8 rest[2048] __attribute__((aligned(32))); int r = 0; u32 s = file_at + at / 2048; u8 *p = to;
+	mutex_lock(&busy);
+	for (u32 k; !r && n >= 2048; n -= k * 2048, p += k * 2048, s += k) { k = n / 2048 > 32 ? 32 : n / 2048; r = sectors(p, s, k); }
+	if (!r && n && !(r = sectors(rest, s, 1))) memcpy(p, rest, n);
+	mutex_unlock(&busy); return r;
+}
+/* where a file in the main folder of a disc begins, 0: there is none */
+static u32 find_file(const char *name, char *title) {
+	static u8 b[2048] __attribute__((aligned(32))); static cd_toc_t toc; int s, t, n = strlen(name); if (cdrom_get_status(&s, &t) < 0 || t == CD_CDDA || cdrom_read_toc(&toc, t == CD_GDROM)) return 0;
+	int i = t == CD_GDROM ? 2 : 98; while (i >= 0 && (toc.entry[i] == 0xFFFFFFFF || TOC_CTRL(toc.entry[i]) != 4)) i--; if (i < 0) return 0;
+	u32 dir, size; if (sectors(b, TOC_LBA(toc.entry[i]) + 16, 1) || memcmp(b + 1, "CD001", 5)) return 0;
+	memcpy(&dir, b + 158, 4); memcpy(&size, b + 166, 4); if (title) { snprintf(title, 40, "Neo Geo CD: %.24s", b + 40); for (int k = strlen(title) - 1; k > 0 && title[k] == ' '; k--) title[k] = 0; }
+	for (u32 k = 0; k < (size + 2047) / 2048 && k < 32; k++) { if (sectors(b, dir + 150 + k, 1)) return 0; for (u8 *p = b; p < b + 2048 && *p; p += *p) if (p[32] >= n && !strncasecmp((char *)p + 33, name, n)) { u32 at; memcpy(&at, p + 2, 4); return at + 150; } }
+	return 0;
+}
+static int music_place(int track, u32 *from, u32 *to) {      /* by sectors: by tracks it does not work everywhere */
+	static cd_toc_t toc; int s, type; if (cdrom_get_status(&s, &type) < 0 || cdrom_read_toc(&toc, type == CD_GDROM) || track < 1 || track > 99 || toc.entry[track - 1] == 0xFFFFFFFF) return -1;
+	*from = TOC_LBA(toc.entry[track - 1]); *to = (track < 99 && toc.entry[track] != 0xFFFFFFFF ? TOC_LBA(toc.entry[track]) : TOC_LBA(toc.leadout_sector)) - 1; return *to <= *from;
 }
 static void *drive(void *a) {
 	for (;;) {
 		sem_wait(&work);
 		if (music_do) {
 			int m = music_do; music_do = 0; mutex_lock(&busy);
-			if (m == MUSIC_PLAY) cdrom_cdda_play(music_track, music_track, music_loop ? 15 : 0, CDDA_TRACKS); else if (m == MUSIC_PAUSE) cdrom_cdda_pause(); else cdrom_cdda_resume();
+			if (m == MUSIC_PLAY) { u32 from, to; if (!music_place(music_track, &from, &to)) { int r = cdrom_cdda_play(from, to, music_loop ? 15 : 0, CDDA_SECTORS); neo_say("music %d: %lu to %lu, %d\n", music_track, (unsigned long)from, (unsigned long)to, r); } } else if (m == MUSIC_PAUSE) cdrom_cdda_pause(); else cdrom_cdda_resume();
 			mutex_unlock(&busy);
 		}
 		while (ask_out != ask_in && !music_do && room) {
@@ -65,7 +80,7 @@ int disc_init(void) {
 	return thd_create_ex(&a, drive, NULL) ? 0 : -1;
 }
 int disc_open(const char *name) {
-	file = fs_open(name, O_RDONLY); if (file < 0 || read_at(0, &head, 2048) || memcmp(head.h.id, "NGO1", 4)) return -1;
+	if (!(file_at = find_file(name, NULL)) || read_at(0, &head, 2048) || memcmp(head.h.id, "NGO1", 4)) return -1;
 	neo.cd = head.h.kind == 2; neo.ngh = head.h.ngh; neo.fix_kind = head.h.fix_kind; memcpy(neo.title, head.h.title, 48); neo.title[47] = 0;
 	return 0;
 }
@@ -91,21 +106,19 @@ int disc_load(void) {
 	return 0;
 }
 void disc_end(void) {                               /* the memory of a game is free again */
-	while (ask_out != ask_in) thd_sleep(5); mutex_lock(&busy); if (file >= 0) fs_close(file); file = -1; mutex_unlock(&busy);
+	while (ask_out != ask_in) thd_sleep(5);
 	u8 *gap = neo.ram, *end = gap + RAM_SIZE; if (neo.fix < gap || neo.fix >= end) free(neo.fix); if (neo.z80 < gap || neo.z80 >= end) free(neo.z80); if (neo.cd) free((void *)neo.pcm[0]);
-	free(neo.prog); free(block_at); free(tile_empty); free(room); free(room_of); free(page_in); free(used); neo.fix = neo.z80 = neo.prog = room = tile_empty = NULL; neo.pcm[0] = NULL; block_at = used = NULL; room_of = page_in = NULL; block_count = 0; real = 0;
+	free(neo.prog); free(block_at); free(tile_empty); free(room); free(room_of); free(page_in); free(used); neo.fix = neo.z80 = neo.prog = room = tile_empty = NULL; neo.pcm[0] = NULL; block_at = used = NULL; room_of = page_in = NULL; block_count = 0;
 }
 /* ---- change of the disc */
 int disc_drive(void) { int s, t; if (cdrom_get_status(&s, &t) < 0) return 2; return s == CD_STATUS_OPEN ? 1 : s == CD_STATUS_NO_DISC || s == CD_STATUS_BUSY || s == CD_STATUS_SEEKING || s == CD_STATUS_SCANNING ? 2 : 0; }
 void disc_changed(void) { mutex_lock(&busy); cdrom_reinit(); iso_reset(); mutex_unlock(&busy); }
-int disc_original(char *title) {                    /* does a Neo Geo CD lie in the drive? It has the file IPL.TXT and one session only */
-	static u8 b[2048] __attribute__((aligned(32))); int s, t; cd_toc_t toc; if (cdrom_get_status(&s, &t) < 0 || t == CD_GDROM || t == CD_CDDA || cdrom_read_toc(&toc, false) || TOC_CTRL(toc.entry[0]) != 4) return 0;
-	u32 first = TOC_LBA(toc.entry[0]); if (cdrom_read_sectors_ex(b, first + 16, 1, false) || memcmp(b + 1, "CD001", 5)) return 0;
-	u32 dir, size; memcpy(&dir, b + 158, 4); memcpy(&size, b + 166, 4); snprintf(title, 40, "Neo Geo CD: %.24s", b + 40); for (int i = strlen(title) - 1; i > 0 && title[i] == ' '; i--) title[i] = 0;
-	for (u32 k = 0; k < (size + 2047) / 2048 && k < 16; k++) { if (cdrom_read_sectors_ex(b, first + dir + k, 1, false)) return 0; for (u8 *p = b; p < b + 2048 && *p; p += *p) if (p[32] >= 7 && !memcmp(p + 33, "IPL.TXT", 7)) { real_at = first; return 1; } }
-	return 0;
+static u32 original_at;
+int disc_original(char *title) {                    /* does a Neo Geo CD lie in the drive itself? */
+	static cd_toc_t toc; int s, t; if (cdrom_get_status(&s, &t) < 0 || t == CD_GDROM || cdrom_read_toc(&toc, false) || TOC_CTRL(toc.entry[0]) != 4 || !find_file("IPL.TXT", title)) return 0;
+	original_at = TOC_LBA(toc.entry[0]); return 1;
 }
-int disc_open_original(void) { real = 1; memset(&head, 0, sizeof head); head.h.kind = 2; neo.cd = 1; neo.ngh = 0; neo.fix_kind = 0; for (int i = 0; i < 100; i++) head.h.music[i] = i; return 0; }
+int disc_open_original(void) { file_at = original_at - 1; memset(&head, 0, sizeof head); head.h.kind = 2; neo.cd = 1; neo.ngh = 0; neo.fix_kind = 0; for (int i = 0; i < 100; i++) head.h.music[i] = i; return 0; }
 int disc_fill(u32 keep) {                           /* keep: bytes that others still want */
 	if (neo.cd) return 0;
 	u32 from = PART(3).page, pages = head.h.pages - from; room_of = malloc(head.h.pages * 2); if (!room_of) return -1; memset(room_of, 255, head.h.pages * 2);
