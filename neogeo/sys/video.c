@@ -218,39 +218,26 @@ have:
 
 /* ---- sprites */
 typedef struct { s16 y0, y1; u8 tile, clipped; u8 v0, v1; } Part;      /* lines on the screen, tile in the column, rows of it */
-static Part part[80]; static int parts;
-static void add_part(int line, int n, int t, int v0, int v1, int top, int bottom) {
-	line &= 511; if (line + n > 512) line -= 512;     /* over the edge of the 512 lines */
-	if (line >= bottom || line + n <= top) return;
-	Part *p = part + parts++; p->tile = t; p->v0 = v0; p->v1 = v1; p->y0 = line; p->y1 = line + n; p->clipped = 0;
-	if (line < top || line + n > bottom) {           /* only a part of it is in this band */
-		int a = line < top ? top - line : 0, b = line + n > bottom ? bottom - line : n, h = v1 - v0;
-		p->y0 = line + a; p->y1 = line + b; p->clipped = 1;
-		if (h == n) { p->v1 = v0 + b; p->v0 = v0 + a; } else { p->v0 = v0 + (a * h + n / 2) / n; p->v1 = v0 + (b * h + n / 2) / n; if (p->v1 <= p->v0) p->v1 = p->v0 + 1; if (p->v1 > 16) p->v0 = 15, p->v1 = 16; }
-	}
-}
-/* the parts of a column of tiles: 256 lines from the top and the same from the bottom, both made smaller by the table */
+static Part part[264]; static int parts;
+/* The parts of a column of tiles between two lines. 256 lines of it count from the top and 256 from the bottom, both made smaller by the
+ * table; behind the end of the table its last line comes again and again, or all of it for columns of more than 32 tiles */
 static void make_parts(int y, int size, int v, int top, int bottom) {
-	const u8 *first = zoom_first[v]; const int up = 512 - y, high = size > 32 ? 512 : size * 16;
+	const u8 *first = zoom_first[v], *rows = zoom_rows[v]; const int up = 512 - y, high = size > 32 ? 512 : size * 16;
 	parts = 0;
-	if (size <= 32) {
-		for (int t = 0; t < 16; t++) {
-			int a = first[t], n = (t == 15 ? v + 1 : first[t + 1]) - a; if (a >= high) break;
-			if (n > 0) add_part(up + a, a + n > high ? high - a : n, t, 0, a + n > high ? (high - a) * 16 / n : 16, top, bottom);
+	for (int l = top; l < bottom; ) {
+		int d = (l - up) & 511; if (d >= high) { l += 512 - d; continue; }
+		int side = d >> 8, p = side ? 511 - d : d, end = side ? 512 : 256, turned = side; if (end > high) end = high; end += l - d; if (end > bottom) end = bottom;
+		Part *q = part + parts++;
+		if (p > v) {
+			if (size <= 32) { int n = side ? p - v : 512; q->tile = 15 + side; q->v0 = side ? 0 : 15; q->v1 = q->v0 + 1; q->clipped = 1; q->y0 = l; l = l + n < end ? l + n : end; q->y1 = l; continue; }
+			p %= 2 * v + 2; if (p > v) { p = 2 * v + 1 - p; turned ^= 1; }
 		}
-		if (v < 255 && v + 1 < high) add_part(up + v + 1, (high < 256 ? high : 256) - v - 1, 15, 15, 16, top, bottom);      /* its last line again and again */
-		for (int t = 15; t >= 0 && high > 256; t--) {
-			int a = first[t], n = (t == 15 ? v + 1 : first[t + 1]) - a, r = 512 - a - n; if (r >= high) break;
-			if (n > 0) add_part(up + r, r + n > high ? high - r : n, 31 - t, 0, r + n > high ? (high - r) * 16 / n : 16, top, bottom);
+		int t = rows[p] >> 4, a = first[t], n = (t == 15 ? v + 1 : first[t + 1]) - a, in = turned ? a + n - 1 - p : p - a, to = l - in + n < end ? l - in + n : end;
+		q->tile = turned ? 31 - t : t; q->y0 = l; q->y1 = to; q->v0 = 0; q->v1 = 16; q->clipped = in || to - l < n;
+		if (q->clipped) {
+			int out = in + to - l; if (n == 16) { q->v0 = in; q->v1 = out; } else { q->v0 = (in * 16 + n / 2) / n; q->v1 = (out * 16 + n / 2) / n; if (q->v1 <= q->v0) q->v1 = q->v0 + 1; if (q->v1 > 16) q->v0 = 15, q->v1 = 16; }
 		}
-		if (v < 255 && high > 256) { int n = 255 - v; if (256 + n > high) n = high - 256; add_part(up + 256, n, 16, 0, 1, top, bottom); }
-		return;
-	}
-	for (int side = 0; side < 2; side++) for (int base = 0; base < 256; base += 2 * (v + 1)) for (int back = 0; back < 2; back++) for (int t = 0; t < 16; t++) {
-		int a = first[t], n = (t == 15 ? v + 1 : first[t + 1]) - a; if (n <= 0) continue;
-		int p = base + (back ? 2 * (v + 1) - a - n : a), k = n; if (p >= 256) continue; if (p + k > 256) k = 256 - p;
-		int turned = side ^ back;                    /* the lower half of the map */
-		if (parts < 78) add_part(up + (side ? 512 - p - k : p), k, turned ? 31 - t : t, 0, 16, top, bottom);
+		l = to;
 	}
 }
 void gfx_sprites(int top, int bottom) {

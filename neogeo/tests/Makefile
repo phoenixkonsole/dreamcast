@@ -20,3 +20,7 @@ $(B)/c68k_ini.inc: $(Y)/c68k/gen68k.c
 	cc -w -DC68K_GEN -I$(Y) -o $(B)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
 	cd $(B) && ./gen68k >/dev/null
 .PHONY: all
+parts: $(B)/c68k_ini.inc
+	sed -n '/^static void make_parts/,/^}/p' ../sys/video.c > $(B)/parts.inc
+	cc $(F) -I$(B) -o $(B)/parts parts.c ../sys/draw.c && $(B)/parts
+.PHONY: parts

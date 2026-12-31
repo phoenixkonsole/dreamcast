@@ -19,13 +19,21 @@ void lspc_catch_up(int s, int f) {
 	if (s > neo.sprites_y) { gfx_sprites(neo.sprites_y, s); neo.sprites_y = s; neo_stats.bands++; }
 	if (f > neo.fix_y) { gfx_fix(neo.fix_y, f); neo.fix_y = f; }
 }
-#define SPRITES_CHANGE() do { if (neo.raster && neo.line - 6 > neo.sprites_y && neo.line < 248) lspc_catch_up(neo.line - 6, neo.fix_y); } while (0)
+/* Many programs still write the next picture while this one is shown. The console shows such a picture half done; here it is drawn at the end
+ * and whole, that also saves much time. Only where the same value changes twice within one picture, some lines apart, it is an effect
+ * that needs the picture in bands */
+static u16 seen[0x600 + 256]; static u8 period; static int split[2];      /* sprites and letters; colours */
+static inline void change(int i) {
+	int l = neo.line >> 1, was = seen[i]; if (was >> 8 == period && neo.line > TOP && neo.line < BOTTOM && (l - (was & 255) > 2 || l < (was & 255))) split[i >= 0x600] = 90; seen[i] = period << 8 | l;
+}
+#define SPRITES_CHANGE() do { if (split[0] && neo.raster && neo.line - 6 > neo.sprites_y && neo.line < 248) lspc_catch_up(neo.line - 6, neo.fix_y); } while (0)
 #define ALL_CHANGE() do { if (neo.raster && neo.line - 8 > neo.fix_y && neo.line < 248) lspc_catch_up(neo.line - 8, neo.line - 8); } while (0)
 
 void vram_write(u32 v) {
 	u32 a = neo.at; v &= 0xFFFF;
 	if (a < 0x8800 && neo.vram[a] != v) {
-		if (neo.raster) { if (a < 0x7000 || a >= 0x8000) SPRITES_CHANGE(); else ALL_CHANGE(); }
+		if (neo.raster) { if (a < 0x7000 || a >= 0x8000) SPRITES_CHANGE(); else if (split[0]) ALL_CHANGE(); }
+		if (a >= 0x8000 && a < 0x8600) change(a - 0x8000);
 		neo.vram[a] = v;
 	}
 	neo.at = ((a + neo.mod) & 0x7FFF) | (a & 0x8000);
@@ -59,7 +67,7 @@ static u32 lspc_read(u32 a) {
 static void pal_write(u32 i, u32 v) {
 	u16 *p = &neo.pal[neo.palbank][i & 4095];
 	if (*p == (u16)v) return;
-	if (neo.raster) ALL_CHANGE();
+	change(0x600 + (i >> 4 & 255)); if (split[1]) ALL_CHANGE();
 	*p = v; neo_stats.pal++; pal_version[neo.palbank][i >> 4 & 255]++;
 }
 
@@ -271,7 +279,7 @@ void neo_frame(void) {
 	for (int s = 0; s < LINES; s++) {
 		neo.line = s;
 		if (s == 8 && neo.aa_timer-- == 0) { neo.aa = (neo.aa + 1) & 7; neo.aa_timer = neo.aa_speed; }
-		if (s == 248) { lspc_catch_up(BOTTOM, BOTTOM); gfx_end(); if (neo.timer_on & 0x40) neo.timer = neo.timer_set; }
+		if (s == 248) { period++; for (int i = 0; i < 2; i++) if (split[i]) split[i]--; lspc_catch_up(BOTTOM, BOTTOM); gfx_end(); if (neo.timer_on & 0x40) neo.timer = neo.timer_set; }
 		if (s == 249) { neo.irq |= 4; cpu_irq(0); }
 		int left = LINE_CYCLES;
 		while (neo.timer > 0 && neo.timer * 2 <= left) {
