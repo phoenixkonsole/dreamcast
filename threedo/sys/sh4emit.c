@@ -15,7 +15,7 @@ far:
 #include <arch/cache.h>
 void sh_flush(void *from, void *to) {
     uintptr_t a = (uintptr_t)from & ~31, n = (uintptr_t)to - a;
-    dcache_flush_range(a, n); icache_flush_range(a, n);
+    dcache_wback_range(a, n); icache_sync_range(a, n);
 }
 #else
 #include <sys/syscall.h>

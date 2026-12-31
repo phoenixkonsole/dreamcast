@@ -128,6 +128,8 @@ typedef enum cdrom_read_id_payload_offset_e
   https://github.com/trapexit/portfolio_os/blob/master/src/app/oper/xbusdevice.c#L1164-L1175
   https://github.com/trapexit/portfolio_os/blob/master/src/filesystem/includes/cdrom.h#L411-L416
 */
+int (*opera_cdrom_sector_there)(uint32_t lba);
+
 static const cdrom_persona_t g_CDROM_PERSONA =
   {
     CDROM_PERSONA_NAME_NATIVE_MEI,             /* name */
@@ -1130,6 +1132,12 @@ cdrom_data_load_next_if_ready(cdrom_device_t *cd_)
       if(wait_cycles > g_CDROM_STATE.data.max_wait_cycles)
         g_CDROM_STATE.data.max_wait_cycles = wait_cycles;
 
+      cd_->poll &= ~POLDT;
+      return;
+    }
+
+  if((opera_cdrom_sector_there != NULL) && !opera_cdrom_sector_there(cd_->current_sector))
+    {
       cd_->poll &= ~POLDT;
       return;
     }

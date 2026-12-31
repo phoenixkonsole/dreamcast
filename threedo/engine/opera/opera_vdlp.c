@@ -39,6 +39,8 @@ static vdlp_renderer_t      g_RENDERER     = NULL;
 static uint32_t             g_FLAGS        = VDLP_FLAG_NONE;
 static vdlp_pixel_format_e  g_PIXEL_FORMAT = VDLP_PIXEL_FORMAT_RGB565;
 
+static uint32_t             g_CHANGES;
+
 static const uint32_t PIXELS_PER_LINE_MODULO[8] =
   {320, 384, 512, 640, 1024, 320, 320, 320};
 
@@ -176,6 +178,7 @@ vdlp_process_vdl_entry(void)
   if(!g_VDLP.next_vdl)
     return;
 
+  g_CHANGES++;
   g_VDLP.curr_vdl = g_VDLP.next_vdl;
   entry = vram_read32(g_VDLP.curr_vdl);
 
@@ -852,6 +855,27 @@ _forced_transfer_line(vdlp_t const *state_)
 }
 
 
+void (*opera_vdlp_line_hook)(struct opera_vdlp_line_s const *line);
+
+static
+void
+vdlp_line_out(int const line_)
+{
+  struct opera_vdlp_line_s l;
+
+  l.src        = bitmap_dma_enabled() ? (uint32_t const*)&VRAM[g_VDLP.curr_bmp & VRAM_SIZE_MASK & ~3] : NULL;
+  l.low        = ((g_VDLP.curr_bmp & 2) != 0);
+  l.width      = PIXELS_PER_LINE_MODULO[g_VDLP.clut_ctrl.cdcw.fba_incr_modulo];
+  l.y          = line_ - opera_region_start_scanline();
+  l.bypass     = g_VDLP.disp_ctrl.dcw.clut_bypass;
+  l.clut[0]    = g_VDLP.clut_r;
+  l.clut[1]    = g_VDLP.clut_g;
+  l.clut[2]    = g_VDLP.clut_b;
+  l.background = g_VDLP.bg_color.raw;
+  l.changes    = g_CHANGES;
+  opera_vdlp_line_hook(&l);
+}
+
 /*
   See ppgfldr/ggsfldr/gpgfldr/2gpgb.html for details on the frame
   buffer layout.
@@ -883,7 +907,12 @@ opera_vdlp_process_line(int line_)
     }
 
   if(visible_scanline(line_))
-    g_RENDERER();
+    {
+      if(opera_vdlp_line_hook)
+        vdlp_line_out(line_);
+      else
+        g_RENDERER();
+    }
 
   g_VDLP.prev_bmp = ((g_VDLP.clut_ctrl.cdcw.prev_fba_tick) ?
                      tick_fba(g_VDLP.prev_bmp) : g_VDLP.curr_bmp);

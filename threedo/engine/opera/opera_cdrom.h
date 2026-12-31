@@ -298,6 +298,9 @@ struct cdrom_device_s
 
 typedef struct cdrom_device_s cdrom_device_t;
 
+/* Port: is this sector in memory already? If not, the drive of the 3DO simply takes longer. */
+extern int (*opera_cdrom_sector_there)(uint32_t lba);
+
 void    opera_cdrom_init(cdrom_device_t *cd_);
 void    opera_cdrom_media_load(cdrom_device_t *cd_);
 void    opera_cdrom_media_eject(cdrom_device_t *cd_);
