@@ -1572,7 +1572,8 @@ static SMALL void skip_ahead(int i, int want, int likely_) {      /* the jump at
 		for (int k = i + 1; k < to; k++) if (ins[k].skip > to) to = ins[k].skip;
 		for (int k = from; k < to; k++) { w |= ins[k].w; if (!ins[k].k && (ins[k].op >> 26) == 0 && (ins[k].op & 56) == 24) mac = 1; if (ins[k].op >> 26 == 0 && ((ins[k].op & 63) == 17 || (ins[k].op & 63) == 19)) mac = 1; }
 		w &= q.konst; EACH(k, w) { if (host[k] >= 0) use(k, 0); else write_back(BIT(k)); q.konst &= ~BIT(k); }
-		*j = q; joins[n].cu1 = cu1_known; if (mac && (q.mac == 2 || q.mac == 4)) j->mac = q.mac == 2 ? 1 : 0;
+		*j = q; if (likely_) j->none &= ~ins[i + 1].w;    /* it is only done below */
+		joins[n].cu1 = cu1_known; if (mac && (q.mac == 2 || q.mac == 4)) j->mac = q.mac == 2 ? 1 : 0;
 	}
 	cu1_known &= joins[n].cu1; joins[n].cu1 = cu1_known;
 	if (want == 3) { if (likely_) translate(i + 1); join_order(n); int m = joins[n].n++; joins[n].from[m].far = 1; joins[n].from[m].at = o; E(0xA000); NOP(); return; }
