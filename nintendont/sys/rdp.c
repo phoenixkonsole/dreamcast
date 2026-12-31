@@ -908,6 +908,7 @@ static void fill(u32 *p, u32 f, u32 n) {
 	}
 	for (; n; n--) *p++ = f;
 }
+static struct { u32 at, n, line, f; } full[4];      /* pictures that were filled in memory, too */
 void rdp_rect(int x0, int y0, int x1, int y1) {
 	stats.rects++;
 	int whole = CYCLE >= 2; if (whole) { x1 = (x1 & ~3) + 4; y1 = (y1 & ~3) + 4; x0 &= ~3; y0 &= ~3; }
@@ -925,7 +926,7 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 			u32 n = (u32)rdp.cimg.width * ((y1 + 3) >> 2) * (rdp.cimg.siz == 3 ? 4 : 2), f = rdp.fill;
 			/* what is there already stays, as long as nothing was drawn into it: also when it was filled further down. Not with another colour: some show the memory as it is */
 			const u32 line = (u32)rdp.cimg.width * (rdp.cimg.siz == 3 ? 4 : 2);
-			static struct { u32 at, n, line, f; } full[4]; static int turn; int k = 0; while (k < 4 && (full[k].at != rdp.cimg.addr || full[k].line != line)) k++;
+			static int turn; int k = 0; while (k < 4 && (full[k].at != rdp.cimg.addr || full[k].line != line)) k++;
 			if (rdp.cimg.addr + n <= rdram_size) {
 				if (k == 4) { k = turn++ & 3; full[k].at = rdp.cimg.addr; full[k].line = line; full[k].n = 0; }
 				if (full[k].n < n || full[k].f != f || something(rdp.cimg.addr, n, line, f)) { fill(&RAM32(rdp.cimg.addr), f, n >> 2); if (full[k].f != f || full[k].n < n) full[k].n = n; full[k].f = f; }
@@ -1507,7 +1508,9 @@ void rdp_vi(void) {
 	if (stats.shown && quiet < 4 && !by_program) return;
 	static int put_off; if (by_program && draw_late() && ++put_off < 6) return; put_off = 0;     /* late all the time: now and then all the same */
 	int k = drawn_at(start); if (k >= 0 && !by_program && (quiet & 15) != 10) return;      /* this takes a while */
-	int other; u32 sum = look_at(start, span, 0, &other);
+	u32 but = 0; if (!by_program) for (int i = 0; i < 4; i++) if (full[i].n && full[i].f & 0xFFFEFFFE && start + 4 * line >= full[i].at && start < full[i].at + 4 * line) but = full[i].f;
+	int other; u32 sum = look_at(start, span, but, &other);
+	if (but && !other) return;                       /* only what the RDP filled it with, for a fade perhaps: what was drawn on that never comes here */
 	if (sum == picture_sum && by_program) return;
 	if (k >= 0) { if (!by_program && sum == drawn[k].sum) return; drawn[k].sum = sum; }
 	picture(start, bytes == 4 ? 3 : 2, w, h, stride, 0, 0); picture_sum = sum; by_program = 1;
