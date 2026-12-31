@@ -16,7 +16,7 @@ The full version of Doom 3 builds again, and two new games.
 - **Sega Saturn emulator:** Sega Rally stayed black when its image had no music tracks. The creator now finds the CUE or CCD file beside a chosen BIN, IMG or ISO file, and says so when there are no music tracks
 - **Sega Saturn emulator:** the demo of Burning Rangers holds full speed 92 instead of 67 % of the time, and Fighting Vipers is faster. Equal pictures are not drawn twice any more, which helps many games with 20 or 30 pictures a second
 - **Nintendo 64 emulator (Nintendon't):** the sound programs of seven more games run as code of the Dreamcast. Three games show 22 instead of 5, 33 instead of 12 and 25 instead of 8 pictures a second at their start. Many games need a little less computing time, and changes of scene and loading are faster. The sky was missing in some games. In others there was a frame at the edge of the picture, hidden parts shone through and lines were missing. Two racing games that share a graphics program run about twice as fast, but not at full speed everywhere. Not all games reach full speed
-- **Sonic Heroes:** the repository has a converter for the files of the PC version and a viewer with motions, things in the level, sky, shadows and stereo music. It is no playable game and not in the creator
+- **Sonic Heroes:** the repository has a converter for the files of the PC version and a viewer with motions, things in the level, sky, shadows and stereo music. One can walk through a level there, with rings, boxes and enemies. It is no complete game and not in the creator
 
 ### Please note
 
@@ -35,7 +35,7 @@ The full version of Doom 3 builds again, and two new games.
 - **Saturn-Emulator:** Sega Rally blieb schwarz, wenn das Image keine Musikspuren hatte. Der Creator findet jetzt die CUE- oder CCD-Datei neben einer gewählten BIN-, IMG- oder ISO-Datei und sagt es, wenn Musikspuren fehlen
 - **Saturn-Emulator:** Die Demo von Burning Rangers hält 92 statt 67 % der Zeit das volle Tempo, und Fighting Vipers ist schneller. Gleiche Bilder werden nicht mehr doppelt gezeichnet, das hilft vielen Spielen mit 20 oder 30 Bildern je Sekunde
 - **Nintendo-64-Emulator (Nintendon't):** Die Tonprogramme von sieben weiteren Spielen laufen als Code der Dreamcast. Drei Spiele zeigen am Anfang 22 statt 5, 33 statt 12 und 25 statt 8 Bilder je Sekunde. Viele Spiele brauchen etwas weniger Rechenzeit, Szenenwechsel und Laden gehen schneller. In manchen Spielen fehlte der Himmel. In anderen gab es einen Rahmen am Bildrand, verdeckte Teile schienen durch, und Linien fehlten. Zwei Rennspiele mit demselben Grafikprogramm laufen gut doppelt so schnell, aber nicht überall mit vollem Tempo. Nicht alle Spiele erreichen das volle Tempo
-- **Sonic Heroes:** Im Repository liegen ein Konverter für die Dateien der PC-Version und ein Betrachter mit Bewegungen, Dingen im Level, Himmel, Schatten und Stereomusik. Es ist kein spielbares Spiel und nicht im Creator
+- **Sonic Heroes:** Im Repository liegen ein Konverter für die Dateien der PC-Version und ein Betrachter mit Bewegungen, Dingen im Level, Himmel, Schatten und Stereomusik. Darin kann man durch ein Level laufen, mit Ringen, Kisten und Gegnern. Es ist kein vollständiges Spiel und nicht im Creator
 
 ### Bitte beachten
 

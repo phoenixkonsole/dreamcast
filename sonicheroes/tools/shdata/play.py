@@ -1,0 +1,117 @@
+"""What it takes to run through a level: the team, what it throws and what comes of a hit. (c) 2026 Pascal Papara, GPL v3.
+
+TEAM.SHM, TEAM.SHN: the models and the motions of the three, the models of attacks and shots; "ef 00", "ef 01" ...: squares with the pictures of cmn_ptcl.bin,
+"it 1", "it 2" ...: those of what is in the boxes; "shade": the shadow under the feet.
+TEAM.SHP, little end first: SHP1, u32 colours, numbers of each, sprays, motions of each; then
+  colours  u16 (0-31: red, 32-1023: green, 1024-32767: blue) once through the rainbow, in even steps, then zeros up to 4 bytes
+  numbers  f32 for Sonic, Tails, Knuckles: see NUMBERS; all speeds are units in 1/60 s
+  sprays   those of cmn_ptcl.bin in their order, then the one of a ring that is taken; see objects.py
+  motions  u16 number in TEAM.SHN + 1 for each of MOTIONS, for the three and for the tails of Tails, then zeros up to 4 bytes
+The colours and the numbers are read from the program of the player's own game; where it cannot be read (it may be packed), RAINBOW and FALLBACK are close to them."""
+import re
+import struct
+
+import numpy as np
+
+from . import bank, motion, objects
+
+NUMBERS = """ticks a jump may be held, , , , top speed, , jump, , slides, jogs from, runs from, rushes from, crashes from, dash, more while held, faster a tick, in the air, slower, brake,
+ in the air, drag, , , , friction, , , , wide, high, weight, eyes, middle"""
+FALLBACK = [[60, 2, 32, 32, top, .6, 1.66, 3, .2, .46, 1.39, 2.3, 3.7, 5.09, .076, quick, .035, -.07, -.16, -.15, -.028, -.008, -.01, -.4, -.25, -.8, -.6, .3, 4, 10, .08, 7, 5.4]
+            for top, quick in ((6, .1), (2.5, .05), (2, .07))]
+KEY = struct.pack("<6f", .46, 1.39, 2.3, 3.7, 5.09, .076)                  # where they are: the steps from jogging to dashing are the same for all
+RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
+           (4, 26, 31), (10, 22, 31))
+STEPS = 90
+MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly glind break_a".split()
+OTHER = {"so": {"dam_a": "dam_mid_a", "atc": "pow_rot", "fly": "fly_idle"}, "ta": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_bomb", "fly": "fly_slow"},
+         "kn": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_01", "fly": "fly_glind"}}
+WHO = ("so", "sn", "sonic_locator"), ("ta", "ta", "tails_locator"), ("kn", "kn", "knuckles_locator")
+TAILS, S = "ta_sippo", objects.Spray
+SHOW = {objects.COMMON: "ef_barrier ef_bomb ef_chrball ef_chrball2 ef_chrball3 ef_dush ef_fdunk_fire ef_fdunk_hita ef_fdunk_hitb ef_tornado ef_tornade ef_tornadeb ef_tornado_ring ef_tshoot_main "
+        "ef_tshoot_sub ef_tshoot_hita ef_tshoot_hitb obj_ring obj_boxc_x obj_boxc_y obj_boxc_z".split(),
+        "en_common.one": ["en_ef_canshot", "en_ef_canfire", "en_powcore"]}
+NEEDED = [f"playmodel/{k}_{x}.one" for k, _, _ in WHO for x in ("dff", "anm")]
+
+
+def rainbow(program):
+    """the table in a program: STEPS colours, each close to the one before, that go once through the rainbow; None: there is none"""
+    for at in (0, 1):
+        if len(program) < at + 2 * STEPS:
+            break
+        v = np.frombuffer(program, "<u2", (len(program) - at) // 2, at)
+        c = np.stack([v & 31, v >> 5 & 31, v >> 10 & 31], 1).astype("i1")
+        near = np.r_[False, np.abs(np.diff(c, axis=0)).max(1) <= 3] & (c.max(1) >= 24)
+        edges = np.flatnonzero(np.diff(np.r_[0, near, 0]))
+        for a, b in zip(edges[::2], edges[1::2]):
+            part = c[a - 1:b]
+            if STEPS <= len(part) <= STEPS + 4 and all((part[:, i] <= 8).any() and (part[:, i] == 31).any() for i in range(3)):
+                return [int(x) & 0x7fff for x in v[a - 1:a - 1 + STEPS]]
+    return None
+
+
+def numbers(program):
+    """three rows of numbers for the player from a program, or None"""
+    at = program.find(KEY)
+    if at < 36 or at + 24 + 23 * 4 + 264 > len(program):
+        return None
+    rows = [list(struct.unpack_from("<i32f", program, at - 36 + 132 * i)) for i in range(3)]
+    return rows if all(all(np.isfinite(r)) and max(map(abs, r)) < 1000 and r[28] > 0 for r in rows) else None
+
+
+def own_rainbow():
+    k = np.array(RAINBOW + RAINBOW[:1], float)
+    at = np.arange(STEPS) * len(RAINBOW) / STEPS
+    c = np.rint(np.stack([np.interp(at, np.arange(len(k)), k[:, i]) for i in range(3)], 1)).astype(int)
+    return [int(r | g << 5 | b << 10) for r, g, b in c]
+
+
+def team(files, sets, pictures, named, spark, shade, run=map, limit=256):
+    """models, motions, numbers, missing pictures, what was read from the program. sets: archive -> convert.Set; named, spark, shade: those of convert.py"""
+    have, parts, moves, row = dict(pictures), [], [], {}
+    for k, short, model in WHO:
+        s, a = sets(f"playmodel/{k}_dff.one"), sets(f"playmodel/{k}_anm.one")
+        have.update(s.pictures)
+        parts.append((model, s.parts(model)))
+        own = dict(a.motions())
+        for m in MOTIONS:
+            n = f"{short}_{OTHER[k].get(m, m)}"
+            if n in own:
+                row[k, m] = len(moves) + 1
+                moves.append((n, own[n]))
+        if k == "ta":
+            parts.append((TAILS, s.parts(TAILS)))
+            for m in MOTIONS:                           # jump_a: jump_ta_a
+                n = "ta_" + (re.sub(r"_([a-e])$", r"_ta_\1", OTHER[k].get(m, m)) if re.search(r"_[a-e]$", m) else OTHER[k].get(m, m) + "_ta")
+                if n in own:
+                    row["tail", m] = len(moves) + 1
+                    moves.append((n, own[n]))
+    names = set(files.names())
+    for archive, models in SHOW.items():
+        if archive in names:
+            s = sets(archive)
+            have.update(s.pictures)
+            parts += [(m, s.parts(m)) for m in models if m + ".dff" in s.items]
+    sprays = []
+    if "cmn_ptcl.bin" in names:
+        data = files.read("cmn_ptcl.bin")
+        sprays = [objects.Spray.read(data, i) for i in range(len(data) // 128)]
+    sprays.append(objects.Spray(first=0, last=15, times=1, many=(2, 0), flags=S.LIFE | S.ANY | S.MIRROR, life=(18, 0), roll=(0, 65535, 300, 200), step=(.5, 0.), size=(7.5, 1.5, -.3, 0.),
+                                most=2, pic="ef_uv00", how=S.LIGHT))
+    b = bank.Bank(have, limit, 1e9)
+    for n, p in parts:
+        b.add(n, *named(p))
+    for i, s in enumerate(sprays):
+        b.add(f"ef {i:02x}", *named(spark(s.pic, s.how)))
+    for i, n in enumerate(objects.ITEMS):
+        b.add(f"it {i + 1}", *named(spark(n, S.CLEAR)))
+    b.add("shade", *named(shade("eff_sdw1", 11, 11)))
+    colours = speeds = None
+    for p in files.programs():
+        colours, speeds = colours or rainbow(p), speeds or numbers(p)
+    found = colours is not None, speeds is not None
+    colours, speeds = colours or own_rainbow(), speeds or FALLBACK
+    table = [row.get((k, m), 0) for k in ("so", "ta", "kn", "tail") for m in MOTIONS]
+    data = b"SHP1" + struct.pack("<4I", len(colours), len(speeds[0]), len(sprays), len(MOTIONS)) + struct.pack(f"<{len(colours)}H", *colours) + bytes(len(colours) % 2 * 2)
+    data += b"".join(struct.pack("<33f", *r) for r in speeds) + b"".join(s.write(len(parts) + i) for i, s in enumerate(sprays)) + struct.pack(f"<{len(table)}H", *table)
+    return b.write(run), motion.write(moves), data, b.missing, found

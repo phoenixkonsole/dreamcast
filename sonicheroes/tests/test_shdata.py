@@ -1,6 +1,7 @@
 """python -m pytest sonicheroes/tests; with HEROES=installer of the demo or folder of the game also against the real files"""
 import io
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, motion, objects, rw, sound  # noqa: E402
+from shdata import archive, bank, collision, convert, motion, objects, play, rw, sound  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -224,10 +225,7 @@ def test_shadows_lie_on_the_ground():
     ring, dark = t.parts
     assert dark.shadow and abs(dark.numbers[0] - .88) < 1e-3 and dark.numbers[1] == 300
     assert np.allclose(dark.matrix[1, :3], up) and np.allclose(dark.matrix[3, :3], np.array((0, 20, 20)) + .4 * np.array(up))
-    assert np.allclose(dark.numbers[2:5], np.minimum(np.array(objects.SHADE) / (.8, .75, .66), 1))
-    t.parts = t.parts[:1]
-    objects.shadows([t], under, lambda *_: (.5, 1, .92))      # what the game takes away, as a part of what is there
-    assert np.allclose(t.parts[1].numbers[2:5], (1, .6, .5))
+    assert np.allclose(dark.numbers[2:5], objects.SHADE)
     assert len(convert.shade("sd_e_sc", 12, 12)[0]) == 2
 
 
@@ -235,11 +233,36 @@ def test_sparks():
     head = bytes([0x11, 255, 3, 2, 8, 15, 0x40, 1, 10, 20, 30, 40, 1, 2, 255, 0])
     raw = head + struct.pack(">8hI4h15f", 5, 20, 30, 4, 900, 0, -50, 0, 4, 1, 2, 3, 4, *range(15)).ljust(88, b"\0") + b"EF_x"
     s = objects.Spray.read(bytes(128) + raw.ljust(128, b"\0"), 1)
-    assert (s.form, s.sheet, s.many, s.first, s.last, s.wait, s.most, s.life) == (1, 1, (3, 2), 8, 15, 5, 20, (30, 4)) and s.flags == 0x4001 and s.pic == "ef_x" and s.add
+    assert (s.form, s.sheet, s.many, s.first, s.last, s.wait, s.most, s.life) == (1, 1, (3, 2), 8, 15, 5, 20, (30, 4)) and s.flags == 0x4001 and s.pic == "ef_x" and s.how == s.LIGHT
     assert s.keep == .9 and s.fall == -.05 and s.change == (1, 2, -1, 0) and s.roll == (1, 2, 3, 4) and s.box == (2, 3, 4) and s.size == (11, 12, 13, 14)
     assert len(s.write(7)) == 144 and struct.unpack_from("<3H", s.write(7)) == (7, 1, 2)
     with pytest.raises(ValueError):
         objects.Spray.read(raw, 1)
+
+
+def test_shadows_under_the_feet():
+    t = objects.Thing(0, (0, 20, 0), (0, 0, 0), 0, 0x15, 0x10, 0, 1000, struct.pack(">4B2h2f", 0, 0, 1, 0, 50, 30, 60, 0).ljust(32, b"\0"))
+    objects.show([t], 1)
+    objects.shadows([t], lambda at: (at[1] - 5, np.array((0, 1., 0))))
+    body, *feet = [p for p in t.parts if p.shadow]
+    assert body.bone == 0 and [p.bone for p in feet] == [1106, 1108] and all(p.model[2] == (4, 4) for p in feet)
+    assert len({round(float(p.matrix[3, 1]), 3) for p in (body, *feet)}) == 3       # they do not lie in one another
+
+
+def test_numbers_of_the_program():
+    """invented tables in an invented program are found, and nothing in noise"""
+    noise = np.random.default_rng(3).integers(0, 256, 1 << 18, np.uint8).tobytes()
+    assert play.rainbow(noise) is None and play.numbers(noise) is None and play.rainbow(b"") is None and play.numbers(bytes(5000)) is None
+    colours = play.own_rainbow()
+    assert len(colours) == play.STEPS and max(colours) < 1 << 15
+    wheel = np.rint(np.clip(np.abs((np.arange(play.STEPS)[:, None] / 15 + (0, 4, 2)) % 6 - 3) - 1, 0, 1) * 31).astype(int)
+    colours = [int(a | b << 5 | c << 10) for a, b, c in wheel]
+    rows = [[7] + [float(i + k) for i in range(8)] + list(struct.unpack("<6f", play.KEY)) + [.5] * 18 for k in range(3)]
+    data = noise[:1001] + struct.pack(f"<{len(colours)}H", *colours) + noise[:777] + b"".join(struct.pack("<i32f", *r) for r in rows) + noise[:999]
+    assert play.rainbow(data) == colours
+    got = play.numbers(data)
+    assert np.allclose(got, rows) and [len(r) for r in play.FALLBACK] == [33] * 3
+    assert play.numbers(data[:-990 - 132]) is None      # cut off
 
 
 def test_pawns_stay_on_the_ground():
@@ -423,4 +446,20 @@ def test_real_things(files):
         assert r[12] or t.what in objects.HIDDEN or t.flags & 4
     for i in range(parts):
         p = struct.unpack_from("<8H", what, 32 + 72 * n + 92 * i)
-        assert p[0] + p[2] <= models and p[1] < models and max(p[3:5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
+        assert p[0] + p[2] <= models and p[1] < models and max(p[3:4 if p[7] else 5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
+
+
+@real
+def test_real_team(files):
+    """all three can do everything, and nothing in the file points beyond its end"""
+    models, moves, data, missing, found = convert.team(files, {n: p for f in files.names() if re.fullmatch(r"(textures|playmodel)/(?!s\d\d).*\.txd", f) for n, p in rw.pictures(files.read(f)).items()})
+    count = len(read_bank(models))
+    colours, numbers, sprays, motions = struct.unpack_from("<4I", data, 4)
+    at = 20 + 2 * (colours + colours % 2)
+    assert data[:4] == b"SHP1" and (colours, numbers, motions) == (play.STEPS, 33, len(play.MOTIONS)) and set(missing) <= {"ef_solid"}
+    assert len(data) == at + 3 * 132 + 144 * sprays + 8 * motions
+    assert all(struct.unpack_from("<H", data, at + 396 + 144 * i)[0] < count for i in range(sprays))
+    table = np.frombuffer(data, "<u2", 4 * motions, len(data) - 8 * motions).reshape(4, -1)
+    assert table.max() == struct.unpack_from("<I", moves, 4)[0] and (table[:3] > 0).mean() > .9
+    speeds = np.frombuffer(data, "<f4", 99, at).reshape(3, 33)
+    assert (speeds[:, 4] > 1).all() and speeds[0, 4] >= speeds[1:, 4].max()
