@@ -257,7 +257,7 @@ def test_numbers_of_the_program():
     assert len(colours) == play.STEPS and max(colours) < 1 << 15
     wheel = np.rint(np.clip(np.abs((np.arange(play.STEPS)[:, None] / 15 + (0, 4, 2)) % 6 - 3) - 1, 0, 1) * 31).astype(int)
     colours = [int(a | b << 5 | c << 10) for a, b, c in wheel]
-    rows = [[7] + [float(i + k) for i in range(8)] + list(struct.unpack("<6f", play.KEY)) + [.5] * 18 for k in range(3)]
+    rows = [[7] + [float(i + k) for i in range(8)] + [.5, 1, 2, 4, 8, .25] + [.5] * 18 for k in range(3)]
     data = noise[:1001] + struct.pack(f"<{len(colours)}H", *colours) + noise[:777] + b"".join(struct.pack("<i32f", *r) for r in rows) + noise[:999]
     assert play.rainbow(data) == colours
     got = play.numbers(data)
@@ -526,6 +526,7 @@ def test_real_team(files):
     assert all(struct.unpack_from("<H", data, at + 396 + 144 * i)[0] < count for i in range(sprays))
     table = np.frombuffer(data, "<u2", 4 * motions, len(data) - 8 * motions).reshape(4, -1)
     assert table.max() == struct.unpack_from("<I", moves, 4)[0] and (table[:3] > 0).mean() > .9
+    assert any(play.numbers(p) for p in files.programs())
     speeds = np.frombuffer(data, "<f4", 99, at).reshape(3, 33)
     assert (speeds[:, 4] > 1).all() and speeds[0, 4] >= speeds[1:, 4].max()
 
