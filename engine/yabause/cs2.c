@@ -379,11 +379,11 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *sh, u32 addr) {
                      if (Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
                      {
                         // Transfer Data
-                        const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+                        const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
 
-                        if (Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans] == NULL)
+                        if (Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] == NULL)
                         {
-                           CDLOG("cs2\t: datatranspartition->block[Cs2Area->datanumsecttrans] was NULL");
+                           CDLOG("cs2\t: datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] was NULL");
                            return 0;
                         }
 #ifdef WORDS_BIGENDIAN
@@ -397,7 +397,7 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *sh, u32 addr) {
                         Cs2Area->datatransoffset += 4;
 
                         // Make sure we're not beyond the sector size boundary
-                        if (Cs2Area->datatransoffset >= Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size)
+                        if (Cs2Area->datatransoffset >= Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size)
                         {
                            Cs2Area->datatransoffset = 0;
                            Cs2Area->datanumsecttrans++;
@@ -464,11 +464,11 @@ void FASTCALL Cs2WriteLong(SH2_struct *sh, u32 addr, u32 val) {
             if (Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
             {
                // Transfer Data
-               const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+               const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
 
-               if (Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans] == NULL)
+               if (Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] == NULL)
                {
-                  CDLOG("cs2\t: datatranspartition->block[Cs2Area->datanumsecttrans] was NULL");
+                  CDLOG("cs2\t: datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] was NULL");
                   return;
                }
 #ifdef WORDS_BIGENDIAN
@@ -482,7 +482,7 @@ void FASTCALL Cs2WriteLong(SH2_struct *sh, u32 addr, u32 val) {
                Cs2Area->datatransoffset += 4;
 
                // Make sure we're not beyond the sector size boundary
-               if (Cs2Area->datatransoffset >= Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size)
+               if (Cs2Area->datatransoffset >= Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size)
                {
                   Cs2Area->datatransoffset = 0;
                   Cs2Area->datanumsecttrans++;
@@ -516,8 +516,8 @@ void FASTCALL Cs2RapidCopyT1(void *dest, u32 count)
 
       while (count > 0 && Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
       {
-         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
-         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size;
+         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size;
          const u32 max = size - Cs2Area->datatransoffset;
          const u32 copy = (max < count*4) ? max : count*4;
          memcpy(dest8, src, copy);
@@ -586,8 +586,8 @@ void FASTCALL Cs2RapidCopyT2(void *dest, u32 count)
 
       while (count > 0 && Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
       {
-         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
-         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size;
+         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size;
          const u32 max = size - Cs2Area->datatransoffset;
          const u32 copy = (max < count*4) ? max : count*4;
          u32 i = 0;
@@ -1762,7 +1762,8 @@ void Cs2SeekDisc(void) {
 
      sdFAD = ((Cs2Area->reg.CR1 & 0x0F) << 16) | Cs2Area->reg.CR2;
     Cs2Area->status = CDB_STAT_PAUSE;
-    for (i = 0; i < 16; i++){
+    // all bits: it only stops where it is. Behind the last track the list is empty, that is no place either
+    if ((Cs2Area->reg.CR1 & 0xFF) != 0xFF || Cs2Area->reg.CR2 != 0xFFFF) for (i = 0; i < 16; i++){
        u32 tfad = Cs2Area->TOC[i] & 0x00FFFFFF;
        if (tfad >= sdFAD){
           Cs2SetupDefaultPlayStats(i, 1);
@@ -2388,18 +2389,22 @@ void Cs2SetSectorLength(void) {
  * @param[in]      sectoffset Sector Offset
  * @param[in/out]  sectnum    Sector Number
  */
-static INLINE void CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectnum)
+/* 0 when not all of them are there (yet): the program has to wait */
+static INLINE int CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectnum)
 {
+   const u32 there = Cs2Area->partition[bufno].numblocks;
    if (*sectoffset == 0xFFFF)
    {
-      // Last sector 
-      CDLOG("FIXME - Sector offset of 0xFFFF not supported\n");
+      // Last sector
+      *sectoffset = there - 1;
+      if (*sectnum == 0xFFFF) *sectnum = 1;
    }
    else if (*sectnum == 0xFFFF)
    {
       // From sectoffset to last sector in partition
       *sectnum = Cs2Area->partition[bufno].numblocks - *sectoffset;
    }
+   return *sectoffset + *sectnum <= there;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2433,7 +2438,12 @@ void Cs2GetSectorData(void)
       return;
    }
 
-   CalcSectorOffsetNumber(gsdbufno, &gsdsectoffset, &gsdsectnum);
+   if (!CalcSectorOffsetNumber(gsdbufno, &gsdsectoffset, &gsdsectnum))
+   {
+      doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+      Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK | CDB_HIRQ_EHST;
+      return;
+   }
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
@@ -2481,7 +2491,12 @@ void Cs2DeleteSectorData(void)
       return;
    }
 
-   CalcSectorOffsetNumber(dsdbufno, &dsdsectoffset, &dsdsectnum);
+   if (!CalcSectorOffsetNumber(dsdbufno, &dsdsectoffset, &dsdsectnum))
+   {
+      doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+      Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK | CDB_HIRQ_EHST;
+      return;
+   }
 
    for (i = dsdsectoffset; i < (dsdsectoffset+dsdsectnum); i++)
    {
@@ -2534,7 +2549,12 @@ void Cs2GetThenDeleteSectorData(void)
       return;
    }
 
-   CalcSectorOffsetNumber(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum);
+   if (!CalcSectorOffsetNumber(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum))
+   {
+      doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+      Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK | CDB_HIRQ_EHST;
+      return;
+   }
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
@@ -2576,6 +2596,7 @@ void Cs2PutSectorData(void) {
          u32 i;
 
          putpartition->size = 0;
+         Cs2Area->datatranssectpos = putpartition->numblocks;      /* behind those that are there */
 
          for (i = 0; i < psdsectnum; i++)
          {
@@ -2592,7 +2613,6 @@ void Cs2PutSectorData(void) {
          Cs2Area->datatranspartitionnum = (u8)psdbufno;
          Cs2Area->datatransoffset = 0;
          Cs2Area->datanumsecttrans = 0;
-         Cs2Area->datatranssectpos = 0;
          Cs2Area->datasectstotrans = (u16)psdsectnum;
          Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK | CDB_HIRQ_DRDY;
       }
@@ -3240,7 +3260,8 @@ u32 Cs2TrackToFAD(u16 trackandindex) {
         return (Cs2Area->TOC[(trackandindex >> 8) - 1] & 0x00FFFFFF);
      else if ((trackandindex & 0xFF) == 0x63)
         // Return End of Track
-        return ((Cs2Area->TOC[(trackandindex >> 8)] & 0x00FFFFFF) - 1);
+        // (behind the last one the disc ends)
+        return ((Cs2Area->TOC[(trackandindex >> 8) >= 99 || Cs2Area->TOC[trackandindex >> 8] == 0xFFFFFFFF ? 101 : trackandindex >> 8] & 0x00FFFFFF) - 1);
   }
 
   // assume it's leadin

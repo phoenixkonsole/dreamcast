@@ -188,8 +188,25 @@ def _boot(tracks: list[Track]) -> bytes:
         return f.read(256)
 
 
+def _sheet(path: str) -> str:
+    """The CUE or CCD beside a file with data that belongs to it, else the file itself. Only the sheet knows of the music"""
+    folder = os.path.dirname(os.path.abspath(path))
+    for ending, reader in ((".cue", _cue), (".ccd", _ccd)):
+        for n in sorted(os.listdir(folder)):
+            if n.lower().endswith(ending):
+                try:
+                    tracks = reader(os.path.join(folder, n))
+                    if tracks and os.path.samefile(tracks[0].path, path):
+                        return os.path.join(folder, n)
+                except (DataError, OSError, KeyError, IndexError, ValueError, UnboundLocalError, wave.Error, EOFError):
+                    continue
+    return path
+
+
 def read(path: str) -> list[Track]:
     """the tracks of the image; DataError when it is none of a Saturn disc"""
+    if not path.lower().endswith((".cue", ".ccd")):
+        path = _sheet(path)
     ext = os.path.splitext(path)[1].lower()
     try:
         tracks = {".cue": _cue, ".ccd": _ccd}.get(ext, _single)(path)
@@ -336,6 +353,10 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
                 toc = f.read()
             base = disc_name(boot)
             line(tr("Saturn disc: {}", title(boot)))
+            if music:
+                line(tr("Music tracks: {}", len(music)))
+            else:
+                line(tr("This image has no music tracks. If the game should have music, choose the CUE or CCD file with all files beside it."))
         with open(os.path.join(FOLDER, "1ST_READ.BIN"), "rb") as f:
             program = f.read()
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:
