@@ -369,7 +369,7 @@ After changes: `make -C nintendont creator`.
 ### 3DO
 
 An emulator for the 3DO, without a BIOS or firmware of the console: discs start with the free opera-boot. Give it an image (`.iso`, `.bin`, `.img`, `.cue`),
-a ZIP or a folder with them. With more than one image the disc starts with a list. Games of several discs are changed in the menu or by opening the lid.
+a ZIP or a folder with them. With more than one image the disc starts with a list. The disc can be changed in the menu (L + R + Start) or through the lid; a game of several discs was not at hand to try it.
 
 Many games keep full speed, heavy ones do not, and some Japanese programs need the character ROM of the console, which is not included. What was tried
 and how fast it was, in Flycast only, is in [threedo/README.md](../../threedo/README.md) (German). The emulator is **for non-commercial use only**.
@@ -915,8 +915,8 @@ Nach Änderungen: `make -C nintendont creator`.
 ### 3DO
 
 Ein Emulator für das 3DO, ohne BIOS oder Firmware der Konsole: Discs starten mit dem freien opera-boot. Gib ihm ein Image (`.iso`, `.bin`, `.img`, `.cue`),
-eine ZIP-Datei oder einen Ordner damit. Bei mehreren beginnt die Disc mit einer Liste. Spiele mit mehreren Discs wechselst du im Menü oder durch Öffnen
-des Deckels.
+eine ZIP-Datei oder einen Ordner damit. Bei mehreren beginnt die Disc mit einer Liste. Die Disc wechselst du im Menü (L + R + Start) oder am
+Deckel; ein Spiel mit mehreren Discs stand zum Testen nicht zur Verfügung.
 
 Viele Spiele halten das volle Tempo, schwere nicht, und manche japanischen Programme brauchen das Zeichen-ROM der Konsole, das nicht dabei ist. Was
 probiert wurde und wie schnell es war, nur in Flycast, steht in [threedo/README.md](../../threedo/README.md). Der Emulator ist **nur für nicht

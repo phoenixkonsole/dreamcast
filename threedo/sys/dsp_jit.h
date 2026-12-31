@@ -463,7 +463,9 @@ static void *dj_find(uint32_t key) {
 }
 /* One run of the program, up to "sleep". */
 static void dsp_jit_run(void) {
-    uint32_t key = 0; int rounds = 0; dj_mask = dj_call_nr = 0; dj_budget = 400;
+    uint32_t key = 0; int rounds = 0; dj_mask = dj_call_nr = 0;
+    /* What waited forever in the last sample does so again; now and then it gets the whole time, it may be another program by now. */
+    static int endless; static unsigned turn; const int budget = endless && ++turn & 31 ? 24 : 400; dj_budget = budget;
     if(dj_stale || dsp_all_new) { dsp_all_new = false; dj_flush(); }
     memset(dj.flag, 0, sizeof dj.flag); dj.y = dj.rbsr = 0; dj_slot = NULL;
     for(;;) {
@@ -471,7 +473,7 @@ static void dsp_jit_run(void) {
         if(h->key != key) dj_hop_set(key, code);
         if(dj_slot) *dj_slot = (uintptr_t)code;
         key = dsp_jit_enter(code, &dj, DSP.IMem + 0x40, DSP.IMem + 0x100);
-        if(key == DJ_SLEEP) return;
+        if(key == DJ_SLEEP) { endless = dj_budget <= 1; return; }
         dj_slot = (uint32_t *)dj.tmp[7];
         if((uintptr_t)dj_slot - (uintptr_t)dj_link < sizeof dj_link && (key & 0x3FF) <= (uint32_t)dj_link[((uintptr_t)dj_slot - (uintptr_t)dj_link) / sizeof dj_link[0]].pc) dj_slot = NULL;     /* backwards: counted */
         if(key & DJ_INTERP) {
@@ -479,6 +481,6 @@ static void dsp_jit_run(void) {
             dsp_interpret(dj.y, dj.rbsr, dj.flag[4] | dj.flag[3] << 8 | dj.flag[2] << 16 | dj.flag[1] << 24, dj.flag[0]);
             return;
         }
-        if(++rounds > 400) return; /* the program does not come to an end */
+        if(++rounds > budget || dj_budget <= 1) { endless = 1; return; } /* the program does not come to an end */
     }
 }
