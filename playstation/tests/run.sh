@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # run.sh IMAGE OUT SECONDS [PICTURE]: a disc in Flycast until this many seconds are over or the emulator has done PICTURE pictures.
 # OUT/log.txt is what it prints, OUT/NNN.png a picture every EVERY seconds (5); with REC=1 OUT/rec.mkv with sound in OUT/snd.raw.
+# KEEP is a folder for what the console keeps, its VMUs.
 # LAB is the folder with fast.so and snd.so from saturn/tests/dc. Needs Xvfb, ImageMagick or ffmpeg, FLYCAST.
 set -u
 image=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); limit=$3; last=${4:-999999999}
-home=$(mktemp -d); display=:$((100 + $$ % 20000)); mkdir -p $home/c $home/d; rm -f "$out"/[0-9]*.png
+home=${KEEP:-$(mktemp -d)}; display=:$((100 + $$ % 20000)); mkdir -p $home/c $home/d; rm -f "$out"/[0-9]*.png
 Xvfb $display -screen 0 640x480x24 -nolisten tcp >/dev/null 2>&1 & screen=$!
-emu=; trap 'kill -9 $emu 2>/dev/null; kill $screen 2>/dev/null; wait 2>/dev/null; rm -rf -- "$home"' EXIT
+emu=; trap 'kill -9 $emu 2>/dev/null; kill $screen 2>/dev/null; wait 2>/dev/null; [ ${KEEP:-} ] || rm -rf -- "$home"' EXIT
 sleep .5
 HOME=$home XDG_CONFIG_HOME=$home/c XDG_DATA_HOME=$home/d XDG_RUNTIME_DIR=$home DISPLAY=$display FAST="$LAB/fast.so${REC:+:$LAB/snd.so}" SNDOUT="$out/snd.raw" \
 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=${THREADS:-1} python3 -I "$LAB/runpty.py" "$out/log.txt" "$FLYCAST" \
