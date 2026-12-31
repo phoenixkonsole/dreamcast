@@ -218,6 +218,8 @@ struct INTAG_s
 
 typedef struct INTAG_s INTAG_t;
 
+#pragma pack(pop)
+
 struct dsp_s
 {
   uint32_t   RBASEx4;
@@ -248,8 +250,6 @@ union dsp_alu_flags_u
 };
 
 typedef union dsp_alu_flags_u dsp_alu_flags_t;
-
-#pragma pack(pop)
 
 static dsp_t DSP;
 
@@ -735,7 +735,7 @@ dsp_operand_load(int requests_)
 {
   int idx;
   int op_cnt;
-  uint16_t ops[6];
+  uint16_t ops[8] = {0};
   uint16_t GWRITEBACK;
   ITAG_t operand;
 
@@ -1045,394 +1045,412 @@ opera_dsp_soft_reset(void)
   DSP.flags.GenFIQ = false;
 }
 
-uint32_t
-opera_dsp_loop(void)
+static bool dsp_endless;
+static bool dsp_masked;     /* the program keeps operands from earlier instructions */
+
+/* Runs the program from the current address up to "sleep". */
+static
+void
+dsp_interpret(uint32_t Y,       /* accumulator */
+              uint32_t RBSR,    /* return address */
+              uint32_t raw_,    /* flags */
+              int      fExact)
 {
-  uint32_t Y;	/* accumulator */
-  uint32_t BOP; /* 1st & 2nd operand */
+  uint32_t AOP = 0;             /* 1st operand */
+  uint32_t BOP = 0;             /* 2nd operand */
+  bool     work = true;
+  uint32_t steps = 0;
   dsp_alu_flags_t flags;
 
-  if(DSP.flags.Running)
+  flags.raw = raw_;
+
+  do
     {
-      uint32_t AOP    = 0;      /* 1st operand */
-      uint32_t RBSR   = 0;	/* return address */
-      int      fExact = 0;
-      bool     work   = true;
+      ITAG_t inst;
 
-      opera_dsp_reset();
-
-      Y   = 0;
-      BOP = 0;
-      flags.raw = 0;
-
-      do
-        {
-          ITAG_t inst;
-
-          inst.raw = DSP.NMem[DSP.dregs.PC++];
-          if(inst.aif.PAD)
-            { // Control instruction
-              switch((inst.raw >> 7) & 0xFF)
-                {
-                case 0:         /* NOP TODO */
-                  break;
-                case 1:         /* branch accum */
-                  DSP.dregs.PC = ((Y >> 16) & 0x3FF);
-                  break;
-                case 2:         /* set rbase */
-                  DSP.RBASEx4 = ((inst.cif.BCH_ADDR & 0x3F) << 2);
-                  break;
-                case 3:         /* set rmap */
-                  DSP.REGi = (inst.cif.BCH_ADDR & 7);
-                  break;
-                case 4:         /* RTS */
-                  DSP.dregs.PC = RBSR;
-                  break;
-                case 5:         /* set op_mask */
-                  DSP.flags.nOP_MASK = ~(inst.cif.BCH_ADDR & 0x1F);
-                  break;
-                case 6:         /* -not used2- ins */
-                  break;
-                case 7:         /* sleep */
-                  work = false;
-                  break;
-                case 8:
-                case 9:
-                case 10:
-                case 11:
-                case 12:
-                case 13:
-                case 14:
-                case 15:
-                  /* jump */
-                  DSP.dregs.PC = inst.cif.BCH_ADDR;
-                  break;
-                case 16:
-                case 17:
-                case 18:
-                case 19:
-                case 20:
-                case 21:
-                case 22:
-                case 23:
-                  /* jsr */
-                  RBSR         = DSP.dregs.PC;
-                  DSP.dregs.PC = inst.cif.BCH_ADDR;
-                  break;
-                case 24:
-                case 25:
-                case 26:
-                case 27:
-                case 28:
-                case 29:
-                case 30:
-                case 31:
-                  /* branch only if was branched */
-                  DSP.dregs.PC = inst.cif.BCH_ADDR;
-                  break;
-                case 32:
-                case 33:
-                case 34:
-                case 35:
-                case 36:
-                case 37:
-                case 38:
-                case 39:
-                case 40:
-                case 41:
-                case 42:
-                case 43:
-                case 44:
-                case 45:
-                case 46:
-                case 47: /* MOVEREG */
-                  {
-                    uint16_t op;
-                    uint16_t addr;
-
-                    op   = dsp_operand_load1();
-                    addr = DSP.REGCONV[DSP.REGi][inst.r2of.R1] ^ DSP.RBASEx4;
-                    if(inst.r2of.R1_DI)
-                      addr = dsp_read(addr);
-                    dsp_write(addr,op);
-                  }
-                  break;
-                case 48:
-                case 49:
-                case 50:
-                case 51:
-                case 52:
-                case 53:
-                case 54:
-                case 55:
-                case 56:
-                case 57:
-                case 58:
-                case 59:
-                case 60:
-                case 61:
-                case 62:
-                case 63: /* move */
-                  {
-                    uint16_t op;
-                    uint16_t addr;
-
-                    op   = dsp_operand_load1();
-                    addr = inst.cif.BCH_ADDR;
-                    if(inst.nrof.DI)
-                      addr = dsp_read(addr);
-                    dsp_write(addr,op);
-                  }
-                  break;
-                default: /* condition branch */
-                  if(1 & DSP.BRCONDTAB[inst.br.bits][fExact+((flags.raw*0x10080402)>>24)])
-                    DSP.dregs.PC = inst.cif.BCH_ADDR;
-                  break;
-                }
-            }
-          else
+      inst.raw = DSP.NMem[DSP.dregs.PC++];
+      if(inst.aif.PAD)
+        { // Control instruction
+          switch((inst.raw >> 7) & 0xFF)
             {
-              /* ALU instruction */
-              DSP.flags.req.raw = DSP.INSTTRAS[inst.raw].req.raw;
-              DSP.flags.BS      = DSP.INSTTRAS[inst.raw].BS;
+            case 0:         /* NOP TODO */
+              break;
+            case 1:         /* branch accum */
+              DSP.dregs.PC = ((Y >> 16) & 0x3FF);
+              break;
+            case 2:         /* set rbase */
+              DSP.RBASEx4 = ((inst.cif.BCH_ADDR & 0x3F) << 2);
+              break;
+            case 3:         /* set rmap */
+              DSP.REGi = (inst.cif.BCH_ADDR & 7);
+              break;
+            case 4:         /* RTS */
+              DSP.dregs.PC = RBSR;
+              break;
+            case 5:         /* set op_mask */
+              dsp_masked |= ((inst.cif.BCH_ADDR & 0x1F) != 0);
+              DSP.flags.nOP_MASK = ~(inst.cif.BCH_ADDR & 0x1F);
+              break;
+            case 6:         /* -not used2- ins */
+              break;
+            case 7:         /* sleep */
+              work = false;
+              break;
+            case 8:
+            case 9:
+            case 10:
+            case 11:
+            case 12:
+            case 13:
+            case 14:
+            case 15:
+              /* jump */
+              DSP.dregs.PC = inst.cif.BCH_ADDR;
+              break;
+            case 16:
+            case 17:
+            case 18:
+            case 19:
+            case 20:
+            case 21:
+            case 22:
+            case 23:
+              /* jsr */
+              RBSR         = DSP.dregs.PC;
+              DSP.dregs.PC = inst.cif.BCH_ADDR;
+              break;
+            case 24:
+            case 25:
+            case 26:
+            case 27:
+            case 28:
+            case 29:
+            case 30:
+            case 31:
+              /* branch only if was branched */
+              DSP.dregs.PC = inst.cif.BCH_ADDR;
+              break;
+            case 32:
+            case 33:
+            case 34:
+            case 35:
+            case 36:
+            case 37:
+            case 38:
+            case 39:
+            case 40:
+            case 41:
+            case 42:
+            case 43:
+            case 44:
+            case 45:
+            case 46:
+            case 47: /* MOVEREG */
+              {
+                uint16_t op;
+                uint16_t addr;
 
-              dsp_operand_load(inst.aif.NUMOPS);
+                op   = dsp_operand_load1();
+                addr = DSP.REGCONV[DSP.REGi][inst.r2of.R1] ^ DSP.RBASEx4;
+                if(inst.r2of.R1_DI)
+                  addr = dsp_read(addr);
+                dsp_write(addr,op);
+              }
+              break;
+            case 48:
+            case 49:
+            case 50:
+            case 51:
+            case 52:
+            case 53:
+            case 54:
+            case 55:
+            case 56:
+            case 57:
+            case 58:
+            case 59:
+            case 60:
+            case 61:
+            case 62:
+            case 63: /* move */
+              {
+                uint16_t op;
+                uint16_t addr;
 
-              switch(inst.aif.MUXA)
+                op   = dsp_operand_load1();
+                addr = inst.cif.BCH_ADDR;
+                if(inst.nrof.DI)
+                  addr = dsp_read(addr);
+                dsp_write(addr,op);
+              }
+              break;
+            default: /* condition branch */
+              if(1 & DSP.BRCONDTAB[inst.br.bits][fExact+((flags.raw*0x10080402)>>24)])
+                DSP.dregs.PC = inst.cif.BCH_ADDR;
+              break;
+            }
+        }
+      else
+        {
+          /* ALU instruction */
+          DSP.flags.req.raw = DSP.INSTTRAS[inst.raw].req.raw;
+          DSP.flags.BS      = DSP.INSTTRAS[inst.raw].BS;
+
+          dsp_operand_load(inst.aif.NUMOPS);
+
+          switch(inst.aif.MUXA)
+            {
+            case 3:
+              if(inst.aif.M2SEL == 0)
                 {
-                case 3:
-                  if(inst.aif.M2SEL == 0)
-                    {
-                      if((inst.aif.ALU == 3) || (inst.aif.ALU == 5))  // ACSBU signal
-                        AOP = (flags.carry ? ((int)DSP.flags.MULT1<<16) & ALUSIZEMASK : 0);
-                      else
-                        AOP = (((int)DSP.flags.MULT1 * (((int32_t)Y >> 15) & ~1)) & ALUSIZEMASK);
-                    }
+                  if((inst.aif.ALU == 3) || (inst.aif.ALU == 5))  // ACSBU signal
+                    AOP = (flags.carry ? ((int)DSP.flags.MULT1<<16) & ALUSIZEMASK : 0);
                   else
-                    {
-                      AOP = (((int)DSP.flags.MULT1 * (int)DSP.flags.MULT2 * 2) & ALUSIZEMASK);
-                    }
-                  break;
-                case 1:
-                  AOP = (DSP.flags.ALU1 << 16);
-                  break;
-                case 0:
-                  AOP = Y;
-                  break;
-                case 2:
-                  AOP = (DSP.flags.ALU2 << 16);
-                  break;
-                }
-
-              /* ACSBU signal */
-              if((inst.aif.ALU == 3) || (inst.aif.ALU == 5))
-                {
-                  BOP = (flags.carry << 16);
+                    AOP = (((int)DSP.flags.MULT1 * (((int32_t)Y >> 15) & ~1)) & ALUSIZEMASK);
                 }
               else
                 {
-                  switch(inst.aif.MUXB)
-                    {
-                    case 0:
-                      BOP = Y;
-                      break;
-                    case 1:
-                      BOP = (DSP.flags.ALU1 << 16);
-                      break;
-                    case 2:
-                      BOP = (DSP.flags.ALU2 << 16);
-                      break;
-                    case 3:
-                      if(inst.aif.M2SEL == 0) // ACSBU == 0 here always
-                        BOP = (((int)DSP.flags.MULT1 * (((int32_t)Y >> 15)) & ~1) & ALUSIZEMASK);
-                      else
-                        BOP = (((int)DSP.flags.MULT1 * (int)DSP.flags.MULT2 * 2) & ALUSIZEMASK);
-                      break;
-                    }
+                  AOP = (((int)DSP.flags.MULT1 * (int)DSP.flags.MULT2 * 2) & ALUSIZEMASK);
                 }
-
-              /* Any ALU op. change overflow and possible carry */
-              flags.carry    = 0;
-              flags.overflow = 0;
-              switch(inst.aif.ALU)
-                {
-                case 0:
-                  Y = AOP;
-                  break;
-                  //*
-                case 1:
-                  Y = (0 - BOP);
-                  flags.carry    = SUB_CFLAG(0,BOP,Y);
-                  flags.overflow = SUB_VFLAG(0,BOP,Y);
-                  break;
-                case 2:
-                case 3:
-                  Y = (AOP + BOP);
-                  flags.carry    = ADD_CFLAG(AOP,BOP,Y);
-                  flags.overflow = ADD_VFLAG(AOP,BOP,Y);
-                  break;
-                case 4:
-                case 5:
-                  Y = (AOP - BOP);
-                  flags.carry    = SUB_CFLAG(AOP,BOP,Y);
-                  flags.overflow = SUB_VFLAG(AOP,BOP,Y);
-                  break;
-                case 6:
-                  Y = (AOP + 0x1000);
-                  flags.carry    = ADD_CFLAG(AOP,0x1000,Y);
-                  flags.overflow = ADD_VFLAG(AOP,0x1000,Y);
-                  break;
-                case 7:
-                  Y = (AOP - 0x1000);
-                  flags.carry    = SUB_CFLAG(AOP,0x1000,Y);
-                  flags.overflow = SUB_VFLAG(AOP,0x1000,Y);
-                  break;
-                case 8:		// A
-                  Y = AOP;
-                  break;
-                case 9:		// NOT A
-                  Y = (AOP ^ ALUSIZEMASK);
-                  break;
-                case 10:	// A AND B
-                  Y = (AOP & BOP);
-                  break;
-                case 11:	// A NAND B
-                  Y = ((AOP & BOP) ^ ALUSIZEMASK);
-                  break;
-                case 12:	// A OR B
-                  Y= (AOP | BOP);
-                  break;
-                case 13:	// A NOR B
-                  Y = ((AOP | BOP) ^ ALUSIZEMASK);
-                  break;
-                case 14:	// A XOR B
-                  Y = (AOP ^ BOP);
-                  break;
-                case 15:	// A XNOR B
-                  Y = (AOP ^ BOP ^ ALUSIZEMASK);
-                  break;
-                }
-
-              flags.zero     = ((Y & 0xFFFF0000) ? 0 : 1);
-              flags.negative = ((Y >> 31) ? 1 : 0);
-              fExact         = ((Y & 0x0000F000) ? 0 : 1);
-
-              //and BarrelShifter
-              switch(DSP.flags.BS)
-                {
-                case 1:
-                case 17:
-                  Y = Y << 1;
-                  break;
-                case 2:
-                case 18:
-                  Y = Y << 2;
-                  break;
-                case 3:
-                case 19:
-                  Y = Y << 3;
-                  break;
-                case 4:
-                case 20:
-                  Y = Y << 4;
-                  break;
-                case 5:
-                case 21:
-                  Y = Y << 5;
-                  break;
-                case 6:
-                case 22:
-                  Y = Y << 8;
-                  break;
-
-                  //arithmetic shifts
-                case 9:
-                  Y  = ((int32_t)Y >> 16);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 10:
-                  Y  = ((int32_t)Y >> 8);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 11:
-                  Y  = ((int32_t)Y >> 5);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 12:
-                  Y  = ((int32_t)Y >> 4);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 13:
-                  Y  = ((int32_t)Y >> 3);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 14:
-                  Y  = ((int32_t)Y >> 2);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 15:
-                  Y  = ((int32_t)Y >> 1);
-                  Y &= ALUSIZEMASK;
-                  break;
-
-                  // logocal shift
-                case 7:         // CLIP ari
-                case 23:        // CLIP log
-                  if(1 & flags.overflow)
-                    {
-                      if(1 & flags.negative)
-                        Y = 0x7FFFF000;
-                      else
-                        Y = 0x80000000;
-                    }
-                  break;
-                case 8:         // Load operand load sameself again (ari)
-                case 24:        // same, but logicalshift
-                  {
-                    //int temp=flags.carry;
-                    flags.carry = ((signed)Y < 0); // shift out bit to Carry
-                    //Y=Y<<1;
-                    //Y|=temp<<16;
-                    Y = (((Y << 1) & 0xFFFE0000)   |
-                         (flags.carry ? 1<<16 : 0) |
-                         (Y & 0xF000));
-                  }
-                  break;
-                case 25:
-                  Y  = ((uint32_t)Y >> 16);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 26:
-                  Y  = ((uint32_t)Y >> 8);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 27:
-                  Y  = ((uint32_t)Y >> 5);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 28:
-                  Y  = ((uint32_t)Y >> 4);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 29:
-                  Y  = ((uint32_t)Y >> 3);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 30:
-                  Y  = ((uint32_t)Y >> 2);
-                  Y &= ALUSIZEMASK;
-                  break;
-                case 31:
-                  Y  = ((uint32_t)Y >> 1);
-                  Y &= ALUSIZEMASK;
-                  break;
-                }
-
-              if(DSP.flags.WRITEBACK)
-                dsp_write(DSP.flags.WRITEBACK,((int32_t)Y) >> 16);
+              break;
+            case 1:
+              AOP = (DSP.flags.ALU1 << 16);
+              break;
+            case 0:
+              AOP = Y;
+              break;
+            case 2:
+              AOP = (DSP.flags.ALU2 << 16);
+              break;
             }
 
-        } while(work);
+          /* ACSBU signal */
+          if((inst.aif.ALU == 3) || (inst.aif.ALU == 5))
+            {
+              BOP = (flags.carry << 16);
+            }
+          else
+            {
+              switch(inst.aif.MUXB)
+                {
+                case 0:
+                  BOP = Y;
+                  break;
+                case 1:
+                  BOP = (DSP.flags.ALU1 << 16);
+                  break;
+                case 2:
+                  BOP = (DSP.flags.ALU2 << 16);
+                  break;
+                case 3:
+                  if(inst.aif.M2SEL == 0) // ACSBU == 0 here always
+                    BOP = (((int)DSP.flags.MULT1 * (((int32_t)Y >> 15)) & ~1) & ALUSIZEMASK);
+                  else
+                    BOP = (((int)DSP.flags.MULT1 * (int)DSP.flags.MULT2 * 2) & ALUSIZEMASK);
+                  break;
+                }
+            }
+
+          /* Any ALU op. change overflow and possible carry */
+          flags.carry    = 0;
+          flags.overflow = 0;
+          switch(inst.aif.ALU)
+            {
+            case 0:
+              Y = AOP;
+              break;
+              //*
+            case 1:
+              Y = (0 - BOP);
+              flags.carry    = SUB_CFLAG(0,BOP,Y);
+              flags.overflow = SUB_VFLAG(0,BOP,Y);
+              break;
+            case 2:
+            case 3:
+              Y = (AOP + BOP);
+              flags.carry    = ADD_CFLAG(AOP,BOP,Y);
+              flags.overflow = ADD_VFLAG(AOP,BOP,Y);
+              break;
+            case 4:
+            case 5:
+              Y = (AOP - BOP);
+              flags.carry    = SUB_CFLAG(AOP,BOP,Y);
+              flags.overflow = SUB_VFLAG(AOP,BOP,Y);
+              break;
+            case 6:
+              Y = (AOP + 0x1000);
+              flags.carry    = ADD_CFLAG(AOP,0x1000,Y);
+              flags.overflow = ADD_VFLAG(AOP,0x1000,Y);
+              break;
+            case 7:
+              Y = (AOP - 0x1000);
+              flags.carry    = SUB_CFLAG(AOP,0x1000,Y);
+              flags.overflow = SUB_VFLAG(AOP,0x1000,Y);
+              break;
+            case 8:		// A
+              Y = AOP;
+              break;
+            case 9:		// NOT A
+              Y = (AOP ^ ALUSIZEMASK);
+              break;
+            case 10:	// A AND B
+              Y = (AOP & BOP);
+              break;
+            case 11:	// A NAND B
+              Y = ((AOP & BOP) ^ ALUSIZEMASK);
+              break;
+            case 12:	// A OR B
+              Y= (AOP | BOP);
+              break;
+            case 13:	// A NOR B
+              Y = ((AOP | BOP) ^ ALUSIZEMASK);
+              break;
+            case 14:	// A XOR B
+              Y = (AOP ^ BOP);
+              break;
+            case 15:	// A XNOR B
+              Y = (AOP ^ BOP ^ ALUSIZEMASK);
+              break;
+            }
+
+          flags.zero     = ((Y & 0xFFFF0000) ? 0 : 1);
+          flags.negative = ((Y >> 31) ? 1 : 0);
+          fExact         = ((Y & 0x0000F000) ? 0 : 1);
+
+          //and BarrelShifter
+          switch(DSP.flags.BS)
+            {
+            case 1:
+            case 17:
+              Y = Y << 1;
+              break;
+            case 2:
+            case 18:
+              Y = Y << 2;
+              break;
+            case 3:
+            case 19:
+              Y = Y << 3;
+              break;
+            case 4:
+            case 20:
+              Y = Y << 4;
+              break;
+            case 5:
+            case 21:
+              Y = Y << 5;
+              break;
+            case 6:
+            case 22:
+              Y = Y << 8;
+              break;
+
+              //arithmetic shifts
+            case 9:
+              Y  = ((int32_t)Y >> 16);
+              Y &= ALUSIZEMASK;
+              break;
+            case 10:
+              Y  = ((int32_t)Y >> 8);
+              Y &= ALUSIZEMASK;
+              break;
+            case 11:
+              Y  = ((int32_t)Y >> 5);
+              Y &= ALUSIZEMASK;
+              break;
+            case 12:
+              Y  = ((int32_t)Y >> 4);
+              Y &= ALUSIZEMASK;
+              break;
+            case 13:
+              Y  = ((int32_t)Y >> 3);
+              Y &= ALUSIZEMASK;
+              break;
+            case 14:
+              Y  = ((int32_t)Y >> 2);
+              Y &= ALUSIZEMASK;
+              break;
+            case 15:
+              Y  = ((int32_t)Y >> 1);
+              Y &= ALUSIZEMASK;
+              break;
+
+              // logocal shift
+            case 7:         // CLIP ari
+            case 23:        // CLIP log
+              if(1 & flags.overflow)
+                {
+                  if(1 & flags.negative)
+                    Y = 0x7FFFF000;
+                  else
+                    Y = 0x80000000;
+                }
+              break;
+            case 8:         // Load operand load sameself again (ari)
+            case 24:        // same, but logicalshift
+              {
+                //int temp=flags.carry;
+                flags.carry = ((signed)Y < 0); // shift out bit to Carry
+                //Y=Y<<1;
+                //Y|=temp<<16;
+                Y = (((Y << 1) & 0xFFFE0000)   |
+                     (flags.carry ? 1<<16 : 0) |
+                     (Y & 0xF000));
+              }
+              break;
+            case 25:
+              Y  = ((uint32_t)Y >> 16);
+              Y &= ALUSIZEMASK;
+              break;
+            case 26:
+              Y  = ((uint32_t)Y >> 8);
+              Y &= ALUSIZEMASK;
+              break;
+            case 27:
+              Y  = ((uint32_t)Y >> 5);
+              Y &= ALUSIZEMASK;
+              break;
+            case 28:
+              Y  = ((uint32_t)Y >> 4);
+              Y &= ALUSIZEMASK;
+              break;
+            case 29:
+              Y  = ((uint32_t)Y >> 3);
+              Y &= ALUSIZEMASK;
+              break;
+            case 30:
+              Y  = ((uint32_t)Y >> 2);
+              Y &= ALUSIZEMASK;
+              break;
+            case 31:
+              Y  = ((uint32_t)Y >> 1);
+              Y &= ALUSIZEMASK;
+              break;
+            }
+
+          if(DSP.flags.WRITEBACK)
+            dsp_write(DSP.flags.WRITEBACK,((int32_t)Y) >> 16);
+        }
+
+    } while(work && ++steps < 20000); /* a program without an end must not stop the machine */
+  dsp_endless = work;
+}
+
+#ifdef __sh__
+#include "../../sys/dsp_jit.h"
+#endif
+
+uint32_t
+opera_dsp_loop(void)
+{
+  if(DSP.flags.Running)
+    {
+      opera_dsp_reset();
+#ifdef __sh__
+      dsp_jit_run();
+#else
+      dsp_interpret(0,0,0,0);
+#endif
 
 
       if(1 & DSP.flags.GenFIQ)
@@ -1455,6 +1473,10 @@ opera_dsp_mem_write(uint16_t addr_,
                      uint16_t val_)
 {
   //mwriteh(addr,val);
+#ifdef __sh__
+  if(DSP.NMem[addr_ & 0x3FF] != val_)
+    dsp_jit_written(addr_ & 0x3FF);
+#endif
   DSP.NMem[addr_ & 0x3FF] = val_;
 }
 
