@@ -528,6 +528,8 @@ class Picture:
     least: int
     size: int = 0
     data: bytes | None = None
+    bumps: tuple | None = None                  # still to be worked in, once it is sure that the texture is needed
+    dark: tuple | None = None
 
 
 def spans(m):
@@ -592,9 +594,7 @@ class Scene:
             try:
                 t = texture(self.loader, *ref, most=FINEST)
                 px, most = t.image(FINEST), max(max(m[:2]) for m in t.mips)
-                if bumps or dark:
-                    px = self.carved(px, bumps, dark)
-                self.textures[key] = Picture(self.count(), form, px, most, size)
+                self.textures[key] = Picture(self.count(), form, px, most, size, bumps=bumps, dark=dark)
             except PakError as e:
                 self.note(f"texture {ref[1]}: {e}")
                 self.textures[key] = None
@@ -623,6 +623,9 @@ class Scene:
     def finish(self):
         """All textures in the size the room allows. Afterwards nothing can be added"""
         there = sorted((t for t in self.textures.values() if t), key=lambda t: t.number)
+        for t in there:
+            if t.bumps or t.dark:
+                t.px, t.bumps, t.dark = self.carved(t.px, t.bumps, t.dark), None, None
         of = {}
         for ref, (n, data) in self.materials.items():
             of[n] = struct.unpack_from("<h", data)[0]
@@ -712,8 +715,8 @@ class Scene:
         if key not in self.textures:
             if bumps or dark:
                 from PIL import Image
-                px = self.carved(np.asarray(Image.fromarray(px).resize((FINEST, FINEST), Image.BICUBIC)) if len(px) < FINEST else px, bumps, dark)
-            self.textures[key] = Picture(self.count(), form, px, max(px.shape[:2]), size)
+                px = np.asarray(Image.fromarray(px).resize((FINEST, FINEST), Image.BICUBIC)) if len(px) < FINEST else px
+            self.textures[key] = Picture(self.count(), form, px, max(px.shape[:2]), size, bumps=bumps, dark=dark)
         return self.textures[key].number
 
     def sprite(self, ref, moment=0.0):
@@ -1098,8 +1101,9 @@ class Scene:
         self.sounds.append((rate, adpcm(np.append(v, np.zeros(-len(v) % 64)))))
 
     # ---------------------------------------------------------------- file
-    def write(self) -> bytes:
-        there = self.finish()
+    def write(self, most=0) -> bytes:
+        """The whole file, or nothing if more than this would have to be in memory"""
+        there = [t for t in self.textures.values() if t]
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
@@ -1124,8 +1128,10 @@ class Scene:
         at = len(head) + len(body) + 12 * len(there) + 4 * len(self.sounds)
         at += -at % 32
         self.core = at                          # textures and sounds behind it go straight to their chips
+        if most and at > most:
+            return b""
         table, blob = b"", b""
-        for t in there:
+        for t in self.finish():
             table += P("<III", t.form | self.squeeze << 2, t.size, at + len(blob))
             blob += t.data
         sounds = b""

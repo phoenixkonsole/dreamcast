@@ -262,8 +262,8 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
         for n, (f, moves) in enumerate(who):
             scene.add_figure(f, moves, 2200)
             tell(.65 + .2 * (n + 1) / len(who), "figures")
-        data = scene.write()
-        if scene.core <= MOST:
+        data = scene.write(MOST)
+        if data:
             tell(.9, "people")
             from scene import ground_of
             plan = alltag.pack(alltag.build(*ground_of(data), len(who), scene=True, english=english))
