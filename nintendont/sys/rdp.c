@@ -449,6 +449,8 @@ static const Tex *texture_(int n, int variant, int inverse, const Tile *second) 
 		int k = (t->line * (t->siz == 3 ? 128 : 64)) >> (2 + t->siz);
 		if (t->masks && !cut_w && w == (1 << t->masks > 1024 ? 1024 : 1 << t->masks) && w > k && w > 256 && tw <= k) w = k - tw < 16 >> t->siz ? tw : k, cut_w = 1;
 		if (t->maskt && !cut_h && h == (1 << t->maskt > 1024 ? 1024 : 1 << t->maskt) && h > most && h > 256 && th <= most) h = th, cut_h = 1;
+		/* repeated after far more than a line of the memory holds, and only a part of that line is shown: without this a picture of small pieces took ten megabytes */
+		if (t->masks > 8 && w > k && only_w && only_w <= k && !cut_h) w = k, cut_w = 2;
 		/* a tile that is bigger than the memory both ways has its size in the wrong unit: some programs do that, and only draw what is there */
 		if (!t->masks && !t->maskt && !second && most > 0 && k > 0 && w > k && h > most) {
 			const int wide = ((tw - 1) >> 3) + 1, high = ((th - 1) >> 3) + 1;      /* eight times too much: in the unit of the corners */
@@ -940,6 +942,11 @@ static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float 
 	const Tile *tl = &rdp.tile[tile]; float a0 = (s0 < s1 ? s0 : s1) - tl->sl * .25f, a1 = (s0 < s1 ? s1 : s0) - tl->sl * .25f, b0 = (t0 < t1 ? t0 : t1) - tl->tl * .25f, b1 = (t0 < t1 ? t1 : t0) - tl->tl * .25f;
 	float ax = a1 - (s0 < s1 ? fabsf(ds) : 0) + 1, bx = b1 - (t0 < t1 ? fabsf(dt) : 0) + 1; if (ax < a1) ax = a1; if (bx < b1) bx = b1;
 	int nw = a0 >= 0 && a1 < 512 && !tl->shs ? (int)(ax + .99f) : 0, nh = b0 >= 0 && b1 < 512 && !tl->sht ? (int)(bx + .99f) : 0;
+	if ((tl->shs || tl->sht) && tl->masks > 8 && tl->line && tl->maskt) {      /* the same for one whose texture is stretched */
+#define STRETCH(n) ((n) > 10 ? (float)(1 << (16 - (n))) : 1.f / (1 << (n)))
+		const float k = STRETCH(tl->shs), m = STRETCH(tl->sht), l = tl->sl * .25f, r = tl->tl * .25f, x = (s0 < s1 ? s1 - fabsf(ds) : s0) * k - l, y = (t0 < t1 ? t1 : t0) * m - r;
+		if (s0 * k >= l && s1 * k >= l && t0 * m >= r && t1 * m >= r && x + 1 <= (tl->line * (tl->siz == 3 ? 128 : 64)) >> (2 + tl->siz) && y < 512) nw = (int)(x + .99f) + 1, nh = (int)(y + .99f) + 1;
+	}
 	if (rdp.dirty || st.tile != tile || !st.textured || st.shaded || st.flat_one != 2 || (st.cut && (!nw || !nh || nw > st.nw || nh > st.nh))) {
 		only_w = nw; only_h = nh; prepare(tile, 1, 0, 1); only_w = only_h = 0; int q = ((tl->sh - tl->sl) >> 2) + 1; st.nw = !nw ? 0 : nw <= q ? q : up2(nw); q = ((tl->th - tl->tl) >> 2) + 1; st.nh = !nh ? 0 : nh <= q ? q : up2(nh); if (st.cut & 2) st.nw = nw, st.nh = nh; st.flat_one = 2;
 		if (using_z() && !(rdp.lo & 4)) { }         /* rectangles take the depth of a register, or none */
@@ -1305,13 +1312,43 @@ void rdp_command(const u32 *w) {
 	case 0x3F: rdp.cimg.fmt = a >> 21 & 7; rdp.cimg.siz = a >> 19 & 3; rdp.cimg.width = (a & 1023) + 1; rdp.cimg.addr = b & 0xFFFFFF; rdp.dirty |= 1; rdp_skips = 0; break;
 	}
 }
+/* a triangle as its three corners: place in quarters of a point, colour, texture, 1/w; see race_corners() in rspknown.c */
+static void corners(const u32 *c) {
+	const int tile = c[0] >> 16 & 7, persp = rdp.hi >> 19 & 1; stats.tris++; if (!is_screen()) return; if (rdp_late()) { rdp_none(); return; } stats.tris--;
+	s32 most = 1; for (int i = 0; i < 3; i++) if ((s32)c[5 + i * 4] > most) most = c[5 + i * 4]; const float down = 1 / (float)most;
+	Point p[8]; float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+	for (int i = 0; i < 3; i++) {
+		const u32 *v = c + 2 + i * 4; Point *q = &p[i]; q->stamp = 0; q->z = 0; q->x = ((s32)v[0] >> 16) * .25f; q->y = (s16)v[0] * .25f; const u32 k = v[1];
+		q->r = ((k >> 24) + .5f) * (1 / 255.f); q->g = ((k >> 16 & 255) + .5f) * (1 / 255.f); q->b = ((k >> 8 & 255) + .5f) * (1 / 255.f); q->a = q->fog = ((k & 255) + .5f) * (1 / 255.f);
+		q->s = ((s32)v[2] >> 16) * (1 / 32.f); q->t = (s16)v[2] * (1 / 32.f); q->iw = (s32)v[3] * down; if (q->iw < 1 / 32768.f) q->iw = 1 / 32768.f;
+		if (q->x < x0) x0 = q->x; if (q->x > x1) x1 = q->x; if (q->y < y0) y0 = q->y; if (q->y > y1) y1 = q->y;
+	}
+	const float ax = p[1].x - p[0].x, ay = p[1].y - p[0].y, bx = p[2].x - p[0].x, by = p[2].y - p[0].y, d = ax * by - bx * ay; const float o[4] = { rdp.sx0 * .25f, rdp.sx1 * .25f, rdp.sy0 * .25f, rdp.sy1 * .25f };
+	if (fabsf(d) < 1e-3f || x0 >= o[1] || x1 <= o[0] || y0 >= o[3] || y1 <= o[2]) { things_(); stats.tris++; return; }
+	const float e = 1 / d; int n = 3;
+#define SLOPES(name, f) const float name##0 = p[0].f, name##a = p[1].f - name##0, name##b = p[2].f - name##0, name##x = (name##a * by - name##b * ay) * e, name##y = (name##b * ax - name##a * bx) * e
+	SLOPES(w, iw);
+	if (x0 < o[0] || x1 > o[1] || y0 < o[2] || y1 > o[3]) {      /* what the scissor leaves */
+		float px[12], py[12]; for (int i = 0; i < 3; i++) px[i] = p[i].x, py[i] = p[i].y, p[i].s *= p[i].iw, p[i].t *= p[i].iw; const float ox = px[0], oy = py[0];
+		if (x0 < o[0]) n = cut_side(px, py, n, o[0], 0); if (x1 > o[1]) n = cut_side(px, py, n, o[1], 1); if (y0 < o[2]) n = cut_side(py, px, n, o[2], 0); if (y1 > o[3]) n = cut_side(py, px, n, o[3], 1); if (n < 3 || n > 8) { stats.tris++; return; }
+		SLOPES(r, r); SLOPES(g, g); SLOPES(b_, b); SLOPES(a_, a); SLOPES(s, s); SLOPES(t, t);
+		for (int i = 0; i < n; i++) {
+			const float x = px[i] - ox, y = py[i] - oy; float w = w0 + x * wx + y * wy; if (w < 1 / 32768.f) w = 1 / 32768.f; Point *q = &p[i]; q->stamp = 0; q->z = 0; q->x = px[i]; q->y = py[i]; q->iw = w;
+			q->r = r0 + x * rx + y * ry; q->g = g0 + x * gx + y * gy; q->b = b_0 + x * b_x + y * b_y; q->a = q->fog = a_0 + x * a_x + y * a_y; q->s = (s0 + x * sx + y * sy) / w; q->t = (t0 + x * tx + y * ty) / w;
+		}
+	}
+	if (!persp) for (int i = 0; i < n; i++) p[i].s *= p[i].iw, p[i].t *= p[i].iw, p[i].iw = 0;
+	else if (!using_z() && (rdp_target(), !in_depth)) stacked = pile(p, n, wx, wy);
+	for (int i = 2; i < n; i++) rdp_triangle(&p[0], &p[i - 1], &p[i], tile, 1, 1);
+	stacked = 0;
+}
 int rdp_run(const u32 *w, int n) {
 	static const u8 length[64] = { [8] = 8, [9] = 12, [10] = 24, [11] = 28, [12] = 24, [13] = 28, [14] = 40, [15] = 44, [0x24] = 4, [0x25] = 4 };
 	int at = 0, sync = 0;
 	while (at + 1 < n) {
-		const u32 *c = w + at; int op = c[0] >> 24 & 63, k = length[op] ? length[op] : 2;
+		const u32 *c = w + at; int op = c[0] >> 24 & 63, k = length[op] ? length[op] : 2; if (op == 1 && c[1] == RDP_CORNERS) k = 40;
 		if (at + k > n) break;
-		if (op >= 8 && op < 16) edges(c, op);
+		if (op >= 8 && op < 16) edges(c, op); else if (k == 40) corners(c);
 		else if (op == 0x24 || op == 0x25) rdp_texrect(c[1] >> 12 & 0xFFF, c[1] & 0xFFF, c[0] >> 12 & 0xFFF, c[0] & 0xFFF, c[1] >> 24 & 7, (s16)(c[2] >> 16), (s16)c[2], (s16)(c[3] >> 16), (s16)c[3], op == 0x25);
 		else { rdp_command(c); if (op == 0x29) sync = 1; }
 		at += k;
