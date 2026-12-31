@@ -19,7 +19,11 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 uint8_t *ram, *rom, *ext;
 static int german, menu_asked, new_start; static uint32_t pictures, dropped;
 #define T(en, de) (german ? de : en)
-void jit_sync(void *p, uint32_t n) { icache_sync_range((uintptr_t)p & ~31u, n + 64); }
+void jit_sync(void *p, uint32_t n) {
+#ifdef ALIGN
+	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("68020", p, (u16 *)((u8 *)p + n));
+#endif
+ icache_sync_range((uintptr_t)p & ~31u, n + 64); }
 int sscanf(const char *s, const char *f, ...) { (void)s; (void)f; return 0; }    /* only KallistiOS asks for it, for terminals */
 void serial_out(int c) {
 #ifdef STATS
@@ -131,6 +135,7 @@ static const char *disc_title(int i) { return i < 0 ? T("The CD in the drive", "
 static void swap(int i) { swap_to = i; swap_at = pictures + 75; cd_stop(); akiko_media(0); }
 static void discs_frame(void) {
 	if (swap_to > -2) { if (pictures < swap_at) return; int i = swap_to; swap_to = -2; if (drive_choose(i)) tell(T("This disc cannot be read", "Diese Disc ist nicht lesbar")); else if (i >= 0) tell("%.40s", disc_title(i)); }
+	if (drive_now >= 0 && drive_state() >= DRIVE_OPEN && pictures % 100 == 0) tell("%s", T("Put the disc of the emulator back", "Lege die Disc des Emulators wieder ein"));
 	int n = drive_poll(); if (n) { akiko_media(n > 0); if (drive_now < 0) tell("%s", n > 0 ? T("The CD is there", "Die CD ist da") : T("The CD is out", "Die CD ist drau\xDF""en")); }
 }
 

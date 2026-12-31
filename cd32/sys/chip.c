@@ -156,75 +156,91 @@ static uint32_t blit_line(int h)
     C.bltzero = !z;
     return n * 4 + 2;
 }
-/* one row. Its loops exist once for each common use of the channels */
-static inline __attribute__((always_inline)) uint32_t blit_row(int w, unsigned use, unsigned mt, int step, unsigned ash, unsigned bsh, int desc, int fill, int fc,
-    uint32_t *pa, uint32_t *pb, uint32_t *pc, uint32_t *pd, uint32_t *oa, uint32_t *ob)
+/* what a blit works with; the rows are done by loops that exist once for each common use of the channels */
+typedef struct { uint32_t p[4], oa, ob; int32_t m[4]; int w, desc, fill, fc; unsigned use, mt, ash, bsh; } blit_job;
+/* every combination of A, B and C by itself: which of them is chosen, not eight products */
+#define PICK(s, y, n) (((y) ^ (n)) & (s) ^ (n))
+static uint32_t __attribute__((noinline)) blit_any(unsigned mt, uint32_t a, uint32_t b, uint32_t c)
 {
-    uint32_t a = *pa, b = *pb, c = *pc, d = *pd, ao = *oa, bo = *ob, z = 0;
+#define BOTH(i) (mt >> (i) & 1 ? (mt >> (i) & 2 ? ~0u : ~c) : mt >> (i) & 2 ? c : 0)
+    return PICK(a, PICK(b, BOTH(6), BOTH(4)), PICK(b, BOTH(2), BOTH(0)));
+}
+static inline __attribute__((always_inline)) uint32_t blit_rows(blit_job *j, int h, const unsigned use, const unsigned mt, const int desc, const int fill)
+{
+    const int w = j->w, step = desc ? -2 : 2, ash = (int)j->ash, bsh = (int)j->bsh, x = fill > 1;
+    uint32_t a = j->p[0], b = j->p[1], c = j->p[2], d = j->p[3], ao = j->oa, bo = j->ob, z = 0;
     uint32_t adat = C.bltdat[0], bdat = C.bltdat[1], cdat = C.bltdat[2], bh = C.bltbhold;
-    uint32_t fwm = C.bltafwm, lwm = C.bltalwm;
-    int i, x = fill > 1;
-    for (i = 0; i < w; i++) {
-        uint32_t av, r;
-        if (use & 8) { adat = rd16(ram + CHIPA(a)); a += (uint32_t)step; }
-        av = adat;
-        if (!i) av &= fwm;
-        if (i == w - 1) av &= lwm;
-        { uint32_t t = av; av = desc ? (av << 16 | ao) >> (16 - ash) : (ao << 16 | av) >> ash; ao = t; }
-        if (use & 4) { bdat = rd16(ram + CHIPA(b)); b += (uint32_t)step; bh = desc ? (bdat << 16 | bo) >> (16 - bsh) : (bo << 16 | bdat) >> bsh; bo = bdat; }
-        if (use & 2) { cdat = rd16(ram + CHIPA(c)); c += (uint32_t)step; }
-        r = minterm(mt, av, bh, cdat) & 0xFFFF;
-        if (fill) { unsigned l = r & 255, h = r >> 8, k; k = fill_tab[x][fc][l]; fc = fill_carry[fc][l]; r = k | (uint32_t)fill_tab[x][fc][h] << 8; fc = fill_carry[fc][h]; }
-        z |= r;
-        if (use & 1) { wr16(ram + CHIPA(d), r); d += (uint32_t)step; }
+    const uint32_t fwm = C.bltafwm, lwm = C.bltalwm;
+    uint8_t *const m = ram;
+    for (; h--; ) {
+        uint32_t d0 = d; int i = w, fc = j->fc; uint32_t first = fwm;
+        do {
+            uint32_t av, r;
+            if (use & 8) { adat = rd16(m + CHIPA(a)); a += (uint32_t)step; }
+            av = adat & first; first = 0xFFFF;
+            if (i == 1) av &= lwm;
+            { uint32_t t = av; av = desc ? (av << 16 | ao) >> (16 - ash) : (ao << 16 | av) >> ash; ao = t; }
+            if (use & 4) { bdat = rd16(m + CHIPA(b)); b += (uint32_t)step; bh = desc ? (bdat << 16 | bo) >> (16 - bsh) : (bo << 16 | bdat) >> bsh; bo = bdat; }
+            if (use & 2) { cdat = rd16(m + CHIPA(c)); c += (uint32_t)step; }
+            r = (mt == 0xCA ? PICK(av, bh, cdat) : mt == 0xF0 ? av : mt == 0xFC ? av | bh : mt == 0xFA ? av | cdat : mt == 0x0A ? cdat & ~av : mt == 0xF2 ? av | (cdat & ~bh) : mt == 0xE2 ? PICK(bh, av, cdat)
+                : blit_any(j->mt, av, bh, cdat)) & 0xFFFF;
+            if (fill) { unsigned l = r & 255, q = r >> 8, k; k = fill_tab[x][fc][l]; fc = fill_carry[fc][l]; r = k | (uint32_t)fill_tab[x][fc][q] << 8; fc = fill_carry[fc][q]; }
+            z |= r;
+            if (use & 1) { wr16(m + CHIPA(d), r); d += (uint32_t)step; }
+        } while (--i);
+        if (use & 1) { uint32_t q = CHIPA(d0), n = (uint32_t)w * 2; if (desc) q -= n - 2; if (q + n <= CHIP_SIZE) mem_dirty(q, n); }
+        if (use & 8) a += (uint32_t)j->m[0];
+        if (use & 4) b += (uint32_t)j->m[1];
+        if (use & 2) c += (uint32_t)j->m[2];
+        if (use & 1) d += (uint32_t)j->m[3];
     }
     C.bltdat[0] = (uint16_t)adat; C.bltdat[1] = (uint16_t)bdat; C.bltdat[2] = (uint16_t)cdat; C.bltbhold = (uint16_t)bh;
-    *pa = a; *pb = b; *pc = c; *pd = d; *oa = ao; *ob = bo;
+    j->p[0] = a; j->p[1] = b; j->p[2] = c; j->p[3] = d; j->oa = ao; j->ob = bo;
     return z;
 }
+#define ROWS(n, u, t) static uint32_t __attribute__((noinline)) n(blit_job *j, int h) { return blit_rows(j, h, u, t, 0, 0); }
+ROWS(rows_fca, 15, 0xCA) ROWS(rows_ff2, 15, 0xF2) ROWS(rows_fe2, 15, 0xE2) ROWS(rows_9f0, 9, 0xF0) ROWS(rows_dfc, 13, 0xFC) ROWS(rows_bfa, 11, 0xFA) ROWS(rows_b0a, 11, 0x0A) ROWS(rows_7ca, 7, 0xCA)
+ROWS(rows_f, 15, 1) ROWS(rows_b, 11, 1) ROWS(rows_d, 13, 1)
+#undef ROWS
+static uint32_t __attribute__((noinline)) rows_up(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, 0, 0); }
+static uint32_t __attribute__((noinline)) rows_down(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, 1, 0); }
+static uint32_t __attribute__((noinline)) rows_fill(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, j->desc, j->fill); }
 static uint32_t blit_area(int w, int h)
 {
     static const uint8_t cost[16] = { 2, 2, 2, 3, 3, 3, 3, 4, 2, 2, 2, 3, 3, 3, 3, 4 };
-    unsigned c0 = C.bltcon0, c1 = C.bltcon1, use = c0 >> 8 & 15, mt = c0 & 255, ash = c0 >> 12, bsh = c1 >> 12;
-    int desc = c1 >> 1 & 1, step = desc ? -2 : 2, fill = c1 & 0x18 ? (c1 & 0x10 ? 2 : 1) : 0, y;
-    uint32_t p[4], oa = 0, ob = 0, z = 0;
-    int m[4], fast = 0;
-    for (y = 0; y < 4; y++) { p[y] = C.bltpt[y]; m[y] = desc ? -C.bltmod[y] : C.bltmod[y]; }
+    static const struct { uint16_t k; uint32_t (*f)(blit_job *, int); } known[] = { { 0xFCA, rows_fca }, { 0xFF2, rows_ff2 }, { 0xFE2, rows_fe2 }, { 0x9F0, rows_9f0 }, { 0xDFC, rows_dfc }, { 0xBFA, rows_bfa }, { 0xB0A, rows_b0a }, { 0x7CA, rows_7ca } };
+    unsigned c0 = C.bltcon0, c1 = C.bltcon1, use = c0 >> 8 & 15, mt = c0 & 255;
+    int desc = c1 >> 1 & 1, fill = c1 & 0x18 ? (c1 & 0x10 ? 2 : 1) : 0, y = 0;
+    uint32_t z = 0;
+    const uint32_t n = (uint32_t)w * 2;
+    blit_job j;
+    j.w = w; j.desc = desc; j.fill = fill; j.fc = c1 >> 2 & 1; j.use = use; j.mt = mt; j.ash = c0 >> 12; j.bsh = c1 >> 12; j.oa = j.ob = 0;
+    { int i; for (i = 0; i < 4; i++) { j.p[i] = C.bltpt[i]; j.m[i] = desc ? -C.bltmod[i] : C.bltmod[i]; } }
     /* plain clearing and copying of whole words */
-    if (!fill && !desc && use == 1 && (mt == 0 || (mt == 0xFF))) fast = 1;
-    else if (!fill && use == 9 && mt == 0xF0 && !ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF) fast = 2;
-    for (y = 0; y < h; y++) {
-        uint32_t d0 = p[3];
-        if (fast == 1) {
-            uint32_t d = CHIPA(p[3]);
-            if (d + (uint32_t)w * 2 <= CHIP_SIZE) { memset(ram + d, mt, (size_t)w * 2); p[3] += (uint32_t)w * 2; if (mt) z = 1; }
-            else { fast = 0; y--; continue; }
-        } else if (fast == 2) {
-            uint32_t a = CHIPA(p[0]), d = CHIPA(p[3]), n = (uint32_t)w * 2;
-            if (desc) { a -= n - 2; d -= n - 2; }
-            if (a + n > CHIP_SIZE || d + n > CHIP_SIZE || (d < a + n && a < d + n && (desc ? d < a : d > a))) { fast = 0; y--; continue; }
-            if (!z) { uint32_t i; for (i = 0; i < n; i += 2) if (*(uint16_t *)(void *)(ram + a + i)) { z = 1; break; } }
-            memmove(ram + d, ram + a, n);
-            if (w) C.bltdat[0] = (uint16_t)rd16(ram + (desc ? a : a + n - 2));
-            p[0] += (uint32_t)(step * w); p[3] += (uint32_t)(step * w);
-        } else {
-#define ROW(u, t, f) z |= blit_row(w, u, t, step, ash, bsh, desc, f, c1 >> 2 & 1, &p[0], &p[1], &p[2], &p[3], &oa, &ob)
-            if (fill) ROW(use, mt, fill);
-            else if (use == 15 && mt == 0xCA) ROW(15, 0xCA, 0);
-            else if (use == 9 && mt == 0xF0) ROW(9, 0xF0, 0);
-            else if (use == 13 && mt == 0xFC) ROW(13, 0xFC, 0);
-            else if (use == 11 && mt == 0xFA) ROW(11, 0xFA, 0);
-            else if (use == 11 && mt == 0x0A) ROW(11, 0x0A, 0);
-            else if (use == 7 && mt == 0xCA) ROW(7, 0xCA, 0);
-            else ROW(use, mt, 0);
+    if (!fill && !desc && use == 1 && (mt == 0 || (mt == 0xFF))) {
+        for (; y < h; y++) {
+            uint32_t d = CHIPA(j.p[3]);
+            if (d + n > CHIP_SIZE) break;
+            if (n > 64) memset(ram + d, (int)mt, n); else { uint16_t *q = (uint16_t *)(void *)(ram + d); int k = w; const uint16_t v = (uint16_t)(mt | mt << 8); do *q++ = v; while (--k); }
+            mem_dirty(d, n); j.p[3] += n + (uint32_t)j.m[3]; if (mt) z = 1;
         }
-        if ((use & 1) && w) { uint32_t q = CHIPA(d0), n = (uint32_t)w * 2; if (desc) q -= n - 2; if (q + n <= CHIP_SIZE) mem_dirty(q, n); }
-        if (use & 8) p[0] += (uint32_t)m[0];
-        if (use & 4) p[1] += (uint32_t)m[1];
-        if (use & 2) p[2] += (uint32_t)m[2];
-        if (use & 1) p[3] += (uint32_t)m[3];
+    } else if (!fill && use == 9 && mt == 0xF0 && !j.ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF) {
+        for (; y < h; y++) {
+            uint32_t a = CHIPA(j.p[0]), d = CHIPA(j.p[3]);
+            if (desc) { a -= n - 2; d -= n - 2; }
+            if (a + n > CHIP_SIZE || d + n > CHIP_SIZE || (d < a + n && a < d + n && (desc ? d < a : d > a))) break;
+            if (!z) { uint32_t i; for (i = 0; i < n; i += 2) if (*(uint16_t *)(void *)(ram + a + i)) { z = 1; break; } }
+            memmove(ram + d, ram + a, n); mem_dirty(d, n);
+            C.bltdat[0] = (uint16_t)rd16(ram + (desc ? a : a + n - 2));
+            j.p[0] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[0]); j.p[3] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[3]);
+        }
     }
-    for (y = 0; y < 4; y++) C.bltpt[y] = p[y];
+    if (y < h) {
+        uint32_t (*f)(blit_job *, int) = fill ? rows_fill : desc ? rows_down : use == 15 ? rows_f : use == 11 ? rows_b : use == 13 ? rows_d : rows_up; unsigned i;
+        if (!fill && !desc) for (i = 0; i < sizeof known / sizeof *known; i++) if (known[i].k == (c0 & 0xFFF)) { f = known[i].f; break; }
+        z |= f(&j, h - y);
+    }
+    { int i; for (i = 0; i < 4; i++) C.bltpt[i] = j.p[i]; }
     C.bltzero = !z;
     return (uint32_t)w * (uint32_t)h * cost[use] + 4;
 }

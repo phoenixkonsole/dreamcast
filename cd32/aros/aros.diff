@@ -1,3 +1,83 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index f4ed8947..74d8f23f 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -696,8 +696,11 @@ static struct IOStdReq *CD32_Service(APTR priv)
+     }
+ 
+     io = cu->cu_PlayRequest;
+-    if (io == NULL)
++    if (io == NULL) {
++        /* Keep listening while idle: the next packet is the change of the disc */
++        CD32_ArmAsyncResponse(cu);
+         return NULL;
++    }
+ 
+     if (io->io_Flags & IOF_ABORT) {
+         UBYTE cmd[2] = { CHCD_STOP, 0 };
+@@ -746,6 +749,49 @@ static VOID CD32_CompleteSupersededPlay(struct CD32Unit *cu)
+     }
+ }
+ 
++static BOOL CD32_RefreshMedia(struct CD32Unit *cu);
++
++/* Where the music is, for CD_QCODEMSF and CD_QCODELSN; only while it plays or pauses */
++static LONG CD32_QCode(struct CD32Unit *cu, struct IOStdReq *io, BOOL lsn)
++{
++    UBYTE cmd[1] = { CHCD_SUBQ }, res[15];
++    struct QCode *qc = io->io_Data;
++    LONG err;
++
++    if (qc == NULL)
++        return CDERR_BADADDRESS;
++    if (io->io_Length < sizeof(*qc))
++        return CDERR_BADLENGTH;
++    if (!(cu->cu_CDInfo.Status & CDSTSF_PLAYING))
++        return CDERR_InvalidState;
++    err = CD32_Cmd(cu, cmd, 1, res, sizeof(res));
++    if (err)
++        return err;
++    if (res[1] & 0x80)
++        return CDERR_InvalidState;
++    qc->CtlAdr = res[3];
++    qc->Track = bcd2dec(res[4]);
++    qc->Index = bcd2dec(res[5]);
++    qc->Zero = 0;
++    qc->TrackPosition.MSF.Reserved = 0;
++    qc->TrackPosition.MSF.Minute = res[6];
++    qc->TrackPosition.MSF.Second = res[7];
++    qc->TrackPosition.MSF.Frame = res[8];
++    qc->DiskPosition.MSF.Reserved = 0;
++    qc->DiskPosition.MSF.Minute = res[10];
++    qc->DiskPosition.MSF.Second = res[11];
++    qc->DiskPosition.MSF.Frame = res[12];
++    if (lsn) {
++        qc->TrackPosition.LSN = bcdmsf2sec(&qc->TrackPosition.MSF);
++        qc->DiskPosition.LSN = msf2lsn(&qc->DiskPosition.MSF);
++    } else {
++        bcdmsf2binary(&qc->TrackPosition.MSF);
++        bcdmsf2binary(&qc->DiskPosition.MSF);
++    }
++    io->io_Actual = sizeof(*qc);
++    return 0;
++}
++
+ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
+     ULONG start, ULONG length)
+ {
+@@ -1528,7 +1574,12 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
+             cu->cu_CDInfo.Status |= CDSTSF_SPIN;
+         }
+         break;
++    case CD_QCODEMSF:
++    case CD_QCODELSN:
++        err = CD32_QCode(cu, io, io->io_Command == CD_QCODELSN);
++        break;
+     case CD_PLAYTRACK:
++        CD32_RefreshMedia(cu);      /* the disc may be a new one */
+         {
+             /* CD32 Kickstart consumes word-sized track arguments. Legacy
+              * callers may initialise only the low words of these fields. */
 diff --git a/arch/m68k-amiga/expansion/configchain.c b/arch/m68k-amiga/expansion/configchain.c
 index b2f12c1f..b774e01b 100644
 --- a/arch/m68k-amiga/expansion/configchain.c

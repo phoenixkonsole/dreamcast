@@ -17,16 +17,21 @@ ELF  := $(OUT)/cd32$(NAME).elf
 ifdef ALIGN
 DEFS += -DALIGN -fsanitize=alignment
 OBJS += $(OBJ)/align.o
+WRAP := $(foreach f,sq_fast_cpy spu_memload_sq cdrom_read_sectors_ex,-Wl,--wrap=$(f))
 endif
 all: $(ELF)
 $(ELF): $(OBJS)
-	kos-cc -o $@ $^ -lm
+	kos-cc $(WRAP) -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 $(GEN)/m68kops.h: $(MU)/m68kmake.c $(MU)/m68k_in.c
 	@mkdir -p $(GEN)
 	cc -w -O1 -o $(GEN)/make $<
 	$(GEN)/make $(GEN) $(MU)/m68k_in.c >/dev/null
-$(OBJ)/%.o: sys/%.c $(GEN)/m68kops.h Makefile
+# other settings, other objects
+$(OBJ)/defs: FORCE
+	@mkdir -p $(OBJ); echo '$(subst ','\'',$(DEFS))' | cmp -s - $@ || echo '$(subst ','\'',$(DEFS))' > $@
+FORCE:
+$(OBJ)/%.o: sys/%.c $(GEN)/m68kops.h Makefile $(OBJ)/defs
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
 $(OBJ)/m68kcpu.o: $(MU)/m68kcpu.c $(GEN)/m68kops.h Makefile
@@ -35,14 +40,15 @@ $(OBJ)/m68kcpu.o: $(MU)/m68kcpu.c $(GEN)/m68kops.h Makefile
 $(OBJ)/m68kops.o: $(GEN)/m68kops.h Makefile
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) -Os -w -Wno-incompatible-pointer-types -c $(GEN)/m68kops.c -o $@
-$(OBJ)/align.o: sys/dcalign.c Makefile
+$(OBJ)/align.o: ../saturn/sys/align.c Makefile
 	@mkdir -p $(dir $@)
-	$(KOS_CC) $(FLAGS) -DALIGN -c $< -o $@
+	echo '#include "dc.h"' > $(OBJ)/saturn.h; cp $< $(OBJ)/align.c
+	$(KOS_CC) $(FLAGS) -DALIGN -I$(OBJ) -c $(OBJ)/align.c -o $@
 creator: all
 	mkdir -p ../tools/gdicreator/resources/cd32
 	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/cd32/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "AMIGA CD32" -c "PAPARA" ../tools/gdicreator/resources/cd32/IP.BIN
 clean:
 	rm -rf $(OBJ) $(ELF)
-.PHONY: all creator clean
+.PHONY: all creator clean FORCE
 -include $(wildcard $(OBJ)/*.d)

@@ -72,7 +72,7 @@ static void make(void)
     }
     memcpy(ram + CODE, text, LEN);
 }
-static void reset_sr(void) { m68ki_set_sr_noint(0x2700); memset(REG_SP_BASE, 0, 7 * sizeof *REG_SP_BASE); REG_VBR = 0; REG_SFC = REG_DFC = 0; REG_CACR = REG_CAAR = 0; }
+static void reset_sr(void) { m68ki_set_sr_noint(0x2700); memset(REG_SP_BASE, 0, 7 * sizeof *REG_SP_BASE); REG_VBR = 0; REG_SFC = REG_DFC = 0; REG_CACR = REG_CAAR = 0; CPU_STOPPED = 0; }
 static void print(const char *n, const cpu_state *c, uint32_t sr)
 {
     int i;
@@ -117,11 +117,11 @@ int main(int argc, char **argv)
         k = j68.off; memcpy(ram, start, TOP); { int32_t *f = &b.n; (void)f; }
         { cpu_state keep = cs; (void)keep; reset_sr(); cs = b; }
         m68k_from_state(); m68ki_set_sr_noint(0x2700 | m68ki_get_ccr()); log_sum = log_n = 0;
-        { uint8_t *map = code_map; code_map = NULL; astray = 0; for (k = 0; k < n; k++) { if ((cs.pc & 1) || cs.pc >= TOP) astray = 1; m68k_cd32_step(); } code_map = map; }
+        { uint8_t *map = code_map; code_map = NULL; astray = 0; for (k = 0; k < n; k++) { if ((cs.pc & 1) || cs.pc >= TOP) astray = 1; else { uint32_t op = rd16(ram + cs.pc); if (op == 0x4E72 || ((op & 0xF9C0) == 0x08C0 && op & 0x600)) astray = 1; } m68k_cd32_step(); } code_map = map; }
         srb = flags(); steps += n;
         bool same = !(memcmp(a.r, cs.r, 64) || a.pc != cs.pc || sra != srb || suma != log_sum || memcmp(ram, after, TOP));
         if (memcmp(after + CODE, start + CODE, LEN)) selfs++;
-        if (astray) lost++;             /* jumped to nowhere: what is fetched there is no program */
+        if (astray) lost++;             /* jumped to nowhere: what is fetched there is no program; or STOP and CAS, which do not count one cycle even here */
         else if (!same && memcmp(after + CODE, start + CODE, LEN)) selfbad++;     /* it changed the block it was in, whose flags were left out because the old code did not need them */
         else if (memcmp(a.r, cs.r, 64) || a.pc != cs.pc || sra != srb || suma != log_sum || memcmp(ram, after, TOP)) {
             printf("program %lu, %u instructions: differ%s%s\n", i, n, memcmp(ram, after, TOP) ? ", memory" : "", suma != log_sum ? ", registers of the machine" : "");

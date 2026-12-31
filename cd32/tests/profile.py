@@ -16,5 +16,5 @@ for a, n in re.findall(r'PROF (8c\w+) (\d+)', text):
             break
         name = s
     sums[name] += int(n)
-for n, c in sums.most_common(32):
+for n, c in sums.most_common(80):
     print(f'{100 * c / every:5.1f}  {n}')

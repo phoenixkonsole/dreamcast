@@ -12,7 +12,7 @@ cd_toc toc; int cd_present; __typeof__(drive_stats) drive_stats;
 disc_head *disc_list; int discs, drive_now = -1;
 static disc_track *tracks, *cur; static int first_of[100], ncur, size = 2048;
 static uint32_t file_at[100];                           /* where the files lie on the Dreamcast disc */
-static u8 cache[SLOTS * 2048] __attribute__((aligned(32))); static volatile int tag[SLOTS], want = -1, state = DRIVE_WAIT, look, news;
+static u8 cache[SLOTS * 2048] __attribute__((aligned(32))); static volatile int tag[SLOTS], want = -1, state = DRIVE_WAIT, look, news, away;   /* away: our own disc may be out of the drive */
 static volatile uint32_t base, limit;
 static volatile int music_new, music_on, music_from, music_to, music_real; static volatile u64 music_began;
 static uint32_t play_from, play_to, held; static int playing;
@@ -20,7 +20,7 @@ static cd_toc_t dtoc; static semaphore_t wake, came;
 static u8 one_[2048] __attribute__((aligned(32)));
 static int one(uint32_t fad) { return cdrom_read_sectors_ex(one_, fad, 1, false); }
 
-static int find_files(void)                             /* our files on the disc that was started from */
+static int find_files(uint32_t *file_at)                /* our files on the disc that was started from */
 {
 	int st, type, gd, at = 0; uint32_t dir, len;
 	cdrom_get_status(&st, &type); gd = type == CD_GDROM;
@@ -57,7 +57,7 @@ static void original(void)                              /* what lies in the driv
 {
 	int s = 0, type = 0, r = cdrom_reinit(), n = 0;
 	if (cdrom_get_status(&s, &type) < 0 || s == CD_STATUS_OPEN || s == CD_STATUS_NO_DISC || r == ERR_NO_DISC) { state = s == CD_STATUS_OPEN ? DRIVE_OPEN : DRIVE_EMPTY; return; }
-	memset(&dtoc, 0xFF, sizeof dtoc);
+	memset(&dtoc, 0xFF, sizeof dtoc); away = 1;
 	if (r || type == CD_GDROM || cdrom_read_toc(&dtoc, 0)) { state = DRIVE_WRONG; return; }
 	for (int i = 0; i < 99 && dtoc.entry[i] != 0xFFFFFFFF; i++, n++) {
 		real[n].number = real[n].native = i + 1; real[n].ctl = TOC_CTRL(dtoc.entry[i]) & 4; real[n].mode = 1;
@@ -67,6 +67,19 @@ static void original(void)                              /* what lies in the driv
 	for (int i = 0; i < n; i++) real[i].sectors = (i + 1 < n ? real[i + 1].lba : TOC_LBA(dtoc.leadout_sector) - 150) - real[i].lba;
 	cur = real; ncur = n; size = 2048; base = 150; limit = TOC_LBA(dtoc.leadout_sector); state = DRIVE_READY; news = 1;
 	printf("CD32 disc: a real one, %d tracks\n", n);
+}
+static void ready(int i)                                /* one of the list, once our own disc is there */
+{
+	cur = tracks + first_of[i]; ncur = disc_list[i].tracks; size = disc_list[i].size; base = file_at[i]; limit = 0;
+	for (int k = 0; k < ncur; k++) if (cur[k].ctl) { uint32_t e = base + (uint32_t)(((uint64_t)(cur[k].first + cur[k].sectors) * size + 2047) / 2048); if (e > limit) limit = e; }
+	state = DRIVE_READY; news = 1;
+}
+static void ours(void)                                  /* after a real CD: is our own disc back? */
+{
+	int s = 0, type = 0, r = cdrom_reinit(); uint32_t at[100] = { 0 };
+	if (cdrom_get_status(&s, &type) < 0 || s == CD_STATUS_OPEN || s == CD_STATUS_NO_DISC || r == ERR_NO_DISC) { state = s == CD_STATUS_OPEN ? DRIVE_OPEN : DRIVE_EMPTY; return; }
+	if (r || find_files(at) || memcmp(at, file_at, discs * sizeof *at)) { state = DRIVE_WRONG; return; }
+	away = 0; ready(drive_now);
 }
 static void read_some(void)
 {
@@ -91,7 +104,7 @@ static void *drive(void *a)
 {
 	int idle = 0;
 	for (;;) {
-		if (look) { look = 0; original(); continue; }
+		if (look) { look = 0; if (drive_now < 0) original(); else ours(); continue; }
 		if (music_new) {
 			music_new = 0;
 			if (music_on) { cdrom_cdda_play(music_from, music_to, 0, CDDA_SECTORS); music_began = timer_us_gettime64(); music_real = 1; } else cdrom_cdda_pause();
@@ -99,7 +112,7 @@ static void *drive(void *a)
 		}
 		if (state == DRIVE_READY && !music_on && missing()) { unsigned n = drive_stats.reads; read_some(); if (n != drive_stats.reads) { idle = 0; continue; } }
 		sem_wait_timed(&wake, 20);
-		if (drive_now < 0 && ++idle >= 25) {             /* twice a second: is the lid open? */
+		if ((drive_now < 0 || away) && ++idle >= 25) {             /* twice a second: is the lid open? */
 			int s = 0, t; idle = 0;
 			if (cdrom_get_status(&s, &t) < 0) continue;
 			if (s == CD_STATUS_OPEN || s == CD_STATUS_NO_DISC) { if (state == DRIVE_READY) news = -1; state = s == CD_STATUS_OPEN ? DRIVE_OPEN : DRIVE_EMPTY; }
@@ -110,7 +123,7 @@ static void *drive(void *a)
 }
 int drive_init(void)
 {
-	list_read(); if (discs) find_files();
+	list_read(); if (discs) find_files(file_at);
 	forget(); sem_init(&wake, 0); sem_init(&came, 0);
 	kthread_attr_t a = { true, 16384, NULL, PRIO_DEFAULT - 1, "drive" };
 	return thd_create_ex(&a, drive, NULL) ? 0 : -1;
@@ -122,9 +135,8 @@ int drive_choose(int i)
 	state = DRIVE_WAIT; thd_sleep(1); forget(); drive_now = i; news = 0;
 	if (i < 0) { look = 1; sem_signal(&wake); return 0; }
 	if (!file_at[i]) { state = DRIVE_WRONG; return -1; }
-	cur = tracks + first_of[i]; ncur = disc_list[i].tracks; size = disc_list[i].size; base = file_at[i]; limit = 0;
-	for (int k = 0; k < ncur; k++) if (cur[k].ctl) { uint32_t e = base + (uint32_t)(((uint64_t)(cur[k].first + cur[k].sectors) * size + 2047) / 2048); if (e > limit) limit = e; }
-	state = DRIVE_READY; news = 1;
+	if (away) { look = 1; sem_signal(&wake); return 0; }
+	ready(i);
 	return 0;
 }
 int drive_poll(void)

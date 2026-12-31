@@ -61,6 +61,13 @@ void cd32_trace(unsigned pc)
 {
     static unsigned ring[256], at; static int done; unsigned i;
     ring[at++ & 255] = pc;
+    {                                                           /* HOT=2700: the instructions of 50 pictures from there on that ran most often */
+        static int hot = -1; static uint32_t *n; if (hot < 0) { const char *e = getenv("HOT"); hot = e ? atoi(e) : 0; if (hot) n = calloc(1 << 23, 4); }
+        if (hot && (int)frames >= hot) {
+            if ((int)frames < hot + 50) n[(pc & 0xFFFFFF) >> 1]++;
+            else { int k, j; for (k = 0; k < 48; k++) { uint32_t b = 0; for (j = 1; j < 1 << 23; j++) if (n[j] > n[b]) b = (uint32_t)j; if (!n[b]) break; { uint32_t a = b * 2; int q; fprintf(stderr, "HOT %06x %8u ", a, n[b]); for (q = 0; q < 8; q += 2) fprintf(stderr, " %04x", bus_r(a + (uint32_t)q, 1)); } fprintf(stderr, "\n"); n[b] = 0; } hot = 0; }
+        }
+    }
     if (done) return;
     { static unsigned bp = ~0u; if (bp == ~0u) { const char *e = getenv("BP"); bp = e ? (unsigned)strtoul(e, NULL, 16) : 0; } if (bp && pc == bp) { fprintf(stderr, "bp %x", pc); for (i = 0; i < 16; i++) fprintf(stderr, " %08x", cpu_reg((int)i)); fprintf(stderr, " stack"); for (i = 0; i < 6; i++) fprintf(stderr, " %08x", bus_r(cpu_reg(15) + i * 4, 4)); fputc('\n', stderr); if (getenv("STR")) { uint32_t a = cpu_reg(atoi(getenv("STR"))) & 0xFFFFFF, k; fputs(" string ", stderr); for (k = 0; k < 60 && a + k < RAM_SIZE && ram[a + k]; k++) fputc(ram[a + k], stderr); fputc('\n', stderr); } if (getenv("RING")) goto dump; } }
     { static int at_f = -1; if (at_f < 0) { const char *e = getenv("AT"); at_f = e ? atoi(e) : 0; } if (at_f && frames >= (unsigned)at_f) goto dump; }

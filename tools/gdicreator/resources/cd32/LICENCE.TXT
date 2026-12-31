@@ -6,7 +6,7 @@ It holds the processor Musashi by Karl Stenerud, licence below, and KallistiOS, 
 
 AROS.ROM and AROS.EXT, and system.zip with libraries, commands and fonts: AROS Research Operating System,
 (c) The AROS Development Team, AROS Public License 1.1, below. It is a free system written anew: it holds
-nothing by Commodore or Amiga Inc. Changed for this emulator in four files: the changes are
+nothing by Commodore or Amiga Inc. Changed for this emulator in five files: the changes are
 cd32/aros/aros.diff in the source code above, with the script that builds the two files from the source code of AROS,
 https://github.com/aros-development-team/AROS, revision 348e1cf7d78486974e13997af1060b643fc8c777.
 Some of the libraries are under the GNU Lesser General Public License instead, as their source code says.

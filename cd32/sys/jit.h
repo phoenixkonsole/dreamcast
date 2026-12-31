@@ -383,11 +383,36 @@ __attribute__((used)) uint64_t j68h_st(uint32_t a, F68 *s, uint32_t v, uint32_t 
     bus_w(a, v, (int)z);
     return J68_OK(0);
 }
+/* MOVEM.L at an address that is no multiple of 4: the stack of an exception often is such a place */
+static int j68_movem2(F68 *s, uint32_t next)
+{
+    const uint8_t *p = j68_at(s, s->pc); unsigned op, list, mode, r, n, i; uint32_t a, b; uint8_t *m;
+    if (!p) return 0;
+    op = G16(0); if ((op & 0xFBC0) != 0x48C0) return 0;
+    mode = op >> 3 & 7; r = (op & 7) | 8; list = G16(2); if (!list || mode < 2 || mode > 5 || mode == (op & 0x400 ? 4u : 3u)) return 0;       /* the last ones do not exist */
+    for (n = 0, i = list; i; i >>= 4) n += "\0\1\1\2\1\2\2\3\1\2\2\3\2\3\3\4"[i & 15]; a = s->r[r];
+    if (mode == 5) a += (uint32_t)(int32_t)(int16_t)G16(4);
+    if ((mode == 4 && list >> (15 - r) & 1) || (mode == 3 && list >> r & 1)) return 0;
+    if (mode == 4) a -= n * 4;
+    b = a + n * 4 - 4;
+    if ((a & 1) || a >= s->top || b >= s->top) return 0;
+    m = s->m + a;
+    if (op & 0x400) { uint32_t *d = s->r; for (; list; list >>= 1, d++) if (list & 1) { *d = rd32(m); m += 4; } }
+    else {
+        if (j68.map[a >> 8] || j68.map[(b + 3) >> 8]) return 0;
+        if (mode == 4) { const uint32_t *d = s->r + 16; m += n * 4; for (; list; list >>= 1) { d--; if (list & 1) { m -= 4; wr32(m, *d); } } }
+        else { const uint32_t *d = s->r; for (; list; list >>= 1, d++) if (list & 1) { wr32(m, *d); m += 4; } }
+    }
+    if (mode == 3) s->r[r] = a + n * 4; else if (mode == 4) s->r[r] = a;
+    s->left -= m68k_cycles[op] + (int)(n * (2 + (J68_SLOWER ? 4 / J68_SLOWER : 0)) * J68_SLOWER); s->pc = next;
+    return 1;
+}
 /* one instruction by Musashi; 1: go on behind it */
 __attribute__((used)) uint32_t j68h_exec(F68 *s, uint32_t next)
 {
     uint32_t k = j68.killed, f = j68.flushes;
     J68_LOG("exec %x left %d x %x\n", s->pc, s->left, s->x);
+    if (j68_movem2(s, next)) return 1;
     m68k_from_state(); m68k_cd32_step(); m68k_to_state();
     J68_LOG(" -> %x left %d x %x\n", s->pc, s->left, s->x);
     return s->pc == next && j68.killed == k && j68.flushes == f && !m68k_cd32_stopped();
@@ -775,7 +800,7 @@ static void j68_g_movem(j68_gen *g, j68_op *o)
     else { unsigned h = j68_addr(g, &o->s); if (h != 4) S_MOV(h, 4); }
     S_MOV(4, 2); S_ADDI(n * 4 - 4, 2);
     if (!load && !j68_sp(&o->s)) {                              /* is code there? at one of the ends then, it is 64 bytes at most */
-        S_MOV(4, 1); S_OR(2, 1); j68_test(g, 2, 1); k = j68_newcold(g, J_EX, 0, 0); k->b1 = (uint16_t)se_br(e, 0);
+        S_MOV(4, 0); S_OR(2, 0); j68_test(g, 2, 0);     /* it needs R1 */ k = j68_newcold(g, J_EX, 0, 0); k->b1 = (uint16_t)se_br(e, 0);
         S_MOV(4, 1); S_SHLR8(1); S_SHLR8(2); se_const(e, J68_HOST(j68.map), 0); S_LDX(0, 1, 1); S_LDX(0, 2, 2); S_OR(1, 2); S_TST(2, 2); k->b2 = (uint16_t)se_br(e, 0);
     } else { S_OR(4, 2); j68_test(g, 2, 2); k = j68_newcold(g, J_EX, 0, 0); k->b1 = (uint16_t)se_br(e, 0); }    /* both ends in the memory: all of it is (it starts at 0) */
     if (o->s.k == E_DEC) { if (j68_hr[r]) S_MOV(4, j68_hr[r]); else S_STL(4, J68_AT(r), 6); }

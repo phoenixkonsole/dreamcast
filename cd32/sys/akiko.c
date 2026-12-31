@@ -206,10 +206,10 @@ void akiko_event(void)
     }
     work();
     if (D.nres) return;
-    if (!D.started) { D.started = 1; if (cd_present) { memset(D.res, 0, sizeof D.res); D.res[0] = 0x0A; D.res[1] = 1; answer(2); } return; }
+    if (!D.started) { D.started = 1; if (cd_present) { memset(D.res, 0, sizeof D.res); D.res[0] = 0x0A; D.res[1] = 0x83; answer(2); } return; }
     if (D.started < 2 || D.active || D.ncmd) return;
     memset(D.res, 0, sizeof D.res);
-    if (D.media) { D.media = 0; D.res[0] = 0x0A; D.res[1] = (uint8_t)cd_present; answer(2); return; }
+    if (D.media) { D.media = 0; D.res[0] = 0x0A; D.res[1] = cd_present ? 0x83 : 0x80; answer(2); return; }
     if (D.audio > 1) D.audio--;
     if (D.audio == 1) { if (D.playing == 1) { D.res[0] = 4; D.res[1] = 8 | 2 | D.door; answer(2); } D.playing = 2; D.audio = 0; return; }
     if (D.audio == -1) { stop_audio(); D.audio = 0; D.res[0] = 4; D.res[1] = D.door; answer(2); return; }
