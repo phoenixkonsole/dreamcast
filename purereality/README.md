@@ -55,12 +55,24 @@ Ergebnis: `build/purereality/live/gdi/disc.gdi`. Was fehlt oder ersetzt wurde, s
 
 | Spiel | Version | Was im Emulator läuft |
 |---|---|---|
-| Billie Bust Up, frühe Demo | 4.15 | Laufen, Springen, Fässer, Sammelstücke mit Zähler, Gegner, Pausenmenü |
-| Sword With Sauce, Alpha | 4.11 | Hauptmenü mit Auswahl, Start ins Level, Schwertkampf, Streife gehende und schießende Gegner, Tod |
+| Billie Bust Up, frühe Demo | 4.15 | Menü, Start ins Level, Laufen, Springen, Fässer, Sammelstücke mit Zähler, Gegner, Pausenmenü |
+| Sword With Sauce, Alpha | 4.11 | Hauptmenü mit Auswahl, Start ins Level, Schwertkampf, Waffen aufheben, Gegner mit Wegsuche, Blut, Tod |
+| Porcelain Tears | 4.27 | Hauptmenü, Start ins Level, Hütte und Umgebung, Funkgerät, Musik, Tageszeiten, Taschenlampe, Blitze |
 
-Grenzen: Es gibt keine Wegekarte, Gegner laufen geradeaus. Leblose Körper kippen als Ganzes um. Partikel, Decals und Waffenwechsel an der
-Hand fehlen, dichter Bewuchs wird ausgedünnt. Nicht jede Taste einer Tastatur findet einen Platz auf dem Pad. C++-Logik fehlt wie überall.
-Volle Level sind langsam: In „Map1“ mit 37 Gegnern dauert ein Bild etwa 40 bis 110 Millisekunden.
+- **Gehen und Fallen:** Die Wegekarte entsteht beim Laden aus dem Boden. Besiegte fallen mit Gelenken zusammen, wenn das Spiel es verlangt
+- **Level, die andere laden:** Sie kommen alle in dieselbe Datei und werden zur Laufzeit ein- und ausgeblendet. Lichtlevel ändern die Tageszeit
+- **Musik:** Lange Töne liegen als `map1.music/*.PRM` neben den beiden Dateien und kommen von der Disc, dafür braucht es `ffmpeg`. Es läuft immer
+  nur einer, der längste. Kurze Schleifen bleiben im Speicher des Tonchips
+- **Tasten:** Spiele ohne Gamepad bekommen eines: WASD wird der Stick, der Rest kommt auf freie Knöpfe. Reichen sie nicht, zählt **Start gedrückt
+  halten** als zweite Ebene. Welche Taste wo liegt, steht in der Ausgabe
+- **C++:** Was ein Spiel in eigenem C++ rechnet, steht nicht in den Daten und kann nicht umgewandelt werden. `game.py` zählt diese Funktionen auf,
+  `vm/logic.py --template` macht daraus ein Gerüst, und `game.py ... --logic DATEI.prl` nimmt das Ausgefüllte dazu. Die drei Spiele oben
+  brauchen das nicht, bei großen Spielen ist es viel Arbeit
+
+Grenzen: Strahlen-Partikel fehlen. Oberflächen, deren Farbe das Original erst berechnet, bleiben zum Teil grau. Lampen aus nachgeladenen Leveln
+leuchten immer. Meist sind es 20 bis 30 Bilder pro Sekunde; ein volles Level mit 34 Gegnern liegt bei 20 bis 25
+und stockt in einzelnen Momenten, dichter Wald kurz nach einem Schwenk bei 15. Geprüft sind einzelne Level und Abläufe, keines der
+Spiele von Anfang bis Ende. Auf der echten Konsole ist nichts davon gelaufen.
 
 ## Analyse
 
@@ -124,7 +136,7 @@ was im Original in C++ steckt, ohne an der Laufzeit etwas zu ändern. `demo/allt
     python purereality/vm/logic.py LOGIK.prl                            prüfen
     python purereality/vm/bprun.py SPIEL.pak KLASSE FUNKTION --logic LOGIK.prl
 
-Das Gerüst enthält Namen und leere Funktionen. Was sie tun sollen, weiß es nicht. Eigene Welten laufen so auf der Dreamcast; ein
+Das Gerüst enthält Namen und leere Funktionen. Was sie tun sollen, weiß es nicht. Eigene Welten laufen so im Emulator; ein
 vollständiges fremdes Spiel mit ergänzter C++-Logik ist noch nicht gelaufen.
 
 ## Konverter

@@ -81,7 +81,9 @@ static void relay(void) {
 }
 static void fademarks(void) { relay(); for (int i = 0; i < nmarks; i++) { if (marks_[i].material < 0) continue; if ((markof[i] && markof[i]->o->gone) || (markend[i] && pr.time > markend[i])) { marks_[i].material = -1; markof[i] = NULL; continue; } if (markof[i]) marks_[i].dark = markof[i]->dark || markof[i]->a->dark; if (markend[i] && markend[i] - pr.time < 1) marks_[i].colour = (uint32_t)((markend[i] - pr.time) * 255) << 24 | 0xffffff; } }
 /* what a component of a level or a class begins with */
+static void carried(Piece *p);
 static void lights_up(Piece *p) {
+    if (is_a(p->o, ID("SpotLightComponent")) && is_a(p->a->o, ID("Pawn"))) { carried(p); return; }
     if (is_a(p->o, ID("ParticleSystemComponent"))) { if (geti(p->o, ID("bAutoActivate"), 1)) kindle(p, effectof(var(p->o, ID("Template")))); }
     else if (is_a(p->o, ID("DecalComponent"))) remark(p);
     else if (is_a(p->o, ID("AudioComponent")) && geti(p->o, ID("bAutoActivate"), 1)) sing(p, 0, 1);

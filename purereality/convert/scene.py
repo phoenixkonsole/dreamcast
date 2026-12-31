@@ -464,7 +464,7 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS5":
+        if magic != b"PRS6":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
         at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
@@ -486,9 +486,9 @@ def ground_of(data: bytes):
         for _ in range(nmesh):
             mesh()
         for _ in range(nplaced):
-            at += 64
-            a, b = num(), num()
-            at += 4 * (a + b)
+            at += 68
+            a, b, c = num(), num(), num()
+            at += 4 * (a + b + c)
         for _ in range(nfig):
             for _ in range(3):
                 n, parts = mesh()
@@ -733,10 +733,13 @@ class Scene:
                 k = sum(len(t) for _, t in x.parts)
                 near = self.mesh((ref, wide, i), x, k)
                 less = self.mesh((ref, wide, i), x, max(12, k // 3)) if k > 40 else near
-                self.placed.append((near[0], less[0], size * 1.5 + 500, -2 if whole_ and i else seen, matrix, uses(near), uses(less)))
+                least = self.mesh((ref, wide, i), x, k // 9) if k > 300 else less
+                self.placed.append((near[0], less[0], least[0], size * 1.5 + 500, -2 if whole_ and i else seen, matrix, uses(near), uses(less), uses(least)))
             return a[3]
         b = self.mesh(ref, levels, max(12, n // (3 if across > 800 else 5))) if n > 40 else a
-        self.placed.append((a[0], b[0], far, seen, matrix, uses(a), uses(b)))
+        k = sum(len(x) for _, x in b[3].parts)
+        c = self.mesh(ref, levels, k // 3) if k > 60 else b         # three times as far away, or sooner where there is a lot to be seen
+        self.placed.append((a[0], b[0], c[0], far, seen, matrix, uses(a), uses(b), uses(c)))
         return a[3]
 
     def chain(self, ref, levels):
@@ -959,13 +962,13 @@ class Scene:
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS5", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS6", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
         head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
         body = [body]
-        for near, far, when, seen, matrix, use, less in self.placed:
-            body.append(P("<IIff", near, far, when, seen) + matrix[:3].astype("<f4").tobytes() + P(f"<II{len(use)}I{len(less)}I", len(use), len(less), *use, *less))
+        for near, far, least, when, seen, matrix, *use in self.placed:
+            body.append(P("<IIIff", near, far, least, when, seen) + matrix[:3].astype("<f4").tobytes() + P("<III", *map(len, use)) + b"".join(P(f"<{len(x)}I", *x) for x in use))
         body = b"".join(body) + b"".join(self.figures)
         for rate, data in self.sounds:
             body += P("<II", rate, len(data))

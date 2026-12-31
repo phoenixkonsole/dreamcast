@@ -43,6 +43,8 @@ GA(SetActorEnableCollision, 1) (void)p; for (int i = 0; i < q->nparts; i++) { Pi
 GA(GetVelocity, 0) (void)p; Val *v = q->walk ? var(q->walk->o, ID("Velocity")) : NULL; if (v) VEC3(v->v) else VEC(0, 0, 0) }
 static Obj *spawning(int cls, Val *t) { float x[3], y[3], s[3]; parts3(t, x, y, s); return spawn(cls, x, y, s); }
 G(BeginDeferredActorSpawnFromClass, 3) r->t = T_OBJ; r->o = NULL; if (a[1]->t == T_CLASS && a[1]->i < pr.ncls) { Obj *o = spawning(a[1]->i, a[2]); if (o && n > 4 && a[4]->t == T_OBJ) set(o, ID("Owner"), obj(a[4]->o)); OBJ(o) } }
+static void g_RunBehaviorTree(Obj *me, Val **a, int n, Val *r);
+G(SpawnAIFromClass, 4) OBJ(NULL) if (a[1]->t != T_CLASS || a[1]->i >= pr.ncls) return; Obj *o = spawn(a[1]->i, a[3]->v, n > 4 ? a[4]->v : NULL, NULL); if (!o) return; if (n > 6 && a[6]->t == T_OBJ) set(o, ID("Owner"), obj(a[6]->o)); born(o); Obj *b = o->gone ? NULL : geto(o, ID("Controller")); if (b && a[2]->t == T_OBJ && a[2]->o) { Val t = *a[2], *q = &t, z = zero(0); g_RunBehaviorTree(b, &q, 1, &z); } OBJ(o->gone ? NULL : o) }
 G(FinishSpawningActor, 1) if (a[0]->t == T_OBJ && a[0]->o) born(a[0]->o); OBJ(a[0]->t == T_OBJ ? a[0]->o : NULL) }
 G(GetComponentByClass, 1) Actor *q = ACTOR(me); OBJ(NULL) for (int i = 0; q && a[0]->t == T_CLASS && i < q->nparts; i++) if (!q->part[i]->o->gone && is_a(q->part[i]->o, pr.cls[a[0]->i].name)) { OBJ(q->part[i]->o) return; } }
 GA(K2_GetRootComponent, 0) OBJ(p->o) }
@@ -148,6 +150,7 @@ static void go(Obj *o, int start, int back) { if (o && o->kind == K_LINE) { Line
 static void hear(Val *s, float loud) { if (s->t == T_OBJ && s->o && s->o->kind == K_ASSET && s->o->thing && game.sound && loud > .01f) { typeof(things) t = s->o->thing; if (t->what == 1) game.sound(t->i, loud > 1 ? 1 : loud); } }
 static float near_(const float *p) { float d[3] = { p[0] - game.eye[0], p[1] - game.eye[1], p[2] - game.eye[2] }, l = sqrtf(dot3(d, d)); return l < 400 ? 1 : l > 4000 ? 0 : (4000 - l) / 3600; }
 #include "tunes.h"
+#include "torch.h"
 G(Play, 0) if (me && me->kind == K_LINE) go(me, 0, 0); else if (PART(me) && is_a(me, ID("AudioComponent"))) sing(PART(me), 0, 1); }
 G(PlayFromStart, 0) go(me, 1, 0); } G(Reverse, 0) go(me, 0, 1); } G(ReverseFromEnd, 0) go(me, 1, 1); }
 G(Stop, 0) if (me && me->kind == K_LINE) ((Line *)me->thing)->on = 0; else if (PART(me)) hush(PART(me)); }
@@ -207,7 +210,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(K2_GetActorLocation), E(K2_GetActorRotation), E(GetActorScale3D), E(SetActorScale3D), E(K2_SetActorLocation), E(K2_SetActorRotation), E(K2_SetActorLocationAndRotation),
     E(K2_TeleportTo), E(K2_SetActorTransform), E(K2_AddActorWorldOffset), E(K2_AddActorLocalOffset), E(K2_AddActorLocalRotation), E(K2_AddActorWorldRotation), E(GetActorForwardVector),
     E(GetActorRightVector), E(GetActorUpVector), E(GetForwardVector), E(GetRightVector), E(GetUpVector), E(GetTransform), E(GetDistanceTo), E(K2_DestroyActor), E(SetLifeSpan),
-    E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(GetComponentByClass), E(K2_GetRootComponent),
+    E(SetActorHiddenInGame), E(SetActorEnableCollision), E(GetVelocity), E(BeginDeferredActorSpawnFromClass), E(FinishSpawningActor), E(SpawnAIFromClass), E(GetComponentByClass), E(K2_GetRootComponent),
     E(ActorHasTag), E(ExecuteConsoleCommand), { "SetAllPhysicsLinearVelocity", g_SetPhysicsLinearVelocity }, E(ComponentHasTag), E(FindPathToLocationSynchronously), E(FindPathToActorSynchronously), E(IsPartial), E(IsStringPulled), E(GetOwner), E(EnableInput), E(DisableInput), E(GetOverlappingComponents), E(GetOverlappingActors), E(IsOverlappingActor), E(SetGenerateOverlapEvents), E(K2_GetComponentLocation), E(K2_GetComponentRotation),
     E(K2_GetComponentScale), E(K2_GetComponentToWorld), E(K2_SetRelativeLocation), E(K2_SetRelativeRotation), E(K2_SetRelativeLocationAndRotation), E(K2_SetRelativeTransform),
     E(SetRelativeScale3D), E(K2_AddRelativeLocation), E(K2_AddRelativeRotation), E(K2_AddLocalOffset), E(K2_AddLocalRotation), E(K2_AddWorldOffset), E(K2_SetWorldLocation),
@@ -217,7 +220,7 @@ static const struct { const char *name; Native f; } more[] = {
     E(SetScalarParameterValue), E(SetMaterial), E(AddMovementInput), E(Jump), E(StopJumping), E(LaunchCharacter), E(IsFalling), E(IsMovingOnGround), E(IsFlying), E(IsCrouching),
     E(StopMovementImmediately), E(SetMovementMode), E(DisableMovement), E(GetMovementComponent), E(GetPlayerController), E(GetPlayerPawn), E(GetGameMode), E(GetController),
     E(K2_GetPawn), E(GetPlayerCameraManager), E(GetCameraRotation), E(GetCameraLocation), E(GetControlRotation), E(SetControlRotation), E(AddControllerPitchInput), E(AddControllerYawInput),
-    E(SetViewTargetWithBlend), E(GetViewTarget), E(Possess), E(ResetOrientationAndPosition), E(IsGamePaused), E(SetGamePaused), E(SetGlobalTimeDilation), E(OpenLevel), E(FadeIn), E(FadeOut), E(AdjustVolume), E(SetVolumeMultiplier), E(SetPitchMultiplier), E(SetSound), E(LoadStreamLevel), E(UnloadStreamLevel), E(GetStreamingLevel), E(SetShouldBeLoaded), E(SetShouldBeVisible), E(IsLevelLoaded), E(IsLevelVisible), E(IsStreamingStatePending), E(GetWorldAssetPackageFName), E(QuitGame),
+    E(SetViewTargetWithBlend), E(GetViewTarget), E(Possess), E(ResetOrientationAndPosition), E(IsGamePaused), E(SetGamePaused), E(SetGlobalTimeDilation), E(OpenLevel), E(SetIntensity), E(SetAttenuationRadius), E(SetOuterConeAngle), E(FadeIn), E(FadeOut), E(AdjustVolume), E(SetVolumeMultiplier), E(SetPitchMultiplier), E(SetSound), E(LoadStreamLevel), E(UnloadStreamLevel), E(GetStreamingLevel), E(SetShouldBeLoaded), E(SetShouldBeVisible), E(IsLevelLoaded), E(IsLevelVisible), E(IsStreamingStatePending), E(GetWorldAssetPackageFName), E(QuitGame),
     E(GetObjectName), E(LineTraceSingle), E(SphereTraceSingle), E(BreakHitResult), E(Play), E(PlayFromStart), E(Reverse), E(ReverseFromEnd), E(Stop), E(SetNewTime), E(SetPlaybackPosition),
     E(SetPlayRate), E(SetLooping), E(GetPlaybackPosition), E(IsPlaying), E(GetTimelineLength), E(PlaySound2D), E(PlaySoundAtLocation), E(TryGetPawnOwner), E(GetOwningActor),
     E(GetAnimInstance), E(GetInstanceAssetPlayerTimeFromEndFraction), E(GetInstanceAssetPlayerTimeFromEnd), E(GetInstanceAssetPlayerTimeFraction), E(VLerp), E(RLerp), E(TLerp),

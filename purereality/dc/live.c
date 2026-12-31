@@ -62,12 +62,13 @@ int main(void) {
         if (pilot) {
             shown -= dt; if (*shot && shown <= 0) { printf("[shot] %s\n", shot); *shot = 0; shown = 1.5f; }
             left -= dt; while (left <= 0 && !*shot && shown <= 0 && p && *p) {
-                char *n = strchr(p, '\n'); if (n) *n = 0; float v[5]; int b; memset(&own, 0, sizeof own);
+                char *n = strchr(p, '\n'), who[32], what[48]; if (n) *n = 0; float v[5]; int b; memset(&own, 0, sizeof own);
                 if (!strncmp(p, "shot ", 5)) { snprintf(shot, sizeof shot, "%s", p + 5); shown = 0; if (frames) printf("[pr] %s: logic %d us, drawing %d us, worst %d us, %d points, %d people\n", shot, (int)(think / (steps ? steps : 1)), (int)(draw / frames), worst, points, game.npeople);
 #ifdef PROF
                     { extern uint32_t prof[10], stage_busy; extern int stage_seen; static const char *const n_[] = { "input+ui", "rest", "ticks", "walk", "anim+fall", "delays", "meet", "show" }; for (int i = 0; i < 8; i++) { printf("[prof] %s %d\n", n_[i], (int)(prof[i] / (steps ? steps : 1))); prof[i] = 0; } printf("[prof] stage work %d, seen %d, last cost %d %d %d %d\n", (int)stage_busy, stage_seen, stage_cost[0], stage_cost[1], stage_cost[2], stage_cost[3]); }
 #endif
                     think = draw = frames = steps = worst = 0; }
+                else if (sscanf(p, "call %31s %47[^\n]", who, what) == 2) game_call(who, what);
                 else if (sscanf(p, "at %f %f %f", v, v + 1, v + 2) == 3) game_put(v);
                 else if (sscanf(p, "%f %f %f %f %f %d", v, v + 1, v + 2, v + 3, v + 4, &b) == 6) { left = v[0]; own.buttons = b; memcpy(own.axis, v + 1, 16); }
                 p = n ? n + 1 : NULL;
@@ -78,7 +79,7 @@ int main(void) {
         }
         uint64_t a = timer_us_gettime64(); if (dt > 0) { game_step(dt, &d); steps++; } int took = timer_us_gettime64() - a; think += took; if (took > worst) worst = took;
         if (game.relit) { stage_hour(game.hour); stage_relight(); game.relit = 0; }
-        stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_sparks(game.spark, game.nsparks, game.mark, game.nmarks); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
+        stage_wideness(game.fov); stage_look(game.eye, game.at); a = timer_us_gettime64(); stage_sparks(game.spark, game.nsparks, game.mark, game.nmarks); stage_beams(game.beam, game.nbeams); stage_draw(game.person, game.npeople, over); draw += timer_us_gettime64() - a; points = stage_vertices; frames++;
         if (*game.next) { printf("[pr] the game wants to go to %s\n", game.next); go_on(game.next, p ? p - (char *)pilot : 0); snprintf(line, sizeof line, "%s", game.next); *game.next = 0; }
     }
 }

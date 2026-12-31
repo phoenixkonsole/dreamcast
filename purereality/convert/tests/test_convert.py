@@ -214,7 +214,7 @@ def made():
     s.materials = {("a", "a"): (0, P("<hHI", 0, 0, 0xFFFFFF)), ("b", "b"): (1, P("<hHI", -1, C.ALPHA, 0x102030))}
     data, use = s.surface(m)
     s.meshes["m"] = 0, data, use, m
-    s.placed.append((0, 0, 100, 1000, np.eye(4), [0, 1], [0, 1]))
+    s.placed.append((0, 0, 0, 100, 1000, np.eye(4), [0, 1], [0, 1], [0, 1]))
     s.grid = np.arange(12, dtype='<i2').reshape(3, 4), (-100, -50), 50
     s.sounds.append((22050, b"\x80" * 100))
     rng = np.random.default_rng(5)
@@ -481,3 +481,10 @@ def test_very_fine_models_become_coarser_first():
     assert 200 < len(t) <= 300 and len(keep) == len(t)
     size = np.cross(points[t[:, 1]] - points[t[:, 0]], points[t[:, 2]] - points[t[:, 0]])[:, 2].sum() / 2
     assert abs(size - n * n) < .02 * n * n     # seen from above it is still the whole square, and nothing lies twice
+
+
+def test_a_thing_of_metal_still_has_a_picture():
+    from assets import _rate
+    assert _rate("Metal_Barrel_1_BaseColor") == _rate("Basecolor Metal_Barrel_1_BaseColor") == 2
+    assert _rate("Barrel_Metallic") == _rate("T_Barrel_Metal") == _rate("Barrel_N") == -1
+    assert _rate("Default_Basecolor") == 0 and _rate("Metal_Door") == 1

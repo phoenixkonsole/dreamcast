@@ -20,8 +20,8 @@ static void mesh(Mesh *m) {
 }
 static void materials(const uint32_t *use, uint32_t n, uint32_t most) { for (uint32_t i = 0; i < n && !bad; i++) if (use[i] >= most) bad = 1; }
 static void placed(Scene *s, Placed *p) {
-    p->mesh[0] = num(); p->mesh[1] = num(); p->far = real(); p->seen = real(); p->m = take(12, 4); p->nuse[0] = num(); p->nuse[1] = num(); if (bad) return;
-    for (int k = 0; k < 2; k++) { p->use[k] = take(p->nuse[k], 4); if (p->mesh[k] >= s->nmeshes || p->nuse[k] != s->mesh[p->mesh[k]].nparts) { bad = 1; return; } materials(p->use[k], p->nuse[k], s->nmaterials); if (bad) return;
+    p->mesh[0] = num(); p->mesh[1] = num(); p->mesh[2] = num(); p->far = real(); p->seen = real(); p->m = take(12, 4); p->nuse[0] = num(); p->nuse[1] = num(); p->nuse[2] = num(); if (bad) return;
+    for (int k = 0; k < 3; k++) { p->use[k] = take(p->nuse[k], 4); if (p->mesh[k] >= s->nmeshes || p->nuse[k] != s->mesh[p->mesh[k]].nparts) { bad = 1; return; } materials(p->use[k], p->nuse[k], s->nmaterials); if (bad) return;
         for (uint32_t i = 0; i < p->nuse[k]; i++) { int f = s->material[p->use[k][i]].flags; p->lists |= f & (ALPHA | ADD) ? 4 : f & MASKED ? 2 : 1; } }
     const Mesh *m = &s->mesh[p->mesh[0]]; float big = 0; for (int i = 0; i < 3; i++) p->middle[i] = p->m[i][0] * m->middle[0] + p->m[i][1] * m->middle[1] + p->m[i][2] * m->middle[2] + p->m[i][3];
     for (int i = 0; i < 3; i++) { float l = p->m[0][i] * p->m[0][i] + p->m[1][i] * p->m[1][i] + p->m[2][i] * p->m[2][i]; if (l > big) big = l; }
@@ -45,7 +45,7 @@ static void figure(const Scene *s, Figure *f) {
     crown(f);
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS5", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (memcmp(take(1, 4), "PRS6", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
     memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48);
     if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0)) return "damaged file";

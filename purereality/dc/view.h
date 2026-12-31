@@ -10,7 +10,7 @@ typedef struct { uint32_t form, squeezed, size, bytes; const uint8_t *data; } Te
 typedef struct { int16_t texture; uint16_t flags; uint32_t colour; } Material;
 typedef struct { uint32_t n; const uint16_t *w; } Part;
 typedef struct { uint32_t n, nparts; const float (*pos)[3], (*uv)[2]; const int8_t (*nrm)[4]; Part *part; float middle[3], reach; } Mesh;
-typedef struct { uint32_t mesh[2]; float far, seen; const float (*m)[4]; uint32_t nuse[2]; const uint32_t *use[2]; float middle[3], reach; uint8_t lists, mirrored, model; int of; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
+typedef struct { uint32_t mesh[3]; float far, seen; const float (*m)[4]; uint32_t nuse[3]; const uint32_t *use[3]; float middle[3], reach; uint8_t lists, mirrored, model; int of; } Placed;     /* model: only there to be copied, of: whose copy it is. seen -2: goes on where the one before ends */
 typedef struct { uint32_t frames; float fps; uint16_t nt, nm; const int16_t *turns, *moves, (*turn)[4], (*turn0)[4]; const float (*move)[3], (*move0)[3]; } Move;     /* turns, moves: which column belongs to a bone, or -1 - which place among those that stay the same */
 typedef struct { Mesh mesh; const uint32_t *use; const uint8_t (*bone)[4], (*weight)[4]; } Skin;
 typedef struct { int32_t bone; float next[3]; } Limb;  /* left upper arm, forearm, thigh, calf, the same right, back, head; bone -1: has none */
@@ -42,6 +42,7 @@ void figure_pose(const Figure *f, int skin, float time, float way, float walk, c
 
 typedef struct { int figure; float at[3], turn, walk, time, way; Pose pose; int posed; const float (*place)[4]; Mix mix[4]; int nmix; const float (*along)[3]; } Person;      /* turn: radians, 0 looks along x. With nmix the last three count instead */
 typedef struct { float at[3], along[3], turn, wide, high, uv[4]; uint32_t colour; int16_t material; uint8_t lies; } Spark;     /* half its size; turn: radians; lies: its long side goes along */
+typedef struct { float at[3], to[3], reach, wide, strong; uint32_t colour; } Beam;     /* a torch: half of its angle in degrees; wide 0: lightning, it is bright everywhere */
 typedef struct { float at[4][3], n[3], mid[3], reach; uint32_t colour; int16_t material; uint8_t dark; } Mark;     /* a picture on a wall or a floor; material -1: none */
 extern int stage_vertices, stage_cost[4];
 const char *stage_init(Scene *s, const uint8_t *font);  /* graphics chip, textures, room for the points */
@@ -51,6 +52,7 @@ void stage_look(const float *from, const float *at);
 void stage_wideness(float degrees);                    /* how much is to be seen from left to right on a wide screen, as the Unreal Engine counts */
 typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */
 void stage_boxes(const Box *b, int n);                 /* for the pictures from now on; they have to stay */
+void stage_beams(const Beam *b, int n);                /* the same */
 void stage_sparks(const Spark *q, int n, const Mark *m, int many);      /* the same */
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
 int  stage_wide(const char *s, int n);

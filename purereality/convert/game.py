@@ -48,7 +48,7 @@ NATIVE = {
     "FloatingPawnMovement": "MaxSpeed=1200. Acceleration=4000. Deceleration=8000.",
     "ProjectileMovementComponent": "Velocity=V1,0,0 InitialSpeed=0. MaxSpeed=0. ProjectileGravityScale=1. bRotationFollowsVelocity=False bShouldBounce=False Bounciness=.6 Friction=.2 bIsHomingProjectile=False HomingTargetComponent=O HomingAccelerationMagnitude=0. OnProjectileStop=M OnProjectileBounce=M",
     "RotatingMovementComponent": "RotationRate=R0,180,0 PivotTranslation=V bRotationInLocalSpace=True",
-    "LightComponent": "Intensity=5000. LightColor=<Color>", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M OnTargetPerceptionUpdated=M", "PawnSensingComponent": "OnSeePawn=M OnHearNoise=M SensingInterval=.5 bOnlySensePlayers=True",
+    "LightComponent": "Intensity=5000. LightColor=<Color>", "PointLightComponent": "AttenuationRadius=1000.", "SpotLightComponent": "OuterConeAngle=44.", "TextRenderComponent": "Text=S", "AIPerceptionComponent": "OnPerceptionUpdated=M OnTargetPerceptionUpdated=M", "PawnSensingComponent": "OnSeePawn=M OnHearNoise=M SensingInterval=.5 bOnlySensePlayers=True",
     "Widget": "Visibility=0 bIsEnabled=True RenderOpacity=1. Slot=O", "TextBlock": "Text=S ColorAndOpacity=<SlateColor>", "ProgressBar": "Percent=0.", "WidgetSwitcher": "ActiveWidgetIndex=0", "Button": "OnClicked=M OnPressed=M OnReleased=M OnHovered=M OnUnhovered=M",
     "Image": "ColorAndOpacity=<LinearColor>", "WidgetAnimation": "OnAnimationStarted=M OnAnimationFinished=M", "AIAsyncTaskBlueprintProxy": "OnSuccess=M OnFail=M", "NavigationPath": "PathPoints=A", "PlayMontageCallbackProxy": "OnCompleted=M OnBlendOut=M OnInterrupted=M OnNotifyBegin=M OnNotifyEnd=M", "LevelStreaming": "bShouldBeLoaded=False bShouldBeVisible=False OnLevelLoaded=M OnLevelUnloaded=M OnLevelShown=M OnLevelHidden=M",
     "AnimInstance": "bUseMultiThreadedAnimationUpdate=False", "PlayerState": "Score=0.",
@@ -86,7 +86,8 @@ def said(text):
             kind = "Vector" if v[0] == "V" else "Rotator"
             out.append((Variable(name, "StructProperty", 0, kind), Struct(kind, dict(zip(FIELDS[kind], n * 3 if len(n) == 1 else n)))))
         elif v[0] == "<":
-            out.append((Variable(name, "StructProperty", 0, v[1:-1]), None))
+            white = {"Color": 255, "LinearColor": 1.0}.get(v[1:-1])
+            out.append((Variable(name, "StructProperty", 0, v[1:-1]), Struct(v[1:-1], dict.fromkeys("BGRA" if white == 255 else "RGBA", white)) if white else None))
         elif v in ("O", "C", "M", "N", "S", "AN", "A"):
             kind, value = {"O": ("ObjectProperty", None), "C": ("ClassProperty", None), "M": ("MulticastDelegateProperty", []), "N": ("NameProperty", "None"), "S": ("TextProperty", ""), "A": ("ArrayProperty", []), "AN": ("ArrayProperty", [])}[v]
             out.append((Variable(name, kind, 0, "NameProperty" if v == "AN" else ""), value))
@@ -947,7 +948,7 @@ class Game(Sparks, Panes, Minds, Montages, Bundle):
                 if l.kind(i) != "TimelineTemplate" or l.package.name_of(e.outer) != x.name:
                     continue
                 v, name = self.values(l.name, i), e.name.removesuffix("_Template")
-                var = lambda track: next((n for n in x.variables if n.startswith(f"{name}_{track}_")), "None")
+                var = lambda track: next((n for n in x.variables if n.replace(" ", "_").startswith(f"{name}_{track}_".replace(" ", "_"))), "None")
                 tracks, longest = [], 0
                 for k, tag in enumerate(("FloatTracks", "VectorTracks", "EventTracks", "LinearColorTracks")):
                     for t in v.get(tag, []):

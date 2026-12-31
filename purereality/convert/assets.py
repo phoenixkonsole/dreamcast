@@ -964,11 +964,13 @@ def _earth(name: str) -> int:
 def _rate(name: str) -> int:
     """How likely this is the picture of the surface and not its bumps or shine."""
     n = name.lower()
-    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump")) or any(w in n for w in ("normal", "rough", "metal", "mask", "height", "occlusion", "specular", "noise", "cube")):
-        return -1
     if n.startswith("default"):                 # of the engine, for what has none
         return 0
-    return 2 if n.endswith(("_d", "_diff", "_bc", "_c", "_albedo", "_a")) or any(w in n for w in ("diffuse", "basecolor", "albedo", "color")) else 1
+    if any(w in n for w in ("basecolor", "base_color", "base color", "diffuse", "albedo")):    # says so itself, whatever the thing is called: Metal_Barrel_BaseColor
+        return 2
+    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump", "metal")) or any(w in n for w in ("normal", "rough", "metallic", "metalness", "mask", "height", "occlusion", "specular", "noise", "cube")):
+        return -1
+    return 2 if n.endswith(("_d", "_diff", "_bc", "_c", "_albedo", "_a")) or any(w in n for w in ("color", "colour")) else 1
 
 
 # --------------------------------------------------------------- levels
@@ -1217,7 +1219,7 @@ def _one_level(loader, path, near=None) -> tuple[list[Placed], dict]:
                 if not mesh or not mesh[0]:
                     extra["left out"].append(f"{owner}: no model, or not in the files")
                     continue
-                if v.get("bVisible", (True,))[0] is False or v.get("bHiddenInGame", (False,))[0] is True:
+                if v.get("bVisible", (True,))[0] is False or v.get("bHiddenInGame", (False,))[0] is True or (e.outer > 0 and t.values(path, e.outer).get("bHidden", (False,))[0] is True):
                     continue
                 m, use = t.matrix(path, i), [t.ref((o, v["OverrideMaterials"][1])) for o in v.get("OverrideMaterials", ([],))[0]]
                 if kind == "SplineMeshComponent":

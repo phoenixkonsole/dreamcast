@@ -9,7 +9,7 @@ typedef struct { uint32_t buttons; float axis[6]; } Pad;         /* left stick r
 typedef struct {
     float eye[3], at[3], up[3], fov;                      /* where the camera is, what it looks at, how wide (degrees) */
     Person *person; int npeople, paused, moving, nactors; char next[40]; float hour; int relit;       /* next: the level the game wants to go to, or ?quit */
-    const Spark *spark; int nsparks; const Mark *mark; int nmarks;
+    const Spark *spark; int nsparks; const Mark *mark; int nmarks; const Beam *beam; int nbeams;
     void (*sound)(int number, float loud); void (*music)(const char *file, float loud, int again);      /* from the disc; "": quiet */
 } Game;
 extern Game game;
@@ -17,5 +17,6 @@ int  game_keep(char *to, int most);                     /* what the game instanc
 void game_recall(const char *text);                     /* before game_open */
 const char *game_open(const uint8_t *file, uint32_t size, Scene *s);    /* NULL: good. The file has to stay. Before stage_init, as things that move are added to the scene */
 void game_put(const float *at);                         /* the player somewhere else, for tests */
+void game_call(const char *who, const char *what);       /* an event of the actor whose name begins like this, for tests */
 void game_step(float dt, const Pad *pad);
 #endif

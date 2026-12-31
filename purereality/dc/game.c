@@ -58,7 +58,7 @@ static void apart(const float (*m)[4], float *at, float *turn, float *size) {   
     float x[3]; cross3(x, c[0], c[1]); if (dot3(x, c[2]) < 0) { l[0] = -l[0]; for (int i = 0; i < 3; i++) c[0][i] = -c[0][i]; }
     if (at) for (int i = 0; i < 3; i++) at[i] = m[i][3];
     if (size) memcpy(size, l, 12);
-    if (turn) { float y = atan2f(c[0][1], c[0][0]), f = sqrtf(c[0][0] * c[0][0] + c[0][1] * c[0][1]), s[3] = { f > 1e-6f ? -c[0][1] / f : 0, f > 1e-6f ? c[0][0] / f : 1, 0 }; turn[0] = atan2f(c[0][2], sqrtf(c[0][0] * c[0][0] + c[0][1] * c[0][1])) * 180 / PI; turn[1] = y * 180 / PI; turn[2] = atan2f(dot3(c[2], s), dot3(c[1], s)) * 180 / PI; }
+    if (turn) { float f = sqrtf(c[0][0] * c[0][0] + c[0][1] * c[0][1]), y = f > 1e-6f ? atan2f(c[0][1], c[0][0]) : 0, s[3] = { f > 1e-6f ? -c[0][1] / f : 0, f > 1e-6f ? c[0][0] / f : 1, 0 }; turn[0] = atan2f(c[0][2], sqrtf(c[0][0] * c[0][0] + c[0][1] * c[0][1])) * 180 / PI; turn[1] = y * 180 / PI; turn[2] = atan2f(dot3(c[2], s), dot3(c[1], s)) * 180 / PI; }
 }
 static void inverse(float (*o)[4], const float (*m)[4]) {
     float a[3] = { m[0][0], m[1][0], m[2][0] }, b[3] = { m[0][1], m[1][1], m[2][1] }, c[3] = { m[0][2], m[1][2], m[2][2] }; cross3(o[0], b, c); cross3(o[1], c, a); cross3(o[2], a, b); float d = dot3(a, o[0]); d = fabsf(d) > 1e-12f ? 1 / d : 0;
@@ -681,7 +681,7 @@ void game_step(float dt, const Pad *pad) {
     from = next < 0 ? 0 : next; MARK(1) pr_advance(dt); MARK(5) if (pr.err[0]) { printf("PR %s\n", pr.err); pr.err[0] = 0; sp = deep = 0; } meetings(); MARK(6) camera(dt); burn(dt); fademarks();
     if (!(frame_ & 63)) { int k = 0; for (int i = 0; i < pr.nactor; i++) if (!pr.actor[i]->gone) pr.actor[k++] = pr.actor[i]; pr.nactor = k; }
 pictures:
-    singing(dt); game.nactors = pr.nactor; game.spark = sparks_shown(&game.nsparks); game.mark = marks_; game.nmarks = nmarks;
+    singing(dt); torchlight(); game.nactors = pr.nactor; game.spark = sparks_shown(&game.nsparks); game.mark = marks_; game.nmarks = nmarks;
     int shown = 0;
     static Person crowd[PEOPLE_MOST]; static int before_; game.person = crowd; game.npeople = 0;
     for (int i = 0; i < nparts; i++) {
@@ -693,6 +693,7 @@ pictures:
     for (int i = shown; i < before_; i++) spare[i].seen = -1;
     before_ = shown; MARK(7)
 }
+void game_call(const char *who, const char *what) { int id = name_id(what); for (int i = 0; i < pr.nactor && id >= 0; i++) if (!strncmp(pr.actor[i]->name, who, strlen(who))) { happen(pr.actor[i], id, NULL, 0); return; } printf("nobody to call: %s %s\n", who, what); }
 void game_put(const float *p) { Actor *a = ACTOR(player); if (a) { worldpart(a->root, p, NULL, NULL); a->floor = NULL; } }
 static void sortgrid(void) {                             /* which triangles lie in which square */
     marks = get(ntris * 4 + 4); if (!ntris || !marks) return; float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, v[3][3]; for (int i = 0; i < ntris; i++) { tri(i, v); for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) { lo[j] = fminf(lo[j], v[k][j]); hi[j] = fmaxf(hi[j], v[k][j]); } }
