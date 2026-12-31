@@ -141,7 +141,7 @@ def run():
         assert all(game._read(name) for game in (jk2, ja) for name in ("1ST_READ.BIN", "IP.BIN"))
         from jkdata import installer as jedi_installer
         assert jedi_installer
-        assert all(avp._read(name) for name in ("MARINE.BIN", "ALIEN.BIN", "IP.BIN", "LICENCE.TXT"))
+        assert all(avp._read(name) for name in ("MARINE.BIN", "ALIEN.BIN", "PREDATOR.BIN", "IP.BIN", "LICENCE.TXT"))
         from avpdata import convert as avp_convert
         assert avp_convert.convert
         assert all(crazytaxi3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))

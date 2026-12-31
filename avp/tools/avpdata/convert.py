@@ -3,7 +3,7 @@
 
 (c) 2026 Pascal Papara. MIT licence, see ../../LICENSE.
 
-convert.py DEMO TARGET      DEMO: folder of the Marine or of the Alien demo, unpacked
+convert.py DEMO TARGET      DEMO: folder of the Marine, the Alien or the Predator demo, unpacked
 
 Pictures become textures of the PowerVR2 (vector quantised, with smaller sizes for the distance), sounds become
 ADPCM of the AICA. The program needs nothing else to be changed. Nothing here runs a program of the demo.
@@ -374,7 +374,15 @@ TEXTS = {'alien': [(452, 1), (1, 457), (1, 461), (4, 0), (1, 508), (3, 510), (1,
             (21, 0), (2, 1016), (2, 0), (2, 1018), (1, 0), (2, 1020), (1, 0), (3, 1022), (3, 0), (2, 1028), (1, 0),
             (10, 1030), (1, 0), (14, 1042), (3, 1058), (2, 1056), (5, 1061), (14, 1072), (3, 1088), (2, 1086),
             (3, 1091), (14, 1099), (3, 0), (3, 1113), (1, 0), (16, 1121), (3, 1197), (4, 1139), (2, 1137),
-            (16, 1143), (5, 1203), (1, 0), (4, 1208), (3, 1214), (3, 0), (4, 1217), (4, 0), (3, 1221), (2, 0)]}
+            (16, 1143), (5, 1203), (1, 0), (4, 1208), (3, 1214), (3, 0), (4, 1217), (4, 0), (3, 1221), (2, 0)],
+ 'predator': [(452, 1), (1, 457), (1, 461), (1, 0), (1, 508), (2, 519), (1, 523), (1, 525), (1, 529), (3, 531),
+              (1, 542), (2, 544), (1, 547), (1, 549), (1, 559), (1, 561), (1, 563), (4, 565), (6, 703), (1, 0),
+              (1, 504), (2, 730), (1, 734), (1, 736), (1, 738), (1, 740), (1, 742), (5, 744), (1, 751), (1, 753),
+              (1, 773), (6, 780), (7, 791), (5, 802), (1, 0), (3, 972), (18, 0), (2, 1011), (2, 0), (1, 1013),
+              (21, 0), (2, 1016), (2, 0), (2, 1018), (1, 0), (2, 1020), (1, 0), (3, 1022), (3, 0), (2, 1028), (1, 0),
+              (10, 1030), (1, 0), (14, 1042), (1, 1061), (2, 1058), (2, 1056), (2, 1063), (1, 1062), (16, 1121),
+              (3, 1197), (4, 1139), (2, 1137), (16, 1143), (5, 1203), (1, 0), (4, 1208), (3, 1214), (3, 0),
+              (4, 1217), (4, 0), (3, 1221), (2, 0)]}
 
 
 def texts(d: bytes, game: str) -> bytes:
@@ -534,7 +542,7 @@ def model(d: bytes) -> bytes:
     return (b"REBINFF2" + struct.pack("<I", len(tree) + 12) + tree).ljust(start, b"\0") + bytes(bulk)
 
 
-# ---- what the Marine demo does not have, but the menus of the later program ask for
+# ---- what the older demos do not have, but the menus of the later program ask for
 def _letters(tall: np.ndarray) -> np.ndarray:
     """a small font in the cells of aa_font from the large capitals of IntroFont (30x21 each)"""
     out = np.zeros((256, 256, 4), np.uint8)
@@ -574,7 +582,7 @@ def _add_missing(folders: dict[str, dict[str, bytes]]):
     if menus is None or common is None:
         raise DataError("the pictures of the menu are not there")
     if "graphics\\common\\aa_font.rim" not in everything:
-        # the Marine demo; its font has ^ in the place of the apostrophe: a comma at the top instead
+        # the Marine and the Predator demo; their font has ^ in the place of the apostrophe: a comma at the top instead
         tall = read_rim(everything["graphics\\menus\\introfont.rim"]).copy()
         if len(tall) > 13 * 21:
             comma = tall[1 + 12 * 21:12 * 21 + 21].copy()
@@ -604,7 +612,7 @@ def _convert(job):
     return name, texture(px, not plain, not plain)
 
 
-TEXT = {"marine": "menglish.txt", "alien": "aenglish.txt"}
+TEXT = {"marine": "menglish.txt", "alien": "aenglish.txt", "predator": "english.txt"}
 UNUSED = tuple(f"splash0{i}.rim" for i in range(1, 6))      # advertising for the full game
 
 
@@ -616,7 +624,9 @@ def which(names) -> str:
         return "marine"
     if "avp_rifs/invasion_a.rif" in low:
         return "alien"
-    raise DataError("This is not the Marine or the Alien demo of Aliens versus Predator.")
+    if "avp_rifs/invasion_p.rif" in low:
+        return "predator"
+    raise DataError("This is not the Marine, the Alien or the Predator demo of Aliens versus Predator.")
 
 
 def convert(names: list[str], read, progress=lambda part, text: None, pool=None) -> dict[str, bytes]:

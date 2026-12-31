@@ -7249,6 +7249,17 @@ void Marine_Enter_PullPistol_State(STRATEGYBLOCK *sbPtr) {
 	marineStatusPointer = (MARINE_STATUS_BLOCK *)(sbPtr->SBdataptr);    
 	LOCALASSERT(marineStatusPointer);	          		
 
+	/* the Predator demo is so early that it has no marine with a pistol */
+	pistol_data=GetThisNPCMarineWeapon(MNPCW_PistolMarine);
+	if (!pistol_data || !GetNamedHierarchyFromLibrary(pistol_data->Riffname,pistol_data->HierarchyName)) {
+		if (marineStatusPointer->clipammo==0) {
+			Marine_Enter_PanicReload_State(sbPtr);
+		} else {
+			Marine_Enter_Retreat_State(sbPtr);
+		}
+		return;
+	}
+
 	GLOBALASSERT(marineStatusPointer->My_Weapon->ARealMarine);
 	
 	marineStatusPointer->gotapoint=0;
@@ -17713,6 +17724,10 @@ static void	Marine_ConsiderFallingDamage(STRATEGYBLOCK *sbPtr) {
 				blood_type=GetBloodType(sbPtr);
 				MakeBloodExplosion(&point2,127,&point,50,blood_type);
 				/* Crunching sound optional. */
+				/* A corpse now? Then there is no marine any more. */
+				if (sbPtr->SBdataptr!=(void *)marineStatusPointer) {
+					return;
+				}
 			}
 		}
 		marineStatusPointer->lastframe_fallingspeed=0;
