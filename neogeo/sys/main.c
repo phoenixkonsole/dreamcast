@@ -29,7 +29,7 @@ static int german;
 static char note[48]; static u64 note_until;
 static void tell(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(note, sizeof note, f, a); va_end(a); note_until = timer_ms_gettime64() + 2500; printf("NEO %s\n", note); }
 static void middle(int y, u32 c, const char *t) { video_text(160 - video_text_width(t) / 2, y, c, t); }
-static void credit(void) { middle(216, GOLD, "Dreamcast Port by Pascal Papara"); }
+static void credit(void) { middle(208, GOLD, "Dreamcast Port by Pascal Papara"); }
 static void show_note(void) { if (timer_ms_gettime64() >= note_until) return; int w = video_text_width(note); video_box(160 - w / 2 - 6, 208, w + 12, 20, 0xC0101828); middle(210, WHITE, note); }
 void neo_say(const char *f, ...) {
 #ifdef STATS
@@ -178,7 +178,7 @@ static void choose(void) {
 		int top = chosen - ROWS / 2; if (top > games - ROWS) top = games - ROWS; if (top < 0) top = 0;
 		video_text(16, 12, GOLD, "NEO GEO"); video_text(88, 12, GREY, games ? T("Choose a game", "Spiel ausw\xE4hlen") : T("No game on this disc", "Kein Spiel auf der Disc"));
 		for (int i = 0; i < ROWS && top + i < games; i++) { int y = 36 + i * 19; if (top + i == chosen) video_box(8, y - 1, 304, 18, MARK); video_text(16, y, top + i == chosen ? WHITE : GREY, game[top + i].title); }
-		credit(); video_text(16, 194, GREY, games ? T("A: play   Y: change the disc", "A: spielen   Y: Disc wechseln") : T("Y: change the disc", "Y: Disc wechseln"));
+		credit(); video_text(16, 188, GREY, games ? T("A: play   Y: change the disc", "A: spielen   Y: Disc wechseln") : T("Y: change the disc", "Y: Disc wechseln"));
 		video_again(); u32 b = again_key(); if (b & CONT_Y) { change_disc(); if (games == 1) return; continue; } if (!games) continue;
 		if (b & CONT_DPAD_DOWN) chosen = (chosen + 1) % games; if (b & CONT_DPAD_UP) chosen = (chosen + games - 1) % games;
 		if (b & CONT_DPAD_RIGHT) chosen = chosen + ROWS < games ? chosen + ROWS : games - 1; if (b & CONT_DPAD_LEFT) chosen = chosen > ROWS ? chosen - ROWS : 0;
@@ -194,7 +194,7 @@ static int menu(void) {
 	sound_pause(1); if (neo.cd) cdda_pause(); wait_release(); again_key();
 	while (!leave) {
 		video_text(16, 14, GOLD, "NEO GEO"); video_text(88, 14, GREY, neo.title);
-		for (int i = 0, y = 44; i < ITEMS; i++, y += 22) {
+		for (int i = 0, y = 40; i < ITEMS; i++, y += 20) {
 			const char *n = "", *v = "";
 			switch (i) {
 			case GO: n = T("Continue", "Weiter"); break;
@@ -205,9 +205,9 @@ static int menu(void) {
 			case GAME: n = T("Another game", "Anderes Spiel"); v = games > 1 ? "" : "-"; break;
 			case CHANGE: n = T("Change the disc", "Disc wechseln"); break;
 			}
-			if (i == at) video_box(8, y - 3, 304, 21, MARK); video_text(16, y, i == at ? WHITE : GREY, n); video_text(136, y, i == at ? GOLD : GREY, v);
+			if (i == at) video_box(8, y - 2, 304, 19, MARK); video_text(16, y, i == at ? WHITE : GREY, n); video_text(136, y, i == at ? GOLD : GREY, v);
 		}
-		credit(); video_text(16, 196, GREY, T("Country, console: after a new start", "Land, Ger\xE4t: nach neuem Start"));
+		credit(); video_text(16, 188, GREY, T("Country, console: after a new start", "Land, Ger\xE4t: nach neuem Start"));
 		show_note(); video_again(); u32 b = again_key(); int ok = b & (CONT_A | CONT_DPAD_LEFT | CONT_DPAD_RIGHT), d = b & CONT_DPAD_LEFT ? 2 : 1;
 		if (b & CONT_DPAD_DOWN) at = (at + 1) % ITEMS; if (b & CONT_DPAD_UP) at = (at + ITEMS - 1) % ITEMS; if (b & (CONT_B | CONT_START)) leave = 1; if (!ok) continue;
 		switch (at) {

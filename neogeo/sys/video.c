@@ -56,7 +56,25 @@ static void plain(float x0, float y0, float x1, float y1, u32 argb) {     /* wit
 	quad(x0, y0, x1, y1, 0, 0, 0);
 }
 static u32 uv64[65], uv16[17], uv8[9];               /* k / 64, 16, 8 as the upper half of a float */
-static u32 wide_u[16][2][2];                        /* from where to where for each width, also turned */
+/* The columns that are left of a tile made narrower: up to three pieces at even distances. First column on the screen, columns, column at its edge and step, in 1/32 */
+static const struct { u8 from, count; s16 at, step; } narrow[16][3] = {
+	{ { 0, 1, 256, 32 } },
+	{ { 0, 2, 80, 128 } },
+	{ { 0, 3, 80, 128 } },
+	{ { 0, 1, 64, 32 }, { 1, 3, 80, 128 } },
+	{ { 0, 1, 64, 32 }, { 1, 2, 80, 128 }, { 3, 2, 368, 64 } },
+	{ { 0, 4, 48, 64 }, { 4, 2, 368, 64 } },
+	{ { 0, 7, 48, 64 } },
+	{ { 0, 8, -16, 64 } },
+	{ { 0, 5, -16, 64 }, { 5, 4, 266, 54 } },
+	{ { 0, 2, -16, 64 }, { 2, 4, 74, 54 }, { 6, 4, 266, 54 } },
+	{ { 0, 3, 0, 48 }, { 3, 4, 126, 54 }, { 7, 4, 318, 54 } },
+	{ { 0, 7, 7, 42 }, { 7, 5, 270, 52 } },
+	{ { 0, 5, 7, 42 }, { 5, 8, 208, 40 } },
+	{ { 0, 5, 0, 32 }, { 5, 9, 178, 38 } },
+	{ { 0, 5, 0, 32 }, { 5, 10, 192, 32 } },
+	{ { 0, 16, 0, 32 } } };
+static u32 wide_u[16][3][2][2];                     /* from where to where for each piece, also turned */
 static u32 half(float f) { union { float f; u32 u; } v = { f }; return v.u >> 16; }
 #define UV(u, v) ((u) << 16 | (v))
 /* the size is part of the second word of a header; there are three kinds of textures here */
@@ -70,9 +88,7 @@ static void make_headers(void) {
 		pvr_sprite_compile(&h, &c); u32 *w = (u32 *)&h; h0 = w[0]; h1 = w[1]; *m[i] = w[2];
 	}
 	for (int h = 0; h < 16; h++) {
-		static const s16 good[8][2] = { { 256, 32 }, { 80, 128 }, { 80, 128 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 48, 64 }, { -16, 64 } };     /* where the columns that are left are at even distances */
-		float a = 0, b = 512; if (h < 8 && good[h][1]) { a = good[h][0]; b = a + (h + 1) * good[h][1]; }
-		wide_u[h][0][0] = half(a / 512); wide_u[h][0][1] = half(b / 512); wide_u[h][1][0] = half(1 - a / 512); wide_u[h][1][1] = half(1 - b / 512);
+		for (int k = 0; k < 3; k++) { float a = narrow[h][k].at / 512.f, b = a + narrow[h][k].count * narrow[h][k].step / 512.f; wide_u[h][k][0][0] = half(a); wide_u[h][k][0][1] = half(b); wide_u[h][k][1][0] = half(1 - a); wide_u[h][k][1][1] = half(1 - b); }
 	}
 	for (int i = 0; i <= 64; i++) uv64[i] = half(i / 64.f); for (int i = 0; i <= 16; i++) uv16[i] = half(i / 16.f); for (int i = 0; i <= 8; i++) uv8[i] = half(i / 8.f);
 }
@@ -327,14 +343,17 @@ static void make_parts(int y, int size, int v, int top, int bottom) {
 }
 #define SY(y) ((float)((y) - TOP + 8))
 static u32 base; static int pal, tab;
+static inline void wide_quad(float x, int h, int turned, float y0, float y1, u32 v0, u32 v1) {
+	for (int k = 0; k < 3 && narrow[h][k].count; k++) { const u32 *u = wide_u[h][k][turned]; float a = x + narrow[h][k].from; quad(a, y0, a + narrow[h][k].count, y1, UV(u[0], v0), UV(u[1], v0), UV(u[1], v1)); }
+}
 /* a part of a tile whose colours change within it */
-static void in_pieces(const Part *p, int k, int w, int n, u32 a, float x0, float x1) {
+static void in_pieces(const Part *p, int k, int w, int n, u32 a, float x, int wd) {
 	const int lines = p->y1 - p->y0, rows = p->v1 - p->v0;
 	for (int y = p->y0; y < p->y1; ) {
 		int to = p->y1, t; if (k >= 0 && kept_colours[k].until < to) to = kept_colours[k].until;
 		t = k >= 0 ? table_kept(k) : table_for(n); u32 h = t >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | t << 21 | (base + w * 16) : k >= 0 ? with_kept(w, k) : with_colours(w, n);
 		int r0 = p->v0 + (y - p->y0) * rows / lines, r1 = p->v0 + ((to - p->y0) * rows + lines - 1) / lines;
-		if (h) { header(h); u32 u0 = uv16[a & 1 ? 16 : 0], u1 = uv16[a & 1 ? 0 : 16], v0 = uv16[a & 2 ? 16 - r0 : r0], v1 = uv16[a & 2 ? 16 - r1 : r1]; quad(x0, SY(y), x1, SY(to), UV(u0, v0), UV(u1, v0), UV(u1, v1)); }
+		if (h) { header(h); u32 v0 = uv16[a & 2 ? 16 - r0 : r0], v1 = uv16[a & 2 ? 16 - r1 : r1]; wide_quad(x, wd, a & 1, SY(y), SY(to), v0, v1); }
 		y = to; if (k >= 0) k = kept_colours[k].next;
 	}
 }
@@ -349,7 +368,7 @@ static void column(int i, const u16 *scb2, int count, u32 c, u32 at, int top, in
 			if (a & 12 && !neo.aa_off) t = a & 8 ? (t & ~7) | neo.aa : (t & ~3) | (neo.aa & 3);
 			int w = place(t); if (w < 0) continue;
 			int n = a >> 8; video_stats.tiles++;
-			int k = colours_at(n, p->y0); if (k >= 0) { mode(mode_tile); in_pieces(p, k, w, n, a, x0, x1); mode(mode_big); pal = -1; continue; }
+			int k = colours_at(n, p->y0); if (k >= 0) { mode(mode_tile); in_pieces(p, k, w, n, a, x0, h); mode(mode_big); pal = -1; continue; }
 			if (n != pal) { pal = n; tab = table_for(n); }
 			if (tab >= 0 && !p->clipped && p->n == 16 && h == 15) {
 				int sheet = w & ~4095; if (sheet > last_sheet) sheet = last_sheet;       /* 1024 x 1024 points must end inside the memory */
@@ -362,16 +381,15 @@ static void column(int i, const u16 *scb2, int count, u32 c, u32 at, int top, in
 			u32 head = tab >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + w * 16) : with_colours(w, n);
 			if (!head) continue;
 			mode(mode_tile); header(head);
-			u32 u0 = wide_u[h][a & 1][0], u1 = wide_u[h][a & 1][1];
 			if (p->n < 16) {
 				for (int i = 0, s, e, r0, r1; i < 3; i++) if (piece_of(p, i, &s, &e, &r0, &r1)) {
 					if (a & 2) r0 = 512 - r0, r1 = 512 - r1; u32 v0 = half(r0 * (1 / 512.f)), v1 = half(r1 * (1 / 512.f));
-					quad(x0, SY(p->y0 + s), x1, SY(p->y0 + e), UV(u0, v0), UV(u1, v0), UV(u1, v1));
+					wide_quad(x0, h, a & 1, SY(p->y0 + s), SY(p->y0 + e), v0, v1);
 				}
 				mode(mode_big); continue;
 			}
 			u32 v0 = uv16[a & 2 ? 16 - p->v0 : p->v0], v1 = uv16[a & 2 ? 16 - p->v1 : p->v1];
-			quad(x0, SY(p->y0), x1, SY(p->y1), UV(u0, v0), UV(u1, v0), UV(u1, v1)); mode(mode_big);
+			wide_quad(x0, h, a & 1, SY(p->y0), SY(p->y1), v0, v1); mode(mode_big);
 		}
 	}
 }
