@@ -206,7 +206,7 @@ def test_things_stand_where_they_should():
     models, moves = objects.used(all_)
     out = objects.write(all_, {m: i for i, m in enumerate(models)}, {}, objects.lights(b""))
     n, parts, lamps = struct.unpack_from("<3I", out, 4)
-    assert len(out) == 16 + 72 * n + 92 * parts + 36 * lamps and n == 3
+    assert out[:4] == b"SHO2" and len(out) == 32 + 72 * n + 92 * parts + 36 * lamps and n == 3
     with pytest.raises(ValueError):
         objects.read(data[:-1])
 
@@ -224,7 +224,42 @@ def test_shadows_lie_on_the_ground():
     ring, dark = t.parts
     assert dark.shadow and abs(dark.numbers[0] - .88) < 1e-3 and dark.numbers[1] == 300
     assert np.allclose(dark.matrix[1, :3], up) and np.allclose(dark.matrix[3, :3], np.array((0, 20, 20)) + .4 * np.array(up))
+    assert np.allclose(dark.numbers[2:5], np.minimum(np.array(objects.SHADE) / (.8, .75, .66), 1))
+    t.parts = t.parts[:1]
+    objects.shadows([t], under, lambda *_: (.5, 1, .92))      # what the game takes away, as a part of what is there
+    assert np.allclose(t.parts[1].numbers[2:5], (1, .6, .5))
     assert len(convert.shade("sd_e_sc", 12, 12)[0]) == 2
+
+
+def test_sparks():
+    head = bytes([0x11, 255, 3, 2, 8, 15, 0x40, 1, 10, 20, 30, 40, 1, 2, 255, 0])
+    raw = head + struct.pack(">8hI4h15f", 5, 20, 30, 4, 900, 0, -50, 0, 4, 1, 2, 3, 4, *range(15)).ljust(88, b"\0") + b"EF_x"
+    s = objects.Spray.read(bytes(128) + raw.ljust(128, b"\0"), 1)
+    assert (s.form, s.sheet, s.many, s.first, s.last, s.wait, s.most, s.life) == (1, 1, (3, 2), 8, 15, 5, 20, (30, 4)) and s.flags == 0x4001 and s.pic == "ef_x" and s.add
+    assert s.keep == .9 and s.fall == -.05 and s.change == (1, 2, -1, 0) and s.roll == (1, 2, 3, 4) and s.box == (2, 3, 4) and s.size == (11, 12, 13, 14)
+    assert len(s.write(7)) == 144 and struct.unpack_from("<3H", s.write(7)) == (7, 1, 2)
+    with pytest.raises(ValueError):
+        objects.Spray.read(raw, 1)
+
+
+def test_pawns_stay_on_the_ground():
+    """it goes over small steps, but not over an edge"""
+    t = objects.Thing(0, (100, 10, 50), (0, 16384, 0), 0, 0x15, 0x10, 0, 1000, struct.pack(">4B2h2f", 0, 0, 1, 0, 50, 30, 60, 0).ljust(32, b"\0"))
+    objects.show([t], 1)
+    w = t.walker
+    assert np.allclose(w.head, (100, 10, 50, 16384, 110, 150, 30, 0), atol=1e-3) and w.arm == 1 and len(t.parts) == 1
+
+    def near(x, z, far):
+        return lambda p: (0 if p[0] < 100 else 4 if p[0] < 150 else -200, (0, 1, 0))
+    w.walk(near)
+    h = w.heights.reshape(w.side, w.side)
+    x = 100 + (np.arange(w.side) - w.side // 2) * w.step
+    assert (h[:, x < 100] == -80).all() and (h[:, (x >= 100) & (x < 150)] == -48).all() and (h[:, x >= 150] == -32768).all()
+    move = {m: i for i, m in enumerate(w.MOTIONS)}
+    out = objects.write([t], {p.model: 0 for p in t.parts}, move, objects.lights(b""))
+    n = struct.unpack_from("<7I", out, 4)
+    at = 32 + 72 + 92 + 36 * n[2]
+    assert n[3:] == (1, w.side ** 2 + 1, 0, 0) and struct.unpack_from("<8f9H", out, at)[8:] == (0, 1, 1, 2, 3, 4, 5, 6, 7) and len(out) == at + 68 + 2 * n[4]
 
 
 def test_pictures_in_a_row():
@@ -377,14 +412,15 @@ def test_real_things(files):
     key = convert.levels(files)[0]
     shared = rw.pictures(files.read("textures/obj_common.txd"))
     what, own, moves, missing, unknown = convert.things(files, key, {**shared, **rw.pictures(files.read(f"textures/{key}.txd")), **rw.pictures(files.read(objects.SHADOW))})
-    n, parts, lamps = struct.unpack_from("<3I", what, 4)
+    n, parts, lamps, walkers, heights, sprays, springs = struct.unpack_from("<7I", what, 4)
+    assert (walkers, sprays, springs) == (47, 4, 14) and len(what) == 32 + 72 * n + 92 * parts + 36 * lamps + 68 * walkers + 2 * heights + 144 * sprays + 24 * springs
     models = len(read_bank(own))
     raw = [t for i, f in objects.files(files.names(), key) for t in objects.read(files.read(f), i)]
     assert n == len(raw) > 1000 and not missing and not unknown and lamps == 16
     for i, t in enumerate(raw):
-        r = struct.unpack_from("<3f3iI4B2HI32s", what, 16 + 72 * i)
+        r = struct.unpack_from("<3f3iI4B2HI32s", what, 32 + 72 * i)
         assert r[:3] == t.place and r[3:6] == t.turn and r[8] << 8 | r[9] == t.what and r[14] == t.data
         assert r[12] or t.what in objects.HIDDEN or t.flags & 4
     for i in range(parts):
-        p = struct.unpack_from("<8H", what, 16 + 72 * n + 92 * i)
+        p = struct.unpack_from("<8H", what, 32 + 72 * n + 92 * i)
         assert p[0] + p[2] <= models and p[1] < models and max(p[3:5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps

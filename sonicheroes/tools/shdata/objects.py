@@ -3,18 +3,31 @@
 Snn_db.bin, _pb.bin, _p1.bin ... (big end first): 2048 x 48 bytes: f32 x y z, s32 turn x y z (65536: once around), u32 flags, 12 bytes, u8 list, u8 kind,
 u8 link, u8 range (hundreds of units, less one), u16 0, u16 which numbers; from 0x18000 on 1024 x 36 bytes: 4 bytes, 32 bytes of numbers.
 
-Snn.SHO, little end first: SHO1, u32 things, parts, lights; then
+cmn_ptcl.bin and Snn_ptcl.bin (big end first): 128 bytes for each kind of sparks: see Spray.
+
+Snn.SHO, little end first: SHO2, u32 things, parts, lights, walkers, heights, sprays, springs; then
   things  f32 x y z, s32 turn x y z, u32 flags, u8 file (0 db, 1 pb, 2 p1 ...), u8 list, u8 kind, u8 link, u16 range (units), u16 parts, u32 first part,
           32 bytes of numbers as they are in the original, big end first
   parts   u16 model, model far away, models in a row (a flip book), motion + 1, motion after it + 1, way it moves, light, 1: a shadow (its first number: how dark, the second: seen from how far, 0: always); f32 turn and size (3 x 3), place;
           f32 how fast, f32 x 6 for the way it moves. The models are those of SnnO.SHM, the motions those of SnnO.SHN
+          a shadow: f32 how dark, seen from how far (0: always), how much of red, green and blue it takes from the ground; the sixth is that of the way
   lights  f32 all around r g b, sun r g b, where it shines to x y z
+  walkers the pawns: f32 place, turn (65536: once around), how far it goes, how far it sees, x and z of the middle of what it sees; u16 start (0 stands, 1 walks,
+          4 comes when one is near, 6 searches), arm (1 lance, 2 cannon), motions + 1: stand up, walk, run, search, lance, run with the lance, cannon,
+          spray when it comes + 1; f32 way between two heights, u32 first height, heights in a row, ticks until it shoots
+  heights s16 of the ground around a walker against its place, 1/8 of a unit, rows along x; -32768: it does not go there
+  sprays  u16 model whose picture it is, form (0 box, 1 ring, 2 row, 3 ball), pictures in a row, times (255: for ever), how many, how many more, first and last picture,
+          flags, ticks between, most, ticks it lives, ticks more, 0; f32 turn, more, a tick, more (65536: once around); colour r g b a, change a tick; what
+          is left of the speed after a tick, fall, picture a tick, more, box x y z, speed x y z, more, size, more, growth, more
+  springs of sparks: u32 thing, u16 spray, u16 way (0 a spray; 1 the wreath around a hint: spray is the model), f32 place, turn
 Ways to move, a to f:
   0 none; with f: sleeps until the eye is as near as f, then the motion once and the one after it for ever
   1 turns: a degrees a second                            2 a ring: 7 x 1024 / 2 pi x (1 - cos( 2 pi t / 17.07 s )) degrees
   3 goes up and down: a units, b seconds                 4 a ruin: a: how high it lies before, b: units a second, c d e f: where one has to be, and how near
   5 a wave: comes and goes with its motion               6 leaps out of the water when one is nearer than c to d e f: a: how high, b: size
   7 a gull: a: how far, b: degrees a second, c: where it begins       8 the big bird: a, b, c the same, d: size
+  9 a pawn, and its shadow: f: number of the walker     10 as bright as a + b x sin( once in c seconds )
+  11 all colours of the rainbow in 6 s, as clear as a + b x sin( once in c seconds ), 0: not clear          12 turns: about z a, then about y b degrees a second
 The names of the kinds and what the numbers mean are those of the original program (its own editor needs them)."""
 import math
 import random
@@ -24,7 +37,7 @@ import struct
 import numpy as np
 
 COMMON, OWN, PAWN, SEARCHER = "comobj.one", "{0}obj.one", "en_pawn.one", "en_searcher.one"
-STILL, TURN, RING, HOVER, RUIN, WAVE, LEAP, GULL, BIRD = range(9)
+STILL, TURN, RING, HOVER, RUIN, WAVE, LEAP, GULL, BIRD, PAWN_, PULSE, RAINBOW, SPIN = range(13)
 ITEMS = "o_ring5 o_ring10 o_ring20 o_bar o_1up o_speed o_sfa o_muteki o_lvupb o_lvupy o_lvupr o_fgage".split()
 FILES = "db pb p1 p2 p3 p4 p5".split()
 
@@ -32,7 +45,7 @@ FILES = "db pb p1 p2 p3 p4 p5".split()
 class Thing:
     def __init__(self, file, place, turn, flags, lst, kind, link, reach, data):
         self.file, self.place, self.turn, self.flags, self.list, self.kind, self.link, self.reach, self.data = file, place, turn, flags, lst, kind, link, reach, data
-        self.parts = []
+        self.parts, self.walker, self.sparks = [], None, []
 
     @property
     def what(self):
@@ -40,6 +53,36 @@ class Thing:
 
     def get(self, form, at=0):
         return struct.unpack_from(">" + form, self.data, at)[0]
+
+
+class Spray:
+    """a kind of sparks: u8 form << 4 | sheet, times, how many, more, first, last picture, two bytes of flags, colour, change; s16 wait, most, life, more, what is left of the
+    speed, 0, fall (1/1000), 0, u32, s16 turn, more, a tick, more; f32 picture a tick, more, box, speed, more, size, more, growth, more; name of the picture"""
+    RADIAL, SPREAD, FRACTION, STAY, LIFE, FADE, MIRROR, SIDES, UPDOWN, LOOP, ANY = 2, 4, 16, 32, 64, 128, 256, 1024, 2048, 4096, 8192    # ANY is not in the files
+
+    def __init__(self, **values):
+        self.form, self.sheet, self.times, self.many, self.first, self.last, self.flags, self.wait, self.most, self.life = 0, 0, 255, (1, 0), 0, 0, 0, 0, 0, (0, 0)
+        self.colour, self.change, self.keep, self.fall, self.roll, self.step = (255,) * 4, (0,) * 4, 1., 0., (0, 0, 0, 0), (0., 0.)
+        self.box, self.speed, self.more, self.size, self.pic = (0.,) * 3, (0.,) * 3, (0.,) * 3, (1., 0., 0., 0.), None
+        self.__dict__.update(values)
+
+    @classmethod
+    def read(cls, data, i):
+        q = data[128 * i:128 * i + 128]
+        if len(q) != 128:
+            raise ValueError("no such kind of sparks")
+        many, more, first, last = q[2:6]
+        wait, most, life, lifer, keep, _, fall = struct.unpack_from(">7h", q, 16)
+        f = struct.unpack_from(">15f", q, 0x2c)
+        return cls(form=q[0] >> 4, sheet=q[0] & 15, times=q[1] or 1, many=(many, more), first=first, last=last, flags=q[6] << 8 | q[7], colour=tuple(q[8:12]),
+                   change=struct.unpack_from("4b", q, 12), wait=wait, most=max(most, 0), life=(life, lifer), keep=keep / 1000 if keep else 1., fall=fall / 1000,
+                   roll=struct.unpack_from(">4h", q, 36), step=f[:2], box=f[2:5], speed=f[5:8], more=f[8:11], size=f[11:],
+                   pic=q[0x68:].split(b"\0")[0].decode("ascii", "replace").lower(), add=bool(struct.unpack_from(">I", q, 32)[0] & 4))
+
+    def write(self, model):
+        side = {0: 4, 1: 2, 2: 1, 3: 8}.get(self.sheet, 1)
+        return struct.pack("<14H4f8f4f13f", model, self.form, side, self.times, *self.many, self.first, self.last, self.flags, self.wait, self.most, *self.life, 0, *self.roll,
+                           *self.colour, *self.change, self.keep, self.fall, *self.step, *self.box, *self.speed, *self.more, *self.size)
 
 
 class Piece:
@@ -121,9 +164,14 @@ def rings(t):
     return [Piece((COMMON, "obj_ring", None, (("obj_rinf", (0, 0, 0)),)), move(*m[3, :3]), RING, far=(COMMON, "obj_ringl")) for m in out]
 
 
+def _spring(name, m):
+    """the star on it gets brighter and darker"""
+    return [Piece((COMMON, name, (1,)), m), Piece((COMMON, name, (2,)), m, PULSE, (192 / 255, 63 / 255, 128 / 60))]
+
+
 def three_springs(t):
     wide = t.get("f", 4) + 1
-    return [Piece((COMMON, "obj_bob_b" + n), size(wide, 1, 1) @ move(x * wide, 0, 0) @ rx(6371) @ place(t)) for n, x in (("b", 0), ("c", 9.9), ("a", -9.9))]
+    return [p for n, x in (("b", 0), ("c", 9.9), ("a", -9.9)) for p in _spring("obj_bob_b" + n, size(wide, 1, 1) @ move(x * wide, 0, 0) @ rx(6371) @ place(t))]
 
 
 def dash_ring(t):
@@ -154,7 +202,9 @@ def goal(t):
     m = place(t)
     if t.get("b"):
         return [Piece((COMMON, "obj_backring"), m, TURN, (90,))]
-    return [Piece((COMMON, "obj_goalring"), m, TURN, (90,)), Piece((COMMON, "obj_star"), m)]
+    star = size(.85) @ m
+    t.sparks = [("goal", (0, 0, 0))]
+    return [Piece((COMMON, "obj_goalring"), m, TURN, (120,)), Piece((COMMON, "obj_star", (1,)), star, TURN, (60,)), Piece((COMMON, "obj_star", (2,)), star, SPIN, (30, -18))]
 
 
 def item(t):
@@ -165,9 +215,10 @@ def item(t):
 
 
 def hint(t):
-    """a white question mark and a smaller red one before it"""
-    return [Piece((COMMON, "obj_hintring", None, ((None, c),)), move(0, -10, z) @ size(s) @ move(0, 10, 0) @ place(t), TURN, (90,))
-            for c, s, z in (((255, 255, 255), 1, 0), ((255, 50, 80), .9, .1))]
+    """a clear question mark and a smaller one before it, both in the colours of the rainbow, and a wreath of dots"""
+    t.sparks = [("hint", (0, 10, 0))]
+    return [Piece((COMMON, "obj_hintring", None, ((None, c),)), move(0, -10, z) @ size(s) @ move(0, 10, 0) @ place(t), RAINBOW, n)
+            for c, s, z, n in (((255, 255, 255, 240), 1, 0, (112 / 240, 63 / 240, 128 / 60)), ((255, 255, 255), .9, .1, ()))]
 
 
 def cage(t):
@@ -237,7 +288,41 @@ def wave(t):
 
 
 def fall(t):
+    t.sparks = [("fall", ((15, 100, 22), (0, 100, 60), (5, 100, 3))[min(max(t.get("b"), 0), 2)])]
     return [Piece((OWN, f"s01_afn_taki0{min(max(t.get('b'), 0), 2) + 1}"), size(t.get("f", 4) or 1) @ place(t, False), speed=t.get("f", 8) or 1)]
+
+
+class Walker:
+    """how a pawn moves; see viewer.c for the rules"""
+    MOTIONS = [(PAWN, "en_pawn_" + n) for n in "standup walk run search at atrun cannon".split()]
+
+    def __init__(self, t, start, arm):
+        away = (np.array((0, 0, t.get("h", 6), 1)) @ ry(t.turn[1]))[[0, 2]]
+        self.head = (*t.place, float(t.turn[1] % 65536), max(t.get("f", 8) + 50, 0.), t.get("h", 4) + 100., *map(float, away))
+        self.start, self.arm, self.wait = start, arm, min(max(t.get("i", 24), 0), 600)
+        self.step, self.side, self.heights = 1., 1, np.zeros(1, "<i2")
+
+    def walk(self, near):
+        """finds the ground around; near: ( x, z, how far ) -> what below() gives"""
+        x, y, z = self.head[:3]
+        far = self.head[4]
+        find, half = near(x, z, far + 40), min(math.ceil(far / 16), 16)
+        self.step = max(far, 1) / max(half, 1)
+        n = self.side = 2 * half + 1
+        h = np.full((n, n), np.nan)
+        hit = find((x, y, z))
+        h[half, half] = hit[0] if hit and y - hit[0] < 60 else y
+        todo = [(half, half)]
+        while todo:                                     # from the middle on, as far as there are no steps or edges
+            i, k = todo.pop(0)
+            for a, b in ((i - 1, k), (i + 1, k), (i, k - 1), (i, k + 1)):
+                if 0 <= a < n and 0 <= b < n and np.isnan(h[a, b]):
+                    was = h[i, k]
+                    hit = find((x + (b - half) * self.step, was + 8 + .5 * self.step, z + (a - half) * self.step))
+                    if hit and was - hit[0] < 8 + self.step:
+                        h[a, b] = hit[0]
+                        todo.append((a, b))
+        self.heights = np.where(np.isnan(h), -32768, np.clip((np.nan_to_num(h) - y) * 8, -32767, 32767)).astype("<i2").ravel()
 
 
 def pawn(t):
@@ -249,11 +334,13 @@ def pawn(t):
         extra += (("en_eq_lance", 1001, False),)
     elif 1 < arm < 7:
         extra += (("en_eq_cannon" if arm == 2 else "en_eq_mgun", 1002, True),)
-    start, m = t.get("b"), ry(t.turn[1] + 32768) @ move(*t.place)
+    m = ry(t.turn[1] + 32768) @ move(*t.place)
     model = PAWN, "en_pawn_leader" if kind in (2, 3) else "en_zpawn", None, (), extra
-    if start:
-        return [Piece(model, m, motion=(PAWN, "en_pawn_" + {1: "walk", 2: "run", 3: "fall"}.get(start, "search")))]
-    return [Piece(model, m, STILL, (0, 0, 0, 0, 0, t.get("h", 4) + 100), motion=(PAWN, "en_pawn_standup"), then=(PAWN, "en_pawn_walk"))]
+    start = t.get("b")
+    if start not in (0, 1, 4, 6):                       # 2 and 3 fall and run in, 5 flies: none of them is in the level of the demo
+        return [Piece(model, m, motion=(PAWN, "en_pawn_" + {2: "run", 3: "fall"}.get(start, "search")))]
+    t.walker = Walker(t, start, arm)
+    return [Piece(model, m, PAWN_)]
 
 
 def searcher(t):
@@ -268,7 +355,7 @@ def _one(archive, name, turn=True, grow=None):
     return lambda t: [Piece((archive, name), (size(t.get("f", grow) or 1) if grow is not None else np.eye(4)) @ place(t, turn))]
 
 
-SHOW = {0x01: _one(COMMON, "obj_boba"), 0x02: three_springs, 0x03: rings, 0x04: hint, 0x0b: _one(COMMON, "obj_dushp"), 0x0c: dash_ring,
+SHOW = {0x01: lambda t: _spring("obj_boba", place(t)), 0x02: three_springs, 0x03: rings, 0x04: hint, 0x0b: _one(COMMON, "obj_dushp"), 0x0c: dash_ring,
         0x0d: big_rings, 0x0e: lambda t: [Piece((COMMON, n), place(t)) for n in ("obj_checkp", "obj_checkp_ef")],
         0x0f: lambda t: [Piece((COMMON, "obj_jboard"), rx(t.turn[0]) @ ry(t.turn[1] + 32768) @ move(*t.place))], 0x10: _one(COMMON, "obj_cannon", False),
         0x18: item, 0x19: item, 0x1b: goal, 0x24: cage, 0x25: signal, 0x26: gate, 0x104: _one(OWN, "s01_koware"), 0x105: ruin, 0x180: flowers, 0x181: flag,
@@ -321,12 +408,13 @@ def steps(data):
 
 # picture, width and depth, turns with it, seen from how far; the game takes them from the ground below
 SHADOW = "textures/eff_shadow.txd"
-SHADE = (.75, .8, .7)                                  # the game takes (.6, .6, .46) away; the console can only multiply
+SHADE = (.6, .6, .46)                                   # so much of red, green and blue the game takes away
 SHADOWS = {0x03: ("eff_sdw1", 8.5, 2.5, 300), 0x25: ("sd_o_sig", 25, 17, 0), 0x26: ("sd_o_sig", 25, 17, 0), 0x1510: ("eff_sdw1", 12, 12, 0), 0x1500: ("sd_e_sc", 12, 12, 0)}
 
 
-def shadows(things, below):
-    """adds them; below: place -> (height of the ground, its normal) or None"""
+def shadows(things, below, paint=None):
+    """adds them; below: place -> (height of the ground, its normal) or None; paint: (4 x 3, width, depth) -> colour of the ground there, 0 to 1. The console can only
+    multiply, so the shadow gets the colour with which this ground becomes as dark as in the game"""
     for t in things:
         s = SHADOWS.get(t.what)
         for p in (t.parts if t.what == 3 else t.parts[:1]) if s else ():
@@ -347,21 +435,56 @@ def shadows(things, below):
             k = np.array([[0, across[2], -across[1]], [-across[2], 0, across[0]], [across[1], -across[0], 0]])
             m[:3, :3] = m[:3, :3] @ (np.eye(3) + k + k @ k / (1 + up[1]))
             m[3, :3] = np.array((at[0], y, at[2])) + .4 * up
-            q = Piece((SHADOW, s[0], s[1:3]), m, p.way if t.what == 3 else STILL, (dark, s[3]), light=p.light)
+            ground = paint(m, *s[1:3]) if paint else None
+            most = [min(a / max(b, .05), 1) for a, b in zip(SHADE, (.8, .75, .66) if ground is None else ground)]
+            q = Piece((SHADOW, s[0], s[1:3]), m, p.way if t.what == 3 or t.walker else STILL, (dark, s[3], *most), light=p.light)
             q.shadow = 1
             t.parts = t.parts + [q]
 
 
-def write(things, models, motions, lamps):
-    """models: {what Piece.model holds: number}, motions: {(archive, name): number}"""
-    heads, parts = [], []
-    for t in things:
+def _goal():
+    """what comes out of the goal ring; made by the program, not in a file"""
+    return Spray(form=3, first=0, last=15, flags=Spray.ANY, keep=.964, fall=-.005, roll=(0, 65535, -182, 364), step=(.12, 0.), box=(8., 4., 0.), speed=(-.15, 0., 0.),
+                 more=(-.25, 0., 0.), size=(1.8, 1., .05, 0.), most=140, pic="ef_uv00", add=True)
+
+
+def sprays(things, common, own):
+    """{name: Spray} that the things need; common, own: the files of the game or None"""
+    need = {s[0] for t in things for s in t.sparks} | ({"come"} if any(t.walker and t.walker.start == 4 for t in things) else set())
+    have = {"goal": _goal(), "hint": Spray(pic="o_hr0", add=True)}
+    if common:
+        have["come"] = Spray.read(common, 0x20)
+    if own:
+        have["fall"] = Spray.read(own, 0)
+    return {n: have[n] for n in sorted(need) if n in have}
+
+
+def write(things, models, motions, lamps, sprays_=None, pictures=None):
+    """models: {what Piece.model holds: number}, motions: {(archive, name): number}, sprays_: {name: Spray}, pictures: {name of a Spray: model with its picture}"""
+    heads, parts, walkers, heights, springs, high = [], [], [], [], [], 0
+    sprays_ = sprays_ or {}
+    row = {n: i for i, n in enumerate(sprays_)}
+    for i, t in enumerate(things):
         heads.append(struct.pack("<3f3iI4B2HI", *t.place, *t.turn, t.flags, t.file, t.list, t.kind, t.link, t.reach, len(t.parts), len(parts)) + t.data)
         for p in t.parts:
-            n = (p.numbers + (0,) * 6)[:6]
+            n = [*(p.numbers + (0,) * 6)[:6]]
+            if t.walker:
+                n[5] = len(walkers)
             parts.append(struct.pack("<8H12f7f", models[p.model], models[p.far], p.row, motions[p.motion] + 1 if p.motion else 0, motions[p.then] + 1 if p.then else 0, p.way,
                                      min(p.light, len(lamps) - 1), p.shadow, *p.matrix[:3, :3].ravel(), *p.matrix[3, :3], p.speed, *n))
-    return b"SHO1" + struct.pack("<3I", len(things), len(parts), len(lamps)) + b"".join(heads + parts) + b"".join(struct.pack("<9f", *x) for x in lamps)
+        w = t.walker
+        if w:
+            walkers.append(struct.pack("<8f10Hf3I", *w.head, w.start, w.arm, *(motions[m] + 1 if m in motions else 0 for m in w.MOTIONS), row.get("come", -1) + 1, w.step, high, w.side, w.wait))
+            heights.append(w.heights.astype("<i2").tobytes())
+            high += len(w.heights)
+        for name, at in t.sparks:
+            if name in row:
+                at = (np.array((*at, 1.)) @ ry(t.turn[1]) @ move(*t.place))[:3]
+                springs.append(struct.pack("<I2H4f", i, pictures[name] if name == "hint" else row[name], int(name == "hint"), *at, float(t.turn[1] % 65536)))
+    tail = b"".join(heights)
+    return (b"SHO2" + struct.pack("<7I", len(things), len(parts), len(lamps), len(walkers), high + (high & 1), len(sprays_), len(springs)) + b"".join(heads + parts)
+            + b"".join(struct.pack("<9f", *x) for x in lamps) + b"".join(walkers) + tail + bytes(-len(tail) % 4)
+            + b"".join(s.write(pictures[n]) for n, s in sprays_.items()) + b"".join(springs))
 
 
 def used(things):
@@ -372,7 +495,7 @@ def used(things):
         archive, name, *rest = p.model
         flip = [(archive, f"{name[:-2]}{i + 1:02}", *rest) for i in range(p.row)] if p.row > 1 else [p.model]
         models += [m for m in flip + [p.far] if m not in models]
-    return models, sorted({m for p in parts for m in (p.motion, p.then) if m})
+    return models, sorted({m for p in parts for m in (p.motion, p.then) if m} | {m for t in things if t.walker for m in Walker.MOTIONS})
 
 
 def files(names, key):
