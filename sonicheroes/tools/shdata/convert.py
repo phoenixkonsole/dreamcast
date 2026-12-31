@@ -15,6 +15,7 @@ from . import archive, bank, collision, motion, objects, rw, sound
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
           "ef_fchgbeam": (("ef_fchg_beam",), None), "ef_dush": (("ef_dush",), None), "s01_iwamizu_anm": (("s01_an_iwamizu",), None), "obj_bbslauncher": (("obj_bbs_launcher",), None)}
+SPARKS = "textures/cmn_effect.txd", "textures/ef_uv00.txd", "textures/obj_common.txd"
 ALONE = 1e9                                             # models are not cut into blocks
 
 
@@ -72,7 +73,7 @@ def model_parts(model, pictures, frames=None, instead=(), others=(), slides=None
             name = dict(instead).get(x.name, x.name)
             paint = x.colour
             if isinstance(name, tuple):
-                name, paint = None, (*name, 255)
+                name, paint = None, (*name, 255)[:4]
             tris, c, e = m.tris[m.which == w], colour * np.array(paint) / 255, extra.copy()
             if m.lit:
                 e[:, 3] = 255 if m.colour is None else min(254, max(1, round(max(paint[:3]))))
@@ -165,7 +166,7 @@ def shade(name, wide, deep):
     """a shadow: parts and bones"""
     corner = np.array([[-.5, 0, -.5], [-.5, 0, .5], [.5, 0, -.5], [.5, 0, .5]])
     def part(x, uv):
-        return bank.Part((corner + (x, 0, 0)) * (wide, 1, deep), uv, np.tile((*objects.SHADE, 1.), (4, 1)), np.array([[0, 1, 2], [2, 1, 3]]), name, bank.DARK)
+        return bank.Part((corner + (x, 0, 0)) * (wide, 1, deep), uv, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), name, bank.DARK)
     uv = corner[:, ::2] * .96 + .5                      # not quite to the edge, where the other side would shine through
     if name.startswith("sd_e_"):                        # only the left half is in the picture
         return [part(-.5, uv), part(.5, np.abs(uv - (1, 0)))], []
@@ -177,7 +178,10 @@ def below(data):
     p, t, n, _ = collision.read(data)
     n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
     keep = n[:, 1] > .3
-    a, b, c, n = (*(p[t[keep, i]].astype(float) for i in range(3)), n[keep].astype(float))
+    return _finder(*(p[t[keep, i]].astype(float) for i in range(3)), n[keep].astype(float))
+
+
+def _finder(a, b, c, n):
     low, high = np.minimum(np.minimum(a, b), c)[:, ::2], np.maximum(np.maximum(a, b), c)[:, ::2]
 
     def find(at):
@@ -188,7 +192,57 @@ def below(data):
         h = a[k, 1] - (n[k, 0] * (x - a[k, 0]) + n[k, 2] * (z - a[k, 2])) / n[k, 1]
         k, h = k[h < y + 2], h[h < y + 2]
         return (h.max(), n[k[h.argmax()]]) if len(k) else None
+
+    def near(x, z, far):
+        k = (low <= (x + far, z + far)).all(1) & (high >= (x - far, z - far)).all(1)
+        return _finder(a[k], b[k], c[k], n[k])
+    find.near = near
     return find
+
+
+def spark(pic, add):
+    """a square with the picture of sparks; only the picture is used"""
+    corner = np.array([[-.5, -.5, 0], [.5, -.5, 0], [-.5, .5, 0], [.5, .5, 0]])
+    return [bank.Part(corner, corner[:, :2] + .5, np.ones((4, 4)), np.array([[0, 1, 2], [2, 1, 3]]), pic, bank.LIGHT if add else bank.CLEAR)], []
+
+
+def painted(files, key, pictures):
+    """what tells the colour of the level around a place: how bright the ground under a shadow is"""
+    rows = []
+    for name, data in archive.one(files.read(key + ".one")):
+        if re.fullmatch(r"\w+?_[a-z]+_\d+\.bsp", name.lower()) and name.upper().split("_")[1][0] not in "KA":
+            for m in rw.level(data):
+                colour = np.ones((len(m.pos), 4)) if m.colour is None else m.colour / 255
+                for w in np.unique(m.which):
+                    x, t = m.materials[w], m.tris[m.which == w]
+                    if x.name in pictures and m.uv is not None:
+                        rows.append((m.pos[t].astype(float), m.uv[t], colour[t][..., :3] * np.array(x.colour[:3]) / 255, np.full(len(t), len(rows)), x.name))
+    if not rows:
+        return lambda *_: None
+    p, uv, c, which = (np.concatenate([r[i] for r in rows]) for i in range(4))
+    low, high = p.min(1), p.max(1)
+
+    def paint(m, wide, deep):
+        s = (np.arange(5) - 2) / 6                      # most of a shadow is in its middle
+        spots = np.array([(a * wide, 0, b * deep) for a in s for b in s]) @ m[:3, :3] + m[3, :3]
+        k = np.flatnonzero((low <= spots.max(0) + (0, 4, 0)).all(1) & (high >= spots.min(0) - (0, 6, 0)).all(1))
+        a, b, d = p[k, 0], p[k, 1], p[k, 2]
+        area = (b[:, 0] - a[:, 0]) * (d[:, 2] - a[:, 2]) - (b[:, 2] - a[:, 2]) * (d[:, 0] - a[:, 0])
+        k, a, b, d, area = (x[np.abs(area) > 1e-6] for x in (k, a, b, d, area))
+        out = []
+        for x, y, z in spots:
+            v = ((x - a[:, 0]) * (d[:, 2] - a[:, 2]) - (z - a[:, 2]) * (d[:, 0] - a[:, 0])) / area
+            w = ((b[:, 0] - a[:, 0]) * (z - a[:, 2]) - (b[:, 2] - a[:, 2]) * (x - a[:, 0])) / area
+            h = a[:, 1] + (b[:, 1] - a[:, 1]) * v + (d[:, 1] - a[:, 1]) * w
+            good = np.flatnonzero((v >= -1e-3) & (w >= -1e-3) & (v + w <= 1.001) & (np.abs(h - y) < 6))
+            if len(good):
+                i = good[h[good].argmax()]
+                f = np.array((1 - v[i] - w[i], v[i], w[i]))
+                pic = pictures[rows[which[k[i]]][4]].pixels
+                u = f @ uv[k[i]]
+                out.append(f @ c[k[i]] * pic[int(u[1] % 1 * len(pic)) % len(pic), int(u[0] % 1 * pic.shape[1]) % pic.shape[1], :3] / 255)
+        return np.mean(out, 0) if out else None
+    return paint
 
 
 def things(files, key, pictures, run=map, limit=256):
@@ -197,7 +251,12 @@ def things(files, key, pictures, run=map, limit=256):
     all_ = [t for i, n in objects.files(names, key) for t in objects.read(files.read(n), i)]
     objects.show(all_, objects.number_of(key))
     if objects.SHADOW in names and f"collisions/{key}.cl" in names:
-        objects.shadows(all_, below(files.read(f"collisions/{key}.cl")))
+        find = below(files.read(f"collisions/{key}.cl"))
+        objects.shadows(all_, find, painted(files, key, pictures))
+        for t in all_:
+            if t.walker:
+                t.walker.walk(find.near)
+    sparks = objects.sprays(all_, *(files.read(n) if n in names else None for n in ("cmn_ptcl.bin", key + "_ptcl.bin")))
     for t in all_:
         for p in t.parts:
             for at in ("model", "far"):
@@ -211,16 +270,23 @@ def things(files, key, pictures, run=map, limit=256):
     have = {n: p for n, p in pictures.items() if (objects.SHADOW, n) in {m[:2] for m in want}}
     for s in sets.values():
         have.update(s.pictures)
+    if sparks:
+        have = {**{n: p for f in SPARKS if f in names for n, p in rw.pictures(files.read(f)).items()}, **have}
     b = bank.Bank(have, limit, ALONE)
     number = {}
     for m in want:
         number[m] = len(b.meshes)
         b.add(m[1], *_named(shade(m[1], *m[2]) if m[0] == objects.SHADOW else sets[m[0]].parts(*m[1:])))
+    squares = {}
+    for n, s in sparks.items():
+        squares[n] = len(b.meshes)
+        b.add("ef " + n, *_named(spark(s.pic, s.add)))
     known = {(a, n): x for a, s in sets.items() for n, x in s.motions()}
+    moves = [m for m in moves if m in known]
     motion_file = motion.write([(n, known[a, n]) for a, n in moves])
     unknown = sorted({t.what for t in all_ if t.what not in objects.SHOW and t.what not in objects.HIDDEN})
     lamps = objects.lights(files.read(key + "_light.bin") if key + "_light.bin" in names else b"")
-    return objects.write(all_, number, {m: i for i, m in enumerate(moves)}, lamps), b.write(run), motion_file, b.missing, unknown
+    return objects.write(all_, number, {m: i for i, m in enumerate(moves)}, lamps, sparks, squares), b.write(run), motion_file, b.missing, unknown
 
 
 def seen(data):

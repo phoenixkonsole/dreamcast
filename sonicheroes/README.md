@@ -3,7 +3,8 @@
 Liest Level, Himmel, Gegenstände mit ihrem Platz, Figuren mit ihren Bewegungen, Bilder, Kollision, Musik und Töne aus deiner eigenen PC-Version (Demo oder Vollversion) und schreibt sie in Formaten, die zur
 Dreamcast passen: Dreiecke in Reihen, Ecken mit 16 Bit, Bilder mit VQ und kleineren Kopien, Ton als ADPCM.
 
-**Das ist ein Konverter, kein Port.** Das Spiel selbst (Steuerung, Regeln, Ablauf) ist nicht dabei und wird hier nicht nachgebaut.
+**Das ist ein Konverter, kein Port.** Das Spiel selbst (Steuerung, Regeln, Ablauf) ist nicht dabei. Nachgebaut ist nur, was man beim Umsehen im Level sieht:
+wie die Gegner umherlaufen und welche Funken und Spritzer dort entstehen.
 
 ```sh
 python sonicheroes/tools/convert.py /ordner/heroes_trial.exe ZIEL            # die Demo, so wie sie heruntergeladen wurde
@@ -40,7 +41,7 @@ sonicheroes/viewer/keys.sh /voller/pfad/zu/ZIEL /ordner/bilder "x s c Up:1"    #
 | X | Kollision zeigen, eine Farbe je Art | – |
 | Start, B, Y | nächste Datei, Musik, Hilfe | ebenso |
 
-In Flycast mit 16 MB belegt das Level der Demo mit allen Gegenständen 3,5 MB Speicher; 1,4 MB Grafikspeicher bleiben frei. Es läuft dort mit 15 bis 34
+In Flycast mit 16 MB belegt das Level der Demo mit allen Gegenständen 3,5 MB Speicher; 1,4 MB Grafikspeicher bleiben frei. Es läuft dort mit 15 bis 35
 Bildern in der Sekunde, einzelne Modelle mit 60. Der Emulator lief dabei ohne Grafikkarte; wie schnell eine Konsole ist, sagt das nicht. Alle Tasten wurden
 in Flycast mit einem nachgebildeten Controller geprüft. **Auf einer echten Konsole lief es noch nicht.**
 
@@ -50,16 +51,23 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
 
 - **Level:** Gegenstände, Gegner, Blumen und Palmen stehen an denselben Stellen. Ringe drehen sich, spiegeln und werfen Schatten wie dort.
 - **Bewegung:** Meer, Wasserfälle, Fahnen, Wolken, Möwen, Orcas, Beschleuniger und alle Bewegungen von Sonic, Tails, Knuckles und den Gegnern sind da.
+- **Gegner** stehen, bemerken dich, drehen sich, rennen los, suchen dich und kehren zurück, mit den Entfernungen und dem Tempo des Originals; einzelne erscheinen
+  erst, wenn du kommst. Die Kamera gilt dabei als Spieler. Sie bleiben auf dem Boden und in ihrem Bereich. Die fliegenden Gegner dieses Levels schweben auch im
+  Original an ihrem Platz.
+- **Effekte:** Spritzer an den Wasserfällen, Funken am Zielring, der Lichtblitz erscheinender Gegner, die bunten Punkte am Hinweisring und das Pulsieren der
+  Sterne auf den Federn folgen den Werten aus Dateien und Programm. Wo der Zufall mitspielt, sieht es jedes Mal etwas anders aus, wie im Original.
+- **Zielring und Hinweisring:** Das Tempo ist aus dem Programm gelesen. Der Hinweisring dreht sich nicht, er wechselt nur die Farbe.
+- **Schatten** sind auf jeden Boden abgestimmt, sodass sie dort im Mittel so dunkel sind wie im Original.
 - **Musik:** zweikanalig, mit der Schleife des Originals. Zurückgewandelt liegt der Fehler 24 bis 28 dB unter der Musik, auch nach jedem Rücksprung.
 - **Töne** haben die Abtastrate und die Kanäle des Originals. Der Viewer spielt nur Musik ab, die Töne wurden zurückgewandelt und verglichen.
 
 Bewusst oder noch anders:
 
-- Regeln fehlen: Gegner laufen auf der Stelle, Kisten gehen nicht auf, Ringe verschwinden nicht.
-- Nicht zu sehen sind Effekte, die das Spiel selbst erzeugt: Spritzer, Funken, Flammen und Sterne an den Federn, Punkte am Hinweisring.
-- Wie schnell Zielring und Hinweisring sich drehen, ist geschätzt.
-- Schatten werden im Original abgezogen; die Konsole kann nur malnehmen. Auf hellem Boden sind sie daher etwas dunkler. Die kleinen Schatten unter den
-  Füßen der Gegner fehlen.
+- Treffer gibt es nicht: Gegner schießen und verschwinden nicht, Kisten gehen nicht auf, Ringe bleiben. Damit fehlen auch die Effekte dazu und alle, die von
+  Sonic und den anderen selbst ausgehen.
+- Der Regenbogen am Hinweisring ist mit einer eigenen, ähnlichen Farbfolge nachgebildet.
+- Schatten: Die Konsole kann nur malnehmen, das Original zieht ab. Innerhalb eines Schattens mit hellen und dunklen Stellen bleibt daher ein kleiner Unterschied.
+  Die kleinen Schatten unter den Füßen der Gegner fehlen.
 - Bilder haben die Größe des Originals, höchstens 256 Punkte (vier der 84 Bilder im Level haben im Original 512); Farben und Ecken sind gerundet. `--limit 128` spart Speicher.
 - Die Musik springt bis zu 2 Sekunden später zurück als im Original, an einer leisen Stelle; zu hören ist dieselbe Folge.
 
@@ -79,6 +87,7 @@ Bewusst oder noch anders:
 | `sNN_db.bin`, `_pb`, `_p1` | was wo im Level steht | Platz und Werte ja; gezeigt werden die Arten aus `s01` |
 | `sNN_light.bin` | Licht | ja |
 | `textures/eff_shadow.txd` | Schatten | ja |
+| `cmn_ptcl.bin`, `sNN_ptcl.bin`, `textures/cmn_effect.txd`, `textures/ef_uv00.txd` | Funken und Spritzer | die Arten, die in `s01` von selbst entstehen |
 
 Die Demo wird in etwa 20 bis 30 Sekunden zu 21 MB.
 
