@@ -148,7 +148,7 @@ static void ed(void) {
 }
 static int index_op(Pair *x) {                     /* 0: nothing special, the prefix does not matter */
 	u8 op = RD(z.pc); u16 a;
-#define DISP (a = x->w + (s8)RD(z.pc), z.pc++, a)
+#define DISP (a = x->w + (s8)RD(z.pc), z.pc++)
 	switch (op) {
 	case 0x09: z.pc++; x->w = add16(x->w, BC); z.left -= 15; return 1;
 	case 0x19: z.pc++; x->w = add16(x->w, DE); z.left -= 15; return 1;

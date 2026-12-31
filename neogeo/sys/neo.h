@@ -3,6 +3,7 @@
  * (c) 2026 Pascal Papara. GPL v2 or later. */
 #ifndef NEO_H
 #define NEO_H
+#include <malloc.h>
 #include "core.h"
 enum { LINES = 264, LINE_CYCLES = 768, TOP = 16, BOTTOM = 240, WIDTH = 320, HEIGHT = 224 };     /* of 264 lines, 16 to 239 are shown */
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, BTN_A = 16, BTN_B = 32, BTN_C = 64, BTN_D = 128 };

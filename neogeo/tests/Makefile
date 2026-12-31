@@ -8,7 +8,7 @@ $(B)/host: $(patsubst %.c,$(B)/h/%.o,$(notdir $(SRC))) $(B)/h/c68k.o $(B)/h/c68k
 	cc -o $@ $^ -lm
 $(B)/h/%.o: ../sys/%.c ../sys/neo.h ../sys/draw.h ../sys/bios_code.h
 	@mkdir -p $(B)/h
-	cc $(F) -include malloc.h -c $< -o $@
+	cc $(F) -c $< -o $@
 $(B)/h/host.o: host.c ../sys/neo.h ../sys/draw.h
 	@mkdir -p $(B)/h
 	cc $(F) -c $< -o $@

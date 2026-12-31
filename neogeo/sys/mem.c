@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include "neo.h"
 #include "c68k/c68k.h"
+#ifdef DREAMCAST
+#include "m68kjit.h"
+#endif
 struct Neo neo; struct NeoStats neo_stats;
 
 /* ---- pictures. Programs that change something while the beam is on its way get their picture in parts: what has been
@@ -147,6 +150,9 @@ void neo_program(int bank) {
 	u32 at = (u32)(bank & 7) << 20; if (at + 0x100000 > neo.prog_size) at = neo.prog_size > at ? at : 0;
 	if (at == neo.bank) return;
 	neo.bank = at; neo_fetch();
+#ifdef DREAMCAST
+	m68k_map();
+#endif
 }
 static void sound_code(u32 v) {
 	sound_catch_up(); if (neo.nmi) z80_run(200);      /* the last one has not been fetched yet */
@@ -198,7 +204,6 @@ static void put(u32 a, u32 v, int bytes) {         /* anywhere but in RAM */
 	}
 }
 #ifdef DREAMCAST
-extern u8 m68k_code[]; void m68k_code_written(u32 a);
 #define CODE(a) if (m68k_code[(a) >> 4] >> ((a) >> 1 & 7) & 1) m68k_code_written(a)
 #else
 #define CODE(a)
