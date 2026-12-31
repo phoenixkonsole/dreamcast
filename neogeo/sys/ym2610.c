@@ -15,7 +15,7 @@ typedef struct {
 typedef struct { Wave w[4]; s32 back[2]; u16 mask; u8 alg, fb, left, right, ams, pms, on; } Voice;
 static Voice voice[4]; static u8 reg[2][256]; static int address; static u16 freq[4], freq3[3]; static u8 latch, latch3;
 static u32 eg_count; static int eg_sub, lfo_count, lfo_sub, lfo_am, lfo_pm, lfo_on;
-static struct { u32 at, end; s32 sum, step, out_l, out_r; u8 on, low, left, right, level, byte; } pcma[6]; static u8 total_a;
+static struct { u32 at, end; s32 sum, step, out_l, out_r; u8 on, low, left, right, level, byte; const u8 *part; } pcma[6]; static u8 total_a;
 static struct { u32 at; s32 sum, step, out, before; u32 pos; u16 delta; s8 nibbles; u8 on, latched, level, left, right; u32 buffer; } pcmb;
 static u8 eos, eos_mask;
 static struct { u16 period[3], env_period; u8 noise, mixer, vol[3], shape; int count[3], state[3], noise_count, env_count, env; u32 lfsr; } ssg;
@@ -204,7 +204,8 @@ static void level_a(int c) {
 	if (vol < 63) v = (((s16)(pcma[c].sum << 4) * (15 - (vol & 7))) >> (5 + (vol >> 3))) & ~3;
 	pcma[c].out_l = pcma[c].left ? v : 0; pcma[c].out_r = pcma[c].right ? v : 0;
 }
-static u8 sample(int which, u32 at) { return at < neo.pcm_size[which] ? neo.pcm[which][at] : 0x80; }
+/* The samples of a cartridge come from the disc in parts of 32 KB. While one is missing the voice waits for it */
+#define PART_OF(which, at, part) (((part) && (at) & 0x7FFF) || ((part) = pcm_part(which, (at) & ~0x7FFF)))
 static void adpcm_a(s32 *l, s32 *r, int n, int sub) {
 	for (int c = 0; c < 6; c++) {
 		if (!pcma[c].on) continue;
@@ -217,7 +218,8 @@ static void adpcm_a(s32 *l, s32 *r, int n, int sub) {
 			int d;
 			if (!pcma[c].low) {
 				if (!((at ^ pcma[c].end) & 0xFFFFF)) { pcma[c].on = 0; sum = 0; eos |= 1 << c; break; }
-				pcma[c].byte = sample(0, at++); d = pcma[c].byte >> 4; pcma[c].low = 1;
+				if (!PART_OF(0, at, pcma[c].part)) { togo = 3; out = 0; continue; }
+				pcma[c].byte = pcma[c].part[at++ & 0x7FFF]; d = pcma[c].byte >> 4; pcma[c].low = 1;
 			} else { d = pcma[c].byte & 15; pcma[c].low = 0; }
 			sum = (sum + delta_a[step][d]) & 0xFFF; step = next_a[step][d];
 			out = (((s16)(sum << 4) * mul) >> shift) & ~3; togo = 3;
@@ -245,7 +247,8 @@ static void adpcm_b(s32 *l, s32 *r, int n) {
 				}
 				if (pcmb.on && pcmb.nibbles < 3) {
 					if (!pcmb.latched) { pcmb.at = (q[0x12] | q[0x13] << 8) << 8; pcmb.latched = 1; }
-					pcmb.buffer |= (u32)sample(1, pcmb.at) << (24 - 4 * pcmb.nibbles); pcmb.nibbles += 2;
+					static const u8 *part; static u32 part_at = 1; if (part_at != pcmb.at >> 15 || !part) { part = pcm_part(1, pcmb.at & ~0x7FFF); part_at = pcmb.at >> 15; }
+					pcmb.buffer |= (u32)(part ? part[pcmb.at & 0x7FFF] : 0x80) << (24 - 4 * pcmb.nibbles); pcmb.nibbles += 2;
 					if ((pcmb.at & 255) == 255 && pcmb.at >> 8 == end) { pcmb.buffer <<= 12; pcmb.nibbles -= 3; if (pcmb.nibbles < 1) pcmb.nibbles = 1; if (q[0x10] & 0x10) pcmb.latched = 0; }
 					else pcmb.at = (pcmb.at + 1) & 0xFFFFFF;
 				}
@@ -348,7 +351,7 @@ static void write_reg(int port, int a, int v) {
 		if (a == 0) { for (c = 0; c < 6; c++) if (v >> c & 1) {
 			if (v & 0x80) { pcma[c].on = 0; continue; }
 			const u8 *q = reg[1] + c; pcma[c].at = (q[0x10] | q[0x18] << 8) << 8; pcma[c].end = ((q[0x20] | q[0x28] << 8) + 1) << 8;
-			pcma[c].on = 1; pcma[c].low = 0; pcma[c].sum = pcma[c].step = 0; } }
+			pcma[c].on = 1; pcma[c].low = 0; pcma[c].part = NULL; pcma[c].sum = pcma[c].step = 0; } }
 		else if (a == 1) total_a = v & 63;
 		else if (a >= 8 && a < 14) { pcma[c].left = v >> 7; pcma[c].right = v >> 6 & 1; pcma[c].level = v & 31; }
 		else if (a >= 0x20 && c < 6) pcma[c].end = ((reg[1][0x20 + c] | reg[1][0x28 + c] << 8) + 1) << 8;

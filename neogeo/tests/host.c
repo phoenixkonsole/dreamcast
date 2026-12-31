@@ -74,6 +74,7 @@ void sound_catch_up(void) { int n = (long)(neo.line + 1) * 384 * 25 / 2700 - hav
 void sound_out(int unused) { sound_catch_up(); if (wav) for (int i = 0; i < have; i++) { s16 s[2] = { heard[0][i], heard[1][i] }; fwrite(s, 4, 1, wav); } samples += have; have = 0; }
 
 /* ---- */
+const u8 *pcm_part(int w, u32 at) { static u8 none[32768]; if (!none[0]) memset(none, 0x80, sizeof none); return at + 32768 <= neo.pcm_size[w] ? neo.pcm[w] + at : none; }
 static void png(const char *name) {
 	char cmd[1000]; snprintf(cmd, sizeof cmd, "python3 -I -c \"import sys,zlib,struct;d=sys.stdin.buffer.read();w,h=320,224;c=lambda t,b:struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b));open(sys.argv[1],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+c(b'IDAT',zlib.compress(b''.join(b'\\0'+d[y*w*4:y*w*4+w*4] for y in range(h))))+c(b'IEND',b''))\" %s", name);
 	FILE *p = popen(cmd, "w"); fwrite(picture, 1, sizeof picture, p); pclose(p);

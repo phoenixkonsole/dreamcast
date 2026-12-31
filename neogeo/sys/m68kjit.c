@@ -791,13 +791,15 @@ static Block *block_at(u32 pc) {
 	if (k) { s = pc >> 1 & ((1 << H68) - 1); m68_hash[s].pc = pc; m68_hash[s].code = k->code; if (pc >> 20 == 2) { if (nbanked < 64) banked[nbanked++] = s; else m68_hash[s].pc = 1; } }
 	return k;
 }
+int m68k_init(void) {                               /* 0: no memory */
+	if (blocks) return 1; blocks = malloc(BLOCKS * sizeof *blocks); base = memalign(32, CODE_SIZE); limit = base + CODE_SIZE / 2;
+	if (!blocks || !base) { free(blocks); free(base); blocks = NULL; return 0; }
+	m68k_flush(); return 1;
+}
+u32 m68k_code_from(void) { return (u32)base; }
 int m68k_run(int cycles) {
 	int left = cycles; u32 *link = NULL;
-	if (!blocks) {
-		blocks = malloc(BLOCKS * sizeof *blocks); base = memalign(32, CODE_SIZE); limit = base + CODE_SIZE / 2;
-		if (!blocks || !base) { free(blocks); free(base); blocks = NULL; return C68k_Exec(&C68K, cycles); }
-		m68k_flush();
-	}
+	if (!blocks && !m68k_init()) return C68k_Exec(&C68K, cycles);
 	if (C68K.Status) return C68k_Exec(&C68K, cycles);
 	if (flush_wanted) m68k_flush();
 	u32 pc = C68K.PC - C68K.BasePC;

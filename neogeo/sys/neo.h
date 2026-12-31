@@ -16,7 +16,7 @@ extern struct Neo {
 	u8 *ram; u8 *prog; u32 prog_size, bank;     /* the program beyond 1 MB, what of it is at 0x200000 */
 	/* graphics of the text layer, sound program (disc: RAM of the Z80) */
 	u8 *fix, *board; u32 fix_size; int fix_kind; u8 *z80; u32 z80_size;
-	const u8 *pcm[2]; u32 pcm_size[2];          /* ADPCM-A and ADPCM-B; the disc has one of 1 MB for both */
+	const u8 *pcm[2]; u32 pcm_size[2];         /* ADPCM-A and ADPCM-B; the disc has one of 1 MB for both */
 	u32 tiles;                                  /* sprite tiles, a power of two */
 	u16 vram[0x8800], pal[2][4096];
 	int palbank, shadow, use_board;             /* use_board: the letters of the system ROM */
@@ -37,6 +37,7 @@ extern struct Neo {
 extern struct NeoStats { u32 vram, pal, bands, z80, hle; } neo_stats;
 
 /* mem.c */
+extern u16 pal_version[2][256];                    /* counted up when one of these 16 colours changes */
 int neo_init(void); void neo_reset(void); void neo_frame(void);
 u32 rd8(u32 a), rd16(u32 a), rd32(u32 a); void wr8(u32 a, u32 v), wr16(u32 a, u32 v), wr32(u32 a, u32 v);
 void neo_program(int bank); void neo_fetch(void);
@@ -59,6 +60,7 @@ void z80_reset(void); int z80_run(int cycles); void z80_banks(void);
 void ym_reset(void); void ym_write(int port, int v); int ym_read(int port);
 void ym_line(int cycles);                          /* the timers, in cycles of the Z80 */
 extern int ym_irq;
+const u8 *pcm_part(int which, u32 at);             /* 32 KB of the samples from at on, which is a multiple of it; NULL: the disc is still turning */
 int ym_samples(s16 *left, s16 *right, int n);      /* 55555 a second */
 void sound_catch_up(void);
 /* 68000 */

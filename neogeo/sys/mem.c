@@ -7,7 +7,7 @@
 #ifdef DREAMCAST
 #include "m68kjit.h"
 #endif
-struct Neo neo; struct NeoStats neo_stats;
+struct Neo neo; struct NeoStats neo_stats; u16 pal_version[2][256];
 
 /* ---- pictures. Programs that change something while the beam is on its way get their picture in parts: what has been
  * passed is drawn before the change. Only with the timer or the position of the beam a program can do that on purpose. */
@@ -60,7 +60,7 @@ static void pal_write(u32 i, u32 v) {
 	u16 *p = &neo.pal[neo.palbank][i & 4095];
 	if (*p == (u16)v) return;
 	if (neo.raster) ALL_CHANGE();
-	*p = v; neo_stats.pal++;
+	*p = v; neo_stats.pal++; pal_version[neo.palbank][i >> 4 & 255]++;
 }
 
 /* ---- the window to the other memories of the CD console */
@@ -255,7 +255,7 @@ void neo_reset(void) {
 	neo.irq = neo.nmi = neo.nmi_on = neo.sound_code = neo.sound_reply = neo.palbank = neo.shadow = neo.timer_on = 0;
 	neo.at = neo.mod = 0; neo.aa = neo.aa_off = neo.aa_speed = neo.aa_timer = 0; neo.timer = neo.timer_set = 0; neo.bank = 0;
 	neo.no_sprites = neo.no_fix = neo.dark = 0; neo.use_board = 0; neo.area = 0; neo.z80_stop = 0; neo.raster = 0;
-	memset(neo.vram, 0, sizeof neo.vram); memset(neo.pal, 0, sizeof neo.pal);
+	memset(neo.vram, 0, sizeof neo.vram); memset(neo.pal, 0, sizeof neo.pal); for (int i = 0; i < 512; i++) pal_version[i >> 8][i & 255]++;
 	if (!neo.cd) memset(neo.ram + RAM_AT, 0, 0x10000);
 	neo_fetch(); z80_banks(); z80_reset(); ym_reset();
 	cpu_reset(0x10F300, 0xC00402);
@@ -271,7 +271,7 @@ void neo_frame(void) {
 	for (int s = 0; s < LINES; s++) {
 		neo.line = s;
 		if (s == 8 && neo.aa_timer-- == 0) { neo.aa = (neo.aa + 1) & 7; neo.aa_timer = neo.aa_speed; }
-		if (s == 248) { lspc_catch_up(BOTTOM, BOTTOM); if (neo.timer_on & 0x40) neo.timer = neo.timer_set; }
+		if (s == 248) { lspc_catch_up(BOTTOM, BOTTOM); gfx_end(); if (neo.timer_on & 0x40) neo.timer = neo.timer_set; }
 		if (s == 249) { neo.irq |= 4; cpu_irq(0); }
 		int left = LINE_CYCLES;
 		while (neo.timer > 0 && neo.timer * 2 <= left) {
@@ -283,5 +283,5 @@ void neo_frame(void) {
 		if (left) { run(left); if (neo.timer > 0) neo.timer -= left / 2; }
 		z80_run(LINE_CYCLES / 3); ym_line(LINE_CYCLES / 3);
 	}
-	sound_out(0); gfx_end(); neo.frame++;
+	sound_out(0); neo.frame++;
 }

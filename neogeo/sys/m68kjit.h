@@ -13,7 +13,7 @@
 extern unsigned char m68k_code[0x200000 / 16];   /* a bit for each word of RAM: has been translated */
 extern int m68k_exact;                           /* for the test: keep every flag */
 int m68k_run(int cycles);                        /* like C68k_Exec */
-void m68k_flush(void); void m68k_flush_soon(void);
+int m68k_init(void); void m68k_flush(void); void m68k_flush_soon(void);
 void m68k_map(void);                             /* neo.bank has changed */
 void m68k_code_written(unsigned long a);
 extern struct M68kJitStats { int blocks, guest, host, flushes, interpreted, enters, waits, why[4]; } m68k_stats;

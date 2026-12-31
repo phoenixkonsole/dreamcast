@@ -23,6 +23,7 @@ static u16 pal[4096];
 void gfx_spr_write(u32 a, const u8 *p, u32 n) { } void gfx_spr_read(u32 a, u8 *p, u32 n) { while (n--) *p++ = a++ * 0x9E3779B1u >> 24; } void gfx_fix_changed(u32 a, u32 n) { }
 void gfx_begin(void) { } void gfx_end(void) { } void gfx_sprites(int a, int b) { } void gfx_fix(int a, int b) { }
 int disc_read(u32 s, void *to, u32 n) { return 1; } void cdda_play(int t, int l) { } void cdda_pause(void) { } void cdda_resume(void) { }
+const u8 *pcm_part(int w, u32 at) { return neo.pcm[0]; }
 void neo_say(const char *f, ...) { } void sound_out(int n) { } void sound_catch_up(void) { }
 
 static int modes(int mode, int reg, int size) {        /* the words behind an instruction */

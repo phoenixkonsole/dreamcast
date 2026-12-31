@@ -8,8 +8,9 @@ extern "C" {
 #include "neo.h"
 struct Neo neo;
 void sound_catch_up(void) { }
+const u8 *pcm_part(int, u32 at) { extern u8 pcm[]; return pcm + (at & 0xFFFFF); }
 }
-static u8 pcm[1 << 20];
+u8 pcm[1 << 20];
 struct Wires : ymfm::ymfm_interface { uint8_t ymfm_external_read(ymfm::access_class, uint32_t a) override { return a < sizeof pcm ? pcm[a] : 0x80; } };
 static Wires wires; static ymfm::ym2610 *chip;
 static void put(int port, int a, int v) { ym_write(port * 2, a); ym_write(port * 2 + 1, v); chip->write(port * 2, a); chip->write(port * 2 + 1, v); }

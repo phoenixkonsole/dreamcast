@@ -5,7 +5,7 @@
 #   make -C neogeo jit-test                            build/neogeo/jit.elf, checks the recompiler
 #   make -C neogeo bios                                sys/bios_code.h out of sys/bios.S
 #   make -C neogeo/tests                               the reference version for the PC
-# For tests: KEYS="60:s 300:a" presses buttons by the picture, STATS=1 prints what a second costs, PROFILE=n where the time goes
+# For tests: KEYS="60:s 300:a" presses buttons by the picture, STATS=1 prints what a second costs (tests/speed.py), STATS=2 much more, PROFILE=n where the time goes
 OUT  := ../build/neogeo
 Y    := ../engine/yabause
 OBJ  := $(OUT)/dc
@@ -13,12 +13,13 @@ DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-unused-function -Wno-char-subscripts -Wno-unused-value -MMD -MP \
          -DDREAMCAST -DC68K_NEOGEO -DHAVE_C68K -Isys -I$(Y) -I$(OUT)
 CORE := mem bios cd cart z80 ym2610 draw c68k c68kexec m68kjit m68kjit_asm
-DC   := video sound disc main
+DC   := video sound disc main pack
 ELF  := $(OUT)/neogeo$(NAME).elf
 CO   := $(addprefix $(OBJ)/,$(addsuffix .o,$(CORE)))
 DO   := $(addprefix $(OBJ)$(NAME)/,$(addsuffix .o,$(DC)))
 vpath %.c sys $(Y)/c68k tests
 vpath %.S sys
+vpath pack.c ../saturn/sys
 all: $(ELF)
 $(ELF): $(CO) $(DO)
 	kos-cc -o $@ $^ -lm
