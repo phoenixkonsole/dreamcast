@@ -1,8 +1,7 @@
 /* The machine as a whole: time, interrupts and who runs when. Takes the place of Opera's opera_3do.c.
  *
- * Opera looks at every clock after each 32 cycles. Here the ARM runs for a whole scan line (about 794 cycles), unless it
- * touches a register that starts something. Then the DSP makes its two or three samples, the timers count, the next line
- * begins. When the ARM reads a timer in the middle of a line, machine_sync() brings the timers up to that cycle first. */
+ * Opera looks at every clock after each 32 cycles. Here the ARM runs for some scan lines (of about 794 cycles), unless it
+ * touches a register that starts something. Then the DSP makes its samples, the timers count, the lines are shown. When the ARM reads a timer in the middle of a line, machine_sync() brings the timers up to that cycle first. */
 #include "machine.h"
 #include "opera_3do.h"
 #include "opera_arm.h"
@@ -19,6 +18,9 @@
 #include "opera_vdlp.h"
 #include "opera_xbus.h"
 #include "opera_xbus_cdrom_plugin.h"
+#include "prng16.h"
+#include "prng32.h"
+#include <string.h>
 
 extern int flagtime;
 int32_t cpu_left;
@@ -28,7 +30,8 @@ static opera_ext_interface_t g_host;
 static int32_t g_run;      /* cpu_left when time was last counted */
 static int32_t g_frac;     /* cycles (20.12) not yet given to the clocks */
 static int32_t g_line_acc, g_sample_acc, g_timer_acc; /* 16.16 */
-static int g_field, g_syncing;
+static int32_t g_per_line = 1 << 30;
+static int g_field;
 
 static void reset_time(void) {
     cpu_left = g_run = g_frac = g_line_acc = g_sample_acc = g_timer_acc = 0; g_field = 0;
@@ -59,34 +62,78 @@ void machine_sync(void) {
     /* One round of the sixteen timers takes 64 ticks of 25 MHz and the slack, and the ARM has half that clock. */
     period = (64 + opera_clock_timer_slack()) << 15;
     if(g_timer_acc >= period) { uint32_t n = g_timer_acc / period; g_timer_acc -= n * period; opera_clio_timers_run(n); }
+    if(g_line_acc >= g_per_line) opera_clio_vcnt_update(machine_line + g_line_acc / g_per_line - 1, g_field);     /* for a program that watches the lines go by */
 }
 void machine_break(void) {
     /* What is left of this run is given back: the loop below starts again from the line's own count. */
     machine_sync(); g_run = cpu_left = 0;
 }
 
+/* Lines are taken together, up to SLICE of them, but never beyond one that has an interrupt at its end. */
+#define SLICE 6
 void opera_3do_process_frame(void) {
-    uint32_t lines = opera_region_scanlines();
-    int32_t per_line = opera_clock_line_cycles_1616(), per_sample = opera_clock_sample_cycles_1616();
+    const uint32_t lines = opera_region_scanlines();
+    const int32_t per_sample = opera_clock_sample_cycles_1616();
+    g_per_line = opera_clock_line_cycles_1616();
     if(flagtime) flagtime--;
     for(machine_line = 0; machine_line < lines; ) {
-        if(g_line_acc < per_line) {
-            int32_t want = (per_line - g_line_acc + 15) >> (16 - OPERA_ARM_CYCLE_SHIFT);
+        uint32_t last = machine_line + SLICE - 1, v0 = opera_clio_line_vint0(), v1 = opera_clio_line_vint1();
+        if(last >= lines) last = lines - 1;
+        if(v0 >= machine_line && v0 < last) last = v0;
+        if(v1 >= machine_line && v1 < last) last = v1;
+        int32_t due = (int32_t)(last - machine_line + 1) * g_per_line - g_line_acc;
+        if(due > 0) {
+            int32_t want = (due + 15) >> (16 - OPERA_ARM_CYCLE_SHIFT);
             opera_madam_cel_tick();
             cpu_left += want; g_run += want;
             cpu_run();
             machine_sync();
         }
         while(g_sample_acc >= per_sample) { g_sample_acc -= per_sample; g_host(EXT_DSP_TRIGGER, NULL); }
-        if(g_line_acc >= per_line) {
-            g_line_acc -= per_line;
+        while(g_line_acc >= g_per_line && machine_line < lines) {
+            g_line_acc -= g_per_line;
             opera_clio_vcnt_update(machine_line, g_field);
             if(machine_line_hook) machine_line_hook(machine_line); else opera_vdlp_process_line(machine_line);
-            if(machine_line == opera_clio_line_vint0()) opera_clio_fiq_generate(1 << 0, 0);
-            if(machine_line == opera_clio_line_vint1()) opera_clio_fiq_generate(1 << 1, 0);
+            if(machine_line == v0) opera_clio_fiq_generate(1 << 0, 0);
+            if(machine_line == v1) opera_clio_fiq_generate(1 << 1, 0);
             machine_line++;
         }
         opera_xbus_tick();
     }
     g_field = !g_field; machine_fields++;
+}
+
+/* The whole machine as a row of bytes, the same on the PC and on the Dreamcast. */
+static uint32_t memory_state_size(void) { return 0x300000 + NVRAM_SIZE; }
+static uint32_t memory_state_save(void *to) { memcpy(to, DRAM, 0x300000); memcpy((uint8_t *)to + 0x300000, NVRAM, NVRAM_SIZE); return memory_state_size(); }
+static uint32_t memory_state_load(const void *from, uint32_t n) {
+    if(n < memory_state_size()) return 0;
+    memcpy(DRAM, from, 0x300000); memcpy(NVRAM, (const uint8_t *)from + 0x300000, NVRAM_SIZE); return memory_state_size();
+}
+#define PARTS(X) X(opera_arm) X(opera_clio) X(opera_clock) X(opera_dsp) X(opera_madam) X(memory) X(opera_sport) X(opera_vdlp) X(opera_xbus)
+uint32_t machine_state_size(void) {
+    uint32_t n = 40;
+    #define X(P) n += P##_state_size();
+    PARTS(X)
+    #undef X
+    return n;
+}
+uint32_t machine_state_save(void *to) {
+    uint8_t *d = to; int32_t h[10] = { 0x334F4431, g_field, g_frac, g_line_acc, g_sample_acc, g_timer_acc, prng16_state_get(), prng32_state_get(), machine_fields, cpu_left };
+    memcpy(d, h, 40); d += 40;
+    #define X(P) d += P##_state_save(d);
+    PARTS(X)
+    #undef X
+    return d - (uint8_t *)to;
+}
+int machine_state_load(const void *from, uint32_t n) {
+    const uint8_t *s = from, *e = s + n; int32_t h[10]; uint32_t k;
+    if(n < 40) return -1;
+    memcpy(h, s, 40); s += 40; if(h[0] != 0x334F4431) return -1;
+    #define X(P) if(!(k = P##_state_load(s, e - s))) return -2; s += k;
+    PARTS(X)
+    #undef X
+    g_field = h[1]; g_frac = h[2]; g_line_acc = h[3]; g_sample_acc = h[4]; g_timer_acc = h[5]; prng16_state_set(h[6]); prng32_state_set(h[7]); machine_fields = h[8]; g_run = cpu_left = h[9];
+    machine_code_written(0, 0x300000);
+    return 0;
 }

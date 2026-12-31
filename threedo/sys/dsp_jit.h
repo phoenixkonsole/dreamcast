@@ -393,7 +393,7 @@ static void *dj_find(uint32_t key) {
 /* One run of the program, up to "sleep". */
 static void dsp_jit_run(void) {
     uint32_t key = 0; int rounds = 0;
-    if(dj_stale) dj_flush();
+    if(dj_stale || dsp_all_new) { dsp_all_new = false; dj_flush(); }
     if(dj_plain) { dsp_interpret(0, 0, 0, 0); return; }
     memset(dj.flag, 0, sizeof dj.flag); dj.y = dj.rbsr = 0; dj_slot = NULL;
     for(;;) {

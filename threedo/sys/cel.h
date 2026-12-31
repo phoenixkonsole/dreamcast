@@ -23,6 +23,10 @@ static struct {
     uint32_t lut[256];
     int lut_ready;
 } cel;
+/* For pixels of 16 bits without a palette: what red (with half 0 or 1), green, and blue with one bit of green add to the ent.
+ * With a palette: what each colour adds, by the index and the multiplier */
+static struct mixer { uint32_t key[6], used; uint32_t r[64], g[64], b[128]; } g_mixer[6];
+static uint32_t g_coded[3][256]; static int g_coded_ready;
 static uint32_t g_ent[ROOM + 64] __attribute__((aligned(32))), g_wide[1100] __attribute__((aligned(32)));
 static int g_plut_changed = 1;
 
@@ -123,6 +127,55 @@ static void cel_setup(bool packed) {
     }
 }
 
+static uint32_t vh_part(uint32_t vh, int mix) {               /* what bits 15 and 0 of the pixel become; one at a time */
+    if(!cel.vh) return 0;
+    if(cel.swap) vh = vh >> 15 | (vh & 1) << 15;
+    vh &= cel.vand & 0x8001;
+    return mix ? (vh & 0x8000) << 13 | (vh & 1) << 27 : vh;
+}
+static uint32_t vh_fixed(int mix) {
+    uint32_t vh = cel.vh ? 0 : CEL_ORIGIN_VH_VALUE;
+    if(cel.swap) vh = vh >> 15 | (vh & 1) << 15;
+    vh = (vh & cel.vand) | cel.vor;
+    return mix ? (vh & 0x8000) << 13 | (vh & 1) << 27 : vh;
+}
+static const struct mixer *mixer(void) {
+    struct mixer *m = g_mixer; int i, h;
+    for(i = 0; i < 6; i++) { if(!memcmp(g_mixer[i].key, cel.key, sizeof cel.key)) { g_mixer[i].used = ++g_prog_clock; return g_mixer + i; } if(g_mixer[i].used < m->used) m = g_mixer + i; }
+    memcpy(m->key, cel.key, sizeof m->key); m->used = ++g_prog_clock;
+    for(h = 0; h < 2; h++) {
+        uint32_t p = ((h << 15 | pproj.pmodeORmask) & pproj.pmodeANDmask) >> 15; const struct prog *q = cel.p[p]; int k = q->kind, mix = k != P_PLAIN;
+        uint32_t all = vh_fixed(mix) | (mix ? ENT_MIX | p << 29 : 0);
+        for(i = 0; i < 64; i++) {
+            uint32_t pix = (i & ~1) | (i >> cel.lsb_shift & cel.lsb_mask), b = pix & 31, v = i & 31;
+            if(i < 32) {
+                m->r[h << 5 | i] = all | vh_part(h << 15, mix) | (k == P_PLAIN ? q->tab[1][v] << 10 : k == P_FRAME ? 0 : k == P_SLOW ? p << 15 | v << 10 | 0x49 << 16 : (uint32_t)q->tab[1][v] << 10);
+                m->g[h << 5 | i] = k == P_PLAIN ? q->tab[1][v] << 5 : k == P_FRAME ? 0 : k == P_SLOW ? v << 5 : (uint32_t)q->tab[1][v] << 21;
+            }
+            m->b[h << 6 | i] = vh_part(i & 1, mix) | (k == P_PLAIN ? (q->tab[1][b] & 0x1E) | (cel.pixc_h ? q->tab[1][b] & 1 : 0) : k == P_FRAME ? 0 : k == P_SLOW ? b : q->tab[1][b]);
+        }
+    }
+    return m;
+}
+static int coded(void) {                                       /* 0: not worth it, or the halves differ */
+    static uint32_t key[6]; int i, m;
+    if(cel.p[0] != cel.p[1] || cel.p[0]->kind == P_SLOW) return 0;
+    if(!g_plut_changed && g_coded_ready && !memcmp(key, cel.key, sizeof key)) return 1;
+    if(SPRWI * SPRHI < 1200) return 0;
+    memcpy(key, cel.key, sizeof key); g_coded_ready = 1; g_plut_changed = 0; cel.lut_ready = 0;
+    const struct prog *q = cel.p[0]; int k = q->kind, mix = k != P_PLAIN; uint32_t all = vh_fixed(mix) | (mix ? ENT_MIX : 0);
+    for(i = 0; i < 32; i++) {
+        uint32_t c = MADAM.PLUT[i] & 0x7FFF, p = (c & ~1u) | (c >> cel.lsb_shift & cel.lsb_mask), base = all | vh_part(c & 1, mix);
+        for(m = 0; m < 8; m++) {
+            uint32_t r = q->tab[m][p >> 10 & 31], g = q->tab[m][p >> 5 & 31], b = q->tab[m][p & 31];
+            if(k == P_FRAME) r = g = b = 0;
+            if(!mix) b = (b & 0x1E) | (cel.pixc_h ? b & 1 : 0);
+            g_coded[0][i << 3 | m] = base | r << 10; g_coded[1][i << 3 | m] = mix ? g << 21 : g << 5; g_coded[2][i << 3 | m] = b;
+        }
+    }
+    return 1;
+}
+
 /* ---- source rows. bits: how far into the row */
 #define WORD_AT(a) ((const uint32_t *)(DRAM + ((a) & (PORT_RAM_BLOCK - 4))))
 static inline uint32_t look(uint32_t code) { uint32_t e = cel.lut[code]; return e == ENT_UNSET ? ent_code(code) : e; }
@@ -130,14 +183,18 @@ static void row_16(uint32_t *e, const uint32_t *w, int odd, int step, int n) {  
     #define EACH(EXPR) \
         if(step == 2) { int sh = odd ? 0 : 16; for(; n > 0; n--) { uint32_t c = *w++ >> sh & 0xFFFF; *e++ = EXPR; } } \
         else { if(odd && n > 0) { uint32_t c = *w++ & 0xFFFF; *e++ = EXPR; n--; } \
-            for(; n > 1; n -= 2) { uint32_t v = *w++, c = v >> 16; __builtin_prefetch(w + 8); *e++ = EXPR; c = v & 0xFFFF; *e++ = EXPR; } \
+            for(; n > 1; n -= 2) { uint32_t two = *w++, c = two >> 16; __builtin_prefetch(w + 8); *e++ = EXPR; c = two & 0xFFFF; *e++ = EXPR; } \
             if(n > 0) { uint32_t c = *w >> 16; *e++ = EXPR; } }
-    if((PRE0 & PRE0_LINEAR) && cel.identity) {
-        uint32_t keep = 0x7FFE | (cel.vand & 0x8001) | cel.vand >> 16, set = cel.vor, dark = cel.black ? 0 : RGB15_NEAR_BLACK, zero = cel.bgnd ? 0 : ENT_SKIP;
-        uint32_t lsb = cel.lsb_mask && !cel.lsb_shift ? 0x7FFF : 0x7FFE, fifth = cel.lsb_mask ? cel.lsb_shift ? 1 << cel.lsb_shift : 0 : 0;
-        /* black after the change of bit 0 is what the 3DO makes nearly black */
-        EACH((c & 0x7FFF) ? ((c & lsb) | (c & fifth)) ? (c & keep) | set : (c & keep & 0x8001) | dark | set
-             : zero ? zero : (c & keep & 0x8001) | dark | set)
+    if((PRE0 & PRE0_LINEAR) && cel.identity && !(cel.lsb_mask && cel.lsb_shift)) {
+        uint32_t keep = 0x7FFE | (cel.vand & 0x8001) | cel.vand >> 16, set = cel.vor;
+        EACH((c & 0x7FFE) ? (c & keep) | set : ent_of(c, 0x49))
+    } else if(PRE0 & PRE0_LINEAR) {
+        const struct mixer *m = mixer(); const uint32_t *r = m->r, *g = m->g, *b = m->b; uint32_t v;
+        if(cel.p[0] == cel.p[1]) EACH(!(c & 0x7FFF) || !((v = r[c >> 10] | g[c >> 5 & 31] | b[c & 63]) & 0x40007FFE) ? ent_of(c, 0x49) : v)
+        else EACH(!(c & 0x7FFF) || !((v = r[c >> 10] | g[(c >> 5 & 31) | (c >> 10 & 32)] | b[(c & 63) | (c >> 9 & 64)]) & 0x40007FFE) ? ent_of(c, 0x49) : v)
+    } else if(coded()) {
+        uint32_t v, top = vh_part(0x8000, cel.p[0]->kind != P_PLAIN);
+        EACH(!((v = g_coded[0][(c & 31) << 3 | (c >> 11 & 7)] | g_coded[1][(c & 31) << 3 | (c >> 8 & 7)] | g_coded[2][(c & 31) << 3 | (c >> 5 & 7)]) & 0x7FFE) || (!cel.bgnd && !(MADAM.PLUT[c & 31] & 0x7FFF)) ? ent_16(c) : v | (c & 0x8000 ? top : 0))
     } else EACH(ent_16(c))
     #undef EACH
 }

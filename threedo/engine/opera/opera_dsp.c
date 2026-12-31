@@ -251,6 +251,8 @@ union dsp_alu_flags_u
 
 typedef union dsp_alu_flags_u dsp_alu_flags_t;
 
+static bool dsp_all_new;    /* a state was loaded: nothing translated fits any more */
+
 static dsp_t DSP;
 
 static
@@ -682,6 +684,7 @@ uint32_t
 opera_dsp_state_load(const void     *buf_,
                      uint32_t const  size_)
 {
+  dsp_all_new = true;
   if((size_ >= 4) && !memcmp(buf_,"DSP2",4))
     return opera_dsp_state_load_chunk(buf_,size_,"DSP2",false);
 

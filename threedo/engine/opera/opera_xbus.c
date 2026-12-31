@@ -224,9 +224,10 @@ opera_xbus_tick(void)
   int fiq;
 
   fiq = 0;
-  for(i = 0; i < 16; i++)
+  /* Port: devices are attached in order, and there is just the drive. */
+  for(i = 0; (i < 16) && xdev[i]; i++)
     {
-      if(xdev[i] && xdev[i](XBP_FIQ,NULL))
+      if(xdev[i](XBP_FIQ,NULL))
         fiq = 1;
     }
 

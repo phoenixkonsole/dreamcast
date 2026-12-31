@@ -152,7 +152,7 @@ static void menu(void) {
 /* ---- the machine */
 static void *callback(int cmd, void *data) { if(cmd == EXT_DSP_TRIGGER) sound_sample(opera_dsp_loop()); return NULL; }
 extern int arm_jit_blocks, arm_jit_drops, dsp_jit_blocks;
-static uint8_t rom[ROM1_SIZE];
+static uint8_t rom[ROM1_SIZE], *state; static int state_size;                /* STATE.BIN on the disc of a test: goes on from there */
 static void power_on(void) {
     static int again;
     if(again) { opera_3do_destroy(); memset(DRAM, 0, PORT_RAM_BLOCK); }
@@ -162,12 +162,15 @@ static void power_on(void) {
     drive_choose(playing); changing = 0;
     opera_3do_init(callback); machine_code_written(0, 0x300000);
     if(!again) nvram_load();
+#ifdef STATS
+    if(state) { int r = machine_state_load(state, state_size); printf("3DO state: %d\n", r); free(state); state = NULL; }
+#endif
     again = 1;
     printf("3DO start: %s, %lu sectors, %u KB left\n", drive_game[playing].title, (unsigned long)drive_sectors(), (unsigned)(mallinfo().fordblks + 0x8D000000 - (uint32_t)sbrk(0) - 65536) >> 10);
 }
 
 #ifdef PROFILE
-/* where the program is, 4000 times a second, during the 240 fields before field PROFILE; see tests/profile.py */
+/* where the program is, 4000 times a second, during the 90 fields before field PROFILE; see tests/profile.py */
 #include <arch/timer.h>
 static uint16_t *hits; static uint32_t hits_all, hits_heap;
 static void sample(irq_t c, irq_context_t *x, void *a) {
@@ -175,7 +178,7 @@ static void sample(irq_t c, irq_context_t *x, void *a) {
     if(pc < 0x100000) hits[pc >> 5]++; else hits_heap++;
 }
 static void profile(void) {
-    if(field == PROFILE - 240) { hits = calloc(0x8000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+    if(field == PROFILE - 90) { hits = calloc(0x8000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
     if(field != PROFILE) return;
     timer_stop(TMU1); printf("PROF all %lu heap %lu\n", (unsigned long)hits_all, (unsigned long)hits_heap);
     for(int i = 0; i < 0x8000; i++) if(hits[i]) printf("PROF %08x %d\n", 0x8C010000 + i * 32, hits[i]);
@@ -193,6 +196,7 @@ int main(void) {
     file_t f = fs_open("/cd/BOOT.ROM", O_RDONLY); int got = f < 0 ? 0 : fs_read(f, rom, sizeof rom); if(f >= 0) fs_close(f);
 #ifdef STATS
     if((f = fs_open("/cd/KEYS.TXT", O_RDONLY)) >= 0) { int k = fs_read(f, keys, sizeof keys - 1); keys[k > 0 ? k : 0] = 0; fs_close(f); }
+    if((f = fs_open("/cd/STATE.BIN", O_RDONLY)) >= 0) { state_size = fs_total(f); state = memalign(32, state_size + 32); if(state) fs_read(f, state, state_size); fs_close(f); }
 #endif
     if(got != sizeof rom || opera_mem_init(DRAM_VRAM_STOCK) || video_init() || sound_init() || drive_init()) { printf("3DO cannot start: %d\n", got); return 1; }
     vblank_handler_add(blank, NULL);

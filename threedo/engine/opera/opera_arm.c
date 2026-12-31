@@ -2120,7 +2120,7 @@ mreadw(uint32_t const addr_)
           return 0;
         }
 
-      if((index >= 0x100 && index < 0x180) || (index >= 0x500 && index < 0x600))
+      if((index >= 0x100 && index < 0x180) || (index >= 0x500 && index < 0x600) || index == 0x34)
         machine_sync();
       return opera_clio_peek(index);
     }

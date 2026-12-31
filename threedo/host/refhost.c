@@ -1,10 +1,12 @@
-/* Runs Opera's core on the PC without a window: the reference for the port and a quick way to look into a disc.
+/* Runs the machine on the PC without a window: to compare the recompilers with, and a quick way to look into a disc.
  *
  *   refhost ROM DISC FRAMES [-k "60:start 300:a+left 320:-"] [-e EVERY] [-o DIR] [-w FILE] [-n NVRAM] [-s FRAME:DISC2] [-v]
+ *           [-S FRAME:FILE] [-L FILE]
  *
  * -k keys from that frame on ("-" lets go), -e a picture every so many frames, -w sound as WAV, -s other disc at that frame,
+ * -S writes the state of the machine at that frame, -L goes on from such a file,
  * -v prints what the program writes to the debug port.
- * Built against the untouched libopera or the trimmed one in engine/opera. */
+ */
 #include "opera_3do.h"
 #include "opera_arm.h"
 #include "opera_cdrom.h"
@@ -18,6 +20,7 @@
 #include "opera_region.h"
 #include "opera_vdlp.h"
 #include "opera_xbus.h"
+#include "machine.h"
 #include "prng16.h"
 #include "prng32.h"
 #include <stdio.h>
@@ -84,7 +87,7 @@ static void keys(const char *script, int frame) {
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 
 int main(int argc, char **argv) {
-    const char *script = NULL, *out = NULL, *wav = NULL, *nv = NULL, *other = NULL; int every = 0, i, frames, change = -1; FILE *f; clock_t t;
+    const char *script = NULL, *out = NULL, *wav = NULL, *nv = NULL, *other = NULL; const char *save_to = NULL, *load_from = NULL; int every = 0, i, frames, change = -1, save_at = -1; FILE *f; clock_t t;
     if(argc < 4) { fprintf(stderr, "refhost ROM DISC FRAMES [options]\n"); return 2; }
     frames = atoi(argv[3]);
     disc_open(argv[2]);
@@ -101,6 +104,8 @@ int main(int argc, char **argv) {
     for(i = 4; i < argc; i++) {
         if(!strcmp(argv[i], "-v")) { opera_madam_kprint_enable(); setvbuf(stdout, NULL, _IOLBF, 0); }
         else if(i + 1 >= argc) return 2;
+        else if(!strcmp(argv[i], "-S")) { save_at = atoi(argv[++i]); save_to = strchr(argv[i], ':') + 1; }
+        else if(!strcmp(argv[i], "-L")) load_from = argv[++i];
         else if(!strcmp(argv[i], "-k")) script = argv[++i];
         else if(!strcmp(argv[i], "-e")) every = atoi(argv[++i]);
         else if(!strcmp(argv[i], "-o")) out = argv[++i];
@@ -111,8 +116,10 @@ int main(int argc, char **argv) {
     if(opera_3do_init(callback)) { fprintf(stderr, "init failed\n"); return 1; }
     if(nv && (f = fopen(nv, "rb"))) { if(!fread(NVRAM, 1, NVRAM_SIZE, f)) return 1; fclose(f); }
     else opera_nvram_init(NVRAM, NVRAM_SIZE);
+    if(load_from && (f = fopen(load_from, "rb"))) { static uint8_t b[5 << 20]; size_t k = fread(b, 1, sizeof b, f); fclose(f); if((i = machine_state_load(b, k))) { fprintf(stderr, "state: %d\n", i); return 1; } }
     t = clock();
     for(i = 1; i <= frames; i++) {
+        if(i == save_at) { void *b = malloc(machine_state_size()); uint32_t k = machine_state_save(b); if((f = fopen(save_to, "wb"))) { fwrite(b, 1, k, f); fclose(f); } free(b); }
         if(i == change) { opera_xbus_device_eject(0); disc_open(other); }
         if(i == change + 60 && change > 0) opera_xbus_device_load(0, NULL);
         keys(script, i);
