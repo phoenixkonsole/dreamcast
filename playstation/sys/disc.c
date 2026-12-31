@@ -195,6 +195,9 @@ static void music(const DiscTrack *t, uint32_t lba) {
 	music_at = lba; music_track = t; want = -1;
 	if (!start) return;
 	music_from = start + lba - t->lba; music_to = start + t->sectors - 1; music_on = 1; music_new = 1;
+#ifdef STATS
+	printf("PS music: track %d from %u\n", t->number, (unsigned)(lba - t->lba));
+#endif
 	sem_signal(&wake);
 }
 void disc_pause(int on) { if (on) music_stop(); music_at = 0; }

@@ -1,4 +1,4 @@
-/* Test of the disc change, a small program for the PlayStation: it reads the name of the disc, waits until the lid
+/* Test of the disc change, a small program for the PlayStation: it reads the name of the disc, plays its second track if it has one, waits until the lid
  * was open and reads it again. What it finds is said through the port that shows the start of a BIOS (0x1F802041);
  * the screen is green for the first disc and blue for the next one. Built and started by swap.sh. */
 typedef unsigned char u8; typedef unsigned int u32;
@@ -35,10 +35,13 @@ static void colour(u32 c) { while (!(GP1 & 1 << 28)); GP0 = 0x02000000 | c; GP0 
 void __attribute__((section(".start"))) start(void) {
 	__asm__ volatile("mtc0 $0, $12; nop; nop");
 	GP1 = 0; GP1 = 0x08000001; GP1 = 0x06C60260; GP1 = 0x07040010; GP1 = 0x05000000; GP1 = 0x03000000; colour(0x404040);
+	*(volatile u32 *)0x1F801D80 = 0x3FFF3FFF; *(volatile u32 *)0x1F801DB0 = 0x7FFF7FFF; *(volatile unsigned short *)0x1F801DAA = 0xC001;    /* the SPU lets the music through */
 	order(1, 0, 0, 0, 0); say("begins, state "); hex(answer[0]); say("\n"); order(0x0A, 0, 0, 0, 0); event();
 	for (int n = 0;; n++) {
 		int tries = 0; while (!name() && ++tries < 50) for (volatile int i = 0; i < 200000; i++);
 		say(tries < 50 ? "reads \"" : "FAILS \""); say((char *)sector + 40); say("\"\n"); colour(n & 1 ? 0xC04000 : 0x00A000);
+		/* a disc with music: its second track */
+		if (order(0x13, 0, 0, 0, 0) == 3 && answer[2] > 1) { order(0x0E, 1, 1, 0, 0); order(0x0C, 0, 0, 0, 0); int r = order(3, 1, 2, 0, 0); say("plays track 2, answer "); hex(r); say("\n"); }
 		do { for (volatile int i = 0; i < 20000; i++); order(1, 0, 0, 0, 0); } while (!(answer[0] & 0x10));
 		say("lid open, state "); hex(answer[0]); say("\n");
 		int k = 0; do { for (volatile int i = 0; i < 20000; i++); order(1, 0, 0, 0, 0); k++; } while (answer[0] & 0x10);
