@@ -2111,6 +2111,29 @@ static void sprite_depths(u8 *of) {
 	}
 	of[7] = 7; for (int p = 6; p >= 0; p--) of[p] = screens >> (p + 1) & 1 ? p : of[p + 1];
 }
+/* Most are small, have a texture and need no parts: their corners at once, the same as clipped() has at the end. 0: it is not one of these */
+static __attribute__((noinline)) int short_way(const Item *i, const s16 *clip, const s16 *beyond, const Tex *t, int w, int h) {
+	int x[4], y[4]; const int c0 = clip[0] <= 0 ? -beyond[0] : clip[0], c1 = clip[1] <= 0 ? -beyond[1] : clip[1], c2 = clip[2] >= beyond[0] ? beyond[0] * 2 : clip[2], c3 = clip[3] >= beyond[1] ? beyond[1] * 2 : clip[3];
+	for (int k = 0; k < 4; k++) x[k] = i->x[k], y[k] = i->y[k];
+	if (i->shape >= 2) {                             /* the corners are dots, the quad covers them */
+		if ((x[0] == x[3] && y[0] == y[3]) || (x[0] == x[1] && y[0] == y[1])) return 0;
+		const int mx = x[0] + x[1] + x[2] + x[3], my = y[0] + y[1] + y[2] + y[3];
+		for (int k = 0; k < 4; k++) x[k] += x[k] * 4 >= mx, y[k] += y[k] * 4 >= my;
+		const int ex = x[0] - x[1] + x[2] - x[3], ey = y[0] - y[1] + y[2] - y[3], e = ex < 0 ? -ex : ex, g = ey < 0 ? -ey : ey;
+		if ((e > g ? e : g) * D.coarse >= 2) return 0;
+	}
+	for (int k = 0; k < 4; k++) if (x[k] < c0 || x[k] > c2 || y[k] < c1 || y[k] > c3) return 0;
+	Vert *v = room(D.l, &D.h, 4); if (!v) return 1;
+	const float fx = D.fx, fy = D.fy, z = D.z, iu = w * (1.0f / (1 << t->lw)), iv = h * (1.0f / (1 << t->lh));
+	const int mode = i->c.CMDPMOD & 7, turn = i->c.CMDCTRL >> 4 & 3, half = mode == 2 || mode == 6; const u16 *const l = light_of[half];
+	static const u8 order[4] = { 1, 0, 2, 3 };
+	for (int n = 0; n < 4; n++, v++) {
+		const int k = order[n]; u32 a = half ? 0xFF7F7F7F : 0xFFFFFFFF, o = 0;
+		if (mode & 4) { const u32 g = i->gouraud[k], r = l[(g & 31) << 4], e = l[(g >> 5 & 31) << 4], b = l[(g >> 10 & 31) << 4]; a = 0xFF000000 | (r & 255) << 16 | (e & 255) << 8 | (b & 255); o = (r >> 8) << 16 | (e & 0xFF00) | b >> 8; }
+		vert(v, n == 3, x[k] * fx + ox, y[k] * fy + oy, z, ((k ^ k >> 1 ^ turn) & 1) ? iu : 0, ((k ^ turn) & 2) ? iv : 0, a, o);
+	}
+	return 1;
+}
 static void sprites(const Vdp2 *r) {
 	struct Frame *f = frame + !back;
 	const int narrow = f->tvmr & 1, prio_of[8] = { r->PRISA & 7, r->PRISA >> 8 & 7, r->PRISB & 7, r->PRISB >> 8 & 7, r->PRISC & 7, r->PRISC >> 8 & 7, r->PRISD & 7, r->PRISD >> 8 & 7 };
@@ -2176,6 +2199,7 @@ static void sprites(const Vdp2 *r) {
 		if (f->kept && n >= f->first && D.l == OP && (i->shape < 5)) hide(i, clip);
 		D.z = DEPTH(depth_of[prio], R_SPRITE) + seq; seq += step;
 		D.h = head(D.l, add, t ? ring_mem + t->mem : 0, t ? t->lw : 0, t ? t->lh : 0, 1); if (t && t->bank != 255) NUMBERS(D.h, t->bank);
+		if (textured && D.l != TR && !tinted && !lines && short_way(i, clip, beyond, t, w, h)) continue;
 		D.alpha = alpha; D.gouraud = (mode & 4) && !black ? (textured ? 1 : 2) : 0; D.tint = own; D.tinted = (tinted || lines) && !black; D.half = mode == 2 || mode == 6; D.flat = black ? 0 : mul_of(&own) >> D.half & (D.half ? 0x7F7F7F : 0xFFFFFF); D.plus = D.tinted && textured ? plus_of(&own) : 0;
 		float iu = t ? 1.0f / (1 << t->lw) : 0, iv = t ? 1.0f / (1 << t->lh) : 0, u0 = 0, u1 = w * iu, v0 = 0, v1_ = h * iv, s;
 		if (c->CMDCTRL & 0x10) { s = u0; u0 = u1; u1 = s; }
