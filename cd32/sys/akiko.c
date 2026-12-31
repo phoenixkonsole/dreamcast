@@ -22,7 +22,7 @@ static void c2p(void)                                           /* eight long wo
 }
 
 /* ---- the EEPROM on its two wires: a 24C08 */
-static struct { uint8_t scl, sda, dir, out, state, bits, byte, dev; uint16_t addr; } E;
+static struct { uint8_t scl, sda, dir, lines, out, state, bits, byte, dev; uint16_t addr; } E;
 enum { S_IDLE, S_DEV, S_ADDR, S_WRITE, S_READ };
 static void i2c(int scl, int sda)
 {
@@ -267,8 +267,8 @@ static void wb(uint32_t a, uint32_t v)
         D.flags &= 0xFF800000; return; }
     case 0x28: if (a == 0x28 && !(D.flags & F_TXD)) { D.req &= ~(uint32_t)I_XMIT; if (D.started && !D.active && !D.nres) { static const int8_t len[16] = { 1, 2, 1, 1, 12, 2, 1, 1, 4, 1, 2, -1, -1, -1, -1, -1 }; int n; D.cmd[D.ncmd++ & 15] = (uint8_t)v; n = len[D.cmd[0] & 15]; if (n < 0 || D.ncmd > n) D.active = 2; else status(I_XMIT); } } return;
     case 0x30:
-        if (a == 0x30) i2c(E.dir & 0x80 ? v >> 7 : 1, E.dir & 0x40 ? v >> 6 & 1 : 1);
-        else if (a == 0x32) E.dir = (uint8_t)v;
+        if (a == 0x30) E.lines = (uint8_t)v; else if (a == 0x32) E.dir = (uint8_t)v; else break;     /* a line that is no output is pulled up */
+        i2c(E.dir & 0x80 ? E.lines >> 7 : 1, E.dir & 0x40 ? E.lines >> 6 & 1 : 1);
         return;
     }
 }

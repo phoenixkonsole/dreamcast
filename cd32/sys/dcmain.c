@@ -108,7 +108,7 @@ static void pads(void) {
 			if (abs(x) < 12) x = 0; if (abs(y) < 12) y = 0; fx += x * abs(x) / 24; fy += y * abs(y) / 24;      /* slow in the middle, fast at the end */
 			mouse_move(fx / 64, fy / 64); fx %= 64; fy %= 64;
 		} else { if (b & 1 << 16) p |= P_REW; if (b & 1 << 17) p |= P_FFW; if (x < -64) p |= P_LEFT; if (x > 64) p |= P_RIGHT; if (y < -64) p |= P_UP; if (y > 64) p |= P_DOWN; }
-		pad[i] = p;
+		pad[1 - i] = p;                                 /* the first player has port 2 of the Amiga */
 	}
 	maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_MOUSE); mouse_state_t *m = d ? maple_dev_status(d) : NULL;
 	if (m) { mice = 1; mouse_move(m->dx, m->dy); if (m->buttons & MOUSE_LEFTBUTTON) mouse_buttons |= 1; if (m->buttons & MOUSE_RIGHTBUTTON) mouse_buttons |= 2; }
@@ -122,7 +122,7 @@ static void scripted(void) {                            /* KEYS="60:red 90-120:r
 		while (*k && *k != ' ') {
 			int m = strcspn(k, "+ "), n = pictures;
 			if (*k == 'k') { int c = strtol(k + 1, NULL, 16); if (n == from) key_send(c); if (n == to) key_send(c | 0x80); }
-			else if (n >= from && n < to) for (unsigned j = 0; j < sizeof key / sizeof *key; j++) if ((int)strlen(key[j].n) == m && !memcmp(k, key[j].n, m)) { pad[0] |= key[j].b & 0xFFFF; mouse_buttons |= key[j].b >> 16; }
+			else if (n >= from && n < to) for (unsigned j = 0; j < sizeof key / sizeof *key; j++) if ((int)strlen(key[j].n) == m && !memcmp(k, key[j].n, m)) { pad[1] |= key[j].b & 0xFFFF; mouse_buttons |= key[j].b >> 16; }
 			k += m; if (*k == '+') k++; if (!m) break;
 		}
 		while (*k == ' ') k++;
@@ -226,6 +226,9 @@ int main(void) {
 #ifdef STATS
 	static const irq_t bad[] = { EXC_ILLEGAL_INSTR, EXC_SLOT_ILLEGAL_INSTR, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(bad[i], crash, NULL);
+#endif
+#ifdef ALIGN
+	{ static char b[8] __attribute__((aligned(4))); int *volatile p = (int *)(b + 1); volatile int seen = *p; (void)seen; }    /* proof that the check works: one line here */
 #endif
 	int first = discs ? DISC % discs : -1;
 #if !defined STATS && !defined PROFILE

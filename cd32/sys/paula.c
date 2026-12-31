@@ -42,7 +42,7 @@ static void mix(uint32_t t)
         memset(sum, 0, k * sizeof sum[0]);
         for (i = 0; i < 4; i++) {
             voice *v = &V[i];
-            int side = i == 0 || i == 3, vol, per, silent = adkcon >> i & 0x11 && i < 3;
+            int side = i == 1 || i == 2, vol, per, silent = adkcon >> i & 0x11 && i < 3;   /* 0 and 3 are left */
             int32_t ph = v->phase, val;
             if (!v->on) continue;
             per = period(v) << 8; vol = v->attvol ? v->attvol - 1 : v->vol; val = v->cur * vol;
