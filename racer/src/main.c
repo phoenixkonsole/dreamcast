@@ -1163,7 +1163,7 @@ static void menu(void)
   int at=0,i,keys=0,back=picture(&art,"menu_bgr.tga");
   for(;;)
   {
-    int d=0,y=138,alone; char v[64]; const char *name[M_ITEMS]; Entry *t; int *best,pic;
+    int d=0,y=122,alone; char v[64]; const char *name[M_ITEMS]; Entry *t; int *best,pic;
     read_pads();
     if(keys)
     {
@@ -1206,7 +1206,7 @@ static void menu(void)
     gfx_box(0,0,640,96,0xC0000000,6);
     gfx_text("RACER",34,16,64,GOLD,-1);
     gfx_text("Dreamcast",290,48,24,GREY,-1);
-    gfx_box(24,126,400,306,0xA0081020,6);
+    gfx_box(24,110,400,306,0xA0081020,6);
     for(i=0;i<M_ITEMS;i++)
     {
       if(!shown(i))continue;
@@ -1228,12 +1228,13 @@ static void menu(void)
       y+=i==M_START?38:28;
     }
     pic=picture(&art,t->dir);
-    if(pic>=0){ gfx_box(442,130,180,180,0xFF000000,7); gfx_flat(&art,pic,532,220,172,172,0,WHITE,8); }
+    if(pic>=0){ gfx_box(442,114,180,180,0xFF000000,7); gfx_flat(&art,pic,532,204,172,172,0,WHITE,8); }
     best=best_of(t->name);
     time_text(v,best[0]);
-    gfx_text(say("Lap record","Rundenrekord"),532,322,20,GREY,0); gfx_text(v,532,344,28,WHITE,0);
-    if(alone)gfx_text(say("Two players need a second controller","Zwei Spieler brauchen einen zweiten Controller"),320,442,20,0xFFFF6040,0);
-    else gfx_text(say("up/down: choose   left/right: change   A: OK   Start: drive","hoch/runter: wählen   links/rechts: ändern   A: OK   Start: fahren"),320,444,17,WHITE,0);
+    gfx_text(say("Lap record","Rundenrekord"),532,306,20,GREY,0); gfx_text(v,532,328,28,WHITE,0);
+    if(alone)gfx_text(say("Two players need a second controller","Zwei Spieler brauchen einen zweiten Controller"),320,420,20,0xFFFF6040,0);
+    else gfx_text(say("up/down: choose   left/right: change   A: OK   Start: drive","hoch/runter: wählen   links/rechts: ändern   A: OK   Start: fahren"),320,422,17,WHITE,0);
+    gfx_text("Dreamcast Port by Pascal Papara",320,444,18,GOLD,0);
     gfx_end();
   }
 }

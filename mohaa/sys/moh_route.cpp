@@ -1,4 +1,4 @@
-// For moh_walk.h, inside the game: ways between two points like the figures find them, and entities by their name.
+// For moh_walk.h, inside the game: ways between two points like the figures find them, and entities by their name. And the health after a saved game.
 #include "g_local.h"
 #include "navigate.h"
 #include "worldspawn.h"
@@ -6,6 +6,7 @@
 
 extern int (*walkRoute)(const float *from, const float *to, float (*points)[3], int most);
 extern bool (*walkFind)(const char *name, float *at, float *health);
+extern void (*playerAtLeast)(float part);
 
 static int route(const float *from, const float *to, float (*points)[3], int most) {
     static PathInfo way[256];
@@ -30,4 +31,9 @@ static bool find(const char *name, float *at, float *health) {
     return true;
 }
 
-static struct Ready { Ready() { walkRoute = route; walkFind = find; } } ready;
+static void atLeast(float part) {
+    Entity *e = g_entities[0].inuse ? g_entities[0].entity : nullptr;
+    if (e && e->health > 0 && e->health < e->max_health * part) e->health = e->max_health * part;
+}
+
+static struct Ready { Ready() { walkRoute = route; walkFind = find; playerAtLeast = atLeast; } } ready;

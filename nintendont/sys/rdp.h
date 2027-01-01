@@ -13,7 +13,7 @@ extern struct Rdp {
 	Tile tile[8];
 	struct { u32 addr; int fmt, siz, width; } timg, cimg; u32 zimg;
 	s16 sx0, sy0, sx1, sy1;             /* scissor in quarters */
-	int by_list;                        /* 1: triangles come from gfx.c, 0: from the program itself */
+	int by_list;                        /* 1: triangles come from gfx.c, 2: from there with whole places in the texture even without perspective, 0: from the program itself */
 	int tight;                          /* bits 6 to 9: the open part ends well inside the picture at the left, right, top, bottom; below 0: not known yet */
 	float width, height;                /* of the picture shown */
 	int dirty;                          /* bits: 1 colours or modes, 2 texture */
@@ -40,4 +40,5 @@ int rdp_late(void); int rdp_screen(const u32 *c);                         /* thi
 extern u32 rdp_list, rdp_again; void rdp_restart(void);       /* the list that is drawn; one that has to be drawn once more, because a picture was left out that is asked for now */
 extern int rdp_skips;                       /* as long as this is true, nothing at all needs to be done for things that are drawn */
 void rdp_none(void);                        /* something would have been drawn */
+#define RDP_CORNERS 0x436F726E                      /* behind command 1: a triangle as three corners, from rspknown.c */
 #endif

@@ -1,0 +1,666 @@
+"""Alltag: everyday life in a converted level. Language: vm/logic.py. demo/alltag.py puts the people somewhere, dc/play.c shows them.
+
+What the runtime looks at, by name:
+  everybody  Figure, Act and ActTime (a gesture and how far it is, 0 to 1)
+  player     Near and NearBox, Coins, Strength, Health, Bag and Counts, Menu with Picked and Title, Quick with QuickAt and QuickLeft, Foe, Search, Scene with Eye and Aim
+  chest      Drawers (how far each is open), Inside
+  clock      Hour, Day, Words, Music
+People and texts are made for this demo. (c) 2026 Pascal Papara. GPL v3."""
+
+REACH = 135.0           # how far an arm or a leg goes
+NONE = name("None")
+
+
+class Clock:
+    Hour = 6.0
+    Rate = 0.016666668      # a second is a minute
+    Day = 1
+    Music = name("Tag")
+    Words: list[str] = ["Tag", "Münzen", "Kraft", "Sprechen", "Tasche", "Zurück", "Übung", "Suchen", "Schlag", "Tritt", "Wurf", "Decken", "Nehmen", "Weiter", "Leer"]
+
+    def ReceiveTick(self, DeltaSeconds: float):
+        self.Hour += DeltaSeconds * self.Rate
+        if self.Hour >= 24.0:
+            self.Hour -= 24.0
+            self.Day += 1
+        me = player(Player)
+        if me.Foe:
+            self.Music = "Kampf"
+        elif self.Hour < 6.0 or self.Hour > 19.0:
+            self.Music = "Nacht"
+        else:
+            self.Music = "Tag"
+
+
+class Person:
+    Figure = 0
+    Health = 100.0
+    Skill = 1
+    Act = name("None")
+    ActTime = 0.0
+    ActLong = 1.0
+    Struck = False          # this move has already had its effect
+    Guard = False
+
+    def Begin(self, act: name, long: float):
+        self.Act = act
+        self.ActTime = 0.0
+        self.ActLong = long
+        self.Struck = False
+
+    def Free(self) -> bool:
+        return self.Act == "None" or self.Act == "Block"
+
+    def Move(self, act: name) -> bool:
+        """A move of a fight, if nothing else is going on"""
+        if not self.Free():
+            return False
+        if act == "Punch":
+            self.Begin(act, 0.45)
+        elif act == "Kick":
+            self.Begin(act, 0.7)
+        elif act == "Whirl":
+            self.Begin(act, 0.9)
+        else:
+            self.Begin(act, 0.85)
+        return True
+
+    def Fight(self, foe: Person, dt: float):
+        """Goes on with the move, and lets it hit in the middle"""
+        if self.Act != "Block":
+            self.ActTime += dt / self.ActLong
+        if not self.Struck and self.ActTime > 0.45 and foe:
+            self.Struck = True
+            if self.far(foe) < REACH:
+                if self.Act == "Punch":
+                    foe.Take(self, 7.0, self.Act)
+                elif self.Act == "Kick":
+                    foe.Take(self, 12.0, self.Act)
+                elif self.Act == "Throw":
+                    foe.Take(self, 16.0, self.Act)
+                elif self.Act == "Whirl":
+                    foe.Take(self, 24.0, self.Act)
+        if self.ActTime >= 1.0 and self.Act != "Down" and self.Act != "Block":
+            self.Act = NONE
+            self.ActTime = 0.0
+        if self.Free():
+            self.Act = "Block" if self.Guard else NONE
+
+    def Take(self, who: Person, hurt: float, act: name):
+        if self.Act == "Down":
+            return
+        hurt *= 0.9 + 0.1 * who.Skill
+        if self.Act == "Block" and act != "Throw":      # a throw goes through
+            self.Health -= hurt * 0.15
+            sound("Block")
+        else:
+            self.Health -= hurt
+            sound("Treffer")
+            self.Begin("Hit", 0.45)
+            away = normal(self.at() - who.at())
+            self.slide(self.at() + away * (60.0 if act == "Throw" or act == "Whirl" else 20.0))
+        if self.Health <= 0.0:
+            self.Health = 0.0
+            self.Begin("Down", 0.6)
+
+    def LookTo(self, who: Person):
+        self.turn(look(self.at(), who.at()))
+
+
+class Resident(Person):
+    Clock: Clock
+    Stops: list[vector]
+    Hours: list[float]
+    Lines: list[str]
+    Stop = 0
+    Speed = 130.0
+    Moving = False
+    Day = 0
+    # a job: something to carry from one to another
+    GivesDaily = name("None")
+    Gives = name("None")
+    WantsDaily = name("None")
+    Wants = name("None")
+    Pay = 0
+    Offer = ""
+    Thanks = ""
+    OnTheWay = ""
+    # a shop, at the second stop
+    Sells: list[name]
+    Prices: list[int]
+    Greeting = ""
+    Sale = ""
+    Short = ""
+    # a trial of skill
+    Trains = False
+    Ready = ""
+    Won = ""
+    Lost = ""
+    Think = 0.0
+    # keys to press in time
+    Quick: list[name]
+    Start = ""
+    Missed = ""
+    Caught = ""
+    Prize = name("None")
+    Given = False
+
+    def PickStop(self):
+        for i in range(len(self.Hours)):
+            if self.Hours[i] <= self.Clock.Hour:
+                self.Stop = i
+
+    def ReceiveTick(self, DeltaSeconds: float):
+        if self.Day != self.Clock.Day:
+            self.Day = self.Clock.Day
+            self.Gives = self.GivesDaily
+            self.Wants = self.WantsDaily
+            self.Given = False
+        me = player(Player)
+        if me.Foe == self:
+            self.Moving = False
+            self.Oppose(me, DeltaSeconds)
+            return
+        if self.Act != "None":
+            self.ActTime += DeltaSeconds / self.ActLong
+            if self.ActTime >= 1.0:
+                self.Act = NONE
+        if me.Partner == self:                          # stays while somebody talks
+            self.Moving = False
+            return
+        self.PickStop()
+        to = self.Stops[self.Stop]
+        way = to - self.at()
+        far = length(way)
+        self.Moving = far > 1.0
+        if self.Moving:
+            self.turn(look(self.at(), to))
+            self.place(self.at() + normal(way) * min(far, self.Speed * DeltaSeconds))
+
+    def Oppose(self, me: Player, dt: float):
+        """How the other one fights: comes near, thinks, shows a guard now and then"""
+        self.Fight(me, dt)
+        if self.Act == "Down" or me.Act == "Down":
+            self.Guard = False
+            return
+        self.LookTo(me)
+        self.Think -= dt
+        if self.Free() and self.far(me) > REACH - 25.0:
+            self.slide(self.at() + normal(me.at() - self.at()) * (110.0 * dt))
+        if self.Think <= 0.0 and self.Free():
+            self.Guard = False
+            what = random(0, 9)
+            self.Think = 1.5 - 0.08 * self.Skill + random(0, 5) * 0.1
+            if self.far(me) > REACH:
+                self.Think = 0.3
+            elif what < 4:
+                self.Move("Punch")
+            elif what < 6:
+                self.Move("Kick")
+            elif what < 7:
+                self.Move("Throw")
+            else:
+                self.Guard = True
+
+    def Talk(self, who: Player):
+        self.LookTo(who)
+        carries = self.Wants != "None" and who.Has(self.Wants)
+        if carries:
+            who.Lose(self.Wants)
+            who.Coins += self.Pay
+            self.Wants = NONE
+            self.Begin("Take", 1.2)
+            self.say(self.Thanks)
+        elif self.Gives != "None" and not self.Moving:
+            who.Get(self.Gives)
+            self.Gives = NONE
+            self.Begin("Give", 1.2)
+            self.say(self.Offer)
+        elif len(self.Sells) > 0 and self.Stop == 1 and not self.Moving:
+            self.say(self.Greeting)
+            who.OpenShop(self)
+        elif self.Trains and self.Stop == 1:
+            self.say(self.Ready)
+            who.Challenge(self)
+        elif len(self.Quick) > 0 and not self.Given and not self.Moving:
+            self.say(self.Start)
+            who.Hurry(self)
+        elif self.Moving:
+            self.say(self.OnTheWay)
+        else:
+            self.Begin("Wave", 1.4)
+            self.say(self.Lines[self.Stop])
+
+
+class Chest:
+    """Drawers that somebody can look through, one after the other"""
+    Drawers: list[float] = [0.0, 0.0, 0.0]
+    Inside: list[name] = ["None", "None", "None"]
+    Open: list[bool]
+
+    def ReceiveBeginPlay(self):
+        while len(self.Open) < len(self.Drawers):
+            self.Open.append(False)
+
+    def ReceiveTick(self, DeltaSeconds: float):
+        for i in range(len(self.Drawers)):
+            to = 1.0 if self.Open[i] else 0.0
+            now = self.Drawers[i]
+            if now != to:
+                now = min(to, now + DeltaSeconds * 2.5) if to > now else max(to, now - DeltaSeconds * 2.5)
+                self.Drawers[i] = now
+
+    def Shut(self):
+        for i in range(len(self.Open)):
+            self.Open[i] = False
+
+
+class Player(Person):
+    Clock: Clock
+    Coins = 0
+    Strength = 60.0
+    Bag: list[name]
+    Counts: list[int]
+    # what every thing is: name, what it says, what it gives
+    Things: list[name]
+    About: list[str]
+    Gives: list[float]          # strength
+    Heals: list[float]
+    Good = ""
+    Full = ""
+    Nothing = ""
+    # choosing from a list. Mode: Bag or Shop
+    Mode = name("None")
+    Menu: list[str]
+    Title = ""
+    Picked = 0
+    Partner: Resident
+    # keys in time
+    Quick: list[name]
+    QuickAt = 0
+    QuickLeft = 0.0
+    Tries = 0
+    # a fight
+    Foe: Resident
+    Last: list[name]            # the moves before
+    LastFor = 0.0
+    Practice = 0
+    Search: Chest
+    Near: Resident              # who would answer now
+    NearBox: Chest
+    # a scene: the camera is led, nobody walks
+    Scene = False
+    Eye: vector
+    Aim: vector
+    EyeTo: vector
+    AimTo: vector
+    Glide = 0.0
+    Arrival: list[str]
+    Hello: Resident
+
+    # ------------------------------------------------------ things
+    def Has(self, what: name) -> bool:
+        return what in self.Bag
+
+    def Get(self, what: name):
+        i = self.Bag.find(what)
+        if i >= 0:
+            self.Counts[i] = self.Counts[i] + 1
+        else:
+            self.Bag.append(what)
+            self.Counts.append(1)
+        sound("Nehmen")
+
+    def Lose(self, what: name):
+        i = self.Bag.find(what)
+        if i < 0:
+            return
+        self.Counts[i] = self.Counts[i] - 1
+        if self.Counts[i] <= 0:
+            self.Bag.pop(i)
+            self.Counts.pop(i)
+
+    def Consume(self, what: name):
+        i = self.Things.find(what)
+        if i < 0:
+            return
+        if self.Gives[i] <= 0.0 and self.Heals[i] <= 0.0:
+            say(self.About[i])
+        elif self.Strength >= 100.0 and self.Heals[i] <= 0.0:
+            say(self.Full)
+        else:
+            self.Strength = min(100.0, self.Strength + self.Gives[i])
+            self.Health = min(100.0, self.Health + self.Heals[i])
+            self.Lose(what)
+            self.Begin("Take", 1.0)
+            say(self.Good)
+
+    def OpenBag(self):
+        self.Mode = "Bag"
+        self.Title = self.Clock.Words[4]
+        self.Menu.clear()
+        for i in range(len(self.Bag)):
+            line = str(self.Bag[i])
+            if self.Counts[i] > 1:
+                line = line + "  x" + self.Counts[i]
+            self.Menu.append(line)
+        if len(self.Menu) == 0:
+            self.Menu.append(self.Clock.Words[14])
+        self.Picked = min(self.Picked, len(self.Menu) - 1)
+
+    def OpenShop(self, who: Resident):
+        self.Mode = "Shop"
+        self.Partner = who
+        self.Title = who.Greeting
+        self.Picked = 0
+        self.Menu.clear()
+        for i in range(len(who.Sells)):
+            self.Menu.append(who.Sells[i] + ":  " + who.Prices[i] + " " + self.Clock.Words[1])
+        self.Menu.append(self.Clock.Words[5])
+
+    def Close(self):
+        self.Mode = NONE
+        self.Partner = None
+        self.Menu.clear()
+        self.Picked = 0
+
+    def Choose(self):
+        if self.Mode == "Bag":
+            if self.Picked < len(self.Bag):
+                what = self.Bag[self.Picked]
+                self.Close()
+                self.Consume(what)
+            else:
+                self.Close()
+        elif self.Mode == "Shop":
+            who = self.Partner
+            if self.Picked >= len(who.Sells):
+                self.Close()
+            elif self.Coins < who.Prices[self.Picked]:
+                who.say(who.Short)
+                self.Close()
+            else:
+                self.Coins -= who.Prices[self.Picked]
+                self.Get(who.Sells[self.Picked])
+                who.Begin("Give", 1.2)
+                who.say(who.Sale)
+                self.Close()
+
+    # ------------------------------------------------ keys in time
+    def Hurry(self, who: Resident):
+        self.Partner = who
+        self.Tries = 0
+        wait(2.5)
+        self.Quick = who.Quick
+        self.QuickAt = 0
+        self.QuickLeft = 1.0
+
+    def Key(self, which: name):
+        if which == self.Quick[self.QuickAt]:
+            sound("Nehmen")
+            self.QuickAt += 1
+            self.QuickLeft = 1.0
+            if self.QuickAt >= len(self.Quick):
+                who = self.Partner
+                self.Quick.clear()
+                self.Partner = None
+                who.Given = True
+                self.Get(who.Prize)
+                self.Begin("Reach", 0.8)
+                who.say(who.Caught)
+        else:
+            self.Miss()
+
+    def Miss(self):
+        """Again from the first key, three times"""
+        sound("Block")
+        self.QuickAt = 0
+        self.QuickLeft = 1.4
+        self.Tries += 1
+        if self.Tries >= 3:
+            who = self.Partner
+            self.Quick.clear()
+            self.Partner = None
+            who.say(who.Missed)
+
+    # ------------------------------------------------------- fights
+    def Challenge(self, who: Resident):
+        self.Partner = who
+        wait(2.5)
+        self.Partner = None
+        who.Health = 100.0
+        self.Health = 100.0
+        who.Think = 1.0
+        self.Last.clear()
+        self.Foe = who
+
+    def Apart(self, who: Person):
+        """Nobody stands inside somebody else"""
+        far = self.far(who)
+        if far < 62.0 and far > 1.0:
+            self.slide(self.at() + normal(self.at() - who.at()) * (62.0 - far))
+
+    def Attack(self, act: name):
+        if self.Foe.Act == "Down" or self.Act == "Down" or not self.Free():
+            return
+        if self.LastFor <= 0.0:
+            self.Last.clear()
+        self.Last.append(act)
+        self.LastFor = 1.1
+        n = len(self.Last)
+        if n >= 3 and self.Last[n - 1] == "Kick" and self.Last[n - 2] == "Punch" and self.Last[n - 3] == "Punch":
+            act = "Whirl"                               # punch, punch, kick
+            self.Last.clear()
+        self.LookTo(self.Foe)
+        self.Move(act)
+
+    def EndFight(self):
+        who = self.Foe
+        won = who.Act == "Down"
+        self.Practice += 2 if won else 1
+        if self.Practice >= self.Skill * 2:
+            self.Practice = 0
+            self.Skill += 1
+        wait(1.6)
+        self.Foe = None
+        who.Act = NONE
+        self.Act = NONE
+        self.Guard = False
+        self.Health = 100.0
+        self.Strength = max(20.0, self.Strength - 15.0)
+        if won:
+            who.Skill += 1
+            who.say(who.Won + " " + self.Clock.Words[6] + " " + self.Skill + ".")
+        else:
+            who.say(who.Lost + " " + self.Clock.Words[6] + " " + self.Skill + ".")
+
+    # ------------------------------------------------------ looking for things
+    def Look(self, chest: Chest):
+        self.Search = chest
+        self.Picked = 0
+        self.place(chest.at() + chest.facing() * 82.0)      # right in front of it
+        self.turn(look(self.at(), chest.at()))
+
+    def Drawer(self):
+        c = self.Search
+        i = self.Picked
+        if not c.Open[i]:
+            c.Open[i] = True
+            sound("Lade")
+        elif c.Inside[i] != "None" and c.Drawers[i] >= 1.0:
+            what = c.Inside[i]
+            c.Inside[i] = NONE
+            self.Get(what)
+            k = self.Things.find(what)
+            if k >= 0:
+                say(self.About[k])
+        else:
+            c.Open[i] = False
+            sound("Lade")
+
+    # ------------------------------------------------------- scenes
+    def Shot(self, eye: vector, aim: vector, eyeto: vector, aimto: vector, seconds: float):
+        self.Eye = eye
+        self.Aim = aim
+        self.EyeTo = eyeto
+        self.AimTo = aimto
+        self.Glide = seconds
+
+    def Arrive(self):
+        """How it begins: from above to the street, to the one who waits, and then behind the player"""
+        who = self.Hello
+        up = vector(0.0, 0.0, 150.0)
+        self.Scene = True
+        self.Shot(self.at() + vector(-900.0, -500.0, 900.0), who.at() + up, self.at() + vector(-350.0, -200.0, 420.0), who.at() + up, 5.0)
+        wait(0.6)
+        if self.Scene:
+            say(self.Arrival[0])
+        wait(4.4)
+        if self.Scene:
+            ahead = normal(self.at() - who.at())
+            aside = vector(ahead.y, -ahead.x, 0.0)
+            who.LookTo(self)
+            who.Begin("Wave", 2.2)
+            self.Shot(who.at() + ahead * 260.0 + aside * 90.0 + up, who.at() + up * 0.9, who.at() + ahead * 170.0 + aside * 50.0 + up, who.at() + up, 3.6)
+            who.say(self.Arrival[1])
+        wait(3.6)
+        self.Scene = False
+
+    def ReceiveBeginPlay(self):
+        if len(self.Arrival) > 1 and self.Hello:
+            self.Arrive()
+
+    # -------------------------------------------------------- input
+    def Busy(self) -> bool:
+        return self.Scene or self.Mode != "None" or len(self.Quick) > 0 or self.Search or self.Act == "Down" or self.Act == "Hit" or self.Act == "Block"
+
+    def InpAxisEvt_MoveForward_K2Node_InputAxisEvent_1(self, AxisValue: float):
+        if not self.Busy():
+            self.push(vector(0.0, -1.0, 0.0), AxisValue)
+
+    def InpAxisEvt_MoveRight_K2Node_InputAxisEvent_2(self, AxisValue: float):
+        if not self.Busy():
+            self.push(vector(1.0, 0.0, 0.0), AxisValue)
+
+    def InpAxisEvt_Hold_K2Node_InputAxisEvent_3(self, AxisValue: float):
+        self.Guard = AxisValue > 0.5 and valid(self.Foe)
+
+    def InpActEvt_Use_K2Node_InputActionEvent_1(self, Key: object):
+        if self.Scene:
+            return
+        if len(self.Quick) > 0:
+            self.Key("A")
+        elif self.Mode != "None":
+            self.Choose()
+        elif self.Search:
+            self.Drawer()
+        elif self.Foe:
+            self.Attack("Punch")
+        elif not self.Partner:
+            if self.NearBox:
+                self.Look(self.NearBox)
+            elif self.Near:
+                self.LookTo(self.Near)
+                self.Near.Talk(self)
+
+    def InpActEvt_Back_K2Node_InputActionEvent_2(self, Key: object):
+        if len(self.Quick) > 0:
+            self.Key("B")
+        elif self.Mode != "None":
+            self.Close()
+        elif self.Search:
+            self.Search.Shut()
+            self.Search = None
+
+    def InpActEvt_Eat_K2Node_InputActionEvent_3(self, Key: object):
+        if len(self.Quick) > 0:
+            self.Key("X")
+        elif self.Foe:
+            self.Attack("Kick")
+        elif not self.Busy():
+            for i in range(len(self.Things)):
+                if self.Gives[i] > 0.0 and self.Has(self.Things[i]):
+                    self.Consume(self.Things[i])
+                    return
+            say(self.Nothing)
+
+    def InpActEvt_Other_K2Node_InputActionEvent_4(self, Key: object):
+        if len(self.Quick) > 0:
+            self.Key("Y")
+        elif self.Foe:
+            self.Attack("Throw")
+
+    def InpActEvt_Bag_K2Node_InputActionEvent_5(self, Key: object):
+        if self.Scene:
+            self.Scene = False                          # enough of it
+        elif self.Mode == "Bag":
+            self.Close()
+        elif not self.Busy() and not self.Foe and not self.Partner:
+            self.Picked = 0
+            self.OpenBag()
+
+    def InpActEvt_Up_K2Node_InputActionEvent_6(self, Key: object):
+        self.Step(-1)
+
+    def InpActEvt_Down_K2Node_InputActionEvent_7(self, Key: object):
+        self.Step(1)
+
+    def Around(self):
+        """Who or what is in reach: near, and rather in front than behind"""
+        self.Near = None
+        self.NearBox = None
+        here = self.at()
+        ahead = self.facing()
+        best = 200.0
+        for o in all_of(Resident):
+            to = o.at() - here
+            far = length(to)
+            if far < 170.0 and far - 60.0 * dot(ahead, normal(to)) < best:
+                best = far - 60.0 * dot(ahead, normal(to))
+                self.Near = o
+        for c in all_of(Chest):
+            to = c.at() - here
+            far = length(to)
+            if far < 170.0 and far - 60.0 * dot(ahead, normal(to)) < best:
+                best = far - 60.0 * dot(ahead, normal(to))
+                self.NearBox = c
+                self.Near = None
+
+    def Step(self, by: int):
+        n = len(self.Search.Drawers) if self.Search else len(self.Menu)
+        if n > 0:
+            self.Picked = (self.Picked + by + n) % n
+
+    def ReceiveTick(self, DeltaSeconds: float):
+        self.Strength = max(0.0, self.Strength - DeltaSeconds / 6.0)        # ten minutes until nobody can run any more
+        self.LastFor -= DeltaSeconds
+        self.Around()
+        if self.Foe:
+            self.Apart(self.Foe)
+        elif self.Near:
+            self.Apart(self.Near)
+        if self.Glide > 0.0:
+            k = min(1.0, DeltaSeconds / self.Glide)
+            self.Eye = self.Eye + (self.EyeTo - self.Eye) * k
+            self.Aim = self.Aim + (self.AimTo - self.Aim) * k
+            self.Glide -= DeltaSeconds
+        if len(self.Quick) > 0:
+            self.QuickLeft -= DeltaSeconds / 1.3
+            if self.QuickLeft <= 0.0:
+                self.Miss()
+        if self.Foe:
+            before = self.Act
+            self.Fight(self.Foe, DeltaSeconds)
+            if self.Free():
+                self.LookTo(self.Foe)
+            if not self.Ending and (self.Act == "Down" or self.Foe.Act == "Down"):
+                self.Ending = True
+                self.EndFight()
+        else:
+            self.Ending = False
+            if self.Act != "None":
+                self.ActTime += DeltaSeconds / self.ActLong
+                if self.ActTime >= 1.0:
+                    self.Act = NONE
+
+    Ending = False

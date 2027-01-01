@@ -11,7 +11,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src"
 STRING = r'"(?:[^"\\]|\\.)*"'
 JOINED = rf'{STRING}(?:\s*{STRING})*'
-SAME = {"GAME OVER", "SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
+SAME = {"GAME OVER", "A Dreamcast game by Pascal Papara", "SPALTZEIT", "Vietnam, 1968", "Mabon", "<", ">", "v", "%d / %d", "%d m", "%s – %s", "%s", "Brandt", "Sgt. Whitlock", "Ruiz",
         "Kowalski", "Dale", "Miller", "Pilot", "Morcant", "Merlin", "Captain Reed", "Ada", "Colonel Ashcombe", "Pfc. Weiss", "Lt. Callahan", "Cpl. Moreno", "MG 42", "Mira", "VESTA", "%s: %d", "Stick", "Y / A", "X / B", "W / S", "A / D", "R", "L", "C", "START", "Esc", "Akhar sethu! Mar okhuun … sethu mar!", ""}
 
 

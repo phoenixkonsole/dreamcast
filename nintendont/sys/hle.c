@@ -2,6 +2,7 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include "n64.h"
 int hle_off;                                        /* for comparisons: everything runs on rsp.c */
+int rsp_music(u32 list, int parts, u32 text, u32 data);
 int alist_kind(u32 data); void alist_task(u32 list, u32 size, u32 data);
 #ifdef __sh__
 void alistf_task(u32 list, u32 size, u32 data);
@@ -27,6 +28,7 @@ int hle_task(void) {
 	} else if (t[0] == 2 && t[6] && !(sp.pc & 0xFFF) && alist_kind(t[6] & 0x7FFFFF)) {
 		if (hle_check) hle_check(t[12], t[13], t[6] & 0x7FFFFF); else alist_task(t[12], t[13], t[6] & 0x7FFFFF);
 		if (hle_check) return 1;
+	} else if (t[0] == 2 && t[4] && t[6] && !(sp.pc & 0xFFF) && (s32)t[13] > 0 && rsp_music(t[12] & 0x7FFFFF, (int)t[13], t[4] & 0x7FFFFF, t[6] & 0x7FFFFF)) {
 	} else return 0;
 	sp.status |= 0x200 | SPS_HALT | SPS_BROKE; if (sp.status & SPS_INTR) mi_raise(MI_SP);
 	return 1;

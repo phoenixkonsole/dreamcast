@@ -515,3 +515,10 @@ Das Skript beendet Flycast, sobald Erfolg oder Fehler im Log steht.
   nicht. Offen: Nahaufnahmen bei gleichem Licht, auch im Spiel. Im Hangar
   verkleinert `ShrinkTextures` einmal eine Textur mit 512 Punkten, weil der
   Grafikspeicher knapp ist; welche, ist nicht geklärt
+- 🟠 Direkt nach einem Teilwechsel verkleinert `ShrinkTextures` viele Texturen mit
+  256 Punkten, obwohl danach 1,6 bis 1,9 MB Grafikspeicher frei sind
+- 🟠 Rückmeldung zu 1.92 abwarten: GDI im MODE und in Demul (Will Fowler), Aufzüge
+  auf echter Konsole (Carlos David Cuello)
+- 🟠 „Couldn't load default.cfg“ bei der Vollversion: Ursache war `binary.conf` aus
+  `game00.pk4` im gemeinsamen Archiv (nachgestellt und behoben in 1.93).
+  Bestätigung mit der echten Vollversion steht aus

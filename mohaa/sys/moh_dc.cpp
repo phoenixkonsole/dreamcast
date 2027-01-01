@@ -107,6 +107,13 @@ unsigned menuButtons(int player = 0) {       // the stick works like the d-pad
 
 void write(int line, const char *text) { bfont_draw_str(vram_s + 640 * (200 + line * 30) + 40, 640, true, text); }
 
+void credit(int y) {                        // at the bottom of the title
+    static const char text[] = "Dreamcast Port by Pascal Papara";
+    bfont_set_foreground_color(0xff0c);
+    bfont_draw_str(vram_s + 640 * y + 320 - int(sizeof(text) - 1) * 6, 640, true, text);
+    bfont_set_foreground_color(0xffff);
+}
+
 [[noreturn]] void stop(const char *why) {
     printf("[moh] Error: %s\n", why);
     DC_CrashText(va("%s\nIs all data on the disc? See mohaa/README.md", why));
@@ -282,6 +289,7 @@ void chooseGame() {
     printf("[moh] waiting for the choice of the game\n");
     while (buttons() & CONT_START) thd_sleep(20);
     menuButtons();
+    credit(446);
     for (bool fresh = true;; fresh = false) {
         unsigned pressed = menuButtons();
         const int most = plugged();
@@ -301,11 +309,11 @@ void chooseGame() {
                 Com_sprintf(line, sizeof(line), "%c %-8s < %s >", i == row ? '>' : ' ', names[i], what);
                 Com_sprintf(line, sizeof(line), "%-46s", va("%s", line));
                 bfont_set_foreground_color(i == row ? 0xff0c : 0xffff);
-                bfont_draw_str(vram_s + 640 * (318 + i * 28) + 44, 640, true, line);
+                bfont_draw_str(vram_s + 640 * (298 + i * 27) + 44, 640, true, line);
             }
             bfont_set_foreground_color(0xffff);
-            bfont_draw_str(vram_s + 640 * 408 + 44, 640, true, "D-pad: choose and change    START: play");
-            bfont_draw_str(vram_s + 640 * 434 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
+            bfont_draw_str(vram_s + 640 * 384 + 44, 640, true, "D-pad: choose and change    START: play");
+            bfont_draw_str(vram_s + 640 * 410 + 44, 640, true, most > 1 ? va("%-39s", "") : "Two players: plug in another controller");
         }
         thd_sleep(20);
     }
@@ -360,6 +368,9 @@ bool goBack() {                         // to the game in memory
     MOH_smallOn = false;
     const bool good = saveLoad();
     MOH_smallOn = true;
+    // The mission saves by itself, also just before a death: with 10 of 100 nobody gets on from there.
+    const int had = SV_GameClientNum(0)->stats[STAT_HEALTH];
+    if (good) playerAtLeast(0.5f);
     eventsReset();
     hudReset();
     playerState_t *ps = SV_GameClientNum(0);
@@ -367,7 +378,7 @@ bool goBack() {                         // to the game in memory
     looksAnew = true;
     walkAnew();
     viewTick();
-    printf("[moh] back in %d ms\n", int(timer_ms_gettime64() - began));
+    printf("[moh] back in %d ms, saved with health %d\n", int(timer_ms_gettime64() - began), had);
     return good;
 }
 
@@ -398,7 +409,7 @@ void saves() {                          // between two pictures
 #ifdef MOH_SAMPLE
     MOH_SamplePrint("saving");
 #endif
-    printf("[moh] saving took %d ms\n", int(timer_ms_gettime64() - began));
+    printf("[moh] saving took %d ms, health %d\n", int(timer_ms_gettime64() - began), SV_GameClientNum(0)->stats[STAT_HEALTH]);
     if (good) walkKept(); else hudSay("The game cannot be saved now");
     if (good && options.save) { const uint8_t *data; const int size = saveBytes(data); if (data) cardWrite(data, size, describe()); else hudSay("Not saved: not enough memory"); }
     checkpoint = options.save = false;
@@ -454,7 +465,7 @@ void *game(void *) {
     FILE *tour = fopen("/cd/walk.txt", "r");
     const bool party = readGames();
     if (!tour) settingsLoad();
-    if (picture("/cd/title.565") && !tour && !party) waitForStart("Press START");
+    if (picture("/cd/title.565") && !tour && !party) { credit(446); waitForStart("Press START"); }
     if (party) {
         if (tour) chosenByTour(tour); else chooseGame();
         Com_sprintf(line, sizeof(line), "+set dedicated 1 +set sv_maxclients %d +set g_gametype %d +set g_maxintermission 1000000%s +map %s", kPlayers, setup.kinds[setup.kind].number, setup.settings, setup.maps[setup.map].folder);

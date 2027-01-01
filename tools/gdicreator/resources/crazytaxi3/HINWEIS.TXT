@@ -1,0 +1,22 @@
+Crazy Taxi 3 auf der Dreamcast, aus der kostenlosen PC-Demo von 2004
+
+Das ist ein Hobbyprojekt von Pascal Papara. Es ist nicht von Sega, und Sega
+hat es nicht genehmigt. Crazy Taxi und alle Bilder, Klänge und Modelle der
+Demo gehören Sega. Das Programm auf der Disc ist für dieses Projekt
+geschrieben (GPL v3) und enthält nichts aus der Demo.
+
+Wenn du weitermachst, wird der unveränderte Installer der Demo (102 MB) von
+archive.org auf deinen Computer geladen. Er wird nur gelesen, nie gestartet.
+Danach siehst du die Lizenz, die Sega hineingelegt hat. Sie ist auf Japanisch.
+
+Was darin steht, kurz und ohne Gewähr:
+- Die Demo ist kostenlos, zum Ausprobieren auf einem Computer.
+- Du darfst sie nicht weiter kopieren, verkaufen, verleihen oder weitergeben.
+- Du darfst sie nicht analysieren oder bearbeiten.
+
+Ein Konverter bearbeitet die Daten. Ob du das mit deiner eigenen Kopie für
+dich selbst darfst, hängt vom Recht deines Landes ab. Du entscheidest, und du
+bist dafür verantwortlich.
+
+Die Images enthalten Daten von Sega. Sie sind nur für dich selbst: nicht
+weitergeben, nicht hochladen, nicht verkaufen.

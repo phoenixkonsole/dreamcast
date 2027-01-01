@@ -162,6 +162,11 @@ die sich seit dem Levelstart geändert haben, gepackt als `.xz` (`sam_state.cpp`
 | `sam/sys/` | Dreamcast: Grafik (PowerVR2), Ton (AICA), Disc, Eingabe, Menü, Speicherkarte |
 | `tools/sedc/` | Konverter: Texturen (bis 256 Pixel, mit Mipmaps), Modelle, Töne, Reihenfolge der Dateien auf der Disc |
 
+Was sich von der Disc nicht lesen lässt, liest das Programm bis zu sechsmal neu
+(`sam_disc.cpp`). Hilft das nicht, sagt ein Bild, dass die Disc nicht lesbar ist, statt mit
+Lücken in den Daten weiterzumachen. `SAM_DISC_FAIL=7` lässt zum Prüfen jeden siebten Zugriff
+scheitern, `1` alle; `SAM_DISC=1` macht Flycast so langsam wie ein echtes Laufwerk.
+
 Nach dem Laden des ersten Levels ist der Speicher zerstückelt. Deshalb startet das
 Programm vor jedem weiteren Level neu (`sam_restart.cpp`) und nimmt mit, was
 der Spieler hat.

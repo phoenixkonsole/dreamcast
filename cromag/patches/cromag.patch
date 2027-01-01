@@ -1315,6 +1315,21 @@ index 50cc879..9fd804f 100644
  
  		TextMesh_Update(message, 0, gGatherPrompt);
  	}
+diff --git a/Source/Screens/MainMenu.c b/Source/Screens/MainMenu.c
+index 492c28f..5611aa1 100644
+--- a/Source/Screens/MainMenu.c
++++ b/Source/Screens/MainMenu.c
+@@ -360,6 +360,10 @@ OGLVector3D			fillDirection2 = { -1, -.2, -.5 };
+ 	ObjNode* versionText = TextMesh_New(GAME_VERSION, kTextMeshAlignLeft, &versionDef);
+ 	versionText->ColorFilter = (OGLColorRGBA) {.75f, .75f, .75f, .75f};
+ 
++	versionDef.coord = (OGLPoint3D) {85, 214, 0};				// DREAMCAST: between the bone and the arrows
++	versionDef.scale = .27f;
++	TextMesh_New("DREAMCAST PORT\nBY PASCAL PAPARA", 0, &versionDef);
++
+ 
+ 			/* SETUP TITLE MENU */
+ 
 diff --git a/Source/Screens/Settings.c b/Source/Screens/Settings.c
 index b8b21ff..f81ba77 100644
 --- a/Source/Screens/Settings.c

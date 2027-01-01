@@ -136,9 +136,10 @@ static int game_load(int g) {                       /* the game is in memory as 
 	static u32 h[1024] __attribute__((aligned(32))); if (fs_read(rom_file, h, 4096) != 4096) return -1;
 	for (int i = 0; i < 1024; i++) h[i] = __builtin_bswap32(h[i]);
 	rom.size = size; if (rom_open((u8 *)h)) return -1;
-	/* 700 KB stay for the pictures that textures are made of, and the rest */
+	/* 800 KB stay in one piece: 512 of them for what is translated for the signal processor, if there is something (rspjit.c; without them it is
+	 * interpreted), and the pictures that textures are made of. volatile: the compiler leaves out a malloc() that is only freed again */
 	for (u32 want = (size + 31) & ~31u; ; want = want > 11 << 19 ? 11 << 19 : want - (256 << 10)) {
-		void *spare = malloc(700 << 10); rom_mem = spare ? memalign(32, want) : NULL; free(spare);
+		void *volatile spare = malloc(800 << 10); rom_mem = spare ? memalign(32, want) : NULL; free(spare);
 		if (rom_mem) { rom_mem_size = want; break; } if (want < 1 << 20) return -1;
 	}
 	if (rom_mem_size >= size) {
@@ -302,14 +303,16 @@ void again(void) { sq_windows = 0; mmu_shutdown_basic(); arch_reboot(); }    /* 
 #define PROFILE_N 60
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit; static u16 jhits[10000]; int jit_block_at(u32 pc); u32 jit_block(int i, int *n);
+static u16 *hits, *rhits; static u32 hits_all, hits_jit, hits_rsp, rsp_at; u32 rsp_jit_from(void); int rsp_jit_block(u32 a); static u16 jhits[10000]; int jit_block_at(u32 pc); u32 jit_block(int i, int *n);
 static struct { u32 pr; int n; } callers[64];         /* of memcpy, memset and the like */
 static void caller(u32 pr) { for (int i = 0; i < 64; i++) if (callers[i].pr == pr || !callers[i].n) { callers[i].pr = pr; callers[i].n++; return; } }
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); { u32 p = x->pc; if ((p >= (u32)memcpy && p < (u32)memcpy + 512) || (p >= (u32)memset && p < (u32)memset + 256)) caller(x->pr); } u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (jit_is_code(x->pc)) { hits_jit++; jhits[jit_block_at(x->pc)]++; } }
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); { u32 p = x->pc; if ((p >= (u32)memcpy && p < (u32)memcpy + 512) || (p >= (u32)memset && p < (u32)memset + 256)) caller(x->pr); } u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (pc < 0x100000) hits[pc >> 4]++; else if (rsp_at && (x->pc & 0x1FFFFFFF) - rsp_at < 0x40000) { hits_rsp++; rhits[((x->pc & 0x1FFFFFFF) - rsp_at) >> 4]++; } else if (jit_is_code(x->pc)) { hits_jit++; jhits[jit_block_at(x->pc)]++; } }
 static void profile(void) {
-	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); rhits = calloc(0x4000, 2); rsp_at = rsp_jit_from(); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
+	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit); printf("PROF rsp %lu\n", (unsigned long)hits_rsp);
+	{ static u16 at[1024]; for (int i = 0; i < 0x4000; i++) if (rhits[i]) { int b = rsp_jit_block(rsp_at + i * 16 + 15); if (b >= 0) at[b >> 2] += rhits[i]; }
+	for (int i = 0; i < 1024; i++) if (at[i] * 300 > hits_all) printf("PROF rspblock %03x %d %08lx\n", i * 4, at[i], (unsigned long)spmem[1024 + i]); }
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 8000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
 	for (int k = 0; k < 14; k++) { int m = 0, n; for (int i = 0; i < 10000; i++) if (jhits[i] > jhits[m]) m = i; if (!jhits[m]) break; u32 a = jit_block(m, &n); printf("PROF block %08lx %d words %d:", (unsigned long)a, jhits[m], n); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)RAM32((a & 0x7FFFFF) + i * 4)); printf("\n"); jhits[m] = 0; }
 	for (int i = 0; i < 64; i++) if (callers[i].n > 8) printf("CALLER %08lx %d\n", (unsigned long)callers[i].pr, callers[i].n);
@@ -328,6 +331,11 @@ void viewer_text(const char *s, int n) { printf("%.*s", n, s); }
 #ifndef PACE
 #define PACE 12
 #endif
+/* Only KallistiOS asks for it, for terminals nobody opens here, and the C library for the second, for a time zone nobody has set.
+ * The real ones take many KB, and the memory is short */
+int sscanf(const char *s, const char *f, ...) { (void)s; (void)f; return 0; }
+int siscanf(const char *s, const char *f, ...) { (void)s; (void)f; return 0; }
+
 int main(void) {
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);     /* a full texture memory is nothing to talk about, and talking takes time */
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
@@ -365,11 +373,16 @@ int main(void) {
 		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
 		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too, and the old
 		 * one once more after it: otherwise a new scene looks like a success. It has to win more than it costs in speed */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static s64 behind; static u64 began;
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static int top_made, top_rate; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
 			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
 			slows = slow ? slows + 1 : 0;
+			/* the most of the last time: the number goes up and down by itself, and a brake that costs a little each time
+			 * must not be put on step by step. Far fewer without another brake is another scene */
+			if (old < 0 && tried < 0) {
+				top_made -= top_made >> 5; if (m > top_made || m * 100 < top_made * 55) top_made = m;
+				top_rate -= top_rate >> 5; if (rate > top_rate || rate * 100 < top_rate * 55) top_rate = rate; }
 			if (tried >= 0) {                        /* the old brake once more */
 				int lost = tried_took > took ? (int)((s64)(tried_took - took) * 50 / took) : 0;
 				if (m && (s64)tried_rate * 100 > (s64)rate * (107 + lost)) { cpu_pace(tried); eased = 600; ease = frames + 600; hold = frames + 240; } else { if (eased < 9600) eased *= 2; ease = frames + eased; }
@@ -380,7 +393,7 @@ int main(void) {
 			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); hold = frames + (old_slow ? wait : quiet); if (old_slow) wait = wait < 3840 ? wait * 2 : wait; else if (quiet < 14400) quiet *= 4; } old = -1; }
 			else if (slows > 2 && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
 			else if (lates > 100 && pace < PACE && late > behind - 6000 && frames >= hold) {
-				old = pace; old_made = m; old_rate = rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 360) ease = frames + 360; }
+				old = pace; old_made = top_made; old_rate = top_rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 360) ease = frames + 360; }
 			else if (pace > 6 && !slow && frames >= down) { cpu_pace(pace - 2); less = frames; down = frames + again; }
 			behind = late; lates = 0; since = frames; made = stats.shown; began = now; }
 		  if (calm > enough && pace > (PACE < 4 ? PACE : 4)) { cpu_pace(pace - 1); calm = 0; less = frames; } }
