@@ -35,6 +35,7 @@ static int real_path(const char *p, char *to) {
 	while (*q) { while (*q == '/') q++; if (!*q) break; int n = strcspn(q, "/"); snprintf(part, sizeof part, "%.*s", n, q); q += n; DIR *d = opendir(b); struct dirent *e; int ok = 0; while (d && (e = readdir(d))) if (!strcasecmp(e->d_name, part)) { strcat(b, e->d_name); strcat(b, "/"); ok = 1; break; } if (d) closedir(d); if (!ok) return 0; }
 	b[strlen(b) - 1] = 0; strcpy(to, b); return 1;
 }
+const char *plat_fonts = FONTS;
 File *file_open(const char *p) { char r[1100]; struct stat s; if (!real_path(p, r) || stat(r, &s) || S_ISDIR(s.st_mode)) return NULL; FILE *f = fopen(r, "rb"); if (!f) return NULL; File *q = malloc(sizeof *q); q->f = f; q->size = s.st_size; return q; }
 int file_read(File *f, void *to, int n) { char *b = malloc(n + 1); int r = fread(b, 1, n, f->f); memcpy(to, b, r); free(b); return r; }
 void file_seek(File *f, unsigned at) { fseek(f->f, at, SEEK_SET); } unsigned file_size(File *f) { return f->size; } void file_close(File *f) { fclose(f->f); free(f); }

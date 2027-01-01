@@ -424,7 +424,8 @@ static Vtx known[KNOWN]; static u32 known_ix[KNOWN];
 static void prim(u32 v) {
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
 	target_ready(); draw_early = scene.addr == recent[0] || scene.addr == recent[1] || scene.addr == recent[2] || scene.addr == recent[3]; if (!scene.live && scene.any && !(VAL(0xD3) & 1)) goto skip;
-	if (VAL(0xD3) & 1) { int t = CMD(0x1E); st.c[0x1E] = 0; int ok = look_set(kind); st.c[0x1E] = t; if (ok) clear_picture(kind, n); goto skip; }
+	if (VAL(0xD3) & 1) { static const u8 off[5] = { 0x1E, 0x21, 0x22, 0x23, 0xE8 }; u32 was[5]; for (int i = 0; i < 5; i++) { was[i] = CMD(off[i]); st.c[off[i]] = 0; }      /* no tests while it is cleared */
+		int ok = look_set(kind); for (int i = 0; i < 5; i++) st.c[off[i]] = was[i]; if (ok) clear_picture(kind, n); goto skip; }
 	if (!look_set(kind)) goto skip; scene.any = 1;
 	if (vf.through) {
 		float iu = 1, iv = 1; if (how.tme) { iu = now_tex.su / (1 << (VAL(0xB8) & 15)); iv = now_tex.sv / (1 << (VAL(0xB8) >> 8 & 15)); }

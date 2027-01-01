@@ -120,6 +120,7 @@ static int memory_init(void) {
 #define PIECE 32768
 struct File { file_t f; unsigned size; }; struct Dir { file_t d; char name[260]; };
 static u8 piece[PIECE] __attribute__((aligned(32)));
+const char *plat_fonts = "/cd/FONT";
 File *file_open(const char *p) { file_t f = fs_open(p, O_RDONLY); if (f < 0) return NULL; File *q = malloc(sizeof *q); if (!q) { fs_close(f); return NULL; } q->f = f; q->size = fs_total(f); if ((int)q->size < 0) { fs_close(f); free(q); return NULL; } return q; }
 int file_read(File *f, void *to, int n) { int all = 0; while (n > 0) { int k = n > PIECE ? PIECE : n, r = fs_read(f->f, piece, k); if (r <= 0) break; memcpy((u8 *)to + all, piece, r); all += r; n -= r; if (r < k) break; } return all; }
 void file_seek(File *f, unsigned at) { fs_seek(f->f, at, SEEK_SET); }

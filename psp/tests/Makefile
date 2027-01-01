@@ -2,7 +2,7 @@
 # The same with the recompiler, under qemu-sh4:           make -C psp/tests sh4
 O := ../../build/psp
 CORE := cpu kernel hle io loader ge sound_hle
-F := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format-truncation -Wno-int-to-pointer-cast -MMD -MP
+F := -DFONTS='"$(abspath ../../tools/gdicreator/resources/psp/FONT)"' -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format-truncation -Wno-int-to-pointer-cast -MMD -MP
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))
 	$(CC) -o $@ $^ -lm

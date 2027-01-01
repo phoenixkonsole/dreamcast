@@ -56,6 +56,24 @@ GERMAN = {
         "Diese Spiele sind zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger.",
     "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs":
         "Disc mit dem Emulator {} in diesem Ordner erstellen; GAMEDATA ist ein ROM oder ein Ordner mit ROMs",
+    # PSPonDC
+    "Homebrew for the PSP on the Dreamcast": "Homebrew für die PSP auf der Dreamcast",
+    "An emulator with a recompiler, pictures by the PowerVR and sound by the AICA. It needs no firmware. Put one program or a folder full of them "
+    "on the disc: with several there is a menu. Only programs without encryption run, so homebrew and a few demos, but no games from shops. "
+    "Large ones are slow, and some need more memory than the Dreamcast has. Programs themselves do not come along.":
+        "Ein Emulator mit Recompiler, Bild vom PowerVR und Ton vom AICA. Er braucht keine Firmware. Bring ein Programm oder einen ganzen Ordner "
+        "auf die Disc: Bei mehreren gibt es ein Menü. Es laufen nur Programme ohne Verschlüsselung, also Homebrew und einige Demos, aber keine "
+        "gekauften Spiele. Große sind langsam, und manche brauchen mehr Speicher, als die Dreamcast hat. Programme sind nicht dabei.",
+    "Folder with your programs for the PSP: EBOOT.PBP with its files, .iso, .cso or .zip":
+        "Ordner mit deinen Programmen für die PSP: EBOOT.PBP mit seinen Dateien, .iso, .cso oder .zip",
+    "No program for the PSP was found here. It can be a folder with an EBOOT.PBP, an ISO, CSO or ZIP file, or a folder with such.":
+        "Hier wurde kein Programm für die PSP gefunden. Möglich sind ein Ordner mit einer EBOOT.PBP, eine ISO-, CSO- oder ZIP-Datei oder ein Ordner damit.",
+    "These programs are encrypted, like all from shops. Only programs without encryption run: homebrew, and some demos.":
+        "Diese Programme sind verschlüsselt, wie alle gekauften. Es laufen nur Programme ohne Verschlüsselung: Homebrew und einige Demos.",
+    "{} is encrypted and is left out.": "{} ist verschlüsselt und bleibt weg.",
+    "{} cannot be read completely.": "{} lässt sich nicht vollständig lesen.",
+    "the path of its program is too long": "der Pfad seines Programms ist zu lang",
+    "PSP program: {}": "PSP-Programm: {}",
     # PC Engine CD
     "CDs and HuCards of the PC Engine and TurboGrafx-16": "CDs und HuCards der PC Engine und des TurboGrafx-16",
     "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "

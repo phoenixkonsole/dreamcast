@@ -22,7 +22,8 @@ static Fd fd[FDS];
 /* a path of the program as the path from the root of the memory stick or the disc, without ".." and doubled "/" */
 static void clean(const char *p, char *to, int n) {
 	char b[512]; const char *c = strchr(p, ':'); int disc = 0;
-	if (c) { disc = !strncasecmp(p, "disc", 4) || !strncasecmp(p, "umd", 3); p = c + 1; if (!strncmp(p, "sce_", 4)) p = ""; snprintf(b, sizeof b, "%s/%s", disc ? "/=" : "", p); }
+	if (!strncasecmp(p, "flash0:/font", 12)) snprintf(b, sizeof b, "/=font%s", p + 12);
+	else if (c) { disc = !strncasecmp(p, "disc", 4) || !strncasecmp(p, "umd", 3); p = c + 1; if (!strncmp(p, "sce_", 4)) p = ""; snprintf(b, sizeof b, "%s/%s", disc ? "/=" : "", p); }
 	else if (*p == '/') snprintf(b, sizeof b, "%s", p); else snprintf(b, sizeof b, "%s/%s", cwd, p);
 	char *o = to; *o = 0;
 	for (char *s = b; *s; ) {
@@ -35,6 +36,9 @@ static void clean(const char *p, char *to, int n) {
 }
 static int disc_path(const char *v, char *to, int n) {          /* 0: it can only be in memory */
 	char mine[100]; int k = snprintf(mine, sizeof mine, "/PSP/GAME/%s", game);
+	if (!strncmp(v, "/=font", 6)) {                 /* our own fonts, see font/pgf.py. There are none for Japanese and Korean: better one with other letters than none */
+		const char *q = v + 6; if (!strcasecmp(q, "/jpn0.pgf") || !strcasecmp(q, "/kr0.pgf")) q = "/LTN0.PGF"; snprintf(to, n, "%s%s", plat_fonts, q); return 1;
+	}
 	if (!strncmp(v, "/=", 2)) { snprintf(to, n, "%s%s", root, v + 2); return 1; }
 	if (!strncasecmp(v, mine, k) && (!v[k] || v[k] == '/')) { snprintf(to, n, "%s%s", root, v + k); return 1; }
 	if (!strncasecmp(v, "/PSP/", 5) || !strcasecmp(v, "/PSP")) return 0;

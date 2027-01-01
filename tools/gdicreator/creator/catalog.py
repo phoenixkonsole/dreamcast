@@ -151,6 +151,11 @@ ENTRIES = (
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("psp", "PSPonDC", SYSTEM, "Homebrew for the PSP on the Dreamcast",
+          "An emulator with a recompiler, pictures by the PowerVR and sound by the AICA. It needs no firmware. Put one program or a folder full of them "
+          "on the disc: with several there is a menu. Only programs without encryption run, so homebrew and a few demos, but no games from shops. "
+          "Large ones are slow, and some need more memory than the Dreamcast has. Programs themselves do not come along.",
+          0, "Folder with your programs for the PSP: EBOOT.PBP with its files, .iso, .cso or .zip", "Games"),
     Entry("purereality", "PureReality", SYSTEM, "A day in a level of your own Unreal Engine 4 game",
           "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
           "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
