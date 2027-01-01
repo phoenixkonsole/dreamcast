@@ -823,12 +823,14 @@ static void plain(u32 op) {
 }
 
 /* ---- a block */
+static inline void count(u8 *n, u64 m) {             /* one more for each bit */
+	for (int k = 0; k < 2; k++, n += 32) for (u32 w = (u32)(m >> (k ? 32 : 0)), r = 0; w; w >>= 1, r++) { if (!(w & 255)) { w >>= 8; r += 8; if (!w) break; } n[r] += w & 1; }
+}
 static void find_places(void) {                     /* which registers get a place */
-	u16 n[34] = { 0 }, f[64] = { 0 }; used_regs = 0; u64 fpu = 0; written = fwritten = 0;
+	static u8 n[64], f[64]; memset(n, 0, sizeof n); memset(f, 0, sizeof f); used_regs = 0; u64 fpu = 0; written = fwritten = 0;
 	for (int i = 0; i < nins; i++) {
 		const Info *x = &ins[i].i; written |= x->w; fwritten |= x->fw; if (x->kind >= K_STEP || ins[i].op >> 26 == 46 || ins[i].op >> 26 == 47) continue;
-		for (int r = 0; r < 34; r++) n[r] += (x->r >> r & 1) + (x->w >> r & 1);
-		if (!(x->is & F_DOUBLE)) for (int r = 0; r < 64; r++) f[r] += (x->fr >> r & 1) + (x->fw >> r & 1);
+		count(n, x->r); count(n, x->w); if (!(x->is & F_DOUBLE)) { if (x->fr) count(f, x->fr); if (x->fw) count(f, x->fw); }
 	}
 	memset(host, -1, sizeof host); memset(fhost, -1, sizeof fhost);
 	for (int h = 4; h < 12; h++) { int b = -1, most = has_loop ? 0 : 1; for (int r = 0; r < 34; r++) if (host[r] < 0 && n[r] > most) { most = n[r]; b = r; } if (b < 0) break; host[b] = h; used_regs |= BIT6(b); }
@@ -1075,14 +1077,21 @@ void cpu_run(void) {
 		const void *c = jit_find(); if (!c) { jit_one(); continue; } jit_enter(c);
 	}
 }
+#ifdef PROFILE
+u8 *jit_base;
+#endif
 int jit_start(void) {
 	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); if (!code_base) code_base = jit_code_space(CODE_SIZE); if (!blocks || !links || !code_base) return -1;
-	code_end = code_base + CODE_SIZE / 2; flush_all(); return 0;
+	code_end = code_base + CODE_SIZE / 2; flush_all();
+#ifdef PROFILE
+	jit_base = (u8 *)code_base;
+#endif
+	return 0;
 }
 #ifdef PROFILE
 #include <stdio.h>
-void jit_who(u32 pc, int all) {                     /* which block is this, and its code */
-	for (int i = 1; i < nblocks; i++) { Block *b = &blocks[i]; u32 from = (u32)(uintptr_t)b->code; if (pc < from || pc >= from + b->size * 2) continue; printf("PROJ %08lx in block %08lx at %08lx%s\n", (unsigned long)pc, (unsigned long)b->pc, (unsigned long)from, b->dead ? ", dead" : ""); if (all) { printf("block %08lx at 0x%08lx,", (unsigned long)b->pc, (unsigned long)from); for (int k = 0; k < b->size; k++) printf(" %04x", b->code[k]); printf("\n"); } }
+extern u8 *jit_base; void jit_who(const u16 *hits, int least) {          /* where the time goes, by block. hits: for each 16 bytes of code */
+	for (int i = 1; i < nblocks; i++) { Block *b = &blocks[i]; int n = 0; for (u32 k = (u32)((u8 *)b->code - jit_base) >> 4; k < (u32)((u8 *)(b->code + b->size) - jit_base + 15) >> 4; k++) n += hits[k]; if (n > least) printf("PROJ %d %08lx (%d instructions, %d bytes)%s\n", n, (unsigned long)b->pc, part_of(b)->n, (int)b->size * 2, b->dead ? " dead" : ""); }
 }
 #endif
 #ifdef CHECK

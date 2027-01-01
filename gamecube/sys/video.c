@@ -47,16 +47,17 @@ static void upload(pvr_ptr_t to, const u16 *s, int w, int h, int from, int rows)
 	}
 	sq_close(); video_stats.texels += w * rows;
 }
-int draw_texture(int old, int w, int h, int format, const u16 *points) {
+int draw_texture(int old, int w, int h, int format) {
 	int i = old; if (w > 1024 || h > 1024 || (w > 512 && h > 512)) return -1;
 	if (i >= 0 && (1 << tex[i].lw != w || 1 << tex[i].lh != h || tex[i].flat)) { draw_free(i); i = -1; }
 	if (i < 0) {
 		if (!spares) return -1;
-		pvr_ptr_t p = place(log2_(w) + log2_(h)); if (!p) return -1;
+		pvr_ptr_t p = place(log2_(w) + log2_(h)); if (!p) { video_stats.full++; return -1; }
 		i = spare[--spares]; tex[i].p = p; tex[i].lw = log2_(w); tex[i].lh = log2_(h); tex[i].used = 1;
 	}
-	tex[i].format = format; tex[i].flat = 0; upload(tex[i].p, points, w, h, 0, h); return i;
+	tex[i].format = format; tex[i].flat = 0; return i;
 }
+void draw_rows(int t, int y, int n, const u16 *s) { upload(tex[t].p, s, 1 << tex[t].lw, 1 << tex[t].lh, y, n); }
 void draw_free(int t) {
 	if (t < 0 || !tex[t].used) return;
 	if (gones == TEXTURES * 2) collect(1);
@@ -119,7 +120,7 @@ static void font_make(void) {                       /* the letters of the consol
 		bfont_draw_ex(one, 12, 0xFFFF, 0, 16, false, c, false, false);
 		for (int y = 0; y < 24; y++) for (int x = 0; x < 12; x++) if (one[y * 12 + x]) px[(n / 20 * 24 + y) * 256 + n % 20 * 12 + x] = 0xFFFF;
 	}
-	font = draw_texture(-1, 256, 256, T_1555, px); free(px);
+	font = draw_texture(-1, 256, 256, T_1555); draw_rows(font, 0, 256, px); free(px);
 }
 int video_text_width(const char *t) { return strlen(t) * 12; }
 void video_text(float x, float y, u32 colour, const char *t) {

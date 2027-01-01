@@ -255,11 +255,14 @@ static void menu(void) {
 	if (change) set_save(); video_smooth = set.smooth; wait_release(); sound_pause(0);
 }
 #ifdef PROFILE
-/* PROFILE=n: where the SH-4 is, 2000 times a second, in the 300 pictures before n. tools: sh-elf-addr2line */
-static u16 *hits; static u32 jit_last[64], regs_last[16]; void jit_who(u32 pc, int all); static u32 in_jit, samples, in_other; static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_in_code(x->pc)) { in_jit++; jit_last[samples & 63] = x->pc; memcpy(regs_last, x->r, 64); } else if (p >= 0x0C010000 && p < 0x0C110000) hits[(p - 0x0C010000) >> 6]++; else in_other++; }
+/* PROFILE=n: where the SH-4 is, 2000 times a second, in the PROFILED pictures before n. tools: sh-elf-addr2line */
+#ifndef PROFILED
+#define PROFILED 300
+#endif
+static u16 *hits; static u16 jhits[CODE_SIZE / 16]; void jit_who(const u16 *hits, int least); extern u8 *jit_base; static u32 in_jit, samples, in_other; static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_in_code(x->pc)) { in_jit++; jhits[(x->pc - (u32)jit_base) >> 4]++; } else if (p >= 0x0C010000 && p < 0x0C110000) hits[(p - 0x0C010000) >> 6]++; else in_other++; }
 static void profile(void) {
-	if (fields >= PROFILE - 300 && !hits) { hits = calloc(0x4000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
-	if (fields >= PROFILE && hits && samples) { timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 500) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); for (int i = 0; i < 12; i++) jit_who(jit_last[i], !i); for (int i = 0; i < 16; i++) printf("PROJ r%d %08lx\n", i, (unsigned long)regs_last[i]); samples = 0; }
+	if ((int)fields >= PROFILE - PROFILED && !hits) { hits = calloc(0x4000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
+	if (fields >= PROFILE && hits && samples) { timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 500) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); jit_who(jhits, samples / 150); samples = 0; }
 }
 #endif
 
@@ -302,9 +305,9 @@ int main(int argc, char **argv) {
 		if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
 #define D(x, w) (unsigned long)(x - w)
-			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, tris %lu batches %lu textures %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
-			       (unsigned long)fields, (unsigned long)ms, D(fields, of), cpu_cost, D(video_stats.shown, vwas.shown), (unsigned long)shown_memory, D(video_stats.shots, vwas.shots), D(video_stats.us_send, vwas.us_send) / 1000, D(video_stats.us_wait, vwas.us_wait) / 1000, D(video_stats.corners, vwas.corners), D(video_stats.texels, vwas.texels) >> 10, (unsigned long)video_stats.lost,
-			       D(stats.tris, was.tris), D(stats.batches, was.batches), D(stats.textures, was.textures), D(stats.fifo, was.fifo) >> 10, D(jit_stats.blocks, jwas.blocks), (unsigned long)jit_stats.blocks, (unsigned long)jit_stats.flushes, D(jit_stats.faults, jwas.faults), D(jit_stats.variants, jwas.variants), D(jit_stats.steps, jwas.steps),
+			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu full %lu free %lu K, tris %lu batches %lu textures %lu plans %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
+			       (unsigned long)fields, (unsigned long)ms, D(fields, of), cpu_cost, D(video_stats.shown, vwas.shown), (unsigned long)shown_memory, D(video_stats.shots, vwas.shots), D(video_stats.us_send, vwas.us_send) / 1000, D(video_stats.us_wait, vwas.us_wait) / 1000, D(video_stats.corners, vwas.corners), D(video_stats.texels, vwas.texels) >> 10, (unsigned long)video_stats.lost, D(video_stats.full, vwas.full), (unsigned long)pvr_mem_available() >> 10,
+			       D(stats.tris, was.tris), D(stats.batches, was.batches), D(stats.textures, was.textures), D(stats.plans, was.plans), D(stats.fifo, was.fifo) >> 10, D(jit_stats.blocks, jwas.blocks), (unsigned long)jit_stats.blocks, (unsigned long)jit_stats.flushes, D(jit_stats.faults, jwas.faults), D(jit_stats.variants, jwas.variants), D(jit_stats.steps, jwas.steps),
 			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = fields; shown_memory = 0;
 		}

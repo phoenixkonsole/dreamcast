@@ -258,6 +258,7 @@ static int uses_tex(u32 ce, u32 ae) { for (int k = 0; k < 16; k += 4) { int s = 
 static void line_of(Line *l, const float f[2][2]) { l->one = f[0][0]; l->r = f[1][0] - f[0][0]; l->a = f[0][1] - f[0][0]; l->ra = f[1][1] - f[1][0] - f[0][1] + f[0][0]; }
 static float at_line(const Line *l, float r, float a) { return l->one + l->r * r + l->a * a + l->ra * r * a; }
 static int alpha_counts;
+#define PLANS 48                                    /* so many are remembered */
 static void make_plan(void) {
 	Plan p = { 0 }; int seen_chan = 0;
 	for (u32 s = 0; s <= form.stages; s++) {
@@ -352,10 +353,10 @@ static void settings(u32 first) {
 	static int had_alpha = -1;
 	if (had_alpha != alpha_counts || memcmp(&f, &form, sizeof f)) {
 		/* the last ones are remembered: programs go back and forth between a few */
-		static struct { Formula f; Plan p; int alpha; u32 key; } known[16]; static int turn; int i = 0; u32 k = 0; for (u32 n = 0; n < sizeof f / 4; n++) k = mix(k, ((u32 *)&f)[n]); k = mix(k, alpha_counts);
+		static struct { Formula f; Plan p; int alpha; u32 key; } known[PLANS]; static int turn; int i = 0; u32 k = 0; for (u32 n = 0; n < sizeof f / 4; n++) k = mix(k, ((u32 *)&f)[n]); k = mix(k, alpha_counts);
 		form = f; form_key = k; had_alpha = alpha_counts;
-		while (i < 16 && !(known[i].key == k && known[i].alpha == alpha_counts && !memcmp(&known[i].f, &f, sizeof f))) i++;
-		if (i < 16) plan = known[i].p; else { make_plan(); i = turn++ & 15; known[i].f = f; known[i].p = plan; known[i].alpha = alpha_counts; known[i].key = k; }
+		while (i < PLANS && !(known[i].key == k && known[i].alpha == alpha_counts && !memcmp(&known[i].f, &f, sizeof f))) i++;
+		if (i < PLANS) plan = known[i].p; else { make_plan(); stats.plans++; i = turn++ % PLANS; known[i].f = f; known[i].p = plan; known[i].alpha = alpha_counts; known[i].key = k; }
 	}
 	memset(&look, 0, sizeof look); look.tex = -1; look.depth = zm & 1 ? depth[zm >> 1 & 7] : 7; look.write = zm & 1 && zm >> 4 & 1; look.cull = cull == 0 ? 0 : cull == 1 ? 2 : 3;
 	if (!(cm >> 3 & 1)) { blend = 1; src = 0; dst = 1; }      /* only the depth */

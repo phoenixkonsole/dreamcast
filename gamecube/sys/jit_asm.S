@@ -230,7 +230,28 @@ S(jit_put):
 	nop
 /* r1: what to do with 32 bytes at r0: 0 written out, 1 zeros, 2 new program */
 S(jit_line):
-	KEEP
+	tst r1,r1               /* written out of the cache: as tex_flushed() does it */
+	bf 1f
+	shll2 r0
+	shlr8 r0
+	shlr2 r0
+	shlr2 r0
+	mov.w w_kb,r1
+	cmp/hs r1,r0
+	bt 2f
+	mov.l c_lines,r1
+	shll r0
+	mov.l c_gen,r2
+	mov.l @r2,r2
+	rts
+	mov.w r2,@(r0,r1)
+2:	rts
+	nop
+w_kb:	.short 24576
+	.align 2
+c_lines: .long S(tex_lines)
+c_gen:	.long S(tex_gen)
+1:	KEEP
 	mov r0,r4
 	mov r1,r5
 	OUT_IN(c_line)

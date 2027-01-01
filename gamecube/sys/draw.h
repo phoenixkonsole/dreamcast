@@ -22,7 +22,8 @@ Corner *draw_room(int n);                   /* space for n corners; the last one
 void draw_done(int n);
 int draw_count(int list);
 void draw_threshold(int alpha);             /* L_CUT leaves out what has less */
-int draw_texture(int old, int w, int h, int format, const u16 *points);     /* a power of two each; -1: no space */
+int draw_texture(int old, int w, int h, int format);     /* a power of two each; -1: no space */
+void draw_rows(int tex, int y, int n, const u16 *points);
 void draw_free(int tex);
 int draw_shot(int old, int w, int h, float sx, float sy);     /* the scene so far as a texture: so many of its points are used, a power of two or not. sx, sy: from the screen to there */
 void draw_shot_size(int tex, int *w, int *h);

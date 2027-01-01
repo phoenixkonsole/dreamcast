@@ -6,15 +6,18 @@
 #include "gx.h"
 #define ENTRIES 512
 typedef struct { TexWanted w; u32 bake, sum, sign, gen, used; int tex; float su, sv; u8 alpha; u16 next; } Entry;
-static Entry known[ENTRIES]; static u16 head[256]; static u32 frame, gen = 2, page_gen[(RAM_SIZE >> 12) + 1]; static int count = 1;
+static Entry known[ENTRIES]; static u16 head[256]; static u32 frame; u32 tex_gen = 2;
+#define page_gen tex_lines
+u16 page_gen[(RAM_SIZE >> 10) + 1];       /* when each KB was written out of the cache the last time */
+static int count = 1;
 static struct { u32 at, sign, when; int w, h, tex; float su, sv; } target[8];
-void tex_flushed(u32 a, u32 n) { for (u32 p = a >> 12, e = (a + n - 1) >> 12; p <= e && p <= RAM_SIZE >> 12; p++) page_gen[p] = gen; }
-void tex_frame(void) { frame++; }
+void tex_flushed(u32 a, u32 n) { for (u32 p = a >> 10, e = (a + n - 1) >> 10; p <= e && p <= RAM_SIZE >> 10; p++) page_gen[p] = tex_gen; }
+void tex_frame(void) { frame++; if (tex_gen > 60000) { tex_forget(); memset(page_gen, 0, sizeof page_gen); tex_gen = 2; } }
 static const struct { u8 w, h, bits; } block[16] = { { 8, 8, 4 }, { 8, 4, 8 }, { 8, 4, 8 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 32 }, { 4, 4, 16 }, { 8, 8, 4 }, { 8, 4, 8 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 8, 8, 4 }, { 8, 8, 4 } };
 static u32 size_of(const TexWanted *w) { int bw = block[w->format].w, bh = block[w->format].h; return (u32)((w->w + bw - 1) / bw * bw) * ((w->h + bh - 1) / bh * bh) * block[w->format].bits / 8; }
 static u32 pal_size(int f) { return f == 8 ? 32 : f == 9 ? 512 : f == 10 ? 32768 : 0; }
 static u32 sum(u32 at, u32 n, u32 h, u32 step) { const u32 *p = &RAM32(at & ~3u), *e = p + n / 4; for (; p < e; p += step) h = (h ^ *p) * 0x9E3779B1u, h ^= h >> 15; return h; }
-static int newer(u32 a, u32 n, u32 than) { for (u32 p = a >> 12, e = (a + n - 1) >> 12; p <= e; p++) if (page_gen[p] > than) return 1; return 0; }
+static int newer(u32 a, u32 n, u32 than) { for (u32 p = a >> 10, e = (a + n - 1) >> 10; p <= e; p++) if (page_gen[p] > than) return 1; return 0; }
 static u32 sign_of(u32 at, u32 n) { return sum(at, n, 5, n / 64 | 1); }
 
 static u32 c565(u32 v) { return 0xFF000000 | ((v >> 11) * 0x21 >> 2) << 16 | ((v >> 5 & 63) * 0x41 >> 4) << 8 | (v & 31) * 0x21 >> 2; }
@@ -38,12 +41,14 @@ static void cmpr_colours(u32 v, u32 *c) {
 	u32 r = 0, s = 0; for (int i = 0; i < 24; i += 8) { u32 x = c[0] >> i & 255, y = c[1] >> i & 255; if (a > b) r |= (x * 5 + y * 3) >> 3 << i, s |= (x * 3 + y * 5) >> 3 << i; else r |= (x + y) >> 1 << i; }
 	c[2] = r | 0xFF000000; c[3] = a > b ? s | 0xFF000000 : r;
 }
-/* into lines of pw points; half: only every second point and line */
-static int convert(const TexWanted *w, const void *bake, u16 *out, int pw, int ph, int half) {
-	int f = w->format, bw = block[f].w, bh = block[f].h, kind = 0; u32 at = w->at, bytes = bw * bh * block[f].bits / 8; static u32 pc[256]; static u16 ps[256];
+/* Into lines of pw points, STRIP lines at a time; half: only every second point and line. look: what format does it get? */
+#define STRIP 32
+static u16 strip[1024 * STRIP] __attribute__((aligned(32))), edge[1024];
+static int convert(const TexWanted *w, const void *bake, int pw, int ph, int half, int from, int look, int t) {
+	u16 *const out = strip; int f = w->format, bw = block[f].w, bh = block[f].h, kind = 0; u32 at = w->at, bytes = bw * bh * block[f].bits / 8; static u32 pc[256]; static u16 ps[256];
 	int cols = (w->w + bw - 1) / bw, rows = (w->h + bh - 1) / bh, table = f == 0 || f == 1 || f == 2 || f == 8 || f == 9;
 #define OWN(c) (bake ? tex_bake(bake, c) : (c))
-	/* does it have alpha? */
+	if (look) {                                     /* does it have alpha? */
 	if (table) { int n = f == 0 || f == 8 ? 16 : 256; for (int i = 0; i < n; i++) { u32 c = colour(w, i); pc[i] = OWN(c); kind = alpha_of(pc[i], kind); } }
 	else if (w->alpha) {
 		u32 n = size_of(w); kind = 0;
@@ -54,13 +59,19 @@ static int convert(const TexWanted *w, const void *bake, u16 *out, int pw, int p
 		if (bake) kind = kind > 1 ? 2 : 2;
 	}
 	if (!w->alpha) kind = 0;
-	int t = kind == 2 ? T_4444 : kind == 1 ? T_1555 : T_565; if (table) for (int i = 0; i < 256; i++) ps[i] = shrink(pc[i], t);
+	t = kind == 2 ? T_4444 : kind == 1 ? T_1555 : T_565; if (table) for (int i = 0; i < 256; i++) ps[i] = shrink(pc[i], t);
+	return t; }
 	u32 mw = half ? w->w >> 1 : w->w, mh = half ? w->h >> 1 : w->h; static u16 tile[64]; u32 last = 0; u16 last_s = shrink(OWN(0), t);
 #define ONE(c) ({ u32 c_ = (c); if (c_ != last) { last = c_; last_s = shrink(OWN(c_), t); } last_s; })
 	int direct = !bake && ((f == 4 && t == T_565));
-	for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++, at += bytes) {
+	const int lines = half ? bh >> 1 : bh, upto = (from + STRIP) / lines < rows ? (from + STRIP) / lines : rows; at += (u32)(from / lines) * cols * bytes;
+	for (int y = from / lines; y < upto; y++) for (int x = 0; x < cols; x++, at += bytes) {
 		u16 *d = tile;
 		if (at + bytes > RAM_SIZE) return t;
+		if (half && direct) {                       /* programs that paint their whole picture themselves do it with this one */
+			u32 a = WORD(at), b = WORD(at + 4), c = WORD(at + 16), e = WORD(at + 20); int px = x * 2; u16 *q = out + (y * 2 - from) * pw + px; if (px + 2 > (int)mw) continue;
+			q[0] = a >> 16; q[1] = b >> 16; if (y * 2 + 1 < (int)mh) { q += pw; q[0] = c >> 16; q[1] = e >> 16; } continue;
+		}
 		switch (f) {
 		case 0: case 8: for (int i = 0; i < 32; i += 4) { u32 v = WORD(at + i); for (int k = 28; k >= 0; k -= 4) *d++ = ps[v >> k & 15]; } break;
 		case 1: case 2: case 9: for (int i = 0; i < 32; i += 4) { u32 v = WORD(at + i); d[0] = ps[v >> 24]; d[1] = ps[v >> 16 & 255]; d[2] = ps[v >> 8 & 255]; d[3] = ps[v & 255]; d += 4; } break;
@@ -74,12 +85,12 @@ static int convert(const TexWanted *w, const void *bake, u16 *out, int pw, int p
 			else if (f == 5 && !bake && t == T_1555) for (int i = 0; i < 32; i += 4) { u32 v = WORD(at + i); d[0] = v >> 31 ? v >> 16 : 0; d[1] = v & 0x8000 ? v : 0; d += 2; }
 			else for (int i = 0; i < 32; i += 4) { u32 v = WORD(at + i); u32 a = colour(w, v >> 16), b = colour(w, v & 0xFFFF); d[0] = ONE(a); d[1] = ONE(b); d += 2; }
 		}
-		if (!half) { u32 px = x * bw, py = y * bh, n = mw - px < (u32)bw ? mw - px : (u32)bw; for (int l = 0; l < bh && py + l < mh; l++) { const u16 *s = tile + l * bw; u16 *q = out + (py + l) * pw + px; for (u32 i = 0; i < n; i++) q[i] = s[i]; } }
-		else for (int l = 0; l < bh; l += 2) for (int i = 0; i < bw; i += 2) { u32 px = (x * bw + i) >> 1, py = (y * bh + l) >> 1; if (px < mw && py < mh) out[py * pw + px] = tile[l * bw + i]; }
+		if (!half) { u32 px = x * bw, py = y * bh - from, n = mw - px < (u32)bw ? mw - px : (u32)bw; for (int l = 0; l < bh && py + from + l < mh; l++) { const u16 *s = tile + l * bw; u16 *q = out + (py + l) * pw + px; for (u32 i = 0; i < n; i++) q[i] = s[i]; } }
+		else for (int l = 0; l < bh; l += 2) for (int i = 0; i < bw; i += 2) { u32 px = (x * bw + i) >> 1, py = (y * bh + l) >> 1; if (px < mw && py < mh) out[(py - from) * pw + px] = tile[l * bw + i]; }
 	}
 	/* the rest: once more the same if it repeats, else the edge */
-	for (u32 y = 0; y < mh; y++) { u16 *q = out + y * pw; if (w->wrap_s && !(pw % mw)) for (int i = mw; i < pw; i++) q[i] = q[i - mw]; else for (int i = mw; i < pw; i++) q[i] = q[mw - 1]; }
-	for (int y = mh; y < ph; y++) memcpy(out + y * pw, out + (w->wrap_t && !(ph % mh) ? y - mh : mh - 1) * pw, pw * 2);
+	for (u32 y = from; y < mh && y < (u32)from + STRIP; y++) { u16 *q = out + (y - from) * pw; if (w->wrap_s && !(pw % mw)) for (int i = mw; i < pw; i++) q[i] = q[i - mw]; else for (int i = mw; i < pw; i++) q[i] = q[mw - 1]; if (y == mh - 1) memcpy(edge, q, pw * 2); }
+	for (int y = (int)mh > from ? mh : from; y < ph && y < from + STRIP; y++) memcpy(out + (y - from) * pw, w->wrap_t && !(ph % mh) ? out + (y - mh) * pw : edge, pw * 2);      /* the first case is for very small ones */
 	return t;
 }
 static int pow2(int n) { int p = 8; while (p < n) p <<= 1; return p; }
@@ -90,10 +101,10 @@ static void drop(int i) {
 static int oldest(int also) { int b = 0; for (int i = 1; i < count; i++) if (known[i].w.w && (also || known[i].used != frame) && (!b || known[i].used < known[b].used)) b = i; return b; }
 static int make(Entry *e, const void *bake) {
 	const TexWanted *w = &e->w; int half = (u32)w->w * w->h > 512 * 512 || w->w > 512 && w->h > 512, mw = half ? w->w >> 1 : w->w, mh = half ? w->h >> 1 : w->h, pw = pow2(mw), ph = pow2(mh); if (!mw || !mh) return -1;
-	u16 *out = malloc(pw * ph * 2); while (!out) { int i = oldest(0); if (!i) return -1; drop(i); out = malloc(pw * ph * 2); }
-	int f = convert(w, bake, out, pw, ph, half), t; stats.textures++; stats.texels += pw * ph;
-	while ((t = draw_texture(e->tex, pw, ph, f, out)) < 0) { e->tex = -1; int i = oldest(0); if (!i) break; drop(i); }
-	free(out); e->tex = t; e->su = (float)mw / pw; e->sv = (float)mh / ph; e->alpha = f == T_4444 ? 2 : f == T_1555; return t < 0 ? -1 : 0;
+	if (pw > 1024) return -1; int f = convert(w, bake, pw, ph, half, 0, 1, 0), t; stats.textures++; stats.texels += pw * ph;
+	while ((t = draw_texture(e->tex, pw, ph, f)) < 0) { e->tex = -1; int i = oldest(0); if (!i) break; drop(i); }
+	if (t >= 0) for (int y = 0; y < ph; y += STRIP) { convert(w, bake, pw, ph, half, y, 0, f); draw_rows(t, y, ph < STRIP ? ph : STRIP, strip); }
+	e->tex = t; e->su = (float)mw / pw; e->sv = (float)mh / ph; e->alpha = f == T_4444 ? 2 : f == T_1555; return t < 0 ? -1 : 0;
 }
 int tex_get(const TexWanted *w_, const void *bake, u32 key, TexGot *g) {
 	TexWanted w = *w_; u32 n = size_of(&w), pn = pal_size(w.format); if (w.at >= RAM_SIZE || n > RAM_SIZE - w.at) return -1; if (!pn) w.pal = w.pal_format = 0;
@@ -105,12 +116,12 @@ int tex_get(const TexWanted *w_, const void *bake, u32 key, TexGot *g) {
 	if (!i) {
 		if (count < ENTRIES) i = count++; else { for (i = 1; i < count && known[i].w.w; i++) {} if (i == count) { i = oldest(1); drop(i); } }
 		Entry *e = &known[i]; memset(e, 0, sizeof *e); e->w = w; e->bake = key; e->tex = -1; e->next = head[h]; head[h] = i; e->used = frame;
-		e->sum = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) e->sum = sum(w.pal, pn, e->sum, 1); e->sign = sign_of(w.at, n); e->gen = gen++; if (make(e, bake)) { drop(i); return -1; }
+		e->sum = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) e->sum = sum(w.pal, pn, e->sum, 1); e->sign = sign_of(w.at, n); e->gen = tex_gen++; if (make(e, bake)) { drop(i); return -1; }
 	} else {
 		Entry *e = &known[i]; int look = newer(w.at, n, e->gen) || (pn && w.pal < RAM_SIZE - pn && newer(w.pal, pn, e->gen));
 		if (!look && e->used != frame) look = e->sign != sign_of(w.at, n);
 		if (look) {
-			u32 s = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) s = sum(w.pal, pn, s, 1); e->gen = gen++;
+			u32 s = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) s = sum(w.pal, pn, s, 1); e->gen = tex_gen++;
 			if (s != e->sum) { e->sum = s; e->sign = sign_of(w.at, n); if (e->used == frame && e->tex >= 0) { draw_free(e->tex); e->tex = -1; } if (make(e, bake)) { drop(i); return -1; } }
 		}
 		e->used = frame;

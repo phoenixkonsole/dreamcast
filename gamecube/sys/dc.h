@@ -7,7 +7,7 @@ void video_text(float x, float y, u32 colour, const char *t); int video_text_wid
 void video_box(float x, float y, float w, float h, u32 colour);
 void video_again(void);                     /* a plain ground with the texts: the menu */
 extern int video_smooth;                    /* 0 dots, 1 as the program wants it */
-extern struct Video { u32 shown, corners, texels, us_send, us_wait, lost, shots; } video_stats;
+extern struct Video { u32 shown, corners, texels, us_send, us_wait, lost, shots, full; } video_stats;
 int sound_init(void); void sound_pause(int on); void sound_watch(void);
 extern struct Sound { u32 late, early, voices; } sound_stats;
 /* The way through the store queues to 0x10000000 (polygons), 0x04000000 (textures) and 0x00800000 (sound memory). With the MMU each has

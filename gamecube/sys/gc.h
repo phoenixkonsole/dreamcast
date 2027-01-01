@@ -90,7 +90,7 @@ extern u8 *card[2]; extern u32 card_size[2]; extern int card_dirty[2];        /*
 extern u32 sd_blocks; extern int sd_slots; extern int (*sd_read)(u32 block, u8 *to), (*sd_write)(u32 block, const u8 *from); void sd_select(void); u8 sd_byte(int write, u8 v);
 extern u32 gc_time;                                 /* seconds since 2000 */
 void gc_text(const char *t, int n);                 /* what the program writes for a developer */
-struct Stats { u32 tris, batches, textures, texels, flush, fifo; }; extern struct Stats stats;
+struct Stats { u32 tris, batches, textures, texels, flush, fifo, plans; }; extern struct Stats stats;
 
 /* ---- the signal processor and its memory */
 extern int (*aram_io)(u32 at, u32 mem, u32 n, int to_ram);

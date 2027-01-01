@@ -34,10 +34,10 @@ static void renew(void) { if (stale) { stale = 0; draw_drop(); } }        /* the
 Corner *draw_room(int n) { renew(); if (corners + n > 1999000) corners = 0, parts = 0; return pool + corners; }
 void draw_done(int n) { if (parts < 199999) part[parts++] = (Part){ current.list, current, corners, n }; counts[current.list] += n; corners += n; }
 static int newtex(int i, int w, int h) { if (i < 0) { for (i = 0; i < 2048 && tex[i].used; i++) {} if (i == 2048) return -1; } else free(tex[i].c); tex[i].used = 1; tex[i].w = w; tex[i].h = h; tex[i].c = malloc(w * h * 4); return i; }
-int draw_texture(int o, int w, int h, int f, const u16 *s) {
-	int i = newtex(o, w, h); if (i < 0) return -1;
-	for (int k = 0; k < w * h; k++) { u32 v = s[k], a, r, g, b; if (f == T_565) a = 255, r = (v >> 11) * 255 / 31, g = (v >> 5 & 63) * 255 / 63, b = (v & 31) * 255 / 31; else if (f == T_1555) a = v >> 15 ? 255 : 0, r = (v >> 10 & 31) * 255 / 31, g = (v >> 5 & 31) * 255 / 31, b = (v & 31) * 255 / 31; else a = (v >> 12) * 17, r = (v >> 8 & 15) * 17, g = (v >> 4 & 15) * 17, b = (v & 15) * 17; tex[i].c[k] = a << 24 | r << 16 | g << 8 | b; }
-	return i;
+int draw_texture(int o, int w, int h, int f) { int i = newtex(o, w, h); if (i >= 0) tex[i].f = f; return i; }
+void draw_rows(int i, int y, int n, const u16 *s) {
+	const int f = tex[i].f, w = tex[i].w; u32 *to = tex[i].c + y * w; if (y + n > tex[i].h) abort();
+	for (int k = 0; k < w * n; k++) { u32 v = s[k], a, r, g, b; if (f == T_565) a = 255, r = (v >> 11) * 255 / 31, g = (v >> 5 & 63) * 255 / 63, b = (v & 31) * 255 / 31; else if (f == T_1555) a = v >> 15 ? 255 : 0, r = (v >> 10 & 31) * 255 / 31, g = (v >> 5 & 31) * 255 / 31, b = (v & 31) * 255 / 31; else a = (v >> 12) * 17, r = (v >> 8 & 15) * 17, g = (v >> 4 & 15) * 17, b = (v & 15) * 17; to[k] = a << 24 | r << 16 | g << 8 | b; }
 }
 void draw_free(int i) { if (i >= 0 && tex[i].used) { tex[i].used = 0; free(tex[i].c); tex[i].c = NULL; } }
 static u32 fetch(const Look *l, float u, float v) {
