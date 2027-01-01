@@ -50,17 +50,17 @@ Gemessen in Flycast an 109 Titeln: freie Homebrew (\*) und offizielle Demo- und 
 Spiel oder in seiner Demo. Volles Tempo heißt: 60 (PAL: 50) Halbbilder des 3DO in jeder Sekunde, Spiel und Ton laufen also so schnell wie am
 Original. Als voll zählen 97 % und mehr im Mittel. Die Zahlen gelten nur für die gemessene Stelle, ganze Spiele hat niemand durchgespielt.
 
-**Alle 82 Spiele, die im Spiel selbst gemessen sind, laufen mit vollem Tempo,** 33 davon mit Hilfe:
+**Alle 82 Spiele, die im Spiel selbst gemessen sind, laufen mit vollem Tempo,** 37 davon mit Hilfe:
 
 | | Spiele |
 |---|---|
-| volles Tempo | **49**: 3DO Breakout\*, Abadia Extensum\*, Astropatank\*, AutoBahn Tokio, BattleSport, Biofury\*, Crystal Borg in Hyperspace\*, Dead Money\*, Dragon's Lair, Evil Australians\*, Flopon World, Gex, Gridders, Heli Copt3rs\*, HouseKeeper, Icebreaker, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Noggin Knockers 2\*, Noggin Knockers\*, Pebble Beach Golf Links, Phoenix 3, PO'ed, Pro Yakyuu Virtual Stadium, Puzzle Bobble, Real 3DO Tetris 1\*, Real 3DO Tetris 2\*, Road Race, Scramble Cobra, Shadow: War of Succession, Shanghai, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Star Control II, Starblade, Stellar 7: Draxon's Revenge, Sword & Sorcery, Syndicate, T&E VR Golf: Masters, Theme Park, Trip'd, Vector Vigil\*, WD\*, Wolfenstein 3D, Yuujou Densetsu: The Doraemons |
-| volles Tempo, mit weniger Takt (Prozent) | **33**: Alone in the Dark (76), Alone in the Dark (Japan) (78), Alone in the Dark 2 (74), Ballz (72), Bizarro Untergrund\* (79), BladeForce (63), Captain Quazar (97), Cyberia (84), Flying Nightmares (69), Kingdom: The Far Reaches (77), Megadas (84), Olympic Games (65), Orion Off-Road (82), Out of This World (65), OverDrivin' (96), PaTaank (89), Perfect World (85), Pinball (91), Pretty Soldier Sailor Moon S (79), Return Fire (93), Road Rash (97), Sewer Shark (89), Shock Wave (86), Shock Wave: Operation JumpGate (89), Soccer Kid (92), Space Hulk (84), Star Fighter (95), Super Street Fighter II X (96), The Horde (90), Total Eclipse (75), V-Goal Soccer '96 (89), Way of the Warrior (73), Yu Yu Hakusho (87) |
+| volles Tempo | **45**: 3DO Breakout\*, Abadia Extensum\*, Astropatank\*, AutoBahn Tokio, BattleSport, Biofury\*, Captain Quazar, Crystal Borg in Hyperspace\*, Dead Money\*, Evil Australians\*, Flopon World, Gex, Gridders, Heli Copt3rs\*, HouseKeeper, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Noggin Knockers 2\*, Noggin Knockers\*, Pebble Beach Golf Links, Phoenix 3, PO'ed, Puzzle Bobble, Real 3DO Tetris 1\*, Real 3DO Tetris 2\*, Road Race, Scramble Cobra, Shanghai, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Star Control II, Starblade, Sword & Sorcery, T&E VR Golf: Masters, Theme Park, Trip'd, V-Goal Soccer '96, Vector Vigil\*, WD\*, Wolfenstein 3D, Yuujou Densetsu: The Doraemons |
+| volles Tempo, mit weniger Takt (Prozent) | **37**: Alone in the Dark (77), Alone in the Dark (Japan) (78), Alone in the Dark 2 (88), Ballz (76), Bizarro Untergrund\* (77), BladeForce (64), Cyberia (83), Dragon's Lair (94), Flying Nightmares (59), Icebreaker (97), Kingdom: The Far Reaches (77), Megadas (87), Olympic Games (65), Orion Off-Road (78), Out of This World (75), OverDrivin' (93), PaTaank (85), Perfect World (85), Pinball (90), Pretty Soldier Sailor Moon S (80), Pro Yakyuu Virtual Stadium (97), Return Fire (89), Road Rash (93), Sewer Shark (80), Shadow: War of Succession (92), Shock Wave (92), Shock Wave: Operation JumpGate (85), Soccer Kid (91), Space Hulk (93), Star Fighter (94), Stellar 7: Draxon's Revenge (84), Super Street Fighter II X (94), Syndicate (97), The Horde (89), Total Eclipse (69), Way of the Warrior (70), Yu Yu Hakusho (87) |
 
 **Weniger Takt** heißt: Reicht die Dreamcast nicht, bekommt der Prozessor des 3DO automatisch weniger zu tun, im Mittel so viel wie in der
 Klammer, mindestens 60 %. Spiel und Ton behalten ihr Tempo, aber das Spiel macht weniger Bilder in der Sekunde und kann mehr ruckeln als am
 Original. Wird Luft frei, steigt der Takt wieder. Bei einem Szenenwechsel kann das Tempo trotzdem für ein, zwei Sekunden einbrechen, am meisten bei
-Noggin Knockers 2 (77 %) und Soccer Kid (82 %). Der Ton hat dann Lücken.
+Ballz (72 %) und Noggin Knockers 2 (82 %). Der Ton hat dann Lücken.
 
 Nur im Menü oder Vorspann gemessen sind Chiki Chiki Machine Mou Race 2, Montana Jones, Warp World. Weitere 24 Titel sind auf den Discs nur Filme, Vorschauen oder
 Programme: 3D Atlas, 3DO Magazine, 3DO Soft News, Batman, Casper, Color Echo, D, ein Zeichentrickprogramm, ESPN Golf, Flugsimulator, Hakone Tower, Harrier, Myst, NBA-Basketball, Photo Quiz, Policenauts Pilot Disk, Shock Wave 2, Slam 'n Jam, Slopestyle, Striker: World Cup Special, The Daedalus Encounter, Vorspann von Road Rash, Waialae Country Club Golf, Waterworld. Auch sie laufen voll, sagen aber nichts über das Spiel selbst.
@@ -71,6 +71,9 @@ Gex von einer Werbe-Disc.
 Auf einer echten Konsole ist **nichts** davon getestet. Flycast bildet Cache und Speicher nicht genau nach und rechnet nicht mit, wie lange der
 PowerVR selbst zum Zeichnen braucht. Eine echte Dreamcast kann langsamer sein. In Flycast war für die Messung eine kleine Korrektur nötig: Bilder,
 die der PowerVR in eine Textur zeichnet, mischt er dort jetzt mit 8 Bit je Farbe wie das Original. Den Klang hat noch niemand mit den Ohren geprüft.
+
+Die Bilder aller gemessenen Spiele sind mit denen der PC-Version verglichen (gleicher Kern, aber ohne Recompiler und PowerVR). Dabei fielen
+Fehler auf, die das Tempo nicht zeigt: ein fehlendes Motorrad in Road Rash, stehendes Wasser in The Horde, Flackern in PAL-Spielen. Sie sind behoben.
 
 ## Technik
 
