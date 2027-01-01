@@ -658,15 +658,36 @@ static int quick(u32 in, int m) {
 	if (m & 8 && in & 4) D.ct[b] = D.ct[b] + 4 & 252;
 	u32 *const bank = ScuDsp->MD[k], c = D.ct[k] >> 2; u8 *p = (vdp1 ? Vdp1Ram : HighWram) + at;
 	if (n && step == 4 && (c & 63) + n <= 64) {       /* in one piece: most are */
-		u32 *b = bank + (c & 63), *q = (u32 *)p, i = n;
+		u32 *b = bank + (c & 63), *q = (u32 *)p, i = n; if (vdp1 && !out) __builtin_prefetch(q + 8);
 		if (!vdp1) {
-			if (out) do { T2WriteLong((u8 *)q, 0, *b++); q++; } while (--i); else do { *b++ = T2ReadLong((u8 *)q, 0); q++; } while (--i);
+			__builtin_prefetch(q + 8);
+#define ALL(f) f(0) f(1) f(2) f(3) f(4) f(5) f(6) f(7)
+#define PUT_(k) T2WriteLong((u8 *)(q + k), 0, b[k]);
+#define GET_(k) b[k] = T2ReadLong((u8 *)(q + k), 0);
+			if (out) for (; i >= 8; i -= 8, b += 8, q += 8) { __builtin_prefetch(q + 16); ALL(PUT_) } else for (; i >= 8; i -= 8, b += 8, q += 8) { __builtin_prefetch(q + 16); ALL(GET_) }
+			for (; i; i--, b++, q++) if (out) PUT_(0) else GET_(0)
+#undef ALL
+#undef PUT_
+#undef GET_
 		} else if (out) do {                 /* 128 bytes have one mark */
 			u32 some = 32 - ((u32)((u8 *)q - Vdp1Ram) >> 2 & 31), other = 0; if (some > i) some = i; i -= some;
-			do { const u32 v = __builtin_bswap32(*b++); other |= *q ^ v; *q++ = v; } while (--some);
+			for (; some >= 8; some -= 8, b += 8, q += 8) {      /* what is written next is near: most go on */
+				__builtin_prefetch(q + 8);
+#define ONE(k) { const u32 v = __builtin_bswap32(b[k]); other |= q[k] ^ v; q[k] = v; }
+				ONE(0) ONE(1) ONE(2) ONE(3) ONE(4) ONE(5) ONE(6) ONE(7)
+#undef ONE
+			}
+			for (; some; some--) { const u32 v = __builtin_bswap32(*b++); other |= *q ^ v; *q++ = v; }
 			if (other) VDP1_TOUCH((u8 *)(q - 1) - Vdp1Ram);
 		} while (i);
-		else do *b++ = __builtin_bswap32(*q++); while (--i);
+		else {
+			for (; i >= 8; i -= 8, b += 8, q += 8) {
+				__builtin_prefetch(q + 16);
+				b[0] = __builtin_bswap32(q[0]); b[1] = __builtin_bswap32(q[1]); b[2] = __builtin_bswap32(q[2]); b[3] = __builtin_bswap32(q[3]);
+				b[4] = __builtin_bswap32(q[4]); b[5] = __builtin_bswap32(q[5]); b[6] = __builtin_bswap32(q[6]); b[7] = __builtin_bswap32(q[7]);
+			}
+			for (; i; i--) *b++ = __builtin_bswap32(*q++);
+		}
 		c += n;
 	} else if (!vdp1) {
 		if (out) for (u32 i = n; i; i--, p += step, c++) T2WriteLong(p, 0, bank[c & 63]);
