@@ -856,7 +856,9 @@ void m68_c_wb(u32 a, u32 v, c68k_struc *c) {
 	u8 *p = WR(a); if (!p) { c->Write_Byte(a & 0xFFFFFF, v & 255); return; }
 	p += (a & 0xFFFF) ^ 1; if (*p == (u8)v) return; *p = v; m68k_check(p);
 }
+struct M68kStream m68k_stream; unsigned m68k_port = ~0u; int (*m68k_port_to)(unsigned v);
 void m68_c_ww(u32 a, u32 v, c68k_struc *c) {
+	if ((a & 0xFFFFFF) == m68k_port && m68k_port_to(v & 0xFFFF)) return;
 	u8 *p = WR(a); if (!p) { c->Write_Word(a & 0xFFFFFE, v & 0xFFFF); return; }
 	p += a & 0xFFFE; if (*(u16 *)p == (u16)v) return; *(u16 *)p = v; m68k_check(p);
 }

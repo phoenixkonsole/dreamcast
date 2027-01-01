@@ -33,7 +33,7 @@ int sh2_init(void);
 void sh2_reset(Sh2 *s);
 int sh2_run(Sh2 *s, int cycles);          /* returns the cycles done */
 int sh2_interpret(Sh2 *s, int cycles);
-int sh2_spins(Sh2 *s), sh2_still(Sh2 *s); void sh2_spun(Sh2 *s);
+int sh2_spins(Sh2 *s), sh2_still(Sh2 *s); void sh2_spun(Sh2 *s); void sh2_rests(Sh2 *s, int cycles); int sh2_again(Sh2 *s); void sh2_restless(void);
 void sh2_step(Sh2 *s);                    /* one instruction with what is in its slot */
 void sh2_take_irq(Sh2 *s);
 void sh2_irq(Sh2 *s);                     /* looks again who wants something */

@@ -263,7 +263,28 @@ _m68_ww:
 	mov.l	@r15+,r3
 7:	mov	r3,r0
 	mov.l	@r15+,r3
-2:	WRITE ww
+2:	mov.l	11f,r2
+	mov.l	@r2,r2
+	cmp/eq	r0,r2
+	bf	4f
+	mov.l	12f,r2
+	mov.l	r3,@-r15
+	mov.l	@(4,r2),r3
+	tst	r3,r3
+	bt	5f
+	add	#-1,r3
+	mov.l	r3,@(4,r2)
+	mov.l	@r2,r3
+	mov.w	r1,@r3
+	add	#2,r3
+	mov.l	r3,@r2
+	rts
+	mov.l	@r15+,r3
+5:	mov.l	@r15+,r3
+4:	WRITE ww
+	.align 2
+11:	.long	_m68k_port
+12:	.long	_m68k_stream
 	.align 2
 9:	.long	_md_memory
 10:	.long	_m68k_code

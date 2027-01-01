@@ -16,6 +16,8 @@ extern int m68k_exact;                           /* for the test: keep every fla
 extern int m68k_nap;                             /* loops that wait give away their time */
 extern int m68k_moving;                          /* the cartridge changes its banks */
 extern u8 m68k_pages[];
+extern unsigned m68k_port; extern int (*m68k_port_to)(unsigned v);      /* an address programs write thousands of words to, and who takes them. Gives 0: the usual way */
+extern struct M68kStream { u16 *to; int left; } m68k_stream;           /* the next ones of them only have to be put there */
 void m68k_flush(c68k_struc *c);
 int m68k_stop(c68k_struc *c);
 void m68k_moved(c68k_struc *c, int page);
