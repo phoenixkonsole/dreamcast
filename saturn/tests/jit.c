@@ -344,6 +344,9 @@ static int dma_test(void) {
 	}
 	printf("DMA: %d wrong, %d filled at once\n", bad, fast); return bad + !fast;
 }
+/* Two that fail with FIRST=5300 and are no faults of the recompilers:
+ * 5360: only Q differs. Flycast leaves a div1 out when its register and T are overwritten behind it, and loses Q with it.
+ * 68000 5303: an eor.w to an odd address, where a 68000 would stop, changes the bsr right behind it. C68k sees that at once. */
 int main(void) {
 	dbgio_dev_select("scif");
 	if (platform_start()) { printf("JIT TEST FAILED: start\n"); return 1; }
