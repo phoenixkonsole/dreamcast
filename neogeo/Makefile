@@ -13,7 +13,7 @@ DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-unused-function -Wno-char-subscripts -Wno-unused-value -MMD -MP \
          -DDREAMCAST -DC68K_NEOGEO -DHAVE_C68K -Isys -I$(Y) -I$(OUT)
 CORE := mem bios cd cart z80 ym2610 draw c68k c68kexec m68kjit m68kjit_asm
-DC   := video sound disc main pack
+DC   := video sound disc small main pack
 ELF  := $(OUT)/neogeo$(NAME).elf
 CO   := $(addprefix $(OBJ)/,$(addsuffix .o,$(CORE)))
 DO   := $(addprefix $(OBJ)$(NAME)/,$(addsuffix .o,$(DC)))

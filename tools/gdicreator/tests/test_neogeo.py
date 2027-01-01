@@ -75,6 +75,47 @@ def twiddled(data):
     return [[at(x, y) for x in range(16)] for y in range(16)]
 
 
+def unpack_small(d, i, bits):
+    """the other form, with the codes of the cartridge; the same as neogeo/sys/small.c"""
+    def codes(part):
+        code, out = 0, {}
+        for n in range(1, 12):
+            for sign, k in enumerate(part):
+                if k == n:
+                    out[n, code] = sign
+                    code += 1
+            code <<= 1
+        assert code == 1 << 12                      # every sequence of bits means something
+        return out
+    at = i * 8
+
+    def take(n):
+        nonlocal at
+        v = sum((d[(at + k) >> 3] >> ((at + k) & 7) & 1) << k for k in range(n))
+        at += n
+        return v
+
+    def sign(table):
+        n = code = 0
+        while (n, code) not in table:
+            n, code = n + 1, code << 1 | take(1)
+        return table[n, code]
+    signs, far, o = codes(bits[:282]), codes(bits[282:]), bytearray()
+    while len(o) < 4096:
+        s = sign(signs)
+        if s < 256:
+            o.append(s)
+            continue
+        s -= 256
+        n = 2 + (s if s < 8 else ((2 + (s & 1)) << (s // 2 - 2)) + take(s // 2 - 2))
+        s = sign(far)
+        back = 1 + (s if s < 4 else ((2 + (s & 1)) << (s // 2 - 1)) + take(s // 2 - 1))
+        for _ in range(n):
+            o.append(o[-back])
+    assert len(o) == 4096
+    return bytes(o)
+
+
 def look(d):
     """the parts of a converted cartridge"""
     h = struct.unpack_from("<4s3I12I5I", d)
@@ -129,6 +170,30 @@ def test_cartridge(tmp_path):
             block = unpack(d, t >> 1) if t & 1 else d[t >> 1:][:4096]
             assert twiddled(block[(n & 31) * 128:][:128]) == tile(n), n
     assert all(empty[n >> 3] >> (n & 7) & 1 for n in range(700, 1024))
+
+
+def test_large_cartridge(tmp_path, monkeypatch):
+    """what does not fit into the memory of the console is packed in the small form"""
+    monkeypatch.setattr(neogeo, "ROOMY", -1)
+    c = graphics(700)
+    path = tmp_path / "Large.neo"
+    path.write_bytes(neo(program(), bytes(131072), bytes(65536), bytes(1000), b"", c))
+    game, = neogeo.games(str(path))
+    neogeo.convert(game, str(tmp_path / "x"))
+    d = (tmp_path / "x").read_bytes()
+    _, _, table, empty = look(d)
+    bits = d[232:232 + neogeo.CODES]
+    assert all(bits)
+    for n in range(700):
+        assert empty[n >> 3] >> (n & 7) & 1 == (n % 5 == 0)
+    for b in range(0, 21, 4):
+        t = table[b]
+        block = unpack_small(d, t >> 1, bits) if t & 1 else None
+        for n in range(b * 32, b * 32 + 32):
+            if n % 5:
+                line = block[(n & 31) * 128:][:128] if t & 1 else d[(t >> 1) + (n & 31) * 128:][:128]
+                points = [[line[y * 8 + (x >> 1)] >> (x & 1) * 4 & 15 for x in range(16)] for y in range(16)] if t & 1 else twiddled(line)
+                assert points == tile(n), n
 
 
 def test_sets(tmp_path):
