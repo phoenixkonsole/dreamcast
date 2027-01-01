@@ -122,7 +122,7 @@ static void map_big(int i, int on) {
 		big[x] = a; mem_map(a, p);
 	}
 }
-void tlb_write(int i) {
+SMALL void tlb_write(int i) {
 	u32 m = cpu.cop0[C0_MASK] & 0x1FFE000, l0 = cpu.cop0[C0_LO0], l1 = cpu.cop0[C0_LO1];
 	/* The start of many programs makes entries for a debugger, at 0xC0000000 or to places where no N64 has anything */
 	int code = (l0 & 2 && (l0 >> 6) < 0x20000) || (l1 & 2 && (l1 >> 6) < 0x20000);

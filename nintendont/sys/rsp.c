@@ -9,7 +9,7 @@ static u16 rcp_table[512], rsq_table[512];
 #define VB(v, i) (((v)->u[(i) >> 1 & 7] >> ((i) & 1 ? 0 : 8)) & 255)
 static inline void vb(Vec *v, int i, u8 b) { u16 *p = &v->u[i >> 1 & 7]; *p = i & 1 ? (*p & 0xFF00) | b : (*p & 255) | b << 8; }
 
-void rsp_init(void) {
+__attribute__((cold)) void rsp_init(void) {
 	rcp_table[0] = 0xFFFF;
 	for (int i = 1; i < 512; i++) rcp_table[i] = (u16)(((1ull << 34) / (i + 512) + 1) >> 8);
 	for (int i = 0; i < 512; i++) {
@@ -212,7 +212,7 @@ void rsp_mtc0(int r, u32 v) {
 }
 
 /* ---- the scalar part */
-int rsp_interpret(int many) {
+__attribute__((cold)) int rsp_interpret(int many) {
 	u32 *const r = rsp.r;
 	while (many-- > 0) {
 		u32 pc = rsp.pc, op = spmem[1024 + (pc >> 2)];

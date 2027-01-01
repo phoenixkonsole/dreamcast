@@ -22,7 +22,7 @@ $(ELF): $(OBJS)
 	kos-cc -Wl,--wrap=mmu_set_sq_addr $(WRAP) -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 # what is hardly used is small: each KB is missing for the game
-$(OBJ)/interp.o $(OBJ)/main.o: DEFS += -Os
+$(OBJ)/interp.o $(OBJ)/pack.o $(OBJ)/main.o: DEFS += -Os
 $(OBJ)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) $(DEFS) -c $< -o $@
