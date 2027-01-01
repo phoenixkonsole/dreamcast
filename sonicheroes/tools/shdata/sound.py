@@ -204,10 +204,10 @@ def pack(data):
 
 # ... on a rail (3); the board of the result: a part opens, a step, it counts, the mark
 # jump, home in, whirl, throw lightning, fire fist, down in flames, it lands, fly; a team, ring, scattered rings, spring, three springs, dash panel, dash ring, checkpoint, box, balloon, one more life,
-# barrier, goal, into a loop, cage, ruin; an enemy goes, shot, gathers, is hurt; other one ahead; into a cannon, out of it
+# barrier, goal, into a loop, cage, ruin; an enemy goes, shot, gathers, is hurt; other one ahead; into a cannon, out of it; ... a spring under the one who flies, under the strong one (the first is for the fast one)
 PICKED = (0x2000, 0x2002, 0x202a, 0x2031, 0x200c, 0x2030, 0x2032, 0x2005, 0x2078, 0x1004, 0x1056, 0x1000, 0x1003, 0x101d, 0x101e, 0x1024, 0x1033, 0x102f, 0x1034,
           0x1036, 0x1020, 0x1038, 0x104d, 0x5004, 0x4000, 0x4006, 0x4005, 0x2034, 0xe005, 0x1027, 0x1028,
-          0x101f, 0x1020, 0x1021, 0x1022, 0xe004, 0x1037, 0x1038, 0x1039, 0xe014, 0xe006, 0xe013, 0xe015)
+          0x101f, 0x1020, 0x1021, 0x1022, 0xe004, 0x1037, 0x1038, 0x1039, 0xe014, 0xe006, 0xe013, 0xe015, 0x1001, 0x1002)
 VOICES = 10                                             # of each figure
 
 
