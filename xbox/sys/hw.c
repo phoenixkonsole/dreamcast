@@ -21,9 +21,10 @@ static void ac_poll(void) {
 		}
 	}
 }
-static int ac_irq(void) { for (int i = 0; i < 2; i++) { u16 s = box[i].sr; u8 c = box[i].cr; if ((s & 4 && c & 4) || (s & 8 && c & 16)) return 1; } return 0; }
+static int box_irq(int i) { u16 s = box[i].sr; u8 c = box[i].cr; return (s & 4 && c & 4) || (s & 8 && c & 16); }
+static int ac_irq(void) { return box_irq(0) || box_irq(1); }
 static u32 ac_read(u32 o) {
-	if (o == 0x130) return 0x100; if (o == 0x134) return 0;
+	if (o == 0x130) return 0x100 | (box_irq(0) ? 0x40 : 0) | (box_irq(1) ? 0x10 : 0); if (o == 0x134) return 0;
 	for (int i = 0; i < 2; i++) { u32 b = 0x110 + i * 0x60, k = o - b; struct Channel *c = &box[i]; if (k < 16) switch (k) { case 0: return c->list; case 4: ac_poll(); return c->civ | c->lvi << 8 | (u32)c->sr << 16; case 8: ac_poll(); return (u32)((c->left * 2) & 0xFFFF) | (u32)((c->civ + 1) & 31) << 16 | (u32)c->cr << 24; } }
 	return o < 0x200 ? ac_reg[o >> 2] : 0;
 }

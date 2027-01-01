@@ -72,6 +72,8 @@ static int cond(int c) {
 	return r ^ (c & 1);
 }
 
+int x86_cond(int c) { flags_sync(); return cond(c) != 0; }
+
 /* ---- numbers of 1, 2 and 4 bytes */
 #define R cpu.r
 static inline u32 ea(const Ins *i) { return (i->base < 8 ? R[i->base] : 0) + (i->index < 8 ? R[i->index] << i->scale : 0) + i->disp + (i->seg == 4 ? cpu.fs : 0); }

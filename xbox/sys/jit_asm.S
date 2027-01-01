@@ -1,0 +1,238 @@
+/* Ways into translated code and out of it, see jit.c. (c) 2026 Pascal Papara. GPL v3 or later.
+ * In translated code: r8 EAX, r9 ECX, r10 EDX, r11 EBX, r12 ESP, r13 EBP, r4 ESI, r5 EDI, r6 the mask of addresses, r14 cpu; r0-r3, r7 are for anything. */
+#include "jit.h"
+#ifdef __linux__
+#define S(x) x
+	/* functions in C expect doubles there */
+#define TO_C mov #8,r1; shll16 r1; lds r1,fpscr
+#define TO_JIT mov #0,r1; shll16 r1; lds r1,fpscr
+#else
+#define S(x) _##x
+#define TO_C
+#define TO_JIT
+#endif
+#define SAVE mov.l r8,@r14; mov.l r9,@(4,r14); mov.l r10,@(8,r14); mov.l r11,@(12,r14); mov.l r12,@(16,r14); mov.l r13,@(20,r14); mov.l r4,@(24,r14); mov.l r5,@(28,r14)
+#define LOAD mov.l @r14,r8; mov.l @(4,r14),r9; mov.l @(8,r14),r10; mov.l @(12,r14),r11; mov.l @(16,r14),r12; mov.l @(20,r14),r13; mov.l @(24,r14),r4; mov.l @(28,r14),r5; mov.l a_mask,r6
+	.text
+	.align 5
+	.globl S(jit_enter), S(jit_link_asm), S(jit_jump), S(jit_leave), S(jit_step), S(jit_cond), S(jit_hle_asm), S(jit_load), S(jit_store), S(jit_call0)
+S(jit_enter):
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	mov.l r12,@-r15
+	mov.l r13,@-r15
+	mov.l r14,@-r15
+	sts.l pr,@-r15
+	fmov.s fr12,@-r15
+	fmov.s fr13,@-r15
+	fmov.s fr14,@-r15
+	fmov.s fr15,@-r15
+	mov.l a_cpu,r14
+	LOAD
+	TO_JIT
+	mov.l @(32,r14),r0
+	bra S(jit_jump)
+	nop
+
+/* r0: the address in the program where it goes on, and nothing else happens now */
+S(jit_leave):
+	mov.l r0,@(32,r14)
+	SAVE
+out:
+	TO_C
+	fmov.s @r15+,fr15
+	fmov.s @r15+,fr14
+	fmov.s @r15+,fr13
+	fmov.s @r15+,fr12
+	lds.l @r15+,pr
+	mov.l @r15+,r14
+	mov.l @r15+,r13
+	mov.l @r15+,r12
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	rts
+	mov.l @r15+,r8
+
+/* r0: a jump to anywhere */
+	.align 5
+S(jit_jump):
+	mov.l @(C_LOOK,r14),r1
+	mov.l a_tmask,r2
+	tst r1,r1
+	mov.l a_table,r3
+	bf S(jit_leave)
+	mov r0,r1
+	shll2 r1
+	shll r1
+	and r2,r1
+	add r3,r1
+	mov.l @r1+,r2
+	cmp/eq r0,r2
+	bf 1f
+	mov.l @r1,r1
+	jmp @r1
+	nop
+1:	mov.l r0,@(32,r14)
+	SAVE
+	TO_C
+	mov.l a_find,r1
+	jsr @r1
+	mov r0,r4
+	mov.l r0,@-r15
+	LOAD
+	TO_JIT
+	mov.l @r15+,r0
+	jmp @r0
+	nop
+
+/* an exit that is not joined with the next block yet; pr tells which */
+	.align 2
+S(jit_link_asm):
+	SAVE
+	sts pr,r4
+	TO_C
+	mov.l a_link,r1
+	jsr @r1
+	nop
+	mov.l r0,@-r15
+	LOAD
+	TO_JIT
+	mov.l @r15+,r0
+	jmp @r0
+	nop
+
+/* r0: an instruction for the interpreter */
+	.align 2
+S(jit_step):
+	sts.l pr,@-r15
+	SAVE
+	mov r0,r4
+	mov.l @(24,r4),r0
+	mov.l r0,@(32,r14)
+	TO_C
+	mov.l a_do,r1
+	jsr @r1
+	nop
+	TO_JIT
+	LOAD
+	mov.l a_bad,r0
+	lds.l @r15+,pr
+	mov.l @r0,r0
+	tst r0,r0
+	bt 1f
+	bra S(jit_leave)
+	mov.l @(32,r14),r0
+1:	rts
+	nop
+
+/* r0: a condition; T: it holds. r0-r2 are lost */
+	.align 2
+S(jit_cond):
+	sts.l pr,@-r15
+	mov.l r3,@-r15
+	mov.l r4,@-r15
+	mov.l r5,@-r15
+	mov.l r7,@-r15
+	TO_C
+	mov.l a_cond,r1
+	jsr @r1
+	mov r0,r4
+	TO_JIT
+	mov #1,r1
+	cmp/eq r1,r0
+	mov.l @r15+,r7
+	mov.l @r15+,r5
+	mov.l @r15+,r4
+	mov.l @r15+,r3
+	lds.l @r15+,pr
+	rts
+	mov.l a_mask,r6
+
+/* r1: a function of C without arguments that looks at the registers of the program */
+	.align 2
+S(jit_call0):
+	sts.l pr,@-r15
+	SAVE
+	mov r1,r2
+	TO_C
+	jsr @r2
+	nop
+	TO_JIT
+	LOAD
+	lds.l @r15+,pr
+	rts
+	nop
+
+/* r0: a function of the kernel was called */
+	.align 2
+S(jit_hle_asm):
+	mov.l r0,@(32,r14)
+	SAVE
+	TO_C
+	mov.l a_hle,r1
+	jsr @r1
+	mov r0,r4
+	TO_JIT
+	LOAD
+	bra S(jit_jump)
+	mov.l @(32,r14),r0
+
+/* 32 bits at any address. r0: where, masked; then the value. r1, r2 are lost */
+	.align 2
+S(jit_load):
+	tst #3,r0
+	bf 1f
+	rts
+	mov.l @r0,r0
+1:	mov.b @r0+,r1
+	mov.b @r0+,r2
+	extu.b r1,r1
+	extu.b r2,r2
+	shll8 r2
+	or r2,r1
+	mov.b @r0+,r2
+	mov.b @r0,r0
+	extu.b r2,r2
+	shll16 r2
+	or r2,r1
+	shll8 r0
+	shll16 r0
+	rts
+	or r1,r0
+/* r0: where, r1: what */
+	.align 2
+S(jit_store):
+	tst #3,r0
+	bf 1f
+	rts
+	mov.l r1,@r0
+1:	mov.b r1,@r0
+	mov r1,r2
+	shlr8 r2
+	add #1,r0
+	mov.b r2,@r0
+	shlr8 r2
+	add #1,r0
+	mov.b r2,@r0
+	shlr8 r2
+	add #1,r0
+	rts
+	mov.b r2,@r0
+
+	.align 2
+a_cpu: .long S(cpu)
+a_mask: .long 0x07FFFFFF
+a_tmask: .long (TABLE-1)*8
+a_table: .long S(jit_table)
+a_find: .long S(jit_find)
+a_link: .long S(jit_link)
+a_do: .long S(jit_one)
+a_bad: .long S(x86_bad)
+a_cond: .long S(x86_cond)
+a_hle: .long S(jit_hle)
+#ifdef __linux__
+	.section .note.GNU-stack,"",%progbits
+#endif

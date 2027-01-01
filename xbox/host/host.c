@@ -94,6 +94,26 @@ int disc_read(u64 at, void *to, u32 n) { if (image_file) { memset(to, 0, n); if 
 static FILE *wav; static u32 sounds; static int peak; static u64 sound_end;
 void sound_out(u32 a, u32 n, u32 rate) { u64 t = now_us(); if (sound_end < t) sound_end = t; sound_end += (u64)n * 1000000 / rate; sounds += n; for (u32 i = 0; i < n * 2; i++) { s16 v = G16(a + i * 2); if (abs(v) > peak) peak = abs(v); if (wav) fwrite(&v, 2, 1, wav); } }
 int sound_left(void) { u64 t = now_us(); return sound_end > t ? (sound_end - t) * 48 / 1000 : 0; }
+
+/* ---- voices, mixed in software; the reference for what the AICA gets */
+#include "../sys/voice.h"
+static short ad_[VOICES][2][64]; static u32 ad_block[VOICES];
+void voice_start(int v) { ad_block[v] = ~0u; } void voice_change(int v) { (void)v; } void voice_stop(int v) { (void)v; }
+static int one_sample(int n, u32 i, int c) {
+	Voice *v = &voice[n]; u32 k = i * v->channels + c;
+	switch (v->format) { case V_U8: return (G8(voice_page(v->base + k)) - 128) << 8; case V_S16: return (s16)G16(voice_page(v->base + k * 2)); case V_S24: case V_S32: return (s16)G16(voice_page(v->base + k * 4 + 2)); }
+	static const int step[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+	static const int add[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+	u32 b = i / 64; if (ad_block[n] != b) { ad_block[n] = b; u32 at = v->base + b * 36 * v->channels; for (int ch = 0; ch < v->channels; ch++) { u32 h = G32(voice_page(at + ch * 4)); int p = (s16)h, x = h >> 16 & 127; if (x > 88) x = 88;
+		for (int s = 0; s < 64; s++) { u32 w = at + 4 * v->channels + (s / 8 * v->channels + ch) * 4 + s % 8 / 2; int q = G8(voice_page(w)) >> (s & 1) * 4 & 15, st = step[x], d = st >> 3; if (q & 4) d += st; if (q & 2) d += st >> 1; if (q & 1) d += st >> 2; p += q & 8 ? -d : d; p = p < -32768 ? -32768 : p > 32767 ? 32767 : p; x += add[q & 7]; x = x < 0 ? 0 : x > 88 ? 88 : x; ad_[n][ch][s] = p; } } }
+	return ad_[n][c][i & 63];
+}
+void voice_mix(u32 n) {
+	static int mix[4800][2]; if (n > 4800) n = 4800; memset(mix, 0, sizeof mix);
+	for (int i = 0; i < VOICES; i++) { Voice *v = &voice[i]; if (!v->on || v->paused || (v->stream && v->at >= v->to)) continue; u64 p = (u64)v->at << 16 | v->rest;
+		for (u32 k = 0; k < n; k++, p += v->step) { u32 at = p >> 16; if (at > v->to) { if (v->loop && !v->stream && v->to >= v->from) at = v->from + (at - v->to - 1) % (v->to - v->from + 1); else break; } int l = one_sample(i, at, 0), r = v->channels == 2 ? one_sample(i, at, 1) : l; mix[k][0] += l * v->left >> 8; mix[k][1] += r * v->right >> 8; } ad_block[i] = ~0u; }
+	for (u32 k = 0; k < n; k++) for (int c = 0; c < 2; c++) { int x = mix[k][c]; s16 o = x < -32768 ? -32768 : x > 32767 ? 32767 : x; if (abs(o) > peak) peak = abs(o); if (wav) fwrite(&o, 2, 1, wav); } sounds += n;
+}
 static const char *shots = "", *out = ".", *keys = ""; static u64 until; static u64 next_pic; static int pics;
 static void look_keys(u64 ms) {
 	struct Pad *p = &pad[0]; p->buttons = 0; memset(p->analog, 0, 8); p->lx = p->ly = p->rx = p->ry = 0;
@@ -123,7 +143,7 @@ static void put32(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] 
 static void wrap(const u8 *x, u32 n) { image_size = (40 * 2048ull + n + 4095) & ~2047ull; image = calloc(1, image_size); memcpy(image + 0x10000, "MICROSOFT*XBOX*MEDIA", 20); put32(image + 0x10014, 33); put32(image + 0x10018, 2048); memcpy(image + 0x107EC, "MICROSOFT*XBOX*MEDIA", 20); u8 *d = image + 33 * 2048; memset(d, 255, 2048); put32(d, 0); put32(d + 4, 40); put32(d + 8, n); d[12] = 0x20; d[13] = 11; memcpy(d + 14, "default.xbe", 11); memcpy(image + 40 * 2048, x, n); }
 int main(int argc, char **argv) {
 	setvbuf(stderr, NULL, _IOLBF, 4096); const char *name = NULL, *memory = NULL; double secs = 5;
-	for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-t")) secs = atof(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i]; else if (!strcmp(argv[i], "-v")) verbose = 1; else if (!strcmp(argv[i], "-vv")) verbose = 2; else if (!strcmp(argv[i], "-m")) mips = atoi(argv[++i]); else if (!strcmp(argv[i], "-M")) memory = argv[++i]; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else name = argv[i]; }
+	for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-t")) secs = atof(argv[++i]); else if (!strcmp(argv[i], "-s")) shots = argv[++i]; else if (!strcmp(argv[i], "-o")) out = argv[++i]; else if (!strcmp(argv[i], "-k")) keys = argv[++i]; else if (!strcmp(argv[i], "-v")) verbose = 1; else if (!strcmp(argv[i], "-vv")) verbose = 2; else if (!strcmp(argv[i], "-vvv")) verbose = 3; else if (!strcmp(argv[i], "-m")) mips = atoi(argv[++i]); else if (!strcmp(argv[i], "-M")) memory = argv[++i]; else if (!strcmp(argv[i], "-w")) wav = fopen(argv[++i], "wb"); else name = argv[i]; }
 	FILE *f = name ? fopen(name, "rb") : NULL; if (!f) die("no program"); u8 m[4] = { 0 }; if (fread(m, 1, 4, f) != 4) die("empty"); fseeko(f, 0, SEEK_END); image_size = ftello(f); rewind(f);
 	if (!memcmp(m, "XBEH", 4)) { u8 *x = malloc(image_size); u32 n = image_size; if (fread(x, 1, n, f) != n) die("cannot read"); wrap(x, n); } else image_file = f;
 #ifdef FLAT
