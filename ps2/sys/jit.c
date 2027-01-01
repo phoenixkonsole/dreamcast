@@ -37,7 +37,7 @@ static Block *blocks; static int nblocks; static u16 heads[2048]; static u16 *co
 #define HEAD(pc, m) (((pc) >> 2 ^ (pc) >> 13 ^ (m) << 10) & 2047)
 static u8 slow_at[65536];                           /* by address of the instruction: this access was none to memory */
 #define SLOW(pc) slow_at[(pc) >> 5 & 65535]
-struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
+struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 static jmp_buf too_long;
 
 /* ---- what is known while a block is translated */
@@ -128,7 +128,7 @@ static void flush_lits(void) {
 	u32 *place[128]; align4();
 	for (int i = 0; i < nlit; i++) {
 		int k = 0; while (k < i && lit[k].v != lit[i].v) k++; if (k < i) place[i] = place[k]; else { place[i] = (u32 *)o; word(lit[i].v); }
-		*lit[i].at |= ((uintptr_t)place[i] - (((uintptr_t)lit[i].at + 4) & ~3u)) >> 2;
+		const u32 d = ((uintptr_t)place[i] - (((uintptr_t)lit[i].at + 4) & ~3u)) >> 2; if (d > 255) longjmp(too_long, 2); *lit[i].at |= d;
 	}
 	nlit = 0;
 }
@@ -322,7 +322,7 @@ static int soon_again(int i, int rs) { for (int n = i + 1; n < i + 3 && n < nins
 /* the address for 'span' bytes from rs + k on: a register, and what has to be added (0 to 60) */
 static int address(int i, int rs, s32 k, int span, int any, int *d) {
 	(void)i; if (is_const(rs)) { k += value(rs); rs = 0; }
-	u32 more = (u32)(k - base_k); if (base_reg == rs && more <= (any ? 64u - span : 0)) { *d = more; return 3; }
+	u32 more = (u32)(k - base_k); if (base_reg == rs && more <= (any ? 64u - span : 0) && !(more & 3)) { *d = more; return 3; }
 	if (rs) {
 		int h = host[rs]; if (h >= 0) { use(rs, h); if (k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { *d = k; return h; } }
 		if (h < 0) { lo_load(rs, 3); if (k >= 0 && k <= (any ? 64 - span : 0) && !(any && k & 3)) { base_reg = rs; base_k = 0; *d = k; return 3; } h = 3; }
@@ -613,7 +613,7 @@ static u16 *build(u32 pc, int most) {
 			room(110); if (to == loop_pc && loop_pc && !(q.wide & ~1u)) { const_out(); loop_back(); } else leave(to, c == 3 ? DEAD_CALL : 0); ended = 1; break;
 		}
 		/* a condition. What lies behind the jump is done before it, where that makes no difference */
-		const int maybe = (c >= 20 && c < 24) || ((c == 1 || c == 17) && op >> 17 & 1), link = c == 1 && op >> 20 & 1; const int free_ = !maybe && !(s->w & n->r) && !(c == 17 && s->op >> 26 == 17 && (s->op >> 21 & 31) >= 6); int want;
+		const int maybe = (c >= 20 && c < 24) || ((c == 1 || c == 17) && op >> 17 & 1), link = c == 1 && op >> 20 & 1; const int free_ = !maybe && !(s->w & n->r & ~1u) && !(c == 17 && s->op >> 26 == 17 && (s->op >> 21 & 31) >= 6); int want;
 		q.cycles += maybe ? 1 : 2;
 		if (link) { want = condition(i); if (want < 2) { MOVT(0); GST(C_PC); } set_const(31, back); if (want < 2) { if (!maybe) translate(i + 1); GLD(C_PC); TST(0, 0); want = !want; } else if (!maybe) translate(i + 1); }
 		else if (maybe) want = condition(i);
@@ -645,7 +645,7 @@ static u32 sum_of(const Block *b) { u32 v = 0; for (int p = 0; p < b->parts; p++
 /* a block from pc on; NULL: no more space */
 static Block *make(u32 pc) {
 	static int most; static u16 *from; most = MOST; from = o; if (nblocks == BLOCKS) { full = 1; return NULL; }
-	while (setjmp(too_long)) { o = from; most = most * 2 / 3; if (most < 4) fatal("no translation of %08X", pc); }
+	while (setjmp(too_long)) { o = from; jit_stats.again++; most = most * 2 / 3; if (most < 4) fatal("no translation of %08X", pc); }
 	watch_pc = 0; u16 *c = build(pc, most); if (!c) { o = from; return NULL; }
 	Block *b = &blocks[nblocks]; b->pc = pc; b->code = c; b->mode = wide_mode; b->way = way_out - c; b->parts = 0;
 	for (int i = 0, n; i < nins; i += n) { for (n = 1; i + n < nins && ins[i + n].pc == ins[i].pc + n * 4; n++) ; b->part[b->parts].at = ins[i].pc >> 2; b->part[b->parts++].n = n; }

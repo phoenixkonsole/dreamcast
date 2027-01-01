@@ -7,7 +7,7 @@
 #include <math.h>
 #include <sys/mman.h>
 #include "../sys/ps2.h"
-int talk; struct Stats stats; Vu vu[2]; extern int jit_exact; int jit_start(void); u16 *jit_dump(int *n); extern struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
+int talk; struct Stats stats; Vu vu[2]; extern int jit_exact; int jit_start(void); u16 *jit_dump(int *n); extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats;
 void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); va_end(a); } void fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); exit(2); }
 void kernel_syscall(void) { cpu.lo[2] = 7; cpu.hi[2] = 0; } u64 now(void) { return 5; } void cop2_op(u32 op) { (void)op; }
 static u32 dev[4]; u32 io_read(u32 a) { return dev[a >> 2 & 3]; } void io_write(u32 a, u32 v) { dev[a >> 2 & 3] = v; } u64 io_read64(u32 a) { return io_read(a); } void io_write64(u32 a, u64 v) { io_write(a, v); io_write(a + 4, v >> 32); } void io_write128(u32 a, const u32 *v) { for (int i = 0; i < 4; i++) io_write(a + i * 4, v[i]); }
@@ -33,8 +33,8 @@ static u32 plain(void) {
 	case 6: rs = rt = 0; return R3(rnd(2) ? 16 : 18); case 7: rt = rd = 0; return R3(rnd(2) ? 17 : 19);
 	case 8: case 9: return (8 + rnd(8)) << 26 | rs << 21 | rt << 16 | im; case 10: return 25u << 26 | rs << 21 | rt << 16 | im;
 	case 11: return 15u << 26 | rt << 16 | im;
-	case 12: { static const u8 o[] = { 32, 33, 35, 36, 37, 39, 55, 30, 34, 38, 26, 27 }; u32 k = o[rnd(12)]; if (k == 30) off &= ~15; if (k == 34 || k == 38 || k == 26 || k == 27) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
-	case 13: case 14: { static const u8 o[] = { 40, 41, 43, 63, 31, 42, 46, 44, 45 }; u32 k = o[rnd(9)]; if (k == 31) off &= ~15; if (k == 42 || k == 46 || k == 44 || k == 45) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
+	case 12: { static const u8 o[] = { 32, 33, 35, 36, 37, 39, 55, 30, 34, 38, 26, 27 }; u32 k = o[rnd(12)]; if (k == 30) off &= ~15; if (k == 32 || k == 36) off += rnd(8); if (k == 33 || k == 37) off += rnd(4) * 2; if (k == 35) off += rnd(2) * 4; if (k == 34 || k == 38 || k == 26 || k == 27) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
+	case 13: case 14: { static const u8 o[] = { 40, 41, 43, 63, 31, 42, 46, 44, 45 }; u32 k = o[rnd(9)]; if (k == 31) off &= ~15; if (k == 40) off += rnd(8); if (k == 41) off += rnd(4) * 2; if (k == 43) off += rnd(2) * 4; if (k == 42 || k == 46 || k == 44 || k == 45) off += rnd(8); return k << 26 | base << 21 | rt << 16 | (off & 0xFFFF); }
 	case 15: { static const u32 f[] = { 41 | 18 << 6, 9 | 14 << 6, 41 | 14 << 6, 8 | 18 << 6, 9 | 18 << 6, 40 | 18 << 6, 0, 1, 24, 25, 16, 18, 4, 9 | 8 << 6, 9 | 9 << 6, 8, 48, 48 | 1 << 6, 41 | 8 << 6, 41 | 9 << 6, 60 | 3 << 6, 41 | 19 << 6 }; u32 k = f[rnd(22)]; if (k == (41 | 18 << 6) && rnd(2)) rt = 0; return 28u << 26 | R3(k); }
 	case 16: return 28u << 26 | R3(rnd(2) ? 17 : 19); case 17: return (rnd(2) ? 35u : 43u) << 26 | 20 << 21 | rt << 16 | (rnd(4) * 4);      /* a device */
 	case 18: { u32 k = rd ? rd : 2; rt = rs; c[0] = k << 11 | rt << 16 | 60; c++; return k << 11 | k << 16 | sa << 6 | (rnd(2) ? 63 : 62); }
