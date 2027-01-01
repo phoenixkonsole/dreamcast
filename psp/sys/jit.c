@@ -3,7 +3,7 @@
  * Memory of the PSP lies at its own addresses (see psp.h), so an access is one instruction and nothing is checked.
  *
  * A block follows the program over jumps that are not taken and over fixed ones. The registers it uses most have a place in r4-r11 (fr4-fr15)
- * for the whole block; a loop to its beginning stays in registers. Values that are known (lui, ori, addiu) are calculated here. Ways out of
+ * for the whole block; a loop to its beginning stays in registers, and so does a jump over a few instructions (see join()). Values that are known (lui, ori, addiu) are calculated here. Ways out of
  * a block stand behind it. They jump to where a word says: joining two blocks changes this word and no code.
  *
  * The program says when it has changed code; when a block is not what it was, or the space is full, all of them are thrown away.
@@ -41,10 +41,10 @@ static u32 generation;
 /* ---- what is known while a block is translated */
 typedef struct { u32 in, dirty, konst, fin, fdirty, r3k; s16 t_reg; u8 r3, fcc, mac, pfx; u32 vs, vt, vd; u32 val[32]; } State;     /* fcc: 1: only T has it. mac: 1: only MACL/MACH have lo/hi, 2: memory too. pfx: 1: prefixes are known, 2: and not in memory */
 static State q, head; static s8 host[32], fhost[32]; static u32 allocated, fallocated, ever, fever; static int loop, failed;
-static struct Ins { u32 pc, op, to; u8 kind, taken; } ins[MOST + 2]; static int nins; static u32 end_pc; static int end_kind;
+static struct Ins { u32 pc, op, to; u8 kind, join, slot, meets; } ins[MOST + 2]; static int nins; static u32 end_pc; static int end_kind;
 enum { K_PLAIN, K_COND, K_LOOP, K_FOLLOW, K_GUARD, K_JUMP, K_REG, K_SYS, K_STEP, K_NATIVE };
-typedef struct { State s; u16 *from; u32 delay, to, pc; int has_delay, n, sense, far, back; } Way;
-static Way ways[MOST]; static int nways; static u8 far_way[MOST], skip_far;
+typedef struct { State s, after; u16 *from, *at; u32 delay, to, pc; int has_delay, n, sense, far, back, join; } Way;      /* join: it goes to this instruction of the block, which has its code there: at; after: and this state */
+static Way ways[MOST]; static int nways; static u8 far_way[MOST], skip_far, no_joins;
 
 #define E(x) (*o++ = (u16)(x))
 #define NM(c, n, m) E((c) | (n) << 8 | (m) << 4)
@@ -174,10 +174,30 @@ static void home_everything(void) { if (q.fcc) t_gone(); mac_home(); pfx_home();
 static u32 op_sum(u32 pc, int n) { u32 h = n; for (int i = 0; i < n; i++) h = (h << 7 | h >> 25) * 5 + M32(pc + i * 4); return h; }
 static int fcc_dead(u32 pc) { for (int i = 0; i < 10; i++, pc += 4) { if (!good(pc)) return 0; u32 op = M32(pc), h = op >> 26; if (h == 17 && (op >> 21 & 31) == 16 && (op & 63) >= 48) return 1; if (h == 3 || (h == 0 && (op & 63) == 8)) return 1; if (h == 2 || (h >= 4 && h < 8) || h == 1 || (h == 0 && (op & 63) == 9) || (h >= 20 && h < 24) || ((h == 17 || h == 18) && (op >> 21 & 31) == 8)) return 0; } return 0; }
 
+static int writes(u32 op);
+/* registers that get a new value at this place before anybody has looked at the old one */
+static u32 dead_at(u32 pc, u32 *fdead) {
+	u32 live = 1, dead = 0, fl = 0, fd_ = 0; int slot = 0;
+	for (int i = 0; i < 24; i++, pc += 4) {
+		if (!good(pc)) break; u32 op = M32(pc), h = op >> 26, s = op >> 21 & 31, t = op >> 16 & 31, d = op >> 11 & 31, a = op >> 6 & 31, k = op & 63, u = 1u << s | 1u << t, fu = 0, fw = 0; int w = 0, jump = 0;
+		if (h == 0) { if (k == 12 || k == 13) break; if (k == 8 || k == 9) { jump = 1; w = k == 9 ? d : 0; } else w = writes(op); if (k == 10 || k == 11) u |= 1u << d; }
+		else if (h >= 8 && h < 16) { u = 1u << s; w = t; }
+		else if (h == 32 || h == 33 || h == 35 || h == 36 || h == 37) { u = 1u << s; w = t; }
+		else if (h == 40 || h == 41 || h == 43 || h == 34 || h == 38 || h == 42 || h == 46 || h == 47) ;
+		else if (h == 49) { u = 1u << s; fw = 1u << t; } else if (h == 57) { u = 1u << s; fu = 1u << t; }
+		else if (h == 17 && s == 0) { u = 0; w = t; fu = 1u << d; } else if (h == 17 && s == 4) fw = 1u << d; else if (h == 17 && (s == 16 || s == 20)) { u = 0; fu = 1u << d | (s == 16 ? 1u << t : 0); fw = k < 48 ? 1u << a : 0; }
+		else if (h == 31 && (k == 0 || k == 4)) { u = 1u << s | (k == 4 ? 1u << t : 0); w = t; } else if (h == 31 && k == 32) w = d;
+		else if (h == 2) { u = 0; jump = 1; } else if (h == 3) { u = 0; w = 31; jump = 1; } else if (h == 1 || h == 4 || h == 5 || h == 6 || h == 7 || (h == 17 && s == 8)) { if (h == 17) u = 0; else if (h == 1) { if (t & 16) break; u = 1u << s; } jump = 1; if (h == 17 ? t & 2 : h == 1 ? t & 2 : 0) jump = 2; } else if (h >= 20 && h < 24) jump = 2;
+		else break;
+		live |= u & ~dead; fl |= fu & ~fd_; dead |= w > 0 && w < 32 ? 1u << w & ~live : 0; fd_ |= fw & ~fl; if (slot || jump == 2) break; slot = jump;
+	}
+	*fdead = fd_; return dead;
+}
+
 /* ---- ways out */
 static void count(int n) { while (n > 127) { ADDI(-127, 12); n -= 127; } if (n) ADDI(-n, 12); }
 static void leave_to(u32 pc, int n, int back) {
-	if (q.fcc && fcc_dead(pc)) q.fcc = 0; home_everything(); count(n); u16 *a = o; E(0xC700); E(0x6102); if (back) { CMPPL(12); BT(0); LD(8, 0, 1); } JMP(1); NOP(); lits_out(); if ((uintptr_t)o & 2) NOP();
+	if (q.fcc && fcc_dead(pc)) q.fcc = 0; u32 f, d_ = dead_at(pc, &f); q.dirty &= ~d_; q.fdirty &= ~f; home_everything(); count(n); u16 *a = o; E(0xC700); E(0x6102); if (back) { CMPPL(12); BT(0); LD(8, 0, 1); } JMP(1); NOP(); lits_out(); if ((uintptr_t)o & 2) NOP();
 	int d = ((uintptr_t)o - (((uintptr_t)a + 4) & ~3)) >> 2; if (d > 255) failed = 2; *a |= d & 255; u32 *p = (u32 *)o; p[0] = (u32)(uintptr_t)jit_unlinked; p[1] = pc; p[2] = (u32)(uintptr_t)jit_out; o += back ? 6 : 4;
 }
 static void jump_to(const void *f) { lit((u32)(uintptr_t)f, 1); JMP(1); NOP(); lits_out(); }
@@ -379,14 +399,34 @@ static int condition(u32 op) {
 static int writes(u32 op) {                         /* register the instruction changes, 0: none, 32: who knows */
 	int h = op >> 26; if (!op) return 0; if (h == 0) { int f = op & 63; return f == 24 || f == 25 || f == 26 || f == 27 || f == 17 || f == 19 || f == 28 || f == 29 || f == 46 || f == 47 ? 0 : rd; } if (h >= 8 && h < 16) return rt; if (h == 17) return rs == 0 || rs == 2 ? rt : rs == 16 && (op & 63) >= 48 ? 32 : 0; if (h == 31) return (op & 63) == 32 ? rd : rt; if (h >= 32 && h < 39) return rt; if (h == 40 || h == 41 || h == 43 || h == 42 || h == 46 || h == 49 || h == 57 || h == 47) return 0; return 32;
 }
-static void way_out(int sense, u32 delay, int has_delay, u32 to, u32 pc, int n) {      /* if T is sense: to there. Written later */
-	if (nways == MOST) { failed = 2; return; } Way *w = &ways[nways]; w->s = q; w->delay = delay; w->has_delay = has_delay; w->to = to; w->pc = pc; w->n = n; w->sense = sense; w->far = far_way[nways]; w->back = to <= pc; nways++;
-	if (w->far) { if (sense) BF(1); else BT(1); w->from = o; E(0xA000); NOP(); } else { w->from = o; E(sense ? 0x8900 : 0x8B00); }
+static void way_out(int sense, u32 delay, int has_delay, u32 to, u32 pc, int n) {      /* if T is sense (2: always): to there. Written later */
+	if (nways == MOST) { failed = 2; return; } Way *w = &ways[nways]; w->s = q; w->delay = delay; w->has_delay = has_delay; w->to = to; w->pc = pc; w->n = n; w->sense = sense; w->far = far_way[nways]; w->back = to <= pc; w->join = 0; w->at = NULL; nways++;
+	if (sense == 2) { w->far = 1; w->from = o; E(0xA000); NOP(); } else if (w->far) { if (sense) BF(1); else BT(1); w->from = o; E(0xA000); NOP(); } else { w->from = o; E(sense ? 0x8900 : 0x8B00); }
+}
+/* ---- a jump forward that stays in the block. Where both ways meet, all registers have to lie in the same places */
+static void become(const State *m) {                /* from q to this state */
+	if (!m->fcc) t_gone(); q.t_reg = -1; if (q.mac == 1 && m->mac != 1) mac_home(); q.mac = m->mac; if (q.pfx == 2 && m->pfx != 2) pfx_home(); q.pfx = m->pfx;
+	home_all(~m->dirty, ~m->fdirty); u32 b = m->in & ~q.in; while (b) { int r = __builtin_ctz(b); b &= b - 1; src(r, 1); } b = m->fin & ~q.fin; while (b) { int f = __builtin_ctz(b); b &= b - 1; fsrc(f, 0); }
+}
+static void meet(State *m, const State *s) {        /* m: what is true for it and for s */
+	u32 k = m->konst & s->konst, x = k; while (x) { int r = __builtin_ctz(x); x &= x - 1; if (m->val[r] != s->val[r]) k &= ~(1u << r); }
+	u32 in = m->in & s->in; for (int r = 1; r < 32; r++) { u32 b = 1u << r; if (host[r] >= 0 && !(k & b) && !(in & b) && ((m->in | m->konst | s->in) & b)) in |= b; }
+	m->dirty = (m->dirty | s->dirty) & (in | k); m->in = in; m->konst = k; m->fin |= s->fin; m->fdirty |= s->fdirty;
+	m->mac = m->mac == s->mac ? m->mac : m->mac && s->mac ? 2 : 0; if (m->pfx != s->pfx || (m->pfx && (m->vs != s->vs || m->vt != s->vt || m->vd != s->vd))) m->pfx = 0; if (m->r3 != s->r3 || m->r3k != s->r3k) m->r3 = 0;
+}
+static void join(int i, u32 pc) {
+	int dead = fcc_dead(pc); if (dead) q.fcc = 0; State m = q; m.fcc = 0; m.t_reg = -1; for (int k = 0; k < nways; k++) if (ways[k].join == i) meet(&m, &ways[k].after);
+	become(&m); m.fcc = 0; u16 *here = o; int l = nlits;
+	for (int k = 0; k < nways; k++) {
+		Way *w = &ways[k]; if (w->join != i) continue; int d = here - w->from - 2; q = w->s; if (w->has_delay) plain(w->delay); if (dead) q.fcc = 0; become(&m); int none = o == here; o = here; nlits = l;
+		if (none && (w->far ? d <= 2040 : d <= 127)) { *w->from |= d & (w->far ? 0xFFF : 255); w->join = -1; } else { if (dead) w->s.fcc = 0; w->at = here; w->after = m; }
+	}
+	q = m;
 }
 static void ways_write(void) {
 	for (int i = 0; i < nways; i++) {
-		Way *w = &ways[i]; lits_soon(); int d = o - w->from - 2; if (w->far) { if (d > 2040) failed = 2; *w->from |= d & 0xFFF; } else { if (d > 127) { far_way[i] = 1; if (!failed) failed = 1; } *w->from |= d & 255; }
-		q = w->s; if (w->has_delay) plain(w->delay); leave_to(w->to, w->n, w->back);
+		Way *w = &ways[i]; if (w->join < 0) continue; lits_soon(); int d = o - w->from - 2; if (w->far) { if (d > 2040) failed = 2; *w->from |= d & 0xFFF; } else { if (d > 127) { far_way[i] = 1; if (!failed) failed = 1; } *w->from |= d & 255; }
+		q = w->s; if (w->has_delay) plain(w->delay); if (w->join) { become(&w->after); d = w->at - o - 2; if (d < -2040) failed = 2; E(0xA000 | (d & 0xFFF)); NOP(); continue; } leave_to(w->to, w->n, w->back);
 	}
 }
 
@@ -426,25 +466,29 @@ static void collect(u32 start, int most, Block *b) {
 ready:
 	b->parts = parts; for (int i = 0; i < parts; i++) b->part[i] = (part[i].pc & 0x0FFFFFFF) >> 2 | (u32)part[i].n << 26;
 }
-static void use_of(u32 op, int *u, int *f) {        /* only to choose those with a place */
-	int h = op >> 26; if (!op) return; if (h == 0) { u[rs]++; u[rt]++; u[rd]++; } else if (h == 17) { if (rs == 0 || rs == 4) { u[rt]++; f[fs]++; } else if (rs == 16) { f[fs]++; f[ft]++; f[fd]++; } else if (rs == 20) { f[fs]++; f[fd]++; } } else if (h == 49 || h == 57) { u[rs]++; f[ft]++; } else if (h == 50 || h == 54 || h == 58 || h == 62 || h == 53 || h == 61) u[rs]++; else if (h == 18 && rs != 8) u[rt]++; else if (h == 31) { u[rs]++; u[rt]++; u[rd] += (op & 63) == 32; } else if (h < 48 && h != 2 && h != 3 && h != 18) { u[rs]++; if (h != 1) u[rt]++; }
+static void use_of(u32 op, int *u, int *f, int n) {        /* only to choose those with a place */
+	int h = op >> 26; if (!op) return; if (h == 0) { u[rs] += n; u[rt] += n; u[rd] += n; } else if (h == 17) { if (rs == 0 || rs == 4) { u[rt] += n; f[fs] += n; } else if (rs == 16) { f[fs] += n; f[ft] += n; f[fd] += n; } else if (rs == 20) { f[fs] += n; f[fd] += n; } } else if (h == 49 || h == 57) { u[rs] += n; f[ft] += n; } else if (h == 50 || h == 54 || h == 58 || h == 62 || h == 53 || h == 61) u[rs] += n; else if (h == 18 && rs != 8) u[rt] += n; else if (h == 31) { u[rs] += n; u[rt] += n; u[rd] += (op & 63) == 32 ? n : 0; } else if (h < 48 && h != 2 && h != 3 && h != 18) { u[rs] += n; if (h != 1) u[rt] += n; }
 }
 static void choose(void) {
-	int u[32] = { 0 }, f[32] = { 0 }; for (int i = 0; i < nins; i++) use_of(ins[i].op, u, f); memset(host, -1, sizeof host); memset(fhost, -1, sizeof fhost); allocated = fallocated = 0; u[0] = 0;
+	int u[32] = { 0 }, f[32] = { 0 }; int end = -1; for (int i = 0; i < nins; i++) if (ins[i].kind == K_LOOP) end = i + 1; for (int i = 0; i < nins; i++) use_of(ins[i].op, u, f, i <= end ? 8 : 1); memset(host, -1, sizeof host); memset(fhost, -1, sizeof fhost); allocated = fallocated = 0; u[0] = 0;
 	int places_ = 12; for (int i = 0; i < nins; i++) { int h = ins[i].op >> 26; if (h == 24 || h == 25 || h == 27 || h == 52 || h == 60) places_ = 4; }
 	static const s8 order[8] = { 8, 9, 10, 11, 7, 6, 5, 4 };
 	for (int k = 0; k < 8; k++) { int b = 0; for (int r = 1; r < 32; r++) if (u[r] > u[b]) b = r; if (u[b] < 2) break; u[b] = 0; host[b] = order[k]; allocated |= 1u << b; }
 	for (int k = 0; k < places_; k++) { int b = -1, m = 0; for (int r = 0; r < 32; r++) if (f[r] > m) m = f[b = r]; if (b < 0) break; f[b] = 0; fhost[b] = 15 - k; fallocated |= 1u << b; }
 }
 static int ends_early;
+static void find_joins(void) {
+	for (int i = 0; i < nins; i++) { ins[i].join = ins[i].meets = 0; ins[i].slot = i && !ins[i - 1].slot && ins[i - 1].kind != K_PLAIN && ins[i - 1].kind != K_SYS; }
+	if (!no_joins) for (int i = 0; i < nins; i++) if (ins[i].kind == K_COND && ins[i].to > ins[i].pc + 4) for (int k = i + 2; k < nins; k++) if (ins[k].pc == ins[i].to) { if (!ins[k].slot) { ins[k].join = 1; ins[i].meets = k; } break; }
+}
 static void write_block(u32 start) {
 	nlits = nways = 0; failed = 0; ends_early = 0; memset(&q, 0, sizeof q); q.t_reg = -1; q.pfx = good(start - 4) && (M32(start - 4) >> 26) != 55; q.vs = q.vt = 0xE4; u16 *again = NULL;
 	if (loop) { for (int r = 1; r < 32; r++) if (allocated >> r & 1) src(r, 1); for (int f = 0; f < 32; f++) if (fallocated >> f & 1) fsrc(f, 0); q.dirty = ever & allocated; q.fdirty = fever & fallocated; head = q; if ((uintptr_t)o & 2) NOP(); again = o; }
 	for (int i = 0; i < nins && !ends_early; i++) {
-		u32 op = ins[i].op, pc = ins[i].pc, delay = ins[i + 1].op; int n = i + 2; lits_soon();
+		u32 op = ins[i].op, pc = ins[i].pc, delay = ins[i + 1].op; int n = i + 2; lits_soon(); if (ins[i].join) join(i, pc);
 		switch (ins[i].kind) {
 		case K_PLAIN:
-			if (i + 1 < nins && ins[i + 1].kind == K_PLAIN && ins[i + 1].pc == pc + 4 && in_halves(op, delay)) { i++; break; }
+			if (i + 1 < nins && ins[i + 1].kind == K_PLAIN && ins[i + 1].pc == pc + 4 && !ins[i + 1].join && in_halves(op, delay)) { i++; break; }
 			plain(op); break;
 		case K_SYS: home_everything(); number(pc + 4, 1); other_st(1, C_PC); count(i + 1); lit(op >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return;
 		case K_FOLLOW: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); break;
@@ -459,27 +503,30 @@ static void write_block(u32 start) {
 		case K_LOOP: {
 			i++; int h = op >> 26, always = h == 2 || ((h == 4 || h == 20) && rs == rt), likely_ = h >= 20 || ((h == 1 || h == 17 || h == 18) && rt & 2), c = always ? 2 : condition(op); u16 *skip = NULL;
 			State was = q; if (c == 3) { if (!likely_) plain(delay); break; } if (c < 2) { if (skip_far) { if (c) BT(1); else BF(1); skip = o; E(0); NOP(); } else { skip = o; E(0); } }
-			if (c < 2 || always) was = q; plain(delay); to_head(); count(n); CMPPL(12); { State keep = q; q = head; way_out(0, 0, 0, start, pc, 0); q = keep; } int d = again - o - 2; if (d < -2040) failed = 2; E(0xA000 | (d & 0xFFF)); NOP(); lits_out();
+			if (c < 2 || always) was = q; plain(delay); to_head(); count(n); CMPPL(12); int d; { State keep = q; q = head; d = again - o - 2; if (d >= -128) { BT(d); way_out(2, 0, 0, start, pc, 0); } else { way_out(0, 0, 0, start, pc, 0); d = again - o - 2; if (d < -2040) failed = 2; E(0xA000 | (d & 0xFFF)); NOP(); } q = keep; } lits_out();
 			if (c == 2) { ends_early = 1; break; } d = o - skip - 2; if (skip_far) *skip = 0xA000 | (d & 0xFFF); else { if (d > 127) { skip_far = 1; if (!failed) failed = 1; } *skip = (c ? 0x8B00 : 0x8900) | (d & 255); } q = was; if (!likely_) plain(delay); break; }
 		case K_COND: {
 			i++; int h = op >> 26, likely_ = h >= 20 || ((h == 1 || h == 17 || h == 18) && rt & 2), w = writes(delay), after = 0;
 			if (!likely_ && delay && w != 32 && !(h < 17 && w && (w == rs || w == rt)) && !(h == 17 && q.fcc) && !(h < 8 && q.t_reg > 0 && (q.t_reg == rs || q.t_reg == rt)) && h != 18) { plain(delay); delay = 0; }
 			int c = condition(op); (void)after;
-			if (c == 2) { plain(delay); leave_to(ins[i - 1].to, n, ins[i - 1].to <= pc); ends_early = 1; break; } if (c == 3) { if (!likely_) plain(delay); break; }
-			way_out(c, delay, 1, ins[i - 1].to, pc, n); if (!likely_) plain(delay); break; }
+			int k = ins[i - 1].meets; u32 to = ins[i - 1].to;
+			if (c == 2) { plain(delay); leave_to(to, n, to <= pc); ends_early = 1; break; } if (c == 3) { if (!likely_) plain(delay); break; }
+			way_out(c, delay, 1, to, pc, n);
+			if (k && !failed) { Way *w = &ways[nways - 1]; u16 *was = o; int l = nlits; State keep = q; plain(delay); w->after = q; w->join = k; q = keep; o = was; nlits = l; }
+			if (!likely_) plain(delay); break; }
 		}
 	}
-	if (ends_early) return;
+	if (ends_early) { for (int i = 0; i < nways; i++) if (ways[i].join > 0 && !ways[i].at) { no_joins = 1; if (failed != 2) failed = 1; find_joins(); return; } return; }
 	if (end_kind == K_STEP) { home_everything(); count(nins); number(end_pc, 0); jump_to(jit_step); } else leave_to(end_pc, nins, 0);
 }
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 static void flush_all(void) { nblocks = 1; memset(heads, 0, sizeof heads); memset(jit_table, 0, sizeof jit_table); o = code_base; generation++; jit_stats.flushes++; }
 static const void *translate(u32 pc) {
-	if (nblocks == BLOCKS || o + 8192 > code_end) flush_all(); Block *b = &blocks[nblocks]; int most = MOST; u16 *at = (u16 *)(((uintptr_t)o + 7) & ~(uintptr_t)7); ever = fever = skip_far = 0; memset(far_way, 0, sizeof far_way);
-	collect(pc, most, b); choose();
+	if (nblocks == BLOCKS || o + 8192 > code_end) flush_all(); Block *b = &blocks[nblocks]; int most = MOST; u16 *at = (u16 *)(((uintptr_t)o + 7) & ~(uintptr_t)7); ever = fever = skip_far = no_joins = 0; memset(far_way, 0, sizeof far_way);
+	collect(pc, most, b); find_joins(); choose();
 	for (int turn = 0; ; turn++) {
 		u32 e = ever, f = fever; o = at; write_block(pc); lits_out(); ways_write(); lits_out();
-		if (failed == 2) { most /= 2; if (most < 2) fatal("a block cannot be translated: %08x", pc); collect(pc, most, b); choose(); ever = fever = skip_far = 0; memset(far_way, 0, sizeof far_way); continue; }
+		if (failed == 2) { most /= 2; if (most < 2) fatal("a block cannot be translated: %08x", pc); collect(pc, most, b); find_joins(); choose(); ever = fever = skip_far = 0; memset(far_way, 0, sizeof far_way); continue; }
 		if (failed || (loop && ((ever & allocated) != (e & allocated) || (fever & fallocated) != (f & fallocated)))) { if (turn > 60) fatal("a block does not become ready: %08x", pc); continue; } break;
 	}
 	if (end_kind == K_STEP && end_pc == pc) b->part[0] = (b->part[0] & 0x3FFFFFF) | 1 << 26;

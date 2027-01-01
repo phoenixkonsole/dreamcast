@@ -31,27 +31,27 @@ static pvr_ptr_t place(int k) {                     /* for 32 << k bytes */
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 #define TWIDDLE(x, y) ((part[(y) & k] | part[(x) & k] << 1) + (((w > h ? (x) : (y)) >> lm) << (2 * lm)))
 #define OUT(q) __asm__("pref @%0" : : "r"(q) : "memory")
-static void upload(pvr_ptr_t to, const void *from, int w, int h, int bits) {
+static void upload(pvr_ptr_t to, const void *from, int w, int h, int bits, int pw, int ph) {
 	int m = w < h ? w : h, k = m - 1, lm = log2_(m); u32 q0 = (u32)sq_open((u32)to);
 	if (bits == 16) {                               /* squares of 4 x 4 points at once */
-		const u16 *s = from; for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) {
+		const u16 *s = from; for (int y = 0; y < ph; y += 4) for (int x = 0; x < pw; x += 4) {
 			u32 *q = (u32 *)(q0 + TWIDDLE(x, y) * 2); const u16 *a = s + y * w + x, *b = a + w, *c = b + w, *d = c + w;
 #define TWO(p, r) ((p) | (u32)(r) << 16)
 			q[0] = TWO(a[0], b[0]); q[1] = TWO(a[1], b[1]); q[2] = TWO(c[0], d[0]); q[3] = TWO(c[1], d[1]); q[4] = TWO(a[2], b[2]); q[5] = TWO(a[3], b[3]); q[6] = TWO(c[2], d[2]); q[7] = TWO(c[3], d[3]); OUT(q);
 		}
 	} else if (bits == 8) {                         /* 4 x 8 */
-		const u8 *s = from; for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 4) {
+		const u8 *s = from; for (int y = 0; y < ph; y += 8) for (int x = 0; x < pw; x += 4) {
 			u32 *q = (u32 *)(q0 + TWIDDLE(x, y)); const u8 *a = s + y * w + x;
 			for (int j = 0; j < 2; j++, a += w * 4) { const u8 *b = a + w, *c = b + w, *d = c + w; q[j * 4] = a[0] | b[0] << 8 | a[1] << 16 | (u32)b[1] << 24; q[j * 4 + 1] = c[0] | d[0] << 8 | c[1] << 16 | (u32)d[1] << 24; q[j * 4 + 2] = a[2] | b[2] << 8 | a[3] << 16 | (u32)b[3] << 24; q[j * 4 + 3] = c[2] | d[2] << 8 | c[3] << 16 | (u32)d[3] << 24; } OUT(q);
 		}
 	} else {                                        /* 8 x 8 */
-		const u8 *s = from; for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 8) {
+		const u8 *s = from; for (int y = 0; y < ph; y += 8) for (int x = 0; x < pw; x += 8) {
 			u32 *q = (u32 *)(q0 + TWIDDLE(x, y) / 2);
 #define FOUR(a, b) ((u32)(((a) & 15) | ((b) & 15) << 4 | ((a) & 0xF0) << 4 | ((b) & 0xF0) << 8))
 			for (int i = 0; i < 8; i++) { const u8 *a = s + (y + (i >> 1 & 1) * 4) * (w / 2) + x / 2 + (i & 1) + (i >> 2) * 2, *b = a + w / 2, *c = b + w / 2, *d = c + w / 2; q[i] = FOUR(*a, *b) | FOUR(*c, *d) << 16; } OUT(q);
 		}
 	}
-	sq_close(); video_stats.texels += w * h;
+	sq_close(); video_stats.texels += pw * ph;
 }
 static int slot_for(int old, int lw, int lh, int format, int flat) {
 	int bits = format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16, size = flat ? SCREENS : lw + lh + log2_(bits) - 8; if (size < 0) size = 0; int i = old;
@@ -59,7 +59,7 @@ static int slot_for(int old, int lw, int lh, int format, int flat) {
 	if (i >= 0) draw_free(i); if (!spares) return -1; pvr_ptr_t p = place(size); if (!p) return -1;
 	i = spare[--spares]; tex[i].p = p; tex[i].lw = lw; tex[i].lh = lh; tex[i].used = 1; tex[i].format = format; tex[i].flat = flat; tex[i].size = size; return i;
 }
-int draw_texture(int old, int w, int h, int format, const void *s) { int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0 && s) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16); return i; }
+int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph) { int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0 && s) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16, pw, ph); return i; }
 void draw_part(int t, int x, int y, int w, int h, const u8 *s) {
 	volatile u16 *q = (volatile u16 *)tex[t].p; for (int j = 0; j < h; j += 2, s += w * 2) { u32 b = part[y + j] >> 1; for (int i = 0; i < w; i++) q[b | part[x + i]] = s[i] | s[i + w] << 8; } video_stats.texels += w * h;
 }
@@ -125,7 +125,7 @@ static void font_make(void) {                       /* the letters of the consol
 		bfont_draw_ex(one, 12, 0xFFFF, 0, 16, false, c, false, false);
 		for (int y = 0; y < 24; y++) for (int x = 0; x < 12; x++) if (one[y * 12 + x]) px[(n / 20 * 24 + y) * 256 + n % 20 * 12 + x] = 0xFFFF;
 	}
-	font = draw_texture(-1, 256, 256, T_1555, px); for (int i = 0; i < 64; i++) px[i] = 0xFFFF; white = draw_texture(-1, 8, 8, T_565, px); free(px);
+	font = draw_texture(-1, 256, 256, T_1555, px, 256, 256); for (int i = 0; i < 64; i++) px[i] = 0xFFFF; white = draw_texture(-1, 8, 8, T_565, px, 8, 8); free(px);
 }
 int video_text_width(const char *t) { return strlen(t) * 12; }
 void video_text(float x, float y, u32 colour, const char *t) { for (; *t; t++, x += 12) { int c = (u8)*t, n = c > 32 && c < 127 ? c - 32 : c > 159 ? c - 65 : 0; if (n && overs < 900) { over[overs].x = x; over[overs].y = y; over[overs].argb = colour; over[overs++].glyph = n; } } }

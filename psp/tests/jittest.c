@@ -79,7 +79,13 @@ static int natives(void) {
 	}
 	native_look(0, 0); cpu_forget(0, ~0u); printf("functions of our own: %d wrong\n", bad); return bad;
 }
+/* jit-sh4 -b EBOOT.PBP address...: what becomes of these blocks, see blocks.sh */
+static int blocks_(int n, char **v) {
+	extern const char *jit_dump; const void *jit_find(u32 pc); host_memory(); hle_init(); if (!jit_start()) return 1; kernel_reset(); if (load_program(v[2], &module)) fatal("%s", load_error); native_look(0, 0);
+	for (int i = 3; i < n; i++) { static char name[32]; snprintf(name, sizeof name, "%s.sh4", v[i]); jit_dump = name; u32 a = strtoul(v[i], NULL, 16); jit_find(a); snprintf(name, sizeof name, "%s.mips", v[i]); FILE *f = fopen(name, "wb"); fwrite(AT(a), 4, 80, f); fclose(f); } return 0;
+}
 int main(int n, char **v) {
+	if (n > 3 && !strcmp(v[1], "-b")) return blocks_(n, v);
 	int count = n > 1 ? atoi(v[1]) : 1000, first = n > 2 ? atoi(v[2]) : 1, bad = 0; host_memory(); hle_init(); void (*inter)(void) = cpu_go; if (!jit_start()) return 1; extern const char *jit_dump; jit_dump = getenv("DUMP"); void (*jit)(void) = cpu_go; static Cpu a; static u32 ma[1024]; long total = 0;
 	bad += natives(); M32(PROG + 0x8000) = 0x1000FFFF; M32(PROG + 0x8004) = 0;      /* b . */
 	for (int k = first; k < first + count; k++) {

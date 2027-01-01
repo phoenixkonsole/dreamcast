@@ -94,7 +94,7 @@ void ge_own_begin(void) { if (scene.any) show(); picture_new(); scene.any = scen
 
 /* ---- textures */
 #define TEXTURES 512
-typedef struct Tex { u32 addr, form, size, sum, quick, clut, seen, pal_seen; s16 slot; u16 next; u8 kind, doubt, opaque, pal, binary, calm; } Tex;      /* form: format, swizzled, width of its rows */
+typedef struct Tex { u32 addr, form, size, sum, quick, clut, seen, pal_seen; s16 slot, pw, ph, ew, eh; u16 next; u8 kind, doubt, opaque, pal, binary, calm, moves; } Tex;      /* form: format, swizzled, width of its rows. pw, ph: only so much of it is there, see part_of() */
 static Tex tex[TEXTURES]; static u16 tex_head[256]; static int texs = 1;
 static u32 tex_bits(int f) { static const u8 b[] = { 16, 16, 16, 32, 4, 8, 16, 32, 4, 8, 8 }; return f < 11 ? b[f] : 32; }
 void ge_written(u32 from, u32 n) { from &= 0x0FFFFFFF; u32 end = n == ~0u ? ~0u : from + n; for (int i = 1; i < texs; i++) if (tex[i].addr < end && tex[i].addr + tex[i].size > from) { tex[i].doubt = 1; if (n > 16 && n < 8u << 20) tex[i].calm = 0; } }
@@ -138,21 +138,21 @@ static inline u16 to_565(u32 c) { return (c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | 
 static inline u16 to_1555(u32 c) { return (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31); }
 static inline u16 to_4444(u32 c) { return (c >> 16 & 0xF000) | (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); }
 #define WORK (512 * 512 * 2 + 64)                   /* the largest texture with 16 bits, and no more: memory is short */
-static int tex_make(Tex *t, int f, int w, int h, int bw, int swz, int pal_ok) {
-	int bits = tex_bits(f), row = bw * bits / 8, line = w * bits / 8; const u8 *s = AT(t->addr); int n = w * h; if (!need(WORK)) return -1; u16 *d = (u16 *)work; stats.uploads++;
-	if (pal_ok) { u8 *o = (u8 *)work; for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, o += line) memcpy(o, b + k * row, line); } return draw_texture(t->slot, w, h, f == 4 ? T_PAL4 : T_PAL8, work); }
+static int tex_make(Tex *t, int f, int w, int h, int bw, int swz, int pal_ok) {       /* only its first pw x ph points, the rest is anything */
+	int bits = tex_bits(f), row = bw * bits / 8, line = w * bits / 8, pw = t->pw, ph = t->ph, pl = pw * bits / 8; const u8 *s = AT(t->addr); int n = w * h; if (!need(WORK)) return -1; u16 *d = (u16 *)work; stats.uploads++;
+	if (pal_ok) { u8 *o = (u8 *)work; if (!swz && row == line) return draw_texture(t->slot, w, h, f == 4 ? T_PAL4 : T_PAL8, s, pw, ph); for (int y = 0; y < ph; y += 8) { const u8 *b = band(s, y, row, swz, pl); for (int k = 0; k < 8; k++, o += line) memcpy(o, b + k * row, pl); } return draw_texture(t->slot, w, h, f == 4 ? T_PAL4 : T_PAL8, work, pw, ph); }
 	t->opaque = 1; t->binary = 1;
 	if (f < 3) {
 		u32 all = ~0u; t->binary = f == 1;
-		for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; u32 *o = (u32 *)d; d += w;
-			if (f == 0) for (int x = 0; x < w; x += 2) { u32 c = *p++; *o++ = (c & 0x07E007E0) | (c & 0x001F001F) << 11 | (c >> 11 & 0x001F001F); }
-			else if (f == 1) for (int x = 0; x < w; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0x83E083E0) | (c >> 10 & 0x001F001F) | (c & 0x001F001F) << 10; }
-			else for (int x = 0; x < w; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0xF0F0F0F0) | (c >> 8 & 0x000F000F) | (c & 0x000F000F) << 8; } } }
-		if (f == 1) t->opaque = (all & 0x80008000) == 0x80008000; else if (f == 2) t->opaque = (all & 0xF000F000) == 0xF000F000; return draw_texture(t->slot, w, h, f == 0 ? T_565 : f == 1 ? T_1555 : T_4444, work);
+		for (int y = 0; y < ph; y += 8) { const u8 *b = band(s, y, row, swz, pl); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; u32 *o = (u32 *)d; d += w;
+			if (f == 0) for (int x = 0; x < pw; x += 2) { u32 c = *p++; *o++ = (c & 0x07E007E0) | (c & 0x001F001F) << 11 | (c >> 11 & 0x001F001F); }
+			else if (f == 1) for (int x = 0; x < pw; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0x83E083E0) | (c >> 10 & 0x001F001F) | (c & 0x001F001F) << 10; }
+			else for (int x = 0; x < pw; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0xF0F0F0F0) | (c >> 8 & 0x000F000F) | (c & 0x000F000F) << 8; } } }
+		if (f == 1) t->opaque = (all & 0x80008000) == 0x80008000; else if (f == 2) t->opaque = (all & 0xF000F000) == 0xF000F000; return draw_texture(t->slot, w, h, f == 0 ? T_565 : f == 1 ? T_1555 : T_4444, work, pw, ph);
 	}
 	u32 any = 0, all = ~0u; static u16 lut[256]; static u32 dx[8 * 512]; int form;      /* first the alpha: it decides about the format */
 #define SEE(c) do { u32 a_ = (c) >> 24; all &= a_; any |= a_ != 0 && a_ < 240; } while (0)
-	if (f == 3) for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; for (int x = 0; x < w; x++) SEE(p[x]); if (!(all & 255) && any) goto seen; } }
+	if (f == 3) for (int y = 0; y < ph; y += 8) { const u8 *b = band(s, y, row, swz, pl); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; for (int x = 0; x < pw; x++) SEE(p[x]); if (!(all & 255) && any) goto seen; } }
 	else if (f < 8) { int m = f == 4 ? 16 : 256; if (f > 5) { u32 c = clut_at(0); all = any = 0; if ((VAL(0xC5) & 3) == 0) all = 255; else if ((VAL(0xC5) & 3) > 1) any = 1; (void)c; } else for (int i = 0; i < m; i++) { u32 c = clut_at(i); SEE(c); } }
 	else if (f == 8) { all = 255; for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { const u16 *b = (const u16 *)(s + ((y / 4) * (bw / 4) + x / 4) * 8); if (b[2] <= b[3]) { u32 m; memcpy(&m, b, 4); if (m & m >> 1 & 0x55555555) { all = 0; goto seen; } } } }
 	else for (int y = 0; y < h; y += 4) { dxt(s + y / 4 * (bw / 4) * 16, f, w, 4, bw, dx); for (int i = 0; i < w * 4; i++) SEE(dx[i]); if (!(all & 255) && any) goto seen; }
@@ -160,22 +160,25 @@ seen:
 	t->opaque = (all & 255) == 255; t->binary = !any; form = t->opaque ? T_565 : !any ? T_1555 : T_4444;
 #define AS(c) (form == T_565 ? to_565(c) : form == T_1555 ? to_1555(c) : to_4444(c))
 	if (f == 4 || f == 5) for (int i = 0; i < (f == 4 ? 16 : 256); i++) { u32 c = clut_at(i); lut[i] = AS(c); }
-	for (int y = 0; y < h; y += 8) {
+	for (int y = 0; y < ph; y += 8) {
 		if (f >= 8) { dxt(s + y / 4 * (bw / 4) * (f == 8 ? 8 : 16), f, w, 8, bw, dx); for (int i = 0; i < w * 8; i++) { u32 c = dx[i]; *d++ = AS(c); } continue; }
-		const u8 *b = band(s, y, row, swz, line);
-		for (int k = 0; k < 8; k++, b += row) {
-			if (f == 3) { const u32 *p = (const u32 *)b; if (form == T_565) for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c & 0xF8) << 8 | (c >> 5 & 0x7E0) | (c >> 19 & 31); } else if (form == T_1555) for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0x8000) | (c & 0xF8) << 7 | (c >> 6 & 0x3E0) | (c >> 19 & 31); } else for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0xF000) | (c & 0xF0) << 4 | (c >> 8 & 0xF0) | (c >> 20 & 15); } }
-			else if (f == 5) for (int x = 0; x < w; x++) *d++ = lut[b[x]]; else if (f == 4) for (int x = 0; x < w; x += 2) { u32 c = b[x >> 1]; *d++ = lut[c & 15]; *d++ = lut[c >> 4]; }
-			else for (int x = 0; x < w; x++) { u32 c = clut_at(f == 7 ? ((const u32 *)b)[x] : ((const u16 *)b)[x]); *d++ = AS(c); }
+		const u8 *b = band(s, y, row, swz, pl);
+		for (int k = 0; k < 8; k++, b += row, d += w - pw) {
+			if (f == 3) { const u32 *p = (const u32 *)b; if (form == T_565) for (int x = 0; x < pw; x++) { u32 c = p[x]; *d++ = (c & 0xF8) << 8 | (c >> 5 & 0x7E0) | (c >> 19 & 31); } else if (form == T_1555) for (int x = 0; x < pw; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0x8000) | (c & 0xF8) << 7 | (c >> 6 & 0x3E0) | (c >> 19 & 31); } else for (int x = 0; x < pw; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0xF000) | (c & 0xF0) << 4 | (c >> 8 & 0xF0) | (c >> 20 & 15); } }
+			else if (f == 5) for (int x = 0; x < pw; x++) *d++ = lut[b[x]]; else if (f == 4) for (int x = 0; x < pw; x += 2) { u32 c = b[x >> 1]; *d++ = lut[c & 15]; *d++ = lut[c >> 4]; }
+			else for (int x = 0; x < pw; x++) { u32 c = clut_at(f == 7 ? ((const u32 *)b)[x] : ((const u16 *)b)[x]); *d++ = AS(c); }
 		}
 	}
-	(void)n; return draw_texture(t->slot, w, h, form, work);
+	(void)n; return draw_texture(t->slot, w, h, form, work, pw, ph);
 }
 static struct { int slot, pal, opaque, binary; float u0, v0, su, sv; } now_tex;       /* of this primitive; u0..: for pieces of a drawn picture */
 static void tex_drop(Tex *t) { if (t->slot >= 0) draw_free(t->slot); t->slot = -1; }
+/* A picture that changes all the time (a film, or what the program paints itself) lies in a texture that is often much larger. What is drawn of it
+ * says how much of it is needed; only so much is looked through and brought over. 0: all of it */
+static int want_w, want_h, now_w, now_h; static Tex *now_part;
 static int tex_ready(void) {
 	u32 a = (VAL(0xA0) & 0xFFFFF0) | (VAL(0xA8) & 0x0F0000) << 8, size = VAL(0xB8); int bw = VAL(0xA8) & 0x7FF, w = 1 << (size & 15), h = 1 << (size >> 8 & 15), f = VAL(0xC3) & 15, swz = VAL(0xC2) & 1;
-	now_tex.slot = -1; now_tex.pal = 0; now_tex.opaque = 1; now_tex.binary = 0; now_tex.u0 = now_tex.v0 = 0; now_tex.su = now_tex.sv = 1;
+	now_part = NULL; now_tex.slot = -1; now_tex.pal = 0; now_tex.opaque = 1; now_tex.binary = 0; now_tex.u0 = now_tex.v0 = 0; now_tex.su = now_tex.sv = 1;
 	if (w > 512) w = 512; if (h > 512) h = 512; if (bw > 1024) bw = 1024; if (f > 10) return 0; if (bw < w && f < 8 && !swz) { if (!bw) bw = w; }
 	if ((a & 0x0F000000) == 0x04000000) a = VRAM_BASE | (a & 0x1FFFFF);
 	if (f < 4) for (int i = 0; i < TARGETS; i++) {  /* a picture that was drawn before */
@@ -189,16 +192,20 @@ static int tex_ready(void) {
 	u32 k = (a >> 4 ^ a >> 12 ^ form ^ cs) & 255; Tex *t = NULL; for (int i = tex_head[k]; i; i = tex[i].next) if (tex[i].addr == a && tex[i].form == form && tex[i].clut == cs) { t = &tex[i]; break; }
 	if (!t) {
 		int i; if (texs < TEXTURES) i = texs++; else { i = 1; for (int j = 2; j < TEXTURES; j++) if (tex[j].seen < tex[i].seen) i = j; Tex *o = &tex[i]; tex_drop(o); u32 q = (o->addr >> 4 ^ o->addr >> 12 ^ o->form ^ o->clut) & 255; u16 *l = &tex_head[q]; while (*l != i) l = &tex[*l].next; *l = o->next; }
-		t = &tex[i]; memset(t, 0, sizeof *t); t->addr = a; t->form = form; t->clut = cs; t->size = bytes; t->slot = -1; t->next = tex_head[k]; tex_head[k] = i; t->doubt = 2;
+		t = &tex[i]; memset(t, 0, sizeof *t); t->addr = a; t->form = form; t->clut = cs; t->size = bytes; t->slot = -1; t->next = tex_head[k]; tex_head[k] = i; t->doubt = 2; t->pw = w; t->ph = h;
 	}
-	if (t->seen != frame_no + 1 || t->doubt == 2) {  /* once a picture: is it still the same? */
-		u32 q = sum_of(a, bytes, 0); int same = q == t->quick && t->slot >= 0;
+	if (t->moves > 2 && f < 8 && w >= 64 && h >= 64) {          /* never less than it was once */
+		int pw = want_w && want_w < w ? (want_w + 15) & ~15 : w, ph = want_h && want_h < h ? (want_h + 7) & ~7 : h; if (pw < t->ew) pw = t->ew; if (ph < t->eh) ph = t->eh; t->ew = pw; t->eh = ph;
+		if (pw != t->pw || ph != t->ph) { t->pw = pw; t->ph = ph; t->doubt = 3; } now_part = t; now_w = w; now_h = h; bytes = bw * ph * bits / 8;
+	}
+	if (t->seen != frame_no + 1 || t->doubt >= 2) {  /* once a picture: is it still the same? */
+		u32 q = sum_of(a, bytes, 0); int same = q == t->quick && t->slot >= 0 && t->doubt != 3;
 		/* a program that says "everything may have changed" for each picture: a large texture that never did is then looked through in full
 		 * every 32nd time only; the quick look is for every picture */
 		if (same && (t->doubt ? t->doubt == 2 || t->calm < 8 || bytes < 8192 || (frame_no + (t - tex)) % 32 == 0 : (frame_no + (t - tex)) % 32 == 0)) { same = sum_of(a, bytes, 1) == t->sum; if (same && t->calm < 255) t->calm++; }
 		if (!same) t->calm = 0;
 		if (!same) {
-			t->quick = q; t->sum = sum_of(a, bytes, 1); int s = tex_make(t, f, w, h, bw, swz, p >= 0);
+			if (t->slot >= 0 && t->moves < 255) t->moves++; t->sum = t->moves > 8 && q != t->quick ? 0 : sum_of(a, bytes, 1); t->quick = q; int s = tex_make(t, f, w, h, bw, swz, p >= 0);
 			for (int i = 1; s < 0 && i < texs; i++) if (&tex[i] != t && tex[i].slot >= 0 && tex[i].seen + 3 < frame_no) { tex_drop(&tex[i]); if (i % 16 == 15 || i == texs - 1) s = tex_make(t, f, w, h, bw, swz, p >= 0); }
 			t->slot = s; stats.tex++;
 		}
@@ -309,6 +316,7 @@ static int look_new(int prim) {                     /* 0: nothing of it can be s
 	l.env = E_MODULATE_ALPHA; int opaque = 1;
 	if (how.tme) {
 		u32 tf = VAL(0xC9); l.tex = now_tex.slot; l.pal = now_tex.pal; l.texalpha = (tf >> 8 & 1) && !now_tex.opaque; l.smooth = VAL(0xC6) >> 8 & 1; l.clamp_u = VAL(0xC7) & 1; l.clamp_v = VAL(0xC7) >> 8 & 1; how.twice = tf >> 16 & 1; opaque = !l.texalpha;
+		if (now_part && now_part->pw < now_w) l.clamp_u = 1; if (now_part && now_part->ph < now_h) l.clamp_v = 1;       /* the other side is not there */
 		if (now_tex.su != 1) l.clamp_u = 1; if (now_tex.sv != 1) l.clamp_v = 1;
 		switch (tf & 7) { case 1: l.env = tf >> 8 & 1 ? E_DECAL : E_MODULATE_ALPHA; break; case 3: if (tf >> 8 & 1 || !abe) l.env = E_REPLACE; else { l.env = E_MODULATE_ALPHA; how.twice |= 4; } break; case 4: l.offset = 1; break; }
 		if (l.env == E_REPLACE && now_tex.opaque) l.texalpha = 0;
@@ -414,14 +422,22 @@ end:
 	flat_z = was;
 }
 static void line(const Corner *a, const Corner *b) { float dx = b->x - a->x, dy = b->y - a->y, l = dx * dx + dy * dy; if (l < 1e-6f) { dx = 1; dy = 0; } else { l = inv_sqrt(l) * .7f; dx *= l; dy *= l; } Corner *k = draw_room(4); k[0] = k[1] = *a; k[2] = k[3] = *b; k[0].x -= dy; k[0].y += dx; k[1].x += dy; k[1].y -= dx; k[2].x -= dy; k[2].y += dx; k[3].x += dy; k[3].y -= dx; for (int i = 0; i < 4; i++) k[i].flags = VERTEX; k[3].flags = END; draw_done(4); }
-static void dot(const Corner *a) { Corner *k = draw_room(4); for (int i = 0; i < 4; i++) { k[i] = *a; k[i].x += i & 1 ? .7f : -.7f; k[i].y += i & 2 ? .7f : -.7f; k[i].flags = i == 3 ? END : VERTEX; } draw_done(4); }
-static void sprite(Corner *a, Corner *b) {          /* both already in the places of the screen */
-	float x0 = a->x, y0 = a->y, x1 = b->x, y1 = b->y, u0 = a->u, v0 = a->v, u1 = b->u, v1 = b->v, z = b->z; int turn = (x0 < x1) != (y0 < y1);
-	if (x0 == x1 || y0 == y1) return; float cx0 = view_ox + clip_x0 * view_sx, cy0 = view_oy + clip_y0 * view_sy, cx1 = view_ox + clip_x1 * view_sx, cy1 = view_oy + clip_y1 * view_sy;
-	float ux = 0, uy = 0, vx_ = 0, vy_ = 0; if (turn) { uy = (u1 - u0) / (y1 - y0); vx_ = (v1 - v0) / (x1 - x0); } else { ux = (u1 - u0) / (x1 - x0); vy_ = (v1 - v0) / (y1 - y0); }
-	float X0 = x0 < x1 ? x0 : x1, X1 = x0 < x1 ? x1 : x0, Y0 = y0 < y1 ? y0 : y1, Y1 = y0 < y1 ? y1 : y0; if (X0 < cx0) X0 = cx0; if (X1 > cx1) X1 = cx1; if (Y0 < cy0) Y0 = cy0; if (Y1 > cy1) Y1 = cy1; if (X0 >= X1 || Y0 >= Y1) return;
-	Corner *k = draw_room(4); for (int i = 0; i < 4; i++) { float x = i & 1 ? X1 : X0, y = i & 2 ? Y1 : Y0; k[i] = (Corner){ i == 3 ? END : VERTEX, x, y, z, u0 + ux * (x - x0) + uy * (y - y0), v0 + vx_ * (x - x0) + vy_ * (y - y0), b->argb, b->more }; } draw_done(4); stats.tris += 2;
+static void lines(const Corner *c, int n) {
+	Corner *k = draw_room(n * 2); for (int i = 0; i < n; i += 2, c += 2, k += 4) {
+		float dx = c[1].x - c[0].x, dy = c[1].y - c[0].y, l = dx * dx + dy * dy; if (l < 1e-6f) { dx = .7f; dy = 0; } else { l = inv_sqrt(l) * .7f; dx *= l; dy *= l; }
+		for (int j = 0; j < 4; j += 2) { const Corner *s = &c[j >> 1]; Corner *a = &k[j]; float x = s->x, y = s->y, z = s->z, u = s->u, v = s->v; u32 p = s->argb, q = s->more; a[0].flags = VERTEX; a[0].x = x - dy; a[0].y = y + dx; a[0].z = z; a[0].u = u; a[0].v = v; a[0].argb = p; a[0].more = q; a[1].flags = j ? END : VERTEX; a[1].x = x + dy; a[1].y = y - dx; a[1].z = z; a[1].u = u; a[1].v = v; a[1].argb = p; a[1].more = q; }
+	}
+	draw_done(n * 2);
 }
+static void dot(const Corner *a) { Corner *k = draw_room(4); for (int i = 0; i < 4; i++) { k[i] = *a; k[i].x += i & 1 ? .7f : -.7f; k[i].y += i & 2 ? .7f : -.7f; k[i].flags = i == 3 ? END : VERTEX; } draw_done(4); }
+static int sprite_to(Corner *k, const Corner *a, const Corner *b) {    /* both already in the places of the screen. 0: nothing of it can be seen */
+	float x0 = a->x, y0 = a->y, x1 = b->x, y1 = b->y, u0 = a->u, v0 = a->v, u1 = b->u, v1 = b->v, z = b->z; int turn = (x0 < x1) != (y0 < y1);
+	if (x0 == x1 || y0 == y1) return 0; float cx0 = view_ox + clip_x0 * view_sx, cy0 = view_oy + clip_y0 * view_sy, cx1 = view_ox + clip_x1 * view_sx, cy1 = view_oy + clip_y1 * view_sy;
+	float ux = 0, uy = 0, vx_ = 0, vy_ = 0; if (turn) { uy = (u1 - u0) / (y1 - y0); vx_ = (v1 - v0) / (x1 - x0); } else { ux = (u1 - u0) / (x1 - x0); vy_ = (v1 - v0) / (y1 - y0); }
+	float X0 = x0 < x1 ? x0 : x1, X1 = x0 < x1 ? x1 : x0, Y0 = y0 < y1 ? y0 : y1, Y1 = y0 < y1 ? y1 : y0; if (X0 < cx0) X0 = cx0; if (X1 > cx1) X1 = cx1; if (Y0 < cy0) Y0 = cy0; if (Y1 > cy1) Y1 = cy1; if (X0 >= X1 || Y0 >= Y1) return 0;
+	for (int i = 0; i < 4; i++) { float x = i & 1 ? X1 : X0, y = i & 2 ? Y1 : Y0; k[i] = (Corner){ i == 3 ? END : VERTEX, x, y, z, u0 + ux * (x - x0) + uy * (y - y0), v0 + vx_ * (x - x0) + vy_ * (y - y0), b->argb, b->more }; } return 1;
+}
+static void sprite(const Corner *a, const Corner *b) { if (sprite_to(draw_room(4), a, b)) { draw_done(4); stats.tris += 2; } }
 static u32 sides[2];                                /* cut off at the edges of the part that may be drawn on, when it is not the whole screen */
 static void clear_picture(int prim, u32 n) {        /* clear mode: colours and depths are set */
 	changed = 1; if (scene.own) return;
@@ -439,7 +455,7 @@ static void clear_picture(int prim, u32 n) {        /* clear mode: colours and d
  * the places of the screen, and corners that are used again by a neighbour are not calculated again */
 #define READY 64
 static Corner ready[READY] __attribute__((aligned(32))); static u32 ready_at[READY]; static u8 ready_out[READY];
-static struct Fast { float us, vs, uo, vo, fa, fb, scale, near, x0, x1, y0, y1; u32 vaddr; Corner *ready; int on, kind; float m[4][4] __attribute__((aligned(32))); } fast;   /* as corner.S knows it */
+static struct Fast { float us, vs, uo, vo, fa, fb, scale, near, x0, x1, y0, y1; u32 vaddr; Corner *ready; int on, kind; float m[4][4] __attribute__((aligned(32))); int lift, row; } fast;   /* as corner.S knows it. lift: without a test, all of them go on top, see lift() */
 #ifdef DREAMCAST
 static Corner quick[READY] __attribute__((aligned(32))); int corners_short(Corner *to, const void *index, int n, struct Fast *f), corners_float(Corner *to, const void *index, int n, struct Fast *f);
 #endif
@@ -449,30 +465,61 @@ static void ready_none(void) {
 	for (int i = 0; i < READY; i++) quick[i].flags = 0;
 #endif
 }
+/* Light from far away (and pictures that lie on a thing as its surface is turned): the directions are brought into the model, once for each thing.
+ * Then a corner costs no more than one product of two directions for each light */
+static struct { int on, lit, map, n; float base[3], mu[4], mv[4]; u32 alpha; struct { int comp; float l[3], h[3], dif[3], spec[3]; } q[4]; } soft;
+static void into_model(float *o, const float *l, float s) { const float *w = st.world; for (int k = 0; k < 3; k++) o[k] = (w[k * 3] * l[0] + w[k * 3 + 1] * l[1] + w[k * 3 + 2] * l[2]) * s; }
+static int soft_set(void) {                         /* 1: it can be done so, or is not needed */
+	int map = how.tme ? how.map : 0; soft.on = soft.lit = soft.map = 0; if (!how.lte && !map) return 1; if (map == 1 && (how.src != 2 || st.tmat[2] != 0 || st.tmat[5] != 0 || st.tmat[8] != 0)) return 0; if (map == 3) return 0;
+	const float *w = st.world; float a = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], b = w[3] * w[3] + w[4] * w[4] + w[5] * w[5], c = w[6] * w[6] + w[7] * w[7] + w[8] * w[8], e = a * .02f; if (!(a > 1e-12f) || fabsf(a - b) > e || fabsf(a - c) > e || fabsf(w[0] * w[3] + w[1] * w[4] + w[2] * w[5]) > e || fabsf(w[0] * w[6] + w[1] * w[7] + w[2] * w[8]) > e || fabsf(w[3] * w[6] + w[4] * w[7] + w[5] * w[8]) > e) return 0;
+	float s = inv_sqrt(a); if (VAL(0x51) & 1) s = -s;
+	if (how.lte) {
+		if (vf.c && VAL(0x53) & 7) return 0; for (int i = 0; i < 4; i++) if (light[i].type > 0) return 0; soft.n = 0; for (int k = 0; k < 3; k++) soft.base[k] = (m_em[k] + g_amb[k] * m_amb[k]) * 255 + .5f; soft.alpha = clampc(m_amb[3] * g_amb[3]) << 24;
+		for (int i = 0; i < 4; i++) if (light[i].type == 0) { float h[3] = { light[i].p[0], light[i].p[1], light[i].p[2] + 1 }; unit(h); int j = soft.n++; soft.q[j].comp = light[i].comp; into_model(soft.q[j].l, light[i].p, s); into_model(soft.q[j].h, h, s); for (int k = 0; k < 3; k++) { soft.base[k] += light[i].amb[k] * m_amb[k] * 255; soft.q[j].dif[k] = light[i].dif[k] * m_dif[k] * 255; soft.q[j].spec[k] = light[i].spec[k] * m_spec[k] * 255; } }
+		soft.lit = 1;
+	}
+	if (map == 1) { const float *m = st.tmat; float q = m[11] != 0 ? 1 / m[11] : 1; for (int k = 0; k < 4; k++) { soft.mu[k] = m[k * 3] * q; soft.mv[k] = m[k * 3 + 1] * q; } soft.map = 1; }
+	else if (map) { float l[3]; for (int k = 0; k < 2; k++) { float *m = k ? soft.mv : soft.mu; memcpy(l, light[shade_ls[k]].p, 12); unit(l); into_model(m, l, s * .5f); m[3] = .5f; } soft.map = 1; }
+	if (soft.map) { for (int k = 0; k < 4; k++) soft.mu[k] *= now_tex.su, soft.mv[k] *= now_tex.sv; soft.mu[3] += now_tex.u0; soft.mv[3] += now_tex.v0; }
+	return soft.on = 1;
+}
+static inline u32 byte_of(float x) { int i = (int)x; return i < 0 ? 0 : i > 255 ? 255 : i; }
+static void soft_one(Corner *o, const float *n) {   /* n: of length 1 */
+	float x = n[0], y = n[1], z = n[2];
+	if (soft.lit) {
+		float r = soft.base[0], g = soft.base[1], b = soft.base[2];
+		for (int i = 0; i < soft.n; i++) { float d = x * soft.q[i].l[0] + y * soft.q[i].l[1] + z * soft.q[i].l[2]; if (!(d > 0)) continue; int c = soft.q[i].comp; if (c) { if (c == 2) d = shiny(d); else { float h = x * soft.q[i].h[0] + y * soft.q[i].h[1] + z * soft.q[i].h[2]; if (h > 0) { h = shiny(h); r += h * soft.q[i].spec[0]; g += h * soft.q[i].spec[1]; b += h * soft.q[i].spec[2]; } } } r += d * soft.q[i].dif[0]; g += d * soft.q[i].dif[1]; b += d * soft.q[i].dif[2]; }
+		o->argb = soft.alpha | byte_of(r) << 16 | byte_of(g) << 8 | byte_of(b);
+	}
+	if (soft.map) { o->u = x * soft.mu[0] + y * soft.mu[1] + z * soft.mu[2] + soft.mu[3]; o->v = x * soft.mv[0] + y * soft.mv[1] + z * soft.mv[2] + soft.mv[3]; }
+}
 static void fast_set(void) {
-	ready_none(); fast.on = 0; if (vf.through || flat_z || how.lte || how.twice || look.offset || vf.w || vf.nm > 1 || (how.tme && how.map)) return;
+	ready_none(); fast.on = 0; if (vf.through || flat_z == 2 || how.twice || look.offset || vf.w || vf.nm > 1 || !soft_set()) return;
 	float w = st.proj[11]; if (how.fog) { if (st.proj[3] != 0 || st.proj[7] != 0 || st.proj[15] != 0 || w == 0) return; fast.fa = -how.fk / w * 255; fast.fb = 255.5f - how.fe * how.fk * 255; }
 	int near = VAL(0x1C) & 1; for (int c = 0; c < 4; c++) { float *a = clip_m[c], k = c < 3 ? vf.sp : 1, *m = fast.m[c]; m[0] = (a[0] * sx + a[3] * vx) * k; m[1] = (a[1] * sy + a[3] * vy) * k; m[2] = (near ? a[2] + a[3] : a[3]) * k; m[3] = a[3] * k; } if (!near) fast.m[3][2] -= 1e-3f;
 	if (how.tme) { fast.us = vf.st * how.us * now_tex.su; fast.vs = vf.st * how.vs * now_tex.sv; fast.uo = now_tex.u0 + how.uo * now_tex.su; fast.vo = now_tex.v0 + how.vo * now_tex.sv; } else fast.us = fast.vs = fast.uo = fast.vo = 0;
-	fast.on = 1; fast.scale = layer_s; fast.x0 = out_x0; fast.x1 = out_x1; fast.y0 = out_y0; fast.y1 = out_y1; if (!how.fog) fast.fa = fast.fb = 0;
+	fast.on = 1; fast.lift = flat_z == 1; fast.scale = fast.lift ? 1 : layer_s; fast.x0 = out_x0; fast.x1 = out_x1; fast.y0 = out_y0; fast.y1 = out_y1; if (!how.fog) fast.fa = fast.fb = 0;
 #ifdef DREAMCAST
-	fast.ready = quick; fast.kind = vf.i != 2 || vf.c != 7 || vf.n ? 0 : vf.t == 2 && vf.p == 2 ? 1 : vf.t == 3 && vf.p == 3 ? 2 : 0;
+	fast.ready = quick; fast.kind = soft.on || vf.i != 2 || vf.c != 7 || vf.n ? 0 : vf.t == 2 && vf.p == 2 ? 1 : vf.t == 3 && vf.p == 3 ? 2 : 0; fast.row = !soft.on && vf.c == 7 && vf.p == 3 && (vf.t == 3 || !vf.t);
 #endif
 }
-static inline int fast_one(Corner *o, const u8 *p) { /* beyond which edges it is: 1 2 4 8, 16: behind the eye */
-	float x, y, z, w = 1, u, v; const u8 *q = p + vf.op;
-	if (vf.p == 2) { x = ((const s16 *)q)[0]; y = ((const s16 *)q)[1]; z = ((const s16 *)q)[2]; } else if (vf.p == 3) { x = ((const float *)q)[0]; y = ((const float *)q)[1]; z = ((const float *)q)[2]; } else { x = ((const s8 *)q)[0]; y = ((const s8 *)q)[1]; z = ((const s8 *)q)[2]; }
+static inline int fast_float(Corner *o, float x, float y, float z, float u, float v, u32 c) {       /* beyond which edges it is: 1 2 4 8, 16: behind the eye */
+	float w = 1;
 #ifdef DREAMCAST
 	mat_trans_nodiv(x, y, z, w);
 #else
 	{ float a[4]; for (int i = 0; i < 4; i++) a[i] = fast.m[0][i] * x + fast.m[1][i] * y + fast.m[2][i] * z + fast.m[3][i]; x = a[0]; y = a[1]; z = a[2]; w = a[3]; }
 #endif
-	if (z < 0) return 16; float i = 1 / (w > 1e-6f ? w : 1e-6f); q = p + vf.ot;
-	if (vf.t == 2) { u = ((const u16 *)q)[0]; v = ((const u16 *)q)[1]; } else if (vf.t == 3) { u = ((const float *)q)[0]; v = ((const float *)q)[1]; } else if (vf.t) { u = q[0]; v = q[1]; } else u = v = 0;
-	x *= i; y *= i; o->flags = VERTEX; o->x = x; o->y = y; o->z = i * layer_s; o->u = u * fast.us + fast.uo; o->v = v * fast.vs + fast.vo;
-	u32 c = vf.c == 7 ? *(const u32 *)(p + vf.oc) : vf.c ? col_of(p + vf.oc) : material; o->argb = (c & 0xFF00FF00) | (c & 255) << 16 | (c >> 16 & 255);
+	if (z < 0) return 16; float i = 1 / (w > 1e-6f ? w : 1e-6f);
+	x *= i; y *= i; o->flags = VERTEX; o->x = x; o->y = y; o->z = i * fast.scale; o->u = u * fast.us + fast.uo; o->v = v * fast.vs + fast.vo; o->argb = (c & 0xFF00FF00) | (c & 255) << 16 | (c >> 16 & 255);
 	if (how.fog) { float f = w * fast.fa + fast.fb; o->more = f < 1 ? 0 : f >= 255 ? 255u << 24 : (u32)(int)f << 24; } else o->more = 0;
 	return (x < out_x0) | (x > out_x1) << 1 | (y < out_y0) << 2 | (y > out_y1) << 3;
+}
+static int fast_one(Corner *o, const u8 *p) {
+	float x, y, z, u, v; const u8 *q = p + vf.op;
+	if (vf.p == 2) { x = ((const s16 *)q)[0]; y = ((const s16 *)q)[1]; z = ((const s16 *)q)[2]; } else if (vf.p == 3) { x = ((const float *)q)[0]; y = ((const float *)q)[1]; z = ((const float *)q)[2]; } else { x = ((const s8 *)q)[0]; y = ((const s8 *)q)[1]; z = ((const s8 *)q)[2]; }
+	q = p + vf.ot; if (vf.t == 2) { u = ((const u16 *)q)[0]; v = ((const u16 *)q)[1]; } else if (vf.t == 3) { u = ((const float *)q)[0]; v = ((const float *)q)[1]; } else if (vf.t) { u = q[0]; v = q[1]; } else u = v = 0;
+	int e = fast_float(o, x, y, z, u, v, vf.c == 7 ? *(const u32 *)(p + vf.oc) : vf.c ? col_of(p + vf.oc) : material); if (soft.on && !(e & 16)) { float n[3] = { 0, 0, 1 }; if (vf.n) { three(n, p + vf.on, vf.n, 1); unit(n); } soft_one(o, n); } return e;
 }
 static inline void copy8(Corner *o, const Corner *s) { u32 *d = (u32 *)o; const u32 *q = (const u32 *)s; u32 a = q[0], b = q[1], c = q[2], e = q[3]; d[0] = a; d[1] = b; d[2] = c; d[3] = e; a = q[4]; b = q[5]; c = q[6]; e = q[7]; d[4] = a; d[5] = b; d[6] = c; d[7] = e; }
 static inline u32 index_of(u32 i) { return vf.i == 2 ? M16(st.iaddr + i * 2) : vf.i == 1 ? M8(st.iaddr + i) : vf.i ? M32(st.iaddr + i * 4) : i; }
@@ -481,17 +528,42 @@ static inline int fast_get(Corner *o, u32 i) {
 	u32 k = i % READY, a = (u32)(uintptr_t)p; if (ready_at[k] != a) { ready_at[k] = a; ready_out[k] = fast_one(&ready[k], p); } copy8(o, &ready[k]); return ready_out[k];
 }
 static void slow(int kind, u32 from, u32 n);
+static void lift(Corner *c, int n) {                /* their places in the depth are kept to each other, for the textures */
+	float lo = 1e30f, hi = 0; for (int i = 0; i < n; i++) { float z = c[i].z; if (z < lo) lo = z; if (z > hi) hi = z; } float t = top_next(); if (!(hi > lo * 1.0001f)) { for (int i = 0; i < n; i++) c[i].z = t; return; }
+	if (lo < hi / 4096) lo = hi / 4096; t /= lo; top = t * hi; if (top > TOP_LAST) { t *= TOP_LAST / top; top = TOP_LAST; } for (int i = 0; i < n; i++) c[i].z *= t;
+}
+/* lines and triangles without numbers for their corners */
+struct Row { const void *t; int ts; const u8 *c; int skip, rest, group; Corner *end; };
+#ifdef DREAMCAST
+int corners_row(Corner *to, struct Row *r, int groups, struct Fast *f);
+#endif
+static int row(Corner *to, u32 from, int groups, int group, Corner **end) {      /* how many are left, when one is behind the eye */
+	const u8 *p = (const u8 *)AT(st.vaddr) + from * vf.size;
+#ifdef DREAMCAST
+	if (fast.row) { static const float none[2]; struct Row r = { vf.t ? p + vf.ot : (const u8 *)none, vf.t ? vf.size - 8 : -8, p + vf.oc, vf.op - vf.oc - 4, vf.size + vf.oc - vf.op - 12, group }; int k = corners_row(to, &r, groups, &fast); *end = r.end; return k; }
+#endif
+	for (; groups; groups--) { int all = 15; for (int k = 0; k < group; k++, p += vf.size) { int e = fast_one(&to[k], p); if (e & 16) goto out; all &= e; if (to[k].z > fast.near) fast.near = to[k].z; } if (all) continue; to[group - 1].flags = END; to += group; } 
+out: *end = to; return groups;
+}
+static void fast_rows(int kind, u32 n) {
+	static Corner c[96] __attribute__((aligned(32))); n /= kind == 1 ? 2 : 3; int group = kind == 1 ? 2 : 3; fast.near = 0; stats.verts += n * group;
+	for (u32 i = 0; i < n; ) {
+		int m = n - i > 40 ? 40 : n - i; Corner *k = group == 3 ? draw_room(m * 3) : c, *e; int left = row(k, i * group, m, group, &e), w = e - k; i += m - left;
+		if (w) { if (fast.lift) lift(k, w); if (group == 3) { draw_done(w); stats.tris += w / 3; } else lines(k, w); } if (left) { int k = left < 8 ? left : 8; slow(kind, i * group, k * group); i += k; stats.verts -= k * group; }
+	}
+	if (!fast.lift && fast.near > top) top = fast.near > TOP_LAST ? TOP_LAST : fast.near;
+}
 static void fast_strip(u32 n) {
 	float near = 0; fast.vaddr = st.vaddr; fast.near = 0; for (u32 from = 0; from + 2 < n; ) {
 		u32 m = n - from > 128 ? 128 : n - from; Corner *k = draw_room(m);
 #ifdef DREAMCAST
 		if (fast.kind) {
 			int r = (fast.kind == 1 ? corners_short : corners_float)(k, (const u16 *)st.iaddr + from, m, &fast);
-			if (r >= 0) { if (!(r >> 8)) { if (fast.near > near) near = fast.near; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; } stats.verts += m; from += m - 2; continue; }
+			if (r >= 0) { if (!(r >> 8)) { if (fast.lift) lift(k, m); else if (fast.near > near) near = fast.near; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; } stats.verts += m; from += m - 2; continue; }
 		}
 #endif
 		int all = 31, any = 0; for (u32 i = 0; i < m; i++) { int o = fast_get(&k[i], index_of(from + i)); all &= o; any |= o; }
-		if (any & 16) { if (!all) slow(4, from, m); } else if (!all) { for (u32 i = 0; i < m; i++) if (k[i].z > near) near = k[i].z; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; }
+		if (any & 16) { if (!all) slow(4, from, m); } else if (!all) { if (fast.lift) lift(k, m); else for (u32 i = 0; i < m; i++) if (k[i].z > near) near = k[i].z; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; }
 		stats.verts += m; from += m - 2; if (from + 2 >= n) break;
 	}
 	if (near > top) top = near > TOP_LAST ? TOP_LAST : near;
@@ -510,13 +582,15 @@ static void joined(const u16 *ix, const Corner *c, int n) {
 }
 #endif
 static void fast_triangles(u32 n) {
+	if (!vf.i) { fast_rows(3, n); return; }
 	float near = 0; u32 i = 0; n -= n % 3; stats.verts += n;
 #ifdef DREAMCAST
 	if (fast.kind) {
 		static Corner c[126] __attribute__((aligned(32))); const u16 *ix = (const u16 *)st.iaddr; fast.vaddr = st.vaddr; fast.near = 0;
-		for (; i < n; ix += 126, i += 126) { int m = n - i > 126 ? 126 : n - i, r = (fast.kind == 1 ? corners_short : corners_float)(c, ix, m, &fast); if (r < 0) break; if (!(r >> 8)) { joined(ix, c, m); if (fast.near > near) near = fast.near; } }
+		for (; i < n; ix += 126, i += 126) { int m = n - i > 126 ? 126 : n - i, r = (fast.kind == 1 ? corners_short : corners_float)(c, ix, m, &fast); if (r < 0) break; if (!(r >> 8)) { if (fast.lift) lift(c, m); else if (fast.near > near) near = fast.near; joined(ix, c, m); } }
 	}
 #endif
+	if (fast.lift && i < n) { stats.verts -= n - i; slow(3, i, n - i); return; }
 	while (i < n) {
 		Corner *k = draw_room(8); u32 a[8]; for (int j = 0; j < 3; j++) a[j] = index_of(i + j); int o[3]; for (int j = 0; j < 3; j++) o[j] = fast_get(&k[j], a[j]); i += 3; stats.tris++;
 		if (o[0] & o[1] & o[2]) continue; if ((o[0] | o[1] | o[2]) & 16) { slow(3, i - 3, 3); continue; }
@@ -547,7 +621,9 @@ static void slow(int kind, u32 from, u32 n) {         /* everything else with a 
 			else {
 				float near, far; int bad, was = flat_z; batch(m, &near, &far, &bad); place(near, far, tv[0].z * iw_[0]); static Corner c[MOST + 4]; for (int i = 0; i < m; i++) if (!behind[i]) corner(&c[i], &tv[i], iw_[i], batch_s, batch_z); stats.verts += m;
 				if (kind == 0) { for (int i = 0; i < m; i++) if (!behind[i]) dot(&c[i]); } else if (kind == 6) { for (int i = 0; i + 1 < m; i += 2) if (!behind[i] && !behind[i + 1]) sprite(&c[i], &c[i + 1]); }
-				else for (int i = 0; i + 1 < m; i += kind == 1 ? 2 : 1) if (!behind[i] && !behind[i + 1]) line(&c[i], &c[i + 1]);
+				else for (int i = 0; i + 1 < m; i += kind == 1 ? 2 : 1) {
+					if (behind[i] && behind[i + 1]) continue; if (behind[i] | behind[i + 1]) { Vtx o; float p = cut_near(&tv[i]), q = cut_near(&tv[i + 1]); mix(&o, &tv[i], &tv[i + 1], p / (p - q)); corner(&c[i + behind[i + 1]], &o, 1 / (o.w > 1e-3f ? o.w : 1e-3f), batch_s, batch_z); if (kind == 2 && behind[i + 1]) { line(&c[i], &c[i + 1]); continue; } }
+					line(&c[i], &c[i + 1]); }
 				if (kind == 2) { tv[0] = tv[m - 1]; keep = 1; } flat_z = was;
 			}
 		}
@@ -556,6 +632,30 @@ static void slow(int kind, u32 from, u32 n) {         /* everything else with a 
 	if (fast.on) mat_load((matrix_t *)fast.m);
 #endif
 }
+static void part_of(u32 n) {                        /* sprites in the places of the screen: how far do they reach? */
+	want_w = want_h = 0; if (n > 64 || !vf.t || (VAL(0xB8) & 15) > 9 || (VAL(0xB8) >> 8 & 15) > 9) return; float u = 0, v = 0; for (u32 i = 0; i < n; i++) { const u8 *p = AT(st.vaddr + index_at(i) * vf.size) + vf.ot; float a, b; if (vf.t == 1) { a = p[0]; b = p[1]; } else if (vf.t == 2) { a = ((const u16 *)p)[0]; b = ((const u16 *)p)[1]; } else { a = ((const float *)p)[0]; b = ((const float *)p)[1]; } if (!(a >= 0 && b >= 0)) return; if (a > u) u = a; if (b > v) v = b; }
+	if (u > 1020 || v > 1020) return; want_w = (int)(u + 1.99f); want_h = (int)(v + 1.99f);
+}
+/* Sprites in the places of the screen: what programs with two dimensions consist of */
+static inline void place_of(const u8 *p, float *x, float *y, float *u, float *v) {
+	const u8 *q = p + vf.op; if (vf.p == 2) { *x = ((const s16 *)q)[0]; *y = ((const s16 *)q)[1]; } else if (vf.p == 3) { *x = ((const float *)q)[0]; *y = ((const float *)q)[1]; } else { *x = ((const s8 *)q)[0]; *y = ((const s8 *)q)[1]; }
+	q = p + vf.ot; if (vf.t == 2) { *u = ((const s16 *)q)[0]; *v = ((const s16 *)q)[1]; } else if (vf.t == 3) { *u = ((const float *)q)[0]; *v = ((const float *)q)[1]; } else if (vf.t) { *u = q[0]; *v = q[1]; } else *u = *v = 0;
+}
+static void fast_sprites(u32 n, float iu, float iv) {
+	const u8 *p = (const u8 *)AT(st.vaddr); u32 size = vf.size, one = material; float near = -1, z = 0, X0 = out_x0, Y0 = out_y0, X1 = out_x1, Y1 = out_y1, sx_ = view_sx, sy_ = view_sy, ox = view_ox, oy = view_oy, u_ = now_tex.u0, v_ = now_tex.v0; n &= ~1u; stats.verts += n; if (flat_z != 2) z = top_next();
+	for (u32 i = 0; i < n; ) {
+		int m = n - i > 48 ? 24 : (n - i) / 2; Corner *k = draw_room(m * 4), *o = k;
+		for (; m; m--, i += 2) {
+			const u8 *a, *b; if (vf.i) { a = p + index_of(i) * size; b = p + index_of(i + 1) * size; } else { a = p; b = p + size; p = b + size; } float x0, y0, x1, y1, u0, v0, u1, v1; place_of(a, &x0, &y0, &u0, &v0); place_of(b, &x1, &y1, &u1, &v1); u32 c = c32(vf.c == 7 ? *(const u32 *)(b + vf.oc) : vf.c ? col_of(b + vf.oc) : one);
+			if (flat_z == 2) { float q = nearness(vf.p == 2 ? *(const u16 *)(b + vf.op + 4) : vf.p == 3 ? *(const float *)(b + vf.op + 8) : *(const s8 *)(b + vf.op + 2)); if (q != near) { z = flat_depth(q); near = q; } }
+			x0 = x0 * sx_ + ox; x1 = x1 * sx_ + ox; y0 = y0 * sy_ + oy; y1 = y1 * sy_ + oy; u0 = u_ + u0 * iu; u1 = u_ + u1 * iu; v0 = v_ + v0 * iv; v1 = v_ + v1 * iv;
+			if (!(x0 < x1 && y0 < y1 && x0 >= X0 && y0 >= Y0 && x1 <= X1 && y1 <= Y1)) { Corner f = { VERTEX, x0, y0, z, u0, v0, c, 0 }, g = { VERTEX, x1, y1, z, u1, v1, c, 0 }; if (sprite_to(o, &f, &g)) o += 4; continue; }
+#define OUT4(e, X, Y, U, V) { o->flags = e; o->x = X; o->y = Y; o->z = z; o->u = U; o->v = V; o->argb = c; o->more = 0; o++; }
+			OUT4(VERTEX, x0, y0, u0, v0) OUT4(VERTEX, x1, y0, u1, v0) OUT4(VERTEX, x0, y1, u0, v1) OUT4(END, x1, y1, u1, v1)
+		}
+		if (o != k) { draw_done(o - k); stats.tris += (o - k) / 2; }
+	}
+}
 static void prim(u32 v) {
 	sure = 0;
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
@@ -563,9 +663,11 @@ static void prim(u32 v) {
 	if (scene.own && kind == 6 && VAL(0x1E) & 1 && quake_over(VRAM_BASE | (VAL(0xA0) & 0x1FFFF0), top_next())) { show(); goto skip; }
 	if (VAL(0xD3) & 1) { static const u8 off[5] = { 0x1E, 0x21, 0x22, 0x23, 0xE8 }; u32 was[5]; for (int i = 0; i < 5; i++) { was[i] = CMD(off[i]); st.c[off[i]] = 0; }      /* no tests while it is cleared */
 		int ok = look_set(kind); for (int i = 0; i < 5; i++) st.c[off[i]] = was[i]; if (ok) clear_picture(kind, n); goto skip; }
+	want_w = want_h = 0; if (kind == 6 && vf.through && VAL(0x1E) & 1) { part_of(n); if (now_part && ((want_w && want_w < now_w ? want_w : now_w) > now_part->pw || (want_h && want_h < now_h ? want_h : now_h) > now_part->ph)) changed = 1; } else if (now_part && (now_part->pw < now_w || now_part->ph < now_h)) changed = 1;
 	if (!look_set(kind)) goto skip; scene.any = 1;
 	if (vf.through) {
 		float iu = 1, iv = 1; if (how.tme) { iu = now_tex.su / (1 << (VAL(0xB8) & 15)); iv = now_tex.sv / (1 << (VAL(0xB8) >> 8 & 15)); }
+		if (kind == 6 && !how.twice && !look.offset && vf.nm == 1 && !vf.w) { fast_sprites(n, iu, iv); goto skip; }
 		static Corner c[MOST + 4]; int keep = 0, group = kind == 6 || kind == 1 ? 2 : kind == 3 ? 3 : 1; Corner first; u32 done = 0; int step = MOST / group * group; float z = 0, near = -1;
 		while (done < n) {
 			int k = 0; for (; k < step && done < n; k++, done++) {
@@ -589,11 +691,11 @@ static void prim(u32 v) {
 		}
 		goto skip;
 	}
-	if (fast.on && (kind == 3 || kind == 4)) {
+	if (fast.on && (kind == 3 || kind == 4 || (kind == 1 && !vf.i))) {
 #ifdef DREAMCAST
 		mat_load((matrix_t *)fast.m);
 #endif
-		if (kind == 4) { fast_strip(n); sure = vf.i == 2; } else { fast_triangles(n); sure = 0; }
+		if (kind == 4) { fast_strip(n); sure = vf.i == 2; } else if (kind == 1) fast_rows(1, n); else { fast_triangles(n); sure = 0; }
 	} else { slow(kind, 0, n); sure = 0; }
 skip:
 	(void)sides; if (vf.i) st.iaddr += n << (vf.i - 1); else st.vaddr += n * vf.size * vf.nm;
@@ -613,19 +715,30 @@ static void weights(float t, float *w, float *d, int spline, int seg, int segs, 
 #endif
 typedef struct { float p[3], d[3], n[3], t[2], c[4]; } Sum;  /* d: the way it goes in the direction of v */
 typedef struct { float w[4], d[4]; } Wt;
-static int outside(const float *p) {                /* beyond which edges of the picture */
-	float x = clip_m[0][0] * p[0] + clip_m[1][0] * p[1] + clip_m[2][0] * p[2] + clip_m[3][0], y = clip_m[0][1] * p[0] + clip_m[1][1] * p[1] + clip_m[2][1] * p[2] + clip_m[3][1], w = clip_m[0][3] * p[0] + clip_m[1][3] * p[1] + clip_m[2][3] * p[2] + clip_m[3][3];
-	return (x < -w) | (x > w) << 1 | (y < -w) << 2 | (y > w) << 3 | (w < 0) << 4;
+static int outside(Raw *r) {                        /* beyond which edges of the picture. w[]: its place on the screen, and if it has one */
+	const float *p = r->p;
+	float x = clip_m[0][0] * p[0] + clip_m[1][0] * p[1] + clip_m[2][0] * p[2] + clip_m[3][0], y = clip_m[0][1] * p[0] + clip_m[1][1] * p[1] + clip_m[2][1] * p[2] + clip_m[3][1], z = clip_m[0][2] * p[0] + clip_m[1][2] * p[1] + clip_m[2][2] * p[2] + clip_m[3][2], w = clip_m[0][3] * p[0] + clip_m[1][3] * p[1] + clip_m[2][3] * p[2] + clip_m[3][3];
+	r->w[2] = w > 1e-4f; if (r->w[2] > 0) { r->w[0] = x / w * sx; r->w[1] = y / w * sy; }
+	return (x < -w) | (x > w) << 1 | (y < -w) << 2 | (y > w) << 3 | (w < 0 || (VAL(0x1C) & 1 ? z + w : w - 1e-3f) < 0) << 4;
+}
+/* Into how many parts is a piece to be divided, so that nobody sees the corners? An arc of this length is off by less than half a point then */
+static int parts_of(const Raw *c, int lines, int next, int line, int step, int pieces, int most) {
+	float l = 0; for (int i = 0; i < lines; i++) for (int k = 0; k < pieces; k++) {
+		const Raw *a = &c[i * line + k * step * next]; float s = 0; for (int j = 0; j < 3; j++) { const Raw *b = a + next; if (a->w[2] <= 0 || b->w[2] <= 0) return most; float x = b->w[0] - a->w[0], y = b->w[1] - a->w[1]; s += sqrtf(x * x + y * y); a = b; } if (step == 1) s /= 3; if (s > l) l = s; }
+	int q = (int)sqrtf(l * .6f) + 1; if (q < 2) q = 2; return q < most ? q : most;
 }
 static void surface(u32 v, int spline) {
 	int nu = v & 255, nv = v >> 8 & 255, du = VAL(0x36) & 127, dv = VAL(0x36) >> 8 & 127; if (!du) du = 1; if (!dv) dv = 1; if (du > FINEST) du = FINEST; if (dv > FINEST) dv = FINEST; form_set(VAL(0x12)); if (!vf.p || nu < 4 || nv < 4 || nu * nv > 4096 || !good(st.vaddr)) return;
-	target_ready(); int su = spline ? nu - 3 : (nu - 1) / 3, sv = spline ? nv - 3 : (nv - 1) / 3, w = su * du + 1, all = nu * nv, step = spline ? 1 : 3; if (!look_set(4)) return;
+	if (vf.i && !good(st.iaddr)) return; target_ready(); int su = spline ? nu - 3 : (nu - 1) / 3, sv = spline ? nv - 3 : (nv - 1) / 3, w = su * du + 1, all = nu * nv, step = spline ? 1 : 3; if (!look_set(4)) return;
 	u8 *room = malloc(all * (sizeof(Raw) + 1) + w * (2 * sizeof(Vtx) + sizeof(Wt)) + nu * sizeof(Sum) + su + 64); if (!room) return; scene.any = 1;
 	Raw *c = (Raw *)room; Vtx *o = (Vtx *)(c + all); Wt *wu = (Wt *)(o + 2 * w); Sum *sum = (Sum *)(wu + w); u8 *out = (u8 *)(sum + nu), *seen = out + all; int normal = !vf.n && (how.lte || (how.tme && (how.map == 2 || (how.map == 1 && how.src >= 2)))), colour = vf.c;
-	for (int i = 0; i < all; i++) { raw_get(&c[i], index_at(i)); out[i] = outside(c[i].p); }
+	int behind_ = 0; for (int i = 0; i < all; i++) { raw_get(&c[i], index_at(i)); out[i] = outside(&c[i]); behind_ |= out[i] & 16; }
+	/* all of it lies between its points. When they are before the eye, so is the rest */
+	int quick_ = fast.on && !behind_; Corner *co = (Corner *)o; float near = 0, ip = 1 / vf.sp, it = vf.t ? 1 / vf.st : 1; _Static_assert(sizeof(Vtx) == sizeof(Corner), "room");
+	du = parts_of(c, nv, 1, nu, step, su, du); dv = parts_of(c, nu, nu, 1, step, sv, dv); w = su * du + 1;
 	for (int x = 0; x < w; x++) { int px = x / du; if (px >= su) px = su - 1; weights((float)(x - px * du) / du, wu[x].w, wu[x].d, spline, px, su, v >> 16 & 3); }
 #ifdef DREAMCAST
-	mat_load((matrix_t *)clip_m);
+	mat_load(quick_ ? (matrix_t *)fast.m : (matrix_t *)clip_m);
 #endif
 	for (int py = 0; py < sv; py++) {
 		int by = py * step, any = 0; for (int px = 0; px < su; px++) { int a = 31; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) a &= out[(by + j) * nu + px * step + i]; seen[px] = !a; any |= !a; }
@@ -640,16 +753,23 @@ static void surface(u32 v, int spline) {
 				r.p[0] = MIX(p[0]); r.p[1] = MIX(p[1]); r.p[2] = MIX(p[2]);
 				if (colour) { float q[4] = { MIX(c[0]), MIX(c[1]), MIX(c[2]), MIX(c[3]) }; r.c = 0; for (int m = 0; m < 4; m++) r.c |= (u32)(q[m] < 0 ? 0 : q[m] > 255 ? 255 : q[m]) << m * 8; } else r.c = c[0].c;
 				if (vf.t) { r.t[0] = MIX(t[0]); r.t[1] = MIX(t[1]); } else { r.t[0] = (float)x / du; r.t[1] = (float)y / dv; }
+				if (quick_ && !soft.on) { Corner *k_ = &co[(k & 1) * w + x]; k_->flags = fast_float(k_, r.p[0] * ip, r.p[1] * ip, r.p[2] * ip, r.t[0] * it, r.t[1] * it, r.c); continue; }
 				if (normal) { float e[3] = { WAY(p[0]), WAY(p[1]), WAY(p[2]) }, f[3] = { MIX(d[0]), MIX(d[1]), MIX(d[2]) }; r.n[0] = e[1] * f[2] - e[2] * f[1]; r.n[1] = e[2] * f[0] - e[0] * f[2]; r.n[2] = e[0] * f[1] - e[1] * f[0]; unit(r.n); } else { r.n[0] = MIX(n[0]); r.n[1] = MIX(n[1]); r.n[2] = MIX(n[2]); }
-				transform(&o[(k & 1) * w + x], &r);
+				if (quick_) { Corner *k_ = &co[(k & 1) * w + x]; int e = fast_float(k_, r.p[0] * ip, r.p[1] * ip, r.p[2] * ip, r.t[0] * it, r.t[1] * it, r.c); if (!normal) unit(r.n); soft_one(k_, r.n); k_->flags = e; } else transform(&o[(k & 1) * w + x], &r);
 			}
 			if (k) for (int px = 0; px < su; ) {
 				if (!seen[px]) { px++; continue; } int e = px; while (e < su && seen[e]) e++;
-				for (int x = px * du; x < e * du; ) { int n = 0; for (; x + n <= e * du && n < MOST / 2; n++) { tv[n * 2] = o[(~k & 1) * w + x + n]; tv[n * 2 + 1] = o[(k & 1) * w + x + n]; } emit(4, n * 2); x += n - 1; }
+				for (int x = px * du; x < e * du; ) {
+					int n = 0; if (quick_) {
+						n = e * du - x + 1; if (n > 60) n = 60; Corner *t = draw_room(n * 2); const Corner *p0 = &co[(~k & 1) * w + x], *p1 = &co[(k & 1) * w + x]; int all_ = 15; for (int i = 0; i < n; i++, t += 2, p0++, p1++) { all_ &= p0->flags & p1->flags; copy8(t, p0); copy8(t + 1, p1); t[0].flags = t[1].flags = VERTEX; if (t->z > near) near = t->z; if (t[1].z > near) near = t[1].z; }
+						if (!all_) { t[-1].flags = END; if (fast.lift) lift(t - n * 2, n * 2); draw_done(n * 2); stats.tris += n * 2 - 2; } stats.verts += n * 2; x += n - 1; continue;
+					}
+					for (; x + n <= e * du && n < MOST / 2; n++) { tv[n * 2] = o[(~k & 1) * w + x + n]; tv[n * 2 + 1] = o[(k & 1) * w + x + n]; } emit(4, n * 2); x += n - 1; }
 				px = e;
 			}
 		}
 	}
+	if (quick_ && !fast.lift && near > top) top = near > TOP_LAST ? TOP_LAST : near;
 	free(room);
 }
 /* copies pictures. Onto the one that is being made it is a polygon with the other as its texture */

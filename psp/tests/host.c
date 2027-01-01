@@ -57,11 +57,11 @@ int draw_begin(void) { for (int i = 0; i < LISTS; i++) ls[i].n = 0; return 1; }
 void draw_look(const Look *l) { now = *l; if (graph) printf("look list %d tex %d pal %d depth %d write %d cull %d src %d dst %d env %d alpha %d offset %d fog %d tile %d %d %d %d\n", l->list, l->tex, l->pal, l->depth, l->write, l->cull, l->src, l->dst, l->env, l->texalpha, l->offset, l->fog, l->tile[0], l->tile[1], l->tile[2], l->tile[3]); }
 Corner *draw_room(int n) { if (n > 512) fatal("too many corners"); return room; }
 void draw_done(int n) { int k = now.list; for (int i = 0; i < n; i++) { if (ls[k].n == ls[k].room) { ls[k].room = ls[k].room * 2 + 1024; ls[k].i = realloc(ls[k].i, ls[k].room * sizeof(Item)); } ls[k].i[ls[k].n++] = (Item){ now, room[i], 0 }; if (graph) printf("  %.1f %.1f z %g uv %.3f %.3f %08x %08x%s\n", room[i].x, room[i].y, room[i].z, room[i].u, room[i].v, room[i].argb, room[i].more, room[i].flags == END ? " end" : ""); } if (n && room[n - 1].flags != END) fatal("strip without an end"); }
-int draw_texture(int old, int w, int h, int format, const void *s) {
+int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph) {       /* what is not needed is pink */
 	int i = old; if (i < 0) { for (i = 0; i < 2048 && tx[i].used; i++) ; if (i == 2048) return -1; } struct Tx *t = &tx[i]; if (graph) printf("texture %d: %d x %d, form %d\n", i, w, h, format); free(t->px); free(t->ix); t->px = NULL; t->ix = NULL; t->w = w; t->h = h; t->format = format; t->used = 1;
-	if (format >= T_PAL4) { t->ix = calloc(w, h); if (s) for (int k = 0; k < w * h; k++) t->ix[k] = format == T_PAL8 ? ((u8 *)s)[k] : ((u8 *)s)[k / 2] >> (k & 1) * 4 & 15; return i; }
+	if (format >= T_PAL4) { t->ix = calloc(w, h); if (s) for (int k = 0; k < w * h; k++) t->ix[k] = k % w >= pw || k / w >= ph ? 0 : format == T_PAL8 ? ((u8 *)s)[k] : ((u8 *)s)[k / 2] >> (k & 1) * 4 & 15; return i; }
 	t->px = malloc(w * h * 4); const u16 *p = s;
-	for (int k = 0; k < w * h; k++) { u32 c = p[k], r, g, b, a = 255; if (format == T_565) r = (c >> 11) * 255 / 31, g = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31; else if (format == T_1555) a = c >> 15 ? 255 : 0, r = (c >> 10 & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, b = (c & 31) * 255 / 31; else a = (c >> 12) * 17, r = (c >> 8 & 15) * 17, g = (c >> 4 & 15) * 17, b = (c & 15) * 17; t->px[k] = a << 24 | r << 16 | g << 8 | b; }
+	for (int k = 0; k < w * h; k++) { if (k % w >= pw || k / w >= ph) { t->px[k] = 0xFFFF00FF; continue; } u32 c = p[k], r, g, b, a = 255; if (format == T_565) r = (c >> 11) * 255 / 31, g = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31; else if (format == T_1555) a = c >> 15 ? 255 : 0, r = (c >> 10 & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, b = (c & 31) * 255 / 31; else a = (c >> 12) * 17, r = (c >> 8 & 15) * 17, g = (c >> 4 & 15) * 17, b = (c & 15) * 17; t->px[k] = a << 24 | r << 16 | g << 8 | b; }
 	return i;
 }
 void draw_part(int t, int x, int y, int w, int h, const u8 *s) { for (int j = 0; j < h; j++) memcpy(tx[t].ix + (y + j) * tx[t].w + x, s + j * w, w); }
@@ -102,15 +102,15 @@ static int seen_pictures, wanted;
 int draw_sent(void) { return 0; }
 void draw_show(void) { if (graph) printf("show %d\n", pictures); seen_pictures++; wanted = 1; static int at, n; if (at != pictures) { at = pictures; n = 0; } if (pictures >= last_pic - 3 || *shots || (n++ < 2 && ls[0].n + ls[1].n + ls[2].n < 200)) render(); }
 int draw_to_texture(int old, int w, int h) {
-	if (graph) printf("to texture\n"); static u32 seen[W * H]; memcpy(seen, cb, sizeof cb); render(); u32 *p = malloc(w * h * 4); u32 was = old; struct Tx *t; if (old < 0) { static u16 none[64]; old = draw_texture(-1, 8, 8, T_565, none); } (void)was; t = &tx[old];
+	if (graph) printf("to texture\n"); static u32 seen[W * H]; memcpy(seen, cb, sizeof cb); render(); u32 *p = malloc(w * h * 4); u32 was = old; struct Tx *t; if (old < 0) { static u16 none[64]; old = draw_texture(-1, 8, 8, T_565, none, 8, 8); } (void)was; t = &tx[old];
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int sx = view_ox + (x + .5f) * view_sx, sy = view_oy + (y + .5f) * view_sy; p[y * w + x] = sx < W && sy < H ? cb[sy][sx] : 0; }
 	free(t->px); free(t->ix); t->ix = NULL; t->px = p; t->w = w; t->h = h; t->used = 1; t->format = T_DRAWN; memcpy(cb, seen, sizeof cb); return old;
 }
 static u16 to565(u32 c, int f) { if (f == 0) return (c & 0x7E0) | (c & 31) << 11 | (c >> 11 & 31); if (f == 1) return (c & 31) << 11 | (c & 0x3E0) << 1 | (c >> 10 & 31); if (f == 2) return (c & 15) << 12 | (c & 0xF0) << 3 | (c >> 7 & 30); return (c & 0xF8) << 8 | (c >> 5 & 0x7E0) | (c >> 19 & 31); }
-int draw_frame(int old, const void *at, int width, int format) { static u16 b[512 * 512]; for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) b[y * 512 + x] = to565(format == 3 ? ((u32 *)at)[y * width + x] : ((u16 *)at)[y * width + x], format); return draw_texture(old, 512, 512, T_565, b); }
+int draw_frame(int old, const void *at, int width, int format) { static u16 b[512 * 512]; for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) b[y * 512 + x] = to565(format == 3 ? ((u32 *)at)[y * width + x] : ((u16 *)at)[y * width + x], format); return draw_texture(old, 512, 512, T_565, b, 512, 512); }
 int draw_overlay(int old, void *at, int width, int format, u32 key) {
 	static u16 b[512 * 512]; int any = 0; u16 k16 = key; for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) { u32 c; if (format == 3) { u32 *p = (u32 *)at + y * width + x; c = *p; *p = key; if (c == key || !c) { b[y * 512 + x] = 0; continue; } } else { u16 *p = (u16 *)at + y * width + x; c = *p; *p = k16; if (c == k16 || !c) { b[y * 512 + x] = 0; continue; } } any = 1; u16 q = to565(c, format); b[y * 512 + x] = 0x8000 | (q & 31) | (q >> 1 & 0x7FE0); }
-	return any ? draw_texture(old, 512, 512, T_1555, b) : -1;
+	return any ? draw_texture(old, 512, 512, T_1555, b, 512, 512) : -1;
 }
 
 /* ---- sound: mixed in the time of the program */

@@ -74,7 +74,7 @@ static struct Tx *tx_of(u32 key, int *fresh) {
 	last = k; tx[k].seen = now; return &tx[k];
 }
 static int put_texture(int w, int h, const u8 *s) {  /* when there is no memory those go that were not used for the longest time */
-	for (;;) { int t = draw_texture(-1, w, h, T_PAL8, s); if (t >= 0) return t; int old = -1; for (int i = 0; i < txs; i++) if (tx[i].slot >= 0 && tx[i].seen < now && (old < 0 || tx[i].seen < tx[old].seen)) old = i; if (old < 0) return -1; draw_free(tx[old].slot); tx[old].slot = -1; }
+	for (;;) { int t = draw_texture(-1, w, h, T_PAL8, s, w, h); if (t >= 0) return t; int old = -1; for (int i = 0; i < txs; i++) if (tx[i].slot >= 0 && tx[i].seen < now && (old < 0 || tx[i].seen < tx[old].seen)) old = i; if (old < 0) return -1; draw_free(tx[old].slot); tx[old].slot = -1; }
 }
 /* any size becomes one the PowerVR has. glow: only colours that shine in the dark */
 static int make_texture(const u8 *s, int w, int h, int pitch, int glow, u8 *shines) {
@@ -334,7 +334,7 @@ static void h_edge(void) {                          /* R_EdgeDrawing: world and 
 	const s32 *s = P(s32, Q->scr_rect); u32 pitch = M32(Q->rowbytes); painted = M32(Q->vid_buffer); for (int y = 0; y < s[3]; y++) memset(AT(painted + (s[1] + y) * pitch + s[0]), 255, s[2]);
 	u32 key = w ^ m->surfs * 3 ^ m->nsurfs * 0x10003 ^ m->light * 5; for (int i = 0; i < 64 && m->name[i]; i++) key = key * 31 + (u8)m->name[i];
 	if (key != world_key || light_full) { if (key != world_key) { for (int i = 0; i < txs; i++) if (tx[i].slot >= 0) draw_free(tx[i].slot); txs = 0; for (int i = 0; i < shapes; i++) free(shape[i].strip); shapes = 0; } world_key = key; if (!lit) lit = malloc(LIT * sizeof *lit); light_new(); }
-	if (light_slot < 0) light_slot = draw_texture(-1, PAGE, PAGE, T_PAL8, NULL);
+	if (light_slot < 0) light_slot = draw_texture(-1, PAGE, PAGE, T_PAL8, NULL, 0, 0);
 	if (!lit || light_slot < 0) { if (!fell++) say("Quake: no memory for the light"); return; }
 	sky_first = 0; memcpy(mat, cam, sizeof mat); load(mat); node_walk(m->nodes, 15); chains_out(m); sky_out(m);
 	if (MF(Q->drawentities) != 0) { int n = M32(Q->numvis); for (int i = 0; i < n; i++) { const Entity *e = P(Entity, M32(Q->vis + i * 4)); if (e->model && P(Model, e->model)->type == 0) brush(e, P(Model, e->model)); } }
@@ -360,7 +360,7 @@ int quake_over(u32 at, float z) {
 	if (!on || at != painted) return 0; on = 0; static u32 c[256]; ge_colours(c); if (!colours_ok || memcmp(c, colours, sizeof c)) { memcpy(colours, c, sizeof c); colours_ok = 1; } colours_out(); u32 pitch = M32(Q->rowbytes);
 	for (int b = 0; b < BANDS; b++) {
 		int rows = b == BANDS - 1 ? 8 : 16; u32 s = 0, all = ~0u; const u8 *from = P(u8, at + b * 16 * pitch); for (int y = 0; y < rows; y++) { const u32 *p = (const u32 *)(from + y * pitch); for (int x = 0; x < 80; x += 4) { u32 v0 = p[x], v1 = p[x + 1], v2 = p[x + 2], v3 = p[x + 3]; all &= v0 & v1 & v2 & v3; s = (s << 5 | s >> 27) + v0 + v1 * 3 + v2 * 5 + v3 * 7; } }
-		if (all == ~0u) continue; if (band[b].slot < 0 || s != band[b].sum) { static u8 t[512 * 16]; for (int y = 0; y < rows; y++) memcpy(t + y * 512, from + y * pitch, 320); if (band[b].slot >= 0) draw_free(band[b].slot); band[b].slot = draw_texture(-1, 512, 16, T_PAL8, t); band[b].sum = s; } if (band[b].slot < 0) continue;
+		if (all == ~0u) continue; if (band[b].slot < 0 || s != band[b].sum) { static u8 t[512 * 16]; for (int y = 0; y < rows; y++) memcpy(t + y * 512, from + y * pitch, 320); if (band[b].slot >= 0) draw_free(band[b].slot); band[b].slot = draw_texture(-1, 512, 16, T_PAL8, t, 320, 16); band[b].sum = s; } if (band[b].slot < 0) continue;
 		Look l; memset(&l, 0, sizeof l); l.tex = band[b].slot; l.pal = PAL_TRUE; l.list = L_CUT; l.depth = F_NEARER; l.write = 1; l.src = B_ONE; l.env = E_REPLACE; l.texalpha = 1; l.clamp_u = l.clamp_v = 1; l.tile[2] = 19; l.tile[3] = 14; draw_look(&l);
 		Corner *k = draw_room(4); for (int i = 0; i < 4; i++) k[i] = (Corner){ i == 3 ? END : VERTEX, view_ox + (i & 1) * 480 * view_sx, view_oy + (b * 16 + (i >> 1) * rows) * 1.36f * view_sy, z, (i & 1) * .625f, (i >> 1) * rows / 16.f, ~0u, 0 }; draw_done(4);
 	}
