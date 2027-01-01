@@ -301,7 +301,7 @@ typedef struct {
 	Square *sq;
 	struct Names { u32 at, sum, uses, cells; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet; cells: for where their dots are, modulo 32 */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
-	int numbers, group, plain, pause; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
+	int numbers, group, plain, pause; u32 plain_for, plain_at, asked;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns, span, busy;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots. To forget what is not in use any more, all is looked through after so many turns (span); busy: many dots were new since then */
 	u32 filled;                               /* the last picture that needed all of this size */
@@ -321,6 +321,7 @@ typedef struct {
 static u32 frame_no;
 static void forget(Ring *g) { memset(g->sq, 0, sizeof(Square) << (g->lw + g->lh)); memset(g->names, 0, sizeof *g->names << (g->lw + g->lh - 3)); g->time = 0; g->uses = 0; }
 /* memory for the texture of a screen: where it was, else where none of this and the last picture lies; 0: there is none */
+static void last_one_done(void);
 static u32 no_overview, tidied = -1000; static int tidy;    /* tidy: this picture is made once more, with all of them in a row */
 static int ring_shape(Ring *g, int lw, int lh, int numbers) {
 	const u32 size = (numbers ? 64u : 128u) << (lw + lh); u32 at = 0;
@@ -337,6 +338,7 @@ static int ring_shape(Ring *g, int lw, int lh, int numbers) {
 	if (g != ring + 5) { no_overview = frame_no + 300; ring[5].size = 0; }      /* rather a coarse distance than a screen less */
 	return 0;
 found:
+	if (g->size && (u16)(frame_no - g->used) <= 1 && g->mem < layer_mem + at + size && g->mem + g->size > layer_mem + at) last_one_done();
 	for (int k = 0; k < 6; k++) { Ring *o = ring + k; if (o->size && o->mem < layer_mem + at + size && o->mem + o->size > layer_mem + at) o->size = 0; }
 	g->mem = layer_mem + at; g->size = size; g->lw = lw; g->lh = lh; g->numbers = numbers; g->group = -1; g->used = frame_no; forget(g);
 	return 1;
@@ -418,9 +420,30 @@ static int make_numbers(const Layer *l, u32 base, u32 pitch, int flip, int sub) 
 #undef LOWER
 #undef UPPER
 static u32 format_for(const Layer *l) { return l->i.colornumber | l->i.coloroffset << 4 | l->i.isbitmap << 16 | l->i.supplementdata << 17; }
-static int numbers_for(const Layer *l, const Ring *g) {
+static int numbers_for(const Layer *l, Ring *g) {
 	if (l->i.colornumber > 1 || (l->cc && l->i.specialcolormode == 3)) return 0;
-	return !(g->plain && g->plain_for == format_for(l) && frame_no - g->plain_at < (u32)g->pause);
+	if (!g->plain || g->plain_for != format_for(l)) return 1;
+	const u32 since = frame_no - g->plain_at; const int over = since >= (u32)g->pause;
+	if (g->numbers && g->size) return 1;      /* it does already */
+	if (!g->size || !g->time || g->used == frame_no) return over;
+	/* It has its colours in it now. When these change, as in each step while they fade, all of it is made again anyway. Then, and when the pause
+	 * is over, its squares are asked whether numbers would do: to find that out by making them costs as much as the whole screen (DonPachi) */
+	if (!over) {
+		int fade = 0; for (int k = 0; k < 8; k++) fade |= big_time[l->colors][k] >= g->time;
+		if (!fade || since < (u32)g->pause / 10 || frame_no - g->asked < 3) return 0;
+	}
+	g->asked = frame_no;
+	const int mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1; int group = -1;
+	for (int y = g->y0; y <= g->y1; y++) {
+		const Square *row = g->sq + ((y & my) << g->lw);
+		for (int x = g->x0; x <= g->x1; x++) {
+			const Square *q = row + (x & mx); if (!(q->kind & 3) && l->i.transparencyenable) continue;
+			const int p = ((l->i.isbitmap ? l->i.paladdr : q->key >> 13 & 0x7F0) + l->i.coloroffset) & 0x7FF;
+			if (group < 0) group = p >> 8;
+			if (group != p >> 8 || (l->i.colornumber && p & 255)) { if (over) g->plain_at = frame_no; return 0; }
+		}
+	}
+	return 1;
 }
 /* makes a square. base: its first byte, pitch: from line to line, flip: 1 horizontal, 2 vertical */
 static u8 used_colors;
