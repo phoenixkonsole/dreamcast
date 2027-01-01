@@ -60,7 +60,7 @@ static struct {
     uint8_t *all[J68_MOST / J68_CHUNK], *chunk, *map;
     uint32_t dropped, shut; unsigned limit;     /* when that was; since then nothing new is translated; chunks allowed */
     unsigned miss, made, one; uint32_t when;              /* one: what is there can never be translated, but behind it goes on */
-    uint32_t ones[256];                         /* such places */
+    struct { uint32_t pc; uint16_t op; } ones[256];             /* such places, and what is there: a program may write something else */
     unsigned nall, nuse, used, blocks, killed, flushes, off;
     uint32_t ram, runs;
     se_t e;
@@ -1255,7 +1255,7 @@ static void j68_run(void)
         uint32_t pc = s->pc;
         unsigned drops = j68.flushes;
         j68_block *b = NULL;
-        if (j68.ones[pc >> 1 & 255] == pc) { j68.one = 1; goto musashi; }
+        if (j68.ones[pc >> 1 & 255].pc == pc) { const uint8_t *p = j68_at(s, pc); if (p && (p[0] << 8 | p[1]) == j68.ones[pc >> 1 & 255].op) { j68.one = 1; goto musashi; } }
         b = j68_find(pc);
         if (!b) {
             uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
@@ -1263,7 +1263,7 @@ static void j68_run(void)
             if (*w >= (j68.made < J68_EACH || j68.shut ? J68_WARM : J68_HOT)) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
             if (!b) {                                           /* up to the next jump */
                 unsigned k;
-                if (j68.one) j68.ones[pc >> 1 & 255] = pc;
+                if (j68.one) { const uint8_t *p = j68_at(s, pc); if (p) { j68.ones[pc >> 1 & 255].pc = pc; j68.ones[pc >> 1 & 255].op = (uint16_t)(p[0] << 8 | p[1]); } }
 musashi:
                 link = NULL;
                 m68k_from_state();

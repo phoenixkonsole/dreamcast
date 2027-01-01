@@ -209,6 +209,28 @@ index 19b85ed3..e874b737 100644
          alertNum = Exec_UserAlert(alertNum, SysBase);
          if (!alertNum)
          {
+diff --git a/rom/exec/newaddtask.c b/rom/exec/newaddtask.c
+index c314f6ba..bc94499c 100644
+--- a/rom/exec/newaddtask.c
++++ b/rom/exec/newaddtask.c
+@@ -274,10 +274,17 @@ static void TaskLaunch(struct Task *parent, struct Task *task, struct Hook *plHo
+     }
+ 
+     /* Get new stackpointer. */
++#ifdef __mc68000__
++    BOOL given = task->tc_SPReg != NULL;
++#endif
+     if (task->tc_SPReg == NULL)
+         task->tc_SPReg = (UBYTE *)(task->tc_SPUpper) - SP_OFFSET;
+ 
+ #ifdef AROS_STACKALIGN
++#ifdef __mc68000__
++    /* programs put what their task wants on its stack before AddTask() */
++    if (!given || task->tc_Node.ln_Type != NT_TASK)
++#endif
+     if ((IPTR)task->tc_SPReg & (AROS_STACKALIGN - 1))
+     {
+         DADDTASK("WARNING: NewAddTask with unaligned stack pointer (0x%p)", task->tc_SPReg);
 diff --git a/rom/exec/semaphores.c b/rom/exec/semaphores.c
 index 60e8afdb..2b6bafd2 100644
 --- a/rom/exec/semaphores.c
@@ -231,6 +253,29 @@ index 60e8afdb..2b6bafd2 100644
  
      /* Some m68k programs initialize semaphores manually, without setting up ln_Type */
  #if !defined(__mc68000__) || DEBUG
+diff --git a/rom/filesys/CDVDFS/src/device.c b/rom/filesys/CDVDFS/src/device.c
+index 5b0b9698..22589b6f 100644
+--- a/rom/filesys/CDVDFS/src/device.c
++++ b/rom/filesys/CDVDFS/src/device.c
+@@ -963,8 +963,16 @@ openbreak:
+                 }
+                 break;
+                 case ACTION_FREE_LOCK:      /* Lock      Bool */
+-                        if (packet->dp_Arg1)
+-                                cdunlock((LOCK *)BADDR(packet->dp_Arg1));
++                {
++                        LOCK *lock = BADDR(packet->dp_Arg1);
++                        t_lock_node *known = global->g_lock_list;
++
++                        /* some programs free a lock twice */
++                        while (known && known->lock != lock)
++                                known = known->next;
++                        if (known)
++                                cdunlock(lock);
++                }
+                         break;
+                 case ACTION_CURRENT_VOLUME: /* FHArg1    DevList */
+                 {
 diff --git a/rom/graphics/allocbitmap.c b/rom/graphics/allocbitmap.c
 index 1e8fee69..119ac7a2 100644
 --- a/rom/graphics/allocbitmap.c

@@ -74,7 +74,7 @@ memory = 8                    ; 2, 4, 6 oder 8 MB
 | Warten | Schleifen, die nur auf eine Bildzeile, den Blitter, eine Taste oder eine Unterbrechung warten, werden erkannt und übersprungen (`sys/poll.c`) |
 | Speicherstand | alle Register und der Speicher, in Blöcken zu 64 KB gepackt (`sys/state.c`) |
 | CD | ein eigener Thread liest voraus, Musikspuren spielt das Laufwerk der Dreamcast (`sys/dcdisc.c`) |
-| Kickstart | AROS, Zweig für den Amiga, in elf Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
+| Kickstart | AROS, Zweig für den Amiga, in dreizehn Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
 
 Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier. Das Programm und der Ton behalten so lange wie möglich ihr Tempo.
 
