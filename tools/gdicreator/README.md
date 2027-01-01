@@ -23,6 +23,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [PSPonDC](#pspondc) | programs for the PSP that are not encrypted: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -424,6 +425,22 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### PSPonDC
+
+An emulator for homebrew of the PSP, without its firmware. Give it an `EBOOT.PBP`, a ZIP, an ISO, a CSO or a folder with them. With more than one
+program the disc starts with a list. In the creator you choose which ones go onto the disc.
+
+Programs from shops are encrypted: they are named and left out, and nothing here decrypts them. Small programs reach full speed, larger ones do
+not. Programs that want the fonts of the firmware (`ltn0.pgf` and so on) get free ones, which are on each disc. What was measured, in Flycast only, is
+in [psp/README.md](../../psp/README.md) (German). Only pass on discs with programs that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_FILE --psp OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --psp OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C psp creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -603,6 +620,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [PSPonDC](#pspondc-1) | unverschlüsselte Programme für die PSP: eines, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -1011,6 +1029,22 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### PSPonDC
+
+Ein Emulator für Homebrew der PSP, ohne deren Firmware. Gib ihm eine `EBOOT.PBP`, eine ZIP-Datei, ISO, CSO oder einen Ordner damit. Bei mehreren
+Programmen beginnt die Disc mit einer Liste. Welche auf die Disc kommen, wählst du im Creator.
+
+Programme aus dem Handel sind verschlüsselt: Sie werden genannt und weggelassen, entschlüsselt wird hier nichts. Kleine Programme laufen in vollem
+Tempo, größere nicht. Programme, die die Schriften der Firmware wollen (`ltn0.pgf` und so weiter), bekommen freie, die auf jeder Disc liegen. Was
+gemessen wurde, nur in Flycast, steht in [psp/README.md](../../psp/README.md). Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_DATEI --psp ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --psp ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C psp creator`.
 
 ### Sodium Nights
 

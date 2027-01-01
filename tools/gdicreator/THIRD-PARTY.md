@@ -46,6 +46,10 @@
   repository, `neogeo` and `engine/yabause`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: written for this project, GPL v3 or later, license `nintendont/LICENCE.TXT`, also on each disc.
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
+- **PSPonDC**, `psp/1ST_READ.BIN`: written for this project, GPL v3 or later, license `psp/LICENCE.TXT`, also on each disc. It holds no program
+  and no font of Sony and no game, and has nothing to do with Sony. Source code: this repository, `psp`.
+- **PSPonDC Sans** and **PSPonDC Serif**, `psp/FONT/LTN0.PGF` to `LTN15.PGF`: made by `psp/font/pgf.py` from Liberation Sans and Liberation Serif
+  2.1.5, Google Corporation and Red Hat, Inc.: SIL Open Font License 1.1, in `psp/FONT/OFL.TXT`, also on each disc.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: written for this project, GPL v3 or later, license `pcecd/LICENCE.TXT`, also on each disc. It holds no
   program of NEC or Hudson and no game, and has nothing to do with them: what games expect of the System Card is written anew. Its letters are the
   **Shinonome** fonts by Yasuyuki Furukawa and others and **font8x8** by Daniel Hepper, both public domain. Source code: this repository, `pcecd`.
@@ -73,7 +77,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `psp/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -149,6 +153,10 @@
   nichts zu tun. Quelltext: dieses Repository, `neogeo` und `engine/yabause`.
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `nintendont/LICENCE.TXT`, auch auf jeder
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
+- **PSPonDC**, `psp/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `psp/LICENCE.TXT`, auch auf jeder Disc. Es enthält
+  weder ein Programm noch eine Schrift von Sony noch ein Spiel und hat mit Sony nichts zu tun. Quelltext: dieses Repository, `psp`.
+- **PSPonDC Sans** und **PSPonDC Serif**, `psp/FONT/LTN0.PGF` bis `LTN15.PGF`: von `psp/font/pgf.py` aus Liberation Sans und Liberation Serif
+  2.1.5 gemacht, Google Corporation und Red Hat, Inc.: SIL Open Font License 1.1, in `psp/FONT/OFL.TXT`, auch auf jeder Disc.
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `pcecd/LICENCE.TXT`, auch auf jeder Disc. Es
   enthält weder ein Programm von NEC oder Hudson noch ein Spiel und hat mit beiden nichts zu tun: Was Spiele von der System Card erwarten, ist neu
   geschrieben. Die Buchstaben sind die Schriften **Shinonome** von Yasuyuki Furukawa und anderen und **font8x8** von Daniel Hepper, beide
@@ -177,7 +185,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `psp/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit
