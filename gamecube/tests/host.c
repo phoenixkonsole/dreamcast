@@ -16,6 +16,8 @@
 int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct JitStats { u32 blocks, bytes, flushes, faults, retags, steps, variants, natives; } jit_stats;
 void jit_flush_icache(void *a, u32 n) { __builtin___clear_cache(a, (char *)a + n); }
 void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
+void *jit_more_space(u32 *n) { return jit_code_space(*n = 1024 << 10); }
+void jit_more_back(void *p, u32 n) { munmap(p, n); }
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
 #endif
 static int verbose; static FILE *sound; static u64 peak;

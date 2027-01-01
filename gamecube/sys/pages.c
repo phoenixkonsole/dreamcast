@@ -89,8 +89,19 @@ int page_comes(u32 *e) {
 }
 /* now and then, when nothing else goes on: a little in advance, so that the program does not wait */
 void pages_watch(int second) {
+	if (places_free < 3 && jit_give_back()) return;
 	if (places_free > 8) return; int irq = irq_disable(); if (second) ages(); for (int n = 0; n < 2 && places_free < 3; n++) { dirty = 1; if (!page_goes()) break; } irq_restore(irq);
 }
+/* places side by side that nobody needs so far, for more code */
+void *jit_more_space(u32 *n) {
+	int irq = irq_disable(); u8 *at = NULL; int k = places_free - 16; if (k > 24) k = 24;
+	for (; k >= 6 && !at; k--) for (int i = 0; i < places_free && !at; i++) {
+		int c = 0; for (int j = 0; j < places_free; j++) c += frame[j] >= frame[i] && frame[j] < frame[i] + k * PAGE; if (c < k) continue;
+		at = frame[i]; *n = k * PAGE; int to = 0; for (int j = 0; j < places_free; j++) if (!(frame[j] >= at && frame[j] < at + k * PAGE)) frame[to++] = frame[j]; places_free = to;
+	}
+	irq_restore(irq); return at;
+}
+void jit_more_back(void *p, u32 n) { int irq = irq_disable(); for (u32 i = 0; i < n; i += PAGE) frame[places_free++] = (u8 *)p + i; dirty = 1; irq_restore(irq); }
 /* the textures need the place. 0: there is nothing to give */
 int pages_less(void) {
 	int irq = irq_disable(), best = -1, least = PIECES + 1;
@@ -109,6 +120,7 @@ int pages_less(void) {
 int ram_there(u32 a) { return page_table[a >> 16] != WAITING; }
 int aram_there(u32 a) { return page_table[512 + (a >> 16 & 255)] != WAITING; }
 void pages_back(void) {                             /* for the next program */
+	jit_give_back();
 	for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if (*e & VALID) give(e, WAITING); else if (*e == AWAY) *e = WAITING; slot_off(i); } tlb_off(); dirty = 1;
 }
 u32 pages_taken(void) { return (places - places_free) * PAGE; }

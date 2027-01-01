@@ -16,7 +16,7 @@
 	.text
 	.align 5
 	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_back), S(jit_interp), S(jit_retag), S(jit_step1), S(jit_msr)
-	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_try)
+	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_time), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_try)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -223,6 +223,14 @@ S(jit_get):
 	KEPT
 	rts
 	nop
+/* r0 = the time, r0: the upper half? */
+S(jit_time):
+	KEEP
+	mov r0,r4
+	OUT_IN(c_time)
+	KEPT
+	rts
+	nop
 /* r1 to r0; r2: 1, 2, 4 bytes */
 S(jit_put1):
 	bra S(jit_put)
@@ -382,6 +390,7 @@ c_port:	.long 0xCC008000
 c_gbr:	.long jit_gbr
 c_base:	.long S(cpu)+G_BASE
 c_read:	.long S(mem_read)
+c_time:	.long S(jit_time_c)
 c_write: .long S(mem_write)
 c_line:	.long S(jit_line_c)
 c_run:	.long S(gx_run)

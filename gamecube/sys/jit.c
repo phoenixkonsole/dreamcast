@@ -21,8 +21,8 @@
 #include "jit.h"
 #include "native.h"
 _Static_assert(offsetof(Cpu, f) == C_F && offsetof(Cpu, p1) == C_P1 && offsetof(Cpu, cr) == G_BASE && offsetof(Cpu, lr) == G_BASE + G_LR && offsetof(Cpu, single) == G_BASE + G_SINGLE && offsetof(Cpu, msr) == G_BASE + G_MSR && offsetof(Cpu, pc) == G_BASE + G_PC && offsetof(Cpu, left) == G_BASE + G_LEFT, "jit.h");
-void jit_enter(const void *code); void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n);
-extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_sraw[], jit_fit1[], jit_try[];
+void jit_enter(const void *code); void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n); void *jit_more_space(u32 *n); void jit_more_back(void *p, u32 n);
+extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_time[], jit_sraw[], jit_fit1[], jit_try[];
 typedef struct { u32 pc; const void *code; } Place;
 static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_table = tables[0];        /* without and with the FPU */
 #ifndef CODE_SIZE
@@ -35,6 +35,7 @@ static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_tab
 #define BLOCKS 12000
 #define LINKS 30000
 #endif
+#define TIME_COST 60                                /* instructions: a program that asks for the time mostly waits until it is over; so it is over sooner */
 #define MOST 64                                     /* instructions in a block */
 #define PARTS 8
 typedef struct { u32 pc; u16 *code; u32 cs, vs, cp, vp; u16 body, size, link, next, n; u8 mode, parts, dead, loops; u16 back[3]; } Block;      /* cs, vs: these registers hold floats or not; cp, vp: have a second value or not. body: from there without the check. back: where its loops look at the time */
@@ -42,7 +43,7 @@ typedef struct { u32 w : 21, n : 11; } Part;
 typedef struct { u32 pc; u16 at; } __attribute__((packed)) Where;
 typedef struct { u32 *site; u32 ks, ts, kp, tp; u16 next; } Link;
 static Block *blocks; static int nblocks; static Link *links; static int nlinks; static u16 heads[4096];
-static u16 *code_base, *code_end, *o; static int all_void; static u8 line_has[RAM_SIZE >> 8]; static u16 slow_at[8192 + 8];     /* place >> 15 << 2 | what it is */
+static u16 *code_base, *code_end, *o, *more, *first_end; static u32 more_n; static int more_asked; static int all_void; static u8 line_has[RAM_SIZE >> 8]; static u16 slow_at[8192 + 8];     /* place >> 15 << 2 | what it is */
 struct JitStats jit_stats; u32 jit_steps[2048];
 #define HEAD(pc) (((pc) >> 2 ^ (pc) >> 14) & 4095)
 static Part *part_of(const Block *b) { return (Part *)(((uintptr_t)(b->code + b->size) + 3) & ~(uintptr_t)3); }
@@ -163,6 +164,7 @@ static void about(u32 op, Info *i) {
 		case 54: case 86: case 470: case 982: case 1014: i->r = a0 | rb; i->is = F_LINE; return;
 		case 4: i->kind = K_END; return;
 		case 19: i->r = ALL_CR; i->w = rd; return;
+		case 371: i->r = 0; i->w = rd; i->is = F_LINE; return;
 		case 144: i->r = rd; for (int k = 0; k < 8; k++) if (op >> (12 + k) & 1) i->w |= CRB(7 - k); return;
 		default: i->kind = K_STEP; i->r = ~0ull; return;
 		}
@@ -185,7 +187,14 @@ static int is_code(u32 pc) { return PHYS(pc) < RAM_SIZE - 4 && pc >> 31; }
 #define RET_FDEAD (0x3E013E01ull * 0 + 0x3E01ull + (0x3E01ull << 32))
 #endif
 typedef struct { u64 r, f; } Sets;
+static Sets look_from(u32 pc, int budget);
+/* Exits of many blocks go to the same places: what was found there is kept until code changes */
+static struct { u32 pc; u16 age, budget; Sets s; } lived[512]; static u16 live_age = 1;
 static Sets live_from(u32 pc, int budget) {
+	typeof(&lived[0]) l = &lived[(pc >> 2 ^ pc >> 11) & 511]; if (l->pc == pc && l->age == live_age && l->budget >= budget) return l->s;
+	Sets s = look_from(pc, budget); l->pc = pc; l->age = live_age; l->budget = budget; l->s = s; return s;
+}
+static Sets look_from(u32 pc, int budget) {
 	Sets live = { 0, 0 }, gone = { 0, 0 }; const u64 care = (1ull << 48) - 1;
 	while (budget-- > 0) {
 		if (!is_code(pc)) break; u32 op = RAM32(PHYS(pc)); Info i; about(op, &i);
@@ -751,6 +760,7 @@ static void op31(u32 op, int d, int a, int b) {
 	case 922: y = use(d, 2); h = def(a, 2); EXTSW(y, h); done(a, h); rc(a); return;
 	case 26: copy_to(d, 0); call(jit_clz); done(a, 0); rc(a); return;
 	case 19: call(jit_mfcr); done(d, 0); return;
+	case 371: cycles_off(q.cycles + TIME_COST); q.cycles = 0; constant((a | b << 5) == 269, 0); call(jit_time); z0 = z1 = -1; done(d, 0); return;
 	case 144: {
 		int n = 0; for (int i = 0; i < 8; i++) n += op >> (19 - i) & 1; y = use(d, n > 1 ? 1 : 0); if (n > 1 && y != 1) { MOV(y, t1()); y = 1; }
 		for (int i = 7, at = 0; i >= 0; i--) if (op >> (19 - i) & 1) { int k = 28 - i * 4 - at; if (n > 1) { if (k) { shr(1, k); at += k; } MOV(1, t0()); } else { if (y) MOV(y, t0()); z0 = -1; if (k) shr(0, k); } ANDI0(15); GSTB(G_CR + i); z0 = -1; }
@@ -851,11 +861,16 @@ static void find_places(void) {                     /* which registers get a pla
 }
 static u32 target_of(u32 op, u32 pc) { return (op & 2 ? 0 : pc) + (op >> 26 == 18 ? (s32)((op & 0x3FFFFFC) << 6) >> 6 : (s32)(s16)(op & 0xFFFC)); }
 enum { END_JUMP, END_RET, END_CTR, END_INTERP };
+static int crowded;                                 /* the program is so large that not all of it has room: no piece of it twice, then */
+#ifndef DENSE
+#define DENSE 4
+#endif
+static int begins(u32 pc, int fpu) { for (int i = heads[HEAD(pc)]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == fpu) return 1; return 0; }
 static int scan(u32 pc, int most, int fpu) {        /* follows the program; how it ends */
 	nins = 0; has_loop = 0; u32 lr = 0; int parts = 1; start_pc = pc;
 	while (nins < most) {
 		if (nins && ins[nins - 1].pc + 4 != pc && is_code(pc) && native_at(PHYS(pc)) >= 0) { end_pc = pc; return END_JUMP; }
-		if (!is_code(pc)) { end_pc = pc; return END_JUMP; }
+		if (!is_code(pc) || (crowded && nins >= DENSE && pc != start_pc && begins(pc, fpu))) { end_pc = pc; return END_JUMP; }
 		if (nins && pc == start_pc) { has_loop = 1; end_pc = pc; return END_JUMP; }
 		if (nins && ins[nins - 1].pc + 4 != pc) { for (int i = 0; i < nins; i++) if (ins[i].pc == pc) { end_pc = pc; return END_JUMP; } if (++parts > PARTS) { end_pc = pc; return END_JUMP; } }
 		u32 op = RAM32(PHYS(pc)); typeof(&ins[0]) x = &ins[nins++]; x->op = op; x->pc = pc; x->fused = 0; about(op, &x->i);
@@ -991,18 +1006,25 @@ static int translate_(u32 pc, int most, int loops) {
 }
 static void empty(void) { for (int t = 0; t < 2; t++) for (int i = 0; i < 1 << J_HASH; i++) tables[t][i].pc = 1; }
 static u32 *learned[4096]; static int nlearned;
-static void flush_all(void) { o = code_base; nblocks = 1; nlinks = 1; nlearned = 0; memset(heads, 0, sizeof heads); memset(line_has, 0, sizeof line_has); empty(); all_void = 0; jit_stats.flushes++; cpu_gqr_used = 0; }
+static u8 seen[8192];
+static void flush_all(void) { code_end = code_base + CODE_SIZE / 2; first_end = NULL; memset(seen, 0, sizeof seen); o = code_base; nblocks = 1; nlinks = 1; nlearned = 0; memset(heads, 0, sizeof heads); memset(line_has, 0, sizeof line_has); empty(); all_void = 0; jit_stats.flushes++; cpu_gqr_used = 0; }
 #ifdef __linux__                                    /* to find the block that is wrong: JMOST: its size, JLO and JHI: only these are translated, JSHOW: print it */
 static u32 look_for(const char *n, u32 d) { const char *v = getenv(n); return v ? strtoul(v, NULL, 16) : d; }
 static u32 only_lo, only_hi, only_most;
 #else
 #define only_most MOST
 #endif
+/* It is full. Programs that leave memory alone lend it: then there is a second place for code, and only when that is full too all begins anew */
+static int more_to_go(void) {
+	if (first_end || nblocks >= BLOCKS - 64 || nlinks >= LINKS - 256) return 0; if (!more && !more_asked) { more_asked = 1; more = jit_more_space(&more_n); } if (!more) return 0;
+	first_end = o; o = more; code_end = more + more_n / 2; return 1;
+}
+int jit_give_back(void) { if (!more) return 0; flush_all(); jit_more_back(more, more_n); more = NULL; return 1; }        /* not while code runs */
 static int translate(u32 pc) {
 	static int most, loops; static u16 *from; static int links_; if (all_void) flush_all(); most = only_most; loops = 1;
 	for (;;) {
 		from = o; links_ = nlinks; int e = setjmp(too_long); if (!e) return translate_(pc, most, loops);
-		o = from; nlinks = links_; if (e == 2) { flush_all(); } else if (e == 3) { loops = 0; } else { most = most * 2 / 3; if (most < 2) most = 1; }
+		o = from; nlinks = links_; if (e == 2) { crowded = 1; if (!more_to_go()) flush_all(); } else if (e == 3) { loops = 0; } else { most = most * 2 / 3; if (most < 2) most = 1; }
 	}
 }
 static void unlink_to(Block *b) { for (int l = b->link; l; l = links[l].next) { u32 *s = links[l].site; s[0] = (u32)(uintptr_t)(s + 2); site_far(s); } b->link = 0; }
@@ -1012,6 +1034,7 @@ static void void_(int i) {
 	for (int t = 0; t < 2; t++) { Place *p = &tables[t][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (p->pc == b->pc) p->pc = 1; } for (int k = 0; k < nlearned; k++) learned[k][1] = 1; nlearned = 0;
 }
 void cpu_forget(u32 a, u32 n) {
+	if (!++live_age) memset(lived, 0, sizeof lived), live_age = 1;
 	if (!blocks || nblocks < 2 || !n) return; if (a >= RAM_SIZE) return; u32 z = a + n - 1; if (z >= RAM_SIZE) z = RAM_SIZE - 1; if (n >= RAM_SIZE) { all_void = 1; empty(); for (int i = 1; i < nblocks; i++) unlink_to(&blocks[i]); for (int k = 0; k < nlearned; k++) learned[k][1] = 1; nlearned = 0; memset(heads, 0, sizeof heads); return; }
 	u32 l = a >> 8; while (l <= z >> 8 && !line_has[l]) l++; if (l > z >> 8) return;
 	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead) { const Part *p = part_of(&blocks[i]); for (int k = 0; k < blocks[i].parts; k++) if (p[k].w * 4u <= z && (p[k].w + p[k].n) * 4u > a) { void_(i); break; } }
@@ -1029,6 +1052,16 @@ static int change(const Block *b) {                 /* the registers become of t
 	}
 	jit_stats.retags++; return 1;
 }
+/* To translate a block costs as much as to interpret it a hundred times, and most of a program runs once or twice: only what
+   comes more often is translated. A counter for each place, two places may share one */
+#ifndef COLD
+#define COLD 50
+#endif
+u32 jit_time_c(int high) { return high ? (u32)((by12(NOW()) + cpu.tb_off) >> 32) : tb_now(); }
+void jit_one(void); int jit_cold = COLD;
+#define SEEN(pc) seen[((pc) >> 2 ^ (pc) >> 15) & 8191]
+static int is_cold(u32 pc) { if (SEEN(pc) >= jit_cold) return 0; int fpu = cpu.msr >> 13 & 1; for (int i = heads[HEAD(pc)]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == fpu) return 0; return 1; }
+static void run_cold(void) { u32 k; SEEN(cpu.pc & ~3u)++; do { k = RAM32(PHYS(cpu.pc)) >> 26; jit_one(); } while (cpu.left > 0 && (k < 16 || k > 19)); }        /* up to the next jump */
 static Block *block_at(u32 pc) {
 	int fpu = cpu.msr >> 13 & 1; if (all_void) flush_all(); int n = 0;
 	for (int i = heads[HEAD(pc)]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == fpu && fits(&blocks[i])) return &blocks[i];
@@ -1037,22 +1070,23 @@ static Block *block_at(u32 pc) {
 }
 void jit_state(void);
 const void *jit_find(void) {
-	u32 pc = cpu.pc & ~3u; if (!(cpu.msr & MSR_DR) || !is_code(pc)) return NULL;
+	u32 pc; again: pc = cpu.pc & ~3u; if (!(cpu.msr & MSR_DR) || !is_code(pc)) return NULL;
 #ifdef __linux__
 	if (!only_hi) { only_lo = look_for("JLO", 0x80000000); only_hi = look_for("JHI", 0xFFFFFFFF); only_most = look_for("JMOST", MOST); only_show = look_for("JSHOW", 1); } if (pc < only_lo || pc >= only_hi) return NULL;
 #elif defined ONLY_LO                               /* the same for the Dreamcast: EXTRA="-DONLY_LO=0x80000000 -DONLY_HI=0x80010000" */
 	if (pc < ONLY_LO || pc >= ONLY_HI) return NULL;
 #endif
+	if (!all_void && is_cold(pc)) { run_cold(); if (cpu.left <= 0) return NULL; goto again; }
 	Block *b = block_at(pc); if (!b) return NULL; Place *p = &jit_table[pc >> 2 & ((1 << J_HASH) - 1)]; p->code = b->code; p->pc = pc; return b->code + b->body;
 }
 const void *jit_fit(void) { return jit_find(); }
 const void *jit_link(u32 *site) {
-	u32 pc = site[1]; cpu.pc = pc; u16 *was = code_base; int l = site[6]; u32 f = jit_stats.flushes; (void)was; const void *c = jit_find(); if (!c || jit_stats.flushes != f || all_void) return c;
+	u32 pc = site[1]; cpu.pc = pc; if (is_cold(pc)) return jit_find(); u16 *was = code_base; int l = site[6]; u32 f = jit_stats.flushes; (void)was; const void *c = jit_find(); if (!c || jit_stats.flushes != f || all_void) return c;
 	Block *b = block_at(pc); const Link *k = &links[l]; int known = !(b->cs & ~k->ks) && !((b->vs ^ k->ts) & b->cs) && !(b->cp & ~k->kp) && !((b->vp ^ k->tp) & b->cp);
 	const u16 *to = b->code + (known ? b->body : 0); site[0] = (u32)(uintptr_t)to; links[l].next = b->link; b->link = l; site_near(site, to); return c;
 }
 void jit_learn(u32 *site, u32 pc) {
-	u32 f = jit_stats.flushes; cpu.pc = pc; if (++site[3] > 400 || nlearned >= 4096) return; if (!jit_find() || jit_stats.flushes != f || all_void) return; Block *b = block_at(pc);
+	u32 f = jit_stats.flushes; cpu.pc = pc; if (is_cold(pc)) return; if (++site[3] > 400 || nlearned >= 4096) return; if (!jit_find() || jit_stats.flushes != f || all_void) return; Block *b = block_at(pc);
 	if (site[1] == 1) learned[nlearned++] = site; site[0] = (u32)(uintptr_t)b->code; site[1] = pc;
 }
 void jit_one(void) { u32 op = RAM32(PHYS(cpu.pc)); cpu_step(op); cpu.pc = cpu.npc; cpu.left--; if (cpu.msr & 0x40000) cpu.msr &= ~0x40000u; jit_table = tables[cpu.msr >> 13 & 1]; }
@@ -1083,7 +1117,7 @@ void jit_fault(Frame *f) {
 	Block *b = &blocks[lo]; if (lo >= nblocks || c >= b->code + b->size) return; const Where *w = where_of(b); int k = 0; while (k < b->n && b->code + w[k].at != c) k++; if (k == b->n) return;
 	*slow_slot(w[k].pc) |= st && PHYS(g) >> 12 == 0x0C008 ? AT_FIFO : AT_SLOW; void_(lo);
 }
-int jit_in_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)o; }
+int jit_in_code(u32 pc) { const u16 *p = (const u16 *)(uintptr_t)pc; return first_end ? (p >= code_base && p < first_end) || (p >= more && p < o) : p >= code_base && p < o; }
 
 void cpu_run(void) {
 	jit_table = tables[cpu.msr >> 13 & 1];
@@ -1097,7 +1131,7 @@ u8 *jit_base;
 #endif
 int jit_start(void) {
 	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); if (!code_base) code_base = jit_code_space(CODE_SIZE); if (!blocks || !links || !code_base) return -1;
-	code_end = code_base + CODE_SIZE / 2; flush_all();
+	crowded = more_asked = 0; flush_all();
 #ifdef PROFILE
 	jit_base = (u8 *)code_base;
 #endif

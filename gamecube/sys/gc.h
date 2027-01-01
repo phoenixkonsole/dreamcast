@@ -74,7 +74,7 @@ void gc_start(void);
 int gc_boot_disc(void);                             /* from disc_read */
 extern int (*disc_read)(u32 at, void *to, u32 n);   /* of the disc image */
 extern u32 disc_size;
-u32 tb_now(void);
+u32 tb_now(void); u64 by12(u64 t);
 void gc_idle(void);                                 /* the program waits: on to the next event */
 
 /* ---- devices */

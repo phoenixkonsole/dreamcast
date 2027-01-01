@@ -14,6 +14,8 @@
 int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
 void jit_flush_icache(void *a, u32 n) { __builtin___clear_cache(a, (char *)a + n); }
 void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
+void *jit_more_space(u32 *n) { return jit_code_space(*n = 1024 << 10); }
+void jit_more_back(void *p, u32 n) { munmap(p, n); }
 static int show, np; static u32 prog[96];
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); void jit_show(u32); if (show) { for (int k = 0; k < np; k++) printf("%08x: %08x\n", 0x80010000 + k * 4, prog[k]); jit_show(0); } _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
 /* what the rest of the machine wants to have */
@@ -94,8 +96,9 @@ int main(int n, char **v) {
 	u32 first = n > 1 ? atoi(v[1]) : 1, count = n > 2 ? atoi(v[2]) : 1000, bad = 0; show = count == 1; setvbuf(stdout, NULL, _IOLBF, 0);
 	int fd = memfd_create("ram", 0); if (fd < 0 || ftruncate(fd, RAM_SIZE)) return 1; ram = mmap((void *)0x10000000, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0); if (mmap((void *)0x50000000, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) return 1;
 	struct sigaction sa = { .sa_sigaction = segv, .sa_flags = SA_SIGINFO | SA_NODEFER }; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); sigaction(SIGILL, &sa, NULL);
-	gc_start(); extern int jit_so; jit_so = 1; if (jit_start()) return 1; RAM32(0xC00) = 0x48000000;
+	gc_start(); extern int jit_so, jit_cold; jit_so = 1; if (jit_start()) return 1; RAM32(0xC00) = 0x48000000;
 	for (u32 t = first; t < first + count; t++) {
+		jit_cold = t % 8 > 5;                           /* also: in and out of what is interpreted */
 		seed = t * 2654435761u | 1; for (int i = 0; i < 5; i++) rnd(); fpu_too = t & 1; make(); cpu_reset(0x80000000 | CODE); cpu.msr = 0xB032;
 		for (int i = 0; i < np; i++) RAM32(CODE + i * 4) = prog[i]; cpu_forget(CODE, 4096);
 		for (int i = 0; i < 32; i++) { cpu.r[i] = pick(3) ? rnd() : pick(2) ? pick(5) - 2u : rnd() >> 16; double d = (double)(s32)rnd() / (1 << pick(28)); if (pick(4)) { cpu.f[i].s = (float)d; cpu.single |= 1u << i; } else cpu.f[i].d = d; if (!pick(3) && !(i & 1)) { if (!(cpu.single >> i & 1)) cpu.f[i].s = (float)d, cpu.single |= 1u << i; cpu.pair |= 1u << i; cpu.p1[i] = (float)pick(1000) * .25f - 100; } }

@@ -21,7 +21,8 @@ void pi_drop(u32 b) { pi.cause &= ~b; look(); }
 /* ---- time */
 void ev_set(int e, u64 at) { event[e] = at; if (at < now + (u64)(u32)slice * (u32)cpu_cost) cpu_soon(); }
 void ev_off(int e) { event[e] = ~0ull; }
-u32 tb_now(void) { return (u32)(NOW() / 12 + cpu.tb_off); }
+u64 by12(u64 t) { t >>= 2; u32 h = t >> 24, q = h / 3; return ((u64)q << 24) + (((h - q * 3) << 24) + ((u32)t & 0xFFFFFF)) / 3; }        /* t / 12: the SH-4 is slow with 64 bits. Right for 2000 hours */
+u32 tb_now(void) { return (u32)(by12(NOW()) + cpu.tb_off); }
 void gc_idle(void) { if (cpu.left > 0) cpu.left = 0; }
 
 /* ---- picture output. The registers as they are; lines are calculated when somebody asks */

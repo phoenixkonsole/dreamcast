@@ -17,6 +17,6 @@ extern int sq_windows; u32 *sq_open(u32 to); void sq_close(void);
 #define ARAM_AT 0x60000000u                 /* the memory of the signal processor. An address of the program is never there */
 #define WAITING 1u
 #define AWAY 2u
-extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry), pages_less(void), aram_there(u32 a); void pages_watch(int second), pages_back(void);
+extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int jit_give_back(void); int page_comes(u32 *entry), pages_less(void), aram_there(u32 a); void pages_watch(int second), pages_back(void);
 extern struct Pages { u32 out, in; } pages_stats;
 #endif

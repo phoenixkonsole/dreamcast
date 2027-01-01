@@ -41,10 +41,10 @@ u32 cpu_mfspr(int n) {
 	switch (n) {
 	case 1: return (cpu.xer & 0xC000007F) | cpu.ca << 29;
 	case 8: return cpu.lr; case 9: return cpu.ctr; case 18: return cpu.dsisr; case 19: return cpu.dar;
-	case 22: return (u32)((s64)(cpu.dec_at - NOW()) / 12);
+	case 22: { s64 t = cpu.dec_at - NOW(); return t < 0 ? -(u32)by12(-t) : (u32)by12(t); }
 	case 26: return cpu.srr0; case 27: return cpu.srr1;
 	case 272: case 273: case 274: case 275: return cpu.sprg[n - 272];
-	case 268: return tb_now(); case 269: return (u32)((NOW() / 12 + cpu.tb_off) >> 32);
+	case 268: return tb_now(); case 269: return (u32)((by12(NOW()) + cpu.tb_off) >> 32);
 	case 287: return 0x00083214;
 	case 912 ... 919: return cpu.gqr[n - 912];
 	case 920: return cpu.hid[2]; case 921: return cpu.wpar & ~31u; case 922: return cpu.dma[0]; case 923: return cpu.dma[1];
@@ -60,8 +60,8 @@ void cpu_mtspr(int n, u32 v) {
 	case 22: cpu.dec_at = NOW() + (u64)v * 12; ev_set(EV_DEC, cpu.dec_at); break;
 	case 26: cpu.srr0 = v; break; case 27: cpu.srr1 = v; break;
 	case 272: case 273: case 274: case 275: cpu.sprg[n - 272] = v; break;
-	case 284: { u64 t = NOW() / 12 + cpu.tb_off; cpu.tb_off += ((t & ~0xFFFFFFFFull) | v) - t; break; }
-	case 285: { u64 t = NOW() / 12 + cpu.tb_off; cpu.tb_off += ((u64)v << 32 | (u32)t) - t; break; }
+	case 284: { u64 t = by12(NOW()) + cpu.tb_off; cpu.tb_off += ((t & ~0xFFFFFFFFull) | v) - t; break; }
+	case 285: { u64 t = by12(NOW()) + cpu.tb_off; cpu.tb_off += ((u64)v << 32 | (u32)t) - t; break; }
 	case 912 ... 919: if (cpu.gqr[n - 912] != v) { cpu.gqr[n - 912] = v; if (cpu_gqr_used >> (n - 912) & 1) cpu_forget(0, RAM_SIZE); } break;
 	case 920: cpu.hid[2] = v; break; case 921: cpu.wpar = v; break; case 922: cpu.dma[0] = v; break;
 	case 923:
@@ -238,7 +238,7 @@ static void op31(u32 op) {
 	case 146: cpu.msr = s & ~0x40000u; if (s & MSR_EE && cpu.wait) cpu_soon(); else if (s & 0x40000) gc_idle(); return;
 	case 339: R[D] = cpu_mfspr(A | B << 5); return;
 	case 467: cpu_mtspr(A | B << 5, s); return;
-	case 371: R[D] = (A | B << 5) == 269 ? (u32)((NOW() / 12 + cpu.tb_off) >> 32) : tb_now(); return;
+	case 371: R[D] = (A | B << 5) == 269 ? (u32)((by12(NOW()) + cpu.tb_off) >> 32) : tb_now(); return;
 	case 595: R[D] = cpu.sr[A & 15]; return; case 210: cpu.sr[A & 15] = s; return; case 659: R[D] = cpu.sr[b >> 28]; return; case 242: cpu.sr[b >> 28] = s; return;
 	case 55: R[A] = at; /* fall */ case 23: R[D] = mem_read(at, 4); return;
 	case 119: R[A] = at; /* fall */ case 87: R[D] = mem_read(at, 1); return;
