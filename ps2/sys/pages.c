@@ -21,8 +21,8 @@ static const u16 first[8] = { 0, 256, 512, 513, 545, 609, 641, 642 };      /* of
 static int ix(const u32 *e) { const int k = e - page_table; return first[k >> 8] + (k & 255); }
 static u32 *entry(int i) { int k = 6; while (first[k] > i) k--; return &page_table[k * 256 + i - first[k]]; }
 #define SLOTS 96
-#define PIECES 16                                   /* of a slot, 4 KB each: the copies take as many as they need, anywhere */
-#define PIECE 4096
+#define PIECES 32                                   /* of a slot, 2 KB each: the copies take as many as they need, anywhere */
+#define PIECE 2048
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
 #define LEAVE_SOUND (500 << 10)                     /* of the memory of the sound chip: for the voices */
 #define SOUND(b) ((u32)slot[b] < 0xA4000000)
@@ -57,16 +57,26 @@ static void slots_more(void) {
 }
 static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
 static void piece_read(int s, u32 *to) { if (SOUND(s / PIECES)) { g2_read_block_32(to, (u32)PLACE(s), PIECE / 4); return; } const volatile u32 *from = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
+#ifdef CHECK_PAGES                                  /* does everything come back as it went? */
+static u32 sums[PAGES], wrong, right;
+static u32 sum_of(const u32 *p) { u32 a = 1, b = 0; for (const u32 *e = p + PAGE / 4; p < e; p++) { a += *p; b += a; } return a ^ (b << 7 | b >> 25); }
+#define SUM_OUT(i, f) (sums[i] = sum_of((const u32 *)(f)))
+#define SUM_IN(i, f, how) do { if (sums[i] != sum_of((const u32 *)(f))) { if (wrong++ < 40) dbgio_printf("PS2 page %d is wrong: %s, %d, after %lu right ones\n", i, how, pg[i].raw, (unsigned long)right); } else right++; } while (0)
+#else
+#define SUM_OUT(i, f) ((void)0)
+#define SUM_IN(i, f, how) ((void)0)
+#endif
 static int going, last_piece, search; static u32 piece_buf[PIECE / 4] __attribute__((aligned(32)));
 static int piece_new(void) {
 	if (!pieces_free) return 0; while (owner[search] != -1) if (++search == SLOTS * PIECES) search = 0;
 	owner[search] = going; after[search] = -1; pieces_free--; if (last_piece < 0) pg[going].slot = search; else after[last_piece] = search; last_piece = search; return 1;
 }
 static volatile uint32_t *piece_after(void) { if (last_piece >= 0) piece_write(last_piece, piece_buf); return piece_new() ? (volatile uint32_t *)piece_buf : NULL; }
-static u8 tight[13 * PIECE] __attribute__((aligned(32)));
+#define TIGHT 26
+static u8 tight[TIGHT * PIECE] __attribute__((aligned(32)));
 static int copy_out(int i, const u32 *from, int most) {      /* most: pieces. 0: there is no room. Then it has no copy */
-	going = i; last_piece = -1; pg[i].raw = 0; int n = words_pack((const uint32_t *)from, piece_after, most < 14 ? most : 14); if (n) { piece_write(last_piece, piece_buf); if (n < 5) return 1; }
-	if (!n) slot_off(i); int k = n ? n - 1 : pieces_free < most ? pieces_free : most; if (k > 13) k = 13;
+	going = i; last_piece = -1; pg[i].raw = 0; int n = words_pack((const uint32_t *)from, piece_after, most < 28 ? most : 28); if (n) { piece_write(last_piece, piece_buf); if (n < 9) return 1; }
+	if (!n) slot_off(i); int k = n ? n - 1 : pieces_free < most ? pieces_free : most; if (k > TIGHT) k = TIGHT;
 	if (k && (k = bytes_pack((const u8 *)from, tight, k * PIECE))) { slot_off(i); last_piece = -1; pg[i].raw = 2; for (int at = 0; at < k; at += PIECE) { piece_new(); piece_write(last_piece, (const u32 *)(tight + at)); } return 1; }
 	if (n) return 1; if (most < PIECES || pieces_free < PIECES) return 0;
 	last_piece = -1; pg[i].raw = 1; for (int k = 0; k < PIECES; k++, from += PIECE / 4) { piece_new(); piece_write(last_piece, from); } return 1;
@@ -82,13 +92,13 @@ static int copy_drops(void) {
 static int page_goes(void) {                        /* the one that has not been used for the longest time. 0: none can */
 	static u32 last; int best, most; if (turn - last > 12) { last = turn; ages(); } slots_more(); while (pieces_free < 2 * PIECES && copy_drops()) ;
 	/* when the place gets scarce those go first that become small */
-	int room = pieces_free > slots * PIECES / 2 ? PIECES : pieces_free > slots * PIECES / 4 ? 10 : 7;
+	int room = pieces_free > slots * PIECES / 2 ? PIECES : pieces_free > slots * PIECES / 4 ? 20 : 14;
 again: best = most = -1;
 	for (int i = 0; i < PAGES; i++) { if (i == first[2] || i == first[6] || !(*entry(i) & VALID)) continue; u32 old = turn - pg[i].when; if (old < 8 || (pg[i].stuck && (s32)(turn - pg[i].stuck) < 60)) continue; int score = (pg[i].age << 9) + (old > 511 ? 511 : old); if (score > most) { most = score; best = i; } }      /* not those of the vector units and the small fast memory */
 	if (best < 0) { if (room == PIECES) return 0; room = PIECES; for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; } u32 *e = entry(best), *f = (u32 *)FRAME(e);
 	if (is_empty(f)) give(e, WAITING);
 	else {
-		const int disc = best < first[2] && origin_same(best, f);
+		const int disc = best < first[2] && origin_same(best, f); SUM_OUT(best, f);
 		if (pieces_free && copy_out(best, f, room)) { pg[best].disc = disc; give(e, AWAY); pages_stats.out++; } else if (disc) { give(e, ONDISC); pages_stats.dropped++; } else { pg[best].stuck = turn | 1; goto again; }      /* another one may be smaller */
 	}
 	tlb_off(); return 1;
@@ -97,7 +107,7 @@ again: best = most = -1;
 /* A page from the disc: that cannot be done in an exception. The program goes on in page_reads(), and what it was doing is put back afterwards */
 static irq_context_t before __attribute__((aligned(32))); static u32 *coming; static u8 *coming_to;
 static void page_reads(void) {
-	u8 *const to = coming_to; if (!origin_again(ix(coming), to, disc_part)) fatal("The disc cannot be read");
+	u8 *const to = coming_to; if (!origin_again(ix(coming), to, disc_part)) fatal("The disc cannot be read"); SUM_IN(ix(coming), to, "disc");
 	*coming = GIVEN((u32)to & 0x1FFFFFFF); coming = NULL; pages_stats.disc++; asm volatile("trapa #0x51"); for (;;) ;
 }
 static void goes_on(irq_t code, irq_context_t *c, void *data) { (void)code; (void)data; *c = before; }
@@ -105,7 +115,7 @@ int page_comes(u32 *e, irq_context_t *c) {
 	const int i = ix(e), away = *e == AWAY, disc = *e == ONDISC; turn++; if (coming) return 0;
 	static u32 looked; if (!places_free && (!looked || turn - looked > 400)) { looked = turn | 1; for (int k = 0; k < PAGES; k++) { u32 *x = entry(k); if (*x & VALID && is_empty((u32 *)FRAME(x))) give(x, WAITING); } tlb_off(); dirty = 1; }      /* programs clear a lot of memory that they do not need */
 	if (!places_free) { dirty = 1; if (!page_goes()) return 0; }
-	u8 *f = frame[--places_free]; if (away) { copy_in(i, (u32 *)f); pages_stats.in++; } else if (dirty) memset(f, 0, PAGE);
+	u8 *f = frame[--places_free]; if (away) { copy_in(i, (u32 *)f); SUM_IN(i, f, "copy"); pages_stats.in++; } else if (dirty) memset(f, 0, PAGE);
 	pg[i].age = 0; pg[i].when = turn; pg[i].stuck = 0;
 	if (disc) { before = *c; coming = e; coming_to = f; c->pc = (u32)page_reads; c->r[15] = (c->r[15] & ~31u) - 64; c->sr &= ~0xF0; c->fpscr = 0x40000; return 1; } *e = GIVEN((u32)f & 0x1FFFFFFF); return 1;
 }
@@ -132,7 +142,7 @@ void pages_back(void) {                             /* for the next program */
 }
 void pages_report(void) {                           /* when there was not enough */
 	int n[6] = { 0 }, sl = 0; for (int i = 0; i < PAGES; i++) { const u32 e = *entry(i); if (e & VALID) n[0]++; else if (e == AWAY) n[1]++; else if (e == ONDISC) n[2]++; if (e & VALID && pg[i].stuck) n[3]++; if (e == AWAY && pg[i].raw == 1) n[4]++; if (e == AWAY && i >= first[4]) n[5]++; } for (int b = 0; b < SLOTS; b++) sl += slot[b] && SOUND(b);
-	printf("PS2 pages: %d here, %d put aside (%d as they are, %d of the graphics chip), %d left to the disc, %d did not fit; %d places of 64 KB in the video memory, %d in that of the sound, %d KB free in them; %lu KB and %lu KB free elsewhere\n", n[0], n[1], n[4], n[5], n[2], n[3], slots - sl, sl, pieces_free * 4, (unsigned long)pvr_mem_available() >> 10, (unsigned long)snd_mem_available() >> 10);
+	printf("PS2 pages: %d here, %d put aside (%d as they are, %d of the graphics chip), %d left to the disc, %d did not fit; %d places of 64 KB in the video memory, %d in that of the sound, %d KB free in them; %lu KB and %lu KB free elsewhere\n", n[0], n[1], n[4], n[5], n[2], n[3], slots - sl, sl, pieces_free * 2, (unsigned long)pvr_mem_available() >> 10, (unsigned long)snd_mem_available() >> 10);
 }
 u32 pages_taken(void) { return (places - places_free) * PAGE; }
 u32 pages_init(void) {                              /* how much there is. All but 768 KB: the lists of the kernel, files, threads */
