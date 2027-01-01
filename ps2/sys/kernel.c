@@ -1,5 +1,6 @@
 /* The kernel of the PS2: threads, semaphores, handlers of interrupts, alarms. Programs ask for it with SYSCALL.
  * (c) 2027 Pascal Papara. GPL v3 or later. */
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include "ps2.h"
@@ -127,6 +128,12 @@ static void exec(u32 entry, u32 g, int argc, u32 argv) {
 	in_handler = 0; kernel_reset(); for (int i = 0; i < argc; i++) { p[i] = STUB + 0x200 + a[i]; } memcpy(at(STUB + 0x200), text, sizeof text);
 	kernel_start(entry, g, NULL, argc, p);
 }
+/* the program wants another one in its place: machine_frame() begins anew with it */
+static char next_text[512]; static int next_argc; static u32 next_argv[16];
+int kernel_next(void) {
+	u32 e, g, p[16]; char name[256]; path_of(next_text, name); if (elf_load(name, &e, &g)) { say("%s was not found", next_text); return -1; }
+	for (int i = 0; i < next_argc; i++) p[i] = STUB + 0x200 + next_argv[i]; memcpy(at(STUB + 0x200), next_text, sizeof next_text); kernel_start(e, g, NULL, next_argc, p); return 0;
+}
 void kernel_syscall(void) {
 	const s32 nr = (s32)cpu.lo[v1]; const int n = nr < 0 ? -nr : nr; const u32 a = cpu.lo[a0], b = cpu.lo[a1], c = cpu.lo[a2], d = cpu.lo[a3]; s32 r = 0; const int me = current; stats.sys++; switched = 0;
 #ifdef TRACE
@@ -139,7 +146,9 @@ void kernel_syscall(void) {
 	case 2: gs_priv_write(0x12000020, (a & 1) | (c & 1) << 1); break;      /* SetGsCrt */
 	case 4: say("the program has ended: %d", (s32)a); machine_over = 1; cpu.left = 0; return;
 	case 6: {                                       /* LoadExecPS2 */
-		u32 e, g; char name[256]; strncpy(name, (const char *)at(a), 255); name[255] = 0; if (elf_load(name, &e, &g)) { say("%s was not found", name); machine_over = 1; return; } exec(e, g, b, c); cpu_forget(); return; }
+		const char *q = (const char *)at(a); int o = snprintf(next_text, 300, "%s", q ? q : "") + 1; if (o > 300) o = 300; next_argc = 1; next_argv[0] = 0;
+		for (int i = 0; i < (int)b && next_argc < 16; i++) { q = (const char *)at(M32(c + i * 4)); next_argv[next_argc++] = o; while (q && *q && o < 510) next_text[o++] = *q++; next_text[o] = 0; if (o < 511) o++; }
+		machine_over = 2; cpu.left = 0; return; }
 	case 7: exec(a, b, c, d); cpu_forget(); return;
 	case 0x10: if (a < 16) r = hand_add(&intc_list[a], b, c, d); else r = -1; break;
 	case 0x11: r = a < 16 ? hand_out(&intc_list[a], b) : -1; break;

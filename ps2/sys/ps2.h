@@ -92,7 +92,7 @@ void machine_reset(void);
 void machine_events(void);                  /* does what is due */
 int machine_boot(const char *elf);          /* name in the folder of the game; 0: it runs */
 void machine_frame(void);                   /* until the next vertical blank */
-extern u32 frames; extern int machine_over; /* the program has ended */
+extern u32 frames; extern int machine_over; /* the program has ended; 2: it wants another one */
 extern u32 intc_stat, intc_mask, dmac_stat, intc_late; extern int intc_polls;
 void intc_raise(int n); void dmac_raise(int n);
 enum { INTC_GS, INTC_SBUS, INTC_VBON, INTC_VBOFF, INTC_VIF0, INTC_VIF1, INTC_VU0, INTC_VU1, INTC_IPU, INTC_T0, INTC_T1, INTC_T2, INTC_T3, INTC_SFIFO, INTC_VU0WD };
@@ -100,7 +100,7 @@ enum { DMAC_VIF0, DMAC_VIF1, DMAC_GIF, DMAC_FROM_IPU, DMAC_TO_IPU, DMAC_SIF0, DM
 void dma_reset(void); u32 dma_read(u32 a); void dma_write(u32 a, u32 v);
 
 /* ---- kernel.c */
-void kernel_reset(void); void kernel_start(u32 pc, u32 gp, const char *name, int argc, const u32 *argv);
+void kernel_reset(void); int kernel_next(void); void path_of(const char *s, char *o); void kernel_start(u32 pc, u32 gp, const char *name, int argc, const u32 *argv);
 void kernel_syscall(void);
 void kernel_interrupts(void);               /* calls the handlers of the program */
 u32 guest_call(u32 f, u32 a, u32 b, u32 c, u32 g);      /* a function of the program, with interrupts off */

@@ -130,9 +130,9 @@ static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty
 #endif
 int main(int c, char **v) {
 	const char *game = NULL, *k = NULL, *root = NULL;      /* root: the disc lies here, the program is named from there */
-	 int n = 300, every = 0, interp = 0;
-	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 'r': root = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'g': paint = 0; break; } }
-	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q] [-r root of the disc] [-d image]"); return 1; }
+	int n = 300, every = 0, interp = 0; u32 look = 0;
+	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 'r': root = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'g': paint = 0; break; case 'p': look = strtoul(v[++i], NULL, 16); break; } }
+	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q] [-r root of the disc] [-d image] [-p address of memory to print at the end]"); return 1; }
 	char name[256]; strcpy(folder, game); char *s = strrchr(folder, '/'); if (s) { strcpy(name, s + 1); *s = 0; } else { strcpy(name, game); strcpy(folder, "."); } if (root) { strcpy(folder, root); strcpy(name, game); }
 	mkdir(outdir, 0755); if (mem_init()) return 1;
 #ifdef JIT
@@ -144,6 +144,7 @@ int main(int c, char **v) {
 	char p[600]; snprintf(p, sizeof p, "%s/last.ppm", outdir); picture(p); clock_gettime(CLOCK_MONOTONIC, &t1); (void)show_all; (void)last_show;
 	u32 kb = 0; for (u32 a = 0; a < RAM_SIZE; a += 65536) { const u32 *q = (u32 *)(mem_base + a); if (!mem_base && a == 0) continue; int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; kb += any * 64; } u32 gk = 0; for (u32 a = 0; a < 0x400000; a += 65536) { const u32 *q = (u32 *)(mem_base + GSMEM_AT + a); int any = 0; for (int i = 0; i < 16384 && !any; i++) any = q[i] != 0; gk += any * 64; }
 	say("%u pictures, %d shown, %.2f s; %u polygons, %d corners, %u textures (%u points), %u system calls, VU %u runs %u ops, sound %d bytes %d voices, memory %u + %u KB, pc %08X", frames, shows, t1.tv_sec - t0.tv_sec + (t1.tv_nsec - t0.tv_nsec) * 1e-9, stats.prims, corners_sent, stats.tex, stats.texels, stats.sys, stats.vu_runs, stats.vu_ops, s_bytes, v_count, kb, gk, cpu.pc);
+	if (look) for (int i = 0; i < 64; i += 4) { const u32 *q = (u32 *)(mem_base + look) + i; say("%08X: %08X %08X %08X %08X", look + i * 4, q[0], q[1], q[2], q[3]); }
 #ifdef JIT
 	if (!interp) jit_report();
 #endif

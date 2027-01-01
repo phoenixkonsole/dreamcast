@@ -184,7 +184,8 @@ int ps2_open(const char *name, int flags) {
 	}
 	if (flags & FS_WRITE && !(flags & FS_READ)) return -1; char p[300]; path_to(name, p); int fd = open(p, O_RDONLY); u32 on[6]; file[i].base = 0;
 	if (fd < 0) {
-		if (image == -2 || !strcmp(name, "DISC.ISO") || !find_on_disc(name, on)) return -1; path_to("DISC.ISO", p); fd = open(p, O_RDONLY); if (fd < 0) return -1;
+		if (image == -2 || !strcmp(name, "DISC.ISO") || !find_on_disc(name, on)) return -1; while (i < OPEN && file[i].kind) i++; if (i == OPEN) return -1; file[i].base = 0;      /* the image may have taken the place */
+		path_to("DISC.ISO", p); fd = open(p, O_RDONLY); if (fd < 0) return -1;
 		file[i].kind = 1; file[i].fd = fd; file[i].at = 0; file[i].base = on[0] * 2048; file[i].size = on[1]; file[i].have = 0; return i;
 	}
 	 struct stat st; if (!fstat(fd, &st) && S_ISDIR(st.st_mode)) { close(fd); return -1; }

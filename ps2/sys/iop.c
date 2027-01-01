@@ -32,7 +32,7 @@ void iop_reg_set(int r, u32 v) {
 }
 
 /* ---- names of files. The devices are all the same place: the folder of the game */
-static void path_of(const char *s, char *o) {       /* o: 256 bytes */
+void path_of(const char *s, char *o) {       /* o: 256 bytes */
 	const char *c = strchr(s, ':'), *e; char *p = o; *o = 0; int cd = 0;
 	if (c) { if (!strncasecmp(s, "mc", 2)) { memcpy(o, "@mc0/", 6); if (s[2] == '1') o[3] = '1'; p = o + 5; } if (!strncasecmp(s, "rom", 3)) { strcpy(o, "@none"); return; } cd = !strncasecmp(s, "cd", 2); s = c + 1; }
 	while (*s == '/' || *s == '\\') s++;

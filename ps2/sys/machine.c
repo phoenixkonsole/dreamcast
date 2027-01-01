@@ -208,7 +208,7 @@ void io_write(u32 a, u32 v) {
 		}
 	}
 }
-u64 io_read64(u32 a) { return io_read(a); }
+u64 io_read64(u32 a) { u32 v = io_read(a); return v | ((a & 0x1FFFFFCF) == 0x10002000 ? (u64)io_read(a + 4) << 32 : 0); }      /* the decoder for films says above its answer whether it is one yet */
 void io_write64(u32 a, u64 v) { u32 p = a & 0x1FFFFFFF; if (p >= 0x12000000 && p < 0x12002000) { gs_priv_write(p, v); return; } if (p >= 0x10004000 && p < 0x10008000) { io_write(a, (u32)v); io_write(a + 4, (u32)(v >> 32)); return; } io_write(a, (u32)v); }
 void io_write128(u32 a, const u32 *v) {
 	switch (a & 0x1FFFF000) {
@@ -253,6 +253,7 @@ void machine_frame(void) {
 		if (!kernel_idle()) machine_slice(); machine_events(); kernel_interrupts();
 		if (kernel_idle()) { gs_waiting(); if (now() < due) idle(due); machine_events(); kernel_interrupts(); }
 	}
+	if (machine_over == 2) { f = frames; machine_reset(); if (kernel_next()) machine_over = 1; frames = f; }
 }
 void machine_reset(void) {
 	mem_clear(); memset(&cpu, 0, sizeof cpu); cpu.cop0[C0_PRID] = 0x2E20; cpu.cop0[C0_STATUS] = 0x70010013; memset(tim, 0, sizeof tim);

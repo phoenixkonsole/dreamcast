@@ -386,6 +386,7 @@ static void fold(void) {
 	draw_look(&l); quad(0, 0, 640, 480, 1e-9f, 0, 0, w, h, 0xFFFFFFFF, 0); if (was >= 0) draw_free(was); ground = t; draw_look(&st.look);
 }
 static void begin(void) { if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
+static struct { int on, page, bw; u64 t0; Corner a, b; } small;
 static void covered(const Corner *b, int same) {       /* all of the screen has one colour, or one picture */
 	if (scene.unshown && scene.prims > 64 / 2 + 1 && !flips && same == 0) { gs_show(); }
 	memset(page_cpu + scene.fb, 0, scene.fb + 150 < 512 ? 150 : 512 - scene.fb); scene_new(scene.fb); scene.prims = 0; (void)b;
@@ -404,7 +405,27 @@ static void sprite(void) {
 			if (whole || !tme) { setup(); if (!tme) { st.look.write = 1; draw_look(&st.look); x0 = 0; y0 = 0; x1 = 640; y1 = 480; z = 1e-9f; dirty = 1; } else dirty = 1; mark(); quad(x0, y0, x1, y1, z, u0, v0, u1, v1, c, o); return; }
 		}
 	} else if (st.look.list != L_OPAQUE) cover_x = 0;
+	if (x1 - x0 > 560 && y1 - y0 > 440 && st.look.list == L_OPAQUE) memset(page_cpu + scene.fb, 0, scene.fb + 80 < 512 ? 80 : 512 - scene.fb);      /* what was sent there is gone */
 	quad(x0, y0, x1, y1, z, u0, v0, u1, v1, c, o);
+}
+/* Boxes below the lines that are shown. It can be the other screen, when a program draws both as one high picture. Or a picture is made smaller there to be
+ * the texture of the next box, as films are: then that box takes its points from where they came from */
+static int below(void) {
+	Corner *c[2] = { &vq[0].c, &vq[1].c }; const int n = reg[PRMODECONT] & 1 ? reg[PRIM] >> 9 & 1 : reg[PRMODE] >> 9 & 1; const u64 f = reg[FRAME + n], t0 = reg[TEX0 + n] & 0x3FFFFFFFFull; const int fb = BITS(f, 0, 9), bw = BITS(f, 16, 6) ? BITS(f, 16, 6) : 1, py = kind_of(BITS(f, 24, 6))->py;
+	const float y0 = fminf(c[0]->y, c[1]->y) / st.sy, y1 = fmaxf(c[0]->y, c[1]->y) / st.sy;
+	if (small.on && st.tme && st.fst && t0 == small.t0) {
+		const int d = (int)(BITS(t0, 0, 14) >> 5) - small.page; const float off = d / small.bw * 32, v0 = fminf(c[0]->v, c[1]->v) / st.vs + off, v1 = fmaxf(c[0]->v, c[1]->v) / st.vs + off;
+		if (d % small.bw == 0 && v0 > small.a.y - 1 && v1 < small.b.y + 1) for (int i = 0; i < 2; i++) {
+			c[i]->u = small.a.u + (c[i]->u / st.us - small.a.x) * (small.b.u - small.a.u) / (small.b.x - small.a.x); c[i]->v = small.a.v + (c[i]->v / st.vs + off - small.a.y) * (small.b.v - small.a.v) / (small.b.y - small.a.y);
+		}
+	}
+	if (y0 < disp.h || disp.h < 64) return 0;
+	for (int i = 0; i < 4; i++) {
+		const int d = screens[i] - fb, rows = d / bw << py; if (screens[i] < 0 || d <= 0 || d % bw || y0 < rows || y0 >= rows + disp.h || !is_screen(screens[i])) continue;
+		for (int k = 0; k < 2; k++) c[k]->y -= rows * st.sy; scene_for(screens[i]); draw_look(&st.look); begin(); sprite(); dirty = 1; return 1;
+	}
+	if (st.tme && st.fst && py == 5 && st.look.list == L_OPAQUE && y1 > y0 && c[0]->x != c[1]->x) { small.on = 1; small.page = fb; small.bw = bw; small.t0 = t0; small.a = *c[0]; small.b = *c[1]; small.a.x /= st.sx; small.b.x /= st.sx; small.a.y /= st.sy; small.b.y /= st.sy; }
+	return 1;
 }
 static void line_(const Corner *a, const Corner *b) {
 	float dx = b->x - a->x, dy = b->y - a->y; Corner *p; float ox = 0, oy = 0; if (fabsf(dx) >= fabsf(dy)) oy = .5f * st.sy; else ox = .5f * st.sx; p = draw_room(4); u32 ca = st.smooth ? a->argb : b->argb;
@@ -432,7 +453,7 @@ static void corner(u32 x, u32 y, u32 z, int draw) {
 		if (strip_n == 0) { begin(); if (dirty) setup(); strip[0] = vq[0].c; strip[1] = vq[1].c; strip_n = 2; }
 		strip[strip_n++] = vq[2].c; stats.prims++; if (strip_n == 64) { strip_end(); } break;
 	case 5: begin(); triangle(&vq[0].c, &vq[1].c, &vq[2].c, vq[2].c.argb); break;
-	case 6: begin(); sprite(); vn = 0; break;
+	case 6: if ((small.on || vq[1].c.y > 480) && below()) { vn = 0; break; } begin(); sprite(); vn = 0; break;
 	}
 }
 
@@ -520,5 +541,5 @@ void gs_reset(void) {
 	if (!col32[1]) tables();
 	for (int i = 0; i < ntex; i++) if (tex[i].id >= 0) draw_free(tex[i].id);
 	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
-	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
+	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); small.on = 0; flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
 }
