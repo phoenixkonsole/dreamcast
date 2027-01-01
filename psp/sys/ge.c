@@ -125,10 +125,11 @@ static u32 clut_sum(int n) { static u32 no, form, sum[2]; u32 f = VAL(0xC5); int
 void ge_colours(u32 *c) { for (int i = 0; i < 256; i++) c[i] = clut_at(i); }
 /* palettes: 64 places for 16 colours, four of these rows together make 256 */
 static struct { u32 sum, when; u8 opaque; } pal[64];
+/* The picture before this one may not be drawn yet when the colours go to the chip: its places stay as they are */
 static int palette(int n, int *opaque) {            /* the first of its 16 colours / 16, or -1: all are in use */
 	u32 h = clut_sum(n); int w = n / 16, best = -1; if (scene.own) for (int i = 0; i < 48; i++) { pal[i].sum = 0; pal[i].when = frame_no + 1; }
 	for (int i = 0; i < 64; i += w) if (pal[i].sum == h + w) { for (int k = 0; k < w; k++) pal[i + k].when = frame_no + 1; *opaque = pal[i].opaque; return i; }
-	for (int i = 0; i < 64; i += w) { u32 m = 0; for (int k = 0; k < w; k++) if (pal[i + k].when > m) m = pal[i + k].when; if (m >= frame_no + 1) continue; if (n == 16 ? best < 0 || m < pal[best].when || (m == pal[best].when && i > best) : best < 0) best = i; }
+	for (int i = 0; i < 64; i += w) { u32 m = 0; for (int k = 0; k < w; k++) if (pal[i + k].when > m) m = pal[i + k].when; if (m && m + 2 > frame_no) continue; if (n == 16 ? best < 0 || m < pal[best].when || (m == pal[best].when && i > best) : best < 0) best = i; }
 	if (best < 0) return -1; static u32 c[256]; u32 all = 0xFF000000; for (int i = 0; i < n; i++) { c[i] = clut_at(i); all &= c[i]; }
 	for (int k = 0; k < w; k++) { pal[best + k].sum = k ? 0 : h + w; pal[best + k].when = frame_no + 1; } pal[best].opaque = *opaque = all == 0xFF000000; draw_palette(best * 16, n, c); return best;
 }
@@ -582,7 +583,7 @@ static u32 near_rows(u32 i, u32 n, int group) {
 #ifdef DREAMCAST
 int strips_short(Corner *to, const void *index, const u32 *words, struct Fast *f, int strips), strips_float(Corner *to, const void *index, const u32 *words, struct Fast *f, int strips);
 /* Programs that send a model in strips draw hundreds of them with nothing between: w, the first of these commands, n: how many words there may be. How many were done */
-static u32 fast_strips(const u32 *w, u32 n) {
+static u32 fast_strips(const u32 *w, u32 n) { if (ready_old) ready_clear();
 	u32 k = 0, m = 0, most = draw_left(); if (most < 48) most = 250; for (; k < n && w[k] >> 16 == 0x0404; k++) { u32 c = w[k] & 0xFFFF; if (c < 3 || m + c > most) break; m += c; } if (k < 2) return 0;
 	Corner *to = draw_room(m); fast.vaddr = st.vaddr; fast.near = 0; int left = (fast.kind == 1 ? strips_short : strips_float)(to, (const void *)st.iaddr, w, &fast, k); if (left) { k -= left; m = 0; for (u32 i = 0; i < k; i++) m += w[i] & 0xFFFF; }
 	if (fast.end != to) draw_done(fast.end - to); if (fast.near > top) top = fast.near > TOP_LAST ? TOP_LAST : fast.near; st.iaddr += m * 2; stats.verts += m; stats.tris += m - k * 2; return k;

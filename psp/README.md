@@ -76,8 +76,8 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 | OpenTyrian | 21 bis 47 |
 | DOOM II | 25 bis 35, mehr als 35 zeichnet es selbst nicht |
 | Big Bang Bang (Demo) | 29 bis 34 |
-| Midnight Doll (Demo) | 28 bis 41, Menü 44 bis 60 |
-| WildWheels 2.0.0, Rennen | 21 bis 43, in den ersten Sekunden 16 bis 21. Kameraflug davor 15 bis 18 |
+| Midnight Doll (Demo) | meist 28 bis 42, kurz 23, Menü 44 bis 60 |
+| WildWheels 2.0.0, Rennen | 20 bis 44, beim Start und in den ersten Sekunden 15 bis 20. Kameraflug davor 16 bis 18 |
 | Neon Snake | 29 bis 44 |
 
 Nicht flüssig sind noch der Kameraflug und die ersten Sekunden des Rennens in WildWheels: Dann sind sehr viele Dreiecke und alle Wagen zugleich im Bild.

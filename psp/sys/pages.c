@@ -65,6 +65,7 @@ static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p +
 #define PIECES 16                                   /* of a slot, 4 KB each: the copies take as many as they need, anywhere */
 #define PIECE 4096
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
+#define LEAVE_LEAST (128 << 10)                     /* when nothing else helps */
 #define LEAVE_SOUND (600 << 10)                     /* of the memory of the sound chip: for the voices */
 #define SOUND(b) ((u32)slot[b] < 0xA4000000)
 #define NAMES 24
@@ -82,8 +83,9 @@ static void copies_off(int p) { int i = IX(p); if ((unsigned)i < PAGES) { slot_o
 static void ages(void) { for (int i = 0; i < PAGES; i++) if (tlb_table[PG(i)]) { if (tlb_used[PG(i)]) pg[i].age = 0; else if (pg[i].age < 255) pg[i].age++; tlb_used[PG(i)] = 0; } entries_off(-1); }
 static void give(int p) { u8 *f = FRAME(p); tlb_table[p] = 0; frame[frames_free++] = f; }
 /* more places in the video memory. Also in the middle of an exception: nobody reaches for memory of the PSP while he is in pvr_mem_malloc */
+static u32 leave = LEAVE;
 static void slots_more(void) {
-	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > LEAVE + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
+	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > leave + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
 	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(0xA0800000 + m); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
 }
 static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
@@ -132,6 +134,8 @@ again: best = most = -1;
 			else { pg[i].stuck = turn | 1; goto again; }
 		}
 		give(best); entries_off(best);
+	} else if (!pieces_free) {                      /* before the program has to stop: some of the room for textures */
+		leave = LEAVE_LEAST; slots_more(); leave = LEAVE; if ((room = pieces_free)) { for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; }
 	}
 	irq_restore(irq); return best >= 0;
 }
@@ -225,7 +229,7 @@ static void touched(irq_t code, irq_context_t *c, void *data) {
 int memory_init(void) {
 	for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { memset(&pg[i], 0, sizeof *pg); pg[i].slot = pg[i].file = -1; } irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL);
 	/* everything else has its place now: all that is left, but for the files the program changes, lists of its threads and the like */
-	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(700 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
+	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
 	frames_free = frames; if (frames <= 32) return 0;
 	{ u32 at; asm("stc vbr,%0" : "=r"(at)); u16 *p = (u16 *)(at + 0x400); if ((p[1] & 0xF000) != 0xA000) return 0; int d = (p[1] & 0xFFF) << 20 >> 20; tlb_rest = (u32)(p + 1) + 4 + d * 2; int irq = irq_disable(); memcpy(p, tlb_gate, 12); icache_sync_range((u32)p, 32); irq_restore(irq); }
 	/* see nintendont/sys/main.c: Flycast has an MMU only for a program with this name at this place, and empty tables */

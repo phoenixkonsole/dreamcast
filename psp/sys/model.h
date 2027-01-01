@@ -10,29 +10,32 @@ typedef struct { s16 u, v; u32 c; s16 x, y, z, w; } Mv;
 typedef struct { u16 words, corners, verts, pad; } Low;     /* then the words, the indices and, at 16 bytes, the corners */
 static Model *model; static u8 *low_pool; static u32 low_end;
 static const u8 grids[LEVELS] = { 2, 4, 7 }; static const float sizes[LEVELS] = { 11, 26, 52 };
+#define LOW_TRIS 400
+#define LOW_VERTS 250
+#define SIDE 8                                      /* cells in each direction at most */
+/* what low_make() works with. It is behind the pool: only a program with such models needs room for it */
+static struct Work { Mv vert[LOW_VERTS]; s32 away[LOW_VERTS]; u32 tkey[LOW_TRIS]; s16 edge_first[LOW_VERTS], edge_next[LOW_TRIS * 3], cell_no[SIDE * SIDE * SIDE], chain[LOW_VERTS], first[LOW_VERTS];
+	u16 list[124], seen[256], seen_q[256], from[LOW_VERTS], uvkey[LOW_VERTS], out[LOW_TRIS * 3], word[LOW_TRIS]; u8 tri[LOW_TRIS][3], used[LOW_TRIS], strip[124], best[124], vcell[LOW_VERTS]; } *low_work;
 static u32 pool_size, pool_since; static int pool_full;
 static int models_start(void) {                     /* as much as there is, up to 224 KB */
 	u8 *p = NULL; for (pool_size = 224 * 1024; pool_size >= 64 * 1024; pool_size -= 16 * 1024) {
 #ifdef DREAMCAST
-		p = memalign(32, MODELS * sizeof(Model) + pool_size + 80 * 1024); if (p) { free(p); p = memalign(32, MODELS * sizeof(Model) + pool_size); }      /* and something is left for others */
+		p = memalign(32, MODELS * sizeof(Model) + sizeof(struct Work) + 64 + pool_size + 80 * 1024); if (p) { free(p); p = memalign(32, MODELS * sizeof(Model) + sizeof(struct Work) + 64 + pool_size); }      /* and something is left for others */
 #else
-		p = mmap(NULL, MODELS * sizeof(Model) + pool_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); if (p == MAP_FAILED) p = NULL;
+		p = mmap(NULL, MODELS * sizeof(Model) + sizeof(struct Work) + 64 + pool_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); if (p == MAP_FAILED) p = NULL;
 #endif
 		if (p) break;
 	}
-	say("%u KB for models that are far away", (unsigned)(p ? pool_size >> 10 : 0)); if (!p) { ge_models = 0; return 0; } memset(p, 0, MODELS * sizeof(Model)); model = (Model *)p; low_pool = p + ((MODELS * sizeof(Model) + 31) & ~31u); pool_size -= 32; low_end = 16; return 1;
+	say("%u KB for models that are far away", (unsigned)(p ? pool_size >> 10 : 0)); if (!p) { ge_models = 0; return 0; } memset(p, 0, MODELS * sizeof(Model)); model = (Model *)p; low_work = (struct Work *)(p + MODELS * sizeof(Model)); low_pool = p + ((MODELS * sizeof(Model) + sizeof(struct Work) + 31) & ~31u); low_end = 16; return 1;
 }
-#define LOW_TRIS 400
-#define LOW_VERTS 250
-#define SIDE 8                                      /* cells in each direction at most */
-static u8 tri[LOW_TRIS][3], used[LOW_TRIS]; static s16 edge_first[LOW_VERTS], edge_next[LOW_TRIS * 3];
 static int edge_of(int a, int b, int *x) {          /* a triangle that is not used yet and goes from a to b; x: its third corner */
-	for (int i = edge_first[a]; i >= 0; i = edge_next[i]) { const u8 *t = tri[i / 3]; int j = i % 3; if (t[j == 2 ? 0 : j + 1] == b && !used[i / 3]) { *x = t[j ? j - 1 : 2]; return i / 3; } } return -1;
+	for (int i = low_work->edge_first[a]; i >= 0; i = low_work->edge_next[i]) { const u8 *t = low_work->tri[i / 3]; int j = i % 3; if (t[j == 2 ? 0 : j + 1] == b && !low_work->used[i / 3]) { *x = t[j ? j - 1 : 2]; return i / 3; } } return -1;
 }
 static int low_make(Model *e, const u32 *w, int kind, int level) {
-	static u8 strip[124], best[124]; static u16 list_[124]; static s16 cell_no[SIDE * SIDE * SIDE], chain[LOW_VERTS], first[LOW_VERTS]; static u16 seen[256], seen_q[256], from[LOW_VERTS], uvkey[LOW_VERTS], out[LOW_TRIS * 3], word[LOW_TRIS]; static s32 away[LOW_VERTS]; static u8 vcell[LOW_VERTS]; static Mv vert[LOW_VERTS]; static u32 tkey[LOW_TRIS];
+	struct Work *g = low_work; Mv *vert = g->vert; s32 *away = g->away; u32 *tkey = g->tkey; s16 *edge_first = g->edge_first, *edge_next = g->edge_next, *cell_no = g->cell_no, *chain = g->chain, *first = g->first;
+	u16 *list_ = g->list, *seen = g->seen, *seen_q = g->seen_q, *from = g->from, *uvkey = g->uvkey, *out = g->out, *word = g->word; u8 (*tri)[3] = g->tri, *used = g->used, *strip = g->strip, *best = g->best, *vcell = g->vcell;
 	int cells = 0, verts = 0, tris = 0, step = e->grid / grids[level] + 1, half = e->grid / 2 + 2; const Mv *v = (const Mv *)AT(e->vaddr); const u16 *ix = (const u16 *)AT(e->iaddr); float per = 1.0f / step;
-	memset(cell_no, -1, sizeof cell_no); memset(seen, 255, sizeof seen);
+	memset(cell_no, -1, sizeof g->cell_no); memset(seen, 255, sizeof g->seen);
 	for (int k = 0; k < e->words; k++) {
 		int n = w[k] & 0xFFFF, a0 = 0, a1 = 0; for (int i = 0; i < n; i++) {
 			int q, id = ix[i], h = id & 255; if (seen[h] == id && id != 65535) q = seen_q[h]; else {
