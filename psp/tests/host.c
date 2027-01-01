@@ -41,6 +41,7 @@ static int real_path(const char *p, char *to) {
 }
 const char *plat_fonts = FONTS;
 File *file_open(const char *p) { char r[1100]; struct stat s; if (!real_path(p, r) || stat(r, &s) || S_ISDIR(s.st_mode)) return NULL; FILE *f = fopen(r, "rb"); if (!f) return NULL; File *q = malloc(sizeof *q); q->f = f; q->size = s.st_size; return q; }
+static int measure; static void pages_count(int second);
 int file_read(File *f, void *to, int n) { char *b = malloc(n + 1); int r = fread(b, 1, n, f->f); memcpy(to, b, r); free(b); return r; }
 void file_seek(File *f, unsigned at) { fseek(f->f, at, SEEK_SET); } unsigned file_size(File *f) { return f->size; } void file_close(File *f) { fclose(f->f); free(f); }
 Dir *dir_open(const char *p) { char r[1100]; if (!real_path(p, r)) return NULL; DIR *d = opendir(r); if (!d) return NULL; Dir *q = malloc(sizeof *q); q->d = d; snprintf(q->path, sizeof q->path, "%s", r); return q; }
@@ -126,6 +127,8 @@ int snd_rest(int c) { mix(); int r = so[c].n - (int)so[c].at; return r > 0 ? r :
 void voice_data(int v, const s16 *s, int n, int loop) { mix(); free(vo[v].s); vo[v].s = malloc(n * 2 + 2); memcpy(vo[v].s, s, n * 2); vo[v].n = n; vo[v].loop = loop; vo[v].on = 0; } void voice_set(int v, int p, int l, int r) { mix(); vo[v].pitch = p; vo[v].l = l; vo[v].r = r; }
 void voice_start(int v) { mix(); vo[v].at = 0; vo[v].on = vo[v].n > 0; } void voice_stop(int v) { mix(); vo[v].on = 0; } int voice_at(int v) { return vo[v].at; }
 
+void plat_copy(u32 to, u32 from, u32 n) { memcpy(AT(to), AT(from), n); }
+
 /* ---- time and buttons */
 static void press(void) {
 	static const struct { const char *n; u32 b; int x, y; } key[] = { { "select", 1 }, { "start", 8 }, { "up", 16 }, { "right", 32 }, { "down", 64 }, { "left", 128 }, { "l", 256 }, { "r", 512 }, { "triangle", 4096 }, { "circle", 8192 }, { "cross", 16384 }, { "square", 32768 }, { "sl", 0, -127, 0 }, { "sr", 0, 127, 0 }, { "su", 0, 0, -127 }, { "sd", 0, 0, 127 } };
@@ -133,7 +136,7 @@ static void press(void) {
 }
 static void time_goes(u64 to) {
 	while (next_v <= to) {
-		vt = next_v; next_v += PICTURE_US + (vb++ % 3 == 0); pictures++; press(); ge_vblank(); kernel_vblank(); char n[600]; 
+		vt = next_v; next_v += PICTURE_US + (vb++ % 3 == 0); pictures++; if (measure && pictures % 60 == 0) pages_count(pictures / 60); press(); ge_vblank(); kernel_vblank(); char n[600]; 
 		for (const char *s = shots; *s; ) { int k = strtol(s, (char **)&s, 10); while (*s == ',') s++; if (k == pictures) { snprintf(n, sizeof n, "%s/%05d.ppm", out, pictures); picture(n); } }
 		if (pictures >= last_pic) { snprintf(n, sizeof n, "%s/last.ppm", out); picture(n); if (wav) { long z = ftell(wav); u32 h[11] = { 0x46464952, z - 8, 0x45564157, 0x20746D66, 16, 0x20001, 44100, 176400, 0x100004, 0x61746164, z - 44 }; rewind(wav); fwrite(h, 44, 1, wav); fclose(wav); } for (int i = 0; i < W * H; i++) pic_hash = pic_hash * 31 + flat[i]; printf("PSP %d pictures, %d shown, picture %08x, %u triangles, %u textures, %u calls, loud %.0f, left %d KB\n", pictures, seen_pictures, pic_hash, stats.tris, stats.uploads, stats.calls, sqrt(loud / (mixed ? vt * .0441 : 1)), mem_total() >> 10); exit(0); }
 	}
@@ -141,7 +144,15 @@ static void time_goes(u64 to) {
 }
 void plat_idle(u64 until) { time_goes(until < next_v ? until : next_v); }
 static void map(u32 at, u32 n, int fd, u32 off) { if (mmap((void *)(uintptr_t)at, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, off) == MAP_FAILED) { perror("mmap"); exit(3); } }
-static void wild(int s, siginfo_t *i, void *c) { (void)s; (void)c; printf("PSP stop: the program reaches for %08lx, near %08x (ra %08x)\n", (long)i->si_addr, cpu.pc, cpu.r[31]); _exit(4); }
+/* -m: which pages of 64 KB the program uses, for each second: what a machine with less memory has to keep at hand */
+static u8 used_now[RAM_SIZE >> 16], used_ever[RAM_SIZE >> 16], used_late[RAM_SIZE >> 16];
+static void pages_off(void) { mprotect((void *)(uintptr_t)RAM_BASE, RAM_SIZE, PROT_NONE); mprotect((void *)(uintptr_t)(RAM_BASE | 0x40000000), RAM_SIZE, PROT_NONE); memset(used_now, 0, sizeof used_now); }
+static void pages_count(int second) {
+	int now = 0, ever = 0, late = 0, full = 0, none = 0; for (unsigned i = 0; i < sizeof used_now; i++) { u32 *p = AT(RAM_BASE + (i << 16)); now += used_now[i]; ever += used_ever[i]; if (second > 15) used_late[i] |= used_now[i]; late += used_late[i]; if (used_ever[i]) { mprotect(p, 65536, PROT_READ | PROT_WRITE); int z = 1; for (int k = 0; k < 16384 && z; k++) z = !p[k]; none += z; full += !z; } }
+	printf("PSP second %d: %d KB in use, %d KB ever, of these %d KB empty; since second 15: %d KB\n", second, now * 64, ever * 64, none * 64, late * 64); pages_off();
+}
+static void wild(int s, siginfo_t *i, void *c) { (void)s; (void)c; if (measure) { u32 a = (u32)(uintptr_t)i->si_addr & 0x3FFFFFFF; if (a - RAM_BASE < RAM_SIZE) { u32 k = (a - RAM_BASE) >> 16; if (!used_now[k]) { used_now[k] = used_ever[k] = 1; mprotect((void *)(uintptr_t)(RAM_BASE + (k << 16)), 65536, PROT_READ | PROT_WRITE); mprotect((void *)(uintptr_t)((RAM_BASE | 0x40000000) + (k << 16)), 65536, PROT_READ | PROT_WRITE); return; } } }
+	printf("PSP stop: the program reaches for %08lx, near %08x (ra %08x)\n", (long)i->si_addr, cpu.pc, cpu.r[31]); _exit(4); }
 void host_memory(void) {
 	struct sigaction sa = { 0 }; static char st[65536]; stack_t ss = { .ss_sp = st, .ss_size = sizeof st }; sigaltstack(&ss, NULL); sa.sa_sigaction = wild; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
 	char n[] = "/tmp/pspXXXXXX"; int f = mkstemp(n); unlink(n); if (ftruncate(f, RAM_SIZE + VRAM_SIZE + 0x10000)) exit(3);
@@ -187,7 +198,7 @@ named:
 }
 int main(int n, char **v) {
 	const char *game = NULL; int find = 0; setvbuf(stdout, NULL, _IOLBF, 0); setenv("TZ", "UTC", 1);
-	for (int i = 1; i < n; i++) if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': last_pic = atoi(v[++i]); break; case 's': shots = v[++i]; break; case 'o': out = v[++i]; break; case 'k': keys = v[++i]; break; case 't': hle_trace = 1; break; case 'g': graph = 1; break; case 'f': find = 1; break; case 'w': wav = fopen(v[++i], "wb"); if (wav) fseek(wav, 44, SEEK_SET); break; 
+	for (int i = 1; i < n; i++) if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': last_pic = atoi(v[++i]); break; case 's': shots = v[++i]; break; case 'o': out = v[++i]; break; case 'k': keys = v[++i]; break; case 't': hle_trace = 1; break; case 'g': graph = 1; break; case 'f': find = 1; break; case 'm': measure = 1; break; case 'w': wav = fopen(v[++i], "wb"); if (wav) fseek(wav, 44, SEEK_SET); break; 
 #ifdef JIT
 	case 'i': break;
 #endif

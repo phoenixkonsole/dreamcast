@@ -28,7 +28,7 @@ u32 native_sum(u32 at, int n) {
 	}
 	return h;
 }
-void native_copy(void) { u32 to = cpu.r[4], from = cpu.r[5], n = cpu.r[6]; cpu.r[2] = to; if (!n) return; if (to - from < n || from - to < n) memmove((void *)(uintptr_t)to, (void *)(uintptr_t)from, n); else memcpy((void *)(uintptr_t)to, (void *)(uintptr_t)from, n); }
+void native_copy(void) { u32 to = cpu.r[4], from = cpu.r[5], n = cpu.r[6]; cpu.r[2] = to; if (!n) return; if (to - from < n || from - to < n) memmove((void *)(uintptr_t)to, (void *)(uintptr_t)from, n); else plat_copy(to, from, n); }
 void native_fill(void) { u32 n = cpu.r[6]; cpu.r[2] = cpu.r[4]; if (n) memset((void *)(uintptr_t)(cpu.r[4]), cpu.r[5], n); }
 int native_at(u32 at) { at &= 0x0FFFFFFF; for (int i = 0; i < founds; i++) if (found[i].at == at) return found[i].what; return 0; }
 void native_add(u32 at, int what) { if (founds == PLACES) founds = 0; found[founds].at = at; found[founds++].what = what; }

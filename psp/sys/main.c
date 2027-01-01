@@ -2,7 +2,6 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/mmu.h>
-#include <dc/sq.h>
 #include <dc/vmu_pkg.h>
 #include <dc/vmufs.h>
 #include <dc/flashrom.h>
@@ -15,6 +14,7 @@
 #include "psp.h"
 #include "file.h"
 #include "draw.h"
+#include "native.h"
 #include "dc.h"
 #include "../../saturn/sys/pack.h"
 #ifndef KEYS
@@ -22,7 +22,7 @@
 #endif
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-static int german, language = 1;
+int german; static int language = 1;
 #define T(en, de) (german ? de : en)
 #define WHITE 0xFFFFFFFF
 #define GREY  0xFFA0A8B8
@@ -54,84 +54,18 @@ u64 now_us(void) { return timer_us_gettime64(); }
 void plat_date(u32 *s) { *s = rtc_unix_secs(); }
 int plat_language(void) { return language; }
 
-/* ---- the MMU puts the memory of the PSP at its own addresses. The PSP has 26 MB of it and the Dreamcast 16 in all: a megabyte gets its
- * place when the program touches it for the first time, and most programs never touch all of them */
-void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
-void __real_mmu_set_sq_addr(void *addr);
-void __wrap_mmu_set_sq_addr(void *addr) {           /* as in nintendont/sys/main.c: only when it changes */
-	u32 to = ((u32)addr & 0x1FF00000) | 0x1FE; volatile u32 *d = (volatile u32 *)(0xF7000000 + 62 * 256);
-	if (*d == to) return; d[0] = to; d[256 / 4] = to + 0x100000;
-}
-int sq_windows;
-u32 *sq_open(u32 to) {
-	if (!sq_windows) return sq_lock((void *)to);
-	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
-}
-void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
-#define PAGE 65536
-#define HERE 0x1EE                                  /* valid, 64 KB, may be written, cached, shared; has been written */
-u32 tlb_table[0x1000], tlb_rest; extern u32 tlb_gate[]; extern u8 tlb_fill[];      /* for each 64 KB of the PSP what the TLB gets, or 0: see tlb.S */
-static u8 *frame[256]; static int frames, frames_free;
-static const char *volatile stopped; static u32 stopped_at;
-static int page_of(u32 a) { u32 b = a & 0x3FFFFFFF; return a < 0x80000000 && (b - RAM_BASE < RAM_SIZE || b - VRAM_BASE < VRAM_SIZE || b - PAD_BASE < 0x4000) ? (int)(b >> 16) : -1; }
-int plat_touched(u32 at) { int p = page_of(at); return p < 0 || tlb_table[p]; }
-/* The entries of the TLB may only be changed by a program that is not in the cache itself */
-static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { *e = 0; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }
-static void entries_off(int page) {                 /* -1: all those of the PSP */
-	int irq = irq_disable(); void (*off)(volatile u32 *) = (void (*)(volatile u32 *))(((u32)entry_off & 0x1FFFFFFF) | 0xA0000000);
-	for (int i = 0; i < 64; i++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + i * 256); u32 v = *e; if (v & 0x100 && v < 0x80000000 && (page < 0 || (v >> 16 & 0x3FFF) == (u32)page)) off(e); }
-	irq_restore(irq);
-}
-/* a page without the bit that says it has been written: the first write is an exception, and that sets it */
-#define WRITTEN 4
-int plat_written(u32 at, u32 n) { for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p < 0 || tlb_table[p] & WRITTEN) return 1; } return 0; }
-void plat_clean(u32 at, u32 n) { int some = 0; for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p >= 0 && tlb_table[p] & WRITTEN) { tlb_table[p] &= ~WRITTEN; some = 1; } } if (some) entries_off(-1); }
-static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p += 8) if (p[0] | p[1] | p[2] | p[3] | p[4] | p[5] | p[6] | p[7]) return 0; return 1; }
-static u32 frame_get(void) {
-	/* all are in use: programs clear a lot of memory they do not need. What is empty goes back */
-	if (!frames_free) { for (int p = 0; p < 0x1000; p++) if (tlb_table[p]) { u8 *f = (u8 *)((tlb_table[p] & 0x1FFF0000) | 0x80000000); if (is_empty((u32 *)f)) { tlb_table[p] = 0; frame[frames_free++] = f; } } entries_off(-1); }
-	return frames_free ? ((u32)frame[--frames_free] & 0x1FFFFFFF) | HERE : 0;
-}
-static void frames_back(void) { for (int p = 0; p < 0x1000; p++) { if (tlb_table[p]) { frame[frames_free] = (u8 *)((tlb_table[p] & 0x1FFF0000) | 0x80000000); memset(frame[frames_free++], 0, PAGE); } tlb_table[p] = 0; } entries_off(-1); }
-static void stop_here(void) { in_menu = 0; fatal(stopped, (unsigned)stopped_at, (unsigned)cpu.pc, (unsigned)cpu.r[31]); }
-static void touched(irq_t code, irq_context_t *c, void *data) {
-	u32 a = *(volatile u32 *)0xFF00000C; int p = page_of(a);
-	if (p >= 0 && tlb_table[p] && code == EXC_INITIAL_PAGE_WRITE) { tlb_table[p] |= WRITTEN; entries_off(p); return; }
-	if (p >= 0 && !tlb_table[p] && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE)) {
-		if ((tlb_table[p] = frame_get())) return;
-		stopped = T("This program needs more memory than the Dreamcast has. (%08X)", "Dieses Programm braucht mehr Speicher, als die Dreamcast hat. (%08X)");
-	}
-	dbgio_printf("PSP crash %x at %08lx pr %08lx, address %08lx, program at %08lx ra %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)a, (unsigned long)cpu.pc, (unsigned long)cpu.r[31]);
-	if (!stopped) stopped = T("The program reached for an address that does not exist: %08X (near %08X, %08X)", "Das Programm griff auf eine Adresse zu, die es nicht gibt: %08X (bei %08X, %08X)");
-	stopped_at = a; c->pc = (u32)stop_here; c->sr &= ~0x10000000; c->r[15] = (c->r[15] & ~7u) - 64;
-}
-static int memory_init(void) {
-	/* everything else has its place now: all that is left, but for the files the program changes, lists of its threads and the like */
-	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(700 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
-	frames_free = frames; if (frames <= 32) return 0;
-	{ u32 at; asm("stc vbr,%0" : "=r"(at)); u16 *p = (u16 *)(at + 0x400); if ((p[1] & 0xF000) != 0xA000) return 0; int d = (p[1] & 0xFFF) << 20 >> 20; tlb_rest = (u32)(p + 1) + 4 + d * 2; int irq = irq_disable(); memcpy(p, tlb_gate, 12); icache_sync_range((u32)p, 32); irq_restore(irq); }
-	/* see nintendont/sys/main.c: Flycast has an MMU only for a program with this name at this place, and empty tables */
-	static const u16 name[11] = { 'S', 'H', '-', '4', ' ', 'K', 'e', 'r', 'n', 'e', 'l' }; u16 *place = (u16 *)0x8C0110A8, was[11];
-	int irq = irq_disable(); memcpy(was, place, sizeof was); memcpy(place, name, sizeof was);
-	static u32 none[512], groups[64]; for (int i = 0; i < 64; i++) groups[i] = (u32)none & 0x1FFFFFFF; *(volatile u32 *)0xFF000008 = (u32)groups & 0x1FFFFFFF;
-	*(volatile u32 *)0xFF000010 = 4; mmu_init_basic(); memcpy(place, was, sizeof was); irq_restore(irq);
-	mmu_page_map_static(0xE0200000, 0x10000000, PAGE_SIZE_1M, MMU_KERNEL_RDWR, false); for (u32 i = 0; i < 2; i++) mmu_page_map_static(0xE0400000 + (i << 20), 0x00800000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
-	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
-	sq_windows = 1; static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE, EXC_INITIAL_PAGE_WRITE, EXC_ITLB_MISS };
-	for (unsigned i = 0; i < sizeof code / sizeof *code; i++) irq_set_handler(code[i], touched, NULL); return 1;
-}
-
 /* ---- files of the disc. The drive writes to memory by itself and knows nothing of the MMU: so through a piece of ordinary memory */
 #define PIECE 32768
-struct File { file_t f; unsigned size, at; }; struct Dir { file_t d; char name[260]; };
+struct File { file_t f; unsigned size, at; int name; char path[300]; }; struct Dir { file_t d; char name[260]; };
 static u8 piece[PIECE] __attribute__((aligned(32)));
 const char *plat_fonts = "/cd/FONT";
-File *file_open(const char *p) { file_t f = fs_open(p, O_RDONLY); if (f < 0) return NULL; File *q = malloc(sizeof *q); if (!q) { fs_close(f); return NULL; } q->f = f; q->at = 0; q->size = fs_total(f); if ((int)q->size < 0) { fs_close(f); free(q); return NULL; } return q; }
+File *file_open(const char *p) { file_t f = fs_open(p, O_RDONLY); if (f < 0) return NULL; File *q = malloc(sizeof *q); if (!q) { fs_close(f); return NULL; } q->f = f; q->at = 0; q->name = -2; snprintf(q->path, sizeof q->path, "%s", p); q->size = fs_total(f); if ((int)q->size < 0) { fs_close(f); free(q); return NULL; } return q; }
 /* Many programs read a few bytes at a time, and each command to the drive takes its time. So the piece is a window into the file that was read
  * last: short when somebody jumps about, long when it goes on where it was */
 static File *piece_of; static unsigned piece_at, piece_n;
+static u32 last_to, last_at, last_n;                 /* what was read last, and where it went */
 int file_read(File *f, void *to, int n) {
-	int all = 0; if ((unsigned)n > f->size - f->at) n = f->at < f->size ? f->size - f->at : 0;
+	int all = 0; if (f->name == -2) f->name = pages_name(f->path); int name = f->name; if ((unsigned)n > f->size - f->at) n = f->at < f->size ? f->size - f->at : 0;
 	while (n > 0) {
 		unsigned in = f->at - piece_at;
 		if (piece_of != f || in >= piece_n) {
@@ -139,9 +73,15 @@ int file_read(File *f, void *to, int n) {
 			if (fs_tell(f->f) != (off_t)from) fs_seek(f->f, from, SEEK_SET);
 			int r = fs_read(f->f, piece, want); if (r <= 0) break; piece_of = f; piece_at = from; piece_n = r; in = f->at - from; if (in >= piece_n) break;
 		}
-		int k = piece_n - in; if (k > n) k = n; memcpy((u8 *)to + all, piece + in, k); all += k; n -= k; f->at += k;
+		int k = piece_n - in; if (k > n) k = n; pages_reads((u32)to + all, name, f->at); memcpy((u8 *)to + all, piece + in, k); pages_read(k); pages_watch(0); last_to = (u32)to + all; last_at = f->at; last_n = k; all += k; n -= k; f->at += k;
 	}
 	return all;
+}
+/* The C library reads into a small place and copies from there. It is known where that comes from, as long as it is the same as in the window */
+void plat_copy(u32 to, u32 from, u32 n) {
+	u32 d = from - last_to; if (n < 128 || d >= last_n || n > last_n - d || !piece_of) { memcpy((void *)to, (void *)from, n); return; }
+	u32 at = last_at + d, in = at - piece_at; if (in >= piece_n || n > piece_n - in || memcmp((void *)from, piece + in, n)) { memcpy((void *)to, (void *)from, n); return; }
+	pages_reads(to, piece_of->name, at); memcpy((void *)to, piece + in, n); pages_read(n); pages_watch(0);
 }
 void file_seek(File *f, unsigned at) { f->at = at; }
 unsigned file_size(File *f) { return f->size; }
@@ -289,8 +229,8 @@ static u64 next_v; static u32 slept;
 extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats __attribute__((weak)); void jit_report(void) __attribute__((weak));
 static void second(void) {
 	static u64 was; static struct Stats s0; if (pictures % 60) return; u64 t = now_us();
-	printf("PSP %lu: %lu ms for 60, idle %lu ms, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, tris %lu tex %lu calls %lu, sound late %lu full %lu, memory %d of %d KB, video %lu K, pc %08lx\n", (unsigned long)pictures, (unsigned long)(t - was) / 1000, (unsigned long)slept / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10, (unsigned long)video_stats.lost,
-	       (unsigned long)(stats.tris - s0.tris), (unsigned long)(stats.uploads - s0.uploads), (unsigned long)(stats.calls - s0.calls), (unsigned long)sound_stats.late, (unsigned long)sound_stats.full, (frames - frames_free) * 64, frames * 64, (unsigned long)pvr_mem_available() >> 10, (unsigned long)cpu.pc);
+	printf("PSP %lu: %lu ms for 60, idle %lu ms, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, tris %lu tex %lu calls %lu, sound late %lu full %lu, memory %d of %d KB, pages out %lu in %lu disc %lu dropped %lu, video %lu K, pc %08lx\n", (unsigned long)pictures, (unsigned long)(t - was) / 1000, (unsigned long)slept / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10, (unsigned long)video_stats.lost,
+	       (unsigned long)(stats.tris - s0.tris), (unsigned long)(stats.uploads - s0.uploads), (unsigned long)(stats.calls - s0.calls), (unsigned long)sound_stats.late, (unsigned long)sound_stats.full, (frames - frames_free) * 64, frames * 64, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)pages_stats.disc, (unsigned long)pages_stats.dropped, (unsigned long)pvr_mem_available() >> 10, (unsigned long)cpu.pc);
 	was = now_us(); s0 = stats; memset(&video_stats, 0, sizeof video_stats); slept = 0;
 }
 #endif
@@ -314,7 +254,7 @@ static void clock_goes(void) {
 	u64 t = now_us(); if (t < next_v) return; static int nested; if (nested) return; nested = 1;
 	if (t - next_v > 200000) next_v = t;            /* far too late: the time in between is lost */
 	while (next_v <= t) { next_v += PICTURE_US; pictures++; pads(); ge_vblank(); kernel_vblank(); }
-	sound_watch(); keep_frame();
+	sound_watch(); keep_frame(); pages_watch(pictures % 30 == 0);
 #if defined STATS || defined PROFILE
 	second();
 #endif

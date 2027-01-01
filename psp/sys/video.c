@@ -25,8 +25,8 @@ static void pool_empty(void) { for (int i = 0; i <= SCREENS; i++) while (pool_[i
 static pvr_ptr_t place(int k) {                     /* for 32 << k bytes */
 	if (pool_[k].n) return pool_[k].p[--pool_[k].n];
 	u32 size = k == SCREENS ? SCREEN_BYTES : 32u << k; pvr_ptr_t p = pvr_mem_malloc(size); if (p) return p;
-	collect(0); if (pool_[k].n) return pool_[k].p[--pool_[k].n]; pool_empty(); p = pvr_mem_malloc(size); if (p || !gones) return p;
-	collect(1); if (pool_[k].n) return pool_[k].p[--pool_[k].n]; pool_empty(); return pvr_mem_malloc(size);
+	collect(0); if (pool_[k].n) return pool_[k].p[--pool_[k].n]; pool_empty(); p = pvr_mem_malloc(size); if (p) return p;
+	if (gones) { collect(1); if (pool_[k].n) return pool_[k].p[--pool_[k].n]; pool_empty(); } do p = pvr_mem_malloc(size); while (!p && pages_less()); return p;
 }
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 #define TWIDDLE(x, y) ((part[(y) & k] | part[(x) & k] << 1) + (((w > h ? (x) : (y)) >> lm) << (2 * lm)))
