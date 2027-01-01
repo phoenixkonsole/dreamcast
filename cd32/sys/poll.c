@@ -154,10 +154,14 @@ static int poll_loop(uint32_t pc, uint32_t a, uint32_t end)
             v = P.r[d]; f = (v.free | w.free) & M[z]; if (h == 0xD && !((v.v | v.free) & (w.v | w.free) & M[z])) sure = 1;     /* nothing to carry */
             v.v = h == 9 ? v.v - w.v : v.v + w.v; v.free = sure ? f : f ? 0u - (f & (0u - f)) : 0;
             put(d, v, z); flags(v, z); P.c = P.lt = -1; at += 2 + (uint32_t)n;
-        } else if (h == 0xE && z < 3 && ((op & 0x38) == 0x08 || (op & 0x138) == 0x100)) {     /* LSR, LSL, ASL #n,Dn */
+        } else if (h == 0xE && z < 3 && ((op & 0x38) == 0x08 || (op & 0x38) == 0)) {     /* LSR, LSL, ASR, ASL #n,Dn */
             unsigned s = d ? d : 8, r = op & 7; if (!known(r)) return -1;
             v.v = P.r[r].v & M[z]; v.free = P.r[r].free & M[z];
-            if (op & 0x100) { v.v <<= s; v.free <<= s; } else { v.v >>= s; v.free >>= s; }
+            if (op & 0x100) { v.v <<= s; v.free <<= s; } else {
+                const uint32_t top = (M[z] >> 1) + 1, in = op & 8 ? 0 : M[z] & ~(M[z] >> s);      /* ASR: the sign comes in */
+                const uint32_t i1 = v.v & top ? in : 0, i2 = v.free & top ? in : 0;
+                v.v = v.v >> s | i1; v.free = v.free >> s | i2;
+            }
             v.v &= M[z]; v.free &= M[z]; put(r, v, z); flags(v, z); P.c = P.lt = -1; at += 2;
         } else if (h == 0xE && z < 3 && (op & 0x38) == 0x18) {  /* ROR, ROL #n,Dn */
             unsigned s = d ? d : 8, r = op & 7, w = 8u << z; if (!known(r)) return -1;
