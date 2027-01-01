@@ -10,7 +10,7 @@ MUSICn.SHA: SHA2, u32 rate, u32 bytes, u32 channels, u32 byte from which it goes
 of two channels each byte holds the left one in the high half and the right one in the low half.
 name.SHA: SHA1, u32 sounds, u32 bytes, 0; each: u32 place, u32 samples, u16 rate, u16 channels, u16 number, u8 x 2 the
 flags of the original (what they mean is not known); then the sounds, the right half of one starts at the next multiple of 32.
-TEAM.SHS, the few that are heard while one plays: SHS1, u32 sounds, u32 bytes, 0; each as PICKED, then 10 voices of Sonic, Tails and Knuckles: u32 place, u16 samples (0: there is none), u16 rate, u8 how loud (255: as it is), 7 x 0; then the sounds.
+TEAM.SHS, TEAM1.SHS to TEAM3.SHS, the few that are heard while one plays: SHS1, u32 sounds, u32 bytes, 0; each as PICKED, then 10 voices of the fast one, the one who flies and the strong one: u32 place, u16 samples (0: there is none), u16 rate, u8 how loud (255: as it is), 7 x 0; then the sounds.
 Which sound of which bank a number stands for is in se_*_tbl.bin, 12 bytes each: u16 number, u8 bank, u8 sound (255: none), i8 louder, ...
 The sound chip plays at most 65534 samples at once: longer ones have to be streamed, like music."""
 import math
@@ -202,22 +202,23 @@ def pack(data):
     return b"SHA1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body
 
 
+# ... on a rail (3); the board of the result: a part opens, a step, it counts, the mark
 # jump, home in, whirl, throw lightning, fire fist, down in flames, it lands, fly; a team, ring, scattered rings, spring, three springs, dash panel, dash ring, checkpoint, box, balloon, one more life,
 # barrier, goal, into a loop, cage, ruin; an enemy goes, shot, gathers, is hurt; other one ahead; into a cannon, out of it
 PICKED = (0x2000, 0x2002, 0x202a, 0x2031, 0x200c, 0x2030, 0x2032, 0x2005, 0x2078, 0x1004, 0x1056, 0x1000, 0x1003, 0x101d, 0x101e, 0x1024, 0x1033, 0x102f, 0x1034,
           0x1036, 0x1020, 0x1038, 0x104d, 0x5004, 0x4000, 0x4006, 0x4005, 0x2034, 0xe005, 0x1027, 0x1028,
-          0x101f, 0x1020, 0x1021, 0x1022, 0xe004, 0x1037, 0x1038, 0x1039)
+          0x101f, 0x1020, 0x1021, 0x1022, 0xe004, 0x1037, 0x1038, 0x1039, 0xe014, 0xe006, 0xe013, 0xe015)
 VOICES = 10                                             # of each figure
 
 
 def voices(program):
-    """which numbers the voices of Sonic, Tails and Knuckles have, each 10: a table of 10 x 12 in the program, twelve figures side by side, the strong one of a team before the one who flies"""
+    """which numbers the voices have, for each of the four teams 10 of the fast one, 10 of the one who flies, 10 of the strong one: a table of 10 x 12 in the program, twelve figures side by side, the strong one of a team before the one who flies"""
     at = program.find(struct.pack("<I", 0x3000))
     while at >= 0:
         if at + 480 <= len(program):
             t = struct.unpack_from("<120i", program, at)
             if t[::12] == tuple(range(0x3000, 0x300a)) and all(0x3000 <= x < 0x3100 for x in t) and len(set(t)) == 120:
-                return [t[12 * k + i] for i in (0, 2, 1) for k in range(VOICES)]
+                return [[t[12 * k + 3 * team + i] for i in (0, 2, 1) for k in range(VOICES)] for team in range(4)]
         at = program.find(struct.pack("<I", 0x3000), at + 1)
     return None
 
