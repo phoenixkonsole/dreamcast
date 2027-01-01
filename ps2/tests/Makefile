@@ -12,6 +12,12 @@ $(O)/pc/%.o: ../sys/%.c Makefile
 $(O)/pc/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(F) -c $< -o $@
+# The decoder for films against ffmpeg, in the ways a film can be written
+ipu: $(O)/pc/ipu.o
+	$(CC) $(F) -I../sys -o $(O)/ipu ipu.c $(O)/pc/ipu.o
+	for w in "-intra_vlc 1" "-intra_vlc 0" "-alternate_scan 1 -flags +ildct" "-non_linear_quant 1 -qmax 28 -dc 10" "-dc 9 -q:v 1"; do \
+		ffmpeg -v error -y -f lavfi -i testsrc2=size=320x240:duration=0.4 -pix_fmt yuv420p -c:v mpeg2video -g 1 -bf 0 -q:v 4 $$w -f mpeg2video $(O)/ipu.m2v && \
+		ffmpeg -v error -y -i $(O)/ipu.m2v -sws_flags neighbor+accurate_rnd -pix_fmt rgb24 -f rawvideo $(O)/ipu.rgb && echo "$$w" && $(O)/ipu $(O)/ipu.m2v $(O)/ipu.rgb 320 240 2.5 $(O)/ipu.ppm || exit 1; done
 SH := sh4-linux-gnu-gcc
 SHO := $(O)/sh4
 SHF := $(F) -DJIT -ffp-contract=off -static -Wl,-Ttext-segment=0x60000000

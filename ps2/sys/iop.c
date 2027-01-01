@@ -122,7 +122,8 @@ static void srv_load(u32 fn, u32 *d, u32 size) {
 	case 3: d[0] = *iop(d[0]); break;
 	case 6: { const char *m = (const char *)iop(d[0]); (void)m; d[0] = module("memory"); d[1] = 0; } break;
 	case 9: { const char *n = (char *)(d + 2); int r = -400; for (int i = 0; i < nmod; i++) if (!strncasecmp(modname[i], n, 23)) r = i + 21; d[0] = r; } break;
-	case 0xFF: d[0] = 0x3130; break;
+	case 0xFF: {                                    /* the version. Libraries of Sony only go on when it is their own, and that is written in the program */
+		static const char mark[] = "PsIIlibkernl"; d[0] = 0x30303032; for (u32 a = 0x100000; a < RAM_SIZE / 2; a += 4) if (M32(a) == *(const u32 *)mark && !memcmp(at(a), mark, 12)) { d[0] = M32(a + 12); break; } } break;
 	default: d[0] = d[1] = 0;
 	}
 }
@@ -163,7 +164,7 @@ static void srv_mc(u32 fn, u32 *d, u32 size) {
 	(void)size; static const u8 to_new[17] = { 0xFE, 2, 3, 5, 6, 4, 0xD, 0x10, 1, 0xF, 0xA, 0xC, 0xE, 0, 0, 0, 0x11 }; int old = fn >= 0x70 && fn <= 0x80; u32 f = old ? to_new[fn - 0x70] : fn; char p[300]; s32 r = 0;
 	if (old && fn == 0x70) { d[0] = 0; return; }
 	switch (f) {
-	case 0xFE: d[0] = 0; d[1] = 0x20A; d[2] = 0x20B; return;
+	case 0xFE: d[0] = 0; d[1] = 0x20E; d[2] = 0x20E; return;
 	case 1: { int port = d[1]; u32 e[48]; memset(e, 0, sizeof e); if (port == 0) { e[0] = 2; e[1] = 7900; e[36] = 1; } else r = -11; if (old) { e[0] = port ? 0 : 2; e[1] = 7900; } ee_copy(d[7], e, old ? 64 : 192); } break;
 	case 2: {
 		const char *n = (char *)(d + 5); mc_path(d[0], n, p); u32 m = d[2]; if (d[0] & 1) { r = -11; break; }
@@ -211,6 +212,8 @@ static void srv_cd(u32 sid, u32 fn, u32 *d) {
 	case 0x80000595:
 		switch (fn) {
 		case 1: case 3: { u8 *p = at(d[2]); u32 z[4] = { 0 }; if (p) fs_sector(d[0], d[1], p); ee_copy(d[4], z, 16); if (d[5]) ee_copy(d[5], z, 4); d[0] = 0; } return;
+		case 9: {                                   /* a film or music that is read along: sector, number, to, what, mode */
+			static u32 next; const u32 n = d[1], to = d[2]; switch (d[3]) { case 1: case 4: next = d[0]; d[0] = 1; break; case 2: { u8 *p = at(to & 0x1FFFFFFF); d[0] = p && fs_sector(next, n, p) ? n : 0; next += d[0]; cpu_forget(); } break; case 6: d[0] = 64; break; default: d[0] = 1; } } return;
 		case 0xE: d[0] = 2; return;
 		} d[0] = 0; return;
 	}
@@ -271,6 +274,24 @@ static void sd_switch(u32 e, u32 v) { int c = e & 1; if (e >> 8 == 0x15) { for (
 static u32 sd_getswitch(u32 e) { int c = e & 1; if (e >> 8 == 0x17) { u32 r = 0; for (int i = 0; i < 24; i++) if (!voice_busy(i + c * 24)) r |= 1u << i; return r; } return 0; }
 static void sd_addr(u32 e, u32 v) { int c = e & 1, n = e >> 1 & 31; if (n >= 24) return; if (e >> 8 == 0x20) { core[c].start[n] = v & 0x1FFFF0; core[c].loop[n] = 0; } else if (e >> 8 == 0x21) core[c].loop[n] = v & 0x1FFFF0; }
 static void spu_send(u32 from, u32 to, u32 n) { to &= 0x1FFFFF; if (to + n > 0x200000) n = 0x200000 - to; memcpy(spu_mem() + to, iop(from), n); spu_written(to, n); }
+/* Sound that the sound processor takes by itself from a ring in the memory of the second processor: 256 samples left, 256 right, and so on, 48000 in a second.
+ * Films follow the place it has reached */
+static struct { u32 from, size, done; u64 since; int on, again; } ring_;
+static void ring_feed(u32 turn) {
+	static s16 o[512]; if (!ring_.on || turn != (u32)ring_.on) return; u32 at_ = (u32)((now() - ring_.since) * 48000 / EE_HZ) * 4;
+	if (at_ - ring_.done > 16384) ring_.done = (at_ - 4096) & ~1023u;      /* a pause: what was missed is not heard */
+	while (ring_.done + 1024 <= at_ + 2048) {
+		if (!ring_.again && ring_.done >= ring_.size) { if (at_ >= ring_.size) ring_.on = 0; break; }
+		const s16 *s = (const s16 *)iop(ring_.from + ring_.done % ring_.size); for (int i = 0; i < 256; i++) { o[i * 2] = s[i]; o[i * 2 + 1] = s[i + 256]; } if (snd_room() >= 2048) snd_write(o, 2048 / 2); ring_.done += 1024;
+	}
+	if (ring_.on) kernel_after(EE_HZ / 200, ring_feed, turn);
+}
+static void ring_start(u32 mode, u32 from, u32 size, u32 first) {
+	static int turns; const int k = mode & 3; if (k == 2 || size < 1024) { if (ring_.on) snd_stop(); ring_.on = 0; return; }
+	ring_.from = from & 0x1FFFFF; ring_.size = size & ~1023u; ring_.again = mode >> 4 & 1; ring_.done = 0; ring_.since = now(); if (k == 3 && first > from && first < from + size) { ring_.done = (first - from) & ~1023u; ring_.since -= (u64)(ring_.done / 4) * EE_HZ / 48000; }
+	snd_stream(48000, 16, 2); ring_.on = ++turns; ring_feed(ring_.on);
+}
+static u32 ring_at_(void) { if (!ring_.on) return 0; const u32 k = (u32)((now() - ring_.since) * 48000 / EE_HZ) * 4 % ring_.size; return (ring_.from + (k & ~63u)) | (k >= ring_.size / 2) << 24; }
 static void srv_sdr(u32 fn, u32 *d, u32 size) {
 	(void)size;
 	switch (fn & 0xFFF0) {
@@ -282,7 +303,8 @@ static void srv_sdr(u32 fn, u32 *d, u32 size) {
 	case 0x8050: sd_addr(d[1], d[2]); d[0] = 0; break;
 	case 0x8060: { u32 e = d[1]; int n = e >> 1 & 31; d[0] = e >> 8 == 0x22 ? voice_at(n + (e & 1) * 24) : e >> 8 == 0x20 ? core[e & 1].start[n % 24] : core[e & 1].loop[n % 24]; } break;
 	case 0x80D0: if (!(d[2] & 1)) spu_send(d[3], d[4], d[5]); d[0] = d[5]; break;
-	case 0x80F0: case 0x8100: d[0] = 1; break;
+	case 0x80E0: ring_start(d[2], d[3], d[4], d[5]); d[0] = 0; break;
+	case 0x80F0: d[0] = 1; break; case 0x8100: d[0] = ring_at_(); break; case 0x8110: d[0] = 0; break;
 	default: if (talk) say("libsd %x", fn); d[0] = 0;
 	}
 }

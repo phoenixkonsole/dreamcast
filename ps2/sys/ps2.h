@@ -93,7 +93,7 @@ void machine_events(void);                  /* does what is due */
 int machine_boot(const char *elf);          /* name in the folder of the game; 0: it runs */
 void machine_frame(void);                   /* until the next vertical blank */
 extern u32 frames; extern int machine_over; /* the program has ended */
-extern u32 intc_stat, intc_mask, dmac_stat;
+extern u32 intc_stat, intc_mask, dmac_stat, intc_late; extern int intc_polls;
 void intc_raise(int n); void dmac_raise(int n);
 enum { INTC_GS, INTC_SBUS, INTC_VBON, INTC_VBOFF, INTC_VIF0, INTC_VIF1, INTC_VU0, INTC_VU1, INTC_IPU, INTC_T0, INTC_T1, INTC_T2, INTC_T3, INTC_SFIFO, INTC_VU0WD };
 enum { DMAC_VIF0, DMAC_VIF1, DMAC_GIF, DMAC_FROM_IPU, DMAC_TO_IPU, DMAC_SIF0, DMAC_SIF1, DMAC_SIF2, DMAC_FROM_SPR, DMAC_TO_SPR };
@@ -143,7 +143,7 @@ void vif_reset(void); void vif_data(int n, const u32 *p, u32 words); void vif_ta
 void gif_data(int path, const u32 *p, u32 qwords); void gif_kick(u32 at);           /* at: qword in the memory of VU1 */
 void gs_reset(void); u32 gs_priv_read(u32 a); void gs_priv_write(u32 a, u64 v); void gs_vblank(int on); void gs_show(void);
 void gs_waiting(void);                      /* the program waits: what it has drawn is complete */
-void ipu_reset(void); void ipu_data(const u32 *p, u32 qwords); u32 ipu_read(u32 a); void ipu_write(u32 a, u32 v); u32 ipu_out(u32 *to, u32 qwords);
+void ipu_reset(void); void ipu_data(const u32 *p, u32 qwords); u32 ipu_read(u32 a); void ipu_write(u32 a, u32 v); u32 ipu_out(u32 *to, u32 qwords); void ipu_wake(void);
 
 void fatal(const char *f, ...) __attribute__((noreturn, format(printf, 1, 2)));
 void say(const char *f, ...) __attribute__((format(printf, 1, 2)));

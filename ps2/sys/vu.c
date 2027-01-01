@@ -104,7 +104,7 @@ void vu_lower(Vu *v, u32 op) {                      /* what both kinds of progra
 typedef struct { u32 cycle, x; } Later;
 void vu_run(int n) {
 	Vu *v = &vu[n]; const u32 mask = v->mask; u32 pc = v->pc & mask, cyc = 16, go = 0, stop = 0; static u32 ready[32][4], iready[16]; memset(ready, 0, sizeof ready); memset(iready, 0, sizeof iready);
-	Later mac[8] = { { 0, v->mac } }, sta[8] = { { 0, v->status } }, cli[8] = { { 0, v->clip } }; int nm = 0, nc = 0; float qn = v->q, pn = v->p; u32 qt = 0, pt = 0; int had_vi = -1; u32 had_x = 0, had_at = 0, step = 1;
+	Later mac[8] = { { 0, v->mac } }, sta[8] = { { 0, v->status } }, cli[8] = { { 0, v->clip } }; int nm = 0, nc = 0; float qn = v->q, pn = v->p; u32 qt = 0, pt = 0; int had_vi = -1; u32 had_x = 0, had_at = 0, step = 1, waits = 0;
 	for (int i = 1; i < 8; i++) mac[i] = mac[0], sta[i] = sta[0], cli[i] = cli[0];
 	clip_made = 0; stats.vu_runs++; u32 ops = 0;
 	for (;; step++) {
@@ -168,15 +168,16 @@ void vu_run(int n) {
 		op = up; if (ud) { EACH { v->vf[ud][i] = got[i]; ready[ud][i] = fc + 4; } }
 		cyc++;
 		if (stop) break;
-		if (go) { pc = go - 1; go = 0; }
-		if (jump != ~0u) go = (jump & mask) + 1;
+		if (go) { pc = go - 1; go = 0; if (waits && pc == waits - 1) { v->running = 1; break; } waits = 0; }
+		if (jump != ~0u) { go = (jump & mask) + 1; if (!n && (jump & mask) == ((pc - 8) & mask)) waits = go; }
 		if (up >> 30 & 1) stop = 1;
 		if (ops > 4000000) { say("the program of VU%d does not end (at %X)", n, pc); break; }
 	}
 	if (qt) v->q = qn; if (pt) v->p = pn;
 	v->mac = mac[nm].x; v->status = (sta[nm].x & ~0xC30u) | (v->status & 0xC30); v->clip = cli[nc].x; v->pc = pc; stats.vu_ops += ops;
 }
-void vu_start(int n, u32 pc) { vu[n].pc = pc; vu_go(n); }
+/* A program of VU0 may wait in a loop until the main processor writes to a register: it stops there, and that wakes it */
+void vu_start(int n, u32 pc) { vu[n].pc = pc; vu[n].running = 0; vu_go(n); }
 u32 vu_version[2];
 void vu_code_changed(int n) { vu_version[n]++; }
 void vu_reset(void) {
@@ -196,7 +197,7 @@ void cop2_op(u32 op) {
 	switch (op >> 21 & 31) {
 	case 1: if (rt) { const u32 *s = (const u32 *)v->vf[id]; cpu.lo[rt] = s[0]; cpu.hi[rt] = s[1]; cpu.up[rt][0] = s[2]; cpu.up[rt][1] = s[3]; } return;
 	case 5: if (id) { u32 *d = (u32 *)v->vf[id]; d[0] = cpu.lo[rt]; d[1] = cpu.hi[rt]; d[2] = cpu.up[rt][0]; d[3] = cpu.up[rt][1]; } return;
-	case 2: { u32 x = 0; W w; if (id < 16) x = v->vi[id]; else switch (id) { case 16: x = v->status; break; case 17: x = v->mac; break; case 18: x = v->clip; break; case 20: w.f = v->r; x = w.u & 0x7FFFFF; break; case 21: w.f = v->i; x = w.u; break; case 22: w.f = v->q; x = w.u; break; case 26: x = v->pc >> 3; break; case 27: x = v->cmsar; break; } set32(rt, x); } return;
-	case 6: { u32 x = cpu.lo[rt]; W w = { .u = x }; if (id < 16) setvi(v, id, x); else switch (id) { case 16: v->status = (v->status & 0x3F) | (x & 0xFC0); break; case 18: v->clip = x & 0xFFFFFF; break; case 20: w.u = 0x3F800000 | (x & 0x7FFFFF); v->r = w.f; break; case 21: v->i = w.f; break; case 22: v->q = w.f; break; case 27: v->cmsar = x & 0xFFFF; break; case 28: break; case 31: vu_start(1, x * 8); break; } } return;
+	case 2: { u32 x = 0; W w; if (id < 16) x = v->vi[id]; else switch (id) { case 16: x = v->status; break; case 17: x = v->mac; break; case 18: x = v->clip; break; case 20: w.f = v->r; x = w.u & 0x7FFFFF; break; case 21: w.f = v->i; x = w.u; break; case 22: w.f = v->q; x = w.u; break; case 26: x = v->pc >> 3; break; case 27: x = v->cmsar; break; case 29: x = v->running; break; } set32(rt, x); } return;
+	case 6: { u32 x = cpu.lo[rt]; W w = { .u = x }; if (id < 16) { setvi(v, id, x); if (v->running) vu_start(0, v->pc); } else switch (id) { case 16: v->status = (v->status & 0x3F) | (x & 0xFC0); break; case 18: v->clip = x & 0xFFFFFF; break; case 20: w.u = 0x3F800000 | (x & 0x7FFFFF); v->r = w.f; break; case 21: v->i = w.f; break; case 22: v->q = w.f; break; case 27: v->cmsar = x & 0xFFFF; break; case 28: break; case 31: vu_start(1, x * 8); break; } } return;
 	}
 }

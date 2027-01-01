@@ -129,10 +129,11 @@ int jit_start(void); int vujit_start(void); extern struct { u32 blocks, bytes, f
 static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty, %u accesses without memory, %u times 64 bits, %u interpreted, %u too long", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes - 1, jit_stats.faults, jit_stats.wide, jit_stats.interp, jit_stats.again); }
 #endif
 int main(int c, char **v) {
-	const char *game = NULL, *k = NULL; int n = 300, every = 0, interp = 0;
-	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'g': paint = 0; break; } }
-	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q]"); return 1; }
-	char name[256]; strcpy(folder, game); char *s = strrchr(folder, '/'); if (s) { strcpy(name, s + 1); *s = 0; } else { strcpy(name, game); strcpy(folder, "."); }
+	const char *game = NULL, *k = NULL, *root = NULL;      /* root: the disc lies here, the program is named from there */
+	 int n = 300, every = 0, interp = 0;
+	for (int i = 1; i < c; i++) { if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': n = atoi(v[++i]); break; case 'e': every = atoi(v[++i]); break; case 'o': strcpy(outdir, v[++i]); break; case 'k': k = v[++i]; break; case 'r': root = v[++i]; break; case 't': talk = 1; break; case 'q': silent = 1; break; case 'i': interp = 1; break; case 'c': { extern int cycles_each; cycles_each = atoi(v[++i]); } break; case 'd': image = fopen(v[++i], "rb"); break; case 'g': paint = 0; break; } }
+	if (!game) { puts("host PROGRAM.elf [-n pictures] [-e every] [-o folder] [-k keys] [-t] [-q] [-r root of the disc] [-d image]"); return 1; }
+	char name[256]; strcpy(folder, game); char *s = strrchr(folder, '/'); if (s) { strcpy(name, s + 1); *s = 0; } else { strcpy(name, game); strcpy(folder, "."); } if (root) { strcpy(folder, root); strcpy(name, game); }
 	mkdir(outdir, 0755); if (mem_init()) return 1;
 #ifdef JIT
 	if (!interp) { jit_start(); if (!getenv("NOVU")) vujit_start(); }

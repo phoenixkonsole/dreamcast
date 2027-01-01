@@ -220,7 +220,9 @@ static Tex *tex_get(u64 t0, int alpha) {
  * beginning each time, so it is kept after it was shown, until something covers all of it or another screen gets its turn */
 static struct { int fb, any, unshown, blended, prims; } scene = { .fb = -1 };
 static struct { int fb, bw, psm, w, h, two; } disp = { -1, 10, 0, 640, 448, 0 }; static int screens[4] = { -1, -1, -1, -1 }, flips, last_flip, shown_at, quiet, asked, calm;        /* asked: how often the program looked at the flags since it drew: it waits. calm: pictures without drawing */
-static int is_screen(int fb) { for (int i = 0; i < 4; i++) if (screens[i] == fb) return 1; return 0; }
+static int shown[3] = { -1, -1, -1 };                /* the last ones on the screen. When two take turns nothing else is one, whatever it was before */
+static int two_take_turns(void) { return shown[0] == shown[2] && shown[0] >= 0 && shown[1] >= 0; }
+static int is_screen(int fb) { if (two_take_turns()) return fb == shown[0] || fb == shown[1]; for (int i = 0; i < 4; i++) if (screens[i] == fb) return 1; return 0; }
 static struct { float a, k; int ok; int n; float q[16]; float z[16]; } fit;      /* 1/w = (z - a) * k */
 static void fit_end(void) {
 	if (fit.n < 6) { fit.n = 0; return; }
@@ -271,7 +273,7 @@ static void display(void) {                         /* the registers of the vide
 	if (psm == 18) psm = CT24;
 	if (w < 64 || h < 64 || w > 2048) { w = 640; h = 448; } if (bw && w > bw * 64) w = bw * 64;
 	if (w != disp.w || h != disp.h) dirty = 1; disp.fb = fb; disp.bw = bw; disp.psm = psm; disp.w = w; disp.h = h;
-	if (!is_screen(fb)) { static int n; screens[n++ & 3] = fb; dirty = 1; }
+	if (fb != shown[0]) { shown[2] = shown[1]; shown[1] = shown[0]; shown[0] = fb; dirty = 1; } { int k = 0; while (k < 4 && screens[k] != fb) k++; if (k == 4) { static int n; screens[n++ & 3] = fb; dirty = 1; } }
 	if (fb != old) {
 		flips = frames - last_flip < 120 && old >= 0; last_flip = frames;
 		if (scene.fb == fb) { tiles_out(); if (scene.unshown) gs_show(); }
@@ -279,9 +281,8 @@ static void display(void) {                         /* the registers of the vide
 	}
 }
 void gs_vblank(int on) {
-	csr |= 8; if (!(imr & 0x800)) intc_raise(INTC_GS);
-	csr ^= 1u << 13;
-	if (!on) return;
+	if (!on) return; csr |= 8; if (!(imr & 0x800)) intc_raise(INTC_GS);
+	csr ^= 1u << 13;                                /* the other half of the lines */
 	if (frames - last_flip > 120) flips = 0;
 	if (scene.unshown && (scene.fb == disp.fb || !is_screen(scene.fb)) && !flips && (quiet || asked > 15 || ++calm > 2 || (int)frames - shown_at > 12)) { tiles_out(); gs_show(); }
 }
@@ -308,7 +309,7 @@ static void setup(void) {
 	st.ofx = BITS(of, 0, 16) / 16.f; st.ofy = BITS(of, 32, 16) / 16.f;
 	/* where to */
 	if (!is_screen(fb)) {
-		if (disp.fb >= 0 && (bw != disp.bw || (fb == (int)BITS(zb, 0, 9) && is_screen(scene.fb)) || BITS(sc, 48, 11) < 199)) { st.skip = 1; return; }
+		if (disp.fb >= 0 && (two_take_turns() || bw != disp.bw || (fb == (int)BITS(zb, 0, 9) && is_screen(scene.fb)) || BITS(sc, 48, 11) < 199)) { st.skip = 1; return; }
 		static int n; if (disp.fb < 0 && scene.fb != fb && scene.fb >= 0 && scene.any == 0) n = 0; screens[n++ & 3] = fb;
 	}
 	if ((u32)(frame >> 32) == 0xFFFFFFFF) { st.skip = 2; return; }
@@ -502,7 +503,7 @@ void gif_kick(u32 at_) {                            /* a packet in the memory of
 /* ---- the registers that the processor sees */
 u32 gs_priv_read(u32 a) {
 	switch (a & 0x1FF8) {
-	case 0x1000: if (a & 4) return 0; asked++; return csr | 2u << 14 | 0x551B0000u; case 0x1080: return (u32)(csr_sig >> (a & 4 ? 32 : 0)); case 0x1010: return imr;
+	case 0x1000: if (a & 4) return 0; asked++; return csr | 1u << 14 | 0x551B0000u; case 0x1080: return (u32)(csr_sig >> (a & 4 ? 32 : 0)); case 0x1010: return imr;
 	}
 	return 0;
 }
@@ -519,5 +520,5 @@ void gs_reset(void) {
 	if (!col32[1]) tables();
 	for (int i = 0; i < ntex; i++) if (tex[i].id >= 0) draw_free(tex[i].id);
 	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
-	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
+	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
 }

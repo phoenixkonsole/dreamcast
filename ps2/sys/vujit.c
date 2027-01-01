@@ -364,7 +364,7 @@ static void find_blocks(u32 pc, u32 *lo, u32 *hi) {
 				const int l7 = op >> 25, k = branch_kind(op); if (l7 == 0x10 || l7 == 0x12 || l7 == 0x13 || l7 == 0x1C) uses_clip = 1; if (l7 >= 0x14 && l7 <= 0x1B) vujit_mac = 1;
 				if ((l7 == 0x14 || l7 == 0x16 || l7 == 0x17) && (((op & 0x7FF) | (op >> 10 & 0x800)) & 0xFFC)) longjmp(give_up, 5); if (l7 == 0x15) longjmp(give_up, 5);
 				if (op != 0x8000033C && op) { count[IS]++; count[IT] += l7 != 0; }
-				if (k) { if (stop) longjmp(give_up, 4); const u32 to = (p + 8 + ((s32)(op << 21) >> 21) * 8) & mask, after = (p + 16) & mask; if (k != 2) { head[to >> 3] = 1; if (!been[to >> 3]) todo[n++] = to >> 3; } if (k == 3) { head[after >> 3] = 1; if (!been[after >> 3]) todo[n++] = after >> 3; }
+				if (k) { if (stop) longjmp(give_up, 4); const u32 to = (p + 8 + ((s32)(op << 21) >> 21) * 8) & mask, after = (p + 16) & mask; if (!unit && k != 2 && to == p) longjmp(give_up, 7); if (k != 2) { head[to >> 3] = 1; if (!been[to >> 3]) todo[n++] = to >> 3; } if (k == 3) { head[after >> 3] = 1; if (!been[after >> 3]) todo[n++] = after >> 3; }
 					if (n > 2000) longjmp(give_up, 6); p = (p + 8) & mask; if (p > *hi) *hi = p; { const u32 o2 = CODE(p)[0]; const int l = o2 >> 25; if (!(CODE(p)[1] >> 31)) { if (l == 0x10 || l == 0x12 || l == 0x13 || l == 0x1C) uses_clip = 1; if (l >= 0x14 && l <= 0x1B) vujit_mac = 1; if (l >= 0x14 && l <= 0x17) longjmp(give_up, 5); } } break; }
 			}
 			if (stop == 1) break; if (up >> 30 & 1) stop = 1; p = (p + 8) & mask;

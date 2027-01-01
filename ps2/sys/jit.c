@@ -462,6 +462,7 @@ static int vector(const Ins *n) {
 	if (!(op >> 25 & 1)) {                          /* moves */
 		const int id = fs;
 		if (c == 2 && (id == 16 || id == 17) && !flags_read) { flags_read = 1; full = 1; }
+		if (c == 6 && id && id < 16) return 0;      /* may wake VU0 */
 		if ((c == 2 || c == 6) && id && (id < 16 || id == 22) && ft) {
 			if (c == 2) { int h = def(ft, 2); constant(id == 22 ? (u32)(uintptr_t)&vu[0].q : (u32)(uintptr_t)&vu[0].vi[id], 1); LDL(0, 1, h); done(ft, h); }
 			else { int h = use(ft, 2); if (id < 16) { EXTUW(h, 2); h = 2; } constant(id == 22 ? (u32)(uintptr_t)&vu[0].q : (u32)(uintptr_t)&vu[0].vi[id], 1); STL(h, 0, 1); } return 1;

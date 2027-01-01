@@ -84,6 +84,6 @@ u32 vif_reg(int n, int r) {
 }
 void vif_reg_set(int n, int r, u32 v) {
 	struct Vif *f = &vif[n];
-	switch (r) { case 0: f->stat = (f->stat & 0x1F00) | (v & 0x00800000); break; case 1: if (v & 1) { u32 m = f->stat; memset(f, 0, sizeof *f); (void)m; } if (v & 8) f->stat &= ~0x1F00u; break; case 2: f->err = v; break; case 3: f->mark = v & 0xFFFF; break; }
+	switch (r) { case 0: f->stat = (f->stat & 0x1F00) | (v & 0x00800000); break; case 1: if (v & 1) { u32 m = f->stat; memset(f, 0, sizeof *f); (void)m; f->cl = f->wl = 1; } if (v & 8) f->stat &= ~0x1F00u; break; case 2: f->err = v; break; case 3: f->mark = v & 0xFFFF; break; }
 }
 void vif_reset(void) { memset(vif, 0, sizeof vif); vif[0].cl = vif[0].wl = vif[1].cl = vif[1].wl = 1; }

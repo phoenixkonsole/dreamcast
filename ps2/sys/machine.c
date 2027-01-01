@@ -64,7 +64,7 @@ static void give(int c, u32 from, u32 n) {          /* n quadwords to a device *
 	while (n) {                                     /* the scratchpad begins again behind its end */
 		u32 k = n; if (from & 0x80000000) { k = (0x4000 - (from & 0x3FF0)) >> 4; if (k > n) k = n; }
 		const u32 *s = (const u32 *)mem_dma(from); if (!s) { if (talk) say("DMA %d from %08X", c, from); return; }
-		if (c == DMAC_GIF) gif_data(3, s, k); else if (c == DMAC_VIF1) vif_data(1, s, k * 4); else if (c == DMAC_VIF0) vif_data(0, s, k * 4); else if (c == DMAC_TO_IPU) ipu_data(s, k);
+		if (c == DMAC_GIF) gif_data(3, s, k); else if (c == DMAC_VIF1) vif_data(1, s, k * 4); else if (c == DMAC_VIF0) vif_data(0, s, k * 4);
 		from += k * 16; n -= k;
 	}
 }
@@ -88,10 +88,23 @@ static void interleave(int c) {
 	u32 skip = d_sqwc & 255, n = d_sqwc >> 16 & 255; struct Dma *d = &dma[c]; if (!n) n = d->qwc;
 	while (d->qwc) { u32 k = d->qwc < n ? d->qwc : n, left = d->qwc - k; if (c == DMAC_TO_SPR) { give(c, d->madr, k); d->madr += k * 16; } else { d->qwc = k; take(c); } d->madr += skip * 16; d->qwc = left; }
 }
+/* The decoder for films takes its data one quadword at a time, when it needs it: programs look how far it has come */
+static int ipu_end(const struct Dma *d) { const u32 id = d->chcr >> 28 & 7; return (d->chcr >> 2 & 3) != 1 || id == 0 || id == 7 || (d->chcr & 128 && d->chcr >> 31); }
+int dma_to_ipu(u32 *q) {
+	struct Dma *d = &dma[DMAC_TO_IPU]; if (!(d->chcr & 256) || !(d_ctrl & 1) || d_enable & 0x10000) return 0;
+	for (int guard = 0; !d->qwc && guard < 4096; guard++) {
+		if ((d->chcr >> 2 & 3) != 1) { dma_end(DMAC_TO_IPU); return 0; }
+		const u32 *t = (const u32 *)mem_dma(d->tadr); if (!t) { dma_end(DMAC_TO_IPU); return 0; } const u32 id = t[0] >> 28 & 7; d->chcr = (d->chcr & 0xFFFF) | (t[0] & 0xFFFF0000); d->qwc = t[0] & 0xFFFF;
+		switch (id) { case 0: case 3: case 4: d->madr = t[1]; d->tadr += 16; break; case 2: d->madr = d->tadr + 16; d->tadr = t[1]; break; default: d->madr = d->tadr + 16; if (id != 7) d->tadr = d->madr + d->qwc * 16; }
+		if (!d->qwc && ipu_end(d)) { dma_end(DMAC_TO_IPU); return 0; }
+	}
+	const u32 *s = (const u32 *)mem_dma(d->madr); if (s) memcpy(q, s, 16); d->madr += 16; if (!--d->qwc && ipu_end(d)) dma_end(DMAC_TO_IPU); return 1;
+}
 static void dma_go(int c) {
 	struct Dma *d = &dma[c]; const int mode = d->chcr >> 2 & 3, out = c == DMAC_TO_IPU || c == DMAC_GIF || c == DMAC_TO_SPR || ((c == DMAC_VIF0 || c == DMAC_VIF1) && d->chcr & 1);
 	if (!(d_ctrl & 1) || d_enable & 0x10000) return;
 	if (c >= DMAC_SIF0 && c <= DMAC_SIF2) return;     /* only the kernel uses them */
+	if (c == DMAC_TO_IPU) { if (!d->qwc && mode != 1) dma_end(c); else ipu_wake(); return; }
 	if (mode == 2) { interleave(c); dma_end(c); return; }
 	if (!out) { take(c); if (!d->qwc) dma_end(c); if (c == DMAC_FROM_SPR && (d_ctrl >> 2 & 3) >= 2) { int r = (d_ctrl >> 2 & 3) == 2 ? DMAC_VIF1 : DMAC_GIF; if (dma[r].chcr & 256 && !in_dma) dma_go(r); } return; }
 	if (d->qwc) { give(c, d->madr, d->qwc); d->madr += d->qwc * 16; d->qwc = 0; if (mode == 1) { u32 id = d->chcr >> 28 & 7; if (id == 0 || id == 7 || (d->chcr & 128 && d->chcr >> 31)) { dma_end(c); return; } } }
@@ -136,7 +149,7 @@ void dma_write(u32 a, u32 v) {
 	case 0xE000: { u32 was = d_ctrl; d_ctrl = v; if (v & ~was & 1) for (int i = 0; i < 10; i++) if (dma[i].chcr & 256) dma_go(i); } return;
 	case 0xE010: dmac_stat = (dmac_stat & ~(v & 0xFFFF)) ^ (v & 0xFFFF0000); cpu.left = 0; return;
 	case 0xE020: d_pcr = v; return; case 0xE030: d_sqwc = v; return; case 0xE040: d_rbsr = v; return; case 0xE050: d_rbor = v; return; case 0xE060: d_stadr = v; return;
-	case 0xF590: d_enable = v; return;
+	case 0xF590: { u32 was = d_enable; d_enable = v; if (was & ~v & 0x10000) for (int i = 0; i < 10; i++) if (dma[i].chcr & 256) dma_go(i); } return;
 	}
 	int c = dma_of(a); if (c < 0) return;
 	switch (a & 0xF0) {
@@ -164,7 +177,7 @@ u32 io_read(u32 a) {
 	case 8: case 9: case 10: case 11: case 12: case 13: case 14: return dma_read(a);
 	case 15:
 		switch (a) {
-		case 0x1000F000: return intc_stat; case 0x1000F010: return intc_mask; case 0x1000F130: return 0;
+		case 0x1000F000: { const u32 r = intc_stat | intc_late; intc_late = 0; intc_polls++; return r; } case 0x1000F010: return intc_mask; case 0x1000F130: return 0;
 		case 0x1000F200: return iop_reg(1); case 0x1000F210: return iop_reg(2); case 0x1000F220: return iop_reg(3); case 0x1000F230: return iop_reg(4);
 		case 0x1000F430: return mch[0];
 		case 0x1000F440: { static int dev; if (!(mch[0] >> 6 & 15)) switch (mch[0] >> 16 & 0xFFF) { case 0x21: { int d = dev++; dev &= 1; (void)d; return 0x1F; } case 0x40: return mch[1] & 0x1F; } return 0; }

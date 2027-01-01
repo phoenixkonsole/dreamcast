@@ -78,10 +78,13 @@ u32 guest_call(u32 f, u32 a, u32 b, u32 c, u32 g) {
 	returned = 0; u32 r = cpu.lo[v0]; memcpy(&cpu, &kept[mine], sizeof cpu); cpu.left = left; in_handler--; return r;
 }
 static void call_list(s16 first, int n) { for (s16 h = first; h;) { s16 next = hand[h].next; if (!hand[h].off && hand[h].f && (s32)guest_call(hand[h].f, n, hand[h].arg, 0, hand[h].gp) == -1) break; h = next; } }
+/* A program that waits in a loop for a bit of INTC_STAT sees it even when there is a handler that takes the interrupt: the processor waits for the
+ * answer of the register nearly all the time, and the interrupt comes after it */
+u32 intc_late; int intc_polls;
 void kernel_interrupts(void) {
 	if (in_handler || (cpu.cop0[C0_STATUS] & 0x10001) != 0x10001) { if (current || in_handler) return; }
 	u32 p; int any = 0;
-	for (int guard = 0; guard < 8 && (p = intc_stat & intc_mask); guard++) { int n = __builtin_ctz(p); intc_stat &= ~(1u << n); call_list(intc_list[n], n); any = 1; }
+	for (int guard = 0; guard < 8 && (p = intc_stat & intc_mask); guard++) { int n = __builtin_ctz(p); intc_stat &= ~(1u << n); if (intc_polls > 2) intc_late |= 1u << n; intc_polls = 0; call_list(intc_list[n], n); any = 1; }
 	for (int guard = 0; guard < 32 && (p = dmac_stat & dmac_stat >> 16 & 0x3FF); guard++) { int n = __builtin_ctz(p); dmac_stat &= ~(1u << n); call_list(dmac_list[n], n); any = 1; }
 	if (any || !current) dispatch();
 }
@@ -193,7 +196,7 @@ void kernel_syscall(void) {
 	case 0x79: iop_reg_set(a, b); break;
 	case 0x7A: r = iop_reg(a); break;
 	case 0x7B: machine_over = 1; cpu.left = 0; return;
-	case 0x7C: if (a == 1) r = 1; else if (a == 0x10) { const char *s = (const char *)at(M32(b)); if (s) tty(s, strlen(s)); r = 0; } else r = 1; break;
+	case 0x7C: if (a == 1) r = -1; else if (a == 0x10) { const char *s = (const char *)at(M32(b)); if (s) tty(s, strlen(s)); r = 0; } else r = 1; break;
 	case 0x7E: r = 0; break;
 	case 0x7F: r = RAM_SIZE; break;
 	case 0x54 ... 0x59: case 0x27: case 0x28: case 0x4A: case 0x60: case 0x61: case 0x62: case 0x66: case 0x69: case 0x6A: case 0x6E: case 0x80: case 0x82: case 0x85: case 0x86: break;
@@ -213,7 +216,7 @@ void kernel_start(u32 pc, u32 g, const char *name, int argc, const u32 *argv) {
 	u32 *s = &M32(STUB); s[0] = 0x240301F0; s[1] = 0xC; s[2] = s[3] = 0; s[8] = 0x24030023; s[9] = 0xC; s[10] = s[11] = 0;      /* li v1, call; syscall */
 	u32 *o = &M32(STUB + 0x400); memset(o, 0, 72);
 	if (name) { strncpy((char *)at(STUB + 0x200), name, 250); o[0] = 1; o[1] = o[17] = STUB + 0x200; } else if (argc) { o[0] = argc; o[17] = argv[0]; for (int i = 0; i < argc; i++) o[1 + i] = argv[i]; }
-	u32 p[9] = { 0, pc, RAM_SIZE - 0x10000, 0x10000, g, 1, 1, 0, 0 }; memcpy(at(STUB + 0x500), p, sizeof p);
+	u32 p[9] = { 0, pc, RAM_SIZE - 0x10000, 0x10000, g, 0, 0, 0, 0 }; memcpy(at(STUB + 0x500), p, sizeof p);
 	s32 left = cpu.left; memset(cpu.lo, 0, sizeof cpu.lo); memset(cpu.hi, 0, sizeof cpu.hi); int t = thread_new(STUB + 0x500); thread_start(t, 0); dispatch(); cpu.left = left > 0 ? 1 : 0; cpu.wide = 0;
 }
 
