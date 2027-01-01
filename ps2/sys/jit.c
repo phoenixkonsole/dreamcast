@@ -266,7 +266,8 @@ static void look(Ins *i) {
 	case 0:
 		i->r = BIT(RS) | BIT(RT); i->w = BIT(RD);
 		if (f == 8 || f == 9) { i->k = K_REG; i->r = BIT(RS); i->w = f == 9 ? BIT(RD) : 0; }
-		else if (f == 12 || f == 13) i->k = K_END;
+		else if (f == 12) i->k = K_END;
+		else if (f == 13) i->r = i->w = 0;
 		else if (f < 4) { i->r = BIT(RT); i->flags = I_LOW; }
 		else if (f == 10 || f == 11) { i->r |= BIT(RD); i->flags = I_ALL; }
 		else if (f == 15 || (f >= 48 && f < 55)) i->r = i->w = 0;
@@ -380,6 +381,13 @@ static void shift(int from, int rd, int n, int kind) {      /* kind: 0 left, 2 r
 }
 static void logic(int f, int m, int n) { if (f == 36) AND(m, n); else if (f == 38) XOR(m, n); else OR(m, n); if (f == 39) NOT(n, n); }
 static void copy64(int rs, int rd) { if (rd == rs) return; if (is_const(rs)) { set_const(rd, value(rs)); return; } int w = !narrow(rs), h = use(rs, 2); done(rd, h); if (w) { GLD(C_HI + rs * 4); hi_done(rd); } }
+/* rs < rt (or rt = -1: < imm) with 64 bits: a subtraction of which only the borrow counts. With a sign the top bits are turned around before */
+static void less64(int rs, int rt, s32 imm, int sign, int rd) {
+	hi_to(rs, 0); if (sign) { MOVI(1, 1); T_(); E(0x4105); XOR(1, 0); } GST(C_HOLD);
+	if (rt < 0) constant((u32)(imm >> 31) ^ (sign ? 0x80000000u : 0), 2); else { hi_to(rt, 2); if (sign) XOR(1, 2); }
+	use_in(rs, 1); int t = 0; if (rt < 0) constant(imm, 0); else t = use(rt, 0);
+	CLRT(); SUBC(t, 1); GLD(C_HOLD); SUBC(2, 0); int d = def(rd, 2); MOVT(d); done(rd, d); t_reg = rd;
+}
 static int special(int i) {
 	u32 op = ins[i].op; int f = op & 63, rs = RS, rt = RT, rd = RD, sa = SA;
 	switch (f) {
@@ -392,7 +400,14 @@ static int special(int i) {
 		use_in(rs, 0); MOVI(31, 1); AND(1, 0); if (f != 4) NEG(0, 0);
 		use_in(rt, 2); if (f == 7) SHAD(0, 2); else SHLD(0, 2); done(rd, 2); return 1; }       /* a shift by -0 is one by 0 */
 	case 10: case 11: {
-		if (!rd || rs == rd) return 1; if (!narrow(rs) || !narrow(rt) || !narrow(rd)) return 0;
+		if (!rd || rs == rd) return 1;
+		if (!narrow(rs) || !narrow(rt) || !narrow(rd)) {        /* the upper half goes the same way, in memory */
+			const int d = host[rd], w = !narrow(rs) || !narrow(rd); if (d < 0) return 0; use(rd, d); if (host[rs] >= 0) use(rs, 1);
+			if (w) { if (narrow(rd)) { hi_to(rd, 0); GST(C_HI + rd * 4); } hi_to(rs, 0); GST(C_HOLD); }
+			if (narrow(rt)) { int t = use(rt, 1); TST(t, t); } else { GLD(C_HI + rt * 4); int t = use(rt, 1); OR(t, 0); TST(0, 0); }
+			if (host[rs] < 0) { use_in(rs, 1); } u16 *over = o; E(f == 10 ? 0x8B00 : 0x8900); MOV(host[rs] >= 0 ? host[rs] : 1, d); if (w) { GLD(C_HOLD); GST(C_HI + rd * 4); } *over |= (o - over - 2) & 255;
+			changed(rd); q.konst &= ~BIT(rd); q.in |= BIT(rd); q.dirty |= BIT(rd); if (w) q.wide |= BIT(rd); return 1;
+		}
 		int t = use(rt, 1), d = host[rd]; if (d >= 0) use(rd, d); else write_back(BIT(rd)); TST(t, t); int s = use(rs, 1); E(f == 10 ? 0x8B00 : 0x8900); changed(rd); q.konst &= ~BIT(rd);      /* over the next one */
 		if (d >= 0) { MOV(s, d); q.dirty |= BIT(rd); } else lo_store(s, rd); return 1; }
 	case 15: case 48 ... 54: return 1;
@@ -417,7 +432,7 @@ static int special(int i) {
 		if (d == a) logic(f, b, d); else if (d == b) logic(f, a, d); else { MOV(a, d); logic(f, b, d); }
 		done(rd, d); if (w) { GLD(C_HOLD); hi_done(rd); } return 1; }
 	case 42: case 43: {
-		if (!rd) return 1; if (!narrow(rs) || !narrow(rt)) return 0;
+		if (!rd) return 1; if (!narrow(rs) || !narrow(rt)) { less64(rs, rt, 0, f == 42, rd); return 1; }
 		int a = use(rs, 1), b = use(rt, 2), d = def(rd, 2); if (f == 42) CMPGT(a, b); else CMPHI(a, b); MOVT(d); done(rd, d); t_reg = rd; return 1; }
 	case 44 ... 47: {
 		if (!rd) return 1; if (f < 46 && !rs) { copy64(rt, rd); return 1; } if (!rt) { copy64(rs, rd); return 1; }
@@ -504,7 +519,7 @@ static void translate(int i) {
 		if (!IMM) { int h = use(rs, 2); done(rt, h); return; }
 		int h = use(rs, 2), d = def(rt, 2); if (IMM >= -128 && IMM < 128) { if (h != d) MOV(h, d); ADDI(IMM, d); } else if (h != d) { constant(IMM, d); ADD(h, d); } else { constant(IMM, 0); ADD(0, d); } done(rt, d); return; }
 	case 10: case 11: {
-		if (!rt) return; if (!narrow(rs)) break; int h = use(rs, 2), d = def(rt, 2);
+		if (!rt) return; if (!narrow(rs)) { less64(rs, -1, IMM, c == 10, rt); return; } int h = use(rs, 2), d = def(rt, 2);
 		if (c == 10 && !IMM) { if (d != h) MOV(h, d); SHLL(d); MOVT(d); done(rt, d); t_reg = rt; return; }
 		constant(IMM, 1); if (c == 10) CMPGT(h, 1); else CMPHI(h, 1); MOVT(d); done(rt, d); t_reg = rt; return; }
 	case 12: {

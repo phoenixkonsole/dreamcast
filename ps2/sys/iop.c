@@ -304,12 +304,12 @@ static void srv_ps2snd(u32 fn, u32 *d, u32 size) {
 /* SjPCM: 48000 Hz in two buffers, which the program fills itself */
 static void srv_sjpcm(u32 fn, u32 *d, u32 size) {
 	(void)size; static u32 left, right, pos; enum { RING = 960 * 2 * 20 };
-	switch (fn) {
-	case 6: left = alloc(RING + 4096); right = alloc(RING + 4096); pos = 0; snd_stream(48000, 16, 2); d[1] = left; d[2] = right; d[3] = 0; break;
-	case 4: { static s16 b[2048]; u32 n = d[0]; const s16 *l = (s16 *)iop(left + pos), *r = (s16 *)iop(right + pos); for (u32 i = 0; i < n;) { int k = 0; for (; k < 1024 && i < n; k++, i++) { b[k * 2] = l[i]; b[k * 2 + 1] = r[i]; } snd_write(b, k * 4); } pos += n * 2; if (pos >= RING) pos = 0; d[3] = pos; } break;
-	case 3: snd_volume(vol_of(d[0])); break;
-	case 5: pos = 0; d[3] = 0; break; case 7: snd_stop(); break;
-	case 8: d[3] = snd_room() / 4; break; case 9: d[3] = snd_queued() / 4; break;
+	switch (fn) {                                   /* 1 text, 2 begin, 3 play, 4 pause, 5 volume, 6 more samples, 7 empty, 8 end, 9 room, 10 waiting */
+	case 2: if (!left) { left = alloc(RING + 4096); right = alloc(RING + 4096); } pos = 0; snd_stream(48000, 16, 2); d[1] = left; d[2] = right; d[3] = 0; break;
+	case 6: { static s16 b[2048]; u32 n = d[0]; const s16 *l = (s16 *)iop(left + pos), *r = (s16 *)iop(right + pos); if (!left || n > RING / 2) break; for (u32 i = 0; i < n;) { int k = 0; for (; k < 1024 && i < n; k++, i++) { b[k * 2] = l[i]; b[k * 2 + 1] = r[i]; } snd_write(b, k * 4); } pos += n * 2; if (pos >= RING) pos = 0; d[3] = pos; } break;
+	case 5: snd_volume(vol_of(d[0])); break;
+	case 7: d[3] = pos; break; case 8: snd_stop(); break;
+	case 9: d[3] = snd_room() / 4; break; case 10: d[3] = snd_queued() / 4; break;
 	}
 }
 
