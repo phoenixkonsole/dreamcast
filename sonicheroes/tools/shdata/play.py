@@ -25,16 +25,31 @@ FALLBACK = [[60, 2, 30, 30, top, .5, 1.5, 3, .2, .5, 1.5, 2.5, 3.5, 5, .1, quick
 RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
            (4, 26, 31), (10, 22, 31))
 STEPS = 90
-MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b".split()
+MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b atc_2 atc_3 atc_air".split()
 # the names differ a little from figure to figure: the first one that is there is taken; fast, flying, strong
 OTHER = ({"dam_a": "dam_mid_a dam_m_a", "atc": "atc_ham atc_shuri pow_rot pow_rot_half", "fly": "fly_idle", "atc_dash": "atc_dash jump_trngl pow_jump jump_a", "mid_run": "mid_run slow_run",
           "top_run": "top_run mid_run slow_run"},
          {"dam_a": "dam_m_a dam_mid_a", "atc_dash": "jump_trngl jump_a", "atc": "atc_bomb atc_chao atc_hari pow_rot", "fly": "fly_slow", "walk": "walk slow_run fly_slow", "fly_glind": "fly_glind fly_idle"},
          {"dam_a": "dam_m_a dam_mid_a", "atc_dash": "jump_trngl jump_atc jump_batt jump_a", "atc": "atc_01 atc_gun atc_b atc_a atc_batt atc_press atc_start", "fly": "fly_glind"})
+# where the names of a figure are known for sure: as the program lists them
+EXACT = {"kn": {"atc_2": "atc_d", "atc_3": "atc_spike"},
+         "ta": {"atc": "atc_bomb", "atc_air": "fly_kick"},
+         "sh": {"mid_run": "mid_skate", "top_run": "top_skate", "atc": "pow_rot"},
+         "ro": {"atc": "atc_bomb", "atc_air": "fly_kick"},
+         "om": {"atc": "atc_a", "atc_2": "dash_push", "atc_3": "atc_gun"},
+         "am": {"atc": "atc_trnade", "atc_dash": "pow_jump", "atc_2": "atc_ham"},
+         "cr": {"atc": "atc_chao", "atc_air": "fly_kick", "glind": "jump_umbrella"},
+         "bi": {"atc": "atc_start", "atc_2": "atc_batt", "atc_3": "atc_batt", "atc_air": "atc_press", "glind": "jump_umbrella"},
+         "es": {"atc": "konoha", "atc_dash": "pow_rot", "atc_air": "atc_shuri"},
+         "be": {"atc": "atc_hari", "atc_air": "fly_kick"},
+         "ve": {"atc": "atc_a", "atc_2": "atc_b", "atc_3": "atc_down", "atc_dash": "jump_atc"}}
 ALWAYS = {"idle": "idle idle_half", "jump_b": "jump_b jump_b_half", "win_b": "win_b win"}
 NAMES = "sonic_locator", "tails_locator", "knuckles_locator"
 CAST = ("so", "ta", "kn"), ("sh", "ro", "om"), ("am", "cr", "bi"), ("es", "be", "ve")       # fast, flying, strong
 MODEL = {"so": "sonic", "ta": "tails", "kn": "knuckles", "sh": "shadow", "ro": "rouge", "om": "omega", "am": "amy", "cr": "cream", "bi": "big", "es": "espio", "be": "bee", "ve": "vector"}
+# what each of them fights with; looked for in the archives of the figure
+ARMS = {"am": "amy_hammer", "cr": "cheese ch_atc_chao_a ch_atc_chao_b", "bi": "fish_stick uki ukiwa umbrella", "es": "syuruken symisen es_konoha", "be": "be_atc_hari be_fly_kick",
+        "ve": "ve_gum ve_atc_a ve_atc_b ve_atc_down", "om": "omega_r_gun omega_l_gun ef_omg_jet ef_omgmiss", "ro": "ro_atc_bomb", "sh": "sh_atc_dash ef_shd_jet0 ef_shd_jet1"}
 TAILS, S = "ta_sippo", objects.Spray
 SHOW = {objects.COMMON: "ef_barrier ef_bomb ef_chrball ef_chrball2 ef_chrball3 ef_dush ef_fdunk_fire ef_fdunk_hita ef_fdunk_hitb ef_tornado ef_tornade ef_tornadeb ef_tornado_ring ef_tshoot_main "
         "ef_tshoot_sub ef_tshoot_hita ef_tshoot_hitb obj_ring obj_boxc_x obj_boxc_y obj_boxc_z".split(),
@@ -46,9 +61,10 @@ def there(names):
     return [t for t, who in enumerate(CAST) if names.issuperset(f"playmodel/{k}_{x}.one" for k in who for x in ("dff", "anm"))]
 
 
-def motion_of(own, place, wanted):
+def motion_of(own, place, wanted, who=None):
     """the name of a motion of a figure. own: all of it has, each with two letters in front"""
-    for m in (OTHER[place].get(wanted) or ALWAYS.get(wanted, wanted)).split():
+    exact = EXACT.get(who, {}).get(wanted)
+    for m in ([exact] if exact else []) + (OTHER[place].get(wanted) or ALWAYS.get(wanted, wanted)).split():
         for n in own:
             if n[2:] == "_" + m:
                 return n
@@ -111,7 +127,7 @@ def team(files, sets, pictures, named, spark, shade, run=map, limit=256, which=0
         parts.append((NAMES[place], s.parts(MODEL[k] + "_locator")))
         own = dict(a.motions())
         for m in MOTIONS:
-            n = motion_of(own, place, m)
+            n = motion_of(own, place, m, k)
             if n:
                 row[place, m] = len(moves) + 1
                 moves.append((n, own[n]))
@@ -129,6 +145,15 @@ def team(files, sets, pictures, named, spark, shade, run=map, limit=256, which=0
             s = sets(archive)
             have.update(s.pictures)
             parts += [(m, s.parts(m)) for m in models if m + ".dff" in s.items]
+    for k in CAST[which]:
+        want = ARMS.get(k, "").split()
+        for archive in [f"playmodel/{k}_dff.one", "playmodel/cheese.one" if k == "cr" else "", objects.COMMON] if want else []:
+            if archive in names:
+                s = sets(archive)
+                new = [m for m in want if m + ".dff" in s.items and m not in dict(parts)]
+                if new:
+                    have.update(s.pictures)
+                    parts += [(m, s.parts(m)) for m in new]
     sprays = []
     if "cmn_ptcl.bin" in names:
         data = files.read("cmn_ptcl.bin")

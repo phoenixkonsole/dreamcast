@@ -510,9 +510,9 @@ def used(things):
     return models, sorted({m for p in parts for m in (p.motion, p.then) if m} | {m for t in things if t.walker for m in Walker.MOTIONS})
 
 
-def files(names, key):
-    """the lists of a level, in the order of FILES"""
-    return [(i, f"{key}_{n}.bin") for i, n in enumerate(FILES) if f"{key}_{n}.bin" in names]
+def files(names, key, team=0):
+    """the lists of a level, in the order of FILES: two are for all, then each team has its own; the last one is for two players"""
+    return [(i, f"{key}_{n}.bin") for i, n in enumerate(FILES) if i in (0, 1, 2 + team) and f"{key}_{n}.bin" in names]
 
 
 def number_of(key):
