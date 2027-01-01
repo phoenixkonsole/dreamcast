@@ -466,3 +466,6 @@ int jit_start(void) { if (!code_base) code_base = memalign(32, CODE_SIZE); if (!
 #endif
 	if (!blocks) blocks = malloc(BLOCKS * sizeof *blocks); if (!blocks) return 0; code_end = code_base + CODE_SIZE / 2; flush_all(); jit_stats.flushes = 0; cpu_go = go; cpu_forget = forget; return 1;
 }
+/* for main.c: is this place translated code, and which program does it come from? */
+int jit_is_code(u32 pc) { return ((pc & 0x1FFFFFFF) - ((u32)(uintptr_t)code_base & 0x1FFFFFFF)) < CODE_SIZE; }
+u32 jit_block_at(u32 pc) { u32 best = 0, d = ~0u; for (int i = 1; i < nblocks; i++) { u32 k = (pc & 0x1FFFFFFF) - ((u32)(uintptr_t)blocks[i].code & 0x1FFFFFFF); if (k < d) { d = k; best = blocks[i].pc; } } return best; }

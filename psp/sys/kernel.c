@@ -348,9 +348,9 @@ static void h_sceKernelReferMsgPipeStatus(void) { GET(T_PIPE, E_UNK_PIPE); u32 v
 /* mutexes */
 static void h_sceKernelCreateMutex(void) { Obj *o = obj_new(T_MUTEX, str(A0), A1); if (!o) RET(E_NOMEM); o->a = A2; o->b = A2 ? cur->uid : 0; RET(o->uid); }
 static void h_sceKernelDeleteMutex(void) { GET(T_MUTEX, E_UNK_MUTEX); cpu.r[2] = 0; wake_all(o->uid, E_DELETED); obj_free(o); }
-static void mutex_lock(int cb) { GET(T_MUTEX, E_UNK_MUTEX); if (o->a && o->b == (s32)cur->uid && !(o->attr & 0x200)) RET(E_MUTEX_RECURSIVE); wait_for(W_MUTEX, o, A1, 0, 0, 0, A2, cb); }
-static void h_sceKernelLockMutex(void) { mutex_lock(0); }
-static void h_sceKernelLockMutexCB(void) { mutex_lock(1); }
+static void take_mutex(int cb) { GET(T_MUTEX, E_UNK_MUTEX); if (o->a && o->b == (s32)cur->uid && !(o->attr & 0x200)) RET(E_MUTEX_RECURSIVE); wait_for(W_MUTEX, o, A1, 0, 0, 0, A2, cb); }
+static void h_sceKernelLockMutex(void) { take_mutex(0); }
+static void h_sceKernelLockMutexCB(void) { take_mutex(1); }
 static void h_sceKernelTryLockMutex(void) { GET(T_MUTEX, E_UNK_MUTEX); if (o->a && (o->b != (s32)cur->uid || !(o->attr & 0x200))) RET(E_MUTEX_LOCKED); o->a += A1; o->b = cur->uid; RET(0); }
 static void h_sceKernelUnlockMutex(void) { GET(T_MUTEX, E_UNK_MUTEX); if (!o->a || o->b != (s32)cur->uid) RET(E_MUTEX_UNLOCKED); o->a -= A1; cpu.r[2] = 0; if (o->a <= 0) { o->a = 0; o->b = 0; wake(o); } }
 static void h_sceKernelReferMutexStatus(void) { GET(T_MUTEX, E_UNK_MUTEX); u32 v[] = { 0, o->a, o->b, waiters(o->uid) }; info(A1, o, v, 4); RET(0); }
