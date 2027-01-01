@@ -46,6 +46,18 @@ def installer(f):
     return out
 
 
+def licence(path):
+    """what the installer of the demo asks to agree to, in English; it lies in its program as text of 16 bits"""
+    with open(path, "rb") as f:
+        head = f.read(1 << 20)
+    begin = head.find("PLEASE READ THE FOLLOWING END USER LICENSE AGREEMENT".encode("utf-16-le"))
+    last = "Legal Department.".encode("utf-16-le")
+    end = head.find(last, begin)
+    if begin < 0 or end < 0:
+        raise ValueError("this is not the installer of the demo")
+    return head[begin:end + len(last)].decode("utf-16-le", "replace").replace("\0", "\n").replace("\r\n", "\n")
+
+
 def container(data):
     """name with folder: content"""
     if data[:16] != b"SONICHEROESDAT\0\0":

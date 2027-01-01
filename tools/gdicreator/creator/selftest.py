@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, threedo, torcs
+    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, sonicheroes, spaltzeit, spearhead, speeddreams, stuntrally, threedo, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -147,6 +147,9 @@ def run():
         assert all(crazytaxi3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
         from ctdata import convert as ct_convert       # with all its parts, and miniaudio for the music
         assert ct_convert.convert and ct_convert.sound.adpcm([0, 1000, 0, -1000])
+        assert all(sonicheroes._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
+        from shdata import archive as sh_archive, convert as sh_convert        # with all its parts
+        assert sh_archive.Files and sh_convert.convert and sh_convert.bank.tex
         assert all(purereality._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", *purereality.MUSIC))
         import numpy as np
         import alltag                                  # with the language of its world

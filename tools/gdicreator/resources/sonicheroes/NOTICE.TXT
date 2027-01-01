@@ -1,0 +1,23 @@
+Sonic Heroes on the Dreamcast, from the PC demo of 2004 or your own copy
+
+This is a hobby project by Pascal Papara. It is not by Sega, and Sega has not
+approved it. Sonic and all pictures, sounds, music, films and models of the
+game belong to Sega. The program on the disc is written for this project
+(GPL v3) and holds nothing of the game. It is a viewer in which one can play
+through the levels, not the complete game.
+
+If you go on without a copy of your own, the unchanged demo (139 MB, one
+level) is downloaded from archive.org to your computer. It is only read,
+never run. After that you see the licence that Sega put into it.
+
+What it says, in short and without guarantee:
+- You may install and use one copy, for yourself.
+- You must not copy it any further, sell, lend or pass it on.
+- You must not take it apart, adapt it or make something new out of it.
+
+A converter does adapt the data, and it reads values out of the program.
+Whether you may do that with your own copy for your own use depends on the
+law of your country. You decide, and it is your responsibility.
+
+The images hold data of Sega. They are only for yourself: do not pass them
+on, do not upload them, do not sell them.

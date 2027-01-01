@@ -212,6 +212,19 @@ def test_things_stand_where_they_should():
         objects.read(data[:-1])
 
 
+def test_ruins_rise_or_sink_when_somebody_comes():
+    def thing(y, first, link=7, flags=0, kind=5, data=None):
+        return objects.Thing(0, (0, y, 0), (0, 0, 0), flags, 1, kind, link, 4700, (data or struct.pack(">i2f", 0, first, .1)).ljust(32, b"\0"))
+    box = thing(200, 0, kind=8, data=struct.pack(">3f", 600, 500, 40))
+    up, down = (objects.ruin(thing(y, first), [box])[0] for y, first in ((100, -50), (-450, -60)))
+    assert up.way == down.way == objects.RUIN and up.numbers[0] == -150 and down.numbers[0] == 390 and np.isclose(up.numbers[1], .1)
+    assert up.numbers[2:5] == (0, 200, 0)
+    n = int(-up.numbers[5])                             # half the box, in 4 units
+    assert np.float32(n) == n and [n & 255, n >> 8 & 255, n >> 16] == [150, 125, 10]
+    assert objects.ruin(thing(100, -50, 0), [box])[0].numbers[5] == 4700      # no such place: whoever is near
+    assert objects.ruin(thing(100, 100), [box])[0].way == objects.ruin(thing(100, -50, flags=0x100), [box])[0].way == objects.STILL
+
+
 def test_shadows_lie_on_the_ground():
     flat = lambda x, y, z: struct.pack(">3f", x, y, z)  # noqa: E731
     head = struct.pack(">4I", 40 + 32 + 36, 0, 40, 72) + flat(0, 0, 0) + struct.pack(">f", 9) + struct.pack(">4H", 1, 1, 3, 1)

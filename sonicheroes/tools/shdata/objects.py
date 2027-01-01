@@ -24,7 +24,8 @@ Snn.SHO, little end first: SHO2, u32 things, parts, lights, walkers, heights, sp
 Ways to move, a to f:
   0 none; with f: sleeps until the eye is as near as f, then the motion once and the one after it for ever
   1 turns: a degrees a second                            2 a ring: 7 x 1024 / 2 pi x (1 - cos( 2 pi t / 17.07 s )) degrees
-  3 goes up and down: a units, b seconds                 4 a ruin: a: how high it lies before, b: units a second, c d e f: where one has to be, and how near
+  3 goes up and down: a units, b seconds                 4 a ruin: a: how much higher it lies before (it sinks faster and faster) or lower (it rises: b: how much faster each of the first 15 ticks),
+     c d e f: where one has to be, and how near; f below 0: in a box, half as long as x + 256 y + 65536 z, in 4 units
   5 a wave: comes and goes with its motion               6 leaps out of the water when one is nearer than c to d e f: a: how high, b: size
   7 a gull: a: how far, b: degrees a second, c: where it begins       8 the big bird: a, b, c the same, d: size
   9 a pawn, and its shadow: f: number of the walker     10 as bright as a + b x sin( once in c seconds )
@@ -247,13 +248,13 @@ def gate(t):
 
 def ruin(t, things):
     k = min(max(t.get("b"), 0), 2) + 1
-    low, fast = t.get("f", 4), {0: 1.}.get(t.get("f", 8), t.get("f", 8))
+    first, fast = t.get("f", 4), t.get("f", 8)
     way, numbers = STILL, ()
-    if t.place[1] >= low and not t.flags & 0x100:       # it rises when somebody comes into the place with the same link
+    if abs(t.place[1] - first) > .5 and not t.flags & 0x100:    # it rises, or sinks behind the team, when somebody comes into the place with the same link
         near = [o for o in things if o.what == 0x108 and o.link == t.link] if t.link else []
         o = min(near, key=lambda o: math.dist(o.place, t.place), default=t)
-        reach = max(abs(o.get("f", i)) for i in (0, 4, 8)) if near else 100. * (t.reach // 100)
-        way, numbers = RUIN, (low - t.place[1], fast * 60, *o.place, reach)
+        reach = -float(sum(min(math.ceil(abs(o.get("f", 4 * i)) / 4), 255) << 8 * i for i in range(3))) if near else 100. * (t.reach // 100)
+        way, numbers = RUIN, (first - t.place[1], fast, *o.place, reach)
     return [Piece((OWN, n.format(k)), place(t, False), way, numbers) for n in ("s1_o00{}", "s1_o00{}water")]
 
 

@@ -19,6 +19,9 @@ das Tempo der Figuren, die Wege durch Loopings und auf Schienen, welche Stimme w
 des Spiels; um die Werte zu finden, stehen in `rules.py` kurze Folgen von Befehlsbytes mit Lücken, an denen der Konverter die Stellen erkennt. Die Demo (`heroes_trial.zip`, 139 MB, mit dem Level `s01`) gibt es bei
 [archive.org](https://archive.org/details/heroes_trial).
 
+Ohne Python geht es mit dem Creator in `tools/gdicreator` (Sonic Heroes in der Liste): Er lädt die Demo oder nimmt deinen Spielordner, zeigt die Lizenz und macht die Disc.
+Sein fertiges Programm entsteht mit `make -C sonicheroes/viewer creator`.
+
 **Was herauskommt, enthält Daten von Sega und ist nur für dich.** Lies die Lizenz deiner Version: Sie kann Bearbeiten und Weitergeben verbieten.
 Dieses Projekt gehört nicht zu Sega.
 
@@ -82,6 +85,8 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
 - **Schüsse:** Eine Kanone sammelt sich, die Kugel fliegt so schnell, wie es im Level steht, und zerplatzt. Wer getroffen wird, verliert seine Ringe; sie
   springen umher und lassen sich wieder aufsammeln.
 - **Treffer:** Gegner, Kisten, Käfige und Felsen gehen mit den Modellen, Flammen und Wolken des Spiels kaputt; was in einer Kiste war, erscheint und wirkt.
+- **Start:** Das Team kommt angerannt, über die Beschleuniger und die Brücke; erst danach steuerst du es. Nach einem verlorenen Leben am Anfang geschieht das wieder.
+- **Ruinen** steigen aus dem Meer oder versinken hinter dem Team, sobald jemand in die Stelle kommt, die das Level dafür nennt, so schnell wie im Programm des Spiels. Ihr leichtes Schaukeln fehlt.
 - **Team:** Laufen, Springen und Bremsen folgen den Werten des Originals, Federn, Beschleuniger und Ringe ihren Werten im Level. Wirbel, Donnerschuss, Feuerschlag,
   Kugel und Schutzschild haben die Modelle und Funken des Spiels.
 - **Punkte, Zeiten und Stärke** liest der Konverter aus deinem Spielprogramm in `RULES.TXT`: was Kisten und Gegner wert sind, wie viel sie aushalten, wie lange Schild, Schuhe und
