@@ -23,9 +23,10 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../convert"))
+import marks  # noqa: E402
 from features import CELL, HIGH, LOW, TILE, houses, land, number, shapes, wet  # noqa: E402
 from scene import strips  # noqa: E402
-from sources import FOOT, NUMBERS, flat, table  # noqa: E402
+from sources import FOOT, NUMBERS, fetch, flat, rings, table  # noqa: E402
 
 UNIT = .02
 ROAD, PAVEMENT, LOT, GRASS, WATER, SAND = range(6)
@@ -159,17 +160,54 @@ def roads(where):
     return out
 
 
-def prepare(where, box=None):
+SEA = .8                                        # how high it lies in the city's own heights
+
+
+def ashore(where):
+    """The boroughs, as far as they are land"""
+    out = []
+    for r in table(fetch(where, "boroughs")):
+        for q, _ in rings(r["the_geom"]):
+            if len(q) > 3:
+                out.append(shapely.make_valid(shapely.simplify(shapely.polygons(q), .5)))
+    return np.array(out)
+
+
+def level(high, water):
+    """Rivers and bays lie as high as the sea they hang together with. The heights know them only from the ground on both sides. Gives the land and what belongs to the sea"""
+    water = shapely.make_valid(water)
+    tree, new = shapely.STRtree(water), np.flatnonzero(shapely.area(water) > 1e6)
+    sea = np.zeros(len(water), bool)
+    while len(new):
+        sea[new] = True
+        new = np.unique(tree.query(water[new], "dwithin", 1.0)[1])
+        new = new[~sea[new]]
+    y, x = np.indices(high.shape)
+    node = shapely.STRtree(shapely.points(np.c_[x.ravel(), y.ravel()] * CELL + LOW)).query(water[sea], "intersects")[1]
+    node = node[high.ravel()[node] < 6]                 # brooks run down to it from higher up
+    high = high.copy()
+    high.ravel()[node] = SEA
+    return high, shapely.STRtree(water[sea])
+
+
+def coarse(high):
+    """The land for what is far away, known every 256 m: where there is much water around it is water, or the land of both sides would hide a river"""
+    wet_ = np.pad(np.abs(high - SEA) < .01, 2, mode="edge")
+    share = sum(wet_[i:i + high.shape[0], j:j + high.shape[1]] for i in range(5) for j in range(5)) / 25
+    return np.where(share >= .4, np.minimum(high, SEA), high)[::4, ::4]
+
+
+def prepare(where, scan=False):
     """Everything in memory, sorted by squares"""
     t = time.time()
-    G["land"] = land(where)
+    G["land"], G["tide"] = level(land(where), shapes(where, "water")[1])
     kind, water = shapes(where, "water")
     G["sea"] = shapely.union_all(water[wet(kind)], grid_size=.1)
     shapely.prepare(G["sea"])
     k = np.array([x[:4] for x in kind])
     G["areas"] = {}
     _, parks = shapes(where, "parks")
-    for name, v in (("water", water[wet(kind)]), ("marsh", water[k == "2640"]), ("sand", water[k == "2650"]), ("parks", parks), ("roadbed", shapes(where, "roadbed")[1])):
+    for name, v in (("water", water[wet(kind)]), ("marsh", water[k == "2640"]), ("sand", water[k == "2650"]), ("parks", parks), ("roadbed", shapes(where, "roadbed")[1]), ("boroughs", ashore(where)), ("beyond", shapely.polygons([shapely.linearrings(flat(*np.array(p).T)) for p in BEYOND]))):
         v = shapely.get_parts(v)
         v = v[shapely.get_type_id(v) == 3]
         G["areas"][name] = (v, shapely.STRtree(v))
@@ -189,6 +227,9 @@ def prepare(where, box=None):
     largest = np.zeros(len(h["ground"]))
     np.maximum.at(largest, of, size)
     keep = (shapely.get_num_coordinates(p) > 3) & (shapely.get_num_coordinates(p) <= 64) & ((size > 7) | (size >= largest[of] * .99)) & (size > 2) & (h["z"] - h["ground"][of] > 1.2)
+    G["all"] = p, h["z"]
+    if scan:
+        keep &= ~marks.slices(c, h["z"])
     p, c, of, z = p[keep], c[keep], of[keep], h["z"][keep]
     G.update(roof=p, centre=c, of=of, z=z, size=size[keep], house={k: h[k] for k in ("ground", "year", "cls", "tall")})
     G["wide"] = ((HIGH - LOW) / TILE).astype(int)
@@ -261,6 +302,8 @@ def solids(x, y, low):
         st = style_of(cls, year, max(tall, float(G["house"]["tall"][h])), G["size"][i], rnd)
         base = min(float(G["house"]["ground"][h]), float(ground_at(ring[k]).min())) - .3
         fl = street_floor(cls, st, tall) if year and tall > 4 else 0
+        if np.hypot(*(G["centre"][i] - marks.LIBERTY)) < 60:        # granite, no windows
+            st, fl, f = STYLES.index("limestone"), 0, np.where(f == FRONT, BLANK, f)
         mid, r = (v.min(0).astype(int) + v.max(0)) // 2, int(np.linalg.norm(np.ptp(v.astype(float), axis=0)) / 2) + 1
         heads += struct.pack("<hhhhHHBBBBHH", units(base), units(G["z"][i]), *mid, min(r, 65535), at, len(v), st, int(rnd * 255), fl, nt, len(t))
         points.append(np.c_[v & ~1 | np.c_[f & 1, f >> 1 & 1]].astype("<i2"))
@@ -323,7 +366,17 @@ def grounds(x, y, low, built):
     sand = area("sand", box)
     beach = exact(shapely.intersection, left, sand) if not sand.is_empty else shapely.Polygon()
     left = cut(left, beach)
+    if not built and bed.is_empty and not left.is_empty:            # where the maps of the city end its rivers go on
+        out_ = cut(cut(left, area("boroughs", box)), area("beyond", box))
+        if not out_.is_empty:
+            left, sea = cut(left, out_), together([sea, out_])
+    if not sea.is_empty:                        # it goes on a little below the land, whose edge lies higher
+        sea = exact(shapely.intersection, shapely.buffer(sea, 9, quad_segs=1), box)
     out = [(ROAD, bed), (GRASS, green), (WATER, sea), (SAND, beach)]
+    if built and bed.is_empty and not left.is_empty:                # an island or a yard: paved around its houses only
+        i = G["roof_in"].get(y * G["wide"][0] + x, ())
+        yard = exact(shapely.intersection, left, shapely.buffer(shapely.union_all(G["roof"][i]), 9, quad_segs=2))
+        return out + [(PAVEMENT, yard), (GRASS, cut(left, yard))]
     if built == "houses" and not bed.is_empty:  # lawns behind the pavement
         walk = exact(shapely.intersection, left, shapely.buffer(shapely.simplify(bed, .8), 4.2, quad_segs=1))
         out += [(PAVEMENT, walk), (GRASS, cut(left, walk))]
@@ -372,7 +425,10 @@ def floor(parts, low):
         a, b, c = (u[t[:, i]].astype(float) for i in range(3))
         way = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
         t = np.where((way < 0)[:, None], t[:, ::-1], t)[way != 0]
-        z = units(ground_at(u * UNIT + low))
+        z = ground_at(u * UNIT + low)
+        if kind == WATER and len(G["tide"].query(shapely.box(*(u.min(0) * UNIT + low), *(u.max(0) * UNIT + low)), "intersects")):
+            z = np.where(z < 6, SEA, z)         # flat up to its shore
+        z = units(z)
         bands = []
         for s in strips(t):
             bands += [i + at for i in s] + [0xffff]
@@ -383,7 +439,7 @@ def floor(parts, low):
     return (np.concatenate(points) if points else np.zeros((0, 3), "<i2")), count, data
 
 
-PALETTE = np.array([(74, 74, 78), (150, 146, 138), (128, 124, 114), (78, 98, 46), (40, 62, 82), (190, 176, 140), (112, 108, 102), (146, 140, 130), (96, 60, 48), (128, 104, 78), (86, 84, 84), (58, 76, 36), (176, 174, 168), (64, 66, 70), (104, 120, 74), (50, 50, 54)], np.uint8)
+PALETTE = np.array([(74, 74, 78), (150, 146, 138), (128, 124, 114), (78, 98, 46), (46, 71, 91), (190, 176, 140), (112, 108, 102), (146, 140, 130), (96, 60, 48), (128, 104, 78), (86, 84, 84), (58, 76, 36), (176, 174, 168), (64, 66, 70), (104, 120, 74), (50, 50, 54)], np.uint8)
 
 
 def twiddled_order(n):
@@ -463,11 +519,12 @@ def square(k):
     roofs = [(shapely.get_coordinates(shapely.get_exterior_ring(G["roof"][i])), (6, 7, 10, 12, 8, 13)[int(G["of"][i]) * 7919 % 6]) for i in mine[np.argsort(G["z"][mine])]]
     pic = chart(parts, roofs, low)
     roads_, pts, np_ = b"", [], 0
+    bed = parts[0][1] if shapely.is_valid(parts[0][1]) else areal(shapely.make_valid(parts[0][1]))
     for i in G["road_in"].get(k, ()):
         p, a, b, way, lanes, wide, speed, up, below, meet = G["roads"][i]
         q = units(np.c_[p[:, :2] - low, p[:, 2]])
         if not up and not below:
-            wide = kerbs(p, parts[0][1], low, wide)
+            wide = kerbs(p, bed, low, wide)
         roads_ += struct.pack("<IIHHBBBB", a, b, np_, int(wide * 100), len(q), way | up << 2 | below << 3 | meet << 4, min(lanes, 8), int(np.clip(speed, 15, 55)))
         pts.append(q)
         np_ += len(q)
@@ -514,16 +571,18 @@ def main():
     a.add_argument("data")
     a.add_argument("out")
     a.add_argument("--only")
+    a.add_argument("--liberty", help="a scan of the statue as .glb, see marks.py")
     o = a.parse_args()
     t = time.time()
-    prepare(o.data)
+    prepare(o.data, bool(o.liberty))
+    os.makedirs(o.out, exist_ok=True)
+    print(marks.write(os.path.join(o.out, "MARKS.DAT"), G["roads"], *G["all"], o.liberty), flush=True)
     w, h = (int(v) for v in G["wide"])
     all_ = sorted((y * w + x for y in range(h) for x in range(w)), key=lambda k: curve(k % w, k // w))
     if o.only:
         b = np.array([float(v) for v in o.only.split(",")]).reshape(2, 2)
         i, j = np.floor((b - LOW) / TILE).astype(int)
         all_ = [k for k in all_ if i[0] <= k % w <= j[0] and i[1] <= k // w <= j[1]]
-    os.makedirs(o.out, exist_ok=True)
     place, towers, at, largest, whole = np.zeros((h * w, 2), "<u4"), {}, 0, 0, np.zeros((h * 8, w * 8, 3), np.uint8)
     with ProcessPoolExecutor(mp_context=get_context('fork')) as pool, open(os.path.join(o.out, "CITY.DAT"), "wb") as f:
         for n, (k, data, far, small) in enumerate(pool.map(square, all_, chunksize=8)):
@@ -557,7 +616,7 @@ def main():
             pts += v.tolist()
     with open(os.path.join(o.out, "CITY.IDX"), "wb") as f:
         f.write(struct.pack("<4s6i2f", b"NYI1", w, h, len(rows), len(heads), len(pts), largest, *LOW.tolist()))
-        f.write(place.tobytes() + units(G["land"][::4, ::4][:h + 1, :w + 1]).astype("<i2").tobytes() + np.array(rows, "<u4").tobytes() + b"".join(heads) + np.array(pts, "<i2").tobytes())
+        f.write(place.tobytes() + units(coarse(G["land"])[:h + 1, :w + 1]).astype("<i2").tobytes() + np.array(rows, "<u4").tobytes() + b"".join(heads) + np.array(pts, "<i2").tobytes())
     print(f"{(place[:, 1] > 0).sum()} squares, {at / 1e6:.0f} MB, the largest {largest / 1e3:.0f} kB; {len(heads)} towers from afar; {time.time() - t:.0f} s")
 
 

@@ -13,20 +13,20 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define PI 3.14159265f
 #define DATA(n) extern const uint8_t n[]; __asm__(".section .rodata\n.align 5\n.global _" #n "\n_" #n ":\n.incbin \"" #n ".bin\"\n.previous\n")
 DATA(font);
-enum { MOVING = 22, PARKED = 14, CARS = MOVING + PARKED, CROWD = 18, SIGNALS = 10, KINDS = 12, SHOWN = 9, WOOD = 44, POINTS = 72 };       /* so many are on the way; of the people only the nearest are drawn */
+enum { MOVING = 22, PARKED = 14, CARS = MOVING + PARKED, CROWD = 18, SIGNALS = 10, LAMPS_ = 26, KINDS = 12, SHOWN = 9, WOOD = 44, POINTS = 72 };       /* so many are on the way; of the people only the nearest are drawn */
 enum { FLIGHT, WALK, DRIVE, DRONE };
 
 typedef struct { uint16_t first; int16_t paint; float half[2], high, wheel, hub[4][3]; } Kind;      /* first: body near, body far with wheels, left wheel, right wheel */
 typedef struct { float p[POINTS][3], at[POINTS], stop, course; int n, light, side; uint32_t node, from; } Route;      /* where somebody goes: points and how far they are from the first; the line to stop at, and the crossing behind it */
 typedef struct { int kind; uint32_t colour; Route r; float s, v, at[3], yaw, rolled, steer, tilt, lean, waits, wish; float m[5][3][4]; const uint32_t *use[3]; uint32_t own[4][16]; int auto_, there; uint32_t spot; } Car;      /* spot: where it is parked, or 0 */
 typedef struct { Route r; float s, pause, fast; int there; } Walker;
-typedef struct { const char *name; float x, y; } Spot;
-static const Spot spots[] = { { "Times Square", 100, 70 }, { "Empire State Building", 190, 1090 }, { "Central Park", 560, -1180 }, { "Brooklyn Bridge", -1010, 5560 }, { "Wall Street", -2090, 5660 }, { "Greenwich Village", -1290, 2950 }, { "Harlem", 3050, -5980 }, { "Yankee Stadium", 5030, -7750 }, { "Coney Island", 500, 20300 }, { "Flushing, Queens", 13050, -190 }, { "St. George, Staten Island", -7300, 12650 } };
+typedef struct { const char *name; float x, y, turn; } Spot;
+static const Spot spots[] = { { "Times Square", 100, 70 }, { "Empire State Building", 190, 1090 }, { "Central Park", 560, -1180 }, { "Brooklyn Bridge", -1010, 5560 }, { "Wall Street", -2090, 5660 }, { "Greenwich Village", -1290, 2950 }, { "Harlem", 3050, -5980 }, { "Yankee Stadium", 5030, -7750 }, { "Coney Island", 500, 20300 }, { "Flushing, Queens", 13050, -190 }, { "St. George, Staten Island", -7300, 12650 }, { "Freiheitsstatue", -4762, 7624, -2.44f } };
 enum { SPOTS = sizeof spots / sizeof *spots };
 
 static Scene s; static Kind kind[KINDS]; static int nkinds, ncolours, nwood; static uint32_t colours[16]; static struct { uint32_t first; float high; } wood[4];
 static Car car[CARS]; static int ncars = CARS; static Person who[CROWD + 1], shown[SHOWN]; static Walker walker[CROWD + 1]; static Placed *spare; static int mode, mine = -1, bonnet, menu = -1, chosen;
-static float eye_[3], look_[3], yaw, pitch, hour = 15.5f, clock_, fade = 1, hint, moved[2]; static const char *tell = ""; static Shade shade[CARS]; static char line[96]; static float trunk[WOOD][3][4];
+static float eye_[3], look_[3], yaw, pitch, gaze, hour = 15.5f, clock_, fade = 1, hint, moved[2]; static const char *tell = ""; static Shade shade[CARS]; static char line[96]; static float trunk[WOOD][3][4];
 
 static void fatal(const char *e) { printf("[pr] error: %s\n", e); vid_set_mode(DM_640x480, PM_RGB565); vid_clear(60, 0, 0); bfont_draw_str(vram_s + 640 * 200 + 40, 640, 1, e); for (;;) thd_sleep(100); }
 #include "tail.h"
@@ -84,7 +84,7 @@ static void stands(Car *c, float dt) {                   /* height and slope fro
     c->at[2] += ((f + r) / 2 - c->at[2]) * q; c->tilt += ((f - r) / (k->hub[0][0] - k->hub[2][0]) - c->tilt) * q; c->rolled = within(c->rolled + c->v * dt / k->wheel);
 }
 static void show(Car *c, int i) {
-    const Kind *k = &kind[c->kind]; float a = cosf(c->yaw), b = sinf(c->yaw), d = sqrtf(far2(c->at, eye_)), t = c->tilt, l = c->lean; Placed *p = &spare[i * 5]; int far = d > 2600;
+    const Kind *k = &kind[c->kind]; float a = cosf(c->yaw), b = sinf(c->yaw), d = sqrtf(far2(c->at, eye_)), t = c->tilt, l = c->lean; Placed *p = &spare[i * 5]; int far = i != mine && d > 1300;
     float (*m)[4] = c->m[0]; const float fwd[3] = { a, b, t }, side[3] = { -b, a, l }, up[3] = { -a * t + b * l, -b * t - a * l, 1 }; for (int j = 0; j < 3; j++) { m[j][0] = fwd[j]; m[j][1] = side[j]; m[j][2] = up[j]; m[j][3] = c->at[j]; }
     for (int w = 0; w < 5; w++, p++) {
         const Placed *from = &s.placed[k->first + (w ? 2 + ((w - 1) & 1) : far)]; if (w && far) { p->seen = -1; continue; }
@@ -150,7 +150,7 @@ static void parks(void) {
             for (int j = 0; j + 1 < e->n; j++) {
                 float ax = x0 + 2 * p[j][0], ay = y0 + 2 * p[j][1], dx = 2 * (p[j + 1][0] - p[j][0]), dy = 2 * (p[j + 1][1] - p[j][1]), l = sqrtf(dx * dx + dy * dy); if (l < 700) continue; dx /= l; dy /= l; float t = (eye_[0] - ax) * dx + (eye_[1] - ay) * dy, from = j || !(e->way & 16) ? 330 : 1500, to = l - (j + 2 < e->n || !(e->way & 32) ? 330 : 1500); int a = (int)ceilf((clamp(t - 8000, from, 1e9f) - from) / 640), b = (int)((clamp(t + 8000, -1e9f, to) - from) / 640);
                 for (int c = a; c <= b; c++) for (int side = -1; side < 2; side += 2) {
-                    uint32_t id = ((e->a * 31 + e->b) * 31 + j * 400 + c * 2 + (side > 0)) * 2654435761u | 1; if ((id >> 24) > 175) continue; float f = from + 640 * c + (id >> 9 & 63), x = ax + dx * f - dy * off * side, y = ay + dy * f + dx * off * side, u = x - eye_[0], v = y - eye_[1], g = u * dx_ + v * dy_, d = u * u + v * v; if (g < -500 || d > 9000.f * 9000) continue; d = g > .6f * sqrtf(d) ? d : d * 2.5f;
+                    uint32_t id = ((e->a * 31 + e->b) * 31 + j * 400 + c * 2 + (side > 0)) * 2654435761u; id = (id ^ id >> 15) * 0x2c1b3c6du; id = (id ^ id >> 12) | 1; if ((id >> 24) > 175) continue; float f = from + 640 * c + (id >> 9 & 63), x = ax + dx * f - dy * off * side, y = ay + dy * f + dx * off * side, u = x - eye_[0], v = y - eye_[1], g = u * dx_ + v * dy_, d = u * u + v * v; if (g < -500 || d > 9000.f * 9000) continue; d = g > .6f * sqrtf(d) ? d : d * 2.5f;
                     if (n == PARKED && d >= o[n - 1].d) continue; int h = n < PARKED ? n++ : n - 1; while (h > 0 && o[h - 1].d > d) { o[h] = o[h - 1]; h--; } o[h].d = d; o[h].x = x; o[h].y = y; o[h].z = 2 * (p[j][2] + (p[j + 1][2] - p[j][2]) * f / l); o[h].yaw = atan2f(dy, dx) + (side < 0 && !(e->way & 3) ? PI : 0); o[h].id = id;
                 }
             }
@@ -162,7 +162,7 @@ static void parks(void) {
 }
 /* Traffic lights where three or more streets meet, on a mast at the right kerb of each that leads there */
 static void signals(void) {
-    static Box box[SIGNALS * 7]; static struct { float d, x, y, z, yaw, arm; uint32_t node; } o[SIGNALS]; static int n, turn; if (!(turn++ % 15)) {
+    static Box box[SIGNALS * 7 + LAMPS_ * 2]; static Glow glow[CARS * 4 + LAMPS_]; static struct { float d, x, y, z, yaw, arm; uint32_t node; } o[SIGNALS]; static int n, turn; if (!(turn++ % 15)) {
         const Street *q; const int16_t (*w)[3]; float x0, y0, dx_ = look_[0] - eye_[0], dy_ = look_[1] - eye_[1]; n = 0; if (eye_[2] < 12000) for (int i = 0; i < town_squares(); i++) { int m = town_streets(i, &q, &w, &x0, &y0); if (!m || fabsf(x0 + 12800 - eye_[0]) > 26000 || fabsf(y0 + 12800 - eye_[1]) > 26000) continue;
             for (int k = 0; k < m; k++) for (int b = 0; b < 2; b++) {
                 const Street *e = &q[k]; if (!(e->way & (b ? 16 : 32)) || e->way & 12 || (e->way & 3) == (b ? 1 : 2) || (e->way & 3) == 3 || e->wide < 800) continue; const int16_t (*p)[3] = w + e->first, *u = p[b ? 0 : e->n - 1], *v = p[b ? 1 : e->n - 2]; float dx = u[0] - v[0], dy = u[1] - v[1], l = sqrtf(dx * dx + dy * dy); if (l < 1) continue; dx /= l; dy /= l;
@@ -173,7 +173,16 @@ static void signals(void) {
             static const float q[6][6] = { { -9, -9, 0, 9, 9, 620 }, { -6, -1, 585, 6, 0, 597 }, { -16, -22, 480, 16, 22, 592 }, { -20, -12, 0, -15, 12, 26 }, { -16, -40, 250, 16, -10, 350 }, { -20, -35, 0, -15, -15, 24 } }; memcpy(b->low, q[k], 24);
             if (k == 1) { b->low[1] = -a; b->high[1] = 0; } if (k == 2 || k == 3) { b->low[1] -= a; b->high[1] -= a; } if (k == 2 || k == 4) b->colour = yellow; if (k == 3) { b->low[2] = go_ ? 486 : 556; b->high[2] += b->low[2]; b->colour = go_ ? 0x40ffa0 : 0xff3018; } if (k == 5) { b->low[2] = go_ ? 256 : 318; b->high[2] += b->low[2]; b->colour = go_ ? 0xffffff : 0xff5010; } b++; }
     }
-    stage_boxes(box, b - box);
+    /* street lamps, in turn on both sides; cars have their lights on at night */
+    static struct { float d, x, y, z, yaw, arm; } p_[LAMPS_]; static int np, later; if (!(later++ % 15)) {
+        const Street *q; const int16_t (*w)[3]; float x0, y0, dx_ = look_[0] - eye_[0], dy_ = look_[1] - eye_[1]; np = 0; if (eye_[2] < 14000) for (int i = 0; i < town_squares(); i++) { int m = town_streets(i, &q, &w, &x0, &y0); if (!m || fabsf(x0 + 12800 - eye_[0]) > 30000 || fabsf(y0 + 12800 - eye_[1]) > 30000) continue;
+            for (int k = 0; k < m; k++) { const Street *e = &q[k]; if (e->way & 12 || e->wide < 700) continue; const int16_t (*p)[3] = w + e->first; float run = 1600; int n_ = 0;
+                for (int j = 0; j + 1 < e->n; j++) { float dx = 2 * (p[j + 1][0] - p[j][0]), dy = 2 * (p[j + 1][1] - p[j][1]), l = sqrtf(dx * dx + dy * dy); if (l < 1) continue; dx /= l; dy /= l; for (; run < l; run += 2700) { float side = n_++ & 1 ? 1 : -1, off = side * (e->wide * .5f + 50), x = x0 + 2 * p[j][0] + dx * run - dy * off, y = y0 + 2 * p[j][1] + dy * run + dx * off, a = x - eye_[0], c = y - eye_[1], d = a * a + c * c; if (d > 22000.f * 22000 || a * dx_ + c * dy_ < 0) continue; if (np == LAMPS_ && d >= p_[np - 1].d) continue;
+                    int h = np < LAMPS_ ? np++ : np - 1; while (h > 0 && p_[h - 1].d > d) { p_[h] = p_[h - 1]; h--; } p_[h].d = d; p_[h].x = x; p_[h].y = y; p_[h].z = 2 * (p[j][2] + (p[j + 1][2] - p[j][2]) * run / l); p_[h].yaw = atan2f(dy, dx) + (side < 0 ? PI : 0); p_[h].arm = 230; } run -= l; } } } }
+    Glow *g = glow; for (int i = 0; i < np; i++) { float a = p_[i].yaw, x = p_[i].x + sinf(a) * p_[i].arm, y = p_[i].y - cosf(a) * p_[i].arm; *g++ = (Glow){ { x, y, p_[i].z + 850 }, 85, p_[i].d < 7000.f * 7000 ? 720 : 0, p_[i].z, 0xffc880 }; if (p_[i].d > 9000.f * 9000) continue;
+        for (int k = 0; k < 2; k++) { memset(b, 0, sizeof *b); b->at[0] = p_[i].x; b->at[1] = p_[i].y; b->at[2] = p_[i].z; b->turn = a; b->colour = 0x3c4246; static const float q[2][6] = { { -7, -7, 0, 7, 7, 850 }, { -12, -250, 850, 12, 0, 864 } }; memcpy(b->low, q[k], 24); b++; } }
+    if (hour > 18 || hour < 6.8f) for (int i = 0; i < MOVING; i++) { const Car *c = &car[i]; if (!c->there || far2(c->at, eye_) > 20000.f * 20000) continue; const Kind *k = &kind[c->kind]; float u = cosf(c->yaw), v = sinf(c->yaw), front = (eye_[0] - c->at[0]) * u + (eye_[1] - c->at[1]) * v > 0 ? 1 : -1; for (int e = -1; e < 2; e += 2) { float f = front * (k->half[0] + 4), h = e * k->half[1] * .68f; *g++ = (Glow){ { c->at[0] + u * f - v * h, c->at[1] + v * f + u * h, c->at[2] + 68 }, front > 0 ? 42 : 24, 0, 0, front > 0 ? 0xfff4d8 : 0xff2010 }; } }
+    stage_glows(glow, g - glow); stage_boxes(box, b - box);
 }
 
 /* ---- people */
@@ -202,12 +211,13 @@ static void forest(void) {                               /* the nearest street t
 
 /* ---- eyes */
 static const float flight[][7] = {                       /* where the eye is and where it looks, in metres from Times Square, and how many seconds to the next place */
-    { -3300, 8300, 210, -2300, 5400, 60, 7 }, { -3050, 7000, 190, -2150, 4900, 110, 7 }, { -2750, 5750, 230, -1700, 4300, 60, 6 }, { -1500, 5650, 150, -700, 5750, 50, 6 }, { -900, 4600, 210, -500, 2600, 40, 7 }, { -650, 3000, 240, 60, 1250, 130, 7 }, { -500, 1650, 260, 330, 850, 200, 7 }, { 640, 1560, 250, 560, 640, 150, 7 }, { 1260, 380, 200, 400, 0, 90, 7 }, { 950, -900, 170, 0, 200, 60, 7 }, { 330, -560, 60, 140, 100, 25, 5 } };
+    { -4885, 7735, 62, -4812, 7577, 76, 6 }, { -4775, 7745, 84, -4800, 7560, 80, 6 }, { -4500, 7560, 130, -3300, 6000, 70, 6 }, { -3350, 6900, 190, -2150, 4900, 110, 6 }, { -2750, 5750, 290, -1700, 4300, 60, 6 }, { -1500, 5650, 210, -700, 5750, 50, 6 }, { -900, 4600, 210, -500, 2600, 40, 7 }, { -650, 3000, 240, 60, 1250, 130, 7 }, { -500, 1650, 260, 330, 850, 200, 7 }, { 640, 1560, 250, 560, 640, 150, 7 }, { 1260, 380, 200, 400, 0, 90, 7 }, { 950, -900, 170, 0, 200, 60, 7 }, { 330, -560, 60, 140, 100, 25, 5 } };
 enum { STOPS = sizeof flight / sizeof *flight };
 static void glides(float t, float *e, float *l, const float *last_e, const float *last_l) {
-    int i = (int)t; float k = t - i, a = k * k * k, b = k * k, o[6]; float p[4][6]; for (int n = 0; n < 4; n++) { int j = i + n - 1; j = j < 0 ? 0 : j; for (int c = 0; c < 6; c++) p[n][c] = j < STOPS ? flight[j][c] * 100 : c < 3 ? last_e[c] : last_l[c - 3]; }
+    int i = (int)t; float k = t - i, a = k * k * k, b = k * k, o[6]; float p[4][6]; for (int n = 0; n < 4; n++) { int j = i + n - 1; j = j < 0 ? 0 : j; for (int c = 0; c < 6; c++) p[n][c] = j < STOPS ? flight[j][c] * 100 : c < 3 ? last_e[c] : last_l[c - 3];
+        float d[3], l = 0; for (int c = 0; c < 3; c++) { d[c] = p[n][c + 3] - p[n][c]; l += d[c] * d[c]; } l = 1 / sqrtf(l + 1); for (int c = 0; c < 3; c++) p[n][c + 3] = d[c] * l; }       /* which way it looks, not at what: that may be near or far */
     for (int c = 0; c < 6; c++) o[c] = .5f * (2 * p[1][c] + (p[2][c] - p[0][c]) * k + (2 * p[0][c] - 5 * p[1][c] + 4 * p[2][c] - p[3][c]) * b + (3 * p[1][c] - p[0][c] - 3 * p[2][c] + p[3][c]) * a);
-    memcpy(e, o, 12); memcpy(l, o + 3, 12);
+    memcpy(e, o, 12); for (int c = 0; c < 3; c++) l[c] = o[c] + o[c + 3] * 1000;
 }
 static void behind(const float *at, float a, float back, float up, float over, float *e, float *l) {     /* behind somebody, but never in a wall */
     float r = 60; for (; r < back; r += 40) if (town_solid(at[0] - cosf(a) * (r + 30), at[1] - sinf(a) * (r + 30), at[2] + up * r / back + over * .6f)) break;
@@ -219,19 +229,19 @@ static void board(int i) { Car *c = &car[i]; mine = i; c->spot = 0; c->auto_ = 0
 static void leave(void) { Car *c = &car[mine]; Person *p = &who[0]; float a = c->yaw; memcpy(p->at, c->at, 12); for (int k = 0; k < 4; k++) { float b = a + (k & 1 ? PI / 2 : -PI / 2), d = kind[c->kind].half[1] + 60 + (k > 1) * 60, x = c->at[0] + cosf(b) * d, y = c->at[1] + sinf(b) * d; if (steps_on(p->at, x, y)) { p->at[0] = x; p->at[1] = y; break; } } p->turn = a; c->v = 0; mine = -1; on_feet(); }
 static int nearest(float most) { int b = -1; for (int i = 0; i < ncars; i++) { if (!car[i].there || fabsf(car[i].at[2] - who[0].at[2]) > 300) continue; float d = sqrtf(far2(car[i].at, who[0].at)) - kind[car[i].kind].half[0]; if (d < most) { most = d; b = i; } } return b; }
 static void settle(float x, float y) {                   /* on the pavement next to this place */
-    const Street *q; const int16_t (*w)[3]; float x0, y0, best = 1e30f, t[3] = { x, y, 0 }; Person *me = &who[0];
+    const Street *q; const int16_t (*w)[3]; float x0, y0, best = 9e8f, t[3] = { x, y, 0 }; Person *me = &who[0];
     for (int i = 0; i < town_squares(); i++) { int n = town_streets(i, &q, &w, &x0, &y0); for (int k = 0; k < n; k++) { if (q[k].way & 12) continue; const int16_t (*p)[3] = w + q[k].first; for (int j = 0; j + 1 < q[k].n; j++) for (int e = -1; e < 2; e += 2) { float dx = p[j + 1][0] - p[j][0], dy = p[j + 1][1] - p[j][1], l = sqrtf(dx * dx + dy * dy); if (l < 1) continue; float o = e * (q[k].wide * .5f + 200), a = x0 + p[j][0] + p[j + 1][0] - dy / l * o, b = y0 + p[j][1] + p[j + 1][1] + dx / l * o, d = (a - x) * (a - x) + (b - y) * (b - y); if (d < best && !town_solid(a, b, p[j][2] * 2 + 100)) { best = d; t[0] = a; t[1] = b; me->turn = atan2f(dy, dx); } } } }
     memcpy(me->at, t, 12); float g = town_ground(t[0], t[1], 1e6f); me->at[2] = g < -1e8f ? 0 : g;
 }
 static void waits_for(float x, float y, const char *name) {      /* until the squares around are there */
     fade = 1; for (int i = 0; i < 1500; i++) { town_near(x, y, 0, 0); if (i > 4 && town_waits() < 8) break; snprintf(line, sizeof line, "%s", name); thd_sleep(10); (void)name; } line[0] = 0;
 }
-static void travel(int i) { if (mine >= 0) { mine = -1; } for (int k = 0; k < ncars; k++) car[k].there = car[k].spot = 0; for (int k = 1; k <= CROWD; k++) walker[k].there = 0; float x = spots[i].x * 100, y = spots[i].y * 100; waits_for(x, y, spots[i].name); settle(x, y); memcpy(eye_, who[0].at, 12); for (int k = 0; k < MOVING; k++) appear(&car[k], k, 1200, 12000); on_feet(); says(spots[i].name, 5); }
+static void travel(int i) { if (mine >= 0) { mine = -1; } for (int k = 0; k < ncars; k++) car[k].there = car[k].spot = 0; for (int k = 1; k <= CROWD; k++) walker[k].there = 0; float x = spots[i].x * 100, y = spots[i].y * 100; waits_for(x, y, spots[i].name); who[0].turn = spots[i].turn; settle(x, y); memcpy(eye_, who[0].at, 12); for (int k = 0; k < MOVING; k++) appear(&car[k], k, 1200, 12000); on_feet(); says(spots[i].name, 5); }
 
 static float t_flight, ce[3], cl[3]; static int fresh = 1;       /* where the eye wants to go; fresh: it jumps there */
 static void over(void) {
     if (fade > 0) stage_box(0, 0, 640, 480, (uint32_t)(clamp(fade, 0, 1) * 255) << 24);
-    if (mode == FLIGHT && menu < 0) { float a = clamp(clock_ - 1, 0, 1) * clamp(9 - clock_, 0, 1); uint32_t c = (uint32_t)(a * 255) << 24; if (a > 0) { stage_letters(320 - 150, 176, 44, c | 0xffffff, "PUREREALITY", 11); const char *t = "New York. Ganz New York."; stage_text(320 - stage_wide(t, 99) / 2, 230, c | 0xf0e8d4, t, 99); } if (fmodf(clock_, 2) < 1.4f) stage_text(320 - stage_wide("START", 9) / 2, 430, 0xb0ffffff, "START", 9); }
+    if (mode == FLIGHT && menu < 0) { float a = clamp(clock_ - 1, 0, 1) * clamp(9 - clock_, 0, 1); uint32_t c = (uint32_t)(a * 255) << 24; if (a > 0) { stage_letters(320 - 150, 336, 44, c | 0xffffff, "PUREREALITY", 11); const char *t = "New York. Ganz New York."; stage_text(320 - stage_wide(t, 99) / 2, 386, c | 0xf0e8d4, t, 99); } if (fmodf(clock_, 2) < 1.4f) stage_text(320 - stage_wide("START", 9) / 2, 438, 0xb0ffffff, "START", 9); }
     if (hint > 0 && menu < 0) { float w = stage_wide(tell, 95); uint32_t a = (uint32_t)(clamp(hint, 0, 1) * 200); stage_box(310 - w / 2, 436, 330 + w / 2, 468, a * 5 / 8 << 24); stage_text(320 - w / 2, 440, a << 24 | 0xffffff, tell, 95); }
     if (mode == DRIVE) { char t[16]; snprintf(t, sizeof t, "%d km/h", (int)(fabsf(car[mine].v) * .036f + .5f)); stage_text(604 - stage_wide(t, 15), 396, 0xffffffff, t, 15); }
     if (menu >= 0) { stage_box(150, 50, 490, 110 + 26 * (SPOTS + 1), 0xb0000000); stage_text(180, 62, 0xffffc860, "Wohin?", 9); for (int i = 0; i <= SPOTS; i++) { if (i == chosen) stage_box(166, 98 + 26 * i, 474, 124 + 26 * i, 0x60ffc860); stage_text(180, 98 + 26 * i, 0xffffffff, i < SPOTS ? spots[i].name : "Rundflug", 40); } }
@@ -249,16 +259,21 @@ static void flies(Person *me, float dt) {
 }
 static void on_foot(Person *me, float x, float y, float gas, float brake, uint32_t b, uint32_t press, float dt) {
     yaw += (gas - brake) * 2.2f * dt; int runs = b & CONT_B ? 1 : 0; float l = sqrtf(x * x + y * y); if (l > .2f) { float to = yaw + atan2f(x, y); go(me, to, runs ? 520 : 165 * clamp(l, .4f, 1), dt); animate(me, to, runs ? 2.3f : 1, dt); yaw += x * dt * 1.1f; } else animate(me, me->turn, 0, dt);
-    behind(me->at, yaw, 330, 110, 130, ce, cl); if (press & CONT_A) { int k = nearest(200); if (k >= 0) board(k); } else if (press & CONT_Y) { mode = DRONE; pitch = -.15f; says("R hoeher   L tiefer   B schnell   Y Landen", 6); }
+    { float u = -481670 - me->at[0], v = 757730 - me->at[1], d = sqrtf(u * u + v * v), up = 0;     /* in front of the statue one looks up to her */
+      if (d < 40000 && d > 1000) { float f = (u * cosf(yaw) + v * sinf(yaw)) / d; if (f > 0) up = 510 * tanf(.6f * atan2f(9400, d)) * f * f; } gaze += (up - gaze) * fminf(1, 3 * dt); }
+    behind(me->at, yaw, 330, 110 - gaze * .25f, 130, ce, cl); cl[2] += gaze; if (press & CONT_A) { int k = nearest(200); if (k >= 0) board(k); } else if (press & CONT_Y) { mode = DRONE; pitch = -.15f; says("R hoeher   L tiefer   B schnell   Y Landen", 6); }
 }
 static void hovers(Person *me, float x, float y, float gas, float brake, uint32_t b, uint32_t press, float dt) {
     yaw += x * 1.4f * dt; float h = (b & CONT_B ? 9000 : 2600) * y; ce[0] = eye_[0] + cosf(yaw) * h * dt; ce[1] = eye_[1] + sinf(yaw) * h * dt; ce[2] = eye_[2] + (gas - brake) * 2500 * dt; float g = ground(ce[0], ce[1], 1e6f) + 250; ce[2] = clamp(ce[2], g, 70000); if (town_solid(ce[0], ce[1], ce[2] - 100)) ce[2] = eye_[2] + 4000 * dt; fresh = 1; pitch = -.10f - clamp(ce[2] / 70000, 0, 1) * .5f;
     cl[0] = ce[0] + cosf(yaw) * 400; cl[1] = ce[1] + sinf(yaw) * 400; cl[2] = ce[2] + tanf(pitch) * 400; animate(me, me->turn, 0, dt); if (press & CONT_Y) { settle(ce[0], ce[1]); on_feet(); fresh = 1; }
 }
+#ifdef PILOT
+static float pilot;
+#endif
 static void at_the_wheel(Person *me, float x, float gas, float brake, uint32_t b, uint32_t press, float dt) {
     Car *q = &car[mine];
 #ifdef PILOT
-    (void)x; (void)gas; (void)brake; (void)b; q->auto_ = 1; q->wish = 1500; drives(q, mine, dt); q->there = 1; q->lean = 0; (void)driven;
+    (void)x; (void)gas; (void)brake; (void)b; if (pilot > 104 && pilot < 111) { driven(q, pilot < 108, pilot > 109, pilot > 106.5f && pilot < 107 ? .5f : 0, dt); if (press & CONT_B) motor_horn(.6f, 128); } else { q->auto_ = 1; q->wish = 1500; drives(q, mine, dt); q->there = 1; q->lean = 0; }
 #else
     driven(q, gas + (b & CONT_DPAD_UP ? 1 : 0), brake, x, dt); if (press & CONT_B) motor_horn(.6f, 128);
 #endif
@@ -276,13 +291,13 @@ static int near_people(const Person *me) {
 }
 
 #ifdef PILOT                                            /* plays by itself and takes pictures (tests/shots.py) */
-static struct { float at; const char *name; } const shots[] = { { 3, "title" }, { 10, "fly1" }, { 17, "fly2" }, { 23, "fly3" }, { 29, "fly4" }, { 36, "fly5" }, { 43, "fly6" }, { 50, "fly7" }, { 57, "fly8" }, { 64, "fly9" }, { 70, "fly10" }, { 80, "walk1" }, { 86, "walk2" }, { 92, "drive1" }, { 98, "drive2" }, { 104, "drive3" }, { 110, "bonnet" }, { 116, "night1" }, { 122, "night2" } };
-static float pilot; static int shot;
+static struct { float at; const char *name; } const shots[] = { { 3, "title" }, { 10, "fly1" }, { 17, "fly2" }, { 23, "fly3" }, { 29, "fly4" }, { 36, "fly5" }, { 43, "fly6" }, { 50, "fly7" }, { 57, "fly8" }, { 64, "fly9" }, { 70, "fly10" }, { 80, "walk1" }, { 86, "walk2" }, { 92, "drive1" }, { 98, "drive2" }, { 104, "drive3" }, { 108, "manual" }, { 110.5f, "bonnet" }, { 116, "night1" }, { 122, "night2" }, { 129, "island" }, { 135, "bridge" } };
+static int shot;
 static void begins(void) { size_t n; char *t = (char *)load("/cd/PILOT.TXT", &n); if (!t) return; t[n] = 0; pilot = atof(t); free(t); while (shot < (int)(sizeof shots / sizeof *shots) && shots[shot].at < pilot) shot++; if (pilot > 72) { clock_ = 20; travel(0); } }     /* only from this second on */
 static void plays(Person *me, float *y, uint32_t *b, float dt) {
-    pilot += dt; *b = 0; if (mode == WALK) { *y = pilot < 87 || pilot > 112; if (pilot > 88 && pilot < 111 && mine < 0) { int k = nearest(1e9f); if (k >= 0) { memcpy(me->at, car[k].at, 12); *b = CONT_A; } } }
+    pilot += dt; *b = 0; if (mode == WALK) { *y = pilot < 87 || (pilot > 112 && pilot < 124); if (pilot > 88 && pilot < 111 && mine < 0) { int k = nearest(1e9f); if (k >= 0) { memcpy(me->at, car[k].at, 12); *b = CONT_A; } } }
     if (mode == DRIVE) { bonnet = pilot > 106; if (pilot > 112) { leave(); hour = 21.5f; } } if (pilot > 119 && pilot < 120) { mode = DRONE; eye_[2] = 26000; fresh = 1; }
-    if (shot < (int)(sizeof shots / sizeof *shots) && pilot > shots[shot].at) { printf("[shot] %s\n", shots[shot++].name); printf("[pr] vertices %d (cars near %d, far %d, people %d, town %d), squares to come %d, read %d, heap %d\n", stage_vertices, stage_cost[0], stage_cost[1], stage_cost[2], stage_cost[3], town_waits(), town_reads, (int)mallinfo().uordblks); } if (pilot > 124) { printf("[pr] done\n"); pilot = -1e9f; }
+    if (shot < (int)(sizeof shots / sizeof *shots) && pilot > shots[shot].at) { printf("[shot] %s\n", shots[shot++].name); printf("[pr] vertices %d (cars near %d, far %d, people %d, town %d), squares to come %d, read %d, heap %d, free graphics memory %u\n", stage_vertices, stage_cost[0], stage_cost[1], stage_cost[2], stage_cost[3], town_waits(), town_reads, (int)mallinfo().uordblks, (unsigned)pvr_mem_available()); } static int went; if (pilot > 124 && !went) { went = 1; hour = 15; travel(SPOTS - 1); fresh = 1; } if (pilot > 130 && went < 2) { went = 2; hour = 20.8f; mode = DRONE; waits_for(-140000, 530000, ""); eye_[0] = -140000; eye_[1] = 536000; eye_[2] = 7000; yaw = .75f; fresh = 1; } if (pilot > 136) { printf("[pr] done\n"); pilot = -1e9f; }
 }
 #endif
 int main(void) {

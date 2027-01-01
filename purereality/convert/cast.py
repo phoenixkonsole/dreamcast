@@ -50,7 +50,7 @@ def covered(p, t):
     return float(np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1).sum())
 
 
-GLASS, TYRE, LAMP, TAIL = (("", f"{n} of a car far away") for n in ("glass", "tyre", "lamp", "tail"))
+GLASS, TYRE, LAMP, TAIL, RIM = (("", f"{n} of a car far away") for n in ("glass", "tyre", "lamp", "tail", "rim"))
 
 
 def hull(l, p, hubs, radius, main, slices=13):
@@ -110,15 +110,47 @@ def hull(l, p, hubs, radius, main, slices=13):
         for y in (-1, 1):
             m, w = y * r[1][1] * .72, r[1][1] * .2
             face([(x + s * 1.5, m - w, z - 7), (x + s * 1.5, m + w, z - 7), (x + s * 1.5, m + w, z + 7), (x + s * 1.5, m - w, z + 7)], "lamp" if s > 0 else "tail", np.array((s, 0, 0)))
+    body = max(r[1][1] for r in rings)          # without the mirrors
     for h in hubs:
-        s, y = np.sign(h[1]), np.sign(h[1]) * (half * 1.01)
+        s, y = np.sign(h[1]), np.sign(h[1]) * (body * 1.01)
         ring = [(h[0] + radius * np.cos(a), y, h[2] + radius * np.sin(a)) for a in np.arange(8) * np.pi / 4]
         for k in (0, 2, 4):
             face([ring[0], ring[k + 1], ring[k + 2], ring[(k + 3) % 8]], "tyre", np.array((0, s, 0)))
     kinds = {"paint": main, "glass": len(l.m.materials), "tyre": len(l.m.materials) + 1, "lamp": len(l.m.materials) + 2, "tail": len(l.m.materials) + 3}
-    n = len(points)
-    return replace(l.m, points=np.array(points, np.float32), normals=np.array(normals, np.float32), uv=np.zeros((n, 2), np.float32), parts=[(kinds[k] if kinds[k] is not None else kinds["tyre"], np.array(v)) for k, v in parts.items()],
+    n, points, normals = len(points), np.array(points, np.float32), np.array(normals, np.float32)
+    return replace(l.m, points=points, normals=normals, uv=np.zeros((n, 2), np.float32), parts=[(kinds[k] if kinds[k] is not None else kinds["tyre"], turned(l, points, normals, np.array(v))) for k, v in parts.items()],
                    materials=[*l.m.materials, GLASS, TYRE, LAMP, TAIL], light=None, colours=None)
+
+
+def turned(l, points, normals, tris):
+    """The same triangles the way round that this game has them"""
+    def way(p, n, t):
+        return float((np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]) * n[t[:, 0]]).sum())
+    theirs = sum(way(l.m.points, l.m.normals, t) for _, t in l.m.parts)
+    return tris if theirs * way(points, normals, tris) > 0 else tris[:, ::-1]
+
+
+def disc(l, radius, side):
+    """A wheel from some way off"""
+    points, parts = [], [[], []]
+    for k, (r, y) in enumerate(((radius, 9), (radius * .66, 10.5))):
+        at = len(points)
+        points += [(r * np.cos(a), side * y, r * np.sin(a)) for a in np.arange(10) * np.pi / 5]
+        parts[k] = [(at, at + i, at + i + 1) if side < 0 else (at, at + i + 1, at + i) for i in range(1, 9)]
+    n, m, p = len(points), len(l.m.materials), np.array(points, np.float32)
+    normals = np.tile(np.float32((0, side, 0)), (n, 1))
+    return replace(l.m, points=p, normals=normals, uv=np.zeros((n, 2), np.float32), parts=[(m + k, turned(l, p, normals, np.array(t))) for k, t in enumerate(parts)], materials=[*l.m.materials, TYRE, RIM], light=None, colours=None)
+
+
+def filled(m, shell, kinds):
+    """A car with the closed body a little inside of it: where the simpler original has gaps one sees paint and not the street. m: its points, kinds: how many materials the original has"""
+    p = shell.points * np.float32((.90, .72, .93))                  # the wheels need their place
+    line = shell.points[:, 2].max() * .68                           # below the windows only
+    parts = [(k, t[(shell.points[t, 2] < line).all(1)]) for k, t in shell.parts if k < kinds]
+    n = len(m.points)
+    more = {f: np.concatenate([getattr(m, f), np.repeat(getattr(m, f)[:1], len(p), 0)]) for f in ("light", "colours") if getattr(m, f, None) is not None}
+    return replace(m, points=np.concatenate([m.points, p]), normals=np.concatenate([m.normals, shell.normals]), uv=np.concatenate([m.uv, shell.uv]),
+                   parts=[*m.parts, *((k, t + n) for k, t in parts)], materials=shell.materials, **more)
 
 
 def vehicle(scene, maker, path, name):
@@ -147,17 +179,19 @@ def vehicle(scene, maker, path, name):
     first = len(scene.placed)
     middle = np.array((mid[0], mid[1], low[2]))
 
-    def add(key, versions, shift, far=900.0):
-        made = [replace(l.m, points=l.m.points - np.float32(shift), parts=v) for v in versions]
+    def add(key, versions, shift, far=900.0, simple=None):
+        made = [replace(l.m, points=l.m.points - np.float32(shift), parts=v) for v in versions] + ([simple, simple] if simple else [])
         maker.place(("vehicle", name, key), made, far, -1.0)
-    add("near", [few(body, 3600), few(body, 1500, 2), few(body, 1500, 2)], middle, 700.0)
     gloss = {k for k, _ in few(body, 1e9) if (q := scene.looks(l.m.materials[k])) and q.gloss}
     main = max(gloss, key=lambda k: covered(l.m.points, next(x for j, x in few(body, 1e9) if j == k)), default=None)
     shell = hull(l, at[np.isin(of, body)] - middle, [wheels[k][1] - middle for k in wheels], wheels[True, True][2], main)
-    maker.place(("vehicle", name, "far"), [replace(l.m, points=l.m.points - np.float32(middle), parts=few(shown, 900, 4)), shell, shell], 1500.0, -1.0)
+    bare = [replace(l.m, points=l.m.points - np.float32(middle), parts=v) for v in (few(body, 3600), few(body, 1500, 2), few(shown, 900, 4))]
+    near, (mid_, away) = bare[0], (filled(m, shell, len(l.m.materials)) for m in bare[1:])
+    maker.place(("vehicle", name, "near"), [near, mid_, mid_], 700.0, -1.0)
+    maker.place(("vehicle", name, "far"), [away, shell, shell], 1500.0, -1.0)
     for side in (False, True):
         v, hub, _ = wheels[True, side]
-        add(("wheel", side), [few(v, 420), few(v, 160, 1), few(v, 160, 1)], hub, 500.0)
+        add(("wheel", side), [few(v, 420)], hub, 900.0, disc(l, wheels[True, side][2], 1 if side else -1))
     for i in range(first, len(scene.placed)):
         scene.open.pop(i, None)
         scene.near.pop(i, None)
@@ -209,7 +243,7 @@ def main():
     s.haze = 90000.0, 620000.0, 620000.0
     s.light = ((.45, .35, -.8), (1.0, .96, .88))
     maker, kinds = Rebuilt(s, [], np.zeros(3), 10000.0), []
-    for ref, c, f in ((GLASS, 0x28323C, SHINY), (TYRE, 0x1A1A1C, 0), (LAMP, 0xF4F0E0, 0), (TAIL, 0xA01812, 0)):
+    for ref, c, f in ((GLASS, 0x28323C, SHINY), (TYRE, 0x1A1A1C, 0), (LAMP, 0xF4F0E0, 0), (TAIL, 0xA01812, 0), (RIM, 0x9A9CA0, 0)):
         s.materials[ref], s.known[ref] = (len({v[0] for v in s.materials.values()}), struct.pack("<hHI", -1, f, c)), None
     maker.hours = maker.dome = []               # what moves has no light worked out for its place
     for f in sorted(loader.source.entries):

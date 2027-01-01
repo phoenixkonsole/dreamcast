@@ -236,6 +236,32 @@ hierher.
 Shenmue III selbst: Nach einem [Beitrag im GOG-Forum](https://www.gog.com/forum/shenmue_iii/guide_how_to_create_mods_for_shenmue_3) nutzt es
 die Version 4.20, und Werkzeuge verlangen für seine Archive einen AES-Schlüssel. Verschlüsselte Archive öffnet PureReality nicht.
 
+## New York
+
+Die ganze Stadt New York, aus den amtlichen Karten der Stadt: 1,08 Millionen Häuser mit ihren echten Umrissen, Höhen und Dachstufen, alle Straßen
+mit Breite, Spuren und Fahrtrichtung, Parks, Ufer, Straßenbäume und das Gelände, dazu acht Hängebrücken mit Türmen und Seilen und die Freiheitsstatue. Man fliegt über die Stadt, läuft durch belebte Straßen,
+steigt in jedes Auto ein und fährt. Die Stadt liegt in Quadraten von 256 m auf der Disc und wird unterwegs nachgeladen, es gibt keine Ladepausen und keine Grenze.
+
+    pip install numpy scipy shapely mapbox_earcut pillow
+    python purereality/newyork/sources.py karten/                  lädt die Karten (rund 1,5 GB) und liest sie ein
+    python purereality/newyork/town.py karten/ stadt/              CITY.DAT und CITY.IDX; --only=X0,Y0,X1,Y1 nimmt nur einen Teil (Meter ab Times Square)
+                                                                   --liberty=statue.glb stellt die Freiheitsstatue als Scan auf, ohne bleibt sie ein Stapel Scheiben
+    python purereality/newyork/faces.py karten/ stadt/             FACES.DAT: Fassaden bei Tag und bei Nacht
+    python purereality/convert/cast.py SPIEL stadt/cast            Autos, Passanten und Bäume aus einem Spiel mit Unreal Engine 4, geprüft mit CARLA
+    make -C purereality/dc city-disc CITY=$PWD/stadt               purereality.cdi und gdi/disc.gdi
+
+Steuerung: **START** überspringt den Flug und öffnet später die Liste der Orte, **A** steigt ein und aus, **B** rennt oder hupt, **Y** startet die Drohne oder wechselt im Auto
+die Sicht, **X** stellt die Uhr drei Stunden weiter. Im Auto **R** Gas, **L** Bremse.
+
+- **Was echt ist:** Lage, Umriss und Höhe jedes Hauses, seine Dachstufen, das Straßennetz, Bäume und Gelände. **Was nicht echt ist:** die Fassaden. Sie werden
+  nach Baujahr, Nutzung und Höhe aus 25 Arten gewählt, die Stadt gibt dazu keine Bilder heraus. Läden und ihre Namen sind erfunden, auch Ampeln, Laternen und Zebrastreifen stehen nach Regeln.
+  Von den Hängebrücken kennen die Karten nur die Fahrbahn, Türme und Seile sind nach den echten Spannweiten und Höhen gebaut. Queensboro Bridge, Hell Gate Bridge und Bayonne Bridge haben noch keinen Aufbau.
+- **Quellen:** [NYC Open Data](https://opendata.cityofnewyork.us/) und das 3D-Modell der Stadt (laut der Stadt ohne Einschränkungen nutzbar, es gelten die Bedingungen von nyc.gov), Fassaden,
+  Böden und der Himmel, der sich in Fenstern und Wasser spiegelt, von [ambientCG](https://ambientcg.com/) und [Poly Haven](https://polyhaven.com/) (CC0). Autos, Passanten und Bäume aus [CARLA](https://carla.org/) (CC-BY 4.0) müssen auf einer weitergegebenen Disc genannt werden.
+  Ebenso der Scan der Statue: [Statue of liberty](https://sketchfab.com/3d-models/statue-of-liberty-04a8e7b1ba9142ba8cebc6108cd5bb97) von Dystopia (CC-BY 4.0), Bartholdis eigene Bronze im Pariser Jardin du Luxembourg.
+  Nichts davon liegt im Repository.
+- **Aufbau:** `newyork/sources.py` lädt, `features.py` liest Häuser und Gelände, `town.py` schneidet die Quadrate, `looks.py` macht Fassaden, Böden und Wasser, `marks.py` Brücken und Statue. Auf der Konsole zeichnet `dc/town_draw.h`, `dc/city.c` spielt.
+
 ## Dreamcast
 
 `vm/bundle.py` löst Klassen, Namen und Bytecode am PC auf und schreibt alles in eine kleine Datei. `dc/pr.c` führt sie aus, in einfachem
@@ -258,5 +284,5 @@ Die Texturen stammen aus `spaltzeit/art` (CC0, siehe `spaltzeit/CREDITS.md`).
 
 Nach Änderungen an der Laufzeit oder der Musik: `make -C purereality/dc creator`, das legt beides in den Disc Creator.
 
-Tests: `python -m pytest purereality/scan/tests purereality/vm/tests purereality/convert/tests`. Mit `PUREREALITY_GAME=spiel.pak` wird auch jeder
+Tests: `python -m pytest purereality/scan/tests purereality/vm/tests purereality/convert/tests purereality/newyork/tests`. Mit `PUREREALITY_GAME=spiel.pak` wird auch jeder
 Inhalt eines ganzen Spiels gelesen.

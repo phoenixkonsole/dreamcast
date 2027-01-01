@@ -58,6 +58,8 @@ void stage_relight(void);                              /* all brightnesses anew 
 void stage_look(const float *from, const float *at);
 void stage_wideness(float degrees);                    /* how much is to be seen from left to right on a wide screen, as the Unreal Engine counts */
 typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */
+typedef struct { float at[3], wide, pool, ground; uint32_t colour; } Glow;                 /* a lamp at night. wide: cm. pool: how far it lights up the ground at this height, or 0 */
+void stage_glows(const Glow *g, int n);
 void stage_boxes(const Box *b, int n);                 /* for the pictures from now on; they have to stay */
 typedef struct { float at[3], turn, half[2]; } Shade;     /* the shadow below a car */
 void stage_shades(const Shade *q, int n);              /* the same */

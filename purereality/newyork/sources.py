@@ -30,6 +30,7 @@ SETS = {
     "bridges": ("r9cu-9r7b", "sub_code,feat_code,name,the_geom"),
     "heights": ("9uxf-ng6q", "sub_code,feat_code,elevation,the_geom"),
     "lots": ("64uk-42ks", "bbl,bldgclass,landuse,numfloors,yearbuilt"),
+    "boroughs": ("gthc-hcne", "boroname,the_geom"),
     "trees": ("uvpi-gqnh", "latitude,longitude,tree_dbh,spc_common,curb_loc"),
 }
 

@@ -10,11 +10,11 @@ typedef struct { int16_t low, high; uint16_t first; uint8_t n, style, tint, pad_
 typedef struct { uint32_t size, at; float across, up; } Face;
 typedef struct { uint32_t k, first, n, points; } Row;
 typedef struct Square_ {
-    int x, y, n, nv, nstreets, ntrees, kind; volatile int state; uint8_t *file; uint32_t bytes; pvr_ptr_t map; pvr_poly_hdr_t *h; float x0, y0, away; uint16_t bands[6];
+    int x, y, n, nv, nstreets, ntrees, kind; volatile int state; uint8_t *file; uint32_t bytes; pvr_ptr_t map; pvr_poly_hdr_t *h; float x0, y0, away, top; uint16_t bands[6];
     const int16_t *land, (*corner)[2], (*point)[3], (*way)[3], (*tree)[4]; const House *house; const uint8_t *tri; const uint16_t *band; const Street *street;
 } Square_;
 static Square_ slot[SLOTS]; static int nw, nh, nrows, ntowers; static const uint32_t (*place_)[2]; static const int16_t *low_, (*far_)[2]; static const Row *row_; static const Tower *tower_; static float x0_, y0_;
-static uint32_t roof_of[2][8]; static int dusk_; static pvr_poly_hdr_t *face, *flat, *soil, soil_flat[16], h_map, h_line; static Face *faces; static int nfaces; static file_t city_f = FILEHND_INVALID; static volatile int over_; static kthread_t *reader; static float want_[2], ahead_[2]; static int night_; int town_reads, town_us[8];
+static uint32_t roof_of[2][8]; static int dusk_; static pvr_poly_hdr_t *face, *flat, *soil, soil_flat[16], h_map, h_line, h_sea; static Face *faces; static int nfaces; static file_t city_f = FILEHND_INVALID; static volatile int over_; static kthread_t *reader; static float want_[2], ahead_[2]; static int night_; int town_reads, town_us[8];
 /* Of each front there is the day or the night in the graphics memory. At dusk the nights come one after the other, and the city lights up */
 static uint8_t lit_up[32], *face_room; static pvr_ptr_t face_at[32]; static volatile int face_job = -1, face_done; static file_t face_f; static uint32_t face_base;
 static uint32_t face_bytes(int size) { uint32_t n = 2048 + 1; for (int k = size; k > 1; k /= 2) n += k * k / 4; return (n + 31) & ~31; }
@@ -39,7 +39,7 @@ static void settled(Square_ *q) {                       /* a square that has arr
     uint8_t *small = realloc(q->file, at); if (small) q->file = small; c = (const uint16_t *)(q->file + 12);
     q->n = c[0]; q->nv = c[3]; for (int i = 0; i < 6; i++) { q->bands[i] = c[4 + i]; sum += c[4 + i]; } q->nstreets = c[10]; int nway = c[11]; q->ntrees = c[12]; q->kind = c[13];
     const uint8_t *p = q->file + 8 + 32; q->land = (const int16_t *)p; p += 52; q->house = (const House *)p; p += sizeof(House) * q->n; q->corner = (const int16_t (*)[2])p; p += 4 * nk; q->tri = p; p += (3 * ntri + 3) & ~3; q->point = (const int16_t (*)[3])p; p += (6 * q->nv + 3) & ~3; q->band = (const uint16_t *)p; p += (2 * sum + 3) & ~3; q->street = (const Street *)p; p += 16 * q->nstreets; q->way = (const int16_t (*)[3])p; p += (6 * nway + 3) & ~3; q->tree = (const int16_t (*)[4])p;
-    q->x0 = x0_ + q->x * WIDE_; q->y0 = y0_ + q->y * WIDE_; q->state = 3;
+    q->x0 = x0_ + q->x * WIDE_; q->y0 = y0_ + q->y * WIDE_; q->top = 3000; for (int i = 0; i < q->n; i++) if (q->house[i].high * UNIT > q->top) q->top = q->house[i].high * UNIT; q->state = 3;
 }
 void town_near(float x, float y, float dx, float dy) {      /* where somebody is and how fast; every now and then. Reads what will be needed */
     want_[0] = x; want_[1] = y; ahead_[0] = x + dx * 2; ahead_[1] = y + dy * 2; int cx = (int)floorf((ahead_[0] - x0_) / WIDE_), cy = (int)floorf((ahead_[1] - y0_) / WIDE_); 
@@ -158,28 +158,31 @@ static int behind_(float x, float y, float low, float high, float r) {
 }
 /* What will be drawn. The big fronts near the eye go into the small picture of hide.h first: then nothing behind them has to be drawn, neither houses nor cars */
 static float fewer = 1; static int drawn_;                /* houses smaller than this from here are left out: so many that the picture is done in time */
-static void town_sight(float ease) {
-    (void)ease; uint64_t t0 = timer_us_gettime64(); float more = drawn_ / (float)GOAL; fewer *= more > 1.03f ? 1.03f : more < .93f ? .985f : 1; fewer = fewer < .6f ? .6f : fewer > 6 ? 6 : fewer;
-    nseen_ = nready = 0; float z; static float away_[SLOTS], highest[SLOTS]; if (!place_) return;
-    for (int i = 0; i < SLOTS; i++) { Square_ *q = &slot[i]; if (q->state != 3) continue; float c[3] = { q->x0 + WIDE_ / 2, q->y0 + WIDE_ / 2, 2000 }; if (!visible(c, 22000, &z)) { if (!visible((float[3]){ c[0], c[1], 20000 }, 24000, &z)) continue; } float a = fabsf(eye[0] - c[0]) - WIDE_ / 2, b = fabsf(eye[1] - c[1]) - WIDE_ / 2; a = a < 0 ? 0 : a; b = b < 0 ? 0 : b; away_[i] = sqrtf(a * a + b * b); int k = nready++; while (k > 0 && away_[ready_[k - 1]] > away_[i]) { ready_[k] = ready_[k - 1]; k--; } ready_[k] = i; }
-    for (int k = 0; k < nready; k++) {
-        Square_ *q = &slot[ready_[k]]; q->away = away_[ready_[k]]; float low_eye = eye[2] < 1500 ? 1 : eye[2] > 7500 ? 0 : (7500 - eye[2]) / 6000, least = (.0045f + .0045f * low_eye) * fewer;       /* in the street most of it is hidden anyway */
-        int poor = 0; highest[ready_[k]] = 3000; for (int i = 0; i < q->n; i++) if (q->house[i].high * UNIT > highest[ready_[k]]) highest[ready_[k]] = q->house[i].high * UNIT; for (int i = 0; i < q->n && nseen_ < SIGHT && poor < 20; i++) {       /* the largest come first */
-            const House *o = &q->house[i]; float r = o->reach * UNIT, h = (o->high - o->low) * UNIT, c[3] = { q->x0 + o->x * UNIT, q->y0 + o->y * UNIT, (o->low + o->high) * (UNIT / 2) }, a = c[0] - eye[0], b = c[1] - eye[1], d = sqrtf(a * a + b * b) - r; if (d < 1) d = 1; if ((h < r ? h : r) < d * least && h * r < d * d * least * least * 12) { poor++; continue; } poor = 0;
-            float e = sqrtf(r * r + h * h / 4); if (!visible(c, e, &z)) continue; seen_[nseen_].d = d; seen_[nseen_].slot = ready_[k]; seen_[nseen_++].i = i;
-        }
+static void looks_for(Square_ *q, int k, float least) {
+    int poor = 0; float z; for (int i = 0; i < q->n && nseen_ < SIGHT && poor < 20; i++) {       /* the largest come first */
+        const House *o = &q->house[i]; float r = o->reach * UNIT, h = (o->high - o->low) * UNIT, c[3] = { q->x0 + o->x * UNIT, q->y0 + o->y * UNIT, (o->low + o->high) * (UNIT / 2) }, a = c[0] - eye[0], b = c[1] - eye[1], f = a * az[0] + b * az[1]; if (f < -r - h) continue;
+        float d = sqrtf(a * a + b * b) - r; if (d < 1) d = 1; if ((h < r ? h : r) < d * least && h * r < d * d * least * least * 12) { poor++; continue; } poor = 0;
+        if (!visible(c, sqrtf(r * r + h * h / 4), &z)) continue; if (veil2_on && behind_(c[0], c[1], o->low * UNIT, o->high * UNIT, r)) continue; seen_[nseen_].d = d; seen_[nseen_].slot = k; seen_[nseen_++].i = i;
     }
-    uint64_t t1 = timer_us_gettime64(); in_order(); int left = 0; veiled = veil2_on = 0; static uint8_t asked[SLOTS]; memset(asked, 0, sizeof asked); memset(veil, 0, sizeof veil);
-    for (int k = 0; k < nseen_; k++) {
-        const Square_ *q = &slot[seen_[k].slot]; const House *o = &q->house[seen_[k].i]; float cx = q->x0 + o->x * UNIT, cy = q->y0 + o->y * UNIT; if (k >= 220 && !asked[seen_[k].slot]) asked[seen_[k].slot] = behind_(q->x0 + WIDE_ / 2, q->y0 + WIDE_ / 2, -2000, highest[seen_[k].slot], WIDE_ * .72f) ? 2 : 1; if (asked[seen_[k].slot] == 2 || (veiled && behind_(cx, cy, o->low * UNIT, o->high * UNIT, o->reach * UNIT))) continue; seen_[left++] = seen_[k];
-        float h = (o->high - o->low) * UNIT; if (veiled > 190 || seen_[k].d > 45000) { if (!veil2_on) veil2_made(); continue; } if ( h < 500 || h < seen_[k].d * .06f) continue; const int16_t (*p)[2] = q->corner + o->first; float ex = (eye[0] - q->x0) / UNIT, ey = (eye[1] - q->y0) / UNIT;
+}
+/* First the houses nearby, whose fronts go into the small picture; then of each square farther away only what rises above them */
+static void town_sight(float ease) {
+    (void)ease; uint64_t t0 = timer_us_gettime64(); float more = drawn_ / (float)GOAL; fewer *= more > 1.3f ? 1.12f : more > 1.03f ? 1.03f : more < .93f ? .985f : 1; fewer = fewer < .6f ? .6f : fewer > 6 ? 6 : fewer;
+    nseen_ = nready = 0; float z; static float away_[SLOTS]; if (!place_) return;
+    for (int i = 0; i < SLOTS; i++) { Square_ *q = &slot[i]; if (q->state != 3) continue; float c[3] = { q->x0 + WIDE_ / 2, q->y0 + WIDE_ / 2, 2000 }; if (!visible(c, 22000, &z)) { if (!visible((float[3]){ c[0], c[1], 20000 }, 24000, &z)) continue; } float a = fabsf(eye[0] - c[0]) - WIDE_ / 2, b = fabsf(eye[1] - c[1]) - WIDE_ / 2; a = a < 0 ? 0 : a; b = b < 0 ? 0 : b; q->away = away_[i] = sqrtf(a * a + b * b); int k = nready++; while (k > 0 && away_[ready_[k - 1]] > away_[i]) { ready_[k] = ready_[k - 1]; k--; } ready_[k] = i; }
+    float low_eye = eye[2] < 1500 ? 1 : eye[2] > 7500 ? 0 : (7500 - eye[2]) / 6000, least = (.0045f + .0035f * low_eye) * fewer; const float beside = 15000;
+    veiled = veil2_on = 0; memset(veil, 0, sizeof veil); int k = 0; for (; k < nready && away_[ready_[k]] < beside; k++) looks_for(&slot[ready_[k]], ready_[k], least); in_order(); int left = 0, near_ones = nseen_;
+    for (int m = 0; m < near_ones; m++) {
+        const Square_ *q = &slot[seen_[m].slot]; const House *o = &q->house[seen_[m].i]; if (veiled && behind_(q->x0 + o->x * UNIT, q->y0 + o->y * UNIT, o->low * UNIT, o->high * UNIT, o->reach * UNIT)) continue; seen_[left++] = seen_[m];
+        float h = (o->high - o->low) * UNIT; if (veil2_on) continue; if (veiled > 190) { veil2_made(); continue; } if (h < 500 || h < seen_[m].d * .06f) continue; const int16_t (*p)[2] = q->corner + o->first; float ex = (eye[0] - q->x0) / UNIT, ey = (eye[1] - q->y0) / UNIT;
         for (int i = 0, j = o->n - 1; i < o->n; j = i++) { float dx = p[i][0] - p[j][0], dy = p[i][1] - p[j][1]; if ((ex - p[j][0]) * dy - (ey - p[j][1]) * dx <= 0 || dx * dx + dy * dy < 160 * 160) continue; float xa = q->x0 + p[j][0] * UNIT, ya = q->y0 + p[j][1] * UNIT, xb = q->x0 + p[i][0] * UNIT, yb = q->y0 + p[i][1] * UNIT, lo = o->low * UNIT, hi = o->high * UNIT; Wall w[2] = { { { { xa, ya, lo }, { xa, ya, hi }, { xb, yb, lo } }, 1 }, { { { xa, ya, hi }, { xb, yb, hi }, { xb, yb, lo } }, 1 } }; veiled += paint(&w[0], NULL) + paint(&w[1], NULL); }
     }
-    if (!veil2_on) veil2_made();
-    town_us[0] = t1 - t0; town_us[1] = timer_us_gettime64() - t1; town_us[2] = nseen_; town_us[3] = left; nseen_ = left;
+    if (!veil2_on) veil2_made(); nseen_ = left; town_us[2] = near_ones; uint64_t t1 = timer_us_gettime64();
+    for (; k < nready; k++) { Square_ *q = &slot[ready_[k]]; if (behind_(q->x0 + WIDE_ / 2, q->y0 + WIDE_ / 2, -2000, q->top, WIDE_ * .72f)) continue; looks_for(q, ready_[k], least); }
+    town_us[0] = t1 - t0; town_us[1] = timer_us_gettime64() - t1; town_us[3] = nseen_;
 }
 static void soils(Square_ *q) {                          /* the ground from near */
-    const float n[3] = { 0, 0, 1 }, one[3] = { 1, 1, 1 }; uint32_t c = lit_(n, 1, one); static T o[SOIL]; static float uv[3][2]; if (q->nv > SOIL) return; for (int i = 0; i < q->nv; i++) { const int16_t *p = q->point[i]; turned(&o[i], p[0], p[1], p[2]); }
+    const float n[3] = { 0, 0, 1 }, one[3] = { 1, 1, 1 }, lamp[3] = { 1.25f, 1.0f, .68f }; uint32_t c = lit_(n, 1, night_ ? lamp : one); static T o[SOIL]; static float uv[3][2]; if (q->nv > SOIL) return; for (int i = 0; i < q->nv; i++) { const int16_t *p = q->point[i]; turned(&o[i], p[0], p[1], p[2]); }
     const uint16_t *w = q->band; for (int k = 0; k < 6; k++) {
         const uint16_t *end = w + q->bands[k]; if (w == end) continue; header(&soil[k]); float e = UNIT / faces[2 * (FRONTS + FLOORS_) + k].across;
         while (w < end) {
@@ -198,20 +201,20 @@ static void sheet(const T *o, int wide, int n, float u0, float v0, float du, flo
 static void lines(const Square_ *q) {                    /* what is painted on the streets, and bridges */
     for (int k = 0; k < q->nstreets; k++) {
         const Street *w = &q->street[k]; const int16_t (*p)[3] = q->way + w->first; int up = w->way & 4, way = w->way & 3; float half = w->wide * .25f; T o[4];
-        float mx = q->x0 + p[w->n / 2][0] * UNIT - eye[0], my = q->y0 + p[w->n / 2][1] * UNIT - eye[1], d = sqrtf(mx * mx + my * my), dist = 0; if (d > (up ? 300000 : 32000)) continue;
+        float mx = q->x0 + p[w->n / 2][0] * UNIT - eye[0], my = q->y0 + p[w->n / 2][1] * UNIT - eye[1], d = sqrtf(mx * mx + my * my), dist = 0; if (d > (up ? 160000 : 32000)) continue;
         if (up) {
             const float n[3] = { 0, 0, 1 }, side_[3] = { .7f, .7f, 0 }, one[3] = { 1, 1, 1 }, grey[3] = { .62f, .62f, .6f }; uint32_t c = lit_(n, 1, one), e = lit_(side_, .8f, grey); float had[2] = { 0, 0 };
             for (int i = 0; i + 1 < w->n; i++) {
                 float dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1], l = sqrtf(dx * dx + dy * dy); if (l < 1) continue; float a = -dy / l * half, b = dx / l * half; if (!i) { had[0] = a; had[1] = b; } float na = a, nb = b; if (i + 2 < w->n) { float ex = p[i + 2][0] - p[i + 1][0], ey = p[i + 2][1] - p[i + 1][1], m = sqrtf(ex * ex + ey * ey); if (m > 1) { na = (a - ey / m * half) / 2; nb = (b + ex / m * half) / 2; } }
                 const float x[4] = { p[i][0] - had[0], p[i][0] + had[0], p[i + 1][0] - na, p[i + 1][0] + na }, y[4] = { p[i][1] - had[1], p[i][1] + had[1], p[i + 1][1] - nb, p[i + 1][1] + nb }, z[2] = { p[i][2] + 3, p[i + 1][2] + 3 }; header(&soil[ROAD_]); for (int j = 0; j < 4; j++) turned(&o[j], x[j], y[j], z[j >> 1]); wall_(o, 0, dist / 450 + l / 450, 0, 0, c, c);
                 { float u1 = half * 2 / 450, v_ = dist / 450, v2 = (dist + l) / 450; T r[4] = { o[0], o[1], o[2], o[3] }; if (r[0].z >= NEAR && r[1].z >= NEAR && r[2].z >= NEAR && r[3].z >= NEAR) { put(r[0].x, r[0].y, r[0].w, 0, v_, c, 0); put(r[1].x, r[1].y, r[1].w, u1, v_, c, 0); put(r[2].x, r[2].y, r[2].w, 0, v2, c, 0); put(r[3].x, r[3].y, r[3].w, u1, v2, c, 1); } }
-                if (d < 120000) { header(&soil[BLANKS + 3]); for (int j = 0; j < 2; j++) { T r[4]; turned(&r[0], x[j], y[j], z[0] - 55); turned(&r[1], x[j], y[j], z[0] + 45); turned(&r[2], x[j + 2], y[j + 2], z[1] - 55); turned(&r[3], x[j + 2], y[j + 2], z[1] + 45); wall_(r, 0, l / 600, .2f, 0, e, e); }
+                if (d < 45000) { header(&soil[BLANKS + 3]); for (int j = 0; j < 2; j++) { T r[4]; turned(&r[0], x[j], y[j], z[0] - 55); turned(&r[1], x[j], y[j], z[0] + 45); turned(&r[2], x[j + 2], y[j + 2], z[1] - 55); turned(&r[3], x[j + 2], y[j + 2], z[1] + 45); wall_(r, 0, l / 600, .2f, 0, e, e); }
                     { T r[4]; turned(&r[0], x[0], y[0], z[0] - 55); turned(&r[1], x[1], y[1], z[0] - 55); turned(&r[2], x[2], y[2], z[1] - 55); turned(&r[3], x[3], y[3], z[1] - 55); if (eye[2] < z[0] * UNIT) wall_(r, 0, l / 600, 1, 0, e, e); }
                     float g = on_land(q, q->x0 + p[i][0] * UNIT, q->y0 + p[i][1] * UNIT) / UNIT; if (i && z[0] - g > 200) for (int s_ = -1; s_ < 2; s_ += 2) { float px = p[i][0] + a * .7f * s_, py = p[i][1] + b * .7f * s_, t_ = 45; for (int j = 0; j < 2; j++) { T r[4]; float ux = j ? t_ : -t_, uy = t_; turned(&r[0], px - ux, py - uy, g - 50); turned(&r[1], px - ux, py - uy, z[0] - 50); turned(&r[2], px + ux, py + uy, g - 50); turned(&r[3], px + ux, py + uy, z[0] - 50); wall_(r, 0, .2f, (z[0] - g) / 600, 0, e, e); } } }
                 had[0] = na; had[1] = nb; dist += l;
             }
         }
-        if (d > 22000 || w->way & 8) continue; header(&h_line); const float n[3] = { 0, 0, 1 }, white[3] = { .95f, .95f, .92f }, yellow[3] = { .95f, .72f, .16f }; uint32_t cw = lit_(n, 1, white), cy = lit_(n, 1, yellow); int lanes = w->lanes < 1 ? 1 : w->lanes; float lw = 160, all = 0, run = 0; for (int i = 0; i + 1 < w->n; i++) { float a = p[i + 1][0] - p[i][0], b = p[i + 1][1] - p[i][1]; all += sqrtf(a * a + b * b); }
+        if (d > 22000 || w->way & 8) continue; header(&h_line); const float n[3] = { 0, 0, 1 }, white[3] = { night_ ? 1.1f : .95f, night_ ? .92f : .95f, night_ ? .66f : .92f }, yellow[3] = { .95f, .72f, .16f }; uint32_t cw = lit_(n, 1, white), cy = lit_(n, 1, yellow); int lanes = w->lanes < 1 ? 1 : w->lanes; float lw = 160, all = 0, run = 0; for (int i = 0; i + 1 < w->n; i++) { float a = p[i + 1][0] - p[i][0], b = p[i + 1][1] - p[i][1]; all += sqrtf(a * a + b * b); }
         float cut[2] = { w->way & 16 ? 620 : 0, w->way & 32 ? 620 : 0 }, lift = up ? 5 : 2;
         for (int i = 0; i + 1 < w->n; i++) {
             float dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1], l = sqrtf(dx * dx + dy * dy); if (l < 1) continue; dx /= l; dy /= l; float from = cut[0] - run, to = all - cut[1] - run, z0 = p[i][2] + lift, dz = (p[i + 1][2] - p[i][2]) / l; if (from < 0) from = 0; if (to > l) to = l;
@@ -227,9 +230,26 @@ static void lines(const Square_ *q) {                    /* what is painted on t
         }
     }
 }
+#include "marks_draw.h"
+/* The sea lies equally high everywhere. Over all of it one sheet that mirrors the sky: hardly when one looks down, almost only that far out. Land hides it where there is land */
+static void town_sea(void) {
+    enum { RINGS = 13, AROUND_ = 28 }; static const float step[RINGS] = { 0, .5f, 1.1f, 1.9f, 3, 4.8f, 7.5f, 12, 20, 36, 70, 160, 1e6f }; const float level = 100; float h = eye[2] - level; if (!place_ || h < 30) return; if (h > 30000) h = 30000;
+    static T o[2][AROUND_ + 1]; static float uv_[2][AROUND_ + 1][2]; const float wide = faces[2 * (FRONTS + FLOORS_) + 12].across, t = (timer_us_gettime64() % 600000000) * 1e-6f, su = fmodf(eye[0] / wide, 64) + t * .021f, sv = fmodf(eye[1] / wide, 64) + t * .013f; float c_[3]; for (int i = 0; i < 3; i++) c_[i] = (sky_c[1][i] * .7f + sky_c[2][i] * .3f) * 1.5f;
+    square_matrix(eye[0], eye[1]); header(&h_sea);
+    for (int r = 0; r < RINGS; r++) {
+        float far_ = h * step[r]; if (far_ > FAR) far_ = FAR; int k = r & 1; float s_ = h / sqrtf(h * h + far_ * far_), f = 1 - s_; f = f * f; f = .03f + .87f * f * f; uint32_t c = (uint32_t)(f * 255) << 24 | rgb(c_[0], c_[1], c_[2]);
+        for (int i = 0; i <= AROUND_; i++) { float a = i * 2 * PI / AROUND_, x = cosf(a) * far_, y = sinf(a) * far_; T *p = &o[k][i]; turned(p, x / UNIT, y / UNIT, level / UNIT); p->c = c; uv_[k][i][0] = su + x / wide; uv_[k][i][1] = sv + y / wide; }
+        if (r) for (int i = 0; i < AROUND_; i++) {
+            const T *q[4] = { &o[!k][i], &o[k][i], &o[!k][i + 1], &o[k][i + 1] }; const float *w[4] = { uv_[!k][i], uv_[k][i], uv_[!k][i + 1], uv_[k][i + 1] }; int in = 0; for (int j = 0; j < 4; j++) in += q[j]->z >= NEAR; if (!in) continue;
+            if (in == 4) { if ((q[0]->x < 0 && q[1]->x < 0 && q[2]->x < 0 && q[3]->x < 0) || (q[0]->x > 640 && q[1]->x > 640 && q[2]->x > 640 && q[3]->x > 640) || (q[0]->y > 480 && q[1]->y > 480 && q[2]->y > 480 && q[3]->y > 480)) continue; for (int j = 0; j < 4; j++) put(q[j]->x, q[j]->y, q[j]->w, w[j][0], w[j][1], q[j]->c, j == 3); continue; }
+            float u4[4][2]; for (int j = 0; j < 4; j++) { u4[j][0] = w[j][0]; u4[j][1] = w[j][1]; } static const uint16_t n[2][3] = { { 0, 1, 2 }, { 2, 1, 3 } }; for (int j = 0; j < 2; j++) { const T *p[3] = { q[n[j][0]], q[n[j][1]], q[n[j][2]] }; clipped(p, (const float (*)[2])u4, n[j]); }
+        }
+        if (far_ >= FAR) break;
+    }
+}
 static void town_draw(float ease) {
     uint64_t t0 = timer_us_gettime64();
-    if (!place_) return; static int been; night_ = dark > .45f; const float n[3] = { 0, 0, 1 }, one[3] = { 1, 1, 1 }, dim_[3] = { .8f, .8f, .84f }; shade_of[0] = lit_(n, 1, one); shade_of[1] = lit_(n, .7f, dim_); shade_of[2] = lit_(n, .95f, one); been++; dusk_ = night_; static const float tar[8][3] = { { .95f, .94f, .92f }, { .62f, .60f, .58f }, { .74f, .68f, .62f }, { .50f, .50f, .52f }, { 1.15f, 1.15f, 1.16f }, { .80f, .78f, .74f }, { .60f, .50f, .44f }, { .70f, .72f, .74f } }; for (int k = 0; k < 2; k++) for (int j = 0; j < 8; j++) roof_of[k][j] = lit_(n, k ? .8f : 1, tar[j]);
+    if (!place_) return; static int been; night_ = dark > .45f; const float n[3] = { 0, 0, 1 }, one[3] = { 1, 1, 1 }, dim_[3] = { .8f, .8f, .84f }; static const float lamp[3] = { 1.2f, 1.0f, .74f }; shade_of[0] = lit_(n, 1, night_ ? lamp : one); shade_of[1] = lit_(n, .7f, dim_); shade_of[2] = lit_(n, .95f, one); been++; dusk_ = night_; static const float tar[8][3] = { { .95f, .94f, .92f }, { .62f, .60f, .58f }, { .74f, .68f, .62f }, { .50f, .50f, .52f }, { 1.15f, 1.15f, 1.16f }, { .80f, .78f, .74f }, { .60f, .50f, .44f }, { .70f, .72f, .74f } }; for (int k = 0; k < 2; k++) for (int j = 0; j < 8; j++) roof_of[k][j] = lit_(n, k ? .8f : 1, tar[j]);
     static T net[25]; const float far_sheet = eye[2] > 12000 ? 9000 : 17000;
     for (int k = 0; k < nready; k++) { Square_ *q = &slot[ready_[k]]; if (q->away > 5000 && behind_(q->x0 + WIDE_ / 2, q->y0 + WIDE_ / 2, -1000, q->land[12] * UNIT + 300, WIDE_ * .72f)) continue; square_matrix(q->x0, q->y0); if (q->away < far_sheet) { soils(q); } else { for (int j = 0; j < 25; j++) turned(&net[j], j % 5 * 3200, j / 5 * 3200, q->land[j]); header(q->h); if (q->away > 90000) { for (int j = 1; j < 9; j++) net[j] = net[j / 3 * 10 + j % 3 * 2]; sheet(net, 3, 3, 0, 0, .5f, .5f, shade_of[0]); } else sheet(net, 5, 5, 0, 0, .25f, .25f, shade_of[0]); } }
     for (int k = 0; k < nready; k++) { Square_ *q = &slot[ready_[k]]; if (q->nstreets) { square_matrix(q->x0, q->y0); lines(q); } }
@@ -242,11 +262,11 @@ static void town_draw(float ease) {
         int in = x >= 0 && y >= 0 && x < nw && y < nh, k = y * nw + x; if (in && here_[k >> 3] >> (k & 7) & 1) continue; float c[3] = { x0_ + (x + .5f) * WIDE_, y0_ + (y + .5f) * WIDE_, 1000 }; if (!visible(c, 19000, &z)) continue; if (!begun) { header(&h_map); begun = 1; }
         T o[4]; float u[2], v[2]; for (int j = 0; j < 4; j++) { int a = x + (j & 1), b = y + (j >> 1), a_ = a < 0 ? 0 : a > nw ? nw : a, b_ = b < 0 ? 0 : b > nh ? nh : b; u[j & 1] = (float)a_ / nw; v[j >> 1] = (float)b_ / nh; square_matrix(x0_ + a * WIDE_, y0_ + b * WIDE_); turned(&o[j], 0, 0, low_[b_ * (nw + 1) + a_]); } sheet(o, 2, 2, u[0], v[0], u[1] - u[0], v[1] - v[0], shade_of[0]);
     }
-    static float rare = 1; static int towers_; more = towers_ / 5500.f; rare *= more > 1.03f ? 1.03f : more < .9f ? .985f : 1; rare = rare < .5f ? .5f : rare > 8 ? 8 : rare; int had = stage_vertices; float least = .008f * rare; for (int i = 0; i < nrows; i++) {
+    static float rare = 1; static int towers_; more = towers_ / 5500.f; rare *= more > 1.4f ? 1.25f : more > 1.03f ? 1.03f : more < .9f ? .985f : 1; rare = rare < .5f ? .5f : rare > 8 ? 8 : rare; int had = stage_vertices; float least = .008f * rare; for (int i = 0; i < nrows; i++) {
         int k = row_[i].k, x = k % nw, y = k / nw; if (here_[k >> 3] >> (k & 7) & 1) continue; float c[3] = { x0_ + (x + .5f) * WIDE_, y0_ + (y + .5f) * WIDE_, 12000 }; if (!visible(c, 30000, &z) || (veiled && behind_(c[0], c[1], -1000, tower_[row_[i].first].high * UNIT, WIDE_ * .72f))) continue; square_matrix(x0_ + x * WIDE_, y0_ + y * WIDE_); float ax_ = (eye[0] - x0_ - x * WIDE_) / UNIT, ay_ = (eye[1] - y0_ - y * WIDE_) / UNIT, d = sqrtf((c[0] - eye[0]) * (c[0] - eye[0]) + (c[1] - eye[1]) * (c[1] - eye[1]));
         const Tower *t_ = tower_ + row_[i].first; for (uint32_t j = 0; j < row_[i].n && stage_vertices < TOWN_MOST + 6000; j++, t_++) { if ((t_->high - t_->low) * UNIT < d * least) break; if (veiled) { const int16_t *a = far_[row_[i].points + t_->first]; if (behind_(x0_ + x * WIDE_ + a[0] * UNIT, y0_ + y * WIDE_ + a[1] * UNIT, t_->low * UNIT, t_->high * UNIT, 1500)) continue; } static const uint8_t roof[6] = { 1, 0, 2, 0, 2, 3 }; far_house(far_ + row_[i].points + t_->first, t_->n, t_->low, t_->high, t_->style, t_->tint, t_->n == 4 ? roof : NULL, 2, 0, ax_, ay_, eye[2] / UNIT); }
     }
-    towers_ = stage_vertices - had; town_us[7] = towers_;
+    towers_ = stage_vertices - had; town_us[7] = towers_; marks_draw();
     town_us[5] = timer_us_gettime64() - t0;
 }
 const char *town_open(const uint8_t *index, const char *squares, const char *pictures) {     /* after stage_init */
@@ -256,8 +276,8 @@ const char *town_open(const uint8_t *index, const char *squares, const char *pic
     pvr_set_pal_format(PVR_PAL_RGB565); for (int i = 0; i < 16; i++) pvr_set_pal_entry(i, pal[i]); face = memalign(32, 2 * (FRONTS + FLOORS_) * sizeof *face); flat = face + FRONTS + FLOORS_; soil = memalign(32, 16 * sizeof *soil); seen_ = malloc(SIGHT * sizeof *seen_); face_room = memalign(32, 96 * 1024); uint8_t *b = memalign(32, 400 * 1024); if (!b || !face || !soil || !seen_ || !face_room) return "out of memory"; const int all = 2 * (FRONTS + FLOORS_);
     for (int i = 0; i < nfaces; i++) {
         if (i < all && i & 1) continue; const Face *q = &faces[i]; uint32_t n = face_bytes(q->size); pvr_ptr_t x = pvr_mem_malloc(n); if (!x) return "the fronts do not fit"; fs_seek(f, face_base + q->at, SEEK_SET); if (fs_read(f, b, n) < (ssize_t)n - 32) return "a file on the disc is not readable"; pvr_txr_load(b, x, n); if (i < all) face_at[i / 2] = x;
-        pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE, q->size, q->size, x, PVR_FILTER_BILINEAR); c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.mipmap_bias = PVR_MIPBIAS_0_75; c.txr.env = PVR_TXRENV_MODULATE; c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; pvr_poly_compile(i < all ? &face[i >> 1] : i < all + 11 ? &soil[i - all] : &h_map, &c); c.gen.shading = PVR_SHADE_FLAT; if (i < all + 11) pvr_poly_compile(i < all ? &flat[i >> 1] : &soil_flat[i - all], &c);
+        pvr_poly_cxt_t c; pvr_poly_cxt_txr(&c, i == all + 12 ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE, q->size, q->size, x, PVR_FILTER_BILINEAR); c.txr.mipmap = PVR_MIPMAP_ENABLE; c.txr.mipmap_bias = PVR_MIPBIAS_0_75; c.txr.env = PVR_TXRENV_MODULATE; c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; if (i == all + 12) { c.txr.env = PVR_TXRENV_MODULATEALPHA; c.depth.write = PVR_DEPTHWRITE_DISABLE; } pvr_poly_compile(i < all ? &face[i >> 1] : i < all + 11 ? &soil[i - all] : i == all + 11 ? &h_map : &h_sea, &c); c.gen.shading = PVR_SHADE_FLAT; if (i < all + 11) pvr_poly_compile(i < all ? &flat[i >> 1] : &soil_flat[i - all], &c);
     }
-    free(b); pvr_poly_cxt_t c; pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; pvr_poly_compile(&h_line, &c);
-    city_f = fs_open(squares, O_RDONLY); if (city_f == FILEHND_INVALID) return "the city is missing on the disc"; place_ = pl; reader = thd_create(0, reading, NULL); return NULL;
+    free(b); if (nfaces < all + 13) return "the water is missing on the disc"; pvr_poly_cxt_t c; pvr_poly_cxt_col(&c, PVR_LIST_OP_POLY); c.gen.culling = PVR_CULLING_NONE; c.gen.fog_type = PVR_FOG_TABLE; pvr_poly_compile(&h_line, &c);
+    city_f = fs_open(squares, O_RDONLY); if (city_f == FILEHND_INVALID) return "the city is missing on the disc"; place_ = pl; reader = thd_create(0, reading, NULL); return marks_open("/cd/MARKS.DAT");
 }

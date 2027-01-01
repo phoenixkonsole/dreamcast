@@ -42,15 +42,19 @@ static void band(const T *t, const float (*uv)[2], const uint32_t *l, const uint
     sq = (pvr_vertex_t *)o; stage_vertices += n;
 }
 
+static uint32_t between(uint32_t a, uint32_t b, float f) {
+    if (a == b) return a;
+    uint32_t c = 0; for (int i = 0; i < 32; i += 8) { int x = a >> i & 255, y = b >> i & 255; c |= (uint32_t)(x + (y - x) * f) << i; } return c;
+}
 static void clipped(const T *const *p, const float (*uv)[2], const uint16_t *i) {       /* a triangle that reaches behind the camera */
-    float q[4][5]; uint32_t c = p[0]->c; int m = 0;
+    float q[4][5]; uint32_t c[4]; int m = 0;
     for (int k = 0; k < 3; k++) {
         const T *a = p[k], *b = p[(k + 1) % 3]; const float *u = uv[i[k]], *v = uv[i[(k + 1) % 3]]; int in = a->z >= NEAR, on = b->z >= NEAR;
         float ax_ = in ? (a->x - 320) * a->z : a->x, ay_ = in ? (240 - a->y) * a->z : a->y, bx = on ? (b->x - 320) * b->z : b->x, by = on ? (240 - b->y) * b->z : b->y;
-        if (in) { q[m][0] = ax_; q[m][1] = ay_; q[m][2] = a->z; q[m][3] = u[0]; q[m++][4] = u[1]; }
-        if (in != on) { float f = (NEAR - a->z) / (b->z - a->z); q[m][0] = ax_ + (bx - ax_) * f; q[m][1] = ay_ + (by - ay_) * f; q[m][2] = NEAR; q[m][3] = u[0] + (v[0] - u[0]) * f; q[m++][4] = u[1] + (v[1] - u[1]) * f; }
+        if (in) { c[m] = a->c; q[m][0] = ax_; q[m][1] = ay_; q[m][2] = a->z; q[m][3] = u[0]; q[m++][4] = u[1]; }
+        if (in != on) { float f = (NEAR - a->z) / (b->z - a->z); c[m] = between(a->c, b->c, f); q[m][0] = ax_ + (bx - ax_) * f; q[m][1] = ay_ + (by - ay_) * f; q[m][2] = NEAR; q[m][3] = u[0] + (v[0] - u[0]) * f; q[m++][4] = u[1] + (v[1] - u[1]) * f; }
     }
-    static const int order[2][4] = { { 0, 1, 2, 0 }, { 0, 1, 3, 2 } }; for (int k = 0; k < m; k++) { float *a = q[order[m == 4][k]], w = 1 / a[2]; put(320 + a[0] * w, 240 - a[1] * w, w, a[3], a[4], c, k == m - 1); }
+    static const int order[2][4] = { { 0, 1, 2, 0 }, { 0, 1, 3, 2 } }; for (int k = 0; k < m; k++) { int o = order[m == 4][k]; float *a = q[o], w = 1 / a[2]; put(320 + a[0] * w, 240 - a[1] * w, w, a[3], a[4], c[o], k == m - 1); }
 }
 /* what shines shows what is around it: the sky of this hour, a dark line where trees and houses would be, and the street. In steps from straight down to straight up */
 static uint32_t around[65][3]; static float shine_out[3][3]; static float shine_at[3], shine_up[3], shine_sun[3];
@@ -158,7 +162,12 @@ static int visible(const float *c, float r, float *far) {
 #endif
 static uint8_t behind[PEOPLE];
 static void sky(void) {
-    static const float el[5] = { -1.5f, .0f, .12f, .5f, 1.5f }; header(&h_sky);
+#ifdef TOWN
+    static const float el[5] = { -.3f, .0f, .12f, .5f, 1.5f };     /* the land does not reach as far as the horizon */
+#else
+    static const float el[5] = { -1.5f, .0f, .12f, .5f, 1.5f };
+#endif
+    header(&h_sky);
     for (int j = 0; j < 4; j++) for (int i = 0; i < 24; i++) { float o[4][3]; int ok = 1; for (int k = 0; k < 4; k++) { float a = (i + (k & 1)) * PI / 12, e = el[j + (k > 1)], d[3] = { 9500 * cosf(a) * cosf(e), 9500 * sinf(a) * cosf(e), 9500 * sinf(e) }; o[k][0] = dot(d, ax) * zoom; o[k][1] = dot(d, ay) * zoom; o[k][2] = dot(d, az); ok &= o[k][2] > 200; } if (ok) for (int k = 0; k < 4; k++) { float w = 1 / o[k][2]; const float *q = sky_c[j + (k > 1)]; put(320 + o[k][0] * w, 240 - o[k][1] * w, w * .01f, 0, 0, 0xff000000 | rgb(q[0], q[1], q[2]), k == 3); } }
 }
 static void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t c) { put(x0, y1, 10, u0, v1, c, 0); put(x0, y0, 10, u0, v0, c, 0); put(x1, y1, 10, u1, v1, c, 0); put(x1, y0, 10, u1, v0, c, 1); }
@@ -219,6 +228,17 @@ static void beams(void) {
     }
 }
 void stage_boxes(const Box *b, int n) { box = b; nbox = n; }
+static const Glow *glow_; static int nglow; void stage_glows(const Glow *g, int n) { glow_ = g; nglow = n; }
+static void glows(void) {
+    if (!nglow || dark < .1f) return; header(&h_glow); float o[9][3];
+    for (int i = 0; i < nglow; i++) {
+        const Glow *g = &glow_[i]; uint32_t none = g->colour & 0xffffff, c = (uint32_t)(dark * 230) << 24 | none; if (!seen(g->at, o[8]) || o[8][0] < -60 || o[8][0] > 700) goto pool; float w = g->wide * zoom * o[8][2], z = o[8][2] * 1.03f; if (w < 1.3f) w = 1.3f;
+        if (w < 3) { put(o[8][0] - w, o[8][1] + w, z, 0, 0, c, 0); put(o[8][0] - w, o[8][1] - w, z, 0, 0, c, 0); put(o[8][0] + w, o[8][1] + w, z, 0, 0, c, 0); put(o[8][0] + w, o[8][1] - w, z, 0, 0, c, 1); }
+        else { if (w > 90) w = 90; for (int j = 0; j < 6; j++) { put(o[8][0], o[8][1], z, 0, 0, c, 0); for (int e = 0; e < 2; e++) put(o[8][0] + w * cosf((j + e) * PI / 3), o[8][1] + w * sinf((j + e) * PI / 3), z, 0, 0, none, e); } }
+        pool: if (g->pool <= 0) continue; float m[3] = { g->at[0], g->at[1], g->ground + 4 }; int ok = seen(m, o[8]); for (int j = 0; j < 8 && ok; j++) { float p[3] = { m[0] + g->pool * cosf(j * PI / 4), m[1] + g->pool * sinf(j * PI / 4), m[2] }; ok = seen(p, o[j]); } if (!ok) continue; c = (uint32_t)(dark * 90) << 24 | none;
+        for (int j = 0; j < 8; j++) { const float *a = o[8], *b = o[j], *e = o[(j + 1) & 7]; put(a[0], a[1], a[2] * 1.003f, 0, 0, c, 0); put(b[0], b[1], b[2] * 1.003f, 0, 0, none, 0); put(e[0], e[1], e[2] * 1.003f, 0, 0, none, 1); }
+    }
+}
 static void boxes(void) {
     static const uint8_t side[6][4] = { { 0, 1, 2, 3 }, { 5, 4, 7, 6 }, { 4, 0, 6, 2 }, { 1, 5, 3, 7 }, { 2, 3, 6, 7 }, { 4, 5, 0, 1 } }; static const float to[6][3] = { { 0, -1, 0 }, { 0, 1, 0 }, { -1, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }; if (nbox) header(&h_box);
     for (int i = 0; i < nbox; i++) {
@@ -307,7 +327,11 @@ void stage_draw(Person *p, int n, void (*over)(void)) {
 #ifdef TOWN
         if (!list) { int had = stage_vertices; town_draw(ease); stage_cost[3] += stage_vertices - had; }
 #endif
-        if (!list) boxes(); if (list == 1) meadows(ease); if (list == 2) { shades(); lamps(); sparks_(); beams(); }
+        if (!list) boxes(); if (list == 1) meadows(ease); if (list == 2) {
+#ifdef TOWN
+            town_sea();
+#endif
+            shades(); lamps(); glows(); sparks_(); beams(); }
         if (list == 2 && over) over();
         pvr_list_finish();
     }
@@ -328,7 +352,11 @@ void stage_hour(float h) {                              /* sun, sky and fog as t
     for (int j = 0; j < 5; j++) for (int k = 0; k < 3; k++) { float c = night[j][k] + (sky_day[j][k] * (FAR > 20000 ? .80f - .03f * k : 1) - night[j][k]) * day; sky_c[j][k] = c + (dusk[j][k] - c) * red * .8f; }
     const float sun[3] = { (.20f + .46f * day) * (1 + .15f * red), (.23f + .41f * day) * (1 - .10f * red), (.34f + .26f * day) * (1 - .32f * red) }, all[3] = { .30f + .20f * day, .34f + .18f * day, .46f + .09f * day };
     memcpy(all_, all, 12); memcpy(sun_, sun, 12); dark = 1 - soft(5.4f, 6.8f, h) * (1 - soft(18.4f, 19.8f, h)); if (!fresh || h == 12) fresh = s->nmaterials;
-    surroundings(); for (int k = 0; k < 3; k++) { mirror_tint[k] = sky_c[1][k] / sky_day[1][k]; if (mirror_tint[k] > 1) mirror_tint[k] = 1; } pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]); pvr_fog_table_linear(s->haze[0], s->haze[1]);
+    surroundings(); for (int k = 0; k < 3; k++) { mirror_tint[k] = sky_c[1][k] / sky_day[1][k]; if (mirror_tint[k] > 1) mirror_tint[k] = 1; } pvr_fog_table_color(1, sky_c[1][0], sky_c[1][1], sky_c[1][2]);
+#ifdef TOWN
+    pvr_set_bg_color(sky_c[1][0] * .5f, sky_c[1][1] * .52f, sky_c[1][2] * .55f);      /* what shows through hair cracks far away */
+#endif
+    pvr_fog_table_linear(s->haze[0], s->haze[1]);
 }
 const uint8_t *(*stage_fetch)(const uint8_t *data, uint32_t bytes);
 const char *stage_init(Scene *scene, const uint8_t *font) {
