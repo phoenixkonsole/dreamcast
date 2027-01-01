@@ -23,6 +23,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
+| [Nintendo DS](#nintendo-ds) | your games for the Nintendo DS: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
@@ -424,6 +425,21 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### Nintendo DS
+
+An emulator for games of the Nintendo DS, without BIOS or firmware. Give it a game (`.nds`), a ZIP or a folder with them. With more than one game
+the disc starts with a list. In the creator you choose which ones go onto the disc.
+
+What runs and how fast, measured in Flycast only, is in [nds/README.md](../../nds/README.md) (German). Only pass on discs with games that you may
+pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_GAME --nds OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --nds OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C nds creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -603,6 +619,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
+| [Nintendo DS](#nintendo-ds-1) | deine Spiele für den Nintendo DS: eines, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
@@ -1011,6 +1028,21 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### Nintendo DS
+
+Ein Emulator für Spiele des Nintendo DS, ohne BIOS und Firmware. Gib ihm ein Spiel (`.nds`), eine ZIP-Datei oder einen Ordner damit. Bei mehreren
+Spielen beginnt die Disc mit einer Liste. Welche auf die Disc kommen, wählst du im Creator.
+
+Was läuft und wie schnell, nur in Flycast gemessen, steht in [nds/README.md](../../nds/README.md). Gib nur Discs mit Spielen weiter, die du
+weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_SPIEL --nds ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --nds ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C nds creator`.
 
 ### Sodium Nights
 

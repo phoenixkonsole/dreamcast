@@ -448,7 +448,7 @@ void jit_fault(u32 *x) {
 		if (a.load) { u32 v = mem_read(c, (at - c->bias) & ~3u, 2); R[a.m] += 4; R[a.n] = v; if (a.n == 2) x[21] = v; } else mem_write(c, (at - c->bias) & ~3u, R[a.n], 2);
 		static u32 last; static int times; Block *b = NULL; if (last == pc) times++; else times = 0; last = pc; static u8 count[256]; if (++count[pc >> 1 & 255] < 12) { R[12] = c->left; return; } count[pc >> 1 & 255] = 0;
 		for (int i = nblocks - 1; i > 0; i--) if (pc >= (u32)(uintptr_t)blocks[i].code && (!b || blocks[i].code > b->code)) b = &blocks[i];
-		if (b && !b->dead) { Op q; u32 w = 0; for (int k = 0; k < b->parts; k++) { u32 g = b->at[k * 2], e = g + b->at[k * 2 + 1]; while (g < e) { int n = fetch(c, g, b->key & 1, &q); if (!n) break; if (q.kind == K_LDM) { for (int i = ((g | (b->key & 1)) >> 1) & 255, z = 0; z < 4; z++, i = (i + 1) & 255) if (!slow_key[i] || z == 3) { slow_key[i] = (g | (b->key & 1)) | 1u << 31; break; } w++; } g += n; } } if (w) kill(b); }
+		if (b && !b->dead) { Op q; u32 w = 0; for (int k = 0; k < b->parts; k++) { u32 g = b->at[k * 2], e = g + b->at[k * 2 + 1]; while (g < e) { int n = fetch(c, g, b->key & 1, &q); if (!n) break; if (is_slow(g | (b->key & 1))) w++;       /* known from another block */ else if (q.kind == K_LDM) { for (int i = ((g | (b->key & 1)) >> 1) & 255, z = 0; z < 4; z++, i = (i + 1) & 255) if (!slow_key[i] || z == 3) { slow_key[i] = (g | (b->key & 1)) | 1u << 31; break; } w++; } g += n; } } if (w) kill(b); }
 		R[12] = c->left; return; }
 	if (a.load) { u32 v = a.size == 2 ? s_r32(at, c) : a.size ? s_r16(at, c) : s_r8(at, c); R[a.n] = v; if (a.n == 2) x[21] = v; } else { u32 v = R[a.n]; if (a.size == 2) s_w32(at, c, v); else if (a.size) s_w16(at, c, v); else s_w8(at, c, v); }
 	R[12] = c->left;

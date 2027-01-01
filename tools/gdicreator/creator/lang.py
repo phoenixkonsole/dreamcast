@@ -37,6 +37,19 @@ GERMAN = {
     "{} is left out: {}.": "{} bleibt weg: {}.",
     "{}: there is no room for its music on this disc.": "{}: Für seine Musik ist auf dieser Disc kein Platz.",
     # Nintendon't
+    "Games of the Nintendo DS on the Dreamcast": "Spiele für den Nintendo DS auf der Dreamcast",
+    "An emulator with a recompiler for both processors, pictures by the PowerVR and sound by the AICA. It needs no BIOS and no firmware. "
+    "Put one game or a folder full of them on the disc: with several there is a menu. The pen is the stick, or a mouse. "
+    "Simple games come near full speed, those with much 3D do not: pictures are left out first, then it gets slower. Saved games go to the VMU "
+    "if they are small enough. Games themselves do not come along.":
+        "Ein Emulator mit Recompiler für beide Prozessoren, mit Bild vom PowerVR und Ton vom AICA. Er braucht weder BIOS noch Firmware. "
+        "Ein Spiel oder ein ganzer Ordner kommt auf die Disc: Bei mehreren gibt es ein Menü. Der Stift ist der Stick oder eine Maus. "
+        "Einfache Spiele erreichen fast volles Tempo, solche mit viel 3D nicht: Erst werden Bilder ausgelassen, dann wird es langsamer. "
+        "Spielstände kommen auf die VMU, wenn sie klein genug sind. Spiele sind nicht dabei.",
+    "Folder with your games for the Nintendo DS: .nds or .zip": "Ordner mit deinen Spielen für den Nintendo DS: .nds oder .zip",
+    "No game of the Nintendo DS was found here. It can be a file ending in NDS, a ZIP file, or a folder with such files.":
+        "Hier wurde kein Spiel für den Nintendo DS gefunden. Möglich sind Dateien mit der Endung NDS, eine ZIP-Datei oder ein Ordner damit.",
+    "Nintendo DS game: {}": "Nintendo-DS-Spiel: {}",
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
     "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "

@@ -1,6 +1,7 @@
 """Checks a finished program without game data: gdicreator --selftest"""
 
 import os
+import struct
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
@@ -171,6 +172,11 @@ def run():
         with open(os.path.join(tmp, "test.z64"), "wb") as f:
             f.write(b"\x80\x37\x12\x40" + bytes(8188))
         assert len(nintendont.build(os.path.join(tmp, "test.z64"), os.path.join(tmp, "nintendont"))) == 2
+        with open(os.path.join(tmp, "test.nds"), "wb") as f:
+            head = bytearray(0x160)
+            struct.pack_into("<8I", head, 0x20, 0x200, 0x02000000, 0x02000000, 512, 0x400, 0x02380000, 0x02380000, 512)
+            f.write((head[:0x15E] + nds.crc16(head[:0x15E]).to_bytes(2, "little")).ljust(4096, b"\0"))
+        assert len(nds.build(os.path.join(tmp, "test.nds"), os.path.join(tmp, "nds"))) == 2
         assert len(neogeo.build("", os.path.join(tmp, "neogeo"))) == 2
         with open(os.path.join(tmp, "test.neo"), "wb") as f:        # its graphics go through neotiles.wasm
             f.write((b"NEO\1" + (131072).to_bytes(4, "little") * 3 + bytes(8) + (262144).to_bytes(4, "little")).ljust(4096, b"\0")

@@ -198,7 +198,7 @@ static void bak_end(void) {                         /* the chip is let go */
 	int n = bak.n, c = bak.b[0]; bak.n = 0; if (!n) return; if (c == 6) bak.may = 1; else if (c == 4 || c == 1) bak.may = 0;
 	if (c != 2 && c != 3 && c != 10 && c != 11 && c != 0xD8 && c != 0xDB) return; if (!bak.kind && save_size) bak.kind = save_size <= 512 ? 1 : save_size <= 65536 ? 2 : 3;
 	if (!bak.kind && n > 2 && n < 6 && c == 3) bak.kind = n - 2;      /* the first question is for a single byte */
-	if (!bak.kind && n > 8 && (n - 1) & 3 && c < 12) bak.kind = (n - 1) & 3; if (!bak.kind && c > 11) bak.kind = 3; if (c == 3 || (c == 11 && bak.kind != 1) || !bak.kind || !bak.may) return;
+	if (!bak.kind && n > 8 && (n - 1) & 3 && c < 12) bak.kind = (n - 1) & 3; if (!bak.kind && c > 11) bak.kind = 3; if (c == 3 || c == 11 || !bak.kind || !bak.may) return;
 	u32 a = 0; for (int i = 0; i < bak.kind; i++) a = a << 8 | bak.b[1 + i]; if (bak.kind == 1 && c > 9) a |= 256; int len = n - 1 - bak.kind; if (len > 264 - 1 - bak.kind) len = 264 - 1 - bak.kind;
 	if (c > 11) { len = c == 0xD8 ? 65536 : 256; a &= ~(len - 1); if (!bak_room(a + len)) return; memset(save_data + a, 0xFF, len); }
 	else { if (len <= 0) return; u32 page = bak.kind == 1 ? 16 : bak.kind == 2 ? 128 : 256; if (!bak_room(a + len)) return; for (int i = 0; i < len; i++) save_data[(a & ~(page - 1)) | ((a + i) & (page - 1))] = bak.b[1 + bak.kind + i]; }
