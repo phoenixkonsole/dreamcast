@@ -221,10 +221,10 @@ static u32 answer(u32 a) { if (a < 0xA15180) return mars_comm[a >> 1 & 7]; beam 
 static struct Poll { u32 at, was; int last, by, times, waited, since, loop, habit; } polls[16];      /* since: when it got this value. loop: the time between two questions when waiting was right the last time, habit: how often it was */
 #define POLLS(a) (polls + ((a) >> 1 & 7) + ((a) >> 4 & 8))
 #define LEAST (mars_clock < 160 ? 240 : 120)         /* who is slow does not answer sooner for being asked more often */
-static int row; static u32 row_at;               /* so many questions for the same with the same answer, one soon after the other and nothing in between: some loops ask several times in each round */
+static int burst, row; static u32 row_at;               /* so many questions for the same with the same answer, one soon after the other and nothing in between: some loops ask several times in each round */
 static u32 polled(u32 a) {
 	struct Poll *q = POLLS(a); int now = (int)main_time(), d = now - q->last; u32 v = answer(a);
-	if (a == row_at && a == q->at && v == q->was && d > 0 && d < 480) row++; else row = 0; row_at = a;
+	burst = 0; if (a == row_at && a == q->at && v == q->was && d > 0 && d < 480) row++; else row = 0; row_at = a;
 	if (row > 16 && q->times < 6) { q->times = 6; q->by = d; }
 	if (q->habit > 2 && q->times < 6 && d == q->loop && a == q->at && v == q->was && d < 200) { q->times = 6; q->by = d; }
 	if (a == q->at && v == q->was && (d > 0 && d < 480 && (d == q->by || q->times > 6) || q->times > 6 && d > -1464 && d < 1464)) {      /* a line that was too long makes the time jump */
@@ -263,8 +263,10 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	if (a >= 0xA15200) { m.cram[a >> 1 & 255] = v; return; }
 	if (a >= 0xA15180) { if (keep && (a & 14) != 8) v |= vdp_reg(a) & keep; vdp_reg_write(a, v); return; }
 	int r = a & 0x3E; row = 0;
-	/* many words in a row: the SH-2 need not catch up for each, unless one of them takes the place of what nobody has seen yet */
-	if (!(POLL && m.booted && (r == 2 || r >= 0x20 && r < 0x30 && !(fresh >> (r >> 1 & 7) & 1)) && (int)(main_time() - m.now) < 400)) mars_sync();
+	/* many words in a row: the SH-2 catch up for the first only, unless another one takes the place of what nobody has seen yet. Not for any word: what an
+	 * SH-2 has still to write would come on top of what is newer */
+	int next = burst; burst = m.booted && r >= 0x20 && r < 0x30;
+	if (!(POLL && next && m.booted && (r == 2 || r >= 0x20 && r < 0x30 && !(fresh >> (r >> 1 & 7) & 1)) && (int)(main_time() - m.now) < 300)) mars_sync();
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
