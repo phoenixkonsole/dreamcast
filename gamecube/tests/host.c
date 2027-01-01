@@ -1,13 +1,23 @@
 /* The GameCube on a PC, for tests: draws with the processor, writes pictures and the sound.
  *   host GAME.dol|DISC.iso [-n pictures] [-s 60,120] [-o folder] [-k "60:start 90-120:a"] [-w sound.raw] [-v]
  * (c) 2027 Pascal Papara. GPL v3 or later. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include "../sys/gc.h"
 #include "../sys/gx.h"
+#ifdef JIT
+#include <signal.h>
+#include <ucontext.h>
+int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
+void jit_flush_icache(void *a, u32 n) { __builtin___clear_cache(a, (char *)a + n); }
+void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
+static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
+#endif
 static int verbose; static FILE *sound; static u64 peak;
 void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); fflush(stdout); }
 int ram_there(u32 a) { (void)a; return 1; }
@@ -83,7 +93,7 @@ int main(int n, char **v) {
 	for (int i = 1; i < n; i++) if (!strcmp(v[i], "-n")) most = atoi(v[++i]); else if (!strcmp(v[i], "-s")) shots = v[++i]; else if (!strcmp(v[i], "-o")) out = v[++i]; else if (!strcmp(v[i], "-k")) k = v[++i]; else if (!strcmp(v[i], "-w")) sound = fopen(v[++i], "wb"); else if (!strcmp(v[i], "-c")) cpu_cost = atoi(v[++i]); else if (!strcmp(v[i], "-d")) { sdf = fopen(v[++i], "rb"); if (!sdf) return 1; fseek(sdf, 0, SEEK_END); sd_blocks = ftell(sdf) / 512; sd_read = sd_get; sd_write = sd_put; } else if (!strcmp(v[i], "-v")) verbose = 1; else name = v[i];
 	if (!name) return 1;
 #ifdef JIT
-	int jit_start(void); ram = mmap((void *)0x10000000, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0); if (mremap(ram, 0, RAM_SIZE, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)0x50000000) == MAP_FAILED) { perror("mremap"); return 1; } if (jit_start()) { puts("no jit"); return 1; }
+	int fd = memfd_create("ram", 0); if (fd < 0 || ftruncate(fd, RAM_SIZE)) return 1; ram = mmap((void *)0x10000000, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0); if (mmap((void *)0x50000000, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) { perror("mmap"); return 1; } struct sigaction sa = { .sa_sigaction = segv, .sa_flags = SA_SIGINFO | SA_NODEFER }; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); sigaction(SIGILL, &sa, NULL); if (jit_start()) { puts("no jit"); return 1; }
 #else
 	ram = calloc(RAM_SIZE + 64, 1);
 #endif
@@ -103,5 +113,8 @@ int main(int n, char **v) {
 		}
 		(void)was;
 	}
+#ifdef JIT
+	printf("jit: %u blocks, %u flushes, %u faults, %u changes of kind, %u variants, %u steps\n", jit_stats.blocks, jit_stats.flushes, jit_stats.faults, jit_stats.retags, jit_stats.variants, jit_stats.steps);
+#endif
 	printf("end: pc %08x, pictures %u\n", cpu.pc, gx_picture); return 0;
 }

@@ -11,5 +11,5 @@ sh4: $(OUT)/host-sh4 $(OUT)/jit-sh4
 $(OUT)/host-sh4: host.c $(SRC) ../sys/jit.c ../sys/jit_asm.S $(wildcard ../sys/*.h) Makefile
 	$(SH4) -o $@ host.c $(SRC) ../sys/jit.c ../sys/jit_asm.S -lm
 $(OUT)/jit-sh4: jit.c $(SRC) ../sys/jit.c ../sys/jit_asm.S $(wildcard ../sys/*.h) Makefile
-	$(SH4) -o $@ jit.c $(SRC) ../sys/jit.c ../sys/jit_asm.S -lm
+	$(SH4) -DCHECK -o $@ jit.c $(SRC) ../sys/jit.c ../sys/jit_asm.S -lm
 .PHONY: all sh4

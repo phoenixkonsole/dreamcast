@@ -85,7 +85,7 @@ static void colours(const Attr *t, int k, const u8 *m, u32 a, int size, int n, u
 
 /* ---- matrices: m is four columns, so that result = x * m[0] + y * m[1] + z * m[2] + m[3] */
 typedef struct { float c[4][4]; } Mat __attribute__((aligned(8)));
-#ifdef __SH4__
+#if defined __SH4__ && !defined __linux__
 static inline void mat_use(const Mat *m) {
 	const Mat *p = m; __asm__ volatile("fschg\n\tfmov @%0+,xd0\n\tfmov @%0+,xd2\n\tfmov @%0+,xd4\n\tfmov @%0+,xd6\n\tfmov @%0+,xd8\n\tfmov @%0+,xd10\n\tfmov @%0+,xd12\n\tfmov @%0+,xd14\n\tfschg" : "+r"(p) : : "memory");
 }

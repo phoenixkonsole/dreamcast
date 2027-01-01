@@ -10,16 +10,16 @@ typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64
 typedef union { double d; float s; u32 w[2]; } Fpr;       /* w[0] is the lower half of d */
 typedef struct {
 	u32 r[32];                                      /* 0 */
-	u8 cr[8];                                       /* 128: a field each: less 8, greater 4, equal 2, overflow 1 */
-	u32 pc, lr, ctr;                                /* 136 */
-	s32 left;                                       /* 148: time until the next event, in cycles */
-	u32 ca, xer;                                    /* 152: the carry has its own place, 0 or 1; xer has the rest */
-	u32 single, pair;                               /* 160: bits for the registers of the FPU: holds a float; has a second value of its own */
-	u32 msr, hold, hold2, fpscr;                    /* 168 */
-	u32 reserve, npc;                               /* 184 */
-	Fpr f[32];                                      /* 192 */
-	float p1[32];                                   /* 448: the second value */
-	u32 srr0, srr1, sprg[4], dar, dsisr, dec_set;   /* 576 */
+	Fpr f[32];                                      /* 128 */
+	float p1[32];                                   /* 384: the second value */
+	u8 cr[8];                                       /* 512: a field each: less 8, greater 4, equal 2, overflow 1 */
+	u32 lr, ctr, ca, xer;                           /* 520: the carry has its own place, 0 or 1; xer has the rest */
+	u32 single, pair;                               /* 536: bits for the registers of the FPU: holds a float; has a second value of its own */
+	u32 msr, wait;                                  /* 544: wait: an interrupt would like to be served */
+	u32 pc, npc;                                    /* 552 */
+	s32 left;                                       /* 560: instructions until the next event */
+	u32 fpscr, reserve, hold[5];                    /* 564 */
+	u32 srr0, srr1, sprg[4], dar, dsisr, dec_set;
 	u32 hid[3], l2cr, gqr[8], dma[2], wpar;
 	u32 sr[16], bat[16];
 	u64 dec_at, tb_off;
@@ -37,7 +37,8 @@ void cpu_soon(void);                                /* something has happened: l
 void cpu_check(void);                               /* does an interrupt wait, and may it? */
 void cpu_forget(u32 a, u32 n);                      /* this memory has something new: translations of it are void */
 u32 cpu_mfspr(int n); void cpu_mtspr(int n, u32 v);
-extern int cpu_cost;                                /* cycles for an instruction */
+extern int cpu_cost;                                /* cycles for an instruction: a slow machine is a GameCube with a slow processor */
+extern u32 cpu_gqr_used;                            /* translations depend on these */
 static inline double fget(int n) { return cpu.single >> n & 1 ? (double)cpu.f[n].s : cpu.f[n].d; }
 static inline void fset(int n, double v) { cpu.f[n].d = v; cpu.single &= ~(1u << n); }
 static inline void fsets(int n, float v) { cpu.f[n].s = v; cpu.single |= 1u << n; cpu.pair &= ~(1u << n); }
@@ -63,8 +64,8 @@ void mem_fifo(u32 v, int size);
 /* ---- time and events */
 #define CLOCK 486000000u
 extern u64 now;                                     /* cycles when cpu.left was set */
-extern s32 slice;
-#define NOW() (now + (u32)(slice - cpu.left))
+extern s32 slice;                                   /* cpu.left, when it was set */
+#define NOW() (now + (u64)((u32)(slice - cpu.left)) * (u32)cpu_cost)
 enum { EV_LINE, EV_DEC, EV_AUDIO, EV_DSP, EV_DISC, EV_SI, EV_EXI, EV_PE, EVENTS };
 void ev_set(int e, u64 at); void ev_off(int e);
 void gc_run_frame(void);                            /* until the next picture */

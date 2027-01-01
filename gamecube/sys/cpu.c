@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include "gc.h"
 #include "gx.h"
-Cpu cpu; int cpu_cost = 4;
+Cpu cpu __attribute__((aligned(32))); int cpu_cost = 4; u32 cpu_gqr_used;
 #define D ((op) >> 21 & 31)
 #define A ((op) >> 16 & 31)
 #define B ((op) >> 11 & 31)
@@ -62,7 +62,7 @@ void cpu_mtspr(int n, u32 v) {
 	case 272: case 273: case 274: case 275: cpu.sprg[n - 272] = v; break;
 	case 284: { u64 t = NOW() / 12 + cpu.tb_off; cpu.tb_off += ((t & ~0xFFFFFFFFull) | v) - t; break; }
 	case 285: { u64 t = NOW() / 12 + cpu.tb_off; cpu.tb_off += ((u64)v << 32 | (u32)t) - t; break; }
-	case 912 ... 919: cpu.gqr[n - 912] = v; break;
+	case 912 ... 919: if (cpu.gqr[n - 912] != v) { cpu.gqr[n - 912] = v; if (cpu_gqr_used >> (n - 912) & 1) cpu_forget(0, RAM_SIZE); } break;
 	case 920: cpu.hid[2] = v; break; case 921: cpu.wpar = v; break; case 922: cpu.dma[0] = v; break;
 	case 923:
 		cpu.dma[1] = v & ~2u;
@@ -235,7 +235,7 @@ static void op31(u32 op) {
 	case 144: for (int i = 0; i < 8; i++) if (op >> (19 - i) & 1) cpu.cr[i] = s >> (28 - i * 4) & 15; return;
 	case 512: cpu.cr[D >> 2] = cpu.xer >> 28 | cpu.ca << 1; cpu.xer &= 0x7F; cpu.ca = 0; return;
 	case 83: R[D] = cpu.msr; return;
-	case 146: cpu.msr = s; cpu_soon(); return;
+	case 146: cpu.msr = s & ~0x40000u; if (s & MSR_EE && cpu.wait) cpu_soon(); else if (s & 0x40000) gc_idle(); return;
 	case 339: R[D] = cpu_mfspr(A | B << 5); return;
 	case 467: cpu_mtspr(A | B << 5, s); return;
 	case 371: R[D] = (A | B << 5) == 269 ? (u32)((NOW() / 12 + cpu.tb_off) >> 32) : tb_now(); return;
@@ -343,7 +343,7 @@ void cpu_run(void) {
 #ifdef TRACE
 		trace[trace_n++ & 63] = cpu.pc;
 #endif
-		cpu_step(op); cpu.pc = cpu.npc; cpu.left -= cpu_cost;
+		cpu_step(op); cpu.pc = cpu.npc; cpu.left--;
 	}
 }
 #endif

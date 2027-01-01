@@ -12,13 +12,14 @@ int (*disc_read)(u32, void *, u32); u32 disc_size;
 int cp_linked = 1; void mem_fifo_reset(void);
 
 /* ---- interrupts */
-void cpu_soon(void) { now += (u32)(slice - cpu.left); slice = cpu.left = 0; }
+static void look(void) { cpu.wait = (pi.cause & pi.mask) | cpu.dec_set; }
+void cpu_soon(void) { now = NOW(); slice = cpu.left = 0; }
 void cpu_check(void) { if (pi.cause & pi.mask && cpu.msr & MSR_EE) { cpu_exception(0x500, cpu.pc); } }
-void pi_raise(u32 b) { pi.cause |= b; if (pi.cause & pi.mask && cpu.msr & MSR_EE) cpu_soon(); }
-void pi_drop(u32 b) { pi.cause &= ~b; }
+void pi_raise(u32 b) { pi.cause |= b; look(); if (pi.cause & pi.mask && cpu.msr & MSR_EE) cpu_soon(); }
+void pi_drop(u32 b) { pi.cause &= ~b; look(); }
 
 /* ---- time */
-void ev_set(int e, u64 at) { event[e] = at; if (at < now + (u32)slice) cpu_soon(); }
+void ev_set(int e, u64 at) { event[e] = at; if (at < now + (u64)(u32)slice * (u32)cpu_cost) cpu_soon(); }
 void ev_off(int e) { event[e] = ~0ull; }
 u32 tb_now(void) { return (u32)(NOW() / 12 + cpu.tb_off); }
 void gc_idle(void) { if (cpu.left > 0) cpu.left = 0; }
@@ -236,7 +237,7 @@ static u32 io_word(u32 a) {
 }
 static void io_word_write(u32 a, u32 v) {
 	if (a >> 8 == 0x30) switch (a & 255) {
-		case 0: pi.cause &= ~(v & 3); return; case 4: pi.mask = v; if (pi.cause & pi.mask) cpu_soon(); return;
+		case 0: pi.cause &= ~(v & 3); look(); return; case 4: pi.mask = v; look(); if (pi.cause & pi.mask) cpu_soon(); return;
 		case 12: pi.fifo_base = v & ~31u; return; case 16: pi.fifo_end = v & ~31u; return; case 20: pi.fifo_at = v & 0x1FFFFFE0; mem_fifo_reset(); return; default: return;
 	}
 	if (a >= 0x6000 && a < 0x6040) {
@@ -282,7 +283,7 @@ static void fire(void) {
 		event[e] = ~0ull;
 		switch (e) {
 		case EV_LINE: vi_event(); if (!line_done) si_poll(); else if (shown) si_poll(); break;
-		case EV_DEC: cpu.dec_set = 1; cpu.dec_at = now; break;
+		case EV_DEC: cpu.dec_set = 1; look(); cpu.dec_at = now; break;
 		case EV_AUDIO: dma_next(); break;
 		case EV_DSP: if (dsp_event()) dsp_raise(); break;
 		case EV_DISC: { u32 got = di.cr >> 8 & 0x14; di.cr &= ~1u; di.cr &= 0xFF; di.sr |= got; di_irq(); break; }
@@ -293,9 +294,9 @@ void gc_run_frame(void) {
 	shown = 0;
 	while (!shown) {
 		nearest = ~0ull; for (int e = 0; e < EVENTS; e++) if (event[e] < nearest) nearest = event[e];
-		u64 d = nearest > now ? nearest - now : 1; slice = cpu.left = d > 2000000 ? 2000000 : (s32)d;
-		cpu_check(); if (cpu.dec_set && cpu.msr & MSR_EE) { cpu.dec_set = 0; cpu_exception(0x900, cpu.pc); }
-		cpu_run(); now += (u32)(slice - cpu.left); slice = cpu.left = 0;
+		u64 d = nearest > now ? nearest - now : 1; d = d / (u32)cpu_cost + 1; slice = cpu.left = d > 500000 ? 500000 : (s32)d;
+		cpu_check(); if (cpu.dec_set && cpu.msr & MSR_EE) { cpu.dec_set = 0; look(); cpu_exception(0x900, cpu.pc); }
+		cpu_run(); now = NOW(); slice = cpu.left = 0;
 		if (fifo_n) gx_run();
 		fire();
 	}
