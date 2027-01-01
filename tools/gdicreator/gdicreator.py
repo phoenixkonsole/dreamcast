@@ -40,6 +40,7 @@
                                                     (.pce, .sgx, .zip) or a folder full of both; without GAMES for the
                                                     console's own CDs
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
+    gdicreator.py ROMS --nds FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
                                                     a day in a level of your own game with the Unreal Engine 4
@@ -57,7 +58,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("neogeo", "nintendont", "purereality")
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("neogeo", "nintendont", "nds", "purereality")
 
 
 def main():

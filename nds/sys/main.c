@@ -163,7 +163,11 @@ static int game_open(int g) {
 	for (;; want--) { void *volatile rest = malloc(500 << 10); pieces = rest ? memalign(32, want * PIECE) : NULL; free(rest); if (pieces) break; if (want < 8) return -1; }
 	npieces = want; piece_no = malloc(want * 4); piece_used = calloc(want, 4); memset(piece_no, 0xFF, want * 4); printf("NDS %s: %lu KB, %lu KB of files, %lu KB of memory for both\n", game[g].title, (unsigned long)rom_size >> 10, (unsigned long)file_size[1] >> 10, (unsigned long)want * 32); return 0;
 }
+#ifdef CHECKSUMS
+void clock_get(int t[7]) { static const int d[7] = { 26, 1, 2, 5, 10, 20, 30 }; memcpy(t, d, sizeof d); }
+#else
 void clock_get(int t[7]) { time_t x = time(NULL); struct tm *m = gmtime(&x); int y = m->tm_year - 100; t[0] = y < 0 || y > 99 ? 27 : y; t[1] = m->tm_mon + 1; t[2] = m->tm_mday; t[3] = m->tm_wday; t[4] = m->tm_hour; t[5] = m->tm_min; t[6] = m->tm_sec; }
+#endif
 
 /* ---- settings */
 enum { STACKED, BESIDE, LARGE_UP, LARGE_LOW, ONLY_UP, ONLY_LOW, LAYOUTS };
@@ -250,7 +254,7 @@ static void scripted(void) {                        /* like host.c: "60:start 90
 	for (const char *k = KEYS; *k; ) {
 		char *e; int from = strtol(k, &e, 10), to = from + 6; if (*e == '-') to = strtol(e + 1, &e, 10); k = *e == ':' ? e + 1 : e;
 		static const char *const key[] = { "a", "b", "select", "start", "right", "left", "up", "down", "r", "l", "x", "y" };
-		while (*k && *k != ' ') { int m = strcspn(k, "+ "); if ((int)frames >= from && (int)frames < to) { if (*k == 't' && k[1] >= '0' && k[1] <= '9') { pad.touch = 1; pen_x = pad.x = strtol(k + 1, &e, 10); pen_y = pad.y = strtol(e + 1, &e, 10); } else for (int j = 0; j < 12; j++) if ((int)strlen(key[j]) == m && !memcmp(k, key[j], m)) pad.keys |= 1 << j; } k += m; if (*k == '+') k++; }
+		while (*k && *k != ' ') { int m = strcspn(k, "+ "); if ((int)frame_no >= from && (int)frame_no < to) { if (*k == 't' && k[1] >= '0' && k[1] <= '9') { pad.touch = 1; pen_x = pad.x = strtol(k + 1, &e, 10); pen_y = pad.y = strtol(e + 1, &e, 10); } else for (int j = 0; j < 12; j++) if ((int)strlen(key[j]) == m && !memcmp(k, key[j], m)) pad.keys |= 1 << j; } k += m; if (*k == '+') k++; }
 		while (*k == ' ') k++;
 	}
 }
@@ -309,14 +313,14 @@ void again(void) { sq_windows = 0; mmu_shutdown_basic(); arch_reboot(); }    /* 
 #define PROFILE_N 60
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit; static struct { u32 key; int n; } jhits[512]; u32 jit_block_at(u32 pc);
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { hits_jit++; u32 k = jit_block_at(x->pc); for (int i = 0; i < 512; i++) if (jhits[i].key == k || !jhits[i].n) { jhits[i].key = k; jhits[i].n++; break; } } else if (pc < 0x100000) hits[pc >> 4]++; }
+static u16 *hits; static u32 hits_all, hits_jit; void jit_took(u32 pc), jit_took_start(void), jit_took_end(u32 all);
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { hits_jit++; jit_took(x->pc); } else if (pc < 0x100000) hits[pc >> 4]++; }
 static void profile(void) {
-	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (frames == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); jit_took_start(); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (frames != PROFILE) return;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit);
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 2000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 24; k++) { int m = 0; for (int i = 0; i < 512; i++) if (jhits[i].n > jhits[m].n) m = i; if (!jhits[m].n) break; printf("PROF block %08lx %d\n", (unsigned long)jhits[m].key, jhits[m].n); jhits[m].n = 0; }
+	jit_took_end(hits_all);
 	printf("PROF end\n");
 }
 #endif

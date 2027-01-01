@@ -74,11 +74,11 @@ void irq_check(Cpu *c);
 #define LINE_CYCLES 2130
 #define LINES 263
 extern u64 now_base; extern int line; extern u32 frame_no;
-u64 now(Cpu *c);
+u64 now(Cpu *c); extern u64 timers_due, timers_irq; int line_matters(void);      /* when the next timer runs over, and the next one that somebody waits for */
 void nds_frame(void);                       /* one picture, from the first line on */
 int nds_load(void);                         /* the game that the platform gives; 0: fine */
 void dma_start(int when, int nine);
-void timers_run(u64 t); u64 timers_next(void);
+void timers_run(u64 t);
 enum { DMA_NOW, DMA_VBLANK, DMA_HBLANK, DMA_LINE, DMA_MAIN, DMA_CARD, DMA_GBA, DMA_GX };
 
 /* ---- from the platform */

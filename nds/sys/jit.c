@@ -30,7 +30,8 @@ typedef struct { u32 key; u16 *code; u32 sum; u16 next, link, epoch; u8 nine, de
 static Block *blocks; static int nblocks; static u16 heads[4096]; static u32 **link_site; static u16 *link_next; static int nlinks;
 static u16 *code_base, *code_end, *thunk_at, *o; static u32 *parts_at, *parts_base; static u16 epoch_; static int slows_n, island_far;
 struct JitStats { u32 blocks, bytes, flushes, faults, interp, again, voids, kills; } jit_stats;
-static u8 has_code[(MAIN_SIZE + 0x8000 + 0x8000 + 0x10000) >> 8];     /* main, itcm, wram, wram7 in 256 bytes */
+#define WHERE_SIZE (MAIN_SIZE + 0x8000 + 0x8000 + 0x10000)
+static u32 has_code[WHERE_SIZE >> 10];             /* main, itcm, wram, wram7: a bit for each 32 bytes */
 static u16 slow_pc[64]; static u32 slow_key[256];        /* lists of registers that go to devices: left to C */
 #define KEYHASH(k) (((k) >> 1 ^ (k) >> 13) & 4095)
 
@@ -120,11 +121,11 @@ static void decode(Cpu *c, Op *p, u32 op, u32 pc, int thumb) {
 			int load = op >> 20 & 1, k = op >> 5 & 3; if ((!load && k != 1) || rd == 15 || rn == 15 || is_slow(pc | thumb)) { p->kind = rd == 15 || rd == 14 ? K_CEND : K_C; p->wr = 1u << rn | 1u << rd | (rd < 15 ? 2u << rd : 0); return; }
 			p->kind = K_MEM; RD(rn); if (!(op & 0x400000)) RD(rm); if (load) WR(rd); else RD(rd); if (!(op & 0x1000000) || op & 0x200000) { WR(rn); if (rd == rn && !load) p->kind = K_C; } return; }
 		if ((op & 0x1900000) == 0x1000000) { int k = op >> 4 & 15, q = op >> 21 & 3; if (k == 1 && q == 1) { p->kind = K_BX; RD(rm); return; } if (k == 1 && q == 3) { p->kind = K_CLZ; RD(rm); WR(rd); return; } if (k == 3) { if (rm == 15) { p->kind = K_CEND; return; } p->kind = K_BX; p->link = 1; RD(rm); WR(14); return; }
-			if ((k & 9) == 8 && (q == 3 || q == 0) && rd != 15 && rn != 15) { if (q == 0) { p->kind = K_C; WR(rn); return; } p->kind = K_SMUL; RD(rm); RD(rs); WR(rn); return; } if (!k && !(q & 1) && !(op & 0x400000)) { p->kind = K_C; WR(rd); p->fr = FALL; return; } if (!k) { p->kind = K_CEND; p->fr = FALL; p->fw = 0; return; } p->kind = K_C; WR(rd); WR(rn); return; }
+			if ((k & 9) == 8 && (q == 3 || q == 0) && rd != 15 && rn != 15) { if (q == 0) { p->kind = K_C; WR(rn); return; } p->kind = K_SMUL; RD(rm); RD(rs); WR(rn); return; } if (!k && !(q & 1) && !(op & 0x400000)) { p->kind = K_C; WR(rd); p->fr = FALL; return; } if (!k) { p->kind = op & 0x400000 ? K_CEND : K_C; p->link = 1; p->fr = FALL; p->fw = 0; return; } p->kind = K_C; WR(rd); WR(rn); return; }
 		if (op & 16 && (rn == 15 || rm == 15 || rs == 15 || (op >> 5 & 3) == 3)) { p->kind = rd == 15 ? K_CEND : K_C; WR(rd); p->fr = FALL; p->fw = op >> 20 & 1 ? 0 : 0; return; }
 		/* fall through */
 	case 1: {
-		int k = op >> 21 & 15, s = op >> 20 & 1; if (op & 0x2000000 && (op & 0x1900000) == 0x1000000) { p->kind = K_CEND; p->fr = FALL; return; }
+		int k = op >> 21 & 15, s = op >> 20 & 1; if (op & 0x2000000 && (op & 0x1900000) == 0x1000000) { p->kind = op & 0x400000 || !(op >> 21 & 1) ? K_CEND : K_C; p->link = 1; p->fr = FALL; return; }
 		if (rd == 15 && (k < 8 || k > 11)) { if (s) { p->kind = K_CEND; p->fr = FALL; return; } } 
 		p->kind = K_ALU; if (k != 13 && k != 15) RD(rn); if (!(op & 0x2000000)) { RD(rm); if (op & 16) RD(rs); } if (k < 8 || k > 11) WR(rd); if (k >= 5 && k <= 7) p->fr |= FC; if (!(op & 0x2000010) && (op >> 5 & 3) == 3 && !(op >> 7 & 31)) p->fr |= FC;
 		if (s) { int logic = k < 2 || k == 8 || k == 9 || k > 11, carry = op & 0x2000000 ? (op >> 8 & 15) != 0 : op & 16 ? 1 : (op >> 5 & 127) != 0; p->fw = logic ? FN | FZ | (carry ? FC : 0) : FALL; if (logic && carry && op & 16 && !(op & 0x2000000)) p->fr |= FC; } return; }
@@ -132,7 +133,8 @@ static void decode(Cpu *c, Op *p, u32 op, u32 pc, int thumb) {
 		p->kind = K_MEM; RD(rn); if (op & 0x2000000) { RD(rm); if ((op >> 5 & 127) == 3) p->fr |= FC; } if (load) WR(rd); else RD(rd); if (wb) { WR(rn); if (rd == rn && !load) p->kind = K_C; } return; }
 	case 4: { u32 l = op & 0xFFFF; int load = op >> 20 & 1; if (!l || op & 0x400000 || rn == 15 || (!load && l & 0x8000) || is_slow(pc | thumb) || (!load && op & 0x200000 && l >> rn & 1)) { p->kind = op & 0x100000 && (l & 0x8000 || op & 0x400000) ? K_CEND : K_C; if (load) p->wr = l; WR(rn); p->fr |= op & 0x400000 ? FALL : 0; return; } p->kind = K_LDM; RD(rn); if (load) p->wr |= l; else p->rd |= l; if (op & 0x200000) WR(rn); return; }
 	case 5: p->kind = K_B; p->to = pc8 + ((s32)(op << 8) >> 6); if (op & 0x1000000) { p->link = 1; WR(14); } return;
-	default: p->kind = (op >> 25 & 7) == 7 && !(op & 0x1000000) && op & 0x100000 && rd != 15 ? K_C : K_CEND; if (p->kind == K_C) WR(rd); p->fr = FALL; return;
+	default: if ((op >> 24 & 15) == 14 && (op & 0x100010) == 16 && rn == 7 && rs == 15) { if (rm == 6 || rm == 10 || rm == 13 || rm == 14) { p->kind = K_NONE; p->cost = 1; return; } if (rm == 5 && (op >> 5 & 7) == 1) { p->kind = K_C; p->fr = FALL; return; } }      /* what only concerns the cache for data */
+		p->kind = (op >> 25 & 7) == 7 && !(op & 0x1000000) && op & 0x100000 && rd != 15 ? K_C : K_CEND; if (p->kind == K_C) WR(rd); p->fr = FALL; return;
 	}
 }
 static const u8 *code_at(Cpu *c, u32 pc, u32 want) { u32 room = want; const u8 *p = mem_at(c, pc, &room, 0); return p && room >= want ? p : NULL; }
@@ -297,7 +299,8 @@ static u16 *last_island; static u16 *islands[1024]; static int nislands;
 
 static u32 sum_of(const Block *b) { u32 s = b->parts; Cpu *c = b->nine ? &arm9 : &arm7; for (int i = 0; i < b->parts; i++) { u32 n = b->at[i * 2 + 1], room = n; const u8 *p = mem_at(c, b->at[i * 2], &room, 0); if (!p || room < n) return 0; for (u32 k = 0; k < n; k += 2) s = (s << 3 | s >> 29) + R16(p + k); } return s; }
 static u32 where(const u8 *p) { return (u32)(p - main_ram) < MAIN_SIZE ? p - main_ram : (u32)(p - itcm) < 0x8000 ? MAIN_SIZE + (p - itcm) : (u32)(p - wram) < 0x8000 ? MAIN_SIZE + 0x8000 + (p - wram) : (u32)(p - wram7) < 0x10000 ? MAIN_SIZE + 0x10000 + (p - wram7) : ~0u; }
-static void mark(u32 k, u32 n) { if (k != ~0u) for (u32 i = k >> 8; i <= (k + n - 1) >> 8; i++) has_code[i] = 1; }
+static void mark(u32 k, u32 n) { if (k != ~0u) for (u32 i = k >> 5; i <= (k + n - 1) >> 5; i++) has_code[i >> 5] |= 1u << (i & 31); }
+static void changed(u32 k, u32 n);
 static void unlink_all(void) { for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; memset(jit_tables, 0xFF, sizeof jit_tables); }
 static void flush(void) {
 	nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); memset(jit_tables, 0xFF, sizeof jit_tables); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
@@ -306,13 +309,20 @@ void icache_void(void) { if (!blocks) return; jit_stats.voids++; if (++epoch_ ==
 static void apart(Block *b) {                       /* nobody gets there any more without asking find() */
 	for (int l = b->link; l; l = link_next[l]) *link_site[l] = (u32)(uintptr_t)jit_unlinked; b->link = 0; Place *t = &jit_tables[b->nine][b->key >> 1 & ((1 << J_HASH) - 1)]; if (t->key == b->key) t->key = ~0u;
 }
+/* something is or will be new there. Programs say so before they load code as well as after it: what was translated has to prove itself again when it is
+   wanted, whatever is there now. A line that was told is no code until then */
 void code_written(Cpu *c, u32 at, u32 n) {
-	if (!blocks || !n) return; u32 room = n; const u8 *p = mem_at(c, at, &room, 0); u32 k; if (!p) return;
+	if (!blocks || !n) return; u32 room = n; const u8 *p = mem_at(c, at, &room, 0); u32 k, from = ~0u; if (!p) return;
 	if ((k = where(p)) == ~0u) return;
-	for (u32 i = k >> 8; i <= (k + n - 1) >> 8 && i < sizeof has_code; i++) if (has_code[i]) {
-		/* only these blocks have to prove that they are still right */
-		jit_stats.voids++; for (int q = 1; q < nblocks; q++) { Block *b = &blocks[q]; if (b->dead || b->epoch != epoch_) continue; for (int w = 0; w < b->parts; w++) if (b->at[b->parts * 2 + w] - k < n || k - b->at[b->parts * 2 + w] < b->at[w * 2 + 1]) { b->epoch = epoch_ - 1; apart(b); break; } }
-		return; }
+	const u32 end = (k + n - 1) >> 5; if (end >= WHERE_SIZE >> 5) return;
+	for (u32 i = k >> 5; i <= end; i++) {
+		if (!has_code[i >> 5]) { i |= 31; continue; }
+		if (has_code[i >> 5] >> (i & 31) & 1) { has_code[i >> 5] &= ~(1u << (i & 31)); if (from == ~0u) from = i; k = i; }
+	}
+	if (from != ~0u) changed(from << 5, (k - from + 1) << 5);
+}
+static void changed(u32 k, u32 n) {                 /* only these blocks have to prove that they are still right */
+	jit_stats.voids++; for (int q = 1; q < nblocks; q++) { Block *b = &blocks[q]; if (b->dead || b->epoch != epoch_) continue; for (int w = 0; w < b->parts; w++) if (b->at[b->parts * 2 + w] - k < n || k - b->at[b->parts * 2 + w] < b->at[w * 2 + 1]) { b->epoch = epoch_ - 1; apart(b); break; } }
 }
 static void kill(Block *b) {                        /* it is wrong: nobody may come here any more */
 	apart(b); b->dead = 1; jit_stats.kills++;
@@ -325,6 +335,7 @@ static Block *make(Cpu *c, u32 key) {
 	for (;;) {
 		Op *p = &ops[nops]; int n = fetch(c, pc, thumb_, p); if (!n) break; lens[nops++] = n; at[parts * 2 + 1] += n; pc += n;
 		if ((p->kind == K_MEM || p->kind == K_LDM) && !(p->op >> 20 & 1)) wrote = 1;
+		if (p->kind == K_C && p->link && p->cc == 14) break;      /* interrupts may be allowed again: what follows looks for them first */
 		if (p->kind == K_CEND || p->kind == K_BX) { if (p->cc < 14 && p->kind == K_BX) { if (nops < MOST - 1) continue; } break; }
 		if ((p->kind == K_ALU || p->kind == K_MEM || p->kind == K_LDM) && p->wr & 0x8000) { if (p->cc < 14 && nops < MOST - 1) continue; break; }
 		if (p->kind == K_B) { if (p->to == key && !p->link) { loops = 1; if (p->cc == 14 || wrote) break; } if (p->cc == 14) { if (p->link || (p->to ^ key) & 1 || parts > 8 || p->to == key) break; int seen = 0; for (int i = 0; i < nops; i++) if (ops[i].pc == (p->to & ~1u)) seen = 1; if (seen) break; if (nops >= MOST - 1) break; pc = p->to & ~1u; parts++; at[parts * 2] = pc; at[parts * 2 + 1] = 0; continue; } }
@@ -389,7 +400,7 @@ static Block *make(Cpu *c, u32 key) {
 	for (int i = 0; i <= parts; i++) { u32 room = at[i * 2 + 1]; const u8 *p = mem_at(c, at[i * 2], &room, 0); b->at[(parts + 1) * 2 + i] = p ? where(p) : ~0u; if (p) mark(where(p), room); } b->sum = sum_of(b); int h = KEYHASH(key); b->next = heads[h]; heads[h] = nblocks++; jit_flush_icache(begin, (u8 *)o - (u8 *)begin); jit_stats.blocks++; jit_stats.bytes = (u8 *)o - (u8 *)code_base; return b;
 }
 static Block *find(Cpu *c, u32 key) {
-	for (int i = heads[KEYHASH(key)]; i; i = blocks[i].next) { Block *b = &blocks[i]; if (b->key != key || b->nine != c->nine || b->dead) continue; if (b->epoch == epoch_) return b; jit_stats.again++; if (sum_of(b) == b->sum) { b->epoch = epoch_; return b; } b->dead = 1; }
+	for (int i = heads[KEYHASH(key)]; i; i = blocks[i].next) { Block *b = &blocks[i]; if (b->key != key || b->nine != c->nine || b->dead) continue; if (b->epoch == epoch_) return b; jit_stats.again++; if (sum_of(b) == b->sum) { b->epoch = epoch_; for (int w = 0; w < b->parts; w++) mark(b->at[b->parts * 2 + w], b->at[w * 2 + 1]); return b; } b->dead = 1; }
 	return make(c, key);
 }
 const void *jit_find(Cpu *c, u32 key) {
@@ -448,3 +459,13 @@ void cpu_run(Cpu *c) {
 	while (c->left > 0) { if (c->ie & c->iff && c->ime && !c->irq_off) cpu_irq(c); if (c->halted) return; const void *q = jit_find(c, c->r[15] | c->thumb); if (q) jit_enter(c, q); else arm_step(c); }
 }
 
+
+#ifdef PROFILE
+/* which pieces of the program take the time */
+int printf(const char *, ...); static u16 *took; void jit_took(u32 pc) { if (!took) return; took[(pc - (u32)(uintptr_t)code_base) >> 5 & 0xFFFF]++; }
+void jit_took_start(void) { took = calloc(0x10000, 2); }
+void jit_took_end(u32 all) {
+	static u32 n[BLOCKS]; for (int i = 0; i < 0x10000; i++) if (took[i]) { u8 *at = (u8 *)code_base + i * 32 + 16; int b = 0; for (int k = 0; k < nblocks; k++) if ((u8 *)blocks[k].code <= at && (!b || blocks[k].code > blocks[b].code)) b = k; n[b] += took[i]; }
+	for (int r = 0; r < 20; r++) { int m = 0; for (int i = 0; i < nblocks; i++) if (n[i] > n[m]) m = i; if (!n[m]) break; printf("PROF block %08x %u %s\n", (unsigned)blocks[m].key, (unsigned)n[m], blocks[m].dead ? "dead" : ""); n[m] = 0; }
+}
+#endif

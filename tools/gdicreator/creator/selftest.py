@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, nds, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")

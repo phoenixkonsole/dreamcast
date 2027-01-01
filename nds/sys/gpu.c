@@ -9,7 +9,7 @@
 
 /* ---- the registers of each line, lines with the same ones together */
 typedef struct { u32 dispcnt; u16 cnt[4], ofs[8]; s16 aff[2][4]; s32 ref[2][2]; u16 win[6], mosaic, blend, alpha, y; u16 bright, from, to; } Strip;
-static Strip strips[2][192]; static int nstrips[2]; u8 ref_written[2];
+static Strip strips[2][192]; static int nstrips[2]; u8 ref_written[2], gpu_written[2];
 static void take(const u8 *r, Strip *s) {
 	memset(s, 0, sizeof *s); s->dispcnt = R32(r); memcpy(s->cnt, r + 8, 8); memcpy(s->ofs, r + 0x10, 16); memcpy(s->aff[0], r + 0x20, 8); memcpy(s->aff[1], r + 0x30, 8);
 	memcpy(s->win, r + 0x40, 12); s->mosaic = 0; s->blend = R16(r + 0x50) & 0x3FFF; s->alpha = R16(r + 0x52) & 0x1F1F; s->y = R16(r + 0x54) & 31; s->bright = R16(r + 0x6C) & 0xC01F;
@@ -17,7 +17,7 @@ static void take(const u8 *r, Strip *s) {
 void gpu_line(int line) {
 	static s32 ref[2][2][2]; static u8 raw[2][0x70];
 	for (int e = 0; e < 2; e++) {
-		const u8 *r = io9 + e * 0x1000; int fresh = !line || ref_written[e] || memcmp(raw[e] + 8, r + 8, 0x68) || R32(raw[e]) != R32(r);
+		const u8 *r = io9 + e * 0x1000; int fresh = !line || ref_written[e] || (gpu_written[e] && (memcmp(raw[e] + 8, r + 8, 0x68) || R32(raw[e]) != R32(r))); gpu_written[e] = 0;
 		if (!fresh) { strips[e][nstrips[e] - 1].to = line + 1; continue; }
 		if (line) { Strip *o = &strips[e][nstrips[e] - 1]; for (int b = 0; b < 2; b++) for (int k = 0; k < 2; k++) ref[e][b][k] = o->ref[b][k] + o->aff[b][k * 2 + 1] * (line - o->from); } else nstrips[e] = 0;
 		for (int b = 0; b < 2; b++) for (int k = 0; k < 2; k++) if (!line || ref_written[e] >> (b * 2 + k) & 1) ref[e][b][k] = (s32)(R32(r + 0x28 + b * 16 + k * 4) << 4) >> 4;

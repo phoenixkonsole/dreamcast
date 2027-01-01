@@ -99,6 +99,11 @@ static void gx_irq(void) { int k = io9[0x603] >> 6; u32 s = gx_read(0x600); if (
 /* ---- timers */
 static u64 card_due; static int card_by; static void card_end(void), card_ready(int k);   /* when what a DMA fetches from the cartridge is there */
 static struct Timer { u16 reload, ctl; u32 count; u64 since; int shift; } tm[2][4];
+u64 timers_due = ~0ull, timers_irq = ~0ull;
+static void timers_next(void) {
+	u64 b = ~0ull, d = ~0ull; for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) { struct Timer *t = &tm[k][i]; if ((t->ctl & 0x84) != 0x80) continue; u64 e = t->since + ((u64)(0x10000 - t->count) << t->shift); if (e < d) d = e; if ((t->ctl & 0x40 || (i < 3 && (t[1].ctl & 0x84) == 0x84)) && e < b) b = e; }
+	if (card_due) { if (card_due < b) b = card_due; if (card_due < d) d = card_due; } timers_due = d; timers_irq = b;
+}
 static const u8 shifts[4] = { 0, 6, 8, 10 };
 static u32 timer_count(struct Timer *t, u64 n) { return !(t->ctl & 0x80) || t->ctl & 4 ? t->count : t->count + (u32)((n - t->since) >> t->shift); }
 static void overflow(int k, int i, u32 times) {
@@ -112,14 +117,11 @@ void timers_run(u64 n) {
 		u64 v = t->count + ((n - t->since) >> t->shift); if (v < 0x10000) continue;
 		u32 p = 0x10000 - t->reload, m = (u32)(v - 0x10000) / p + 1; t->since += (u64)(0x10000 - t->count) << t->shift; t->since += (u64)(m - 1) * p << t->shift; t->count = t->reload; overflow(k, i, m);
 	}
-}
-u64 timers_next(void) {                             /* when the next one matters */
-	u64 b = card_due ? card_due : ~0ull; for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) { struct Timer *t = &tm[k][i]; if ((t->ctl & 0xC4) == 0xC0) { u64 e = t->since + ((u64)(0x10000 - t->count) << t->shift); if (e < b) b = e; } }
-	return b;
+	timers_next();
 }
 static void timer_ctl(int k, int i, u16 v, u64 n) {
 	struct Timer *t = &tm[k][i]; if (t->ctl & 0x80) { t->count = timer_count(t, n) & 0xFFFF; t->since = n; } if (v & 0x80 && !(t->ctl & 0x80)) t->count = t->reload;
-	t->ctl = v; t->shift = shifts[v & 3]; t->since = n; cpu_end_slice(k ? &arm7 : &arm9);
+	t->ctl = v; t->shift = shifts[v & 3]; t->since = n; timers_next(); cpu_end_slice(k ? &arm7 : &arm9);
 }
 
 /* ---- DMA */
@@ -143,6 +145,7 @@ static void dma_go(int k, int i) {
 	if (!(ctl >> 25 & 1) || when == 0) { d->ctl &= 0x7FFFFFFF; (k ? io7 : io9)[0xBB + i * 12] &= 0x7F; }
 }
 static int dma_when(int k, u32 ctl) { if (!k) return ctl >> 27 & 7; static const u8 w[4] = { DMA_NOW, DMA_VBLANK, DMA_CARD, 99 }; return w[ctl >> 28 & 3]; }
+static int dma_lines(void) { for (int i = 0; i < 4; i++) if (dma[0][i].ctl >> 31 && (dma[0][i].ctl >> 27 & 7) == DMA_HBLANK) return 1; return 0; }
 void dma_start(int when, int nine) { int k = !nine; for (int i = 0; i < 4; i++) if (dma[k][i].ctl >> 31 && dma_when(k, dma[k][i].ctl) == when) dma_go(k, i); }
 static void dma_set(int k, int i) {
 	u8 *r = (k ? io7 : io9) + 0xB0 + i * 12; struct Dma *d = &dma[k][i]; u32 v = R32(r + 8), was = d->ctl; d->ctl = v; if (!(v >> 31) || was >> 31) return;
@@ -177,7 +180,7 @@ static void card_end(void) { int k = card_by; u32 *r = (u32 *)((k ? io7 : io9) +
 static void card_ready(int k) {
 	u32 *r = (u32 *)((k ? io7 : io9) + 0x1A4); static int by_dma; card_by = k; if (!card.left) { if (!by_dma) card_end(); return; }
 	/* a DMA gets all at once, but is told so only when it would have been there: programs do not expect it before they wait for it. 5 or 8 cycles a byte */
-	u32 n = card.left; *r |= 1u << 23; by_dma = 1; for (u32 was = 0; card.left && card.left != was; ) { was = card.left; dma_start(DMA_CARD, !k); } by_dma = 0; if (!card.left) { *r &= ~(1u << 23); card_due = now(k ? &arm7 : &arm9) + 200 + n * (*r >> 27 & 1 ? 8 : 5); cpu_end_slice(k ? &arm7 : &arm9); }
+	u32 n = card.left; *r |= 1u << 23; by_dma = 1; for (u32 was = 0; card.left && card.left != was; ) { was = card.left; dma_start(DMA_CARD, !k); } by_dma = 0; if (!card.left) { *r &= ~(1u << 23); card_due = now(k ? &arm7 : &arm9) + 200 + n * (*r >> 27 & 1 ? 8 : 5); timers_next(); cpu_end_slice(k ? &arm7 : &arm9); }
 }
 static void card_go(int k) {
 	u8 *io = k ? io7 : io9; u32 r = R32(io + 0x1A4); const u8 *q = io + 0x1A8; int b = r >> 24 & 7; card.left = b == 0 ? 0 : b == 7 ? 4 : 0x100u << b; card.kind = q[0];
@@ -188,7 +191,7 @@ static void card_go(int k) {
 /* What the cartridge keeps. Nobody says which chip it has: the length of what the program sends tells how long an address is, as it moves multiples of 4 bytes */
 u8 *save_data; int save_size, save_dirty; static struct { u8 b[264]; int n, kind, may, was; u32 at; } bak; static u8 bak_out;
 static int bak_room(u32 n) {
-	if (n > 1 << 20) return 0; int want = bak.kind == 1 ? 512 : bak.kind == 2 ? 8192 : 256 << 10; while (want < (int)n) want *= 2; if (want <= save_size) return 1;
+	if (n > 1 << 20) return 0; int want = bak.kind == 1 ? 512 : bak.kind == 2 ? 65536 : 256 << 10; while (want < (int)n) want *= 2; if (want <= save_size) return 1;
 	u8 *p = realloc(save_data, want); if (!p) return 0; memset(p + save_size, 0xFF, want - save_size); save_data = p; save_size = want; return 1;
 }
 static void bak_end(void) {                         /* the chip is let go */
@@ -215,21 +218,28 @@ static u32 card_data(int k) {
 }
 
 /* ---- the serial bus of the ARM7: power, settings of the user, touch screen */
-static u16 spi_ctl; static u8 spi_out, settings[256]; static struct { u8 cmd, reg; u32 n, at; u16 v; } spi;
+static u16 spi_ctl; static u8 spi_out, flash[0x1000]; static u8 *const settings = flash + 0xE00;     /* the last 4 KB of what the console itself keeps; programs write there too */ static struct { u8 cmd, reg; u32 n, at; u16 v; } spi;
 u16 crc16(u16 v, const u8 *p, u32 n) { while (n--) { v ^= *p++; for (int i = 0; i < 8; i++) v = v & 1 ? v >> 1 ^ 0xA001 : v >> 1; } return v; }
 void settings_make(void) {
+	memset(flash, 0xFF, sizeof flash); for (int i = 0xA00; i < 0xD00; i += 256) { memset(flash + i, 0, 256); flash[i + 0xE7] = 0xFF; R16(flash + i + 0xFE) = crc16(0, flash + i, 0xFE); }     /* three empty places for networks */
 	u8 *s = settings; memset(s, 0, 256); s[0] = 5; s[2] = 11; s[3] = 1; s[4] = 1; static const char name[] = "Dreamcast"; for (int i = 0; name[i]; i++) s[6 + i * 2] = name[i]; s[0x1A] = 9;
-	static const u16 cal[6] = { 32 * 16, 32 * 16, 32 | 32 << 8, 224 * 16, 160 * 16, 224 | 160 << 8 }; memcpy(s + 0x58, cal, 12); s[0x64] = 0xB0 | user_lang; s[0x65] = 0xFC; R16(s + 0x72) = crc16(0xFFFF, s, 0x70); memset(s + 0x74, 0xFF, 0x8C);
+	static const u16 cal[6] = { 32 * 16, 32 * 16, 32 | 32 << 8, 224 * 16, 160 * 16, 224 | 160 << 8 }; memcpy(s + 0x58, cal, 12); s[0x64] = 0xB0 | user_lang; s[0x65] = 0xFC; R16(s + 0x72) = crc16(0xFFFF, s, 0x70); memset(s + 0x74, 0xFF, 0x8C); memcpy(s + 256, s, 256);
 }
 static u8 firmware(u32 a) {
-	a &= 0x3FFFF; if (a >= 0x3FE00) return settings[a & 255]; static const u8 head[] = { 0xC0, 0x7F }; if (a == 0x20 || a == 0x21) return head[a & 1]; if (a == 0x1D) return 0xFF; if (a >= 0x36 && a < 0x3C) { static const u8 mac[] = { 0, 9, 0xBF, 0x12, 0x34, 0x56 }; return mac[a - 0x36]; }
+	a &= 0x3FFFF; if (a >= 0x3F000) return flash[a & 0xFFF]; static const u8 head[] = { 0xC0, 0x7F }; if (a == 0x20 || a == 0x21) return head[a & 1]; if (a == 0x1D) return 0xFF; if (a >= 0x36 && a < 0x3C) { static const u8 mac[] = { 0, 9, 0xBF, 0x12, 0x34, 0x56 }; return mac[a - 0x36]; }
 	return a < 0x200 ? 0 : 0xFF;
 }
 static void spi_write(u8 v) {
+	static u8 flash_may;
 	if (!(spi_ctl & 0x8000)) return; spi_out = 0;
 	switch (spi_ctl >> 8 & 3) {
 	case 0: { static u8 reg[8] = { 0x0D }; if (!spi.n) spi.cmd = v; else if (spi.cmd & 0x80) spi_out = (spi.cmd & 7) == 1 ? 0 : reg[spi.cmd & 7]; else { reg[spi.cmd & 7] = v; if ((spi.cmd & 7) == 0 && v & 0x40) { arm9.halted = 2; say("the program switched the console off"); } } break; }
-	case 1: if (!spi.n) { spi.cmd = v; spi.at = 0; } else if (spi.cmd == 3) { if (spi.n < 4) spi.at = spi.at << 8 | v; else spi_out = firmware(spi.at++); } else if (spi.cmd == 5) spi_out = 0; else if (spi.cmd == 0x9F) { static const u8 id[3] = { 0x20, 0x40, 0x12 }; spi_out = id[(spi.n - 1) % 3]; } break;
+	case 1: if (!spi.n) { spi.cmd = v; spi.at = 0; if (v == 6) flash_may = 1; else if (v == 4) flash_may = 0; }
+		else if (spi.cmd == 2 || spi.cmd == 10 || spi.cmd == 0xDB || spi.cmd == 0xD8) {
+			if (spi.n < 4) spi.at = spi.at << 8 | v; u32 a = spi.at & 0x3FFFF; if (spi.n == 3 && flash_may && spi.cmd > 10 && a >= 0x3F000) { if (spi.cmd == 0xD8) memset(flash, 0xFF, sizeof flash); else memset(flash + (a & 0xF00), 0xFF, 256); }
+			if (spi.n >= 4 && spi.cmd < 11) { if (flash_may && a >= 0x3F000) { u8 *p = flash + (a & 0xFFF); *p = spi.cmd == 2 ? *p & v : v; } spi.at = (spi.at & ~255u) | ((spi.at + 1) & 255); }
+			if (!(spi_ctl & 0x800)) flash_may = 0;
+		} else if (spi.cmd == 3) { if (spi.n < 4) spi.at = spi.at << 8 | v; else spi_out = firmware(spi.at++); } else if (spi.cmd == 5) spi_out = flash_may * 2; else if (spi.cmd == 0x9F) { static const u8 id[3] = { 0x20, 0x40, 0x12 }; spi_out = id[(spi.n - 1) % 3]; } break;
 	case 2:
 		if (v & 0x80) { spi.cmd = v; u32 x; switch (v >> 4 & 7) { case 1: x = pad.touch ? pad.y * 16 + 8 : 0xFFF; break; case 5: x = pad.touch ? pad.x * 16 + 8 : 0; break; case 3: x = pad.touch ? 0x3C0 : 0; break; case 4: x = pad.touch ? 0x480 : 0xFFF; break; case 6: x = 0x800; break; default: x = 0; }
 			spi_out = spi.v & 0xFF; spi.v = x << 3; spi_out = spi.n ? spi_out : 0; spi.n = 0x1000; u16 w = spi.v; (void)w; }
@@ -271,9 +281,10 @@ static void root(void) { sqrt_old = 0; IO9L(0x2B4) = IO9(0x2B0) & 1 ? root64(*(u
 
 /* ---- devices */
 u64 now(Cpu *c) { return now_base + (USED(c) >> c->nine); }
-static u16 dispstat[2] ; extern int hblank;
-static u16 stat_get(int k) { int l = dispstat[k] >> 8 | (dispstat[k] & 0x80) << 1; return (dispstat[k] & 0xFFB8) | (line >= 192 && line < 262) | hblank << 1 | (line == l) << 2; }
+static u16 dispstat[2]; extern int hblank; int line_late(Cpu *c);
+static u16 stat_get(int k) { int l = dispstat[k] >> 8 | (dispstat[k] & 0x80) << 1; return (dispstat[k] & 0xFFB8) | (line >= 192 && line < 262) | (hblank | line_late(k ? &arm7 : &arm9)) << 1 | (line == l) << 2; }
 int stat_wants(int k, int bit) { return dispstat[k] >> (3 + bit) & 1; }
+int line_matters(void) { return (dispstat[0] | dispstat[1]) & 16 || dma_lines(); }
 int stat_line(int k) { return dispstat[k] >> 8 | (dispstat[k] & 0x80) << 1; }
 static u32 io_read9(u32 a) {                        /* 16 bits */
 	Cpu *c = &arm9; u32 o = a & 0xFFFFFF;
@@ -321,6 +332,7 @@ static void io_write9(u32 o, u16 v) {
 	}
 	if ((o & 0xEFF) >= 0x28 && (o & 0xEFF) < 0x40 && o & 8 && (o < 0x40 || o >= 0x1000)) { extern u8 ref_written[2]; ref_written[o >> 12] |= 1 << ((o >> 4 & 1) * 2 + (o >> 2 & 1)); }
 	if (o >= 0x280 && o < 0x2A0) div_old = 1; else if (o >= 0x2B0 && o < 0x2C0) sqrt_old = 1; else if (o >= 0x2A0 && o < 0x2B8) return;
+	if ((o & 0xEFFF) < 0x70) { extern u8 gpu_written[2]; gpu_written[o >> 12] = 1; }
 	IO9(o) = v;
 }
 static void io_write7(u32 o, u16 v) {
@@ -374,6 +386,9 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
 }
 u32 mem_read(Cpu *c, u32 a, int size) {
+#if defined CHECKSUMS && defined JIT
+	if (a >= 0xFFFF0000) return 0;                  /* the SH-4 has registers there, and says nothing */
+#endif
 	u32 room; u8 *p = plain(c, a, &room);
 	if (!p) switch (a >> 24) {
 		case 4: return io_read(c, a, size);

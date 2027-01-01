@@ -5,6 +5,8 @@
 u64 now_base; int line, hblank; u32 frame_no; int stat_wants(int k, int bit); int stat_line(int k);
 void disk_patch(u32 at, u32 size);
 
+static u64 line_from; int line_late(Cpu *c) { return now(c) - line_from >= 1606; }       /* behind the 256 dots of a line */
+static inline int rests(Cpu *c) { return c->halted && !(c->ie & c->iff && c->halted == 1) && c->left >= 0; }
 static void slice(u64 to) {                         /* both, up to this time */
 	u32 n = to - now_base; Cpu *c = &arm9; stats.slices++;
 	for (int k = 0; k < 2; k++, c = &arm7) {
@@ -13,26 +15,42 @@ static void slice(u64 to) {                         /* both, up to this time */
 		if (c->left > 0) cpu_run(c);
 		if (c->halted && c->left > 0) c->left = 0;
 	}
-	now_base = to; timers_run(to);
+	now_base = to; if (to >= timers_due) timers_run(to);
 }
+/* If one of them waits for an interrupt, the other need not be stopped so often: nobody is there to notice */
 static void until(u64 to) {
-	while (now_base < to) { u64 t = timers_next(), e = to; if (t <= now_base) { timers_run(now_base); t = timers_next(); } if (t < e) e = t; if (e < now_base + 64) e = now_base + 64 < to ? now_base + 64 : to; if (e > now_base + 1100) e = now_base + 1100; slice(e); }
+	while (now_base < to) {
+		u64 t = timers_irq; if (t <= now_base) { timers_run(now_base); t = timers_irq; } u64 e = to; if (t < e) e = t; const int r9 = rests(&arm9), r7 = rests(&arm7);
+		if (r9 && r7) { now_base = e; arm9.left = arm7.left = arm9.budget = arm7.budget = 0; if (e >= timers_due) timers_run(e); continue; }
+		if (e < now_base + 64) e = now_base + 64 < to ? now_base + 64 : to; if (!r9 && !r7 && e > now_base + 1100) e = now_base + 1100; slice(e);
+	}
 }
 void nds_frame(void) {
 	for (line = 0; line < LINES; line++) {
-		u64 from = now_base; hblank = 0;
+		u64 from = line_from = now_base; hblank = 0;
 		if (line < 192) { gpu_line(line); dma_start(DMA_LINE, 1); }
 		if (line == 192) {
 			gpu_picture(); gx_swap(); for (int k = 0; k < 2; k++) if (stat_wants(k, 0)) irq(k ? &arm7 : &arm9, I_VBLANK);
 			dma_start(DMA_VBLANK, 1); dma_start(DMA_VBLANK, 0); sound_frame();
 		}
 		for (int k = 0; k < 2; k++) if (stat_wants(k, 2) && stat_line(k) == line) irq(k ? &arm7 : &arm9, I_VCOUNT);
-		until(from + 1606); hblank = 1;
-		for (int k = 0; k < 2; k++) if (stat_wants(k, 1)) irq(k ? &arm7 : &arm9, I_HBLANK);
-		if (line < 192) dma_start(DMA_HBLANK, 1);
+		if (line_matters()) {
+			until(from + 1606); hblank = 1;
+			for (int k = 0; k < 2; k++) if (stat_wants(k, 1)) irq(k ? &arm7 : &arm9, I_HBLANK);
+			if (line < 192) dma_start(DMA_HBLANK, 1);
+		}
 		until(from + LINE_CYCLES);
 	}
 	line = 0; frame_no++;
+#ifdef CHECKDUMP
+	if (frame_no == CHECKPAGE) for (int i = 0; i < 1024; i++) { u32 w = ((u32 *)main_ram)[CHECKDUMP * 1024 + i]; if (w) say("word %x: %08x", CHECKDUMP * 4096 + i * 4, w); }
+#endif
+#ifdef CHECKPAGE
+	if (frame_no == CHECKPAGE) for (int p = 0; p < 1024; p += 8) { char t[90]; int n = 0; extern int sprintf(char *, const char *, ...); for (int q = p; q < p + 8; q++) { u32 a = 0; for (int i = 0; i < 1024; i++) a = (a << 1 | a >> 31) + ((u32 *)main_ram)[q * 1024 + i]; n += sprintf(t + n, " %08x", a); } say("page %x%s", p, t); }
+#endif
+#ifdef CHECKSUMS                                    /* to see where two versions begin to differ */
+	u32 a = 0, b = 0; for (u32 i = 0; i < MAIN_SIZE / 4; i++) a = (a << 1 | a >> 31) + ((u32 *)main_ram)[i]; for (int i = 0; i < 16; i++) b = b * 33 + arm9.r[i] * 7 + arm7.r[i]; if (frame_no >= CHECKSUMS) say("sum %u: %08x %08x pc %08x %08x", frame_no, a, b, arm9.r[15], arm7.r[15]);
+#endif
 }
 static int load(Cpu *c, const u32 *h) {             /* rom offset, entry, address, size */
 	u32 at = h[0], to = h[2], n = h[3]; if (n > 4u << 20) return -1;
