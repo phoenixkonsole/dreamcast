@@ -45,7 +45,7 @@ The full version of Doom 3 builds again, emulators for the Neo Geo and the PC En
 - **Saturn-Emulator:** Filme sind nicht mehr in der Bildmitte zerschnitten (Grandia, Shining Force III, die Sega-Flash-Discs)
 - **Saturn-Emulator:** Die Demo von Burning Rangers hält 92 statt 67 % der Zeit das volle Tempo, und Fighting Vipers ist schneller. Gleiche Bilder werden nicht mehr doppelt gezeichnet, das hilft vielen Spielen mit 20 oder 30 Bildern je Sekunde
 - **Nintendo-64-Emulator (Nintendon't):** Die Tonprogramme von sieben weiteren Spielen laufen als Code der Dreamcast. Drei Spiele zeigen am Anfang 22 statt 5, 33 statt 12 und 25 statt 8 Bilder je Sekunde. Viele Spiele brauchen etwas weniger Rechenzeit, Szenenwechsel und Laden gehen schneller. In manchen Spielen fehlte der Himmel. In anderen gab es einen Rahmen am Bildrand, verdeckte Teile schienen durch, und Linien fehlten. Zwei Rennspiele mit demselben Grafikprogramm laufen gut doppelt so schnell, aber nicht überall mit vollem Tempo. Nicht alle Spiele erreichen das volle Tempo
-- **Sonic Heroes:** Im Repository liegen ein Konverter für die Dateien der PC-Version und ein Betrachter mit Bewegungen, Dingen im Level, Himmel, Schatten und Stereomusik. Darin kann man durch ein Level laufen, mit Ringen, Kisten und Gegnern. Es ist kein vollständiges Spiel und nicht im Creator
+- **Sonic Heroes:** Im Repository liegen ein Konverter für die Dateien der PC-Version und ein Betrachter mit Bewegungen, Dingen im Level, Himmel, Schatten und Stereomusik. Darin kann man ein Level durchspielen, mit Titel, Menüs, Stimmen, Gegnern, Loopings und Schienen. Es ist kein vollständiges Spiel und nicht im Creator
 
 ### Bitte beachten
 
