@@ -84,18 +84,18 @@ static void draw_scene(Screens *s, int scene, int tick, float dx, float dy) {
     }
 }
 
-/* figures of the game, as far as the file has them: the first picture is 8 x 2 of them. right: x is where they end */
-static void draw_figures(float x, float y, float size, int right_, uint32_t c, const char *form, ...) {
+/* figures of the game, as far as the file has them: the first picture is 8 x 2 of them. x: where the first place begins, low: what they stand on, size: how high; places: how many there are, the figures take the last ones */
+static void draw_figures(float x, float low, float size, int places, const uint32_t *c, const char *form, ...) {
     static const char all[] = "0123456789:/*!"; char n[24]; va_list v;
     if (!over_.file) return;
     va_start(v, form); vsnprintf(n, sizeof n, form, v); va_end(v);
-    float step = size * .84f; if (right_) x -= step * strlen(n);
+    float step = size * 1.0435f, y = low - size * 42 / 41; if (places) x += step * (places - (int)strlen(n));
     for (const char *p = n; *p; p++, x += step) {
         const char *q = strchr(all, *p); if (!q) continue;
         int k = q - all; float a = (k & 7) / 8.f, b = (k >> 3) / 2.f; header(&over_.head[0]); screen_z += .0002f;
         for (int i = 0; i < 4; i++) {
             pvr_vertex_t *o = pvr_dr_target();
-            o->flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; o->x = x + (i & 1) * size; o->y = y + (i >> 1) * size; o->z = screen_z; o->u = a + .002f + (i & 1) * .121f; o->v = b + .008f + (i >> 1) * .484f; o->argb = c; o->oargb = 0;
+            o->flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; o->x = x + (i & 1) * step; o->y = y + (i >> 1) * size; o->z = screen_z; o->u = a + .002f + (i & 1) * .121f; o->v = b + .008f + (i >> 1) * .484f; o->argb = c[i]; o->oargb = 0;
             pvr_dr_commit(o);
         }
     }

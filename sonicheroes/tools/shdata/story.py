@@ -1,0 +1,89 @@
+"""The order of films and levels of each team, and what it takes for a mark. (c) 2026 Pascal Papara, GPL v3.
+
+GAME.TXT, a line for each thing:
+  team 0 E0000 S01 S02 S20 ...        what comes one after the other: films (Exxxx.SHF) and levels (Sxx.SHM), as far as they are there; team 4: the last story
+  rank S01 450 500 550 600 ...        points / 100 for the marks D, C, B, A, for each of the four teams
+  time S20 240 180 120 60 ...         the same for a boss: seconds, as short as that or shorter
+Both are read from the program of the player's own game, never kept here. Where it cannot be read the levels come in the order of their numbers, and the viewer has marks of its own."""
+import struct
+
+
+def level(number):
+    """the numbers in the program -> those of the files: bosses come after the levels there"""
+    for first, last, to in (2, 15, 1), (16, 24, 20), (25, 25, 29), (36, 36, 31):
+        if first <= number <= last:
+            return f"S{number - first + to:02d}"
+    return None
+
+
+def order(program):
+    """[[film as a number, or name of a level], ...] for five teams, or None. A table of rows: running number, kind (0 level, 1 film, 2 the end), which one"""
+    at = program.find(struct.pack("<9I", 0, 1, 0, 1, 0, 2, 2, 0, 3))
+    if at < 0:
+        return None
+    teams, row, n = [], [], 0
+    while len(teams) < 5:
+        for gap in (0, 4, 8, 12) if not row else (0,):
+            if at + gap + 12 <= len(program) and struct.unpack_from("<I", program, at + gap)[0] == n:
+                break
+        else:
+            return None
+        _, kind, which = struct.unpack_from("<3I", program, at + gap)
+        at, n = at + gap + 12, n + 1
+        if kind == 2:
+            teams.append(row)
+            row = []
+        elif kind == 1 and which < 1000:
+            row.append(which)
+        elif kind == 0 and level(which):
+            row.append(level(which))
+        else:
+            return None
+    return teams
+
+
+def marks(program):
+    """({level: 16 x points / 100}, {boss: 16 x seconds})"""
+    def rows(first, good, read):
+        at = program.find(struct.pack("<I", first))
+        while at >= 0:
+            out, k = {}, at
+            while k + 36 <= len(program) and level(struct.unpack_from("<I", program, k)[0]):
+                v = read(program, k + 4)
+                if not all(good(v[i:i + 4]) for i in range(0, 16, 4)):
+                    break
+                out.setdefault(level(struct.unpack_from("<I", program, k)[0]), v)
+                k += 36
+            if len(out) >= 8:
+                return out
+            at = program.find(struct.pack("<I", first), at + 1)
+        return {}
+
+    def points(p, k):
+        return struct.unpack_from("<16h", p, k)
+
+    def seconds(p, k):
+        b = p[k:k + 32]
+        return tuple(b[i] * 60 + b[i + 1] if b[i + 1] < 60 else -1 for i in range(0, 32, 2))
+    return rows(2, lambda v: 20 <= v[0] < v[1] < v[2] < v[3] < 5000, points), rows(16, lambda v: 0 < v[3] < v[2] < v[1] < v[0] < 3600, seconds)
+
+
+def write(programs, levels, films, teams):
+    """GAME.TXT; None of the programs can be read: in the order of the numbers"""
+    told, points, times = None, {}, {}
+    for p in programs:
+        told = told or order(p)
+        if not points:
+            points, times = marks(p)
+    levels, out = [n.upper() for n in levels], []
+    for t in range(5):
+        if (t if t < 4 else 0) not in teams:            # the last story is for more than one team; here the first one runs it
+            continue
+        row = told[t] if told else levels if t < 4 else []
+        row = [f"E{n:04d}" if isinstance(n, int) else n for n in row]
+        row = [n for n in row if n in levels or n in films]
+        if any(n in levels for n in row):
+            out.append(f"team {t} " + " ".join(row))
+    for what, table in ("rank", points), ("time", times):
+        out += [f"{what} {n} " + " ".join(map(str, v)) for n, v in sorted(table.items()) if n in levels]
+    return ("\n".join(out) + "\n").encode(), told is not None and bool(points)
