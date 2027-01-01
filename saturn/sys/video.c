@@ -1712,6 +1712,42 @@ static void numbers_of(Tex *t, u32 src, int w, int h, int ends, int shadow) {
 	}
 	t->kind = !any ? 0 : hole ? 1 : 2;
 }
+/* Eight lines of a figure in 16 bits, square by square and two dots at once: from the memory of the VDP1 in the order of the texture. 0: the mark for the end of a
+ * line is in there */
+static __attribute__((noinline)) int squares_16(const Tex *t, int by, const u8 *s, u32 bytes, int spd, int ends, u32 *any, u32 *all) {
+	static u32 q[32] __attribute__((aligned(32))); const u32 on = 0x80008000, five = 0x001F001F; const int cols = bytes >> 4;
+	for (int bx = 0; bx < cols; bx++, s += 16) {
+		const u8 *line = s; u32 full = on;
+		for (int y = 0; y < 8; y += 2, line += 2 * bytes) {
+			const u32 *a = (const u32 *)line, *b = (const u32 *)(line + bytes); u32 *w = q + ((y & 2) | (y & 4) << 1);
+			__builtin_prefetch(a + 8); __builtin_prefetch(b + 8);
+			for (int x = 0; x < 2; x++, w += 16 - 8) for (int k = 0; k < 2; k++, w += 4) {
+				u32 c = *a++, d = *b++, e = c << 16 | c >> 16, f = d << 16 | d >> 16, t;
+				__asm__("xtrct %1,%0" : "+r"(f) : "r"(c)); __asm__("xtrct %1,%0" : "+r"(d) : "r"(e));      /* the left two, the right two */
+				f = __builtin_bswap32(f); d = __builtin_bswap32(d);
+				t = (f ^ f >> 10) & five; f ^= t; f ^= t << 10; t = (d ^ d >> 10) & five; d ^= t; d ^= t << 10;      /* red and blue change places */
+				full &= f; full &= d; w[0] = f; w[1] = d;
+			}
+		}
+		if (full == on) *any |= on;
+		else {
+			if (ends) for (int k = 0; k < 32; k++) if ((q[k] & 0xFFFF) == 0x7FFF || q[k] >> 16 == 0x7FFF) return 0;
+			if (spd) { for (int k = 0; k < 32; k++) q[k] |= on; *any |= on; }
+			else { *all = 0; for (int k = 0; k < 32; k++) { const u32 c = q[k] & (q[k] >> 15 & 0x00010001) * 0xFFFF; q[k] = c; *any |= c; } }
+		}
+		put_square(ring_mem + t->mem + (place(bx, by, t->lw - 3, t->lh - 3) << 7), (const u16 *)q);
+	}
+	if (cols < 1 << (t->lw - 3)) {            /* the last dots once more, beside the figure */
+		memset(q, 0, sizeof q);
+		for (int y = 0; y < 8; y++) {
+			u32 c = __builtin_bswap16(*(const u16 *)(s + y * bytes - 2)); if (!(c & 0x8000)) c = spd ? c | 0x8000 : 0;
+			q[(y & 2) | (y & 4) << 1] |= ((c & 0x83E0) | (c & 31) << 10 | (c >> 10 & 31)) << (y & 1) * 16;
+		}
+		put_square(ring_mem + t->mem + (place(cols, by, t->lw - 3, t->lh - 3) << 7), (const u16 *)q);
+	}
+	return 1;
+}
+
 static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_struct *c, int w, int h, int sixteen) {      /* the last: only the numbers of 16 colours */
 	int mode = c->CMDPMOD >> 3 & 7, narrow = Vdp1Regs->TVMR & 1;
 	u32 bytes = mode < 2 ? w >> 1 : mode < 5 ? w : w * 2, src = c->CMDSRCA << 3;
@@ -1814,6 +1850,8 @@ static inline __attribute__((always_inline)) Tex *texture_with(const vdp1cmd_str
 	u32 any = 0, all = 0x80008000; const u16 *line[8]; for (int y = 0; y < 8; y++) line[y] = rows[y];
 	for (int by = 0; by < (1 << (t->lh - 3)); by++) {
 		if (by > ch || (by == ch && (h & 7))) break;
+		if (mode > 4 && !sprite_colors && !(w & 7) && by * 8 + 8 + (ch < 1 << (t->lh - 3)) <= h && (src & 0x7FFFF) + (by * 8 + 8) * bytes <= 0x80000
+			&& squares_16(t, by, Vdp1Ram + (src & 0x7FFFF) + by * 8 * bytes, bytes, spd, ends, &any, &all)) continue;
 		for (int y = 0; y < 8; y++) {
 			int sy = by * 8 + y; u16 *o = rows[y];
 			if (sy >= h) { if (sy == h && y) memcpy(o, rows[y - 1], (w + 8) * 2); else if (sy > h || !y) { if (sy > h) memset(o, 0, (w + 8) * 2); } continue; }
