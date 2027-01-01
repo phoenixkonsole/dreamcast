@@ -99,7 +99,7 @@ static int s_known, s_on;           /* the block has made sure that S is what it
 static int flush_wanted;
 
 #define WATCH 16                    /* what a processor that sleeps waits for, see consider() */
-typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; } Nap;
+typedef struct { u32 pc, sp, pr; int still, cost, slept, counts, round, left; u8 reg[2]; s32 by[2]; u32 regs[16], sr, gbr, mach, macl; int n; struct { u32 at, val; const void *ram; u8 size; } w[WATCH];  u32 score, rest; s32 score_by; u32 tell, told; s8 often, step; } Nap;
 static Nap nap[2], trial;
 
 /* ---- which registers live where */
@@ -1962,6 +1962,9 @@ static int divides;
 static struct { u32 at; u8 val, was, changed; } lent[4]; static int lents;
 /* And one that counts its rounds in the memory, to see how much time is left over (Die Hard Arcade): it gets what it would have counted */
 static struct { u32 at, val, start; s32 by, first; int far, begun; } score;
+/* Or it knocks at the other processor every few rounds, and divides in between to keep off the bus (the JO ENGINE waits for the second one like
+ * that): its count is only looked at by and #15. Then the rounds from one knock to the next are played, and that is how long it sleeps at once */
+static int knocks;
 static u32 watched(u32 a, int size) {
 	if ((dream->instruction & 0xB000) == 0x9000 && a - (dream->regs.PC & ~3u) < 1028) return real(a, size);      /* a constant of the program */
 	if (DIVISION(a) && size == 4) { if (!divides) { divides = 1; memcpy(DIVIDES(dream), DIVIDES(awake), 32); } return OnchipReadLong(dream, a & 0x1FF); }
@@ -1992,7 +1995,7 @@ static int given_back(void) {
 	for (int i = 0; i < lents; i++) if (lent[i].val != lent[i].was || (lent[i].changed && lent[i].was)) return 0;
 	return 1;
 }
-static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { if (a & 1 || a >= 0x40000000 || !host_page(a) || watched(a, 2) != v) spoiled = 1; }
+static void FASTCALL d_ww(SH2_struct *s, u32 a, u16 v) { if ((a & 0xDF000000) == 0x01000000) { knocks++; trial.tell = a; trial.told = v; return; } if (a & 1 || a >= 0x40000000 || !host_page(a) || watched(a, 2) != v) spoiled = 1; }
 /* On the stack it does no harm: what lies below is not used any more. If the program was caught inside of a function, the round goes
  * through its callers, too, and at the end the stack above has to be as it was: stack_same() */
 static void FASTCALL d_wl(SH2_struct *s, u32 a, u32 v) {
@@ -2046,7 +2049,7 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 	/* It sleeps when a round ends exactly as it began. The first may still differ: T is not kept where nobody asks for it,
 	 * and to wake up in that round is as good as in any other. */
 	static struct { sh2regs_struct regs; u32 div[8]; } was; int rounds = 0; u32 from = 0;
-	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = score.begun = 0; trial.score = 0; trial.rest = 0; u32 began = 0;
+	int steps = 0; was.regs = c->regs; memcpy(was.div, DIVIDES(c), 32); score.at = 0; score.far = score.begun = 0; trial.score = 0; trial.rest = 0; u32 began = 0; knocks = 0; trial.often = 0; int who = -1, often = 0, turn = 0;
 	for (int n = 0; n < 500 && !spoiled; n++) { steps = n;
 		const u32 pc = dream->regs.PC; if (!host_page(pc)) break;
 		const u16 op = peek(pc);
@@ -2061,16 +2064,35 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 				}
 				if (spoiled) break;
 			}
+			if ((op & 0xFF0F) == 0x6003) {                         /* mov Rn,r0; and #15,r0 */
+				const u16 next = peek(pc + 2); const int m = next & 255;
+				if (next >> 8 == 0xC9 && m && m < 16 && !(m & (m + 1))) { if (who < 0) who = op >> 4 & 15, often = m + 1; else if (who != (op >> 4 & 15) || often != m + 1) break; }
+			}
+			if (trial.often) {
+				static Info f; info(op, &f);
+				if (f.rd >> who & 1 && op != (0x6003 | who << 4) && op >> 12 != 7) break;
+			}
 			if ((op & 0xF0FF) != 0x4010 || trial.counts || !count_down(dream)) { dream->instruction = op; opcodes[op](dream); }
 			if (dream->regs.PC != trial.pc) continue;
 			if (spoiled) break;
 			if (dream->regs.R[15] != trial.sp || dream->regs.PR != trial.pr) break;
+			if (who >= 0 && !trial.often && rounds == 1 && !(pushes || lents || score.at)) {
+				const s32 by = dream->regs.R[who] - was.regs.R[who];
+				if (by != 1 && by != -1) break;
+				trial.often = often; trial.step = by * often; knocks = 0; turn = 0; from = dream->cycles; was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32);
+			}
+			if (trial.often) {
+				if (turn++ < often) continue;
+				was.regs.R[who] += trial.step; trial.reg[0] = who; trial.round = dream->cycles - from;
+				if (knocks > 1 || trial.round < 1 || pushes || lents || score.at || trial.n == 0) break;
+				if (!knocks) trial.tell = 0;
+			}
 			if (memcmp(dream->regs.R, was.regs.R, sizeof was.regs.R) || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 			    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL || (divides && memcmp(DIVIDES(dream), was.div, 32))) {
 				if (!rounds++) { was.regs = dream->regs; memcpy(was.div, divides ? DIVIDES(dream) : DIVIDES(c), 32); from = began = dream->cycles; score.begun = !!score.at; score.first = score.val - score.start; score.start = score.val; continue; }
 				/* It counts the rounds, for the case that nothing comes. Then the count is what differs, and a round with a
 				 * count far ahead has to end the same way: so do all between */
-				if (rounds > 2 || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
+				if (rounds > 2 || trial.often || score.at || trial.counts || pushes || lents || divides || dream->regs.SR.all != was.regs.SR.all || dream->regs.GBR != was.regs.GBR
 				    || dream->regs.MACH != was.regs.MACH || dream->regs.MACL != was.regs.MACL) break;
 				for (int i = 0; i < 16; i++) if (dream->regs.R[i] != was.regs.R[i]) {
 					if (trial.counts == 2) { trial.counts = 3; break; }
@@ -2098,7 +2120,7 @@ static __attribute__((noinline)) void look_closer(SH2_struct *c, u8 *f) {
 				trial.score = score.at; trial.score_by = by; trial.round = took;
 			}
 		} else if (pc != trial.pc) break;
-		if (spoiled || !stack_same() || !given_back()) break;
+		if (spoiled || !stack_same() || !given_back() || (knocks && !trial.often)) break;
 		memcpy(trial.regs, c->regs.R, sizeof trial.regs); trial.still = 0; trial.sr = c->regs.SR.all; trial.gbr = c->regs.GBR; trial.mach = c->regs.MACH; trial.macl = c->regs.MACL;
 		trial.cost = n; nap[c == SSH2] = trial; jit_stats.naps++;
 		return;
@@ -2127,7 +2149,16 @@ static int asleep(SH2_struct *c, u32 cycles) {
 			if (!p) awake = c;
 			if ((p ? size == 1 ? *(u8 *)p : size == 2 ? *(u16 *)p : T2ReadLong((u8 *)p, 0) : real(k->w[i].at, size)) != k->w[i].val) break;
 		}
-		if (i == k->n && k->counts) {
+		if (i == k->n && k->often) {          /* to the next knock, and then it is the turn of the other one, as it would be */
+			s32 left = cycles - c->cycles; k->slept++;
+			while (left > 0) {
+				const s32 need = k->round - k->rest;
+				if (left < need) { k->rest += left; break; }
+				left -= need; c->cycles += need; k->rest = 0; c->regs.R[k->reg[0]] += k->step; k->regs[k->reg[0]] += k->step;
+				if (k->tell) { jit_c_ww(c, k->tell, k->told); break; }
+			}
+			return 1;
+		} else if (i == k->n && k->counts) {
 			const int rounds = (s32)(cycles - c->cycles) / k->round;
 			if (rounds > 0 && k->left > rounds) { k->left -= rounds; for (int r = 0; r < k->counts; r++) c->regs.R[k->reg[r]] += k->by[r] * rounds; k->slept++; return 1; }
 			if (rounds <= 0) return 1;
