@@ -367,7 +367,7 @@ static Block *make(Cpu *c, u32 key) {
 		if (p->kind == K_C && p->link && p->cc == 14) break;      /* interrupts may be allowed again: what follows looks for them first */
 		if (p->kind == K_CEND || p->kind == K_BX) { if (p->cc < 14 && p->kind == K_BX) { if (nops < MOST - 1) continue; } break; }
 		if ((p->kind == K_ALU || p->kind == K_MEM || p->kind == K_LDM) && p->wr & 0x8000) { if (p->cc < 14 && nops < MOST - 1) continue; break; }
-		if (p->kind == K_B) { if (p->to == key && !p->link) { loops = 1; if (p->cc == 14 || wrote) break; } if (p->cc == 14) { if (p->link || (p->to ^ key) & 1 || parts > 8 || p->to == key) break; int seen = 0; for (int i = 0; i < nops; i++) if (ops[i].pc == (p->to & ~1u)) seen = 1; if (seen) break; if (nops >= MOST - 1) break; pc = p->to & ~1u; parts++; at[parts * 2] = pc; at[parts * 2 + 1] = 0; continue; } }
+		if (p->kind == K_B) { if (p->to == key && !p->link) { loops = 1; if (p->cc == 14 || wrote) break; } if (p->cc == 14) { if (p->link || (p->to ^ key) & 1 || parts > 8 || p->to == key) break; int seen = 0; for (int i = 0; i < nops; i++) if (ops[i].pc == (p->to & ~1u)) seen = 1; if (seen) break; if (nops >= MOST - 1) break; p->kind = K_NONE; pc = p->to & ~1u; parts++; at[parts * 2] = pc; at[parts * 2 + 1] = 0; continue; } }
 		if (nops >= MOST - 1) break;
 	}
 	if (!nops) return NULL; pools(c);

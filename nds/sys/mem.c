@@ -472,3 +472,8 @@ void arm_many(Cpu *c, u32 op, u32 pc) {
 	if (load) { for (; l; l >>= 1, r++) if (l & 1) *r = gx_read(a & 0xFFF), a += 4; return; }
 	u32 w[16], *q = w; if (op & 0x200000) r[rn] = a; for (const u32 *s = r; l; l >>= 1, s++) if (l & 1) *q++ = *s; if (op & 0x200000) r[rn] = a + n * 4; gx_fifo(w, n);
 }
+/* a loop that fetches a page word by word, for hle.c: how many words it took; it ends when all are there */
+int card_page(Cpu *c, u32 to, u32 at, u32 most) {
+	int n = 0; while (card.left && R32(io9 + 0x1A4) >> 23 & 1) { const u32 v = card_data(0); n++; if (at < most) { u32 room; u32 *p = (u32 *)plain(c, to + at * 4, &room); if (p && to >> 24 == 2) *p = v; else mem_write(c, to + at * 4, v, 2); at++; } }
+	stats.io += n * 2; poll[1].a = 0; return n;
+}

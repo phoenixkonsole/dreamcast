@@ -62,7 +62,15 @@ static void cpload(Cpu *c, u32 op, u32 pc) {
 	u32 *r = c->r, *d = plain_at(c, r[0], 28), *s = plain_at(c, r[13] - 4, 4); if (!d || !s || !c->nine) { steps(c, pc, 1); return; }
 	*s = r[4]; memcpy(io9 + 0x290, d, 16); memcpy(io9 + 0x2B8, d + 4, 8); mem_write(c, 0x04000280, d[6] & 0xFFFF, 1); mem_write(c, 0x040002B0, d[6] >> 16, 1); r[2] = d[4]; r[3] = d[5]; r[12] = d[3]; r[0] += 16; r[1] = 0x040002B8; leave(c);
 }
-const struct Piece hle_pieces[PIECES] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end }, { w_udiv, 20, 1, udiv }, { w_sdiv, 28, 1, sdiv }, { w_cpsave, 16, 1, cpsave }, { w_cpload, 15, 1, cpload } };
+/* a page of the cartridge, word by word: r8 and r0 say where to. Two forms, with other registers for the addresses */
+static const u32 w_card[] = { 0xE5962000, 0xE2121502, 0x0A000003, 0xE5951000, 0xE3500C02, 0x37881100, 0x32800001, 0xE2121102, 0x1AFFFFF6 }, w_card2[] = { 0xE5952000, 0xE2121502, 0x0A000003, 0xE59B1000, 0xE3500C02, 0x37881100, 0x32800001, 0xE2121102, 0x1AFFFFF6 };
+static void page(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r; const int k = op == w_card[0]; int card_page(Cpu *c, u32 to, u32 at, u32 most); if (!c->nine || r[k ? 6 : 5] != 0x040001A4 || r[k ? 5 : 11] != 0x04100010 || r[8] & 3 || r[0] >> 16) { steps(c, pc, 1); return; }
+	const int n = card_page(c, r[8], r[0], 512); if (!n) { steps(c, pc, 1); return; }
+	static int each, last; if (!each) { for (int i = 0; i < 9; i++) each += arm_cost(w_card[i]); last = each; for (int i = 3; i < 7; i++) last -= arm_cost(w_card[i]); }
+	if (r[0] < 512) { r[0] += n; if (r[0] > 512) r[0] = 512; } c->left -= each * n + last; r[2] = R32(io9 + 0x1A4); r[1] = r[2] & 0x80000000; c->fv = 0; c->fc = 1; c->fn = c->fz = r[1]; r[15] = pc + (r[1] ? 0 : 36);
+}
+const struct Piece hle_pieces[PIECES] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end }, { w_udiv, 20, 1, udiv }, { w_sdiv, 28, 1, sdiv }, { w_cpsave, 16, 1, cpsave }, { w_cpload, 15, 1, cpload }, { w_card, 9, 1, page }, { w_card2, 9, 1, page } };
 const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op) { for (int i = 0; i < PIECES; i++) if (op == hle_pieces[i].w[0]) return looks(c, pc, hle_pieces[i].w, hle_pieces[i].n) ? &hle_pieces[i] : NULL; return NULL; }
 
 /* An interrupt was just taken: what the BIOS does, and then what the library does to find the function that was registered for it */

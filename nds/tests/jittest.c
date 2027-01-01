@@ -8,7 +8,7 @@
 #include "../sys/draw.h"
 #include "jitmem.h"
 #include "../sys/hle.h"
-u32 rom_size; int rom_read(u32 a, void *p, u32 n) { memset(p, 0, n); return 0; } int disk_read(u32 s, void *p, int n) { return -1; } int disk_write(u32 s, const void *p, int n) { return -1; }
+u32 rom_size; int rom_read(u32 a, void *p, u32 n) { for (u32 k = 0; k < n; k++) ((u8 *)p)[k] = a ? (a + k) * 31 >> 3 : 0; return 0; } int disk_read(u32 s, void *p, int n) { return -1; } int disk_write(u32 s, const void *p, int n) { return -1; }
 void say(const char *f, ...) { } void fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); exit(3); } void clock_get(int t[7]) { memset(t, 0, 28); }
 /* nothing is drawn here */
 #include "nodraw.h"
@@ -92,9 +92,21 @@ static int irqs(int many, u32 first) {
 		if (n > 300 || memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000)) { printf("interrupt, seed %u, after %d steps, %08x & %08x:", i, n, c->ie, iff); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); if (++bad > 4) break; } }
 	arm9.dtcm_reg = keep; arm9.control = 0; arm9.ie = arm7.ie = arm9.iff = arm7.iff = 0; arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
 }
+/* a page of the cartridge by way of its piece, and step by step */
+static int page_test(int many, u32 first) {
+	int bad = 0; static Cpu was, a; u8 *d = main_ram + (DATA & (MAIN_SIZE - 1)); for (u32 i = first; i < first + many; i++) {
+		const struct Piece *p = &hle_pieces[8 + (i & 1)]; Cpu *c = &arm9; seed = i * 7919; setup(c, i, 0); memcpy(main_ram + 0x100, p->w, 36); c->mode = 31; c->r[i & 1 ? 5 : 6] = 0x040001A4; c->r[i & 1 ? 11 : 5] = 0x04100010; c->r[8] = DATA + 0x200 + rnd(8) * 4; c->r[0] = rnd(4) ? 0 : rnd(2) ? 500 + rnd(20) : rnd(40); const int big = 1 + rnd(2);
+		for (int k = 0; k < 0x1000; k++) d[k] = k * 7; memcpy(mem[0], d, 0x1000); was = *c; const u32 page = rnd(64) * 512;
+		for (int way = 0; way < 2; way++) {
+			*c = was; memcpy(d, mem[0], 0x1000); wr32(c, 0x040001A8, 0xB7 | (page >> 16 & 255) << 16 | (page >> 8 & 255) << 24); wr32(c, 0x040001AC, page & 255); wr32(c, 0x040001A4, 0xA0406000 | big << 24); c->left = 0; int n = 0;
+			while (c->r[15] != CODE + 0x124 && n++ < 9000) if (way && c->r[15] == CODE + 0x100) { c->r[15] += 36; p->does(c, *p->w, CODE + 0x100); } else arm_step(c);
+			if (!way) { a = *c; memcpy(mem[1], d, 0x1000); } else { a.ops = c->ops; a.fz = !!a.fz; c->fz = !!c->fz; a.fn >>= 31; c->fn >>= 31; if (n > 9000 || memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000)) { printf("page, seed %u, %d steps:", i, n); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); bad++; } } }
+		if (bad > 4) break; }
+	return bad;
+}
 static int pieces(int many, u32 first) {
 	int bad = 0; static Cpu was, a; static u8 regs[2][64]; for (u32 i = first; i < first + many; i++) {
-		const int which = i / 2 % PIECES; const struct Piece *p = &hle_pieces[which]; Cpu *c = i & 1 || which > 5 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
+		const int which = i / 2 % 8; const struct Piece *p = &hle_pieces[which]; Cpu *c = i & 1 || which > 5 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
 		u32 *d = (u32 *)(main_ram + (DATA & (MAIN_SIZE - 1))); for (int k = 0; k < 1024; k++) if (rnd(8)) d[k] = (d[k] & 0xF00000E0) | (k & 1 ? 0x1F : 0x12); c->mode = which == 2 || (!which && rnd(2)) ? 0x13 : 0x12; c->r[13] = DATA + 0x200 + rnd(8) * 4; c->r[0] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x600; c->r[1] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x800; if (!rnd(16)) c->r[which ? 13 : 0] |= 2;
 		memcpy(main_ram + 0x100, p->w, p->n * 4); memcpy(mem[0], d, 0x1000); was = *c; int n = p->n;
 		if (which > 5) { c->r[14] = CODE + 0x800 + rnd(2); c->r[0] = DATA + 0x800 + rnd(8) * 4; c->r[13] &= ~3u; for (int k = 0x280; k < 0x2C0; k += 4) if (k < 0x2A0 || k >= 0x2B8) wr32(&arm9, 0x04000000 + k, rnd(~0u)); R16(io9 + 0x2B0) = rnd(2); was = *c; n = 40; memcpy(regs[0], io9 + 0x280, 64); }
@@ -107,7 +119,7 @@ static int pieces(int many, u32 first) {
 	arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
 }
 int main(int argc, char **argv) {
-	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed(); bad = pieces(many, first); printf("%d pieces, %d wrong\n", many, bad); if (bad) return 1; bad = irqs(many, first); printf("%d interrupts, %d wrong\n", many, bad); if (bad) return 1;
+	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed(); bad = pieces(many, first); printf("%d pieces, %d wrong\n", many, bad); if (bad) return 1; bad = page_test(many, first); printf("%d pages, %d wrong\n", many, bad); if (bad) return 1; bad = irqs(many, first); printf("%d interrupts, %d wrong\n", many, bad); if (bad) return 1;
 	for (int i = first; i < first + many && bad < 5; i++) {
 		int nine = i & 1, thumb = i >> 1 & 1, len = 3 + (i >> 2) % 40; Cpu *c = nine ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; if (thumb) thumb_program(nine, len); else arm_program(nine, len);
 		u32 size = thumb ? tn * 2 : n * 4; if (!compare(c, i, thumb, size, 0)) continue; bad++;
