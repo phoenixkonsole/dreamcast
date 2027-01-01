@@ -31,7 +31,8 @@ enum { FZ = 1, FS = 2, FC = 4 };
 
 #define SLOTS 6                                 /* Shining Force III changes between 5 all the time */
 #define SIZE (20 << 10)
-typedef struct { u32 sum; int used, bad; u8 wants[257], simple[256]; u16 *code, *o; void *table[256]; } Program;
+#define OPEN 96
+typedef struct { u32 sum; int used, bad; u8 wants[257], simple[256]; u16 *code, *o; void *table[256]; struct { u16 *at; int to; } open[OPEN]; int nopen; } Program;     /* open: jumps to what was not translated yet */
 static Program *programs, *now;
 static int debt, clock_;
 int dsp_dirty = 1;
@@ -83,13 +84,28 @@ static int condition(u32 in) {                /* 0: always, -1: never, 1 to 4, 8
 static int reads(u32 in) { const int k = kind(in), c = k == LOAD || k == JUMP ? condition(in) : 0; return c > 0 ? c & 7 : 0; }
 static int sets_flags(u32 in) { const int a = in >> 26; return in >> 30 == 0 && a && a != 7 && !(a > 11 && a < 15); }
 static int sets_top(u32 in) { return kind(in) == OPS && in >> 12 & 1 && (in >> 8 & 15) == 11; }
-/* the flags somebody wants at each instruction */
+/* What somebody still reads, for each instruction: the flags, and the upper halves of A and P. Only AD2 and a move of ALH look at
+ * these, most programs work with 32 bits. before(): what is wanted in front of an instruction when out is wanted behind it */
+enum { AH = 8, PH = 16, EVERYTHING = 31 };
+static int wide(u32 in, int out) { return (out & (FZ | FS)) || (in >> 12 & 3) == 3 && (in & 15) == 10 || ((in >> 17 & 3) == 2 && out & AH); }      /* does AD2 need more than the lower halves? */
+static int before(u32 in, int out) {
+	const int k = kind(in); int need = reads(in);
+	if (k == OPS) {
+		const int a = in >> 26, x = in >> 23 & 3, y = in >> 17 & 3, bus = in >> 12 & 3;
+		if (a == 6 && (wide(in, out) || out & FC)) need |= AH | PH;
+		if (a != 6 && bus == 3 && (in & 15) == 10) need |= AH;
+		if (sets_flags(in)) out &= ~7;
+		if (y & 1 || (a == 6 && y == 2)) out &= ~AH;
+		if (x & 2 || (bus & 1 && (in >> 8 & 15) == 5)) out &= ~PH;
+	} else if (k == LOAD && (in >> 26 & 15) == 5 && !condition(in)) out &= ~PH;
+	return out | need;
+}
 static void find_wanted(u8 *f) {
 	u8 top[256]; int all = 0, more = 1;            /* where TOP may be */
-	memset(top, 0, sizeof top); memset(f, 0, 256); top[ScuDsp->TOP] = 1;
+	memset(top, 0, sizeof top); memset(f, 0, 257); top[ScuDsp->TOP] = 1;
 	for (int i = 0; i < 256; i++) {
 		const u32 in = ScuDsp->ProgramRam[i];
-		if (sets_top(in)) { if (in >> 13 & 1) all = 7; else top[in & 255] = 1; }
+		if (sets_top(in)) { if (in >> 13 & 1) all = EVERYTHING; else top[in & 255] = 1; }
 		if (kind(in) == JUMP && in >> 30 == 2) top[i + 1 & 255] = 1;
 	}
 	while (more) {
@@ -99,12 +115,11 @@ static void find_wanted(u8 *f) {
 		for (int i = 255; i >= 0; i--) {
 			const u32 in = ScuDsp->ProgramRam[i], next = ScuDsp->ProgramRam[i + 1 & 255]; const int k = kind(in);
 			int w = f[i + 1 & 255];
-			if (k == STOP || ((k == JUMP || k == LOOP) && kind(next) >= JUMP)) w = 7;
-			/* the instruction behind a jump is one with the jump: what it wants, and what the place wants unless it sets the flags */
-			else if (k == JUMP) { if (condition(in) >= 0) w |= f[in & 255] & (sets_flags(next) ? 0 : 7); }
-			else if (k == LOOP) w |= (in & 0x8000000 ? f[i] : loop) & (sets_flags(next) ? 0 : 7);
-			else if (k == OPS && sets_flags(in)) w = 0;
-			w |= reads(in);
+			if (k == STOP || loads(in) || ((k == JUMP || k == LOOP) && (kind(next) >= JUMP || loads(next)))) w = EVERYTHING;
+			/* the instruction behind a jump is one with the jump */
+			else if (k == JUMP) { if (condition(in) >= 0) w |= before(next, f[in & 255]); w |= reads(in); }
+			else if (k == LOOP) w |= before(next, in & 0x8000000 ? f[i] : loop);
+			else w = before(in, w);
 			if (w != f[i]) { f[i] = w; more = 1; }
 		}
 	}
@@ -114,11 +129,12 @@ static void bank(int n) { number((u32)ScuDsp->MD[n], 0); }
 static void fetch(int n, int r) { bank(n); OP(0x000E, r, 9 + n); }
 static void sign(int from, int to) { MOV(from, 0); E(0x4000); OP(0x300A, to, to); }     /* shll r0; subc */
 static void place(int n, int r) { MOV(r, 0); E(0xC93F); E(0x4008); MOV(0, 9 + n); }
+static int wanted;                            /* behind the instruction that is translated */
 static void to_bus(int d, int r) {            /* writed1busdest() */
 	switch (d) {
 	case 0: case 1: case 2: case 3: bank(d); OP(0x0006, 9 + d, r); step(d); break;
 	case 4: MOV(r, 7); break;
-	case 5: MOV(r, 5); sign(5, 6); break;
+	case 5: MOV(r, 5); if (wanted & PH) sign(5, 6); break;
 	case 6: PUT(r, RA0); break;
 	case 7: PUT(r, WA0); break;
 	case 10: OP(0x600D, 0, r); PUT(0, LOP); break;
@@ -129,16 +145,17 @@ static void to_bus(int d, int r) {            /* writed1busdest() */
 static void operation(u32 in, int want) {
 	const int a = in >> 26, x = in >> 23 & 7, y = in >> 17 & 7, bus = in >> 12 & 3, from = bus == 3 ? in & 15 : 0;
 	const int keep = (y & 3) == 2, l = keep ? 3 : 1, h = keep ? 4 : 2, high = keep || from == 10, low = high || from == 9;
-	int inc = 0;
+	int inc = 0; wanted = want;
 	if (a == 7 || (a > 11 && a < 15)) { if (low) failed = 1; want = 0; }      /* the result of an earlier one */
 	else {
-		if (!a) want = 0;
+		const int more = wide(in, want);
+		want = a ? want & 7 : 0;
 		if ((x & 3) == 2) OP(0x300D, 7, 8);
 		if (a == 6) {
 			if (want & FC) { E(8); MOV(3, 0); OP(0x300E, 0, 5); OP(0x600D, 0, 4); OP(0x600D, 2, 6); OP(0x300E, 0, 2); E(0x4029); PUT(0, C); }
 			if (low || want & (FZ | FS)) {
-				if (!keep) { MOV(3, 1); MOV(4, 2); }
-				E(8); OP(0x300E, l, 5); OP(0x300E, h, 6);
+				if (!keep) { MOV(3, 1); if (more) MOV(4, 2); }
+				if (!more) OP(0x300C, l, 5); else { E(8); OP(0x300E, l, 5); OP(0x300E, h, 6); }
 				if (want & (FZ | FS)) { MOV(h, 0); E(0x4028); if (want & FS) PUT(0, S); if (want & FZ) { OP(0x200B, 0, l); PUT(0, Z); } }
 			}
 		} else if (low || want) {
@@ -163,14 +180,15 @@ static void operation(u32 in, int want) {
 	}
 	if (a == 7 || (a > 11 && a < 15)) if ((x & 3) == 2) OP(0x300D, 7, 8);
 	const int s = in >> 20 & 7, t = in >> 14 & 7;
-	if ((x & 3) == 2) { E(0x051A); E(0x060A); }
+	if ((x & 3) == 2) { E(0x051A); if (wanted & PH) E(0x060A); }
 	if (x & 4) { fetch(s & 3, 7); inc |= (s >> 2) << (s & 3); }
-	if ((x & 3) == 3) { if (x & 4) MOV(7, 5); else fetch(s & 3, 5); sign(5, 6); inc |= (s >> 2) << (s & 3); }
+	if ((x & 3) == 3) { if (x & 4) MOV(7, 5); else fetch(s & 3, 5); if (wanted & PH) sign(5, 6); inc |= (s >> 2) << (s & 3); }
 	if (y & 4) { fetch(t & 3, 8); inc |= (t >> 2) << (t & 3); }
-	if ((y & 3) == 3) { if (y & 4) MOV(8, 3); else fetch(t & 3, 3); sign(3, 4); inc |= (t >> 2) << (t & 3); }
-	if ((y & 3) == 1) { MOVI(0, 3); MOVI(0, 4); }
+	if ((y & 3) == 3) { if (y & 4) MOV(8, 3); else fetch(t & 3, 3); if (wanted & AH) sign(3, 4); inc |= (t >> 2) << (t & 3); }
+	if ((y & 3) == 1) { MOVI(0, 3); if (wanted & AH) MOVI(0, 4); }
 	for (int n = 0; n < 4; n++) if (inc >> n & 1) step(n);
-	if (bus == 1) { MOVI(in, 1); to_bus(in >> 8 & 15, 1); }
+	if (bus == 1 && (in >> 8 & 15) > 11) { const int c = in & 63, n = 9 + (in >> 8 & 3); MOVI(c * 4, n); if (c > 31) OP(0x600C, n, n); }
+	else if (bus == 1) { MOVI(in, 1); to_bus(in >> 8 & 15, 1); }
 	if (bus == 3) {
 		int r = 1;
 		if (from < 8) fetch(from & 3, 1);
@@ -225,7 +243,7 @@ static void transfer(u32 in) {
 	*over |= (o - over - 2) & 0xFFF;
 }
 static void plain(u32 in, int want) {
-	const int k = kind(in);
+	const int k = kind(in); wanted = want;
 	if (k == OPS) operation(in, want);
 	else if (k == DMA) transfer(in);
 	else if (k == LOAD) {
@@ -426,35 +444,55 @@ static void begin(int pc) {                   /* the places have to be those of 
 	F.places = 1; F.x.k = F.y.k = REG; F.plazy = F.n = 0; F.areg = 1;
 }
 static void leave_with(int pc, int n) { if (n) E(0x7D00 | (-n & 255)); MOVI(pc, 0); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9); }
+static void jump_to(u16 *at, const u16 *to) {      /* a bra for which two words were left, if it gets there */
+	const int d = to - at - 2; if (d < -2048 || d > 2047) return;
+	*at = 0xA000 | (d & 0xFFF); icache_sync_range((uintptr_t)at, 2);
+}
 static void go(int to, int n) {               /* to < 0: to where PC says */
 	E(0x7D00 | (-n & 255));
-	if (to >= 0 && now->table[to] != dsp_leave) {
-		u16 *at = now->table[to]; const int d = at - (o + 2) - 2;
-		if (d >= -2048) { E(0x4D15); E(BF | 1); E(0xA000 | (d & 0xFFF)); E(9); }
+	if (to >= 0) {
+		E(0x4D15); E(BF | 1); u16 *at = o; E(9); E(9);
+		if (now->table[to] != dsp_leave) jump_to(at, now->table[to]);
+		else if (now->nopen < OPEN) { now->open[now->nopen].at = at; now->open[now->nopen++].to = to; }
+		MOVI(to, 0);
+	} else GET(PC, 0);
+	number((u32)dsp_go, 1); E(0x412B); E(9);
+}
+/* To where TOP says. Mostly that is where this piece began, top */
+static void again(int top, int n) {
+	u16 *at = now->table[top]; const int d = at - (o + 9) - 2; u16 *no = NULL, *late = NULL;
+	E(0x7D00 | (-n & 255)); GET(TOP, 0);
+	if (at != dsp_leave && d >= -2048) {
+		MOVI(top, 1); if (top > 127) OP(0x600C, 1, 1);
+		OP(0x3000, 1, 0); no = o; E(BF); E(0x4D15); late = o; E(BF);
+		const int far = at - o - 2; E(0xA000 | (far & 0xFFF)); E(9);
+		land(no); land(late);
 	}
-	if (to >= 0) MOVI(to, 0); else GET(PC, 0);
 	number((u32)dsp_go, 1); E(0x412B); E(9);
 }
 static void stop(u32 in, int pc, int n) { number(1 | (in >> 27 & 1) << 1 | pc << 8, 0); PUT(0, ENDED); leave_with(pc + 1, n); }
 static void run(int pc) {
-	int n = 0; u16 *const start = o; F.on = 0;
+	int n = 0, known = -1; const int top = pc;       /* known: where TOP is, when it was set in here */ u16 *const start = o; F.on = 0;
 	for (int first = 1; ; first = 0, pc = (pc + 1) & 255) {
 		if (o > end || failed) { failed = 1; return; }
 		if (npool && (o - pool[0].at > 260 || npool > 40)) put_pool(1);
 		if (!first && now->table[pc] != dsp_leave) { settle(); go(pc, n); break; }
 		if (n > (F.on ? 120 : 100)) { settle(); go(pc, n); break; }
-		if (first) { now->table[pc] = start; begin(pc); }
+		if (first) {
+			now->table[pc] = start; begin(pc);
+			for (int i = now->nopen - 1; i >= 0; i--) if (now->open[i].to == pc) { jump_to(now->open[i].at, start); now->open[i] = now->open[--now->nopen]; }
+		}
 		const u32 in = ScuDsp->ProgramRam[pc]; const int k = kind(in);
 		n++;
 		if (k == STOP) { settle(); stop(in, pc, n); break; }
 		if (loads(in)) { settle(); plain(in, now->wants[256]); leave_with((pc + 1) & 255, n); break; }
-		if (k != JUMP && k != LOOP) { one(in, now->wants[(pc + 1) & 255]); continue; }
+		if (k != JUMP && k != LOOP) { one(in, now->wants[(pc + 1) & 255]); if (sets_top(in)) known = in >> 13 & 1 ? -1 : in & 255; continue; }
 		settle();
 		int to = in & 255, c = 0; u16 *over = NULL; const int on = F.on; F.on = 0;
 		if (k == LOOP) {
-			to = in & 0x8000000 ? pc : -1;
+			to = in & 0x8000000 ? pc : known;
 			GET(LOP, 0); OP(0x2008, 0, 0); over = o; E(BT); E(0x70FF); PUT(0, LOP);
-			if (to < 0) { GET(TOP, 0); PUT(0, PC); }        /* the next instruction may change it */
+			if (to < 0 && sets_top(ScuDsp->ProgramRam[(pc + 1) & 255])) { GET(TOP, 0); PUT(0, PC); }
 		} else {
 			if ((c = condition(in)) < 0) { F.on = on; continue; }
 			if (in >> 30 == 3 && (in >> 19 & 0x7F) == 0x48 && to == pc) { F.on = on; continue; }      /* waits for a transfer to begin: they are over at once */
@@ -474,7 +512,7 @@ static void run(int pc) {
 			land(over); F.on = on; continue;
 		}
 		if (s == JUMP || s == LOOP || s == STOP || loads(slot)) { failed = 1; return; }
-		plain(slot, now->wants[to < 0 ? 256 : to]); go(to, n + 1);
+		plain(slot, now->wants[to < 0 ? 256 : to]); if (to < 0 && !sets_top(slot)) again(top, n + 1); else go(to, n + 1);
 		if (!over) break;
 		land(over); F.on = on;
 	}
@@ -514,7 +552,7 @@ void dsp_c_dma(u32 in) {                      /* from dspjit_asm.S, everything i
 	for (int i = 0; i < 4; i++) D.ct[i] = (s->CT[i] & 63) << 2;
 	D.ra0 = s->RA0; D.wa0 = s->WA0;
 }
-static void clear(Program *p) { p->o = p->code; for (int i = 0; i < 256; i++) p->table[i] = dsp_leave; }
+static void clear(Program *p) { p->nopen = 0; p->o = p->code; for (int i = 0; i < 256; i++) p->table[i] = dsp_leave; }
 static void choose(void) {                    /* the program has changed: is it one of the last ones? */
 	u32 sum = 1; for (int i = 0; i < 256; i++) { sum = (sum ^ ScuDsp->ProgramRam[i]) * 0x01000193; sum ^= sum >> 15; }
 	Program *old = programs; dsp_dirty = 0; clock_++;
