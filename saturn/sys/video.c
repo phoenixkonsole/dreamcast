@@ -658,7 +658,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
 		u32 names = 0;                            /* where the names of these eight squares are */
-		for (int x = x0, next = x0, same = 0, seen = 0, known = 0; x <= x1; x++) {
+		for (int x = x0, next = x0, same = 0, seen = 0, known = 0, have = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
 				u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk, sum = 0, need; struct Names *c, *const all = g->names + ((y & my) << g->lw >> 3);
 				for (;;) {                        /* nearly all of them are as they were: these go by in here */
@@ -670,7 +670,11 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					a = x & 63 ? a + chunk : name_at(l, x & l->mapx, y & l->mapy) & -chunk;
 				}
 				if (x > x1) break;
-				names = a; elsewhere = c->at && c->at != (a | 1) && c->time >= before;
+				/* as they were, but the picture has moved and more of the eight are seen: those that were are right, only the new ones are looked at */
+				if (swift && c->at == (a | 1) && c->time >= before && vdp2_time[(a & 0x7FFFF) >> 5] < c->time && !(moves && (!c->cells || c->cells & moved_any)) && !(fresh && (!c->uses || c->uses & fresh))) {
+					have = c->mask; c->mask |= need; c->time = now + 1; c->uses = c->cells = 0; names = a; same = seen = known = elsewhere = 0; goto look;
+				}
+				have = 0; names = a; elsewhere = c->at && c->at != (a | 1) && c->time >= before;
 				same = since && c->at == (a | 1) && (c->mask & need) == need;
 				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
 					const u32 *w = (u32 *)(Vdp2Ram + (a & 0x7FFFF)); sum = 0x811C9DC5;
@@ -693,6 +697,8 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				if (skip) { x = next - 1; continue; }
 				c->uses = c->cells = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
+		look:;
+			if (have >> (x & 7) & 1) continue;
 			Square *q = row + (x & mx);
 			if (seen) {                               /* right in the last picture: then only its dots or its colours can have changed */
 				const u32 u = q->key;
