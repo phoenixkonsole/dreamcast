@@ -8,7 +8,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_out), S(jit_unlinked), S(jit_jump), S(jit_slow), S(jit_clz), S(jit_fault_entry), S(jit_mrs), S(jit_msr), S(jit_msr_slow), S(jit_carry)
+	.globl S(jit_enter), S(jit_leave), S(jit_out), S(jit_unlinked), S(jit_jump), S(jit_slow), S(jit_clz), S(jit_fault_entry), S(jit_mrs), S(jit_msr), S(jit_msr_slow), S(jit_carry), S(jit_may)
 
 S(jit_enter):               /* r4: cpu, r5: code */
 	mov.l r8,@-r15
@@ -169,6 +169,20 @@ S(jit_msr):
 	sett
 6:	clrt
 7:	rts
+	nop
+
+/* T: no interrupt waits. r1 to r3 are lost */
+	.align 5
+S(jit_may):
+	mov r13,r1
+	add #60,r1              /* cpu->ime, ie, iff */
+	mov.l @r1+,r2
+	tst r2,r2
+	bt 1f
+	mov.l @r1+,r3
+	mov.l @r1,r1
+	tst r3,r1
+1:	rts
 	nop
 
 /* r0: for the CPSR, r2: where it goes on */

@@ -46,7 +46,7 @@ static void tri(const Look *l, const Corner *a, const Corner *b, const Corner *c
 	int ix0 = x0 < 0 ? 0 : x0, ix1 = x1 > tw_ ? tw_ : ceil(x1), iy0 = y0 < 0 ? 0 : y0, iy1 = y1 > th_ ? th_ : ceil(y1);
 	for (int y = iy0; y < iy1; y++) for (int x = ix0; x < ix1; x++) {
 		double px = x + .5, py = y + .5, w0 = ((b->x - px) * (c->y - py) - (c->x - px) * (b->y - py)) / area, w1 = ((c->x - px) * (a->y - py) - (a->x - px) * (c->y - py)) / area, w2 = 1 - w0 - w1; if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-		float z = w0 * a->z + w1 * b->z + w2 * c->z; float *d = &depth[y * W + x]; if (l->depth == F_NEARER ? z <= *d : l->depth == F_NEAR_OR_SAME ? z < *d * .9999999f : 0) continue;
+		float z = w0 * a->z + w1 * b->z + w2 * c->z; float *d = &depth[y * W + x]; if (l->depth == F_NEARER ? z <= *d : l->depth == F_NEAR_OR_SAME ? z < *d * .9999999f : l->depth == F_BEHIND ? z >= *d : 0) continue;
 		double iz = 1 / z; float col[4], off[4], t[4];
 		for (int i = 0; i < 4; i++) { int s = 24 - i * 8; col[i] = (w0 * (a->argb >> s & 255) * a->z + w1 * (b->argb >> s & 255) * b->z + w2 * (c->argb >> s & 255) * c->z) * iz; off[i] = (w0 * (a->oargb >> s & 255) * a->z + w1 * (b->oargb >> s & 255) * b->z + w2 * (c->oargb >> s & 255) * c->z) * iz; }
 		if (l->tex >= 0) {

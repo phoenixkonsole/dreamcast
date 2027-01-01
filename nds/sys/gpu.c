@@ -100,19 +100,27 @@ static void area(float x0, float y0, float x1, float y1, float u0, float v0, flo
 
 /* ---- windows: what may be seen from x0 to x1 */
 typedef struct { s16 x0, x1, y0, y1; u8 on; } Span;
+/* inner: what shows within the shape of sprites that make a window. Their shape is laid on top of the finished picture, and all that belongs in it is drawn
+ * once more, a little behind it and only where it is */
+static int inner;
 static int spans(const Strip *s, Span *o) {
-	int w = s->dispcnt >> 13 & 7, n = 0; if (!w || w == 4) { o[0] = (Span){ 0, 256, s->from, s->to, w == 4 ? s->win[5] & 63 : 63 }; return 1; }
+	const int rest = inner ? s->win[5] >> 8 & 63 : s->win[5] & 63;
+	int w = s->dispcnt >> 13 & 7, n = 0; if (!w || w == 4) { o[0] = (Span){ 0, 256, s->from, s->to, w == 4 ? rest : inner ? 0 : 63 }; return 1; }
 	int ys[6], yn = 0; ys[yn++] = s->from; for (int i = 0; i < 2; i++) if (w >> i & 1) { int a = s->win[2 + i] >> 8, b = s->win[2 + i] & 255; if (a > s->from && a < s->to) ys[yn++] = a; if (b > s->from && b < s->to) ys[yn++] = b; } ys[yn++] = s->to;
 	for (int i = 1; i < yn; i++) for (int k = i; k && ys[k] < ys[k - 1]; k--) { int t = ys[k]; ys[k] = ys[k - 1]; ys[k - 1] = t; }
 	for (int i = 0; i + 1 < yn; i++) { int y = ys[i]; if (y == ys[i + 1]) continue; int xs[6], xn = 0, in[2]; xs[xn++] = 0;
 		for (int k = 0; k < 2; k++) { int a = s->win[2 + k] >> 8, b = s->win[2 + k] & 255; in[k] = (w >> k & 1) && (a <= b ? y >= a && y < b : y >= a || y < b); if (in[k]) { int c = s->win[k] >> 8, d = s->win[k] & 255; if (!d && c) d = 256; xs[xn++] = c; xs[xn++] = d; } } xs[xn++] = 256;
 		for (int p = 1; p < xn; p++) for (int k = p; k && xs[k] < xs[k - 1]; k--) { int t = xs[k]; xs[k] = xs[k - 1]; xs[k - 1] = t; }
-		for (int p = 0; p + 1 < xn; p++) if (xs[p] < xs[p + 1]) { int x = xs[p], on = s->win[5] & 63; for (int k = 1; k >= 0; k--) if (in[k]) { int c = s->win[k] >> 8, d = s->win[k] & 255; if (!d && c) d = 256; if (c <= d ? x >= c && x < d : x >= c || x < d) on = s->win[4] >> (k * 8) & 63; }
+		for (int p = 0; p + 1 < xn; p++) if (xs[p] < xs[p + 1]) { int x = xs[p], on = rest; for (int k = 1; k >= 0; k--) if (in[k]) { int c = s->win[k] >> 8, d = s->win[k] & 255; if (!d && c) d = 256; if (c <= d ? x >= c && x < d : x >= c || x < d) on = inner ? 0 : s->win[4] >> (k * 8) & 63; }
 			if (n && o[n - 1].on == on && o[n - 1].y0 == y && o[n - 1].x1 == x) o[n - 1].x1 = xs[p + 1]; else o[n++] = (Span){ x, xs[p + 1], y, ys[i + 1], on }; } }
 	return n;
 }
 /* colours and list for a layer with these effects; alpha: a sprite that wants to be seen through anyway */
+static void effects_of(const Strip *s, int layer, int on, int forced);
 static void effects(const Strip *s, int layer, int on, int forced) {
+	effects_of(s, layer, on, forced); if (!inner) return; look.depth = F_BEHIND; look.write = 0; if (look.list == L_CUT) { look.list = L_BLEND; look.src = B_ALPHA; look.dst = B_REST; }
+}
+static void effects_of(const Strip *s, int layer, int on, int forced) {
 	int mode = s->blend >> 6 & 3, first = s->blend >> layer & 1, a = s->alpha & 31, b = s->alpha >> 8 & 31; if (a > 16) a = 16; if (b > 16) b = 16;
 	col = 0xFFFFFFFF; off = 0; look.offset = 0; look.list = L_CUT; look.src = B_ONE; look.dst = B_ZERO; look.depth = F_NEAR_OR_SAME; look.write = 1;
 	if (!(on & 32) && !forced) return;
@@ -153,10 +161,10 @@ static int sprite_shot(int e, u32 dispcnt, u16 a2, float *u, float *v) {     /* 
 	if ((dispcnt & 0x60) != 0x20) return -1; u32 start = (a2 & 31) * 16 + (a2 & 1023 & ~31) * 128; int pg = v_obj[e][start >> 14 & 15]; if (pg < 0) return -1;
 	u32 phys = pg * 0x4000 + (start & 0x3FFF); int t = shot_of(phys & ~0x1FFFF); *u = (phys & 511) / 2; *v = (phys & 0x1FFFF) / 512; return t;
 }
-static s8 on_prio[2][4][129]; static int prio_n[2][4];
+static s8 on_prio[2][5][129]; static int prio_n[2][5]; static u32 behind;      /* the fifth: those that make a window; behind: the colour where nothing is */
 static void sort_sprites(int e) {
-	const u16 *o = (const u16 *)(oam + e * 1024); for (int p = 0; p < 4; p++) prio_n[e][p] = 0;
-	for (int i = 127; i >= 0; i--) { const u16 *a = o + i * 4; if ((a[0] >> 8 & 3) == 2 || (a[0] >> 14) == 3 || (a[0] >> 10 & 3) == 2) continue; int p = a[2] >> 10 & 3; on_prio[e][p][prio_n[e][p]++] = i; }
+	const u16 *o = (const u16 *)(oam + e * 1024); for (int p = 0; p < 5; p++) prio_n[e][p] = 0;
+	for (int i = 127; i >= 0; i--) { const u16 *a = o + i * 4; if ((a[0] >> 8 & 3) == 2 || (a[0] >> 14) == 3) continue; int p = (a[0] >> 10 & 3) == 2 ? 4 : a[2] >> 10 & 3; on_prio[e][p][prio_n[e][p]++] = i; }
 }
 static void draw_sprites(int e, int prio, const Strip *from, const Strip *to) {
 	const u16 *o = (const u16 *)(oam + e * 1024); int n = 0; if (!prio_n[e][prio]) return;
@@ -171,9 +179,10 @@ static void draw_sprites(int e, int prio, const Strip *from, const Strip *to) {
 		float ux = 1, vx = 0, uy = 0, vy = 1, u0 = 0, v0 = 0;
 		if (rot) { const s16 *m = (const s16 *)o + (a[1] >> 9 & 31) * 16 + 3; ux = m[0] / 256.f; uy = m[4] / 256.f; vx = m[8] / 256.f; vy = m[12] / 256.f; float cx = bw / 2, cy = bh / 2; u0 = w / 2 - cx * ux - cy * uy; v0 = h / 2 - cx * vx - cy * vy; }
 		else { if (a[1] & 0x1000) { ux = -1; u0 = w; } if (a[1] & 0x2000) { vy = -1; v0 = h; } }
-		const Strip *st = from; for (int k = 0; k < n; k++) { Span *q = &many[k]; if (!(q->on & 16)) continue; while (st + 1 < to && st->to <= q->y0) st++;
+		const Strip *st = from; for (int k = 0; k < n; k++) { Span *q = &many[k]; if (!(q->on & 16) && (prio < 4 || !q->on)) continue; while (st + 1 < to && st->to <= q->y0) st++;
 			int x0 = x < q->x0 ? q->x0 : x, x1 = x + bw > q->x1 ? q->x1 : x + bw, y0 = y < q->y0 ? q->y0 : y, y1 = y + bh > q->y1 ? q->y1 : y + bh; if (x0 >= x1 || y0 >= y1) continue;
 			look.tex = tex; look.bank = e * 2 + 1; look.clamp_u = look.clamp_v = 1; effects(st, 4, q->on, mode == 1 || (mode == 3 && a[2] >> 12 < 15)); if (mode == 3) { if (!(a[2] >> 12)) continue; col = (col & 0xFFFFFF) | (u32)((a[2] >> 12) + 1) * 255 / 16 << 24; if (look.list == L_BLEND) look.dst = B_REST; }
+			if (prio == 4) { look.list = L_CUT; look.src = B_ONE; look.dst = B_ZERO; look.write = 1; look.depth = F_NEAR_OR_SAME; look.offset = 1; col = 0xFF000000; off = behind & 0xFFFFFF; }
 			draw_look(&look); area(x0, y0, x1, y1, su + u0 + (x0 - x) * ux + (y0 - y) * uy, sv + v0 + (x0 - x) * vx + (y0 - y) * vy, ux, vx, uy, vy, rot); }
 	}
 }
@@ -194,6 +203,7 @@ static int same(const Strip *a, const Strip *b, int l) {
 static void draw_layer(int e, int b, const Strip *s, int to) {
 	int kind = kind_of(s, e, b), c = s->cnt[b], sz = c >> 14, inside = 0, t = -1; if (!kind) return; Key k; memset(&k, 0, sizeof k); k.engine = e; k.slot = -1; u32 wide = e ? 0 : (s->dispcnt >> 27 & 7) << 16, deepc = e ? 0 : (s->dispcnt >> 24 & 7) << 16; Strip one = *s; one.to = to; Span sp[24]; int n = spans(&one, sp);
 	z_now += z_step;
+	if (kind == 4 && inner) return;
 	if (kind == 4) { extern u32 gx_mul, gx_add; for (int i = 0; i < n; i++) if (sp[i].on & 1) { effects(s, 0, sp[i].on & ((s->blend >> 6 & 3) > 1 ? 63 : 31), 0); gx_mul = col; gx_add = off; gx_draw(at, sp[i].x0, sp[i].y0, sp[i].x1, sp[i].y1, -((s16)(s->ofs[0] << 7) >> 7), z_now); } gx_mul = 0xFFFFFFFF; gx_add = 0; z_now = 1e5f; z_step = 1e3f; return; }
 	if (kind == 1) { k.kind = K_TEXT; k.map = (c >> 8 & 31) * 2048 + wide; k.tiles = (c >> 2 & 15) * 0x4000 + deepc; k.w = sz & 1 ? 512 : 256; k.h = sz & 2 ? 512 : 256; k.deep = c >> 7 & 1; if (k.deep && s->dispcnt >> 30 & 1) { k.ext = 1; k.slot = b < 2 && c & 0x2000 ? b + 2 : b; } t = layer_tiles(&k); }
 	else if (kind == 2) { k.kind = K_AFFINE; k.map = (c >> 8 & 31) * 2048 + wide; k.tiles = (c >> 2 & 15) * 0x4000 + deepc; k.w = k.h = 128 << sz; k.deep = 1; t = layer_tiles(&k); }
@@ -215,8 +225,9 @@ static void engine(int e, int shown) {              /* the whole screen; shown 0
 		for (k = i + 1; k < n && !((s[k].dispcnt ^ s[i].dispcnt) & 0xFF0B00FF); k++) ; int y0 = s[i].from, y1 = s[k - 1].to;
 		if (mode == 1) {
 			u32 back = rgb(pal[0]); for (int q = i; q < k; q++) if (s[q].blend & 0x20 && s[q].blend >> 7) { int y = s[q].y > 16 ? 16 : s[q].y, up = (s[q].blend >> 6 & 3) == 2; u32 r = 0xFF000000; for (int j = 0; j < 24; j += 8) { int v = back >> j & 255; r |= (u32)(up ? v + (255 - v) * y / 16 : v - v * y / 16) << j; } plain_box(s[q].from, s[q].to, r, L_OPAQUE); } else { int j = q; while (j + 1 < k && !(s[j + 1].blend & 0x20 && s[j + 1].blend >> 7)) j++; plain_box(s[q].from, s[j].to, back, L_OPAQUE); q = j; }
-			for (int p = 3; p >= 0; p--) { for (int b = 3; b >= 0; b--) for (int a = i, z; a < k; a = z) { for (z = a + 1; z < k && same(&s[a], &s[z], b); z++) ; if ((s[a].cnt[b] & 3) == p) draw_layer(e, b, &s[a], s[z - 1].to); }
+			again: for (int p = 3; p >= 0; p--) { for (int b = 3; b >= 0; b--) for (int a = i, z; a < k; a = z) { for (z = a + 1; z < k && same(&s[a], &s[z], b); z++) ; if ((s[a].cnt[b] & 3) == p) draw_layer(e, b, &s[a], s[z - 1].to); }
 				draw_sprites(e, p, &s[i], &s[k]); }
+			if (inner) { inner = 0; z_now *= 1.02f; z_step = z_now * 1e-2f; } else if (s[i].dispcnt >> 12 & 8 && prio_n[e][4]) { inner = 1; behind = back; float z = z_now * 1.01f; z_now *= 1.02f; z_step = 0; draw_sprites(e, 4, &s[i], &s[k]); z_now = z; goto again; }
 		} else if (mode == 2) {
 			Key q; memset(&q, 0, sizeof q); q.kind = K_DIRECT; q.slot = -1; q.map = (s[i].dispcnt >> 18 & 3) * 0x20000; q.w = q.h = 256; int t = shot_of(q.map); if (t < 0) t = layer_bits(&q);
 			if (t >= 0) { look.tex = t; look.list = L_OPAQUE; look.src = B_ONE; look.dst = B_ZERO; look.write = 1; look.depth = F_NEAR_OR_SAME; look.offset = 0; look.clamp_u = look.clamp_v = 1; look.texalpha = 0; col = 0xFFFFFFFF; tw = th = 256; draw_look(&look); area(0, y0, 256, y1, 0, y0, 1, 0, 0, 1, 0); look.texalpha = 1; }

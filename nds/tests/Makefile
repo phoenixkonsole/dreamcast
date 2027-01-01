@@ -17,9 +17,9 @@ SHCC := sh4-linux-gnu-gcc
 # below 0x50000000 lies the memory of the DS
 SL := -static -Wl,-Ttext-segment=0x50000000 -lm
 sh4: $(O)/host-sh4 $(O)/jit-sh4
-$(O)/host-sh4: $(addprefix $(S)/,$(addsuffix .o,$(CORE) jit jit_asm host))
+$(O)/host-sh4: $(addprefix $(S)/,$(addsuffix .o,$(CORE) jit jit_asm hle host))
 	$(SHCC) -o $@ $^ $(SL)
-$(O)/jit-sh4: $(addprefix $(S)/,$(addsuffix .o,$(CORE) jit jit_asm jittest))
+$(O)/jit-sh4: $(addprefix $(S)/,$(addsuffix .o,$(CORE) jit jit_asm hle jittest))
 	$(SHCC) -o $@ $^ $(SL)
 $(S)/%.o: ../sys/%.c Makefile
 	@mkdir -p $(dir $@)

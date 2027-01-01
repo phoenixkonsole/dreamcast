@@ -27,13 +27,14 @@ static void wram_map(void) {
 	map_changed();
 }
 static void put(s8 *t, int at, int first, int n) { for (int i = 0; i < n; i++) t[at + i] = first + i; }
+static s8 v_direct[64];
 static void vram_map(void) {
 	static const u8 first[9] = { 0, 8, 16, 24, 32, 36, 37, 38, 40 };
 	memset(v_bg, -1, sizeof v_bg); memset(v_obj, -1, sizeof v_obj); memset(v_tex, -1, sizeof v_tex); memset(v_texpal, -1, sizeof v_texpal);
-	memset(v_bgx, -1, sizeof v_bgx); memset(v_objx, -1, sizeof v_objx); memset(v_arm7, -1, sizeof v_arm7); io7[0x240] = 0;
+	memset(v_bgx, -1, sizeof v_bgx); memset(v_objx, -1, sizeof v_objx); memset(v_arm7, -1, sizeof v_arm7); io7[0x240] = 0; memset(v_direct, -1, sizeof v_direct);
 	for (int b = 8; b >= 0; b--) {
 		u8 v = v_cnt[b]; if (!(v & 0x80)) continue; int m = v & 7, o = v >> 3 & 3, f = first[b], p = (o & 1) + (o & 2) * 2;
-		if (b < 2) m &= 3;
+		if (b < 2) m &= 3; static const u8 size[9] = { 8, 8, 8, 8, 4, 1, 1, 2, 1 }; if (!m) put(v_direct, f, f, size[b]);
 		if (b < 4) {
 			if (m == 1) put(v_bg[0], o * 8, f, 8); else if (m == 3) put(v_tex, o * 8, f, 8);
 			else if (m == 2) { if (b < 2) put(v_obj[0], (o & 1) * 8, f, 8); else { put(v_arm7, (o & 1) * 8, f, 8); io7[0x240] |= 1 << (b - 2); } }
@@ -47,11 +48,12 @@ static void vram_map(void) {
 		else if (m == 3) v_objx[1] = f;
 	}
 }
+/* the way to all banks at once is open only for those that are given to nobody else: films go on decoding to where a picture is already */
 static u8 *vram_at(Cpu *c, u32 a) {
 	int k; if (!c->nine) k = v_arm7[a >> 14 & 15];
 	else switch (a >> 21 & 7) {
 	case 0: k = v_bg[0][a >> 14 & 31]; break; case 1: k = v_bg[1][a >> 14 & 31]; break; case 2: k = v_obj[0][a >> 14 & 15]; break; case 3: k = v_obj[1][a >> 14 & 15]; break;
-	default: k = a >> 14 & 63; if (k > 40) k = -1; }
+	default: k = v_direct[a >> 14 & 63]; }
 	return k < 0 ? NULL : vram + k * 0x4000 + (a & 0x3FFF);
 }
 
@@ -158,6 +160,7 @@ static void dma_set(int k, int i) {
 /* ---- what the processors tell each other. fifo[0]: from the ARM9 */
 static struct { u32 w[16]; int at, n; u32 last; } fifo[2]; static u16 fifo_ctl[2], ipc_sync[2];
 static u16 fifo_get(int k) { int s = k, r = !k; return (fifo_ctl[k] & 0xC404) | (fifo[s].n == 0) | (fifo[s].n == 16) << 1 | (fifo[r].n == 0) << 8 | (fifo[r].n == 16) << 9; }
+void nap_over(int nine);
 static void fifo_set(int k, u16 v) {
 	u16 was = fifo_ctl[k]; Cpu *c = k ? &arm7 : &arm9;
 	if (v & 8) { fifo[k].n = 0; if (v & 4) irq(c, I_SENT); }
@@ -166,13 +169,13 @@ static void fifo_set(int k, u16 v) {
 }
 static void fifo_send(int k, u32 v) {
 	if (!(fifo_ctl[k] & 0x8000)) return; if (fifo[k].n == 16) { fifo_ctl[k] |= 0x4000; return; }
-	fifo[k].w[(fifo[k].at + fifo[k].n++) & 15] = v; if (fifo_ctl[!k] & 0x400 && fifo[k].n == 1) irq(k ? &arm9 : &arm7, I_RECV); if (fifo[k].n > 12) cpu_end_slice(k ? &arm7 : &arm9);
+	nap_over(k); fifo[k].w[(fifo[k].at + fifo[k].n++) & 15] = v; if (fifo_ctl[!k] & 0x400 && fifo[k].n == 1) irq(k ? &arm9 : &arm7, I_RECV); if (fifo[k].n > 12) cpu_end_slice(k ? &arm7 : &arm9);
 }
 static u32 fifo_recv(int k) {
-	int s = !k; if (!fifo[s].n) { fifo_ctl[k] |= 0x4000; return fifo[s].last; }
+	int s = !k; if (fifo[s].n == 16) nap_over(k); if (!fifo[s].n) { fifo_ctl[k] |= 0x4000; return fifo[s].last; }
 	u32 v = fifo[s].w[fifo[s].at]; if (!(fifo_ctl[k] & 0x8000)) return v; fifo[s].last = v; fifo[s].at = (fifo[s].at + 1) & 15; if (!--fifo[s].n && fifo_ctl[s] & 4) irq(s ? &arm7 : &arm9, I_SENT); return v;
 }
-static void sync_set(int k, u16 v) { ipc_sync[k] = v & 0x4F00; if (v & 0x2000 && ipc_sync[!k] & 0x4000) irq(k ? &arm9 : &arm7, I_IPC); cpu_end_slice(k ? &arm7 : &arm9); }
+static void sync_set(int k, u16 v) { nap_over(k); ipc_sync[k] = v & 0x4F00; if (v & 0x2000 && ipc_sync[!k] & 0x4000) irq(k ? &arm9 : &arm7, I_IPC); cpu_end_slice(k ? &arm7 : &arm9); }
 
 /* ---- the cartridge */
 static struct { u32 at, left, kind; } card; static u32 card_buf[128], card_from = ~0u;
@@ -372,6 +375,12 @@ static void watch_write(Cpu *c, u32 a) {
 	a &= ~3u; for (int i = 0; i < nseen; i++) if (seen_[i].a == a) return; if (nseen == 48) { watch_bad = 1; return; } watching = 0; seen_[nseen].a = a; seen_[nseen++].v = rd32(c, a); watching = 1;
 }
 static void watch_read(u32 a) { const u32 o = a & 0xFFFFFC; if (o != 0x208 && o != 0x210 && o != 0x214 && o != 0x180 && o != 0x184 && o != 0x130 && o != 0x600) watch_bad = 1; }
+/* what it read, to see at one look whether the next round would be the same */
+typedef struct { u32 a, v; } Word; static Word reads[2][96]; static int nreads[2], reading;
+static u32 peek(Cpu *c, u32 a) { u32 room; if (a >> 24 == 4) return c->nine ? io_read9(a) | io_read9(a + 2) << 16 : io_read7(a) | io_read7(a + 2) << 16; const u8 *p = plain(c, a, &room); return p ? R32(p) : 0; }
+static void note(Cpu *c, u32 a) { a &= ~3u; const int k = c->nine; for (int i = nreads[k] - 1; i >= 0; i--) if (reads[k][i].a == a) return; if (nreads[k] >= 96) { nreads[k] = 97; return; } if (a >> 24 > 4) nreads[k] = 97; else reads[k][nreads[k]++].a = a; }
+void watch_reads(Cpu *c, int on) { reading = on; if (on) nreads[c->nine] = 0; else if (nreads[c->nine] < 97) for (int i = 0; i < nreads[c->nine]; i++) reads[c->nine][i].v = peek(c, reads[c->nine][i].a); }
+int watch_still(Cpu *c, const u32 *but, int n) { const int k = c->nine; if (nreads[k] >= 97) return 0; for (int i = 0; i < nreads[k]; i++) if (peek(c, reads[k][i].a) != reads[k][i].v) { int q = 0; while (q < n && but[q] != reads[k][i].a) q++; if (q == n) return 0; } return 1; }
 static u32 io_read(Cpu *c, u32 a, int size) {
 	stats.io++; const u32 o = a & 0xFFFFFF; if (o == 0x208) { poll[c->nine].a = 0; return c->ime; }
 	if (c->nine && size == 2) { if (o == 0x1A4) { poll[1].a = 0; return R32(io9 + 0x1A4); } if (o == 0x100010) return card_data(0); if (o == 0x600) { waits(c, a); return gx_read(0x600); } }
@@ -410,6 +419,7 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
 }
 u32 mem_read(Cpu *c, u32 a, int size) {
+	if (watching && reading && a != c->r[15]) note(c, a);
 	if (a >> 24 == 4) { if (watching) watch_read(a); return io_read(c, a, size); }
 #if defined CHECKSUMS && defined JIT
 	if (a >= 0xFFFF0000) return 0;                  /* the SH-4 has registers there, and says nothing */

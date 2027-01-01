@@ -93,7 +93,7 @@ static int white = -1;
 static void head(u32 *h, const Look *l) {
 	static const u8 factor[4] = { 0, 1, 4, 5 }; const int tx = l->tex >= 0 ? l->tex : l->fog ? white : -1, t = tx >= 0 && tex[tx].used, off = (l->offset || l->fog) && t;
 	h[0] = 0x80840000 | kind[l->list] << 24 | t << 3 | off << 2 | 1 << 1;
-	h[1] = (u32)(l->list == L_CUT ? 6 : l->depth == F_ALWAYS ? 7 : l->depth == F_NEARER ? 4 : 6) << 29 | (l->write ? 0 : 1 << 26) | t << 25 | off << 24 | 1 << 23;
+	h[1] = (u32)(l->list == L_CUT ? 6 : l->depth == F_ALWAYS ? 7 : l->depth == F_NEARER ? 4 : l->depth == F_BEHIND ? 1 : 6) << 29 | (l->write ? 0 : 1 << 26) | t << 25 | off << 24 | 1 << 23;
 	h[2] = (u32)factor[l->src] << 29 | (u32)factor[l->dst] << 26 | (l->fog && off ? 1 : 2) << 22 | (l->list != L_OPAQUE) << 20 | (!l->texalpha) << 19 | l->flip_u << 18 | l->flip_v << 17 | l->clamp_u << 16 | l->clamp_v << 15 | l->smooth << 13
 	     | 1 << 8 | (l->decal ? 2 : 3) << 6 | (t ? (tex[tx].lw - 3) << 3 | (tex[tx].lh - 3) : 0);
 	if (l->list == L_OPAQUE || l->list == L_CUT) h[2] = (h[2] & 0x03FFFFFF) | 1u << 29;

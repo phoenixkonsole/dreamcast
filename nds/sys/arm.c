@@ -20,7 +20,7 @@ void cpsr_set(Cpu *c, u32 v, u32 mask) {
 	if (mask & 0xFF && c->mode != 16) { mode_set(c, v & 31); c->irq_off = v >> 7 & 1; irq_check(c); }
 }
 static u32 *spsr_of(Cpu *c) { return &c->spsr[bank_of(c->mode)]; }
-static void back(Cpu *c) { u32 s = *spsr_of(c); u32 m = c->mode; c->mode = 31; cpsr_set(c, s, 0xFF000000); c->mode = m; mode_set(c, s & 31); c->irq_off = s >> 7 & 1; c->thumb = s >> 5 & 1; irq_check(c); }
+void cpu_back(Cpu *c) { u32 s = *spsr_of(c); u32 m = c->mode; c->mode = 31; cpsr_set(c, s, 0xFF000000); c->mode = m; mode_set(c, s & 31); c->irq_off = s >> 7 & 1; c->thumb = s >> 5 & 1; irq_check(c); }
 void cpu_irq(Cpu *c) {
 	u32 s = cpsr_get(c), pc = c->r[15]; mode_set(c, 0x12); c->spsr[2] = s; c->r[14] = pc + 4; c->thumb = 0; c->irq_off = 1;
 	c->r[15] = (c->nine && c->control & 0x2000 ? 0xFFFF0000 : 0) + 0x18; c->halted = 0;
@@ -241,7 +241,7 @@ void arm_one(Cpu *c, u32 op, u32 pc) {
 		}
 		if (s && !(rd == 15 && (k < 8 || k > 11))) { c->fn = c->fz = v; c->fc = cy; c->fv = vv; }
 		if (k >= 8 && k <= 11) return;
-		if (rd == 15) { if (s) back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else r[rd] = v;
+		if (rd == 15) { if (s) cpu_back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else r[rd] = v;
 		return; }
 	case 2: case 3: {
 		u32 off, base = REG(rn), a, at;
@@ -267,7 +267,7 @@ void arm_one(Cpu *c, u32 op, u32 pc) {
 			u32 keep = r[rn]; (void)keep;
 			if (op & 0x200000 && (!(list >> rn & 1) || (c->nine && (list == 1u << rn || list >> (rn + 1))))) { for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = LIST_GET; a += 4; } r[rn] = end; }
 			else for (int i = 0; i < 15; i++) if (list >> i & 1) { r[i] = LIST_GET; a += 4; }
-			if (list & 0x8000) { u32 v = LIST_GET; if (op & 0x400000) { back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else if (c->nine) jump(c, v); else r[15] = v & (c->thumb ? ~1u : ~3u); }
+			if (list & 0x8000) { u32 v = LIST_GET; if (op & 0x400000) { cpu_back(c); r[15] = v & (c->thumb ? ~1u : ~3u); } else if (c->nine) jump(c, v); else r[15] = v & (c->thumb ? ~1u : ~3u); }
 		} else {
 			for (int i = 0; i < 16; i++) if (list >> i & 1) { u32 v = i == 15 ? pc + 12 : (u32)i == rn && !c->nine && op & 0x200000 && list & ((1u << i) - 1) ? end : r[i]; if (q) *q++ = v; else wr32(c, a, v); a += 4; }
 			if (op & 0x200000) r[rn] = end;

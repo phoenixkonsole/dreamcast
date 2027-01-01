@@ -8,7 +8,7 @@ OUT  := ../build/nds
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-unused-function -MMD -MP -DDREAMCAST -DJIT -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,arm mem bios nds gpu gx sound disk jit jit_asm video pack main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,arm mem bios nds gpu gx sound disk jit jit_asm hle video pack main))
 ELF  := $(OUT)/nds$(NAME).elf
 # ALIGN=1 NAME=-align: finds what only the real console refuses, see ../nintendont/sys/align.cpp
 ifdef ALIGN

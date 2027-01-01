@@ -5,7 +5,7 @@
 /* a corner, laid out like the PowerVR takes it: x, y in points of 640 x 480, z grows towards the eye (1/w) */
 typedef struct { u32 flags; float x, y, z, u, v; u32 argb, oargb; } Corner;
 enum { L_OPAQUE, L_CUT, L_BLEND, LISTS };           /* L_CUT leaves out what has little alpha, L_BLEND is drawn last, in its order */
-enum { F_ALWAYS, F_NEARER, F_NEAR_OR_SAME, F_SAME };
+enum { F_ALWAYS, F_NEARER, F_NEAR_OR_SAME, F_BEHIND };      /* F_BEHIND: farther than what is there */
 enum { B_ZERO, B_ONE, B_ALPHA, B_REST };            /* factors of the new point and the one that is there; B_REST: 1 - alpha */
 enum { T_1555, T_4444, T_565, T_PAL8 };             /* T_PAL8: one of four palettes of 256 colours, that of the chip itself */
 typedef struct {

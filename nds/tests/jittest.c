@@ -7,6 +7,7 @@
 #include "../sys/nds.h"
 #include "../sys/draw.h"
 #include "jitmem.h"
+#include "../sys/hle.h"
 u32 rom_size; int rom_read(u32 a, void *p, u32 n) { memset(p, 0, n); return 0; } int disk_read(u32 s, void *p, int n) { return -1; } int disk_write(u32 s, const void *p, int n) { return -1; }
 void say(const char *f, ...) { } void fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); exit(3); } void clock_get(int t[7]) { memset(t, 0, 28); }
 /* nothing is drawn here */
@@ -33,6 +34,8 @@ static void arm_program(int nine, int len) {
 			prog[n++] = op; }
 		else if (k < 18) { int b = 10 + rnd(2), load = rnd(2), l = (rnd(65536) & rnd(65536) & 0x51FF) | 1 << reg(); base(b, !rnd(10)); prog[n++] = 0xE2800C01 | b << 16 | b << 12 | (rnd(8) ? 0 : rnd(4)); if (!rnd(6) && load) l |= 1 << b; prog[n++] = c | 0x8000000 | rnd(4) << 23 | rnd(2) << 21 | load << 20 | b << 16 | l; }
 		else if (k < 19) { int f = 1 + rnd(4); prog[n++] = c | 0xA000000 | (f - 1); for (int j = 0; j < f; j++) { prog[n++] = cond() | rnd(8) << 21 | rnd(2) << 20 | reg() << 16 | reg() << 12 | reg(); } }
+		else if (!rnd(3)) { int b = 10 + rnd(2); base(b, 0); if (rnd(2)) prog[n++] = 0xE2800000 | b << 16 | b << 12 | rnd(4); prog[n++] = c | 0x1400090 | b << 16 | reg() << 12 | reg(); }
+		else if (!rnd(3)) { int to = rnd(3) * 8; if (to == 16) prog[n++] = 0xE3A00000 | rnd(2) << 7; prog[n] = 0xEB000000 | ((0x40 / 4 + to - (0x100 / 4 + n) - 2) & 0xFFFFFF); n++; prog[n++] = 0xE3A01000; prog[n++] = 0xE3A02000; prog[n++] = 0xE3500000; }      /* interrupts off and on, by the library */
 		else if (rnd(2)) { int d = reg(), m = reg(); prog[n++] = 0xE10F0000 | d << 12; if (rnd(4)) prog[n++] = (rnd(2) ? 0xE3800080 : 0xE3C00080) | d << 16 | m << 12; else { m = reg(); prog[n++] = 0xE3A00010 | m << 12 | (rnd(2) ? 15 : 2 + rnd(2)) | rnd(2) << 7; } prog[n++] = 0xE121F000 | m; }
 		else prog[n++] = rnd(2) ? 0xE10F0000 | reg() << 12 : 0xE51F0000 | rnd(8) * 4 | reg() << 12;
 		if (loop_at >= 0 && i >= loop_end) { prog[n++] = 0xE25DD001; prog[n] = 0x1A000000 | ((loop_at - n - 2) & 0xFFFFFF); n++; loop_at = -1; }
@@ -64,7 +67,8 @@ static void leave(Cpu *c, int k, End *e) { memset(e, 0, sizeof *e); memcpy(e->r,
 
 /* 0: the same, 1: not, 2: it does not end */
 static int compare(Cpu *c, int i, int thumb, u32 size, int talk) {
-	memcpy(main_ram + 0x100, prog, size); icache_void(); End a, b;
+	static const u32 lib[] = { 0xE10F0000, 0xE3801080, 0xE121F001, 0xE2000080, 0xE12FFF1E, 0, 0, 0, 0xE10F0000, 0xE3C01080, 0xE121F001, 0xE2000080, 0xE12FFF1E, 0, 0, 0, 0xE10F1000, 0xE3C12080, 0xE1822000, 0xE121F002, 0xE2010080, 0xE12FFF1E };
+	memcpy(main_ram + 0x40, lib, sizeof lib); memcpy(main_ram + 0x100, prog, size); icache_void(); End a, b;
 	setup(c, i, thumb); c->budget = c->left = 1 << 20; u32 stop = CODE + 0x100 + size - (thumb ? 2 : 4), steps = 0; while (c->r[15] != stop && steps++ < 20000) arm_step(c); if (c->r[15] != stop) { if (talk) printf("%d: does not end, at %08x\n", i, c->r[15]); return 2; } int used = (1 << 20) - c->left; leave(c, 0, &a);
 	for (int round = 0; round < 2; round++) { setup(c, i, thumb); c->budget = c->left = used + 40; cpu_run(c); leave(c, 1, &b);
 		if (!memcmp(&a, &b, sizeof a) && !memcmp(mem[0], mem[1], 0x1000) && !memcmp(pal[0], pal[1], 2048)) continue; if (!talk) return 1;
@@ -72,13 +76,37 @@ static int compare(Cpu *c, int i, int thumb, u32 size, int talk) {
 		for (int k = 0; k < 1024; k++) if (mem[0][k] != mem[1][k]) { printf(" mem %03x: %08x not %08x", k * 4, mem[1][k], mem[0][k]); break; } for (int k = 0; k < 512; k++) if (pal[0][k] != pal[1][k]) { printf(" pal %03x", k * 4); break; } puts(""); return 1; }
 	return 0;
 }
+/* what hle.c does at once, against the same step by step */
+/* an interrupt: the way through the BIOS and the library, until the function for it is reached */
+static int irqs(int many, u32 first) {
+	static const u32 up[] = { 0xE92D4000, 0xE3A0C301, 0xE28CCE21, 0xE51C1008, 0xE3510000, 0x08BD8000, 0xE89C0006, 0xE0111002, 0x08BD8000, 0xE3A03102, 0xE16F0F11, 0xE1D11033, 0x1AFFFFFC, 0xE1A01033, 0xE58C1004, 0xE270001F, 0xE59F1008, 0xE7910100, 0xE59FE004, 0xE12FFF10, DATA + 0x400, CODE + 0x900 },
+		down[] = { 0xE92D4000, 0xE3A0C301, 0xE28CCE21, 0xE51C1008, 0xE3510000, 0x08BD8000, 0xE89C0006, 0xE0111002, 0x08BD8000, 0xE3A03001, 0xE3A00000, 0xE0112013, 0x02800001, 0x0AFFFFFC, 0xE58C2004, 0xE59F1008, 0xE7910100, 0xE59FE004, 0xE12FFF10, DATA + 0x400, CODE + 0x900 };
+	int bad = 0; static Cpu was, a; void hle_irq(Cpu *); u32 *d = (u32 *)(main_ram + (DATA & (MAIN_SIZE - 1))); const u32 keep = arm9.dtcm_reg;
+	for (u32 i = first; i < first + many; i++) {
+		Cpu *c = i & 1 ? &arm9 : &arm7; seed = i * 6151; setup(c, i, 0); arm9.control |= 0x2000; arm9.dtcm_reg = (DATA & ~0xFFFu) - 0x3000; c->r13[2] = DATA + 0x200; c->r13[c->nine ? 3 : 3] = DATA + 0x300;
+		const u32 to = CODE + 0x200 + (i & 64), at = c->nine ? arm9.dtcm_reg + 0x3FFC : 0x03FFFFFC; memcpy(main_ram + (to & (MAIN_SIZE - 1)), i & 2 ? up : down, i & 2 ? sizeof up : sizeof down); for (int k = 0; k < 32; k++) d[0x100 + k] = CODE + 0x1000 + k * 64;
+		wr32(c, at, to); c->ie = rnd(~0u) | 1u << rnd(32); c->iff = 1u << rnd(32) | 1u << rnd(32); c->iff |= c->ie & -c->ie; c->ime = 1; c->irq_off = 0; const u32 iff = c->iff; memcpy(mem[0], d, 0x1000); was = *c;
+		cpu_irq(c); int n = 0; while (!(c->r[15] >= CODE + 0x1000 && c->r[15] < CODE + 0x1800) && n++ < 300) arm_step(c); a = *c; memcpy(mem[1], d, 0x1000);
+		*c = was; memcpy(d, mem[0], 0x1000); cpu_irq(c); hle_irq(c); a.left = c->left; a.ops = c->ops; a.fz = c->fz; a.fn = c->fn; a.fc = c->fc; a.fv = c->fv;
+		if (n > 300 || memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000)) { printf("interrupt, seed %u, after %d steps, %08x & %08x:", i, n, c->ie, iff); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); if (++bad > 4) break; } }
+	arm9.dtcm_reg = keep; arm9.control = 0; arm9.ie = arm7.ie = arm9.iff = arm7.iff = 0; arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
+}
+static int pieces(int many, u32 first) {
+	int bad = 0; static Cpu was, a; for (u32 i = first; i < first + many; i++) {
+		const struct Piece *p = &hle_pieces[i & 3]; Cpu *c = i & 4 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
+		u32 *d = (u32 *)(main_ram + (DATA & (MAIN_SIZE - 1))); for (int k = 0; k < 1024; k++) if (rnd(8)) d[k] = (d[k] & 0xF00000E0) | (k & 1 ? 0x1F : 0x12); c->mode = (i & 3) == 2 || ((i & 3) == 0 && rnd(2)) ? 0x13 : 0x12; c->r[13] = DATA + 0x200 + rnd(8) * 4; c->r[0] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x600; c->r[1] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x800; if (!rnd(16)) c->r[i & 3 ? 13 : 0] |= 2;
+		memcpy(main_ram + 0x100, p->w, p->n * 4); memcpy(mem[0], d, 0x1000); was = *c; for (int k = 0; k < p->n; k++) arm_step(c); a = *c; memcpy(mem[1], d, 0x1000);
+		*c = was; memcpy(d, mem[0], 0x1000); c->r[15] = CODE + 0x100 + p->n * 4; p->does(c, *p->w, CODE + 0x100); a.left = c->left; a.ops = c->ops; a.fz = !!a.fz; c->fz = !!c->fz; a.fn >>= 31; c->fn >>= 31; { const int b = c->mode == 0x12 ? 2 : c->mode == 0x13 ? 3 : 0; a.r13[b] = a.r14[b] = c->r13[b] = c->r14[b] = 0; }
+		if (memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000)) { printf("piece %d, seed %u:", i & 3, i); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); if (++bad > 4) break; } }
+	arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
+}
 int main(int argc, char **argv) {
-	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed();
+	int many = argc > 1 ? atoi(argv[1]) : 2000, first = argc > 2 ? atoi(argv[2]) : 1, bad = 0; const char *to = argc > 3 ? argv[3] : NULL; setvbuf(stdout, NULL, _IOLBF, 0); nds_load(); arm9.control = 0; arm9.itcm_size = arm9.dtcm_size = 0; map_changed(); bad = pieces(many, first); printf("%d pieces, %d wrong\n", many, bad); if (bad) return 1; bad = irqs(many, first); printf("%d interrupts, %d wrong\n", many, bad); if (bad) return 1;
 	for (int i = first; i < first + many && bad < 5; i++) {
 		int nine = i & 1, thumb = i >> 1 & 1, len = 3 + (i >> 2) % 40; Cpu *c = nine ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; if (thumb) thumb_program(nine, len); else arm_program(nine, len);
 		u32 size = thumb ? tn * 2 : n * 4; if (!compare(c, i, thumb, size, 0)) continue; bad++;
 		/* what does it not take? */
-		u16 *h = (u16 *)prog; for (int again = 1; again;) { again = 0; for (int k = 0; k < (int)size / (thumb ? 2 : 4) - 1; k++) { u32 was = thumb ? h[k] : prog[k], no = thumb ? 0x46C0 : 0xE1A00000; if (was == no) continue; if (thumb) h[k] = no; else prog[k] = no; if (compare(c, i, thumb, size, 0) == 1) again = 1; else if (thumb) h[k] = was; else prog[k] = was; } }
+		u16 *h = (u16 *)prog; for (int again = 1; again;) { again = 0; for (int k = 0; k < (int)size / (thumb ? 2 : 4) - 1; k++) { u32 was = thumb ? h[k] : prog[k], no = thumb ? 0x46C0 : 0xE1A00000; if (was == no || (!thumb && (was == 0xE3A01000 || was == 0xE3A02000 || was == 0xE3500000 || (was & 0xFFFFFF7F) == 0xE3A00000))) continue; if (thumb) h[k] = no; else prog[k] = no; if (compare(c, i, thumb, size, 0) == 1) again = 1; else if (thumb) h[k] = was; else prog[k] = was; } }
 		compare(c, i, thumb, size, 1); if (to) { char s[200]; snprintf(s, sizeof s, "%s%d.%s", to, i, thumb ? "thumb" : "arm"); FILE *f = fopen(s, "wb"); fwrite(prog, 1, size, f); fclose(f); }
 	}
 	printf("%d programs, %d wrong; %u blocks, %u bytes, %u faults, %u in C, %u flushes\n", many, bad, jit_stats.blocks, jit_stats.bytes, jit_stats.faults, jit_stats.interp, jit_stats.flushes); return bad != 0;

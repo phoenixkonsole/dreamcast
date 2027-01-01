@@ -26,6 +26,7 @@ extern Cpu arm9, arm7; extern int watching, watch_bad;
 #define PSR_T 0x20
 u32 cpsr_get(Cpu *c); void cpsr_set(Cpu *c, u32 v, u32 mask); void mode_set(Cpu *c, u32 mode);
 void cpu_irq(Cpu *c);                       /* takes the interrupt */
+void cpu_back(Cpu *c);                      /* out of it: the CPSR from before */
 void cpu_end_slice(Cpu *c);
 u32 thumb_to_arm(u32 op);                   /* the same as an instruction of 32 bits. Those without a twin: */
 enum { T_BCC = 0xF0, T_B = 0xF1, T_BL1 = 0xF2, T_BL2 = 0xF3, T_BLX = 0xF4 /* both halves of bl at once, bit 23: blx */ };
@@ -103,5 +104,5 @@ void gpu_reset(void);
 /* ---- sound */
 void sound_reset(void); void sound_write(u32 a, u32 v, int size); u32 sound_read(u32 a); void sound_frame(void);
 
-extern struct Stats { u32 polys, tris2d, tiles, texs, texbytes, io, slow, swis, slices, gxcmds; u32 naps; u32 us9, us7, us2d, us3d; } stats;
+extern struct Stats { u32 polys, tris2d, tiles, texs, texbytes, io, slow, swis, slices, gxcmds; u32 naps, steps; u32 us9, us7, us2d, us3d; } stats;
 #endif
