@@ -1070,12 +1070,69 @@ static void pvr_update_caches(int x, int y, int w, int h, bool invalidate_only)
 	pvr_printf("Update caches %dx%d -> %dx%d\n", x, y, x + w, y + h);
 }
 
+/* Where the video memory holds the picture itself, as the program has loaded or cleared it, and not something that only the PVR has
+ * drawn: a bit for 16 x 16 pixels. Title and licence pages are often just loaded beside the picture that is drawn, and shown. */
+static uint64_t stored[32];
+static bool stored_new;			/* since the last picture that was rendered */
+static int stored_part;			/* blanks until it is rendered as a whole: it came in parts, each in a scene of its own */
+static int shown_x = -1, shown_y, shown_w, shown_h;	/* the one that was */
+static int scene_w, scene_h;		/* the size of the screen when the scene began */
+
+static void stored_mark(int x, int y, int w, int h, bool is)
+{
+	if (w <= 0 || h <= 0 || x < 0 || y < 0)
+		return;
+
+	const int first = x >> 4, last = min32(x + w - 1, 1023) >> 4;
+	const uint64_t bits = (~0ull >> (63 - (last - first))) << first;
+
+	for (int i = y >> 4; i <= min32(y + h - 1, 511) >> 4; i++) {
+		if (is)
+			stored[i] |= bits;
+		else
+			stored[i] &= ~bits;
+	}
+}
+
+static bool stored_all(int x, int y, int w, int h, int of)
+{
+	int n = 0, cells = 0;
+
+	for (int j = y >> 4; j <= (y + h - 1) >> 4; j++)
+		for (int i = x >> 4; i <= (x + w - 1) >> 4; i++, cells++)
+			n += stored[j & 31] >> (i & 63) & 1;
+
+	return n * 8 >= cells * of;
+}
+
+static void stored_drawn(void)
+{
+	stored_mark(pvr.area_x1, pvr.area_y1, (int)pvr.area_x2 - pvr.area_x1, (int)pvr.area_y2 - pvr.area_y1, false);
+}
+
+/* what the frame skip leaves out is not in the video memory either */
+void renderer_left_out(uint32_t from, uint32_t to)
+{
+	const int x = from & 0x3ff, y = from >> 10 & 0x1ff;
+
+	stored_mark(x, y, (int)(to & 0x3ff) + 1 - x, (int)(to >> 10 & 0x1ff) + 1 - y, false);
+}
+
+void renderer_copied(int sx, int sy, int dx, int dy, int w, int h)
+{
+	if (!stored_all(sx, sy, w, h, 8))
+		stored_mark(dx, dy, w, h, false);
+}
+
 void renderer_update_caches(int x, int y, int w, int h, int state_changed)
 {
 	if (x + w > 1024 || y + h > 512)
 		cleared_ends(0, 0, 1024, 512);
 	else
 		cleared_ends(x, y, w, h);
+	stored_mark(x, y, w, h, true);
+	stored_part = 4;
+	stored_new |= x < pvr.view_x + gpu.screen.hres && pvr.view_x < x + w && y < pvr.view_y + gpu.screen.vres && pvr.view_y < y + h;
 	pvr_update_caches(x, y, w, h, false);
 }
 
@@ -2549,6 +2606,8 @@ static void cmd_clear_image(const union PacketBuffer *pbuffer)
 		clear_framebuffer(x0, y0, w0, h0, color);
 
 	pvr_update_caches(x0, y0, w0, h0, true);
+	stored_mark(x0, y0, w0, h0, true);
+	stored_new = true;
 
 	if (pvr.new_frame && w0 >= gpu.screen.hres / 2 && h0 >= gpu.screen.vres / 2)
 		set_scene_area(x0, y0);
@@ -2596,7 +2655,7 @@ static void process_gpu_commands(void)
 	struct poly poly;
 	uint32_t cmd, len;
 	uint16_t draw_x, draw_y;
-	bool draw_updated;
+	bool draw_updated, stored_gone = false;
 
 	for (cmd_offt = 0; cmd_offt < pvr.cmdbuf_offt; cmd_offt += 1 + len) {
 		pbuffer = (const union PacketBuffer *)&cmdbuf[cmd_offt];
@@ -2622,6 +2681,13 @@ static void process_gpu_commands(void)
 		}
 
 		dcache_pref_line(&cmdbuf[cmd_offt + 1 + len]);
+
+		if (!stored_gone && cmd >= 0x20 && cmd < 0x80) {
+			stored_drawn();
+			stored_gone = true;
+		} else if (cmd == 0x02 || cmd == 0xe3 || cmd == 0xe4) {
+			stored_gone = false;
+		}
 
 		blending_mode = semi_trans ? pvr.blending_mode : BLENDING_MODE_NONE;
 
@@ -3121,6 +3187,8 @@ static void reset_texture_pages(void)
 void hw_render_start(void)
 {
 	pvr.new_frame = 1;
+	scene_w = gpu.screen.hres;
+	scene_h = gpu.screen.vres;
 	pvr.has_bg = 0;
 	pvr.zoffset = 3;
 	pvr.inval_counter_at_start = pvr.inval_counter;
@@ -3291,6 +3359,45 @@ bool hw_render_pending(void)
 	return !pvr.new_frame || pvr.polybuf_cnt_start;
 }
 
+/* Once in each vertical blank. The screen may have to show a picture that the program has put into the video memory without drawing
+ * anything, or the same one in another size. If a picture that is not shown yet has been begun, that one is given up after a while. */
+void hw_render_blank(void)
+{
+	static int waited;
+
+	if (!started || screen_bpp == 24)
+		return;
+	process_gpu_commands();
+
+	if ((!stored_new && shown_x == pvr.view_x && shown_y == pvr.view_y && shown_w == gpu.screen.hres && shown_h == gpu.screen.vres)
+	    || !stored_all(pvr.view_x, pvr.view_y, gpu.screen.hres, gpu.screen.vres, 6)) {
+		if (stored_part && !--stored_part)
+			stored_new = true;
+		waited = 0;
+		return;
+	}
+	if (hw_render_pending() && (hw_scene_is_shown() || ++waited < 4))
+		return;
+	waited = 0;
+
+	pvr.start_x = pvr.view_x;
+	pvr.start_y = pvr.view_y;
+	if (WITH_CLIPPING && hw_render_pending()) {
+		pvr.draw_x1 = pvr.draw_y1 = 0;
+		pvr.draw_x2 = gpu.screen.hres;
+		pvr.draw_y2 = gpu.screen.vres;
+		pvr_add_clip(pvr.zoffset++);
+	}
+	pvr_update_caches(pvr.view_x, pvr.view_y, gpu.screen.hres, gpu.screen.vres, false);
+	hw_render_stop(false);
+	stored_new = false;
+	stored_part = 0;
+	shown_w = gpu.screen.hres;
+	shown_h = gpu.screen.vres;
+	hw_render_start();
+	frames_drawn++;
+}
+
 void hw_render_picture(bool on_blank)
 {
 	process_gpu_commands();
@@ -3306,6 +3413,12 @@ void hw_render_picture(bool on_blank)
 void hw_render_stop(bool overpaint)
 {
 	process_gpu_commands();
+	if (pvr.start_x == pvr.view_x && pvr.start_y == pvr.view_y)
+		stored_new = false;
+	shown_x = pvr.start_x;
+	shown_y = pvr.start_y;
+	shown_w = scene_w;
+	shown_h = scene_h;
 
 	if (unlikely(pvr.new_frame)) {
 		pvr_start_scene(PVR_LIST_TR_POLY);

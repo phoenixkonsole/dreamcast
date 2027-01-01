@@ -10,6 +10,7 @@
 #include "libpcsxcore/r3000a.h"
 #include "libpcsxcore/psxmem.h"
 #include "libpcsxcore/psxhw.h"
+#include "libpcsxcore/cdrom.h"
 #include "emu.h"
 
 #define LOOK 150
@@ -33,15 +34,35 @@ static uint32_t *place(uint32_t a) {
 	if (a - 0x1F800000 < 0x400) return (uint32_t *)(psxRegs.ptrs.psxH + (a & 0x3FC));
 	return NULL;
 }
-/* registers that only an event changes: interrupts, DMA */
-static int still(uint32_t a) { a &= 0x1FFFFFFC; return a == 0x1F801070 || a == 0x1F801074 || (a >= 0x1F801080 && a < 0x1F8010F8); }
+/* how the memory is wired: here it is as good as any other word. The library of the disc drive sets it on every look */
+static int wiring(uint32_t a) { return (a & 0x1FFFFFFF) - 0x1F801000 < 0x24; }
+/* registers that only an event changes: interrupts, DMA, the state of the pads and of the disc drive (refresh() puts that in place) */
+static int still(uint32_t a) {
+	a &= 0x1FFFFFFF; if (a == 0x1F801800 || a == 0x1F801803 || a == 0x1F801044) return 1;
+	a &= ~3u; return a == 0x1F801070 || a == 0x1F801074 || (a >= 0x1F801080 && a < 0x1F8010F8) || wiring(a);
+}
+static void refresh(void) { cdrRead0(); cdrRead3(); }
 static int runs(uint32_t a) { a &= 0x1FFFFFFC; return a == 0x1F801110 || a == 0x1F801814; }
 static uint32_t lines, state; static int asked;
 static uint32_t running(uint32_t a) {           /* the same during the whole look */
 	if (!asked) { asked = 1; lines = psxHwRead32(&psxRegs, 0x1F801110); state = psxHwRead32(&psxRegs, 0x1F801814); }
 	return (a & 0xFFFC) == 0x1110 ? lines : state;
 }
+/* Where a word is that the loop may write to. The mask of the interrupts is one: many loops switch them off for a moment. It is
+ * only looked at here and never written, because after a turn it has to be as before. */
+#define IMASK 0x1F801074
+#define DRIVE 0x1F801800        /* the same for the disc drive: which of its registers are meant */
+static uint32_t *cell(uint32_t a) {
+	uint32_t *p = place(a); if (!p && (a & 0x1FFFFFFC) == IMASK) p = (uint32_t *)(psxRegs.ptrs.psxH + 0x1074);
+	if (!p && ((a & 0x1FFFFFFF) == DRIVE || wiring(a))) p = (uint32_t *)(psxRegs.ptrs.psxH + (a & 0xFFFC));
+	return p;
+}
 static int tainted;
+/* The state of the picture chip runs only in its top bit, the line. Of the others, "ready" changes at a time that is known (see gpu_wait), the
+ * rest by what the program does. exact: registers that hold the state as it was read */
+#define READY (1u << 26)
+static uint32_t exact; static int gpu_wait;
+static int reach;       /* so many opcodes are followed at most */
 /* the place of a word that the loop has written to, or -1. find[] is a guess where it is */
 static int word(struct run *s, uint32_t w) {
 	uint8_t *f = &s->find[w >> 2 & 63]; if (*f < s->words && s->at[*f] == w) return *f;
@@ -50,7 +71,7 @@ static int word(struct run *s, uint32_t w) {
 	return -1;
 }
 static int load(struct run *s, uint32_t a, uint32_t *v) {
-	const uint32_t w = a & 0x1FFFFFFC;
+	const uint32_t w = a & 0x1FFFFFFC; if (w == DRIVE && !still(a)) return 0;
 	const int i = word(s, w); if (i >= 0) { *v = s->value[i] >> (a & 3) * 8; tainted = s->words_taint >> i & 1; return 1; }
 	if (runs(a)) { *v = running(a) >> (a & 3) * 8; tainted = 1; if (s->loads < SEEN) s->load[s->loads++] = w; return 1; }
 	const uint32_t *p = place(a);
@@ -61,7 +82,12 @@ static int load(struct run *s, uint32_t a, uint32_t *v) {
 }
 static int store(struct run *s, uint32_t a, uint32_t v, uint32_t mask) {
 	const uint32_t w = a & 0x1FFFFFFC, sh = (a & 3) * 8; int i = word(s, w);
-	if (i < 0) { i = s->words; const uint32_t *p = place(a); if (!p || i == WORDS) return 0; s->at[i] = w; s->value[i] = *p; s->words++; s->find[w >> 2 & 63] = i; }
+	if (i < 0) { i = s->words; const uint32_t *p = cell(a); if (!p || i == WORDS) return 0; s->at[i] = w; s->value[i] = *p; s->words++; s->find[w >> 2 & 63] = i; }
+	if (w == DRIVE) {
+		if (mask != 0xFF || tainted) return 0;
+		const int before = cdrRead0() & 3; cdrWrite0(v & 3); mask = ~0u; v = cdrRead0() | cdrRead3() << 24; cdrWrite0(before); refresh();
+		s->hilo = 1;
+	}
 	s->value[i] = (s->value[i] & ~(mask << sh)) | (v & mask) << sh;
 	if (mask == ~0u) s->words_taint &= ~(1ull << i);
 	s->words_taint |= (uint64_t)tainted << i;
@@ -83,6 +109,9 @@ static int turn(struct run *s, const uint32_t start, const int first) {
 		const uint32_t rs = r[c >> 21 & 31], rt = r[c >> 16 & 31]; const int32_t im = (int16_t)c; int to = c >> 16 & 31;
 		const int ts = s->taint >> (c >> 21 & 31) & 1, tt = s->taint >> (c >> 16 & 31) & 1, op = c >> 26;
 		tainted = op == 0 ? ts | tt : op == 15 ? 0 : ts;       /* of what this opcode gives */
+		const uint32_t was_exact = exact;
+		if ((op == 12 && ts && was_exact >> (c >> 21 & 31) & 1) || (op == 0 && (c & 63) == 0x24 && ts != tt &&
+			was_exact >> (ts ? c >> 21 & 31 : c >> 16 & 31) & 1 && !((ts ? rt : rs) >> 31))) { tainted = 0; gpu_wait = 1; }
 		if (tainted && (op >= 32 || op == 1 || op == 6 || op == 7 || (op == 0 && (c & 62) == 8))) return 0;
 		if ((op == 4 || op == 5) && (ts != tt || rs != rt) && (ts | tt)) return 0;      /* two readings in a row that are to be the same: they are */
 		if (op >= 0x28) tainted = tt;
@@ -156,9 +185,9 @@ static int turn(struct run *s, const uint32_t start, const int first) {
 		}
 		if (take >= 0 && take) go = next + im * 4;
 		if (op == 3 || (op == 0 && (c & 63) == 9)) tainted = 0;
-		if (to) { s->wrote |= 1u << to; r[to] = v; s->taint = (s->taint & ~(1u << to)) | (uint32_t)tainted << to; }
+		if (to) { exact = (exact & ~(1u << to)) | (uint32_t)(op == 0x23 && tainted && ((rs + im) & 0x1FFFFFFF) == 0x1F801814) << to; s->wrote |= 1u << to; r[to] = v; s->taint = (s->taint & ~(1u << to)) | (uint32_t)tainted << to; }
 		pc = next; next = go;
-		spent++; if (++s->steps > STEPS) return 0;
+		spent++; if (++s->steps > reach) return 0;
 	} while (pc != start || next != start + 4 || (!first && (r[31] != ra || r[29] != sp)));
 	return 1;
 }
@@ -178,14 +207,14 @@ uint32_t idle_count[6]; /* asked, known, too short, resting, in vain, new */
  * depend on is kept: as long as it is the same, the program still waits. */
 #define KEPT 8
 #define COUNTERS 8
-static struct kept { uint32_t pc, r[34], used, wrote; int steps, loads, counters; uint32_t turns; struct { uint32_t *at; int32_t by; int16_t reg, load; } counter[COUNTERS]; const uint32_t *from[SEEN + WORDS]; uint32_t value[SEEN + WORDS]; } kept[KEPT];
+static struct kept { uint32_t pc, r[34], used, wrote, state; int gpu_wait, steps, loads, counters; uint32_t turns; struct { uint32_t *at; int32_t by; int16_t reg, load; } counter[COUNTERS]; const uint32_t *from[SEEN + WORDS]; uint32_t value[SEEN + WORDS]; } kept[KEPT];
 static int kept_next;
 /* from: a turn earlier. turns: as many are left until a counter means something */
 static void keep(const struct run *from, const struct run *s, const uint32_t *gpr, uint32_t pc, uint32_t turns) {
 	if (s->loads >= SEEN || s->hilo) return;
 	struct kept *k = NULL; for (int i = 0; i < KEPT; i++) if (kept[i].pc == pc) k = &kept[i];
 	if (!k) k = &kept[kept_next++ % KEPT];
-	k->pc = 0; k->steps = s->steps; k->wrote = s->wrote; k->used = s->used & ~s->taint; k->loads = k->counters = 0; k->turns = turns; memcpy(k->r, gpr, sizeof k->r);
+	k->pc = 0; k->steps = s->steps; k->wrote = s->wrote; k->used = s->used & ~s->taint; k->loads = k->counters = 0; k->turns = turns; k->gpu_wait = gpu_wait; k->state = state & 0x7FFFFFFF; memcpy(k->r, gpr, sizeof k->r);
 	for (int i = 1; i < 32; i++) if (s->r[i] != from->r[i]) {
 		if (k->counters == COUNTERS) return;
 		k->counter[k->counters].at = NULL; k->counter[k->counters].reg = i; k->counter[k->counters++].by = s->r[i] - from->r[i];
@@ -196,7 +225,7 @@ static void keep(const struct run *from, const struct run *s, const uint32_t *gp
 		k->from[k->loads] = p; k->value[k->loads++] = *p;
 	}
 	for (int i = 0; i < s->words; i++) if (!(s->words_taint >> i & 1)) {
-		uint32_t *p = place(s->at[i]);
+		uint32_t *p = cell(s->at[i]);
 		if (s->value[i] != from->value[i]) {
 			if (k->counters == COUNTERS) return;
 			k->counter[k->counters].at = p; k->counter[k->counters].load = k->loads; k->counter[k->counters++].by = s->value[i] - from->value[i];
@@ -210,6 +239,11 @@ static uint32_t still_waits(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t 
 		if (k->pc != pc) continue;
 		uint32_t m = k->used; for (int i = 0; m; m >>= 1, i++) if ((m & 1) && gpr[i] != k->r[i]) return 0;
 		for (int i = 0; i < k->loads; i++) if (*k->from[i] != k->value[i]) return 0;
+		if (k->gpu_wait) {
+			const uint32_t now = psxHwRead32(&psxRegs, 0x1F801814), ready = psxRegs.gpuIdleAfter - psxRegs.cycle + 1;
+			if ((now & 0x7FFFFFFF) != k->state) return 0;
+			if (!(now & READY) && left > ready) left = ready;
+		}
 		const uint32_t times = left / (k->steps * cycles_per_op / 100); if (!times || times > k->turns) return 0;
 		if (k->counters) {
 			k->turns -= times;
@@ -230,15 +264,26 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 	const int n = (pc >> 2 ^ pc >> 10) & 255;
 	COUNT(0);
 	if (left < 600) { COUNT(2); return 0; }
+	/* a loop that is known to wait is not left alone, however often its end was looked at in vain */
+	for (int i = 0; i < KEPT; i++) if (kept[i].pc == pc) {
+		refresh();
+		const uint32_t known = still_waits(gpr, pc, left, cycles_per_op);
+		if (known) { COUNT(1); idle_skipped += known; if (no[n].pc == pc) no[n].rest = no[n].next = 0; return known; }
+		break;
+	}
 	if (no[n].pc == pc && no[n].rest) { no[n].rest--; COUNT(3); return 0; }
-	{ const uint32_t known = still_waits(gpr, pc, left, cycles_per_op); if (known) { COUNT(1); idle_skipped += left; return left; } }
+	refresh();
 	/* what is looked at in vain may not cost more than a few percent of the time */
 	static int budget; budget += EARNS; if (budget > 20 * STEPS) budget = 20 * STEPS;
-	if (budget < 0) { COUNT(3); return 0; }
+	/* Where a loop has waited before, the program is either still in it or has just left it. Then it is not followed far, or the budget
+	 * would be gone for the next one that waits */
+	const int again = no[n].pc == pc && no[n].steps && no[n].next < 8;
+	reach = again && no[n].steps * 4 + 60 < STEPS ? no[n].steps * 4 + 60 : STEPS;
+	if (budget < 0 && !again) { COUNT(3); return 0; }
 	/* to look costs as much as some turns of the loop */
 	if (no[n].pc == pc && left < no[n].steps * LOOK) { COUNT(2); return 0; }
 	/* one turn before the comparison: a register that the loop sets anew is not up to date, the recompiler knows that nobody reads it */
-	memcpy(base.r, gpr, sizeof base.r); base.words = 0; memset(base.find, 255, sizeof base.find); base.taint = base.words_taint = 0; asked = 0; spent = 0;
+	memcpy(base.r, gpr, sizeof base.r); base.words = 0; memset(base.find, 255, sizeof base.find); base.taint = base.words_taint = 0; asked = 0; spent = 0; exact = 0; gpu_wait = 0;
 	if (!turn(&base, pc, 1)) goto vain;
 	COPY(a, base);
 	for (int more = 2;; more--) {
@@ -247,6 +292,8 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 		if (!more) goto vain;
 		COPY(base, a);
 	}
+	for (int i = 0; i < a.words; i++) if (a.at[i] == IMASK ? a.value[i] != *cell(IMASK) : a.at[i] == DRIVE && ((a.value[i] ^ *cell(DRIVE)) & 0xFF0000FF)) goto vain;
+	if (gpu_wait && !(state & READY)) { const uint32_t ready = psxRegs.gpuIdleAfter - psxRegs.cycle + 1; if (left > ready) left = ready; }
 	uint32_t times = left / (a.steps * cycles_per_op / 100); if (!times) return 0;
 	const uint32_t whole = times; uint32_t turns_left = ~0u;
 	int counts = 0;
@@ -274,7 +321,7 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 		if (times > turns_left) times = turns_left;
 	}
 	for (int i = 0; i < 34; i++) gpr[i] = base.r[i] + (a.r[i] - base.r[i]) * times;
-	for (int i = 0; i < a.words; i++) *place(a.at[i]) = base.value[i] + (a.value[i] - base.value[i]) * times;
+	for (int i = 0; i < a.words; i++) if (a.at[i] != IMASK && a.at[i] != DRIVE) *cell(a.at[i]) = base.value[i] + (a.value[i] - base.value[i]) * times;
 	keep(&base, &a, gpr, pc, counts && turns_left != ~0u ? turns_left - times : ~0u);
 	if (times < whole) left = times * (a.steps * cycles_per_op / 100);
 	if (no[n].pc != pc) { no[n].pc = pc; no[n].rest = 0; }
@@ -283,7 +330,7 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 vain:
 	COUNT(4);
 	if (no[n].pc != pc) { no[n].pc = pc; no[n].next = 0; no[n].steps = 0; }
-	budget -= spent;
+	if (!again) budget -= spent;
 	/* the longer it took, the longer this place is left alone */
 	const int most = spent < 100 ? 40 : spent < 400 ? 100 : 250;
 	no[n].rest = no[n].next; no[n].next = no[n].next * 2 + 1 + spent / 100; if (no[n].next > most) no[n].next = most;

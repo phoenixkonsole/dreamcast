@@ -403,6 +403,7 @@ static void lightrec_rw_helper(struct lightrec_state *state,
 }
 
 extern int playstation_fast_read(struct lightrec_state *state, u32 addr, u32 *value);
+extern int playstation_fast_write(u32 addr, u32 value);
 
 /* Dreamcast: an opcode that reached hardware registers once comes here from then
  * on, but it mostly is a pointer that walks through RAM or the scratch pad */
@@ -469,10 +470,16 @@ static void lightrec_rw_cb(struct lightrec_state *state, u32 arg)
 		return;
 
 	/* Dreamcast: programs read some registers again and again */
-	if (op.i.op == OP_LW || op.i.op == OP_LHU) {
+	if (op.i.op == OP_SW || op.i.op == OP_SH) {
+		ret = state->regs.gpr[op.i.rt];
+		if (playstation_fast_write(addr, op.i.op == OP_SH ? (u16) ret : ret))
+			return;
+	} else if (op.i.op == OP_LW || op.i.op == OP_LHU || op.i.op == OP_LH) {
 		if (playstation_fast_read(state, addr, &ret)) {
 			if (op.i.op == OP_LHU)
 				ret = (u16) ret;
+			else if (op.i.op == OP_LH)
+				ret = (s32) (s16) ret;
 			if (OPT_HANDLE_LOAD_DELAYS && unlikely(!state->in_delay_slot_n)) {
 				state->temp_reg = ret;
 				state->in_delay_slot_n = 0xff;

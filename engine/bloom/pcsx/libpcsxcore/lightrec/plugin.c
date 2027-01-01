@@ -154,11 +154,33 @@ int playstation_fast_read(struct lightrec_state *state, u32 addr, u32 *value)
 	case 0x1f801074:
 		*value = psxHu32(addr);
 		return 1;
+	case 0x1f801124:
+		*value = psxRcntRmode(2);
+		return 1;
 	case 0x1f801110:
+	case 0x1f801120:
 	case 0x1f801814:
 		psxRegs.cycle += (u64)lightrec_current_cycle_count(state) * clock_inverse >> 32;
-		*value = addr == 0x1f801110 ? psxRcntRcount1() : psxHwReadGpuSR();
+		*value = addr == 0x1f801814 ? psxHwReadGpuSR() : addr == 0x1f801110 ? psxRcntRcount1() : psxRcntRcount2();
 		psxRegs.cycle = before;
+		return 1;
+	}
+	return 0;
+}
+
+/* The same for writing: as long as no interrupt is pending afterwards, its mask changes nothing of the plan */
+int playstation_fast_write(u32 addr, u32 value)
+{
+	switch (addr) {
+	case 0x1f801070:
+		if (psxHu16(0x1070) & value & psxHu16(0x1074))
+			return 0;
+		psxHwWriteIstat(value);
+		return 1;
+	case 0x1f801074:
+		if (psxHu16(0x1070) & value)
+			return 0;
+		psxHwWriteImask(value);
 		return 1;
 	}
 	return 0;

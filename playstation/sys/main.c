@@ -55,7 +55,16 @@ mode_t umask(mode_t m) { return m; }
 int chmod(const char *p, mode_t m) { return 0; }
 void lightrec_code_inv(void *p, uint32_t n) { icache_sync_range((uintptr_t)p, n); }
 /* OpenBIOS comes with the program, where its empty data will be; this runs before that is cleared */
-static void copy_bios(void) { memcpy((uint8_t *)(_arch_mem_top + 0x10000), _bss_start, 0x80000); }
+static void copy_bios(void) {
+	uint8_t *bios = (uint8_t *)(_arch_mem_top + 0x10000); memcpy(bios, _bss_start, 0x80000);
+	/* Two functions of the original leave all registers but $t6 as they are. The library of the pads goes by the result of the call
+	 * before, and "Ghost in the Shell" waits for ever if it is lost. */
+	static const uint32_t was[] = { 0x3C020000, 0x24030001, 0x03E00008, 0xAC434C80, 0x3C020000, 0x03E00008, 0xAC404C80 },
+		is[] = { 0x240E0001, 0x03E00008, 0xAC0E4C80, 0, 0x03E00008, 0xAC004C80, 0 };
+	/* A program that patches the original in a way that is not known is let go on, and not stopped for ever */
+	if (*(uint32_t *)(bios + 0x7B40) == 0x10400037) *(uint32_t *)(bios + 0x7B40) = 0;
+	if (!memcmp(bios + 0x7330, was, sizeof was)) memcpy(bios + 0x7330, is, sizeof is);
+}
 KOS_INIT_EARLY(copy_bios);
 void psxMemReset(void) { Config.HLE = 0; Config.SlowBoot = 0; }
 

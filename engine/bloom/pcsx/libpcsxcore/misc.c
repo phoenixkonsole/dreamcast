@@ -317,7 +317,7 @@ int LoadCdromMainExe(const char *exe_save_path) {
 
 	SysPrintf("manual booting '%s' pc=%x\n", exename, tmpHead.h.pc0);
 	sp = tmpHead.h.s_addr ? tmpHead.h.s_addr : 0x801fff00;
-	if (cnf_stack)
+	if (cnf_stack && !(demo_sector && tmpHead.h.s_addr))	/* a menu starts it with the stack of its own head */
 		sp = cnf_stack;
 	SetBootRegs(tmpHead.h.pc0, tmpHead.h.gp0, sp);
 	if (demo_sector) {

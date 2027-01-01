@@ -695,6 +695,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
   }
 
   renderer_update_caches(dx, dy, w, h, 0);
+  { extern void renderer_copied(int, int, int, int, int, int); renderer_copied(sx, sy, dx, dy, w, h); }  // Dreamcast
   return 4;
 }
 
@@ -702,7 +703,7 @@ static noinline int do_cmd_list_skip(struct psx_gpu *gpu, uint32_t *data, int li
     int *cpu_cycles_sum_out, int *cpu_cycles_last, int *last_cmd)
 {
   uint32_t cyc_sum = 0, cyc = *cpu_cycles_last;
-  int cmd = 0, pos, len;
+  int cmd = 0, pos, len, drew = 0;
 
   gpu->frameskip.pending_fill[0] = 0;
 
@@ -719,6 +720,7 @@ static noinline int do_cmd_list_skip(struct psx_gpu *gpu, uint32_t *data, int li
       cmd = -1;
       break; // incomplete cmd
     }
+    drew |= cmd >= 0x20 && cmd < 0x80;
 
     switch (cmd) {
       case 0x02:
@@ -832,6 +834,7 @@ static noinline int do_cmd_list_skip(struct psx_gpu *gpu, uint32_t *data, int li
   }
 
 breakloop:
+  if (drew) { extern void renderer_left_out(uint32_t, uint32_t); renderer_left_out(gpu->ex_regs[3], gpu->ex_regs[4]); }  // Dreamcast
   *cpu_cycles_sum_out += cyc_sum;
   *cpu_cycles_last = cyc;
   *last_cmd = cmd;
@@ -1182,8 +1185,11 @@ static void GPUupdateLace(void)
     return;
   }
 
-  if (!gpu.state.fb_dirty_display_area)
+  if (!gpu.state.fb_dirty_display_area) {
+    extern void hw_render_blank(void);
+    hw_render_blank();  // Dreamcast
     return;
+  }
 
   if (gpu.frameskip.set) {
     if (!gpu.frameskip.frame_ready)

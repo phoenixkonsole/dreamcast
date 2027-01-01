@@ -16,6 +16,7 @@ void pvr_renderer_init(void);
 void pvr_renderer_shutdown(void);
 
 void hw_render_start(void);
+void hw_render_blank(void);
 void hw_render_stop(_Bool overpaint);
 void hw_render_picture(_Bool on_blank);
 _Bool hw_render_pending(void);

@@ -199,6 +199,8 @@ static void dc_vout_flip(const void *vram, int offset, int bgr24,
 	if (HARDWARE_ACCELERATED && !frame_was_24bpp) {
 		/* Pictures that are switched to are rendered by renderer_notify_screen_change() */
 		hw_render_picture(true);
+		if (!bgr24)
+			hw_render_blank();
 
 		if (bgr24) {
 			/* a picture that was not shown yet must not keep its scene open */
