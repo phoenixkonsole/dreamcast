@@ -60,15 +60,47 @@ static void stat_of(u32 *q, const FsEntry *e, int old) { memset(q, 0, 64); q[0] 
 static int f_next(int i, u32 to, int old) {
 	if (i < 2 || i >= FILES || file[i].kind != 2) return -9;
 	FsEntry e; if (fs_list(file[i].name, file[i].i, &e) != 1) return 0;
-	file[i].i++; u32 b[84]; memset(b, 0, sizeof b); stat_of(b, &e, old); const int at_ = old ? 10 : 16; memcpy(b + at_, e.name, strlen(e.name)); ee_copy(to, b, at_ * 4 + 260); return strlen(e.name);
+	file[i].i++; u32 b[84]; memset(b, 0, sizeof b); stat_of(b, &e, old); const int at_ = old ? 10 : 16; memcpy(b + at_, e.name, strlen(e.name)); ee_copy(to, b, at_ * 4 + (old ? 260 : 256)); return strlen(e.name);
 }
 static int f_stat(const char *name, u32 to, int old) {
 	char p[256]; path_of(name, p); FsEntry e; memset(&e, 0, sizeof e); int f = fs_open(p, FS_READ);
 	if (f >= 0) { e.size = fs_seek(f, 0, 2); fs_close(f); } else if (fs_list(p, 0, &e) >= 0) { e.folder = 1; e.size = 0; } else return -2;
 	u32 b[16]; stat_of(b, &e, old); ee_copy(to, b, old ? 40 : 64); return 0;
 }
+/* the version of the modules. Libraries of Sony only go on when it is their own, and that is written in the program */
+static u32 version(void) {
+	static const char mark[] = "PsIIlibkernl";
+	for (u32 a = 0x100000; a < RAM_SIZE / 2; a += 4) if (M32(a) == *(const u32 *)mark && !memcmp(at(a), mark, 12)) return M32(a + 12);
+	return 0x30303032;
+}
+/* Libraries from 2.4 on: the answer of a call says only that it has arrived. What came of it is put in a place of
+   the program later (its address comes with the question for the version), and a packet says so. A packet of a call:
+   0 semaphore  1 where the result goes  2 its size  3... as before */
+static struct { u32 at, n, in; struct { u32 w[9]; } q[16]; } later;
+static void file_done(u32 x) {
+	(void)x; if (!later.n) return; const u32 i = (later.in + 16 - later.n) & 15; ee_copy(later.at, later.q[i].w, 36); later.n--; packet(0x80000011, 4); soon(200);
+}
+static void srv_files(u32 fn, u32 *d) {
+	static const u32 zero[4]; const u32 *a = d + 3; int r = 0; u32 cost = 20000;
+	switch (fn) {
+	case 0: r = f_open((char *)(d + 5), a[0]); cost = 300000; break;
+	case 1: case 10: r = f_close(a[0]); break;
+	case 2: r = f_read(a[0], a[1], a[2]); if (r > 0) cost += (u32)r * 4; break;
+	case 3: r = f_write(a[0], (u8 *)(d + 7), a[3] < 17 ? a[3] : 16, a[1], a[2]); break;
+	case 4: r = is_file(a[0]) ? fs_seek(file[a[0]].f, a[1], a[2]) : -9; break;
+	case 5: case 6: case 7: case 8: case 13: case 14: case 15: case 17: break;
+	case 9: r = f_folder((char *)(d + 3)); break;
+	case 11: r = f_next(a[0], a[1], 0); break;
+	case 12: r = f_stat((char *)(d + 4), a[0], 0); break;
+	default: if (talk) say("file call %d", fn); r = -1;
+	}
+	if (later.n == 16) file_done(0);
+	u32 *q = later.q[later.in++ & 15].w; later.in &= 15; later.n++; q[0] = d[0]; q[1] = fn == 2 ? 2 : 0; q[2] = d[1]; q[3] = 4; q[4] = r; memcpy(q + 5, zero, 16);      /* no ends that the program would have to copy */
+	kernel_after(cost, file_done, 0); d[0] = 1;
+}
 static void srv_fileio(u32 fn, u32 *d, u32 size) {
-	(void)size;
+	if (fn == 0xFF) { later.at = size == 4 && d[0] >= 0x100000 && (d[0] & 0x1FFFFFFF) < RAM_SIZE - 400 ? d[0] : 0; later.n = 0; d[0] = version(); return; }
+	if (later.at) { srv_files(fn, d); return; }
 	switch (fn) {
 	case 0: d[0] = f_open((char *)(d + 1), d[0]); break;
 	case 1: d[0] = f_close(d[0]); break;
@@ -126,8 +158,7 @@ static void srv_load(u32 fn, u32 *d, u32 size) {
 	case 3: d[0] = *iop(d[0]); break;
 	case 6: { const u32 nargs = d[1]; if (!emulate("memory", d[0], (char *)d + 260, nargs)) d[0] = nmod + 19; d[1] = 0; } break;
 	case 9: { const char *n = (char *)(d + 2); int r = -400; for (int i = 0; i < nmod; i++) if (!strncasecmp(modname[i], n, 23)) r = i + 21; d[0] = r; } break;
-	case 0xFF: {                                    /* the version. Libraries of Sony only go on when it is their own, and that is written in the program */
-		static const char mark[] = "PsIIlibkernl"; d[0] = 0x30303032; for (u32 a = 0x100000; a < RAM_SIZE / 2; a += 4) if (M32(a) == *(const u32 *)mark && !memcmp(at(a), mark, 12)) { d[0] = M32(a + 12); break; } } break;
+	case 0xFF: d[0] = version(); break;
 	default: d[0] = d[1] = 0;
 	}
 }
@@ -206,12 +237,12 @@ int find_on_disc(const char *name, u32 *o) {     /* o: sector, size, name[16] */
 		if (!*q) { o[0] = lba; o[1] = len; memset(o + 2, 0, 24); snprintf((char *)(o + 2), 16, "%.12s;1", part); return 1; }
 	}
 }
-static void srv_cd(u32 sid, u32 fn, u32 *d) {
+static void srv_cd(u32 sid, u32 fn, u32 *d, u32 size) {
 	switch (sid) {
 	case 0x80000592: d[0] = 1; d[1] = 0x225; d[2] = 0x225; d[3] = 0; return;
 	case 0x80000593: { u32 a = d[0]; memset(d, 0, 64); u8 *b = (u8 *)d; d[0] = 1;
 		switch (fn) { case 1: b[4] = 0; b[5] = 0; b[6] = 0; b[7] = 0x12; b[9] = 1; b[10] = 1; b[11] = 0x24; break; case 3: d[0] = 0x14; break; case 4: d[0] = 0; break; case 5: if (a == 2) d[1] = 0; break; case 12: d[0] = 0xA; break; } return; }
-	case 0x80000597: { u32 o[9]; u8 *b = (u8 *)d; u32 to = *(u32 *)(b + 32 + 256); if (!at(to) || !to) to = *(u32 *)(b + 36 + 256); if (find_on_disc((char *)b + 32, o)) { ee_copy(to, o, 32); d[0] = 1; } else d[0] = 0; return; }
+	case 0x80000597: { u32 o[9] = { 0 }; u8 *b = (u8 *)d; const int k = size >= 296 ? 36 : 32; if (find_on_disc((char *)b + k, o)) { ee_copy(*(u32 *)(b + k + 256), o, k); d[0] = 1; } else d[0] = 0; return; }      /* libraries from 2.4 on have one word more */
 	case 0x8000059A: d[0] = 2; return;
 	case 0x80000595:
 		switch (fn) {
@@ -361,7 +392,7 @@ static void call(u32 sid, u32 fn, u32 *d, u32 size) {
 	case 0x80000003: srv_heap(fn, d, size); return; case 0x80000006: srv_load(fn, d, size); return;
 	case 0x80000100: case 0x80000101: case 0x8000010F: case 0x8000011F: srv_pad(fn, d, size); return;
 	case 0x80000400: srv_mc(fn, d, size); return;
-	case 0x80000592: case 0x80000593: case 0x80000595: case 0x80000596: case 0x80000597: case 0x8000059A: srv_cd(sid, fn, d); return;
+	case 0x80000592: case 0x80000593: case 0x80000595: case 0x80000596: case 0x80000597: case 0x8000059A: srv_cd(sid, fn, d, size); return;
 	case 0x870884D: case 0x870884E: srv_audsrv(fn, d, size); return;
 	case 0x80000701: srv_sdr(fn, d, size); return; case 0x80068000: srv_ps2snd(fn, d, size); return;
 	case 0xB0110C5: srv_sjpcm(fn, d, size); return;
@@ -378,16 +409,23 @@ static void answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) {
 	memcpy(packet(0x80000008, 16), o, 64);
 }
 static void command(const u32 *w) {
+#ifdef TRACE
+	if (getenv("SIFT")) fprintf(stderr, "SIF %08X: cl %x %08X size %x to %x,%x sd %x (server %08X)\n", w[2], w[7], w[8], w[9], w[10], w[11], w[13], w[2] == 0x8000000A && w[13] >= 0x1000 && w[13] < 0x2000 ? server[(w[13] - 0x1000) / 64] : 0);
+#endif
 	switch (w[2] >> 24 == 8 ? 0x80000000 | (w[2] & 0xFFFFFF) : w[2]) {       /* some have lost a 0 */
 	case 0x80000000: ee_buf = w[4]; break;
 	case 0x80000001: iopk_command(w, 16); break;
 	case 0x80000002: if (!w[3]) ee_buf = w[4]; else { u32 *p = packet(0x80000001, 6); p[4] = 0; p[5] = 1; } break;
-	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; ee_buf = 0; ready = 1; iopk_reset(); ring_start(2, 0, 0, 0); memset(&back, 0, sizeof back); pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
+	case 0x80000003: if (talk) say("the second processor starts again: %.80s", (const char *)(w + 6)); nserver = 0; nout = 0; later.at = later.n = 0; ee_buf = 0; ready = 1; iopk_reset(); ring_start(2, 0, 0, 0); memset(&back, 0, sizeof back); pad[0].area = pad[1].area = 0; cb.bound = 0; cb.sd = 0; regs[4] &= ~0; kernel_after(EE_HZ / 400, restore_flags, 0); return;
 	case 0x80000008: if (w[7] == BACK_BUF + 64) back_end(w); else if (w[8] == 0x80000009) { cb.sd = w[9]; cb.buf = w[10]; cb.cbuf = w[11]; } break;
 	case 0x80000009: { u32 sid = w[8], sd, b1, b2; int k = 0; if (iopk_bind(sid, &sd, &b1, &b2)) { answer(w, 0x80000009, sd, b1, b2); break; } static u32 asked; static int often; if (sid != asked) { asked = sid; often = 0; } if (iopk_any() && !ours(sid) && ++often < 20) { answer(w, 0x80000009, 0, 0, 0); break; }      /* perhaps its module only starts */ while (k < nserver && server[k] != sid) k++; if (k == nserver && nserver < 64) { server[nserver++] = sid; if (talk) say("server %08X", sid); } if (k < 64) answer(w, 0x80000009, 0x1000 + k * 64, DATA_BUF, DATA_BUF + 0x10000); else answer(w, 0x80000009, 0, 0, 0); } break;
 	case 0x8000000A: {
 		if (iopk_call(w)) break; called = w; deferred = 0; /* only used in here */
-		u32 k = (w[13] - 0x1000) / 64, *d = iop(DATA_BUF); u32 sid = k < (u32)nserver ? server[k] : 0; call(sid, w[8], d, w[9]); if (deferred) break;
+		u32 k = (w[13] - 0x1000) / 64, *d = iop(DATA_BUF); u32 sid = k < (u32)nserver ? server[k] : 0; 
+#ifdef TRACE
+		if (getenv("SIFT")) fprintf(stderr, "   %08X %08X %08X %08X %08X %08X\n", d[0], d[1], d[2], d[3], d[4], d[5]);
+#endif
+		call(sid, w[8], d, w[9]); if (deferred) break;
 		if (w[11] && w[10]) ee_copy(w[10], d, w[11] < 0x10000 ? w[11] : 0x10000);
 		answer(w, 0x8000000A, 0, 0, 0); } break;
 	case 0x8000000C: { const u32 *s = iop(w[8]); ee_copy(w[9], s, w[10]); answer(w, 0x8000000C, 0, 0, 0); } break;

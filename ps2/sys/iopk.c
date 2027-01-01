@@ -246,15 +246,20 @@ static u32 cmd_call(int f) {
 	}
 	return 0;
 }
+#ifdef TRACE
+static void words_of(const char *what, u32 a, u32 n) { static int c; if (!getenv("RPCT") || c > 400) return; c++; fprintf(stderr, "RPC %s %u:", what, n); const u32 *p = &IW(a); int k = 0; for (u32 i = 0; i < n / 4 && k < 40; i++) if (p[i]) { fprintf(stderr, " %x=%x", i * 4, p[i]); k++; } fputc('\n', stderr); }
+#else
+#define words_of(a, b, c)
+#endif
 static void rpc_next(void) {                        /* in the loop of a server, the queue is in s0 */
 	const u32 qd = cpu.lo[s0]; cpu.pc = STUBS + 24;
 	for (int i = 0; i < npending; i++) if (IW(pending[i].w[13] + 64) == qd) {
 		const u32 *w = pending[i].w, *s = &IW(w[13]); memcpy(run[me].w, w, 64); run[me].sd = w[13]; run[me].used = 1; npending--; memmove(pending + i, pending + i + 1, (npending - i) * sizeof *pending);
-		set32(a0, run[me].w[8]); set32(a1, s[2]); set32(a2, run[me].w[9]); set32(ra, STUBS + 32); cpu.pc = s[1]; return;
+		words_of("ask", s[2], run[me].w[9]); set32(a0, run[me].w[8]); set32(a1, s[2]); set32(a2, run[me].w[9]); set32(ra, STUBS + 32); cpu.pc = s[1]; return;
 	}
 	if (th[me].wakeups) { th[me].wakeups = 0; } block(W_RPC, 0);
 }
-static void rpc_done(void) { const u32 *w = run[me].w, r = cpu.lo[v0]; if (r && w[10] && w[11]) iop_to_ee(w[10], IM(r), w[11]); run[me].used = 0; iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1000); cpu.pc = STUBS + 24; }
+static void rpc_done(void) { const u32 *w = run[me].w, r = cpu.lo[v0]; if (r) words_of("answer", r, w[11]); if (r && w[10] && w[11]) iop_to_ee(w[10], IM(r), w[11]); run[me].used = 0; iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1000); cpu.pc = STUBS + 24; }
 int iopk_any(void) { return modules; }
 int iopk_bind(u32 sid, u32 *sd, u32 *buf, u32 *cbuf) { const int i = server_of(sid); if (i < 0) return 0; const u32 *s = &IW(servers[i]); *sd = servers[i]; *buf = s[2]; *cbuf = s[5]; return 1; }
 int iopk_call(const u32 *w) { int i = 0; while (i < nservers && servers[i] != w[13]) i++; if (i == nservers || npending == 32) return 0; memcpy(pending[npending++].w, w, 64); rpc_wake(IW(w[13] + 64)); cpu.left = 0; return 1; }
@@ -397,3 +402,6 @@ void iopk_reset(void) {
 	memset(th, 0, sizeof th); memset(ob, 0, sizeof ob); memset(alarm_, 0, sizeof alarm_); memset(timer, 0, sizeof timer); memset(vb, 0, sizeof vb); memset(cmds, 0, sizeof cmds); memset(syscmds, 0, sizeof syscmds); memset(sreg, 0, sizeof sreg); memset(starts, 0, sizeof starts); memset(&cd, 0, sizeof cd); memset(tr, 0, sizeof tr); memset(blk, 0, sizeof blk); memset(run, 0, sizeof run);
 	me = in_irq = off = returned = nirq = vb_due = nmem = nexports = modules = npending = nservers = mail = 0; seq = 0; iop_mode = 0;
 }
+#ifdef TRACE
+void iopk_stacks(void) { if (!modules) return; for (int i = 1; i < THREADS; i++) if (th[i].state) fprintf(stderr, "iop thread %d state %d wait %d prio %d off %d: %08X ra %08X sp %08X v0 %X a0 %X a1 %X s0 %X\n", i, th[i].state, th[i].wait, th[i].prio, th[i].off, th[i].pc, th[i].r[ra], th[i].r[sp], th[i].r[v0], th[i].r[a0], th[i].r[a1], th[i].r[s0]); }
+#endif
