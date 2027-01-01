@@ -299,7 +299,7 @@ typedef struct {
 	u16 used;                                 /* number of the last picture with it */
 	u32 format[4];
 	Square *sq;
-	struct Names { u32 at, sum, uses; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet */
+	struct Names { u32 at, sum, uses, cells; u16 time; u8 mask; } *names;     /* eight squares in a row: which place of the map says what they are, and which of them were right at that time. uses: a bit for each 32 of their colours, 0: not known yet; cells: for where their dots are, modulo 32 */
 	u16 time; int x0, y0, x1, y1;             /* all of these squares were right at that time */
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
@@ -635,15 +635,24 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 	u32 made = 0; int kind = 0; const int chunk = (i->patternwh == 2 ? 4 : 8) * i->patterndatasize * 2;
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
+	u32 moved_any = 0; if (moves) for (int k = 0; k < 8; k++) moved_any |= moved[k];
+	const int swift = since && quiet && (!fresh || i->colornumber < 2);
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
 		u32 names = 0;                            /* where the names of these eight squares are */
 		for (int x = x0, next = x0, same = 0, seen = 0, known = 0; x <= x1; x++) {
 			if (x == next && !i->isbitmap) {
-				next = (x | 7) + 1;
-				const u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk; const u8 need = 255 << (x & 7) & 255 >> (x1 < next ? next - 1 - x1 : 0);
+				u32 a = name_at(l, x & l->mapx, y & l->mapy) & -chunk, sum = 0, need; struct Names *c, *const all = g->names + ((y & my) << g->lw >> 3);
+				for (;;) {                        /* nearly all of them are as they were: these go by in here */
+					next = (x | 7) + 1; need = 255 << (x & 7) & 255 >> (x1 < next ? next - 1 - x1 : 0); c = all + ((x & mx) >> 3);
+					const u32 time = c->time;
+					if (!swift || c->at != (a | 1) || need & ~c->mask || time < before || vdp2_time[(a & 0x7FFFF) >> 5] >= time
+					    || (moves && (!c->cells || c->cells & moved_any)) || (fresh && (!c->uses || c->uses & fresh))) break;
+					c->time = now + 1; x = next; if (x > x1) break;
+					a = x & 63 ? a + chunk : name_at(l, x & l->mapx, y & l->mapy) & -chunk;
+				}
+				if (x > x1) break;
 				names = a;
-				struct Names *c = g->names + (((y & my) << g->lw | (x & mx)) >> 3); u32 sum = 0;
 				same = since && c->at == (a | 1) && (c->mask & need) == need;
 				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
 					const u32 *w = (u32 *)(Vdp2Ram + (a & 0x7FFFF)); sum = 0x811C9DC5;
@@ -652,7 +661,8 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				}
 				int skip = same && quiet && (c->time >= before || (c->time >= calm && c->time > g->cleared));
 				seen = skip && (i->colornumber < 2 || !fresh); known = same && c->time > g->cleared;
-				if (skip && moves) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
+				if (skip && moves && !c->cells) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) c->cells |= 1u << (row[((x & ~7) + k) & mx].key & 31);
+				if (skip && moves && c->cells & moved_any) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) { const u32 u = row[((x & ~7) + k) & mx].key; if (moved[u >> 5 & 7] >> (u & 31) & 1) { skip = 0; break; } }
 				if (skip && fresh) {
 					if (i->colornumber > 1) skip = 0;
 					else if (!c->uses) for (int k = 0; k < 8; k++) if (c->mask >> k & 1) {
@@ -663,7 +673,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				}
 				c->time = now + 1;
 				if (skip) { x = next - 1; continue; }
-				c->uses = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
+				c->uses = c->cells = 0; c->at = a | 1; c->mask = need; if (same) READS(a);
 			}
 			Square *q = row + (x & mx);
 			if (seen) {                               /* right in the last picture: then only its dots or its colours can have changed */
@@ -1026,8 +1036,13 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	const u16 *with = l->split ? split_colors(l) : colors[l->colors]; const int across = __builtin_ctz(per); int at = far.next;      /* all of these are powers of two */
 	int still = far.pass && !far.lates && far.changed < far.pass;       /* mostly nothing is new but the rows that come into view */
 	if (still && vdp2_last >= far.pass) for (int k = 0; k < 128 && still; k++) still = !(far.pages[k >> 5] >> (k & 31) & 1 && vdp2_page[k] >= far.pass);
+	u32 tags = 0; if (per == 4) for (int k = 0; k < 4; k++) tags |= (((from_x + ((k * 64 - from_x) & (whole_w - 1))) & l->mapx) >> 8 << 4) << (k * 8);
 	u16 newest_line = 0; for (int k = 0; k < 16; k++) if (far.line_time[k] > newest_line) newest_line = far.line_time[k];
 	for (int n = 0; n < all && work > 0; n++) {
+		if (still && per == 4 && !(at & 3) && n + 4 <= all) {      /* then a row of the texture is right when its four parts are where they were */
+			const int ty = at >> 2, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy;
+			if (((const u32 *)far.tag)[ty] == (tags | (u32)(y >> 8) * 0x01010101)) { n += 3; at = (at + 4) & (all - 1); continue; }
+		}
 		const int s = at; at = (s + 1) & (all - 1);
 		const int tx = (s & (per - 1)) << 6, ty = s >> across, x0 = (from_x + ((tx - from_x) & (whole_w - 1))) & l->mapx, y = (from_y + ((ty - from_y) & (whole_h - 1))) & l->mapy, tag = x0 >> 8 << 4 | y >> 8;
 		if (far.tag[s] != tag) { far.tag[s] = tag; far.row[s] = 0; }
@@ -1056,36 +1071,36 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (work > 0) { far.full = 1; far.pass = now + 1; far.lates = first >= 0; if (first >= 0) far.next = first; }
 	return 1;
 }
-static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
-	float z = DEPTH(l->prio, l->rank);         /* kind: 1 only the dots that do not mix, 2 all of them */
-	if (z < 9) return;
-	if (l->split) {
-		Layer q = *l; q.split = 0; strip(&q, g, 2, x0, y0, x1, y1, uv);
-		q.lined = q.cc = 0; strip(&q, g, 1, x0, y0, x1, y1, uv);
-		return;
-	}
-	if (kind == 1) z += 0.25f;
-	if (l->lined) {
-		Layer q = *l; q.lined = q.cc = 0;
-		for (float y = y0, e; y < y1; y = e) {
-			float t[8], h = y1 - y0; e = alike(y, y1); if (e > y1) e = y1;
-			for (int k = 0; k < 4; k++) { float d = uv[k + 4] - uv[k]; t[k] = uv[k] + d * (y - y0) / h; t[k + 4] = uv[k] + d * (e - y0) / h; }
-			q.tint = lined(&l->tint, line_color[line_at(y)], l->ratio, l->add);
-			strip(&q, g, kind, x0, y, x1, e, t);
-		}
-		return;
-	}
-	int blend = l->cc, where = blend ? TR : kind == 1 || (!kind && l->i.transparencyenable) ? PT : OP;
+/* one of them, with this tint. blend: it mixes with what lies below */
+static void strip_put(const Layer *l, const Ring *g, int kind, int blend, const Tint *tint, float x0, float y0, float x1, float y1, float z, const float *uv) {
+	const int where = blend ? TR : kind == 1 || (!kind && l->i.transparencyenable) ? PT : OP;
 	Head h = head_of(l, g, where, blend && l->add); if (kind == 2) h.w[2] |= 1 << 19;      /* the clear bit of a dot does not count */
 	Vert *v = blend ? room_blended(&h, z) : room(where, &h, 4);
 	if (!v) return;
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
 	/* small numbers: the chip has few bits for them */
 	float bu = floor_of(uv[0] * iu) , bv = floor_of(uv[1] * iv);
-	u32 c = light(l, blend && !l->add ? l->ratio : 255), e = plus_of(&l->tint);
+	u32 c = (u32)(blend && !l->add ? l->ratio : 255) << 24 | mul_of(tint), e = plus_of(tint);
 	x0 = x0 * sx + ox; x1 = x1 * sx + ox; y0 = y0 * sy + oy; y1 = y1 * sy + oy;
 	vert(v + 0, 0, x0, y0, z, uv[0] * iu - bu, uv[1] * iv - bv, c, e); vert(v + 1, 0, x1, y0, z, uv[2] * iu - bu, uv[3] * iv - bv, c, e);
 	vert(v + 2, 0, x0, y1, z, uv[4] * iu - bu, uv[5] * iv - bv, c, e); vert(v + 3, 1, x1, y1, z, uv[6] * iu - bu, uv[7] * iv - bv, c, e);
+}
+/* a part of a screen that turns. kind: 1 only the dots that do not mix, 2 all of them. A picture has hundreds of these, and a Layer is big: no copies of it */
+static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
+	float z = DEPTH(l->prio, l->rank);
+	if (z < 9) return;
+	if (l->split) kind = 2;
+	if (!l->lined) strip_put(l, g, kind, l->cc, &l->tint, x0, y0, x1, y1, kind == 1 ? z + 0.25f : z, uv);
+	else for (float y = y0, e; y < y1; y = e) {
+		float t[8], h = y1 - y0; const float *at = uv; e = alike(y, y1); if (e > y1) e = y1;
+		if (y > y0 || e < y1) {
+			for (int k = 0; k < 4; k++) { float d = uv[k + 4] - uv[k]; t[k] = uv[k] + d * (y - y0) / h; t[k + 4] = uv[k] + d * (e - y0) / h; }
+			at = t;
+		}
+		const Tint tint = lined(&l->tint, line_color[line_at(y)], l->ratio, l->add);
+		strip_put(l, g, kind, 0, &tint, x0, y, x1, e, kind == 1 ? z + 0.25f : z, at);
+	}
+	if (l->split) strip_put(l, g, 1, 0, &l->tint, x0, y0, x1, y1, z + 0.25f, uv);
 }
 typedef struct { vdp2rotationparameter_struct p; float x, y, dx, dy, ux, uy; int limit; } Turn;
 static void turn_setup(Turn *t, int which, const Vdp2 *r) {
