@@ -2,7 +2,7 @@
 #include <string.h>
 #include "gc.h"
 #include "gx.h"
-u8 *ram, lcache[16384] __attribute__((aligned(4)));
+u8 *ram, lcache[16384 + 8] __attribute__((aligned(4)));
 
 static u32 get(const u8 *m, u32 a, int size) {
 	if (size == 1) return m[a ^ 3];
@@ -16,7 +16,7 @@ static void put(u8 *m, u32 a, u32 v, int size) {
 }
 u32 mem_read(u32 a, int size) {
 	u32 p = PHYS(a);
-	if (p < RAM_SIZE && a >> 28 != 0xE) return get(ram, p, size);
+	if (p <= RAM_SIZE - size && a >> 28 != 0xE) return get(ram, p, size);
 	if (a >> 28 == 0xE) return get(lcache, a & 0x3FFC, size > 2 ? 4 : size) * (a & 3 ? 0 : 1) + (a & 3 ? get(lcache, a & 0x3FFF, size) : 0);
 	if (p >> 16 == 0x0C00) return io_read(p & 0xFFFF, size);
 	return 0;
@@ -24,7 +24,7 @@ u32 mem_read(u32 a, int size) {
 void mem_write(u32 a, u32 v, int size) {
 	u32 p = PHYS(a);
 	if (a >> 28 == 0xE) { put(lcache, a & 0x3FFF, v, size); return; }
-	if (p < RAM_SIZE) { put(ram, p, v, size); return; }
+	if (p <= RAM_SIZE - size) { put(ram, p, v, size); return; }
 	if (p >> 12 == 0x0C008) { mem_fifo(v, size); return; }
 	if (p >> 16 == 0x0C00) io_write(p & 0xFFFF, v, size);
 }

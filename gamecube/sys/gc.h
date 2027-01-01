@@ -48,7 +48,7 @@ static inline float fget1(int n) { return cpu.pair >> n & 1 ? cpu.p1[n] : (float
  * ram is where 0x80000000 lies. On the Dreamcast only what is used has memory behind it, see main.c */
 #define RAM_SIZE (24u << 20)
 #define ARAM_SIZE (16u << 20)
-extern u8 *ram, lcache[16384];
+extern u8 *ram, lcache[16384 + 8];
 #define RAM8(a) ram[(a) ^ 3]
 #define RAM16(a) (*(u16 *)(ram + ((a) ^ 2)))
 #define RAM32(a) (*(u32 *)(ram + (a)))

@@ -19,9 +19,10 @@
 #include "gc.h"
 #include "gx.h"
 #include "jit.h"
+#include "native.h"
 _Static_assert(offsetof(Cpu, f) == C_F && offsetof(Cpu, p1) == C_P1 && offsetof(Cpu, cr) == G_BASE && offsetof(Cpu, lr) == G_BASE + G_LR && offsetof(Cpu, single) == G_BASE + G_SINGLE && offsetof(Cpu, msr) == G_BASE + G_MSR && offsetof(Cpu, pc) == G_BASE + G_PC && offsetof(Cpu, left) == G_BASE + G_LEFT, "jit.h");
 void jit_enter(const void *code); void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n);
-extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_sraw[], jit_fit1[], jit_native[];
+extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_sraw[], jit_fit1[], jit_try[];
 typedef struct { u32 pc; const void *code; } Place;
 static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_table = tables[0];        /* without and with the FPU */
 #ifndef CODE_SIZE
@@ -848,6 +849,7 @@ enum { END_JUMP, END_RET, END_CTR, END_INTERP };
 static int scan(u32 pc, int most, int fpu) {        /* follows the program; how it ends */
 	nins = 0; has_loop = 0; u32 lr = 0; int parts = 1; start_pc = pc;
 	while (nins < most) {
+		if (nins && ins[nins - 1].pc + 4 != pc && is_code(pc) && native_at(PHYS(pc)) >= 0) { end_pc = pc; return END_JUMP; }
 		if (!is_code(pc)) { end_pc = pc; return END_JUMP; }
 		if (nins && pc == start_pc) { has_loop = 1; end_pc = pc; return END_JUMP; }
 		if (nins && ins[nins - 1].pc + 4 != pc) { for (int i = 0; i < nins; i++) if (ins[i].pc == pc) { end_pc = pc; return END_JUMP; } if (++parts > PARTS) { end_pc = pc; return END_JUMP; } }
@@ -939,6 +941,7 @@ static int translate_(u32 pc, int most, int loops) {
 		GLD(G_SINGLE); lit_(0, 1, &check[0]); XOR(1, 0); lit_(0, 2, &check[1]); TST(2, 0); out_if(0, pc, X_RETAG, 0); GLD(G_PAIR); lit_(0, 1, &check[2]); XOR(1, 0); lit_(0, 2, &check[3]); TST(2, 0); out_if(0, pc, X_RETAG, 0);
 	}
 	bk->body = o - bk->code; CMPPL(12); out_if(0, pc, X_TIME, 0);
+	int nat = native_at(PHYS(pc)); if (nat >= 0 && !has_loop) { constant((u32)(uintptr_t)natives[nat].run, 1); call(jit_try); E(0x2008); out_if(0, pc, X_BACK, LR); jit_stats.natives++; }        /* if it did nothing the original follows */
 	if (has_loop) {
 		int n = 0; while (n < nins && !(ins[n].i.kind == K_COND && target_of(ins[n].op, ins[n].pc) == pc)) n++; idle = is_idle(n < nins ? n + 1 : n);
 		for (int r = 0; r < 34; r++) if (host[r] >= 0) use(r, 1);

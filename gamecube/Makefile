@@ -9,7 +9,7 @@ OUT  := ../build/gamecube
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-unused-function -Wno-parentheses -Wno-format -MMD -MP -DDREAMCAST -DJIT -DCODE_SIZE=1179648 -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem hw gx tex dsp sd jit jit_asm tlb pages video sound pack main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu mem hw gx tex dsp sd native jit jit_asm tlb pages video sound pack main))
 ELF  := $(OUT)/gamecube$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)

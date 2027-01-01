@@ -16,7 +16,7 @@
 	.text
 	.align 5
 	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_back), S(jit_interp), S(jit_retag), S(jit_step1), S(jit_msr)
-	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_native)
+	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_try)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -171,24 +171,38 @@ back_in:
 	lds.l @r15+,pr
 	rts
 	shll8 r3
-/* r1: a function of ours that takes the place of one of the program */
-S(jit_native):
+	.align 2
+b_gbr:	.long jit_gbr
+b_base:	.long S(cpu)+G_BASE
+b_one:	.long S(jit_one)
+
+/* at the beginning of a block. r1: a function of ours that may take the place of one of the program; r0: it did */
+S(jit_try):
 	sts.l pr,@-r15
 	mov r12,r0
 	mov.l r0,G_OF(G_LEFT)
 	mov r1,r2
-	mov.l b_gbr,r1
+	mov.l n_gbr,r1
 	mov.l @r1,r0
 	ldc r0,gbr
 	TO_C
 	jsr @r2
 	nop
-	bra back_in
-	nop
+	mov.l n_base,r1
+	ldc r1,gbr
+	TO_JIT
+	mov r0,r1
+	mov.l G_OF(G_LEFT),r0
+	mov r0,r12
+	mov r1,r0
+	mov #J_SHIFT-256,r3
+	shll16 r3
+	lds.l @r15+,pr
+	rts
+	shll8 r3
 	.align 2
-b_gbr:	.long jit_gbr
-b_base:	.long S(cpu)+G_BASE
-b_one:	.long S(jit_one)
+n_gbr:	.long jit_gbr
+n_base:	.long S(cpu)+G_BASE
 
 /* Accesses that are done in C while the block has its registers: only r0, r1, r2 and fr0-fr3 change */
 #define KEEP \

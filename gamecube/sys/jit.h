@@ -20,6 +20,6 @@
 #define G_NPC 44
 #define G_LEFT 48
 #ifndef __ASSEMBLER__
-extern struct JitStats { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
+extern struct JitStats { u32 blocks, bytes, flushes, faults, retags, steps, variants, natives; } jit_stats;
 #endif
 #endif
