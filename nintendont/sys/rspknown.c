@@ -237,11 +237,74 @@ static int race_corners(u32 from) {
 static int race_first(void) { return race_corners(rsp.r[3] + 32); }
 static int race_second(void) { return race_corners(rsp.r[3] + 16); }
 
+/* ---- A program that draws a list of triangles sorted by depth. An object of the list lies at r16: the next one, up to three modes, the
+ * corners. Modes that are not the last ones are fetched on the way, and it goes on where it was: that is why there are several
+ * places to begin at. Here, too, the corners go to the drawing instead of edges */
+static void sorted_put(const u32 *const v, const int plain) {         /* place, colour (and s and t, 1/w) of each */
+	u32 *b = &spmem[(rsp.r[23] & 0xFF8) >> 2]; b[0] = 0x01000000 | plain << 23; b[1] = RDP_CORNERS; b += 2;
+	for (int i = 0; i < 3; i++, b += 4) { b[0] = v[i * 4]; b[1] = v[i * 4 + 1]; b[2] = v[i * 4 + 2]; b[3] = v[i * 4 + 3]; }
+}
+/* the drawing is on its way: now the next object is fetched */
+static void sorted_next(void) {
+	u32 *const r = rsp.r; r[19] = r[29] & r[15]; r[21] = r[29] & 7; r[18] = U8(0x22C + r[21]); r[20] = r[16]; r[14] = r[19] ? 0x1428 : 0x13E4;
+	if (r[19]) { r[17] = 0; rsp_mtc0(0, r[20]); rsp_mtc0(1, r[19]); rsp_mtc0(2, r[18]); }
+}
+static inline void vec_load(int n, u32 at) { for (int i = 0; i < 8; i++) rsp.v[n].u[i] = HALF(at + i * 2); }
+static u32 vec_word(int n, int k) { return (u32)rsp.v[n].u[k * 2] << 16 | rsp.v[n].u[k * 2 + 1]; }
+/* until there is something else to do. The places: before each of the modes (0, 1, 2; the plain ones have only one: 4) and behind them (3, 5) */
+static int sorted(int stage) {
+	u32 *const r = rsp.r; const u32 o = r[16]; u32 first = 8;
+	for (;;) {
+		switch (stage) {
+		case 0: r[24] = WORD(o + 4); r[3] = WORD(0x1D0); r[4] = WORD(0x1D4); WORD(0x1D0) = r[24]; r[13] = 0x6D0; if (r[24] != r[3]) return 0x12A4;      /* fall through */
+		case 1: r[24] = WORD(o + 8); r[29] = WORD(o); WORD(0x1D4) = r[24]; r[13] = 0x6FC; if (r[24] != r[4]) return 0x12A4;      /* fall through */
+		case 2: r[24] = WORD(o + 12); r[3] = r[24] ? WORD(0x1D8) : 0; WORD(0x1D8) = r[24]; r[13] = 0x7E0; if (r[24] != r[3]) return 0x12A4;      /* fall through */
+		case 3: { u32 v[12]; for (int i = 0; i < 12; i++) v[i] = vec_word(2 + (i >> 2), i & 3); sorted_put(v, 0); break; }
+		case 4: r[11] = WORD(0x1D0); if (r[5]) return 0x1ECC; WORD(0x1D0) = r[24]; r[29] = WORD(o); r[13] = 0x4FC; if (r[24] != r[11]) return 0x12A4;      /* fall through */
+		case 5: { u32 v[12]; for (int i = 0; i < 3; i++) { const u32 at = o + (i ? 8 + i * 8 : first); v[i * 4] = WORD(at); v[i * 4 + 1] = WORD(at + 4); v[i * 4 + 2] = 0; v[i * 4 + 3] = 1; } sorted_put(v, 1); }
+		}
+		sorted_next(); r[21] <<= 1; r[23] += 0xA0; r[13] = rsp_mfc0(4); r[31] = r[14]; r[14] = rsp_mfc0(6);
+		if ((s32)r[1] <= 0) {                      /* the second triangle of this object */
+			WORD(o) = r[2]; r[1] = 1;
+			if (stage > 3) first = 0x20, r[29] = r[2], stage = 5; else vec_load(2, o + 0x40), stage = 0;
+			continue;
+		}
+		if (r[23] > 0xE70 || r[31] != 0x1428 || r[13] & 0x80) return 0x1DE0;
+		const u32 kind = HALF(0x232 + r[21]); r[1] = (s32)(s16)kind; first = 8; vec_load(2, o + 0x10); vec_load(3, o + 0x20);
+		if (kind == 0x1688 || kind == 0x9680) { if (kind != 0x1688) r[2] = WORD(o), WORD(o) = 0; r[12] = 0; vec_load(4, o + 0x30); stage = 0; }
+		else if (kind == 0x14A0 || kind == 0x9498) { if (kind != 0x14A0) r[2] = WORD(o), WORD(o) = 0; r[24] = WORD(o + 4); r[5] = 0; stage = 4; }
+		else return 0x1000 | kind;
+	}
+}
+static int sorted_a(void) { return sorted(0); }
+static int sorted_b(void) { return sorted(1); }
+static int sorted_c(void) { return sorted(2); }
+static int sorted_d(void) { return sorted(3); }
+static int plain_a(void) { return sorted(4); }
+static int plain_b(void) { return sorted(5); }
+/* its modes: most of the commands are only copied, some with an address */
+static int sorted_modes(void) {
+	u32 *const r = rsp.r; u32 to = r[23], from = r[22];
+	for (;;) {
+		to += 8; const u32 a = r[11] = WORD(from + 0xC80); u32 b = r[12] = WORD(from + 0xC84); if (!from) { r[20] = (s32)a >> 24; r[23] = to; r[22] = from; return 0x1308; }
+		const u32 go = r[20] = HALF(0x2E2 + ((s32)a >> 24) * 2); WORD(to) = a; from += 8;
+		if (go == 0x1388) b = (b & 0xFFFFFF) + WORD(0xF8 + (b >> 22 & 0x3C)); else if (go != 0x12DC) { WORD(to + 4) = b; r[23] = to; r[22] = from; return 0x1000 | go; }
+		WORD(to + 4) = b;
+	}
+}
+
 static const struct { u32 first; int words; u32 sum; int (*fn)(void); } known[] = {
 	{ 0x4b271094, 89, 0x1835c7f7, voice_a }, { 0x4a05296c, 146, 0xc565cba0, unpack_a },
 	{ 0x4b271094, 89, 0x4e340609, voice_b }, { 0x4a05296c, 146, 0x6601c20c, unpack_b },
 	{ 0x90c90000, 139, 0xf0a11e84, race_unpack }, { 0x48074000, 32, 0x90867ef3, race_mix }, { 0xc8190807, 82, 0x91f5b56e, race_points }, { 0x001b0c02, 24, 0x7acacad0, race_matrix },
 	{ 0x22e20c20, 178, 0x1ce5a70e, race_first }, { 0xc8612001, 181, 0x7c88183e, race_second },
+	{ 0x4be317d5, 185, 0xc54d666b, sorted_a },
+	{ 0x4be43fd5, 172, 0x2971fcb6, sorted_b },
+	{ 0x4be647f2, 161, 0xdeaf1fbd, sorted_c },
+	{ 0x4b00f58e, 104, 0x80739104, sorted_d },
+	{ 0x4ba22a60, 108, 0xaf72fb7a, plain_a },
+	{ 0x4a065ba7, 97, 0x20f4c059, plain_b },
+	{ 0x22f70008, 66, 0xe65b3666, sorted_modes },
 };
 /* is there one at this place? */
 int (*rsp_known(u32 pc))(void) {

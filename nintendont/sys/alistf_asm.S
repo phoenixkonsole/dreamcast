@@ -70,6 +70,10 @@
 	fmov.s fr\b,@-\r
 	fmov.s fr\a,@-\r
 	.endm
+	.macro MOVE2 a, b, c, d		/* a and b to c and d */
+	fmov fr\a,fr\c
+	fmov fr\b,fr\d
+	.endm
 	.macro ALONG
 	fmul fr3,fr7
 	fmul fr0,fr4
@@ -98,12 +102,26 @@
 	.macro STORE2 r, a, b
 	fmov.d dr\a,@-\r
 	.endm
+	.macro MOVE2 a, b, c, d
+	fmov dr\a,dr\c
+	.endm
 	.macro ALONG
 	fipr fv0,fv4
 	.endm
 #endif
 	.text
-
+	.macro MATRIX r
+	frchg
+	LOAD2 \r, 0, 1
+	LOAD2 \r, 2, 3
+	LOAD2 \r, 4, 5
+	LOAD2 \r, 6, 7
+	LOAD2 \r, 8, 9
+	LOAD2 \r, 10, 11
+	LOAD2 \r, 12, 13
+	LOAD2 \r, 14, 15
+	frchg
+	.endm
 /* to, from, how many times 32 bytes: both at multiples of 8 */
 	.align 5
 	.globl S(af_copy)
@@ -128,18 +146,21 @@ S(af_copy):
 	rts
 	nop
 
-/* 16 samples: bytes (at address ^ 3), to, the two factors, what the 16 values of 4 bits mean */
+/* 16 samples: bytes (at address ^ 3), to, the matrix of the predictor, what the 16 values of 4 bits mean. Two samples and the
+ * two before them are a vector, and what comes out are the next two, twice: see find_two(). Returns the sum of the fourth
+ * powers of every second one */
 	.align 5
 	.globl S(af_decode)
 S(af_decode):
 	IN
-	fmov.s @r6+,fr4
-	fmov.s @r6,fr5
+	PAIRS
+	MATRIX r6
+	PAIRS
 	add #-8,r5
+	fldi0 fr4
 	fmov.s @r5+,fr3
-	fmov.s @r5+,fr0
-	fmul fr5,fr3
 	mov #8,r2
+	fmov.s @r5+,fr2
 	mov r5,r6
 	add #4,r6
 	mov r4,r0
@@ -150,39 +171,55 @@ S(af_decode):
 	and #0xF0,r0
 	shlr2 r0
 	.align 2
-1:	fmov.s @(r0,r7),fr2		/* fr0: the last one, fr3: the one before, times its factor */
+1:	fmov.s @(r0,r7),fr0
 	mov r1,r0
-	fmov fr5,fr6
 	and #15,r0
-	fmul fr0,fr6
 	shll2 r0
-	fadd fr3,fr2
 	fmov.s @(r0,r7),fr1
 	mov r4,r0
-	fmov fr5,fr3
-	fmac fr0,fr4,fr2
+	TIMES
 	xor #3,r0
-	fadd fr6,fr1
 	mov.b @r0,r1
 	add #1,r4
 	dt r2
-	fmov fr2,fr0
-	fmov.s fr2,@r5
-	fmac fr0,fr4,fr1
 	mov r1,r0
-	fmul fr2,fr3
 	and #0xF0,r0
-	add #8,r5
+	fmov.s fr0,@r5
 	shlr2 r0
+	fmul fr0,fr0
 	fmov.s fr1,@r6
-	add #8,r6
+	add #8,r5
+	fmac fr0,fr0,fr4
 	bf/s 1b
-	fmov fr1,fr0
+	add #8,r6
+	fmov fr4,fr0
 	OUT
 	rts
 	nop
 
-/* from, to, position, step, n, curve */
+/* from, to, position, step, n in 4, curve. From the first to the last: they may be written over those that were read */
+	.macro ONE
+	fmov.s @r1+,fr0
+	fmov.s @r2+,fr4
+	fmov.s @r1+,fr1
+	fmov.s @r2+,fr5
+	fmov.s @r1+,fr2
+	fmov.s @r2+,fr6
+	fmov.s @r1,fr3
+	mov r6,r1
+	fmov.s fr7,@r5
+	shlr16 r1
+	fmov.s @r2,fr7
+	add #4,r5
+	mov r6,r2
+	shll2 r1
+	shld r3,r2
+	add r4,r1
+	and r10,r2
+	add r7,r6
+	ALONG
+	add r9,r2
+	.endm
 	.align 5
 	.globl S(af_rate)
 S(af_rate):
@@ -193,6 +230,11 @@ S(af_rate):
 	mov.l @(12+A,r15),r8
 	mov.l @(16+A,r15),r9
 	mov.w 7f,r10
+	shlr2 r8
+	tst r8,r8
+	bt 2f
+	add #-4,r5
+	fmov.s @r5,fr7			/* the loop writes the one before first */
 	mov #-6,r3
 	mov r6,r1
 	mov r6,r2
@@ -202,36 +244,16 @@ S(af_rate):
 	and r10,r2
 	add r4,r1
 	add r9,r2
-	add #-4,r5
 	add r7,r6
-	fmov.s @r5,fr7			/* the loop writes the one before first */
 	.align 2
-1:	fmov.s @r1+,fr0			/* in pairs, and the addresses of the next one */
-	mov r6,r0
-	fmov.s @r1+,fr1
-	shlr16 r0
-	fmov.s @r1+,fr2
-	shll2 r0
-	fmov.s @r1,fr3
-	mov r6,r1
-	fmov.s fr7,@r5
-	add #4,r5
-	fmov.s @r2+,fr4
-	shld r3,r1
-	fmov.s @r2+,fr5
-	and r10,r1
-	fmov.s @r2+,fr6
-	add r4,r0
-	fmov.s @r2,fr7
-	mov r1,r2
-	add r9,r2
+1:	ONE
+	ONE
 	dt r8
-	ALONG
-	add r7,r6
-	bf/s 1b
-	mov r0,r1
+	ONE
+	ONE
+	bf 1b
 	fmov.s fr7,@r5
-	mov.l @r15+,r10
+2:	mov.l @r15+,r10
 	mov.l @r15+,r9
 	mov.l @r15+,r8
 	OUT
@@ -240,18 +262,7 @@ S(af_rate):
 7:	.word 0x3F0
 
 /* matrix (16 floats, a column after the other), from, to, n in 4: to = matrix * from, all at whole 8 bytes */
-	.macro MATRIX r
-	frchg
-	LOAD2 \r, 0, 1
-	LOAD2 \r, 2, 3
-	LOAD2 \r, 4, 5
-	LOAD2 \r, 6, 7
-	LOAD2 \r, 8, 9
-	LOAD2 \r, 10, 11
-	LOAD2 \r, 12, 13
-	LOAD2 \r, 14, 15
-	frchg
-	.endm
+
 	.align 5
 	.globl S(af_four)
 S(af_four):
@@ -400,7 +411,57 @@ S(af_add):
 	.globl S(af_float)
 S(af_float):
 	IN
-	shlr r6
+	mov r5,r0			/* eight at once when they go to a multiple of 8 */
+	tst #7,r0
+	mov r6,r7
+	bf/s 3f
+	shlr2 r7
+	shlr r7
+	tst r7,r7
+	bt 3f
+	PAIRS
+	mov r6,r0
+	and #7,r0
+	mov r0,r6
+	add #32,r5
+	.align 2
+2:	mov.w @(14,r4),r0
+	dt r7
+	lds r0,fpul
+	mov.w @(12,r4),r0
+	float fpul,fr6
+	lds r0,fpul
+	mov.w @(10,r4),r0
+	float fpul,fr7
+	lds r0,fpul
+	mov.w @(8,r4),r0
+	float fpul,fr4
+	STORE2 r5,6,7
+	lds r0,fpul
+	mov.w @(6,r4),r0
+	float fpul,fr5
+	lds r0,fpul
+	mov.w @(4,r4),r0
+	float fpul,fr2
+	STORE2 r5,4,5
+	lds r0,fpul
+	mov.w @(2,r4),r0
+	float fpul,fr3
+	lds r0,fpul
+	mov.w @r4,r0
+	float fpul,fr0
+	STORE2 r5,2,3
+	lds r0,fpul
+	add #16,r4
+	float fpul,fr1
+	STORE2 r5,0,1
+	bf/s 2b
+	add #64,r5
+	PAIRS
+	tst r6,r6
+	bt/s 4f
+	add #-32,r5
+3:	shlr r6
 	.align 2
 1:	mov.l @r4+,r1
 	mov r1,r2
@@ -417,7 +478,7 @@ S(af_float):
 	fmov.s fr1,@r5
 	bf/s 1b
 	add #4,r5
-	OUT
+4:	OUT
 	rts
 	nop
 /* and back, no further than 16 bits go */
@@ -425,7 +486,79 @@ S(af_float):
 	.globl S(af_int)
 S(af_int):
 	IN
-	shlr r6
+	mov r4,r0			/* eight at once when they come from a multiple of 8: times 65536 it is ftrc that goes no further */
+	tst #7,r0
+	mov r6,r7
+	bf/s 8f
+	shlr2 r7
+	shlr r7
+	tst r7,r7
+	bt 8f
+	mov.l 6f,r1
+	mov #0x47,r2
+	lds r1,fpul
+	shll16 r2
+	fsts fpul,fr0
+	shll8 r2
+	lds r2,fpul
+	mov r6,r0
+	fsts fpul,fr8			/* half of one, to round */
+	and #7,r0
+	fsts fpul,fr9
+	mov r0,r6
+	PAIRS
+	.align 2
+9:	LOAD2 r4,2,3
+	MOVE2 8,9,4,5
+	LOAD2 r4,6,7
+	MOVE2 8,9,10,11
+	fmac fr0,fr2,fr4
+	fmac fr0,fr3,fr5
+	fmac fr0,fr6,fr10
+	fmac fr0,fr7,fr11
+	ftrc fr4,fpul
+	sts fpul,r1
+	ftrc fr5,fpul
+	sts fpul,r2
+	swap.w r1,r1
+	ftrc fr10,fpul
+	xtrct r1,r2
+	sts fpul,r1
+	ftrc fr11,fpul
+	mov.l r2,@r5
+	sts fpul,r2
+	swap.w r1,r1
+	LOAD2 r4,2,3
+	xtrct r1,r2
+	MOVE2 8,9,4,5
+	mov.l r2,@(4,r5)
+	LOAD2 r4,6,7
+	MOVE2 8,9,10,11
+	fmac fr0,fr2,fr4
+	fmac fr0,fr3,fr5
+	fmac fr0,fr6,fr10
+	fmac fr0,fr7,fr11
+	ftrc fr4,fpul
+	sts fpul,r1
+	ftrc fr5,fpul
+	sts fpul,r2
+	swap.w r1,r1
+	ftrc fr10,fpul
+	xtrct r1,r2
+	sts fpul,r1
+	ftrc fr11,fpul
+	mov.l r2,@(8,r5)
+	sts fpul,r2
+	swap.w r1,r1
+	dt r7
+	xtrct r1,r2
+	mov.l r2,@(12,r5)
+	bf/s 9b
+	add #16,r5
+	PAIRS
+	tst r6,r6
+	bt 5f
+8:	shlr r6
 	.align 2
 1:	fmov.s @r4+,fr0
 	fmov.s @r4+,fr1
@@ -437,26 +570,28 @@ S(af_int):
 	cmp/eq r0,r1
 	exts.w r2,r0
 	bf 3f
-2:	cmp/eq r0,r2
+7:	cmp/eq r0,r2
 	bf 4f
-5:	shll16 r1
+2:	shll16 r1
 	extu.w r2,r2
 	or r2,r1
 	dt r6
 	mov.l r1,@r5
 	bf/s 1b
 	add #4,r5
-	OUT
+5:	OUT
 	rts
 	nop
+	.align 2
+6:	.long 0x47800000
 3:	shll r1				/* T: below 0 */
 	mov.w 7f,r1
 	mov #0,r3
-	bra 2b
+	bra 7b
 	addc r3,r1
 4:	shll r2
 	mov.w 7f,r2
 	mov #0,r3
-	bra 5b
+	bra 2b
 	addc r3,r2
 7:	.word 0x7FFF

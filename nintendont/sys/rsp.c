@@ -218,7 +218,7 @@ int rsp_interpret(int many) {
 		u32 pc = rsp.pc, op = spmem[1024 + (pc >> 2)];
 		int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at = r[rs] + imm;
 		rsp.pc = rsp.npc; rsp.npc = (rsp.npc + 4) & 0xFFC; stats.rsp_ops++;
-		if (op == 0x4b271094 || op == 0x4a05296c || op == 0x90c90000 || op == 0x48074000 || op == 0xc8190807 || op == 0x001b0c02 || op == 0x22e20c20 || op == 0xc8612001) {
+		if (op == 0x4b271094 || op == 0x4a05296c || op == 0x90c90000 || op == 0x48074000 || op == 0xc8190807 || op == 0x001b0c02 || op == 0x22e20c20 || op == 0xc8612001 || (op >> 25 == 0x25 && (op == 0x4be317d5 || op == 0x4be43fd5 || op == 0x4be647f2 || op == 0x4b00f58e || op == 0x4ba22a60 || op == 0x4a065ba7)) || op == 0x22f70008) {
 			int (*f)(void) = rsp_known(pc); int to = f ? f() : 0; if (to) { rsp.pc = to & 0xFFC; rsp.npc = (to + 4) & 0xFFC; continue; } at = r[rs] + imm;
 		}
 #define GO(c) do { if (c) rsp.npc = (pc + 4 + imm * 4) & 0xFFC; } while (0)
