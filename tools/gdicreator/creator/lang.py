@@ -74,6 +74,13 @@ GERMAN = {
     "{} cannot be read completely.": "{} lässt sich nicht vollständig lesen.",
     "the path of its program is too long": "der Pfad seines Programms ist zu lang",
     "PSP program: {}": "PSP-Programm: {}",
+    "Fonts of your PSP: {}": "Schriften deiner PSP: {}",
+    "No fonts of the PSP were found in this folder. They are called ltn0.pgf to ltn15.pgf, jpn0.pgf and kr0.pgf.":
+        "In diesem Ordner sind keine Schriften der PSP. Sie heißen ltn0.pgf bis ltn15.pgf, jpn0.pgf und kr0.pgf.",
+    "Fonts of your own PSP (optional)": "Schriften deiner eigenen PSP (freiwillig)",
+    "Folder with ltn0.pgf and so on, from flash0:/font of your own PSP. Free fonts take the place of what is missing. Do not pass on a disc with them.":
+        "Ordner mit ltn0.pgf und so weiter, aus flash0:/font deiner eigenen PSP. Was fehlt, ersetzen freie Schriften. Gib eine Disc damit nicht weiter.",
+    "with {}: folder with the fonts of your own PSP (ltn0.pgf, jpn0.pgf ...)": "mit {}: Ordner mit den Schriften deiner eigenen PSP (ltn0.pgf, jpn0.pgf ...)",
     # PC Engine CD
     "CDs and HuCards of the PC Engine and TurboGrafx-16": "CDs und HuCards der PC Engine und des TurboGrafx-16",
     "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "

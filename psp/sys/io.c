@@ -36,8 +36,11 @@ static void clean(const char *p, char *to, int n) {
 }
 static int disc_path(const char *v, char *to, int n) {          /* 0: it can only be in memory */
 	char mine[100]; int k = snprintf(mine, sizeof mine, "/PSP/GAME/%s", game);
-	if (!strncmp(v, "/=font", 6)) {                 /* our own fonts, see font/pgf.py. There are none for Japanese and Korean: better one with other letters than none */
-		const char *q = v + 6; if (!strcasecmp(q, "/jpn0.pgf") || !strcasecmp(q, "/kr0.pgf")) q = "/LTN0.PGF"; snprintf(to, n, "%s%s", plat_fonts, q); return 1;
+	if (!strncmp(v, "/=font", 6)) {                 /* our own fonts, see font/pgf.py, or those of the player. Without his there are none for Japanese and Korean: better one with other letters than none */
+		const char *q = v + 6; snprintf(to, n, "%s%s", plat_fonts, q); if (!strcasecmp(q, "/jpn0.pgf") || !strcasecmp(q, "/kr0.pgf")) {
+			static s8 there[2]; s8 *t = &there[q[1] == 'k' || q[1] == 'K']; if (!*t) { File *f = file_open(to); *t = f ? 1 : -1; if (f) file_close(f); } if (*t < 0) snprintf(to, n, "%s/LTN0.PGF", plat_fonts);
+		}
+		return 1;
 	}
 	if (!strncmp(v, "/=", 2)) { snprintf(to, n, "%s%s", root, v + 2); return 1; }
 	if (!strncasecmp(v, mine, k) && (!v[k] || v[k] == '/')) { snprintf(to, n, "%s%s", root, v + k); return 1; }

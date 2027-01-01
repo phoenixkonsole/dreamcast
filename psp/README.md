@@ -47,6 +47,7 @@ Griechisch, Kyrillisch und einige Zeichen, mit weichen Schatten.
 
 - Die Breiten sind nicht die der Schriften von Sony, Zeilen können etwas kürzer oder länger werden.
 - Japanische und koreanische Zeichen fehlen. Wer `jpn0.pgf` oder `kr0.pgf` öffnet, bekommt `LTN0.PGF`.
+- Wer eine PSP hat, kann im Creator den Ordner mit deren Schriften angeben (`--fonts`). Sie haben Vorrang, was fehlt, kommt von hier.
 - Programme, die Schriften über `sceFont` statt selbst lesen, haben davon noch nichts.
 
 ```sh

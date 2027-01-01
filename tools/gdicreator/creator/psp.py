@@ -32,6 +32,7 @@ MOST = 300                                      # programs in the menu, see psp/
 LONGEST = 63                                    # letters of the path of the program
 ELF, LOCKED = b"\x7fELF", b"~PSP"
 SYSDIR = "psp_game/sysdir/"
+FONTS = ["LTN%d.PGF" % n for n in range(16)] + ["JPN0.PGF", "KR0.PGF"]      # as they are called in the firmware
 
 
 class Place:
@@ -285,9 +286,24 @@ def disc_name(chosen: list[Game]) -> str:
     return "PSPonDC"
 
 
+def own_fonts(folder: str) -> dict[str, str]:
+    """the fonts of the firmware in a folder of the player, name on the disc -> file"""
+    found = {}
+    for place, folders, names in os.walk(folder):
+        folders.sort()
+        for n in sorted(names):
+            path = os.path.join(place, n)
+            if n.upper() in FONTS and n.upper() not in found:
+                with open(path, "rb") as f:
+                    if f.read(8)[4:] == b"PGF0":
+                        found[n.upper()] = path
+    return found
+
+
 def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=lambda part, text: None, line=print,
-          cancelled=lambda: False) -> list[str]:
-    """Makes the images and returns them. source: an EBOOT.PBP, an ISO, CSO or ZIP file, or a folder"""
+          cancelled=lambda: False, fonts: str = "") -> list[str]:
+    """Makes the images and returns them. source: an EBOOT.PBP, an ISO, CSO or ZIP file, or a folder.
+    fonts: a folder with fonts of the player's own PSP, which take the place of the free ones"""
     chosen = games(source) if source else []
     if not chosen:
         raise DataError(tr("No program for the PSP was found here. It can be a folder with an EBOOT.PBP, an ISO, CSO or ZIP file, or a folder with such."))
@@ -304,6 +320,9 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
     if len(chosen) > MOST:
         line(tr("The menu has room for {} games: the others are left out.", MOST))
         chosen = chosen[:MOST]
+    letters = own_fonts(fonts) if fonts else {}
+    if fonts and not letters:
+        raise DataError(tr("No fonts of the PSP were found in this folder. They are called ltn0.pgf to ltn15.pgf, jpn0.pgf and kr0.pgf."))
     os.makedirs(target, exist_ok=True)
     work = tempfile.mkdtemp(prefix="psp-", dir=target)
 
@@ -341,6 +360,10 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
         files["LICENCE.TXT"] = os.path.join(FOLDER, "LICENCE.TXT")
         for n in os.listdir(os.path.join(FOLDER, "FONT")):      # for programs that want those of the firmware; see psp/font
             files["FONT/" + n] = os.path.join(FOLDER, "FONT", n)
+        for n, path in letters.items():
+            files["FONT/" + n] = path
+        if letters:
+            line(tr("Fonts of your PSP: {}", ", ".join(n.lower() for n in letters)))
         base, made = os.path.join(target, disc_name(chosen)), []
         formats = [f for f in FORMATS if f in formats]
         for n, fmt in enumerate(formats):

@@ -166,3 +166,21 @@ def test_fonts(folder, tmp_path):
         assert max(im.tobytes()) == 255 and im.size[1] == top and im.size[0] < 24
         assert max(r.shadow(wide["W"])[0].tobytes()) > 60
         assert r.glyph(0x3042) is None and r.glyph(0x200) is None
+
+
+def test_own_fonts(folder, tmp_path):
+    """those of the player take the place of ours, and only real ones with the right names"""
+    own = tmp_path / "flash0" / "font"
+    own.mkdir(parents=True)
+    with pytest.raises(build.DataError, match="No fonts"):
+        psp.build(str(folder), str(tmp_path / "out"), ["gdi"], fonts=str(own), line=lambda s: None)
+    (own / "ltn0.pgf").write_bytes(b"\0\0\0\0PGF0 mine")
+    (own / "JPN0.pgf").write_bytes(b"\0\0\0\0PGF0 Japanese")
+    (own / "ltn1.pgf").write_bytes(b"something else")
+    (own / "other.pgf").write_bytes(b"\0\0\0\0PGF0")
+    said = []
+    made, = psp.build(str(folder), str(tmp_path / "out"), ["gdi"], fonts=str(tmp_path / "flash0"), line=said.append)
+    files = disc(made)
+    assert files["FONT/LTN0.PGF"][1].endswith(b"mine") and files["FONT/JPN0.PGF"][1].endswith(b"Japanese")
+    assert len(files["FONT/LTN1.PGF"][1]) > 10000 and "FONT/OTHER.PGF" not in files and "FONT/KR0.PGF" not in files
+    assert any("jpn0.pgf, ltn0.pgf" in s for s in said)

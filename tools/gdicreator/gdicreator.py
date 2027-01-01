@@ -41,9 +41,9 @@
                                                     console's own CDs
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
-    gdicreator.py PROGRAMS --psp FOLDER [--maps TITLES] [--gdi] [--cdi]
+    gdicreator.py PROGRAMS --psp FOLDER [--maps TITLES] [--fonts FOLDER] [--gdi] [--cdi]
                                                     PSP emulator with this program (EBOOT.PBP, .iso, .cso, .zip) or a folder full of them;
-                                                    only programs without encryption: homebrew and some demos
+                                                    only programs without encryption: homebrew and some demos; --fonts: with the fonts of your own PSP
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
                                                     a day in a level of your own game with the Unreal Engine 4
     gdicreator.py [GAMES] --neogeo FOLDER [--maps TITLES] [--gdi] [--cdi]
@@ -120,6 +120,7 @@ def main():
             p.add_argument("--" + key, metavar="FOLDER", help=tr(
                 "make a disc with a day in a level of your own game in this folder; GAMEDATA is the game, --maps one level" if key == "purereality" else
                 "make a disc with the emulator {} in this folder; GAMEDATA is a ROM or a folder with ROMs", names[key]))
+    p.add_argument("--fonts", default="", metavar="FOLDER", help=tr("with {}: folder with the fonts of your own PSP (ltn0.pgf, jpn0.pgf ...)", "--psp"))
     p.add_argument("--without-demos", action="store_true", help=tr("with {}: only what belongs to the game, no download", "--redline"))
     p.add_argument("--qrx", metavar="FOLDER", help=tr("make a disc with {} in this folder, no game data needed", "QRX OS One"))
     for system in ("windows", "amiga", "linux"):
@@ -174,6 +175,8 @@ def main():
             more = {"accept": accept} if not a.without_demos and "accept" in inspect.signature(module.build).parameters else {}
             if single in ROMS + IMAGES:
                 more["maps"] = a.maps
+            if single == "psp":
+                more["fonts"] = a.fonts
             print(*module.build(a.gamedata or "", getattr(a, single), formats, progress=progress,
                                 line=lambda s: print(s, file=sys.stderr), **more), sep="\n")
             return

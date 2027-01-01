@@ -49,6 +49,7 @@ class Plan:
     missions: list = part(default_factory=list)         # files the player added
     items: list = part(default_factory=list)            # QRX OS One: system, path
     homepage: str = ""
+    fonts: str = ""                                     # PSPonDC: folder with those of the player
 
 
 class App(tk.Tk):
@@ -304,11 +305,29 @@ class App(tk.Tk):
             field(box, look, self.homepage).pack(fill="x")
             follow(label(box, look, tr("Leave this empty for the start page with search and bookmarks."), "small", SOFT)).pack(
                 fill="x", pady=(look.px(4), 0))
+        if entry.key == "psp":
+            self.draw_fonts(self.box(page, tr("Fonts of your own PSP (optional)")), plan)
         if entry.lists and plan.own and plan.maps:
             self.draw_list(self.box(page, tr(entry.lists)), entry, plan)
         if entry.key == "qrx":
             self.draw_programs(self.box(page, tr("Programs for the disc")))
         self.draw_output(self.box(page, tr("Disc")), entry)
+
+    def draw_fonts(self, box, plan):
+        look = self.look
+        row = tk.Frame(box, bg=CARD)
+        row.pack(fill="x")
+        self.fonts = tk.StringVar(value=plan.fonts)
+        self.fonts.trace_add("write", lambda *_: setattr(plan, "fonts", self.fonts.get()))
+
+        def choose():
+            path = filedialog.askdirectory(title=tr("Fonts of your own PSP (optional)"))
+            if path:
+                self.fonts.set(path)
+        Button(row, look, tr("Choose …"), choose).pack(side="right", padx=(look.px(8), 0))
+        field(row, look, self.fonts).pack(side="left", fill="x", expand=True)
+        follow(label(box, look, tr("Folder with ltn0.pgf and so on, from flash0:/font of your own PSP. Free fonts take the place of what is missing. "
+                                   "Do not pass on a disc with them."), "small", SOFT)).pack(fill="x", pady=(look.px(4), 0))
 
     def box(self, parent, title, space=18):
         """a part of a page with a heading"""
@@ -578,6 +597,8 @@ class App(tk.Tk):
             else:
                 if not plan.bare and "accept" in inspect.signature(module.build).parameters:
                     more["accept"] = lambda text: self.accept(text, tr("Licence of the demo"))
+                if key == "psp":
+                    more["fonts"] = plan.fonts.strip()
                 made = module.build(source, target, formats, plan.chosen or None, line=line, **more)
         put(("done", made, warnings))
 

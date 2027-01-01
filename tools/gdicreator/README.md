@@ -431,7 +431,9 @@ An emulator for homebrew of the PSP, without its firmware. Give it an `EBOOT.PBP
 program the disc starts with a list. In the creator you choose which ones go onto the disc.
 
 Programs from shops are encrypted: they are named and left out, and nothing here decrypts them. Small programs reach full speed, larger ones do
-not. Programs that want the fonts of the firmware (`ltn0.pgf` and so on) get free ones, which are on each disc. What was measured, in Flycast only, is
+not. Programs that want the fonts of the firmware (`ltn0.pgf` and so on) get free ones, which are on each disc. If you have
+a PSP, you can also give a folder with the fonts from its `flash0:/font` (`ltn0.pgf` to `ltn15.pgf`, `jpn0.pgf`, `kr0.pgf`): in the creator below the
+programs, or with `--fonts FOLDER`. They belong to Sony, so do not pass on such a disc. What was measured, in Flycast only, is
 in [psp/README.md](../../psp/README.md) (German). Only pass on discs with programs that you may pass on.
 
 ```sh
@@ -1036,7 +1038,9 @@ Ein Emulator für Homebrew der PSP, ohne deren Firmware. Gib ihm eine `EBOOT.PBP
 Programmen beginnt die Disc mit einer Liste. Welche auf die Disc kommen, wählst du im Creator.
 
 Programme aus dem Handel sind verschlüsselt: Sie werden genannt und weggelassen, entschlüsselt wird hier nichts. Kleine Programme laufen in vollem
-Tempo, größere nicht. Programme, die die Schriften der Firmware wollen (`ltn0.pgf` und so weiter), bekommen freie, die auf jeder Disc liegen. Was
+Tempo, größere nicht. Programme, die die Schriften der Firmware wollen (`ltn0.pgf` und so weiter), bekommen freie, die auf jeder Disc liegen. Wer
+eine PSP hat, kann auch einen Ordner mit den Schriften aus deren `flash0:/font` angeben (`ltn0.pgf` bis `ltn15.pgf`, `jpn0.pgf`, `kr0.pgf`): im Creator
+unter den Programmen oder mit `--fonts ORDNER`. Sie gehören Sony, gib so eine Disc also nicht weiter. Was
 gemessen wurde, nur in Flycast, steht in [psp/README.md](../../psp/README.md). Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
 
 ```sh
