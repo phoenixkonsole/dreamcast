@@ -1,0 +1,372 @@
+/* Memory of both processors, their devices, DMA, timers, interrupts, what they tell each other, cartridge, touch screen, clock.
+ * (c) 2026 Pascal Papara. GPL v3 or later. */
+#include <string.h>
+#include <math.h>
+#include "nds.h"
+
+u8 *main_ram, *itcm, *dtcm, *wram, *wram7;
+u8 vram[VRAM_SIZE] __attribute__((aligned(32))), palette[2048] __attribute__((aligned(32))), oam[2048] __attribute__((aligned(32)));
+u8 bios9[256] __attribute__((aligned(4))), bios7[256] __attribute__((aligned(4)));
+u32 vram_time = 1, vram_gen[VRAM_SIZE >> 10], palette_gen = 1, oam_gen = 1;
+u8 io9[0x1100] __attribute__((aligned(32))), io7[0x600] __attribute__((aligned(32)));
+u32 wram_mask9, wram_mask7; u8 *wram_at9, *wram_at7; u8 v_cnt[9], user_lang = 1;
+s8 v_bg[2][32], v_obj[2][16], v_tex[32], v_texpal[8], v_bgx[2][2], v_objx[2], v_arm7[16];
+struct Stats stats; struct Pad pad;
+
+/* ---- video memory: who sees which bank */
+static u8 wramcnt;
+static void wram_map(void) {
+	switch (wramcnt & 3) {
+	case 0: wram_at9 = wram; wram_mask9 = 0x7FFF; wram_at7 = NULL; break;
+	case 1: wram_at9 = wram + 0x4000; wram_mask9 = 0x3FFF; wram_at7 = wram; wram_mask7 = 0x3FFF; break;
+	case 2: wram_at9 = wram; wram_mask9 = 0x3FFF; wram_at7 = wram + 0x4000; wram_mask7 = 0x3FFF; break;
+	default: wram_at9 = NULL; wram_at7 = wram; wram_mask7 = 0x7FFF;
+	}
+	if (!wram_at7) { wram_at7 = wram7; wram_mask7 = 0xFFFF; }
+	map_changed();
+}
+static void put(s8 *t, int at, int first, int n) { for (int i = 0; i < n; i++) t[at + i] = first + i; }
+static void vram_map(void) {
+	static const u8 first[9] = { 0, 8, 16, 24, 32, 36, 37, 38, 40 };
+	memset(v_bg, -1, sizeof v_bg); memset(v_obj, -1, sizeof v_obj); memset(v_tex, -1, sizeof v_tex); memset(v_texpal, -1, sizeof v_texpal);
+	memset(v_bgx, -1, sizeof v_bgx); memset(v_objx, -1, sizeof v_objx); memset(v_arm7, -1, sizeof v_arm7); io7[0x240] = 0;
+	for (int b = 8; b >= 0; b--) {
+		u8 v = v_cnt[b]; if (!(v & 0x80)) continue; int m = v & 7, o = v >> 3 & 3, f = first[b], p = (o & 1) + (o & 2) * 2;
+		if (b < 2) m &= 3;
+		if (b < 4) {
+			if (m == 1) put(v_bg[0], o * 8, f, 8); else if (m == 3) put(v_tex, o * 8, f, 8);
+			else if (m == 2) { if (b < 2) put(v_obj[0], (o & 1) * 8, f, 8); else { put(v_arm7, (o & 1) * 8, f, 8); io7[0x240] |= 1 << (b - 2); } }
+			else if (m == 4 && b == 2) for (int i = 0; i < 4; i++) put(v_bg[1], i * 8, f, 8);
+			else if (m == 4) { put(v_obj[1], 0, f, 8); put(v_obj[1], 8, f, 8); }
+		} else if (b == 4) { if (m == 1) put(v_bg[0], 0, f, 4); else if (m == 2) put(v_obj[0], 0, f, 4); else if (m == 3) put(v_texpal, 0, f, 4); else if (m == 4) put(v_bgx[0], 0, f, 2); }
+		else if (b < 7) { if (m == 1) { v_bg[0][p] = f; v_bg[0][p + 2] = f; } else if (m == 2) { v_obj[0][p] = f; v_obj[0][p + 2] = f; } else if (m == 3) v_texpal[p] = f; else if (m == 4) v_bgx[0][o & 1] = f; else if (m == 5) v_objx[0] = f; }
+		else if (b == 7) { if (m == 1) for (int i = 0; i < 8; i++) put(v_bg[1], i * 4, f, 2); else if (m == 2) put(v_bgx[1], 0, f, 2); }
+		else if (m == 1) for (int i = 0; i < 16; i++) v_bg[1][i * 2 % 32 | (i & 1) | 2] = f;
+		else if (m == 2) for (int i = 0; i < 16; i++) v_obj[1][i] = f;
+		else if (m == 3) v_objx[1] = f;
+	}
+}
+static u8 *vram_at(Cpu *c, u32 a) {
+	int k; if (!c->nine) k = v_arm7[a >> 14 & 15];
+	else switch (a >> 21 & 7) {
+	case 0: k = v_bg[0][a >> 14 & 31]; break; case 1: k = v_bg[1][a >> 14 & 31]; break; case 2: k = v_obj[0][a >> 14 & 15]; break; case 3: k = v_obj[1][a >> 14 & 15]; break;
+	default: k = a >> 14 & 63; if (k > 40) k = -1; }
+	return k < 0 ? NULL : vram + k * 0x4000 + (a & 0x3FFF);
+}
+
+/* ---- plain memory */
+void tcm_set(void) {
+	Cpu *c = &arm9; c->itcm_size = c->control & 0x40000 ? 512u << (c->itcm_reg >> 1 & 31) : 0; if (c->itcm_size > 0x2000000) c->itcm_size = 0x2000000;
+	c->dtcm = c->dtcm_reg & 0xFFFFF000; c->dtcm_size = c->control & 0x10000 ? 512u << (c->dtcm_reg >> 1 & 31) : 0; map_changed();
+}
+static inline u8 *plain(Cpu *c, u32 a, u32 *room) {
+#define ROOM(mask) (*room = ((mask) + 1) - (a & (mask)))
+	if (c->nine) {
+		if (a < c->itcm_size) { ROOM(0x7FFF); return itcm + (a & 0x7FFF); }
+		if (a - c->dtcm < c->dtcm_size) { ROOM(0x3FFF); return dtcm + (a & 0x3FFF); }
+		switch (a >> 24) {
+		case 2: { ROOM(MAIN_SIZE - 1); u32 d = c->dtcm - a; if (c->dtcm_size && d < *room) *room = d; return main_ram + (a & (MAIN_SIZE - 1)); }
+		case 3: if (!wram_at9) return NULL; ROOM(wram_mask9); return wram_at9 + (a & wram_mask9);
+		case 6: ROOM(0x3FFF); return vram_at(c, a);
+		case 0xFF: if (a >= 0xFFFF0000 && a < 0xFFFF0100) { ROOM(0xFF); return bios9 + (a & 0xFF); }
+		}
+		return NULL;
+	}
+	switch (a >> 24) {
+	case 0: if (a < 256) { ROOM(0xFF); return bios7 + a; } return NULL;
+	case 2: ROOM(MAIN_SIZE - 1); return main_ram + (a & (MAIN_SIZE - 1));
+	case 3: if (a & 0x800000) { ROOM(0xFFFF); return wram7 + (a & 0xFFFF); } ROOM(wram_mask7); return wram_at7 + (a & wram_mask7);
+	case 6: ROOM(0x3FFF); return vram_at(c, a);
+	}
+	return NULL;
+}
+static inline void vmark(const u8 *p, u32 n) { u32 o = p - vram; if (o < VRAM_SIZE) for (u32 k = o >> 10; k <= (o + n - 1) >> 10; k++) vram_gen[k] = vram_time; }
+u8 *mem_at(Cpu *c, u32 a, u32 *room, int write) {
+	u32 want = *room, have = 0; u8 *p = plain(c, a, &have);
+	if (!p && c->nine && a >> 24 == 5) { p = palette + (a & 0x7FF); have = 0x800 - (a & 0x7FF); if (write) palette_gen++; }
+	if (!p && c->nine && a >> 24 == 7) { p = oam + (a & 0x7FF); have = 0x800 - (a & 0x7FF); if (write) oam_gen++; }
+	if (!p) return NULL; if (have < want) *room = have;
+	if (write) { if (write > 1 && a >> 24 == 6) return NULL; if (a >> 24 == 6) vmark(p, *room); else if ((u32)(p - palette) >= 2048 && (u32)(p - oam) >= 2048) code_written(c, a, *room); }
+	return p;
+}
+
+/* ---- interrupts */
+void irq_check(Cpu *c) { if (c->ie & c->iff) { if (c->halted == 1) c->halted = 0; if (c->ime && !c->irq_off) cpu_end_slice(c); } }
+void irq(Cpu *c, int n) { c->iff |= 1u << n; irq_check(c); }
+static void gx_irq(void) { int k = io9[0x603] >> 6; u32 s = gx_read(0x600); if ((k == 1 && s >> 25 & 1) || (k == 2 && s >> 26 & 1)) irq(&arm9, I_GX); }
+
+/* ---- timers */
+static struct Timer { u16 reload, ctl; u32 count; u64 since; int shift; } tm[2][4];
+static const u8 shifts[4] = { 0, 6, 8, 10 };
+static u32 timer_count(struct Timer *t, u64 n) { return !(t->ctl & 0x80) || t->ctl & 4 ? t->count : t->count + (u32)((n - t->since) >> t->shift); }
+static void overflow(int k, int i, u32 times) {
+	struct Timer *t = &tm[k][i]; if (t->ctl & 0x40) irq(k ? &arm7 : &arm9, I_TIMER + i);
+	if (i < 3 && tm[k][i + 1].ctl & 4 && tm[k][i + 1].ctl & 0x80) { struct Timer *u = t + 1; u->count += times; if (u->count > 0xFFFF) { u32 p = 0x10000 - u->reload, n = (u->count - 0x10000) / p + 1; u->count -= n * p; overflow(k, i + 1, n); } }
+}
+void timers_run(u64 n) {
+	for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) {
+		struct Timer *t = &tm[k][i]; if (!(t->ctl & 0x80) || t->ctl & 4 || n < t->since) continue;
+		u64 v = t->count + ((n - t->since) >> t->shift); if (v < 0x10000) continue;
+		u32 p = 0x10000 - t->reload, m = (u32)(v - 0x10000) / p + 1; t->since += (u64)(0x10000 - t->count) << t->shift; t->since += (u64)(m - 1) * p << t->shift; t->count = t->reload; overflow(k, i, m);
+	}
+}
+u64 timers_next(void) {                             /* when the next one matters */
+	u64 b = ~0ull; for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) { struct Timer *t = &tm[k][i]; if ((t->ctl & 0xC4) == 0xC0) { u64 e = t->since + ((u64)(0x10000 - t->count) << t->shift); if (e < b) b = e; } }
+	return b;
+}
+static void timer_ctl(int k, int i, u16 v, u64 n) {
+	struct Timer *t = &tm[k][i]; if (t->ctl & 0x80) { t->count = timer_count(t, n) & 0xFFFF; t->since = n; } if (v & 0x80 && !(t->ctl & 0x80)) t->count = t->reload;
+	t->ctl = v; t->shift = shifts[v & 3]; t->since = n; cpu_end_slice(k ? &arm7 : &arm9);
+}
+
+/* ---- DMA */
+static struct Dma { u32 src, dst, n, ctl; } dma[2][4];
+static void dma_go(int k, int i) {
+	struct Dma *d = &dma[k][i]; Cpu *c = k ? &arm7 : &arm9; u32 ctl = d->ctl; int wide = ctl >> 26 & 1, when = k ? (ctl >> 28 & 3) : ctl >> 27 & 7, s = ctl >> 23 & 3, t = ctl >> 21 & 3; u32 n = d->n, u = wide ? 4 : 2, todo = n;
+	static const s8 step[4] = { 1, -1, 0, 1 }; u32 dst = d->dst, src = d->src;
+	if (k == 0 && when == DMA_GX) { if (!wide) return; }
+	c->left -= n * (wide ? 2 : 1) << c->nine >> 1;
+	if (wide && k == 0 && dst >> 4 == 0x4000400 >> 4 && step[t] == 0 && s == 0) {
+		while (todo) { u32 room = todo * 4; const u8 *p = mem_at(c, src, &room, 0); if (!p || room < 4) break; gx_fifo((const u32 *)p, room / 4); src += room & ~3u; todo -= room / 4; }
+	}
+	if (step[t] == 1 && s != 1) while (todo) {
+		u32 r1 = todo * u, r2; if (s == 2) r1 = u; const u8 *p = mem_at(c, src, &r1, 0); if (!p) break; r2 = s == 2 ? todo * u : r1; u8 *q = mem_at(c, dst, &r2, 1); if (!q) break; r2 &= ~(u - 1); if (!r2) break;
+		if (s == 2) { if (wide) { u32 v = R32(p); for (u32 x = 0; x < r2; x += 4) R32(q + x) = v; } else { u16 v = R16(p); for (u32 x = 0; x < r2; x += 2) R16(q + x) = v; } } else { memmove(q, p, r2); src += r2; }
+		dst += r2; todo -= r2 / u;
+	}
+	for (; todo; todo--) { if (wide) wr32(c, dst, rd32(c, src)); else wr16(c, dst, rd16(c, src)); src += step[s] * (int)u; dst += step[t] * (int)u; }
+	d->src = src; if (t == 3) d->dst = (k ? R32(io7 + 0xB4 + i * 12) : IO9L(0xB4 + i * 12)) & ~(u - 1); else d->dst = dst;
+	if (ctl >> 30 & 1) irq(c, I_DMA + i);
+	if (!(ctl >> 25 & 1) || when == 0) { d->ctl &= 0x7FFFFFFF; (k ? io7 : io9)[0xBB + i * 12] &= 0x7F; }
+}
+static int dma_when(int k, u32 ctl) { if (!k) return ctl >> 27 & 7; static const u8 w[4] = { DMA_NOW, DMA_VBLANK, DMA_CARD, 99 }; return w[ctl >> 28 & 3]; }
+void dma_start(int when, int nine) { int k = !nine; for (int i = 0; i < 4; i++) if (dma[k][i].ctl >> 31 && dma_when(k, dma[k][i].ctl) == when) dma_go(k, i); }
+static void dma_set(int k, int i) {
+	u8 *r = (k ? io7 : io9) + 0xB0 + i * 12; struct Dma *d = &dma[k][i]; u32 v = R32(r + 8), was = d->ctl; d->ctl = v; if (!(v >> 31) || was >> 31) return;
+	u32 m = v >> 26 & 1 ? 3 : 1; d->src = R32(r) & 0x0FFFFFFF & ~m; d->dst = R32(r + 4) & 0x0FFFFFFF & ~m; d->n = k ? v & (i == 3 ? 0xFFFF : 0x3FFF) : v & 0x1FFFFF; if (!d->n) d->n = k ? (i == 3 ? 0x10000 : 0x4000) : 0x200000;
+	int w = dma_when(k, v); if (w == DMA_NOW || w == DMA_GX) dma_go(k, i);
+	else if (w == DMA_CARD && R32((k ? io7 : io9) + 0x1A4) >> 23 & 1) dma_go(k, i);
+}
+
+/* ---- what the processors tell each other. fifo[0]: from the ARM9 */
+static struct { u32 w[16]; int at, n; u32 last; } fifo[2]; static u16 fifo_ctl[2], ipc_sync[2];
+static u16 fifo_get(int k) { int s = k, r = !k; return (fifo_ctl[k] & 0xC404) | (fifo[s].n == 0) | (fifo[s].n == 16) << 1 | (fifo[r].n == 0) << 8 | (fifo[r].n == 16) << 9; }
+static void fifo_set(int k, u16 v) {
+	u16 was = fifo_ctl[k]; Cpu *c = k ? &arm7 : &arm9;
+	if (v & 8) { fifo[k].n = 0; if (v & 4) irq(c, I_SENT); }
+	fifo_ctl[k] = (v & 0x8404) | (was & 0x4000 & ~v);
+	if (v & 4 && !(was & 4) && !fifo[k].n) irq(c, I_SENT); if (v & 0x400 && !(was & 0x400) && fifo[!k].n) irq(c, I_RECV);
+}
+static void fifo_send(int k, u32 v) {
+	if (!(fifo_ctl[k] & 0x8000)) return; if (fifo[k].n == 16) { fifo_ctl[k] |= 0x4000; return; }
+	fifo[k].w[(fifo[k].at + fifo[k].n++) & 15] = v; if (fifo_ctl[!k] & 0x400 && fifo[k].n == 1) irq(k ? &arm9 : &arm7, I_RECV); if (fifo[k].n > 12) cpu_end_slice(k ? &arm7 : &arm9);
+}
+static u32 fifo_recv(int k) {
+	int s = !k; if (!fifo[s].n) { fifo_ctl[k] |= 0x4000; return fifo[s].last; }
+	u32 v = fifo[s].w[fifo[s].at]; if (!(fifo_ctl[k] & 0x8000)) return v; fifo[s].last = v; fifo[s].at = (fifo[s].at + 1) & 15; if (!--fifo[s].n && fifo_ctl[s] & 4) irq(s ? &arm7 : &arm9, I_SENT); return v;
+}
+static void sync_set(int k, u16 v) { ipc_sync[k] = v & 0x4F00; if (v & 0x2000 && ipc_sync[!k] & 0x4000) irq(k ? &arm9 : &arm7, I_IPC); cpu_end_slice(k ? &arm7 : &arm9); }
+
+/* ---- the cartridge */
+static struct { u32 at, left, kind; } card; static u32 card_buf[128], card_from = ~0u;
+static u32 card_id(void) { return 0x00000FC2 | 0x80000000 * 0; }
+static void card_ready(int k) { Cpu *c = k ? &arm7 : &arm9; u32 *r = (u32 *)((k ? io7 : io9) + 0x1A4); if (card.left) { *r |= 1u << 23; dma_start(DMA_CARD, !k); } else { *r &= ~(1u << 31 | 1u << 23); if ((k ? io7 : io9)[0x1A1] & 0x40) irq(c, I_CARD); } }
+static void card_go(int k) {
+	u8 *io = k ? io7 : io9; u32 r = R32(io + 0x1A4); const u8 *q = io + 0x1A8; int b = r >> 24 & 7; card.left = b == 0 ? 0 : b == 7 ? 4 : 0x100u << b; card.kind = q[0];
+	if (q[0] == 0xB7 || q[0] == 0) card.at = q[0] ? (u32)q[1] << 24 | q[2] << 16 | q[3] << 8 | q[4] : 0;
+	if (q[0] == 0xB7 && card.at < 0x8000) card.at = 0x8000 + (card.at & 0x1FF);
+	card_ready(k);
+}
+static u32 card_data(int k) {
+	u8 *io = k ? io7 : io9; if (!card.left || !(R32(io + 0x1A4) >> 23 & 1)) return 0xFFFFFFFF; u32 v = 0xFFFFFFFF;
+	if (card.kind == 0xB7 || card.kind == 0) { u32 p = card.at & ~511u; if (p != card_from) { rom_read(p, card_buf, 512); card_from = p; } v = card_buf[card.at >> 2 & 127]; card.at = (card.at & ~0xFFFu) | ((card.at + 4) & 0xFFF); }
+	else if (card.kind == 0x90 || card.kind == 0xB8) v = card_id();
+	card.left -= 4; if (!card.left) card_ready(k); return v;
+}
+
+/* ---- the serial bus of the ARM7: power, settings of the user, touch screen */
+static u16 spi_ctl; static u8 spi_out, settings[256]; static struct { u8 cmd, reg; u32 n, at; u16 v; } spi;
+u16 crc16(u16 v, const u8 *p, u32 n) { while (n--) { v ^= *p++; for (int i = 0; i < 8; i++) v = v & 1 ? v >> 1 ^ 0xA001 : v >> 1; } return v; }
+void settings_make(void) {
+	u8 *s = settings; memset(s, 0, 256); s[0] = 5; s[2] = 11; s[3] = 1; s[4] = 1; static const char name[] = "Dreamcast"; for (int i = 0; name[i]; i++) s[6 + i * 2] = name[i]; s[0x1A] = 9;
+	static const u16 cal[6] = { 32 * 16, 32 * 16, 32 | 32 << 8, 224 * 16, 160 * 16, 224 | 160 << 8 }; memcpy(s + 0x58, cal, 12); s[0x64] = 0xB0 | user_lang; s[0x65] = 0xFC; R16(s + 0x72) = crc16(0xFFFF, s, 0x70); memset(s + 0x74, 0xFF, 0x8C);
+}
+static u8 firmware(u32 a) {
+	a &= 0x3FFFF; if (a >= 0x3FE00) return settings[a & 255]; static const u8 head[] = { 0xC0, 0x7F }; if (a == 0x20 || a == 0x21) return head[a & 1]; if (a == 0x1D) return 0xFF; if (a >= 0x36 && a < 0x3C) { static const u8 mac[] = { 0, 9, 0xBF, 0x12, 0x34, 0x56 }; return mac[a - 0x36]; }
+	return a < 0x200 ? 0 : 0xFF;
+}
+static void spi_write(u8 v) {
+	if (!(spi_ctl & 0x8000)) return; spi_out = 0;
+	switch (spi_ctl >> 8 & 3) {
+	case 0: { static u8 reg[8] = { 0x0D }; if (!spi.n) spi.cmd = v; else if (spi.cmd & 0x80) spi_out = (spi.cmd & 7) == 1 ? 0 : reg[spi.cmd & 7]; else { reg[spi.cmd & 7] = v; if ((spi.cmd & 7) == 0 && v & 0x40) { arm9.halted = 2; say("the program switched the console off"); } } break; }
+	case 1: if (!spi.n) { spi.cmd = v; spi.at = 0; } else if (spi.cmd == 3) { if (spi.n < 4) spi.at = spi.at << 8 | v; else spi_out = firmware(spi.at++); } else if (spi.cmd == 5) spi_out = 0; else if (spi.cmd == 0x9F) { static const u8 id[3] = { 0x20, 0x40, 0x12 }; spi_out = id[(spi.n - 1) % 3]; } break;
+	case 2:
+		if (v & 0x80) { spi.cmd = v; u32 x; switch (v >> 4 & 7) { case 1: x = pad.touch ? pad.y * 16 + 8 : 0xFFF; break; case 5: x = pad.touch ? pad.x * 16 + 8 : 0; break; case 3: x = pad.touch ? 0x3C0 : 0; break; case 4: x = pad.touch ? 0x480 : 0xFFF; break; case 6: x = 0x800; break; default: x = 0; }
+			spi_out = spi.v & 0xFF; spi.v = x << 3; spi_out = spi.n ? spi_out : 0; spi.n = 0x1000; u16 w = spi.v; (void)w; }
+		else { spi_out = spi.v >> 8; spi.v <<= 8; }
+		break;
+	}
+	spi.n++; if (!(spi_ctl & 0x800)) spi.n = 0; if (spi_ctl & 0x4000) irq(&arm7, I_SPI);
+}
+
+/* ---- the clock: one bit after another */
+static struct { u8 pins, cmd, n, bit, v, at, out[8], stat1, stat2; } rtc;
+static u8 bcd(int v) { return v / 10 << 4 | v % 10; }
+static void rtc_write(u8 v) {
+	u8 was = rtc.pins; rtc.pins = v; int cs = v >> 2 & 1, clk = v >> 1 & 1;
+	if (!cs) { rtc.n = rtc.bit = rtc.at = 0; rtc.v = 0; return; } if (!(was & 4)) { rtc.n = rtc.bit = rtc.at = 0; rtc.v = 0; return; }
+	if (v & 0x10) {                                 /* to the clock, taken when the line goes up */
+		if (clk && !(was & 2)) { rtc.v |= (v & 1) << rtc.bit; if (++rtc.bit == 8) {
+			if (!rtc.n) { u8 c = rtc.v; if ((c & 0xF0) != 0x60) { u8 r = 0; for (int i = 0; i < 8; i++) r |= (c >> i & 1) << (7 - i); c = r; } rtc.cmd = c; rtc.at = 0;
+				int t[7]; clock_get(t); int h = t[4]; u8 hb = bcd(h) | (h >= 12 ? 0x40 : 0); memset(rtc.out, 0, 8);
+				switch (c >> 1 & 7) { case 0: rtc.out[0] = rtc.stat1; break; case 4: rtc.out[0] = rtc.stat2; break; case 1: rtc.out[0] = rtc.stat1; break; case 2: for (int i = 0; i < 7; i++) rtc.out[i] = i == 4 ? hb : i == 3 ? t[3] : bcd(t[i]); break; case 6: case 3: rtc.out[0] = hb; rtc.out[1] = bcd(t[5]); rtc.out[2] = bcd(t[6]); if ((c >> 1 & 7) == 6) break; break; }
+				if ((c & 0x0F) >> 1 == 1) rtc.out[0] = rtc.stat2; }
+			else if (rtc.n == 1 && !(rtc.cmd & 1)) { if ((rtc.cmd >> 1 & 7) == 0) rtc.stat1 = rtc.v & 0x0E; else if ((rtc.cmd >> 1 & 7) == 1) rtc.stat2 = rtc.v; }
+			rtc.n++; rtc.bit = 0; rtc.v = 0; } }
+	} else if (!clk && was & 2) { u8 b = rtc.at < 64 ? rtc.out[rtc.at >> 3] >> (rtc.at & 7) & 1 : 0; rtc.at++; rtc.pins = (v & ~1) | b; }
+	else rtc.pins = (v & ~1) | (was & 1);
+}
+
+/* ---- division and roots */
+static int div_old = 1, sqrt_old = 1;
+static void divide(void) {
+	div_old = 0; int m = IO9(0x280) & 3; s64 n = m ? *(s64 *)(io9 + 0x290) : (s64)(s32)IO9L(0x290), d = m == 2 ? *(s64 *)(io9 + 0x298) : (s64)(s32)IO9L(0x298), q, r;
+	if (*(u64 *)(io9 + 0x298)) io9[0x281] &= ~0x40; else io9[0x281] |= 0x40;
+	if (!d) { q = n < 0 ? 1 : -1; r = n; if (!m) q ^= 0xFFFFFFFF00000000ull; } else if (d == -1) { q = -(u64)n; r = 0; if (!m && n == -0x80000000LL) q = 0x80000000LL; }
+	else if (n == (s32)n && d == (s32)d) { q = (s32)n / (s32)d; r = (s32)n % (s32)d; } else { q = n / d; r = n % d; }
+	*(s64 *)(io9 + 0x2A0) = q; *(s64 *)(io9 + 0x2A8) = r;
+}
+u32 root64(u64 v) { u64 r = 0, b = 1ull << 62; while (b > v) b >>= 2; while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; } return (u32)r; }
+static void root(void) { sqrt_old = 0; IO9L(0x2B4) = IO9(0x2B0) & 1 ? root64(*(u64 *)(io9 + 0x2B8)) : root64(IO9L(0x2B8)); }
+
+/* ---- devices */
+u64 now(Cpu *c) { return now_base + (USED(c) >> c->nine); }
+static u16 dispstat[2] ; extern int hblank;
+static u16 stat_get(int k) { int l = dispstat[k] >> 8 | (dispstat[k] & 0x80) << 1; return (dispstat[k] & 0xFFB8) | (line >= 192 && line < 262) | hblank << 1 | (line == l) << 2; }
+int stat_wants(int k, int bit) { return dispstat[k] >> (3 + bit) & 1; }
+int stat_line(int k) { return dispstat[k] >> 8 | (dispstat[k] & 0x80) << 1; }
+static u32 io_read9(u32 a) {                        /* 16 bits */
+	Cpu *c = &arm9; u32 o = a & 0xFFFFFF;
+	if (o >= 0x320 && o < 0x6A4) { u32 v = gx_read(o & ~3u); return o & 2 ? v >> 16 : v & 0xFFFF; }
+	switch (o) {
+	case 0x004: return stat_get(0); case 0x006: return line; case 0x130: return ~pad.keys & 0x3FF;
+	case 0x180: return ipc_sync[0] | ipc_sync[1] >> 8; case 0x184: return fifo_get(0);
+	case 0x208: return c->ime; case 0x210: return c->ie; case 0x212: return c->ie >> 16; case 0x214: return c->iff; case 0x216: return c->iff >> 16;
+	case 0x100: case 0x104: case 0x108: case 0x10C: return timer_count(&tm[0][o >> 2 & 3], now(c)) & 0xFFFF;
+	case 0x102: case 0x106: case 0x10A: case 0x10E: return tm[0][o >> 2 & 3].ctl;
+	case 0x280: case 0x2A0: case 0x2A2: case 0x2A4: case 0x2A6: case 0x2A8: case 0x2AA: case 0x2AC: case 0x2AE: if (div_old) divide(); break;
+	case 0x2B4: case 0x2B6: if (sqrt_old) root(); break;
+	case 0x300: return 1;
+	}
+	return o < sizeof io9 ? IO9(o) : 0;
+}
+static u32 io_read7(u32 a) {
+	Cpu *c = &arm7; u32 o = a & 0xFFFFFF; if (o >= 0x800000) return 0;
+	if (o >= 0x400 && o < 0x520) { u32 v = sound_read(o & ~3u); return o & 2 ? v >> 16 : v & 0xFFFF; }
+	switch (o) {
+	case 0x004: return stat_get(1); case 0x006: return line; case 0x130: return ~pad.keys & 0x3FF; case 0x136: return 0x3C | (~pad.keys >> 10 & 3) | (pad.touch ? 0 : 0x40);
+	case 0x138: return rtc.pins; case 0x180: return ipc_sync[1] | ipc_sync[0] >> 8; case 0x184: return fifo_get(1);
+	case 0x1C0: return spi_ctl & ~0x80; case 0x1C2: return spi_out;
+	case 0x208: return c->ime; case 0x210: return c->ie; case 0x212: return c->ie >> 16; case 0x214: return c->iff; case 0x216: return c->iff >> 16;
+	case 0x100: case 0x104: case 0x108: case 0x10C: return timer_count(&tm[1][o >> 2 & 3], now(c)) & 0xFFFF;
+	case 0x102: case 0x106: case 0x10A: case 0x10E: return tm[1][o >> 2 & 3].ctl;
+	case 0x204: return IO9(0x204); case 0x240: return io7[0x240] | wramcnt << 8; case 0x300: return 1;
+	}
+	return o < sizeof io7 ? R16(io7 + o) : 0;
+}
+static void io_write9(u32 o, u16 v) {
+	Cpu *c = &arm9; if (o >= sizeof io9) return;
+	if (o >= 0x0B0 && o < 0x0E0) { IO9(o) = v; if ((o - 0xB0) % 12 == 10) dma_set(0, (o - 0xB0) / 12); return; }
+	switch (o) {
+	case 0x004: dispstat[0] = v & 0xFFB8; return; case 0x006: return;
+	case 0x100: case 0x104: case 0x108: case 0x10C: tm[0][o >> 2 & 3].reload = v; return;
+	case 0x102: case 0x106: case 0x10A: case 0x10E: timer_ctl(0, o >> 2 & 3, v, now(c)); return;
+	case 0x180: sync_set(0, v); return; case 0x184: fifo_set(0, v); return;
+	case 0x1A4: IO9(o) = v; return; case 0x1A6: IO9(o) = v; if (v & 0x8000) card_go(0); return;
+	case 0x208: c->ime = v & 1; irq_check(c); return; case 0x210: c->ie = (c->ie & 0xFFFF0000) | v; irq_check(c); return; case 0x212: c->ie = (c->ie & 0xFFFF) | v << 16; irq_check(c); return;
+	case 0x214: c->iff &= ~(u32)v; gx_irq(); return; case 0x216: c->iff &= ~((u32)v << 16); gx_irq(); return;
+	case 0x240: case 0x242: case 0x244: case 0x246: case 0x248: {
+		static const s8 b[10] = { 0, 1, 2, 3, 4, 5, 6, -1, 7, 8 }; for (int i = 0; i < 2; i++) { int k = b[o - 0x240 + i]; u8 x = v >> (i * 8); if (k >= 0) v_cnt[k] = x; else if (wramcnt != (x & 3)) { wramcnt = x & 3; wram_map(); } } IO9(o) = v; vram_map(); return; }
+	case 0x304: IO9(o) = v; return;
+	}
+	if ((o & 0xEFF) >= 0x28 && (o & 0xEFF) < 0x40 && o & 8 && (o < 0x40 || o >= 0x1000)) { extern u8 ref_written[2]; ref_written[o >> 12] |= 1 << ((o >> 4 & 1) * 2 + (o >> 2 & 1)); }
+	if (o >= 0x280 && o < 0x2A0) div_old = 1; else if (o >= 0x2B0 && o < 0x2C0) sqrt_old = 1; else if (o >= 0x2A0 && o < 0x2B8) return;
+	IO9(o) = v;
+}
+static void io_write7(u32 o, u16 v) {
+	Cpu *c = &arm7; if (o >= sizeof io7) return;
+	if (o >= 0x0B0 && o < 0x0E0) { R16(io7 + o) = v; if ((o - 0xB0) % 12 == 10) dma_set(1, (o - 0xB0) / 12); return; }
+	switch (o) {
+	case 0x004: dispstat[1] = v & 0xFFB8; return; case 0x006: case 0x240: return;
+	case 0x100: case 0x104: case 0x108: case 0x10C: tm[1][o >> 2 & 3].reload = v; return;
+	case 0x102: case 0x106: case 0x10A: case 0x10E: timer_ctl(1, o >> 2 & 3, v, now(c)); return;
+	case 0x138: rtc_write(v); return; case 0x180: sync_set(1, v); return; case 0x184: fifo_set(1, v); return;
+	case 0x1A4: R16(io7 + o) = v; return; case 0x1A6: R16(io7 + o) = v; if (v & 0x8000) card_go(1); return;
+	case 0x1C0: if (!(v & 0x8000)) spi.n = 0; spi_ctl = v; return; case 0x1C2: spi_write(v); return;
+	case 0x208: c->ime = v & 1; irq_check(c); return; case 0x210: c->ie = (c->ie & 0xFFFF0000) | v; irq_check(c); return; case 0x212: c->ie = (c->ie & 0xFFFF) | v << 16; irq_check(c); return;
+	case 0x214: c->iff &= ~(u32)v; return; case 0x216: c->iff &= ~((u32)v << 16); return;
+	case 0x300: if ((v >> 8 & 0xC0) == 0x80) { c->halted = 1; cpu_end_slice(c); irq_check(c); } return;
+	}
+	R16(io7 + o) = v;
+}
+static u32 io_read(Cpu *c, u32 a, int size) {
+	stats.io++;
+	if ((a & 0xFFFFFF) >= 0x100000 && (a & 0xFFFFFF) < 0x100014) { if (size < 2) return 0; return (a & 0x1F) == 0x10 ? card_data(!c->nine) : (a & 0x1F) == 0 ? fifo_recv(!c->nine) : 0; }
+	u32 v = c->nine ? io_read9(a & ~1u) : io_read7(a & ~1u);
+	if (size == 2) return v | (c->nine ? io_read9((a & ~3u) + 2) : io_read7((a & ~3u) + 2)) << 16;
+	return size ? v : v >> (a & 1) * 8 & 255;
+}
+static void io_write(Cpu *c, u32 a, u32 v, int size) {
+	u32 o = a & 0xFFFFFF; stats.io++;
+	if (!c->nine && o >= 0x400 && o < 0x520) { sound_write(o, v, size); return; } if (!c->nine && o >= 0x800000) return;
+	if (c->nine && o >= 0x320 && o < 0x6A4) {
+		if (size == 2) { gx_write(o, v); if (o == 0x600) gx_irq(); return; }
+		if (o == 0x602 && size == 1) { gx_write(0x600, (gx_read(0x600) & 0x8000 & 0) | v << 16); gx_irq(); return; }
+		static u8 part[0x400]; u32 p = o - 0x320; if (size) R16(part + (p & ~1u)) = v; else part[p] = v;
+		if (o < 0x400 || o == 0x604 || o == 0x610) { gx_write(o & ~3u, R32(part + (p & ~3u))); return; }
+		if (o >= 0x600 && o < 0x604) { gx_write(0x600, R32(part + 0x2E0)); return; }
+		return;
+	}
+	if (size == 2) {
+		if (o == 0x188) { fifo_send(!c->nine, v); return; }
+		if (o >= 0x100000) return;
+		if (o == 0x208 || o == 0x214) { if (o == 0x208) { c->ime = v & 1; irq_check(c); } else { c->iff &= ~v; if (c->nine) gx_irq(); } return; }
+		if (c->nine) { io_write9(o, v); io_write9(o + 2, v >> 16); } else { io_write7(o, v); io_write7(o + 2, v >> 16); }
+		return;
+	}
+	if (size == 1) { if (c->nine) io_write9(o, v); else io_write7(o, v); return; }
+	if (!c->nine) {
+		if (o == 0x301) { io_write7(0x300, v << 8); return; } if (o == 0x300) return; if (o == 0x138) { rtc_write(v); return; } if (o == 0x1C2) { spi_write(v); return; }
+		if (o >= sizeof io7) return; if (o >= 0x1A8 && o < 0x1B0) { io7[o] = v; return; } u16 w; if (o >= 0x208 && o < 0x218 && (o & ~3u) == 0x214) w = 0; else w = io_read7(o & ~1u); w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write7(o & ~1u, w); return;
+	}
+	if (o >= 0x240 && o < 0x24A) { static const s8 b[10] = { 0, 1, 2, 3, 4, 5, 6, -1, 7, 8 }; int k = b[o - 0x240]; io9[o] = v; if (k >= 0) { v_cnt[k] = v; vram_map(); } else if (wramcnt != (v & 3)) { wramcnt = v & 3; wram_map(); } return; }
+	if (o >= sizeof io9) return; if (o >= 0x1A8 && o < 0x1B0) { io9[o] = v; return; } u16 w; if ((o & ~3u) == 0x214) w = 0; else if (o < 0x70 && o > 7) w = IO9(o & ~1u); else if (o >= 0x1000) w = IO9(o & ~1u); else w = io_read9(o & ~1u);
+	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
+}
+u32 mem_read(Cpu *c, u32 a, int size) {
+	u32 room; u8 *p = plain(c, a, &room);
+	if (!p) switch (a >> 24) {
+		case 4: return io_read(c, a, size);
+		case 5: if (!c->nine) return 0; p = palette + (a & 0x7FF); break; case 7: if (!c->nine) return 0; p = oam + (a & 0x7FF); break;
+		case 8: case 9: case 10: return size == 2 ? 0xFFFFFFFF : size ? 0xFFFF : 0xFF;
+		default: return 0; }
+	return size == 2 ? R32(p) : size ? R16(p) : *p;
+}
+void mem_write(Cpu *c, u32 a, u32 v, int size) {
+	u32 room; u8 *p = plain(c, a, &room);
+	if (!p) switch (a >> 24) {
+		case 4: io_write(c, a, v, size); return;
+		case 5: if (!c->nine || !size) return; p = palette + (a & 0x7FF); palette_gen++; break; case 7: if (!c->nine || !size) return; p = oam + (a & 0x7FF); oam_gen++; break;
+		default: return; }
+	else if (a >> 24 == 6) { if (!size && c->nine) return; vram_gen[(p - vram) >> 10] = vram_time; }
+	else if (a >> 24 == 0xFF || (!c->nine && !(a >> 24))) return;
+	if (size == 2) R32(p) = v; else if (size) R16(p) = v; else *p = v;
+}
+void mem_reset(void) {
+	memset(io9, 0, sizeof io9); memset(io7, 0, sizeof io7); memset(tm, 0, sizeof tm); memset(dma, 0, sizeof dma); memset(fifo, 0, sizeof fifo); memset(vram, 0, sizeof vram); memset(palette, 0, sizeof palette); memset(oam, 0, sizeof oam); memset(v_cnt, 0, sizeof v_cnt);
+	wramcnt = 3; wram_map(); vram_map(); settings_make(); IO9(0x304) = 0x820F; IO9(0x1A0) = 0; IO9(0x204) = 0xE880; rtc.stat1 = 2;
+	static const u32 b9[] = { [6] = 0xEA000002, [10] = 0xE92D500F, 0xEE190F11, 0xE1A00620, 0xE1A00600, 0xE2800901, 0xE28FE000, 0xE510F004, 0xE8BD500F, 0xE25EF004 };
+	static const u32 b7[] = { [6] = 0xEA000002, [10] = 0xE92D500F, 0xE3A00301, 0xE28FE000, 0xE510F004, 0xE8BD500F, 0xE25EF004 };
+	for (int i = 0; i < 64; i++) R32(bios9 + i * 4) = R32(bios7 + i * 4) = 0xEAFFFFFE; memcpy(bios9 + 0x28, b9 + 10, sizeof b9 - 40); memcpy(bios7 + 0x28, b7 + 10, sizeof b7 - 40); R32(bios9 + 0x18) = b9[6]; R32(bios7 + 0x18) = b7[6];
+}
+void settings_to(u8 *p) { memcpy(p, settings, 0x70); }
