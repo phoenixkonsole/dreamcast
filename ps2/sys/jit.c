@@ -451,6 +451,58 @@ static int fpu(int i) {
 	}
 	return 0;
 }
+/* ---- instructions of VU0 between those of the processor. Everything of it is in memory. MAC and status are only made once a program has
+ * shown that it reads them. Returns 0 for what is left to C */
+static int flags_read;
+static int vector(const Ins *n) {
+	const u32 op = n->op; const int f = op & 63, k = f >= 0x3C ? (int)((op & 3) | (op >> 4 & 0x7C)) : -1, fs = op >> 11 & 31, ft = op >> 16 & 31; int fd = op >> 6 & 31, how = -1, bc = -1, lanes = (op >> 24 & 1) | (op >> 22 & 2) | (op >> 20 & 4) | (op >> 18 & 8);
+	float *V = vu[0].vf[0], *acc = vu[0].acc, *d, *one = NULL; enum { ADD_, SUB_, MADD_, MSUB_, MAX_, MINI_, MUL_, ITOF_, FTOI_, ABS_, MOVE_ };
+	const int c = op >> 21 & 31;
+	if (!(op >> 25 & 1)) {                          /* moves */
+		const int id = fs;
+		if (c == 2 && (id == 16 || id == 17) && !flags_read) { flags_read = 1; full = 1; }
+		if ((c == 2 || c == 6) && id && (id < 16 || id == 22) && ft) {
+			if (c == 2) { int h = def(ft, 2); constant(id == 22 ? (u32)(uintptr_t)&vu[0].q : (u32)(uintptr_t)&vu[0].vi[id], 1); LDL(0, 1, h); done(ft, h); }
+			else { int h = use(ft, 2); if (id < 16) { EXTUW(h, 2); h = 2; } constant(id == 22 ? (u32)(uintptr_t)&vu[0].q : (u32)(uintptr_t)&vu[0].vi[id], 1); STL(h, 0, 1); } return 1;
+		}
+		if (c == 1 && ft) { constant((u32)(uintptr_t)&V[id * 4], 1); for (int i = 0; i < 2; i++) { LDL(8 + i * 4, 1, 0); GST(C_UP + ft * 8 + i * 4); } LDL(4, 1, 0); int h = def(ft, 2); LDL(0, 1, h); MOV(0, 1); done(ft, h); MOV(1, 0); hi_done(ft); return 1; }
+		if (c == 5 && id && ft) { int h = use(ft, 2); constant((u32)(uintptr_t)&V[id * 4], 1); STL(h, 0, 1); hi_to(ft, 0); STL(0, 4, 1); for (int i = 0; i < 2; i++) { GLD(C_UP + ft * 8 + i * 4); STL(0, 8 + i * 4, 1); } return 1; }
+		return 0;
+	}
+	static const u8 four[7] = { ADD_, SUB_, MADD_, MSUB_, MAX_, MINI_, MUL_ }; d = &V[fd * 4];
+	if (f < 0x1C) { how = four[f >> 2]; bc = f & 3; }
+	else if (f < 0x30) {
+		static const s8 h[20] = { MUL_, MAX_, MUL_, MINI_, ADD_, MADD_, ADD_, MADD_, SUB_, MSUB_, SUB_, MSUB_, ADD_, MADD_, MUL_, MAX_, SUB_, MSUB_, -1, MINI_ }; how = h[f - 0x1C]; if (how < 0) return 0;
+		if (f < 0x28) one = f == 0x1C || (f >= 0x20 && !(f & 2)) ? &vu[0].q : &vu[0].i;
+	} else if (k >= 0) {
+		d = acc; fd = 32;
+		if (k < 16) { how = four[k >> 2]; bc = k & 3; } else if (k < 0x18) { how = k < 0x14 ? ITOF_ : FTOI_; d = &V[ft * 4]; fd = ft; } else if (k < 0x1C) { how = MUL_; bc = k & 3; }
+		else switch (k) {
+			case 0x1C: how = MUL_; one = &vu[0].q; break; case 0x1E: how = MUL_; one = &vu[0].i; break; case 0x1D: how = ABS_; d = &V[ft * 4]; fd = ft; break;
+			case 0x20 ... 0x27: { static const u8 h[4] = { ADD_, MADD_, SUB_, MSUB_ }; how = h[(k >> 1 & 2) | (k & 1)]; one = k & 2 ? &vu[0].i : &vu[0].q; break; }
+			case 0x28: how = ADD_; break; case 0x29: how = MADD_; break; case 0x2A: how = MUL_; break; case 0x2C: how = SUB_; break; case 0x2D: how = MSUB_; break;
+			case 0x2F: case 0x3B: return 1; case 0x30: how = MOVE_; d = &V[ft * 4]; fd = ft; break; default: return 0;
+		}
+	} else return 0;
+	if (flags_read && (how < MAX_ || how == MUL_)) return 0; if (!fd || !lanes) return 1;
+	const int lo = __builtin_ctz(lanes), hi = 31 - __builtin_clz(lanes), both = how == MADD_ || how == MSUB_, pair = bc < 0 && !one && how < ITOF_;
+	static const u8 bits[4] = { 0, 4, 12, 15 }; const int b = bits[k & 3];
+	if (bc >= 0) one = &V[ft * 4 + bc]; if (one) { constant((u32)(uintptr_t)one, 1); E(0xF008 | 1 << 4); if (how == MSUB_) FNEG(0); }
+	else if ((how == ITOF_ || how == FTOI_) && b) { constant((how == ITOF_ ? 127 - b : 127 + b) << 23, 0); LDS_FPUL(0); FSTS(0); }
+	const float *from = &V[fs * 4 + lo]; constant((u32)(uintptr_t)from, 1); if (both) constant((u32)(uintptr_t)&acc[lo], 2); else if (pair) constant((u32)(uintptr_t)&V[ft * 4 + lo], 2);
+	if (both && pair) constant((u32)(uintptr_t)&V[ft * 4 + lo], 3), base_reg = -1;
+	const int mine = both && d == acc; if (!mine) constant((u32)((uintptr_t)(d + lo) - (uintptr_t)from) - 4, 0);
+	for (int i = lo; i <= hi; i++) {
+		if (!(lanes >> i & 1)) { ADDI(4, 1); if (both || pair) ADDI(4, 2); if (both && pair) ADDI(4, 3); continue; }
+		E(0xF009 | 1 << 8 | 1 << 4); int v = 1;
+		if (both) { if (pair) { E(0xF009 | 0 << 8 | 3 << 4); if (how == MSUB_) FNEG(0); } E((mine ? 0xF008 : 0xF009) | 2 << 8 | 2 << 4); FMAC(1, 2); v = 2; }
+		else { const int y = pair ? 2 : 0; if (pair) E(0xF009 | 2 << 8 | 2 << 4);
+			switch (how) { case ADD_: FADD(y, 1); break; case SUB_: FSUB(y, 1); break; case MUL_: FMUL(y, 1); break; case ABS_: FABS_(1); break; case MAX_: FCMPGT(1, y); E(0x8B00); FMOV(y, 1); break; case MINI_: FCMPGT(y, 1); E(0x8B00); FMOV(y, 1); break;
+			case ITOF_: FLDS(1); FLOAT(1); if (b) FMUL(0, 1); break; case FTOI_: if (b) FMUL(0, 1); FTRC(1); FSTS(1); break; } }
+		if (mine) { E(0xF00A | 2 << 8 | 2 << 4); if (i < hi) ADDI(4, 2); } else E(0xF007 | 1 << 8 | v << 4);
+	}
+	if (how == MAX_ || how == MINI_) T_(); return 1;
+}
 static void translate(int i) {
 	const Ins *n = &ins[i]; u32 op = n->op; int c = op >> 26, rs = RS, rt = RT; if (n->flags & 128) return;
 	if (watch && o <= watch) watch_pc = n->pc;
@@ -477,6 +529,7 @@ static void translate(int i) {
 		done(rt, d); if (w) { GLD(C_HI + rs * 4); hi_done(rt); } return; }
 	case 15: set_const(rt, op << 16); return;
 	case 17: if (fpu(i)) return; break;
+	case 18: if (vector(n)) return; break;
 	case 24: case 25: {
 		if (!rt) return; if (!rs) { set_const(rt, IMM); return; } if (!IMM) { copy64(rs, rt); return; }
 		hi_to(rs, 0); GST(C_HOLD); use_in(rs, 1); constant(IMM, 2); CLRT(); ADDC(2, 1); MOVI(IMM < 0 ? -1 : 0, 2); GLD(C_HOLD); ADDC(2, 0); done(rt, 1); hi_done(rt); return; }

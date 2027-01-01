@@ -219,7 +219,7 @@ static Tex *tex_get(u64 t0, int alpha) {
 /* ---- the picture. There is one scene: all polygons for a screen in the memory of the chip. The PowerVR draws it from the
  * beginning each time, so it is kept after it was shown, until something covers all of it or another screen gets its turn */
 static struct { int fb, any, unshown, blended, prims; } scene = { .fb = -1 };
-static struct { int fb, bw, psm, w, h, two; } disp = { -1, 10, 0, 640, 448, 0 }; static int screens[4] = { -1, -1, -1, -1 }, flips, last_flip, shown_at, quiet;
+static struct { int fb, bw, psm, w, h, two; } disp = { -1, 10, 0, 640, 448, 0 }; static int screens[4] = { -1, -1, -1, -1 }, flips, last_flip, shown_at, quiet, asked;        /* asked: how often the program looked at the flags since it drew: it waits */
 static int is_screen(int fb) { for (int i = 0; i < 4; i++) if (screens[i] == fb) return 1; return 0; }
 static struct { float a, k; int ok; int n; float q[16]; float z[16]; } fit;      /* 1/w = (z - a) * k */
 static void fit_end(void) {
@@ -232,7 +232,7 @@ static void fit_end(void) {
 static void strip_end(void);
 void gs_show(void) { strip_end(); if (scene.any) { draw_show(); scene.unshown = 0; shown_at = frames; } fit_end(); dirty = 1; clock_++; }
 static void scene_new(int fb) { draw_clear(); scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
-static void mark(void) { scene.any = scene.unshown = 1; quiet = 0; }
+static void mark(void) { scene.any = scene.unshown = 1; quiet = asked = 0; }
 static void scene_for(int fb) { if (scene.fb == fb) return; if (scene.unshown && is_screen(scene.fb)) gs_show(); scene_new(fb); }
 static void quad(float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, u32 c0, u32 o) {
 	Corner *p = draw_room(4);
@@ -283,7 +283,7 @@ void gs_vblank(int on) {
 	csr ^= 1u << 13;
 	if (!on) return;
 	if (frames - last_flip > 120) flips = 0;
-	if (scene.unshown && (scene.fb == disp.fb || !is_screen(scene.fb)) && !flips && (quiet || (int)frames - shown_at > 8)) { tiles_out(); gs_show(); }
+	if (scene.unshown && (scene.fb == disp.fb || !is_screen(scene.fb)) && !flips && (quiet || asked > 15 || (int)frames - shown_at > 40)) { tiles_out(); gs_show(); }
 }
 void gs_waiting(void) { quiet = 1; }
 
@@ -502,7 +502,7 @@ void gif_kick(u32 at_) {                            /* a packet in the memory of
 /* ---- the registers that the processor sees */
 u32 gs_priv_read(u32 a) {
 	switch (a & 0x1FF8) {
-	case 0x1000: if (a & 4) return 0; return csr | 2u << 14 | 0x551B0000u; case 0x1080: return (u32)(csr_sig >> (a & 4 ? 32 : 0)); case 0x1010: return imr;
+	case 0x1000: if (a & 4) return 0; asked++; return csr | 2u << 14 | 0x551B0000u; case 0x1080: return (u32)(csr_sig >> (a & 4 ? 32 : 0)); case 0x1010: return imr;
 	}
 	return 0;
 }
