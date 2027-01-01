@@ -31,7 +31,7 @@ void draw_done(int n);
 #endif
 int draw_texture(int old, int w, int h, int format);        /* a power of two each, 8 to 1024; -1: no space */
 void draw_rows(int tex, int y, int n, const u16 *points);   /* n: a multiple of 4 */
-void draw_free(int tex);
+void draw_free(int tex); void draw_gives(void);      /* places that are kept for the next textures go back */
 void draw_clear(void);                      /* forgets the scene */
 void draw_show(void);                       /* shows it, and keeps it: what comes now is drawn over it */
 int draw_full(void);                        /* there is no more space for corners */

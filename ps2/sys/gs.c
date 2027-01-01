@@ -152,7 +152,7 @@ static void clut_load(u64 t) {
 /* ---- textures. Points get 16 bits; which ones depends on what is in their alpha */
 typedef struct { u64 key; u32 pal, seen, made; s16 id, next; u32 used; u8 lw, lh, half, format, alpha; u16 first, pages; } Tex;
 #define TEXTURES 1024
-static Tex tex[TEXTURES]; static s16 heads[256]; static int ntex; static u32 clock_;
+static Tex tex[TEXTURES]; static s16 heads[256]; static int ntex; static u32 clock_, scene_from;
 static u32 pages_stamp(const Tex *t) { u32 m = 0; for (u32 i = 0; i < t->pages; i++) { u32 s = page_stamp[(t->first + i) & 511]; if (s > m) m = s; } return m; }
 static inline u32 alpha2(u32 a) { return a >= 128 ? 255 : a * 2; }
 static inline u16 pack(int f, u32 c) {              /* c: as on the PS2, 0xAABBGGRR */
@@ -207,6 +207,8 @@ static int tex_make(Tex *t) {
 static void tex_drop(int n) {                       /* gives back those that were not used for the longest time */
 	for (; n > 0; n--) { int b = -1; for (int i = 0; i < ntex; i++) if (tex[i].id >= 0 && (b < 0 || tex[i].used < tex[b].used)) b = i; if (b < 0) return; draw_free(tex[b].id); tex[b].id = -1; }
 }
+/* the memory of the PS2 needs place in the video memory (pages.c): textures that nobody looked at for a while can be made again */
+void gs_gives(void) { for (int i = 0, n = 0; i < ntex && n < 8; i++) if (tex[i].id >= 0 && tex[i].used < scene_from && clock_ - tex[i].used > 2) { draw_free(tex[i].id); tex[i].id = -1; n++; } draw_gives(); }
 static Tex *tex_get(u64 t0, int alpha) {
 	const int psm = BITS(t0, 20, 6), pal = psm == T8 || psm == T4 || psm == T8H || psm == T4HL || psm == T4HH; int lw = BITS(t0, 26, 4), lh = BITS(t0, 30, 4); if (lw > 10) lw = 10; if (lh > 10) lh = 10;
 	u64 key = (t0 & 0x3FFFFFFFFull) | (pal ? t0 & 0x1F00000000000000ull : 0) | (u64)alpha << 40; u32 p = pal ? clut_hash : 0; if (alpha && !(psm == CT32 || (pal && clut_kind == CT32))) p ^= (u32)reg[TEXA] * 31 + (u32)(reg[TEXA] >> 32) * 77;
@@ -246,7 +248,7 @@ static void fit_end(void) {
 }
 static void strip_end(void);
 void gs_show(void) { strip_end(); if (scene.any) { draw_show(); scene.unshown = 0; shown_at = frames; } fit_end(); dirty = 1; clock_++; }
-static void scene_new(int fb) { draw_clear(); copied = -1; held.on = 0; scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
+static void scene_new(int fb) { draw_clear(); scene_from = clock_; copied = -1; held.on = 0; scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
 static void mark(void) { scene.any = scene.unshown = 1; quiet = asked = calm = 0; }
 static void scene_for(int fb) { if (scene.fb == fb) return; if (scene.unshown && is_screen(scene.fb)) gs_show(); scene_new(fb); }
 static void quad(float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, u32 c0, u32 o) {

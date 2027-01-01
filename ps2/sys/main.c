@@ -53,7 +53,7 @@ extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; i
 extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats; static u32 zeros_skipped;
 void jit_flush_icache(void *at, u32 n) { icache_sync_range((uintptr_t)at & ~31u, n + 64); }
 void *jit_code_space(u32 n) { static u8 *p; if (!p) p = memalign(32, n); return p; }
-static void __attribute__((noreturn)) out_of_memory(void) { fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
+static void __attribute__((noreturn)) out_of_memory(void) { pages_report(); fatal(T("The memory of the Dreamcast is not enough for this program.", "Der Speicher der Dreamcast reicht f\xFCr dieses Programm nicht.")); }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	const u32 a = *(volatile u32 *)0xFF00000C; u32 *e = &page_top[a >> 24][a >> 16 & 255]; const int jit = jit_is_code(c->pc);
 	if ((code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) && (*e == WAITING || *e == AWAY || *e == ONDISC)) {
@@ -313,6 +313,15 @@ static void profile(void) {
 	if (frames >= PROFILE && hits && samples) { timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 500) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); samples = 0; }
 }
 #endif
+#ifdef STATS
+/* when the main loop has stood still for ten seconds: where */
+static volatile u32 still;
+static void look_still(u32 code, void *data) {
+	(void)code; (void)data; if (++still % 600) return; const irq_context_t *c = irq_get_context(); const u32 *s = (const u32 *)c->r[15];
+	dbgio_printf("PS2 still: pc %08lx pr %08lx sr %08lx, program at %08lx, picture %lu; stack", (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)c->sr, (unsigned long)cpu.pc, (unsigned long)frames);
+	for (int i = 0, n = 0; i < 300 && n < 24 && (u32)(s + i) < 0x8D000000; i++) if (s[i] >= 0x8C010000 && s[i] < 0x8C090000) { dbgio_printf(" %08lx", (unsigned long)s[i]); n++; } dbgio_printf("\n");
+}
+#endif
 int main(int argc, char **argv) {
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
@@ -322,6 +331,9 @@ int main(int argc, char **argv) {
 	if (mem_init() || !jit_start() || !vujit_start()) fatal("no memory");
 	say("%s: %lu KB for the program", game[chosen].title, (unsigned long)mem_most >> 10);
 	if (machine_boot(game[chosen].file)) fatal(T("This program cannot be loaded", "Dieses Programm ist nicht lesbar"));
+#ifdef STATS
+	vblank_handler_add(look_still, NULL);
+#endif
 	pads[0].there = 1; u64 second = timer_us_gettime64(); u32 of = frames;
 	while (!machine_over) {
 		const u32 h = held(); if (h >> 16 == 3 && h & CONT_START) { menu(); continue; }
@@ -330,7 +342,7 @@ int main(int argc, char **argv) {
 		profile();
 #endif
 #ifdef STATS
-		if (timer_us_gettime64() - second >= 2000000) {
+		still = 0; if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
 			printf("PS2 %lu: %lu ms, %lu vblanks, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, prims %lu tex %lu vu %lu (%lu K ops) sys %lu, blocks %lu (%lu KB) again %lu flushes %lu faults %lu interpreted %lu wide %lu, sound late %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back, %lu left to the disc, %lu read again), zeros %lu, pc %08lx\n",
 			       (unsigned long)frames, (unsigned long)ms, (unsigned long)(frames - of), (unsigned long)(video_stats.shown - vwas.shown), (unsigned long)(video_stats.us_send - vwas.us_send) / 1000, (unsigned long)(video_stats.us_wait - vwas.us_wait) / 1000, (unsigned long)(video_stats.corners - vwas.corners), (unsigned long)(video_stats.texels - vwas.texels) >> 10, (unsigned long)video_stats.lost,

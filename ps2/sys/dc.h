@@ -19,6 +19,6 @@ extern int sq_windows; u32 *sq_open(u32 to); void sq_close(void);
 #define AWAY 2u
 #define ONDISC 3u
 int disc_part(u32 sector, u32 byte, u8 *to, u32 n);      /* main.c: for a page that is read again */
-extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry, irq_context_t *c), pages_less(void); void pages_watch(int second), pages_back(void);
+extern u32 page_table[]; u32 pages_init(void), pages_taken(void); int page_comes(u32 *entry, irq_context_t *c), pages_less(void); void pages_watch(int second), pages_back(void), pages_report(void);
 extern struct Pages { u32 out, in, dropped, disc; } pages_stats;
 #endif

@@ -46,6 +46,7 @@ static void upload(pvr_ptr_t to, const u16 *s, int w, int h, int from, int rows)
 	}
 	sq_close(); video_stats.texels += w * rows;
 }
+void draw_gives(void) { collect(0); for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]); }
 int draw_texture(int old, int w, int h, int format) {
 	int i = old; if (w > 512 && h > 512) return -1;
 	if (i >= 0 && (1 << tex[i].lw != w || 1 << tex[i].lh != h)) { draw_free(i); i = -1; }

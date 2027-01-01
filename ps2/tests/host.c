@@ -90,6 +90,7 @@ typedef struct { int look, first, n; } Part; static struct { Part *p; int n, roo
 int draw_texture(int old, int w, int h, int format) { int i = old; if (i < 0) { i = 0; while (i < TEX_MAX && tx[i].p) i++; if (i == TEX_MAX) return -1; } free(tx[i].p); tx[i].p = calloc(w * h, 2); tx[i].w = w; tx[i].h = h; tx[i].format = format; return i; }
 void draw_rows(int t, int y, int n, const u16 *s) { if (y + n > tx[t].h) fatal("rows %d + %d of %d", y, n, tx[t].h); memcpy(tx[t].p + y * tx[t].w, s, tx[t].w * n * 2); }
 static u16 *dead[TEX_MAX * 4]; static int ndead;
+void draw_gives(void) { }
 void draw_free(int t) { if (t >= 0 && tx[t].p) { free(tx[t].p); tx[t].p = NULL; } (void)dead; (void)ndead; }
 void draw_clear(void) { for (int i = 0; i < LISTS; i++) lists[i].n = 0; pool_n = nlooks = 0; }
 void draw_look(const Look *l) { if (nlooks == looks_room) looks = realloc(looks, (looks_room = looks_room * 2 + 256) * sizeof *looks); looks[nlooks++] = *l; }
