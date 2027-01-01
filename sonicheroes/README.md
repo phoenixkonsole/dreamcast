@@ -147,7 +147,7 @@ Bewusst oder noch anders:
 | `textures/eff_shadow.txd` | Schatten | ja |
 | `cmn_ptcl.bin`, `sNN_ptcl.bin`, `textures/cmn_effect.txd`, `textures/ef_uv00.txd` | Funken und Spritzer | die Arten in `s01` und alle für Treffer |
 
-Die Demo wird in etwa 20 bis 30 Sekunden zu 22 MB.
+Die Demo wird in etwa 20 bis 30 Sekunden zu 26 MB.
 
 **Die Vollversion ist nicht getestet**, weil hier keine vorliegt. Geprüft ist ihr Aufbau: Die Daten der Demo als Ordner `dvdroot` mit dem Programm daneben ergeben
 Byte für Byte dasselbe wie die Demo selbst, und auch ohne lesbares Programm läuft die Umwandlung durch. Level, Figuren, Musik und Töne sollten
