@@ -15,9 +15,9 @@ $(B)/h/host.o: host.c ../sys/neo.h ../sys/draw.h
 $(B)/h/%.o: $(Y)/c68k/%.c $(B)/c68k_ini.inc $(Y)/c68k/c68kmac.inc
 	@mkdir -p $(B)/h
 	cc $(F) -c $< -o $@
-$(B)/c68k_ini.inc: $(Y)/c68k/gen68k.c
+$(B)/c68k_ini.inc: $(Y)/c68k/gen68k.c $(Y)/c68k/gen68k.inc
 	@mkdir -p $(B)
-	cc -w -DC68K_GEN -I$(Y) -o $(B)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
+	cc -w -DC68K_GEN -DC68K_FIXED -I$(Y) -o $(B)/gen68k $(Y)/c68k/gen68k.c $(Y)/c68k/c68k.c $(Y)/c68k/c68kexec.c
 	cd $(B) && ./gen68k >/dev/null
 .PHONY: all
 parts: $(B)/c68k_ini.inc
