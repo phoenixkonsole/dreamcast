@@ -270,7 +270,7 @@ int main(void) {
 		video_waited = 0;
 		if (md.kind & MD_32X) {                  /* every second picture is left out first, then the SH-2 get less to do, at last more pictures are left out */
 			if (late > step) mars_clock -= late > step * 2 ? 16 : 6; else if (late < step / 2) mars_clock += 3;
-			mars_clock = mars_clock < 64 ? 64 : mars_clock > 256 ? 256 : mars_clock;
+			mars_clock = mars_clock < 44 ? 44 : mars_clock > 256 ? 256 : mars_clock;
 		}
 		md.skip = late > (md.kind & MD_32X ? mars_clock > 250 ? step / 2 : 1000 : step) && left_out < (md.kind & MD_32X && (late < step * 4 || mars_clock > 100) ? 1 : late > step * 7 ? 5 : 3); left_out = md.skip ? left_out + 1 : 0; if (late > 200000) due = now - 200000; due += step;
 		md_frame(); sound_frame(sound_end());

@@ -27,7 +27,7 @@ extern u8 sh2_leave[], sh2_link[], sh2_time[], sh2_jump[], sh2_rb[], sh2_rw[], s
 #define MOST 40
 typedef struct { void *code; u32 to; } Record;   /* behind a jump, in the code */
 #define UNLINKED(r) ((u8 *)(r) - 8)
-typedef struct { u32 pc, end, lit, lit_end; u16 *code; int in; u16 next, dead; u8 cpu; s8 w_base, w_size; u32 w_at; } Block;      /* w_: what a waiting loop looks at. w_base -1: nothing known, 18: w_at is the address */
+typedef struct { u32 pc, end, lit, lit_end; u16 *code; int in; u16 next, dead; u8 cpu; s8 w_base, w_size; u32 w_at; u16 *text; } Block;      /* w_: what a waiting loop looks at. w_base -1: nothing known, 18: w_at is the address */
 static Block *blocks; static int nblocks; static u16 *look;
 static struct { Record *at; int next; } *exits; static int nexits;
 static u16 *base, *limit, *o; static int bad, flush_wanted;
@@ -49,9 +49,10 @@ void sh2_jw32(Sh2 *s, u32 a, u32 v) { sh2_w32(s, a, v); soon(s); }
  * from then on no longer part of the program, it is read each time */
 static u8 soft[SH2_MEMORY >> 4];
 int sh2_soft(const void *host, int n) { uintptr_t at = (uintptr_t)host - (uintptr_t)sh2_memory; return at < SH2_MEMORY && (soft[at >> 4] >> (at >> 1 & 7) & 1 || n == 4 && soft[at + 2 >> 4] >> (at + 2 >> 1 & 7) & 1); }
+static u16 cached[2][BLOCKS]; static int ncached[2];      /* the living blocks of programs in the cache: those are written over again and again */
 void sh2_flush(void) {
 	if (!base) return;
-	sh2_restless(); nblocks = nexits = 1; o = base; memset(look, 0, LOOK * 2); memset(sh2_code, 0, sizeof sh2_code); flush_wanted = 0; sh2_stats.flushes++;
+	sh2_restless(); ncached[0] = ncached[1] = 0; nblocks = nexits = 1; o = base; memset(look, 0, LOOK * 2); memset(sh2_code, 0, sizeof sh2_code); flush_wanted = 0; sh2_stats.flushes++;
 	for (int i = 0; i < 2; i++) {
 		Hash *h = sh2[i].hash; for (int k = 0; k < HASHES; k++) h[k].pc = 1;
 		for (u32 m = 0; m < 0x10000; m++) { struct Sh2Page *p = sh2[i].map + m; if (p->rd && !p->wr && p->rd + (m << 16) - (uintptr_t)sh2_memory < SH2_MEMORY) p->wr = p->rd; }
@@ -74,7 +75,11 @@ static void wrote(u32 at, u32 n) {
 	for (u32 i = at >> 1; i <= (at + n - 1) >> 1 && !hit; i++) { if (!(i & 7) && !sh2_code[i >> 3]) { i += 7; continue; } hit = sh2_code[i >> 3] >> (i & 7) & 1; }
 	if (!hit) return;
 	if (n > 256) { flush_wanted = 1; if (n >= 0x20000) memset(soft, 0, sizeof soft); return; }
-	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && in_block(blocks + i, at, n)) kill_block(i);
+	if (at >= SH2_SDRAM) {
+		int c = at - SH2_SDRAM >> 16, k = 0; u16 *l = cached[c];
+		for (int i = 0; i < ncached[c]; i++) { Block *b = blocks + l[i]; if (!b->dead && in_block(b, at, n)) kill_block(l[i]); if (!b->dead) l[k++] = l[i]; }
+		ncached[c] = k;
+	} else for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && in_block(blocks + i, at, n)) kill_block(i);
 	for (u32 i = at >> 1; i <= (at + n - 1) >> 1; i++) { if (sh2_code[i >> 3] >> (i & 7) & 1) soft[i >> 3] |= 1 << (i & 7); sh2_code[i >> 3] &= ~(1 << (i & 7)); }
 	killed = 1;
 }
@@ -189,7 +194,7 @@ static int fixed(u32 a) { return who->map[a >> 16].rd && (a >> 24 & 0x1F) != 4 &
 static int varies(u32 a, int size) { return fixed(a) && sh2_soft((void *)(who->map[a >> 16].rd + a), size); }
 static int readable(u32 pc) { return !(pc & 1) && who->map[pc >> 16].rd; }
 static u16 peek(Sh2 *s, u32 a) { uintptr_t d = s->map[a >> 16].rd; return d ? *(u16 *)(d + a) : 0; }
-static int t_live(u32 pc) {                       /* does somebody there want to know T? */
+static int t_live_(u32 pc) {                      /* does somebody there want to know T? */
 	for (int i = 0, jumps = 0; i < 16; i++) {
 		if (!readable(pc)) return 1;
 		In f; decode(pc, peek(who, pc), &f);
@@ -202,6 +207,9 @@ static int t_live(u32 pc) {                       /* does somebody there want to
 	}
 	return 1;
 }
+
+static struct { u32 pc, yes; } asked[MOST * 2 + 8]; static int nasked;      /* what the block depends on besides its own text */
+static int t_live(u32 pc) { int y = t_live_(pc); if (nasked < MOST * 2 + 8) { asked[nasked].pc = pc; asked[nasked++].yes = y; } return y; }
 
 /* ---- code of this machine */
 #define E(x) (*o++ = (u16)(x))
@@ -489,6 +497,8 @@ static int body(u16 *start) {
 	}
 	if (reached) leave_to(ins[nins - 1].pc + 2, cyc, 1); return 1;
 }
+#define VARIES 0x5A17C0DE                         /* stands for a constant that is read each time */
+static u32 text_of(u32 a, int size) { return varies(a, size) ? VARIES : size == 2 ? peek(who, a) : (u32)peek(who, a) << 16 | peek(who, a + 2); }
 static Block *make(Sh2 *s, u32 pc) {
 	if (nblocks >= BLOCKS || o > limit || nexits > EXITS - 100) sh2_flush();
 	killed = 0; w_base = -1; own = pc >> 29 == 6; Block *b = blocks + nblocks; u16 *start; u32 lit = ~0u, lit_end = 0;
@@ -507,23 +517,48 @@ static Block *make(Sh2 *s, u32 pc) {
 			In *f = ins + i; if (f->kind == RARE) l = 1; live[i] = l; if (f->kind == COND) l = 1; else { if (f->t & T_WR) l = 0; if (f->t & T_RD) l = 1; }
 			if (f->kind == RARE) l = 1; if (f->kind == JUMP) l = !(f[1].t & T_WR) || f[1].t & T_RD;
 		}
-		bad = 0; npool = nstubs = naheads = 0; known = 0; held[0].g = held[1].g = -1; start = o = (u16 *)(((uintptr_t)o + 3) & ~3);
+		bad = 0; npool = nstubs = naheads = nasked = 0; known = 0; held[0].g = held[1].g = -1; start = o = (u16 *)(((uintptr_t)o + 3) & ~3);
 		body(start); put_stubs(); put_pool();
 		if (!bad && !again) break; o = start; if (most <= 1 && !again) return NULL;
 	}
-	icache_sync_range((uintptr_t)start, (uintptr_t)o - (uintptr_t)start);
-	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size) { if ((u32)ins[i].imm < lit) lit = ins[i].imm; if ((u32)ins[i].imm + ins[i].size > lit_end) lit_end = ins[i].imm + ins[i].size; }
+	icache_sync_range((uintptr_t)start, (uintptr_t)o - (uintptr_t)start); sh2_stats.host += o - start;
+	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size) { if ((u32)ins[i].imm < lit) lit = ins[i].imm; if ((u32)ins[i].imm + ins[i].size > lit_end) lit_end = ins[i].imm + ins[i].size;
+		if (ins[i].alt) { if (ins[i].alt < lit) lit = ins[i].alt; if (ins[i].alt + ins[i].size > lit_end) lit_end = ins[i].alt + ins[i].size; } }
 	int h = pc >> 1 & (LOOK - 1); b->pc = pc; b->end = ins[nins - 1].pc + 2; b->lit = lit; b->lit_end = lit_end; b->code = start; b->in = 0; b->dead = 0; b->cpu = s->id; b->w_base = w_base; b->w_size = w_size; b->w_at = w_at; b->next = look[h]; look[h] = nblocks++;
 	mark(s->id, pc, b->end);
 	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size && !varies(ins[i].imm, ins[i].size)) mark(s->id, ins[i].imm, ins[i].imm + ins[i].size);
 	for (int i = 0; i < nins; i++) if (ins[i].alt && ins[i].size) mark(s->id, ins[i].alt, ins[i].alt + ins[i].size);
-	sh2_stats.blocks++; sh2_stats.guest += nins; sh2_stats.host += o - start; return b;
+	sh2_stats.blocks++; sh2_stats.guest += nins;
+	/* Some programs put one part after the other into the same place. What it was made from stays with the block: when that is back, the block is, too */
+	b->text = NULL; for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size == 4 && (text_of(ins[i].imm, 4) == VARIES && !varies(ins[i].imm, 4) || ins[i].alt && text_of(ins[i].alt, 4) == VARIES && !varies(ins[i].alt, 4))) nasked = 999;      /* the one number that cannot be told apart */
+	if (nasked < MOST * 2 + 8) {
+		b->text = o; *o++ = nins; u16 *nl = o++; *nl = 0; *o++ = nasked; *o++ = 0; for (int i = 0; i < nins; i++) *o++ = ins[i].op; if ((uintptr_t)o & 2) E(0);
+		u32 *q = (u32 *)o; for (int i = 0; i < nins; i++) if (ins[i].size && (ins[i].kind == CONST)) { *q++ = ins[i].imm | (ins[i].size == 2); *q++ = text_of(ins[i].imm, ins[i].size); ++*nl; if (ins[i].alt) { *q++ = ins[i].alt | (ins[i].size == 2); *q++ = text_of(ins[i].alt, ins[i].size); ++*nl; } }
+		for (int i = 0; i < nasked; i++) { *q++ = asked[i].pc; *q++ = asked[i].yes; }
+		o = (u16 *)q;
+	}
+	if (own) cached[s->id][ncached[s->id]++] = b - blocks; return b;
+}
+/* was there one for what is there now? */
+static Block *revive(Sh2 *s, u32 pc) {
+	if (flush_wanted || nexits > EXITS - 100) return NULL;
+	for (int n = look[pc >> 1 & (LOOK - 1)]; n; n = blocks[n].next) {
+		Block *b = blocks + n; if (b->pc != pc || !b->dead || !b->text || b->cpu != s->id) continue;
+		uintptr_t d = s->map[pc >> 16].rd; u16 *t = b->text; int k = t[0], nl = t[1], na = t[2], bad = 0; if (memcmp(t + 4, (void *)(d + pc), k * 2)) continue;
+		own = pc >> 29 == 6; u32 *q = (u32 *)(((uintptr_t)(t + 4 + k) + 3) & ~3), *l = q;
+		for (int i = 0; i < nl && !bad; i++, q += 2) bad = text_of(q[0] & ~1, q[0] & 1 ? 2 : 4) != q[1];
+		for (int i = 0; i < na && !bad; i++, q += 2) bad = t_live_(q[0]) != (int)q[1];
+		if (bad) continue;
+		b->dead = 0; mark(s->id, pc, b->end); for (int i = 0; i < nl; i++, l += 2) if (l[1] != VARIES) mark(s->id, l[0] & ~1, (l[0] & ~1) + (l[0] & 1 ? 2 : 4));
+		if (own) cached[s->id][ncached[s->id]++] = n; return b;
+	}
+	return NULL;
 }
 static Block *block_at(Sh2 *s, u32 pc) {
 	who = s; if (!readable(pc)) return NULL;
 	Hash *h = (Hash *)s->hash + (pc >> 1 & (HASHES - 1));
 	for (int i = look[pc >> 1 & (LOOK - 1)]; i; i = blocks[i].next) if (blocks[i].pc == pc && !blocks[i].dead && (pc >> 29 != 6 || blocks[i].cpu == s->id)) { h->pc = pc; h->code = blocks[i].code; return blocks + i; }
-	Block *b = make(s, pc); if (b) { h = (Hash *)s->hash + (pc >> 1 & (HASHES - 1)); h->pc = pc; h->code = b->code; } return b;
+	Block *b = revive(s, pc); if (!b) b = make(s, pc); if (b) { h = (Hash *)s->hash + (pc >> 1 & (HASHES - 1)); h->pc = pc; h->code = b->code; } return b;
 }
 static int begin(void) {
 	for (int i = 0; i < 2; i++) if (!sh2[i].hash && !(sh2[i].hash = malloc(HASHES * sizeof(Hash)))) return -1;
