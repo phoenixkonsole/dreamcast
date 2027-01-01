@@ -2603,7 +2603,7 @@ static int half_written(void) {
 	}
 	return held = 0;
 }
-static void i_end(void) { if (half_written()) return; if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
+static void i_end(void) { if (half_written()) { video_stats.same++; return; } if (nothing_new()) video_stats.same++; else if (!saturn_skip) draw(); }
 static void i_native(int *w, int *h, int *i) { *w = width; *h = height; *i = 0; } static void i_gl(int *w, int *h) { *w = width; *h = height; }
 VideoInterface_struct VIDPowerVR = {
 	3, "PowerVR", i_init, i_exit, i_size, i_zero, i_zero, v_start, i_none, v_normal, v_scaled, v_quad, v_quad, v_quad, v_quad, v_user, v_system, v_local, NULL, NULL,
