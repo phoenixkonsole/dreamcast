@@ -80,4 +80,5 @@ int cd_init(void); void cd_reset(void); void cd_line(int cycles);
 u32 cd_main_read(u32 a); void cd_main_write(u32 a, u32 v, int size);
 /* 32X, mars.c */
 int mars_init(void); void mars_vectors(void); void mars_reset(void); void mars_line(int line); void mars_vblank(int on);
+int mars_late(void);                      /* the 68000 is still in the interrupt of the picture, because it waits for an SH-2 that is too slow: no new one then */
 u32 mars_main_read(u32 a, int size); int mars_main_write(u32 a, u32 v, int size);

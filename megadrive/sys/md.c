@@ -178,7 +178,7 @@ void md_frame(void) {
 			if (md.kind & MD_32X) mars_vblank(1);
 			/* who has waited for the picture's end goes on now, and is interrupted right after: one by one here, a whole translated block would
 			 * bring a program much further than it ever gets */
-			over += cpu_main.hle ? m68k_run(&cpu_main, 100) : m68k_interpret(&cpu_main, 100); vdp.status |= 0x80; vdp.vint_pending = 1; vdp_irq(); over -= 0;
+			over += cpu_main.hle ? m68k_run(&cpu_main, 100) : m68k_interpret(&cpu_main, 100); vdp.status |= 0x80; if (!mars_late()) { vdp.vint_pending = 1; vdp_irq(); } over -= 0;
 			md.line_start += 0; md_sync_z80(); z80.irq = 1;
 			int n = 388 - (over - 100); md.line_start += over; over = 0; if (n > 0) { int d = m68k_run(&cpu_main, n); over = d - n; md.line_start += n; } else { over = -n; md.line_start = (line + 1) * md.cycles; }
 			if (md.kind & MD_CD) cd_line(md.cycles);
@@ -189,7 +189,7 @@ void md_frame(void) {
 		int n = md.cycles - over; if (n > 0) over = m68k_run(&cpu_main, n) - n; else over = -n;
 		md.line_start += md.cycles;
 		if (md.kind & MD_CD) cd_line(md.cycles);
-		if (md.kind & MD_32X) mars_line(line);
+		if (md.kind & MD_32X) { if (line == vdp.total - 1) md_sync_z80(); mars_line(line); }      /* the 32X begins its next picture there: who asks it after that with the old time is a whole picture ahead (T-Mek) */
 		md_sync_z80();
 	}
 	sound_finish(samples); md.frame++;
