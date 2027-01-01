@@ -104,7 +104,7 @@ def test_one_game_and_chosen_ones(folder, tmp_path):
     assert os.path.basename(os.path.dirname(made)) == "MegaDriveAlpha_GDI" and contents(made)["GAMES.LST"][1] == b"GAME001.MD|alpha\n"
     cue = str(folder / "cd" / "Trip.cue")
     for path in (cue, cue[:-3] + "bin"):             # the sheet beside it is found
-        made, = megadrive.build(path, str(tmp_path / "b"), ["gdi"], line=lambda s: None)
+        made, = megadrive.build(path, str(tmp_path / path[-3:]), ["gdi"], line=lambda s: None)     # contents() keeps files open: Windows then does not build there again
         assert struct.unpack_from("<4xI", contents(made)["DISC001.TOC"][1])[0] == 3
     made, = megadrive.build(str(folder), str(tmp_path / "c"), ["gdi"], ["32X/Cube", "Trip"], line=lambda s: None)
     assert contents(made)["GAMES.LST"][1] == b"GAME001.32X|Cube\nDISC002.TOC|Trip\n"
