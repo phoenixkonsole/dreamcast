@@ -93,7 +93,7 @@ static void head(u32 *h, const Look *l) {
 	int s = l->tex >= 0 && tex[l->tex].used ? l->tex : l->fog ? white : -1, t = s >= 0, off = t && (l->offset || l->fog), clip = l->tile[0] || l->tile[1] || l->tile[2] < 19 || l->tile[3] < 14; const struct Tx *x = &tex[t ? s : 0];
 	static const u8 depth[4] = { 6, 7, 4, 0 }, form[6] = { 0, 1, 2, 5, 6, 1 };
 	h[0] = 0x80840000 | kind[l->list] << 24 | (clip ? 2 << 16 : 0) | t << 3 | off << 2 | (!l->flat) << 1;
-	h[1] = (u32)(l->list == L_CUT ? 6 : depth[l->depth]) << 29 | (u32)(l->cull ? l->cull + 1 : 0) << 27 | (l->write || l->list != L_BLEND ? 0 : 1 << 26) | t << 25 | off << 24 | (!l->flat) << 23;
+	h[1] = (u32)(l->list == L_CUT ? 6 : depth[l->depth]) << 29 | (u32)l->cull << 27 | (l->write || l->list != L_BLEND ? 0 : 1 << 26) | t << 25 | off << 24 | (!l->flat) << 23;
 	h[2] = (l->list == L_BLEND ? (u32)((l->src & 7) == B_DST ? 6 : l->src) << 29 | (u32)l->dst << 26 : 1u << 29) | (l->fog ? 1 : 2) << 22 | (l->list != L_OPAQUE) << 20 | (!l->texalpha) << 19 | l->clamp_u << 16 | l->clamp_v << 15 | (l->smooth && video_smooth) << 13
 	     | 1 << 8 | (t ? l->env << 6 | (x->lw - 3) << 3 | (x->lh - 3) : 0);
 	h[3] = t ? (u32)form[x->format] << 27 | (u32)x->flat << 26 | (x->format == T_PAL4 || x->format == T_PAL8 ? (u32)l->pal << 21 : 0) | ((u32)x->p & 0x7FFFFF) >> 3 : 0;
