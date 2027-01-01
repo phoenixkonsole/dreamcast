@@ -3,7 +3,7 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <math.h>
 #include "x.h"
-Cpu cpu __attribute__((aligned(32))); int x86_bad;
+u64 x86_steps; Cpu cpu __attribute__((aligned(32))); int x86_bad;
 #ifdef DREAMCAST
 #define COLD __attribute__((optimize("Os")))
 #else
@@ -398,7 +398,7 @@ static int carry_out(const Ins *i) {
 	case 0x90: return 1; case 0x91 ... 0x97: a = reg(EAX, n); set(EAX, reg(op & 7, n), n); set(op & 7, a, n); return 1;
 	case 0x98: if (n == 2) set(EAX, (s8)R[EAX], 2); else R[EAX] = (s16)R[EAX]; return 1;
 	case 0x99: if (n == 2) set(EDX, R[EAX] & 0x8000 ? 0xFFFF : 0, 2); else R[EDX] = (s32)R[EAX] >> 31; return 1;
-	case 0x9B: return 1; case 0x9C: push((cpu.flags & 0xFD5) | 2 | IF); return 1; case 0x9D: cpu.flags = pop() & 0xED5; return 1;
+	case 0x9B: return 1; case 0x9C: push((cpu.flags & 0x200FD5) | 2 | IF); return 1; case 0x9D: cpu.flags = pop() & 0x200ED5; return 1;
 	case 0x9E: cpu.flags = (cpu.flags & ~0xD5) | (R[EAX] >> 8 & 0xD5); return 1; case 0x9F: set(4, (cpu.flags & 0xD5) | 2, 1); return 1;
 	case 0xA0: set(EAX, R8(ea(i)), 1); return 1; case 0xA1: set(EAX, rd(ea(i), n), n); return 1; case 0xA2: W8(ea(i), R[EAX]); return 1; case 0xA3: wr(ea(i), R[EAX], n); return 1;
 	case 0xA4 ... 0xA7: case 0xAA ... 0xAF: strings(i, op & 1 ? n : 1); return 1;
@@ -454,5 +454,13 @@ int x86_step(void) { u32 k = cpu.eip % KEEP; if (kept_at[k] != cpu.eip) { x86_de
 int x86_step(void) { static Ins i; x86_decode(cpu.eip, &i); x86_do(&i); return !x86_bad; }
 #endif
 void x86_run(int n) {
-	while (n-- > 0 && !cpu.look) { if (IS_HLE(cpu.eip)) { hle(cpu.eip); continue; } cpu.steps++; x86_step(); }
+	while (n-- > 0 && !cpu.look) {
+		if (IS_HLE(cpu.eip)) { hle(cpu.eip); continue; }
+#ifdef HOST                                         /* whoever jumps into nothing is found at once, with where it came from */
+		static u32 from[16]; static int at; u32 was = cpu.eip; if (was < 0x10000) { for (int k = 1; k <= 16; k++) say("from %08x\n", from[(at - k) & 15]); x86_bad = 1; cpu.look = 1; return; }
+		x86_steps++; x86_step(); if (cpu.eip - was > 15) from[at++ & 15] = was;
+#else
+		x86_steps++; x86_step();
+#endif
+	}
 }

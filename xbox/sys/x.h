@@ -52,10 +52,10 @@ typedef struct {
 	u32 fcw, fsw, mxcsr, tag;           /* 328: tag: bit n: st[n] is in use */
 	u64 mm[8];                          /* 344 */
 	u32 fs;                             /* where the KPCR is */
-	u64 steps;
+
 } Cpu;
 extern Cpu cpu;
-#define eip_ cpu.eip
+extern u64 x86_steps;                               /* instructions so far, of all threads */
 
 typedef struct {                                    /* one instruction, taken apart */
 	u32 next, disp, imm;

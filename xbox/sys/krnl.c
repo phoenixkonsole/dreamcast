@@ -12,6 +12,7 @@ static const struct { u8 args, regs; const char *name; } fn[] = {
 enum { H_RETURN = 400, H_END, H_APC };              /* more places to jump to: end of an interrupt, of a thread */
 enum { OK = 0, TIMEOUT = 0x102, PENDING = 0x103, BAD = 0xC0000001, NOT_DONE = 0xC0000002, BAD_HANDLE = 0xC0000008, BAD_PARAM = 0xC000000D, END_OF_FILE = 0xC0000011, NO_MEMORY = 0xC0000017, NO_MORE = 0x80000006, TAKEN = 0xC0000035, NO_FILE = 0xC0000034, NO_PATH = 0xC000003A, NOT_OWNER = 0xC0000046, NO_SECTION = 0xC0000018, IS_DIR = 0xC00000BA, DENIED = 0xC0000022 };
 char krnl_next[520], krnl_title[44]; struct Screen screen; u32 programs_end;
+u32 krnl_calls_all;
 static int stop;                                    /* 1: another program, 2: the end */
 
 /* ---- memory: which pages are taken. Programs get them from below, what the chips use comes from above, as on the Xbox */
@@ -402,7 +403,7 @@ static void call(int n, const u32 *a) {
 	case 45: if (a[3]) G32(a[3]) = a[0] == 0x20 && a[1] == 4 ? 1 : a[0] == 0x20 && a[1] == 1 ? 'P' : 0; break; case 50: break;
 	case 46: if (!a[5] && a[3]) { memset(GP(a[3]), 0, a[4]); if (a[2] == 0x6C && a[4] >= 4) G32(a[3]) = 0x00000801 ; } break;
 	case 47: case 365: case 366: break; case 358: v = 0; break; case 360: break; case 359: break;
-	case 49: { LOG("return to the firmware: %d\n", a[0]); launch_page = G32(data_at + 0x48); stop = 2;
+	case 49: { if (verbose) for (u32 b = cpu.r[EBP], k = 0; k < 12 && b > 0x10000 && b < RAM_SIZE - 8; b = G32(b), k++) say("called from %08x (%x, %x, %x)\n", G32(b + 4), G32(b + 8), G32(b + 12), G32(b + 16)); LOG("return to the firmware: %d\n", a[0]); launch_page = G32(data_at + 0x48); stop = 2;
 		if (launch_page) { char p[520], *s; snprintf(p, sizeof p, "%s", (char *)GP(launch_page + 8)); while ((s = strchr(p, ';'))) *s = '\\'; resolve(p, sizeof p); if (*p) { snprintf(krnl_next, sizeof krnl_next, "%s", p); stop = 1; } } cpu.look = 1; break; }
 	case 95: case 96: say("the program gave up: %x\n", a[0]); stop = 2; cpu.look = 1; break;
 	/* atomic ones: nobody is in between */
@@ -500,7 +501,10 @@ static void call(int n, const u32 *a) {
 			u32 b = a[5], l = strlen(e.name); u64 t = time_base; memset(GP(b), 0, 64); TIMES(b + 8); G32(b + 40) = e.size; G32(b + 48) = (e.size + 2047) & ~2047u; G32(b + 56) = e.dir ? 0x10 : o->file.disc ? 1 : 0x80; G32(b + 60) = l; memcpy(GP(b + 64), e.name, l); io(a[4], OK, 64 + l); break; }
 		if (v) io(a[4], v, 0); break; }
 	case 195: { char p[520]; path_of(a[0], p, sizeof p); File f; if (!fs_find(p, &f)) { v = NO_FILE; break; } fs_delete(&f); break; }
-	case 198: io(a[1], OK, 0); break; case 196: case 200: io(a[4], OK, 0); if (n == 196 && a[8]) memset(GP(a[8]), 0, a[9]); break; case 90: case 91: break;
+	case 198: io(a[1], OK, 0); break; case 196: case 200: io(a[4], OK, 0); if (n == 196 && a[8]) { memset(GP(a[8]), 0, a[9]);
+		if (a[5] == 0x70000 && a[9] >= 24) { G32(a[8]) = 1; G32(a[8] + 8) = 12; G32(a[8] + 12) = 1; G32(a[8] + 16) = 1536000; G32(a[8] + 20) = 512; }      /* geometry */
+		if (a[5] == 0x74004 && a[9] >= 28) { G32(a[8] + 8) = 750u << 20; G32(a[8] + 20) = 1; G8(a[8] + 26) = 1; } } break;                                  /* partition */
+	case 90: case 91: break;
 	case 203: { char p[520]; u32 r = G32(a[1]); text(G32(a[1] + 4), p, sizeof p); char q[540]; snprintf(q, sizeof q, "%s%s", r == 0xFFFFFFFD ? "\\??\\" : "", p); v = NO_FILE; for (int k = 0; k < 64; k++) if (*link_from[k] && !strcasecmp(link_from[k], q)) { i = obj_new(T_LINK, 16); obj[i].listed = k; G32(a[0]) = i << 2; v = OK; } break; }
 	case 215: BY(a[0], T_LINK); { const char *t = link_to[obj[i].listed]; u32 l = strlen(t), s = a[1]; if (a[2]) G32(a[2]) = l; if (l > G16(s + 2)) { v = 0xC0000023; break; } memcpy(GP(G32(s + 4)), t, l); G16(s) = l; } break;
 	case 201: i = obj_new(T_DIR, 16); G32(a[0]) = i << 2; break; case 188: i = obj_new(T_DIR, 16); G32(a[0]) = i << 2; break;
@@ -534,7 +538,7 @@ static void call(int n, const u32 *a) {
 	case 340: { u8 k[64] = { 0 }, x[64]; Sha s; u8 d[20]; memcpy(k, GP(a[0]), a[1] < 64 ? a[1] : 64); for (i = 0; i < 64; i++) x[i] = k[i] ^ 0x36; sha_init(&s); sha_add(&s, x, 64); if (a[2]) sha_add(&s, GP(a[2]), a[3]); if (a[4]) sha_add(&s, GP(a[4]), a[5]); sha_end(&s, d); for (i = 0; i < 64; i++) x[i] = k[i] ^ 0x5C; sha_init(&s); sha_add(&s, x, 64); sha_add(&s, d, 20); sha_end(&s, GP(a[6])); break; }
 	case 338: { u8 *s = GP(a[0]), *k = GP(a[2]), j = 0; for (i = 0; i < 256; i++) s[i] = i; for (i = 0; i < 256; i++) { j += s[i] + k[i % a[1]]; u8 t = s[i]; s[i] = s[j]; s[j] = t; } s[256] = s[257] = 0; break; }
 	case 339: { u8 *s = GP(a[0]), *d = GP(a[2]), x = s[256], y = s[257]; for (u32 k = 0; k < a[1]; k++) { x++; y += s[x]; u8 t = s[x]; s[x] = s[y]; s[y] = t; d[k] ^= s[(u8)(s[x] + s[y])]; } s[256] = x; s[257] = y; break; }
-	case 252: v = 0; break; case 253: v = BAD; break;
+	case 252: v = 0; break; case 253: v = 0; break;
 	default: { static u8 told[400]; if (!told[n]) { told[n] = 1; say("kernel function %d, %s, is missing\n", n, fn[n].name); } }
 	}
 	*eax = v;
@@ -547,6 +551,6 @@ void hle(u32 at) {
 	if (n >= FUNCTIONS || fn[n].args == 255) { say("a jump to %08x\n", at); x86_bad = 1; cpu.look = 1; return; }
 	u32 sp = cpu.r[ESP], ret = G32(sp), a[10]; int k = fn[n].args / 4; for (int i = 0; i < 10 && i < (k ? k : 4); i++) a[i] = G32(sp + 4 + i * 4);
 	if (verbose > 1) say("[%d] %s(%x, %x, %x, %x) from %08x\n", now_, fn[n].name, a[0], a[1], a[2], a[3], ret);
-	krnl_calls[n]++; cpu.eip = ret; if (n == 8 || n == 361 || n == 362) { call(n, a); cpu.r[ESP] = sp + 4; return; }
+	krnl_calls[n]++; krnl_calls_all++; cpu.eip = ret; if (n == 8 || n == 361 || n == 362) { call(n, a); cpu.r[ESP] = sp + 4; return; }
 	cpu.r[ESP] = sp + 4 + k * 4; call(n, a);
 }

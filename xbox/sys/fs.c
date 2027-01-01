@@ -68,7 +68,7 @@ static int add(const char *p, int dir) {
 #define HD "\\Device\\Harddisk0\\Partition"
 int fs_init(void) {
 	u8 h[32]; root_at = root_size = 0; sector_no = ~0u;
-	if (!node[0].path) for (int i = 0; i < 8; i++) { char p[40]; snprintf(p, sizeof p, HD "%d", i); add(p, 1); }
+	if (!node[0].path) for (int i = 0; i < 8; i++) { char p[40]; snprintf(p, sizeof p, HD "%d", i); int n = add(p, i != 0); if (!i && n >= 0) { File f = { .kind = AT_FILE, .node = n }; fs_resize(&f, 16384); } }     /* 0 is the whole disk: programs keep a table of their caches at its start */
 	add(HD "1\\TDATA", 1); add(HD "1\\UDATA", 1); add(HD "1\\CACHE", 1);
 	if (bytes(0x10000, h, 28) || memcmp(h, "MICROSOFT*XBOX*MEDIA", 20)) return -1;
 	root_at = le32(h + 20); root_size = le32(h + 24); return 0;
@@ -107,6 +107,7 @@ void fs_resize(File *f, u32 n) {
 	d->size = n; f->size = n;
 }
 int fs_write(File *f, u64 at, u32 from, u32 n) {
+	if (!f->disc && f->kind == AT_DIR) return n;     /* a program formats a cache partition itself; here it needs no format */
 	if (f->disc || f->kind != AT_FILE || at + n > (8u << 20)) return -1;
 	if (at + n > node[f->node].size) fs_resize(f, at + n);
 	if (at + n > node[f->node].size) return -1;

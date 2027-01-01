@@ -44,7 +44,8 @@ static void ac_write(u32 o, u32 v, int n) {
 }
 
 /* ---- where what is */
-static u32 smbus[4];
+/* the network chip: it is there, but no cable is plugged in */
+static u32 net[0x100];
 static u32 word(u32 a, int n) {
 	u32 o = a & 0xFFFFFF;
 	if (a < 0xFE000000) return nv_read(a);
@@ -53,6 +54,7 @@ static u32 word(u32 a, int n) {
 	if (a >= 0xFEC00000 && a < 0xFEC01000) return ac_read(o - 0xC00000);
 	if (a >= 0xFED00000 && a < 0xFED01000) return usb_read(o - 0xD00000);
 	if (a >= 0xFED08000 && a < 0xFED09000) return (o & 0xFF) == 0x34 ? 0x01010000 : 0;
+	if (a >= 0xFEF00000 && a < 0xFEF00400) { o &= 0x3FF; return o == 0x144 ? net[o >> 2] | 8 : o == 0x190 || o == 0x194 || o == 0x98 || o == 0x88 || !o ? 0 : net[o >> 2]; }
 	return 0;
 }
 u32 io_read(u32 a, int n) { u32 v = word(a & ~3u, n) >> (a & 3) * 8; return n == 1 ? v & 255 : n == 2 ? v & 0xFFFF : v; }
@@ -63,9 +65,9 @@ void io_write(u32 a, u32 v, int n) {
 	if (a < 0xFE880000) { apu_write(o - 0x800000, v, n); return; }
 	if (a >= 0xFEC00000 && a < 0xFEC01000) { ac_write(o - 0xC00000, v, n); return; }
 	if (a >= 0xFED00000 && a < 0xFED01000) { usb_write(o - 0xD00000, v); return; }
-	(void)smbus;
+	if (a >= 0xFEF00000 && a < 0xFEF00400) { o &= 0x3FC; net[o >> 2] = v; }
 }
-void hw_reset(void) { nv_reset(); ac_reset(); usb_reset(); apu_reset(); }
+void hw_reset(void) { memset(net, 0, sizeof net); nv_reset(); ac_reset(); usb_reset(); apu_reset(); }
 static u64 next_ms;
 void hw_poll(void) { nv_poll(); ac_poll(); apu_poll(); u64 t = now_us(); if (t >= next_ms) { next_ms = t - next_ms > 50000 ? t + 1000 : next_ms + 1000; usb_frame(t); } }
 u32 hw_irqs(void) { return (usb_irq() ? 1u << IRQ_USB : 0) | (nv_irq() ? 1u << IRQ_GPU : 0) | (apu_irq() ? 1u << IRQ_APU : 0) | (ac_irq() ? 1u << IRQ_AC97 : 0); }

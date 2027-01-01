@@ -22,7 +22,7 @@ u8 *mem; int verbose; void krnl_set_time(u64 t); void gpu_tick(void); int gpu_op
 /* ---- the painter */
 #define W 640
 #define H 480
-static u32 pic[W * H]; static float depth[W * H]; static struct { int w, h, used; u32 *p; } texs[2048];
+static u32 pic[W * H]; static float depth[W * H]; static struct { int w, h, used, format; u32 *p; } texs[2048];
 typedef struct { Look l; int first, n; } Run;
 static struct { Corner *c; int n, room; Run *r; int runs, rroom; } list[LISTS]; static int now_list; int scenes;
 void draw_look(const Look *l) {
@@ -32,11 +32,13 @@ void draw_look(const Look *l) {
 Corner *draw_room(int n) { __typeof__(&list[0]) q = &list[now_list]; if (q->n + n > q->room) q->c = realloc(q->c, (q->room = q->room * 2 + 1024) * sizeof(Corner)); return q->c + q->n; }
 void draw_done(int n) { __typeof__(&list[0]) q = &list[now_list]; q->n += n; q->r[q->runs - 1].n += n; }
 int draw_any(void) { return list[0].n + list[1].n + list[2].n; }
+static u32 colour(int f, u32 v) { return f == T_1555 ? (v >> 15) * 0xFF000000u | (v >> 10 & 31) * 255 / 31 << 16 | (v >> 5 & 31) * 255 / 31 << 8 | (v & 31) * 255 / 31 : f == T_4444 ? (v >> 12) * 17u << 24 | (v >> 8 & 15) * 17 << 16 | (v >> 4 & 15) * 17 << 8 | (v & 15) * 17 : 0xFF000000 | (v >> 11) * 255 / 31 << 16 | (v >> 5 & 63) * 255 / 63 << 8 | (v & 31) * 255 / 31; }
+void draw_rows(int t, int y, int n, const u16 *s) { u32 *o = texs[t].p + y * texs[t].w; for (int i = 0; i < n * texs[t].w; i++) o[i] = colour(texs[t].format, s[i]); }
 int draw_texture(int old, int w, int h, int f, const u16 *s, int order) {
 	int i = old; if (i < 0) for (i = 0; i < 2048 && texs[i].used; i++) ; if (i == 2048) return -1;
-	free(texs[i].p); texs[i].p = malloc(w * h * 4); texs[i].w = w; texs[i].h = h; texs[i].used = 1; int m = w < h ? w : h;
+	free(texs[i].p); texs[i].p = malloc(w * h * 4); texs[i].w = w; texs[i].h = h; texs[i].used = 1; texs[i].format = f; if (!s) return i; int m = w < h ? w : h;
 	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { u32 k = y * w + x; if (order) { k = 0; for (int b = 0; 1 << b < m; b++) k |= (x >> b & 1) << 2 * b | (y >> b & 1) << (2 * b + 1); k += (w > h ? x / m : y / m) * m * m; } u32 v = s[k];
-		texs[i].p[y * w + x] = f == T_1555 ? (v >> 15) * 0xFF000000u | (v >> 10 & 31) * 255 / 31 << 16 | (v >> 5 & 31) * 255 / 31 << 8 | (v & 31) * 255 / 31 : f == T_4444 ? (v >> 12) * 17u << 24 | (v >> 8 & 15) * 17 << 16 | (v >> 4 & 15) * 17 << 8 | (v & 15) * 17 : 0xFF000000 | (v >> 11) * 255 / 31 << 16 | (v >> 5 & 63) * 255 / 63 << 8 | (v & 31) * 255 / 31; }
+		texs[i].p[y * w + x] = colour(f, v); }
 	return i;
 }
 void draw_free(int t) { if (t >= 0) texs[t].used = 0; }
@@ -85,7 +87,7 @@ static void save(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return
 void die(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); fputc('\n', stderr); exit(3); }
 void say(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); }
 static u64 skipped; static int mips = 200;
-u64 now_us(void) { return (cpu.steps + skipped) / mips; } void idle_us(u32 us) { skipped += (u64)us * mips; }
+u64 now_us(void) { return (x86_steps + skipped) / mips; } void idle_us(u32 us) { skipped += (u64)us * mips; }
 void mem_zero(u32 a, u32 n) { memset(GP(a), 0, n); } void mem_free(u32 a, u32 n) { (void)a; (void)n; } void mem_rom(u32 a, u32 n, u64 at) { (void)a; (void)n; (void)at; }
 static u8 *image; static u64 image_size; static FILE *image_file;
 int disc_read(u64 at, void *to, u32 n) { if (image_file) { memset(to, 0, n); if (at >= image_size) return -1; return fseeko(image_file, at, SEEK_SET) || !fread(to, 1, n, image_file); } if (at + n > image_size) { memset(to, 0, n); if (at >= image_size) return -1; n = image_size - at; } memcpy(to, image + at, n); return 0; }
@@ -110,7 +112,7 @@ static void frame(void) { u64 t = now_us(); if (t < next_pic) return; next_pic +
 void cpu_idle(void) { extern int host_stop; frame(); if (now_us() >= until) host_stop = 1; }
 #ifdef FLAT
 void cpu_forget(u32 a, u32 n) { x86_forget(a, n); }
-void cpu_go(void) { frame(); if (now_us() >= until) { extern int host_stop; host_stop = 1; } x86_run(20000); }
+void cpu_go(void) { frame(); if (now_us() >= until) { extern int host_stop; host_stop = 1; } extern u32 krnl_calls_all; u32 was = krnl_calls_all; x86_run(20000); x86_steps += (krnl_calls_all - was) * 100; }
 int host_stop;
 #else
 int host_stop;
@@ -133,6 +135,6 @@ int main(int argc, char **argv) {
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); int r = 0; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
 	do { char p[520]; strcpy(p, krnl_next); if (krnl_start(p)) die("%s does not start", p); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
 	clock_gettime(CLOCK_MONOTONIC, &t1); double s = t1.tv_sec - t0.tv_sec + (t1.tv_nsec - t0.tv_nsec) * 1e-9;
-	say("%s: %s after %.2f s of the Xbox (%.1f s here), %.1f M instructions, %d pictures, %u draws, %u corners, %u triangles, %u textures, %u samples of sound (peak %d), eip %08x\n", krnl_title, r < 0 ? "stopped" : host_stop ? "still running" : "ended", now_us() / 1e6, s, cpu.steps / 1e6, scenes, nv_stats.draws, nv_stats.verts, nv_stats.tris, nv_stats.textures, sounds, peak, cpu.eip);
+	say("%s: %s after %.2f s of the Xbox (%.1f s here), %.1f M instructions, %d pictures, %u draws, %u corners, %u triangles, %u textures, %u samples of sound (peak %d), eip %08x\n", krnl_title, r < 0 ? "stopped" : host_stop ? "still running" : "ended", now_us() / 1e6, s, x86_steps / 1e6, scenes, nv_stats.draws, nv_stats.verts, nv_stats.tris, nv_stats.textures, sounds, peak, cpu.eip);
 	if (memory) { FILE *o = fopen(memory, "wb"); fwrite(GP(0), 1, RAM_SIZE, o); fclose(o); } return r < 0 ? 4 : 0;
 }

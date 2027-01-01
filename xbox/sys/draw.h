@@ -28,8 +28,10 @@ void draw_done(int n);
 #define VERTEX 0u
 #define END 1u
 #endif
-/* a power of two each. order 0: in lines, 1: as the Xbox puts squares into its memory; for the PowerVR that is the same with the sides exchanged. -1: no space */
+/* a power of two each. order 0: in lines, 1: as the Xbox puts squares into its memory; for the PowerVR that is the same with the sides exchanged. -1: no space.
+ * points NULL: only the place, what goes there comes in pieces */
 int draw_texture(int old, int w, int h, int format, const u16 *points, int order);
+void draw_rows(int tex, int y, int n, const u16 *points);     /* n lines from line y on */
 void draw_free(int tex);
 void draw_show(int show);                   /* the scene is complete; 0: forget it */
 int draw_any(void);                         /* corners so far */

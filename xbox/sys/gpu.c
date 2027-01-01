@@ -30,7 +30,7 @@ static void surface(void) {
 	tw = w; th = h; if (!w || !h) return; (void)aa; sx = 640.f / w; sy = 480.f / h;
 }
 
-/* ---- textures: into 16 bits, no larger than 256 points a side */
+/* ---- textures: into 16 bits, no larger than 512 points a side, 1024 for pictures that lie in lines; while space is short 256 */
 #define TEXTURES 512
 static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha; u32 used; int w, h; } tex[TEXTURES]; static u32 tick; static int tex_n;
 static u32 check(u32 a, u32 n) { u32 s = n, step = n / 256 * 4; if (step < 4) step = 4; for (u32 i = 0; i + 4 <= n; i += step) s = (s << 5 | s >> 27) ^ G32(a + i); return s; }
@@ -39,6 +39,7 @@ static u16 to4444(u32 c) { return (c >> 16 & 0xF000) | (c >> 12 & 0xF00) | (c >>
 static u32 from565(u32 v) { u32 x = v >> 11, g = v >> 5 & 63, b = v & 31; return 0xFF000000 | (x << 3 | x >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2); }
 static u32 spread(u32 v) { v = (v | v << 8) & 0x00FF00FF; v = (v | v << 4) & 0x0F0F0F0F; v = (v | v << 2) & 0x33333333; return (v | v << 1) & 0x55555555; }
 static u32 swizzle(int x, int y, int lw, int lh) { int m = lw < lh ? lw : lh; u32 k = (1 << m) - 1; return spread(x & k) | spread(y & k) << 1 | (u32)((lw > lh ? x >> m : y >> m)) << (2 * m); }
+static int limit = 512;
 static u16 buf[256 * 256] __attribute__((aligned(32)));
 static const u8 bytes_of[0x42] = { 1, 1, 2, 2, 2, 2, 4, 4, 0, 0, 0, 1, 0, 0, 0, 0, 2, 2, 4, 1, 0, 0, 2, 2, 0, 1, 2, 1, 2, 2, 4, 1, 2, 0, 0, 0, 2, 2, 0, 2, 2, 2, 4, 4, 2, 2, 4, 4, 2, 2, 2, 4, 2, 2, 4, 4, 0, 0, 4, 4, 4, 0, 0, 4, 4, 4 };
 static int linear(int f) { return (f >= 0x10 && f <= 0x17) || (f >= 0x1B && f <= 0x25) || f == 0x2E || f == 0x30 || f == 0x31 || f == 0x34 || f == 0x35 || f == 0x36 || (f >= 0x3F && f <= 0x41); }
@@ -70,6 +71,11 @@ static void block(u32 a, int f, u16 *o, int pitch, int alpha4) {       /* DXT: 4
 		o[y * pitch + x] = alpha4 == 2 ? to4444(c) : alpha4 == 1 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c);
 	}
 }
+static int room_for(const struct Tex *t, int w, int h, int kind, const u16 *p, int order) {       /* the ones that were not used for longest go */
+	int id = -1; for (int tries = 0; tries < 48 && id < 0; tries++) { int old = -1; for (int k = 0; k < tex_n; k++) if (tex[k].id >= 0 && &tex[k] != t && tex[k].used != tick && (old < 0 || tex[k].used < tex[old].used)) old = k; if (old < 0) break; draw_free(tex[old].id); tex[old].id = -1; if (tries % 6 == 5) id = draw_texture(-1, w, h, kind, p, order); }
+	return id < 0 ? draw_texture(-1, w, h, kind, p, order) : id;
+}
+static int tries_;
 static struct Tex *texture(int s) {
 	u32 b = 0x1B00 + s * 0x40, fm = r(b + 4), at = (base_tex[(fm & 3) == 2] + r(b)) & 0x03FFFFFF, size = r(b + 0x1C), palr = r(b + 0x20), pal = (base_pal[palr & 1] + (palr & ~63u)) & 0x03FFFFFF;
 	int f = fm >> 8 & 255; if (f >= 0x42) return NULL;
@@ -85,16 +91,21 @@ static struct Tex *texture(int s) {
 	look_at[hk] = i; t->used = tick; if (t->sum == sum && t->id >= 0) return t;
 	t->sum = sum; t->w = w; t->h = h; t->alpha = alpha_of(f); int al = t->alpha; if (f == 0x0C) { al = t->alpha = 0; for (u32 k = 0; k < n; k += 8) if (G16(at + k) <= G16(at + k + 2)) { u32 v = G32(at + k + 4); if (v & v >> 1 & 0x55555555) { al = t->alpha = 1; break; } } }
 	/* a smaller copy for the distance is there often: taken when this one is too large */
-	int levels = fm >> 16 & 15; u32 from = at; if (!lin) while (levels > 1 && (w > 256 || h > 256) && w >= 8 && h >= 8) { from += dxt ? (u32)(w / 4) * (h / 4) * (f == 0x0C ? 8 : 16) : (u32)w * h * by; w >>= 1; h >>= 1; lw--; lh--; levels--; }
-	int ow = 8, oh = 8; while (ow < w && ow < 256) ow <<= 1; while (oh < h && oh < 256) oh <<= 1; int order = 0, kind = al == 2 ? T_4444 : al == 1 ? T_1555 : T_565;
-	if (dxt && w <= 256 && h <= 256 && w >= 8 && h >= 8) { for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4, from += f == 0x0C ? 8 : 16) block(from, f, buf + y * w + x, w, al); }
-	else if (dxt) { static u16 b4[16]; static u32 was; was = ~0u; for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) { int xx = x * w / ow, yy = y * h / oh; u32 q = from + ((yy >> 2) * ((w + 3) / 4) + (xx >> 2)) * (f == 0x0C ? 8 : 16); if (q != was) block(was = q, f, b4, 4, al); buf[y * ow + x] = b4[(yy & 3) * 4 + (xx & 3)]; } }
-	else if (!lin && by == 2 && f >= 2 && f <= 5 && f != 3 && ow == w && oh == h) { order = 1; kind = f == 2 ? T_1555 : f == 4 ? T_4444 : T_565; memcpy(buf, GP(from), w * h * 2); }
-	else if (!lin && ow == w && oh == h) { order = 1; if (f == 6 || f == 7) { const u32 *s = GP(from); if (al) for (int k = 0; k < w * h; k++) buf[k] = to4444(s[k]); else for (int k = 0; k < w * h; k++) buf[k] = to565(s[k]); } else for (int k = 0; k < w * h; k++) { u32 c = point(from + k * by, f, pal); buf[k] = al ? to4444(c) : to565(c); } }
-	else for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) { int xx = (x * 2 + 1) * w / (ow * 2), yy = (y * 2 + 1) * h / (oh * 2); u32 c = point(from + (lin ? (u32)yy * pitch + xx * by : swizzle(xx, yy, lw, lh) * by), f, pal); buf[y * ow + x] = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); }
+	int levels = fm >> 16 & 15, most = lin && limit > 256 ? 1024 : limit; u32 from = at; if (!lin) while (levels > 1 && (w > most || h > most) && w >= 8 && h >= 8) { from += dxt ? (u32)(w / 4) * (h / 4) * (f == 0x0C ? 8 : 16) : (u32)w * h * by; w >>= 1; h >>= 1; lw--; lh--; levels--; }
+	int ow = 8, oh = 8; while (ow < w && ow < most) ow <<= 1; while (oh < h && oh < most) oh <<= 1; int order = 0, kind = al == 2 ? T_4444 : al == 1 ? T_1555 : T_565;
+	int fits = ow * oh <= 65536, rows = fits ? oh : 65536 / ow & ~3, id = t->id;
+	if (!fits) { id = draw_texture(id, ow, oh, kind, NULL, 0); if (id < 0) id = room_for(t, ow, oh, kind, NULL, 0); if (id < 0) { limit = 256; t->sum = ~sum; t->used = 0; t->id = -1; return tries_ ? NULL : (tries_ = 1, t = texture(s), tries_ = 0, t); } }
+	for (int top = 0; top < oh; top += rows) {
+		int end = top + rows; u16 *o = buf;
+		if (dxt && ow == w && oh == h && w >= 8 && h >= 8) { for (int y = top; y < end; y += 4) for (int x = 0; x < w; x += 4, from += f == 0x0C ? 8 : 16) block(from, f, buf + (y - top) * w + x, w, al); }
+		else if (dxt) { static u16 b4[16]; static u32 was; was = ~0u; for (int y = top; y < end; y++) for (int x = 0; x < ow; x++) { int xx = x * w / ow, yy = y * h / oh; u32 q = from + ((yy >> 2) * ((w + 3) / 4) + (xx >> 2)) * (f == 0x0C ? 8 : 16); if (q != was) block(was = q, f, b4, 4, al); *o++ = b4[(yy & 3) * 4 + (xx & 3)]; } }
+		else if (fits && !lin && by == 2 && f >= 2 && f <= 5 && f != 3 && ow == w && oh == h) { order = 1; kind = f == 2 ? T_1555 : f == 4 ? T_4444 : T_565; memcpy(buf, GP(from), w * h * 2); }
+		else if (fits && !lin && ow == w && oh == h) { order = 1; if (f == 6 || f == 7) { const u32 *s = GP(from); if (al) for (int k = 0; k < w * h; k++) buf[k] = to4444(s[k]); else for (int k = 0; k < w * h; k++) buf[k] = to565(s[k]); } else for (int k = 0; k < w * h; k++) { u32 c = point(from + k * by, f, pal); buf[k] = al ? to4444(c) : to565(c); } }
+		else for (int y = top; y < end; y++) for (int x = 0; x < ow; x++) { int xx = (x * 2 + 1) * w / (ow * 2), yy = (y * 2 + 1) * h / (oh * 2); u32 c = point(from + (lin ? (u32)yy * pitch + xx * by : swizzle(xx, yy, lw, lh) * by), f, pal); *o++ = kind == T_4444 ? to4444(c) : kind == T_1555 ? (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31) : to565(c); }
+		if (!fits) draw_rows(id, top, rows, buf);
+	}
 	nv_stats.textures++; nv_stats.texels += ow * oh;
-	int id = draw_texture(t->id, ow, oh, kind, buf, order);
-	if (id < 0) { for (int tries = 0; tries < 24 && id < 0; tries++) { int old = -1; for (int k = 0; k < tex_n; k++) if (tex[k].id >= 0 && &tex[k] != t && tex[k].used != tick && (old < 0 || tex[k].used < tex[old].used)) old = k; if (old < 0) break; draw_free(tex[old].id); tex[old].id = -1; if (tries % 6 == 5) id = draw_texture(-1, ow, oh, kind, buf, order); } }
+	if (fits) { id = draw_texture(id, ow, oh, kind, buf, order); if (id < 0) id = room_for(t, ow, oh, kind, buf, order); }
 	t->id = id; return id < 0 ? NULL : t;
 }
 
