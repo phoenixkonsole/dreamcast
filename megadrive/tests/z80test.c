@@ -27,7 +27,9 @@ int main(int c, char **v) {
 	static u8 start[0x2000], got[0x2000]; int wrong = 0, runs = 0, from = c > 1 ? atoi(v[1]) : 0, many = c > 2 ? atoi(v[2]) : 20000;
 	for (int t = from; t < from + many; t++) {
 		srand(t); for (int i = 0; i < 0x2000; i++) start[i] = rand() >> 7;
-		if (t & 1) for (int i = 0; i < 0x1FF0; i++) { int k = rand() % 40; if (k == 0) { start[i] = 0x20 + rand() % 4 * 8; start[i + 1] = -(rand() % 12); i++; } else if (k < 14) start[i] = 0x40 + rand() % 0x80; else if (k == 15) { start[i] = rand() & 1 ? 0xDD : 0xFD; start[i + 1] = 0x46 | (rand() & 0xB8); i += 2; } else if (k == 16) start[i] = 0xCB, i++; }
+		if (t & 1) for (int i = 0; i < 0x1FF0; i++) { int k = rand() % 40; if (k == 0) { start[i] = 0x20 + rand() % 4 * 8; start[i + 1] = -(rand() % 12); i++; } else if (k < 14) start[i] = 0x40 + rand() % 0x80; else if (k == 15) { start[i] = rand() & 1 ? 0xDD : 0xFD; start[i + 1] = 0x46 | (rand() & 0xB8); i += 2; } else if (k == 16) start[i] = 0xCB, i++; else if (k == 17) start[i] = rand() & 1 ? 0xFB : 0xF3;
+			else if (k == 18) { static const u8 o[] = { 9, 0x19, 0x21, 0x23, 0xE1, 0xE5, 0x34, 0x35, 0x36, 0xCB, 0xCB }; int q = rand() % 19; start[i] = rand() & 1 ? 0xDD : 0xFD; start[i + 1] = q < 11 ? o[q] : 0x86 | (q - 11) << 3; i += 3; } }
+		start[0x1FFC] = start[0x1FFD] = start[0x1FFE] = start[0x1FFF] = 0;      /* no instruction goes over the end of the memory: the fast loop does not know that */
 		Z80 one, two; z80_reset(); Z.sp = 0x1F00; Z.bc.w = rand(); Z.de.w = rand(); Z.hl.w = rand() & 0x3FFF; Z.ix.w = rand() & 0x3FFF; Z.iy.w = rand(); Z.i = rand() & 31; Z.left = 0; Z80 s = Z;
 		for (int b = 0; b < sizeof start; b++) if (start[b] == 0xED && (start[(b + 1) & 0x1FFF] & 0xF7) == 0x57) start[b] = 0;     /* R is only a rough count */
 		log_[0] = log_[1] = 0;

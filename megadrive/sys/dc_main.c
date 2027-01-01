@@ -250,6 +250,9 @@ static void profile(void) {
 static void disc_test(void) { if (md.frame == DISC_TEST) for (int i = 0; i < games; i++) if (i != chosen && game[i].kind & MD_CD) { put_in(i); break; } }
 #endif
 int main(void) {
+#ifdef STATS
+	scif_set_parameters(1562500, 1); scif_init();     /* at the usual 115200 the numbers took 3 % of the time they measure */
+#endif
 	dbgio_dev_select("scif"); dbglog_set_level(DBG_DEAD);
 	flashrom_syscfg_t cfg; german = !flashrom_get_syscfg(&cfg) && cfg.language == FLASHROM_LANG_GERMAN;
 	vid_set_mode(DM_640x480, PM_RGB565); make_icon();
@@ -270,7 +273,7 @@ int main(void) {
 		video_waited = 0;
 		if (md.kind & MD_32X) {                  /* every second picture is left out first, then the SH-2 get less to do, at last more pictures are left out */
 			if (late > step) mars_clock -= late > step * 2 ? 16 : 6; else if (late < step / 2) mars_clock += 3;
-			mars_clock = mars_clock < 44 ? 44 : mars_clock > 256 ? 256 : mars_clock;
+			mars_clock = mars_clock < 32 ? 32 : mars_clock > 256 ? 256 : mars_clock;
 		}
 		md.skip = late > (md.kind & MD_32X ? mars_clock > 250 ? step / 2 : 1000 : step) && left_out < (md.kind & MD_32X && (late < step * 4 || mars_clock > 100) ? 1 : late > step * 7 ? 5 : 3); left_out = md.skip ? left_out + 1 : 0; if (late > 200000) due = now - 200000; due += step;
 		md_frame(); sound_frame(sound_end());

@@ -160,6 +160,7 @@ static u32 chip_byte(Sh2 *s, u32 a) {
 	return (a & 0x1FF) >= 0x100 ? chip_long(s, a) >> (~a & 3) * 8 & 255 : s->chip[a & 0x1FF];
 }
 static u32 chip_read(Sh2 *s, u32 a, int size) {
+	if ((a & 0x1C0) == 0x140) { const u8 *c = s->chip + (a & 0x1FF); u32 v = c[0]; for (; --size; ) v = v << 8 | *++c; return v; }      /* FF40: only memory here */
 	if (size == 4) return (a & 0x1FF) >= 0x100 ? chip_long(s, a) : chip_byte(s, a) << 24 | chip_byte(s, a + 1) << 16 | chip_byte(s, a + 2) << 8 | chip_byte(s, a + 3);
 	if (size == 2) return (a & 0x1FF) >= 0x100 ? chip_long(s, a) >> (a & 2 ? 0 : 16) : chip_byte(s, a) << 8 | chip_byte(s, a + 1);
 	return chip_byte(s, a);

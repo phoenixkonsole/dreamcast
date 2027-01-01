@@ -241,7 +241,7 @@ static struct Jit {
 	int flush_wanted, native;                    /* native: translated code is running, not the interpreter */
 	u8 has[256];                                 /* pages with translated programs */
 } jits[2] = { { .most = 8000, .size = 1024 << 10 }, { .most = 4000, .size = 512 << 10 } }, *j;
-static u16 *o; static int bad, waits;            /* waits: this block is a loop that waits */
+static u16 *o; static int bad, waits;            /* waits: a bit for each jump back to the start that only waits */
 #define JIT(c) (jits + ((c) != &cpu_main))
 #define STATS (m68k_stats[j - jits])
 
@@ -274,7 +274,7 @@ enum { C_, V_, Z_, N_, X_ };
 static Op ops[MOST + 1]; static u32 at_pc[MOST + 1];
 
 static struct { u16 *at; u32 val; } pool[160]; static int npool;
-typedef struct { u8 kind, reg, size; u16 *from, *from2, *back; u32 to; int cycles; s32 by; } Stub;
+typedef struct { u8 kind, reg, size; u16 *from, *from2, *back; u32 to; int cycles, idle; } Stub;
 enum { S_READ, S_EXIT };
 static Stub stubs[96]; static int nstubs;
 
@@ -441,8 +441,8 @@ static void put_link(u32 target) {
 	*(u32 *)o = (u32)m68_link; ((u32 *)o)[1] = target; o += 4;
 }
 static void leave(u32 pc, int why) { literal(pc, 0); MOVI(why, 1); literal((u32)m68_leave, 2); E(0x422B); E(NOP); }
-static void leave_to(u32 target, int cycles, s32 by) {
-	if (waits && target == at_pc[0]) MOVI(0, 13); else add_num(-cycles, 13, 1);
+static void leave_to(u32 target, int cycles, int idle) {
+	if (idle) MOVI(0, 13); else add_num(-cycles, 13, 1);
 	put_link(target);
 }
 static void put_stubs(void) {
@@ -451,7 +451,7 @@ static void put_stubs(void) {
 		patch(s->from, o);
 		switch (s->kind) {
 		case S_READ: if (s->from2) patch(s->from2, o); cyc = s->cycles; early(1); slow_read(s->size, s->reg); early(0); if (s->back - o - 2 < -2047) bad = 1; BRA(s->back); MOV(0, s->reg); break;
-		case S_EXIT: leave_to(s->to, s->cycles, s->by); break;
+		case S_EXIT: leave_to(s->to, s->cycles, s->idle); break;
 		}
 	}
 	nstubs = 0;
@@ -691,21 +691,21 @@ static u32 body(void) {                         /* returns bits: the block is cl
 		case BCC:
 			if (f->cc == 0) {
 				if (i + 1 < nops) break;          /* goes on there */
-				leave_to(f->to, cyc, f->by); return 1;
+				leave_to(f->to, cyc, i < 8 && waits >> i & 1); return 1;
 			}
 			t = condition(f->cc);
-			{ Stub *s = stubs + nstubs++; s->kind = S_EXIT; s->from = o; s->to = f->to; s->cycles = cyc - f->cyc + 10; s->by = f->by; E(t ? BT : BF); }
+			{ Stub *s = stubs + nstubs++; s->kind = S_EXIT; s->from = o; s->to = f->to; s->cycles = cyc - f->cyc + 10; s->idle = i < 8 && waits >> i & 1; E(t ? BT : BF); }
 			break;
 		case DBRA: {
 			h = get(f->d.r); EXTU(1, h, 1); MOV(1, 3); ADDI(-1, 3); TSTR(1, 1); put_low(f->d.r, 3, 1);
-			Stub *s = stubs + nstubs++; s->kind = S_EXIT; s->from = o; s->to = f->to; s->cycles = cyc - 4; s->by = 0; E(BF);
+			Stub *s = stubs + nstubs++; s->kind = S_EXIT; s->from = o; s->to = f->to; s->cycles = cyc - 4; s->idle = 0; E(BF);
 			break; }
 		case BSR: push(next); if (i + 1 < nops) break; leave_to(f->to, cyc, 0); return 1;
 		case JSR: case JMP:
 			if (f->s.m == 7) {
 				if (f->kind == JSR) push(next);
 				if (i + 1 < nops) break;
-				leave_to(f->to, cyc, f->by); return 1;
+				leave_to(f->to, cyc, 0); return 1;
 			}
 			address(&f->s, 2);
 			if (f->kind == JSR) { t = find(); MOV(0, t); push(next); MOV(t, 0); }
@@ -745,18 +745,20 @@ static void mark(u32 pc, int len) {
 /* does the block only look at memory and go round? */
 static int memory_now(const Ea *e) { u32 a; if (e->m < 2 || e->m == 11) return 1; if (e->m == 7) a = e->x; else if (e->m == 2 || e->m == 5) a = cpu->A[e->r - 8] + (e->m == 5 ? e->x : 0); else return 0; return known_page(a); }
 static int only_waits(void) {
-	int back = 0; if (nops > 6 || !m68k_nap) return 0;
-	for (int i = 0; i < nops; i++) {
+	int back = 0; if (!m68k_nap) return 0;          /* a bit for each jump back that comes before anything else is done */
+	for (int i = 0; i < nops && i < 8; i++) {
 		Op *f = ops + i;
 		switch (f->kind) {
-		case TST: if (!memory_now(&f->s)) return 0; break;
-		case BIT: if (f->op || !memory_now(&f->d)) return 0; break;
-		case ALU: if ((f->op != CMP && !(f->op == AND && f->d.m == 0 && f->s.m == 11 && i)) || !memory_now(&f->s) || !memory_now(&f->d)) return 0; break;
-		case ALUA: if (f->op != CMP || !memory_now(&f->s)) return 0; break;
-		case MOVE: if (f->d.m || !memory_now(&f->s) || f->s.m == 0) return 0; break;
-		case BCC: if (f->to == at_pc[0]) back = 1; else if (!f->cc) return 0; break;
+		case TST: if (!memory_now(&f->s)) return back; break;
+		case BIT: if (f->op || !memory_now(&f->d)) return back; break;
+		case ALU: if ((f->op != CMP && !(f->op == AND && f->d.m == 0 && f->s.m == 11 && i)) || !memory_now(&f->s) || !memory_now(&f->d)) return back; break;
+		case ALUA: if (f->op != CMP || !memory_now(&f->s)) return back; break;
+		case MOVE:
+			if (f->d.m == 7 && (f->d.x & 0xFFFFFC) == 0xC00004 && f->size == 1 && f->s.m == 11 && (f->s.x & 0xC000) == 0x8000) break;      /* the same into a register of the picture each time round: After Burner */
+			if (f->d.m || !memory_now(&f->s) || f->s.m == 0) return back; break;
+		case BCC: if (f->to == at_pc[0]) back |= 1 << i; if (!f->cc) return back; break;
 		case NOPX: break;
-		default: return 0;
+		default: return back;
 		}
 	}
 	return back;

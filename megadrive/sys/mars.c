@@ -82,19 +82,28 @@ static void pwm_until(u32 t) {
 	if (!pwm_runs()) { m.pwm_at = t; return; }
 	int c = pwm_len(); if ((int)(t - m.pwm_at) < c) return;
 	static int len, scale; if (c != len) { len = c; scale = (40000 << 12) / c; }
-	while ((int)(t - m.pwm_at) >= c) {
-		m.pwm_at += c; s16 out[2];
-		for (int i = 0; i < 2; i++) if (m.pulses[i]) { m.last[i] = m.pulse[i][m.first[i]++ & 31]; m.pulses[i]--; }
-		for (int i = 0; i < 2; i++) { int v = (int)((u32)(m.last[i] < c ? m.last[i] : c) * scale >> 12) - 20000; if (!m.last[i]) v = 0; out[i] = v > 20000 ? 20000 : v; }
-		int l = m.pwm_ctl & 3, r = m.pwm_ctl >> 2 & 3;            /* which side goes where */
-		if (pwm_count < PWM_MOST) { pwm_buf[pwm_count * 2] = l == 1 ? out[0] : l == 2 ? out[1] : 0; pwm_buf[pwm_count * 2 + 1] = r == 1 ? out[1] : r == 2 ? out[0] : 0; pwm_count++; }
-		if (--m.pwm_left <= 0) {
-			int k = m.pwm_ctl >> 8 & 15; m.pwm_left = k ? k : 16; if ((m.mask[0] | m.mask[1]) & W_PWM && ++m.held > places - 3) {
-				for (int i = 0; i < 2; i++) if (m.mask[i] & W_PWM) { int n = m.owed[i] + m.held - !(m.want[i] & W_PWM); m.want[i] |= W_PWM; m.owed[i] = n < places - 3 ? n : places - 3; }
-				m.held = 0; irls();
+	int each = m.pwm_ctl >> 8 & 15, l = m.pwm_ctl & 3, r = m.pwm_ctl >> 2 & 3, due = (u32)(t - m.pwm_at) / (u32)c; if (!each) each = 16;            /* l, r: which side goes where */
+	while (due > 0) {
+		/* as many as come before something else happens */
+		int asks = (m.mask[0] | m.mask[1]) & W_PWM, n, dma = m.pwm_ctl & 0x80; if (m.pwm_left <= 0) m.pwm_left = 1;
+		n = m.pwm_left; if (!(m.pwm_ctl & 0x80)) n += asks ? places - 3 > m.held ? each * (places - 3 - m.held) : 0 : due;
+		if (n > due) n = due; due -= n; m.pwm_at += n * c; m.pwm_left -= n;
+		s16 *to = pwm_buf + pwm_count * 2; int k = PWM_MOST - pwm_count; if (k > n) k = n; pwm_count += k;
+		for (int q = m.pulses[0] > m.pulses[1] ? m.pulses[0] : m.pulses[1]; n > 0; ) {
+			s16 out[2];
+			for (int i = 0; i < 2; i++) {
+				if (m.pulses[i]) { m.last[i] = m.pulse[i][m.first[i]++ & 31]; m.pulses[i]--; }
+				int v = m.last[i]; if (v) { if (v > c) v = c; v = (int)((u32)v * scale >> 12) - 20000; if (v > 20000) v = 20000; } out[i] = v;
 			}
-			if (m.pwm_ctl & 0x80) for (int i = 0; i < 2; i++) if ((sh2[i].dmac[1][3] & 3) == 1 && !pwm_straight(&sh2[i])) sh2_dma(&sh2[i], 1);
+			u32 both = (u16)(l == 1 ? out[0] : l == 2 ? out[1] : 0) | (u32)(u16)(r == 1 ? out[1] : r == 2 ? out[0] : 0) << 16;
+			int same = --q > 0 ? 1 : n; n -= same; while (same-- > 0 && k > 0) { *(u32 *)to = both; to += 2; k--; }      /* nothing new is there: the last one goes on */
 		}
+		dma = dma && !m.pwm_left; while (m.pwm_left <= 0) { m.pwm_left += each; if (asks) m.held++; }
+		if (asks && m.held > places - 3) {
+			for (int i = 0; i < 2; i++) if (m.mask[i] & W_PWM) { int n = m.owed[i] + m.held - !(m.want[i] & W_PWM); m.want[i] |= W_PWM; m.owed[i] = n < places - 3 ? n : places - 3; }
+			m.held = 0; irls();
+		}
+		if (dma) for (int i = 0; i < 2; i++) if ((sh2[i].dmac[1][3] & 3) == 1 && !pwm_straight(&sh2[i])) sh2_dma(&sh2[i], 1);
 	}
 }
 /* ---- the way for DMA from the 68000 */
@@ -209,14 +218,20 @@ static void run_until(u32 t);
 void mars_sync(void) { if (m.booted) run_until(main_time()); }
 /* The 68000 asks the same again and again: the SH-2 go on in small steps until the answer is another one, or the line is over */
 static u32 answer(u32 a) { if (a < 0xA15180) return mars_comm[a >> 1 & 7]; beam = main_time(); return vdp_reg(a); }
-static struct Poll { u32 at, was; int last, by, times, waited, since; } polls[16];      /* since: when it got this value */
+static struct Poll { u32 at, was; int last, by, times, waited, since, loop, habit; } polls[16];      /* since: when it got this value. loop: the time between two questions when waiting was right the last time, habit: how often it was */
 #define POLLS(a) (polls + ((a) >> 1 & 7) + ((a) >> 4 & 8))
+#define LEAST (mars_clock < 160 ? 240 : 120)         /* who is slow does not answer sooner for being asked more often */
+static int row; static u32 row_at;               /* so many questions for the same with the same answer, one soon after the other and nothing in between: some loops ask several times in each round */
 static u32 polled(u32 a) {
 	struct Poll *q = POLLS(a); int now = (int)main_time(), d = now - q->last; u32 v = answer(a);
+	if (a == row_at && a == q->at && v == q->was && d > 0 && d < 480) row++; else row = 0; row_at = a;
+	if (row > 16 && q->times < 6) { q->times = 6; q->by = d; }
+	if (q->habit > 2 && q->times < 6 && d == q->loop && a == q->at && v == q->was && d < 200) { q->times = 6; q->by = d; }
 	if (a == q->at && v == q->was && (d > 0 && d < 480 && (d == q->by || q->times > 6) || q->times > 6 && d > -1464 && d < 1464)) {      /* a line that was too long makes the time jump */
 		if (++q->times > 6 && POLL) for (int left = m68k_left(&cpu_main), n = 0, k; n < left && v == q->was; n += k) {
-			k = q->waited >> 3; k = k < 200 ? 200 : k; if (k > left - n) k = left - n < 34 ? 34 : left - n;      /* who has waited for long has time */
+			k = q->waited >> 3; k = k < LEAST ? LEAST : k; if (k > left - n) k = left - n < 34 ? 34 : left - n;      /* who has waited for long has time */
 			q->waited += k; m68k_take(&cpu_main, k); now += k * 3; if (m.booted && (int)((u32)now - m.now) > q->waited * 3 >> 3) run_until(now); v = answer(a);
+			if (v != q->was) { if (q->loop == q->by) { if (q->habit < 8) q->habit++; } else q->habit = 0; q->loop = q->by; }
 		}
 		else q->by = d;
 	} else if (a == q->at && v == q->was && d > -1464 && d < 1464) { q->by = d; if (q->times) q->times--; }      /* something came between */
@@ -247,7 +262,9 @@ static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not wri
 	settle();
 	if (a >= 0xA15200) { m.cram[a >> 1 & 255] = v; return; }
 	if (a >= 0xA15180) { if (keep && (a & 14) != 8) v |= vdp_reg(a) & keep; vdp_reg_write(a, v); return; }
-	int r = a & 0x3E; mars_sync();
+	int r = a & 0x3E; row = 0;
+	/* many words in a row: the SH-2 need not catch up for each, unless one of them takes the place of what nobody has seen yet */
+	if (!(POLL && m.booted && (r == 2 || r >= 0x20 && r < 0x30 && !(fresh >> (r >> 1 & 7) & 1)) && (int)(main_time() - m.now) < 400)) mars_sync();
 	if (keep && r != 0x12) v |= (r == 0 ? m.adapter : r == 6 ? m.dreq : r == 0x10 ? m.len : r >= 0x30 ? pwm_reg(a) : r >= 0x20 ? mars_comm[r >> 1 & 7] : r == 2 ? m.cmd : r == 4 ? m.bank : r == 8 || r == 10 ? m.src[r >> 1 & 1] : r == 12 || r == 14 ? m.dst[r >> 1 & 1] : 0) & keep;
 	switch (r) {
 	case 0: { u16 old = m.adapter; m.adapter = v & 0x8003; ctl(); if (~old & v & 1) { mars_on = 1; map_main(); } if (~old & v & 2) start(); else if (old & ~v & 2) m.booted = 0; break; }
@@ -298,7 +315,7 @@ static void sh16w(Sh2 *s, u32 a, u32 v, u32 keep) {
 	switch (r) {
 	case 0: m.adapter = (m.adapter & 0x7FFF) | (v & 0x8000); m.hen = v & 0x80; m.mask[i] = v & 15; ctl(); irls(); break;
 	case 4: m.hcount = v & 255; break;
-	case 0x14: break; case 0x16: m.want[i] &= ~W_V; irls(); break; case 0x18: m.want[i] &= ~W_H; irls(); break; case 0x1A: m.cmd &= ~(1 << i); irls(); break; case 0x1C: if (m.owed[i] > 0 && m.mask[i] & W_PWM) m.owed[i]--; else m.want[i] &= ~W_PWM; irls(); break;
+	case 0x14: break; case 0x16: m.want[i] &= ~W_V; irls(); break; case 0x18: m.want[i] &= ~W_H; irls(); break; case 0x1A: m.cmd &= ~(1 << i); irls(); break; case 0x1C: if (m.owed[i] > 0 && m.mask[i] & W_PWM) { m.owed[i]--; break; } m.want[i] &= ~W_PWM; irls(); break;
 	case 0x30: case 0x32: case 0x34: case 0x36: case 0x38: pwm_write(a, v, 1); break;
 	default: if (r >= 0x20 && r < 0x30) mars_comm[r >> 1 & 7] = v;
 	}

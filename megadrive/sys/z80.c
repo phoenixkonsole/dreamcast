@@ -219,12 +219,12 @@ static int step(void) {
 #define DEC(v) do { v = (v - 1) & 255; f = (f & CF) | sz[v] | NF | (v == 0x7F ? PF : 0) | ((v & 15) == 15 ? HF : 0); } while (0)
 #define GO(to) do { u32 g_ = (to); if (g_ >= 0x4000) { far = g_; goto away; } ip = ram + (g_ & 0x1FFF); } while (0)
 #define JUMP(to) do { u32 j_ = (to), h_ = PC - j_; GO(j_); if (h_ < 32) goto again; } while (0)
-#define JR(v) do { s32 d_ = (s8)(v); ip += d_; if (ip < ram) { far = PC & 0xFFFF; goto away; } if ((u32)-d_ < 32) goto again; } while (0)
+#define JR(v) do { s32 d_ = (s8)(v); ip += d_; if (PC >= 0x2000) GO(PC & 0xFFFF); if ((u32)-d_ < 32) goto again; } while (0)
 static const u8 place[8] = { offsetof(Z80, bc.b.h), offsetof(Z80, bc.b.l), offsetof(Z80, de.b.h), offsetof(Z80, de.b.l), offsetof(Z80, hl.b.h), offsetof(Z80, hl.b.l), 0, 0 };
 #define REG(r) ((u8 *)&Z)[place[r]]
 int z80_run(int cycles) {
 	u8 *const ram = z80_ram; const u8 *ip; u32 a, f, far; int left, rl, v0;
-	u32 events = 0, seen = ~0u, wpc = 0, waf = 0, wbc = 0, wde = 0, whl = 0; int wleft = 0;
+	u32 events = 0, seen = ~0u, wpc = 0, waf = 0, wbc = 0, wde = 0, whl = 0, wsp = 0, wxy = 0; int wleft = 0;
 	Z.left += cycles; Z.quiet = 0x7FFFFFFF;
 	ram[0x2000] = ram[0x2001] = ram[0x2002] = 0x76; if ((far = Z.pc) >= 0x4000) { a = Z.a; f = Z.f; left = rl = Z.left; goto away; }      /* the end of the memory: see HALT */
 	FILL;
@@ -423,6 +423,8 @@ loop:
 		case 0x08: left -= 4; v = a << 8 | f; a = Z.af2 >> 8; f = Z.af2 & 255; Z.af2 = v; events++; break;
 		case 0xEB: left -= 4; v = DE; DE = HL; HL = v; break;
 		case 0x76: if (PC > 0x2000) { ip -= 0x2001; break; } left -= 4; Z.halted = 1; continue;
+		case 0xF3: left -= 4; Z.iff1 = Z.iff2 = 0; break;
+		case 0xFB: left -= 4; Z.iff1 = Z.iff2 = 1; if (Z.irq || left <= 0) { Z.after_ei = 1; events++; continue; } break;      /* else nobody asks during the next one */
 		case 0xCB: {
 			u32 k = NEXT, r = k & 7, n = k >> 3 & 7; left -= 8;
 			if (r == 7) v = a; else if (r != 6) v = REG(r); else { left -= k >> 6 == 1 ? 4 : 7; v = RD(HL); }
@@ -438,8 +440,29 @@ loop:
 			u32 k = ip[0], at = (op == 0xDD ? Z.ix.w : Z.iy.w) + (s8)ip[1];
 			if (k != 0x76 && (k & 0xC7) == 0x46) { ip += 2; left -= 19; k = k >> 3 & 7; v = RD(at); if (k == 7) a = v; else REG(k) = v; break; }
 			if (k != 0x76 && (k & 0xF8) == 0x70) { ip += 2; left -= 19; k &= 7; v = k == 7 ? a : REG(k); WR(at, v); break; }
+			u16 *x = op == 0xDD ? &Z.ix.w : &Z.iy.w;
+			if (k == 0xCB && ((ip[2] & 7) == 6 || ip[2] >> 6 == 1)) {
+				u32 o = ip[2], n = o >> 3 & 7; ip += 3; left -= 23; v = RD(at);
+				switch (o >> 6) {
+				case 0: Z.f = f; v = rot(n, v); f = Z.f; break;
+				case 1: { left += 3; u32 t = v & 1 << n; f = (f & CF) | HF | (t ? t & SF : ZF | PF) | (at >> 8 & (XF | YF)); goto done; }
+				case 2: v &= ~(1 << n); break;
+				case 3: v |= 1 << n;
+				}
+				WR(at, v); break; }
+			switch (k) {
+			case 0x09: case 0x19: ip++; left -= 15; Z.f = f; *x = add16(*x, k == 9 ? BC : DE); f = Z.f; goto done;
+			case 0x21: *x = ip[1] | ip[2] << 8; ip += 3; left -= 14; goto done;
+			case 0x23: ++*x; ip++; left -= 10; goto done;
+			case 0xE1: ip++; left -= 14; POP(v); *x = v; goto done;
+			case 0xE5: ip++; left -= 15; PUSH(*x); goto done;
+			case 0x34: ip += 2; left -= 23; v = RD(at); INC(v); WR(at, v); goto done;
+			case 0x35: ip += 2; left -= 23; v = RD(at); DEC(v); WR(at, v); goto done;
+			case 0x36: v = ip[2]; ip += 3; left -= 19; WR(at, v); goto done;
+			}
+			if ((k & 0xC7) == 0x86) { ip += 2; left -= 19; v = RD(at); Z.a = a; Z.f = f; alu(k >> 3 & 7, v); a = Z.a; f = Z.f; break; }
 			goto rare; }
-		case 0x27: case 0x2F: case 0x37: case 0x3F: case 0xD3: case 0xDB: case 0xE3: case 0xE9: case 0xED: case 0xF3: case 0xF9: case 0xFB:
+		case 0x27: case 0x2F: case 0x37: case 0x3F: case 0xD3: case 0xDB: case 0xE3: case 0xE9: case 0xED: case 0xF9:
 		rare: ip--; events++; SPILL; v = step(); a = Z.a; f = Z.f; left = rl = Z.left - v; GO(Z.pc); continue;
 		default: __builtin_unreachable();
 		}
@@ -447,17 +470,18 @@ loop:
 		if (left > 0) goto more;
 		break;
 	again:
-		if (seen == events && wpc == PC && waf == (a << 8 | f) && wbc == BC && wde == DE && whl == HL) {
+		if (seen == events && wpc == PC && waf == (Z.iff1 << 16 | a << 8 | f) && wbc == BC && wde == DE && whl == HL && wsp == Z.sp && wxy == (Z.ix.w << 16 | Z.iy.w)) {
 			int by = wleft - left, n = left; if (Z.quiet < n) n = Z.quiet; if (n > by && by > 0) left -= n / by * by;
 			Z.quiet = 0x7FFFFFFF;
 		}
-		seen = events; wpc = PC; waf = a << 8 | f; wbc = BC; wde = DE; whl = HL; wleft = left;
+		seen = events; wpc = PC; waf = Z.iff1 << 16 | a << 8 | f; wbc = BC; wde = DE; whl = HL; wsp = Z.sp; wxy = Z.ix.w << 16 | Z.iy.w; wleft = left;
 	}
 	SPILL; return -left;
 away:                                             /* a program that is not in the memory of the Z80 */
 	Z.a = a; Z.f = f; Z.pc = far; Z.left = left; events++;
-	while (Z.left > 0 && Z.pc >= 0x4000 && !Z.halted) {
-		if (Z.irq && Z.iff1 && !Z.after_ei) { Z.iff1 = Z.iff2 = 0; push(Z.pc); Z.irq = 0; Z.pc = Z.im == 2 ? rd16(Z.i << 8 | 0xFF) : 0x38; Z.left -= 13; }
+	while (Z.left > 0 && Z.pc >= 0x4000) {
+		if (Z.irq && Z.iff1 && !Z.after_ei) { Z.halted = 0; Z.iff1 = Z.iff2 = 0; push(Z.pc); Z.irq = 0; Z.pc = Z.im == 2 ? rd16(Z.i << 8 | 0xFF) : 0x38; Z.left -= 13; if (Z.pc < 0x4000) { FILL; goto more; } }
+		if (Z.halted) break;
 		Z.after_ei = 0; Z.left -= step();
 	}
 	if (Z.pc >= 0x4000) { if (Z.halted && Z.left > 0) Z.left = 0; return -Z.left; }

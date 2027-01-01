@@ -10,10 +10,11 @@ int sh2_soft(const void *host, int n);
 #define CELLS 16
 #define STEPS 120
 /* mask: the bits of the word that matter. by: who reads its two bytes, 1: more than one.
+ * tick: a register that DT counts down each round and that nobody else uses, the loop gives up at 0. -1: none
  * count: a number that goes up by one each round and that nobody in the loop looks at: programs show that way that they are alive */
 static struct Spin {
 	int n, level; struct { const u16 *at; u32 a, by[2]; u16 was, mask; } cell[CELLS];
-	struct { u32 a, load; int size, by, round, rest; } count; u32 pc, regs[20], mach, macl;
+	struct { u32 a, load; int size, by, round, rest; } count; int tick; u32 pc, regs[20], mach, macl;
 } spins[2], *now;
 static int off, live; static u32 ends;     /* live: registers with something in them that must not be used. ends: where the one instruction is that may */
 static const u16 *place(Sh2 *s, u32 a) {
@@ -83,8 +84,14 @@ static int after(u32 op, int l) {
 	}
 	return rd & l ? USED : l & ~wr;
 }
-/* DT Rn, BF back to it: only takes time, and its counter is of no interest but for that. The register, or -1 */
-static int delay(Sh2 *s, u32 pc) { u32 op = word(s, pc); return (op & 0xF0FF) == 0x4010 && word(s, pc + 2) == 0x8BFD ? op >> 8 & 15 : -1; }
+/* DT Rn, BF back to it or to some NOPs in front of it: only takes time, and its counter is of no interest but for that. The register, or -1 */
+static int delay_round;                          /* what one round takes */
+static int delay(Sh2 *s, u32 pc) {
+	u32 op = word(s, pc), b = word(s, pc + 2); int d = (s8)b + 3, n = 2; if ((op & 0xF0FF) != 0x4010 || d > 0 || d < -6) return -1;      /* d: from DT to where it goes */
+	if (b >> 8 == 0x8F) { if (word(s, pc + 4) != 9) return -1; n++; } else if (b >> 8 != 0x8B) return -1;
+	for (int i = d; i < 0; i++, n++) if (word(s, pc + i * 2) != 9) return -1;
+	delay_round = n; return op >> 8 & 15;
+}
 #define sh2_step ghost_step
 static u32 ghost_fetch(Sh2 *s, u32 a) { uintptr_t d = s->map[a >> 16].rd; if (!d) { off = 1; return 9; } return *(u16 *)(d + a); }
 #include "sh2.c"
@@ -97,17 +104,27 @@ int sh2_spins(Sh2 *s) {
 	if (tried[id][h].pc != s->pc) { tried[id][h].pc = s->pc; tried[id][h].failed = tried[id][h].rest = 0; }
 	if (tried[id][h].rest) { tried[id][h].rest--; return 0; }
 	struct Spin *p = spins + id; p->pc = 0; static Sh2 g; memcpy(&g, s, offsetof(Sh2, chip)); g.ctl = s->ctl; g.map = s->map; memcpy(g.dmac, s->dmac, sizeof g.dmac); g.dvsr = s->dvsr; g.left = 1 << 20; g.slice = g.left; g.asleep = 0;
-	int slow = delay(s, s->pc), d, round = 0; u32 then[19]; const u32 *like = s->r;
-	now = spins + id; now->n = now->count.size = now->count.rest = 0; now->level = SH2_LEVEL(s); off = live = 0;
+	u32 first = s->pc; while (word(s, first) == 9 && first - s->pc < 12) first += 2;
+	int slow = delay(s, first), d, round = 0, tick = -1; u32 then[19], tick_at = 0; const u32 *like = s->r;
+	now = spins + id; now->n = now->count.size = now->count.rest = 0; now->level = SH2_LEVEL(s); off = live = 0; now->tick = -1;
 	for (int i = 0; i < (now->count.size ? 2 * STEPS : STEPS) && !off; i++) {
 		if (live) {                               /* a jump takes the one behind it along */
 			u32 op = word(s, g.pc), k = op >> 12, f = op & 0xF0FF; if (g.pc != ends) live = after(op, live);
 			if (live > 0 && (k == 10 || k == 11 || (op & 0xFD00) == 0x8D00 || f == 0x402B || f == 0x400B || f == 0x0023 || f == 0x0003 || op == 0x000B || op == 0x002B)) live = after(word(s, g.pc + 2), live);
 			if (live == USED) break;
 		}
-		if ((d = delay(&g, g.pc)) >= 0 && g.r[d] > 1) { g.left -= (g.r[d] - 1) * 2; g.r[d] = 1; }
+		{                                         /* the second round shows whether somebody else looks at what is counted down */
+			u32 op = word(s, g.pc), k = op >> 12, f = op & 0xF0FF;
+			if (!round) { if (f == 0x4010 && delay(s, g.pc) < 0) { tick = op >> 8 & 15; tick_at = g.pc; } }
+			else if (tick >= 0 && g.pc != tick_at) {
+				int l = after(op, 1 << tick); if (l > 0 && (k == 10 || k == 11 || (op & 0xFD00) == 0x8D00 || f == 0x402B || f == 0x400B || f == 0x0023 || f == 0x0003 || op == 0x000B || op == 0x002B)) l = after(word(s, g.pc + 2), l);
+				if (l != 1 << tick) tick = -1;
+			}
+		}
+		if ((d = delay(&g, g.pc)) >= 0 && g.r[d] > 1) { g.left -= (g.r[d] - 1) * delay_round; g.r[d] = 1; }
 		ghost_step(&g); if (g.asleep) break; if ((int)SH2_LEVEL(&g) < now->level) now->level = SH2_LEVEL(&g);
 		if (slow >= 0 && g.pc == s->pc) g.r[slow] = s->r[slow];
+		if (g.pc == s->pc && round && tick >= 0 && g.r[tick] == then[tick] - 1 && g.r[tick] > 16) { now->tick = tick; g.r[tick]++; }
 		if (g.pc == s->pc && !memcmp(g.r, like, 19 * 4) && !((g.sr ^ s->sr) & ~0x300) && g.pr == s->pr && g.macl == s->macl && g.mach == s->mach && g.vbr == s->vbr) {
 			if (live) live = after(word(s, g.pc), live);
 			if (off || live || s->level > now->level) return 0; if (round) memcpy(s->r, then, sizeof then);
@@ -127,14 +144,16 @@ void sh2_spun(Sh2 *s) {
 	all[id].rest = all[id].gap; if (all[id].gap < 60) all[id].gap += all[id].gap / 2 + 1;
 }
 int sh2_still(Sh2 *s) {                          /* still the same? */
-	struct Spin *p = spins + s->id; if (s->level > p->level) return 0;
+	struct Spin *p = spins + s->id; if (s->level > p->level || p->tick >= 0 && s->r[p->tick] < 3) return 0;
 	for (int i = 0; i < p->n; i++) if (((p->cell[i].at ? *p->cell[i].at : (u16)sh2_r16(s, p->cell[i].a)) ^ p->cell[i].was) & p->cell[i].mask) return 0;
 	return 1;
 }
 /* time goes by in there: the count does, too */
 void sh2_rests(Sh2 *s, int cycles) {
-	struct Spin *p = spins + s->id; if (!p->count.size) return;
-	p->count.rest += cycles; int n = p->count.rest / p->count.round; if (!n) return; p->count.rest -= n * p->count.round; n *= p->count.by;
+	struct Spin *p = spins + s->id; if (!p->count.size && p->tick < 0) return;
+	p->count.rest += cycles; int n = p->count.rest / p->count.round; if (!n) return; p->count.rest -= n * p->count.round;
+	if (p->tick >= 0) { u32 *c = s->r + p->tick; *c = *c > n + 2u ? *c - n : 2; p->regs[p->tick] = *c; }
+	if (!p->count.size) return; n *= p->count.by;
 	u16 *at = (u16 *)place(s, p->count.a & ~1); if (!at) return;
 	if (p->count.size == 1) { u8 *b = (u8 *)at + !(p->count.a & 1); *b += n; } else if (p->count.size == 2) *at += n;
 	else { u32 v = (at[0] << 16 | at[1]) + n; at[0] = v >> 16; at[1] = v; }
