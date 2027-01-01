@@ -105,7 +105,7 @@ static inline void go(float m[4][4], const float *p, float *x, float *y, float *
 static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static void camera(void) {
 	memcpy(eye, AT(Q->origin), 12); memcpy(fwd, AT(Q->vpn), 12); memcpy(rgt, AT(Q->vright), 12); memcpy(top, AT(Q->vup), 12); memcpy(&when, AT(Q->cl + CL_TIME), 8);
-	const s32 *r = P(s32, Q->refdef), *s = P(s32, Q->scr_rect); float w = r[2], h = r[3], kx = view_sx * 480 / 320, ky = view_sy * 272 / 200, k = w > 8 ? w / (w - 6) : 1; xs = MF(Q->xshrink) * k; ys = MF(Q->yshrink) * k;
+	const s32 *r = P(s32, Q->refdef), *s = P(s32, Q->scr_rect); float w = r[2], h = r[3], kx = view_sx * 480 / 320, ky = view_sy * 272 / 200, k = w > 8 ? w / (w - 6) : 1; xs = MF(Q->xshrink) * k; ys = MF(Q->yshrink) * k; if (M32(Q->dowarp)) { xs *= 1 + .03f * sinf((float)fmod(when * 1.6, 2 * M_PI)); ys *= 1 + .03f * cosf((float)fmod(when * 1.6, 2 * M_PI)); }      /* under water */
 	float cx = MF(Q->xcenter) + .5f + s[0] - r[0], cy = MF(Q->ycenter) + .5f + s[1] - r[1]; px0 = view_ox + s[0] * kx; py0 = view_oy + s[1] * ky; px1 = px0 + w * kx; py1 = py0 + h * ky;
 	float ox = view_ox + cx * kx, oy = view_oy + cy * ky, ax = xs * kx, ay = ys * ky;
 	for (int i = 0; i < 3; i++) { cam[i][0] = ox * fwd[i] + ax * rgt[i]; cam[i][1] = oy * fwd[i] - ay * top[i]; cam[i][2] = 0; cam[i][3] = fwd[i]; }
