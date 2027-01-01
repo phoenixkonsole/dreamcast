@@ -45,6 +45,9 @@ static void pairs(void) {                           /* four or eight bytes at an
 }
 static void plain(void) {
 	if (rnd(24) == 0) { pairs(); return; }
+	if (rnd(24) == 0) {                             /* as after a division: a likely jump to what comes next, over a break that never happens */
+		int r, m = dst(); do r = dst(); while (!r || r == m); put(13u << 26 | r << 21 | r << 16 | 1); if (!calls && rnd(3) == 0) put(m << 11 | 18); else put(9u << 26 | src() << 21 | (r == 8 ? 9 : 8) << 16 | imm()); put((rnd(2) ? 20u << 26 : 21u << 26 | r << 16) | r << 21 | 1); put(7 << 16 | 13); return;
+	}
 	if (products && rnd(3) == 0) { product(); return; }
 	int s = src(), t = src(), d = dst(), k = rnd(100);
 	if (fp && k < 45) {
