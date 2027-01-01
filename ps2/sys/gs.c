@@ -232,6 +232,8 @@ static int shown[3] = { -1, -1, -1 };                /* the last ones on the scr
 static int two_take_turns(void) { return shown[0] == shown[2] && shown[0] >= 0 && shown[1] >= 0; }
 static int copied = -1;                               /* the scene that the program has copied to the screen: it is what one sees, without a copy */
 static u32 copied_at; static int fresh;              /* fresh: how many boxes more may be the one that clears the next picture, and it need not reach the last line */
+static struct { int on; u32 c; float y; } held;      /* the program clears the next picture at once, but may still draw on the one that is seen: this waits */
+static void unhold(void);
 static int waits(void) { return flips || (copied_at && frames - copied_at < 120); }       /* the program says itself when a picture is ready */
 static int is_screen(int fb) { if (two_take_turns()) return fb == shown[0] || fb == shown[1]; for (int i = 0; i < 4; i++) if (screens[i] == fb) return 1; return 0; }
 static struct { float a, k; int ok; int n; float q[16]; float z[16]; } fit;      /* 1/w = (z - a) * k */
@@ -244,7 +246,7 @@ static void fit_end(void) {
 }
 static void strip_end(void);
 void gs_show(void) { strip_end(); if (scene.any) { draw_show(); scene.unshown = 0; shown_at = frames; } fit_end(); dirty = 1; clock_++; }
-static void scene_new(int fb) { draw_clear(); copied = -1; scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
+static void scene_new(int fb) { draw_clear(); copied = -1; held.on = 0; scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
 static void mark(void) { scene.any = scene.unshown = 1; quiet = asked = calm = 0; }
 static void scene_for(int fb) { if (scene.fb == fb) return; if (scene.unshown && is_screen(scene.fb)) gs_show(); scene_new(fb); }
 static void quad(float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, u32 c0, u32 o) {
@@ -266,7 +268,7 @@ static void tiles_out(void) {
 }
 static void tiles_ask(int fb, int y0, int y1, int x0, int x1) {       /* lines and columns of the screen that were sent */
 	if (y1 > disp.h) y1 = disp.h; if (x1 > disp.w) x1 = disp.w; if (y0 >= y1 || x0 >= x1) return;
-	static int lines, from; if (copied == fb) { copied = -1; fresh = 64; }
+	if (held.on) unhold(); static int lines, from; if (copied == fb) { copied = -1; fresh = 64; }
 	if (fb != scene.fb) scene_for(fb); else if (scene.prims) strip_end();
 	if (scene.unshown && !waits() && y0 == 0 && x0 == 0) { tiles_out(); gs_show(); }
 	if (y0 <= 0 && x0 <= 0 && x1 >= disp.w && (y1 >= disp.h)) { scene_new(fb); memset(tiles_wanted, 0, sizeof tiles_wanted); }
@@ -326,8 +328,9 @@ static void setup(void) {
 	st.ofx = BITS(of, 0, 16) / 16.f; st.ofy = BITS(of, 32, 16) / 16.f;
 	/* where to */
 	if (fb == disp.fb && fb != scene.fb) {
-		if (st.tme && scene.any && BITS(t0, 0, 14) == (u32)scene.fb * 32 && (int)BITS(t0, 14, 6) == bw) { if (scene.unshown) { tiles_out(); gs_show(); dirty = 0; } copied = scene.fb; copied_at = frames | 1; st.skip = 1; return; }
-		if (copied == scene.fb) fb = copied;        /* still something on top */
+		if (st.tme && scene.any && BITS(t0, 0, 14) == (u32)scene.fb * 32 && (int)BITS(t0, 14, 6) == bw) { if (held.on) unhold(); if (scene.unshown) { tiles_out(); gs_show(); dirty = 0; } copied = scene.fb; copied_at = frames | 1; st.skip = 1; return; }
+		if (copied >= 0 && copied == scene.fb) fb = copied;        /* still something on top */
+		else if (held.on) { held.on = 0; scene.fb = fb; }
 	} else if (fb == copied) { copied = -1; fresh = 64; }
 	if (!is_screen(fb)) {
 		if (disp.fb >= 0 && (two_take_turns() || bw != disp.bw || (fb == (int)BITS(zb, 0, 9) && is_screen(scene.fb)) || BITS(sc, 48, 11) < 199)) { st.skip = 1; return; }
@@ -406,12 +409,13 @@ static void fold(void) {
 	Look l = { .tex = t, .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE, .plain = 1, .clamp_u = 1, .clamp_v = 1, .smooth = w < .6f };
 	draw_look(&l); quad(0, 0, 640, 480, 1e-9f, 0, 0, w, h, 0xFFFFFFFF, 0); if (was >= 0) draw_free(was); ground = t; draw_look(&st.look);
 }
-static void begin(void) { if (fresh) fresh--; if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
+static void begin(void) { if (held.on) { unhold(); draw_look(&st.look); } if (fresh) fresh--; if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
 static struct { int on, page, bw; u64 t0; Corner a, b; } small;
 static void covered(const Corner *b, int same) {       /* all of the screen has one colour, or one picture */
 	if (scene.unshown && scene.prims > 64 / 2 + 1 && !waits() && same == 0) { gs_show(); }
 	memset(page_cpu + scene.fb, 0, scene.fb + 150 < 512 ? 150 : 512 - scene.fb); scene_new(scene.fb); scene.prims = 0; (void)b;
 }
+static void unhold(void) { const u32 c = held.c; const float y = held.y; Look l = { .tex = -1, .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE }; covered(NULL, 1); draw_look(&l); quad(0, 0, 640, y, 1e-9f, 0, 0, 0, 0, c, 0); mark(); dirty = 1; }
 static void sprite(void) {
 	Corner *a = &vq[0].c, *b = &vq[1].c; float x0 = a->x, y0 = a->y, x1 = b->x, y1 = b->y, u0 = a->u, v0 = a->v, u1 = b->u, v1 = b->v, z = b->z; u32 c = b->argb, o = b->oargb;
 	if (x0 > x1) { float t = x0; x0 = x1; x1 = t; t = u0; u0 = u1; u1 = t; } if (y0 > y1) { float t = y0; y0 = y1; y1 = t; t = v0; v0 = v1; v1 = t; }
@@ -422,8 +426,9 @@ static void sprite(void) {
 	if (st.look.depth == F_ALWAYS && st.look.src == B_ONE && st.look.dst == B_ZERO && st.look.list != L_CUT && y0 <= 1 && (y1 >= 478 || (fresh && y1 >= 418))) {
 		if (x0 <= 1) { cover_x = x1; cover_x0 = x0; cover_colour = c; } else if (x0 <= cover_x + .5f && c == cover_colour) cover_x = fmaxf(cover_x, x1); else cover_x = 0;
 		if (cover_x >= 638.5f) {
-			cover_x = 0; int whole = x0 <= 1, tme = st.tme; covered(b, 0);
-			if (whole || !tme) { setup(); if (!tme) { st.look.write = 1; draw_look(&st.look); x0 = 0; y0 = 0; x1 = 640; y1 = 480; z = 1e-9f; dirty = 1; } else dirty = 1; mark(); quad(x0, y0, x1, y1, z, u0, v0, u1, v1, c, o); return; }
+			cover_x = 0; int whole = x0 <= 1, tme = st.tme; const float low = y1 >= 478 ? 480 : y1; if (fresh && !tme && scene.fb != disp.fb && waits() && !flips) { held.on = 1; held.c = c; held.y = low; return; }
+			covered(b, 0);
+			if (whole || !tme) { setup(); if (!tme) { st.look.write = 1; draw_look(&st.look); x0 = 0; y0 = 0; x1 = 640; y1 = low; z = 1e-9f; dirty = 1; } else dirty = 1; mark(); quad(x0, y0, x1, y1, z, u0, v0, u1, v1, c, o); return; }
 		}
 	} else if (st.look.list != L_OPAQUE) cover_x = 0;
 	if (x1 - x0 > 560 && y1 - y0 > 440 && st.look.list == L_OPAQUE) memset(page_cpu + scene.fb, 0, scene.fb + 80 < 512 ? 80 : 512 - scene.fb);      /* what was sent there is gone */

@@ -109,7 +109,7 @@ static int module(const char *p) {                  /* whatever it is: it is her
 	int i = 0; while (i < 23 && s[i] && s[i] != '.') { n[i] = s[i]; i++; } n[i] = 0; if (talk) say("module %s", p);
 	if (nmod < 64) strcpy(modname[nmod++], n); return nmod + 20;
 }
-static u32 alloc(u32 n) { u32 r = iop_alloc(0, n, 0); if (!r && !iopk_any()) { iopk_reset(); r = iop_alloc(0, n, 0); } return r; }       /* homebrew forgets to give it back */
+static u32 alloc(u32 n) { u32 r = iop_alloc(0, n, 0); if (!r && !iopk_any()) { iopk_reset(); r = iop_alloc(0, n, 0); } return iopk_any() ? r : r & 0x1FFFFF; }       /* homebrew forgets to give it back */
 static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] = alloc(d[0]); else if (fn == 2) d[0] = iop_free(d[0]); else if (fn == 3) { char p[256]; path_of((char *)(d + 1), p); int f = fs_open(p, FS_READ); if (f < 0) d[0] = -1; else { fs_read(f, iop(d[0]), 0x100000); fs_close(f); d[0] = 0; } } else d[0] = 0; }
 static const u32 *called; static int deferred;      /* the packet of this call; it is answered later */
 static int emulate(const char *name, u32 from, const char *args, u32 nargs) {
