@@ -70,6 +70,9 @@
   commit f218d9f49ee47c261df8d015ec40c83ca5019766. It holds nothing of the 3DO Company and no game.
   The Japanese letters in `threedo/KANJI.ROM` are those of **Shinonome** (/efont/ Project), public domain:
   openlab.ring.gr.jp/efont/shinonome. They are converted with `threedo/tools/kanji.py`.
+- **Xbox**: `xbox/1ST_READ.BIN` is a program of this project. Source code: this repository, `xbox`. It holds no code, no keys and no BIOS of Microsoft and no game, and has
+  nothing to do with Microsoft. `xbox/DejaVuSans.ttf` is **DejaVu Sans** (Bitstream Vera and Arev license, changes of DejaVu in the public domain), unchanged,
+  from dejavu-fonts.github.io, licence in `xbox/FONT.TXT`, also on each disc; it goes onto discs whose programs look for a font that the player does not have.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
 - **PureReality**: `purereality/` is a program of this project (GPL v3, source code: this repository, `purereality`) with music of its own (CC0)
@@ -97,7 +100,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `xbox/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -198,6 +201,9 @@
   nach github.com/trapexit/opera-boot, Commit f218d9f49ee47c261df8d015ec40c83ca5019766. Es
   enthält nichts von der 3DO Company und kein Spiel. Die japanischen Schriftzeichen in `threedo/KANJI.ROM` stammen aus der Schrift
   **Shinonome** (/efont/ Project), gemeinfrei: openlab.ring.gr.jp/efont/shinonome. Umgewandelt mit `threedo/tools/kanji.py`.
+- **Xbox**: `xbox/1ST_READ.BIN` ist ein Programm dieses Projekts. Quelltext: dieses Repository, `xbox`. Es enthält keinen Code, keine Schlüssel und kein BIOS von Microsoft
+  und kein Spiel und hat mit Microsoft nichts zu tun. `xbox/DejaVuSans.ttf` ist **DejaVu Sans** (Bitstream-Vera- und Arev-Lizenz, Änderungen von DejaVu
+  gemeinfrei), unverändert, von dejavu-fonts.github.io, Lizenz in `xbox/FONT.TXT`, auch auf jeder Disc; sie kommt auf Discs, deren Programme eine Schrift suchen, die der Spieler nicht hat.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
 - **PureReality**: `purereality/` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `purereality`) mit eigener Musik (CC0)
@@ -225,7 +231,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `threedo/1ST_READ.BIN`, `xbox/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

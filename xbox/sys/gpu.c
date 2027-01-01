@@ -23,7 +23,8 @@ static int copying;                                 /* what is drawn now only co
 static void note(u32 a) { if (gpu_drew(a)) return; drew[drew_n++ & 7] = a | 1; }
 static void remember(u32 a) { if (screenlike) scene_at = content = a; note(a); }
 static void begin(void) { scene_used = 0; scene_at = content = copied = ~0u; copying = 0; blended = 0; epoch = 0; layer = 1; dirty_state = 1; }
-static void finish(void) { if (!scene_used) return; shown_ = copied != ~0u ? copied : content; draw_show(1); nv_stats.shown++; begin(); }
+static u32 tick;                                    /* textures are looked at once per picture, and those of this one stay where they are */
+static void finish(void) { if (!scene_used) return; tick++; shown_ = copied != ~0u ? copied : content; draw_show(1); nv_stats.shown++; begin(); }
 void gpu_flip(u32 a) { if (scene_used && (a == ~0u || a == target || a == scene_at)) finish(); }       /* the picture before this one may become visible while this one is drawn: then nothing ends */
 int gpu_open(void) { return scene_used; }
 void gpu_finish(void) { finish(); }
@@ -41,7 +42,7 @@ static void surface(int drawing) {
 
 /* ---- textures: into 16 bits, no larger than 512 points a side, 1024 for pictures that lie in lines; while space is short 256 */
 #define TEXTURES 512
-static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha; u32 used; int w, h; } tex[TEXTURES]; static u32 tick; static int tex_n;
+static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha; u32 used; int w, h; } tex[TEXTURES]; static int tex_n;
 /* Did a picture change? 256 words of it are looked at. What the Dreamcast packed meanwhile (mem_stamp) stays packed if it was seen before */
 static u32 part(u32 a, u32 n, u32 step) {
 	static struct { u32 a, n, step, stamp, sum; } seen[1024]; u32 st = mem_stamp(a), h = (a >> 7 ^ a >> 16 ^ n >> 5) & 1023, s = 0; if (st && seen[h].stamp == st && seen[h].a == a && seen[h].n == n && seen[h].step == step) return seen[h].sum;
@@ -348,7 +349,7 @@ static void clear_(u32 what) {
 }
 
 void gpu_reset(void) { memset(R, 0, sizeof R); for (int i = 0; i < 16; i++) { attr[i][0] = attr[i][1] = attr[i][2] = 0; attr[i][3] = 1; } for (int i = 0; i < 136; i++) vsh_changed(i); for (int i = 0; i < 4; i++) attr[3][i] = 1; F(0x398) = 16777215.f; memset(drew, 0, sizeof drew); for (int i = 0; i < tex_n; i++) if (tex[i].id >= 0) draw_free(tex[i].id); tex_n = 0; z_known = 0; target = 0; shown_ = ~0u; screenlike = 0; base_colour = 0; draw_show(0); begin(); index_n = inline_n = imm_n = prim = 0; }
-void gpu_tick(void) { tick++; }
+void gpu_tick(void) { if (!scene_used) tick++; }
 static void set_f(int a, int k, u32 v) { memcpy(&attr[a][k], &v, 4); }
 void gpu_method(u32 m, u32 v) {
 	R[m >> 2] = v;

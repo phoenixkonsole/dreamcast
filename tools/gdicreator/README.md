@@ -28,6 +28,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
 | [3DO](#3do) | homebrew, demos and your own discs of the 3DO: one, several, or a folder |
+| [Xbox](#xbox) | experiment: homebrew and small programs of the first Xbox: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -545,6 +546,21 @@ python tools/gdicreator/gdicreator.py FOLDER --threedo OUTPUT --gdi --maps "Titl
 
 After changes: `make -C threedo creator`.
 
+### Xbox
+
+An experiment: an emulator for the first Xbox, without a BIOS. Small homebrew runs. Of eight games of the Xbox Live Arcade disc one gets into play, with one or two
+pictures a second; the others stop at a menu, a loading picture or the start. What was tried, in Flycast only, is in [xbox/README.md](../../xbox/README.md) (German).
+
+Give it a disc image (`.iso`, `.xiso`), a folder with a `default.xbe`, a single `.xbe`, a ZIP with one of these, or a folder full of them. With more than one the disc
+starts with a list. Of the disc of Xbox Live Arcade each game becomes an entry of its own. Programs that look for the font Arial Unicode and do not have it get DejaVu Sans.
+Only pass on discs with programs that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_IMAGE --xbox OUTPUT --gdi --cdi
+```
+
+After changes: `make -C xbox creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -729,6 +745,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
 | [3DO](#3do-1) | Homebrew, Demos und deine eigenen Discs für das 3DO: eine, mehrere oder ein Ordner |
+| [Xbox](#xbox-1) | Experiment: Homebrew und kleine Programme für die erste Xbox: eines, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -1256,6 +1273,21 @@ python tools/gdicreator/gdicreator.py ORDNER --threedo ZIEL --gdi --maps "Titel 
 ```
 
 Nach Änderungen: `make -C threedo creator`.
+
+### Xbox
+
+Ein Experiment: ein Emulator für die erste Xbox, ohne BIOS. Kleine Homebrew läuft. Von acht Spielen der Disc von Xbox Live Arcade kommt eines ins laufende Spiel, mit ein
+bis zwei Bildern in der Sekunde; die anderen bleiben bei Menü, Ladebild oder Start stehen. Was probiert ist, nur in Flycast, steht in [xbox/README.md](../../xbox/README.md).
+
+Gib ihm ein Disc-Image (`.iso`, `.xiso`), einen Ordner mit einer `default.xbe`, eine einzelne `.xbe`, eine ZIP-Datei mit einem davon oder einen Ordner voller solcher Dateien. Bei
+mehreren beginnt die Disc mit einer Liste. Aus der Disc von Xbox Live Arcade wird jedes Spiel ein eigener Eintrag. Programme, die die Schrift Arial Unicode suchen und nicht
+haben, bekommen DejaVu Sans. Gib nur Discs mit Programmen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_IMAGE --xbox ZIEL --gdi --cdi
+```
+
+Nach Änderungen: `make -C xbox creator`.
 
 ### Sodium Nights
 

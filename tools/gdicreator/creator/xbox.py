@@ -303,6 +303,7 @@ def build(source: str, target: str, formats=("gdi", "cdi"), maps=None, progress=
             names.append("%s|%s\n" % (name, t.name))
             line(tr("Xbox program: {}", t.name))
         files["GAMES.LST"] = "".join(names).encode("latin-1")
+        files["FONT.TXT"] = os.path.join(FOLDER, "FONT.TXT")      # the licence of the font that convert() may add
         with open(os.path.join(FOLDER, "1ST_READ.BIN"), "rb") as f:
             program = f.read()
         with open(os.path.join(FOLDER, "IP.BIN"), "rb") as f:

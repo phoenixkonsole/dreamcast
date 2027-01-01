@@ -113,6 +113,7 @@ def test_free_font(tmp_path):
     assert os.path.basename(os.path.dirname(made)) == "Xbox_A_GDI"
     with open(os.path.join(xbox.FOLDER, "DejaVuSans.ttf"), "rb") as f:
         assert tree(disc(made)["GAME001.XIS"][1])["media/arialuni.ttf"] == f.read()
+    assert b"Bitstream" in disc(made)["FONT.TXT"][1]
 
 
 def test_chosen_titles(folder, tmp_path):

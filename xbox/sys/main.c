@@ -48,9 +48,9 @@ int disc_read(u64 at, void *to, u32 n) {
 }
 
 /* ---- time */
-static u64 zero_time;
+static u64 zero_time; static u32 rested;            /* rested: how long all threads waited since something was drawn */
 u64 now_us(void) { return timer_us_gettime64() - zero_time; }
-void idle_us(u32 us) { if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
+void idle_us(u32 us) { rested += us; if (us >= 1000) thd_sleep(us / 1000); else { u64 e = timer_us_gettime64() + us; while (timer_us_gettime64() < e) ; } }
 static void often(irq_t c, irq_context_t *x, void *a) { (void)c; (void)x; (void)a; timer_clear(TMU1); cpu.look = 1; }
 
 /* ---- controllers. Start with Y is Back, with X the white button, with B the black one; Start alone counts when it is let go */
@@ -109,7 +109,8 @@ static void stats(void) {
 #endif
 static void frame(void) {
 	u64 t = now_us(); if (t < next_pic) return; next_pic += 16683; if (next_pic < t) next_pic = t + 16683; fields++; hw_vblank();
-	static u64 idle; static u32 words; if (gpu_open()) { if (!idle || words != nv_stats.words) idle = t; words = nv_stats.words; if (t - idle > 100000) { gpu_finish(); idle = 0; } } else idle = 0; gpu_tick();
+	/* a program that never says that its picture is complete: then it is when nothing came for a while. Not earlier, for a slow one would be seen in parts */
+	static u64 idle; static u32 words; if (gpu_open()) { if (!idle || words != nv_stats.words) { idle = t; rested = 0; } words = nv_stats.words; if (t - idle > (rested > 50000 ? 100000 : 3000000)) { gpu_finish(); idle = 0; } } else idle = 0; gpu_tick();
 	u32 a = nv_screen() ? nv_screen() : screen.address & 0x03FFFFFF; if (a && !gpu_drew(a) && fields % 3 == 0) draw_memory(a, screen.pitch ? screen.pitch : 2560, screen.pitch >= 2560 ? 4 : 2, screen.w ? screen.w : 640, screen.h ? screen.h : 480, 0);
 	pads(); if (ask_menu) { ask_menu = 0; menu(); }
 #ifdef STATS
