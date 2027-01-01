@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, crazytaxi3, descent3, dullsville, image, ja, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -179,6 +179,9 @@ def run():
         with open(os.path.join(tmp, "test.pce"), "wb") as f:
             f.write(bytes(8192))
         assert len(pcecd.build("", os.path.join(tmp, "pcecd"))) == len(pcecd.build(os.path.join(tmp, "test.pce"), os.path.join(tmp, "pcecd"))) == 2
+        with open(os.path.join(tmp, "test.md"), "wb") as f:
+            f.write((bytes(256) + b"SEGA MEGA DRIVE ").ljust(8192, b"\0"))
+        assert len(megadrive.build(os.path.join(tmp, "test.md"), os.path.join(tmp, "megadrive"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image

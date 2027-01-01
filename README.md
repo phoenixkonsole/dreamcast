@@ -47,6 +47,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
 | [Neo Geo](neogeo/README.md) | Emulator ohne BIOS für Discs des Neo Geo CD und für Module (AES/MVS), mit Recompiler; mehrere Spiele auf einer Disc, Disc-Wechsel |
 | [PC Engine CD](pcecd/README.md) | Emulator für CDs und HuCards der PC Engine, ohne BIOS und System Card, mit Recompiler, CD-Wechsel und Spielständen; beliebig viele Spiele auf einer Disc |
+| [Mega Drive, Mega CD und 32X](megadrive/README.md) | Emulator für Module und Discs ohne BIOS, mit Recompilern für alle vier Prozessoren und Disc-Wechsel und Spielständen im Menü; das 32X läuft mit gedrosselten Prozessoren |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |

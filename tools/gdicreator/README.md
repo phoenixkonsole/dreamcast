@@ -22,6 +22,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Sega Saturn](#sega-saturn) | an image of your own Saturn disc, or none, for original Saturn CDs |
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
+| [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
@@ -409,6 +410,30 @@ python tools/gdicreator/gdicreator.py --pcecd OUTPUT --cdi
 
 After changes: `make -C pcecd creator`.
 
+### Mega Drive, Mega CD and 32X
+
+An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD (Sega CD) and the CD 32X, without a BIOS or firmware of
+the consoles. Give it one game or a folder with as many as you like: `.md`, `.gen`, `.bin`, `.smd`, `.32x`, also in ZIP files, and discs as
+CUE with BIN or WAV, CCD with IMG, or ISO. With more than one game the disc starts with a list. Music tracks stay music tracks; choose the CUE
+or CCD for that.
+
+**Changing discs:** L + R + Start opens the menu, "Change the disc" lists the other discs on your Dreamcast disc. The game notices an open lid and
+then the new disc, as on the console. Put all discs of a game into one folder.
+
+**Saved states:** "Save the state" and "Load the state" in the same menu, three places for each game, for all four systems. They stay until you
+switch off or start another game. Small ones, which most Mega Drive games have, also go to the memory card.
+
+Mega Drive games run at full speed with very few exceptions. For the **32X** the Dreamcast is not strong enough for everything: it shows fewer
+pictures, and then the two SH-2 get less to do than on the console. What was tried and how fast it was, in Flycast only and never on a real
+console, is in [megadrive/README.md](../../megadrive/README.md) (German). Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_GAME --megadrive OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --megadrive OUTPUT --cdi --maps "MD/Title 1,CD/Title 2"
+```
+
+After changes: `make -C megadrive creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -602,6 +627,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Sega Saturn](#sega-saturn-1) | das Image deiner eigenen Saturn-Disc oder keine, für originale Saturn-CDs |
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
+| [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
@@ -996,6 +1022,31 @@ python tools/gdicreator/gdicreator.py --pcecd ZIEL --cdi
 ```
 
 Nach Änderungen: `make -C pcecd creator`.
+
+### Mega Drive, Mega CD und 32X
+
+Ein Emulator für Module des Mega Drive und des 32X und für Discs des Mega CD (Sega CD) und des CD 32X, ohne BIOS oder Firmware der Konsolen.
+Gib ihm ein Spiel oder einen Ordner mit beliebig vielen: `.md`, `.gen`, `.bin`, `.smd`, `.32x`, auch in ZIP-Dateien, und Discs als CUE mit BIN
+oder WAV, CCD mit IMG oder ISO. Bei mehreren Spielen beginnt die Disc mit einer Liste. Musikspuren bleiben Musikspuren; wähle dafür die CUE
+oder die CCD.
+
+**Discs wechseln:** L + R + Start öffnet das Menü, „Disc wechseln“ zeigt die anderen Discs auf deiner Dreamcast-Disc. Das Spiel merkt einen
+offenen Deckel und danach die neue Disc, wie auf der Konsole. Lege dafür alle Discs eines Spiels in einen Ordner.
+
+**Spielstände an beliebiger Stelle:** „Stand sichern“ und „Stand laden“ im selben Menü, drei Plätze je Spiel, auf allen vier Systemen. Sie
+bleiben, bis du ausschaltest oder ein anderes Spiel startest. Kleine, wie sie die meisten Spiele des Mega Drive haben, kommen auch auf die Memory Card.
+
+Mega-Drive-Spiele laufen bis auf wenige Ausnahmen mit vollem Tempo. Für das **32X** ist die Dreamcast nicht in allem stark genug: Sie zeigt
+weniger Bilder, und danach bekommen die beiden SH-2 weniger zu tun als auf der Konsole. Was probiert wurde und wie schnell es war, nur in
+Flycast und nie auf einer echten Konsole, steht in [megadrive/README.md](../../megadrive/README.md). Gib nur Discs mit Spielen weiter, die du
+weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_SPIEL --megadrive ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --megadrive ZIEL --cdi --maps "MD/Titel 1,CD/Titel 2"
+```
+
+Nach Änderungen: `make -C megadrive creator`.
 
 ### Nintendon't
 
