@@ -60,6 +60,8 @@ static inline void se(se_t *e, unsigned op) { if (e->n < SE_CODE) e->code[e->n++
 #define S_CLRT()        se(e, 0x0008)
 #define S_ROTL(n)       se(e, 0x4004 | (n) << 8)
 #define S_ROTR(n)       se(e, 0x4005 | (n) << 8)
+#define S_ROTCL(n)      se(e, 0x4024 | (n) << 8)
+#define S_ROTCR(n)      se(e, 0x4025 | (n) << 8)
 #define S_SHLL2(n)      se(e, 0x4008 | (n) << 8)
 #define S_SHLR2(n)      se(e, 0x4009 | (n) << 8)
 #define S_SHLL8(n)      se(e, 0x4018 | (n) << 8)

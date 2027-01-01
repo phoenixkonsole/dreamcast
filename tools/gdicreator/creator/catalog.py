@@ -151,6 +151,12 @@ ENTRIES = (
           "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
           "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.",
           0, "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso", "Games"),
+    Entry("cd32", "Amiga CD32", SYSTEM, "Amiga CDs and freeware on the Dreamcast",
+          "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
+          "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 99 of them. "
+          "You can change the CD while a program runs, also for a real one, and save its state until you switch off. Not every program runs.",
+          0, "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program", "CDs", bare=True,
+          alone="No image: open the lid and put in a CD of the CD32"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
