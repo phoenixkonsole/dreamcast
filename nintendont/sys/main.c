@@ -314,7 +314,7 @@ static void profile(void) {
 	{ static u16 at[1024]; for (int i = 0; i < 0x4000; i++) if (rhits[i]) { int b = rsp_jit_block(rsp_at + i * 16 + 15); if (b >= 0) at[b >> 2] += rhits[i]; }
 	for (int i = 0; i < 1024; i++) if (at[i] * 300 > hits_all) printf("PROF rspblock %03x %d %08lx\n", i * 4, at[i], (unsigned long)spmem[1024 + i]); }
 	for (int i = 0; i < 0x10000; i++) if (hits[i] * 8000 > hits_all) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 14; k++) { int m = 0, n; for (int i = 0; i < 10000; i++) if (jhits[i] > jhits[m]) m = i; if (!jhits[m]) break; u32 a = jit_block(m, &n); printf("PROF block %08lx %d words %d:", (unsigned long)a, jhits[m], n); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)RAM32((a & 0x7FFFFF) + i * 4)); printf("\n"); jhits[m] = 0; }
+	for (int k = 0; k < 14; k++) { int m = 0, n; for (int i = 0; i < 10000; i++) if (jhits[i] > jhits[m]) m = i; if (!jhits[m]) break; u32 a = jit_block(m, &n); printf("PROF block %08lx %d words %d:", (unsigned long)a, jhits[m], n); for (int i = 0; i < 24; i++) printf(" %08lx", (unsigned long)RAM32((mem_code(a) & 0x7FFFFC) + i * 4)); printf("\n"); jhits[m] = 0; }
 	for (int i = 0; i < 64; i++) if (callers[i].n > 8) printf("CALLER %08lx %d\n", (unsigned long)callers[i].pr, callers[i].n);
 	printf("PROF end\n");
 }

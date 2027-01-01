@@ -21,8 +21,7 @@ static u32 ri[8], rdreg[16];
 static u32 flash_status[2]; static int flash_mode; static u32 flash_at; static u8 flash_page[128];
 typedef struct { u32 mask, hi, lo[2]; } Tlb; static Tlb tlb[32];
 struct mem_seen mem_seen[64];                       /* what was translated last */
-#define seen mem_seen
-static struct mem_seen wrote[64];                     /* the same for pages that may be written to */
+static struct { u32 page, frame; int write; } far_seen;      /* and the last one that is not memory: page is a MEM_TAG */
 
 /* ---- interrupts */
 static void mi_update(void) {
@@ -48,22 +47,30 @@ static u32 found(int i, u32 a, u32 *lo) {           /* where entry i has this ad
 u32 mem_phys(u32 a, int write) {
 	if ((a & 0xC0000000) == 0x80000000) return a & 0x1FFFFFFF;
 	u32 h = MEM_SEEN(a), lo;
-	if (write && wrote[h].page == (a >> 12 | 0x100000)) return wrote[h].frame | (a & 4095);
-	if (!write && seen[h].page == (a >> 12 | 0x100000)) return seen[h].frame | (a & 4095);
+	const u32 tag = MEM_TAG(a); struct mem_seen *m = &mem_seen[h];
+	if ((write ? m->write : m->read) == tag) return m->frame | (a & 4095);
+	if (far_seen.page == tag && far_seen.write >= write) return far_seen.frame | (a & 4095);
 	for (int i = 0; i < 32; i++) {
 		u32 p = found(i, a, &lo); if (p == ~0u) continue;
 		if (!(lo & 2)) return miss(a, write ? 3 : 2, 0);
 		if (write && !(lo & 4)) return miss(a, 1, 0);
-		seen[h].page = a >> 12 | 0x100000; seen[h].frame = p & ~4095u; if (write) wrote[h] = seen[h];
+		if (p >= rdram_size) { far_seen.page = tag; far_seen.frame = p & ~4095u; far_seen.write = write; return p; }
+		m->read = tag; m->write = write ? tag : 0; m->frame = p & ~4095u; m->host = (u32)(uintptr_t)rdram + m->frame - (a & ~4095u);
 		return p;
 	}
 	return miss(a, write ? 3 : 2, 1);
+}
+u32 mem_look(u32 a, int write) {                    /* the same without consequences: ~0 when it is not memory */
+	if ((a & 0xC0000000) == 0x80000000) { a &= 0x1FFFFFFF; return a < rdram_size ? a : ~0u; }
+	const struct mem_seen *m = &mem_seen[MEM_SEEN(a)]; u32 lo; if ((write ? m->write : m->read) == MEM_TAG(a)) return m->frame | (a & 4095);
+	for (int i = 0; i < 32; i++) { u32 p = found(i, a, &lo); if (p != ~0u) return (lo & 2) && (!write || lo & 4) && p < rdram_size ? p : ~0u; }
+	return ~0u;
 }
 /* Programs at translated addresses. What was made from a page stays when its entry is replaced by another one: a real N64
  * would only stop to put the same one in again. When it comes back from somewhere else, what was made from it goes. When
  * something else is loaded to its place that goes too, as always; new translations are only made from what the TLB has now */
 static struct { u32 page, place; } last[16]; static u32 code_page[2048];      /* last: what the TLB has now, by the page */ static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
-static void tlb_forget(void) { memset(seen, 0, sizeof seen); memset(wrote, 0, sizeof wrote); memset(last, 0, sizeof last); }
+static void tlb_forget(void) { memset(mem_seen, 0, sizeof mem_seen); far_seen.page = 0; memset(last, 0, sizeof last); }
 /* Each page can be at four places of the list: programs with pages at 0x7000A000 and 0x7F00A000 would lose one for the other all the time */
 #define CODE_SET(a) (((a) >> 12) * 0x9E3779B1u >> 23 << 2)
 static u32 *code_seen(u32 a) { u32 *c = &code_page[CODE_SET(a)]; for (int w = 0; w < 4; w++) if (c[w] && !((c[w] ^ a) >> 12)) return &c[w]; return NULL; }

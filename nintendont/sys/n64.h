@@ -75,8 +75,11 @@ void mem_poll(u32 at, u32 v, int timed);           /* a register of a device or 
 void mem_write(u32 a, u32 v, int size);
 int mem_fault(void);                        /* the last access had no translation: exception is taken */
 u32 mem_fetch(u32 a);
-extern struct mem_seen { u32 page, frame; } mem_seen[64];   /* page: number | 0x100000 */
-#define MEM_SEEN(a) (((a) >> 12 ^ (a) >> 19) & 63)     /* some have many pages with 1 MB between them. jit_quick does the same */
+/* Pages of memory that were translated last. read, write: MEM_TAG of the page, when that is allowed; at + host is where it is, at & 4095 | frame on the N64 */
+u32 mem_look(u32 a, int write); int unpack_known(u32 (*code)(u32), u32 pc); void unpack_go(void);      /* unpack.c */
+extern struct mem_seen { u32 read, write, host, frame; } mem_seen[64];
+#define MEM_TAG(a) (~((a) >> 12))
+#define MEM_SEEN(a) (((a) >> 12 ^ (a) >> 20) & 63)     /* some have many pages with 1 MB between them. jit_asm.S does the same */
 u32 cpu_float(int n);
 u32 mem_code(u32 pc);                      /* where this instruction and the next one are in rdram, or ~0; no exception */
 extern void (*cpu_moved)(u32 frame);       /* the 4 KB at this place are no longer the program they were */

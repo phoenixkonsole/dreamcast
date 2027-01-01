@@ -16,7 +16,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick), S(jit_near), S(jit_up), S(jit_down), S(jit_round)
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick), S(jit_get8), S(jit_get16), S(jit_get32), S(jit_put8), S(jit_put16), S(jit_put32), S(jit_near), S(jit_up), S(jit_down), S(jit_round)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -263,24 +263,21 @@ S(jit_quick):
 1:	mov #-12,r1
 	shld r1,r0
 	mov r0,r7               /* the page */
-	mov #-7,r1
-	shld r1,r0              /* MEM_SEEN */
+	shlr8 r0                /* MEM_SEEN */
 	xor r7,r0
 	and #63,r0
 	shll2 r0
 	mov.l q_seen,r2
-	shll r0
+	shll2 r0
 	add r0,r2
-	mov #16,r1
-	shll16 r1
-	mov.l @r2+,r0
-	or r1,r7
+	mov.l @r2,r0
+	not r7,r7
 	cmp/eq r0,r7
 	bf.s 9f
 	mov r4,r0
 	mov.w q_4095,r1
 	and r1,r0
-	mov.l @r2,r1
+	mov.l @(12,r2),r1
 	or r1,r0
 2:	mov.l q_size,r1
 	mov.l @r1,r1
@@ -315,6 +312,195 @@ q_seen:	.long S(mem_seen)
 q_size:	.long S(rdram_size)
 q_rdram: .long S(rdram)
 q_load:	.long S(jit_load)
+
+/* The same where many addresses go through the TLB. r0: address and what was read, r2: what is written; only r0 to r2 change, in C as
+ * well. mem_seen has the page; otherwise it may be memory without the TLB */
+	.macro PAGE field
+	cmp/pz r0
+	bf 9f
+2:	mov r0,r1
+	mov.l r4,@-r15
+	shlr8 r1
+	mov r0,r4
+	shlr2 r1
+	shlr2 r1                /* the page */
+	mov r1,r2
+	shlr8 r2
+	mov r1,r0
+	xor r2,r0
+	and #63,r0
+	mov.l 7f,r2
+	shll2 r0
+	shll2 r0
+	not r1,r1
+	add r0,r2
+	mov.l @(\field,r2),r0
+	cmp/eq r0,r1
+	bf 8f
+	mov.l @(8,r2),r0
+	.endm
+	.macro DIRECT                   /* r0: where 0x80000000 to 0xBFFFFFFF is */
+9:	mov r0,r1
+	shll r1
+	shll r1
+	mov.l 5f,r2
+	bt 2b
+	shll r1
+	mov.l @r2,r2
+	shlr2 r1
+	shlr r1
+	cmp/hs r2,r1
+	mov.l 6f,r2
+	bt 2b
+	mov.l @r2,r0
+	add r1,r0
+	.endm
+	.macro POOL
+	.align 2
+7:	.long S(mem_seen)
+5:	.long S(rdram_size)
+6:	.long S(rdram)
+	.endm
+	.align 5
+S(jit_get32):
+	PAGE 0
+	mov.l @(r0,r4),r0
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	rts
+	mov.l @r0,r0
+8:	bra slow_get
+	mov #2,r1
+	POOL
+	.align 5
+S(jit_put32):
+	lds r2,fpul
+	PAGE 4
+	sts fpul,r1
+	mov.l r1,@(r0,r4)
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	sts fpul,r1
+	rts
+	mov.l r1,@r0
+8:	bra slow_put
+	mov #2,r1
+	POOL
+	.align 5
+S(jit_get8):
+	PAGE 0
+	add r4,r0
+	xor #3,r0
+	mov.b @r0,r0
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	xor #3,r0
+	rts
+	mov.b @r0,r0
+8:	bra slow_get
+	mov #0,r1
+	POOL
+	.align 5
+S(jit_get16):
+	PAGE 0
+	add r4,r0
+	xor #2,r0
+	mov.w @r0,r0
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	xor #2,r0
+	rts
+	mov.w @r0,r0
+8:	bra slow_get
+	mov #1,r1
+	POOL
+	.align 5
+S(jit_put8):
+	lds r2,fpul
+	PAGE 4
+	add r4,r0
+	sts fpul,r1
+	xor #3,r0
+	mov.b r1,@r0
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	sts fpul,r1
+	xor #3,r0
+	rts
+	mov.b r1,@r0
+8:	bra slow_put
+	mov #0,r1
+	POOL
+	.align 5
+S(jit_put16):
+	lds r2,fpul
+	PAGE 4
+	add r4,r0
+	sts fpul,r1
+	xor #2,r0
+	mov.w r1,@r0
+	rts
+	mov.l @r15+,r4
+	DIRECT
+	sts fpul,r1
+	xor #2,r0
+	rts
+	mov.w r1,@r0
+8:	bra slow_put
+	mov #1,r1
+	POOL
+slow_put:
+	mov.l g_put,r2
+	bra slow
+	nop
+slow_get:
+	mov.l g_get,r2
+slow:	sts.l pr,@-r15
+	mov.l r5,@-r15
+	mov.l r6,@-r15
+	mov.l r7,@-r15
+	sts.l mach,@-r15
+	sts.l macl,@-r15
+	fmov.s fr4,@-r15
+	fmov.s fr5,@-r15
+	fmov.s fr6,@-r15
+	fmov.s fr7,@-r15
+	fmov.s fr8,@-r15
+	fmov.s fr9,@-r15
+	fmov.s fr10,@-r15
+	fmov.s fr11,@-r15
+	mov r1,r5               /* jit_load(at, size), or jit_store(at, value, size) */
+	mov.l g_get,r0
+	cmp/eq r0,r2
+	bt 3f
+	mov r1,r6
+	sts fpul,r5
+3:	bsr S(jit_call)
+	nop
+	fmov.s @r15+,fr11
+	fmov.s @r15+,fr10
+	fmov.s @r15+,fr9
+	fmov.s @r15+,fr8
+	fmov.s @r15+,fr7
+	fmov.s @r15+,fr6
+	fmov.s @r15+,fr5
+	fmov.s @r15+,fr4
+	lds.l @r15+,macl
+	lds.l @r15+,mach
+	mov.l @r15+,r7
+	mov.l @r15+,r6
+	mov.l @r15+,r5
+	lds.l @r15+,pr
+	rts
+	mov.l @r15+,r4
+	.align 2
+g_get:	.long S(jit_load)
+g_put:	.long S(jit_store)
 
 /* An access to memory that is not there. The handler of the exception has set the program counter to here and has
  * left everything as it was. The access is done in C, then it goes on behind it. */

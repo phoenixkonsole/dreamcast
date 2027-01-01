@@ -138,6 +138,13 @@ static void small(int n) {                          /* takes away what the fault
 	quiet = 1; for (int round = 0; round < 3; round++) for (int k = 0; k < nc - 2 + 0x300; k++) { u32 *p = (u32 *)(before + (k < nc - 2 ? START + k * 4 : 0x1000 + (k - nc + 2) * 4)), v = *p; if (!v || v == (31 << 21 | 8)) continue; *p = 0; if (!both(n)) *p = v; }
 	quiet = 0; puts("small:"); both(n); for (int i = 0; i < nc; i++) code[i] = RAM32(START + i * 4);
 }
+/* With a third argument: two of the registers for addresses go through the TLB, by pages that lie in another order and perhaps 1 MB apart */
+static void mapped(int n) {
+	static const u32 at[4] = { 0x70008000, 0x7F108000, 0x00408000, 0xC0008000 }; const u32 keep[3] = { cpu.cop0[2], cpu.cop0[3], cpu.cop0[5] }, hi = cpu.cop0[C0_HI]; const u32 v = at[n % 4];
+	for (int i = 0; i < 2; i++) { cpu.cop0[C0_HI] = v + i * 0x2000; cpu.cop0[2] = (8 + i * 2) << 6 | 7; cpu.cop0[3] = (9 + i * 2) << 6 | 7; cpu.cop0[5] = 0; tlb_write(i); }
+	cpu.cop0[2] = keep[0]; cpu.cop0[3] = keep[1]; cpu.cop0[5] = keep[2]; cpu.cop0[C0_HI] = hi;
+	cpu.lo[20] = v + 0x1000; cpu.hi[20] = (s32)v >> 31; if (n % 4) { cpu.lo[22] = v + (n % 3 ? 0x1040 : 0x1FC0); cpu.hi[22] = (s32)v >> 31; }
+}
 int main(int argc, char **argv) { jit_scratch = 0;
 	int first = argc > 1 ? atoi(argv[1]) : 1, many = argc > 2 ? atoi(argv[2]) : 2000, bad = 0; talk = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
@@ -153,6 +160,7 @@ int main(int argc, char **argv) { jit_scratch = 0;
 		memcpy(rdram + START, code, nc * 4);
 		for (int i = 1; i < 32; i++) { u32 v = rnd(4) ? rnd(65536) << 16 | rnd(65536) : rnd(10); cpu.lo[i] = v; cpu.hi[i] = wide && n % 2 ? rnd(65536) << 16 | rnd(65536) : (u32)((s32)v >> 31); FPR(cpu, i).s = (float)rnd(20000) / 16 - 600; }
 		cpu.lo[20] = 0x80009000; cpu.lo[21] = 0xA0009800; cpu.lo[22] = n % 4 == 0 ? 0xA4000400 : 0x80009040; cpu.lo[29] = 0x8000A000; cpu.hi[20] = cpu.hi[21] = cpu.hi[22] = cpu.hi[29] = ~0u;
+		if (argc > 3) mapped(n);
 		cpu.wide = wide && n % 2; jit_table_set();
 		cpu.pc = 0x80000000 + START; cpu.npc = cpu.pc + 4; c0 = cpu; memcpy(before, rdram, sizeof before);
 		int e = both(n);

@@ -21,7 +21,7 @@
 #include "jit.h"
 
 void jit_enter(const void *code);
-extern u8 jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[], jit_near[], jit_up[], jit_down[], jit_round[];
+extern u8 jit_get8[], jit_get16[], jit_get32[], jit_put8[], jit_put16[], jit_put32[], jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[], jit_near[], jit_up[], jit_down[], jit_round[];
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
@@ -677,7 +677,7 @@ extern int fault_code; extern u32 fault_vector;
 static int failed; int jit_failed(u32 pc, int slot) { failed = 0; cpu_exception(fault_code, pc, slot, fault_vector); return 1; }
 u32 jit_load(u32 at, int size) {
 	const struct mem_seen *m = &mem_seen[MEM_SEEN(at)];
-	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; at = m->frame | (at & 4095); return size == 2 ? RAM32(at & ~3u) : size ? RAM16(at & ~1u) : RAM8(at); }
+	if (m->read == MEM_TAG(at)) { failed = 0; at = m->frame | (at & 4095); return size == 2 ? RAM32(at & ~3u) : size ? RAM16(at & ~1u) : RAM8(at); }
 	u32 v = mem_read(at, size); failed = mem_fault(); return v; }
 /* four bytes at any address: what lwl and lwr, or swl and swr, do together */
 u32 jit_load_any(u32 at) {
@@ -694,7 +694,7 @@ void jit_store(u32 at, u32 v, int size) { mem_write(at, v, size); failed = mem_f
 /* the same for a double in two registers of the FPU, the lower half first */
 void jit_load_two(u32 at, u32 *to) {
 	const struct mem_seen *m = &mem_seen[MEM_SEEN(at)]; u32 h;
-	if (m->page == (at >> 12 | 0x100000) && m->frame < rdram_size) { failed = 0; const u32 *p = &RAM32(m->frame | (at & 4088)); h = p[0]; to[0] = p[1]; to[1] = h; return; }
+	if (m->read == MEM_TAG(at)) { failed = 0; const u32 *p = &RAM32(m->frame | (at & 4088)); h = p[0]; to[0] = p[1]; to[1] = h; return; }
 	h = mem_read(at & ~7u, 2); failed = mem_fault(); if (failed) return; u32 l = mem_read((at & ~7u) + 4, 2); failed = mem_fault(); if (!failed) to[0] = l, to[1] = h; }
 void jit_store_two(u32 at, const u32 *from) { mem_write(at & ~7u, from[1], 2); failed = mem_fault(); if (!failed) { mem_write((at & ~7u) + 4, from[0], 2); failed = mem_fault(); } }
 static void check_failed(int i) {                   /* only where addresses are translated. r0 stays */
@@ -783,10 +783,21 @@ static int slow_access(int i, int rs, s32 imm) {    /* does this one go through 
 	if (ins[i].slot) return 1;
 	q.cycles -= cpi; ask_direct(rs, ins[i].pc); q.cycles += cpi; return 0;
 }
+/* Where the TLB is used there is a quick way that needs only r0 to r2: all others stay where they are (jit_asm.S). The address comes in r0,
+ * what is stored in r2, what was read is in r0 */
+static int quick_way(int rs, s32 imm) { u32 at; return use_tlb && (!mem_const(rs, imm, &at) || at < 0x80000000 || at >= 0xC0000000); }
+static void quick_call(int i, int rs, s32 imm, int size, int put) {
+	static u8 *const way[6] = { jit_get8, jit_get16, jit_get32, jit_put8, jit_put16, jit_put32 }; u32 at; base_reg = -1;
+	if (mem_const(rs, imm, &at)) constant(at, 0);
+	else if (imm >= -128 && imm < 128) { int b = use(rs, 0); if (b) MOV(b, 0); if (imm) ADDI(imm, 0); }
+	else { int b = use(rs, 1); constant(imm, 0); ADD(b, 0); }
+	constant((u32)(uintptr_t)way[size + put * 3], 1); E(0x410B); NOP(); t_reg = base_reg = -1; check_failed(i);
+}
 static void load(int i, int rt, int rs, s32 imm, int size, int is_signed) {      /* 1, 2, 4 bytes into a general register */
 	static const u8 flip[3] = { 3, 2, 0 };
 	if (slow_access(i, rs, imm)) {
-		save_low(); call_args(rs, imm); MOVI(size, 5); constant((u32)(uintptr_t)jit_quick, 0); E(0x400B); NOP(); after_call(); check_failed(i);
+		if (quick_way(rs, imm)) quick_call(i, rs, imm, size, 0);
+		else { save_low(); call_args(rs, imm); MOVI(size, 5); constant((u32)(uintptr_t)jit_quick, 0); E(0x400B); NOP(); after_call(); check_failed(i); }
 		if (!rt) return; int d = def(rt, 0);
 		if (size == 0) is_signed ? EXTSB(0, d) : EXTUB(0, d); else if (size == 1) is_signed ? EXTSW(0, d) : EXTUW(0, d); else if (d) MOV(0, d);
 		done(rt, d); return;
@@ -803,6 +814,7 @@ static void load(int i, int rt, int rs, s32 imm, int size, int is_signed) {     
 static void store(int i, int rt, int rs, s32 imm, int size) {
 	static const u8 flip[3] = { 3, 2, 0 }; u32 at;
 	if (slow_access(i, rs, imm)) {
+		if (quick_way(rs, imm)) { int h = use(rt, 2); if (h != 2) MOV(h, 2); quick_call(i, rs, imm, size, 1); return; }
 		save_low(); int c = mem_const(rs, imm, &at), h = use(rt, 2), b = c ? -1 : use(rs, 0);
 		if (h != 4) { if (!c && b != 4) MOV(b, 4); if (h != 5) MOV(h, 5); }
 		else { if (b == 5) { MOV(b, 0); b = 0; } MOV(h, 5); if (!c) MOV(b, 4); }
@@ -1203,6 +1215,10 @@ static void translate_(int i) {
 	case 49: case 57: {
 		int k = op >> 26;
 		if (slow_access(i, rs, imm)) {
+			if (quick_way(rs, imm)) {
+				if (k == 57) { int h = fuse(rt, 0); E(0xF01D | h << 8); E(0x025A); quick_call(i, rs, imm, 2, 1); return; }
+				quick_call(i, rs, imm, 2, 0); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
+			}
 			save_low(); if (k == 57) { int h = fuse(rt, 0); E(0xF01D | h << 8); } call_args(rs, imm);
 			if (k == 57) { E(0x055A); MOVI(2, 6); call_c(jit_store); after_call(); check_failed(i); return; }
 			MOVI(2, 5); constant((u32)(uintptr_t)jit_quick, 0); E(0x400B); NOP(); after_call(); check_failed(i); E(0x405A); int h = fdef(rt, 0); E(0xF00D | h << 8); fdone(rt, h); return;
@@ -1748,6 +1764,7 @@ static int slot_keeps_t(int i) {
 	for (u16 *p = from; p < o; p++) if (!keeps_t(*p)) { o = from; q = was; memcpy(bases, kept, sizeof kept); base_reg = kb; base_k = kk; t_reg = kt; nlit = kl; just = just_d = NULL; return 0; }
 	t_reg = -1; return 1;
 }
+static u32 unpack_code(u32 pc) { return is_code(pc) ? code_at(pc) : 0; }
 static u16 *build(u32 pc, Block *b) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
@@ -1788,6 +1805,7 @@ static u16 *build(u32 pc, Block *b) {
 	if (still) top = pc;
 	int tests = nins > 1 && is_back(ins[0].op) && !ins[1].op && (pc & 0xC0000000) == 0x80000000 && asks(pc + 4 + (u32)(s16)ins[0].op * 4);
 	if (!loop_pc && works[top >> 2 & 63] != top && (tests || top == pc ? tests || still : (top & 0xC0000000) == 0x80000000 && asks(top))) { constant(top, 4); call_c(jit_wait); after_call(); TST(0, 0); q_abort(); }
+	if (ins[0].op == 0x22500080 && unpack_known(unpack_code, pc)) { call_c(unpack_go); after_call(); }
 #endif
 	int fp = 0; for (int i = 0; i < nins; i++) fp |= ins[i].is & I_FPU;
 	if (fp && loop_pc) { may_fpu(pc); fp = 0; }
