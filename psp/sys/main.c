@@ -114,6 +114,16 @@ static void make_icon(void) {                       /* the four signs of its but
 		icon[y * 16 + x / 2] |= x & 1 ? c : c << 4;
 	}
 }
+/* KallistiOS gives a card a tenth of a second for its answer. While a page comes from the disc no answer can be taken, and that can last longer: the
+ * next block would then stop the whole machine, because the one before it still waits. So it gets three seconds (--wrap in the Makefile) */
+int __real_genwait_wait(void *o, const char *why, unsigned int ms);
+int __wrap_genwait_wait(void *o, const char *why, unsigned int ms) {
+	if (!ms || ms >= 3000 || strncmp(why, "vmu_", 4)) return __real_genwait_wait(o, why, ms); u64 t = now_us(); int r = __real_genwait_wait(o, why, 3000);
+#ifdef STATS
+	t = now_us() - t; if (t > 90000) printf("PSP the memory card took %u ms\n", (unsigned)(t / 1000));
+#endif
+	return r;
+}
 static maple_device_t *card_with(const char *file, void **b, int *n) {
 	maple_device_t *d, *first = NULL;
 	for (int i = 0; (d = maple_enum_type(i, MAPLE_FUNC_MEMCARD)); i++) { if (!first) first = d; if (b && vmufs_read(d, file, b, n) >= 0 && *b) return d; }

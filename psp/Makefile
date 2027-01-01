@@ -13,7 +13,7 @@ ELF  := $(OUT)/psp$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)
 $(ELF): $(OBJS)
-	kos-cc -Wl,--wrap=mmu_set_sq_addr -o $@ $^ -lm
+	kos-cc -Wl,--wrap=mmu_set_sq_addr,--wrap=genwait_wait -o $@ $^ -lm
 	@$(KOS_SIZE) $@ || true
 TEXT = '$(subst ',,$(DEFS))'
 # other options: everything once more
