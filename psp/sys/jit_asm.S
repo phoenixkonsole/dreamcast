@@ -144,7 +144,26 @@ a_mask:	.long ((1<<J_HASH)-1)<<3
 S(jit_divu):
 	tst r2,r2
 	bt 2f
-	mov #0,r3
+	mov r1,r0               /* both below 2^24: the FPU is exact, and three times as fast */
+	or r2,r0
+	shlr16 r0
+	shlr8 r0
+	tst r0,r0
+	bf 5f
+	lds r1,fpul
+	float fpul,fr0
+	lds r2,fpul
+	float fpul,fr1
+	fdiv fr1,fr0
+	ftrc fr0,fpul
+	sts fpul,r0
+	mul.l r0,r2
+	sts macl,r3
+	sub r3,r1
+	lds r0,macl
+	rts
+	lds r1,mach
+5:	mov #0,r3
 	div0u
 	.rept 32
 	rotcl r1

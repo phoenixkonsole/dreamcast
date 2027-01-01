@@ -68,30 +68,43 @@ u32 *sq_open(u32 to) {
 	to &= 0x1FFFFFFF; return (u32 *)(to >= 0x10000000 ? 0xE0200000 | (to & 0xFFFE0) : to >= 0x04000000 ? 0xE0800000 | (to & 0x7FFFE0) : 0xE0400000 | (to & 0x1FFFE0));
 }
 void sq_close(void) { sq_wait(); if (!sq_windows) sq_unlock(); }
-#define MEGS 26                                     /* 24 of memory, 2 for pictures */
-static u8 *store; static int store_n, store_used; static s8 meg[MEGS]; static u8 seen[2][MEGS]; static u8 pad_mem[16384] __attribute__((aligned(4096))); static int entries;
+#define PAGE 65536
+#define HERE 0x1EE                                  /* valid, 64 KB, may be written, cached, shared; has been written */
+u32 tlb_table[0x1000], tlb_rest; extern u32 tlb_gate[]; extern u8 tlb_fill[];      /* for each 64 KB of the PSP what the TLB gets, or 0: see tlb.S */
+static u8 *frame[256]; static int frames, frames_free;
 static const char *volatile stopped; static u32 stopped_at;
-static int meg_of(u32 a) { a &= 0x3FFFFFFF; return a - RAM_BASE < RAM_SIZE ? (int)((a - RAM_BASE) >> 20) : a - VRAM_BASE < VRAM_SIZE ? 24 + (int)((a - VRAM_BASE) >> 20) : -1; }
-int plat_touched(u32 at) { int m = meg_of(at); return m < 0 || meg[m] >= 0; }
+static int page_of(u32 a) { u32 b = a & 0x3FFFFFFF; return a < 0x80000000 && (b - RAM_BASE < RAM_SIZE || b - VRAM_BASE < VRAM_SIZE || b - PAD_BASE < 0x4000) ? (int)(b >> 16) : -1; }
+int plat_touched(u32 at) { int p = page_of(at); return p < 0 || tlb_table[p]; }
+/* The entries of the TLB may only be changed by a program that is not in the cache itself */
+static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { *e = 0; asm volatile("nop; nop; nop; nop; nop; nop; nop; nop"); }
+static void entries_off(int page) {                 /* -1: all those of the PSP */
+	int irq = irq_disable(); void (*off)(volatile u32 *) = (void (*)(volatile u32 *))(((u32)entry_off & 0x1FFFFFFF) | 0xA0000000);
+	for (int i = 0; i < 64; i++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + i * 256); u32 v = *e; if (v & 0x100 && v < 0x80000000 && (page < 0 || (v >> 16 & 0x3FFF) == (u32)page)) off(e); }
+	irq_restore(irq);
+}
+static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p += 8) if (p[0] | p[1] | p[2] | p[3] | p[4] | p[5] | p[6] | p[7]) return 0; return 1; }
+static u32 frame_get(void) {
+	/* all are in use: programs clear a lot of memory they do not need. What is empty goes back */
+	if (!frames_free) { for (int p = 0; p < 0x1000; p++) if (tlb_table[p]) { u8 *f = (u8 *)((tlb_table[p] & 0x1FFF0000) | 0x80000000); if (is_empty((u32 *)f)) { tlb_table[p] = 0; frame[frames_free++] = f; } } entries_off(-1); }
+	return frames_free ? ((u32)frame[--frames_free] & 0x1FFFFFFF) | HERE : 0;
+}
+static void frames_back(void) { for (int p = 0; p < 0x1000; p++) { if (tlb_table[p]) { frame[frames_free] = (u8 *)((tlb_table[p] & 0x1FFF0000) | 0x80000000); memset(frame[frames_free++], 0, PAGE); } tlb_table[p] = 0; } entries_off(-1); }
 static void stop_here(void) { in_menu = 0; fatal(stopped, (unsigned)stopped_at, (unsigned)cpu.pc, (unsigned)cpu.r[31]); }
 static void touched(irq_t code, irq_context_t *c, void *data) {
-	u32 a = *(volatile u32 *)0xFF00000C; int m = meg_of(a), high = a >> 30 & 1;
-	if (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) {
-		if (m >= 0 && a < 0x80000000 && !seen[high][m] && entries < 50) {
-			if (meg[m] < 0 && store_used < store_n) { meg[m] = store_used++; }
-			if (meg[m] >= 0) { mmu_page_map_static(a & ~0xFFFFFu, ((u32)store & 0x1FFFFFFF) + ((u32)meg[m] << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, true); seen[high][m] = 1; entries++; return; }
-			stopped = T("This program needs more memory than the Dreamcast has. (%08X)", "Dieses Programm braucht mehr Speicher, als die Dreamcast hat. (%08X)");
-		}
-		static u8 pads[2]; if ((a & 0x3FFFC000) == PAD_BASE && a < 0x80000000 && !pads[high] && entries < 47) { pads[high] = 1; for (int i = 0; i < 4; i++) { mmu_page_map_static((a & 0xFFFFC000) + i * 4096, ((u32)pad_mem & 0x1FFFFFFF) + i * 4096, PAGE_SIZE_4K, MMU_KERNEL_RDWR, true); entries++; } return; }
+	u32 a = *(volatile u32 *)0xFF00000C; int p = page_of(a);
+	if (p >= 0 && !tlb_table[p] && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE)) {
+		if ((tlb_table[p] = frame_get())) return;
+		stopped = T("This program needs more memory than the Dreamcast has. (%08X)", "Dieses Programm braucht mehr Speicher, als die Dreamcast hat. (%08X)");
 	}
 	dbgio_printf("PSP crash %x at %08lx pr %08lx, address %08lx, program at %08lx ra %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)a, (unsigned long)cpu.pc, (unsigned long)cpu.r[31]);
 	if (!stopped) stopped = T("The program reached for an address that does not exist: %08X (near %08X, %08X)", "Das Programm griff auf eine Adresse zu, die es nicht gibt: %08X (bei %08X, %08X)");
 	stopped_at = a; c->pc = (u32)stop_here; c->sr &= ~0x10000000; c->r[15] = (c->r[15] & ~7u) - 64;
 }
 static int memory_init(void) {
-	/* room for what is made later: changed files, lists of threads, textures on their way */
-	for (store_n = 12; store_n > 3; store_n--) { void *volatile spare = malloc(700 << 10); store = spare ? memalign(1 << 20, store_n << 20) : NULL; free(spare); if (store) break; }
-	if (!store) return 0; memset(store, 0, store_n << 20); memset(meg, -1, sizeof meg);
+	/* everything else has its place now: all that is left, but for the files the program changes, lists of its threads and the like */
+	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(700 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
+	frames_free = frames; if (frames <= 32) return 0;
+	{ u32 at; asm("stc vbr,%0" : "=r"(at)); u16 *p = (u16 *)(at + 0x400); if ((p[1] & 0xF000) != 0xA000) return 0; int d = (p[1] & 0xFFF) << 20 >> 20; tlb_rest = (u32)(p + 1) + 4 + d * 2; int irq = irq_disable(); memcpy(p, tlb_gate, 12); icache_sync_range((u32)p, 32); irq_restore(irq); }
 	/* see nintendont/sys/main.c: Flycast has an MMU only for a program with this name at this place, and empty tables */
 	static const u16 name[11] = { 'S', 'H', '-', '4', ' ', 'K', 'e', 'r', 'n', 'e', 'l' }; u16 *place = (u16 *)0x8C0110A8, was[11];
 	int irq = irq_disable(); memcpy(was, place, sizeof was); memcpy(place, name, sizeof was);
@@ -113,7 +126,7 @@ void file_seek(File *f, unsigned at) { fs_seek(f->f, at, SEEK_SET); }
 unsigned file_size(File *f) { return f->size; }
 void file_close(File *f) { fs_close(f->f); free(f); }
 Dir *dir_open(const char *p) { file_t d = fs_open(p, O_RDONLY | O_DIR); if (d < 0) return NULL; Dir *q = malloc(sizeof *q); if (!q) { fs_close(d); return NULL; } q->d = d; return q; }
-const char *dir_next(Dir *d, int *folder, unsigned *size) { dirent_t *e = fs_readdir(d->d); if (!e) return NULL; snprintf(d->name, sizeof d->name, "%s", e->name); *folder = (e->attr & O_DIR) != 0; *size = *folder || e->size < 0 ? 0 : e->size; return d->name; }
+const char *dir_next(Dir *d, int *folder, unsigned *size) { const dirent_t *e = fs_readdir(d->d); if (!e) return NULL; snprintf(d->name, sizeof d->name, "%s", e->name); *folder = (e->attr & O_DIR) != 0; *size = *folder || e->size < 0 ? 0 : e->size; return d->name; }
 void dir_close(Dir *d) { fs_close(d->d); free(d); }
 
 /* ---- games on the disc: a folder for each, GAMES.LST says "folder|program|title" */
@@ -255,8 +268,8 @@ static u64 next_v; static u32 slept;
 extern struct { u32 blocks, bytes, flushes, faults, wide, interp, again; } jit_stats __attribute__((weak)); void jit_report(void) __attribute__((weak));
 static void second(void) {
 	static u64 was; static struct Stats s0; if (pictures % 60) return; u64 t = now_us();
-	printf("PSP %lu: %lu ms for 60, idle %lu ms, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, tris %lu tex %lu calls %lu, sound late %lu full %lu, store %d of %d, entries %d, video %lu K, pc %08lx\n", (unsigned long)pictures, (unsigned long)(t - was) / 1000, (unsigned long)slept / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10, (unsigned long)video_stats.lost,
-	       (unsigned long)(stats.tris - s0.tris), (unsigned long)(stats.uploads - s0.uploads), (unsigned long)(stats.calls - s0.calls), (unsigned long)sound_stats.late, (unsigned long)sound_stats.full, store_used, store_n, entries, (unsigned long)pvr_mem_available() >> 10, (unsigned long)cpu.pc);
+	printf("PSP %lu: %lu ms for 60, idle %lu ms, shown %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu, tris %lu tex %lu calls %lu, sound late %lu full %lu, memory %d of %d KB, video %lu K, pc %08lx\n", (unsigned long)pictures, (unsigned long)(t - was) / 1000, (unsigned long)slept / 1000, (unsigned long)video_stats.shown, (unsigned long)video_stats.us_send / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.corners, (unsigned long)video_stats.texels >> 10, (unsigned long)video_stats.lost,
+	       (unsigned long)(stats.tris - s0.tris), (unsigned long)(stats.uploads - s0.uploads), (unsigned long)(stats.calls - s0.calls), (unsigned long)sound_stats.late, (unsigned long)sound_stats.full, (frames - frames_free) * 64, frames * 64, (unsigned long)pvr_mem_available() >> 10, (unsigned long)cpu.pc);
 	was = now_us(); s0 = stats; memset(&video_stats, 0, sizeof video_stats); slept = 0;
 }
 #endif
@@ -301,6 +314,9 @@ int main(void) {
 	vid_set_mode(DM_640x480, PM_RGB565); make_icon(); if (video_init() || sound_init()) { printf("PSP no memory\n"); return 1; }
 	in_menu = 1; set_load(); video_smooth = set.smooth; look_for_games(); choose(); printf("PSP %s\n", game[chosen].title);
 	hle_init();
+#ifdef TRACE
+	extern int hle_trace; hle_trace = 1;
+#endif
 #ifndef INTERPRETER
 	if (!jit_start()) fatal("no memory");
 #endif
@@ -310,13 +326,13 @@ int main(void) {
 	lines(game[chosen].title, 200, WHITE); video_again();
 	for (;;) {
 		char path[340]; snprintf(path, sizeof path, "%s/%s", folder, file); if (load_program(path, &module)) fatal("%s", load_error);
-		printf("PSP %u KB are left, %d MB for the program\n", (unsigned)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10, store_n);
+		printf("PSP %u KB are left, %d KB for the program\n", (unsigned)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10, frames * 64);
 		if (!strncasecmp(file, "PSP_GAME", 8)) snprintf(arg, sizeof arg, "disc0:/%s", file); else snprintf(arg, sizeof arg, "ms0:/PSP/GAME/GAME/%s", file);
 		kernel_start(module.entry, module.gp, strlen(arg) + 1, arg); in_menu = 0; next_v = now_us() + PICTURE_US;
 		while (kernel_run()) clock_goes();
 		if (exit_game != 2 || !start_next[0]) break;
 		const char *n = strchr(start_next, ':'); n = n ? n + 1 : start_next; while (*n == '/') n++; if (!strncasecmp(n, "PSP/GAME", 8)) { n += 8; for (int k = 0; k < 2; k++) { n += strcspn(n, "/"); while (*n == '/') n++; } } snprintf(file, sizeof file, "%s", n); start_next[0] = 0;
-		printf("PSP goes on with %s\n", file); kernel_reset(); ge_reset(); sound_reset(); io_reset(NULL, NULL); cpu_forget(0, ~0u); for (int m = 0; m < 24; m++) if (meg[m] >= 0) memset((void *)(seen[0][m] ? RAM_BASE + (m << 20) : (RAM_BASE | 0x40000000) + (m << 20)), 0, 1 << 20);
+		printf("PSP goes on with %s\n", file); kernel_reset(); ge_reset(); sound_reset(); io_reset(NULL, NULL); cpu_forget(0, ~0u); frames_back();
 	}
 	printf("PSP the program is over\n"); leave(); return 0;
 }

@@ -15,7 +15,7 @@ int video_smooth = 1; struct Video video_stats;
 #define SCREEN_BYTES (512 * 288 * 2)
 static struct Tx { pvr_ptr_t p; u8 lw, lh, format, used, flat, size; } tex[TEXTURES]; static s16 spare[TEXTURES]; static int spares;
 static struct { pvr_ptr_t p; int when, size; } gone[TEXTURES * 2]; static int gones, scene_no;
-static u16 part[1024];
+static u32 part[1024];
 /* places of textures that are gone, by their size: the next one of that size takes it. pvr_mem_malloc keeps its lists in the video memory and is slow */
 #define POOLED 64
 static struct { int n; pvr_ptr_t p[POOLED]; } pool_[SCREENS + 1];
@@ -29,7 +29,7 @@ static pvr_ptr_t place(int k) {                     /* for 32 << k bytes */
 	collect(1); if (pool_[k].n) return pool_[k].p[--pool_[k].n]; pool_empty(); return pvr_mem_malloc(size);
 }
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
-#define TWIDDLE(x, y) ((part[(y) & k] | (u32)part[(x) & k] << 1) + (((w > h ? (x) : (y)) >> lm) << (2 * lm)))
+#define TWIDDLE(x, y) ((part[(y) & k] | part[(x) & k] << 1) + (((w > h ? (x) : (y)) >> lm) << (2 * lm)))
 #define OUT(q) __asm__("pref @%0" : : "r"(q) : "memory")
 static void upload(pvr_ptr_t to, const void *from, int w, int h, int bits) {
 	int m = w < h ? w : h, k = m - 1, lm = log2_(m); u32 q0 = (u32)sq_open((u32)to);

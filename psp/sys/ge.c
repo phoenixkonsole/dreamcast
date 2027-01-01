@@ -90,11 +90,11 @@ static void target_ready(void) {
 
 /* ---- textures */
 #define TEXTURES 512
-typedef struct Tex { u32 addr, form, size, sum, quick, clut, seen, pal_seen; s16 slot; u16 next; u8 kind, doubt, opaque, pal, binary; } Tex;      /* form: format, swizzled, width of its rows */
+typedef struct Tex { u32 addr, form, size, sum, quick, clut, seen, pal_seen; s16 slot; u16 next; u8 kind, doubt, opaque, pal, binary, calm; } Tex;      /* form: format, swizzled, width of its rows */
 static Tex tex[TEXTURES]; static u16 tex_head[256]; static int texs = 1;
 static u32 tex_bits(int f) { static const u8 b[] = { 16, 16, 16, 32, 4, 8, 16, 32, 4, 8, 8 }; return f < 11 ? b[f] : 32; }
-void ge_written(u32 from, u32 n) { from &= 0x0FFFFFFF; u32 end = n == ~0u ? ~0u : from + n; for (int i = 1; i < texs; i++) if (tex[i].addr < end && tex[i].addr + tex[i].size > from) tex[i].doubt = 1; }
-static u32 sum_of(u32 a, u32 n, int all) { const u32 *p = AT(a & ~3u), *e = p + n / 4; u32 h = n, k = all ? 1 : n > 2048 ? n / 128 : 4; if (!all) { for (; p < e; p += k) h = (h << 5 | h >> 27) + *p; return h; } for (; p + 4 <= e; p += 4) h = ((h << 5 | h >> 27) ^ p[0]) * 0x9E3779B1 + (p[1] ^ (p[2] << 7 | p[2] >> 25)) + (p[3] << 13 | p[3] >> 19); return h; }
+void ge_written(u32 from, u32 n) { from &= 0x0FFFFFFF; u32 end = n == ~0u ? ~0u : from + n; for (int i = 1; i < texs; i++) if (tex[i].addr < end && tex[i].addr + tex[i].size > from) { tex[i].doubt = 1; if (n > 16 && n < 8u << 20) tex[i].calm = 0; } }
+static u32 sum_of(u32 a, u32 n, int all) { const u32 *p = AT(a & ~3u), *e = p + n / 4; u32 h = n, k = all ? 1 : n > 2048 ? (n / 1024) | 1 : 4; if (!all) { for (; p < e; p += k) h = (h << 5 | h >> 27) + *p; return h; } for (; p + 4 <= e; p += 4) h = ((h << 5 | h >> 27) ^ p[0]) * 0x9E3779B1 + (p[1] ^ (p[2] << 7 | p[2] >> 25)) + (p[3] << 13 | p[3] >> 19); return h; }
 static u32 c32(u32 c) { return (c & 0xFF00FF00) | (c & 255) << 16 | (c >> 16 & 255); }
 static u32 c565(u32 c) { u32 r = c & 31, g = c >> 5 & 63, b = c >> 11; return 0xFF000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2); }
 static u32 c1555(u32 c) { u32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31; return (c & 0x8000 ? 0xFF000000 : 0) | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2); }
@@ -124,29 +124,47 @@ static void dxt(const u8 *s, int f, int w, int h, int bw, u32 *o) {
 		}
 	}
 }
-static const u8 *plain_rows(const u8 *s, int row, int h, u8 *to) {        /* pieces of 16 bytes x 8 rows are put in rows; from here on a row is as long as said */
-	for (int y = 0; y < h; y += 8) for (int x = 0; x < row; x += 16) for (int k = 0; k < 8; k++, s += 16) if (y + k < h) memcpy(to + (y + k) * row + x, s, 16);
-	return to;
+/* eight rows at a time, as pixels in rows: the original, or what was put in pieces of 16 bytes x 8 rows brought in order */
+static const u8 *band(const u8 *s, int y, int row, int swz, int need_bytes) {
+	static u32 b[8 * 1024 + 8]; s += y * row; if (!swz || row < 16) return s; u8 *to = (u8 *)b;
+	for (int x = 0; x < need_bytes; x += 16, s += 128) { const u32 *q = (const u32 *)s; u32 *d = (u32 *)(to + x); for (int k = 0; k < 8; k++, q += 4, d = (u32 *)((u8 *)d + row)) { d[0] = q[0]; d[1] = q[1]; d[2] = q[2]; d[3] = q[3]; } } return to;
 }
+static inline u16 to_565(u32 c) { return (c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | (c >> 3 & 31); }
+static inline u16 to_1555(u32 c) { return (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31); }
+static inline u16 to_4444(u32 c) { return (c >> 16 & 0xF000) | (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); }
+#define WORK (512 * 512 * 2 + 64)                   /* the largest texture with 16 bits, and no more: memory is short */
 static int tex_make(Tex *t, int f, int w, int h, int bw, int swz, int pal_ok) {
-	int bits = tex_bits(f), row = bw * bits / 8; const u8 *s = AT(t->addr); int n = w * h;
-	if (!need(n * 4 + row * ((h + 7) & ~7) + 64)) return -1; u32 *o = work; u8 *rows = (u8 *)(work + n);
-	if (f < 8 && swz && row >= 16) s = plain_rows(s, row, h, rows);
-	stats.uploads++;
-	if (pal_ok) {
-		u8 *d = (u8 *)o; if (f == 4) { for (int y = 0; y < h; y++) memcpy(d + y * w / 2, s + y * row, w / 2); return draw_texture(t->slot, w, h, T_PAL4, d); }
-		for (int y = 0; y < h; y++) memcpy(d + y * w, s + y * row, w); return draw_texture(t->slot, w, h, T_PAL8, d);
+	int bits = tex_bits(f), row = bw * bits / 8, line = w * bits / 8; const u8 *s = AT(t->addr); int n = w * h; if (!need(WORK)) return -1; u16 *d = (u16 *)work; stats.uploads++;
+	if (pal_ok) { u8 *o = (u8 *)work; for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, o += line) memcpy(o, b + k * row, line); } return draw_texture(t->slot, w, h, f == 4 ? T_PAL4 : T_PAL8, work); }
+	t->opaque = 1; t->binary = 1;
+	if (f < 3) {
+		u32 all = ~0u; t->binary = f == 1;
+		for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; u32 *o = (u32 *)d; d += w;
+			if (f == 0) for (int x = 0; x < w; x += 2) { u32 c = *p++; *o++ = (c & 0x07E007E0) | (c & 0x001F001F) << 11 | (c >> 11 & 0x001F001F); }
+			else if (f == 1) for (int x = 0; x < w; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0x83E083E0) | (c >> 10 & 0x001F001F) | (c & 0x001F001F) << 10; }
+			else for (int x = 0; x < w; x += 2) { u32 c = *p++; all &= c; *o++ = (c & 0xF0F0F0F0) | (c >> 8 & 0x000F000F) | (c & 0x000F000F) << 8; } } }
+		if (f == 1) t->opaque = (all & 0x80008000) == 0x80008000; else if (f == 2) t->opaque = (all & 0xF000F000) == 0xF000F000; return draw_texture(t->slot, w, h, f == 0 ? T_565 : f == 1 ? T_1555 : T_4444, work);
 	}
-	u16 *d = (u16 *)o; t->opaque = 1; t->binary = 1;
-	if (f == 0) { t->binary = 0; for (int y = 0; y < h; y++, s += row) for (int x = 0; x < w; x++) { u16 c = ((u16 *)s)[x]; *d++ = (c & 0x7E0) | c >> 11 | c << 11; } return draw_texture(t->slot, w, h, T_565, o); }
-	if (f == 1) { u32 all = ~0u; for (int y = 0; y < h; y++, s += row) for (int x = 0; x < w; x++) { u16 c = ((u16 *)s)[x]; all &= c; *d++ = (c & 0x83E0) | (c >> 10 & 31) | (c & 31) << 10; } t->opaque = all >> 15 & 1; return draw_texture(t->slot, w, h, T_1555, o); }
-	if (f == 2) { u32 all = ~0u; t->binary = 0; for (int y = 0; y < h; y++, s += row) for (int x = 0; x < w; x++) { u16 c = ((u16 *)s)[x]; all &= c; *d++ = (c & 0xF0F0) | (c >> 8 & 15) | (c & 15) << 8; } t->opaque = (all & 0xF000) == 0xF000; return draw_texture(t->slot, w, h, T_4444, o); }
-	if (f >= 8) dxt(s, f, w, h, bw, o);
-	else for (int y = 0; y < h; y++, s += row) for (int x = 0; x < w; x++) { u32 c = f == 3 || f == 7 ? ((u32 *)s)[x] : f == 6 ? ((u16 *)s)[x] : f == 5 ? s[x] : s[x / 2] >> (x & 1) * 4 & 15; o[y * w + x] = f == 3 ? c32(c) : clut_at(c); }
-	u32 any = 0, all = ~0u; for (int i = 0; i < n; i++) { u32 a = o[i] >> 24; all &= a; any |= a != 0 && a < 240; } t->opaque = (all & 255) == 255; t->binary = !any;
-	if (t->opaque) { for (int i = 0; i < n; i++) { u32 c = o[i]; d[i] = (c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | (c >> 3 & 31); } return draw_texture(t->slot, w, h, T_565, o); }
-	if (!any) { for (int i = 0; i < n; i++) { u32 c = o[i]; d[i] = (c >> 16 & 0x8000) | (c >> 9 & 0x7C00) | (c >> 6 & 0x3E0) | (c >> 3 & 31); } return draw_texture(t->slot, w, h, T_1555, o); }
-	for (int i = 0; i < n; i++) { u32 c = o[i]; d[i] = (c >> 16 & 0xF000) | (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); } return draw_texture(t->slot, w, h, T_4444, o);
+	u32 any = 0, all = ~0u; static u16 lut[256]; static u32 dx[8 * 512]; int form;      /* first the alpha: it decides about the format */
+#define SEE(c) do { u32 a_ = (c) >> 24; all &= a_; any |= a_ != 0 && a_ < 240; } while (0)
+	if (f == 3) for (int y = 0; y < h; y += 8) { const u8 *b = band(s, y, row, swz, line); for (int k = 0; k < 8; k++, b += row) { const u32 *p = (const u32 *)b; for (int x = 0; x < w; x++) SEE(p[x]); if (!(all & 255) && any) goto seen; } }
+	else if (f < 8) { int m = f == 4 ? 16 : 256; if (f > 5) { u32 c = clut_at(0); all = any = 0; if ((VAL(0xC5) & 3) == 0) all = 255; else if ((VAL(0xC5) & 3) > 1) any = 1; (void)c; } else for (int i = 0; i < m; i++) { u32 c = clut_at(i); SEE(c); } }
+	else if (f == 8) { all = 255; for (int y = 0; y < h; y += 4) for (int x = 0; x < w; x += 4) { const u16 *b = (const u16 *)(s + ((y / 4) * (bw / 4) + x / 4) * 8); if (b[2] <= b[3]) { u32 m; memcpy(&m, b, 4); if (m & m >> 1 & 0x55555555) { all = 0; goto seen; } } } }
+	else for (int y = 0; y < h; y += 4) { dxt(s + y / 4 * (bw / 4) * 16, f, w, 4, bw, dx); for (int i = 0; i < w * 4; i++) SEE(dx[i]); if (!(all & 255) && any) goto seen; }
+seen:
+	t->opaque = (all & 255) == 255; t->binary = !any; form = t->opaque ? T_565 : !any ? T_1555 : T_4444;
+#define AS(c) (form == T_565 ? to_565(c) : form == T_1555 ? to_1555(c) : to_4444(c))
+	if (f == 4 || f == 5) for (int i = 0; i < (f == 4 ? 16 : 256); i++) { u32 c = clut_at(i); lut[i] = AS(c); }
+	for (int y = 0; y < h; y += 8) {
+		if (f >= 8) { dxt(s + y / 4 * (bw / 4) * (f == 8 ? 8 : 16), f, w, 8, bw, dx); for (int i = 0; i < w * 8; i++) { u32 c = dx[i]; *d++ = AS(c); } continue; }
+		const u8 *b = band(s, y, row, swz, line);
+		for (int k = 0; k < 8; k++, b += row) {
+			if (f == 3) { const u32 *p = (const u32 *)b; if (form == T_565) for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c & 0xF8) << 8 | (c >> 5 & 0x7E0) | (c >> 19 & 31); } else if (form == T_1555) for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0x8000) | (c & 0xF8) << 7 | (c >> 6 & 0x3E0) | (c >> 19 & 31); } else for (int x = 0; x < w; x++) { u32 c = p[x]; *d++ = (c >> 16 & 0xF000) | (c & 0xF0) << 4 | (c >> 8 & 0xF0) | (c >> 20 & 15); } }
+			else if (f == 5) for (int x = 0; x < w; x++) *d++ = lut[b[x]]; else if (f == 4) for (int x = 0; x < w; x += 2) { u32 c = b[x >> 1]; *d++ = lut[c & 15]; *d++ = lut[c >> 4]; }
+			else for (int x = 0; x < w; x++) { u32 c = clut_at(f == 7 ? ((const u32 *)b)[x] : ((const u16 *)b)[x]); *d++ = AS(c); }
+		}
+	}
+	(void)n; return draw_texture(t->slot, w, h, form, work);
 }
 static struct { int slot, pal, opaque, binary; float u0, v0, su, sv; } now_tex;       /* of this primitive; u0..: for pieces of a drawn picture */
 static void tex_drop(Tex *t) { if (t->slot >= 0) draw_free(t->slot); t->slot = -1; }
@@ -170,7 +188,10 @@ static int tex_ready(void) {
 	}
 	if (t->seen != frame_no + 1 || t->doubt == 2) {  /* once a picture: is it still the same? */
 		u32 q = sum_of(a, bytes, 0); int same = q == t->quick && t->slot >= 0;
-		if (same && (t->doubt || (frame_no + (t - tex)) % 32 == 0)) same = sum_of(a, bytes, 1) == t->sum; else if (!same) t->sum = sum_of(a, bytes, 1);
+		/* a program that says "everything may have changed" for each picture: a large texture that never did is then looked through in full
+		 * every 32nd time only; the quick look is for every picture */
+		if (same && (t->doubt ? t->doubt == 2 || t->calm < 8 || bytes < 8192 || (frame_no + (t - tex)) % 32 == 0 : (frame_no + (t - tex)) % 32 == 0)) { same = sum_of(a, bytes, 1) == t->sum; if (same && t->calm < 255) t->calm++; }
+		if (!same) t->calm = 0;
 		if (!same) {
 			t->quick = q; t->sum = sum_of(a, bytes, 1); int s = tex_make(t, f, w, h, bw, swz, p >= 0);
 			for (int i = 1; s < 0 && i < texs; i++) if (&tex[i] != t && tex[i].slot >= 0 && tex[i].seen + 3 < frame_no) { tex_drop(&tex[i]); if (i % 16 == 15 || i == texs - 1) s = tex_make(t, f, w, h, bw, swz, p >= 0); }
@@ -547,7 +568,7 @@ static void h_sceGeGetCmd(void) { RET(A0 < 256 ? st.c[A0] : 0); }
 static void h_sceGeGetMtx(void) { u32 k = A0; if (k > 11) RET(-1); const float *m = k < 8 ? st.bone + k * 12 : k == 8 ? st.world : k == 9 ? st.view : k == 10 ? st.proj : st.tmat; for (int i = 0; i < (k == 10 ? 16 : 12); i++) { union { float f; u32 u; } b = { m[i] }; M32(A1 + i * 4) = b.u >> 8; } RET(0); }
 static void h_sceGeSaveContext(void) { memcpy(AT(A0), st.c, 1024); RET(0); }
 static void h_sceGeRestoreContext(void) { memcpy(st.c, AT(A0), 1024); RET(0); }
-void ge_reset(void) {
+void ge_reset(void) {  need(WORK);
 	for (int i = 1; i < texs; i++) tex_drop(&tex[i]); texs = 1; memset(tex_head, 0, sizeof tex_head); for (int i = 0; i < TARGETS; i++) { if (target[i].slot > 0 || (target[i].slot == 0 && target[i].addr)) draw_free(target[i].slot); target[i].slot = -1; target[i].addr = 0; }
 	memset(&st, 0, sizeof st); for (int i = 0; i < 256; i++) st.c[i] = i << 24; memset(cbs, 0, sizeof cbs); memset(pal, 0, sizeof pal); count = first = working = 0; shown_addr = 0; memset(recent, 0, sizeof recent); ge_used = 0; memset(&scene, 0, sizeof scene); vf.form = 0; frame_no = 1; cpu_hash = 0; picture_new();
 }

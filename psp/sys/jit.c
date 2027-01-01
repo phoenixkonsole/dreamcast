@@ -26,10 +26,12 @@ struct { u32 pc; const void *code; } jit_table[1 << J_HASH] __attribute__((align
 #ifndef CODE_SIZE
 #define CODE_SIZE (1024 << 10)
 #endif
-#define BLOCKS 12000
+#define BLOCKS 9000
 #define MOST 64
-#define PARTS 6
-typedef struct { u32 pc, sum; u16 *code; u16 next, hits; struct { u32 pc; u16 n; } part[PARTS]; u8 parts; } Block;
+#define PARTS 8
+typedef struct { u32 pc, sum; u16 *code; u32 part[PARTS]; u16 next; u8 parts; } Block;      /* part: where it is / 4, and above 26 bits how many instructions */
+#define PART_AT(p) (((p) & 0x3FFFFFF) << 2)
+#define PART_N(p) ((p) >> 26)
 static Block *blocks; static int nblocks; static u16 heads[4096]; static u16 *code_base, *code_end, *o;
 struct { u32 blocks, bytes, flushes, opcalls; } jit_stats;
 #define HEAD(pc) (((pc) >> 2 ^ (pc) >> 14) & 4095)
@@ -39,7 +41,7 @@ static u32 generation;
 typedef struct { u32 in, dirty, konst, fin, fdirty, r3k; s16 t_reg; u8 r3, fcc, mac, pfx; u32 vs, vt, vd; u32 val[32]; } State;     /* fcc: 1: only T has it. mac: 1: only MACL/MACH have lo/hi, 2: memory too. pfx: 1: prefixes are known, 2: and not in memory */
 static State q, head; static s8 host[32], fhost[32]; static u32 allocated, fallocated, ever, fever; static int loop, failed;
 static struct Ins { u32 pc, op, to; u8 kind, taken; } ins[MOST + 2]; static int nins; static u32 end_pc; static int end_kind;
-enum { K_PLAIN, K_COND, K_LOOP, K_FOLLOW, K_JUMP, K_REG, K_SYS, K_STEP };
+enum { K_PLAIN, K_COND, K_LOOP, K_FOLLOW, K_GUARD, K_JUMP, K_REG, K_SYS, K_STEP };
 typedef struct { State s; u16 *from; u32 delay, to, pc; int has_delay, n, sense, far, back; } Way;
 static Way ways[MOST]; static int nways; static u8 far_way[MOST], skip_far;
 
@@ -367,26 +369,35 @@ static int is_branch(u32 op) { int h = op >> 26; return (h == 1 && (op >> 16 & 3
 static int is_jump(u32 op) { int h = op >> 26; return h == 2 || h == 3 || (h == 0 && ((op & 63) == 8 || (op & 63) == 9)) || is_branch(op); }
 static int is_sys(u32 op) { return op >> 26 == 0 && (op & 63) == 12; }
 static u32 near_of(u32 op, u32 pc) { return pc + 4 + (u32)imm * 4; }
+/* a small function without calls and without loops: it becomes a part of those who call it */
+static int leaf(u32 at, int most) { for (int i = 0; i < most; i++, at += 4) { if (!good(at)) return 0; u32 op = M32(at); if (op == 0x03E00008) { u32 d = M32(at + 4); return !is_jump(d) && !is_sys(d) ? i + 2 : 0; } int h = op >> 26; if (is_sys(op) || h == 2 || h == 3 || (h == 0 && ((op & 63) == 8 || (op & 63) == 9)) || (h == 1 && rt & 16) || (is_branch(op) && near_of(op, at) <= at)) return 0; if (!is_branch(op) && writes(op) == 31) return 0; } return 0; }
 static void collect(u32 start, int most, Block *b) {
-	u32 pc = start; nins = 0; loop = 0; b->parts = 1; b->part[0].pc = pc; b->part[0].n = 0; end_kind = K_JUMP;
-#define TAKE(k, t) (ins[nins].pc = pc, ins[nins].op = M32(pc), ins[nins].kind = (k), ins[nins].to = (t), nins++, b->part[b->parts - 1].n++, pc += 4)
-	while (nins < most) {
+	static struct { u32 pc; int n; } part[PARTS]; int parts = 1; u32 back = 0;
+	u32 pc = start; nins = 0; loop = 0; part[0].pc = pc; part[0].n = 0; end_kind = K_JUMP;
+#define TAKE(k, t) (ins[nins].pc = pc, ins[nins].op = M32(pc), ins[nins].kind = (k), ins[nins].to = (t), nins++, part[parts - 1].n++, pc += 4)
+#define GO_ON(k, t) { u32 t_ = (t); TAKE(k, t_); TAKE(K_PLAIN, 0); pc = t_; part[parts].pc = pc; part[parts++].n = 0; continue; }
+	while (nins < most && part[parts - 1].n < 60) {
 		if (!good(pc)) { end_kind = K_STEP; break; } u32 op = M32(pc);
-		if (is_sys(op)) { TAKE(K_SYS, pc + 4); end_kind = K_SYS; return; }
+		if (is_sys(op)) { TAKE(K_SYS, pc + 4); end_kind = K_SYS; goto ready; }
 		if (!is_jump(op)) { TAKE(K_PLAIN, 0); continue; }
 		u32 delay = M32(pc + 4); int h = op >> 26; if (is_jump(delay) || (is_sys(delay) && !(h == 0))) { end_kind = K_STEP; break; } if (nins + 2 > most) break;
-		if (h == 0) { TAKE(K_REG, 0); TAKE(K_PLAIN, 0); end_kind = K_REG; return; }
+		if (op == 0x03E00008 && back && parts < PARTS) { u32 t = back; back = 0; GO_ON(K_FOLLOW, t); }
+		if (h == 0) { TAKE(K_REG, 0); TAKE(K_PLAIN, 0); end_kind = K_REG; goto ready; }
 		u32 to = h == 2 || h == 3 ? ((pc + 4) & 0xF0000000) | (op & 0x3FFFFFF) << 2 : near_of(op, pc);
 		if (h == 3 || h == 2 || ((h == 4 || h == 20) && rs == rt)) {
-			int inside = 0; for (int i = 0; i < nins; i++) inside |= ins[i].pc == to; if (to == start && h != 3) { TAKE(K_LOOP, to); TAKE(K_PLAIN, 0); loop = 1; end_kind = K_LOOP; return; }
-			if (h != 3 && !inside && to != pc && to != pc + 4 && b->parts < PARTS && nins < most / 2 && good(to)) { TAKE(K_FOLLOW, to); TAKE(K_PLAIN, 0); pc = to; b->part[b->parts].pc = pc; b->part[b->parts++].n = 0; continue; }
-			TAKE(K_JUMP, to); TAKE(K_PLAIN, 0); end_kind = K_JUMP; end_pc = to; return;
+			int inside = 0; for (int i = 0; i < nins; i++) inside |= ins[i].pc == to; if (to == start && h != 3) { TAKE(K_LOOP, to); TAKE(K_PLAIN, 0); loop = 1; end_kind = K_LOOP; goto ready; }
+			if (h != 3 && !inside && to != pc && to != pc + 4 && parts < PARTS && nins < most / 2 && good(to)) GO_ON(K_FOLLOW, to);
+			if (h == 3 && parts < PARTS - 2 && nins < most * 3 / 4) { int n = leaf(to, 26); if (n && nins + n + 6 < most) { back = pc + 8; GO_ON(K_FOLLOW, to); } }
+			TAKE(K_JUMP, to); TAKE(K_PLAIN, 0); end_kind = K_JUMP; end_pc = to; goto ready;
 		}
 		if (h == 1 && rt & 16) { end_kind = K_STEP; break; }   /* bltzal: nobody uses it */
+		if (to == pc + 12 && !(M32(pc + 8) & 0xFC00003F ^ 13) && parts < PARTS) GO_ON(K_GUARD, to);       /* only a division by zero does not jump here */
 		if (to == start) { TAKE(K_LOOP, to); loop = 1; } else TAKE(K_COND, to);
 		TAKE(K_PLAIN, 0);
 	}
 	end_pc = pc;
+ready:
+	b->parts = parts; for (int i = 0; i < parts; i++) b->part[i] = (part[i].pc & 0x0FFFFFFF) >> 2 | (u32)part[i].n << 26;
 }
 static void use_of(u32 op, int *u, int *f) {        /* only to choose those with a place */
 	int h = op >> 26; if (!op) return; if (h == 0) { u[rs]++; u[rt]++; u[rd]++; } else if (h == 17) { if (rs == 0 || rs == 4) { u[rt]++; f[fs]++; } else if (rs == 16) { f[fs]++; f[ft]++; f[fd]++; } else if (rs == 20) { f[fs]++; f[fd]++; } } else if (h == 49 || h == 57) { u[rs]++; f[ft]++; } else if (h == 50 || h == 54 || h == 58 || h == 62 || h == 53 || h == 61) u[rs]++; else if (h == 18 && rs != 8) u[rt]++; else if (h == 31) { u[rs]++; u[rt]++; u[rd] += (op & 63) == 32; } else if (h < 48 && h != 2 && h != 3 && h != 18) { u[rs]++; if (h != 1) u[rt]++; }
@@ -407,7 +418,10 @@ static void write_block(u32 start) {
 		switch (ins[i].kind) {
 		case K_PLAIN: plain(op); break;
 		case K_SYS: home_everything(); number(pc + 4, 1); other_st(1, C_PC); count(i + 1); lit(op >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return;
-		case K_FOLLOW: i++; plain(delay); break;
+		case K_FOLLOW: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); break;
+		case K_GUARD: {
+			i++; int h = op >> 26, likely_ = h >= 20, w = writes(delay); if (!likely_ && delay && w != 32 && !(w && (w == rs || w == rt)) && !(q.t_reg > 0 && (q.t_reg == rs || q.t_reg == rt))) { plain(delay); delay = 0; }
+			int c = condition(op); if (c == 3) { if (!likely_) plain(delay); leave_to(pc + 8, n, 0); ends_early = 1; break; } if (c < 2) way_out(!c, likely_ ? 0 : delay, 1, pc + 8, pc, n); plain(delay); break; }
 		case K_JUMP: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); leave_to(ins[i - 1].to, n, ins[i - 1].to <= pc); return;
 		case K_REG: {
 			i++; int to = rs, r = (op & 63) == 9 ? rd : 0, held = 0; if (is_sys(delay)) { int S = src(to, 1); other_st(S, C_PC); if (r) known(r, pc + 8); home_everything(); count(n); lit(delay >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return; }
@@ -438,8 +452,8 @@ static const void *translate(u32 pc) {
 		if (failed == 2) { most /= 2; if (most < 2) fatal("a block cannot be translated: %08x", pc); collect(pc, most, b); choose(); ever = fever = skip_far = 0; memset(far_way, 0, sizeof far_way); continue; }
 		if (failed || (loop && ((ever & allocated) != (e & allocated) || (fever & fallocated) != (f & fallocated)))) { if (turn > 60) fatal("a block does not become ready: %08x", pc); continue; } break;
 	}
-	if (end_kind == K_STEP && end_pc == pc) b->part[0].n = 1;
-	b->pc = pc; b->code = at; b->sum = 0; for (int i = 0; i < b->parts; i++) b->sum += op_sum(b->part[i].pc, b->part[i].n); b->next = heads[HEAD(pc)]; heads[HEAD(pc)] = nblocks++; jit_flush_icache(at, (o - at) * 2);
+	if (end_kind == K_STEP && end_pc == pc) b->part[0] = (b->part[0] & 0x3FFFFFF) | 1 << 26;
+	b->pc = pc; b->code = at; b->sum = 0; for (int i = 0; i < b->parts; i++) b->sum += op_sum(PART_AT(b->part[i]), PART_N(b->part[i])); b->next = heads[HEAD(pc)]; heads[HEAD(pc)] = nblocks++; jit_flush_icache(at, (o - at) * 2);
 #ifdef __linux__
 	if (jit_dump) dump(at, o, pc);
 #endif
@@ -451,7 +465,7 @@ const void *jit_find(u32 pc) {
 }
 const void *jit_link(u32 *way) { u32 g = generation; const void *c = jit_find(way[1]); if (g == generation) way[0] = (u32)(uintptr_t)c; return c; }
 void jit_one(void) { s32 l = cpu.left; cpu.left = 1; cpu_interpret(); cpu.left = l - 1; }
-static void forget(u32 from, u32 to) { for (int i = 1; i < nblocks; i++) { Block *b = &blocks[i]; int near = 0; u32 s = 0; for (int k = 0; k < b->parts; k++) { near |= b->part[k].pc < to && b->part[k].pc + b->part[k].n * 4 > from; } if (!near) continue; for (int k = 0; k < b->parts; k++) s += op_sum(b->part[k].pc, b->part[k].n); if (s != b->sum) { flush_all(); return; } } }
+static void forget(u32 from, u32 to) { for (int i = 1; i < nblocks; i++) { Block *b = &blocks[i]; int near = 0; u32 s = 0; for (int k = 0; k < b->parts; k++) { near |= PART_AT(b->part[k]) < to && PART_AT(b->part[k]) + PART_N(b->part[k]) * 4 > from; } if (!near) continue; for (int k = 0; k < b->parts; k++) s += op_sum(PART_AT(b->part[k]), PART_N(b->part[k])); if (s != b->sum) { flush_all(); return; } } }
 static void go(void) { if (cpu.left > 0) jit_enter(jit_find(cpu.pc)); }
 #ifdef __linux__
 #include <sys/mman.h>

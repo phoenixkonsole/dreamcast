@@ -63,7 +63,9 @@ static Obj *obj[OBJECTS]; static u32 obj_count; static Thread *threads, *cur; st
 int exit_game, in_guest; u32 vcount; u64 vblank_us; char start_next[256]; struct Stats stats; static u32 main_uid, exit_cb;
 static int dispatch_off;
 
+static int timers;                                  /* alarms and the like: only then somebody has to look for them */
 static Obj *obj_new(int type, const char *name, u32 attr) {
+	timers += type == T_ALARM || type == T_VTIMER;
 	for (int k = 0; k < OBJECTS; k++) {
 		int i = (obj_count + k) % OBJECTS; if (obj[i]) continue;
 		Obj *o = calloc(1, sizeof *o); if (!o) return NULL;
@@ -72,7 +74,7 @@ static Obj *obj_new(int type, const char *name, u32 attr) {
 	return NULL;
 }
 static Obj *obj_get(u32 uid, int type) { Obj *o = obj[uid & (OBJECTS - 1)]; return o && o->uid == uid && o->type == type ? o : NULL; }
-static void obj_free(Obj *o) { obj[o->uid & (OBJECTS - 1)] = NULL; free(o->list); free(o); }
+static void obj_free(Obj *o) { timers -= o->type == T_ALARM || o->type == T_VTIMER; obj[o->uid & (OBJECTS - 1)] = NULL; free(o->list); free(o); }
 
 /* ---- memory: blocks in the order of their addresses */
 typedef struct Block { u32 at, size, uid; struct Block *next; char name[16]; } Block; static Block *blocks;
@@ -218,6 +220,7 @@ static u64 vt_time(Obj *o) { return o->a ? now_us() - ((u64)o->arg << 32 | o->ad
 static void events(void) {
 	u64 n = now_us();
 	for (Thread *t = threads; t; t = t->next) if (t->status & S_WAIT && t->w_until && t->w_until <= n) { int k = t->w; ready(t, k == W_DELAY || k == W_AUDIO ? t->ctx.r[2] : E_TIMEOUT); }
+	static u64 looked; if (!timers || n - looked < 200) return; looked = n;
 	for (int i = 0; i < OBJECTS; i++) {
 		Obj *o = obj[i]; if (!o || !o->when || o->when > n || !o->func) continue;
 		if (o->type == T_ALARM) { u32 uid = o->uid; o->when = 0; u32 r = guest_call(o->func, o->arg, 0, 0, 0); if ((o = obj_get(uid, T_ALARM))) { if (r) o->when = n + r; else obj_free(o); } }

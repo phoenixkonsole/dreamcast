@@ -11,8 +11,9 @@ typedef struct { u32 type, off, va, pa, filesz, memsz, flags, align; } Ph;
 typedef struct { u32 name, type, flags, addr, off, size, link, info, align, entsize; } Sh;
 static int fail(const char *t) { load_error = t; return -1; }
 
-/* Relocations of a PRX. n: pairs of place and kind; a HI16 needs the LO16 that comes behind it */
-static void relocate(u32 *r, int n, const Ph *ph, int nph, u32 base) {
+/* Relocations of a PRX. n: pairs of place and kind; a HI16 needs the LO16 that comes behind it: when that is not in this piece yet, it says
+ * from where on it has to be read once more */
+static int relocate(u32 *r, int n, const Ph *ph, int nph, u32 base, int last) {
 	for (int i = 0; i < n; i++) {
 		u32 kind = r[i * 2 + 1] & 255, o = r[i * 2 + 1] >> 8 & 255, a = r[i * 2 + 1] >> 16 & 255; if (o >= (u32)nph || a >= (u32)nph) continue;
 		u32 at = r[i * 2] + ph[o].va + base, add = ph[a].va + base; if (!good(at)) continue; u32 *w = AT(at & ~3u);
@@ -20,14 +21,25 @@ static void relocate(u32 *r, int n, const Ph *ph, int nph, u32 base) {
 		case 2: *w += add; break;
 		case 4: *w = (*w & 0xFC000000) | ((*w + (add >> 2)) & 0x3FFFFFF); break;
 		case 5: {
-			s16 lo = 0; for (int k = i + 1; k < n; k++) if ((r[k * 2 + 1] & 255) == 6) { u32 o2 = r[k * 2 + 1] >> 8 & 255; u32 at2 = r[k * 2] + ph[o2].va + base; if (good(at2)) lo = M32(at2); break; }
+			s16 lo = 0; int k = i + 1; for (; k < n; k++) if ((r[k * 2 + 1] & 255) == 6) { u32 o2 = r[k * 2 + 1] >> 8 & 255; u32 at2 = r[k * 2] + ph[o2].va + base; if (good(at2)) lo = M32(at2); break; }
+			if (k == n && !last && i) return i;
 			u32 v = (*w << 16) + lo + add; *w = (*w & 0xFFFF0000) | ((v - (s16)v) >> 16 & 0xFFFF); break; }
 		case 6: case 1: *w = (*w & 0xFFFF0000) | ((*w + add) & 0xFFFF); break;
 		}
 	}
+	return n;
 }
+#define PIECE 4096
+static int relocations(File *f, u32 off, u32 size, const Ph *ph, int nph, u32 base) {
+	u32 *r = malloc(PIECE * 8); if (!r) return 0;
+	for (u32 at = 0, all = size / 8; at < all; ) { int n = all - at < PIECE ? all - at : PIECE; file_seek(f, off + at * 8); if (file_read(f, r, n * 8) < n * 8) break; at += relocate(r, n, ph, nph, base, at + n == all); }
+	free(r); return 1;
+}
+int plat_touched(u32 at);
+/* memory nobody has used yet is empty, and on the Dreamcast it does not even exist: that is how it should stay */
+static void empty(u32 at, u32 n) { while (n) { u32 k = 0x10000 - (at & 0xFFFF); if (k > n) k = n; if (plat_touched(at)) memset(AT(at), 0, k); at += k; n -= k; } }
 int load_program(const char *path, Module *m) {
-	File *f = file_open(path); if (!f) return fail("The program is not there"); u32 start = 0, h[13]; int r = -1; Ph *ph = NULL; Sh *sh = NULL; u32 *rel = NULL;
+	File *f = file_open(path); if (!f) return fail("The program is not there"); u32 start = 0, h[13]; int r = -1; Ph *ph = NULL; Sh *sh = NULL;
 	if (file_read(f, h, 52) < 40) { fail("The program is too short"); goto out; }
 	if (h[0] == 0x50425000) { start = h[8]; file_seek(f, start); if (file_read(f, h, 52) < 40) { fail("The program is too short"); goto out; } }
 	if (h[0] == 0x5053507E) { fail("The program is encrypted"); goto out; }
@@ -39,11 +51,11 @@ int load_program(const char *path, Module *m) {
 	u32 base = 0, uid = 0; if (prx) { u32 at = mem_alloc("program", 3, top, 0x1000, &uid); if (!at) { fail("There is no room for the program"); goto out; } base = at; }
 	else if (!good(low) || !good(top - 1) || !mem_alloc("program", 2, top - (low & ~255u), low & ~255u, &uid)) { fail("The program lies where there is no memory"); goto out; }
 	memset(m, 0, sizeof *m); m->uid = uid; m->base = base + low; m->end = base + top; m->entry = h[6] + base;
-	for (int i = 0; i < nph; i++) if (ph[i].type == 1 && ph[i].memsz) { file_seek(f, start + ph[i].off); u32 n = ph[i].filesz < ph[i].memsz ? ph[i].filesz : ph[i].memsz; if (n && file_read(f, AT(base + ph[i].va), n) != (int)n) { fail("The program is cut off"); goto out; } memset(AT(base + ph[i].va + n), 0, ph[i].memsz - n); }
+	for (int i = 0; i < nph; i++) if (ph[i].type == 1 && ph[i].memsz) { file_seek(f, start + ph[i].off); u32 n = ph[i].filesz < ph[i].memsz ? ph[i].filesz : ph[i].memsz; if (n && file_read(f, AT(base + ph[i].va), n) != (int)n) { fail("The program is cut off"); goto out; } empty(base + ph[i].va + n, ph[i].memsz - n); }
 	if (prx) {
 		int found = 0;
-		for (int i = 0; i < nsh; i++) if (sh[i].type == 0x700000A0 && sh[i].size >= 8) { found = 1; rel = malloc(sh[i].size); if (!rel) { fail("There is no room for the program"); goto out; } file_seek(f, start + sh[i].off); int n = file_read(f, rel, sh[i].size); relocate(rel, n / 8, ph, nph, base); free(rel); rel = NULL; }
-		if (!found) for (int i = 0; i < nph; i++) if (ph[i].type == 0x700000A0) { rel = malloc(ph[i].filesz); if (!rel) break; file_seek(f, start + ph[i].off); int n = file_read(f, rel, ph[i].filesz); relocate(rel, n / 8, ph, nph, base); free(rel); rel = NULL; found = 1; } else if (ph[i].type == 0x700000A1) { fail("This kind of PRX is not known"); goto out; }
+		for (int i = 0; i < nsh; i++) if (sh[i].type == 0x700000A0 && sh[i].size >= 8) { found = 1; if (!relocations(f, start + sh[i].off, sh[i].size, ph, nph, base)) { fail("There is no room for the program"); goto out; } }
+		if (!found) for (int i = 0; i < nph; i++) if (ph[i].type == 0x700000A0) found = relocations(f, start + ph[i].off, ph[i].filesz, ph, nph, base); else if (ph[i].type == 0x700000A1) { fail("This kind of PRX is not known"); goto out; }
 	}
 	u32 mi = 0; if (nsh) { char *names = NULL; u32 k = h[12] >> 16; if (k < (u32)nsh && (names = calloc(1, sh[k].size + 1))) { file_seek(f, start + sh[k].off); file_read(f, names, sh[k].size); for (int i = 0; i < nsh; i++) if (sh[i].name < sh[k].size && !strcmp(names + sh[i].name, ".rodata.sceModuleInfo")) mi = base + sh[i].addr; free(names); } }
 	if (!mi) mi = base + ph[0].va + ((ph[0].pa & 0x7FFFFFFF) - ph[0].off);
@@ -61,5 +73,5 @@ int load_program(const char *path, Module *m) {
 	}
 	cpu_forget(m->base, m->end); say("program %s: %08x to %08x, entry %08x, gp %08x", m->name, m->base, m->end, m->entry, m->gp); r = 0;
 out:
-	free(ph); free(sh); free(rel); file_close(f); return r;
+	free(ph); free(sh); file_close(f); return r;
 }
