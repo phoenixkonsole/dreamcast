@@ -86,7 +86,7 @@ static int store(struct run *s, uint32_t a, uint32_t v, uint32_t mask) {
 	const uint32_t w = a & 0x1FFFFFFC, sh = (a & 3) * 8; int i = word(s, w);
 	if (i < 0) { i = s->words; const uint32_t *p = cell(a); if (!p || i == WORDS) return 0; s->at[i] = w; s->value[i] = *p; s->words++; s->find[w >> 2 & 63] = i; }
 	if (w == DRIVE) {
-		if (mask != 0xFF || tainted) return 0;
+		if ((a & 0x1FFFFFFF) != DRIVE || mask != 0xFF || tainted) return 0;      /* the three beside it take commands */
 		const int before = cdrRead0() & 3; cdrWrite0(v & 3); mask = ~0u; v = cdrRead0() | cdrRead3() << 24; cdrWrite0(before); refresh();
 		s->hilo = 1;
 	}
