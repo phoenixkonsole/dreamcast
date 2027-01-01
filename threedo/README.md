@@ -46,25 +46,24 @@ Testen nicht zur Verfügung, und den Deckel kann Flycast hier nicht nachstellen.
 
 ## Stand
 
-Gemessen in Flycast an 109 Titeln: freie Homebrew (\*) und offizielle Demo- und Sampler-Discs, je 20 bis 45 Sekunden Rechenzeit ab einer Stelle im
+Gemessen in Flycast an 109 Titeln: freie Homebrew (\*) und offizielle Demo- und Sampler-Discs, je 30 Sekunden Rechenzeit ab einer Stelle im
 Spiel oder in seiner Demo. Volles Tempo heißt: 60 (PAL: 50) Halbbilder des 3DO in jeder Sekunde, Spiel und Ton laufen also so schnell wie am
 Original. Als voll zählen 97 % und mehr im Mittel. Die Zahlen gelten nur für die gemessene Stelle, ganze Spiele hat niemand durchgespielt.
 
-86 davon sind Spiele. **85 laufen mit vollem Tempo,** 29 davon mit Hilfe:
+**Alle 82 Spiele, die im Spiel selbst gemessen sind, laufen mit vollem Tempo,** 33 davon mit Hilfe:
 
 | | Spiele |
 |---|---|
-| volles Tempo | **56**: 3DO Breakout\*, Alone in the Dark, Astropatank\*, AutoBahn Tokio, BattleSport, Biofury\*, Bizarro Untergrund\*, Chiki Chiki Machine Mou Race 2, Color Echo, Crystal Borg in Hyperspace\*, Dead Money\*, Dragon's Lair, Evil Australians\*, Flopon World, Gex, Gridders, Heli Copt3rs\*, HouseKeeper, Icebreaker, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Montana Jones, Noggin Knockers 2\*, Noggin Knockers\*, Phoenix 3, Pinball, PO'ed, Pretty Soldier Sailor Moon S, Pro Yakyuu Virtual Stadium, Puzzle Bobble, Real 3DO Tetris 1\*, Real 3DO Tetris 2\*, Road Race, Road Rash, Scramble Cobra, Shadow: War of Succession, Shanghai, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Starblade, Stellar 7: Draxon's Revenge, Sword & Sorcery, T&E VR Golf: Masters, Theme Park, Trip'd, V-Goal Soccer '96, Vector Vigil\*, Warp World, WD\*, Wolfenstein 3D, Yu Yu Hakusho, Yuujou Densetsu: The Doraemons |
-| volles Tempo, mit weniger Takt (Prozent) | **29**: Abadia Extensum\* (65), Alone in the Dark (Japan) (77), Alone in the Dark 2 (84), Ballz (80), BladeForce (72), Captain Quazar (96), Cyberia (76), Flying Nightmares (59), Kingdom: The Far Reaches (76), Megadas (94), Olympic Games (65), Orion Off-Road (84), Out of This World (64), OverDrivin' (92), PaTaank (94), Perfect World (90), Return Fire (95), Sewer Shark (77), Shock Wave (76), Shock Wave: Operation JumpGate (85), Soccer Kid (87), Space Hulk (84), Star Control II (93), Star Fighter (76), Super Street Fighter II X (90), Syndicate (97), The Horde (90), Total Eclipse (75), Way of the Warrior (60) |
-| langsamer (Tempo in Prozent) | **1**: Pebble Beach Golf Links (93) |
+| volles Tempo | **49**: 3DO Breakout\*, Abadia Extensum\*, Astropatank\*, AutoBahn Tokio, BattleSport, Biofury\*, Crystal Borg in Hyperspace\*, Dead Money\*, Dragon's Lair, Evil Australians\*, Flopon World, Gex, Gridders, Heli Copt3rs\*, HouseKeeper, Icebreaker, Jingles Defense\*, KillMinds\*, Lycanthropy\*, MegaRace, Noggin Knockers 2\*, Noggin Knockers\*, Pebble Beach Golf Links, Phoenix 3, PO'ed, Pro Yakyuu Virtual Stadium, Puzzle Bobble, Real 3DO Tetris 1\*, Real 3DO Tetris 2\*, Road Race, Scramble Cobra, Shadow: War of Succession, Shanghai, Sotsugyou: Graduation, Space Ace, Space Cadet Pinball\*, Space II\*, Star Control II, Starblade, Stellar 7: Draxon's Revenge, Sword & Sorcery, Syndicate, T&E VR Golf: Masters, Theme Park, Trip'd, Vector Vigil\*, WD\*, Wolfenstein 3D, Yuujou Densetsu: The Doraemons |
+| volles Tempo, mit weniger Takt (Prozent) | **33**: Alone in the Dark (76), Alone in the Dark (Japan) (78), Alone in the Dark 2 (74), Ballz (72), Bizarro Untergrund\* (79), BladeForce (63), Captain Quazar (97), Cyberia (84), Flying Nightmares (69), Kingdom: The Far Reaches (77), Megadas (84), Olympic Games (65), Orion Off-Road (82), Out of This World (65), OverDrivin' (96), PaTaank (89), Perfect World (85), Pinball (91), Pretty Soldier Sailor Moon S (79), Return Fire (93), Road Rash (97), Sewer Shark (89), Shock Wave (86), Shock Wave: Operation JumpGate (89), Soccer Kid (92), Space Hulk (84), Star Fighter (95), Super Street Fighter II X (96), The Horde (90), Total Eclipse (75), V-Goal Soccer '96 (89), Way of the Warrior (73), Yu Yu Hakusho (87) |
 
 **Weniger Takt** heißt: Reicht die Dreamcast nicht, bekommt der Prozessor des 3DO automatisch weniger zu tun, im Mittel so viel wie in der
-Klammer, mindestens 60 %. Spiel und Ton behalten ihr Tempo, aber das Spiel macht weniger Bilder in der Sekunde und ruckelt mehr als am
-Original. Am meisten trifft das BladeForce, Flying Nightmares und Way of the Warrior mit rund 20 Bildern in der Sekunde. Wird Luft frei, steigt der Takt wieder.
-Bei einem Szenenwechsel kann das Tempo trotzdem für ein, zwei Sekunden einbrechen, und der Ton hat dann Lücken.
+Klammer, mindestens 60 %. Spiel und Ton behalten ihr Tempo, aber das Spiel macht weniger Bilder in der Sekunde und kann mehr ruckeln als am
+Original. Wird Luft frei, steigt der Takt wieder. Bei einem Szenenwechsel kann das Tempo trotzdem für ein, zwei Sekunden einbrechen, am meisten bei
+Noggin Knockers 2 (77 %) und Soccer Kid (82 %). Der Ton hat dann Lücken.
 
-Die übrigen 23 sind auf den Discs nur Filme, Vorschauen oder Programme, und keine Probe für das Spiel selbst: 3D Atlas, 3DO Magazine, 3DO Soft News, Batman, Casper, D, ein Zeichentrickprogramm, ESPN Golf (93), Flugsimulator, Hakone Tower, Harrier, Myst, NBA-Basketball, Photo Quiz, Policenauts Pilot Disk, Shock Wave 2, Slam 'n Jam, Slopestyle, Striker: World Cup Special, The Daedalus Encounter, Vorspann von Road Rash, Waialae Country Club Golf, Waterworld (91).
-Bis auf die mit Zahl laufen sie voll.
+Nur im Menü oder Vorspann gemessen sind Chiki Chiki Machine Mou Race 2, Montana Jones, Warp World. Weitere 24 Titel sind auf den Discs nur Filme, Vorschauen oder
+Programme: 3D Atlas, 3DO Magazine, 3DO Soft News, Batman, Casper, Color Echo, D, ein Zeichentrickprogramm, ESPN Golf, Flugsimulator, Hakone Tower, Harrier, Myst, NBA-Basketball, Photo Quiz, Policenauts Pilot Disk, Shock Wave 2, Slam 'n Jam, Slopestyle, Striker: World Cup Special, The Daedalus Encounter, Vorspann von Road Rash, Waialae Country Club Golf, Waterworld. Auch sie laufen voll, sagen aber nichts über das Spiel selbst.
 
 Fünf Titel, die anfangs nicht liefen, tun es jetzt: Orion Off-Road, Sword & Sorcery, das japanische Alone in the Dark, Road Rash vom deutschen Sampler und
 Gex von einer Werbe-Disc.

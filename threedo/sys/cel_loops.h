@@ -45,10 +45,10 @@ ASM_FN(cel_lut8)
 /* Four words with two pixels each, straight on. Simple: no half is black (bits 1-14), none has a bit of "high". */
 ASM_FN(cel_copy4)
 "  mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r10,@-r15\n mov.l r11,@-r15\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r14,@-r15\n mov.l r6,@-r15\n"
-"  mov.l @r7,r12\n mov.l @(4,r7),r13\n mov.l @(8,r7),r14\n mov.l 8f,r11\n mov r6,r7\n"
+"  mov.l @r7,r12\n mov.l @(4,r7),r13\n mov.l @(8,r7),r14\n not r14,r14\n mov.l 8f,r11\n mov r6,r7\n"
 "1: mov.l @r4,r0\n mov.l @(4,r4),r1\n mov.l @(8,r4),r2\n mov.l @(12,r4),r3\n"
-"  mov r0,r8\n mov r1,r9\n and r11,r8\n and r11,r9\n add r11,r8\n add r11,r9\n mov r0,r10\n and r14,r10\n xor r10,r8\n mov r1,r10\n and r14,r10\n xor r10,r9\n and r9,r8\n"
-"  mov r2,r9\n and r11,r9\n add r11,r9\n mov r2,r10\n and r14,r10\n xor r10,r9\n and r9,r8\n mov r3,r9\n and r11,r9\n add r11,r9\n mov r3,r10\n and r14,r10\n xor r10,r9\n mov.l 9f,r10\n and r9,r8\n"
+"  mov r0,r8\n mov r1,r9\n and r11,r8\n and r11,r9\n add r11,r8\n add r11,r9\n not r0,r10\n or r14,r10\n and r10,r8\n not r1,r10\n or r14,r10\n and r10,r9\n and r9,r8\n"
+"  mov r2,r9\n and r11,r9\n add r11,r9\n not r2,r10\n or r14,r10\n and r10,r9\n and r9,r8\n mov r3,r9\n and r11,r9\n add r11,r9\n not r3,r10\n or r14,r10\n and r10,r9\n mov.l 9f,r10\n and r9,r8\n"
 "  and r12,r0\n and r10,r8\n and r12,r1\n cmp/eq r10,r8\n and r12,r2\n bf.s 2f\n and r12,r3\n"
 "  or r13,r0\n or r13,r1\n mov.l r0,@r5\n or r13,r2\n mov.l r1,@(4,r5)\n or r13,r3\n mov.l r2,@(8,r5)\n mov r4,r0\n mov.l r3,@(12,r5)\n add #64,r0\n add #16,r4\n pref @r0\n dt r7\n bf.s 1b\n add #16,r5\n"
 "2: mov.l @r15+,r0\n sub r7,r0\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"
@@ -56,8 +56,8 @@ ASM_FN(cel_copy4)
 /* the same for two words, into four ents */
 ASM_FN(cel_copy16)
 "  mov.l r8,@-r15\n mov.l r9,@-r15\n mov.l r10,@-r15\n mov.l r11,@-r15\n mov.l r12,@-r15\n mov.l r13,@-r15\n mov.l r14,@-r15\n mov.l r6,@-r15\n"
-"  mov.l @r7,r12\n mov.l @(4,r7),r13\n mov.l @(8,r7),r14\n mov.l 8f,r11\n mov.l 9f,r7\n"
-"1: mov.l @r5,r0\n mov.l @(4,r5),r1\n mov r0,r8\n mov r1,r9\n and r11,r8\n and r11,r9\n add r11,r8\n add r11,r9\n mov r0,r10\n and r14,r10\n xor r10,r8\n mov r1,r10\n and r14,r10\n xor r10,r9\n and r9,r8\n"
+"  mov.l @r7,r12\n mov.l @(4,r7),r13\n mov.l @(8,r7),r14\n not r14,r14\n mov.l 8f,r11\n mov.l 9f,r7\n"
+"1: mov.l @r5,r0\n mov.l @(4,r5),r1\n mov r0,r8\n mov r1,r9\n and r11,r8\n and r11,r9\n add r11,r8\n add r11,r9\n not r0,r10\n or r14,r10\n and r10,r8\n not r1,r10\n or r14,r10\n and r10,r9\n and r9,r8\n"
 "  and r7,r8\n and r12,r0\n cmp/eq r7,r8\n and r12,r1\n bf.s 2f\n or r13,r0\n or r13,r1\n extu.w r0,r2\n extu.w r1,r3\n shlr16 r0\n shlr16 r1\n"
 "  mov.l r0,@r4\n mov.l r2,@(4,r4)\n add #8,r5\n mov.l r1,@(8,r4)\n dt r6\n mov.l r3,@(12,r4)\n bf.s 1b\n add #16,r4\n"
 "2: mov.l @r15+,r0\n sub r6,r0\n mov.l @r15+,r14\n mov.l @r15+,r13\n mov.l @r15+,r12\n mov.l @r15+,r11\n mov.l @r15+,r10\n mov.l @r15+,r9\n rts\n mov.l @r15+,r8\n"

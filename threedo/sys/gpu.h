@@ -10,7 +10,7 @@
 #define GPU_ALONE 1
 #endif
 extern int gpu_mode;                                     /* 0: all in the memory of the 3DO, pixel by pixel; 1: with the PowerVR where it can */
-struct gpu_tex { struct gpu_tex *next, *newer, *older; uint32_t key[6], hash, bytes, checked, last, used, restless; int w, h, opaque, all, parts; float iu, iv, du, dv; void *mem; uint32_t hdr[8] __attribute__((aligned(32))); };
+struct gpu_tex { struct gpu_tex *next, *newer, *older; uint32_t key[6], hash, bytes, checked, last, used, restless, lows, turn; int w, h, opaque, all, parts; float iu, iv, du, dv; void *mem; uint32_t hdr[8] __attribute__((aligned(32))); };
 int gpu_init(void);
 int gpu_rows(uint32_t base);                             /* how many lines of it the PowerVR has */
 int gpu_begin(uint32_t to, int width, int clipx, int clipy, int *dx, int *dy); /* cels go to this place now: 1 if the PowerVR draws there, and where its corner is */
@@ -35,7 +35,7 @@ void gpu_back(void);                                     /* all pictures back in
 void gpu_forget(void);                                   /* the memory is a new one */
 struct gpu_tex *gpu_tex_picture(uint32_t at, int width, int w, int h);                 /* a picture that the PowerVR has, from there on, as a texture; after gpu_begin() */
 /* A colour table may have colours of its own for values below 9 of pixels without bit 15: these are seen to when a pixel is made. */
-extern int gpu_low; extern uint8_t gpu_lows[3][9]; void gpu_low_set(const uint8_t *r, const uint8_t *g, const uint8_t *b);
+extern int gpu_low; extern uint32_t gpu_low_turn, gpu_low_used; extern uint8_t gpu_lows[3][9]; int gpu_low_stale(uint32_t used, uint32_t turn);      /* used: which of the 3 * 9 a texture has in it, made at that turn */ void gpu_low_set(const uint8_t *r, const uint8_t *g, const uint8_t *b);
 static inline uint16_t gpu_color(uint16_t c) {
     if(!gpu_low || c & 0x8000) return c;
     int r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31; if(r < 9) r = gpu_lows[0][r]; if(g < 9) g = gpu_lows[1][g]; if(b < 9) b = gpu_lows[2][b]; return r << 10 | g << 5 | b;

@@ -41,7 +41,7 @@ static void make(Case *c) {
     for(i = 0; i < DATAN / 4; i++) c->data[i] = rnd();
     for(i = 0; i < LEN - 1; i++) {
         uint32_t cond = pick(3) ? 14 : pick(14), op, s = pick(2) << 20, o;
-        switch(pick(12)) {
+        switch(pick(13)) {
         default:
             o = pick(16); if(o >= 8 && o <= 11) s = 1 << 20;
             op = o << 21 | s | any() << 16 | W() << 12;
@@ -60,7 +60,15 @@ static void make(Case *c) {
         case 10: {
             uint32_t list = 0; int b = base[pick(5)]; for(k = 0; k < 10; k++) if(!pick(3)) list |= 1u << work[k];
             if(!list) list = 2; op = 0x08000000 | pick(4) << 23 | (b == 11 ? 0 : pick(2)) << 21 | pick(2) << 20 | b << 16 | list; break; }
-        case 11: op = 0x0A000000 | pick(5); if(cond == 14 && pick(2)) op |= 1 << 24; if(!pick(4)) op = 0x0128F000 | W(); break;
+        case 11: op = 0x0A000000 | pick(5); if(pick(2)) op |= 1 << 24; if(!pick(4)) op = 0x0128F000 | W(); break;
+        case 12: {                                               /* a new pc, mostly on a condition: returns, tables */
+            const int to = i + 3 + pick(5), x = W(), kind = pick(4); if(pick(2)) cond = pick(14); op = 0x01A00000; if(to >= LEN) break;
+            if(kind == 0) { op = 0x028FF000 | (to - i - 2) * 4; break; }
+            c->prog[i++] = 0xE3A00601 | x << 12; c->prog[i] = 0xE3800E00 | x << 16 | x << 12 | (i - 1);            /* x = DATA + 16 * (i - 1) */
+            k = (i - 1) * 4; for(int j = 0; j < 4; j++) c->data[k + j] = CODE + to * 4; i++;
+            if(i >= LEN - 1) return;
+            if(kind == 1) op = 0x0590F000 | x << 16; else op = 0x08908000 | x << 16 | (pick(3) ? 1u << W() : 0) | (pick(2) ? 1u << W() : 0);
+            break; }
         }
         if((op & 0x0F000000) == 0x0A000000 && i + 2 + (op & 15) >= LEN) op = 0x01A00000;
         c->prog[i] = cond << 28 | op;
@@ -95,6 +103,7 @@ static int differs(const Case *c, bool show) {
         for(i = 0; i < DATAN / 4; i++) if(a.data[i] != b.data[i]) printf("  [%06x]: %08x, recompiled %08x\n", DATA + i * 4, a.data[i], b.data[i]);
         for(i = 0; i < 64; i++) if(a.nv[i] != b.nv[i]) printf("  nvram %x: %08x, recompiled %08x\n", i, a.nv[i], b.nv[i]);
     }
+    for(i = 0; i < 15; i++) if((a.r[i] & 0xFFFFFF) == 0xDACCE5) return 0;       /* a byte from where no memory is: Opera gives the whole word */
     return memcmp(&a, &b, sizeof a) != 0;
 }
 void machine_poll(uint64_t until) { }

@@ -462,6 +462,13 @@ static bool valid(uint32_t pc) {
 #else
 static bool valid(uint32_t pc) { return pc < RAM_SIZE || (pc & ~ROM1_SIZE_MASK) == 0x03000000; }
 #endif
+/* A new pc on a condition only: where it leads nobody knows, so all flags must be right there. */
+static bool may_leave(const Ins *i) {
+    const uint32_t op = i->op;
+    if(op >> 28 >= 14) return false;
+    if(i->kind == I_LDM) return op >> 15 & 1;
+    return (i->kind == I_LDR || (i->kind == I_ALU && (op >> 23 & 3) != 2)) && (op >> 12 & 15) == 15;
+}
 /* Which flags may somebody look at from here on? */
 static int live_at(uint32_t pc, int depth) {
     int need = 0, open = 15, n;
@@ -469,7 +476,7 @@ static int live_at(uint32_t pc, int depth) {
         Ins i;
         if(!valid(pc)) return need | open;
         i.op = fetch(pc); classify(&i);
-        need |= i.uses & open;
+        need |= (may_leave(&i) ? 15 : i.uses) & open;
         if(i.op >> 28 == 14) open &= ~i.defs;
         if(!open) return need;
         if(i.kind == I_B) {
@@ -506,7 +513,7 @@ static void *compile(uint32_t pc0) {
           if(i->kind == I_B) { uint32_t to = pc0 + k * 4 + 8 + ((int32_t)(i->op << 8) >> 6); int t = valid(to) ? live_at(to, 2) : 15; if(i->op >> 28 == 14) live = t; else live |= t; i->defs = t; /* kept for the exit */ i->live = live; live |= i->uses; continue; }
           i->live = live;
           if(i->op >> 28 == 14) live &= ~i->defs;
-          live |= i->uses;
+          live |= may_leave(i) ? 15 : i->uses;
       } }
     /* head */
     while((uintptr_t)sh_at & 31) sh_nop();
@@ -518,11 +525,11 @@ static void *compile(uint32_t pc0) {
         Ins *i = &ins[k]; uint32_t op = i->op; int c = op >> 28, extra = 0; uint16_t *skip = NULL; bool ended = false;
         int rn = op >> 16 & 15, rd = op >> 12 & 15; uint32_t imm = 0;
         cur_pc = pc;
-        if(first_near && (npend > 5 || sh_at - first_near > (i->kind == I_LDM || i->kind == I_STM || i->kind == I_FALL ? 12 : 40))) dump(true);
+        if(first_near && (npend > 5 || sh_at - first_near > (i->kind == I_LDM ? may_leave(i) ? 0 : 12 : i->kind == I_STM || i->kind == I_FALL || may_leave(i) ? 12 : 40))) dump(true);
         else if(first_lit && (sh_at - first_lit) * 2 + npend * 60 + nlit * 4 > 560) dump(true);
         if(c == 15) { cyc += scyc; continue; }
         if(i->kind == I_ALU && op >> 20 & 1 && i->live & F_C && (op & 0x02000010) == 0x10 && (0xF303 >> (op >> 21 & 15) & 1)) { i->kind = I_FALL; i->defs = 0; } /* carry out of a shift by register */
-        cur_survive = c == 14 ? i->live & ~i->defs : i->live;
+        cur_survive = c == 14 ? i->live & ~i->defs : may_leave(i) ? 15 : i->live;
         if(i->kind == I_FALL) {
             flags_store(15, true); if(cyc) { sh_addi(-cyc, 13); cyc = 0; } fallback(pc);
             if(ends(i)) { constant(pc + 4, 0); literal((uintptr_t)arm_jit_exit, 1); sh_jmp(1); sh_nop(); ended = true; }
@@ -537,7 +544,7 @@ static void *compile(uint32_t pc0) {
                 near(); struct Pend *p = &pend[npend]; p->kind = P_EXIT; p->br = s ? sh_bt() : sh_bf(); p->br2 = NULL; p->back = (void *)(uintptr_t)to; p->state = states[npend].b; p->info = (i->defs & 15) << 24 | (cyc + scyc + 4); npend++;
                 cyc += scyc; goto next;
             }
-            if(c != 14) { flags_store(i->live | i->defs, true); int s = condition(c); near(); skip = s ? sh_bf() : sh_bt(); }
+            if(c != 14) { flags_store(i->live | i->defs | i->uses, true); int s = condition(c); near(); skip = s ? sh_bf() : sh_bt(); }
             if(op >> 24 & 1) { constant(pc + 4, 0); sh_stld(0, 56, 14); }
             flags_store(i->defs, false);
             if(valid(to)) leave_to(to, cyc + scyc + 4); else { sh_addi(-(cyc + scyc + 4), 13); constant(to, 0); literal((uintptr_t)arm_jit_exit, 1); sh_jmp(1); sh_nop(); }
@@ -555,7 +562,7 @@ static void *compile(uint32_t pc0) {
         else if(i->kind == I_STR) { if(!(op >> 24 & 1) || op >> 21 & 1) before_write(rn); }
         else if(i->kind == I_LDM || i->kind == I_STM) { if(op >> 21 & 1) before_write(rn); if(i->kind == I_LDM) for(int r = 0; r < 15; r++) if(op >> r & 1) before_write(r); }
         if(i->uses & F_C && (i->kind == I_LDR || i->kind == I_STR || c != 14)) flags_store(F_C, true); /* rotation through carry inside a condition */
-        if(c != 14) { bool pcwrite = (i->kind == I_LDM && op >> 15 & 1) || ((i->kind == I_LDR || i->kind == I_ALU) && rd == 15); if(pcwrite) flags_store(i->live, true); int t = condition(c); near(); skip = t ? sh_bf() : sh_bt(); }
+        if(c != 14) { int t = condition(c); near(); skip = t ? sh_bf() : sh_bt(); if(may_leave(i)) flags_store(15, false); }
         else if(ends(i)) flags_store(i->live, true);
 
         switch(i->kind) {
@@ -722,7 +729,8 @@ static void *compile(uint32_t pc0) {
             sh_tst(12, 0);
             { uint16_t *ok = sh_bt(), *b2; if(cyc) sh_addi(-cyc, 13); 
               /* flags as they would be stored now */
-              flags_store(i->live | i->uses, false); fallback(pc);
+              if(!may_leave(i)) flags_store(i->live | i->uses, false);
+              fallback(pc);
               if(cyc + scyc) sh_addi(cyc, 13);
               b2 = sh_bra(); sh_nop(); sh_mend(ok, sh_at);
               if(wb) { int w = src(rn, 1, 0); sh_addi(up ? 4 * cnt : -4 * cnt, w); done(rn, w); }

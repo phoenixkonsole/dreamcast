@@ -309,12 +309,20 @@ int gpu_page(uint32_t to, int from, uint32_t mask, uint32_t color) {
     run.next = n + 1; return 1;
 }
 
-int gpu_low; uint8_t gpu_lows[3][9];
+int gpu_low; uint8_t gpu_lows[3][9]; uint32_t gpu_low_turn, gpu_low_used; static uint32_t low_turn[27];        /* when each of the 27 entries was changed last */
 void gpu_low_set(const uint8_t *r, const uint8_t *g, const uint8_t *b) {
     uint8_t n[3][9]; int i; if(!r) { if(gpu_low) gpu_back(), gpu_low = 0; return; }
     for(i = 0; i < 9; i++) n[0][i] = r[i] >> 3, n[1][i] = g[i] >> 3, n[2][i] = b[i] >> 3;
     if(gpu_low && !memcmp(n, gpu_lows, sizeof n)) return;
-    gpu_back(); memcpy(gpu_lows, n, sizeof n); static int turns; gpu_low = ++turns & 15 | 16;
+    /* Water and the like: the entries go round all the time. What was drawn keeps its colours until it is drawn again. */
+    if(!gpu_low) gpu_back(); gpu_low_turn++;
+    for(i = 0; i < 27; i++) if(!gpu_low || n[0][i] != gpu_lows[0][i]) low_turn[i] = gpu_low_turn;
+    memcpy(gpu_lows, n, sizeof n); gpu_low = 1;
+}
+int gpu_low_stale(uint32_t used, uint32_t turn) {
+    if(!gpu_low || turn == gpu_low_turn) return 0;
+    for(; used; used &= used - 1) if((int32_t)(low_turn[__builtin_ctz(used)] - turn) > 0) return 1;
+    return 0;
 }
 
 /* ---- the screen */

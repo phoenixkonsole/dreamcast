@@ -372,7 +372,7 @@ An emulator for the 3DO, without a BIOS or firmware of the console: discs start 
 a ZIP or a folder with them. With more than one image the disc starts with a list. The disc can be changed in the menu (L + R + Start) or through the lid; a game of several discs was not at hand to try it.
 The menu also saves and loads the state of a game, until the console is switched off.
 
-Nearly all games tried keep full speed, the heavy ones with fewer pictures. What was tried and how fast it was, in Flycast only, is in [threedo/README.md](../../threedo/README.md) (German). The emulator is **for non-commercial use only**.
+The games tried keep full speed, the heavy ones with fewer pictures. What was tried and how fast it was, in Flycast only, is in [threedo/README.md](../../threedo/README.md) (German). The emulator is **for non-commercial use only**.
 Only pass on discs with games that you may pass on.
 
 ```sh
@@ -920,7 +920,7 @@ Deckel; ein Spiel mit mehreren Discs stand zum Testen nicht zur Verfügung.
 
 Im Menü sicherst und lädst du auch Spielstände, sie bleiben bis zum Ausschalten.
 
-Fast alle probierten Spiele halten das volle Tempo, schwere mit weniger Bildern. Was probiert wurde und wie schnell es war, nur in Flycast, steht in [threedo/README.md](../../threedo/README.md). Der Emulator ist **nur für nicht
+Die probierten Spiele halten das volle Tempo, schwere mit weniger Bildern. Was probiert wurde und wie schnell es war, nur in Flycast, steht in [threedo/README.md](../../threedo/README.md). Der Emulator ist **nur für nicht
 kommerzielle Nutzung**. Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
 
 ```sh

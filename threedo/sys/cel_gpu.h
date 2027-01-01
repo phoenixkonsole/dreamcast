@@ -55,7 +55,10 @@ static uint16_t texel(uint32_t e, int what) {
         if(r > 31) r = 31; if(g > 31) g = 31; if(b > 31) b = 31;
         return 0x8000 | r << 10 | g << 5 | b;
     }
-    if(!mixed) return gpu_color(e) | 0x8000;
+    if(!mixed) {
+        if(gpu_low && !(e & 0x8000)) { const int x = e >> 10 & 31, y = e >> 5 & 31, z = e & 31; gpu_low_used |= (x < 9 ? 1u << x : 0) | (y < 9 ? 512u << y : 0) | (z < 9 ? 1u << 18 << z : 0); }
+        return gpu_color(e) | 0x8000;
+    }
     if(p->kind == P_FRAME) return what == T_ADD ? 0 : 0x8000;
     if(p->kind == P_SLOW) { const int m = e >> 16 & 511; const struct parts *q = g_part[h]; r = q->a[m >> 6][e >> 10 & 31]; g = q->a[m >> 3 & 7][e >> 5 & 31]; b = q->a[m & 7][e & 31]; }
     else { r = e >> 10 & 63; g = e >> 21 & 63; b = e & 63; if(p->half) r >>= 1, g >>= 1, b >>= 1; if(r > 31) r = 31; if(g > 31) g = 31; if(b > 31) b = 31; }
@@ -131,7 +134,7 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
     memset(o, 0, sizeof *o); t = gpu_tex_find(k);
     if(t) {
         s->bytes = t->bytes; s->w = t->all; h = t->checked == g_lists ? t->hash : t->restless > 3 && (++t->restless & 15) > 1 ? t->hash + 1 : hash_of(s);          /* a film: another picture each time, no need to look */
-        if(h == t->hash) {
+        if(h == t->hash && !gpu_low_stale(t->lows, t->turn)) {
             if(t->checked != g_lists) t->restless = 0;
             t->checked = g_lists; o->t[0] = t; o->n = t->parts; o->opaque = t->opaque;
             for(i = 1; i < o->n; i++) { k[4] = (k[4] & ~0xF00000u) | i << 20; if(!(o->t[i] = gpu_tex_find(k)) || o->t[i]->hash != h) break; o->opaque += o->t[i]->opaque; }
@@ -152,7 +155,7 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
     for(c = 0; c < o->n; c++) for(i = 0; i < c; i++) if(o->t[c] == o->t[i]) goto no;            /* no room for all of them */
     at = s->at; gpu_row_start();
     const int direct = what == T_ALL && !gpu_low && s->bpp == 16 && !s->packed && PRE0 & PRE0_LINEAR && cel.quick;
-    const int eight = what == T_ALL && s->bpp == 8 && !s->packed && !s->lr && s->w * s->h > 2000; if(eight) eight_ready();
+    const int eight = what == T_ALL && s->bpp == 8 && !s->packed && !s->lr && s->w * s->h > 2000 && !gpu_low; if(eight) eight_ready(); gpu_low_used = 0;
     for(i = 0; i < s->h; i++) {
         if(direct || eight) {
             static uint16_t all[1100] __attribute__((aligned(32))); opaque = eight ? row_eight(s, i, all) : row_direct(s, i, all); if(!i) o->t[0]->opaque = 0; o->t[0]->opaque += opaque;
@@ -174,7 +177,7 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
         }
     }
     gpu_row_done();
-    for(c = 0; c < o->n; c++) { t = o->t[c]; t->hash = h; t->restless = restless; t->bytes = s->bytes; t->checked = g_lists; t->all = s->w; t->parts = o->n; o->opaque += t->opaque; if(!t->opaque) gpu_tex_empty(t); }
+    for(c = 0; c < o->n; c++) { t = o->t[c]; t->hash = h; t->lows = gpu_low_used; t->turn = gpu_low_turn; t->restless = restless; t->bytes = s->bytes; t->checked = g_lists; t->all = s->w; t->parts = o->n; o->opaque += t->opaque; if(!t->opaque) gpu_tex_empty(t); }
     PIXC = pixc; return 1;
 no: PIXC = pixc; return 0;
 }

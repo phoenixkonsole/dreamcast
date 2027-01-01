@@ -34,11 +34,12 @@ int main(int argc, char **argv) {
     opera_mem_init(DRAM_VRAM_STOCK); opera_madam_init(); rs = 12345;
     for(i = 0; i < PORT_RAM_BLOCK / 4; i++) put(i * 4, rnd());
     for(i = 0; i < 20000; i++) put(rnd() % (PORT_RAM_BLOCK / 4) * 4, one(2) ? 0 : 0x80008000);
+    for(i = 0xA0000; i < 0x120000; i += 4) { uint32_t v = *(uint32_t *)(DRAM + i) & 0x7FFF7FFF; if(one(12)) v = one(2) ? (v & 0xFFFF) | 0x80000000 : (v & 0xFFFF0000) | 0x8000; put(i, v); }   /* bit 15 only where the rest is black */
     for(int n = seed; n < seed + count; n++) {
         rs = n * 2654435761u + 1; rnd(); rnd();
         uint32_t at = 0x1000, fl, bpp = 1 + rnd() % 6, bits, pre0, pre1, src = 0x20000 + rnd() % 0x40000 * 4; int packed = one(3), w = 1 + rnd() % (one(4) ? 400 : 40), h = 1 + rnd() % (one(4) ? 100 : 20), shape = rnd() % 4;
         static const uint8_t b[] = { 1, 1, 2, 4, 6, 8, 16 }; bits = b[bpp];
-        static const uint32_t usual[] = { 0x1F001F00, 0x1F811F81, 0x1F801F80, 0x1F001F81, 0x9F009F00, 0x81818181, 0x3F003F00, 0x1F401F41, 0x1C001C00, 0x9D809D80 };
+        static const uint32_t usual[] = { 0x1F001F00, 0x1F811F81, 0x1F801F80, 0x1F001F81, 0x9F009F00, 0x81818181, 0x3F003F00, 0x1F401F41, 0x1C001C00, 0x9D809D80, 0x9F001F00, 0x1F811F00 };
         fl = CCB_LAST | CCB_NPABS | CCB_SPABS | CCB_PPABS | CCB_LDSIZE | CCB_LDPRS | CCB_LDPPMP | CCB_CCBPRE | CCB_YOXY | CCB_LDPLUT | (rnd() & 0x7F) | (rnd() & CCB_POVER_MASK);
         fl |= one(3) ? CCB_ACW : one(2) ? CCB_ACCW : CCB_ACW | CCB_ACCW; if(one(6)) fl |= CCB_MARIA; if(one(5)) fl |= CCB_USEAV; if(one(12)) fl |= CCB_PXOR; if(packed) fl |= CCB_PACKED;
         pre0 = bpp | (h - 1) << 6 | (one(4) ? (rnd() & 15) << 24 : 0) | (rnd() & PRE0_LINEAR);
@@ -54,7 +55,7 @@ int main(int argc, char **argv) {
             if(shape == 3) hdx = (int)rnd() >> 16, hdy = (int)rnd() >> 16; if(shape == 3 && one(2)) hy = hdy = 0, hx = one(2) ? hx >> 2 : hx; x += rnd() & 0xFFFF; y += rnd() & 0xFFFF; }
         if(screen && one(2)) { hx = 1 << 20; hy = vx = 0; vy = 1 << 16; }
         put(at + 16, x); put(at + 20, y); put(at + 24, hx); put(at + 28, hy); put(at + 32, vx); put(at + 36, vy); put(at + 40, hdx); put(at + 44, hdy);
-        put(at + 48, screen && one(2) ? 0x1F001F00 : one(3) ? rnd() : usual[rnd() % 10]); put(at + 52, pre0); put(at + 56, pre1);
+        put(at + 48, screen && one(2) ? 0x1F001F00 : one(3) ? rnd() : usual[rnd() % 12]); put(at + 52, pre0); put(at + 56, pre1);
         CECONTROL = one(3) ? rnd() : 0xF0000000 >> (one(2) ? 2 : 0) << (one(2) ? 2 : 0);
         opera_madam_poke(0x130, 0x1414 | (one(2) ? 0x101 : 0)); opera_madam_poke(0x134, 239 << 16 | 319); opera_madam_poke(0x138, 0x200000 + (one(4) ? 0x40000 : 0)); opera_madam_poke(0x13C, 0x200000);
         if(one(20)) opera_madam_poke(0x134, (100 + rnd() % 100) << 16 | (100 + rnd() % 100));
