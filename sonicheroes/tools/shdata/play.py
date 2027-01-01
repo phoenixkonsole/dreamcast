@@ -23,7 +23,7 @@ FALLBACK = [[60, 2, 30, 30, top, .5, 1.5, 3, .2, .5, 1.5, 2.5, 3.5, 5, .1, quick
 RAINBOW = ((20, 16, 31), (28, 12, 31), (31, 10, 31), (31, 8, 28), (31, 10, 18), (31, 12, 10), (31, 16, 2), (26, 22, 0), (16, 26, 0), (8, 30, 2), (2, 31, 8), (0, 31, 18), (0, 30, 26),
            (4, 26, 31), (10, 22, 31))
 STEPS = 90
-MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly glind break_a".split()
+MOTIONS = "idle walk slow_run mid_run top_run jump_a jump_b jump_d jump_e dam_a atc_dash atc trap_jump fly fly_glind break_a glind win_b".split()
 OTHER = {"so": {"dam_a": "dam_mid_a", "atc": "pow_rot", "fly": "fly_idle"}, "ta": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_bomb", "fly": "fly_slow"},
          "kn": {"dam_a": "dam_m_a", "atc_dash": "jump_trngl", "atc": "atc_01", "fly": "fly_glind"}}
 WHO = ("so", "sn", "sonic_locator"), ("ta", "ta", "tails_locator"), ("kn", "kn", "knuckles_locator")

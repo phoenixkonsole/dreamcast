@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Presses the buttons of a controller in Flycast and takes a picture after each.
-#   sonicheroes/viewer/keys.sh DATA OUTPUT "KEY[:SECONDS] ..."     keys: Up Down Left Right (pad), i j k l (stick), x c s d (A B X Y), f v (L R), Return (Start)
+#   sonicheroes/viewer/keys.sh DATA OUTPUT "KEY[:SECONDS] ..."     keys: Up Down Left Right (pad), i j k l (stick), x c s d (A B X Y), f v (L R), Return (Start); a key without use, as z:5, only waits
 # Needs what test.sh needs, and xdotool.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,7 +13,7 @@ export DISPLAY=:$((RANDOM % 500 + 100)); pid=
 Xvfb "$DISPLAY" -screen 0 640x480x24 >/dev/null 2>&1 & xpid=$!
 sleep 1
 "${FLYCAST:-scripts/flycast-flatpak.sh}" -config "config:Debug.SerialConsoleEnabled=yes,config:UseReios=yes,config:FastGDRomLoad=yes${AUDIO:-,audio:backend=null}" "$build/gdi/disc.gdi" >"$out/log" 2>&1 & pid=$!
-for _ in $(seq 60); do grep -aq "SHV .* models" "$out/log" && break; sleep 0.5; done
+for _ in $(seq 60); do grep -aq "SHV .* video memory free" "$out/log" && break; sleep 0.5; done
 sleep 2; n=0
 import -window root "$out/00-start.png"
 for k in $3; do
