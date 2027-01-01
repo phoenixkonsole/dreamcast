@@ -158,20 +158,21 @@ static void picture(void) {
 	scene_no++; collect(0);
 	for (int l = 0; l < LISTS; l++) { list[l].first = kept[l].first; list[l].last = kept[l].last; list[l].n = kept[l].n; list[l].look_ok = 0; if (kept[l].last >= 0) { fill[kept[l].last] = kept_fill[l]; next_of[kept[l].last] = -1; } } pool_n = pool_was;      /* without the letters */
 }
-static int shot_room(int i) {
+static int shot_room(int i, int *half) {            /* 1024 x 512 points, or 512 x 256 if there is no space for that */
 	if (i < 0) {
-		if (!spares) return -1; pvr_ptr_t p = place(17); if (!p) return -1;
-		i = spare[--spares]; tex[i].p = p; tex[i].lw = 9; tex[i].lh = 8; tex[i].used = 1; tex[i].format = T_565; tex[i].flat = 1;
-	}
+		if (!spares) return -1; *half = 0; pvr_ptr_t p = place(19); if (!p) { *half = 1; p = place(17); } if (!p) return -1;
+		i = spare[--spares]; tex[i].p = p; tex[i].lw = 10 - *half; tex[i].lh = 9 - *half; tex[i].used = 1; tex[i].format = T_565; tex[i].flat = 1;
+	} else *half = tex[i].lw == 9;
 	return i;
 }
-int draw_target(int old) {
-	int i = shot_room(old); if (i < 0) return -1;
-	pvr_wait_ready(); if (pvr_scene_begin_rtt(tex[i].p, 320, 240, 512)) return i;
+int draw_target(int old, float *w, float *h) {
+	int small, i = shot_room(old, &small); if (i < 0) return -1; *w = 640 / 1024.f; *h = 480 / 512.f;
+	pvr_wait_ready(); if (pvr_scene_begin_rtt(tex[i].p, 640 >> small, 480 >> small, 1024 >> small)) return i;
 	static const u8 order[LISTS] = { L_OPAQUE, L_BLEND, L_CUT }; static Corner half[CHUNK] __attribute__((aligned(32)));
 	for (int k = 0; k < LISTS; k++) {
 		int l = order[k]; pvr_list_begin(l == L_OPAQUE ? PVR_LIST_OP_POLY : l == L_CUT ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
 		for (int c = list[l].first; c >= 0; c = next_of[c]) if (fill[c]) {
+			if (!small) { sq_fast_cpy(sq_open(PVR_TA_INPUT), pool + c * CHUNK, fill[c]); sq_close(); continue; }
 			memcpy(half, pool + c * CHUNK, fill[c] * sizeof(Corner)); for (int n = 0; n < fill[c]; n++) if (half[n].flags >= VERTEX) { half[n].x *= .5f; half[n].y *= .5f; }
 			sq_fast_cpy(sq_open(PVR_TA_INPUT), half, fill[c]); sq_close();
 		}

@@ -92,7 +92,7 @@ void draw_clear(void) { for (int i = 0; i < LISTS; i++) lists[i].n = 0; pool_n =
 void draw_look(const Look *l) { if (nlooks == looks_room) looks = realloc(looks, (looks_room = looks_room * 2 + 256) * sizeof *looks); looks[nlooks++] = *l; }
 Corner *draw_room(int n) { if (pool_n + n > pool_room) pool = realloc(pool, (pool_room = pool_room * 2 + 4096) * sizeof *pool); return pool + pool_n; }
 void draw_done(int n) { int l = looks[nlooks - 1].list; if (lists[l].n == lists[l].room) lists[l].p = realloc(lists[l].p, (lists[l].room = lists[l].room * 2 + 256) * sizeof(Part)); lists[l].p[lists[l].n++] = (Part){ nlooks - 1, pool_n, n }; if (pool[pool_n + n - 1].flags != END) fatal("a strip without an end"); pool_n += n; corners_sent += n; }
-int draw_full(void) { return 0; } int draw_busy(void) { return 0; } int draw_target(int o) { (void)o; return -1; }
+int draw_full(void) { return 0; } int draw_busy(void) { return 0; } int draw_target(int o, float *w, float *h) { (void)o; (void)w; (void)h; return -1; }
 static u32 texel(const Look *l, float u, float v) {
 	int w = tx[l->tex].w, h = tx[l->tex].h, x = floorf(u * w), y = floorf(v * h); if (l->clamp_u) x = x < 0 ? 0 : x >= w ? w - 1 : x; else x &= w - 1; if (l->clamp_v) y = y < 0 ? 0 : y >= h ? h - 1 : y; else y &= h - 1;
 	u32 c = tx[l->tex].p[y * w + x]; switch (tx[l->tex].format) { case T_565: return 0xFF000000 | (c >> 11) * 255 / 31 << 16 | (c >> 5 & 63) * 255 / 63 << 8 | (c & 31) * 255 / 31; case T_1555: return (c >> 15 ? 0xFF000000 : 0) | (c >> 10 & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c & 31) * 255 / 31; } return (c >> 12) * 17 << 24 | (c >> 8 & 15) * 17 << 16 | (c >> 4 & 15) * 17 << 8 | (c & 15) * 17;

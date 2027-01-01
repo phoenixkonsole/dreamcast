@@ -368,7 +368,14 @@ static void triangle(const Corner *a, const Corner *b, const Corner *c, u32 colo
 	Corner *o = draw_room(n); for (int i = 0, lo = 0, hi = n - 1; i < n; i++) { o[i] = p[i & 1 ? hi-- : lo++]; o[i].flags = i == n - 1 ? END : VERTEX; } draw_done(n);
 }
 static float cover_x, cover_x0; static u32 cover_colour, cover_y;
-static void begin(void) { if (tiles_any) { tiles_out(); setup(); } mark(); scene.prims++; stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
+/* no space for more corners: programs that never clear the screen draw over their old picture for ever. What is there becomes a texture, and the ground of a new scene */
+static int ground = -1;
+static void fold(void) {
+	float w = 0, h = 0; int t = draw_target(-1, &w, &h), was = ground; if (t < 0) return; draw_clear(); dirty = 1;
+	Look l = { .tex = t, .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE, .plain = 1, .clamp_u = 1, .clamp_v = 1, .smooth = w < .6f };
+	draw_look(&l); quad(0, 0, 640, 480, 1e-9f, 0, 0, w, h, 0xFFFFFFFF, 0); if (was >= 0) draw_free(was); ground = t; draw_look(&st.look);
+}
+static void begin(void) { if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
 static void covered(const Corner *b, int same) {       /* all of the screen has one colour, or one picture */
 	if (scene.unshown && scene.prims > 64 / 2 + 1 && !flips && same == 0) { gs_show(); }
 	memset(page_cpu + scene.fb, 0, scene.fb + 150 < 512 ? 150 : 512 - scene.fb); scene_new(scene.fb); scene.prims = 0; (void)b;
@@ -502,6 +509,6 @@ void gs_priv_write(u32 a, u64 v) {
 void gs_reset(void) {
 	if (!col32[1]) tables();
 	for (int i = 0; i < ntex; i++) if (tex[i].id >= 0) draw_free(tex[i].id);
-	ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
+	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
 	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
 }

@@ -36,5 +36,5 @@ void draw_clear(void);                      /* forgets the scene */
 void draw_show(void);                       /* shows it, and keeps it: what comes now is drawn over it */
 int draw_full(void);                        /* there is no more space for corners */
 int draw_busy(void);                        /* no new scene can be taken now without waiting */
-int draw_target(int old);                   /* the scene so far as a texture of 512 x 256 points, 320 x 240 of them are used; -1: no space */
+int draw_target(int old, float *w, float *h);      /* the scene so far as a texture; w, h: the part of it that is used; -1: no space */
 #endif
