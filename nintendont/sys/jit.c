@@ -912,7 +912,7 @@ static int only_branch(int r) {
 #endif
 	int i = now_at; if (keep[i] || ins[i].slot || i + 2 >= nins || wide_mode) return 0;
 	u32 b = ins[i + 1].op, s = ins[i + 2].op; int c = b >> 26, k = s >> 26, f = s & 63; if ((c != 4 && c != 5 && c != 20 && c != 21) || (b >> 16 & 31) || (int)(b >> 21 & 31) != r) return 0;
-	if (!((k >= 9 && k < 16) || (k == 0 && (f < 8 || (f >= 32 && f < 40 && f != 32 && f != 34)))) || (s && writes(s) & BIT(r))) return 0;     /* nothing that could fail: the branch would be done again */
+	if (!((k >= 9 && k < 16) || (k == 0 && (f < 8 || (f >= 32 && f < 40 && f != 32 && f != 34)))) || (c > 5 && s && writes(s) & BIT(r))) return 0;     /* nothing that could fail: the branch would be done again */
 	Sets w = { BIT(r), 0, 0 }; if (!(dead_from_(ins[i + 1].pc, w, BIT(r)).i & BIT(r))) return 0;
 	changed(r); q.none |= BIT(r); q.in &= ~BIT(r); q.dirty &= ~BIT(r); q.konst &= ~BIT(r); q.wide &= ~BIT(r); none_at[r] = i; t_reg = r; return 1;
 }
@@ -1727,6 +1727,27 @@ static SMALL void join_here(int i, int lost) {            /* lost: only those th
 	}
 }
 static Part part[MOST + 4];                         /* of the block that is made now, see part_of() */
+static int keeps_t(u16 i) {                         /* does this instruction of the SH-4 leave T alone, and go nowhere? */
+	static const u16 by_end[16] = { 0, 0xFFFF, 0xEE77, 0x3120, 0, 0xFFFF, 0xFBFF, 0xFFFF, 0, 0xFFFF, 0, 0, 0, 0xFFFF, 0xFFFF, 0xFFCF };
+	const int n = i & 15, h = i >> 8 & 15;
+	switch (i >> 12) {
+	case 0: return n == 10 || i == 9 || (i & 255) == 0x29 || (n >= 4 && n < 8) || (n >= 12 && n < 15);
+	case 4: return n == 12 || n == 13 || ((n == 8 || n == 9) && (i >> 4 & 15) < 3);
+	case 8: return h < 2 || h == 4 || h == 5;
+	case 12: return h == 7 || (h >= 9 && h < 12);
+	default: return by_end[i >> 12] >> n & 1;
+	}
+}
+/* The slot behind a jump whose condition is in T. Mostly nothing of it changes T: then it stays there. 0: it has to be done in another way */
+static int slot_keeps_t(int i) {
+	const int c = ins[i].op >> 26, f = ins[i].op & 63; u32 at;
+	if (c == 0 ? !(f == 0 || f == 2 || f == 3 || f == 33 || (f > 34 && f < 40)) : !(c == 9 || (c > 11 && c < 16) || c == 32 || c == 33 || (c > 34 && c < 38))) return 0;
+	if (q.wide || (c > 31 && (mem_const(ins[i].op >> 21 & 31, (s16)ins[i].op, &at) ? !in_ram(at) : is_slow(ins[i].pc) || (use_tlb && (ins[i].op >> 21 & 31) != 29 && !(q.direct & BIT(ins[i].op >> 21 & 31)))))) return 0;
+	u16 *from = o; const State was = q; Base kept[8]; memcpy(kept, bases, sizeof kept); const int kb = base_reg, kt = t_reg, kl = nlit; const s32 kk = base_k;
+	translate(i);
+	for (u16 *p = from; p < o; p++) if (!keeps_t(*p)) { o = from; q = was; memcpy(bases, kept, sizeof kept); base_reg = kb; base_k = kk; t_reg = kt; nlit = kl; just = just_d = NULL; return 0; }
+	t_reg = -1; return 1;
+}
 static u16 *build(u32 pc, Block *b) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	collect(pc);
@@ -1743,7 +1764,7 @@ static u16 *build(u32 pc, Block *b) {
 	if (!fr1()) fbad |= (fbad & 0x55555555) << 1 | (fbad >> 1 & 0x55555555);
 	memset(host, -1, sizeof host); memset(fhost, -1, sizeof fhost);
 	u32 taken = 0; static const u8 order[8] = { 8, 9, 10, 11, 4, 5, 6, 7 };
-	for (int n = 0; n < 8; n++) { int best = 0; for (u32 m = used & ~1u; m; m &= m - 1) { int k = lowest(m); if (weight[k] > weight[best]) best = k; } if (weight[best] < 4) break; used &= ~BIT(best); host[best] = order[n]; taken |= 1 << order[n]; weight[best] = 0; weight[0] = 0; }
+	for (int n = 0; n < 8; n++) { int best = 0; for (u32 m = used & ~1u; m; m &= m - 1) { int k = lowest(m); if (weight[k] > weight[best]) best = k; } if (weight[best] < (loop_pc ? 2 : 4)) break; used &= ~BIT(best); host[best] = order[n]; taken |= 1 << order[n]; weight[best] = 0; weight[0] = 0; }
 	static const u8 forder[12] = { 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11 };        /* 0 to 3 are for calculating */
 	for (int n = 0; n < 12; n++) { int best = -1; for (u32 m = fused & ~fbad; m; m &= m - 1) { int k = lowest(m); if (best < 0 || fweight[k] > fweight[best]) best = k; } if (best < 0) break; fused &= ~BIT(best); fhost[best] = forder[n]; }
 	memset(&q, 0, sizeof q); nlit = nouts = out_cost = 0; just = just_d = NULL; owed = 0; looked = 0; t_reg = base_reg = -1; nbases = 0; cu1_known = 0;
@@ -1821,7 +1842,8 @@ static u16 *build(u32 pc, Block *b) {
 		else if (likely_) { want = condition(i); if (link) { int t = t_reg; set_const(31, here + 8); written |= BIT(31); t_reg = t; } }
 		else {                                      /* the condition is kept while the slot is done */
 			want = condition(i); if (link) set_const(31, here + 8), written |= BIT(31);
-			if (want < 2) { MOVT(2); ctx_store(2, C_HOLD); translate(i + 1); room(60); ctx_load(C_HOLD, 2); TST(2, 2); want = !want; t_reg = -1; } else translate(i + 1);
+			if (want < 2 && slot_keeps_t(i + 1)) room(60);
+			else if (want < 2) { MOVT(2); ctx_store(2, C_HOLD); translate(i + 1); room(60); ctx_load(C_HOLD, 2); TST(2, 2); want = !want; t_reg = -1; } else translate(i + 1);
 		}
 		i++;
 		if (want == 2) continue;
