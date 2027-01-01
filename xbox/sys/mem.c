@@ -7,11 +7,13 @@
  * within an exception: the state is put aside, work() runs as a normal program, and a TRAPA brings the old state back.
  *
  * When space is short, pieces that nobody used for a while are packed and wait in chunks of their own (store). To see who is used, a
- * piece is hidden from the TLB (asleep): if somebody wants it, miss() shows it again.
+ * piece is hidden from the TLB (asleep): if somebody wants it, miss() shows it again. What cannot be packed goes to the memory of the
+ * PowerVR, as long as enough of it remains for pictures (ROOM).
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/mmu.h>
 #include <dc/sq.h>
+#include <dc/pvr.h>
 #include <malloc.h>
 #include "dc.h"
 #include "jit.h"
@@ -25,8 +27,10 @@ static volatile u32 table[PIECES] __attribute__((aligned(32)));      /* what goe
 static u8 *chunk; static s16 owner[256], spare[256]; static int chunks, spares, hand; static s16 at_[PIECES];     /* at_: which chunk, -1 none */
 #define STORE (-2)                                  /* the owner of a chunk with packed pieces */
 #define RESERVE 4
+#define ROOM (2 << 20)
 static u32 asleep[PIECES]; static u64 full_[256]; static u8 tough[PIECES];     /* asleep: what was in table; full_: which KB of a store are in use; tough: could not be packed, try later */
-static struct { s16 c; u8 at, n; u32 stamp; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed */
+static struct { s16 c; u8 at, n; u32 stamp; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed; c < 0: as it is, in the memory of the PowerVR */
+static pvr_ptr_t away[64];
 static u32 buffer[12288 + 4]; static u32 loaded[PIECES];      /* loaded: the sum of what came from the disc */
 static u32 sum(const u32 *p) { u32 s = 0; for (u32 k = 0; k < CHUNK / 4; k += 4) s = (s << 5 | s >> 27) + (p[k] ^ p[k + 1] * 3 ^ p[k + 2] * 5 ^ p[k + 3] * 7); return s; }
 static u8 *zeros; static int guard;         /* guard: the MMU stops writes where they are not allowed. Flycast does not: there only parts that the program says it never changes can be given up */
@@ -51,7 +55,7 @@ static int fixed(u32 i) {                           /* nothing else is in this p
 }
 static void give(int c) { owner[c] = -1; spare[spares++] = c; mem_stats.free = spares; }
 static u64 bits(int i) { int n = packed_[i].n; return (n > 63 ? ~0ull : (1ull << n) - 1) << packed_[i].at; }
-static void unstore(u32 i) { if (!packed_[i].n) return; int c = packed_[i].c; full_[c] &= ~bits(i); packed_[i].n = 0; mem_stats.packed--; if (!full_[c]) give(c); }
+static void unstore(u32 i) { if (!packed_[i].n) return; int c = packed_[i].c; if (c < 0) { pvr_mem_free(away[~c]); away[~c] = NULL; packed_[i].n = 0; mem_stats.packed--; return; } full_[c] &= ~bits(i); packed_[i].n = 0; mem_stats.packed--; if (!full_[c]) give(c); }
 static void release(u32 i) { unstore(i); if (at_[i] >= 0) { give(at_[i]); at_[i] = -1; } asleep[i] = 0; if (table[i]) { table[i] = 0; drop(i); } }
 static void awake(u32 i) { if (at_[i] >= 0 && !table[i]) { table[i] = asleep[i]; } }
 static int store(u32 i, u32 n) {                    /* n KB of buffer */
@@ -60,14 +64,21 @@ static int store(u32 i, u32 n) {                    /* n KB of buffer */
 	if (c == chunks) { if (!spares) return 0; c = spare[--spares]; owner[c] = STORE; full_[c] = 0; at = 0; }
 	packed_[i].c = c; packed_[i].at = at; packed_[i].n = n; full_[c] |= bits(i); memcpy(real(c) + at * 1024, buffer, n * 1024); u32 s = n; for (u32 k = 0; k < n * 256; k++) s = (s << 7 | s >> 25) * 5 + buffer[k]; packed_[i].stamp = s | 1; mem_stats.packed++; return 1;
 }
+static int carry(u32 i) {                            /* without the store queues: whoever wanted this piece may be in the middle of using them */
+	int k = 0; while (k < 64 && away[k]) k++; if (k == 64 || pvr_mem_available() < ROOM + CHUNK || !(away[k] = pvr_mem_malloc(CHUNK))) return 0;
+	volatile u32 *to = (volatile u32 *)away[k]; const u32 *s = (u32 *)real(at_[i]); u32 h = 1; for (u32 j = 0; j < CHUNK / 4; j++) { u32 w = s[j]; to[j] = w; h = (h << 7 | h >> 25) * 5 + w; }
+	packed_[i].c = ~k; packed_[i].at = 0; packed_[i].n = 64; packed_[i].stamp = h | 1; mem_stats.packed++; return 1;
+}
 static int squeeze(void) {                          /* makes room: the first piece that was not used since the last time we came along */
 	for (int k = 0; k < 3 * chunks; k++) {
 		hand = (hand + 1) % chunks; int o = owner[hand]; if (o < 0) continue;
 		if (table[o]) { asleep[o] = table[o]; table[o] = 0; drop(o); continue; }
 		if (tough[o]) { tough[o]--; continue; }
-		u32 was = asleep[o], n = pack((u32 *)real(hand), buffer, 12288); int clean = !(was & 32) && covered(o);
+		/* what is on the disc as well goes first. There are programs that change what they said they would not */
+		if (covered(o) && (guard ? !(asleep[o] & 32) : sum((u32 *)real(hand)) == loaded[o])) { release(o); mem_stats.evicted++; return 1; }
+		u32 n = pack((u32 *)real(hand), buffer, 12288);
 		if (n) memset(buffer + n, 0, -n * 4 & 1023); if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
-		if (clean && (guard || sum((u32 *)real(hand)) == loaded[o])) { release(o);       /* there are programs that change what they said they would not */ mem_stats.evicted++; return 1; }
+		if (!n && carry(o)) { give(hand); at_[o] = -1; return 1; }
 		tough[o] = 5;
 	}
 	return 0;
@@ -81,6 +92,7 @@ static void fill(u32 i, u32 from, u32 to) {
 }
 static void bring(u32 i) {
 	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
+	if (packed_[i].n && packed_[i].c < 0) { const volatile u32 *s = (volatile u32 *)away[~packed_[i].c]; u32 *to = (u32 *)real(c); for (u32 j = 0; j < CHUNK / 4; j++) to[j] = s[j]; unstore(i); table[i] = phys(to) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
 	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
 	memset(real(c), 0, CHUNK); fill(i, i * CHUNK, (i + 1) * CHUNK); mem_stats.loads++; if (!guard) loaded[i] = sum((u32 *)real(c)); table[i] = phys(real(c)) | (guard || fixed(i) ? CLEAN : DIRTY);
 }
