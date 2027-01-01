@@ -305,10 +305,10 @@ int main(int argc, char **argv) {
 		if (timer_us_gettime64() - second >= 2000000) {
 			static struct Stats was; static __typeof__(jit_stats) jwas; static struct Video vwas; u64 t = timer_us_gettime64(); u32 ms = (u32)(t - second) / 1000;
 #define D(x, w) (unsigned long)(x - w)
-			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu full %lu free %lu K, tris %lu batches %lu textures %lu plans %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
+			printf("GC %lu: %lu ms, %lu fields, cost %d, shown %lu, memory %lu, shots %lu, send %lu wait %lu ms, %lu corners %lu K texels lost %lu full %lu free %lu K, tris %lu batches %lu textures %lu plans %lu fifo %lu K, blocks %lu (%lu) flushes %lu faults %lu variants %lu steps %lu, sound late %lu early %lu voices %lu, memory %lu KB (%lu pages put aside, %lu back), zeros %lu, pc %08lx\n",
 			       (unsigned long)fields, (unsigned long)ms, D(fields, of), cpu_cost, D(video_stats.shown, vwas.shown), (unsigned long)shown_memory, D(video_stats.shots, vwas.shots), D(video_stats.us_send, vwas.us_send) / 1000, D(video_stats.us_wait, vwas.us_wait) / 1000, D(video_stats.corners, vwas.corners), D(video_stats.texels, vwas.texels) >> 10, (unsigned long)video_stats.lost, D(video_stats.full, vwas.full), (unsigned long)pvr_mem_available() >> 10,
 			       D(stats.tris, was.tris), D(stats.batches, was.batches), D(stats.textures, was.textures), D(stats.plans, was.plans), D(stats.fifo, was.fifo) >> 10, D(jit_stats.blocks, jwas.blocks), (unsigned long)jit_stats.blocks, (unsigned long)jit_stats.flushes, D(jit_stats.faults, jwas.faults), D(jit_stats.variants, jwas.variants), D(jit_stats.steps, jwas.steps),
-			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
+			       (unsigned long)sound_stats.late, (unsigned long)sound_stats.early, (unsigned long)sound_stats.voices, (unsigned long)pages_taken() >> 10, (unsigned long)pages_stats.out, (unsigned long)pages_stats.in, (unsigned long)zeros_skipped, (unsigned long)cpu.pc);
 			was = stats; jwas = jit_stats; vwas = video_stats; second = t; of = fields; shown_memory = 0;
 		}
 #endif

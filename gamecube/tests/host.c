@@ -20,6 +20,7 @@ static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c
 #endif
 static int verbose; static FILE *sound; static u64 peak;
 void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); fflush(stdout); }
+int voice_start(u32 a, u32 n, int k, int l, u32 h, int x, int y) { (void)a; (void)n; (void)k; (void)l; (void)h; (void)x; (void)y; return -1; } void voice_change(int v, u32 h, int l, int r) { (void)v; (void)h; (void)l; (void)r; } void voice_stop(int v) { (void)v; } void voice_on(int v) { (void)v; }
 int ram_there(u32 a) { (void)a; return 1; }
 void audio_out(u32 m, u32 bytes, u32 rate) { for (u32 i = 0; i < bytes; i += 4) { u32 v = RAM32(m + i); s16 l = v, r = v >> 16; peak += abs(l) + abs(r); if (sound) fwrite(&l, 2, 1, sound), fwrite(&r, 2, 1, sound); } (void)rate; }
 /* ---- pictures */

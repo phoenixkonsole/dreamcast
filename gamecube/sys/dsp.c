@@ -8,7 +8,7 @@ enum { U_BOOT, U_ASND, U_AESND, U_OTHER };
 static struct { int ucode; u32 from, code, len; int have, want, data; u32 mail[8]; int mails; u32 pb; int irq, fresh; } d;
 static s32 mix[1024 * 2]; static int mix_n;
 static void say(u32 v, int irq) { if (d.mails < 8) d.mail[d.mails++] = v; if (irq) { d.irq = 1; ev_set(EV_DSP, NOW() + 4000); } }
-void dsp_reset(void) { memset(&d, 0, sizeof d); d.fresh = 1; }
+static void no_voices(void); void dsp_reset(void) { no_voices(); memset(&d, 0, sizeof d); d.fresh = 1; }
 void dsp_goes(void) { if (d.fresh) { d.fresh = 0; say(0x8071FEED, 0); } }        /* no longer halted: its ROM reports */
 u32 dsp_mail_from(int take) { u32 v = d.mails ? d.mail[0] : d.from & 0x7FFFFFFF; if (take && d.mails) { d.from = v; memmove(d.mail, d.mail + 1, (--d.mails) * 4); } return v; }
 int dsp_mail_waits(void) { return 0; }
@@ -21,13 +21,34 @@ static s16 clip16(s32 v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 static void mix_out(u32 to, int n) { if (to >= RAM_SIZE - n * 4) return; for (int i = 0; i < n; i++) RAM32(to + i * 4) = (u32)(u16)clip16(mix[i * 2]) << 16 | (u16)clip16(mix[i * 2 + 1]); }
 
 /* ASND: 1024 samples at a time, right before left. A voice has two pieces of memory, the second follows the first */
+/* Most sounds of games are short and complete: those are voices of the sound chip, and here only the time goes on. Which voice it is nobody
+ * says, but where it has to be by now. Pieces that follow each other are a stream, and streams are mixed */
+static struct Own { u32 end, flags, at, count, freq, vol; int v, on, seen; } own[16]; static u32 streams[8]; static int nstreams;
+#define KIND(flags, freq) ((flags) << 24 ^ (flags) >> 16 ^ (freq) << 4)
+static void not_heard(void) { for (int i = 0; i < 16; i++) { if (own[i].on && !own[i].seen) { voice_stop(own[i].v); own[i].on = 0; } own[i].seen = 0; } }
+static struct Own *own_voice(u32 at, u32 end, u32 flags, u32 freq, u32 count, u32 vol, u32 at2, u32 end2, int fresh) {
+	const int loop = flags >> 8 & 1, more = at2 && !loop, step = flags >> 16; struct Own *e = NULL, *room = NULL;
+	for (int i = 0; i < 16; i++) { if (!own[i].on) room = &own[i]; else if (!own[i].seen && own[i].at == at && own[i].end == end && own[i].count == count && own[i].flags == flags) { e = &own[i]; break; } }
+	if (more) { u32 k = KIND(flags, freq); int i = 0; while (i < 8 && streams[i] != k) i++; if (i == 8) streams[nstreams++ & 7] = k; if (e) { voice_stop(e->v); e->on = 0; } return NULL; }
+	if (e) { if (e->freq != freq || e->vol != vol) { voice_change(e->v, freq, vol & 0xFFFF, vol >> 16); e->freq = freq; e->vol = vol; } else voice_on(e->v); return e; }
+	if (!fresh || !room || flags & 2 || !step || end <= at || (loop && (at2 != at || end2 != end)) || end > RAM_SIZE || freq < 200 || freq > 144000) return NULL;
+	for (int i = 0; i < 8; i++) if (streams[i] == KIND(flags, freq)) return NULL;
+	int v = voice_start(at, end - at, (flags & 1) | (flags >> 1 & 2), loop, freq, vol & 0xFFFF, vol >> 16); if (v < 0) return NULL;
+	*room = (struct Own){ end, flags, at, count, freq, vol, v, 1, 0 }; return room;
+}
 static void asnd_voice(int first) {
+	if (first) not_heard();
 	u32 p = d.pb; if (p >= RAM_SIZE - 64) return; u32 *w = &RAM32(p); if (first) memset(mix, 0, sizeof mix); mix_n = 1024;
 	u32 delay = w[1], flags = w[2], at = w[3], end = w[4], freq = w[5], count = w[7]; int r = (s16)(w[6] >> 16), l = (s16)w[6], vl = w[8] >> 16, vr = w[8] & 0xFFFF, step = flags >> 16, kind = flags & 7, i = 0;
 	if (flags & 0x200) return;
 	u32 at2 = w[9], end2 = w[10];
 #define NEXT_PIECE() do { w[12] = at = at2; end = end2; vl = w[11] >> 16; vr = w[11] & 0xFFFF; w[8] = w[11]; if (!(flags & 0x100)) at2 = end2 = 0; } while (0)
 	if (!at) { NEXT_PIECE(); if (!at) goto done; }
+	struct Own *e = delay ? NULL : own_voice(at, end, flags, freq, count, (u32)vr << 16 | (vl & 0xFFFF), at2, end2, !count && !l && !r);
+	if (e) {
+		u32 t = count + freq * 1024; count = t % 48000; at += t / 48000 * step; l = r = 0; if (at >= end) { u32 over = at - end; NEXT_PIECE(); if (at) at += over; if (at >= end) at = at2; }
+		e->seen = 1; e->at = at; e->count = count; if (!at) e->on = 0; goto done;
+	}
 	if (delay) { u32 k = delay < 1024 ? delay : 1024; delay -= k; i = k; if (k) l = r = 0; }
 	for (; i < 1024; i++) {
 		mix[i * 2] += r; mix[i * 2 + 1] += l; count += freq; if (count < 48000) continue;
@@ -41,6 +62,7 @@ static void asnd_voice(int first) {
 done:
 	w[1] = delay; w[3] = at; w[4] = end; w[6] = (u32)(u16)r << 16 | (u16)l; w[7] = count; w[9] = at2; w[10] = end2;
 }
+static void no_voices(void) { for (int i = 0; i < 16; i++) { if (own[i].on) voice_stop(own[i].v); own[i].on = 0; } }
 /* AESND: 96 samples at a time, sounds come through the memory of the signal processor */
 #define H(i) RAM16(p + (i) * 2)
 #define W(i) ((u32)H(i) << 16 | H((i) + 1))

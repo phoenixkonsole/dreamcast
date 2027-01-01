@@ -96,5 +96,7 @@ struct Stats { u32 tris, batches, textures, texels, flush, fifo, plans; }; exter
 extern int (*aram_io)(u32 at, u32 mem, u32 n, int to_ram);
 void dsp_reset(void); void dsp_goes(void); void dsp_mail(u32 v); u32 dsp_mail_from(int take); int dsp_mail_waits(void); void dsp_poke(void); int dsp_event(void);
 void audio_out(u32 mem, u32 bytes, u32 rate);       /* by the platform: 16 bits, right then left */
+/* sounds that are complete in memory are played by the sound chip itself. kind: 1 16 bits, 2 the other order or no sign. -1: no room, it is mixed */
+int voice_start(u32 at, u32 size, int kind, int loop, u32 hz, int left, int right); void voice_change(int v, u32 hz, int left, int right); void voice_stop(int v); void voice_on(int v);
 typedef struct { u8 on, format; u32 at, end, loop; u32 rate; u16 left, right; } Voice;
 #endif

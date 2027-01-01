@@ -17,6 +17,7 @@ void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT
 static int show, np; static u32 prog[64];
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); void jit_show(u32); if (show) { for (int k = 0; k < np; k++) printf("%08x: %08x\n", 0x80010000 + k * 4, prog[k]); jit_show(0); } _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
 /* what the rest of the machine wants to have */
+int voice_start(u32 a, u32 n, int k, int l, u32 h, int x, int y) { (void)a; (void)n; (void)k; (void)l; (void)h; (void)x; (void)y; return -1; } void voice_change(int v, u32 h, int l, int r) { (void)v; (void)h; (void)l; (void)r; } void voice_stop(int v) { (void)v; } void voice_on(int v) { (void)v; }
 void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); } int ram_there(u32 a) { (void)a; return 1; } void audio_out(u32 m, u32 b, u32 r) { (void)m; (void)b; (void)r; }
 void draw_look(const Look *l) { (void)l; } int draw_count(int l) { (void)l; return 0; } void draw_threshold(int a) { (void)a; } Corner *draw_room(int n) { static Corner c[1000]; (void)n; return c; } void draw_done(int n) { (void)n; }
 void draw_rows(int t, int y, int n, const u16 *s) { }
