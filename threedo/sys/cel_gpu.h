@@ -111,6 +111,19 @@ static int row_direct(const struct source *s, int i, uint16_t *out) {
     #undef TWO
     return s->w - none;
 }
+/* 8 bits a pixel: each value once, and then two pixels at a time. The same is returned. */
+static uint16_t g_eight[256]; static int g_eight_full;
+static void eight_ready(void) { g_eight_full = 1; for(int i = 0; i < 256; i++) { g_eight[i] = texel(look(i), T_ALL); if(!(g_eight[i] >> 15)) g_eight_full = 0; } }
+static int row_eight(const struct source *s, int i, uint16_t *out) {
+    const uint32_t *w = WORD_AT(s->at + s->row * i) + (s->skip >> 2); int k = s->skip & 3, n = s->w, seen = 0; uint32_t v; uint16_t *const from = out;
+    if(k) { v = *w++; for(; k < 4 && n > 0; k++, n--) *out++ = g_eight[v >> (24 - k * 8) & 255]; }
+    if(!((uintptr_t)out & 3)) for(; n > 3; n -= 4, out += 4) { v = *w++; if(!((uintptr_t)w & 31)) __builtin_prefetch(w + 8); const uint32_t a = g_eight[v >> 24] | g_eight[v >> 16 & 255] << 16; v &= 0xFFFF; ((uint32_t *)out)[1] = g_eight[v >> 8] | g_eight[v & 255] << 16; *(uint32_t *)out = a; }
+    for(; n > 3; n -= 4, out += 4) { v = *w++; out[0] = g_eight[v >> 24]; out[1] = g_eight[v >> 16 & 255]; out[2] = g_eight[v >> 8 & 255]; out[3] = g_eight[v & 255]; }
+    if(n > 0) { v = *w; for(k = 24; n > 0; n--, k -= 8) *out++ = g_eight[v >> k & 255]; }
+    if(g_eight_full) return s->w;
+    for(n = 0; n < s->w; n++) seen += from[n] >> 15;
+    return seen;
+}
 static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct set *o) {       /* 0: no */
     static uint16_t row[1100] __attribute__((aligned(32))); uint32_t k[6], h = 0, at; struct gpu_tex *t; int i, j, c, opaque = 0; const uint32_t pixc = PIXC;
     k[0] = s->at; k[1] = PRE0; k[2] = s->packed ? 0 : PRE1; k[3] = x1 << 16 | x0; k[4] = (CCBFLAGS & (0xFFF | CCB_PACKED)) | what << 24 | (uint32_t)gpu_low << 27 | (CECONTROL & 0xFF) << 12; k[5] = 0;
@@ -139,9 +152,10 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
     for(c = 0; c < o->n; c++) for(i = 0; i < c; i++) if(o->t[c] == o->t[i]) goto no;            /* no room for all of them */
     at = s->at; gpu_row_start();
     const int direct = what == T_ALL && !gpu_low && s->bpp == 16 && !s->packed && PRE0 & PRE0_LINEAR && cel.quick;
+    const int eight = what == T_ALL && s->bpp == 8 && !s->packed && !s->lr && s->w * s->h > 2000; if(eight) eight_ready();
     for(i = 0; i < s->h; i++) {
-        if(direct) {
-            static uint16_t all[1100] __attribute__((aligned(32))); opaque = row_direct(s, i, all); if(!i) o->t[0]->opaque = 0; o->t[0]->opaque += opaque;
+        if(direct || eight) {
+            static uint16_t all[1100] __attribute__((aligned(32))); opaque = eight ? row_eight(s, i, all) : row_direct(s, i, all); if(!i) o->t[0]->opaque = 0; o->t[0]->opaque += opaque;
             for(c = 0; c < o->n; c++) {
                 const int w = o->t[c]->w, wide = gpu_tex_wide(o->t[c]); const uint16_t *e = all + from[c];
                 if(w < wide || (uintptr_t)e & 31) { memcpy(row, e, w * 2); for(j = w; j < wide; j++) row[j] = j == w ? row[w - 1] : 0; e = row; }

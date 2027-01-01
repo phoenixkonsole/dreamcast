@@ -333,7 +333,7 @@ int gpu_shows(uint32_t base, int width, int h, uint32_t *from, int *row) {
     }
     return b->own;
 }
-void gpu_lost(void) { gpu_why[WHY_COLORS]++; lock(); }
+void gpu_lost(void) { gpu_why[WHY_COLORS]++; gpu_back(); if(lock_until < machine_fields + 40) lock_until = machine_fields + 40; }        /* a picture that fades: that is over soon */
 #ifdef GPUCHECK
 static uint16_t *g_is, *g_should;
 static int apart(int a, int b) { int r = abs((a >> 10 & 31) - (b >> 10 & 31)), g = abs((a >> 5 & 31) - (b >> 5 & 31)), c = abs((a & 31) - (b & 31)); return r > g ? r > c ? r : c : g > c ? g : c; }
