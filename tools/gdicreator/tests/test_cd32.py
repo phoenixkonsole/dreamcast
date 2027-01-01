@@ -63,10 +63,10 @@ def test_a_folder_with_cds_and_archives(folder, tmp_path):
     assert [os.path.basename(m) for m in made] == ["disc.gdi", "CD32Collection.cdi"] and seen == sorted(seen) and seen[-1] == 1
     files = disc(made[0])
     one, two = listing(files["CD32.LST"][1])
-    assert one[:2] + one[3:7] == ("First", "D01.DAT", 2048, cd32.PAD, 3, 0) and two[:2] + two[3:7] == ("The Second", "D02.DAT", 2048, cd32.MOUSE, 1, 1)
-    assert one[7] == [(1, 4, 1, 0, 0, 0, one[2])] and len(files["D01.DAT"][1]) == one[2] * 2048
-    assert files["D01.DAT"][1] == (folder / "First.iso").read_bytes()
-    inner = read_iso(files["D02.DAT"][1], 0)                      # the CD the creator made boots into the program
+    assert one[:2] + one[3:7] == ("First", "D001.DAT", 2048, cd32.PAD, 3, 0) and two[:2] + two[3:7] == ("The Second", "D002.DAT", 2048, cd32.MOUSE, 1, 1)
+    assert one[7] == [(1, 4, 1, 0, 0, 0, one[2])] and len(files["D001.DAT"][1]) == one[2] * 2048
+    assert files["D001.DAT"][1] == (folder / "First.iso").read_bytes()
+    inner = read_iso(files["D002.DAT"][1], 0)                      # the CD the creator made boots into the program
     script = inner["S/STARTUP-SEQUENCE"][1] if "S/STARTUP-SEQUENCE" in inner else next(d for p, (_, d) in inner.items() if p.upper().endswith("STARTUP-SEQUENCE"))
     assert b'CD "SYS:Second"\n"Second"\n' in script
     for name in ("AROS.ROM", "AROS.EXT"):
@@ -183,5 +183,25 @@ def test_a_disc_with_whdload(tmp_path, monkeypatch):
     assert [os.path.basename(p) for p in cd32.sources(str(folder))] == ["Demo.zip", "Old.zip"]
     made, = cd32.build(str(folder), str(out), ["gdi"], line=lines.append)
     assert [d[0] for d in listing(disc(made)["CD32.LST"][1])] == ["Demo"] and any("34005" in t for t in lines)
-    inner = {k.upper(): d for k, (_, d) in read_iso(disc(made)["D01.DAT"][1], 0).items()}
+    inner = {k.upper(): d for k, (_, d) in read_iso(disc(made)["D001.DAT"][1], 0).items()}
     assert inner["C/WHDLOAD"] == PROGRAM and b'CD "SYS:Demo"' in inner["S/STARTUP-SEQUENCE"]
+
+
+def test_hundreds_of_titles(tmp_path):
+    """more than one page: by the alphabet, each with a file of its own; 999 is the end"""
+    folder = tmp_path / "many"
+    folder.mkdir()
+    for i in range(150):
+        amiga_cd(folder / f"{'zyxcba'[i % 6]}{i}.iso", f"T{i}")
+    amiga_cd(folder / "7up.iso")
+    (folder / "CD32.INI").write_text("[c3.iso]\ntitle = \u00c4pfel\n", "utf-8")
+    made, = cd32.build(str(folder), str(tmp_path / "out"), ["gdi"], line=lambda t: None)
+    files = disc(made)
+    entries = listing(files["CD32.LST"][1])
+    titles = [e[0] for e in entries]
+    assert len(titles) == 151 and titles[0] == "7up" and titles[1][0] == "a" and titles[-1][0] == "z"
+    assert titles.index("\u00c4pfel") < titles.index(next(t for t in titles if t[0] == "b"))
+    assert [e[1] for e in entries] == [f"D{i:03d}.DAT" for i in range(1, 152)] and all(e[1] in files for e in entries)
+    assert b"T149" in files[entries[titles.index("a149")][1]][1]
+    with pytest.raises(build.DataError, match="999"):
+        cd32.build([str(folder / "7up.iso")] * 1000, str(tmp_path / "out"), ["gdi"], line=lambda t: None)

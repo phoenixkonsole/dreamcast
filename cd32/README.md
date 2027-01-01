@@ -10,7 +10,8 @@ python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi            # ohne Spiel,
 ```
 
 Lesbar sind CUE mit BIN oder WAV, CCD mit IMG und einzelne ISO-, BIN- oder IMG-Dateien. Musik der CD bleibt Musik der CD. Aus einem
-Archiv (LHA, ZIP) oder Ordner mit einem Amiga-Programm macht der Creator eine startende CD. Bis zu 99 passen in die Liste einer Disc.
+Archiv (LHA, ZIP) oder Ordner mit einem Amiga-Programm macht der Creator eine startende CD. Bis zu 999 passen in die Liste einer Disc, solange der Platz reicht.
+Ab 14 Titeln ist sie nach dem Alphabet geordnet, und L und R springen von Buchstabe zu Buchstabe.
 
 ## WHDLoad
 

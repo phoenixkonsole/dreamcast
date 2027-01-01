@@ -109,10 +109,10 @@ GERMAN = {
     # Amiga CD32
     "Amiga CDs and freeware on the Dreamcast": "Amiga-CDs und Freeware auf der Dreamcast",
     "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
-    "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 99 of them. "
+    "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 999 of them. "
     "You can change the CD while a program runs, also for a real one, and save its state until you switch off. Not every program runs.":
         "Ein Emulator mit Recompiler für den Prozessor und einem freien System anstelle des Kickstarts: Ein ROM von Commodore ist nicht nötig. "
-        "Bring Images deiner eigenen CD32-Discs mit, Spiele und Demos für den Amiga 1200, so wie sie im Aminet liegen, oder Installationen für WHDLoad, bis zu 99 Stück. "
+        "Bring Images deiner eigenen CD32-Discs mit, Spiele und Demos für den Amiga 1200, so wie sie im Aminet liegen, oder Installationen für WHDLoad, bis zu 999 Stück. "
         "Die CD lässt sich im laufenden Programm wechseln, auch gegen eine echte, und sein Stand sichern, bis du ausschaltest. Nicht jedes Programm läuft.",
     "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program":
         "Ordner mit CD-Images (CUE, CCD, ISO), Archiven (.lha, .zip) oder einem Amiga-Programm",
@@ -125,6 +125,7 @@ GERMAN = {
     "{} needs a Kickstart of Commodore ({}). Nothing free takes its place.": "{} braucht ein Kickstart von Commodore ({}). Dafür gibt es keinen freien Ersatz.",
     "WHDLoad by Bert Jahn starts this. It is free for private use and comes from {}": "Das startet WHDLoad von Bert Jahn. Es ist für private Zwecke frei und kommt von {}",
     "WHDLoad could not be downloaded: {}. Put {} beside your files.": "WHDLoad ließ sich nicht herunterladen: {}. Lege {} neben deine Dateien.",
+    "This is too much for one disc. Take fewer titles.": "Das ist zu viel für eine Disc. Nimm weniger Titel.",
     "At most {} CDs fit in the list.": "Höchstens {} CDs passen in die Liste.",
     "Reading the CDs for the Amiga": "Lese die CDs für den Amiga",
     "CD: {}": "CD: {}",

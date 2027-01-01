@@ -446,7 +446,7 @@ by Commodore in it. Give it a folder, or a single file, with
 - installs for [WHDLoad](https://www.whdload.de), packed or not: the creator fetches WHDLoad from its site, or takes a `WHDLoad_usr.lha` beside them. Installs that ask for a
   Kickstart ROM are left out, and it says so
 
-Up to 99 of them go on a disc, and a list lets you choose. **You can change the CD while a program runs:** L + R + Start, "Change the disc". The CD
+Up to 999 of them go on a disc as long as there is room, and a list lets you choose. From 14 titles on it is in alphabetical order, and L and R jump from letter to letter. **You can change the CD while a program runs:** L + R + Start, "Change the disc". The CD
 in the drive is on that list too: open the lid, put in a CD of the CD32, close the lid. Whether the drive of a real Dreamcast goes along with it is
 **not tested**. Without any image the creator makes a disc that only asks for such a CD.
 
@@ -1115,7 +1115,7 @@ Commodore enthält. Gib ihm einen Ordner oder eine einzelne Datei mit
 - Installationen für [WHDLoad](https://www.whdload.de), gepackt oder nicht: Der Creator holt WHDLoad von dessen Seite oder nimmt eine `WHDLoad_usr.lha` daneben.
   Installationen, die ein Kickstart-ROM verlangen, lässt er weg und sagt es
 
-Bis zu 99 passen auf eine Disc, eine Liste lässt dich wählen. **Die CD lässt sich wechseln, während ein Programm läuft:** L + R + Start, „CD wechseln“. Die CD
+Bis zu 999 passen auf eine Disc, solange der Platz reicht, und eine Liste lässt dich wählen. Ab 14 Titeln ist sie nach dem Alphabet geordnet, und L und R springen von Buchstabe zu Buchstabe. **Die CD lässt sich wechseln, während ein Programm läuft:** L + R + Start, „CD wechseln“. Die CD
 im Laufwerk steht auch auf der Liste: Deckel auf, CD des CD32 hinein, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist
 **nicht geprüft**. Ganz ohne Image entsteht eine Disc, die nur nach so einer CD fragt.
 

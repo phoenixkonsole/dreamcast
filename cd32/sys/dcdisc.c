@@ -8,10 +8,11 @@
 #define SLOTS 128
 #define CHUNK 8
 #define AHEAD 64
+#define MANY 999                                /* as in tools/gdicreator/creator/cd32.py */
 cd_toc toc; int cd_present; __typeof__(drive_stats) drive_stats;
 disc_head *disc_list; int discs, drive_now = -1;
-static disc_track *tracks, *cur; static int first_of[100], ncur, size = 2048;
-static uint32_t file_at[100];                           /* where the files lie on the Dreamcast disc */
+static disc_track *tracks, *cur; static int first_of[MANY], ncur, size = 2048;
+static uint32_t file_at[MANY];                          /* where the files lie on the Dreamcast disc */
 static u8 cache[SLOTS * 2048] __attribute__((aligned(32))); static volatile int tag[SLOTS], want = -1, state = DRIVE_WAIT, look, news, away;   /* away: our own disc may be out of the drive */
 static volatile uint32_t base, limit;
 static volatile int music_new, music_on, music_from, music_to, music_real; static volatile u64 music_began;
@@ -22,7 +23,7 @@ static int one(uint32_t fad) { return cdrom_read_sectors_ex(one_, fad, 1, false)
 
 static int find_files(uint32_t *file_at)                /* our files on the disc that was started from */
 {
-	int st, type, gd, at = 0; uint32_t dir, len;
+	int st, type, gd, at = 0, next = 0; uint32_t dir, len;
 	cdrom_get_status(&st, &type); gd = type == CD_GDROM;
 	if (cdrom_read_toc(&dtoc, gd)) return -1;
 	for (int i = 0; i < 99; i++) if (dtoc.entry[i] != 0xFFFFFFFF && TOC_CTRL(dtoc.entry[i]) == 4) { at = TOC_LBA(dtoc.entry[i]); if (gd) break; }
@@ -31,7 +32,11 @@ static int find_files(uint32_t *file_at)                /* our files on the disc
 	for (uint32_t s = 0; s < (len + 2047) / 2048; s++) {
 		if (one(dir + 150 + s)) return -1;
 		for (u8 *p = one_; p < one_ + 2048 && *p; p += *p)
-			for (int k = 0; k < discs; k++) { int n = strlen(disc_list[k].file); if (p[32] >= n && !strncasecmp((char *)p + 33, disc_list[k].file, n)) { memcpy(&file_at[k], p + 2, 4); file_at[k] += 150; } }
+			for (int i = 0; i < discs; i++) {       /* they come in the order of the list: the next one is tried first */
+				int k = (next + i) % discs, n = strlen(disc_list[k].file);
+				if (p[32] >= n && !strncasecmp((char *)p + 33, disc_list[k].file, n)) { memcpy(&file_at[k], p + 2, 4); file_at[k] += 150; next = k + 1; break; }
+				if (p[33] != 'D') break;
+			}
 	}
 	return 0;
 }
@@ -41,7 +46,7 @@ static void list_read(void)
 	if (f < 0) return;
 	n = fs_total(f); b = malloc(n + 1);
 	if (b && fs_read(f, b, n) == n && !memcmp(b, "CD32", 4)) {
-		int k = b[4] | b[5] << 8; if (k > 99) k = 99;
+		int k = (u8)b[4] | (u8)b[5] << 8; if (k > MANY) k = MANY;
 		disc_list = calloc(k, sizeof *disc_list); tracks = malloc(n);
 		for (; discs < k && at + (int)sizeof *disc_list <= n; discs++) {
 			memcpy(&disc_list[discs], b + at, sizeof *disc_list); at += sizeof *disc_list;
@@ -76,7 +81,7 @@ static void ready(int i)                                /* one of the list, once
 }
 static void ours(void)                                  /* after a real CD: is our own disc back? */
 {
-	int s = 0, type = 0, r = cdrom_reinit(); uint32_t at[100] = { 0 };
+	int s = 0, type = 0, r = cdrom_reinit(); static uint32_t at[MANY]; memset(at, 0, sizeof at);
 	if (cdrom_get_status(&s, &type) < 0 || s == CD_STATUS_OPEN || s == CD_STATUS_NO_DISC || r == ERR_NO_DISC) { state = s == CD_STATUS_OPEN ? DRIVE_OPEN : DRIVE_EMPTY; return; }
 	if (r || find_files(at) || memcmp(at, file_at, discs * sizeof *at)) { state = DRIVE_WRONG; return; }
 	away = 0; ready(drive_now);
