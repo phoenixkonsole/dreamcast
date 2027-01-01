@@ -66,22 +66,26 @@ Ist die Konsole zu langsam, lässt sie Bilder aus, höchstens drei nacheinander.
 
 ## Stand
 
-Alle Titel sind frei erhältlich und liefen in Flycast. „Voll“ heißt: so schnell wie auf dem Jaguar, auch wenn dafür Bilder ausfallen.
+Die Titel der Tabelle sind frei erhältlich und liefen in Flycast. „Voll“ heißt: so schnell wie auf dem Jaguar, auch wenn dafür Bilder ausfallen.
 
 | Art | geprüft | voll | 75–97 % | 50–74 % | unter 50 % | kein Bild |
 |---|---|---|---|---|---|---|
-| Spiele | 104 | 69 | 26 | 4 | 3 | 2 |
-| Demos | 92 | 46 | 21 | 16 | 9 | 0 |
+| Spiele | 104 | 70 | 25 | 3 | 4 | 2 |
+| Demos | 92 | 45 | 21 | 18 | 8 | 0 |
 | Intros | 62 | 30 | 14 | 6 | 11 | 1 |
-| Beispiele und Werkzeuge | 38 | 25 | 3 | 4 | 4 | 2 |
-| **zusammen** | **296** | **170** | **64** | **30** | **27** | **5** |
+| Beispiele und Werkzeuge | 38 | 26 | 1 | 6 | 3 | 2 |
+| **zusammen** | **296** | **171** | **61** | **33** | **26** | **5** |
 
 Jeder einzelne Titel mit seinem Tempo steht in [TITEL.md](TITEL.md). Gemessen wurden je bis zu 15 Sekunden vom Start an, mit einfachen Tastendrücken, die
 für alle gleich sind; die erste Sekunde zählt nicht. An anderen Stellen kann ein Spiel schneller oder langsamer sein. Durchgespielt wurde nichts. Ohne Bild
 bleiben fünf: zwei verlangen ein Skunkboard, einer nimmt Grafik aus dem BIOS, bei `hvl_demo` und `blitter2` ist der Grund nicht bekannt.
 
-Dazu kommen 29 CD-Images. Alle starten; gemessen wurden je 15 Sekunden ohne Eingaben, ein Teil davon ist Laden und Titelbild: 26 blieben in vollem Tempo, `fallen_angels_cd` kam auf 77 %, `bass_cd` kam auf 86 %, `lost_treasures_cd` kam auf 97 %.
+Dazu kommen 29 CD-Images. Alle starten; gemessen wurden je 15 Sekunden ohne Eingaben, ein Teil davon ist Laden und Titelbild: 26 blieben in vollem Tempo, `fallen_angels_cd` kam auf 76 %, `bass_cd` kam auf 87 %, `lost_treasures_cd` kam auf 97 %.
 Der CD-Wechsel über das Menü ist mit Jagtopia und Downfall in Flycast geprüft.
+
+Außerdem liefen 47 Images von Modulen, fast alle davon Kaufspiele, je bis zu 25 Sekunden mit blinden Tastendrücken. Alle starten und kommen bis ins Menü oder ins
+Spiel. Im Mittel hielten 11 das volle Tempo, 7 kamen auf 75–97 %, 21 auf 50–74 % und 8 auf 42–49 %; einzelne Szenen sind langsamer, bis etwa ein Viertel des
+Tempos. Solche Images gehören nicht in dieses Repository.
 
 Auf einer echten Konsole ist nichts davon getestet. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein.
 
