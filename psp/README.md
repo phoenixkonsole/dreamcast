@@ -35,8 +35,9 @@ Nachgebaut ist nicht die ganze PSP. Was die Dreamcast selbst kann, macht sie sel
 | Speicher | Die MMU legt die Adressen der PSP an dieselbe Stelle, ein Zugriff kostet keine Prüfung (`sys/tlb.S`). Eine Seite mit 64 KB bekommt erst Speicher, wenn ein Programm sie anfasst. Zusammen sind es etwa 12 MB statt 32. Ist das voll, geht die Seite, die am längsten niemand brauchte: Was unverändert aus einer Datei kam, wird später wieder gelesen, der Rest wartet gepackt im freien Speicher des PowerVR und des AICA (`sys/pages.c`, `sys/words.h`) |
 | Funktionen | Rechnen mit `double`, `memcpy` und `memset` werden in den Programmen erkannt und laufen direkt auf dem SH-4 (`sys/native.c`) |
 | Quake | Die Fassung 2.0 zeichnet ihre Welt selbst, Punkt für Punkt. Dieser Teil wird nicht ausgeführt: `sys/quake.c` liest dieselben Listen und gibt Wände, Licht, Figuren, Himmel und Partikel als Polygone an den PowerVR. Andere Fassungen laufen ohne das, also langsam |
+| Bekannte Programme | Langsame Stellen, die der Emulator an Adresse und Code wiedererkennt, rechnet er selbst: Musik und Bildausgabe von OpenTyrian (der FM-Chip läuft dort mit 22050 statt 44100 Werten in der Sekunde), das Lesen der Dateien in The Eye of Typhoon (`sys/own.c`) |
 | Betriebssystem | Threads, Semaphoren, Dateien, Dialoge, Spielstände und so weiter sind in C nachgebaut (`sys/kernel.c`, `sys/hle.c`, `sys/io.c`) |
-| Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben |
+| Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben; ändert sich eine ständig, geht nur der benutzte Teil hinüber |
 | Ton | Jeder Kanal und jede Stimme der SAS-Einheit wird von Stimmen des **AICA** gespielt (`sys/sound.c`, `sys/sound_hle.c`) |
 | Schrift | eigene Schriften an Stelle von `flash0:/font/ltn0.pgf` bis `ltn15.pgf`, siehe unten |
 
@@ -65,17 +66,19 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 |---|---|
 | FlappyBird, Breakout | 57 bis 58 |
 | Pong (LuaPlayer), Menü | 59 |
-| Quake | 41 bis 61 |
-| Ragdoll Cannon, Menü | 60 |
-| Dungeons | 38 bis 54 |
-| Crown and Horde | 26 bis 59 |
-| DOOM II, Menü | 27 |
-| The Eye of Typhoon, Kampf | 20 bis 28, davor lange schwarze Ladezeiten |
-| Big Bang Bang (Demo) | 15 |
-| Midnight Doll (Demo) | 13 bis 20, Menü 50 bis 58 |
-| WildWheels 2.0.0, Rennen | 8 bis 18 |
-| OpenTyrian, Menü | 9 bis 20, Musik mit Lücken |
-| Neon Snake | 7 bis 10 |
+| Quake | 27 bis 60, im Level meist über 30 |
+| Ragdoll Cannon | Menü 60, im Level 22 bis 25 |
+| Dungeons | 46 bis 59 |
+| Crown and Horde | 44 bis 59 |
+| The Eye of Typhoon | Kampf 44 bis 50, beim Nachladen 26 bis 38. Vor dem Titel etwa 24 und vor dem Kampf etwa 12 Sekunden schwarz |
+| OpenTyrian, Menüs | 23 bis 40 |
+| DOOM II | 25 bis 35, mehr als 35 zeichnet es selbst nicht |
+| Big Bang Bang (Demo) | 29 bis 30 |
+| Midnight Doll (Demo) | 19 bis 20, Menü 50 bis 58 |
+| WildWheels 2.0.0, Rennen | 11 bis 18 |
+| Neon Snake | 10 bis 16 |
+
+Flüssig sind damit alle bis auf die letzten drei und die Level von Ragdoll Cannon. Dort steckt die Zeit in den Programmen selbst.
 
 NetHack und ChuckieEgg starten und zeigen ihr Bild. Dazu kommen die Beispiele des PSPSDK; die meisten zeigen das erwartete Bild.
 
