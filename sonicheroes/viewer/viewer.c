@@ -189,7 +189,9 @@ static void open_bank(Bank *b, const char *n) {
     open_motions(b, other);
 }
 
-static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n); static void close_play(void);       /* play.h */
+static inline void header(const pvr_poly_hdr_t *h);
+#include "screens.h"
+static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n), open_harm(void); static void close_play(void);       /* play.h */
 
 static void open_file(const char *n) {
     uint32_t size, *h;
@@ -231,10 +233,12 @@ static void open_file(const char *n) {
     }
     if (things.count) {
         open_team(); open_sounds();
+        strcpy(dot, ".SHD"); open_screens(&stage_, other);
+        if (!over_.file) open_screens(&over_, "PLAY.SHD");
         strcpy(dot, ".SHW");
     }
     open_lead(things.count ? other : NULL);
-    open_grid(); open_solids(); close_play(); sparks = 0;
+    open_grid(); open_solids(); close_play(); open_harm(); sparks = 0;
     range = FAR;
     struct mallinfo m = mallinfo();
     printf("SHV %s: %lu models, %lu blocks, %lu batches, %lu corners, %lu KB of pictures; %d KB used, %lu KB video memory free\n", n, (unsigned long)bank.meshes, (unsigned long)bank.blocks,
@@ -319,7 +323,7 @@ static inline uint32_t colour(uint16_t c, int soft) {
     return 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
 }
 
-static void header(const pvr_poly_hdr_t *h) { pvr_poly_hdr_t *q = (pvr_poly_hdr_t *)pvr_dr_target(); *q = *h; pvr_dr_commit(q); }
+static inline void header(const pvr_poly_hdr_t *h) { pvr_poly_hdr_t *q = (pvr_poly_hdr_t *)pvr_dr_target(); *q = *h; pvr_dr_commit(q); }
 
 /* how a model is drawn; what is 0 is not there */
 typedef struct { const float *m; float grow; const float (*bone)[12]; const float *much; const LampRec *lamp; float speed, alpha; int dull; const float *tint; int glow, pass, light; } How;
@@ -953,7 +957,7 @@ static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
         float d[3] = { t->p[0] - who[0], t->p[1] - who[1], t->p[2] - who[2] }, reach = t->reach + 200, far = dot3(d, d);
         if (things.part[t->first].way != PAWN) {        /* a searcher with a cannon: it waits, shoots, and all of that again; a shot needs 45 ticks to gather */
             float sees = short_in(t, 4);
-            if (t->list == 0x15 && !t->kind && t->data[3] == 2 && !stands && d[0] * d[0] + d[2] * d[2] < sees * sees) for (int j = 0; j < n; j++) if ((ticks + j + i * 37) % (uint32_t)fmaxf(short_in(t, 8) + short_in(t, 10) + 1, 46) == 0) {
+            if (t->list == 0x15 && !t->kind && t->data[3] == 2 && !stands && !(harm && harm[i].stun) && d[0] * d[0] + d[2] * d[2] < sees * sees) for (int j = 0; j < n; j++) if ((ticks + j + i * 37) % (uint32_t)fmaxf(short_in(t, 8) + short_in(t, 10) + 1, 46) == 0) {
                 float p[3] = { t->p[0], t->p[1] + 4, t->p[2] }, to[3] = { who[0], who[1] + (team.on ? 5 : 0), who[2] };
                 fire(p, to, fminf(fmaxf(number_in(t, 0x18), .5f), 8), 0);
             }
@@ -963,6 +967,7 @@ static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
         uint32_t k = things.part[t->first].n[5]; Walk *w = &live.w[k];
         if (far > reach * reach) { w->ticks = -1; continue; }
         if (w->ticks < 0 || !w->p[0]) rest(&live.r[k], w);
+        if (harm && harm[i].stun) { w->speed = 0; continue; }
         for (int j = n; j > 0; j--) walk(t, &live.r[k], w, &live.jet[live.springs + k]);
     }
     for (uint32_t i = 0; i < live.springs; i++) {
@@ -974,7 +979,7 @@ static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
     }
     for (int j = n; j > 0; j--) {
         ticks++;
-        shots(); scattered();
+        shots(); scattered(); if (!stands) recover(1);
         for (int i = 0; i < sparks;) {
             Jet *k = &live.jet[spark[i].jet];
             if (k->on && fly(&spark[i], k->s)) i++; else { k->alive--; spark[i] = spark[--sparks]; }
@@ -1082,6 +1087,10 @@ static void see_things(void) {
                 if (!inside(mid, (e->r + 2 * l) * big)) continue;
             }
             if (!placed(p, &things.since[k], m, &how, &at)) continue;
+            if (harm && (harm[i].stun || harm[i].low > 0) && !p->shadow) {     /* it lies there, head down if it has a head */
+                const Harm *h = &harm[i];
+                if (p->way == PAWN) { if (h->stun > 30 || h->deep < 0) { for (int x = 0; x < 6; x++) m[x] = -m[x]; m[10] += 17; } } else m[10] -= h->low;
+            }
             if (how.tint) { memcpy(o->tint, how.tint, 12); how.tint = o->tint; }
             float near = far;
             if (p->way == PAWN) { float e[3] = { m[9] - eye[0], m[10] - eye[1], m[11] - eye[2] }; near = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]; how.dull = near > 400 * 400; }
@@ -1173,6 +1182,8 @@ static void quad(const pvr_poly_hdr_t *h, float x, float y, float w, float t, fl
     }
 }
 
+#include "menu.h"
+
 static int visible(const MeshRec *m) {
     int in = 0;
     if (!m->part) return 1;
@@ -1200,7 +1211,8 @@ static void frame(int one, int motion, float since, int help) {
     pvr_scene_begin(); frame_++;
     for (int list = 0; list < 3; list++) {
         pvr_list_begin(list == 0 ? PVR_LIST_OP_POLY : list == 1 ? PVR_LIST_PT_POLY : PVR_LIST_TR_POLY);
-        if (solid_ground && ground.tris) { if (!list) draw_ground(); }
+        if (menu.mode == LOGO || menu.mode == TITLE) ;
+        else if (solid_ground && ground.tris) { if (!list) draw_ground(); }
         else if (one >= 0) draw_mesh(&bank, &bank.mesh[one], list, &how);
         else {
             most = MOST - (rules.file ? 9000 : 0);      /* the team and what it hits come last */
@@ -1210,7 +1222,8 @@ static void frame(int one, int motion, float since, int help) {
             if (rules.file && things.count) { if (team.on) draw_team(list); TAKES(3); draw_hits(list); TAKES(4); }
             if (list == 2) { draw_sparks(); if (team.on) draw_gift(); }
         }
-        if (list == 2 && help) {
+        if (list == 2 && (menu.mode || (team.on && over_.file))) draw_menu();
+        if (list == 2 && help && !(team.on && over_.file)) {
             quad(&plain[1], 24, 24, 592, 28 * LINES + 12, 0, 0, 0x90000000, 1);
             for (int i = 0; i < LINES; i++) quad(&text_head[i], 36, 30 + 28 * i, 512, 32, 1, 1, 0xffffffff, 1.1f);
         }
@@ -1237,10 +1250,10 @@ static void *more(snd_stream_hnd_t h, int wanted, int *got) {
     return piece;
 }
 
-static void next_song(void) {
+static void play_song(int n) {                         /* -1: none */
     uint32_t head[8]; char path[40];
     if (playing >= 0) { snd_stream_stop(stream); fs_close(music); music = FILEHND_INVALID; }
-    if (++playing >= songs) { playing = -1; return; }
+    if ((playing = n < songs ? n : -1) < 0) return;
     snprintf(path, sizeof path, "/cd/%s", song[playing]);
     music = fs_open(path, O_RDONLY);
     if (music == FILEHND_INVALID || fs_read(music, head, 32) != 32 || memcmp(head, "SHA2", 4)) stop("not music:", song[playing]);
@@ -1248,6 +1261,14 @@ static void next_song(void) {
     snd_stream_start_adpcm(stream, head[1], head[3] == 2);
     printf("SHV music %s: %lu Hz, %lu channels\n", song[playing], (unsigned long)head[1], (unsigned long)head[3]);
 }
+
+/* the music of a level, or of the title; there is none: silence */
+static void song_for(const char *n, int letters) {
+    int i = 0; while (i < songs && strncmp(song[i], n, letters)) i++;
+    if (playing != (i < songs ? i : -1)) play_song(i);
+}
+
+static int is_level(const char *n) { return n[0] == 'S' && n[1] >= '0' && n[1] <= '9' && n[2] >= '0' && n[2] <= '9' && n[3] == '.'; }
 
 /* ------------------------------------------------------------------ */
 static int order(const void *a, const void *b) { return strcmp(a, b); }
@@ -1343,9 +1364,10 @@ static int near_enemy(void) {                           /* what the nearest pawn
     return out;
 }
 
-/* PLAY.TXT on the disc: "at x y z yaw who" puts the team there, "hold buttons jx jy ticks" presses, "snap name" takes a picture, "say" tells how it stands. 0: there is none, or it is over */
+/* PLAY.TXT on the disc: "at x y z yaw who" puts the team there, "hold buttons jx jy ticks" presses, "snap name" takes a picture, "say" tells how it stands, "menu n" shows one of menu.h, "go n" does what one of them wants, "level a b c". 0: there is none, or it is over */
+static int wanted_go;
 static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw, float *at) {
-    static char *p; static uint32_t size, b, was; static int left, none, wait; static float x, y; char n[32]; float w;
+    static char *p; static uint32_t size, b, was; static int left, none, wait; static float x, y; char n[32]; int k2; float w;
     if (none) return 0;
     if (!p) { if (!(p = load("PLAY.TXT", &size, 0))) { none = 1; return 0; } p[size] = 0; }
     *held = *hit = 0; *jx = *jy = 0;
@@ -1355,6 +1377,9 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
         if (sscanf(p, " at %f %f %f %f %f%n", at, at + 1, at + 2, yaw, &w, &k) == 5) { p += k; team.on = 0; *hit = CONT_Y; team.who = w; team.safe = 0; return 1; }
         if (sscanf(p, " hold %lx %f %f %d%n", &b, &x, &y, &left, &k) == 4) { p += k; break; }
         if (sscanf(p, " gauge %d%n", &team.gauge, &k) == 1 && k) { p += k; continue; }
+        if (sscanf(p, " menu %d%n", &k2, &k) == 1 && k) { p += k; set_menu(k2); continue; }
+        if (sscanf(p, " go %d%n", &k2, &k) == 1 && k) { p += k; wanted_go = k2; wait = 2; return 1; }
+        if (sscanf(p, " level %d %d %d%n", &team.level[0], &team.level[1], &team.level[2], &k) == 3 && k) { p += k; continue; }
         if (sscanf(p, " snap %31s%n", n, &k) == 1) { p += k; printf("[SHOT] %s\n", n); thd_sleep(500); wait = 0; continue; }
         if (!strncmp(p + strspn(p, " \n"), "say", 3)) {
             const Body *f = &team.b[team.who]; int shots_ = 0; for (int i = 0; i < 32; i++) shots_ += shot[i].state != 0;
@@ -1393,12 +1418,21 @@ int main(void) {
 #ifdef TOUR
     int step = 0, wait = 0;
 #endif
+    int first = 0, begins = 0; while (first < names && !is_level(name[first])) first++;
+    file_t f = fs_open("/cd/TITLE.SHD", O_RDONLY); title_there = f >= 0 && first < names; if (f >= 0) fs_close(f);
+#ifndef TOUR
+    if (title_there) { open_screens(&title_, "TITLE.SHD"); if (title_.file) { set_menu(scene_of(&title_, "LOGO") >= 0 ? LOGO : TITLE); fresh = 0; song_for("TITLE", 5); } }
+#endif
     for (;;) {
         if (fresh) {
             open_file(name[now]); fresh = 0; one = 0; solid_ground = 0; yaw = 3.6f; pitch = -.2f; far = 2.1f; place = 0;
             level = ground.tris != 0 || seen_.count; motion = -1;
             near_ = level ? 8 : .5f;
             if (level) { if (!first_row(at, to)) stand(0, 24, at, to); yaw = atan2f(to[0] - at[0], to[2] - at[2]); }
+            if (begins && level && rules.file && things.count) {
+                start_team(at, yaw); set_menu(CARD); char n[8]; snprintf(n, sizeof n, "STG%.2s", name[now] + 1); song_for(n, 5);
+            }
+            begins = 0; before = timer_ms_gettime64();
         }
         uint32_t held = 0; float jx = 0, jy = 0, lift = 0;
         maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
@@ -1413,21 +1447,33 @@ int main(void) {
                         hit & CONT_DPAD_UP ? "UP " : "", hit & CONT_DPAD_DOWN ? "DOWN " : "", hit & CONT_DPAD_LEFT ? "LEFT " : "", hit & CONT_DPAD_RIGHT ? "RIGHT " : "");
         uint64_t t = timer_ms_gettime64(); float dt = fminf((t - before) / 1000.f, .1f); before = t;
 #ifndef TOUR
-        now_ += dt;
+        if (!stands_still()) now_ += dt;
 #endif
         if (!team.on) { yaw -= jx * 2 * dt; pitch = fminf(fmaxf(pitch - jy * 1.5f * dt, -1.45f), 1.45f); }
-        if (hit & CONT_START) { now = (now + 1) % names; fresh = 1; continue; }
 #ifdef TOUR
-        if (level && rules.file && acted(&held, &hit, &jx, &jy, &yaw, at)) { help = 2; dt = 1 / 30.f; now_ += dt; } else now_ += dt;
+        if (((level && rules.file) || menu.mode) && acted(&held, &hit, &jx, &jy, &yaw, at)) { help = 2; dt = 1 / 30.f; now_ += dt; } else now_ += dt;
 #endif
-        if (level && rules.file && things.count) {
+        int go = menu.mode ? run_menu(dt, &held, &hit, jy) : GO_ON;
+#ifdef TOUR
+        if (wanted_go) { go = wanted_go; wanted_go = 0; }
+#endif
+        if (go == NEXT_LEVEL) { do now = (now + 1) % names; while (!is_level(name[now])); go = now == first && title_there ? TO_TITLE : BEGIN_LEVEL; if (go == BEGIN_LEVEL) { begins = fresh = 1; menu.mode = NO_MENU; continue; } }
+        if (go == TO_TITLE) {
+            team.on = 0; who = eye; unload(); close_team(); close_screens(&over_); close_screens(&stage_); level = 0; open_screens(&title_, "TITLE.SHD"); song_for("TITLE", 5);
+            set_menu(title_.file ? TITLE : NO_MENU); fresh = !title_.file; before = timer_ms_gettime64(); continue;
+        }
+        if (go == BEGIN_LEVEL || go == TO_FILES) { close_screens(&title_); menu.mode = NO_MENU; fresh = 1; begins = go == BEGIN_LEVEL; team.on = 0; who = eye; if (begins) now = first; else song_for("?", 1); continue; }
+        if (menu.mode == LOGO || menu.mode == TITLE) { frame(-1, -1, 0, 0); frames++; if (playing >= 0) snd_stream_poll(stream); continue; }
+        if (!menu.mode && hit & CONT_START) { now = (now + 1) % names; fresh = 1; continue; }
+        if (menu.mode) ;
+        else if (level && rules.file && things.count) {
             if (hit & CONT_Y) {                         /* play, or fly on from where the figure is */
-                if (team.on) { team.on = 0; who = eye; pitch = -.2f; yaw = team.yaw; } else { team.on = 1; team.won = 0; memcpy(team.begin, at, 12); team.begin_look[0] = fsin(yaw); team.begin_look[2] = fcos(yaw); place_team(at, team.begin_look); who = team.b[team.who].p; }
+                if (team.on) { team.on = 0; who = eye; pitch = -.2f; yaw = team.yaw; } else start_team(at, yaw);
                 hit &= ~CONT_Y;
             }
         } else if (hit & CONT_Y) help = !help;
-        if (hit & (team.on ? CONT_DPAD_UP : CONT_B) && songs) next_song();
-        if (hit & (team.on ? CONT_DPAD_DOWN : CONT_X)) solid_ground = !solid_ground;
+        if (!menu.mode && hit & (team.on ? CONT_DPAD_UP : CONT_B) && songs) play_song(playing + 1);
+        if (!menu.mode && hit & (team.on ? CONT_DPAD_DOWN : CONT_X)) solid_ground = !solid_ground;
 #ifdef TOUR
         /* goes through everything by itself and says when a picture is to be taken */
         if (help < 2 && ++wait > 20) {
@@ -1477,6 +1523,7 @@ int main(void) {
         }
         if (!team.on) say(2, "START: next file  X: ground  B: music");
         static float spent; spent += dt * 60; int n = spent; spent -= n; if (n > 6) n = 6;
+        if (stands_still()) n = 0;
         if (!team.on) look(at, to);
 #ifdef TOUR
         TAKES(7);
