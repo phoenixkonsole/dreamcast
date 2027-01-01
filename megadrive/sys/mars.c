@@ -352,7 +352,7 @@ static void run_until(u32 t) {
 	int d; settle();
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]);
-		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= 2; if (n > most) n = most; }
+		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= mars_clock < 64 && !(a | b) ? 4 : 2;      /* who is slow does the same in a longer step */ if (n > most) n = most; }
 		if (pwm_runs() && (m.mask[0] | m.mask[1]) & W_PWM) {
 			int each = m.pwm_ctl >> 8 & 15, k = (int)(m.pwm_at - m.now) + pwm_len() * (m.pwm_left > 0 ? m.pwm_left : 1);
 			places = POLL && each && each < 3 ? 2 + BATCH : 3; if (places - 3 > m.held) k += pwm_len() * each * (places - 3 - m.held); if (k < 1) k = 1; if (n > k) n = k; }
@@ -372,7 +372,7 @@ static void run_until(u32 t) {
 }
 void mars_line(int line) {
 	if (line < vdp.lines && line < 240) { mars_picture.mode[line] = mars_on ? m.mode & 3 : 0; mars_picture.shift[line] = m.shift; if (line == 100) mars_picture.pri = m.mode >> 7 & 1; }
-	if ((line & (mars_clock < 160 ? 3 : 1)) == (mars_clock < 160 ? 3 : 1) || line + 2 >= vdp.lines && line <= vdp.lines || line == vdp.total - 1 || (m.mask[0] | m.mask[1]) & W_H) run_until(frame_at + (line + 1) * 1464);
+	if ((line & (mars_clock < 64 ? 7 : mars_clock < 160 ? 3 : 1)) == (mars_clock < 64 ? 7 : mars_clock < 160 ? 3 : 1) || line + 2 >= vdp.lines && line <= vdp.lines || line == vdp.total - 1 || (m.mask[0] | m.mask[1]) & W_H) run_until(frame_at + (line + 1) * 1464);
 	if (line < vdp.lines || m.hen) { if (--m.hline < 0) { m.hline = m.hcount; for (int i = 0; i < 2; i++) m.want[i] |= W_H & m.mask[i]; irls(); } } else m.hline = m.hcount;
 	if (line == vdp.total - 1) frame_at += vdp.total * 1464;
 	if (line == vdp.total - 1) { int c = pwm_len(); pwm_rate = pwm_runs() ? 23011361 / c : pwm_rate; }
