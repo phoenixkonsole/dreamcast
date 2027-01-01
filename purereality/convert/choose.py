@@ -17,6 +17,7 @@ from scene import LOW, Scene, limbs_of  # noqa: E402
 
 # what the console holds without textures and sounds, which have room of their own (share.py)
 MOST = 6_000_000
+FINE = 1_500_000                                # triangles in one part of a level from which on houses and trees are rebuilt out of pictures
 MAGIC = b"\xe1\x12\x6f\x5a"
 YOUNG = re.compile(r"girl|boy|kid|child|baby|toddler", re.I)
 
@@ -252,6 +253,12 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
             s.start = np.eye(4)
             s.start[:3, 3] = p
             if s.grid and _room(s, p):
+                if s.triangles > FINE:          # so much cannot be made simpler, only be painted
+                    other = Scene(loader, size, triangles)
+                    other.add_level(path, p, radius * 100, photos=True)
+                    s = other if other.grid and _room(other, p) else s
+                    s.start = np.eye(4)
+                    s.start[:3, 3] = p
                 scene, places = s, [p]          # the others are not asked again
                 break
         else:
