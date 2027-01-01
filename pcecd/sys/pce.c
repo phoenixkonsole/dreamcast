@@ -57,9 +57,7 @@ static u8 pad_read(void) {
 
 u8 slow_read(u32 a) {
 	int b = cpu.mpr[a >> 13]; a &= 0x1FFF;
-	if (b >= 0x40 && b < 0x44) return arcade_port_read(b & 3);
-	if (b == 0xF7) return a < 0x800 ? pce.bram[a] : 0xFF;
-	if (b != 0xFF) return 0xFF;
+	if (unlikely(b != 0xFF)) return b >= 0x40 && b < 0x44 ? arcade_port_read(b & 3) : b == 0xF7 && a < 0x800 ? pce.bram[a] : 0xFF;
 	switch (a >> 10) {
 	case 0:
 		cpu.left--;
@@ -82,7 +80,7 @@ void slow_write(u32 a, u8 v) {
 #endif
 	if (b >= 0x40 && b < 0x44) { arcade_port_write(b & 3, v); return; }
 	if (b == 0xF7) { if (a < 0x800) { if (pce.bram[a] != v) pce.bram[a] = v, pce.bram_dirty = 1; } return; }
-	if (b == 0) { if (a >= 0x1FF0) { pce.latch = a & 3; banks(); cpu_remap(); } return; }
+	if (b == 0) { if (a >= 0x1FF0 && pce.mapper == 1 && pce.latch != (a & 3)) { pce.latch = a & 3; banks(); cpu_remap(); } return; }
 	if (b != 0xFF) return;
 	switch (a >> 10) {
 	case 0:

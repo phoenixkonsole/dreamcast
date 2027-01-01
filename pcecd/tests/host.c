@@ -48,6 +48,7 @@ static u8 *saved; static u32 saved_at;
 static void save_io(void *p, u32 n) { memcpy(saved + saved_at, p, n); saved_at += n; }
 static void load_io(void *p, u32 n) { memcpy(p, saved + saved_at, n); saved_at += n; }
 int main(int argc, char **argv) {
+	const int every_hash = getenv("HASH_ALL") != NULL;        /* the sum over all pictures, not only the last second */
 	const char *out = NULL, *keys = NULL, *mem = NULL; int every = 0, sgx = 0, state = -1;
 	if (argc < 3) return fprintf(stderr, "host GAME FRAMES ...\n"), 1;
 	for (int i = 3; i < argc; i++) {
@@ -77,7 +78,7 @@ int main(int argc, char **argv) {
 		for (int i = 0; i < n; i++) loud += abs(sound[i * 2]);
 		if (frame == state) { saved_at = 0; pce_state(save_io); printf("state: %u bytes\n", saved_at); memset(&cpu, 0, sizeof cpu); memset(pce.ram, 1, sizeof pce.ram); saved_at = 0; pce_state(load_io); pce_state_done(); }
 		if (out && ((every && frame % every == every - 1) || frame == frames - 1)) { snprintf(name, sizeof name, "%s%05d.ppm", out, frame + 1); picture_out(name); }
-		if (frame >= frames - 60) for (int y = 0; y < LINES; y++) for (int x = 0; x < line_info[y].width; x++) hash = (hash ^ picture[y * PITCH + 8 + x]) * 1099511628211ull;
+		if (frame >= frames - 60 || every_hash) for (int y = 0; y < LINES; y++) for (int x = 0; x < line_info[y].width; x++) hash = (hash ^ picture[y * PITCH + 8 + x]) * 1099511628211ull;
 	}
 	const double t = (double)(clock() - t0) / CLOCKS_PER_SEC;
 	int w = 0, colors = 0; static u8 seen[65536]; for (int y = 0; y < LINES; y++) { if (line_info[y].width > w) w = line_info[y].width; for (int x = 0; x < line_info[y].width; x++) { u8 *s = seen + picture[y * PITCH + 8 + x]; colors += !*s; *s = 1; } }
