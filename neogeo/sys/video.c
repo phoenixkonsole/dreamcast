@@ -82,10 +82,10 @@ static u32 wide_u[16][3][2][2];                     /* from where to where for e
 static u32 half(float f) { union { float f; u32 u; } v = { f }; return v.u >> 16; }
 #define UV(u, v) ((u) << 16 | (v))
 /* the size is part of the second word of a header; there are three kinds of textures here */
-static u32 mode_big, mode_letters, mode_tile, mode_letter;
+static u32 mode_big, mode_letters, mode_tile, mode_letter, mode_more;
 static void make_headers(void) {
-	u32 *m[4] = { &mode_big, &mode_letters, &mode_tile, &mode_letter }; static const int s[4] = { 1024, 512, 16, 8 };
-	for (int i = 0; i < 4; i++) {
+	u32 *m[5] = { &mode_big, &mode_letters, &mode_tile, &mode_letter, &mode_more }; static const int s[5] = { 1024, 512, 16, 8, 32 };
+	for (int i = 0; i < 5; i++) {
 		pvr_sprite_cxt_t c; pvr_sprite_hdr_t h __attribute__((aligned(32))); pvr_sprite_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED, s[i], s[i], (pvr_ptr_t)PVR_RAM_INT_BASE, PVR_FILTER_NONE);
 		c.gen.culling = PVR_CULLING_NONE; c.depth.comparison = PVR_DEPTHCMP_ALWAYS; c.depth.write = PVR_DEPTHWRITE_DISABLE; c.gen.alpha = PVR_ALPHA_ENABLE;
 		c.txr.env = PVR_TXRENV_REPLACE; c.txr.alpha = PVR_TXRALPHA_ENABLE; c.blend.src = PVR_BLEND_SRCALPHA; c.blend.dst = PVR_BLEND_INVSRCALPHA;
@@ -123,6 +123,7 @@ static int table_with(int name, int v, const u16 *p) {
 	if (full == scene_no || !more) return -1;
 	{ u32 oldest = scene_no; t = -1; static int from; for (int i = 0; i < 64; i++) { int k = (from + i) & 63; if (table[k].used < oldest) { oldest = table[k].used; t = k; } } from++; }
 	if (t < 0) full = scene_no;
+	else if (table[t].used + 1 == scene_no && !waited && !letters_now) return -1;     /* the last picture may still need it: with_these() is faster than to wait */
 	if (t < 0 || !may_go(table[t].used)) { overflow = 1; return -1; }
 fill:
 	table[t].name = name; table[t].version = v; table[t].used = scene_no; table_of[name] = t; count++;
@@ -161,7 +162,10 @@ int gfx_keep_colours(int n, int line) {
 /* the first of the kept colours that is good for a line, or -1 for those of now */
 static inline int colours_at(int n, int line) {
 	if (col_time[n] != col_now) return -1;
-	int k = col_first[n]; while (k >= 0 && kept_colours[k].until <= line) k = kept_colours[k].next; return k;
+	static struct { u32 time; s16 n, line, count, k; } found[256];      /* the tiles beside it ask for the same line */
+	const int f = (n * 37 ^ line) & 255; if (found[f].time == col_now && found[f].n == n && found[f].line == line && found[f].count == kept_count) return found[f].k;
+	int k = col_first[n]; while (k >= 0 && kept_colours[k].until <= line) k = kept_colours[k].next;
+	found[f].time = col_now; found[f].n = n; found[f].line = line; found[f].count = kept_count; found[f].k = k; return k;
 }
 static u32 name_of(int k) {                         /* of the colours themselves: the next picture often has the same */
 	if (!kept_colours[k].name) { u32 h = neo.shadow ? 77 : 7; for (int i = 1; i < 16; i++) h = (h ^ kept_colours[k].c[i]) * 0x01000193 + (h >> 15); kept_colours[k].name = h | 1; }
@@ -210,7 +214,7 @@ static u16 one[64] __attribute__((aligned(32)));
 static int nothing(const void *p, int words) { const u32 *q = p; u32 v = 0; while (words--) v |= *q++; return !v; }
 /* textures with 16 bits, for more than 64 tables of colours */
 #define MORE 2048
-static u32 more_count;
+static u32 more_count, made;                       /* made: for which colours the blocks of with_these() are */
 static u32 more_at; static struct { u32 key; u32 used; u16 version; } more[MORE]; static u32 has_more[2048];     /* tiles there are such textures of */
 static void other_tile(u32 n) {                     /* they are of no use when the tile changes */
 	has_more[n >> 5 & 2047] &= ~(1u << (n & 31)); for (int i = 0; i < MORE; i++) if ((more[i].key & 0xFFFF) == n) more[i].key = 0xFFFFFFFF;
@@ -284,16 +288,29 @@ static inline int place(u32 t) {
 	u32 s = place_of[b]; if (s == NONE && (s = load_block(b)) == NONE) return -1;
 	block_used[s] = scene_no; return s * TILE_BLOCK + (t & (TILE_BLOCK - 1));
 }
+/* A tile with its own colours is a compressed texture of 32 x 32: one byte for each of its points, which names one of 16 blocks of 2 x 2 equal
+ * points. Other colours for the same tile are 128 bytes. The bytes begin 2048 behind the blocks, so places of 384 bytes fit into each other */
+static u16 color_15(u32 v) {
+	if (neo.shadow) { u32 x = colour(v); return 0x8000 | (x >> 9 & 0x7C00) | (x >> 6 & 0x3E0) | (x >> 3 & 31); }
+	return 0x8000 | (v << 3 & 0x7800) | (v >> 4 & 0x400) | (v << 2 & 0x3C0) | (v >> 8 & 0x20) | (v << 1 & 0x1E) | (v >> 12 & 1);
+}
 static u32 with_these(int where, u32 key, u16 version, const u16 *from) {         /* the word for the header, or 0 */
-	static u16 t[256] __attribute__((aligned(32))), c[16];
-	u32 h = (key ^ key >> 15) * 0x9E3779B1; h = (h >> 8) % (more_count - 16); u32 best = h;
-	for (u32 k = h; k < h + 16; k++) { if (more[k].key == key && more[k].version == version && more[k].used) { more[k].used = scene_no; best = k; goto have; } if (more[k].used < more[best].used) best = k; }
-	if (!may_go(more[best].used)) return 0;
-	for (int i = 1; i < 16; i++) { u32 v = colour(from[i]); c[i] = 0x8000 | (v >> 9 & 0x7C00) | (v >> 6 & 0x3E0) | (v >> 3 & 31); }
-	{ const volatile u32 *v = (const volatile u32 *)(0xA4000000 + ((tiles_at + where * 128) & 0x7FFFFF)); u16 *q = t; for (int i = 0; i < 32; i++) { u32 x = v[i]; for (int k = 0; k < 8; k++, x >>= 4) *q++ = c[x & 15]; } }
-	sq_unlock(); to_video(more_at + best * 512, t, 512); sq = sq_lock((void *)PVR_TA_INPUT); more[best].key = key; more[best].version = version; more[best].used = scene_no; has_more[where >> 5 & 2047] |= 1u << (where & 31); video_stats.more_colours++;
+	static u32 t[64] __attribute__((aligned(32))), c[32] __attribute__((aligned(32))); static u16 made_version;
+	u32 h = (key ^ key >> 15) * 0x9E3779B1; h = h >> 16 & (more_count - 1); u32 best = h, same = NONE;     /* their number is a power of 2 */
+	for (u32 i = 0, k = h; i < 16; i++, k = (k + 1) & (more_count - 1)) {
+		if (more[k].key == key && more[k].version == version && more[k].used) { more[k].used = scene_no; best = k; goto have; }
+		if (more[k].used < more[best].used) best = k; if (!((more[k].key ^ key) & 0xFFFF) && more[k].used + 1 < scene_no) same = k;
+	}
+	if (same != NONE) best = same; if (!may_go(more[best].used)) return 0;
+	if (made != (key >> 16 | 0x10000) || made_version != version) { made = key >> 16 | 0x10000; made_version = version; for (int i = 1; i < 16; i++) { u32 v = color_15(from[i]); c[2 * i] = c[2 * i + 1] = v | v << 16; } }
+	sq_unlock(); const u32 at = more_at + best * 384; to_video(at, c, 128);
+	if (same == NONE) {
+		const volatile u32 *v = (const volatile u32 *)(0xA4000000 + ((tiles_at + where * 128) & 0x7FFFFF)); for (int i = 0; i < 32; i++) { u32 x = v[i]; t[2 * i] = wide(x); t[2 * i + 1] = wide(x >> 16); }
+		to_video(at + 2048, t, 256);
+	}
+	sq = sq_lock((void *)PVR_TA_INPUT); more[best].key = key; more[best].version = version; more[best].used = scene_no; has_more[where >> 5 & 2047] |= 1u << (where & 31); video_stats.more_colours++;
 have:
-	return PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_TWIDDLED | ((more_at + best * 512) & 0x7FFFFF) >> 3;
+	return PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_TWIDDLED | PVR_TXRFMT_VQ_ENABLE | ((more_at + best * 384) & 0x7FFFFF) >> 3;
 }
 static u32 with_colours(int where, int n) { return with_these(where, where | (u32)n << 16 | (neo.palbank ? 1u << 24 : 0) | (neo.shadow ? 1u << 25 : 0), pal_version[neo.palbank][n], neo.pal[neo.palbank] + n * 16); }
 static u32 with_kept(int where, int k) { u32 h = name_of(k); return with_these(where, where | h << 16 | 1u << 31, h >> 16, kept_colours[k].c); }
@@ -359,7 +376,7 @@ static void in_pieces(const Part *p, int k, int w, int n, u32 a, float x, int wd
 	const int lines = p->y1 - p->y0, rows = p->v1 - p->v0;
 	for (int y = p->y0; y < p->y1; ) {
 		int to = p->y1, t; if (k >= 0 && kept_colours[k].until < to) to = kept_colours[k].until;
-		t = k >= 0 ? table_kept(k) : table_for(n); u32 h = t >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | t << 21 | (base + w * 16) : k >= 0 ? with_kept(w, k) : with_colours(w, n);
+		t = k >= 0 ? table_kept(k) : table_for(n); u32 h = t >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | t << 21 | (base + w * 16) : k >= 0 ? with_kept(w, k) : with_colours(w, n); mode(t < 0 ? mode_more : mode_tile);
 		int r0 = p->v0 + (y - p->y0) * rows / lines, r1 = p->v0 + ((to - p->y0) * rows + lines - 1) / lines;
 		if (h) { header(h); u32 v0 = uv16[a & 2 ? 16 - r0 : r0], v1 = uv16[a & 2 ? 16 - r1 : r1]; wide_quad(x, wd, a & 1, SY(y), SY(to), v0, v1); }
 		y = to; if (k >= 0) k = kept_colours[k].next;
@@ -388,7 +405,7 @@ static void column(int i, const u16 *scb2, int count, u32 c, u32 at, int top, in
 			}
 			u32 head = tab >= 0 ? PVR_TXRFMT_PAL4BPP | PVR_TXRFMT_TWIDDLED | tab << 21 | (base + w * 16) : with_colours(w, n);
 			if (!head) continue;
-			mode(mode_tile); header(head);
+			mode(tab < 0 ? mode_more : mode_tile); header(head);
 			if (room_left < 65536) coarse = 2;
 			{ const int v = many_v[p->n] * 64; need[0] += v * many_h[h] + 32; need[1] += v + 32; }
 			if (p->n < 16 && !(coarse > 1 && many_v[p->n] > 1)) {
@@ -535,7 +552,7 @@ void video_game_end(void) {
 }
 int video_game(void) {
 	letters = neo.fix_size / 32 + 512; letters_at = (u32)pvr_mem_malloc(letters * 32); letter_new = calloc(letters / 32 + 1, 4); letter_empty = calloc(letters / 8 + 1, 1);
-	more_count = neo.cd || block_count * TILE_BLOCK * 128 < 3 << 20 ? MORE : MORE / 2; more_at = (u32)pvr_mem_malloc(more_count * 512); if (!letters_at || !letter_new || !letter_empty || !more_at) return -1;
+	more_count = neo.cd || block_count * TILE_BLOCK * 128 < 3 << 20 ? MORE : MORE / 2; more_at = (u32)pvr_mem_malloc(more_count * 384 + 2048); made = 0; for (int i = 0; i < MORE; i++) more[i].key = 0xFFFFFFFF; if (!letters_at || !letter_new || !letter_empty || !more_at) return -1;
 	for (u32 i = 0; i < letters; i++) letter_put(i);
 	u32 all = pvr_mem_available() - 4096; if (neo.cd) all = 4 << 20;
 	else { all &= ~4095u; u32 need = block_count * TILE_BLOCK * 128; if (all > need) all = need; }

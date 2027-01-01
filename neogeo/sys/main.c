@@ -302,8 +302,9 @@ int main(void) {
 		if (asked) { due = screens; memset(&video_stats, 0, sizeof video_stats); of = 0; busy = longest = 0; left_out = 0; second = timer_us_gettime64(); }
 		pads(); if (keys[0]) scripted();
 		/* behind: the machine goes on, pictures are left out, at most two one after another */
-		while ((s32)(screens - due) < 0) { sem_wait_timed(&screen, 50); }
-		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;
+		static int ahead;                       /* a picture took too long not long ago: for some time one is made in advance */
+		while ((s32)(screens - due) < (ahead ? -1 : 0)) { sem_wait_timed(&screen, 50); }
+		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; if (late > 0) ahead = 180; else if (ahead) ahead--; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;
 		if (!neo.skip) show_note();
 		disc_frame(); neo_frame(); keep_frame(); { u64 t = timer_us_gettime64() - now; busy += t; if (t > longest) longest = t; }
 		/* another scene of a game that is larger than the memory: the machine stands still until its graphics have come from the disc */
