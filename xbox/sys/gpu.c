@@ -18,15 +18,24 @@ static float layer; static int epoch; static u32 drew[8]; static int drew_n;
 static float za, zb; static int z_known;            /* 1/w = za + zb * depth, as the last perspective had it */
 static u32 clear_colour; static int dirty_state;
 int gpu_drew(u32 a) { a &= 0x03FFFFFF; for (int i = 0; i < 8; i++) if (drew[i] == (a | 1)) return 1; return 0; }
-static void remember(u32 a) { if (gpu_drew(a)) return; drew[drew_n++ & 7] = a | 1; }
-static void begin(void) { scene_used = 0; blended = 0; epoch = 0; layer = 1; dirty_state = 1; }
-static void finish(void) { if (!scene_used) return; draw_show(1); nv_stats.shown++; begin(); }
-void gpu_flip(u32 a) { if (a == ~0u || a == target || (scene_used && gpu_drew(a))) { if (scene_used) finish(); } }
+static u32 scene_at, content, copied, shown_ = ~0u;               /* the surface for the screen that this scene is for, the one it was drawn into, where that was copied from, and the last one that was shown */
+static int copying;                                 /* what is drawn now only copies the scene into another surface */
+static void note(u32 a) { if (gpu_drew(a)) return; drew[drew_n++ & 7] = a | 1; }
+static void remember(u32 a) { if (screenlike) scene_at = content = a; note(a); }
+static void begin(void) { scene_used = 0; scene_at = content = copied = ~0u; copying = 0; blended = 0; epoch = 0; layer = 1; dirty_state = 1; }
+static void finish(void) { if (!scene_used) return; shown_ = copied != ~0u ? copied : content; draw_show(1); nv_stats.shown++; begin(); }
+void gpu_flip(u32 a) { if (scene_used && (a == ~0u || a == target || a == scene_at)) finish(); }       /* the picture before this one may become visible while this one is drawn: then nothing ends */
 int gpu_open(void) { return scene_used; }
 void gpu_finish(void) { finish(); }
-static void surface(void) {
+/* Many programs draw into a surface of double width, and copy that to the screen as one large triangle. The PowerVR has the picture already */
+static int reads(u32 a) { for (int i = 0; i < 4; i++) if (r(0x1B0C + i * 64) & 1 << 30 && r(0x1E70) >> i * 5 & 31 && ((base_tex[(r(0x1B04 + i * 64) & 3) == 2] + r(0x1B00 + i * 64)) & 0x03FFFFFF) == a) return 1; return 0; }
+static void surface(int drawing) {
 	u32 a = (base_colour + r(0x210)) & 0x03FFFFFF, p = r(0x20C) & 0xFFFF; int w = r(0x200) >> 16, h = r(0x204) >> 16, kind = r(0x208) >> 8 & 15, aa = r(0x208) >> 12 & 15, big = kind != 2 && w >= 320 && h >= 200;
-	(void)p; if (a != target || big != screenlike) { if (big && screenlike && a != target) finish(); target = a; screenlike = big; }
+	(void)p; copying = 0;
+	if (big && drawing && scene_used && a != content && reads(content)) { copied = content; scene_at = content = a; copying = 1; } else if (big && drawing && scene_used && a == content && copied != ~0u && reads(copied)) copying = 1;
+	else if (big && drawing && !scene_used && a != shown_ && reads(shown_)) copying = 1;            /* it was shown before it was copied */
+	if (copying) note(a);
+	if (big && scene_used && a != content) finish(); target = a; screenlike = big;
 	tw = w; th = h; if (!w || !h) return; (void)aa; sx = 640.f / w; sy = 480.f / h;
 }
 
@@ -233,7 +242,7 @@ static u8 depth_of(u32 f) { static const u8 m[8] = { F_NEVER, F_NEARER, F_SAME, 
 static u8 blend_of(u32 f, int dst) { switch (f) { case 0: return B_ZERO; case 1: return B_ONE; case 0x300: return dst ? B_OTHER : B_ALPHA; case 0x301: return dst ? B_NOT_OTHER : B_REST; case 0x302: return B_ALPHA; case 0x303: return B_REST; case 0x304: return B_ONE; case 0x305: return B_ZERO; case 0x306: return dst ? B_ALPHA : B_OTHER; case 0x307: return dst ? B_REST : B_NOT_OTHER; } return B_ONE; }
 static void wrap(Look *l, u32 m, int lin) { int u = m & 15, v = m >> 8 & 15; l->clamp_u = lin || u >= 3; l->clamp_v = lin || v >= 3; l->flip_u = u == 2; l->flip_v = v == 2; }
 static void state(void) {
-	surface(); vprog = (r(0x1E94) & 3) == 2; stages = 0; int st = r(0x1E70);
+	surface(1); if (copying) { dirty_state = 0; return; } vprog = (r(0x1E94) & 3) == 2; stages = 0; int st = r(0x1E70);
 	for (int i = 0; i < 4; i++) { int k = st >> i * 5 & 31; if (k && r(0x1B0C + i * 64) & 1 << 30 && k <= 7) stages |= 1 << i; }
 	tex_of[0] = 0; tex_of[1] = 1; if (!(stages & 1) && stages) { }                  /* only the first two count */
 	for (int i = 0; i < 2; i++) { bound[i] = NULL; if (stages >> i & 1 && (st >> i * 5 & 31) == 1) bound[i] = texture(i); uv_linear[i] = bound[i] && linear(r(0x1B04 + i * 64) >> 8 & 255); }
@@ -299,7 +308,7 @@ static void strip(Vert *const *v, int n) {          /* all of it in front of the
 	}
 }
 static void draw(int n, Vert *(*at)(int)) {
-	if (!screenlike || n < 1 || look[0].cull == 4) return;
+	if (!screenlike || copying || n < 1 || look[0].cull == 4) return;
 	nv_stats.draws++; scene_used = 1; remember(target); Vert *v[8];
 	switch (prim) {
 	case 1: for (int i = 0; i < n; i++) spot(at(i)); break; case 2: for (int i = 0; i + 1 < n; i += 2) { Vert a = *at(i); line(&a, at(i + 1)); } break; case 3: case 4: { Vert f = *at(0), a = f; for (int i = 1; i < n; i++) { Vert b = *at(i); line(&a, &b); a = b; } if (prim == 3) line(&a, &f); break; }
@@ -328,7 +337,7 @@ static inline void add_index(u32 i) { if (index_n < 32768) indices[index_n++] = 
 
 /* ---- a rectangle of one colour, and a new depth */
 static void clear_(u32 what) {
-	surface(); int x0 = r(0x1D98) & 0xFFFF, x1 = (r(0x1D98) >> 16) + 1, y0 = r(0x1D9C) & 0xFFFF, y1 = (r(0x1D9C) >> 16) + 1, full = !x0 && !y0 && x1 >= tw && y1 >= th; if (!screenlike) return;
+	surface(0); int x0 = r(0x1D98) & 0xFFFF, x1 = (r(0x1D98) >> 16) + 1, y0 = r(0x1D9C) & 0xFFFF, y1 = (r(0x1D9C) >> 16) + 1, full = !x0 && !y0 && x1 >= tw && y1 >= th; if (!screenlike) return;
 	if (full && what & 0xF0) finish();
 	if (what & 1 && scene_used) { epoch++; layer = epoch < 6 ? layer * 262144.f : layer; blended = epoch ? 1 : blended; }   /* all that comes now is in front of what was */
 	remember(target); if (!(what & 0x70)) { dirty_state = 1; return; }
@@ -338,7 +347,7 @@ static void clear_(u32 what) {
 	for (int i = 0; i < 4; i++) q[i] = (Corner){ i == 3 ? END : VERTEX, (i & 1 ? x1 : x0) * sx, (i >> 1 ? y1 : y0) * sy, full ? 1e-10f : layer, 0, 0, c, 0 }; draw_done(4);
 }
 
-void gpu_reset(void) { memset(R, 0, sizeof R); for (int i = 0; i < 16; i++) { attr[i][0] = attr[i][1] = attr[i][2] = 0; attr[i][3] = 1; } for (int i = 0; i < 136; i++) vsh_changed(i); for (int i = 0; i < 4; i++) attr[3][i] = 1; F(0x398) = 16777215.f; memset(drew, 0, sizeof drew); for (int i = 0; i < tex_n; i++) if (tex[i].id >= 0) draw_free(tex[i].id); tex_n = 0; z_known = 0; target = 0; screenlike = 0; base_colour = 0; draw_show(0); begin(); index_n = inline_n = imm_n = prim = 0; }
+void gpu_reset(void) { memset(R, 0, sizeof R); for (int i = 0; i < 16; i++) { attr[i][0] = attr[i][1] = attr[i][2] = 0; attr[i][3] = 1; } for (int i = 0; i < 136; i++) vsh_changed(i); for (int i = 0; i < 4; i++) attr[3][i] = 1; F(0x398) = 16777215.f; memset(drew, 0, sizeof drew); for (int i = 0; i < tex_n; i++) if (tex[i].id >= 0) draw_free(tex[i].id); tex_n = 0; z_known = 0; target = 0; shown_ = ~0u; screenlike = 0; base_colour = 0; draw_show(0); begin(); index_n = inline_n = imm_n = prim = 0; }
 void gpu_tick(void) { tick++; }
 static void set_f(int a, int k, u32 v) { memcpy(&attr[a][k], &v, 4); }
 void gpu_method(u32 m, u32 v) {
@@ -368,6 +377,6 @@ void gpu_method(u32 m, u32 v) {
 	case 0x17FC: if (v) { if (v > 10) v = 0; prim = v; index_n = inline_n = imm_n = 0; state(); } else { flush(); prim = 0; } break;
 	case 0x1D94: clear_(v); break;
 	case 0x1E9C: load_slot = v; load_part = 0; break; case 0x1EA4: const_at = v * 4; break;
-	case 0x210: surface(); break;
+	case 0x210: dirty_state = 1; break;
 	}
 }

@@ -27,7 +27,8 @@ static u8 *chunk; static s16 owner[256], spare[256]; static int chunks, spares, 
 #define RESERVE 4
 static u32 asleep[PIECES]; static u64 full_[256]; static u8 tough[PIECES];     /* asleep: what was in table; full_: which KB of a store are in use; tough: could not be packed, try later */
 static struct { s16 c; u8 at, n; u32 stamp; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed */
-static u32 buffer[12288 + 4];
+static u32 buffer[12288 + 4]; static u32 loaded[PIECES];      /* loaded: the sum of what came from the disc */
+static u32 sum(const u32 *p) { u32 s = 0; for (u32 k = 0; k < CHUNK / 4; k += 4) s = (s << 5 | s >> 27) + (p[k] ^ p[k + 1] * 3 ^ p[k + 2] * 5 ^ p[k + 3] * 7); return s; }
 static u8 *zeros; static int guard;         /* guard: the MMU stops writes where they are not allowed. Flycast does not: there only parts that the program says it never changes can be given up */
 static struct { u32 a, n; u64 at; int fixed; } rom[160]; static int roms;
 static u8 *real(int c) { return chunk + (u32)c * CHUNK; }
@@ -66,7 +67,7 @@ static int squeeze(void) {                          /* makes room: the first pie
 		if (tough[o]) { tough[o]--; continue; }
 		u32 was = asleep[o], n = pack((u32 *)real(hand), buffer, 12288); int clean = !(was & 32) && covered(o);
 		if (n) memset(buffer + n, 0, -n * 4 & 1023); if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
-		if (clean) { release(o); mem_stats.evicted++; return 1; }
+		if (clean && (guard || sum((u32 *)real(hand)) == loaded[o])) { release(o);       /* there are programs that change what they said they would not */ mem_stats.evicted++; return 1; }
 		tough[o] = 5;
 	}
 	return 0;
@@ -81,7 +82,7 @@ static void fill(u32 i, u32 from, u32 to) {
 static void bring(u32 i) {
 	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
 	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
-	memset(real(c), 0, CHUNK); fill(i, i * CHUNK, (i + 1) * CHUNK); mem_stats.loads++; table[i] = phys(real(c)) | (guard || fixed(i) ? CLEAN : DIRTY);
+	memset(real(c), 0, CHUNK); fill(i, i * CHUNK, (i + 1) * CHUNK); mem_stats.loads++; if (!guard) loaded[i] = sum((u32 *)real(c)); table[i] = phys(real(c)) | (guard || fixed(i) ? CLEAN : DIRTY);
 }
 static void cut(u32 a, u32 n) {                     /* the disc has nothing more for [a, a + n) */
 	for (int k = 0; k < roms; k++) {
