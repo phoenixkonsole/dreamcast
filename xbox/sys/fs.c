@@ -66,27 +66,27 @@ static int add(const char *p, int dir) {
 	return -1;
 }
 #define HD "\\Device\\Harddisk0\\Partition"
-int fs_init(void) {
+int xfs_init(void) {
 	u8 h[32]; root_at = root_size = 0; sector_no = ~0u;
-	if (!node[0].path) for (int i = 0; i < 8; i++) { char p[40]; snprintf(p, sizeof p, HD "%d", i); int n = add(p, i != 0); if (!i && n >= 0) { File f = { .kind = AT_FILE, .node = n }; fs_resize(&f, 16384); } }     /* 0 is the whole disk: programs keep a table of their caches at its start */
+	if (!node[0].path) for (int i = 0; i < 8; i++) { char p[40]; snprintf(p, sizeof p, HD "%d", i); int n = add(p, i != 0); if (!i && n >= 0) { File f = { .kind = AT_FILE, .node = n }; xfs_resize(&f, 16384); } }     /* 0 is the whole disk: programs keep a table of their caches at its start */
 	add(HD "1\\TDATA", 1); add(HD "1\\UDATA", 1); add(HD "1\\CACHE", 1);
 	if (bytes(0x10000, h, 28) || memcmp(h, "MICROSOFT*XBOX*MEDIA", 20)) return -1;
 	root_at = le32(h + 20); root_size = le32(h + 24); return 0;
 }
-int fs_find(const char *path, File *f) {
+int xfs_find(const char *path, File *f) {
 	char p[512]; clean(path, p); memset(f, 0, sizeof *f);
 	if (!strncasecmp(p, "\\Device\\CdRom0", 14) && (!p[14] || p[14] == '\\')) return disc_find(p + 14, f);
 	int i = mem_find(p); if (i < 0) return AT_NONE;
 	f->node = i; f->kind = node[i].dir ? AT_DIR : AT_FILE; f->size = node[i].size; return f->kind;
 }
-int fs_make(const char *path, File *f, int dir) {
+int xfs_make(const char *path, File *f, int dir) {
 	char p[512]; clean(path, p); memset(f, 0, sizeof *f);
 	char *s = strrchr(p, '\\'); if (!s || strncasecmp(p, HD, sizeof HD - 1)) return -1;
 	*s = 0; int up = mem_find(p); *s = '\\'; if (up < 0 || !node[up].dir) return -1;
 	int i = mem_find(p); if (i < 0) i = add(p, dir); if (i < 0) return -1;
 	f->node = i; f->kind = dir ? AT_DIR : AT_FILE; f->size = node[i].size; return 0;
 }
-int fs_read(const File *f, u64 at, u32 to, u32 n) {
+int xfs_read(const File *f, u64 at, u32 to, u32 n) {
 	u32 size = f->disc ? f->size : node[f->node].size; if (at >= size) return 0; if (n > size - at) n = size - at;
 	if (!f->disc) { memcpy(GP(to), node[f->node].data + at, n); return n; }
 	u64 from = ((u64)f->start << 11) + at; u32 left = n;
@@ -99,22 +99,22 @@ int fs_read(const File *f, u64 at, u32 to, u32 n) {
 	}
 	return n;
 }
-void fs_resize(File *f, u32 n) {
+void xfs_resize(File *f, u32 n) {
 	if (f->disc) return;
 	__typeof__(&node[0]) d = &node[f->node];
 	if (n > d->room) { u32 r = (n + n / 4 + 4095) & ~4095u; u8 *p = realloc(d->data, r); if (!p) return; d->data = p; d->room = r; }
 	if (n > d->size) memset(d->data + d->size, 0, n - d->size);
 	d->size = n; f->size = n;
 }
-int fs_write(File *f, u64 at, u32 from, u32 n) {
+int xfs_write(File *f, u64 at, u32 from, u32 n) {
 	if (!f->disc && f->kind == AT_DIR) return n;     /* a program formats a cache partition itself; here it needs no format */
 	if (f->disc || f->kind != AT_FILE || at + n > (8u << 20)) return -1;
-	if (at + n > node[f->node].size) fs_resize(f, at + n);
+	if (at + n > node[f->node].size) xfs_resize(f, at + n);
 	if (at + n > node[f->node].size) return -1;
 	memcpy(node[f->node].data + at, GP(from), n); return n;
 }
-void fs_delete(File *f) { if (f->disc) return; free(node[f->node].path); free(node[f->node].data); memset(&node[f->node], 0, sizeof node[0]); }
-int fs_entry(const File *d, int n, Entry *e) {
+void xfs_delete(File *f) { if (f->disc) return; free(node[f->node].path); free(node[f->node].data); memset(&node[f->node], 0, sizeof node[0]); }
+int xfs_entry(const File *d, int n, Entry *e) {
 	if (d->disc) { static Node x; if (!disc_entry(d->start, d->size, n, &x)) return 0; strcpy(e->name, x.name); e->size = x.size; e->dir = (x.attr & 16) != 0; return 1; }
 	const char *p = node[d->node].path; int l = strlen(p);
 	for (int i = 0; i < NODES; i++) if (node[i].path && !strncasecmp(node[i].path, p, l) && node[i].path[l] == '\\' && !strchr(node[i].path + l + 1, '\\') && !n--) { snprintf(e->name, sizeof e->name, "%s", node[i].path + l + 1); e->size = node[i].size; e->dir = node[i].dir; return 1; }

@@ -17,6 +17,7 @@ static void shaped(int align) {                     /* an address made of regist
 	s32 d = way == 4 ? (s32)rnd() : (s32)(rnd() & 127) - 64; if (way == 1) d &= ~3; b1(0xBB); b4(a - d - (way >= 3 ? i << s : 0)); if (way >= 3) { b1(0xB9); b4(i); }
 	int rep = 1 + (rnd() & 1); while (rep--) {
 		int op = ops[rnd() % sizeof ops], g = op == 0xFF ? rnd() & 1 : op == 0x83 ? rnd() & 7 : op == 0xC7 ? 0 : r;
+		if ((op & 0xFD) == 0x88 || (op & 0xFD) == 0x38) if (g == 5) g = 4;
 		if (way == 2 && op != 0x83 && op != 0xC7) { b1(0x0F); op = 0xB6 | (rnd() & 9); g = r; } b1(op);
 		if (way < 3) { b1(0x80 | g << 3 | EBX); b4(d); } else { b1(0x84 | g << 3); b1(s << 6 | ECX << 3 | EBX); b4(d); } if (op == 0x83) b1(rnd()); if (op == 0xC7) b4(rnd());
 	}

@@ -12,7 +12,7 @@ void *jit_code_space(u32 n) { void *p = mmap(NULL, n, 7, MAP_PRIVATE | MAP_ANONY
 /* qemu forgets the T bit when a signal comes, but it is still there at the start of the handler. The program goes on with jit_back, which
  * sets it again */
 u32 jit_t, jit_pc; void segv_first(int, siginfo_t *, void *); extern u8 jit_back[], jit_load[], jit_end[];
-asm(".text; .align 2; segv_first: movt r1; mov.l 1f,r2; mov.l r1,@r2; mov.l 2f,r2; jmp @r2; nop; .align 2; 1: .long jit_t; 2: .long segv\n"
+asm(".text; .align 2; segv_first: movt r1; mov.l 1f,r2; mov.l r1,@r2; mov #8,r1; shll16 r1; lds r1,fpscr; mov.l 2f,r2; jmp @r2; nop; .align 2; 1: .long jit_t; 2: .long segv\n"
 	"jit_back: mov.l r0,@-r15; mov.l r1,@-r15; mov.l 4f,r0; mov.l @r0,r0; mov #1,r1; cmp/eq r1,r0; mov.l 3f,r1; mov.l @r1,r1; mov.l r1,@-r15; lds.l @r15+,pr; mov.l @r15+,r1; rts; mov.l @r15+,r0; .align 2; 4: .long jit_t; 3: .long jit_pc");
 #include <setjmp.h>
 static sigjmp_buf skip; static int skip_on;

@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
 	if (mmap((void *)0, RAM_SIZE, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)0 || !jit_start(4 << 20)) die("no memory"); catch_faults();
 	{ struct sigaction a = { .sa_handler = alarm_, .sa_flags = SA_RESTART }; sigaction(SIGALRM, &a, NULL); struct itimerval t = { { 0, 5000 }, { 0, 5000 } }; setitimer(ITIMER_REAL, &t, NULL); }
 #endif
-	if (fs_init()) die("no disc of the Xbox"); pad[0].there = 1; krnl_set_time(0x01C9A7C5A3D6E000ull); until = secs * 1e6;
+	if (xfs_init()) die("no disc of the Xbox"); pad[0].there = 1; krnl_set_time(0x01C9A7C5A3D6E000ull); until = secs * 1e6;
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); int r = 0; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
 	do { char p[520]; strcpy(p, krnl_next); if (krnl_start(p)) die("%s does not start", p); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
 	clock_gettime(CLOCK_MONOTONIC, &t1); double s = t1.tv_sec - t0.tv_sec + (t1.tv_nsec - t0.tv_nsec) * 1e-9;

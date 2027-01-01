@@ -67,7 +67,7 @@ static u32 threads_object(void);
 static int by_handle(u32 h, int type) { int i; if (h == 0xFFFFFFFE) i = obj_of(threads_object()); else i = h >> 2; if (h != 0xFFFFFFFE && (h & 3 || i >= OBJECTS)) return 0; return i > 0 && obj[i].type && (!type || obj[i].type == type) ? i : 0; }
 static void unref(int i) {
 	if (!obj[i].refs || --obj[i].refs) return;
-	if (obj[i].type == T_FILE && obj[i].file.dirty) fs_delete(&obj[i].file);
+	if (obj[i].type == T_FILE && obj[i].file.dirty) xfs_delete(&obj[i].file);
 	free(obj[i].name); free(obj[i].path); free(obj[i].mask); pool_free(obj[i].body); memset(&obj[i], 0, sizeof obj[i]);
 }
 
@@ -235,12 +235,12 @@ static u32 link_make(u32 from, u32 to) {
 	for (int i = 0; i < 64; i++) if (!*link_from[i]) { snprintf(link_from[i], 48, "%.47s", a); snprintf(link_to[i], 260, "%s", b); LOG("link %s -> %s\n", a, b); return OK; } return NO_MEMORY;
 }
 static u32 file_open(u32 h, u32 attr, u32 iosb, u32 how, u32 opt) {
-	char p[520]; path_of(attr, p, sizeof p); File f; int k = fs_find(p, &f); u32 info = 1;
+	char p[520]; path_of(attr, p, sizeof p); File f; int k = xfs_find(p, &f); u32 info = 1;
 	LOG("file %s: %d, how %d\n", p, k, how);
-	if (!k && (how == 0 || how == 2 || how == 3 || how == 5)) { if (fs_make(p, &f, opt & 1)) { io(iosb, NO_PATH, 0); return NO_PATH; } k = f.kind; info = 2; }
+	if (!k && (how == 0 || how == 2 || how == 3 || how == 5)) { if (xfs_make(p, &f, opt & 1)) { io(iosb, NO_PATH, 0); return NO_PATH; } k = f.kind; info = 2; }
 	else if (!k) { io(iosb, NO_FILE, 0); return NO_FILE; }
 	else if (how == 2) { io(iosb, TAKEN, 0); return TAKEN; }
-	else if (how == 0 || how == 4 || how == 5) { if (k == AT_FILE) fs_resize(&f, 0); info = 3; }
+	else if (how == 0 || how == 4 || how == 5) { if (k == AT_FILE) xfs_resize(&f, 0); info = 3; }
 	if (k == AT_DIR && opt & 0x40) { io(iosb, IS_DIR, 0); return IS_DIR; }
 	if (k == AT_FILE && opt & 1) { io(iosb, 0xC0000103, 0); return 0xC0000103; }
 	int i = obj_new(T_FILE, 64); if (!i) return NO_MEMORY; obj[i].file = f; obj[i].path = strdup(p); G8(obj[i].body) = 0; G32(obj[i].body + 4) = 1; if (opt & 0x1000) obj[i].file.dirty = 1;
@@ -264,8 +264,8 @@ static struct { u32 base, size, entry, sections, count; } xbe;
 static int section(u32 s, int on) {                 /* one that is not needed at the start comes when it is asked for */
 	u32 va = G32(s + 4), vs = G32(s + 8), raw = G32(s + 12), rs = G32(s + 16);
 	if (on) {
-		if (G32(s + 24)++) return 0; File f; if (!fs_find((char *)GP(G32(image_name + 4)), &f)) return -1;
-		if (rs > vs) rs = vs; if (rs && fs_read(&f, raw, va, rs) != (int)rs) return -1; if (vs > rs) memset(GP(va + rs), 0, vs - rs); cpu_forget(va, vs); return 0;
+		if (G32(s + 24)++) return 0; File f; if (!xfs_find((char *)GP(G32(image_name + 4)), &f)) return -1;
+		if (rs > vs) rs = vs; if (rs && xfs_read(&f, raw, va, rs) != (int)rs) return -1; if (vs > rs) memset(GP(va + rs), 0, vs - rs); cpu_forget(va, vs); return 0;
 	}
 	if (G32(s + 24) && !--G32(s + 24)) cpu_forget(va, vs); return 0;
 }
@@ -285,12 +285,12 @@ int krnl_start(const char *path) {
 	G32(KPCR + 0x18) = KPCR; G32(KPCR + 0x1C) = KPCR; G32(KPCR + 0x20) = KPCR + 0x28; G32(data_at + 0x44) = 10000; G32(data_at + 0x60) = 3; G8(data_at + 0x54) = 1;
 	G8(data_at + 0xB4) = 0xA1; G8(data_at + 0xB5) = 0xB1; static const u16 version[4] = { 1, 0, 5838, 1 }; memcpy(GP(data_at + 0xB8), version, 8);
 	snprintf((char *)GP(data_at + 0x910), 600, "%s", path); text_make(image_name, data_at + 0x910); launch_page = 0;
-	File f; if (fs_find(path, &f) != AT_FILE) { say("no program %s\n", path); return -1; }
-	static u8 head[4096] __attribute__((aligned(32))); mem_zero(0x10000, 4096); if (fs_read(&f, 0, 0x10000, 4096) < 0x178 || memcmp(GP(0x10000), "XBEH", 4)) { say("%s is no program\n", path); return -1; }
+	File f; if (xfs_find(path, &f) != AT_FILE) { say("no program %s\n", path); return -1; }
+	static u8 head[4096] __attribute__((aligned(32))); mem_zero(0x10000, 4096); if (xfs_read(&f, 0, 0x10000, 4096) < 0x178 || memcmp(GP(0x10000), "XBEH", 4)) { say("%s is no program\n", path); return -1; }
 	memcpy(head, GP(0x10000), 4096); u32 *h = (u32 *)(head + 0x100);
 	u32 base = h[1], hs = h[2], image = h[3]; if (base != 0x10000 || image > 0x3000000 || hs > 0x100000) { say("unusual program: base %x, %x bytes\n", base, image); return -1; }
 	u32 pages = (image + 4095) >> 12; memset(state + 16, TAKEN_, pages); run[16] = pages; taken += pages; programs_end = base + image;
-	mem_zero(base + 4096, hs > 4096 ? hs - 4096 : 0); if (fs_read(&f, 0, base, hs) != (int)hs) return -1;
+	mem_zero(base + 4096, hs > 4096 ? hs - 4096 : 0); if (xfs_read(&f, 0, base, hs) != (int)hs) return -1;
 	xbe.base = base; xbe.size = image; xbe.count = G32(base + 0x11C); xbe.sections = G32(base + 0x120);
 	if (again) { launch_page = contiguous(4096, 0, ~0u, 4096); memcpy(GP(launch_page), launch, 4096); G32(data_at + 0x48) = launch_page; }
 	u32 entry = G32(base + 0x128) ^ 0xA8FC57AB, thunk = G32(base + 0x158) ^ 0x5B6D40B6; if (entry - base >= image) { entry = G32(base + 0x128) ^ 0x94859D4B; thunk = G32(base + 0x158) ^ 0xEFB1F152; }
@@ -485,22 +485,22 @@ static void call(int n, const u32 *a) {
 	case 67: v = link_make(a[0], a[1]); break; case 69: { char p[260]; text(a[0], p, sizeof p); v = NO_FILE; for (i = 0; i < 64; i++) if (*p && !strcasecmp(p, link_from[i])) { link_from[i][0] = 0; v = OK; } break; }
 	case 190: v = file_open(a[0], a[2], a[3], a[7], a[8]); break; case 66: v = file_open(a[0], a[2], a[3], a[7], a[8]); break; case 202: v = file_open(a[0], a[2], a[3], 1, a[5]); break;
 	case 219: case 236: BY(a[0], T_FILE); {
-		u64 at = a[7] && G32(a[7] + 4) != 0xFFFFFFFF ? G32(a[7]) | (u64)G32(a[7] + 4) << 32 : obj[i].pos; int k = n == 219 ? fs_read(&obj[i].file, at, a[5], a[6]) : fs_write(&obj[i].file, at, a[5], a[6]);
+		u64 at = a[7] && G32(a[7] + 4) != 0xFFFFFFFF ? G32(a[7]) | (u64)G32(a[7] + 4) << 32 : obj[i].pos; int k = n == 219 ? xfs_read(&obj[i].file, at, a[5], a[6]) : xfs_write(&obj[i].file, at, a[5], a[6]);
 		if (k < 0) v = n == 219 ? 0xC0000013 : 0xC000007F; else if (!k && a[6] && n == 219) v = END_OF_FILE; if (k > 0) obj[i].pos = at + k; io(a[4], v, k > 0 ? k : 0); if (n == 219 && k > 0) cpu_forget(a[5], k);
 		if (a[1]) { int e = by_handle(a[1], 0); if (e) { G32(obj[e].body + 4) = 1; cpu.look = 1; } } if (a[2] && CUR->apcs < 8) { u32 x[4] = { a[2], a[3], a[4], 0 }; memcpy(CUR->apc[CUR->apcs++], x, 16); cpu.look = 1; } break; }
-	case 220: case 237: BY(a[0], T_FILE); { u64 at = a[7] ? G32(a[7]) | (u64)G32(a[7] + 4) << 32 : obj[i].pos; u32 left = a[6], done = 0; for (u32 s = a[5]; left; s += 4) { u32 k = left < 4096 ? left : 4096; int r = n == 220 ? fs_read(&obj[i].file, at, G32(s), k) : fs_write(&obj[i].file, at, G32(s), k); if (r <= 0) break; done += r; at += r; left -= k; } v = done ? OK : END_OF_FILE; io(a[4], v, done); obj[i].pos = at; if (a[1]) { int e = by_handle(a[1], 0); if (e) G32(obj[e].body + 4) = 1; cpu.look = 1; } break; }
+	case 220: case 237: BY(a[0], T_FILE); { u64 at = a[7] ? G32(a[7]) | (u64)G32(a[7] + 4) << 32 : obj[i].pos; u32 left = a[6], done = 0; for (u32 s = a[5]; left; s += 4) { u32 k = left < 4096 ? left : 4096; int r = n == 220 ? xfs_read(&obj[i].file, at, G32(s), k) : xfs_write(&obj[i].file, at, G32(s), k); if (r <= 0) break; done += r; at += r; left -= k; } v = done ? OK : END_OF_FILE; io(a[4], v, done); obj[i].pos = at; if (a[1]) { int e = by_handle(a[1], 0); if (e) G32(obj[e].body + 4) = 1; cpu.look = 1; } break; }
 	case 211: BY(a[0], T_FILE); { u32 l = 0; v = file_info(&obj[i].file, obj[i].pos, a[4], a[2], a[3], &l); io(a[1], v, l); } break;
-	case 210: { char p[520]; path_of(a[0], p, sizeof p); File f; u32 l; if (!fs_find(p, &f)) { v = NO_FILE; break; } v = file_info(&f, 0, 34, a[1], 56, &l); break; }
-	case 226: BY(a[0], T_FILE); io(a[1], OK, 0); switch (a[4]) { case 14: obj[i].pos = G32(a[2]) | (u64)G32(a[2] + 4) << 32; break; case 20: fs_resize(&obj[i].file, G32(a[2])); break; case 13: obj[i].file.dirty = G8(a[2]); break; } break;
+	case 210: { char p[520]; path_of(a[0], p, sizeof p); File f; u32 l; if (!xfs_find(p, &f)) { v = NO_FILE; break; } v = file_info(&f, 0, 34, a[1], 56, &l); break; }
+	case 226: BY(a[0], T_FILE); io(a[1], OK, 0); switch (a[4]) { case 14: obj[i].pos = G32(a[2]) | (u64)G32(a[2] + 4) << 32; break; case 20: xfs_resize(&obj[i].file, G32(a[2])); break; case 13: obj[i].file.dirty = G8(a[2]); break; } break;
 	case 218: BY(a[0], T_FILE); { int d = obj[i].file.disc; memset(GP(a[2]), 0, a[3]); switch (a[4]) { case 1: G32(a[2] + 8) = 0x12345678; break; case 3: G32(a[2]) = d ? 0x1000 : 0x10000; G32(a[2] + 8) = d ? 0 : 0x8000; G32(a[2] + 16) = d ? 1 : 32; G32(a[2] + 20) = d ? 2048 : 512; break; case 4: G32(a[2]) = d ? 2 : 7; break; case 5: G32(a[2]) = 3; G32(a[2] + 4) = 255; break; } io(a[1], OK, a[3]); } break;
 	case 75: case 76: if (!(i = obj_of(a[0]))) { v = BAD_HANDLE; break; } if (n == 75) { u32 l = 0; v = file_info(&obj[i].file, obj[i].pos, a[1], a[3], a[2], &l); if (a[4]) G32(a[4]) = l; } break;
 	case 207: BY(a[0], T_FILE); {
 		struct Object *o = &obj[i]; char m[260]; if (a[8]) { text(a[8], m, sizeof m); if (*m) { free(o->mask); o->mask = strdup(m); } } if (a[9] & 255) o->listed = 0; static Entry e;
-		for (;;) { if (!fs_entry(&o->file, o->listed++, &e)) { v = o->listed == 1 ? NO_FILE : NO_MORE; o->listed--; break; }
+		for (;;) { if (!xfs_entry(&o->file, o->listed++, &e)) { v = o->listed == 1 ? NO_FILE : NO_MORE; o->listed--; break; }
 			const char *q = o->mask; if (q && strcmp(q, "*") && strcmp(q, "*.*")) { const char *x = e.name, *star = NULL, *back = NULL; while (*x) { if (*q == '*') { star = ++q; back = x; } else if (*q == '?' || low(*q) == low(*x)) { q++; x++; } else if (star) { q = star; x = ++back; } else break; } while (*q == '*') q++; if (*x || *q) continue; }
 			u32 b = a[5], l = strlen(e.name); u64 t = time_base; memset(GP(b), 0, 64); TIMES(b + 8); G32(b + 40) = e.size; G32(b + 48) = (e.size + 2047) & ~2047u; G32(b + 56) = e.dir ? 0x10 : o->file.disc ? 1 : 0x80; G32(b + 60) = l; memcpy(GP(b + 64), e.name, l); io(a[4], OK, 64 + l); break; }
 		if (v) io(a[4], v, 0); break; }
-	case 195: { char p[520]; path_of(a[0], p, sizeof p); File f; if (!fs_find(p, &f)) { v = NO_FILE; break; } fs_delete(&f); break; }
+	case 195: { char p[520]; path_of(a[0], p, sizeof p); File f; if (!xfs_find(p, &f)) { v = NO_FILE; break; } xfs_delete(&f); break; }
 	case 198: io(a[1], OK, 0); break; case 196: case 200: io(a[4], OK, 0); if (n == 196 && a[8]) { memset(GP(a[8]), 0, a[9]);
 		if (a[5] == 0x70000 && a[9] >= 24) { G32(a[8]) = 1; G32(a[8] + 8) = 12; G32(a[8] + 12) = 1; G32(a[8] + 16) = 1536000; G32(a[8] + 20) = 512; }      /* geometry */
 		if (a[5] == 0x74004 && a[9] >= 28) { G32(a[8] + 8) = 750u << 20; G32(a[8] + 20) = 1; G8(a[8] + 26) = 1; } } break;                                  /* partition */

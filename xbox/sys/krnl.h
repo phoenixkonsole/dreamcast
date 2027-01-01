@@ -13,13 +13,13 @@ extern u32 programs_end;                    /* code of the program lies below */
 /* ---- fs.c: the disc, which is read only, and a hard disk in memory */
 enum { AT_NONE, AT_FILE, AT_DIR };
 typedef struct { u8 kind, disc, used, dirty; s16 node; u32 start, size; } File;          /* start: first byte on the disc; node: in memory */
-int fs_init(void);
-int fs_find(const char *path, File *f);     /* full path, e.g. \Device\CdRom0\media\a.txt; AT_ */
-int fs_make(const char *path, File *f, int dir);
-int fs_read(const File *f, u64 at, u32 to, u32 n); int fs_write(File *f, u64 at, u32 from, u32 n);
-void fs_resize(File *f, u32 n); void fs_delete(File *f);
+int xfs_init(void);
+int xfs_find(const char *path, File *f);     /* full path, e.g. \Device\CdRom0\media\a.txt; AT_ */
+int xfs_make(const char *path, File *f, int dir);
+int xfs_read(const File *f, u64 at, u32 to, u32 n); int xfs_write(File *f, u64 at, u32 from, u32 n);
+void xfs_resize(File *f, u32 n); void xfs_delete(File *f);
 typedef struct { char name[256]; u32 size; u8 dir; } Entry;
-int fs_entry(const File *dir, int n, Entry *e);
+int xfs_entry(const File *dir, int n, Entry *e);
 /* ---- hw.c, usb.c: chips */
 enum { IRQ_USB = 1, IRQ_NET = 4, IRQ_GPU = 3, IRQ_APU = 5, IRQ_AC97 = 6 };
 void hw_reset(void); u32 hw_irqs(void);     /* the lines that are active now */
