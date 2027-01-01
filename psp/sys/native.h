@@ -12,6 +12,7 @@ int native_at(u32 at);                              /* N_ of a function, 0: it i
 int native_length(u32 at); u32 native_sum(u32 at, int n);
 /* quake.c */
 void own_look(u32 from, u32 to); void lua_here(void);
+extern int ge_models;                                /* the models of this program stay as they are, see model.h */
 void quake_look(u32 from, u32 to); int quake_over(u32 at, float z);
 #endif
 #endif

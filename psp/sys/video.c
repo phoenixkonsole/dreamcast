@@ -122,6 +122,7 @@ Corner *draw_room(int n) {
 	}
 	return c;
 }
+int draw_left(void) { int c = list[now_list].last; return c < 0 || lost ? 0 : CHUNK - 4 - fill[c]; }      /* how many more fit in without a new piece of memory */
 void draw_done(int n) { int c = list[now_list].last; if (c >= 0 && !lost) fill[c] += n; }
 int draw_begin(void) { clear(); return 1; }
 

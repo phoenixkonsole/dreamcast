@@ -15,7 +15,7 @@ enum { B_ZERO, B_ONE, B_OTHER, B_NOT_OTHER, B_ALPHA, B_NOT_ALPHA, B_DST, B_NOT_D
 enum { E_REPLACE, E_MODULATE, E_DECAL, E_MODULATE_ALPHA };
 typedef struct { s16 tex; u8 list, depth, write, cull, clamp_u, clamp_v, smooth, src, dst, env, texalpha, offset, fog, flat, pal; u8 tile[4]; } Look;      /* tile: x0 y0 x1 y1 in 32 points, the last ones included */
 void draw_look(const Look *l);
-Corner *draw_room(int n);                           /* never NULL. Strips, the last corner of each is an END */
+Corner *draw_room(int n); int draw_left(void);                           /* never NULL. Strips, the last corner of each is an END */
 void draw_done(int n);
 int draw_texture(int old, int w, int h, int format, const void *s, int pw, int ph);      /* the slot, -1: no memory. Pixels in rows, T_PAL4 two to a byte, the left one low. Only the first pw x ph of them are needed */
 extern u32 draw_all;                                /* after a texture with T_TURN: the bits that all of its points have, in pairs */

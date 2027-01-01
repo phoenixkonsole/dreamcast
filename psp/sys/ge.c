@@ -8,6 +8,14 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef DREAMCAST
+#include <malloc.h>
+#else
+#include <sys/mman.h>
+#ifndef MAP_32BIT
+#define MAP_32BIT 0                                 /* only 64-bit machines have it, others need none */
+#endif
+#endif
 #include "psp.h"
 #include "draw.h"
 #include "native.h"
@@ -35,6 +43,7 @@ static float top, layer_s, layer_lo, layer_hi; static int layer;       /* layer:
 static struct { float n, top; } heap[32]; static int heaps;        /* flat ones with depth: nearness and where they were put, both rising */
 static u32 fog_colour;
 static void depth_new(void) { layer = 0; heaps = 0; }
+int ge_models; static int made;
 static void picture_new(void) { changed = 1; scene.live = draw_begin(); scene.any = scene.own = 0; top = TOP_FIRST; depth_new(); }
 static float top_next(void) { top *= STEP; if (top > TOP_LAST) top = TOP_LAST; return top; }
 
@@ -60,7 +69,7 @@ static u32 key_of(int format) { return format == 3 ? 0x5A13A55Au : 0x1A5B1A5Bu; 
 static void show(void) {
 	scene.shown = 1; drawn_when = vcount; borders();
 	u32 size = 272 * shown_width * (shown_format == 3 ? 4 : 2); if (plat_written(scene.addr, size)) { int s = draw_overlay(over_slot, AT(scene.addr), shown_width, shown_format, key_of(shown_format)); if (s >= 0) { over_slot = s; full(s, 512, 512, L_CUT); } plat_clean(scene.addr, size); }
-	draw_show(); stats.shown++; frame_no++; scene.any = 0; scene.addr = 0; ge_used = 1;
+	draw_show(); stats.shown++; frame_no++; made = 0; scene.any = 0; scene.addr = 0; ge_used = 1;
 }
 static u32 frame_hash(u32 a, int width, int format) { u32 h = a, step = format == 3 ? 4 : 2; for (int y = 0; y < 272; y += 1) for (u32 p = a + y * width * step + (y & 7) * 4, e = p + 480 * step - 32; p < e; p += 32) h = (h << 7 | h >> 25) + M32(p); return h; }
 static u32 cpu_hash; static int show_memory(int force) {        /* what the program has painted itself */
@@ -103,8 +112,16 @@ static u32 c32(u32 c) { return (c & 0xFF00FF00) | (c & 255) << 16 | (c >> 16 & 2
 static u32 c565(u32 c) { u32 r = c & 31, g = c >> 5 & 63, b = c >> 11; return 0xFF000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2); }
 static u32 c1555(u32 c) { u32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31; return (c & 0x8000 ? 0xFF000000 : 0) | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2); }
 static u32 c4444(u32 c) { return ((c & 15) << 16 | (c & 0xF0) << 4 | (c >> 8 & 15) | (c >> 12) << 24) * 17; }
-static u32 clut_at(u32 i) { u32 f = VAL(0xC5), k; k = ((i >> (f >> 2 & 31)) & (f >> 8 & 255)) | (f >> 16 & 31) << 4; if ((f & 3) == 3) return c32(((u32 *)clut)[k & 255]); u16 c = ((u16 *)clut)[k & 511]; return (f & 3) == 0 ? c565(c) : (f & 3) == 1 ? c1555(c) : c4444(c); }
-static u32 clut_sum(int n) { static u32 no, form, sum[2]; u32 f = VAL(0xC5); int k = n > 16; if (no != clut_no || form != f) { no = clut_no; form = f; sum[0] = sum[1] = 0; } if (!sum[k]) { u32 h = f ^ 0x1234567; u32 from = (f >> 16 & 31) << 4, w = (f & 3) == 3 ? 4 : 2; u32 b = from * w, e = b + (f >> 2 & 31 ? 256u : (u32)n) * w; if (e > 1024) { e = 1024; if (b >= e) b = 0; } for (; b < e; b += 4) h = (h << 5 | h >> 27) * 33 + *(u32 *)(clut + b); sum[k] = h | 1; } return sum[k]; }
+/* A program whose models stay as they are has its palettes at fixed places. They are only looked at, and copied when a texture is made with them */
+static u32 clut_from, clut_n, clut_now, clut_look; static struct { u32 from, form, look, sum; } clut_known[128];
+static void clut_real(void) { memcpy(clut, AT(clut_from), clut_n); clut_from = 0; }
+static void clut_load(u32 a, u32 n) {
+	if (!n || !good(a) || !good(a + n - 1)) return;
+	if (ge_models) { const u32 *p = (const u32 *)AT(a); u32 look = n, step = n / 64; for (int i = 0; i < 16; i++) look = (look << 5 | look >> 27) + p[i * step]; if (clut_now == a && clut_look == look) return; if (clut_from && n < clut_n) clut_real(); clut_from = a; clut_n = n; clut_now = a; clut_look = look; clut_no++; changed = 1; return; }
+	if (clut_from) clut_real(); clut_now = 0; if (memcmp(clut, AT(a), n)) { memcpy(clut, AT(a), n); clut_no++; changed = 1; }
+}
+static u32 clut_at(u32 i) { if (clut_from) clut_real(); u32 f = VAL(0xC5), k; k = ((i >> (f >> 2 & 31)) & (f >> 8 & 255)) | (f >> 16 & 31) << 4; if ((f & 3) == 3) return c32(((u32 *)clut)[k & 255]); u16 c = ((u16 *)clut)[k & 511]; return (f & 3) == 0 ? c565(c) : (f & 3) == 1 ? c1555(c) : c4444(c); }
+static u32 clut_sum(int n) { static u32 no, form, sum[2]; u32 f = VAL(0xC5); int k = n > 16; if (no != clut_no || form != f) { no = clut_no; form = f; sum[0] = sum[1] = 0; } if (!sum[k]) { int q = (clut_now >> 6 ^ clut_now >> 13 ^ f >> 16 ^ k) & 127; u32 form = f * 2 + k; if (clut_now && clut_known[q].from == clut_now && clut_known[q].form == form && clut_known[q].look == clut_look) return sum[k] = clut_known[q].sum; if (clut_from) clut_real(); u32 h = f ^ 0x1234567; u32 from = (f >> 16 & 31) << 4, w = (f & 3) == 3 ? 4 : 2; u32 b = from * w, e = b + (f >> 2 & 31 ? 256u : (u32)n) * w; if (e > 1024) { e = 1024; if (b >= e) b = 0; } for (; b < e; b += 4) h = (h << 5 | h >> 27) * 33 + *(u32 *)(clut + b); sum[k] = h | 1; if (clut_now) { clut_known[q].from = clut_now; clut_known[q].form = form; clut_known[q].look = clut_look; clut_known[q].sum = h | 1; } } return sum[k]; }
 void ge_colours(u32 *c) { for (int i = 0; i < 256; i++) c[i] = clut_at(i); }
 /* palettes: 64 places for 16 colours, four of these rows together make 256 */
 static struct { u32 sum, when; u8 opaque; } pal[64];
@@ -456,12 +473,13 @@ static void clear_picture(int prim, u32 n) {        /* clear mode: colours and d
  * the places of the screen, and corners that are used again by a neighbour are not calculated again */
 #define READY 64
 static Corner ready[READY] __attribute__((aligned(32))); static u32 ready_at[READY]; static u8 ready_out[READY];
-static struct Fast { float us, vs, uo, vo, fa, fb, scale, near, x0, x1, y0, y1; u32 vaddr; Corner *ready; int on, kind; float m[4][4] __attribute__((aligned(32))); int lift, row; } fast;   /* as corner.S knows it. lift: without a test, all of them go on top, see lift() */
+static struct Fast { float us, vs, uo, vo, fa, fb, scale, near, x0, x1, y0, y1; u32 vaddr; Corner *ready; int on, kind; float m[4][4] __attribute__((aligned(32))); int lift, row; Corner *end; } fast;   /* as corner.S knows it. lift: without a test, all of them go on top, see lift() */
 #ifdef DREAMCAST
 static Corner quick[READY] __attribute__((aligned(32))); int corners_short(Corner *to, const void *index, int n, struct Fast *f), corners_float(Corner *to, const void *index, int n, struct Fast *f);
 #endif
-static void ready_none(void) {
-	memset(ready_at, 0, sizeof ready_at);
+static int ready_old; static void ready_none(void) { ready_old = 1; }      /* most of what follows does not ask for them */
+static void ready_clear(void) {
+	ready_old = 0; memset(ready_at, 0, sizeof ready_at);
 #ifdef DREAMCAST
 	for (int i = 0; i < READY; i++) quick[i].flags = 0;
 #endif
@@ -561,6 +579,17 @@ static u32 near_rows(u32 i, u32 n, int group) {
 	}
 	if (w) { if (fast.lift) lift(c, w); lines(c, w); } return j;
 }
+#ifdef DREAMCAST
+int strips_short(Corner *to, const void *index, const u32 *words, struct Fast *f, int strips), strips_float(Corner *to, const void *index, const u32 *words, struct Fast *f, int strips);
+/* Programs that send a model in strips draw hundreds of them with nothing between: w, the first of these commands, n: how many words there may be. How many were done */
+static u32 fast_strips(const u32 *w, u32 n) {
+	u32 k = 0, m = 0, most = draw_left(); if (most < 48) most = 250; for (; k < n && w[k] >> 16 == 0x0404; k++) { u32 c = w[k] & 0xFFFF; if (c < 3 || m + c > most) break; m += c; } if (k < 2) return 0;
+	Corner *to = draw_room(m); fast.vaddr = st.vaddr; fast.near = 0; int left = (fast.kind == 1 ? strips_short : strips_float)(to, (const void *)st.iaddr, w, &fast, k); if (left) { k -= left; m = 0; for (u32 i = 0; i < k; i++) m += w[i] & 0xFFFF; }
+	if (fast.end != to) draw_done(fast.end - to); if (fast.near > top) top = fast.near > TOP_LAST ? TOP_LAST : fast.near; st.iaddr += m * 2; stats.verts += m; stats.tris += m - k * 2; return k;
+}
+#else
+static u32 fast_strips(const u32 *w, u32 n) { return 0; }
+#endif
 static void fast_rows(int kind, u32 n) {
 	static Corner c[96] __attribute__((aligned(32))); n /= kind == 1 ? 2 : 3; int group = kind == 1 ? 2 : 3; fast.near = 0; stats.verts += n * group;
 	for (u32 i = 0; i < n; ) {
@@ -569,7 +598,7 @@ static void fast_rows(int kind, u32 n) {
 	}
 	if (!fast.lift && fast.near > top) top = fast.near > TOP_LAST ? TOP_LAST : fast.near;
 }
-static void fast_strip(u32 n) {
+static void fast_strip(u32 n) { if (ready_old) ready_clear();
 	float near = 0; fast.vaddr = st.vaddr; fast.near = 0; for (u32 from = 0; from + 2 < n; ) {
 		u32 m = n - from > 128 ? 128 : n - from; Corner *k = draw_room(m);
 #ifdef DREAMCAST
@@ -599,7 +628,7 @@ static void joined(const u16 *ix, const Corner *c, int n) {
 #endif
 static void fast_triangles(u32 n) {
 	if (!vf.i) { fast_rows(3, n); return; }
-	float near = 0; u32 i = 0; n -= n % 3; stats.verts += n;
+	float near = 0; u32 i = 0; n -= n % 3; stats.verts += n; if (ready_old) ready_clear();
 #ifdef DREAMCAST
 	if (fast.kind) {
 		static Corner c[126] __attribute__((aligned(32))); const u16 *ix = (const u16 *)st.iaddr; fast.vaddr = st.vaddr; fast.near = 0;
@@ -672,6 +701,8 @@ static void fast_sprites(u32 n, float iu, float iv) {
 		if (o != k) { draw_done(o - k); stats.tris += (o - k) / 2; }
 	}
 }
+#include "model.h"
+static const u32 *here; static u32 here_n, here_more;     /* the command that is done, and how many of those behind it were done with it */
 static void prim(u32 v) {
 	sure = 0;
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
@@ -711,6 +742,7 @@ static void prim(u32 v) {
 #ifdef DREAMCAST
 		mat_load((matrix_t *)fast.m);
 #endif
+		if (ge_models && kind >= 3) { u32 k = model_draw(here, here_n); if (k) { here_more = k - 1; sure = kind == 4; return; } }
 		if (kind == 4) { fast_strip(n); sure = vf.i == 2; } else if (kind == 1) fast_rows(1, n); else { fast_triangles(n); sure = 0; }
 	} else { slow(kind, 0, n); sure = 0; }
 skip:
@@ -819,8 +851,10 @@ static int run(struct List *l) {                    /* 1: the end was reached, 0
 		u32 w = M32(l->pc), c = w >> 24, v = w & 0xFFFFFF; l->pc += 4; if (st.c[c] != w) { st.c[c] = w; if (!(quiet[c >> 3] >> (c & 7) & 1)) changed = 1; }
 		switch (c) {
 		case 0x01: st.vaddr = ADDRESS(v); break; case 0x02: st.iaddr = ADDRESS(v); break; case 0x04:
-			if (sure && !(changed | moved) && (v >> 16 & 7) == 4 && good(st.vaddr) && good(st.iaddr)) { u32 n = v & 0xFFFF; fast_strip(n); st.iaddr += n * 2; break; }
-			prim(v); break; case 0x05: surface(v, 0); break; case 0x06: surface(v, 1); break;
+			if (sure && !(changed | moved) && (v >> 16 & 7) == 4 && good(st.vaddr) && good(st.iaddr)) {
+				const u32 *w = (const u32 *)AT(l->pc - 4); u32 most = l->stall > l->pc ? (l->stall - l->pc) / 4 + 1 : 4096, k = ge_models ? model_draw(w, most) : 0; if (!k && fast.kind && !fast.lift) k = fast_strips(w, most); if (k) { l->pc += (k - 1) * 4; break; }
+				u32 n = v & 0xFFFF; fast_strip(n); st.iaddr += n * 2; break; }
+			here = (const u32 *)AT(l->pc - 4); here_n = l->stall > l->pc ? (l->stall - l->pc) / 4 + 1 : 4096; here_more = 0; prim(v); l->pc += here_more * 4; break; case 0x05: surface(v, 0); break; case 0x06: surface(v, 1); break;
 		case 0x08: l->pc = ADDRESS(v) & ~3u; break; case 0x0A: if (l->depth < 8) { l->stack[l->depth][0] = l->pc; l->stack[l->depth++][1] = st.offset; l->pc = ADDRESS(v) & ~3u; } break;
 		case 0x0B: if (l->depth) { l->pc = l->stack[--l->depth][0]; st.offset = l->stack[l->depth][1]; } break;
 		case 0x0C: {
@@ -835,7 +869,7 @@ static int run(struct List *l) {                    /* 1: the end was reached, 0
 		case 0x13: st.offset = v << 8; break; case 0x14: st.offset = l->pc - 4; break;
 		case 0x2A: st.ib = v & 127; break; case 0x2B: if (st.ib < 96) st.bone[st.ib++] = f24(v); break; case 0x3A: st.iw = v & 15; break; case 0x3B: if (st.iw < 12) matrix(&st.world[st.iw++], v, &moved); break; case 0x3C: st.iv = v & 15; break; case 0x3D: if (st.iv < 12) matrix(&st.view[st.iv++], v, &moved); break;
 		case 0x3E: st.ip = v & 15; break; case 0x3F: if (st.ip < 16) matrix(&st.proj[st.ip++], v, &changed); break; case 0x40: st.it = v & 15; break; case 0x41: if (st.it < 12) matrix(&st.tmat[st.it++], v, &moved); break;
-		case 0xC4: { u32 a = (VAL(0xB0) & 0xFFFFF0) | (VAL(0xB1) & 0x0F0000) << 8, n = (v & 63) * 32; if (n > 1024) n = 1024; if (good(a) && good(a + n - 1) && memcmp(clut, AT(a), n)) { memcpy(clut, AT(a), n); clut_no++; changed = 1; } break; }
+		case 0xC4: { u32 a = (VAL(0xB0) & 0xFFFFF0) | (VAL(0xB1) & 0x0F0000) << 8, n = (v & 63) * 32; clut_load(a, n > 1024 ? 1024 : n); break; }
 		case 0xCB: ge_written((VAL(0xA0) & 0xFFFFF0) | (VAL(0xA8) & 0x0F0000) << 8, 16); break;
 		case 0xEA: transfer(v & 1); break;
 		default: break;

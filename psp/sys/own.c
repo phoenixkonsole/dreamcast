@@ -127,7 +127,12 @@ static void h_wheels_stretch(void) {
 	}
 #undef KIND
 }
-static void wheels(void) { M32(0x088097F0) = OP_SYSCALL(hle_own(h_wheels_places)); M32(0x08809880) = OP_SYSCALL(hle_own(h_wheels_edges)); whole(0x0880CFC0, h_wheels_stretch); M32(0x08810490) = OP_SYSCALL(hle_own(h_wheels_voices)); M32(0x0881034C) = OP_SYSCALL(hle_own(h_wheels_music)); M32(0x088106E8) = OP_SYSCALL(hle_own(h_wheels_out)); }
+static void h_wheels_strips(void) {                 /* all strips of a model behind its first: one command for each, as sceGuSendCommandi() writes it */
+	const u16 *n = (const u16 *)AT(R(16)); u32 left = M32(R(21) + 40) - R(22) - 1, gu = M32(0x088BAC70) + 4, to = M32(gu), all = 0, ix = M32(0x0892B444); u32 *w = (u32 *)AT(to); cpu.pc = 0x088095DC;
+	if ((s32)left <= 0) return; for (u32 i = 0; i < left; i++) { u32 k = *++n; w[i] = 0x04040000 | k; all += k; }
+	M32(gu) = to + left * 4; M32(0x0892B444) = ix + all * 2; M32(0x0892BBD0) += all - left * 2; M32(0x0892BBD4) += all; M32(0x0892BBDC) += left;
+}
+static void wheels(void) { ge_models = 1; M32(0x088095BC) = OP_SYSCALL(hle_own(h_wheels_strips)); M32(0x088097F0) = OP_SYSCALL(hle_own(h_wheels_places)); M32(0x08809880) = OP_SYSCALL(hle_own(h_wheels_edges)); whole(0x0880CFC0, h_wheels_stretch); M32(0x08810490) = OP_SYSCALL(hle_own(h_wheels_voices)); M32(0x0881034C) = OP_SYSCALL(hle_own(h_wheels_music)); M32(0x088106E8) = OP_SYSCALL(hle_own(h_wheels_out)); }
 
 /* ---- Ragdoll Cannon: the mixer of SDL, and two functions of Chipmunk (Copyright (c) 2007 Scott Lembcke, MIT license), which it calls for each
  * joint and each contact many times for a picture */

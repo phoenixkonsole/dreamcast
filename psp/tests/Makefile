@@ -17,6 +17,12 @@ words: $(O)/words
 	$(O)/words
 $(O)/words: words.c ../sys/words.h
 	$(CC) -O2 -Wall -o $@ $<
+# Many strips in one go (corner.S), under qemu-sh4, which has ftrv only when doubles are on:  make -C psp/tests strips
+strips: $(O)/strips
+	qemu-sh4 $(O)/strips
+$(O)/strips: strips.c ../sys/corner.S Makefile
+	@mkdir -p $(O)/sh4; sed -e 's/^\(.*[^A-Za-z]\)_\(corners\|strips\)_/\1\2_/' -e 's/ftrv.*/mov.l r1,@-r15; mov \#8,r1; shll16 r1; lds r1,fpscr; ftrv xmtrx,fv0; mov \#0,r1; lds r1,fpscr; mov.l @r15+,r1/' ../sys/corner.S > $(O)/sh4/corner_.S
+	sh4-linux-gnu-gcc -static -O1 -ffp-contract=off -Wall -Wno-overflow -o $@ strips.c $(O)/sh4/corner_.S
 SH := $(addprefix $(O)/sh4/,$(addsuffix .o,$(CORE) jit jit_asm))
 sh4: $(O)/host-sh4 $(O)/jit-sh4
 $(O)/host-sh4: $(SH) $(O)/sh4/host.o
@@ -32,5 +38,5 @@ $(O)/sh4/%.o: %.c Makefile
 $(O)/sh4/%.o: ../sys/%.S Makefile ../sys/jit.h
 	@mkdir -p $(dir $@)
 	sh4-linux-gnu-gcc -c $< -o $@
-.PHONY: all sh4
+.PHONY: all sh4 strips
 -include $(wildcard $(O)/sh4/*.d $(O)/pc/*.d)

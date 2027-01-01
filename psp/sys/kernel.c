@@ -50,7 +50,7 @@
 enum { T_FREE, T_THREAD, T_SEMA, T_EVENT, T_MBX, T_PIPE, T_MUTEX, T_LWMUTEX, T_FPL, T_VPL, T_CALLBACK, T_ALARM, T_VTIMER, T_BLOCK, T_TLS };
 typedef struct Thread {
 	Cpu ctx; u32 uid, entry, attr, stack, stack_size, gp; int prio, init_prio, status, wakeup, exit_status, started;
-	int w, w_cb, w_result; u32 w_obj, w_a, w_b, w_c, w_out, w_out2, w_time; u64 w_until; u32 order;
+	int w, w_cb, w_result; u32 w_obj, w_a, w_b, w_c, w_out, w_out2, w_time, woke; u64 w_until; u32 order;
 	int cb_pending; struct Thread *next;
 } Thread;
 enum { S_RUN = 1, S_READY = 2, S_WAIT = 4, S_SUSPEND = 8, S_DORMANT = 16, S_DEAD = 32 };
@@ -205,7 +205,16 @@ static void wait_for(int w, Obj *o, u32 a, u32 b, u32 c, u32 out, u32 time, int 
 	t->w_time = time; block(w, o->uid, time ? now_us() + M32(time) : 0, cb); if (w == W_PIPE_IN || w == W_PIPE_OUT) wake(o);
 }
 u32 wait_until(u64 us, int cb) { cpu.r[2] = 0; if (cb && cur && cur->cb_pending && !in_guest) callbacks_run(cur); block(W_DELAY, 0, us, cb); return 0; }
-void wait_vblank(int n, int cb) { cpu.r[2] = 0; if (in_guest || !cur) return; if (cb && cur->cb_pending) callbacks_run(cur); cur->w_a = vcount + n; block(W_VBLANK, 0, 0, cb); }
+/* A picture that took a little longer than it should has missed the change it waits for. When that was just now it goes on at once: waiting for the
+ * next one would cost a third of the pictures, or half of them. The change it was woken by counts only once */
+#define A_BIT_LATE 8000
+void wait_vblank(int n, int cb) {
+	cpu.r[2] = 0; if (in_guest || !cur) return; if (cb && cur->cb_pending) callbacks_run(cur);
+#ifdef DREAMCAST
+	if (n == 1 && cur->woke && vcount != cur->woke && now_us() - vblank_us < A_BIT_LATE) { cur->woke = vcount; return; } cur->woke = vcount + n;
+#endif
+	cur->w_a = vcount + n; block(W_VBLANK, 0, 0, cb);
+}
 void wait_ge(int list) { cpu.r[2] = 0; block(W_GE, list, 0, 0); }
 void ge_done(int list) { for (Thread *t = threads; t; t = t->next) if (t->status & S_WAIT && t->w == W_GE && (t->w_obj == (u32)list || list == -1)) ready(t, 0); }
 

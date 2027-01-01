@@ -8,7 +8,10 @@
 ! struct Fast: 0 us vs uo vo, 16 fa fb scale near, 32 x0 x1 y0 y1, 48 vaddr, 52 the corners that are ready: 64 of them, with the address of
 ! their numbers where the flags will be, and the edges in the lowest bits of the last word
 	.text
-	.macro	CORNERS name, float
+! int strips_short(Corner *to, const u16 *index, const u32 *words, struct Fast *f, int strips), strips_float(...): many strips in one go. Words
+! are the commands that draw them, their number of corners is in the lower half. Those outside of the picture are left out, the others get
+! their END. The result: how many are left, when one of them is behind the eye. 136 of Fast: the end of what was written
+	.macro	CORNERS name, float, many
 	.globl	\name
 	.balign	32
 \name:
@@ -39,7 +42,19 @@
 	shll16	r9
 	shll8	r9			! VERTEX
 	mov	#15,r12
+	.if	\many
+	mov.l	@(44,r15),r1
+	mov	r6,r13
+	fmov.s	fr11,@-r15		! 8: the nearest of those that are seen
+	mov.l	r7,@-r15
+	mov.l	r1,@-r15		! 0: how many are left
+11:	mov.l	@r13+,r6
+	mov	#15,r12
+	extu.w	r6,r6
+	mov	r4,r7			! where this strip begins
+	.else
 	mov	#0,r13
+	.endif
 	.balign	4
 1:	mov.w	@r5+,r1
 	extu.w	r1,r1
@@ -68,7 +83,10 @@
 	mov	#15,r3
 	and	r1,r3			! its edges
 	and	r3,r12
+	.if	\many
+	.else
 	or	r3,r13
+	.endif
 	xor	r3,r1			! the last word
 	fschg
 	fmov	@r2+,dr0
@@ -90,12 +108,41 @@
 3:	dt	r6
 	bf/s	1b
 	add	#32,r4
+	.if	\many
+	tst	r12,r12
+	mov	r4,r1
+	bf/s	12f
+	mov	#-16,r0
+	add	#-32,r1
+	mov.b	r0,@(3,r1)		! END
+	mov	#8,r0
+	fmov.s	fr11,@(r0,r15)
+13:	mov.l	@r15,r1
+	dt	r1
+	bf/s	11b
+	mov.l	r1,@r15
+14:	mov.l	@r15+,r0
+	mov.l	@r15+,r7
+	fmov.s	@r15+,fr11
+	mov	r7,r3
+	add	#124,r3
+	mov.l	r4,@(12,r3)
+	mov	r7,r3
+	add	#32,r3
+	bra	4f
+	fmov.s	fr11,@-r3
+12:	mov	#8,r0			! nobody can see it
+	fmov.s	@(r0,r15),fr11
+	bra	13b
+	mov	r7,r4
+	.else
 	mov	r7,r0
 	add	#32,r0
 	fmov.s	fr11,@-r0
 	shll8	r12
 	mov	r13,r0
 	or	r12,r0
+	.endif
 4:	fmov.s	@r15+,fr15
 	fmov.s	@r15+,fr14
 	fmov.s	@r15+,fr13
@@ -200,14 +247,21 @@
 	add	#-4,r2
 	bra	2b
 	mov.l	r0,@(28,r2)
+	.if	\many
+8:	bra	14b
+	mov	r7,r4
+	.else
 8:	bra	4b
 	mov	#-1,r0
+	.endif
 	.balign	4
 9:	.long	0xFF00FF00
 	.endm
 
-	CORNERS	_corners_short, 0
-	CORNERS	_corners_float, 1
+	CORNERS	_corners_short, 0, 0
+	CORNERS	_corners_float, 1, 0
+	CORNERS	_strips_short, 0, 1
+	CORNERS	_strips_float, 1, 1
 
 ! Corners that stand one behind the other, two for each line or three for each triangle. Those of which nobody can see anything are left out.
 ! int corners_row(Corner *to, struct Row *r, int groups, struct Fast *f)     how many are left when one is behind the eye, or 0

@@ -38,6 +38,8 @@ Nachgebaut ist nicht die ganze PSP. Was die Dreamcast selbst kann, macht sie sel
 | Bekannte Programme | Langsame Stellen, die der Emulator an Adresse und Code wiedererkennt, rechnet er selbst: Musik und Bildausgabe von OpenTyrian (der FM-Chip läuft dort mit 22050 statt 44100 Werten in der Sekunde), das Lesen der Dateien in The Eye of Typhoon, Tonmischung und Streckenteile von WildWheels, MP3-Decoder und Tonmischung von Neon Snake, Tonmischung und Physik von Ragdoll Cannon (`sys/own.c`), die Lua-Maschine von Midnight Doll (`sys/lua.c`) |
 | Betriebssystem | Threads, Semaphoren, Dateien, Dialoge, Spielstände und so weiter sind in C nachgebaut (`sys/kernel.c`, `sys/hle.c`, `sys/io.c`) |
 | Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben; ändert sich eine ständig, geht nur der benutzte Teil hinüber |
+| Ferne Modelle | In WildWheels werden Modelle, die klein im Bild sind, einmal vereinfacht und dann so gezeichnet; was ganz außerhalb liegt, entfällt (`sys/model.h`). Die Ecken vieler Streifen rechnet `sys/corner.S` in einem Zug |
+| Bildwechsel | Verpasst ein Programm den Bildwechsel um weniger als 8 ms, läuft es sofort weiter, statt auf den nächsten zu warten. Das gibt bis zur Hälfte mehr Bilder |
 | Ton | Jeder Kanal und jede Stimme der SAS-Einheit wird von Stimmen des **AICA** gespielt (`sys/sound.c`, `sys/sound_hle.c`) |
 | Schrift | eigene Schriften an Stelle von `flash0:/font/ltn0.pgf` bis `ltn15.pgf`, siehe unten |
 
@@ -68,15 +70,15 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 | Pong (LuaPlayer), Menü | 59 |
 | Quake | 27 bis 60, im Level meist über 30 |
 | Ragdoll Cannon | Menü 60, im Level 24 bis 25, schneller lässt es sich selbst nicht laufen |
-| Dungeons | 46 bis 59 |
-| Crown and Horde | 44 bis 59 |
-| The Eye of Typhoon | Kampf 44 bis 50, beim Nachladen 26 bis 38. Vor dem Titel etwa 24 und vor dem Kampf etwa 12 Sekunden schwarz |
-| OpenTyrian, Menüs | 23 bis 40 |
+| Dungeons | 59 |
+| Crown and Horde | 45 bis 59 |
+| The Eye of Typhoon | Kampf 42 bis 54, beim Nachladen 28 bis 38. Vor dem Titel etwa 24 und vor dem Kampf etwa 12 Sekunden schwarz |
+| OpenTyrian | 21 bis 47 |
 | DOOM II | 25 bis 35, mehr als 35 zeichnet es selbst nicht |
-| Big Bang Bang (Demo) | 29 bis 30 |
-| Midnight Doll (Demo) | 25 bis 30, in den ersten Sekunden 20 bis 25, Menü 42 bis 59 |
-| WildWheels 2.0.0, Rennen | 26 bis 34, kurz nach dem Start 13 bis 19. Kameraflug davor 10 bis 13 |
-| Neon Snake | 24 bis 32 |
+| Big Bang Bang (Demo) | 29 bis 34 |
+| Midnight Doll (Demo) | 28 bis 41, Menü 44 bis 60 |
+| WildWheels 2.0.0, Rennen | 21 bis 43, in den ersten Sekunden 16 bis 21. Kameraflug davor 15 bis 18 |
+| Neon Snake | 29 bis 44 |
 
 Nicht flüssig sind noch der Kameraflug und die ersten Sekunden des Rennens in WildWheels: Dann sind sehr viele Dreiecke und alle Wagen zugleich im Bild.
 
