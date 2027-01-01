@@ -603,6 +603,14 @@ static int dots_moved(const u32 *bits, int since, int units, u32 *moved) {
 	}
 	return n;
 }
+/* The PowerVR may still be busy with the last picture, or not have begun it. What is written over squares of it is then seen a picture too early.
+ * No one notices when a square changes where it is, but for holes: one without them was drawn as such, and they are black in it (Fighting
+ * Vipers: a line of text that goes). And squares can take the place of others that are far from them in the map: the ground of Die Hard
+ * Arcade had holes, through which the town was seen. Both wait until the last picture is done */
+static void last_one_done(void) {
+	static u32 in; if (in == frame_no) return; in = frame_no;
+	pvr_wait_ready(); pvr_wait_render_done();
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
@@ -638,6 +646,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 #define READS(a) (g->reads[((a) & 0x7FFFF) >> 17] |= 1u << (((a) >> 12) & 31))
 
 	u32 moved_any = 0; if (moves) for (int k = 0; k < 8; k++) moved_any |= moved[k];
+	int elsewhere = 0;                            /* the last picture shows another part of the map in the place of these eight */
 	const int swift = since && quiet && (!fresh || i->colornumber < 2);
 	for (int y = y0; y <= y1; y++) {
 		Square *row = g->sq + ((y & my) << g->lw);
@@ -654,7 +663,7 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 					a = x & 63 ? a + chunk : name_at(l, x & l->mapx, y & l->mapy) & -chunk;
 				}
 				if (x > x1) break;
-				names = a;
+				names = a; elsewhere = c->at && c->at != (a | 1) && c->time >= before;
 				same = since && c->at == (a | 1) && (c->mask & need) == need;
 				if (!same || vdp2_time[(a & 0x7FFFF) >> 5] >= c->time) {
 					const u32 *w = (u32 *)(Vdp2Ram + (a & 0x7FFFF)); sum = 0x811C9DC5;
@@ -731,9 +740,10 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
 			}
 			/* an empty one is written too when something else was there, strips run across it */
-			const int put = (kind | q->kind) & 3 || !q->key;
+			const int put = (kind | q->kind) & 3 || !q->key, holes = (q->kind & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
 			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
 			if (!put) continue;
+			if (holes || elsewhere) last_one_done();
 			if (numbers) put_numbers(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 6), dots);
 			else put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
