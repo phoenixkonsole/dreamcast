@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, sonicheroes, spaltzeit, spearhead, speeddreams, stuntrally, threedo, torcs
+    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, sonicheroes, spaltzeit, spearhead, speeddreams, stuntrally, threedo, torcs, xbox
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -192,6 +192,9 @@ def run():
         with open(os.path.join(tmp, "test.iso"), "wb") as f:
             f.write(threedo.LABEL + bytes(4 * 2048 - 6))
         assert len(threedo.build(os.path.join(tmp, "test.iso"), os.path.join(tmp, "threedo"))) == 2
+        with open(os.path.join(tmp, "test.xbe"), "wb") as f:
+            f.write(b"XBEH" + bytes(0x1FC))
+        assert len(xbox.build(os.path.join(tmp, "test.xbe"), os.path.join(tmp, "xbox"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image

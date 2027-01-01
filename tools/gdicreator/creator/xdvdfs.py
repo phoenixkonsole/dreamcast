@@ -22,6 +22,13 @@ class Entry:
         self.path, self.offset, self.size = path, offset, size
 
 
+class Part:
+    """A part of a file, for write(): of another image, for example."""
+
+    def __init__(self, path, offset, size):
+        self.path, self.offset, self.size = path, offset, size
+
+
 def find_start(f):
     """Where the file system begins in the open file f, or None."""
     for start in STARTS:
@@ -93,8 +100,9 @@ def _table(names):
     return places, children, at
 
 
-def write(f, files):
-    """Writes an image to the open file f. files: path on the disc -> bytes or the path of a file."""
+def write(f, files, step=lambda n: None):
+    """Writes an image to the open file f. files: path on the disc -> bytes, the path of a file,
+    or a Part of a file."""
     tree = {}
     for path, source in files.items():
         parts, folder = [p for p in path.replace("\\", "/").split("/") if p], tree
@@ -126,7 +134,7 @@ def write(f, files):
             if isinstance(v, dict):
                 start, length, attr = subs[name][3], subs[name][4], 16
             else:
-                length = len(v) if isinstance(v, (bytes, bytearray)) else os.path.getsize(v)
+                length = len(v) if isinstance(v, (bytes, bytearray)) else v.size if isinstance(v, Part) else os.path.getsize(v)
                 start, attr = sector, 32
                 sector += (length + SECTOR - 1) // SECTOR
                 data.append((start, v))
@@ -143,12 +151,18 @@ def write(f, files):
     f.write(head)
     for start, v in data:
         f.seek(start * SECTOR)
-        with (io.BytesIO(v) if isinstance(v, (bytes, bytearray)) else open(v, "rb")) as s:
-            while True:
-                block = s.read(1 << 20)
+        with (io.BytesIO(v) if isinstance(v, (bytes, bytearray)) else open(v.path if isinstance(v, Part) else v, "rb")) as s:
+            left = None
+            if isinstance(v, Part):
+                s.seek(v.offset)
+                left = v.size
+            while left != 0:
+                block = s.read(1 << 20 if left is None else min(left, 1 << 20))
                 if not block:
                     break
                 f.write(block)
+                left = None if left is None else left - len(block)
+                step(len(block))
     f.seek(0, 2)
     end = max(sector * SECTOR, f.tell())
     f.truncate((end + SECTOR - 1) // SECTOR * SECTOR)

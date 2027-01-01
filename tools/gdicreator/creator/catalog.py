@@ -182,6 +182,11 @@ ENTRIES = (
           "of them on the disc: with several there is a menu, and games of more than one disc are changed there or by opening the lid. Many games "
           "keep full speed, heavy ones run slower. For non-commercial use only. Games themselves do not come along.",
           0, "Folder with your discs of the 3DO: .iso, .bin, .img or .zip", "Games"),
+    Entry("xbox", "Xbox", SYSTEM, "Experiment: homebrew and small programs of the first Xbox",
+          "An emulator that turns the programs of the Xbox into code for the Dreamcast, with its graphics on the PowerVR and its sound on the AICA. "
+          "It is at its beginning: small homebrew runs, a few arcade games reach their titles and menus, many programs stop or show nothing, and "
+          "loading can take minutes. Large games do not fit into the memory of the Dreamcast. Games themselves do not come along.",
+          0, "Folder with your programs of the Xbox: .iso, .xiso, .xbe, .zip or folders with a default.xbe", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

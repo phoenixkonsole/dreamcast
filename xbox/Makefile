@@ -23,9 +23,11 @@ $(OBJ)/%.o: sys/%.c Makefile
 $(OBJ)/%.o: sys/%.S Makefile sys/jit.h
 	@mkdir -p $(dir $@)
 	$(KOS_CC) $(FLAGS) -c $< -o $@
-creator: all
+# built apart, so that nothing of a test gets into it
+creator:
+	$(MAKE) NAME=-creator STATS= KEYS= PROBE= EXTRA= all
 	mkdir -p ../tools/gdicreator/resources/xbox
-	$(KOS_OBJCOPY) -O binary -R .stack $(ELF) ../tools/gdicreator/resources/xbox/1ST_READ.BIN
+	$(KOS_OBJCOPY) -O binary -R .stack $(OUT)/xbox-creator.elf ../tools/gdicreator/resources/xbox/1ST_READ.BIN
 	$(KOS_BASE)/utils/makeip/makeip -f -g "XBOX" -c "PAPARA" ../tools/gdicreator/resources/xbox/IP.BIN
 clean:
 	rm -rf $(OBJ) $(ELF)

@@ -68,6 +68,24 @@ GERMAN = {
     "3DO game: {}": "3DO-Spiel: {}",
     "This is too large for a CD-R. A GDI image has room for more, or choose fewer games.":
         "Das ist zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger Spiele.",
+    # Xbox
+    "Experiment: homebrew and small programs of the first Xbox": "Experiment: Homebrew und kleine Programme der ersten Xbox",
+    "An emulator that turns the programs of the Xbox into code for the Dreamcast, with its graphics on the PowerVR and its sound on the AICA. "
+    "It is at its beginning: small homebrew runs, a few arcade games reach their titles and menus, many programs stop or show nothing, and "
+    "loading can take minutes. Large games do not fit into the memory of the Dreamcast. Games themselves do not come along.":
+        "Ein Emulator, der Programme der Xbox in Code für die Dreamcast übersetzt, mit der Grafik auf dem PowerVR und dem Ton auf dem AICA. "
+        "Er steht am Anfang: Kleine Homebrew läuft, ein paar Arcade-Spiele kommen bis zu Titelbild und Menü, viele Programme halten an oder "
+        "zeigen nichts, und das Laden kann Minuten dauern. Große Spiele passen nicht in den Speicher der Dreamcast. Spiele sind nicht dabei.",
+    "Folder with your programs of the Xbox: .iso, .xiso, .xbe, .zip or folders with a default.xbe":
+        "Ordner mit deinen Programmen für die Xbox: .iso, .xiso, .xbe, .zip oder Ordner mit einer default.xbe",
+    "No program of the Xbox was found here. It can be a disc image (.iso, .xiso), a folder with a default.xbe, an .xbe file, "
+    "a ZIP file, or a folder with any of them.":
+        "Hier wurde kein Programm für die Xbox gefunden. Möglich sind ein Disc-Image (.iso, .xiso), ein Ordner mit einer default.xbe, eine "
+        ".xbe-Datei, eine ZIP-Datei oder ein Ordner damit.",
+    "{} is too large for a disc of the Dreamcast.": "{} ist zu groß für eine Disc der Dreamcast.",
+    "Together the games are too large for a disc of the Dreamcast. Choose fewer games.":
+        "Zusammen sind die Spiele zu groß für eine Disc der Dreamcast. Wähle weniger Spiele.",
+    "Xbox program: {}": "Xbox-Programm: {}",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "

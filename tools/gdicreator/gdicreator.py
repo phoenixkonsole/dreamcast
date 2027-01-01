@@ -58,6 +58,9 @@
                                                     .cue, .cdi, .zip ...) or a folder full of them
     gdicreator.py DISCS --threedo FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     3DO emulator with this disc (.iso, .bin, .cue, .zip) or a folder full of them
+    gdicreator.py PROGRAMS --xbox FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    Xbox emulator with this disc image (.iso, .xiso), program (.xbe), folder with a
+                                                    default.xbe or ZIP, or a folder full of them
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -69,7 +72,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "sonicheroes", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar", "threedo"), ("cd32",)
+LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar", "threedo", "xbox"), ("cd32",)
 
 
 def main():
