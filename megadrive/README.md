@@ -70,7 +70,7 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 | 32X | 9 | 9 | fünf Titel mit 57 bis 59, die übrigen 31 bis 38 |
 | CD 32X | 2 | 2 | 15 und 27 |
 
-Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 25 % ihres Taktes.
+Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 17 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
 
 | Titel | Tempo | Bilder | Takt der SH-2 |
@@ -88,6 +88,57 @@ Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als au
 Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
 55 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
 
+### Module für das 32X aus dem Handel
+
+Dazu kommen 39 Module für das 32X: Spiele aus dem Handel, drei Prototypen, eine Demo und die Prüf- und Beispielprogramme von Sega. Sie liegen nicht bei.
+Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bis 50 Sekunden nach einem festen Ablauf von Tasten, keines bis zum Ende.
+28 von 39 halten das Tempo (ab 99 %). Gemessen in Flycast, jeweils die zweite Hälfte des Laufs:
+
+| Titel | Tempo | Bilder je Sekunde | Takt der SH-2 |
+|---|---|---|---|
+| After Burner Complete | 77 % | 18 | 32 % |
+| BC Racers | 100 % | 22 | 17 % |
+| Beispiel Gnu Sierra | 100 % | 54 | 96 % |
+| Beispiel Pharaoh | 100 % | 58 | 100 % |
+| Beispiel Runlength Mode | 100 % | 60 | 100 % |
+| Beispiel Texture Test | 100 % | 59 | 100 % |
+| Blackthorne | 100 % | 41 | 71 % |
+| Brutal Unleashed: Above the Claw | 100 % | 57 | 98 % |
+| Chaotix | 93 % | 10 | 17 % |
+| Cosmic Carnage (Cyber Brawl) | 100 % | 59 | 100 % |
+| Doom | 100 % | 46 | 80 % |
+| ECCO the Dolphin, CinePak-Demo | 100 % | 59 | 100 % |
+| Golf Magazine: 36 Great Holes | 94 % | 29 | 45 % |
+| Kolibri | 97 % | 18 | 17 % |
+| Mars Check Program Set 1 | 100 % | 58 | 97 % |
+| Mars Check Program Set 2 | 100 % | 57 | 100 % |
+| Metal Head | 100 % | 17 | 17 % |
+| NBA Jam Tournament Edition | 100 % | 50 | 94 % |
+| NFL Quarterback Club | 100 % | 51 | 89 % |
+| Parasquad (Zaxxon's Motherbase 2000) | 88 % | 36 | 52 % |
+| Pitfall: The Mayan Adventure | 100 % | 35 | 81 % |
+| Primal Rage | 88 % | 17 | 17 % |
+| RBI Baseball '95 | 100 % | 58 | 100 % |
+| Shadow Squadron (Stellar Assault) | 100 % | 58 | 100 % |
+| Soulstar X (Prototyp) | 97 % | 21 | 36 % |
+| Space Harrier | 92 % | 16 | 17 % |
+| Star Trek: Starfleet Academy | 100 % | 54 | 97 % |
+| Star Wars Arcade | 97 % | 27 | 31 % |
+| T-Mek | 100 % | 40 | 41 % |
+| Tempo | 100 % | 32 | 45 % |
+| The Amazing Spider-Man: Web of Fire | 100 % | 31 | 24 % |
+| Toughman Contest | 100 % | 34 | 45 % |
+| Virtua Fighter | 98 % | 41 | 61 % |
+| Virtua Hamster (Prototyp) | 100 % | 43 | 61 % |
+| Virtua Racing Deluxe | 100 % | 53 | 82 % |
+| World Series Baseball | 100 % | 40 | 60 % |
+| WWF Raw | 94 % | 20 | 26 % |
+| WWF WrestleMania: The Arcade Game | 100 % | 49 | 94 % |
+| X-Men (Prototyp) | 100 % | 13 | 17 % |
+
+Ein Takt von 17 % heißt: Das Spiel bleibt im Takt, aber sein 32X-Bild ruckelt deutlich. Den Cache der SH-2 bildet der Emulator absichtlich nicht nach,
+das „Mars Check Program“ bleibt deshalb bei Nummer 128 und 129 von 161 stehen. Nummer 1 bis 127 laufen ohne Fehler, ab 130 ist nichts geprüft.
+
 <details><summary>Die 126 Titel für das Mega Drive</summary>
 
 `2048`, `asteroidsSegaGenesis_Asteroids`, `BoingSGDK`, `exampleSGDKPlatformer`, `firebrawl`, `gema_md`, `Gnome-Runner`, `GoblinSGDK`, `hugpunx`, `jmp_deflection`, `KleleAtoms-MD`, `marsiano_md`, `masiaka`, `MegaDriving_lou_00_turns`, `MegaDriving_lou_01_basic_road`, `MegaDriving_lou_02_hills`, `MegaDriving_lou_03_hilly_road`, `MegaDriving_lou_04_colors`, `MegaDriving_lou_05_sprites`, `MegaDriving_lou_06_steering`, `MegaDriving_lou_experimental`, `MegaDriving_mesozoic_MesozoicWorld`, `MegaDriving_spacer_SpacerHarry`, `MegaDriving_spacer_SpacerHarry2`, `MegaDriving_spacer_SpacerHarryCC`, `MegaDriving_streeter_01_tile_test`, `MegaDriving_streeter_02_curvy`, `MegaDriving_streeter_03_luts`, `MegaDriving_streeter_04_drive`, `MegaDriving_streeter_UTIL_test_proj`, `megatetris_ascii`, `Minesweeper-MD`, `quantum-burst_game`, `raycasting`, `Sega-Genesis-CHIP-8`, `sgdk_advanced_sprites-sharing-tiles`, `sgdk_advanced_tile-animation`, `sgdk_basics_hello-world`, `sgdk_basics_image`, `sgdk_basics_pools`, `sgdk_benchmark`, `sgdk_bitmap_cube-3D`, `sgdk_bitmap_partic`, `sgdk_demo_bad-apple`, `sgdk_demo_starfield-donut`, `sgdk_flash-save`, `sgdk_fx_h-int_scaling`, `sgdk_fx_h-int_wobble`, `sgdk_fx_hilight-shadow`, `sgdk_fx_scroll_linescroll`, `sgdk_fx_silhouette`, `sgdk_fx_sprite-masking`, `sgdk_game_gentris`, `sgdk_game_platformer`, `sgdk_game_sonic`, `sgdk_joy-test`, `sgdk_linkcable_pacman`, `sgdk_megawifi_basic`, `SGDK_Scrolling_01_SimpleScrolling`, `SGDK_Scrolling_EndlessScroll_DOS`, `SGDK_Scrolling_EndlessScroll_example`, `SGDK_Scrolling_HScroll`, `SGDK_Scrolling_HScrollDec`, `SGDK_Scrolling_HScrollLine`, `SGDK_Scrolling_HScrollTiled`, `SGDK_Scrolling_RotatePy_rotate_-5_to_5`, `SGDK_Scrolling_RotatePy_rotate_2_degrees`, `SGDK_Scrolling_RotatePy_rotation_and_translation`, `SGDK_Scrolling_Rotation`, `SGDK_Scrolling_RotationDual`, `SGDK_Scrolling_RotationDualPrecalc`, `SGDK_Scrolling_RotationWithBackground`, `SGDK_Scrolling_ScrollingWithCamera`, `SGDK_Scrolling_VScrollTiled`, `SGDK_Scrolling_waves_ex1`, `SGDK_Scrolling_waves_ex2`, `sgdk_snd_sound-test`, `sgdk_snd_xgm-player`, `sgdk_sys_console`, `sgdk_sys_multitasking`, `sgdk_tiled_tmx-map`, `sgdk_tiled_tmx-objects`, `sgdk_tiled_tmx-simple-collisions`, `sgdkplaformer2`, `SGDKRocks_01_basic_sprite`, `SGDKRocks_02_basic_joypad`, `SGDKRocks_03_text_and_logging`, `SGDKRocks_04_mouse`, `SGDKRocks_05_menacer_basic`, `SGDKRocks_05_menacer_collision`, `SGDKRocks_05_menacer_flash`, `SGDKRocks_05_menacer_full`, `SGDKRocks_06_sprite_sheet`, `SGDKRocks_07_simple_collision`, `SGDKRocks_08_justifier`, `SGDKRocks_09_phaser`, `SGDKRocks_10_low_level_sprites_anim`, `SGDKRocks_10_low_level_sprites_basic`, `SGDKRocks_10_low_level_sprites_large`, `SGDKRocks_11_low_level_background_basic`, `SGDKRocks_11_low_level_background_smoother`, `SGDKRocks_12_networking_csharp_simple_sega_client`, `SGDKRocks_12_networking_rust_simple_sega_client`, `SGDKRocks_12_networking_rust_spritetest`, `SGDKRocks_12_networking_rust_test128_client`, `SGDKRocks_aimtest`, `SGDKRocks_SGDKRocks`, `SGDKRocks_shipttest`, `SGDKRocks_ShmupBossLowLevel`, `snake`, `taller-megadrive_samples_backgroundssample`, `taller-megadrive_samples_inputasyncsample`, `taller-megadrive_samples_inputsample`, `taller-megadrive_samples_soundsample`, `taller-megadrive_samples_spritessample`, `tetris_sergiss`, `tetrismd`, `titan256c`, `TownQuest`, `ym2020`, dazu aus retro-homebrew-games `battle-4tris`, `breakout`, `pong`, `snake`, `space-shooter` und `tank-battle`
@@ -95,13 +146,13 @@ Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Au
 </details>
 
 Auf einer **echten Konsole ist nichts davon getestet**. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann also langsamer sein.
-Unter 100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft. Kommerzielle Spiele sind nicht getestet, nur Homebrew,
-Demos und eigene Testprogramme.
+Unter 100 % Tempo hat der Ton Lücken. Den Klang hat noch niemand mit den Ohren geprüft. Spiele aus dem Handel
+sind nur für das 32X getestet, für Mega Drive und Mega CD nur Homebrew, Demos und eigene Testprogramme.
 
 Das fehlt:
 
 - der SVP und andere Zusatzchips in Modulen (der übliche Mapper für mehr als 4 MB geht)
-- EEPROM in Modulen; SRAM geht
+- die großen EEPROMs in Modulen; SRAM und serielle EEPROMs von 24C02 bis 24C16 gehen
 - Maus, Lichtpistole, Team Player und das Modem
 - CD+G
 - Entwickler-Funktionen des echten BIOS, die nirgends beschrieben sind. Eine Disc, die in das echte BIOS hineinspringt, läuft nicht
