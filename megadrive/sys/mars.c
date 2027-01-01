@@ -307,6 +307,7 @@ static u32 sh16(Sh2 *s, u32 a) {
 	}
 	return (a & 0x30) == 0x20 ? mars_comm[a >> 1 & 7] : 0;
 }
+static int letter;                               /* which SH-2 has put something into the letter box, + 1 */
 static void sh16w(Sh2 *s, u32 a, u32 v, u32 keep) {
 	if (a >= 0x4200) { m.cram[a >> 1 & 255] = v; return; }
 	if (a >= 0x4100) { if (keep && (a & 14) != 8) v |= vdp_reg(a) & keep; vdp_reg_write(a, v); return; }
@@ -314,7 +315,9 @@ static void sh16w(Sh2 *s, u32 a, u32 v, u32 keep) {
 	if (keep && r != 0x12) v |= sh16(s, a) & keep;
 	switch (r) {
 	case 0: m.adapter = (m.adapter & 0x7FFF) | (v & 0x8000); m.hen = v & 0x80; m.mask[i] = v & 15; ctl(); irls(); break;
-	case 4: m.hcount = v & 255; break;
+	case 4:                                       /* without interrupts by line it is a letter box for the other SH-2 (Virtua Fighter), who has to see it before this one goes on */
+		if (m.hcount != (v & 255) && !((m.mask[0] | m.mask[1]) & W_H)) { s->left = s->hold = 0; letter = i + 1; }
+		m.hcount = v & 255; break;
 	case 0x14: break; case 0x16: m.want[i] &= ~W_V; irls(); break; case 0x18: m.want[i] &= ~W_H; irls(); break; case 0x1A: m.cmd &= ~(1 << i); irls(); break; case 0x1C: if (m.owed[i] > 0 && m.mask[i] & W_PWM) { m.owed[i]--; break; } m.want[i] &= ~W_PWM; irls(); break;
 	case 0x30: case 0x32: case 0x34: case 0x36: case 0x38: pwm_write(a, v, 1); break;
 	default: if (r >= 0x20 && r < 0x30) mars_comm[r >> 1 & 7] = v;
@@ -356,6 +359,10 @@ static void run_until(u32 t) {
 			Sh2 *s = &sh2[i]; if (!m.booted) { s->done = to; continue; }
 			if ((s->chip[0x10] & 0x8E) | (s->chip[0x80] & 0x20)) sh2_timers(s);
 			if (to != t && !(m.mask[i] & W_PWM) && (int)(to - s->done) < STEP / 2) continue;      /* short steps are only for who gets the interrupts of the sound */
+			if (letter && letter != i + 1) {      /* interrupts of the sound come many at once here: they must not keep it from the letter */
+				letter = 0; for (int q = 0; q < 16 && ((m.want[i] & m.mask[i] & W_PWM) || m.owed[i] > 0); q++) sh2_run(s, 200);
+				sh2_run(s, 600);
+			}
 			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * mars_clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
 		}
 		m.now = to; fresh = 0; pwm_until(to);
