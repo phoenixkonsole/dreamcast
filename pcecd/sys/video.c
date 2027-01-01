@@ -5,6 +5,7 @@
 Vdc vdc[2]; Vce vce; LineInfo line_info[LINES]; u16 *picture;
 
 static u32 spread[256], spread_back[256];     /* a byte of one plane as eight nibbles; the left dot is the lowest nibble */
+static u8 mirror[256]; static u16 number[512];   /* number: instead of colours, 8000 and the number */
 /* the rows of all cells as eight nibbles, always up to date */
 static u32 cells[2][0x4000];
 static inline void cell(Vdc *v, u32 at) {
@@ -32,7 +33,8 @@ static void color(int i) {
 void video_colors(void) { for (int i = 0; i < 512; i++) color(i); vdc[0].lists_old = vdc[1].lists_old = 1; }
 void video_reset(void) {
 	memset(vdc, 0, sizeof vdc); memset(&vce, 0, sizeof vce);
-	for (int i = 0; i < 256; i++) { spread[i] = spread_back[i] = 0; for (int k = 0; k < 8; k++) if (i >> k & 1) { spread[i] |= 1u << (7 - k) * 4; spread_back[i] |= 1u << k * 4; } }
+	for (int i = 0; i < 256; i++) { spread[i] = spread_back[i] = 0; for (int k = 0; k < 8; k++) if (i >> k & 1) { spread[i] |= 1u << (7 - k) * 4; spread_back[i] |= 1u << k * 4; } mirror[i] = 0; for (int k = 0; k < 8; k++) if (i >> k & 1) mirror[i] |= 128 >> k; }
+	for (int i = 0; i < 512; i++) number[i] = 0x8000 | i;
 	vce.prio[0] = vce.prio[1] = 0x11;
 	video_cells(); video_colors();
 }
@@ -43,7 +45,7 @@ static void vdc_irq(void) { if ((vdc[0].status | vdc[1].status) & 0x3F) irq_set(
 static const u8 step_of[4] = { 1, 32, 64, 128 };
 static void copy_all(Vdc *v) {                /* VRAM to VRAM */
 	u32 from = v->reg[16], to = v->reg[17], n = v->reg[18] + 1; const int f = v->reg[15] & 4 ? -1 : 1, t = v->reg[15] & 8 ? -1 : 1;
-	while (n--) { if (to < 0x8000) v->vram[to] = from < 0x8000 ? v->vram[from] : 0, cell(v, to); from = (from + f) & 0xFFFF; to = (to + t) & 0xFFFF; }
+	while (n--) { const u16 w = from < 0x8000 ? v->vram[from] : 0; if (to < 0x8000 && v->vram[to] != w) v->vram[to] = w, cell(v, to); from = (from + f) & 0xFFFF; to = (to + t) & 0xFFFF; }
 	v->reg[16] = from; v->reg[17] = to; v->reg[18] = 0xFFFF;
 	v->dma = 0;
 	if (v->reg[15] & 2) { v->status |= 0x10; vdc_irq(); }
@@ -67,7 +69,8 @@ void vdc_write(int n, int a, u8 d) {
 	if (s == 2) {
 		if (!hi) { v->rlow = d; return; }
 		u32 at = v->reg[0];
-		if (at < 0x8000) v->vram[at] = v->rlow | d << 8, cell(v, at);
+		const u16 w = v->rlow | d << 8;
+		if (at < 0x8000 && v->vram[at] != w) v->vram[at] = w, cell(v, at);      /* much of what is written is there already */
 		v->reg[0] = at + step_of[v->reg[CR] >> 11 & 3];
 		return;
 	}
@@ -122,35 +125,59 @@ static void make_lists(int n) {
 		}
 	}
 }
-/* the sprites of a line: 100 to 1FF is the colour, 8000 in front of the background, 0 nothing. to has room for 16 texels on both sides of the line and is empty, see clean() */
-static u8 cover[2][PITCH / 8 + 8];            /* the cells of the background in this line that a sprite touches, from the third entry on */
-static int sprites(int n, int l, int width, u16 *to) {
+/* the sprites of a line over the background that is there already, those with the lowest number first. Masks of 16 dots say what is
+ * covered and where the background hides one. all: the colours; to: NULL only looks for what the program is told, collisions and too many sprites */
+static u32 bg_mask(const Vdc *v, int x) {     /* 16 dots of the background from x on, the highest bit is the left one: is there something? */
+	static const u8 wide[4] = { 32, 64, 128, 128 };
+	const int mwr = v->reg[9], w = wide[mwr >> 4 & 3], h = mwr & 0x40 ? 64 : 32, y = v->yoff & (h * 8 - 1), at = x + v->reg[7]; u32 r = 0;
+	const u16 *row = v->vram + (y >> 3) * w, *dots = v->vram + (y & 7);
+	for (int i = 0; i < 3; i++) {
+		const u32 e = row[((at >> 3) + i) & (w - 1)]; r <<= 8;
+		if (e & 0x800) continue;
+		const u16 *q = dots + (e & 0x7FF) * 16; const u32 m = (mwr & 3) != 3 ? q[0] | q[8] : mwr & 0x80 ? q[8] : q[0];
+		r |= (m | m >> 8) & 255;
+	}
+	return r >> (8 - (at & 7)) & 0xFFFF;
+}
+static inline __attribute__((always_inline)) void dots8(u16 *o, u32 c, u32 m, const u16 *k) {   /* eight dots, m says which */
+	if (m == 255) {
+		o[0] = k[c & 15]; o[1] = k[c >> 4 & 15]; o[2] = k[c >> 8 & 15]; o[3] = k[c >> 12 & 15];
+		o[4] = k[c >> 16 & 15]; o[5] = k[c >> 20 & 15]; o[6] = k[c >> 24 & 15]; o[7] = k[c >> 28];
+	} else for (; m; m = m << 1 & 255, c >>= 4, o++) if (m & 128) *o = k[c & 15];
+}
+static void sprites(int n, int l, int width, u16 *to, const u16 *all) {
 	Vdc *v = vdc + n;
 	if (v->lists_old) make_lists(n);
-	if (l < 0 || l >= 264) return 0;
-	__typeof__(lists[0][0]) *p = &lists[n][l];
-	if (p->over && v->reg[CR] & 2) { v->status |= 2; vdc_irq(); }
-	if (!p->n) return 0;
-	int any = 0, hit = 0; const int fine = v->reg[7] & 7;
+	if (l < 0 || l >= 264) return;
+	const __typeof__(lists[0][0]) *p = &lists[n][l]; const int cr = v->reg[CR];
+	if (p->over && cr & 2) { v->status |= 2; vdc_irq(); }
+	if (!p->n) return;
+	u16 taken[PITCH / 16 + 4], zero[PITCH / 16 + 4]; int hit = 0; const int look_zero = cr & 1 && p->s[0].look & 0x400;
+	if (!to && !look_zero) return;
+	memset(taken, 0, (width >> 3) + 6); taken[0] = 0xFFFF; taken[(width >> 4) + 1] = width & 8 ? 0xFF : 0xFFFF; taken[(width >> 4) + 2] = 0xFFFF;
+	if (look_zero) memset(zero, 0, (width >> 3) + 6);
 	for (int i = 0; i < p->n; i++) {
 		const int x = p->s[i].x, k = p->s[i].look;
 		if (x <= -16 || x >= width) continue;
 		const u16 *q = v->vram + p->s[i].cell % 0x8000; u32 a = q[0], b = q[16], c = q[32], d = q[48];
 		if (k & 0x1800) { if (k & 0x1000) a = c, b = d; c = d = 0; }
-		if (!(a | b | c | d)) continue;
-		any = 1; { u8 *m = cover[n] + 2 + ((x + fine) >> 3); m[0] = m[1] = m[2] = 1; }
-		const u32 *t = k & 0x200 ? spread_back : spread; const u32 look = 0x100 | (k & 15) << 4 | (k & 0x100 ? 0x8000 : 0);
-		u32 left = t[a >> 8] | t[b >> 8] << 1 | t[c >> 8] << 2 | t[d >> 8] << 3, right = t[a & 255] | t[b & 255] << 1 | t[c & 255] << 2 | t[d & 255] << 3;
-		if (k & 0x200) { u32 z = left; left = right; right = z; }
-		u16 *o = to + x;
-		for (int part = 0; part < 2; part++, left = right, o = to + x + 8)
-			for (; left; left >>= 4, o++) if (left & 15) { if (!*o) *o = look | (left & 15) | (k & 0x400); else if (*o & 0x400) hit = 1; }
+		u32 m = a | b | c | d;
+		if (!m) continue;
+		if (k & 0x200) m = mirror[m & 255] << 8 | mirror[m >> 8];
+		const int s = 16 - (x & 15), at = (x + 16) >> 4; const u32 wide = m << s;
+		if (look_zero) { if (k & 0x400) { zero[at] |= wide >> 16; zero[at + 1] |= wide; } else if ((zero[at] << 16 | zero[at + 1]) & wide) hit = 1; }
+		const u32 was = (u32)taken[at] << 16 | taken[at + 1], now = was | wide;
+		if (now == was) continue;
+		taken[at] = now >> 16; taken[at + 1] = now;
+		if (!to) continue;
+		m = (now ^ was) >> s;
+		if (!(k & 0x100) && cr & 0x80) { m &= ~bg_mask(v, x); if (!m) continue; }
+		const u32 *t = k & 0x200 ? spread_back : spread; const u16 *z = all + (0x100 | (k & 15) << 4); const int sl = k & 0x200 ? 0 : 8, sr = 8 - sl;
+		if (m >> 8) dots8(to + x, t[a >> sl & 255] | t[b >> sl & 255] << 1 | t[c >> sl & 255] << 2 | t[d >> sl & 255] << 3, m >> 8, z);
+		if (m & 255) dots8(to + x + 8, t[a >> sr & 255] | t[b >> sr & 255] << 1 | t[c >> sr & 255] << 2 | t[d >> sr & 255] << 3, m & 255, z);
 	}
-	if (hit && v->reg[CR] & 1) { v->status |= 1; vdc_irq(); }
-	return any;
+	if (hit) { v->status |= 1; vdc_irq(); }
 }
-
-static void clean(int n, int width, u16 *to) { memset(to - 16, 0, (width + 32) * 2); memset(cover[n], 0, (width >> 3) + 6); }
 
 /* ---- the background of a line, as colours or as numbers of colours */
 typedef struct { const u16 *row; const u32 *cells; int at, mask; } Bg;
@@ -168,47 +195,69 @@ static inline u32 bg_cell(const Bg *b, int at, u32 *pal) {
 /* 4 clocks for a cell leave time for two planes only, which two is in MWR */
 static u32 two_planes(Vdc *v, u32 c) { if ((v->reg[9] & 3) != 3) return c; return v->reg[9] & 0x80 ? c >> 2 & 0x33333333 : c & 0x33333333; }
 
-static void background(Vdc *v, int width, u16 *spr, u16 *out) {
-	const Bg b = bg_start(v); const int fine = v->reg[7] & 7, special = (v->reg[9] & 3) == 3; int at = b.at;
-	u16 *o = out - fine, *end = out + width; u16 *s = spr ? spr - fine : NULL; const u16 *all = vce.out; u8 *m = cover[0] + 2;
+static void background(Vdc *v, int width, u16 *out) {
+	const Bg b = bg_start(v); const int special = (v->reg[9] & 3) == 3; int at = b.at;
+	u16 *o = out - (v->reg[7] & 7), *end = out + width; const int odd = (uintptr_t)o & 2;
 	for (; o < end; o += 8, at++) {
 		u32 pal, c = bg_cell(&b, at, &pal);
 		if (unlikely(special)) c = two_planes(v, c);
 		const u16 *k = vce.bg + pal;
-		if (s) {
-			u16 *t = s; s += 8;
-			if (*m++) {
-				m[-1] = 0;
-				for (int i = 0; i < 8; i++, c >>= 4) { u32 z = t[i]; t[i] = 0; o[i] = z && (z & 0x8000 || !(c & 15)) ? all[z & 0x1FF] : k[c & 15]; }
-				continue;
-			}
+		if (!c) {
+			u32 z = k[0], *q = (u32 *)o; z |= z << 16;
+			if (odd) { o[0] = o[7] = z; q = (u32 *)(o + 1); } else q[3] = z;
+			q[0] = z; q[1] = z; q[2] = z; continue;
 		}
-		if (!c) { u32 z = k[0]; if (((uintptr_t)o & 3) == 0) { z |= z << 16; u32 *q = (u32 *)o; q[0] = z; q[1] = z; q[2] = z; q[3] = z; continue; } }
-		o[0] = k[c & 15]; o[1] = k[c >> 4 & 15]; o[2] = k[c >> 8 & 15]; o[3] = k[c >> 12 & 15];
-		o[4] = k[c >> 16 & 15]; o[5] = k[c >> 20 & 15]; o[6] = k[c >> 24 & 15]; o[7] = k[c >> 28];
+		dots8(o, c, 255, k);
 	}
-	if (s) { cover[0][0] = cover[0][1] = 0; memset(spr - 16, 0, 32); for (int i = 0; i < 4; i++, m++, s += 8) if (*m) *m = 0, memset(s, 0, 16); }      /* what stands beyond the ends */
 }
+static void background_over(Vdc *v, int width, u16 *out) {     /* only where something is */
+	const Bg b = bg_start(v); int at = b.at; u16 *o = out - (v->reg[7] & 7), *end = out + width;
+	for (; o < end; o += 8, at++) {
+		u32 pal, c = two_planes(v, bg_cell(&b, at, &pal)); const u16 *k = vce.bg + pal;
+		if (!c) continue;
+		if (((c | c >> 1 | c >> 2 | c >> 3) & 0x11111111) == 0x11111111) dots8(o, c, 255, k);
+		else for (u16 *e = o; c; c >>= 4, e++) if (c & 15) *e = k[c & 15];
+	}
+}
+static void fill(u16 *to, int width, u16 z) { for (int i = 0; i < width; i++) to[i] = z; }
+#define SPRITES(n) (vdc[n].reg[CR] & 0x40)
 /* for the SuperGrafx: numbers of colours, 0 where nothing is; 8000 marks sprites, as they count for the priority */
-static void layer(Vdc *v, int width, const u16 *spr, u16 *out, u16 *front) {
-	const int cr = v->reg[CR];
-	if (cr & 0x80) {
-		const Bg b = bg_start(v); const int fine = v->reg[7] & 7; int at = b.at; u16 *o = out - fine;
+static void layer(int n, int width, int l, u16 *out) {
+	Vdc *v = vdc + n;
+	if (v->reg[CR] & 0x80) {
+		const Bg b = bg_start(v); int at = b.at; u16 *o = out - (v->reg[7] & 7);
 		for (; o < out + width; o += 8, at++) { u32 pal, c = two_planes(v, bg_cell(&b, at, &pal)); if (!c) { memset(o, 0, 16); continue; } for (int i = 0; i < 8; i++, c >>= 4) o[i] = c & 15 ? pal | (c & 15) : 0; }
 	} else memset(out, 0, width * 2);
-	(void)front;
-	if (spr) for (int i = 0; i < width; i++) if (spr[i] && (spr[i] & 0x8000 || !out[i])) out[i] = 0x8000 | (spr[i] & 0x1FF);
+	if (SPRITES(n)) sprites(n, l, width, out, number);
 }
-static void two_layers(int width, const u16 *s0, const u16 *s1, int on0, int on1, u16 *to) {
-	static u16 room[2][1024 + 48]; u16 *l0 = room[0] + 16, *l1 = room[1] + 16;
-	if (on0) layer(vdc, width, s0, l0, NULL); if (on1) layer(vdc + 1, width, s1, l1, NULL);
-	const u16 *all = vce.out;
+/* each pair of layers is drawn from behind to the front. Windows and the rare order with sprites behind the other background: dot by dot */
+static void two_layers(int width, int l0, int l1, int on0, int on1, u16 *to) {
+	const u16 *all = vce.out; const int w0 = vce.win[0] >= 0x40 ? vce.win[0] - 0x40 : 0, w1 = vce.win[1] >= 0x40 ? vce.win[1] - 0x40 : 0;
+	const int first = w0 > 0 ? w1 > 0 ? 0 : 2 : w1 > 0 ? 1 : 3, m = vce.prio[first >> 1] >> (first & 1) * 4 & 15;       /* 0 both windows, 1 only the second, 2 only the first, 3 none */
+	if ((w0 <= 0 || w0 >= width) && (w1 <= 0 || w1 >= width) && ((m & 3) != 3 || !on0 || !on1 || m >> 2 != 2)) {
+		const int see0 = m & 1 && on0, see1 = m & 2 && on1, sprites_up = see0 && see1 && m >> 2 == 1; int there = 0;
+		if (see1) {
+			if (vdc[1].reg[CR] & 0x80) background(vdc + 1, width, to); else fill(to, width, all[0]);
+			there = 1; if (SPRITES(1) && !sprites_up) sprites(1, l1, width, to, all);
+		}
+		if (see0) {
+			if (vdc[0].reg[CR] & 0x80) { if (there) background_over(vdc, width, to); else background(vdc, width, to); } else if (!there) fill(to, width, all[0]);
+			there = 1; if (sprites_up && SPRITES(1)) sprites(1, l1, width, to, all);
+			if (SPRITES(0)) sprites(0, l0, width, to, all);
+		}
+		if (!there) fill(to, width, all[0]);
+		if (!see0 && SPRITES(0)) sprites(0, l0, width, NULL, all);
+		if (!see1 && SPRITES(1)) sprites(1, l1, width, NULL, all);
+		return;
+	}
+	static u16 room[2][1024 + 48]; u16 *a0 = room[0] + 16, *a1 = room[1] + 16;
+	if (on0) layer(0, width, l0, a0); else if (SPRITES(0)) sprites(0, l0, width, NULL, all);
+	if (on1) layer(1, width, l1, a1); else if (SPRITES(1)) sprites(1, l1, width, NULL, all);
 	for (int x = 0, end; x < width; x = end) {     /* from one edge of a window to the next */
-		const int w0 = vce.win[0] >= 0x40 ? vce.win[0] - 0x40 : 0, w1 = vce.win[1] >= 0x40 ? vce.win[1] - 0x40 : 0, in0 = x < w0, in1 = x < w1;
+		const int in0 = x < w0, in1 = x < w1;
 		end = width; if (in0 && w0 < end) end = w0; if (in1 && w1 < end) end = w1;
-		const int k = in0 ? in1 ? 0 : 2 : in1 ? 1 : 3;           /* 0 both windows, 1 only the second, 2 only the first, 3 none */
-		const int m = vce.prio[k >> 1] >> (k & 1) * 4 & 15, see0 = m & 1 && on0, see1 = m & 2 && on1, n = end - x;
-		const u16 *a = l0 + x, *b = l1 + x; u16 *o = to + x;
+		const int k = in0 ? in1 ? 0 : 2 : in1 ? 1 : 3, m = vce.prio[k >> 1] >> (k & 1) * 4 & 15, see0 = m & 1 && on0, see1 = m & 2 && on1, n = end - x;
+		const u16 *a = a0 + x, *b = a1 + x; u16 *o = to + x;
 		if (!see0 || !see1) {
 			if (!see0) a = b;
 			if (see0 || see1) for (int i = 0; i < n; i++) o[i] = all[a[i] & 0x1FF]; else for (int i = 0; i < n; i++) o[i] = all[0];
@@ -224,25 +273,13 @@ static void two_layers(int width, const u16 *s0, const u16 *s1, int on0, int on1
 #define LINE_AT(row) (picture + (row) * PITCH + 8) /* the background may write 7 texels before it */
 #define line_out(row, width)
 #endif
-static u16 sprite_room[2][1024 + 64];
 static void draw_line(int row, int l, int width, int draw) {
-	const int cr = vdc[0].reg[CR]; u16 *spr = sprite_room[0] + 24;
-	int any = 0;
-	const int visible = draw && row >= 0 && row < LINES;
-	if (cr & 0x40 && (visible || cr & 3)) any = sprites(0, l, width, spr);
-	if (!visible) {
-		if (any) clean(0, width, spr);
-		 if (pce.sgx && vdc[1].reg[CR] & 0x40 && vdc[1].reg[CR] & 3 && sprites(1, l, width, sprite_room[1] + 24)) clean(1, width, sprite_room[1] + 24); return; }
+	const int cr = vdc[0].reg[CR];
+	if (!draw || row < 0 || row >= LINES) { for (int n = 0; n <= pce.sgx; n++) if (SPRITES(n) && vdc[n].reg[CR] & 3) sprites(n, n ? vdc[1].rcr : l, width, NULL, NULL); return; }
 	u16 *to = LINE_AT(row);
-	if (pce.sgx) {
-		int any1 = vdc[1].reg[CR] & 0x40 ? sprites(1, vdc[1].rcr, width, sprite_room[1] + 24) : 0;
-		two_layers(width, any ? spr : NULL, any1 ? sprite_room[1] + 24 : NULL, !vdc[0].burst, !vdc[1].burst, to);
-		if (any) clean(0, width, spr); if (any1) clean(1, width, sprite_room[1] + 24);
-	} else if (cr & 0x80) background(vdc, width, any ? spr : NULL, to);
-	else {
-		const u16 z = cr & 0x40 ? vce.out[0x100] : vce.out[0];
-		if (any) { for (int i = 0; i < width; i++) to[i] = spr[i] ? vce.out[spr[i] & 0x1FF] : z; clean(0, width, spr); } else for (int i = 0; i < width; i++) to[i] = z;
-	}
+	if (pce.sgx) { two_layers(width, l, vdc[1].rcr, !vdc[0].burst, !vdc[1].burst, to); return; }
+	if (cr & 0x80) background(vdc, width, to); else fill(to, width, cr & 0x40 ? vce.out[0x100] : vce.out[0]);
+	if (cr & 0x40) sprites(0, l, width, to, vce.out);
 }
 
 /* ---- a picture: 263 or 262 lines */
