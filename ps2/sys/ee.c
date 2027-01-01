@@ -377,13 +377,13 @@ int ee_known(u32 op) { int c = op >> 26; return !(c == 19 || c == 29 || c == 48 
 /* WATCH=address,address...: the registers whenever the program gets there */
 static void watch(void) {
 	static u32 a[16]; static int n = -1, shown_; if (n < 0) { n = 0; const char *e = getenv("WATCH"); while (e && *e && n < 16) { a[n++] = strtoul(e, NULL, 16); e = strchr(e, ','); if (e) e++; } }
-	for (int i = 0; i < n; i++) if (cpu.pc == a[i] && shown_++ < 3000) { fprintf(stderr, "AT %X %u: v0 %X a0 %X %X %X %X s0 %X %X %X %X ra %X", cpu.pc, frames, cpu.lo[2], cpu.lo[4], cpu.lo[5], cpu.lo[6], cpu.lo[7], cpu.lo[16], cpu.lo[17], cpu.lo[18], cpu.lo[19], cpu.lo[31]); for (int k = 4; k < 7; k++) { const u32 v = cpu.lo[k]; if (v > 0x100000 && v < RAM_SIZE - 64) { const char *t = at(v); int l = 0; while (l < 40 && t[l] >= 32 && t[l] < 127) l++; if (l > 2) fprintf(stderr, " \"%.*s\"", l, t); } } fputc('\n', stderr); }
+	for (int i = 0; i < n; i++) if (cpu.pc == a[i] && shown_++ < 3000) { fprintf(stderr, "AT %X %u %u: v0 %X a0 %X %X %X %X s0 %X %X %X %X ra %X", cpu.pc, frames, (u32)(now() / 295), cpu.lo[2], cpu.lo[4], cpu.lo[5], cpu.lo[6], cpu.lo[7], cpu.lo[16], cpu.lo[17], cpu.lo[18], cpu.lo[19], cpu.lo[31]); for (int k = 4; k < 7; k++) { const u32 v = cpu.lo[k]; if (v > 0x100000 && v < RAM_SIZE - 64) { const char *t = at(v); int l = 0; while (l < 40 && t[l] >= 32 && t[l] < 127) l++; if (l > 2) fprintf(stderr, " \"%.*s\"", l, t); } } if (getenv("PEEK")) { const char *e = getenv("PEEK"); while (e) { const u32 v = strtoul(e, NULL, 16); fprintf(stderr, " [%X]=%X", v, M32(v)); e = strchr(e, ','); if (e) e++; } } fputc('\n', stderr); }
 }
 #endif
 void ee_run(void) {
 	while (cpu.left > 0) {
 #ifdef TRACE
-		watch(); { static u32 lo_, hi_; static int got; if (!got) { const char *e = getenv("WAY"); got = 1; if (e) { lo_ = strtoul(e, NULL, 16); hi_ = strtoul(strchr(e, ',') + 1, NULL, 16); } } static u32 p_; static int m_; if (cpu.pc >= lo_ && cpu.pc < hi_) { if (cpu.pc != p_ + 4 && m_++ < 4000) fprintf(stderr, "WAY %X v0 %X a0 %X\n", cpu.pc, cpu.lo[2], cpu.lo[4]); p_ = cpu.pc; } }
+		watch(); { static u32 lo_, hi_; static int got; if (!got) { const char *e = getenv("WAY"); got = 1; if (e) { lo_ = strtoul(e, NULL, 16); hi_ = strtoul(strchr(e, ',') + 1, NULL, 16); } } static u32 p_; static int m_; if (cpu.pc >= lo_ && cpu.pc < hi_) { if (cpu.pc != p_ + 4 && m_++ < 400000) fprintf(stderr, "WAY %X v0 %X a0 %X\n", cpu.pc, cpu.lo[2], cpu.lo[4]); p_ = cpu.pc; } }
 #endif
 		const u32 pc = cpu.pc; const u32 *code = (const u32 *)at(pc); if (unlikely(!code || pc & 3)) fatal("The program jumped to %08X (from %08X)", pc, cpu.lo[ra]);
 		const u32 op = *code; int c = op >> 26, take = -1, likely_ = 0; u32 to = pc + 4 + ((u32)IMM << 2);

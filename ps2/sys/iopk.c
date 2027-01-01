@@ -259,7 +259,7 @@ static void rpc_next(void) {                        /* in the loop of a server, 
 	}
 	if (th[me].wakeups) { th[me].wakeups = 0; } block(W_RPC, 0);
 }
-static void rpc_done(void) { const u32 *w = run[me].w, r = cpu.lo[v0]; if (r) words_of("answer", r, w[11]); if (r && w[10] && w[11]) iop_to_ee(w[10], IM(r), w[11]); run[me].used = 0; iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1000); cpu.pc = STUBS + 24; }
+static void rpc_done(void) { const u32 *w = run[me].w, r = cpu.lo[v0]; if (r) words_of("answer", r, w[11]); if (r && w[10] && w[11]) iop_to_ee(w[10], IM(r), w[11]); run[me].used = 0; iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1); cpu.pc = STUBS + 24; }
 int iopk_any(void) { return modules; }
 int iopk_bind(u32 sid, u32 *sd, u32 *buf, u32 *cbuf) { const int i = server_of(sid); if (i < 0) return 0; const u32 *s = &IW(servers[i]); *sd = servers[i]; *buf = s[2]; *cbuf = s[5]; return 1; }
 int iopk_call(const u32 *w) { int i = 0; while (i < nservers && servers[i] != w[13]) i++; if (i == nservers || npending == 32) return 0; memcpy(pending[npending++].w, w, 64); rpc_wake(IW(w[13] + 64)); cpu.left = 0; return 1; }
@@ -331,7 +331,7 @@ static u32 other_call(int lib, int f) {
 }
 /* a SYSCALL of a module */
 static void started(void) {
-	const s32 r = cpu.lo[v0]; for (int i = 0; i < 8; i++) if (starts[i].used && starts[i].t == me) { starts[i].used = 0; if (talk) say("iop: module %d has started: %d", starts[i].id, r); const u32 *w = starts[i].w; const u32 o[2] = { starts[i].id, r }; if (w[10]) iop_to_ee(w[10], o, 8); iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1000); }
+	const s32 r = cpu.lo[v0]; for (int i = 0; i < 8; i++) if (starts[i].used && starts[i].t == me) { starts[i].used = 0; if (talk) say("iop: module %d has started: %d", starts[i].id, r); const u32 *w = starts[i].w; const u32 o[2] = { starts[i].id, r }; if (w[10]) iop_to_ee(w[10], o, 8); iop_answer(w, 0x8000000A, 0, 0, 0); iop_soon(1); }
 	const int t = me; thread_end(t, 1); me = 0; cpu.left = 0;
 }
 void iop_syscall(void) {
