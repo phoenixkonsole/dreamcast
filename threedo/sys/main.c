@@ -288,12 +288,13 @@ int main(void) {
 #endif
 #ifdef STATS
         if(field % 60 == 0) {
-            uint64_t n = timer_us_gettime64();
+            uint64_t n = timer_us_gettime64(); const uint32_t due = fields_due();
             printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, marks %d %d/%d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
                 (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, marks_seen[0], marks_seen[1], marks_seen[2], (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
             printf("GPU cels %lu other %lu verts %lu made %lu back %lu scenes %lu pixels %lu stores %lu, %lu KB free\n", (unsigned long)gpu_stats.cels, (unsigned long)gpu_stats.other, (unsigned long)gpu_stats.verts, (unsigned long)gpu_stats.made, (unsigned long)gpu_stats.back, (unsigned long)gpu_stats.scenes, (unsigned long)gpu_stats.pixels, (unsigned long)gpu_stats.stores, (unsigned long)pvr_mem_available() / 1024);
             printf("GPU why"); for(int i = 0; i < WHY_N; i++) if(gpu_why[i]) printf(" %s %lu", (const char *[]){ "buffer", "width", "locked", "way", "frame", "maria", "texture", "read", "mask", "stores", "colors", "copy" }[i], (unsigned long)gpu_why[i]); printf(" last %lx\n", (unsigned long)gpu_what); memset(gpu_why, 0, sizeof gpu_why);
-            memset(&gpu_stats, 0, sizeof gpu_stats); marks_seen[0] = 0; second = n; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
+            memset(&gpu_stats, 0, sizeof gpu_stats); marks_seen[0] = 0; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
+            begun += fields_due() - due; printf("3DO telling took %lu us\n", (unsigned long)(timer_us_gettime64() - n)); second = timer_us_gettime64();     /* writing this down takes long and is not the work of the machine */
         }
 #endif
     }

@@ -4,7 +4,7 @@
  * What is mixed with the frame (A(cel) + k * frame) is blended with the alpha of the polygon, 1 - k. How bright the cel is, which programs
  * change all the time, is the colour of the polygon. */
 #include "gpu.h"
-struct way { uint32_t x; float s, k; int many; };              /* the program the texture is made with; brightness; how much of the frame stays; many: that depends on the pixel */
+struct way { uint32_t x; float s, k, o; int many; };              /* the program the texture is made with; brightness; how much of the frame stays; what is added, in levels; many: that depends on the pixel */
 static uint32_t g_plut_hash;
 /* For those where it depends: A in 0 to 31 and K in 0 to 62 (31: all of the frame), by the cel's colour and its multiplier. */
 struct parts { uint32_t key; uint8_t ok, twice, adds; uint8_t a[8][32], k[8][32]; };
@@ -15,8 +15,8 @@ static struct parts *parts_of(uint32_t x) {
     p = g_parts + g_parts_at++ % 8; memset(p, 0, sizeof *p); p->key = key; p->ok = 1;
     for(m = 0; m < 8; m++) for(v = 0; v < 32; v++) {
         if(m && (x >> 13 & 3) != 1) { p->a[m][v] = p->a[0][v]; p->k[m][v] = p->k[0][v]; continue; }
-        const int a = channel(x, CCBFLAGS, v, 0, m); float k = 1; static const uint8_t at[5] = { 31, 20, 12, 6, 3 };
-        for(i = 0; i < 5; i++) if((c = channel(x, CCBFLAGS, v, at[i], m)) < 31) { k = (c - a + (i < 2 ? .4f : .2f)) / at[i]; break; }
+        const int a = channel(x, CCBFLAGS, v, 0, m), up = channel(x, CCBFLAGS, v, 3, m) >= a; float k = 1; static const uint8_t at[5] = { 31, 20, 12, 6, 3 };
+        for(i = 0; i < 5; i++) if((c = channel(x, CCBFLAGS, v, at[i], m)) < 31 && !(up && c < a)) { k = (c - a + (i < 2 ? .4f : .2f)) / at[i]; break; }
         if(i == 5) { const int mxf = (x >> 13 & 3) == 0 ? x >> 10 & 7 : (x >> 13 & 3) == 1 ? m : v >> 2, d = (x >> 13 & 3) == 2 ? v & 3 : x >> 8 & 3; if(x >> 15 & 1) k = (mxf + 1) / (float)(1 << PDV(d)) * (x & 1 ? .5f : 1); }     /* too bright to be seen: from what it is made of */
         if(k < 0) { p->ok = 0; k = 0; }
         const int bright = k > 2; if(bright) k = 2;             /* more than twice as bright: so be it */
@@ -27,8 +27,8 @@ static struct parts *parts_of(uint32_t x) {
 }
 static int way_of(uint32_t x, struct way *w) {                  /* 0: cannot be done so */
     const struct prog *p = program(x); const int s1 = x >> 15 & 1, s2 = x >> 6 & 3, ms = x >> 13 & 3, dv1 = x >> 8 & 3, mxf = x >> 10 & 7, av = x >> 1 & 31, use = !!(CCBFLAGS & CCB_USEAV), odd = (CCBFLAGS & CCB_PXOR) || (use && av & 5);
-    const float half = x & 1 ? .5f : 1; w->x = x; w->s = 1; w->k = 0; w->many = 0;
-    if(p->kind == P_PLAIN) { const float s = (mxf + 1) / (float)(1 << PDV(dv1)) * half; if(!odd && !ms && !s2 && (gpu_low ? s == 1 : s <= 1)) w->x = 0x1F00, w->s = s; return 1; }
+    const float half = x & 1 ? .5f : 1; w->x = x; w->s = 1; w->k = w->o = 0; w->many = 0;
+    if(p->kind == P_PLAIN) { const float s = (mxf + 1) / (float)(1 << PDV(dv1)) * half; if(!odd && !ms && !s2 && (gpu_low ? s == 1 : s <= 1)) w->x = 0x1F00, w->s = s; else if(!odd && !use && !ms && !s1 && s2 == 1 && !gpu_low && s <= 1) w->x = 0x1F00, w->s = s, w->o = av * half; return 1; }
     if(p->kind == P_ADD) {
         w->k = p->mul / (float)(1 << p->sh) * half; if(w->k > 1) { w->many = 1; return parts_of(x)->ok; }
         if(!s1 && !ms && !odd) { const float s = (mxf + 1) / (float)(1 << PDV(dv1)) * half; if(s <= 1) w->x = 0x1F00, w->s = s; }
@@ -171,7 +171,7 @@ static int cel_gpu(const struct source *from) {
     if((w[0].k > 0 || w[1].k > 0) && ((REGCTL2 & ~3u) != to || MADAM.rmod != MADAM.wmod)) CANNOT(FRAME);
     if((CCBFLAGS & CCB_MARIA) && (abs(HDX1616) > 0x18000 || abs(VDY1616) > 0x18000 || abs(HDY1616) > 0x18000 || abs(VDX1616) > 0x18000)) CANNOT(MARIA);
     const int parts = w[0].many || w[1].many || w[0].k != w[1].k; uint8_t what[3] = { T_ALL };
-    if(w[0].s != w[1].s || parts) w[0].x = PIXC & 0xFFFF, w[1].x = PIXC >> 16, w[0].s = w[1].s = 1;
+    if(w[0].s != w[1].s || w[0].o != w[1].o || parts) w[0].o = w[1].o = 0, w[0].x = PIXC & 0xFFFF, w[1].x = PIXC >> 16, w[0].s = w[1].s = 1;
     if(parts) {
         int twice = 0; for(i = 0; i < 2; i++) { const struct prog *p = program(w[i].x); g_part[i] = p->kind == P_SLOW ? parts_of(w[i].x) : NULL; twice |= g_part[i] ? g_part[i]->twice : w[i].k > 1; }
         passes = 0; what[passes++] = twice ? T_HALVED : T_TIMES; if(twice) what[passes++] = T_TWICE;
@@ -182,10 +182,11 @@ static int cel_gpu(const struct source *from) {
     if(seen) t[0] = seen, argb[0] = tint(w), covers = s.w * s.h;                     /* another picture, or this one as it is now */
     else if(!s.packed && s.w == 1 && s.h == 1) {                      /* one colour */
         uint32_t at = s.at, e; const uint32_t pixc = PIXC; PIXC = w[1].x << 16 | w[0].x; ready(&s); decode_row(&s, 0, &at); e = g_ent[0]; PIXC = pixc; if((int32_t)e < 0) return 1;
-        const int f = (int)(w[0].s * 256); int got = 0; flat = 8 << 16;
+        const int f = (int)(w[0].s * 256), o = (int)(w[0].o * 8); int got = 0; flat = 8 << 16;
+#define LEVEL(C) ({ int n = ((C) * f >> 5) + o + 1; (uint32_t)(n > 255 ? 255 : n); })
         for(i = 0; i < passes; i++) {
             const uint16_t c = texel(e, what[i]); const int r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31; if(!(c & 0x8000)) continue;
-            argb[got] = what[i] == T_ALL || what[i] == T_ADD ? (what[i] == T_ALL ? tint(w) & 0xFF000000 : 0) | ((r * f >> 5) + 1) << 16 | ((g * f >> 5) + 1) << 8 | ((b * f >> 5) + 1) : 0xFF000000 | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+            argb[got] = what[i] == T_ALL || what[i] == T_ADD ? (what[i] == T_ALL ? tint(w) & 0xFF000000 : 0) | LEVEL(r) << 16 | LEVEL(g) << 8 | LEVEL(b) : 0xFF000000 | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
             flat |= (what[i] == T_TWICE ? TWICE : what[i] == T_ALL || what[i] == T_ADD ? OVER : TIMES) << got * 4; got++;
         }
         passes = got;
@@ -200,7 +201,7 @@ static int cel_gpu(const struct source *from) {
     }
     g_area.x0 = dx; g_area.y0 = dy; g_area.x1 = dx + MADAM.clipx + 1; g_area.y1 = dy + MADAM.clipy + 1;
     { const int wide = MADAM.wmod >> 2, high = gpu_height(); g_area.cut = dx || dy || g_area.x1 < wide || g_area.y1 < high; if(g_area.x1 > wide) g_area.x1 = wide; if(g_area.y1 > high) g_area.y1 = high; }
-    cut_area = 0;
+    cut_area = 0; gpu_add = flat ? 0 : (uint32_t)(w[0].o * 8 * gpu_even / 255) * 0x10101;
     const float f = 1 / 65536.0f, W = s.w, H = s.h; float X = XPOS1616 * f + dx, Y = YPOS1616 * f + dy, hx = HDX1616 * f, hy = HDY1616 * f, vx = VDX1616 * f, vy = VDY1616 * f;
     if(!any) {                                                   /* upright: each texel from one whole number to the next */
         const float ax = hx ? hx : vx, ay = hy ? hy : vy;
@@ -226,7 +227,7 @@ static int cel_gpu(const struct source *from) {
         }
         left += wide;
     }
-    if(!flat) cut_area *= (float)covers / (float)(s.w * s.h);
+    gpu_add = 0; if(!flat) cut_area *= (float)covers / (float)(s.w * s.h);
     g_CEL_PIXELS_DRAWN += (uint32_t)cut_area; gpu_stats.pixels += (uint32_t)cut_area;
     return 1;
 cannot:

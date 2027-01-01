@@ -10,7 +10,7 @@
 #define GPU_ALONE 1
 #endif
 extern int gpu_mode;                                     /* 0: all in the memory of the 3DO, pixel by pixel; 1: with the PowerVR where it can */
-struct gpu_tex { struct gpu_tex *next; uint32_t key[6], hash, bytes, checked, last; int w, h, opaque, all, parts; float iu, iv, du, dv; void *mem; uint32_t hdr[8] __attribute__((aligned(32))); };
+struct gpu_tex { struct gpu_tex *next, *newer, *older; uint32_t key[6], hash, bytes, checked, last; int w, h, opaque, all, parts; float iu, iv, du, dv; void *mem; uint32_t hdr[8] __attribute__((aligned(32))); };
 int gpu_init(void);
 int gpu_begin(uint32_t to, int width, int clipx, int clipy, int *dx, int *dy); /* cels go to this place now: 1 if the PowerVR draws there, and where its corner is */
 void gpu_cannot(uint32_t to);                            /* a cel it cannot draw: the picture goes back into the memory */
@@ -25,6 +25,7 @@ int gpu_tex_wide(const struct gpu_tex *t);               /* pixels of a row in m
 void gpu_row(struct gpu_tex *t, int y, const uint16_t *pixels);        /* gpu_tex_wide() of them, 32 bytes aligned; bit 15: to be seen */
 void gpu_row_done(void); void gpu_row_start(void); void gpu_tex_empty(struct gpu_tex *t);      /* nothing is to be seen: no need for memory */
 struct gpu_v { float x, y, u, v; };
+extern uint32_t gpu_add;                                 /* this is added to each pixel that gpu_strip() draws */
 void gpu_strip(struct gpu_tex *t, const struct gpu_v *v, int n, uint32_t argb); void gpu_flat(const struct gpu_v *v, int n, uint32_t argb, int mode); int gpu_height(void);
 int gpu_page(uint32_t to, int from, uint32_t mask, uint32_t color);    /* SPORT: 2 KB at once. 1: done */
 void gpu_written(uint32_t addr);                         /* the program stored into a watched page */

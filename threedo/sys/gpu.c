@@ -17,13 +17,13 @@
 #define BUFS 8
 #define PICS 6
 #define NOTES 9000                                       /* vertices and headers of 32 bytes */
-#define TEXS 700
-#define HASHED 512
+#define TEXS 2048
+#define HASHED 2048
 uint32_t gpu_why[WHY_N], gpu_what; int gpu_mode = 1; struct gpu_stats gpu_stats;
 static struct pic { pvr_ptr_t mem; uint32_t last; } pic[PICS]; static struct pic *on_screen[2];
 static struct buf { uint32_t base; int h, width, own, clear, even; uint32_t color, even_color; struct pic *p; } buf[BUFS]; static int turn, cur = -1;
 static pvr_vertex_t *note; static int notes; static const void *header;
-static struct gpu_tex tex[TEXS], *table[HASHED]; static int texs;
+static struct gpu_tex tex[TEXS], *table[HASHED], *newest, *oldest, *unused; static int texs;
 static uint32_t scene;                                   /* how many were given to the PowerVR */
 static uint32_t lock_until, lock_time = 600, back_at[4]; static int stores;
 static struct { int kind, start, next, other; uint32_t what; } run;      /* pages one after the other: 1 filled, 2 from memory, 3 from another picture */
@@ -80,8 +80,9 @@ int gpu_init(void) {
 /* ---- what is to be drawn */
 static void flush(void);
 static void run_end(void);
+uint32_t gpu_add;
 static void corner(float x, float y, float u, float v, uint32_t argb, int last) {
-    pvr_vertex_t *p = note + notes++; p->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; p->x = x; p->y = y; p->z = 1; p->u = u; p->v = v; p->argb = argb; p->oargb = 0;
+    pvr_vertex_t *p = note + notes++; p->flags = last ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; p->x = x; p->y = y; p->z = 1; p->u = u; p->v = v; p->argb = argb; p->oargb = gpu_add;
 }
 static void room_for(int n) { if(notes + n + 1 > NOTES) { flush(); } }
 static void use(const void *h) { if(h != header) { memcpy(note + notes++, h, 32); header = h; } }
@@ -91,7 +92,12 @@ static void rect(const void *h, int x0, int y0, int x1, int y1, float iu, float 
 }
 static uint32_t argb_of(uint32_t c) { c = gpu_color(c); int r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31; return 0xFF010101 | r << 19 | g << 11 | b << 3; }
 void gpu_strip(struct gpu_tex *t, const struct gpu_v *v, int n, uint32_t argb) {
-    room_for(n); use(t->hdr); t->last = scene + 1; gpu_stats.verts += n;
+    room_for(n);
+    if(!gpu_add) use(t->hdr);
+    else if(header != (const uint8_t *)t->hdr + 1) {             /* the same with an offset colour, and by the alpha of the texture: what is not there shall stay dark */
+        uint32_t *h = (uint32_t *)(note + notes++); memcpy(h, t->hdr, 32); h[0] |= 4; h[2] = (h[2] & 0x1FFFFFFF) | PVR_BLEND_SRCALPHA << 29; header = (const uint8_t *)t->hdr + 1;
+    }
+    t->last = scene + 1; gpu_stats.verts += n;
     for(int i = 0; i < n; i++) corner(v[i].x, v[i].y, v[i].u * t->iu + t->du, v[i].v * t->iv + t->dv, argb, i == n - 1);
 }
 void gpu_flat(const struct gpu_v *v, int n, uint32_t argb, int mode) { room_for(n); use(plain_hdr + mode); gpu_stats.verts += n; for(int i = 0; i < n; i++) corner(v[i].x, v[i].y, 0, 0, argb, i == n - 1); }
@@ -199,30 +205,31 @@ void gpu_field(void) { stores = 0; }
 
 /* ---- textures */
 static unsigned place_of(const uint32_t *k) { uint32_t h = 0; for(int i = 0; i < 6; i++) h = (h << 7 | h >> 25) * 5 + k[i]; return (h ^ h >> 9 ^ h >> 18) % HASHED; }
-struct gpu_tex *gpu_tex_find(const uint32_t *k) { for(struct gpu_tex *t = table[place_of(k)]; t; t = t->next) if(!memcmp(t->key, k, 24)) { t->last = scene + 1; return t; } return NULL; }
+static void unlink_(struct gpu_tex *t) { if(t->newer) t->newer->older = t->older; else newest = t->older; if(t->older) t->older->newer = t->newer; else oldest = t->newer; }
+static void first(struct gpu_tex *t) { t->newer = NULL; t->older = newest; if(newest) newest->newer = t; else oldest = t; newest = t; }
+struct gpu_tex *gpu_tex_find(const uint32_t *k) { for(struct gpu_tex *t = table[place_of(k)]; t; t = t->next) if(!memcmp(t->key, k, 24)) { t->last = scene + 1; if(t != newest) unlink_(t), first(t); return t; } return NULL; }
 static void drop(struct gpu_tex *t) {
     struct gpu_tex **p = table + place_of(t->key); while(*p && *p != t) p = &(*p)->next;
     if(*p) *p = t->next;
-    pvr_mem_free(t->mem); t->mem = NULL;
+    pvr_mem_free(t->mem); t->mem = NULL; unlink_(t); t->next = unused; unused = t;
 }
-static struct gpu_tex *oldest(void) { struct gpu_tex *o = NULL; for(int i = 0; i < texs; i++) if(tex[i].mem && (!o || tex[i].last < o->last)) o = tex + i; return o; }
 static int make_room(void) {
-    struct gpu_tex *o = oldest(); if(!o) return -1;
+    struct gpu_tex *o = oldest; if(!o) return -1;
     if(o->last > scene) { flush(); idle(); } else if(o->last + 2 > scene) idle();
     drop(o); return 0;
 }
 int gpu_tex_wide(const struct gpu_tex *t) { return (int)(1 / t->iu + .5f); }
 struct gpu_tex *gpu_tex_make(const uint32_t *k, int w, int h, int mode) {
-    int tw = 16, th = 8, i; struct gpu_tex *t = gpu_tex_find(k); unsigned p; while(tw < w) tw <<= 1; while(th < h) th <<= 1;
+    int tw = 16, th = 8; struct gpu_tex *t = gpu_tex_find(k); unsigned p; while(tw < w) tw <<= 1; while(th < h) th <<= 1;
     if(tw > 1024 || th > 1024) return NULL;
     gpu_stats.made++;
     if(t && t->w == w && t->h == h) { flush(); idle(); t->last = scene + 1; return t; }
     if(t) { flush(); idle(); drop(t); }
-    for(i = 0; i < texs && tex[i].mem; i++);
-    if(i == texs) { if(texs < TEXS) texs++; else { if(make_room()) return NULL; for(i = 0; i < texs && tex[i].mem; i++); } }
-    t = tex + i; void *m; while(!(m = pvr_mem_malloc(tw * (h + 1) * 2))) if(make_room()) return NULL;
+    void *m; while(!(m = pvr_mem_malloc(tw * (h + 1) * 2))) if(make_room()) return NULL;
+    if(!unused && texs == TEXS && make_room()) { pvr_mem_free(m); return NULL; }
+    if(unused) t = unused, unused = t->next; else t = tex + texs++;
     memset(t, 0, sizeof *t); t->mem = m; memcpy(t->key, k, 24); t->w = w; t->h = h; t->last = scene + 1; t->iu = 1.0f / tw; t->iv = 1.0f / th;
-    header_of((pvr_poly_hdr_t *)t->hdr, PVR_TXRFMT_ARGB1555, tw, th, m, mode); p = place_of(k); t->next = table[p]; table[p] = t; return t;
+    header_of((pvr_poly_hdr_t *)t->hdr, PVR_TXRFMT_ARGB1555, tw, th, m, mode); p = place_of(k); t->next = table[p]; table[p] = t; first(t); return t;
 }
 static uint32_t *sq_to;
 void gpu_row_start(void) { sq_to = sq_lock((void *)PVR_TA_TEX_MEM); }
