@@ -427,9 +427,9 @@ static void p_done(int r, int h0, int h1) {         /* two; h1 is not the place 
 
 /* ---- calls */
 static void call(void *f) { mode(0); constant((u32)(uintptr_t)f, 2); E(0x420B); NOP(); t0(); t1(); }
-static void no_compare(void);
+static void no_compare(void), keep_compare(void);
 static void step(u32 pc) {                          /* this one is interpreted */
-	flush(); mode(0); cycles_off(q.cycles - 1); q.cycles = 0; no_compare(); constant(pc, 0); call(jit_step1); q.in = q.konst = q.fin = 0; jit_stats.steps++;
+	keep_compare(); flush(); mode(0); cycles_off(q.cycles - 1); q.cycles = 0; no_compare(); constant(pc, 0); call(jit_step1); q.in = q.konst = q.fin = 0; jit_stats.steps++;
 }
 
 /* ---- arithmetic */
@@ -457,7 +457,7 @@ static void carry_in(int inverted) { t0(); GLD(G_CA); if (inverted) XORI0(1); SH
 static void carry_out(int inverted) { if (!ins[now_at].calive) return; t0(); MOVT(0); if (inverted) XORI0(1); GST(G_CA); }
 
 /* ---- conditions. What the last comparison of a field compared: for the jump behind it */
-static struct { u8 kind, field; s8 a, b; s32 k; int at; } cmp; enum { M_NONE, M_SIGNED, M_UNSIGNED, M_FLOAT, M_PAIR1 };      /* b -1: with k */
+static struct { u8 kind, field; s8 a, b; s32 k; int at, out; } cmp; enum { M_NONE, M_SIGNED, M_UNSIGNED, M_FLOAT, M_PAIR1 };      /* b -1: with k */
 static void no_compare(void) { cmp.kind = M_NONE; }
 static int compare(int bit) {                       /* T says something about this bit; 1: that it is set, 0: that it is not */
 	if (cmp.kind >= M_FLOAT) {
@@ -481,10 +481,14 @@ static void field_out(void) {                       /* the whole field goes to m
 	if (cmp.kind >= M_FLOAT) { compare(LT); t0(); MOVI(LT, 0); j3 = o; E(0x8900); MOVI(SO, 0); } else MOVI(LT, 0);
 	j1[0] |= o - j1 - 2; j2[0] |= o - j2 - 2; if (j3) j3[0] |= o - j3 - 2;
 	if (jit_so && cmp.kind < M_FLOAT) { MOV(0, 2); GLD(G_XER); SHLL(0); MOVT(0); OR(2, 0); }
-	GSTB(G_CR + cmp.field);
+	GSTB(G_CR + cmp.field); cmp.out = 1;
+}
+static void keep_compare(void) {                    /* the jump that wanted to use it directly cannot any more */
+	if (!cmp.kind || cmp.out) return;
+	for (int i = now_at + 1; i < nins; i++) { if (ins[i].fused && A(ins[i].op) >> 2 == cmp.field) { field_out(); return; } if (ins[i].i.w & CRB(cmp.field)) return; }
 }
 static void compared(int kind, int field, int a, int b, s32 k) {
-	cmp.kind = kind; cmp.field = field; cmp.a = a; cmp.b = b; cmp.k = k; cmp.at = now_at;
+	cmp.out = 0; cmp.kind = kind; cmp.field = field; cmp.a = a; cmp.b = b; cmp.k = k; cmp.at = now_at;
 	if (ins[now_at].crlive) { if (kind == M_FLOAT) { is_s(a); is_s(b); } if (kind < M_FLOAT) { use(a, 1); if (b >= 0) use(b, 2); } field_out(); }
 }
 static void rc(int r) { if (ins[now_at].op & 1) compared(M_SIGNED, 0, r, -1, 0); }
@@ -766,7 +770,8 @@ static void op31(u32 op, int d, int a, int b) {
 	case 339: y = use((a | b << 5) == 8 ? LR : CTR, 0); done(d, y); return;
 	case 467: if (is_const(d)) { set_const((a | b << 5) == 8 ? LR : CTR, q.val[d]); return; } y = use(d, 2); done((a | b << 5) == 8 ? LR : CTR, y); return;
 	case 23: load(d, a, b, 0, 4, 0); return; case 87: load(d, a, b, 0, 1, 0); return; case 279: load(d, a, b, 0, 2, 0); return; case 343: load(d, a, b, 0, 2, 1); return;
-	case 55: load(d, a, b, 0, 4, 0); update(a, b, 0); return; case 119: load(d, a, b, 0, 1, 0); update(a, b, 0); return; case 311: load(d, a, b, 0, 2, 0); update(a, b, 0); return; case 375: load(d, a, b, 0, 2, 1); update(a, b, 0); return;
+	case 55: case 119: case 311: case 375: if (d == b) { step(ins[now_at].pc); return; }        /* the index is gone when the base needs it */
+		if (x == 55) load(d, a, b, 0, 4, 0); else if (x == 119) load(d, a, b, 0, 1, 0); else load(d, a, b, 0, 2, x == 375); update(a, b, 0); return;
 	case 151: store(d, a, b, 0, 4); return; case 215: store(d, a, b, 0, 1); return; case 407: store(d, a, b, 0, 2); return;
 	case 183: store(d, a, b, 0, 4); update(a, b, 0); return; case 247: store(d, a, b, 0, 1); update(a, b, 0); return; case 439: store(d, a, b, 0, 2); update(a, b, 0); return;
 	case 534: load(d, a, b, 0, 4, 0); y = use(d, 2); h = def(d, 2); SWAPB(y, h); SWAPW(h, h); SWAPB(h, h); done(d, h); return;

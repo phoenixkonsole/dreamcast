@@ -14,11 +14,11 @@
 int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
 void jit_flush_icache(void *a, u32 n) { __builtin___clear_cache(a, (char *)a + n); }
 void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
-static int show, np; static u32 prog[64];
+static int show, np; static u32 prog[96];
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); void jit_show(u32); if (show) { for (int k = 0; k < np; k++) printf("%08x: %08x\n", 0x80010000 + k * 4, prog[k]); jit_show(0); } _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
 /* what the rest of the machine wants to have */
 int voice_start(u32 a, u32 n, int k, int l, u32 h, int x, int y) { (void)a; (void)n; (void)k; (void)l; (void)h; (void)x; (void)y; return -1; } void voice_change(int v, u32 h, int l, int r) { (void)v; (void)h; (void)l; (void)r; } void voice_stop(int v) { (void)v; } void voice_on(int v) { (void)v; }
-void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); } int ram_there(u32 a) { (void)a; return 1; } void audio_out(u32 m, u32 b, u32 r) { (void)m; (void)b; (void)r; }
+const u8 *font_glyph(int c) { (void)c; return 0; } void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); } int ram_there(u32 a) { (void)a; return 1; } void audio_out(u32 m, u32 b, u32 r) { (void)m; (void)b; (void)r; }
 void draw_look(const Look *l) { (void)l; } int draw_count(int l) { (void)l; return 0; } void draw_threshold(int a) { (void)a; } Corner *draw_room(int n) { static Corner c[1000]; (void)n; return c; } void draw_done(int n) { (void)n; }
 void draw_rows(int t, int y, int n, const u16 *s) { }
 int draw_texture(int o, int w, int h, int f) { return -1; } void draw_free(int i) { (void)i; } void draw_drop(void) {} void draw_show(int s) { (void)s; } int draw_shot(int o, int w, int h, float x, float y) { (void)o; (void)w; (void)h; (void)x; (void)y; return 0; } void draw_shot_size(int t, int *w, int *h) { (void)t; *w = *h = 8; } void draw_memory(const u32 *m, int w, int h, int s) { (void)m; (void)w; (void)h; (void)s; }
@@ -73,7 +73,12 @@ static u32 one(void) {
 	}
 }
 static void make(void) {                            /* with jumps forward, loops with a counter and functions */
-	np = 0; int n = 4 + pick(40); int loop = pick(3) ? -1 : (int)pick(n); int at = 0;
+	np = 0;
+	for (int k = pick(3) ? 0 : 1 + pick(3); k > 0; k--) {        /* accesses which change their base: nothing may jump between these three. The value can be the base or the index */
+		static const u16 x[] = { 55, 119, 311, 375, 183, 247, 439 }; static const u8 o[] = { 33, 35, 41, 43, 37, 39, 45 }; int z = pick(7), a = 3 + pick(28), b, far = pick(60) * 4; do b = 3 + pick(28); while (b == a); int d = pick(4) ? 3 + pick(28) : b; if (d == a && z < 4) d = b;
+		prog[np++] = 14u << 26 | a << 21 | 1 << 16; if (pick(2)) { prog[np++] = 14u << 26 | b << 21 | far; prog[np++] = rr(x[z], d, a, b, 0); } else prog[np++] = (u32)o[z] << 26 | d << 21 | a << 16 | far;
+	}
+	int n = 4 + pick(40); int loop = pick(3) ? -1 : (int)pick(n); int at = 0;
 	for (int i = 0; i < n && np < 60; i++) {
 		if (i == loop) { at = np; }
 		if (!pick(7) && np < 50) { int o = pick(2) ? 12 : 4; prog[np++] = 16u << 26 | o << 21 | (pick(8) * 4 + pick(3)) << 16 | (2 + pick(4)) * 4; }

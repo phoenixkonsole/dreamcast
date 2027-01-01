@@ -28,9 +28,10 @@ MOST = 200                                      # programs in the menu, see game
 CARD = 600 << 20                                # most for an SD card
 LARGE = 640 << 20                               # images above this are put together anew, without the gaps
 MEMORY = 24 << 20
+PATH_AT = 0x80001800                            # behind the handlers of the exceptions, before the system's own values
 SOURCES = {".c", ".h", ".o", ".a", ".s", ".d", ".cpp", ".hpp", ".map", ".git", ".bak"}    # what programs never read
 ENDINGS = (".dol", ".elf", ".zip", ".iso", ".gcm")
-OTHERS = ENDINGS + (".gdi", ".cdi", ".7z", ".rar", ".gz", ".xz", ".wad", ".exe")
+OTHERS = (".dol", ".elf", ".gdi", ".cdi", ".7z", ".rar", ".tar.gz", ".tar.xz", ".exe")
 
 
 class Program(NamedTuple):
@@ -81,6 +82,24 @@ def elf_to_dol(data: bytes) -> bytes | None:
     return made if is_dol(made, len(made)) else None
 
 
+def with_path(data: bytes, name: str) -> bytes:
+    """Tells a program where on the card it is, as the loaders for homebrew do: many look for their files beside themselves. The
+    library libogc leaves a place for it behind its first instruction; the text goes into memory that nobody uses"""
+    parts, start = _parts(data)
+    at = next((at + start - to for at, to, n in parts if to <= start < to + n - 32), 0)
+    if data[at + 4:at + 8] != b"_arg" or data[at + 8:at + 12] != bytes(4):
+        return data
+    w, text = list(struct.unpack(">64I", data[:256])), b"sd:/" + name.encode("utf-8") + b"\0\0"
+    free = next((i for i in range(7, 18) if not w[36 + i]), None)
+    if free is None or len(text) > 1024:
+        return data
+    data = bytearray(data + bytes(-len(data) % 32))
+    struct.pack_into(">4sII", data, at + 8, b"_arg", PATH_AT, len(text) - 1)
+    w[free], w[18 + free], w[36 + free] = len(data), PATH_AT, len(text) + 31 & ~31
+    data[:256] = struct.pack(">64I", *w)
+    return bytes(data) + text + bytes(-len(text) % 32)
+
+
 def _clean(text: str) -> str:
     text = re.sub(r"[_\s]+", " ", text).strip().replace("|", "/")
     return text.encode("latin-1", "replace").decode("latin-1")[:40] or "?"
@@ -122,7 +141,7 @@ def _look(path: str) -> list[Program]:
                         if i.filename.lower().endswith((".dol", ".elf")):
                             with z.open(i) as f:
                                 if _fits(i.filename, f, i.file_size):
-                                    found.append(Program(path, i.filename, _title(i.filename, _title(path)), "zip"))
+                                    found.append(Program(path, i.filename, _title(i.filename, os.path.basename(os.path.dirname(i.filename)) or _title(path)), "zip"))
         elif low.endswith((".iso", ".gcm")):
             if is_disc(path):
                 found.append(Program(path, "", _title(path, above), "iso"))
@@ -167,6 +186,22 @@ def _wanted(name: str) -> bool:
     parts = name.lower().split("/")
     return all(p not in ("..", "") and not p.startswith(".") for p in parts) and os.path.splitext(parts[-1])[1] not in SOURCES \
         and not name.lower().endswith(OTHERS) and max(map(len, parts)) < 200 and not re.search(r'[\x00-\x1f"*:<>?\\|]', name)
+
+
+def _data(path: str, name: str) -> bool:
+    """not a disc or a program of its own, but something the program reads: some keep all they have in a data.iso"""
+    low = name.lower()
+    if low.endswith((".iso", ".gcm")):
+        return not is_disc(path)
+    if low.endswith(".zip"):
+        if not zipfile.is_zipfile(path):
+            return True
+        with zipfile.ZipFile(path) as z:
+            return not any(n.lower().endswith(ENDINGS) for n in z.namelist())
+    if low.endswith(".wad"):                    # of Doom, not of the Wii
+        with open(path, "rb") as f:
+            return f.read(4) in (b"IWAD", b"PWAD")
+    return True
 
 
 def pack_disc(path: str, target: str, check=lambda: None):
@@ -229,7 +264,7 @@ def collect(program: Program, work: str, source: str, alone: bool, check=lambda:
     own, size = os.path.join(work, "program"), 0
     if program.kind == "zip":
         with zipfile.ZipFile(program.path) as z:
-            data = z.read(program.member)
+            data, name = z.read(program.member), program.member
             for n, i in enumerate(z.infolist()):
                 if i.is_dir() or not _wanted(i.filename):
                     continue
@@ -239,27 +274,31 @@ def collect(program: Program, work: str, source: str, alone: bool, check=lambda:
                 to = os.path.join(work, "%05d" % n)
                 with z.open(i) as f, open(to, "wb") as o:
                     shutil.copyfileobj(f, o, 1 << 20)
-                files[i.filename] = to
+                if _data(to, i.filename):
+                    files[i.filename] = to
     else:
         with open(program.path, "rb") as f:
             data = f.read()
-        base = None
+        base, name = None, ""
         if not alone:
             way = os.path.relpath(os.path.abspath(program.path), os.path.abspath(source)).split(os.sep)
             base = os.path.join(source, way[0]) if len(way) > 1 and len(programs(source)) > 1 else source if len(programs(source)) == 1 else None
+        if base:
+            name = os.path.relpath(os.path.abspath(program.path), os.path.abspath(base)).replace(os.sep, "/")
         for folder, folders, names in os.walk(base) if base else ():
             folders[:] = sorted(f for f in folders if not f.startswith("."))
             for n in sorted(names):
                 full = os.path.join(folder, n)
-                name = os.path.relpath(full, base).replace(os.sep, "/")
-                if not _wanted(name):
+                own_name = os.path.relpath(full, base).replace(os.sep, "/")
+                if not _wanted(own_name) or not _data(full, own_name):
                     continue
                 size += os.path.getsize(full)
-                files[name] = full
+                files[own_name] = full
                 if len(files) > 5000 or size > CARD:
                     raise DataError(tr("There are too many files beside {}. Put the program into a folder of its own.", program.title))
     with open(own, "wb") as o:
-        o.write(elf_to_dol(data) or data)
+        data = elf_to_dol(data) or data
+        o.write(with_path(data, name) if files else data)
     parts = {"MAIN.DOL": own}
     if files:
         parts["SD.IMG"] = os.path.join(work, "card")

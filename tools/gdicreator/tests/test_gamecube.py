@@ -222,3 +222,25 @@ def test_limits(tmp_path, monkeypatch):
     assert len(made) == 1 and any("room for 3" in s for s in said) and any("too large" in s for s in said)
     with pytest.raises(build.DataError, match="too large"):
         gamecube.build(str(tmp_path), str(tmp_path / "out"), ["cdi"], line=said.append)
+
+
+def test_what_belongs_to_a_program(tmp_path):
+    """a program learns its own place on the card, and keeps images which are its data"""
+    library = bytearray(dol(6))
+    library[256:264] = b"\x48\0\0\x1c_arg"
+    library[264:288] = bytes(24)
+    with zipfile.ZipFile(tmp_path / "x.zip", "w") as z:
+        z.writestr("apps/Bird Watch/default.dol", bytes(library))
+        z.writestr("apps/Bird Watch/data.iso", b"not a disc of the GameCube")
+        z.writestr("apps/Bird Watch/doom.wad", b"IWAD1234")
+        z.writestr("apps/Bird Watch/channel.wad", b"\0\0\0\x20Is\0\0")
+        z.writestr("apps/Bird Watch/game.iso", disc_image(5, {}))
+    assert gamecube.list_maps(str(tmp_path)) == ["GameCube/Bird Watch"]
+    files = disc(gamecube.build(str(tmp_path), str(tmp_path / "out"), ["gdi"], line=lambda s: None)[0])
+    assert sorted(read_card(files["G001/SD.IMG"][1])) == ["apps/Bird Watch/data.iso", "apps/Bird Watch/doom.wad"]
+    made = files["G001/MAIN.DOL"][1]
+    assert gamecube.is_dol(made[:256], len(made)) and made[260:264] == b"_arg"
+    magic, at, size = struct.unpack_from(">4sII", made, 264)
+    place, to, n = next(p for p in gamecube._parts(made[:256])[0] if p[1] == at)
+    assert magic == b"_arg" and made[place:place + size] == b"sd:/apps/Bird Watch/default.dol\0" and n >= size
+    assert gamecube.with_path(dol(1), "a.dol") == dol(1) and gamecube.with_path(made, "b.dol") == made

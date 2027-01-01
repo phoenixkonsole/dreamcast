@@ -19,6 +19,9 @@ void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
 #endif
 static int verbose; static FILE *sound; static u64 peak;
+const u8 *font_glyph(int c) {                       /* FONT: a file with 36 bytes for each character from 32 to 255 */
+	static u8 f[224][36]; static int got = -1; if (got < 0) { FILE *i = getenv("FONT") ? fopen(getenv("FONT"), "rb") : 0; got = i && fread(f, sizeof f, 1, i) == 1; if (i) fclose(i); } return got && c >= 32 && c < 256 ? f[c - 32] : 0;
+}
 void gc_text(const char *t, int n) { fwrite(t, 1, n, stdout); fflush(stdout); }
 int voice_start(u32 a, u32 n, int k, int l, u32 h, int x, int y) { (void)a; (void)n; (void)k; (void)l; (void)h; (void)x; (void)y; return -1; } void voice_change(int v, u32 h, int l, int r) { (void)v; (void)h; (void)l; (void)r; } void voice_stop(int v) { (void)v; } void voice_on(int v) { (void)v; }
 int ram_there(u32 a) { (void)a; return 1; }

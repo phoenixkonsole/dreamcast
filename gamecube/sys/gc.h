@@ -87,6 +87,7 @@ enum { PAD_LEFT = 1, PAD_RIGHT = 2, PAD_DOWN = 4, PAD_UP = 8, PAD_Z = 16, PAD_R 
 extern struct Vi { u32 frames; u32 xfb, xfb2; int pal, lines, width, stride, interlaced, black; } vi;
 extern u8 sram[64]; extern int sram_dirty;
 extern u8 *card[2]; extern u32 card_size[2]; extern int card_dirty[2];        /* memory cards, if there are any */
+u8 font_rom(u32 at); const u8 *font_glyph(int c);     /* 12x24 points, a bit each, or 0 */
 extern u32 sd_blocks; extern int sd_slots; extern int (*sd_read)(u32 block, u8 *to), (*sd_write)(u32 block, const u8 *from); void sd_select(void); u8 sd_byte(int write, u8 v);
 extern u32 gc_time;                                 /* seconds since 2000 */
 void gc_text(const char *t, int n);                 /* what the program writes for a developer */

@@ -81,6 +81,7 @@ static u8 chip_byte(Exi *e, int write, u8 v) {
 	if (cmd == 0x20000000) { u32 t = gc_time + (u32)(NOW() / CLOCK); if (!write && n < 4) return t >> (24 - n * 8); return 0; }
 	if (cmd >= 0x20000100 && cmd < 0x20001100) { int at = (e->cmd >> 6 & 63) - 4 + n; at = ((cmd - 0x20000100) >> 6) + n; if (at < 0 || at > 63) return 0; if (write) { sram[at] = v; sram_dirty = 1; } return sram[at]; }
 	if (cmd == 0x20010000) { if (write && v) { uart[uart_n++] = v == '\r' ? '\n' : v; if (v == '\r' || v == '\n' || uart_n == sizeof uart) { gc_text(uart, uart_n); uart_n = 0; } } return 0; }
+	if (!write && cmd < 0x20000000) return font_rom((e->cmd >> 6) + n);
 	return 0;
 }
 static u8 card_byte(int c, Exi *e, int write, u8 v) {       /* a byte goes one way or the other */

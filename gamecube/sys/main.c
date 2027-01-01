@@ -39,6 +39,7 @@ static void stopped(const char *b) {
 	for (;;) { for (int i = 0; i < 2; i++) video_text(8, 200 + i * 28, WHITE, l[i]); video_again(); vid_waitvbl(); }
 }
 void fatal(const char *f, ...) { static char b[120]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); stopped(b); __builtin_unreachable(); }
+const u8 *font_glyph(int c) { return bfont_find_char(c); }
 void gc_text(const char *s, int n) {                /* what the program says */
 #if defined STATS || defined TTY
 	fwrite(s, 1, n, stdout);
