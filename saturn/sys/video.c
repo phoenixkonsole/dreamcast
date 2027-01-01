@@ -379,29 +379,44 @@ static void send_colors(void) {
 }
 #define HAS_ZERO(v) (((v) - 0x01010101) & ~(v) & 0x80808080)
 /* a square of numbers into dots */
+/* two lines at once: a word of the texture is two dots of one and those below them. hole is not 0 when a dot is number 0 */
+#define HOLE(v) __asm__("cmp/str %2,%1\n\trotcl %0" : "+r"(hole) : "r"(v), "r"(0) : "t")
+#define SWAP_ODD(p, q) { const u32 t_ = ((p) >> 8 ^ (q)) & 0x00FF00FF; (q) ^= t_; (p) ^= t_ << 8; }      /* p: dots 0 and 2 of both, q: 1 and 3 */
+#define LOWER(p, q) ((p) & 0xFFFF | (q) << 16)
+#define UPPER(p, q) ((p) >> 16 | (q) & 0xFFFF0000)
 static int make_numbers(const Layer *l, u32 base, u32 pitch, int flip, int sub) {
-	const u8 *v = Vdp2Ram; u8 *to = (u8 *)dots;
-	static u32 b[16]; u32 any = 0, hole = 0;
+	const u8 *v = Vdp2Ram; u32 *o = (u32 *)dots, hole = 0, any = 0; const int fx = flip & 1;
 	video_stats.cells++;
-	if (l->i.colornumber) for (int y = 0; y < 16; y += 2, base += pitch) { const u32 *s = (const u32 *)(v + (base & 0x7FFF8)); any |= b[y] = s[0]; any |= b[y + 1] = s[1]; }
-	else for (int y = 0; y < 16; y += 2, base += pitch) {
-		const u32 s = *(const u32 *)(v + (base & 0x7FFFC)), p = s & 0xFFFF, q = s >> 16;       /* two dots in each byte, the upper half is first */
-		any |= b[y] = (p >> 4 & 15) | (p & 15) << 8 | (p & 0xF000) << 4 | (p & 0x0F00) << 16;
-		any |= b[y + 1] = (q >> 4 & 15) | (q & 15) << 8 | (q & 0xF000) << 4 | (q & 0x0F00) << 16;
+	if (flip & 2) base += 7 * pitch, pitch = -pitch;
+	if (l->i.colornumber) {
+		for (int k = 0; k < 4; k++, base += 2 * pitch) {
+			const u32 *s = (const u32 *)(v + (base & 0x7FFF8)), *t = (const u32 *)(v + ((base + pitch) & 0x7FFF8));
+			u32 a = s[fx], b = t[fx], c = s[!fx], d = t[!fx]; any |= a | b | c | d;
+			HOLE(a); HOLE(b); HOLE(c); HOLE(d);
+			if (fx) a = __builtin_bswap32(a), b = __builtin_bswap32(b), c = __builtin_bswap32(c), d = __builtin_bswap32(d);
+			SWAP_ODD(a, b) SWAP_ODD(c, d)
+			u32 *w = o + ((k & 2) << 1 | (k & 1)); w[0] = LOWER(a, b); w[2] = UPPER(a, b); w[8] = LOWER(c, d); w[10] = UPPER(c, d);
+		}
+	} else {
+		u32 line[8], at = base;
+		for (int y = 0; y < 8; y += 2, at += 2 * pitch) any |= (line[y] = *(const u32 *)(v + (at & 0x7FFFC))) | (line[y + 1] = *(const u32 *)(v + ((at + pitch) & 0x7FFFC)));
+		const u32 with = sub * 0x01010101u, four = 0x0F0F0F0F;
+		if (any) for (int k = 0; k < 4; k++) {
+			u32 a = line[2 * k], b = line[2 * k + 1]; if (fx) a = __builtin_bswap32(a), b = __builtin_bswap32(b);
+			u32 c = a & four, d = b & four; a = a >> 4 & four; b = b >> 4 & four;      /* in a byte the upper half is first */
+			HOLE(a); HOLE(b); HOLE(c); HOLE(d);
+			if (fx) { u32 e = a; a = c; c = e; e = b; b = d; d = e; }
+			SWAP_ODD(a, b) SWAP_ODD(c, d)
+			u32 *w = o + ((k & 2) << 1 | (k & 1)); w[0] = LOWER(a, c) | with; w[2] = LOWER(b, d) | with; w[8] = UPPER(a, c) | with; w[10] = UPPER(b, d) | with;
+		}
 	}
-	if (!any) { memset(to, sub, 64); return l->i.transparencyenable ? 0 : 2; }
-	/* four dots at once: two of a line and those below them are a word of the texture */
-	const int fy = flip & 2 ? 14 : 0, fx = flip & 1; const u32 with = sub * 0x01010101u; u32 *o = (u32 *)dots;
-	for (int h = 0; h < 2; h++) for (int y = 0; y < 16; y += 4) {
-		u32 p = b[(y ^ fy) + (h ^ fx)], q = b[((y + 2) ^ fy) + (h ^ fx)];
-		hole |= HAS_ZERO(p) | HAS_ZERO(q);
-		if (fx) p = __builtin_bswap32(p), q = __builtin_bswap32(q);
-		u32 *w = o + (h << 3 | (y & 8) >> 1 | (y & 4) >> 2);
-		w[0] = (p & 0xFF) | (p & 0xFF00) << 8 | (q & 0xFF) << 8 | (q & 0xFF00) << 16 | with; p >>= 16; q >>= 16;
-		w[2] = p & 0xFF | (p & 0xFF00) << 8 | (q & 0xFF) << 8 | (q & 0xFF00) << 16 | with;
-	}
+	if (!any) { memset(dots, sub, 64); return l->i.transparencyenable ? 0 : 2; }
 	return !hole || !l->i.transparencyenable ? 2 : 1;
 }
+#undef HOLE
+#undef SWAP_ODD
+#undef LOWER
+#undef UPPER
 static u32 format_for(const Layer *l) { return l->i.colornumber | l->i.coloroffset << 4 | l->i.isbitmap << 16 | l->i.supplementdata << 17; }
 static int numbers_for(const Layer *l, const Ring *g) {
 	if (l->i.colornumber > 1 || (l->cc && l->i.specialcolormode == 3)) return 0;
