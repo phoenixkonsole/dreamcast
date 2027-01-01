@@ -14,8 +14,8 @@
 #include "../sys/nv2a.h"
 #include "../sys/draw.h"
 #ifndef FLAT
-#include <sys/mman.h>
-#include "../sys/jit.h"
+#include "../tests/platform.h"
+#include <sys/time.h>
 #endif
 u8 *mem; int verbose; void krnl_set_time(u64 t); void gpu_tick(void); int gpu_open(void); void gpu_finish(void); u32 nv_screen(void);
 
@@ -86,8 +86,14 @@ static void save(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return
 /* ---- the rest of the platform */
 void die(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); fputc('\n', stderr); exit(3); }
 void say(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); }
-static u64 skipped; static int mips = 200;
+static u64 skipped;
+#ifdef FLAT
+static int mips = 200;
 u64 now_us(void) { return (x86_steps + skipped) / mips; } void idle_us(u32 us) { skipped += (u64)us * mips; }
+#else
+static int mips = 20;                               /* percent: qemu is slower than a console, so the time of the program goes slower, too */
+u64 now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); static u64 first; u64 n = t.tv_sec * 1000000ull + t.tv_nsec / 1000; if (!first) first = n; return (n - first) * mips / 100 + skipped; } void idle_us(u32 us) { skipped += us; }
+#endif
 void mem_zero(u32 a, u32 n) { memset(GP(a), 0, n); } void mem_free(u32 a, u32 n) { (void)a; (void)n; } void mem_rom(u32 a, u32 n, u64 at) { (void)a; (void)n; (void)at; }
 static u8 *image; static u64 image_size; static FILE *image_file;
 int disc_read(u64 at, void *to, u32 n) { if (image_file) { memset(to, 0, n); if (at >= image_size) return -1; return fseeko(image_file, at, SEEK_SET) || !fread(to, 1, n, image_file); } if (at + n > image_size) { memset(to, 0, n); if (at >= image_size) return -1; n = image_size - at; } memcpy(to, image + at, n); return 0; }
@@ -137,6 +143,8 @@ int host_stop;
 #else
 int host_stop;
 void cpu_forget(u32 a, u32 n) { jit_forget(a, n); }
+static void alarm_(int s) { (void)s; cpu.look = 1; }
+void cpu_go(void) { frame(); if (now_us() >= until) host_stop = 1; cpu.look = host_stop; jit_go(); }
 #endif
 /* a single program gets a disc around it */
 static void put32(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
@@ -149,12 +157,17 @@ int main(int argc, char **argv) {
 #ifdef FLAT
 	mem = calloc(1, MASK + 1 + 65536);
 #else
-	if (jit_start()) die("no memory");
+	if (mmap((void *)0, RAM_SIZE, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)0 || !jit_start(4 << 20)) die("no memory"); catch_faults();
+	{ struct sigaction a = { .sa_handler = alarm_, .sa_flags = SA_RESTART }; sigaction(SIGALRM, &a, NULL); struct itimerval t = { { 0, 5000 }, { 0, 5000 } }; setitimer(ITIMER_REAL, &t, NULL); }
 #endif
 	if (fs_init()) die("no disc of the Xbox"); pad[0].there = 1; krnl_set_time(0x01C9A7C5A3D6E000ull); until = secs * 1e6;
 	struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); int r = 0; snprintf(krnl_next, sizeof krnl_next, "\\Device\\CdRom0\\default.xbe");
 	do { char p[520]; strcpy(p, krnl_next); if (krnl_start(p)) die("%s does not start", p); next_pic = now_us() + 16667; r = krnl_run(); } while (r == 1);
 	clock_gettime(CLOCK_MONOTONIC, &t1); double s = t1.tv_sec - t0.tv_sec + (t1.tv_nsec - t0.tv_nsec) * 1e-9;
 	say("%s: %s after %.2f s of the Xbox (%.1f s here), %.1f M instructions, %d pictures, %u draws, %u corners, %u triangles, %u textures, %u samples of sound (peak %d), eip %08x\n", krnl_title, r < 0 ? "stopped" : host_stop ? "still running" : "ended", now_us() / 1e6, s, x86_steps / 1e6, scenes, nv_stats.draws, nv_stats.verts, nv_stats.tris, nv_stats.textures, sounds, peak, cpu.eip);
+#ifndef FLAT
+	say("recompiler: %u blocks, %u bytes, %u flushes, %u faults, %u odd, %u looked up, %u by the interpreter\n", jit_stats.blocks, jit_stats.bytes, jit_stats.flushes, jit_stats.faults, jit_stats.odd, jit_stats.found, jit_stats.steps);
+	for (int k = 0; k < 24; k++) { int b = 0; for (int i = 0; i < 512; i++) if (jit_stats.by_op[i] > jit_stats.by_op[b]) b = i; if (!jit_stats.by_op[b]) break; say("%s%02x: %u%s", b > 255 ? "0f " : "", b & 255, jit_stats.by_op[b], k % 8 == 7 ? "\n" : ", "); jit_stats.by_op[b] = 0; } say("\n");
+#endif
 	if (memory) { FILE *o = fopen(memory, "wb"); fwrite(GP(0), 1, RAM_SIZE, o); fclose(o); } return r < 0 ? 4 : 0;
 }

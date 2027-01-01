@@ -185,8 +185,9 @@ S(jit_hle_asm):
 S(jit_load):
 	tst #3,r0
 	bf 1f
+	mov.l @r0,r0             /* never in a delay slot, it may fail */
 	rts
-	mov.l @r0,r0
+	nop
 1:	mov.b @r0+,r1
 	mov.b @r0+,r2
 	extu.b r1,r1
@@ -207,8 +208,9 @@ S(jit_load):
 S(jit_store):
 	tst #3,r0
 	bf 1f
-	rts
 	mov.l r1,@r0
+	rts
+	nop
 1:	mov.b r1,@r0
 	mov r1,r2
 	shlr8 r2
@@ -219,8 +221,39 @@ S(jit_store):
 	mov.b r2,@r0
 	shlr8 r2
 	add #1,r0
-	rts
 	mov.b r2,@r0
+	rts
+	nop
+/* the same with 16 bits; what was read gets its sign */
+	.globl S(jit_end), S(jit_load2), S(jit_store2)
+	.align 2
+S(jit_load2):
+	tst #1,r0
+	bf 1f
+	mov.w @r0,r0
+	rts
+	nop
+1:	mov.b @r0+,r1
+	mov.b @r0,r0
+	extu.b r1,r1
+	shll8 r0
+	rts
+	or r1,r0
+	.align 2
+S(jit_store2):
+	tst #1,r0
+	bf 1f
+	mov.w r1,@r0
+	rts
+	nop
+1:	mov.b r1,@r0
+	mov r1,r2
+	shlr8 r2
+	add #1,r0
+	mov.b r2,@r0
+	rts
+	nop
+S(jit_end):
 
 	.align 2
 a_cpu: .long S(cpu)

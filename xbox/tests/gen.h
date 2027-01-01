@@ -4,17 +4,17 @@
 static u64 seed_ = 1; static u32 rnd(void) { seed_ = seed_ * 6364136223846793005ull + 1442695040888963407ull; return seed_ >> 32; }
 static u8 *at_; static void b1(u32 v) { *at_++ = v; } static void b4(u32 v) { memcpy(at_, &v, 4); at_ += 4; }
 static u32 gen_undefined;                           /* flags that a real processor leaves undefined */
-static int gen_shapes = 1;                          /* other ways to an address than a plain one */
+static int gen_align = 1; static int gen_shapes = 1;                          /* other ways to an address than a plain one */
 /* an operand: a register, or memory. With shapes the registers EBX and ECX have to hold small numbers */
 static void operand(int reg, int registers, int align) {
 	u32 r = rnd();
 	if (registers && r & 1) { int m = rnd() & 7; if (registers == 1) while (m == ESP) m = rnd() & 7; b1(0xC0 | reg << 3 | m); return; }
-	u32 a = DATA + 256 + (rnd() & 255 & ~(align - 1));
+	if (align < gen_align) align = gen_align; 	u32 a = DATA + 256 + (rnd() & 255 & ~(align - 1));
 	if (!gen_shapes || r & 2) { b1(reg << 3 | 5); b4(a); }
 	else if (r & 4) { b1(0x80 | reg << 3 | EBX); b4(a); } else { b1(0x84 | reg << 3); b1((r >> 8 & 1) << 6 | ECX << 3 | EBX); b4(a); }
 }
-static const u32 nice[] = { 0, 1, 2, 31, 32, 127, 128, 255, 256, 32767, 32768, 65535, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFF80, 0xFFFF8000, 0x12345678 };
-static u32 number(void) { u32 r = rnd(); return r & 3 ? rnd() : nice[(r >> 8) % 18]; }
+static const u32 nice_[] = { 0, 1, 2, 31, 32, 127, 128, 255, 256, 32767, 32768, 65535, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0xFFFFFF80, 0xFFFF8000, 0x12345678 };
+static u32 number(void) { u32 r = rnd(); return r & 3 ? rnd() : nice_[(r >> 8) % 18]; }
 static void gen_int(void) {
 	int w, r; u32 k; gen_undefined = 0;
 #define REGN(v) do { v = rnd() & 7; } while (v == ESP)

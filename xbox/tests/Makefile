@@ -6,3 +6,17 @@ $(O)/fuzz: Makefile fuzz.c gen.h ../sys/x86.c ../sys/x.h
 	@mkdir -p $(O)
 	i686-linux-gnu-gcc $(F) -msse2 -mfpmath=sse -fno-pic -no-pie -DFLAT -static -o $@ fuzz.c ../sys/x86.c -lm
 .PHONY: fuzz
+SH := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused
+jit: $(O)/jit-sh4
+$(O)/jit-sh4: $(addprefix $(O)/sh4/,jittest.o jit.o jit_asm.o x86.o)
+	sh4-linux-gnu-gcc -static -Wl,-Ttext-segment=0x20000000 -o $@ $^ -lm
+$(O)/sh4/jittest.o: jit.c gen.h platform.h ../sys/x.h ../sys/jit.h Makefile
+	@mkdir -p $(O)/sh4
+	sh4-linux-gnu-gcc $(SH) -c $< -o $@
+$(O)/sh4/%.o: ../sys/%.c ../sys/x.h ../sys/jit.h Makefile
+	@mkdir -p $(O)/sh4
+	sh4-linux-gnu-gcc $(SH) -c $< -o $@
+$(O)/sh4/%.o: ../sys/%.S ../sys/jit.h Makefile
+	@mkdir -p $(O)/sh4
+	sh4-linux-gnu-gcc -c $< -o $@
+.PHONY: jit

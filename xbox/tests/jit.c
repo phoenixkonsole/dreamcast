@@ -1,0 +1,52 @@
+/* The recompiler against the interpreter: random pieces of program, all registers, flags and memory.    (c) 2026 Pascal Papara. GPL v3 or later.
+ *   make -C xbox/tests jit && qemu-sh4 build/xbox/jit-sh4 [pieces] [start] [1: show the piece] */
+#include "platform.h"
+#include "gen.h"
+int verbose; static u32 io_sum; u32 io_read(u32 a, int n) { io_sum = io_sum * 31 + a + n; return (a * 0x01234567 + n) & (n == 4 ? ~0u : (1u << n * 8) - 1); } void io_write(u32 a, u32 v, int n) { io_sum = io_sum * 31 + a + n + (n == 4 ? v : v & ((1u << n * 8) - 1)); }
+u64 rdtsc_(void) { return 0; } void hle(u32 a) { cpu.look = 1; cpu.eip = a; }
+void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); } void die(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); exit(3); }
+static void stack_op(void) {
+	u32 k = rnd() % 14, r; REGN(r);
+	switch (k) { case 0: case 1: case 2: b1(0x50 | r); break; case 3: case 4: b1(0x58 | r); break; case 5: b1(0x8B); b1(0x44 | r << 3); b1(0x24); b1(rnd() & 60); break; case 6: b1(0x89); b1(0x44 | r << 3); b1(0x24); b1(rnd() & 60); break;
+	case 7: b1(0x8B); b1(0xEC); b1(0x8B); b1(0x45 | r << 3); b1(rnd() & 124); break; case 8: b1(0x6A); b1(rnd()); break; case 9: b1(0x68); b4(rnd()); break; case 10: b1(0x8D); b1(0x44 | r << 3); b1(0x24); b1(rnd()); break; case 11: b1(0x83); b1(0xC4 | (rnd() & 1) * 0x28); b1(rnd() & 28); break;
+	case 12: b1(0xFF); b1(0x74); b1(0x24); b1(rnd() & 60); break; case 13: b1(0x8D); b1(0x6C); b1(0x24); b1(rnd() & 60); b1(0xC9); break; }
+}
+static void shaped(int align) {                     /* an address made of registers, here with a known value */
+	u32 a = DATA + 256 + (rnd() & 255 & ~(align - 1)), i = rnd() & 15, s = rnd() & 3, way = rnd() % 5, r; if (rnd() & 1) a |= 0x80000000; if (!(rnd() & 15)) a = 0xFD000000 + (rnd() & 0xFFFC);
+	do r = rnd() & 7; while (r == ESP || r == EBX || r == ECX || r == ESI || r == EDI); static const u8 ops[] = { 0x03, 0x8B, 0x89, 0x39, 0x3B, 0x85, 0x01, 0x2B, 0x23, 0x31, 0x88, 0x8A, 0x3A, 0x38, 0xFF, 0x83, 0xC7, 0x1B };
+	s32 d = way == 4 ? (s32)rnd() : (s32)(rnd() & 127) - 64; if (way == 1) d &= ~3; b1(0xBB); b4(a - d - (way >= 3 ? i << s : 0)); if (way >= 3) { b1(0xB9); b4(i); }
+	int rep = 1 + (rnd() & 1); while (rep--) {
+		int op = ops[rnd() % sizeof ops], g = op == 0xFF ? rnd() & 1 : op == 0x83 ? rnd() & 7 : op == 0xC7 ? 0 : r;
+		if (way == 2 && op != 0x83 && op != 0xC7) { b1(0x0F); op = 0xB6 | (rnd() & 9); g = r; } b1(op);
+		if (way < 3) { b1(0x80 | g << 3 | EBX); b4(d); } else { b1(0x84 | g << 3); b1(s << 6 | ECX << 3 | EBX); b4(d); } if (op == 0x83) b1(rnd()); if (op == 0xC7) b4(rnd());
+	}
+	if (!(rnd() & 3)) { b1(0xBE); b4(DATA + 256 + (rnd() & 255 & ~(align - 1))); b1(0xBF); b4(DATA + 600 + (rnd() & 255 & ~(align - 1))); static const u8 q[] = { 0xA4, 0xA5, 0xAA, 0xAB, 0xAC, 0xAD }; for (int k = rnd() & 3; k >= 0; k--) b1(q[rnd() % 6]); if (rnd() & 1) { b1(0xB9); b4(rnd() & 31); b1(0xF3); b1(q[rnd() & 3]); } }
+}
+int main(int n, char **v) {
+	long many = n > 1 ? atol(v[1]) : 20000, start = n > 2 ? atol(v[2]) : 1, bad = 0; int show = n > 3; static u8 before[65536], after[65536];
+	if (mmap((void *)DATA, 0x20000, 3, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != (void *)DATA) die("no memory");
+	catch_faults(); if (!jit_start(4 << 20)) die("no space"); u32 sum = 0; static u32 missed;
+	for (long t = start; t < start + many && bad < 10; t++) {
+		seed_ = t * 7919; rnd(); rnd(); jit_all_flags = rnd() & 1; jit_all_odd = !(rnd() & 3); gen_shapes = 0; gen_align = rnd() & 7 ? 4 : 1;
+		u32 from = CODE + (rnd() & 0xFF0); at_ = (u8 *)from; int len = 1 + rnd() % 20; u8 *hole[4]; int holes = 0, undefined = 0; u32 loop = 0;
+		if (!(rnd() & 3)) { b1(0x68); b4(1 + rnd() % 5); loop = (u32)at_; }
+		for (int i = 0; i < len; i++) {
+			u32 k = rnd() % 16; if (loop) { if (k < 3) k = 9; }
+			if (k < 2) stack_op(); else if (k < 5) shaped(gen_align); else if (k == 5 && holes < 4) { if (rnd() & 1) { b1(0x70 | (rnd() & 15)); b1(0); } else { b1(0x0F); b1(0x80 | (rnd() & 15)); b4(0); } hole[holes++] = at_; }
+			else { u8 *q = at_; gen_int(); int o = q[0] == 0x66 ? q[1] : q[0], m = q[0] == 0x66 ? q[2] : q[1]; if (((o & 0xFE) == 0xF6 && (m & 0x30) == 0x30)) at_ = q; }      /* no division: it may trap */
+			while (holes && !(rnd() & 3)) { u8 *h = hole[--holes]; if (h[-6] == 0x0F && !h[-1] && !h[-2] && !h[-3] && !h[-4]) *(u32a *)(h - 4) = at_ - h; else { if (at_ - h > 127) { holes++; break; } h[-1] = at_ - h; } }
+		}
+		while (holes) { u8 *h = hole[--holes]; if (h[-6] == 0x0F && !h[-1] && !h[-2] && !h[-3] && !h[-4]) *(u32a *)(h - 4) = at_ - h; else if (at_ - h <= 127) h[-1] = at_ - h; }
+		if (loop) { b1(0xFF); b1(0x0C); b1(0x24); b1(0x0F); b1(0x85); u32 d = loop - (u32)at_ - 4; b4(d); }
+		b1(0xE9); u32 d = HLE(1) - (u32)at_ - 4; b4(d);
+		for (int i = 0; i < 8; i++) cpu.r[i] = number(); cpu.r[ESP] = DATA + 4096; for (int i = 0; i < 65536; i += 4) *(u32 *)(DATA + i) = number(); memcpy(before, (void *)DATA, 65536);
+		cpu.flags = (rnd() & 0x8D5) | 0x202; cpu.fl = 0; cpu.fa = cpu.fb = cpu.fr = 0; cpu.look = 0; x86_bad = 0; cpu.eip = from; Cpu was = cpu;
+		if (show) { FILE *f = fopen(v[3], "wb"); fwrite((void *)from, 1, (u32)at_ - from, f); fclose(f); printf("from %08x\n", from); }
+		io_sum = 0; int steps = 0; skip_on = 1; if (sigsetjmp(skip, 1)) { skip_on = 0; missed++; continue; } while (!IS_HLE(cpu.eip) && !x86_bad && ++steps < 20000) x86_step(); skip_on = 0; u32 w = x86_bad, io1 = io_sum; flags_sync(); Cpu right = cpu; memcpy(after, (void *)DATA, 65536);
+		if (w || steps >= 20000) { missed++; continue; } memcpy((void *)DATA, before, 65536); cpu = was; io_sum = 0; jit_forget(CODE, 8192);
+		for (int again = 0; again < 2; again++) { jit_go(); flags_sync(); if (again == 0 && !(rnd() & 3)) { memcpy((void *)DATA, before, 65536); cpu = was; io_sum = 0; } else break; }
+		int wrong = 0; for (int i = 0; i < 8; i++) if (cpu.r[i] != right.r[i]) wrong |= 1; if (jit_all_flags && (cpu.flags ^ right.flags) & 0x8D5) wrong |= 2; if (memcmp(after, (void *)DATA, 65536)) wrong |= 4; if (io1 != io_sum) wrong |= 8; if (cpu.eip != right.eip) wrong |= 16; sum++;
+		if (wrong) { bad++; printf("piece %ld (%d bytes): wrong %d\n", t, (int)((u32)at_ - from), wrong); for (int i = 0; i < 8; i++) if (cpu.r[i] != right.r[i]) printf("  r%d %08x, should be %08x\n", i, cpu.r[i], right.r[i]); if (wrong & 2) printf("  flags %03x, should be %03x\n", cpu.flags & 0x8D5, right.flags & 0x8D5); for (int i = 0; i < 65536; i++) if (after[i] != *(u8 *)(DATA + i)) { printf("  memory %x\n", i); break; } }
+	}
+	printf("%u pieces, %u left out, %ld wrong; %u blocks, %u bytes, %u faults, %u odd, %u by the interpreter\n", sum, missed, bad, jit_stats.blocks, jit_stats.bytes, jit_stats.faults, jit_stats.odd, jit_stats.steps); return bad != 0;
+}
