@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the files of your own copy of Sonic Heroes for the PC into files for the Dreamcast.
 
-  convert.py GAME OUTPUT [--levels s01,s02] [--limit 256] [--no-music] [--no-sounds]
+  convert.py GAME OUTPUT [--levels s01,s02] [--limit 256] [--no-music] [--no-sounds] [--language e]
 
 GAME: the installer of the demo (heroes_trial.exe), or the folder of the game, demo or full version. Nothing in it is run.
 What comes out holds data of Sega and is only for yourself: do not pass it on. The formats are described in shdata/.
@@ -25,6 +25,7 @@ def main():
     a.add_argument("--limit", type=int, default=256, choices=(32, 64, 128, 256), help="longest side of a picture")
     a.add_argument("--no-music", action="store_true")
     a.add_argument("--no-sounds", action="store_true")
+    a.add_argument("--language", default="e", choices=tuple("efgisjk"), help="of menus and voices: e(nglish), f(rench), g(erman), i(talian), s(panish), j(apanese), k(orean), where the game has them")
     o = a.parse_args()
     files = archive.Files(o.game)
     have, want = convert.levels(files), o.levels.lower().split(",") if o.levels else None
@@ -32,7 +33,7 @@ def main():
         a.error("no such level: " + ", ".join(sorted(set(want) - set(have))) + "; there are " + ", ".join(have))
     os.makedirs(o.output, exist_ok=True)
     with concurrent.futures.ProcessPoolExecutor(min(os.cpu_count() or 1, 8)) as pool:
-        for name, data in convert.convert(files, want, pool, o.limit, line=lambda t: print(t, flush=True), bgm=not o.no_music, sfx=not o.no_sounds):
+        for name, data in convert.convert(files, want, pool, o.limit, line=lambda t: print(t, flush=True), bgm=not o.no_music, sfx=not o.no_sounds, language=o.language):
             with open(os.path.join(o.output, name), "wb") as f:
                 f.write(data)
 
