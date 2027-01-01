@@ -33,7 +33,12 @@ static void surface(void) {
 /* ---- textures: into 16 bits, no larger than 512 points a side, 1024 for pictures that lie in lines; while space is short 256 */
 #define TEXTURES 512
 static struct Tex { u32 at, format, size, pal, sum; s16 id; u8 kind, alpha; u32 used; int w, h; } tex[TEXTURES]; static u32 tick; static int tex_n;
-static u32 check(u32 a, u32 n) { u32 s = n, step = n / 256 * 4; if (step < 4) step = 4; for (u32 i = 0; i + 4 <= n; i += step) s = (s << 5 | s >> 27) ^ G32(a + i); return s; }
+/* Did a picture change? 256 words of it are looked at. What the Dreamcast packed meanwhile (mem_stamp) stays packed if it was seen before */
+static u32 part(u32 a, u32 n, u32 step) {
+	static struct { u32 a, n, step, stamp, sum; } seen[1024]; u32 st = mem_stamp(a), h = (a >> 7 ^ a >> 16 ^ n >> 5) & 1023, s = 0; if (st && seen[h].stamp == st && seen[h].a == a && seen[h].n == n && seen[h].step == step) return seen[h].sum;
+	for (u32 i = 0; i + 4 <= n; i += step) s = (s << 5 | s >> 27) ^ G32(a + i); if (st) { seen[h].a = a; seen[h].n = n; seen[h].step = step; seen[h].stamp = st; seen[h].sum = s; } return s;
+}
+static u32 check(u32 a, u32 n) { u32 s = n, step = n / 256 * 4; if (step < 4) step = 4; for (u32 e = a + n; a < e; ) { u32 k = 65536 - (a & 65535); if (k > e - a) k = e - a; s = (s << 5 | s >> 27) * 3 + part(a, k, step); a += k; } return s; }
 static u16 to565(u32 c) { return (c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | (c >> 3 & 31); }
 static u16 to4444(u32 c) { return (c >> 16 & 0xF000) | (c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 15); }
 static u32 from565(u32 v) { u32 x = v >> 11, g = v >> 5 & 63, b = v & 31; return 0xFF000000 | (x << 3 | x >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2); }

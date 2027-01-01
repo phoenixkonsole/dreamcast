@@ -26,7 +26,7 @@ static u8 *chunk; static s16 owner[256], spare[256]; static int chunks, spares, 
 #define STORE (-2)                                  /* the owner of a chunk with packed pieces */
 #define RESERVE 4
 static u32 asleep[PIECES]; static u64 full_[256]; static u8 tough[PIECES];     /* asleep: what was in table; full_: which KB of a store are in use; tough: could not be packed, try later */
-static struct { s16 c; u8 at, n; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed */
+static struct { s16 c; u8 at, n; u32 stamp; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed */
 static u32 buffer[12288 + 4];
 static u8 *zeros; static int guard;         /* guard: the MMU stops writes where they are not allowed. Flycast does not: there only parts that the program says it never changes can be given up */
 static struct { u32 a, n; u64 at; int fixed; } rom[160]; static int roms;
@@ -57,7 +57,7 @@ static int store(u32 i, u32 n) {                    /* n KB of buffer */
 	int c; u32 at = 0; u64 m = n > 63 ? ~0ull : (1ull << n) - 1;
 	for (c = 0; c < chunks; c++) if (owner[c] == STORE) { for (at = 0; at + n <= 64 && full_[c] & m << at; ) at++; if (at + n <= 64) break; }
 	if (c == chunks) { if (!spares) return 0; c = spare[--spares]; owner[c] = STORE; full_[c] = 0; at = 0; }
-	packed_[i].c = c; packed_[i].at = at; packed_[i].n = n; full_[c] |= bits(i); memcpy(real(c) + at * 1024, buffer, n * 1024); mem_stats.packed++; return 1;
+	packed_[i].c = c; packed_[i].at = at; packed_[i].n = n; full_[c] |= bits(i); memcpy(real(c) + at * 1024, buffer, n * 1024); u32 s = n; for (u32 k = 0; k < n * 256; k++) s = (s << 7 | s >> 25) * 5 + buffer[k]; packed_[i].stamp = s | 1; mem_stats.packed++; return 1;
 }
 static int squeeze(void) {                          /* makes room: the first piece that was not used since the last time we came along */
 	for (int k = 0; k < 3 * chunks; k++) {
@@ -65,7 +65,7 @@ static int squeeze(void) {                          /* makes room: the first pie
 		if (table[o]) { asleep[o] = table[o]; table[o] = 0; drop(o); continue; }
 		if (tough[o]) { tough[o]--; continue; }
 		u32 was = asleep[o], n = pack((u32 *)real(hand), buffer, 12288); int clean = !(was & 32) && covered(o);
-		if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
+		if (n) memset(buffer + n, 0, -n * 4 & 1023); if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
 		if (clean) { release(o); mem_stats.evicted++; return 1; }
 		tough[o] = 5;
 	}
@@ -110,6 +110,7 @@ int mem_rom(u32 a, u32 n, u64 at, int fixed) {
 	for (u32 i = a >> 16; i <= (a + n - 1) >> 16; i++) if (packed_[i].n) { bring(i); fill(i, a, a + n); } else if (at_[i] >= 0) fill(i, a, a + n); else if (table[i]) { table[i] = 0; drop(i); }
 	return 0;
 }
+u32 mem_stamp(u32 a) { u32 i = (a & MASK) >> 16; return i < PIECES && packed_[i].n ? packed_[i].stamp : 0; }
 int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && (at_[a >> 16] >= 0 || packed_[a >> 16].n); }
 
 /* ---- exceptions */
