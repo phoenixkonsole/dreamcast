@@ -1,5 +1,5 @@
 # opera-boot - minimalist open 3DO ROM that always boots the CD OS.
-# GPL-2.0-only bootstrap code; see docs/LICENSE. Splash artwork is third-party.
+# GPL-2.0-only bootstrap code; see docs/LICENSE.
 
 # Toolchain: 3DO devkit ports of ARM SDT (armcc 4.91 / armasm 2.50 /
 # armlink 5.20), supplied by a sourced DevKit activate-env.

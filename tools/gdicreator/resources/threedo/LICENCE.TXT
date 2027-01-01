@@ -10,9 +10,13 @@ picture, sound, drive, menu). The terms below hold for all of it.
 Source code: https://github.com/phoenixkonsole/dreamcast, folder threedo
 
 BOOT.ROM is opera-boot by Antonio SJ Musumeci (trapexit), a program of its
-own, unchanged, under the GNU General Public License version 2, see GPL2.TXT.
+own, under the GNU General Public License version 2, see GPL2.TXT. Changed for
+this project on 2027-01-01: the 3DO logo of its boot screen is removed.
 Source code: folder threedo/opera-boot in the same repository, from
 https://github.com/trapexit/opera-boot
+
+KANJI.ROM holds the letters of Shinonome by the /efont/ Project, public domain:
+https://openlab.ring.gr.jp/efont/shinonome/
 
 KallistiOS, (c) The KOS Team and others: BSD-style license.
 

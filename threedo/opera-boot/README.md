@@ -1,6 +1,6 @@
 # opera-boot
 
-<img align="right" src="assets/splash.png" alt="opera-boot startup splash">
+> Changed 2027-01-01 for the Dreamcast port: the third-party 3DO logo is removed from the startup screen, see `UPSTREAM.txt`.
 
 opera-boot is an open-source alternative to retail 3DO boot ROMs. Its purpose
 is to initialize the machine, load the operating system mastered on a 3DO CD,

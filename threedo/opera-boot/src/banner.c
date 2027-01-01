@@ -1,11 +1,9 @@
 /*
  * opera-boot (GPL-2.0-only): clean-room minimal 3DO bootstrapper.
  *
- * banner.c: the no-disc banner.  The classic four-shape 3DO totem
- * (red diamond, blue rounded square, yellow circle, grey pill) uses
- * the archived SDK-derived color-span table in logo_data.h, plus a
- * blocky white "3DO" wordmark below it.  The third-party logo artwork
- * is not covered by the project's GNU GPL version 2 only license.
+ * banner.c: the no-disc banner, a caption on black.
+ * Changed 2027-01-01 for the Dreamcast port: the third-party 3DO emblem
+ * (logo_data.h) and the "3DO" wordmark are removed, their tables are empty.
  * Linked only into the launch image and painted once at cold boot;
  * the retry loop does not repaint.
  *
@@ -31,12 +29,10 @@
 #define CAPTION_Y      194
 #define CAPTION_COLOR  0x7FFF
 
-/* Original 4x7 1bpp glyphs for "3DO", MSB-first per row. */
+/* 4x7 1bpp glyphs, MSB-first per row: empty, see above. */
 static const u8 word_rows[3][7] =
   {
-    { 0xF0, 0x10, 0x10, 0x70, 0x10, 0x10, 0xF0 },   /* 3 */
-    { 0xE0, 0x90, 0x90, 0x90, 0x90, 0x90, 0xE0 },   /* D */
-    { 0x60, 0x90, 0x90, 0x90, 0x90, 0x90, 0x60 }    /* O */
+    { 0 }
   };
 
 static u32 banner_dram_size(void)
@@ -95,7 +91,7 @@ _draw_caption_row(u16      *fb_,
 }
 
 
-// Startup banner: black with a centered logo, painted once.
+// Startup banner: black with a caption, painted once.
 void
 BannerLogo(void)
 {
@@ -110,7 +106,7 @@ BannerLogo(void)
 
   fill16(fb, 0, (((u32)SCREEN_BPL * SCREEN_HEIGHT) / 2));
 
-  /* Totem emblem: rows carry count then (x, length, color-index) triplets. */
+  /* Emblem (empty): rows carry count then (x, length, color-index) triplets. */
   for(y = 0; y < LOGO_H; y++)
     {
       i = *d++;
@@ -125,7 +121,7 @@ BannerLogo(void)
         }
     }
 
-  /* Preserve the archived wordmark rasterization and placement. */
+  /* Wordmark (empty). */
   {
     u32 x0 = ((SCREEN_WIDTH - (WORD_COLS * WORD_SCALE)) / 2);
     u32 y0 = ((44 + LOGO_H) + 16);

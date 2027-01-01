@@ -45,8 +45,9 @@
 - **3DO**: `threedo/1ST_READ.BIN` holds parts of **Opera**, from **FreeDO** (Alexander Troosh, Maxim Grishin, Allen Wright, John Sammons,
   Felix Lazarev, Antonio SJ Musumeci (trapexit)): modified LGPL, **not free software, for non-commercial use only**, with full credits. A program
   of its own that must not be sold. Terms: `threedo/LICENCE.TXT`, also on each disc. Source code: this repository, `threedo`. Beside it lies
-  **opera-boot** by Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, text in `threedo/GPL2.TXT`, unchanged, source code:
-  github.com/trapexit/opera-boot, commit f218d9f49ee47c261df8d015ec40c83ca5019766. It holds nothing of the 3DO Company and no game.
+  **opera-boot** by Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, text in `threedo/GPL2.TXT`, changed on 2027-01-01:
+  the 3DO logo of its boot screen is removed. Source code: this repository, `threedo/opera-boot`, from github.com/trapexit/opera-boot,
+  commit f218d9f49ee47c261df8d015ec40c83ca5019766. It holds nothing of the 3DO Company and no game.
   The Japanese letters in `threedo/KANJI.ROM` are those of **Shinonome** (/efont/ Project), public domain:
   openlab.ring.gr.jp/efont/shinonome. They are converted with `threedo/tools/kanji.py`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
@@ -146,7 +147,8 @@
   Felix Lazarev, Antonio SJ Musumeci (trapexit)): geänderte LGPL, **keine freie Software, nur für nicht kommerzielle Nutzung**, mit vollständiger
   Nennung. Ein eigenes Programm, das nicht verkauft werden darf. Bedingungen: `threedo/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses
   Repository, `threedo`. Daneben liegt **opera-boot** von Antonio SJ Musumeci (trapexit), `threedo/BOOT.ROM`: GPL v2, Text in
-  `threedo/GPL2.TXT`, unverändert, Quelltext: github.com/trapexit/opera-boot, Commit f218d9f49ee47c261df8d015ec40c83ca5019766. Es
+  `threedo/GPL2.TXT`, geändert am 1.1.2027: Das 3DO-Logo im Startbild ist entfernt. Quelltext: dieses Repository, `threedo/opera-boot`,
+  nach github.com/trapexit/opera-boot, Commit f218d9f49ee47c261df8d015ec40c83ca5019766. Es
   enthält nichts von der 3DO Company und kein Spiel. Die japanischen Schriftzeichen in `threedo/KANJI.ROM` stammen aus der Schrift
   **Shinonome** (/efont/ Project), gemeinfrei: openlab.ring.gr.jp/efont/shinonome. Umgewandelt mit `threedo/tools/kanji.py`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält

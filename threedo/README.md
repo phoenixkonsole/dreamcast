@@ -111,7 +111,7 @@ Der Port ist von Pascal Papara und benutzt Teile von **FreeDO** und **Opera**:
 - FreeDO: Alexander Troosh, Maxim Grishin, Allen Wright, John Sammons, Felix Lazarev
 - Opera: Antonio SJ Musumeci (trapexit) und Mitwirkende, https://github.com/libretro/opera-libretro
 - Shinonome: gemeinfreie Schrift, https://openlab.ring.gr.jp/efont/shinonome/, daraus `KANJI.ROM`
-- opera-boot: Antonio SJ Musumeci, GPL 2.0, eine eigene Datei (`BOOT.ROM`), Quelltext in [opera-boot](opera-boot)
+- opera-boot: Antonio SJ Musumeci, GPL 2.0, eine eigene Datei (`BOOT.ROM`), Quelltext in [opera-boot](opera-boot). Geändert: Das 3DO-Logo im Startbild ist entfernt (`tools/plain_boot.py`)
 
 Die Lizenz von FreeDO ist eine geänderte LGPL. Sie erlaubt **nur nicht kommerzielle Nutzung** und verlangt, alle Beteiligten zu nennen. Beide
 Texte liegen auf jeder Disc des Creators.

@@ -8,9 +8,9 @@ below describe that target; they do not establish real-hardware compatibility.
 
 Bootstrap code is licensed under [GNU GPL version 2 only](../LICENSE)
 (`GPL-2.0-only`). The implementation
-is clean-room code, not copied from Portfolio or a retail ROM. The startup
-logo and wordmark are third-party artwork and are not covered by that code
-license.
+is clean-room code, not copied from Portfolio or a retail ROM. The
+third-party startup logo and wordmark of the original are removed in this
+copy (2027-01-01).
 
 ## Execution and image layout
 
@@ -344,15 +344,12 @@ rest of the field. Both carry an explicit background color command.
 Only pointer words are adjusted for DRAM size. Same-disc runtime re-entry
 does not replace the live OS's VDL or write its VRAM.
 
-The startup banner is a black background with the four-color 3DO totem,
-white `3DO` wordmark, and a small `Opera Boot (YYYY-MM-DD)` caption. The date
+The startup banner is a black background with a small `Opera Boot (YYYY-MM-DD)` caption. The date
 is generated at build time from the current UTC date, or from Make's
 `BUILD_DATE` override for reproducible rebuilds. Original 5x7 caption glyphs
 are packed MSB-first with one-pixel spacing and trailing unused columns
 trimmed for horizontal ink centering; the caption starts at row 194.
-The emblem span data derives from
-`3do-devkit/art/Small LPS/Small 4 Custom Color HR_on Blk`; this is third-party
-artwork, not original project art. The framebuffer width is not changed
+The tables of the emblem and the wordmark are empty in this copy. The framebuffer width is not changed
 for PAL2, where the banner can be garbled.
 
 An app splash has a 24-byte VideoImage header: version byte; seven-byte
