@@ -677,6 +677,9 @@ def test_sounds_of_the_team_are_found_or_silent():
     assert out[16:] == bytes(16 * n)
     names = re.search(r"enum \{ (S_[^}]*), VOICE, MORE_SAID = VOICE \+ 30, SOUNDS = MORE_SAID \+ 63 \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
     assert len(names[1].split(",")) == picked and len(sound.SAID) == 21       # the viewer counts them in the same way
+    known = {"S_RING": 0x1004, "S_SPRING": 0x1000, "S_THREE": 0x1003, "S_PANEL": 0x101d, "S_DASHRING": 0x101e, "S_CHECK": 0x1024, "S_MARK": 0xe015, "S_SPRING_B": 0x1001, "S_SPRING_C": 0x1002}
+    order = [n.strip() for n in names[1].split(",")]
+    assert {n: sound.PICKED[order.index(n)] for n in known} == known      # each as it is heard in a recording of the game
 
 
 def adx_of(frames, rate=22050):

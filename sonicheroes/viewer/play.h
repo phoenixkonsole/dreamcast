@@ -6,7 +6,7 @@ enum { I_IDLE, I_WALK, I_SLOW, I_MID, I_TOP, I_START, I_BALL, I_FALL, I_LAND, I_
 enum { RUNNING, AIR, HOMING, WHIRL, PUNCH, DUNK, FLYING, GLIDING, HURT };
 enum { S_JUMP, S_HOMING, S_WHIRL, S_THUNDER, S_PUNCH, S_DUNK, S_LANDS, S_FLY, S_TEAM, S_RING, S_RINGS, S_SPRING, S_THREE, S_PANEL, S_DASHRING, S_CHECK, S_BOX, S_BALLOON, S_LIFE,
        S_BARRIER, S_GOAL, S_LOOP, S_CAGE, S_RUIN, S_GONE, S_SHOT, S_GATHER, S_HURT, S_OTHER, S_LOAD, S_CANNON,
-       S_BIG, S_BIG2, S_BIG3, S_ALL_BIG, S_FULL, S_ON_RAIL, S_RAIL, S_FAST_RAIL, S_WINDOW, S_STEP, S_SPRING_B, S_SPRING_C, S_COUNT, S_MARK, VOICE, MORE_SAID = VOICE + 30, SOUNDS = MORE_SAID + 63 };                    /* sound.py: PICKED, then the voices */
+       S_BIG, S_BIG2, S_BIG3, S_ALL_BIG, S_FULL, S_ON_RAIL, S_RAIL, S_FAST_RAIL, S_WINDOW, S_STEP, S_COUNT, S_MARK, S_SPRING_B, S_SPRING_C, VOICE, MORE_SAID = VOICE + 30, SOUNDS = MORE_SAID + 63 };                    /* sound.py: PICKED, then the voices */
 enum { V_ATTACK = 1, V_RAIL = 4, V_LEADS = 5, V_FALLS = 8, V_DUNK = 9, V_HURT, V_LOST, V_HUNDRED, V_FULL, V_TEAM, V_ITEM, V_BARRIER, V_BETTER, V_IDLE, V_MARK, V_BOSS = V_MARK + 5 };      /* what each of them says, and when: as in the game. 7 is for who pushes something; from V_HURT on: sound.py: SAID, the full version only */
 /* the attack of the whole team, in ticks: the rings come, Sonic shoots off, two times it flashes, all are hit; then the gauge runs down */
 #define BLAST_RINGS 10
