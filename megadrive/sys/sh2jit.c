@@ -19,7 +19,7 @@
 struct Sh2JitStats sh2_stats; int sh2_exact;
 u8 sh2_code[SH2_MEMORY >> 4];                    /* a bit for each word that a block was made from */
 int sh2_enter(Sh2 *s, void *code, struct Sh2Page *map);
-extern u8 sh2_leave[], sh2_link[], sh2_time[], sh2_jump[], sh2_rb[], sh2_rw[], sh2_rl[], sh2_wb[], sh2_ww[], sh2_wl[], sh2_setsr[];
+extern u8 sh2_leave[], sh2_link[], sh2_time[], sh2_jump[], sh2_rb[], sh2_rw[], sh2_rl[], sh2_wb[], sh2_ww[], sh2_wl[], sh2_setsr[], sh2_zero10[], sh2_zero11[];
 #define CODE_SIZE (1 << 20)
 #define BLOCKS 6000
 #define EXITS 16000
@@ -35,7 +35,8 @@ typedef struct { u32 pc; void *code; } Hash;
 #define HASHES 8192
 
 /* ---- what C does for a block */
-static void soon(Sh2 *s) { if (s->level > (int)SH2_LEVEL(s) && s->left > 0) { s->hold += s->left; s->left = 0; } }
+static int killed;                               /* the block that runs may be one of those that are no longer true: out of it at the next jump */
+static void soon(Sh2 *s) { if ((killed || s->level > (int)SH2_LEVEL(s)) && s->left > 0) { s->hold += s->left; s->left = 0; } killed = 0; }
 s32 sh2_jr8(Sh2 *s, u32 a) { return (s8)sh2_r8(s, a); }
 s32 sh2_jr16(Sh2 *s, u32 a) { return (s16)sh2_r16(s, a); }
 u32 sh2_jr32(Sh2 *s, u32 a) { return sh2_r32(s, a); }
@@ -44,6 +45,10 @@ void sh2_jw16(Sh2 *s, u32 a, u32 v) { sh2_w16(s, a, v); soon(s); }
 void sh2_jw32(Sh2 *s, u32 a, u32 v) { sh2_w32(s, a, v); soon(s); }
 
 /* ---- writes to programs */
+/* Many programs keep their variables between the constants behind a function, or even change a constant. What has been written once is
+ * from then on no longer part of the program, it is read each time */
+static u8 soft[SH2_MEMORY >> 4];
+int sh2_soft(const void *host, int n) { uintptr_t at = (uintptr_t)host - (uintptr_t)sh2_memory; return at < SH2_MEMORY && (soft[at >> 4] >> (at >> 1 & 7) & 1 || n == 4 && soft[at + 2 >> 4] >> (at + 2 >> 1 & 7) & 1); }
 void sh2_flush(void) {
 	if (!base) return;
 	sh2_restless(); nblocks = nexits = 1; o = base; memset(look, 0, LOOK * 2); memset(sh2_code, 0, sizeof sh2_code); flush_wanted = 0; sh2_stats.flushes++;
@@ -68,12 +73,14 @@ static void wrote(u32 at, u32 n) {
 	int hit = 0; if (at >= SH2_MEMORY) return; if (n > SH2_MEMORY - at) n = SH2_MEMORY - at;
 	for (u32 i = at >> 1; i <= (at + n - 1) >> 1 && !hit; i++) { if (!(i & 7) && !sh2_code[i >> 3]) { i += 7; continue; } hit = sh2_code[i >> 3] >> (i & 7) & 1; }
 	if (!hit) return;
-	if (n > 256) { flush_wanted = 1; return; }
+	if (n > 256) { flush_wanted = 1; if (n >= 0x20000) memset(soft, 0, sizeof soft); return; }
 	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead && in_block(blocks + i, at, n)) kill_block(i);
-	for (u32 i = at >> 1; i <= (at + n - 1) >> 1; i++) sh2_code[i >> 3] &= ~(1 << (i & 7));
+	for (u32 i = at >> 1; i <= (at + n - 1) >> 1; i++) { if (sh2_code[i >> 3] >> (i & 7) & 1) soft[i >> 3] |= 1 << (i & 7); sh2_code[i >> 3] &= ~(1 << (i & 7)); }
+	killed = 1;
 }
 int sh2_marked(Sh2 *s, u32 a, u32 v, int size) {
 	uintptr_t d = s->map[a >> 16].rd; if (!d) return 0; u32 at = (u32)(d + a - (uintptr_t)sh2_memory); if (at >= SH2_MEMORY) return 0;
+	if (size == 1 ? sh2_memory[at ^ 1] == (u8)v : size == 2 ? *(u16 *)(sh2_memory + at) == (u16)v : *(u16 *)(sh2_memory + at) == v >> 16 && *(u16 *)(sh2_memory + at + 2) == (u16)v) return 1;
 	if (size == 1) sh2_memory[at ^ 1] = v; else if (size == 2) *(u16 *)(sh2_memory + at) = v; else { *(u16 *)(sh2_memory + at) = v >> 16; *(u16 *)(sh2_memory + at + 2) = v; }
 	if (size < 4 && !(sh2_code[at >> 4] >> (at >> 1 & 7) & 1)) return 1;
 	wrote(at & ~1, size == 4 ? 4 : 2); return 1;
@@ -178,6 +185,7 @@ static void decode(u32 pc, u16 op, In *f) {
 }
 static Sh2 *who; static int own;                 /* whose program is translated. own: it is in the cache, only this one runs it */
 static int fixed(u32 a) { return who->map[a >> 16].rd && (a >> 24 & 0x1F) != 4 && (a >> 29 < 2 || own && a >> 29 == 6); }     /* always the same memory */
+static int varies(u32 a, int size) { return fixed(a) && sh2_soft((void *)(who->map[a >> 16].rd + a), size); }
 static int readable(u32 pc) { return !(pc & 1) && who->map[pc >> 16].rd; }
 static u16 peek(Sh2 *s, u32 a) { uintptr_t d = s->map[a >> 16].rd; return d ? *(u16 *)(d + a) : 0; }
 static int t_live(u32 pc) {                       /* does somebody there want to know T? */
@@ -229,7 +237,7 @@ static void put(int r, int g) { if (g >= 8) STC_(r, off(g)); else if (r != g + 2
 static void fetch_any(int v, int r) { if (v == 18) E(0x000A | r << 8); else if (v == 19) E(0x001A | r << 8); else if (v == 20) LDC_(JS_TMP, r); else fetch(v, r); }      /* 18: MACH, 19: MACL, 20: SR, put there before */
 
 typedef struct { const In *f; u16 *from, *back; u8 kind, live, split, D; int cyc; u32 to; } Stub;
-enum { S_LOAD, S_STORE, S_EXIT, S_INTERP, S_LEAVE };
+enum { S_LOAD, S_STORE, S_ZERO, S_EXIT, S_INTERP, S_LEAVE };
 static Stub stubs[80]; static int nstubs;
 typedef struct { int g, lo, hi, w, used, born; Stub *by; } Held; static Held held[2]; static int tick;      /* r10, r11: whose, how far around, also for writing */
 static u32 known, value[18]; static int cyc;
@@ -273,16 +281,27 @@ static Stub *load(const In *f, int g, int disp, int r, int live, int kind) {    
 	NM(size == 1 ? 0x000C : size == 2 ? 0x000D : 0x000E, r, D); if (size == 4) SWAPW(r, r);
 	if (s) s->back = o; return s;
 }
+static int again;
 static void store(const In *f, int v, int disp, int live) {
 	int size = f->size, x = f->x, g = f->b;
+	if (x < 0 && known >> g & 1) {                /* into its own constants: this block must know that before it does so */
+		u32 a = value[g] + disp; if (a - f->pc + 1028 < 2056 && !(a & (size - 1)) && fixed(a) && !sh2_soft((void *)(who->map[a >> 16].rd + (a & ~1)), size)) for (int i = 0; i < size; i += 2) { u32 at = plain(who->id, (a & ~1) + i); if (at < SH2_MEMORY) soft[at >> 4] |= 1 << (at >> 1 & 7), again = 1; }
+	}
 	if (x < 0 && known >> g & 1 && io(value[g] + disp) && comm(value[g] + disp, size)) {
 		int r = v < 8 ? v + 2 : 1; if (v >= 8) fetch_any(v, 1); literal(comm(value[g] + disp, size), 0); if (size == 4) { SWAPW(r, 1); r = 1; } E((size == 1 ? 0x2000 : size == 2 ? 0x2001 : 0x2002) | r << 4); return;
 	}
 	if (x < 0 && known >> g & 1 && value[g] + disp == 0xFFFFFE92 && size == 1) { fetch_any(v, 1); literal(SELF(chip[0x92]), 0); E(0x0E14); return; }      /* the cache is not there, but some empty it all the time */
 	if (x < 0 && known >> g & 1 && io(value[g] + disp)) { fetch_any(v, 1); literal(value[g] + disp, 0); literal((u32)(uintptr_t)wr_[size], 10); held[0].g = -1; E(0x4A0B); E(NOP); return; }
-	Stub *s; int D = reach(f, g, x, disp, 1, live, S_STORE, &s), r = v < 8 ? v + 2 : 1; if (v >= 8) fetch_any(v, 1);
+	Stub *s, *z = NULL; int D = reach(f, g, x, disp, 1, live, S_STORE, &s), r = v < 8 ? v + 2 : 1;
+	int zero = size == 1 && !(v < 18 && known >> v & 1 && value[v] & 255) && !(x < 0 && known >> g & 1 && !SH2_PICTURE(value[g] + disp));
+	if (zero && live) { E(0x0129); STC_(1, JS_TMP + 4); }
+	if (v >= 8) fetch_any(v, 1);
+	if (zero) {                                  /* a byte of 0 for the memory of the picture stays away */
+		E(0x610C | r << 4); E(0x2118); if (live) LDC_(JS_TMP + 4, 1);
+		z = stub(S_ZERO, f, live); z->from = o; z->D = D; if (live) { E(0x8D00); E(0x4101); if (v >= 8) fetch_any(v, 1); } else E(0x8900);
+	}
 	if (size == 1) { E(0xCA01); NM(0x0004, D, r); } else if (size == 2) NM(0x0005, D, r); else { SWAPW(r, 1); NM(0x0006, D, 1); }
-	if (s) { s->back = o; s->to = v; }
+	if (s) { s->back = o; s->to = v; } if (z) z->back = o;
 }
 static int value_of(const In *f) { return f->v == MACHL ? f->op & 0x10 ? 19 : 18 : f->v; }
 static int into(const In *f) { return f->v < 8 ? f->v + 2 : 1; }
@@ -318,6 +337,7 @@ static void put_stubs(void) {
 		case S_INTERP: leave_why(f->pc, s->cyc - f->cyc, JS_INTERP); continue;
 		case S_LEAVE: leave_why(f->pc + 2, s->cyc, JS_TIME); continue;
 		case S_LOAD: literal((u32)(uintptr_t)rd_[f->size], 1); E(0x410B); E(NOP); MOV(0, into(f)); break;
+		case S_ZERO: literal((u32)(uintptr_t)(s->D == 10 ? sh2_zero10 : sh2_zero11), 1); E(0x410B); E(NOP); break;
 		case S_STORE: fetch_any(s->to, 1); literal((u32)(uintptr_t)wr_[f->size], s->D); E(0x400B | s->D << 8); E(NOP); break;
 		}
 		if (s->split) { finish(f); leave_to(f->pc + 2, s->cyc, s->live); }      /* what follows counts on a page that is not there */
@@ -340,6 +360,10 @@ static void one(const In *f, int live) {
 	switch (f->kind) {
 	case CONST: {
 		u32 v = f->imm;
+		if (f->size && varies(v, f->size)) {
+			int r = f->v < 8 ? f->v + 2 : 1; literal((u32)(uintptr_t)(who->map[v >> 16].rd + v), 0); E((f->size == 2 ? 0x6001 : 0x6002) | r << 8); if (f->size == 4) SWAPW(r, r);
+			if (f->v >= 8) STC_(1, off(f->v)); lose(f->wr); break;
+		}
 		if (f->size) {
 			if (fixed(v)) v = f->size == 2 ? (u32)(s32)(s16)peek(who, v) : (u32)peek(who, v) << 16 | peek(who, v + 2);
 			else v = f->size == 2 ? (u32)(s32)(s16)peek(who, v) : (u32)peek(who, v) << 16 | peek(who, v + 2);
@@ -382,7 +406,7 @@ static int w_base, w_size; static u32 w_at;
 static int waits(int last) {                     /* does it only look and go round? */
 	u32 done = 0, seen = 0; int t = 0, tr = 0;
 	for (int i = 0; i <= last; i++) {
-		In *f = ins + i; if (f->kind != ALU && f->kind != IMM0 && f->kind != CONST && f->kind != COND && !(f->kind == LOAD && !f->post) && !(f->kind == JUMP && f->op >> 12 == 10)) return 0;
+		In *f = ins + i; if (f->kind == CONST && f->size && varies(f->imm, f->size)) return 0; if (f->kind != ALU && f->kind != IMM0 && f->kind != CONST && f->kind != COND && !(f->kind == LOAD && !f->post) && !(f->kind == JUMP && f->op >> 12 == 10)) return 0;
 		seen |= f->rd & ~done; done |= f->wr; if (f->t & T_RD && !t) tr = 1; if (f->t & T_WR) t = 1;
 	}
 	if (seen & done || tr && t) return 0;
@@ -455,13 +479,12 @@ static int body(u16 *start) {
 }
 static Block *make(Sh2 *s, u32 pc) {
 	if (nblocks >= BLOCKS || o > limit || nexits > EXITS - 100) sh2_flush();
-	w_base = -1; own = pc >> 29 == 6; Block *b = blocks + nblocks; u16 *start; u32 lit = ~0u, lit_end = 0;
+	killed = 0; w_base = -1; own = pc >> 29 == 6; Block *b = blocks + nblocks; u16 *start; u32 lit = ~0u, lit_end = 0;
 	no_ahead = 0;
-	for (int most = MOST; ; most = most * 2 / 3) {
-		nins = 0; int jump = 0; lit = ~0u; lit_end = 0;
+	for (int most = MOST; ; most = again ? most : most * 2 / 3) {
+		nins = again = 0; int jump = 0;
 		for (u32 a = pc; nins < most || (nins && (ins[nins - 1].kind == JUMP || (ins[nins - 1].kind == COND && ins[nins - 1].slot))); a += 2) {
 			In *f = ins + nins; decode(a, peek(s, a), f); int slot = nins && (ins[nins - 1].kind == JUMP || (ins[nins - 1].kind == COND && ins[nins - 1].slot)); nins++;
-			if (f->kind == CONST && f->size) { if ((u32)f->imm < lit) lit = f->imm; if ((u32)f->imm + f->size > lit_end) lit_end = f->imm + f->size; }
 			if (slot && ins[nins - 2].kind == JUMP || (!slot && f->kind == RARE)) {      /* does an earlier jump lead over it? */
 				int over = 0; for (int i = nins - 14 < 0 ? 0 : nins - 14; i < nins - 1; i++) if (!no_ahead && (ins[i].kind == COND || ins[i].kind == JUMP && ins[i].op >> 12 == 10) && (u32)ins[i].imm == a + 2) over = 1;
 				if (!over || nins >= most) { jump = 1; break; }
@@ -474,11 +497,13 @@ static Block *make(Sh2 *s, u32 pc) {
 		}
 		bad = 0; npool = nstubs = naheads = 0; known = 0; held[0].g = held[1].g = -1; start = o = (u16 *)(((uintptr_t)o + 3) & ~3);
 		body(start); put_stubs(); put_pool();
-		if (!bad) break; o = start; if (most <= 1) return NULL;
+		if (!bad && !again) break; o = start; if (most <= 1 && !again) return NULL;
 	}
 	icache_sync_range((uintptr_t)start, (uintptr_t)o - (uintptr_t)start);
+	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size) { if ((u32)ins[i].imm < lit) lit = ins[i].imm; if ((u32)ins[i].imm + ins[i].size > lit_end) lit_end = ins[i].imm + ins[i].size; }
 	int h = pc >> 1 & (LOOK - 1); b->pc = pc; b->end = ins[nins - 1].pc + 2; b->lit = lit; b->lit_end = lit_end; b->code = start; b->in = 0; b->dead = 0; b->cpu = s->id; b->w_base = w_base; b->w_size = w_size; b->w_at = w_at; b->next = look[h]; look[h] = nblocks++;
-	mark(s->id, pc, b->end); if (lit_end) mark(s->id, lit, lit_end);
+	mark(s->id, pc, b->end);
+	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size && !varies(ins[i].imm, ins[i].size)) mark(s->id, ins[i].imm, ins[i].imm + ins[i].size);
 	sh2_stats.blocks++; sh2_stats.guest += nins; sh2_stats.host += o - start; return b;
 }
 static Block *block_at(Sh2 *s, u32 pc) {
@@ -528,7 +553,7 @@ int sh2_run(Sh2 *s, int cycles) {
 		if (flush_wanted) { sh2_flush(); open = NULL; }
 		if (s->level > (int)SH2_LEVEL(s)) { sh2_take_irq(s); open = NULL; }
 		if (s->asleep) { s->left = 0; break; }
-		Block *b = s->sr & SR_S ? NULL : block_at(s, s->pc);
+		Block *b = block_at(s, s->pc);
 		if (!b) { count(s, s->pc, 4); sh2_step(s); sh2_stats.stepped++; open = NULL; continue; }
 		if (open && flushes == sh2_stats.flushes && nexits < EXITS) { exits[nexits].at = open; exits[nexits].next = b->in; b->in = nexits++; open->code = b->code; }
 		open = NULL; sh2_stats.enters++;
@@ -539,11 +564,12 @@ int sh2_run(Sh2 *s, int cycles) {
 		}
 		else if (why == JS_INTERP) { if (s->level <= (int)SH2_LEVEL(s) && s->left > 0) { sh2_step(s); sh2_stats.stepped++; } }
 		else if (why == JS_IDLE) {
-			sh2_stats.idle++; s->left = 0;
+			sh2_stats.idle++; int left = s->left; s->left = left > 200 ? left - 200 : 0;      /* unknown: again and again, at other places of the line */
 			for (int i = look[s->pc >> 1 & (LOOK - 1)]; i; i = blocks[i].next) if (blocks[i].pc == s->pc && !blocks[i].dead && (s->pc >> 29 != 6 || blocks[i].cpu == s->id)) {
 				Block *b = blocks + i; if (b->w_base < 0 || b->w_size == 4) break;
 				u32 a = (b->w_base == 18 ? 0 : (&s->r[0])[b->w_base]) + b->w_at; uintptr_t d = s->map[a >> 16].rd; if ((a >> 24 & 31) == 4 || !d && !(a >> 29 < 2 && (a & 0x1FFFFFFF) >= 0x4000 && (a & 0x1FFFFFFF) < 0x4200 && (a & 0x3E) != 0x12)) break;
-				a &= ~1; if (!d && comm(a, 2)) { s->wait = (u16 *)(uintptr_t)comm(a, 2); s->waits = 1; s->wait_value = *s->wait; break; }
+				a &= ~1; if (!d && (a & 0x1FFFFFFF) == 0x410A) { s->left = left > 40 ? left - 40 : 0; break; }      /* changes within each line: sh2spin.c knows which bits matter */
+				s->left = 0; if (!d && comm(a, 2)) { s->wait = (u16 *)(uintptr_t)comm(a, 2); s->waits = 1; s->wait_value = *s->wait; break; }
 				s->waits = d ? 1 : 2; s->wait = (u16 *)(d + a); s->wait_at = a; s->wait_value = d ? *s->wait : sh2_r16(s, a); break;
 			}
 		}

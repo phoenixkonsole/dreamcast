@@ -26,6 +26,21 @@ _sh2_enter:
 	lds	r2,macl
 	mov.l	@(JS_LEFT,r14),r13
 #ifdef __linux__
+	mov.l	@(JS_SR,r14),r0
+	tst	#2,r0
+	bt/s	1f
+	.word	0x0048			! clrs, sets: what MAC does when it is too much
+	.word	0x0058
+1:	mov	r0,r2			! Q and M are out of reach here, but it is only their difference that counts
+	shlr	r2
+	xor	r0,r2
+	shll16	r2
+	shll2	r2
+	shll2	r2
+	shll2	r2
+	shll	r2			! bit 9 ^ bit 8, now the sign
+	mov	#0,r3
+	div0s	r3,r2
 	mov.l	@(JS_T,r14),r0
 	shlr	r0
 #else
@@ -64,7 +79,22 @@ _sh2_leave:
 	mov.l	r2,@-r10
 	movt	r2
 	mov.l	r2,@(JS_T,r14)
-#ifndef __linux__
+#ifdef __linux__
+	.word	0x0048
+	mov	#0,r2
+	mov	#2,r3
+	clrt
+	div1	r3,r2			! -2: Q is M, 2: it is not
+	mov.l	@(JS_SR,r14),r4
+	mov.w	c_mq,r3
+	not	r3,r3
+	and	r3,r4
+	cmp/pl	r2
+	movt	r2
+	shll8	r2
+	or	r2,r4
+	mov.l	r4,@(JS_SR,r14)
+#else
 	stc	sr,r2
 	mov.w	c_mq,r3
 	and	r3,r2
@@ -73,6 +103,7 @@ _sh2_leave:
 	and	r3,r4
 	or	r4,r2
 	mov.l	r2,@(JS_SR,r14)
+	clrs
 #endif
 	mov	r14,r3
 	add	#JS_PC + 4,r3
@@ -90,10 +121,12 @@ _sh2_leave:
 	mov.l	@r15+,r9
 	rts
 	mov.l	@r15+,r8
-#ifndef __linux__
-	.align 2
-c_keep:	.long	~0x301
+#ifdef __linux__
 c_mq:	.word	0x300
+#else
+	.align 2
+c_keep:	.long	~0x303
+c_mq:	.word	0x302
 #endif
 	.align 2
 
@@ -222,7 +255,7 @@ _\name:
 	READ	sh2_rl, sh2_jr32, mov.l, 4
 
 ! a write to a page that holds programs, too: look whether there is one just there. r0: address, r1: value
-! r1: what goes into SR. Gives r0 above 0 if the block has to end after it: an interrupt may come now, or S is set
+! r1: what goes into SR. Gives r0 above 0 if the block has to end after it: an interrupt may come now
 	.align 2
 	.global _sh2_setsr
 _sh2_setsr:
@@ -232,7 +265,12 @@ _sh2_setsr:
 	shll	r2
 	mov.l	r2,@(JS_SR,r14)
 #ifdef __linux__
-	mov	r1,r2
+	mov	r1,r0
+	tst	#2,r0
+	bt/s	2f
+	.word	0x0048
+	.word	0x0058
+2:	mov	r1,r2
 	shlr	r2
 #else
 	stc	sr,r2
@@ -243,11 +281,7 @@ _sh2_setsr:
 	or	r0,r2
 	ldc	r2,sr
 #endif
-	mov	r1,r0
-	and	#2,r0
-	shll2	r0
-	shll2	r0
-	mov	r0,r2
+	mov	#0,r2
 	mov	r1,r0
 	shlr2	r0
 	shlr2	r0
@@ -259,7 +293,7 @@ _sh2_setsr:
 	rts
 	mov.l	@r15+,r2
 	.align 2
-1:	.long	~0x301
+1:	.long	~0x303
 
 	.macro OVER v
 	mov	\v,r5
@@ -414,4 +448,29 @@ _\name:
 	WRITE	sh2_wb, sh2_jw8, mov.b, 1
 	WRITE	sh2_ww, sh2_jw16, mov.w, 0
 	WRITE	sh2_wl, sh2_jw32, mov.l, 2
+
+! a byte of 0: written, but not into the memory of the picture. r0: address, r10 or r11: what to add
+	.macro ZERO name, page
+	.global _\name
+	.align 2
+_\name:
+	mov.l	r2,@-r15
+	movt	r2
+	mov	r0,r1
+	shll2	r1
+	shll	r1
+	shlr16	r1
+	shlr8	r1
+	add	#-32,r1
+	tst	r1,r1
+	bt	1f
+	xor	#1,r0
+	mov	#0,r1
+	mov.b	r1,@(r0,\page)
+1:	shlr	r2
+	rts
+	mov.l	@r15+,r2
+	.endm
+	ZERO	sh2_zero10, r10
+	ZERO	sh2_zero11, r11
 #endif

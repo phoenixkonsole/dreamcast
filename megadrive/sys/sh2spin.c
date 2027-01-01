@@ -6,6 +6,7 @@
 #define SH2_GHOST
 #include <string.h>
 #include "sh2.h"
+int sh2_soft(const void *host, int n);
 #define CELLS 16
 #define STEPS 120
 /* mask: the bits of the word that matter. by: who reads its two bytes, 1: more than one.
@@ -27,9 +28,13 @@ static u32 see(Sh2 *s, u32 a, u32 mask) {
 		else if (!(i >= 0x4002 && i < 0x4012 || i >= 0x4030 && i < 0x403A || i >= 0x4100 && i < 0x410C || a >= 0xFFFFFF80 && a < 0xFFFFFFA0)) { off = 1; return 0; }
 		/* the beam: only the bits that are asked for, the others change with every line */
 		u32 op = word(s, s->pc), next = word(s, s->pc + 2);
-		if (i == 0x410A && mask != 0xFFFF && ((op & 0xFF00) == 0x8400 || (op & 0xFF0F) == 0x6000) && next >> 8 == 0xC8) { mask &= (next & 255) * 0x101; live |= 1; ends = s->pc + 2; }
+		if (i == 0x410A && mask != 0xFFFF && ((op & 0xFF00) == 0x8400 || (op & 0xFF0F) == 0x6000) && (next >> 8 == 0xC8 || next >> 8 == 0xC9)) { mask &= (next & 255) * 0x101; if (next >> 8 == 0xC8) { live |= 1; ends = s->pc + 2; } if (mask == 2) { off = 1; return 0; } }
+		/* CMP/PZ right after it: the sign alone, the end of the picture */
+		if (i == 0x410A && ((op & 0xFE00) == 0x8400 || (op & 0xF00E) == 0x6000)) { int n = op >> 12 == 8 ? 0 : op >> 8 & 15; if (next == (0x4011 | n << 8)) { mask &= 0x8080; live |= 1 << n; ends = s->pc + 2; } }
+		if (i == 0x410A && mask & 0x6000) { off = 1; return 0; }      /* changes within each line, and nobody looks that often */
+		if (i == 0x410A) mask &= ~2;             /* that is over before anybody could look again */
 	}
-	u32 v = p ? *p : sh2_r16(s, a) & 0xFFFF; if (a - s->pc < 1028) return v;      /* its constants */
+	u32 v = p ? *p : sh2_r16(s, a) & 0xFFFF; if (!p && (a & 0xDFFFFFFF) == 0x410A) v &= ~2; if (a - s->pc < 1028 && !sh2_soft(p, 2)) return v;      /* its constants */
 	if (now->count.size && (a ^ now->count.a) < 4 && (now->count.size == 4 || !((a ^ now->count.a) & 2)) && (now->count.size != 1 || mask & (now->count.a & 1 ? 0xFF : 0xFF00)) && s->pc != now->count.load) off = 1;
 	int i = 0; while (i < now->n && now->cell[i].a != a) i++;
 	if (i == CELLS) { off = 1; return 0; }
@@ -77,6 +82,8 @@ static int after(u32 op, int l) {
 	}
 	return rd & l ? USED : l & ~wr;
 }
+/* DT Rn, BF back to it: only takes time, and its counter is of no interest but for that. The register, or -1 */
+static int delay(Sh2 *s, u32 pc) { u32 op = word(s, pc); return (op & 0xF0FF) == 0x4010 && word(s, pc + 2) == 0x8BFD ? op >> 8 & 15 : -1; }
 #define sh2_step ghost_step
 static u32 ghost_fetch(Sh2 *s, u32 a) { uintptr_t d = s->map[a >> 16].rd; if (!d) { off = 1; return 9; } return *(u16 *)(d + a); }
 #include "sh2.c"
@@ -89,6 +96,7 @@ int sh2_spins(Sh2 *s) {
 	if (tried[id][h].pc != s->pc) { tried[id][h].pc = s->pc; tried[id][h].failed = tried[id][h].rest = 0; }
 	if (tried[id][h].rest) { tried[id][h].rest--; return 0; }
 	struct Spin *p = spins + id; p->pc = 0; static Sh2 g; memcpy(&g, s, offsetof(Sh2, chip)); g.ctl = s->ctl; g.map = s->map; memcpy(g.dmac, s->dmac, sizeof g.dmac); g.dvsr = s->dvsr; g.left = 1 << 20; g.slice = g.left; g.asleep = 0;
+	int slow = delay(s, s->pc), d;
 	now = spins + id; now->n = now->count.size = now->count.rest = 0; now->level = SH2_LEVEL(s); off = live = 0;
 	for (int i = 0; i < (now->count.size ? 2 * STEPS : STEPS) && !off; i++) {
 		if (live) {                               /* a jump takes the one behind it along */
@@ -96,7 +104,9 @@ int sh2_spins(Sh2 *s) {
 			if (live > 0 && (k == 10 || k == 11 || (op & 0xFD00) == 0x8D00 || f == 0x402B || f == 0x400B || f == 0x0023 || f == 0x0003 || op == 0x000B || op == 0x002B)) live = after(word(s, g.pc + 2), live);
 			if (live == USED) break;
 		}
+		if ((d = delay(&g, g.pc)) >= 0 && g.r[d] > 1) { g.left -= (g.r[d] - 1) * 2; g.r[d] = 1; }
 		ghost_step(&g); if (g.asleep) break; if ((int)SH2_LEVEL(&g) < now->level) now->level = SH2_LEVEL(&g);
+		if (slow >= 0 && g.pc == s->pc) g.r[slow] = s->r[slow];
 		if (g.pc == s->pc && !memcmp(g.r, s->r, 19 * 4) && !((g.sr ^ s->sr) & ~0x300) && g.pr == s->pr && g.macl == s->macl && g.mach == s->mach && g.vbr == s->vbr) {
 			if (live) live = after(word(s, g.pc), live);
 			if (off || live || s->level > now->level) return 0;
