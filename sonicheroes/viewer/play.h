@@ -6,8 +6,8 @@ enum { I_IDLE, I_WALK, I_SLOW, I_MID, I_TOP, I_START, I_BALL, I_FALL, I_LAND, I_
 enum { RUNNING, AIR, HOMING, WHIRL, PUNCH, DUNK, FLYING, GLIDING, HURT };
 enum { S_JUMP, S_HOMING, S_WHIRL, S_THUNDER, S_PUNCH, S_DUNK, S_LANDS, S_FLY, S_TEAM, S_RING, S_RINGS, S_SPRING, S_THREE, S_PANEL, S_DASHRING, S_CHECK, S_BOX, S_BALLOON, S_LIFE,
        S_BARRIER, S_GOAL, S_LOOP, S_CAGE, S_RUIN, S_GONE, S_SHOT, S_GATHER, S_HURT, S_OTHER, S_LOAD, S_CANNON,
-       S_BIG, S_BIG2, S_BIG3, S_ALL_BIG, S_FULL, S_ON_RAIL, S_RAIL, S_FAST_RAIL, S_WINDOW, S_STEP, S_COUNT, S_MARK, VOICE, SOUNDS = VOICE + 30 };                    /* sound.py: PICKED, then the voices */
-enum { V_ATTACK = 1, V_RAIL = 4, V_LEADS = 5, V_FALLS = 8, V_DUNK = 9 };      /* what each of them says, and when: as in the game. 7 is for who pushes something; what it says of ranks, levels and hits is not in the demo */
+       S_BIG, S_BIG2, S_BIG3, S_ALL_BIG, S_FULL, S_ON_RAIL, S_RAIL, S_FAST_RAIL, S_WINDOW, S_STEP, S_COUNT, S_MARK, VOICE, MORE_SAID = VOICE + 30, SOUNDS = MORE_SAID + 63 };                    /* sound.py: PICKED, then the voices */
+enum { V_ATTACK = 1, V_RAIL = 4, V_LEADS = 5, V_FALLS = 8, V_DUNK = 9, V_HURT, V_LOST, V_HUNDRED, V_FULL, V_TEAM, V_ITEM, V_BARRIER, V_BETTER, V_IDLE, V_MARK, V_BOSS = V_MARK + 5 };      /* what each of them says, and when: as in the game. 7 is for who pushes something; from V_HURT on: sound.py: SAID, the full version only */
 /* the attack of the whole team, in ticks: the rings come, Sonic shoots off, two times it flashes, all are hit; then the gauge runs down */
 enum { BLAST_RINGS = 8, BLAST_OFF = 210, BLAST_FLASH = 240, BLAST_FLASH2 = 320, BLAST_CALM = 370, BLAST = 470, BLAST_DRAIN = 600 };
 #define BLAST_FAR 300                                   /* who stands nearer is hit, 30 times as hard as by a light blow */
@@ -67,7 +67,8 @@ static void play_sound(int n, const float *from) {
 
 /* one of them says something; each of them first ends what it said before */
 static void speak(int who_, int what) {
-    int n = VOICE + 10 * who_ + what;
+    int n = what < V_HURT ? VOICE + 10 * who_ + what : MORE_SAID + 3 * (what - V_HURT) + who_;
+    if (what >= V_HURT && (team.talks[0] > 0) + (team.talks[1] > 0) + (team.talks[2] > 0) > 1) return;      /* not more than two at once */
     if (team.talks[who_] > 0 || heard[n].h == SFXHND_INVALID) return;
     play_sound(n, NULL); team.talks[who_] = heard[n].ticks;
 }
@@ -342,20 +343,20 @@ static void drop(const float *p, int n, float up_, float side) {
 }
 
 static void points(int n) { team.own[team.who] += n; team.score += n; if (team.score > 9999999) team.score = 9999999; }
-static void charge(int n) { if (!team.blast && !team.drain && team.gauge < 100) { team.gauge += n; if (team.gauge >= 100) { team.gauge = 100; play_sound(S_FULL, NULL); } } }
+static void charge(int n) { if (!team.blast && !team.drain && team.gauge < 100) { team.gauge += n; if (team.gauge >= 100) { team.gauge = 100; play_sound(S_FULL, NULL); speak(team.who, V_FULL); } } }
 
 static void more_rings(int n) {                         /* a hundred are one more life */
     int was = team.rings / 100;
     team.rings += n; if (team.rings > 999) team.rings = 999;
     charge(n);
-    if (team.rings / 100 > was) { if (team.lives < 99) team.lives++; play_sound(S_LIFE, NULL); }
+    if (team.rings / 100 > was) { if (team.lives < 99) team.lives++; play_sound(S_LIFE, NULL); speak(team.who, V_HUNDRED); }
 }
 
-static void better(int who_) { if (team.level[who_] < 3) { team.level[who_]++; team.up_ = 15; team.up_who = who_; points(100); } else points(500); }
+static void better(int who_) { if (team.level[who_] < 3) { team.level[who_]++; team.up_ = 15; team.up_who = who_; points(100); speak(who_, V_BETTER); } else points(500); }
 
 static void gift(int n) {                               /* the numbers of the game */
     static const uint8_t rings[] = { 5, 10, 20 }, worth[] = { 10, 50, 100 };
-    team.gift = n; team.gift_ticks = 150;
+    team.gift = n; team.gift_ticks = 150; if (n < 9) speak(team.who, n == 4 || n == 6 || n == 8 ? V_BARRIER : V_ITEM);
     if (n >= 1 && n <= 3) { more_rings(rings[n - 1]); points(worth[n - 1]); }
     else if (n == 4) { team.barrier = 1; play_sound(S_BARRIER, NULL); }
     else if (n == 5) { if (team.lives < 99) team.lives++; play_sound(S_LIFE, NULL); }
@@ -482,7 +483,7 @@ static void lost_(void) {
         memcpy(team.back, team.begin, 12); memcpy(team.back_look, team.begin_look, 12);
     }
     memcpy(p, team.back, 12); memcpy(l, team.back_look, 12);
-    place_team(p, l); team.rings = 0; team.barrier = 0; team.fast = team.sure = 0; team.safe = 120; play_sound(S_HURT, NULL);
+    place_team(p, l); team.rings = 0; team.barrier = 0; team.fast = team.sure = 0; team.safe = 120; play_sound(S_HURT, NULL); speak(team.who, V_LOST);
 }
 
 static void hurt(const float *from) {
@@ -494,6 +495,7 @@ static void hurt(const float *from) {
     if (!team.rings) { lost_(); return; }
     float p[3] = { b->p[0], b->p[1] + 6, b->p[2] };
     drop(p, team.rings < 20 ? team.rings : 20, 2, .5f); play_sound(S_RINGS, NULL); team.rings = 0;
+    speak(team.who, V_HURT);
     b->state = HURT; b->ticks = 0; b->ground = 0; b->act = I_HURT;
     for (int i = 0; i < 3; i++) b->v[i] = d[i] * 1.2f;
     b->v[1] = 1.2f;
@@ -843,7 +845,7 @@ static void blast(Body *b) {
     if (team_no) { other_blast(b); return; }
     static const float high[] = { 5, 7, 9.2f, 11.5f, 14.5f, 16.5f };
     int t = ++team.blast;
-    if (t == 1) { memcpy(team.blast_at, b->p, 12); memcpy(team.blast_look, b->look, 12); play_sound(S_TEAM, NULL); start(8, b->p, 0); }
+    if (t == 1) { memcpy(team.blast_at, b->p, 12); memcpy(team.blast_look, b->look, 12); play_sound(S_TEAM, NULL); start(8, b->p, 0); speak(0, V_TEAM); }
     const float *c = team.blast_at;
     for (int i = 0; i < 3; i++) team.b[i].v[0] = team.b[i].v[1] = team.b[i].v[2] = 0;
     if (t == BLAST_RINGS) for (int i = 0; i < 6; i++) {
@@ -930,6 +932,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
     if (team.fast) team.fast--;
     if (team.gift_ticks) team.gift_ticks--;
     b->ticks++;
+    static int still; still = b->ground && !held && jx * jx + jy * jy < .01f && dot3(b->v, b->v) < .01f ? still + 1 : 0; if (still == 900) { still = 0; speak(team.who, V_IDLE); }
     float m = fminf(sqrtf(jx * jx + jy * jy), 1), d[3] = { fsin(team.yaw) * jy - fcos(team.yaw) * jx, 0, fcos(team.yaw) * jy + fsin(team.yaw) * jx };
     if (team.cannon) { in_cannon(b); return; }
     if (!team.way) enter_way(b, n);

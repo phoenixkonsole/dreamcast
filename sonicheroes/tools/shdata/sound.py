@@ -223,8 +223,45 @@ def voices(program):
     return None
 
 
-def pick(read, names, longest=65534, spoken=None, language="e"):
-    """TEAM.SHS. read: content of a file, names: those there are, spoken: numbers of the voices"""
+# what else they say, from the big file of voices: hurt, lost, a hundred rings, the gauge is full, the attack of the team, an item, a barrier or shoes, one level up, idle,
+# the marks A to E, the end of each boss
+SAID = (0x1a, 0x1b, 0x22, 0x23, 0x26, 0x2c, 0x2d, 0x2e, 0x3d, *range(0x30, 0x35), *range(0x35, 0x3c))
+
+
+def said(program):
+    """which entry of the file of voices is for what, for each of the four teams {(kind, fast 0, flying 1, strong 2): number}: twelve figures side by side, kinds 10 to 98, right after the table above"""
+    at = program.find(struct.pack("<I", 0x3000))
+    while at >= 0:
+        if voices(program[at:at + 480]) and at + 480 + 89 * 48 <= len(program):
+            t = struct.unpack_from("<1068i", program, at + 480)
+            if all(-1 <= x < 10000 for x in t):
+                return [{(k, i): t[12 * (k - 10) + 3 * team + j] for k in SAID for i, j in enumerate((0, 2, 1))} for team in range(4)]
+        at = program.find(struct.pack("<I", 0x3000), at + 1)
+    return None
+
+
+def afs(data):
+    """a file of many: [(place, size)]"""
+    if data[:4] != b"AFS\0":
+        raise ValueError("not a file of many sounds")
+    count, = struct.unpack_from("<I", data, 4)
+    out = [struct.unpack_from("<2I", data, 8 + 8 * i) for i in range(count)] if 8 + 8 * count <= len(data) else [(1, len(data))]
+    if any(a + n > len(data) for a, n in out):
+        raise ValueError("a file of many sounds that ends too early")
+    return out
+
+
+def _slower(s, rate, most=16000):
+    """not more than so many values a second: each the mean of what it stands for"""
+    if rate <= most:
+        return s, rate
+    at = np.arange(int(len(s) * most / rate) + 1) * (rate / most)
+    c = np.interp(at, np.arange(len(s) + 1), np.r_[0, np.cumsum(s)])
+    return np.diff(c) / (rate / most), most
+
+
+def pick(read, names, longest=65534, spoken=None, language="e", more=None):
+    """TEAM.SHS. read: content of a file, names: those there are, spoken: numbers of the voices, more: see said()"""
     table, banks, head, body = {}, {}, [], b""
     for n in sorted(names):
         if n.startswith("se_") and n.endswith("_tbl.bin"):
@@ -251,4 +288,20 @@ def pick(read, names, longest=65534, spoken=None, language="e"):
         code = adpcm(s)
         head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, max(0, min(255, round(200 * (1 + louder / 100))))))
         body += code + bytes(-len(code) % 32)
+    big = next((f for f in (f"bgm/sh_voice_{language}.afs", "bgm/sh_voice_e.afs") if f in names), None)
+    data = read(big) if big and more else b""
+    there = afs(data) if data else []
+    for kind in SAID:
+        for who in range(3):
+            n = (more or {}).get((kind, who), -1)
+            if not 0 <= n < len(there) or there[n][1] < 32:
+                head.append(bytes(16))
+                continue
+            at, size = there[n]
+            rate, s = adx(data[at:at + size])
+            s, rate = _slower(s.mean(1), rate)
+            s = s[:longest // 2 * 2]
+            code = adpcm(s)
+            head.append(struct.pack("<I2HB7x", len(body), len(s) // 2 * 2, rate, 220))
+            body += code + bytes(-len(code) % 32)
     return b"SHS1" + struct.pack("<3I", len(head), len(body), 0) + b"".join(head) + body

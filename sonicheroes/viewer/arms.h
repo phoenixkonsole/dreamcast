@@ -142,6 +142,8 @@ static int held_arm(int who_, const Body *b, int side) {
 #define OTHER_CHAOTIX 240
 #define OTHER_END 321
 #define OTHER_END_CHAOTIX 761
+static void team_call(int i) { speak(i, heard[MORE_SAID + 3 * (V_TEAM - V_HURT) + i].h == SFXHND_INVALID ? V_ATTACK : V_TEAM); }
+
 static int hit_all(const float *m, int hard) {
     int n = 0;
     for (uint32_t i = 0; i < things.count; i++) { const ThingRec *e = &things.r[i]; float q[3], l; if (enemy(e) && place_of(e, q, &l) && apart(q, m) < BLAST_FAR) { hit_it(e, hard); n += gone(e); } }
@@ -155,15 +157,15 @@ static void other_blast(Body *b) {
     for (int i = 0; i < 3; i++) { team.b[i].v[0] = team.b[i].v[1] = team.b[i].v[2] = 0; if (t < end) team.b[i].act = team_no == 3 && t >= 20 ? I_WIN : I_IDLE; }
     team.flash = 0;
     if (team_no == 1) {                                 /* a flash, two globes that swallow all, and then time stands still */
-        if (t == 20) speak(0, V_ATTACK);
+        if (t == 20) team_call(0);
         if (t >= 80 && t < OTHER_DARK) burn(&j[0], 0x26, ahead_, b->look);
         if (t >= 70 && t < 100) team.flash = (t / 4 & 1) * .35f;
         if (t == 81) for (int i = 0; i < 2; i++) { Show *q = burst(i ? "ef_fdunk_hita" : "ef_bomb", m, b->look, 60, 100, i ? -5 : 5); (void)q; }
         if (t == OTHER_DARK) { hit_all(m, 30); for (int i = 0; i < 2; i++) burst(i ? "ef_fdunk_hita" : "ef_bomb", m, b->look, BLAST_FAR, 60, i ? -7 : 7); play_sound(S_LANDS, NULL); }
         if (t >= OTHER_DARK && t < OTHER_DARK + 50) team.flash = 1 - (t - OTHER_DARK) / 50.f;
     } else if (team_no == 2) {                          /* flowers; then all are fast, safe and better */
-        if (t == 45) speak(0, V_ATTACK);
-        if (t == 90) speak(1, V_ATTACK);
+        if (t == 45) team_call(0);
+        if (t == 90) team_call(1);
         float far[3] = { c[0] + 25 * team.blast_look[0], c[1] + 39, c[2] + 25 * team.blast_look[2] };
         if (t > 30 && t % 12 == 0) { float a = t * .35f, p[3] = { c[0] + 30 * fsin(a), c[1] + 15 + t * .1f, c[2] + 30 * fcos(a) }; start(0x29, p, 0); }
         if (t >= OTHER_ROSE) burn(&j[0], 0x22, far, b->look);
@@ -171,7 +173,7 @@ static void other_blast(Body *b) {
         if (t >= OTHER_ROSE && t < OTHER_ROSE + 40) team.flash = .8f * (1 - (t - OTHER_ROSE) / 40.f);
     } else {                                            /* a concert: a light on each, one after the other, and what hears it bursts */
         static const int16_t on[] = { 20, 60, 240 };
-        for (int i = 0; i < 3; i++) if (t == on[i]) { speak(i, V_ATTACK); play_sound(S_STEP, NULL); start(OPENED, team.b[i].p, 0); }
+        for (int i = 0; i < 3; i++) if (t == on[i]) { team_call(i); play_sound(S_STEP, NULL); start(OPENED, team.b[i].p, 0); }
         if (t >= OTHER_CHAOTIX) {
             int n = hit_all(m, 30); if (n) more_rings(10 * n);      /* how many rings there are for one is our own */
             if (t % 60 == 0) burst("ef_tshoot_hita", m, b->look, BLAST_FAR, 50, 6);

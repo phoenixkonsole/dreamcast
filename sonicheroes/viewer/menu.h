@@ -77,6 +77,12 @@ static int mark_of(void) {                              /* 0 to 4: A to E */
     return 4 - k;
 }
 
+/* who has the most points says what it thinks of the mark; after a boss it is about that one */
+static void say_mark(void) {
+    int k = team.own[1] > team.own[0], n = tale.now ? atoi(tale.now + 1) - 20 : -1; if (team.own[2] > team.own[k]) k = 2;
+    speak(k, n >= 0 && n < 7 ? V_BOSS + n : V_MARK + menu.mark);
+}
+
 /* the board of the result opens piece by piece and counts, one tick. go: where its scene is */
 static void result_tick(void) {
     int s = scene_of(&over_, "RESULT"), part[6], x; static const char *const name_[] = { "intro1", "intro2", "window1", "window2", "window3", "window4" }, *const mark[] = { "A", "B", "C", "D", "E" };
@@ -102,7 +108,7 @@ static void result_tick(void) {
         if (!menu.bonus) { menu.phase++; menu.wait = 60; play_sound(S_COUNT, NULL); }
         break; }
     case 9: REACH(5, .4f, 60, -1); if (menu.phase == 10) { menu.mark = mark_of(); part_of(&over_, s, mark[menu.mark], &x, &part[0]); menu.go = x; menu.count = 0; } break;
-    case 10: if (++menu.count == 5) play_sound(S_MARK, NULL); part_of(&over_, s, mark[menu.mark], &x, &part[0]); if ((menu.go += .2f) >= part[0] - 1) { menu.go = part[0] - 1; menu.phase++; } break;
+    case 10: if (++menu.count == 5) play_sound(S_MARK, NULL); if (menu.count == 25) say_mark(); part_of(&over_, s, mark[menu.mark], &x, &part[0]); if ((menu.go += .2f) >= part[0] - 1) { menu.go = part[0] - 1; menu.phase++; } break;
     }
 #undef REACH
     menu.hurry = 0;

@@ -372,12 +372,13 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
         if data:
             yield out(f"PLAY{t or ''}.SHD", data)
     spoken = next((v for v in map(sound.voices, files.programs()) if v), None)
+    more = next((v for v in map(sound.said, files.programs()) if v), None)
     for t in teams:
         three, name = team(files, shared, run, limit, t), f"TEAM{t or ''}"
         yield out(disc_name(name, ".SHM", used), three[0], note(three[3]))
         yield out(name + ".SHN", three[1])
         yield out(name + ".SHP", three[2], "" if all(three[4]) else "  close to the original: " + ", ".join(n for n, ok in zip(("rainbow", "speeds"), three[4]) if not ok))
-        yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language) if sfx else b"SHS1" + bytes(12))
+        yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language, more=more and more[t]) if sfx else b"SHS1" + bytes(12))
     told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams)
     yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
     for n in sets:

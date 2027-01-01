@@ -531,17 +531,51 @@ def test_screens():
 
 def test_the_viewer_counts_motions_in_the_same_way():
     text = open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read()
-    assert len(re.search(r"I_BRAKE, I_RAIL, I_WIN, MOVES \};", text)[0]) and len(re.search(r"enum \{ (I_[^}]*), MOVES \}", text)[1].split(",")) == len(play.MOTIONS)
+    assert len(re.search(r"I_BRAKE, I_RAIL, I_WIN, I_SECOND, I_THIRD, I_KICK, MOVES \};", text)[0]) and len(re.search(r"enum \{ (I_[^}]*), MOVES \}", text)[1].split(",")) == len(play.MOTIONS)
 
 
 def test_sounds_of_the_team_are_found_or_silent():
     out = sound.pick(lambda n: b"", set())
-    picked = len(sound.PICKED); n = picked + 3 * sound.VOICES
+    picked = len(sound.PICKED); n = picked + 3 * (sound.VOICES + len(sound.SAID))
     assert struct.unpack_from("<4s3I", out) == (b"SHS1", n, 0, 0) and out[16:] == bytes(16 * n)
     out = sound.pick(lambda n: struct.pack(">H2Bb7x", sound.PICKED[0], 1, 4, 0), {"se_a_tbl.bin"})     # its bank is missing
     assert out[16:] == bytes(16 * n)
-    names = re.search(r"enum \{ (S_[^}]*), VOICE, SOUNDS = VOICE \+ 30 \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
-    assert len(names[1].split(",")) == picked                                 # the viewer counts them in the same way
+    names = re.search(r"enum \{ (S_[^}]*), VOICE, MORE_SAID = VOICE \+ 30, SOUNDS = MORE_SAID \+ 63 \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
+    assert len(names[1].split(",")) == picked and len(sound.SAID) == 21       # the viewer counts them in the same way
+
+
+def adx_of(frames, rate=22050):
+    """as short as can be: a click at the beginning of each frame"""
+    return struct.pack(">HH4BIIH", 0x8000, 32, 3, 18, 4, 1, rate, 32 * frames, 500).ljust(36, b"\0") + (struct.pack(">H", 2000) + b"\x70" + bytes(15)) * frames
+
+
+def test_what_they_say_from_the_big_file():
+    """a table in the program says which entry is for whom; the strong one comes before the one who flies there"""
+    near = [0x3000 + 20 * i + k for k in range(10) for i in range(12)]
+    near = [0x3000 + k if i == 0 else 0x3000 + 10 * i + k for k in range(10) for i in range(12)]
+    far = [-1] * 1068
+    for who in range(12):
+        far[12 * (0x1a - 10) + who] = who
+        far[12 * (0x30 - 10) + who] = 12 + who
+    program = bytes(64) + struct.pack("<1188i", *near, *far) + bytes(64)
+    got = sound.said(program)
+    assert [t[0x1a, i] for t in got for i in range(3)] == [0, 2, 1, 3, 5, 4, 6, 8, 7, 9, 11, 10] and got[1][0x2e, 0] == -1 and sound.said(program[:3000]) is None
+    parts, head, body = [adx_of(10 + i) for i in range(24)], [], b""
+    for p in parts:
+        head.append(struct.pack("<2I", 2048 + len(body), len(p)))
+        body += p
+    big = (b"AFS\0" + struct.pack("<I", 24) + b"".join(head)).ljust(2048, b"\0") + body
+    assert len(sound.afs(big)) == 24 and sound.afs(big)[3] == (struct.unpack("<2I", head[3]))
+    for broken in (b"AFX\0" + big[4:], big[:-100], big[:100]):
+        with pytest.raises(ValueError):
+            sound.afs(broken)
+    out = sound.pick(lambda n: big, {"bgm/sh_voice_e.afs"}, language="g", more=got[1])      # no German ones: the English
+    at = len(sound.PICKED) + 3 * sound.VOICES
+    rows = [struct.unpack_from("<I2HB", out, 16 + 16 * (at + i)) for i in range(63)]
+    hurt, mark = rows[:3], rows[3 * sound.SAID.index(0x30):][:3]
+    assert [r[1] for r in hurt + mark] == [int(32 * (10 + k) * 16000 / 22050) // 2 * 2 for k in (3, 5, 4, 15, 17, 16)] and {r[2] for r in hurt} == {16000}
+    assert sum(r[1] > 0 for r in rows) == 6 and sound._slower(np.ones(100), 8000)[1] == 8000
+    assert np.allclose(sound._slower(np.ones(44100), 44100)[0], 1, atol=.1)
 
 
 def test_music_goes_on_without_a_click(monkeypatch):
