@@ -124,7 +124,7 @@ static u8 *before, *after;
 static int differs(const u32 *r, u32 f, u32 how, int say) {
 	Seen a, b; int done = 0; u32 keep = seed;
 	begin(r, f); seed = how | 1; int slices = in(2) ? 1 : 20;
-	while (slices--) done += m68k_run(slices ? 1 + in(300) : 3000);
+	while (slices--) { cpu_waited = 0; done += m68k_run(slices ? 1 + in(300) : 3000); }      /* as machine.c does */
 	seed = keep; see(&a, m68k_exact); memcpy(after, jag_ram, RAM_SIZE); memcpy(jag_ram, before, RAM_SIZE);
 	begin(r, f); int n = C68k_Exec(&C68K, done); see(&b, m68k_exact);
 	int touched = memcmp(jag_ram + CODE, prog, len * 2) != 0, mem = memcmp(jag_ram, after, RAM_SIZE);

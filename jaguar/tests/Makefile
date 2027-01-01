@@ -11,11 +11,17 @@ $(O)/host: $(OBJ)
 	$(CC) $(X) -o $@ $(OBJ) -lm
 $(O)/c68k_ini.inc: $(Y)/gen68k.c $(Y)/gen68k.inc
 	mkdir -p $(O)
-	$(CC) -w -DC68K_GEN -DC68K_JAGUAR -I$(Y)/.. -o $(O)/gen68k $(Y)/gen68k.c $(Y)/c68k.c $(Y)/c68kexec.c
+	$(CC) -w -DC68K_GEN -DC68K_FIXED -I$(Y)/.. -o $(O)/gen68k $(Y)/gen68k.c $(Y)/c68k.c $(Y)/c68kexec.c
 	cd $(O) && ./gen68k >/dev/null
 $(O)/cpu.o $(O)/c68k.o $(O)/c68kexec.o: F := $(C)
 $(O)/%.o: %.c Makefile $(O)/c68k_ini.inc $(wildcard ../sys/*.h $(Y)/*.inc $(Y)/*.h)
 	$(CC) $(F) -c $< -o $@
+
+$(O)/flags68: $(addprefix $(O)/,flags68.o cpu.o c68k.o c68kexec.o)
+	$(CC) $(X) -o $@ $^
+flags68: $(O)/flags68          # the interpreter of the 68000 against a plain model
+	$(O)/flags68
+.PHONY: flags68
 
 J := ../../build/jaguar/sh4
 SF := -std=gnu11 -O2 -g -fno-strict-aliasing -m4 -ml -static -DJIT -DJIT68 -DC68K_JAGUAR -I../sys -I$(O) -w $(X)
