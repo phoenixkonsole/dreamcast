@@ -41,6 +41,7 @@ static void alu(void) {
 static int slotted, macs;                        /* what MAC leaves with S in the unused half of MACH differs between SH-2 and SH-4: one or the other */
 static void mem(void) {
 	int p = P(), v = any(), b = 11;
+	if (!slotted && !in(12)) { if (in(3)) w(0xE000 | in(200) - 100 & 0xFFFF & 0xE0FF); w(in(5) ? 0xCC00 | in(4) << 8 | in(256) : 0x0022 | N() << 8); return; }
 	switch (in(slotted ? 9 : 14)) {
 	case 0: w(0x5000 | N() << 8 | p << 4 | in(16)); break;
 	case 1: w(0x1000 | p << 8 | v << 4 | in(16)); break;
@@ -70,7 +71,7 @@ static void lit(void) {                          /* a number out of the program,
 }
 static void status(void) { int n = N(), m = N(); w(0xE000 | n << 8 | (in(8) << 4 | (macs ? in(2) : in(4)))); if (in(2)) w(0x400E | n << 8); else { w(0x2002 | 15 << 8 | n << 4); prog[len - 1] = 0x2006 | 15 << 8 | n << 4; w(0x4F07); } if (in(2)) w(0x7000 | N() << 8 | 3); if (in(2)) w(0x0002 | m << 8); else { w(0x4F03); w(0x60F6 | m << 8); } }
 static void one(void) { if (!in(25)) { status(); return; } int k = in(20); if (k < 10) alu(); else if (k < 19) mem(); else lit(); }
-static void slot(void) { slotted = 1; if (in(3)) alu(); else mem(); slotted = 0; }
+static void slot(void) { if (!in(12)) { w((u16[]){ 0x9000, 0xD000, 0xC700 }[in(3)] | in(9) | (in(2) ? N() << 8 : 0)); if (prog[len - 1] >> 8 > 0xC7 && prog[len - 1] >> 12 == 12) prog[len - 1] = 0xC703; return; } slotted = 1; if (in(3)) alu(); else mem(); slotted = 0; }
 static void divide(void) { int a = N(), b = P(); /* never 0: qemu 8 has its own idea of T then */ if (in(2)) w(0x0019); else w(0x2007 | a << 8 | b << 4); for (int i = in(12) + 1; i--; ) { w(0x3004 | a << 8 | b << 4); } }
 static int depth;
 static void part(int n) {
@@ -95,7 +96,7 @@ static void begin(Sh2 *s, u32 k) {
 	static const u32 where[] = { DATA + 0x8000, NEAR + 0x2000, 0x04010000, 0x20004010, 0x26018000 }; memset(mars_comm, k, 16);
 	for (int i = 0; i < 5; i++) s->r[ptr[i]] = where[in(5)] + in(64) * 4 + (in(6) ? 0 : 0); for (int i = 0; i < 5; i++) if (s->r[ptr[i]] >> 16 == 0x0401 && in(2)) s->r[ptr[i]] += 0x20000;
 	s->r[11] = in(2) ? DATA + 0x4000 + in(99) : NEAR + 0x1000 + in(77); s->r[13] = 0; s->r[15] = DATA + 0xF000; s->gbr = in(3) ? 0x20004000 : DATA + 0x100 * 4;
-	s->pr = 0; s->t = rnd() >> 9 & 1; s->sr = 0xF0; s->mach = rnd(); s->macl = rnd(); s->pc = CODE; s->level = 0; s->left = s->slice = s->hold = 0; s->asleep = 0; s->done = 0;
+	s->vbr = k * 1028; s->pr = 0; s->t = rnd() >> 9 & 1; s->sr = 0xF0; s->mach = rnd(); s->macl = rnd(); s->pc = CODE; s->level = 0; s->left = s->slice = s->hold = 0; s->asleep = 0; s->done = 0;
 }
 static u32 hash(void *p, int n) { u32 h = 5; for (u32 *q = p; n > 0; n -= 4) h = (h ^ *q++) * 0x01000193 + 7; return h; }
 static void end(Sh2 *s, Seen *o) { memset(o, 0, sizeof *o); memcpy(o->r, s->r, 64); o->pr = s->pr; o->t = s->t; o->mach = s->mach; o->macl = s->macl; o->pc = s->pc; o->sum = sum ^ hash(mars_comm, 16); o->mem = hash(sh2_memory + 0x10000, 0x10000) ^ hash(sh2_memory + (NEAR & 0xFFFF), 0x4000) * 3 ^ hash(frame, 0x20000) * 5; }

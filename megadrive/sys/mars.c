@@ -52,9 +52,15 @@ static void over(u32 a, u32 v, int size) {       /* the overwrite image: bytes o
 	u8 *d = (u8 *)dram[!m.fs]; a &= 0x1FFFF;
 	for (int i = 0; i < size; i++) { u32 b = v >> (size - 1 - i) * 8 & 255; if (b) d[(a + i) ^ 1] = b; }
 }
-static void fill(void) {
-	u16 *d = dram[!m.fs]; int n = (m.fill_len & 255) + 1;
-	while (n--) { d[m.fill_at] = m.fill_val; m.fill_at = (m.fill_at & 0xFF00) | ((m.fill_at + 1) & 0xFF); }
+static void fill(void) {                         /* only the low 8 bits of the address count up */
+	int n = (m.fill_len & 255) + 1, at = m.fill_at & 255, v = m.fill_val; u16 *page = dram[!m.fs] + (m.fill_at & 0xFF00); u32 v2 = v << 16 | v;
+	m.fill_at = (m.fill_at & 0xFF00) | ((at + n) & 255);
+	while (n > 0) {
+		int k = 256 - at; if (k > n) k = n; n -= k; u16 *d = page + at; at = 0;
+		if ((uintptr_t)d & 2) { *d++ = v; k--; }
+		u32 *q = (u32 *)d; for (; k >= 8; k -= 8, q += 4) { q[0] = v2; q[1] = v2; q[2] = v2; q[3] = v2; }
+		d = (u16 *)q; while (k-- > 0) *d++ = v;
+	}
 }
 /* ---- pulses: three places wait for each side. An interrupt for each sample would cost more than what it does, so BATCH of them come
  * one right after the other, and that many more places wait */

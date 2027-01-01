@@ -98,10 +98,10 @@ static void mark(int cpu, u32 a, u32 end) {
 }
 
 /* ---- what an instruction does */
-enum { ALU, IMM0, LOAD, STORE, CONST, JUMP, COND, RARE, MACS, SPECIAL };
+enum { ALU, IMM0, LOAD, STORE, CONST, JUMP, COND, RARE, MACS, SPECIAL, BITS };
 #define T_RD 1
 #define T_WR 2
-typedef struct { u16 op; u8 kind, t, cyc, size, slot; s8 b, v, x, post; s16 disp; u32 rd, wr, pc; s32 imm; } In;      /* b: base, v: value, x: index */
+typedef struct { u16 op; u8 kind, t, cyc, size, slot; s8 b, v, x, post; s16 disp; u32 rd, wr, pc; s32 imm; u32 alt; } In;      /* b: base, v: value, x: index */
 enum { PR = 16, GBR, MACHL };
 #define SETS_SR(op) (((op) & 0xF0FF) == 0x400E || ((op) & 0xF0FF) == 0x4007)
 #define UNFIT(f) ((f)->kind == RARE || (f)->kind == JUMP || (f)->kind == COND || (f)->kind == MACS || SETS_SR((f)->op))
@@ -116,7 +116,7 @@ static void decode(u32 pc, u16 op, In *f) {
 	switch (op >> 12) {
 	case 0:
 		switch (d) {
-		case 2: if (m == 0) { SP(0, B(n)); f->t = T_RD; } else if (m == 1) SP(B(GBR), B(n)); break;
+		case 2: if (m == 0) { SP(0, B(n)); f->t = T_RD; } else if (m == 1) SP(B(GBR), B(n)); else if (m == 2) SP(0, B(n)); break;
 		case 3: if (m == 0 || m == 2) { f->kind = JUMP; f->rd = B(n); } break;
 		case 4: case 5: case 6: ST(n, m, 1 << (d - 4), 0); f->x = 0; f->rd |= 1; break;
 		case 7: AL(B(n) | B(m), B(MACHL), 0); f->cyc = 2; break;
@@ -179,6 +179,7 @@ static void decode(u32 pc, u16 op, In *f) {
 		if (n < 3) { ST(GBR, 0, 1 << n, i << n); } else if (n >= 4 && n < 7) { LD(GBR, 0, 1 << (n - 4), i << (n - 4)); }
 		else if (n == 7) { f->kind = CONST; f->size = 0; f->v = 0; f->wr = 1; f->imm = ((pc + 4) & ~3) + i * 4; }
 		else if (n >= 8 && n < 12) { f->kind = IMM0; f->rd = 1; f->wr = n == 8 ? 0 : 1; f->t = n == 8 ? T_WR : 0; }
+		else if (n >= 12) { f->kind = BITS; f->rd = 1 | B(GBR); f->b = GBR; f->x = 0; f->v = 20; f->size = 1; f->t = n == 12 ? T_WR : 0; f->cyc = 3; }      /* TST.B, AND.B, XOR.B, OR.B #i,@(R0,GBR) */
 		break;
 	case 14: f->kind = CONST; f->size = 0; f->wr = B(n); f->v = n; f->imm = (s8)i; break;
 	}
@@ -392,7 +393,11 @@ static void one(const In *f, int live) {
 #else
 		E(0x000F); break; }
 #endif
+	case BITS:
+		load(f, GBR, 0, 1, live && !(f->t & T_WR), S_LOAD); MOV(1, 0); E((op & 0xFF) | (0xC800 + ((op & 0x300)))); if (f->t & T_WR) break;
+		STC_(0, JS_TMP); store(f, 20, 0, live); break;
 	case SPECIAL:
+		if ((op & 0xF0FF) == 0x0022) { int r = n < 8 ? n + 2 : 1; literal(SELF(vbr), 0); E(0x00EE | r << 8); if (n >= 8) STC_(1, off(n)); lose(B(n)); break; }
 		if (op == (n << 8 | 2)) { sr_to(1); put(1, n); lose(B(n)); break; }
 		if (SETS_SR(op)) { fetch(n, 1); sr_from(f); break; }
 		{
@@ -441,13 +446,20 @@ static int body(u16 *start) {
 		if (f->kind == RARE) { leave_why(f->pc, cyc, JS_INTERP); { reached = 0; continue; } }
 		if (f->kind == COND) {
 			int on = !(f->op & 0x200), kept = 0;               /* jumps when T is set */
-			if (f->slot) { if (UNFIT(g) || (g->kind == CONST && g->op >> 12 != 14)) { leave_why(f->pc, cyc, JS_INTERP); i++; reached = 0; continue; } cyc += f->cyc + g->cyc; kept = g->t & T_WR; if (kept) { E(0x0129); STC_(1, JS_TMP + 4); } one(g, !kept || g->t & T_RD); i++; for (int h = 0; h < 2; h++) if (held[h].by && held[h].by->f == g) held[h].g = -1; }
+			if (f->slot) { u32 v2 = 0; int two = 0;
+				if (g->kind == CONST && g->op >> 12 != 14) {      /* the address counts from where it goes to, if it goes there */
+					g->alt = g->op >> 12 == 9 ? to + 2 + (g->op & 255) * 2 : ((to + 2) & ~3) + (g->op & 255) * 4; two = !g->size || fixed(g->imm) && fixed(g->alt) && !varies(g->imm, g->size) && !varies(g->alt, g->size) ? 1 : -1;
+					if (two > 0) v2 = !g->size ? g->alt : g->size == 2 ? (u32)(s32)(s16)peek(who, g->alt) : (u32)peek(who, g->alt) << 16 | peek(who, g->alt + 2);
+				}
+				if (UNFIT(g) || two < 0) { leave_why(f->pc, cyc, JS_INTERP); i++; reached = 0; continue; } cyc += f->cyc + g->cyc; kept = g->t & T_WR; if (kept) { E(0x0129); STC_(1, JS_TMP + 4); } one(g, !kept || g->t & T_RD); i++;
+				if (two) { u16 *past = o; E(on ? 0x8B00 : 0x8900); int r = g->v < 8 ? g->v + 2 : 1; literal(v2, r); if (g->v >= 8) STC_(1, off(g->v)); patch(past, o); lose(g->wr); }
+				 for (int h = 0; h < 2; h++) if (held[h].by && held[h].by->f == g) held[h].g = -1; }
 			else cyc += f->cyc;
 			int more = f->slot ? 0 : 2;
 			if (kept) { LDC_(JS_TMP + 4, 1); E(0x0029); E(0x4101); }      /* the jump asks for T as it was before, what follows for the new one */
 			if (to == pc0 && !t_live(to)) {
 				u16 *past = o; E((on ? 0x8B00 : 0x8900) | (kept ? 0x400 : 0)); if (kept) E(0x4001);
-				if (!sh2_exact && waits(i)) leave_why(pc0, 0, JS_IDLE);
+				if (!sh2_exact && waits(i)) { leave_why(pc0, 0, JS_IDLE); held[0].g = held[1].g = -1; }      /* or else a slow read in here leaves the loop */
 				else {
 					if (cyc + more > 127) bad = 1; ADDI(-(cyc + more), 13); E(0x4D15); int d = start - o - 2;
 					if (d >= -128) E(0x8900 | (d & 255)); else { E(0x8B01); d = start - o - 2; E(0xA000 | (d & 0xFFF)); E(NOP); }
@@ -504,6 +516,7 @@ static Block *make(Sh2 *s, u32 pc) {
 	int h = pc >> 1 & (LOOK - 1); b->pc = pc; b->end = ins[nins - 1].pc + 2; b->lit = lit; b->lit_end = lit_end; b->code = start; b->in = 0; b->dead = 0; b->cpu = s->id; b->w_base = w_base; b->w_size = w_size; b->w_at = w_at; b->next = look[h]; look[h] = nblocks++;
 	mark(s->id, pc, b->end);
 	for (int i = 0; i < nins; i++) if (ins[i].kind == CONST && ins[i].size && !varies(ins[i].imm, ins[i].size)) mark(s->id, ins[i].imm, ins[i].imm + ins[i].size);
+	for (int i = 0; i < nins; i++) if (ins[i].alt && ins[i].size) mark(s->id, ins[i].alt, ins[i].alt + ins[i].size);
 	sh2_stats.blocks++; sh2_stats.guest += nins; sh2_stats.host += o - start; return b;
 }
 static Block *block_at(Sh2 *s, u32 pc) {
@@ -567,7 +580,7 @@ int sh2_run(Sh2 *s, int cycles) {
 			sh2_stats.idle++; int left = s->left; s->left = left > 200 ? left - 200 : 0;      /* unknown: again and again, at other places of the line */
 			for (int i = look[s->pc >> 1 & (LOOK - 1)]; i; i = blocks[i].next) if (blocks[i].pc == s->pc && !blocks[i].dead && (s->pc >> 29 != 6 || blocks[i].cpu == s->id)) {
 				Block *b = blocks + i; if (b->w_base < 0 || b->w_size == 4) break;
-				u32 a = (b->w_base == 18 ? 0 : (&s->r[0])[b->w_base]) + b->w_at; uintptr_t d = s->map[a >> 16].rd; if ((a >> 24 & 31) == 4 || !d && !(a >> 29 < 2 && (a & 0x1FFFFFFF) >= 0x4000 && (a & 0x1FFFFFFF) < 0x4200 && (a & 0x3E) != 0x12)) break;
+				u32 a = (b->w_base == 18 ? 0 : (&s->r[0])[b->w_base]) + b->w_at; uintptr_t d = s->map[a >> 16].rd; if ((a >> 24 & 31) == 4 || !d && !(a >> 29 < 2 && (a & 0x1FFFFFFF) >= 0x4000 && (a & 0x1FFFFFFF) < 0x4200 && (a & 0x3E) != 0x12 || (a & ~1) == 0xFFFFFE04)) break;
 				a &= ~1; if (!d && (a & 0x1FFFFFFF) == 0x410A) { s->left = left > 40 ? left - 40 : 0; break; }      /* changes within each line: sh2spin.c knows which bits matter */
 				s->left = 0; if (!d && comm(a, 2)) { s->wait = (u16 *)(uintptr_t)comm(a, 2); s->waits = 1; s->wait_value = *s->wait; break; }
 				s->waits = d ? 1 : 2; s->wait = (u16 *)(d + a); s->wait_at = a; s->wait_value = d ? *s->wait : sh2_r16(s, a); break;
