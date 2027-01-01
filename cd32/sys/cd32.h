@@ -67,11 +67,12 @@ extern uint32_t frames;
 /* ---- the CPU: cpu.c */
 void cpu_reset(void);
 uint32_t jit_info(int what);             /* how many blocks, bytes, times that all was thrown away */
+void jit_trim(void);
 void cpu_drop(void);                    /* all translated code */
 uint32_t blt_info(void);
 void cpu_top(uint32_t bytes);           /* so much memory there is, from 0 on */
 uint32_t cpu_at(void);                  /* the instruction that reads or writes right now */
-uint32_t poll_wait(uint32_t pc, uint32_t a);
+uint32_t poll_wait(uint32_t pc, uint32_t a); void poll_irq(void); int poll_shape(uint32_t pc, uint32_t end), poll_spin(uint32_t pc);
 uint32_t blit_left(void); uint32_t custom_look(uint32_t r);
 void cpu_run(void);                     /* until cpu_left <= 0 */
 void cpu_ipl(int level);

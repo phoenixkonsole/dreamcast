@@ -1,11 +1,13 @@
 /* Loops that only wait: btst #6,$dff002 / bne for the blitter, move.l $dff004,d0 / and / cmp / bne for a line of the picture. When such a
  * loop reads one of these registers, one round of it is worked out here. If that ends where it began and nothing was changed on the way
  * but registers that get the same values again, every round is like it until the blitter is done or the line is over, so the time goes on
- * at once. Whatever is not known here ends the attempt, and the loop just runs. */
+ * at once. Whatever is not known here ends the attempt, and the loop just runs.
+ * Loops that read only memory (tst.w flag / beq, until an interrupt sets it) are looked at by the recompiler: poll_shape, poll_spin. */
 #include "cd32.h"
 typedef struct { uint32_t v, free; } val;                       /* free: bits that change all the time, or that nobody knows */
+static unsigned ahead;                 /* so many low bits of the line are free, too: does it wait in all these lines? */
 static const uint32_t M[3] = { 0xFF, 0xFFFF, 0xFFFFFFFF };
-static struct { val r[8]; uint8_t set, has, before; uint32_t in[8]; uint32_t base; unsigned an; int z, n, c; uint8_t lines, blit; } P;    /* z n c: 0, 1, or -1: not known */
+static struct { val r[8]; uint8_t set, has, before; uint32_t in[8]; uint32_t base; unsigned an; int z, n, c, lt; uint8_t lines, blit, shape, other; } P;     /* z n c, lt (N and V differ: less): 0, 1, or -1: not known */
 /* is the value of Dn known? If the loop has not set it, it has the one from before the loop, and must have it at the end, too */
 static int known(unsigned d)
 {
@@ -26,11 +28,13 @@ static uint32_t cut(const uint8_t *p, int z) { return z == 2 ? rd32(p) : z ? rd1
 static int peek(uint32_t a, int z, val *o)
 {
     const uint8_t *p; uint32_t k;
-    a &= 0xFFFFFF; o->free = 0;
+    a &= 0xFFFFFF; o->free = 0; o->v = 0;
+    if (P.shape) return 1;
     if (z && (a & 1)) return 0;
+    if (a < 0xDFF002 || a >= 0xDFF008) P.other = 1;
     if ((p = code(a & ~1u))) { o->v = cut(p + (a & 1), z); return 1; }
     if (a >= 0xDFF002 && a + (1u << z) <= 0xDFF008) {
-        uint8_t b[6]; static const uint8_t f[6] = { 0, 0, 0, 0, 0, 255 };
+        uint8_t b[6], f[6] = { 0, 0, 0, 0, (uint8_t)((1u << ahead) - 1), 255 };
         k = a - 0xDFF002; b[0] = (uint8_t)(custom_look(2) >> 8); b[1] = (uint8_t)custom_look(2);
         { uint32_t v = custom_look(4), h = custom_look(6); b[2] = (uint8_t)(v >> 8); b[3] = (uint8_t)v; b[4] = (uint8_t)(h >> 8); b[5] = 0; }
         if (k < 2) P.blit = 1; if (k + (1u << z) > 2) P.lines = 1;
@@ -40,6 +44,8 @@ static int peek(uint32_t a, int z, val *o)
         uint32_t v = custom_look(0x1C) << 16 | custom_look(0x1E);
         o->v = v >> ((0xDFF020 - a - (1u << z)) * 8) & M[z]; P.lines = 1; return 1;
     }
+    if (a >= 0xDFF00A && a + (1u << z) <= 0xDFF00E) { uint32_t v = joydat_r(0) << 16 | joydat_r(1); o->v = v >> ((0xDFF00E - a - (1u << z)) * 8) & M[z]; return 1; }
+    if (a >= 0xDFF016 && a + (1u << z) <= 0xDFF018) { o->v = potgor_r() >> (z ? 0 : a & 1 ? 0 : 8) & M[z]; return 1; }
     if (a == 0xBFE001 && !z) { o->v = cia_r(a); return 1; }     /* the buttons: they change between two pictures */
     return 0;
 }
@@ -49,8 +55,9 @@ static int get(uint32_t pc, const uint8_t *p, unsigned m, int z, val *o, int *n)
     unsigned mode = m >> 3 & 7, r = m & 7;
     *n = 0;
     if (mode == 0) { if (!known(r)) return 0; o->v = P.r[r].v & M[z]; o->free = P.r[r].free & M[z]; return 1; }
-    if (mode == 2) return P.has && r == P.an && peek(P.base, z, o);
-    if (mode == 5) { *n = 2; return P.has && r == P.an && peek(P.base + (uint32_t)(int32_t)(int16_t)rd16(p), z, o); }
+    if (P.has == 2) P.base = cpu_reg(8 + (int)r);               /* between two blocks all registers are known */
+    if (mode == 2) return P.has && (r == P.an || P.has == 2) && peek(P.base, z, o);
+    if (mode == 5) { *n = 2; return P.has && (r == P.an || P.has == 2) && peek(P.base + (uint32_t)(int32_t)(int16_t)rd16(p), z, o); }
     if (mode != 7) return 0;
     if (r == 0) { *n = 2; return peek((uint32_t)(int32_t)(int16_t)rd16(p), z, o); }
     if (r == 1) { *n = 4; return peek(rd32(p), z, o); }
@@ -58,7 +65,7 @@ static int get(uint32_t pc, const uint8_t *p, unsigned m, int z, val *o, int *n)
     if (r == 4) { *n = z == 2 ? 4 : 2; o->v = z == 2 ? rd32(p) : rd16(p) & M[z]; o->free = 0; return 1; }
     return 0;
 }
-static void flags(val v, int z) { uint32_t s = (M[z] >> 1) + 1; P.z = v.v & ~v.free & M[z] ? 0 : v.free & M[z] ? -1 : 1; P.n = v.free & s ? -1 : (v.v & s) != 0; P.c = 0; }
+static void flags(val v, int z) { uint32_t s = (M[z] >> 1) + 1; P.z = v.v & ~v.free & M[z] ? 0 : v.free & M[z] ? -1 : 1; P.lt = P.n = v.free & s ? -1 : (v.v & s) != 0; P.c = 0; }
 static void put(unsigned d, val v, int z)
 {
     if (z < 2 && !(P.set >> d & 1)) P.r[d].free = ~0u;          /* its upper part is whatever it is */
@@ -66,34 +73,42 @@ static void put(unsigned d, val v, int z)
 }
 static void compare(val a, val b, int z)
 {
+    const uint32_t s = (M[z] >> 1) + 1;
     uint32_t f = (a.free | b.free) & M[z], lo = a.v & ~a.free & M[z], hi = (a.v | a.free) & M[z], lo2 = b.v & ~b.free & M[z], hi2 = (b.v | b.free) & M[z];
     P.z = ((a.v ^ b.v) & ~f & M[z]) ? 0 : f ? -1 : 1; P.n = -1; P.c = hi < lo2 ? 1 : lo >= hi2 ? 0 : -1;
+    lo ^= s; hi ^= s; lo2 ^= s; hi2 ^= s; P.lt = f & s ? -1 : hi < lo2 ? 1 : lo >= hi2 ? 0 : -1;       /* with a sign */
 }
-/* 1: only waits. 0: not this time. -1: no such loop */
-int poll_loop(uint32_t pc, uint32_t a)
+/* 1: only waits. 0: not this time. -1: no such loop. a: what the first instruction reads, or 0: cs has all the registers.
+ * end: only looks whether all up to there are instructions that a loop may have that waits */
+static int poll_loop(uint32_t pc, uint32_t a, uint32_t end)
 {
     uint32_t at = pc; const uint8_t *p = code(pc); int i, n; unsigned op;
     if (!p) return -1;
-    memset(&P, 0, sizeof P); P.z = P.n = P.c = -1;
+    memset(&P, 0, sizeof P); P.z = P.n = P.c = P.lt = -1; P.shape = end != 0;
     op = rd16(p);
-    {                                                           /* the address register it goes by */
+    if (!a) P.has = 2; else {                                                           /* the address register it goes by */
         unsigned m = op >> 12 && op >> 12 < 4 ? op & 63 : (op & 0xFFC0) == 0x0800 || (op & 0xFF00) == 0x0C00 || (op & 0xFF00) == 0x4A00 ? op & 63 : 0;
         int x = (op & 0xFFC0) == 0x0800 ? 2 : (op & 0xFF00) == 0x0C00 ? (op >> 6 & 3) == 2 ? 4 : 2 : 0;
         if (m >> 3 == 2) { P.has = 1; P.an = m & 7; P.base = a; } else if (m >> 3 == 5) { P.has = 1; P.an = m & 7; P.base = a - (uint32_t)(int32_t)(int16_t)rd16(p + 2 + x); } else if (m >> 3 != 7) return -1;
     }
     for (i = 0; i < 24; i++) {
         val v, w; unsigned h, m, d; int z;
+        if (end && at >= end) return at == end ? 1 : -1;
         if (i && at == pc) return kept() ? 1 : -1;
         p = code(at); if (!p) return -1;
         op = rd16(p); h = op >> 12; m = op & 63; d = op >> 9 & 7; z = op >> 6 & 3;
         if (h == 6) {                                           /* Bcc */
             int t, c = op >> 8 & 15; uint32_t to = at + 2 + (uint32_t)((op & 255) == 255 ? (int32_t)rd32(p + 2) : op & 255 ? (int32_t)(int8_t)op : (int32_t)(int16_t)rd16(p + 2));
+            if (c == 1) return -1;
+            if (end) { at += (op & 255) == 255 ? 6 : op & 255 ? 2 : 4; continue; }
             switch (c >> 1) {
             case 0: if (c) return -1; t = 1; break;             /* BRA; BSR no */
             case 1: t = P.c == 1 || P.z == 1 ? 0 : P.c == 0 && P.z == 0 ? 1 : -1; break;            /* HI, LS */
             case 2: t = P.c < 0 ? -1 : !P.c; break;             /* CC, CS */
             case 3: t = P.z < 0 ? -1 : !P.z; break;             /* NE, EQ */
             case 5: t = P.n < 0 ? -1 : !P.n; break;             /* PL, MI */
+            case 6: t = P.lt < 0 ? -1 : !P.lt; break;           /* GE, LT */
+            case 7: t = P.lt == 1 || P.z == 1 ? 0 : P.lt == 0 && P.z == 0 ? 1 : -1; break;          /* GT, LE */
             default: return -1;
             }
             if (t < 0) return P.lines || P.blit ? 0 : -1;
@@ -123,11 +138,16 @@ int poll_loop(uint32_t pc, uint32_t a)
                 put(d, v, z); flags(v, z);
             }
             at += 2 + (uint32_t)n;
-        } else if (h == 0xE && z < 3 && (op & 0x38) == 0x08) {  /* LSR, LSL #n,Dn */
+        } else if ((h == 0xD || h == 9) && z && z < 3 && (op >> 6 & 7) < 3) {   /* ADD, SUB to Dn: known up to the first bit that is not */
+            uint32_t f; int sure = 0; if (!known(d) || !get(at + 2, p + 2, m, z, &w, &n)) return -1;
+            v = P.r[d]; f = (v.free | w.free) & M[z]; if (h == 0xD && !((v.v | v.free) & (w.v | w.free) & M[z])) sure = 1;     /* nothing to carry */
+            v.v = h == 9 ? v.v - w.v : v.v + w.v; v.free = sure ? f : f ? 0u - (f & (0u - f)) : 0;
+            put(d, v, z); flags(v, z); P.c = P.lt = -1; at += 2 + (uint32_t)n;
+        } else if (h == 0xE && z < 3 && ((op & 0x38) == 0x08 || (op & 0x138) == 0x100)) {     /* LSR, LSL, ASL #n,Dn */
             unsigned s = d ? d : 8, r = op & 7; if (!known(r)) return -1;
             v.v = P.r[r].v & M[z]; v.free = P.r[r].free & M[z];
             if (op & 0x100) { v.v <<= s; v.free <<= s; } else { v.v >>= s; v.free >>= s; }
-            v.v &= M[z]; v.free &= M[z]; put(r, v, z); flags(v, z); P.c = -1; at += 2;
+            v.v &= M[z]; v.free &= M[z]; put(r, v, z); flags(v, z); P.c = P.lt = -1; at += 2;
         } else if (h == 7 && !(op & 0x100)) { v.v = (uint32_t)(int32_t)(int8_t)op; v.free = 0; put(d, v, 2); flags(v, 2); at += 2; }       /* MOVEQ */
         else if ((op & 0xFFF8) == 0x4840) {                     /* SWAP */
             unsigned r = op & 7; if (!known(r)) return -1;
@@ -139,14 +159,35 @@ int poll_loop(uint32_t pc, uint32_t a)
     return -1;
 }
 static struct { uint32_t pc; int n; } no[16];                   /* where no such loop is: asked again now and then, code changes */
-void poll_state(state_fn *f) { S_(no); }
+static struct { uint32_t pc, until; } far_[4]; static unsigned nfar;                     /* it waits there for a line: nothing but an interrupt gets it out before */
+void poll_irq(void) { far_[0].pc = far_[1].pc = far_[2].pc = far_[3].pc = 1; }
+void poll_state(state_fn *f) { S_(no); S_(far_); S_(nfar); }
 /* the instruction at pc has read one of these registers: how long nothing happens now, in CCK */
 uint32_t poll_wait(uint32_t pc, uint32_t a)
 {
     unsigned i = pc >> 1 & 15; int r;
+    for (r = 0; r < 4; r++) if (far_[r].pc != 1) {
+        if ((int32_t)(far_[r].until - line_at) <= 0) far_[r].pc = 1;
+        else return far_[r].pc == pc ? LINE_CCK : 0;            /* it is in that loop, at another place */
+    }
     if (no[i].pc == pc && no[i].n > 0) { no[i].n--; return 0; }
-    r = poll_loop(pc, a);
+    r = poll_loop(pc, a, 0);
     if (r < 0) { no[i].pc = pc; no[i].n = 200; }
     if (r <= 0) return 0;
+    if (!P.blit && !P.other) for (i = 7; i >= 3; i -= 2) {
+        int last = vpos | ((1 << i) - 1);
+        if (last >= lines || last < vpos + 2) continue;
+        ahead = i; r = poll_loop(pc, a, 0); ahead = 0;
+        if (r > 0) { far_[nfar & 3].pc = pc; far_[nfar++ & 3].until = line_at + (uint32_t)(last + 1 - vpos) * LINE_CCK; return LINE_CCK; }
+    }
     { uint32_t b = P.blit ? blit_left() : 0; return b && (b < LINE_CCK || !P.lines) ? b : LINE_CCK; }
+}
+int poll_shape(uint32_t pc, uint32_t end) { return poll_loop(pc, 0, end) > 0; }
+/* the same between two blocks: 0: it goes on, -1: and it is none that only waits */
+int poll_spin(uint32_t pc)
+{
+    int r = poll_loop(pc, 0, 0); uint32_t b;
+    if (r <= 0) return r;
+    b = P.blit ? blit_left() : 0;
+    return (int)(b && (b < LINE_CCK || !P.lines) ? b : LINE_CCK * 400);
 }

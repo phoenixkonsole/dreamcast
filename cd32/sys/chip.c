@@ -26,6 +26,14 @@ void irq_update(void)
 }
 void intreq_set(int bit) { intreq |= (uint16_t)(1u << bit); irq_update(); }
 
+static inline void log_add(int h, unsigned r, unsigned v)
+{
+    int i = L.n;
+    if (fb_skip) { lisa_now(h, r, v); return; }                 /* nobody sees this picture: no need to know when */
+    if (i >= LOG_MAX) { lisa_catch_up(h); i = L.n; }
+    for (; i && L.e[i - 1].h > h; i--) L.e[i] = L.e[i - 1];
+    L.e[i].h = (int16_t)h; L.e[i].r = (uint16_t)r; L.e[i].v = (uint16_t)v; L.n++;
+}
 /* ---------------------------------------------------------------- the copper */
 static struct { uint32_t pc, at; uint8_t on, skip, danger; } cop;
 static void cop_next(uint32_t at) { cop.at = at; ev_set(EV_COP, at); }
@@ -55,6 +63,7 @@ void copper_event(void)
         if ((dmacon & 0x280) != 0x280) { cop.at = t; return; }  /* goes on when the DMA does */
         if ((int32_t)(t - end) >= 0) { cop_next(t); return; }
         w1 = rd16(ram + CHIPA(cop.pc)); w2 = rd16(ram + CHIPA(cop.pc + 2)); cop.pc += 4;
+        if ((w1 & 0x1C1) == 0x180 && !cop.skip) { t += 4; log_add((int)(t - line_at), w1 & 0x1FE, w2); continue; }      /* a colour: most of all */
         if (!(w1 & 1)) {                                        /* MOVE */
             unsigned r = w1 & 0x1FE;
             t += 4;
@@ -358,13 +367,6 @@ void chip_line(void)
 /* ---------------------------------------------------------------- registers */
 #define HI(p, v) ((p) = ((p) & 0xFFFF) | (uint32_t)((v) & 0x1F) << 16)
 #define LO(p, v) ((p) = ((p) & 0xFFFF0000) | ((v) & 0xFFFE))
-static void log_add(int h, unsigned r, unsigned v)
-{
-    int i = L.n;
-    if (i >= LOG_MAX) { lisa_catch_up(h); i = L.n; }
-    for (; i && L.e[i - 1].h > h; i--) L.e[i] = L.e[i - 1];
-    L.e[i].h = (int16_t)h; L.e[i].r = (uint16_t)r; L.e[i].v = (uint16_t)v; L.n++;
-}
 void chip_write(unsigned r, unsigned v, int h)
 {
     if (r >= 0x180 && r < 0x1C0) { log_add(h, r, v); return; }

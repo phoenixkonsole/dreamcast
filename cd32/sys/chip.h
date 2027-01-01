@@ -35,7 +35,7 @@ void chip_write(unsigned r, unsigned v, int h);
 void lisa_reset(void);
 void lisa_line(void);
 void lisa_frame(void);
-void lisa_catch_up(int h);
+void lisa_catch_up(int h); void lisa_now(int h, unsigned r, unsigned v);
 uint32_t lisa_clxdat(void);
 uint32_t lisa_color(unsigned r);
 #endif

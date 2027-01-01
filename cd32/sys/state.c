@@ -52,7 +52,7 @@ void state_forget(void) { uint32_t i; for (i = 0; i < sizeof block / sizeof *blo
 uint32_t state_save(void)
 {
     uint32_t i, sum; uint16_t *seen; uint8_t *room;
-    state_forget();
+    state_forget(); jit_trim();
     walk(0); nregs = at; top = machine_top();
     seen = malloc(8192 * sizeof *seen); room = malloc(ROOM); regs = malloc(nregs); sum = nregs;
     if (!seen || !room || !regs) goto none;

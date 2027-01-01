@@ -28,6 +28,7 @@ void code_written(uint32_t a, uint32_t n) { j68_written(a, n); }
 void cpu_drop(void) { if (j68.map) j68_drop(); }
 #else
 void code_written(uint32_t a, uint32_t n) { (void)a; (void)n; }
+void jit_trim(void) {}
 void cpu_drop(void) { }
 #endif
 uint8_t *code_map;
@@ -60,7 +61,7 @@ void cpu_run(void)
 #else
 void cpu_run(void) { m68k_cd32_run(); }
 #endif
-void cpu_ipl(int l) { m68k_cd32_ipl(l); }
+void cpu_ipl(int l) { poll_irq(); m68k_cd32_ipl(l); }
 #ifdef CD32_JIT
 uint32_t cpu_at(void) { return cs.pc; }
 #else

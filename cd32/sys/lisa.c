@@ -23,13 +23,14 @@ static uint32_t clx; static uint32_t clx_read;
 typedef struct { int16_t x0, x1; uint8_t n; uint8_t att, w; uint16_t pos, ctl; uint8_t a[8], b[8]; } shown;
 static shown vis[32]; static int nvis;
 
+static uint8_t ch[8]; static int nch = 9;                       /* the colours that changed since colours() made its table; 9: too many */
 static inline uint16_t to565(uint32_t c) { return (uint16_t)((c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | (c >> 3 & 31)); }
 void lisa_reset(void)
 {
     int i, b;
     for (i = 0; i < 256; i++) for (b = 0; b < 8; b++) ((uint8_t *)spread[i])[b] = (uint8_t)(i >> (7 - b) & 1);
     memset(&R, 0, sizeof R);
-    R.con3 = 0x0C00; R.con4 = 0x0011;
+    nch = 9; R.con3 = 0x0C00; R.con4 = 0x0011;
     fb_y0 = FB_H; fb_y1 = 0; fb_x0 = XN; fb_x1 = 0;
 }
 /* twelve bits of a colour come in: the high ones, which fill the low ones too, or the low ones */
@@ -51,14 +52,18 @@ uint32_t lisa_color(unsigned r)
 }
 /* colours that change their places must give another sum */
 static inline uint32_t SUM(unsigned i, uint32_t c) { uint32_t x = (c + 1 + (i << 24)) * 0x9E3779B1u; x ^= x >> 16; return x * 0x85EBCA6Bu; }
+static int stale;                       /* the sum is not up to date */
+static void sum_up(void) { unsigned i; stale = 0; nch = 9; R.sum = 0; for (i = 0; i < 256; i++) { R.sum += SUM(i, R.rgb[i]) - SUM(i, 0); R.c565[i] = to565(R.rgb[i]); } }
 static void apply(unsigned r, unsigned v)
 {
     if (r >= 0x180 && r < 0x1C0) {
         unsigned i = (r - 0x180) / 2 + (R.con3 >> 13) * 32;
         uint32_t c = mixed(R.rgb[i], v, R.con3 & 0x200);
+        if (fb_skip) { stale = 1; R.rgb[i] = c; return; }
         if (R.rgb[i] != c) {
             R.sum += SUM(i, c) - SUM(i, R.rgb[i]);
             R.rgb[i] = c; R.c565[i] = to565(c);
+            if (nch < 8) ch[nch] = (uint8_t)i; if (nch < 9) nch++;
         }
         return;
     }
@@ -96,8 +101,7 @@ static void sprite_write(unsigned r, unsigned v, int x)
     int n = (r - 0x140) >> 3;
     rsprite *s = &R.s[n];
     s->shown = 0;
-    show(n, x);
-    shown_to[n] = (uint16_t)x;
+    if (!fb_skip) { show(n, x); shown_to[n] = (uint16_t)x; }
     switch (r & 7) {
     case 0: s->pos = (uint16_t)v; break;
     case 2: s->ctl = (uint16_t)v; s->armed = 0; break;
@@ -105,6 +109,8 @@ static void sprite_write(unsigned r, unsigned v, int x)
     case 6: { int i; for (i = 0; i < 8; i += 2) { s->b[i] = (uint8_t)(v >> 8); s->b[i + 1] = (uint8_t)v; } break; }
     }
 }
+/* a picture that is not drawn */
+void lisa_now(int h, unsigned r, unsigned v) { if (r >= 0x140 && r < 0x180) sprite_write(r, v, h * 2); else apply(r, v); }
 /* too many writes in one line: the first ones count for all of it */
 void lisa_catch_up(int h)
 {
@@ -165,22 +171,35 @@ static void __attribute__((noinline)) chunky(uint8_t *out, unsigned set, int byt
 static uint32_t tables;                 /* how many times it was made */
 static const uint16_t *colours(int bpu, int ehb)
 {
-    static uint16_t t[256]; static uint32_t sum_, key_ = 1;
-    unsigned x, dpf = R.con0 >> 10 & 1, xor = R.con4 >> 8;
+    static uint16_t t[256]; static uint8_t from[256], next[256], head[256]; static uint32_t sum_, key_ = 1;
+    unsigned x, n = bpu > 6 ? 256 : 64, dpf = R.con0 >> 10 & 1, xor = R.con4 >> 8;       /* n: with six planes there are no more */
     uint32_t key;
-    (void)bpu;
     if (!dpf && !ehb && !xor) return R.c565;
-    key = dpf << 1 | (unsigned)ehb << 2 | xor << 3 | (uint32_t)(R.con3 & 0x1C00) << 6 | (uint32_t)(R.con2 & 0x40) << 24;
+    key = dpf << 1 | (unsigned)ehb << 2 | xor << 3 | (uint32_t)(R.con3 & 0x1C00) << 6 | (uint32_t)(R.con2 & 0x40) << 24 | (n >> 8) << 31;
     if (key == key_ && sum_ == R.sum) return t;
-    key_ = key; sum_ = R.sum; tables++;
-    if (dpf) {
+    if (key == key_ && nch < 9 && !(ehb && !dpf)) {             /* some colours are others: only what has them (next: a ring of those of one colour) */
+        for (x = 0; x < (unsigned)nch; x++) {
+            unsigned i = ch[x], k = head[i], k0 = k; uint16_t c = R.c565[i];
+            if (from[k] == i) do { t[k] = c; k = next[k]; } while (k != k0);
+        }
+        nch = 0; sum_ = R.sum; tables++;
+        return t;
+    }
+    nch = 0;
+    if (key != key_) {                                          /* whose colour each number has */
         static const uint8_t ofs[8] = { 0, 2, 4, 8, 16, 32, 64, 128 };
         unsigned o2 = ofs[R.con3 >> 10 & 7];
         for (x = 0; x < 256; x++) {
             unsigned a = (x & 1) | (x >> 1 & 2) | (x >> 2 & 4) | (x >> 3 & 8), b = (x >> 1 & 1) | (x >> 2 & 2) | (x >> 3 & 4) | (x >> 4 & 8);
-            t[x] = R.c565[R.con2 & 0x40 ? b ? b + o2 : a : a ? a : b ? b + o2 : 0];
+            from[x] = (uint8_t)(dpf ? R.con2 & 0x40 ? b ? b + o2 : a : a ? a : b ? b + o2 : 0 : ehb && x & 32 ? x & 31 : x ^ xor);
         }
-    } else for (x = 0; x < 256; x++) t[x] = ehb && x & 32 ? (uint16_t)(R.c565[x & 31] >> 1 & 0x7BEF) : R.c565[x ^ xor];
+        memset(head, 0, sizeof head);
+        for (x = 0; x < 256; x++) next[x] = (uint8_t)x;
+        for (x = n; x--; ) { unsigned i = from[x], k = head[i]; if (from[k] == i && k > x) { next[x] = next[k]; next[k] = (uint8_t)x; } head[i] = (uint8_t)x; }
+    }
+    key_ = key; sum_ = R.sum; tables++;
+    if (ehb && !dpf && n == 64) for (x = 0; x < 32; x++) { unsigned c = R.c565[x]; t[x] = R.c565[x ^ xor]; t[x + 32] = (uint16_t)(c >> 1 & 0x7BEF); }
+    else for (x = 0; x < n; x++) t[x] = ehb && !dpf && x & 32 ? (uint16_t)(R.c565[from[x]] >> 1 & 0x7BEF) : R.c565[from[x]];
     return t;
 }
 #define SWAP(a, b, s, m) (t = ((a) ^ (b) >> (s)) & (m), (a) ^= t, (b) ^= t << (s))
@@ -308,6 +327,7 @@ void lisa_line(void)
         for (i = 0; i < L.n; i++) { unsigned g = L.e[i].r; if (g >= 0x140 && g < 0x180) sprite_write(g, L.e[i].v, 2000); else apply(g, L.e[i].v); }
         return;
     }
+    if (stale) sum_up();
     r = 1;
     if (L.planes && L.res) r = 2;
     touch = clx_read && frames - clx_read < 50;                 /* a program asks what touches what: that is worked out where a sprite is */
@@ -465,7 +485,7 @@ static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
     for (k = nvis; k--; ) {
         shown *s = &vis[k];
         shown *o = NULL;
-        int n = s->n, bits = s->w * 8, x = (s->x0 - X0) * r, pair = n >> 1;
+        int n = s->n, x = (s->x0 - X0) * r, pair = n >> 1;
         int front1 = pair < p1, front2 = pair < p2;
         if (n & 1) {
             if (s->ctl & 0x80) {                                /* attached: drawn with its even one, or alone */
@@ -474,28 +494,32 @@ static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
             }
         } else for (i = 0; i < nvis; i++) if (vis[i].n == n + 1 && (vis[i].ctl & 0x80) && vis[i].x0 == s->x0) { o = &vis[i]; break; }
         if (r == 2 && res >= 2) x += s->ctl >> 4 & 1;
-        for (i = 0; i < bits; i++) {
-            int b = 7 - (i & 7), j = i >> 3;
-            unsigned v = (unsigned)(s->a[j] >> b & 1) | (unsigned)(s->b[j] >> b & 1) << 1, c;
-            int at, w;
-            if (o) v |= (unsigned)(o->a[j] >> b & 1) << 2 | (unsigned)(o->b[j] >> b & 1) << 3;
-            else if ((n & 1) && (s->ctl & 0x80)) v <<= 2;
-            if (!v) continue;
-            c = o || ((n & 1) && (s->ctl & 0x80)) ? ob + v : ((n & 1) ? ob : eb) + (unsigned)pair * 4 + v;
-            at = res == 9 ? x + (i >> 1) : x + i * px_w;
-            for (w = res == 9 ? 1 : px_w; w--; at++) {
-                if (at < from || at >= to) continue;
-                if (have) {
-                    unsigned q = px[at];
-                    if (q) {
-                        if (!dpf) { if (!front2) continue; }
-                        else {
-                            int in1 = (q & 0x55) != 0, in2 = (q & 0xAA) != 0;
-                            if (R.con2 & 0x40) { if (in2 ? !front2 : !front1) continue; } else if (in1 ? !front1 : !front2) continue;
+        {
+            int alone = !o && (n & 1) && (s->ctl & 0x80), look = have && (dpf || !front2), j;
+            const uint16_t *cs = &R.c565[o || alone ? ob : ((n & 1 ? ob : eb) + (unsigned)pair * 4) & 255];
+            for (j = 0; j < s->w; j++) {
+                const uint32_t *a = spread[s->a[j]], *b = spread[s->b[j]]; uint32_t v[2]; const uint8_t *q = (const uint8_t *)v;
+                if (!(s->a[j] | s->b[j] | (o ? o->a[j] | o->b[j] : 0))) continue;
+                v[0] = a[0] | b[0] << 1; v[1] = a[1] | b[1] << 1;
+                if (o) { a = spread[o->a[j]]; b = spread[o->b[j]]; v[0] |= a[0] << 2 | b[0] << 3; v[1] |= a[1] << 2 | b[1] << 3; }
+                else if (alone) { v[0] <<= 2; v[1] <<= 2; }
+                for (i = j * 8; i < j * 8 + 8; i++) {
+                    unsigned k = *q++; int at, w;
+                    if (!k) continue;
+                    at = res == 9 ? x + (i >> 1) : x + i * px_w;
+                    for (w = res == 9 ? 1 : px_w; w--; at++) {
+                        if (at < from || at >= to) continue;
+                        if (look) {
+                            unsigned g = px[at];
+                            if (g) {
+                                if (!dpf) continue;
+                                { int in1 = (g & 0x55) != 0, in2 = (g & 0xAA) != 0;
+                                  if (R.con2 & 0x40) { if (in2 ? !front2 : !front1) continue; } else if (in1 ? !front1 : !front2) continue; }
+                            }
                         }
+                        out[at] = cs[k];
                     }
                 }
-                out[at] = R.c565[c & 255];
             }
         }
     }
@@ -525,4 +549,4 @@ static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
 }
 uint32_t lisa_clxdat(void) { uint32_t v = clx | 0x8000; clx = 0; clx_read = frames ? frames : 1; return v; }
 void lisa_frame(void) { video_frame(); fb_y0 = FB_H; fb_y1 = 0; fb_x0 = XN; fb_x1 = 0; }
-void lisa_state(state_fn *f) { S_(R); S_(clx); S_(clx_read); S_(vis); S_(nvis); S_(shown_to); }
+void lisa_state(state_fn *f) { stale = 1; nch = 9; S_(R); S_(clx); S_(clx_read); S_(vis); S_(nvis); S_(shown_to); }
