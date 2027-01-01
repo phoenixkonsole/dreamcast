@@ -40,7 +40,9 @@ typedef struct Risc {
 	int idle;                            /* waits for somebody: 1 until something may have changed */
 	s32 spare;                           /* cycles left over when it stopped or began to wait */
 	u32 ran;                             /* for the statistics */
+	u32 under;                           /* the stack below this: in an interrupt routine, also when it allows others in between */
 } Risc;
+#define IN_IRQ(p) ((p)->r[31] < (p)->under)
 extern Risc gpu, dsp;
 void risc_run(Risc *p, int cycles);      /* the recompiler or the interpreter */
 void risc_interpret(Risc *p);            /* until left is used up or it stops */
@@ -70,7 +72,7 @@ u32 now(void);                           /* cycles since the line began, for who
 extern u32 jag_pad[2];                   /* the buttons, bit n: see PAD_ */
 enum { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_7, PAD_4, PAD_1, PAD_STAR, PAD_8, PAD_5, PAD_2, PAD_0, PAD_9, PAD_6, PAD_3, PAD_HASH, PAD_A, PAD_B, PAD_C, PAD_OPTION, PAD_PAUSE };
 extern u16 eeprom[64]; extern int eeprom_changed;
-extern int jag_vc, jag_line;             /* half line and line */
+extern int jag_vc, jag_line, jag_vc_read; extern u32 jag_lines;             /* half line and line */
 extern u32 i2s_period;                   /* cycles between two samples, 0: silent */
 extern u32 timer_period[3];              /* JERRY 1, 2, TOM */
 extern s64 timer_left[3];
@@ -101,6 +103,8 @@ int jag_load(u8 *file, u32 size, const char *name);
 void jag_reset(void); void jag_no_module(void);
 void jag_frame(void);
 void jag_sync(int who);                  /* the 68000 or the GPU has started or asked somebody: end its slice */
+void jag_tell(int who);
+void jag_sound_starts(void), jag_dsp_starts(void);
 void jag_meet(int who);                  /* the 68000 looks at the memory of the GPU or DSP */
 extern u32 jag_frames;
 #define SOUND_RING 8192
