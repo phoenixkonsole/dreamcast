@@ -281,7 +281,8 @@ int main(void) {
 		u64 now = timer_us_gettime64(); busy += now - t0; s64 late = now - due;
 		if (fb_skip) skipped++; else skipped = 0;
 		if (late > 200000) { due = now - 100000; }         /* too slow for longer: the time that is lost is not made up for. Less than a picture late: an easy one may follow */
-		fb_skip = late > (s64)took * 5 / 4 && skipped < 3; dropped += fb_skip;
+		fb_skip = late > (s64)took * 5 / 4 && skipped < (late > 80000 ? 6 : 3);     /* the speed and the music come first */
+		dropped += fb_skip;
 		if (now + 1500 < due) thd_sleep((due - now) / 1000);
 		keep_frame();
 #ifdef PROFILE

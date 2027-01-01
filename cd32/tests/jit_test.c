@@ -6,7 +6,7 @@
 static int ahead = 8;
 int poll_shape(unsigned a, unsigned b) { (void)a; (void)b; return 0; }
 int poll_spin(unsigned a) { (void)a; return 0; }
-void poll_irq(void) {}
+void poll_irq(void) {} int fb_skip;
 #define J68_WARM 2
 #define J68_OFTEN 3
 #include "../sys/cpu.c"

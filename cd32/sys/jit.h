@@ -27,6 +27,9 @@ void jit_sync(void *p, uint32_t n);
 #endif
 #define J68_HOT 60                      /* and if so many blocks were made in this picture already */
 #define J68_EACH 40
+#ifndef J68_LATE
+#define J68_LATE 6                      /* or only so many when the time is short: each takes as long as Musashi for twenty rounds of it */
+#endif
 #ifndef J68_OFTEN
 #define J68_OFTEN 60                    /* and where the program changes its code again and again: so many since it did */
 #endif
@@ -1352,7 +1355,7 @@ static void j68_run(void)
             uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
             if (j68.when != frames) { j68.when = frames; j68.made = 0; if (j68.need > J68_WARM) j68_relax(); }
             unsigned need = j68.need;
-            if (need < J68_HOT && j68.made >= J68_EACH) need = J68_HOT;
+            if (need < J68_HOT && j68.made >= (fb_skip ? J68_LATE : J68_EACH)) need = J68_HOT;
             if (need < J68_OFTEN && j68_churns(pc)) need = J68_OFTEN;
             if (*w >= need) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
             if (!b) {                                           /* up to the next jump */
