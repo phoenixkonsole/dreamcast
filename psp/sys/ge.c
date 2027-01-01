@@ -343,7 +343,9 @@ static int look_new(int prim) {                     /* 0: nothing of it can be s
 	look = l; looked = 1; draw_look(&l); return 1;
 }
 /* Nearly always it is as it was for the one before; then only the matrices may be others */
+static int sure;                                    /* the next strip may take the shortest way, if nothing was changed */
 static int look_set(int prim) {
+	sure = 0;
 	static int was, kind; int k = (prim >= 3 && prim < 6) | (prim == 6) << 1;
 	if (changed || k != kind) { changed = moved = 0; kind = k; was = look_new(prim); fast_set(); } else if (moved) { moved = 0; if (was && !vf.through) { matrices(); fast_set(); } }
 	return was;
@@ -432,14 +434,25 @@ static void clear_picture(int prim, u32 n) {        /* clear mode: colours and d
  * the places of the screen, and corners that are used again by a neighbour are not calculated again */
 #define READY 64
 static Corner ready[READY] __attribute__((aligned(32))); static u32 ready_at[READY]; static u8 ready_out[READY];
-static struct { int on; float m[4][4] __attribute__((aligned(32))); float us, vs, uo, vo, fa, fb; } fast;
-static void ready_none(void) { memset(ready_at, 0, sizeof ready_at); }
+static struct Fast { float us, vs, uo, vo, fa, fb, scale, near, x0, x1, y0, y1; u32 vaddr; Corner *ready; int on, kind; float m[4][4] __attribute__((aligned(32))); } fast;   /* as corner.S knows it */
+#ifdef DREAMCAST
+static Corner quick[READY] __attribute__((aligned(32))); int corners_short(Corner *to, const void *index, int n, struct Fast *f), corners_float(Corner *to, const void *index, int n, struct Fast *f);
+#endif
+static void ready_none(void) {
+	memset(ready_at, 0, sizeof ready_at);
+#ifdef DREAMCAST
+	for (int i = 0; i < READY; i++) quick[i].flags = 0;
+#endif
+}
 static void fast_set(void) {
 	ready_none(); fast.on = 0; if (vf.through || flat_z || how.lte || how.twice || look.offset || vf.w || vf.nm > 1 || (how.tme && how.map)) return;
 	float w = st.proj[11]; if (how.fog) { if (st.proj[3] != 0 || st.proj[7] != 0 || st.proj[15] != 0 || w == 0) return; fast.fa = -how.fk / w * 255; fast.fb = 255.5f - how.fe * how.fk * 255; }
 	int near = VAL(0x1C) & 1; for (int c = 0; c < 4; c++) { float *a = clip_m[c], k = c < 3 ? vf.sp : 1, *m = fast.m[c]; m[0] = (a[0] * sx + a[3] * vx) * k; m[1] = (a[1] * sy + a[3] * vy) * k; m[2] = (near ? a[2] + a[3] : a[3]) * k; m[3] = a[3] * k; } if (!near) fast.m[3][2] -= 1e-3f;
 	if (how.tme) { fast.us = vf.st * how.us * now_tex.su; fast.vs = vf.st * how.vs * now_tex.sv; fast.uo = now_tex.u0 + how.uo * now_tex.su; fast.vo = now_tex.v0 + how.vo * now_tex.sv; } else fast.us = fast.vs = fast.uo = fast.vo = 0;
-	fast.on = 1;
+	fast.on = 1; fast.scale = layer_s; fast.x0 = out_x0; fast.x1 = out_x1; fast.y0 = out_y0; fast.y1 = out_y1; if (!how.fog) fast.fa = fast.fb = 0;
+#ifdef DREAMCAST
+	fast.ready = quick; fast.kind = vf.i != 2 || vf.c != 7 || vf.n ? 0 : vf.t == 2 && vf.p == 2 ? 1 : vf.t == 3 && vf.p == 3 ? 2 : 0;
+#endif
 }
 static inline int fast_one(Corner *o, const u8 *p) { /* beyond which edges it is: 1 2 4 8, 16: behind the eye */
 	float x, y, z, w = 1, u, v; const u8 *q = p + vf.op;
@@ -464,16 +477,42 @@ static inline int fast_get(Corner *o, u32 i) {
 }
 static void slow(int kind, u32 from, u32 n);
 static void fast_strip(u32 n) {
-	float near = 0; for (u32 from = 0; from + 2 < n; ) {
-		u32 m = n - from > 128 ? 128 : n - from; Corner *k = draw_room(m); int all = 31, any = 0; for (u32 i = 0; i < m; i++) { int o = fast_get(&k[i], index_of(from + i)); all &= o; any |= o; }
+	float near = 0; fast.vaddr = st.vaddr; fast.near = 0; for (u32 from = 0; from + 2 < n; ) {
+		u32 m = n - from > 128 ? 128 : n - from; Corner *k = draw_room(m);
+#ifdef DREAMCAST
+		if (fast.kind) {
+			int r = (fast.kind == 1 ? corners_short : corners_float)(k, (const u16 *)st.iaddr + from, m, &fast);
+			if (r >= 0) { if (!(r >> 8)) { if (fast.near > near) near = fast.near; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; } stats.verts += m; from += m - 2; continue; }
+		}
+#endif
+		int all = 31, any = 0; for (u32 i = 0; i < m; i++) { int o = fast_get(&k[i], index_of(from + i)); all &= o; any |= o; }
 		if (any & 16) { if (!all) slow(4, from, m); } else if (!all) { for (u32 i = 0; i < m; i++) if (k[i].z > near) near = k[i].z; k[m - 1].flags = END; draw_done(m); stats.tris += m - 2; }
 		stats.verts += m; from += m - 2; if (from + 2 >= n) break;
 	}
 	if (near > top) top = near > TOP_LAST ? TOP_LAST : near;
 }
+/* those that share an edge become a strip; to[]: all corners are ready */
+#ifdef DREAMCAST
+static void joined(const u16 *ix, const Corner *c, int n) {
+	for (int i = 0; i < n; ) {
+		Corner *k = draw_room(8); u32 p = ix[i + 1], q = ix[i + 2]; copy8(k, &c[i]); copy8(k + 1, &c[i + 1]); copy8(k + 2, &c[i + 2]); i += 3; int m = 3;
+		while (m < 8 && i < n) {
+			u32 b0 = ix[i], b1 = ix[i + 1], b2 = ix[i + 2], e0 = p, e1 = q; int x; if (m & 1) { e0 = q; e1 = p; }
+			if (b0 == e0 && b1 == e1) x = 2; else if (b1 == e0 && b2 == e1) x = 0; else if (b2 == e0 && b0 == e1) x = 1; else break; copy8(&k[m++], &c[i + x]); p = q; q = ix[i + x]; i += 3;
+		}
+		k[m - 1].flags = END; draw_done(m); stats.tris += m - 2;
+	}
+}
+#endif
 static void fast_triangles(u32 n) {
-	float near = 0; n -= n % 3; stats.verts += n;
-	for (u32 i = 0; i < n; ) {
+	float near = 0; u32 i = 0; n -= n % 3; stats.verts += n;
+#ifdef DREAMCAST
+	if (fast.kind) {
+		static Corner c[126] __attribute__((aligned(32))); const u16 *ix = (const u16 *)st.iaddr; fast.vaddr = st.vaddr; fast.near = 0;
+		for (; i < n; ix += 126, i += 126) { int m = n - i > 126 ? 126 : n - i, r = (fast.kind == 1 ? corners_short : corners_float)(c, ix, m, &fast); if (r < 0) break; if (!(r >> 8)) { joined(ix, c, m); if (fast.near > near) near = fast.near; } }
+	}
+#endif
+	while (i < n) {
 		Corner *k = draw_room(8); u32 a[8]; for (int j = 0; j < 3; j++) a[j] = index_of(i + j); int o[3]; for (int j = 0; j < 3; j++) o[j] = fast_get(&k[j], a[j]); i += 3; stats.tris++;
 		if (o[0] & o[1] & o[2]) continue; if ((o[0] | o[1] | o[2]) & 16) { slow(3, i - 3, 3); continue; }
 		int m = 3; if (vf.i) while (m < 8 && i < n) {        /* those that share an edge become a strip */
@@ -513,6 +552,7 @@ static void slow(int kind, u32 from, u32 n) {         /* everything else with a 
 #endif
 }
 static void prim(u32 v) {
+	sure = 0;
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
 	target_ready(); draw_early = scene.addr == recent[0] || scene.addr == recent[1] || scene.addr == recent[2] || scene.addr == recent[3]; if (!scene.live && scene.any && !(VAL(0xD3) & 1)) goto skip;
 	if (VAL(0xD3) & 1) { static const u8 off[5] = { 0x1E, 0x21, 0x22, 0x23, 0xE8 }; u32 was[5]; for (int i = 0; i < 5; i++) { was[i] = CMD(off[i]); st.c[off[i]] = 0; }      /* no tests while it is cleared */
@@ -547,8 +587,8 @@ static void prim(u32 v) {
 #ifdef DREAMCAST
 		mat_load((matrix_t *)fast.m);
 #endif
-		if (kind == 4) fast_strip(n); else fast_triangles(n);
-	} else slow(kind, 0, n);
+		if (kind == 4) { fast_strip(n); sure = vf.i == 2; } else { fast_triangles(n); sure = 0; }
+	} else { slow(kind, 0, n); sure = 0; }
 skip:
 	(void)sides; if (vf.i) st.iaddr += n << (vf.i - 1); else st.vaddr += n * vf.size * vf.nm;
 }
@@ -616,7 +656,7 @@ static void transfer(int wide) {
 		for (int y = 0; y < h; y += 256) for (int x = 0; x < w; x += 256) {
 			int pw = w - x > 256 ? 256 : w - x, ph = h - y > 256 ? 256 : h - y; u32 a = s + ((y0 + y) * sw + x0 + x) * b; int skip = (a & 15) / b; a &= ~15u; int tw = pw + skip > 256 ? 9 : 8;
 			st.c[0xA0] = a & 0xFFFFFF; st.c[0xA8] = sw | (a >> 8 & 0x0F0000); st.c[0xB8] = tw | 8 << 8; st.c[0xC3] = wide ? 3 : VAL(0xD2) & 3; st.c[0xC2] = 0; st.c[0x1E] = 1; st.c[0xC9] = 3; st.c[0xC6] = 0; st.c[0x21] = st.c[0x22] = st.c[0x23] = st.c[0xD3] = 0; st.c[0xE8] = 0; form_set(0x800000 | 2 << 7); st.c[0x12] = 0x800000 | 2 << 7;
-			if (!look_set(6)) continue; scene.any = 1; Corner p = { 0 }, q = { 0 }; float k = 1.f / (1 << tw); p.x = view_ox + (x1 + x) * view_sx; p.y = view_oy + (y1 + y) * view_sy; q.x = p.x + pw * view_sx; q.y = p.y + ph * view_sy; p.u = now_tex.u0 + skip * k * now_tex.su; q.u = now_tex.u0 + (skip + pw) * k * now_tex.su; p.v = now_tex.v0; q.v = now_tex.v0 + ph / 256.f * now_tex.sv; q.argb = ~0u; q.z = p.z = top_next(); sprite(&p, &q);
+			changed = 1; if (!look_set(6)) continue; scene.any = 1; Corner p = { 0 }, q = { 0 }; float k = 1.f / (1 << tw); p.x = view_ox + (x1 + x) * view_sx; p.y = view_oy + (y1 + y) * view_sy; q.x = p.x + pw * view_sx; q.y = p.y + ph * view_sy; p.u = now_tex.u0 + skip * k * now_tex.su; q.u = now_tex.u0 + (skip + pw) * k * now_tex.su; p.v = now_tex.v0; q.v = now_tex.v0 + ph / 256.f * now_tex.sv; q.argb = ~0u; q.z = p.z = top_next(); sprite(&p, &q);
 		}
 		st = was; vf.form = 0; changed = 1; return;
 	}
@@ -631,12 +671,14 @@ static int lists_busy(void) { return count > 0; }
 static const u8 quiet[32] = { 0x77, 0xDD, 0x19, 0, 0, 0xFC, 0x0F, 0xFC, 0x03 };      /* commands that change nothing of the look: a bit each; matrices are looked at on their own */
 static inline void matrix(float *to, u32 v, int *tell) { float f = f24(v); if (*to != f) { *to = f; *tell = 1; } }
 static int run(struct List *l) {                    /* 1: the end was reached, 0: it waits for more */
-	ready_none();
+	ready_none(); sure = 0;
 	for (;;) {
 		if (l->stall && l->pc == l->stall) return 0; if (unlikely(!good(l->pc))) { say("the list at %08x leads nowhere", l->pc); return 1; }
 		u32 w = M32(l->pc), c = w >> 24, v = w & 0xFFFFFF; l->pc += 4; if (st.c[c] != w) { st.c[c] = w; if (!(quiet[c >> 3] >> (c & 7) & 1)) changed = 1; }
 		switch (c) {
-		case 0x01: st.vaddr = ADDRESS(v); break; case 0x02: st.iaddr = ADDRESS(v); break; case 0x04: prim(v); break; case 0x05: surface(v, 0); break; case 0x06: surface(v, 1); break;
+		case 0x01: st.vaddr = ADDRESS(v); break; case 0x02: st.iaddr = ADDRESS(v); break; case 0x04:
+			if (sure && !(changed | moved) && (v >> 16 & 7) == 4 && good(st.vaddr) && good(st.iaddr)) { u32 n = v & 0xFFFF; fast_strip(n); st.iaddr += n * 2; break; }
+			prim(v); break; case 0x05: surface(v, 0); break; case 0x06: surface(v, 1); break;
 		case 0x08: l->pc = ADDRESS(v) & ~3u; break; case 0x0A: if (l->depth < 8) { l->stack[l->depth][0] = l->pc; l->stack[l->depth++][1] = st.offset; l->pc = ADDRESS(v) & ~3u; } break;
 		case 0x0B: if (l->depth) { l->pc = l->stack[--l->depth][0]; st.offset = l->stack[l->depth][1]; } break;
 		case 0x0C: {
