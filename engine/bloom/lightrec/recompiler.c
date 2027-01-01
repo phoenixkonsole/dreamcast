@@ -372,6 +372,15 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 	if (block->function && !block_has_flag(block, BLOCK_SHOULD_RECOMPILE))
 		goto out_unlock;
 
+	/* An opcode got its tag just before the block was compiled, and the
+	 * request for that comes now that it is done. There is nothing left to
+	 * gain, and the opcode list may be freed at any moment. */
+	if (block->function && block_has_flag(block, BLOCK_FULLY_TAGGED)
+	    && block_has_flag(block, BLOCK_NO_OPCODE_LIST)) {
+		block_clear_flags(block, BLOCK_SHOULD_RECOMPILE);
+		goto out_unlock;
+	}
+
 	block_rec = lightrec_malloc(rec->state, MEM_FOR_LIGHTREC,
 				    sizeof(*block_rec));
 	if (!block_rec) {
@@ -450,6 +459,10 @@ void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,
 
 	if (likely(block->function)) {
 		if (block_has_flag(block, BLOCK_FULLY_TAGGED)) {
+			/* The compiler may not be reading the list */
+			if (!block_has_flag(block, BLOCK_NO_OPCODE_LIST))
+				lightrec_recompiler_remove(state->rec, block);
+
 			old_flags = block_set_flags(block, BLOCK_NO_OPCODE_LIST);
 
 			if (!(old_flags & BLOCK_NO_OPCODE_LIST)) {
@@ -478,6 +491,9 @@ void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,
 	/* The block got compiled while the interpreter was running.
 	 * We can free the opcode list now. */
 	if (block->function && block_has_flag(block, BLOCK_FULLY_TAGGED)) {
+		if (!block_has_flag(block, BLOCK_NO_OPCODE_LIST))
+			lightrec_recompiler_remove(state->rec, block);
+
 		old_flags = block_set_flags(block, BLOCK_NO_OPCODE_LIST);
 
 		if (!(old_flags & BLOCK_NO_OPCODE_LIST)) {

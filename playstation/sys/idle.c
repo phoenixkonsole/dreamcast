@@ -24,7 +24,7 @@
 struct run {
 	uint32_t r[34], taint; uint64_t words_taint; int words; uint32_t at[WORDS], value[WORDS]; uint8_t find[64];
 	/* of one turn */
-	uint32_t used, wrote; int hilo, steps, loads, branches, compares; uint32_t load[SEEN], branch[SEEN][2]; int64_t compare[SEEN];
+	uint32_t used, wrote, places; int hilo, steps, loads, branches, compares; uint32_t load[SEEN], branch[SEEN][2]; int64_t compare[SEEN];
 };
 #define COPY(to, from) memcpy(&to, &from, offsetof(struct run, used))
 
@@ -73,6 +73,7 @@ static int word(struct run *s, uint32_t w) {
 	return -1;
 }
 static int load(struct run *s, uint32_t a, uint32_t *v) {
+	s->places = s->places * 31 + a;
 	const uint32_t w = a & 0x1FFFFFFC; if (w == DRIVE && !still(a)) return 0;
 	const int i = word(s, w); if (i >= 0) { *v = s->value[i] >> (a & 3) * 8; tainted = s->words_taint >> i & 1; return 1; }
 	if (runs(a)) { *v = running(a) >> (a & 3) * 8; tainted = 1; if (s->loads < SEEN) s->load[s->loads++] = w; return 1; }
@@ -83,6 +84,7 @@ static int load(struct run *s, uint32_t a, uint32_t *v) {
 	return 1;
 }
 static int store(struct run *s, uint32_t a, uint32_t v, uint32_t mask) {
+	s->places = s->places * 31 + a;
 	const uint32_t w = a & 0x1FFFFFFC, sh = (a & 3) * 8; int i = word(s, w);
 	if (i < 0) { i = s->words; const uint32_t *p = cell(a); if (!p || i == WORDS) return 0; s->at[i] = w; s->value[i] = *p; s->words++; s->find[w >> 2 & 63] = i; }
 	if (w == DRIVE) {
@@ -104,7 +106,7 @@ static unsigned spent;            /* instructions looked at in this try */
 static int turn(struct run *s, const uint32_t start, const int first) {
 	const uint32_t ra = s->r[31], sp = s->r[29];
 	uint32_t pc = start, next = pc + 4, *r = s->r;
-	s->steps = s->loads = s->branches = s->compares = 0; s->used = s->wrote = s->hilo = 0;
+	s->steps = s->loads = s->branches = s->compares = 0; s->used = s->wrote = s->places = s->hilo = 0;
 	do {
 		const uint32_t *p = place(pc); uint32_t c, v = 0, go = next + 4; int take = -1;
 		if (!p) { if ((pc & 0x1FF80000) != 0x1FC00000) return 0; p = (uint32_t *)(psxRegs.ptrs.psxR + (pc & 0x7FFFC)); }
@@ -305,7 +307,7 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 		/* something is counted. The next turn must read the same places and count on by as much */
 		counts = 1; COPY(b, a);
 		if (!turn(&b, pc, 0) || b.words != a.words || b.steps != a.steps || b.loads != a.loads || b.branches != a.branches || b.compares != a.compares || !a.loads) goto vain;
-		if (memcmp(a.load, b.load, a.loads * 4)) goto vain;
+		if (a.places != b.places || memcmp(a.load, b.load, a.loads * 4)) goto vain;
 		int up = 0;
 #define COUNTS(x, y, z, t) { const int32_t d = (y) - (x), v = (z); if ((int32_t)((z) - (y)) != d) goto vain; \
 		if (d) { if ((t) || d < -4 || d > 4) goto vain; if (d > 0) up = 1; \
@@ -322,6 +324,13 @@ uint32_t idle_loop(uint32_t *gpr, uint32_t pc, uint32_t left, uint32_t cycles_pe
 			if (turns_left > turns - 3) turns_left = turns - 3;
 		}
 		if (up && memcmp(a.branch, b.branch, a.branches * 8)) goto vain;      /* "until it is 1000" must not be jumped over */
+		/* and so it must still be in the last turn: a program that unpacks counts, too, and for some turns it looks as if it waited */
+		for (int i = 0; i < 34; i++) b.r[i] = a.r[i] + (a.r[i] - base.r[i]) * turns_left;
+		for (int i = 0; i < a.words; i++) b.value[i] = a.value[i] + (a.value[i] - base.value[i]) * turns_left;
+		static struct run far; COPY(far, b);
+		if (!turn(&far, pc, 0) || far.words != a.words || far.steps != a.steps || far.places != a.places) goto vain;
+		for (int i = 0; i < 34; i++) if (!(i < 32 && a.taint >> i & 1) && far.r[i] - b.r[i] != a.r[i] - base.r[i]) goto vain;
+		for (int i = 0; i < a.words; i++) if (!(a.words_taint >> i & 1) && far.value[i] - b.value[i] != a.value[i] - base.value[i]) goto vain;
 		if (times > turns_left) times = turns_left;
 	}
 	for (int i = 0; i < 34; i++) gpr[i] = base.r[i] + (a.r[i] - base.r[i]) * times;
