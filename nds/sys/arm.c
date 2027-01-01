@@ -124,7 +124,7 @@ static void cp15_write(Cpu *c, u32 k, u32 v) {
 	case 0x910: c->dtcm_reg = v; tcm_set(); break;
 	case 0x911: c->itcm_reg = v; tcm_set(); break;
 	case 0x704: case 0x782: c->halted = 1; cpu_end_slice(c); irq_check(c); break;
-	case 0x750: case 0x751: case 0x752: icache_void(); break;
+	case 0x750: icache_void(); break; case 0x751: code_written(c, v & ~31u, 32); break; case 0x752: icache_void(); break;
 	}
 }
 

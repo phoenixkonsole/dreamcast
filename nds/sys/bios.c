@@ -50,6 +50,9 @@ static void wait_for(Cpu *c, int fresh, u32 mask) {
 	c->waiting = 1; c->halted = 1; c->r[15] -= c->thumb ? 2 : 4; cpu_end_slice(c); irq_check(c);
 }
 void swi(Cpu *c, int n) {
+#ifdef SWITRACE
+	say("swi%d %02x %x %x %x %x lr %x", c->nine ? 9 : 7, n, c->r[0], c->r[1], c->r[2], c->r[3], c->r[14]);
+#endif
 	u32 *r = c->r; stats.swis++; c->left -= 20;
 	switch (n & 31) {
 	case 0x03: { u32 k = r[0] * (c->nine ? 4 : 4); if (k > 1u << 28) k = 1u << 28; c->left -= k; r[0] = 0; break; }      /* may reach over many slices: cpu_run */
