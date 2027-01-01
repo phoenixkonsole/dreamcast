@@ -21,6 +21,8 @@
 #include "saturn.h"
 #include "disc.h"
 #include "yabause.h"
+int jit_quiet_lines(void) { return 0; }        /* only the JIT leaves out the function for the end of a line, see sh2jit.c */
+void jit_lines_gone(int n) { (void)n; }
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Interpreter, NULL };
 VideoInterface_struct *VIDCoreList[] = { &VIDSoft, NULL };

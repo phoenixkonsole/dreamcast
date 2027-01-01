@@ -32,7 +32,7 @@
 	mov.l	r5,@-r1 ;\
 	mov.l	r4,@-r1 ;\
 	mov.l	r3,@-r1
-! dsp_enter(D, code)
+! dsp_enter(D, code, banks)
 _dsp_enter:
 	mov.l	r8,@-r15
 	mov.l	r9,@-r15
@@ -42,6 +42,8 @@ _dsp_enter:
 	mov.l	r13,@-r15
 	mov.l	r14,@-r15
 	sts.l	pr,@-r15
+	stc.l	gbr,@-r15
+	ldc	r6,gbr
 	mov	r4,r14
 	mov	r5,r0
 	LOAD
@@ -49,6 +51,7 @@ _dsp_enter:
 	nop
 _dsp_leave:
 	STORE
+	ldc.l	@r15+,gbr
 	lds.l	@r15+,pr
 	mov.l	@r15+,r14
 	mov.l	@r15+,r13
