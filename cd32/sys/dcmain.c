@@ -160,16 +160,23 @@ static int back(void) {                                 /* to the state, and to 
 
 /* ---- menus */
 static void from_disc(int i) { if (i < 0) { set.hands = 0; return; } set.hands = disc_list[i].hands; fast_on = disc_list[i].fast; ntsc = disc_list[i].tv == 1; }
+static int letter(int i) {                             /* what a title begins with; all that is no letter is one group */
+	static const char plain[] = "AAAAAA.CEEEEIIII.NOOOOO..UUUUY.S"; u8 c = i < discs ? (u8)disc_list[i].title[0] : 255;
+	if (i >= discs) return 1; if (c >= 0xC0) c = c == 0xFF ? 'Y' : plain[c & 31]; if (c >= 'a' && c <= 'z') c -= 32;
+	return c >= 'A' && c <= 'Z' ? c : 0;
+}
 static int choose(const char *what, int at) {           /* a disc of the list; its last line is the real CD. -2: none */
 	int all = discs + 1; if (at < 0) at = discs ? 0 : discs; wait_release();
 	for (again_key(); ; ) {
 		int top = at - 6; if (top > all - 13) top = all - 13; if (top < 0) top = 0; char v[40];
 		video_text(60, 24, GOLD, "AMIGA CD32"); video_text(204, 24, GREY, what);
-		for (int i = 0; i < 13 && top + i < all; i++) { int y = 62 + i * 28, k = top + i; if (k == at) video_box(48, y - 2, 544, 28, 0xFF304878); video_text(60, y, k == at ? WHITE : GREY, disc_title(k < discs ? k : -1)); }
-		sprintf(v, "%d / %d", at + 1, all); video_text(60, 436, GREY, v); video_text(300, 436, GREY, T("A: choose   B: back", "A: nehmen   B: zur\xFC""ck"));
+		for (int i = 0; i < 13 && top + i < all; i++) { int y = 62 + i * 28, k = top + i; char t[45]; sprintf(t, "%.44s", disc_title(k < discs ? k : -1)); if (k == at) video_box(48, y - 2, 544, 28, 0xFF304878); video_text(60, y, k == at ? WHITE : GREY, t); }
+		sprintf(v, "%d / %d", at + 1, all); video_text(60, 436, GREY, v); video_text(228, 436, GREY, all > 13 ? T("A: choose  B: back   L R: A-Z", "A: nehmen  B: zur\xFC""ck   L R: A-Z") : T("A: choose   B: back", "A: nehmen   B: zur\xFC""ck"));
 		video_show(1); uint32_t b = again_key();
 		if (b & CONT_DPAD_DOWN) at = (at + 1) % all; if (b & CONT_DPAD_UP) at = (at + all - 1) % all;
 		if (b & CONT_DPAD_RIGHT) at = at + 13 < all ? at + 13 : all - 1; if (b & CONT_DPAD_LEFT) at = at > 13 ? at - 13 : 0;
+		if (b & 2 << 16) { int l = letter(at); while (at < all - 1 && letter(at) == l) at++; }       /* R: to the next letter, L: to the start of this one or of the one before */
+		if (b & 1 << 16 && at) { int l = letter(--at); while (at && letter(at - 1) == l) at--; }
 		if (b & (CONT_A | CONT_START)) break; if (b & CONT_B) { wait_release(); return -2; }
 	}
 	wait_release(); return at < discs ? at : -1;
