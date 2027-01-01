@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include "nds.h"
 #include "jit.h"
-void jit_enter(Cpu *c, const void *code); extern u8 jit_leave[], jit_out[], jit_unlinked[], jit_jump[], jit_slow[], jit_clz[];
+void jit_enter(Cpu *c, const void *code); extern u8 jit_leave[], jit_out[], jit_unlinked[], jit_jump[], jit_slow[], jit_clz[], jit_mrs[], jit_msr[], jit_msr_slow[], jit_carry[]; void jit_cpsr(Cpu *c, u32 v) { cpsr_set(c, v, 0xFF); }
 void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n); int map_page(u32 a);      /* by the platform */
 _Static_assert(offsetof(Cpu, fn) == 64 && offsetof(Cpu, left) == 64 + C_LEFT && offsetof(Cpu, bias) == 64 + C_BIAS && offsetof(Cpu, fault) == 64 + C_TMP && offsetof(Cpu, nine) == 64 + C_NINE && offsetof(Cpu, copy_at) == 64 + C_COPY, "jit.h");
 typedef struct { u32 key; const void *code; } Place;
@@ -99,8 +99,8 @@ static void here(u16 *p) { *p |= (o - p - 2) & 255; }
 
 /* ---- what an instruction reads and writes */
 enum { FN = 1, FZ = 2, FC = 4, FV = 8, FALL = 15 };
-enum { K_C, K_CEND, K_ALU, K_MUL, K_MULL, K_SMUL, K_CLZ, K_MEM, K_LDM, K_B, K_BX, K_NONE };
-typedef struct { u32 op, pc, to, rd, wr; u8 kind, fr, fw, cc, live, cost, link; } Op;      /* to: key of the place it jumps to */
+enum { K_C, K_CEND, K_ALU, K_MUL, K_MULL, K_SMUL, K_CLZ, K_MEM, K_LDM, K_B, K_BX, K_NONE, K_MRS, K_MSR };
+typedef struct { u32 op, pc, to, rd, wr; u8 kind, fr, fw, cc, live, cost, link; u8 slow; } Op;      /* to: key of the place it jumps to */
 static const u8 cc_reads[16] = { FZ, FZ, FC, FC, FN, FN, FV, FV, FC | FZ, FC | FZ, FN | FV, FN | FV, FN | FV | FZ, FN | FV | FZ, 0, 0 };
 static int is_slow(u32 key) { for (int i = key >> 1 & 255, n = 0; n < 4; n++, i = (i + 1) & 255) if (slow_key[i] == (key | 1u << 31)) return 1; return 0; }
 static void decode(Cpu *c, Op *p, u32 op, u32 pc, int thumb) {
@@ -121,7 +121,7 @@ static void decode(Cpu *c, Op *p, u32 op, u32 pc, int thumb) {
 			int load = op >> 20 & 1, k = op >> 5 & 3; if ((!load && k != 1) || rd == 15 || rn == 15 || is_slow(pc | thumb)) { p->kind = rd == 15 || rd == 14 ? K_CEND : K_C; p->wr = 1u << rn | 1u << rd | (rd < 15 ? 2u << rd : 0); return; }
 			p->kind = K_MEM; RD(rn); if (!(op & 0x400000)) RD(rm); if (load) WR(rd); else RD(rd); if (!(op & 0x1000000) || op & 0x200000) { WR(rn); if (rd == rn && !load) p->kind = K_C; } return; }
 		if ((op & 0x1900000) == 0x1000000) { int k = op >> 4 & 15, q = op >> 21 & 3; if (k == 1 && q == 1) { p->kind = K_BX; RD(rm); return; } if (k == 1 && q == 3) { p->kind = K_CLZ; RD(rm); WR(rd); return; } if (k == 3) { if (rm == 15) { p->kind = K_CEND; return; } p->kind = K_BX; p->link = 1; RD(rm); WR(14); return; }
-			if ((k & 9) == 8 && (q == 3 || q == 0) && rd != 15 && rn != 15) { if (q == 0) { p->kind = K_C; WR(rn); return; } p->kind = K_SMUL; RD(rm); RD(rs); WR(rn); return; } if (!k && !(q & 1) && !(op & 0x400000)) { p->kind = K_C; WR(rd); p->fr = FALL; return; } if (!k) { p->kind = op & 0x400000 ? K_CEND : K_C; p->link = 1; p->fr = FALL; p->fw = 0; return; } p->kind = K_C; WR(rd); WR(rn); return; }
+			if ((k & 9) == 8 && (q == 3 || q == 0) && rd != 15 && rn != 15) { if (q == 0) { p->kind = K_C; WR(rn); return; } p->kind = K_SMUL; RD(rm); RD(rs); WR(rn); return; } if (!k && !(q & 1) && !(op & 0x400000)) { p->kind = p->cc == 14 && rd < 15 ? K_MRS : K_C; WR(rd); p->fr = FALL; return; } if ((op & 0xFFFFFF0) == 0x121F000 && p->cc == 14 && rm < 15) { p->kind = K_MSR; RD(rm); return; } if (!k) { p->kind = op & 0x400000 ? K_CEND : K_C; p->link = 1; p->fr = FALL; p->fw = 0; return; } p->kind = K_C; WR(rd); WR(rn); return; }
 		if (op & 16 && (rn == 15 || rm == 15 || rs == 15 || (op >> 5 & 3) == 3)) { p->kind = rd == 15 ? K_CEND : K_C; WR(rd); p->fr = FALL; p->fw = op >> 20 & 1 ? 0 : 0; return; }
 		/* fall through */
 	case 1: {
@@ -131,7 +131,7 @@ static void decode(Cpu *c, Op *p, u32 op, u32 pc, int thumb) {
 		if (s) { int logic = k < 2 || k == 8 || k == 9 || k > 11, carry = op & 0x2000000 ? (op >> 8 & 15) != 0 : op & 16 ? 1 : (op >> 5 & 127) != 0; p->fw = logic ? FN | FZ | (carry ? FC : 0) : FALL; if (logic && carry && op & 16 && !(op & 0x2000000)) p->fr |= FC; } return; }
 	case 2: case 3: if (op & 0x2000000 && op & 16) { p->kind = K_C; return; } { int load = op >> 20 & 1, wb = !(op & 0x1000000) || op & 0x200000; if ((rd == 15 && !load) || (rn == 15 && op & 0x2000000) || (wb && rn == 15) || is_slow(pc | thumb)) { p->kind = rd == 15 && load ? K_CEND : K_C; WR(rd); WR(rn); p->fr |= FC; return; }
 		p->kind = K_MEM; RD(rn); if (op & 0x2000000) { RD(rm); if ((op >> 5 & 127) == 3) p->fr |= FC; } if (load) WR(rd); else RD(rd); if (wb) { WR(rn); if (rd == rn && !load) p->kind = K_C; } return; }
-	case 4: { u32 l = op & 0xFFFF; int load = op >> 20 & 1; if (!l || op & 0x400000 || rn == 15 || (!load && l & 0x8000) || is_slow(pc | thumb) || (!load && op & 0x200000 && l >> rn & 1)) { p->kind = op & 0x100000 && (l & 0x8000 || op & 0x400000) ? K_CEND : K_C; if (load) p->wr = l; WR(rn); p->fr |= op & 0x400000 ? FALL : 0; return; } p->kind = K_LDM; RD(rn); if (load) p->wr |= l; else p->rd |= l; if (op & 0x200000) WR(rn); return; }
+	case 4: { u32 l = op & 0xFFFF; int load = op >> 20 & 1; if (!l || op & 0x400000 || rn == 15 || (!load && l & 0x8000) || (is_slow(pc | thumb) && (l & 0x8000 || __builtin_popcount(l) > 8)) || (!load && op & 0x200000 && l >> rn & 1)) { p->kind = op & 0x100000 && (l & 0x8000 || op & 0x400000) ? K_CEND : K_C; if (load) p->wr = l; WR(rn); p->fr |= op & 0x400000 ? FALL : 0; return; } p->kind = K_LDM; p->slow = is_slow(pc | thumb); RD(rn); if (load) p->wr |= l; else p->rd |= l; if (op & 0x200000) WR(rn); return; }
 	case 5: p->kind = K_B; p->to = pc8 + ((s32)(op << 8) >> 6); if (op & 0x1000000) { p->link = 1; WR(14); } return;
 	default: if ((op >> 24 & 15) == 14 && (op & 0x100010) == 16 && rn == 7 && rs == 15) { if (rm == 6 || rm == 10 || rm == 13 || rm == 14) { p->kind = K_NONE; p->cost = 1; return; } if (rm == 5 && (op >> 5 & 7) == 1) { p->kind = K_C; p->fr = FALL; return; } }      /* what only concerns the cache for data */
 		p->kind = (op >> 25 & 7) == 7 && !(op & 0x1000000) && op & 0x100000 && rd != 15 ? K_C : K_CEND; if (p->kind == K_C) WR(rd); p->fr = FALL; return;
@@ -151,6 +151,8 @@ static int flags_live(Cpu *c, u32 key, int want) {  /* which of these does someb
 }
 
 /* ---- the block that is made */
+/* Numbers that lie behind programs become part of the translation, but for those that a program writes itself: Nintendo's protection keeps its state there */
+static u32 pool_key[64]; static int is_pool(u32 a) { a = (a & ~3u) | 1; for (int i = a >> 2 & 63, n = 0; n < 8; n++, i = (i + 1) & 63) if (pool_key[i] == a) return 1; return 0; }
 static Cpu *cc_; static Op ops[MOST]; static int nops, thumb_, cyc; static s8 host[17]; static u32 dirty, valid, start_key; static u32 all_dirty, lit_lo, lit_hi;
 static struct { u8 kind, a, b, imm; u32 v; } fl;     /* what the flags come from */
 enum { F_MEM, F_CMP, F_TST, F_RES };                 /* their places in memory; a - b; a & b; the register a, C and V in memory */
@@ -203,7 +205,7 @@ static int operand(const Op *p, int t, u32 *v, int carry) {
 	u32 op = p->op; if (op & 0x2000000) { int n = op >> 7 & 30; *v = n ? (op & 255) >> n | (op & 255) << (32 - n) : op & 255; if (carry && n) { MOVI(*v >> 31, 2); STF(2, C_FC); } return -1; }
 	int rm = op & 15, type = op >> 5 & 3, n = op >> 7 & 31; if (rm == 15) { *v = p->pc + (thumb_ ? 4 : 8); if (!(op & 16)) { if (type == 0) *v <<= n; else { imm(*v, t); shift_by(type, n, t); return t; } } return -1; }
 	int m = get(rm, t); if (op & 16) {
-		int s = get(op >> 8 & 15, 2); EXTUB(s, 2); if (m != t) MOV(m, t); if (type == 2) { MOVI(31, 3); CMPHI(3, 2); E(BF_); MOV(3, 2); NEGR(2, 3); SHAD(3, t); return t; } if (type == 0) SHLD(2, t); else { NEGR(2, 3); SHLD(3, t); } MOVI(32, 3); CMPHS(3, 2); E(BF_); MOVI(0, t); return t; }
+		int s = get(op >> 8 & 15, 2); EXTUB(s, 2); if (m != t) MOV(m, t); if (carry) { MOVI(type, 0); imm((u32)(uintptr_t)jit_carry, 3); JSRR(3); E(NOP); } if (type == 2) { MOVI(31, 3); CMPHI(3, 2); E(BF_); MOV(3, 2); NEGR(2, 3); SHAD(3, t); return t; } if (type == 0) SHLD(2, t); else { NEGR(2, 3); SHLD(3, t); } MOVI(32, 3); CMPHS(3, 2); E(BF_); MOVI(0, t); return t; }
 	if (type == 0 && !n) return m;
 	if (carry) { MOV(m, 2); if (type == 3 && !n) { } else if (type == 0) { if (n != 32) { MOVI(n - 32, 3); SHLD(3, 2); } } else { int k = n ? n - 1 : 31; if (k) { MOVI(-k, 3); SHLD(3, 2); } } MOVI(1, 3); ANDR(3, 2); if (type == 3 && !n) { LDF(C_FC, 3); STF(2, C_FC); if (m != t) MOV(m, t); SHLR(3); ROTCR(t); return t; } STF(2, C_FC); }
 	if (type == 3) { if (!n) { LDF(C_FC, 3); if (m != t) MOV(m, t); SHLR(3); ROTCR(t); return t; } if (n == 16) { SWAPW(m, t); return t; } if (n == 31) { if (m != t) MOV(m, t); ROTL(t); return t; } MOV(m, 2); if (m != t) MOV(m, t); MOVI(-n, 3); SHLD(3, t); MOVI(32 - n, 3); SHLD(3, 2); ORR(2, t); return t; }
@@ -250,7 +252,7 @@ static void memory(const Op *p) {
 	if (half) { int k = op >> 5 & 3; size = k == 2 ? 0 : 1; sign = k > 1; if (op & 0x400000) off = (op >> 4 & 0xF0) | (op & 15); else idx = op & 15; } else { size = op >> 22 & 1 ? 0 : 2; if (op & 0x2000000) idx = op & 15; else off = op & 0xFFF; }
 	if (!up_) off = -off; const int ask = jit_askew && size == 2 && !(rn == 13 && idx < 0 && !(off & 3));
 	if (rn == 15 && idx < 0) { u32 a = ((p->pc + (thumb_ ? 4 : 8)) & ~3u) + off, room = 4; const u8 *q = load ? mem_at(cc_, a, &room, 0) : NULL; int d = dst(rd, 0); if (rd == 15) d = 0;
-		u32 lo = a & ~3u, hi = lo + 4; if (lit_hi) { if (lit_lo < lo) lo = lit_lo; if (lit_hi > hi) hi = lit_hi; } if (q && room == 4 && !(a & ((1 << size) - 1)) && hi - lo <= 1024) { lit_lo = lo; lit_hi = hi; u32 v = size == 2 ? R32(q) : size ? sign ? (u32)(s16)R16(q) : R16(q) : sign ? (u32)(s8)*q : *q; imm(v, d); if (rd != 15) put(rd, d); return; } imm(a, 1); E(NOP); goto access; }
+		u32 lo = a & ~3u, hi = lo + 4; if (lit_hi) { if (lit_lo < lo) lo = lit_lo; if (lit_hi > hi) hi = lit_hi; } if (q && room == 4 && !(a & ((1 << size) - 1)) && hi - lo <= 1024 && !is_pool(a)) { lit_lo = lo; lit_hi = hi; u32 v = size == 2 ? R32(q) : size ? sign ? (u32)(s16)R16(q) : R16(q) : sign ? (u32)(s8)*q : *q; imm(v, d); if (rd != 15) put(rd, d); return; } imm(a, 1); E(NOP); goto access; }
 	if (idx >= 0) {                                 /* the offset in r0 */
 		int type = half ? 0 : op >> 5 & 3, n = half ? 0 : op >> 7 & 31, m = get(idx, 0); if (type || n) { if (type == 3) { u32 v; Op q = *p; q.op = (op & 0xFEF) | 0xE1A00000; m = operand(&q, 0, &v, 0); } else { if (m) MOV(m, 0); shift_by(type, n, 0); m = 0; } } if (!up_) { NEGR(m, 0); m = 0; }
 		int b = get(rn, 1); if (wb) { if (m) MOV(m, 0); if (b != 1) MOV(b, 1); if (pre) { ADDR(0, b == 1 ? 1 : b); if (b != 1) MOV(b, 1); else STG(1, rn); } else { if (b == 1) { MOV(1, 2); ADDR(0, 2); STG(2, rn); } else ADDR(0, b); } if (host[rn] >= 0) dirty |= 1u << rn; }
@@ -306,9 +308,10 @@ static u32 sum_of(const Block *b) { u32 s = b->parts; Cpu *c = b->nine ? &arm9 :
 static u32 where(const u8 *p) { return (u32)(p - main_ram) < MAIN_SIZE ? p - main_ram : (u32)(p - itcm) < 0x8000 ? MAIN_SIZE + (p - itcm) : (u32)(p - wram) < 0x8000 ? MAIN_SIZE + 0x8000 + (p - wram) : (u32)(p - wram7) < 0x10000 ? MAIN_SIZE + 0x10000 + (p - wram7) : ~0u; }
 static void mark(u32 k, u32 n) { if (k != ~0u) for (u32 i = k >> 5; i <= (k + n - 1) >> 5; i++) has_code[i >> 5] |= 1u << (i & 31); }
 static void changed(u32 k, u32 n);
-static void unlink_all(void) { for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; memset(jit_tables, 0xFF, sizeof jit_tables); }
+static void no_places(void) { memset(jit_tables, 0xFF, sizeof jit_tables); for (int i = 0; i < 2; i++) jit_tables[i][(1 << J_HASH) - 1].key = 0; }      /* lost programs do jump to -1 */
+static void unlink_all(void) { for (int i = 1; i < nlinks; i++) *link_site[i] = (u32)(uintptr_t)jit_unlinked; nlinks = 1; for (int i = 1; i < nblocks; i++) blocks[i].link = 0; no_places(); }
 static void flush(void) {
-	nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); memset(jit_tables, 0xFF, sizeof jit_tables); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
+	nblocks = 1; nlinks = 1; memset(heads, 0, sizeof heads); no_places(); memset(jit_slows, 0, sizeof jit_slows); memset(has_code, 0, sizeof has_code); o = code_base; thunk_at = (u16 *)((u8 *)code_end - THUNKS); parts_at = parts_base + PARTS; slows_n = 0; last_island = NULL; nislands = 0; jit_stats.flushes++; 
 }
 void icache_void(void) { if (!blocks) return; jit_stats.voids++; if (++epoch_ == 0) { flush(); return; } unlink_all(); cpu_end_slice(&arm9); }
 static void apart(Block *b) {                       /* nobody gets there any more without asking find() */
@@ -334,6 +337,16 @@ static void kill(Block *b) {                        /* it is wrong: nobody may c
 	*b->code = 0x0008; jit_flush_icache(b->code, 2);      /* its first comparison always sends out now */
 }
 
+static void pool(Cpu *c, u32 a) {
+	a &= ~3u; if (is_pool(a)) return; int i = a >> 2 & 63, n = 0; while (n < 8 && pool_key[i]) n++, i = (i + 1) & 63; if (n == 8) i = a >> 2 & 63; pool_key[i] = a | 1;
+	for (int q = 1; q < nblocks; q++) { Block *b = &blocks[q]; if (b->dead || b->nine != c->nine) continue; for (int w = 0; w < b->parts; w++) if (a - b->at[w * 2] < b->at[w * 2 + 1]) { kill(b); break; } }
+}
+static void pools(Cpu *c) {                         /* str rx,[pc,#n], or add ry,pc,#n and then str rx,[ry] */
+	for (int i = 0; i < nops; i++) { u32 op = ops[i].op, rn = op >> 16 & 15, a = ops[i].pc + (thumb_ ? 4 : 8); if (op >> 28 == 15 || rn != 15) continue;
+		if ((op & 0x0E100000) == 0x04000000) { pool(c, op & 0x800000 ? a + (op & 4095) : a - (op & 4095)); continue; }
+		if ((op & 0x0FEF0000) != 0x028F0000 && (op & 0x0FEF0000) != 0x024F0000) continue; int n = op >> 7 & 30; u32 v = n ? (op & 255) >> n | (op & 255) << (32 - n) : op & 255, rd = op >> 12 & 15; if (thumb_) a &= ~3u; a = op & 0x800000 ? a + v : a - v;
+		for (int k = i + 1; k < nops && k < i + 6; k++) { u32 q = ops[k].op; if ((q & 0x0E100000) == 0x04000000 && (q >> 16 & 15) == rd) pool(c, q & 0x800000 ? a + (q & 4095) : a - (q & 4095)); if (ops[k].wr >> rd & 1) break; } }
+}
 static Block *make(Cpu *c, u32 key) {
 	u32 pc = key & ~1u; cc_ = c; thumb_ = key & 1; start_key = key; nops = 0; lit_hi = 0; int loops = 0, wrote = 0; static u8 lens[MOST]; u32 at[24]; int parts = 0; at[0] = pc; at[1] = 0;
 	if (nblocks >= BLOCKS - 1 || (u8 *)o > (u8 *)code_end - THUNKS - 16384 || slows_n > (1 << J_SLOW) * 2 / 3 || parts_at < parts_base + 100 || nislands > 1000) flush();
@@ -346,7 +359,7 @@ static Block *make(Cpu *c, u32 key) {
 		if (p->kind == K_B) { if (p->to == key && !p->link) { loops = 1; if (p->cc == 14 || wrote) break; } if (p->cc == 14) { if (p->link || (p->to ^ key) & 1 || parts > 8 || p->to == key) break; int seen = 0; for (int i = 0; i < nops; i++) if (ops[i].pc == (p->to & ~1u)) seen = 1; if (seen) break; if (nops >= MOST - 1) break; pc = p->to & ~1u; parts++; at[parts * 2] = pc; at[parts * 2 + 1] = 0; continue; } }
 		if (nops >= MOST - 1) break;
 	}
-	if (!nops) return NULL;
+	if (!nops) return NULL; pools(c);
 	/* flags: what is read behind each instruction */
 	Op *last = &ops[nops - 1]; int ends = last->kind == K_CEND || (last->cc == 14 && (last->kind == K_B || last->kind == K_BX || last->wr & 0x8000)); int live = ends ? last->kind == K_B ? last->link ? 0 : last->to == key ? FALL : flags_live(c, last->to, FALL) : FALL : flags_live(c, pc | thumb_, FALL);
 	const int end_live = live; int top = 0; for (int again = 1; again;) { live = ends && last->kind == K_B && !last->link && last->to == key ? top : end_live;
@@ -359,7 +372,7 @@ static Block *make(Cpu *c, u32 key) {
 	u32 wr_all = 0; for (int i = 0; i < nops; i++) wr_all |= ops[i].wr; if (loops) for (int g = 0; g < 15; g++) if (host[g] >= 0 && wr_all >> g & 1) { all_dirty |= 1u << g; read |= 1u << g; if (1) carried = 1; }
 	copies = NULL; if (loops && wrote) for (int i = 0; i < nops; i++) { Op *p = &ops[i]; u32 by = 1u << (p->op >> 16 & 15); if ((p->kind != K_MEM && p->kind != K_LDM) || p->op >> 20 & 1) continue; if (p->kind == K_MEM && !(p->op & 0x400000) && (p->op >> 25 & 7) == 0) by |= 1u << (p->op & 15); if (p->kind == K_MEM && (p->op >> 25 & 7) == 3) by |= 1u << (p->op & 15); if (by & wr_all) { copies = p; break; } }
 	/* a loop that only waits: it reads, and nothing it has changed matters the next time */
-	int idle = loops && nops < 16; if (idle) { u32 w = 0; int fw = 0; for (int i = 0; i < nops && idle; i++) { Op *p = &ops[i]; if (p->kind == K_C || p->kind == K_CEND || p->kind == K_LDM || p->link || (p->kind == K_MEM && !(p->op >> 20 & 1)) || (p->kind == K_MEM && p->wr & 1u << (p->op >> 16 & 15) && (p->op >> 12 & 15) != (p->op >> 16 & 15))) idle = 0; if (p->rd & wr_all & ~w) idle = 0; if (p->fr & ~fw) idle = 0; if (p->cc == 14) { w |= p->wr; fw |= p->fw; } else if (p->wr) idle = 0; } } (void)carried;
+	int idle = loops && nops < 16; if (idle) { u32 w = 0; int fw = 0; for (int i = 0; i < nops && idle; i++) { Op *p = &ops[i]; if (p->kind == K_C || p->kind == K_CEND || p->kind == K_LDM || p->kind == K_MSR || p->link || (p->kind == K_MEM && !(p->op >> 20 & 1)) || (p->kind == K_MEM && p->wr & 1u << (p->op >> 16 & 15) && (p->op >> 12 & 15) != (p->op >> 16 & 15))) idle = 0; if (p->rd & wr_all & ~w) idle = 0; if (p->fr & ~fw) idle = 0; if (p->cc == 14) { w |= p->wr; fw |= p->fw; } else if (p->wr) idle = 0; } } (void)carried;
 
 	if (!last_island || (u8 *)o - (u8 *)last_island > 1400) { while ((uintptr_t)o & 2) E(NOP); last_island = o; islands[nislands++] = o; island(); }
 	u16 *begin = o; nlits = 0; while ((uintptr_t)o & 3) E(NOP); fl.kind = F_MEM; cyc = 0; dirty = all_dirty;
@@ -369,7 +382,6 @@ static Block *make(Cpu *c, u32 key) {
 		Op *p = &ops[i]; lit_room(); if (o - last_island > 700 && i + 1 < nops) { lit_out(1); E(0xA000 | (((uintptr_t)o & 2) ? 5 : 6)); E(NOP); last_island = o; islands[nislands++] = o; u16 *e = o; island(); E(NOP); u16 *b = e - 2; *b = 0xA000 | (o - b - 2); }
 		const int before = (p->live & ~p->fw) | p->fr;
 		if (p->kind == K_NONE) { cyc += p->cost; continue; }
-		if (p->kind == K_ALU && !(p->op & 0x2000000) && p->op & 16 && p->live & p->fw & FC && ((p->op >> 21 & 15) < 2 || (p->op >> 21 & 15) > 11 || (p->op >> 22 & 7) == 4)) p->kind = K_C;
 		if (p->kind == K_C || p->kind == K_CEND) { in_c(p, before | (p->cc < 14 || p->fr ? p->fr : 0) | (p->live & FALL), p->kind == K_CEND, lens[i]); cyc = 0; if (p->kind == K_CEND) done = 1; continue; }
 		if (p->kind == K_B) {
 			u16 *over = NULL; if (p->cc < 14) { int y = test(p->cc); over = skip(y ? BF_ : BT_); }
@@ -386,11 +398,18 @@ static Block *make(Cpu *c, u32 key) {
 		switch (p->kind) {
 		case K_ALU: alu(p); jumps = (p->wr >> 15 & 1) ? 1 : 0; break;
 		case K_MEM: memory(p); jumps = (p->wr >> 15 & 1) ? 2 : 0; break;
-		case K_LDM: many(p); jumps = (p->wr >> 15 & 1) ? 2 : 0; break;
+		case K_LDM: if (p->slow) {                       /* it went to devices before: where to now? */
+				const u32 was = dirty; spill(was); int b = get(p->op >> 16 & 15, 0); if (b) MOV(b, 0); E(0x4029); E(0x4019); SHLR(0); CMPEQI(1); u16 *out = skip(BF_); many(p); const u32 d = dirty; u16 *end = o; E(0xA000); E(NOP); here(out);
+				STF(12, C_LEFT); MOVI(thumb_, 0); STF(0, C_THUMB); imm(p->pc + lens[i], 0); STG(0, 15); imm((p->op & 0x0FFFFFFF) | 14u << 28, 5); imm(p->pc, 6); imm((u32)(uintptr_t)arm_one, 0); JSRR(0); MOV(14, 4); LDF(C_LEFT, 12); reload(); *end |= (o - end - 2) & 0xFFF; dirty = d | was; break; }
+			many(p); jumps = (p->wr >> 15 & 1) ? 2 : 0; break;
 		case K_MUL: { int rn = p->op >> 16 & 15, a = get(p->op & 15, 0), b = get(p->op >> 8 & 15, 1); NM(0x0007, a, b); int d = dst(rn, 2); if (p->op & 0x200000) { int q = get(p->op >> 12 & 15, 1); E(0x001A); if (q != d) { MOV(0, d); ADDR(q, d); } else ADDR(0, d); } else E(0x001A | d << 8); put(rn, d); if (p->fw) { fl.kind = F_RES; fl.a = rn; fl.imm = 0; } break; }
 		case K_MULL: { int hi = p->op >> 16 & 15, lo = p->op >> 12 & 15, a = get(p->op & 15, 0), b = get(p->op >> 8 & 15, 1); NM(p->op & 0x400000 ? 0x300D : 0x3005, a, b); E(0x001A | 2 << 8); E(0x000A | 3 << 8); if (p->op & 0x200000) { int q = get(lo, 0), r = get(hi, 1); E(0x0008); ADDC(q, 2); ADDC(r, 3); } put(lo, 2); put(hi, 3); if (p->live & p->fw) { STF(3, C_FN); ORR(3, 2); STF(2, C_FZ); fl.kind = F_MEM; } break; }
 		case K_SMUL: { int a = get(p->op & 15, 0), b = get(p->op >> 8 & 15, 1); if (p->op & 0x20) { SWAPW(a, 0); a = 0; } if (p->op & 0x40) { SWAPW(b, 1); b = 1; } NM(0x200F, a, b); int rn = p->op >> 16 & 15, d = dst(rn, 2); E(0x001A | d << 8); put(rn, d); break; }
 		case K_CLZ: { int a = get(p->op & 15, 1); if (a != 1) MOV(a, 1); imm((u32)(uintptr_t)jit_clz, 0); JSRR(0); E(NOP); put(p->op >> 12 & 15, 0); break; }
+		case K_MRS: imm((u32)(uintptr_t)jit_mrs, 0); JSRR(0); E(NOP); put(p->op >> 12 & 15, 0); break;
+		case K_MSR: {                                   /* mostly only interrupts on or off: done at once if none waits. Else the whole thing in C, and out of here */
+			int a = get(p->op & 15, 0); if (a) MOV(a, 0); imm((u32)(uintptr_t)jit_msr, 1); JSRR(1); E(NOP); u16 *ok = skip(BT_); __typeof__(fl) k2 = fl;
+			if (fl.kind != F_MEM) { E(0x2F06); flags_out(fl.kind == F_CMP ? FALL : FN | FZ); E(0x60F6); } spill(dirty); cycles(cyc); imm(p->pc + 4, 2); leave_to(jit_msr_slow); fl = k2; here(ok); break; }
 		case K_BX: { if ((p->op & 15) == 15) imm((p->pc + (thumb_ ? 4 : 8)) & ~3u, 0); else { int a = get(p->op & 15, 0); if (a) MOV(a, 0); } if (p->link) { imm((p->pc + lens[i]) | thumb_, 2); put(14, 2); } jumps = 3; break; }
 		}
 		if (jumps) { __typeof__(fl) k2 = fl; u32 d2 = dirty; /* where to: in r0 */
@@ -436,6 +455,8 @@ static u16 *thunk(u16 insn, const Acc *a) {
 	if (thunk_epoch != (int)jit_stats.flushes) { nthunks = 0; thunk_epoch = jit_stats.flushes; } for (int i = 0; i < nthunks; i++) if (thunks[i].insn == insn) return thunks[i].code;
 	if (nthunks == 512 || (u8 *)thunk_at > (u8 *)code_end - 128) return NULL; u16 *keep = o, *t; o = thunk_at; if ((uintptr_t)o & 2) E(NOP); t = o; nlits = 0;
 	if (!a->load) MOV(a->n, 3); if (a->m != 1) MOV(a->m, 1); if (a->kind == 1) ADDR(0, 1); if (a->disp) ADDI(a->disp, 1);
+	/* most often it is main memory all the same */
+	MOV(1, 0); E(0x4029); E(0x4019); E(0xC91F); CMPEQI(2); u16 *far = skip(BF_); if (a->load) NM(0x6000 | a->size, a->n, 1); else NM(0x2000 | a->size, 1, 3); E(0x000B); E(NOP); here(far);
 	for (int r = 4; r < 8; r++) E(0x2F06 | r << 4); E(0x4F22); STF(12, C_LEFT); MOV(1, 4); if (!a->load) MOV(3, 6); imm((u32)(uintptr_t)s_fn[a->load][a->size], 0); JSRR(0); MOV(14, 5); E(0x4F26); for (int r = 7; r > 3; r--) E(0x60F6 | r << 8);
 	if (a->load && a->n) MOV(0, a->n); E(0x000B); LDF(C_LEFT, 12); lit_out(0); thunks[nthunks].insn = insn; thunks[nthunks++].code = t; jit_flush_icache(t, (u8 *)o - (u8 *)t); thunk_at = o; o = keep; return t;
 }
@@ -448,11 +469,12 @@ void jit_fault(u32 *x) {
 		if (a.load) { u32 v = mem_read(c, (at - c->bias) & ~3u, 2); R[a.m] += 4; R[a.n] = v; if (a.n == 2) x[21] = v; } else mem_write(c, (at - c->bias) & ~3u, R[a.n], 2);
 		static u32 last; static int times; Block *b = NULL; if (last == pc) times++; else times = 0; last = pc; static u8 count[256]; if (++count[pc >> 1 & 255] < 12) { R[12] = c->left; return; } count[pc >> 1 & 255] = 0;
 		for (int i = nblocks - 1; i > 0; i--) if (pc >= (u32)(uintptr_t)blocks[i].code && (!b || blocks[i].code > b->code)) b = &blocks[i];
-		if (b && !b->dead) { Op q; u32 w = 0; for (int k = 0; k < b->parts; k++) { u32 g = b->at[k * 2], e = g + b->at[k * 2 + 1]; while (g < e) { int n = fetch(c, g, b->key & 1, &q); if (!n) break; if (is_slow(g | (b->key & 1))) w++;       /* known from another block */ else if (q.kind == K_LDM) { for (int i = ((g | (b->key & 1)) >> 1) & 255, z = 0; z < 4; z++, i = (i + 1) & 255) if (!slow_key[i] || z == 3) { slow_key[i] = (g | (b->key & 1)) | 1u << 31; break; } w++; } g += n; } } if (w) kill(b); }
+		if (b && !b->dead) { Op q; u32 w = 0; for (int k = 0; k < b->parts; k++) { u32 g = b->at[k * 2], e = g + b->at[k * 2 + 1]; while (g < e) { int n = fetch(c, g, b->key & 1, &q); if (!n) break; if (is_slow(g | (b->key & 1))) w += (at - c->bias) >> 25 != 1;       /* known from another block; or it knows, and there is a hole in the memory */ else if (q.kind == K_LDM) { for (int i = ((g | (b->key & 1)) >> 1) & 255, z = 0; z < 4; z++, i = (i + 1) & 255) if (!slow_key[i] || z == 3) { slow_key[i] = (g | (b->key & 1)) | 1u << 31; break; } w++; } g += n; } } if (w) kill(b); }
 		R[12] = c->left; return; }
 	if (a.load) { u32 v = a.size == 2 ? s_r32(at, c) : a.size ? s_r16(at, c) : s_r8(at, c); R[a.n] = v; if (a.n == 2) x[21] = v; } else { u32 v = R[a.n]; if (a.size == 2) s_w32(at, c, v); else if (a.size) s_w16(at, c, v); else s_w8(at, c, v); }
 	R[12] = c->left;
 	/* from now on a call: what stood before it is done in its shadow */
+	if ((u8 *)p >= (u8 *)code_end - THUNKS) return;      /* askew, in one of these calls */
 	u16 *t = thunk(insn, &a); if (!t || was != jit_stats.flushes || slows_n > (1 << J_SLOW) * 3 / 4) return; u16 *is = NULL; int best = 1 << 20; for (int i = nislands - 1; i >= 0; i--) { int d = abs((int)(islands[i] - p)); if (d < best) { best = d; is = islands[i]; } } int d = is ? is - (p - 1) - 2 : 9999; if (d < -2040 || d > 2040) return;
 	u32 from = pc + 2; int h = (from * 4 & ((1 << J_SLOW) - 1) << 3) >> 3; int k = 0; while (jit_slows[h].key && k < 60) h++, k++; if (k == 60 || h >= (1 << J_SLOW) + 63) return;
 	jit_slows[h].code = t; jit_slows[h].key = from; slows_n++; u16 x0 = p[-1]; p[0] = x0; p[-1] = 0xB000 | (d & 0xFFF); jit_flush_icache(p - 1, 4);

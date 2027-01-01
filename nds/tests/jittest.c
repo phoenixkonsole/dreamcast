@@ -33,6 +33,7 @@ static void arm_program(int nine, int len) {
 			prog[n++] = op; }
 		else if (k < 18) { int b = 10 + rnd(2), load = rnd(2), l = (rnd(65536) & rnd(65536) & 0x51FF) | 1 << reg(); base(b, !rnd(10)); prog[n++] = 0xE2800C01 | b << 16 | b << 12 | (rnd(8) ? 0 : rnd(4)); if (!rnd(6) && load) l |= 1 << b; prog[n++] = c | 0x8000000 | rnd(4) << 23 | rnd(2) << 21 | load << 20 | b << 16 | l; }
 		else if (k < 19) { int f = 1 + rnd(4); prog[n++] = c | 0xA000000 | (f - 1); for (int j = 0; j < f; j++) { prog[n++] = cond() | rnd(8) << 21 | rnd(2) << 20 | reg() << 16 | reg() << 12 | reg(); } }
+		else if (rnd(2)) { int d = reg(), m = reg(); prog[n++] = 0xE10F0000 | d << 12; if (rnd(4)) prog[n++] = (rnd(2) ? 0xE3800080 : 0xE3C00080) | d << 16 | m << 12; else { m = reg(); prog[n++] = 0xE3A00010 | m << 12 | (rnd(2) ? 15 : 2 + rnd(2)) | rnd(2) << 7; } prog[n++] = 0xE121F000 | m; }
 		else prog[n++] = rnd(2) ? 0xE10F0000 | reg() << 12 : 0xE51F0000 | rnd(8) * 4 | reg() << 12;
 		if (loop_at >= 0 && i >= loop_end) { prog[n++] = 0xE25DD001; prog[n] = 0x1A000000 | ((loop_at - n - 2) & 0xFFFFFF); n++; loop_at = -1; }
 	}
@@ -53,12 +54,13 @@ static void thumb_program(int nine, int len) {
 	case 15: { int f = 1 + rnd(4); t(0xD000 | rnd(14) << 8 | (f - 1)); for (int j = 0; j < f; j++) t(0x4000 | rnd(16) << 6 | L << 3 | L); break; } }
 	t(0xE7FE);
 }
-static u32 fresh[0x1000 / 4]; typedef struct { u32 r[15], f[4], mode; s32 left; } End; static u32 mem[2][0x1000 / 4], pal[2][512];
+static u32 fresh[0x1000 / 4]; typedef struct { u32 r[15], f[4], mode, off, bank[12]; s32 left; } End; static u32 mem[2][0x1000 / 4], pal[2][512];
 static void setup(Cpu *c, u32 s, int thumb) {
+	c->mode = 31; for (int i = 0; i < 6; i++) c->r13[i] = i * 99, c->r14[i] = i * 77; c->q = 0;
 	seed = s; for (int i = 0; i < 16; i++) c->r[i] = rnd(3) ? rnd(~0u) * 5 + rnd(99) : rnd(200) - 100; c->r[15] = CODE + 0x100; c->thumb = thumb; c->fn = rnd(2) << 31; c->fz = rnd(2); c->fc = rnd(2); c->fv = rnd(2); if (c->fn) c->fz = 1; c->halted = 0; c->ie = 0; c->irq_off = 1; c->ime = 0;
 	memcpy(main_ram + (DATA & (MAIN_SIZE - 1)), fresh, sizeof fresh); memcpy(palette, fresh, 2048);
 }
-static void leave(Cpu *c, int k, End *e) { memset(e, 0, sizeof *e); memcpy(e->r, c->r, 60); e->f[0] = c->fn >> 31; e->f[1] = !c->fz; e->f[2] = c->fc; e->f[3] = c->fv; e->mode = c->mode; memcpy(mem[k], main_ram + (DATA & (MAIN_SIZE - 1)), 0x1000); memcpy(pal[k], palette, 2048); }
+static void leave(Cpu *c, int k, End *e) { memset(e, 0, sizeof *e); memcpy(e->r, c->r, 60); e->f[0] = c->fn >> 31; e->f[1] = !c->fz; e->f[2] = c->fc; e->f[3] = c->fv; e->mode = c->mode; e->off = c->irq_off; c->r13[0] = c->r14[0] = 0; for (int i = 0; i < 6; i++) { int here = c->mode == 31 ? i == 0 : 0; e->bank[i] = here ? 0 : c->r13[i]; e->bank[i + 6] = here ? 0 : c->r14[i]; } memcpy(mem[k], main_ram + (DATA & (MAIN_SIZE - 1)), 0x1000); memcpy(pal[k], palette, 2048); }
 
 /* 0: the same, 1: not, 2: it does not end */
 static int compare(Cpu *c, int i, int thumb, u32 size, int talk) {

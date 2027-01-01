@@ -8,7 +8,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_out), S(jit_unlinked), S(jit_jump), S(jit_slow), S(jit_clz), S(jit_fault_entry)
+	.globl S(jit_enter), S(jit_leave), S(jit_out), S(jit_unlinked), S(jit_jump), S(jit_slow), S(jit_clz), S(jit_fault_entry), S(jit_mrs), S(jit_msr), S(jit_msr_slow), S(jit_carry)
 
 S(jit_enter):               /* r4: cpu, r5: code */
 	mov.l r8,@-r15
@@ -108,6 +108,113 @@ S(jit_slow):
 	mov.l @r15+,r2
 	jmp @r3
 	mov.l @r15+,r1
+
+/* r0: the CPSR */
+	.align 5
+S(jit_mrs):
+	mov.l @(C_FN,r13),r1
+	shll r1
+	movt r0
+	mov.l @(C_FZ,r13),r1
+	tst r1,r1
+	rotcl r0
+	mov.l @(C_FC,r13),r1
+	shlr r1
+	rotcl r0
+	mov.l @(C_FV,r13),r1
+	shlr r1
+	rotcl r0
+	mov.l @(C_Q,r13),r1
+	shlr r1
+	rotcl r0
+	shll16 r0
+	shll8 r0
+	mov.l @(C_IRQOFF,r13),r1
+	shll2 r0
+	shll r0
+	shll8 r1
+	mov.l @(C_MODE,r13),r2
+	shlr r1
+	or r2,r0
+	rts
+	or r1,r0
+
+/* r0: for the lower byte of the CPSR. T: done, as the mode stays and no interrupt waits */
+	.align 5
+S(jit_msr):
+	mov.l @(C_MODE,r13),r1
+	mov #16,r3
+	cmp/eq r3,r1
+	bt/s 6f
+	mov r0,r2
+	xor r1,r2
+	mov #31,r3
+	tst r3,r2
+	bf/s 7f
+	mov r0,r2
+	mov #-7,r3
+	shld r3,r2
+	mov #1,r3
+	and r3,r2
+	tst r3,r2
+	bf/s 5f                 /* off: always */
+	mov r13,r1
+	add #64,r1              /* cpu->ie, iff */
+	mov.l @r1+,r3
+	mov.l @r1,r1
+	tst r3,r1
+	bf 7f
+5:	mov.l r2,@(C_IRQOFF,r13)
+	rts
+	sett
+6:	clrt
+7:	rts
+	nop
+
+/* r0: for the CPSR, r2: where it goes on */
+	.align 2
+S(jit_msr_slow):
+	mov.l r12,@(C_LEFT,r13)
+	mov #0,r1
+	mov.l r1,@(C_THUMB,r13)
+	mov.l r2,@(60,r14)
+	mov r0,r5
+	mov.l a_cpsr,r1
+	jsr @r1
+	mov r14,r4
+	bra S(jit_out)
+	nop
+	.align 2
+a_cpsr:	.long S(jit_cpsr)
+
+/* the carry of a shift by a register. r0: which, 0 left, 1 right, 2 with the sign; r1: the number, r2: how far, both stay */
+	.align 5
+S(jit_carry):
+	tst r2,r2
+	bt 9f
+	mov #32,r3
+	cmp/hi r3,r2
+	bt 8f
+	tst r0,r0
+	mov r2,r3
+	bt/s 7f
+	add #-32,r3
+	mov #1,r3
+	sub r2,r3
+7:	mov r1,r0
+	shld r3,r0
+	and #1,r0
+	rts
+	mov.l r0,@(C_FC,r13)
+8:	cmp/eq #2,r0
+	bf/s 7f
+	mov #0,r0
+	mov r1,r3
+	shll r3
+	movt r0
+7:	mov.l r0,@(C_FC,r13)
+9:	rts
+	nop
 
 /* r1: a number; r0: how many zeros it begins with. r2 is lost */
 	.align 2

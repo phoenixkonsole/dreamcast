@@ -7,6 +7,9 @@
 #define C_LEFT 20
 #define C_BIAS 24
 #define C_TMP 28
+#define C_Q 32
+#define C_MODE 36
+#define C_IRQOFF 40
 #define C_NINE 52
 #define C_COPY 56
 #define J_HASH 12                       /* entries of the table of jumps, for each processor */
