@@ -43,7 +43,14 @@ static void pairs(void) {                           /* four or eight bytes at an
 	put(x | t << 16 | (o & 0xFFFF)); if (n == 1) put(x | u << 16 | (p & 0xFFFF)); if (rnd(4) == 0) { int c = other[rnd(calls ? 2 : 8)];      /* upper halves are not kept over calls */ put((u32)c << 26 | base() << 21 | src() << 16 | rnd(16) * (c == 35 || c == 43 ? 4 : c > 50 ? 8 : 5)); } else if (rnd(4) == 0) put(src() << 21 | src() << 16 | dst() << 11 | 33);
 	put(y | t << 16 | ((o + far) & 0xFFFF)); if (n == 1) put(y | u << 16 | ((p + far) & 0xFFFF)); if (n == 2) { put(x | u << 16 | (p & 0xFFFF)); put(y | u << 16 | ((p + far) & 0xFFFF)); }
 }
+static void rows(void) {                            /* a structure at any address is copied, perhaps with something else in it */
+	int b = base(), e = base(), n = 1 + rnd(5), o = (int)rnd(200) - 100, p = (int)rnd(200) - 100, r[5]; for (int i = 0; i < n; i++) r[i] = rnd(6) ? 2 + rnd(6) : dst();
+	for (int i = 0; i < n; i++) { put(34u << 26 | b << 21 | r[i] << 16 | ((o + 4 * i) & 0xFFFF)); put(38u << 26 | b << 21 | r[i] << 16 | ((o + 4 * i + 3) & 0xFFFF)); }
+	if (rnd(3) == 0) put(33u << 26 | b << 21 | dst() << 16 | (rnd(32) * 2));
+	for (int i = 0; i < n; i++) { int t = rnd(9) ? r[i] : 0; put(42u << 26 | e << 21 | t << 16 | ((p + 4 * i) & 0xFFFF)); put(46u << 26 | e << 21 | t << 16 | ((p + 4 * i + 3) & 0xFFFF)); }
+}
 static void plain(void) {
+	if (rnd(40) == 0) { rows(); return; }
 	if (rnd(24) == 0) { pairs(); return; }
 	if (rnd(24) == 0) {                             /* as after a division: a likely jump to what comes next, over a break that never happens */
 		int r, m = dst(); do r = dst(); while (!r || r == m); put(13u << 26 | r << 21 | r << 16 | 1); if (!calls && rnd(3) == 0) put(m << 11 | 18); else put(9u << 26 | src() << 21 | (r == 8 ? 9 : 8) << 16 | imm()); put((rnd(2) ? 20u << 26 : 21u << 26 | r << 16) | r << 21 | 1); put(7 << 16 | 13); return;

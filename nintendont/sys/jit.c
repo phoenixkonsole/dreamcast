@@ -187,6 +187,7 @@ static void ctx_store(int m, int off) {             /* not r0 if off is 128 or m
 	if (off >= 0 && off < 64) STL(m, off, 14); else if (off >= 0 && off < 128) STL(m, off - 64, 13);
 	else { int k = (off - 64) >> 2; if (k >= -32 && k < 32) { MOVI(k * 4, 0); } else { MOVI(k, 0); E(0x4008); } E(0x0006 | 13 << 8 | m << 4); }
 }
+#define SMALL __attribute__((noinline, cold))           /* rare enough that its size counts more */
 #define BIT(r) (1u << (r))
 /* the host register with the lower half; tmp if it has no place */
 static u16 *just; static int just_r, just_h;        /* the last instruction was the one that stores just_h as r */
@@ -358,7 +359,7 @@ static int ahead(u32 pc) {
 /* what an instruction reads and writes, for those that were seen before: the same ones are asked for again and again */
 typedef struct { u32 op, r, w, fr, fw; u8 kind, k, is; } Known; enum { N_PLAIN, N_END, N_READS_MAC, N_WRITES_MAC, N_OTHER };
 static Known known_ops[1024]; static int known_fr = -1; static int fr1(void), kind_of_(u32 op), is_double(u32 op), is_fpu(u32 op), is_access(u32 op); static u32 reads_(u32 op), writes_(u32 op);
-static const Known *__attribute__((noinline)) know(u32 op, Known *k) {
+static SMALL const Known *know(u32 op, Known *k) {
 	if (known_fr != fr1()) { known_fr = fr1(); memset(known_ops, 0, sizeof known_ops); }
 	int c = op >> 26, f = op & 63, rt = op >> 16 & 31; k->op = op; k->r = reads_(op); k->w = writes_(op); k->fr = freads(op); k->fw = fwrites(op); k->k = kind_of_(op);
 	k->is = (c == 32 || c == 36 || c == 40 ? 1 : c == 33 || c == 37 || c == 41 ? 2 : c == 35 || c == 43 || c == 49 || c == 57 || c == 55 || c == 63 || c == 53 || c == 61 ? 3 : 0) | (is_fpu(op) ? I_FPU : 0) | (is_double(op) ? I_DOUBLE : 0) | (is_access(op) ? I_ACCESS : 0);
@@ -593,7 +594,7 @@ void jit_mul8(u32 op) {                            /* dmult, dmultu, ddiv, ddivu
 }
 static void q_abort(void) { t_reg = -1; out(0, 0, X_ABORT, -1); }
 static int pair8;                                /* this one and its other half */
-static void in_c(int i) {
+static SMALL void in_c(int i) {
 	u32 op = ins[i].op, rd = ins[i].r, wr = ins[i].w;
 	flush(); mac_store();
 	u32 need = rd & ~q.wide & ~1u;
@@ -833,7 +834,7 @@ static void store(int i, int rt, int rs, s32 imm, int size) {
 /* Four bytes at any address are two instructions, lwl and lwr or swl and swr, perhaps with others in between. Does the other half of
  * instruction i follow, and is it all the same when the first one does everything? Returns it, or 0. Should the block be left between
  * them, then the second half is only done once more */
-static int other_half(int i) {
+static SMALL int other_half(int i) {
 	const u32 op = ins[i].op; const int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31, imm = (s16)op, load = c < 40, wide = c == 26 || c == 44, far = wide ? 15 : 11;
 	if (ins[i].slot || (load && (rs == rt || !rt))) return 0;
 	for (int k = i + 1; k < nins && k < i + 12; k++) {
@@ -846,7 +847,45 @@ static int other_half(int i) {
 	}
 	return 0;
 }
-static int any_place(int i) {                       /* 1: done, and the other half with it */
+/* How many such pairs of 4 bytes follow each other, for neighbours in memory? Structures are copied in this way. All that is loaded needs a place */
+static SMALL int row_of(int i) {
+	const u32 op = ins[i].op; u32 had = 0; int n = 0;
+	for (; n < 4; n++) {
+		const int k = i + 2 * n; if (k + 1 >= nins || (n && (ins[k].k || ins[k].join))) break;
+		const u32 p = ins[k].op; const int rt = p >> 16 & 31; if ((p ^ op) >> 21 || (s16)p != (s16)op + 4 * n || other_half(k) != k + 1) break;
+		if (op >> 26 == 34 && (host[rt] < 0 || had & BIT(rt))) break; had |= BIT(rt);
+	}
+	return n;
+}
+#define TO_HERE(b) (*(b) |= (o - (b) - 2) & (*(b) >> 12 == 10 ? 0xFFF : 0xFF))
+static SMALL void load_row(int i, int n) {                /* r0: the address. Words, halves or anything */
+	int d[4]; for (int j = 0; j < n; j++) d[j] = def(ins[i + 2 * j].op >> 16 & 31, 0);
+	MOV(0, 1); ADD(3, 1); E(0xC803); u16 *b = o, *e, *f = o; E(0x8B00);
+	for (int j = 0; j < n; j++) LDL(4 * j, 1, d[j]);
+	e = o; E(0xA000); NOP();
+	TO_HERE(b); E(0xC801); b = o; E(0x8B00); ADDI(-2, 1); LDL(0, 1, 0);
+	for (int j = 0, was = 0; j < n; j++, was = 2 - was) { LDL(4 * j + 4, 1, d[j]); if (j < n - 1) MOV(d[j], 2 - was); else { f = o; E(0xA000); } E(0x200D | d[j] << 8 | was << 4); }
+	TO_HERE(b); ANDI0(3); SUB(0, 1); E(0x4008); SHLL(0); LDL(0, 1, d[0]);
+	for (int j = 0; j < n; j++) { LDL(4 * j + 4, 1, 2); SHLD(0, d[j]); if (j < n - 1) MOV(2, d[j + 1]); ADDI(-32, 0); SHLD(0, 2); OR(2, d[j]); if (j < n - 1) ADDI(32, 0); }
+	TO_HERE(e); TO_HERE(f);
+	for (int j = 0; j < n; j++) done(ins[i + 2 * j].op >> 16 & 31, d[j]);
+}
+static SMALL void store_row(int i, int n) {               /* the same; halves by r2, see jit_fault() */
+#define VALUE(j, tmp) use(ins[i + 2 * (j)].op >> 16 & 31, tmp)
+	just = NULL; MOV(0, 2); ADD(3, 2); E(0xC803); u16 *b = o, *e, *f; E(0x8B00);
+	for (int j = 0; j < n; j++) { int h = VALUE(j, 1); STL(h, 4 * j, 2); }
+	e = o; E(0xA000); NOP();          /* no access behind a jump: it could not be repeated */
+	TO_HERE(b); E(0xC801); b = o; E(0x8B00); ADDI(-2, 2);
+	for (int j = 0; j < n; j++) { int h = VALUE(j, 0); if (h) MOV(h, 0); E(0x8120 | (2 * j + 3)); E(0x6009); E(0x8120 | 2 * j); }
+	f = o; E(0xA000); NOP();
+	TO_HERE(b); ADDI(4 * n - 1, 0);
+	for (int j = n - 1; j >= 0; j--) {              /* byte by byte, the last one first */
+		int h = VALUE(j, 1); if (h != 1) MOV(h, 1);
+		for (int k = 0; k < 4; k++) { if (k) E(0x4019 | 1 << 8); XORI0(3); E(0x0004 | 3 << 8 | 1 << 4); if (j || k < 3) { XORI0(3); ADDI(-1, 0); } }
+	}
+	TO_HERE(e); TO_HERE(f); just = NULL;
+}
+static SMALL int any_place(int i) {                       /* 1: done, and the other half with it */
 	const u32 op = ins[i].op; const int load = op >> 26 == 34, rs = op >> 21 & 31, rt = op >> 16 & 31; const s32 imm = (s16)op; u32 at;
 	const int k = other_half(i); if (!k) return 0; ins[k].done = 1;
 	if (mem_const(rs, imm, &at) ? (at & 0xC0000000) != 0x80000000 || !in_ram(at) : slow_access(i, rs, imm)) {
@@ -859,7 +898,13 @@ static int any_place(int i) {                       /* 1: done, and the other ha
 		}
 		after_call(); check_failed(i); if (load) { int d = def(rt, 0); if (d) MOV(0, d); done(rt, d); } return 1;
 	}
+	const int n = row_of(i);
+	if (!load || n > 1) {
+		room(24 + 16 * n); for (int j = 0; j < n; j++) { int t = ins[i + 2 * j].op >> 16 & 31; if (!load && host[t] >= 0) use(t, 0); ins[i + 2 * j].done = ins[i + 2 * j + 1].done = 1; }
+	}
 	addr0(rs, imm, 0); base_reg = t_reg = -1;
+	if (n > 1 && load) { load_row(i, n); return 1; }
+	if (n && !load) { store_row(i, n); return 1; }
 	if (load) {                                     /* both words, and what is wanted of them */
 		int d = def(rt, 2); MOV(0, 1); ANDI0(3); SUB(0, 1); E(0x4008); ADD(3, 1); SHLL(0);
 		LDL(0, 1, d); SHLD(0, d); LDL(4, 1, 1); ADDI(-32, 0); SHLD(0, 1); OR(1, d); done(rt, d); return 1;
@@ -1422,7 +1467,7 @@ static void bury(int k) {                          /* for good: it is not found 
 static void forget_at(u32 at) { Walk w = walk_from(at, at + 4); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], at, at + 4)) bury(i); }
 static void moved(u32 frame) { Walk w = walk_from(frame, frame + 4096); for (int i; (i = walk(&w)); ) if (block_in(&blocks[i], frame, frame + 4096)) forget_block(i); }
 /* the interpreter had to do this access because of its address: from now on it is a call */
-static void note_access(u32 pc) {
+static SMALL void note_access(u32 pc) {
 	if (!is_code(pc)) return;
 	u32 op = code_at(pc), at = code_place(pc); if (!is_access(op) || cpu.lo[op >> 21 & 31] & 0x80000000 || slow_at[at >> 5 & 8191] & 1 << (at >> 2 & 7)) return;
 	slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
@@ -1690,7 +1735,6 @@ static void find_skips(void) {
 	}
 }
 static int join_of(int at) { int n = 0; while (joins[n].at != at) n++; return n; }
-#define SMALL __attribute__((noinline, cold))           /* rare enough that its size counts more */
 static SMALL void join_order(int n) {                     /* from here the way goes on at this place */
 	State *j = &joins[n].s; u32 none = q.none | j->none, m;
 	q.in &= ~none; q.dirty &= ~none; q.konst &= ~none; q.wide &= ~none; j->in &= ~none; j->dirty &= ~none; j->konst &= ~none; j->wide &= ~none; j->none = none; q.none = 0;
@@ -2098,7 +2142,7 @@ static u32 *reg_of(Frame *f, int n) {
 	static const u8 at[13] = { 16, 15, 18, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5 };     /* behind fr: fpul is 0 */
 	return n < 13 ? &f->fpul + at[n] : NULL;
 }
-void jit_fault(Frame *f) {
+SMALL void jit_fault(Frame *f) {
 	u32 pc = jit_fault_pc; u16 i = *(u16 *)(uintptr_t)pc; int n = i >> 8 & 15, m = i >> 4 & 15, size = 2, st = 0, fl = 0; u32 a;
 	u32 *r;
 #ifdef __linux__
@@ -2123,6 +2167,7 @@ void jit_fault(Frame *f) {
 	if (st) {
 		u32 v = fl ? ((u32 *)f->fr)[m] : R(m);
 		if (!size && m == 1) { int k = 24 - (a & 3) * 8; mem_write(a & ~3u, (mem_read(a & ~3u, 2) & ~(255u << k)) | (v & 255) << k, 2); }       /* from any_place(): devices take whole words */
+		else if ((i & 0xFFF0) == 0x8120) { int k = 16 - (a & 2) * 8; mem_write(a & ~3u, (mem_read(a & ~3u, 2) & ~(65535u << k)) | (v & 65535) << k, 2); }
 		else mem_write(a, v, size);
 	}
 	else {
@@ -2139,7 +2184,7 @@ void jit_fault(Frame *f) {
 		for (int p = 0; p < b->parts; p++) for (int x = 0; x < part[p].n; x++) {
 			u32 op = RAM32(AT(part[p]) + x * 4), c = op >> 26, at = AT(part[p]) + x * 4;
 			int kind = c == 32 || c == 36 || c == 40 ? 0 : c == 33 || c == 37 || c == 41 ? 1 : c == 35 || c == 43 || c == 39 || c == 49 || c == 57 || c == 55 || c == 63 || c == 53 || c == 61 || c == 34 ? 2 : c == 42 ? 0 : 9;
-			if (kind != size || (c >= 40 && c != 49 && c != 53 && c != 55) != st) continue;
+			if ((kind != size && !(c == 42 && st)) || (c >= 40 && c != 49 && c != 53 && c != 55) != st) continue;
 			slow_at[at >> 5 & 8191] |= 1 << (at >> 2 & 7);
 		}
 		if (!b->dead) near_out(k);
@@ -2151,7 +2196,7 @@ void jit_fault(Frame *f) {
 	}
 }
 int jit_map(void);                                  /* by the platform: puts rdram in its places */
-int jit_start(void) {
+SMALL int jit_start(void) {
 	blocks = malloc(BLOCKS * sizeof *blocks); link_site = malloc(LINKS * sizeof *link_site); link_next = malloc(LINKS * sizeof *link_next); line_has = calloc(1, 8 << 20 >> 8); reach = malloc(BLOCKS * sizeof *reach);
 	if (!code_base) { extern void *jit_code_space(u32 n); code_base = jit_code_space(CODE_SIZE); }
 	if (!blocks || !link_site || !link_next || !reach || !line_has || !code_base || !jit_map()) return 0;
