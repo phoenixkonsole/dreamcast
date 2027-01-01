@@ -258,6 +258,31 @@ static int special(void) {
 		if (differs(r, 0)) { restore(); bad++; printf("a loop of a library, %d: %08lx to %08lx, %lx and %lx of %d\n", i, (long)r.R[g[0]], (long)r.R[g[1]], (long)r.R[g[3]], (long)r.R[g[4]], 1 << size); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
 		if (i == 5999) printf("loops that copy: %d rounds at once\n", jit_stats.copied);
 	}
+	/* two to four at a time, and ended when the counter or a copy of it is 0, or when it is -1 */
+	for (int i = 0; i < 6000 && bad < 6; i++) {
+		static int size, units, fill, down, end, step, g[5];           /* g: from, to, value, counter, its copy */
+		if (!(i % 10)) {
+			size = in(3); units = 1 + in(3); fill = units > 2 || in(2); down = in(2); end = in(4); step = end ? 1 : in(2) ? units << size : 1 + in(4); int n = 0;
+			for (int k = 0; k < 5; k++) { again3: g[k] = k == 3 && end == 3 ? 0 : in(15); for (int j = 0; j < k; j++) if (g[j] == g[k]) goto again3; if (k < 3 && end == 3 && !g[k]) goto again3; }
+			u16 c[20]; const int by = 1 << size, slot = in(2), late = end == 2; u16 rest = 9;
+			if (end != 2) c[n++] = 0x7000 | g[3] << 8 | (-step & 255);
+			for (int u = 0; u < units; u++) {
+				if (!fill) { if (down) c[n++] = 0x7000 | g[0] << 8 | (-by & 255); c[n++] = 0x6000 | g[2] << 8 | g[0] << 4 | size | (down ? 0 : 4); }
+				if (u == units - 1) { if (end == 2) { c[n++] = 0x6003 | g[4] << 8 | g[3] << 4; if (!slot) c[n++] = 0x7000 | g[3] << 8 | 255; } }
+				c[n++] = 0x2000 | g[1] << 8 | g[2] << 4 | size | down << 2; const u16 add = 0x7000 | g[1] << 8 | by;
+				if (!down) { if (u == units - 1 && slot && !late) rest = add; else c[n++] = add; }
+			}
+			if (late && slot) rest = 0x7000 | g[3] << 8 | 255;
+			c[n++] = end == 3 ? 0x88FF : end == 2 ? 0x2008 | g[4] << 8 | g[4] << 4 : 0x2008 | g[3] << 8 | g[3] << 4;
+			c[n] = 0x8F00 | (-(n + 2) & 255); n++; c[n++] = rest; c[n++] = 0xAFFE; c[n++] = 9; if (n > 20) { printf("too long\n"); bad++; } code(c, n);
+		}
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25F00000 - 0x1000, 0x25A00000, 0x05A00000 };
+		const u32 from = where[in(4)] + 400 + in(0x1400), to = in(4) ? where[in(7)] + 0x1000 * down + in(0x1400) : from + in(200) - 100, rounds = in(in(2) ? 12 : 1500 / (units << size));
+		r = start(0); r.PC = CODE; r.R[g[0]] = (from + 0x800 * down) >> size << size; r.R[g[1]] = to >> size << size; r.R[g[3]] = end == 2 ? rounds : end == 3 ? rounds : (rounds + 1) * step;
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop of some at a time, %d: %08lx to %08lx, %lx of %d times %d\n", i, (long)r.R[g[0]], (long)r.R[g[1]], (long)r.R[g[3]], units, 1 << size); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
+		if (i == 5999) printf("loops that copy: %d rounds at once\n", jit_stats.copied);
+	}
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
 	for (int i = 0; i < 4000 && bad < 6; i++) {

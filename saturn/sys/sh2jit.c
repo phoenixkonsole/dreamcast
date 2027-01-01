@@ -1366,17 +1366,17 @@ static void put_front(Block *k) {            /* behind the first variant: the wa
 static inline int marked(u32 a) { int g = granule_of(a); return g >= 4096 ? low_mark[g - 4096] : MARK(0)[g]; }
 static inline int is_code(u32 a) { return FINE(granule_of(a)) >> (a >> 5 & 7) & 1; }
 /* ---- loops that copy: mov @Rs+,Rt; mov Rt,@Rd; dt Rc; bf/s; add #n,Rd and the like, also with the same value for all, upwards or downwards,
- * with a counter or a last address, as the libraries have them. When one is entered, all but the last round are done at once, as far as the
+ * with a counter or a last address, as the libraries have them, also two to four at a time. When one is entered, all but the last round are done at once, as far as the
  * time goes and where it is memory; the last one leaves the registers as they have to be */
 typedef struct CopySite {
 	u16 *at, skip, go; s8 from, to, count, val; u8 size, cycles, fails, down;
-	u8 until, sign; s8 fixed, late, off, from_off, to_off, step;     /* until: dt; the counter is at a fixed one (late: beyond it); it is below zero (late) or at it */
+	u8 until, sign, units, whole; s8 fixed, late, off, from_off, to_off, step;     /* until: dt; the counter is at a fixed one (late: beyond it); it is below zero (late) or at it (whole: exactly, so it has to get there) */
 	s8 reg[8], add[8];                    /* what the others get in each round */
 } CopySite;
 enum { DOWN_TO_0, UP_TO, BELOW };
 extern void jit_copy(void);
 static void copy_loop(u32 pc) {
-	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, from_off = 0, to_off = 0; s8 more[16] = { 0 }; u32 other = 0;
+	int end = 0, from = -1, to = -1, count = -1, val = -1, fixed = -1, size = 0, stores = 0, cost = 0, until = 0, late = 0, sign = 1, off = 0, loads = 0, whole = 0; s8 more[16] = { 0 }, copy_of[16], copy_off[16], froms[4], tos[4]; u32 other = 0;
 	while (end < nops && end < 8 && ops[end].kind != COND) end++;
 	if (end < 3 || end == nops || end == 8) return;
 	const u16 jump = peek(op_at[end]), slotted = jump & 0x0400, met = !(jump & 0x0200);      /* met: it goes on with T set */
@@ -1387,25 +1387,30 @@ static void copy_loop(u32 pc) {
 		if (op == NOP) continue;
 		if (op_at[i] != pc + i * 2) return;
 		if ((f & ~4) == 0x6000 || (f & ~4) == 0x6001 || (f & ~4) == 0x6002) {
-			if (val >= 0) return;
-			from = m; val = n; size = 1 << (f & 3); from_off = more[m]; if (f & 4) more[m] += size;
+			if (loads != stores || loads == 4 || (val >= 0 && (from != m || val != n || size != 1 << (f & 3)))) return;
+			from = m; val = n; size = 1 << (f & 3); froms[loads++] = more[m]; if (f & 4) more[m] += size;
 		} else if ((f & ~4) == 0x2000 || (f & ~4) == 0x2001 || (f & ~4) == 0x2002) {
-			if (stores++ || (val >= 0 && (val != m || size != 1 << (f & 3)))) return;
+			if (stores == 4 || (loads && loads != stores + 1) || (val >= 0 && (val != m || size != 1 << (f & 3))) || (stores && to != n)) return;
 			to = n; val = m; size = 1 << (f & 3); if (f & 4) more[n] -= size;
-			to_off = more[n];
+			tos[stores++] = more[n];
 		} else if (op >> 12 == 7) { const int sum = more[n] + (s8)op; if (sum != (s8)sum) return; more[n] = sum; }
-		else if (f == 0x6003) other |= 1 << n;              /* the last round does it */
+		else if (f == 0x6003) { if (other >> n & 1) return; other |= 1 << n; copy_of[n] = m; copy_off[n] = more[m]; }      /* the last round does it */
 		else if (count >= 0 || i > end) return;
 		else if ((op & 0xF0FF) == 0x4010 && !met) { count = n; until = DOWN_TO_0; if (more[n]) return; more[n] = -1; }
 		else if (((op & 0xF0FF) == 0x4011 || (op & 0xF0FF) == 0x4015) && met) { count = n; until = BELOW; late = !(op & 4); off = more[n]; }
-		else if (f == 0x3002 || f == 0x3003 || f == 0x3006 || f == 0x3007) {      /* Rn >= Rm, Rn > Rm */
+		else if (((f == 0x2008 && n == m) || op == 0x88FF) && !met) {      /* tst Rn,Rn, also of a copy; cmp/eq #-1,r0 */
+			const int g = f == 0x2008 ? n : 0; whole = 1; until = BELOW; late = f != 0x2008;
+			if (other >> g & 1) { count = copy_of[g]; off = copy_off[g]; } else { count = g; off = more[g]; }
+		} else if (f == 0x3002 || f == 0x3003 || f == 0x3006 || f == 0x3007) {      /* Rn >= Rm, Rn > Rm */
 			count = met ? m : n; fixed = met ? n : m; until = UP_TO; late = !!(f & 4) ^ met; sign = f & 1; off = more[count];
 		} else return;
 	}
-	if (stores != 1 || count < 0 || (more[to] != size && more[to] != -size) || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
+	const int units = stores, way = units && more[to] < 0 ? -size : size;
+	if (!units || count < 0 || (loads && loads != stores) || more[to] != way * units || (from >= 0 && more[from] != more[to]) || to == from || to == val || from == val || count == val || more[val]) return;
 	if (until == DOWN_TO_0 ? more[count] != -1 || count == to || count == from : until == UP_TO ? more[count] <= 0 || more[fixed] || fixed == count || (from >= 0 && fixed == val) : more[count] >= 0) return;
 	if (other & (1 << to | 1 << count | 1 << val | (from < 0 ? 0 : 1 << from) | (fixed < 0 ? 0 : 1 << fixed))) return;
-	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, more[to] < 0, until, sign, fixed, late, off, from_off, to_off, more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
+	for (int i = 1; i < units; i++) if (tos[i] != tos[0] + i * way || (loads && froms[i] != froms[0] + i * way)) return;
+	CopySite was = { 0, 0, 0, from, to, count, val, size, cost, 0, more[to] < 0, until, sign, units, whole, fixed, late, off, loads ? froms[0] : 0, tos[0], more[count] < 0 ? -more[count] : more[count] }; int nadds = 0;
 	for (int g = 0; g < 16; g++) if (more[g]) { if (other >> g & 1 || nadds == 8) return; was.reg[nadds] = g; was.add[nadds++] = more[g]; }
 	u16 *const at = o; int h;
 	if (until == UP_TO) { h = src(fixed, 1); if (h != 1) MOV(h, 1); h = src(count, 0); E(0x3108 | h << 4); h = 1; } else h = src(count, 1);
@@ -1423,7 +1428,7 @@ static u32 rounds_left(const CopySite *s, u32 v, u32 fixed) {
 	if (s->until == UP_TO) {
 		if (s->sign ? (s32)v >= (s32)(fixed + s->late) : v >= fixed + s->late) return 0;
 		x = v - fixed - s->late;
-	} else { if ((s32)v < 0) return 0; x = -(s32)v - s->late; }
+	} else { if ((s32)v < 0 || (s->whole && (v + s->late) % s->step)) return 0; x = -(s32)v - s->late; }
 	return x >= 0 ? 0 : ((u32)-x + s->step - 1) / s->step;
 }
 static u8 *video_ram(u32 a, u32 bytes) {
@@ -1442,18 +1447,18 @@ int jit_c_copy(SH2_struct *sh, CopySite *s, u32 *saved, int left) {
 	if (s->down) {                            /* d and a: the lowest ones */
 		if (size == 1 && !(d & 1)) goto no;
 		n &= ~1;                          /* pairs, for the memory of the VDPs */
-		d -= (n - 1) * size; if (s->from >= 0) a -= (n - 1) * size;
+		d -= (n * s->units - 1) * size; if (s->from >= 0) a -= (n * s->units - 1) * size;
 	}
-	const u32 bytes = n * size, di = d & 0xFFFFF, ai = a & 0xFFFFF; int sound = 0;
+	const u32 bytes = n * size * s->units, di = d & 0xFFFFF, ai = a & 0xFFFFF; int sound = 0;
 	u8 *p = d < 0x40000000 ? host_page(d) : NULL; const u8 *q = s->from < 0 ? (u8 *)1 : a < 0x40000000 ? host_page(a) : NULL;
 	if (((d | a) & (size - 1)) || di + bytes > 0x100000 || ai + bytes > 0x100000) goto no;
 	const u8 *seen = q ? NULL : video_ram(a, bytes);
 	if (!p) {                                 /* the memory of the VDPs */
 		const u32 odd = d & 1; u8 *to = video_ram(d, bytes);
 		if (!to && (d & 0x1FFFFFFF) - 0x05A00000 < 0x80000 && d < 0x40000000 && di + bytes <= 0x80000 && (q || seen)) { p = SoundRam; sound = 1; goto ram; }
-		if (!to || !q || (s->from >= 0 && (d ^ a) & 1)) goto no;
+		if (!to || !q || (s->from >= 0 && (d ^ a) & 1) || (odd && s->units > 1)) goto no;
 		if (odd) jit_c_wb(sh, d, s->from < 0 ? REG(s->val) : q[ai ^ 1]);      /* the first one alone, then two at a time */
-		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size; to += odd;
+		n = odd + ((n - odd) & ~1); const u32 v = (d & 0x1FFFFFFF) + odd, b = (n - odd) * size * s->units; to += odd;
 		if (s->from >= 0) VideoCopies(v, b, to, q + ai + odd, 1);
 		else {
 			static u32 same[32]; const u32 x = REG(s->val), w = size == 1 ? (x & 255) * 0x01010101 : __builtin_bswap32(size == 2 ? x << 16 | (x & 0xFFFF) : x);
