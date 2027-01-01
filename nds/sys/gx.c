@@ -43,7 +43,7 @@ static struct { float x, y, z, hx, hy, hz, r, g, b; } light[4]; static float dif
 static u32 result[4], vresult[2]; static int boxed;
 /* If the machine is late most pictures are never shown. Of a list that will not be seen only the matrices are worked out, and the last one that is complete stays.
  * What it was made of is kept in the room of its corners: if the program sends nothing more, that picture has to be made after all */
-int gx_ahead; static int blind, blind_done, quiet, long_; static int lasted = 1, since; static u32 rec_n, blind_rgb; static u8 before[6000];
+int gx_ahead, gx_every = 4, gx_before; static int blind, blind_done, quiet, long_; static int lasted = 1, since; static u32 rec_n, blind_rgb; static u8 before[6000];
 #define REC ((u32 *)lists[grow].p)
 #define REC_MAX (u32)(sizeof lists[0].p / 4)
 static void state_(int back) {
@@ -156,6 +156,7 @@ void gx_fifo(const u32 *p, u32 n) {
 			if (blind && c >= 0x20 && c <= 0x28) {      /* corners and what belongs to them: only kept */
 				if (c == 0x20) blind_rgb = p[0] | 1u << 31; quiet = 0; if (rec_n + 3 > REC_MAX) rec_n = REC_MAX; else { u32 *r = REC + rec_n; r[0] = c; r[1] = p[0]; if (k > 1) r[2] = p[1]; rec_n += k + 1; } p += k; n -= k; packed >>= 8; if (packed && (packed & 0x80 || !params[packed & 127])) goto bare; continue; }
 			command(c, p); p += k; n -= k; packed >>= 8; bare: while (packed && (packed & 0x80 || !params[packed & 127])) { if (packed & 255) command(packed & 255, words); packed >>= 8; } continue; }
+		if (packed) { int k = params[packed & 127] - have; if (k > (int)n) k = n; n -= k; u32 *w = words + have; have += k; while (k--) *w++ = *p++; if (have == params[packed & 127]) { command(packed & 255, words); have = 0; packed >>= 8; goto bare; } continue; }
 		feed(*p++); n--; }
 }
 static u32 dwords[32]; static int dcmd, dhave;
@@ -184,9 +185,9 @@ void gx_swap(void) {                                /* the lower edge of the pic
 	pending = 0; reg.cnt = IO9(0x60); lasted = since < 8 ? since : 8; since = 0; blind_done = 0;
 	if (blind) { reg_kept = reg; long_ = rec_n >= REC_MAX ? 60 : 0; blind_done = !long_; } else { gx_any = 1; shown = reg; grow ^= 1; if (long_) long_--; }
 	struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0;
-	/* the next one is seen from lasted + 1 to 2 * lasted pictures from now; one of them is shown in gx_ahead, and then every fourth */
+	/* the next one is seen from lasted + 1 to 2 * lasted pictures from now; one is shown in gx_ahead, and then every gx_every-th; the gx_before ones before it are taken for it */
 	if (blind_rgb) { float o[3]; rgb5(o, blind_rgb); cr = o[0]; cg = o[1]; cb = o[2]; blind_rgb = 0; }
-	blind = 0; if (gx_ahead && gx_any && !long_) { blind = 1; for (int i = lasted + 1; i <= lasted * 2; i++) if (!((i - gx_ahead) & 3)) blind = 0; }
+	blind = 0; if (gx_ahead && gx_any && !long_) { blind = 1; for (int i = lasted + 1; i <= lasted * 2; i++) { int k = (i - gx_ahead) % gx_every; if (k < 0) k += gx_every; if (!k || k >= gx_every - gx_before) blind = 0; } }
 	if (blind) { rec_n = 0; state_(0); } quiet = 1;
 	int n = later.n; memcpy(again, later_buf, n * 4); later.n = 0; int w = waits; waits = 0; for (int i = 0; i < w; i++) command(wait_[i].c, wait_[i].p); if (n) gx_fifo(again, n);
 }

@@ -118,7 +118,7 @@ static u32 cp15_read(Cpu *c, u32 k) {
 	switch (k) { case 0x000: return 0x41059461; case 0x001: return 0x0F0D2112; case 0x002: return 0x00140180; case 0x100: return c->control; case 0x910: return c->dtcm_reg; case 0x911: return c->itcm_reg; }
 	return 0;
 }
-static void cp15_write(Cpu *c, u32 k, u32 v) { watch_bad = 1;
+static void cp15_write(Cpu *c, u32 k, u32 v) { if (watching != 2 || (k != 0x704 && k != 0x782)) watch_bad = 1;
 	switch (k) {
 	case 0x100: { u32 was = c->control; c->control = v; if ((was ^ v) & 0x50000) tcm_set(); break; }
 	case 0x910: c->dtcm_reg = v; tcm_set(); break;
@@ -284,6 +284,7 @@ void arm_one(Cpu *c, u32 op, u32 pc) {
 		return;
 	}
 }
+int cpu_cond(Cpu *c, u32 k) { return cond(c, k); }
 void arm_step(Cpu *c) {
 	u32 pc = c->r[15], op;
 	if (c->thumb) { op = thumb_to_arm(rd16(c, pc)); c->r[15] = pc + 2; } else { op = rd32(c, pc); c->r[15] = pc + 4; }

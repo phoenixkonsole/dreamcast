@@ -386,9 +386,12 @@ static void note(Cpu *c, u32 a) { a &= ~3u; struct Reads *r = &reads[c->nine][4]
 void watch_reads(Cpu *c, int on) { reading = on; if (on) reads[c->nine][4].n = 0; }
 void watch_keep(Cpu *c, int k) { struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
 int watch_still(Cpu *c, int k, const u32 *but, int n) { const struct Reads *r = &reads[c->nine][k]; if (r->n >= 97) return 0; for (int i = 0; i < r->n; i++) if (peek(c, r->w[i].a) != r->w[i].v) { int q = 0; while (q < n && (but[q] & ~3u) != r->w[i].a) q++; if (q == n) return 0; } return 1; }
+/* for quiet.c: words that stay where they are, and registers of devices that can be asked without doing anything */
+u32 *quiet_at(Cpu *c, u32 a) { u32 room; u32 *p = (u32 *)plain(c, a, &room); return a >> 24 == 6 || a >> 24 == 0xFF || (a >> 24 == 3 && a - c->dtcm >= c->dtcm_size) ? NULL : p; }
+u32 quiet_io(Cpu *c, u32 a) { u32 v = peek(c, a); return (a & 0xFFFFFF) == 4 ? v & 0xFFFF : v; }
 static u32 io_read(Cpu *c, u32 a, int size) {
 	stats.io++; const u32 o = a & 0xFFFFFF; if (o == 0x208) { poll[c->nine].a = 0; return c->ime; }
-	if (c->nine && size == 2) { if (o == 0x1A4) { poll[1].a = 0; return R32(io9 + 0x1A4); } if (o == 0x100010) return card_data(0); if (o == 0x600) { waits(c, a); return gx_read(0x600); } }
+	if (c->nine && size == 2) { if (o == 0x1A4) { poll[1].a = 0; return R32(io9 + 0x1A4); } if (o == 0x100010) return card_data(0); if (o == 0x600) { waits(c, a); return gx_read(0x600); } if (o >= 0x604 && o < 0x6A4) { poll[1].a = 0; return gx_read(o & ~3u); } }
 	if (o == 0x100) clock_asked(c);
 	if (o == 4 || o == 6 || o == 0x130 || o == 0x180 || o == 0x184 || (o & ~3u) == 0x600) waits(c, a); else poll[c->nine].a = 0;
 	if ((a & 0xFFFFFF) >= 0x100000 && (a & 0xFFFFFF) < 0x100014) { if (size < 2) return 0; return (a & 0x1F) == 0x10 ? card_data(!c->nine) : (a & 0x1F) == 0 ? fifo_recv(!c->nine) : 0; }
@@ -424,8 +427,8 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 	w = o & 1 ? (w & 0xFF) | v << 8 : (w & 0xFF00) | (v & 255); io_write9(o & ~1u, w);
 }
 u32 mem_read(Cpu *c, u32 a, int size) {
-	if (watching && reading && a != c->r[15]) note(c, a);
-	if (a >> 24 == 4) { if (watching) watch_read(a); return io_read(c, a, size); }
+	if (watching) { if (watching == 2) { if (a != c->r[15]) quiet_touch(c, a, 0, 0, size); } else if (reading && a != c->r[15]) note(c, a); }
+	if (a >> 24 == 4) { if (watching == 1) watch_read(a); return io_read(c, a, size); }
 	if (a >> 24 == 6) { const u8 *p = vram_at(c, a); return !p ? 0 : size == 2 ? R32(p) : size ? R16(p) : *p; }
 #if defined CHECKSUMS && defined JIT
 	if (a >= 0xFFFF0000) return 0;                  /* the SH-4 has registers there, and says nothing */
@@ -439,7 +442,8 @@ u32 mem_read(Cpu *c, u32 a, int size) {
 	return size == 2 ? R32(p) : size ? R16(p) : *p;
 }
 void mem_write(Cpu *c, u32 a, u32 v, int size) {
-	if (watching) watch_write(c, a);
+	if (size == 2 && a - 0x4000400 < 0x200 && c->nine && !watching) { stats.io++; poll[1].a = 0; gx_write(a & 0xFFFFFF, v); return; }
+	if (watching == 2) quiet_touch(c, a, 1, v, size); else if (watching) watch_write(c, a);
 	if (a >> 24 == 4) { io_write(c, a, v, size); return; }
 	if (a >> 24 == 6) { u8 *p = vram_at(c, a); if (!p || (!size && c->nine)) return; vram_gen[(p - vram) >> 10] = vram_time; if (size == 2) R32(p) = v; else if (size) R16(p) = v; else *p = v; return; }
 	u32 room; u8 *p = plain(c, a, &room);
@@ -452,6 +456,7 @@ void mem_write(Cpu *c, u32 a, u32 v, int size) {
 	if (size == 2) R32(p) = v; else if (size) R16(p) = v; else *p = v;
 }
 void mem_reset(void) {
+	quiet_reset();
 	memset(io9, 0, sizeof io9); memset(io7, 0, sizeof io7); memset(tm, 0, sizeof tm); memset(dma, 0, sizeof dma); memset(fifo, 0, sizeof fifo); memset(vram, 0, sizeof vram); memset(palette, 0, sizeof palette); memset(oam, 0, sizeof oam); memset(v_cnt, 0, sizeof v_cnt);
 	wramcnt = 3; wram_map(); vram_map(); settings_make(); IO9(0x304) = 0x820F; IO9(0x1A0) = 0; IO9(0x204) = 0xE880; rtc.stat1 = 2;
 	static const u32 b9[] = { [6] = 0xEA000002, [10] = 0xE92D500F, 0xEE190F11, 0xE1A00620, 0xE1A00600, 0xE2800901, 0xE28FE000, 0xE510F004, 0xE8BD500F, 0xE25EF004 };
@@ -459,3 +464,11 @@ void mem_reset(void) {
 	for (int i = 0; i < 64; i++) R32(bios9 + i * 4) = R32(bios7 + i * 4) = 0xEAFFFFFE; memcpy(bios9 + 0x28, b9 + 10, sizeof b9 - 40); memcpy(bios7 + 0x28, b7 + 10, sizeof b7 - 40); R32(bios9 + 0x18) = b9[6]; R32(bios7 + 0x18) = b7[6];
 }
 void settings_to(u8 *p) { memcpy(p, settings, 0x70); }
+/* ldm and stm that went to devices before: mostly matrices on their way to the geometry engine and back */
+void arm_many(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r; const int rn = op >> 16 & 15; u32 a = r[rn], l = op & 0xFFFF, n = 0; for (u32 k = l; k; k &= k - 1) n++; const int load = op >> 20 & 1;
+	if (!c->nine || watching || (op & 0x1C00000) != 0x800000 || a & 3 || (load ? a < 0x4000640 || a + n * 4 > 0x4000680 || l >> rn & 1 : a < 0x4000400 || a + n * 4 > 0x4000440)) { arm_one(c, op, pc); return; }
+	c->ops++; stats.io += n; poll[1].a = 0; if (op & 0x200000) r[rn] = a + n * 4;
+	if (load) { for (; l; l >>= 1, r++) if (l & 1) *r = gx_read(a & 0xFFF), a += 4; return; }
+	u32 w[16], *q = w; if (op & 0x200000) r[rn] = a; for (const u32 *s = r; l; l >>= 1, s++) if (l & 1) *q++ = *s; if (op & 0x200000) r[rn] = a + n * 4; gx_fifo(w, n);
+}

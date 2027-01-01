@@ -48,7 +48,7 @@ static void slice(u64 to) {                         /* both, up to this time */
 	for (int k = 0; k < 2; k++, c = &arm7) {
 		/* one who waited a long time (swi 3) or did much at once owes it */
 		c->budget = (k ? n : n * 2); c->left = c->left < 0 ? c->budget + c->left : c->budget;
-		if (c->left > 0) { if (naps(c)) c->left = 0; else { nap_try(c); if (c->left > 0) cpu_run(c); } }
+		if (c->left > 0) { if (naps(c)) c->left = 0; else { if (!k && !c->halted) c_ran = 1; nap_try(c); if (c->left > 0) cpu_run(c); } }
 		if (c->halted && c->left > 0) c->left = 0;
 	}
 	now_base = to; if (to >= timers_due) timers_run(to);
@@ -72,7 +72,7 @@ void nds_frame(void) {
 		for (int k = 0; k < 2; k++) if (stat_wants(k, 2) && stat_line(k) == line) irq(k ? &arm7 : &arm9, I_VCOUNT);
 		if (line_matters()) {
 			until(from + 1606); hblank = 1;
-			for (int k = 0; k < 2; k++) if (stat_wants(k, 1)) irq(k ? &arm7 : &arm9, I_HBLANK);
+			for (int k = 0; k < 2; k++) if (stat_wants(k, 1) && (k || !irq_quiet(&arm9))) irq(k ? &arm7 : &arm9, I_HBLANK);
 			if (line < 192) dma_start(DMA_HBLANK, 1);
 		}
 		until(from + LINE_CYCLES);

@@ -31,6 +31,8 @@ void cpu_end_slice(Cpu *c);
 u32 thumb_to_arm(u32 op);                   /* the same as an instruction of 32 bits. Those without a twin: */
 enum { T_BCC = 0xF0, T_B = 0xF1, T_BL1 = 0xF2, T_BL2 = 0xF3, T_BLX = 0xF4 /* both halves of bl at once, bit 23: blx */ };
 void arm_step(Cpu *c);                      /* one instruction in C */
+extern int c_ran; int irq_quiet(Cpu *c); void quiet_reset(void); void quiet_touch(Cpu *c, u32 a, int write, u32 v, int size); int cpu_cond(Cpu *c, u32 k);                     /* an interrupt at the end of a line for one who rests */
+void arm_many(Cpu *c, u32 op, u32 pc);
 void arm_one(Cpu *c, u32 op, u32 pc);       /* this one; r[15] is where it goes on */
 int arm_cost(u32 op);
 void cpu_run(Cpu *c);                       /* until nothing is left */
@@ -99,6 +101,7 @@ void gx_power(void);
 /* ---- pictures */
 void gpu_line(int line);                    /* the registers for this line are as the program wants them */
 void gpu_picture(void);
+void gpu_plan(int ahead, int every); extern int gx_ahead, gx_every, gx_before;
 int gpu_captures(void);                     /* does the program take pictures of its screen at the moment? */
 void gpu_reset(void);
 /* ---- sound */

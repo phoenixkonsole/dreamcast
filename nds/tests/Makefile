@@ -1,7 +1,7 @@
 # The emulator on a PC, see host.c:                 make -C nds/tests
 # The same with the recompiler, under qemu-sh4:     make -C nds/tests sh4
 O := ../../build/nds
-CORE := arm mem bios nds gpu gx sound disk
+CORE := arm mem quiet bios nds gpu gx sound disk
 F := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-unused-function -MMD -MP
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))

@@ -242,10 +242,21 @@ static void palettes(void) {
 }
 static u32 picture_cap = (u32)-1000;
 int gpu_captures(void) { return picture_no - picture_cap < 8; }
-int gpu_captured(void) { return picture_no - picture_cap < 600; }      /* it may go on with that after a pause, and then needs every 3D scene */
+/* A program that takes its pictures again and again, as those that show 3D on both screens do: what is taken into a bank is seen until it is taken anew.
+   It is needed only if a picture is shown before that. It has to do so steadily: one that stops shows the last ones for long */
+static u32 cap_at[4]; static int cap_per[4], cap_run, ahead_;
+static void cap_seen(int b) { int p = picture_no - cap_at[b]; cap_at[b] = picture_no; if (p > 4) cap_run = 0; else { if (p != cap_per[b]) cap_run = 0; cap_run++; } cap_per[b] = p; }
+static int cap_vis(int b) { return cap_per[b] - (cap_per[b] > 1); }
+/* ahead: in so many pictures one is shown again and not earlier, and then every every-th; 0: nobody knows */
+void gpu_plan(int ahead, int every) {
+	int before = 0; if (picture_no - picture_cap < 600) { if (cap_run < 30 || picture_no - picture_cap > 4) ahead = 0; else for (int b = 0; b < 4; b++) if (picture_no - cap_at[b] < 8) { int v = cap_vis(b); if (v > before) before = v; } }
+	gx_ahead = ahead; gx_every = every; gx_before = before; ahead_ = ahead;
+}
 void gpu_picture(void) {
 	u32 cap = IO9L(0x64); int late = draw_late(); picture_no++; if (cap >> 31) picture_cap = picture_no;
 	if (late && !(cap >> 31)) { vram_time++; return; }
+	if (cap >> 31) {                                /* a picture that shows the video memory itself shows what was just taken */
+		cap_seen(cap >> 16 & 3); if ((late || (IO9L(0) >> 16 & 3) != 2) && ahead_ > cap_vis(cap >> 16 & 3) && cap_run > 30) { IO9L(0x64) &= 0x7FFFFFFF; cap = 0; if (late) { vram_time++; return; } } }
 	palettes(); sort_sprites(0); sort_sprites(1);
 	if (cap >> 31) {                                /* the program wants it in its video memory: a texture of the PowerVR stands for it */
 		int b = cap >> 16 & 3, size = cap >> 20 & 3, src = cap >> 29 & 3;
