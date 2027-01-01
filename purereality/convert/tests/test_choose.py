@@ -69,6 +69,6 @@ def test_a_disc_from_a_game():
     files, level, _ = C.make(C.source(C.data_of(GAME)), english=True, tell=lambda p, w: seen.append((p, w)))
     assert [p for p, _ in seen] == sorted(p for p, _ in seen) and seen[-1][0] == 1 and level
     magic, *n = struct.unpack_from("<4s7I", files["SCENE.PRS"])
-    assert magic == b"PRS7" and n[4] >= 1 and files["SCENE.PRS"] and b"Good that you are here!" in files["WORLD.PRB"]
+    assert magic == b"PRS8" and n[4] >= 1 and files["SCENE.PRS"] and b"Good that you are here!" in files["WORLD.PRB"]
     with pytest.raises(C.Nothing):
         C.make(C.source(C.data_of(GAME)), "Mine/Content/NotThere")

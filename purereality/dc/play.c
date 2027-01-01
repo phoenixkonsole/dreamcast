@@ -142,6 +142,17 @@ int main(void) {
         }
         static int fought; if (fought && !foe) cut = 1; fought = foe != NULL; if (cut) set = 0;     /* not through somebody */
         for (int i = 0; i < 3; i++) { float k = set ? less(dt * quick, 1) : 1; eye[i] += (from[i] - eye[i]) * k; aim[i] += (at[i] - aim[i]) * k; } set = 1; stage_look(eye, aim);
+#ifdef PILOT                                            /* /cd/VIEW.TXT: fixed places for the camera, to compare with pictures of the original. Lines "NAME x y z yaw pitch wideness hour", degrees */
+        static char *view; static int looked; if (!looked) { looked = 1; size_t n; char *v = (char *)load("/cd/VIEW.TXT", &n); if (v) { view = malloc(n + 1); memcpy(view, v, n); view[n] = 0; } }
+        if (view) {
+            static char name[24]; static float v[7]; static int left; static uint64_t since; static uint32_t shown;
+            if (!left) { int used = 0; if (sscanf(view, "%23s %f %f %f %f %f %f %f %n", name, v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, &used) < 8) { printf("[pr] done\n"); for (;;) thd_sleep(100); } view += used; left = 45; since = now; shown = 0; people = 0; stage_wideness(v[5]); stage_hour(v[6]); }
+            float a = v[3] * PI / 180, b = v[4] * PI / 180, to_[3] = { v[0] + cosf(a) * cosf(b) * 100, v[1] + sinf(a) * cosf(b) * 100, v[2] + sinf(b) * 100 }; stage_look(v, to_); shown++;
+            if (left == 20) printf("[pr] %s: %.1f ms a picture, %d vertices\n", name, (now - since) / 1e3f / (shown - 1), stage_vertices);
+            if (left == 20) printf("[shot] %s\n", name);
+            left--; run = 0;
+        }
+#endif
         uint64_t t0 = timer_us_gettime64(); stage_draw(who, people, over); float took = timer_us_gettime64() - t0; work += took; if (took > worst) worst = took; if (stage_vertices > most) most = stage_vertices; frames++;
         if (now - mark > 2000000) { snprintf(line, sizeof line, "%.1f fps  %d points", frames * 1e6 / (now - mark), stage_vertices); printf("[pr] fps %.1f, slowest picture %d ms, drawing %u us, world %u us, vertices %d (near %d, far %d, people %d), at %.0f %.0f %.0f\n", frames * 1e6 / (now - mark), (int)(slow * 1000), (unsigned)(work / frames), (unsigned)(brain / frames), stage_vertices, stage_cost[0], stage_cost[1], stage_cost[2], me->at[0], me->at[1], me->at[2]); frames = 0; work = brain = 0; slow = 0; mark = now; }
     }
