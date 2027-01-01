@@ -16,7 +16,7 @@
 #endif
 	.text
 	.align 5
-	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick), S(jit_get8), S(jit_get16), S(jit_get32), S(jit_put8), S(jit_put16), S(jit_put32), S(jit_near), S(jit_up), S(jit_down), S(jit_round)
+	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_call), S(jit_fault_entry), S(jit_interp), S(jit_miss), S(jit_again), S(jit_back), S(jit_quick), S(jit_get8), S(jit_get16), S(jit_get32), S(jit_put8), S(jit_put16), S(jit_put32), S(jit_sdiv), S(jit_udiv), S(jit_near), S(jit_up), S(jit_down), S(jit_round)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -454,6 +454,54 @@ S(jit_put16):
 8:	bra slow_put
 	mov #1,r1
 	POOL
+/* r2 / r0: LO to macl, HI to mach; r0 to r2, fpul, fr0 and fr1 change. Nearly all numbers that are divided have 16 bits: the FPU is quick
+ * and exact then. -65536 to 65535, or 0 to 65535 without a sign */
+	.align 5
+S(jit_sdiv):
+	swap.w r2,r1
+	exts.w r1,r1
+	add #1,r1
+	shlr r1
+	tst r1,r1
+	bf div_slow
+1:	lds r2,fpul
+	tst r0,r0
+	float fpul,fr0
+	bt div_slow
+	lds r0,fpul
+	float fpul,fr1
+	fdiv fr1,fr0
+	ftrc fr0,fpul
+	sts fpul,r1
+	mul.l r0,r1
+	sts macl,r0
+	sub r0,r2
+	lds r2,mach
+	rts
+	lds r1,macl
+S(jit_udiv):
+	swap.w r2,r1
+	extu.w r1,r1
+	tst r1,r1
+	bf 3f
+	cmp/pz r0
+	bt 1b
+3:	mov.l g_divu,r1
+	bra 2f
+	nop
+div_slow:                       /* a is not 0 in its upper half, or b is 0: both ways get here only from jit_sdiv, or with b 0 */
+	mov.l g_div,r1
+2:	sts.l pr,@-r15
+	mov.l r4,@-r15
+	mov r2,r4
+	lds r0,fpul
+	bsr slow
+	mov r1,r2
+	lds.l @r15+,pr
+	mov.l g_mlo,r0
+	lds.l @r0+,macl
+	rts
+	lds.l @r0+,mach
 slow_put:
 	mov.l g_put,r2
 	bra slow
@@ -501,6 +549,9 @@ slow:	sts.l pr,@-r15
 	.align 2
 g_get:	.long S(jit_load)
 g_put:	.long S(jit_store)
+g_div:	.long S(jit_div)
+g_divu:	.long S(jit_divu)
+g_mlo:	.long S(cpu)+C_LO+C_MISC
 
 /* An access to memory that is not there. The handler of the exception has set the program counter to here and has
  * left everything as it was. The access is done in C, then it goes on behind it. */

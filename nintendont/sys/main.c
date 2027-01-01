@@ -124,11 +124,11 @@ static file_t rom_file = -1; static u8 *rom_mem; static u32 rom_mem_size;
 static u32 pages, *page_no, *page_used, page_clock, page_loads;
 static const u32 *page_get(u32 at) {
 	static u32 last = ~0u; static const u32 *last_at; u32 n = at / ROM_PAGE; if (n == last) return last_at;
-	u32 old = 0; for (u32 i = 0; i < pages; i++) { if (page_no[i] == n) { old = i; goto have; } if (page_used[i] < page_used[old]) old = i; }
+	static u16 place[256]; u32 old = place[n & 255]; if (page_no[old] == n) goto have; old = 0;      /* where it was */ for (u32 i = 0; i < pages; i++) { if (page_no[i] == n) { old = i; goto have; } if (page_used[i] < page_used[old]) old = i; }
 	fs_seek(rom_file, n * ROM_PAGE, SEEK_SET); { int r = fs_read(rom_file, rom_mem + old * ROM_PAGE, ROM_PAGE); if (r < (int)ROM_PAGE) memset(rom_mem + old * ROM_PAGE + (r < 0 ? 0 : r), 0, ROM_PAGE - (r < 0 ? 0 : r)); }
 	page_no[old] = n; page_loads++;
 have:
-	page_used[old] = ++page_clock; last = n; return last_at = (u32 *)(rom_mem + old * ROM_PAGE);
+	place[n & 255] = old; page_used[old] = ++page_clock; last = n; return last_at = (u32 *)(rom_mem + old * ROM_PAGE);
 }
 static int game_load(int g) {                       /* the game is in memory as a whole, or in pieces */
 	char path[40]; snprintf(path, sizeof path, "/cd/%s", game[g].file); rom_file = fs_open(path, O_RDONLY); if (rom_file < 0) return -1;
@@ -373,11 +373,11 @@ int main(void) {
 		 * won. So the brake is let go again when it costs pictures. Is the game far too slow anyway, the pictures made in real
 		 * time count: some lose nearly all of them to a slow processor. Then less brake is tried now and then, too, and the old
 		 * one once more after it: otherwise a new scene looks like a success. It has to win more than it costs in speed */
-		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, blamed, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static int top_made, top_rate; static s64 behind; static u64 began;
+		{ static int lates, calm, enough = 240, old = -1, old_made, old_rate, old_slow, blamed, near, tried = -1, tried_rate, tried_took, slows, wait = 240; static u32 since, less, made, hold, down, again = 600, quiet = 240, ease, eased = 600; static int top_made, top_rate; static s64 behind; static u64 began;
 		  if (late > (s64)step) { lates++; calm = 0; } else calm++;
 		  if (frames - since >= 120) {              /* it does not when it catches up already */
 			int m = (int)(stats.shown - made), took = (int)(now - began) / 1000 + 1, rate = m * 100000 / took, slow = (now - began) * 85 > (u64)(frames - since) * step * 100;
-			slows = slow ? slows + 1 : 0;
+			slows = slow ? slows + 1 : 0; near = lates > 12 ? near + 1 : 0;       /* only just too slow, for 6 seconds: some pictures are lost all the time */
 			/* the most of the last time: the number goes up and down by itself, and a brake that costs a little each time
 			 * must not be put on step by step. Far fewer without another brake is another scene */
 			/* a brake was let go because there were fewer pictures. Are there as few without it? Then it was another scene */
@@ -394,7 +394,7 @@ int main(void) {
 				cpu_pace(old); old = -1; }
 			else if (old >= 0) { if (old_slow ? rate * 100 < old_rate * 93 : m * 100 < old_made * 93) { cpu_pace(old); blamed = 1; hold = frames + (old_slow ? wait : quiet); if (old_slow) wait = wait < 3840 ? wait * 2 : wait; else if (quiet < 14400) quiet *= 4; } old = -1; }
 			else if (slows > 2 && pace && frames >= ease && m) { old = pace; old_rate = rate; cpu_pace(pace > 4 ? pace / 2 : 0); }
-			else if (lates > 100 && pace < PACE && late > behind - 6000 && frames >= hold) {
+			else if ((lates > 100 || (near > 2 && pace < 2)) && pace < PACE && late > behind - 6000 && frames >= hold) {
 				old = pace; old_made = top_made; old_rate = top_rate; old_slow = slow; cpu_pace(pace + 2 > PACE ? PACE : pace + 2); if (frames - less < 600) { enough = 1200; again = 2400; } down = frames + again; if (ease < frames + 360) ease = frames + 360; }
 			else if (pace > 6 && !slow && frames >= down) { cpu_pace(pace - 2); less = frames; down = frames + again; }
 			behind = late; lates = 0; since = frames; made = stats.shown; began = now; }

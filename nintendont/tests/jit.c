@@ -145,10 +145,30 @@ static void mapped(int n) {
 	cpu.cop0[2] = keep[0]; cpu.cop0[3] = keep[1]; cpu.cop0[5] = keep[2]; cpu.cop0[C0_HI] = hi;
 	cpu.lo[20] = v + 0x1000; cpu.hi[20] = (s32)v >> 31; if (n % 4) { cpu.lo[22] = v + (n % 3 ? 0x1040 : 0x1FC0); cpu.hi[22] = (s32)v >> 31; }
 }
+#ifdef __SH4__
+/* the quick divisions alone: small numbers and the limits of 16 bits, by everything */
+static int divisions(void) {
+	extern u8 jit_sdiv[], jit_udiv[]; int bad = 0;
+	for (int i = 0; i < 1500000; i++) {
+		u32 a = rnd(65536) * (rnd(3) ? 1 : 2) - (rnd(2) ? 0 : 65536), b = rnd(4) ? rnd(rnd(3) ? 300 : 65536) : rnd(65536) << 16 | rnd(65536); int z = rnd(16);
+		if (z == 0) a = 65534 + rnd(4); else if (z == 1) a = -65538 + rnd(4); else if (z == 2) a = b * rnd(300); else if (z == 3) a = b * rnd(300) - 1; else if (z == 4) b = 0x80000000u + rnd(2); if (rnd(2)) b = -b;
+		for (int u = 0; u < 2; u++) {
+			u32 q, r, lo, hi; if (!b) { q = u || (s32)a >= 0 ? ~0u : 1; r = a; } else if (u) { q = a / b; r = a % b; } else if (b == ~0u) { q = -a; r = 0; } else { q = (s32)a / (s32)b; r = (s32)a % (s32)b; }
+			register u32 x asm("r2") = a, y asm("r0") = b, f asm("r1") = (u32)(u ? jit_udiv : jit_sdiv), old;
+			asm volatile("sts fpscr,%5\n\tmov #0,r3\n\tlds r3,fpscr\n\tjsr @%4\n\tnop\n\tlds %5,fpscr\n\tsts macl,%0\n\tsts mach,%1" : "=&r"(lo), "=&r"(hi), "+r"(x), "+r"(y), "+r"(f), "=&r"(old) : : "r3", "r4", "r5", "r6", "r7", "r12", "pr", "macl", "mach", "fpul", "fr0", "fr1", "t", "memory");
+			if (lo != q || hi != r) { if (bad++ < 5) P("%08x / %08x, %d: %08x %08x and not %08x %08x\n", a, b, u, lo, hi, q, r); }
+		}
+	}
+	P("divisions: %d wrong\n", bad); return bad;
+}
+#endif
 int main(int argc, char **argv) { jit_scratch = 0;
 	int first = argc > 1 ? atoi(argv[1]) : 1, many = argc > 2 ? atoi(argv[2]) : 2000, bad = 0; talk = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
 	if (first == 1 && rounding()) return 1;
+#ifdef __SH4__
+	if (first == 1 && divisions()) return 1;
+#endif
 	for (int n = first; n < first + many && bad < 5; n++) {
 		seed = n * 7919u; rnd(2); wide = n % 3 == 0; calls = n % 3 == 1; fp = n % 5 == 0; fr = n % 2; only = rnd(2); high = n / 10 % 2 * 12; products = wide && n % 5 == 1;
 		memset(&cpu, 0, sizeof cpu); cpu.due = 1000000; cpu.left = 1000000; cpu.cop0[C0_STATUS] = ST_CU1 | (fr ? ST_FR : 0);

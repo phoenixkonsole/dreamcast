@@ -1,7 +1,7 @@
 # The emulator on a PC, see host.c:                 make -C nintendont/tests
 # The same with the recompiler, under qemu-sh4:     make -C nintendont/tests sh4
 O := ../../build/nintendont
-CORE := cpu mem unpack rsp rspknown rdp hle gfx alist
+CORE := cpu interp mem unpack rsp rspknown rdp hle gfx alist
 F := -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -MMD -MP
 all: $(O)/host
 $(O)/host: $(addprefix $(O)/pc/,$(addsuffix .o,$(CORE) host))

@@ -21,7 +21,7 @@
 #include "jit.h"
 
 void jit_enter(const void *code);
-extern u8 jit_get8[], jit_get16[], jit_get32[], jit_put8[], jit_put16[], jit_put32[], jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[], jit_near[], jit_up[], jit_down[], jit_round[];
+extern u8 jit_get8[], jit_get16[], jit_get32[], jit_put8[], jit_put16[], jit_put32[], jit_sdiv[], jit_udiv[], jit_quick[], jit_leave[], jit_interp[], jit_miss[], jit_again[], jit_unlinked[], jit_jump[], jit_call[], jit_back[], jit_near[], jit_up[], jit_down[], jit_round[];
 void jit_flush_icache(void *at, u32 n);             /* by the platform */
 
 _Static_assert(offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_LO + C_HI && offsetof(Cpu, f1) == C_LO + C_ODD && offsetof(Cpu, mlo) == C_LO + C_MISC, "jit.h");
@@ -520,7 +520,12 @@ u32 jit_mfc0(int r) {
 }
 static int go_on_at(u32 pc) { cpu.pc = pc + 4; cpu.npc = pc + 8; return 1; }
 int jit_mtc0(int r, u32 v, u32 pc) {
-	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes; cpu_mtc0(r, v); jit_table_set(); if (r == C0_STATUS && v & 1) cpu_no_message();
+	u32 s = cpu.cop0[C0_STATUS], n = jit_stats.flushes;
+	if (r == C0_STATUS && !((v ^ s) & (ST_CU1 | ST_FR))) {     /* interrupts are allowed: most of the time by far */
+		cpu.cop0[C0_STATUS] = v & 0xFFF7FFFF; if ((v & 7) == 1 && v & cpu.cop0[C0_CAUSE] & 0xFF00) { cpu_soon(); return go_on_at(pc); }
+		if (v & 1) cpu_no_message(); return cpu.left <= 0 ? go_on_at(pc) : 0;
+	}
+	cpu_mtc0(r, v); jit_table_set(); if (r == C0_STATUS && v & 1) cpu_no_message();
 	return n != jit_stats.flushes || cpu.left <= 0 || (s ^ cpu.cop0[C0_STATUS]) & 0x24000000 ? go_on_at(pc) : 0;
 }
 static u32 deaths;
@@ -1115,8 +1120,8 @@ static void translate_(int i) {
 			return;
 		}
 		case 26: case 27: {
-			save_low(); int a = use(rs, 2); if (a != 2) MOV(a, 2); int b = use(rt, 5); if (b != 5) MOV(b, 5); MOV(2, 4);
-			q.mac = 0; call_c((op & 63) == 26 ? (void *)jit_div : (void *)jit_divu); after_call(); q.mac = 3; return;
+			int a = use(rs, 2); if (a != 2) MOV(a, 2); int b = use(rt, 0); if (b) MOV(b, 0);
+			constant((u32)(uintptr_t)((op & 63) == 26 ? jit_sdiv : jit_udiv), 1); E(0x410B); NOP(); q.mac = 2; base_reg = t_reg = -1; return;
 		}
 		case 32: case 33: if (rd) alu(A_ADD, rd, rs, rt); return;
 		case 34: case 35: if (rd) alu(A_SUB, rd, rs, rt); return;
