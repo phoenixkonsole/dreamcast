@@ -51,6 +51,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Mega Drive, Mega CD und 32X](megadrive/README.md) | Emulator für Module und Discs ohne BIOS, mit Recompilern für alle vier Prozessoren und Disc-Wechsel und Spielständen im Menü; das 32X läuft mit gedrosselten Prozessoren |
 | [Amiga CD32](cd32/README.md) | Emulator ohne Kickstart und Firmware, mit Recompiler und CD-Wechsel; für eigene CDs und die Spiele und Demos aus dem Aminet |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
+| [GameCube](gamecube/README.md) | Emulator für Homebrew des GameCube, ohne BIOS, mit Recompiler; mehrere Programme auf einer Disc, 3D-Welten laufen langsam; nur im Emulator getestet |
 | [Atari Jaguar](jaguar/README.md) | Emulator für Module, Programme und CDs mit Wechsel, ohne BIOS, mit Recompiler; bis zu 300 auf einer Disc |
 | [3DO](threedo/README.md) | Emulator ohne BIOS und Firmware für Homebrew, Demos und eigene Discs, mit Recompilern und Disc-Wechsel; nur nicht kommerziell, schwere Spiele laufen langsamer |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |

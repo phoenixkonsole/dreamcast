@@ -52,9 +52,10 @@ static void ages(void) { for (int i = 0; i < PAGES; i++) { u32 *e = entry(i); if
 static void give(u32 *e, u32 now_) { frame[places_free++] = FRAME(e); *e = now_; }
 /* more places. Also in the middle of an exception: nobody reaches for memory of the GameCube while he is in pvr_mem_malloc */
 static void slot_new(u8 *m) { int b = 0; while (slot[b]) b++; slot[b] = m; for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
-static void slots_more(void) {
-	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > LEAVE + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000)); }
-	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(0xA0800000 + m)); }
+static void slots_more(int need) {                   /* need: this or the end, then nothing is left for textures and voices but the least */
+	const u32 video = need ? 256 << 10 : LEAVE, sound = need ? 64 << 10 : LEAVE_SOUND;
+	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > video + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000)); }
+	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > sound + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; slot_new((u8 *)(0xA0800000 + m)); }
 }
 static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
 static void piece_read(int s, u32 *to) { if (SOUND(s / PIECES)) { g2_read_block_32(to, (u32)PLACE(s), PIECE / 4); return; } const volatile u32 *from = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
@@ -72,10 +73,10 @@ static void piece_in(u32 *to) { piece_read(last_piece, to); last_piece = after[l
 static const uint32_t *piece_next(void) { piece_in(piece_buf); return (const uint32_t *)piece_buf; }
 static void copy_in(int i, u32 *to) { last_piece = pg[i].slot; if (pg[i].raw) for (int k = 0; k < PIECES; k++, to += PIECE / 4) piece_in(to); else words_unpack((uint32_t *)to, piece_next); slot_off(i); }
 static int page_goes(void) {                        /* the one that has not been used for the longest time. 0: none can */
-	static u32 last; int best = -1, most = -1; if (turn - last > 12) { last = turn; ages(); } slots_more();
+	static u32 last; int best = -1, most = -1; if (turn - last > 12) { last = turn; ages(); } slots_more(0);
 	for (int i = 0; i < PAGES; i++) { if (!(*entry(i) & VALID)) continue; u32 old = turn - pg[i].when; if (old < 8) continue; int score = (pg[i].age << 9) + (old > 511 ? 511 : old); if (score > most) { most = score; best = i; } }
 	if (best < 0) return 0; u32 *e = entry(best), *f = (u32 *)FRAME(e);
-	if (is_empty(f)) give(e, WAITING); else { if (!copy_out(best, f)) return 0; give(e, AWAY); pages_stats.out++; }
+	if (is_empty(f)) give(e, WAITING); else { if (!copy_out(best, f)) { slots_more(1); if (!copy_out(best, f)) return 0; } give(e, AWAY); pages_stats.out++; }
 	tlb_off(); return 1;
 }
 /* called in an exception. 0: this program needs more than there is */
