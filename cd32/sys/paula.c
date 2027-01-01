@@ -9,7 +9,7 @@ typedef struct {
     int8_t cur, own[2];
 } voice;
 static voice V[4];
-static int16_t ring[RING * 2];
+static int16_t ring[RING * 2] __attribute__((aligned(32)));
 static uint32_t rput, rget, mixed_to, frac;
 #define STEP (ntsc ? (uint32_t)(3579545ull * 256 / SOUND_HZ) : (uint32_t)(3546895ull * 256 / SOUND_HZ))
 
@@ -28,38 +28,44 @@ static void mix(uint32_t t)
 {
     uint32_t step = STEP, n;
     int32_t have = (int32_t)(t - mixed_to);
-    int16_t *o;
     int i;
     if (have <= 0) return;
     if (have > LINE_CCK * 700) { mixed_to = t; return; }
     frac += (uint32_t)have << 8; mixed_to = t;
     n = frac / step; frac -= n * step;
     while (n) {
-        uint32_t at = rput & (RING - 1), k = RING - at, j;
-        static int32_t sum[256][2];
-        if (k > n) k = n;
-        if (k > 256) k = 256;
-        memset(sum, 0, k * sizeof sum[0]);
+        const uint32_t at = rput & (RING - 1), k = RING - at < n ? RING - at : n; uint32_t j, *const o = (uint32_t *)(void *)&ring[at * 2];
+        /* both sides in one word, the left one below; two voices of 128 * 64 a side just fit */
+        memset(o, 0, k * 4);
         for (i = 0; i < 4; i++) {
             voice *v = &V[i];
-            int side = i == 1 || i == 2, vol, per, silent = adkcon >> i & 0x11 && i < 3;   /* 0 and 3 are left */
-            int32_t ph = v->phase, val;
+            const int up = i == 1 || i == 2 ? 17 : 1, vol = v->attvol ? v->attvol - 1 : v->vol, drives = adkcon >> i & 0x11 && i < 3;       /* 0 and 3 are left */
+            int32_t ph = v->phase, per; uint32_t val, *q = o;
             if (!v->on) continue;
-            per = period(v) << 8; vol = v->attvol ? v->attvol - 1 : v->vol; val = v->cur * vol;
-            for (j = 0; j < k; j++) {
-                if (!silent) sum[j][side] += val;
+            per = period(v) << 8; val = (uint32_t)(v->cur * vol) << up;
+            if (!drives && !v->manual && !v->attper && ((v->ptr + v->pos) & (CHIP_SIZE - 1)) + 65536 < CHIP_SIZE && k < 32768) {    /* as nearly always */
+                const int8_t *m = (const int8_t *)ram + ((v->ptr + v->pos) & (CHIP_SIZE - 1)), *const m0 = m, *const last = m + (v->bytes - v->pos - 1); int cur = v->cur;
+                for (j = k; j; ) {
+                    do { *q++ += val; ph -= (int32_t)step; } while (--j && ph > 0);
+                    while (ph <= 0) {
+                        ph += per;
+                        if (m < last) { cur = *++m; val = (uint32_t)(cur * vol) << up; } else { if (ph < 0) ph = 0; break; }        /* the event brings the next block */
+                    }
+                }
+                v->pos += (uint32_t)(m - m0); v->cur = (int8_t)cur;
+            } else for (j = 0; j < k; j++) {
+                if (!drives) *q++ += val;
                 ph -= (int32_t)step;
                 while (ph <= 0) {
                     ph += per;
-                    if (v->pos + 1 < v->bytes) { v->pos++; sample(v, i); val = v->cur * vol; }
-                    else { if (ph < 0) ph = 0; break; }         /* the event brings the next block */
+                    if (v->pos + 1 < v->bytes) { v->pos++; sample(v, i); val = (uint32_t)(v->cur * vol) << up; }
+                    else { if (ph < 0) ph = 0; break; }
                 }
                 if (v->attper) per = period(v) << 8;
             }
             v->phase = ph;
         }
-        o = &ring[at * 2];
-        for (j = 0; j < k; j++) { int l = sum[j][0] * 2, r = sum[j][1] * 2; o[j * 2] = (int16_t)(l > 32767 ? 32767 : l); o[j * 2 + 1] = (int16_t)(r > 32767 ? 32767 : r); }
+        for (j = 0; j < k; j++) o[j] += (o[j] & 0x8000) << 1;   /* what a left one below 0 took from the right */
         rput += k; n -= k;
     }
     if (rput - rget > RING) rget = rput - RING;

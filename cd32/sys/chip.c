@@ -82,7 +82,7 @@ void copper_event(void)
                     h += 4; w1 &= 0x1FE;
                     /* of many BPLCON1 behind the one that counts for the line only the last means anything */
                     if (w1 == 0x102 && i && L.e[i - 1].r == 0x102 && L.e[i - 1].h >= late) { L.e[i - 1].v = (uint16_t)w2; L.e[i - 1].h = (int16_t)h; }
-                    else if (w1 != 0x1FE) { L.e[i].h = (int16_t)h; L.e[i].r = (uint16_t)w1; L.e[i++].v = (uint16_t)w2; }
+                    else if (w1 != 0x1FE && !(i && L.e[i - 1].r == w1 && L.e[i - 1].v == w2)) {        /* and the same again is nothing */ L.e[i].h = (int16_t)h; L.e[i].r = (uint16_t)w1; L.e[i++].v = (uint16_t)w2; }
                     if (!--n || p >= stop) break;
                     w1 = BE16(p[0]); if (!ONLY_SEEN(w1)) break;
                     w2 = BE16(p[1]); p += 2;
@@ -244,6 +244,49 @@ static uint32_t __attribute__((noinline)) down_d(blit_job *j, int h) { return bl
 static uint32_t __attribute__((noinline)) down_f(blit_job *j, int h) { return blit_rows(j, h, 15, 1, 1, 0); }
 static uint32_t __attribute__((noinline)) rows_f9f0(blit_job *j, int h) { return blit_rows(j, h, 9, 0xF0, 1, j->fill); }
 static uint32_t __attribute__((noinline)) rows_fill(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, j->desc, j->fill); }
+/* blits of one word a row: a column, which sine scrollers are made of */
+static inline __attribute__((always_inline)) uint32_t column(blit_job *j, int h, const int useb, const int usec, const unsigned mt, const int desc)
+{
+    const uint8_t *a = ram + CHIPA(j->p[0]), *b = ram + CHIPA(j->p[1]), *c = ram + CHIPA(j->p[2]); uint8_t *d = ram + CHIPA(j->p[3]);
+    const int s = desc ? -2 : 2, sa = s + j->m[0], sb = s + j->m[1], sc = s + j->m[2], sd = s + j->m[3], ash = (int)j->ash, bsh = (int)j->bsh;
+    const uint32_t mask = C.bltafwm & C.bltalwm; uint32_t z = 0, ao = j->oa, bo = j->ob, raw = 0, bh = C.bltbhold, cv = C.bltdat[2], page = ~0u, code = 0;
+    uint32_t k[4]; int i;
+    if (mt == 1 && !usec) for (i = 0; i < 4; i++) k[i] = blit_any(j->mt, i & 2 ? ~0u : 0, i & 1 ? ~0u : 0, cv);
+    do {
+        uint32_t v, r;
+        raw = rd16(a); a += sa; v = raw & mask;
+        r = desc ? (v << 16 | ao) >> (16 - ash) : (ao << 16 | v) >> ash; ao = v;
+        if (useb) { v = rd16(b); b += sb; bh = desc ? (v << 16 | bo) >> (16 - bsh) : (bo << 16 | v) >> bsh; bo = v; }
+        if (usec) { cv = rd16(c); c += sc; }
+        r = (mt == 0xF0 ? r : mt == 0xFC ? r | bh : mt == 0xCA ? PICK(r, bh, cv) : usec ? blit_any(j->mt, r, bh, cv) : PICK(r, PICK(bh, k[3], k[2]), PICK(bh, k[1], k[0]))) & 0xFFFF;
+        z |= r; wr16(d, r);
+        { const uint32_t at = (uint32_t)(d - ram); cd32_wrote(at, 2); if (at >> 8 != page) { page = at >> 8; code = code_map && code_map[page]; } if (code) code_written(at, 2); }
+        d += sd;
+    } while (--h);
+    C.bltdat[0] = (uint16_t)raw; if (useb) { C.bltdat[1] = (uint16_t)bo; C.bltbhold = (uint16_t)bh; } if (usec) C.bltdat[2] = (uint16_t)cv;
+    return z;
+}
+static uint32_t __attribute__((noinline)) col_9f0(blit_job *j, int h) { return column(j, h, 0, 0, 0xF0, 0); }
+static uint32_t __attribute__((noinline)) col_dfc(blit_job *j, int h) { return column(j, h, 1, 0, 0xFC, 0); }
+static uint32_t __attribute__((noinline)) col_dfc_down(blit_job *j, int h) { return column(j, h, 1, 0, 0xFC, 1); }
+static uint32_t __attribute__((noinline)) col_fca(blit_job *j, int h) { return column(j, h, 1, 1, 0xCA, 0); }
+static uint32_t __attribute__((noinline)) col_d(blit_job *j, int h) { return column(j, h, 1, 0, 1, 0); }
+static uint32_t __attribute__((noinline)) col_d_down(blit_job *j, int h) { return column(j, h, 1, 0, 1, 1); }
+static int blit_column(blit_job *j, int h, uint32_t *zero)
+{
+    uint32_t (*f)(blit_job *, int) = NULL; int i; const int s = j->desc ? -2 : 2;
+    if (j->use == 9) { if (j->mt == 0xF0 && !j->desc) f = col_9f0; }
+    else if (j->use == 13) f = j->mt == 0xFC ? j->desc ? col_dfc_down : col_dfc : j->desc ? col_d_down : col_d;
+    else if (j->use == 15 && j->mt == 0xCA && !j->desc) f = col_fca;
+    if (!f) return 0;
+    for (i = 0; i < 4; i++) if (j->use & 8u >> i) {             /* all of it in the memory, without going round? */
+        const int32_t p = (int32_t)CHIPA(j->p[i]), e = p + (h - 1) * (s + j->m[i]);
+        if (e < 0 || e >= (int32_t)CHIP_SIZE) return 0;
+    }
+    *zero |= f(j, h);
+    for (i = 0; i < 4; i++) if (j->use & 8u >> i) j->p[i] += (uint32_t)(h * (s + j->m[i]));
+    return h;
+}
 /* A to D, moved by bits: what scrolls. The bits that come in from the row before, too. How many rows it did */
 static int __attribute__((noinline)) blit_moved(blit_job *j, int h, uint32_t *zero)
 {
@@ -372,6 +415,7 @@ static uint32_t blit_area(int w, int h)
             j.p[0] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[0]); j.p[3] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[3]);
         }
     }
+    else if (w == 1 && !fill && (y = blit_column(&j, h, &z))) ;
     else if (!fill && use == 9 && mt == 0xF0) y = blit_moved(&j, h, &z);
     /* nothing to shift, nothing to mask: whatever it makes, it makes it bit by bit, and 32 of them at once */
     else if (!fill && w > 2 && (use & 1) && (use & 14) && !j.ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF && !((use & 4) && j.bsh))

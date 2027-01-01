@@ -118,7 +118,8 @@ int lisa_colours(const uint16_t *p, const uint16_t *e)
     stale = 1;
     do {
         const unsigned w = BE16(p[0]), v = BE16(p[1]);
-        if ((w & 0x1C1) == 0x180) { uint32_t *q = &R.rgb[((w & 0x3E) >> 1) + (R.con3 >> 13) * 32]; *q = mixed(*q, v, R.con3 & 0x200); }
+        if ((w & 0x1C1) == 0x180 && p + 2 < e && p[2] == p[0]) ;       /* the next one counts */
+        else if ((w & 0x1C1) == 0x180) { uint32_t *q = &R.rgb[((w & 0x3E) >> 1) + (R.con3 >> 13) * 32]; *q = mixed(*q, v, R.con3 & 0x200); }
         else if (!ONLY_SEEN(w)) break;
         else if ((w & 0x1FE) == 0x106) R.con3 = (uint16_t)v; else if ((w & 0x1FE) == 0x102) R.con1 = (uint16_t)v;
         p += 2;
@@ -610,6 +611,17 @@ static void sprites_draw(uint16_t *out, int r, int have, int from, int to)
                 v[0] = a[0] | b[0] << 1; v[1] = a[1] | b[1] << 1;
                 if (o) { a = spread[o->a[j]]; b = spread[o->b[j]]; v[0] |= a[0] << 2 | b[0] << 3; v[1] |= a[1] << 2 | b[1] << 3; }
                 else if (alone) { v[0] <<= 2; v[1] <<= 2; }
+                if (res != 9 && !dpf && x + j * 8 * px_w >= from && x + (j * 8 + 8) * px_w <= to) {
+                    uint16_t *d = out + x + j * 8 * px_w; const uint8_t *g = px + x + j * 8 * px_w; int half;
+                    for (half = 0; half < 2; half++, q += 4, d += 4 * px_w, g += 4 * px_w) {
+                        if (!v[half]) continue;
+                        if (px_w == 1) {
+                            if (!look) { if (q[0]) d[0] = cs[q[0]]; if (q[1]) d[1] = cs[q[1]]; if (q[2]) d[2] = cs[q[2]]; if (q[3]) d[3] = cs[q[3]]; }
+                            else for (i = 0; i < 4; i++) if (q[i] && !g[i]) d[i] = cs[q[i]];
+                        } else for (i = 0; i < 4; i++) if (q[i]) { const uint16_t c = cs[q[i]]; if (!look || !g[i * 2]) d[i * 2] = c; if (!look || !g[i * 2 + 1]) d[i * 2 + 1] = c; }
+                    }
+                    continue;
+                }
                 for (i = j * 8; i < j * 8 + 8; i++) {
                     unsigned k = *q++; int at, w;
                     if (!k) continue;
