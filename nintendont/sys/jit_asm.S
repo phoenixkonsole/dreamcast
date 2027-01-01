@@ -263,6 +263,9 @@ S(jit_quick):
 1:	mov #-12,r1
 	shld r1,r0
 	mov r0,r7               /* the page */
+	mov #-7,r1
+	shld r1,r0              /* MEM_SEEN */
+	xor r7,r0
 	and #63,r0
 	shll2 r0
 	mov.l q_seen,r2

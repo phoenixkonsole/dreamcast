@@ -14,7 +14,7 @@ int video_skip, video_dim, video_smooth = 1; struct Video video_stats;
 #define TEXTURES 1100
 static struct { pvr_ptr_t p; u8 lw, lh, format, used, flat; } tex[TEXTURES]; static s16 spare[TEXTURES]; static int spares;
 static struct { pvr_ptr_t p; int when, size; } gone[TEXTURES * 2]; static int gones, scene_no;
-static u16 part[1024];
+static u32 part[512];                               /* the shorter side counts, and that is at most 512 */
 /* places of textures that are gone, by their size: the next one of that size takes it. pvr_mem_malloc keeps its lists in the video memory and is slow */
 #define POOLED 48
 static struct { int n; pvr_ptr_t p[POOLED]; } pool_[21];
@@ -47,7 +47,7 @@ static void upload(pvr_ptr_t to, const u16 *s, int w, int h) {      /* twiddled,
 	sq_close(); video_stats.texels += w * h;
 }
 int draw_texture(int old, int w, int h, int format, const u16 *s) {
-	int i = old;
+	int i = old; if (w > 512 && h > 512) return -1;
 	if (i >= 0 && (1 << tex[i].lw != w || 1 << tex[i].lh != h)) { draw_free(i); i = -1; }
 	if (i < 0) {
 		if (!spares) return -1;
@@ -199,7 +199,7 @@ int video_init(void) {
 	pvr_init_params_t p = { { PVR_BINSIZE_16, 0, PVR_BINSIZE_16, 0, PVR_BINSIZE_16 }, 1024 * 1024, 0, 0, 1, 2, 0 };
 	if (pvr_init(&p)) return -1;
 	pvr_set_bg_color(0, 0, 0); pvr_set_zclip(1e-12f); PVR_SET(PVR_CHEAP_SHADOW, 0x100); PVR_SET(0x11C, 96);       /* punch-through from this alpha on */
-	for (int i = 0; i < 1024; i++) { u32 v = 0; for (int b = 0; b < 10; b++) v |= (i >> b & 1) << (2 * b); part[i] = v; }
+	for (int i = 0; i < 512; i++) { u32 v = 0; for (int b = 0; b < 9; b++) v |= (i >> b & 1) << (2 * b); part[i] = v; }
 	for (int i = 0; i < TEXTURES; i++) spare[spares++] = i;
 	pool = memalign(32, CHUNKS * CHUNK * sizeof(Corner)); if (!pool) return -1;
 	clear(); font_make(); (void)kept_pool;
