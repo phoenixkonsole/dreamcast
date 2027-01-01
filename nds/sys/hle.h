@@ -4,4 +4,5 @@ int hle_call(Cpu *c, u32 to, int *words);   /* is this function one of them? */
 struct Piece { const u32 *w; u8 n, leaves; void (*does)(Cpu *c, u32 op, u32 pc); };
 const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op);
 void hle_irq(Cpu *c);                       /* right behind cpu_irq() */
-extern const struct Piece hle_pieces[4];
+#define PIECES 8
+extern const struct Piece hle_pieces[PIECES];

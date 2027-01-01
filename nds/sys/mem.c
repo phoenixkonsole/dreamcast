@@ -361,7 +361,10 @@ static void waits(Cpu *c, u32 a) {
 	__typeof__(*poll) *p = &poll[c->nine]; const s32 d = p->left - c->left; if (p->a != a || d < 0 || d > 100) p->n = 0; else if (++p->n > 6 && c->left > 0) c->left -= c->left < 250 ? c->left : 250; p->a = a; p->left = c->left;
 }
 /* the clock, read over and over with next to nothing between: the same, whatever else is asked each time */
-static void clock_asked(Cpu *c) { static struct { u32 n; s32 left; } last[2]; __typeof__(*last) *p = &last[c->nine]; const s32 d = p->left - c->left; if (d < 0 || d > 1500) p->n = 0; else if (++p->n > 40 && c->left > 0) { const s32 k = d * 3; c->left -= c->left < k ? c->left : k; } p->left = c->left; }
+static void clock_asked(Cpu *c) {
+	static struct { u32 n; u64 at; } last[2]; __typeof__(*last) *p = &last[c->nine]; const u64 t = now(c), d = t - p->at; if (d > 3000) p->n = 0;
+	else if (++p->n > 60 && c->left > 0) { const s32 k = ((s32)d << c->nine) * (p->n > 300 ? 8 : 3); c->left -= c->left < k ? c->left : k; } p->at = now(c);
+}
 /* while nds.c looks whether a program goes round and round: what it writes must be the same again at the end, and what it asks may not change by itself */
 int watching, watch_bad; static struct { u32 a, v; } seen_[48]; static int nseen;
 void watch_start(void) { watching = 1; watch_bad = nseen = 0; }
@@ -376,11 +379,12 @@ static void watch_write(Cpu *c, u32 a) {
 }
 static void watch_read(u32 a) { const u32 o = a & 0xFFFFFC; if (o != 0x208 && o != 0x210 && o != 0x214 && o != 0x180 && o != 0x184 && o != 0x130 && o != 0x600) watch_bad = 1; }
 /* what it read, to see at one look whether the next round would be the same */
-typedef struct { u32 a, v; } Word; static Word reads[2][96]; static int nreads[2], reading;
+typedef struct { u32 a, v; } Word; static struct Reads { Word w[96]; int n; } reads[2][5]; static int reading;      /* of the loops that were proven, and the one that is looked at */
 static u32 peek(Cpu *c, u32 a) { u32 room; if (a >> 24 == 4) return c->nine ? io_read9(a) | io_read9(a + 2) << 16 : io_read7(a) | io_read7(a + 2) << 16; const u8 *p = plain(c, a, &room); return p ? R32(p) : 0; }
-static void note(Cpu *c, u32 a) { a &= ~3u; const int k = c->nine; for (int i = nreads[k] - 1; i >= 0; i--) if (reads[k][i].a == a) return; if (nreads[k] >= 96) { nreads[k] = 97; return; } if (a >> 24 > 4) nreads[k] = 97; else reads[k][nreads[k]++].a = a; }
-void watch_reads(Cpu *c, int on) { reading = on; if (on) nreads[c->nine] = 0; else if (nreads[c->nine] < 97) for (int i = 0; i < nreads[c->nine]; i++) reads[c->nine][i].v = peek(c, reads[c->nine][i].a); }
-int watch_still(Cpu *c, const u32 *but, int n) { const int k = c->nine; if (nreads[k] >= 97) return 0; for (int i = 0; i < nreads[k]; i++) if (peek(c, reads[k][i].a) != reads[k][i].v) { int q = 0; while (q < n && but[q] != reads[k][i].a) q++; if (q == n) return 0; } return 1; }
+static void note(Cpu *c, u32 a) { a &= ~3u; struct Reads *r = &reads[c->nine][4]; for (int i = (r->n > 96 ? 96 : r->n) - 1; i >= 0; i--) if (r->w[i].a == a) return; if (r->n >= 96 || a >> 24 > 4) r->n = 97; else r->w[r->n++].a = a; }
+void watch_reads(Cpu *c, int on) { reading = on; if (on) reads[c->nine][4].n = 0; }
+void watch_keep(Cpu *c, int k) { struct Reads *r = &reads[c->nine][k]; *r = reads[c->nine][4]; if (r->n < 97) for (int i = 0; i < r->n; i++) r->w[i].v = peek(c, r->w[i].a); }
+int watch_still(Cpu *c, int k, const u32 *but, int n) { const struct Reads *r = &reads[c->nine][k]; if (r->n >= 97) return 0; for (int i = 0; i < r->n; i++) if (peek(c, r->w[i].a) != r->w[i].v) { int q = 0; while (q < n && (but[q] & ~3u) != r->w[i].a) q++; if (q == n) return 0; } return 1; }
 static u32 io_read(Cpu *c, u32 a, int size) {
 	stats.io++; const u32 o = a & 0xFFFFFF; if (o == 0x208) { poll[c->nine].a = 0; return c->ime; }
 	if (c->nine && size == 2) { if (o == 0x1A4) { poll[1].a = 0; return R32(io9 + 0x1A4); } if (o == 0x100010) return card_data(0); if (o == 0x600) { waits(c, a); return gx_read(0x600); } }

@@ -92,12 +92,17 @@ static int irqs(int many, u32 first) {
 	arm9.dtcm_reg = keep; arm9.control = 0; arm9.ie = arm7.ie = arm9.iff = arm7.iff = 0; arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
 }
 static int pieces(int many, u32 first) {
-	int bad = 0; static Cpu was, a; for (u32 i = first; i < first + many; i++) {
-		const struct Piece *p = &hle_pieces[i & 3]; Cpu *c = i & 4 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
-		u32 *d = (u32 *)(main_ram + (DATA & (MAIN_SIZE - 1))); for (int k = 0; k < 1024; k++) if (rnd(8)) d[k] = (d[k] & 0xF00000E0) | (k & 1 ? 0x1F : 0x12); c->mode = (i & 3) == 2 || ((i & 3) == 0 && rnd(2)) ? 0x13 : 0x12; c->r[13] = DATA + 0x200 + rnd(8) * 4; c->r[0] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x600; c->r[1] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x800; if (!rnd(16)) c->r[i & 3 ? 13 : 0] |= 2;
-		memcpy(main_ram + 0x100, p->w, p->n * 4); memcpy(mem[0], d, 0x1000); was = *c; for (int k = 0; k < p->n; k++) arm_step(c); a = *c; memcpy(mem[1], d, 0x1000);
+	int bad = 0; static Cpu was, a; static u8 regs[2][64]; for (u32 i = first; i < first + many; i++) {
+		const int which = i / 2 % PIECES; const struct Piece *p = &hle_pieces[which]; Cpu *c = i & 1 || which > 5 ? &arm9 : &arm7; seed = i * 7919; for (int k = 0; k < 1024; k++) fresh[k] = rnd(~0u) * 3; setup(c, i, 0); for (int k = 0; k < 6; k++) c->r13[k] = DATA + 0x400 + k * 0x100, c->r14[k] = rnd(~0u) & ~3u, c->spsr[k] = (rnd(16) << 28) | rnd(4) << 6 | (rnd(2) ? 0x1F : 0x12 + rnd(2)) | rnd(2) << 5;
+		u32 *d = (u32 *)(main_ram + (DATA & (MAIN_SIZE - 1))); for (int k = 0; k < 1024; k++) if (rnd(8)) d[k] = (d[k] & 0xF00000E0) | (k & 1 ? 0x1F : 0x12); c->mode = which == 2 || (!which && rnd(2)) ? 0x13 : 0x12; c->r[13] = DATA + 0x200 + rnd(8) * 4; c->r[0] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x600; c->r[1] = DATA + 0x80 * 4 + rnd(8) * 4 + 0x800; if (!rnd(16)) c->r[which ? 13 : 0] |= 2;
+		memcpy(main_ram + 0x100, p->w, p->n * 4); memcpy(mem[0], d, 0x1000); was = *c; int n = p->n;
+		if (which > 5) { c->r[14] = CODE + 0x800 + rnd(2); c->r[0] = DATA + 0x800 + rnd(8) * 4; c->r[13] &= ~3u; for (int k = 0x280; k < 0x2C0; k += 4) if (k < 0x2A0 || k >= 0x2B8) wr32(&arm9, 0x04000000 + k, rnd(~0u)); R16(io9 + 0x2B0) = rnd(2); was = *c; n = 40; memcpy(regs[0], io9 + 0x280, 64); }
+		else if (which > 3) {                           /* the divisions: the rest of them, and numbers of all sizes */
+			u32 *w = (u32 *)(main_ram + 0x100) + n; *w++ = 0xE1A00000; for (int k = 0; k < 32; k++) *w++ = 0xE0B13083, *w++ = 0x30433001, *w++ = 0xE0B00000; *w++ = 0xE1A01003; if (which == 5) *w++ = 0xE21C3102, *w++ = 0x12600000, *w++ = 0xE21C3001, *w++ = 0x12611000; *w = 0xE12FFF1E;
+			for (int k = 0; k < 2; k++) { c->r[k] = rnd(~0u) >> rnd(32); if (rnd(3) == 0) c->r[k] = -c->r[k]; if (rnd(9) == 0) c->r[k] = 1u << rnd(32); } if (rnd(9) == 0) c->r[0] = c->r[1] * rnd(5); if (!c->r[1]) c->r[1] = 1; c->r[14] = CODE + 0x800 + rnd(2); was = *c; n = 400; }
+		for (int k = 0; k < n && c->r[15] != CODE + 0x800; k++) arm_step(c); a = *c; if (which > 3) a.fv = was.fv; memcpy(regs[1], io9 + 0x280, 64); if (which > 5) memcpy(io9 + 0x280, regs[0], 64); memcpy(mem[1], d, 0x1000);
 		*c = was; memcpy(d, mem[0], 0x1000); c->r[15] = CODE + 0x100 + p->n * 4; p->does(c, *p->w, CODE + 0x100); a.left = c->left; a.ops = c->ops; a.fz = !!a.fz; c->fz = !!c->fz; a.fn >>= 31; c->fn >>= 31; { const int b = c->mode == 0x12 ? 2 : c->mode == 0x13 ? 3 : 0; a.r13[b] = a.r14[b] = c->r13[b] = c->r14[b] = 0; }
-		if (memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000)) { printf("piece %d, seed %u:", i & 3, i); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); if (++bad > 4) break; } }
+		if (memcmp(&a, c, sizeof a) || memcmp(mem[1], d, 0x1000) || (which == 7 && (memcmp(regs[1], io9 + 0x280, 32) || memcmp(regs[1] + 56, io9 + 0x2B8, 8)))) { printf("piece %d, seed %u:", which, i); for (u32 k = 0; k < sizeof a / 4; k++) if (((u32 *)&a)[k] != ((u32 *)c)[k]) printf(" word %u is %08x not %08x", k, ((u32 *)c)[k], ((u32 *)&a)[k]); puts(memcmp(mem[1], d, 0x1000) ? " memory" : ""); if (++bad > 4) break; } }
 	arm9.mode = arm7.mode = 31; arm9.halted = arm7.halted = 0; return bad;
 }
 int main(int argc, char **argv) {

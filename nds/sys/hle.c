@@ -37,8 +37,33 @@ static void end(Cpu *c, u32 op, u32 pc) {
 	u32 *r = c->r; const u32 *s = plain_at(c, r[13], 24); if (!s || c->mode != 0x12) { steps(c, pc, 2); return; }
 	memcpy(r, s, 16); r[12] = s[4]; r[14] = s[5]; r[13] += 24; const u32 to = r[14] - 4; cpu_back(c); r[15] = to & (c->thumb ? ~1u : ~3u);
 }
-const struct Piece hle_pieces[4] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end } };
-const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op) { for (int i = 0; i < 4; i++) if (op == hle_pieces[i].w[0]) return looks(c, pc, hle_pieces[i].w, hle_pieces[i].n) ? &hle_pieces[i] : NULL; return NULL; }
+/* the division of the compiler's library, without a sign and with one: nearly all games have exactly this. Not told: what is left in V */
+static const u32 w_udiv[] = { 0xE1500001, 0x31A01000, 0x33A00000, 0x312FFF1E, 0xE3A0201C, 0xE1A03220, 0xE1510623, 0xD2422010, 0xD1A03823, 0xE1510223, 0xD2422008, 0xD1A03423, 0xE1510003, 0xD2422004, 0xD1A03223, 0xE1A00210, 0xE2611000, 0xE0900000, 0xE0822082, 0xE08FF102 };
+static const u32 w_sdiv[] = { 0xE020C001, 0xE20CC102, 0xE3500000, 0xB2600000, 0xB28CC001, 0xE3510000, 0xB2611000, 0x0A000075, 0xE1500001, 0x31A01000, 0x33A00000, 0x3A000071, 0xE3A0201C, 0xE1A03220, 0xE1510623, 0xD2422010, 0xD1A03823, 0xE1510223, 0xD2422008, 0xD1A03423, 0xE1510003, 0xD2422004, 0xD1A03223, 0xE1A00210, 0xE2611000, 0xE0900000, 0xE0822082, 0xE08FF102 };
+static inline void divide(Cpu *c, u32 a, u32 b) {
+	u32 *r = c->r; if (a < b) { r[0] = 0; r[1] = a; c->fc = 0; c->fn = c->fz = a - b; c->left += 15; return; }
+	const u32 q = a / b; u32 s = 28, t = a >> 4; const s32 n = b; if (n <= (s32)(t >> 12)) s -= 16, t >>= 16; if (n <= (s32)(t >> 4)) s -= 8, t >>= 8; if (n <= (s32)t) s -= 4;
+	r[0] = q; r[1] = r[3] = a - q * b; r[2] = s * 3; c->fc = 0; c->fn = c->fz = q; c->left -= (32 - s) * 3 + 4;
+}
+static inline void leave(Cpu *c) { c->thumb = c->r[14] & 1; c->r[15] = c->r[14] & (c->thumb ? ~1u : ~3u); }
+static void udiv(Cpu *c, u32 op, u32 pc) { if (!c->r[1]) { steps(c, pc, 1); return; } divide(c, c->r[0], c->r[1]); leave(c); }
+static void sdiv(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, a = r[0], b = r[1], sign = (a ^ b) & 0x80000000; if (!b) { steps(c, pc, 1); return; } if ((s32)a < 0) a = -a, sign++; if ((s32)b < 0) b = -b;
+	divide(c, a, b); r[12] = sign; if (sign >> 31) r[0] = -r[0]; r[3] = sign & 1; if (sign & 1) r[1] = -r[1]; c->fn = 0; c->fz = sign & 1; c->fc = 1; leave(c);
+}
+/* what a thread has in the registers that divide and take roots: to r0, and back */
+static const u32 w_cpsave[] = { 0xE59F1034, 0xE92D0010, 0xE891101C, 0xE8A0101C, 0xE151C1B0, 0xE2811028, 0xE891000C, 0xE8A0000C, 0xE20CC003, 0xE15120B8, 0xE1C0C0B0, 0xE2022001, 0xE1C020B2, 0xE8BD0010, 0xE12FFF1E, 0x04000290 };
+static const u32 w_cpload[] = { 0xE92D0010, 0xE59F102C, 0xE890101C, 0xE881101C, 0xE1D021B8, 0xE1D031BA, 0xE14121B0, 0xE1C132B0, 0xE2800010, 0xE2811028, 0xE890000C, 0xE881000C, 0xE8BD0010, 0xE12FFF1E, 0x04000290 };
+static void cpsave(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, *d = plain_at(c, r[0], 28), *s = plain_at(c, r[13] - 4, 4); if (!d || !s || !c->nine) { steps(c, pc, 1); return; }
+	*s = r[4]; memcpy(d, io9 + 0x290, 16); memcpy(d + 4, io9 + 0x2B8, 8); r[3] = d[5]; r[12] = R16(io9 + 0x280) & 3; r[2] = R16(io9 + 0x2B0) & 1; d[6] = r[12] | r[2] << 16; r[0] += 24; r[1] = 0x040002B8; leave(c);
+}
+static void cpload(Cpu *c, u32 op, u32 pc) {
+	u32 *r = c->r, *d = plain_at(c, r[0], 28), *s = plain_at(c, r[13] - 4, 4); if (!d || !s || !c->nine) { steps(c, pc, 1); return; }
+	*s = r[4]; memcpy(io9 + 0x290, d, 16); memcpy(io9 + 0x2B8, d + 4, 8); mem_write(c, 0x04000280, d[6] & 0xFFFF, 1); mem_write(c, 0x040002B0, d[6] >> 16, 1); r[2] = d[4]; r[3] = d[5]; r[12] = d[3]; r[0] += 16; r[1] = 0x040002B8; leave(c);
+}
+const struct Piece hle_pieces[PIECES] = { { w_load, 7, 1, load }, { w_save, 8, 0, save }, { w_next, 10, 1, next }, { w_end, 2, 1, end }, { w_udiv, 20, 1, udiv }, { w_sdiv, 28, 1, sdiv }, { w_cpsave, 16, 1, cpsave }, { w_cpload, 15, 1, cpload } };
+const struct Piece *hle_piece(Cpu *c, u32 pc, u32 op) { for (int i = 0; i < PIECES; i++) if (op == hle_pieces[i].w[0]) return looks(c, pc, hle_pieces[i].w, hle_pieces[i].n) ? &hle_pieces[i] : NULL; return NULL; }
 
 /* An interrupt was just taken: what the BIOS does, and then what the library does to find the function that was registered for it */
 static struct { u32 at, from; int up; } who[2];
