@@ -254,7 +254,7 @@ void machine_frame(void) {
 	u32 f = frames;
 	while (frames == f && !machine_over) {
 		if (!kernel_idle()) machine_slice(); machine_events(); kernel_interrupts(); iop_run();
-		if (kernel_idle()) { if (!iop_busy()) { gs_waiting(); next_due(); if (now() < due) idle(due); } machine_events(); kernel_interrupts(); iop_run(); }
+		if (kernel_idle()) { if (!iop_idle() && !iop_busy()) { gs_waiting(); next_due(); if (now() < due) idle(due); } machine_events(); kernel_interrupts(); iop_run(); }
 	}
 	if (machine_over == 2) { f = frames; machine_reset(); if (kernel_next()) machine_over = 1; frames = f; }
 }

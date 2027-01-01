@@ -434,7 +434,13 @@ static void command(const u32 *w) {
 	if (nout) soon(2000);
 }
 /* ---- for iopk.c */
-u32 *iop_packet(u32 cmd, int words) { return packet(cmd, words); } void iop_soon(u32 cycles) { soon(cycles); } void iop_answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) { answer(w, kind, sd, buf, cbuf); }
+u32 *iop_packet(u32 cmd, int words) { return packet(cmd, words); } void iop_soon(u32 cycles) { soon(cycles); }
+/* In the PS2 both processors run at the same time: a program that asks without waiting for the answer has gone on for some
+   time when it comes, and counts on that (Need for Speed asks once more when it is not busy). So: when it waits, or after 0.5 ms */
+static int for_idle;
+void iop_when_idle(void) { for_idle = 1; soon(EE_HZ / 2000); }
+int iop_idle(void) { if (!for_idle || !ready || !nout || !ee_buf) return 0; for_idle = 0; send_next(0); return 1; }
+ void iop_answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) { answer(w, kind, sd, buf, cbuf); }
 void iop_to_ee(u32 to, const void *s, u32 n) { ee_copy(to, s, n); }
 int iop_open(const char *name, u32 flags) { return f_open(name, flags); } int iop_close(int i) { return f_close(i); } int iop_read(int i, void *to, u32 n) { return is_file(i) ? fs_read(file[i].f, to, n) : -9; }
 int iop_write(int i, const void *s, u32 n) { if (is_file(i)) return fs_write(file[i].f, s, n); if (i < 0 || i > 2) return -9; tty(s, n); return n; } int iop_seek(int i, s32 to, int how) { return is_file(i) ? fs_seek(file[i].f, to, how) : -9; }
