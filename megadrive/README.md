@@ -65,28 +65,29 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 
 | System | Titel | volles Tempo (ab 99 %) | Bilder je Sekunde |
 |---|---|---|---|
-| Mega Drive | 126 | 126 | 121 Titel mit 57 bis 60, die übrigen 33 bis 56 |
-| Mega CD | 8 | 8 | 59 bis 60, `transforms` 55 |
-| 32X | 9 | 9 | fünf Titel mit 57 bis 59, die übrigen 31 bis 38 |
-| CD 32X | 2 | 2 | 15 und 27 |
+| Mega Drive | 126 | 126 | 123 Titel mit 57 bis 60, die übrigen 42 bis 56 |
+| Mega CD | 8 | 8 | 59 bis 60, `transforms` 54 |
+| 32X | 9 | 9 | vier Titel mit 57 bis 59, die übrigen 30 bis 41 |
+| CD 32X | 2 | 2 | 19 und 29 |
 
 Das 32X ist am schwersten. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 17 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
 
 | Titel | Tempo | Bilder | Takt der SH-2 |
 |---|---|---|---|
-| `shinrinx`, `fighting_3d` | 100 % | 59 | 100 % |
-| `pail` | 100 % | 58 | 100 % |
-| `gema_32x`, `raintown` | 100 % | 57 | 100 % |
-| `powder_riot` | 100 % | 38 | 75 % |
-| `tideline` | 100 % | 38 | 59 % |
-| `noudar` | 100 % | 35 | 81 % |
-| `marsiano_32x` | 100 % | 31 | 96 % |
-| CD 32X: `marsiano_marscd` | 99,7 % | 27 | 28 % |
-| CD 32X: `gema_marscd` | 99,3 % | 15 | 25 % |
+| `fighting_3d` | 100 % | 59 | 100 % |
+| `pail`, `raintown` | 100 % | 58 | 100 % |
+| `gema_32x` | 100 % | 57 | 100 % |
+| `tideline` | 100 % | 41 | 59 % |
+| `powder_riot` | 100 % | 39 | 81 % |
+| `shinrinx` | 100 % | 37 | 52 % |
+| `noudar` | 100 % | 34 | 80 % |
+| `marsiano_32x` | 100 % | 30 | 78 % |
+| CD 32X: `marsiano_marscd` | 99,7 % | 29 | 20 % |
+| CD 32X: `gema_marscd` | 99,5 % | 19 | 17 % |
 
-Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
-55 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
+Der Takt ist der Durchschnitt im Spiel. Von diesen 145 Titeln bleibt keiner unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
+54 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
 
 ### Module für das 32X aus dem Handel
 
