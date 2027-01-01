@@ -201,6 +201,13 @@ static inline __attribute__((always_inline)) uint32_t blit_rows(blit_job *j, int
     uint32_t adat = C.bltdat[0], bdat = C.bltdat[1], cdat = C.bltdat[2], bh = C.bltbhold;
     const uint32_t fwm = C.bltafwm, lwm = C.bltalwm;
     uint8_t *const m = ram;
+    uint32_t k0 = 0, k1 = 0, k2 = 0, k3 = 0, x0 = 0, x1 = 0, x2 = 0, x3 = 0;     /* what A and B choose from: k, and where C turns it over */
+    if (mt == 1) {
+        const unsigned t = j->mt; const uint32_t c0 = use & 2 ? 0 : cdat;
+#define KX(k, x, i) k = 0u - (t >> (i) & 1); x = k ^ (0u - (t >> ((i) + 1) & 1)); k ^= c0 & x
+        KX(k0, x0, 0); KX(k1, x1, 2); KX(k2, x2, 4); KX(k3, x3, 6);
+#undef KX
+    }
     for (; h--; ) {
         uint32_t d0 = d; int i = w, fc = j->fc; uint32_t first = fwm;
         do {
@@ -212,7 +219,7 @@ static inline __attribute__((always_inline)) uint32_t blit_rows(blit_job *j, int
             if (use & 4) { bdat = rd16(m + CHIPA(b)); b += (uint32_t)step; bh = desc ? (bdat << 16 | bo) >> (16 - bsh) : (bo << 16 | bdat) >> bsh; bo = bdat; }
             if (use & 2) { cdat = rd16(m + CHIPA(c)); c += (uint32_t)step; }
             r = (mt == 0xCA ? PICK(av, bh, cdat) : mt == 0xF0 ? av : mt == 0xFC ? av | bh : mt == 0xFA ? av | cdat : mt == 0x0A ? cdat & ~av : mt == 0xF2 ? av | (cdat & ~bh) : mt == 0xE2 ? PICK(bh, av, cdat)
-                : blit_any(j->mt, av, bh, cdat)) & 0xFFFF;
+                : use & 2 ? PICK(av, PICK(bh, k3 ^ (cdat & x3), k2 ^ (cdat & x2)), PICK(bh, k1 ^ (cdat & x1), k0 ^ (cdat & x0))) : PICK(av, PICK(bh, k3, k2), PICK(bh, k1, k0))) & 0xFFFF;
             if (fill) { if (!r) r = fc ? 0xFFFF : 0; else { uint32_t f = r; f ^= f << 1; f ^= f << 2; f ^= f << 4; f ^= f << 8; if (fc) f = ~f; f &= 0xFFFF; fc = (int)(f >> 15); r = x ? f : f | r; } }
             z |= r;
             if (use & 1) { wr16(m + CHIPA(d), r); d += (uint32_t)step; }
@@ -233,8 +240,39 @@ ROWS(rows_f, 15, 1) ROWS(rows_b, 11, 1) ROWS(rows_d, 13, 1)
 #undef ROWS
 static uint32_t __attribute__((noinline)) rows_up(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, 0, 0); }
 static uint32_t __attribute__((noinline)) rows_down(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, 1, 0); }
+static uint32_t __attribute__((noinline)) down_d(blit_job *j, int h) { return blit_rows(j, h, 13, 1, 1, 0); }
+static uint32_t __attribute__((noinline)) down_f(blit_job *j, int h) { return blit_rows(j, h, 15, 1, 1, 0); }
 static uint32_t __attribute__((noinline)) rows_f9f0(blit_job *j, int h) { return blit_rows(j, h, 9, 0xF0, 1, j->fill); }
 static uint32_t __attribute__((noinline)) rows_fill(blit_job *j, int h) { return blit_rows(j, h, j->use, 1, j->desc, j->fill); }
+/* A to D, moved by bits: what scrolls. The bits that come in from the row before, too. How many rows it did */
+static int __attribute__((noinline)) blit_moved(blit_job *j, int h, uint32_t *zero)
+{
+    const int w = j->w, sh = (int)j->ash, desc = j->desc; const uint32_t n = (uint32_t)w * 2; const int32_t whole = desc ? -(int32_t)n : (int32_t)n;
+    uint32_t z = 0, was = j->oa; int y;
+    for (y = 0; y < h; y++) {
+        const uint32_t a = CHIPA(j->p[0]), d = CHIPA(j->p[3]), a0 = desc ? a - n + 2 : a, d0 = desc ? d - n + 2 : d; int k = w;
+        if (a0 + n > CHIP_SIZE || d0 + n > CHIP_SIZE || (d0 < a0 + n && a0 < d0 + n && (desc ? d0 < a0 : d0 > a0))) break;
+        if (!desc) {
+            const uint16_t *p = (const uint16_t *)(const void *)(ram + a); uint16_t *q = (uint16_t *)(void *)(ram + d);
+            if (d & 2) { const uint32_t v = BE16(*p++), o = (was << 16 | v) >> sh & 0xFFFF; z |= o; *q++ = BE16(o); was = v; k--; }
+            if (!((uintptr_t)p & 2)) for (; k >= 2; k -= 2, p += 2, q += 2) { const uint32_t v = BE32(*(const uint32_t *)(const void *)p), o = was << (32 - sh) | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            else for (; k >= 2; k -= 2, p += 2, q += 2) { const uint32_t v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]), o = was << (32 - sh) | v >> sh; z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            if (k) { const uint32_t v = BE16(*p), o = (was << 16 | v) >> sh & 0xFFFF; z |= o; *q = BE16(o); was = v; }
+        } else {
+            const uint16_t *p = (const uint16_t *)(const void *)(ram + a) + 1; uint16_t *q = (uint16_t *)(void *)(ram + d) + 1;
+            was <<= 16;                                         /* here its upper bits come in from below */
+            if ((uintptr_t)q & 2) { const uint32_t v = BE16(*--p), o = (v << sh | was >> (32 - sh)) & 0xFFFF; z |= o; *--q = BE16(o); was = v << 16; k--; }
+            if (!((uintptr_t)p & 2)) for (; k >= 2; k -= 2) { uint32_t v, o; p -= 2; q -= 2; v = BE32(*(const uint32_t *)(const void *)p); o = v << sh | was >> (32 - sh); z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            else for (; k >= 2; k -= 2) { uint32_t v, o; p -= 2; q -= 2; v = (uint32_t)BE16(p[0]) << 16 | BE16(p[1]); o = v << sh | was >> (32 - sh); z |= o; *(uint32_t *)(void *)q = BE32(o); was = v; }
+            if (k) { const uint32_t v = BE16(*--p), o = (v << sh | was >> (32 - sh)) & 0xFFFF; z |= o; *--q = BE16(o); was = v << 16; }
+            was >>= 16;
+        }
+        was &= 0xFFFF;
+        mem_dirty(d0, n); j->p[0] += (uint32_t)(whole + j->m[0]); j->p[3] += (uint32_t)(whole + j->m[3]);
+    }
+    if (y) { j->oa = was; C.bltdat[0] = (uint16_t)was; }
+    *zero |= z; return y;
+}
 static int __attribute__((noinline)) blit_wide(blit_job *j, int h, uint32_t *zero)
 {
     const unsigned use = j->use, mt = j->mt; const int w = j->w; const uint32_t n = (uint32_t)w * 2, back = j->desc ? n - 2 : 0; const int32_t whole = j->desc ? -(int32_t)n : (int32_t)n;
@@ -324,11 +362,12 @@ static uint32_t blit_area(int w, int h)
             j.p[0] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[0]); j.p[3] += (uint32_t)((desc ? -(int)n : (int)n) + j.m[3]);
         }
     }
+    else if (!fill && use == 9 && mt == 0xF0 && j.ash && w > 1 && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF) y = blit_moved(&j, h, &z);
     /* nothing to shift, nothing to mask: whatever it makes, it makes it bit by bit, and 32 of them at once */
     else if (!fill && w > 2 && (use & 1) && (use & 14) && !j.ash && C.bltafwm == 0xFFFF && C.bltalwm == 0xFFFF && !((use & 4) && j.bsh))
         y = blit_wide(&j, h, &z);
     if (y < h) {
-        uint32_t (*f)(blit_job *, int) = fill ? j.desc && use == 9 && mt == 0xF0 ? rows_f9f0 : rows_fill : desc ? rows_down : use == 15 ? rows_f : use == 11 ? rows_b : use == 13 ? rows_d : rows_up; unsigned i;
+        uint32_t (*f)(blit_job *, int) = fill ? j.desc && use == 9 && mt == 0xF0 ? rows_f9f0 : rows_fill : desc ? use == 13 ? down_d : use == 15 ? down_f : rows_down : use == 15 ? rows_f : use == 11 ? rows_b : use == 13 ? rows_d : rows_up; unsigned i;
         if (!fill && !desc) for (i = 0; i < sizeof known / sizeof *known; i++) if (known[i].k == (c0 & 0xFFF)) { f = known[i].f; break; }
         z |= f(&j, h - y);
     }

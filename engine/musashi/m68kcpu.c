@@ -1243,27 +1243,52 @@ void m68k_state_register(const char *type, int index)
 #ifdef CD32_TRACE
 void cd32_trace(unsigned pc);
 #endif
+/* On the console a handler and its cycles are in one word: one miss of the cache for an instruction, not two */
+static int packed_;
+static uint32_t pack_base;
+static void pack(void)
+{
+#ifdef __sh__
+	unsigned i; uint32_t *t = (uint32_t *)(void *)m68ki_instruction_jump_table;
+	if (!packed_) { pack_base = t[0] & 0xFF000000u; for (i = 0; i < 0x10000; i++) if ((t[i] & 0xFF000000u) != pack_base) return; }
+	for (i = 0; i < 0x10000; i++) t[i] = (t[i] & 0xFFFFFF) | (uint32_t)CYC_INSTRUCTION[i] << 24;
+	packed_ = 1;
+#endif
+}
+static inline __attribute__((always_inline)) void one(void)
+{
+	uint op;
+	REG_PPC = REG_PC; op = cd32_fetch(REG_PC); REG_PC += 2; REG_IR = op;
+#ifdef __sh__
+	if (packed_) { uint32_t w = ((uint32_t *)(void *)m68ki_instruction_jump_table)[op]; ((void (*)(void))(uintptr_t)((w & 0xFFFFFF) | pack_base))(); cs.left -= (int)(w >> 24); return; }
+#endif
+	m68ki_instruction_jump_table[op]();
+	USE_CYCLES(CYC_INSTRUCTION[op]);
+}
 void m68k_cd32_run(void)
 {
 	m68ki_check_interrupts();
 	if (CPU_STOPPED) { if (cpu_left > 0) cpu_left = 0; return; }
 	do {
-		REG_PPC = REG_PC;
 #ifdef CD32_TRACE
 		cd32_trace(REG_PC);
 #endif
-		REG_IR = m68ki_read_imm_16();
-		m68ki_instruction_jump_table[REG_IR]();
-		USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
+		one();
 	} while (cpu_left > 0);
+}
+/* instructions up to the first that jumps, n at most, while there is time */
+void m68k_cd32_jump(int n)
+{
+	do {
+		uint32_t p = REG_PC;
+		one();
+		if (REG_PC - p - 2 > 10) break;
+	} while (--n && cs.left > 0);
 }
 /* one instruction, whatever time is left */
 void m68k_cd32_step(void)
 {
-	REG_PPC = REG_PC;
-	REG_IR = m68ki_read_imm_16();
-	m68ki_instruction_jump_table[REG_IR]();
-	USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
+	one();
 }
 /* TRAP and RTE, which some programs use all the time: on the recompiler's flags, as long as nothing else is to happen. 0: not this time */
 int m68k_cd32_trap(int slow)	/* slow: what the accesses take */
@@ -1309,5 +1334,5 @@ void m68k_to_state(void)
 	cs.c = FLAG_C & CFLAG_SET ? 1 : 0; cs.x = FLAG_X & XFLAG_SET ? 1 : 0;
 }
 uint8 m68k_cycles[0x10000];
-void m68k_cd32_table(void) { memcpy(m68k_cycles, CYC_INSTRUCTION, 0x10000); }
+void m68k_cd32_table(void) { memcpy(m68k_cycles, CYC_INSTRUCTION, 0x10000); pack(); }
 void m68k_cd32_check(void) { m68ki_check_interrupts(); }

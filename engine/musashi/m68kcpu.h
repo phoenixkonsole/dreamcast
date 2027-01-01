@@ -462,7 +462,7 @@ typedef uint32 uint64;
 
 
 #if !M68K_SEPARATE_READS
-#define m68k_read_immediate_16(A) m68ki_read_program_16(A)
+#define m68k_read_immediate_16(A) cd32_fetch(A)
 #define m68k_read_immediate_32(A) m68ki_read_program_32(A)
 
 #define m68k_read_pcrelative_8(A) m68ki_read_program_8(A)
@@ -1054,6 +1054,12 @@ extern uint pmmu_translate_addr(uint addr_in);
 /* Handles all immediate reads, does address error check, function code setting,
  * and prefetching if they are enabled in m68kconf.h
  */
+/* cd32: the program is in the memory nearly always */
+static inline __attribute__((always_inline)) uint cd32_fetch(uint a)
+{
+	if (a < cs.top && !(a & 1)) { cs.left -= SLOW; return rd16(ram + a); }
+	return m68k_read_memory_16(ADDRESS_68K(a));
+}
 static inline uint m68ki_read_imm_16(void)
 {
 	m68ki_set_fc(FLAG_S | FUNCTION_CODE_USER_PROGRAM); /* auto-disable (see m68kcpu.h) */
@@ -1139,7 +1145,7 @@ static inline uint m68ki_read_imm_32(void)
  * These functions will also check for address error and set the function
  * code if they are enabled in m68kconf.h.
  */
-static inline uint m68ki_read_8_fc(uint address, uint fc)
+static inline __attribute__((always_inline)) uint m68ki_read_8_fc(uint address, uint fc)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
@@ -1151,7 +1157,7 @@ static inline uint m68ki_read_8_fc(uint address, uint fc)
 
 	return m68k_read_memory_8(ADDRESS_68K(address));
 }
-static inline uint m68ki_read_16_fc(uint address, uint fc)
+static inline __attribute__((always_inline)) uint m68ki_read_16_fc(uint address, uint fc)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
@@ -1164,7 +1170,7 @@ static inline uint m68ki_read_16_fc(uint address, uint fc)
 
 	return m68k_read_memory_16(ADDRESS_68K(address));
 }
-static inline uint m68ki_read_32_fc(uint address, uint fc)
+static inline __attribute__((always_inline)) uint m68ki_read_32_fc(uint address, uint fc)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
@@ -1178,7 +1184,7 @@ static inline uint m68ki_read_32_fc(uint address, uint fc)
 	return m68k_read_memory_32(ADDRESS_68K(address));
 }
 
-static inline void m68ki_write_8_fc(uint address, uint fc, uint value)
+static inline __attribute__((always_inline)) void m68ki_write_8_fc(uint address, uint fc, uint value)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
@@ -1190,7 +1196,7 @@ static inline void m68ki_write_8_fc(uint address, uint fc, uint value)
 
 	m68k_write_memory_8(ADDRESS_68K(address), value);
 }
-static inline void m68ki_write_16_fc(uint address, uint fc, uint value)
+static inline __attribute__((always_inline)) void m68ki_write_16_fc(uint address, uint fc, uint value)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
@@ -1203,7 +1209,7 @@ static inline void m68ki_write_16_fc(uint address, uint fc, uint value)
 
 	m68k_write_memory_16(ADDRESS_68K(address), value);
 }
-static inline void m68ki_write_32_fc(uint address, uint fc, uint value)
+static inline __attribute__((always_inline)) void m68ki_write_32_fc(uint address, uint fc, uint value)
 {
 	(void)fc;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */

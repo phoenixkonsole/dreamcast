@@ -416,6 +416,7 @@ __attribute__((used)) uint64_t j68h_st(uint32_t a, F68 *s, uint32_t v, uint32_t 
         if (n > k && j68.map[(a >> 8) + 1] && j68_holds(a + k, n - k, 0)) return 0;
         if (!(z && (a & 1))) { uint8_t *p = s->m + a; if (z == 2) wr32(p, v); else if (z) wr16(p, v); else *p = (uint8_t)v; return J68_OK(0); }
     }
+    if (a >> 12 == 0xDFF && z == 1 && !(a & 1)) { s->left -= 8; custom_w(a & 0x1FE, v & 0xFFFF); return J68_OK(0); }
     bus_w(a, v, (int)z);
     return J68_OK(0);
 }
@@ -1359,12 +1360,16 @@ static void j68_run(void)
 musashi:
                 link = NULL;
                 m68k_from_state();
+#ifndef J68_COUNT
+                (void)k; if (s->left > 0) m68k_cd32_jump(j68.one ? 1 : 200);
+#else
                 for (k = j68.one ? 199 : 0; k < 200 && s->left > 0; k++) {
                     uint32_t p = s->pc;
                     j68_count(j68.one, p);
                     m68k_cd32_step();
                     if (s->pc < p || s->pc > p + 12) break;
                 }
+#endif
                 m68k_to_state();
                 if (m68k_cd32_stopped()) { if (s->left > 0) s->left = 0; return; }
                 continue;

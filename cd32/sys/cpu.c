@@ -4,10 +4,6 @@
 void m68k_cd32_run(void); void m68k_cd32_ipl(int level);
 extern uint8_t *rom, *ext;
 #define top cs.top
-/* what an access to the chip memory costs more than Musashi's tables say, in CPU cycles */
-#ifndef SLOW
-#define SLOW 2
-#endif
 unsigned int m68k_read_memory_8(unsigned int a) { if (a < top) { cpu_left -= SLOW; return ram[a]; } return bus_r(a, 0); }
 unsigned int m68k_read_memory_16(unsigned int a) { if (a < top && !(a & 1)) { cpu_left -= SLOW; return rd16(ram + a); } return bus_r(a, 1); }
 unsigned int m68k_read_memory_32(unsigned int a) { if (a < top && !(a & 1)) { cpu_left -= SLOW; return rd32(ram + a); } return bus_r(a, 2); }
@@ -18,7 +14,7 @@ unsigned int m68k_read_disassembler_16(unsigned int a) { return m68k_read_memory
 unsigned int m68k_read_disassembler_32(unsigned int a) { return m68k_read_memory_32(a); }
 
 #ifdef CD32_JIT
-void m68k_from_state(void); void m68k_to_state(void); void m68k_cd32_step(void); void m68k_cd32_check(void); void m68k_cd32_table(void);
+void m68k_from_state(void); void m68k_to_state(void); void m68k_cd32_step(void); void m68k_cd32_jump(int n); void m68k_cd32_check(void); void m68k_cd32_table(void);
 int m68k_cd32_wants(void), m68k_cd32_stopped(void), m68k_cd32_trap(int slow);
 extern uint8_t m68k_cycles[0x10000];
 #undef top

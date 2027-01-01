@@ -24,6 +24,7 @@ int main(int n, char **v)
         C.bltcon0 = (uint16_t)(rnd() & 1 ? rnd() : often[rnd() % 10] | (rnd() & 1 ? rnd() & 0xF000 : 0)); C.bltcon1 = (uint16_t)(rnd() & 0xF000); C.bltbhold = (uint16_t)rnd();
         if (rnd() % 3 == 0) C.bltcon1 |= 2; if (rnd() % 4 == 0) { C.bltcon1 |= rnd() & 0x1C; if (rnd() & 1) C.bltcon1 &= 0xFFF; }
         if (rnd() % 3 == 0) { C.bltcon0 &= 0xFFF; C.bltcon1 &= 0xFFF; }
+        if (rnd() % 6 == 0) C.bltcon0 = (uint16_t)(0x9F0 | (rnd() & 0xF000));
         C.bltafwm = C.bltalwm = 0xFFFF; if (rnd() & 1) C.bltafwm = (uint16_t)rnd(); if (rnd() & 1) C.bltalwm = (uint16_t)rnd();
         sum = (sum ^ blit_area(w, h)) * 16777619u;
         for (i = 0; i < 4; i++) sum = (sum ^ C.bltpt[i]) * 16777619u; for (i = 0; i < 3; i++) sum = (sum ^ C.bltdat[i]) * 16777619u; sum = (sum ^ C.bltbhold ^ C.bltzero) * 16777619u;

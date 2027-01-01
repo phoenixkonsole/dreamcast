@@ -49,6 +49,9 @@ typedef struct {
 } cpu_state;
 extern cpu_state cs;
 #define cpu_left cs.left
+#ifndef SLOW
+#define SLOW 2                          /* what an access to the chip memory costs more than Musashi's tables say, in CPU cycles */
+#endif
 extern uint32_t ev_at[EV_N], ev_on;
 static inline uint32_t now(void) { return clk_end - (uint32_t)(cpu_left >> 2); }
 void ev_set(int ev, uint32_t at);

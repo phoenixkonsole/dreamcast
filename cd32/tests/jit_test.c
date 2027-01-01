@@ -35,6 +35,8 @@ uint32_t bus_r(uint32_t a, int z)
     if (a - 0xE00000 < ROM_SIZE) { uint32_t v = 0; int i; for (i = 0; i < 1 << z; i++) v = v << 8 | ext[(a + i) & (ROM_SIZE - 1)]; return v; }
     a = a * 2654435761u; return z == 2 ? a : z ? a >> 16 : a >> 24;
 }
+void bus_w(unsigned a, unsigned v, int z);
+void custom_w(unsigned r, unsigned v) { cs.left += 8; bus_w(0xDFF000 | r, v, 1); }
 void bus_w(uint32_t a, uint32_t v, int z)
 {
     a &= 0xFFFFFF; v &= z == 2 ? 0xFFFFFFFF : z ? 0xFFFF : 255;
@@ -102,7 +104,7 @@ int main(int argc, char **argv)
     if (argc > 2) rs ^= strtoull(argv[2], NULL, 0) * 0x9E3779B97F4A7C15ull;
     rom[4] = 0; rom[5] = 0xF8;
     cpu_reset(); cs.top = RAM_SIZE - 4;
-    memset(m68k_cycles, 1, 0x10000); CYC_INSTRUCTION = m68k_cycles; memset(ones, 1, sizeof ones);
+    memset(m68k_cycles, 1, 0x10000); CYC_INSTRUCTION = m68k_cycles; memset(ones, 1, sizeof ones); m68k_cd32_table();
     CYC_EXCEPTION = ones; CYC_BCC_NOTAKE_B = CYC_BCC_NOTAKE_W = CYC_DBCC_F_NOEXP = CYC_DBCC_F_EXP = CYC_SCC_R_TRUE = CYC_MOVEM_W = CYC_MOVEM_L = CYC_SHIFT = 0;
     for (i = 0; i < ROM_SIZE; i++) { rom[i] = (uint8_t)rnd(); ext[i] = (uint8_t)rnd(); }
     for (i = 0; i < count && bad < 5; i++) {
