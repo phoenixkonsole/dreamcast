@@ -11,6 +11,7 @@ import re
 import shutil
 import struct
 import tempfile
+import unicodedata
 import urllib.request
 import wave
 import zipfile
@@ -305,8 +306,15 @@ def make_disc(files: dict[str, bytes], target: str, name: str, start: str | None
 
 # ---- the disc for the Dreamcast
 NOTE = b"Amiga CD32 emulator for Dreamcast with software of the player. Do not distribute what you may not.\r\n"
-MANY = 99
+MANY = 999
+PAGE = 13                                       # so many titles the menu shows at once
 PAD, MIXED, MOUSE = range(3)                    # how the buttons lie, see cd32/sys/dcmain.c
+
+
+def _order(title: str):
+    """by the alphabet, with what does not begin with a letter in front; see letter() in cd32/sys/dcmain.c"""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c)).casefold()
+    return "a" <= plain[:1] <= "z", plain
 
 
 class Disc:
@@ -472,12 +480,12 @@ def prepare(path: str, folder: str, options: dict | None = None, tool=None) -> D
 
 
 def convert(discs: list[Disc], folder: str, step=lambda part: None) -> tuple[dict[str, str], list, list[tuple]]:
-    """Writes D01.DAT and so on; returns the files, the music and what the list says of the discs"""
+    """Writes D001.DAT and so on; returns the files, the music and what the list says of the discs"""
     files, music, entries = {}, [], []
     whole = sum(t.sectors for d in discs for t in d.tracks if t.mode) or 1
     done = 0
     for n, d in enumerate(discs, 1):
-        name = f"D{n:02d}.DAT"
+        name = f"D{n:03d}.DAT"
         data = [t for t in d.tracks if t.mode]
         size = 2048 if any(t.size == 2048 for t in data) or _plain(data, lambda: step(done / whole)) else 2336
         files[name] = os.path.join(folder, name)
@@ -561,6 +569,8 @@ def build(source, target: str, formats=("gdi", "cdi"), maps=None, progress=lambd
                 line(str(e))
         if paths and not discs:
             raise DataError(tr("None of this can be started."))
+        if len(discs) > PAGE:                   # L and R jump from letter to letter in the menu
+            discs.sort(key=lambda d: _order(d.title))
         files, music, entries = convert(discs, work, lambda part: step(.2 + .2 * part, text))
         if len(music) > 90:
             raise DataError(tr("These CDs have {} pieces of music together, a disc has room for 90.", len(music)))
@@ -587,6 +597,8 @@ def build(source, target: str, formats=("gdi", "cdi"), maps=None, progress=lambd
             except ValueError as e:
                 if "too much data" not in str(e):
                     raise
+                if fmt == "gdi":
+                    raise DataError(tr("This is too much for one disc. Take fewer titles.")) from None
                 if fmt == formats[-1] and not made:
                     raise DataError(tr("This is too much for a CD-R. A GDI image has room for it."))
                 line(tr("This is too much for a CD-R. A GDI image has room for it."))
