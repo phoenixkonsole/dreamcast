@@ -146,6 +146,11 @@ ENTRIES = (
           "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.",
           0, "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip", "Games", bare=True,
           alone="No game: open the lid and put in a CD of the PC Engine"),
+    Entry("megadrive", "Mega Drive, Mega CD and 32X", SYSTEM, "Cartridges and discs of three consoles on the Dreamcast",
+          "An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD and the CD 32X, with recompilers for all four "
+          "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
+          "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.",
+          0, "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso", "Games"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "

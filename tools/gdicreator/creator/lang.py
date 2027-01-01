@@ -72,6 +72,23 @@ GERMAN = {
     "{} is left out: a disc has room for 99 tracks.": "{} bleibt weg: Auf eine Disc passen 99 Spuren.",
     "CD: {}, music tracks: {}": "CD: {}, Musikspuren: {}",
     "HuCard: {}": "HuCard: {}",
+    # Mega Drive
+    "Cartridges and discs of three consoles on the Dreamcast": "Module und Discs dreier Konsolen auf der Dreamcast",
+    "An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD and the CD 32X, with recompilers for all four "
+    "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
+    "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.":
+        "Ein Emulator für Module des Mega Drive und des 32X und für Discs des Mega CD und des CD 32X, mit Recompilern für alle vier "
+        "Prozessoren. Er braucht kein BIOS. Bring ein Spiel oder einen ganzen Ordner auf die Disc: Bei mehreren gibt es ein Menü, und Discs "
+        "lassen sich im Spiel wechseln. 32X-Spiele laufen mit weniger Rechenzeit als auf der Konsole. Spiele selbst sind nicht dabei.",
+    "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso":
+        "Ordner mit deinen Spielen: .md, .gen, .bin, .smd, .32x, .zip oder Discs als .cue, .ccd, .iso",
+    "{} is not the image of a Mega CD disc.": "{} ist kein Image einer Mega-CD-Disc.",
+    "No game of Mega Drive, Mega CD or 32X was found here. It can be a file ending in MD, GEN, BIN, SMD or 32X, a ZIP file, the image of a disc as CUE, CCD or ISO, or a folder with such files.":
+        "Hier wurde kein Spiel für Mega Drive, Mega CD oder 32X gefunden. Möglich sind Dateien mit der Endung MD, GEN, BIN, SMD oder 32X, eine ZIP-Datei, das Image einer Disc als CUE, CCD oder ISO oder ein Ordner damit.",
+    "These discs have more than 95 tracks of music together. Choose fewer.": "Diese Discs haben zusammen mehr als 95 Musikspuren. Wähle weniger.",
+    "{} game: {}": "{}-Spiel: {}",
+    "These games are too large for a CD-R. A GDI image has room for more, or choose fewer.":
+        "Diese Spiele sind zu groß für einen CD-Rohling. In ein GDI-Image passt mehr, oder wähle weniger.",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "

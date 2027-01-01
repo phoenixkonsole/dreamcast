@@ -39,6 +39,9 @@
                                                     PC Engine emulator with this CD (.cue, .ccd, .iso), this HuCard
                                                     (.pce, .sgx, .zip) or a folder full of both; without GAMES for the
                                                     console's own CDs
+    gdicreator.py GAMES --megadrive FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    emulator of Mega Drive, Mega CD and 32X with this game (.md, .gen, .bin, .smd,
+                                                    .32x, .zip, .cue, .ccd, .iso) or a folder full of them
     gdicreator.py ROMS --nintendont FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     N64 emulator with this ROM (.z64, .n64, .v64, .zip) or a folder full of them
     gdicreator.py GAME --purereality FOLDER [--maps LEVEL] [--gdi] [--cdi]
@@ -57,7 +60,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("neogeo", "nintendont", "purereality")
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality")
 
 
 def main():
