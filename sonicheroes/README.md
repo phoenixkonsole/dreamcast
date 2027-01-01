@@ -19,6 +19,9 @@ das Tempo der Figuren, die Wege durch Loopings und auf Schienen, welche Stimme w
 des Spiels; um die Werte zu finden, stehen in `rules.py` kurze Folgen von Befehlsbytes mit Lücken, an denen der Konverter die Stellen erkennt. Die Demo (`heroes_trial.zip`, 139 MB, mit dem Level `s01`) gibt es bei
 [archive.org](https://archive.org/details/heroes_trial).
 
+Ohne Python geht es mit dem Creator in `tools/gdicreator` (Sonic Heroes in der Liste): Er lädt die Demo oder nimmt deinen Spielordner, zeigt die Lizenz und macht die Disc.
+Sein fertiges Programm entsteht mit `make -C sonicheroes/viewer creator`.
+
 **Was herauskommt, enthält Daten von Sega und ist nur für dich.** Lies die Lizenz deiner Version: Sie kann Bearbeiten und Weitergeben verbieten.
 Dieses Projekt gehört nicht zu Sega.
 
@@ -82,12 +85,20 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
 - **Schüsse:** Eine Kanone sammelt sich, die Kugel fliegt so schnell, wie es im Level steht, und zerplatzt. Wer getroffen wird, verliert seine Ringe; sie
   springen umher und lassen sich wieder aufsammeln.
 - **Treffer:** Gegner, Kisten, Käfige und Felsen gehen mit den Modellen, Flammen und Wolken des Spiels kaputt; was in einer Kiste war, erscheint und wirkt.
+- **Start:** Das Team kommt angerannt, über die Beschleuniger und die Brücke; erst danach steuerst du es. Nach einem verlorenen Leben am Anfang geschieht das wieder.
+- **Ruinen** steigen aus dem Meer oder versinken hinter dem Team, sobald jemand in die Stelle kommt, die das Level dafür nennt, so schnell wie im Programm des Spiels. Ihr leichtes Schaukeln fehlt.
 - **Team:** Laufen, Springen und Bremsen folgen den Werten des Originals, Federn, Beschleuniger und Ringe ihren Werten im Level. Wirbel, Donnerschuss, Feuerschlag,
   Kugel und Schutzschild haben die Modelle und Funken des Spiels.
 - **Punkte, Zeiten und Stärke** liest der Konverter aus deinem Spielprogramm in `RULES.TXT`: was Kisten und Gegner wert sind, wie viel sie aushalten, wie lange Schild, Schuhe und
   Teamangriff wirken, das Tempo auf Schienen, der Zeitbonus und mehr. In der Demo findet er alle 93. Was er nicht findet, nennt er; dann gilt ein eigener, selbst gewählter Wert
   (`viewer/values.h`), und das Spiel fühlt sich dort etwas anders an. Werte, die zusammengehören, gelten nur gemeinsam.
+- **Aufstellung:** Führt Sonic, laufen die anderen hinter ihm. Führt Knuckles, laufen sie links und rechts neben ihm. Führt Tails, hält er Sonic und der Knuckles. Beim Wechsel und beim
+  Springen rollen sich alle in Kugeln ihrer Farbe ein.
+- **Hinweise:** An den Hinweisringen und an den Stellen, die das Level nennt, spricht einer aus dem Team, als Text in der Schrift des Spiels (`--language`; nicht Japanisch und Koreanisch). Die Stimmen dazu
+  hat die Demo nicht. Wer spricht, wird ausgelost.
+- **Sprechblasen** über den Gegnern zeigen, ob sie schlafen, dich gesehen haben, dich suchen oder betäubt sind.
 - **Federn, Sprungrampen und Kanonen** werfen so stark, wie es im Level steht. Drei Federn nebeneinander werfen senkrecht hoch und geben einmal, was in ihnen steckt.
+  Jede Figur hat ihren eigenen Federton, wie in der Aufnahme.
 - **Stärke:** Mit jeder Stufe treffen Sonic im Flug, Knuckles' dritter Schlag und sein Aufprall härter; der Aufprall reicht ab Stufe 2
   weiter, auf Stufe 3 bleiben Feuer zurück. Der Wirbel ist eine Säule und dreht Gegner um. Beim Teamangriff fliegt Sonic als Licht von
   einem Gegner zum nächsten, in Bögen; nach einem weißen Blitz sind alle im Umkreis getroffen. Eine eigene Explosion hat der Angriff auch dort nicht.
@@ -107,7 +118,9 @@ Verglichen wurde mit einer Aufnahme der PC-Demo und mit den Dateien selbst.
 Bewusst oder noch anders:
 
 - **Selbst gewählt**, nicht gelesen: wie nah man etwas kommen muss (Ringe, Federn, Gegner, Schläge, Waffen), die Energie der drei letzten Bosse und was sie wann tun, wie lange jemand betäubt ist, und die Flugbahn beim Teamangriff. Das fühlt sich etwas anders an als im Original.
-- Nach Augenmaß eingestellt: das Funkeln beim Einsammeln, wie Käfige zerfallen, und der Ruf an der Kante: Im Original ruft, wer dort stehen bleibt und schwankt.
+- **Bob:** In der Aufnahme fährt das Team zweimal Bob. In den Leveldateien der Demo steht kein Bob, deshalb gibt es ihn hier nicht.
+- Die Schatten der Figuren sind rund, im Original haben sie deren Umriss. Die Sterne der drei Federn leuchten nicht einzeln auf.
+- Nach Augenmaß eingestellt: der Abstand in der Aufstellung, Größe und Platz der Sprechblasen, das Funkeln beim Einsammeln, wie Käfige zerfallen, und der Ruf an der Kante: Im Original ruft, wer dort stehen bleibt und schwankt.
 - **Filme und Auswahl** hat die Demo nicht. Geprüft sind sie mit einem selbst gemachten Film und einem nachgestellten Spielordner mit zwei Teams und zwei Leveln, nicht mit denen des
   Spiels. Die Auswahl sieht anders aus als im Original. Filme haben 256 x 256 Punkte und 15 Bilder in der Sekunde.
 - **Andere Teams** haben eigene Gegenstände, Kameras, Startplätze, Anzeigebilder und Angriffe. Aufbau und Zeiten folgen dem Programm, Reichweiten sind selbst gewählt. Ihre Modelle fehlen der Demo; geprüft ist das mit

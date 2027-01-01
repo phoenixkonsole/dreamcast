@@ -112,7 +112,7 @@ def _enemy_territory(folder):
 
 
 def run():
-    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, spaltzeit, spearhead, speeddreams, stuntrally, torcs
+    from . import avp, browser, build, catalog, cd32, crazytaxi3, descent3, dullsville, image, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, qrx, quake2, racer, redline, renegade, rtcw, saturn, sodium, sonicheroes, spaltzeit, spearhead, speeddreams, stuntrally, threedo, torcs
     from d3dc import convert, sounds, wasmtool
     assert convert.cmd_engine and convert.cmd_render        # not the module of another game
     os.environ["PVRTEX_WASM"] = os.path.join(build.RESOURCES, "pvrtex.wasm")
@@ -147,6 +147,9 @@ def run():
         assert all(crazytaxi3._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
         from ctdata import convert as ct_convert       # with all its parts, and miniaudio for the music
         assert ct_convert.convert and ct_convert.sound.adpcm([0, 1000, 0, -1000])
+        assert all(sonicheroes._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT"))
+        from shdata import archive as sh_archive, convert as sh_convert        # with all its parts
+        assert sh_archive.Files and sh_convert.convert and sh_convert.bank.tex
         assert all(purereality._read(name) for name in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", *purereality.MUSIC))
         import numpy as np
         import alltag                                  # with the language of its world
@@ -186,6 +189,9 @@ def run():
         with open(os.path.join(tmp, "test.j64"), "wb") as f:
             f.write(bytes(0x400) + b"\4\4\4\4\0\x80\x20\0" + bytes(0x2000))
         assert len(jaguar.build(os.path.join(tmp, "test.j64"), os.path.join(tmp, "jaguar"))) == 2
+        with open(os.path.join(tmp, "test.iso"), "wb") as f:
+            f.write(threedo.LABEL + bytes(4 * 2048 - 6))
+        assert len(threedo.build(os.path.join(tmp, "test.iso"), os.path.join(tmp, "threedo"))) == 2
         assert len(sodium.build("", os.path.join(tmp, "sodium"))) == 2
         assert len(catalog.entries()) == len(catalog.ENTRIES)
         from PIL import Image

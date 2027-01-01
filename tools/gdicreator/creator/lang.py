@@ -53,6 +53,21 @@ GERMAN = {
     "{} has no second session. An image of a Jaguar CD must be CUE with sessions, or CDI.":
         "{} hat keine zweite Sitzung. Das Image einer Jaguar-CD muss CUE mit Sitzungen oder CDI sein.",
     "{} is not the image of a Jaguar CD.": "{} ist kein Image einer Jaguar-CD.",
+    # 3DO
+    "Homebrew, demos and your own discs of the 3DO": "Homebrew, Demos und deine eigenen Discs für das 3DO",
+    "An emulator with recompilers for the processor and the sound chip. It needs no BIOS and no firmware. Put one disc or a folder full "
+    "of them on the disc: with several there is a menu, and games of more than one disc are changed there or by opening the lid. Many games "
+    "keep full speed, heavy ones run slower. For non-commercial use only. Games themselves do not come along.":
+        "Ein Emulator mit Recompilern für Prozessor und Tonchip. Er braucht kein BIOS und keine Firmware. Bring eine Disc oder einen ganzen "
+        "Ordner auf die Disc: Bei mehreren gibt es ein Menü, und bei Spielen mit mehr als einer Disc wechselst du dort oder durch Öffnen des "
+        "Deckels. Viele Spiele halten das volle Tempo, schwere laufen langsamer. Nur für nicht kommerzielle Nutzung. Spiele sind nicht dabei.",
+    "Folder with your discs of the 3DO: .iso, .bin, .img or .zip": "Ordner mit deinen Discs für das 3DO: .iso, .bin, .img oder .zip",
+    "No disc of the 3DO was found here. It can be an ISO, BIN or IMG file, a ZIP file, or a folder with such files.":
+        "Hier wurde keine Disc für das 3DO gefunden. Möglich sind ISO-, BIN- oder IMG-Dateien, eine ZIP-Datei oder ein Ordner damit.",
+    "The image {} is incomplete.": "Das Image {} ist unvollständig.",
+    "3DO game: {}": "3DO-Spiel: {}",
+    "This is too large for a CD-R. A GDI image has room for more, or choose fewer games.":
+        "Das ist zu groß für eine CD-R. In ein GDI-Image passt mehr, oder wähle weniger Spiele.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
@@ -421,6 +436,19 @@ GERMAN = {
     "Folder with the demo: its installer (.exe) or unpacked": "Ordner mit der Demo: ihr Installer (.exe) oder ausgepackt",
     "There is no demo of Crazy Taxi 3 in this folder.": "In diesem Ordner ist keine Demo von Crazy Taxi 3.",
     "A file of the demo is missing: {}": "Eine Datei der Demo fehlt: {}",
+    # Sonic Heroes
+    "Three at once through Seaside Hill": "Zu dritt durch Seaside Hill",
+    "The level of the PC demo of 2004 with its own data: Sonic, Tails and Knuckles, rings, enemies, loops, rails and the team attack. "
+    "With your own full version more levels, teams, films and bosses, not tested yet. "
+    "A hobby project, not by Sega, and not the complete game. The licence is strict, the creator shows it before the download.":
+        "Das Level der PC-Demo von 2004 mit seinen eigenen Daten: Sonic, Tails und Knuckles, Ringe, Gegner, Loopings, Schienen und der Teamangriff. "
+        "Mit deiner Vollversion mehr Level, Teams, Filme und Bossgegner, noch ungetestet. "
+        "Ein Hobbyprojekt, nicht von Sega, und nicht das vollständige Spiel. Die Lizenz ist streng, der Creator zeigt sie vor dem Herunterladen.",
+    "Folder of the game for the PC (with dvdroot), or with its demo (.zip, .exe)": "Ordner des Spiels für den PC (mit dvdroot) oder mit seiner Demo (.zip, .exe)",
+    "There is no Sonic Heroes for the PC in this folder, neither the demo nor the full version.":
+        "In diesem Ordner ist kein Sonic Heroes für den PC, weder die Demo noch die Vollversion.",
+    "There is no level {} in the game data.": "In den Spieldaten gibt es kein Level {}.",
+    "FFmpeg is not on this computer: the disc gets no films.": "FFmpeg ist nicht auf diesem Computer: Die Disc bekommt keine Filme.",
     # PureReality
     "A day in a level of your own Unreal Engine 4 game": "Ein Tag in einem Level deines eigenen Unreal-Engine-4-Spiels",
     "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "

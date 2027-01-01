@@ -72,6 +72,11 @@ ENTRIES = (
           "The way through the PC demo of 2004 with its own data: Angel, the city at night, customers and groups, traffic, dash and drift. "
           "A hobby project, not by Sega. The licence of the demo is strict, the creator shows it before.",
           102, "Folder with the demo: its installer (.exe) or unpacked", space="1 GB"),
+    Entry("sonicheroes", "Sonic Heroes", DEMO, "Three at once through Seaside Hill",
+          "The level of the PC demo of 2004 with its own data: Sonic, Tails and Knuckles, rings, enemies, loops, rails and the team attack. "
+          "With your own full version more levels, teams, films and bosses, not tested yet. "
+          "A hobby project, not by Sega, and not the complete game. The licence is strict, the creator shows it before the download.",
+          139, "Folder of the game for the PC (with dvdroot), or with its demo (.zip, .exe)", "Levels", space="1 GB"),
     Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
           "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
           70, "Folder of the demo (assets0.pk3)"),
@@ -172,6 +177,11 @@ ENTRIES = (
           "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
           "speed, large 3D scenes do not. Games themselves do not come along.",
           0, "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi", "Games"),
+    Entry("threedo", "3DO", SYSTEM, "Homebrew, demos and your own discs of the 3DO",
+          "An emulator with recompilers for the processor and the sound chip. It needs no BIOS and no firmware. Put one disc or a folder full "
+          "of them on the disc: with several there is a menu, and games of more than one disc are changed there or by opening the lid. Many games "
+          "keep full speed, heavy ones run slower. For non-commercial use only. Games themselves do not come along.",
+          0, "Folder with your discs of the 3DO: .iso, .bin, .img or .zip", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

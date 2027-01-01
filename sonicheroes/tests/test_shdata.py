@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, event, film, motion, objects, play, rows, rules, rw, screens, sound, story, ways  # noqa: E402
+from shdata import archive, bank, collision, convert, event, film, hints, motion, objects, play, rows, rules, rw, screens, sound, story, ways  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -210,6 +210,30 @@ def test_things_stand_where_they_should():
     assert out[:4] == b"SHO2" and len(out) == 32 + 72 * n + 92 * parts + 36 * lamps and n == 3
     with pytest.raises(ValueError):
         objects.read(data[:-1])
+
+
+def test_a_flip_book_lies_in_a_row():
+    """the viewer counts on from its first picture: what comes after it there is shown"""
+    all_ = objects.read(placement([((1, 2, 3), (0, 0, 0), 0x0183, struct.pack(">i2f", 2, 100, 1))]))
+    objects.show(all_, 1)
+    models, _ = objects.used(all_)
+    assert len(models) == len(set(models))
+    wing = next(p for p in all_[0].parts if p.row > 1)
+    at = models.index(wing.model)
+    assert [m[1][-2:] for m in models[at:at + wing.row]] == [f"{i + 1:02}" for i in range(45)]
+
+
+def test_ruins_rise_or_sink_when_somebody_comes():
+    def thing(y, first, link=7, flags=0, kind=5, data=None):
+        return objects.Thing(0, (0, y, 0), (0, 0, 0), flags, 1, kind, link, 4700, (data or struct.pack(">i2f", 0, first, .1)).ljust(32, b"\0"))
+    box = thing(200, 0, kind=8, data=struct.pack(">3f", 600, 500, 40))
+    up, down = (objects.ruin(thing(y, first), [box])[0] for y, first in ((100, -50), (-450, -60)))
+    assert up.way == down.way == objects.RUIN and up.numbers[0] == -150 and down.numbers[0] == 390 and np.isclose(up.numbers[1], .1)
+    assert up.numbers[2:5] == (0, 200, 0)
+    n = int(-up.numbers[5])                             # half the box, in 4 units
+    assert np.float32(n) == n and [n & 255, n >> 8 & 255, n >> 16] == [150, 125, 10]
+    assert objects.ruin(thing(100, -50, 0), [box])[0].numbers[5] == 4700      # no such place: whoever is near
+    assert objects.ruin(thing(100, 100), [box])[0].way == objects.ruin(thing(100, -50, flags=0x100), [box])[0].way == objects.STILL
 
 
 def test_shadows_lie_on_the_ground():
@@ -597,9 +621,52 @@ def test_screens():
             screens.play(broken)
 
 
+class _Files(dict):
+    names = dict.keys
+    read = dict.__getitem__
+
+
+def test_hints():
+    from types import SimpleNamespace as T
+    from PIL import Image
+    a = np.zeros((52, 64, 3), "u1")                     # two rows of letters 8 wide; each row ends with a red dot more
+    for y in (0, 26):
+        a[y, [*range(0, 57, 8), 57]] = 255, 0, 0
+        a[y + 4:y + 20, 3:55] = 255
+    png = io.BytesIO()
+    Image.fromarray(a).save(png, "PNG")
+    font = hints.letters(_Files({"font/a_euascii00.met": b"METRICS2\r\na.png\r\n2\r\n", "font/a.png": png.getvalue()}))
+    assert list(font) == [chr(32 + i) for i in range(14)] and all(v.shape == (26, 8) for v in font.values())
+    rows_ = (7, 0, 0, 90), (7, 2, 3, 0xffffffff), (7, 2, 12, 60), (7, 4, 15, 50), (9, 1, 0, 50)
+    said = hints.texts(b"".join(struct.pack("<2H2I", *r) for r in rows_) + bytes(12) + b"!!\0##\\n\\,$%\0&'\0((\0")
+    assert said[:3] == [(7, 0, 90, "!!"), (7, 2, 0xffffffff, "##\n,$%"), (7, 2, 60, "&'")]
+    ball = T(list=0, kind=4, data=struct.pack(">2H", 7, 0) + bytes(28), flags=0, turn=(0, 0, 0), place=(1, 2, 3))
+    box = T(list=0, kind=0x56, data=struct.pack(">2HI3f", 0, 7, 2, 10, 20, 30) + bytes(12), flags=0, turn=(0, 16384, 0), place=(4, 5, 6))
+    where = hints.spots([ball, box, T(list=1, kind=4, data=bytes(32), flags=0, turn=(0, 0, 0), place=(0, 0, 0))])
+    assert [w[3:] for w in where] == [(7, False), (7, True)] and where[1][1] == (10, 20, 30)
+    out = hints.write(said, font, where)
+    letters, texts, places, size, high = struct.unpack_from("<5I", out, 4)
+    assert out[:4] == b"SHT1" and (texts, places, high) == (3, 2, 128) and len(out) == 24 + 4 * letters + 8 * texts + 32 * places + size + 65536
+    told = [struct.unpack_from("<H2B2H", out, 24 + 4 * letters + 8 * i) for i in range(3)]
+    assert [t[1] for t in told] == [0, 1, 1] and told[1][3] == 30 + 4 * len("##\n,$%")       # the third of a team in the file is the one who flies
+    assert hints.write(said, font, []) is None and hints.write(said, {}, where) is None
+
+
+@real
+def test_real_hints(files):
+    font = hints.letters(files)
+    assert font["W"].shape[1] > 2 * font["i"].shape[1] and "\xff" in font and len(font) > 210
+    things = [t for i, n in objects.files(files.names(), "s01") for t in objects.read(files.read(n), i)]
+    for k in "efgis":
+        said = hints.texts(files.read(f"font/hint001{k}.bin"))
+        assert len(said) > 1000 and hints.write(said, font, hints.spots(things))[:4] == b"SHT1"
+    said = hints.texts(files.read("font/hint001e.bin"))
+    assert (4, 2, 200, "Let's line up sideways from here on!") in said and len(hints.spots(things)) > 25
+
+
 def test_the_viewer_counts_motions_in_the_same_way():
     text = open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read()
-    assert len(re.search(r"I_BRAKE, I_RAIL, I_WIN, I_SECOND, I_THIRD, I_KICK, MOVES \};", text)[0]) and len(re.search(r"enum \{ (I_[^}]*), MOVES \}", text)[1].split(",")) == len(play.MOTIONS)
+    assert len(re.search(r"I_BRAKE, I_RAIL, I_WIN, I_SECOND, I_THIRD, I_KICK, I_HANG, I_HANG_ON, MOVES \};", text)[0]) and len(re.search(r"enum \{ (I_[^}]*), MOVES \}", text)[1].split(",")) == len(play.MOTIONS)
 
 
 def test_sounds_of_the_team_are_found_or_silent():
@@ -610,6 +677,9 @@ def test_sounds_of_the_team_are_found_or_silent():
     assert out[16:] == bytes(16 * n)
     names = re.search(r"enum \{ (S_[^}]*), VOICE, MORE_SAID = VOICE \+ 30, SOUNDS = MORE_SAID \+ 63 \}", open(os.path.join(os.path.dirname(__file__), "../viewer/play.h")).read())
     assert len(names[1].split(",")) == picked and len(sound.SAID) == 21       # the viewer counts them in the same way
+    known = {"S_RING": 0x1004, "S_SPRING": 0x1000, "S_THREE": 0x1003, "S_PANEL": 0x101d, "S_DASHRING": 0x101e, "S_CHECK": 0x1024, "S_MARK": 0xe015, "S_SPRING_B": 0x1001, "S_SPRING_C": 0x1002}
+    order = [n.strip() for n in names[1].split(",")]
+    assert {n: sound.PICKED[order.index(n)] for n in known} == known      # each as it is heard in a recording of the game
 
 
 def adx_of(frames, rate=22050):
@@ -763,6 +833,7 @@ def test_real_things(files):
         assert r[12] or t.what in objects.HIDDEN or t.flags & 4
     for i in range(parts):
         p = struct.unpack_from("<8H", what, 32 + 72 * n + 92 * i)
+        assert p[2] < 2 or [int(m[0][-2:]) for m in read_bank(own)[p[0]:p[0] + p[2]]] == list(range(1, p[2] + 1))
         assert p[0] + p[2] <= models and p[1] < models and max(p[3:4 if p[7] else 5]) <= struct.unpack_from("<I", moves, 4)[0] and p[6] < lamps
 
 

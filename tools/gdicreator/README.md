@@ -11,7 +11,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | Disc | Data |
 |---|---|
 | Doom 3 | your own copy, or the [free demo](#the-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Aliens versus Predator](#aliens-versus-predator), [Crazy Taxi 3](#crazy-taxi-3), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault), [Medal of Honor: Spearhead](#medal-of-honor-spearhead), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein), [Quake II](#quake-ii), [Kingpin](#kingpin), [Aliens versus Predator](#aliens-versus-predator), [Crazy Taxi 3](#crazy-taxi-3), [Sonic Heroes](#sonic-heroes), [Descent 3](#descent-3), [Command & Conquer: Renegade](#command--conquer-renegade), [Jedi Outcast and Jedi Academy](#jedi-outcast-and-jedi-academy) | the free demo, downloaded by the creator |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory) | the free game, downloaded by the creator |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter) | your own copy, or the free demo |
 | [The Dark Mod](#the-dark-mod) | a free game, downloaded by the creator |
@@ -27,6 +27,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
+| [3DO](#3do) | homebrew, demos and your own discs of the 3DO: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -231,6 +232,30 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 OUTPUT DEMO --cdi
 ```
 
 After changes: `make -C crazytaxi3/game creator`.
+
+### Sonic Heroes
+
+The creator downloads the PC demo of 2004 (139 MB) from [archive.org](https://archive.org/details/heroes_trial), checks its SHA-256 and turns
+its level, figures, movements, pictures, sounds and music into a disc: Sonic, Tails and Knuckles in Seaside Hill. The program on the disc
+is written for this project. Nothing of the demo is run, and nothing of it is in the creator. It is a viewer in which one can play the
+level through, not the complete game. The downloaded `.zip`, the installer in it or an installed demo in a folder of your own work as
+well. Converting takes about a minute.
+
+Your own **full version** works the same way: choose the folder with `dvdroot` in it, and the levels if you do not want all. Other teams,
+films and bosses come along; films need FFmpeg on your computer. This has **not been tested** with a full version yet.
+
+This is a hobby project, not by Sega. **The licence of the game is strict**: it forbids passing it on, and also to take it apart and
+adapt it. Whether you may convert your own copy for yourself depends on the law of your country. The creator says so before the download
+and then shows the licence itself; you have to accept both. The images contain data of Sega and are only for yourself. Tested in Flycast
+only, not on a real console. Controls and state: [sonicheroes/README.md](../../sonicheroes/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py --sonicheroes OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --sonicheroes OUTPUT GAME --cdi
+python tools/gdicreator/gdicreator.py GAME OUTPUT --maps s01,s02 --gdi
+```
+
+After changes: `make -C sonicheroes/viewer creator`.
 
 ### PureReality
 
@@ -504,6 +529,22 @@ python tools/gdicreator/gdicreator.py FOLDER --jaguar OUTPUT --cdi --maps "Title
 
 After changes: `make -C jaguar creator`.
 
+### 3DO
+
+An emulator for the 3DO, without a BIOS or firmware of the console: discs start with the free opera-boot. Give it an image (`.iso`, `.bin`, `.img`, `.cue`),
+a ZIP or a folder with them. With more than one image the disc starts with a list. The disc can be changed in the menu (L + R + Start) or through the lid; a game of several discs was not at hand to try it.
+The menu also saves and loads the state of a game, until the console is switched off.
+
+The games tried keep full speed, the heavy ones with fewer pictures. What was tried and how fast it was, in Flycast only, is in [threedo/README.md](../../threedo/README.md) (German). The emulator is **for non-commercial use only**.
+Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_IMAGE --threedo OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --threedo OUTPUT --gdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C threedo creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -671,7 +712,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | Disc | Daten |
 |---|---|
 | Doom 3 | dein eigenes Spiel oder die [kostenlose Demo](#die-doom-3-demo) |
-| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Aliens versus Predator](#aliens-versus-predator-1), [Crazy Taxi 3](#crazy-taxi-3-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
+| [Medal of Honor: Allied Assault](#medal-of-honor-allied-assault-1), [Medal of Honor: Spearhead](#medal-of-honor-spearhead-1), [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-1), [Quake II](#quake-ii-1), [Kingpin](#kingpin-1), [Aliens versus Predator](#aliens-versus-predator-1), [Crazy Taxi 3](#crazy-taxi-3-1), [Sonic Heroes](#sonic-heroes-1), [Descent 3](#descent-3-1), [Command & Conquer: Renegade](#command--conquer-renegade-1), [Jedi Outcast und Jedi Academy](#jedi-outcast-und-jedi-academy) | die kostenlose Demo, der Creator lädt sie |
 | [Wolfenstein: Enemy Territory](#wolfenstein-enemy-territory-1) | das kostenlose Spiel, der Creator lädt es |
 | [Serious Sam: The First Encounter](#serious-sam-the-first-encounter-1) | dein eigenes Spiel oder die kostenlose Demo |
 | [The Dark Mod](#the-dark-mod-1) | freies Spiel, der Creator lädt es |
@@ -687,6 +728,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
+| [3DO](#3do-1) | Homebrew, Demos und deine eigenen Discs für das 3DO: eine, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -894,6 +936,30 @@ python tools/gdicreator/gdicreator.py --crazytaxi3 ZIEL DEMO --cdi
 ```
 
 Nach Änderungen: `make -C crazytaxi3/game creator`.
+
+### Sonic Heroes
+
+Der Creator lädt die PC-Demo von 2004 (139 MB) von [archive.org](https://archive.org/details/heroes_trial), prüft ihre SHA-256 und macht
+aus Level, Figuren, Bewegungen, Bildern, Tönen und Musik eine Disc: Sonic, Tails und Knuckles in Seaside Hill. Das Programm auf der Disc ist
+für dieses Projekt geschrieben. Aus der Demo wird nichts gestartet, und im Creator liegt nichts von ihr. Es ist ein Betrachter, in dem man
+das Level durchspielen kann, nicht das vollständige Spiel. Es geht auch mit einem Ordner, in dem die heruntergeladene `.zip`, der Installer
+daraus oder die installierte Demo liegt. Das Umwandeln dauert etwa eine Minute.
+
+Deine eigene **Vollversion** geht genauso: Wähle den Ordner, in dem `dvdroot` liegt, und die Level, wenn du nicht alle willst. Andere Teams,
+Filme und Bossgegner kommen mit; für die Filme muss FFmpeg auf deinem Computer sein. Mit einer Vollversion ist das **noch nicht getestet**.
+
+Das ist ein Hobbyprojekt, nicht von Sega. **Die Lizenz des Spiels ist streng**: Sie verbietet die Weitergabe und auch, es zu zerlegen und zu
+bearbeiten. Ob du deine eigene Kopie für dich umwandeln darfst, hängt vom Recht deines Landes ab. Der Creator sagt das vor dem Download und
+zeigt danach die Lizenz selbst; beidem musst du zustimmen. Die Images enthalten Daten von Sega und sind nur für dich selbst. Nur in Flycast
+getestet, nicht auf einer echten Konsole. Steuerung und Stand: [sonicheroes/README.md](../../sonicheroes/README.md).
+
+```sh
+python tools/gdicreator/gdicreator.py --sonicheroes ZIEL --gdi
+python tools/gdicreator/gdicreator.py --sonicheroes ZIEL SPIEL --cdi
+python tools/gdicreator/gdicreator.py SPIEL ZIEL --maps s01,s02 --gdi
+```
+
+Nach Änderungen: `make -C sonicheroes/viewer creator`.
 
 ### PureReality
 
@@ -1172,6 +1238,24 @@ python tools/gdicreator/gdicreator.py ORDNER --jaguar ZIEL --cdi --maps "Titel 1
 ```
 
 Nach Änderungen: `make -C jaguar creator`.
+
+### 3DO
+
+Ein Emulator für das 3DO, ohne BIOS oder Firmware der Konsole: Discs starten mit dem freien opera-boot. Gib ihm ein Image (`.iso`, `.bin`, `.img`, `.cue`),
+eine ZIP-Datei oder einen Ordner damit. Bei mehreren beginnt die Disc mit einer Liste. Die Disc wechselst du im Menü (L + R + Start) oder am
+Deckel; ein Spiel mit mehreren Discs stand zum Testen nicht zur Verfügung.
+
+Im Menü sicherst und lädst du auch Spielstände, sie bleiben bis zum Ausschalten.
+
+Die probierten Spiele halten das volle Tempo, schwere mit weniger Bildern. Was probiert wurde und wie schnell es war, nur in Flycast, steht in [threedo/README.md](../../threedo/README.md). Der Emulator ist **nur für nicht
+kommerzielle Nutzung**. Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_IMAGE --threedo ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --threedo ZIEL --gdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C threedo creator`.
 
 ### Sodium Nights
 

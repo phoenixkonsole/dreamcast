@@ -18,6 +18,7 @@
     gdicreator.py --racer FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --sonicheroes FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --spearhead FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --speeddreams FOLDER [GAME] [--gdi] [--cdi]
                                                     disc with the free demo of this game (et, racer, speeddreams: the free game)
@@ -55,6 +56,8 @@
     gdicreator.py FILES --jaguar FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     Atari Jaguar emulator with this module, program or CD (.j64, .rom, .cof, .abs,
                                                     .cue, .cdi, .zip ...) or a folder full of them
+    gdicreator.py DISCS --threedo FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    3DO emulator with this disc (.iso, .bin, .cue, .zip) or a folder full of them
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -65,8 +68,8 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar"), ("cd32",)
+DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "sonicheroes", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar", "threedo"), ("cd32",)
 
 
 def main():

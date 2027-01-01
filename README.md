@@ -30,6 +30,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Kingpin: Life of Crime](quake2/README.md) | die Level der PC-Demo in einem eigenen Programm, nur für Erwachsene |
 | [Aliens versus Predator](avp/README.md) | die Demos als Marine, als Alien und als Predator auf einer Disc; nur nicht kommerziell, nur für Erwachsene |
 | [Crazy Taxi 3](crazytaxi3/README.md) | der Ablauf der PC-Demo mit ihren eigenen Daten, in einem eigenen Programm |
+| [Sonic Heroes](sonicheroes/README.md) | das Level der PC-Demo mit seinen eigenen Daten, in einem eigenen Programm; die Vollversion ist ungetestet |
 | [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für zwei Spieler |
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
@@ -51,6 +52,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Amiga CD32](cd32/README.md) | Emulator ohne Kickstart und Firmware, mit Recompiler und CD-Wechsel; für eigene CDs und die Spiele und Demos aus dem Aminet |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
 | [Atari Jaguar](jaguar/README.md) | Emulator für Module, Programme und CDs mit Wechsel, ohne BIOS, mit Recompiler; bis zu 300 auf einer Disc |
+| [3DO](threedo/README.md) | Emulator ohne BIOS und Firmware für Homebrew, Demos und eigene Discs, mit Recompilern und Disc-Wechsel; nur nicht kommerziell, schwere Spiele laufen langsamer |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
 | [PureReality](purereality/README.md) | ein Tag in einem Level deines eigenen, unverschlüsselten Spiels mit der Unreal Engine 4; nur im Emulator getestet |
