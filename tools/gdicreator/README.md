@@ -358,12 +358,15 @@ by Commodore in it. Give it a folder, or a single file, with
 
 - images of your own CDs for the CD32: CUE with BIN or WAV, CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks
 - games and demos for the Amiga 1200 as they are on [Aminet](https://aminet.net): `.lha` or `.zip`, or an unpacked folder. The creator makes a CD that starts of each
+- installs for [WHDLoad](https://www.whdload.de), packed or not: the creator fetches WHDLoad from its site, or takes a `WHDLoad_usr.lha` beside them. Installs that ask for a
+  Kickstart ROM are left out, and it says so
 
 Up to 99 of them go on a disc, and a list lets you choose. **You can change the CD while a program runs:** L + R + Start, "Change the disc". The CD
 in the drive is on that list too: open the lid, put in a CD of the CD32, close the lid. Whether the drive of a real Dreamcast goes along with it is
 **not tested**. Without any image the creator makes a disc that only asks for such a CD.
 
-Games save to the VMU. Controller, mouse and keyboard work. When the creator starts the wrong program of an archive, a file `CD32.INI` beside it says
+Games save to the VMU. The menu also saves the state of a running program at any point and brings it back; it lasts until the Dreamcast is switched off.
+Controller, mouse and keyboard work. When the creator starts the wrong program of an archive, a file `CD32.INI` beside it says
 which one to take:
 
 ```ini
@@ -921,12 +924,15 @@ Commodore enthält. Gib ihm einen Ordner oder eine einzelne Datei mit
 
 - Images deiner eigenen CDs für den CD32: CUE mit BIN oder WAV, CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren
 - Spielen und Demos für den Amiga 1200, wie sie im [Aminet](https://aminet.net) liegen: `.lha` oder `.zip` oder ein ausgepackter Ordner. Aus jedem macht der Creator eine startende CD
+- Installationen für [WHDLoad](https://www.whdload.de), gepackt oder nicht: Der Creator holt WHDLoad von dessen Seite oder nimmt eine `WHDLoad_usr.lha` daneben.
+  Installationen, die ein Kickstart-ROM verlangen, lässt er weg und sagt es
 
 Bis zu 99 passen auf eine Disc, eine Liste lässt dich wählen. **Die CD lässt sich wechseln, während ein Programm läuft:** L + R + Start, „CD wechseln“. Die CD
 im Laufwerk steht auch auf der Liste: Deckel auf, CD des CD32 hinein, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist
 **nicht geprüft**. Ganz ohne Image entsteht eine Disc, die nur nach so einer CD fragt.
 
-Spiele sichern auf die VMU. Controller, Maus und Tastatur gehen. Startet der Creator das falsche Programm eines Archivs, nennt eine Datei `CD32.INI`
+Spiele sichern auf die VMU. Das Menü hält auch den Stand eines laufenden Programms an jeder Stelle fest und holt ihn zurück, bis zum Ausschalten.
+Controller, Maus und Tastatur gehen. Startet der Creator das falsche Programm eines Archivs, nennt eine Datei `CD32.INI`
 daneben das richtige:
 
 ```ini

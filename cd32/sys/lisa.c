@@ -202,6 +202,19 @@ static const uint16_t *colours(int bpu, int ehb)
     else for (x = 0; x < n; x++) t[x] = ehb && !dpf && x & 32 ? (uint16_t)(R.c565[from[x]] >> 1 & 0x7BEF) : R.c565[from[x]];
     return t;
 }
+/* HAM: what each number keeps of the colour before (above), and what it puts there (below) */
+static const uint32_t *hams(int six, unsigned xor)
+{
+    static uint32_t t[256]; static uint32_t sum_, key_ = ~0u; uint32_t key = (uint32_t)six << 8 | xor; unsigned v;
+    if (key == key_ && sum_ == R.sum) return t;
+    for (v = 0; v < 256; v++) {
+        unsigned k = six ? v >> 4 & 3 : v & 3, d = six ? (v & 15) * 17 : v & 0xFC;
+        if (!k) t[v] = R.c565[six ? v & 15 : v >> 2 ^ xor];
+        else if (key != key_) t[v] = k == 1 ? 0xFFE00000u | d >> 3 : k == 2 ? 0x07FF0000u | (d >> 3) << 11 : 0xF81F0000u | (d >> 2) << 5;
+    }
+    sum_ = R.sum; key_ = key;
+    return t;
+}
 #define SWAP(a, b, s, m) (t = ((a) ^ (b) >> (s)) & (m), (a) ^= t, (b) ^= t << (s))
 /* 32 pixels of eight planes, or of the lower four: each byte of w[j] is one of the pixels j, j + 8, j + 16, j + 24 */
 static inline void __attribute__((always_inline)) turn(uint32_t *a, uint32_t *b, uint32_t *e, uint32_t *f)
@@ -426,7 +439,7 @@ void lisa_line(void)
     /* the line in pieces: from one write to the next */
     {
         int e = 0, from = 0, w = XN * r, hy = 0;
-        uint32_t ham = R.rgb[0];
+        uint32_t ham = 0;
         while (from < w || e < L.n) {
             int to = w, a, b, bpu, ehb, xor;
             while (e < L.n) {
@@ -449,17 +462,11 @@ void lisa_line(void)
             xor = R.con4 >> 8;
             ehb = bpu == 6 && !(R.con0 & 0xC00) && !(R.con2 & 0x200) && L.planes == 6;
             if (R.con0 & 0x800) {
-                int six = bpu <= 6;
-                if (!hy) { for (x = wx0; x < a; x++) ; ham = R.rgb[0]; }
+                const uint32_t *h = hams(bpu <= 6, (unsigned)xor & 0x3F); const uint8_t *q = px + a; uint16_t *o = out + a, *oe = out + b; uint32_t c;
+                if (!hy) ham = to565(R.rgb[0]);
                 hy = 1;
-                for (x = a; x < b; x++) {
-                    unsigned v = px[x], k, d;
-                    if (six) { k = v >> 4 & 3; d = v & 15; d |= d << 4; if (k == 0) { ham = R.rgb[v & 15]; out[x] = to565(ham); continue; } }
-                    else { k = v & 3; d = v >> 2; if (k == 0) { ham = R.rgb[d ^ (unsigned)(xor & 0x3F)]; out[x] = to565(ham); continue; } d = v & 0xFC; }
-                    if (six) { if (k == 1) ham = (ham & 0xFFFF00) | d; else if (k == 2) ham = (ham & 0x00FFFF) | d << 16; else ham = (ham & 0xFF00FF) | d << 8; }
-                    else { if (k == 1) ham = (ham & 0xFFFF03) | d; else if (k == 2) ham = (ham & 0x03FFFF) | d << 16; else ham = (ham & 0xFF03FF) | d << 8; }
-                    out[x] = to565(ham);
-                }
+                for (c = ham; o < oe; ) { uint32_t k = h[*q++]; c = (c & k >> 16) | (uint16_t)k; *o++ = (uint16_t)c; }
+                ham = c;
             } else {
                 const uint16_t *c = colours(bpu, ehb); const uint8_t *q = px + a; uint16_t *o = out + a, *oe = out + b - 3;
                 for (; o < oe; o += 4, q += 4) { o[0] = c[q[0]]; o[1] = c[q[1]]; o[2] = c[q[2]]; o[3] = c[q[3]]; }

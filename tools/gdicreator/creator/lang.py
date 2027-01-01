@@ -38,11 +38,11 @@ GERMAN = {
     # Amiga CD32
     "Amiga CDs and freeware on the Dreamcast": "Amiga-CDs und Freeware auf der Dreamcast",
     "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
-    "Put images of your own CD32 discs on the disc, or games and demos for the Amiga 1200 as they are on Aminet, up to 99 of them. "
-    "You can change the CD while a program runs, also for a real one. Not every program runs.":
+    "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 99 of them. "
+    "You can change the CD while a program runs, also for a real one, and save its state until you switch off. Not every program runs.":
         "Ein Emulator mit Recompiler für den Prozessor und einem freien System anstelle des Kickstarts: Ein ROM von Commodore ist nicht nötig. "
-        "Bring Images deiner eigenen CD32-Discs mit oder Spiele und Demos für den Amiga 1200, so wie sie im Aminet liegen, bis zu 99 Stück. "
-        "Die CD lässt sich im laufenden Programm wechseln, auch gegen eine echte. Nicht jedes Programm läuft.",
+        "Bring Images deiner eigenen CD32-Discs mit, Spiele und Demos für den Amiga 1200, so wie sie im Aminet liegen, oder Installationen für WHDLoad, bis zu 99 Stück. "
+        "Die CD lässt sich im laufenden Programm wechseln, auch gegen eine echte, und sein Stand sichern, bis du ausschaltest. Nicht jedes Programm läuft.",
     "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program":
         "Ordner mit CD-Images (CUE, CCD, ISO), Archiven (.lha, .zip) oder einem Amiga-Programm",
     "CDs": "CDs",

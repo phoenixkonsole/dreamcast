@@ -1,5 +1,8 @@
 /* The clock of the machine, the memory map and what happens when. */
 #include "cd32.h"
+#ifdef CD32_JITTER
+#include <stdlib.h>
+#endif
 uint32_t clk, clk_end, frames, bus_unknown;
 cpu_state cs;
 int fast_on = 3, ntsc;                  /* fast memory: how many times 2 MB */
@@ -30,6 +33,9 @@ void machine_frame(void)
         if (t) {
             int over = cpu_left;                                /* what the last block took too much */
             clk_end = clk + t; cpu_left = (int)(t << 2) + over;
+#ifdef CD32_JITTER                                              /* tests: the CPU loses time now and then, by chance */
+            { static uint32_t q; if (!q) q = (uint32_t)strtoul(getenv("JITTER"), NULL, 0) * 2654435761u | 1; q ^= q << 13; q ^= q >> 17; q ^= q << 5; if (!(q & 31)) cpu_left -= (int)(q >> 8 & 511); }
+#endif
             if (cpu_left > 0) cpu_run();
             clk = clk_end;
         }

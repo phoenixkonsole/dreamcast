@@ -154,6 +154,11 @@ static int poll_loop(uint32_t pc, uint32_t a, uint32_t end)
             v = P.r[r]; v.v = v.v >> 16 | v.v << 16; v.free = v.free >> 16 | v.free << 16; put(r, v, 2); flags(v, 2); at += 2;
         } else if ((op & 0xFF00) == 0x4A00 && z < 3) { if (!get(at + 2, p + 2, m, z, &v, &n)) return -1; flags(v, z); at += 2 + (uint32_t)n; }            /* TST */
         else if (op == 0x4E71) at += 2;
+        else if ((op & 0xF1FF) == 0x41F9) {                     /* LEA $,An: it is in there already */
+            uint32_t to = rd32(p + 2);
+            if (P.shape) ; else if (P.has == 2 ? cpu_reg(8 + (int)d) != to : !P.has || P.an != d || ((P.base ^ to) & 0xFFFFFF)) return -1;
+            at += 6;
+        }
         else return -1;
     }
     return -1;

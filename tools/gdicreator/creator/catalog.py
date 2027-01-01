@@ -136,8 +136,8 @@ ENTRIES = (
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
     Entry("cd32", "Amiga CD32", SYSTEM, "Amiga CDs and freeware on the Dreamcast",
           "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
-          "Put images of your own CD32 discs on the disc, or games and demos for the Amiga 1200 as they are on Aminet, up to 99 of them. "
-          "You can change the CD while a program runs, also for a real one. Not every program runs.",
+          "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 99 of them. "
+          "You can change the CD while a program runs, also for a real one, and save its state until you switch off. Not every program runs.",
           0, "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program", "CDs", bare=True,
           alone="No image: open the lid and put in a CD of the CD32"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",

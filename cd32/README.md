@@ -12,6 +12,15 @@ python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi            # ohne Spiel,
 Lesbar sind CUE mit BIN oder WAV, CCD mit IMG und einzelne ISO-, BIN- oder IMG-Dateien. Musik der CD bleibt Musik der CD. Aus einem
 Archiv (LHA, ZIP) oder Ordner mit einem Amiga-Programm macht der Creator eine startende CD. Bis zu 99 passen in die Liste einer Disc.
 
+## WHDLoad
+
+Ein Archiv oder Ordner mit einem `.slave` ist eine Installation für [WHDLoad](https://www.whdload.de) und startet damit. WHDLoad selbst liegt nicht bei: Der Creator
+lädt `WHDLoad_usr.lha` von whdload.de und legt es in den Zielordner. Ohne Netz nimmt er die Datei, wenn sie neben den Spielen liegt. Er liest Startoptionen aus
+dem Icon und gibt Disketten (`.adf`) neben dem Slave als `Disk.1`, `Disk.2` … mit.
+
+- Verlangt ein Slave ein Kickstart (`kick34005.a500` und ähnliche), sagt der Creator das und lässt ihn weg
+- Was ein Spiel über WHDLoad sichert, liegt im Speicher und ist nach dem Ausschalten weg
+
 ## Bedienung
 
 | Dreamcast | CD32-Pad | Joystick | Maus |
@@ -26,15 +35,17 @@ Archiv (LHA, ZIP) oder Ordner mit einem Amiga-Programm macht der Creator eine st
 **L + R + Start** öffnet das Menü. CDs beginnen mit dem CD32-Pad, Programme aus einem Archiv mit dem Joystick. Der zweite Spieler nimmt den
 zweiten Controller. Maus und Tastatur der Dreamcast gehen auch.
 
-Im Menü: CD wechseln, andere starten, Controller, eine Taste der Amiga-Tastatur drücken, Bildgröße, scharf oder weich, PAL oder NTSC, Speicher
+Im Menü: CD wechseln, andere starten, Stand sichern und laden, Controller, eine Taste der Amiga-Tastatur drücken, Bildgröße, scharf oder weich, PAL oder NTSC, Speicher
 (2 bis 8 MB), Tempo zeigen, Neustart. Texte auf Deutsch oder Englisch, je nach Sprache der Konsole.
 
 **CD wechseln:** Das Programm läuft weiter und merkt den Wechsel wie am CD32, wenn man die Klappe öffnet. Zur Wahl stehen alle CDs der Liste und die
 echte CD im Laufwerk. Für eine echte CD: Deckel auf, CD hinein, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitspielt, ist
 **nicht geprüft**, im Emulator ließ sich nur der Ablauf testen.
 
+**Stand sichern** hält das laufende Programm an beliebiger Stelle fest, **Stand laden** holt es zurück, auch mit der CD, die dann im Laufwerk war. Einen Stand gibt es, er liegt im
+Speicher und **bleibt bis zum Ausschalten**: Mit 0,1 bis 2,5 MB passt er auf keine VMU.
+
 **Spielstände:** Was Spiele im Speicher des CD32 sichern (1 KB), landet zwei Sekunden später auf der VMU und kommt beim nächsten Start von dort zurück.
-Speicherstände an beliebiger Stelle gibt es nicht.
 
 ## Wünsche für einzelne Dateien
 
@@ -60,8 +71,10 @@ memory = 8                    ; 2, 4, 6 oder 8 MB
 | Lisa (AGA) | zeichnet zeilenweise in 16-Bit-Farben, mit 256 Farben, HAM8, zwei Spielfeldern, Sprites und Farbwechseln in der Zeile (`sys/lisa.c`). Ein Bild oder eine Zeile, die der vorigen gleicht, wird nicht noch einmal gezeichnet |
 | Paula | vier Stimmen, 44,1 kHz (`sys/paula.c`) |
 | Akiko | Umwandlung von Punkten in Bitebenen, Laufwerk, Speicher für Spielstände (`sys/akiko.c`) |
+| Warten | Schleifen, die nur auf eine Bildzeile, den Blitter, eine Taste oder eine Unterbrechung warten, werden erkannt und übersprungen (`sys/poll.c`) |
+| Speicherstand | alle Register und der Speicher, in Blöcken zu 64 KB gepackt (`sys/state.c`) |
 | CD | ein eigener Thread liest voraus, Musikspuren spielt das Laufwerk der Dreamcast (`sys/dcdisc.c`) |
-| Kickstart | AROS, Zweig für den Amiga, in acht Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
+| Kickstart | AROS, Zweig für den Amiga, in elf Dateien geändert: `aros/aros.diff`, gebaut mit `aros/build.sh` |
 
 Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier. Das Programm und der Ton behalten so lange wie möglich ihr Tempo.
 
@@ -76,7 +89,7 @@ Rund 150 weitere Archive laufen nicht: Sie verlangen einen PowerPC, eine FPU ode
 
 - **Kaufspiele wurden nicht probiert.** Getestet ist nur, was frei verteilt werden darf. AROS ist nicht das Kickstart: Programme, die
   sich auf dessen Innenleben verlassen, können stehen bleiben
-- Disketten (ADF) und Speicherstände an beliebiger Stelle
+- einzelne Disketten (ADF) ohne WHDLoad, und Speicherstände, die das Ausschalten überleben
 - das Filmmodul (FMV) des CD32
 - ein Prozessor mit FPU oder MMU, 68030 und darüber
 - der genaue Takt des Prozessors und seines Zwischenspeichers: Programme, die Zeiten abzählen, können anders laufen

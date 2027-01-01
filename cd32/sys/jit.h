@@ -59,7 +59,8 @@ static struct {
     uint8_t warm[8192], churn[J68_PAGES];
     uint8_t *all[J68_MOST / J68_CHUNK], *chunk, *map;
     uint32_t dropped, shut; unsigned limit;     /* when that was; since then nothing new is translated; chunks allowed */
-    unsigned miss, miss0, made, one; uint32_t when;              /* one: what is there can never be translated, but behind it goes on */
+    unsigned miss, made, one; uint32_t when;              /* one: what is there can never be translated, but behind it goes on */
+    uint32_t ones[256];                         /* such places */
     unsigned nall, nuse, used, blocks, killed, flushes, off;
     uint32_t ram, runs;
     se_t e;
@@ -1136,14 +1137,13 @@ static j68_block *j68_translate(F68 *s, uint32_t pc)
     unsigned i, n, count, entry, exits, size, npref;
     j68_block *b, *t;
     j68_pref *r;
-    if (j68.shut) {                                             /* as long as about as much is missing as in the beginning it is the same program part */
-        j68.miss++;
+    if (j68.shut) {                                             /* code that runs once in a picture is left to Musashi; but what runs often has to be translated: begin anew */
+        uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
+        if (*w < 255) ++*w;
+        if (*w > J68_WARM + 100) j68.miss++;
         if (frames - j68.shut < 16) return NULL;
-        j68.shut = frames;
-        if (!j68.miss0) j68.miss0 = j68.miss;
-        else if (j68.miss > j68.miss0 * 2 + 200) { j68.shut = 0; j68.dropped = frames; j68_drop(); }
-        j68.miss = 0;
-        if (j68.shut) return NULL;
+        if (j68.miss > 1000) { j68.shut = 0; j68.dropped = frames; j68_drop(); }
+        else { j68.shut = frames; memset(j68.warm, J68_WARM, sizeof j68.warm); j68.miss = 0; return NULL; }
     }
     if (pc < 0x800000 && j68.churn[pc >> 8 & (J68_PAGES - 1)] >= 60) return NULL;
     g->e = e; g->s = s;
@@ -1199,7 +1199,7 @@ again:
             if (j68.limit < J68_MOST / J68_CHUNK) j68.limit += 8;
             if (j68.limit > J68_MOST / J68_CHUNK) j68.limit = J68_MOST / J68_CHUNK;
             if (had < j68.limit && (to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) goto room;
-            j68.limit = had; j68.shut = t ? t : 1; j68.miss = j68.miss0 = 0; return NULL;
+            j68.limit = had; j68.shut = t ? t : 1; j68.miss = 0; memset(j68.warm, J68_WARM, sizeof j68.warm); return NULL;
         }
         j68.dropped = t; j68_drop();
         if (!(to = j68_space(size + sizeof *b + npref * sizeof *r + 32))) return NULL;
@@ -1254,13 +1254,17 @@ static void j68_run(void)
     while (s->left > 0) {
         uint32_t pc = s->pc;
         unsigned drops = j68.flushes;
-        j68_block *b = j68_find(pc);
+        j68_block *b = NULL;
+        if (j68.ones[pc >> 1 & 255] == pc) { j68.one = 1; goto musashi; }
+        b = j68_find(pc);
         if (!b) {
             uint8_t *w = &j68.warm[(pc >> 1 ^ pc >> 13) & 8191];
             if (j68.when != frames) { j68.when = frames; j68.made = 0; }
-            if (*w >= (j68.made < J68_EACH ? J68_WARM : J68_HOT)) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
+            if (*w >= (j68.made < J68_EACH || j68.shut ? J68_WARM : J68_HOT)) { j68.one = 0; if (j68_at(s, pc)) b = j68_translate(s, pc); if (b) j68.made++; } else { j68.one = 0; ++*w; }
             if (!b) {                                           /* up to the next jump */
                 unsigned k;
+                if (j68.one) j68.ones[pc >> 1 & 255] = pc;
+musashi:
                 link = NULL;
                 m68k_from_state();
                 for (k = j68.one ? 23 : 0; k < 24 && s->left > 0; k++) {

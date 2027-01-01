@@ -248,3 +248,58 @@ index 1e8fee69..119ac7a2 100644
  
                          /* Interleave the planes within each scanline. */
                          for(; plane < depth; plane++) {
+diff --git a/rom/graphics/freedbufinfo.c b/rom/graphics/freedbufinfo.c
+index 1af72230..f4cd55fe 100644
+--- a/rom/graphics/freedbufinfo.c
++++ b/rom/graphics/freedbufinfo.c
+@@ -53,6 +53,8 @@
+ 
+     if(db == NULL) return;
+ 
++    /* it may still wait for the next vertical blank */
++    internal_UnqueueDBufInfo(db, GfxBase);
+     FreeMem(db, sizeof(struct DBufInfo));
+ 
+     AROS_LIBFUNC_EXIT
+diff --git a/rom/graphics/graphics_init.c b/rom/graphics/graphics_init.c
+index 8831cb1e..737d2ff6 100644
+--- a/rom/graphics/graphics_init.c
++++ b/rom/graphics/graphics_init.c
+@@ -201,9 +201,25 @@ AROS_INTH1(TOF_VBlank, struct GfxBase *, GfxBase)
+     AROS_INTFUNC_EXIT
+ }
+ 
++/* takes it off the list, if it is there */
++void internal_UnqueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase)
++{
++    struct DBufInfo **link;
++
++    Disable();
++    for (link = &PrivGBase(GfxBase)->dbuf_pending; *link; link = (struct DBufInfo **)&(*link)->dbi_Link1)
++        if (*link == db)
++        {
++            *link = db->dbi_Link1;
++            break;
++        }
++    Enable();
++}
++
+ void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase)
+ {
+     Disable();
++    internal_UnqueueDBufInfo(db, GfxBase);
+     db->dbi_Count1 = GfxBase->VBCounter + 1;
+     db->dbi_Link1 = PrivGBase(GfxBase)->dbuf_pending;
+     PrivGBase(GfxBase)->dbuf_pending = db;
+diff --git a/rom/graphics/graphics_intern.h b/rom/graphics/graphics_intern.h
+index 764aade3..7b4fd194 100644
+--- a/rom/graphics/graphics_intern.h
++++ b/rom/graphics/graphics_intern.h
+@@ -313,6 +313,7 @@ struct LayerSurfaceNode
+ };
+ 
+ void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase);
++void internal_UnqueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase);
+ 
+ 
+ /* Macros */
