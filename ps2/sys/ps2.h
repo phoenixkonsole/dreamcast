@@ -1,7 +1,7 @@
 /* A PlayStation 2 for the Dreamcast, for homebrew. What the parts of the machine share.
  * (c) 2027 Pascal Papara. GPL v3 or later.
  *
- * There is no BIOS: the calls of the kernel (kernel.c) and the programs of the second processor (iop.c) are native.
+ * There is no BIOS: the calls of the kernel (kernel.c) and the programs of Sony for the second processor (iop.c) are native, those of games run in iopk.c.
  * Time is counted in cycles of the main processor, 294.912 MHz. On the console it is the real time: what the SH-4 does not
  * get done in a sixtieth of a second is missing, as if the PS2 had a slower processor. */
 #ifndef PS2_H

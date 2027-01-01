@@ -44,15 +44,20 @@ Läuft ein Programm langsam, fragt es auch die Tasten selten ab. Dann hilft es, 
 | Grafik (GS) | wird zu Polygonen für den PowerVR (`sys/gs.c`, `sys/video.c`). Texturen werden umgerechnet und aufgehoben. Was ein Programm Punkt für Punkt ins Bild schickt, wird zu Texturen |
 | Filme (IPU) | MPEG-2 in `sys/ipu.c`, mit allen Befehlen der PS2 |
 | Ton (SPU2) | Stimmen der PS2 spielt der AICA direkt, Tonströme laufen über einen Ring (`sys/sound.c`) |
-| Zweiter Prozessor (IOP) | wird **nicht** nachgebaut. Die üblichen Module von Sony und aus dem PS2SDK (Dateien, Controller, Memory Card, CD, Ton) sind durch eigenen Code ersetzt (`sys/iop.c`) |
+| Zweiter Prozessor (IOP) | Die üblichen Module von Sony und aus dem PS2SDK (Dateien, Controller, Memory Card, CD, Ton) sind durch eigenen Code ersetzt (`sys/iop.c`). Module, die Spiele selbst mitbringen, laufen wirklich: Der Recompiler des Hauptprozessors übersetzt auch sie, Threads, Semaphoren und Aufrufe zwischen den Prozessoren macht `sys/iopk.c` |
 | Betriebssystem | Threads, Semaphoren, Interrupts, Alarme und der Start weiterer Programme in `sys/kernel.c` |
 
 ### Speicher
 
 Für das Programm bleiben etwa 12,3 MB. Jede Seite von 64 KB gibt es erst, wenn das Programm sie anfasst. Ist alles vergeben, wird die Seite gepackt,
 die am längsten niemand gebraucht hat, und **im Videospeicher** abgelegt, danach im Speicher des Tonchips. Bei der nächsten Benutzung kommt sie
-zurück (`sys/pages.c`, `sys/words.h`). Für Texturen bleiben mindestens 1200 KB, für Ton 500 KB. So läuft auch ein Testprogramm, das 18 MB am Stück
-benutzt. Wie viel genau hineingeht, hängt davon ab, wie gut sich der Inhalt packen lässt.
+zurück (`sys/pages.c`, `sys/words.h`, `sys/bytes.h`). Für Texturen bleiben 1200 KB, für Ton 500 KB, und im Notfall ein Drittel und die Hälfte davon. Texturen, die
+länger nicht zu sehen waren, machen Platz. So läuft auch ein Testprogramm, das 18 MB am Stück
+benutzt.
+
+Spiele füllen ihren Speicher vor allem mit Dateien, die sie danach nur noch lesen. Was noch genau so ist, wie es **von der Disc** kam, braucht keine
+Kopie: Es wird weggeworfen und bei Bedarf neu gelesen. Woher jede Stelle stammt und ob sie unverändert ist, weiß `sys/origin.c`. Das geht nur mit
+Disc-Images (`.iso`). Wie viel genau hineingeht, hängt davon ab, wie gut sich der Inhalt packen lässt.
 
 ## Stand
 
@@ -80,16 +85,19 @@ Probiert mit der Disc PBPX-95205, die der PS2 beilag, und der Demo von Need for 
 | Startfilm der Disc | richtig | richtig, aber nur etwa 2 Bilder |
 | Menü der Disc | richtig, mit bewegten Filmstreifen | richtig, etwa 3 Bilder. Die Filmstreifen flackern |
 | YABASIC, aus dem Menü | startet | startet und zeigt seine Anleitung, 30 Bilder |
-| SSX, aus dem Menü | Film mit dem Logo, dann wartet es auf sein Tonprogramm | nicht probiert |
-| FIFA 2001, aus dem Menü | Ladebalken, dann ebenso | nicht probiert |
-| Hot Pursuit 2 | schwarz, wartet auf sein eigenes Modul | schwarz |
+| SSX | Logos und Film richtig, weiter als bis zum Film nicht probiert | Logos und der Hinweistext vor dem Film, unter 1 Bild |
+| FIFA 2001 | bis ins Stadion, Spieler und Rasen zu sehen. Teile von Rasen und Tribüne fehlen zeitweise | Titel und Ladebild, nach etwa fünf Minuten das Stadion (1 Bild), dann reicht der **Speicher nicht** |
+| Hot Pursuit 2 | Titel, Menü, Ladebild, Rennen. Im Himmel und in Bäumen sind Löcher | Titel und Ladebilder. Nach neun Minuten lädt es noch |
+
+**Spielbar ist von den drei Spielen keines.**
 
 Den Startfilm überspringt **A** (Kreuz), aber erst nach seinen ersten Sekunden. Bei diesem Tempo sind das gut vier Minuten; halte die Taste, bis
 ein Text erscheint. Die Filmstreifen flackern, weil das Programm fest mit einem Durchlauf je Bildwechsel rechnet und sie sonst in den falschen der
 beiden Bildspeicher schreibt.
 
-Die meisten Spiele bringen eigene Programme für den zweiten Prozessor mit, vor allem für den Ton. Ohne einen Nachbau dieses Prozessors warten sie für
-immer auf eine Antwort.
+SSX, FIFA 2001 und Hot Pursuit 2 bringen eigene Programme für den zweiten Prozessor mit. Die laufen jetzt (`sys/iopk.c`), vorher warteten die Spiele
+für immer auf sie. Was sie auf der Dreamcast aufhält, ist der Speicher: FIFA benutzt die 32 MB ganz, und Hot Pursuit 2 sucht beim Laden immer wieder
+in Tabellen, die nicht gleichzeitig Platz haben, sodass fast alle Zeit in das Auslagern geht.
 
 ### Bekannte Fehler
 
@@ -97,6 +105,9 @@ immer auf eine Antwort.
 - In den Zufallstests weichen wenige Programme mit Kommazahlen vom Interpreter ab (etwa 1 von 2000), ebenso einzelne der Vektoreinheiten. Bei ganzen Zahlen
   gibt es keine Abweichung
 - Bilder in Texturen zu zeichnen geht nur in einfachen Fällen
+- Im Film von SSX stehen in Flycast einzelne falsche Farbblöcke. Mit demselben Recompiler unter qemu sind sie nicht da, die Ursache ist offen
+- Module für den zweiten Prozessor, die selbst auf dessen Hardware zugreifen, laufen nicht
+- FISHES (auf derselben Disc) bleibt in einem Programm der VU0 hängen
 
 ## Bauen und prüfen
 
@@ -110,12 +121,14 @@ make -C ps2/tests ipu               # der Filmdecoder gegen ffmpeg
 build/ps2/host PROGRAMM.elf -n 600 -e 100 -o ZIEL -k "120:start 300:x"
 build/ps2/host PROGRAMM.elf -r ORDNER -d DISC.iso      # ein Programm von einer entpackten Disc
 qemu-sh4 build/ps2/sh4/jit 4000 1                      # Zufallsprogramme: Recompiler gegen Interpreter; f am Ende: mit Kommazahlen
+qemu-sh4 -B 0x100000000 build/ps2/sh4/host PROGRAMM.elf  # die PC-Fassung mit dem Recompiler
 qemu-sh4 build/ps2/sh4/vu 400 1                        # dasselbe für die Vektoreinheiten
-ps2/tests/measure.sh ZIEL NAME SEKUNDEN PROGRAMM...    # baut mit STATS=1 und misst in Flycast
+ps2/tests/measure.sh ZIEL NAME SEKUNDEN PROGRAMM...    # baut mit STATS=1 und misst in Flycast; DISC.iso:PFAD startet ein anderes Programm der Disc
 python -m pytest tools/gdicreator/tests/test_ps2.py
 ```
 
-`STATS=1` schreibt Zeiten auf die serielle Schnittstelle, `PROFILE=n` misst die 300 Bilder vor Bild n, `KEYS="300:start 500:x"` drückt Tasten.
+`STATS=1` schreibt Zeiten auf die serielle Schnittstelle, `PROFILE=n` misst die 300 Bilder vor Bild n, `KEYS="300:start 500:x"` drückt Tasten,
+`EXTRA=-DCHECK_PAGES` prüft, ob ausgelagerte Seiten richtig zurückkommen.
 
 ## Lizenz
 
