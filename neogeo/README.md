@@ -40,7 +40,7 @@ Geo CD selbst, in beliebiger Folge. In Flycast erprobt: Emulator ohne Spiel → 
 |---|---|
 | 68000 | Recompiler nach SH-4 (`sys/m68kjit.c`), abgeleitet vom Saturn-Emulator des Projekts. C68K als Interpreter für den Rest und zum Vergleich |
 | Z80, YM2610 | neu geschrieben (`sys/z80.c`, `sys/ym2610.c`), zwei Stimmen des AICA spielen das Ergebnis |
-| Bild | der PowerVR zeichnet Sprites und Schrift als Polygone, die Farbtabellen sind seine eigenen (`sys/video.c`). Hat ein Bild mehr als 56 Tabellen, kommen Texturen mit 16 Bit dazu |
+| Bild | der PowerVR zeichnet Sprites und Schrift als Polygone, die Farbtabellen sind seine eigenen (`sys/video.c`). Brauchen Sprites mehr als 56 Tabellen (weniger, wenn die Schrift viele braucht), kommen Texturen mit 16 Bit dazu |
 | verkleinerte Sprites | in bis zu drei Stücken je Richtung, so bleiben genau die Zeilen und Spalten übrig wie beim Original. Manche Demos zeichnen nur in diese |
 | Effekte mitten im Bild | Farben und Sprites, die ein Programm während des Bildes ändert, werden mit ihrer Zeile gemerkt und stückweise gezeichnet |
 | große Module | Kacheln werden gepackt und in Seiten von 32 KB von der Disc nachgeladen. Bei einem Szenenwechsel hält das Spiel dafür kurz an |
@@ -142,13 +142,33 @@ Die Titel mit Abstrichen:
 
 Bekannte Grenzen:
 
-- **NoneOnoParty**, ein Intro von 4 KB, zeigt keine Laufschrift: es benutzt Buchstaben aus dem BIOS von SNK
-- **2048** ist erst im Modus „Automat“ (Menü) spielbar. **Refrain** und **Sea Fighter** (hier nicht mitgezählt) sind unfertige ROMs, die auch in der Referenz für den PC stehen bleiben oder
-  schwarz sind
+- **Refrain** und **Sea Fighter** sind unfertige Spiele: Refrain endet auf der leeren Seite „How to play“, Sea Fighter zeigt Titel und steuerbares
+  Schiff. Die Datei `seafighter.neo` im Projekt des Autors ist leer und bleibt schwarz, der Satz im Ordner `cartridge` läuft (99,8 % Tempo, nicht mitgezählt)
 - Demos, die mit sehr vielen Farben je Zeile arbeiten (Xmas 2017, Alice, BioLab, Chunky), lassen Bilder aus
 - **Ntris 3D** auf Disc hat ein defektes Tonprogramm
 - Große Module laden nach: im ersten Moment einer neuen Szene können Kacheln fehlen
 - Kommerzielle Spiele wurden nicht getestet, Mehrspieler über Kabel gibt es nicht
+
+## Ersatz für das, was im BIOS steckt
+
+- **Schrift:** Das Neo Geo CD hat beim Start schon Buchstaben und einfarbige Kacheln im Speicher, manche Demos verlassen sich darauf. Sie sind neu
+  gezeichnet (`sys/bios.c`). NoneOnoParty zeigt damit seine Laufschrift, SubSpecies seine Texte am Rand, BioLab und World Racer das „DECRUNCHING“
+- **Start am Automaten:** 2048 wartet darauf, dass das BIOS eines Automaten den Start meldet. Solche Module erkennt der Emulator und schaltet selbst auf
+  „Automat“ um, auch wenn im Menü „Heim“ steht. Unter den getesteten Modulen trifft das nur auf 2048 zu
+
+## Sea Patrol
+
+`demo/` enthält ein kleines eigenes Spiel als Ersatz für die unfertigen ROMs: ein U-Boot, drei Gewässer, vier Arten von Gegnern und am Ende jeder Stufe
+ein großer Fisch. Programm, Bilder und Töne entstehen aus dem Quelltext, GPL v2 oder später, du darfst es also weitergeben. Steuerkreuz bewegt,
+A gehalten schießt, Start macht Pause, die Blase mit dem P verstärkt den Schuss.
+
+```sh
+make -C neogeo/demo           # build/neogeo/demo/SeaPatrol.neo, braucht m68k-linux-gnu-gcc und sdcc
+python tools/gdicreator/gdicreator.py build/neogeo/demo/SeaPatrol.neo --neogeo ZIEL --gdi
+```
+
+In Flycast: 99,8 % Tempo, alle Bilder gezeigt, 21 % Rechenzeit. Auf einem echten Neo Geo startet es nicht, denn die Kennung, die dessen BIOS in jedem
+Modul verlangt, ist Programmcode von SNK und fehlt absichtlich.
 
 ## Bauen und testen
 

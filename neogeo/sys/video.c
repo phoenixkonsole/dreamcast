@@ -110,10 +110,12 @@ static void make_colours(void) {                    /* 6 bits each, the lowest o
 }
 static inline u32 colour(u16 c) { u32 v = high[c >> 8] + low[c & 255]; return neo.shadow ? (v >> 1 & 0x7F7F7F) | 0xFF000000 : v; }
 /* where the 16 colours are, or -1 */
-static int letters_now;                             /* 8 of them are left for the letters, which come last */
+static int letters_now;                             /* as many as the letters took in the last scene are left for them, they come last: 8 to 36 */
 static int table_with(int name, int v, const u16 *p) {
-	static u32 full, scene_of; static int count; int t = table_of[name]; if (scene_of != scene_no) { scene_of = scene_no; count = 0; }
-	const int more = letters_now || count < 56;
+	static u32 full, scene_of; static int count; int t = table_of[name]; static u16 wanted[4096]; static int want, spare = 8;
+	if (scene_of != scene_no) { scene_of = scene_no; count = 0; spare = want < 8 ? 8 : want > 36 ? 36 : want; want = 0; }
+	if (letters_now && wanted[name] != (u16)scene_no) { wanted[name] = scene_no; want++; }
+	const int more = letters_now || count < 64 - spare;
 	if (t < 64 && table[t].name == name) {
 		if (table[t].version == v) { if (table[t].used != scene_no) { if (!more) return -1; count++; table[t].used = scene_no; } return t; }
 		if (more && table[t].used + 1 < scene_no) goto fill;      /* an old one */
