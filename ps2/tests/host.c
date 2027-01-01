@@ -118,6 +118,9 @@ static void tri(const Look *l, const Corner *a, const Corner *b, const Corner *c
 static void picture(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return; fprintf(f, "P6 640 480 255\n"); for (int y = 0; y < 480; y++) { u8 r[1920]; for (int x = 0; x < 640; x++) { r[x * 3] = screen[y][x] >> 16; r[x * 3 + 1] = screen[y][x] >> 8; r[x * 3 + 2] = screen[y][x]; } fwrite(r, 1, 1920, f); } fclose(f); }
 static int paint = 1;
 void draw_show(void) {
+#ifdef TRACE
+	if (getenv("GST")) fprintf(stderr, "GS %u: shown, %d corners\n", frames, pool_n);
+#endif
 	shows++; if (!paint) return; for (int y = 0; y < 480; y++) for (int x = 0; x < 640; x++) { screen[y][x] = 0xFF000000; depth[y][x] = 0; }
 	for (int q = 0; q < LISTS; q++) for (int i = 0; i < lists[q].n; i++) { const Part *p = &lists[q].p[i]; const Corner *c = pool + p->first; for (int k = 2; k < p->n; k++) { if (k & 1) tri(&looks[p->look], c + k - 1, c + k - 2, c + k); else tri(&looks[p->look], c + k - 2, c + k - 1, c + k); } }
 }

@@ -230,6 +230,9 @@ static struct { int fb, any, unshown, blended, prims; } scene = { .fb = -1 };
 static struct { int fb, bw, psm, w, h, two; } disp = { -1, 10, 0, 640, 448, 0 }; static int screens[4] = { -1, -1, -1, -1 }, flips, last_flip, shown_at, quiet, asked, calm;        /* asked: how often the program looked at the flags since it drew: it waits. calm: pictures without drawing */
 static int shown[3] = { -1, -1, -1 };                /* the last ones on the screen. When two take turns nothing else is one, whatever it was before */
 static int two_take_turns(void) { return shown[0] == shown[2] && shown[0] >= 0 && shown[1] >= 0; }
+static int copied = -1;                               /* the scene that the program has copied to the screen: it is what one sees, without a copy */
+static u32 copied_at; static int fresh;              /* fresh: how many boxes more may be the one that clears the next picture, and it need not reach the last line */
+static int waits(void) { return flips || (copied_at && frames - copied_at < 120); }       /* the program says itself when a picture is ready */
 static int is_screen(int fb) { if (two_take_turns()) return fb == shown[0] || fb == shown[1]; for (int i = 0; i < 4; i++) if (screens[i] == fb) return 1; return 0; }
 static struct { float a, k; int ok; int n; float q[16]; float z[16]; } fit;      /* 1/w = (z - a) * k */
 static void fit_end(void) {
@@ -241,7 +244,7 @@ static void fit_end(void) {
 }
 static void strip_end(void);
 void gs_show(void) { strip_end(); if (scene.any) { draw_show(); scene.unshown = 0; shown_at = frames; } fit_end(); dirty = 1; clock_++; }
-static void scene_new(int fb) { draw_clear(); scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
+static void scene_new(int fb) { draw_clear(); copied = -1; scene.fb = fb; scene.any = scene.unshown = scene.blended = scene.prims = 0; dirty = 1; }
 static void mark(void) { scene.any = scene.unshown = 1; quiet = asked = calm = 0; }
 static void scene_for(int fb) { if (scene.fb == fb) return; if (scene.unshown && is_screen(scene.fb)) gs_show(); scene_new(fb); }
 static void quad(float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, u32 c0, u32 o) {
@@ -263,9 +266,14 @@ static void tiles_out(void) {
 }
 static void tiles_ask(int fb, int y0, int y1, int x0, int x1) {       /* lines and columns of the screen that were sent */
 	if (y1 > disp.h) y1 = disp.h; if (x1 > disp.w) x1 = disp.w; if (y0 >= y1 || x0 >= x1) return;
+	static int lines, from; if (copied == fb) { copied = -1; fresh = 64; }
 	if (fb != scene.fb) scene_for(fb); else if (scene.prims) strip_end();
-	if (scene.unshown && !flips && y0 == 0 && x0 == 0) { tiles_out(); gs_show(); }
-	if (y0 <= 0 && y1 >= disp.h && x0 <= 0 && x1 >= disp.w) { scene_new(fb); memset(tiles_wanted, 0, sizeof tiles_wanted); }
+	if (scene.unshown && !waits() && y0 == 0 && x0 == 0) { tiles_out(); gs_show(); }
+	if (y0 <= 0 && x0 <= 0 && x1 >= disp.w && (y1 >= disp.h)) { scene_new(fb); memset(tiles_wanted, 0, sizeof tiles_wanted); }
+	if (x0 <= 0 && x1 >= disp.w && fresh) {         /* the next picture in pieces, and the lines below it are not used */
+		if (y0 == 0) { lines = y1; from = scene.prims; } else if (y0 == lines && from == scene.prims) lines = y1; else lines = 0;
+		if (lines >= disp.h * 7 / 8) { scene_new(fb); fresh = 0; }
+	}
 	for (int y = y0 / 128; y * 128 < y1; y++) for (int x = x0 / 128; x * 128 < x1; x++) tiles_wanted[y & 7] |= 1u << x;
 	tiles_any = 1; mark();
 }
@@ -292,7 +300,8 @@ void gs_vblank(int on) {
 	if (!on) return; csr |= 8; if (!(imr & 0x800)) intc_raise(INTC_GS);
 	csr ^= 1u << 13;                                /* the other half of the lines */
 	if (frames - last_flip > 120) flips = 0;
-	if (scene.unshown && (scene.fb == disp.fb || !is_screen(scene.fb)) && !flips && (quiet || asked > 15 || ++calm > 2 || (int)frames - shown_at > 12)) { tiles_out(); gs_show(); }
+	if (scene.unshown && copied >= 0 && copied == scene.fb) { tiles_out(); gs_show(); }
+	else if (scene.unshown && (scene.fb == disp.fb || !is_screen(scene.fb)) && !waits() && (quiet || asked > 15 || ++calm > 2 || (int)frames - shown_at > 12)) { tiles_out(); gs_show(); }
 }
 void gs_waiting(void) { quiet = 1; }
 
@@ -313,9 +322,13 @@ static int blend(u64 a, Look *l) {                  /* (A - B) * C + D; 0: this 
 }
 static void setup(void) {
 	dirty = 0; const u32 pr = reg[PRMODECONT] & 1 ? (u32)reg[PRIM] : (u32)((reg[PRMODE] & ~7ull) | (reg[PRIM] & 7)); const int c = pr >> 9 & 1; const u64 frame = reg[FRAME + c], zb = reg[ZBUF + c], test = reg[TEST + c], t0 = reg[TEX0 + c], sc = reg[SCISSOR + c], of = reg[XYOFFSET + c];
-	Look l = { .tex = -1 }; const int fb = BITS(frame, 0, 9), bw = BITS(frame, 16, 6), abe = pr >> 6 & 1; st.skip = 0; st.type = pr & 7; st.tme = pr >> 4 & 1; st.fst = pr >> 8 & 1; st.smooth = pr >> 3 & 1;
+	Look l = { .tex = -1 }; int fb = BITS(frame, 0, 9); const int bw = BITS(frame, 16, 6), abe = pr >> 6 & 1; st.skip = 0; st.type = pr & 7; st.tme = pr >> 4 & 1; st.fst = pr >> 8 & 1; st.smooth = pr >> 3 & 1;
 	st.ofx = BITS(of, 0, 16) / 16.f; st.ofy = BITS(of, 32, 16) / 16.f;
 	/* where to */
+	if (fb == disp.fb && fb != scene.fb) {
+		if (st.tme && scene.any && BITS(t0, 0, 14) == (u32)scene.fb * 32 && (int)BITS(t0, 14, 6) == bw) { if (scene.unshown) { tiles_out(); gs_show(); dirty = 0; } copied = scene.fb; copied_at = frames | 1; st.skip = 1; return; }
+		if (copied == scene.fb) fb = copied;        /* still something on top */
+	} else if (fb == copied) { copied = -1; fresh = 64; }
 	if (!is_screen(fb)) {
 		if (disp.fb >= 0 && (two_take_turns() || bw != disp.bw || (fb == (int)BITS(zb, 0, 9) && is_screen(scene.fb)) || BITS(sc, 48, 11) < 199)) { st.skip = 1; return; }
 		static int n; if (disp.fb < 0 && scene.fb != fb && scene.fb >= 0 && scene.any == 0) n = 0; screens[n++ & 3] = fb;
@@ -393,10 +406,10 @@ static void fold(void) {
 	Look l = { .tex = t, .list = L_OPAQUE, .depth = F_ALWAYS, .write = 1, .src = B_ONE, .plain = 1, .clamp_u = 1, .clamp_v = 1, .smooth = w < .6f };
 	draw_look(&l); quad(0, 0, 640, 480, 1e-9f, 0, 0, w, h, 0xFFFFFFFF, 0); if (was >= 0) draw_free(was); ground = t; draw_look(&st.look);
 }
-static void begin(void) { if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
+static void begin(void) { if (fresh) fresh--; if (tiles_any) { tiles_out(); setup(); } mark(); if (!(++scene.prims & 15) && draw_full()) fold(); stats.prims++; if (st.look.list == L_BLEND) scene.blended = 1; }
 static struct { int on, page, bw; u64 t0; Corner a, b; } small;
 static void covered(const Corner *b, int same) {       /* all of the screen has one colour, or one picture */
-	if (scene.unshown && scene.prims > 64 / 2 + 1 && !flips && same == 0) { gs_show(); }
+	if (scene.unshown && scene.prims > 64 / 2 + 1 && !waits() && same == 0) { gs_show(); }
 	memset(page_cpu + scene.fb, 0, scene.fb + 150 < 512 ? 150 : 512 - scene.fb); scene_new(scene.fb); scene.prims = 0; (void)b;
 }
 static void sprite(void) {
@@ -406,7 +419,7 @@ static void sprite(void) {
 	if (x0 < st.cx0) { u0 += (u1 - u0) * (st.cx0 - x0) / (x1 - x0); x0 = st.cx0; } if (x1 > st.cx1) { u1 = u0 + (u1 - u0) * (st.cx1 - x0) / (x1 - x0); x1 = st.cx1; }
 	if (y0 < st.cy0) { v0 += (v1 - v0) * (st.cy0 - y0) / (y1 - y0); y0 = st.cy0; } if (y1 > st.cy1) { v1 = v0 + (v1 - v0) * (st.cy1 - y0) / (y1 - y0); y1 = st.cy1; }
 	/* many programs clear the screen with a row of narrow boxes */
-	if (st.look.depth == F_ALWAYS && st.look.src == B_ONE && st.look.dst == B_ZERO && st.look.list != L_CUT && y0 <= 1 && y1 >= 478) {
+	if (st.look.depth == F_ALWAYS && st.look.src == B_ONE && st.look.dst == B_ZERO && st.look.list != L_CUT && y0 <= 1 && (y1 >= 478 || (fresh && y1 >= 418))) {
 		if (x0 <= 1) { cover_x = x1; cover_x0 = x0; cover_colour = c; } else if (x0 <= cover_x + .5f && c == cover_colour) cover_x = fmaxf(cover_x, x1); else cover_x = 0;
 		if (cover_x >= 638.5f) {
 			cover_x = 0; int whole = x0 <= 1, tme = st.tme; covered(b, 0);
@@ -549,5 +562,5 @@ void gs_reset(void) {
 	if (!col32[1]) tables();
 	for (int i = 0; i < ntex; i++) if (tex[i].id >= 0) draw_free(tex[i].id);
 	if (ground >= 0) { draw_free(ground); ground = -1; } ntex = 0; memset(heads, -1, sizeof heads); memset(reg, 0, sizeof reg); reg[PRMODECONT] = 1; memset(priv, 0, sizeof priv); memset(gif, 0, sizeof gif); memset(form, 0, sizeof form); memset(page_cpu, 0, sizeof page_cpu); memset(page_stamp, 0, sizeof page_stamp); stamp = 1;
-	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); small.on = 0; flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
+	csr = 0; csr_sig = 0; imr = 0x7F00; dirty = 1; copied = -1; copied_at = 0; fresh = 0; tx.on = 0; vn = strip_n = 0; fit.ok = fit.n = 0; disp.fb = -1; disp.bw = 10; disp.w = 640; disp.h = 448; disp.psm = 0; memset(screens, -1, sizeof screens); memset(shown, -1, sizeof shown); small.on = 0; flips = 0; last_flip = -1000; shown_at = 0; tiles_any = 0; cover_x = 0; memset(tiles_wanted, 0, sizeof tiles_wanted); scene_new(-1); scene.prims = 0; (void)cover_x0; (void)cover_y;
 }
