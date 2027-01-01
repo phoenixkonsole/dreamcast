@@ -1,6 +1,7 @@
 /* Memory of both processors, their devices, DMA, timers, interrupts, what they tell each other, cartridge, touch screen, clock.
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <string.h>
+#include <stdlib.h>
 #include <math.h>
 #include "nds.h"
 
@@ -96,6 +97,7 @@ void irq(Cpu *c, int n) { c->iff |= 1u << n; irq_check(c); }
 static void gx_irq(void) { int k = io9[0x603] >> 6; u32 s = gx_read(0x600); if ((k == 1 && s >> 25 & 1) || (k == 2 && s >> 26 & 1)) irq(&arm9, I_GX); }
 
 /* ---- timers */
+static u64 card_due; static int card_by; static void card_end(void), card_ready(int k);   /* when what a DMA fetches from the cartridge is there */
 static struct Timer { u16 reload, ctl; u32 count; u64 since; int shift; } tm[2][4];
 static const u8 shifts[4] = { 0, 6, 8, 10 };
 static u32 timer_count(struct Timer *t, u64 n) { return !(t->ctl & 0x80) || t->ctl & 4 ? t->count : t->count + (u32)((n - t->since) >> t->shift); }
@@ -104,6 +106,7 @@ static void overflow(int k, int i, u32 times) {
 	if (i < 3 && tm[k][i + 1].ctl & 4 && tm[k][i + 1].ctl & 0x80) { struct Timer *u = t + 1; u->count += times; if (u->count > 0xFFFF) { u32 p = 0x10000 - u->reload, n = (u->count - 0x10000) / p + 1; u->count -= n * p; overflow(k, i + 1, n); } }
 }
 void timers_run(u64 n) {
+	if (card_due && n >= card_due) card_end();
 	for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) {
 		struct Timer *t = &tm[k][i]; if (!(t->ctl & 0x80) || t->ctl & 4 || n < t->since) continue;
 		u64 v = t->count + ((n - t->since) >> t->shift); if (v < 0x10000) continue;
@@ -111,7 +114,7 @@ void timers_run(u64 n) {
 	}
 }
 u64 timers_next(void) {                             /* when the next one matters */
-	u64 b = ~0ull; for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) { struct Timer *t = &tm[k][i]; if ((t->ctl & 0xC4) == 0xC0) { u64 e = t->since + ((u64)(0x10000 - t->count) << t->shift); if (e < b) b = e; } }
+	u64 b = card_due ? card_due : ~0ull; for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) { struct Timer *t = &tm[k][i]; if ((t->ctl & 0xC4) == 0xC0) { u64 e = t->since + ((u64)(0x10000 - t->count) << t->shift); if (e < b) b = e; } }
 	return b;
 }
 static void timer_ctl(int k, int i, u16 v, u64 n) {
@@ -145,7 +148,7 @@ static void dma_set(int k, int i) {
 	u8 *r = (k ? io7 : io9) + 0xB0 + i * 12; struct Dma *d = &dma[k][i]; u32 v = R32(r + 8), was = d->ctl; d->ctl = v; if (!(v >> 31) || was >> 31) return;
 	u32 m = v >> 26 & 1 ? 3 : 1; d->src = R32(r) & 0x0FFFFFFF & ~m; d->dst = R32(r + 4) & 0x0FFFFFFF & ~m; d->n = k ? v & (i == 3 ? 0xFFFF : 0x3FFF) : v & 0x1FFFFF; if (!d->n) d->n = k ? (i == 3 ? 0x10000 : 0x4000) : 0x200000;
 	int w = dma_when(k, v); if (w == DMA_NOW || w == DMA_GX) dma_go(k, i);
-	else if (w == DMA_CARD && R32((k ? io7 : io9) + 0x1A4) >> 23 & 1) dma_go(k, i);
+	else if (w == DMA_CARD && R32((k ? io7 : io9) + 0x1A4) >> 23 & 1) card_ready(k);
 }
 
 /* ---- what the processors tell each other. fifo[0]: from the ARM9 */
@@ -169,13 +172,40 @@ static void sync_set(int k, u16 v) { ipc_sync[k] = v & 0x4F00; if (v & 0x2000 &&
 
 /* ---- the cartridge */
 static struct { u32 at, left, kind; } card; static u32 card_buf[128], card_from = ~0u;
-static u32 card_id(void) { return 0x00000FC2 | 0x80000000 * 0; }
-static void card_ready(int k) { Cpu *c = k ? &arm7 : &arm9; u32 *r = (u32 *)((k ? io7 : io9) + 0x1A4); if (card.left) { *r |= 1u << 23; dma_start(DMA_CARD, !k); } else { *r &= ~(1u << 31 | 1u << 23); if ((k ? io7 : io9)[0x1A1] & 0x40) irq(c, I_CARD); } }
+static u32 card_id(void) { return rom_size > 8u << 20 ? 0x00000FC2 : 0x000007C2; }
+static void card_end(void) { int k = card_by; u32 *r = (u32 *)((k ? io7 : io9) + 0x1A4); card_due = 0; *r &= ~(1u << 31 | 1u << 23); if ((k ? io7 : io9)[0x1A1] & 0x40) irq(k ? &arm7 : &arm9, I_CARD); }
+static void card_ready(int k) {
+	u32 *r = (u32 *)((k ? io7 : io9) + 0x1A4); static int by_dma; card_by = k; if (!card.left) { if (!by_dma) card_end(); return; }
+	/* a DMA gets all at once, but is told so only when it would have been there: programs do not expect it before they wait for it. 5 or 8 cycles a byte */
+	u32 n = card.left; *r |= 1u << 23; by_dma = 1; for (u32 was = 0; card.left && card.left != was; ) { was = card.left; dma_start(DMA_CARD, !k); } by_dma = 0; if (!card.left) { *r &= ~(1u << 23); card_due = now(k ? &arm7 : &arm9) + 200 + n * (*r >> 27 & 1 ? 8 : 5); cpu_end_slice(k ? &arm7 : &arm9); }
+}
 static void card_go(int k) {
 	u8 *io = k ? io7 : io9; u32 r = R32(io + 0x1A4); const u8 *q = io + 0x1A8; int b = r >> 24 & 7; card.left = b == 0 ? 0 : b == 7 ? 4 : 0x100u << b; card.kind = q[0];
 	if (q[0] == 0xB7 || q[0] == 0) card.at = q[0] ? (u32)q[1] << 24 | q[2] << 16 | q[3] << 8 | q[4] : 0;
 	if (q[0] == 0xB7 && card.at < 0x8000) card.at = 0x8000 + (card.at & 0x1FF);
-	card_ready(k);
+	card_due = 0; if (b) card_ready(k); else { card_by = k; card_end(); }
+}
+/* What the cartridge keeps. Nobody says which chip it has: the length of what the program sends tells how long an address is, as it moves multiples of 4 bytes */
+u8 *save_data; int save_size, save_dirty; static struct { u8 b[264]; int n, kind, may, was; u32 at; } bak; static u8 bak_out;
+static int bak_room(u32 n) {
+	if (n > 1 << 20) return 0; int want = bak.kind == 1 ? 512 : bak.kind == 2 ? 8192 : 256 << 10; while (want < (int)n) want *= 2; if (want <= save_size) return 1;
+	u8 *p = realloc(save_data, want); if (!p) return 0; memset(p + save_size, 0xFF, want - save_size); save_data = p; save_size = want; return 1;
+}
+static void bak_end(void) {                         /* the chip is let go */
+	int n = bak.n, c = bak.b[0]; bak.n = 0; if (!n) return; if (c == 6) bak.may = 1; else if (c == 4 || c == 1) bak.may = 0;
+	if (c != 2 && c != 3 && c != 10 && c != 11 && c != 0xD8 && c != 0xDB) return; if (!bak.kind && save_size) bak.kind = save_size <= 512 ? 1 : save_size <= 65536 ? 2 : 3;
+	if (!bak.kind && n > 2 && n < 6 && c == 3) bak.kind = n - 2;      /* the first question is for a single byte */
+	if (!bak.kind && n > 8 && (n - 1) & 3 && c < 12) bak.kind = (n - 1) & 3; if (!bak.kind && c > 11) bak.kind = 3; if (c == 3 || (c == 11 && bak.kind != 1) || !bak.kind || !bak.may) return;
+	u32 a = 0; for (int i = 0; i < bak.kind; i++) a = a << 8 | bak.b[1 + i]; if (bak.kind == 1 && c > 9) a |= 256; int len = n - 1 - bak.kind; if (len > 264 - 1 - bak.kind) len = 264 - 1 - bak.kind;
+	if (c > 11) { len = c == 0xD8 ? 65536 : 256; a &= ~(len - 1); if (!bak_room(a + len)) return; memset(save_data + a, 0xFF, len); }
+	else { if (len <= 0) return; u32 page = bak.kind == 1 ? 16 : bak.kind == 2 ? 128 : 256; if (!bak_room(a + len)) return; for (int i = 0; i < len; i++) save_data[(a & ~(page - 1)) | ((a + i) & (page - 1))] = bak.b[1 + bak.kind + i]; }
+	bak.may = 0; save_dirty = 1;
+}
+static void bak_write(u16 ctl, u8 v) {
+	int c = bak.n ? bak.b[0] : v; if (bak.n < 264) bak.b[bak.n] = v; bak_out = 0xFF;
+	if (c == 5) bak_out = bak.n ? bak.may * 2 | (bak.kind == 1 ? 0xF0 : 0) : 0xFF; else if ((c == 3 || c == 11) && bak.n) {
+		if (!bak.kind && save_size) bak.kind = save_size <= 512 ? 1 : save_size <= 65536 ? 2 : 3; int k = bak.kind; if (k == 1 || c == 3) { if (bak.n <= k) bak.at = (bak.n == 1 ? 0 : bak.at << 8) | v; else if (k) { u32 a = bak.at + (k == 1 && c == 11 ? 256 : 0); if (save_size) bak_out = save_data[a & (save_size - 1)]; bak.at++; } } }
+	bak.n++; if (!(ctl & 0x40)) bak_end();
 }
 static u32 card_data(int k) {
 	u8 *io = k ? io7 : io9; if (!card.left || !(R32(io + 0x1A4) >> 23 & 1)) return 0xFFFFFFFF; u32 v = 0xFFFFFFFF;
@@ -282,7 +312,7 @@ static void io_write9(u32 o, u16 v) {
 	case 0x100: case 0x104: case 0x108: case 0x10C: tm[0][o >> 2 & 3].reload = v; return;
 	case 0x102: case 0x106: case 0x10A: case 0x10E: timer_ctl(0, o >> 2 & 3, v, now(c)); return;
 	case 0x180: sync_set(0, v); return; case 0x184: fifo_set(0, v); return;
-	case 0x1A4: IO9(o) = v; return; case 0x1A6: IO9(o) = v; if (v & 0x8000) card_go(0); return;
+	case 0x1A0: IO9(o) = v & 0xFF7F; if (!(v & 0x8000)) bak_end(); return; case 0x1A2: bak_write(IO9(0x1A0), v); IO9(o) = bak_out; return; case 0x1A4: IO9(o) = v; return; case 0x1A6: IO9(o) = v; if (v & 0x8000) card_go(0); return;
 	case 0x208: c->ime = v & 1; irq_check(c); return; case 0x210: c->ie = (c->ie & 0xFFFF0000) | v; irq_check(c); return; case 0x212: c->ie = (c->ie & 0xFFFF) | v << 16; irq_check(c); return;
 	case 0x214: c->iff &= ~(u32)v; gx_irq(); return; case 0x216: c->iff &= ~((u32)v << 16); gx_irq(); return;
 	case 0x240: case 0x242: case 0x244: case 0x246: case 0x248: {
@@ -301,7 +331,7 @@ static void io_write7(u32 o, u16 v) {
 	case 0x100: case 0x104: case 0x108: case 0x10C: tm[1][o >> 2 & 3].reload = v; return;
 	case 0x102: case 0x106: case 0x10A: case 0x10E: timer_ctl(1, o >> 2 & 3, v, now(c)); return;
 	case 0x138: rtc_write(v); return; case 0x180: sync_set(1, v); return; case 0x184: fifo_set(1, v); return;
-	case 0x1A4: R16(io7 + o) = v; return; case 0x1A6: R16(io7 + o) = v; if (v & 0x8000) card_go(1); return;
+	case 0x1A0: R16(io7 + o) = v & 0xFF7F; if (!(v & 0x8000)) bak_end(); return; case 0x1A2: bak_write(R16(io7 + 0x1A0), v); R16(io7 + o) = bak_out; return; case 0x1A4: R16(io7 + o) = v; return; case 0x1A6: R16(io7 + o) = v; if (v & 0x8000) card_go(1); return;
 	case 0x1C0: if (!(v & 0x8000)) spi.n = 0; spi_ctl = v; return; case 0x1C2: spi_write(v); return;
 	case 0x208: c->ime = v & 1; irq_check(c); return; case 0x210: c->ie = (c->ie & 0xFFFF0000) | v; irq_check(c); return; case 0x212: c->ie = (c->ie & 0xFFFF) | v << 16; irq_check(c); return;
 	case 0x214: c->iff &= ~(u32)v; return; case 0x216: c->iff &= ~((u32)v << 16); return;

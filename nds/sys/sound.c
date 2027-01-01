@@ -67,7 +67,7 @@ void sound_frame(void) {
 typedef struct { u32 src, len, sum, at, size, used; u8 f; } Item; static Item item[256]; static int items; static u32 fill, clock_, psg_at, noise_at, ring_at[4]; static s8 ring_of[16], ring_user[4];
 static struct { u32 at, pos, total, written; int fns, slow; u8 stream, plays; } a[16];
 static u32 sum_of(const u8 *p, u32 n) { u32 s = n, k = n > 4096 ? n / 4096 * 4 : 4; for (u32 i = 0; i + 4 <= n; i += k) s = (s << 5 | s >> 27) + R32(p + i); return s; }
-static void up(u32 to, const void *from, u32 n) { spu_memload_sq(to, (void *)from, (n + 31) & ~31u); }
+static void up(u32 to, const void *from, u32 n) { u32 *q = sq_open(0x00800000 + to); g2_ctx_t c = g2_lock(); g2_fifo_wait(); sq_fast_cpy(q, from, (n + 31) >> 5); sq_wait(); g2_unlock(c); sq_close(); }
 static int playing_at(u32 at, u32 size) { for (int i = 0; i < 16; i++) if (a[i].plays && !a[i].stream && a[i].at < at + size && a[i].at + 1 > at) return i; for (int i = 0; i < items; i++) if (item[i].at < at + size && item[i].at + item[i].size > at) for (int k = 0; k < 16; k++) if (a[k].plays && a[k].at == item[i].at) return k; return -1; }
 static u32 room_for(u32 size) {
 	size = (size + 63) & ~31u; u32 low = ring_at[3] + RING * 2 + 64; if (size > SOUND_TOP - low) return 0;

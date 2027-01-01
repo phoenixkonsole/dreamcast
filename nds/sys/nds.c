@@ -45,7 +45,7 @@ int nds_load(void) {
 	arm9.control = 0x00052078; arm9.dtcm_reg = 0x027C000A; arm9.itcm_reg = 0x20; mem_reset(); tcm_set(); gx_reset(); gpu_reset(); sound_reset(); now_base = 0; frame_no = 0;
 	if (rom_read(0, h, 512)) return -1; if (h[11] > 4u << 20 || !h[11] || h[15] > 4u << 20) return -1;
 	if (load(&arm9, h + 8) || load(&arm7, h + 12)) return -1;
-	memcpy(main_ram + 0x3FFE00, h, 0x170); u32 id = 0x00000FC2; R32(main_ram + 0x3FF800) = R32(main_ram + 0x3FF804) = R32(main_ram + 0x3FFC00) = R32(main_ram + 0x3FFC04) = id; R16(main_ram + 0x3FF850) = 0x5835; R16(main_ram + 0x3FFC10) = 0x5835; R16(main_ram + 0x3FFC40) = 1; R16(main_ram + 0x3FF808) = R16(main_ram + 0x3FFC08) = R16(b + 0x15E); R16(main_ram + 0x3FF80A) = R16(main_ram + 0x3FFC0A) = R16(b + 0x6C);
+	memcpy(main_ram + 0x3FFE00, h, 0x170); u32 id = rom_size > 8u << 20 ? 0x00000FC2 : 0x000007C2; R32(main_ram + 0x3FF800) = R32(main_ram + 0x3FF804) = R32(main_ram + 0x3FFC00) = R32(main_ram + 0x3FFC04) = id; R16(main_ram + 0x3FF850) = 0x5835; R16(main_ram + 0x3FFC10) = 0x5835; R16(main_ram + 0x3FFC40) = 1; R16(main_ram + 0x3FF808) = R16(main_ram + 0x3FFC08) = R16(b + 0x15E); R16(main_ram + 0x3FF80A) = R16(main_ram + 0x3FFC0A) = R16(b + 0x6C);
 	extern void settings_to(u8 *p); settings_to(main_ram + 0x3FFC80); disk_patch(h[10], h[11]);
 	static const u32 sp[2][3] = { { 0x03002F7C, 0x03003F80, 0x03003FC0 }, { 0x0380FD80, 0x0380FF80, 0x0380FFC0 } };
 	for (int k = 0; k < 2; k++) { Cpu *c = k ? &arm7 : &arm9; c->r[13] = sp[k][0]; c->r13[2] = sp[k][1]; c->r13[3] = sp[k][2]; u32 e = h[k ? 13 : 9]; c->r[12] = c->r[14] = e; c->thumb = e & 1; c->r[15] = e & ~1u; }
