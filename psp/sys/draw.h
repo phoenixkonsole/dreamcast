@@ -1,0 +1,31 @@
+/* Between the graphics processor of the PSP (ge.c) and the PowerVR (video.c) or the PC (tests/host.c).
+ * (c) 2026 Pascal Papara. GPL v3 or later.
+ *
+ * Corners are what the PowerVR takes. They are always in the places of the screen; a picture that becomes a texture is made smaller on its way. */
+#ifndef DRAW_H
+#define DRAW_H
+#include "psp.h"
+typedef struct { u32 flags; float x, y, z, u, v; u32 argb, more; } Corner;
+#define VERTEX 0xE0000000
+#define END 0xF0000000
+enum { L_OPAQUE, L_CUT, L_BLEND, LISTS };
+enum { T_1555, T_565, T_4444, T_PAL4, T_PAL8, T_DRAWN };     /* T_DRAWN: made by draw_to_texture() */
+enum { F_NEARER, F_ALWAYS, F_CLOSER, F_NEVER };     /* as near or nearer; always; only nearer */
+enum { B_ZERO, B_ONE, B_OTHER, B_NOT_OTHER, B_ALPHA, B_NOT_ALPHA, B_DST, B_NOT_DST };      /* as the PowerVR counts them */
+enum { E_REPLACE, E_MODULATE, E_DECAL, E_MODULATE_ALPHA };
+typedef struct { s16 tex; u8 list, depth, write, cull, clamp_u, clamp_v, smooth, src, dst, env, texalpha, offset, fog, flat, pal; u8 tile[4]; } Look;      /* tile: x0 y0 x1 y1 in 32 points, the last ones included */
+void draw_look(const Look *l);
+Corner *draw_room(int n);                           /* never NULL. Strips, the last corner of each is an END */
+void draw_done(int n);
+int draw_texture(int old, int w, int h, int format, const void *s);      /* the slot, -1: no memory. Pixels in rows, T_PAL4 two to a byte, the left one low */
+void draw_free(int t);
+void draw_palette(int from, int n, const u32 *argb); /* of 1024 entries; valid for the picture that is made now */
+void draw_fog(u32 argb);
+int draw_begin(void);                               /* an empty picture. 0: this one will not be shown, there is no time */
+void draw_show(void);
+int draw_to_texture(int old, int w, int h);         /* what was drawn becomes a texture of this size (points of the PSP). The slot */
+int draw_frame(int old, const void *at, int width, int format);      /* the 480 x 272 points at this place as a texture of 512 x 512 */
+int draw_overlay(int old, void *at, int width, int format, u32 key);      /* only those that are not key, which are set to key. -1: none */
+int plat_touched(u32 at);                           /* has the program used this part of the video memory itself? */
+extern float view_sx, view_sy, view_ox, view_oy;    /* from the PSP's 480 x 272 to the screen */
+#endif
