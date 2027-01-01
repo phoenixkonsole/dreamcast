@@ -15,6 +15,7 @@
 #include "saturn.h"
 #include "sh2jit.h"
 #include "disc.h"
+#include "cs2.h"
 #include "stub.h"
 
 SH2Interface_struct *SH2CoreList[] = { &SH2Jit, NULL };
@@ -139,11 +140,21 @@ static u8 cache[2][0x1000];
 static void snapshot(u8 **to) { memcpy(cache[to == after], MSH2->DataArray, 0x1000); for (int i = 0; i < 4; i++) memcpy(to[i], areas[i], DATA / 2); }
 static void restore(void) { memcpy(MSH2->DataArray, cache[0], 0x1000); for (int i = 0; i < 4; i++) memcpy(areas[i], before[i], DATA / 2); }
 
+/* three sectors wait at the port of the drive, and both begin at the same place */
+static block_struct sectors[3]; static partition_struct shelf; static int reads_cd, cd_from, cd_many;
+static void fill_cd(void) {
+	if (!Cs2Area) Cs2Area = calloc(1, sizeof *Cs2Area);
+	for (int i = 0; i < 3; i++) shelf.block[i] = sectors + i;
+	Cs2Area->datatranspartition = &shelf; Cs2Area->datatranstype = 0; Cs2Area->datatranssectpos = 0; Cs2Area->datanumsecttrans = 0;
+	Cs2Area->datasectstotrans = cd_many; Cs2Area->datatransoffset = cd_from; Cs2Area->cdwnum = 0;
+}
 static int differs(sh2regs_struct r, int say) {
 	SH2_struct *c = MSH2; sh2regs_struct a, b;
-	extern opcodefunc opcodes[];
+	extern opcodefunc opcodes[]; u32 left[3] = { 0 };
+	if (reads_cd) fill_cd();
 	c->regs = r; c->cycles = 0; c->NumberOfInterrupts = 0;
 	SH2Jit.Exec(c, 100000); a = c->regs; snapshot(after);
+	if (reads_cd) { left[0] = Cs2Area->datatransoffset; left[1] = Cs2Area->datanumsecttrans; left[2] = Cs2Area->cdwnum; fill_cd(); }
 	restore();
 	c->regs = r; c->cycles = 0; int steps = 0;
 	while (c->regs.PC != CODE + len * 2 - 4 && steps++ < 20000) { c->instruction = *(u16 *)(HighWram + (c->regs.PC & 0xFFFFF)); opcodes[c->instruction](c); }
@@ -152,6 +163,7 @@ static int differs(sh2regs_struct r, int say) {
 	int differ = memcmp(&a, &b, sizeof a), where = -1;
 	for (int i = 0; i < 4 && where < 0; i++) if (memcmp(after[i], areas[i], DATA / 2)) for (int j = 0; j < DATA / 2; j++) if (after[i][j] != areas[i][j]) { where = i << 20 | j; break; }
 	if (where < 0 && memcmp(cache[1], c->DataArray, 0x1000)) where = 0xC0000;
+	if (reads_cd && (left[0] != (u32)Cs2Area->datatransoffset || left[1] != Cs2Area->datanumsecttrans || left[2] != Cs2Area->cdwnum)) { differ = 1; if (say) printf("  port %lu %lu %lu\n", (long)left[0], (long)left[1], (long)left[2]); }
 	if (say) {
 		if (where >= 0) printf("  memory %x\n", where);
 		for (int i = 0; i < (int)(sizeof a / 4); i++) if (((u32 *)&a)[i] != ((u32 *)&b)[i]) printf("  %s%d: %08lx, should be %08lx\n", i < 16 ? "R" : "special ", i < 16 ? i : i - 16, (long)((u32 *)&a)[i], (long)((u32 *)&b)[i]);
@@ -282,6 +294,21 @@ static int special(void) {
 		snapshot(before);
 		if (differs(r, 0)) { restore(); bad++; printf("a loop of some at a time, %d: %08lx to %08lx, %lx of %d times %d\n", i, (long)r.R[g[0]], (long)r.R[g[1]], (long)r.R[g[3]], units, 1 << size); for (int j = 0; j < len; j++) printf(" %04x", prog[j]); printf("\n"); differs(r, 1); }
 		if (i == 5999) printf("loops that copy: %d rounds at once\n", jit_stats.copied);
+	}
+	/* the two loops of the library of SEGA that read from the drive; the second one is for memory, too: what it goes on by is in registers */
+	for (int i = 0; i < 3000 && bad < 6; i++) {
+		static const u16 one[] = { 0x6012, 0x7201, 0x2302, 0x3243, 0x8FFA, 0x7304, 0xAFFE, 9 }, two[] = { 0x7401, 0x62D2, 0x3463, 0x2E22, 0x3E5C, 0x8FF9, 0x3D7C, 0xAFFE, 9 };
+		static const u32 where[] = { 0x06020000, 0x26020000, 0x00228000, 0x25E00000, 0x25A00000, 0x05A00000 };
+		const int kind = i / 5 % 3; if (!(i % 5)) { jit_flush(); if (kind) code(two, 9); else code(one, 8); for (int k = 0; k < 3; k++) { sectors[k].size = k == 1 ? 2336 : 2048; for (int j = 0; j < 2352; j++) sectors[k].data[j] = rnd() >> 9; } }
+		const u32 to = where[in(6)] + 400 + in(0x400) * 4, rounds = in(in(3) ? 1100 : 12), port = in(40) ? 0x25818000 : 0x25890008, ram = where[in(3)] + 0x1000 + in(0x200) * 4;
+		reads_cd = 1; cd_from = in(2) ? 0 : in(500) * 4; cd_many = in(8) ? 3 : in(3);
+		r = start(0); r.PC = CODE;
+		if (!kind) { r.R[1] = port; r.R[2] = 0; r.R[4] = rounds; r.R[3] = to; }
+		else { const int mem = in(2); r.R[13] = mem ? ram : port; r.R[7] = mem ? 4 : in(20) ? 0 : 8; r.R[4] = 0; r.R[6] = rounds; r.R[14] = to; r.R[5] = in(20) ? 4 : in(3) * 4; }
+		snapshot(before);
+		if (differs(r, 0)) { restore(); bad++; printf("a loop from the drive, %d: to %08lx, %ld rounds, from %d of %d\n", i, (long)to, (long)rounds, cd_from, cd_many); differs(r, 1); }
+		reads_cd = 0;
+		if (i == 2999) printf("loops from the drive: %d rounds at once\n", jit_stats.copied);
 	}
 	if (jit_stats.copied < 500000) { printf("loops that copy: only %d rounds at once\n", jit_stats.copied); bad++; }
 	/* a loop that only counts: dt Rn; bf to it; mov #0x55,Rm; bra. All of its rounds are done at once, and have to end where they would one by one: 4 cycles each */
