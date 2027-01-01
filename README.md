@@ -49,6 +49,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [PC Engine CD](pcecd/README.md) | Emulator für CDs und HuCards der PC Engine, ohne BIOS und System Card, mit Recompiler, CD-Wechsel und Spielständen; beliebig viele Spiele auf einer Disc |
 | [Mega Drive, Mega CD und 32X](megadrive/README.md) | Emulator für Module und Discs ohne BIOS, mit Recompilern für alle vier Prozessoren und Disc-Wechsel und Spielständen im Menü; das 32X läuft mit gedrosselten Prozessoren |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
+| [Atari Jaguar](jaguar/README.md) | Emulator für Module, Programme und CDs mit Wechsel, ohne BIOS, mit Recompiler; bis zu 300 auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
 | [PureReality](purereality/README.md) | ein Tag in einem Level deines eigenen, unverschlüsselten Spiels mit der Unreal Engine 4; nur im Emulator getestet |

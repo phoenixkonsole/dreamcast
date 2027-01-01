@@ -161,6 +161,11 @@ ENTRIES = (
           "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
           "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.",
           0, "Folder of a game with the Unreal Engine 4 (its .pak files in it)", "Levels"),
+    Entry("jaguar", "Atari Jaguar", SYSTEM, "Homebrew and CDs for the Jaguar on the Dreamcast",
+          "An emulator for modules, programs and Jaguar CDs, with recompilers for all three processors. It needs no BIOS and no other "
+          "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
+          "speed, large 3D scenes do not. Games themselves do not come along.",
+          0, "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),

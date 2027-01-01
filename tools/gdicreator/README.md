@@ -25,6 +25,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
+| [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
 | [Sodium Nights](#sodium-nights) | none needed; your own PC demo of Need for Speed Underground adds city, cars and sounds |
 | [TORCS](#torcs), [Dullsville Drift, SPALTZEIT](#dullsville-drift-and-spaltzeit), [Stunt Rally](#stunt-rally), [Web browser](#web-browser), [QRX OS One](#qrx-os-one-with-your-own-programs) | none needed |
 
@@ -449,6 +450,23 @@ python tools/gdicreator/gdicreator.py FOLDER --nintendont OUTPUT --cdi --maps "T
 
 After changes: `make -C nintendont creator`.
 
+### Atari Jaguar
+
+An emulator for homebrew of the Atari Jaguar and Jaguar CD, without a BIOS. Give it a cartridge or program (`.j64`, `.jag`, `.rom`, `.bin`, `.cof`,
+`.abs`), a ZIP with them, an image of a CD (`.cue` with `REM SESSION`, or `.cdi`), or a folder. With more than one the disc starts with a list, and
+CDs can be swapped: in the menu (L + R + Start) or by opening the lid and putting in another disc.
+The same menu saves and loads states of the game, one per game: in the memory, and on the memory card when they are small enough.
+
+Many programs reach full speed, others do not. What was measured, in Flycast only, is in [jaguar/README.md](../../jaguar/README.md) (German).
+Only pass on discs with games that you may pass on.
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER_OR_FILE --jaguar OUTPUT --gdi --cdi
+python tools/gdicreator/gdicreator.py FOLDER --jaguar OUTPUT --cdi --maps "Title 1,Title 2"
+```
+
+After changes: `make -C jaguar creator`.
+
 ### Sodium Nights
 
 A street racing game made for this project: a city at night with a circuit and a drag strip, three cars, twelve nights of racing, a garage
@@ -630,6 +648,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
+| [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
 | [Sodium Nights](#sodium-nights-1) | keine nötig; deine PC-Demo von Need for Speed Underground bringt Stadt, Autos und Klänge dazu |
 | [TORCS](#torcs-1), [Dullsville Drift, SPALTZEIT](#dullsville-drift-und-spaltzeit), [Stunt Rally](#stunt-rally-1), [Webbrowser](#webbrowser), [QRX OS One](../../qrxos/README.md) | keine nötig |
 
@@ -1062,6 +1081,23 @@ python tools/gdicreator/gdicreator.py ORDNER --nintendont ZIEL --cdi --maps "Tit
 ```
 
 Nach Änderungen: `make -C nintendont creator`.
+
+### Atari Jaguar
+
+Ein Emulator für Homebrew von Atari Jaguar und Jaguar CD, ohne BIOS. Gib ihm ein Modul oder Programm (`.j64`, `.jag`, `.rom`, `.bin`, `.cof`, `.abs`),
+eine ZIP-Datei damit, das Image einer CD (`.cue` mit `REM SESSION` oder `.cdi`) oder einen Ordner. Bei mehreren beginnt die Disc mit einer Liste.
+CDs lassen sich wechseln: im Menü (L + R + Start) oder mit einer anderen Disc bei offenem Deckel.
+Dasselbe Menü sichert und lädt Spielstände, einen je Spiel: im Speicher, und auf der Memory Card, wenn sie klein genug sind.
+
+Viele Programme laufen in vollem Tempo, andere nicht. Was gemessen wurde, nur in Flycast, steht in [jaguar/README.md](../../jaguar/README.md).
+Gib nur Discs mit Spielen weiter, die du weitergeben darfst.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER_ODER_DATEI --jaguar ZIEL --gdi --cdi
+python tools/gdicreator/gdicreator.py ORDNER --jaguar ZIEL --cdi --maps "Titel 1,Titel 2"
+```
+
+Nach Änderungen: `make -C jaguar creator`.
 
 ### Sodium Nights
 

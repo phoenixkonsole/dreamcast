@@ -54,6 +54,10 @@
 - **PC Engine CD**, `pcecd/1ST_READ.BIN`: written for this project, GPL v3 or later, license `pcecd/LICENCE.TXT`, also on each disc. It holds no
   program of NEC or Hudson and no game, and has nothing to do with them: what games expect of the System Card is written anew. Its letters are the
   **Shinonome** fonts by Yasuyuki Furukawa and others and **font8x8** by Daniel Hepper, both public domain. Source code: this repository, `pcecd`.
+- **Atari Jaguar**, `jaguar/1ST_READ.BIN`: written for this project, GPL v3 or later, license `jaguar/LICENCE.TXT`, also on each disc. It uses
+  the 68000 **C68K** by Stéphane Dallongeville from Yabause (GPL v2 or later) and follows **Virtual Jaguar** (GPL v3) in details of the chips.
+  How a cartridge or CD says where it starts follows **budboot**, Copyright (c) 2026 Budfolk (MIT license).
+  It holds no program of Atari and no game, and has nothing to do with Atari. Source code: this repository, `jaguar` and `engine/yabause`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
 - **PureReality**: `purereality/` is a program of this project (GPL v3, source code: this repository, `purereality`) with music of its own (CC0)
@@ -78,7 +82,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -163,6 +167,10 @@
   enthält weder ein Programm von NEC oder Hudson noch ein Spiel und hat mit beiden nichts zu tun: Was Spiele von der System Card erwarten, ist neu
   geschrieben. Die Buchstaben sind die Schriften **Shinonome** von Yasuyuki Furukawa und anderen und **font8x8** von Daniel Hepper, beide
   gemeinfrei. Quelltext: dieses Repository, `pcecd`.
+- **Atari Jaguar**, `jaguar/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `jaguar/LICENCE.TXT`, auch auf jeder Disc.
+  Es benutzt den 68000 **C68K** von Stéphane Dallongeville aus Yabause (GPL v2 oder neuer) und folgt bei Einzelheiten der Chips **Virtual
+  Jaguar** (GPL v3). Wie ein Modul oder eine CD sagt, wo sie beginnt, folgt **budboot**, Copyright (c) 2026 Budfolk (MIT-Lizenz). Es enthält weder ein Programm von Atari noch ein Spiel und hat mit Atari nichts zu tun. Quelltext: dieses Repository,
+  `jaguar` und `engine/yabause`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
 - **PureReality**: `purereality/` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `purereality`) mit eigener Musik (CC0)
@@ -187,7 +195,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

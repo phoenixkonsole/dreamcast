@@ -36,6 +36,23 @@ GERMAN = {
     "parts are missing": "Teile fehlen",
     "{} is left out: {}.": "{} bleibt weg: {}.",
     "{}: there is no room for its music on this disc.": "{}: Für seine Musik ist auf dieser Disc kein Platz.",
+    # Atari Jaguar
+    "Homebrew and CDs for the Jaguar on the Dreamcast": "Homebrew und CDs für den Jaguar auf der Dreamcast",
+    "An emulator for modules, programs and Jaguar CDs, with recompilers for all three processors. It needs no BIOS and no other "
+    "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
+    "speed, large 3D scenes do not. Games themselves do not come along.":
+        "Ein Emulator für Module, Programme und CDs des Jaguar, mit Recompilern für alle drei Prozessoren. Er braucht kein BIOS und auch "
+        "sonst kein Programm von Atari. Mehrere auf einer Disc beginnen mit einem Menü, und CDs lassen sich im laufenden Spiel wechseln. "
+        "Viele kleine Programme erreichen volles Tempo, große 3D-Szenen nicht. Spiele sind nicht dabei.",
+    "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi":
+        "Ordner mit deinen Dateien für den Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs als .cue oder .cdi",
+    "Nothing for the Jaguar was found here. It can be a file ending in J64, JAG, ROM, BIN, COF or ABS, a CD as CUE or CDI, a ZIP file, or a folder with such files.":
+        "Hier wurde nichts für den Jaguar gefunden. Möglich sind Dateien mit der Endung J64, JAG, ROM, BIN, COF oder ABS, eine CD als CUE oder CDI, eine ZIP-Datei oder ein Ordner damit.",
+    "Jaguar CD: {}": "Jaguar-CD: {}",
+    "Jaguar program: {}": "Jaguar-Programm: {}",
+    "{} has no second session. An image of a Jaguar CD must be CUE with sessions, or CDI.":
+        "{} hat keine zweite Sitzung. Das Image einer Jaguar-CD muss CUE mit Sitzungen oder CDI sein.",
+    "{} is not the image of a Jaguar CD.": "{} ist kein Image einer Jaguar-CD.",
     # Nintendon't
     "Homebrew for the N64 on the Dreamcast": "Homebrew für das N64 auf der Dreamcast",
     "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
