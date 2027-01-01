@@ -44,7 +44,17 @@ Ist die Konsole zu langsam, lässt sie Bilder aus. Reicht das nicht, läuft das 
 
 ## Stand
 
-@TABELLE@
+Gemessen in Flycast, je Programm die ersten 35 Sekunden, im Durchschnitt samt Start und Laden. Geprüft mit 72 Spielen aus dem Handel und 18 freien
+Programmen: **Alle starten, keines stürzt ab oder bleibt hängen.**
+
+| Tempo | Spiele | freie Programme |
+|---|---|---|
+| voll, mit ausgelassenen Bildern | 36 | 9 |
+| zwei Drittel und mehr | 18 | 4 |
+| 40 % und mehr | 11 | 3 |
+| darunter, nicht spielbar | 7 | 2 |
+
+Die meisten freien Programme, die Dateien von einer SD-Karte lesen wollen, melden nur, dass keine da ist.
 
 Auf einer **echten Konsole ist nichts davon getestet**. Flycast rechnet den Cache kaum mit, eine echte Dreamcast kann langsamer sein. Gemessen ist
 der Anfang der Spiele bis in die Menüs, mit wenigen festen Tastendrücken; kein Spiel wurde durchgespielt. Den Klang hat noch niemand mit den Ohren geprüft.
