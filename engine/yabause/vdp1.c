@@ -560,7 +560,7 @@ void FASTCALL Sh2Vdp1WriteLong(SH2_struct *sh, u32 addr, UNUSED u32 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int vdp1_spins;      /* this program has lists that jump to themselves: from then on they are looked through before they are drawn */
+int vdp1_spins;      /* this program has lists that jump to themselves: from then on they are looked through before they are drawn */
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs, u8* back_framebuffer)
 {
    u16 command = T1ReadWord(ram, regs->addr);
