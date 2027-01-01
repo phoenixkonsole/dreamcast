@@ -308,14 +308,16 @@ static Show *burst(const char *n, const float *p, const float *look_, float far,
 }
 
 /* ------------------------------------------------------------------ hits */
+static const ThingRec *mark_thing_(int i); static int spot_of(const ThingRec *t), mark_place(int i, float *p, float *r), mark_strike(const float *p, float far, int hard), flies(void); static void mark_hit(int i, int hard), begin_boss(void), soar(Body *b, uint32_t hit, float jx, float jy);        /* boss.h */
 static void vanish(const ThingRec *t) { for (uint32_t k = t->first; k < t->first + t->parts; k++) things.since[k] = GONE; }
 static int gone(const ThingRec *t) { return !t->parts || things.since[t->first] == GONE; }
 static float number_in(const ThingRec *t, int at) { uint32_t u = (uint32_t)t->data[at] << 24 | t->data[at + 1] << 16 | t->data[at + 2] << 8 | t->data[at + 3]; float f; memcpy(&f, &u, 4); return f; }
 static int short_in(const ThingRec *t, int at) { return (int16_t)(t->data[at] << 8 | t->data[at + 1]); }
-static int enemy(const ThingRec *t) { return t->list == 0x15 && t->parts && (things.part[t->first].way == PAWN || !t->kind); }
+static int enemy(const ThingRec *t) { return spot_of(t) >= 0 || (t->list == 0x15 && t->parts && (things.part[t->first].way == PAWN || !t->kind)); }
 
 /* 0: it is not to be hit now */
 static int place_of(const ThingRec *t, float *p, float *r) {
+    if (spot_of(t) >= 0) return mark_place(spot_of(t), p, r);
     const PartRec *q = &things.part[t->first];
     if (gone(t)) return 0;
     if (q->way == PAWN) {
@@ -388,6 +390,7 @@ static int tough(const ThingRec *t) { return t->kind ? t->data[1] == 2 || t->dat
 
 /* it can do nothing for a while */
 static void stun(const ThingRec *t, int ticks_) {
+    if (spot_of(t) >= 0) return;
     Harm *h = harm ? &harm[t - things.r] : NULL; float p[3], r;
     if (!h || !enemy(t) || !place_of(t, p, &r)) return;
     if (!h->stun && things.part[t->first].way != PAWN) {        /* one that flies falls to the ground */
@@ -398,6 +401,7 @@ static void stun(const ThingRec *t, int ticks_) {
 }
 
 static void hit_it(const ThingRec *t, int hard) {
+    if (spot_of(t) >= 0) { mark_hit(spot_of(t), hard); return; }
     float p[3], r; if (!place_of(t, p, &r)) return;
     if (enemy(t)) {
         if (harm) {
@@ -430,7 +434,7 @@ static int strike(const float *p, float far, int hard) {
         if (!hard && enemy(t)) stun(t, 180); else hit_it(t, hard);
         n++;
     }
-    return n;
+    return n + mark_strike(p, far, hard ? hard : 1);
 }
 
 /* the nearest that can be hit, before the figure. far: how far the search goes, to the edge of what is found; flat: how far up and down, then far counts along the ground; wide: cosine */
@@ -444,6 +448,12 @@ static const ThingRec *prey(const Body *b, float far, float flat, float wide, fl
         if (flat > 0) d[1] = 0;
         float l = sqrtf(dot3(d, d));
         if (l < far + r && l < least && dot3(d, b->look) > wide * l) { least = l; best = t; memcpy(at, q, 12); }
+    }
+    for (int i = 0; i < 8; i++) {                       /* a boss */
+        float q[3], r; if (!mark_place(i, q, &r)) continue;
+        float d[3] = { q[0] - b->p[0], q[1] - b->p[1] - 5, q[2] - b->p[2] }; if (d[1] > 60 || (flat > 0 && fabsf(d[1]) > flat + r)) continue;
+        if (flat > 0) d[1] = 0;
+        float l = sqrtf(dot3(d, d)); if (l < far + r && l < least && dot3(d, b->look) > wide * l) { least = l; best = mark_thing_(i); memcpy(at, q, 12); }
     }
     return best;
 }
@@ -473,17 +483,19 @@ static void anew(void) {
     for (uint32_t i = 0; i < things.parts; i++) things.since[i] = -1;
     for (uint32_t i = 0; i < live.count; i++) live.w[i].ticks = -1;
     if (harm) memset(harm, 0, things.count * sizeof *harm);
+    begin_boss();
     team.score = team.hits = team.gauge = team.check = team.clock = team.drain = team.won = team.gift_ticks = 0; memset(team.level, 0, sizeof team.level); memset(team.own, 0, sizeof team.own); memset(team.took, 0, sizeof team.took);
 }
 
 static void lost_(void) {
+    if (team.won) return;
     float p[3], l[3];
     if (--team.lives < 0) {
         anew(); team.lives = 3;
         memcpy(team.back, team.begin, 12); memcpy(team.back_look, team.begin_look, 12);
     }
     memcpy(p, team.back, 12); memcpy(l, team.back_look, 12);
-    place_team(p, l); team.rings = 0; team.barrier = 0; team.fast = team.sure = 0; team.safe = 120; play_sound(S_HURT, NULL); speak(team.who, V_LOST);
+    begin_boss(); place_team(p, l); team.rings = 0; team.barrier = 0; team.fast = team.sure = 0; team.safe = 120; play_sound(S_HURT, NULL); speak(team.who, V_LOST);
 }
 
 static void hurt(const float *from) {
@@ -677,6 +689,7 @@ static void touch(Body *b) {
             else if (kind == 0x18) { float o[3] = { c[0] - q[0], 0, c[2] - q[2] }; one_long(o); float in = dot3(b->v, o); if (in < 0) add(b->v, o, -in); add(b->p, o, fmaxf(r + 5 - dist, 0) * .5f); }
         }
     }
+    if (curled && !b->ground && b->state != DUNK && mark_strike(c, team.who ? 6 : 8, hard)) { b->v[0] *= -.4f; b->v[2] *= -.4f; b->v[1] = 1.6f; b->state = AIR; team.jumped = 1; team.used = 0; b->act = I_BALL; }
     for (int i = 0; i < 32; i++) if (loose[i].life && loose[i].life < 150 && apart(loose[i].p, c) < 10) { start(rules.sprays - 1, loose[i].p, 0); loose[i].life = 0; more_rings(1); points(10); play_sound(S_RING, NULL); }
 }
 
@@ -863,7 +876,8 @@ static void blast(Body *b) {
     }
     for (int i = 0; i < 3; i++) { memcpy(team.b[i].p, c, 12); memcpy(team.b[i].look, team.blast_look, 12); }
     b = &team.b[team.who]; b->state = b->ground ? RUNNING : AIR; b->act = b->ground ? I_IDLE : I_FALL; b->ticks = 0;
-    team.blast = 0; team.drain = team.drains = BLAST_DRAIN; team.safe = 60;
+    mark_strike(m, BLAST_FAR, 30);
+    team.blast = 0; team.drain = team.drains = BLAST_DRAIN; if (team.safe < 60) team.safe = 60;
 }
 
 /* columns of wind: they turn enemies over, and open what is closed; as wide and high and for as long as in the game */
@@ -927,6 +941,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
     if (hit & CONT_Z && team.gauge >= 100 && !team.drain && !team.blast && !team.way && !team.cannon && b->state != HURT) { team.blast = 0; blast(b); return; }
     if (team.blast) { blast(b); return; }
     if (hit & (CONT_B | CONT_Y) && !team.way && !team.cannon) { lead((team.who + (hit & CONT_Y ? 1 : 2)) % 3); b = &team.b[team.who]; n = rules.n[team.who]; start(8, b->p, 0); }
+    if (flies()) { if (team.safe) team.safe--; if (team.up_) team.up_--; soar(b, hit, jx, -jy); return; }
     if (team.safe) team.safe--;
     if (team.sure) team.sure--;
     if (team.fast) team.fast--;
@@ -1306,6 +1321,8 @@ static void team_file(char *to, const char *kind) { if (team_no) sprintf(to, "TE
 
 static void close_team(void) { if (rules.file) { unload_bank(&team_bank); free(rules.file); memset(&rules, 0, sizeof rules); } }       /* the title needs the room */
 
+#include "boss.h"
+
 static void open_team(void) {
     uint32_t size, *h; char n[16];
     if (team_there != team_no) { close_team(); team_there = team_no; }
@@ -1356,5 +1373,5 @@ static void close_play(void) {                          /* another level */
 /* the game begins here */
 static void start_team(const float *p, float yaw_) {
     team.on = 1; team.won = team.clock = 0; memcpy(team.begin, p, 12); team.begin_look[0] = fsin(yaw_); team.begin_look[1] = 0; team.begin_look[2] = fcos(yaw_);
-    place_team(p, team.begin_look); who = team.b[team.who].p;
+    place_team(p, team.begin_look); who = team.b[team.who].p; begin_boss();
 }

@@ -145,7 +145,7 @@ static int held_arm(int who_, const Body *b, int side) {
 static void team_call(int i) { speak(i, heard[MORE_SAID + 3 * (V_TEAM - V_HURT) + i].h == SFXHND_INVALID ? V_ATTACK : V_TEAM); }
 
 static int hit_all(const float *m, int hard) {
-    int n = 0;
+    int n = mark_strike(m, BLAST_FAR, hard);
     for (uint32_t i = 0; i < things.count; i++) { const ThingRec *e = &things.r[i]; float q[3], l; if (enemy(e) && place_of(e, q, &l) && apart(q, m) < BLAST_FAR) { hit_it(e, hard); n += gone(e); } }
     return n;
 }
@@ -183,7 +183,7 @@ static void other_blast(Body *b) {
     if (t < end) return;
     for (int i = 0; i < 3; i++) memcpy(team.b[i].look, team.blast_look, 12);
     b = &team.b[team.who]; b->state = b->ground ? RUNNING : AIR; b->act = b->ground ? I_IDLE : I_FALL; b->ticks = 0;
-    team.blast = 0; team.safe = 60; team.drain = team.drains = team_no == 2 ? 1020 : 600;
+    team.blast = 0; if (team.safe < 60) team.safe = 60; team.drain = team.drains = team_no == 2 ? 1020 : 600;
     if (team_no == 1) team.still = 600;
     if (team_no == 2) { team.fast = 900; team.sure = team.safe = 1260; team.barrier = 1; for (int i = 0; i < 3; i++) better(i); play_sound(S_BARRIER, NULL); }
 }

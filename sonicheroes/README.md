@@ -5,7 +5,7 @@ Dreamcast passen: Dreiecke in Reihen, Ecken mit 16 Bit, Bilder mit VQ und kleine
 
 **Das ist ein Konverter mit einem Viewer, kein vollständiger Port.** Im Viewer kann man durch ein Level fliegen oder mit Sonic, Tails und Knuckles hindurchlaufen:
 Titelbild, Levelname, Anzeige, Pause und Ergebnis, Ringe sammeln, Kisten und Käfige öffnen, Gegner treffen und getroffen werden, mit Punkten, Leben, Kontrollpunkten,
-Teamangriff, Tönen und Stimmen. Das ist eigener Code nach den Werten des Originals. Mit einer Vollversion gibt es dazu die Auswahl von Team und Level und die Zwischenfilme; Bossgegner gibt es nicht.
+Teamangriff, Tönen und Stimmen. Das ist eigener Code nach den Werten des Originals. Mit einer Vollversion gibt es dazu die Auswahl von Team und Level und die Zwischenfilme, die vom Spiel gezeichneten Szenen und Bossgegner.
 
 ```sh
 python sonicheroes/tools/convert.py /ordner/heroes_trial.exe ZIEL            # die Demo, so wie sie heruntergeladen wurde
@@ -106,11 +106,18 @@ Bewusst oder noch anders:
 
 - Nach Augenmaß eingestellt, nicht gelesen: das Funkeln beim Einsammeln, wie Käfige zerfallen, und der Ruf an der Kante: Im Original ruft, wer dort stehen bleibt und schwankt.
 - **Filme und Auswahl** hat die Demo nicht. Geprüft sind sie mit einem selbst gemachten Film und einem nachgestellten Spielordner mit zwei Teams und zwei Leveln, nicht mit denen des
-  Spiels. Die Auswahl sieht anders aus als im Original. Filme haben 256 x 256 Punkte und 15 Bilder in der Sekunde; Szenen, die das Spiel selbst zeichnet, fehlen.
-- **Andere Teams** laufen mit ihren Werten, Stimmen und Bewegungen, aber mit den Gegenständen und Kameras des ersten Teams, denselben Bildern in der Anzeige und denselben drei Angriffen.
-- **Stimmen** zu Treffern, Stufen, Noten und beim Warten liegen in einer Datei, die der Demo fehlt (`SH_VOICE_E.afs`). Der Konverter liest sie nicht.
+  Spiels. Die Auswahl sieht anders aus als im Original. Filme haben 256 x 256 Punkte und 15 Bilder in der Sekunde.
+- **Andere Teams** haben eigene Gegenstände, Kameras, Startplätze, Anzeigebilder und Angriffe. Aufbau und Werte stammen aus dem Programm. Ihre Modelle fehlen der Demo; geprüft ist das mit
+  umbenannten Figuren des ersten Teams.
+- **Stimmen** zu Treffern, Stufen, Noten und beim Warten liegen in `SH_VOICE_x.afs`, die der Demo fehlt. Welche Nummer wann spricht, steht im Programm. Geprüft ist das Lesen mit einer selbst gemachten
+  Datei; gehört hat die echten Stimmen hier noch niemand.
+- **Szenen**, die das Spiel selbst zeichnet (`eventNNNN_sceanNN.one`), laufen mit Kamera, Figuren, Mimik, Stimmen und Untertiteln. Auch sie fehlen der Demo; geprüft ist das mit selbst
+  zusammengestellten Szenen. Das eigene Licht einer Szene und japanische oder koreanische Schrift fehlen, die Bewegung der Lippen ist geschätzt.
 - **Schienen** kommen in der Demo nicht vor. Sie sind nach dem Programm gebaut, aber nur mit einer erfundenen Schiene geprüft.
-- **Bossgegner:** Die Demo enthält keinen einzigen, weder Modelle noch Bewegungen. Ohne Vorlage lassen sie sich nicht nachbauen.
+- **Bossgegner** sind nachgebaut, nicht übernommen. Aus dem Programm stammen: wer wo wartet, wie viel Energie er und seine Teile haben, in welcher Folge er etwas tut und welche Bewegung dazu gehört.
+  Wege, Trefferflächen, Schusstempo und Schadenshöhe sind vereinfacht. Die Modelle der Teile (Kanonen, Flügel, Schilde) bewegen sich nicht einzeln, und die Energieanzeige ist eigene Gestaltung.
+  In den Kämpfen gegen ein anderes Team nutzen die Gegner nur einfache Angriffe; im Ansturm muss man alle Gegner besiegen, die das Level enthält. Die Demo hat keinen einzigen Boss: geprüft ist nur
+  der Ablauf, mit einem gewöhnlichen Gegner als Ersatz.
 - Auf dem Titelbild steht "Press Enter key", weil es ein Bild der PC-Version ist.
 - Bilder haben die Größe des Originals, höchstens 256 Punkte (vier der 84 Bilder im Level haben im Original 512); Farben und Ecken sind gerundet. `--limit 128` spart Speicher.
 - Die Musik springt bis zu 2 Sekunden später zurück als im Original, an einer leisen Stelle; zu hören ist dieselbe Folge.
@@ -130,10 +137,12 @@ Bewusst oder noch anders:
 | `*_anm.one`, `*.anm`, `*.dma` | Bewegungen | ja |
 | `advertise/*`, `game_disp*.one`, `resulta_disp*.one`, `stgtitle/*`, `font/*` | Titel, Anzeige, Pause, Ergebnis, Levelname | was der Viewer zeigt |
 | `sNN_db.bin`, `_pb`, `_p1` | was wo im Level steht | Platz und Werte ja; gezeigt werden die Arten aus `s01` |
-| `sNN_cam.bin` | Bereiche der Kamera | ja, für das erste Team; neun Arten der Führung, die übrigen folgen dem Team |
+| `sNN_cam.bin` | Bereiche der Kamera | ja, für alle Teams; neun Arten der Führung, die übrigen folgen dem Team |
 | `se_*_tbl.bin` | welcher Ton wozu | die 43 Töne und je Team 30 Stimmen, die der Viewer braucht |
+| `SH_VOICE_x.afs` | weitere Stimmen | 21 Anlässe je Figur; in der Demo nicht enthalten |
+| `eventNNNN_sceanNN.one`, `.scr`, `*.tmb` | gezeichnete Szenen, ihr Ablauf, Kamerafahrten | ja; in der Demo nicht enthalten, siehe oben |
 | `movie/*.sfd` | Filme | ja, über FFmpeg |
-| `*.exe` | Programm des Spiels | nur die sechs Tabellen; wird nie gestartet |
+| `*.exe` | Programm des Spiels | nur Tabellen (Werte, Stimmen, Reihenfolge, Startplätze, Texte und Ablauf der Szenen); wird nie gestartet |
 | `sNN_light.bin` | Licht | ja |
 | `textures/eff_shadow.txd` | Schatten | ja |
 | `cmn_ptcl.bin`, `sNN_ptcl.bin`, `textures/cmn_effect.txd`, `textures/ef_uv00.txd` | Funken und Spritzer | die Arten in `s01` und alle für Treffer |

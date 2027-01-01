@@ -50,14 +50,6 @@ static int tell(const char *s, int *wide) {
     return n;
 }
 
-static int fits_in(const char *n, int pictures) {       /* is there room for this file? */
-    char path[24]; uint32_t h[16]; snprintf(path, sizeof path, "/cd/%s", n);
-    file_t f = fs_open(path, O_RDONLY); if (f < 0) return 0;
-    uint32_t size = fs_total(f); int ok = !pictures || (fs_read(f, h, 64) == 64 && h[11] < pvr_mem_available()); fs_close(f);
-    void *p = ok ? malloc(size + (pictures ? 400 << 10 : 0)) : NULL; free(p);
-    return p != NULL;
-}
-
 /* plays a scene in the level that is there; 0: it is missing, or too large */
 static int act(const char *n) {
     static const LampRec day = { { .42f, .44f, .47f }, { .85f, .85f, .82f }, { -.34f, -.87f, -.34f } };

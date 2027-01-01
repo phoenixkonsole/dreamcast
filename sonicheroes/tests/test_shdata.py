@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, film, motion, objects, play, rows, rw, screens, sound, story, ways  # noqa: E402
+from shdata import archive, bank, collision, convert, event, film, motion, objects, play, rows, rw, screens, sound, story, ways  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -718,10 +718,10 @@ def test_real_team(files):
 @real
 def test_real_ways(files):
     cams = ways.cameras(files.read("s01_cam.bin"))
-    assert len(cams) == 316
+    assert sum(not c[6] or c[6] & 1 for c in cams) == 316 and len(cams) == 373          # those of the first team, and of all
     data, note = convert.led(files, "s01")
-    assert not note and data[:4] == b"SHW1" and struct.unpack_from("<3I", data, 4)[:2] == (316, 15)
-    first, points, length, _ = struct.unpack_from("<2I2f", data, 16 + 316 * 132)
+    assert not note and data[:4] == b"SHW1" and struct.unpack_from("<3I", data, 4)[:2] == (373, 15)
+    first, points, length, _ = struct.unpack_from("<2I2f", data, 16 + 373 * 132)
     assert first == 0 and points > 10 and 200 < length < 5000
 
 
@@ -731,7 +731,8 @@ def test_real_sounds_of_the_team(files):
     count, size = struct.unpack_from("<2I", data, 4)
     heads = [struct.unpack_from("<I2HB", data, 16 + 16 * i) for i in range(count)]
     assert all(500 < n <= 65534 and 4000 < rate <= 44100 and loud for _, n, rate, loud in heads[:len(sound.PICKED)])
-    assert count == len(sound.PICKED) + 30 and len(data) == 16 + 16 * count + size and size < 700 << 10                 # sound memory has 2 MB
+    assert count == len(sound.PICKED) + 30 + 3 * len(sound.SAID) and not any(n for _, n, _, _ in heads[-3 * len(sound.SAID):])      # the demo has no file of voices
+    assert len(data) == 16 + 16 * count + size and size < 700 << 10                 # sound memory has 2 MB
 
 
 @real
@@ -741,7 +742,7 @@ def test_real_voices(files):
     assert len(teams) == 4 and len(set(sum(teams, []))) == 120
     data = sound.pick(files.read, set(files.names()), spoken=numbers)
     count, size = struct.unpack_from("<2I", data, 4)
-    assert all(struct.unpack_from("<I2HB", data, 16 + 16 * i)[1] > 500 for i in range(count)) and size < 1 << 20
+    assert all(struct.unpack_from("<I2HB", data, 16 + 16 * i)[1] > 500 for i in range(len(sound.PICKED) + 30)) and size < 1 << 20
 
 
 @real
@@ -764,3 +765,82 @@ def test_real_screens(files):
             pic, n, first = struct.unpack_from("<2HI", data, at + 40 * scenes + 16 * labels + 8 * things + 8 * i)
             assert (pic < pics or pic == 0xffff) and first + n <= corners
         assert size < 3 << 20
+
+
+def ninja(ticks, eye, goal, roll, angle):
+    """a camera ride as in the game: four lists, then where they are"""
+    lists = [struct.pack(f"<{len(k) * 4}I", *[x for t, *p in k for x in (t, *struct.unpack("<3I", struct.pack("<3f", *p)))]) for k in (eye, goal)]
+    lists += [b"".join(struct.pack("<2i", *r) for r in k) for k in (roll, angle)]
+    at, places = 12, []
+    for x in lists:
+        places.append(at)
+        at += len(x)
+    return struct.pack("<2I2H", at, ticks, 0x189, 4) + b"".join(lists) + struct.pack("<8I", *places, *map(len, (eye, goal, roll, angle)))
+
+
+def test_camera_ride():
+    line = [(t, t * .5, 3., -t) for t in range(0, 60)] + [(t, 29.5, 3., -59. + t) for t in range(60, 101)]
+    ticks, (eye, goal, roll, angle) = event.ride(ninja(101, line, [(0, 1, 2, 3)], [(0, 65000), (50, 200)], [(0, 9909), (50, 9909), (100, 9909)]))
+    assert ticks == 101 and len(eye) < 6 and np.allclose([np.interp(t, eye[:, 0], eye[:, 1]) for t in (10, 59, 90)], [5, 29.5, 29.5], atol=.05)
+    assert goal.tolist() == [[0, 1, 2, 3]] and roll[:, 1].tolist() == [65000, 65736] and angle[:, :2].tolist() == [[0, 9909], [100, 9909]]
+    good = ninja(5, [(0, 0, 0, 0)], [(0, 1, 2, 3)], [(0, 0)], [(0, 0)])
+    for broken in (good[:-4], b"\xff" * 12 + good[12:]):
+        with pytest.raises((ValueError, struct.error)):
+            event.ride(broken)
+
+
+def made_up_program(language_tables):
+    """a program with the plan of the scenes, where their voices begin, and the texts"""
+    base, text, out = 0x401000, {}, bytearray(64)
+    def put(b):
+        at = len(out)
+        out.extend(b + bytes(-len(b) % 4))
+        return base + at
+    plans = [(t, 100 * t + n, 2 + n, n & 1) for t in range(3) for n in range(1, 7)]
+    events = [e for _, e, _, _ in plans]
+    for s in language_tables:
+        text[s] = [(e, k, put(f"{s} {e} {k}".encode() + b"\0")) for e in [0, *events] for k in range(3)]
+    put(struct.pack("<72i", *[x for r in plans for x in r]) + b"\xff" * 16)
+    put(struct.pack("<38I", *[x for i, e in enumerate([0, *events]) for x in (e, 100 + 7 * i)]) + bytes(8))
+    for s in language_tables:
+        put(struct.pack(f"<{3 * len(text[s])}I", *[x for r in text[s] for x in r]) + b"\xff" * 8 + bytes(4))
+    first = put(b"SNG_EV10.adx\0")
+    put(struct.pack("<4I", 0, first, put(b"SNG_STG03.adx\0"), 0))
+    pe = bytearray(0x200)
+    pe[:2] = b"MZ"
+    struct.pack_into("<I", pe, 60, 0x80)
+    pe[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", pe, 0x86, 1)
+    struct.pack_into("<H", pe, 0x94, 0xe0)
+    struct.pack_into("<I", pe, 0x80 + 52, 0x400000)
+    struct.pack_into("<4I", pe, 0x80 + 24 + 0xe0 + 8, len(out), 0x1000, len(out), 0x200)
+    return bytes(pe) + bytes(out), plans
+
+
+def test_scenes_in_the_program():
+    program, plans = made_up_program("efgijks")
+    assert event.plan(program) == plans and event.plan(b"") == [] and event.texts(b"abc") == {}
+    assert event.texts(program, "g")[101, 2] == b"g 101 2" and event.texts(program, "s")[0, 0] == b"s 0 0"
+    assert event.texts(made_up_program("e")[0], "g")[101, 2] == b"e 101 2"
+    assert event.first_voices(program, {e for _, e, _, _ in plans})[101] == 149 and event.first_voices(program, set()) == {}
+    assert event.songs(program) == [None, "sng_ev10.adx", "sng_stg03.adx"] and event.songs(b"") == []
+
+
+def test_script_of_a_scene():
+    d = bytearray(45444)
+    struct.pack_into("<3f", d, 0, 1, 2, 3)
+    struct.pack_into("<5h", d, 0x150 + 32, 0, 30, 5, 7, 90)
+    struct.pack_into("<5h", d, 0x150, 1, 5, 3, 2, 0)
+    struct.pack_into("<10h", d, 0x2150 + 2560 * 2, 1, 0, 4, 1, -1, 1, 0, 8, 2, 3)
+    assert event.script(bytes(d)) == ((1, 2, 3), [[1, 5, 3, 2, 0], [0, 30, 5, 7, 90]], [(0, 4, 2, 1, -1), (0, 8, 2, 2, 3)])
+    with pytest.raises(ValueError):
+        event.script(bytes(100))
+    assert event.found({"event0102_scean00.one", "event0102_scean01.one", "x/event0003_scean00.one", "event0102.txd"}) == {
+        102: {0: "event0102_scean00.one", 1: "event0102_scean01.one"}, 3: {0: "x/event0003_scean00.one"}}
+    assert [event._role(n) for n in ("SONIC.DFF", "E_ROUGE_HEAD.DFF", "TAILS_MABUTA01.DFF", "AMY_CHEEK.DMA", "ROCK.DFF")] == [(0, "body"), (5, "head"), (2, "lid"), (6, "cheek"), (-1, "other")]
+
+
+def test_bosses_are_told():
+    told = story.write([], ["s01", "s20"], set(), [0], {}, {"S20": "BS_EGGHA", "S26": "BS_KINGP"})[0].decode().split("\n")
+    assert "boss S20 BS_EGGHA" in told and not any("S26" in x for x in told)          # only for levels that are there
+    assert sorted(n for v in story.BOSSES.values() for n in v) == ["S20", "S23", "S26", "S27", "S28"]

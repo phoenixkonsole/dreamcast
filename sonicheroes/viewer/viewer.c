@@ -66,7 +66,7 @@ static Point point[4096] __attribute__((aligned(32)));
 static matrix_t view __attribute__((aligned(32))), place_ __attribute__((aligned(32)));
 static const float *who;                                 /* whom the enemies see: the eye, or the figure */
 static float now_;                                      /* seconds since the start */
-static float near_ = 8, eye[3], right[3], up[3], ahead[3], range = FAR, edge[2], zoom = 420;
+static float near_ = 8, eye[3], right[3], up[3], ahead[3], range = FAR, edge[2], zoom = 500;     /* the game: 520 across, 480 up and down */
 static int corners, lost, solid_ground, most = MOST;    /* most: so many corners may be there after what is drawn now */
 static pvr_poly_hdr_t plain[2] __attribute__((aligned(32))), text_head[LINES] __attribute__((aligned(32)));
 static pvr_ptr_t text_memory[LINES]; static char text_now[LINES][44];
@@ -97,6 +97,14 @@ static void *load(const char *n, uint32_t *size, int must) {
     }
     fs_close(f);
     return p;
+}
+
+static int fits_in(const char *n, int pictures) {       /* is there room for this file? */
+    char path[24]; uint32_t h[16]; snprintf(path, sizeof path, "/cd/%s", n);
+    file_t f = fs_open(path, O_RDONLY); if (f < 0) return 0;
+    uint32_t size = fs_total(f); int ok = !pictures || (fs_read(f, h, 64) == 64 && h[11] < pvr_mem_available()); fs_close(f);
+    void *p = ok ? malloc(size + (pictures ? 400 << 10 : 0)) : NULL; free(p);
+    return p != NULL;
 }
 
 static void forget_skins(void) {                        /* their models go */
@@ -195,7 +203,7 @@ static void open_bank(Bank *b, const char *n) {
 static inline void header(const pvr_poly_hdr_t *h);
 #include "screens.h"
 static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n), open_harm(void); static void close_play(void);       /* play.h */
-static void act_in(const char *level);
+static void act_in(const char *level); static void open_boss(int level), close_boss(void); static int is_level(const char *n);
 
 static void open_file(const char *n) {
     uint32_t size, *h;
@@ -241,7 +249,7 @@ static void open_file(const char *n) {
         open_kept();
     }
     if (things.count) {
-        open_team(); open_sounds();
+        open_team(); open_sounds(); open_boss(is_level(n) ? atoi(n + 1) : 0);
         strcpy(dot, ".SHD"); open_screens(&stage_, other);
         static int over_for; char n3[12] = "PLAY.SHD"; if (team_no) sprintf(n3, "PLAY%d.SHD", team_no);      /* their faces */
         if (over_.file && over_for != team_no) close_screens(&over_);
@@ -1034,7 +1042,7 @@ static void go_on(int n, uint32_t held, uint32_t hit, float jx, float jy) {
     }
     for (int j = n; j > 0; j--) {
         ticks++;
-        shots(); scattered(); if (!stands) recover(1);
+        shots(); scattered(); if (!stands) { recover(1); boss_tick(); }
         for (int i = 0; i < sparks;) {
             Jet *k = &live.jet[spark[i].jet];
             if (k->on && fly(&spark[i], k->s)) i++; else { k->alive--; spark[i] = spark[--sparks]; }
@@ -1275,8 +1283,8 @@ static void frame(int one, int motion, float since, int help) {
             for (uint32_t i = 0; i < bank.meshes; i++) if (visible(&bank.mesh[i])) draw_mesh(&bank, &bank.mesh[i], list, &how);
             TAKES(1); draw_things(list); TAKES(2);
             most = MOST;
-            if (rules.file && things.count) { if (team.on) draw_team(list); TAKES(3); draw_hits(list); TAKES(4); }
-            if (list == 2) { draw_sparks(); if (team.on) draw_gift(); }
+            if (rules.file && things.count) { if (team.on) draw_team(list); draw_boss(list); TAKES(3); draw_hits(list); TAKES(4); }
+            if (list == 2) { draw_sparks(); if (team.on) { draw_gift(); draw_bar(); } }
         }
         if (list == 2 && (menu.mode || (team.on && over_.file))) draw_menu();
         if (list == 2 && help && !(team.on && over_.file)) {
@@ -1353,7 +1361,7 @@ static void find(void) {
 static int has_level(const char *n) { for (int i = 0; i < names; i++) if (is_level(name[i]) && !strncmp(name[i], n, 3)) return 1; return 0; }
 
 /* what was loaded for playing goes */
-static void put_away(void) { team.on = 0; who = eye; unload(); close_team(); close_screens(&over_); close_screens(&stage_); }
+static void put_away(void) { close_boss(); team.on = 0; who = eye; unload(); close_team(); close_screens(&over_); close_screens(&stage_); }
 
 /* the films that come now, then the next level: it is in now; 0: the story is over */
 static int go_on_telling(void) {
@@ -1457,12 +1465,13 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
         int k = 0;
         if (sscanf(p, " at %f %f %f %f %f%n", at, at + 1, at + 2, yaw, &w, &k) == 5) { p += k; team.on = 0; *hit = CONT_Y; team.who = w; team.safe = 0; return 1; }
         if (sscanf(p, " hold %lx %f %f %d%n", &b, &x, &y, &left, &k) == 4) { p += k; break; }
-        if (sscanf(p, " gauge %d%n", &team.gauge, &k) == 1 && k) { p += k; continue; }
+        if (sscanf(p, " gauge %d%n", &team.gauge, &k) == 1 && k) { p += k; team.drain = 0; continue; }
         if (sscanf(p, " menu %d%n", &k2, &k) == 1 && k) { p += k; set_menu(k2); continue; }
         if (sscanf(p, " go %d%n", &k2, &k) == 1 && k) { p += k; wanted_go = k2; wait = 2; return 1; }
         int told = sscanf(p, " tell %d%n", &k2, &k) == 1 && k;                     /* with the scenes in it */
         if (told || (sscanf(p, " team %d%n", &k2, &k) == 1 && k)) { p += k; tale.team = k2; tale.single = !told; for (tale.at = 0; tale.at < tale.n[k2] && tale.row[k2][tale.at][0] != 'S'; tale.at++); wanted_go = BEGIN_LEVEL; wait = 2; return 1; }      /* its first level */
         if (!strncmp(p + strspn(p, " \n"), "win", 3)) { p += strspn(p, " \n") + 3; team.won = 1; continue; }
+        if (sscanf(p, " boss %d%n", &k2, &k) == 1 && k) { p += k; const Body *f = &team.b[team.who]; memcpy(team.begin, f->p, 12); memcpy(team.begin_look, f->look, 12); memcpy(team.back, f->p, 12); memcpy(team.back_look, f->look, 12); team.rings = 50; team.safe = 30000; open_boss(k2); begin_boss(); continue; }
         if (sscanf(p, " scene %7s%n", n, &k) == 1 && k) { p += k; act(n); return 1; }
         if (sscanf(p, " film %7s%n", n, &k) == 1 && k) { p += k; put_away(); show_film(n); printf("[QUIT]\n"); thd_sleep(3000); none = 1; return 0; }
         if (sscanf(p, " level %d %d %d%n", &team.level[0], &team.level[1], &team.level[2], &k) == 3 && k) { p += k; continue; }
@@ -1471,6 +1480,7 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
             const Body *f = &team.b[team.who]; int shots_ = 0; for (int i = 0; i < 32; i++) shots_ += shot[i].state != 0;
             p += strspn(p, " \n") + 3; printf("SHV team at %d %d %d, state %d, act %d, ground %d, speed %d/100, rings %d, hits %d, shots %d, sparks %d, enemy %d\n", (int)f->p[0], (int)f->p[1], (int)f->p[2], f->state, f->act,
                                               f->ground, (int)(100 * sqrtf(dot3(f->v, f->v))), team.rings, team.hits, shots_, sparks, near_enemy());
+            if (boss.there) printf("SHV boss %d, tick %d, over %d, %d of %d left, at %d %d %d, ground %d; rival at %d %d %d, state %d\n", boss.kind, boss.ticks, boss.over, boss.mark[0].hp, boss.mark[0].most, (int)boss.p[0], (int)boss.p[1], (int)boss.p[2], (int)boss.high, (int)boss.rival[0].b.p[0], (int)boss.rival[0].b.p[1], (int)boss.rival[0].b.p[2], boss.rival[0].b.state);
             printf("SHV camera %d, mode %d, %d ticks in it, %d/100 free, %d %d %d from the team; score %d, team %d, lives %d, way %d, checkpoint %d\n", cam.now ? (int)(cam.now - lead_.cam) : -1, cam.now ? cam.now->mode : 0, cam.ramp,
                    (int)(100 * ray(cam.at, cam.eye, NULL)), (int)(cam.eye[0] - f->p[0]), (int)(cam.eye[1] - f->p[1]), (int)(cam.eye[2] - f->p[2]), team.score, team.gauge, team.lives, team.way, team.check);
             continue;

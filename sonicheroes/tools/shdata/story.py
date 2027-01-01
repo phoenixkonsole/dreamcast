@@ -4,6 +4,7 @@ GAME.TXT, a line for each thing:
   team 0 E0000 S01 S02 S20 ...        what comes one after the other: films (Exxxx.SHF) and levels (Sxx.SHM), as far as they are there; team 4: the last story
   rank S01 450 500 550 600 ...        points / 100 for the marks D, C, B, A, for each of the four teams
   from S01 0 20 2960 32768 1 370 ...  where each of five teams begins: place, turn (65536: once around), 1: it runs on by itself, 2: it comes flying, and for how many ticks; the fifth: the last story
+  boss S20 BS_EGGHA                   the file with the models of a boss
   scene 0 S04 E0003 1                 a scene in a level (Exxxx.SHE): team, level, which one; 1: at the beginning of a level, 0: before a boss
   time S20 240 180 120 60 ...         the same for a boss: seconds, as short as that or shorter
 Both are read from the program of the player's own game, never kept here. Where it cannot be read the levels come in the order of their numbers, and the viewer has marks of its own."""
@@ -96,7 +97,11 @@ def starts(program):
     return {}
 
 
-def write(programs, levels, films, teams, scenes={}):
+# which archive has the boss of a level
+BOSSES = {"bs_egghawk.one": ("S20",), "bs_albatross.one": ("S23",), "bs_kingpawn.one": ("S26",), "en_metalsonic1st.one": ("S27",), "en_metalsonic2nd.one": ("S28",)}
+
+
+def write(programs, levels, films, teams, scenes={}, bosses={}):
     """GAME.TXT; None of the programs can be read: in the order of the numbers"""
     told, points, times, places = None, {}, {}, {}
     for p in programs:
@@ -117,4 +122,5 @@ def write(programs, levels, films, teams, scenes={}):
         out += [f"{what} {n} " + " ".join(map(str, v)) for n, v in sorted(table.items()) if n in levels]
     out += [f"from {n} " + " ".join(str(x) for r in v for x in r) for n, v in sorted(places.items()) if n in levels]
     out += [f"scene {t} {n} E{e:04d} {f}" for (t, e, n), f in sorted(scenes.items()) if n and n in levels]
+    out += [f"boss {n} {name}" for n, name in sorted(bosses.items()) if n in levels]
     return ("\n".join(out) + "\n").encode(), told is not None and bool(points)

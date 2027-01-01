@@ -11,8 +11,12 @@ static struct {
     char row[5][40][8]; int n[5]; int team, at, single; const char *now;     /* single: only this level */
     struct { char name[4]; int time, n[16]; } mark[40]; int marks;
     struct { char name[4]; int n[30]; } from[40]; int froms;       /* where the teams begin */
-    struct { char level[4], name[8]; int team; } scene[60]; int scenes;   /* scenes drawn in a level */
+    struct { char level[4], name[8]; int team; } scene[60]; int scenes;
+    struct { char level[4], name[9]; } boss[12]; int bosses;      /* their models */
+      /* scenes drawn in a level */
 } tale;
+
+static void boss_file(int level, char *n) { for (int i = 0; i < tale.bosses; i++) if (atoi(tale.boss[i].level + 1) == level) sprintf(n, "%s.SHM", tale.boss[i].name); }
 static int has_level(const char *n);
 
 static const char *const teams_[] = { "Sonic, Tails, Knuckles", "Shadow, Rouge, Omega", "Amy, Cream, Big", "Espio, Charmy, Vector", "Sonic, Tails, Knuckles: last" };
@@ -33,6 +37,7 @@ static void open_tale(void) {
             for (int j; n < 30 && sscanf(p + k, "%d%n", &tale.from[tale.froms].n[n], &j) == 1; n++) k += j;
             tale.froms += n == 30;
         } else if (tale.scenes < 60 && sscanf(p, "scene %d %3s %7s", &tale.scene[tale.scenes].team, tale.scene[tale.scenes].level, tale.scene[tale.scenes].name) == 3) tale.scenes++;
+        else if (tale.bosses < 12 && sscanf(p, "boss %3s %8s", tale.boss[tale.bosses].level, tale.boss[tale.bosses].name) == 2) tale.bosses++;
     }
     free(t);
 }
@@ -210,7 +215,7 @@ static void draw_over(void) {                           /* while one plays: it i
         if (part_of(&over_, k, n, &a, &b)) draw_scene(&over_, k, team.blast ? fminf(a + team.blast, b - 1) : n[0] == 'L' ? a + (int)ticks / 2 % (b - a) : n[0] == 'B' ? a + team.gauge * (b - a - 1) / 100 : a, 0, 0);
     }
     k = scene_of(&over_, "FLYMETER");
-    if (k >= 0 && team.b[team.who].state == FLYING) draw_scene(&over_, k, (300 - team.b[team.who].ticks) * (int)over_.scene[k].ticks / 301, 0, 0);
+    if (k >= 0 && team.b[team.who].state == FLYING && !flies()) draw_scene(&over_, k, (300 - team.b[team.who].ticks) * (int)over_.scene[k].ticks / 301, 0, 0);
 }
 
 static void draw_menu(void) {

@@ -407,19 +407,23 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
         yield out(name + ".SHS", sound.pick(files.read, names, spoken=spoken and spoken[t], language=language, more=more and more[t]) if sfx else b"SHS1" + bytes(12))
     if drawn:
         yield from scenes(files, drawn, shared, run, limit, language, {n: d for n, d, _ in late}, sfx, out, note, line)
-    told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams, {k: f for k, f in acted.items() if k[1] in drawn})
-    yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
+    bosses = {}
     for n in sets:
         pictures = dict(shared)
         if re.match(r"s\d\d", n):
             pictures.update(rw.pictures(files.read(f"textures/{n[:3]}.txd")))
+        if n[:-4] + ".txd" in names:
+            pictures.update(rw.pictures(files.read(n[:-4] + ".txd")))
         got = models(files, n, pictures, run, limit)
         if got:
             name = disc_name(n, ".SHM", used)
+            bosses.update({k: name[:-4] for k in story.BOSSES.get(n, ())})
             yield out(name, got[0], note(got[1]))
             moves = motions(files, n.replace("_dff.one", "_anm.one") if n.replace("_dff.one", "_anm.one") in moving else n)
             if moves:
                 yield out(name[:-1] + "N", moves)
+    told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams, {k: f for k, f in acted.items() if k[1] in drawn}, bosses)
+    yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
     for n, name, result in late:
         yield out(name, result())
     for name, n in movies.items():
