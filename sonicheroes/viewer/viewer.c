@@ -1072,10 +1072,16 @@ static int placed(const PartRec *p, float *since, float *out, How *how, float *o
     case RING: about_y(a, 7 * 1024 / (2 * F_PI) * (1 - fcos(2 * F_PI * fmodf(t * 60 / 1024, 1))), 0, 0, 0); mix(out, a, p->m); break;
     case HOVER: out[10] += n[0] * fsin(2 * F_PI * fmodf(t / n[1], 1)); break;
     case RUIN: {
-        float d[3] = { who[0] - n[2], who[1] - n[3], who[2] - n[4] };
-        if (*since < 0 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < n[5] * n[5]) *since = t;
-        float y = *since < 0 ? n[0] : n[0] + (t - *since) * n[1];
-        out[10] += y < 0 ? y : 0;
+        float d[3] = { who[0] - n[2], who[1] - n[3], who[2] - n[4] }; int in = n[5] > 0 && dot3(d, d) < n[5] * n[5];
+        if (n[5] < 0) { int box = -n[5]; in = fabsf(d[0]) < 4 * (box & 255) && fabsf(d[1]) < 4 * (box >> 8 & 255) && fabsf(d[2]) < 4 * (box >> 16); }
+        if (*since < 0 && in) *since = t;
+        float k = *since < 0 ? 0 : (t - *since) * 60, y;        /* in ticks */
+        if (n[0] > 0) y = fmaxf(n[0] - .025f * k * k, 0);       /* sinks faster and faster */
+        else {                                          /* rises: faster for 15 ticks, then slower down to 1.5 a tick */
+            float first = fminf(k, 15), v = 15 * n[1], rest = k - first, slow = v > 1.5f ? logf(1.5f / v) / logf(.94f) : 0, s = fminf(rest, slow);
+            y = fminf(n[0] + n[1] * first * first / 2 + v * (powf(.94f, s) - 1) / logf(.94f) + 1.5f * (rest - s), 0);
+        }
+        out[10] += y;
         break; }
     case PULSE: case RAINBOW: {
         static float c[3];
@@ -1473,7 +1479,7 @@ static int acted(uint32_t *held, uint32_t *hit, float *jx, float *jy, float *yaw
         int told = sscanf(p, " tell %d%n", &k2, &k) == 1 && k;                     /* with the scenes in it */
         if (told || (sscanf(p, " team %d%n", &k2, &k) == 1 && k)) { p += k; tale.team = k2; tale.single = !told; for (tale.at = 0; tale.at < tale.n[k2] && tale.row[k2][tale.at][0] != 'S'; tale.at++); wanted_go = BEGIN_LEVEL; wait = 2; return 1; }      /* its first level */
         if (!strncmp(p + strspn(p, " \n"), "win", 3)) { p += strspn(p, " \n") + 3; team.won = 1; continue; }
-        if (sscanf(p, " boss %d%n", &k2, &k) == 1 && k) { p += k; const Body *f = &team.b[team.who]; memcpy(team.begin, f->p, 12); memcpy(team.begin_look, f->look, 12); memcpy(team.back, f->p, 12); memcpy(team.back_look, f->look, 12); team.rings = 50; team.safe = 30000; open_boss(k2); begin_boss(); continue; }
+        if (sscanf(p, " boss %d%n", &k2, &k) == 1 && k) { p += k; const Body *f = &team.b[team.who]; team.run = 0; memcpy(team.begin, f->p, 12); memcpy(team.begin_look, f->look, 12); memcpy(team.back, f->p, 12); memcpy(team.back_look, f->look, 12); team.rings = 50; team.safe = 30000; open_boss(k2); begin_boss(); continue; }
         if (sscanf(p, " scene %7s%n", n, &k) == 1 && k) { p += k; act(n); return 1; }
         if (sscanf(p, " film %7s%n", n, &k) == 1 && k) { p += k; put_away(); show_film(n); printf("[QUIT]\n"); thd_sleep(3000); none = 1; return 0; }
         if (sscanf(p, " level %d %d %d%n", &team.level[0], &team.level[1], &team.level[2], &k) == 3 && k) { p += k; continue; }
@@ -1530,7 +1536,7 @@ int main(void) {
             if (begins && level && rules.file && things.count) {
                 const int *w = begins_at(name[now]);
                 if (w) { for (int i = 0; i < 3; i++) at[i] = w[i]; yaw = w[3] * (F_PI / 32768); }
-                start_team(at, yaw); if (w && w[4] == 1) team.runs = w[5];
+                start_team(at, yaw, w && w[4] == 1 ? w[5] : 0);
                 set_menu(CARD); char n[8]; snprintf(n, sizeof n, "STG%.2s", name[now] + 1); song_for(n, 5);
             }
             begins = 0; before = timer_ms_gettime64();
@@ -1576,7 +1582,7 @@ int main(void) {
         if (menu.mode) ;
         else if (level && rules.file && things.count) {
             if (hit & CONT_Y) {                         /* play, or fly on from where the figure is */
-                if (team.on) { team.on = 0; who = eye; pitch = -.2f; yaw = team.yaw; } else start_team(at, yaw);
+                if (team.on) { team.on = 0; who = eye; pitch = -.2f; yaw = team.yaw; } else start_team(at, yaw, 0);
                 hit &= ~CONT_Y;
             }
         } else if (hit & CONT_Y) help = !help;

@@ -436,6 +436,19 @@ GERMAN = {
     "Folder with the demo: its installer (.exe) or unpacked": "Ordner mit der Demo: ihr Installer (.exe) oder ausgepackt",
     "There is no demo of Crazy Taxi 3 in this folder.": "In diesem Ordner ist keine Demo von Crazy Taxi 3.",
     "A file of the demo is missing: {}": "Eine Datei der Demo fehlt: {}",
+    # Sonic Heroes
+    "Three at once through Seaside Hill": "Zu dritt durch Seaside Hill",
+    "The level of the PC demo of 2004 with its own data: Sonic, Tails and Knuckles, rings, enemies, loops, rails and the team attack. "
+    "With your own full version more levels, teams, films and bosses, not tested yet. "
+    "A hobby project, not by Sega, and not the complete game. The licence is strict, the creator shows it before the download.":
+        "Das Level der PC-Demo von 2004 mit seinen eigenen Daten: Sonic, Tails und Knuckles, Ringe, Gegner, Loopings, Schienen und der Teamangriff. "
+        "Mit deiner Vollversion mehr Level, Teams, Filme und Bossgegner, noch ungetestet. "
+        "Ein Hobbyprojekt, nicht von Sega, und nicht das vollständige Spiel. Die Lizenz ist streng, der Creator zeigt sie vor dem Herunterladen.",
+    "Folder of the game for the PC (with dvdroot), or with its demo (.zip, .exe)": "Ordner des Spiels für den PC (mit dvdroot) oder mit seiner Demo (.zip, .exe)",
+    "There is no Sonic Heroes for the PC in this folder, neither the demo nor the full version.":
+        "In diesem Ordner ist kein Sonic Heroes für den PC, weder die Demo noch die Vollversion.",
+    "There is no level {} in the game data.": "In den Spieldaten gibt es kein Level {}.",
+    "FFmpeg is not on this computer: the disc gets no films.": "FFmpeg ist nicht auf diesem Computer: Die Disc bekommt keine Filme.",
     # PureReality
     "A day in a level of your own Unreal Engine 4 game": "Ein Tag in einem Level deines eigenen Unreal-Engine-4-Spiels",
     "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "

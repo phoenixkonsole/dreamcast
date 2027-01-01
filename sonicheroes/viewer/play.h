@@ -28,7 +28,7 @@ typedef struct { float p[3], v[3]; int life, ground; float roll; } Loose;
 typedef struct { const Bank *b; int model, life, all, on, kind, light; float m[12], v[3], turn, spin, grow, fall; } Show;
 
 static struct { void *file; uint32_t colours, sprays, moves; const uint16_t *colour, *motion; const float (*n)[33]; const SprayRec *spray; } rules;
-static struct { int on, who, runs, still, drains, veil, falls, cannon, loaded, way_back, rings, hits, score, gauge, blast, level[3], way, way_rest, punches, given, check, safe, lock, held, barrier, fast, sure, used, jumped, gift, gift_ticks, won, lives, drain, clock, hard, rail, talks[3], tell, free_, took[3], took_at, own[3], up_, up_who; float yaw, flash, blast_at[3], blast_look[3],  way_at, way_off[3], begin[3], begin_look[3], back[3], back_look[3]; Body b[3]; Step step[BEHIND]; uint32_t steps; const float *prey; float prey_at[3]; } team;
+static struct { int on, who, run, runs, still, drains, veil, falls, cannon, loaded, way_back, rings, hits, score, gauge, blast, level[3], way, way_rest, punches, given, check, safe, lock, held, barrier, fast, sure, used, jumped, gift, gift_ticks, won, lives, drain, clock, hard, rail, talks[3], tell, free_, took[3], took_at, own[3], up_, up_who; float yaw, flash, blast_at[3], blast_look[3],  way_at, way_off[3], begin[3], begin_look[3], back[3], back_look[3]; Body b[3]; Step step[BEHIND]; uint32_t steps; const float *prey; float prey_at[3]; } team;
 typedef struct { float p[3], turn, size; int ticks, hit; } Swirl;
 typedef struct { uint8_t harm; uint16_t stun; float low, deep; } Harm;     /* of a thing: how often it was hit, how long it can do nothing, how far it fell from where it flies */
 typedef struct { float p[3]; int wait, left; } Ember;
@@ -127,7 +127,7 @@ static struct { uint16_t part; float reach; int hull; } solid[160]; static int s
 static int solid_at(int i, const float *p, float r, float *m, float *less) {
     const PartRec *q = &things.part[solid[i].part]; const MeshRec *e = &extra_bank.mesh[q->model]; float c[3], own; How how = { 0 };
     float far = solid[i].reach + r;
-    if (fabsf(q->m[10] + e->x * q->m[1] + e->y * q->m[4] + e->z * q->m[7] - p[1]) > far + 300) return 0;      /* some move up and down */
+    if (fabsf(q->m[10] + e->x * q->m[1] + e->y * q->m[4] + e->z * q->m[7] - p[1]) > far + 500) return 0;      /* some move up and down */
     if (fabsf(q->m[9] + e->x * q->m[0] + e->z * q->m[6] - p[0]) > far || fabsf(q->m[11] + e->x * q->m[2] + e->z * q->m[8] - p[2]) > far) return 0;
     if (!placed(q, &things.since[solid[i].part], m, &how, &own)) return 0;
     for (int k = 0; k < 3; k++) c[k] = m[9 + k] + e->x * m[k] + e->y * m[3 + k] + e->z * m[6 + k];
@@ -479,7 +479,9 @@ static void place_team(const float *p, const float *look_) {
         Body *b = &team.b[i]; memset(b, 0, sizeof *b); memcpy(b->p, p, 12); b->up[1] = 1; memcpy(b->look, look_, 12); b->look[1] = 0; one_long(b->look); b->state = AIR; b->act = I_FALL; b->was = -1;
         int k = (i - team.who + 3) % 3; float side[3]; cross(side, b->look, b->up); add(b->p, side, k == 1 ? 15 : k ? -15 : 0);
     }
-    team.steps = 0; team.still = team.veil = team.runs = 0; team.lock = team.used = team.way = team.blast = team.cannon = team.falls = 0; team.flash = 0; team.yaw = atan2f(look_[0], look_[2]);
+    team.steps = 0; team.still = team.veil = 0; team.runs = memcmp(p, team.begin, 12) ? 0 : team.run;
+    if (team.runs) for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) team.b[i].v[k] = team.b[i].look[k] * rules.n[team.who][TOP];       /* they come running */
+    team.lock = team.used = team.way = team.blast = team.cannon = team.falls = 0; team.flash = 0; team.yaw = atan2f(look_[0], look_[2]);
     memcpy(team.back, p, 12); memcpy(team.back_look, team.b[0].look, 12);
     cam.fresh = 1;
 }
@@ -501,6 +503,7 @@ static void lost_(void) {
         memcpy(team.back, team.begin, 12); memcpy(team.back_look, team.begin_look, 12);
     }
     memcpy(p, team.back, 12); memcpy(l, team.back_look, 12);
+    for (uint32_t i = 0; i < things.parts; i++) if (things.part[i].way == RUIN && things.part[i].n[0] > 0) things.since[i] = -1;       /* what sank behind the team is up again */
     begin_boss(); place_team(p, l); team.rings = 0; team.barrier = 0; team.fast = team.sure = 0; team.safe = of_game.lost_safe; play_sound(S_HURT, NULL); speak(team.who, V_LOST);
 }
 
@@ -766,7 +769,7 @@ static void on_way(const WayRec *w, float far, int back_, float *p, float *up_, 
 static void enter_way(Body *b, const float *n) {
     float least = 40;
     if (team.way_rest > 0) { team.way_rest--; return; }
-    int runs = b->ground && b->state == RUNNING && dot3(b->v, b->v) > n[RUNS] * n[RUNS] && !team.lock, falls = b->state != HURT && b->state != HOMING && b->v[1] <= .5f;
+    int runs = b->ground && b->state == RUNNING && dot3(b->v, b->v) > n[RUNS] * n[RUNS], falls = b->state != HURT && b->state != HOMING && b->v[1] <= .5f;
     if (!runs && !falls) return;
     for (uint32_t i = 0; i < lead_.ways; i++) {
         const WayRec *w = &lead_.way[i]; const WayPoint *q = &lead_.point[w->first]; int rail = w->rail > 0;
@@ -808,7 +811,7 @@ static void grind(Body *b, const float *n, uint32_t held, uint32_t hit) {
 
 /* a tick of it; the speed stays, but is enough to come round */
 static void led(Body *b, const float *n, uint32_t hit, float push) {
-    const WayRec *w = &lead_.way[team.way - 1]; float s = sqrtf(dot3(b->v, b->v)), top = n[CRASHES] + (team.fast ? 1.5f : 0), p[3], along[3];
+    const WayRec *w = &lead_.way[team.way - 1]; float s = sqrtf(dot3(b->v, b->v)), top = n[TOP] + (team.fast ? 1.5f : 0), p[3], along[3];
     if (s < top) s = fminf(s + n[QUICK] * (.3f + .7f * push), top);
     s = fmaxf(s, 1.2f * n[DASH]); team.way_at += team.way_back ? -s : s;
     int over = team.way_at >= w->length || team.way_at <= 0;
@@ -958,7 +961,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
     if (team.cannon) { in_cannon(b); return; }
     if (!team.way) enter_way(b, n);
     if (team.way) { if (team.rail) grind(b, n, held, hit); else led(b, n, hit, m); touch(b); bodies(&team.b[team.who]); return; }
-    if (team.runs > 0) { team.runs--; if (b->ground && m < .5f) { m = 1; d[0] = team.begin_look[0]; d[2] = team.begin_look[2]; } }      /* many levels begin with a run */
+    if (team.runs > 0) { team.runs--; held = hit = 0; m = b->ground; d[0] = team.begin_look[0]; d[2] = team.begin_look[2]; }    /* many levels begin with a run, the camera comes round behind the team in it: nobody steers */
     if (team.lock > 0) { team.lock--; m = b->ground; memcpy(d, b->look, 12); }
     if (b->state == HURT || b->state == WHIRL || b->state == PUNCH) m = 0;
     if (b->up[1] < .75f && m > 0) {                     /* on a slope the way follows it; upside down it just goes on */
@@ -966,7 +969,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
         if (b->up[1] < .3f || dot3(d, d) < .09f) memcpy(d, b->look, 12);
     }
     if (m > 0) one_long(d);
-    float s = sqrtf(dot3(b->v, b->v)), top = n[CRASHES] + (team.fast ? 1.5f : 0);
+    float s = sqrtf(dot3(b->v, b->v)), top = n[TOP] + (team.fast ? 1.5f : 0);
     if (b->ground) {
         float dir[3] = { b->look[0], b->look[1], b->look[2] }; int act;
         add(d, b->up, -dot3(d, b->up)); one_long(d);
@@ -977,7 +980,7 @@ static void play(uint32_t held, uint32_t hit, float jx, float jy) {
             if (b->ticks % 6 == 0) start(DUST, b->p, 0);
         } else if (m > 0) {
             turn_to(dir, d, s < n[RUNS] ? .22f : .07f);
-            if (s < top * m) s = fminf(s + n[QUICK] * (1 - .6f * s / top), top * m); else if (!team.lock) s = fmaxf(s - .03f, top * m);
+            if (s < top * m) s = fminf(s + n[QUICK] * (1 - .6f * s / top), top * m); else if (!team.lock && !team.runs) s = fmaxf(s - .03f, top * m);
             act = s < n[JOGS] ? I_WALK : s < n[RUNS] ? I_SLOW : s < n[RUSHES] ? I_MID : I_TOP;
         } else { s = fmaxf(s + n[SLOWER], 0); act = s < .05f ? I_IDLE : s < n[JOGS] ? I_WALK : s < n[RUNS] ? I_SLOW : s < n[RUSHES] ? I_MID : I_TOP; }
         for (int i = 0; i < 3; i++) b->v[i] = dir[i] * s;
@@ -1377,7 +1380,7 @@ static void close_play(void) {                          /* another level */
 }
 
 /* the game begins here */
-static void start_team(const float *p, float yaw_) {
-    team.on = 1; team.won = team.clock = 0; memcpy(team.begin, p, 12); team.begin_look[0] = fsin(yaw_); team.begin_look[1] = 0; team.begin_look[2] = fcos(yaw_);
+static void start_team(const float *p, float yaw_, int run) {          /* run: for so many ticks by itself */
+    team.on = 1; team.run = run; team.won = team.clock = 0; memcpy(team.begin, p, 12); team.begin_look[0] = fsin(yaw_); team.begin_look[1] = 0; team.begin_look[2] = fcos(yaw_);
     place_team(p, team.begin_look); who = team.b[team.who].p; begin_boss();
 }

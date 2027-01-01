@@ -18,6 +18,7 @@
     gdicreator.py --racer FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --renegade FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --rtcw FOLDER [DEMO] [--gdi] [--cdi]
+    gdicreator.py --sonicheroes FOLDER [GAME] [--gdi] [--cdi]
     gdicreator.py --spearhead FOLDER [DEMO] [--gdi] [--cdi]
     gdicreator.py --speeddreams FOLDER [GAME] [--gdi] [--cdi]
                                                     disc with the free demo of this game (et, racer, speeddreams: the free game)
@@ -67,7 +68,7 @@ import inspect
 import multiprocessing
 import sys
 
-DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
+DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "sonicheroes", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
 LOADED, IMAGES, ROMS, CDS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar", "threedo"), ("cd32",)
 
 
