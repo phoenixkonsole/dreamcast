@@ -80,8 +80,8 @@ Reicht die Zeit nicht, fallen erst Bilder aus, höchstens drei von vier. Das Pro
 
 ## Was probiert wurde
 
-257 frei verteilte Spiele und Demos zeigen ihr Bild. Auf der Dreamcast laufen 241 davon im Durchschnitt mit vollem Tempo, 203 zugleich mit mindestens 48 von 50 Bildern in der Sekunde;
-am langsamsten sind aufwendige Demos, bis herunter zu 66 %. Gemessen ist das in Flycast, **nicht auf einer echten Konsole**, und nur über die ersten 36 bis 120 Sekunden. Alle Titel: [GETESTET.md](GETESTET.md).
+257 frei verteilte Spiele und Demos zeigen ihr Bild. Auf der Dreamcast laufen 252 davon im Durchschnitt mit vollem Tempo, 216 zugleich mit mindestens 48 von 50 Bildern in der Sekunde;
+am langsamsten sind fünf aufwendige Titel mit 85 bis 98 %. Dazu kommen 106 Demos als WHDLoad-Installation, 92 davon mit vollem Tempo; die langsamste erreicht 84 %. Acht weitere Installationen liefen nicht. Gemessen ist das in Flycast, **nicht auf einer echten Konsole**, und nur über die ersten 36 bis 120 Sekunden. Alle Titel: [GETESTET.md](GETESTET.md).
 
 Rund 150 weitere Archive laufen nicht: Sie verlangen einen PowerPC, eine FPU oder einen 68030, fremde Bibliotheken oder Daten, die nicht dabei sind, oder sie stürzen ab.
 
