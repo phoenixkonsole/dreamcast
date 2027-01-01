@@ -1,5 +1,5 @@
 /* Title, name of the level, what is shown while playing, break and the end of a level. Part of viewer.c. (c) 2026 Pascal Papara, GPL v3
-   The pictures, where they are and how they move, where the figures stand, the bonus for time and the marks are those of the game (TITLE.SHD, PLAY.SHD, Snn.SHD, GAME.TXT); how one chooses a team and a level is our own */
+   The pictures, where they are and how they move, where the figures stand, the bonus for time (values.h) and the marks are those of the game (TITLE.SHD, PLAY.SHD, Snn.SHD, GAME.TXT); how one chooses a team and a level is our own */
 enum { NO_MENU, LOGO, TITLE, CARD, PLAYING, BREAK, SETTING, CLOSES, CLEAR, CHOOSE };
 enum { GO_ON, BEGIN_LEVEL, TO_TITLE, TO_FILES, NEXT_LEVEL };
 static int title_there;
@@ -65,7 +65,7 @@ static int stands_still(void) { return menu.mode == CARD || menu.mode == BREAK |
 static void level_done(void) {
     int seconds = team.clock / 60;
     set_menu(CLEAR); menu.phase = menu.wait = menu.hurry = menu.count = menu.all = 0; menu.go = 0; menu.mark = 4;
-    menu.bonus = seconds <= 90 ? 50000 : seconds < 625 ? (625 - seconds) * 80 : 0;
+    menu.bonus = seconds <= of_game.bonus_quick ? of_game.bonus_most : seconds < of_game.bonus_end ? (of_game.bonus_end - seconds) * 5 * (1 << (int)of_game.bonus_each) : 0;
     song_for("RNDCLR", 6);
     for (int i = 0; i < 3; i++) { team.b[i].act = I_WIN; menu.own[i] = team.own[i]; menu.up[i] = team.level[i]; }
 }
@@ -102,7 +102,7 @@ static void result_tick(void) {
     case 3: REACH(2, .4f, 60, S_WINDOW); break;
     case 4:                                             /* each of them gives its levels away */
         if (--menu.wait >= 0 && !menu.hurry) break;
-        x = 0; for (int i = 0; i < 3; i++) if (menu.up[i] > 0) { menu.up[i]--; menu.own[i] += 500; x = 1; }
+        x = 0; for (int i = 0; i < 3; i++) if (menu.up[i] > 0) { menu.up[i]--; menu.own[i] += of_game.bonus_level; x = 1; }
         menu.wait = 30; if (x) play_sound(S_WINDOW, NULL); else { menu.phase++; play_sound(S_STEP, NULL); }
         break;
     case 5: REACH(3, .4f, 60, S_WINDOW); break;

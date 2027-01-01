@@ -1,10 +1,11 @@
 /* What waits in the levels 20 to 28. Part of play.h. (c) 2026 Pascal Papara, GPL v3
-   Which boss is where, how much it takes, where it stands and what it does in which order are close to the program of the game; the ways between are our own.
+   Which boss is where, what it is like and in which order it acts are as in the game, and how much the first two take (of_game, values.h), as far as the converter found it;
+   all other numbers, where it stands and its ways are our own.
    Its models and motions are those of the game (BS_....SHM), which only the full version has */
 enum { HAWK = 20, BATTLE, RUSH_A, ALBATROSS, BATTLE_2, RUSH_B, KING, MADNESS, OVERLORD };
 typedef struct { float p[3], r; int hp, most, shut, glow; } Mark;
 typedef struct { Body b; int safe, bold; } Rival;
-enum { MARKS = 8 };
+enum { MARKS = 8, ASKED = 640 };                         /* ASKED: so long one of the three is asked for */
 static ThingRec mark_thing[MARKS];                      /* so that all that looks for an enemy finds it too */
 static struct { Bank b; int there, kind, on, over, ticks, turn, count, marks, model, motion, soft, low; uint32_t *rules; const uint16_t *row; float p[3], look[3], home[3], ahead_[3], side[3], at, high; Mark mark[MARKS]; Rival rival[3]; } boss;
 static int rival_model[3]; static void quad(const pvr_poly_hdr_t *h, float x, float y, float w, float t, float u, float v, uint32_t c, float z);
@@ -69,7 +70,7 @@ static void open_boss(int level) {
 }
 
 static void begin_boss(void) {                          /* when the team begins, and begins anew */
-    static const float far[] = { 220, 100, 0, 200, 100, 0, 282, 316, 260 };
+    static const float far[] = { 200, 110, 0, 210, 110, 0, 260, 300, 250 };
     if (!boss.there) return;
     int k = boss.kind - HAWK; boss.on = 1; boss.over = boss.ticks = boss.turn = boss.marks = boss.soft = boss.count = 0; boss.motion = -1;
     memcpy(boss.ahead_, team.begin_look, 12); cross(boss.side, boss.ahead_, (float[3]){ 0, 1, 0 });
@@ -77,11 +78,11 @@ static void begin_boss(void) {                          /* when the team begins,
     float p[3] = { boss.home[0], boss.home[1] + 60, boss.home[2] }, low[3] = { p[0], p[1] - 400, p[2] }, f = ray(p, low, NULL);
     boss.high = f < 1 ? p[1] - 400 * f : team.begin[1]; boss.p[1] = boss.high;
     switch (boss.kind) {
-    case HAWK: add_mark(100, 22); break;
-    case ALBATROSS: add_mark(100, 26); add_mark(15, 12); add_mark(15, 12); add_mark(9, 10); add_mark(9, 10); add_mark(3, 9); add_mark(3, 9); break;
-    case KING: add_mark(100, 16); add_mark(30, 12); add_mark(30, 12); break;
-    case MADNESS: add_mark(9, 30); break;
-    case OVERLORD: add_mark(9, 34); break;
+    case HAWK: add_mark(of_game.hawk_hp, 22); break;
+    case ALBATROSS: add_mark(of_game.alba_hp, 26); for (int i = 0; i < 6; i++) add_mark((&of_game.alba_a_hp)[i / 2], i < 2 ? 12 : i < 4 ? 10 : 9); break;
+    case KING: add_mark(80, 16); add_mark(25, 12); add_mark(25, 12); break;
+    case MADNESS: add_mark(10, 30); break;
+    case OVERLORD: add_mark(8, 34); break;
     case BATTLE: case BATTLE_2:
         for (int i = 0; i < 3; i++) {
             Body *b = &boss.rival[i].b; memset(&boss.rival[i], 0, sizeof *boss.rival); memcpy(b->p, boss.home, 12); add(b->p, boss.side, i == 1 ? 15 : i == 2 ? -15 : 0); b->up[1] = 1; memcpy(b->look, boss.look, 12); b->state = AIR;
@@ -105,7 +106,7 @@ static void face_team(float most_) { float d[3] = { who[0] - boss.p[0], 0, who[2
 static void rivals(const float *c) {
     int first = -1, left_ = 0;
     for (int i = 0; i < 3; i++) if (boss.mark[i].hp > 0) left_++;
-    for (int k = 0; k < 3 && first < 0; k++) { int i = (boss.ticks / 600 + k) % 3; if (boss.mark[i].hp > 0) first = i; }        /* each leads for ten seconds */
+    for (int k = 0; k < 3 && first < 0; k++) { int i = (boss.ticks / 500 + k) % 3; if (boss.mark[i].hp > 0) first = i; }        /* each leads for a while */
     for (int i = 0; i < 3; i++) {
         Rival *q = &boss.rival[i]; Body *b = &q->b; if (boss.mark[i].hp <= 0) continue;
         float d[3] = { c[0] - b->p[0], 0, c[2] - b->p[2] }, l = sqrtf(dot3(d, d)), quick = i == 0 ? 1.9f : i == 1 ? 1.6f : 1.4f; one_long(d); b->ticks++;
@@ -157,22 +158,22 @@ static void boss_tick(void) {
         if (boss.kind == ALBATROSS && x % 40 == 0 && boss.marks > 1) { int i = 1 + t / 40 % (boss.marks - 1); if (boss.mark[i].hp > 0) boss_shot(boss.mark[i].p, 0, 3.5f); else if (!all && !low && x % 80 == 0) boss_shot(boss.p, 0, 4.5f); }
         break; }
     case KING: {                                        /* it stands, runs at the team, stands again, leaps and throws missiles */
-        static const short ends[] = { 180, 240, 300, 360, 540, 600 };
-        int x = t % 600, part = 0; while (x >= ends[part]) part++;
+        static const short ends[] = { 160, 215, 270, 330, 510, 570 };
+        int x = t % 570, part = 0; while (x >= ends[part]) part++;
         if (boss.soft > 240) part = 0;                  /* a shield just broke */
         if (part == 1) { add(boss.p, boss.look, 2.4f); float d[3] = { boss.p[0] - boss.home[0], 0, boss.p[2] - boss.home[2] }; if (about(d[0], d[2]) > 260) { one_long(d); for (int k = 0; k < 3; k += 2) boss.p[k] = boss.home[k] + d[k] * 260; } }
-        boss.p[1] = boss.high + (part == 4 ? 70 * sinf((x - 360) * F_PI / 180) : 0);
-        if (part == 4 && (x == 400 || x == 430 || x == 460)) { memcpy(q, boss.p, 12); q[1] += 20; boss_shot(q, (x - 430) * .5f, 3); }
-        if (x == 540 && boss.soft <= 240) { memcpy(q, boss.p, 12); start(3, q, 0); start(0x24, q, 0); play_sound(S_LANDS, NULL); if (lead_body->ground && apart(c, boss.p) < 60) hurt(boss.p); }
+        boss.p[1] = boss.high + (part == 4 ? 70 * sinf((x - 330) * F_PI / 180) : 0);
+        if (part == 4 && (x == 375 || x == 405 || x == 435)) { memcpy(q, boss.p, 12); q[1] += 20; boss_shot(q, (x - 405) * .5f, 3); }
+        if (x == 510 && boss.soft <= 240) { memcpy(q, boss.p, 12); start(3, q, 0); start(0x24, q, 0); play_sound(S_LANDS, NULL); if (lead_body->ground && apart(c, boss.p) < 60) hurt(boss.p); }
         float across[3]; cross(across, boss.look, (float[3]){ 0, 1, 0 });
         for (int i = 0; i < 3; i++) { memcpy(boss.mark[i].p, boss.p, 12); boss.mark[i].p[1] += 16; if (i) { add(boss.mark[i].p, boss.look, 14); add(boss.mark[i].p, across, i == 1 ? 10 : -10); } }
         boss.mark[0].shut = all > 0; boss.turn = part;
         break; }
-    case MADNESS: {                                     /* each ten seconds it is open to another one: the fast, the one who flies, the strong */
-        int kind = t / 600 % 3, x = t % 600; boss.turn = kind; memcpy(boss.p, boss.home, 12); boss.p[1] = boss.high;
+    case MADNESS: {                                     /* after a while it is open to another one: the fast, the one who flies, the strong */
+        int kind = t / ASKED % 3, x = t % ASKED; boss.turn = kind; memcpy(boss.p, boss.home, 12); boss.p[1] = boss.high;
         memcpy(boss.mark[0].p, boss.p, 12); boss.mark[0].p[1] += 24; boss.mark[0].shut = team.who != kind;
         memcpy(q, boss.p, 12); q[1] += 40; add(q, boss.look, 20);
-        if (x > 120 && x < 480) { if (kind == 0 && x % 30 == 0) boss_shot(q, 0, 5); if (kind == 1 && x % 90 < 3) boss_shot(q, 30 * (x % 90 - 1), 3); if (kind == 2 && x % 120 < 5) boss_shot(q, 20 * (x % 120 - 2), 3.5f); }
+        if (x > 130 && x < 510) { if (kind == 0 && x % 30 == 0) boss_shot(q, 0, 5); if (kind == 1 && x % 90 < 3) boss_shot(q, 30 * (x % 90 - 1), 3); if (kind == 2 && x % 120 < 5) boss_shot(q, 20 * (x % 120 - 2), 3.5f); }
         break; }
     case OVERLORD: {                                    /* in the sky: only the whole team can hurt it, and hitting what it throws fills the gauge */
         for (int k = 0; k < 3; k++) to[k] = boss.home[k] + boss.side[k] * 50 * fsin_of(t * 120);
@@ -213,9 +214,9 @@ static const MotionRec *boss_motion(const MeshRec *m) {
     static const char *const idle[][5] = { { "EggHawk_idle", "egghawk01" }, { "" }, { "" }, { "EggAlbatross_idle", "en_eggalbtrs" }, { "" }, { "" }, { "en_kingpawn_start" }, { "en_lastboss_a_r_stand" }, { "en_lastboss_b_fly" } };
     static const char *const king[] = { "en_kingpawn_grd", "en_kingpawn_ata", "en_kingpawn_grd", "en_kingpawn_start", "en_kingpawn_fly", "en_kingpawn_grdb" }, *const mad[] = { "en_lastboss_a_r_stand", "en_lastboss_a_c_stand", "en_lastboss_a_d_stand" },
         *const shoots[] = { "en_lastboss_a_r_fire", "en_lastboss_a_c_msl_loop", "en_lastboss_a_d_fire" };
-    const char *want[3] = { NULL, NULL, idle[boss.kind - HAWK][0] }; int x = boss.ticks % 600;
+    const char *want[3] = { NULL, NULL, idle[boss.kind - HAWK][0] }; int x = boss.ticks % ASKED;
     if (boss.kind == KING) { want[1] = king[boss.turn % 6]; want[0] = boss.over ? "en_kingpawn_end" : boss.soft > 240 ? "en_kingpawn_dmg" : NULL; }
-    if (boss.kind == MADNESS) { want[1] = mad[boss.turn % 3]; want[0] = boss.mark[0].glow ? "en_lastboss_a_r_damage" : x > 120 && x < 480 ? shoots[boss.turn % 3] : NULL; }
+    if (boss.kind == MADNESS) { want[1] = mad[boss.turn % 3]; want[0] = boss.mark[0].glow ? "en_lastboss_a_r_damage" : x > 130 && x < 510 ? shoots[boss.turn % 3] : NULL; }
     if (boss.kind == OVERLORD) want[1] = boss.ticks % 90 < 30 ? "en_lastboss_b_msl" : NULL;
     for (int i = 0; i < 3; i++) if (want[i]) for (uint32_t k = 0; k < boss.b.motions; k++) if (!strcasecmp(boss.b.motion[k].name, want[i]) && fits(m, &boss.b.motion[k])) return &boss.b.motion[k];
     for (uint32_t k = 0; k < boss.b.motions; k++) if (!boss.b.motion[k].kind && fits(m, &boss.b.motion[k])) return &boss.b.motion[k];

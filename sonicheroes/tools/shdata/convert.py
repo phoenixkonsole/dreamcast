@@ -14,7 +14,7 @@ import tempfile
 
 import numpy as np
 
-from . import archive, bank, collision, event, film, motion, objects, play, rw, screens, sound, story, ways
+from . import archive, bank, collision, event, film, motion, objects, play, rules, rw, screens, sound, story, ways
 
 # how pictures slide: file: (models, picture or None for all of them)
 SLIDES = {"obj_dashpanel": (("obj_dushp",), "obj_dsh3"), "obj_dushring": (("obj_dshr",), "obj_dsh3"), "obj_jumpboard": (("obj_jboard",), "obj_dsh3"),
@@ -424,6 +424,8 @@ def convert(files, keys=None, pool=None, limit=256, progress=lambda part: None, 
                 yield out(name[:-1] + "N", moves)
     told, whole = story.write(files.programs(), keys, {*movies, *(had or ())}, teams, {k: f for k, f in acted.items() if k[1] in drawn}, bosses)
     yield out("GAME.TXT", told, "" if whole else "  levels in the order of their numbers, marks of our own")
+    told, lost = rules.write(files.programs())
+    yield out("RULES.TXT", told, f"  {len(lost)} values of our own: {', '.join(lost)}" if lost else "")
     for n, name, result in late:
         yield out(name, result())
     for name, n in movies.items():

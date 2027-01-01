@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import convert as _  # noqa: E402,F401  (sets the path)
-from shdata import archive, bank, collision, convert, event, film, motion, objects, play, rows, rw, screens, sound, story, ways  # noqa: E402
+from shdata import archive, bank, collision, convert, event, film, motion, objects, play, rows, rules, rw, screens, sound, story, ways  # noqa: E402
 
 GAME = os.environ.get("HEROES")
 real = pytest.mark.skipif(not GAME, reason="HEROES is not set")
@@ -263,6 +263,74 @@ def test_numbers_of_the_program():
     got = play.numbers(data)
     assert len(got) == 1 and np.allclose(got[0], [lines[i] for i in (0, 2, 1)]) and [len(r) for r in play.FALLBACK] == [33] * 3
     assert play.numbers(data[:-990 - 132]) is None      # cut off
+
+
+def made_up_rules(values):
+    """a program in which these values are where the rules look for them: what a rule does not fix is zero"""
+    code, data, base = b"", b"", 0x400000
+    for name, own, how in rules.ROWS:
+        if name not in values:
+            continue
+        v, kind = values[name], rules.pattern(how)[1]
+        if kind in "bhi":
+            value = struct.pack("<i", int(v))[:rules.SIZE.get(kind, 4)]
+        elif kind in "fr":
+            value = struct.pack("<f", 1 / v if kind == "r" else v)
+        else:
+            value, data = struct.pack("<I", base + 0x10000 + len(data)), data + struct.pack("<f", v * v if kind == "s" else v)
+        for word in how.split():
+            code += bytes(int(word[1:] or 1)) if word[0] == "*" else value if word[0] == "<" else bytes.fromhex(word)
+        code += b"\xcc" * 16
+    code += bytes(-len(code) % 16)
+    lengths = [v for n, v in values.items() if n.startswith("cam_")]
+    if lengths:
+        table = b"".join(struct.pack("<fi", v, i) for i, v in enumerate(lengths[:5]))
+        data += table + table + struct.pack("<fi", lengths[5], 5)
+    head = bytearray(1024)
+    head[:2] = b"MZ"
+    struct.pack_into("<I", head, 60, 64)
+    head[64:68] = b"PE\0\0"
+    struct.pack_into("<H", head, 70, 2)
+    struct.pack_into("<H", head, 84, 224)
+    struct.pack_into("<I", head, 64 + 52, base)
+    for i, (at, size, there, flags) in enumerate(((0x1000, len(code), 1024, 0x60000020), (0x10000, len(data), 1024 + len(code), 0x40000040))):
+        struct.pack_into("<4I12xI", head, 64 + 24 + 224 + 40 * i + 8, size, at, size, there, flags)
+    return bytes(head) + code + data
+
+
+def test_values_are_read_or_our_own():
+    """made-up values are found again, each of them; what is not there once, or cannot be, is left out"""
+    made = {n: max(float(round(v * 1.5)), 1.) if v > 0 and v == int(v) else v * 1.5 for n, v in rules.OWN.items()}
+    made["bonus_quick"] = 120.                          # has only one byte
+    for name in made:
+        if name.startswith("cam_"):
+            continue
+        program = made_up_rules({name: made[name]})
+        got = rules.single(program)[name]
+        assert abs(got - made[name]) < 1e-4 * abs(made[name]), name
+    assert rules.single(made_up_rules({"pawn_run": 200., "fast_time": 1., "loose_fall": float("nan")})) == {}       # that is none
+    cams = {n: v for n, v in made.items() if n.startswith("cam_")}
+    assert rules.found(made_up_rules(cams)) == cams
+    some = {n: made[n] for n in ("fast_time", "pawn_run", "rings_a", "blast_end")}
+    program = made_up_rules(some)
+    told, lost = rules.write([b"", program])            # the time of an attack does not come alone
+    assert told.decode().split() == ["rings_a", "6", "fast_time", "1200", "pawn_run", "1.875"] and len(lost) == len(rules.OWN) - 3
+    assert rules.write([])[0] == b"" and rules.found(b"MZ") == {} and rules.found(bytes(5000)) == {} and rules.found(program[:200]) == {}
+    twice = bytearray(made_up_rules({**some, "sure_time": 1000.}))      # the same place two times: nobody knows which one counts
+    row = twice[1024:1024 + 13]
+    at = twice.index(b"\xcc" * 13)
+    twice[at:at + 13] = row
+    assert "rings_a" not in rules.found(bytes(twice)) and "sure_time" in rules.found(bytes(twice))
+    noise = np.random.default_rng(5).integers(0, 256, 1 << 16, np.uint8).tobytes()
+    assert rules.found(program[:1024] + noise) == {}
+
+
+def test_the_viewer_has_the_same_values():
+    text = open(os.path.join(os.path.dirname(__file__), "../viewer/values.h")).read()
+    assert {n: float(v) for n, v in re.findall(r"X\((\w+), (-?[\d.]+)\)", text)} == rules.OWN
+    used = "".join(open(os.path.join(os.path.dirname(__file__), "../viewer", n)).read() for n in ("play.h", "arms.h", "boss.h", "menu.h", "viewer.c"))
+    behind = {"rings_b", "rings_c", "worth_b", "alba_b_hp", "alba_c_hp", "cam_b", "cam_c", "cam_d", "cam_e", "cam_f"}        # reached from the first of their kind
+    assert set(re.findall(r"of_game\.(\w+)", used)) == set(rules.OWN) - behind
 
 
 def test_pawns_stay_on_the_ground():
@@ -713,6 +781,14 @@ def test_real_team(files):
     assert any(play.numbers(p) for p in files.programs())
     speeds = np.frombuffer(data, "<f4", 99, at).reshape(3, 33)
     assert (speeds[:, 4] > 1).all() and speeds[0, 4] >= speeds[1:, 4].max()
+
+
+@real
+def test_real_values(files):
+    """the demo has all of them, and none is the same by chance alone: what we chose differs"""
+    told, lost = rules.write(files.programs())
+    got = {n: float(v) for n, v in (line.split() for line in told.decode().splitlines())}
+    assert not lost and list(got) and sum(got[n] != v for n, v in rules.OWN.items()) > 80
 
 
 @real

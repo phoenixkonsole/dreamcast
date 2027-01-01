@@ -99,6 +99,8 @@ static void *load(const char *n, uint32_t *size, int must) {
     return p;
 }
 
+#include "values.h"
+
 static int fits_in(const char *n, int pictures) {       /* is there room for this file? */
     char path[24]; uint32_t h[16]; snprintf(path, sizeof path, "/cd/%s", n);
     file_t f = fs_open(path, O_RDONLY); if (f < 0) return 0;
@@ -794,7 +796,7 @@ static void about_y(float *m, float degrees, float x, float y, float z) {
 }
 
 static void rainbow(float t, float *c);
-/* ------------------------------------------------------------------ pawns: the rules of the game for them; without a player the eye takes that place.
+/* ------------------------------------------------------------------ pawns: what they do is as in the game, their speeds are in of_game (values.h), the times are our own; without a player the eye takes that place.
    All of it goes in ticks of 1/60 s; turns: 65536 is once around */
 enum { STAND, WAKE, HOME, AIM, RUSH, WATCH, SHOOT, PICK, FACE, STROLL, HIDDEN, COMING, RISE, SEARCH };
 enum { M_UP, M_WALK, M_RUN, M_SEARCH, M_AT, M_ATRUN, M_CANNON };
@@ -834,13 +836,13 @@ static void begin(const WalkRec *r, Walk *w, int state) {
 /* turns it to where it wants to go; 1: it looks there */
 static int face(Walk *w) {
     int a = (int)(atan2f(w->to[0] - w->p[0], w->to[1] - w->p[2]) * (32768 / F_PI)), d = (int16_t)(a - w->a);
-    w->a = abs(d) <= 364 ? a : w->a + (d < 0 ? -364 : 364);
-    return abs(d) < 128;
+    w->a = abs(d) <= of_game.pawn_turn ? a : w->a + (int)(d < 0 ? -of_game.pawn_turn : of_game.pawn_turn);
+    return abs(d) < of_game.pawn_look;
 }
 
 static int unseen;                                      /* the team is not to be seen for them */
 static void walk(const ThingRec *t, const WalkRec *r, Walk *w, Jet *come) {
-    static const float fast[] = { 1, 1, .8f, .5f, .6f, 1, 1 };
+    static const float fast[] = { 1, 1, .85f, .55f, .65f, 1, 1 };
     float want = 0;
     int sees = !unseen && about(who[0] - r->p[0] - r->sx, who[2] - r->p[2] - r->sz) < r->scope, then = -1, edge_ = -1;
     w->ticks++;
@@ -852,12 +854,12 @@ static void walk(const ThingRec *t, const WalkRec *r, Walk *w, Jet *come) {
     case HOME:
         if (sees) { then = AIM; break; }
         w->to[0] = r->p[0]; w->to[1] = r->p[2];
-        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) { if (w->speed <= 0) w->at = 0; } else if (face(w)) want = 1.33f;
+        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) { if (w->speed <= 0) w->at = 0; } else if (face(w)) want = of_game.pawn_run;
         break;
     case AIM: if (face(w)) then = r->arm == 2 ? SHOOT : RUSH; break;
     case RUSH: case STROLL:
         edge_ = w->state == RUSH ? WATCH : PICK;
-        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) then = PICK; else want = w->state == RUSH ? 1.33f : .5f;
+        if (about(w->to[0] - w->p[0], w->to[1] - w->p[2]) < 2) then = PICK; else want = w->state == RUSH ? of_game.pawn_run : of_game.pawn_stroll;
         if (w->motion == M_AT && w->at >= length) { w->motion = M_ATRUN; w->at = 0; }
         break;
     case WATCH:
@@ -867,7 +869,7 @@ static void walk(const ThingRec *t, const WalkRec *r, Walk *w, Jet *come) {
         break;
     case SHOOT:
         if (w->ticks == (int)r->wait + 1) muzzle(t, r, w);
-        if (w->ticks > (int)r->wait + 75) then = PICK;           /* it gathers for 45 */
+        if (w->ticks > (int)r->wait + 80) then = PICK;           /* it gathers first */
         break;
     case PICK:
         if (sees) then = AIM;
@@ -879,9 +881,9 @@ static void walk(const ThingRec *t, const WalkRec *r, Walk *w, Jet *come) {
         break;
     case FACE: if (face(w)) then = STROLL; break;
     case HIDDEN: if (sees) { then = COMING; if (r->come) { come->b = &extra_bank; come->s = &live.spray[r->come - 1]; memcpy(come->p, r->p, 12); come->left = come->s->times; come->wait = 0; come->on = 1; } } break;
-    case COMING: if (w->ticks > 60) then = RISE; break;
+    case COMING: if (w->ticks > 55) then = RISE; break;
     }
-    w->speed = w->speed < want ? fminf(w->speed + .2f, want) : fmaxf(w->speed - .4f, want);
+    w->speed = w->speed < want ? fminf(w->speed + of_game.pawn_faster, want) : fmaxf(w->speed - 2 * of_game.pawn_faster, want);
     if (w->speed > 0) {
         float x = w->p[0] + w->speed * fsin_of(w->a), z = w->p[2] + w->speed * fcos_of(w->a), far = about(x - r->p[0], z - r->p[2]);
         if (far > r->range) { x = r->p[0] + (x - r->p[0]) * r->range / far; z = r->p[2] + (z - r->p[2]) * r->range / far; if (edge_ >= 0) then = edge_; }
@@ -1354,7 +1356,7 @@ static void find(void) {
     if (d >= 0) fs_close(d);
     qsort(name, names, sizeof *name, order); qsort(song, songs, sizeof *song, order);
     if (!names) stop("no models on the disc", "");
-    open_tale();
+    open_values(); open_tale();
     if (!to_choose() && !tale.n[0]) for (int i = 0; i < names && tale.n[0] < 40; i++) if (is_level(name[i])) snprintf(tale.row[0][tale.n[0]++], 8, "%.3s", name[i]);      /* without GAME.TXT: one after the other */
 }
 
