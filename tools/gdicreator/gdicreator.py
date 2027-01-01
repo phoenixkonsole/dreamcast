@@ -49,6 +49,9 @@
     gdicreator.py [GAMES] --neogeo FOLDER [--maps TITLES] [--gdi] [--cdi]
                                                     Neo Geo emulator with this game (.neo, .zip, .cue, .ccd, .iso) or a folder full of them;
                                                     without GAMES for the CDs of the Neo Geo CD
+    gdicreator.py FILES --jaguar FOLDER [--maps TITLES] [--gdi] [--cdi]
+                                                    Atari Jaguar emulator with this module, program or CD (.j64, .rom, .cof, .abs,
+                                                    .cue, .cdi, .zip ...) or a folder full of them
     gdicreator.py --get-demo FOLDER                 the free demo as game data
     gdicreator.py --get-sam-demo FOLDER             the same with the demo of Serious Sam
     gdicreator.py --get-tdm FOLDER                  The Dark Mod 2.0 as game data
@@ -60,7 +63,7 @@ import multiprocessing
 import sys
 
 DEMOS, FREE = ("avp", "crazytaxi3", "descent3", "et", "ja", "jk2", "kingpin", "mohaa", "quake2", "racer", "renegade", "rtcw", "spearhead", "speeddreams"), ("dullsville", "redline", "sodium", "spaltzeit", "stuntrally", "torcs")
-LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality")
+LOADED, IMAGES, ROMS = ("cromag",), ("saturn", "pcecd"), ("megadrive", "neogeo", "nintendont", "purereality", "jaguar")
 
 
 def main():

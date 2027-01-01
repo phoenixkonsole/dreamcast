@@ -27,6 +27,9 @@
 #define LSL_32(A, C)    ((C) < 32 ? (A) << (C) : 0)
 
 #define ROL_8(A, C)     (LSL(A, C) | LSR(A, 8-(C)))
+#if defined(C68K_JAGUAR) && !defined(C68K_GEN)
+#include "c68k_jaguar.h"         /* jaguar/sys: its own memory */
+#endif
 /* Sound RAM without a call, everything else through the handlers */
 #ifdef C68K_NEOGEO          /* the 68000 of the Neo Geo has its memory in neogeo/sys/mem.c */
 extern u32 rd8(u32 a), rd16(u32 a); extern void wr8(u32 a, u32 v), wr16(u32 a, u32 v);
@@ -35,7 +38,7 @@ extern u32 rd8(u32 a), rd16(u32 a); extern void wr8(u32 a, u32 v), wr16(u32 a, u
 #define C68K_RW rd16
 #define C68K_WB wr8
 #define C68K_WW wr16
-#elif !defined C68K_GEN
+#elif !defined C68K_GEN && !defined C68K_JAGUAR
 extern u8 *SoundRam;
 extern u8 scsp_dirty[512];
 /* the last values that were changed, see scsp.c */
@@ -183,6 +186,21 @@ extern void TRACE(int,c68k_struc*,int,int);
     #define WRITE_LONG_DEC_F(A, D)          \
     C68K_WW((A) + 2, (D) & 0xFFFF); \
     C68K_WW((A), (D) >> 16);
+#endif
+
+#if defined(C68K_JAGUAR) && !defined(C68K_GEN)     /* longs in one go, C68K_JAGUAR_LONG */
+#undef READ_LONG_F
+#undef READ_LONG_DEC_F
+#undef READSX_LONG_F
+#undef READSX_LONG_DEC_F
+#undef WRITE_LONG_F
+#undef WRITE_LONG_DEC_F
+#define READ_LONG_F(A, D) D = C68K_RL(A);
+#define READ_LONG_DEC_F(A, D) D = C68K_RL(A);
+#define READSX_LONG_F(A, D) D = C68K_RL(A);
+#define READSX_LONG_DEC_F(A, D) D = C68K_RL(A);
+#define WRITE_LONG_F(A, D) C68K_WL(A, D);
+#define WRITE_LONG_DEC_F(A, D) C68K_WL(A, D);
 #endif
 
 #define PUSH_16_F(D)                    \
