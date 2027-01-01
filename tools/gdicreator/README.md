@@ -502,7 +502,8 @@ After changes: `make -C cd32 creator`.
 
 An emulator for homebrew of the GameCube, without a BIOS. Give it a program (`.dol`, `.elf`), a ZIP with one, an image of a disc (`.iso`, `.gcm`) or a
 folder with them. With more than one program the disc starts with a list. The files in the folder of a program go onto the SD card it finds; a file
-that is chosen alone takes nothing from beside it.
+that is chosen alone takes nothing from beside it. Programs that look for their data where they were started are told their
+place there. An image (`data.iso`) or a WAD beside a program belongs to it and is no program of its own.
 
 It is for small homebrew and demos. Games from the shop do not run, and programs with much 3D or much memory are slow or do not start. What was
 measured, in Flycast only, is in [gamecube/README.md](../../gamecube/README.md) (German). Only pass on discs with programs that you may pass on.
@@ -1229,7 +1230,8 @@ Nach Änderungen: `make -C cd32 creator`.
 
 Ein Emulator für Homebrew des GameCube, ohne BIOS. Gib ihm ein Programm (`.dol`, `.elf`), eine ZIP-Datei damit, das Image einer Disc (`.iso`, `.gcm`)
 oder einen Ordner damit. Bei mehreren Programmen beginnt die Disc mit einer Liste. Die Dateien im Ordner eines Programms kommen auf die SD-Karte, die
-es vorfindet; wählst du eine Datei allein, kommt von daneben nichts mit.
+es vorfindet; wählst du eine Datei allein, kommt von daneben nichts mit. Programme, die ihre Daten dort suchen, wo sie gestartet wurden,
+erfahren ihren Platz auf der Karte. Ein Image (`data.iso`) oder ein WAD neben einem Programm gehört zu ihm und ist kein eigenes Programm.
 
 Gedacht ist er für kleines Homebrew und Demos. Spiele aus dem Laden laufen nicht, und Programme mit viel 3D oder großem Speicherbedarf sind langsam
 oder starten nicht. Was gemessen wurde, nur in Flycast, steht in [gamecube/README.md](../../gamecube/README.md). Gib nur Discs mit Programmen weiter,

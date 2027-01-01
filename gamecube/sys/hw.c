@@ -23,7 +23,8 @@ void ev_set(int e, u64 at) { event[e] = at; if (at < now + (u64)(u32)slice * (u3
 void ev_off(int e) { event[e] = ~0ull; }
 u64 by12(u64 t) { t >>= 2; u32 h = t >> 24, q = h / 3; return ((u64)q << 24) + (((h - q * 3) << 24) + ((u32)t & 0xFFFFFF)) / 3; }        /* t / 12: the SH-4 is slow with 64 bits. Right for 2000 hours */
 u32 tb_now(void) { return (u32)(by12(NOW()) + cpu.tb_off); }
-void gc_idle(void) { if (cpu.left > 0) cpu.left = 0; }
+u32 gc_idles;                                      /* how often the program had nothing to do */
+void gc_idle(void) { gc_idles++; if (cpu.left > 0) cpu.left = 0; }
 
 /* ---- picture output. The registers as they are; lines are calculated when somebody asks */
 static u16 vr[64]; static u64 field_at; static u32 field; static int line_done;
@@ -303,7 +304,7 @@ void gc_run_frame(void) {
 		nearest = ~0ull; for (int e = 0; e < EVENTS; e++) if (event[e] < nearest) nearest = event[e];
 		u64 d = nearest > now ? nearest - now : 1; d = d / (u32)cpu_cost + 1; slice = cpu.left = d > 500000 ? 500000 : (s32)d;
 		cpu_check(); if (cpu.dec_set && cpu.msr & MSR_EE) { cpu.dec_set = 0; look(); cpu_exception(0x900, cpu.pc); }
-		cpu_run(); now = NOW(); slice = cpu.left = 0;
+		cpu_run(); { static int z; if (!cpu.left) { if (++z > 2) gc_idles++; } else z = 0; } now = NOW(); slice = cpu.left = 0;
 		if (fifo_n) gx_run();
 		fire();
 	}

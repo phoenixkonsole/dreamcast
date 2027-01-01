@@ -260,7 +260,7 @@ static void menu(void) {
 #ifndef PROFILED
 #define PROFILED 300
 #endif
-static u16 *hits; static u16 jhits[CODE_SIZE / 16]; void jit_who(const u16 *hits, int least); extern u8 *jit_base; static u32 in_jit, samples, in_other; static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_in_code(x->pc)) { in_jit++; jhits[(x->pc - (u32)jit_base) >> 4]++; } else if (p >= 0x0C010000 && p < 0x0C110000) hits[(p - 0x0C010000) >> 6]++; else in_other++; }
+static u16 *hits; static u16 jhits[CODE_SIZE / 16]; void jit_who(const u16 *hits, int least); extern u8 *jit_base; static u32 in_jit, samples, in_other; static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); samples++; u32 p = x->pc & 0x1FFFFFFF; if (jit_in_code(x->pc)) { in_jit++; const u32 w = (x->pc - (u32)jit_base) >> 4; if (w < CODE_SIZE / 16) jhits[w]++; } else if (p >= 0x0C010000 && p < 0x0C110000) hits[(p - 0x0C010000) >> 6]++; else in_other++; }
 static void profile(void) {
 	if ((int)fields >= PROFILE - PROFILED && !hits) { hits = calloc(0x4000, 2); irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 2000, 1); timer_start(TMU1); }
 	if (fields >= PROFILE && hits && samples) { timer_stop(TMU1); printf("PROF %lu samples, translated %lu, other %lu\n", (unsigned long)samples, (unsigned long)in_jit, (unsigned long)in_other); for (int i = 0; i < 0x4000; i++) if (hits[i] > samples / 500) printf("PROF %08x %u\n", 0x8C010000 + i * 64, hits[i]); jit_who(jhits, samples / 150); samples = 0; }
@@ -268,20 +268,27 @@ static void profile(void) {
 #endif
 
 /* ---- what is on the screen: the picture of the graphics chip is shown when it is complete; one that the processor made has to be looked for */
+static u32 news;                                    /* the field with the last new picture */
 static void show_memory(void) {
 	if (!vi.xfb || vi.black || !vi.width || !vi.lines) return; const u32 at = PHYS(vi.xfb); if (at + vi.stride * vi.lines > RAM_SIZE) return;
 	if (gx_picture) for (int i = 0; i < 4; i++) if (gx_xfb[i] && PHYS(gx_xfb[i]) <= at && at - PHYS(gx_xfb[i]) < 2048) return;
 	static u32 last, sum, times; if (fields - last < 2) return; last = fields;
 	u32 h = at; for (int y = times & 7; y < vi.lines; y += 8) { const u32 *p = &RAM32((at & ~3u) + y * vi.stride), *e = p + (vi.width >> 1); for (; p < e; p += 2) h = (h ^ p[0] ^ p[1] << 3) * 31; }      /* every eighth line: letters are higher than that */
-	if (h == sum && ++times % 12) return; if (h != sum) times &= ~7u; sum = h; draw_memory(&RAM32(at & ~3u), vi.width, vi.lines, vi.stride); shown_memory++;
+	if (h == sum && ++times % 12) return; if (h != sum) times &= ~7u, news = fields; sum = h; draw_memory(&RAM32(at & ~3u), vi.width, vi.lines, vi.stride); shown_memory++;
 }
 /* The machine runs as fast as the time. When the Dreamcast is not fast enough the processor of the GameCube becomes a slower one: programs then
- * leave out pictures, as they would there, and go on at the right speed. cpu_cost: cycles for an instruction */
+ * leave out pictures, as they would there, and go on at the right speed. cpu_cost: cycles for an instruction. If it is so slow that the sound
+ * takes all of its time no picture comes any more, for ever: then it may not be that slow, and all goes on slower than the time instead */
 #define COST_LEAST 4
 #define COST_MOST 20
 static void pace(void) {
 	static u64 due; static u32 busy, n; static u64 from; u64 t = timer_us_gettime64(); const u32 one = vi.pal ? 20000 : 16683;
-	static u32 waited; if (from) busy += t - from - (video_stats.us_wait - waited); waited = video_stats.us_wait; if (++n == 8) { if (busy > one * 8 && cpu_cost < COST_MOST) cpu_cost++; else if (busy < one * 6 && cpu_cost > COST_LEAST) cpu_cost--; n = busy = 0; }
+	static u32 waited; if (from) busy += t - from - (video_stats.us_wait - waited); waited = video_stats.us_wait; if (++n == 8) {
+		static u32 seen_, pictures, most = COST_MOST, next = 2; static u64 hold; if (gx_picture + gc_idles != seen_) { seen_ = gx_picture + gc_idles; news = fields; }
+		if (!pictures && gx_picture) { most = COST_MOST; next = 2; } pictures = gx_picture;        /* until here it was only loading */
+		if (fields - news > 90) { if (most == COST_MOST && next < 40) next *= 2; if (most > 8) most--; hold = t + next * 1000000; } else if (t > hold && most < COST_MOST) most++; if (cpu_cost > (int)most) cpu_cost = most;
+		if (busy > one * 8 && cpu_cost < (int)most) cpu_cost++; else if (busy < one * 6 && cpu_cost > COST_LEAST) cpu_cost--; n = busy = 0;
+	}
 	due += one; if (t > due + 120000 || due > t + 200000) due = t; while ((t = timer_us_gettime64()) < due) if (due - t > 1500) thd_sleep(1); from = t;
 }
 int main(int argc, char **argv) {

@@ -70,7 +70,7 @@ static u32 one(void) {
 	case 11: return (u32)(10 + pick(2)) << 26 | pick(8) << 23 | reg() << 16 | (pick(2) ? pick(3) : rnd() & 0xFFFF);
 	case 12: return rr(pick(2) * 32, pick(8) << 2, reg(), reg(), 0);
 	case 13: return pick(3) ? 19u << 26 | pick(32) << 21 | pick(32) << 16 | pick(32) << 11 | crx[pick(8)] << 1 : pick(2) ? rr(19, reg(), 0, 0, 0) : 31u << 26 | reg() << 21 | pick(256) << 12 | 144 << 1;
-	case 14: return pick(2) ? rr(339, reg(), pick(2) ? 8 : pick(2) ? 9 : 1, 0, 0) : rr(467, reg(), pick(2) ? 8 : 1, 0, 0);
+	case 14: if (!pick(3)) { static const u16 kept[] = { 26, 27, 272, 273, 274, 275, 912, 913, 914, 915, 918, 919 }; int k = kept[pick(pick(3) ? 12 : 6)]; return rr(pick(2) || (fpu_too && k > 900) ? 339 : 467, reg(), k & 31, k >> 5, 0); } return pick(2) ? rr(339, reg(), pick(2) ? 8 : pick(2) ? 9 : 1, 0, 0) : rr(467, reg(), pick(2) ? 8 : 1, 0, 0);
 	default: return pick(2) ? 23u << 26 | reg() << 21 | reg() << 16 | reg() << 11 | pick(32) << 6 | pick(32) << 1 | rc : pick(2) ? 46u << 26 | (25 + pick(7)) << 21 | 1 << 16 | pick(50) * 4 : 47u << 26 | (25 + pick(7)) << 21 | 1 << 16 | pick(50) * 4;
 	}
 }

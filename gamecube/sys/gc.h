@@ -75,7 +75,7 @@ int gc_boot_disc(void);                             /* from disc_read */
 extern int (*disc_read)(u32 at, void *to, u32 n);   /* of the disc image */
 extern u32 disc_size;
 u32 tb_now(void); u64 by12(u64 t);
-void gc_idle(void);                                 /* the program waits: on to the next event */
+extern u32 gc_idles; void gc_idle(void);                                 /* the program waits: on to the next event */
 
 /* ---- devices */
 enum { PI_ERROR = 1, PI_RSW = 2, PI_DI = 4, PI_SI = 8, PI_EXI = 16, PI_AI = 32, PI_DSP = 64, PI_MEM = 128, PI_VI = 256, PI_TOKEN = 512, PI_FINISH = 1024, PI_CP = 2048 };

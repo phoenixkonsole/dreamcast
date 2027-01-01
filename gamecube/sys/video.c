@@ -33,6 +33,7 @@ static pvr_ptr_t place(int k) {                     /* for 1 << k points */
 	return pvr_mem_malloc(size);
 }
 static void collect(int all) { int k = 0; for (int i = 0; i < gones; i++) if (all || scene_no - gone[i].when > 2) place_free(gone[i].p, gone[i].size); else gone[k++] = gone[i]; gones = k; }
+void draw_less(void) { collect(0); for (int i = 0; i < 21; i++) while (pool_[i].n) pvr_mem_free(pool_[i].p[--pool_[i].n]); }        /* what is free goes back to where others can have it */
 static int log2_(int n) { int l = 0; while (1 << l < n) l++; return l; }
 static void upload(pvr_ptr_t to, const u16 *s, int w, int h, int from, int rows) {      /* twiddled, squares of 4 x 4 points at once */
 	int m = w < h ? w : h, k = m - 1; const u32 base = (u32)to; int lm = log2_(m);

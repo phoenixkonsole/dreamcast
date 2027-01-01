@@ -13,6 +13,7 @@
  *
  * Conditions: a comparison and the jump behind it become one; the field is only written when somebody reads it later.
  * (c) 2027 Pascal Papara. GPL v3 or later. */
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <setjmp.h>
@@ -55,7 +56,7 @@ static Where *where_of(const Block *b) { return (Where *)(part_of(b) + b->parts)
 enum { LR = 32, CTR, CA, XER, CRS = 40 };
 #define CRB(f) (1ull << (CRS + (f)))
 #define ALL_CR (0xFFull << CRS)
-enum { K_PLAIN, K_JUMP, K_COND, K_RET, K_CTR, K_STEP, K_END, K_MSR };         /* STEP: interpreted, goes on behind; END: interpreted, ends the block */
+enum { K_PLAIN, K_JUMP, K_COND, K_RET, K_CTR, K_STEP, K_END, K_MSR, K_GQR };         /* STEP: interpreted, goes on behind; END: interpreted, ends the block */
 enum { F_LOAD = 1, F_STORE = 2, F_FPU = 4, F_DOUBLE = 8, F_TEMP = 16, F_LINE = 32 };
 typedef struct { u64 r, w, fr, fw; u8 kind, is; } Info;
 #define D(op) ((op) >> 21 & 31)
@@ -64,6 +65,8 @@ typedef struct { u64 r, w, fr, fw; u8 kind, is; } Info;
 #define C(op) ((op) >> 6 & 31)
 #define IMM(op) ((s32)(s16)(op))
 #define X10(op) ((op) >> 1 & 1023)
+/* Registers for the system which only keep a value, and where they are from GBR on; -1: another one. Each change between two threads saves and loads them all */
+static int kept_at(int n) { const int at = n == 26 || n == 27 ? (int)offsetof(Cpu, srr0) + (n - 26) * 4 : n >= 272 && n < 276 ? (int)offsetof(Cpu, sprg) + (n - 272) * 4 : n >= 912 && n < 920 ? (int)offsetof(Cpu, gqr) + (n - 912) * 4 : -1; return at < 0 ? -1 : at - G_BASE; }
 static void about(u32 op, Info *i) {
 	int c = op >> 26, d = D(op), a = A(op), b = B(op), x = X10(op); i->r = i->w = i->fr = i->fw = 0; i->kind = K_PLAIN; i->is = 0;
 	const u64 ra = BIT6(a), rb = BIT6(b), rd = BIT6(d), a0 = a ? ra : 0;
@@ -149,8 +152,8 @@ static void about(u32 op, Info *i) {
 		case 24: case 536: i->r = rd | rb; i->w = ra; break; case 792: i->r = rd | rb; i->w = ra | BIT6(CA); break; case 824: i->r = rd; i->w = ra | BIT6(CA); break;
 		case 83: i->w = rd; return;
 		case 146: i->kind = K_MSR; i->r = ~0ull; return;
-		case 339: { int n = a | b << 5; if (n == 8) { i->r = BIT6(LR); i->w = rd; } else if (n == 9) { i->r = BIT6(CTR); i->w = rd; } else { i->kind = K_STEP; i->r = ~0ull; } return; }
-		case 467: { int n = a | b << 5; if (n == 8) { i->r = rd; i->w = BIT6(LR); } else if (n == 9) { i->r = rd; i->w = BIT6(CTR); } else { i->kind = n >= 912 && n < 920 ? K_END : K_STEP; i->r = ~0ull; } return; }
+		case 339: { int n = a | b << 5; if (n == 8) { i->r = BIT6(LR); i->w = rd; } else if (n == 9) { i->r = BIT6(CTR); i->w = rd; } else if (kept_at(n) >= 0) { i->w = rd; i->is = F_LINE; } else { i->kind = K_STEP; i->r = ~0ull; } return; }
+		case 467: { int n = a | b << 5; if (n == 8) { i->r = rd; i->w = BIT6(LR); } else if (n == 9) { i->r = rd; i->w = BIT6(CTR); } else if (n == 1) { i->r = rd; i->w = BIT6(CA); i->is = F_LINE; } else if (kept_at(n) >= 0) { i->r = rd; i->is = F_LINE; if (n >= 912) i->kind = K_GQR; } else { i->kind = n >= 912 && n < 920 ? K_END : K_STEP; i->r = ~0ull; } return; }
 		case 23: case 87: case 279: case 343: case 534: case 790: i->r = a0 | rb; i->w = rd; i->is = F_LOAD; return;
 		case 55: case 119: case 311: case 375: i->r = ra | rb; i->w = rd | ra; i->is = F_LOAD; return;
 		case 151: case 215: case 407: case 662: case 918: i->r = a0 | rb | rd; i->is = F_STORE; return;
@@ -176,17 +179,17 @@ static void about(u32 op, Info *i) {
 static int is_code(u32 pc) { return PHYS(pc) < RAM_SIZE - 4 && pc >> 31; }
 
 /* What does nobody read any more, from there on? Looked for in the program itself, a little way ahead. The rules for functions say what
- * outlives a call and a return; random programs do not know them */
+ * outlives a return; random programs do not know them. But GCC knows its own functions: what one of them leaves alone may be used after the
+ * call, in spite of the rules, and those that only save registers leave nearly all alone. So a call reads everything, and what this block wrote
+ * before a call that it goes along with (before, fbefore) is not dead at the end of that function */
 #ifdef CHECK
 #define RET_DEAD 0ull
-#define CALL_DEAD 0ull
 #define RET_FDEAD 0ull
 #else
-#define CALL_DEAD (CRB(0) | CRB(1) | CRB(5) | CRB(6) | CRB(7) | BIT6(CA))
-#define RET_DEAD (CALL_DEAD | BIT6(CTR) | 0x1FE1ull)
+#define RET_DEAD (CRB(0) | CRB(1) | CRB(5) | CRB(6) | CRB(7) | BIT6(CA) | BIT6(CTR) | 0x1FE1ull)
 #define RET_FDEAD (0x3E013E01ull * 0 + 0x3E01ull + (0x3E01ull << 32))
 #endif
-typedef struct { u64 r, f; } Sets;
+typedef struct { u64 r, f; } Sets; static u64 before, fbefore;
 static Sets look_from(u32 pc, int budget);
 /* Exits of many blocks go to the same places: what was found there is kept until code changes */
 static struct { u32 pc; u16 age, budget; Sets s; } lived[512]; static u16 live_age = 1;
@@ -206,7 +209,7 @@ static Sets look_from(u32 pc, int budget) {
 			live.r |= ~RET_DEAD & ~gone.r; live.f |= ~RET_FDEAD & ~gone.f; return live;
 		}
 		if (i.kind == K_CTR) break;
-		if (i.kind == K_JUMP) { if (op & 1) { live.r |= ~CALL_DEAD & ~gone.r; live.f |= ~gone.f; return live; } u32 t = op >> 26 == 18 ? (op & 2 ? 0 : pc) + ((s32)((op & 0x3FFFFFC) << 6) >> 6) : (op & 2 ? 0 : pc) + (s32)(s16)(op & 0xFFFC); if (t == pc) break; pc = t; continue; }
+		if (i.kind == K_JUMP) { if (op & 1) { live.r |= ~gone.r; live.f |= ~gone.f; return live; } u32 t = op >> 26 == 18 ? (op & 2 ? 0 : pc) + ((s32)((op & 0x3FFFFFC) << 6) >> 6) : (op & 2 ? 0 : pc) + (s32)(s16)(op & 0xFFFC); if (t == pc) break; pc = t; continue; }
 		if (i.kind == K_COND) { Sets s = live_from((op & 2 ? 0 : pc) + (s32)(s16)(op & 0xFFFC), budget >> 1); live.r |= s.r & ~gone.r; live.f |= s.f & ~gone.f; }
 		pc += 4;
 	}
@@ -301,7 +304,7 @@ static inline int bits_in(u32 m) { int n = 0; for (; m; m &= m - 1) n++; return 
 
 /* ---- constants and exits behind the code, in islands */
 typedef struct { u16 *at; State s; u32 pc; u8 kind, ret; } Out;
-enum { X_JUMP, X_TIME, X_RETAG, X_MSR, X_BACK };
+enum { X_JUMP, X_TIME, X_RETAG, X_MSR, X_GQR, X_BACK };
 static struct { u16 *at; u32 v; u32 **put; } lit[160]; static int nlit; static Out outs[24]; static int nouts;
 static void lit_(u32 v, int n, u32 **put) { lit[nlit].at = o; lit[nlit].put = put; lit[nlit++].v = v; E(0xD000 | n << 8); }
 static void constant(u32 v, int n) {
@@ -386,14 +389,15 @@ static void jump_back_code(int cycles) {            /* to r0: most go where the 
 	word(0); word(1); word((u32)(uintptr_t)jit_back); word(0); word((u32)(uintptr_t)site);
 }
 static void dead_gone(u32 pc) {                     /* what nobody reads behind this exit need not be written */
-	if (!(q.dirty | q.fdirty)) return; Sets l = live_from(pc, 20); q.dirty &= l.r; q.fdirty &= l.f;
+	if (!(q.dirty | q.fdirty)) return; Sets l = live_from(pc, 20); q.dirty &= l.r | before; q.fdirty &= l.f | fbefore;
 }
-static void back_out(int r) { if (r == LR) { q.dirty &= ~RET_DEAD; q.fdirty &= ~RET_FDEAD; } flush(); GLD(r == LR ? G_LR : G_CTR); jump_back_code(q.cycles); }
+static void back_out(int r) { if (r == LR) { q.dirty &= ~RET_DEAD | before; q.fdirty &= ~RET_FDEAD | fbefore; } flush(); GLD(r == LR ? G_LR : G_CTR); jump_back_code(q.cycles); }
 static void finish(Out *x) {                        /* the code of an exit */
 	q = x->s; z0 = z1 = -1; double_on = 0;
 	if (x->kind == X_JUMP) { dead_gone(x->pc); flush(); jump_code(x->pc, q.cycles); return; }
 	if (x->kind == X_TIME) { constant(x->pc, 0); go_to(jit_leave); return; }
 	if (x->kind == X_RETAG) { constant(x->pc, 0); go_to(jit_retag); return; }
+	if (x->kind == X_GQR) { flush(); cycles_off(q.cycles - 1); constant(x->pc, 0); go_to(jit_interp); return; }
 	if (x->kind == X_MSR) { flush(); cycles_off(q.cycles); constant(x->pc, 0); go_to(jit_msr); return; }
 	back_out(x->ret);
 }
@@ -777,8 +781,11 @@ static void op31(u32 op, int d, int a, int b) {
 		h = def(a, 1); if (h != y) MOV(y, h); if (n == 1) E(0x4021 | h << 8); else if (n) { constant(-n, 2); SHAD(2, h); } done(a, h); rc(a); return;
 	}
 	case 83: t0(); GLD(G_MSR); done(d, 0); return;
-	case 339: y = use((a | b << 5) == 8 ? LR : CTR, 0); done(d, y); return;
-	case 467: if (is_const(d)) { set_const((a | b << 5) == 8 ? LR : CTR, q.val[d]); return; } y = use(d, 2); done((a | b << 5) == 8 ? LR : CTR, y); return;
+	case 339: if (kept_at(a | b << 5) >= 0) { t0(); GLD(kept_at(a | b << 5)); done(d, 0); return; } y = use((a | b << 5) == 8 ? LR : CTR, 0); done(d, y); return;
+	case 467:
+		if ((a | b << 5) == 1) { keep_compare(); y = use(d, 1); t0(); constant(0xC000007F, 2); MOV(y, 0); AND(2, 0); GST(G_XER); if (ins[now_at].calive) { constant(-29, 2); MOV(y, 0); SHLD(2, 0); E(0xC901); GST(G_CA); } return; }
+		if (kept_at(a | b << 5) >= 0) { y = use(d, 0); if (y) { t0(); MOV(y, 0); } GST(kept_at(a | b << 5)); return; }
+		if (is_const(d)) { set_const((a | b << 5) == 8 ? LR : CTR, q.val[d]); return; } y = use(d, 2); done((a | b << 5) == 8 ? LR : CTR, y); return;
 	case 23: load(d, a, b, 0, 4, 0); return; case 87: load(d, a, b, 0, 1, 0); return; case 279: load(d, a, b, 0, 2, 0); return; case 343: load(d, a, b, 0, 2, 1); return;
 	case 55: case 119: case 311: case 375: if (d == b) { step(ins[now_at].pc); return; }        /* the index is gone when the base needs it */
 		if (x == 55) load(d, a, b, 0, 4, 0); else if (x == 119) load(d, a, b, 0, 1, 0); else load(d, a, b, 0, 2, x == 375); update(a, b, 0); return;
@@ -895,13 +902,13 @@ static int compares(int i, int *a, int *b) {        /* does this one leave somet
 	*a = c == 13 || (c == 31 && ((x & 511) == 266 || (x & 511) == 40 || (x & 511) == 104 || (x & 31) == 10 || (x & 31) == 8 || (x & 31) == 11)) ? D(op) : A(op); return 1;
 }
 static void look_back(int end) {                    /* from the end: which conditions and carries are read later, and which comparisons can wait for their jump */
-	const u64 all = ~0ull; u64 l = end == END_RET ? (ins[nins - 1].op & 1 ? all : ~RET_DEAD) : end == END_JUMP ? live_from(end_pc, 24).r : all;
+	const u64 all = ~0ull; u64 l = end == END_RET ? (ins[nins - 1].op & 1 ? all : ~RET_DEAD) : end == END_JUMP ? live_from(end_pc, 24).r : all; l |= before;
 	for (int i = nins - 1; i >= 0; i--) {
 		const Info *x = &ins[i].i; u64 r = x->r; ins[i].crlive = (x->w & l & ALL_CR) != 0; ins[i].calive = (x->w & l) >> CA & 1;
-		if (x->kind == K_STEP || x->kind == K_END || x->kind == K_MSR) { l = all; continue; }
+		if (x->kind == K_STEP || x->kind == K_END || x->kind >= K_MSR) { l = all; continue; }
 		l &= ~x->w;
 		if (x->kind == K_COND || ((x->kind == K_RET || x->kind == K_CTR) && !(D(ins[i].op) & 16))) {
-			u32 op = ins[i].op; if (x->kind == K_COND) l |= live_from(target_of(op, ins[i].pc), 16).r; else l |= x->kind == K_RET ? ~RET_DEAD : all;
+			u32 op = ins[i].op; if (x->kind == K_COND) l |= live_from(target_of(op, ins[i].pc), 16).r; else l |= x->kind == K_RET ? ~RET_DEAD : all; l |= before;
 			if (!(D(op) & 16) && (A(op) & 3) != 3) {
 				u64 w = 0, fw = 0; int f = A(op) >> 2;
 				for (int k = i - 1; k >= 0; k--) {
@@ -921,7 +928,7 @@ static int is_idle(int n) {                         /* goes round and round unti
 }
 static void back_edge(void) {                       /* to the beginning of the loop; and if the time is up, out of it */
 	State keep = q; int d = double_on; mode(0);
-	Sets l = live_from(start_pc, 24); q.fdirty &= l.f; q.dirty &= l.r | used_regs; int ok = 1;
+	Sets l = live_from(start_pc, 24); q.fdirty &= l.f | fbefore; q.dirty &= l.r | used_regs | before; int ok = 1;
 	u32 n = q.ws, t = ~(q.ts ^ cpu.single) & n; if (n & ~t & bk->cs) ok = 0; u32 pn = q.wp, pt = ~(q.tp ^ cpu.pair) & pn; if (pn & ~pt & bk->cp) ok = 0;
 	if (ok && !idle && bk->loops < 3) {
 		bk->cs |= t; bk->vs = (bk->vs & ~t) | (q.ts & t); bk->cp |= pt; bk->vp = (bk->vp & ~pt) | (q.tp & pt); bits_out(n & ~t, q.ts, G_SINGLE); bits_out(pn & ~pt, q.tp, G_PAIR); q.ws = q.wp = 0;
@@ -954,6 +961,7 @@ static u32 only_show;
 static int room_for(int i) { const Info *x = &ins[i].i; int c = ins[i].op >> 26; return x->kind == K_STEP || (c == 31 && X10(ins[i].op) == 144) ? 110 : c == 46 || c == 47 ? 14 + 3 * (32 - D(ins[i].op)) : c == 56 || c == 60 || c == 57 || c == 61 || c == 4 ? 90 : x->kind == K_COND && target_of(ins[i].op, ins[i].pc) == start_pc ? 120 : x->is & F_FPU ? 60 : 44; }
 static int translate_(u32 pc, int most, int loops) {
 	int fpu = cpu.msr >> 13 & 1, end = scan(pc, most, fpu); long_way = !loops; if (!nins) return 0;
+	before = fbefore = 0; { u64 w = 0, fw = 0; for (int i = 0; i < nins; i++) { if (ins[i].i.kind == K_JUMP && ins[i].op & 1) before = w, fbefore = fw; w |= ins[i].i.w; fw |= ins[i].i.fw; } }
 	find_places(); look_back(end); memset(&q, 0, sizeof q); q.cycles = 0; nlit = nouts = nwheres = 0; z0 = z1 = -1; double_on = 0; cmp.kind = M_NONE; idle = 0;
 	while ((uintptr_t)o & 31) NOP(); int i = nblocks; if (i >= BLOCKS - 1 || o > code_end - 8192) longjmp(too_long, 2);
 	bk = &blocks[i]; memset(bk, 0, sizeof *bk); bk->pc = pc; bk->code = o; bk->mode = fpu; int f = 0; for (int k = 0; k < nins; k++) if (ins[k].i.is & F_FPU && ins[k].i.kind != K_END) f = 1;
@@ -982,6 +990,7 @@ static int translate_(u32 pc, int most, int loops) {
 		}
 		case K_RET: case K_CTR: if (!(D(op) & 16)) { int p = test_bit(A(op)); out_if(p == (D(op) >> 3 & 1), at, X_BACK, x->kind == K_RET ? LR : CTR); } break;
 		case K_MSR: new_state(0); break;
+		case K_GQR: { mode(0); const int h = use(D(op), 1); t0(); GLD(kept_at((op >> 16 & 31) | (op >> 6 & 0x3E0))); CMPEQ(h, 0); out_if(0, at, X_GQR, 0); break; }        /* translations depend on them, but nearly always it is the same again */
 		case K_END: break;
 		}
 	}
@@ -1044,7 +1053,7 @@ void cpu_forget(u32 a, u32 n) {
 static int fits(const Block *b) { return !((cpu.single ^ b->vs) & b->cs) && !((cpu.pair ^ b->vp) & b->cp); }
 static int as_float(int r, float *f) { if (cpu.single >> r & 1) { *f = cpu.f[r].s; return 1; } float g = (float)cpu.f[r].d; double d = g; if (memcmp(&d, &cpu.f[r].d, 8)) return 0; *f = g; return 1; }
 static int change(const Block *b) {                 /* the registers become of the kinds the block expects, if nothing is lost */
-	u32 m = (cpu.single ^ b->vs) & b->cs, p = (cpu.pair ^ b->vp) & b->cp; float f;
+	u32 m = (cpu.single ^ b->vs) & b->cs, p = (cpu.pair ^ b->vp) & b->cp; float f = 0;
 	for (int r = 0; r < 32; r++) { if (m >> r & 1 && b->vs >> r & 1 && !as_float(r, &f)) return 0; if (p >> r & 1 && !(b->vp >> r & 1)) { float g = (float)fget(r); if (memcmp(&g, &cpu.p1[r], 4)) return 0; } }
 	for (int r = 0; r < 32; r++) {
 		if (p >> r & 1) { if (b->vp >> r & 1) cpu.p1[r] = (float)fget(r); cpu.pair ^= BIT(r); }
@@ -1057,7 +1066,10 @@ static int change(const Block *b) {                 /* the registers become of t
 #ifndef COLD
 #define COLD 50
 #endif
-u32 jit_time_c(int high) { return high ? (u32)((by12(NOW()) + cpu.tb_off) >> 32) : tb_now(); }
+u32 jit_time_c(int high) {                          /* between two events only the instructions count: no 64 bits */
+	static u64 at = ~0ull, off, base; static u32 rest; if (now != at || cpu.tb_off != off) { at = now; off = cpu.tb_off; const u64 t = by12(now); rest = (u32)now - (u32)t * 12; base = t + off; }
+	const u32 low = (u32)base + (rest + (u32)(slice - cpu.left) * (u32)cpu_cost) / 12; return high ? (u32)(base >> 32) + (low < (u32)base) : low;
+}
 void jit_one(void); int jit_cold = COLD;
 #define SEEN(pc) seen[((pc) >> 2 ^ (pc) >> 15) & 8191]
 static int is_cold(u32 pc) { if (SEEN(pc) >= jit_cold) return 0; int fpu = cpu.msr >> 13 & 1; for (int i = heads[HEAD(pc)]; i; i = blocks[i].next) if (blocks[i].pc == pc && blocks[i].mode == fpu) return 0; return 1; }
@@ -1076,7 +1088,7 @@ const void *jit_find(void) {
 #elif defined ONLY_LO                               /* the same for the Dreamcast: EXTRA="-DONLY_LO=0x80000000 -DONLY_HI=0x80010000" */
 	if (pc < ONLY_LO || pc >= ONLY_HI) return NULL;
 #endif
-	if (!all_void && is_cold(pc)) { run_cold(); if (cpu.left <= 0) return NULL; goto again; }
+	if (!all_void && is_cold(pc)) { if (cpu.left <= 0) return NULL; run_cold(); if (cpu.left <= 0) return NULL; goto again; }
 	Block *b = block_at(pc); if (!b) return NULL; Place *p = &jit_table[pc >> 2 & ((1 << J_HASH) - 1)]; p->code = b->code; p->pc = pc; return b->code + b->body;
 }
 const void *jit_fit(void) { return jit_find(); }
@@ -1086,7 +1098,7 @@ const void *jit_link(u32 *site) {
 	const u16 *to = b->code + (known ? b->body : 0); site[0] = (u32)(uintptr_t)to; links[l].next = b->link; b->link = l; site_near(site, to); return c;
 }
 void jit_learn(u32 *site, u32 pc) {
-	u32 f = jit_stats.flushes; cpu.pc = pc; if (is_cold(pc)) return; if (++site[3] > 400 || nlearned >= 4096) return; if (!jit_find() || jit_stats.flushes != f || all_void) return; Block *b = block_at(pc);
+	u32 f = jit_stats.flushes; cpu.pc = pc; if (is_cold(pc)) return; if (++site[3] > 60 || nlearned >= 4096) { site[2] = (u32)(uintptr_t)jit_jump; return; }        /* it goes here and there: the table is better, without us */ if (!jit_find() || jit_stats.flushes != f || all_void) return; Block *b = block_at(pc);
 	if (site[1] == 1) learned[nlearned++] = site; site[0] = (u32)(uintptr_t)b->code; site[1] = pc;
 }
 void jit_one(void) { u32 op = RAM32(PHYS(cpu.pc)); cpu_step(op); cpu.pc = cpu.npc; cpu.left--; if (cpu.msr & 0x40000) cpu.msr &= ~0x40000u; jit_table = tables[cpu.msr >> 13 & 1]; }
@@ -1123,7 +1135,7 @@ void cpu_run(void) {
 	jit_table = tables[cpu.msr >> 13 & 1];
 	while (cpu.left > 0) {
 		if (!(cpu.msr & MSR_DR) || !is_code(cpu.pc)) { if (PHYS(cpu.pc) >= RAM_SIZE) { static int once; if (!once++) gc_text("lost\n", 5); cpu.left = 0; return; } jit_one(); continue; }
-		const void *c = jit_find(); if (!c) { jit_one(); continue; } jit_enter(c);
+		const void *c = jit_find(); if (cpu.left <= 0) break; if (!c) { jit_one(); continue; } jit_enter(c);
 	}
 }
 #ifdef PROFILE

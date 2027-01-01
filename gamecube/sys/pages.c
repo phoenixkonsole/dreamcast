@@ -27,6 +27,7 @@ static u32 *entry(int i) { int k = 2; while (first[k] > i) k--; return &page_tab
 #define PIECE 4096
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
 #define LEAVE_SOUND (500 << 10)                     /* of the memory of the sound chip: for the voices */
+#define ROOM (900u << 10)                           /* for pages that have to go before the next picture */
 #define SOUND(b) ((u32)slot[b] < 0xA4000000)
 static struct { s16 slot; u8 age, raw; u32 when; } pg[PAGES];       /* slot: its first piece. raw: is not packed */
 static u8 *slot[SLOTS]; static s16 owner[SLOTS * PIECES], after[SLOTS * PIECES]; static int slots, pieces_free;      /* owner -1: free, -2: there is no slot; after: the next piece of the page or -1 */
@@ -90,6 +91,7 @@ int page_comes(u32 *e) {
 /* now and then, when nothing else goes on: a little in advance, so that the program does not wait */
 void pages_watch(int second) {
 	if (places_free < 3 && jit_give_back()) return;
+	if (places_free < 3 && pvr_mem_available() + pieces_free * PIECE < ROOM) { draw_less(); for (int n = 0; n < 8 && pvr_mem_available() + pieces_free * PIECE < ROOM && tex_less(); n++) {} draw_less(); }        /* textures can be made again, pages cannot */
 	if (places_free > 8) return; int irq = irq_disable(); if (second) ages(); for (int n = 0; n < 2 && places_free < 3; n++) { dirty = 1; if (!page_goes()) break; } irq_restore(irq);
 }
 /* places side by side that nobody needs so far, for more code */

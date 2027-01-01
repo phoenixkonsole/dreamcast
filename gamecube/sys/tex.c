@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include "gx.h"
 #define ENTRIES 512
-typedef struct { TexWanted w; u32 bake, sum, sign, gen, used; int tex; float su, sv; u8 alpha; u16 next; } Entry;
+typedef struct { TexWanted w; u32 bake, sum, sign, gen, used; int tex; float su, sv; u8 alpha, moves; u16 next; } Entry;        /* moves: so often in a row it was another picture */
 static Entry known[ENTRIES]; static u16 head[256]; static u32 frame; u32 tex_gen = 2;
 #define page_gen tex_lines
 u16 page_gen[(RAM_SIZE >> 10) + 1];       /* when each KB was written out of the cache the last time */
@@ -16,7 +16,11 @@ void tex_frame(void) { frame++; if (tex_gen > 60000) { tex_forget(); memset(page
 static const struct { u8 w, h, bits; } block[16] = { { 8, 8, 4 }, { 8, 4, 8 }, { 8, 4, 8 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 32 }, { 4, 4, 16 }, { 8, 8, 4 }, { 8, 4, 8 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 4, 4, 16 }, { 8, 8, 4 }, { 8, 8, 4 } };
 static u32 size_of(const TexWanted *w) { int bw = block[w->format].w, bh = block[w->format].h; return (u32)((w->w + bw - 1) / bw * bw) * ((w->h + bh - 1) / bh * bh) * block[w->format].bits / 8; }
 static u32 pal_size(int f) { return f == 8 ? 32 : f == 9 ? 512 : f == 10 ? 32768 : 0; }
-static u32 sum(u32 at, u32 n, u32 h, u32 step) { const u32 *p = &RAM32(at & ~3u), *e = p + n / 4; for (; p < e; p += step) h = (h ^ *p) * 0x9E3779B1u, h ^= h >> 15; return h; }
+static u32 sum(u32 at, u32 n, u32 h, u32 step) {
+	const u32 *p = &RAM32(at & ~3u), *e = p + n / 4; if (step > 1) { for (; p < e; p += step) h = (h ^ *p) * 0x9E3779B1u, h ^= h >> 15; return h; }
+	u32 a = h, b = 0; for (; p + 8 <= e; p += 8) { __builtin_prefetch(p + 16); a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; a += p[4]; b += a; a += p[5]; b += a; a += p[6]; b += a; a += p[7]; b += a; }        /* without a product: whole pictures come here */
+	for (; p < e; p++) { a += *p; b += a; } return (a ^ b * 0x9E3779B1u) * 0x85EBCA77u ^ b >> 15;
+}
 static int newer(u32 a, u32 n, u32 than) { for (u32 p = a >> 10, e = (a + n - 1) >> 10; p <= e; p++) if (page_gen[p] > than) return 1; return 0; }
 static u32 sign_of(u32 at, u32 n) { return sum(at, n, 5, n / 64 | 1); }
 
@@ -65,12 +69,18 @@ static int convert(const TexWanted *w, const void *bake, int pw, int ph, int hal
 #define ONE(c) ({ u32 c_ = (c); if (c_ != last) { last = c_; last_s = shrink(OWN(c_), t); } last_s; })
 	int direct = !bake && ((f == 4 && t == T_565));
 	const int lines = half ? bh >> 1 : bh, upto = (from + STRIP) / lines < rows ? (from + STRIP) / lines : rows; at += (u32)(from / lines) * cols * bytes;
+	if (half && direct && !(mw & 1) && !(mh & 1) && at + (u32)(upto - from / lines) * cols * bytes <= RAM_SIZE) {        /* programs that paint their whole picture themselves do it with this one */
+		for (int y = from / lines; y < upto; y++, at += cols * 32) {
+			const u32 *v = &WORD(at); u32 *q = (u32 *)(out + (y * 2 - from) * pw), *const e = q + (mw >> 1); const int next = pw >> 1; const int two = y * 2 + 1 < (int)mh;
+			for (; q < e; q++, v += 8) { __builtin_prefetch(v + 24); q[0] = v[0] >> 16 | (v[1] & 0xFFFF0000); if (two) q[next] = v[4] >> 16 | (v[5] & 0xFFFF0000); }
+		}
+	} else
 	for (int y = from / lines; y < upto; y++) for (int x = 0; x < cols; x++, at += bytes) {
 		u16 *d = tile;
 		if (at + bytes > RAM_SIZE) return t;
-		if (half && direct) {                       /* programs that paint their whole picture themselves do it with this one */
-			u32 a = WORD(at), b = WORD(at + 4), c = WORD(at + 16), e = WORD(at + 20); int px = x * 2; u16 *q = out + (y * 2 - from) * pw + px; if (px + 2 > (int)mw) continue;
-			q[0] = a >> 16; q[1] = b >> 16; if (y * 2 + 1 < (int)mh) { q += pw; q[0] = c >> 16; q[1] = e >> 16; } continue;
+		if (direct && !half && x * 4 + 4 <= (int)mw && y * 4 + 4 <= (int)mh) {        /* two points at once: only their order changes */
+			const u32 *v = &WORD(at); u32 *q = (u32 *)(out + (y * 4 - from) * pw + x * 4); const int next = pw >> 1;
+			for (int l = 0; l < 4; l++, v += 2, q += next) { const u32 a = v[0], b = v[1]; q[0] = a >> 16 | a << 16; q[1] = b >> 16 | b << 16; } continue;
 		}
 		switch (f) {
 		case 0: case 8: for (int i = 0; i < 32; i += 4) { u32 v = WORD(at + i); for (int k = 28; k >= 0; k -= 4) *d++ = ps[v >> k & 15]; } break;
@@ -99,6 +109,7 @@ static void drop(int i) {
 	Entry *e = &known[i]; if (e->tex >= 0) draw_free(e->tex); e->tex = -1; u16 *q = &head[hash_of(&e->w, e->bake)]; while (*q && *q != i) q = &known[*q].next; if (*q) *q = e->next; e->next = 0; e->w.w = 0;
 }
 static int oldest(int also) { int b = 0; for (int i = 1; i < count; i++) if (known[i].w.w && (also || known[i].used != frame) && (!b || known[i].used < known[b].used)) b = i; return b; }
+int tex_less(void) { const int i = oldest(0); if (!i || frame - known[i].used < 4) return 0; drop(i); return 1; }        /* the program needs the memory: one that no picture of late has shown. 0: there is none */
 static int make(Entry *e, const void *bake) {
 	const TexWanted *w = &e->w; int half = (u32)w->w * w->h > 512 * 512 || w->w > 512 && w->h > 512, mw = half ? w->w >> 1 : w->w, mh = half ? w->h >> 1 : w->h, pw = pow2(mw), ph = pow2(mh); if (!mw || !mh) return -1;
 	if (pw > 1024) return -1; int f = convert(w, bake, pw, ph, half, 0, 1, 0), t; stats.textures++; stats.texels += pw * ph;
@@ -121,8 +132,10 @@ int tex_get(const TexWanted *w_, const void *bake, u32 key, TexGot *g) {
 		Entry *e = &known[i]; int look = newer(w.at, n, e->gen) || (pn && w.pal < RAM_SIZE - pn && newer(w.pal, pn, e->gen));
 		if (!look && e->used != frame) look = e->sign != sign_of(w.at, n);
 		if (look) {
-			u32 s = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) s = sum(w.pal, pn, s, 1); e->gen = tex_gen++;
-			if (s != e->sum) { e->sum = s; e->sign = sign_of(w.at, n); if (e->used == frame && e->tex >= 0) { draw_free(e->tex); e->tex = -1; } if (make(e, bake)) { drop(i); return -1; } }
+			/* what is new each time, a film or a picture the processor paints, is not worth the sum: only now and then, whether it still is */
+			int new = e->moves > 4 && e->moves & 7; u32 s = e->sum; e->gen = tex_gen++;
+			if (!new) { s = sum(w.at, n, 1, 1); if (pn && w.pal < RAM_SIZE - pn) s = sum(w.pal, pn, s, 1); new = s != e->sum || e->moves > 4; if (s == e->sum) e->moves = 0; }
+			if (new) { if (s != e->sum || e->moves) e->moves = e->moves == 255 ? 8 : e->moves + 1; e->sum = s; e->sign = sign_of(w.at, n); if (e->used == frame && e->tex >= 0) { draw_free(e->tex); e->tex = -1; } if (make(e, bake)) { drop(i); return -1; } }
 		}
 		e->used = frame;
 	}
