@@ -587,15 +587,41 @@ cd_read:
 	or	#8,r0
 6:	mov.l	c_cd,r1
 	mov.l	@r1,r1
-	mov.l	@r15+,r2
 	add	#-8,r13
-	rts
 	mov.w	r0,@(CD_HIRQ,r1)
+	/* The drive answers between two slices, never within one. Who asks for the fifth time, each time within 40 cycles of the
+	 * time before, waits: the rest of the slice is let pass (Sonic R sends command after command while it loads) */
+	mov.l	c_asked,r1
+	mov.l	@r1,r2
+	mov.l	r13,@r1
+	sub	r13,r2               ! a new slice: below zero, so far more than 40
+	mov	#40,r1
+	cmp/hi	r1,r2
+	mov.l	c_asked,r1
+	bt.s	7f
+	mov	#0,r2
+	mov.l	@(4,r1),r2
+	add	#1,r2
+7:	mov.l	r2,@(4,r1)
+	mov	#4,r1
+	cmp/ge	r1,r2
+	bf	8f
+	mov	#1,r1
+	cmp/gt	r1,r13
+	bf	8f
+	mov	#1,r13
+8:	rts
+	mov.l	@r15+,r2
 c_cdbits:	.word	0x1FFF
 c_cdpage:	.word	0x0589
 	.align 2
 c_cd:	.long	_Cs2Area
 c_cdflags:	.long	CD_FLAGS
+c_asked:	.long	asked
+	.data
+	.align 2
+asked:	.long	0, 0             ! the time left at the last look, and how many came close together
+	.text
 
 	LOAD(_jit_rl, _jit_l_rl, LONG_R, SWAP_R, )
 	STORE(_jit_wb, _jit_c_wb, BYTE_W, ORDER_B, mov.b, AS_B, BYTE_G, 1)
