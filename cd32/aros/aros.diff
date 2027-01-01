@@ -1,0 +1,350 @@
+diff --git a/arch/m68k-amiga/devs/cd/cd32.c b/arch/m68k-amiga/devs/cd/cd32.c
+index f4ed8947..74d8f23f 100644
+--- a/arch/m68k-amiga/devs/cd/cd32.c
++++ b/arch/m68k-amiga/devs/cd/cd32.c
+@@ -696,8 +696,11 @@ static struct IOStdReq *CD32_Service(APTR priv)
+     }
+ 
+     io = cu->cu_PlayRequest;
+-    if (io == NULL)
++    if (io == NULL) {
++        /* Keep listening while idle: the next packet is the change of the disc */
++        CD32_ArmAsyncResponse(cu);
+         return NULL;
++    }
+ 
+     if (io->io_Flags & IOF_ABORT) {
+         UBYTE cmd[2] = { CHCD_STOP, 0 };
+@@ -746,6 +749,49 @@ static VOID CD32_CompleteSupersededPlay(struct CD32Unit *cu)
+     }
+ }
+ 
++static BOOL CD32_RefreshMedia(struct CD32Unit *cu);
++
++/* Where the music is, for CD_QCODEMSF and CD_QCODELSN; only while it plays or pauses */
++static LONG CD32_QCode(struct CD32Unit *cu, struct IOStdReq *io, BOOL lsn)
++{
++    UBYTE cmd[1] = { CHCD_SUBQ }, res[15];
++    struct QCode *qc = io->io_Data;
++    LONG err;
++
++    if (qc == NULL)
++        return CDERR_BADADDRESS;
++    if (io->io_Length < sizeof(*qc))
++        return CDERR_BADLENGTH;
++    if (!(cu->cu_CDInfo.Status & CDSTSF_PLAYING))
++        return CDERR_InvalidState;
++    err = CD32_Cmd(cu, cmd, 1, res, sizeof(res));
++    if (err)
++        return err;
++    if (res[1] & 0x80)
++        return CDERR_InvalidState;
++    qc->CtlAdr = res[3];
++    qc->Track = bcd2dec(res[4]);
++    qc->Index = bcd2dec(res[5]);
++    qc->Zero = 0;
++    qc->TrackPosition.MSF.Reserved = 0;
++    qc->TrackPosition.MSF.Minute = res[6];
++    qc->TrackPosition.MSF.Second = res[7];
++    qc->TrackPosition.MSF.Frame = res[8];
++    qc->DiskPosition.MSF.Reserved = 0;
++    qc->DiskPosition.MSF.Minute = res[10];
++    qc->DiskPosition.MSF.Second = res[11];
++    qc->DiskPosition.MSF.Frame = res[12];
++    if (lsn) {
++        qc->TrackPosition.LSN = bcdmsf2sec(&qc->TrackPosition.MSF);
++        qc->DiskPosition.LSN = msf2lsn(&qc->DiskPosition.MSF);
++    } else {
++        bcdmsf2binary(&qc->TrackPosition.MSF);
++        bcdmsf2binary(&qc->DiskPosition.MSF);
++    }
++    io->io_Actual = sizeof(*qc);
++    return 0;
++}
++
+ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
+     ULONG start, ULONG length)
+ {
+@@ -1528,7 +1574,12 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
+             cu->cu_CDInfo.Status |= CDSTSF_SPIN;
+         }
+         break;
++    case CD_QCODEMSF:
++    case CD_QCODELSN:
++        err = CD32_QCode(cu, io, io->io_Command == CD_QCODELSN);
++        break;
+     case CD_PLAYTRACK:
++        CD32_RefreshMedia(cu);      /* the disc may be a new one */
+         {
+             /* CD32 Kickstart consumes word-sized track arguments. Legacy
+              * callers may initialise only the low words of these fields. */
+diff --git a/arch/m68k-amiga/expansion/configchain.c b/arch/m68k-amiga/expansion/configchain.c
+index b2f12c1f..cba46800 100644
+--- a/arch/m68k-amiga/expansion/configchain.c
++++ b/arch/m68k-amiga/expansion/configchain.c
+@@ -23,7 +23,7 @@ struct mbChunkNode
+     struct MinNode              bmc_Node;
+     const char                  *bmc_TypeStr;
+     ULONG                       bmc_TypeFlags;
+-    APTR                        *bmc_Start;
++    APTR                        bmc_Start;
+     ULONG                       bmc_Size;
+     BYTE                        bmc_Prio;
+ };
+@@ -339,7 +339,7 @@ static void addmergedchunks(struct MinList *chunkList)
+                                                                                    ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start,
+                                                                                    (IPTR)((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start + ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size));
+                 ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Start = currChunk->bmc_Start;
+-                ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size = currChunk->bmc_Size;
++                ((struct mbChunkNode *)currChunk->bmc_Node.mln_Succ)->bmc_Size += currChunk->bmc_Size;
+                 Remove(&currChunk->bmc_Node);
+                 FreeMem(currChunk, sizeof(struct mbChunkNode));
+             }
+@@ -440,7 +440,7 @@ static void detectexpram(struct ExpansionBase *ExpansionBase)
+                     }
+                     else
+                         AddTail(&boardChunks, &memChunk->bmc_Node);
+-                    break;
++                    /* there may be more than one board */
+                 }
+             }
+             configDev->cd_Flags |= CDF_PROCESSED;
+diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+index 02bc6895..43383a46 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
++++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_chipset.c
+@@ -46,11 +46,14 @@ static BYTE bestbplfetchmode(struct amigabm_data *bm)
+ 
+     if (alignment & 1)
+         return -1;
+-    if (!(alignment & 7))
+-        return 2;
+-    if (!(alignment & 3))
+-        return 1;
+-    return 0;
++    /*
++     * No wider than the depth needs: programs that go to the hardware
++     * themselves were often made for the older chips, and leave FMODE as it is.
++     */
++    for (i = 0; i < 2; i++)
++        if (bm->depth <= (1 << fm_maxplanes[i * 4 + bm->res]) || (alignment & ((4 << i) - 1)))
++            break;
++    return i;
+ }
+ 
+ /* the visible height of a screen: at most the nominal display height, and
+@@ -290,6 +293,9 @@ VOID resetmode(struct amigavideo_staticdata *csd)
+     custom->copjmp2 = 0;
+ 
+     resetcustom(csd);
++    /* As on the original system bitplane DMA stays on without a picture: programs
++     * that bring their own copper list after LoadView(NULL) count on it. */
++    custom->dmacon = 0x8100;
+ }
+ 
+ static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
+diff --git a/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c b/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
+index 7c229157..b0abae18 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
++++ b/arch/m68k-amiga/hidd/amigavideo/amigavideo_hiddclass.c
+@@ -1177,6 +1177,24 @@ static ULONG AmigaVideo_BuildViewPort(struct amigavideo_staticdata *csd,
+ 
+     if (!bmdata->bmcl->CopLStart)
+     {
++#if USE_UCOP_DIRECT
++        /*
++         * The copper list of the program goes behind the one of the screen, into
++         * the same memory. A WAIT may take two instructions, see ParseCopperlist.
++         */
++        if (vp->UCopIns)
++        {
++            struct CopList *ucl;
++            ULONG room = 0;
++
++            for (ucl = vp->UCopIns->FirstCopList; ucl; ucl = ucl->Next)
++                if (ucl->Count > 0)
++                    room += ucl->Count * 2 + 2;
++            if (room > 0x7FFF - (ULONG)bmdata->bmcl->MaxCount)
++                room = 0x7FFF - (ULONG)bmdata->bmcl->MaxCount;
++            bmdata->bmcl->MaxCount += room;
++        }
++#endif
+         bmdata->bmcl->CopLStart = AllocVec(
+             bmdata->bmcl->MaxCount << 2, MEMF_CLEAR | MEMF_CHIP);
+         if (!bmdata->bmcl->CopLStart)
+diff --git a/arch/m68k-amiga/hidd/amigavideo/startup.c b/arch/m68k-amiga/hidd/amigavideo/startup.c
+index 5f321b16..21e674fd 100644
+--- a/arch/m68k-amiga/hidd/amigavideo/startup.c
++++ b/arch/m68k-amiga/hidd/amigavideo/startup.c
+@@ -50,6 +50,10 @@ static int AmigaVideo_Init(LIBBASETYPEPTR LIBBASE)
+ 
+     D(bug("[AmigaVideo] %s: AddDisplayDriver() result: %u\n", __func__, err);)
+ 
++    /* A CD32 has no SetPatch to call: its own ROM lets the programs see and use AGA. */
++    if (!err)
++        SetChipRev(SETCHIPREV_BEST);
++
+     return err ? FALSE : TRUE;
+ }
+ 
+diff --git a/rom/exec/alert.c b/rom/exec/alert.c
+index 19b85ed3..e874b737 100644
+--- a/rom/exec/alert.c
++++ b/rom/exec/alert.c
+@@ -166,6 +166,17 @@ void Exec_ExtAlert(ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR d
+      */
+     if (!usesystemalert)
+     {
++        /*
++         * CD32 on another machine: nobody is there to click a requester
++         * away. What the program can survive goes to the debug output only.
++         */
++        if (!(alertNum & AT_DeadEnd))
++        {
++            bug("[Exec] Alert %08lX at 0x%p ignored\n", (unsigned long)alertNum, location);
++            if (iet)
++                ResetETask(iet);
++            return;
++        }
+         alertNum = Exec_UserAlert(alertNum, SysBase);
+         if (!alertNum)
+         {
+diff --git a/rom/exec/newaddtask.c b/rom/exec/newaddtask.c
+index c314f6ba..bc94499c 100644
+--- a/rom/exec/newaddtask.c
++++ b/rom/exec/newaddtask.c
+@@ -274,10 +274,17 @@ static void TaskLaunch(struct Task *parent, struct Task *task, struct Hook *plHo
+     }
+ 
+     /* Get new stackpointer. */
++#ifdef __mc68000__
++    BOOL given = task->tc_SPReg != NULL;
++#endif
+     if (task->tc_SPReg == NULL)
+         task->tc_SPReg = (UBYTE *)(task->tc_SPUpper) - SP_OFFSET;
+ 
+ #ifdef AROS_STACKALIGN
++#ifdef __mc68000__
++    /* programs put what their task wants on its stack before AddTask() */
++    if (!given || task->tc_Node.ln_Type != NT_TASK)
++#endif
+     if ((IPTR)task->tc_SPReg & (AROS_STACKALIGN - 1))
+     {
+         DADDTASK("WARNING: NewAddTask with unaligned stack pointer (0x%p)", task->tc_SPReg);
+diff --git a/rom/exec/semaphores.c b/rom/exec/semaphores.c
+index 60e8afdb..2b6bafd2 100644
+--- a/rom/exec/semaphores.c
++++ b/rom/exec/semaphores.c
+@@ -18,6 +18,9 @@ BOOL CheckSemaphore(struct SignalSemaphore *sigSem, struct TraceLocation *caller
+ {
+     /* TODO: Introduce AlertContext for this */
+ 
++    /* Kickstart does not check it, and programs that took over the machine run in supervisor mode
++     * (Blitz Basic's do) and call graphics.library and others all the time */
++#if !defined(__mc68000__) || DEBUG
+     if (KernelBase && KrnIsSuper())
+     {
+         /* FindTask() is called only here, for speedup */
+@@ -29,6 +32,7 @@ BOOL CheckSemaphore(struct SignalSemaphore *sigSem, struct TraceLocation *caller
+ 
+         return FALSE;
+     }
++#endif
+ 
+     /* Some m68k programs initialize semaphores manually, without setting up ln_Type */
+ #if !defined(__mc68000__) || DEBUG
+diff --git a/rom/filesys/CDVDFS/src/device.c b/rom/filesys/CDVDFS/src/device.c
+index 5b0b9698..22589b6f 100644
+--- a/rom/filesys/CDVDFS/src/device.c
++++ b/rom/filesys/CDVDFS/src/device.c
+@@ -963,8 +963,16 @@ openbreak:
+                 }
+                 break;
+                 case ACTION_FREE_LOCK:      /* Lock      Bool */
+-                        if (packet->dp_Arg1)
+-                                cdunlock((LOCK *)BADDR(packet->dp_Arg1));
++                {
++                        LOCK *lock = BADDR(packet->dp_Arg1);
++                        t_lock_node *known = global->g_lock_list;
++
++                        /* some programs free a lock twice */
++                        while (known && known->lock != lock)
++                                known = known->next;
++                        if (known)
++                                cdunlock(lock);
++                }
+                         break;
+                 case ACTION_CURRENT_VOLUME: /* FHArg1    DevList */
+                 {
+diff --git a/rom/graphics/allocbitmap.c b/rom/graphics/allocbitmap.c
+index 1e8fee69..119ac7a2 100644
+--- a/rom/graphics/allocbitmap.c
++++ b/rom/graphics/allocbitmap.c
+@@ -684,10 +684,10 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap,
+                 if(flags & BMF_INTERLEAVED) {
+                     ULONG planeoffset = nbm->BytesPerRow;
+ 
+-                    if((nbm->Planes[plane++] = AllocRaster(sizex * depth, sizey)) != NULL) {
++                    if((nbm->Planes[plane++] = AllocRaster(planeoffset * 8 * depth, sizey)) != NULL) {
+                         if(clear)
+                             BltClear(nbm->Planes[0],
+-                                RASSIZE(sizex * depth, sizey), 1);
++                                RASSIZE(planeoffset * 8 * depth, sizey), 1);
+ 
+                         /* Interleave the planes within each scanline. */
+                         for(; plane < depth; plane++) {
+diff --git a/rom/graphics/freedbufinfo.c b/rom/graphics/freedbufinfo.c
+index 1af72230..f4cd55fe 100644
+--- a/rom/graphics/freedbufinfo.c
++++ b/rom/graphics/freedbufinfo.c
+@@ -53,6 +53,8 @@
+ 
+     if(db == NULL) return;
+ 
++    /* it may still wait for the next vertical blank */
++    internal_UnqueueDBufInfo(db, GfxBase);
+     FreeMem(db, sizeof(struct DBufInfo));
+ 
+     AROS_LIBFUNC_EXIT
+diff --git a/rom/graphics/graphics_init.c b/rom/graphics/graphics_init.c
+index 8831cb1e..737d2ff6 100644
+--- a/rom/graphics/graphics_init.c
++++ b/rom/graphics/graphics_init.c
+@@ -201,9 +201,25 @@ AROS_INTH1(TOF_VBlank, struct GfxBase *, GfxBase)
+     AROS_INTFUNC_EXIT
+ }
+ 
++/* takes it off the list, if it is there */
++void internal_UnqueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase)
++{
++    struct DBufInfo **link;
++
++    Disable();
++    for (link = &PrivGBase(GfxBase)->dbuf_pending; *link; link = (struct DBufInfo **)&(*link)->dbi_Link1)
++        if (*link == db)
++        {
++            *link = db->dbi_Link1;
++            break;
++        }
++    Enable();
++}
++
+ void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase)
+ {
+     Disable();
++    internal_UnqueueDBufInfo(db, GfxBase);
+     db->dbi_Count1 = GfxBase->VBCounter + 1;
+     db->dbi_Link1 = PrivGBase(GfxBase)->dbuf_pending;
+     PrivGBase(GfxBase)->dbuf_pending = db;
+diff --git a/rom/graphics/graphics_intern.h b/rom/graphics/graphics_intern.h
+index 764aade3..7b4fd194 100644
+--- a/rom/graphics/graphics_intern.h
++++ b/rom/graphics/graphics_intern.h
+@@ -313,6 +313,7 @@ struct LayerSurfaceNode
+ };
+ 
+ void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase);
++void internal_UnqueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase);
+ 
+ 
+ /* Macros */

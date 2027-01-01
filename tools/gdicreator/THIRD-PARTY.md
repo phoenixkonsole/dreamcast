@@ -37,6 +37,10 @@
 - **Redline Atlas**: a game of its own of this project. `redline/`, with letters from **DejaVu Sans** (Bitstream Vera
   license). Its converter follows the description of the file formats in **LibOpenNFS** (MIT license). It holds no data of
   other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `redline`.
+- **AROS Research Operating System**, The AROS Development Team: AROS Public License 1.1. `cd32/AROS.ROM`, `cd32/AROS.EXT` and
+  `cd32/system.zip`, in place of the Kickstart and Workbench of the Amiga, with nothing by Commodore. The changes and the script that builds it:
+  `cd32/aros`. `system.zip` also holds **AMOS.library**, François Lionet, public domain. **Musashi**, Karl Stenerud: MIT license.
+  `cd32/1ST_READ.BIN`, a program of its own; license `cd32/LICENCE.TXT`, also on each disc. Source code: this repository, `cd32` and `engine/musashi`.
 - **Yabause**, Guillaume Duhamel, Theo Berkau and others, with the 68000 **C68K** by Stéphane Dallongeville: GPL v2 or later.
   `saturn/1ST_READ.BIN`, a program of its own with a recompiler, picture and sound for the Dreamcast; license `saturn/LICENCE.TXT`,
   also on each disc. It holds no BIOS and no game. Source code: this repository, `saturn` and `engine/yabause`.
@@ -149,6 +153,10 @@
 - **Redline Atlas**: ein eigenes Spiel dieses Projekts. `redline/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz).
   Der Konverter folgt der Beschreibung der Dateiformate in **LibOpenNFS** (MIT-Lizenz). Es enthält keine Daten anderer Spiele;
   was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `redline`.
+- **AROS Research Operating System**, The AROS Development Team: AROS Public License 1.1. `cd32/AROS.ROM`, `cd32/AROS.EXT` und
+  `cd32/system.zip`, anstelle von Kickstart und Workbench des Amiga, ohne etwas von Commodore. Die Änderungen und das Skript zum Bauen:
+  `cd32/aros`. In `system.zip` steckt auch **AMOS.library**, François Lionet, gemeinfrei. **Musashi**, Karl Stenerud: MIT-Lizenz.
+  `cd32/1ST_READ.BIN`, ein eigenes Programm; Lizenz `cd32/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses Repository, `cd32` und `engine/musashi`.
 - **Yabause**, Guillaume Duhamel, Theo Berkau und andere, mit dem 68000 **C68K** von Stéphane Dallongeville: GPL v2 oder neuer.
   `saturn/1ST_READ.BIN`, ein eigenes Programm mit Recompiler, Bild und Ton für die Dreamcast; Lizenz `saturn/LICENCE.TXT`,
   auch auf jeder Disc. Es enthält weder ein BIOS noch ein Spiel. Quelltext: dieses Repository, `saturn` und `engine/yabause`.
