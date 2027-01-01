@@ -1071,36 +1071,36 @@ static int overview(Layer *l, int whole_w, int whole_h, int mid_x, int mid_y) {
 	if (work > 0) { far.full = 1; far.pass = now + 1; far.lates = first >= 0; if (first >= 0) far.next = first; }
 	return 1;
 }
-static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
-	float z = DEPTH(l->prio, l->rank);         /* kind: 1 only the dots that do not mix, 2 all of them */
-	if (z < 9) return;
-	if (l->split) {
-		Layer q = *l; q.split = 0; strip(&q, g, 2, x0, y0, x1, y1, uv);
-		q.lined = q.cc = 0; strip(&q, g, 1, x0, y0, x1, y1, uv);
-		return;
-	}
-	if (kind == 1) z += 0.25f;
-	if (l->lined) {
-		Layer q = *l; q.lined = q.cc = 0;
-		for (float y = y0, e; y < y1; y = e) {
-			float t[8], h = y1 - y0; e = alike(y, y1); if (e > y1) e = y1;
-			for (int k = 0; k < 4; k++) { float d = uv[k + 4] - uv[k]; t[k] = uv[k] + d * (y - y0) / h; t[k + 4] = uv[k] + d * (e - y0) / h; }
-			q.tint = lined(&l->tint, line_color[line_at(y)], l->ratio, l->add);
-			strip(&q, g, kind, x0, y, x1, e, t);
-		}
-		return;
-	}
-	int blend = l->cc, where = blend ? TR : kind == 1 || (!kind && l->i.transparencyenable) ? PT : OP;
+/* one of them, with this tint. blend: it mixes with what lies below */
+static void strip_put(const Layer *l, const Ring *g, int kind, int blend, const Tint *tint, float x0, float y0, float x1, float y1, float z, const float *uv) {
+	const int where = blend ? TR : kind == 1 || (!kind && l->i.transparencyenable) ? PT : OP;
 	Head h = head_of(l, g, where, blend && l->add); if (kind == 2) h.w[2] |= 1 << 19;      /* the clear bit of a dot does not count */
 	Vert *v = blend ? room_blended(&h, z) : room(where, &h, 4);
 	if (!v) return;
 	float iu = 1.0f / (8 << g->lw), iv = 1.0f / (8 << g->lh);
 	/* small numbers: the chip has few bits for them */
 	float bu = floor_of(uv[0] * iu) , bv = floor_of(uv[1] * iv);
-	u32 c = light(l, blend && !l->add ? l->ratio : 255), e = plus_of(&l->tint);
+	u32 c = (u32)(blend && !l->add ? l->ratio : 255) << 24 | mul_of(tint), e = plus_of(tint);
 	x0 = x0 * sx + ox; x1 = x1 * sx + ox; y0 = y0 * sy + oy; y1 = y1 * sy + oy;
 	vert(v + 0, 0, x0, y0, z, uv[0] * iu - bu, uv[1] * iv - bv, c, e); vert(v + 1, 0, x1, y0, z, uv[2] * iu - bu, uv[3] * iv - bv, c, e);
 	vert(v + 2, 0, x0, y1, z, uv[4] * iu - bu, uv[5] * iv - bv, c, e); vert(v + 3, 1, x1, y1, z, uv[6] * iu - bu, uv[7] * iv - bv, c, e);
+}
+/* a part of a screen that turns. kind: 1 only the dots that do not mix, 2 all of them. A picture has hundreds of these, and a Layer is big: no copies of it */
+static void strip(const Layer *l, const Ring *g, int kind, float x0, float y0, float x1, float y1, const float *uv) {
+	float z = DEPTH(l->prio, l->rank);
+	if (z < 9) return;
+	if (l->split) kind = 2;
+	if (!l->lined) strip_put(l, g, kind, l->cc, &l->tint, x0, y0, x1, y1, kind == 1 ? z + 0.25f : z, uv);
+	else for (float y = y0, e; y < y1; y = e) {
+		float t[8], h = y1 - y0; const float *at = uv; e = alike(y, y1); if (e > y1) e = y1;
+		if (y > y0 || e < y1) {
+			for (int k = 0; k < 4; k++) { float d = uv[k + 4] - uv[k]; t[k] = uv[k] + d * (y - y0) / h; t[k + 4] = uv[k] + d * (e - y0) / h; }
+			at = t;
+		}
+		const Tint tint = lined(&l->tint, line_color[line_at(y)], l->ratio, l->add);
+		strip_put(l, g, kind, 0, &tint, x0, y, x1, e, kind == 1 ? z + 0.25f : z, at);
+	}
+	if (l->split) strip_put(l, g, 1, 0, &l->tint, x0, y0, x1, y1, z + 0.25f, uv);
 }
 typedef struct { vdp2rotationparameter_struct p; float x, y, dx, dy, ux, uy; int limit; } Turn;
 static void turn_setup(Turn *t, int which, const Vdp2 *r) {
