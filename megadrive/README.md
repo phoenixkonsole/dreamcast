@@ -129,7 +129,7 @@ Alle 39 starten und zeigen richtige Bilder. Gespielt wurden nur die ersten 20 bi
 | Tempo | 100 % | 32 | 45 % |
 | The Amazing Spider-Man: Web of Fire | 100 % | 31 | 24 % |
 | Toughman Contest | 100 % | 34 | 45 % |
-| Virtua Fighter | 98 % | 41 | 61 % |
+| Virtua Fighter (langer Lauf, im Kampf) | 95 % | 10 | 17 % |
 | Virtua Hamster (Prototyp) | 100 % | 43 | 61 % |
 | Virtua Racing Deluxe | 100 % | 53 | 82 % |
 | World Series Baseball | 100 % | 40 | 60 % |
