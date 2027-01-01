@@ -45,6 +45,9 @@ static void make(void) {                            /* pieces with jumps ahead, 
 	for (int p = 0; p < pieces; p++) {
 		int lp = RN(2); u32 *top = NULL; if (lp) { *at++ = 9u << 26 | 27 << 16 | (1 + RN(5)); top = at; *at++ = 9u << 26 | 27 << 21 | 27 << 16 | 0xFFFF; }
 		int n = RN(25); u32 *end = at + n; while (at < end) { int l = end - at; if (l > 3 && RN(5) == 0) { int to = 2 + RN(l - 1); *at = branch(to - 1); at++; *at++ = RN(3) ? plain_op() : 0; } else if (RN(14) == 0 && l > 1) { int st = RN(2) * 8, o_ = RN(900) - (RN(4) ? 0 : 100), r_ = reg(), b_ = RN(2); if (o_ < 0) o_ = RN(8); *at++ = (34u + st + b_ * 4) << 26 | 26 << 21 | r_ << 16 | (o_ + 3 * !b_); *at++ = (34u + st + !b_ * 4) << 26 | 26 << 21 | r_ << 16 | (o_ + 3 * b_); }      /* a word that lies anywhere */
+			else if (vf_on && RN(16) == 0 && l > 1) { u32 w = (RN(2) ? 53u : 61u) << 26 | 26 << 21 | RN(32) << 16 | RN(2), k = RN(200) * 4, t = RN(2) * 2; *at++ = w | (k + (t ? 0 : 12)) | t; *at++ = w | (k + (t ? 12 : 0)) | (t ^ 2); }      /* four numbers that lie anywhere */
+			else if (vf_on && RN(12) == 0) *at++ = 60u << 26 | 5u << 23 | (RN(128) & 127) << 16 | 0x8000 | RN(128) << 8 | RN(128);
+			else if (vf_on && RN(12) == 0 && l > 1) { int k = RN(5), x = RN(128); static const u8 f[] = { 18, 19, 26 }; *at++ = 55u << 26 | 7 << 23 | x << 16 | RN(2) << 15 | (12 + RN(7)) << 10 | RN(1024); *at++ = k < 2 ? 52u << 26 | f[RN(3)] << 16 | x << 8 | RN(128) : 60u << 26 | 7u << 23 | 1 << 21 | RN(32) << 16 | ((k - 1) & 1) << 7 | ((k - 1) & 2) << 14 | x << 8 | (RN(128) & (k == 4 ? 63 : 127)); }        /* turned by an angle */
 			else if (vf_on && RN(12) == 0 && l > 1) { int w = RN(3), k = RN(4), ok = k == 3 ? 63 : 127; u32 f = RN(0x100000) & (RN(2) ? 0xFFFFF : 0xF0FFF); for (int i = 0; i < 4; i++) if ((int)(f >> i * 2 & 3) > k) f &= ~(3u << i * 2); *at++ = 55u << 26 | (u32)w << 24 | (w == 2 ? RN(16) << 8 | (RN(2) ? RN(256) & 0x55 : 0) : f); *at++ = 24u << 26 | (u32)RN(2) << 23 | (RN(128) & ok) << 16 | (k & 1) << 7 | (k & 2) << 14 | (RN(128) & ok) << 8 | (RN(128) & ok); } else *at++ = plain_op(); }
 		if (lp) { *at = 7u << 26 | 27 << 21 | (u16)(top - at - 1); if (RN(3) == 0) *at = (RN(2) ? 5u : 21u) << 26 | 27 << 21 | (u16)(top - at - 1); at++; *at++ = RN(3) ? plain_op() : 0; }
 	}
@@ -60,14 +63,14 @@ static u64 bits(double d) { u64 u; memcpy(&u, &d, 8); return u; }
 static double dbl(void) { static const double d[] = { 0, -0.0, 1, -1, 0.1, 1e300, -1e-300, 3.5, INFINITY, NAN, 65536, 2147483000. }; switch (RN(4)) { case 0: return d[RN(12)]; case 1: return (int)rnd_(); case 2: return (int)rnd_() / 65536.; default: return ldexp((int)rnd_(), (int)RN(80) - 40); } }
 static int natives(void) {
 	int bad = 0; for (int k = 0; k < 4000; k++) {
-		seed = k * 7717 + 5; rnd_(); int what = 1 + RN(N_COPY - 1); double x = dbl(), y = dbl(); u32 fn = PROG + 0x1000 + what * 64, *p = AT(PROG); if (what == N_TOINT && !(fabs(x) < 2147483000.)) x = 12.75; if ((what == N_TRUNC || what == N_EXTEND) && (x != x || fabs(x) > 1e30 || (x && fabs(x) < 1e-30))) x = -7.3;
+		seed = k * 7717 + 5; rnd_(); int what = 1 + RN(N_COPY - 1); double x = dbl(), y = dbl(); u32 fn = PROG + 0x1000 + what * 64, *p = AT(PROG); if (what == N_TOINT && !(fabs(x) < 2147483000.)) x = 12.75; if (what == N_TOUINT) x = k & 64 ? (u32)rnd_() : x > -1 && x < 4294967295. ? x : k & 128 ? 4294967295. : 2147483648.; if ((what == N_TRUNC || what == N_EXTEND) && (x != x || fabs(x) > 1e30 || (x && fabs(x) < 1e-30))) x = -7.3;
 		native_add(fn, what); cpu_reset(); u64 a = bits(x), b = bits(y); for (int i = 8; i < 29; i++) cpu.r[i] = i * 1000; cpu.f[20] = 20; cpu.f[1] = 3; cpu.f[13] = x;
 		/* a0 to a3 come from other registers, v0 and v1 were in use before, and the result is used behind it */
 		cpu.r[16] = a; cpu.r[17] = a >> 32; cpu.r[18] = b; cpu.r[19] = b >> 32; *p++ = 0x24020007; *p++ = 0x00431021; for (int i = 0; i < 4; i++) *p++ = (16u + i) << 21 | (4u + i) << 11 | 33; *p++ = 17u << 26 | 16 << 21 | 13 << 11 | 12 << 6 | 6; *p++ = 17u << 26 | 16 << 21 | 1 << 16 | 20 << 11 | 0 << 6;
 		*p++ = 3u << 26 | (fn & 0x0FFFFFFF) >> 2; *p++ = 0x25080001; *p++ = 2 << 21 | 9 << 11 | 33; *p++ = 3 << 21 | 10 << 11 | 33; *p++ = 17u << 26 | 16 << 21 | 0 << 11 | 2 << 6 | 6; *p++ = 0x1000FFFF; *p++ = 0; cpu_forget(0, ~0u); cpu.pc = PROG; cpu.left = 60; cpu_go();
 		u64 r = cpu.r[9] | (u64)cpu.r[10] << 32, w = 0; int half = 0; double d; int none = x != x || y != y, c = x < y ? -1 : x > y;
 		switch (what) { case N_ADD: w = bits(x + y); break; case N_SUB: w = bits(x - y); break; case N_MUL: w = bits(x * y); break; case N_DIV: w = bits(x / y); break; case N_EXTEND: w = bits((float)x); break; case N_FROMINT: w = bits((int)(u32)a); break;
-		case N_CMP: w = (u32)(none ? 1 : c); half = 1; break; case N_CMPG: w = (u32)(none ? -1 : c); half = 1; break; case N_TOINT: w = (u32)(int)x; half = 1; break; case N_TRUNC: { float f = x; if (memcmp(&f, &cpu.f[2], 4)) { bad++; printf("native %d(%g): %g\n", what, x, cpu.f[2]); } continue; } }
+		case N_CMP: w = (u32)(none ? 1 : c); half = 1; break; case N_CMPG: w = (u32)(none ? -1 : c); half = 1; break; case N_TOINT: w = (u32)(int)x; half = 1; break; case N_TOUINT: w = (u32)(long long)x; half = 1; break; case N_TRUNC: { float f = x; if (memcmp(&f, &cpu.f[2], 4)) { bad++; printf("native %d(%g): %g\n", what, x, cpu.f[2]); } continue; } }
 		if (half) r = (u32)r; memcpy(&d, &w, 8); int tiny = !half && d == d && fabs(d) < 1e-307, nan = !half && d != d; if (nan ? (r >> 52 & 2047) != 2047 : !tiny && r != w) { bad++; if (bad < 9) printf("native %d(%g, %g): %016llx, should be %016llx\n", what, x, y, (unsigned long long)r, (unsigned long long)w); }
 		if (cpu.r[8] != 8001 || cpu.r[20] != 20000 || cpu.f[20] != 20) { bad++; printf("native %d: other registers have changed\n", what); }
 	}
@@ -76,6 +79,12 @@ static int natives(void) {
 		native_add(fn, what); cpu_reset(); cpu.r[16] = 77; for (int i = 0; i < 2048; i++) M8(DATA + i) = i * 7 + k; for (int i = 0; i < 700; i++) want[i] = M8(DATA + i); for (u32 i = 0; i < n; i++) want[to - DATA + i] = what == N_COPY ? M8(from + i) : v;
 		cpu.r[4] = to; cpu.r[5] = what == N_COPY ? from : v; cpu.r[6] = n; *p++ = 0x26100001; *p++ = 3u << 26 | (fn & 0x0FFFFFFF) >> 2; *p++ = 0; *p++ = 0x26100001; *p++ = 0x1000FFFF; *p++ = 0; cpu_forget(0, ~0u); cpu.pc = PROG; cpu.left = 40; cpu_go();
 		if (memcmp(AT(DATA), want, 700) || cpu.r[2] != to || cpu.r[16] != 79) { if (bad++ < 9) printf("native %d: %u bytes from %08x to %08x\n", what, n, from, to); }
+	}
+	for (int k = 0; k < 4; k++) {                    /* a matrix: into another place, or into one of those it comes from */
+		u32 *p = AT(PROG), fn = PROG + 0x8000, to = DATA + (k == 1 ? 128 : k == 2 ? 196 : 0); float *a = AT(DATA + 128), *b = AT(DATA + 196), want[16]; for (int i = 0; i < 16; i++) { a[i] = (i * 7 + k) % 11 - 4.5f; b[i] = (i * 5 + k) % 13 - 6.25f; }
+		for (int i = 0; i < 16; i++) { want[i] = 0; for (int j = 0; j < 4; j++) want[i] += a[j * 4 + (i & 3)] * b[(i & 12) + j]; }
+		native_add(fn, N_MATRIX); cpu_reset(); cpu.r[16] = 77; cpu.r[4] = to; cpu.r[5] = DATA + 128; cpu.r[6] = DATA + 196; *p++ = 0x26100001; *p++ = 3u << 26 | (fn & 0x0FFFFFFF) >> 2; *p++ = 0; *p++ = 0x26100001; *p++ = 0x1000FFFF; *p++ = 0; cpu_forget(0, ~0u); cpu.pc = PROG; cpu.left = 40; cpu_go();
+		for (int i = 0; i < 16; i++) if (fabsf(((float *)AT(to))[i] - want[i]) > 1e-3f || cpu.r[16] != 79) { bad++; printf("matrix %d is wrong at %d\n", k, i); break; }
 	}
 	native_look(0, 0); cpu_forget(0, ~0u); printf("functions of our own: %d wrong\n", bad); return bad;
 }
@@ -93,6 +102,7 @@ int main(int n, char **v) {
 		fill(k); cpu.left = 6000; inter(); int nan = 0; a = cpu; memcpy(ma, AT(DATA), 4096); fill(k); cpu.left = 6000; jit(); total += len;
 		int w = -1; for (int i = 0; i < 32; i++) if (cpu.r[i] != a.r[i]) { w = i; break; } if (w < 0) for (int i = 0; i < 32; i++) if (!same_f(cpu.f[i], a.f[i])) { w = 100 + i; break; } if (w < 0 && (cpu.lo != a.lo || cpu.hi != a.hi)) w = 200; if (w < 0) for (int i = 0; i < 128; i++) if (!same_f(cpu.v[i], a.v[i])) { w = 300 + i; break; } if (w < 0) for (int i = 0; i < 1024; i++) if (ma[i] != M32(DATA + i * 4)) { float x, y; memcpy(&x, &ma[i], 4); memcpy(&y, AT(DATA + i * 4), 4); if (!vf_on || !same_f(x, y)) { w = 1000 + i; break; } }
 		if (w < 0 && cpu.pc != a.pc) w = 400; (void)nan;
+		if (w >= 0 && getenv("WORDS")) { for (int i = 0; i < len; i++) printf("%08x ", M32(PROG + i * 4)); puts(""); }
 		if (w >= 0) { bad++; printf("program %d (%d long): %d differs", k, len, w); if (w >= 1000) printf(": %08x, should be %08x", M32(DATA + (w - 1000) * 4), ma[w - 1000]); else if (w == 200) printf(": %08x %08x, should be %08x %08x", cpu.lo, cpu.hi, a.lo, a.hi); else if (w < 32) printf(": %08x, should be %08x", cpu.r[w], a.r[w]); else if (w >= 100 && w < 132) printf(": %g, should be %g", cpu.f[w - 100], a.f[w - 100]); else if (w >= 300 && w < 400) printf(": %g, should be %g", cpu.v[w - 300], a.v[w - 300]); printf(", pc %08x %08x\n", cpu.pc, a.pc); if (count == 1) for (int i = 0; i < len; i++) printf(".word 0x%08x\n", M32(PROG + i * 4)); if (bad > 20) break; }
 	}
 	printf("%d programs, %ld instructions, %d wrong\n", count, total, bad); jit_report(); return bad > 0;

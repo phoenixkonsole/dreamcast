@@ -5,6 +5,9 @@
 #include <string.h>
 #include "psp.h"
 #include "native.h"
+#ifdef DREAMCAST
+#include <dc/matrix.h>
+#endif
 static const struct { u32 sum; u8 what; } known_[] = {
 #include "native_list.h"
 };
@@ -30,6 +33,15 @@ u32 native_sum(u32 at, int n) {
 }
 void native_copy(void) { u32 to = cpu.r[4], from = cpu.r[5], n = cpu.r[6]; cpu.r[2] = to; if (!n) return; if (to - from < n || from - to < n) memmove((void *)(uintptr_t)to, (void *)(uintptr_t)from, n); else plat_copy(to, from, n); }
 void native_fill(void) { u32 n = cpu.r[6]; cpu.r[2] = cpu.r[4]; if (n) memset((void *)(uintptr_t)(cpu.r[4]), cpu.r[5], n); }
+void native_matrix(void) {                          /* PSPGL has it as three loops */
+	float *to = AT(cpu.r[4]); const float *a = AT(cpu.r[5]), *b = AT(cpu.r[6]); static float m[16] __attribute__((aligned(32)));
+#ifdef DREAMCAST
+	static float q[16] __attribute__((aligned(32))); if ((u32)a & 7) { memcpy(m, a, 64); a = m; } mat_load((matrix_t *)a);
+	for (int i = 0; i < 16; i += 4) { float x = b[i], y = b[i + 1], z = b[i + 2], w = b[i + 3]; mat_trans_nodiv(x, y, z, w); q[i] = x; q[i + 1] = y; q[i + 2] = z; q[i + 3] = w; } memcpy(to, q, 64);
+#else
+	for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { float x = 0; for (int k = 0; k < 4; k++) x += a[k * 4 + j] * b[i * 4 + k]; m[i * 4 + j] = x; } memcpy(to, m, 64);
+#endif
+}
 int native_at(u32 at) { at &= 0x0FFFFFFF; for (int i = 0; i < founds; i++) if (found[i].at == at) return found[i].what; return 0; }
 void native_add(u32 at, int what) { if (founds == PLACES) founds = 0; found[founds].at = at; found[founds++].what = what; }
 void native_look(u32 from, u32 to) {

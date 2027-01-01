@@ -71,7 +71,10 @@ int file_read(File *f, void *to, int n) {
 		if (piece_of != f || in >= piece_n) {
 			int on = piece_of == f && f->at == piece_at + piece_n; unsigned from = f->at & ~2047u, want = on || n > PIECE / 4 ? PIECE : PIECE / 4; piece_of = NULL;
 			if (fs_tell(f->f) != (off_t)from) fs_seek(f->f, from, SEEK_SET);
-			int r = fs_read(f->f, piece, want); if (r <= 0) break; piece_of = f; piece_at = from; piece_n = r; in = f->at - from; if (in >= piece_n) break;
+			/* KallistiOS can wait for ever for the last few bytes of a file while its disc is streaming. So whole sectors are streamed, and the
+			 * rest is read the plain way: another place ends the stream, an odd address does not begin one */
+			unsigned rest = f->size - from; int r; if (rest & 31 && want >= rest && rest > 2047) want = rest & ~2047u;
+			if (rest > 2047 || !(rest & 31)) r = fs_read(f->f, piece, want); else { fs_seek(f->f, from ? 0 : 1, SEEK_SET); fs_seek(f->f, from, SEEK_SET); r = fs_read(f->f, piece + 4, rest); if (r > 0) memmove(piece, piece + 4, r); } if (r <= 0) break; piece_of = f; piece_at = from; piece_n = r; in = f->at - from; if (in >= piece_n) break;
 		}
 		int k = piece_n - in; if (k > n) k = n; pages_reads((u32)to + all, name, f->at); memcpy((u8 *)to + all, piece + in, k); pages_read(k); pages_watch(0); last_to = (u32)to + all; last_at = f->at; last_n = k; all += k; n -= k; f->at += k;
 	}

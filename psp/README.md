@@ -33,12 +33,12 @@ Nachgebaut ist nicht die ganze PSP. Was die Dreamcast selbst kann, macht sie sel
 |---|---|
 | Prozessor | Recompiler von MIPS nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`), die Vektoreinheit in `sys/jit_vfpu.h`. `INTERPRETER=1` baut die Fassung ohne ihn, zum Vergleich |
 | Speicher | Die MMU legt die Adressen der PSP an dieselbe Stelle, ein Zugriff kostet keine Prüfung (`sys/tlb.S`). Eine Seite mit 64 KB bekommt erst Speicher, wenn ein Programm sie anfasst. Zusammen sind es etwa 12 MB statt 32. Ist das voll, geht die Seite, die am längsten niemand brauchte: Was unverändert aus einer Datei kam, wird später wieder gelesen, der Rest wartet gepackt im freien Speicher des PowerVR und des AICA (`sys/pages.c`, `sys/words.h`) |
-| Funktionen | Rechnen mit `double`, `memcpy` und `memset` werden in den Programmen erkannt und laufen direkt auf dem SH-4 (`sys/native.c`) |
+| Funktionen | Rechnen mit `double`, `memcpy`, `memset` und das Malnehmen von Matrizen werden in den Programmen erkannt und laufen direkt auf dem SH-4 (`sys/native.c`) |
 | Quake | Die Fassung 2.0 zeichnet ihre Welt selbst, Punkt für Punkt. Dieser Teil wird nicht ausgeführt: `sys/quake.c` liest dieselben Listen und gibt Wände, Licht, Figuren, Himmel und Partikel als Polygone an den PowerVR. Andere Fassungen laufen ohne das, also langsam |
 | Bekannte Programme | Langsame Stellen, die der Emulator an Adresse und Code wiedererkennt, rechnet er selbst: Musik und Bildausgabe von OpenTyrian (der FM-Chip läuft dort mit 22050 statt 44100 Werten in der Sekunde), das Lesen der Dateien in The Eye of Typhoon, Tonmischung und Streckenteile von WildWheels, MP3-Decoder und Tonmischung von Neon Snake, Tonmischung und Physik von Ragdoll Cannon (`sys/own.c`), die Lua-Maschine von Midnight Doll (`sys/lua.c`) |
 | Betriebssystem | Threads, Semaphoren, Dateien, Dialoge, Spielstände und so weiter sind in C nachgebaut (`sys/kernel.c`, `sys/hle.c`, `sys/io.c`) |
 | Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben; ändert sich eine ständig, geht nur der benutzte Teil hinüber |
-| Ferne Modelle | In WildWheels werden Modelle, die klein im Bild sind, einmal vereinfacht und dann so gezeichnet; was ganz außerhalb liegt, entfällt (`sys/model.h`). Die Ecken vieler Streifen rechnet `sys/corner.S` in einem Zug |
+| Ferne Modelle | In WildWheels werden Modelle, die klein im Bild sind, einmal vereinfacht und dann so gezeichnet; was ganz außerhalb liegt, entfällt (`sys/model.h`). Die Ecken vieler Streifen rechnet `sys/corner.S` in einem Zug. In allen Programmen bekommt jedes Stück einer Landschaft beim ersten Mal einen Kasten; liegt der neben dem Bild, entfällt es, solange niemand in den Speicher schreibt |
 | Bildwechsel | Verpasst ein Programm den Bildwechsel um weniger als 8 ms, läuft es sofort weiter, statt auf den nächsten zu warten. Das gibt bis zur Hälfte mehr Bilder |
 | Ton | Jeder Kanal und jede Stimme der SAS-Einheit wird von Stimmen des **AICA** gespielt (`sys/sound.c`, `sys/sound_hle.c`) |
 | Schrift | eigene Schriften an Stelle von `flash0:/font/ltn0.pgf` bis `ltn15.pgf`, siehe unten |
@@ -79,10 +79,26 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 | Midnight Doll (Demo) | meist 28 bis 42, kurz 23, Menü 44 bis 60 |
 | WildWheels 2.0.0, Rennen | 20 bis 44, beim Start und in den ersten Sekunden 15 bis 20. Kameraflug davor 16 bis 18 |
 | Neon Snake | 29 bis 44 |
+| Xonergy | Titel 57, im Spiel 34 bis 47 |
+| Fight 4 Life | 47 bis 57 |
+| 48 Hour Pong | 44 bis 48 |
+| Trigonometry Wars | 34 bis 43 |
+| Chronicles | 26 bis 37 |
+| webfest (Demoszene) | 30 bis 39 |
+| flower (Demoszene) | 20 bis 48 |
+| Suicide Barbie (Demoszene) | 12 bis 30 |
+| Duke Nukem 3D (Shareware) | 20 bis 22 |
+| Flyer | 19 bis 20 |
+| Light Cycle 3D | Menü 16 bis 25, im Spiel 8 bis 18 |
+| rRootage | 14 bis 15 |
+| ThrottleX | 11 bis 12, die Hälfte der Zeit rechnet seine Physik |
+| Battlegrounds III | Flug über die Landschaft 14 bis 22, im Kampf 5 bis 9 |
+| AsterSpace3D | 6 bis 8 |
+| No Gravity (Demo) | Menü 28 bis 39, in der Mission 5 bis 7. Der Speicher reicht gerade eben, einige Texturen kommen in halber Größe |
 
-Nicht flüssig sind noch der Kameraflug und die ersten Sekunden des Rennens in WildWheels: Dann sind sehr viele Dreiecke und alle Wagen zugleich im Bild.
+Zu langsam zum Spielen sind No Gravity, AsterSpace3D und Battlegrounds III im Kampf, ThrottleX und rRootage sind zäh. Nicht flüssig sind auch der Kameraflug und die ersten Sekunden des Rennens in WildWheels: Dann sind sehr viele Dreiecke und alle Wagen zugleich im Bild.
 
-NetHack und ChuckieEgg starten und zeigen ihr Bild. Dazu kommen die Beispiele des PSPSDK; die meisten zeigen das erwartete Bild.
+NetHack und ChuckieEgg starten und zeigen ihr Bild. Voxels ist nach 45 Sekunden noch beim Aufbau seiner Welt, Buggin' Out kam im Test nicht über den Titel hinaus. 7nigma und 3D-Luck brauchen zu viel Speicher. Dazu kommen die Beispiele des PSPSDK; die meisten zeigen das erwartete Bild.
 
 Was nicht geht:
 

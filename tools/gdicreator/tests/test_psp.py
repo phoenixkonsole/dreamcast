@@ -165,6 +165,7 @@ def test_fonts(folder, tmp_path):
         im, left, top, *_ = wide["W"]
         assert max(im.tobytes()) == 255 and im.size[1] == top and im.size[0] < 24
         assert max(r.shadow(wide["W"])[0].tobytes()) > 60
+        assert r.shadows[:3] == [0x20, 0x21, 0x22]          # letters, not numbers of glyphs
         assert r.glyph(0x3042) is None and r.glyph(0x200) is None
 
 

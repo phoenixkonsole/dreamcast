@@ -68,7 +68,7 @@ static int low_make(Model *e, const u32 *w, int kind, int level) {
 static void run_of(const u32 *w, u32 k) { for (u32 i = 0; i < k; ) { u32 d = fast_strips(w + i, k - i); if (!d) { u32 n = w[i] & 0xFFFF; if (n >= 3) fast_strip(n); st.iaddr += n * 2; d = 1; } i += d; } }
 /* w: this command and what follows it, n: how many there may be. How many were done; st.iaddr stands behind them then */
 static u32 model_draw(const u32 *w, u32 n) {
-	if (vf.t != 2 || vf.p != 2 || vf.c != 7 || vf.n || vf.i != 2 || soft.on || fast.lift || (!model && !models_start())) return 0;
+	if (vf.t != 2 || vf.p != 2 || vf.c != 7 || vf.n || vf.i != 2 || soft.on || fast_post || fast.lift || (!model && !models_start())) return 0;
 	int kind = *w >> 16 & 7; u32 k = 0, m = 0; if (kind == 3) { m = *w & 0xFFFF; k = 1; } else for (; k < n && w[k] >> 16 == 0x0404; k++) m += w[k] & 0xFFFF; if (m < 24 || m > 6000 || k > 2000) return 0;
 	u32 ia = st.iaddr, va = st.vaddr; const u16 *ix = (const u16 *)AT(ia); if (!good(ia + m * 2)) return 0; const Mv *v = (const Mv *)AT(va); const u32 *p = (const u32 *)&v[ix[0]], *q = (const u32 *)&v[ix[m >> 1]], *o = (const u32 *)&v[ix[m - 1]];
 	u32 check = (p[2] ^ p[0]) * 3 + (p[3] ^ q[2]) * 5 + (q[0] ^ q[3]) * 7 + (o[2] ^ o[0]) * 11 + o[3] + ix[2] * 77777; Model *e = NULL, *old = NULL; u32 at = (ia >> 1) ^ (ia >> 11) ^ (va >> 5) ^ m * 37;

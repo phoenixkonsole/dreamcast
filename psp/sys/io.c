@@ -117,7 +117,8 @@ static void stat_(u32 at, int folder, u32 size) {
 }
 static int is_there(const char *v, int *folder, u32 *size) {
 	Kept *k = kept_find(v); if (k) { *folder = k->folder; *size = k->size; return !k->dead; }
-	char d[520]; if (!*v) { *folder = 1; *size = 0; return 1; } if (!disc_path(v, d, sizeof d)) { *folder = 1; *size = 0; int n = strlen(v); if (!strcasecmp(v, "/PSP") || !strcasecmp(v, "/PSP/GAME") || !strcasecmp(v, "/PSP/SAVEDATA")) return 1; for (k = kept; k; k = k->next) if (!strncasecmp(k->path, v, n) && k->path[n] == '/' && !k->dead) return 1; return 0; }
+	char d[520]; if (!*v) { *folder = 1; *size = 0; return 1; } if (!disc_path(v, d, sizeof d)) { *folder = 1; *size = 0; int n = strlen(v); static const char *const usual[] = { "/PSP", "/PSP/GAME", "/PSP/SAVEDATA", "/PSP/MUSIC", "/PSP/PHOTO", "/MUSIC", "/PICTURE", "/VIDEO" }; for (int i = 0; i < 8; i++) if (!strcasecmp(v, usual[i])) return 1;      /* every card has them */
+	 for (k = kept; k; k = k->next) if (!strncasecmp(k->path, v, n) && k->path[n] == '/' && !k->dead) return 1; return 0; }
 	Dir *e = dir_open(d); if (e) { dir_close(e); *folder = 1; *size = 0; return 1; }
 	File *f = file_open(d); if (f) { *folder = 0; *size = file_size(f); file_close(f); return 1; } return 0;
 }

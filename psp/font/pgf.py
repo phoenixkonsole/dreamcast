@@ -152,7 +152,7 @@ def font(path, points, family, style):
     chars = [number.get(c, 0xFFFF) for c in range(first, last + 1)]
     chars += [0xFFFF] * (len(chars) % 2)        # intraFont does not look for the padding behind this table
     bits = where[-1].bit_length()
-    shadows = min(len(have), SHADOWS)
+    shadows = min(len(have), SHADOWS)           # their table has letters, not numbers of glyphs: intraFont looks them up
     wide, high = max(g[0].size[0] for g in glyphs), max(g[0].size[1] for g in glyphs)
     head = struct.pack("<HH4sii4i", 0, 392, b"PGF0", 2, 6, len(chars), len(where), 16, bits)
     head += struct.pack("<2xBx4i", 4, points, points, 128 * 64, 128 * 64)
@@ -162,7 +162,7 @@ def font(path, points, family, style):
     head += bytes((len(dims.all), len(xs.all), len(ys.all), len(advances.all))) + bytes(102)
     head += struct.pack("<2i4x2i8x", shadows, 16, SHADOW, SHADOW)
     assert len(head) == 392
-    return head + dims.bytes() + xs.bytes() + ys.bytes() + advances.bytes() + table(range(shadows), 16) + table(chars, 16) + table(where, bits) + bytes(data)
+    return head + dims.bytes() + xs.bytes() + ys.bytes() + advances.bytes() + table(have[:shadows], 16) + table(chars, 16) + table(where, bits) + bytes(data)
 
 
 class Reader:
@@ -212,7 +212,7 @@ class Reader:
         return self._glyph(self.data + self.where[i] * 4, False) if i < len(self.where) else None
 
     def shadow(self, g):
-        return self._glyph(self._glyph(self.data + self.where[self.shadows[g[4]]] * 4, False)[5], True)
+        return self._glyph(self.glyph(self.shadows[g[4]])[5], True)
 
 
 def show(path, picture_, text):

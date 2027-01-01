@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <malloc.h>
+#include <math.h>
 #ifdef __linux__
 #include <stdint.h>
 #include <stdio.h>
@@ -211,11 +212,11 @@ static void call(const void *f) {
 static void one_half(u32 op, const void *f, int write);
 static void op_in_c(u32 op) { home_everything(); q.mac = 0; number(op, 4); call(cpu_op); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; jit_stats.opcalls++; }
 /* a call of a function this machine has itself, see native.c: what it gets goes to memory, and what comes out is there */
-extern u8 jit_add[], jit_sub[], jit_mul[], jit_div[], jit_cmp[], jit_cmpg[], jit_extend[], jit_trunc[], jit_fromint[], jit_toint[];
+extern u8 jit_add[], jit_sub[], jit_mul[], jit_div[], jit_cmp[], jit_cmpg[], jit_extend[], jit_trunc[], jit_fromint[], jit_toint[], jit_touint[];
 static void native(int what) {
-	if (what >= N_COPY) { home_everything(); q.mac = 0; call(what == N_COPY ? native_copy : native_fill); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; return; }
-	static const void *const f[N_LAST] = { NULL, jit_add, jit_sub, jit_mul, jit_div, jit_cmp, jit_cmpg, jit_extend, jit_trunc, jit_fromint, jit_toint };
-	static const u8 takes[N_LAST] = { 0, 15, 15, 15, 15, 15, 15, 0, 3, 1, 3 }, gives[N_LAST] = { 0, 3, 3, 3, 3, 1, 1, 3, 0, 3, 1 };
+	if (what >= N_COPY) { home_everything(); q.mac = 0; call(what == N_COPY ? native_copy : what == N_FILL ? native_fill : native_matrix); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; return; }
+	static const void *const f[N_LAST] = { NULL, jit_add, jit_sub, jit_mul, jit_div, jit_cmp, jit_cmpg, jit_extend, jit_trunc, jit_fromint, jit_toint, jit_touint };
+	static const u8 takes[N_LAST] = { 0, 15, 15, 15, 15, 15, 15, 0, 3, 1, 3, 3 }, gives[N_LAST] = { 0, 3, 3, 3, 3, 1, 1, 3, 0, 3, 1, 1 };
 	t_gone(); home_all((u32)takes[what] << 4, what == N_EXTEND ? 1u << 12 : 0); lit((u32)(uintptr_t)f[what], 1); JSR(1); NOP(); q.r3 = 0;
 	u32 b = (u32)gives[what] << 2; q.in &= ~b; q.dirty &= ~b; q.konst &= ~b; if (what == N_TRUNC) { q.fin &= ~1u; q.fdirty &= ~1u; }
 }
@@ -488,7 +489,7 @@ static void write_block(u32 start) {
 		u32 op = ins[i].op, pc = ins[i].pc, delay = ins[i + 1].op; int n = i + 2; lits_soon(); if (ins[i].join) join(i, pc);
 		switch (ins[i].kind) {
 		case K_PLAIN:
-			if (i + 1 < nins && ins[i + 1].kind == K_PLAIN && ins[i + 1].pc == pc + 4 && !ins[i + 1].join && in_halves(op, delay)) { i++; break; }
+			if (i + 1 < nins && ins[i + 1].kind == K_PLAIN && ins[i + 1].pc == pc + 4 && !ins[i + 1].join && (in_halves(op, delay) || v_pair(op, delay))) { i++; break; }
 			plain(op); break;
 		case K_SYS: home_everything(); number(pc + 4, 1); other_st(1, C_PC); count(i + 1); lit(op >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return;
 		case K_FOLLOW: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); break;

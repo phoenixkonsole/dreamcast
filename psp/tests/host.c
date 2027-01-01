@@ -31,6 +31,7 @@ int plat_language(void) { return 1; }
 int plat_touched(u32 at) { (void)at; return 1; }
 int plat_written(u32 at, u32 n) { (void)at; (void)n; return 1; }
 void plat_clean(u32 at, u32 n) { (void)at; (void)n; }
+u32 plat_version(u32 at) { static u32 n; static int on = -1; (void)at; if (on < 0) on = getenv("BOXES") != NULL; return on ? ++n : 0; }      /* BOXES=1: they are made anew each time, the pictures have to stay the same */
 
 /* ---- files: names in any case */
 struct File { FILE *f; unsigned size; }; struct Dir { DIR *d; char path[600], name[260]; };
@@ -100,7 +101,9 @@ static void tri(const Corner *a, const Corner *b, const Corner *c, const Look *l
 		for (int i = 0; i < 4; i++) { float q = d >> i * 8 & 255, sa = col[3] / 255, da = (d >> 24) / 255.f, r = col[i]; if (list == L_BLEND) { float fs[8] = { 0, 1, q / 255, 1 - q / 255, sa, 1 - sa, da, 1 - da }, fd[8] = { 0, 1, r / 255, 1 - r / 255, sa, 1 - sa, da, 1 - da }; r = r * fs[l->src] + q * fd[l->dst]; } if (r > 255) r = 255; o |= (u32)(r + .5f) << i * 8; } cb[y][x] = o;
 	}
 }
-static void render(void) { memset(zb, 0, sizeof zb); for (int i = 0; i < W * H; i++) flat[i] = 0xFF000000; for (int k = 0; k < LISTS; k++) { int s = 0; for (int i = 0; i < ls[k].n; i++) { if (i - s >= 2) tri(&ls[k].i[i - 2].c, &ls[k].i[i - 1].c, &ls[k].i[i].c, &ls[k].i[i].l, k, (i - s) & 1); if (ls[k].i[i].c.flags == END) s = i + 1; } } }
+/* LAZY=1: draws for the last pictures before one that is kept only. What a program draws once and shows for long is then missing */
+static int far_off(void) { static int lazy = -1; if (lazy < 0) lazy = getenv("LAZY") != NULL; return lazy && pictures < last_pic - 12 && !(*shots && atoi(shots) - pictures < 12); }
+static void render(void) { if (far_off()) return; memset(zb, 0, sizeof zb); for (int i = 0; i < W * H; i++) flat[i] = 0xFF000000; for (int k = 0; k < LISTS; k++) { int s = 0; for (int i = 0; i < ls[k].n; i++) { if (i - s >= 2) tri(&ls[k].i[i - 2].c, &ls[k].i[i - 1].c, &ls[k].i[i].c, &ls[k].i[i].l, k, (i - s) & 1); if (ls[k].i[i].c.flags == END) s = i + 1; } } }
 static u32 pic_hash;
 static void picture(const char *name) { FILE *f = fopen(name, "wb"); if (!f) return; fprintf(f, "P6\n%d %d\n255\n", W, H); for (int i = 0; i < W * H; i++) { u32 c = flat[i]; fputc(c >> 16, f); fputc(c >> 8, f); fputc(c, f); } fclose(f); }
 static int seen_pictures, wanted;
@@ -178,10 +181,14 @@ static int run_function(u32 at) {
 static u64 bits(double d) { u64 u; memcpy(&u, &d, 8); return u; }
 static void find_functions(void) {
 	static u8 seen[6 << 20]; static const double a[] = { 1.5, -2.25, 1e10, 3.0000000001, 0.1, 7, -7, 5 }, b[] = { 2.25, 1.5, 3, 3, -0.3, 7, 8, NAN }; enum { N = 8 };
-	static const char *name[] = { "", "ADD", "SUB", "MUL", "DIV", "CMP", "CMPG", "EXTEND", "TRUNC", "FROMINT", "TOINT", "COPY", "FILL" };
+	static const char *name[] = { "", "ADD", "SUB", "MUL", "DIV", "CMP", "CMPG", "EXTEND", "TRUNC", "FROMINT", "TOINT", "TOUINT", "COPY", "FILL", "MATRIX" };
 	struct sigaction sa = { .sa_handler = bad_address, .sa_flags = SA_NODEFER }; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
 	for (u32 pc = module.base; pc < module.end; pc += 4) {
 		u32 op = M32(pc); if (op >> 26 != 3) continue; u32 at = ((pc + 4) & 0xF0000000) | (op & 0x3FFFFFF) << 2; if (at < module.base || at >= module.end || seen[(at - RAM_BASE) / 4]) continue; seen[(at - RAM_BASE) / 4] = 1; int len = native_length(at); if (!len) continue;
+		if (!sigsetjmp(bad_, 1)) {
+			int ok = 1; u32 to = module.end + 0x1FFFF & ~0xFFFFu; for (int t = 0; t < 3 && ok; t++) { float x[2][16], *m = AT(to); for (int i = 0; i < 16; i++) { x[0][i] = (i * 7 + t) % 11 - 4.5f; x[1][i] = (i * 5 + t * 3) % 13 - 6.25f; m[i] = 77; } memcpy(AT(to + 256), x, 128); cpu_reset(); cpu.r[4] = to; cpu.r[5] = to + 256; cpu.r[6] = to + 320; ok = run_function(at);
+				for (int i = 0; i < 16 && ok; i++) { float w = 0; for (int k = 0; k < 4; k++) w += x[0][k * 4 + (i & 3)] * x[1][(i & 12) + k]; ok = fabsf(w - m[i]) < 1e-3f; } } if (ok) { printf("{ 0x%08x, N_MATRIX },\n", native_sum(at, len)); continue; }
+		}
 		volatile int can = 3 << N_COPY; if (sigsetjmp(bad_, 1)) can = 0;
 		for (int i = 1; i < 60 && can; i++) {
 			static const u16 length[] = { 0, 1, 3, 4, 7, 16, 33, 64, 100, 257 }; u32 n_ = length[i % 10], to = (module.end + 0x1FFFF & ~0xFFFFu) + (i * 7 & 15), from = to + 0x8000 - (i * 7 & 15) + (i * 3 & 7), good_ = 3 << N_COPY;
@@ -194,10 +201,11 @@ static void find_functions(void) {
 		for (int i = 0; i < N && can; i++) {
 			u64 x = bits(a[i]), y = bits(b[i]); cpu_reset(); cpu.r[4] = x; cpu.r[5] = x >> 32; cpu.r[6] = y; cpu.r[7] = y >> 32; if (!run_function(at)) { can = 0; break; } u64 r = cpu.r[2] | (u64)cpu.r[3] << 32; float fr = cpu.f[0];
 			double want[5] = { 0, a[i] + b[i], a[i] - b[i], a[i] * b[i], a[i] / b[i] }; for (int k = 1; k < 5; k++) if (want[k] == want[k] && bits(want[k]) != r) can &= ~(1 << k); int c = a[i] < b[i] ? -1 : a[i] > b[i], none = b[i] != b[i];
-			if (cpu.r[2] != (u32)(none ? 1 : c)) can &= ~(1 << N_CMP); if (cpu.r[2] != (u32)(none ? -1 : c)) can &= ~(1 << N_CMPG); if (fr != (float)a[i]) can &= ~(1 << N_TRUNC); if (fabs(a[i]) < 1e9 && cpu.r[2] != (u32)(int)a[i]) can &= ~(1 << N_TOINT);
+			if (cpu.r[2] != (u32)(none ? 1 : c)) can &= ~(1 << N_CMP); if (cpu.r[2] != (u32)(none ? -1 : c)) can &= ~(1 << N_CMPG); if (fr != (float)a[i]) can &= ~(1 << N_TRUNC); if (fabs(a[i]) < 1e9 && cpu.r[2] != (u32)(int)a[i]) can &= ~(1 << N_TOINT | 1 << N_TOUINT);
 			cpu_reset(); cpu.f[12] = a[i]; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits((float)a[i])) can &= ~(1 << N_EXTEND);
 			cpu_reset(); int in = (int)(i * 123456789u) * (i & 1 ? -1 : 1); cpu.r[4] = in; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits(in)) can &= ~(1 << N_FROMINT);
 		}
+		if (can == (1 << N_TOINT | 1 << N_TOUINT)) { u64 x = bits(3e9); cpu_reset(); cpu.r[4] = x; cpu.r[5] = x >> 32; can = run_function(at) && cpu.r[2] == 3000000000u ? 1 << N_TOUINT : 1 << N_TOINT; }
 named:
 		for (int k = 1; k < N_LAST; k++) if (can == 1 << k) printf("{ 0x%08x, N_%s },      /* %08x, %d long%s */\n", native_sum(at, len), name[k], at, len, native_at(at) ? ", known" : "");
 	}

@@ -51,7 +51,12 @@ static void entries_off(int page) {                 /* the one of a page, -1: al
 /* a page without the bit that says it has been written: the first write is an exception, and that sets it */
 #define WRITTEN 4
 int plat_written(u32 at, u32 n) { for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p < 0 || tlb_table[p] & WRITTEN) return 1; } return 0; }
-void plat_clean(u32 at, u32 n) { int some = 0; for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p >= 0 && tlb_table[p] & WRITTEN) { tlb_table[p] &= ~WRITTEN; some = 1; } } if (some) entries_off(-1); }
+static u16 version[0x400]; static u8 changes[0x400]; static void newer(int p) { version[p & 0x3FF]++; }       /* 08000000 and 04000000 do not meet there */
+void plat_clean(u32 at, u32 n) { int some = 0; for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p >= 0 && tlb_table[p] & WRITTEN) { tlb_table[p] &= ~WRITTEN; newer(p); some = 1; } } if (some) entries_off(-1); }
+/* Another number as soon as something was written to this page; 0: it is not known, as for pages that change all the time */
+u32 plat_version(u32 at) {
+	int p = page_of(at); if (p < 0 || changes[p & 0x3FF] > 40) return 0; (void)*(volatile u8 *)(uintptr_t)at; if (tlb_table[p] & WRITTEN) { if (++changes[p & 0x3FF] > 40) return 0; plat_clean(at, 1); } return version[p & 0x3FF] + 1;
+}
 static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p += 8) if (p[0] | p[1] | p[2] | p[3] | p[4] | p[5] | p[6] | p[7]) return 0; return 1; }
 
 /* ---- pages that have to go. Each has up to two copies: a place in the memory of the PowerVR and a place in a file, both only as long as the
@@ -81,7 +86,7 @@ static void slot_off(int i) { for (int s = pg[i].slot; s >= 0; s = after[s]) { o
 #define PLACE(s) ((u32 *)(slot[(s) / PIECES] + (s) % PIECES * PIECE))
 static void copies_off(int p) { int i = IX(p); if ((unsigned)i < PAGES) { slot_off(i); pg[i].file = -1; } }
 static void ages(void) { for (int i = 0; i < PAGES; i++) if (tlb_table[PG(i)]) { if (tlb_used[PG(i)]) pg[i].age = 0; else if (pg[i].age < 255) pg[i].age++; tlb_used[PG(i)] = 0; } entries_off(-1); }
-static void give(int p) { u8 *f = FRAME(p); tlb_table[p] = 0; frame[frames_free++] = f; }
+static void give(int p) { u8 *f = FRAME(p); if (tlb_table[p] & WRITTEN) newer(p); tlb_table[p] = 0; frame[frames_free++] = f; }
 /* more places in the video memory. Also in the middle of an exception: nobody reaches for memory of the PSP while he is in pvr_mem_malloc */
 static u32 leave = LEAVE, leave_sound = LEAVE_SOUND;
 static void slots_more(void) {
@@ -135,7 +140,7 @@ again: best = most = -1;
 		}
 		give(best); entries_off(best);
 	} else {                                        /* before the program has to stop: some of the room for textures and voices */
-		int had = pieces_free; leave = leave_sound = LEAVE_LEAST; slots_more(); leave = LEAVE; leave_sound = LEAVE_SOUND; if (pieces_free > had) { room = 1; for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; }
+		int had = pieces_free; leave = leave_sound = LEAVE_LEAST; slots_more(); if (pieces_free == had) { video_less(); slots_more(); } if (pieces_free == had) { leave = 0; slots_more(); } leave = LEAVE; leave_sound = LEAVE_SOUND; if (pieces_free > had) { room = 1; for (int i = 0; i < PAGES; i++) pg[i].stuck = 0; goto again; }
 	}
 	irq_restore(irq); return best >= 0;
 }
@@ -151,6 +156,14 @@ void pages_watch(int second) {
 	if (frames_free > 12) return; if (second) ages();
 	slots_more();
 	for (int n = 0; n < 2 && frames_free < 3; n++) { dirty_frames = 1; if (!page_goes()) break; }
+}
+/* There is room in the video memory, but in small pieces: the slot that lies highest goes to the lowest place that is free, so the free ones
+ * come together. 0: there is no lower place */
+int pages_closer(void) {
+	u8 *m = pvr_mem_malloc(PAGE), *to; if (!m) return 0; int b = -1; to = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); for (int i = 0; i < SLOTS; i++) if (slot[i] && !SOUND(i) && slot[i] > to && (b < 0 || slot[i] > slot[b])) b = i;
+	if (b < 0) { pvr_mem_free(m); return 0; }
+	int irq = irq_disable(); u8 *old = slot[b]; for (int k = 0; k < PIECES; k++) if (owner[b * PIECES + k] >= 0) { volatile u32 *f = (u32 *)(old + k * PIECE), *t = (u32 *)(to + k * PIECE); for (int i = 0; i < PIECE / 4; i++) t[i] = f[i]; } slot[b] = to; irq_restore(irq);
+	pvr_mem_free(old); return 1;
 }
 /* the textures need the place. 0: there is nothing to give */
 int pages_less(void) {
@@ -174,7 +187,7 @@ int pages_name(const char *s) { for (int i = 0; i < names; i++) if (!strcmp(name
 static struct { int name; u32 from, at, to; } runs[2], run; static int run_at;      /* two: the place of the C library and the one it copies to */
 static void pages_from_file(u32 to, int n, int name, u32 at) {
 	int some = 0;
-	for (u32 a = (to + PAGE - 1) & ~(PAGE - 1u); a + PAGE <= to + n; a += PAGE) { int p = page_of(a), i = IX(p); if ((unsigned)i >= PAGES || !tlb_table[p] || (pg[i].file == name && !(tlb_table[p] & WRITTEN))) continue; slot_off(i); pg[i].file = name; pg[i].at = at + (a - to); pg[i].sum = sum_of((u32 *)FRAME(p)); tlb_table[p] &= ~WRITTEN; some = 1; }
+	for (u32 a = (to + PAGE - 1) & ~(PAGE - 1u); a + PAGE <= to + n; a += PAGE) { int p = page_of(a), i = IX(p); if ((unsigned)i >= PAGES || !tlb_table[p] || (pg[i].file == name && !(tlb_table[p] & WRITTEN))) continue; slot_off(i); pg[i].file = name; pg[i].at = at + (a - to); pg[i].sum = sum_of((u32 *)FRAME(p)); tlb_table[p] &= ~WRITTEN; newer(p); some = 1; }
 	if (some) entries_off(-1);
 }
 /* n bytes of the file are about to go there, and are there */
@@ -186,7 +199,7 @@ void pages_reads(u32 to, int name, u32 at) {
 }
 void pages_read(int n) {
 	if (run.name < 0) return; u32 was = run.to; run.to += n; u32 a = was & ~(PAGE - 1u), full = a < run.from ? run.from : a; if ((run.to ^ was) >= PAGE) pages_from_file(full, run.to - full, run.name, run.at + (full - run.from));
-	int p = page_of(run.to - 1), i = IX(p); if ((unsigned)i < PAGES && run.to & (PAGE - 1) && (run.to & ~(PAGE - 1u)) >= run.from && tlb_table[p] & WRITTEN) { copies_off(p); tlb_table[p] &= ~WRITTEN; entries_off(p); }
+	int p = page_of(run.to - 1), i = IX(p); if ((unsigned)i < PAGES && run.to & (PAGE - 1) && (run.to & ~(PAGE - 1u)) >= run.from && tlb_table[p] & WRITTEN) { copies_off(p); tlb_table[p] &= ~WRITTEN; newer(p); entries_off(p); }
 }
 /* A page that comes from the disc: that cannot be done in an exception. The program goes on here, and what it was doing is put back afterwards */
 static irq_context_t before __attribute__((aligned(32))); static u32 coming; static u8 sector[2048] __attribute__((aligned(32)));
@@ -229,7 +242,7 @@ static void touched(irq_t code, irq_context_t *c, void *data) {
 int memory_init(void) {
 	for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { memset(&pg[i], 0, sizeof *pg); pg[i].slot = pg[i].file = -1; } irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL);
 	/* everything else has its place now: all that is left, but for the files the program changes, lists of its threads and the like */
-	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(640 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
+	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(704 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
 	frames_free = frames; if (frames <= 32) return 0;
 	{ u32 at; asm("stc vbr,%0" : "=r"(at)); u16 *p = (u16 *)(at + 0x400); if ((p[1] & 0xF000) != 0xA000) return 0; int d = (p[1] & 0xFFF) << 20 >> 20; tlb_rest = (u32)(p + 1) + 4 + d * 2; int irq = irq_disable(); memcpy(p, tlb_gate, 12); icache_sync_range((u32)p, 32); irq_restore(irq); }
 	/* see nintendont/sys/main.c: Flycast has an MMU only for a program with this name at this place, and empty tables */

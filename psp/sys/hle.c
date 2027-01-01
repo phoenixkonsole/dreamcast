@@ -135,7 +135,21 @@ static void h_sceKernelStopUnloadSelfModule(void) { exit_game = 1; cpu.left = 0;
 static void h_sceKernelGetModuleId(void) { RET(module.uid); }
 static void h_sceKernelGetModuleIdByAddress(void) { RET(module.uid); }
 static void h_sceKernelGetModuleIdList(void) { if (A0 && A1 >= 4) M32(A0) = module.uid; if (A2) M32(A2) = 1; RET(0); }
-static void h_sceKernelFindModuleByName(void) { RET(0); }
+#define NO_ATRAC(n) static void h_##n(void) { RET(0x80630006); }        /* a kind that is not known */
+NO_ATRAC(sceAtracGetAtracID) NO_ATRAC(sceAtracSetDataAndGetID) NO_ATRAC(sceAtracSetHalfwayBufferAndGetID) NO_ATRAC(sceAtracSetData) NO_ATRAC(sceAtracSetHalfwayBuffer) NO_ATRAC(sceAtracDecodeData)
+/* Some look for the functions of a module of the system in its description instead of asking for them by their numbers. There is one for
+ * ATRAC3plus: nothing plays that here, but then the functions can say so */
+static void h_sceKernelFindModuleByName(void) {
+	static const u32 nid[] = { 0x780F88D1, 0x7A20E7AF, 0x0E2A73AB, 0x0FAE370E, 0x3F6E26B5, 0x6A8C3CD5, 0x9AE849A7, 0x5D268707, 0x7DB31251, 0x83E85EA0, 0x83BF7AFD, 0x61EB33F5, 0x868120B5, 0xD6A5F2F7, 0x36FAABFB, 0xA2BBA8BE, 0xE88F759B };
+	enum { N = sizeof nid / 4, SIZE = 128 + N * 16 }; static u32 at; const char *n = str(A0); if (strcmp(n, "sceATRAC3plus_Library")) RET(0);
+	if (!at || strcmp(AT(at + 8), n)) {
+		if (!(at = mem_alloc("atrac", 1, SIZE, 0, NULL))) RET(0); memset(AT(at), 0, SIZE); u32 lib = at + 80, t = at + 128, f = t + N * 8;
+		strcpy(AT(at + 8), n); M32(at + 64) = lib; M32(at + 68) = 16; strcpy(AT(lib + 16), "sceAtrac3plus"); M32(lib) = lib + 16; M8(lib + 8) = 4; M16(lib + 10) = N; M32(lib + 12) = t;
+		for (int i = 0; i < N; i++) { M32(t + i * 4) = nid[i]; M32(t + (N + i) * 4) = f + i * 8; M32(f + i * 8) = 0x03E00008; M32(f + i * 8 + 4) = OP_SYSCALL(hle_find(nid[i], "sceAtrac3plus")); }
+		cpu_forget(f, f + N * 8);
+	}
+	RET(at);
+}
 static void h_sceKernelQueryModuleInfo(void) { RET(0x8002012E); }
 static void h_sceKernelDevkitVersion(void) { RET(0x06060010); }
 static void h_sceKernelSetCompiledSdkVersion(void) { RET(0); }
@@ -251,6 +265,7 @@ static void h_sceHprmPeekCurrentKey(void) { M32(A0) = 0; RET(0); }
 static void h_sceOpenPSIDGetOpenPSID(void) { memset(AT(A0), 1, 16); RET(0); }
 
 const Call misc_calls[] = {
+	CALL(sceAtracGetAtracID), CALL(sceAtracSetDataAndGetID), CALL(sceAtracSetHalfwayBufferAndGetID), CALL(sceAtracSetData), CALL(sceAtracSetHalfwayBuffer), CALL(sceAtracDecodeData),
 	CALL(sceDisplaySetMode), CALL(sceDisplayGetMode), CALL(sceDisplaySetFrameBuf), CALL(sceDisplayGetFrameBuf), CALL(sceDisplayWaitVblank), CALL(sceDisplayWaitVblankCB), CALL(sceDisplayWaitVblankStart), CALL(sceDisplayWaitVblankStartCB), CALL(sceDisplayWaitVblankStartMulti), CALL(sceDisplayWaitVblankStartMultiCB), CALL(sceDisplayGetVcount), CALL(sceDisplayIsVblank), CALL(sceDisplayIsForeground), CALL(sceDisplayGetCurrentHcount), CALL(sceDisplayGetAccumulatedHcount), CALL(sceDisplayGetFramePerSec), CALL(sceDisplaySetHoldMode), CALL(sceDisplayGetBrightness),
 	CALL(sceCtrlReadBufferPositive), CALL(sceCtrlReadBufferNegative), CALL(sceCtrlPeekBufferPositive), CALL(sceCtrlPeekBufferNegative), CALL(sceCtrlSetSamplingCycle), CALL(sceCtrlGetSamplingCycle), CALL(sceCtrlSetSamplingMode), CALL(sceCtrlGetSamplingMode), CALL(sceCtrlReadLatch), CALL(sceCtrlPeekLatch), CALL(sceCtrlSetIdleCancelThreshold), CALL(sceCtrlGetIdleCancelThreshold),
 	CALL(sceRtcGetCurrentTick), CALL(sceRtcGetTickResolution), CALL(sceRtcGetCurrentClock), CALL(sceRtcGetCurrentClockLocalTime), CALL(sceRtcSetTick), CALL(sceRtcGetTick), CALL(sceRtcConvertUtcToLocalTime), CALL(sceRtcConvertLocalTimeToUTC), CALL(sceRtcGetDayOfWeek), CALL(sceRtcIsLeapYear), CALL(sceRtcGetDaysInMonth), CALL(sceRtcCheckValid), CALL(sceRtcCompareTick), CALL(sceRtcTickAddTicks), CALL(sceRtcTickAddMicroseconds), CALL(sceRtcTickAddSeconds), CALL(sceRtcTickAddMinutes), CALL(sceRtcTickAddHours), CALL(sceRtcTickAddDays), CALL(sceRtcTickAddWeeks), CALL(sceRtcSetTime_t), CALL(sceRtcGetTime_t), CALL(sceRtcGetAccumulativeTime),

@@ -351,7 +351,7 @@ S(jit_word_to):
 	shlr16 r2
 	rts
 	mov.b r2,@(r0,r1)
-	.globl S(jit_add), S(jit_sub), S(jit_mul), S(jit_div), S(jit_cmp), S(jit_cmpg), S(jit_extend), S(jit_trunc), S(jit_fromint), S(jit_toint)
+	.globl S(jit_add), S(jit_sub), S(jit_mul), S(jit_div), S(jit_cmp), S(jit_cmpg), S(jit_extend), S(jit_trunc), S(jit_fromint), S(jit_toint), S(jit_touint)
 	.align 5
 S(jit_add):
 	take
@@ -441,3 +441,28 @@ S(jit_toint):
 	sts fpul,r0
 	rts
 	mov.l r0,@(R(2),r14)
+	.align 5
+S(jit_touint):                  /* without a sign: what ftrc gives from 2^31 on is not the same everywhere */
+	mov.l a_two31,r0
+	lds r0,fpul
+	fsts fpul,fr2
+	fldi0 fr3
+	mov r14,r1
+	add #R(4),r1
+	double_on
+	fmov.s @r1+,fr1
+	fmov.s @r1+,fr0
+	mov #0,r1
+	fcmp/gt dr0,dr2
+	bt 1f
+	fsub dr2,dr0
+	mov #1,r1
+	rotr r1
+1:	ftrc dr0,fpul
+	sts fpul,r0
+	add r1,r0
+	lds r3,fpscr
+	rts
+	mov.l r0,@(R(2),r14)
+	.align 2
+a_two31: .long 0x41E00000       /* the upper half of 2^31 */

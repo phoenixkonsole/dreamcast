@@ -31,7 +31,7 @@ int draw_to_texture(int old, int w, int h);         /* what was drawn becomes a 
 int draw_frame(int old, const void *at, int width, int format);      /* the 480 x 272 points at this place as a texture of 512 x 512 */
 int draw_overlay(int old, void *at, int width, int format, u32 key);      /* only those that are not key, which are set to key. -1: none */
 int plat_touched(u32 at);                           /* has the program used this part of the video memory itself? */
-int plat_written(u32 at, u32 n); void plat_clean(u32 at, u32 n);     /* and has it written there since plat_clean()? The MMU knows, nothing is read */
+int plat_written(u32 at, u32 n); void plat_clean(u32 at, u32 n); u32 plat_version(u32 at);     /* and has it written there since plat_clean()? The MMU knows, nothing is read */
 /* for what is not drawn by the lists of the program, see quake.c: a picture begins; the colours that are set now */
 void ge_own_begin(void); void ge_colours(u32 *c);
 extern float view_sx, view_sy, view_ox, view_oy;    /* from the PSP's 480 x 272 to the screen */
