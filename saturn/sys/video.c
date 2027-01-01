@@ -603,6 +603,13 @@ static int dots_moved(const u32 *bits, int since, int units, u32 *moved) {
 	}
 	return n;
 }
+/* The PowerVR may still be busy with the last picture, or not have begun it. What is written over squares of it is then seen a picture too early,
+ * and no one notices, but for one: a square without a hole was drawn as such, and holes that come into it are black in it (Fighting
+ * Vipers: a line of text that goes). So these wait until it is done */
+static void last_one_done(void) {
+	static u32 in; if (in == frame_no) return; in = frame_no;
+	pvr_wait_ready(); pvr_wait_render_done();
+}
 static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0: numbers do not do */
 	const vdp2draw_struct *i = &l->i;
 	const int now = video_now, mx = (1 << g->lw) - 1, my = (1 << g->lh) - 1;
@@ -731,9 +738,10 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 				if (i->specialcolormode == 3 ? cc || !asks : i->specialcolormode == 0 || specialc) kind |= 8;
 			}
 			/* an empty one is written too when something else was there, strips run across it */
-			const int put = (kind | q->kind) & 3 || !q->key;
+			const int put = (kind | q->kind) & 3 || !q->key, holes = (q->kind & 3) == 2 && (kind & 3) != 2 && ((x - g->x0) & mx) <= g->x1 - g->x0 && ((y - g->y0) & my) <= g->y1 - g->y0;
 			q->key = key; q->time = now + 1; q->kind = kind; q->used = used_colors;
 			if (!put) continue;
+			if (holes) last_one_done();
 			if (numbers) put_numbers(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 6), dots);
 			else put_square(g->mem + (place(x & mx, y & my, g->lw, g->lh) << 7), dots);
 		}
