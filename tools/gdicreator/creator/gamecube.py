@@ -130,6 +130,11 @@ def is_disc(path: str) -> bool:
         return is_dol(f.read(256), os.path.getsize(path) - at)
 
 
+def _belongs(name: str, there) -> bool:
+    """an image in the folder of a program that is there as loaders want it: its data, even if it could be started itself"""
+    return name.lower().endswith((".iso", ".gcm")) and any(n.lower() in ("boot.dol", "default.dol", "boot.elf") for n in there)
+
+
 def _look(path: str) -> list[Program]:
     low, found = path.lower(), []
     above = os.path.basename(os.path.dirname(os.path.abspath(path)))
@@ -163,7 +168,7 @@ def _files(source: str):
         there = {n.lower() for n in names}
         for n in sorted(names):
             low = n.lower()
-            if low.endswith(ENDINGS) and not (low.endswith(".elf") and low[:-4] + ".dol" in there):      # the same once more
+            if low.endswith(ENDINGS) and not _belongs(n, names) and not (low.endswith(".elf") and low[:-4] + ".dol" in there):      # the same once more
                 yield os.path.join(folder, n)
 
 
@@ -188,9 +193,11 @@ def _wanted(name: str) -> bool:
         and not name.lower().endswith(OTHERS) and max(map(len, parts)) < 200 and not re.search(r'[\x00-\x1f"*:<>?\\|]', name)
 
 
-def _data(path: str, name: str) -> bool:
+def _data(path: str, name: str, there=()) -> bool:
     """not a disc or a program of its own, but something the program reads: some keep all they have in a data.iso"""
     low = name.lower()
+    if _belongs(name, there):
+        return True
     if low.endswith((".iso", ".gcm")):
         return not is_disc(path)
     if low.endswith(".zip"):
@@ -274,7 +281,7 @@ def collect(program: Program, work: str, source: str, alone: bool, check=lambda:
                 to = os.path.join(work, "%05d" % n)
                 with z.open(i) as f, open(to, "wb") as o:
                     shutil.copyfileobj(f, o, 1 << 20)
-                if _data(to, i.filename):
+                if _data(to, i.filename, [os.path.basename(n) for n in z.namelist() if os.path.dirname(n) == os.path.dirname(i.filename)]):
                     files[i.filename] = to
     else:
         with open(program.path, "rb") as f:
@@ -290,7 +297,7 @@ def collect(program: Program, work: str, source: str, alone: bool, check=lambda:
             for n in sorted(names):
                 full = os.path.join(folder, n)
                 own_name = os.path.relpath(full, base).replace(os.sep, "/")
-                if not _wanted(own_name) or not _data(full, own_name):
+                if not _wanted(own_name) or not _data(full, own_name, names):
                     continue
                 size += os.path.getsize(full)
                 files[own_name] = full

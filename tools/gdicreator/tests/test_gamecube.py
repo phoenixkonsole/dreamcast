@@ -235,9 +235,13 @@ def test_what_belongs_to_a_program(tmp_path):
         z.writestr("apps/Bird Watch/doom.wad", b"IWAD1234")
         z.writestr("apps/Bird Watch/channel.wad", b"\0\0\0\x20Is\0\0")
         z.writestr("apps/Bird Watch/game.iso", disc_image(5, {}))
+        z.writestr("other/game.iso", disc_image(5, {}))
     assert gamecube.list_maps(str(tmp_path)) == ["GameCube/Bird Watch"]
     files = disc(gamecube.build(str(tmp_path), str(tmp_path / "out"), ["gdi"], line=lambda s: None)[0])
-    assert sorted(read_card(files["G001/SD.IMG"][1])) == ["apps/Bird Watch/data.iso", "apps/Bird Watch/doom.wad"]
+    assert sorted(read_card(files["G001/SD.IMG"][1])) == ["apps/Bird Watch/data.iso", "apps/Bird Watch/doom.wad", "apps/Bird Watch/game.iso"]
+    with zipfile.ZipFile(tmp_path / "x.zip") as z:
+        z.extractall(tmp_path / "y")
+    assert sorted(os.path.relpath(p.path, tmp_path) for p in gamecube.programs(str(tmp_path / "y"))) == ["y/apps/Bird Watch/default.dol", "y/other/game.iso"]
     made = files["G001/MAIN.DOL"][1]
     assert gamecube.is_dol(made[:256], len(made)) and made[260:264] == b"_arg"
     magic, at, size = struct.unpack_from(">4sII", made, 264)
