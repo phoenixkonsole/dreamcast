@@ -41,7 +41,7 @@ if levels:                                      # the program starts itself agai
                 files[name.upper()] = f.read()
 if len(sys.argv) > 3:                           # made from somebody's own game: not to be passed on
     for path in more:
-        name = {".prs": "SCENE.PRS", ".prb": "WORLD.PRB", ".prg": "GAME.PRG"}.get(os.path.splitext(path)[1].lower(), os.path.basename(path).upper())
+        name = {".prs": "SCENE.PRS", ".prb": "WORLD.PRB", ".prg": "GAME.PRG", ".prt": "CAST.PRT"}.get(os.path.splitext(path)[1].lower(), os.path.basename(path).upper())
         with open(path, "rb") as f:
             files[name] = f.read()
 print(image.write_cdi(os.path.join(out, "purereality.cdi"), files, boot, bytes(ip), label="PUREREALITY"))

@@ -389,6 +389,13 @@ def relief(v: View, cell, most, apart=35.0, wall=170.0, finer=1):
     return np.array(pts, np.float32), np.clip(np.array(uv, np.float32), .002, .998), np.array(tris, np.int64)
 
 
+def bounded(v, cell, points, *more):
+    """The same with at most so many corners: a skyscraper is rougher than a shop"""
+    while (out := relief(v, cell, *more)) is not None and len(out[0]) > points and cell < 3000:
+        cell *= 1.4
+    return out
+
+
 # ------------------------------------------------------------------ what becomes of a level
 NEAR, BEHIND = 2200.0, 50.0                     # from here on the pieces of a house itself are shown, and how far behind them its picture stands then, so that there are no holes
 FAR = 60000.0                                   # how far away houses are still shown
@@ -797,8 +804,8 @@ class Rebuilt:
             if not (v.deep < 1e29).any():
                 continue
             px = filled(developed(v, None, None))
-            body = relief(v, max(50.0, 2 * fine, away / 70), 5 if away < 6000 else 3)
-            plain = relief(v, max(150.0, 4 * fine, away / 40), 3, 90, 400)
+            body = bounded(v, max(50.0, 2 * fine, away / 70), 5000, 5 if away < 6000 else 3)
+            plain = bounded(v, max(150.0, 4 * fine, away / 40), 1200, 3, 90, 400)
             if body is None:
                 continue
             size = [2 ** int(np.clip(np.ceil(np.log2(w / fine * .75)), 4, 9)) for w in wide[:2]]

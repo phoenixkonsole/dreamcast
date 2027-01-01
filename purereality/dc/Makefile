@@ -42,6 +42,19 @@ live-disc: $(B)/live.elf
 	sh-elf-objcopy -O binary -R .stack $< $(B)/LIVE.BIN
 	mkdir -p $(B)/live
 	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/LIVE.BIN $(B)/live $(LEVELS) $(SCENE) $(LOGIC) $(SCRIPT)
+# New York to fly over, walk and drive in: make city-disc CITY=directory with CITY.IDX, CITY.DAT, FACES.DAT (newyork/) and cast.prs, cast.prt (convert/cast.py)
+city: $(B)/city.elf
+$(B)/stage_town.o: stage.c town_draw.h town.h view.h hide.h fine.h
+	kos-cc $(KOS_CFLAGS) -DTOWN -fno-inline-functions-called-once -c $< -o $@
+$(B)/city.o: KOS_CFLAGS += -fno-inline-functions-called-once     # all of it in main() is more than the compiler can take
+$(B)/city.elf: $(B)/city.o $(B)/noise.o $(B)/scene.o $(B)/stage_town.o
+	kos-cc -o $@ $^ -lm
+	@sh-elf-size $@
+city-disc: $(B)/city.elf
+	sh-elf-objcopy -O binary -R .stack $< $(B)/CITY.BIN
+	mkdir -p $(B)/city
+	python3 -B ../demo/music.py $(B)/music
+	DC_COMPACT_GDI=1 python3 -B disc.py $(B)/CITY.BIN $(B)/city $(CITY)/cast.prs $(CITY)/cast.prt $(CITY)/CITY.IDX $(CITY)/CITY.DAT $(CITY)/FACES.DAT $(B)/music/TAG.PRM
 # the program and what else the disc creator needs (tools/gdicreator)
 CREATOR := ../../tools/gdicreator/resources/purereality
 creator: $(B)/play.elf
@@ -51,5 +64,5 @@ creator: $(B)/play.elf
 clean:
 	rm -rf $(B)
 
-.PHONY: all disc play play-disc live live-disc creator clean
+.PHONY: all disc play play-disc live live-disc city city-disc creator clean
 -include $(wildcard $(B)/*.d)

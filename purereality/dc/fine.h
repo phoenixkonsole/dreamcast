@@ -5,6 +5,7 @@
 typedef struct { pvr_ptr_t low, high; uint16_t have, trying; float need; } Fine;     /* have: the size that is there now, need: the size that would be seen */
 typedef struct { float lo[3], hi[3], rate; } Spread;                          /* a part of a model, and how many centimetres its texture goes over once */
 static Fine *fine_; static Spread **spread_; static int nfine, fine_over, fine_on; static uint32_t fine_most; static uint8_t *fine_room; static uint32_t fine_wide; static semaphore_t fine_go = SEM_INITIALIZER(0);
+uint32_t stage_keep;                                    /* graphics memory somebody else will need */
 int (*stage_more)(uint32_t at, uint32_t bytes, void *to);      /* reads from the file of the scene */
 static volatile struct { int state, what, tex; uint32_t at, bytes, size; void *to; } fine_job;     /* state: 0 nothing to do, 1 reading, 2 read, 3 the disc did not want to. what: 0 a texture, 1 one for the hour, 2 a part of a house */
 enum { CLOSE = 12000, NEARBY = 1200 * 1024 };            /* points of a part of a house at most, and memory for all of them */
@@ -45,7 +46,7 @@ static void fine_open(pvr_ptr_t *tex) {                 /* tex: where the small 
     if (!n && !ndays && !close) return;
     fine_ = calloc(s->ntextures + 1, sizeof *fine_); near_ = calloc(close + 1, sizeof *near_); if (!fine_ || !near_) return;
     if (n) {
-        fine_unit = fine_bytes(256); fine_most = pvr_mem_available(); fine_most = fine_most > 64 * 1024 ? fine_most - 32 * 1024 : 0; nsquares = fine_most / fine_unit; if (nsquares > SQUARES) nsquares = SQUARES; while (most > 256 && fine_squares(most) * 3 / 2 > nsquares) most /= 2;
+        fine_unit = fine_bytes(256); fine_most = pvr_mem_available(); fine_most = fine_most > stage_keep ? fine_most - stage_keep : 0; fine_most = fine_most > 64 * 1024 ? fine_most - 32 * 1024 : 0; nsquares = fine_most / fine_unit; if (nsquares > SQUARES) nsquares = SQUARES; while (most > 256 && fine_squares(most) * 3 / 2 > nsquares) most /= 2;
         if (!nsquares || !(fine_pool = pvr_mem_malloc(nsquares * fine_unit)) || !(spread_ = calloc(s->nmeshes + figures * 3 + 1, sizeof *spread_))) n = 0;
         for (uint32_t i = 0; n && i < s->nmeshes + figures * 3; i++) if (!(spread_[i] = fine_spread(i < s->nmeshes ? &s->mesh[i] : &s->figure[(i - s->nmeshes) / 3].skin[(i - s->nmeshes) % 3].mesh))) n = 0;
     }

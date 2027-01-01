@@ -1,6 +1,11 @@
 /* What lies behind walls does not have to be drawn. The big sides of everything that never moves are painted into a small
    picture that only knows how near they are; whatever would lie behind it everywhere is left out. (c) 2026 Pascal Papara. GPL v3 */
-enum { HW = 40, HH = 30, SQUARE = 640 / HW, SIDES = 3000, PAINTED = 260 };
+#ifdef TOWN
+#define FINER 2
+#else
+#define FINER 1
+#endif
+enum { HW = 40 * FINER, HH = 30 * FINER, SQUARE = 640 / HW, SIDES = 3000, PAINTED = 260 };
 typedef struct { float v[3][3]; uint8_t both; } Wall;
 static Wall *wall; static uint32_t *walls_of, nstill; static float (*bounds)[2][3]; static float veil[HH][HW]; static int veiled;
 

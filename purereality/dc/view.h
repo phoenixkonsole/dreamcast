@@ -59,6 +59,8 @@ void stage_look(const float *from, const float *at);
 void stage_wideness(float degrees);                    /* how much is to be seen from left to right on a wide screen, as the Unreal Engine counts */
 typedef struct { float at[3], turn, low[3], high[3]; uint32_t colour; } Box;                   /* turn: radians */
 void stage_boxes(const Box *b, int n);                 /* for the pictures from now on; they have to stay */
+typedef struct { float at[3], turn, half[2]; } Shade;     /* the shadow below a car */
+void stage_shades(const Shade *q, int n);              /* the same */
 void stage_beams(const Beam *b, int n);                /* the same */
 void stage_sparks(const Spark *q, int n, const Mark *m, int many);      /* the same */
 void stage_draw(Person *p, int n, void (*over)(void));  /* over: draws what lies above the picture, with the three below */
@@ -71,4 +73,5 @@ int  stage_where(const float *p, float *o);         /* a point of the world on t
 void stage_big(float x, float y, float size, uint32_t c, char q);        /* one letter around x, y */
 void stage_disc(float x, float y, float r, uint32_t c);
 void stage_box(float x0, float y0, float x1, float y1, uint32_t c);
+extern uint32_t stage_keep;                             /* before stage_init: so much graphics memory stays free for somebody else */
 #endif
