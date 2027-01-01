@@ -19,4 +19,7 @@
 #define G_PC 40
 #define G_NPC 44
 #define G_LEFT 48
+#ifndef __ASSEMBLER__
+extern struct JitStats { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
+#endif
 #endif

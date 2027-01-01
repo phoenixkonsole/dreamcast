@@ -69,7 +69,7 @@ extern s32 slice;                                   /* cpu.left, when it was set
 enum { EV_LINE, EV_DEC, EV_AUDIO, EV_DSP, EV_DISC, EV_SI, EV_EXI, EV_PE, EVENTS };
 void ev_set(int e, u64 at); void ev_off(int e);
 void gc_run_frame(void);                            /* until the next picture */
-int gc_load(const u8 *dol, u32 n);                  /* a program; 0: fine */
+int gc_load(int (*get)(u32 at, void *to, u32 n));   /* a program from a file; 0: fine */
 void gc_start(void);
 int gc_boot_disc(void);                             /* from disc_read */
 extern int (*disc_read)(u32 at, void *to, u32 n);   /* of the disc image */

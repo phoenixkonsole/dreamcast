@@ -13,7 +13,7 @@
 #ifdef JIT
 #include <signal.h>
 #include <ucontext.h>
-int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
+int jit_start(void), jit_in_code(u32 pc); extern u32 jit_fault_pc; extern u8 jit_fault_entry[]; extern struct JitStats { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats;
 void jit_flush_icache(void *a, u32 n) { __builtin___clear_cache(a, (char *)a + n); }
 void *jit_code_space(u32 n) { return mmap(NULL, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); }
 static void segv(int s, siginfo_t *i, void *u) { u32 *c = (u32 *)u + 24, pc = *c; /* where qemu has it, which is not where the header says */  if (!jit_in_code(pc)) { printf("crash at %08x, address %p, cpu.pc %08x\n", pc, i->si_addr, cpu.pc); printf("pr %08x r0-15:", c[1]); for (int k = 0; k < 16; k++) printf(" %08x", c[k - 16]); printf("\n"); _exit(1); } jit_fault_pc = pc; *c = (u32)jit_fault_entry; (void)s; }
@@ -98,7 +98,7 @@ int main(int n, char **v) {
 	ram = calloc(RAM_SIZE + 64, 1);
 #endif
 	FILE *f = fopen(name, "rb"); if (!f) { perror(name); return 1; } u8 h[32]; if (fread(h, 1, 32, f) != 32) return 1; fseek(f, 0, SEEK_END); long size = ftell(f); rewind(f); int r;
-	if (h[28] == 0xC2 && h[29] == 0x33) { disc = f; disc_read = from_disc; disc_size = size; r = gc_boot_disc(); } else { u8 *d = malloc(size); if (fread(d, 1, size, f) != (size_t)size) return 1; r = gc_load(d, size); free(d); }
+	if (h[28] == 0xC2 && h[29] == 0x33) { disc = f; disc_read = from_disc; disc_size = size; r = gc_boot_disc(); } else { disc = f; r = size < 256 ? -1 : gc_load(from_disc); }
 	if (r) { puts("not a program"); return 1; }
 	u32 was = 0, last_pic = 0;
 	for (int i = 1; i <= most; i++) {

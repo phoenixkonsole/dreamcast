@@ -151,7 +151,12 @@ static void dma_next(void) {                        /* the next piece is latched
 	u64 t = (u64)(ds.dma_n ? ds.dma_n / 4 : 8) * CLOCK / dma_rate(); ds.end = (ds.end && ds.end + t > NOW() ? ds.end : NOW()) + t;
 	ev_set(EV_AUDIO, ds.end); ds.csr |= 8; dsp_irq();
 }
+#ifdef DREAMCAST
+#include "dc.h"
+static u8 *aram_page(u32 at, int make) { at &= 0xFF0000; return make || aram_there(at) ? (u8 *)(ARAM_AT + at) : NULL; }      /* pages that come and go, see pages.c */
+#else
 static u8 *aram_page(u32 at, int make) { u8 **p = &apage[at >> 16 & 255]; if (!*p && make) *p = calloc(65536, 1); return *p; }
+#endif
 int aram_read(u32 at) { at &= ARAM_SIZE - 1; const u8 *p = aram_page(at, 0); return p ? p[(at & 0xFFFF) ^ 3] : 0; }
 static void aram_dma(void) {
 	u32 m = ((u32)ds.r[16] << 16 | ds.r[17]) & 0x3FFFFE0, a = (u32)ds.r[18] << 16 | ds.r[19], n = (u32)(ds.r[20] & 0x7FFF) << 16 | ds.r[21]; int to_ram = ds.r[20] >> 15; n &= ~31u;
@@ -312,26 +317,18 @@ void gc_start(void) {                               /* what the start program of
 	if (!sram[2] && !sram[3]) { memset(sram, 0, sizeof sram); sram[0x13] = 0x2C | 0; u16 a = 0, b = 0; for (int i = 0x0C; i < 0x14; i += 2) { u16 w = sram[i] << 8 | sram[i + 1]; a += w; b += ~w; } sram[0] = a >> 8; sram[1] = a; sram[2] = b >> 8; sram[3] = b; }
 	cpu.dec_at = 0xFFFFFFFFull * 12; ev_set(EV_DEC, cpu.dec_at); vi_plan();
 }
-int gc_load(const u8 *p, u32 n) {
-	if (n < 256) return -1;
-	gc_start();
+static int load(int (*get)(u32, void *, u32), u32 dol) {     /* a program, piece by piece */
+	static u32 h[64], part[8192]; const u8 *p = (u8 *)h; if (get(dol, h, 256)) return -1; gc_start();
 	for (int i = 0; i < 18; i++) {
-		u32 at = be(p + i * 4), to = PHYS(be(p + 0x48 + i * 4)), k = be(p + 0x90 + i * 4); if (!k) continue;
-		if (at > n || k > n - at || to >= RAM_SIZE || k > RAM_SIZE - to) return -1;
-		mem_in(to, p + at, k);
+		u32 at = be(p + i * 4), to = PHYS(be(p + 0x48 + i * 4)), k = be(p + 0x90 + i * 4); if (!k) continue; if (to >= RAM_SIZE || k > RAM_SIZE - to) return -1;
+		while (k) { u32 m = k > sizeof part ? sizeof part : k; if (get(dol + at, part, m)) return -1; mem_in(to, part, m); at += m; to += m; k -= m; }
 	}
-	u32 b = PHYS(be(p + 0xD8)), k = be(p + 0xDC); if (b < RAM_SIZE && k <= RAM_SIZE - b) { for (u32 i = 0; i < k; i++) if (ram_there(b + i)) { RAM8(b + i) = 0; } else i |= 4095; }
 	cpu.pc = be(p + 0xE0); return PHYS(cpu.pc) < RAM_SIZE ? 0 : -1;
 }
+int gc_load(int (*get)(u32 at, void *to, u32 n)) { return load(get, 0); }
 int gc_boot_disc(void) {                            /* the main program of a disc, without its own loader */
 	static u32 h[256 / 4 * 5]; u8 *b = (u8 *)h; if (!disc_read || disc_read(0x400, h, 0x440 - 0x400 + 0) || disc_read(0x420, h, 32)) return -1;
-	u32 dol = be(b), fst = be(b + 4), fn = be(b + 8), fmax = be(b + 12); if (disc_read(dol, h, 256)) return -1;
-	gc_start(); static u8 head[256]; memcpy(head, h, 256); static u32 part[8192];
-	for (int i = 0; i < 18; i++) {
-		u32 at = be(head + i * 4), to = PHYS(be(head + 0x48 + i * 4)), k = be(head + 0x90 + i * 4); if (!k) continue; if (to >= RAM_SIZE || k > RAM_SIZE - to) return -1;
-		while (k) { u32 m = k > sizeof part ? sizeof part : k; if (disc_read(dol + at, part, m)) return -1; mem_in(to, part, m); at += m; to += m; k -= m; }
-	}
+	u32 dol = be(b), fst = be(b + 4), fn = be(b + 8), fmax = be(b + 12); if (load(disc_read, dol)) return -1; static u32 part[8192];
 	if (fmax < fn) fmax = fn; u32 to = (0x817FE8C0u - fmax) & ~31u; for (u32 i = 0; i < fn; i += sizeof part) { u32 m = fn - i > sizeof part ? sizeof part : fn - i; if (disc_read(fst + i, part, m)) return -1; mem_in(to + i, part, m); }
-	disc_read(0, part, 32); mem_in(0, part, 32); low(0x38, to); low(0x3C, fmax); low(0x34, to);
-	cpu.pc = be(head + 0xE0); return PHYS(cpu.pc) < RAM_SIZE ? 0 : -1;
+	disc_read(0, part, 32); mem_in(0, part, 32); low(0x38, to); low(0x3C, fmax); low(0x34, to); return 0;
 }

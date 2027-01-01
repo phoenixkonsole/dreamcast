@@ -27,8 +27,13 @@ static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_tab
 #ifndef CODE_SIZE
 #define CODE_SIZE (1536 << 10)
 #endif
+#ifdef DREAMCAST
+#define BLOCKS 6000
+#define LINKS 15000
+#else
 #define BLOCKS 12000
 #define LINKS 30000
+#endif
 #define MOST 64                                     /* instructions in a block */
 #define PARTS 8
 typedef struct { u32 pc; u16 *code; u32 cs, vs, cp, vp; u16 body, size, link, next, n; u8 mode, parts, dead, loops; u16 back[3]; } Block;      /* cs, vs: these registers hold floats or not; cp, vp: have a second value or not. body: from there without the check. back: where its loops look at the time */
@@ -37,7 +42,7 @@ typedef struct { u32 pc; u16 at; } __attribute__((packed)) Where;
 typedef struct { u32 *site; u32 ks, ts, kp, tp; u16 next; } Link;
 static Block *blocks; static int nblocks; static Link *links; static int nlinks; static u16 heads[4096];
 static u16 *code_base, *code_end, *o; static int all_void; static u8 line_has[RAM_SIZE >> 8]; static u8 slow_at[8192];
-struct { u32 blocks, bytes, flushes, faults, retags, steps, variants; } jit_stats; u32 jit_steps[2048];
+struct JitStats jit_stats; u32 jit_steps[2048];
 #define HEAD(pc) (((pc) >> 2 ^ (pc) >> 14) & 4095)
 static Part *part_of(const Block *b) { return (Part *)(((uintptr_t)(b->code + b->size) + 3) & ~(uintptr_t)3); }
 static Where *where_of(const Block *b) { return (Where *)(part_of(b) + b->parts); }
@@ -488,15 +493,16 @@ static int test_bit(int i) {                        /* T for bit i of the condit
 
 /* ---- memory */
 static void here(void) { if (nwheres >= 400) longjmp(too_long, 1); wheres[nwheres].pc = ins[now_at].pc; wheres[nwheres++].at = o - bk->code; }
-/* An address that is not a multiple of the size raises an exception, too. qemu does not know that: there the program looks itself */
+/* An address that is not a multiple of the size raises an exception, too. Emulators of the SH-4 may not know that: there the program looks itself */
 #ifdef __linux__
-#define TEST_R3 0x2300                              /* mov.b r0,@r3: nothing is there */
-#define AT(size) do { if ((size) > 1) { TSTI0((size) - 1); BT(0); E(TEST_R3); } here(); } while (0)
-#define AT1() do { t0(); MOV(1, 0); AT(4); } while (0)
+#define TEST_OP 0x2300                              /* mov.b r0,@r3: nothing is there */
+int jit_looks = 1;
 #else
-#define AT(size) here()
-#define AT1() here()
+#define TEST_OP 0xC342                              /* trapa: see main.c */
+int jit_looks;
 #endif
+#define AT(size) do { if (jit_looks && (size) > 1) { TSTI0((size) - 1); BT(0); E(TEST_OP); } here(); } while (0)
+#define AT1() do { if (jit_looks) { t0(); MOV(1, 0); } AT(4); } while (0)
 #define SLOT(pc) slow_at[((pc) >> 2 ^ (pc) >> 15) & 8191]
 enum { AT_SLOW = 1, AT_FIFO = 2 };
 static int slow_kind(u32 pc) { u32 b = pc >> 2 ^ pc >> 15; (void)b; return SLOT(pc); }
@@ -907,6 +913,9 @@ static void new_state(u32 v) {                      /* mtmsr. Mostly it only all
 	int d = D(ins[now_at].op), h; (void)v; mode(0); copy_to(d, 1); t0(); GLD(G_MSR); MOV(0, 2); XOR(1, 2); MOV(1, 0); GST(G_MSR); constant(0x42030, 0); z0 = -1; TST(0, 2); (void)h;
 	out_if(0, ins[now_at].pc + 4, X_MSR, 0); MOV(1, 0); SWAPB(0, 0); TSTI0(0x80); BT(2); GLD(G_WAIT); TST(0, 0); out_if(0, ins[now_at].pc + 4, X_MSR, 0);
 }
+#ifdef BLOCK_LIST
+#include <stdio.h>
+#endif
 #ifdef __linux__
 #include <stdio.h>
 static u32 only_show;
@@ -958,6 +967,9 @@ static int translate_(u32 pc, int most, int loops) {
 #ifdef __linux__
 	if (only_show == pc) { fprintf(stderr, "block %08x at %p,", pc, bk->code); for (int k = 0; k < bk->size; k++) fprintf(stderr, " %04x", bk->code[k]); fprintf(stderr, "\n"); }
 #endif
+#ifdef BLOCK_LIST                                   /* what comes for the first time, in its order: where do two machines part? */
+	{ u32 h = 0; for (int k = 0; k < 32; k++) h = h * 31 + cpu.r[k]; printf("B %08lx %08lx r3 %08lx r4 %08lx r31 %08lx r28 %08lx lr %08lx\n", (unsigned long)pc, (unsigned long)h, (unsigned long)cpu.r[3], (unsigned long)cpu.r[4], (unsigned long)cpu.r[31], (unsigned long)cpu.r[28], (unsigned long)cpu.lr); }
+#endif
 	return i;
 }
 static void empty(void) { for (int t = 0; t < 2; t++) for (int i = 0; i < 1 << J_HASH; i++) tables[t][i].pc = 1; }
@@ -977,7 +989,7 @@ static int translate(u32 pc) {
 	}
 }
 static void unlink_to(Block *b) { for (int l = b->link; l; l = links[l].next) { u32 *s = links[l].site; s[0] = (u32)(uintptr_t)(s + 2); site_far(s); } b->link = 0; }
-static void kill(int i) {
+static void void_(int i) {
 	Block *b = &blocks[i]; if (b->dead) return; b->dead = 1; unlink_to(b); for (int k = 0; k < b->loops; k++) { b->code[b->back[k]] = 8; jit_flush_icache(b->code + b->back[k], 2); }      /* clrt: a loop that runs leaves it */
 	 u16 *h = &heads[HEAD(b->pc)]; while (*h && *h != i) h = &blocks[*h].next; if (*h) *h = b->next;
 	for (int t = 0; t < 2; t++) { Place *p = &tables[t][b->pc >> 2 & ((1 << J_HASH) - 1)]; if (p->pc == b->pc) p->pc = 1; } for (int k = 0; k < nlearned; k++) learned[k][1] = 1; nlearned = 0;
@@ -985,7 +997,7 @@ static void kill(int i) {
 void cpu_forget(u32 a, u32 n) {
 	if (!blocks || nblocks < 2 || !n) return; if (a >= RAM_SIZE) return; u32 z = a + n - 1; if (z >= RAM_SIZE) z = RAM_SIZE - 1; if (n >= RAM_SIZE) { all_void = 1; empty(); for (int i = 1; i < nblocks; i++) unlink_to(&blocks[i]); for (int k = 0; k < nlearned; k++) learned[k][1] = 1; nlearned = 0; memset(heads, 0, sizeof heads); return; }
 	u32 l = a >> 8; while (l <= z >> 8 && !line_has[l]) l++; if (l > z >> 8) return;
-	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead) { const Part *p = part_of(&blocks[i]); for (int k = 0; k < blocks[i].parts; k++) if (p[k].w * 4u <= z && (p[k].w + p[k].n) * 4u > a) { kill(i); break; } }
+	for (int i = 1; i < nblocks; i++) if (!blocks[i].dead) { const Part *p = part_of(&blocks[i]); for (int k = 0; k < blocks[i].parts; k++) if (p[k].w * 4u <= z && (p[k].w + p[k].n) * 4u > a) { void_(i); break; } }
 }
 
 /* ---- which block now? */
@@ -1011,6 +1023,8 @@ const void *jit_find(void) {
 	u32 pc = cpu.pc & ~3u; if (!(cpu.msr & MSR_DR) || !is_code(pc)) return NULL;
 #ifdef __linux__
 	if (!only_hi) { only_lo = look_for("JLO", 0x80000000); only_hi = look_for("JHI", 0xFFFFFFFF); only_most = look_for("JMOST", MOST); only_show = look_for("JSHOW", 1); } if (pc < only_lo || pc >= only_hi) return NULL;
+#elif defined ONLY_LO                               /* the same for the Dreamcast: EXTRA="-DONLY_LO=0x80000000 -DONLY_HI=0x80010000" */
+	if (pc < ONLY_LO || pc >= ONLY_HI) return NULL;
 #endif
 	Block *b = block_at(pc); if (!b) return NULL; Place *p = &jit_table[pc >> 2 & ((1 << J_HASH) - 1)]; p->code = b->code; p->pc = pc; return b->code + b->body;
 }
@@ -1034,7 +1048,7 @@ u32 jit_fault_pc;
 void jit_fault(Frame *f) {
 	u32 at = jit_fault_pc; u16 i = *(u16 *)(uintptr_t)at;
 #ifdef __linux__
-	if (i == TEST_R3) { at += 2; i = *(u16 *)(uintptr_t)at; }
+	if (i == TEST_OP) { at += 2; i = *(u16 *)(uintptr_t)at; }
 #endif
 	 int n = i >> 8 & 15, m = i >> 4 & 15, size = 0, st = 0, fl = 0; u32 a = 0, v = 0; jit_stats.faults++;
 	u32 *r[16] = { &f->r0, &f->r1, &f->r2, &f->r3, &f->r4, &f->r5, &f->r6, &f->r7, &f->r8, &f->r9, &f->r10, &f->r11, &f->r12 };
@@ -1050,7 +1064,7 @@ void jit_fault(Frame *f) {
 	/* whose instruction was it? It is made again, with a call */
 	const u16 *c = (const u16 *)(uintptr_t)at; int lo = 1, hi = nblocks - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if (blocks[k].code <= c) lo = k; else hi = k - 1; }
 	Block *b = &blocks[lo]; if (lo >= nblocks || c >= b->code + b->size) return; const Where *w = where_of(b); int k = 0; while (k < b->n && b->code + w[k].at != c) k++; if (k == b->n) return;
-	SLOT(w[k].pc) |= st && PHYS(g) >> 12 == 0x0C008 ? AT_FIFO : AT_SLOW; kill(lo);
+	SLOT(w[k].pc) |= st && PHYS(g) >> 12 == 0x0C008 ? AT_FIFO : AT_SLOW; void_(lo);
 }
 int jit_in_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)o; }
 
@@ -1065,6 +1079,12 @@ int jit_start(void) {
 	blocks = malloc(BLOCKS * sizeof *blocks); links = malloc(LINKS * sizeof *links); if (!code_base) code_base = jit_code_space(CODE_SIZE); if (!blocks || !links || !code_base) return -1;
 	code_end = code_base + CODE_SIZE / 2; flush_all(); return 0;
 }
+#ifdef PROFILE
+#include <stdio.h>
+void jit_who(u32 pc, int all) {                     /* which block is this, and its code */
+	for (int i = 1; i < nblocks; i++) { Block *b = &blocks[i]; u32 from = (u32)(uintptr_t)b->code; if (pc < from || pc >= from + b->size * 2) continue; printf("PROJ %08lx in block %08lx at %08lx%s\n", (unsigned long)pc, (unsigned long)b->pc, (unsigned long)from, b->dead ? ", dead" : ""); if (all) { printf("block %08lx at 0x%08lx,", (unsigned long)b->pc, (unsigned long)from); for (int k = 0; k < b->size; k++) printf(" %04x", b->code[k]); printf("\n"); } }
+}
+#endif
 #ifdef CHECK
 #include <stdio.h>
 void jit_show(u32 pc) { for (int i = 1; i < nblocks; i++) if (!blocks[i].dead) { Block *b = &blocks[i]; printf("block %08x at %p, mode %d, floats %08x %08x\n", b->pc, b->code, b->mode, b->cs, b->vs); for (int k = 0; k < b->size; k++) printf("%04x%s", b->code[k], k % 16 == 15 ? "\n" : " "); printf("\n"); } (void)pc; }
