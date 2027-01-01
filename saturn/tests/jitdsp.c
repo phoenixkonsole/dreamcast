@@ -37,6 +37,15 @@ static u32 plain(void) {
 	const int d = in(16); v |= (d == 8 || d == 9 || d == 6 ? 4 : d) << 8;
 	return bus == 1 ? v | 1 << 12 | (rnd() >> 9 & 255) : v | 3 << 12 | from[in(10)];
 }
+static int links;                               /* left of a sum of products, one after the other */
+static u32 chained(int first, int last) {
+	static const u8 to[] = { 10, 11, 12, 13, 14, 15 }; static int x, y;
+	if (first) x = in(4), y = in(4);
+	u32 v = (first ? 0 : 6u << 26) | 6 << 23 | (x | (in(8) ? 4 : 0)) << 20 | (first ? 5 : 6) << 17 | (y | (in(8) ? 4 : 0)) << 14;
+	if (last) return in(4) ? 6u << 26 | 3 << 23 | in(8) << 20 | 2 << 17 | in(8) << 14 | in(4) << 12 | (in(2) ? in(5) : 12 + in(4)) << 8 | (in(2) ? 10 : in(8)) : plain();
+	if (!in(4)) { const int d = to[in(6)]; v |= 1 << 12 | d << 8 | (d == 11 ? in(100) : rnd() >> 9 & 255); }
+	return v;
+}
 static scudspregs_struct a, b, r;
 #define AREA (4000 * 4 + 60 * 30 * 32 * 4)      /* what the transfers reach */
 static u8 *before, *after;
@@ -69,9 +78,10 @@ int dsp_test(int first, int tests) {
 		seed = t * 0x9E3779B1u + 77; for (int i = 0; i < 8; i++) rnd();
 		memset(&a, 0, sizeof a);
 		static const u8 cond[] = { 0, 0x41, 0x42, 0x43, 0x44, 0x48, 0x61, 0x62, 0x63, 0x64, 0x68 };
-		const int len = 10 + in(180); int slot = 0; rows = in(2) ? 5 + in(40) : 0; const int jumps = rows ? 40 : 9;
+		links = 0; const int len = 10 + in(180); int slot = 0; rows = in(2) ? 5 + in(40) : 0; const int jumps = rows ? 40 : 9;
 		for (int i = 0; i < 256; i++) {
-			u32 v = plain();
+			static int first; if (!links && !in(40)) links = 4 + in(4), first = 1;
+			u32 v = links ? chained(first, links == 1) : plain(); first = 0;
 			if (i >= len) v = 0xF0000000 | in(2) << 27;
 			else if (!slot && !in(jumps)) {
 				const int k = in(6), fwd = i + 2 + in(12);
@@ -79,6 +89,7 @@ int dsp_test(int first, int tests) {
 				if (k == 5 && in(2)) v |= 1 << 25 | (in(2) ? 0x21 : 4) << 19;
 				slot = in(4) != 0;                   /* now and then a jump behind the jump */
 			} else slot = 0;
+			if (links) links--;
 			a.ProgramRam[i] = v;
 		}
 		for (int i = 0; i < 256; i++) a.MD[i >> 6][i & 63] = in(3) ? rnd() : in(4) - 1;

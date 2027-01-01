@@ -20,7 +20,7 @@
 #include "dspjit.h"
 
 extern scudspregs_struct *ScuDsp;
-void dsp_enter(void *state, void *code), dsp_leave(void), dsp_go(void), dsp_dma(void);
+void dsp_enter(void *state, void *code, void *banks), dsp_leave(void), dsp_go(void), dsp_dma(void);
 void dsp_dma01(scudspregs_struct *, u32), dsp_dma02(scudspregs_struct *, u32), dsp_dma03(scudspregs_struct *, u32), dsp_dma04(scudspregs_struct *, u32);
 void dsp_dma05(scudspregs_struct *, u32), dsp_dma06(scudspregs_struct *, u32), dsp_dma07(scudspregs_struct *, u32), dsp_dma08(scudspregs_struct *, u32);
 
@@ -51,8 +51,10 @@ static void number(u32 v, int n) {
 	if ((s32)v >= -128 && (s32)v < 128) { MOVI(v, n); return; }
 	pool[npool].at = o; pool[npool++].v = v; E(0xD000 | n << 8);
 }
+static int r0_bank = -1; static u16 *r0_seen;      /* r0 still holds the address of this bank, when nothing since then has written to it */
 static void put_pool(int over) {
 	if (!npool) return;
+	r0_bank = -1;
 	u16 *jump = o; if (over) { E(0xA000); E(9); }
 	if ((u32)o & 2) E(9);
 	u32 *start = (u32 *)o, *last = start;
@@ -64,7 +66,7 @@ static void put_pool(int over) {
 	o = (u16 *)last; npool = 0;
 	if (over) *jump |= (o - jump - 2) & 0xFFF;
 }
-static void land(u16 *at) { *at |= (o - at - 2) & 255; }
+static void land(u16 *at) { r0_bank = -1; *at |= (o - at - 2) & 255; }
 
 enum { OPS, NOTHING, LOAD, DMA, JUMP, LOOP, STOP };
 static int kind(u32 in) {
@@ -124,17 +126,48 @@ static void find_wanted(u8 *f) {
 		}
 	}
 }
-static void step(int n) { OP(0x7004, 9 + n, 0); OP(0x600C, 9 + n, 9 + n); }     /* add #4; extu.b: it goes round at 64 */
-static void bank(int n) { number((u32)ScuDsp->MD[n], 0); }
-static void fetch(int n, int r) { bank(n); OP(0x000E, r, 9 + n); }
+/* Most programs say where in a bank they go on, with a number (MOV #$21,CT1). From there on the place is known while it is translated, at[n],
+ * and a look at it is one mov.l @(disp,gbr): GBR points to the banks. r9 + n only gets it when somebody needs it: dirty, to_places() */
+static struct { s8 at[4]; u8 dirty, zero; } K;      /* zero: A is 0, but r3 (1) and r4 (2) are still to be told */
+static void forget(void) { for (int i = 0; i < 4; i++) K.at[i] = -1; K.dirty = K.zero = 0; }
+static void real_zero(void) { if (K.zero) MOVI(0, 3); if (K.zero & 2) MOVI(0, 4); K.zero = 0; }
+static void to_places(void) {
+	real_zero();
+	for (int n = 0; n < 4; n++) if (K.dirty >> n & 1) { MOVI(K.at[n] * 4, 9 + n); if (K.at[n] > 31) OP(0x600C, 9 + n, 9 + n); }
+	K.dirty = 0;
+}
+static void step(int n) {                     /* add #4; extu.b: it goes round at 64 */
+	if (K.at[n] >= 0) { K.at[n] = (K.at[n] + 1) & 63; K.dirty |= 1 << n; return; }
+	OP(0x7004, 9 + n, 0); OP(0x600C, 9 + n, 9 + n);
+}
+static int leaves_r0(u32 i) {                 /* of what is written here, and in doubt not */
+	const int n = i >> 8 & 15;
+	switch (i >> 12) {
+	case 1: return 1;
+	case 0: return n || i == 8;
+	case 4: return n && (i & 0xDF) != 0x0B;
+	case 2: case 3: case 5: case 6: case 7: case 13: case 14: return n != 0;
+	}
+	return 0;
+}
+static void bank(int n) {
+	if (r0_bank == n) { while (r0_seen < o && leaves_r0(*r0_seen)) r0_seen++; if (r0_seen == o) return; }
+	number((u32)ScuDsp->MD[n], 0); r0_bank = n; r0_seen = o;
+}
+static void fetch(int n, int r) {
+	if (K.at[n] >= 0) { E(0xC600 | n << 6 | K.at[n]); if (r) MOV(0, r); return; }
+	bank(n); OP(0x000E, r, 9 + n);
+}
 static void sign(int from, int to) { MOV(from, 0); E(0x4000); OP(0x300A, to, to); }     /* shll r0; subc */
-static void place(int n, int r) { MOV(r, 0); E(0xC93F); E(0x4008); MOV(0, 9 + n); }
+static void place(int n, int r) { K.at[n] = -1; K.dirty &= ~(1 << n); if (r) MOV(r, 0); E(0xC93F); E(0x4008); MOV(0, 9 + n); }
+static int summed;                            /* A has the sum of AD2 already */
 static int wanted;                            /* behind the instruction that is translated */
+static int way(int d) { return d == 4 ? 7 : d == 5 ? 5 : d < 4 && K.at[d] < 0 ? 1 : 0; }      /* in which register to_bus() likes it best */
 static void to_bus(int d, int r) {            /* writed1busdest() */
 	switch (d) {
-	case 0: case 1: case 2: case 3: bank(d); OP(0x0006, 9 + d, r); step(d); break;
-	case 4: MOV(r, 7); break;
-	case 5: MOV(r, 5); if (wanted & PH) sign(5, 6); break;
+	case 0: case 1: case 2: case 3: if (K.at[d] >= 0) { if (r) MOV(r, 0); E(0xC200 | d << 6 | K.at[d]); } else { bank(d); OP(0x0006, 9 + d, r); } step(d); break;
+	case 4: if (r != 7) MOV(r, 7); break;
+	case 5: if (r != 5) MOV(r, 5); if (wanted & PH) sign(5, 6); break;
 	case 6: PUT(r, RA0); break;
 	case 7: PUT(r, WA0); break;
 	case 10: OP(0x600D, 0, r); PUT(0, LOP); break;
@@ -151,15 +184,26 @@ static void operation(u32 in, int want) {
 		const int more = wide(in, want);
 		want = a ? want & 7 : 0;
 		if ((x & 3) == 2) OP(0x300D, 7, 8);
-		if (a == 6) {
-			if (want & FC) { E(8); MOV(3, 0); OP(0x300E, 0, 5); OP(0x600D, 0, 4); OP(0x600D, 2, 6); OP(0x300E, 0, 2); E(0x4029); PUT(0, C); }
-			if (low || want & (FZ | FS)) {
+		if (a == 6 && summed) ;
+		else if (a == 6) {
+			if (want & FC) { real_zero(); E(8); MOV(3, 0); OP(0x300E, 0, 5); OP(0x600D, 0, 4); OP(0x600D, 2, 6); OP(0x300E, 0, 2); E(0x4029); PUT(0, C); }
+			if (K.zero && (low || want & (FZ | FS))) {      /* 0 and P */
+				MOV(5, l); if (more) MOV(6, h);
+				if (keep) K.zero = 0;
+				if (want & (FZ | FS)) { MOV(h, 0); E(0x4028); if (want & FS) PUT(0, S); if (want & FZ) { OP(0x200B, 0, l); PUT(0, Z); } }
+			} else if (low || want & (FZ | FS)) {
 				if (!keep) { MOV(3, 1); if (more) MOV(4, 2); }
 				if (!more) OP(0x300C, l, 5); else { E(8); OP(0x300E, l, 5); OP(0x300E, h, 6); }
 				if (want & (FZ | FS)) { MOV(h, 0); E(0x4028); if (want & FS) PUT(0, S); if (want & FZ) { OP(0x200B, 0, l); PUT(0, Z); } }
 			}
+		} else if (K.zero && a == 3 && !(high && !keep)) {      /* 0 or P */
+			if (low || want) {
+				if (keep && K.zero & 2) MOVI(0, 4);
+				if (keep) K.zero = 0;
+				MOV(5, l); if (want & FC) { MOVI(0, 0); PUT(0, C); } if (want & FZ) PUT(l, Z); if (want & FS) PUT(l, S);
+			}
 		} else if (low || want) {
-			if (high && !keep) MOV(4, h);          /* the upper 16 bits stay as they are */
+			real_zero(); if (high && !keep) MOV(4, h);          /* the upper 16 bits stay as they are */
 			if (!keep) MOV(3, 1);
 			switch (a) {
 			case 1: OP(0x2009, l, 5); if (want & FC) MOVI(0, 0); break;
@@ -167,11 +211,11 @@ static void operation(u32 in, int want) {
 			case 3: OP(0x200A, l, 5); if (want & FC) MOVI(0, 0); break;
 			case 4: if (want & FC) { E(8); OP(0x300E, l, 5); E(0x0029); } else OP(0x300C, l, 5); break;
 			case 5: if (want & FC) { E(8); OP(0x300A, l, 5); E(0x0029); } else OP(0x3008, l, 5); break;
-			case 8: OP(0x4021, l, 0); E(0x0029); break;
-			case 9: OP(0x4005, l, 0); E(0x0029); break;
-			case 10: OP(0x4000, l, 0); E(0x0029); break;
-			case 11: OP(0x4004, l, 0); E(0x0029); break;
-			case 15: MOV(l, 0); E(0x4029); E(0x4019); OP(0x4018, l, 0); OP(0x200B, l, 0); E(0xC901); break;
+			case 8: OP(0x4021, l, 0); if (want & FC) E(0x0029); break;
+			case 9: OP(0x4005, l, 0); if (want & FC) E(0x0029); break;
+			case 10: OP(0x4000, l, 0); if (want & FC) E(0x0029); break;
+			case 11: OP(0x4004, l, 0); if (want & FC) E(0x0029); break;
+			case 15: MOV(l, 0); E(0x4029); E(0x4019); OP(0x4018, l, 0); OP(0x200B, l, 0); if (want & FC) E(0xC901); break;
 			}
 			if (want & FC) PUT(0, C);
 			if (want & FZ) PUT(l, Z);
@@ -184,16 +228,16 @@ static void operation(u32 in, int want) {
 	if (x & 4) { fetch(s & 3, 7); inc |= (s >> 2) << (s & 3); }
 	if ((x & 3) == 3) { if (x & 4) MOV(7, 5); else fetch(s & 3, 5); if (wanted & PH) sign(5, 6); inc |= (s >> 2) << (s & 3); }
 	if (y & 4) { fetch(t & 3, 8); inc |= (t >> 2) << (t & 3); }
-	if ((y & 3) == 3) { if (y & 4) MOV(8, 3); else fetch(t & 3, 3); if (wanted & AH) sign(3, 4); inc |= (t >> 2) << (t & 3); }
-	if ((y & 3) == 1) { MOVI(0, 3); if (wanted & AH) MOVI(0, 4); }
+	if ((y & 3) == 3) { K.zero = 0; if (y & 4) MOV(8, 3); else fetch(t & 3, 3); if (wanted & AH) sign(3, 4); inc |= (t >> 2) << (t & 3); }
+	if ((y & 3) == 1) K.zero = wanted & AH ? 3 : 1;
 	for (int n = 0; n < 4; n++) if (inc >> n & 1) step(n);
-	if (bus == 1 && (in >> 8 & 15) > 11) { const int c = in & 63, n = 9 + (in >> 8 & 3); MOVI(c * 4, n); if (c > 31) OP(0x600C, n, n); }
-	else if (bus == 1) { MOVI(in, 1); to_bus(in >> 8 & 15, 1); }
+	if (bus == 1 && (in >> 8 & 15) > 11) { const int n = in >> 8 & 3; K.at[n] = in & 63; K.dirty |= 1 << n; }
+	else if (bus == 1) { const int d = in >> 8 & 15, r = way(d); MOVI(in, r); to_bus(d, r); }
 	if (bus == 3) {
 		int r = 1;
-		if (from < 8) fetch(from & 3, 1);
+		if (from < 8) fetch(from & 3, r = way(in >> 8 & 15));
 		else if (from == 9) r = l;
-		else if (from == 10) { if (keep) MOV(3, 1); OP(0x200D, 1, h); }
+		else if (from == 10) { if (keep) { real_zero(); r = way(in >> 8 & 15); MOV(3, r); } OP(0x200D, r, h); }
 		else MOVI(0, 1);
 		to_bus(in >> 8 & 15, r);
 		if (from < 8 && from & 4) step(from & 3);
@@ -216,7 +260,8 @@ static void call_dma(u32 in) { number(in, 0); number((u32)dsp_dma, 1); E(0x410B)
 static const u8 steps[2][8] = { { 0, 0, 1, 2, 4, 8, 16, 32 }, { 0, 1, 1, 2, 4, 8, 16, 32 } };      /* reads, writes */
 static void transfer(u32 in) {
 	const int m = in >> 10 & 31, out = m >> 2 & 1, k = in >> 8 & 3, n = in & 255, step_ = steps[out][in >> 15 & 7];
-	if (m & ~20 || !n || yabsys.use_scu_dma_timing) { call_dma(in); return; }
+	to_places(); if (m & ~20 || !n || yabsys.use_scu_dma_timing) { forget(); call_dma(in); return; }
+	K.at[k] = -1;
 	const int what = out ? WA0 : RA0, ct = 9 + k;
 	GET(what, 1); E(0x4108);                   /* shll2 r1: the address */
 	MOV(1, 0); E(0x4029); E(0x4019); E(0x4001); E(0x8803); u16 *const no = o; E(BF);      /* >> 25 == 3? */
@@ -249,6 +294,7 @@ static void plain(u32 in, int want) {
 	else if (k == LOAD) {
 		const int c = condition(in), d = in >> 26 & 15; if (c < 0) return;
 		const u32 v = in >> 25 & 1 ? (s32)(in << 13) >> 13 : (s32)(in << 7) >> 7;
+		if (c) { to_places(); if (d < 4) K.at[d] = -1; }
 		u16 *over = c ? unless(c) : NULL;
 		switch (d) {
 		case 0: case 1: case 2: case 3: number(v, 1); to_bus(d, 1); break;
@@ -318,7 +364,7 @@ static void real_x(void) { load(F.x, 7); F.x.k = REG; }
 static void real_y(void) { load(F.y, 8); F.y.k = REG; }
 static void place_known(int i) { MOVI(F.ct[i] * 4, 9 + i); if (F.ct[i] > 31) OP(0x600C, 9 + i, 9 + i); F.was[i] = F.ct[i]; }
 static void settle(void) {                    /* everything is where it is without all this */
-	if (!F.on) return;
+	if (!F.on) { to_places(); return; }
 	real_a(); real_p(); real_x(); real_y();
 	for (int i = 0; i < 4; i++) if (!F.places || F.was[i] != F.ct[i]) place_known(i);
 	F.places = 1;
@@ -427,7 +473,7 @@ static void one(u32 in, int want) {
 		if (kind(in) == NOTHING) return;
 		settle();
 	}
-	plain(in, want); if (F.on) { follow(in); memcpy(F.was, F.ct, sizeof F.was); }
+	plain(in, want); if (F.on) { to_places(); forget(); follow(in); memcpy(F.was, F.ct, sizeof F.was); }
 }
 static int worth_it(int pc) { int n = 0; for (int i = 0; i < 100; i++) { const u32 in = ScuDsp->ProgramRam[(pc + i) & 255]; if (kind(in) >= JUMP) break; if (in >> 26 == 6 && ++n == 6) return 1; } return 0; }
 static void begin(int pc) {                   /* the places have to be those of now */
@@ -443,13 +489,75 @@ static void begin(int pc) {                   /* the places have to be those of 
 	*over |= (o - over - 2) & 0xFFF;
 	F.places = 1; F.x.k = F.y.k = REG; F.plazy = F.n = 0; F.areg = 1;
 }
-static void leave_with(int pc, int n) { if (n) E(0x7D00 | (-n & 255)); MOVI(pc, 0); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9); }
+/* A short sum of products whose places are not known before it runs: MUL with CLR A, then AD2 with MUL, each with the next two numbers. It
+ * becomes mac.l, too, when no place goes round in its bank meanwhile; that is asked first, and otherwise it is done one by one.
+ * Returns how many instructions these were */
+typedef struct { s8 bank, known; u8 at; } Place;     /* at: the number in the bank, or how far behind the place it has now */
+static u8 further[4]; static s8 most[4];
+static Place take(int b) {
+	Place p = { b, K.at[b] >= 0, K.at[b] >= 0 ? K.at[b] : further[b] };
+	if (!p.known && further[b] > most[b]) most[b] = further[b];
+	return p;
+}
+static void lead(Place p, int r, Place *was) {       /* r1 or r2 to there */
+	int by = p.known == was->known && p.bank == was->bank ? p.at - was->at : 100;
+	if (by == 100) {
+		if (p.known) number((u32)&ScuDsp->MD[p.bank][p.at], r);
+		else { number((u32)ScuDsp->MD[p.bank], r); OP(0x300C, r, 9 + p.bank); if (p.at) E(0x7000 | r << 8 | p.at * 4); }
+	} else if (by) { if (by > 31 || by < -32) number((u32)(by * 4), 0), OP(0x300C, r, 0); else E(0x7000 | r << 8 | (by * 4 & 255)); }
+	*was = p; was->at++;
+}
+static int chain(int pc, int n) {
+	u32 in[12]; int m = 0;
+	for (; m < 10; m++) {
+		const u32 i = in[m] = ScuDsp->ProgramRam[(pc + m) & 255]; const int bus = i >> 12 & 3, d = i >> 8 & 15;
+		if (kind(i) != OPS || i >> 26 != (m ? 6 : 0) || (i >> 23 & 7) != 6 || (i >> 17 & 7) != (m ? 6 : 5)) break;
+		if (bus > 1 || (bus && d < 10)) break;
+		if (m && now->wants[(pc + m + 1) & 255] & 7) break;
+	}
+	if (m < 3 || pc + m > 255) return 0;
+	const u32 last = in[m] = ScuDsp->ProgramRam[pc + m]; const int want = now->wants[(pc + m + 1) & 255];
+	/* and the last sum, when P is another one after it */
+	const int end = kind(last) == OPS && last >> 26 == 6 && (last >> 17 & 3) == 2 && (last >> 23 & 3) == 3 && !(want & 7);
+	if (npool && o - pool[0].at > 60) put_pool(1);
+	const __typeof__(K) here = K; u16 *no[4]; int nno = 0; Place x[10], y[10];
+	memset(further, 0, sizeof further); memset(most, 0, sizeof most);
+	for (int i = 0; i < m; i++) {                /* where they all are */
+		const int s = in[i] >> 20 & 7, t = in[i] >> 14 & 7, bus = in[i] >> 12 & 3, d = in[i] >> 8 & 15; int inc = (s >> 2) << (s & 3); inc |= (t >> 2) << (t & 3);
+		x[i] = take(s & 3); y[i] = take(t & 3);
+		for (int b = 0; b < 4; b++) if (inc >> b & 1) { if (K.at[b] >= 0) { K.at[b] = (K.at[b] + 1) & 63; K.dirty |= 1 << b; } else further[b]++; }
+		if (bus == 1 && d > 11) { K.at[d - 12] = in[i] & 63; K.dirty |= 1 << (d - 12); }
+	}
+	for (int b = 0; b < 4; b++) if (most[b]) { MOVI(252 - 4 * most[b], 0); E(0x600C); OP(0x3002, 0, 9 + b); no[nno++] = o; E(BF); }      /* cmp/hs */
+	Place xw = { -1, 0, 0 }, yw = xw;
+	OP(0x300D, 7, 8);
+	for (int i = 0; i < m - 2 + end; i++) { lead(x[i], 1, &xw); lead(y[i], 2, &yw); OP(0x000F, 2, 1); }
+	if (end) { E(0x031A); E(0x040A); }
+	else {
+		lead(x[m - 2], 1, &xw); lead(y[m - 2], 2, &yw); E(0x031A); E(0x040A); E(0x6716); E(0x6826); OP(0x300D, 7, 8); E(0x051A); E(0x060A);
+	}
+	lead(x[m - 1], 1, &xw); lead(y[m - 1], 2, &yw); E(0x6712); E(0x6822);
+	for (int b = 0; b < 4; b++) if (further[b] && K.at[b] < 0) { E(0x7900 + (b << 8) | further[b] * 4); OP(0x600C, 9 + b, 9 + b); }
+	for (int i = 0; i < m; i++) if ((in[i] >> 12 & 3) == 1 && (in[i] >> 8 & 15) < 12) { MOVI(in[i], 0); wanted = 0; to_bus(in[i] >> 8 & 15, 0); }
+	K.zero = 0; r0_bank = -1;
+	if (end) { summed = 1; plain(last, want); summed = 0; }
+	if (nno) {
+		const __typeof__(K) then = K; u16 *const over = o; E(0xA000); E(9);
+		for (int i = 0; i < nno; i++) land(no[i]);
+		K = here;
+		for (int i = 0; i < m + end; i++) plain(in[i], now->wants[(pc + i + 1) & 255]);
+		*over |= (o - over - 2) & 0xFFF; r0_bank = -1;
+		if (memcmp(&K, &then, sizeof K)) failed = 1;
+	}
+	return m + end;
+}
+static void leave_with(int pc, int n) { to_places(); if (n) E(0x7D00 | (-n & 255)); MOVI(pc, 0); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9); }
 static void jump_to(u16 *at, const u16 *to) {      /* a bra for which two words were left, if it gets there */
 	const int d = to - at - 2; if (d < -2048 || d > 2047) return;
 	*at = 0xA000 | (d & 0xFFF); icache_sync_range((uintptr_t)at, 2);
 }
 static void go(int to, int n) {               /* to < 0: to where PC says */
-	E(0x7D00 | (-n & 255));
+	to_places(); E(0x7D00 | (-n & 255));
 	if (to >= 0) {
 		E(0x4D15); E(BF | 1); u16 *at = o; E(9); E(9);
 		if (now->table[to] != dsp_leave) jump_to(at, now->table[to]);
@@ -460,19 +568,36 @@ static void go(int to, int n) {               /* to < 0: to where PC says */
 }
 /* To where TOP says. Mostly that is where this piece began, top */
 static void again(int top, int n) {
-	u16 *at = now->table[top]; const int d = at - (o + 9) - 2; u16 *no = NULL, *late = NULL;
+	to_places(); u16 *at = now->table[top]; const int d = at - (o + 9) - 2; u16 *no = NULL, *late = NULL;
 	E(0x7D00 | (-n & 255)); GET(TOP, 0);
 	if (at != dsp_leave && d >= -2048) {
-		MOVI(top, 1); if (top > 127) OP(0x600C, 1, 1);
-		OP(0x3000, 1, 0); no = o; E(BF); E(0x4D15); late = o; E(BF);
-		const int far = at - o - 2; E(0xA000 | (far & 0xFFF)); E(9);
-		land(no); land(late);
+		E(0xCA00 | top); OP(0x2008, 0, 0); no = o; E(BF); E(0x4D15);      /* xor #top,r0 */
+		const int near = at - o - 2;
+		if (near >= -128) E(BT | (near & 255));
+		else { late = o; E(BF); const int far = at - o - 2; E(0xA000 | (far & 0xFFF)); E(9); }
+		land(no); if (late) land(late);
+		E(0xCA00 | top);
 	}
 	number((u32)dsp_go, 1); E(0x412B); E(9);
 }
+/* The same with the instruction behind the BTM, twice: where TOP comes from a bank everything could be wanted after it, but when it is
+ * where this piece began, and that is nearly always, it is known what is */
+static int again_twice(int top, u32 slot, int n) {
+	u16 *const at = now->table[top]; const int k = kind(slot);
+	if (at == dsp_leave || k == DMA || sets_top(slot) || (o + 120) - at > 2000) return 0;
+	const __typeof__(K) here = K;
+	GET(TOP, 0); E(0xCA00 | top); OP(0x2008, 0, 0); u16 *const no = o; E(BF);
+	plain(slot, now->wants[top]); to_places(); E(0x7D00 | (-n & 255)); E(0x4D15);
+	const int near = at - o - 2;
+	if (near >= -128) E(BT | (near & 255)); else { E(BF | 1); const int far = at - o - 2; E(0xA000 | (far & 0xFFF)); E(9); }
+	MOVI(top, 0); E(0x600C); PUT(0, PC); number((u32)dsp_leave, 1); E(0x412B); E(9);
+	land(no); K = here;
+	plain(slot, now->wants[256]); to_places(); E(0x7D00 | (-n & 255)); GET(TOP, 0); number((u32)dsp_go, 1); E(0x412B); E(9);
+	return 1;
+}
 static void stop(u32 in, int pc, int n) { number(1 | (in >> 27 & 1) << 1 | pc << 8, 0); PUT(0, ENDED); leave_with(pc + 1, n); }
 static void run(int pc) {
-	int n = 0, known = -1; const int top = pc;       /* known: where TOP is, when it was set in here */ u16 *const start = o; F.on = 0;
+	int n = 0, known = -1; const int top = pc;       /* known: where TOP is, when it was set in here */ u16 *const start = o; F.on = 0; forget(); r0_bank = -1;
 	for (int first = 1; ; first = 0, pc = (pc + 1) & 255) {
 		if (o > end || failed) { failed = 1; return; }
 		if (npool && (o - pool[0].at > 260 || npool > 40)) put_pool(1);
@@ -483,12 +608,13 @@ static void run(int pc) {
 			for (int i = now->nopen - 1; i >= 0; i--) if (now->open[i].to == pc) { jump_to(now->open[i].at, start); now->open[i] = now->open[--now->nopen]; }
 		}
 		const u32 in = ScuDsp->ProgramRam[pc]; const int k = kind(in);
+		if (k == OPS && !F.on) { const int c = chain(pc, n); if (c) { for (int i = 0; i < c; i++) { const u32 in = ScuDsp->ProgramRam[pc + i]; if (sets_top(in)) known = in >> 13 & 1 ? -1 : in & 255; } n += c; pc += c - 1; continue; } }
 		n++;
 		if (k == STOP) { settle(); stop(in, pc, n); break; }
 		if (loads(in)) { settle(); plain(in, now->wants[256]); leave_with((pc + 1) & 255, n); break; }
 		if (k != JUMP && k != LOOP) { one(in, now->wants[(pc + 1) & 255]); if (sets_top(in)) known = in >> 13 & 1 ? -1 : in & 255; continue; }
 		settle();
-		int to = in & 255, c = 0; u16 *over = NULL; const int on = F.on; F.on = 0;
+		int to = in & 255, c = 0; u16 *over = NULL; const int on = F.on; F.on = 0; const __typeof__(K) here = K;      /* what is known where it does not jump */
 		if (k == LOOP) {
 			to = in & 0x8000000 ? pc : known;
 			GET(LOP, 0); OP(0x2008, 0, 0); over = o; E(BT); E(0x70FF); PUT(0, LOP);
@@ -505,16 +631,17 @@ static void run(int pc) {
 			if (second >= 0 && (kind(one) >= JUMP || loads(one))) { failed = 1; return; }
 			if (second >= 0) {
 				u16 *no = second ? unless(second) : NULL;
-				plain(one, now->wants[slot & 255]); go(slot & 255, n + 2); if (no) land(no);
+				plain(one, now->wants[slot & 255]); go(slot & 255, n + 2); if (no) land(no); K = here;
 			}
 			if (second) go(to, n + 1);
 			if (!over) break;
-			land(over); F.on = on; continue;
+			land(over); F.on = on; K = here; continue;
 		}
 		if (s == JUMP || s == LOOP || s == STOP || loads(slot)) { failed = 1; return; }
+		if (to < 0 && again_twice(top, slot, n + 1)) { if (!over) break; land(over); F.on = on; K = here; continue; }
 		plain(slot, now->wants[to < 0 ? 256 : to]); if (to < 0 && !sets_top(slot)) again(top, n + 1); else go(to, n + 1);
 		if (!over) break;
-		land(over); F.on = on;
+		land(over); F.on = on; K = here;
 	}
 	put_pool(0);
 }
@@ -530,7 +657,18 @@ static int quick(u32 in, int m) {
 	if (!vdp1 && a >> 25 != 3 || at + n * step > (vdp1 ? 0x80000 : 0x100000) - 4) return 0;
 	if (m & 8 && in & 4) D.ct[b] = D.ct[b] + 4 & 252;
 	u32 *const bank = ScuDsp->MD[k], c = D.ct[k] >> 2; u8 *p = (vdp1 ? Vdp1Ram : HighWram) + at;
-	if (!vdp1) {
+	if (n && step == 4 && (c & 63) + n <= 64) {       /* in one piece: most are */
+		u32 *b = bank + (c & 63), *q = (u32 *)p, i = n;
+		if (!vdp1) {
+			if (out) do { T2WriteLong((u8 *)q, 0, *b++); q++; } while (--i); else do { *b++ = T2ReadLong((u8 *)q, 0); q++; } while (--i);
+		} else if (out) do {                 /* 128 bytes have one mark */
+			u32 some = 32 - ((u32)((u8 *)q - Vdp1Ram) >> 2 & 31), other = 0; if (some > i) some = i; i -= some;
+			do { const u32 v = __builtin_bswap32(*b++); other |= *q ^ v; *q++ = v; } while (--some);
+			if (other) VDP1_TOUCH((u8 *)(q - 1) - Vdp1Ram);
+		} while (i);
+		else do *b++ = __builtin_bswap32(*q++); while (--i);
+		c += n;
+	} else if (!vdp1) {
 		if (out) for (u32 i = n; i; i--, p += step, c++) T2WriteLong(p, 0, bank[c & 63]);
 		else for (u32 i = n; i; i--, p += step, c++) bank[c & 63] = T2ReadLong(p, 0);
 	} else if (out) {
@@ -593,7 +731,7 @@ int dsp_run(int count) {
 #endif
 			icache_sync_range((uintptr_t)now->o, (o - now->o) * 2); now->o = (u16 *)(((u32)o + 31) & ~31);
 		}
-		dsp_enter(&D, now->table[D.pc]);
+		dsp_enter(&D, now->table[D.pc], ScuDsp->MD);
 		if (D.ended == 4) { D.ended = 0; now->simple[D.pc & 255] = 1; clear(now); }      /* other places than when it was translated */
 		if (dsp_dirty) { choose(); D.table = now->table; if (now->bad) break; }      /* it has loaded another one */
 	}

@@ -2014,9 +2014,9 @@ static int stack_same(void) {
 }
 /* how often it was in vain to look at the loop there, or not worth it because it woke up at once */
 static u8 *failure(const SH2_struct *c, u32 pc) {      /* each place counts for itself: one that works must not keep a loop awake */
-	static struct { u32 pc; u8 n, seen; } failed[512];
-	pc |= c == SSH2; u32 h = pc * 0x9E3779B1u >> 23;
-	if (failed[h].pc != pc) { if (failed[h ^ 1].pc == pc) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].pc = pc; failed[h].n = failed[h].seen = 0; } }
+	static struct { u16 is; u8 n, seen; } failed[2048];      /* many come by once only: with few places they push out those that count (Gekitotsu Koshien) */
+	const u32 key = (pc | c == SSH2) * 0x9E3779B1u; const u16 is = key >> 5; u32 h = key >> 21;
+	if (failed[h].is != is) { if (failed[h ^ 1].is == is) h ^= 1; else { if (failed[h].n + failed[h].seen > failed[h ^ 1].n + failed[h ^ 1].seen) h ^= 1; failed[h].is = is; failed[h].n = failed[h].seen = 0; } }
 	return &failed[h].n;
 }
 /* A loop that waits may count down between two looks (Fighting Vipers: dt r0; bf to it, 64 times), and the time is nearly always over in

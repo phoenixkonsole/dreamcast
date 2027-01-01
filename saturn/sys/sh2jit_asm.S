@@ -1156,9 +1156,11 @@ c_dvsr2:	.long	J_DVSR
 	.align 5
 	.global _jit_ptr
 _jit_ptr:
-	tst	r11,r0                  ! high work RAM: is there code in the 128 bytes from here on?
-	bf	5f
+	tst	r11,r0                  ! high work RAM
+	bf	4f
+	tst	r1,r1
 	mov	r0,r9
+	bt	7f                      ! to read it does not matter what is there
 	mov.l	c_near,r1
 	shlr2	r0
 	shlr2	r0
@@ -1168,10 +1170,31 @@ _jit_ptr:
 	bf	6f
 	rts
 	add	r12,r9
+7:	rts
+	add	r12,r9
+4:	tst	r1,r1                   ! to read in low work RAM: the tables of Gekitotsu Koshien, 2200 times in a picture
+	bf	5f
+	sub	r10,r0
+	mov	r0,r9
+	mov	#-20,r1
+	shld	r1,r9
+	mov.w	c_not200,r1
+	and	r1,r9
+	mov	#2,r1
+	cmp/eq	r1,r9
+	bf/s	3f
+	mov	#0,r1
+	mov.l	c_low,r9
+	mov.l	c_meg,r1
+	mov.l	@r9,r9
+	and	r1,r0
+	add	r0,r9
+	rts
+	cmp/eq	r0,r0
 6:	mov	r9,r0
 	mov	#1,r1
 5:	sub	r10,r0
-	SAVE
+3:	SAVE
 	mov	r0,r4
 	mov	r1,r5
 	mov.l	1f,r1
@@ -1188,6 +1211,11 @@ _jit_ptr:
 	.align 2
 1:	.long	_jit_c_ptr
 c_near:	.long	_jit_near
+c_low:	.long	_LowWram
+c_meg:	.long	0xFFFFF
+c_not200:
+	.word	0xFDFF
+	.align 2
 
 ! a counter in memory: r0 its address, r9 how, the number of rounds has been pushed and stays there
 	.align 5
