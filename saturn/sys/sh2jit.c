@@ -1802,6 +1802,31 @@ static int for_nobody(const SH2_struct *c, u32 vector) {
 	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
 	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
 }
+/* A library of Sega has a function for the end of every line that counts down, and does something only when that is over (the films and
+ * menus of the Flash Sega Saturn discs, Sonic Jam). Where is the counter? 0: this is another function */
+static u32 line_counter(const SH2_struct *c) {
+	static const u16 head[10] = { 0x2F86, 0x2F96, 0x4F22, 0xD900, 0x6192, 0x6013, 0x70FF, 0x88FF, 0x8F1A, 0x2902 }, tail[4] = { 0x4F26, 0x69F6, 0x000B, 0x68F6 };
+	const u32 v = c->regs.VBR + 0x108;
+	if (v >> 20 != 0x060 || T2ReadLong(HighWram, v & 0xFFFFC) != 0x408) return 0;
+	const u32 h = T2ReadLong(HighWram, 0xA08);
+	if (h >> 20 != 0x060 || h & 1 || (h & 0xFFFFF) > 0xFF800) return 0;
+	const u32 at = h & 0xFFFFF;
+	for (int k = 0; k < 10; k++) if ((T2ReadWord(HighWram, at + k * 2) & (k == 3 ? 0xFF00 : 0xFFFF)) != head[k]) return 0;
+	for (int k = 0; k < 4; k++) if (T2ReadWord(HighWram, at + 0x48 + k * 2) != tail[k]) return 0;
+	const u32 counter = T2ReadLong(HighWram, ((at + 10) & ~3u) + (T2ReadWord(HighWram, at + 6) & 255) * 4);
+	return counter >> 20 == 0x060 && !(counter & 3) ? counter : 0;
+}
+/* The interrupt at the end of a line is on. In how many of the next ones does it only count, or nothing at all? */
+int jit_quiet_lines(void) {
+	if (for_nobody(MSH2, 0x42)) return 1000;
+	const u32 at = line_counter(MSH2), n = at ? T2ReadLong(HighWram, at & 0xFFFFF) : 0;
+	return n > 1000 ? 1000 : n;
+}
+/* Some lines went by in one go: the last one sends its interrupt, these would have been taken too */
+void jit_lines_gone(int n) {
+	const u32 at = MSH2->regs.SR.part.I ? 0 : line_counter(MSH2); if (!at) return;
+	const u32 left = T2ReadLong(HighWram, at & 0xFFFFF); if (left > (u32)n) { jit_c_wl(MSH2, at, left - n); MSH2->cycles += 80 * n; }
+}
 static void copies_on(void) { while (ncopies_off) { CopySite *s = copies_off[--ncopies_off]; *s->at = s->go; icache_sync_range((uintptr_t)s->at, 2); } }
 static void interrupts(SH2_struct *c) {
 	interrupt_struct *i;
@@ -1809,7 +1834,11 @@ static void interrupts(SH2_struct *c) {
 		if (!c->NumberOfInterrupts) return;
 		i = c->interrupts + c->NumberOfInterrupts - 1;
 		if (i->level <= c->regs.SR.part.I) return;
-		if (!for_nobody(c, i->vector)) break;
+		if (!for_nobody(c, i->vector)) {
+			const u32 at = i->vector == 0x42 && c == MSH2 ? line_counter(c) : 0, n = at ? T2ReadLong(HighWram, at & 0xFFFFF) : 0;
+			if (!n) break;
+			jit_c_wl(c, at, n - 1); c->cycles += 20;
+		}
 		c->NumberOfInterrupts--; c->isIdle = c->isSleeping = 0; c->cycles += 60;
 	}
 	nap[c == SSH2].still = 0; if (ncopies_off) copies_on();

@@ -445,9 +445,12 @@ static void timers(SH2_struct *c, u32 n) {
 /* Does anybody notice when the beam goes back? Else a line is one step instead of two. 2: only something that is started by it,
  * which is so for the whole of the picture. 3: only what the timer starts in one of the next lines, those before it can go together */
 extern int vdp2_watched;
+int jit_quiet_lines(void); void jit_lines_gone(int n);
+static int line_told;              /* the interrupt at the end of a line is on, but the program only counts in it */
 static int beam_matters(void) {
 	if (vdp2_watched) return 1;
-	if (!(ScuRegs->IMS & 4) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2) || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3) return 2;
+	line_told = !(ScuRegs->IMS & 4);
+	if ((line_told && !jit_quiet_lines()) || (yabsys.IsSSH2Running && SSH2->regs.SR.part.I < 2) || ((ScuRegs->D0MD & 7) | 1) == 3 || ((ScuRegs->D1MD & 7) | 1) == 3 || ((ScuRegs->D2MD & 7) | 1) == 3) return 2;
 	/* the timer for the lines goes off in one of them, the others do not matter. This is asked every 8 lines */
 	return (ScuRegs->T1MD & 1) && !(ScuRegs->IMS & 8) && (u32)(ScuRegs->T0C - ScuRegs->timer0) <= 12 ? 3 : 0;
 }
@@ -478,10 +481,11 @@ void saturn_frame(void) {
 		/* behind and nobody looks at the beam: some lines in one go, the change between all the parts takes time too */
 		const int next = yabsys.LineCount < yabsys.VBlankLineCount ? yabsys.VBlankLineCount : yabsys.MaxLineCount, behind = saturn_coarse || saturn_clock < 256;
 		const int ahead = split == 3 && behind ? (int)(ScuRegs->T0C - ScuRegs->timer0) - 1 : 0;      /* so many before the one with the timer */
-		int lines = 1;
+		int lines = 1; const int quiet = line_told && (split == 0 || split == 3) ? jit_quiet_lines() : 1000;
+		if (quiet < 2) split = 2;                   /* now it does more: until the next time this is asked */
 		if (behind && (!split || ahead > 0)) {
 			lines = saturn_clock < 240 ? 8 : 4;
-			while (lines > 1 && (yabsys.LineCount + lines > next || (split && lines > ahead))) lines >>= 1;
+			while (lines > 1 && (yabsys.LineCount + lines > next || (split && lines > ahead) || lines > quiet)) lines >>= 1;
 		}
 		yabsys.SH2CycleFrac += line * lines;
 		u32 all = (yabsys.SH2CycleFrac >> 11) << 1;
@@ -495,6 +499,7 @@ void saturn_frame(void) {
 				const int more = lines - 1, before = yabsys.LineCount;
 				if ((ScuRegs->T1MD & 1) && (u32)(ScuRegs->T0C - ScuRegs->timer0 - 1) < (u32)more) for (int i = 0; i < more; i++) { Vdp2HBlankOUT(); yabsys.LineCount++; Vdp2HBlankIN(); }
 				else { Vdp2HBlankOUT(); yabsys.LineCount += more; ScuRegs->timer0 += more; }
+				if (line_told) jit_lines_gone(more);
 				if ((before ^ yabsys.LineCount) & ~7) split = beam_matters();
 			}
 		}
