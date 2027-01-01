@@ -54,9 +54,27 @@ static float fl(void) { return (int)(RN(2001) - 1000) / 16.f; }
 static void fill(u32 s) { seed = s * 2654435761u | 1; cpu_reset(); for (int i = 1; i < 32; i++) cpu.r[i] = RN(2) ? often[RN(13)] : rnd_(); for (int i = 0; i < 32; i++) cpu.f[i] = fl(); for (int i = 0; i < 128; i++) cpu.v[i] = fl(); cpu.lo = rnd_(); cpu.hi = rnd_(); cpu.r[26] = DATA; cpu.r[31] = PROG + 0x8000; for (int i = 0; i < 1024; i++) { union { float f; u32 u; } b = { fl() }; M32(DATA + i * 4) = RN(2) ? b.u : rnd_() & 0xBFFFFFFF; } cpu.pc = PROG; cpu.fcc = RN(2); }
 static int same_f(float a, float b) { union { float f; u32 u; } x = { a }, y = { b }; if (x.u == y.u || (a != a && b != b)) return 1; if (!(x.u << 1 >> 24) && !(y.u << 1 >> 24)) return 1; return fabsf(a - b) <= 1e-3f * (fabsf(a) + fabsf(b)) + 1e-3f; }
 int jit_start(void);
+/* calls of functions this machine has itself, see native.c: in the middle of a block whose registers are in use */
+static u64 bits(double d) { u64 u; memcpy(&u, &d, 8); return u; }
+static double dbl(void) { static const double d[] = { 0, -0.0, 1, -1, 0.1, 1e300, -1e-300, 3.5, INFINITY, NAN, 65536, 2147483000. }; switch (RN(4)) { case 0: return d[RN(12)]; case 1: return (int)rnd_(); case 2: return (int)rnd_() / 65536.; default: return ldexp((int)rnd_(), (int)RN(80) - 40); } }
+static int natives(void) {
+	int bad = 0; for (int k = 0; k < 4000; k++) {
+		seed = k * 7717 + 5; rnd_(); int what = 1 + RN(N_LAST - 1); double x = dbl(), y = dbl(); u32 fn = PROG + 0x1000 + what * 64, *p = AT(PROG); if (what == N_TOINT && !(fabs(x) < 2147483000.)) x = 12.75; if ((what == N_TRUNC || what == N_EXTEND) && (x != x || fabs(x) > 1e30 || (x && fabs(x) < 1e-30))) x = -7.3;
+		native_add(fn, what); cpu_reset(); u64 a = bits(x), b = bits(y); for (int i = 8; i < 29; i++) cpu.r[i] = i * 1000; cpu.f[20] = 20; cpu.f[1] = 3; cpu.f[13] = x;
+		/* a0 to a3 come from other registers, v0 and v1 were in use before, and the result is used behind it */
+		cpu.r[16] = a; cpu.r[17] = a >> 32; cpu.r[18] = b; cpu.r[19] = b >> 32; *p++ = 0x24020007; *p++ = 0x00431021; for (int i = 0; i < 4; i++) *p++ = (16u + i) << 21 | (4u + i) << 11 | 33; *p++ = 17u << 26 | 16 << 21 | 13 << 11 | 12 << 6 | 6; *p++ = 17u << 26 | 16 << 21 | 1 << 16 | 20 << 11 | 0 << 6;
+		*p++ = 3u << 26 | (fn & 0x0FFFFFFF) >> 2; *p++ = 0x25080001; *p++ = 2 << 21 | 9 << 11 | 33; *p++ = 3 << 21 | 10 << 11 | 33; *p++ = 17u << 26 | 16 << 21 | 0 << 11 | 2 << 6 | 6; *p++ = 0x1000FFFF; *p++ = 0; cpu_forget(0, ~0u); cpu.pc = PROG; cpu.left = 60; cpu_go();
+		u64 r = cpu.r[9] | (u64)cpu.r[10] << 32, w = 0; int half = 0; double d; int none = x != x || y != y, c = x < y ? -1 : x > y;
+		switch (what) { case N_ADD: w = bits(x + y); break; case N_SUB: w = bits(x - y); break; case N_MUL: w = bits(x * y); break; case N_DIV: w = bits(x / y); break; case N_EXTEND: w = bits((float)x); break; case N_FROMINT: w = bits((int)(u32)a); break;
+		case N_CMP: w = (u32)(none ? 1 : c); half = 1; break; case N_CMPG: w = (u32)(none ? -1 : c); half = 1; break; case N_TOINT: w = (u32)(int)x; half = 1; break; case N_TRUNC: { float f = x; if (memcmp(&f, &cpu.f[2], 4)) { bad++; printf("native %d(%g): %g\n", what, x, cpu.f[2]); } continue; } }
+		if (half) r = (u32)r; memcpy(&d, &w, 8); int tiny = !half && d == d && fabs(d) < 1e-307, nan = !half && d != d; if (nan ? (r >> 52 & 2047) != 2047 : !tiny && r != w) { bad++; if (bad < 9) printf("native %d(%g, %g): %016llx, should be %016llx\n", what, x, y, (unsigned long long)r, (unsigned long long)w); }
+		if (cpu.r[8] != 8001 || cpu.r[20] != 20000 || cpu.f[20] != 20) { bad++; printf("native %d: other registers have changed\n", what); }
+	}
+	native_look(0, 0); cpu_forget(0, ~0u); printf("functions of our own: %d wrong\n", bad); return bad;
+}
 int main(int n, char **v) {
 	int count = n > 1 ? atoi(v[1]) : 1000, first = n > 2 ? atoi(v[2]) : 1, bad = 0; host_memory(); hle_init(); void (*inter)(void) = cpu_go; if (!jit_start()) return 1; extern const char *jit_dump; jit_dump = getenv("DUMP"); void (*jit)(void) = cpu_go; static Cpu a; static u32 ma[1024]; long total = 0;
-	M32(PROG + 0x8000) = 0x1000FFFF; M32(PROG + 0x8004) = 0;      /* b . */
+	bad += natives(); M32(PROG + 0x8000) = 0x1000FFFF; M32(PROG + 0x8004) = 0;      /* b . */
 	for (int k = first; k < first + count; k++) {
 		vf_on = k & 1; seed = k * 7919 + 1; for (int i = 0; i < 8; i++) rnd_(); make(); cpu_forget(0, ~0u); int len = at - (u32 *)AT(PROG);
 		fill(k); cpu.left = 6000; inter(); int nan = 0; a = cpu; memcpy(ma, AT(DATA), 4096); fill(k); cpu.left = 6000; jit(); total += len;

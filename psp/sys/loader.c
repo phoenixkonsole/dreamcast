@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "psp.h"
 #include "file.h"
+#include "native.h"
 Module module; const char *load_error = "";
 typedef struct { u32 type, off, va, pa, filesz, memsz, flags, align; } Ph;
 typedef struct { u32 name, type, flags, addr, off, size, link, info, align, entsize; } Sh;
@@ -71,7 +72,7 @@ int load_program(const char *path, Module *m) {
 		for (int i = 0; i < funcs; i++) { u32 p = at + i * 8; M32(p) = 0x03E00008; M32(p + 4) = OP_SYSCALL(hle_find(M32(nids + i * 4), lib)); }
 		s += words * 4;
 	}
-	cpu_forget(m->base, m->end); say("program %s: %08x to %08x, entry %08x, gp %08x", m->name, m->base, m->end, m->entry, m->gp); r = 0;
+	native_look(m->base, m->end); cpu_forget(m->base, m->end); say("program %s: %08x to %08x, entry %08x, gp %08x", m->name, m->base, m->end, m->entry, m->gp); r = 0;
 out:
 	free(ph); free(sh); file_close(f); return r;
 }

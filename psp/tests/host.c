@@ -18,6 +18,8 @@
 #include "../sys/psp.h"
 #include "../sys/draw.h"
 #include "../sys/file.h"
+#include "../sys/native.h"
+#include <setjmp.h>
 extern int hle_trace; extern char dialog_text[]; void pad_latch(void), sound_reset(void); int ask_exit(void);
 struct Pad pad = { 0, 128, 128 };
 static u64 vt = 1000000; static u64 next_v; static int pictures, last_pic = 300, graph; static const char *out = ".", *keys = "", *shots = ""; static u32 vb;
@@ -27,6 +29,8 @@ u64 now_us(void) { return vt++; }
 void plat_date(u32 *s) { *s = 1234567890; }
 int plat_language(void) { return 1; }
 int plat_touched(u32 at) { (void)at; return 1; }
+int plat_written(u32 at, u32 n) { (void)at; (void)n; return 1; }
+void plat_clean(u32 at, u32 n) { (void)at; (void)n; }
 
 /* ---- files: names in any case */
 struct File { FILE *f; unsigned size; }; struct Dir { DIR *d; char path[600], name[260]; };
@@ -149,9 +153,32 @@ int jit_start(void); void jit_report(void);
 static void jit_report(void) { }
 #endif
 #ifndef PART
+/* -f: what do the functions of a program do? Each one is called with numbers, and what comes out is compared */
+static sigjmp_buf bad_; static void bad_address(int s) { (void)s; siglongjmp(bad_, 1); }
+static int run_function(u32 at) {
+	static u32 stop = 0x08803FF0; M32(stop) = 0x1000FFFF; M32(stop + 4) = 0; cpu.r[31] = stop; cpu.r[29] = 0x09F00000; cpu.pc = at; for (int i = 0; i < 40; i++) { cpu.left = 50; cpu_interpret(); if ((cpu.pc & ~4u) == stop) return 1; } return 0;
+}
+static u64 bits(double d) { u64 u; memcpy(&u, &d, 8); return u; }
+static void find_functions(void) {
+	static u8 seen[6 << 20]; static const double a[] = { 1.5, -2.25, 1e10, 3.0000000001, 0.1, 7, -7, 5 }, b[] = { 2.25, 1.5, 3, 3, -0.3, 7, 8, NAN }; enum { N = 8 };
+	static const char *name[] = { "", "ADD", "SUB", "MUL", "DIV", "CMP", "CMPG", "EXTEND", "TRUNC", "FROMINT", "TOINT" };
+	struct sigaction sa = { .sa_handler = bad_address, .sa_flags = SA_NODEFER }; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
+	for (u32 pc = module.base; pc < module.end; pc += 4) {
+		u32 op = M32(pc); if (op >> 26 != 3) continue; u32 at = ((pc + 4) & 0xF0000000) | (op & 0x3FFFFFF) << 2; if (at < module.base || at >= module.end || seen[(at - RAM_BASE) / 4]) continue; seen[(at - RAM_BASE) / 4] = 1; int len = native_length(at); if (!len) continue;
+		int can = (1 << N_LAST) - 2; if (sigsetjmp(bad_, 1)) continue;
+		for (int i = 0; i < N && can; i++) {
+			u64 x = bits(a[i]), y = bits(b[i]); cpu_reset(); cpu.r[4] = x; cpu.r[5] = x >> 32; cpu.r[6] = y; cpu.r[7] = y >> 32; if (!run_function(at)) { can = 0; break; } u64 r = cpu.r[2] | (u64)cpu.r[3] << 32; float fr = cpu.f[0];
+			double want[5] = { 0, a[i] + b[i], a[i] - b[i], a[i] * b[i], a[i] / b[i] }; for (int k = 1; k < 5; k++) if (want[k] == want[k] && bits(want[k]) != r) can &= ~(1 << k); int c = a[i] < b[i] ? -1 : a[i] > b[i], none = b[i] != b[i];
+			if (cpu.r[2] != (u32)(none ? 1 : c)) can &= ~(1 << N_CMP); if (cpu.r[2] != (u32)(none ? -1 : c)) can &= ~(1 << N_CMPG); if (fr != (float)a[i]) can &= ~(1 << N_TRUNC); if (fabs(a[i]) < 1e9 && cpu.r[2] != (u32)(int)a[i]) can &= ~(1 << N_TOINT);
+			cpu_reset(); cpu.f[12] = a[i]; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits((float)a[i])) can &= ~(1 << N_EXTEND);
+			cpu_reset(); int in = (int)(i * 123456789u) * (i & 1 ? -1 : 1); cpu.r[4] = in; if (!run_function(at)) { can = 0; break; } r = cpu.r[2] | (u64)cpu.r[3] << 32; if (r != bits(in)) can &= ~(1 << N_FROMINT);
+		}
+		for (int k = 1; k < N_LAST; k++) if (can == 1 << k) printf("{ 0x%08x, N_%s },      /* %08x, %d long%s */\n", native_sum(at, len), name[k], at, len, native_at(at) ? ", known" : "");
+	}
+}
 int main(int n, char **v) {
-	const char *game = NULL; setvbuf(stdout, NULL, _IOLBF, 0); setenv("TZ", "UTC", 1);
-	for (int i = 1; i < n; i++) if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': last_pic = atoi(v[++i]); break; case 's': shots = v[++i]; break; case 'o': out = v[++i]; break; case 'k': keys = v[++i]; break; case 't': hle_trace = 1; break; case 'g': graph = 1; break; case 'w': wav = fopen(v[++i], "wb"); if (wav) fseek(wav, 44, SEEK_SET); break; 
+	const char *game = NULL; int find = 0; setvbuf(stdout, NULL, _IOLBF, 0); setenv("TZ", "UTC", 1);
+	for (int i = 1; i < n; i++) if (v[i][0] != '-') game = v[i]; else switch (v[i][1]) { case 'n': last_pic = atoi(v[++i]); break; case 's': shots = v[++i]; break; case 'o': out = v[++i]; break; case 'k': keys = v[++i]; break; case 't': hle_trace = 1; break; case 'g': graph = 1; break; case 'f': find = 1; break; case 'w': wav = fopen(v[++i], "wb"); if (wav) fseek(wav, 44, SEEK_SET); break; 
 #ifdef JIT
 	case 'i': break;
 #endif
@@ -163,6 +190,7 @@ int main(int n, char **v) {
 #endif
 	char folder[800]; snprintf(folder, sizeof folder, "%s", game); char *s = strrchr(folder, '/'); if (s) *s = 0; else strcpy(folder, "."); char *b = s ? strrchr(folder, '/') : NULL; if (strlen(folder) > 190) fatal("the path is too long");
 	kernel_reset(); ge_reset(); sound_reset(); io_reset(folder, "GAME"); (void)b; if (load_program(game, &module)) fatal("%s", load_error);
+	if (find) { find_functions(); return 0; }
 	char arg[300]; int an = snprintf(arg, sizeof arg, "ms0:/PSP/GAME/GAME/%s", strrchr(game, '/') ? strrchr(game, '/') + 1 : game) + 1; kernel_start(module.entry, module.gp, an, arg); next_v = vt + PICTURE_US;
 	while (kernel_run()) { s32 k = 20000 - (cpu.left > 0 ? cpu.left : 0); u64 t = vt + k / 200; if (t >= next_v) time_goes(t); else vt = t; }
 	printf("PSP the program is over after %d pictures\n", pictures); jit_report(); last_pic = pictures + 1; time_goes(next_v); return 0;

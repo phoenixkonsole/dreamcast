@@ -225,3 +225,120 @@ S(jit_divs):
 	mov #1,r0
 6:	rts
 	lds r0,macl
+
+/* Calculating with doubles, see native.c. r14 points to register 1. The chip wants the upper half in the first of two registers.
+ * r0, r1, r2, r3 and fr0 to fr3 are used */
+#define R(n) ((n)*4-4)
+	.macro double_on        /* rounds to the nearest; numbers too small to be normal are 0 */
+	sts fpscr,r3
+	mov #0x0C,r0
+	shll16 r0
+	lds r0,fpscr
+	.endm
+	.macro take
+	mov r14,r1
+	add #R(4),r1
+	double_on
+	fmov.s @r1+,fr1
+	fmov.s @r1+,fr0
+	fmov.s @r1+,fr3
+	fmov.s @r1+,fr2
+	.endm
+	.macro give
+	mov r14,r1
+	add #R(3)+4,r1
+	lds r3,fpscr
+	fmov.s fr0,@-r1
+	rts
+	fmov.s fr1,@-r1
+	.endm
+	.globl S(jit_add), S(jit_sub), S(jit_mul), S(jit_div), S(jit_cmp), S(jit_cmpg), S(jit_extend), S(jit_trunc), S(jit_fromint), S(jit_toint)
+	.align 5
+S(jit_add):
+	take
+	fadd dr2,dr0
+	give
+	.align 5
+S(jit_sub):
+	take
+	fsub dr2,dr0
+	give
+	.align 5
+S(jit_mul):
+	take
+	fmul dr2,dr0
+	give
+	.align 5
+S(jit_div):
+	take
+	fdiv dr2,dr0
+	give
+	.align 5
+S(jit_cmp):                 /* what is no number: 1 */
+	take
+	mov #0,r2
+	fcmp/eq dr2,dr0
+	bt 1f
+	fcmp/gt dr0,dr2
+	bt.s 1f
+	mov #-1,r2
+	mov #1,r2
+1:	lds r3,fpscr
+	rts
+	mov.l r2,@(R(2),r14)
+	.align 5
+S(jit_cmpg):                /* what is no number: -1 */
+	take
+	mov #0,r2
+	fcmp/eq dr2,dr0
+	bt 1f
+	fcmp/gt dr2,dr0
+	bt.s 1f
+	mov #1,r2
+	mov #-1,r2
+1:	lds r3,fpscr
+	rts
+	mov.l r2,@(R(2),r14)
+	.align 5
+S(jit_extend):              /* f12 */
+	mov r14,r1
+	add #-(C_LOW-48),r1
+	double_on
+	mov.l @r1,r0
+	lds r0,fpul
+	fcnvsd fpul,dr0
+	give
+	.align 5
+S(jit_trunc):               /* to f0 */
+	mov r14,r1
+	add #R(4),r1
+	double_on
+	fmov.s @r1+,fr1
+	fmov.s @r1+,fr0
+	fcnvds dr0,fpul
+	lds r3,fpscr
+	mov r14,r1
+	add #-(C_LOW-64),r1
+	add #-64,r1
+	sts fpul,r0
+	rts
+	mov.l r0,@r1
+	.align 5
+S(jit_fromint):
+	mov.l @(R(4),r14),r1
+	double_on
+	lds r1,fpul
+	float fpul,dr0
+	give
+	.align 5
+S(jit_toint):
+	mov r14,r1
+	add #R(4),r1
+	double_on
+	fmov.s @r1+,fr1
+	fmov.s @r1+,fr0
+	ftrc dr0,fpul
+	lds r3,fpscr
+	sts fpul,r0
+	rts
+	mov.l r0,@(R(2),r14)

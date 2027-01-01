@@ -8,7 +8,7 @@ OUT  := ../build/psp
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(INTERPRETER),-DINTERPRETER) $(EXTRA)
 FLAGS := $(KOS_CFLAGS) -std=gnu11 -O2 -ffast-math -fsingle-precision-constant -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format-truncation -MMD -MP -DDREAMCAST -Isys
-OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu kernel loader io hle sound_hle ge jit jit_asm tlb video sound pack main))
+OBJS := $(addprefix $(OBJ)/,$(addsuffix .o,cpu native kernel loader io hle sound_hle ge jit jit_asm tlb video sound pack main))
 ELF  := $(OUT)/psp$(NAME).elf
 vpath %.c sys ../saturn/sys
 all: $(ELF)

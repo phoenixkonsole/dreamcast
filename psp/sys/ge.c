@@ -58,7 +58,7 @@ static void borders(void) { }
 static u32 key_of(int format) { return format == 3 ? 0x5A13A55Au : 0x1A5B1A5Bu; }
 static void show(void) {
 	scene.shown = 1; drawn_when = vcount; borders();
-	if (plat_touched(scene.addr)) { int s = draw_overlay(over_slot, AT(scene.addr), shown_width, shown_format, key_of(shown_format)); if (s >= 0) { over_slot = s; full(s, 512, 512, L_CUT); } }
+	u32 size = 272 * shown_width * (shown_format == 3 ? 4 : 2); if (plat_written(scene.addr, size)) { int s = draw_overlay(over_slot, AT(scene.addr), shown_width, shown_format, key_of(shown_format)); if (s >= 0) { over_slot = s; full(s, 512, 512, L_CUT); } plat_clean(scene.addr, size); }
 	draw_show(); stats.shown++; frame_no++; scene.any = 0; scene.addr = 0; ge_used = 1;
 }
 static u32 frame_hash(u32 a, int width, int format) { u32 h = a, step = format == 3 ? 4 : 2; for (int y = 0; y < 272; y += 1) for (u32 p = a + y * width * step + (y & 7) * 4, e = p + 480 * step - 32; p < e; p += 32) h = (h << 7 | h >> 25) + M32(p); return h; }

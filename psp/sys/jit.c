@@ -18,6 +18,7 @@ static void dump(uint16_t *a, uint16_t *z, uint32_t pc); extern const char *jit_
 #endif
 #include "psp.h"
 #include "jit.h"
+#include "native.h"
 void jit_enter(const void *code);
 extern u8 jit_out[], jit_unlinked[], jit_jump[], jit_call[], jit_syscall[], jit_divu[], jit_divs[], jit_step[];
 _Static_assert(offsetof(Cpu, r) + 4 == C_LOW && offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_HI && offsetof(Cpu, pc) == C_PC && offsetof(Cpu, fcc) == C_FCC && offsetof(Cpu, left) == C_LEFT && offsetof(Cpu, hold) == C_HOLD && offsetof(Cpu, vs) == C_VS && offsetof(Cpu, vcc) == C_VCC && offsetof(Cpu, v) == C_V, "jit.h");
@@ -41,7 +42,7 @@ static u32 generation;
 typedef struct { u32 in, dirty, konst, fin, fdirty, r3k; s16 t_reg; u8 r3, fcc, mac, pfx; u32 vs, vt, vd; u32 val[32]; } State;     /* fcc: 1: only T has it. mac: 1: only MACL/MACH have lo/hi, 2: memory too. pfx: 1: prefixes are known, 2: and not in memory */
 static State q, head; static s8 host[32], fhost[32]; static u32 allocated, fallocated, ever, fever; static int loop, failed;
 static struct Ins { u32 pc, op, to; u8 kind, taken; } ins[MOST + 2]; static int nins; static u32 end_pc; static int end_kind;
-enum { K_PLAIN, K_COND, K_LOOP, K_FOLLOW, K_GUARD, K_JUMP, K_REG, K_SYS, K_STEP };
+enum { K_PLAIN, K_COND, K_LOOP, K_FOLLOW, K_GUARD, K_JUMP, K_REG, K_SYS, K_STEP, K_NATIVE };
 typedef struct { State s; u16 *from; u32 delay, to, pc; int has_delay, n, sense, far, back; } Way;
 static Way ways[MOST]; static int nways; static u8 far_way[MOST], skip_far;
 
@@ -188,6 +189,14 @@ static void call(const void *f) {
 #endif
 }
 static void op_in_c(u32 op) { home_everything(); q.mac = 0; number(op, 4); call(cpu_op); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; jit_stats.opcalls++; }
+/* a call of a function this machine has itself, see native.c: what it gets goes to memory, and what comes out is there */
+extern u8 jit_add[], jit_sub[], jit_mul[], jit_div[], jit_cmp[], jit_cmpg[], jit_extend[], jit_trunc[], jit_fromint[], jit_toint[];
+static void native(int what) {
+	static const void *const f[N_LAST] = { NULL, jit_add, jit_sub, jit_mul, jit_div, jit_cmp, jit_cmpg, jit_extend, jit_trunc, jit_fromint, jit_toint };
+	static const u8 takes[N_LAST] = { 0, 15, 15, 15, 15, 15, 15, 0, 3, 1, 3 }, gives[N_LAST] = { 0, 3, 3, 3, 3, 1, 1, 3, 0, 3, 1 };
+	t_gone(); home_all((u32)takes[what] << 4, what == N_EXTEND ? 1u << 12 : 0); lit((u32)(uintptr_t)f[what], 1); JSR(1); NOP(); q.r3 = 0;
+	u32 b = (u32)gives[what] << 2; q.in &= ~b; q.dirty &= ~b; q.konst &= ~b; if (what == N_TRUNC) { q.fin &= ~1u; q.fdirty &= ~1u; }
+}
 /* to where a loop begins: its registers have to be as they were there */
 static void to_head(void) {
 	t_gone(); mac_home(); pfx_home(); q.mac = 0; home_all(~head.dirty, ~head.fdirty);
@@ -387,6 +396,7 @@ static void collect(u32 start, int most, Block *b) {
 		if (h == 3 || h == 2 || ((h == 4 || h == 20) && rs == rt)) {
 			int inside = 0; for (int i = 0; i < nins; i++) inside |= ins[i].pc == to; if (to == start && h != 3) { TAKE(K_LOOP, to); TAKE(K_PLAIN, 0); loop = 1; end_kind = K_LOOP; goto ready; }
 			if (h != 3 && !inside && to != pc && to != pc + 4 && parts < PARTS && nins < most / 2 && good(to)) GO_ON(K_FOLLOW, to);
+			if (h == 3 && native_at(to) && nins < most - 4) { TAKE(K_NATIVE, to); TAKE(K_PLAIN, 0); continue; }
 			if (h == 3 && parts < PARTS - 2 && nins < most * 3 / 4) { int n = leaf(to, 26); if (n && nins + n + 6 < most) { back = pc + 8; GO_ON(K_FOLLOW, to); } }
 			TAKE(K_JUMP, to); TAKE(K_PLAIN, 0); end_kind = K_JUMP; end_pc = to; goto ready;
 		}
@@ -422,6 +432,7 @@ static void write_block(u32 start) {
 		case K_GUARD: {
 			i++; int h = op >> 26, likely_ = h >= 20, w = writes(delay); if (!likely_ && delay && w != 32 && !(w && (w == rs || w == rt)) && !(q.t_reg > 0 && (q.t_reg == rs || q.t_reg == rt))) { plain(delay); delay = 0; }
 			int c = condition(op); if (c == 3) { if (!likely_) plain(delay); leave_to(pc + 8, n, 0); ends_early = 1; break; } if (c < 2) way_out(!c, likely_ ? 0 : delay, 1, pc + 8, pc, n); plain(delay); break; }
+		case K_NATIVE: i++; known(31, pc + 8); plain(delay); native(native_at(ins[i - 1].to)); break;
 		case K_JUMP: i++; if (op >> 26 == 3) known(31, pc + 8); plain(delay); leave_to(ins[i - 1].to, n, ins[i - 1].to <= pc); return;
 		case K_REG: {
 			i++; int to = rs, r = (op & 63) == 9 ? rd : 0, held = 0; if (is_sys(delay)) { int S = src(to, 1); other_st(S, C_PC); if (r) known(r, pc + 8); home_everything(); count(n); lit(delay >> 6 & 0xFFFFF, 4); jump_to(jit_syscall); return; }

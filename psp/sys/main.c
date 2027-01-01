@@ -82,6 +82,10 @@ static void entries_off(int page) {                 /* -1: all those of the PSP 
 	for (int i = 0; i < 64; i++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + i * 256); u32 v = *e; if (v & 0x100 && v < 0x80000000 && (page < 0 || (v >> 16 & 0x3FFF) == (u32)page)) off(e); }
 	irq_restore(irq);
 }
+/* a page without the bit that says it has been written: the first write is an exception, and that sets it */
+#define WRITTEN 4
+int plat_written(u32 at, u32 n) { for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p < 0 || tlb_table[p] & WRITTEN) return 1; } return 0; }
+void plat_clean(u32 at, u32 n) { int some = 0; for (u32 a = at & ~(PAGE - 1u); a < at + n; a += PAGE) { int p = page_of(a); if (p >= 0 && tlb_table[p] & WRITTEN) { tlb_table[p] &= ~WRITTEN; some = 1; } } if (some) entries_off(-1); }
 static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p += 8) if (p[0] | p[1] | p[2] | p[3] | p[4] | p[5] | p[6] | p[7]) return 0; return 1; }
 static u32 frame_get(void) {
 	/* all are in use: programs clear a lot of memory they do not need. What is empty goes back */
@@ -92,6 +96,7 @@ static void frames_back(void) { for (int p = 0; p < 0x1000; p++) { if (tlb_table
 static void stop_here(void) { in_menu = 0; fatal(stopped, (unsigned)stopped_at, (unsigned)cpu.pc, (unsigned)cpu.r[31]); }
 static void touched(irq_t code, irq_context_t *c, void *data) {
 	u32 a = *(volatile u32 *)0xFF00000C; int p = page_of(a);
+	if (p >= 0 && tlb_table[p] && code == EXC_INITIAL_PAGE_WRITE) { tlb_table[p] |= WRITTEN; entries_off(p); return; }
 	if (p >= 0 && !tlb_table[p] && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE)) {
 		if ((tlb_table[p] = frame_get())) return;
 		stopped = T("This program needs more memory than the Dreamcast has. (%08X)", "Dieses Programm braucht mehr Speicher, als die Dreamcast hat. (%08X)");
@@ -112,20 +117,35 @@ static int memory_init(void) {
 	*(volatile u32 *)0xFF000010 = 4; mmu_init_basic(); memcpy(place, was, sizeof was); irq_restore(irq);
 	mmu_page_map_static(0xE0200000, 0x10000000, PAGE_SIZE_1M, MMU_KERNEL_RDWR, false); for (u32 i = 0; i < 2; i++) mmu_page_map_static(0xE0400000 + (i << 20), 0x00800000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
 	for (u32 i = 0; i < 8; i++) mmu_page_map_static(0xE0800000 + (i << 20), 0x04000000 + (i << 20), PAGE_SIZE_1M, MMU_KERNEL_RDWR, false);
-	sq_windows = 1; static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE, EXC_ITLB_MISS };
+	sq_windows = 1; static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE, EXC_INITIAL_PAGE_WRITE, EXC_ITLB_MISS };
 	for (unsigned i = 0; i < sizeof code / sizeof *code; i++) irq_set_handler(code[i], touched, NULL); return 1;
 }
 
 /* ---- files of the disc. The drive writes to memory by itself and knows nothing of the MMU: so through a piece of ordinary memory */
 #define PIECE 32768
-struct File { file_t f; unsigned size; }; struct Dir { file_t d; char name[260]; };
+struct File { file_t f; unsigned size, at; }; struct Dir { file_t d; char name[260]; };
 static u8 piece[PIECE] __attribute__((aligned(32)));
 const char *plat_fonts = "/cd/FONT";
-File *file_open(const char *p) { file_t f = fs_open(p, O_RDONLY); if (f < 0) return NULL; File *q = malloc(sizeof *q); if (!q) { fs_close(f); return NULL; } q->f = f; q->size = fs_total(f); if ((int)q->size < 0) { fs_close(f); free(q); return NULL; } return q; }
-int file_read(File *f, void *to, int n) { int all = 0; while (n > 0) { int k = n > PIECE ? PIECE : n, r = fs_read(f->f, piece, k); if (r <= 0) break; memcpy((u8 *)to + all, piece, r); all += r; n -= r; if (r < k) break; } return all; }
-void file_seek(File *f, unsigned at) { fs_seek(f->f, at, SEEK_SET); }
+File *file_open(const char *p) { file_t f = fs_open(p, O_RDONLY); if (f < 0) return NULL; File *q = malloc(sizeof *q); if (!q) { fs_close(f); return NULL; } q->f = f; q->at = 0; q->size = fs_total(f); if ((int)q->size < 0) { fs_close(f); free(q); return NULL; } return q; }
+/* Many programs read a few bytes at a time, and each command to the drive takes its time. So the piece is a window into the file that was read
+ * last: short when somebody jumps about, long when it goes on where it was */
+static File *piece_of; static unsigned piece_at, piece_n;
+int file_read(File *f, void *to, int n) {
+	int all = 0; if ((unsigned)n > f->size - f->at) n = f->at < f->size ? f->size - f->at : 0;
+	while (n > 0) {
+		unsigned in = f->at - piece_at;
+		if (piece_of != f || in >= piece_n) {
+			int on = piece_of == f && f->at == piece_at + piece_n; unsigned from = f->at & ~2047u, want = on || n > PIECE / 4 ? PIECE : PIECE / 4; piece_of = NULL;
+			if (fs_tell(f->f) != (off_t)from) fs_seek(f->f, from, SEEK_SET);
+			int r = fs_read(f->f, piece, want); if (r <= 0) break; piece_of = f; piece_at = from; piece_n = r; in = f->at - from; if (in >= piece_n) break;
+		}
+		int k = piece_n - in; if (k > n) k = n; memcpy((u8 *)to + all, piece + in, k); all += k; n -= k; f->at += k;
+	}
+	return all;
+}
+void file_seek(File *f, unsigned at) { f->at = at; }
 unsigned file_size(File *f) { return f->size; }
-void file_close(File *f) { fs_close(f->f); free(f); }
+void file_close(File *f) { if (piece_of == f) piece_of = NULL; fs_close(f->f); free(f); }
 Dir *dir_open(const char *p) { file_t d = fs_open(p, O_RDONLY | O_DIR); if (d < 0) return NULL; Dir *q = malloc(sizeof *q); if (!q) { fs_close(d); return NULL; } q->d = d; return q; }
 const char *dir_next(Dir *d, int *folder, unsigned *size) { const dirent_t *e = fs_readdir(d->d); if (!e) return NULL; snprintf(d->name, sizeof d->name, "%s", e->name); *folder = (e->attr & O_DIR) != 0; *size = *folder || e->size < 0 ? 0 : e->size; return d->name; }
 void dir_close(Dir *d) { fs_close(d->d); free(d); }
@@ -279,14 +299,15 @@ static void second(void) {
 #define PROFILE_N 4
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, in the last PROFILE_N seconds before second n. tests/profile.py puts names to it */
-static u16 *hits; static u32 hits_all, hits_jit; static struct { u32 pc, n; } hot[256]; u32 jit_block_at(u32 pc);
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { hits_jit++; u32 p = jit_block_at(x->pc), h = (p >> 2 ^ p >> 10) & 255; for (int i = 0; i < 16; i++, h = (h + 1) & 255) if (hot[h].pc == p || !hot[h].n) { hot[h].pc = p; hot[h].n++; break; } } else if (pc < 0x100000) hits[pc >> 4]++; }
+static u16 hits[0x10000]; static u32 hits_all, hits_jit, in_code[16000]; static struct { u32 pc, n; } hot[1024]; u32 jit_block_at(u32 pc);
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { if (hits_jit < 16000) in_code[hits_jit++] = x->pc; } else if (pc < 0x100000) hits[pc >> 4]++; }
 static void profile(void) {
 	static int state; static u64 begin; if (!begin) begin = now_us(); u32 t = (now_us() - begin) / 1000000;
-	if (!state && t >= PROFILE - PROFILE_N) { state = 1; hits = calloc(0x10000, 2); if (!hits) { printf("PROF no memory\n"); return; } irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
-	if (state != 1 || t < PROFILE || !hits) return; state = 2;
-	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit); for (int i = 0; i < 0x10000; i++) if (hits[i]) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
-	for (int k = 0; k < 16; k++) { int m = 0; for (int i = 0; i < 256; i++) if (hot[i].n > hot[m].n) m = i; if (!hot[m].n) break; printf("PROF block %08lx %lu:", (unsigned long)hot[m].pc, (unsigned long)hot[m].n); for (int i = 0; i < 24 && hot[m].pc; i++) printf(" %08lx", (unsigned long)M32(hot[m].pc + i * 4)); printf("\n"); hot[m].n = 0; } printf("PROF end\n");
+	if (!state && t >= PROFILE - PROFILE_N) { state = 1; irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (state != 1 || t < PROFILE) return; state = 2;
+	timer_stop(TMU1); for (u32 k = 0; k < hits_jit; k++) { u32 p = jit_block_at(in_code[k]), h = (p >> 2 ^ p >> 12) & 1023; for (int i = 0; i < 64; i++, h = (h + 1) & 1023) if (hot[h].pc == p || !hot[h].n) { hot[h].pc = p; hot[h].n++; break; } }
+	printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit); for (int i = 0; i < 0x10000; i++) if (hits[i]) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
+	for (int k = 0; k < 150; k++) { int m = 0; for (int i = 0; i < 1024; i++) if (hot[i].n > hot[m].n) m = i; if (!hot[m].n) break; printf("PROF block %08lx %lu:", (unsigned long)hot[m].pc, (unsigned long)hot[m].n); for (int i = 0; i < 24 && hot[m].pc; i++) printf(" %08lx", (unsigned long)M32(hot[m].pc + i * 4)); printf("\n"); hot[m].n = 0; } printf("PROF end\n");
 }
 #endif
 static void clock_goes(void) {
