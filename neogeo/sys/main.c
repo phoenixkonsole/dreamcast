@@ -227,7 +227,7 @@ static int menu(void) {
 #endif
 /* PROFILE=n: where the program is, 4000 times a second, the last PROFILE_N pictures before n; tests/profile.py puts names to it */
 static u16 *hits; static u32 hits_all, hits_jit; u32 m68k_code_from(void);
-static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if ((x->pc & 0x1FFFFFFF) - (m68k_code_from() & 0x1FFFFFFF) < 0x80000) hits_jit++; else if (pc < 0x100000) hits[pc >> 4]++; }
+static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if ((x->pc & 0x1FFFFFFF) - (m68k_code_from() & 0x1FFFFFFF) < 0x300000) hits_jit++; else if (pc < 0x100000) hits[pc >> 4]++; }
 static void profile(void) {
 	if (neo.frame == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); if (!hits) { printf("PROF no memory\n"); return; } irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
 	if (neo.frame != PROFILE || !hits) return;
@@ -255,12 +255,17 @@ static void game_start(void) {
 	neo.sram = neo.mvs ? calloc(1, 0x10000) : NULL;
 	keep_load(); neo_init();
 #ifndef INTERPRETER
+	if (mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) > 7 << 20) m68k_room(1);
 	m68k_flush();
 #endif
 	neo_reset(); sound_pause(0);
 	printf("NEO start: %s, %lu KB left\n", neo.title, (unsigned long)(mallinfo().fordblks + 0x8D000000 - (u32)sbrk(0) - 65536) >> 10);
 }
-static void game_end(void) { sound_pause(1); if (neo.cd) cdda_pause(); free(neo.sram); neo.sram = NULL; video_game_end(); disc_end(); }
+static void game_end(void) { sound_pause(1); if (neo.cd) cdda_pause(); free(neo.sram); neo.sram = NULL; video_game_end(); disc_end();
+#ifndef INTERPRETER
+	m68k_room(0); m68k_flush();
+#endif
+}
 
 /* one picture of the Neo Geo for each of the screen */
 static volatile u32 screens; static semaphore_t screen;
@@ -293,21 +298,24 @@ int main(void) {
 	{ FILE *f = fopen("/cd/keys.txt", "r"); if (f) { if (fgets(keys, sizeof keys, f)) keys[strcspn(keys, "\r\n")] = 0; if (fgets(menu_keys, sizeof menu_keys, f)) menu_keys[strcspn(menu_keys, "\r\n")] = 0; fclose(f); } }
 #endif
 	set_load(); look_for_games(); while (choose(), !games) ; game_start();
-	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0, held_up = 0; int skipped = 0;
+	vblank_handler_add(new_screen, NULL); u32 due = screens; u64 second = timer_us_gettime64(), busy = 0, longest = 0; u32 of = 0, left_out = 0, held_up = 0, was_held = 0; int skipped = 0;
 	for (;;) {
 		int asked = 0; for (int i = 0; i < 2; i++) { u32 b = held(i); asked |= b >> 16 == 3 && b & CONT_START; }
 		asked |= menu_asked; menu_asked = 0;
 		int what = asked ? menu() : STAY;
 		if (what) { game_end(); if (what == OTHER) choose(); if (what == DISC) { change_disc(); while (choose(), !games) ; } game_start(); }
-		if (asked) { due = screens; memset(&video_stats, 0, sizeof video_stats); of = 0; busy = longest = 0; left_out = 0; second = timer_us_gettime64(); }
+		if (asked) { due = screens; memset(&video_stats, 0, sizeof video_stats); was_held = 0; of = 0; busy = longest = 0; left_out = 0; second = timer_us_gettime64(); }
 		pads(); if (keys[0]) scripted();
 		/* behind: the machine goes on, pictures are left out, at most two one after another */
-		while ((s32)(screens - due) < 0) { sem_wait_timed(&screen, 50); }
-		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;
+		static int ahead;                       /* a picture took too long not long ago: for some time one is made in advance */
+		while ((s32)(screens - due) < (ahead ? -1 : 0)) { sem_wait_timed(&screen, 50); }
+		u64 now = timer_us_gettime64(); s32 late = screens - due; neo.skip = late > 0 && skipped < 2; if (late > 0) ahead = 180; else if (ahead) ahead--; skipped = neo.skip ? skipped + 1 : 0; left_out += neo.skip; if (late > 6) due = screens - 6; due++;
 		if (!neo.skip) show_note();
 		disc_frame(); neo_frame(); keep_frame(); { u64 t = timer_us_gettime64() - now; busy += t; if (t > longest) longest = t; }
-		/* another scene of a game that is larger than the memory: the machine stands still until its graphics have come from the disc */
-		if (disc_pending() > 6) { sound_pause(1); loads = 1; for (int i = 0; i < 400 && disc_pending(); i++) thd_sleep(5); held_up++; }
+		left_out += video_stats.held - was_held; was_held = video_stats.held;
+		/* another scene of a game that is larger than the memory: the machine stands still until its graphics have come from the disc,
+		 * if that takes longer than the last picture may stay */
+		if (disc_pending() > 6 && !video_holds()) { sound_pause(1); loads = 1; for (int i = 0; i < 400 && disc_pending(); i++) thd_sleep(5); held_up++; }
 		if (loads) { loads = 0; sound_pause(0); due = screens; }
 #ifdef PROFILE
 		profile();
@@ -316,13 +324,13 @@ int main(void) {
 		if (++of == 60) {
 			static struct NeoStats was; static __typeof__(m68k_stats) jwas; static u32 dr, dw, sl; u64 t = timer_us_gettime64();
 			if (STATS + 0 < 2)                       /* the long line takes so much time that a picture is left out */
-				printf("NEO %lu: %lu %lu %lu %lu %lu %lu %d held %lu\n", (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)(busy - video_stats.us_wait) / 1000, (unsigned long)longest / 1000, (unsigned long)left_out, (unsigned long)video_stats.missing, (unsigned long)(neo_stats.bands - was.bands), sound_late - (int)sl, (unsigned long)held_up);
+				printf("NEO %lu: %lu %lu %lu %lu %lu %lu %d held %lu\n", (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)(busy - video_stats.us_wait) / 1000, (unsigned long)longest / 1000, (unsigned long)left_out, (unsigned long)(video_stats.missing + video_stats.dropped), (unsigned long)(neo_stats.bands - was.bands), sound_late - (int)sl, (unsigned long)held_up);
 			else printf("NEO %lu: %lu ms for 60, busy %lu worst %lu wait %lu draw %lu, left out %lu, tiles %lu letters %lu headers %lu more %lu loads %lu missing %lu, bands %lu pal %lu, blocks %lu flushes %lu interpreted %lu enters %lu waits %lu, sound late %d lead %d, disc %lu %lu, pc %06lx\n",
 			       (unsigned long)neo.frame, (unsigned long)(t - second) / 1000, (unsigned long)busy / 1000, (unsigned long)longest / 1000, (unsigned long)video_stats.us_wait / 1000, (unsigned long)video_stats.us_draw / 1000, (unsigned long)left_out,
 			       (unsigned long)video_stats.tiles / 60, (unsigned long)video_stats.letters / 60, (unsigned long)video_stats.headers / 60, (unsigned long)video_stats.more_colours, (unsigned long)video_stats.loads, (unsigned long)video_stats.missing,
 			       (unsigned long)(neo_stats.bands - was.bands), (unsigned long)(neo_stats.pal - was.pal), (unsigned long)(m68k_stats.blocks - jwas.blocks), (unsigned long)(m68k_stats.flushes - jwas.flushes), (unsigned long)(m68k_stats.interpreted - jwas.interpreted), (unsigned long)(m68k_stats.enters - jwas.enters), (unsigned long)(m68k_stats.waits - jwas.waits),
 			       sound_late - (int)sl, sound_lead, (unsigned long)(disc_reads - dr), (unsigned long)(disc_waits - dw), (unsigned long)(C68K.PC - C68K.BasePC));
-			was = neo_stats; jwas = m68k_stats; dr = disc_reads; dw = disc_waits; sl = sound_late; memset(&video_stats, 0, sizeof video_stats); second = t; of = 0; busy = longest = 0; left_out = 0;
+			was = neo_stats; jwas = m68k_stats; dr = disc_reads; dw = disc_waits; sl = sound_late; memset(&video_stats, 0, sizeof video_stats); was_held = 0; second = t; of = 0; busy = longest = 0; left_out = 0;
 		}
 #endif
 	}

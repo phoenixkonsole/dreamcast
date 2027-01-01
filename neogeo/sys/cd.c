@@ -126,22 +126,26 @@ void cd_upload(void) {
 	int zone = rd8(0x10FEDA), bank = rd8(0x10FEDB); u32 to = rd32(0x10FEF4), from = rd32(0x10FEF8), n = rd32(0x10FEFC);
 	static const s8 kinds[8] = { PRG, FIX, SPR, Z80, PCM, PAT, 6, 7 };
 	int kind = kinds[zone & 7], twice = kind == FIX || kind == Z80 || kind == PCM;
-	static u8 b[1024];
+	static u8 b[1024] __attribute__((aligned(32)));
 	if (n > 0x400000) return;
 	if (kind == 6) { for (u32 i = 0; i + 1 < n; i += 2) wr16(0x400000 + to + i, rd16(from + i)); wr32(0x10FEF4, to + n); return; }
 	if (kind == PAT) { for (int i = 0; i < 1024; i++) b[i] = rd8(from + i); cd_copy(PAT, bank, to, b, 1024); return; }
 	if (kind == 7) {                               /* a 0 is followed by how many of them */
-		u32 end = from + 4 + rd32(from); from += 4;
+		u32 end = from + 4 + rd32(from), have = 0; from += 4;
 		while (from < end) {
 			u32 v = rd32(from), k = 1; from += 4; if (!v) { k = rd32(from); from += 4; if (k > 0x100000) return; }
-			u8 w[4] = { v >> 24, v >> 16, v >> 8, v };
-			while (k--) { cd_copy(SPR, bank, to, w, 4); to += 4; if (to >= 0x100000) { to -= 0x100000; bank++; } }
+			while (k--) {
+				b[have] = v >> 24; b[have + 1] = v >> 16; b[have + 2] = v >> 8; b[have + 3] = v; have += 4;
+				if (have == 1024 || to + have >= 0x100000) { cd_copy(SPR, bank, to, b, have); to += have; have = 0; if (to >= 0x100000) { to -= 0x100000; bank++; } }
+			}
 		}
+		if (have) cd_copy(SPR, bank, to, b, have); to += have;
 		wr32(0x10FEF4, to); wr8(0x10FEDB, bank); return;
 	}
 	while (n) {
 		u32 k = n > 1024 ? 1024 : n;
-		for (u32 i = 0; i < k; i++) b[i] = rd8(from + i);
+		if (!((from | k) & 1) && from + k <= RAM_SIZE) { const u16 *q = (const u16 *)(neo.ram + from); u16 *d = (u16 *)b; for (u32 i = 0; i < k; i += 2) { u32 v = *q++; *d++ = v << 8 | v >> 8; } }
+		else for (u32 i = 0; i < k; i++) b[i] = rd8(from + i);
 		cd_copy(kind, bank, to, b, k);
 		from += k; n -= k; to += twice ? 2 * k : k;
 		if ((kind == SPR || kind == PCM) && to >= 0x100000) { to -= 0x100000; bank++; }

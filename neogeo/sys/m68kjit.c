@@ -21,8 +21,8 @@ enum { ADD, SUB, CMP, AND, OR, EOR };
 typedef struct { u8 m, r, xr, xl; s32 x; } Ea;
 typedef struct { u8 kind, op, size, len, cyc, cc, rd, wr; Ea s, d; u32 to; s32 by; } Op;
 
-static u16 soft[32]; static u8 soft_n[32];      /* words that change: address / 16, how often */
-static int is_soft(u32 a) { for (int i = 0; i < 32; i++) if (soft_n[i] > 6 && soft[i] == a >> 4) return 1; return 0; }
+static u16 soft[32]; static u8 soft_n[32]; static int softs;      /* words that change: address / 16, how often; how many of them count */
+static int is_soft(u32 a) { if (softs) for (int i = 0; i < 32; i++) if (soft_n[i] > 6 && soft[i] == a >> 4) return 1; return 0; }
 static int valid(u32 a) { return a < 0x1FFF00 || (a >> 20 == 2 && neo.prog && a < 0x2FFF00) || a >> 16 == 0xC0; }
 static u16 word(u32 a) { a &= 0xFFFFFE; u8 *p = map[a >> 20]; return p ? *(u16 *)(p + a) : 0x4AFC; }
 static u32 dword(u32 a) { return word(a) << 16 | word(a + 2); }
@@ -35,6 +35,7 @@ static const u8 cc_rd[16] = { 0, 0, FC | FZ, FC | FZ, FC, FC, FZ, FZ, FV, FV, FN
 #define M_ALTER 0x1FF
 #define M_DALTER (M_ALTER & ~2)
 #define M_JUMP 0x7E4
+static int from_pc;                              /* an address has been worked out from that of the instruction */
 static int cyc_i;                                /* row of the mode in ea_cyc */
 static int ea(Ea *e, int mode, int reg, int size, u32 *p, int allowed) {
 	int k = mode < 7 ? mode : 7 + reg;
@@ -43,13 +44,14 @@ static int ea(Ea *e, int mode, int reg, int size, u32 *p, int allowed) {
 	switch (k) {
 	case 0: e->r = reg; break;
 	case 5: e->x = (s16)word(*p); *p += 2; break;
-	case 10: case 6: {
+	case 10: from_pc = 1;      /* fall through */
+	case 6: {
 		u16 w = word(*p); e->x = (s8)w; e->xr = w >> 12; e->xl = w >> 11 & 1;
 		if (k == 10) e->x += *p;
 		*p += 2; break; }
 	case 7: e->x = (s16)word(*p); *p += 2; break;
 	case 8: e->m = 7; e->x = dword(*p); *p += 4; break;
-	case 9: e->m = 7; e->x = *p + (s16)word(*p); *p += 2; break;
+	case 9: from_pc = 1; e->m = 7; e->x = *p + (s16)word(*p); *p += 2; break;
 	case 11: if (size == 2) { e->x = dword(*p); *p += 4; } else { e->x = size ? (s16)word(*p) : (s8)word(*p); *p += 2; } break;
 	}
 	return 1;
@@ -401,11 +403,12 @@ static int condition(int cc) {
 }
 
 /* ---- leaving a block */
+static u32 *last_link;
 static void put_link(u32 target) {
 	u16 *at = o; u32 rec = ((u32)(o + 3) + 3) & ~3;
 	E(0xD100 | (rec - (((u32)at + 4) & ~3)) >> 2); E(0x410B); E(NOP);
 	if ((u32)o & 2) E(NOP);
-	*(u32 *)o = (u32)m68_link; ((u32 *)o)[1] = target; o += 4;
+	last_link = (u32 *)o; *(u32 *)o = (u32)m68_link; ((u32 *)o)[1] = target; o += 4;
 }
 static void leave(u32 pc, int why) { literal(pc, 0); MOVI(why, 1); literal((u32)m68_leave, 2); E(0x422B); E(NOP); }
 static u32 start_pc; static int waits;            /* waits: the block does nothing but wait when it jumps to its start */
@@ -549,6 +552,14 @@ static void movem(Op *f) {
 static void push(u32 pc) {
 	int h = get(15); ADDI(-4, h); STG(h, 15); MOV(h, 0); literal(pc, 1); store(2);
 }
+/* Short jumps reach 127 words: in a long block what belongs at its end is put in between, in time for the next instruction */
+static void put_early(const Op *next) {
+	if (!nstubs && !npool) return;
+	const u16 *first = nstubs ? stubs[0].from : o; int far = nstubs ? o - first : 0; if (npool && (o - pool[0].at) / 2 > far) far = (o - pool[0].at) / 2;
+	if (far < (next->kind == MOVEM ? 20 : 70)) return;
+	u16 *jump = o; E(NOP); E(NOP); put_stubs(); put_pool(); if (bad) return;
+	*jump = 0xA000 | ((o - jump - 2) & 0xFFF);
+}
 static u32 body(void) {                         /* returns bits: the block is closed */
 	int cyc = 0;
 	for (int i = 0; i < nops; i++) {
@@ -559,6 +570,7 @@ static u32 body(void) {                         /* returns bits: the block is cl
 			if (i + 1 < nops && (ops[i + 1].kind == BCC || ops[i + 1].kind == SCC)) S = after[i + 1];    /* which gets N and Z from the register */
 			if (f->kind == BIT && i + 1 < nops && ops[i + 1].cc >> 1 != 3) S = L;
 		}
+		if (i) put_early(f);
 		memset(locked, 0, sizeof locked);
 		cyc += f->cyc;
 		switch (f->kind) {
@@ -655,10 +667,21 @@ static u32 body(void) {                         /* returns bits: the block is cl
 	return 1;
 }
 
+/* Most of the time for translating goes here, and the same places are asked for again and again: the answers are kept, those that depend
+ * on a ROM until everything is thrown away, all others only for one block */
+static struct { u32 key; u16 turn; u8 flags; } lives[1024]; static u16 turn; static int changes;      /* changes: something else than ROM has been looked at */
+static int look_live(u32 pc, int depth);
 static int live_at(u32 pc, int depth) {
-	int want = ALL, in = 0; Op f;
 	if (m68k_exact) return ALL;
+	u32 key = pc | depth, h = (pc >> 1 ^ pc >> 11 ^ depth << 9) & 1023;
+	if (lives[h].key == key && (!lives[h].turn || lives[h].turn == turn)) { if (lives[h].turn) changes = 1; return lives[h].flags; }
+	int before = changes; changes = 0; int l = look_live(pc, depth);
+	lives[h].key = key; lives[h].turn = changes ? turn : 0; lives[h].flags = l; changes |= before; return l;
+}
+static int look_live(u32 pc, int depth) {
+	int want = ALL, in = 0; Op f;
 	for (int n = 0; n < 8 && valid(pc); n++) {
+		if (neo.cd || pc >= RAM_AT - 16) changes = 1;
 		decode(pc, &f);
 		in |= f.rd & want; want &= ~f.wr;
 		if (!want || f.kind == INTERP) return in;
@@ -668,10 +691,6 @@ static int live_at(u32 pc, int depth) {
 		else if (f.kind == JMP || f.kind == JSR || f.kind == RTS) return in | want;
 	}
 	return in | want;
-}
-static void mark(u32 pc, int len) {
-	if (pc >= RAM_SIZE || (!neo.cd && pc < RAM_AT)) return;
-	for (u32 a = pc; a < pc + len; a += 2) { m68k_code[a >> 4] |= 1 << (a >> 1 & 7); m68_page[a >> 8] = 1; }
 }
 /* Does this block only look at something again and again? What it changes must not depend on the time before. */
 static int only_waits(u32 pc) {
@@ -703,18 +722,56 @@ static int only_waits(u32 pc) {
 
 static u32 bank_of(u32 pc) { return pc >> 20 == 2 ? neo.bank << 4 : 0; }      /* the bank belongs to the address */
 /* Some programs write out a loop thousands of times and would be translated again for every picture: they get more memory, if there is some */
-static u32 code_size = CODE_SIZE, full_at; static int full;
+static u32 code_size = CODE_SIZE, full_at, told_us; static int full;      /* told_us: the time translating has taken in this picture */
+void m68k_room(int big) {                          /* more of it or as much as in the beginning; what has been translated is thrown away soon after */
+	const u32 size = big ? 6 * CODE_SIZE : CODE_SIZE; if (size == code_size) return;
+	u16 *p = memalign(32, size); if (!p) return;
+	free(base); base = p; code_size = size; limit = base + size / 2;
+}
 static void more_room(void) {
 	if (neo.frame > full_at + 60) full = 0; full_at = neo.frame;
 	if (++full < 3 || code_size > CODE_SIZE) return;
-	u16 *p = memalign(32, 6 * CODE_SIZE); full = 0; if (!p) return;
-	free(base); base = p; code_size = 6 * CODE_SIZE; limit = base + code_size / 2;
+	full = 0; m68k_room(1);
+}
+static void mark(u32 pc, int len) {
+	if (pc >= RAM_SIZE || (!neo.cd && pc < RAM_AT)) return;
+	for (u32 a = pc; a < pc + len; a += 2) { m68k_code[a >> 4] |= 1 << (a >> 1 & 7); m68_page[a >> 8] = 1; }
+}
+/* Loops that are written out have the same instructions again and again. A block without jumps whose words have been translated before is copied,
+ * only its own address and the one behind it are put in: that takes a tenth of the time */
+typedef struct { u32 pc, bank; u32 *code, *link; u16 words, len; u8 out, ends, nops; } Same;      /* len: bytes of the 68000; ends: with a return */
+static Same same[128][4]; static u8 same_at[128];
+static inline Same *same_row(u32 pc) { return same[((word(pc) * 31 + word(pc + 2)) * 31 + word(pc + 4)) * 0x9E3779B1u >> 25]; }
+static Block *add_block(u32 pc, u16 *code) {
+	Block *k = blocks + nblocks; k->pc = pc | bank_of(pc); k->code = code;
+	int s = pc >> 1 & ((1 << H68) - 1); k->next = look[s]; look[s] = nblocks++; m68k_stats.blocks++; return k;
+}
+static Block *copy_same(u32 pc) {
+	Same *row = same_row(pc), *best = NULL;
+	for (int i = 0; i < 4; i++) {
+		Same *q = row + i; if (!q->words || q->bank != bank_of(pc) || (best && q->len <= best->len) || (q->pc ^ pc) >> 20 || (q->pc + q->len) >> 20 != (pc + q->len) >> 20 || !valid(pc + q->len)) continue;
+		u32 k = 0; while (k < q->len && word(pc + k) == word(q->pc + k)) k += 2; if (k < q->len) continue;
+		int s = 0; if (softs) for (k = 0; k < q->len + 24u; k += 8) s |= is_soft(pc + k); if (!s) best = q;
+	}
+	if (!best || (!best->ends && live_at(pc + best->len, 1) != best->out)) return NULL;
+	if ((u32)o & 2) E(NOP);
+	u32 *to = (u32 *)o; for (int i = 0; i < best->words; i++) to[i] = best->code[i]; o = (u16 *)(to + best->words);
+	to[2] = pc; if (!best->ends) { u32 *l = to + (best->link - best->code); l[0] = (u32)m68_link; l[1] = pc + best->len; }
+	mark(pc, best->len); icache_sync_range((uintptr_t)to, best->words * 4); m68k_stats.guest += best->nops; m68k_stats.host += best->words * 2; m68k_stats.copied++;
+	return add_block(pc, (u16 *)(to + 4));
+}
+static void keep_same(u32 pc, u32 *code, u32 end, int out) {
+	int ends = ops[nops - 1].kind == RTS;
+	for (int i = 0; i < nops; i++) { int k = ops[i].kind; if (k == INTERP || k == BCC || k == BSR || k == DBRA || k == JMP || k == JSR || (k == RTS && i < nops - 1)) return; }
+	Same *row = same_row(pc); int r = row - same[0]; r /= 4; Same *q = row + (same_at[r]++ & 3);
+	q->pc = pc; q->bank = bank_of(pc); q->code = code; q->link = last_link; q->words = (u32 *)o - code; q->len = end - pc; q->out = out; q->ends = ends; q->nops = nops;
 }
 static Block *translate(u32 pc) {
-	int most = MOST;
+	int most = MOST; if (!++turn) { memset(lives, 0xFF, sizeof lives); turn = 1; }
 again:
 	if (nblocks >= BLOCKS || limit - o < 4096) { more_room(); m68k_flush(); }
-	u32 p = pc; nops = 0;
+	{ Block *k = m68k_exact ? NULL : copy_same(pc); if (k) return k; }
+	u32 p = pc; nops = from_pc = 0;
 	int out = ALL, closed = 0; start_pc = pc;
 	while (nops < most) {
 		Op *f = ops + nops; decode(p, f); at_pc[nops++] = p; p += f->len;
@@ -729,7 +786,7 @@ again:
 		p = to;
 	}
 	if (nops == most && !closed) out = live_at(p, 1);
-	at_pc[nops] = p;
+	at_pc[nops] = p; const int at_end = out, straight = !from_pc;
 	for (int i = nops; i--; ) {
 		Op *f = ops + i;
 		if (f->kind == BCC && f->cc) out |= live_at(f->to, 1);
@@ -752,10 +809,9 @@ again:
 	extern void jit_slots(const char *, const u16 *, const u16 *); jit_slots("68000", (u16 *)start, (u16 *)o);
 #endif
 	icache_sync_range((uintptr_t)start, (o - start) * 2);
-	Block *k = blocks + nblocks; k->pc = pc | bank_of(pc); k->code = code;
-	int s = pc >> 1 & ((1 << H68) - 1); k->next = look[s]; look[s] = nblocks++;
-	m68k_stats.blocks++; m68k_stats.guest += nops; m68k_stats.host += o - code;
-	return k;
+	if (straight && !m68k_exact) keep_same(pc, (u32 *)(code - 8), p, at_end);
+	m68k_stats.guest += nops; m68k_stats.host += o - code;
+	return add_block(pc, code);
 }
 static u16 banked[64]; static int nbanked;       /* places in m68_hash that are only good for this bank */
 void m68k_map(void) {                            /* another part of the program is at 0x200000 */
@@ -765,8 +821,8 @@ void m68k_map(void) {                            /* another part of the program 
 }
 void m68k_flush_soon(void) { flush_wanted = 1; if (inside) m68_stop = 1; }
 void m68k_flush(void) {
-	flush_wanted = 0; nblocks = 0; o = base; m68k_stats.flushes++;
-	memset(look, 0xFF, sizeof look); memset(m68k_code, 0, sizeof m68k_code); memset(m68_page, 0, sizeof m68_page);
+	flush_wanted = 0; nblocks = 0; memset(same, 0, sizeof same); o = base; m68k_stats.flushes++;
+	memset(lives, 0xFF, sizeof lives); turn = 1; memset(look, 0xFF, sizeof look); memset(m68k_code, 0, sizeof m68k_code); memset(m68_page, 0, sizeof m68_page);
 	if (!neo.cd) memset(m68_page, 1, RAM_AT / 256);     /* a ROM: mem.c ignores it */
 	m68k_map();
 	for (int i = 0; i < 1 << H68; i++) m68_hash[i].pc = 1;
@@ -775,8 +831,8 @@ void m68k_code_written(u32 a) {
 	flush_wanted = 1;
 	if (!inside) return;
 	m68_stop = 1; int free = 0;
-	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255) soft_n[i]++; return; } if (soft_n[i] < soft_n[free]) free = i; }
-	soft[free] = a >> 4; soft_n[free] = 1;
+	for (int i = 0; i < 32; i++) { if (soft_n[i] && soft[i] == a >> 4) { if (soft_n[i] < 255 && ++soft_n[i] == 7) softs++; return; } if (soft_n[i] < soft_n[free]) free = i; }
+	if (soft_n[free] > 6) softs--; soft[free] = a >> 4; soft_n[free] = 1;
 }
 
 /* ---- memory for the code, called by m68kjit_asm.S; returns what has to be taken from the cycles to stop soon */
@@ -795,7 +851,7 @@ static Block *block_at(u32 pc) {
 	int s = pc >> 1 & ((1 << H68) - 1), n = look[s];
 	const u32 name = pc | bank_of(pc);
 	while (n != 0xFFFF && blocks[n].pc != name) n = blocks[n].next;
-	Block *k = n != 0xFFFF ? blocks + n : translate(pc);
+	Block *k; if (n != 0xFFFF) k = blocks + n; else { u64 t = timer_us_gettime64(); k = translate(pc); told_us += timer_us_gettime64() - t; }
 	if (k) { s = pc >> 1 & ((1 << H68) - 1); m68_hash[s].pc = pc; m68_hash[s].code = k->code; if (pc >> 20 == 2) { if (nbanked < 64) banked[nbanked++] = s; else m68_hash[s].pc = 1; } }
 	return k;
 }
@@ -803,6 +859,27 @@ int m68k_init(void) {                               /* 0: no memory */
 	if (blocks) return 1; blocks = malloc(BLOCKS * sizeof *blocks); base = memalign(32, CODE_SIZE); limit = base + CODE_SIZE / 2;
 	if (!blocks || !base) { free(blocks); free(base); blocks = NULL; return 0; }
 	m68k_flush(); return 1;
+}
+/* Another scene brings hundreds of new blocks at once, most of them run a single time, and some programs write out a loop thousands of times.
+ * Otherwise the picture and the sound would stand still: after the first blocks of a picture one is only translated when it comes again
+ * and only for some milliseconds, or when it comes so often within the picture that the interpreter would take longer. What has been
+ * translated before everything was thrown away is known to come again. When very many wait that come in every picture, one long picture
+ * for all of them is better than many: as long as they wait the machine is too slow. */
+#define AT_ONCE 16
+#define MANY 120
+#define TIME_LEFT 6000
+static int wanted(u32 pc) {
+	static u32 frame; static int done, waiting, all; static u16 seen[4096], again[8192], ever[8192]; static u16 round;
+	const u32 name = pc | bank_of(pc); for (int n = look[pc >> 1 & ((1 << H68) - 1)]; n != 0xFFFF; n = blocks[n].next) if (blocks[n].pc == name) return 1;
+	if (m68k_exact) return 1;
+	if (frame != neo.frame) { frame = neo.frame; all = waiting > MANY || (all && done > MANY / 2); done = told_us = waiting = 0; round++; }
+	u16 *e = ever + ((pc >> 1) & 8191), high = (pc >> 14) + 1; const u32 at = (pc >> 1 ^ pc >> 14) & 8191; const u16 mine = (pc >> 1) * 0x9E37 >> 3 | 1;
+	const int known = *e == high || again[at] == mine;
+	if (done < AT_ONCE || (known && (all || told_us < TIME_LEFT))) { done++; *e = high; return 1; }
+	waiting += known; again[at] = mine; u16 *s = seen + (at & 4095), now_ = (u16)(mine << 5 ^ round << 5) & ~31;
+	if ((*s & ~31) != now_) { *s = now_; return 0; }
+	if ((*s & 31) < (told_us < TIME_LEFT ? 3 : 20)) { ++*s; return 0; }
+	done++; *e = high; return 1;
 }
 u32 m68k_code_from(void) { return (u32)base; }
 int m68k_run(int cycles) {
@@ -814,7 +891,18 @@ int m68k_run(int cycles) {
 	while (left > 0) {
 		Block *k = NULL;
 		int flushes = m68k_stats.flushes;
-		if (C68K.IRQLine != 7 && C68K.IRQLine <= (s32)C68K.flag_I && valid(pc) && !(pc & 1)) k = block_at(pc);
+		if (C68K.IRQLine != 7 && C68K.IRQLine <= (s32)C68K.flag_I && valid(pc) && !(pc & 1)) {
+			if (wanted(pc)) k = block_at(pc);
+			else {                                 /* up to the next jump, or as far as a block would go */
+				u32 was; int n = MOST; link = NULL;
+				do {
+					was = pc; C68k_Set_PC(&C68K, pc); inside = 1; left -= C68k_Exec(&C68K, 1); inside = 0; m68_stop = 0; m68k_stats.interpreted++; pc = C68K.PC - C68K.BasePC;
+				} while (--n && !C68K.Status && !flush_wanted && pc > was && pc <= was + 10 && C68K.IRQLine <= (s32)C68K.flag_I);
+				if (C68K.Status) { left = 0; break; }
+				if (flush_wanted) m68k_flush();
+				continue;
+			}
+		}
 		if (!k) {
 		one:
 			C68k_Set_PC(&C68K, pc); inside = 1; left -= C68k_Exec(&C68K, 1); inside = 0; m68_stop = 0; m68k_stats.interpreted++;

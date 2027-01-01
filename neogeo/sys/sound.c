@@ -13,7 +13,7 @@
 #include <dc/sound/aica_comm.h>
 #include "dc.h"
 #define RING 16384                                  /* samples of each side */
-#define LEAD 2816                                   /* that much is in it: three pictures */
+#define LEAD 4096                                   /* that much is in it: four pictures and a half */
 static u32 mem[2]; static int ch[2], on, paused, hz = 56264; static u32 at; int sound_lead, sound_late;
 static s16 heard[2][1024 + 32] __attribute__((aligned(32))); static int have;
 static void command(int c, int what) {
@@ -47,7 +47,7 @@ void sound_out(int unused) {
 	if (!on) { for (int i = 0; i < 2; i++) spu_memset_sq(mem[i], 0, RING * 2); at = LEAD & ~15; }
 	else {
 		int lead = (int)(at - snd_get_pos(ch[0])) & (RING - 1); static int slow, count;
-		if (lead < 32 || lead > RING * 3 / 4) { sound_late++; at = (snd_get_pos(ch[0]) + LEAD) & (RING - 1) & ~15u; lead = LEAD; }     /* a gap: the machine has been late */
+		if (lead < 32 || lead > RING * 3 / 4) { sound_late++; at = (snd_get_pos(ch[0]) + LEAD) & (RING - 1) & ~15u; lead = LEAD; for (int i = 0; i < 2; i++) spu_memset_sq(mem[i], 0, RING * 2); }     /* a gap: the machine has been late; nothing old is heard again */
 		slow += (lead - slow) / 16; sound_lead = lead;
 		if (++count % 32 == 0) { int f = 56264 + (slow - LEAD) / 4; if (f < 55400) f = 55400; if (f > 57200) f = 57200; if (abs(f - hz) > 20) { hz = f; both(AICA_CH_CMD_UPDATE | AICA_CH_UPDATE_SET_FREQ); } }
 		else if (count == 1) slow = lead;

@@ -7,7 +7,7 @@
 #ifdef DREAMCAST
 #include "m68kjit.h"
 #endif
-struct Neo neo; struct NeoStats neo_stats; u16 pal_version[2][256];
+u8 gfx_touched[512]; struct Neo neo; struct NeoStats neo_stats; u16 pal_version[2][256];
 
 /* ---- pictures. Programs that change something while the beam is on its way get their picture in parts: what has been
  * passed is drawn before the change. Only with the timer or the position of the beam a program can do that on purpose. */
@@ -17,7 +17,7 @@ void lspc_catch_up(int s, int f) {
 	if (neo.skip) { if (s > neo.sprites_y) neo.sprites_y = s; if (f > neo.fix_y) neo.fix_y = f; return; }
 	if (s < f) s = f;
 	if (s > neo.sprites_y) { gfx_sprites(neo.sprites_y, s); neo.sprites_y = s; neo_stats.bands++; }
-	if (f > neo.fix_y) { gfx_fix(neo.fix_y, f); neo.fix_y = f; }
+	if (f > neo.fix_y && !neo.skip) { gfx_fix(neo.fix_y, f); neo.fix_y = f; }
 }
 /* Many programs still write the next picture while this one is shown. The console shows such a picture half done; here it is drawn at the end
  * and whole, that also saves much time. Only where the same value changes twice within one picture, some lines apart, it is an effect
@@ -37,6 +37,7 @@ void vram_write(u32 v) {
 			if (a < 0x8600) change(a - 0x8000);
 		} else if (a < 0x7500) { if (split[2]) { if (a < 0x7000) SPRITES_CHANGE(); else ALL_CHANGE(); } if (neo.raster) change(0x700 + a); }
 		else if (split[2]) ALL_CHANGE();
+		if (a < 0x7000) gfx_touched[a >> 6] = 1; else if (a >= 0x8200 && a < 0x8400 && (neo.vram[a] ^ v) & 0x7F) gfx_touched[a & 511] = 1;
 		neo.vram[a] = v;
 	}
 	neo.at = ((a + neo.mod) & 0x7FFF) | (a & 0x8000);
