@@ -21,7 +21,7 @@ $(ELF): $(OBJS)
 	@$(KOS_SIZE) $@ || true
 $(OBJ)/c68k_ini.inc: $(Y)/gen68k.c $(Y)/gen68k.inc
 	@mkdir -p $(OBJ)
-	cc -w -DC68K_GEN -DC68K_JAGUAR -I$(Y)/.. -o $(OBJ)/gen68k $(Y)/gen68k.c $(Y)/c68k.c $(Y)/c68kexec.c
+	cc -w -DC68K_GEN -DC68K_FIXED -I$(Y)/.. -o $(OBJ)/gen68k $(Y)/gen68k.c $(Y)/c68k.c $(Y)/c68kexec.c
 	cd $(OBJ) && ./gen68k >/dev/null
 $(OBJ)/c68k.o $(OBJ)/c68kexec.o $(OBJ)/cpu.o: FLAGS += -w
 $(OBJ)/op.o $(OBJ)/blitter.o: FLAGS += -O3
