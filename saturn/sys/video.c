@@ -768,7 +768,11 @@ static int update(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {     /* 0:
 /* All of that: with numbers if it can be, else with colours. 0: it does not work, 2: there is nothing but clear dots. Then no quarter of the colours
  * is known, and it must not be drawn: with those of another, number 0 may well be seen (Daytona USA: one colour over all of the race) */
 static int fill(Layer *l, Ring *g, int x0, int y0, int x1, int y1) {
-	if (update(l, g, x0, y0, x1, y1)) {
+	const int old = g->numbers && g->group >= 0 && g->picture != frame_no; int ok = update(l, g, x0, y0, x1, y1);
+	/* Another 256 colours than those of the last picture: when all of it is new that is no mixture. Once more from the start, before it is made with
+	 * its colours in it, and then again for each step when they fade (Sonic Jam: 50 ms, fifteen times one after the other) */
+	if (!ok && old) { last_one_done(); forget(g); g->group = -1; ok = update(l, g, x0, y0, x1, y1); }
+	if (ok) {
 		if (!g->numbers) return 1;
 		if (g->group < 0) return 2;
 		if ((l->bank = bank_for(l, g->group)) >= 0) return 1;
