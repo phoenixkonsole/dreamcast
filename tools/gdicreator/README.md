@@ -23,6 +23,7 @@ Makes disc images for the Dreamcast, on Windows, macOS and Linux. Game data is n
 | [Neo Geo](#neo-geo) | your games: .neo, ZIP or ROM sets of cartridges, images of discs, or none, for original CDs of the Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd) | images of your CDs and HuCards of the PC Engine: one, several, or a folder; or none, for original CDs |
 | [Mega Drive, Mega CD and 32X](#mega-drive-mega-cd-and-32x) | your own cartridge ROMs and disc images: one, several, or a folder |
+| [Amiga CD32](#amiga-cd32) | games and demos for the Amiga, images of your own CDs, or none, for real CDs |
 | [Nintendon't](#nintendont) | homebrew ROMs for the N64: one, several, or a folder |
 | [PureReality](#purereality) | your own game with the Unreal Engine 4, not encrypted |
 | [Atari Jaguar](#atari-jaguar) | homebrew cartridges, programs and CD images for the Jaguar: one, several, or a folder |
@@ -435,6 +436,42 @@ python tools/gdicreator/gdicreator.py FOLDER --megadrive OUTPUT --cdi --maps "MD
 
 After changes: `make -C megadrive creator`.
 
+### Amiga CD32
+
+An emulator for the Amiga CD32 on the Dreamcast. **No Kickstart and no firmware are needed**: the free system AROS takes their place, with nothing
+by Commodore in it. Give it a folder, or a single file, with
+
+- images of your own CDs for the CD32: CUE with BIN or WAV, CCD with IMG, or a single ISO, BIN or IMG file. Music tracks stay music tracks
+- games and demos for the Amiga 1200 as they are on [Aminet](https://aminet.net): `.lha` or `.zip`, or an unpacked folder. The creator makes a CD that starts of each
+- installs for [WHDLoad](https://www.whdload.de), packed or not: the creator fetches WHDLoad from its site, or takes a `WHDLoad_usr.lha` beside them. Installs that ask for a
+  Kickstart ROM are left out, and it says so
+
+Up to 999 of them go on a disc as long as there is room, and a list lets you choose. From 14 titles on it is in alphabetical order, and L and R jump from letter to letter. **You can change the CD while a program runs:** L + R + Start, "Change the disc". The CD
+in the drive is on that list too: open the lid, put in a CD of the CD32, close the lid. Whether the drive of a real Dreamcast goes along with it is
+**not tested**. Without any image the creator makes a disc that only asks for such a CD.
+
+Games save to the VMU. The menu also saves the state of a running program at any point and brings it back; it lasts until the Dreamcast is switched off.
+Controller, mouse and keyboard work. When the creator starts the wrong program of an archive, a file `CD32.INI` beside it says
+which one to take:
+
+```ini
+[Galaxians.lha]
+start = Galaxians/Galaxians
+pad = joystick
+```
+
+`title`, `workbench` (yes), `pad` (cd32, joystick, mouse), `tv` (pal, ntsc) and `memory` (2, 4, 6, 8) are the other keys, all of them optional.
+
+Tested in Flycast only, with software that may be passed on freely, and with no game that was sold: the README of the emulator lists what was tried and how
+fast it was. Not every program runs. Keep discs with bought games to yourself. More: [cd32/README.md](../../cd32/README.md) (German).
+
+```sh
+python tools/gdicreator/gdicreator.py FOLDER --cd32 OUTPUT --gdi
+python tools/gdicreator/gdicreator.py --cd32 OUTPUT --cdi
+```
+
+After changes: `make -C cd32 creator`.
+
 ### Nintendon't
 
 An emulator for homebrew of the N64, without a BIOS. Give it a ROM (`.z64`, `.n64`, `.v64`), a ZIP or a folder with them. With more than one ROM
@@ -646,6 +683,7 @@ Erzeugt Disc-Images für die Dreamcast, unter Windows, macOS und Linux. Spieldat
 | [Neo Geo](#neo-geo-1) | deine Spiele: .neo, ZIP oder ROM-Sätze von Modulen, Images von Discs oder keine, für originale CDs des Neo Geo CD |
 | [PC Engine CD](#pc-engine-cd-1) | Images deiner CDs und HuCards der PC Engine: eins, mehrere oder ein Ordner; oder keins, für originale CDs |
 | [Mega Drive, Mega CD und 32X](#mega-drive-mega-cd-und-32x) | deine eigenen Modul-ROMs und Disc-Images: eins, mehrere oder ein Ordner |
+| [Amiga CD32](#amiga-cd32-1) | Spiele und Demos für den Amiga, Images deiner eigenen CDs oder keine, für echte CDs |
 | [Nintendon't](#nintendont-1) | Homebrew-ROMs für das N64: eine, mehrere oder ein Ordner |
 | [PureReality](#purereality-1) | dein eigenes Spiel mit der Unreal Engine 4, unverschlüsselt |
 | [Atari Jaguar](#atari-jaguar-1) | Homebrew für den Jaguar: Module, Programme und CD-Images, eines, mehrere oder ein Ordner |
@@ -1066,6 +1104,42 @@ python tools/gdicreator/gdicreator.py ORDNER --megadrive ZIEL --cdi --maps "MD/T
 ```
 
 Nach Änderungen: `make -C megadrive creator`.
+
+### Amiga CD32
+
+Ein Emulator für den Amiga CD32 auf der Dreamcast. **Kickstart und Firmware braucht er nicht**: An ihre Stelle tritt das freie System AROS, das nichts von
+Commodore enthält. Gib ihm einen Ordner oder eine einzelne Datei mit
+
+- Images deiner eigenen CDs für den CD32: CUE mit BIN oder WAV, CCD mit IMG oder eine einzelne ISO-, BIN- oder IMG-Datei. Musikspuren bleiben Musikspuren
+- Spielen und Demos für den Amiga 1200, wie sie im [Aminet](https://aminet.net) liegen: `.lha` oder `.zip` oder ein ausgepackter Ordner. Aus jedem macht der Creator eine startende CD
+- Installationen für [WHDLoad](https://www.whdload.de), gepackt oder nicht: Der Creator holt WHDLoad von dessen Seite oder nimmt eine `WHDLoad_usr.lha` daneben.
+  Installationen, die ein Kickstart-ROM verlangen, lässt er weg und sagt es
+
+Bis zu 999 passen auf eine Disc, solange der Platz reicht, und eine Liste lässt dich wählen. Ab 14 Titeln ist sie nach dem Alphabet geordnet, und L und R springen von Buchstabe zu Buchstabe. **Die CD lässt sich wechseln, während ein Programm läuft:** L + R + Start, „CD wechseln“. Die CD
+im Laufwerk steht auch auf der Liste: Deckel auf, CD des CD32 hinein, Deckel zu. Ob das Laufwerk einer echten Dreamcast dabei mitmacht, ist
+**nicht geprüft**. Ganz ohne Image entsteht eine Disc, die nur nach so einer CD fragt.
+
+Spiele sichern auf die VMU. Das Menü hält auch den Stand eines laufenden Programms an jeder Stelle fest und holt ihn zurück, bis zum Ausschalten.
+Controller, Maus und Tastatur gehen. Startet der Creator das falsche Programm eines Archivs, nennt eine Datei `CD32.INI`
+daneben das richtige:
+
+```ini
+[Galaxians.lha]
+start = Galaxians/Galaxians
+pad = joystick
+```
+
+Außerdem gibt es `title`, `workbench` (yes), `pad` (cd32, joystick, mouse), `tv` (pal, ntsc) und `memory` (2, 4, 6, 8), alles freiwillig.
+
+Getestet nur in Flycast, mit Software, die frei weitergegeben werden darf, und mit keinem Kaufspiel: Was probiert wurde und wie schnell es war, steht in
+[cd32/README.md](../../cd32/README.md). Nicht jedes Programm läuft. Behalte Discs mit gekauften Spielen für dich.
+
+```sh
+python tools/gdicreator/gdicreator.py ORDNER --cd32 ZIEL --gdi
+python tools/gdicreator/gdicreator.py --cd32 ZIEL --cdi
+```
+
+Nach Änderungen: `make -C cd32 creator`.
 
 ### Nintendon't
 

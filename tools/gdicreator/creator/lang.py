@@ -106,6 +106,36 @@ GERMAN = {
     "{} game: {}": "{}-Spiel: {}",
     "These games are too large for a CD-R. A GDI image has room for more, or choose fewer.":
         "Diese Spiele sind zu groß für einen CD-Rohling. In ein GDI-Image passt mehr, oder wähle weniger.",
+    # Amiga CD32
+    "Amiga CDs and freeware on the Dreamcast": "Amiga-CDs und Freeware auf der Dreamcast",
+    "An emulator with a recompiler for the processor and a free system in place of the Kickstart: no ROM of Commodore is needed. "
+    "Put images of your own CD32 discs on the disc, games and demos for the Amiga 1200 as they are on Aminet, or WHDLoad installs, up to 999 of them. "
+    "You can change the CD while a program runs, also for a real one, and save its state until you switch off. Not every program runs.":
+        "Ein Emulator mit Recompiler für den Prozessor und einem freien System anstelle des Kickstarts: Ein ROM von Commodore ist nicht nötig. "
+        "Bring Images deiner eigenen CD32-Discs mit, Spiele und Demos für den Amiga 1200, so wie sie im Aminet liegen, oder Installationen für WHDLoad, bis zu 999 Stück. "
+        "Die CD lässt sich im laufenden Programm wechseln, auch gegen eine echte, und sein Stand sichern, bis du ausschaltest. Nicht jedes Programm läuft.",
+    "Folder with CD images (CUE, CCD, ISO), archives (.lha, .zip) or an Amiga program":
+        "Ordner mit CD-Images (CUE, CCD, ISO), Archiven (.lha, .zip) oder einem Amiga-Programm",
+    "CDs": "CDs",
+    "No image: open the lid and put in a CD of the CD32": "Ohne Image: Deckel öffnen und eine CD des CD32 einlegen",
+    "There is no CD image and no Amiga program in {}.": "In {} ist kein CD-Image und kein Amiga-Programm.",
+    "{} is not the image of a CD for the Amiga.": "{} ist kein Image einer CD für den Amiga.",
+    "{}: there is no Amiga program in it.": "{}: Darin ist kein Amiga-Programm.",
+    "This is no slave of WHDLoad.": "Das ist kein Slave von WHDLoad.",
+    "{} needs a Kickstart of Commodore ({}). Nothing free takes its place.": "{} braucht ein Kickstart von Commodore ({}). Dafür gibt es keinen freien Ersatz.",
+    "WHDLoad by Bert Jahn starts this. It is free for private use and comes from {}": "Das startet WHDLoad von Bert Jahn. Es ist für private Zwecke frei und kommt von {}",
+    "WHDLoad could not be downloaded: {}. Put {} beside your files.": "WHDLoad ließ sich nicht herunterladen: {}. Lege {} neben deine Dateien.",
+    "This is too much for one disc. Take fewer titles.": "Das ist zu viel für eine Disc. Nimm weniger Titel.",
+    "At most {} CDs fit in the list.": "Höchstens {} CDs passen in die Liste.",
+    "Reading the CDs for the Amiga": "Lese die CDs für den Amiga",
+    "CD: {}": "CD: {}",
+    "None of this can be started.": "Nichts davon lässt sich starten.",
+    "These CDs have {} pieces of music together, a disc has room for 90.": "Diese CDs haben zusammen {} Musikstücke, auf eine Disc passen 90.",
+    "This is too much for a CD-R. A GDI image has room for it.": "Das ist zu viel für eine CD-R. In ein GDI-Image passt es.",
+    "make a disc with the {} emulator in this folder; GAMEDATA is a CD image, an archive with an Amiga program or a folder with "
+    "several, without it the console asks for a CD":
+        "Disc mit dem {}-Emulator in diesem Ordner erstellen; GAMEDATA ist ein CD-Image, ein Archiv mit einem Amiga-Programm oder ein Ordner "
+        "mit mehreren, ohne es fragt die Konsole nach einer CD",
     # Sega Saturn
     "Your Saturn discs on the Dreamcast": "Deine Saturn-Discs auf der Dreamcast",
     "An emulator with a recompiler for both processors, pictures by the PowerVR with filters, saved states and three layouts for "

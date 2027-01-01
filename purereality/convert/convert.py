@@ -38,6 +38,7 @@ def main():
     a.add_argument("--sound", action="append", default=[])
     a.add_argument("--size", type=int, default=512, choices=[64, 128, 256, 512], help="largest texture; how large each one becomes depends on what it is good for and on the room")
     a.add_argument("--triangles", type=int, default=2000, help="take a simpler version of models above this")
+    a.add_argument("--photos", action="store_true", help="rebuild houses and trees out of pictures of themselves, for levels that are far too fine for the console")
     a.add_argument("--instead", action="append", default=[], metavar="MATERIAL=RRGGBB|TEXTURE", help="for materials whose colour is calculated")
     o = a.parse_args()
     try:
@@ -79,7 +80,7 @@ def main():
         # names first: what follows takes a while
         figures = [(one(loader, f.split(",")[0], ("SkeletalMesh",)), [one(loader, x, ("AnimSequence",)) for x in f.split(",")[1:3]]) for f in o.figure]
         sounds = [one(loader, x, ("SoundWave",)) for x in o.sound]
-        s.add_level(one(loader, o.level, ("World",)), centre, o.radius * 100)
+        s.add_level(one(loader, o.level, ("World",)), centre, o.radius * 100, photos=o.photos)
         if centre is not None:
             s.start = np.eye(4)
             s.start[:3, 3] = centre

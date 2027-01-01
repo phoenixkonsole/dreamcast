@@ -262,7 +262,8 @@ void cd_sync(void) {
 }
 static int part;                                 /* of a step of the stopwatch */
 void cd_line(int cycles) {
-	cd_sync(); int s = (int)((s64)cycles * RATIO >> 16);
+	if (md.line & 1 || md.line >= vdp.lines - 1) cd_sync();
+	int s = (int)((s64)cycles * RATIO >> 16);
 	part += s; cd.stopwatch = (cd.stopwatch + part / 384) & 0xFFF; part %= 384;
 	if (REG(0x30)) { cd.timer -= s; if (cd.timer <= 0) { cd.timer += (REG(0x30) + 1) * 384; if (cd.timer <= 0) cd.timer = 1; cd_irq(3); } }
 	if (cd.gfx_left > 0) { cd.gfx_left -= s; if (cd.gfx_left <= 0) { REG(0x58) &= 0x7FFF; cd_irq(1); } }

@@ -53,12 +53,13 @@ static void *drive(void *a) {
 		}
 		while (ask_out != ask_in && !music_do && room) {
 			/* the page and, as the drive is just there, up to three behind it, where something old can go for them */
-			int p = asked[ask_out & 63]; for (int k = 0; k < 4 && p + k < (int)head.h.pages; k++) {
+			static int head_at; u32 first = ask_out; for (u32 i = ask_out, in = ask_in, far = ~0u; i != in; i++) { u32 d = (u32)(asked[i & 63] - head_at) & 0xFFFF; if (d < far) { far = d; first = i; } }      /* the way of the head stays short */
+			int p = asked[first & 63]; asked[first & 63] = asked[ask_out & 63]; asked[ask_out & 63] = p; for (int k = 0; k < 4 && p + k < (int)head.h.pages; k++) {
 				int q = p + k; if (room_of[q] != (k ? 0xFFFF : 0xFFFE)) { if (k) break; continue; }
 				u32 best = 0, old = ~0u; for (u32 i = 0; i < rooms; i++) if (used[i] < old) { old = used[i]; best = i; }
 				if (k && (old + 600 > now || ask_in - ask_out > 1)) break;
 				int irq = irq_disable(); if (page_in[best] != 0xFFFF) room_of[page_in[best]] = 0xFFFF; page_in[best] = 0xFFFF; used[best] = ~0u; irq_restore(irq);
-				read_at(q * PAGE, room + best * PAGE, PAGE); disc_reads++;
+				read_at(q * PAGE, room + best * PAGE, PAGE); disc_reads++; head_at = q + 1;
 				page_in[best] = q; used[best] = now + 30; room_of[q] = best;
 			}
 			ask_out++;

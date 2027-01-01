@@ -101,3 +101,23 @@ def test_points_get_the_light_around_them():
     x = B.finer(m, 260)
     v = light[B.nearest(at, x)].mean(1)
     assert np.abs(v - x.points[:, 0] / 1000).max() < .1
+
+
+def test_a_scene_can_be_made_lighter():
+    import scene
+    eye = np.eye(4)
+    s = object.__new__(scene.Scene)
+    s.meshes = {("photo", ("sheet", 1), 0): (0, b"a"), ("photo", ("sheet", 1), 1): (1, b"b"), (("x",), 50): (2, b"c"), (("x",), 20): (3, b"d")}
+    s.placed = [(0, 1, 1, 9, 9, eye, [0], [1], [1]), (2, 3, 3, 9, 9, eye, [4], [5], [5])]
+    s.lights = {1: (1.0, ["near", "far", "far"])}
+    s.lighter("houses")
+    assert [x[:3] for x in s.placed] == [(0, 0, 0), (1, 2, 2)] and s.placed[0][6] == [1] and sorted(v[0] for v in s.meshes.values()) == [0, 1, 2]
+    s.lighter("things")
+    assert [x[:3] for x in s.placed] == [(0, 0, 0), (1, 1, 1)] and s.meshes[("x",), 20] == (1, b"d") and s.lights[1][1][0] == "far"
+
+
+def test_threads_and_packed_masks_are_no_colours():
+    import assets
+    r = assets._rate
+    assert r("Diffuse T_Man_dv2") == 2 and r("ORC T_Man_ORC_v3") == -1 and r("T_hair_id") == -1
+    assert r("B_Fiber_Text_d T_weave_denim_d") == -1 and r("T_SkinMicro_RCH") == -1 and r("T_Microwave_d") == 2

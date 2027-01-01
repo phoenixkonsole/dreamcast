@@ -46,13 +46,13 @@ static void figure(const Scene *s, Figure *f) {
     crown(f);
 }
 size_t scene_core(const uint8_t *head, size_t size) {   /* the first texture, or the first sound, stands behind everything else */
-    uint32_t n[34]; memcpy(n, head, sizeof n); if (memcmp(head, "PRS7", 4)) return size; uint32_t o = n[1] ? n[31 + 2] : n[6] ? n[31] : size; return o < 124 || o > size ? size : o;
+    uint32_t n[37]; memcpy(n, head, sizeof n); if (memcmp(head, "PRS8", 4)) return size; uint32_t o = n[1] ? n[34 + 2] : n[6] ? n[34] : size; return o < 136 || o > size ? size : o;
 }
 const char *scene_open(Scene *s, const uint8_t *file, size_t size) {
-    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (size >= 136) end = file + scene_core(file, size); if (memcmp(take(1, 4), "PRS7", 4)) return "not a file of convert.py, or of an older one";
+    memset(s, 0, sizeof *s); at = file; end = file + size; bad = 0; if (size >= 148) end = file + scene_core(file, size); if (memcmp(take(1, 4), "PRS8", 4)) return "not a file of convert.py, or of an older one";
     s->ntextures = num(); s->nmaterials = num(); s->nmeshes = num(); s->nplaced = num(); s->nfigures = num(); s->nsounds = num(); s->nlamps = num(); s->wide = num(); s->high = num(); s->x0 = real(); s->y0 = real(); s->cell = real();
-    memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48);
-    if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0)) return "damaged file";
+    memcpy(s->light, take(3, 4), 12); memcpy(s->light_colour, take(3, 4), 12); memcpy(s->start, take(12, 4), 48); memcpy(s->haze, take(3, 4), 12);
+    if (bad || s->ntextures > 4096 || s->nmaterials > 4096 || s->nmeshes > 16384 || s->nplaced > 65536 || s->nfigures > 256 || s->nsounds > 1024 || s->nlamps > 4096 || s->wide > 4096 || s->high > 4096 || !(s->cell > 0) || !(s->haze[0] >= 0) || !(s->haze[1] > s->haze[0]) || !(s->haze[2] >= 1000) || s->haze[2] > 1e6f) return "damaged file";
     s->texture = calloc(s->ntextures + 1, sizeof(Texture)); s->mesh = calloc(s->nmeshes + 1, sizeof(Mesh)); s->placed = calloc(s->nplaced + 1 + scene_spare, sizeof(Placed)); s->figure = calloc(s->nfigures + 1, sizeof(Figure)); s->sound = calloc(s->nsounds + 1, sizeof(Sound)); if (!s->texture || !s->mesh || !s->placed || !s->figure || !s->sound) return "out of memory";
     for (uint32_t i = 0; i < s->ntextures; i++) {
         Texture *t = &s->texture[i]; uint32_t f = num(); t->form = f & 3; t->squeezed = f >> 2; t->size = num(); uint32_t o = num(), n = 0; if (f > 7 || t->form > 2 || t->size < 8 || t->size > 1024 || t->size & (t->size - 1)) return "damaged file";

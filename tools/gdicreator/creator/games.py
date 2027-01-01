@@ -12,9 +12,9 @@ A game is a module with
 
 from __future__ import annotations
 
-from . import avp, crazytaxi3, cromag, descent3, et, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, quake2, racer, redline, renegade, rtcw, sam, saturn, sodium, spearhead, speeddreams
+from . import avp, cd32, crazytaxi3, cromag, descent3, et, ja, jaguar, jk2, kingpin, megadrive, mohaa, neogeo, nintendont, purereality, pcecd, quake2, racer, redline, renegade, rtcw, sam, saturn, sodium, spearhead, speeddreams
 
-GAMES = (saturn, sam, descent3, quake2, kingpin, rtcw, et, renegade, mohaa, spearhead, jk2, ja, avp, crazytaxi3, sodium, redline, racer, speeddreams, cromag, neogeo, nintendont, purereality, pcecd, megadrive, jaguar)
+GAMES = (saturn, sam, descent3, quake2, kingpin, rtcw, et, renegade, mohaa, spearhead, jk2, ja, avp, crazytaxi3, sodium, redline, racer, speeddreams, cromag, neogeo, nintendont, purereality, pcecd, megadrive, jaguar, cd32)
 
 
 def detect(path: str):

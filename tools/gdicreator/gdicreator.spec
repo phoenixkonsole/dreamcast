@@ -57,7 +57,7 @@ hidden += ["creator.crazytaxi3", "ctdata", "rk", "rk.tex", "rk.mesh"]
 hidden += ["ctdata." + f[:-3] for f in os.listdir(os.path.join(crazytaxi3, "ctdata")) if f.endswith(".py") and f != "__init__.py"]
 datas += [(os.path.join(here, "resources", "purereality", f), os.path.join("resources", "purereality")) for f in ("1ST_READ.BIN", "IP.BIN", "NOTICE.TXT", "HINWEIS.TXT", "TAG.PRM", "NACHT.PRM", "KAMPF.PRM")]
 datas += [(os.path.join(purereality[3], "alltag.prl"), ".")]
-hidden += ["creator.purereality", "choose", "scene", "baked", "relief", "share", "shrink", "assets", "pak", "package", "kismet", "ue4scan", "alltag",
+hidden += ["creator.purereality", "choose", "scene", "baked", "relief", "share", "shrink", "photo", "flat", "assets", "pak", "package", "kismet", "ue4scan", "alltag",
            "assembler", "blueprint", "bundle", "logic", "machine", "natives", "values", "world"]
 hidden += ["creator.rtcw", "rtcwdata.convert", "rtcwdata.order", "rtcwdata.split", "rtcwdata.unwise"]
 datas += [(os.path.join(here, "resources", "renegade", f), os.path.join("resources", "renegade")) for f in ("1ST_READ.BIN", "IP.BIN")]
@@ -73,7 +73,7 @@ for key in ("jk2", "ja"):
     datas += [(os.path.join(here, "resources", key, f), os.path.join("resources", key)) for f in ("1ST_READ.BIN", "IP.BIN")]
 hidden += ["creator.jedi", "creator.jk2", "creator.ja", "jkdata"]
 hidden += ["jkdata." + f[:-3] for f in os.listdir(os.path.join(jediknight, "jkdata")) if f.endswith(".py") and f != "__init__.py"]
-for key in ("cromag", "dullsville", "jaguar", "megadrive", "neogeo", "nintendont", "pcecd", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
+for key in ("cd32", "cromag", "dullsville", "jaguar", "megadrive", "neogeo", "nintendont", "pcecd", "redline", "saturn", "sodium", "spaltzeit", "stuntrally", "torcs"):         # free games of our own
     if os.path.isfile(os.path.join(here, "creator", key + ".py")):
         folder = os.path.join(here, "resources", key)
         datas += [(os.path.join(r, f), os.path.join("resources", key, os.path.relpath(r, folder))) for r, _, fs in os.walk(folder) for f in fs]

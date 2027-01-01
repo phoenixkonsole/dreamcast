@@ -2,7 +2,7 @@
 #pragma once
 #include "md.h"
 /* dc_video.c */
-extern struct Video { u32 shown, us, sets, slow; } video_stats;
+extern u32 video_waited; extern struct Video { u32 shown, us, sets, slow; } video_stats;
 extern int video_smooth, video_full, video_scan;
 int video_init(void);
 int video_ready(void);                           /* the chip takes a new picture */

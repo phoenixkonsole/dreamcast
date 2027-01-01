@@ -2,7 +2,7 @@
    so that they take no room in memory. For live.c and play.c. (c) 2026 Pascal Papara, GPL v3 */
 static file_t tail_f = FILEHND_INVALID; static const uint8_t *tail_file; static uint8_t *tail_room; static uint32_t tail_most;
 static uint8_t *scene_load(const char *name, size_t *size) {
-    static uint32_t head[34] __attribute__((aligned(32))); tail_f = fs_open(name, O_RDONLY); if (tail_f == FILEHND_INVALID) return NULL; *size = fs_total(tail_f); if (*size < sizeof head || fs_read(tail_f, head, sizeof head) != sizeof head) fatal("a file on the disc is not readable");
+    static uint32_t head[37] __attribute__((aligned(32))); tail_f = fs_open(name, O_RDONLY); if (tail_f == FILEHND_INVALID) return NULL; *size = fs_total(tail_f); if (*size < sizeof head || fs_read(tail_f, head, sizeof head) != sizeof head) fatal("a file on the disc is not readable");
     size_t core = scene_core((const uint8_t *)head, *size); fs_seek(tail_f, 0, SEEK_SET); uint8_t *b = memalign(32, core + 32); if (!b || fs_read(tail_f, b, core) != (ssize_t)core) fatal("a file on the disc is not readable"); tail_file = b; return b;
 }
 static const uint8_t *tail_fetch(const uint8_t *data, uint32_t bytes) {

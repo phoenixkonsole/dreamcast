@@ -17,7 +17,7 @@ extern u8 sh2_code[];
 static u8 sh2_code[SH2_SDRAM >> 4];
 #endif
 s16 pwm_buf[PWM_MOST * 2] __attribute__((aligned(4))); int pwm_count, pwm_rate = 22050;
-MarsPicture mars_picture; int mars_on;
+MarsPicture mars_picture; int mars_on; u32 mars_swaps;
 static u16 *sdram, *dram[2], *page0;             /* page0: the first 64 KB as the 68000 sees them, with the vectors of the adapter */
 static struct {
 	u16 adapter, bank, dreq, src[2], dst[2], len, tv;
@@ -25,7 +25,7 @@ static struct {
 	u16 mask[2], hen, hcount; u8 want[2];        /* want: bits as in the mask, what waits */
 	u16 pwm_ctl, pwm_cycle, mode, shift, fill_len, fill_at, fill_val, fs, fs_next, cram[256];
 	u16 fifo[8]; int fifo_n, hline;
-	u16 pulse[2][16]; int pulses[2], first[2], last[2];         /* rings */
+	u16 pulse[2][32]; int pulses[2], first[2], last[2];         /* rings */
 	 u32 pwm_at; int pwm_left;
 	int held;                                    /* interrupts of the pulses that nobody has heard of yet, see BATCH */
 	int owed[2];                                 /* interrupts of the pulses that come right after the one that waits, see BATCH */
@@ -47,7 +47,7 @@ static void map_frame(void) {
 	for (int i = 0; i < 2; i++) for (u32 k = 0; k <= 0x20000000; k += 0x20000000) { sh2_map(&sh2[i], k + 0x04000000, d, 0x20000, 3); sh2_map(&sh2[i], k + 0x04020000, d, 0x20000, 1); }
 	if (m.adapter & 1) { m68k_map(&cpu_main, 0x84, 0x84, d, 3); m68k_map(&cpu_main, 0x85, 0x85, d + 0x8000, 3); m68k_map(&cpu_main, 0x86, 0x86, d, 1); m68k_map(&cpu_main, 0x87, 0x87, d + 0x8000, 1); }
 }
-static void swap(void) { if (m.fs != m.fs_next) { m.fs = m.fs_next; map_frame(); } }
+static void swap(void) { if (m.fs != m.fs_next) { m.fs = m.fs_next; mars_swaps++; map_frame(); } }
 static void over(u32 a, u32 v, int size) {       /* the overwrite image: bytes of 0 are left out */
 	u8 *d = (u8 *)dram[!m.fs]; a &= 0x1FFFF;
 	for (int i = 0; i < size; i++) { u32 b = v >> (size - 1 - i) * 8 & 255; if (b) d[(a + i) ^ 1] = b; }
@@ -58,11 +58,11 @@ static void fill(void) {
 }
 /* ---- pulses: three places wait for each side. An interrupt for each sample would cost more than what it does, so BATCH of them come
  * one right after the other, and that many more places wait */
-#define BATCH 8
+#define BATCH 16
 static int places = 3;
 static void pwm_put(int side, u32 v) {
 	if (m.pulses[side] >= places) { m.first[side] += m.pulses[side] - places + 1; m.pulses[side] = places - 1; }
-	m.pulse[side][(m.first[side] + m.pulses[side]++) & 15] = v & 0xFFF;
+	m.pulse[side][(m.first[side] + m.pulses[side]++) & 31] = v & 0xFFF;
 }
 /* a DMA that brings one long word for both sides each time, the usual way */
 static int pwm_straight(Sh2 *s) {
@@ -78,7 +78,7 @@ static void pwm_until(u32 t) {
 	static int len, scale; if (c != len) { len = c; scale = (40000 << 12) / c; }
 	while ((int)(t - m.pwm_at) >= c) {
 		m.pwm_at += c; s16 out[2];
-		for (int i = 0; i < 2; i++) if (m.pulses[i]) { m.last[i] = m.pulse[i][m.first[i]++ & 15]; m.pulses[i]--; }
+		for (int i = 0; i < 2; i++) if (m.pulses[i]) { m.last[i] = m.pulse[i][m.first[i]++ & 31]; m.pulses[i]--; }
 		for (int i = 0; i < 2; i++) { int v = (int)((u32)(m.last[i] < c ? m.last[i] : c) * scale >> 12) - 20000; if (!m.last[i]) v = 0; out[i] = v > 20000 ? 20000 : v; }
 		int l = m.pwm_ctl & 3, r = m.pwm_ctl >> 2 & 3;            /* which side goes where */
 		if (pwm_count < PWM_MOST) { pwm_buf[pwm_count * 2] = l == 1 ? out[0] : l == 2 ? out[1] : 0; pwm_buf[pwm_count * 2 + 1] = r == 1 ? out[1] : r == 2 ? out[0] : 0; pwm_count++; }
@@ -351,7 +351,7 @@ void mars_runs(int y, u8 *line) {
 void mars_reset(void) {
 	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
-	memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
+	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
 		for (int i = 1; i < 64; i++) { u32 to = 0x880200 + (i - 1) * 6; page0[i * 2] = to >> 16; page0[i * 2 + 1] = to; }
@@ -391,5 +391,5 @@ void mars_state(State *s) {
 		if (load) { keep.hash = c->hash; keep.map = c->map; keep.cache = c->cache; keep.id = i; *c = keep; }
 	}
 	if (!load) return;
-	memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
+	mars_swaps++; memset(polls, 0, sizeof polls); pwm_count = 0; picture.overlay = mars_on; sh2_flush(); map_frame(); if (m.adapter & 1) map_main();
 }
