@@ -13,10 +13,11 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 import numpy as np
-from assets import PakError, Loader, bent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
+from assets import PakError, Loader, bent, extent, level, material, matrices, movement, poses, skeletal_mesh, skeleton, sound, static_mesh, texture, whole
 from meadow import MOST as MOST_PLACES, meadow, portrait  # noqa: E402
 from colours import cut, by_name, look, screen
 import baked
+from photo import FAR, Rebuilt, Thing, corners_of, size_of
 from relief import worked_in
 from share import ROOM, loss, shared
 from shrink import islands, shrunk, visible
@@ -85,6 +86,8 @@ def squeezed(sizes: list, form: int) -> bytes:
 def picture(px: np.ndarray, most: int, form: int, squeeze=False) -> tuple[int, bytes]:
     """All sizes from 1 up, as the PVR wants them: the first point sits at byte 6."""
     from PIL import Image
+    if not form and px.shape[2] == 4:           # what is not see-through often has something else there, and resizing would weigh the colours with it
+        px = np.ascontiguousarray(px[..., :3])
     size = 8
     while size < most and size < max(px.shape[:2]):
         size *= 2
@@ -470,10 +473,10 @@ def ground_of(data: bytes):
     """From a finished file: the heights (rows of y), where they begin, how wide one is, and the start"""
     try:
         magic, ntex, nmat, nmesh, nplaced, nfig, nsound, _, wide, high, x0, y0, cell = struct.unpack_from("<4s9I3f", data)
-        if magic != b"PRS7":
+        if magic != b"PRS8":
             raise PakError("not a file of convert.py, or of an older one")
         start = np.frombuffer(data, "<f4", 12, 52 + 24).reshape(3, 4)[:, 3]
-        at = 52 + 24 + 48 + 12 * ntex + 4 * nsound + 8 * nmat
+        at = 52 + 24 + 48 + 12 + 12 * ntex + 4 * nsound + 8 * nmat
 
         def num():
             nonlocal at
@@ -553,6 +556,8 @@ class Scene:
         self.pieces, self.bones_of, self.clips = {}, [], {}
         self.music, self.tunes = {}, []         # long sounds as files; of each sound: seconds here, seconds in the original, its file or ""
         self.levels, self.suns, self.begins, self.fields = [], [], [0], [0]      # of each level: its file and place, its light, where its things and its meadows begin
+        self.extents, self.photos, self.heard, self.triangles = {}, False, None, 0       # heard: told how much of the rebuilding is done, 0 to 1
+        self.haze = 3500.0, 9000.0, 9000.0      # where it begins, where nothing else is left, and how far anything is drawn
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
     def note(self, s):
@@ -618,6 +623,8 @@ class Scene:
             d = same(dark)[..., 0] if dark else None
         except PakError as e:
             self.note(f"bumps of {(bumps or dark)[1]}: {e}")
+        if d is not None and d.mean() < .35:    # all of it dark: then it holds something else
+            d = None
         return worked_in(np.asarray(px), n, d)
 
     def finish(self):
@@ -685,6 +692,8 @@ class Scene:
                         blend = "opaque" if px is None else blend
                         tex = -1 if px is None else self.painted(("cut", *m.texture), px, "masked", size)
                     tex, colour, flags = self.texture(m.texture, blend, size, m.bumps, m.dark) if tex < 0 else tex, 0xFFFFFF, 0
+                if tex >= 0 and self.covers(m):
+                    tex = -1
                 if m.colour:
                     c = [int(255 * min(1, max(0, v)) ** (1 / 2.2)) for v in m.colour]
                     colour, flags = c[0] << 16 | c[1] << 8 | c[2], 0
@@ -703,10 +712,25 @@ class Scene:
                             c = screen(np.array(guess))
                             colour = int(c[0]) << 16 | int(c[1]) << 8 | int(c[2])
                         self.note(f"material {ref[1]}: its colour is calculated and not in the data, {'guessed by its name' if guess else 'grey instead'}")
+            if self.photos and tex < 0 and blend == "alpha" and ref and "glass" in ref[1].lower():         # from outside, by day, glass is a dark mirror
+                blend, colour, flags = "opaque", 0x2A323A, 0
             flags |= (UNLIT if m and m.unlit else 0) | (BOTH if not m or m.both else 0) | {"masked": MASKED, "alpha": ALPHA, "add": ADD}.get(blend, 0)
             data = P("<hHI", tex, flags, colour)
             self.materials[ref] = next((v for v in self.materials.values() if v[1] == data), (len({v[0] for v in self.materials.values()}), data))
         return self.materials[ref][0]
+
+    def covers(self, m):
+        """Sorts out what the colour of a material with a picture is for. True if it is all there is to see"""
+        if m.colour and max(m.colour) < .004:   # black over a picture would leave nothing of it: this is something that is added
+            m.colour = None
+        return bool(m.colour) and max(m.colour) > .02 and self.darkness(m.texture) < .006         # paint, and the picture only says where there is none
+
+    def darkness(self, ref):
+        """How bright a texture is in the middle, as light"""
+        try:
+            return float(((np.asarray(texture(self.loader, *ref).image(64))[..., :3] / 255.0) ** 2.2).mean())
+        except PakError:
+            return 1.0
 
     def painted(self, ref, px, blend, size=0, bumps=None, dark=None):
         """A picture made here as a texture"""
@@ -804,12 +828,12 @@ class Scene:
             self.meshes[key] = same or (len({id(v) for v in self.meshes.values()}), *self.surface(fit), fit)
         return self.meshes[key]
 
-    def stand(self, ref, levels, matrix, materials, across, whole_=False, lit=None):
+    def stand(self, ref, levels, matrix, materials, across, whole_=False, lit=None, flat=False):
         """Puts a model somewhere and gives back the version for near. across: how large it is there. whole_: only the first piece says how far it is seen"""
         # far away a thing needs few triangles, and small things are not seen at all
         m, most = levels[0], int(min(self.most, 30 * 2 ** (np.ceil(2 * np.log2(max(across * .8 / 30, 1))) / 2)))      # in steps, so that many places share one version
         seen, far = across * 18 + 800, across * 1.5 + 300
-        a = self.mesh(ref, levels, most)
+        a = self.mesh(ref, levels, most if not flat else 10 ** 6)
         n = sum(len(x) for _, x in a[3].parts)
         lit = self.shone(ref, m, lit, matrix)
         if lit:
@@ -822,6 +846,11 @@ class Scene:
                 self.worn += [(n, area * 30, wide) for n, (area, wide) in zip(out, spans(x[3]))]
             return out
         scale = float(np.linalg.norm(matrix[:3, :3], axis=0).max())
+        if flat:                                # has only what it needs, from everywhere
+            self.glow(lit, a, a, a)
+            use = uses(a)
+            self.placed.append((a[0], a[0], a[0], 1e5, seen, matrix, use, use, use))
+            return a[3]
         if across > 1800 and n > 120 and scale > 0:
             wide = 1100 / 2 ** (np.round(2 * np.log2(scale)) / 2)
             if (ref, most, wide) not in self.pieces:
@@ -904,7 +933,9 @@ class Scene:
             return seen
         flat, full = (lambda c: np.array(c, np.float32).reshape(1, 1, 3)), np.ones((1, 1, 1), np.float32)
         q = self.looks(ref)
-        if q and q.texture and q.texture[0]:
+        if q and q.blend == "alpha" and "glass" in ref[1].lower() and not (q.texture and q.texture[0]):
+            return flat((.035, .045, .06)), full
+        if q and q.texture and q.texture[0] and not self.covers(q):
             try:
                 px = self.stencil(q.texture) if q.blend == "masked" and self.solid(q.texture) else None
                 px = np.asarray(px if px is not None else texture(self.loader, *q.texture).image(256)).astype(np.float32) / 255
@@ -946,9 +977,24 @@ class Scene:
             self.note(f"{actor}: {len(at)} of {mesh[1]} as pictures" + (f", {share:.0%} of them" if share < 1 else ""))
         return [t for t in things if (t.actor, t.mesh, t.level) not in fields], Counter({k: n for k, n in many.items() if k not in fields})
 
-    def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0):
+    def reaches(self, t, centre, radius):
+        """Whether a thing is in the part that is wanted, or large enough to be seen from there. Told without reading all of it"""
+        if t.mesh not in self.extents:
+            try:
+                self.extents[t.mesh] = extent(self.loader, *t.mesh)
+            except PakError:
+                self.extents[t.mesh] = None
+            self.loader.packages.pop(t.mesh[0], None)       # read again if it is wanted: all of them together are too much
+        e = self.extents[t.mesh]
+        if e is None:
+            return True
+        low, high = corners_of(e, t.matrix)
+        away = np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0)) - radius
+        return away <= 0 or away < 12000 and (high - low)[2] > max(250, away * .03) or away < FAR and (high - low)[2] > max(300, away * .035) and max((high - low)[:2]) > 700
+
+    def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0, photos=False, limit=0):
         """centre, radius: only what stands there. The middle for walking is the start of the game or the centre. leave: names of actors that are added in another way. copies: at most so many of each kind of grass and the like"""
-        near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + 8000
+        near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + (FAR if photos else 8000)
         things, extra = level(self.loader, path, near)
         for s, n in Counter(re.sub(r"_?N?\d+(_\d+)*(?=:)", "", s) for s in extra["left out"]).items():
             self.note(f"left out: {s}" + (f" ({n} times)" if n > 1 else ""))
@@ -963,7 +1009,7 @@ class Scene:
         if centre is not None:
             self.lamps.sort(key=lambda x: np.linalg.norm(x[0][:2] - centre[:2]))
         self.lamps = self.lamps[:400]
-        known, solid = {}, []
+        known, solid, found = {}, [], []
         if copies:
             many = Counter((t.actor, t.mesh, t.level) for t in things if t.mesh)
             taken = Counter()
@@ -983,11 +1029,15 @@ class Scene:
             if t.actor in leave or (t.level, t.actor) in leave:
                 continue
             try:
+                if photos and radius and t.mesh and not t.bend and not self.reaches(t, centre, radius):
+                    continue
                 if t.ground is not None:
                     levels, ref = [t.ground], ("ground", id(t))
                 elif t.mesh not in known:
                     known[t.mesh] = levels = static_mesh(self.loader, *t.mesh)
                     ref = t.mesh
+                    if photos:
+                        self.loader.packages.pop(t.mesh[0], None)
                 else:
                     levels, ref = known[t.mesh], t.mesh
                 if t.bend:
@@ -995,18 +1045,27 @@ class Scene:
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
                 continue
-            m = levels[0]
-            if not len(m.points):
+            if not len(levels[0].points):
                 continue
-            corners = np.array([[x, y, z, 1] for x in (m.points[:, 0].min(), m.points[:, 0].max()) for y in (m.points[:, 1].min(), m.points[:, 1].max()) for z in (m.points[:, 2].min(), m.points[:, 2].max())]) @ t.matrix[:3].T
-            low, high = corners.min(0), corners.max(0)
-            across = float(np.linalg.norm(high - low))
-            if radius:
-                off = np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0))
-                if off > radius:
-                    continue
+            low, high = corners_of(levels[0], t.matrix)
+            if radius and np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0)) > radius + (FAR if photos else 0):
+                continue
+            found.append(Thing(t, levels, ref, low, high))
+            self.triangles += size_of(levels[0])
+            if limit and self.triangles > limit:            # known already: this way it will not do
+                return
+        if radius and photos:
+            self.haze = 6000.0, 110000.0, FAR * 1.2
+            self.photos = True
+            self.room += 630_000                # fewer triangles are seen at once, the console keeps less room for them
+            maker = Rebuilt(self, found, centre, radius)
+            found = maker.run()
+            solid += maker.solid
+            del maker
+        for x in found:
+            t = x.t
             try:
-                solid.append((self.stand(ref, levels, t.matrix, t.materials, across, lit=t.lit), t.matrix))
+                solid.append((self.stand(x.ref, x.levels, t.matrix, t.materials, float(np.linalg.norm(x.high - x.low)), lit=t.lit, flat=x.kind == "ground"), t.matrix))
             except PakError as e:
                 self.note(f"left out: {t.actor}: {e}")
         if radius:
@@ -1101,15 +1160,30 @@ class Scene:
         self.sounds.append((rate, adpcm(np.append(v, np.zeros(-len(v) % 64)))))
 
     # ---------------------------------------------------------------- file
+    def lighter(self, which) -> None:
+        """Takes the finest version away from everything, or only from houses made out of pictures, and what nobody needs then"""
+        kinds = {v[0]: k for k, v in self.meshes.items()}
+        for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
+            k = kinds[near]
+            house = k[0] == "photo" and k[1][0] not in ("tree", "shadow", "car")
+            if near != far and (house if which == "houses" else k[0] != "photo"):
+                self.placed[i] = far, far, least, when, seen, matrix, use[1], use[1], use[2]
+                if i in self.lights:
+                    light, out = self.lights[i]
+                    self.lights[i] = light, [out[1], out[1], out[2]]
+        new = {n: i for i, n in enumerate(sorted({n for x in self.placed for n in x[:3]}))}
+        self.placed = [(*(new[n] for n in x[:3]), *x[3:]) for x in self.placed]
+        self.meshes = {k: (new[v[0]], *v[1:]) for k, v in self.meshes.items() if v[0] in new}
+
     def write(self, most=0) -> bytes:
         """The whole file, or nothing if more than this would have to be in memory"""
         there = [t for t in self.textures.values() if t]
         meshes = sorted({v[0]: v[1] for v in self.meshes.values()}.items())
         looks = sorted({v for v in self.materials.values()})
         plan, low, cell = self.grid if self.grid else (np.zeros((0, 0), "<i2"), (0, 0), 1)
-        head = P("<4s9I3f", b"PRS7", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
+        head = P("<4s9I3f", b"PRS8", len(there), len(looks), len(meshes), len(self.placed), len(self.figures), len(self.sounds), len(self.lamps), plan.shape[1], plan.shape[0], low[0], low[1], cell)
         d = np.array(self.light[0], float)
-        head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes()
+        head += P("<fff", *(d / np.linalg.norm(d))) + P("<fff", *self.light[1]) + self.start[:3].astype("<f4").tobytes() + P("<3f", *self.haze)
         body = b"".join(m for _, m in looks) + b"".join(d for _, d in meshes)
         body = [body]
         norm = baked.usual([(area, *v[0][:2]) for area, v in self.lights.values()]) if self.lights else 1

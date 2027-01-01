@@ -159,6 +159,12 @@ nur, wenn die Lizenz des Spiels es erlaubt.
   Spielen kostet das nichts. Die Richtung des Lichts ist darin fest
 - **Festes Licht:** Bringt ein Level Lichtkarten mit (bis 4.14 im Level, später in `NAME_BuiltData`), gibt `convert/baked.py` jedem Eckpunkt elf
   Stufen Helligkeit mit, auch den Schatten der Sonne. Große Flächen bekommen dafür mehr Punkte. Tageszeit und Lampen kommen im Spiel dazu
+- **Nachbau aus Bildern:** Mit `--photos` rechnet `convert/photo.py` Level um, die für die Konsole viel zu fein sind, zum Beispiel CARLA Town10HD
+  mit 4,7 Millionen Dreiecken in einem Ausschnitt. Häuser und Autos werden mit ihren eigenen Texturen und dem Licht des Levels von allen Seiten
+  abgebildet, die Bilder kommen auf einfache Körper. Baumkronen bestehen aus Büscheln ihrer eigenen Zweige. Der Boden bekommt Sonne, Schatten,
+  Flecken und Schachtdeckel eingerechnet, Häuser sieht man bis 600 m weit. Der Disc Creator nimmt den Weg von selbst, sobald ein Ausschnitt über
+  1,5 Millionen Dreiecke hat. Das dauerte für Town10HD auf vier Kernen knapp 7 Minuten und brauchte kurz bis zu 9 GB Arbeitsspeicher.
+  In Flycast läuft es dann mit 13 Personen mit 28 bis 48 Bildern pro Sekunde. Das eingerechnete Licht wandert nicht mit der Sonne
 - **Modelle:** alle Detailstufen, genommen wird die erste mit höchstens `--triangles` Dreiecken
 - **Figuren:** Punkte mit bis zu vier Knochen, Skelett, Bewegungen mit Zwischenbildern
 - **Töne:** OGG, wird zu ADPCM mit einem Kanal, höchstens 65472 Werte lang (3 Sekunden bei 22050 Hz)
@@ -173,7 +179,7 @@ Grenzen:
 - **Materialien:** Berechnete Farben sind in Shader übersetzt und stehen nicht in den Daten. Solche Flächen werden grau und gemeldet.
   `--instead MATERIAL=RRGGBB` oder `--instead MATERIAL=TEXTUR` ersetzt sie von Hand
 - **Versionen:** Gelesen wurden ein ganzes Spiel mit 4.12, die Fahrsimulatoren [CARLA](https://github.com/carla-simulator/carla) 0.9.5 (4.21),
-  0.9.9.4 (4.24) und Teile von 0.9.12 (4.26) und [AirSim](https://github.com/microsoft/AirSim) 1.5.0 (4.25) und 1.8.1 (4.27). Level mit Figuren
+  0.9.9.4 (4.24) und 0.9.12 (4.26) und [AirSim](https://github.com/microsoft/AirSim) 1.5.0 (4.25) und 1.8.1 (4.27). Level mit Figuren
   aus 4.24, 4.26 und 4.27 laufen im Emulator; bei 4.25 gab es keine Figur im Spiel, dort ist nur das Lesen geprüft. Die Kurzform für Werte
   ohne Namen („unversioned properties“, in 4.25 bis 4.27 wählbar) geht nicht und wird gemeldet
 - **Landschaften:** Mehrere Schichten werden zu einer, meistens Gras

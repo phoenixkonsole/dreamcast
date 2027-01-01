@@ -7,6 +7,7 @@ agree in several places, otherwise the thing is refused with a reason. Tested wi
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -316,6 +317,16 @@ def static_mesh(loader, path, name=None) -> list[Mesh]:
     if not out:
         raise PakError(f"{path}: no points found")
     return [m for m, _ in out]
+
+
+def extent(loader, path, name=None):
+    """The lowest and the highest corner of a model without reading its points, or None if it does not say"""
+    v = Asset(loader, path, name, ("StaticMesh",)).values.get("ExtendedBounds")
+    try:
+        o, e = v.f["Origin"].f, v.f["BoxExtent"].f
+        return np.array([o[k] - e[k] for k in "XYZ"]), np.array([o[k] + e[k] for k in "XYZ"])
+    except (AttributeError, KeyError, TypeError):
+        return None
 
 
 def _ref_of(a, o):
@@ -888,6 +899,7 @@ class Material:
     bumps: tuple | None = None                  # textures that say how the surface lies
     dark: tuple | None = None                   # and where light does not get, in red
     known: bool = True                          # False: colour or texture were calculated and are not in the data
+    rate: int = -5                              # how sure it is that the texture is the one with the colours
 
 
 def material(loader, path, name, deep=0) -> Material:
@@ -911,14 +923,18 @@ def material(loader, path, name, deep=0) -> Material:
             if _parameter(s).lower().startswith(("weightmap", "heightmap")):
                 continue
             label, t = _parameter(s), _ref_of(a, s.f.get("ParameterValue"))
-            if t and _shows_colours(loader, t) and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
-                out.texture, out.known = t, True
+            if t and _shows_colours(loader, t) and (rate := _rate(label + " " + t[1])) >= (max(out.rate, _rate(out.texture[1])) if out.texture else -5):
+                out.texture, out.known, out.rate = t, True, rate
             if t and (k := _side(label, t[1])):
                 setattr(out, k, t)
         for s in v.get("VectorParameterValues", []):
             c = s.f.get("ParameterValue")
-            if isinstance(c, Struct) and any(w in _parameter(s).lower() for w in ("color", "colour", "tint", "diffuse", "albedo")):
+            if isinstance(c, Struct) and any(w in _parameter(s).lower() for w in ("color", "colour", "tint", "diffuse", "albedo")) and not _shines(loader, v, _parameter(s), out.texture):
                 out.colour, out.known = tuple(c.f[k] for k in "RGB"), True
+                if any(w in _parameter(s).lower() for w in ("lane", "marking", "paint")):          # covers what is below it
+                    out.texture = out.bumps = out.dark = None
+        if "interior" in name.lower() and (not out.texture or _rate(out.texture[1]) < 0):           # a room that is not there: by day a dark window
+            out.texture, out.colour, out.known = None, (.035, .045, .06), True
     else:
         found = [(a.path_of(-i), imp.name) for i, imp in enumerate(p.imports, 1) if imp.kind == "Texture2D"]
         for k in ("bumps", "dark"):
@@ -945,6 +961,67 @@ def material(loader, path, name, deep=0) -> Material:
     return out
 
 
+def sticker(loader, path, name, deep=0) -> dict:
+    """What is stuck onto the ground or a wall: its picture, the picture of what is covered, and its colour. {} if it has none"""
+    if not path or deep > 8:
+        return {}
+    a = Asset(loader, path, name)
+    up = _ref_of(a, a.values.get("Parent"))
+    out = sticker(loader, *up, deep + 1) if up else {}
+    for s in a.values.get("TextureParameterValues", []):
+        label, t = _parameter(s).lower(), _ref_of(a, s.f.get("ParameterValue"))
+        if not t or not t[0]:
+            continue
+        if any(w in label for w in ("alpha", "opacity", "mask")):
+            out["cover"] = t
+        elif not any(w in label for w in ("normal", "orm", "rough", "ao", "height")) and _rate(t[1]) >= 0:
+            out["texture"] = t
+    for s in a.values.get("VectorParameterValues", []):
+        c = s.f.get("ParameterValue")
+        if isinstance(c, Struct) and any(w in _parameter(s).lower() for w in ("color", "colour", "tint", "dif", "albedo")):
+            out["colour"] = tuple(c.f[k] for k in "RGB")
+    if "texture" not in out:
+        m = material(loader, path, name)
+        if m.texture:
+            out["texture"] = m.texture
+    return out
+
+
+def stickers(loader, levels, near) -> list[tuple]:
+    """(where it is, as a matrix whose sides are half the size; what it is, as for sticker). levels as level() gives them"""
+    out = []
+    for path, at, _ in levels:
+        l, t = loader.load(path), Things(loader)
+        for i in range(1, len(l.package.exports) + 1):
+            if l.kind(i) != "DecalComponent":
+                continue
+            try:
+                m, v = at @ t.matrix(path, i), t.values(path, i)
+                ref = t.ref(v.get("DecalMaterial"))
+            except PakError:
+                continue
+            if ref and ref[0] and near(m):
+                d = (v.get("DecalSize") or (None,))[0]
+                m = m.copy()
+                m[:3, :3] *= [d.f[k] for k in "XYZ"] if isinstance(d, Struct) else (128, 256, 256)
+                out.append((m, ref))
+    return out
+
+
+def _shines(loader, v, label: str, t) -> bool:
+    """Whether a colour is that of a light in the surface: it says so, or the surface has a light and a picture that is coloured already"""
+    if any(w in label.lower() for w in ("emissi", "sway", "wind", "microtint", "sscolor", "subsurface")):        # or it is no colour of the surface at all
+        return True
+    if not t or label.lower() not in ("color", "colour") or not any("emissi" in _parameter(s).lower() for k in ("TextureParameterValues", "ScalarParameterValues") for s in v.get(k, [])):
+        return False
+    if any("emissi" in _parameter(s).lower() for s in v.get("TextureParameterValues", [])) and any("emissi" in _parameter(s).lower() for s in v.get("ScalarParameterValues", [])):
+        return True
+    try:
+        return float(np.ptp(texture(loader, *t).image(64)[..., :3].reshape(-1, 3).mean(0))) > 8
+    except PakError:
+        return False
+
+
 def _shows_colours(loader, t) -> bool:
     """The texture says itself what it is for: bumps and masks are packed in another way than colours."""
     known = loader.__dict__.setdefault("colours", {})
@@ -961,7 +1038,7 @@ def _shows_colours(loader, t) -> bool:
 def _side(label: str, name: str) -> str:
     """bumps, dark or nothing: what else a texture says about a surface. Not what is repeated finer or wider than its colours"""
     a, n = label.lower(), name.lower()
-    if any(w in a + " " + n for w in ("detail", "macro", "noise", "_det", "water", "wave", "blend", "default", "flat", "weightmap", "heightmap", "tile", "micro")):
+    if any(w in a + " " + n for w in ("detail", "macro", "noise", "_det", "water", "wave", "blend", "default", "flat", "weightmap", "heightmap", "tile", "micro", "ripple", "puddle", "rain", "snow")):
         return ""
     if n.endswith(("_n", "_nrm", "_norm", "_normal", "_nm", "_normals")) or "normal" in n or a in ("normal", "normalmap", "normal map"):
         return "bumps"
@@ -988,12 +1065,16 @@ def _earth(name: str) -> int:
 
 def _rate(name: str) -> int:
     """How likely this is the picture of the surface and not its bumps or shine."""
-    n = name.lower()
+    n = re.sub(r"_v\d+$", "", name.lower().removesuffix("_opt"))
     if n.startswith("default"):                 # of the engine, for what has none
         return 0
+    if any(w in n for w in ("emissive", "emission", "cubemap", "cuebemap")):       # what shines at night, or what is mirrored
+        return -2
+    if any(w in n for w in ("fiber", "fibre", "weave")) or re.search(r"micro(?!ph|wa|sc|so)", n):       # the threads of a cloth or the pores of a skin, seen from a finger's width away
+        return -1
     if any(w in n for w in ("basecolor", "base_color", "base color", "diffuse", "albedo")):    # says so itself, whatever the thing is called: Metal_Barrel_BaseColor
         return 2
-    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump", "metal")) or any(w in n for w in ("normal", "rough", "metallic", "metalness", "mask", "height", "occlusion", "specular", "noise", "cube")):
+    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_orc", "_id", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump", "metal")) or any(w in n for w in ("normal", "rough", "metallic", "metalness", "mask", "height", "occlusion", "specular", "noise", "cube")):
         return -1
     return 2 if n.endswith(("_d", "_diff", "_bc", "_c", "_albedo", "_a")) or any(w in n for w in ("color", "colour")) else 1
 
