@@ -11,6 +11,11 @@ Vdp vdp; Picture picture;
 #define HILITE (R(12) & 8)
 #define DOUBLE ((R(12) & 6) == 6)
 
+/* A line is left as it is when nothing has changed since it was drawn: `touch` goes on with every change of the memory or a register */
+static u32 touch = 1, seen_at[240]; static u8 seen[240];
+#ifndef REDRAW
+#define REDRAW 0                                 /* 1: every line is drawn every time */
+#endif
 static void nothing(void);
 void vdp_reset(void) { memset(&vdp, 0, sizeof vdp); nothing(); vdp.status = 0x3400; vdp.lines = 224; vdp.total = md.pal ? 313 : 262; R(15) = 2; }
 
@@ -29,13 +34,13 @@ static inline u32 sat_base(void) { return (R(5) & (H40 ? 0x7E : 0x7F)) << 9; }
  * are put together the low four bits tell whether there is something at all. `dots` has the whole memory in this form. */
 static u32 dots[0x8000] __attribute__((aligned(32))); static u16 ex[256];      /* two pixels */
 static void tables(void) { for (int i = 0; i < 256; i++) ex[i] = i >> 4 | (i & 15) << 8; }
-static void nothing(void) { tables(); memset(dots, 0, sizeof dots); }
+static void nothing(void) { touch++; tables(); memset(dots, 0, sizeof dots); }
 static inline u32 dots_of(u32 w) { return ex[w >> 8] | ex[w & 255] << 16; }
 static inline u32 turned(u32 v) { return __builtin_bswap32(v); }
 static inline void vram_word(u32 a, u32 v) {          /* a: address of a word */
-	a &= 0xFFFF; vdp.vram[a >> 1] = v; dots[a >> 1] = dots_of(v & 0xFFFF);
-	u32 s = (a & 0xFFFE) - sat_base();
-	if (s < 640) { vdp.sat[s >> 1] = v; vdp.sat_new = 1; }
+	a &= 0xFFFF; u32 s = (a & 0xFFFE) - sat_base();
+	if (s < 640 && vdp.sat[s >> 1] != (u16)v) { vdp.sat[s >> 1] = v; vdp.sat_new = 1; touch++; }
+	if (vdp.vram[a >> 1] != (u16)v) { vdp.vram[a >> 1] = v; dots[a >> 1] = dots_of(v & 0xFFFF); touch++; }
 }
 static inline void vram_byte(u32 a, u32 v) {
 	u16 w = vdp.vram[a >> 1 & 0x7FFF];
@@ -45,7 +50,7 @@ static void data_word(u32 v) {
 	switch (vdp.code & 15) {
 	case 1: vram_word(vdp.addr, vdp.addr & 1 ? (v >> 8 | v << 8) & 0xFFFF : v); break;
 	case 3: { u16 *p = vdp.cram + (vdp.addr >> 1 & 63); v &= 0xEEE; if (*p != v) { *p = v; vdp.change++; } break; }
-	case 5: vdp.vsram[vdp.addr >> 1 & 63] = v & 0x7FF; vdp.vs_new = 1; break;
+	case 5: { u16 *p = vdp.vsram + (vdp.addr >> 1 & 63); v &= 0x7FF; if (*p != v) { *p = v; vdp.vs_new = 1; touch++; } break; }
 	}
 	vdp.addr += R(15);
 }
@@ -59,7 +64,8 @@ static int words_in(const u8 *p, u32 src, int len) {
 	if (!p || (vdp.code & 15) != 1 || vdp.addr & 1 || R(15) != 2 || (src & 0xFFFF) + len * 2 > 0x10000 || vdp.addr + len * 2 > 0x10000 ||
 		(vdp.addr + len * 2 > sat_base() && vdp.addr < sat_base() + 640)) return 0;
 	const u16 *f = (u16 *)(p + (src & 0xFFFE)); u16 *t = vdp.vram + (vdp.addr >> 1); u32 *o = dots + (vdp.addr >> 1);
-	for (int i = 0; i < len; i++) { u32 w = f[i]; t[i] = w; o[i] = dots_of(w); }
+	u32 other = 0; for (int i = 0; i < len; i++) { u32 w = f[i]; other |= t[i] ^ w; t[i] = w; o[i] = dots_of(w); }
+	if (other) touch++;
 	vdp.addr += len * 2; return 1;
 }
 void vdp_words(u32 src, int len) { for (; len > 0; len--, src += 2) if (words_in(cpu_main.map[src >> 16 & 255].rd, src, len)) return; else vdp_write(0, m68k_read16(&cpu_main, src)); }
@@ -88,6 +94,8 @@ static void control(u32 v) {
 	if (!vdp.pending) {
 		if ((v & 0xC000) == 0x8000) {
 			int r = v >> 8 & 31; if (r > 23 || (r > 10 && !(R(1) & 4))) return;
+			static const u8 seen_bits[32] = { 0x20, 0x48, [2 ... 9] = 255, [11 ... 14] = 255, [16 ... 18] = 255 };      /* what matters for the picture */
+			if ((R(r) ^ v) & seen_bits[r]) touch++;
 			R(r) = v; vdp.code &= 0x3C;
 			if (r == 0 || r == 1) vdp_irq();
 			if (r == 7) vdp.change++; if (r == 5 || r == 12) vdp.sat_new = 1;
@@ -162,7 +170,8 @@ void vdp_write(u32 a, u32 v) {
 void vdp_begin(void) {
 	vdp.lines = R(1) & 8 && md.pal ? 240 : 224; vdp.odd ^= 1;
 	picture.sets = 0; picture.lines = vdp.lines; vdp.change++;
-	picture.drawn = !md.skip; vdp.sat_new = 1;
+	picture.drawn = !md.skip; vdp.sat_new = 1; if (DOUBLE || REDRAW) touch++;
+	static int overlay, lines; if (overlay != picture.overlay || lines != vdp.lines) { overlay = picture.overlay; lines = vdp.lines; touch++; }
 }
 static const u32 tone[8] = { 0, 0x10101010, 0x20202020, 0x30303030, 0x40404040, 0x50505050, 0x60606060, 0x70707070 };
 #define FULL(m) ((m) | ((m) - ((m) >> 7)))      /* bytes 80 become FF */
@@ -299,6 +308,22 @@ static void put_sprites(u32 *d, int words) {
 		o = d[i - 8]; m = SOME(v) & ~((o & ~v & 0x40404040) << 1); m = FULL(m); d[i - 8] = (v & m) | (o & ~m);
 	}
 }
+/* the bits of the status that come from the sprites of a line: a program may look at them, so they come also when it is not drawn */
+/* up to eight sprites that do not touch and fit into the line: there is nothing to tell, whatever they look like */
+static int apart(int line) {
+	if (vdp.sat_new) sort_sprites();
+	int n = in_line[line].n, all = 0; if (in_line[line].more || n > 8) return 0; if (n < 2) return 1;
+	const u16 *full = vdp.vram + (sat_base() >> 1); s16 at[8], to[8];
+	for (int i = 0; i < n; i++) {
+		int k = in_line[line].s[i], x = full[k * 4 + 3] & 0x1FF, w = ((vdp.sat[k * 4 + 1] >> 10 & 3) + 1) * 8; all += w; at[i] = x; to[i] = x + w;
+		for (int j = 0; j < i; j++) if (x < to[j] && at[j] < x + w) return 0;
+	}
+	return all <= (H40 ? 320 : 256);
+}
+static int sprites_seen(int line) {
+	int was = vdp.status & 0x60; vdp.status &= ~0x60; int any = sprites(line);
+	seen[line] = vdp.status & 0x60; seen_at[line] = touch; vdp.status |= was; return any;
+}
 static void colours(int line) {
 	static u32 last;
 	if (!picture.sets || last != vdp.change) {
@@ -309,9 +334,10 @@ static void colours(int line) {
 	picture.set[line] = picture.sets - 1;
 }
 void vdp_render(int line) {
-	if (md.skip || line >= 240) { if (R(1) & 0x40 && line < 240) { sprites(line); sprites_gone(); } return; }
+	if (md.skip || line >= 240) { if (R(1) & 0x40 && line < 240) { if (seen_at[line] == touch) vdp.status |= seen[line]; else if (!DOUBLE && apart(line)) { seen[line] = 0; seen_at[line] = touch; } else { sprites_seen(line); sprites_gone(); } } return; }
 	u32 *d = (u32 *)(picture.pix[line] + 16); int w = H40 ? 320 : 256, sh = HILITE, back = R(7) & 63, n = w >> 2; const u32 back4 = picture.overlay ? 0 : back * 0x01010101u;
-	colours(line); picture.wide[line] = H40 ? 1 : 0; picture.sh[line] = sh ? 1 : 0;
+	colours(line); if (picture.stamp[line] == touch) { if (R(1) & 0x40) vdp.status |= seen[line]; return; }
+	picture.stamp[line] = touch; picture.wide[line] = H40 ? 1 : 0; picture.sh[line] = sh ? 1 : 0;
 	if (!(R(1) & 0x40)) { for (int i = 0; i < n; i++) d[i] = back4; return; }
 	int cols = w >> 4, a0 = 0, a1 = cols, w0 = 0, w1 = 0;
 	int wv = R(18) & 31, wh = R(17) & 31, cell_y = line >> 3;
@@ -321,7 +347,7 @@ void vdp_render(int line) {
 	int at = plane(line, 1, 0, cols); if (sh) behind_sh(d, at, n, back4); else behind(d, at, n, back4);
 	if (a1 > a0) { at = plane(line, 0, a0, a1); if (sh) before_sh(d + a0 * 4, at + a0 * 16, (a1 - a0) * 4, a0 * 4); else before(d + a0 * 4, at + a0 * 16, (a1 - a0) * 4); }
 	if (w1 > w0) { window(line, w0, w1); if (sh) before_sh(d + w0 * 4, 16 + w0 * 16, (w1 - w0) * 4, w0 * 4); else before(d + w0 * 4, 16 + w0 * 16, (w1 - w0) * 4); }
-	int any = sprites(line);
+	int any = sprites_seen(line);
 	if (sh) {
 		for (int x = 0; x < n; x++) {
 			u32 q = sprite_line[x + 8], o = d[x], l = ~front[x] & 0x40404040, m;
@@ -345,5 +371,5 @@ void vdp_render(int line) {
 /* ---- saved states */
 void vdp_state(State *s) {
 	u32 change = vdp.change; STATE(s, vdp); if (s->mode != STATE_LOAD) return;
-	vdp.change = change + 1; vdp.vs_new = vdp.sat_new = 1; for (int i = 0; i < 0x8000; i++) dots[i] = dots_of(vdp.vram[i]);
+	touch++; vdp.change = change + 1; vdp.vs_new = vdp.sat_new = 1; for (int i = 0; i < 0x8000; i++) dots[i] = dots_of(vdp.vram[i]);
 }

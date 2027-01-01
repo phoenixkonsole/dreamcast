@@ -12,6 +12,7 @@ typedef struct {
 	u16 colour[256];
 } MarsPicture;
 extern MarsPicture mars_picture; extern int mars_on;
+extern u32 mars_swaps;                     /* how often the frame buffers changed places. The one that is shown cannot be written to */
 extern int mars_clock;                    /* 256: the SH-2 have all their cycles. Less where the machine is too slow: time goes on as it should, but they get less done in it */
 void mars_show(void);                     /* from the machine this runs on */
 void mars_runs(int y, u8 *line);          /* 320 points of a line in runs */

@@ -12,6 +12,7 @@ typedef struct {
 	u8 set[240], wide[240], sh[240];    /* wide: 320 instead of 256 pixels */
 	u16 colour[SETS][64];               /* as in the colour RAM */
 	int sets, lines, drawn, overlay;    /* overlay: colour 0 is transparent, the 32X lies behind it */
+	u32 stamp[240];                       /* the same number again: the line is still the same */
 } Picture;
 extern Picture picture;
 
