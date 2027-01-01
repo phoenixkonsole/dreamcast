@@ -259,7 +259,7 @@ int main(void) {
     for(;;) {
         uint32_t b = held(0);
         field++;
-        if((b >> 16) == 3 && b & CONT_START) { menu(); if(restart) { restart = 0; power_on(); } if(loading >= 0) { go_on_from(loading); loading = -1; } begun = fields_due(); made = 0; }
+        if((b >> 16) == 3 && b & CONT_START) { menu(); b = 0; if(restart) { restart = 0; power_on(); } if(loading >= 0) { go_on_from(loading); loading = -1; } begun = fields_due(); made = 0; }
         opera_pbus_reset(); press(b | scripted()); if((b = maple_enum_type(1, MAPLE_FUNC_CONTROLLER) != NULL)) press(held(1)); opera_pbus_pad();
         /* the lid: the 3DO notices too, and the next disc may be another one */
         int s = drive_state();
