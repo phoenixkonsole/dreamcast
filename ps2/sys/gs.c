@@ -107,7 +107,16 @@ static void tx_start(void) {
 	u64 b = reg[BITBLTBUF], t = reg[TRXPOS], r = reg[TRXREG]; u32 w = BITS(r, 0, 12), h = BITS(r, 32, 12), dir = reg[TRXDIR] & 3;
 	if (dir == 2) {
 		u32 sb = BITS(b, 0, 14), sw = BITS(b, 16, 6), db = BITS(b, 32, 14), dw = BITS(b, 48, 6), sx = BITS(t, 0, 11), sy = BITS(t, 16, 11), dx = BITS(t, 32, 11), dy = BITS(t, 48, 11), d = BITS(t, 59, 2); int sp = BITS(b, 24, 6), dp = BITS(b, 56, 6);
-		for (u32 i = 0; i < h; i++) for (u32 k = 0; k < w; k++) { u32 x = d & 2 ? w - 1 - k : k, y = d & 1 ? h - 1 - i : i; put_point(dp, db, dw, dx + x, dy + y, get_point(sp, sb, sw, sx + x, sy + y)); }
+		const Kind *ks = kind_of(sp), *kd = kind_of(dp);
+		if (sp == dp && ks->bits >= 8 && psm_bits(sp) == ks->bits && (!d || sb != db)) for (u32 i = 0; i < h; i++) {        /* pieces of blocks */
+			const u32 j = d & 1 ? h - 1 - i : i, m = (1 << ks->lx) - 1, n = (1 << ks->ly) - 1; u32 x = sx, X = dx, left = w, y = sy + j, Y = dy + j; const int b8 = ks->bits >> 3;
+			while (left) {
+				u32 c = m + 1 - (x & m), c2 = m + 1 - (X & m), to = block_at(kd, db, dw, X, Y); if (c > c2) c = c2; if (c > left) c = left;
+				u8 line[64]; memcpy(line, block(block_at(ks, sb, sw, x, y), ks->f) + ((y & n) << ks->lx | (x & m)) * b8, c * b8); u8 *q = block(to, kd->f) + ((Y & n) << kd->lx | (X & m)) * b8;
+				page_cpu[to >> 5] = 1; if (memcmp(q, line, c * b8)) { memcpy(q, line, c * b8); changed(to); } x += c; X += c; left -= c;
+			}
+		}
+		else for (u32 i = 0; i < h; i++) for (u32 k = 0; k < w; k++) { u32 x = d & 2 ? w - 1 - k : k, y = d & 1 ? h - 1 - i : i; put_point(dp, db, dw, dx + x, dy + y, get_point(sp, sb, sw, sx + x, sy + y)); }
 		tx.on = 0; tx.bp = db; tx.bw = dw; tx.psm = dp; tx.x0 = dx; tx.w = w; sent(dy, dy + h); return;
 	}
 	if (dir > 2) { tx.on = 0; return; }
