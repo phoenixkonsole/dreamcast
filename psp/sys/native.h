@@ -10,5 +10,7 @@ void native_copy(void), native_fill(void);            /* memcpy and memset, with
 void plat_copy(u32 to, u32 from, u32 n);             /* memcpy; the machine may want to know where things come from */
 int native_at(u32 at);                              /* N_ of a function, 0: it is none of them */
 int native_length(u32 at); u32 native_sum(u32 at, int n);
+/* quake.c */
+void quake_look(u32 from, u32 to); int quake_over(u32 at, float z);
 #endif
 #endif

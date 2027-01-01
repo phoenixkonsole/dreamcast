@@ -59,11 +59,12 @@ Corner *draw_room(int n) { if (n > 512) fatal("too many corners"); return room; 
 void draw_done(int n) { int k = now.list; for (int i = 0; i < n; i++) { if (ls[k].n == ls[k].room) { ls[k].room = ls[k].room * 2 + 1024; ls[k].i = realloc(ls[k].i, ls[k].room * sizeof(Item)); } ls[k].i[ls[k].n++] = (Item){ now, room[i], 0 }; if (graph) printf("  %.1f %.1f z %g uv %.3f %.3f %08x %08x%s\n", room[i].x, room[i].y, room[i].z, room[i].u, room[i].v, room[i].argb, room[i].more, room[i].flags == END ? " end" : ""); } if (n && room[n - 1].flags != END) fatal("strip without an end"); }
 int draw_texture(int old, int w, int h, int format, const void *s) {
 	int i = old; if (i < 0) { for (i = 0; i < 2048 && tx[i].used; i++) ; if (i == 2048) return -1; } struct Tx *t = &tx[i]; if (graph) printf("texture %d: %d x %d, form %d\n", i, w, h, format); free(t->px); free(t->ix); t->px = NULL; t->ix = NULL; t->w = w; t->h = h; t->format = format; t->used = 1;
-	if (format >= T_PAL4) { t->ix = malloc(w * h); for (int k = 0; k < w * h; k++) t->ix[k] = format == T_PAL8 ? ((u8 *)s)[k] : ((u8 *)s)[k / 2] >> (k & 1) * 4 & 15; return i; }
+	if (format >= T_PAL4) { t->ix = calloc(w, h); if (s) for (int k = 0; k < w * h; k++) t->ix[k] = format == T_PAL8 ? ((u8 *)s)[k] : ((u8 *)s)[k / 2] >> (k & 1) * 4 & 15; return i; }
 	t->px = malloc(w * h * 4); const u16 *p = s;
 	for (int k = 0; k < w * h; k++) { u32 c = p[k], r, g, b, a = 255; if (format == T_565) r = (c >> 11) * 255 / 31, g = (c >> 5 & 63) * 255 / 63, b = (c & 31) * 255 / 31; else if (format == T_1555) a = c >> 15 ? 255 : 0, r = (c >> 10 & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, b = (c & 31) * 255 / 31; else a = (c >> 12) * 17, r = (c >> 8 & 15) * 17, g = (c >> 4 & 15) * 17, b = (c & 15) * 17; t->px[k] = a << 24 | r << 16 | g << 8 | b; }
 	return i;
 }
+void draw_part(int t, int x, int y, int w, int h, const u8 *s) { for (int j = 0; j < h; j++) memcpy(tx[t].ix + (y + j) * tx[t].w + x, s + j * w, w); }
 void draw_free(int t) { if (t >= 0) tx[t].used = 0; }
 void draw_palette(int from, int n, const u32 *c) { memcpy(palette_ + from, c, n * 4); }
 void draw_fog(u32 c) { fogc = c; }

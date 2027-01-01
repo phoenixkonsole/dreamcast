@@ -275,6 +275,7 @@ int hle_find(u32 nid, const char *lib) {
 	for (int i = SYS_FIRST; i < calls; i++) if (table[i].nid == nid) return i;
 	if (calls == MOST_CALLS) return calls - 1; say("no function %08x of %s", nid, lib); table[calls].nid = nid; table[calls].name = "?"; return calls++;
 }
+int hle_own(void (*f)(void)) { for (int i = SYS_FIRST; i < calls; i++) if (table[i].f == f) return i; if (calls == MOST_CALLS) return 0; table[calls].f = f; table[calls].nid = 0; table[calls].name = "our own"; return calls++; }      /* for functions of the program that this machine does */
 int hle_trace;
 void hle_call(u32 n) {
 	stats.calls++; if (n < SYS_FIRST) { sys_special(n); hle_after(); return; } if (n >= (u32)calls) return;

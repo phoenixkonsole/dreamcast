@@ -18,6 +18,7 @@ void draw_look(const Look *l);
 Corner *draw_room(int n);                           /* never NULL. Strips, the last corner of each is an END */
 void draw_done(int n);
 int draw_texture(int old, int w, int h, int format, const void *s);      /* the slot, -1: no memory. Pixels in rows, T_PAL4 two to a byte, the left one low */
+void draw_part(int t, int x, int y, int w, int h, const u8 *s);      /* into a T_PAL8 (made with s = NULL), y and h are even */
 void draw_free(int t);
 void draw_palette(int from, int n, const u32 *argb); /* of 1024 entries; valid for the picture that is made now */
 void draw_fog(u32 argb);
@@ -30,5 +31,7 @@ int draw_frame(int old, const void *at, int width, int format);      /* the 480 
 int draw_overlay(int old, void *at, int width, int format, u32 key);      /* only those that are not key, which are set to key. -1: none */
 int plat_touched(u32 at);                           /* has the program used this part of the video memory itself? */
 int plat_written(u32 at, u32 n); void plat_clean(u32 at, u32 n);     /* and has it written there since plat_clean()? The MMU knows, nothing is read */
+/* for what is not drawn by the lists of the program, see quake.c: a picture begins; the colours that are set now */
+void ge_own_begin(void); void ge_colours(u32 *c);
 extern float view_sx, view_sy, view_ox, view_oy;    /* from the PSP's 480 x 272 to the screen */
 #endif

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include "psp.h"
 #include "draw.h"
+#include "native.h"
 #ifdef DREAMCAST
 #include <dc/matrix.h>
 #include <dc/fmath.h>
@@ -29,12 +30,12 @@ static u32 frame_no; static int changed, moved;      /* since the last look_set(
 #define TOP_FIRST 0.015625f
 #define TOP_LAST 1e10f
 #define STEP 1.000015f
-static struct { u32 addr; int any, shown, live; u32 when; } scene;
+static struct { u32 addr; int any, shown, live, own; u32 when; } scene;
 static float top, layer_s, layer_lo, layer_hi; static int layer;       /* layer: 1: 3D with depth since the depths were cleared; 2: flat ones, see below */
 static struct { float n, top; } heap[32]; static int heaps;        /* flat ones with depth: nearness and where they were put, both rising */
 static u32 fog_colour;
 static void depth_new(void) { layer = 0; heaps = 0; }
-static void picture_new(void) { changed = 1; scene.live = draw_begin(); scene.any = 0; top = TOP_FIRST; depth_new(); }
+static void picture_new(void) { changed = 1; scene.live = draw_begin(); scene.any = scene.own = 0; top = TOP_FIRST; depth_new(); }
 static float top_next(void) { top *= STEP; if (top > TOP_LAST) top = TOP_LAST; return top; }
 
 /* ---- pictures that were drawn and may be used as textures */
@@ -82,11 +83,14 @@ void ge_vblank(void) {
 }
 static void target_ready(void) {
 	u32 a = VRAM_BASE | (VAL(0x9C) & 0x1FFFF0);
-	if (scene.addr == a) return;
+	if (scene.addr == a) return; if (scene.own && !scene.addr) { scene.addr = a; scene.when = vcount; return; }
 	if (scene.any) scene_to_texture();
 	picture_new(); scene.addr = a; scene.when = vcount; struct Target *t = target_at(a);
 	if (t && t->fresh && a != shown_addr) { full(t->slot, t->w, t->h, L_OPAQUE); }
 }
+
+/* what comes before it is nearer than .125 to 1e3, see quake.c */
+void ge_own_begin(void) { if (scene.any) show(); picture_new(); scene.any = scene.own = 1; scene.addr = 0; top = 1e3f; draw_early = 1; }
 
 /* ---- textures */
 #define TEXTURES 512
@@ -101,10 +105,11 @@ static u32 c1555(u32 c) { u32 r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31; ret
 static u32 c4444(u32 c) { return ((c & 15) << 16 | (c & 0xF0) << 4 | (c >> 8 & 15) | (c >> 12) << 24) * 17; }
 static u32 clut_at(u32 i) { u32 f = VAL(0xC5), k; k = ((i >> (f >> 2 & 31)) & (f >> 8 & 255)) | (f >> 16 & 31) << 4; if ((f & 3) == 3) return c32(((u32 *)clut)[k & 255]); u16 c = ((u16 *)clut)[k & 511]; return (f & 3) == 0 ? c565(c) : (f & 3) == 1 ? c1555(c) : c4444(c); }
 static u32 clut_sum(int n) { static u32 no, form, sum[2]; u32 f = VAL(0xC5); int k = n > 16; if (no != clut_no || form != f) { no = clut_no; form = f; sum[0] = sum[1] = 0; } if (!sum[k]) { u32 h = f ^ 0x1234567; u32 from = (f >> 16 & 31) << 4, w = (f & 3) == 3 ? 4 : 2; u32 b = from * w, e = b + (f >> 2 & 31 ? 256u : (u32)n) * w; if (e > 1024) { e = 1024; if (b >= e) b = 0; } for (; b < e; b += 4) h = (h << 5 | h >> 27) * 33 + *(u32 *)(clut + b); sum[k] = h | 1; } return sum[k]; }
+void ge_colours(u32 *c) { for (int i = 0; i < 256; i++) c[i] = clut_at(i); }
 /* palettes: 64 places for 16 colours, four of these rows together make 256 */
 static struct { u32 sum, when; u8 opaque; } pal[64];
 static int palette(int n, int *opaque) {            /* the first of its 16 colours / 16, or -1: all are in use */
-	u32 h = clut_sum(n); int w = n / 16, best = -1;
+	u32 h = clut_sum(n); int w = n / 16, best = -1; if (scene.own) for (int i = 0; i < 48; i++) { pal[i].sum = 0; pal[i].when = frame_no + 1; }
 	for (int i = 0; i < 64; i += w) if (pal[i].sum == h + w) { for (int k = 0; k < w; k++) pal[i + k].when = frame_no + 1; *opaque = pal[i].opaque; return i; }
 	for (int i = 0; i < 64; i += w) { u32 m = 0; for (int k = 0; k < w; k++) if (pal[i + k].when > m) m = pal[i + k].when; if (m >= frame_no + 1) continue; if (n == 16 ? best < 0 || m < pal[best].when || (m == pal[best].when && i > best) : best < 0) best = i; }
 	if (best < 0) return -1; static u32 c[256]; u32 all = 0xFF000000; for (int i = 0; i < n; i++) { c[i] = clut_at(i); all &= c[i]; }
@@ -419,7 +424,7 @@ static void sprite(Corner *a, Corner *b) {          /* both already in the place
 }
 static u32 sides[2];                                /* cut off at the edges of the part that may be drawn on, when it is not the whole screen */
 static void clear_picture(int prim, u32 n) {        /* clear mode: colours and depths are set */
-	changed = 1;
+	changed = 1; if (scene.own) return;
 	u32 m = VAL(0xD3); Raw a, b; raw_get(&a, index_at(0)); raw_get(&b, index_at(n - 1)); float x0 = a.p[0], y0 = a.p[1], x1 = b.p[0], y1 = b.p[1]; for (u32 i = 0; i < n && i < 128; i++) { Raw r; raw_get(&r, index_at(i)); if (r.p[0] < x0) x0 = r.p[0]; if (r.p[0] > x1) x1 = r.p[0]; if (r.p[1] < y0) y0 = r.p[1]; if (r.p[1] > y1) y1 = r.p[1]; }
 	int all = x0 <= 0 && y0 <= 0 && x1 >= 479 && y1 >= 271 && !cut; (void)prim;
 	if (m & 0x100) {
@@ -555,6 +560,7 @@ static void prim(u32 v) {
 	sure = 0;
 	int kind = v >> 16 & 7; u32 n = v & 0xFFFF; if (!n || kind == 7) return; form_set(VAL(0x12)); if (!vf.p || !good(st.vaddr) || (vf.i && !good(st.iaddr))) return;
 	target_ready(); draw_early = scene.addr == recent[0] || scene.addr == recent[1] || scene.addr == recent[2] || scene.addr == recent[3]; if (!scene.live && scene.any && !(VAL(0xD3) & 1)) goto skip;
+	if (scene.own && kind == 6 && VAL(0x1E) & 1 && quake_over(VRAM_BASE | (VAL(0xA0) & 0x1FFFF0), top_next())) { show(); goto skip; }
 	if (VAL(0xD3) & 1) { static const u8 off[5] = { 0x1E, 0x21, 0x22, 0x23, 0xE8 }; u32 was[5]; for (int i = 0; i < 5; i++) { was[i] = CMD(off[i]); st.c[off[i]] = 0; }      /* no tests while it is cleared */
 		int ok = look_set(kind); for (int i = 0; i < 5; i++) st.c[off[i]] = was[i]; if (ok) clear_picture(kind, n); goto skip; }
 	if (!look_set(kind)) goto skip; scene.any = 1;

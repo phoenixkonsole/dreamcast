@@ -79,6 +79,7 @@ typedef struct { const char *name; void (*f)(void); u32 nid; } Call;
 extern const Call kernel_calls[], io_calls[], misc_calls[], sound_calls[], ge_calls[];
 void hle_init(void);
 int hle_find(u32 nid, const char *lib);             /* number for the syscall instruction */
+int hle_own(void (*f)(void));
 void hle_call(u32 n);                               /* the program counter is already where it goes on */
 #define OP_SYSCALL(n) ((n) << 6 | 12)
 enum { SYS_RETURN, SYS_THREAD_EXIT, SYS_FIRST };

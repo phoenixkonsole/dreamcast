@@ -59,7 +59,10 @@ static int slot_for(int old, int lw, int lh, int format, int flat) {
 	if (i >= 0) draw_free(i); if (!spares) return -1; pvr_ptr_t p = place(size); if (!p) return -1;
 	i = spare[--spares]; tex[i].p = p; tex[i].lw = lw; tex[i].lh = lh; tex[i].used = 1; tex[i].format = format; tex[i].flat = flat; tex[i].size = size; return i;
 }
-int draw_texture(int old, int w, int h, int format, const void *s) { int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16); return i; }
+int draw_texture(int old, int w, int h, int format, const void *s) { int i = slot_for(old, log2_(w), log2_(h), format, 0); if (i >= 0 && s) upload(tex[i].p, s, w, h, format == T_PAL4 ? 4 : format == T_PAL8 ? 8 : 16); return i; }
+void draw_part(int t, int x, int y, int w, int h, const u8 *s) {
+	volatile u16 *q = (volatile u16 *)tex[t].p; for (int j = 0; j < h; j += 2, s += w * 2) { u32 b = part[y + j] >> 1; for (int i = 0; i < w; i++) q[b | part[x + i]] = s[i] | s[i + w] << 8; } video_stats.texels += w * h;
+}
 void draw_free(int t) {
 	if (t < 0 || !tex[t].used) return; if (gones == TEXTURES * 2) collect(1);
 	gone[gones].p = tex[t].p; gone[gones].size = tex[t].size; gone[gones++].when = scene_no; tex[t].used = 0; spare[spares++] = t;
