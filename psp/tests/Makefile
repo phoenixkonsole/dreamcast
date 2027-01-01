@@ -1,5 +1,6 @@
 # The emulator on a PC, see host.c:                       make -C psp/tests
 # The same with the recompiler, under qemu-sh4:           make -C psp/tests sh4
+# The packer for pages that are put aside:                 make -C psp/tests words
 O := ../../build/psp
 CORE := native cpu kernel hle io loader ge quake sound_hle
 F := -DFONTS='"$(abspath ../../tools/gdicreator/resources/psp/FONT)"' -std=gnu11 -O2 -g -fno-strict-aliasing -Wall -Wno-misleading-indentation -Wno-unused-variable -Wno-parentheses -Wno-format-truncation -Wno-int-to-pointer-cast -MMD -MP
@@ -12,6 +13,10 @@ $(O)/pc/%.o: ../sys/%.c Makefile
 $(O)/pc/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(F) -c $< -o $@
+words: $(O)/words
+	$(O)/words
+$(O)/words: words.c ../sys/words.h
+	$(CC) -O2 -Wall -o $@ $<
 SH := $(addprefix $(O)/sh4/,$(addsuffix .o,$(CORE) jit jit_asm))
 sh4: $(O)/host-sh4 $(O)/jit-sh4
 $(O)/host-sh4: $(SH) $(O)/sh4/host.o

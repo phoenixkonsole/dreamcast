@@ -1,9 +1,11 @@
 /* The memory of the PSP. The MMU puts it at its own addresses, in pages of 64 KB. The PSP has 26 MB of it and the Dreamcast 16 in all: a page
  * gets its place when the program touches it for the first time, and when there is no more, the one that was not used for the longest time
- * has to go. What was read from a file and not changed since comes from the disc again, the rest waits in the free part of the memory of the
- * PowerVR. Programs load much that they do not look at again for minutes. (c) 2026 Pascal Papara. GPL v3 or later. */
+ * has to go. What was read from a file and not changed since comes from the disc again, the rest waits, packed, in the free part of the memory
+ * of the PowerVR, and when that is full in the one of the sound chip. Programs load much that they do not look at again for minutes. (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/sq.h>
+#include <dc/g2bus.h>
+#include <dc/sound/sound.h>
 #include <malloc.h>
 #include <string.h>
 #include <stdlib.h>
@@ -11,6 +13,7 @@
 #include "psp.h"
 #include "draw.h"
 #include "dc.h"
+#include "words.h"
 extern int german;
 #define T(en, de) (german ? de : en)
 
@@ -54,50 +57,80 @@ static int is_empty(const u32 *p) { for (const u32 *e = p + PAGE / 4; p < e; p +
 /* ---- pages that have to go. Each has up to two copies: a place in the memory of the PowerVR and a place in a file, both only as long as the
  * program does not write to it. A page with neither is empty. tlb.S notes which ones are used */
 #define FIRST (RAM_BASE >> 16)
-#define PAGES (RAM_SIZE >> 16)
+#define RAM_PAGES (RAM_SIZE >> 16)
+#define PAGES (RAM_PAGES + (VRAM_SIZE >> 16))         /* and those of the video memory of the PSP, which programs fill with textures */
+#define PG(i) ((i) < RAM_PAGES ? FIRST + (i) : (int)(VRAM_BASE >> 16) + (i) - RAM_PAGES)
+#define IX(p) ((p) >= FIRST ? (p) - FIRST : (p) - (int)(VRAM_BASE >> 16) + RAM_PAGES)        /* PAGES and more: another page */
 #define SLOTS 80
+#define PIECES 16                                   /* of a slot, 4 KB each: the copies take as many as they need, anywhere */
+#define PIECE 4096
 #define LEAVE (1200 << 10)                          /* of the video memory: for the textures of the next pictures */
+#define LEAVE_SOUND (600 << 10)                     /* of the memory of the sound chip: for the voices */
+#define SOUND(b) ((u32)slot[b] < 0xA4000000)
 #define NAMES 24
 #define OPEN 2
 u8 tlb_used[0x1000]; struct Pages pages_stats;
-static struct { s8 slot, file; u8 age; u32 at, when, sum; } pg[PAGES];
-static u8 *slot[SLOTS]; static s16 slot_of[SLOTS]; static int slots, slots_free;      /* -1: nothing is there */
+static struct { s16 slot; s8 file; u8 age, raw; u32 at, when, sum, stuck; } pg[PAGES];        /* slot: its first piece. raw: is not packed. stuck: there was no room for it */
+static u8 *slot[SLOTS]; static s16 owner[SLOTS * PIECES], after[SLOTS * PIECES]; static int slots, pieces_free;      /* owner -1: free, -2: there is no slot; after: the next piece of the page or -1 */
 static char *name_of[NAMES]; static int names; static struct { file_t f; int name; } open_[OPEN];
 static u32 turn; static int dirty_frames;
-int plat_touched(u32 at) { int p = page_of(at), i = p - FIRST; return p < 0 || tlb_table[p] || ((unsigned)i < PAGES && (pg[i].slot >= 0 || pg[i].file >= 0)); }
+int plat_touched(u32 at) { int p = page_of(at), i = IX(p); return p < 0 || tlb_table[p] || ((unsigned)i < PAGES && (pg[i].slot >= 0 || pg[i].file >= 0)); }
 #define FRAME(p) ((u8 *)((tlb_table[p] & 0x1FFF0000) | 0x80000000))
-static void slot_off(int i) { int s = pg[i].slot; if (s >= 0) { slot_of[s] = -1; slots_free++; pg[i].slot = -1; } }
-static void copies_off(int p) { int i = p - FIRST; if ((unsigned)i < PAGES) { slot_off(i); pg[i].file = -1; } }
-static void ages(void) { for (int i = 0; i < PAGES; i++) if (tlb_table[FIRST + i]) { if (tlb_used[FIRST + i]) pg[i].age = 0; else if (pg[i].age < 255) pg[i].age++; tlb_used[FIRST + i] = 0; } entries_off(-1); }
+static void slot_off(int i) { for (int s = pg[i].slot; s >= 0; s = after[s]) { owner[s] = -1; pieces_free++; } pg[i].slot = -1; }
+#define PLACE(s) ((u32 *)(slot[(s) / PIECES] + (s) % PIECES * PIECE))
+static void copies_off(int p) { int i = IX(p); if ((unsigned)i < PAGES) { slot_off(i); pg[i].file = -1; } }
+static void ages(void) { for (int i = 0; i < PAGES; i++) if (tlb_table[PG(i)]) { if (tlb_used[PG(i)]) pg[i].age = 0; else if (pg[i].age < 255) pg[i].age++; tlb_used[PG(i)] = 0; } entries_off(-1); }
 static void give(int p) { u8 *f = FRAME(p); tlb_table[p] = 0; frame[frames_free++] = f; }
 /* more places in the video memory. Also in the middle of an exception: nobody reaches for memory of the PSP while he is in pvr_mem_malloc */
-static void slots_more(void) { while (slots_free < 4 && slots < SLOTS && pvr_mem_available() > LEAVE + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; slot_of[slots] = -1; slots_free++; slot[slots++] = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); } }
-static int slot_get(void) {
-	if (slots_free) for (int s = 0; s < slots; s++) if (slot_of[s] < 0) return s;
-	int b = -1; for (int s = 0; s < slots; s++) { int i = slot_of[s]; if (tlb_table[FIRST + i] && (b < 0 || pg[i].when > pg[slot_of[b]].when)) b = s; }      /* copies of pages that are here */
-	if (b >= 0) slot_off(slot_of[b]); return b;
+static void slots_more(void) {
+	while (pieces_free < 4 * PIECES && slots < SLOTS && pvr_mem_available() > LEAVE + PAGE) { u8 *m = pvr_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(((u32)m & 0x00FFFFFF) | 0xA4000000); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
+	while (pieces_free < 2 * PIECES && slots < SLOTS && snd_mem_available() > LEAVE_SOUND + PAGE) { u32 m = snd_mem_malloc(PAGE); if (!m) break; int b = 0; while (slot[b]) b++; slot[b] = (u8 *)(0xA0800000 + m); for (int i = 0; i < PIECES; i++) owner[b * PIECES + i] = -1; slots++; pieces_free += PIECES; }
 }
-static void copy_out(volatile u32 *to, const u32 *from) { for (int i = 0; i < PAGE / 4; i += 8) { to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = from[3]; to[4] = from[4]; to[5] = from[5]; to[6] = from[6]; to[7] = from[7]; to += 8; from += 8; } }
+static void piece_write(int s, const u32 *from) { if (SOUND(s / PIECES)) { g2_write_block_32(from, (u32)PLACE(s), PIECE / 4); return; } volatile u32 *to = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
+static void piece_read(int s, u32 *to) { if (SOUND(s / PIECES)) { g2_read_block_32(to, (u32)PLACE(s), PIECE / 4); return; } const volatile u32 *from = PLACE(s); for (int k = 0; k < PIECE / 4; k++) to[k] = from[k]; }
+static int going, last_piece, search;
+/* copies of pages that are here: the one that was made or fetched last is needed least */
+static int spare_off(void) { int b = -1; for (int i = 0; i < PAGES; i++) if (i != going && pg[i].slot >= 0 && tlb_table[PG(i)] && (b < 0 || pg[i].when > pg[b].when)) b = i; if (b >= 0) slot_off(b); return b >= 0; }
+static u32 piece_buf[PIECE / 4] __attribute__((aligned(32)));
+static int piece_new(void) {
+	if (!pieces_free && !spare_off()) return 0; while (owner[search] != -1) if (++search == SLOTS * PIECES) search = 0;
+	owner[search] = going; after[search] = -1; pieces_free--; if (last_piece < 0) pg[going].slot = search; else after[last_piece] = search; last_piece = search; return 1;
+}
+static volatile u32 *piece_after(void) { if (last_piece >= 0) piece_write(last_piece, piece_buf); return piece_new() ? piece_buf : NULL; }
+static int copy_out(int i, const u32 *from) {       /* 0: there is no room. Then it has no copy */
+	slot_off(i); going = i; last_piece = -1; pg[i].raw = 0; if (words_pack(from, piece_after, 14)) { piece_write(last_piece, piece_buf); return 1; }
+	slot_off(i); last_piece = -1; pg[i].raw = 1; for (int k = 0; k < PIECES; k++, from += PIECE / 4) { if (!piece_new()) { slot_off(i); return 0; } piece_write(last_piece, from); } return 1;
+}
+static void piece_in(u32 *to) { piece_read(last_piece, to); last_piece = after[last_piece]; }
+static const u32 *piece_next(void) { piece_in(piece_buf); return piece_buf; }
+static void copy_in(int i, u32 *to) { last_piece = pg[i].slot; if (pg[i].raw) for (int k = 0; k < PIECES; k++, to += PIECE / 4) piece_in(to); else words_unpack(to, piece_next); }
 /* A page that is said to be as it came is looked at once more before it goes. On the SH-4 that would not be needed, but Flycast does not always
  * tell of the first write when the page was read before */
 static u32 sum_of(const u32 *p) { u32 a = 1, b = 0; for (const u32 *e = p + PAGE / 4; p < e; p += 4) { a += p[0]; b += a; a += p[1]; b += a; a += p[2]; b += a; a += p[3]; b += a; } return a ^ (b << 7 | b >> 25); }
 #ifdef CHECK_PAGES
-#define SUM_IN(i, f, how) do { if (pg[i].sum != sum_of((u32 *)(f))) dbgio_printf("PSP page %x is wrong: from %s, file %d at %lx\n", FIRST + (i), how, pg[i].file, (unsigned long)pg[i].at); } while (0)
+#define SUM_IN(i, f, how) do { if (pg[i].sum != sum_of((u32 *)(f))) dbgio_printf("PSP page %x is wrong: from %s, file %d at %lx\n", PG(i), how, pg[i].file, (unsigned long)pg[i].at); } while (0)
 #else
 #define SUM_IN(i, f, how) ((void)0)
 #endif
 static int page_goes(void) {                        /* the one that has not been used for the longest time. 0: none can */
 	static u32 last; int irq = irq_disable(), best = -1, most = -1; if (turn - last > 12) { last = turn; ages(); }
-	slots_more(); int room = slots_free; if (!room) for (int s = 0; s < slots && !room; s++) room = tlb_table[FIRST + slot_of[s]] != 0;
+	slots_more(); int room = pieces_free; for (int i = 0; i < PAGES && !room; i++) room = pg[i].slot >= 0 && tlb_table[PG(i)];
+again: best = most = -1;
 	for (int i = 0; i < PAGES; i++) {
-		int p = FIRST + i; if (!tlb_table[p] || turn - pg[i].when < 8) continue; int clean = !(tlb_table[p] & WRITTEN), cheap = clean && pg[i].slot >= 0, disc = clean && pg[i].file >= 0;
-		if (!cheap && !disc && !room) continue;
+		int p = PG(i); if (!tlb_table[p] || turn - pg[i].when < 8) continue; int clean = !(tlb_table[p] & WRITTEN), cheap = clean && pg[i].slot >= 0, disc = clean && pg[i].file >= 0;
+		if (!cheap && !disc && (!room || (pg[i].stuck && (int)(turn - pg[i].stuck) < 100))) continue;
 		u32 old = turn - pg[i].when; int score = (pg[i].age << 9) + (old > 511 ? 511 : old); if (!cheap && !room) score >>= 1;      /* the disc is slow */ if (score > most) { most = score; best = p; }
 	}
 	if (best >= 0) {
-		int i = best - FIRST, clean = !(tlb_table[best] & WRITTEN); u8 *f = FRAME(best); u32 sum = sum_of((u32 *)f);
-		if (clean && (pg[i].slot >= 0 || pg[i].file >= 0) && sum != pg[i].sum) { copies_off(best); clean = 0; if (!slots_free && !room) { tlb_table[best] |= WRITTEN; irq_restore(irq); return page_goes(); } } pg[i].sum = sum;
-		if (!clean && is_empty((u32 *)f)) copies_off(best); else if (!(clean && pg[i].slot >= 0)) { int s = -1; if ((slots_free || !(clean && pg[i].file >= 0)) && (s = slot_get()) >= 0) { copy_out((volatile u32 *)slot[s], (u32 *)f); slot_of[s] = i; slots_free--; pg[i].slot = s; pages_stats.out++; } else pages_stats.dropped++; }
+		int i = IX(best), clean = !(tlb_table[best] & WRITTEN); u8 *f = FRAME(best); u32 sum = sum_of((u32 *)f);
+		if (clean && (pg[i].slot >= 0 || pg[i].file >= 0) && sum != pg[i].sum) { copies_off(best); clean = 0; tlb_table[best] |= WRITTEN; } pg[i].sum = sum;
+		if (!clean && is_empty((u32 *)f)) copies_off(best);
+		else if (!(clean && pg[i].slot >= 0)) {
+			if (clean && pg[i].file >= 0 && pieces_free < PIECES) pages_stats.dropped++;
+			else if (copy_out(i, (u32 *)f)) { pg[i].stuck = 0; pages_stats.out++; }
+			else if (clean && pg[i].file >= 0) pages_stats.dropped++;
+			else { pg[i].stuck = turn | 1; goto again; }
+		}
 		give(best); entries_off(best);
 	}
 	irq_restore(irq); return best >= 0;
@@ -117,9 +150,18 @@ void pages_watch(int second) {
 }
 /* the textures need the place. 0: there is nothing to give */
 int pages_less(void) {
-	int irq = irq_disable(), b = -1; for (int s = 0; s < slots; s++) { int i = slot_of[s]; if (i < 0 || tlb_table[FIRST + i] || pg[i].file >= 0) { b = s; if (i < 0) break; } }
-	if (b >= 0) { int i = slot_of[b]; if (i >= 0) slot_off(i); void *m = slot[b]; slots--; slots_free--; if (b != slots) { slot[b] = slot[slots]; slot_of[b] = slot_of[slots]; if (slot_of[b] >= 0) pg[slot_of[b]].slot = b; } pvr_mem_free(m); }
-	irq_restore(irq); return b >= 0;
+	int irq = irq_disable(), best = -1, least = PIECES + 1;
+	for (int b = 0; b < SLOTS; b++) if (slot[b] && !SOUND(b)) { int n = 0; for (int k = b * PIECES; k < (b + 1) * PIECES; k++) if (owner[k] >= 0 && !tlb_table[PG(owner[k])] && pg[owner[k]].file < 0) n++; if (n < least) { least = n; best = b; } }
+	if (best >= 0) {                            /* what may go goes, the rest moves to another slot */
+		int a = best * PIECES, z = a + PIECES, here = 0; for (int k = a; k < z; k++) if (owner[k] >= 0 && (tlb_table[PG(owner[k])] || pg[owner[k]].file >= 0)) slot_off(owner[k]); for (int k = a; k < z; k++) here += owner[k] == -1;
+		if (pieces_free - here < PIECES - here) best = -1;
+		else for (int k = a, to = 0; k < z; k++) if (owner[k] >= 0) {
+			while (owner[to] != -1 || (to >= a && to < z)) to++; piece_read(k, piece_buf); piece_write(to, piece_buf);
+			int i = owner[k]; if (pg[i].slot == k) pg[i].slot = to; else { int w = pg[i].slot; while (after[w] != k) w = after[w]; after[w] = to; } owner[to] = i; after[to] = after[k]; owner[k] = -1;
+		}
+		if (best >= 0) { for (int k = a; k < z; k++) owner[k] = -2; pieces_free -= PIECES; slots--; pvr_mem_free(slot[best]); slot[best] = NULL; }
+	}
+	irq_restore(irq); return best >= 0;
 }
 
 /* ---- what comes from files: pages that are full of it can come again */
@@ -128,7 +170,7 @@ int pages_name(const char *s) { for (int i = 0; i < names; i++) if (!strcmp(name
 static struct { int name; u32 from, at, to; } runs[2], run; static int run_at;      /* two: the place of the C library and the one it copies to */
 static void pages_from_file(u32 to, int n, int name, u32 at) {
 	int some = 0;
-	for (u32 a = (to + PAGE - 1) & ~(PAGE - 1u); a + PAGE <= to + n; a += PAGE) { int p = page_of(a), i = p - FIRST; if ((unsigned)i >= PAGES || !tlb_table[p] || (pg[i].file == name && !(tlb_table[p] & WRITTEN))) continue; slot_off(i); pg[i].file = name; pg[i].at = at + (a - to); pg[i].sum = sum_of((u32 *)FRAME(p)); tlb_table[p] &= ~WRITTEN; some = 1; }
+	for (u32 a = (to + PAGE - 1) & ~(PAGE - 1u); a + PAGE <= to + n; a += PAGE) { int p = page_of(a), i = IX(p); if ((unsigned)i >= PAGES || !tlb_table[p] || (pg[i].file == name && !(tlb_table[p] & WRITTEN))) continue; slot_off(i); pg[i].file = name; pg[i].at = at + (a - to); pg[i].sum = sum_of((u32 *)FRAME(p)); tlb_table[p] &= ~WRITTEN; some = 1; }
 	if (some) entries_off(-1);
 }
 /* n bytes of the file are about to go there, and are there */
@@ -140,7 +182,7 @@ void pages_reads(u32 to, int name, u32 at) {
 }
 void pages_read(int n) {
 	if (run.name < 0) return; u32 was = run.to; run.to += n; u32 a = was & ~(PAGE - 1u), full = a < run.from ? run.from : a; if ((run.to ^ was) >= PAGE) pages_from_file(full, run.to - full, run.name, run.at + (full - run.from));
-	int p = page_of(run.to - 1), i = p - FIRST; if ((unsigned)i < PAGES && run.to & (PAGE - 1) && (run.to & ~(PAGE - 1u)) >= run.from && tlb_table[p] & WRITTEN) { copies_off(p); tlb_table[p] &= ~WRITTEN; entries_off(p); }
+	int p = page_of(run.to - 1), i = IX(p); if ((unsigned)i < PAGES && run.to & (PAGE - 1) && (run.to & ~(PAGE - 1u)) >= run.from && tlb_table[p] & WRITTEN) { copies_off(p); tlb_table[p] &= ~WRITTEN; entries_off(p); }
 }
 /* A page that comes from the disc: that cannot be done in an exception. The program goes on here, and what it was doing is put back afterwards */
 static irq_context_t before __attribute__((aligned(32))); static u32 coming; static u8 sector[2048] __attribute__((aligned(32)));
@@ -149,16 +191,16 @@ static file_t file_of(int name) {
 	int i = next++ % OPEN; if (open_[i].f > 0) fs_close(open_[i].f); open_[i].f = fs_open(name_of[name], O_RDONLY); open_[i].name = name; return open_[i].f;
 }
 static void from_disc(int p) {
-	int i = p - FIRST; u8 *m = (u8 *)(coming & 0x1FFF0000 | 0x80000000); u32 at = pg[i].at, d = at & 2047; file_t f = file_of(pg[i].file); int ok = 0;
+	int i = IX(p); u8 *m = (u8 *)(coming & 0x1FFF0000 | 0x80000000); u32 at = pg[i].at, d = at & 2047; file_t f = file_of(pg[i].file); int ok = 0;
 	for (int k = 0; k < 4 && !ok; k++) ok = f >= 0 && fs_seek(f, at - d, SEEK_SET) >= 0 && fs_read(f, m, PAGE) == PAGE && (!d || fs_read(f, sector, 2048) >= (int)d);
 	if (!ok) fatal(T("The disc cannot be read", "Die Disc ist nicht lesbar")); if (d) { memmove(m, m + d, PAGE - d); memcpy(m + PAGE - d, sector, d); }
 	SUM_IN(i, m, name_of[pg[i].file]); tlb_table[p] = coming & ~WRITTEN; pages_stats.disc++; asm volatile("trapa #0x51"); for (;;) ;
 }
 static void goes_on(irq_t code, irq_context_t *c, void *data) { *c = before; }
 static int page_comes(int p, irq_context_t *c) {
-	int i = p - FIRST, ram = (unsigned)i < PAGES, s = ram ? pg[i].slot : -1; turn++; u32 e = frame_get(s < 0 && (!ram || pg[i].file < 0)); if (!e) return 0;
+	int i = IX(p), ram = (unsigned)i < PAGES, s = ram ? pg[i].slot : -1; turn++; u32 e = frame_get(s < 0 && (!ram || pg[i].file < 0)); if (!e) return 0;
 	tlb_used[p] = 1; if (!ram) { tlb_table[p] = e; return 1; } pg[i].age = 0; pg[i].when = turn;
-	if (s >= 0) { u32 *to = (u32 *)((e & 0x1FFF0000) | 0x80000000); const volatile u32 *from = (volatile u32 *)slot[s]; for (int k = 0; k < PAGE / 4; k++) to[k] = from[k]; SUM_IN(i, to, "the video memory"); tlb_table[p] = e & ~WRITTEN; pages_stats.in++; return 1; }
+	if (s >= 0) { u32 *to = (u32 *)((e & 0x1FFF0000) | 0x80000000); copy_in(i, to); SUM_IN(i, to, "the video memory"); tlb_table[p] = e & ~WRITTEN; pages_stats.in++; return 1; }
 	if (pg[i].file < 0) { tlb_table[p] = e; return 1; }
 	before = *c; coming = e; c->pc = (u32)from_disc; c->r[4] = p; c->r[15] = (c->r[15] & ~31u) - 64; c->sr &= ~0xF0; c->fpscr = 0x40000; return 1;
 }
@@ -172,6 +214,8 @@ static void touched(irq_t code, irq_context_t *c, void *data) {
 	if (p >= 0 && tlb_table[p] && code == EXC_INITIAL_PAGE_WRITE) { tlb_table[p] |= WRITTEN; copies_off(p); entries_off(p); return; }
 	if (p >= 0 && !tlb_table[p] && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE)) {
 		if (page_comes(p, c)) return;
+		int n[6] = { 0 }; for (int i = 0; i < PAGES; i++) { int q = PG(i); n[0] += tlb_table[q] != 0; n[1] += pg[i].slot >= 0; n[2] += pg[i].slot >= 0 && pg[i].raw; n[3] += pg[i].file >= 0; n[4] += tlb_table[q] && (int)(turn - pg[i].stuck) < 100 && pg[i].stuck; n[5] += tlb_table[q] && turn - pg[i].when < 8; }
+		dbgio_printf("PSP pages: %d here, %d in the video memory, %d of them as they are, %d in files, %d did not fit, %d new; %d slots, %d pieces free\n", n[0], n[1], n[2], n[3], n[4], n[5], slots, pieces_free);
 		stopped = T("This program needs more memory than the Dreamcast has. (%08X)", "Dieses Programm braucht mehr Speicher, als die Dreamcast hat. (%08X)");
 	}
 	dbgio_printf("PSP crash %x at %08lx pr %08lx, address %08lx, program at %08lx ra %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, (unsigned long)a, (unsigned long)cpu.pc, (unsigned long)cpu.r[31]);
@@ -179,7 +223,7 @@ static void touched(irq_t code, irq_context_t *c, void *data) {
 	stopped_at = a; c->pc = (u32)stop_here; c->sr &= ~0x10000000; c->r[15] = (c->r[15] & ~7u) - 64;
 }
 int memory_init(void) {
-	memset(pg, -1, sizeof pg); irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL);
+	for (int i = 0; i < SLOTS * PIECES; i++) owner[i] = -2; for (int i = 0; i < PAGES; i++) { memset(&pg[i], 0, sizeof *pg); pg[i].slot = pg[i].file = -1; } irq_set_handler(IRQ_TRAP_CODE(0x51), goes_on, NULL);
 	/* everything else has its place now: all that is left, but for the files the program changes, lists of its threads and the like */
 	for (frames = 224; frames > 32; frames--) { void *volatile spare = malloc(700 << 10); u8 *m = spare ? memalign(PAGE, frames * PAGE) : NULL; free(spare); if (m) { memset(m, 0, frames * PAGE); for (int i = 0; i < frames; i++) frame[i] = m + (frames - 1 - i) * PAGE; break; } }
 	frames_free = frames; if (frames <= 32) return 0;
