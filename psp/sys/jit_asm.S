@@ -128,6 +128,63 @@ S(jit_call):
 	lds.l @r15+,pr
 	rts
 	nop
+/* one half of a word that lies anywhere. r0: the address, r2: the register as it is. The result in r0; r0 to r3 are used */
+	.globl S(jit_lwl), S(jit_lwr), S(jit_swl), S(jit_swr)
+S(jit_lwl):
+	mov r0,r1
+	mov #3,r3
+	and r3,r1
+	not r3,r3
+	shll2 r1
+	and r3,r0
+	shll r1
+	mov.l @r0,r0
+	mov #24,r3
+	sub r1,r3
+	shll8 r2
+	shld r3,r0
+	shld r1,r2
+	neg r1,r1
+	shlr8 r2
+	shld r1,r2
+	rts
+	or r2,r0
+S(jit_lwr):
+	mov r0,r1
+	mov #3,r3
+	and r3,r1
+	not r3,r3
+	shll2 r1
+	and r3,r0
+	shll r1
+	mov.l @r0,r0
+	neg r1,r1
+	mov #-1,r3
+	shld r1,r3
+	shld r1,r0
+	not r3,r3
+	and r3,r2
+	rts
+	or r2,r0
+S(jit_swl):
+	mov r2,r1
+	shlr16 r1
+	shlr8 r1
+	mov.b r1,@r0
+	tst #3,r0
+	shll8 r2
+	bf/s S(jit_swl)
+	add #-1,r0
+	rts
+	nop
+S(jit_swr):
+	mov.b r2,@r0
+	add #1,r0
+	tst #3,r0
+	bf/s S(jit_swr)
+	shlr8 r2
+	rts
+	nop
 	.align 2
 a_low:	.long S(cpu)+C_LOW
 a_left:	.long S(cpu)+C_LEFT

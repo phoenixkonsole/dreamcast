@@ -20,7 +20,7 @@ static void dump(uint16_t *a, uint16_t *z, uint32_t pc); extern const char *jit_
 #include "jit.h"
 #include "native.h"
 void jit_enter(const void *code);
-extern u8 jit_out[], jit_unlinked[], jit_jump[], jit_call[], jit_syscall[], jit_divu[], jit_divs[], jit_step[], jit_word_from[], jit_word_to[];
+extern u8 jit_out[], jit_unlinked[], jit_jump[], jit_call[], jit_syscall[], jit_divu[], jit_divs[], jit_step[], jit_word_from[], jit_word_to[], jit_lwl[], jit_lwr[], jit_swl[], jit_swr[];
 _Static_assert(offsetof(Cpu, r) + 4 == C_LOW && offsetof(Cpu, lo) == C_LO && offsetof(Cpu, hi) == C_HI && offsetof(Cpu, pc) == C_PC && offsetof(Cpu, fcc) == C_FCC && offsetof(Cpu, left) == C_LEFT && offsetof(Cpu, hold) == C_HOLD && offsetof(Cpu, vs) == C_VS && offsetof(Cpu, vcc) == C_VCC && offsetof(Cpu, v) == C_V, "jit.h");
 
 struct { u32 pc; const void *code; } jit_table[1 << J_HASH] __attribute__((aligned(32)));
@@ -188,6 +188,7 @@ static void call(const void *f) {
 	lit((u32)(uintptr_t)f, 2); JSR(2); NOP();
 #endif
 }
+static void one_half(u32 op, const void *f, int write);
 static void op_in_c(u32 op) { home_everything(); q.mac = 0; number(op, 4); call(cpu_op); q.in = q.fin = q.konst = 0; q.t_reg = -1; q.r3 = 0; jit_stats.opcalls++; }
 /* a call of a function this machine has itself, see native.c: what it gets goes to memory, and what comes out is there */
 extern u8 jit_add[], jit_sub[], jit_mul[], jit_div[], jit_cmp[], jit_cmpg[], jit_extend[], jit_trunc[], jit_fromint[], jit_toint[];
@@ -340,6 +341,7 @@ static void plain(u32 op) {
 		}
 		op_in_c(op); return;
 	case 32: load(op, 0, 1); return; case 33: load(op, 1, 1); return; case 35: load(op, 2, 1); return; case 36: load(op, 0, 0); return; case 37: load(op, 1, 0); return;
+	case 34: one_half(op, jit_lwl, 0); return; case 38: one_half(op, jit_lwr, 0); return; case 42: one_half(op, jit_swl, 1); return; case 46: one_half(op, jit_swr, 1); return;
 	case 40: store(op, 0); return; case 41: store(op, 1); return; case 43: store(op, 2); return; case 47: return;
 	case 49: { int off, b = base_of(rs, imm, &off); d = fhost[ft] < 0 ? 0 : fhost[ft]; if (!off) FLD(b, d); else { number(off, 0); FLDX(b, d); } fdone(ft, d); return; }
 	case 57: { int off; S = fsrc(ft, 0); int b = base_of(rs, imm, &off); if (!off) FST(S, b); else { number(off, 0); FSTX(S, b); } return; }
@@ -348,12 +350,18 @@ static void plain(u32 op) {
 	op_in_c(op);
 }
 
-/* lwl and lwr, or swl and swr: a word that lies anywhere. Alone they are for the interpreter */
+/* lwl and lwr, or swl and swr: a word that lies anywhere */
 static int in_halves(u32 op, u32 next) {
 	int h = op >> 26, k = next >> 26, b = rs, t = rt; if (!((h == 34 && k == 38) || (h == 38 && k == 34) || (h == 42 && k == 46) || (h == 46 && k == 42)) || ((op ^ next) >> 16 & 1023) || !t) return 0;
 	int left = h == 34 || h == 42 ? (s16)op : (s16)next, right = h == 34 || h == 42 ? (s16)next : (s16)op; if (left != right + 3 || (h < 40 && b == t)) return 0;
 	t_gone(); if (h > 40) { int T = src(t, 2); if (T != 2) MOV(T, 2); } int S = src(b, 1); if (right + 128u < 256) { MOV(S, 0); if (right) ADDI(right, 0); } else { number(right, 0); ADD(S, 0); }
 	lit((u32)(uintptr_t)(h < 40 ? jit_word_from : jit_word_to), 1); JSR(1); NOP(); if (h < 40) { q.r3 = 0; int d = dst(t); MOV(0, d); done(t, d); } return 1;
+}
+
+/* and when something else stands between them */
+static void one_half(u32 op, const void *f, int write) {
+	int b = rs, t = rt, k = (s16)op; t_gone(); if (t) { int T = src(t, 2); if (T != 2) MOV(T, 2); } else MOVI(0, 2); if (!b) number(k, 0); else { int S = src(b, 1); if (k + 128u < 256) { MOV(S, 0); if (k) ADDI(k, 0); } else { number(k, 0); ADD(S, 0); } }
+	lit((u32)(uintptr_t)f, 1); JSR(1); NOP(); q.r3 = 0; if (!write && t) { int d = dst(t); MOV(0, d); done(t, d); }
 }
 
 /* ---- jumps. 1: it is taken when T is set; 0: when it is not; 2: always; 3: never */
