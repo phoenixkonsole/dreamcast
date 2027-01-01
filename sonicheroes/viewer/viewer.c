@@ -204,7 +204,7 @@ static void open_bank(Bank *b, const char *n) {
 
 static inline void header(const pvr_poly_hdr_t *h);
 #include "screens.h"
-static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n), open_harm(void); static void close_play(void);       /* play.h */
+static void open_grid(void); static void open_solids(void); static void open_team(void), open_sounds(void), open_lead(const char *n), open_harm(void); static void close_play(void); static void open_hints(const char *n);       /* play.h */
 static void act_in(const char *level); static void open_boss(int level), close_boss(void); static int is_level(const char *n);
 
 static void open_file(const char *n) {
@@ -259,6 +259,7 @@ static void open_file(const char *n) {
         strcpy(dot, ".SHW");
     }
     open_lead(things.count ? other : NULL);
+    char told[20]; snprintf(told, sizeof told, team_no ? "%.*s_%d.SHT" : "%.*s.SHT", (int)(dot - other), other, team_no); open_hints(things.count ? told : NULL);
     open_grid(); open_solids(); close_play(); open_harm(); sparks = 0;
     range = FAR;
     struct mallinfo m = mallinfo();
@@ -1004,6 +1005,7 @@ static void draw_sparks(void) {
     }
 }
 
+#include "hints.h"
 #include "play.h"
 
 static void rainbow(float t, float *c) {                /* the colour at t of a round, 0 to 1, from the table of the game */
@@ -1292,7 +1294,7 @@ static void frame(int one, int motion, float since, int help) {
             TAKES(1); draw_things(list); TAKES(2);
             most = MOST;
             if (rules.file && things.count) { if (team.on) draw_team(list); draw_boss(list); TAKES(3); draw_hits(list); TAKES(4); }
-            if (list == 2) { draw_sparks(); if (team.on) { draw_gift(); draw_bar(); } }
+            if (list == 2) { draw_sparks(); if (team.on) { draw_gift(); draw_hint(); draw_bar(); } }
         }
         if (list == 2 && (menu.mode || (team.on && over_.file))) draw_menu();
         if (list == 2 && help && !(team.on && over_.file)) {

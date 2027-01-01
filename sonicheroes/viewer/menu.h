@@ -202,8 +202,11 @@ static void draw_over(void) {                           /* while one plays: it i
     if (k >= 0) draw_scene(&over_, k, over_.scene[k].ticks ? ticks % over_.scene[k].ticks : 0, 0, 0);
     uint32_t red[4]; for (int i = 0; i < 4; i++) { static const uint8_t late[] = { 0, 1, 3, 2 }; int c = 128 + 63.5f * (1 + fsin_of(ticks * 512 + 16384 * late[i])); red[i] = 0xffff0000 | c << 8 | c; }     /* without rings it glows, all the way round */
     draw_figures(80, 102, 20, 0, team.rings ? WHITE : red, "%03d", team.rings);
-    k = scene_of(&over_, "ZANKI"); if (part_of(&over_, k, who_[team.who], &a, &b)) draw_scene(&over_, k, a, 0, 0);
-    draw_figures(98, 438, 20, 0, WHITE, "%02d", team.lives);
+    if (team.shown_ticks) { uint32_t c = team.shown < 400 ? 0xffffffff : team.shown < 800 ? 0xff60ff60 : team.shown < 1000 ? 0xffffff40 : 0xffffa030, of4[4] = { c, c, c, c }; draw_figures(50, 124, 18, 0, of4, "%d", team.shown); }
+    static int had = -1, seen_; if (team.lives != had) { had = team.lives; seen_ = ticks; }      /* how many are left is only shown when that changes, and in a break */
+    int lives_ = ticks - seen_ < 180 || menu.mode != PLAYING;
+    k = scene_of(&over_, "ZANKI"); if (lives_ && part_of(&over_, k, who_[team.who], &a, &b)) draw_scene(&over_, k, a, 0, 0);
+    if (lives_) draw_figures(98, 438, 20, 0, WHITE, "%02d", team.lives);
     k = scene_of(&over_, "FCHG");                       /* who leads is in front; they turn when that changes */
     if (team.who != menu.lead) { menu.leads = (team.who - menu.lead + 3) % 3 == 1 ? 5 : -5; menu.was = menu.lead; menu.lead = team.who; }
     if (part_of(&over_, k, change[menu.leads > 0 ? menu.was : team.who], &a, &b)) draw_scene(&over_, k, menu.leads > 0 ? a + 5 - menu.leads : menu.leads < 0 ? a - menu.leads - 1 : a, 0, 0);
