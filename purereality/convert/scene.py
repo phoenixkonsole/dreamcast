@@ -556,7 +556,7 @@ class Scene:
         self.pieces, self.bones_of, self.clips = {}, [], {}
         self.music, self.tunes = {}, []         # long sounds as files; of each sound: seconds here, seconds in the original, its file or ""
         self.levels, self.suns, self.begins, self.fields = [], [], [0], [0]      # of each level: its file and place, its light, where its things and its meadows begin
-        self.extents, self.photos = {}, False
+        self.extents, self.photos, self.heard, self.triangles = {}, False, None, 0       # heard: told how much of the rebuilding is done, 0 to 1
         self.haze = 3500.0, 9000.0, 9000.0      # where it begins, where nothing else is left, and how far anything is drawn
         self.grid, self.whole, self.points, self.lamps = None, {}, [], []
 
@@ -992,7 +992,7 @@ class Scene:
         away = np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0)) - radius
         return away <= 0 or away < 12000 and (high - low)[2] > max(250, away * .03) or away < FAR and (high - low)[2] > max(300, away * .035) and max((high - low)[:2]) > 700
 
-    def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0, photos=False):
+    def add_level(self, path, centre=None, radius=0.0, cell=50.0, leave=(), copies=0, photos=False, limit=0):
         """centre, radius: only what stands there. The middle for walking is the start of the game or the centre. leave: names of actors that are added in another way. copies: at most so many of each kind of grass and the like"""
         near = None if not radius else lambda m: np.linalg.norm(m[:2, 3] - centre[:2]) < radius + (FAR if photos else 8000)
         things, extra = level(self.loader, path, near)
@@ -1051,7 +1051,9 @@ class Scene:
             if radius and np.linalg.norm(np.maximum(np.maximum(low[:2] - centre[:2], centre[:2] - high[:2]), 0)) > radius + (FAR if photos else 0):
                 continue
             found.append(Thing(t, levels, ref, low, high))
-        self.triangles = sum(size_of(x.levels[0]) for x in found)
+            self.triangles += size_of(levels[0])
+            if limit and self.triangles > limit:            # known already: this way it will not do
+                return
         if radius and photos:
             self.haze = 6000.0, 110000.0, FAR * 1.2
             self.photos = True
@@ -1158,6 +1160,21 @@ class Scene:
         self.sounds.append((rate, adpcm(np.append(v, np.zeros(-len(v) % 64)))))
 
     # ---------------------------------------------------------------- file
+    def lighter(self, which) -> None:
+        """Takes the finest version away from everything, or only from houses made out of pictures, and what nobody needs then"""
+        kinds = {v[0]: k for k, v in self.meshes.items()}
+        for i, (near, far, least, when, seen, matrix, *use) in enumerate(self.placed):
+            k = kinds[near]
+            house = k[0] == "photo" and k[1][0] not in ("tree", "shadow", "car")
+            if near != far and (house if which == "houses" else k[0] != "photo"):
+                self.placed[i] = far, far, least, when, seen, matrix, use[1], use[1], use[2]
+                if i in self.lights:
+                    light, out = self.lights[i]
+                    self.lights[i] = light, [out[1], out[1], out[2]]
+        new = {n: i for i, n in enumerate(sorted({n for x in self.placed for n in x[:3]}))}
+        self.placed = [(*(new[n] for n in x[:3]), *x[3:]) for x in self.placed]
+        self.meshes = {k: (new[v[0]], *v[1:]) for k, v in self.meshes.items() if v[0] in new}
+
     def write(self, most=0) -> bytes:
         """The whole file, or nothing if more than this would have to be in memory"""
         there = [t for t in self.textures.values() if t]

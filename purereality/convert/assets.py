@@ -7,6 +7,7 @@ agree in several places, otherwise the thing is refused with a reason. Tested wi
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -898,6 +899,7 @@ class Material:
     bumps: tuple | None = None                  # textures that say how the surface lies
     dark: tuple | None = None                   # and where light does not get, in red
     known: bool = True                          # False: colour or texture were calculated and are not in the data
+    rate: int = -5                              # how sure it is that the texture is the one with the colours
 
 
 def material(loader, path, name, deep=0) -> Material:
@@ -921,8 +923,8 @@ def material(loader, path, name, deep=0) -> Material:
             if _parameter(s).lower().startswith(("weightmap", "heightmap")):
                 continue
             label, t = _parameter(s), _ref_of(a, s.f.get("ParameterValue"))
-            if t and _shows_colours(loader, t) and _rate(label + " " + t[1]) >= (_rate(out.texture[1]) if out.texture else -5):
-                out.texture, out.known = t, True
+            if t and _shows_colours(loader, t) and (rate := _rate(label + " " + t[1])) >= (max(out.rate, _rate(out.texture[1])) if out.texture else -5):
+                out.texture, out.known, out.rate = t, True, rate
             if t and (k := _side(label, t[1])):
                 setattr(out, k, t)
         for s in v.get("VectorParameterValues", []):
@@ -1008,7 +1010,7 @@ def stickers(loader, levels, near) -> list[tuple]:
 
 def _shines(loader, v, label: str, t) -> bool:
     """Whether a colour is that of a light in the surface: it says so, or the surface has a light and a picture that is coloured already"""
-    if any(w in label.lower() for w in ("emissi", "sway", "wind", "sscolor", "subsurface")):        # or it is no colour of the surface at all
+    if any(w in label.lower() for w in ("emissi", "sway", "wind", "microtint", "sscolor", "subsurface")):        # or it is no colour of the surface at all
         return True
     if not t or label.lower() not in ("color", "colour") or not any("emissi" in _parameter(s).lower() for k in ("TextureParameterValues", "ScalarParameterValues") for s in v.get(k, [])):
         return False
@@ -1063,14 +1065,16 @@ def _earth(name: str) -> int:
 
 def _rate(name: str) -> int:
     """How likely this is the picture of the surface and not its bumps or shine."""
-    n = name.lower().removesuffix("_opt")
+    n = re.sub(r"_v\d+$", "", name.lower().removesuffix("_opt"))
     if n.startswith("default"):                 # of the engine, for what has none
         return 0
     if any(w in n for w in ("emissive", "emission", "cubemap", "cuebemap")):       # what shines at night, or what is mirrored
         return -2
+    if any(w in n for w in ("fiber", "fibre", "weave")) or re.search(r"micro(?!ph|wa|sc|so)", n):       # the threads of a cloth or the pores of a skin, seen from a finger's width away
+        return -1
     if any(w in n for w in ("basecolor", "base_color", "base color", "diffuse", "albedo")):    # says so itself, whatever the thing is called: Metal_Barrel_BaseColor
         return 2
-    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump", "metal")) or any(w in n for w in ("normal", "rough", "metallic", "metalness", "mask", "height", "occlusion", "specular", "noise", "cube")):
+    if n.endswith(("_n", "_nrm", "_norm", "_mrs", "_orm", "_orc", "_id", "_rma", "_m", "_r", "_ao", "_h", "_s", "_spec", "_spc", "_arm", "_msk", "_disp", "_bump", "metal")) or any(w in n for w in ("normal", "rough", "metallic", "metalness", "mask", "height", "occlusion", "specular", "noise", "cube")):
         return -1
     return 2 if n.endswith(("_d", "_diff", "_bc", "_c", "_albedo", "_a")) or any(w in n for w in ("color", "colour")) else 1
 

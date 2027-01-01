@@ -249,16 +249,18 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
         for i, p in enumerate(places[:6]):
             tell(.35 + .3 * i / min(6, len(places)), "level")
             s = Scene(loader, size, triangles)
-            s.add_level(path, p, radius * 100)
+            s.add_level(path, p, radius * 100, limit=FINE)
             s.start = np.eye(4)
             s.start[:3, 3] = p
+            if s.triangles > FINE:              # so much cannot be made simpler, only be painted
+                s = None                        # both at once would need too much memory
+                loader.packages.clear()
+                s = Scene(loader, size, triangles)
+                s.heard = lambda n: tell(.35 + .3 * n, "level")
+                s.add_level(path, p, radius * 100, photos=True)
+                s.start = np.eye(4)
+                s.start[:3, 3] = p
             if s.grid and _room(s, p):
-                if s.triangles > FINE:          # so much cannot be made simpler, only be painted
-                    other = Scene(loader, size, triangles)
-                    other.add_level(path, p, radius * 100, photos=True)
-                    s = other if other.grid and _room(other, p) else s
-                    s.start = np.eye(4)
-                    s.start[:3, 3] = p
                 scene, places = s, [p]          # the others are not asked again
                 break
         else:
@@ -269,7 +271,12 @@ def make(source_, name=None, english=False, tell=lambda part, what: None, at=Non
         for n, (f, moves) in enumerate(who):
             scene.add_figure(f, moves, 2200)
             tell(.65 + .2 * (n + 1) / len(who), "figures")
+        loader.packages.clear()                 # what is needed of them is taken over, the rest only fills the memory
         data = scene.write(MOST)
+        for which in ("houses", "things") if scene.photos else ():
+            if not data:                        # made lighter: to begin anew with less takes minutes
+                scene.lighter(which)
+                data = scene.write(MOST)
         if data:
             tell(.9, "people")
             from scene import ground_of

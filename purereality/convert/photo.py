@@ -510,7 +510,11 @@ class Rebuilt:
                 for i, _ in m.parts:
                     self.paint(m, ref)(i)
         with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-            made = [x for x in pool.map(self.house, groups) if x]
+            made = []
+            for n, x in enumerate(pool.map(self.house, groups)):
+                made += [x] if x else []
+                if self.scene.heard:
+                    self.scene.heard((n + 1) / len(groups))
         made = self.in_sight(made)
         small = {}
         for i, (_, sides, _) in enumerate(made):
@@ -642,6 +646,8 @@ class Rebuilt:
             versions[0].append((*body, look))
             versions[1].append((*plain, look))
         if sides:
+            if all(body[0] is plain[0] for _, _, body, plain in sides):
+                versions[0] = versions[1]
             self.put(key, [versions[0], versions[1], versions[1]], 5000.0 + 2 * step * 100, FAR * 1.2)
 
     def house(self, group):
@@ -692,7 +698,8 @@ class Rebuilt:
             side = max(size)
             im = np.stack([np.asarray(Image.fromarray(px[..., c]).resize((side, side), Image.BICUBIC if side > max(px.shape[:2]) else Image.BOX)) for c in range(4)], 2)
             im[..., 3] = 1
-            sides.append((n, im, body, plain or body))
+            plain = plain or body
+            sides.append((n, im, body if away < 2500 else plain, plain))
         return key, sides, step
 
     def car(self, t):

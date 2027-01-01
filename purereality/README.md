@@ -163,7 +163,8 @@ nur, wenn die Lizenz des Spiels es erlaubt.
   mit 4,7 Millionen Dreiecken in einem Ausschnitt. Häuser und Autos werden mit ihren eigenen Texturen und dem Licht des Levels von allen Seiten
   abgebildet, die Bilder kommen auf einfache Körper. Baumkronen bestehen aus Büscheln ihrer eigenen Zweige. Der Boden bekommt Sonne, Schatten,
   Flecken und Schachtdeckel eingerechnet, Häuser sieht man bis 600 m weit. Der Disc Creator nimmt den Weg von selbst, sobald ein Ausschnitt über
-  1,5 Millionen Dreiecke hat. Das dauert mehrere Minuten und braucht rund 6 GB Arbeitsspeicher. Das eingerechnete Licht wandert nicht mit der Sonne
+  1,5 Millionen Dreiecke hat. Das dauerte für Town10HD auf vier Kernen knapp 7 Minuten und brauchte kurz bis zu 9 GB Arbeitsspeicher.
+  In Flycast läuft es dann mit 13 Personen mit 28 bis 48 Bildern pro Sekunde. Das eingerechnete Licht wandert nicht mit der Sonne
 - **Modelle:** alle Detailstufen, genommen wird die erste mit höchstens `--triangles` Dreiecken
 - **Figuren:** Punkte mit bis zu vier Knochen, Skelett, Bewegungen mit Zwischenbildern
 - **Töne:** OGG, wird zu ADPCM mit einem Kanal, höchstens 65472 Werte lang (3 Sekunden bei 22050 Hz)
