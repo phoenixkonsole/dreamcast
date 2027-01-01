@@ -304,6 +304,7 @@ typedef struct {
 	int numbers, group, plain; u32 plain_for, plain_at;      /* it holds numbers of colours, out of these 256; it cannot, that is known of this format since then */
 	u32 picture, full; u16 first, before, calm;     /* when it was looked through first in this picture and in the last one that did; full: in this one everything; calm: neither dots nor colours changed since */
 	u16 cleared; u32 reads[4], dots[512]; int turns, span, busy;       /* a bit for each 4 KB of the memory they are made from; for each 32 bytes of the dots. To forget what is not in use any more, all is looked through after so many turns (span); busy: many dots were new since then */
+	u32 filled;                               /* the last picture that needed all of this size */
 	u8 uses;                                  /* one big picture: which of its colours are in any square, as in Square */
 } Ring;
 static Ring ring[6];                          /* the last one: the overview of a big map */
@@ -896,7 +897,11 @@ static void draw_scroll(Layer *l, const Vdp2 *r, int y0, int y1, int band) {
 	int lw = width * incx + 16 > 512 || (hires && incx >= 1) ? 7 : 6, lh = height * incy + 16 > 512 ? 7 : 6;
 	if (lw == 7) lh = height * incy + 8 > 256 || i->islinescroll || i->isverticalscroll ? 6 : 5;
 	if (i->isbitmap && i->cellw == 512 && lw > 6) lw = 6, lh = i->cellh == 256 ? 5 : 6;       /* it repeats, and so does the texture */
-	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
+	/* A camera that goes near and far changes the size again and again, and each time all of it would be made anew: it stays big for a while */
+	const int numbers = numbers_for(l, g), fits = g->size && g->time && g->numbers == numbers && g->lw >= lw && g->lh >= lh;
+	if (fits && (g->lw > lw || g->lh > lh) && !i->isbitmap && frame_no - g->filled < 600) lw = g->lw, lh = g->lh;
+	else g->filled = frame_no;
+	if (!ring_shape(g, lw, lh, numbers)) return;
 	if (plain) {
 		if (fill(l, g, (int)x >> 3, ((int)y + y0) >> 3, ((int)x + width - 1) >> 3, ((int)y + y1 - 1) >> 3) != 1) return;
 		for (int k = 0; k < see.n; k++) {
