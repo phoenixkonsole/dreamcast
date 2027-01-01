@@ -1199,6 +1199,7 @@ static void draw_turning(Layer *l, const Vdp2 *r, int y0, int y1, int which) {
 	if (!i->isbitmap && (whole_w > 128 || whole_h > 128)) lh = 6;      /* it has the overview for the rest; two more screens need their memory */
 	if (whole_w <= 64 && (cy1 - cy0 >= 64 || whole_h > 64) && lh == 6) { lw = 6; lh = 7; }
 	if (l->n != 4) lw = lh = 6;
+	while (1 << lw > whole_w) lw--; while (1 << lh > whole_h) lh--;      /* it repeats, and so does the texture: once is enough */
 	if (!ring_shape(g, lw, lh, numbers_for(l, g))) return;
 	int mw = 1 << lw, mh = 1 << lh;
 	/* does it see more than fits? Then the big texture holds what is near, and the overview does for the rest */
