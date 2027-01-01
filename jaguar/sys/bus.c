@@ -14,7 +14,7 @@ static u32 blit_until, blit_line; static u16 gpu_high, dsp_high;      /* the two
 
 /* ---- interrupts */
 static void irq_look(void) { if (tom_pending & tom[0x70] & 31) cpu_irq(2); }
-void tom_irq(int bit) { tom_seen |= 1 << bit; if (tom[0x70] >> bit & 1) tom_pending |= 1 << bit, cpu_irq(2); }      /* one that is switched off is seen, but never comes later */
+void tom_irq(int bit) { if (bit != 3 || tom[0x70] & 8) tom_seen |= 1 << bit; if (tom[0x70] >> bit & 1) tom_pending |= 1 << bit, cpu_irq(2); }      /* one that is switched off is seen, but never comes later; the timer is not even seen: NBA Jam writes back what it reads */
 void jerry_irq(int bit) { jerry_pending |= 1 << bit; if (jerry_mask >> bit & 1) tom_irq(4); }
 
 /* ---- timers */
@@ -86,7 +86,11 @@ static u32 tom_read(u32 a, int who) {        /* 16 bits, a: offset, even */
 		if ((a & ~3) == 0x2238) {
 			/* the blitter works at once; whoever asks waits as long as it would have taken */
 			u32 t = now();
-			if (blit_line == (u32)jag_line && t < blit_until) { int w = blit_until - t; blit_until = 0;
+			if (who == CPU68) {                     /* line by line, so that interrupts come in between */
+				if (blit_line == jag_lines && t < blit_until && blit_until > LINE_CYCLES) { cpu_set(17, (LINE_CYCLES - t + 1) >> 1); blit_until -= LINE_CYCLES; blit_line++; }
+				if (blit_line == jag_lines + 1) return a & 2 ? 0x0804 : 0;
+			}
+			if (blit_line == jag_lines && t < blit_until) { int w = blit_until - t; blit_until = 0;
 				if (who == GPU) gpu.left -= w; else if (who == CPU68) cpu_set(17, w >> 1); }
 			return a & 2 ? 0x0805 : 0;
 		}
@@ -95,7 +99,7 @@ static u32 tom_read(u32 a, int who) {        /* 16 bits, a: offset, even */
 	if (a >= 0x800 && a < 0x2000) return op_line_read((a & 0x7FF) >> 1);
 	switch (a) {
 	case 0x04: return now() % (LINE_CYCLES / 2) | (now() >= LINE_CYCLES / 2 ? 0x400 : 0);
-	case 0x06: return jag_vc | (now() >= LINE_CYCLES / 2);
+	case 0x06: jag_vc_read = 1; return jag_vc | (now() >= LINE_CYCLES / 2);
 	case 0x50: return timer_period[2] ? timer_reg[4] : 0;
 	case 0x52: return timer_period[2] ? (u32)timer_left[2] / (timer_reg[4] + 1) : 0;
 	case 0xE0: return tom_seen;
@@ -106,13 +110,14 @@ static u32 tom_read(u32 a, int who) {        /* 16 bits, a: offset, even */
 extern int turn_end;
 u32 tom_beam(void) { const int t = turn_end - gpu.left; const u32 n = t < 0 ? 0 : t >= LINE_CYCLES ? LINE_CYCLES - 1 : t, half = n >= LINE_CYCLES / 2; return (half ? n - LINE_CYCLES / 2 | 0x400 : n) << 16 | jag_vc | half; }
 u32 tom_blitter(void) {
-	if (blit_until && blit_line == (u32)jag_line) { const int t = turn_end - gpu.left, n = t < 0 ? 0 : t >= LINE_CYCLES ? LINE_CYCLES - 1 : t; if (n < (int)blit_until) { gpu.left -= blit_until - n; blit_until = 0; } }
+	if (blit_until && blit_line == jag_lines) { const int t = turn_end - gpu.left, n = t < 0 ? 0 : t >= LINE_CYCLES ? LINE_CYCLES - 1 : t; if (n < (int)blit_until) { gpu.left -= blit_until - n; blit_until = 0; } }
 	return 0x0805;
 }
 static void tom_write(u32 a, u32 v, int who) {
 	if (a >= 0x4000) return;
-	if (a >= 0x3000) { if (mem16(gpu.ram, a & 0xFFE) == (v & 0xFFFF)) { gpu.idle = 0; return; } put16(gpu.ram, a & 0xFFE, v); risc_code_changed(&gpu, a & 0xFFE, 2); return; }
+	if (a >= 0x3000) { if (who == CPU68) jag_tell(GPU); if (mem16(gpu.ram, a & 0xFFE) == (v & 0xFFFF)) { gpu.idle = 0; return; } put16(gpu.ram, a & 0xFFE, v); risc_code_changed(&gpu, a & 0xFFE, 2); return; }
 	if (a >= 0x2100 && a < 0x2120) {
+		if (who == CPU68) jag_tell(GPU);
 		if (!(a & 2)) { gpu_high = v; if ((a & 0x1C) == 0x14 || (a & 0x1C) == 0) return; }
 		u32 o = risc_reg_read(&gpu, a & 0x1C);
 		risc_reg_write(&gpu, a & 0x1C, a & 2 ? ((a & 0x1C) == 0x14 || !(a & 0x1C) ? (u32)gpu_high << 16 : o & 0xFFFF0000) | v : (o & 0xFFFF) | v << 16, who == GPU);
@@ -166,7 +171,7 @@ u32 jerry_clock(void) {
 	return is | jer[0x3E >> 1];
 }
 static void jerry_write(u32 a, u32 v, int who) {
-	if (a >= 0xB000 && a < 0xD000) { if (mem16(dsp.ram, a - 0xB000) == (v & 0xFFFF)) { dsp.idle = 0; return; } put16(dsp.ram, a - 0xB000, v); risc_code_changed(&dsp, a - 0xB000, 2); return; }
+	if (a >= 0xB000 && a < 0xD000) { if (who == CPU68) jag_tell(DSP); if (mem16(dsp.ram, a - 0xB000) == (v & 0xFFFF)) { dsp.idle = 0; return; } put16(dsp.ram, a - 0xB000, v); risc_code_changed(&dsp, a - 0xB000, 2); return; }
 	if (a >= 0xD000 && a < 0xE000) return;
 	if (a >= 0xA100 && a < 0xA120) {
 		if (!(a & 2)) { dsp_high = v; if ((a & 0x1C) == 0x14 || (a & 0x1C) == 0) return; }
@@ -184,13 +189,14 @@ static void jerry_write(u32 a, u32 v, int who) {
 	case 0xA148: jer[0xA14A >> 1] = v; return;       /* the sound registers take a word at either half */
 	case 0xA14C: jer[0xA14E >> 1] = v; return;
 	case 0xA152: jer[a >> 1] = v; i2s_set(); return;
-	case 0xA156: jer[0xA154 >> 1] = v; return;
+	case 0xA156: if (v & 1 && !(jer[0xA154 >> 1] & 1)) jag_sound_starts(); jer[0xA154 >> 1] = v; return;
 	}
 	jer[a >> 1] = v;
 }
 
 /* ---- everything */
-#define ROM_AT(a) ((a) - 0x800000)
+/* a small module is there again and again behind its end: Flip Out looks there */
+#define ROM_AT(a) ((a) - 0x800000 & (jag_rom_size >= 0x100000 && !(jag_rom_size & jag_rom_size - 1) ? jag_rom_size - 1 : ~0u))
 u32 bus_r16(u32 a, int who) {
 	a &= 0xFFFFFE;
 	if (LIKELY(a < RAM_SIZE)) return mem16(jag_ram, a & 0x1FFFFE);
@@ -269,9 +275,10 @@ void bus_w32(u32 a, u32 v, int who) {
 					int s = k & 1 ? 16 : 0;
 					*p = (*p & ~(0xFFFFu << s)) | (v >> 16) << s; *q = (*q & ~(0xFFFFu << s)) | (v & 0xFFFF) << s;
 				} else if (b == 0x38 && !half) {
-					u32 t = now(); if (blit_line == (u32)jag_line && blit_until > t) t = blit_until;
+					if (who == CPU68) { const u32 to = blreg[v & 0x800 ? 0x24 >> 2 : 0] & 0xFF8000; if (to == 0xF00000 || to == 0xF08000) jag_meet(GPU); else if (to == 0xF18000) jag_meet(DSP); }      /* a program for it: the one before may have said that it is done, but not have stopped yet */
+					u32 t = now(); if (blit_line == jag_lines && blit_until > t) t = blit_until;
 					blit(v);
-					blit_until = t + blit_cost; blit_line = jag_line;
+					blit_until = t + blit_cost; blit_line = jag_lines;
 				}
 				return;
 			}

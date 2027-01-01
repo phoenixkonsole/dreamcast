@@ -126,15 +126,17 @@ static int writes(u32 op) {
 	return w[k];
 }
 static int reads(u32 op) { int k = op >> 10; if (k == 1 || k == 5) return 4; if (k == 52 || k == 53) return (op & 3 ? 1 : 0) | (op & 12 ? op & 16 ? 2 : 4 : 0); return 0; }
+/* a load through register g: does it read the register with the flags? Some unpackers take the carry from there */
+static int asks_flags(int g) { const u32 w = cpu->dsp ? 0xF1A100 : 0xF02100; return (cpu->r[cpu->bank + g] & 0xFFFFFC) == w || likely >> g & 1 && (seems[g] & 0xFFFFFC) == w; }
 /* may anybody look at these flags from a on? */
 static int live(u32 a, int f, int deep) {
 	for (int i = 0; i < 14; i++) {
 		if (a > C.mask) return 1;
-		u32 op = word(a), k = op >> 10; if (reads(op) & f) return 1;
+		u32 op = word(a), k = op >> 10; if (reads(op) & f || k == 41 && asks_flags(op >> 5 & 31)) return 1;
 		a += k == 38 ? 6 : 2;
 		if (k == 52) return 1;
 		if (k == 53) {
-			if (reads(word(a)) & f) return 1; f &= ~writes(word(a)); if (!f) return 0;
+			if (reads(word(a)) & f || word(a) >> 10 == 41 && asks_flags(word(a) >> 5 & 31)) return 1; f &= ~writes(word(a)); if (!f) return 0;
 			if ((op & 31) == 0) { a = a + ((s32)(op << 22) >> 27) * 2; if (++deep > 3) return 1; continue; }
 			if (deep >= 3 || live(a + ((s32)(op << 22) >> 27) * 2, f, deep + 1)) return 1;
 			continue;
@@ -349,7 +351,7 @@ static void instruction(u32 op, u32 behind) {
 	case 38: { u32 v = word(at + 2) | word(at + 4) << 16; b = def(d); constant(v, b); store(d); known |= 1u << d; value[d] = v; break; }
 	case 39: known = kn; load(d, s, -1, 0, 1); known &= ~(1u << d); break;
 	case 40: known = kn; load(d, s, -1, 0, 2); known &= ~(1u << d); break;
-	case 41: known = kn; load(d, s, -1, 0, 4); known &= ~(1u << d); break;
+	case 41: known = kn; if (asks_flags(s)) flags_all(); load(d, s, -1, 0, 4); known &= ~(1u << d); break;
 	case 42: if (D) { by_c(op, behind); break; } known = kn; load(d, s, -1, 0, 8); known &= ~(1u << d); break;
 	case 43: known = kn; load(d, 14, -1, q * 4, 4); known &= ~(1u << d); break;
 	case 44: known = kn; load(d, 15, -1, q * 4, 4); known &= ~(1u << d); break;
@@ -515,7 +517,7 @@ static int go_far(Risc *p) {
 		livings[2] = 0; memset(words_far, 0, sizeof words_far); memset(unsure[2], 0, sizeof unsure[2]); memset(FIRST(2, 0), -1, 2 * 4096 * 2); u32 *t = MAP(2, 0); for (int i = 0; i < 2 * 4096; i++) t[i] = (u32)(uintptr_t)rj_miss;
 		far_of = p; far.base = w; far.mask = m; far.ram = ram; far.s = 2; rj_stats.moves++;
 	}
-	C = far; return pc - w <= C.mask - 8;
+	C = far; return pc - w <= C.mask - 12;
 }
 void risc_jit_reset(void) { far_of = NULL; memset(circle, 0, sizeof circle); memset(find_by, 0, sizeof find_by); memset(probe_by, 0, sizeof probe_by); memset(waits_n, 0, sizeof waits_n); memset(wrong, 0, sizeof wrong); rj_probe[0] = rj_probe[1] = 0; if (map) flush_code(); memset(unsure, 0, sizeof unsure); memset(asked, 0, sizeof asked); }
 /* it stands at the beginning of a loop that has waited before */
@@ -532,7 +534,7 @@ static void find(Risc *p) {
 	find_in[d] = 0; if (!find_by[d]) find_by[d] = 16; p->left = 2000; int found = 0;
 	for (int i = 0; i < 100 && RUNS(p) && p->left > 0 && !p->retire; i++) {
 		const u32 was = p->pc; risc_step(p); const u32 a = p->pc - p->base;
-		if (p->pc >= was || a >= p->mask - 8) continue;
+		if (p->pc >= was || a >= p->mask - 12) continue;
 		Wait t; if (circle[d][a >> 1] || p->retire || waits_n[d] == 16 || risc_circles(p, &t) != 2 || t.pc - p->base != a) break;
 		waits[d][waits_n[d]] = t; circle[d][a >> 1] = 0x10 | waits_n[d]++; found = 1;
 		for (int i = 0; i < blocks; i++) {
@@ -610,9 +612,9 @@ void risc_run(Risc *p, int cycles) {
 		while (p->left > 0 && RUNS(p)) {
 			if (p->retire) { risc_step(p); continue; }
 			u32 a = p->pc - p->base;
-			if (LIKELY(a <= p->mask - 8)) { C.base = p->base; C.mask = p->mask; C.ram = p->ram; C.s = p->dsp; } else if (go_far(p)) a = p->pc - C.base; else {
+			if (LIKELY(a <= p->mask - 12)) { C.base = p->base; C.mask = p->mask; C.ram = p->ram; C.s = p->dsp; } else if (go_far(p)) a = p->pc - C.base; else { /* the longest instruction has to fit */
 				rj_stats.stepped++; risc_step(p); if (!p->dsp && !p->retire) empty(p); continue; }
-			cpu = p; rj_now.base = C.base; rj_now.mask = C.mask - 8; rj_now.map = MAP(C.s, p->bank); rj_idle = (s32 *)&p->idle;
+			cpu = p; rj_now.base = C.base; rj_now.mask = C.mask - 12; rj_now.map = MAP(C.s, p->bank); rj_idle = (s32 *)&p->idle;
 			u16 *c = (u16 *)(uintptr_t)rj_now.map[a >> 1]; if ((u8 *)c == rj_miss) c = translate(p, a & ~1u);
 			rj_stats.enters++; rj_enter(p, c);
 			if (rj_failed == 2) { rj_failed = 0; ask(p); }

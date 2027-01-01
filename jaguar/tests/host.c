@@ -31,6 +31,7 @@ int main(int n, char **v) {
 	fseek(f, 0, SEEK_END); u32 size = ftell(f); rewind(f); u8 *file = aligned_alloc(4096, (size + 0x4FFF) & ~0xFFF); memset(file, 0, size); if (fread(file, 1, size, f) != size) return 2; fclose(f);
 	screen = picture; jag_pal = !!getenv("PAL");
 	if (jag_init()) return 1;
+	memset(eeprom, 0xFF, 128);
 	const char *before = getenv("FIRST");          /* FIRST=n:file: another program runs n pictures before. Nothing of it may be left */
 	if (before) {
 		const char *name = strchr(before, ':') + 1; FILE *g = fopen(name, "rb"); if (!g) return 2;
