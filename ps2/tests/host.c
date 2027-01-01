@@ -28,8 +28,9 @@ void tty(const char *s, int n) { if (!silent) { fwrite(s, 1, n, stdout); fflush(
 static const struct { u32 at, n; } parts[] = { { 0, RAM_SIZE }, { VUMEM_AT, 0x10000 }, { IOP_AT, 0x200000 }, { GSMEM_AT, 0x400000 }, { SPR_AT, 0x10000 } };
 int mem_init(void) {
 #ifdef JIT
-	for (int i = 0; i < 5; i++) if (mmap((void *)(uintptr_t)(parts[i].at + (i ? 0 : 0x10000)), parts[i].n - (i ? 0 : 0x10000), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED) { perror("mmap"); return -1; }
-	/* the mirrors without cache */
+	int fd = memfd_create("ram", 0); if (fd < 0 || ftruncate(fd, RAM_SIZE)) return -1;
+	for (int i = 0; i < 7; i++) { u32 a = i < 5 ? parts[i].at : (i - 3) << 28, off = i && i < 5 ? 0 : 0x10000; int ram = !i || i > 4;      /* the last two: the mirrors without cache */
+		if (mmap((void *)(uintptr_t)(a + off), (ram ? RAM_SIZE : parts[i].n) - off, PROT_READ | PROT_WRITE, (ram ? MAP_SHARED : MAP_PRIVATE | MAP_ANONYMOUS) | MAP_FIXED, ram ? fd : -1, ram ? off : 0) == MAP_FAILED) { perror("mmap"); return -1; } }
 	return 0;
 #else
 	mem_base = mmap(NULL, 0x80000000u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); return mem_base == MAP_FAILED ? -1 : 0;
@@ -124,7 +125,8 @@ void draw_show(void) {
 static const struct { const char *n; u16 b; } keys[] = { { "select", P_SELECT }, { "l3", P_L3 }, { "r3", P_R3 }, { "start", P_START }, { "up", P_UP }, { "right", P_RIGHT }, { "down", P_DOWN }, { "left", P_LEFT }, { "l2", P_L2 }, { "r2", P_R2 }, { "l1", P_L1 }, { "r1", P_R1 }, { "tri", P_TRIANGLE }, { "o", P_CIRCLE }, { "x", P_CROSS }, { "sq", P_SQUARE } };
 static void press(const char *k) { int at_; char n[16]; pads[0].buttons = 0; while (k && sscanf(k, " %d:%15s", &at_, n) == 2) { if ((int)frames >= at_ && (int)frames < at_ + 8) for (int i = 0; i < 16; i++) if (!strcasecmp(n, keys[i].n)) pads[0].buttons |= keys[i].b; k = strchr(k + 1, ' '); } }
 #ifdef JIT
-int jit_start(void); void jit_report(void);
+int jit_start(void); extern struct { u32 blocks, bytes, flushes, faults, wide, interp; } jit_stats;
+static void jit_report(void) { say("recompiler: %u blocks, %u KB, %u times empty, %u accesses without memory, %u times 64 bits, %u interpreted", jit_stats.blocks, jit_stats.bytes >> 10, jit_stats.flushes - 1, jit_stats.faults, jit_stats.wide, jit_stats.interp); }
 #endif
 int main(int c, char **v) {
 	const char *game = NULL, *k = NULL; int n = 300, every = 0, interp = 0;

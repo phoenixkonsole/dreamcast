@@ -194,9 +194,9 @@ static void cop1(u32 op) {
 	int fs = RD, ft = RT, fd = SA; Fl x;
 	switch (RS) {
 	case 0: set32(RT, cpu.f[fs]); return;
-	case 2: set32(RT, fs == 31 ? cpu.fcr31 : fs ? 0 : 0x2E00); return;
+	case 2: set32(RT, fs == 31 ? (cpu.fcr31 & ~FC) | cpu.cc << 23 : fs ? 0 : 0x2E00); return;
 	case 4: cpu.f[fs] = LO(RT); return;
-	case 6: if (fs == 31) cpu.fcr31 = (LO(RT) & 0x0083C078) | 0x01000001; return;
+	case 6: if (fs == 31) { cpu.fcr31 = (LO(RT) & 0x0083C078) | 0x01000001; cpu.cc = LO(RT) >> 23 & 1; } return;
 	case 20: if ((op & 63) == 32) { x.f = (float)(s32)cpu.f[fs]; cpu.f[fd] = x.u; } return;
 	case 16: break;
 	default: if (talk) say("cop1 %d", RS); return;
@@ -221,10 +221,10 @@ static void cop1(u32 op) {
 	case 36: { float v = F(fs); cpu.f[fd] = v >= 2147483648.f ? 0x7FFFFFFF : v <= -2147483648.f ? 0x80000000 : (u32)(s32)v; } break;
 	case 40: cpu.f[fd] = F(fs) > F(ft) ? cpu.f[fs] : cpu.f[ft]; break;
 	case 41: cpu.f[fd] = F(fs) < F(ft) ? cpu.f[fs] : cpu.f[ft]; break;
-	case 48: cpu.fcr31 &= ~FC; break;
-	case 50: if (F(fs) == F(ft)) cpu.fcr31 |= FC; else cpu.fcr31 &= ~FC; break;
-	case 52: if (F(fs) < F(ft)) cpu.fcr31 |= FC; else cpu.fcr31 &= ~FC; break;
-	case 54: if (F(fs) <= F(ft)) cpu.fcr31 |= FC; else cpu.fcr31 &= ~FC; break;
+	case 48: cpu.cc = 0; break;
+	case 50: cpu.cc = F(fs) == F(ft); break;
+	case 52: cpu.cc = F(fs) < F(ft); break;
+	case 54: cpu.cc = F(fs) <= F(ft); break;
 	default: if (talk) say("cop1.s %d", op & 63);
 	}
 }
@@ -353,7 +353,7 @@ void ee_run(void) {
 		else if (c == 5 || c == 21) { take = R64(RS) != R64(RT); likely_ = c & 16; }
 		else if (c == 6 || c == 22) { take = (s64)R64(RS) <= 0; likely_ = c & 16; }
 		else if (c == 7 || c == 23) { take = (s64)R64(RS) > 0; likely_ = c & 16; }
-		else if (c == 17 && RS == 8) { take = ((cpu.fcr31 & FC) != 0) == (RT & 1); likely_ = RT & 2; }
+		else if (c == 17 && RS == 8) { take = cpu.cc == (RT & 1); likely_ = RT & 2; }
 		else if (c == 18 && RS == 8) { take = (vu[1].running != 0) == (RT & 1); likely_ = RT & 2; }
 		else if (c == 16 && RS == 8) { take = 1 == (RT & 1); likely_ = RT & 2; }                  /* BC0T: a DMA is complete */
 		else if (c == 16 && RS == 16 && (op & 63) == 24) { cpu.cop0[C0_STATUS] &= ~2u; cpu.pc = cpu.cop0[C0_EPC]; continue; }

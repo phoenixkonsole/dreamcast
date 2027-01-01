@@ -48,23 +48,23 @@ void io_write128(u32 a, const u32 *v);
 
 /* ---- the main processor. The recompiler knows this layout, see jit.h */
 typedef struct {
+	u32 f[32];
 	u32 lo[32];                         /* general registers, bits 0 to 31 */
 	u32 hi[32];                         /* bits 32 to 63 */
 	u32 mlo[4], mhi[4];                 /* LO and HI, 128 bits */
-	u32 pc; s32 left; u32 fcr31, acc, sa, hold[3];       /* left: instructions until somebody looks at the time */
-	u32 f[32];
+	u32 pc; s32 left; u32 fcr31, acc, sa, cc, hold[2];       /* left: instructions until somebody looks at the time; cc: the condition of the FPU, 0 or 1 */
 	u32 up[32][2];                      /* bits 64 to 127 */
 	u32 cop0[32];
 	u32 wide;                           /* bits 32 to 63 are not all copies of the sign, see jit.c */
 	u32 pad[3];
-} Cpu;
+} Cpu;                                      /* 128 + 128 + 128 + 32 + 32 + 256 + 128 + 16 bytes */
 extern Cpu cpu;
 #define R64(r) ((u64)cpu.hi[r] << 32 | cpu.lo[r])
 static inline void set64(int r, u64 v) { if (r) { cpu.lo[r] = (u32)v; cpu.hi[r] = (u32)(v >> 32); } }
 static inline void set32(int r, s32 v) { if (r) { cpu.lo[r] = (u32)v; cpu.hi[r] = (u32)(v >> 31); } }
 enum { zero_, at_, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, fp, ra };
 enum { C0_COUNT = 9, C0_COMPARE = 11, C0_STATUS = 12, C0_CAUSE = 13, C0_EPC = 14, C0_PRID = 15 };
-#define FC (1u << 23)                       /* condition of the FPU in fcr31 */
+#define FC (1u << 23)                       /* where the program sees cc in fcr31 */
 #define STUB 0x000F0000u                 /* the last 64 KB of the kernel: two tiny programs, and the stack of the handlers */
 void ee_op(u32 op);                         /* one instruction that is no jump */
 void ee_run(void);                          /* until cpu.left is used up */

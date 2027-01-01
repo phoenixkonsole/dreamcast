@@ -12,5 +12,23 @@ $(O)/pc/%.o: ../sys/%.c Makefile
 $(O)/pc/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(F) -c $< -o $@
+SH := sh4-linux-gnu-gcc
+SHO := $(O)/sh4
+SHF := $(F) -DJIT -ffp-contract=off -static -Wl,-Ttext-segment=0x60000000
+sh4: $(SHO)/host $(SHO)/jit
+$(SHO)/host: $(addprefix $(SHO)/,$(addsuffix .o,$(CORE) jit jit_asm sh host))
+	$(SH) $(SHF) -o $@ $^ -lm
+$(SHO)/jit: $(addprefix $(SHO)/,$(addsuffix .o,ee jit jit_asm sh test))
+	$(SH) $(SHF) -o $@ $^ -lm
+$(SHO)/%.o: ../sys/%.c Makefile
+	@mkdir -p $(dir $@)
+	$(SH) $(SHF) -c $< -o $@
+$(SHO)/%.o: ../sys/%.S ../sys/jit.h
+	@mkdir -p $(dir $@)
+	$(SH) -c $< -o $@
+$(SHO)/%.o: %.c Makefile
+	@mkdir -p $(dir $@)
+	$(SH) $(SHF) -c $< -o $@
 .PHONY: all sh4
+-include $(wildcard $(SHO)/*.d)
 -include $(wildcard $(O)/pc/*.d)
