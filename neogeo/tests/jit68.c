@@ -21,6 +21,7 @@ static void w(u32 v) { prog[len++] = v; }
 static u32 sum;                                    /* of the colours: writes outside of RAM go there */
 static u16 pal[4096];
 void gfx_spr_write(u32 a, const u8 *p, u32 n) { } void gfx_spr_read(u32 a, u8 *p, u32 n) { while (n--) *p++ = a++ * 0x9E3779B1u >> 24; } void gfx_fix_changed(u32 a, u32 n) { }
+int gfx_keep_sprite(int i, int line) { return 1; } int gfx_keep_colours(int n, int line) { return 1; }
 void gfx_begin(void) { } void gfx_end(void) { } void gfx_sprites(int a, int b) { } void gfx_fix(int a, int b) { }
 int disc_read(u32 s, void *to, u32 n) { return 1; } void cdda_play(int t, int l) { } void cdda_pause(void) { } void cdda_resume(void) { }
 const u8 *pcm_part(int w, u32 at) { return neo.pcm[0]; }
@@ -82,7 +83,11 @@ static void one_(void) {
 }
 static void program(int size) {
 	len = nones = 0;
-	while (len < size) switch (in(9)) {
+	while (len < size) switch (in(10)) {
+	case 9: {                                      /* a loop that is written out: such blocks are copied */
+		static const u8 sizes[] = { 1, 2, 4, 7 }; int at = len, ops = sizes[in(4)]; for (int i = ops; i--; ) one(); int n = len - at;
+		for (int i = (60 + in(80)) / ops; i-- && len + n < 900; ) { ones[nones][0] = len; ones[nones++][1] = n; for (int k = 0; k < n; k++) w(prog[at + k]); }
+		break; }
 	case 0: case 1: {                              /* over a few */
 		int cc = in(16), wide = in(2), at = len; if (cc == 1) cc = 0;
 		w(0); if (wide) w(0); int from = len;
@@ -111,7 +116,7 @@ typedef struct { u32 r[16], c, v, z, n, x, pc, sum; } Seen;
 static void put(void) { memcpy(SoundRam + CODE, prog, len * 2); m68k_flush(); }
 static struct Neo first_state;                     /* random addresses are registers now and then */
 static void begin(const u32 *r, u32 f) {
-	neo = first_state;
+	static u32 frame; neo = first_state; neo.frame = ++frame;      /* in each picture only some blocks are translated at once */
 	memcpy(C68K.D, r, 64); C68K.flag_C = (f & 1) << 8; C68K.flag_V = (f & 2) << 6; C68K.flag_notZ = f & 4; C68K.flag_N = (f & 8) << 4; C68K.flag_X = (f & 16) << 4;
 	C68K.flag_S = 0x2000; C68K.flag_I = 7; C68K.IRQLine = 0; C68K.Status = 0; sum = 1; memcpy(neo.pal[0], pal, sizeof pal); C68k_Set_PC(&C68K, CODE);
 }
@@ -157,7 +162,7 @@ int main(void) {
 	for (int i = 0; i < SIZE / 4; i++) ((u32 *)SoundRam)[i] = rnd();
 	for (int i = 0; i < 4096; i++) pal[i] = rnd() >> 3; for (int i = 0; i < 0x80000; i++) ((u16 *)neo.prog)[i] = rnd() >> 3;
 	for (int t = first; t < first + tests && bad < 4; t++) {
-		if (t % 100 == 0) printf("68000: %d at %d ms\n", t, (int)timer_ms_gettime64());
+		if (t % 50 == 0) printf("68000: %d at %d ms, %d copied, %d interpreted\n", t, (int)timer_ms_gettime64(), m68k_stats.copied, m68k_stats.interpreted);
 		seed = 7919 * (t + 1); for (int i = 0; i < 1024; i++) ((u16 *)(SoundRam + CODE))[i] = rnd();
 		program(t < 200 ? 1 + in(4) : 4 + in(120)); put(); memcpy(before, SoundRam, SIZE);
 		m68k_exact = t & 1;
@@ -168,7 +173,7 @@ int main(void) {
 			if (!differs(r, f, how, 0)) continue;
 			bad++; printf("68000 test %d run %d wrong, %d words\n", t, k, len);
 			for (int again = 1; again; ) for (int i = again = 0; i < nones; i++) {      /* what of it is needed? */
-				u16 was[5]; int a = ones[i][0], n = ones[i][1], some = 0; memcpy(was, prog + a, sizeof was);
+				u16 was[40]; int a = ones[i][0], n = ones[i][1], some = 0; memcpy(was, prog + a, sizeof was);
 				for (int j = 0; j < n; j++) { some |= prog[a + j] != 0x4E71; prog[a + j] = 0x4E71; }
 				if (!some) continue;
 				put(); memcpy(before + CODE, prog, len * 2);
@@ -180,7 +185,7 @@ int main(void) {
 			for (int i = 0; i < len; i++) if (prog[i] != 0x4E71) printf("%s%04x", i && prog[i - 1] == 0x4E71 ? "  " : " ", prog[i]); printf("\n"); break;
 		}
 	}
-	printf("68000: %d runs, %d wrong. %d blocks, %d -> %d instructions, %d interpreted\n", runs, bad, m68k_stats.blocks, m68k_stats.guest, m68k_stats.host, m68k_stats.interpreted);
+	printf("68000: %d runs, %d wrong. %d blocks, %d of them copied, %d -> %d instructions, %d interpreted\n", runs, bad, m68k_stats.blocks, m68k_stats.copied, m68k_stats.guest, m68k_stats.host, m68k_stats.interpreted);
 	free(before); free(after); m68k_exact = 0; m68k_flush();
 	printf(bad ? "JIT-TEST FAILED\n" : "JIT-TEST OK\n");
 	return bad;

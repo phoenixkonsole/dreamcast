@@ -3,11 +3,11 @@
 #define DC_H
 #include "neo.h"
 /* video.c */
-int video_init(void); int video_game(void); void video_game_end(void); int video_idle(void);         /* the second when the sizes in neo are known */
+int video_init(void); int video_game(void); void video_game_end(void); int video_holds(void);      /* the last: a picture has been left out because its graphics are still on the disc */ int video_idle(void);         /* the second when the sizes in neo are known */
 void video_text(int x, int y, u32 colour, const char *t); int video_text_width(const char *t);
 void video_box(int x, int y, int w, int h, u32 colour);
 void video_again(void);                             /* only the texts, for menus */
-extern struct Video { u32 tiles, letters, headers, more_colours, loads, missing, us_wait, us_draw; } video_stats;
+extern struct Video { u32 tiles, letters, headers, more_colours, loads, missing, held, dropped, us_wait, us_draw; } video_stats;
 /* sound.c */
 int sound_init(void); void sound_pause(int on); extern int sound_lead, sound_late;
 /* disc.c */
