@@ -951,11 +951,13 @@ void rdp_rect(int x0, int y0, int x1, int y1) {
 	if (draw_looks != my_look) { draw_look(&st.look); my_look = draw_looks; }
 	quad(x0 * .25f * xs, y0 * .25f * ys, x1 * .25f * xs, y1 * .25f * ys, order(), 0, 0, 0, 0, 0, c, o);
 }
-/* Pictures that are larger than the TMEM are drawn in strips, each one loaded by itself: often hundreds of them. From the second time on
- * they come from a few textures that hold the picture as it lies in the memory of the program */
-static struct Strips { u32 lo, hi, from, to, seen, since, off; int pitch, siz, right, wide, n, before; u32 made, drawn; } strips[16];     /* made, drawn: points since then */
+/* Pictures that are larger than the TMEM are drawn in strips, each one loaded by itself: often hundreds of them. When they do not
+ * stay in the texture memory from one time to the next, they come from a few textures that hold the picture as it lies in the memory of the
+ * program. (Not otherwise: to see whether a large one is still the same takes longer than for its strips) */
+static struct Strips { u32 lo, hi, from, to, seen, since, off; int pitch, siz, right, wide, n, before, again; u32 made, drawn; } strips[16];     /* made, drawn: points since then; again: strips that were made although they had been there */
 static void texrect(float fx0, float fy0, float fx1, float fy1, int tile, float ss, float tt, float ds, float dt, int flip);
 static int in_strips(float fx0, float fy0, float fx1, float fy1, int tile, float s, float t, float ds, float dt) {
+	static struct Strips *by_strip; static u32 tex_then; if (by_strip) { by_strip->again += stats.tex != tex_then; by_strip = NULL; }
 	const Tile *tl = &rdp.tile[tile]; if (ntluts) tluts_now();
 	if (late.on != 2 || CYCLE == CYC_2 || tl->siz == 3 || tl->shs || tl->sht || tl->tmem * 2u != late.at || tl->line * 2u != late.line || ((tl->fmt == 2 || rdp.hi & 0x8000) && early_end() > 512) || ds <= 0 || dt <= 0) return 0;
 	const int bits = 4 << tl->siz, pitch = from_.pitch, cols = late.k * 32 / bits; int x = from_.x * 8 / bits; u32 row = from_.at - from_.x;
@@ -981,11 +983,12 @@ static int in_strips(float fx0, float fy0, float fx1, float fy1, int tile, float
 	}
 	if (!q) { q = old; memset(q, 0, sizeof *q); q->lo = row; q->hi = row; q->pitch = pitch; q->siz = tl->siz; q->seen = q->since = frame_no; }
 	last = q;
-	if (q->seen != frame_no) { q->seen = frame_no; q->before = q->n; q->n = 0; q->from = q->lo; q->to = q->hi; q->wide = q->right; if (frame_no - q->since > 64) { q->since = frame_no; q->made = q->drawn = 0; } }
+	if (q->seen != frame_no) { q->seen = frame_no; q->before = q->n; q->n = 0; q->from = q->lo; q->to = q->hi; q->wide = q->right; if (q->again < 8) q->again = 0; if (frame_no - q->since > 64) { q->since = frame_no; q->made = q->drawn = 0; } }
 	q->n++; const u32 end = row + late.h * pitch; 
 	/* when it grows from one time to the next it will go on doing so */
 	const u32 room = q->before ? 32 * pitch : 0; if (row < q->lo) q->lo = row > room ? row - room : row; if (end > q->hi) q->hi = end + room + pitch < rdram_size ? end + room : end; if (x + need > q->right) q->right = x + need < full ? x + need : full;
 	if (q->before < 12 || frame_no < q->off || row < q->from || end > q->to || x + need > q->wide || buf_at(row)) return 0;
+	if (q->again < 8) { by_strip = q; tex_then = stats.tex; return 0; }
 	a += x; b += (row - q->from) / pitch; const int rows = (q->to - q->from) / pitch, x0 = (int)a >> 9, x1 = (int)(a + w - .01f) >> 9, y0 = (int)b >> 8, y1 = (int)(b + h - .01f) >> 8;
 	if ((x0 != x1 && ds != 1) || (y0 != y1 && dt != 1)) return 0;
 	/* what prepare() found for the last parts of pictures: a strip often goes over two of them, in turns */
