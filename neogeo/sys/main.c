@@ -249,8 +249,10 @@ static void game_start(void) {
 	neo.title[0] = 0;
 	neo.country = set.country; memset(neo.ram, 0, RAM_SIZE); neo.prog = NULL; neo.prog_size = 0; neo.frame = 0;
 	if (original ? disc_open_original() : disc_open(game[chosen].file)) stop(T("This game cannot be read", "Das Spiel ist nicht lesbar"));
-	if (original) strcpy(neo.title, game[0].title); neo.mvs = !neo.cd && set.arcade; neo.sram = neo.mvs ? calloc(1, 0x10000) : NULL;
+	if (original) strcpy(neo.title, game[0].title); neo.mvs = !neo.cd && set.arcade;
 	if (disc_load() || video_game() || disc_fill(96 << 10)) stop(T("The memory is too small for it", "Der Speicher reicht nicht"));
+	if (neo_arcade_only()) neo.mvs = 1;
+	neo.sram = neo.mvs ? calloc(1, 0x10000) : NULL;
 	keep_load(); neo_init();
 #ifndef INTERPRETER
 	m68k_flush();
