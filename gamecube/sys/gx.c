@@ -360,6 +360,7 @@ static void settings(u32 first) {
 	}
 	memset(&look, 0, sizeof look); look.tex = -1; look.depth = zm & 1 ? depth[zm >> 1 & 7] : 7; look.write = zm & 1 && zm >> 4 & 1; look.cull = cull == 0 ? 0 : cull == 1 ? 2 : 3;
 	if (!(cm >> 3 & 1)) { blend = 1; src = 0; dst = 1; }      /* only the depth */
+	if (blend && (bp[0x43] & 7) != 1) { if (src > 5) src = src == 6; if (dst > 5) dst = dst == 6; if (src == 1 && dst == 0) blend = 0; }        /* no alpha in the picture: it counts as 1 */
 	look.list = blend ? L_BLEND : cut ? L_CUT : L_OPAQUE; look.src = blend ? src : 1; look.dst = blend ? dst : 0;
 	if (!blend && look.depth == 7 && draw_count(L_BLEND)) { look.list = L_BLEND; if (cut) { look.src = 4; look.dst = 5; } }      /* lies on top of what is mixed */
 	else if (cut && !blend && look.depth == 7) { look.list = L_BLEND; look.src = 4; look.dst = 5; }

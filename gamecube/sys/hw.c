@@ -117,7 +117,7 @@ static u8 exi_byte(int c, int write, u8 v) {
 static void exi_go(int c) {
 	Exi *e = &exi[c]; int rw = e->cr >> 2 & 3;
 	if (e->cr & 2) { u32 n = e->len, a = PHYS(e->mar) & ~31u; for (u32 i = 0; i < n && a + i < RAM_SIZE; i++) if (rw) exi_byte(c, 1, RAM8(a + i)); else RAM8(a + i) = exi_byte(c, 0, 0); if (!rw) gx_flushed(a, n); }
-	else { int n = (e->cr >> 4 & 3) + 1; u32 v = e->data, r = 0; for (int i = 0; i < n; i++) r |= (u32)exi_byte(c, rw != 0, v >> (24 - i * 8)) << (24 - i * 8); if (rw != 1) e->data = r; }
+	else { int n = (e->cr >> 4 & 3) + 1; u32 v = e->data, r = 0; for (int i = 0; i < n; i++) r |= (u32)exi_byte(c, rw, v >> (24 - i * 8)) << (24 - i * 8); if (rw != 1) e->data = r; }
 	e->cr &= ~1u; e->csr |= 8; exi_irq();
 }
 
