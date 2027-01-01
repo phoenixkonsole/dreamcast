@@ -65,8 +65,8 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 
 | System | Titel | volles Tempo (ab 99 %) | Bilder je Sekunde |
 |---|---|---|---|
-| Mega Drive | 126 | 126 | 122 Titel mit 57 bis 60, die übrigen 34 bis 54 |
-| Mega CD | 8 | 8 | 59 bis 60, `transforms` 15 |
+| Mega Drive | 126 | 126 | 121 Titel mit 57 bis 60, die übrigen 33 bis 56 |
+| Mega CD | 8 | 8 | 59 bis 60, `transforms` 55 |
 | 32X | 9 | 9 | fünf Titel mit 57 bis 59, die übrigen 31 bis 38 |
 | CD 32X | 2 | 2 | 15 und 27 |
 
@@ -85,8 +85,8 @@ Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als au
 | CD 32X: `marsiano_marscd` | 99,7 % | 27 | 28 % |
 | CD 32X: `gema_marscd` | 99,3 % | 15 | 25 % |
 
-Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms` nur
-15 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
+Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms`
+55 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
 
 <details><summary>Die 126 Titel für das Mega Drive</summary>
 
