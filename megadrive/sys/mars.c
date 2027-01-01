@@ -374,6 +374,7 @@ void mars_reset(void) {
 	mars_swaps++; memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
 		memcpy(page0, md.rom, md.rom_size < 0x10000 ? md.rom_size : 0x10000);
+		page0[0] = page0[1] = 0;                 /* the adapter has no stack there, and Shadow Squadron draws things that are not there yet from address 0 */
 		for (int i = 1; i < 64; i++) { u32 to = 0x880200 + (i - 1) * 6; page0[i * 2] = to >> 16; page0[i * 2 + 1] = to; }
 		/* games call the ROM of the adapter at C0 to write D0 to the switch of the cartridge at (A1), with the cartridge in its old place meanwhile */
 		static const u16 bank[] = { 0x08F9, 0x0000, 0x00A1, 0x5107, 0x1280, 0x08B9, 0x0000, 0x00A1, 0x5107, 0x4E75 }; memcpy(page0 + 0x60, bank, sizeof bank);
