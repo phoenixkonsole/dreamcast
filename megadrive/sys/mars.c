@@ -11,6 +11,11 @@
 #ifdef M68K_JIT
 #include "m68kjit.h"
 #endif
+#ifdef SH2_JIT
+extern u8 sh2_code[];
+#else
+static u8 sh2_code[SH2_SDRAM >> 4];
+#endif
 s16 pwm_buf[PWM_MOST * 2] __attribute__((aligned(4))); int pwm_count, pwm_rate = 22050;
 MarsPicture mars_picture; int mars_on;
 static u16 *sdram, *dram[2], *page0;             /* page0: the first 64 KB as the 68000 sees them, with the vectors of the adapter */
@@ -20,7 +25,9 @@ static struct {
 	u16 mask[2], hen, hcount; u8 want[2];        /* want: bits as in the mask, what waits */
 	u16 pwm_ctl, pwm_cycle, mode, shift, fill_len, fill_at, fill_val, fs, fs_next, cram[256];
 	u16 fifo[8]; int fifo_n, hline;
-	u16 pulse[2][12]; int pulses[2], last[2]; u32 pwm_at; int pwm_left;
+	u16 pulse[2][16]; int pulses[2], first[2], last[2];         /* rings */
+	 u32 pwm_at; int pwm_left;
+	int held;                                    /* interrupts of the pulses that nobody has heard of yet, see BATCH */
 	int owed[2];                                 /* interrupts of the pulses that come right after the one that waits, see BATCH */
 	int vblank, booted, cd; u32 now;             /* cycles of the SH-2 since the start (they start again from 0 every three minutes, only differences count), the time of the program of the 68000 */
 } m;
@@ -54,8 +61,8 @@ static void fill(void) {
 #define BATCH 8
 static int places = 3;
 static void pwm_put(int side, u32 v) {
-	if (m.pulses[side] >= places) { m.pulses[side] = places - 1; for (int i = 1; i < places; i++) m.pulse[side][i - 1] = m.pulse[side][i]; }
-	m.pulse[side][m.pulses[side]++] = v & 0xFFF;
+	if (m.pulses[side] >= places) { m.first[side] += m.pulses[side] - places + 1; m.pulses[side] = places - 1; }
+	m.pulse[side][(m.first[side] + m.pulses[side]++) & 15] = v & 0xFFF;
 }
 /* a DMA that brings one long word for both sides each time, the usual way */
 static int pwm_straight(Sh2 *s) {
@@ -71,12 +78,15 @@ static void pwm_until(u32 t) {
 	static int len, scale; if (c != len) { len = c; scale = (40000 << 12) / c; }
 	while ((int)(t - m.pwm_at) >= c) {
 		m.pwm_at += c; s16 out[2];
-		for (int i = 0; i < 2; i++) if (m.pulses[i]) { m.last[i] = m.pulse[i][0]; m.pulses[i]--; for (int k = 0; k < m.pulses[i]; k++) m.pulse[i][k] = m.pulse[i][k + 1]; }
+		for (int i = 0; i < 2; i++) if (m.pulses[i]) { m.last[i] = m.pulse[i][m.first[i]++ & 15]; m.pulses[i]--; }
 		for (int i = 0; i < 2; i++) { int v = (int)((u32)(m.last[i] < c ? m.last[i] : c) * scale >> 12) - 20000; if (!m.last[i]) v = 0; out[i] = v > 20000 ? 20000 : v; }
 		int l = m.pwm_ctl & 3, r = m.pwm_ctl >> 2 & 3;            /* which side goes where */
 		if (pwm_count < PWM_MOST) { pwm_buf[pwm_count * 2] = l == 1 ? out[0] : l == 2 ? out[1] : 0; pwm_buf[pwm_count * 2 + 1] = r == 1 ? out[1] : r == 2 ? out[0] : 0; pwm_count++; }
 		if (--m.pwm_left <= 0) {
-			int k = m.pwm_ctl >> 8 & 15; m.pwm_left = k ? k : 16; if ((m.mask[0] | m.mask[1]) & W_PWM) { for (int i = 0; i < 2; i++) if (m.mask[i] & W_PWM) { if (!(m.want[i] & W_PWM)) m.want[i] |= W_PWM; else if (m.owed[i] < places - 3) m.owed[i]++; } irls(); }
+			int k = m.pwm_ctl >> 8 & 15; m.pwm_left = k ? k : 16; if ((m.mask[0] | m.mask[1]) & W_PWM && ++m.held > places - 3) {
+				for (int i = 0; i < 2; i++) if (m.mask[i] & W_PWM) { int n = m.owed[i] + m.held - !(m.want[i] & W_PWM); m.want[i] |= W_PWM; m.owed[i] = n < places - 3 ? n : places - 3; }
+				m.held = 0; irls();
+			}
 			if (m.pwm_ctl & 0x80) for (int i = 0; i < 2; i++) if ((sh2[i].dmac[1][3] & 3) == 1 && !pwm_straight(&sh2[i])) sh2_dma(&sh2[i], 1);
 		}
 	}
@@ -95,12 +105,33 @@ static void fifo_put(u32 v) {
 	if (!--m.len) m.dreq &= ~4;
 }
 /* A word that an SH-2 already waits for goes where it belongs at once: programs send thousands of them, and nobody can tell the difference */
-static int fifo_straight(u32 v) {
+/* The rest of such a transfer needs no look at each word: m68kjit_asm.S puts them there, and what they change is done before anybody
+ * can ask for it: the SH-2 go on, or the 68000 looks at another register */
+#ifdef M68K_JIT
+static struct { Sh2 *who; int n; } stream;
+static void settle(void) {
+	int k = stream.n - m68k_stream.left; u32 *d; if (!stream.n) return;
+	d = stream.who->dmac[0]; d[1] += k * 2; d[2] -= k; m.len -= k; stream.n = m68k_stream.left = 0;
+}
+static void stream_open(Sh2 *s, uintptr_t at) {
+	int n = (s->dmac[0][2] < m.len ? s->dmac[0][2] : m.len) - 1; if (n > 512) n = 512; if (at + n * 2 > SH2_SDRAM) return;
+	for (uintptr_t i = at >> 4; i <= (at + n * 2 - 1) >> 4; i++) if (sh2_code[i]) return;
+	if (n < 4) return; stream.who = s; stream.n = m68k_stream.left = n; m68k_stream.to = (u16 *)(sh2_memory + at);
+}
+#else
+#define settle() (void)0
+#define stream_open(s, at) (void)0
+#endif
+static int fifo_straight(unsigned v) {
+	settle();
 	if (!(m.dreq & 4) || m.len < 2 || m.fifo_n) return 0;
 	for (int i = 0; i < 2; i++) {
 		Sh2 *s = &sh2[i]; u32 *d = s->dmac[0];
 		if ((d[3] & 0xCE03) != 0x4401 || (s->dmaor & 7) != 1 || (d[0] & 0x1FFFFFFF) != 0x4012 || d[2] < 2 || d[2] > 0xFFFFFF) continue;
-		sh2_w16(s, d[1], v); d[1] += 2; d[2]--; s->left -= 2; m.len--; return 1;
+		u32 a = d[1]; uintptr_t p = s->map[a >> 16].rd + a, at = p - (uintptr_t)sh2_memory;
+		if (at < SH2_SDRAM && !(a & 1) && !sh2_code[at >> 4]) *(u16 *)p = v; else sh2_w16(s, a, v);
+		d[1] += 2; d[2]--; s->left -= 2; m.len--; if (at < SH2_SDRAM && !(a & 1)) stream_open(s, at + 2);
+		return 1;
 	}
 	return 0;
 }
@@ -193,6 +224,7 @@ static void nearly(u32 a) {                       /* the longer the answer is th
 	if ((int)(t - m.now) > (w < 300 ? 300 : w > 5856 ? 5856 : w)) run_until(t);
 }
 static u32 main16(u32 a) {
+	if ((a & 0x3FE) != 0x106) settle();
 	if (a >= 0xA15200) return m.cram[a >> 1 & 255];
 	if (a >= 0xA15180) { beam = main_time(); return (a & 14) == 10 ? polled(a) : vdp_reg(a); }
 	switch (a & 0x3E) {
@@ -205,6 +237,7 @@ static u32 main16(u32 a) {
 	return 0;
 }
 static void main16w(u32 a, u32 v, u32 keep) {     /* keep: bits that are not written */
+	settle();
 	if (a >= 0xA15200) { m.cram[a >> 1 & 255] = v; return; }
 	if (a >= 0xA15180) { if (keep && (a & 14) != 8) v |= vdp_reg(a) & keep; vdp_reg_write(a, v); return; }
 	int r = a & 0x3E; mars_sync();
@@ -245,7 +278,8 @@ static u32 sh16(Sh2 *s, u32 a) {
 	case 0: return s->ctl; case 4: return m.hcount;
 	case 6: return (m.dreq & 5) | (m.fifo_n == 8 ? 0x8000 : m.fifo_n ? 0 : 0x4000); case 8: case 10: return m.src[a >> 1 & 1]; case 12: case 14: return m.dst[a >> 1 & 1];
 	case 16: return m.len; case 18: return fifo_get();
-	case 0x30: case 0x32: case 0x34: case 0x36: case 0x38: return pwm_reg(a);
+	case 0x34: case 0x36: case 0x38: { u32 v = pwm_reg(a); if (v & 0x8000) m.owed[s->id] = 0; return v; }      /* it has filled all places at once: the interrupts still owed would find nothing to do */
+	case 0x30: case 0x32: return pwm_reg(a);
 	}
 	return (a & 0x30) == 0x20 ? mars_comm[a >> 1 & 7] : 0;
 }
@@ -280,19 +314,19 @@ void mars_sh_write(Sh2 *s, u32 a, u32 v, int size) {
 #define STEP 2200                                /* half of it when one waits for the other */
 static inline int still(Sh2 *s) { if (s->waits == 3) return sh2_still(s); return s->waits == 1 && s->level <= (int)SH2_LEVEL(s) && *s->wait == s->wait_value || s->asleep && s->level <= (int)SH2_LEVEL(s); }
 static void run_until(u32 t) {
-	int d;
+	int d; settle();
 	while ((d = (int)(t - m.now)) > 0) {
 		int n = d, a = still(&sh2[0]), b = still(&sh2[1]);
 		if (!(a & b)) { int most = a | b ? STEP / 2 : STEP; if (mars_clock < 160) most *= 2; if (n > most) n = most; }
 		if (pwm_runs() && (m.mask[0] | m.mask[1]) & W_PWM) {
 			int each = m.pwm_ctl >> 8 & 15, k = (int)(m.pwm_at - m.now) + pwm_len() * (m.pwm_left > 0 ? m.pwm_left : 1);
-			places = POLL && each && each < 3 ? 2 + BATCH : 3; if (places > 3) k += pwm_len() * each * (BATCH - 1); if (k < 1) k = 1; if (n > k) n = k; }
+			places = POLL && each && each < 3 ? 2 + BATCH : 3; if (places - 3 > m.held) k += pwm_len() * each * (places - 3 - m.held); if (k < 1) k = 1; if (n > k) n = k; }
 		u32 to = m.now + n;
 		for (int i = 0; i < 2; i++) {
 			Sh2 *s = &sh2[i]; if (!m.booted) { s->done = to; continue; }
 			if ((s->chip[0x10] & 0x8E) | (s->chip[0x80] & 0x20)) sh2_timers(s);
 			if (to != t && !(m.mask[i] & W_PWM) && (int)(to - s->done) < STEP / 2) continue;      /* short steps are only for who gets the interrupts of the sound */
-			int k = (int)(to - s->done); if (k > 0) { if (still(s)) s->done = to; else { int c = k * mars_clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
+			int k = (int)(to - s->done); if (k > 0) { if (still(s)) { if (s->waits == 3) sh2_rests(s, k); s->done = to; } else { int c = k * mars_clock >> 8, r = sh2_run(s, c); s->done = to + (r > c ? r - c : 0); } }
 		}
 		m.now = to; pwm_until(to);
 	}
@@ -315,6 +349,7 @@ void mars_runs(int y, u8 *line) {
 	u16 *p = mars_picture.ram; u32 at = p[y]; int x = 0; while (x < 320) { u32 v = p[at++ & 0xFFFF]; int n = (v >> 8) + 1; if (n > 320 - x) n = 320 - x; memset(line + x, v, n); x += n; }
 }
 void mars_reset(void) {
+	settle();
 	memset(&m, 0, sizeof m); memset(mars_comm, 0, sizeof mars_comm); m.cd = md.kind & MD_CD; mars_on = 0; frame_at = 0; pwm_count = 0; memset(&mars_picture, 0, sizeof mars_picture); picture.overlay = 0;
 	memset(sdram, 0, 0x40000); sh2_flush(); memset(dram[0], 0, 0x20000); memset(dram[1], 0, 0x20000); mars_picture.ram = dram[0];
 	if (page0) {
@@ -332,6 +367,9 @@ void mars_reset(void) {
 }
 int mars_init(void) {
 	if (sh2_init()) return -1;
+#ifdef M68K_JIT
+	m68k_port = 0xA15112; m68k_port_to = fifo_straight;
+#endif
 	sdram = (u16 *)sh2_memory;
 	for (int i = 0; i < 2; i++) if (!dram[i] && !(dram[i] = aligned_alloc(4096, 0x20000))) return -1;
 	if (!(md.kind & MD_CD) && !page0 && !(page0 = aligned_alloc(4096, 0x10000))) return -1;
@@ -345,7 +383,7 @@ char *mars_trace(void) {
 }
 /* ---- saved states */
 void mars_state(State *s) {
-	int load = s->mode == STATE_LOAD; state(s, sh2_memory, SH2_MEMORY); for (int i = 0; i < 2; i++) state(s, dram[i], 0x20000); if (page0) state(s, page0, 0x100);
+	settle(); int load = s->mode == STATE_LOAD; state(s, sh2_memory, SH2_MEMORY); for (int i = 0; i < 2; i++) state(s, dram[i], 0x20000); if (page0) state(s, page0, 0x100);
 	STATE(s, m); STATE(s, mars_comm); STATE(s, frame_at); STATE(s, places); STATE(s, mars_on); STATE(s, pwm_rate);
 	static Sh2 keep; static MarsPicture p; p = mars_picture; p.ram = NULL; STATE(s, p); int shown = mars_picture.ram == dram[1]; STATE(s, shown); if (load) { mars_picture = p; mars_picture.ram = dram[shown & 1]; }
 	for (int i = 0; i < 2; i++) {

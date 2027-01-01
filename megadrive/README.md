@@ -49,7 +49,7 @@ Spiel, derselben Disc und meist nur zur selben Fassung des Emulators.
 | 32X | `sys/mars.c`: Register, DMA über das FIFO, PWM, beide SH-2 abwechselnd in kurzen Schritten |
 | Mega CD | `sys/cd.c`: Gate Array, Speicher in beiden Aufteilungen, Drehen und Vergrößern, Ausdehnen der Schrift, Laufwerk |
 | BIOS | `sys/cdbios.c` beantwortet die dokumentierten Aufrufe an Laufwerk, CDC und Speicher; `sys/firmware` hält kleine eigene Programme für den Start |
-| Warten | Schleifen, die nur auf eine Antwort warten, werden erkannt und übersprungen, auch über beide Prozessoren hinweg. Beim SH-2 führt `sys/sh2spin.c` eine Runde auf Probe aus: Ändert sie nichts, ruht der Prozessor, bis sich einer der gelesenen Werte ändert |
+| Warten | Schleifen, die nur auf eine Antwort warten, werden erkannt und übersprungen, auch über beide Prozessoren hinweg. Beim SH-2 führt `sys/sh2spin.c` eine Runde auf Probe aus: Ändert sie nichts, ruht der Prozessor, bis sich einer der gelesenen Werte ändert. Ein Zähler, der in jeder Runde eins weiter geht und den in der Schleife niemand auswertet, stört dabei nicht, er läuft im Schlaf weiter. Nach einem Interrupt ruht er weiter, wenn alles ist wie vorher (beides nach dem Vorbild des Saturn-Emulators) |
 | Spielstände | `sys/state.c`: Jeder Teil nennt einmal, woraus er besteht, das gilt fürs Sichern und Laden |
 
 Kommt die Konsole nicht nach, lässt sie bei Spielen für Mega Drive und Mega CD Bilder aus. Beim **32X** lässt sie erst jedes zweite Bild aus,
@@ -66,8 +66,8 @@ Gemessen in Flycast, 145 frei erhältliche Titel: Spiele, Demos, Lehrbeispiele u
 |---|---|---|---|
 | Mega Drive | 126 | 126 | 122 Titel mit 57 bis 60, die übrigen 34 bis 54 |
 | Mega CD | 8 | 8 | 60, `gema_mcd` 42, `transforms` 15 |
-| 32X | 9 | 9 | 17 bis 58 |
-| CD 32X | 2 | 1 | 15 und 20 |
+| 32X | 9 | 9 | 30 bis 58 |
+| CD 32X | 2 | 2 | 20 und 28 |
 
 Das 32X ist der schwache Punkt. Reicht die Zeit nicht, lässt der Emulator erst Bilder aus und drosselt dann die beiden SH-2, höchstens auf 25 % ihres Taktes.
 Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als auf dem Original:
@@ -75,17 +75,17 @@ Das Spiel bleibt im Takt, sein 32X-Bild wird aber seltener neu gezeichnet als au
 | Titel | Tempo | Bilder | Takt der SH-2 |
 |---|---|---|---|
 | `shinrinx` | 100 % | 58 | 100 % |
-| `fighting_3d` | 100 % | 46 | 100 % |
-| `pail`, `raintown` | 100 % | 32 | 98 bis 99 % |
-| `powder_riot` | 100 % | 31 | 50 % |
-| `marsiano_32x` | 100 % | 30 | 74 % |
-| `noudar` | 100 % | 30 | 70 % |
-| `tideline` | 100 % | 30 | 33 % |
-| `gema_32x` | 99 % | 17 | 25 % |
-| CD 32X: `marsiano_marscd` | 99,8 % | 20 | 25 % |
-| CD 32X: `gema_marscd` | **69 %** | 15 | 25 % |
+| `gema_32x` | 100 % | 53 | 99 % |
+| `fighting_3d` | 100 % | 45 | 100 % |
+| `pail`, `raintown` | 100 % | 32 | 96 bis 98 % |
+| `powder_riot` | 100 % | 31 | 54 % |
+| `marsiano_32x` | 100 % | 30 | 78 % |
+| `noudar` | 100 % | 30 | 67 % |
+| `tideline` | 100 % | 30 | 35 % |
+| CD 32X: `marsiano_marscd` | 100 % | 20 | 25 % |
+| CD 32X: `gema_marscd` | 99,6 % | 28 | 42 % |
 
-Der Takt ist der Durchschnitt im Spiel. `gema_marscd` ist der einzige Titel unter vollem Tempo. Auf dem Mega CD zeigt `transforms` nur
+Der Takt ist der Durchschnitt im Spiel. Kein Titel bleibt unter vollem Tempo. Auf dem Mega CD zeigt `transforms` nur
 15 Bilder je Sekunde, weil es ohne Pause das ganze Bild dreht.
 
 <details><summary>Die 126 Titel für das Mega Drive</summary>

@@ -46,7 +46,7 @@ void sh2_jw32(Sh2 *s, u32 a, u32 v) { sh2_w32(s, a, v); soon(s); }
 /* ---- writes to programs */
 void sh2_flush(void) {
 	if (!base) return;
-	nblocks = nexits = 1; o = base; memset(look, 0, LOOK * 2); memset(sh2_code, 0, sizeof sh2_code); flush_wanted = 0; sh2_stats.flushes++;
+	sh2_restless(); nblocks = nexits = 1; o = base; memset(look, 0, LOOK * 2); memset(sh2_code, 0, sizeof sh2_code); flush_wanted = 0; sh2_stats.flushes++;
 	for (int i = 0; i < 2; i++) {
 		Hash *h = sh2[i].hash; for (int k = 0; k < HASHES; k++) h[k].pc = 1;
 		for (u32 m = 0; m < 0x10000; m++) { struct Sh2Page *p = sh2[i].map + m; if (p->rd && !p->wr && p->rd + (m << 16) - (uintptr_t)sh2_memory < SH2_MEMORY) p->wr = p->rd; }
@@ -518,7 +518,7 @@ void sh2_hist(void) { for (int k = 0; k < 40; k++) { int b = 0; for (int i = 0; 
 int sh2_run(Sh2 *s, int cycles) {
 	if (cycles <= 0) return 0;
 	if (s->waits) {
-		if (s->waits == 3 ? sh2_still(s) : s->level <= (int)SH2_LEVEL(s) && (s->waits == 1 ? *s->wait : sh2_r16(s, s->wait_at)) == s->wait_value) { s->done += cycles; return cycles; }
+		if (s->waits == 3 ? sh2_still(s) : s->level <= (int)SH2_LEVEL(s) && (s->waits == 1 ? *s->wait : sh2_r16(s, s->wait_at)) == s->wait_value) { if (s->waits == 3) sh2_rests(s, cycles); s->done += cycles; return cycles; }
 		if (s->waits == 3) sh2_spun(s);
 		s->waits = 0;
 	}
@@ -535,7 +535,7 @@ int sh2_run(Sh2 *s, int cycles) {
 		int why = sh2_enter(s, b->code, s->map); s->left += s->hold; s->hold = 0; count(s, why == JS_LINK ? ((Record *)(uintptr_t)s->pc)->to : s->pc, why == JS_TIME && s->left > 0 ? 5 : why);
 		if (why == JS_LINK) { open = (Record *)(uintptr_t)s->pc; s->pc = open->to; flushes = sh2_stats.flushes; }
 		else if (why == JS_INTERP && peek(s, s->pc) == 0x002B && peek(s, s->pc + 2) == 9) {      /* rte: the way out of every interrupt */
-			if (s->left > 0) { u32 sp = s->r[15], v; s->pc = sh2_r32(s, sp); v = sh2_r32(s, sp + 4) & 0x3F3; s->r[15] = sp + 8; s->sr = v & ~1; s->t = v & 1; s->left -= 4; }
+			if (s->left > 0) { u32 sp = s->r[15], v; s->pc = sh2_r32(s, sp); v = sh2_r32(s, sp + 4) & 0x3F3; s->r[15] = sp + 8; s->sr = v & ~1; s->t = v & 1; s->left -= 4; if (POLL && !sh2_exact && s->left > 0 && sh2_again(s)) { s->waits = 3; sh2_rests(s, s->left); s->left = 0; sh2_stats.idle++; } }
 		}
 		else if (why == JS_INTERP) { if (s->level <= (int)SH2_LEVEL(s) && s->left > 0) { sh2_step(s); sh2_stats.stepped++; } }
 		else if (why == JS_IDLE) {
