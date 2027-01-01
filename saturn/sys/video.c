@@ -514,22 +514,29 @@ static int make_square(const Layer *l, u32 base, u32 pitch, int flip, const u16 
 		used_colors = groups;
 		return !(any & 0x8000) ? 0 : all ? 2 : 1;
 	}
-	if (l->i.colornumber == 3 && !red && !flip) {      /* films: two dots at once, two lines of four make eight words in the order of the texture */
-		u32 *q = (u32 *)dots; all = 0x80008000;
+	if (l->i.colornumber == 3 && !red && !flip) {      /* pictures in 16 bits: two dots at once, one below the other. Two lines of four make eight words in the order of the texture */
+		u32 *q = (u32 *)dots; const u32 on = 0x80008000, five = 0x001F001F; u32 full = on;
+		const u32 *z = (const u32 *)(v + (base & 0x7FFFC));
+		if (clear && !(z[0] | z[1] | z[2] | z[3])) {  /* nothing in it? */
+			u32 some = 0; for (int y = 0, at = base; y < 8 && !some; y++, at += pitch) { z = (const u32 *)(v + (at & 0x7FFFC)); some = z[0] | z[1] | z[2] | z[3]; }
+			if (!some) { memset(dots, 0, 128); used_colors = groups; return 0; }
+		}
 		for (int y = 0; y < 8; y += 2, base += 2 * pitch) {
 			const u32 *a = (const u32 *)(v + (base & 0x7FFFC)), *b = (const u32 *)(v + ((base + pitch) & 0x7FFFC));
-			u32 *o = q + ((y & 2) | (y & 4) << 1);
-			for (int x = 0; x < 4; x++) {
-#define DOTS(to, from) u32 to = (from); to = (to >> 8 & 0xFF00FF) | (to & 0xFF00FF) << 8; \
-				if ((to & 0x80008000) != 0x80008000) { if (!clear) to |= 0x80008000; else to &= (to >> 15 & 0x00010001) * 0xFFFF; } \
-				to = (to & 0x83E083E0) | (to & 0x001F001F) << 10 | (to >> 10 & 0x001F001F); any |= to; all &= to;
-				DOTS(c, a[x]) DOTS(d, b[x])
-#undef DOTS
-				u32 *w = o + ((x & 1) << 2 | (x & 2) << 3); w[0] = (c & 0xFFFF) | d << 16; w[1] = c >> 16 | (d & 0xFFFF0000);
+			u32 *w = q + ((y & 2) | (y & 4) << 1);
+			for (int x = 0; x < 2; x++, w += 16 - 8) for (int k = 0; k < 2; k++, w += 4) {
+				u32 c = *a++, d = *b++, e = c << 16 | c >> 16, f = d << 16 | d >> 16, t;
+				__asm__("xtrct %1,%0" : "+r"(f) : "r"(c)); __asm__("xtrct %1,%0" : "+r"(d) : "r"(e));      /* the left two, the right two */
+				f = __builtin_bswap32(f); d = __builtin_bswap32(d);
+				t = (f ^ f >> 10) & five; f ^= t; f ^= t << 10; t = (d ^ d >> 10) & five; d ^= t; d ^= t << 10;      /* red and blue change places */
+				full &= f; full &= d; w[0] = f; w[1] = d;
 			}
 		}
 		used_colors = groups;
-		return !(any & 0x80008000) ? 0 : all == 0x80008000 ? 2 : 1;
+		if (full == on) return 2;
+		if (!clear) { for (int k = 0; k < 32; k++) q[k] |= on; return 2; }
+		for (int k = 0; k < 32; k++) { const u32 c = q[k] & (q[k] >> 15 & 0x00010001) * 0xFFFF; q[k] = c; any |= c; }
+		return any ? 1 : 0;
 	}
 	if (l->i.colornumber == 4 && !flip) {     /* films in 24 bits: a flag, blue, green, red. In the order of the texture, too */
 		if (l->colors) { red = channel(l->colors, 0); green = channel(l->colors, 1); blue = channel(l->colors, 2); }
