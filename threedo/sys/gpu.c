@@ -21,7 +21,7 @@
 #define HASHED 2048
 uint32_t gpu_why[WHY_N], gpu_what; int gpu_mode = 1; struct gpu_stats gpu_stats;
 static struct pic { pvr_ptr_t mem; uint32_t last; } pic[PICS]; static struct pic *on_screen[2];
-static struct buf { uint32_t base; int h, width, own, clear, even; uint32_t color, even_color; struct pic *p; } buf[BUFS]; static int turn, cur = -1;
+static struct buf { uint32_t base; int h, width, own, clear, even, aside; uint32_t color, even_color; struct pic *p; } buf[BUFS]; static int turn, cur = -1;
 static pvr_vertex_t *note; static int notes; static const void *header;
 static struct gpu_tex tex[TEXS], *table[HASHED], *newest, *oldest, *unused; static int texs;
 static uint32_t scene;                                   /* how many were given to the PowerVR */
@@ -97,7 +97,7 @@ void gpu_strip(struct gpu_tex *t, const struct gpu_v *v, int n, uint32_t argb) {
     else if(header != (const uint8_t *)t->hdr + 1) {             /* the same with an offset colour, and by the alpha of the texture: what is not there shall stay dark */
         uint32_t *h = (uint32_t *)(note + notes++); memcpy(h, t->hdr, 32); h[0] |= 4; h[2] = (h[2] & 0x1FFFFFFF) | PVR_BLEND_SRCALPHA << 29; header = (const uint8_t *)t->hdr + 1;
     }
-    t->last = scene + 1; gpu_stats.verts += n;
+    t->last = t->used = scene + 1; gpu_stats.verts += n;
     for(int i = 0; i < n; i++) corner(v[i].x, v[i].y, v[i].u * t->iu + t->du, v[i].v * t->iv + t->dv, argb, i == n - 1);
 }
 void gpu_flat(const struct gpu_v *v, int n, uint32_t argb, int mode) { room_for(n); use(plain_hdr + mode); gpu_stats.verts += n; for(int i = 0; i < n; i++) corner(v[i].x, v[i].y, 0, 0, argb, i == n - 1); }
@@ -158,14 +158,17 @@ static void back_often(struct buf *b) {                         /* the fourth ti
     if(first && machine_fields - first < 120) { memset(back_at, 0, sizeof back_at); lock(); }
 }
 void gpu_back(void) { for(int i = 0; i < BUFS; i++) back(buf + i); }
-void gpu_forget(void) { for(int i = 0; i < BUFS; i++) if(buf[i].own) machine_watch(buf[i].base, size_of(buf + i), 0); memset(buf, 0, sizeof buf); cur = -1; notes = 0; header = NULL; run.kind = 0; lock_until = 0; lock_time = 600; memset(back_at, 0, sizeof back_at); for(int i = 0; i < texs; i++) tex[i].checked = 0; }
+#define SOFT 4
+static uint32_t soft[SOFT]; static int softs;            /* such places that the program reads in a way that needs them in the memory */
+void gpu_forget(void) { memset(soft, 0, sizeof soft); softs = 0; for(int i = 0; i < BUFS; i++) if(buf[i].own) machine_watch(buf[i].base, size_of(buf + i), 0); memset(buf, 0, sizeof buf); cur = -1; notes = 0; header = NULL; run.kind = 0; lock_until = 0; lock_time = 600; memset(back_at, 0, sizeof back_at); for(int i = 0; i < texs; i++) tex[i].checked = 0; }
 
 /* a place that was not on the screen, but is as large as if it were to be: for a cel later */
 static struct buf *aside(uint32_t to, int w, int h) {
     struct buf *b = NULL; const uint32_t end = to + w * (h & ~1) * 2; h &= ~1;
     if(w & 15 || w < 128 || w > 384 || h < 96 || h > 288 || to < 0x100000 || end > PORT_RAM_BLOCK || machine_fields < lock_until) return NULL;
+    for(int i = 0; i < SOFT; i++) if(soft[i] == to) return NULL;
     for(int i = 0; i < BUFS; i++) { if(!buf[i].base) b = buf + i; else if(to < buf[i].base + size_of(buf + i) && end > buf[i].base) return NULL; }
-    if(b) { memset(b, 0, sizeof *b); b->base = to; b->width = w; b->h = h; }
+    if(b) { memset(b, 0, sizeof *b); b->base = to; b->width = w; b->h = h; b->aside = 1; }
     return b;
 }
 struct gpu_tex *gpu_tex_picture(uint32_t a, int width, int w, int h) {
@@ -190,7 +193,7 @@ int gpu_begin(uint32_t to, int width, int cx, int cy, int *dx, int *dy) {
     return 1;
 }
 void gpu_cannot(uint32_t to) { struct buf *b = at(to); gpu_stats.other++; if(b && b->own) back_often(b); }
-int gpu_reads(uint32_t a, uint32_t bytes) { for(int i = 0; i < BUFS; i++) if(buf[i].own && a < buf[i].base + size_of(buf + i) && a + bytes > buf[i].base) { gpu_why[WHY_READ]++; gpu_what = a; back_often(buf + i); return 1; } return 0; }
+int gpu_reads(uint32_t a, uint32_t bytes) { for(int i = 0; i < BUFS; i++) if(buf[i].own && a < buf[i].base + size_of(buf + i) && a + bytes > buf[i].base) { gpu_why[WHY_READ]++; gpu_what = a; if(buf[i].aside) { back(buf + i); soft[softs++ % SOFT] = buf[i].base; if(cur == i) cur = -1; memset(buf + i, 0, sizeof *buf); } else back_often(buf + i); return 1; } return 0; }
 
 /* a few pixels that the program sets by itself; whoever sets many is better off without the PowerVR */
 void gpu_written(uint32_t a) {
@@ -208,14 +211,23 @@ static unsigned place_of(const uint32_t *k) { uint32_t h = 0; for(int i = 0; i <
 static void unlink_(struct gpu_tex *t) { if(t->newer) t->newer->older = t->older; else newest = t->older; if(t->older) t->older->newer = t->newer; else oldest = t->newer; }
 static void first(struct gpu_tex *t) { t->newer = NULL; t->older = newest; if(newest) newest->newer = t; else oldest = t; newest = t; }
 struct gpu_tex *gpu_tex_find(const uint32_t *k) { for(struct gpu_tex *t = table[place_of(k)]; t; t = t->next) if(!memcmp(t->key, k, 24)) { t->last = scene + 1; if(t != newest) unlink_(t), first(t); return t; } return NULL; }
+/* Memory that a scene may still be reading is given back later. */
+#define LATER 64
+static struct { void *mem; uint32_t last; } later[LATER]; static int laters;
+static void give_back(int all) { int i, n = 0; for(i = 0; i < laters; i++) if(all || later[i].last + 2 <= scene) pvr_mem_free(later[i].mem); else later[n++] = later[i]; laters = n; }
+static void free_later(void *m, uint32_t last) {
+    if(last + 2 <= scene) { pvr_mem_free(m); return; }
+    if(laters == LATER) { give_back(0); if(laters == LATER) { flush(); idle(); give_back(1); } }
+    later[laters].mem = m; later[laters++].last = last;
+}
 static void drop(struct gpu_tex *t) {
     struct gpu_tex **p = table + place_of(t->key); while(*p && *p != t) p = &(*p)->next;
     if(*p) *p = t->next;
-    pvr_mem_free(t->mem); t->mem = NULL; unlink_(t); t->next = unused; unused = t;
+    free_later(t->mem, t->last); t->mem = NULL; unlink_(t); t->next = unused; unused = t;
 }
 static int make_room(void) {
-    struct gpu_tex *o = oldest; if(!o) return -1;
-    if(o->last > scene) { flush(); idle(); } else if(o->last + 2 > scene) idle();
+    struct gpu_tex *o = oldest; if(laters) { const int n = laters; give_back(0); if(laters < n) return 0; } if(!o) return -1;
+    if(o->last + 2 > scene) { flush(); idle(); give_back(1); o->last = 0; }
     drop(o); return 0;
 }
 int gpu_tex_wide(const struct gpu_tex *t) { return (int)(1 / t->iu + .5f); }
@@ -223,12 +235,11 @@ struct gpu_tex *gpu_tex_make(const uint32_t *k, int w, int h, int mode) {
     int tw = 16, th = 8; struct gpu_tex *t = gpu_tex_find(k); unsigned p; while(tw < w) tw <<= 1; while(th < h) th <<= 1;
     if(tw > 1024 || th > 1024) return NULL;
     gpu_stats.made++;
-    if(t && t->w == w && t->h == h) { flush(); idle(); t->last = scene + 1; return t; }
-    if(t) { flush(); idle(); drop(t); }
+    const uint32_t restless = t ? t->restless : 0; if(t) { t->last = t->used; drop(t); }
     void *m; while(!(m = pvr_mem_malloc(tw * (h + 1) * 2))) if(make_room()) return NULL;
-    if(!unused && texs == TEXS && make_room()) { pvr_mem_free(m); return NULL; }
+    while(!unused && texs == TEXS) if(make_room()) { pvr_mem_free(m); return NULL; }
     if(unused) t = unused, unused = t->next; else t = tex + texs++;
-    memset(t, 0, sizeof *t); t->mem = m; memcpy(t->key, k, 24); t->w = w; t->h = h; t->last = scene + 1; t->iu = 1.0f / tw; t->iv = 1.0f / th;
+    memset(t, 0, sizeof *t); t->mem = m; memcpy(t->key, k, 24); t->w = w; t->h = h; t->last = scene + 1; t->restless = restless; t->iu = 1.0f / tw; t->iv = 1.0f / th;
     header_of((pvr_poly_hdr_t *)t->hdr, PVR_TXRFMT_ARGB1555, tw, th, m, mode); p = place_of(k); t->next = table[p]; table[p] = t; first(t); return t;
 }
 static uint32_t *sq_to;

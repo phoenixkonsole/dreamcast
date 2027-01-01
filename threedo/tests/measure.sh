@@ -33,4 +33,4 @@ k = L[2:] if len(L) > 4 else L[1:]; b = sorted(x[2] for x in k)
 print('%-34s to %5d: pace %3.0f %%, worst second %3.0f %%, busy %4.1f ms, worst %4.1f, shown %.0f' % (n[:34], L[-1][0], full * len(k) / sum(x[1] for x in k), full / max(x[1] for x in k), sum(b) / len(b) / 1e3, b[-1] / 1e3, sum(x[3] for x in k) / len(k)))
 P
 	rm -r "${O:?}"; }
-i=0; for g in "$@"; do one "$g" & i=$((i+1)); [ $((i%${JOBS:-3})) = 0 ] && wait; done; wait
+i=0; for g in "$@"; do [ $((i+=1)) -gt ${JOBS:-3} ] && { wait -n || true; }; one "$g" & done; wait

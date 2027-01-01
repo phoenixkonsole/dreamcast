@@ -5,6 +5,7 @@
 /* Cycles of the ARM in 20.12. cpu_run() runs until cpu_left is used up or cpu_break() was called. */
 extern int32_t cpu_left;
 extern uint32_t machine_line, machine_fields;
+extern int machine_clock;                      /* how much of its time the ARM gets, in 256ths: less when the host is too slow. Everything else keeps its pace */
 void cpu_run(void);
 void machine_sync(void);                       /* brings timers and the clock up to where the ARM is now */
 void machine_break(void);

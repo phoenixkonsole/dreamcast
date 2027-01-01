@@ -25,7 +25,7 @@
 
 extern int flagtime;
 arm_core_t *opera_arm_core(void);
-int32_t cpu_left;
+int32_t cpu_left; int machine_clock = 256;
 uint32_t machine_line, machine_fields;
 void (*machine_line_hook)(uint32_t line);
 static opera_ext_interface_t g_host;
@@ -122,6 +122,7 @@ void opera_3do_process_frame(void) {
             int32_t want = (due + 15) >> (16 - OPERA_ARM_CYCLE_SHIFT);
             opera_madam_cel_tick();
             cpu_left += want; g_run += want;
+            if(machine_clock < 256) cpu_left -= (want >> 8) * (256 - machine_clock);      /* this time passes, and the ARM did nothing */
             cpu_run();
             machine_sync();
         }

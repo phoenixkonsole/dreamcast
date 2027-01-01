@@ -4,15 +4,15 @@
  * What is mixed with the frame (A(cel) + k * frame) is blended with the alpha of the polygon, 1 - k. How bright the cel is, which programs
  * change all the time, is the colour of the polygon. */
 #include "gpu.h"
-struct way { uint32_t x; float s, k, o; int many; };              /* the program the texture is made with; brightness; how much of the frame stays; what is added, in levels; many: that depends on the pixel */
+struct way { uint32_t x, full; float s, k, o; int many; };              /* the program the texture is made with; brightness; how much of the frame stays; what is added, in levels; many: that depends on the pixel */
 static uint32_t g_plut_hash;
 /* For those where it depends: A in 0 to 31 and K in 0 to 62 (31: all of the frame), by the cel's colour and its multiplier. */
 struct parts { uint32_t key; uint8_t ok, twice, adds; uint8_t a[8][32], k[8][32]; };
-static struct parts g_parts[8]; static int g_parts_at;
+static struct parts g_parts[32]; static int g_parts_at;
 static struct parts *parts_of(uint32_t x) {
     const uint32_t key = x | (CCBFLAGS & (CCB_USEAV | CCB_PXOR)) << 8 | 0x80000000; struct parts *p; int i, m, v, f, c;
-    for(i = 0; i < 8; i++) if(g_parts[i].key == key) return g_parts + i;
-    p = g_parts + g_parts_at++ % 8; memset(p, 0, sizeof *p); p->key = key; p->ok = 1;
+    for(i = 0; i < 32; i++) if(g_parts[i].key == key) return g_parts + i;
+    p = g_parts + g_parts_at++ % 32; memset(p, 0, sizeof *p); p->key = key; p->ok = 1;
     for(m = 0; m < 8; m++) for(v = 0; v < 32; v++) {
         if(m && (x >> 13 & 3) != 1) { p->a[m][v] = p->a[0][v]; p->k[m][v] = p->k[0][v]; continue; }
         const int a = channel(x, CCBFLAGS, v, 0, m), up = channel(x, CCBFLAGS, v, 3, m) >= a; float k = 1; static const uint8_t at[5] = { 31, 20, 12, 6, 3 };
@@ -27,7 +27,7 @@ static struct parts *parts_of(uint32_t x) {
 }
 static int way_of(uint32_t x, struct way *w) {                  /* 0: cannot be done so */
     const struct prog *p = program(x); const int s1 = x >> 15 & 1, s2 = x >> 6 & 3, ms = x >> 13 & 3, dv1 = x >> 8 & 3, mxf = x >> 10 & 7, av = x >> 1 & 31, use = !!(CCBFLAGS & CCB_USEAV), odd = (CCBFLAGS & CCB_PXOR) || (use && av & 5);
-    const float half = x & 1 ? .5f : 1; w->x = x; w->s = 1; w->k = w->o = 0; w->many = 0;
+    const float half = x & 1 ? .5f : 1; w->x = w->full = x; w->s = 1; w->k = w->o = 0; w->many = 0;
     if(p->kind == P_PLAIN) { const float s = (mxf + 1) / (float)(1 << PDV(dv1)) * half; if(!odd && !ms && !s2 && (gpu_low ? s == 1 : s <= 1)) w->x = 0x1F00, w->s = s; else if(!odd && !use && !ms && !s1 && s2 == 1 && !gpu_low && s <= 1) w->x = 0x1F00, w->s = s, w->o = av * half; return 1; }
     if(p->kind == P_ADD) {
         w->k = p->mul / (float)(1 << p->sh) * half; if(w->k > 1) { w->many = 1; return parts_of(x)->ok; }
@@ -92,14 +92,34 @@ static void ready(const struct source *s) {
 #define COLUMNS 4
 struct set { struct gpu_tex *t[COLUMNS]; int n, opaque; };
 static int column(int left) { int c = 16; while(c < left) c <<= 1; return c > 1024 || (c > 32 && c - left > c / 8) ? c >> 1 : c; }
+/* A picture of 16 bits that stays as it is: two pixels at a time. How many are there. */
+static int row_direct(const struct source *s, int i, uint16_t *out) {
+    const uint32_t a = s->at + (s->lr ? (uint32_t)XY2OFF(0, i, s->row) : s->row * i), keep = (cel.keep & 0x7FFF) * 0x10001, set = (cel.set & 0x7FFF) * 0x10001 | 0x80008000; const uint32_t *w; int n = s->w, none = 0;
+    const uint32_t high = cel.two.high;                          /* pixels with bit 15 have another program? */
+    #define ONE(C) do { const uint32_t c = C; uint32_t v = c & high & 0x8000 ? 0x80000000 | texel(one_16(c), T_ALL) : c & 0x7FFE ? (c & keep) | set : cel.dark[(c >> 14 & 2) | (c & 1)]; if(v >> 31) none += !(v & 0x8000), *out++ = v; else *out++ = v | 0x8000; } while(0)
+    #define TWO(V) do { const uint32_t v = V; if(v & 0x7FFE0000 && v & 0x7FFE && !(v & high)) *(uint32_t *)out = (v & keep) | set, out += 2; else { ONE(v & 0xFFFF); ONE(v >> 16); } } while(0)
+    if(s->lr) {
+        w = WORD_AT(a) + s->skip;
+        if(a >> 1 & 1) { for(; n > 1; n -= 2, w += 2) TWO((w[0] & 0xFFFF) | w[1] << 16); if(n) ONE(*w & 0xFFFF); }
+        else { for(; n > 1; n -= 2, w += 2) TWO(w[0] >> 16 | (w[1] & 0xFFFF0000)); if(n) ONE(*w >> 16); }
+    } else {
+        w = WORD_AT(a) + (s->skip >> 1);
+        if(s->skip & 1) { for(; n > 1; n -= 2, w++) TWO((w[0] & 0xFFFF) | (w[1] & 0xFFFF0000)); if(n) ONE(*w & 0xFFFF); }
+        else { for(; n > 1; n -= 2) { const uint32_t both = *w++; if(!((uintptr_t)w & 31)) __builtin_prefetch(w + 8); TWO(both >> 16 | both << 16); } if(n) ONE(*w >> 16); }
+    }
+    #undef ONE
+    #undef TWO
+    return s->w - none;
+}
 static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct set *o) {       /* 0: no */
     static uint16_t row[1100] __attribute__((aligned(32))); uint32_t k[6], h = 0, at; struct gpu_tex *t; int i, j, c, opaque = 0; const uint32_t pixc = PIXC;
     k[0] = s->at; k[1] = PRE0; k[2] = s->packed ? 0 : PRE1; k[3] = x1 << 16 | x0; k[4] = (CCBFLAGS & (0xFFF | CCB_PACKED)) | what << 24 | (uint32_t)gpu_low << 27 | (CECONTROL & 0xFF) << 12; k[5] = 0;
     if(!(s->bpp == 16 && PRE0 & PRE0_LINEAR) && !(s->bpp == 8 && PRE0 & PRE0_LINEAR)) { if(!g_plut_hashed) g_plut_hash = hash_words((const uint32_t *)MADAM.PLUT, 16, 7), g_plut_hashed = 1; k[5] = g_plut_hash; }
     memset(o, 0, sizeof *o); t = gpu_tex_find(k);
     if(t) {
-        s->bytes = t->bytes; s->w = t->all; h = t->checked == g_lists ? t->hash : hash_of(s);
+        s->bytes = t->bytes; s->w = t->all; h = t->checked == g_lists ? t->hash : t->restless > 3 && (++t->restless & 15) > 1 ? t->hash + 1 : hash_of(s);          /* a film: another picture each time, no need to look */
         if(h == t->hash) {
+            if(t->checked != g_lists) t->restless = 0;
             t->checked = g_lists; o->t[0] = t; o->n = t->parts; o->opaque = t->opaque;
             for(i = 1; i < o->n; i++) { k[4] = (k[4] & ~0xF00000u) | i << 20; if(!(o->t[i] = gpu_tex_find(k)) || o->t[i]->hash != h) break; o->opaque += o->t[i]->opaque; }
             if(i == o->n) return 1;
@@ -109,7 +129,8 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
     PIXC = x1 << 16 | x0; ready(s);
     if(s->packed) { at = s->at; s->w = 0; for(i = 0; i < s->h; i++) { const int n = decode_row(s, i, &at); if(n > s->w) s->w = n; } s->bytes = at - s->at; }
     o->n = 0; if(!s->w || s->w > 1024 || s->h > 1024 || (s->packed && s->bytes > 0x100000)) goto no;
-    h = hash_of(s); int from[COLUMNS + 1] = { 0 };
+    if(!(t && t->restless > 3 && (t->restless & 15) > 1)) h = hash_of(s);
+    const uint32_t restless = t ? t->restless + (t->restless < 4) : 0; int from[COLUMNS + 1] = { 0 };
     while(from[o->n] < s->w) {
         const int left = s->w - from[o->n], wide = o->n == COLUMNS - 1 ? left : column(left), w = wide < left ? wide : left; k[4] = (k[4] & ~0xF00000u) | o->n << 20;
         if(!(o->t[o->n] = gpu_tex_make(k, w, s->h, what == T_TIMES || what == T_HALVED ? TIMES : what == T_TWICE ? TWICE : OVER))) goto no;
@@ -117,7 +138,18 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
     }
     for(c = 0; c < o->n; c++) for(i = 0; i < c; i++) if(o->t[c] == o->t[i]) goto no;            /* no room for all of them */
     at = s->at; gpu_row_start();
+    const int direct = what == T_ALL && !gpu_low && s->bpp == 16 && !s->packed && PRE0 & PRE0_LINEAR && cel.quick;
     for(i = 0; i < s->h; i++) {
+        if(direct) {
+            static uint16_t all[1100] __attribute__((aligned(32))); opaque = row_direct(s, i, all); if(!i) o->t[0]->opaque = 0; o->t[0]->opaque += opaque;
+            for(c = 0; c < o->n; c++) {
+                const int w = o->t[c]->w, wide = gpu_tex_wide(o->t[c]); const uint16_t *e = all + from[c];
+                if(w < wide || (uintptr_t)e & 31) { memcpy(row, e, w * 2); for(j = w; j < wide; j++) row[j] = j == w ? row[w - 1] : 0; e = row; }
+                gpu_row(o->t[c], i, e); if(c) o->t[c]->opaque = 1;
+                if(i == s->h - 1 && o->t[c]->iv * s->h < 1) gpu_row(o->t[c], s->h, e);
+            }
+            continue;
+        }
         const int n = decode_row(s, i, &at); const uint16_t none = what == T_TIMES || what == T_HALVED ? 0x7FFF : 0;
         for(c = 0; c < o->n; c++) {
             const int w = o->t[c]->w, wide = gpu_tex_wide(o->t[c]); const uint32_t *e = g_ent + from[c]; int m = n - from[c]; opaque = 0; if(m > w) m = w;
@@ -128,7 +160,7 @@ static int texture(struct source *s, uint32_t x0, uint32_t x1, int what, struct 
         }
     }
     gpu_row_done();
-    for(c = 0; c < o->n; c++) { t = o->t[c]; t->hash = h; t->bytes = s->bytes; t->checked = g_lists; t->all = s->w; t->parts = o->n; o->opaque += t->opaque; if(!t->opaque) gpu_tex_empty(t); }
+    for(c = 0; c < o->n; c++) { t = o->t[c]; t->hash = h; t->restless = restless; t->bytes = s->bytes; t->checked = g_lists; t->all = s->w; t->parts = o->n; o->opaque += t->opaque; if(!t->opaque) gpu_tex_empty(t); }
     PIXC = pixc; return 1;
 no: PIXC = pixc; return 0;
 }
@@ -162,16 +194,33 @@ static void four(struct gpu_tex *const *t, const uint32_t *argb, int passes, con
     const struct gpu_v v[4] = { *D, *A, *C, *B }; give(t, argb, passes, v, 4, flat);
 }
 #define CANNOT(W) do { gpu_why[WHY_##W]++; gpu_what = PIXC; goto cannot; } while(0)
+/* Each pixel chooses one of two programs. Which are in use: 1 the first, 2 the second, 3 both, or not known. */
+static int halves(const struct source *s) {
+    int i, used = 0;
+    if(s->bpp == 16 && PRE0 & PRE0_LINEAR && !s->packed) {
+        uint32_t some = 0, all = ~0u; const int a = s->lr ? s->skip : s->skip >> 1, b = s->lr ? s->skip + s->w : (s->skip + s->w + 1) >> 1, rows = s->lr ? s->h >> 1 : s->h;
+        for(i = 0; i < rows; i++) {
+            const uint32_t *p = WORD_AT(s->at + i * s->row) + a, *e = p + (b - a);
+            while(p < e) { __builtin_prefetch(p + 16); some |= p[0]; all &= p[0]; if(p + 3 < e) { some |= p[1] | p[2] | p[3]; all &= p[1] & p[2] & p[3]; p += 3; } p++; }
+            if(some & 0x80008000 && ~all & 0x80008000) return 3;
+        }
+        return some & 0x80008000 ? 2 : 1;
+    }
+    if(s->bpp == 16 || s->bpp == 6 || (s->bpp == 8 && PRE0 & PRE0_LINEAR)) return 3;
+    const int from = s->bpp == 8 ? 0 : pdec.plutaCCBbits >> 1, n = s->bpp == 8 ? 32 : 1 << s->bpp;
+    for(i = 0; i < n; i++) { const uint32_t c = MADAM.PLUT[(from + i) & 31]; if(c & 0x7FFF || CCBFLAGS & CCB_BGND) used |= c & 0x8000 ? 2 : 1; }
+    return used ? used : 1;
+}
 static int cel_gpu(const struct source *from) {
     struct source s = *from; struct way w[2]; int dx, dy, one, passes, i, j, n, m, flat = 0; struct set set[3]; struct gpu_tex *t[3] = { NULL, NULL, NULL }; uint32_t argb[3]; int columns = 1, covers = 0; const int any = TEXEL_DRAW_FUNC == TEXEL_DRAW_FUNC_ARBITRARY; const uint32_t to = REGCTL3 & ~3u;
     if(!gpu_mode) return 0;
     const uint32_t size = s.packed ? 4 : s.lr ? s.row * s.h / 2 : s.row * s.h;
     if(!(one = gpu_begin(to, MADAM.wmod >> 2, MADAM.clipx, MADAM.clipy, &dx, &dy))) { gpu_reads(s.at, size); gpu_cannot(to); if((REGCTL2 & ~3u) != to) gpu_reads(REGCTL2 & ~3u, 4); g_lists++; return 0; }
-    if(pproj.pmodeORmask >> 15 & 1) { if(!way_of(PIXC >> 16, w + 1)) CANNOT(WAY); w[0] = w[1]; } else { if(!way_of(PIXC & 0xFFFF, w)) CANNOT(WAY); if(!(pproj.pmodeANDmask >> 15 & 1)) w[1] = w[0]; else if(PIXC >> 16 == (PIXC & 0xFFFF)) w[1] = w[0]; else if(!way_of(PIXC >> 16, w + 1)) CANNOT(WAY); }
+    if(pproj.pmodeORmask >> 15 & 1) { if(!way_of(PIXC >> 16, w + 1)) CANNOT(WAY); w[0] = w[1]; } else { if(!way_of(PIXC & 0xFFFF, w)) CANNOT(WAY); if(!(pproj.pmodeANDmask >> 15 & 1)) w[1] = w[0]; else if(PIXC >> 16 == (PIXC & 0xFFFF)) w[1] = w[0]; else { const int used = halves(&s); if(used == 1) w[1] = w[0]; else if(!way_of(PIXC >> 16, w + 1)) CANNOT(WAY); else if(used == 2) w[0] = w[1]; } }
     if((w[0].k > 0 || w[1].k > 0) && ((REGCTL2 & ~3u) != to || MADAM.rmod != MADAM.wmod)) CANNOT(FRAME);
     if((CCBFLAGS & CCB_MARIA) && (abs(HDX1616) > 0x18000 || abs(VDY1616) > 0x18000 || abs(HDY1616) > 0x18000 || abs(VDX1616) > 0x18000)) CANNOT(MARIA);
     const int parts = w[0].many || w[1].many || w[0].k != w[1].k; uint8_t what[3] = { T_ALL };
-    if(w[0].s != w[1].s || w[0].o != w[1].o || parts) w[0].o = w[1].o = 0, w[0].x = PIXC & 0xFFFF, w[1].x = PIXC >> 16, w[0].s = w[1].s = 1;
+    if(w[0].s != w[1].s || w[0].o != w[1].o || parts) w[0].o = w[1].o = 0, w[0].x = w[0].full, w[1].x = w[1].full, w[0].s = w[1].s = 1;
     if(parts) {
         int twice = 0; for(i = 0; i < 2; i++) { const struct prog *p = program(w[i].x); g_part[i] = p->kind == P_SLOW ? parts_of(w[i].x) : NULL; twice |= g_part[i] ? g_part[i]->twice : w[i].k > 1; }
         passes = 0; what[passes++] = twice ? T_HALVED : T_TIMES; if(twice) what[passes++] = T_TWICE;

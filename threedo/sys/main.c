@@ -39,6 +39,7 @@ static char keys[8192] = KEYS;                           /* with STATS the disc 
 static int german, playing = -1, pal, layout; static uint32_t field; static volatile uint32_t blanks;
 static char note[80]; static uint64_t note_until;
 static void say(const char *s) { strncpy(note, s, sizeof note - 1); note_until = timer_ms_gettime64() + 3000; printf("3DO %s\n", s); }
+#define CLOCK_LEAST 154                                  /* 60 % */
 static uint32_t fields_due(void) { return pal ? (uint32_t)(timer_us_gettime64() / 20000) : blanks; }        /* the fields that television has shown */
 static void middle(int y, uint32_t c, const char *s) { video_text(320 - video_width(s) / 2, y, c, s); }
 static void show_note(void) {
@@ -276,6 +277,14 @@ int main(void) {
         if(behind > 12) { begun = fields_due(); made = 0; }
         picture_late = GPU_ALONE ? behind : 0;
         video_skip = behind > 0 && skipped < 3; skipped = video_skip ? skipped + 1 : 0;
+        /* Too slow for some time: the ARM of the 3DO gets less to do, so that the game stays at its pace and only makes fewer pictures. Back again bit by bit. */
+        if(GPU_ALONE) {
+            static int mean; static uint64_t before; if(busy < before) before = 0;
+            mean += ((int)(busy - before) * 16 - mean) / 32; before = busy;                          /* what a field takes, over some fields */
+            const int room = (pal ? 20000 : 16667) * 16;
+            if(behind > 1 && mean > room * 15 / 16) { if(machine_clock > CLOCK_LEAST) machine_clock -= 3; }
+            else if(machine_clock < 256 && (mean < room * 7 / 8 || (behind <= 0 && !(field & 7)))) machine_clock++;
+        }
         t0 = timer_us_gettime64();
         video_field(); gpu_field(); opera_3do_process_frame(); sound_field(); made++;
         busy += timer_us_gettime64() - t0;
@@ -289,8 +298,8 @@ int main(void) {
 #ifdef STATS
         if(field % 60 == 0) {
             uint64_t n = timer_us_gettime64(); const uint32_t due = fields_due();
-            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, marks %d %d/%d, disc %lu waits %lu, new blocks %d dropped %d dsp %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
-                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, marks_seen[0], marks_seen[1], marks_seen[2], (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks);
+            printf("3DO %lu: %lu ms, busy %lu us a field, shown %lu, lookup %lu, left out %d, sound ahead %d late %d, marks %d %d/%d, disc %lu waits %lu, new blocks %d dropped %d dsp %d clock %d\n", (unsigned long)field, (unsigned long)((n - second) / 1000), (unsigned long)(busy / 60),
+                (unsigned long)video_stats.shown, (unsigned long)video_stats.lookup, pictures_left_out, sound_stats.lead, sound_stats.late, marks_seen[0], marks_seen[1], marks_seen[2], (unsigned long)drive_stats.reads, (unsigned long)drive_stats.waits, arm_jit_blocks, arm_jit_drops, dsp_jit_blocks, machine_clock * 100 / 256);
             printf("GPU cels %lu other %lu verts %lu made %lu back %lu scenes %lu pixels %lu stores %lu, %lu KB free\n", (unsigned long)gpu_stats.cels, (unsigned long)gpu_stats.other, (unsigned long)gpu_stats.verts, (unsigned long)gpu_stats.made, (unsigned long)gpu_stats.back, (unsigned long)gpu_stats.scenes, (unsigned long)gpu_stats.pixels, (unsigned long)gpu_stats.stores, (unsigned long)pvr_mem_available() / 1024);
             printf("GPU why"); for(int i = 0; i < WHY_N; i++) if(gpu_why[i]) printf(" %s %lu", (const char *[]){ "buffer", "width", "locked", "way", "frame", "maria", "texture", "read", "mask", "stores", "colors", "copy" }[i], (unsigned long)gpu_why[i]); printf(" last %lx\n", (unsigned long)gpu_what); memset(gpu_why, 0, sizeof gpu_why);
             memset(&gpu_stats, 0, sizeof gpu_stats); marks_seen[0] = 0; busy = 0; pictures_left_out = 0; memset(&video_stats, 0, sizeof video_stats); drive_stats.waits = 0;
