@@ -77,6 +77,7 @@ int mem_fault(void);                        /* the last access had no translatio
 u32 mem_fetch(u32 a);
 extern struct mem_seen { u32 page, frame; } mem_seen[64];   /* page: number | 0x100000 */
 #define MEM_SEEN(a) (((a) >> 12 ^ (a) >> 19) & 63)     /* some have many pages with 1 MB between them. jit_quick does the same */
+u32 cpu_float(int n);
 u32 mem_code(u32 pc);                      /* where this instruction and the next one are in rdram, or ~0; no exception */
 extern void (*cpu_moved)(u32 frame);       /* the 4 KB at this place are no longer the program they were */
 u32 mem_phys(u32 a, int write);             /* ~0: no translation */
