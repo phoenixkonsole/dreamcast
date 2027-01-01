@@ -546,11 +546,26 @@ static int row(Corner *to, u32 from, int groups, int group, Corner **end) {     
 	for (; groups; groups--) { int all = 15; for (int k = 0; k < group; k++, p += vf.size) { int e = fast_one(&to[k], p); if (e & 16) goto out; all &= e; if (to[k].z > fast.near) fast.near = to[k].z; } if (all) continue; to[group - 1].flags = END; to += group; } 
 out: *end = to; return groups;
 }
+/* Near the eye: what is behind it costs next to nothing, lines that lead there are cut. How many of them were done, 0: this is for slow() */
+static u32 near_rows(u32 i, u32 n, int group) {
+	if (vf.p != 3 || vf.c != 7 || (vf.t && vf.t != 3) || soft.on) return 0; if (n > 40) n = 40; static Corner c[80] __attribute__((aligned(32))); int w = 0; u32 j = 0; const u8 *p = (const u8 *)AT(st.vaddr) + i * group * vf.size; float a = fast.m[0][2], b = fast.m[1][2], g = fast.m[2][2], e = fast.m[3][2];
+	for (; j < n; j++, p += group * vf.size) {
+		float d[3]; int ahead = 0; for (int k = 0; k < group; k++) { const float *q = (const float *)(p + k * vf.size + vf.op); d[k] = a * q[0] + b * q[1] + g * q[2] + e; ahead += d[k] > 0; } if (!ahead) continue; if (group == 3) { if (ahead == 3) break; slow(3, (i + j) * 3, 3); stats.verts -= 3; continue; }
+		const float *q0 = (const float *)(p + vf.op), *q1 = (const float *)(p + vf.size + vf.op); u32 k0 = *(const u32 *)(p + vf.oc), k1 = *(const u32 *)(p + vf.size + vf.oc); const float *t0 = vf.t ? (const float *)(p + vf.ot) : NULL, *t1 = vf.t ? (const float *)(p + vf.size + vf.ot) : NULL; int all = 15;
+		for (int k = 0; k < 2; k++) {
+			float t = k; if (ahead == 1 && d[k] <= 0) { t = d[0] / (d[0] - d[1]); t += k ? -1e-4f : 1e-4f; if (t < 0) t = 0; if (t > 1) t = 1; } const float *q = k ? q1 : q0, *uv = k ? t1 : t0; float x = q[0], y = q[1], z = q[2], u = uv ? uv[0] : 0, v = uv ? uv[1] : 0; u32 col = k ? k1 : k0;
+			if (t != k) { x = q0[0] + (q1[0] - q0[0]) * t; y = q0[1] + (q1[1] - q0[1]) * t; z = q0[2] + (q1[2] - q0[2]) * t; if (uv) { u = t0[0] + (t1[0] - t0[0]) * t; v = t0[1] + (t1[1] - t0[1]) * t; } if (k0 != k1) { int f = t * 256; col = 0; for (int h = 0; h < 32; h += 8) { int r0 = k0 >> h & 255, r1 = k1 >> h & 255; col |= (u32)(r0 + ((r1 - r0) * f >> 8)) << h; } } }
+			all &= fast_float(&c[w + k], x, y, z, u, v, col);
+		}
+		if (all) continue; if (c[w].z > fast.near) fast.near = c[w].z; if (c[w + 1].z > fast.near) fast.near = c[w + 1].z; w += 2;
+	}
+	if (w) { if (fast.lift) lift(c, w); lines(c, w); } return j;
+}
 static void fast_rows(int kind, u32 n) {
 	static Corner c[96] __attribute__((aligned(32))); n /= kind == 1 ? 2 : 3; int group = kind == 1 ? 2 : 3; fast.near = 0; stats.verts += n * group;
 	for (u32 i = 0; i < n; ) {
 		int m = n - i > 40 ? 40 : n - i; Corner *k = group == 3 ? draw_room(m * 3) : c, *e; int left = row(k, i * group, m, group, &e), w = e - k; i += m - left;
-		if (w) { if (fast.lift) lift(k, w); if (group == 3) { draw_done(w); stats.tris += w / 3; } else lines(k, w); } if (left) { int k = left < 8 ? left : 8; slow(kind, i * group, k * group); i += k; stats.verts -= k * group; }
+		if (w) { if (fast.lift) lift(k, w); if (group == 3) { draw_done(w); stats.tris += w / 3; } else lines(k, w); } if (left) { u32 j = near_rows(i, n - i, group); if (j) { i += j; continue; } int k = left < 8 ? left : 8; slow(kind, i * group, k * group); i += k; stats.verts -= k * group; }
 	}
 	if (!fast.lift && fast.near > top) top = fast.near > TOP_LAST ? TOP_LAST : fast.near;
 }

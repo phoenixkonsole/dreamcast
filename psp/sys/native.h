@@ -11,7 +11,7 @@ void plat_copy(u32 to, u32 from, u32 n);             /* memcpy; the machine may 
 int native_at(u32 at);                              /* N_ of a function, 0: it is none of them */
 int native_length(u32 at); u32 native_sum(u32 at, int n);
 /* quake.c */
-void own_look(u32 from, u32 to);
+void own_look(u32 from, u32 to); void lua_here(void);
 void quake_look(u32 from, u32 to); int quake_over(u32 at, float z);
 #endif
 #endif

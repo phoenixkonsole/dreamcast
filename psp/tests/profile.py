@@ -15,6 +15,8 @@ for l in open(log, errors="replace"):
     if p[1] == "all":
         all_, jit = int(p[2]), int(p[4])
     elif p[1] == "block":
+        if any(len(w) != 8 or set(w) - set("0123456789abcdef") for w in p[4:]):
+            continue                                     # another thread has printed into this line
         blocks.append((p[2], int(p[3][:-1]), bytes.fromhex("".join(w[6:8] + w[4:6] + w[2:4] + w[:2] for w in p[4:]))))
     elif p[1].startswith("8c"):
         hits[names[bisect.bisect_right(at, int(p[1], 16)) - 1][1]] += int(p[2])

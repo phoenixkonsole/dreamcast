@@ -42,7 +42,7 @@ extern Cpu cpu;
 void cpu_reset(void);
 void cpu_interpret(void);                           /* until cpu.left is used up */
 void cpu_op(u32 op);                                /* one instruction that is no jump */
-void vfpu_op(u32 op);
+extern const float konst[20]; void vfpu_op(u32 op);
 extern void (*cpu_go)(void);                        /* interpreter or recompiler, until cpu.left <= 0 */
 extern void (*cpu_forget)(u32 from, u32 to);        /* this program has been changed */
 

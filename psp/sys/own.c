@@ -7,6 +7,8 @@
 #include "native.h"
 #define OP_JR_RA 0x03E00008u
 #define A(n) cpu.r[4 + (n)]
+#define R(n) cpu.r[n]
+static void whole(u32 at, void (*f)(void)) { M32(at) = OP_JR_RA; M32(at + 4) = OP_SYSCALL(hle_own(f)); }
 
 /* ---- OpenTyrian. Its music comes from a calculated FM chip with 44100 values a second, which needs a third of this machine. It does half
  * of them now, and those between come from here. Its pictures have 320 x 200 points with a palette; they become a texture with 16 bits */
@@ -65,9 +67,160 @@ static void h_typhoon_read(void) {
 }
 static void typhoon(void) { M32(0x08963980) = OP_JR_RA; M32(0x08963984) = OP_SYSCALL(hle_own(h_typhoon_read)); }
 
+/* ---- Wild Wheels: it mixes 30 voices and its music (IMA ADPCM) itself, 768 values at a time */
+typedef struct { u32 data; s32 length, loop, pos; u32 frac, step; s32 l, r, to_l, to_r, active; } WwVoice;
+#define WW_SUM 0x088BE080u
+static void h_wheels_voices(void) {
+	WwVoice *v = (WwVoice *)AT(cpu.r[22]); s32 *sum = (s32 *)AT(cpu.r[30]); cpu.pc = 0x088106CC;
+	for (int i = 0; i < 30; i++, v++) {
+		if (!v->active || (v->loop && !(v->l | v->r | v->to_l | v->to_r))) continue; const s16 *d = (const s16 *)AT(v->data); s32 pos = v->pos, last = v->length - 1; u32 frac = v->frac, step = v->step; s32 *o = sum;
+		for (int k = 0; k < 768; k += 32) {
+			int l = v->l + (v->to_l - v->l) * k / 768, r = v->r + (v->to_r - v->r) * k / 768, n = 32;
+			while (n) {
+				if (pos >= last) { if (!v->loop) goto over; pos -= last; if (pos >= last) pos = 0; }
+				int m = n; if ((s32)((step * n + frac) >> 16) + pos + 1 >= last) m = 1; n -= m;
+				do { const s16 *p = d + pos; int a = p[0], x = ((p[1] - a) * (s32)(frac >> 1) >> 15) + a; frac += step; pos += frac >> 16; frac &= 0xFFFF; o[0] += l * x >> 12; o[1] += r * x >> 12; o += 2; } while (--m);
+			}
+		}
+		if (0) over: v->active = 0;
+		v->pos = pos; v->frac = frac; v->l = v->to_l; v->r = v->to_r;
+	}
+}
+typedef struct { u32 head, data, pos, frac, pad; s32 l, r, il, ir; s16 was_l, was_r, is_l, is_r; } WwMusic;
+static inline int adpcm(int *value, int *index, int b) {
+	const s16 *steps = (const s16 *)AT(0x08876528); const s8 *moves = (const s8 *)AT(0x08876520); int s = steps[*index], d = s >> 3; if (b & 1) d += s >> 2; if (b & 2) d += s >> 1; if (b & 4) d += s; int v = *value + (b & 8 ? -d : d), i = *index + moves[b & 7];
+	*index = i < 0 ? 0 : i > 88 ? 88 : i; return *value = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+}
+static void h_wheels_music(void) {
+	WwMusic *m = (WwMusic *)AT(cpu.r[16]); s32 *o = (s32 *)AT(cpu.r[30]); u32 step = cpu.r[4], frac = cpu.r[21]; int from = (s32)cpu.r[19], more = *(const s32 *)&cpu.f[0] - from, at = 0; const u32 *head = (const u32 *)AT(m->head); const u8 *data = AT(m->data); u32 pos = m->pos;
+	int l0 = m->was_l, l1 = m->is_l, r0 = m->was_r, r1 = m->is_r; int vl = m->l, vr = m->r, il = m->il, ir = m->ir;
+	for (int i = 0; i < 768; i++, o += 2, at += more) {
+		int f = frac >> 1, v = from + at / 768; o[0] += (((l1 - l0) * f >> 15) + l0) * v >> 12; o[1] += (((r1 - r0) * f >> 15) + r0) * v >> 12; frac += step;
+		if (frac >= 65536) { frac -= 65536; if (pos >= head[0]) { const s16 *h = (const s16 *)head; vl = h[8]; vr = h[9]; il = h[10]; ir = h[11]; pos = head[1]; } int b = data[pos++]; l0 = l1; r0 = r1; l1 = adpcm(&vl, &il, b); r1 = adpcm(&vr, &ir, b >> 4); }
+	}
+	m->was_l = l0; m->is_l = l1; m->was_r = r0; m->is_r = r1; m->l = vl; m->r = vr; m->il = il; m->ir = ir; m->pos = pos; m->frac = frac; cpu.r[21] = frac; cpu.pc = 0x08810490;
+}
+static void h_wheels_out(void) {
+	const s32 *s = (const s32 *)AT(cpu.r[30]); s16 *o = (s16 *)AT(cpu.r[20]); cpu.pc = 0x08810770;
+	for (int i = 0; i < 1536; i++) { int v = *s++; if (v > 19000) { v = (v - 19000) / 6 + 19000; if (v > 32767) v = 32767; } else if (v < -19000) { v = (v + 19000) / 6 - 19000; if (v < -32768) v = -32768; } *o++ = v; }
+}
+/* The corners of a part to where they are on the track; the last one is left to the program, so its registers are as it expects them */
+static void h_wheels_places(void) {
+	u32 at = M32(R(29) + 260); R(6) = at; u32 n = R(7); if (n < 2) return; n--; const float *m = (const float *)AT(at); const s16 *s = (const s16 *)AT(R(2) + 8); float *o = (float *)AT(R(5)); R(2) += n * 16; R(5) += n * 12; R(7) = 1;
+	float a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], i = m[10], p = m[12], q = m[13], r = m[14];
+	do { float x = s[0], y = s[1], z = s[2]; s += 8; o[0] = a * x + d * y + g * z + p; o[1] = b * x + e * y + h * z + q; o[2] = c * x + f * y + i * z + r; o += 3; } while (--n);
+}
+/* beyond which edges of the picture each of them is */
+static void h_wheels_edges(void) {
+	const float *v = (const float *)AT(R(7)); u16 *o = (u16 *)AT(R(8)), *end = (u16 *)AT(R(10)); const float *c = (const float *)cpu.f, k = c[1], wide = c[22], high = c[21], near = c[20], far = c[3];
+	do { float x = v[0] * k, y = v[1] * k, z = v[2], w = z * wide, h = z * high, t = -z * far, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y; v += 3; *o++ = (near < z) | (x < w) << 1 | (-w < x) << 2 | (y < h) << 3 | (-h < y) << 4 | (t < ax || t < ay) << 5; } while (o != end);
+	R(7) = (u32)(uintptr_t)v; R(8) = R(10); cpu.pc = 0x088099AC;
+}
+/* looks for a stretch of the track, and divides 4 times for each place of it */
+static void h_wheels_stretch(void) {
+	u32 w = M32(0x088C0000 - 24228), list = M32(w + 196); int n = (s32)M32(w + 12), from = (s32)A(0), before = (s32)A(1), behind = (s32)A(2); cpu.r[2] = 0; if (n <= 0) return;
+	int i = from - behind + 3, end = from + 8 + before, j = (i - 8) % n; if (j < 0) j += n;
+#define KIND(x) M8(list + (x) * 36 + 32)
+	for (; i != end; i++) {
+		int was = j; if (++j == n) j = 0; if (KIND(j) != 3 || KIND(was) == 3) continue; int k = i - 6, x = j + 1 == n ? 0 : j + 1; while (KIND(x) == 3 && i >= k) { k++; if (++x == n) x = 0; }
+		if (from < i - 7 - before || behind + k < from) continue; M32(A(3)) = i - 7; M32(R(8)) = k; cpu.r[2] = 1; return;
+	}
+#undef KIND
+}
+static void wheels(void) { M32(0x088097F0) = OP_SYSCALL(hle_own(h_wheels_places)); M32(0x08809880) = OP_SYSCALL(hle_own(h_wheels_edges)); whole(0x0880CFC0, h_wheels_stretch); M32(0x08810490) = OP_SYSCALL(hle_own(h_wheels_voices)); M32(0x0881034C) = OP_SYSCALL(hle_own(h_wheels_music)); M32(0x088106E8) = OP_SYSCALL(hle_own(h_wheels_out)); }
+
+/* ---- Ragdoll Cannon: the mixer of SDL, and two functions of Chipmunk (Copyright (c) 2007 Scott Lembcke, MIT license), which it calls for each
+ * joint and each contact many times for a picture */
+static void h_sdl_mix(void) {
+	const s16 *s = (const s16 *)AT(A(1)); s16 *d = (s16 *)AT(cpu.r[8]); int v = (s32)A(3), n = A(2) >> 1; cpu.pc = 0x08844F04;
+	if (((u32)(uintptr_t)s | (u32)(uintptr_t)d) & 1) { const u8 *a = (const u8 *)s; u8 *b = (u8 *)d; for (; n > 0; n--, a += 2, b += 2) { int x = (s16)((s16)(a[0] | a[1] << 8) * v / 128) + (s16)(b[0] | b[1] << 8); x = x > 32767 ? 32767 : x < -32768 ? -32768 : x; b[0] = x; b[1] = x >> 8; } return; }
+	if (v == 128) for (; n > 0; n--) { int x = *s++ + *d; *d++ = x > 32767 ? 32767 : x < -32768 ? -32768 : x; } else if (v) for (; n > 0; n--) { int x = (s16)(*s++ * v / 128) + *d; *d++ = x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
+}
+typedef struct { float x, y; } V2;
+typedef struct { u32 f[3]; float mass, m, inertia; u32 g[2]; V2 v; u32 h[3]; float w; u32 j[4]; V2 bias; float w_bias; } Body;      /* mass, inertia: 1 by them; offsets 12 and 20 */
+_Static_assert(offsetof(Body, mass) == 12 && offsetof(Body, inertia) == 20 && offsetof(Body, v) == 32 && offsetof(Body, w) == 52 && offsetof(Body, bias) == 72 && offsetof(Body, w_bias) == 80, "as the program has it");
+#define PUSH(b, V, W, r, jx, jy) ((b)->V.x += (b)->mass * (jx), (b)->V.y += (b)->mass * (jy), (b)->W += (b)->inertia * ((r).x * (jy) - (r).y * (jx)))
+static void h_joint(void) {
+	struct J { u32 k; u32 a, b; u32 p[7]; V2 r1, r2, k1, k2, acc; float most; V2 bias; } *j = AT(A(0)); Body *a = AT(j->a), *b = AT(j->b); V2 r1 = j->r1, r2 = j->r2;
+	float x = j->bias.x - ((b->v.x - b->w * r2.y) - (a->v.x - a->w * r1.y)), y = j->bias.y - ((b->v.y + b->w * r2.x) - (a->v.y + a->w * r1.x));
+	float ox = j->acc.x, oy = j->acc.y, nx = ox + (x * j->k1.x + y * j->k1.y), ny = oy + (x * j->k2.x + y * j->k2.y);
+	if (j->most * j->most < nx * nx + ny * ny) { cpu.r[29] -= 256; M32(cpu.r[29] + 232) = cpu.r[16]; cpu.pc = 0x088B1588; return; }
+	j->acc.x = nx; j->acc.y = ny; nx -= ox; ny -= oy; PUSH(a, v, w, r1, -nx, -ny); PUSH(b, v, w, r2, nx, ny);
+}
+static void h_contacts(void) {
+	struct Hit { u32 p[2]; V2 n; float deep; V2 r1, r2; float nmass, tmass, bounce, jn, jt, jbias, bias; u32 h; } *h; _Static_assert(sizeof *h == 68, "as the program has it");
+	u32 *arb = AT(A(0)); int n = (s32)arb[0]; if (n <= 0) return; h = AT(arb[1]); Body *a = AT(M32(arb[2] + 4)), *b = AT(M32(arb[3] + 4)); float u = ((float *)arb)[4], sx = ((float *)arb)[5], sy = ((float *)arb)[6], e = cpu.f[12];
+	for (; n > 0; n--, h++) {
+		V2 N = h->n, r1 = h->r1, r2 = h->r2; float x = (b->bias.x - b->w_bias * r2.y) - (a->bias.x - a->w_bias * r1.y), y = (b->bias.y + b->w_bias * r2.x) - (a->bias.y + a->w_bias * r1.x);
+		float o = h->jbias, j = (h->bias - (x * N.x + y * N.y)) * h->nmass + o; if (!(j >= 0)) j = 0; h->jbias = j; j -= o; float jx = N.x * j, jy = N.y * j; PUSH(a, bias, w_bias, r1, -jx, -jy); PUSH(b, bias, w_bias, r2, jx, jy);
+		x = (b->v.x - b->w * r2.y) - (a->v.x - a->w * r1.y); y = (b->v.y + b->w * r2.x) - (a->v.y + a->w * r1.x);
+		o = h->jn; j = o - (x * N.x + y * N.y + h->bounce * e) * h->nmass; if (!(j >= 0)) j = 0; h->jn = j; float most = j * u; j -= o;
+		float t0 = h->jt, t = t0 - ((x + sx) * -N.y + (y + sy) * N.x) * h->tmass; if (t < -most) t = -most; if (t > most) t = most; h->jt = t; t -= t0;
+		jx = N.x * j - N.y * t; jy = N.y * j + N.x * t; PUSH(a, v, w, r1, -jx, -jy); PUSH(b, v, w, r2, jx, jy);
+	}
+}
+static void ragdoll(void) { M32(0x08844E84) = OP_SYSCALL(hle_own(h_sdl_mix)); whole(0x088B1580, h_joint); whole(0x088B3470, h_contacts); }
+
+/* ---- Neon Snake: 8 effects are added to the music, and the music is brought to 44100 values a second */
+static void h_snake_mix(void) {
+	s16 *o = (s16 *)AT(A(0)); int n = (s32)(cpu.r[12] - A(0)) >> 2; u32 *v = (u32 *)AT(0x0889AB0C); static s32 sum[2048]; cpu.pc = 0x0880A040; if (n > 2048) n = 2048; int any = 0;
+	for (int i = 0; i < 8; i++, v += 3) { if (!v[0]) continue; if (!any) { memset(sum, 0, n * 4); any = 1; } const s16 *s = (const s16 *)AT(v[0]) + v[2]; int m = (s32)(v[1] - v[2]); if (m < 1) m = 1; if (m > n) m = n; for (int k = 0; k < m; k++) sum[k] += s[k]; v[2] += m; if ((s32)v[2] >= (s32)v[1]) v[0] = 0; }
+	if (any) for (int k = 0; k < n; k++, o += 2) { int x = sum[k] * 200 >> 8, l = o[0] + x, r = o[1] + x; o[0] = l > 32767 ? 32767 : l < -32768 ? -32768 : l; o[1] = r > 32767 ? 32767 : r < -32768 ? -32768 : r; }
+}
+#define SN(o) M32(0x08900000 - (o))
+static void h_snake_rate(void) {                    /* as long as nothing but the next value of this piece is wanted */
+	u32 sp = cpu.r[29]; cpu.r[2] = M32(sp + 36); cpu.pc = 0x0880D448; union { u32 w; float f; } vol = { SN(20972) }; float want = !SN(20992) ? 0 : SN(20996) ? 0.3f : 1.0f; if ((s32)A(0) >= 0 || vol.f != want) return;
+	u32 at = SN(20964), step = SN(20968), count = SN(20956); int two = SN(20960) == 2, i = (s32)M32(sp + 48), n = (s32)M32(sp + 68); s16 *o = (s16 *)AT(cpu.r[21]), *o0 = o; const s16 *b = (const s16 *)AT(0x08900000 - 20952); int v = (int)(vol.f * 0.6f * 4096 + 0.5f); if (count < 2 || at >> 16 >= count - 1) return;
+	while (i < n - 1 && at >> 16 < count - 1) { int f = (at & 65535) >> 1, k = at >> 16; if (two) { const s16 *p = b + k * 2; o[0] = (((p[2] - p[0]) * f >> 15) + p[0]) * v >> 12; o[1] = (((p[3] - p[1]) * f >> 15) + p[1]) * v >> 12; } else { const s16 *p = b + k; o[0] = o[1] = (((p[1] - p[0]) * f >> 15) + p[0]) * v >> 12; } o += 2; i++; at += step; }
+	SN(20964) = at; M32(sp + 48) = i; cpu.r[21] += (o - o0) * 2;
+}
+/* The music is an mp3, and its last two steps are most of the work. First: the 32 bands of each of the 18 moments */
+static void h_snake_bands(void) {
+	const float *sec = (const float *)AT((R(10) + 5012)), *c = (const float *)cpu.f; const u32 fr = R(9), to = R(11); const float c4 = c[4], c5 = c[5], c12 = c[12];
+	for (u32 g = fr; g != to; g += 2304) for (u32 col = g - 72; col != g; col += 4) {
+		float *y = (float *)AT((col - 2016)), t[4][8], *x = t[0]; const float *q = sec;
+		for (int i = 0; i < 8; i++, x++, q += 3) { float x0 = y[i * 18], x1 = y[(15 - i) * 18], x2 = y[(16 + i) * 18], x3 = y[(31 - i) * 18], t0 = x0 + x3, t1 = x1 + x2, t2 = (x1 - x2) * q[0], t3 = (x0 - x3) * q[1]; x[0] = t0 + t1; x[8] = (t0 - t1) * q[2]; x[16] = t3 + t2; x[24] = (t3 - t2) * q[2]; }
+		x = t[0]; for (int i = 0; i < 4; i++, x += 8) {
+			float a = x[0] - x[7], b = x[0] + x[7], d = x[1] - x[6], e = x[1] + x[6], f = x[2] - x[5], h = x[2] + x[5], k = x[3] - x[4], l = x[3] + x[4], m = a + d, n, o, p;
+			k = f + k - m * c5; d = (d + f) * c4; n = b - l; b += l; o = ((e - h) + n) * c4; e += h; f = k * c12 + m; p = a - d; a += d; k -= f * c5;
+			x[0] = b + e; x[4] = (b - e) * c4; x[1] = (f + a) * c[11]; x[7] = (a - f) * c[6]; x[2] = (n + o) * c[10]; x[6] = (n - o) * c[7]; x[3] = (p - k) * c[9]; x[5] = (k + p) * c[8];
+		}
+		for (int i = 0; i < 7; i++, y += 72) { float s = t[3][i] + t[3][i + 1]; y[0] = t[0][i]; y[18] = t[2][i] + s; y[36] = t[1][i] + t[1][i + 1]; y[54] = t[2][i + 1] + s; }
+		y[0] = t[0][7]; y[18] = t[2][7] + t[3][7]; y[36] = t[1][7]; y[54] = t[3][7];
+	}
+	u32 a = R(17) + 2304, e = M32(R(29) + 16516); memcpy(AT(R(29) + 7708), AT(a), e - a); cpu.pc = 0x0880BDEC;
+}
+/* Second: from the bands to samples, 8 of them with 64 products each at a time */
+static inline s16 sample_of(float x) { if (x >= 32766.5f) return 32767; if (x <= -32767.5f) return -32768; int i = (int)(x + .5f); return i - (i < 0); }
+static void h_snake_window(void) {
+	const u32 sp = R(29); const float *w = (const float *)AT(R(5)), *end = (const float *)AT(M32(sp + 16424)), *p13 = (const float *)AT(R(13)), *p12 = (const float *)AT(R(12)), *p11 = (const float *)AT(R(11)), *p10 = (const float *)AT(R(10)); float *z = (float *)AT(R(8)); const char *v = (const char *)AT(R(7));
+	s16 *o[8] = { (s16 *)AT(R(17)), (s16 *)AT(R(16)), (s16 *)AT(R(20)), (s16 *)AT(R(19)), (s16 *)AT(M32(sp + 16392)), (s16 *)AT(R(25)), (s16 *)AT(M32(sp + 16396)), (s16 *)AT(R(18)) }; const int up = (int)R(15) / 2, down = (int)R(14) / 2;
+	for (; w != end; z -= 4, v -= 16, p13 += 18, p12 += 18, p11 -= 18, p10 -= 18) {
+		z[62] = p13[0]; z[63] = p12[0]; z[64] = p13[1]; z[65] = p12[1]; z[126] = p11[1]; z[127] = p10[1]; z[0] = p11[0]; z[1] = p10[0];
+		float a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0, b2 = 0, b3 = 0; const float *h = (const float *)(v + 3840), *l = (const float *)v;
+		for (int k = 0; k < 4; k++) {
+			float p = w[0], q = w[1], x, y;
+#define TAP(i, op) x = h[i]; y = l[i]; a##i += q * x; b##i op p * x; a##i += p * y;
+			TAP(0, +=) b0 -= q * y; TAP(1, +=) b1 -= q * y; TAP(2, +=) b2 -= q * y; TAP(3, +=) b3 -= q * y; h -= 64; l += 64; p = w[2]; q = w[3]; w += 4;
+			TAP(0, -=) b0 += q * y; TAP(1, -=) b1 += q * y; TAP(2, -=) b2 += q * y; TAP(3, -=) b3 += q * y; h -= 64; l += 64;
+#undef TAP
+		}
+		*o[0] = sample_of(a0); *o[1] = sample_of(a1); *o[2] = sample_of(a2); *o[3] = sample_of(a3); *o[4] = sample_of(b0); *o[5] = sample_of(b1); *o[6] = sample_of(b2); *o[7] = sample_of(b3);
+		o[0] += down; o[1] += down; o[2] += down; o[3] += down; o[4] += up; o[5] += up; o[6] += up; o[7] += up;
+	}
+	cpu.pc = 0x0880C5A4;
+}
+static void snake(void) { M32(0x0880BBA4) = OP_SYSCALL(hle_own(h_snake_bands)); M32(0x0880C018) = OP_SYSCALL(hle_own(h_snake_window)); M32(0x08809FA8) = OP_SYSCALL(hle_own(h_snake_mix)); M32(0x0880D444) = OP_SYSCALL(hle_own(h_snake_rate)); }
+
+static void doll(void) { lua_here(); }
+
 static const struct { const char *name; void (*f)(void); struct { u32 at, n, sum; } look[3]; } known[] = {
 	{ "OpenTyrian", tyrian, { { 0x08811374, 86, 0x54688a06 }, { 0x0882F99C, 54, 0xb6937bfe }, { 0x08811694, 280, 0x43ec08c5 } } },
 	{ "The Eye of Typhoon", typhoon, { { 0x08963980, 60, 0x63ac45fd }, { 0x08964BC4, 150, 0x20c6b3a0 }, { 0x089638F0, 36, 0x3377d5a5 } } },
+	{ "Wild Wheels", wheels, { { 0x088100F8, 450, 0x28f458d6 }, { 0x0880FF70, 108, 0x1615514e }, { 0x088097F0, 3656, 0x6408daf7 } } },
+	{ "Ragdoll Cannon", ragdoll, { { 0x08844E84, 33, 0x3a74eaab }, { 0x088B1580, 314, 0x6786bbe5 }, { 0x088B3470, 558, 0x65187f4f } } },
+	{ "Neon Snake", snake, { { 0x08809F80, 50, 0xa90538c0 }, { 0x0880D2FC, 400, 0x4b6c0f17 }, { 0x0880BB38, 720, 0x18e26957 } } },
+	{ "Midnight Doll", doll, { { 0x08823178, 1340, 0x86e25f33 }, { 0x0881FE80, 72, 0x53176994 }, { 0x08810268, 210, 0x4419fffe } } },
 };
 void own_look(u32 from, u32 to) {
 	for (unsigned i = 0; i < sizeof known / sizeof *known; i++) {

@@ -171,7 +171,7 @@ static void matrix(int reg, int n, u8 *p) {         /* p[column * 4 + row] */
 }
 static void mget(float *d, int reg, int n) { u8 p[16]; matrix(reg, n, p); for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) d[j * 4 + i] = V[p[j * 4 + i]]; }
 static void mput(const float *s, int reg, int n) { u8 p[16]; matrix(reg, n, p); for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) V[p[j * 4 + i]] = s[j * 4 + i]; }
-static const float konst[20] = { 0, 3.40282347e38f, 1.41421356f, .70710678f, 1.12837917f, .63661977f, .31830989f, .78539816f, 1.57079633f, 3.14159265f, 2.71828183f, 1.44269504f, .43429448f, .69314718f, 2.30258509f, 6.28318531f, .52359878f, .30103f, 3.32192809f, .8660254f };
+const float konst[20] = { 0, 3.40282347e38f, 1.41421356f, .70710678f, 1.12837917f, .63661977f, .31830989f, .78539816f, 1.57079633f, 3.14159265f, 2.71828183f, 1.44269504f, .43429448f, .69314718f, 2.30258509f, 6.28318531f, .52359878f, .30103f, 3.32192809f, .8660254f };
 static float half(u16 h) { int e = h >> 10 & 31, m = h & 1023; float f = e == 31 ? (m ? NAN : INFINITY) : e ? ldexpf(1024 + m, e - 25) : ldexpf(m, -24); return h & 0x8000 ? -f : f; }
 static u16 to_half(float f) { Bits b = { f }; int s = b.u >> 16 & 0x8000, e = (b.u >> 23 & 255) - 112, m = b.u >> 13 & 1023; if ((b.u & 0x7FFFFFFF) > 0x7F800000) return s | 0x7C01; if (e >= 31) return s | 0x7C00; if (e <= 0) return e < -10 ? s : s | (m | 1024) >> (1 - e); return s | e << 10 | m; }
 static u32 vrandom = 0x12345678; static u32 rnd(void) { vrandom = vrandom * 1664525 + 1013904223; return vrandom ^ vrandom >> 16; }

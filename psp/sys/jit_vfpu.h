@@ -77,6 +77,7 @@ static void vfpu(u32 op) {
 			if (k != 0 && k != 1 && k != 2 && k != 16 && k != 17 && k != 22 && k != 24) break; v_src(VS, n, q.vs, 0);
 			for (int i = 0; i < n; i++) { if (k == 1) FABS(i); else if (k == 2) FNEG(i); else if (k == 17) FSRRA(i); else if (k == 22) { FABS(i); FSQRT(i); } else if (k >= 16) { FLDI1(8); if (k == 24) FNEG(8); FDIV(i, 8); FMOV(8, i); } } v_dst(VD, n, 0); v_used(); return;
 		case 2: if (k == 6) { v_src(VS, n, q.vs, 0); for (int i = 1; i < n; i++) FADD(i, 0); v_dst(VD, 1, 0); v_used(); return; } if (k == 4) { v_src(VS, n, q.vs, 0); for (int i = 0; i < n; i++) { FLDI1(8); FSUB(i, 8); FMOV(8, i); } v_dst(VD, n, 0); v_used(); return; } break;
+		case 3: f_number(k < 20 ? konst[k] : 0, 0); for (int i = 1; i < n; i++) FMOV(0, i); v_dst(VD, n, 0); v_used(); return;
 		case 17: case 20: { v_src(VS, n, q.vs, 0); if (k) f_number(rs == 17 ? (float)(1u << k) : 1.f / (1u << k), 8); u32 vd = q.vd; if (rs == 17) q.vd &= 0xF00; for (int i = 0; i < n; i++) { if (rs == 17) { if (k) FMUL(8, i); FTRC(i); FSTS(i); } else { FLDS(i); FLOAT(i); if (k) FMUL(8, i); } } v_dst(VD, n, 0); (void)vd; v_used(); return; }
 		}
 		break;
