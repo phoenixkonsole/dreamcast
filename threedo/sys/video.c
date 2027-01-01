@@ -16,7 +16,7 @@ static pvr_ptr_t tex[3], font; static int at, shown = -1, wide = 320, high = 240
 static uint16_t lut[3][32]; static uint16_t bg; static int plain; static uint32_t known = ~0u;
 static int keep, seen, lines;
 /* the lines that the PowerVR drew by itself: from line y on n of them, of this buffer, from its row on */
-static struct band { int y, n, row; uint32_t base; } band[16], showed[16]; static int bands, showed_bands; static float bend[3]; static int bent; static uint32_t fitted = ~0u; static int fits;
+static struct band { int y, n, row; uint32_t base; void *pic; } band[16], showed[16]; static int bands, showed_bands; static float bend[3]; static int bent; static uint32_t fitted = ~0u; static int fits;
 static struct over { int x, y, w, h; uint32_t argb; int glyph; } over[1500]; static int overs;
 
 static void colors(const struct opera_vdlp_line_s *l) {
@@ -62,10 +62,11 @@ static int gpu_line(const struct opera_vdlp_line_s *l) {        /* 1: the PowerV
     if(l->y && mine && bands && b->y + b->n == l->y && a == base + (row >> 1) * l->width * 4 && l->low == (row & 1)) { if(row >= gpu_rows(base)) { mine = 0; row++; return 0; } b->n++; row++; return 1; }
     if(l->y && !mine && row && a == base + (row >> 1) * l->width * 4 && l->low == (row & 1)) { row++; return 0; }          /* the same as the line before */
     mine = 0; base = a; row = 1; if(l->low) { row = 2; return 0; }
-    uint32_t from; int first; const int has = gpu_shows(a, l->width, high, &from, &first); base = from; row = first + 1;
+    uint32_t from; int first; const int has = gpu_shows(a, l->width, high, !bands && !seen, &from, &first); base = from; row = first + 1;
     if(!has) { if(!l->y && !fit(l)) return 0; return 0; }
     if(!fit(l) || bands == 16) { gpu_lost(); return 0; }
-    band[bands++] = (struct band){ l->y, 1, first, from }; mine = 1; return 1;
+    /* As it is now: until this field is shown the program may have begun the next picture in the same place. */
+    band[bands] = (struct band){ l->y, 1, first, from, video_skip ? NULL : gpu_picture(from) }; bands++; mine = 1; return 1;
 }
 static void line(const struct opera_vdlp_line_s *l) {
     if((unsigned)l->y < (unsigned)high && !keep && gpu_line(l)) { if(l->width != lines) { lines = l->width; wide = lines == 384 && opera_region_get() != OPERA_REGION_NTSC ? 384 : 320; } seen = 1; return; }
@@ -116,6 +117,11 @@ int video_init(void) {
     opera_vdlp_line_hook = line;
     return 0;
 }
+int video_holds(const void *pic) {                              /* is it to be shown, or shown again? */
+    for(int i = 0; i < showed_bands; i++) if(showed[i].pic == pic) return 1;
+    for(int i = 0; i < bands; i++) if(band[i].pic == pic) return 1;
+    return 0;
+}
 void video_field(void) {
     high = opera_region_height();
     bands = 0; keep = seen = 0; if(!video_skip) at = (shown + 1) % 3;
@@ -137,7 +143,7 @@ static void quad(float x, float y, float w, float h, float z, float u0, float v0
 void video_show(void) {
     pvr_poly_cxt_t c; pvr_poly_hdr_t h; int mode = -1;
     if(!video_skip && !quiet && !keep) { shown = at; showed_bands = bands; memcpy(showed, band, sizeof band); }
-    void *pic[16]; for(int i = 0; i < showed_bands; i++) if((pic[i] = gpu_picture(showed[i].base))) gpu_shown(pic[i], !i);
+    void *pic[16]; for(int i = 0; i < showed_bands; i++) if((pic[i] = showed[i].pic)) gpu_shown(pic[i], !i);
     gpu_scene(); pvr_wait_ready(); pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
     if(shown >= 0) {

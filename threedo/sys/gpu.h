@@ -31,6 +31,7 @@ void gpu_strip(struct gpu_tex *t, const struct gpu_v *v, int n, uint32_t argb); 
 int gpu_page(uint32_t to, int from, uint32_t mask, uint32_t color);    /* SPORT: 2 KB at once. 1: done */
 void gpu_written(uint32_t addr);                         /* the program stored into a watched page */
 void gpu_field(void);                                    /* once per field */
+int video_holds(const void *pic);
 void gpu_back(void);                                     /* all pictures back into the memory */
 void gpu_forget(void);                                   /* the memory is a new one */
 struct gpu_tex *gpu_tex_picture(uint32_t at, int width, int w, int h);                 /* a picture that the PowerVR has, from there on, as a texture; after gpu_begin() */
@@ -41,7 +42,7 @@ static inline uint16_t gpu_color(uint16_t c) {
     int r = c >> 10 & 31, g = c >> 5 & 31, b = c & 31; if(r < 9) r = gpu_lows[0][r]; if(g < 9) g = gpu_lows[1][g]; if(b < 9) b = gpu_lows[2][b]; return r << 10 | g << 5 | b;
 }
 /* the screen */
-int gpu_shows(uint32_t at, int width, int high, uint32_t *base, int *row);      /* lines from here on are shown: 1 if the PowerVR has them; which buffer, which row of it */
+int gpu_shows(uint32_t at, int width, int high, int top, uint32_t *base, int *row);      /* lines from here on are shown: 1 if the PowerVR has them; which buffer, which row of it */
 void gpu_lost(void);                                     /* this program shows its pictures in a way that the PowerVR cannot */
 void *gpu_picture(uint32_t base); void gpu_shown(void *picture, int first); void gpu_scene(void);
 enum { WHY_BUFFER, WHY_WIDTH, WHY_LOCKED, WHY_WAY, WHY_FRAME, WHY_MARIA, WHY_TEXTURE, WHY_READ, WHY_MASK, WHY_STORES, WHY_COLORS, WHY_COPY, WHY_N };        /* what the PowerVR was of no use for */

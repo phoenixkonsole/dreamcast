@@ -15,7 +15,7 @@
 #include <string.h>
 #define STRIDE 512
 #define BUFS 8
-#define PICS 6
+#define PICS 7
 #define NOTES 9000                                       /* vertices and headers of 32 bytes */
 #define TEXS 2048
 #define HASHED 2048
@@ -37,7 +37,7 @@ static void idle(void) { pvr_wait_ready(); pvr_wait_render_done(); }
 static struct pic *free_pic(void) {
     struct pic *best = NULL;
     for(int i = 0; i < PICS; i++) {
-        int used = pic + i == on_screen[0] || pic + i == on_screen[1]; for(int k = 0; k < BUFS; k++) if(buf[k].base && buf[k].p == pic + i) used = 1;
+        int used = pic + i == on_screen[0] || pic + i == on_screen[1] || video_holds(pic[i].mem); for(int k = 0; k < BUFS; k++) if(buf[k].base && buf[k].p == pic + i) used = 1;
         if(!used && (!best || pic[i].last < best->last)) best = pic + i;
     }
     if(best && best->last + 2 > scene) idle();
@@ -326,8 +326,11 @@ int gpu_low_stale(uint32_t used, uint32_t turn) {
 }
 
 /* ---- the screen */
-int gpu_shows(uint32_t base, int width, int h, uint32_t *from, int *row) {
+int gpu_shows(uint32_t base, int width, int h, int top, uint32_t *from, int *row) {
     struct buf *b = at(base); *from = base; *row = 0; if(!gpu_mode || base < 0x200000) return 0;
+    if(b && top && b->width == width && !((base - b->base) % (width * 4))) {      /* a screen that begins here and has no room: two pictures of 240 lines where PAL could have 288 */
+        const int r = (base - b->base) / (width * 4) * 2; if(r >= 200 && r + h > b->h) { back(b); b->h = r; b = NULL; }
+    }
     if(b && b->width == width && !((base - b->base) % (width * 4))) { *from = b->base; *row = (base - b->base) / (width * 4) * 2; return b->own; }
     b = NULL;
     for(int i = 0; i < BUFS; i++) if(buf[i].base == base) b = buf + i;
