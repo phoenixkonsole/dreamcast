@@ -256,7 +256,7 @@ static void triangles(const u32 *w, int n, int step) {
 			if (cull && ((bx * cy - cx * by) * turn >= 0 || none)) continue;
 			if (same > 0 && !((p | q | r) & OUT_EDGE)) {
 				const float most = rdp_same.most;
-				if (!(ai > most || bi > most || ci > most)) {
+				if (!(ai > most || bi > most || ci > most || (same == 2 && (ai > 0 || bi > 0 || ci > 0)))) {
 					if (!rdp_same.solid) { const u32 now = rdp_same.stamp; if (a->p.stamp != now) rdp_same_colour(&a->p); if (b->p.stamp != now) rdp_same_colour(&b->p); if (c->p.stamp != now) rdp_same_colour(&c->p); }
 					*o++ = &a->p; *o++ = &b->p; *o++ = &c->p; if (o == v + RUN * 3) { rdp_same_draw(v, RUN); o = v; }
 					continue;
@@ -507,41 +507,47 @@ static void land_picture(const u32 *w, u32 a, u32 b) {
 }
 static void land_mode(int high, u32 keep, u32 set) { u32 *w = high ? &rdp.hi : &rdp.lo, n = (*w & keep) | set; if (*w != n) { *w = n; rdp.dirty |= high ? 3 : 1; } }
 static void land_list(u32 list) {
-	u32 stack[24][2], block = list & 0x7FFFF8, pc = block + 8; int sp_ = 0, budget = 400000;
-	rdp.tight = -1; g.kind = K_LAND; rdp_list = 0; g.depth = 0; g.fresh = 1; g.tex_on = 0; g.mode = 0; g.no_near = g.five = g.narrow = 0; land_mode(1, 0, 0xEF000000); land_mode(0, 0, 0);
-	while (budget-- > 0) {
-		if (pc + 48 > rdram_size) return;
-		const u32 *w = &RAM32(pc); const u32 a = w[0], b = w[1], op = a >> 24, to = b & 0x7FFFF8; w += 2; pc += 8;
+	const u32 *stack[24][2], *block = &RAM32(list & 0x7FFFF8), *w = block + 2, *end; int sp_ = 0, budget = 6000;      /* blocks */
+	if ((list & 0x7FFFF8) + BLOCK_END + 48 > rdram_size) return; end = block + BLOCK_END / 4;
+	/* Lists that only drew to one picture on the screen, the last eight times, as in gfx_list below: when it is left out, the rest of the list is, too */
+	static struct Known { u32 at; u8 good, synced, tail; } known[16]; struct Known *const me = &known[(list >> 3 ^ list >> 9 ^ list >> 14) & 15]; if (me->at != list) me->at = list, me->good = 0;
+	u32 screens = 0, synced = 0, images = 0, tail = 0, off = 0, last = 0;
+#define BLOCK(at) { if (rdp_skips && me->good == 8 && images >= me->tail) goto left; const u32 to_ = (at) & 0x7FFFF8; if (to_ + BLOCK_END + 48 > rdram_size || !--budget) return; block = &RAM32(to_); w = block + 2; end = block + BLOCK_END / 4; }
+	rdp.tight = -1; g.kind = K_LAND; rdp_list = 0; g.depth = 0; g.fresh = 1; g.tex_on = 0; g.mode = 0; g.no_near = g.five = g.narrow = 0; g.rej = 1; land_mode(1, 0, 0xEF000000); land_mode(0, 0, 0);
+	for (;;) {                                      /* a block ends where it is said, so its end is only looked at there */
+		const u32 a = w[0], b = w[1], op = a >> 24, to = b & 0x7FFFF8; w += 2;
 		switch (op) {
 		case 0x01: if (a & 0x10000) mat_read(g.proj, to); else { mat_read(g.model[0], to); mat_mul(g.both, g.model[0], g.proj); g.flat = g.both[0][3] == 0 && g.both[1][3] == 0 && g.both[2][3] == 0; } break;
 		case 0x02: { u32 n = ((a & 0xFFFF) + 8) >> 3 << 3; if (n > sizeof land.table) n = sizeof land.table; if (to + n <= rdram_size) memcpy(land.table, &RAM32(to), n); break; }
-		case 0x03: if ((a >> 16 & 255) == 0x80) { viewport(pc); g.sy = -g.sy; } else { land.s = ((s16)(w[0] >> 16) + (w[2] >> 16) * (1 / 65536.f)) * (1 / 32.f); land.t = ((s16)w[0] + (w[2] & 0xFFFF) * (1 / 65536.f)) * (1 / 32.f); } pc += 16; break;
+		case 0x03: if ((a >> 16 & 255) == 0x80) { viewport((u32)((const u8 *)w - (const u8 *)rdram)); g.sy = -g.sy; } else { land.s = ((s16)(w[0] >> 16) + (w[2] >> 16) * (1 / 65536.f)) * (1 / 32.f); land.t = ((s16)w[0] + (w[2] & 0xFFFF) * (1 / 65536.f)) * (1 / 32.f); } w += 4; break;
 		case 0x04: {
 			int n = a >> 10 & 63; if (n > 64 || to + n * 8 > rdram_size || rdp_late()) break; s16 p[64][3]; const u32 *s = &RAM32(to);
 			for (int i = 0; i < n; i++, s += 2) { p[i][0] = s[0] >> 16; p[i][1] = s[0]; p[i][2] = s[1] >> 16; }
 			land_corners((const s16 (*)[3])p, n); break;
 		}
-		case 0x05: pc += 32; if (rdp_late()) { rdp_none(); break; } if (a & 0x200) land_flat(w, a, b); else land_tile(w, a, b); break;
-		case 0x06: if (sp_ >= 24) return; stack[sp_][0] = block; stack[sp_++][1] = pc; block = to; pc = to + 8; continue;
-		case 0x07: block = to; pc = to + 8; continue;
-		case 0xB3: case 0xBE: land_mode(op == 0xBE, w[0], b); pc += 8; break;
-		case 0xB4: case 0xBF: land_triangles(w, a, b, op == 0xB4); pc += a & 2 ? 24 : 8; break;
-		case 0xB5: pc = block + BLOCK_END; break;
+		case 0x05: w += 8; if (rdp_late()) { rdp_none(); break; } if (a & 0x200) land_flat(w - 8, a, b); else land_tile(w - 8, a, b); break;
+		case 0x06: if (sp_ >= 24) return; stack[sp_][0] = block; stack[sp_++][1] = w; BLOCK(to) continue;
+		case 0x07: BLOCK(to) continue;
+		case 0xB3: case 0xBE: land_mode(op == 0xBE, w[0], b); w += 2; break;
+		case 0xB4: case 0xBF: land_triangles(w, a, b, op == 0xB4); w += a & 2 ? 6 : 2; break;
+		case 0xB5: w = end; break;
 		case 0xB6: g.mode &= ~old_mode(b); break;
 		case 0xB7: g.mode |= old_mode(b); break;
-		case 0xB8: if (!sp_) return; block = stack[--sp_][0]; pc = stack[sp_][1]; continue;
+		case 0xB8: if (!sp_) { if (screens == 1 && !off && tail < 255 && me->tail == tail && me->synced == synced) me->good += me->good < 8; else me->good = 0; me->synced = synced; me->tail = tail < 255 ? tail : 255; return; } block = stack[--sp_][0]; w = stack[sp_][1]; end = block + BLOCK_END / 4; continue;
 		case 0xB9: case 0xBA: other(op == 0xBA, a >> 8 & 255, a & 255, b); break;
 		case 0xBB: g.tex_on = a & 1; g.tex_tile = a >> 8 & 7; break;
 		case 0xBC: if ((a & 255) == 8) g.fm = (s32)b * (1 / 65536.f); else if ((a & 255) == 10) g.fo = (s32)b * (1 / 65536.f); break;
-		case 0xBD: land_picture(w, a, b); pc += 16; break;
-		case 0xE4: case 0xE5: rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(w[0] >> 16), (s16)w[0], (s16)(w[1] >> 16), (s16)w[1], op == 0xE5); pc += 8; break;
-		case 0xE6: case 0xE7: case 0xE8: break;
-		case 0xE9: rdp_command(w - 2); ev_in(EV_DP, 4000); break;
-		case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, b & 0x7FFFFF }; if (op == 0xFF) rdp_screen(c); rdp_command(c); break; }
+		case 0xBD: land_picture(w, a, b); w += 4; break;
+		case 0xE4: case 0xE5: rdp_texrect(b >> 12 & 0xFFF, b & 0xFFF, a >> 12 & 0xFFF, a & 0xFFF, b >> 24 & 7, (s16)(w[0] >> 16), (s16)w[0], (s16)(w[1] >> 16), (s16)w[1], op == 0xE5); w += 2; break;
+		case 0x00: case 0xE6: case 0xE7: case 0xE8: break;
+		case 0xE9: rdp_command(w - 2); ev_in(EV_DP, 4000); synced = 1; break;
+		case 0xFD: case 0xFE: case 0xFF: { u32 c[2] = { a, b & 0x7FFFFF }; if (op == 0xFF) { images++; if (rdp_screen(c)) { if (!screens || c[1] != last) screens++; last = c[1]; if (off) tail = images; off = 0; } else if (c[1] != rdp.zimg) off = 1; } rdp_command(c); break; }
 		default: if (op >= 0xC0) rdp_command(w - 2);
 		}
-		if (pc == block + BLOCK_END) { block = RAM32(block) & 0x7FFFF8; pc = block + 8; }
+		if (w >= end) { if (w > end) return; BLOCK(block[0]) }
 	}
+left:
+	if (me->synced && !synced) { u32 sync[2] = { 0xE9000000, 0 }; rdp_command(sync); ev_in(EV_DP, 4000); }
 }
 
 int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says about itself */
@@ -564,7 +570,7 @@ int gfx_kind(u32 ucode, u32 data, u32 size) {       /* what the program says abo
 static struct { int on, sp, kind; u32 screens, synced, images, tail, off; u32 list, pc, stack[24], ends[25]; } hold;
 static void gfx_list(u32 list, u32 ucode, int kind);
 static void modes_new(void) { if ((rdp.hi & 0xFFFFFF) != 0x080CFF || rdp.lo) { rdp.hi = 0xEF080CFF; rdp.lo = 0; rdp.dirty |= 3; } }       /* what every program begins with */
-static int gfx_task_(u32 list, int kind) { rdp.by_list = 1; if (kind == K_LAND) land_list(list); else gfx_list(list, 0, kind); rdp.by_list = 0; rdp_settle(); return !hold.on; }
+static int gfx_task_(u32 list, int kind) { rdp.by_list = kind == K_LAND ? 2 : 1; if (kind == K_LAND) land_list(list); else gfx_list(list, 0, kind); rdp.by_list = 0; rdp_settle(); return !hold.on; }
 int gfx_task(u32 list, u32 ucode, int kind) { (void)ucode; hold.on = 0; return gfx_task_(list, kind); }
 int gfx_held(void) { return hold.on; }
 int gfx_goes_on(void) {

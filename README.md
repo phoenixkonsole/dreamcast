@@ -28,6 +28,8 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [Return to Castle Wolfenstein](rtcw/README.md) | die ersten Level aus der freien Demo |
 | [Quake II](quake2/README.md) | die drei Level der freien Demo |
 | [Kingpin: Life of Crime](quake2/README.md) | die Level der PC-Demo in einem eigenen Programm, nur für Erwachsene |
+| [Aliens versus Predator](avp/README.md) | die Demos als Marine, als Alien und als Predator auf einer Disc; nur nicht kommerziell, nur für Erwachsene |
+| [Crazy Taxi 3](crazytaxi3/README.md) | der Ablauf der PC-Demo mit ihren eigenen Daten, in einem eigenen Programm |
 | [Wolfenstein: Enemy Territory](et/README.md) | das kostenlose Spiel mit geteiltem Bildschirm für bis zu vier Spieler |
 | [Jedi Outcast und Jedi Academy](jediknight/README.md) | die Level der freien Demos, mit geteiltem Bildschirm für zwei Spieler |
 | [Serious Sam: The First Encounter](sam/README.md) | mit der Demo oder der eigenen Kopie |
@@ -43,9 +45,14 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [TORCS](torcs/README.md) | die freie Rennsimulation mit 36 Strecken und geteiltem Bildschirm für bis zu vier Spieler |
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
+| [Neo Geo](neogeo/README.md) | Emulator ohne BIOS für Discs des Neo Geo CD und für Module (AES/MVS), mit Recompiler; mehrere Spiele auf einer Disc, Disc-Wechsel |
+| [PC Engine CD](pcecd/README.md) | Emulator für CDs und HuCards der PC Engine, ohne BIOS und System Card, mit Recompiler, CD-Wechsel und Spielständen; beliebig viele Spiele auf einer Disc |
+| [Mega Drive, Mega CD und 32X](megadrive/README.md) | Emulator für Module und Discs ohne BIOS, mit Recompilern für alle vier Prozessoren und Disc-Wechsel und Spielständen im Menü; das 32X läuft mit gedrosselten Prozessoren |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
+| [Atari Jaguar](jaguar/README.md) | Emulator für Module, Programme und CDs mit Wechsel, ohne BIOS, mit Recompiler; bis zu 300 auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
+| [PureReality](purereality/README.md) | ein Tag in einem Level deines eigenen, unverschlüsselten Spiels mit der Unreal Engine 4; nur im Emulator getestet |
 
 > **Weiteres Projekt in diesem Zweig:** [Dullsville Drift](dullsville/README.md), ein eigenständiges Rennspiel
 > im Comic-Stil, startet von CD-R.

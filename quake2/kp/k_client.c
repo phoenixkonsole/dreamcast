@@ -358,10 +358,16 @@ void KC_Frame (void)
 
 /* ---- the end */
 static char *end;
+void Menu_DrawString (int x, int y, const char *string);
 static void EndDraw (void)
 {
 	re.DrawFill (0, 0, viddef.width, viddef.height, 0);
 	re.DrawStretchPic (end[0] == 'l' ? 40 : 0, 0, end[0] == 'l' ? viddef.width - 80 : viddef.width, viddef.height, end);
+	if (end[0] == 'l')
+	{	/* beside the name of Xatrix, not over it */
+		Menu_DrawString (12, 190, "Dreamcast Port");
+		Menu_DrawString (12, 201, "by Pascal Papara");
+	}
 }
 static const char *EndKey (int k)
 {

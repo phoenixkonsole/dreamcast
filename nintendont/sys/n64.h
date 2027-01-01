@@ -76,11 +76,12 @@ void mem_write(u32 a, u32 v, int size);
 int mem_fault(void);                        /* the last access had no translation: exception is taken */
 u32 mem_fetch(u32 a);
 extern struct mem_seen { u32 page, frame; } mem_seen[64];   /* page: number | 0x100000 */
+#define MEM_SEEN(a) (((a) >> 12 ^ (a) >> 19) & 63)     /* some have many pages with 1 MB between them. jit_quick does the same */
 u32 mem_code(u32 pc);                      /* where this instruction and the next one are in rdram, or ~0; no exception */
 extern void (*cpu_moved)(u32 frame);       /* the 4 KB at this place are no longer the program they were */
 u32 mem_phys(u32 a, int write);             /* ~0: no translation */
 void mem_reset(void);
-extern void (*mem_map)(u32 a, u32 to); int mem_direct(u32 a); void tlb_write(int index); void tlb_read(void); void tlb_probe(void);
+extern void (*mem_map)(u32 a, u32 to); int mem_direct(u32 a); u32 mem_fixed(u32 a); void tlb_write(int index); void tlb_read(void); void tlb_probe(void);
 
 enum { MI_SP = 1, MI_SI = 2, MI_AI = 4, MI_VI = 8, MI_PI = 16, MI_DP = 32 };
 void mi_raise(int bits); void mi_drop(int bits);

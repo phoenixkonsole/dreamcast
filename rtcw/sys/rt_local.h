@@ -28,6 +28,7 @@ enum { PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_START = 16, PAD_UP = 32, 
 void RT_PadInit( void );
 void RT_Pad( int buttons, int ms );
 float RT_PadStick( float down, int menu );
+float RT_AimHelp( int busy, int ms );        /* rt_aim.c */
 void RT_AutoStart( const char *places );    /* rt_auto.c */
 void RT_TourStart( const char *text );
 void RT_Auto( int ms );

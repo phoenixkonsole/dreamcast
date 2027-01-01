@@ -40,10 +40,35 @@
 - **Yabause**, Guillaume Duhamel, Theo Berkau and others, with the 68000 **C68K** by Stéphane Dallongeville: GPL v2 or later.
   `saturn/1ST_READ.BIN`, a program of its own with a recompiler, picture and sound for the Dreamcast; license `saturn/LICENCE.TXT`,
   also on each disc. It holds no BIOS and no game. Source code: this repository, `saturn` and `engine/yabause`.
+- **Neo Geo emulator**, `neogeo/1ST_READ.BIN`: written for this project, GPL v2 or later, with the 68000 of the C68k core in `engine/yabause`
+  (Stéphane Dallongeville, Yabause team; GPL v2 or later) as reserve for its recompiler; license `neogeo/LICENCE.TXT`, also on each disc.
+  `neotiles.wasm` is built from `wasm/neotiles.c`. It holds no program, font or game of SNK and has nothing to do with SNK. Source code: this
+  repository, `neogeo` and `engine/yabause`.
+- **Mega Drive, Mega CD and 32X**, `megadrive/1ST_READ.BIN`: written for this project, GPL v2 or later, with the 68000 interpreter C68K,
+  (c) 2003-2004 Stéphane Dallongeville, from Yabause (GPL v2 or later), and the font of SGDK, (c) 2025 Stéphane Dallongeville (MIT). License
+  `megadrive/LICENCE.TXT`, also on each disc. It holds no BIOS, no firmware and no game, and has nothing to do with Sega. Source code: this
+  repository, `megadrive`.
+- Picture `shots/megadrive.png`: Tideline GT for the 32X, MIT licence, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: written for this project, GPL v3 or later, license `nintendont/LICENCE.TXT`, also on each disc.
   It holds no program of Nintendo and no game, and has nothing to do with Nintendo. Source code: this repository, `nintendont`.
+- **PC Engine CD**, `pcecd/1ST_READ.BIN`: written for this project, GPL v3 or later, license `pcecd/LICENCE.TXT`, also on each disc. It holds no
+  program of NEC or Hudson and no game, and has nothing to do with them: what games expect of the System Card is written anew. Its letters are the
+  **Shinonome** fonts by Yasuyuki Furukawa and others and **font8x8** by Daniel Hepper, both public domain. Source code: this repository, `pcecd`.
+- **Atari Jaguar**, `jaguar/1ST_READ.BIN`: written for this project, GPL v3 or later, license `jaguar/LICENCE.TXT`, also on each disc. It uses
+  the 68000 **C68K** by Stéphane Dallongeville from Yabause (GPL v2 or later) and follows **Virtual Jaguar** (GPL v3) in details of the chips.
+  How a cartridge or CD says where it starts follows **budboot**, Copyright (c) 2026 Budfolk (MIT license).
+  It holds no program of Atari and no game, and has nothing to do with Atari. Source code: this repository, `jaguar` and `engine/yabause`.
 - **Sodium Nights**: a game of its own of this project. `sodium/`, with letters from **DejaVu Sans** (Bitstream Vera license). It holds no
   data of other games; what the player adds stays on the computer and the disc of the player. Source code: this repository, `sodium`.
+- **PureReality**: `purereality/` is a program of this project (GPL v3, source code: this repository, `purereality`) with music of its own (CC0)
+  and letters from **DejaVu Serif** (Bitstream Vera license). It holds no code of the Unreal Engine and no data of a game. The picture
+  `shots/purereality.png` shows a level of **CARLA** (Computer Vision Center, CC BY 4.0), converted.
+- **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `crazytaxi3`) and holds
+  nothing of Sega. The demo is not included: the creator downloads it unchanged from archive.org after showing what its licence says.
+- **Aliens versus Predator**, source code (c) 1999-2000 Rebellion, with changes by icculus.org and NakedAVP: **not free software, for
+  non-commercial use only.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` and `avp/PREDATOR.BIN`, programs of their own that must not be sold. Terms:
+  `avp/LICENCE.TXT`, also on each disc. Source code: this repository, `engine/avp` and `avp`. The demos are not included, the
+  creator downloads them.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **not free software, for non-commercial use only.** `racer/1ST_READ.BIN`, a program of
   its own that must not be sold, with the **Open Dynamics Engine** by Russell L. Smith (LGPL 2.1 or later). Terms: `racer/LICENSE`.
   The source of Racer comes from racer.nl, that of the port is in this repository, `racer` (MIT license).
@@ -57,7 +82,7 @@
   on each disc. The game data is downloaded, not included. Source code: `cromag/fetch.sh` in this repository gets it and
   applies the changes.
 - **KallistiOS**, The KOS Team: BSD-style license. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` and `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, artwork MIT.
   `browser/1ST_READ.BIN` and the pages beside it, a program of its own. With
@@ -127,10 +152,36 @@
 - **Yabause**, Guillaume Duhamel, Theo Berkau und andere, mit dem 68000 **C68K** von Stéphane Dallongeville: GPL v2 oder neuer.
   `saturn/1ST_READ.BIN`, ein eigenes Programm mit Recompiler, Bild und Ton für die Dreamcast; Lizenz `saturn/LICENCE.TXT`,
   auch auf jeder Disc. Es enthält weder ein BIOS noch ein Spiel. Quelltext: dieses Repository, `saturn` und `engine/yabause`.
+- **Neo-Geo-Emulator**, `neogeo/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v2 oder neuer, mit dem 68000 aus dem Kern C68k in
+  `engine/yabause` (Stéphane Dallongeville, Yabause-Team; GPL v2 oder neuer) als Reserve für den Recompiler; Lizenz `neogeo/LICENCE.TXT`, auch
+  auf jeder Disc. `neotiles.wasm` entsteht aus `wasm/neotiles.c`. Es enthält weder Programm noch Zeichensatz noch Spiel von SNK und hat mit SNK
+  nichts zu tun. Quelltext: dieses Repository, `neogeo` und `engine/yabause`.
+- **Mega Drive, Mega CD und 32X**, `megadrive/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v2 oder neuer, mit dem 68000-Interpreter C68K,
+  (c) 2003-2004 Stéphane Dallongeville, aus Yabause (GPL v2 oder neuer), und der Schrift von SGDK, (c) 2025 Stéphane Dallongeville (MIT). Lizenz
+  `megadrive/LICENCE.TXT`, auch auf jeder Disc. Es enthält kein BIOS, keine Firmware und kein Spiel und hat mit Sega nichts zu tun. Quelltext:
+  dieses Repository, `megadrive`.
+- Bild `shots/megadrive.png`: Tideline GT für das 32X, MIT-Lizenz, Copyright (c) 2026 Haroldo de Oliveira Pinheiro
 - **Nintendon't**, `nintendont/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `nintendont/LICENCE.TXT`, auch auf jeder
   Disc. Es enthält weder ein Programm von Nintendo noch ein Spiel und hat mit Nintendo nichts zu tun. Quelltext: dieses Repository, `nintendont`.
+- **PC Engine CD**, `pcecd/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `pcecd/LICENCE.TXT`, auch auf jeder Disc. Es
+  enthält weder ein Programm von NEC oder Hudson noch ein Spiel und hat mit beiden nichts zu tun: Was Spiele von der System Card erwarten, ist neu
+  geschrieben. Die Buchstaben sind die Schriften **Shinonome** von Yasuyuki Furukawa und anderen und **font8x8** von Daniel Hepper, beide
+  gemeinfrei. Quelltext: dieses Repository, `pcecd`.
+- **Atari Jaguar**, `jaguar/1ST_READ.BIN`: für dieses Projekt geschrieben, GPL v3 oder neuer, Lizenz `jaguar/LICENCE.TXT`, auch auf jeder Disc.
+  Es benutzt den 68000 **C68K** von Stéphane Dallongeville aus Yabause (GPL v2 oder neuer) und folgt bei Einzelheiten der Chips **Virtual
+  Jaguar** (GPL v3). Wie ein Modul oder eine CD sagt, wo sie beginnt, folgt **budboot**, Copyright (c) 2026 Budfolk (MIT-Lizenz). Es enthält weder ein Programm von Atari noch ein Spiel und hat mit Atari nichts zu tun. Quelltext: dieses Repository,
+  `jaguar` und `engine/yabause`.
 - **Sodium Nights**: ein eigenes Spiel dieses Projekts. `sodium/`, mit Buchstaben aus **DejaVu Sans** (Bitstream-Vera-Lizenz). Es enthält
   keine Daten anderer Spiele; was der Spieler hinzufügt, bleibt auf seinem Computer und seiner Disc. Quelltext: dieses Repository, `sodium`.
+- **PureReality**: `purereality/` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `purereality`) mit eigener Musik (CC0)
+  und Buchstaben aus **DejaVu Serif** (Bitstream-Vera-Lizenz). Es enthält keinen Code der Unreal Engine und keine Daten eines Spiels. Das Bild
+  `shots/purereality.png` zeigt ein umgewandeltes Level von **CARLA** (Computer Vision Center, CC BY 4.0).
+- **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `crazytaxi3`) und
+  enthält nichts von Sega. Die Demo ist nicht dabei: Der Creator lädt sie unverändert von archive.org, nachdem er gezeigt hat, was ihre Lizenz sagt.
+- **Aliens versus Predator**, Quelltext (c) 1999-2000 Rebellion, mit Änderungen von icculus.org und NakedAVP: **keine freie Software, nur
+  für nicht kommerzielle Nutzung.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` und `avp/PREDATOR.BIN`, eigene Programme, die nicht verkauft werden dürfen.
+  Bedingungen: `avp/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses Repository, `engine/avp` und `avp`. Die Demos sind nicht
+  enthalten, der Creator lädt sie.
 - **Racer** 0.5, Ruud van Gaal / Dolphinity: **keine freie Software, nur für nicht kommerzielle Zwecke.** `racer/1ST_READ.BIN`, ein
   eigenes Programm, das nicht verkauft werden darf, mit der **Open Dynamics Engine** von Russell L. Smith (LGPL 2.1 oder neuer).
   Bedingungen: `racer/LICENSE`. Der Quelltext von Racer kommt von racer.nl, der der Portierung liegt in diesem Repository, `racer`
@@ -144,7 +195,7 @@
   `cromag/LICENSE.TXT` und auf jeder Disc. Die Spieldaten werden geladen und sind nicht enthalten. Quelltext:
   `cromag/fetch.sh` in diesem Repository holt ihn und wendet die Änderungen an.
 - **KallistiOS**, The KOS Team: BSD-artige Lizenz. In `1ST_READ.BIN`, `descent3/1ST_READ.BIN`, `rtcw/1ST_READ.BIN`, `et/1ST_READ.BIN`, `renegade/1ST_READ.BIN`, `mohaa/1ST_READ.BIN`, `jk2/1ST_READ.BIN`, `ja/1ST_READ.BIN`, `dullsville/1ST_READ.BIN`,
-  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
+  `redline/1ST_READ.BIN`, `saturn/1ST_READ.BIN`, `neogeo/1ST_READ.BIN`, `nintendont/1ST_READ.BIN`, `pcecd/1ST_READ.BIN`, `megadrive/1ST_READ.BIN`, `jaguar/1ST_READ.BIN`, `sodium/1ST_READ.BIN`, `cromag/1ST_READ.BIN`, `racer/1ST_READ.BIN`, `speeddreams/1ST_READ.BIN`, `torcs/1ST_READ.BIN`,
   `spaltzeit/1ST_READ.BIN`, `stuntrally/1ST_READ.BIN` und `sam/1ST_READ.BIN`.
 - **NetSurf** 3.11, The NetSurf Browser Project: GPL v2, Grafiken MIT.
   `browser/1ST_READ.BIN` und die Seiten daneben, ein eigenes Programm. Mit

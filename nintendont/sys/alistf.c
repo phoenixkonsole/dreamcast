@@ -6,22 +6,23 @@
 typedef u32 __attribute__((may_alias)) u32a;
 #define BLOCKS 0x120
 static s16 D[BLOCKS * 8] __attribute__((aligned(32))); static float F[BLOCKS * 8] __attribute__((aligned(32)));     /* the DMEM, both ways */
-static u8 is_f[BLOCKS] __attribute__((aligned(4)));                             /* which one counts, for 8 samples */
+static u32 is_f[BLOCKS / 32 + 1];                   /* which one counts, a bit for 8 samples: 1 is F */
+#define IS_F(b) (is_f[(b) >> 5] >> ((b) & 31) & 1)
 static struct { u32 in, out, count, loop; u16 vol[6], step[3]; int taps; float coef[8]; } a;
 static float fir[3][16] __attribute__((aligned(32)));
-static u32 book[16][8]; static float two[16][2]; static u32 twos;      /* as they lie in memory: the books, and the predictors they were made from */
+static const u32 *book[16]; static float two[16][16] __attribute__((aligned(32))); static u32 twos;     /* where they lie in memory: the rows of the books, and the predictors they were made from */
 static float nibble[13][16], curve[256]; static u32 curve_of;
 
 /* ---- loops: in assembly for the SH-4 */
-void af_decode(const u8 *in, float *o, const float *two, const float *nibble);          /* 16 samples from 8 bytes at in ^ 3 */
+float af_decode(const u8 *in, float *o, const float *two, const float *nibble);         /* 16 samples from 8 bytes at in ^ 3; two: see find_two(). How loud they are */
 void af_rate(const float *from, float *to, u32 pos, u32 step, int n, const float *curve);
 void af_four(const float *m, const float *from, float *to, int n), af_four_more(const float *m, const float *from, float *to, int n);     /* n groups of 4 */
 void af_mix4(int n, float *const o[4], const float *const s[4], const float m[4][4]);     /* m[voice][bus] */
 void af_add(int n, const float *gain, const float *from, float *to);                    /* n in 8 */
 void af_float(const u32 *from, float *to, int n); void af_int(const float *from, u32 *to, int n);       /* n in 2; halves swapped as in memory */
 #if !defined(__sh__) || defined(PLAIN)
-void af_decode(const u8 *in, float *o, const float *t, const float *nib) {
-	float x1 = o[-1], x2 = o[-2]; for (int i = 0; i < 8; i++, in++) { int v = *(const u8 *)((size_t)in ^ 3); for (int k = 0; k < 2; k++) { float x = nib[k ? v & 15 : v >> 4] + t[0] * x1 + t[1] * x2; x2 = x1; *o++ = x1 = x; } }
+float af_decode(const u8 *in, float *o, const float *t, const float *nib) {
+	float loud = 0, x1 = o[-1], x2 = o[-2]; for (int i = 0; i < 8; i++, in++) { int v = *(const u8 *)((size_t)in ^ 3); for (int k = 0; k < 2; k++) { float x = nib[k ? v & 15 : v >> 4] + t[8] * x1 + t[12] * x2; x2 = x1; *o++ = x1 = x; if (!k) loud += x * x * x * x; } } return loud;
 }
 void af_rate(const float *i, float *o, u32 pos, u32 step, int n, const float *c) { for (; n--; pos += step) { const float *s = i + (pos >> 16), *r = c + (pos >> 10 & 63) * 4; *o++ = s[0] * r[0] + s[1] * r[1] + s[2] * r[2] + s[3] * r[3]; } }
 void af_four_more(const float *m, const float *i, float *o, int n) { for (; n--; i += 4, o += 4) for (int k = 0; k < 4; k++) o[k] += m[k] * i[0] + m[4 + k] * i[1] + m[8 + k] * i[2] + m[12 + k] * i[3]; }
@@ -48,14 +49,14 @@ static void zero(float *to, u32 n) { for (; n > 256; n -= 256, to += 256) fast(t
 int sound_half;                                     /* the console is too slow: voices are done with every second sample */
 static int halves;                                  /* in this task */
 static struct { int n, count, half; u32 bus[4], lo, hi; struct { float s[256] __attribute__((aligned(32))); float m[4], d[3]; int moves; u16 vol[6], step[3]; u8 sign, fixed; } v[5]; } wait;      /* fixed: m is what it is */
-static void gains(int k) {                          /* the row of a voice for the next 8 samples */
-	if (wait.v[k].fixed) return;
-	const u16 *v = wait.v[k].vol; float l = v[0], r = v[2], w = v[4] * (1 / 65536.f), *m = wait.v[k].m; int f = wait.v[k].sign;
-	l *= 1 / 65536.f; r *= 1 / 65536.f; if (f & 2) l = -l; if (f & 1) r = -r;
-	m[0] = l; m[1] = r; m[2] = f & 8 ? -l * w : l * w; m[3] = f & 4 ? -r * w : r * w;
-	if (f & 16) { float t = m[2]; m[2] = m[3]; m[3] = t; }         /* so that voices with either order can be mixed together */
+/* The rows of a voice for the next 8 samples, turn by turn: the first 8 and the second 8 have their own volumes. */
+static inline float level(u16 v) { return (int)v * (1 / 65536.f); }
+static void gains(int k, int second, float *m) {
+	u16 *v = wait.v[k].vol + second; const u16 *d = wait.v[k].step; const int f = wait.v[k].sign; u32 a = v[0], b = v[2], c = v[4];
+	float l = level(a), r = level(b), w = level(c), x, y; v[0] = a + d[0]; v[2] = b + d[1]; v[4] = c + d[2];
+	if (f & 2) l = -l; if (f & 1) r = -r; x = l * w; y = r * w; if (f & 8) x = -x; if (f & 4) y = -y; m[0] = l; m[1] = r;
+	if (f & 16) { m[2] = y; m[3] = x; } else { m[2] = x; m[3] = y; }         /* so that voices with either order can be mixed together */
 }
-static void turn(int k) { u16 *v = wait.v[k].vol, t; for (int i = 0; i < 6; i += 2) { t = v[i]; v[i] = v[i + 1]; v[i + 1] = t + wait.v[k].step[i >> 1]; } }     /* the first 8 and the second 8 have their own */
 /* the row for the next 16, which are 8 when every second sample is done: what lies between the two volumes; and on to those after them */
 static void gains_half(int k, float *m) {
 	u16 *v = wait.v[k].vol; const u16 *d = wait.v[k].step; int f = wait.v[k].sign;
@@ -75,7 +76,7 @@ static __attribute__((noinline)) void widen_sum(void) {      /* and what lies in
 	}
 }
 static __attribute__((noinline)) void flush(void) {
-	int k = wait.n, n = wait.count, moves = 0; const int step = 8; if (!k) return; wait.n = 0;
+	int k = wait.n, n = wait.count, moves = 0; if (!k) return; wait.n = 0;
 	float m[4][4] __attribute__((aligned(32))), *o[4]; const float *s[4];
 	if (wait.half) {
 		int same = 1; for (int b = 0; b < 4; b++) same &= sum.bus[b] == wait.bus[b];
@@ -91,41 +92,47 @@ static __attribute__((noinline)) void flush(void) {
 			o[0] += 8; o[1] += 8; o[2] += 8; o[3] += 8; for (int i = 0; i < k; i++) { s[i] += 8; if (wait.v[i].moves) gains_half(i, m[i]); }
 		}
 	}
-	for (int i = 0; i < 4; i++) { if (i < k) { s[i] = wait.v[i].s; gains(i); memcpy(m[i], wait.v[i].m, 16); moves |= wait.v[i].moves; } else { s[i] = nothing; memset(m[i], 0, 16); } }
+	for (int i = 0; i < 4; i++) { if (i < k) { s[i] = wait.v[i].s; if (wait.v[i].fixed) memcpy(m[i], wait.v[i].m, 16); else gains(i, 0, m[i]); moves |= wait.v[i].moves; } else { s[i] = nothing; memset(m[i], 0, 16); } }
 	if (!moves) { af_mix4(n, o, s, (const float (*)[4])m); return; }
-	for (; n > 0; n -= step) {
-		af_mix4(step, o, s, (const float (*)[4])m); for (int i = 0; i < 4; i++) { o[i] += step; if (i < k) s[i] += step; }
-		for (int i = 0; i < k; i++) if (wait.v[i].moves) { turn(i); gains(i); memcpy(m[i], wait.v[i].m, 16); }
+	for (int second = 1; ; second ^= 1) {
+		af_mix4(8, o, s, (const float (*)[4])m); if ((n -= 8) <= 0) return;
+		for (int i = 0; i < 4; i++) o[i] += 8; for (int i = 0; i < k; i++) { s[i] += 8; if (wait.v[i].moves) gains(i, second, m[i]); }
 	}
 }
 
 /* ---- parts of the memory, in the way that is needed. at: bytes, n: samples */
 #define TOUCH(at, n) do { if (wait.n && (at) < wait.hi && (at) + (n) * 2 > wait.lo) flush(); if (sum.on && (at) < sum.hi && (at) + (n) * 2 > sum.lo) widen_sum(); } while (0)
-static void mark(int b, int e, u32 v) { while (b < e && b & 3) is_f[b++] = v; for (; b + 4 <= e; b += 4) *(u32a *)(is_f + b) = v * 0x01010101; while (b < e) is_f[b++] = v; }
-static int same_to(int b, int e, u32 v) {           /* the first that is not v */
-	while (b < e && b & 3) { if (is_f[b] != v) return b; b++; }
-	while (b + 4 <= e && *(u32a *)(is_f + b) == v * 0x01010101) b += 4;
-	while (b < e && is_f[b] == v) b++; return b;
+static inline u32 from_b(int b) { return ~0u << (b & 31); }
+static inline u32 to_e(int e) { return ~0u >> (-e & 31); }       /* those before e, in the word of the last one */
+static inline void mark(int b, int e, int f) {
+	if (b >= e) return; u32 *p = is_f + (b >> 5), *q = is_f + ((e - 1) >> 5), m = from_b(b);
+	if (f) { while (p < q) { *p++ |= m; m = ~0u; } *p |= m & to_e(e); } else { while (p < q) { *p++ &= ~m; m = ~0u; } *p &= ~(m & to_e(e)); }
 }
-static void turn_f(int b) { af_float((u32 *)(D + b * 8), F + b * 8, 8); is_f[b] = 1; }
-static void turn_i(int b) { af_int(F + b * 8, (u32 *)(D + b * 8), 8); is_f[b] = 0; }
+static inline int all_are(int b, int e, u32 other) {      /* other: 0 for F, ~0 for D */
+	if (b >= e) return 1; const u32 *p = is_f + (b >> 5), *q = is_f + ((e - 1) >> 5); u32 m = from_b(b);
+	while (p < q) { if ((*p++ ^ other) & m ^ m) return 0; m = ~0u; } m &= to_e(e); return !((*p ^ other) & m ^ m);
+}
+static void turn_f(int b) { af_float((u32 *)(D + b * 8), F + b * 8, 8); mark(b, b + 1, 1); }
+static void turn_i(int b) { af_int(F + b * 8, (u32 *)(D + b * 8), 8); mark(b, b + 1, 0); }
 /* all from b to before e: those that are not are turned in one go. Mostly they are */
-static void all_f(int b, int e) {
-	for (;;) { b = same_to(b, e, 1); if (b >= e) return; int k = b; do is_f[k++] = 1; while (k < e && !is_f[k]); af_float((u32 *)(D + b * 8), F + b * 8, (k - b) * 8); b = k; }
+static __attribute__((noinline)) void turn_all(int b, int e, int f) {
+	while (b < e) {
+		if ((int)IS_F(b) == f) { b++; continue; } int k = b; do k++; while (k < e && (int)IS_F(k) != f);
+		if (f) af_float((u32 *)(D + b * 8), F + b * 8, (k - b) * 8); else af_int(F + b * 8, (u32 *)(D + b * 8), (k - b) * 8); mark(b, k, f); b = k;
+	}
 }
-static void all_i(int b, int e) {
-	for (;;) { b = same_to(b, e, 0); if (b >= e) return; int k = b; do is_f[k++] = 0; while (k < e && is_f[k]); af_int(F + b * 8, (u32 *)(D + b * 8), (k - b) * 8); b = k; }
-}
+static inline void all_f(int b, int e) { if (!all_are(b, e, 0)) turn_all(b, e, 1); }
+static inline void all_i(int b, int e) { if (!all_are(b, e, ~0u)) turn_all(b, e, 0); }
 #define FIRST ((int)(at >> 4))
 #define LAST ((int)((at + n * 2 + 15) >> 4))
 static float *fr(u32 at, int n) { at &= 0xFFE; TOUCH(at, n); all_f(FIRST, LAST); return F + (at >> 1); }
 static float *fw(u32 at, int n) {
-	at &= 0xFFE; TOUCH(at, n); int b = FIRST, e = LAST; if (at & 15 && !is_f[b]) turn_f(b); if ((at + n * 2) & 15 && !is_f[e - 1]) turn_f(e - 1);
+	at &= 0xFFE; TOUCH(at, n); int b = FIRST, e = LAST; if (at & 15 && !IS_F(b)) turn_f(b); if ((at + n * 2) & 15 && !IS_F(e - 1)) turn_f(e - 1);
 	mark(b, e, 1); return F + (at >> 1);
 }
 static s16 *ir(u32 at, int n) { at &= 0xFFE; TOUCH(at, n); all_i(FIRST, LAST); return D + (at >> 1); }
 static s16 *iw(u32 at, int n) {
-	at &= 0xFFE; TOUCH(at, n); int b = FIRST, e = LAST; if (at & 15 && is_f[b]) turn_i(b); if ((at + n * 2) & 15 && is_f[e - 1]) turn_i(e - 1);
+	at &= 0xFFE; TOUCH(at, n); int b = FIRST, e = LAST; if (at & 15 && IS_F(b)) turn_i(b); if ((at + n * 2) & 15 && IS_F(e - 1)) turn_i(e - 1);
 	mark(b, e, 0); return D + (at >> 1);
 }
 /* D has the order of the memory in words, too: sample i is at i ^ 1, byte i at i ^ 3 */
@@ -158,24 +165,35 @@ static void begin(int flags, u32 at, float *o) { if (flags & 1) memset(o, 0, 64)
 
 /* The rows of a book are the answers of a predictor with two factors to its past and to a single step. It is found again from the
  * eight numbers of the second row, as each of them has been rounded */
+static void books(u32 at, int bytes) { at &= 0xFFFFF8; twos = 0; if (!fits(at, bytes)) return; const u32 *w = &RAM32(at); for (int k = 0; k < 16 && bytes > 0; k++, w += 8, bytes -= 32) book[k] = w; }
+/* The next two samples a and b of a voice from two steps and the last two samples, as columns of a matrix: a, b, b, a. The factors
+ * themselves are [8] and [12] */
+static void predictor(float *m, float p, float q) { float pq = p * q, r = p * p + q; m[0] = m[3] = 1; m[1] = m[2] = p; m[4] = m[7] = 0; m[5] = m[6] = 1; m[8] = m[11] = p; m[9] = m[10] = r; m[12] = m[15] = q; m[13] = m[14] = pq; }
 static void find_two(int k) {
-	const u32 *w = book[k]; s16 b[16]; static struct { u32 b[8]; float two[2]; } seen[128]; __typeof__(&seen[0]) c = &seen[((w[0] ^ w[4] << 7 ^ w[4] >> 25) * 0x9E3779B1u + w[2] * 0x85EBCA6Bu) >> 25]; twos |= 1u << k;
-	u32 other = 0; for (int i = 0; i < 8; i++) other |= c->b[i] ^ w[i];
-	if (!other) { two[k][0] = c->two[0]; two[k][1] = c->two[1]; return; }
+	static const u32 none[8]; const u32 *w = book[k] ? book[k] : none; s16 b[16]; static struct { u32 b[8]; float two[2]; } seen[128]; __typeof__(&seen[0]) c = &seen[((w[0] ^ w[4] << 7 ^ w[4] >> 25) * 0x9E3779B1u + w[2] * 0x85EBCA6Bu) >> 25]; twos |= 1u << k;
+#define SAME (!((c->b[0] ^ w[0]) | (c->b[1] ^ w[1]) | (c->b[2] ^ w[2]) | (c->b[3] ^ w[3])) && !((c->b[4] ^ w[4]) | (c->b[5] ^ w[5]) | (c->b[6] ^ w[6]) | (c->b[7] ^ w[7])))
+	int same = SAME; if (!same) { static u32 turns; c = &seen[(c - seen) ^ 1]; same = SAME; if (!same && turns++ & 1) c = &seen[(c - seen) ^ 1]; }      /* two places for each */
+	if (same) { predictor(two[k], c->two[0], c->two[1]); return; }
 	for (int i = 0; i < 16; i++) b[i] = w[i >> 1] >> (i & 1 ? 0 : 16);
 	double h[9], xx = 0, xy = 0, yy = 0, xz = 0, yz = 0; h[0] = 2048; for (int i = 0; i < 8; i++) h[i + 1] = b[8 + i];
 	double p = h[1], q = b[0];
 	for (int i = 2; i < 9; i++) { double x = h[i - 1], y = h[i - 2], z = h[i]; xx += x * x; xy += x * y; yy += y * y; xz += x * z; yz += y * z; }
 	double d = xx * yy - xy * xy; if (d > 1e-3 * xx * yy) { double u = (xz * yy - yz * xy) / d, v = (yz * xx - xz * xy) / d; if (u * 2048 - p < 1 && p - u * 2048 < 1 && v * 2048 - q < 1 && q - v * 2048 < 1) { p = u * 2048; q = v * 2048; } }
-	two[k][0] = p / 2048; two[k][1] = q / 2048; memcpy(c->b, w, 32); c->two[0] = two[k][0]; c->two[1] = two[k][1];
+	memcpy(c->b, w, 32); c->two[0] = p / 2048; c->two[1] = q / 2048; predictor(two[k], c->two[0], c->two[1]);
+}
+/* The program works on 8 samples at once and then cuts what is too loud: left as it is, it would go on in those that follow */
+static int cut(float *o) { int cuts = 0; for (int i = 0; i < 8; i++) if (o[i] > 32767) { o[i] = 32767; cuts++; } else if (o[i] < -32768) { o[i] = -32768; cuts++; } return cuts; }
+static __attribute__((noinline)) void too_loud(const u8 *d, float *o, const float *t, const float *nib) {
+	if (!cut(o) && !cut(o + 8)) return; float x1 = o[7], x2 = o[6];
+	for (int i = 0; i < 8; i++) { int v = *(const u8 *)((size_t)(d + 4 + (i >> 1)) ^ 3); float x = nib[i & 1 ? v & 15 : v >> 4] + t[8] * x1 + t[12] * x2; x2 = x1; o[8 + i] = x1 = x; } cut(o + 8);
 }
 static __attribute__((noinline)) void adpcm(int flags, u32 at) {
 	int n = a.count, blocks = (n + 31) >> 5, small = flags & 4; if (n <= 0) blocks = 0; u32 in = a.in & 0xFFF;
 	ir(in, (small ? 5 : 9) * blocks / 2 + 1); const u8 *d = (const u8 *)D; float *o = fw(a.out, 16 + blocks * 16); begin(flags, at, o); o += 16;
 	for (; blocks--; o += 16) {
 		int h = d[in ^ 3], sh = (small ? 14 : 12) - (h >> 4); if (sh < 0) sh = 0; in++; h &= 15; if (!(twos >> h & 1)) find_two(h);
-		if (small) { float x1 = o[-1], x2 = o[-2]; for (int i = 0; i < 16; i++) { int v = (s16)(d[(in + (i >> 2)) ^ 3] << (8 + (i & 3) * 2) & 0xC000) >> sh; float x = v + two[h][0] * x1 + two[h][1] * x2; x2 = x1; o[i] = x1 = x; } in += 4; }
-		else { af_decode(d + in, o, two[h], nibble[sh]); in += 8; }
+		if (small) { float x1 = o[-1], x2 = o[-2]; for (int i = 0; i < 16; i++) { int v = (s16)(d[(in + (i >> 2)) ^ 3] << (8 + (i & 3) * 2) & 0xC000) >> sh; float x = v + two[h][8] * x1 + two[h][12] * x2; x2 = x1; o[i] = x1 = x; if ((i & 7) == 7 && cut(o + i - 7)) { x1 = o[i]; x2 = o[i - 1]; } } in += 4; }
+		else { if (af_decode(d + in, o, two[h], nibble[sh]) > 32767.f * 32767 * 32767 * 32767) too_loud(d + in, o, two[h], nibble[sh]); in += 8; }
 	}
 	keep_put(o - 16, at);
 }
@@ -223,6 +241,7 @@ static __attribute__((noinline)) void envelope(u32 w0, u32 w1, int ready) {     
 static void louder(const u32 *w, float *s, int n) { if (!w) return; float g = (int)(w[0] >> 4 & 0xF000) * (1 / 65536.f) + (w[0] >> 20 & 15); if (g != 1) while (n--) *s++ *= g; }
 /* What most voices are: resampled, perhaps made louder and filtered, and mixed. Done without taking the samples to the
  * DMEM in between, if nobody else reads them there. Returns the last command that was done */
+static int kind_; u32 alist_as_1(int kind, u32 x);
 static const u32 *voice(const u32 *w, const u32 *end) {
 	const u32 *p = w + 2, *gain = NULL, *load = NULL, *run = NULL, *vol = NULL, *step = NULL; u32 b = a.out & 0xFFE; int n = (a.count + 15) >> 4 << 3; if (n < 16 || n > 248 || b & 15) return NULL;
 #define CODE(p) ((p)[0] >> 24 & 31)
@@ -236,7 +255,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (p < end && CODE(p) == 18) { step = p; p += 2; } if (p < end && CODE(p) == 22) { vol = p; p += 2; }
 	if (p >= end || CODE(p) != 19 || (p[0] >> 12 & 0xFF0) != b || (((p[0] >> 8 & 255) + 15) >> 4 << 4) != ((n + 15) & ~15)) return NULL;
-	const u32 *last = p; u32 out = 0, e = b + n * 2 + 32; int room = 40;
+	const u32 *last = p, turned = kind_ == 1 ? p[0] : alist_as_1(kind_, p[0]); u32 out = 0, e = b + n * 2 + 32; int room = 40;
 	for (p += 2; ; p += 2) {                        /* the next voice writes over them: does somebody read them before? */
 		if (p >= end) break; if (!room--) return NULL; u32 x = p[0], y = p[1], from; int k;
 #define READS(at, bytes) (from = (at) & 0xFFE, k = (bytes), from < e && from + k > b)
@@ -254,6 +273,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (step) { u32 x = step[0]; a.vol[4] = x >> 8 & 0xFF00; a.vol[5] = a.vol[4] + x; a.step[2] = x; a.step[0] = step[1] >> 16; a.step[1] = step[1]; }
 	if (vol) { a.vol[0] = vol[1] >> 16; a.vol[1] = a.vol[0] + a.step[0]; a.vol[2] = vol[1]; a.vol[3] = a.vol[2] + a.step[1]; }
+	if (kind_ == 8 && !a.vol[5]) a.vol[4] = a.step[2] = 0;
 	few = !a.step[0] && !a.step[1] && (a.vol[0] | a.vol[2]) < 64;       /* 60 dB below the loudest: only what is needed for the next time */
 	if (halves && !few) {
 		int h = n >> 1; float *s = wait.v[wait.n].s, *to = run ? x + 9 : s; half_rate = 1; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to); half_rate = 0;
@@ -266,7 +286,7 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 			af_four(fir2[0], x + 5, s, (h + 3) >> 2); af_four_more(fir2[1], x + 9, s, (h + 3) >> 2);
 		}
 		for (int i = h; i & 7; i++) s[i] = 0;
-		envelope(last[0], last[1], 2); return last;
+		envelope(turned, last[1], 2); return last;
 	}
 	float *s = wait.v[wait.n].s, *to = run ? x + 8 : s; resample(w[0] >> 16 & 255, w[0] & 0xFFFF, w[1] & 0xFFFFFF, to);
 	if (run) {
@@ -276,11 +296,11 @@ static const u32 *voice(const u32 *w, const u32 *end) {
 	}
 	if (few) { few = 0; int k = ((last[0] >> 8 & 255) + 15) >> 4; a.vol[4] += a.step[2] * 2 * k; a.vol[5] += a.step[2] * 2 * k; return last; }
 	for (int i = n; i & 15; i++) s[i] = 0;
-	envelope(last[0], last[1], 1); return last;
+	envelope(turned, last[1], 1); return last;
 }
 static void copy(u32 to, u32 from, int bytes) {     /* in steps of 16, forwards, whatever kind it is */
 	if (bytes <= 0) return; int n = (bytes + 15) >> 4 << 3; from &= 0xFFE; to &= 0xFFE;
-	if (is_f[from >> 4]) { const float *s = fr(from, n); float *d = fw(to, n); s = F + (from >> 1); if (d + n <= s || d >= s + n) fast(d, s, n * 4); else if (d < s) memmove(d, s, n * 4); else for (int i = 0; i < n; i += 8) { float t[8]; memcpy(t, s + i, 32); memcpy(d + i, t, 32); } }
+	if (IS_F(from >> 4)) { const float *s = fr(from, n); float *d = fw(to, n); s = F + (from >> 1); if (d + n <= s || d >= s + n) fast(d, s, n * 4); else if (d < s) memmove(d, s, n * 4); else for (int i = 0; i < n; i += 8) { float t[8]; memcpy(t, s + i, 32); memcpy(d + i, t, 32); } }
 	else {
 		ir(from, n); iw(to, n); if (!((from | to) & 3) && (to < from || to >= from + n * 2)) { if (to + n * 2 <= from || to >= from + n * 2) fast(D + (to >> 1), D + (from >> 1), n * 2); else memmove(D + (to >> 1), D + (from >> 1), n * 2); return; }
 		for (int i = 0; i < n; i += 8) { s16 t[8]; for (int k = 0; k < 8; k++) t[k] = S(D, (from >> 1) + i + k); for (int k = 0; k < 8; k++) S(D, (to >> 1) + i + k) = t[k]; }
@@ -289,6 +309,18 @@ static void copy(u32 to, u32 from, int bytes) {     /* in steps of 16, forwards,
 /* ---- the program of the development tools: see alist.c */
 int alist_kind(u32 data);
 #define BASE1 0x5C0
+/* Many voices are silent: a command clears what they are made from. Then only what they keep for the next time goes on. */
+static u32 hush = ~0u;                              /* silence was put there for the voice that is mixed next */
+static int silent1(u32 pitch, u32 at) {
+	u32 k = at & 0xFFFFF8; int n = ((s16)a.count + 15) >> 4 << 3; if (n < 8 || a.in & 15 || a.out & 15 || pitch > 0x8000 || !fits(k, 32)) return 0;
+	Kept *p = kept_get(k, K_RATE); if (!p) return 0; for (int i = 0; i < 4; i++) if (p->f[i]) return 0;
+	u32 pos = (p->x[0] >> 16) + (pitch << 1) * n, o = ((pos >> 16) * 2) & 15; zero(fw(a.out, n), n); p = kept_put(k, K_RATE);
+	for (int i = 0; i < 16; i++) p->f[i] = 0; p->x[0] = pos << 16 | (o ? 16 - o : 0); hush = a.out;
+#ifndef DREAMCAST
+	{ extern u32 alist_loose[256], alist_n; alist_loose[alist_n++ & 255] = k; }
+#endif
+	return 1;
+}
 static void resample1(int flags, u32 pitch, u32 at) {
 	u32 k = at & 0xFFFFF8; float st[16] __attribute__((aligned(32))); int n = ((s16)a.count + 15) >> 4 << 3; if (n < 8) n = 8; if (!fits(k, 32)) return;
 	u32 from = a.in, pos = 0, over = 0;
@@ -336,6 +368,16 @@ static __attribute__((noinline)) void ramp_even(const float *i, float *o, float 
 		if (past == 8) { for (i += 8, o += 8, n -= 8; n > 0; n -= 4, i += 4, o += 4) { float a = i[0], b = i[1], c = i[2], d = i[3]; a *= t; b *= t; c *= t; d *= t; o[0] = a; o[1] = b; o[2] = c; o[3] = d; } return; }
 	}
 }
+/* the volumes alone, for n samples that nobody hears */
+static void ramp_on(float *v, float f, float t, int up, int first, int n, int even) {
+	n >>= 3; if (first) { n--; for (int j = 0; j < 8; j++) if (up ? v[j] > t || (!even && v[j] < 0) : v[j] < t) v[j] = t; }
+	if (even || (f >= 0 && none_below(v))) {        /* as long as none gets there */
+		float m = v[0], g = even ? 0 : 1; for (int j = 1; j < 8; j++) if (up ? v[j] > m : v[j] < m) m = v[j];
+		for (; n > 0; n--) { float q = even ? m + f : m * f; if (up ? q > t : q < t) break; m = q; if (even) g += f; else g *= f; }
+		for (int j = 0; j < 8; j++) if (even) v[j] += g; else v[j] *= g;
+	}
+	for (; n > 0; n--) { int past = 0; for (int j = 0; j < 8; j++) { float x = even ? v[j] + f : v[j] * f; if (up ? x > t || (!even && x < 0) : x < t) { x = t; past++; } v[j] = x; } if (past == 8) return; }
+}
 static void envelope1(int flags, u32 at, int even) {      /* even: the volumes grow by a sum and not by a factor; 2: a rate below 1 counts as going down */
 	at &= 0xFFFFF8; if (!fits(at, 80)) return;
 	float v[2][8] __attribute__((aligned(32))); u32 rate[2]; s16 to[2], gain[2]; int first = flags & 1, n = (s16)a.count; u32 *m = &RAM32(at); int there = 0;       /* both volumes are at their targets */
@@ -352,8 +394,10 @@ static void envelope1(int flags, u32 at, int even) {      /* even: the volumes g
 	int still = 1; if (there) ; else if (!first) for (int c = 0; c < 2; c++) { float t = c ? t1 : t0, f = c ? f1 : f0; if (t < 0 && !even) still = 0; for (int i = 0; i < 8; i++) { float x = even ? v[c][i] + f : v[c][i] * f; if ((c ? up1 : up0) ? x < t : x > t) { still = 0; break; } } } else still = 0;
 	u32 bus[4] = { a.out & 0xFF0, e1.dry & 0xFF0, e1.wet_l & 0xFF0, e1.wet_r & 0xFF0 }; n = n < 16 ? 16 : (n + 15) & ~15; if (first && n < 32) n = 32; n >>= 1;
 	const float d = (s16)gain[0] * (1 / 32768.f), w = (s16)gain[1] * (1 / 32768.f), k = 1 / 32768.f;
-	if (still && n <= 256 && !(n & 7)) {
-		if (buses == 2 || !gain[1]) { bus[2] = 0x1000; bus[3] = 0x1000 + n * 2; }       /* nobody listens to these */
+	const int silent = hush == a.in; hush = ~0u;
+	if (silent) { if (!still) { ramp_on(v[0], f0, t0, up0, first, n, even); ramp_on(v[1], f1, t1, up1, first, n, even); } }
+	else if (still && n <= 256 && !(n & 7)) {
+		if (buses == 2 || !gain[1]) bus[2] = bus[3] = 0x1000;       /* nobody listens to these */
 		if ((!t0 && !t1) || (!gain[0] && (buses == 2 || !gain[1]))) goto keep;
 		const float *i = fr(a.in, n); u32 lo = ~0u, hi = 0; for (int b = 0; b < 4; b++) { if (bus[b] >= 0x1000) continue; if (bus[b] < lo) lo = bus[b]; if (bus[b] + n * 2 > hi) hi = bus[b] + n * 2; }
 		if (wait.n && (wait.count != n || wait.half || memcmp(bus, wait.bus, 16))) flush();
@@ -362,7 +406,7 @@ static void envelope1(int flags, u32 at, int even) {      /* even: the volumes g
 	} else {
 		/* left and right with their own volume for every sample: two voices, one for each side */
 		const float *i = fr(a.in, n); u32 lo = ~0u, hi = 0; if (n > 256) return;
-		if (buses == 2) { bus[2] = 0x1000; bus[3] = 0x1000 + n * 2; }
+		if (buses == 2) bus[2] = bus[3] = 0x1000;
 		for (int b = 0; b < 4; b++) { if (bus[b] >= 0x1000) continue; if (bus[b] < lo) lo = bus[b]; if (bus[b] + n * 2 > hi) hi = bus[b] + n * 2; }
 		if (wait.n && (wait.n > 2 || wait.count != n || wait.half || memcmp(bus, wait.bus, 16))) flush();
 		if (!wait.n) { for (int b = 0; b < 4; b++) all_f(bus[b] >> 4, (bus[b] + n * 2 + 15) >> 4); memcpy(wait.bus, bus, 16); wait.count = n; wait.half = 0; wait.lo = lo; wait.hi = hi; }
@@ -383,27 +427,46 @@ static void pole1(int flags, u32 gain, u32 at) {
 	int n = (s16)a.count; at &= 0xFFFFF8; if (n <= 0 || !fits(at, 8)) return; n = (n + 15) >> 4 << 3; const float *i = fr(a.in, n); float *o = fw(a.out, n);
 	float y1 = 0, y2 = 0, g = (s16)gain * (1 / 16384.f); if (!(flags & 1)) { u32 v = RAM32(at + 4); y2 = (s16)(v >> 16); y1 = (s16)v; }
 	/* the book has what comes of a step after 1, 2, .. samples, as for the voices: it is y = g x + p y1 + q y2 */
-	if (!(twos & 1)) find_two(0); const float p = two[0][0] * (2048 / 16384.f), q = two[0][1] * (2048 / 16384.f);
-	for (; n > 0; n -= 8) for (int k = 0; k < 8; k++) { float v = *i++ * g + p * y1 + q * y2; y2 = y1; *o++ = y1 = v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
+	if (!(twos & 1)) find_two(0); const float p = two[0][8] * (2048 / 16384.f), q = two[0][12] * (2048 / 16384.f);
+	for (; n > 0; n -= 2) {                         /* q y2 is the first to be known; too loud is rare */
+		float u = q * y2, v = p * y1, x = *i++ * g; y2 = q * y1; x += u; x += v; if (__builtin_fabsf(x) > 32767) x = x > 0 ? 32767 : -32768; *o++ = x;
+		v = p * x; y1 = *i++ * g; y1 += y2; y1 += v; if (__builtin_fabsf(y1) > 32767) y1 = y1 > 0 ? 32767 : -32768; *o++ = y1; y2 = x;
+	}
 	{ float t[4]; memcpy(t, o - 4, 16); af_int(t, &RAM32(at), 4); }
 }
+/* n bytes from the memory. Those of a voice are taken by the command 1, all others are samples and wanted as such */
+static __attribute__((noinline)) void load(u32 to, u32 at, int n, const u32 *w, const u32 *end) {
+	if (!n) return; n = (n + 7) >> 3 << 2; at &= 0xFFFFF8; to &= 0xFF8; if (!fits(at, n * 2)) return;
+	if (!((to >> 1 | n) & 7)) {
+		while (w < end && (w[0] >> 24 == 8 || w[0] >> 24 == 11 || w[0] >> 24 == 9)) w += 2;
+		if (w < end && (w[0] >> 24 & 31) != 1 && (w[0] >> 24 & 31) != 23) { af_float(&RAM32(at), fw(to, n), n); return; }
+	}
+	iw(to, n); fast(D + (to >> 1), &RAM32(at), n * 2);
+}
 static void task1(const u32 *w, const u32 *end, int even) {
-	static u32 seg[16]; memset(seg, 0, sizeof seg);
+	static u32 seg[16]; memset(seg, 0, sizeof seg); const u32 *const first = w;
 	for (; w < end; w += 2) {
+		if (w[0] >> 19 == 8 << 5) { a.in = (w[0] + BASE1) & 0xFFFF; a.out = ((w[1] >> 16) + BASE1) & 0xFFFF; a.count = (s16)w[1]; continue; }      /* nearly half of them */
 		u32 x = w[0], y = w[1], at = (seg[y >> 24 & 15] + (y & 0xFFFFFF)) & 0xFFFFFF, lo = (x + BASE1) & 0xFFFF, hi = x >> 16 & 255, yh = ((y >> 16) + BASE1) & 0xFFFF, yl = (y + BASE1) & 0xFFFF; int k;
 		switch (x >> 24 & 15) {
 		case 1: adpcm(hi & 3, at); break;
 		case 2: if ((k = y & 0xFFFF)) { k = (k + 15) >> 4 << 3; if ((lo & 0xFF8) + k * 2 <= BLOCKS * 16) zero(fw(lo & ~7, k), k); } break;
 		case 3: envelope1(hi, at, even); break;
-		case 4: if (a.count) { k = ((u16)a.count + 7) >> 3 << 2; at &= 0xFFFFF8; if (fits(at, k * 2)) { iw(a.in & ~7u, k); fast(D + ((a.in & 0xFF8) >> 1), &RAM32(at), k * 2); } } break;
-		case 5: resample1(hi, x & 0xFFFF, at); break;
+		case 4: load(a.in, at, (u16)a.count, w + 2, end); break;
+		case 5:
+			hush = ~0u;
+			if (!(hi & 3) && w > first + 2 && w[-4] >> 24 == 2 && w[-2] >> 24 == 8 && !(w[-2] & 0x80000) && (((w[-4] + BASE1) ^ a.in) & 0xFFFF) == 0 && (int)(w[-3] & 0xFFFF) >= (s16)a.count) {
+				const u32 *p = w + 2; u32 in = ~0u; for (; p < end && (p[0] >> 24 == 8 || p[0] >> 24 == 9); p += 2) if (p[0] >> 24 == 8 && !(p[0] & 0x80000)) in = (p[0] + BASE1) & 0xFFFF;
+				if (p < end && p[0] >> 24 == 3 && in == a.out && silent1(x & 0xFFFF, at)) break;
+			}
+			resample1(hi, x & 0xFFFF, at); break;
 		case 6: if (a.count) { k = ((u16)a.count + 7) >> 3 << 2; u32 f = a.out & 0xFF8; at &= 0xFFFFF8; if (!fits(at, k * 2)) break;
-			if (is_f[f >> 4] && !(k & 7)) af_int(fr(f, k), &RAM32(at), k); else fast(&RAM32(at), ir(f, k), k * 2); } break;
+			if (IS_F(f >> 4) && !(k & 7)) af_int(fr(f, k), &RAM32(at), k); else fast(&RAM32(at), ir(f, k), k * 2); } break;
 		case 7: seg[y >> 24 & 15] = y & 0xFFFFFF; break;
 		case 8: if (hi & 8) { e1.dry = lo; e1.wet_l = yh; e1.wet_r = yl; } else { a.in = lo; a.out = yh; a.count = (s16)y; } break;
 		case 9: if (hi & 8) { e1.gain[0] = x; e1.gain[1] = y; } else if (hi & 4) e1.vol[!(hi & 2)] = x; else { int c = !(hi & 2); e1.to[c] = x; e1.rate[c] = y; } break;
 		case 10: copy(yh, lo, y & 0xFFFF); break;
-		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; twos = 0; at &= 0xFFFFF8; if (fits(at, k)) memcpy(book, &RAM32(at), (k + 7) & ~7); break;
+		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; books(at, k); break;
 		case 12: if (a.count > 0) { k = ((int)a.count + 31) >> 5 << 4; int g = (s16)x; if (g) { fr(yh, k); float *d = fr(yl, k); add(k, g * (1 / 32768.f), F + ((yh & 0xFFE) >> 1), d); } } break;
 		case 13: if (a.count > 0) { k = ((int)a.count + 15) >> 4 << 3; ir(yh, k); ir(yl, k); iw(a.out, k * 2); if ((a.out | yh | yl) & 3) break; u32a *d = (u32a *)(D + ((a.out & 0xFFE) >> 1)); const u32a *l = (u32a *)(D + ((yh & 0xFFE) >> 1)), *r = (u32a *)(D + ((yl & 0xFFE) >> 1));
 			for (k >>= 1; k--; d += 2) { u32 p = *l++, q = *r++; d[0] = (p & 0xFFFF0000) | q >> 16; d[1] = p << 16 | (q & 0xFFFF); } } break;
@@ -413,8 +476,7 @@ static void task1(const u32 *w, const u32 *end, int even) {
 	}
 	flush();
 }
-static void load(u32 to, u32 at, int n) { if (!n) return; n = (n + 7) >> 3 << 2; at &= 0xFFFFF8; if (fits(at, n * 2)) { iw(to & ~7u, n); fast(D + ((to & 0xFF8) >> 1), &RAM32(at), n * 2); } }
-static void store(u32 from, u32 at, int n) { if (!n) return; n = (n + 7) >> 3 << 2; from &= 0xFF8; at &= 0xFFFFF8; if (!fits(at, n * 2)) return; if (is_f[from >> 4] && !(n & 7)) af_int(fr(from, n), &RAM32(at), n); else fast(&RAM32(at), ir(from, n), n * 2); }
+static void store(u32 from, u32 at, int n) { if (!n) return; n = (n + 7) >> 3 << 2; from &= 0xFF8; at &= 0xFFFFF8; if (!fits(at, n * 2)) return; if (IS_F(from >> 4) && !(n & 7)) af_int(fr(from, n), &RAM32(at), n); else fast(&RAM32(at), ir(from, n), n * 2); }
 static void leave(u32 to, u32 l, u32 r, int n) {    /* one of the left, one of the right */
 	ir(l, n); ir(r, n); iw(to, n * 2); u32a *d = (u32a *)(D + (to >> 1)); const u32a *p = (u32a *)(D + (l >> 1)), *q = (u32a *)(D + (r >> 1));
 	for (n >>= 1; n--; d += 2) { u32 a = *p++, b = *q++; d[0] = (a & 0xFFFF0000) | b >> 16; d[1] = a << 16 | (b & 0xFFFF); }
@@ -438,12 +500,12 @@ static void taskn(const u32 *w, const u32 *end) {
 		case 1: a.in = (y >> 12 & 15) + BASEN; a.out = (y & 0xFFF) + BASEN; a.count = y >> 16 & 0xFFF; adpcm(y >> 28 & 3, x & 0xFFFFFF); break;
 		case 2: k = ((y & 0xFFFF) + 15) >> 4 << 3; if (!k) k = 8; if ((lo & 0xFF8) + k * 2 <= BLOCKS * 16) zero(fw(lo & ~7, k), k); break;
 		case 3: a.in = BASEN; a.out = N_DRY_L; a.count = N_BYTES; e1.vol[1] = x; envelope1((x >> 16 & 1) | 8, at, 1); break;
-		case 4: load((x & 0xFFF) + BASEN, at, n); break;
+		case 4: load((x & 0xFFF) + BASEN, at, n, w + 2, end); break;
 		case 5: resamplen(y >> 30, y >> 14 & 0xFFFF, (y >> 2 & 0xFFF) + BASEN, y & 3 ? N_IN2 : BASEN, x & 0xFFFFFF); break;
 		case 6: store((x & 0xFFF) + BASEN, at, n); break;
 		case 9: { int f = x >> 16, c = f >> 2 & 1; if ((f & 6) == 6) { e1.vol[0] = x; e1.gain[0] = y >> 16; e1.gain[1] = y; } else { e1.to[c] = x; e1.rate[c] = y; } break; }
 		case 10: copy((y >> 16) + BASEN, lo, y & 0xFFFF ? y & 0xFFFF : 16); break;
-		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; twos = 0; at &= 0xFFFFF8; if (fits(at, k)) memcpy(book, &RAM32(at), (k + 7) & ~7); break;
+		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; books(at, k); break;
 		case 12: { int g = (s16)x; if (!g) break; float *d; const float *s = fr((y >> 16) + BASEN, N_BYTES / 2); d = fr((y & 0xFFFF) + BASEN, N_BYTES / 2); add(N_BYTES / 2, g * (1 / 32768.f), s, d); break; }
 		case 13: leave(BASEN, N_DRY_L, N_DRY_R, N_BYTES / 2); break;
 		case 14: e1.rate[1] = (e1.rate[1] & 0xFFFF0000) | (y & 0xFFFF); break;
@@ -465,7 +527,7 @@ static void taskm(const u32 *w, const u32 *end) {
 		case 7: seg[y >> 24 & 15] = y & 0xFFFFFF; break;
 		case 8: if (!(hi & 8)) { a.in = lo; a.out = yh; a.count = (s16)y; } break;
 		case 10: copy(yh, lo, y & 0xFFFF); break;
-		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; twos = 0; at &= 0xFFFFF8; if (fits(at, k)) memcpy(book, &RAM32(at), (k + 7) & ~7); break;
+		case 11: k = (x & 0xFFFF) > 256 ? 256 : x & 0xFFFF; books(at, k); break;
 		case 12: { int g = (s16)x; k = n < 32 ? 16 : (n + 31) >> 5 << 4; if (g) { fr(yh, k); float *d = fr(yl, k); add(k, g * (1 / 32768.f), F + ((yh & 0xFFE) >> 1), d); } break; }
 		case 13: if ((int)a.count > 0 && !((a.out | yh | yl) & 3)) leave(a.out & 0xFFE, yh & 0xFFE, yl & 0xFFE, ((int)a.count + 15) >> 4 << 3); break;
 		case 14: pole1(hi, x & 0xFFFF, at); break;
@@ -474,7 +536,7 @@ static void taskm(const u32 *w, const u32 *end) {
 		case 17: { k = (int)((x & 0xFFFF) + 7) >> 3 << 3; if (k < 8) k = 8; static float t[0x400]; if (k > 0x400) break; const float *s = fr(yh, k * 2); for (int i = 0; i < k; i++) t[i] = s[i * 2]; memcpy(fw(yl, k), t, k * 4); break; }
 		case 18: vol[2] = x >> 8 & 0xFF00; by[0] = y >> 16; by[1] = y; break;
 		case 19: for (int c = 0; c < 2; c++) { a.vol[c * 2] = vol[c]; a.vol[c * 2 + 1] = vol[c] + by[c]; a.vol[4 + c] = vol[2]; a.step[c] = by[c]; vol[c] += by[c] * (((x >> 8 & 255) + 7) >> 3); } a.step[2] = 0; envelope(x & ~0x1Cu, y, 0); break;
-		case 20: load(lo, at, n); break;
+		case 20: load(lo, at, n, w + 2, end); break;
 		case 21: store(lo, at, n); break;
 		case 22: vol[0] = y >> 16; vol[1] = y; break;
 		}
@@ -482,14 +544,15 @@ static void taskm(const u32 *w, const u32 *end) {
 	flush(); bus_base = 0;
 }
 void alistf_task(u32 list, u32 size, u32 data) {
-	const int kind = alist_kind(data), one = kind == 2 || kind == 4 || kind == 5; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 6 ? 0x100 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
+	const int kind = alist_kind(data), one = kind == 2 || kind == 4 || kind == 5; const u32 curve_at = data + (kind == 3 ? 0xB0 : kind == 6 || kind == 9 ? 0x100 : kind == 4 ? 0xD0 : one ? 0xC0 : 0xE0);
 	if (curve_of != data) { for (int i = 0; i < 256; i++) curve[i] = (s16)RAM16(curve_at + i * 2) * (1 / 32768.f); for (int k = 0; k < 13; k++) for (int i = 0; i < 16; i++) nibble[k][i] = ((i ^ 8) - 8) * (4096 >> k); curve_of = data; }
 	list &= 0x7FFFF8; if (list + size > rdram_size) return; halves = sound_half;
 	if (one) { task1(&RAM32(list), &RAM32(list + size), kind >= 4 ? 2 : 0); return; }
 	if (kind == 6) { taskm(&RAM32(list), &RAM32(list + size)); return; }
 	if (kind == 3) { taskn(&RAM32(list), &RAM32(list + size)); return; }
+	kind_ = kind;
 	for (const u32 *w = &RAM32(list), *end = w + (size >> 2); w < end; w += 2) {
-		u32 x = w[0], y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
+		u32 x = kind == 1 ? w[0] : alist_as_1(kind, w[0]), y = w[1], at = y & 0xFFFFFF, lo = x & 0xFFFF, hi = x >> 16 & 255, yh = y >> 16, yl = y & 0xFFFF; int n = x >> 12 & 0xFF0;
 		switch (x >> 24 & 31) {
 		case 1: adpcm(hi, at); break;
 		case 2: if (yl) { int k = (yl + 15) >> 4 << 3; zero(fw(lo, k), k); } break;
@@ -500,7 +563,7 @@ void alistf_task(u32 list, u32 size, u32 data) {
 		case 8: a.in = lo; a.out = yh; a.count = (s16)yl; break;
 		case 9: { if (!hi) hi = 1; float t[64]; fast(t, fr(lo, 64), 256); for (; hi--; yh += 128) fast(fw(yh, 64), t, 256); break; }
 		case 10: copy(yh, lo, yl); break;
-		case 11: { int k = lo > 512 ? 512 : lo; twos = 0; if (!fits(at & 0xFFFFF8, k)) break; const u32 *f = &RAM32(at & 0xFFFFF8); u32 *t = book[0]; for (k = (k + 7) >> 3; k > 0; k--) { u32 p = *f++, q = *f++; *t++ = p; *t++ = q; } break; }
+		case 11: books(at, lo > 512 ? 512 : lo); break;
 		case 12: { int k = (n + 31) >> 5 << 4, g = (s16)lo; if (k < 16) k = 16; if (!g) break; const float *s = fr(yh, k); add(k, g == 0x7FFF ? 1 : g * (1 / 32768.f), s, fr(yl, k)); break; }
 		case 13: { int k = n < 8 ? 4 : (n + 7) >> 3 << 2; ir(yh, k); ir(yl, k); iw(lo, k * 2); s16 *d = D + ((lo & 0xFFE) >> 1); const s16 *l = D + ((yh & 0xFFE) >> 1), *r = D + ((yl & 0xFFE) >> 1); if ((lo | yh | yl) & 3) break; for (int i = 0; i < k; i++) ((u32 *)d)[i] = (u32)(u16)S(l, i) << 16 | (u16)S(r, i); break; }
 		case 14: { int k = (int)lo < 32 ? 16 : ((int)lo + 31) >> 5 << 4; float g = (int)(x >> 4 & 0xF000) * (1 / 65536.f) + (x >> 20 & 15) - 1, *d = fr(yh, k); add(k, g, d, d); break; }
@@ -508,12 +571,15 @@ void alistf_task(u32 list, u32 size, u32 data) {
 		case 16: { int k = (yl + 31) >> 5 << 5; if (!k) k = 32; do { copy(yh, lo, k); yh += k; lo += k; } while (--hi > 0 && hi < 256); break; }
 		case 17: { int k = ((int)lo + 7) >> 3 << 3; if (k < 8) k = 8; static float t[0x800]; if (k > 0x400) break; const float *s = fr(yh, k * 2); for (int i = 0; i < k; i++) t[i] = s[i * 2]; memcpy(fw(yl, k), t, k * 4); break; }
 		case 18: a.vol[4] = x >> 8 & 0xFF00; a.vol[5] = a.vol[4] + x; a.step[2] = x; a.step[0] = yh; a.step[1] = yl; break;
-		case 19: envelope(x, y, 0); break;
+		case 19: if (kind == 8 && !a.vol[5]) a.vol[4] = a.step[2] = 0; envelope(x, y, 0); break;
 		case 20: if (n) { int k = (n + 7) >> 3 << 2; at &= 0xFFFFF8; if (fits(at, k * 2)) { iw(lo & ~7u, k); fast(D + ((lo & 0xFF8) >> 1), &RAM32(at), k * 2); } } break;
 		case 21: if (n) { int k = (n + 7) >> 3 << 2; u32 f = lo & 0xFF8; at &= 0xFFFFF8; if (!fits(at, k * 2)) break;
-			if (is_f[f >> 4] && !(k & 7)) { af_int(fr(f, k), &RAM32(at), k); } else fast(&RAM32(at), ir(f, k), k * 2); } break;
+			if (IS_F(f >> 4) && !(k & 7)) { af_int(fr(f, k), &RAM32(at), k); } else fast(&RAM32(at), ir(f, k), k * 2); } break;
 		case 22: a.vol[0] = yh; a.vol[1] = yh + a.step[0]; a.vol[2] = yl; a.vol[3] = yl + a.step[1]; break;
 		case 23: { int k = (n = a.count) > 0 ? (n + 31) >> 5 << 4 : 0; ir(a.in, k / 2 + 1); const u8 *d = (const u8 *)D; float *o = fw(a.out, 16 + k); begin(hi, at, o); for (int i = 0; i < k; i++) o[16 + i] = (s16)(d[((a.in & 0xFFF) + i) ^ 3] << 8); keep_put(o + k, at); break; }
+		case 27: pole1(hi, lo, at); break;
+		case 28: if ((int)a.count > 0 && !((a.out | yh | yl) & 3)) leave(a.out & 0xFFE, yh & 0xFFE, yl & 0xFFE, ((int)a.count + 15) >> 4 << 3); break;
+		case 29: { int k = (int)lo < 64 ? 32 : ((int)lo + 63) >> 6 << 5; const s16 *t = ir(yl + hi, 32); s16 c[32]; for (int i = 0; i < 32; i++) c[i] = S(t, i); float *d = fr(yh, k); for (int i = 0; i < k; i++) { float v = d[i] * c[i & 31]; d[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v; } break; }
 		}
 	}
 	flush();

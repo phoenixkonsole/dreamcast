@@ -46,7 +46,7 @@ class Entry(NamedTuple):
 ENTRIES = (
     Entry("doom3", "Doom 3", DEMO, "The horror classic by id Software",
           "The whole campaign of your own copy, or the first level with the free demo. With real-time light and shadow.",
-          485, "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)", "Maps", "Doom3Demo", True, "1 GB"),
+          485, "Folder of Doom 3 or of its demo (pak000.pk4 or demo00.pk4)", "Maps", "Doom3Demo", True, "2.5 GB"),
     Entry("mohaa", "Medal of Honor: Allied Assault", DEMO, "A mission in Normandy, 1944",
           "The mission of the free demo: a village behind the front, with the soldiers, scripts and weapons of the original.",
           186, "Folder of the demo (its .pk3 files)"),
@@ -63,13 +63,21 @@ ENTRIES = (
     Entry("spearhead", "Medal of Honor: Spearhead", DEMO, "Split screen for two soldiers",
           "The maps Malta and Druckkammern of the free demo for several players. Two of you share one screen, "
           "every one for himself, in teams, or in Tug of War. There are no bots, so it needs company.",
-          149, "Folder of the demo (pak1.pk3)", space="0.5 GB"),
+          149, "Folder of the demo (pak1.pk3)", space="2 GB"),
+    Entry("avp", "Aliens versus Predator", DEMO, "Marine, Alien or Predator: all three demos",
+          "The three free demos on one disc: as a Marine with motion tracker and pulse rifle, as an Alien on walls and ceilings, and as a cloaked Predator. "
+          "Game by Rebellion. For non-commercial use only. For adults only.",
+          146, "Folder of one or more of the demos, unpacked or as .zip"),
+    Entry("crazytaxi3", "Crazy Taxi 3", DEMO, "Three crazy minutes in Glitter Oasis",
+          "The way through the PC demo of 2004 with its own data: Angel, the city at night, customers and groups, traffic, dash and drift. "
+          "A hobby project, not by Sega. The licence of the demo is strict, the creator shows it before.",
+          102, "Folder with the demo: its installer (.exe) or unpacked", space="1 GB"),
     Entry("jk2", "Jedi Knight II: Jedi Outcast", DEMO, "Kyle Katarn against the Empire, for one or two",
           "The level of the free demo with weapons, lightsaber and the Force. One or two players on one screen, together or against each other.",
           70, "Folder of the demo (assets0.pk3)"),
     Entry("ja", "Jedi Knight: Jedi Academy", DEMO, "A student of the Force, for one or two",
           "The two levels of the free demo, Tatooine and Corellia. One or two players on one screen, together or against each other.",
-          196, "Folder of the demo (assets0.pk3)", space="1 GB"),
+          196, "Folder of the demo (assets0.pk3)", space="2.5 GB"),
     Entry("sam", "Serious Sam: The First Encounter", DEMO, "Hordes of monsters in Egypt",
           "The levels of the demo, or your own copy of the full game. Save in the middle of a level on the memory card.",
           83, "Folder of the game or of its demo (.gro files)", "Levels", "SeriousSamDemo"),
@@ -81,7 +89,7 @@ ENTRIES = (
           93, "Folder of the demo (ALWAYS.DAT)"),
     Entry("tdm", "The Dark Mod", FREE, "A thief in the night",
           "A free stealth game with more than 200 missions. One mission makes one image; you can add missions of your own.",
-          2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "2.5 GB"),
+          2400, "Folder of The Dark Mod (tdm_base01.pk4)", "Missions", "TheDarkMod200", True, "4 GB"),
     Entry("et", "Wolfenstein: Enemy Territory", FREE, "Axis against Allies for up to four players",
           "The free game with its six levels, for one to four players on one screen. There are no bots and no network game, "
           "so it needs company.",
@@ -110,7 +118,7 @@ ENTRIES = (
     Entry("speeddreams", "Speed Dreams", FREE, "Racing simulator with 14 tracks, for up to four players",
           "The free simulator with its original physics, drivers and tracks: nine sports cars, circuits, country roads and ovals. "
           "Races against up to seven opponents, practice, and one to four players on one screen.",
-          950, "Folder of the source archives of Speed Dreams 2.3.0", space="4 GB"),
+          950, "Folder of the source archives of Speed Dreams 2.3.0", space="5.5 GB"),
     Entry("stuntrally", "Stunt Rally", FREE, "Rally with jumps, loops and glass pipes",
           "18 tracks from the jungle to Mars, five cups and 13 vehicles from the rally car to the hovercraft, with the driving physics "
           "of the free original. You race against the ghosts of its record drives."),
@@ -126,16 +134,46 @@ ENTRIES = (
           "for a CD of the Saturn. Not every game runs, and large 3D games run slower than on the Saturn.",
           0, "Image of your Saturn disc: CUE with BIN, CCD with IMG, or ISO", bare=True,
           alone="No game: open the lid and put in a CD of the Saturn", files="*.cue *.ccd *.iso *.img *.bin"),
+    Entry("neogeo", "Neo Geo", SYSTEM, "Neo Geo CD and cartridges on the Dreamcast",
+          "An emulator with a recompiler, for discs of the Neo Geo CD and for cartridges, with pictures by the PowerVR and the music of the discs. It needs no BIOS. "
+          "Put one game or a folder full of them on the disc: with several there is a menu. Or make a disc without a game and swap it for a CD of the Neo Geo. "
+          "Cartridges with a chip for protection do not run. Games themselves do not come along.",
+          0, "Folder with your games: .neo, .zip or ROM sets, and CUE, CCD or ISO of discs", "Games", bare=True,
+          alone="No game: open the lid and put in a CD of the Neo Geo"),
+    Entry("pcecd", "PC Engine CD", SYSTEM, "CDs and HuCards of the PC Engine and TurboGrafx-16",
+          "An emulator with a recompiler, for CD-ROM², Super CD-ROM², Arcade Card, HuCards and the SuperGrafx. It needs no BIOS and no System Card. "
+          "Put one game or many on a disc: with several there is a menu, and the CD can be swapped while the game runs. "
+          "Or make a disc without a game and swap it for a CD of the PC Engine. With saved states. Games themselves do not come along.",
+          0, "Folder with your games: CDs as CUE, CCD or ISO, HuCards as .pce, .sgx or .zip", "Games", bare=True,
+          alone="No game: open the lid and put in a CD of the PC Engine"),
+    Entry("megadrive", "Mega Drive, Mega CD and 32X", SYSTEM, "Cartridges and discs of three consoles on the Dreamcast",
+          "An emulator for cartridges of the Mega Drive and the 32X and for discs of the Mega CD and the CD 32X, with recompilers for all four "
+          "processors. It needs no BIOS. Put one game or a folder full of them on the disc: with several there is a menu, and discs can be changed "
+          "while playing. 32X games run with less power for their processors than on the console. Games themselves do not come along.",
+          0, "Folder with your games: .md, .gen, .bin, .smd, .32x, .zip, or discs as .cue, .ccd, .iso", "Games"),
     Entry("nintendont", "Nintendon't", SYSTEM, "Homebrew for the N64 on the Dreamcast",
           "An emulator with a recompiler for the processor and pictures by the PowerVR. Put one game or a folder full of them on the disc: "
           "with several there is a menu. Not every game runs, and not every one at full speed: pictures are left out first, then it gets slower. "
           "Games themselves do not come along.",
           0, "Folder with your games for the N64: .z64, .n64, .v64 or .zip", "Games"),
+    Entry("purereality", "PureReality", SYSTEM, "A day in a level of your own Unreal Engine 4 game",
+          "Walk through a level of your own game: talk, work, shop, search drawers, catch crates in time and spar, by day and night. The people, their "
+          "texts and the music belong to PureReality; the story and the rules of the game do not come along. Needs a game that is not encrypted, "
+          "with the Unreal Engine 4.12 to 4.27, and grown people in it. Many games are encrypted, and not every level fits.",
+          0, "Folder of a game with the Unreal Engine 4 (its .pak files in it)", "Levels"),
+    Entry("jaguar", "Atari Jaguar", SYSTEM, "Homebrew and CDs for the Jaguar on the Dreamcast",
+          "An emulator for modules, programs and Jaguar CDs, with recompilers for all three processors. It needs no BIOS and no other "
+          "program of Atari. Several on one disc begin with a menu, and CDs can be changed while a game runs. Many small programs reach full "
+          "speed, large 3D scenes do not. Games themselves do not come along.",
+          0, "Folder with your files for the Jaguar: .j64, .jag, .rom, .bin, .cof, .abs, .zip, CDs as .cue or .cdi", "Games"),
     Entry("browser", "Web browser", SYSTEM, "Web pages and YouTube on the Dreamcast",
           "NetSurf with an interface for joypad, mouse and keyboard, with JavaScript, films and an ad blocker. "
           "Needs a broadband or LAN adapter."),
-    Entry("qrx", "QRX OS One", SYSTEM, "A desktop for programs of Windows, Amiga and Linux",
-          "Put your own programs on the disc and start them on the console. 16 MB of memory limit what runs."),
+    Entry("qrx", "QRX OS One", SYSTEM, "A desktop for programs of Windows, AmigaOS and Linux",
+          "Runs many programs for Windows (32 bit, also with DirectX, OpenGL and Glide) and AmigaOS 3.x (68k, also with MUI and ReAction), and simple ones for Linux. "
+          "With windows, a start menu, a terminal, sound and network, for joypad, mouse and keyboard. "
+          "Put your own programs on the disc: files, folders, .zip or .lha. "
+          "DOS, 16-bit Windows and Amiga games that use the chips directly do not run, Windows programs have no network, and 16 MB of memory set a limit."),
 )
 
 

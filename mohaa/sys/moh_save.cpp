@@ -91,6 +91,7 @@ qboolean MOH_SaveLevel(qboolean loading) {                  // called while the 
 
 bool saveThere() { return kept.data || kept.parts[0]; }
 
+void (*playerAtLeast)(float part);
 bool saveGame() {
     const playerState_t *ps = SV_GameClientNum(0);
     if (sv.state != SS_GAME || ps->stats[STAT_HEALTH] <= 0) return false;

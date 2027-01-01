@@ -85,7 +85,7 @@ dc_US    := _
 dc_OPT   ?= -Os -fno-math-errno -ffinite-math-only -fno-trapping-math -funsafe-math-optimizations -fsingle-precision-constant
 dc_HOT   := $(addprefix main/renderer/,tr_shade tr_shade_calc tr_surface tr_animation tr_main tr_world tr_light tr_mesh tr_cmesh tr_marks tr_backend tr_model) \
   $(addprefix main/qcommon/,cm_trace cm_test q_math vm) $(addprefix main/,server/sv_world server/sv_game client/cl_cgame) sys/rt_gl sys/rt_pvr
-dc_SYS   := rt_sys rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_sound rt_dc
+dc_SYS   := rt_sys rt_aim rt_pad rt_auto rt_save rt_stubs rt_cin rt_gl rt_pvr rt_texture rt_sound rt_dc
 # ALIGN=1 OUT=../build/rtcwalign: finds what only the real console refuses, see sys/rt_align.cpp
 ifdef ALIGN
 dc_OPT   += -DRTCW_ALIGN -fsanitize=alignment
@@ -125,6 +125,11 @@ clean:
 ifdef WATCH
 $(OUT)/dc/sys/rt_dc.o: FLAGS += -DRT_WATCH=$(WATCH)
 $(OUT)/dc/sys/rt_dc.o: FORCE
+endif
+# CHECK=1: memory is full of rubbish at the start, and the log tells what the picture needs ([TA])
+ifdef CHECK
+$(OUT)/dc/sys/rt_dc.o $(OUT)/dc/sys/rt_pvr.o $(OUT)/dc/sys/rt_aim.o: FLAGS += -DRT_CHECK
+$(OUT)/dc/sys/rt_dc.o $(OUT)/dc/sys/rt_pvr.o $(OUT)/dc/sys/rt_aim.o: FORCE
 endif
 # DISC=1: reads as slowly as a real drive
 ifdef DISC

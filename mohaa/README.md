@@ -80,7 +80,8 @@ der im vorderen Anschluss (A vor B vor C vor D) Spieler 1.
 
 ## Speichern
 
-Gespeichert wird überall, solange der Spieler lebt. Die Checkpoints setzt das
+Gespeichert wird überall, solange der Spieler lebt. Wer mit weniger als 50 von 100 Gesundheit
+gespeichert hat, spielt nach dem Laden mit 50 weiter, sonst könnte man an einem Checkpoint festhängen. Die Checkpoints setzt das
 Skript der Mission; sie liegen nur im Speicher, auf die Karte kommt ein Stand nur
 über das Menü. Nach einer Niederlage führt START zum letzten davon zurück.
 

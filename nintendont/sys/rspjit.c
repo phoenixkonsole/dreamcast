@@ -427,7 +427,7 @@ static void one(u32 op, u32 pc, Set live, int in_r9) {
 static void *translate(u32 at) {
 	if (o > end - 24000) { o = base; for (int i = 0; i < IMAGES; i++) images[i].used = 0; flushes++; extern int rsp_new; rsp_new = 1; return NULL; }
 	static u32 op[MOST + 2]; static Set live[MOST + 2]; int n = 0, jump = -1; u32 pc = at;
-	while (n < MOST && pc < 0x1000) { op[n] = word_at(pc); if (is_jump(op[n])) { jump = n; op[n + 1] = word_at(pc + 4); break; } n++; pc += 4; if (op[n - 1] >> 26 == 0 && FN(op[n - 1]) == 13) break; }
+	while (n < MOST && pc < 0x1000) { op[n] = word_at(pc); if (is_jump(op[n])) { jump = n; op[n + 1] = word_at(pc + 4); break; } n++; pc += 4; if (op[n - 1] >> 26 == 0 && FN(op[n - 1]) == 13) break; if (pc < 0x1000 && (word_at(pc) == 0xc8612001 || word_at(pc) == 0x4ba22a60)) break; }      /* that is where one of rspknown.c begins, and the program walks into it */
 	if (jump >= 0 && (is_jump(op[jump + 1]) || pc + 4 >= 0x1000)) { if (jump) { n = jump; jump = -1; } else n = -1; }
 	/* what is still wanted after each one */
 	Set l; u32 target = 0;
@@ -444,7 +444,7 @@ static void *translate(u32 at) {
 	else {
 		int all = n + (jump >= 0 ? 2 : 0);
 		LDL(4, 10, 0); ADDI(-all, 0); CMPPZ(0); STL(0, 4, 10); { SKIP_T(x); small(at, 0); leave(L_TIME); HERE(x); }
-		{ void (*f)(void) = rsp_known(at); if (f) { call((void *)f, 0); forget(); zero = 0; } }
+		{ int (*f)(void) = rsp_known(at); if (f) { call((void *)f, 0); forget(); zero = 0; TST(0, 0); u16 *x = o; E(0x8900); MOV(0, 9); AND(11, 9); MOVI(3, 0); NOT(0, 0); AND(0, 9); MOV(9, 0); go_r0(); HERE(x); } }
 		pc = at; int stop = n;
 		for (int i = 0; i < n;) {
 			if (nslow > 50 || o - start > limit) { stop = i; break; }
@@ -484,6 +484,12 @@ static int prepare(void) {
 	o = leave_; MOV(0, 3); small((s32)(size_t)&rsp.pc, 2); STL(3, 0, 2); MOV(1, 0); E(0x4F26); for (int i = 14; i > 8; i--) E(0x6006 | i << 8 | 15 << 4); E(0x000B); E(0x6006 | 8 << 8 | 15 << 4);
 	miss_ = o; leave(L_MISS); base = o; ctl.leave = leave_; jit_flush_icache(enter, (o - (u16 *)(size_t)enter) * 2); return 1;
 }
+#ifdef PROFILE
+u32 rsp_jit_from(void) { return (u32)(size_t)base & 0x1FFFFFFF; }
+int rsp_jit_block(u32 a) {                          /* the block at this place: its address in the program, or -1 */
+	int r = -1; u16 *best = NULL; if (cur) for (int i = 0; i < 1024; i++) { u16 *p = cur->at[i]; if (p != miss_ && ((u32)(size_t)p & 0x1FFFFFFF) <= a && p > best) best = p, r = i * 4; } return r;
+}
+#endif
 int rsp_go(int many) {
 	if (rsp_jit_off & 1 || (!cur && !prepare())) return rsp_interpret(many);
 	ctl.left = many; int more = 1;

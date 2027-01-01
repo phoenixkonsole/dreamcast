@@ -7,7 +7,7 @@ import wave
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_creator import read_iso  # noqa: E402  (also sets the path)
+from test_creator import GdData, read_iso  # noqa: E402  (also sets the path)
 
 from creator import build, games, image, saturn  # noqa: E402
 
@@ -67,16 +67,17 @@ def test_gdi(tmp_path, one):
     made = saturn.build(str(folder), str(tmp_path / "out"), ["gdi"], progress=lambda p, t: seen.append(p), line=lambda s: None)
     out = tmp_path / "out" / "SaturnATestOfAll_GDI"
     assert made == [str(out / "disc.gdi")] and seen == sorted(seen) and seen[-1] == 1
-    files = read_iso((out / "track03.iso").read_bytes(), image.GD_START)
+    files = read_iso(GdData(out), image.GD_START)
     assert files["SATURN.DAT"][1] == b"".join(user(n) for n in range(DATA))
     size, region, leadout, sectors, tracks = toc(files["SATURN.TOC"][1])
     start = 150 + DATA + 150
     assert (size, region, leadout, sectors) == (2048, 4, start + FIRST + SECOND, DATA)
     assert tracks == [(1, 0x41, 1, 0, 150, DATA, 0), (2, 1, 0, 4, start, FIRST, 0), (3, 1, 0, 5, start + FIRST, SECOND, 0)]
     lines = (out / "disc.gdi").read_text().split("\n")
-    assert lines[0] == "5" and lines[4].endswith(" 0 2352 track04.raw 0") and lines[5].endswith(" 0 2352 track05.raw 0")
+    assert lines[0] == "6" and lines[4].endswith(" 0 2352 track04.raw 0") and lines[5].endswith(" 0 2352 track05.raw 0")
     first, second = int(lines[4].split()[1]), int(lines[5].split()[1])
-    assert first == image.GD_START + os.path.getsize(out / "track03.iso") // 2048 + 150 and second == first + FIRST + 150
+    assert first == image.GD_START + os.path.getsize(out / "track03.iso") // 2048 + 150 and second == first + FIRST
+    assert int(lines[6].split()[1]) == second + 300 + 150
     assert (out / "track04.raw").read_bytes() == music(1, FIRST)
     assert (out / "track05.raw").read_bytes() == music(2, SECOND) + bytes(2352 * (300 - SECOND))      # a track has at least 4 seconds
 
@@ -123,7 +124,7 @@ def test_tracks_for_cdrecord(tmp_path):
 def test_other_sectors_stay_whole(tmp_path):
     """films: sectors of the second form have more bytes, so all of them keep their subheader"""
     saturn.build(str(cue(tmp_path / "game", 2, 0x28)), str(tmp_path / "out"), ["gdi"], line=lambda s: None)
-    files = read_iso((tmp_path / "out" / "SaturnATestOfAll_GDI" / "track03.iso").read_bytes(), image.GD_START)
+    files = read_iso(GdData(tmp_path / "out" / "SaturnATestOfAll_GDI"), image.GD_START)
     assert toc(files["SATURN.TOC"][1])[0] == 2336 and files["SATURN.DAT"][1][2336:4672] == raw(1, 2, 0x28)[16:]
 
 

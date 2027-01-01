@@ -96,6 +96,11 @@ OP(vnor, d->u[i] = rsp.al[i] = ~(a | b);)
 OP(vxor, d->u[i] = rsp.al[i] = a ^ b;)
 OP(vnxor, d->u[i] = rsp.al[i] = ~(a ^ b);)
 static void accl(u32 op) { const Vec *t = VT; const u8 *ln = lane[E]; EACH rsp.al[i] = t->u[ln[i]]; }
+s32 rsp_reciprocal(s32 in) {
+	const s32 mask = in >> 31; s32 data = in ^ mask; if (in > -32768) data -= mask;
+	if (!data) return 0x7FFFFFFF; if (in == -32768) return (s32)0xFFFF0000;
+	const int shift = __builtin_clz(data); return (s32)((0x10000u | rcp_table[((u32)data << shift & 0x7FC00000) >> 22]) << 14 >> (31 - shift)) ^ mask;
+}
 static void divide(u32 op, int root, int both) {
 	s32 in = both && rsp.divdp ? (s32)((u32)(u16)rsp.divin << 16 | VT->u[E & 7]) : VT->s[E & 7], mask = in >> 31, data = in ^ mask, r;
 	if (in > -32768) data -= mask;
@@ -132,9 +137,13 @@ void rsp_load(u32 op) {
 	case 1: if (!((a | e) & 1)) { v->u[e >> 1] = *(u16 *)(dmem + ((a & 0xFFF) ^ 2)); return; } n = 2; goto bytes;
 	case 0: n = 1; goto bytes;
 	case 2: n = 4; goto bytes;
-	case 3: n = 8;
+	case 3: n = 8; if (!((a | e) & 1) && e <= 8) { u16 *d = &v->u[e >> 1]; for (int i = 0; i < 4; i++, a += 2) d[i] = *(const u16 *)(dmem + ((a & 0xFFE) ^ 2)); return; }
 	bytes: for (; n-- && e < 16; e++, a++) vb(v, e, DB(a)); return;
-	case 5: { int at = 16 - ((a & 15) - e); a &= ~15u; for (; at < 16; at++, a++) if (at >= 0) vb(v, at, DB(a)); return; }
+	case 5: if (!((a | e) & 1) && !e) {             /* what sound programs do all the time: whole samples */
+			const u8 *p = dmem + (a & 0xFF0); int n = a >> 1 & 7; u16 *d = &v->u[8 - n];
+			for (int i = 0; i < n; i++) d[i] = *(const u16 *)(p + (i * 2 ^ 2)); return;
+		}
+		{ int at = 16 - ((a & 15) - e); a &= ~15u; for (; at < 16; at++, a++) if (at >= 0) vb(v, at, DB(a)); return; }
 	case 6: case 7: { int x = (a & 7) - e; a &= ~7u; for (int i = 0; i < 8; i++) v->u[i] = DB(a + ((x + i) & 15)) << (k == 6 ? 8 : 7); return; }
 	case 8: { int x = (a & 7) - e; a &= ~7u; for (int i = 0; i < 8; i++) v->u[i] = DB(a + ((x + i * 2) & 15)) << 7; return; }
 	case 9: {
@@ -209,7 +218,9 @@ int rsp_interpret(int many) {
 		u32 pc = rsp.pc, op = spmem[1024 + (pc >> 2)];
 		int rs = op >> 21 & 31, rt = op >> 16 & 31, rd = op >> 11 & 31, sa = op >> 6 & 31; s32 imm = (s16)op; u32 at = r[rs] + imm;
 		rsp.pc = rsp.npc; rsp.npc = (rsp.npc + 4) & 0xFFC; stats.rsp_ops++;
-		if (op == 0x4b271094 || op == 0x4a05296c) { void (*f)(void) = rsp_known(pc); if (f) { f(); at = r[rs] + imm; } }
+		if (op == 0x4b271094 || op == 0x4a05296c || op == 0x90c90000 || op == 0x48074000 || op == 0xc8190807 || op == 0x001b0c02 || op == 0x22e20c20 || op == 0xc8612001 || (op >> 25 == 0x25 && (op == 0x4be317d5 || op == 0x4be43fd5 || op == 0x4be647f2 || op == 0x4b00f58e || op == 0x4ba22a60 || op == 0x4a065ba7)) || op == 0x22f70008) {
+			int (*f)(void) = rsp_known(pc); int to = f ? f() : 0; if (to) { rsp.pc = to & 0xFFC; rsp.npc = (to + 4) & 0xFFC; continue; } at = r[rs] + imm;
+		}
 #define GO(c) do { if (c) rsp.npc = (pc + 4 + imm * 4) & 0xFFC; } while (0)
 		switch (op >> 26) {
 		case 0:

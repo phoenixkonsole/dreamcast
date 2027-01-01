@@ -73,6 +73,15 @@ static void *game( void *a ) {
 	return NULL;
 }
 int main( int argc, char **argv ) {
+#ifdef RT_CHECK	/* CHECK=1: memory as a console has it after another program, an emulator starts with zeros */
+	{
+		uint32_t *p = (uint32_t *)( ( (uint32_t)sbrk( 0 ) + 31 ) & ~31 ), *end = (uint32_t *)( _arch_mem_top - 65536 ), v = 0x9e3779b9;
+		for ( ; p < end; p++ ) { *p = v = v * 1664525 + 1013904223; }
+		for ( p = (uint32_t *)0xa5000000; p < (uint32_t *)0xa5800000; p++ ) { *p = v = v * 1664525 + 1013904223; }
+		spu_memset( 0x10000, 0xa7b6c5d4, 0x1f0000 );
+		printf( "[RT] memory filled\n" );
+	}
+#endif
 	kthread_attr_t attr = { .stack_size = STACK, .prio = PRIO_DEFAULT, .label = "game" };
 	kthread_t *t = thd_create_ex( &attr, game, NULL );
 	thd_join( t, NULL );
@@ -272,11 +281,19 @@ void IN_Frame( void ) {
 		}
 		pad |= ( c->ltrig > 60 ? PAD_L : 0 ) | ( c->rtrig > 60 ? PAD_R : 0 );
 		{
-			static float rx, ry;
-			float speed = menu ? 0.4f : 0.9f;
+			static float rx, ry, held;
+			float speed = menu ? 0.4f : 0.9f, across = curve( c->joyx ), down = curve( c->joyy ), help;
 			int x, y;
-			rx += curve( c->joyx ) * ms * speed;
-			ry += RT_PadStick( curve( c->joyy ), menu ) * ms * speed * ( menu ? 1 : 0.6f );
+			/* at the edge it turns faster after a moment: to look behind without losing the slow part */
+			held = !menu && Q_fabs( across ) > 0.75f ? held + ms : 0;
+#ifdef RT_CHECK	/* with the autopilot, too: its enemies show in the log what this does */
+			extern int rt_padTest;
+			help = RT_AimHelp( rt_padTest || pad || across || down, ms );
+#else
+			help = RT_AimHelp( pad || across || down, ms );
+#endif
+			rx += across * ms * speed * help * ( held < 200 ? 1 : held > 600 ? 1.8f : 1 + ( held - 200 ) * 0.002f );
+			ry += RT_PadStick( down, menu ) * ms * speed * ( menu ? 1 : 0.6f * help );
 			x = (int)rx;
 			y = (int)ry;
 			rx -= x;

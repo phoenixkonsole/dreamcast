@@ -30,7 +30,22 @@ static int rounding(void) {
 	}
 	return bad;
 }
+static int products;
+static void product(void) {                         /* of 64 bits, in all ways: with numbers of 32 bits or not, and somebody asks for the upper half or not */
+	int s = src(), t = src();
+	if (rnd(2)) put((rnd(2) ? 55u : 35u) << 26 | base() << 21 | s << 16 | (rnd(16) * 8)); if (rnd(2)) put(s << 21 | t << 16 | t << 11 | (rnd(2) ? 33 : 38)); if (rnd(4) == 0) put(s << 11 | s << 16 | rnd(32) << 6 | (rnd(2) ? 0 : 63));
+	put(s << 21 | t << 16 | (28 + rnd(2))); if (rnd(4) == 0) put(rnd(2) ? dst() << 11 | 18 : 43u << 26 | base() << 21 | src() << 16 | rnd(16) * 4);
+	if (rnd(4)) put(dst() << 11 | 18); if (rnd(3) == 0) put(dst() << 11 | 16); if (rnd(4) == 0) put(src() << 21 | src() << 16 | (24 + rnd(2)));
+}
+static void pairs(void) {                           /* four or eight bytes at any address, loaded or stored in two halves, one or two of them */
+	int b = base(), l = rnd(2), t = l ? dst() : src(), u = l ? dst() : src(), n = rnd(3), o = (int)rnd(400) - 200, wide = !calls && rnd(2), far = wide ? 7 : 3, p = rnd(5) ? o + far + 1 : o + (int)rnd(4 * far) - 2 * far; u32 x = (wide ? l ? 26u : 44u : l ? 34u : 42u) << 26 | b << 21, y = wide ? x | 1u << 26 : x | 4u << 26;
+	static const u8 other[] = { 35, 43, 55, 63, 26, 27, 44, 45 };
+	put(x | t << 16 | (o & 0xFFFF)); if (n == 1) put(x | u << 16 | (p & 0xFFFF)); if (rnd(4) == 0) { int c = other[rnd(calls ? 2 : 8)];      /* upper halves are not kept over calls */ put((u32)c << 26 | base() << 21 | src() << 16 | rnd(16) * (c == 35 || c == 43 ? 4 : c > 50 ? 8 : 5)); } else if (rnd(4) == 0) put(src() << 21 | src() << 16 | dst() << 11 | 33);
+	put(y | t << 16 | ((o + far) & 0xFFFF)); if (n == 1) put(y | u << 16 | ((p + far) & 0xFFFF)); if (n == 2) { put(x | u << 16 | (p & 0xFFFF)); put(y | u << 16 | ((p + far) & 0xFFFF)); }
+}
 static void plain(void) {
+	if (rnd(24) == 0) { pairs(); return; }
+	if (products && rnd(3) == 0) { product(); return; }
 	int s = src(), t = src(), d = dst(), k = rnd(100);
 	if (fp && k < 45) {
 		static const u8 one[] = { 0, 1, 2, 0, 1, 2, 3, 5, 6, 7, 33, 60, 50, 62, 12, 14, 15, 36, 36 }, two[] = { 0, 1, 2, 3, 4, 5, 6, 7, 32, 13, 60, 50, 62 };
@@ -61,7 +76,7 @@ static void plain(void) {
 		else if (x < 9) put(55u << 26 | base() << 21 | d << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
 		else if (x < 11) put(63u << 26 | base() << 21 | s << 16 | ((rnd(32) - 16) * 8 & 0xFFFF));
 		else if (!rnd(5)) { int up = rnd(2); put(17u << 26 | (up ? 5 : 1) << 21 | (up ? s : d) << 16 | rnd(16) << 12); }
-		else { static const u8 f[] = { 28, 29, 20, 22, 23, 30, 31 }; int y = f[rnd(7)]; put(s << 21 | t << 16 | (y < 28 ? d << 11 : 0) | y); if (y >= 28 && rnd(2)) put(d << 11 | 18); }
+		else { static const u8 f[] = { 28, 29, 28, 29, 20, 22, 23, 30, 31 }; int y = f[rnd(9)]; put(s << 21 | t << 16 | (y < 28 ? d << 11 : 0) | y); if (y >= 28 && rnd(2)) put(d << 11 | 18); if (y >= 28 && rnd(3) == 0) put(dst() << 11 | 16); }
 	} else if (k == 99) {                           /* the data cache, and the registers for the TLB */
 		static const u8 c[] = { 1, 5, 25, 21 }, r[] = { 0, 2, 3, 5, 10 };
 		if (d && rnd(4) == 0) { put(9u << 26 | 1 << 16 | 0xFFFE); put(16u << 26 | d << 16 | 12 << 11); put(d << 21 | 1 << 16 | d << 11 | 36); put(16u << 26 | 4 << 21 | d << 16 | 12 << 11); if (rnd(2)) { put(13u << 26 | d << 21 | d << 16 | 1); put(16u << 26 | 4 << 21 | d << 16 | 12 << 11); } }
@@ -125,7 +140,7 @@ int main(int argc, char **argv) { jit_scratch = 0;
 	if (!jit_start()) fatal("no memory"); the_jit = cpu_go;
 	if (first == 1 && rounding()) return 1;
 	for (int n = first; n < first + many && bad < 5; n++) {
-		seed = n * 7919u; rnd(2); wide = n % 3 == 0; calls = n % 3 == 1; fp = n % 5 == 0; fr = n % 2; only = rnd(2); high = n / 10 % 2 * 12;
+		seed = n * 7919u; rnd(2); wide = n % 3 == 0; calls = n % 3 == 1; fp = n % 5 == 0; fr = n % 2; only = rnd(2); high = n / 10 % 2 * 12; products = wide && n % 5 == 1;
 		memset(&cpu, 0, sizeof cpu); cpu.due = 1000000; cpu.left = 1000000; cpu.cop0[C0_STATUS] = ST_CU1 | (fr ? ST_FR : 0);
 		for (int i = 0; i < 0x10000; i += 4) RAM32(i) = rnd(3) ? rnd(65536) << 16 | rnd(65536) : rnd(100);
 		for (int i = 0x8000; i < 0xC000; i += 4) if (fp && rnd(3)) { union { float f; u32 u; } x = { .f = (float)rnd(20000) / 16 - 600 }; RAM32(i) = x.u; }
