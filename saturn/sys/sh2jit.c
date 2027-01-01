@@ -1796,25 +1796,44 @@ static int init(enum SHMODELTYPE model, SH2_struct *m, SH2_struct *s) {
 	jit_flush();
 	return 0;
 }
-/* Would the BIOS take this one, find that the program has set nothing for it, and go back? Many leave the one at the end of every line on */
-static int for_nobody(const SH2_struct *c, u32 vector) {
+/* The function of the program the BIOS would call for this interrupt. 0: there is none, many leave the one at the end of every line on
+ * all the same. 1: this is not for the BIOS. A library most of them have takes all itself and looks into a table of its own */
+static u32 function_for(const SH2_struct *c, u32 vector) {
+	static const u16 front[13] = { 0x021E, 0x2228, 0x8907, 0x4F12, 0x4F02, 0x4F22, 0x420B, 9, 0x4F26, 0x4F06, 0x4F16, 0x000B, 9 };
 	const u32 v = c->regs.VBR + (vector << 2);
-	return vector - 0x40 < 14 && v >> 20 == 0x060 && T2ReadLong(HighWram, v & 0xFFFFC) == 0x400 + (vector - 0x40) * 4
-	    && T2ReadLong(HighWram, 0x900 + (vector << 2)) == 0x06000610 && T2ReadLong(HighWram, 0x610) == 0x000B0009;
+	if (vector - 0x40 >= 14 || v >> 20 != 0x060 || T2ReadLong(HighWram, v & 0xFFFFC) != 0x400 + (vector - 0x40) * 4) return 1;
+	const u32 h = T2ReadLong(HighWram, 0x900 + (vector << 2)), at = h & 0xFFFFF;
+	if (h == 0x06000610) return T2ReadLong(HighWram, 0x610) == 0x000B0009 ? 0 : h;
+	if (h >> 20 != 0x060 || h & 1 || at - 0x1000 > 0xFE000) return h;
+	/* mov #vector,R0; bra front; shll2 R0 */
+	static u32 known, known_table, known_from;    /* the last one. Another program may lie there by now, with a table somewhere else */
+	if (known == h && T2ReadWord(HighWram, at) == (0xE000 | vector) && T2ReadLong(HighWram, known_from) == (0x06000000 | known_table)) return T2ReadLong(HighWram, known_table + (vector << 2));
+	if (T2ReadWord(HighWram, at) != (0xE000 | vector) || T2ReadWord(HighWram, at + 2) >> 12 != 10 || T2ReadWord(HighWram, at + 4) != 0x4008) return h;
+	const u32 f = at + 6 + ((s32)(s16)(T2ReadWord(HighWram, at + 2) << 4) >> 3);
+	if (f & 1 || f - 0x1000 > 0xFD000 || T2ReadWord(HighWram, f) >> 8 != 0xD1) return h;
+	for (int k = 0; k < 13; k++) if (T2ReadWord(HighWram, f + 2 + k * 2) != front[k]) return h;
+	const u32 from = ((f + 4) & ~3u) + (T2ReadWord(HighWram, f) & 255) * 4, table = T2ReadLong(HighWram, from);
+	if (table >> 20 != 0x060 || table & 3 || (table & 0xFFFFF) > 0xFF000) return h;
+	known = h; known_table = table & 0xFFFFF; known_from = from; return T2ReadLong(HighWram, known_table + (vector << 2));
 }
+static int for_nobody(const SH2_struct *c, u32 vector) { return !function_for(c, vector); }
 /* A library of Sega has a function for the end of every line that counts down, and does something only when that is over (the films and
  * menus of the Flash Sega Saturn discs, Sonic Jam). Where is the counter? 0: this is another function */
 static u32 line_counter(const SH2_struct *c) {
-	static const u16 head[10] = { 0x2F86, 0x2F96, 0x4F22, 0xD900, 0x6192, 0x6013, 0x70FF, 0x88FF, 0x8F1A, 0x2902 }, tail[4] = { 0x4F26, 0x69F6, 0x000B, 0x68F6 };
-	const u32 v = c->regs.VBR + 0x108;
-	if (v >> 20 != 0x060 || T2ReadLong(HighWram, v & 0xFFFFC) != 0x408) return 0;
-	const u32 h = T2ReadLong(HighWram, 0xA08);
+	/* two editions of it. 00: what differs, that is where the address of the counter lies. Then the end, and where that is */
+	static const struct { u8 words, literal, end; u16 head[10], tail[4]; } kind[2] = {
+		{ 10, 3, 0x48, { 0x2F86, 0x2F96, 0x4F22, 0xD900, 0x6192, 0x6013, 0x70FF, 0x88FF, 0x8F1A, 0x2902 }, { 0x4F26, 0x69F6, 0x000B, 0x68F6 } },
+		{ 9, 2, 0x40, { 0x2FE6, 0x4F22, 0xDE00, 0x63E2, 0x73FF, 0x2E32, 0x7301, 0x2338, 0x8B16 }, { 0x4F26, 0x000B, 0x6EF6, 0x6EF6 } } };
+	static u32 known, counter, known_from;        /* the last one that was looked at */
+	const u32 h = function_for(c, 0x42);
 	if (h >> 20 != 0x060 || h & 1 || (h & 0xFFFFF) > 0xFF800) return 0;
-	const u32 at = h & 0xFFFFF;
-	for (int k = 0; k < 10; k++) if ((T2ReadWord(HighWram, at + k * 2) & (k == 3 ? 0xFF00 : 0xFFFF)) != head[k]) return 0;
-	for (int k = 0; k < 4; k++) if (T2ReadWord(HighWram, at + 0x48 + k * 2) != tail[k]) return 0;
-	const u32 counter = T2ReadLong(HighWram, ((at + 10) & ~3u) + (T2ReadWord(HighWram, at + 6) & 255) * 4);
-	return counter >> 20 == 0x060 && !(counter & 3) ? counter : 0;
+	const u32 at = h & 0xFFFFF; const int k = T2ReadWord(HighWram, at) == 0x2FE6;
+	if (known == h && T2ReadWord(HighWram, at) == kind[k].head[0] && T2ReadWord(HighWram, at + 10) == kind[k].head[5] && T2ReadLong(HighWram, known_from) == counter) return counter;
+	for (int i = 0; i < kind[k].words; i++) if ((T2ReadWord(HighWram, at + i * 2) & (i == kind[k].literal ? 0xFF00 : 0xFFFF)) != kind[k].head[i]) return 0;
+	for (int i = 0; i < 4 - k; i++) if (T2ReadWord(HighWram, at + kind[k].end + i * 2) != kind[k].tail[i]) return 0;
+	const u32 word = at + kind[k].literal * 2, from = ((word + 4) & ~3u) + (T2ReadWord(HighWram, word) & 255) * 4, a = T2ReadLong(HighWram, from);
+	if (a >> 20 != 0x060 || a & 3) return 0;
+	known = h; known_from = from; return counter = a;
 }
 /* The interrupt at the end of a line is on. In how many of the next ones does it only count, or nothing at all? */
 int jit_quiet_lines(void) {
