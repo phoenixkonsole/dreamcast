@@ -32,7 +32,9 @@ Nachgebaut ist nicht die ganze PSP. Was die Dreamcast selbst kann, macht sie sel
 | Teil | Lösung |
 |---|---|
 | Prozessor | Recompiler von MIPS nach SH-4 (`sys/jit.c`, `sys/jit_asm.S`), die Vektoreinheit in `sys/jit_vfpu.h`. `INTERPRETER=1` baut die Fassung ohne ihn, zum Vergleich |
-| Speicher | Die MMU legt die Adressen der PSP an dieselbe Stelle, ein Zugriff kostet keine Prüfung (`sys/tlb.S`). Eine Seite mit 64 KB bekommt erst Speicher, wenn ein Programm sie anfasst. Zusammen sind es etwa 12,4 MB statt 32 |
+| Speicher | Die MMU legt die Adressen der PSP an dieselbe Stelle, ein Zugriff kostet keine Prüfung (`sys/tlb.S`). Eine Seite mit 64 KB bekommt erst Speicher, wenn ein Programm sie anfasst. Zusammen sind es etwa 12 MB statt 32. Ist das voll, geht die Seite, die am längsten niemand brauchte: Was unverändert aus einer Datei kam, wird später wieder gelesen, der Rest wartet gepackt im freien Speicher des PowerVR und des AICA (`sys/pages.c`, `sys/words.h`) |
+| Funktionen | Rechnen mit `double`, `memcpy` und `memset` werden in den Programmen erkannt und laufen direkt auf dem SH-4 (`sys/native.c`) |
+| Quake | Die Fassung 2.0 zeichnet ihre Welt selbst, Punkt für Punkt. Dieser Teil wird nicht ausgeführt: `sys/quake.c` liest dieselben Listen und gibt Wände, Licht, Figuren, Himmel und Partikel als Polygone an den PowerVR. Andere Fassungen laufen ohne das, also langsam |
 | Betriebssystem | Threads, Semaphoren, Dateien, Dialoge, Spielstände und so weiter sind in C nachgebaut (`sys/kernel.c`, `sys/hle.c`, `sys/io.c`) |
 | Grafik | Die Listen für die GE werden zu Polygonen für den **PowerVR** (`sys/ge.c`, `sys/video.c`), mit Licht, Skinning, Morphing und gekrümmten Flächen. Texturen werden umgerechnet und aufgehoben |
 | Ton | Jeder Kanal und jede Stimme der SAS-Einheit wird von Stimmen des **AICA** gespielt (`sys/sound.c`, `sys/sound_hle.c`) |
@@ -63,18 +65,24 @@ python3 psp/font/pgf.py --show tools/gdicreator/resources/psp/FONT/LTN0.PGF bild
 |---|---|
 | FlappyBird, Breakout | 57 bis 58 |
 | Pong (LuaPlayer), Menü | 59 |
+| Quake | 41 bis 61 |
+| Ragdoll Cannon, Menü | 60 |
+| Dungeons | 38 bis 54 |
+| Crown and Horde | 26 bis 59 |
 | DOOM II, Menü | 27 |
-| Dungeons, Sine Demo | 25 bis 26 |
-| Big Bang Bang (Demo) | 16 |
-| OpenTyrian, Menü | etwa 9, Musik mit Lücken |
-| Quake | 4 bis 7 |
+| The Eye of Typhoon, Kampf | 20 bis 28, davor lange schwarze Ladezeiten |
+| Big Bang Bang (Demo) | 15 |
+| Midnight Doll (Demo) | 13 bis 20, Menü 50 bis 58 |
+| WildWheels 2.0.0, Rennen | 8 bis 18 |
+| OpenTyrian, Menü | 9 bis 20, Musik mit Lücken |
+| Neon Snake | 7 bis 10 |
 
 NetHack und ChuckieEgg starten und zeigen ihr Bild. Dazu kommen die Beispiele des PSPSDK; die meisten zeigen das erwartete Bild.
 
 Was nicht geht:
 
 - verschlüsselte Programme, also fast alle Spiele und Demos von einer UMD oder aus dem PlayStation Store
-- Programme, die mehr Speicher brauchen, als da ist
+- Programme, die auf einmal mehr Speicher brauchen, als da ist
 - Stencil und der Tiefenpuffer als Textur
 - die Tastatur auf dem Bildschirm: Programme bekommen die Antwort „nichts geändert“
 - Netzwerk
@@ -86,9 +94,11 @@ source $KOS_BASE/environ.sh
 make -C psp creator          # Programm für den Creator
 make -C psp/tests            # dasselbe auf dem PC: build/psp/host EBOOT.PBP -n 300 schreibt last.ppm
 make -C psp/tests sh4        # mit dem Recompiler unter qemu-sh4
+make -C psp/tests words      # der Packer für ausgelagerte Seiten
 cd tools/gdicreator && python3 -m pytest tests/test_psp.py
 ```
 
 ## Lizenz
 
 (c) 2026 Pascal Papara, GPL v3 oder neuer. Die Schriften stehen unter der SIL Open Font License 1.1 (`OFL.TXT`, auch auf jeder Disc).
+Aufbau der Daten und Arbeitsweise in `sys/quake.c` folgen dem Quellcode von Quake, (c) 1996-1997 Id Software, Inc., GPL v2 oder neuer.
