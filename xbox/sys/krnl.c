@@ -206,7 +206,11 @@ int krnl_run(void) {
 			int some = timer_n; for (int i = 0; i < THREADS; i++) some |= thread[i].used && thread[i].state != GONE; if (!some) return 0;
 			u64 e = next_event(), n = now_us(); idle_us(e <= n ? 1 : e - n > 1000 ? 1000 : (u32)(e - n)); cpu_idle();
 		}
-		if (x86_bad) { u32 e = cpu.eip; u8 *b = GP(e); say("cannot go on at %08x: %02x %02x %02x %02x %02x %02x %02x, thread %d, esp %08x\n", e, b[0], b[1], b[2], b[3], b[4], b[5], b[6], now_, cpu.r[ESP]); return -1; }
+		if (x86_bad) {
+#if defined(DREAMCAST) && defined(STATS)
+			void mem_check(void); mem_check();
+#endif
+			u32 e = cpu.eip; u8 *b = GP(e); say("cannot go on at %08x: %02x %02x %02x %02x %02x %02x %02x, thread %d, esp %08x\n", e, b[0], b[1], b[2], b[3], b[4], b[5], b[6], now_, cpu.r[ESP]); return -1; }
 	}
 	return stop == 1;
 }

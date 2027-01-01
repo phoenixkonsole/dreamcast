@@ -5,6 +5,9 @@
  *
  * A miss is answered by a few instructions in the vector of the exception (fast). Whatever takes longer, the disc or a chip of the Xbox, must not happen
  * within an exception: the state is put aside, work() runs as a normal program, and a TRAPA brings the old state back.
+ *
+ * When space is short, pieces that nobody used for a while are packed and wait in chunks of their own (store). To see who is used, a
+ * piece is hidden from the TLB (asleep): if somebody wants it, miss() shows it again.
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <kos.h>
 #include <dc/mmu.h>
@@ -12,6 +15,7 @@
 #include <malloc.h>
 #include "dc.h"
 #include "jit.h"
+#include "pack.h"
 #define CHUNK 65536u
 #define PIECES (RAM_SIZE / CHUNK)
 #define CLEAN 0x18E                                 /* valid, 64 KB, for the kernel to read, cached, shared. Not by the bit for "never written": Flycast does not look at it */
@@ -19,6 +23,11 @@
 struct Mem mem_stats;
 static volatile u32 table[PIECES] __attribute__((aligned(32)));      /* what goes into the TLB; 0: ask miss() */
 static u8 *chunk; static s16 owner[256], spare[256]; static int chunks, spares, hand; static s16 at_[PIECES];     /* at_: which chunk, -1 none */
+#define STORE (-2)                                  /* the owner of a chunk with packed pieces */
+#define RESERVE 4
+static u32 asleep[PIECES]; static u64 full_[256]; static u8 tough[PIECES];     /* asleep: what was in table; full_: which KB of a store are in use; tough: could not be packed, try later */
+static struct { s16 c; u8 at, n; } packed_[PIECES];     /* n KB at KB at of chunk c; n = 0: not packed */
+static u32 buffer[12288 + 4];
 static u8 *zeros; static int guard;         /* guard: the MMU stops writes where they are not allowed. Flycast does not: there only parts that the program says it never changes can be given up */
 static struct { u32 a, n; u64 at; int fixed; } rom[160]; static int roms;
 static u8 *real(int c) { return chunk + (u32)c * CHUNK; }
@@ -29,16 +38,40 @@ static void __attribute__((noinline, aligned(32))) entry_off(volatile u32 *e) { 
 static void drop(u32 i) {                           /* the TLB forgets piece i */
 	int irq = irq_disable(); void (*off)(volatile u32 *) = (void (*)(volatile u32 *))(((u32)entry_off & 0x1FFFFFFF) | 0xA0000000);
 	for (int k = 0; k < 64; k++) { volatile u32 *e = (volatile u32 *)(0xF6000000 + k * 256); if ((*e & 0xFFFF0100) == (i << 16 | 0x100)) off(e); }
+	if (!guard) {                                   /* Flycast keeps copies of the entries, and only loses them when the whole TLB is made void */
+		static u32 e[64][2]; for (int k = 0; k < 64; k++) { e[k][0] = *(volatile u32 *)(0xF6000000 + k * 256); e[k][1] = *(volatile u32 *)(0xF7000000 + k * 256); }
+		*(volatile u32 *)0xFF000010 |= 4; for (int k = 0; k < 64; k++) if (e[k][0] & 0x100) { *(volatile u32 *)(0xF7000000 + k * 256) = e[k][1]; *(volatile u32 *)(0xF6000000 + k * 256) = e[k][0]; }
+	}
 	irq_restore(irq);
 }
 static int covered(u32 i) { u32 a = i * CHUNK; for (int k = 0; k < roms; k++) if (rom[k].a < a + CHUNK && rom[k].a + rom[k].n > a) return 1; return 0; }
-static int fixed(u32 i) { u32 a = i * CHUNK, n = 0; for (int k = 0; k < roms; k++) if (rom[k].a < a + CHUNK && rom[k].a + rom[k].n > a) { if (!rom[k].fixed) return 0; n++; } return n != 0; }
-static void release(u32 i) { if (at_[i] >= 0) { owner[at_[i]] = -1; spare[spares++] = at_[i]; at_[i] = -1; mem_stats.free = spares; } if (table[i]) { table[i] = 0; drop(i); } }
-static int take(u32 i) {                            /* a chunk for piece i */
-	if (!spares) for (int k = 0; k < chunks; k++) { hand = (hand + 1) % chunks; int o = owner[hand]; if (o >= 0 && !(table[o] & 32) && covered(o)) { release(o); mem_stats.evicted++; break; } }
-	if (!spares) return -1;
-	int c = spare[--spares]; owner[c] = i; at_[i] = c; mem_stats.free = spares; return c;
+static int fixed(u32 i) {                           /* nothing else is in this piece: what lies between two sections is shorter than 256 bytes */
+	u32 a = i * CHUNK, all = 0; for (int k = 0; k < roms; k++) { u32 b = rom[k].a > a ? rom[k].a : a, e = rom[k].a + rom[k].n < a + CHUNK ? rom[k].a + rom[k].n : a + CHUNK; if (b < e) { if (!rom[k].fixed) return 0; all += e - b; } } return all + 256 >= CHUNK;
 }
+static void give(int c) { owner[c] = -1; spare[spares++] = c; mem_stats.free = spares; }
+static u64 bits(int i) { int n = packed_[i].n; return (n > 63 ? ~0ull : (1ull << n) - 1) << packed_[i].at; }
+static void unstore(u32 i) { if (!packed_[i].n) return; int c = packed_[i].c; full_[c] &= ~bits(i); packed_[i].n = 0; mem_stats.packed--; if (!full_[c]) give(c); }
+static void release(u32 i) { unstore(i); if (at_[i] >= 0) { give(at_[i]); at_[i] = -1; } asleep[i] = 0; if (table[i]) { table[i] = 0; drop(i); } }
+static void awake(u32 i) { if (at_[i] >= 0 && !table[i]) { table[i] = asleep[i]; } }
+static int store(u32 i, u32 n) {                    /* n KB of buffer */
+	int c; u32 at = 0; u64 m = n > 63 ? ~0ull : (1ull << n) - 1;
+	for (c = 0; c < chunks; c++) if (owner[c] == STORE) { for (at = 0; at + n <= 64 && full_[c] & m << at; ) at++; if (at + n <= 64) break; }
+	if (c == chunks) { if (!spares) return 0; c = spare[--spares]; owner[c] = STORE; full_[c] = 0; at = 0; }
+	packed_[i].c = c; packed_[i].at = at; packed_[i].n = n; full_[c] |= bits(i); memcpy(real(c) + at * 1024, buffer, n * 1024); mem_stats.packed++; return 1;
+}
+static int squeeze(void) {                          /* makes room: the first piece that was not used since the last time we came along */
+	for (int k = 0; k < 3 * chunks; k++) {
+		hand = (hand + 1) % chunks; int o = owner[hand]; if (o < 0) continue;
+		if (table[o]) { asleep[o] = table[o]; table[o] = 0; drop(o); continue; }
+		if (tough[o]) { tough[o]--; continue; }
+		u32 was = asleep[o], n = pack((u32 *)real(hand), buffer, 12288); int clean = !(was & 32) && covered(o);
+		if (n && store(o, (n * 4 + 1023) >> 10)) { give(hand); at_[o] = -1; return 1; }
+		if (clean) { release(o); mem_stats.evicted++; return 1; }
+		tough[o] = 5;
+	}
+	return 0;
+}
+static int take(u32 i) { if (!spares) return -1; int c = spare[--spares]; owner[c] = i; at_[i] = c; tough[i] = 0; mem_stats.free = spares; return c; }     /* a chunk for piece i */
 static void full(void) { fatal("The program needs more memory than there is"); }
 /* what lies on the disc for [a, a + n) comes into the chunk of its piece */
 static void fill(u32 i, u32 from, u32 to) {
@@ -46,7 +79,8 @@ static void fill(u32 i, u32 from, u32 to) {
 	for (int k = 0; k < roms; k++) { u32 b = rom[k].a > from ? rom[k].a : from, e = rom[k].a + rom[k].n < to ? rom[k].a + rom[k].n : to; if (b < e) disc_read(rom[k].at + (b - rom[k].a), real(at_[i]) + (b - a), e - b); }
 }
 static void bring(u32 i) {
-	if (at_[i] >= 0) return; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
+	if (at_[i] >= 0) return; while (spares < RESERVE && squeeze()) ; int c = take(i); if (c < 0) full(); if (table[i]) drop(i);
+	if (packed_[i].n) { unpack((u32 *)(real(packed_[i].c) + packed_[i].at * 1024), (u32 *)real(c)); unstore(i); table[i] = phys(real(c)) | (asleep[i] & 0x1FF); mem_stats.unpacked++; return; }
 	memset(real(c), 0, CHUNK); fill(i, i * CHUNK, (i + 1) * CHUNK); mem_stats.loads++; table[i] = phys(real(c)) | (guard || fixed(i) ? CLEAN : DIRTY);
 }
 static void cut(u32 a, u32 n) {                     /* the disc has nothing more for [a, a + n) */
@@ -62,6 +96,7 @@ static void empty(u32 a, u32 n, int zero) {
 	a &= MASK; if (a >= RAM_SIZE) return; if (n > RAM_SIZE - a) n = RAM_SIZE - a; u32 e = a + n;
 	if (zero) for (u32 i = a >> 16; i < (e + CHUNK - 1) >> 16; i++) {       /* pieces that are only touched in part, and have something around it */
 		u32 b = i * CHUNK > a ? i * CHUNK : a, f = (i + 1) * CHUNK < e ? (i + 1) * CHUNK : e; if (f - b == CHUNK) continue;
+		if (packed_[i].n) bring(i); awake(i);
 		if (at_[i] >= 0) { memset(real(at_[i]) + (b & (CHUNK - 1)), 0, f - b); if (!(table[i] & 32)) { table[i] |= 32; drop(i); } }
 	}
 	cut(a, n);
@@ -72,10 +107,10 @@ void mem_free(u32 a, u32 n) { empty(a, n, 0); }
 void mem_dirty(u32 a) { u32 i = (a & MASK) >> 16; (void)*(volatile u32 *)(a & MASK); if (!(table[i] & 32)) { table[i] |= 32; drop(i); } }
 int mem_rom(u32 a, u32 n, u64 at, int fixed) {
 	a &= MASK; cut(a, n); if (roms == 160) fatal("too many sections"); rom[roms].a = a; rom[roms].n = n; rom[roms].fixed = fixed; rom[roms++].at = at;
-	for (u32 i = a >> 16; i <= (a + n - 1) >> 16; i++) if (at_[i] >= 0) fill(i, a, a + n); else if (table[i]) { table[i] = 0; drop(i); }
+	for (u32 i = a >> 16; i <= (a + n - 1) >> 16; i++) if (packed_[i].n) { bring(i); fill(i, a, a + n); } else if (at_[i] >= 0) fill(i, a, a + n); else if (table[i]) { table[i] = 0; drop(i); }
 	return 0;
 }
-int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && at_[a >> 16] >= 0; }
+int mem_there(u32 a) { a &= MASK; return a < RAM_SIZE && (at_[a >> 16] >= 0 || packed_[a >> 16].n); }
 
 /* ---- exceptions */
 enum { BRING, CHIP };
@@ -94,10 +129,10 @@ static void later(irq_context_t *c, int what, u32 a) {
 static void miss(irq_t code, irq_context_t *c, void *data) {
 	u32 a = *(volatile u32 *)0xFF00000C, i = a >> 16; (void)data;
 	if (i < PIECES && (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE || code == EXC_DTLB_PV_WRITE)) {
-		if (at_[i] >= 0) { if (code != EXC_DTLB_MISS_READ) { if (table[i] & 32) return; table[i] |= 32; drop(i); } return; }
-		if (covered(i)) { later(c, BRING, a); return; }
+		if (at_[i] >= 0) { awake(i); if (code != EXC_DTLB_MISS_READ) { if (table[i] & 32) return; table[i] |= 32; drop(i); } return; }
+		if (covered(i) || packed_[i].n || spares <= RESERVE) { later(c, BRING, a); return; }
 		if (code == EXC_DTLB_MISS_READ && guard) { table[i] = phys(zeros) | CLEAN; return; }
-		int k = take(i); if (k < 0) { later(c, BRING, a); return; }
+		int k = take(i);
 		memset(real(k), 0, CHUNK); table[i] = phys(real(k)) | DIRTY; drop(i); return;
 	}
 	if (jit_is_code(c->pc)) { later(c, CHIP, a); return; }
@@ -137,3 +172,14 @@ int mem_init(u32 keep) {
 	guard = 1; (void)*(volatile u32 *)0x10; *(volatile u32 *)0x10 = 7; guard = !*(volatile u32 *)(zeros + 16); *(volatile u32 *)(zeros + 16) = 0; release(0); if (table[0]) { table[0] = 0; drop(0); } printf("XBOX writes are %s\n", guard ? "guarded" : "not guarded");
 	return 0;
 }
+#ifdef STATS
+void mem_map(void) {                                /* for each piece in use: pages of 4 KB with something in them; + for what could be read from the disc again */
+	printf("XBOX map:"); for (u32 i = 0; i < PIECES; i++) if (at_[i] >= 0) { int n = 0; u32 *q = (u32 *)real(at_[i]); for (int k = 0; k < 16; k++) { u32 o = 0; for (int j = 0; j < 1024; j++) o |= q[k * 1024 + j]; n += o != 0; } printf(" %x:%d%s", i, n, covered(i) ? table[i] & 32 ? "!" : "+" : ""); } printf("\n");
+}
+void mem_check(void) {                              /* what should still be as on the disc, but is not */
+	static u8 b[4096] __attribute__((aligned(32)));
+	printf("XBOX evicted %u, loads %u, free %d\n", mem_stats.evicted, mem_stats.loads, spares);
+	for (int k = 0; k < roms; k++) if (rom[k].fixed) for (u32 o = 0; o < rom[k].n; o += 4096) { u32 a = rom[k].a + o, n = rom[k].n - o < 4096 ? rom[k].n - o : 4096, d = 0, f = 0; if (at_[a >> 16] < 0 || at_[(a + n - 1) >> 16] < 0) continue; disc_read(rom[k].at + o, b, n);
+		for (u32 j = 0; j < n; j++) if (*(u8 *)(a + j) != b[j]) { if (!d++) f = a + j; } if (d) printf("XBOX %x: %u bytes of %u differ, first %08x: %02x not %02x\n", a, d, n, f, *(u8 *)f, b[f - a]); }
+}
+#endif
