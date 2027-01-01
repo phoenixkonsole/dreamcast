@@ -275,14 +275,15 @@ static void second(void) {
 #endif
 #ifdef PROFILE
 #ifndef PROFILE_N
-#define PROFILE_N 120
+#define PROFILE_N 4
 #endif
-/* PROFILE=n: where the program is, 4000 times a second, in the last PROFILE_N pictures before n. tests/profile.py puts names to it */
+/* PROFILE=n: where the program is, 4000 times a second, in the last PROFILE_N seconds before second n. tests/profile.py puts names to it */
 static u16 *hits; static u32 hits_all, hits_jit; static struct { u32 pc, n; } hot[256]; u32 jit_block_at(u32 pc);
 static void sample(irq_t c, irq_context_t *x, void *a) { timer_clear(TMU1); u32 pc = (x->pc & 0x1FFFFFFF) - 0x0C010000; hits_all++; if (jit_is_code(x->pc)) { hits_jit++; u32 p = jit_block_at(x->pc), h = (p >> 2 ^ p >> 10) & 255; for (int i = 0; i < 16; i++, h = (h + 1) & 255) if (hot[h].pc == p || !hot[h].n) { hot[h].pc = p; hot[h].n++; break; } } else if (pc < 0x100000) hits[pc >> 4]++; }
 static void profile(void) {
-	if (pictures == PROFILE - PROFILE_N) { hits = calloc(0x10000, 2); if (!hits) { printf("PROF no memory\n"); return; } irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
-	if (pictures != PROFILE || !hits) return;
+	static int state; static u64 begin; if (!begin) begin = now_us(); u32 t = (now_us() - begin) / 1000000;
+	if (!state && t >= PROFILE - PROFILE_N) { state = 1; hits = calloc(0x10000, 2); if (!hits) { printf("PROF no memory\n"); return; } irq_set_handler(EXC_TMU1_TUNI1, sample, NULL); timer_prime(TMU1, 4000, 1); timer_start(TMU1); }
+	if (state != 1 || t < PROFILE || !hits) return; state = 2;
 	timer_stop(TMU1); printf("PROF all %lu jit %lu\n", (unsigned long)hits_all, (unsigned long)hits_jit); for (int i = 0; i < 0x10000; i++) if (hits[i]) printf("PROF %08x %d\n", 0x8C010000 + i * 16, hits[i]);
 	for (int k = 0; k < 16; k++) { int m = 0; for (int i = 0; i < 256; i++) if (hot[i].n > hot[m].n) m = i; if (!hot[m].n) break; printf("PROF block %08lx %lu:", (unsigned long)hot[m].pc, (unsigned long)hot[m].n); for (int i = 0; i < 24 && hot[m].pc; i++) printf(" %08lx", (unsigned long)M32(hot[m].pc + i * 4)); printf("\n"); hot[m].n = 0; } printf("PROF end\n");
 }

@@ -473,25 +473,51 @@ static void weights(float t, float *w, float *d, int spline, int seg, int segs, 
 	for (int p = 1; p < 4; p++) for (int i = 0; i <= p; i++) { float v = 0; if (i > 0) { float a = k[3 - p + i], b = k[3 + i]; if (b > a) v += (x - a) / (b - a) * n[p - 1][i - 1]; } if (i < p) { float a = k[4 - p + i], b = k[4 + i]; if (b > a) v += (b - x) / (b - a) * n[p - 1][i]; } n[p][i] = v; }
 	for (int i = 0; i < 4; i++) { w[i] = n[3][i]; float a = i > 0 ? n[2][i - 1] : 0, b = i < 3 ? n[2][i] : 0, ka = k[3 + i] - k[i], kb = k[4 + i] - k[1 + i]; d[i] = 3 * ((ka > 0 ? a / ka : 0) - (kb > 0 ? b / kb : 0)); }
 }
+#ifdef DREAMCAST
+#define FINEST 8
+#else
+#define FINEST 32
+#endif
+typedef struct { float p[3], d[3], n[3], t[2], c[4]; } Sum;  /* d: the way it goes in the direction of v */
+typedef struct { float w[4], d[4]; } Wt;
+static int outside(const float *p) {                /* beyond which edges of the picture */
+	float x = clip_m[0][0] * p[0] + clip_m[1][0] * p[1] + clip_m[2][0] * p[2] + clip_m[3][0], y = clip_m[0][1] * p[0] + clip_m[1][1] * p[1] + clip_m[2][1] * p[2] + clip_m[3][1], w = clip_m[0][3] * p[0] + clip_m[1][3] * p[1] + clip_m[2][3] * p[2] + clip_m[3][3];
+	return (x < -w) | (x > w) << 1 | (y < -w) << 2 | (y > w) << 3 | (w < 0) << 4;
+}
 static void surface(u32 v, int spline) {
-	int nu = v & 255, nv = v >> 8 & 255, du = VAL(0x36) & 127, dv = VAL(0x36) >> 8 & 127; if (!du) du = 1; if (!dv) dv = 1; if (du > 32) du = 32; if (dv > 32) dv = 32; form_set(VAL(0x12)); if (!vf.p || nu < 4 || nv < 4 || nu * nv > 4096 || !good(st.vaddr)) return;
-	target_ready(); int su = spline ? nu - 3 : (nu - 1) / 3, sv = spline ? nv - 3 : (nv - 1) / 3; Raw *c = malloc(nu * nv * sizeof *c); Vtx *o = c ? malloc((su * du + 1) * 2 * sizeof *o) : NULL; if (!o || !look_set(4)) { free(c); free(o); return; } scene.any = 1;
-	for (int i = 0; i < nu * nv; i++) raw_get(&c[i], index_at(i));
+	int nu = v & 255, nv = v >> 8 & 255, du = VAL(0x36) & 127, dv = VAL(0x36) >> 8 & 127; if (!du) du = 1; if (!dv) dv = 1; if (du > FINEST) du = FINEST; if (dv > FINEST) dv = FINEST; form_set(VAL(0x12)); if (!vf.p || nu < 4 || nv < 4 || nu * nv > 4096 || !good(st.vaddr)) return;
+	target_ready(); int su = spline ? nu - 3 : (nu - 1) / 3, sv = spline ? nv - 3 : (nv - 1) / 3, w = su * du + 1, all = nu * nv, step = spline ? 1 : 3; if (!look_set(4)) return;
+	u8 *room = malloc(all * (sizeof(Raw) + 1) + w * (2 * sizeof(Vtx) + sizeof(Wt)) + nu * sizeof(Sum) + su + 64); if (!room) return; scene.any = 1;
+	Raw *c = (Raw *)room; Vtx *o = (Vtx *)(c + all); Wt *wu = (Wt *)(o + 2 * w); Sum *sum = (Sum *)(wu + w); u8 *out = (u8 *)(sum + nu), *seen = out + all; int normal = !vf.n && (how.lte || (how.tme && (how.map == 2 || (how.map == 1 && how.src >= 2)))), colour = vf.c;
+	for (int i = 0; i < all; i++) { raw_get(&c[i], index_at(i)); out[i] = outside(c[i].p); }
+	for (int x = 0; x < w; x++) { int px = x / du; if (px >= su) px = su - 1; weights((float)(x - px * du) / du, wu[x].w, wu[x].d, spline, px, su, v >> 16 & 3); }
 #ifdef DREAMCAST
 	mat_load((matrix_t *)clip_m);
 #endif
-	int w = su * du + 1;
-	for (int y = 0; y <= sv * dv; y++) {
-		int py = y / dv; if (py >= sv) py = sv - 1; float wv[4], dw[4]; weights((float)(y - py * dv) / dv, wv, dw, spline, py, sv, v >> 18 & 3); int by = spline ? py : py * 3;
-		for (int x = 0; x < w; x++) {
-			int px = x / du; if (px >= su) px = su - 1; float wu[4], du_[4]; weights((float)(x - px * du) / du, wu, du_, spline, px, su, v >> 16 & 3); int bx = spline ? px : px * 3; Raw r; memset(&r, 0, sizeof r); float col[4] = { 0 }, tu[3] = { 0 }, tv_[3] = { 0 };
-			for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { const Raw *q = &c[(by + j) * nu + bx + i]; float k = wu[i] * wv[j], a = du_[i] * wv[j], b = wu[i] * dw[j]; for (int m = 0; m < 3; m++) { r.p[m] += q->p[m] * k; r.n[m] += q->n[m] * k; tu[m] += q->p[m] * a; tv_[m] += q->p[m] * b; } r.t[0] += q->t[0] * k; r.t[1] += q->t[1] * k; for (int m = 0; m < 4; m++) col[m] += (q->c >> m * 8 & 255) * k; }
-			for (int m = 0; m < 4; m++) r.c |= (u32)(col[m] < 0 ? 0 : col[m] > 255 ? 255 : col[m]) << m * 8; if (!vf.t) { r.t[0] = (float)x / du; r.t[1] = (float)y / dv; } if (!vf.n) { r.n[0] = tu[1] * tv_[2] - tu[2] * tv_[1]; r.n[1] = tu[2] * tv_[0] - tu[0] * tv_[2]; r.n[2] = tu[0] * tv_[1] - tu[1] * tv_[0]; unit(r.n); }
-			transform(&o[(y & 1) * w + x], &r);
+	for (int py = 0; py < sv; py++) {
+		int by = py * step, any = 0; for (int px = 0; px < su; px++) { int a = 31; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) a &= out[(by + j) * nu + px * step + i]; seen[px] = !a; any |= !a; }
+		if (any) for (int k = 0; k <= dv; k++) {
+			float wv[4], dw[4]; weights((float)k / dv, wv, dw, spline, py, sv, v >> 18 & 3); int y = py * dv + k;
+			for (int i = 0; i < nu; i++) { Sum *t = &sum[i]; memset(t, 0, sizeof *t); for (int j = 0; j < 4; j++) { const Raw *q = &c[(by + j) * nu + i]; float f = wv[j], g = dw[j]; for (int m = 0; m < 3; m++) { t->p[m] += q->p[m] * f; t->d[m] += q->p[m] * g; t->n[m] += q->n[m] * f; } t->t[0] += q->t[0] * f; t->t[1] += q->t[1] * f; if (colour) for (int m = 0; m < 4; m++) t->c[m] += (q->c >> m * 8 & 255) * f; } }
+			for (int x = 0; x < w; x++) {
+				int px = x / du; if (px >= su) px = su - 1; if (!seen[px] && !(px && x == px * du && seen[px - 1])) continue;
+				const Sum *t = &sum[px * step]; const float *a = wu[x].w, *b = wu[x].d; Raw r;
+#define MIX(f) (a[0] * t[0].f + a[1] * t[1].f + a[2] * t[2].f + a[3] * t[3].f)
+#define WAY(f) (b[0] * t[0].f + b[1] * t[1].f + b[2] * t[2].f + b[3] * t[3].f)
+				r.p[0] = MIX(p[0]); r.p[1] = MIX(p[1]); r.p[2] = MIX(p[2]);
+				if (colour) { float q[4] = { MIX(c[0]), MIX(c[1]), MIX(c[2]), MIX(c[3]) }; r.c = 0; for (int m = 0; m < 4; m++) r.c |= (u32)(q[m] < 0 ? 0 : q[m] > 255 ? 255 : q[m]) << m * 8; } else r.c = c[0].c;
+				if (vf.t) { r.t[0] = MIX(t[0]); r.t[1] = MIX(t[1]); } else { r.t[0] = (float)x / du; r.t[1] = (float)y / dv; }
+				if (normal) { float e[3] = { WAY(p[0]), WAY(p[1]), WAY(p[2]) }, f[3] = { MIX(d[0]), MIX(d[1]), MIX(d[2]) }; r.n[0] = e[1] * f[2] - e[2] * f[1]; r.n[1] = e[2] * f[0] - e[0] * f[2]; r.n[2] = e[0] * f[1] - e[1] * f[0]; unit(r.n); } else { r.n[0] = MIX(n[0]); r.n[1] = MIX(n[1]); r.n[2] = MIX(n[2]); }
+				transform(&o[(k & 1) * w + x], &r);
+			}
+			if (k) for (int px = 0; px < su; ) {
+				if (!seen[px]) { px++; continue; } int e = px; while (e < su && seen[e]) e++;
+				for (int x = px * du; x < e * du; ) { int n = 0; for (; x + n <= e * du && n < MOST / 2; n++) { tv[n * 2] = o[(~k & 1) * w + x + n]; tv[n * 2 + 1] = o[(k & 1) * w + x + n]; } emit(4, n * 2); x += n - 1; }
+				px = e;
+			}
 		}
-		if (y) for (int x = 0; x < w - 1; ) { int n = 0; for (; x + n < w && n < MOST / 2; n++) { tv[n * 2] = o[((y - 1) & 1) * w + x + n]; tv[n * 2 + 1] = o[(y & 1) * w + x + n]; } emit(4, n * 2); x += n - 1; }
 	}
-	free(c); free(o);
+	free(room);
 }
 /* copies pictures. Onto the one that is being made it is a polygon with the other as its texture */
 static void transfer(int wide) {

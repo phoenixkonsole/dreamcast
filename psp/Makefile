@@ -3,7 +3,7 @@
 #   source $KOS_BASE/environ.sh && make -C psp      build/psp/psp.elf
 #   make -C psp creator                             program and boot sector for tools/gdicreator
 #   make -C psp/tests                               the version for the PC, and the tests of the recompiler
-# For tests: KEYS="60:start 300:cross" presses buttons by the picture, STATS=1 prints what a second costs, PROFILE=n where the time goes, INTERPRETER=1
+# For tests: KEYS="60:start 300:cross" presses buttons by the picture, STATS=1 prints what a second costs, PROFILE=n where it goes in the seconds before n, INTERPRETER=1
 OUT  := ../build/psp
 OBJ  := $(OUT)/dc$(NAME)
 DEFS := $(if $(STATS),-DSTATS=$(STATS)) $(if $(PROFILE),-DPROFILE=$(PROFILE)) $(if $(KEYS),'-DKEYS="$(KEYS)"') $(if $(INTERPRETER),-DINTERPRETER) $(EXTRA)
