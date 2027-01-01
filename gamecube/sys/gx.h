@@ -4,7 +4,9 @@
 #include "gc.h"
 #include "draw.h"
 #define FIFO_SIZE 65536
-extern u32 fifo[FIFO_SIZE / 4 + 16]; extern u32 fifo_n;   /* what the program has sent, in the order of the memory; bytes */
+extern u32 fifo[FIFO_SIZE / 4 + 16], fifo_state[2];     /* what the program has sent, in the order of the memory; bytes */
+#define fifo_n fifo_state[0]
+#define fifo_most fifo_state[1]                     /* 0 while the processor does not send to it: for jit_asm.S */
 void gx_reset(void);
 void gx_run(void);                                  /* works off the fifo */
 void gx_list(u32 at, u32 n);                        /* a list of commands in memory */

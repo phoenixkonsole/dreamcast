@@ -9,7 +9,7 @@
 #include <math.h>
 #include <string.h>
 #include "gx.h"
-u32 fifo[FIFO_SIZE / 4 + 16] __attribute__((aligned(32))); u32 fifo_n, gx_picture, gx_xfb[4];
+u32 fifo[FIFO_SIZE / 4 + 16] __attribute__((aligned(32))); u32 fifo_state[2], gx_picture, gx_xfb[4];
 static u32 bp[256], cp[256], xr[0x60]; static float xf[0x680]; static u32 bp_mask = 0xFFFFFF;
 static u32 tev_reg[4][2], tev_k[4][2]; static u32 tlut_at[1024];
 #define XFU(i) (((u32 *)xf)[i])

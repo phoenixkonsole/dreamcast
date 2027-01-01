@@ -21,7 +21,7 @@
 #include "jit.h"
 _Static_assert(offsetof(Cpu, f) == C_F && offsetof(Cpu, p1) == C_P1 && offsetof(Cpu, cr) == G_BASE && offsetof(Cpu, lr) == G_BASE + G_LR && offsetof(Cpu, single) == G_BASE + G_SINGLE && offsetof(Cpu, msr) == G_BASE + G_MSR && offsetof(Cpu, pc) == G_BASE + G_PC && offsetof(Cpu, left) == G_BASE + G_LEFT, "jit.h");
 void jit_enter(const void *code); void jit_flush_icache(void *at, u32 n); void *jit_code_space(u32 n);
-extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_fit1[], jit_native[];
+extern u8 jit_leave[], jit_unlinked[], jit_jump[], jit_back[], jit_interp[], jit_retag[], jit_step1[], jit_msr[], jit_get[], jit_put1[], jit_put2[], jit_put4[], jit_line[], jit_fifo4[], jit_fifo2[], jit_fifo1[], jit_divs[], jit_divu[], jit_clz[], jit_mfcr[], jit_sraw[], jit_fit1[], jit_native[];
 typedef struct { u32 pc; const void *code; } Place;
 static Place tables[2][1 << J_HASH] __attribute__((aligned(32))); Place *jit_table = tables[0];        /* without and with the FPU */
 #ifndef CODE_SIZE
@@ -41,7 +41,7 @@ typedef struct { u32 w : 21, n : 11; } Part;
 typedef struct { u32 pc; u16 at; } __attribute__((packed)) Where;
 typedef struct { u32 *site; u32 ks, ts, kp, tp; u16 next; } Link;
 static Block *blocks; static int nblocks; static Link *links; static int nlinks; static u16 heads[4096];
-static u16 *code_base, *code_end, *o; static int all_void; static u8 line_has[RAM_SIZE >> 8]; static u8 slow_at[8192];
+static u16 *code_base, *code_end, *o; static int all_void; static u8 line_has[RAM_SIZE >> 8]; static u16 slow_at[8192 + 8];     /* place >> 15 << 2 | what it is */
 struct JitStats jit_stats; u32 jit_steps[2048];
 #define HEAD(pc) (((pc) >> 2 ^ (pc) >> 14) & 4095)
 static Part *part_of(const Block *b) { return (Part *)(((uintptr_t)(b->code + b->size) + 3) & ~(uintptr_t)3); }
@@ -161,7 +161,8 @@ static void about(u32 op, Info *i) {
 		case 246: case 278: case 758: case 598: case 854: case 306: case 566: case 370: return;
 		case 54: case 86: case 470: case 982: case 1014: i->r = a0 | rb; i->is = F_LINE; return;
 		case 4: i->kind = K_END; return;
-		case 144: i->r = ~0ull; i->w = 0; for (int k = 0; k < 8; k++) if (op >> (12 + k) & 1) i->w |= CRB(7 - k); i->kind = K_STEP; return;
+		case 19: i->r = ALL_CR; i->w = rd; return;
+		case 144: i->r = rd; for (int k = 0; k < 8; k++) if (op >> (12 + k) & 1) i->w |= CRB(7 - k); return;
 		default: i->kind = K_STEP; i->r = ~0ull; return;
 		}
 		if (op & 1) i->w |= CRB(0); return;
@@ -503,9 +504,9 @@ int jit_looks;
 #endif
 #define AT(size) do { if (jit_looks && (size) > 1) { TSTI0((size) - 1); BT(0); E(TEST_OP); } here(); } while (0)
 #define AT1() do { if (jit_looks) { t0(); MOV(1, 0); } AT(4); } while (0)
-#define SLOT(pc) slow_at[((pc) >> 2 ^ (pc) >> 15) & 8191]
+static u16 *slow_slot(u32 pc) { u16 *s = &slow_at[pc >> 2 & 8191]; u32 t = (pc & 0x1FFFFFF) >> 15; int i = 0; while (i < 7 && s[i] && s[i] >> 2 != (int)t) i++; if (s[i] >> 2 != (int)t) s[i] = t << 2; return &s[i]; }
 enum { AT_SLOW = 1, AT_FIFO = 2 };
-static int slow_kind(u32 pc) { u32 b = pc >> 2 ^ pc >> 15; (void)b; return SLOT(pc); }
+static int slow_kind(u32 pc) { const u16 *s = &slow_at[pc >> 2 & 8191]; for (int i = 0; i < 8 && s[i]; i++) if (s[i] >> 2 == (int)((pc & 0x1FFFFFF) >> 15)) return s[i] & 3; return 0; }
 static int base_const(int a, int b, s32 d, u32 *v) { if (a && !is_const(a)) return 0; if (b >= 0 && !is_const(b)) return 0; *v = (a ? q.val[a] : 0) + (b >= 0 ? q.val[b] : (u32)d); return 1; }
 static void ea(int a, int b, s32 d) {               /* r0 = the address */
 	u32 v; if (base_const(a, b, d, &v)) { constant(v, 0); return; }
@@ -744,10 +745,16 @@ static void op31(u32 op, int d, int a, int b) {
 	case 954: y = use(d, 2); h = def(a, 2); EXTSB(y, h); done(a, h); rc(a); return;
 	case 922: y = use(d, 2); h = def(a, 2); EXTSW(y, h); done(a, h); rc(a); return;
 	case 26: copy_to(d, 0); call(jit_clz); done(a, 0); rc(a); return;
+	case 19: call(jit_mfcr); done(d, 0); return;
+	case 144: {
+		int n = 0; for (int i = 0; i < 8; i++) n += op >> (19 - i) & 1; y = use(d, n > 1 ? 1 : 0); if (n > 1 && y != 1) { MOV(y, t1()); y = 1; }
+		for (int i = 7, at = 0; i >= 0; i--) if (op >> (19 - i) & 1) { int k = 28 - i * 4 - at; if (n > 1) { if (k) { shr(1, k); at += k; } MOV(1, t0()); } else { if (y) MOV(y, t0()); z0 = -1; if (k) shr(0, k); } ANDI0(15); GSTB(G_CR + i); z0 = -1; }
+		if (n > 1) z1 = -1; if (cmp.kind && op >> (19 - cmp.field) & 1) no_compare(); return;
+	}
 	case 24: case 536:
 		copy_to(b, 0); ANDI0(63); y = use(d, 2); t1(); MOV(y, 1); if (x == 24) { MOV(0, 2); SHLD(2, 1); } else { NEG(0, 2); SHLD(2, 1); } TSTI0(32); BT(0); MOVI(0, 1); done(a, 1); rc(a); return;
 	case 792:
-		if (ins[now_at].calive) { step(ins[now_at].pc); return; }
+		if (ins[now_at].calive) { copy_to(b, 1); copy_to(d, 0); call(jit_sraw); done(a, 0); rc(a); return; }
 		copy_to(b, 0); ANDI0(63); y = use(d, 2); t1(); MOV(y, 1); TSTI0(32); NEG(0, 2); BT(0); MOVI(-31, 2); SHAD(2, 1); done(a, 1); rc(a); return;       /* a distance of 0 goes to the left by 0 */
 	case 824: {
 		int n = b; y = use(d, 1);
@@ -922,7 +929,7 @@ static void new_state(u32 v) {                      /* mtmsr. Mostly it only all
 #include <stdio.h>
 static u32 only_show;
 #endif
-static int room_for(int i) { const Info *x = &ins[i].i; int c = ins[i].op >> 26; return x->kind == K_STEP ? 110 : c == 46 || c == 47 ? 14 + 3 * (32 - D(ins[i].op)) : c == 56 || c == 60 || c == 57 || c == 61 || c == 4 ? 90 : x->kind == K_COND && target_of(ins[i].op, ins[i].pc) == start_pc ? 120 : x->is & F_FPU ? 60 : 44; }
+static int room_for(int i) { const Info *x = &ins[i].i; int c = ins[i].op >> 26; return x->kind == K_STEP || (c == 31 && X10(ins[i].op) == 144) ? 110 : c == 46 || c == 47 ? 14 + 3 * (32 - D(ins[i].op)) : c == 56 || c == 60 || c == 57 || c == 61 || c == 4 ? 90 : x->kind == K_COND && target_of(ins[i].op, ins[i].pc) == start_pc ? 120 : x->is & F_FPU ? 60 : 44; }
 static int translate_(u32 pc, int most, int loops) {
 	int fpu = cpu.msr >> 13 & 1, end = scan(pc, most, fpu); long_way = !loops; if (!nins) return 0;
 	find_places(); look_back(end); memset(&q, 0, sizeof q); q.cycles = 0; nlit = nouts = nwheres = 0; z0 = z1 = -1; double_on = 0; cmp.kind = M_NONE; idle = 0;
@@ -1066,7 +1073,7 @@ void jit_fault(Frame *f) {
 	/* whose instruction was it? It is made again, with a call */
 	const u16 *c = (const u16 *)(uintptr_t)at; int lo = 1, hi = nblocks - 1; while (lo < hi) { int k = (lo + hi + 1) / 2; if (blocks[k].code <= c) lo = k; else hi = k - 1; }
 	Block *b = &blocks[lo]; if (lo >= nblocks || c >= b->code + b->size) return; const Where *w = where_of(b); int k = 0; while (k < b->n && b->code + w[k].at != c) k++; if (k == b->n) return;
-	SLOT(w[k].pc) |= st && PHYS(g) >> 12 == 0x0C008 ? AT_FIFO : AT_SLOW; void_(lo);
+	*slow_slot(w[k].pc) |= st && PHYS(g) >> 12 == 0x0C008 ? AT_FIFO : AT_SLOW; void_(lo);
 }
 int jit_in_code(u32 pc) { return pc >= (u32)(uintptr_t)code_base && pc < (u32)(uintptr_t)o; }
 

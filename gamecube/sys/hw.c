@@ -207,7 +207,7 @@ static void io_half_write(u32 a, u32 v) {
 	switch (a >> 10) {
 	case 0:
 		if (a >= 128) return; gx_run(); cr[a >> 1] = v;
-		if (a == 2) { int l = v >> 4 & 1; if (l && !cp_linked) cp_work(); cp_linked = l; cp_work(); } else if (a >= 0x34 && a < 0x38) cp_work();
+		if (a == 2) { int l = v >> 4 & 1; if (l && !cp_linked) cp_work(); cp_linked = l; fifo_most = l ? FIFO_SIZE - 64 : 0; cp_work(); } else if (a >= 0x34 && a < 0x38) cp_work();
 		return;
 	case 4:
 		if (a >= 0x1020) return;
@@ -310,7 +310,7 @@ static void low(u32 a, u32 v) { RAM32(a) = v; }
 static u32 be(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 void gc_start(void) {                               /* what the start program of the console leaves behind */
 	memset(event, 0xFF, sizeof event); memset(&pi, 0, sizeof pi); memset(vr, 0, sizeof vr); memset(&di, 0, sizeof di); memset(&si, 0, sizeof si); memset(exi, 0, sizeof exi); memset(&ds, 0, sizeof ds); memset(&ai, 0, sizeof ai);
-	now = 0; slice = 0; field_at = 0; line_done = 0; cp_linked = 1; cpu_reset(0x80003100); dsp_reset(); gx_reset();
+	now = 0; slice = 0; field_at = 0; line_done = 0; cp_linked = 1; fifo_most = FIFO_SIZE - 64; cpu_reset(0x80003100); dsp_reset(); gx_reset();
 	low(0x20, 0x0D15EA5E); low(0x24, 1); low(0x28, RAM_SIZE); low(0x2C, 3); low(0xC8, 0); low(0xCC, 0); low(0xD0, ARAM_SIZE); low(0xF0, RAM_SIZE); low(0xF8, 162000000); low(0xFC, CLOCK);
 	low(0x38, 0x817FE8C0); low(0x3C, 0); low(0x34, 0x817FE8C0); low(0x3138, 0);
 	vr[0] = 0x0F06; vr[1] = 0; vr[24] = 0x1107; vr[25] = 0x1AE; vr[26] = 0x1001; vr[27] = 1; vr[36] = 0x2850; cpu.gqr[0] = 0; cpu.r[1] = 0x816FFFF0;

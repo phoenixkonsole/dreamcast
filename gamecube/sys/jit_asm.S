@@ -16,7 +16,7 @@
 	.text
 	.align 5
 	.globl S(jit_enter), S(jit_leave), S(jit_unlinked), S(jit_jump), S(jit_back), S(jit_interp), S(jit_retag), S(jit_step1), S(jit_msr)
-	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_fit1), S(jit_fault_entry), S(jit_native)
+	.globl S(jit_get), S(jit_put), S(jit_put1), S(jit_put2), S(jit_put4), S(jit_line), S(jit_fifo4), S(jit_fifo2), S(jit_fifo1), S(jit_divs), S(jit_divu), S(jit_clz), S(jit_mfcr), S(jit_sraw), S(jit_fit1), S(jit_fault_entry), S(jit_native)
 
 S(jit_enter):               /* r4: code */
 	mov.l r8,@-r15
@@ -261,7 +261,52 @@ c_gen:	.long S(tex_gen)
 /* To the graphics chip: r0, 4, 2 or 1 bytes. The words in the buffer are in our order, so a word in an odd place is put together
  * of two. r1, r2 change */
 	.align 2
-S(jit_fifo4):
+S(jit_fifo4):              /* the usual case: linked, not full, a place for a whole word */
+	mov.l f_state,r1
+	mov.l @r1,r2
+	add #4,r2
+	mov.l @(4,r1),r1        /* 0 if it is not linked */
+	cmp/ge r1,r2
+	bt 7f
+	mov.l f_state,r1
+	mov.l r2,@r1
+	mov.l f_four,r1
+	add r2,r1
+	shlr r2
+	bt 5f
+	shlr r2
+	bt 6f
+	rts
+	mov.l r0,@r1
+6:	add #4,r1               /* two bytes of the word are there: r1 was at n */
+	mov.w r0,@r1
+	shlr16 r0
+	add #-6,r1
+	rts
+	mov.w r0,@r1
+5:	shlr r2
+	bt 4f
+	add #6,r1               /* one: 2, 1, 0 and 7 */
+	mov.b r0,@r1
+	shlr8 r0
+	add #-7,r1
+	mov.w r0,@r1
+	shlr16 r0
+	rts
+	mov.b r0,@(2,r1)
+4:	add #2,r1               /* three: 0 and 7, 6, 5 */
+	mov.b r0,@r1
+	shlr8 r0
+	add #1,r1
+	mov.w r0,@r1
+	shlr16 r0
+	add #-6,r1
+	rts
+	mov.b r0,@r1
+	.align 2
+f_state: .long S(fifo_state)
+f_four:	.long S(fifo)-4
+7:
 	mov.l c_linked,r1
 	mov.l @r1,r1
 	tst r1,r1
@@ -327,10 +372,43 @@ c_write: .long S(mem_write)
 c_line:	.long S(jit_line_c)
 c_run:	.long S(gx_run)
 c_linked: .long S(cp_linked)
-c_fifo_n: .long S(fifo_n)
+c_fifo_n: .long S(fifo_state)
 c_fifo:	.long S(fifo)
 c_most:	.long 65536-64
 S(jit_fifo2):
+	mov.l g_state,r1
+	mov.l @r1,r2
+	add #2,r2
+	mov.l @(4,r1),r1
+	cmp/ge r1,r2
+	bt 7f
+	mov.l g_state,r1
+	mov.l r2,@r1
+	mov.l g_fifo,r1
+	add r2,r1
+	shlr r2
+	bt 6f
+	shlr r2
+	bt 5f                   /* the upper half comes first, which is at + 2 */
+	add #-4,r1
+5:	rts
+	mov.w r0,@r1
+6:	shlr r2
+	bt 4f
+	mov.b r0,@(2,r1)        /* three bytes are there: 0 and 7 */
+	shlr8 r0
+	add #-5,r1
+	rts
+	mov.b r0,@r1
+4:	add #-2,r1              /* one: 2, 1 */
+	mov.b r0,@r1
+	shlr8 r0
+	rts
+	mov.b r0,@(1,r1)
+	.align 2
+g_state: .long S(fifo_state)
+g_fifo:	.long S(fifo)
+7:
 	mov.l d_linked,r1
 	mov.l @r1,r1
 	tst r1,r1
@@ -379,6 +457,27 @@ S(jit_fifo2):
 	bra S(jit_put)
 	mov #2,r2
 S(jit_fifo1):
+	mov.l h_state,r1
+	mov.l @r1,r2
+	add #1,r2
+	mov.l @(4,r1),r1
+	cmp/ge r1,r2
+	bt 7f
+	mov.l h_state,r1
+	mov.l r2,@r1
+	add #-1,r2
+	lds r0,fpul
+	mov #3,r0
+	xor r0,r2
+	mov.l h_fifo,r1
+	add r2,r1
+	sts fpul,r0
+	rts
+	mov.b r0,@r1
+	.align 2
+h_state: .long S(fifo_state)
+h_fifo:	.long S(fifo)
+7:
 	mov.l d_linked,r1
 	mov.l @r1,r1
 	tst r1,r1
@@ -402,7 +501,7 @@ S(jit_fifo1):
 	mov #1,r2
 	.align 2
 d_linked: .long S(cp_linked)
-d_fifo_n: .long S(fifo_n)
+d_fifo_n: .long S(fifo_state)
 d_fifo:	.long S(fifo)
 d_port:	.long 0xCC008000
 d_most:	.long 65536-64
@@ -466,6 +565,71 @@ S(jit_divu):
 	mov #0,r0
 /* r0 = zeros before the first one of r0 */
 	.align 2
+/* r0 = the condition register: eight bytes become the eight digits of a number */
+S(jit_mfcr):
+	mov.l m_digits,r2
+	mov.l G_OF(G_CR),r0
+	swap.b r0,r0
+	swap.w r0,r0
+	swap.b r0,r0            /* 0a0b0c0d */
+	mov r0,r1
+	shlr2 r1
+	shlr2 r1
+	or r1,r0
+	and r2,r0               /* 00ab00cd */
+	mov r0,r1
+	shlr8 r1
+	or r0,r1                /* ..abcd in the lower half */
+	shll16 r1
+	mov.l r1,@-r15
+	mov.l G_OF(G_CR+4),r0
+	swap.b r0,r0
+	swap.w r0,r0
+	swap.b r0,r0
+	mov r0,r1
+	shlr2 r1
+	shlr2 r1
+	or r1,r0
+	and r2,r0
+	mov r0,r1
+	shlr8 r1
+	or r1,r0
+	extu.w r0,r0
+	mov.l @r15+,r1
+	rts
+	or r1,r0
+	.align 2
+m_digits: .long 0x00FF00FF
+/* r0 = r0 >> r1 with the sign, and the carry: was it negative and lost something? */
+S(jit_sraw):
+	mov r0,r2
+	mov #63,r0
+	and r0,r1
+	mov #31,r0
+	cmp/gt r0,r1
+	bf 1f
+	shll r2
+	subc r2,r2
+	mov r2,r0
+	and #1,r0
+	mov.l r0,G_OF(G_CA)
+	rts
+	mov r2,r0
+1:	neg r1,r1
+	mov r2,r0
+	shad r1,r0
+	mov.l r0,@-r15
+	neg r1,r1
+	shad r1,r0
+	cmp/eq r2,r0
+	movt r0
+	xor #1,r0
+	shll r2
+	subc r2,r2
+	and r2,r0
+	mov.l r0,G_OF(G_CA)
+	rts
+	mov.l @r15+,r0
 S(jit_clz):
 	tst r0,r0
 	bt 4f
