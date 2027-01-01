@@ -46,6 +46,7 @@ Für alles davon baut der [Creator](tools/gdicreator/README.md) die Disc. Demos 
 | [SPALTZEIT](spaltzeit/README.md) | eigener Shooter mit Zeitreise ([Vorlagen](spaltzeit/CREDITS.md)) |
 | [Sega Saturn](saturn/README.md) | Emulator ohne BIOS für dein eigenes Disc-Image, mit Recompiler und Spielständen; schwere Szenen laufen langsamer |
 | [Neo Geo](neogeo/README.md) | Emulator ohne BIOS für Discs des Neo Geo CD und für Module (AES/MVS), mit Recompiler; mehrere Spiele auf einer Disc, Disc-Wechsel |
+| [PC Engine CD](pcecd/README.md) | Emulator für CDs und HuCards der PC Engine, ohne BIOS und System Card, mit Recompiler, CD-Wechsel und Spielständen; beliebig viele Spiele auf einer Disc |
 | [Nintendon't](nintendont/README.md) | Emulator für Homebrew des N64, ohne BIOS, mit Recompiler; beliebig viele ROMs auf einer Disc |
 | [Browser](docs/BROWSER.md) | NetSurf mit JavaScript, YouTube und Werbeblocker |
 | [QRX OS One](qrxos/README.md) | Desktop für Programme von Windows, Amiga und Linux |
