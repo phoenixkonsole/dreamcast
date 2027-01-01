@@ -20,7 +20,7 @@ import struct
 import numpy as np
 from PIL import Image
 from rk import tex
-from rk.mesh import strips
+from .rows import rows
 
 SOLID, HOLES, CLEAR, LIGHT, DARK = range(5)
 SOFT = 4
@@ -207,7 +207,7 @@ class Bank:
             t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
             if not len(t):
                 continue
-            row = np.array(strips(t), int) + count
+            row = np.array(rows(t), int) + count
             self.batches.append((pic, kind, self.ni, len(row), self._move(part.move), part.shine))
             c = np.zeros(len(v), [("p", "<i2", 3), ("c", "<u2"), ("uv", "<i2", 2)])
             c["p"], c["c"], c["uv"] = v["p"], v["c"], v["uv"]
