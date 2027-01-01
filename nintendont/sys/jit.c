@@ -529,6 +529,19 @@ void jit_swl(u32 at, u32 r) { int s = (at & 3) * 8; mem_write(at & ~3, s ? r >> 
 void jit_swr(u32 at, u32 r) { int s = 24 - (at & 3) * 8; mem_write(at & ~3, s ? r << s | (mem_read(at & ~3, 2) & ((1u << s) - 1)) : r, 2); }
 void jit_part8(u32 op) {                            /* ldl, ldr, sdl, sdr: registers are in memory with both halves */
 	int rt = op >> 16 & 31, c = op >> 26; u32 at = cpu.lo[op >> 21 & 31] + (s16)op, a = at & ~7; int s = (at & 7) * 8;
+	if ((a & 0xC0000000) == 0x80000000 && (a & 0x1FFFFFFF) < rdram_size) {      /* without 64 bits at once: the SH-4 has to call something to shift those */
+		u32 *m = &RAM32(a & 0x1FFFFFFF), from[2], *to; if (c < 40) { if (!rt) return; from[0] = m[0]; from[1] = m[1]; to = NULL; } else { from[0] = cpu.hi[rt]; from[1] = cpu.lo[rt]; to = m; }
+		u32 h = to ? to[0] : cpu.hi[rt], l = to ? to[1] : cpu.lo[rt];
+		if (c == 26 || c == 45) {                   /* to the left: the lower part stays */
+			if (c == 45) s = 56 - s;
+			if (s < 32) { h = s ? from[0] << s | from[1] >> (32 - s) : from[0]; l = from[1] << s | (l & ((1u << s) - 1)); } else { s -= 32; h = from[1] << s | (h & ((1u << s) - 1)); }
+		} else {
+			if (c == 27) s = 56 - s;
+			if (s < 32) { l = s ? from[1] >> s | from[0] << (32 - s) : from[1]; h = from[0] >> s | (h & ~(~0u >> s)); } else { s -= 32; l = from[0] >> s | (l & ~(~0u >> s)); }
+		}
+		if (to) { to[0] = h; to[1] = l; } else { cpu.hi[rt] = h; cpu.lo[rt] = l; }
+		return;
+	}
 	u64 m = (u64)mem_read(a, 2) << 32 | mem_read(a + 4, 2), v = (u64)cpu.hi[rt] << 32 | cpu.lo[rt];
 	if (c & 1) s = 56 - s;
 	switch (c) {
@@ -536,6 +549,18 @@ void jit_part8(u32 op) {                            /* ldl, ldr, sdl, sdr: regis
 	case 44: m = v >> s | (s ? m & ~(~0ull >> s) : 0); break; default: m = v << s | (s ? m & ((1ull << s) - 1) : 0);
 	}
 	if (c < 40) { if (rt) { cpu.lo[rt] = (u32)m; cpu.hi[rt] = (u32)(m >> 32); } } else { mem_write(a, (u32)(m >> 32), 2); mem_write(a + 4, (u32)m, 2); }
+}
+/* eight bytes at any address: what ldl and ldr, or sdl and sdr, do together */
+void jit_any8(u32 op) {
+	const int rt = op >> 16 & 31; const u32 at = cpu.lo[op >> 21 & 31] + (s16)op, a = at & ~3u; const int s = (at & 3) * 8, r = 32 - s;
+	const u32 p = (a & 0xC0000000) == 0x80000000 ? a & 0x1FFFFFFF : ~0u;
+	if (p < rdram_size && rdram_size - p >= 12) {
+		u32 *m = &RAM32(p);
+		if (op >> 26 == 26) { if (!rt) return; if (!s) { cpu.hi[rt] = m[0]; cpu.lo[rt] = m[1]; } else { const u32 v = m[1]; cpu.hi[rt] = m[0] << s | v >> r; cpu.lo[rt] = v << s | m[2] >> r; } return; }
+		const u32 h = cpu.hi[rt], l = cpu.lo[rt]; if (!s) { m[0] = h; m[1] = l; return; }
+		const u32 k = ~0u >> s; m[0] = (m[0] & ~k) | h >> s; m[1] = h << r | l >> s; m[2] = (m[2] & k) | l << r; return;
+	}
+	jit_part8(op); jit_part8(((op | 1u << 26) & ~0xFFFFu) | ((op + 7) & 0xFFFF));
 }
 void jit_whole8(u32 op) {                           /* ld, sd at a device */
 	int rt = op >> 16 & 31; u32 at = cpu.lo[op >> 21 & 31] + (s16)op;
@@ -563,6 +588,7 @@ void jit_mul8(u32 op) {                            /* dmult, dmultu, ddiv, ddivu
 	cpu.mlo = (u32)l; cpu.mlo_hi = (u32)(l >> 32); cpu.mhi = (u32)h; cpu.mhi_hi = (u32)(h >> 32);
 }
 static void q_abort(void) { t_reg = -1; out(0, 0, X_ABORT, -1); }
+static int pair8;                                /* this one and its other half */
 static void in_c(int i) {
 	u32 op = ins[i].op, rd = ins[i].r, wr = ins[i].w;
 	flush(); mac_store();
@@ -571,7 +597,7 @@ static void in_c(int i) {
 	int whole8 = op >> 26 == 55 || op >> 26 == 63, part8 = !use_tlb && (whole8 || op >> 26 == 26 || op >> 26 == 27 || op >> 26 == 44 || op >> 26 == 45);
 	int mul8 = !(op >> 26) && (op & 60) == 28;
 	int long8 = !(op >> 26) ? (op & 63) == 20 || (op & 63) == 22 || (op & 63) == 23 : op >> 26 == 17 && ((op >> 21 & 31) == 1 || (op >> 21 & 31) == 5);
-	if (long8) { constant(op, 4); call_c(jit_long8); part8 = 1; } else if (mul8) { constant(op, 4); call_c(jit_mul8); part8 = 1; } else if (part8) { constant(op, 4); call_c(whole8 ? (void *)jit_whole8 : (void *)jit_part8); } else { constant(ins[i].pc, 4); MOVI(ins[i].slot, 5); call_c(jit_one); }
+	if (long8) { constant(op, 4); call_c(jit_long8); part8 = 1; } else if (mul8) { constant(op, 4); call_c(jit_mul8); part8 = 1; } else if (part8) { constant(op, 4); call_c(whole8 ? (void *)jit_whole8 : pair8 ? (void *)jit_any8 : (void *)jit_part8); } else { constant(ins[i].pc, 4); MOVI(ins[i].slot, 5); call_c(jit_one); }
 	q.in &= saved_hosts() & ~wr; q.konst &= ~wr; q.fin &= saved_fhosts() & ~fwrites(op); q.mac = 0; t_reg = base_reg = -1; bases_gone(8);
 	int c = op >> 26, f = op & 63; q.wide &= ~wr;
 	if (!(c == 34 || c == 38 || c == 16 || c == 10 || c == 11 || c == 48 || c == 56 || (c == 17 && (op >> 21 & 31) != 1) || (c == 0 && (f < 8 || f == 42 || f == 43)))) q.wide |= wr;
@@ -792,15 +818,15 @@ static void store(int i, int rt, int rs, s32 imm, int size) {
  * instruction i follow, and is it all the same when the first one does everything? Returns it, or 0. Should the block be left between
  * them, then the second half is only done once more */
 static int other_half(int i) {
-	const u32 op = ins[i].op; const int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31, imm = (s16)op, load = c == 34;
+	const u32 op = ins[i].op; const int c = op >> 26, rs = op >> 21 & 31, rt = op >> 16 & 31, imm = (s16)op, load = c < 40, wide = c == 26 || c == 44, far = wide ? 15 : 11;
 	if (ins[i].slot || (load && (rs == rt || !rt))) return 0;
 	for (int k = i + 1; k < nins && k < i + 12; k++) {
 		const u32 p = ins[k].op; const int d = p >> 26, m = (s16)p; if (ins[k].k || ins[k].join || ins[k].slot) return 0;
-		if (d == c + 4 && !((p ^ op) >> 16 & 1023) && m == imm + 3) return k;
+		if (d == c + (wide ? 1 : 4) && !((p ^ op) >> 16 & 1023) && m == imm + (wide ? 7 : 3)) return k;
 		if (ins[k].w & (BIT(rs) | BIT(rt)) || (load && ins[k].r & BIT(rt)) || d == 16 || d == 47) return 0;
-		if (!is_access(p) || (load && (d < 40 || d == 49 || d == 53 || d == 55))) continue;
+		if ((!is_access(p) && d != 26 && d != 27 && d != 44 && d != 45) || (load && (d < 40 || d == 49 || d == 53 || d == 55))) continue;
 		/* somewhere else for sure? 8 bytes around it cover all kinds */
-		if ((int)(p >> 21 & 31) != rs || (m < imm + 11 && m > imm - 11)) return 0;
+		if ((int)(p >> 21 & 31) != rs || (m < imm + far && m > imm - far)) return 0;
 	}
 	return 0;
 }
@@ -1224,6 +1250,10 @@ static void translate_(int i) {
 	}
 	case 18: return;
 	}
+	if (!use_tlb) {
+		const int c = op >> 26; if ((c == 27 || c == 45) && ins[i].done) return;
+		if (c == 26 || c == 44) { const int k = other_half(i); if (k) { ins[k].done = 1; pair8 = 1; in_c(i); pair8 = 0; return; } }
+	}
 	in_c(i);
 }
 
@@ -1544,7 +1574,8 @@ static int waits(u32 pc) {
 		if (!is_code(pc + i * 4)) return 0;
 		u32 op = code_at(pc + i * 4); int c = op >> 26, k = kind_of(op); if (c == 2 || k == 3 || k == 4 || (c >= 16 && c < 20) || c >= 40) return 0;
 		loads += c >= 32; need |= reads(op) & ~set; set |= writes(op); if (need & set & ~1u) return 0;
-		if (k && c != 3) { s32 d = (s16)op + 1; if (d < -i) return 0; if (d == -i) { u32 slot = code_at(pc + i * 4 + 4); return loads && (jumps || wide_mode) && !(reads(slot) & writes(slot)) && slot >> 26 < 16; } jumps++; }
+		if (k && c != 3) { s32 d = (s16)op + 1; if (d < -i) return 0; if (d == -i) { u32 slot = code_at(pc + i * 4 + 4); if (c >= 20 && slot >> 26 == 35 && !(reads(slot) & (set | writes(slot)))) return 1;      /* asks in the slot of a likely jump */
+			return loads && (jumps || wide_mode) && !(reads(slot) & writes(slot)) && slot >> 26 < 16; } jumps++; }
 	}
 	return 0;
 }

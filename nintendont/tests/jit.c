@@ -37,10 +37,11 @@ static void product(void) {                         /* of 64 bits, in all ways: 
 	put(s << 21 | t << 16 | (28 + rnd(2))); if (rnd(4) == 0) put(rnd(2) ? dst() << 11 | 18 : 43u << 26 | base() << 21 | src() << 16 | rnd(16) * 4);
 	if (rnd(4)) put(dst() << 11 | 18); if (rnd(3) == 0) put(dst() << 11 | 16); if (rnd(4) == 0) put(src() << 21 | src() << 16 | (24 + rnd(2)));
 }
-static void pairs(void) {                           /* four bytes at any address, loaded or stored in two halves, one or two of them */
-	int b = base(), l = rnd(2), t = l ? dst() : src(), u = l ? dst() : src(), n = rnd(3), o = (int)rnd(400) - 200, p = rnd(5) ? o + 4 : o + (int)rnd(12) - 6; u32 x = (l ? 34u : 42u) << 26 | b << 21, y = x | 4u << 26;
-	put(x | t << 16 | (o & 0xFFFF)); if (n == 1) put(x | u << 16 | (p & 0xFFFF)); if (rnd(4) == 0) put((rnd(2) ? 35u : 43u) << 26 | base() << 21 | src() << 16 | rnd(16) * 4); else if (rnd(4) == 0) put(src() << 21 | src() << 16 | dst() << 11 | 33);
-	put(y | t << 16 | ((o + 3) & 0xFFFF)); if (n == 1) put(y | u << 16 | ((p + 3) & 0xFFFF)); if (n == 2) { put(x | u << 16 | (p & 0xFFFF)); put(y | u << 16 | ((p + 3) & 0xFFFF)); }
+static void pairs(void) {                           /* four or eight bytes at any address, loaded or stored in two halves, one or two of them */
+	int b = base(), l = rnd(2), t = l ? dst() : src(), u = l ? dst() : src(), n = rnd(3), o = (int)rnd(400) - 200, wide = !calls && rnd(2), far = wide ? 7 : 3, p = rnd(5) ? o + far + 1 : o + (int)rnd(4 * far) - 2 * far; u32 x = (wide ? l ? 26u : 44u : l ? 34u : 42u) << 26 | b << 21, y = wide ? x | 1u << 26 : x | 4u << 26;
+	static const u8 other[] = { 35, 43, 55, 63, 26, 27, 44, 45 };
+	put(x | t << 16 | (o & 0xFFFF)); if (n == 1) put(x | u << 16 | (p & 0xFFFF)); if (rnd(4) == 0) { int c = other[rnd(calls ? 2 : 8)];      /* upper halves are not kept over calls */ put((u32)c << 26 | base() << 21 | src() << 16 | rnd(16) * (c == 35 || c == 43 ? 4 : c > 50 ? 8 : 5)); } else if (rnd(4) == 0) put(src() << 21 | src() << 16 | dst() << 11 | 33);
+	put(y | t << 16 | ((o + far) & 0xFFFF)); if (n == 1) put(y | u << 16 | ((p + far) & 0xFFFF)); if (n == 2) { put(x | u << 16 | (p & 0xFFFF)); put(y | u << 16 | ((p + far) & 0xFFFF)); }
 }
 static void plain(void) {
 	if (rnd(24) == 0) { pairs(); return; }
