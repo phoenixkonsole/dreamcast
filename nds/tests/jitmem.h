@@ -2,10 +2,11 @@
 #ifndef MFD_CLOEXEC
 int memfd_create(const char *name, unsigned flags);
 #endif
+#include <sys/prctl.h>
 #include <sys/mman.h>
 #include <signal.h>
 #include <unistd.h>
-extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void);
+extern int jit_askew; extern u32 jit_fault_pc; int jit_is_code(u32 pc); extern u8 jit_fault_entry[]; int jit_start(void);
 extern struct JitStats { u32 blocks, bytes, flushes, faults, interp, again, voids, kills; } jit_stats;
 void jit_flush_icache(void *at, u32 n) { __builtin___clear_cache((char *)at, (char *)at + n); }
 void *jit_code_space(u32 n) { void *p = mmap(NULL, n, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return p == MAP_FAILED ? NULL : p; }
@@ -30,5 +31,6 @@ void mem_init(void) {
 	if (main_ram) return; arm7.bias = 0x20000000;
 	main_ram = ram("main", &f_main, MAIN_SIZE); itcm = ram("itcm", &f_itcm, 0x8000); dtcm = ram("dtcm", &f_dtcm, 0x4000); wram = ram("wram", &f_wram, 0x8000); wram7 = ram("wram7", &f_wram7, 0x10000);
 	for (u32 i = 0; i < 4; i++) at(0x22000000 + i * MAIN_SIZE, f_main, 0, MAIN_SIZE); at(0x23800000, f_wram7, 0, 0x10000);
+	if (getenv("ASKEW")) jit_askew = 1; else prctl(6, 2, 0, 0, 0);      /* qemu: what is askew is an exception, as on the real one */
 	struct sigaction a = { .sa_sigaction = segv, .sa_flags = SA_SIGINFO | SA_NODEFER }; sigaction(SIGSEGV, &a, NULL); sigaction(SIGBUS, &a, NULL); if (!jit_start()) fatal("no room for the jit");
 }

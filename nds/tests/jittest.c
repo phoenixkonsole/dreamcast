@@ -27,11 +27,11 @@ static void arm_program(int nine, int len) {
 		else if (k < 10) { int d = reg(), m = reg(); prog[n++] = c | rnd(2) << 21 | rnd(2) << 20 | d << 16 | reg() << 12 | reg() << 8 | 0x90 | m; }
 		else if (k < 11) { int a = reg(), b = reg(); if (a == b) continue; prog[n++] = c | 0x800000 | rnd(8) << 20 | a << 16 | b << 12 | reg() << 8 | 0x90 | reg(); }
 		else if (k < 12 && nine) prog[n++] = rnd(2) ? c | 0x16F0F10 | reg() << 12 | reg() : c | 0x1600080 | reg() << 16 | reg() << 8 | rnd(4) << 5 | reg();
-		else if (k < 16) { int b = 10 + rnd(2), dev = !rnd(5), half = rnd(2), load = rnd(2), r = reg(), pre = rnd(2), wb = pre ? rnd(2) : 0; base(b, dev); u32 op = c | pre << 24 | rnd(2) << 23 | wb << 21 | load << 20 | b << 16 | r << 12; if (op >> 23 & 1 ? 0 : 1) prog[n++] = 0xE2800C02 | b << 16 | b << 12;
+		else if (k < 16) { int b = 10 + rnd(2), dev = !rnd(5), half = rnd(2), load = rnd(2), r = reg(), pre = rnd(2), wb = pre ? rnd(2) : 0; base(b, dev); if (!half && !dev && !rnd(3)) prog[n++] = 0xE2800000 | b << 16 | b << 12 | rnd(4); u32 op = c | pre << 24 | rnd(2) << 23 | wb << 21 | load << 20 | b << 16 | r << 12; if (op >> 23 & 1 ? 0 : 1) prog[n++] = 0xE2800C02 | b << 16 | b << 12;
 			if (half) { int t = load ? 1 + rnd(3) : 1; if (rnd(2)) { int o = rnd(256) & (t == 2 ? ~0 : ~1); op |= 0x400090 | t << 5 | (o & 0xF0) << 4 | (o & 15); } else { prog[n++] = 0xE3A09000 | rnd(128) * 2; op |= 0x90 | t << 5 | 9; } }
 			else { int byte = rnd(2); op |= 0x4000000 | byte << 22; if (rnd(2)) op |= rnd(512) & (byte ? ~0 : ~3); else { prog[n++] = 0xE3A09000 | rnd(64) * 4; op |= 0x2000000 | rnd(3) << 7 | 9; } }
 			prog[n++] = op; }
-		else if (k < 18) { int b = 10 + rnd(2), load = rnd(2), l = (rnd(65536) & rnd(65536) & 0x51FF) | 1 << reg(); base(b, !rnd(10)); prog[n++] = 0xE2800C01 | b << 16 | b << 12; if (!rnd(6) && load) l |= 1 << b; prog[n++] = c | 0x8000000 | rnd(4) << 23 | rnd(2) << 21 | load << 20 | b << 16 | l; }
+		else if (k < 18) { int b = 10 + rnd(2), load = rnd(2), l = (rnd(65536) & rnd(65536) & 0x51FF) | 1 << reg(); base(b, !rnd(10)); prog[n++] = 0xE2800C01 | b << 16 | b << 12 | (rnd(8) ? 0 : rnd(4)); if (!rnd(6) && load) l |= 1 << b; prog[n++] = c | 0x8000000 | rnd(4) << 23 | rnd(2) << 21 | load << 20 | b << 16 | l; }
 		else if (k < 19) { int f = 1 + rnd(4); prog[n++] = c | 0xA000000 | (f - 1); for (int j = 0; j < f; j++) { prog[n++] = cond() | rnd(8) << 21 | rnd(2) << 20 | reg() << 16 | reg() << 12 | reg(); } }
 		else prog[n++] = rnd(2) ? 0xE10F0000 | reg() << 12 : 0xE51F0000 | rnd(8) * 4 | reg() << 12;
 		if (loop_at >= 0 && i >= loop_end) { prog[n++] = 0xE25DD001; prog[n] = 0x1A000000 | ((loop_at - n - 2) & 0xFFFFFF); n++; loop_at = -1; }
@@ -47,7 +47,7 @@ static void thumb_program(int nine, int len) {
 	case 0: case 1: t(rnd(3) << 11 | rnd(32) << 6 | L << 3 | L); break; case 2: case 3: t(0x1800 | rnd(4) << 9 | L << 6 | L << 3 | L); break;
 	case 4: case 5: t(0x2000 | rnd(4) << 11 | L << 8 | rnd(256)); break; case 6: case 7: case 8: t(0x4000 | rnd(16) << 6 | L << 3 | L); break;
 	case 9: { int o = rnd(3), d = reg(), s = reg(); t(0x4400 | o << 8 | (d & 8) << 4 | s << 3 | (d & 7)); break; }
-	case 10: case 11: b = !rnd(4); BASE7(b); t(0x6000 | rnd(4) << 11 | rnd(32) << 6 | 7 << 3 | L); break; case 12: BASE7(0); t(0x8000 | rnd(2) << 11 | rnd(32) << 6 | 7 << 3 | L); break;
+	case 10: case 11: b = !rnd(4); BASE7(b); if (!b && !rnd(3)) t(0x3700 | rnd(4)); t(0x6000 | rnd(4) << 11 | rnd(32) << 6 | 7 << 3 | L); break; case 12: BASE7(0); t(0x8000 | rnd(2) << 11 | rnd(32) << 6 | 7 << 3 | L); break;
 	case 13: { BASE7(0); b = L; t(0x2000 | b << 8 | rnd(32) * 4); t(0x5000 | rnd(8) << 9 | b << 6 | 7 << 3 | L); break; }
 	case 14: BASE7(0); t(0xC000 | rnd(2) << 11 | 7 << 8 | rnd(128) | 1); break;
 	case 15: { int f = 1 + rnd(4); t(0xD000 | rnd(14) << 8 | (f - 1)); for (int j = 0; j < f; j++) t(0x4000 | rnd(16) << 6 | L << 3 | L); break; } }

@@ -69,6 +69,7 @@ static void page_enter(u32 a, u32 to, int kind) {
 }
 static void no_memory(irq_t code, irq_context_t *c, void *data) {
 	if (code == EXC_DTLB_MISS_READ || code == EXC_DTLB_MISS_WRITE) { u32 a = *(volatile u32 *)0xFF00000C, to; if (a < 0x40000000) { int k = page_of(a, &to); if (k) { page_enter(a, to, k); return; } } }
+	extern u8 probe_at[]; extern int jit_askew; if (c->pc == (u32)probe_at) { jit_askew = 0; c->pc += 2; return; }
 	if (!jit_is_code(c->pc)) {
 		dbgio_printf("NDS crash %x at %08lx pr %08lx address %08lx, arm9 %08lx arm7 %08lx\n", (int)code, (unsigned long)c->pc, (unsigned long)c->pr, *(volatile unsigned long *)0xFF00000C, (unsigned long)arm9.r[15], (unsigned long)arm7.r[15]);
 		for (int i = 0; i < 16; i++) dbgio_printf(" r%d %08lx", i, (unsigned long)c->r[i]); dbgio_printf("\n");
@@ -112,6 +113,8 @@ static void map(void) {
 	sq_windows = 1; mapped = 1;
 	static const irq_t code[] = { EXC_DTLB_MISS_READ, EXC_DTLB_MISS_WRITE, EXC_DATA_ADDRESS_READ, EXC_DATA_ADDRESS_WRITE, EXC_DTLB_PV_READ, EXC_DTLB_PV_WRITE };
 	for (int i = 0; i < 6; i++) irq_set_handler(code[i], no_memory, NULL);
+	/* does a word at an odd place raise an exception? On the console it does, in Flycast only the first time a page is used */
+	extern int jit_askew; jit_askew = 1; u32 v = *(volatile u32 *)0x02000000; asm volatile(".global _probe_at\n_probe_at: mov.l @%1, %0" : "=r"(v) : "r"(0x02000002)); (void)v; if (jit_askew) dbgio_printf("NDS: this is no real SH-4, words at odd places cost more\n");
 }
 void mem_init(void) { memset(main_ram, 0, MAIN_SIZE); arm7.bias = 0x20000000; }
 

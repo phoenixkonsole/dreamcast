@@ -243,25 +243,30 @@ static void alu(const Op *p) {
 	if (rd == 15) return; put(rd, d);
 	if (s) { if (live & (FN | FZ)) { fl.kind = F_RES; fl.a = rd; fl.imm = 0; } else fl.kind = F_MEM; }
 }
+int jit_askew;                                      /* an emulator that reads words at odd places without the exception of the real SH-4: then it is done here */
 /* an access: op like mov.l, its place in r1 or a register itself; the instruction before it may be done behind it, see jit_fault */
 static void memory(const Op *p) {
 	u32 op = p->op; int rn = op >> 16 & 15, rd = op >> 12 & 15, half = (op >> 25 & 7) == 0, load = op >> 20 & 1, size, sign = 0, pre = op >> 24 & 1, up_ = op >> 23 & 1, wb = (!pre || op >> 21 & 1); const int nine = cc_->nine; s32 off = 0; int idx = -1;
 	if (half) { int k = op >> 5 & 3; size = k == 2 ? 0 : 1; sign = k > 1; if (op & 0x400000) off = (op >> 4 & 0xF0) | (op & 15); else idx = op & 15; } else { size = op >> 22 & 1 ? 0 : 2; if (op & 0x2000000) idx = op & 15; else off = op & 0xFFF; }
-	if (!up_) off = -off;
+	if (!up_) off = -off; const int ask = jit_askew && size == 2 && !(rn == 13 && idx < 0 && !(off & 3));
 	if (rn == 15 && idx < 0) { u32 a = ((p->pc + (thumb_ ? 4 : 8)) & ~3u) + off, room = 4; const u8 *q = load ? mem_at(cc_, a, &room, 0) : NULL; int d = dst(rd, 0); if (rd == 15) d = 0;
 		u32 lo = a & ~3u, hi = lo + 4; if (lit_hi) { if (lit_lo < lo) lo = lit_lo; if (lit_hi > hi) hi = lit_hi; } if (q && room == 4 && !(a & ((1 << size) - 1)) && hi - lo <= 1024) { lit_lo = lo; lit_hi = hi; u32 v = size == 2 ? R32(q) : size ? sign ? (u32)(s16)R16(q) : R16(q) : sign ? (u32)(s8)*q : *q; imm(v, d); if (rd != 15) put(rd, d); return; } imm(a, 1); E(NOP); goto access; }
 	if (idx >= 0) {                                 /* the offset in r0 */
 		int type = half ? 0 : op >> 5 & 3, n = half ? 0 : op >> 7 & 31, m = get(idx, 0); if (type || n) { if (type == 3) { u32 v; Op q = *p; q.op = (op & 0xFEF) | 0xE1A00000; m = operand(&q, 0, &v, 0); } else { if (m) MOV(m, 0); shift_by(type, n, 0); m = 0; } } if (!up_) { NEGR(m, 0); m = 0; }
 		int b = get(rn, 1); if (wb) { if (m) MOV(m, 0); if (b != 1) MOV(b, 1); if (pre) { ADDR(0, b == 1 ? 1 : b); if (b != 1) MOV(b, 1); else STG(1, rn); } else { if (b == 1) { MOV(1, 2); ADDR(0, 2); STG(2, rn); } else ADDR(0, b); } if (host[rn] >= 0) dirty |= 1u << rn; }
-		else if (nine && m == 0 && (b != 1 || 1)) { E(NOP); int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; if (!load) { NM(0x0004 | size, b, q); return; } NM(0x000C | size, q, b); if (size < 2 && !sign) { if (size) EXTUW(q, q); else EXTUB(q, q); } if (rd == 15) MOV(2, 0); else put(rd, q); return; }
+		else if (nine && m == 0 && !ask) { E(NOP); int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; if (!load) { NM(0x0004 | size, b, q); return; } NM(0x000C | size, q, b); if (size < 2 && !sign) { if (size) EXTUW(q, q); else EXTUB(q, q); } if (rd == 15) MOV(2, 0); else put(rd, q); return; }
 		else { if (b != 1) MOV(b, 1); ADDR(m, 1); } }
 	else {
 		int b = get(rn, 1); if (wb) { int w = b; if (pre) { if (off >= -128 && off < 128) ADDI(off, w); else { imm(off, 0); ADDR(0, w); } if (w == 1) STG(1, rn); else MOV(w, 1); } else { if (w != 1) MOV(w, 1); else { MOV(1, 2); w = 2; } if (off >= -128 && off < 128) ADDI(off, w); else { imm(off, 0); ADDR(0, w); } if (w == 2) STG(2, rn); } if (host[rn] >= 0) dirty |= 1u << rn; }
-		else if (nine && size == 2 && off >= 0 && off <= 60 && !(off & 3)) { int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; E(NOP); if (load) { E(0x5000 | q << 8 | b << 4 | off >> 2); if (rd == 15) MOV(2, 0); else put(rd, q); } else E(0x1000 | b << 8 | q << 4 | off >> 2); return; }
-		else if (off) { if (off >= -128 && off < 128) { if (b != 1) MOV(b, 1); ADDI(off, 1); } else { imm(off, 0); if (b != 1) MOV(b, 1); ADDR(0, 1); } if (nine) goto reg1; }
-		else if (nine && b != 1) { int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; E(NOP); if (!load) { NM(0x2000 | size, b, q); return; } NM(0x6000 | size, q, b); if (size < 2 && !sign) { if (size) EXTUW(q, q); else EXTUB(q, q); } if (rd == 15) MOV(2, 0); else put(rd, q); return; }
+		else if (nine && !ask && size == 2 && off >= 0 && off <= 60 && !(off & 3)) { int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; E(NOP); if (load) { E(0x5000 | q << 8 | b << 4 | off >> 2); if (rd == 15) MOV(2, 0); else put(rd, q); } else E(0x1000 | b << 8 | q << 4 | off >> 2); return; }
+		else if (off) { if (off >= -128 && off < 128) { if (b != 1) MOV(b, 1); ADDI(off, 1); } else { imm(off, 0); if (b != 1) MOV(b, 1); ADDR(0, 1); } if (nine && !ask) goto reg1; }
+		else if (nine && !ask && b != 1) { int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; E(NOP); if (!load) { NM(0x2000 | size, b, q); return; } NM(0x6000 | size, q, b); if (size < 2 && !sign) { if (size) EXTUW(q, q); else EXTUB(q, q); } if (rd == 15) MOV(2, 0); else put(rd, q); return; }
 		else if (b != 1) MOV(b, 1);
 	}
+	if (ask) {                                      /* the word around it, turned */
+		int q = load ? dst(rd, 2) : get(rd, 2); if (rd == 15) q = 2; if (load) E(0x2F16); MOVI(-4, 0); ANDR(0, 1);
+		if (!nine) { LDF(C_BIAS, 0); NM(load ? 0x000E : 0x0006, load ? q : 1, load ? 1 : q); } else NM(load ? 0x6002 : 0x2002, load ? q : 1, load ? 1 : q); if (!load) return;
+		E(0x60F6); E(0xC803); u16 *even = skip(BT_); E(0xC903); E(0x4008); E(0x4000); E(0x600B); MOV(q, 1); E(0x400D | q << 8); ADDI(32, 0); E(0x410D); ORR(1, q); here(even); if (rd == 15) MOV(2, 0); else put(rd, q); return; }
 	E(NOP);
 	if (0) { reg1: if (!load && host[rd] < 0) { LDG(rd, 2); E(NOP); } else if ((o[-1] & 0xF000) != 0x7000 && (o[-1] & 0xF00F) != 0x300C) E(NOP); }
 access:
@@ -272,10 +277,10 @@ access:
 static void many(const Op *p) {                     /* lists of registers: r1 walks */
 	u32 op = p->op, l = op & 0xFFFF; int rn = op >> 16 & 15, load = op >> 20 & 1, up_ = op >> 23 & 1, pre = op >> 24 & 1, wb = op >> 21 & 1, n = __builtin_popcount(l) * 4; const int nine = cc_->nine; int b = get(rn, 1);
 	if (!load) {                                    /* in their order: these may be registers of DMA. r3 as the address says to jit_fault() that it is a list */
-		int at = up_ ? (pre ? 4 : 0) : (pre ? -n : 4 - n), k = 0; MOV(b, 3); if (wb) { int w = host[rn]; if (w >= 0) { ADDI(up_ ? n : -n, w); dirty |= 1u << rn; } else { ADDI(up_ ? n : -n, 1); STG(1, rn); } } if (at) ADDI(at, 3); if (!nine) { LDF(C_BIAS, 0); ADDR(0, 3); }
+		int at = up_ ? (pre ? 4 : 0) : (pre ? -n : 4 - n), k = 0; MOV(b, 3); if (jit_askew && rn != 13) { MOVI(-4, 0); ANDR(0, 3); } if (wb) { int w = host[rn]; if (w >= 0) { ADDI(up_ ? n : -n, w); dirty |= 1u << rn; } else { ADDI(up_ ? n : -n, 1); STG(1, rn); } } if (at) ADDI(at, 3); if (!nine) { LDF(C_BIAS, 0); ADDR(0, 3); }
 		for (int g = 0; g < 16; g++) if (l >> g & 1) { int h = get(g, 2); E(0x1000 | 3 << 8 | h << 4 | k++); } return; }
 	if (b != 1) MOV(b, 1); int first = up_ ? (pre ? 4 : 0) : (pre ? -n : 4 - n); if (wb && (!(l >> rn & 1) || (nine && (l == 1u << rn || l >> (rn + 1))))) { int w = host[rn]; if (w >= 0) { ADDI(up_ ? n : -n, w); dirty |= 1u << rn; } else { MOV(1, 0); ADDI(up_ ? n : -n, 0); STG(0, rn); } }
-	else wb = 0; int late = wb && l >> rn & 1; if (first) ADDI(first, 1); if (!nine) { LDF(C_BIAS, 0); ADDR(0, 1); }
+	else wb = 0; int late = wb && l >> rn & 1; if (jit_askew && rn != 13) { MOVI(-4, 0); ANDR(0, 1); } if (first) ADDI(first, 1); if (!nine) { LDF(C_BIAS, 0); ADDR(0, 1); }
 	for (int g = 0; g < 15; g++) if (l >> g & 1) { int h = late && g == rn ? 2 : dst(g, 2); NM(0x6006, h, 1); if (!(late && g == rn)) put(g, h); }
 	if (l & 0x8000) NM(0x6006, 0, 1);
 }
