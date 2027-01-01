@@ -114,7 +114,7 @@ void iop_reset(void); u32 iop_dma(u32 list, int n); u32 iop_reg(int r); void iop
 extern struct Pad { u16 buttons; u8 lx, ly, rx, ry, there; } pads[2];       /* buttons: 1 is pressed, in the order of the PS2 */
 enum { P_SELECT = 1, P_L3 = 2, P_R3 = 4, P_START = 8, P_UP = 16, P_RIGHT = 32, P_DOWN = 64, P_LEFT = 128, P_L2 = 256, P_R2 = 512, P_L1 = 1024, P_R1 = 2048,
        P_TRIANGLE = 4096, P_CIRCLE = 8192, P_CROSS = 16384, P_SQUARE = 32768 };
-extern int iop_mode; void iop_syscall(void); void iop_run(void); u64 iop_due(void); int iop_busy(void); int iop_idle(void);      /* iopk.c: modules of games */
+extern int iop_mode; void iop_syscall(void); void iop_run(void); u64 iop_due(void); int iop_busy(void); int iop_idle(void); void iop_slice(void);      /* iopk.c: modules of games */
 int find_on_disc(const char *name, u32 *o);  /* iop.c, in an image of a disc: sector, size, name[16] */
 int fs_open(const char *name, int flags); int fs_read(int f, void *to, u32 n); int fs_write(int f, const void *s, u32 n); int fs_seek(int f, s32 to, int how); void fs_close(int f);
 typedef struct { char name[64]; u32 size; u8 folder; } FsEntry; int fs_list(const char *name, int i, FsEntry *e);   /* 1: there is an entry i */

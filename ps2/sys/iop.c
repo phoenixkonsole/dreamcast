@@ -146,7 +146,10 @@ static void srv_heap(u32 fn, u32 *d, u32 size) { (void)size; if (fn == 1) d[0] =
 static const u32 *called; static int deferred;      /* the packet of this call; it is answered later */
 static int emulate(const char *name, u32 from, const char *args, u32 nargs) {
 	module(name); char p[256], a[256]; int r = 0; memcpy(a, args, 252); a[252] = 0; if (from) r = iopk_load(name, (u8 *)iop(from), 0x200000 - (from & 0x1FFFFF), a, nargs, nmod + 19, called);
-	else { path_of(name, p); const int f = fs_open(p, FS_READ); if (f < 0) { if (talk) say("%s is not there", p); return 0; } const int n = fs_seek(f, 0, 2); u8 *d = n > 0 && n < 0x100000 ? malloc(n) : NULL; fs_seek(f, 0, 0); if (d && fs_read(f, d, n) == n) r = iopk_load(name, d, n, a, nargs, nmod + 19, called); free(d); fs_close(f); }
+	else { path_of(name, p); const int f = fs_open(p, FS_READ); if (f < 0) { if (talk) say("%s is not there", p); return 0; } const int n = fs_seek(f, 0, 2); const u32 m = n > 0 && n < 0x100000 ? iop_alloc(1, n, 0) : 0; fs_seek(f, 0, 0);
+		/* in the memory of the second processor: the Dreamcast has no other place for 250 KB. Full of zeros again it costs nothing */
+		if (m) { u8 *d = (u8 *)iop(m); if (fs_read(f, d, n) == n) r = iopk_load(name, d, n, a, nargs, nmod + 19, called); memset(d, 0, n); iop_free(m); } else if (talk) say("no room for %s", p);
+		fs_close(f); }
 	deferred = r; return r;
 }
 static void srv_load(u32 fn, u32 *d, u32 size) {
@@ -425,7 +428,7 @@ static void command(const u32 *w) {
 #ifdef TRACE
 		if (getenv("SIFT")) fprintf(stderr, "   %08X %08X %08X %08X %08X %08X\n", d[0], d[1], d[2], d[3], d[4], d[5]);
 #endif
-		call(sid, w[8], d, w[9]); if (deferred) break;
+		call(sid, w[8], d, w[9]); called = NULL; if (deferred) break;
 		if (w[11] && w[10]) ee_copy(w[10], d, w[11] < 0x10000 ? w[11] : 0x10000);
 		answer(w, 0x8000000A, 0, 0, 0); } break;
 	case 0x8000000C: { const u32 *s = iop(w[8]); ee_copy(w[9], s, w[10]); answer(w, 0x8000000C, 0, 0, 0); } break;
@@ -436,10 +439,12 @@ static void command(const u32 *w) {
 /* ---- for iopk.c */
 u32 *iop_packet(u32 cmd, int words) { return packet(cmd, words); } void iop_soon(u32 cycles) { soon(cycles); }
 /* In the PS2 both processors run at the same time: a program that asks without waiting for the answer has gone on for some
-   time when it comes, and counts on that (Need for Speed asks once more when it is not busy). So: when it waits, or after 0.5 ms */
+   time when it comes, and counts on that (Need for Speed asks once more when it is not busy). So: when it waits, or has done
+   about 40000 instructions. Not by the clock: on the Dreamcast that goes on while the second processor has its turn */
 static int for_idle;
-void iop_when_idle(void) { for_idle = 1; soon(EE_HZ / 2000); }
+void iop_when_idle(void) { for_idle = 10; }
 int iop_idle(void) { if (!for_idle || !ready || !nout || !ee_buf) return 0; for_idle = 0; send_next(0); return 1; }
+void iop_slice(void) { if (for_idle > 1) for_idle--; else if (for_idle) iop_idle(); }
  void iop_answer(const u32 *w, int kind, u32 sd, u32 buf, u32 cbuf) { answer(w, kind, sd, buf, cbuf); }
 void iop_to_ee(u32 to, const void *s, u32 n) { ee_copy(to, s, n); }
 int iop_open(const char *name, u32 flags) { return f_open(name, flags); } int iop_close(int i) { return f_close(i); } int iop_read(int i, void *to, u32 n) { return is_file(i) ? fs_read(file[i].f, to, n) : -9; }
@@ -460,6 +465,6 @@ u32 iop_dma(u32 list, int n) {
 void iop_frame(void) { pad_write(0); pad_write(1); fill_call(); iopk_vblank(); }
 void iop_reset(void) {
 	for (int i = 0; i < FILES; i++) f_close(i);
-	memset(regs, 0, sizeof regs); regs[1] = CMD_BUF; regs[2] = CMD_BUF; regs[4] = ALL_FLAGS; memset(sysreg, 0, sizeof sysreg); nout = nserver = nmod = 0; ready = 1; ee_buf = 0; iopk_reset(); deferred = 0; memset(&back, 0, sizeof back); memset(pad, 0, sizeof pad); memset(core, 0, sizeof core); memset(av, 0, sizeof av); memset(&cb, 0, sizeof cb); ad_fill = ad_rate = 0; waiting.bytes = late = 0; spu_at = 0x5010; nsamp = 0;
+	memset(regs, 0, sizeof regs); regs[1] = CMD_BUF; regs[2] = CMD_BUF; regs[4] = ALL_FLAGS; memset(sysreg, 0, sizeof sysreg); nout = nserver = nmod = 0; ready = 1; ee_buf = 0; iopk_reset(); deferred = for_idle = 0; memset(&back, 0, sizeof back); memset(pad, 0, sizeof pad); memset(core, 0, sizeof core); memset(av, 0, sizeof av); memset(&cb, 0, sizeof cb); ad_fill = ad_rate = 0; waiting.bytes = late = 0; spu_at = 0x5010; nsamp = 0;
 	mc_dir[0][0] = mc_dir[1][0] = 0; snd_stop(); for (int i = 0; i < 48; i++) voice_off(i);
 }

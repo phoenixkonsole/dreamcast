@@ -29,7 +29,8 @@ static const struct { u32 at, n; } parts[] = { { 0, RAM_SIZE }, { VUMEM_AT, 0x10
 int mem_init(void) {
 #ifdef JIT
 	int fd = memfd_create("ram", 0); if (fd < 0 || ftruncate(fd, RAM_SIZE)) return -1;
-	for (int i = 0; i < 7; i++) { u32 a = i < 5 ? parts[i].at : (i - 3) << 28, off = i && i < 5 ? 0 : 0x10000; int ram = !i || i > 4;      /* the last two: the mirrors without cache */
+	int low = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED ? 0x10000 : 0;      /* the lowest 64 KB need qemu-sh4 -B 0x100000000 */
+	for (int i = 0; i < 7; i++) { u32 a = i < 5 ? parts[i].at : (i - 3) << 28, off = i && i < 5 ? 0 : low; int ram = !i || i > 4;      /* the last two: the mirrors without cache */
 		if (mmap((void *)(uintptr_t)(a + off), (ram ? RAM_SIZE : parts[i].n) - off, PROT_READ | PROT_WRITE, (ram ? MAP_SHARED : MAP_PRIVATE | MAP_ANONYMOUS) | MAP_FIXED, ram ? fd : -1, ram ? off : 0) == MAP_FAILED) { perror("mmap"); return -1; } }
 	return 0;
 #else

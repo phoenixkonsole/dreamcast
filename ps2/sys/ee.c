@@ -2,9 +2,11 @@
  * (c) 2027 Pascal Papara. GPL v3 or later. */
 #include <string.h>
 #include <math.h>
-#include "ps2.h"
+#ifdef TRACE
 #include <stdio.h>
 #include <stdlib.h>
+#endif
+#include "ps2.h"
 Cpu cpu __attribute__((aligned(32)));
 void (*cpu_go)(void) = ee_run;
 static void nothing(void) {} void (*cpu_forget)(void) = nothing;
