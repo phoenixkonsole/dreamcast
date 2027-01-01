@@ -2131,6 +2131,17 @@ static void sprite_depths(u8 *of) {
 	}
 	of[7] = 7; for (int p = 6; p >= 0; p--) of[p] = screens >> (p + 1) & 1 ? p : of[p + 1];
 }
+/* The light of a corner for each of the 31 steps, for all of it and for half, with the tint that all figures of a picture have: as color_of() has it */
+static struct { Tint of; int known; u16 step[2][3][32]; u32 flat[2], plus; } lit;
+static void light_with(const Tint *t) {
+	if (lit.known && !memcmp(&lit.of, t, sizeof *t)) return;
+	lit.known = 1; lit.of = *t; lit.flat[0] = mul_of(t); lit.flat[1] = mul_of(t) >> 1 & 0x7F7F7F; lit.plus = plus_of(t);
+	for (int half = 0; half < 2; half++) for (int k = 0; k < 3; k++) for (int g = 0; g < 32; g++) {
+		int d = g < 16 ? 77 + (g * 178 >> 4) : 255, b = g < 16 ? 0 : (g - 16) * 8;
+		d = (d >> half) * (t->mul[k] + 1) >> 8; b = ((b >> half) * (t->mul[k] + 1) >> 8) + t->plus[k]; if (b > 255) b = 255;
+		lit.step[half][k][g] = b << 8 | d;
+	}
+}
 /* How a figure with a texture looks: all that follows from its mode, its colours and its texture, up to what the PowerVR is told. Most in a
  * picture look like one before them. l: the list, 3: it is not seen. bank: as in Tex, which may have got other colours since */
 typedef struct { u32 a, b, in; float z, iu, iv; Tex *t; u8 l, alpha, bank, kind : 2, black : 1, add : 1; Head h; } Look;
@@ -2153,16 +2164,16 @@ static __attribute__((noinline)) int short_way(const Item *i, const int *c, cons
 	float ul = 0, ur = m->iu, vt = 0, vb = m->iv; if (turn & 0x10) ul = ur, ur = 0; if (turn & 0x20) vt = vb, vb = 0;
 	const u32 alpha = m->alpha << 24;
 	if (mode & 4 && !m->black) {
-		const u16 *const l = light_of[half];
-#define CORNER(n, k, X, Y, U, V) do { const u32 g = i->gouraud[k], r = l[(g & 31) << 4], e = l[(g >> 5 & 31) << 4], b = l[(g >> 10 & 31) << 4]; \
+		const u16 (*const l)[32] = lit.step[half];
+#define CORNER(n, k, X, Y, U, V) do { const u32 g = i->gouraud[k], r = l[0][g & 31], e = l[1][g >> 5 & 31], b = l[2][g >> 10 & 31]; \
 			vert(v + n, n == 3, (X) * fx + ox, (Y) * fy + oy, z, U, V, alpha | (r & 255) << 16 | (e & 255) << 8 | (b & 255), (r >> 8) << 16 | (e & 0xFF00) | b >> 8); } while (0)
 		CORNER(0, 1, xb, yb, ur, vt); CORNER(1, 0, xa, ya, ul, vt); CORNER(2, 2, xc, yc, ur, vb); CORNER(3, 3, xd, yd, ul, vb);
 #undef CORNER
 		return 1;
 	}
-	const u32 a = alpha | (m->black ? 0 : half ? 0x7F7F7F : 0xFFFFFF);
-	vert(v, 0, xb * fx + ox, yb * fy + oy, z, ur, vt, a, 0); vert(v + 1, 0, xa * fx + ox, ya * fy + oy, z, ul, vt, a, 0);
-	vert(v + 2, 0, xc * fx + ox, yc * fy + oy, z, ur, vb, a, 0); vert(v + 3, 1, xd * fx + ox, yd * fy + oy, z, ul, vb, a, 0);
+	const u32 a = alpha | (m->black ? 0 : lit.flat[half]), o = m->black ? 0 : lit.plus;
+	vert(v, 0, xb * fx + ox, yb * fy + oy, z, ur, vt, a, o); vert(v + 1, 0, xa * fx + ox, ya * fy + oy, z, ul, vt, a, o);
+	vert(v + 2, 0, xc * fx + ox, yc * fy + oy, z, ur, vb, a, o); vert(v + 3, 1, xd * fx + ox, yd * fy + oy, z, ul, vb, a, o);
 	return 1;
 }
 static void sprites(const Vdp2 *r) {
@@ -2194,6 +2205,7 @@ static void sprites(const Vdp2 *r) {
 	}
 	if (f->kept) memset(hidden, 0, sizeof hidden);
 	const s16 beyond[2] = { width * sx / D.fx, height * sy / D.fy };      /* the size of the picture in dots of the VDP1 */
+	light_with(&tint);
 	static Look looks[128] __attribute__((aligned(32))), one; static u16 look_in; if (!++look_in) { memset(looks, 0, sizeof looks); look_in = 1; }
 	s16 was[4] = { 0, 0, 0, 0 }, bound[4] = { 0, 0, 0, 0 }; int far[4], narrower = 0;      /* the same window for nearly all of them: what comes of it */
 	for (int n = 0; n < f->n; n++) {
@@ -2250,7 +2262,7 @@ static void sprites(const Vdp2 *r) {
 		if (f->kept && n >= f->first && m->l == OP && (i->shape < 5)) hide(i, bound);
 		const float z = m->z + seq; seq += step;
 		/* what is half through for the VDP1 alone is drawn twice, see below */
-		if (textured && !tinted && !lines && (m->black || c->CMDPMOD & 0x100 || (mode & 3) != 3) && short_way(i, far, m, z)) continue;
+		if (textured && !lines && (m->black || c->CMDPMOD & 0x100 || (mode & 3) != 3) && short_way(i, far, m, z)) continue;
 		const Tex *const t = m->t; const int kind = m->kind, black = m->black, add = m->add;
 		s16 clip[4]; memcpy(clip, bound, 8);
 		D.l = m->l; D.z = z; D.h = m->h; D.alpha = m->alpha;
