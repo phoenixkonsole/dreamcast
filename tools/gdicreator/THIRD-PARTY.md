@@ -69,6 +69,9 @@
   `shots/purereality.png` shows a level of **CARLA** (Computer Vision Center, CC BY 4.0), converted.
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `crazytaxi3`) and holds
   nothing of Sega. The demo is not included: the creator downloads it unchanged from archive.org after showing what its licence says.
+- **Sonic Heroes**: `sonicheroes/1ST_READ.BIN` is a program of this project (GPL v3, source code: this repository, `sonicheroes`) and holds
+  nothing of Sega; the picture in the list is drawn for this project. The demo is not included: the creator downloads it unchanged from
+  archive.org after showing what its licence says.
 - **Aliens versus Predator**, source code (c) 1999-2000 Rebellion, with changes by icculus.org and NakedAVP: **not free software, for
   non-commercial use only.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` and `avp/PREDATOR.BIN`, programs of their own that must not be sold. Terms:
   `avp/LICENCE.TXT`, also on each disc. Source code: this repository, `engine/avp` and `avp`. The demos are not included, the
@@ -186,6 +189,9 @@
   `shots/purereality.png` zeigt ein umgewandeltes Level von **CARLA** (Computer Vision Center, CC BY 4.0).
 - **Crazy Taxi 3**: `crazytaxi3/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `crazytaxi3`) und
   enthält nichts von Sega. Die Demo ist nicht dabei: Der Creator lädt sie unverändert von archive.org, nachdem er gezeigt hat, was ihre Lizenz sagt.
+- **Sonic Heroes**: `sonicheroes/1ST_READ.BIN` ist ein Programm dieses Projekts (GPL v3, Quelltext: dieses Repository, `sonicheroes`) und
+  enthält nichts von Sega; das Bild in der Liste ist für dieses Projekt gezeichnet. Die Demo ist nicht dabei: Der Creator lädt sie unverändert
+  von archive.org, nachdem er gezeigt hat, was ihre Lizenz sagt.
 - **Aliens versus Predator**, Quelltext (c) 1999-2000 Rebellion, mit Änderungen von icculus.org und NakedAVP: **keine freie Software, nur
   für nicht kommerzielle Nutzung.** `avp/MARINE.BIN`, `avp/ALIEN.BIN` und `avp/PREDATOR.BIN`, eigene Programme, die nicht verkauft werden dürfen.
   Bedingungen: `avp/LICENCE.TXT`, auch auf jeder Disc. Quelltext: dieses Repository, `engine/avp` und `avp`. Die Demos sind nicht
