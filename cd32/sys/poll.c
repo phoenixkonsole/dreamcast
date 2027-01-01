@@ -191,15 +191,20 @@ static int poll_loop(uint32_t pc, uint32_t a, uint32_t end)
 }
 static struct { uint32_t pc; int n; } no[16];                   /* where no such loop is: asked again now and then, code changes */
 static struct { uint32_t pc, until; } far_[4]; static unsigned nfar;                     /* it waits there for a line: nothing but an interrupt gets it out before */
-void poll_irq(void) { far_[0].pc = far_[1].pc = far_[2].pc = far_[3].pc = 1; }
-void poll_state(state_fn *f) { S_(no); S_(far_); S_(nfar); }
+uint32_t asleep, asleep_to;
+void poll_irq(void) { asleep = 0; far_[0].pc = far_[1].pc = far_[2].pc = far_[3].pc = 1; }
+void poll_state(state_fn *f) { asleep = 0; S_(no); S_(far_); S_(nfar); }
 /* the instruction at pc has read one of these registers: how long nothing happens now, in CCK */
 uint32_t poll_wait(uint32_t pc, uint32_t a)
 {
     unsigned i = pc >> 1 & 15; int r;
+    if (a == 0xDFF002) {                                        /* btst #6,$dff002 / bne: most of all */
+        const uint8_t *p = code(pc); unsigned op = p ? rd16(p) : 0, n = op == 0x0839 ? 8 : (op & 0xFFF8) == 0x0828 ? 6 : (op & 0xFFF8) == 0x0810 ? 4 : 0;
+        if (n && (p[3] & 7) == 6 && p[n] == 0x66 && (p[n + 1] == (uint8_t)(0u - n - 2) || (!p[n + 1] && rd16(p + n + 2) == (uint16_t)(0u - n - 2)))) return blit_left();
+    }
     for (r = 0; r < 4; r++) if (far_[r].pc != 1) {
         if ((int32_t)(far_[r].until - line_at) <= 0) far_[r].pc = 1;
-        else return far_[r].pc == pc ? LINE_CCK : 0;            /* it is in that loop, at another place */
+        else { if (far_[r].pc != pc) return 0; asleep = 2; asleep_to = far_[r].until; return LINE_CCK; }          /* or it is in that loop, at another place */
     }
     if (no[i].pc == pc && no[i].n > 0) { no[i].n--; return 0; }
     r = poll_loop(pc, a, 0);
@@ -209,7 +214,7 @@ uint32_t poll_wait(uint32_t pc, uint32_t a)
         int last = vpos | ((1 << i) - 1);
         if (last >= lines || last < vpos + 2) continue;
         ahead = i; r = poll_loop(pc, a, 0); ahead = 0;
-        if (r > 0) { far_[nfar & 3].pc = pc; far_[nfar++ & 3].until = line_at + (uint32_t)(last + 1 - vpos) * LINE_CCK; return LINE_CCK; }
+        if (r > 0) { far_[nfar & 3].pc = pc; far_[nfar++ & 3].until = asleep_to = line_at + (uint32_t)(last + 1 - vpos) * LINE_CCK; asleep = 2; return LINE_CCK; }
     }
     { uint32_t b = P.blit ? blit_left() : 0; return b && (b < LINE_CCK || !P.lines) ? b : LINE_CCK; }
 }
@@ -220,5 +225,6 @@ int poll_spin(uint32_t pc)
     int r = poll_loop(pc, 0, 0); uint32_t b;
     if (r <= 0) return r;
     b = P.blit ? blit_left() : 0;
+    if (!P.blit && !P.lines) asleep = 1;
     return (int)(b && (b < LINE_CCK || !P.lines) ? b : LINE_CCK * 400);
 }

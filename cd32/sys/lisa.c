@@ -111,6 +111,20 @@ static void sprite_write(unsigned r, unsigned v, int x)
 }
 /* a picture that is not drawn */
 void lisa_now(int h, unsigned r, unsigned v) { if (r >= 0x140 && r < 0x180) sprite_write(r, v, h * 2); else apply(r, v); }
+/* the same for what a copper list has of colours, BPLCON1 and BPLCON3 from p on; how many it were */
+int lisa_colours(const uint16_t *p, const uint16_t *e)
+{
+    const uint16_t *p0 = p;
+    stale = 1;
+    do {
+        const unsigned w = BE16(p[0]), v = BE16(p[1]);
+        if ((w & 0x1C1) == 0x180) { uint32_t *q = &R.rgb[((w & 0x3E) >> 1) + (R.con3 >> 13) * 32]; *q = mixed(*q, v, R.con3 & 0x200); }
+        else if (!ONLY_SEEN(w)) break;
+        else if ((w & 0x1FE) == 0x106) R.con3 = (uint16_t)v; else if ((w & 0x1FE) == 0x102) R.con1 = (uint16_t)v;
+        p += 2;
+    } while (p < e);
+    return (int)(p - p0) >> 1;
+}
 /* too many writes in one line: the first ones count for all of it */
 void lisa_catch_up(int h)
 {
@@ -417,14 +431,15 @@ void lisa_line(void)
         start *= r;
         fast = !touch && L.res < 2 && !(R.con0 & 0x800) && start + (d1 < d2 ? d1 : d2) > -192;
         {                                                       /* how many pieces has it? */
-            int k = 0, was = -1;
+            int k = 0, was = -1, most_ = L.planes > 4 ? 4 : 2; const int front = (int)(R.con2 & 7) < (int)(R.con2 >> 3 & 7) ? (int)(R.con2 & 7) : (int)(R.con2 >> 3 & 7);
+            for (i = front * 2; i < 8; i++) if (R.s[i].armed) most_ = 0;        /* the numbers of the pixels are needed anyway */
             for (i = 0; fast && i < L.n; i++) {
                 const unsigned g = L.e[i].r; int at;
                 if ((g >= 0x140 && g < 0x180) || g == 0x102) continue;
                 at = (L.e[i].h * 2 + 1 - X0) * r;
                 if (at >= wx1) break;
                 if (g == 0x100 && L.e[i].v & 0x800) fast = 0;
-                if (at > wx0 && at != was && (was = at, ++k > 8)) fast = 0;
+                if (at > wx0 && at != was && (was = at, ++k > most_)) fast = 0;
             }
         }
         if (fast) {
@@ -522,6 +537,18 @@ void lisa_line(void)
                 e++;
             }
             if (from >= w) { if (e >= L.n) break; continue; }
+            if (have && from >= wx0 && to < wx1 && !(R.con0 & 0xC00) && !(R.con4 >> 8) && (R.con0 >> 12 & 7 || R.con0 & 16) && !((R.con0 >> 12 & 7) == 6 && L.planes == 6)) {
+                const uint8_t *q = px + from; uint16_t *o = out + from, *oe = out + to; const uint16_t *c = R.c565;
+                do {                                            /* only colours change, one after the other */
+                    for (; o + 3 < oe; o += 4, q += 4) { o[0] = c[q[0]]; o[1] = c[q[1]]; o[2] = c[q[2]]; o[3] = c[q[3]]; }
+                    while (o < oe) *o++ = c[*q++];
+                    from = to;
+                    do { if (e >= L.n || L.e[e].r < 0x180) break; apply(L.e[e].r, L.e[e].v); e++; to = e < L.n ? (L.e[e].h * 2 + 1 - X0) * r : w; } while (to <= from);
+                    if (to <= from || to > wx1) break;
+                    oe = out + to;
+                } while (e < L.n);
+                continue;
+            }
             blank = (R.con3 & 0x20) && (R.con0 & 1);
             bpu = (R.con0 >> 12 & 7) | (R.con0 >> 1 & 8);
             {

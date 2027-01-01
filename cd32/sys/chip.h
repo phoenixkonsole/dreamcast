@@ -32,6 +32,8 @@ typedef struct {
 } line_log;
 extern line_log L;
 void chip_write(unsigned r, unsigned v, int h);
+#define ONLY_SEEN(w) (((w) & 0x1C1) == 0x180 || ((w) & 0x1FB) == 0x102 || ((w) & 0x1FF) == 0x1FE)    /* colours, BPLCON1, BPLCON3, and nothing */
+int lisa_colours(const uint16_t *p, const uint16_t *e);
 void lisa_reset(void);
 void lisa_line(void);
 void lisa_frame(void);

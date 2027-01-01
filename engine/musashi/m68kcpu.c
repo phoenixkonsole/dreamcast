@@ -1268,25 +1268,27 @@ void m68k_cd32_step(void)
 /* TRAP and RTE, which some programs use all the time: on the recompiler's flags, as long as nothing else is to happen. 0: not this time */
 int m68k_cd32_trap(int slow)	/* slow: what the accesses take */
 {
-	uint32_t pc = cs.pc, a = cs.r[15], sr, top_ = cs.top; unsigned op;
-	if (pc >= top_ || (pc | a) & 1 || a - 8 >= top_ - 16 || REG_VBR >= top_ - 1024 || (REG_VBR & 1) || !FLAG_S || FLAG_M) return 0;
+	uint32_t pc = cs.pc, a = FLAG_S ? cs.r[15] : REG_SP_BASE[SFLAG_SET], sr, top_ = cs.top; unsigned op;
+	if (pc >= top_ || (pc | a) & 1 || a - 8 >= top_ - 16 || REG_VBR >= top_ - 1024 || (REG_VBR & 1) || FLAG_M) return 0;
 	op = rd16(ram + pc);
 	if ((op & 0xFFF0) == 0x4E40) {
 		unsigned v = EXCEPTION_TRAP_BASE + (op & 15); uint8_t *p = ram + (a -= 8);
 		if (FLAG_T1 | FLAG_T0) return 0;
-		sr = 0x2000 | FLAG_INT_MASK | (cs.x ? 16 : 0) | (cs.n < 0 ? 8 : 0) | (cs.z ? 0 : 4) | (cs.v ? 2 : 0) | (cs.c ? 1 : 0);
+		sr = FLAG_S << 11 | FLAG_INT_MASK | (cs.x ? 16 : 0) | (cs.n < 0 ? 8 : 0) | (cs.z ? 0 : 4) | (cs.v ? 2 : 0) | (cs.c ? 1 : 0);
 		wr16(p, sr); wr16(p + 2, (pc + 2) >> 16); wr16(p + 4, pc + 2); wr16(p + 6, v << 2); mem_dirty(a, 8);
+		if (!FLAG_S) { REG_SP_BASE[0] = cs.r[15]; FLAG_S = SFLAG_SET; }
 		cs.r[15] = a; cs.pc = rd32(ram + REG_VBR + v * 4);
 		cs.left -= CYC_EXCEPTION[v] + slow;
 		return 1;
 	}
-	if (op == 0x4E73) {
+	if (op == 0x4E73 && FLAG_S) {
 		const uint8_t *p = ram + a;
 		sr = rd16(p);
-		if (rd16(p + 6) >> 12 || (sr & 0xF000) != 0x2000 || CPU_INT_LEVEL > (sr & 0x700) || m68ki_cpu.nmi_pending) return 0;
+		if (rd16(p + 6) >> 12 || (sr & 0xD000) || CPU_INT_LEVEL > (sr & 0x700) || m68ki_cpu.nmi_pending) return 0;
 		FLAG_INT_MASK = sr & 0x700; FLAG_T1 = FLAG_T0 = 0;
 		cs.x = sr >> 4 & 1; cs.n = sr & 8 ? -1 : 0; cs.z = !(sr & 4); cs.v = sr >> 1 & 1; cs.c = sr & 1;
 		cs.pc = rd32(p + 2); cs.r[15] = a + 8;
+		if (!(sr & 0x2000)) { REG_SP_BASE[SFLAG_SET] = a + 8; FLAG_S = 0; cs.r[15] = REG_SP_BASE[0]; }
 		cs.left -= CYC_INSTRUCTION[op] + slow;
 		return 1;
 	}

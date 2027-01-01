@@ -36,13 +36,15 @@ void machine_frame(void)
 #ifdef CD32_JITTER                                              /* tests: the CPU loses time now and then, by chance */
             { static uint32_t q; if (!q) q = (uint32_t)strtoul(getenv("JITTER"), NULL, 0) * 2654435761u | 1; q ^= q << 13; q ^= q >> 17; q ^= q << 5; if (!(q & 31)) cpu_left -= (int)(q >> 8 & 511); }
 #endif
-            if (cpu_left > 0) cpu_run();
+            if (asleep && (asleep == 1 || (int32_t)(asleep_to - clk_end) >= 0)) { if (cpu_left > 0) cpu_left = 0; }
+            else { asleep = 0; if (cpu_left > 0) cpu_run(); }
             clk = clk_end;
         }
         for (due = 0, i = 0, m = ev_on; m; m >>= 1, i++) if (m & 1 && (int32_t)(ev_at[i] - clk) <= 0) due |= 1u << i;
         ev_on &= ~due;
+        if (due & ~(1u << EV_LINE | 1u << EV_COP | 15u << EV_AUD)) asleep = 0;      /* these may have written something */
         for (i = 0; due; due >>= 1, i++) if (due & 1) switch (i) {
-            case EV_LINE: chip_line(); if (!vpos) { frames++; stop_frame = 1; } break;
+            case EV_LINE: chip_line(); if (!vpos) { frames++; stop_frame = 1; asleep = 0; } break;
             case EV_COP: copper_event(); break;
             case EV_BLT: blit_event(); break;
             case EV_CIAA: cia_event(0); break;

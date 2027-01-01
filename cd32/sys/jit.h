@@ -1055,6 +1055,15 @@ static void j68_one(j68_gen *g, j68_op *o)
     case K_MOVEM: j68_g_movem(g, o); break;
     case K_SHIFT: j68_g_shift(g, o); break;
     case K_ADDX: {
+        const unsigned live = g->live[o - g->op];
+        if (o->z == 2 && !(live & (JZ | JV))) {
+            h = j68_rd(g, o->d.r, 2); r = j68_rd(g, o->s.r, 4);
+            S_LDL(6, J68_X, 0); S_CMPPL(0); se(e, (o->alu ? 0x300A : 0x300E) | h << 8 | r << 4);           /* SUBC, ADDC */
+            if (live & (JC | JX)) { S_MOVT(0); if (live & JC) S_STL(0, J68_CF, 6); if (live & JX) S_STL(0, J68_X, 6); }
+            if (h == 2) S_STL(2, J68_AT(o->d.r), 6);
+            if (live & JN) S_STL(h, J68_N, 6);
+            break;
+        }
         unsigned p; a = j68_rd(g, o->d.r, 4); if (a != 4) S_MOV(a, 4);
         r = j68_rd(g, o->s.r, 2); if (r != 2) S_MOV(r, 2);
         p = se_own(e, J68_HOST(j68c_addx)); se_own(e, o->z | (unsigned)o->alu << 2);

@@ -57,7 +57,6 @@ static int cop_reach(int v, int h, unsigned w1, unsigned w2, uint32_t *at)
     return 0;
 }
 /* All the copper does up to the end of this line happens at once; the writes carry their times. */
-#define ONLY_SEEN(w) (((w) & 0x1C1) == 0x180 || ((w) & 0x1FB) == 0x102 || ((w) & 0x1FF) == 0x1FE)    /* colours, BPLCON1, BPLCON3, and nothing */
 void copper_event(void)
 {
     uint32_t end = line_at + LINE_CCK, t = cop.at;
@@ -69,7 +68,13 @@ void copper_event(void)
         w1 = rd16(ram + CHIPA(cop.pc)); w2 = rd16(ram + CHIPA(cop.pc + 2)); cop.pc += 4;
         if (ONLY_SEEN(w1) && !cop.skip) {                       /* a colour or so: most of all, and often many of them */
             int n = (int)(end - t + 3) >> 2, h = (int)(t - line_at), i = L.n;
-            if (fb_skip || i + n > LOG_MAX || (i && L.e[i - 1].h > h + 4)) { t += 4; log_add(h + 4, w1 & 0x1FE, w2); continue; }
+            if (fb_skip) {                                      /* nobody sees when they come */
+                const uint16_t *p = (const uint16_t *)(const void *)(ram + CHIPA(cop.pc - 4)), *e = p + n * 2;
+                if (e > (const uint16_t *)(const void *)(ram + CHIP_SIZE)) e = p + 2;
+                n = lisa_colours(p, e); cop.pc += (uint32_t)(n - 1) * 4; t += (uint32_t)n * 4;
+                continue;
+            }
+            if (i + n > LOG_MAX || (i && L.e[i - 1].h > h + 4)) { t += 4; log_add(h + 4, w1 & 0x1FE, w2); continue; }
             {
                 const uint16_t *p = (const uint16_t *)(const void *)(ram + CHIPA(cop.pc)), *const stop = (const uint16_t *)(const void *)(ram + CHIP_SIZE - 4), *p0 = p;
                 const int late = (L.bpl ? L.ddf : C.ddfstrt) + 8;
@@ -334,9 +339,14 @@ static uint32_t blit_area(int w, int h)
 static void blit_start(int w, int h, int hp)
 {
     uint32_t n, t = line_at + (uint32_t)hp;
+    asleep = 0;
     blit_settle(t);
     if (blt_busy && (int32_t)(blt_end - t) > 0) t = blt_end;    /* a program that did not wait */
-    n = C.bltcon1 & 1 ? blit_line(h) : blit_area(w, h);
+    if (w == 1 && (C.bltcon0 & 0xFFFF) == 0x01F0 && !(C.bltcon1 & 0x1B)) {      /* a column of the same word: a dot, for some demos all they draw */
+        const uint32_t v = C.bltdat[0] & C.bltafwm & C.bltalwm; const uint16_t q = BE16(v); uint32_t d = C.bltpt[3]; int k = h; const uint32_t step = (uint32_t)(C.bltmod[3] + 2);
+        do { const uint32_t a = CHIPA(d); *(uint16_t *)(void *)(ram + a) = q; mem_dirty(a, 2); d += step; } while (--k);
+        C.bltpt[3] = d; C.bltzero = !v; n = (uint32_t)h * 2 + 4;
+    } else n = C.bltcon1 & 1 ? blit_line(h) : blit_area(w, h);
     /* the picture takes its share of the memory */
     if (vpos > 40) n += n >> 3;
 #ifdef CD32_TRACE
@@ -562,7 +572,7 @@ void chip_reset(void)
     memset(&C, 0, sizeof C); memset(&L, 0, sizeof L); memset(&cop, 0, sizeof cop);
     C.diwstrt = 0x2C81; C.diwstop = 0x2CC1; C.ddfstrt = 0x38; C.ddfstop = 0xD0; C.bltzero = 1;
     dmacon = intena = intreq = adkcon = 0; vpos = 0; lof = 1; lines = ntsc ? 263 : 313; line_at = 0; blt_busy = blt_lazy = 0; serper = 0;
-    lisa_reset();
+    lisa_reset(); asleep = 0;
     ev_set(EV_LINE, LINE_CCK);
 }
 void chip_state(state_fn *f)
