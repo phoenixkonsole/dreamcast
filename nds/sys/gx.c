@@ -3,6 +3,7 @@
  * (c) 2026 Pascal Papara. GPL v3 or later. */
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 #include "draw.h"
 typedef float Mat[16] __attribute__((aligned(8)));
 static Mat proj, pos, vec, texm, clip, proj_s, tex_s, pos_s[32], vec_s[32]; static int mode, sp, clip_old, overflow_;
@@ -40,6 +41,19 @@ static Vert last[4]; static int nlast, prim = -1, odd; static float vx, vy, vz, 
 static float view_x = 128, view_y = 96, view_w = 128, view_h = 96; static float nx, ny, nz;
 static struct { float x, y, z, hx, hy, hz, r, g, b; } light[4]; static float dif[3], amb[3], spe[3], emi[3]; static int shine; static u8 shines[128];
 static u32 result[4], vresult[2]; static int boxed;
+/* If the machine is late most pictures are never shown. Of a list that will not be seen only the matrices are worked out, and the last one that is complete stays.
+ * What it was made of is kept in the room of its corners: if the program sends nothing more, that picture has to be made after all */
+int gx_ahead; static int blind, blind_done, quiet, long_; static int lasted = 1, since; static u32 rec_n, blind_rgb; static u8 before[6000];
+#define REC ((u32 *)lists[grow].p)
+#define REC_MAX (u32)(sizeof lists[0].p / 4)
+static void state_(int back) {
+	u8 *b = before;
+#define S(x) do { if (back) memcpy(&x, b, sizeof x); else memcpy(b, &x, sizeof x); b += sizeof x; } while (0)
+	S(mode); S(sp); S(proj); S(proj_s); S(pos); S(vec); S(texm); S(tex_s); S(pos_s); S(vec_s); S(prim); S(odd); S(nlast); S(vx); S(vy); S(vz); S(tu); S(tv); S(ru); S(rv); S(cr); S(cg); S(cb); S(attr); S(attr_next); S(texpar); S(pltt);
+	S(view_x); S(view_y); S(view_w); S(view_h); S(light); S(dif); S(amb); S(spe); S(emi); S(shine); S(shines); clip_old = 3;
+#undef S
+	_Static_assert(sizeof pos_s + sizeof vec_s + 64 * 6 + sizeof light + 128 + 48 + 27 * 4 + 16 * 4 <= sizeof before, "room");
+}
 
 static int code_of(const Vert *v) { return (v->x < -v->w) | (v->x > v->w) << 1 | (v->y < -v->w) << 2 | (v->y > v->w) << 3 | (v->z < -v->w) << 4 | (v->z > v->w) << 5; }
 static int cut(const Vert *a, int n, Vert *b, int plane) {
@@ -64,7 +78,7 @@ static void polygon(const Vert *const *in, int n) {
 	l->np += n; l->nq++; l->a = depth_a; l->b = depth_b; stats.polys++;
 }
 static void corner(void) {
-	if (prim < 0) return; if (clip_old) clip_set(); Vert *v;
+	if (prim < 0 || blind) return; if (clip_old) clip_set(); Vert *v;
 	if (prim < 2) v = &last[nlast]; else if (prim == 2) v = nlast < 3 ? &last[nlast] : NULL; else v = nlast < 4 ? &last[nlast] : NULL; (void)v;
 	v->x = vx; v->y = vy; v->z = vz; v->w = 1; XFORM(v->x, v->y, v->z, v->w);
 	switch (texpar >> 30) { case 3: v->u = ru + (vx * texm[0] + vy * texm[4] + vz * texm[8]) / 16; v->v = rv + (vx * texm[1] + vy * texm[5] + vz * texm[9]) / 16; break; default: v->u = tu; v->v = tv; }
@@ -93,7 +107,8 @@ static int box(const u32 *p) {
 }
 static const u8 params[128] = { [0x10] = 1, 0, 1, 1, 1, 0, 16, 12, 16, 12, 9, 3, 3, [0x20] = 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, [0x30] = 1, 1, 1, 1, 32, [0x40] = 1, 0, [0x50] = 1, [0x60] = 1, [0x70] = 3, 2, 1 };
 static void command(int c, const u32 *p) {
-	stats.gxcmds++;
+	stats.gxcmds++; quiet = 0;
+	if (blind && c != 0x50) { const int n = params[c & 127]; if (rec_n + n + 1 > REC_MAX) rec_n = REC_MAX; else { u32 *r = REC + rec_n; rec_n += n + 1; *r++ = c; for (int i = 0; i < n; i++) r[i] = p[i]; } }
 	switch (c) {
 	case 0x10: mode = p[0] & 3; break;
 	case 0x11: if (mode == 0) memcpy(proj_s, proj, 64); else if (mode == 3) memcpy(tex_s, texm, 64); else { memcpy(pos_s[sp & 31], pos, 64); memcpy(vec_s[sp & 31], vec, 64); sp = (sp + 1) & 63; } break;
@@ -106,9 +121,9 @@ static void command(int c, const u32 *p) {
 	case 0x1A: { Mat m; for (int i = 0; i < 4; i++) { for (int k = 0; k < 3; k++) m[i * 4 + k] = i < 3 ? FX(p[i * 3 + k]) : 0; m[i * 4 + 3] = i == 3; } times(m); break; }
 	case 0x1B: { float *m = mode == 0 ? proj : mode == 3 ? texm : pos; for (int i = 0; i < 3; i++) { float f = FX(p[i]); for (int k = 0; k < 4; k++) m[i * 4 + k] *= f; } clip_old |= 1; break; }      /* not for the directions */
 	case 0x1C: { float x = FX(p[0]), y = FX(p[1]), z = FX(p[2]); for (int j = mode == 2 ? 2 : 1; j; j--) { float *m = mode == 0 ? proj : mode == 3 ? texm : j == 2 ? vec : pos; for (int k = 0; k < 4; k++) m[12 + k] += x * m[k] + y * m[4 + k] + z * m[8 + k]; } clip_old |= 1; break; }
-	case 0x20: { float o[3]; rgb5(o, p[0]); cr = o[0]; cg = o[1]; cb = o[2]; break; }
-	case 0x21: normal(p[0]); break;
-	case 0x22: ru = (s16)p[0] / 16.f; rv = (s16)(p[0] >> 16) / 16.f; if (texpar >> 30 == 1) { tu = ru * texm[0] + rv * texm[4] + (texm[8] + texm[12]) / 16; tv = ru * texm[1] + rv * texm[5] + (texm[9] + texm[13]) / 16; } else tu = ru, tv = rv; break;
+	case 0x20: { blind_rgb = 0; float o[3]; rgb5(o, p[0]); cr = o[0]; cg = o[1]; cb = o[2]; break; }
+	case 0x21: if (!blind) normal(p[0]); break;
+	case 0x22: if (blind) break; ru = (s16)p[0] / 16.f; rv = (s16)(p[0] >> 16) / 16.f; if (texpar >> 30 == 1) { tu = ru * texm[0] + rv * texm[4] + (texm[8] + texm[12]) / 16; tv = ru * texm[1] + rv * texm[5] + (texm[9] + texm[13]) / 16; } else tu = ru, tv = rv; break;
 	case 0x23: vx = (s16)p[0] * F12; vy = (s16)(p[0] >> 16) * F12; vz = (s16)p[1] * F12; corner(); break;
 	case 0x24: vx = s10(p[0]) * 8; vy = s10(p[0] >> 10) * 8; vz = s10(p[0] >> 20) * 8; corner(); break;
 	case 0x25: vx = (s16)p[0] * F12; vy = (s16)(p[0] >> 16) * F12; corner(); break;
@@ -137,7 +152,10 @@ static void feed(u32 v) {
 }
 void gx_fifo(const u32 *p, u32 n) {
 	(void)want_; while (n) { if (pending) { if (later.n + (int)n > 16384) { later.n = 0; packed = 0; return; } memcpy(later_buf + later.n, p, n * 4); later.n += n; return; }
-		if (packed && !have && params[packed & 127] <= n && !(packed & 0x80)) { int c = packed & 255, k = params[c]; command(c, p); p += k; n -= k; packed >>= 8; while (packed && (packed & 0x80 || !params[packed & 127])) { if (packed & 255) command(packed & 255, words); packed >>= 8; } continue; }
+		if (packed && !have && params[packed & 127] <= n && !(packed & 0x80)) { int c = packed & 255, k = params[c];
+			if (blind && c >= 0x20 && c <= 0x28) {      /* corners and what belongs to them: only kept */
+				if (c == 0x20) blind_rgb = p[0] | 1u << 31; quiet = 0; if (rec_n + 3 > REC_MAX) rec_n = REC_MAX; else { u32 *r = REC + rec_n; r[0] = c; r[1] = p[0]; if (k > 1) r[2] = p[1]; rec_n += k + 1; } p += k; n -= k; packed >>= 8; if (packed && (packed & 0x80 || !params[packed & 127])) goto bare; continue; }
+			command(c, p); p += k; n -= k; packed >>= 8; bare: while (packed && (packed & 0x80 || !params[packed & 127])) { if (packed & 255) command(packed & 255, words); packed >>= 8; } continue; }
 		feed(*p++); n--; }
 }
 static u32 dwords[32]; static int dcmd, dhave;
@@ -158,11 +176,22 @@ u32 gx_read(u32 a) {
 	if (a == 0x320) return 46; return 0;
 }
 void gx_swap(void) {                                /* the lower edge of the picture was reached */
-	if (!pending) return; pending = 0; gx_any = 1; reg.cnt = IO9(0x60); shown = reg; grow ^= 1; struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0;
-	static u32 again[16384]; int n = later.n; memcpy(again, later_buf, n * 4); later.n = 0; int w = waits; waits = 0; for (int i = 0; i < w; i++) command(wait_[i].c, wait_[i].p); if (n) gx_fifo(again, n);
+	since++; static __typeof__(reg) reg_kept; static u32 again[16384];
+	if (!pending) {
+		if (!blind_done || !quiet || since < lasted + 3) return;      /* nothing more came: now for real */
+		blind_done = 0; u32 *again = malloc(rec_n * 4 + 4); if (!again) return; memcpy(again, REC, rec_n * 4); blind = 0; state_(1); struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0; for (u32 i = 0; i < rec_n; i += 1 + params[again[i] & 127]) command(again[i], again + i + 1); free(again);
+		shown = reg_kept; grow ^= 1; l = &lists[grow]; l->np = l->nq = 0; l->top = 0; quiet = 1; return; }
+	pending = 0; reg.cnt = IO9(0x60); lasted = since < 8 ? since : 8; since = 0; blind_done = 0;
+	if (blind) { reg_kept = reg; long_ = rec_n >= REC_MAX ? 60 : 0; blind_done = !long_; } else { gx_any = 1; shown = reg; grow ^= 1; if (long_) long_--; }
+	struct List *l = &lists[grow]; l->np = l->nq = 0; l->top = 0;
+	/* the next one is seen from lasted + 1 to 2 * lasted pictures from now; one of them is shown in gx_ahead, and then every fourth */
+	if (blind_rgb) { float o[3]; rgb5(o, blind_rgb); cr = o[0]; cg = o[1]; cb = o[2]; blind_rgb = 0; }
+	blind = 0; if (gx_ahead && gx_any && !long_) { blind = 1; for (int i = lasted + 1; i <= lasted * 2; i++) if (!((i - gx_ahead) & 3)) blind = 0; }
+	if (blind) { rec_n = 0; state_(0); } quiet = 1;
+	int n = later.n; memcpy(again, later_buf, n * 4); later.n = 0; int w = waits; waits = 0; for (int i = 0; i < w; i++) command(wait_[i].c, wait_[i].p); if (n) gx_fifo(again, n);
 }
 void gx_reset(void) {
-	memcpy(proj, one, 64); memcpy(pos, one, 64); memcpy(vec, one, 64); memcpy(texm, one, 64); clip_old = 3; mode = sp = 0; for (int i = 0; i < 2; i++) lists[i].np = lists[i].nq = 0; grow = pending = gx_any = 0; packed = 0; have = dhave = dcmd = later.n = waits = 0; prim = -1; memset(&reg, 0, sizeof reg); shown = reg; attr = attr_next = 0x1F00C0; texpar = pltt = 0;
+	memcpy(proj, one, 64); memcpy(pos, one, 64); memcpy(vec, one, 64); memcpy(texm, one, 64); clip_old = 3; mode = sp = 0; for (int i = 0; i < 2; i++) lists[i].np = lists[i].nq = 0; grow = pending = gx_any = 0; packed = 0; have = dhave = dcmd = later.n = waits = 0; blind = blind_done = long_ = since = 0; lasted = 1; gx_ahead = 0; prim = -1; memset(&reg, 0, sizeof reg); shown = reg; attr = attr_next = 0x1F00C0; texpar = pltt = 0;
 }
 
 /* ---- textures */

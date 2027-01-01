@@ -32,7 +32,7 @@ void tex_tile16(int t, int tx, int ty, const u16 *p) { for (int y = 0; y < 8; y+
 void tex_done(void) { }
 void draw_palette(int from, int n, const u16 *p) { memcpy(pal + from, p, n * 2); }
 void draw_fog(const u8 *d, u32 c, float a, float b) { (void)d; (void)a; (void)b; fogc = c; }
-static int late; int draw_late(void) { return late && rand() & 1; }
+static int late, skips; int draw_late(void) { return skips ? skips > 1 : late && rand() & 1; }      /* LATE4=1: three of four pictures are left out, as on a slow machine */
 static u32 texel(const Look *l, int x, int y) {
 	int w = texs[l->tex].w, h = texs[l->tex].h;
 	if (l->clamp_u) x = x < 0 ? 0 : x >= w ? w - 1 : x; else { int k = x & (2 * w - 1); x = l->flip_u && k >= w ? 2 * w - 1 - k : k & (w - 1); }
@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
 		else name = a; }
 	rom = name ? fopen(name, "rb") : NULL; if (!rom) fatal("no game"); fseek(rom, 0, SEEK_END); rom_size = ftell(rom); if (wav) { u32 h[11] = { 0x46464952, 0x7FFFFFFF, 0x45564157, 0x20746D66, 16, 1 | 2 << 16, 32768, 131072, 4 | 16 << 16, 0x61746164, 0x7FFFFFFF }; fwrite(h, 4, 11, wav); }
 	if (nds_load()) fatal("this is no game for the DS"); paint = 0; char want[16];
-	for (int i = 1; i <= n; i++) { keys(k); const char *s = shots; int hit = 0; sprintf(want, "%d", i); while (*s) { int m = strcspn(s, ","); if ((int)strlen(want) == m && !memcmp(s, want, m)) hit = 1; s += m; if (*s) s++; } paint = hit || (sums && i % 30 == 0); nds_frame();
+	for (int i = 1; i <= n; i++) { extern int gx_ahead; if (getenv("LATE4")) { skips = 1 + i % 4; gx_ahead = 4 - i % 4; } keys(k); const char *s = shots; int hit = 0; sprintf(want, "%d", i); while (*s) { int m = strcspn(s, ","); if ((int)strlen(want) == m && !memcmp(s, want, m)) hit = 1; s += m; if (*s) s++; } paint = hit || (sums && i % 30 == 0); nds_frame();
 		if (hit) { char f[300]; sprintf(f, "%s/%05d.ppm", out, i); save(f); } if (sums && i % 30 == 0) { u32 h = 0; for (int q = 0; q < W * H; q++) h = h * 31 + screen[q]; printf("%d %08x %08x\n", i, h, sound_sum); } }
 	printf("%d pictures, pc9 %08x%s pc7 %08x%s, ops %u + %u, scenes %d, corners %u, 3D polygons %u, commands %u, tiles %u, textures %u, io %u, swi %u, naps %u steps %u, sound peak %d\n", n, arm9.r[15], arm9.halted ? "h" : "", arm7.r[15], arm7.halted ? "h" : "", arm9.ops, arm7.ops, scenes, corners, stats.polys, stats.gxcmds, stats.tiles, stats.texs, stats.io, stats.swis, stats.naps, stats.steps, peak);
 #ifdef JIT

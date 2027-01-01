@@ -49,7 +49,7 @@ static void vram_map(void) {
 	}
 }
 /* the way to all banks at once is open only for those that are given to nobody else: films go on decoding to where a picture is already */
-static u8 *vram_at(Cpu *c, u32 a) {
+static inline __attribute__((always_inline)) u8 *vram_at(Cpu *c, u32 a) {
 	int k; if (!c->nine) k = v_arm7[a >> 14 & 15];
 	else switch (a >> 21 & 7) {
 	case 0: k = v_bg[0][a >> 14 & 31]; break; case 1: k = v_bg[1][a >> 14 & 31]; break; case 2: k = v_obj[0][a >> 14 & 15]; break; case 3: k = v_obj[1][a >> 14 & 15]; break;
@@ -138,7 +138,8 @@ static void dma_go(int k, int i) {
 		while (todo) { u32 room = todo * 4; const u8 *p = mem_at(c, src, &room, 0); if (!p || room < 4) break; gx_fifo((const u32 *)p, room / 4); src += room & ~3u; todo -= room / 4; }
 	}
 	if (step[t] == 1 && s != 1) while (todo) {
-		u32 r1 = todo * u, r2; if (s == 2) r1 = u; const u8 *p = mem_at(c, src, &r1, 0); if (!p) break; r2 = s == 2 ? todo * u : r1; u8 *q = mem_at(c, dst, &r2, 1); if (!q) break; r2 &= ~(u - 1); if (!r2) break;
+		u32 r1 = todo * u, r2; if (s == 2) r1 = u; const u8 *p = s == 2 && !k && src >> 4 == 0x40000E ? io9 + (src & 0xFFF) : mem_at(c, src, &r1, 0); if (!p) break;      /* the library fills from registers that are there for it */
+		r2 = s == 2 ? todo * u : r1; u8 *q = mem_at(c, dst, &r2, 1); if (!q) break; r2 &= ~(u - 1); if (!r2) break;
 		if (s == 2) { if (wide) { u32 v = R32(p); for (u32 x = 0; x < r2; x += 4) R32(q + x) = v; } else { u16 v = R16(p); for (u32 x = 0; x < r2; x += 2) R16(q + x) = v; } } else { memmove(q, p, r2); src += r2; }
 		dst += r2; todo -= r2 / u;
 	}
@@ -425,6 +426,7 @@ static void io_write(Cpu *c, u32 a, u32 v, int size) {
 u32 mem_read(Cpu *c, u32 a, int size) {
 	if (watching && reading && a != c->r[15]) note(c, a);
 	if (a >> 24 == 4) { if (watching) watch_read(a); return io_read(c, a, size); }
+	if (a >> 24 == 6) { const u8 *p = vram_at(c, a); return !p ? 0 : size == 2 ? R32(p) : size ? R16(p) : *p; }
 #if defined CHECKSUMS && defined JIT
 	if (a >= 0xFFFF0000) return 0;                  /* the SH-4 has registers there, and says nothing */
 #endif
@@ -439,6 +441,7 @@ u32 mem_read(Cpu *c, u32 a, int size) {
 void mem_write(Cpu *c, u32 a, u32 v, int size) {
 	if (watching) watch_write(c, a);
 	if (a >> 24 == 4) { io_write(c, a, v, size); return; }
+	if (a >> 24 == 6) { u8 *p = vram_at(c, a); if (!p || (!size && c->nine)) return; vram_gen[(p - vram) >> 10] = vram_time; if (size == 2) R32(p) = v; else if (size) R16(p) = v; else *p = v; return; }
 	u32 room; u8 *p = plain(c, a, &room);
 	if (!p) switch (a >> 24) {
 		case 4: io_write(c, a, v, size); return;

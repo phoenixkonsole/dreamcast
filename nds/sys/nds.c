@@ -37,10 +37,10 @@ static void nap_try(Cpu *c) {
 	stats.steps += i; watching = 0; const u32 nap_ = p->often > 4 || p->sure == 8 ? NAP * 4 : NAP; watch_reads(c, 0); if (same) p->round = i - began + 1;
 	/* a program that counts its rounds may also have a certain number of them to do: it has to be seen some times. Then the counter goes on as if it ran */
 	const int n_ = n; if (same == 2) { if (p->sure < 8) { p->sure++; p->gap = 0; p->next = p->full = now_base + 10 * LINE_CYCLES; return; } if (from > c->left) for (rounds = (nap_ << c->nine) / (from - c->left); n--; ) wr32(c, at[n], rd32(c, at[n]) + rounds); } else if (!same && p->sure && p->gap > 2) p->sure--;
-	if (same) { int k = 0; while (k < 4 && loops[c->nine][k].state[15] != r[15]) k++; if (k == 4) k = loops_n[c->nine]++ & 3; struct Loop *l = &loops[c->nine][k]; memcpy(l->state, r, sizeof r); memcpy(l->went, went, sizeof went); l->at[0] = at[0]; l->at[1] = at[1];
-		l->round = p->round; l->cycles = from > c->left ? from - c->left : 1; l->counts = same == 2 ? n_ : 0; l->missed = 0; watch_keep(c, k); stats.naps++; p->often = taken || p->often ? p->often + 1 : 0; if (taken) p->pc = top_pc, p->sp = top; p->gap = 0; p->until = now_base + nap_; p->next = p->full = p->until; if (c->left > 0) c->left = 0; return; }
+	if (same) { int k = 0; while (k < 4 && loops[c->nine][k].state[15] != r[15]) k++; const int fresh = k == 4; if (fresh) k = loops_n[c->nine]++ & 3; struct Loop *l = &loops[c->nine][k]; memcpy(l->state, r, sizeof r); memcpy(l->went, went, sizeof went); l->at[0] = at[0]; l->at[1] = at[1];
+		l->round = p->round; l->cycles = from > c->left ? from - c->left : 1; l->counts = same == 2 ? n_ : 0; l->missed = 0; watch_keep(c, k); stats.naps++; p->often = taken || p->often ? p->often + 1 : 0; if (taken) p->pc = top_pc, p->sp = top; if (fresh) p->gap = 0; p->until = now_base + nap_; p->next = p->full = p->until; if (c->left > 0) c->left = 0; return; }
 	const int good = p->often || (p->sure == 8 && !p->gap); p->often = 0; if (good) { p->gap = 2; p->next = p->full = now_base + 2 * LINE_CYCLES; return; }
-	if (p->gap == 2) p->gap = 0; p->gap = p->gap ? p->gap < 700 ? p->gap * 2 : p->gap : 20; p->full = now_base + p->gap * LINE_CYCLES; p->next = any ? now_base + 2 * LINE_CYCLES : p->full;
+	if (p->gap == 2) p->gap = 0; p->gap = p->gap ? p->gap < 4000 ? p->gap * 2 : p->gap : 20; p->full = now_base + p->gap * LINE_CYCLES; p->next = any ? now_base + 2 * LINE_CYCLES : p->full;
 }
 static inline int rests(Cpu *c) { if (naps(c)) return c->left >= 0; return c->halted && !(c->ie & c->iff && c->halted == 1) && c->left >= 0; }
 static void slice(u64 to) {                         /* both, up to this time */

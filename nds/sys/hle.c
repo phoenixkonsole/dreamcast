@@ -4,7 +4,7 @@
 #include <string.h>
 #include "nds.h"
 #include "hle.h"
-static u32 *plain_at(Cpu *c, u32 a, u32 n) { u32 room = n; u32 *p = a & 3 || a >> 24 > 3 ? NULL : (u32 *)mem_at(c, a, &room, 0); return p && room >= n ? p : NULL; }
+static u32 *plain_at(Cpu *c, u32 a, u32 n) { u32 room = n; u32 *p = a & 3 || (a >> 24 > 3 && a >> 24 < 8) ? NULL : (u32 *)mem_at(c, a, &room, 0); return p && room >= n ? p : NULL; }
 static int looks(Cpu *c, u32 a, const u32 *w, int n) { const u32 *p; if (a >> 24 < 4) p = plain_at(c, a, n * 4); else { u32 room = n * 4; p = (const u32 *)mem_at(c, a, &room, 0); if (room < (u32)n * 4) p = NULL; } return p && !memcmp(p, w, n * 4); }
 static void steps(Cpu *c, u32 pc, int n) { c->r[15] = pc; while (n--) arm_step(c); }
 

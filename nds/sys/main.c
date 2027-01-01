@@ -357,6 +357,7 @@ int main(void) {
 		u64 t = timer_us_gettime64(); if (t + 1500 < due) { thd_sleep((due - t) / 1000); t = timer_us_gettime64(); }
 		s64 late = t - due; int pairs = gpu_captures();          /* two screens by turns: an even number is left out, so that both get theirs */
 		video_skip = pairs ? (late > step && left_out < 4) || left_out & 1 : late > step && left_out < 3; left_out = video_skip ? left_out + 1 : 0; if (late > 150000) due = t - 150000; due += step;
+		{ extern int gx_ahead; gx_ahead = pairs || late < 2 * step ? 0 : left_out < 4 ? 4 - left_out : 1; }       /* in so many pictures one is shown again */
 		if (!video_skip) { show_note(); show_pen(); }
 		nds_frame(); keep_frame(); busy += timer_us_gettime64() - t;
 #ifdef PROFILE
