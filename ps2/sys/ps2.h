@@ -8,6 +8,14 @@
 #define PS2_H
 #include <stdint.h>
 #include <stddef.h>
+#ifdef DREAMCAST                            /* KallistiOS has functions of these names */
+#define fs_open ps2_open
+#define fs_read ps2_read
+#define fs_write ps2_write
+#define fs_seek ps2_seek
+#define fs_close ps2_close
+#define elf_load ps2_elf_load
+#endif
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 typedef int8_t s8; typedef int16_t s16; typedef int32_t s32; typedef int64_t s64;
 #define likely(x) __builtin_expect(!!(x), 1)
@@ -106,6 +114,7 @@ void iop_reset(void); u32 iop_dma(u32 list, int n); u32 iop_reg(int r); void iop
 extern struct Pad { u16 buttons; u8 lx, ly, rx, ry, there; } pads[2];       /* buttons: 1 is pressed, in the order of the PS2 */
 enum { P_SELECT = 1, P_L3 = 2, P_R3 = 4, P_START = 8, P_UP = 16, P_RIGHT = 32, P_DOWN = 64, P_LEFT = 128, P_L2 = 256, P_R2 = 512, P_L1 = 1024, P_R1 = 2048,
        P_TRIANGLE = 4096, P_CIRCLE = 8192, P_CROSS = 16384, P_SQUARE = 32768 };
+int find_on_disc(const char *name, u32 *o);  /* iop.c, in an image of a disc: sector, size, name[16] */
 int fs_open(const char *name, int flags); int fs_read(int f, void *to, u32 n); int fs_write(int f, const void *s, u32 n); int fs_seek(int f, s32 to, int how); void fs_close(int f);
 typedef struct { char name[64]; u32 size; u8 folder; } FsEntry; int fs_list(const char *name, int i, FsEntry *e);   /* 1: there is an entry i */
 int fs_sector(u32 sector, int n, void *to);                     /* of the image of a CD; 0: there is none */

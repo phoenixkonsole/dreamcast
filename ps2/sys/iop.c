@@ -191,7 +191,7 @@ static void srv_mc(u32 fn, u32 *d, u32 size) {
 }
 
 /* ---- the drive: reads the sectors of an image, if the game has one */
-static int find_on_disc(const char *name, u32 *o) {     /* o: sector, size, name[16] */
+int find_on_disc(const char *name, u32 *o) {     /* o: sector, size, name[16] */
 	u8 s[2048]; char p[256], *q = p; path_of(name, p); if (!fs_sector(16, 1, s) || memcmp(s + 1, "CD001", 5)) return 0;
 	u32 lba = *(u32 *)(s + 158), len = *(u32 *)(s + 166);
 	for (;;) {
