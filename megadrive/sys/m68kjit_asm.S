@@ -235,8 +235,25 @@ _m68_fl:
 	.global _m68_ww
 	.global _m68_wl
 	.align 2
+5:	mov	r0,r2			! 0: not into the picture of the 32X at 840000
+	shlr16	r2
+	shlr2	r2
+	tst	r2,r2
+	bt	4f
+	extu.b	r2,r2
+	shll2	r2
+	extu.b	r2,r2
+	add	#-0x42,r2
+	add	#-0x42,r2
+	tst	r2,r2
+	bf	4f
+	rts
+	nop
 _m68_wb:
-	PAGE 4
+	extu.b	r1,r2
+	tst	r2,r2
+	bt	5b
+4:	PAGE 4
 	bt	2f
 	shlr	r2
 	bt/s	3f

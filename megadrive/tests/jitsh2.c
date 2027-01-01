@@ -38,9 +38,10 @@ static void alu(void) {
 	case 5: w((u16[]){ 0x0008, 0x0018, 0x0028, 0x0009, 0x0009 }[in(5)]); break;
 	}
 }
-static int slotted;
+static int slotted, macs;                        /* what MAC leaves with S in the unused half of MACH differs between SH-2 and SH-4: one or the other */
 static void mem(void) {
 	int p = P(), v = any(), b = 11;
+	if (!slotted && !in(12)) { if (in(3)) w(0xE000 | in(200) - 100 & 0xFFFF & 0xE0FF); w(in(5) ? 0xCC00 | in(4) << 8 | in(256) : 0x0022 | N() << 8); return; }
 	switch (in(slotted ? 9 : 14)) {
 	case 0: w(0x5000 | N() << 8 | p << 4 | in(16)); break;
 	case 1: w(0x1000 | p << 8 | v << 4 | in(16)); break;
@@ -53,19 +54,24 @@ static void mem(void) {
 	case 8: w((u16[]){ 0x4002, 0x4012, 0x4022, 0x4013, 0x4006, 0x4016 }[in(6)] | p << 8); break;
 	case 9: w(0xE000 | in(31) * 4); w((u16[]){ 0x000C, 0x000D, 0x000E }[in(3)] | N() << 8 | p << 4); break;
 	case 10: w(0xE000 | in(31) * 4); w((u16[]){ 0x0004, 0x0005, 0x0006 }[in(3)] | p << 8 | any() << 4); break;
-	case 11: { int q = P(); w((in(2) ? 0x000F : 0x400F) | p << 8 | q << 4); if (prog[len - 1] >> 12) { w(0x7000 | p << 8 | 2); w(0x7000 | q << 8 | 2); } break; }
+	case 11: if (!macs) break; { int q = P(); w((in(2) ? 0x000F : 0x400F) | p << 8 | q << 4); if (prog[len - 1] >> 12) { w(0x7000 | p << 8 | 2); w(0x7000 | q << 8 | 2); } break; }
 	case 12: w((u16[]){ 0xC000, 0xC100, 0xC200, 0xC400, 0xC500, 0xC600 }[in(6)] | in(64)); break;
 	case 13: w(0x7000 | p << 8 | (in(16) - 8 & 63) * 4); break;
 	}
 }
 static void lit(void) {                          /* a number out of the program, jumped over */
+	if (!in(3)) {                                 /* and it is a variable: read, changed and read again, sometimes in sight of the translator */
+		int n = N(), m = N(), far = in(2); while (len & 1) w(9); w(0xC703);
+		if (far) { w(0x6C03); w(0x2C02 | N() << 4); w(0xD002 | n << 8); w(0xA004); w(9); } else { w(0xD003 | n << 8); w(0x7000 | n << 8 | in(256)); w(0x2002 | n << 4); w(0xD001 | m << 8); w(0xA003); }
+		w(9); w(9); w(rnd()); w(rnd()); return;
+	}
 	int n = N(), odd; while (len & 1) w(9); w(0xD000 | n << 8 | 1); w(0xA003); w(9); w(9); w(rnd()); w(rnd());
 	if (in(2)) { static const u32 where[] = { DATA + 0x7000, NEAR + 0x2200, 0x04010000, 0x04030000, 0x20004000, 0x20004000, 0x26018000 }; u32 a = where[in(7)] + in(64) * 4; prog[len - 6] = 0xD001 | P() << 8; prog[len - 2] = a >> 16; prog[len - 1] = a; }
 	(void)odd;
 }
-static void status(void) { int n = N(), m = N(); w(0xE000 | n << 8 | (in(8) << 4 | in(2))); if (in(2)) w(0x400E | n << 8); else { w(0x2002 | 15 << 8 | n << 4); prog[len - 1] = 0x2006 | 15 << 8 | n << 4; w(0x4F07); } if (in(2)) w(0x7000 | N() << 8 | 3); if (in(2)) w(0x0002 | m << 8); else { w(0x4F03); w(0x60F6 | m << 8); } }
+static void status(void) { int n = N(), m = N(); w(0xE000 | n << 8 | (in(8) << 4 | (macs ? in(2) : in(4)))); if (in(2)) w(0x400E | n << 8); else { w(0x2002 | 15 << 8 | n << 4); prog[len - 1] = 0x2006 | 15 << 8 | n << 4; w(0x4F07); } if (in(2)) w(0x7000 | N() << 8 | 3); if (in(2)) w(0x0002 | m << 8); else { w(0x4F03); w(0x60F6 | m << 8); } }
 static void one(void) { if (!in(25)) { status(); return; } int k = in(20); if (k < 10) alu(); else if (k < 19) mem(); else lit(); }
-static void slot(void) { slotted = 1; if (in(3)) alu(); else mem(); slotted = 0; }
+static void slot(void) { if (!in(12)) { w((u16[]){ 0x9000, 0xD000, 0xC700 }[in(3)] | in(9) | (in(2) ? N() << 8 : 0)); if (prog[len - 1] >> 8 > 0xC7 && prog[len - 1] >> 12 == 12) prog[len - 1] = 0xC703; return; } slotted = 1; if (in(3)) alu(); else mem(); slotted = 0; }
 static void divide(void) { int a = N(), b = P(); /* never 0: qemu 8 has its own idea of T then */ if (in(2)) w(0x0019); else w(0x2007 | a << 8 | b << 4); for (int i = in(12) + 1; i--; ) { w(0x3004 | a << 8 | b << 4); } }
 static int depth;
 static void part(int n) {
@@ -86,19 +92,19 @@ static u16 image[SH2_MEMORY / 2], first[0x10000];
 static void begin(Sh2 *s, u32 k) {
 	memcpy(sh2_memory + 0x10000, image, 0x10000); memcpy(sh2_memory + (NEAR & 0xFFFF), image, 0x4000); memcpy(frame, image, 0x20000 < sizeof image ? 0x20000 : sizeof image); sum = 1;
 	seed = k * 7919 + 13; for (int i = 0; i < 5; i++) rnd();
-	for (int i = 0; i < 16; i++) s->r[i] = in(3) ? rnd() : in(200) - 100;
+	for (int i = 0; i < 16; i++) s->r[i] = in(3) ? rnd() : in(200) - 100;  for (int i = 0; i < 16; i++) if (!in(6)) s->r[i] &= ~255;      /* bytes of 0 are something special in the picture */
 	static const u32 where[] = { DATA + 0x8000, NEAR + 0x2000, 0x04010000, 0x20004010, 0x26018000 }; memset(mars_comm, k, 16);
 	for (int i = 0; i < 5; i++) s->r[ptr[i]] = where[in(5)] + in(64) * 4 + (in(6) ? 0 : 0); for (int i = 0; i < 5; i++) if (s->r[ptr[i]] >> 16 == 0x0401 && in(2)) s->r[ptr[i]] += 0x20000;
 	s->r[11] = in(2) ? DATA + 0x4000 + in(99) : NEAR + 0x1000 + in(77); s->r[13] = 0; s->r[15] = DATA + 0xF000; s->gbr = in(3) ? 0x20004000 : DATA + 0x100 * 4;
-	s->pr = 0; s->t = rnd() >> 9 & 1; s->sr = 0xF0; s->mach = rnd(); s->macl = rnd(); s->pc = CODE; s->level = 0; s->left = s->slice = s->hold = 0; s->asleep = 0; s->done = 0;
+	s->vbr = k * 1028; s->pr = 0; s->t = rnd() >> 9 & 1; s->sr = 0xF0; s->mach = rnd(); s->macl = rnd(); s->pc = CODE; s->level = 0; s->left = s->slice = s->hold = 0; s->asleep = 0; s->done = 0;
 }
 static u32 hash(void *p, int n) { u32 h = 5; for (u32 *q = p; n > 0; n -= 4) h = (h ^ *q++) * 0x01000193 + 7; return h; }
 static void end(Sh2 *s, Seen *o) { memset(o, 0, sizeof *o); memcpy(o->r, s->r, 64); o->pr = s->pr; o->t = s->t; o->mach = s->mach; o->macl = s->macl; o->pc = s->pc; o->sum = sum ^ hash(mars_comm, 16); o->mem = hash(sh2_memory + 0x10000, 0x10000) ^ hash(sh2_memory + (NEAR & 0xFFFF), 0x4000) * 3 ^ hash(frame, 0x20000) * 5; }
 static sigjmp_buf out; static void crash(int s) { siglongjmp(out, s); }
 static Seen a, b; static int sig;
 static int differs(Sh2 *s, u32 t) {              /* -1: runs too long */
-	memcpy(sh2_memory + (CODE >> 29 == 6 ? SH2_SDRAM + s->id * 0x10000 : 0) + (CODE & 0xFFFF), prog, len * 2); sh2_flush(); begin(s, t); sh2_interpret(s, 20000); end(s, &a); if (a.pc < CODE + len * 2 - 4 || a.pc >= CODE + len * 2) return -1;
-	sig = sigsetjmp(out, 1); if (!sig) for (int r = 0; r < 2; r++) { begin(s, t); sh2_run(s, 20000); end(s, &b); }           /* the second time everything is linked */
+	u8 *home = sh2_memory + (CODE >> 29 == 6 ? SH2_SDRAM + s->id * 0x10000 : 0) + (CODE & 0xFFFF); memcpy(home, prog, len * 2); sh2_flush(); begin(s, t); sh2_interpret(s, 20000); end(s, &a); if (a.pc < CODE + len * 2 - 4 || a.pc >= CODE + len * 2) return -1;
+	sig = sigsetjmp(out, 1); if (!sig) for (int r = 0; r < 2; r++) { for (int i = 0; i < len; i++) if (((u16 *)home)[i] != prog[i]) { ((u16 *)home)[i] = prog[i]; sh2_touch(CODE + i * 2, 2); } begin(s, t); sh2_run(s, 20000); end(s, &b); }           /* the second time everything is linked */
 	a.pc = b.pc = 0; return sig || memcmp(&a, &b, sizeof a);
 }
 int main(int argc, char **argv) {
@@ -107,7 +113,7 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < 2; i++) for (u32 k = 0; k <= 0x20000000; k += 0x20000000) { sh2_map(&sh2[i], k + 0x06000000, sh2_memory, 0x40000, 3); sh2_map(&sh2[i], k + 0x04000000, frame, 0x20000, 3); sh2_map(&sh2[i], k + 0x04020000, frame, 0x20000, 1); }
 	signal(SIGSEGV, crash); signal(SIGILL, crash); signal(SIGBUS, crash); signal(SIGTRAP, crash);
 	for (int t = from; t < from + n; t++) {
-		seed = t * 2654435761u + 12345; for (int i = 0; i < 9; i++) rnd();
+		seed = t * 2654435761u + 12345; for (int i = 0; i < 9; i++) rnd(); macs = in(4);
 		len = depth = 0; CODE = in(4) ? 0x06001000 : 0xC0001000; part(4 + in(40)); while (len & 1) w(9); w(0xAFFE); w(9); if (len > 2400) continue;
 		Sh2 *s = &sh2[t & 1]; memcpy(sh2_memory + (CODE >> 29 == 6 ? SH2_SDRAM + s->id * 0x10000 : 0) + (CODE & 0xFFFF), prog, len * 2); sh2_touch(CODE, len * 2);
 		

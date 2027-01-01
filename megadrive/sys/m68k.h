@@ -64,6 +64,7 @@ static inline void m68k_check(u8 *host) { u32 at = host - md_memory; if (at < ME
 void m68k_init(c68k_struc *c);
 void m68k_reset(c68k_struc *c);
 int m68k_run(c68k_struc *c, int cycles);       /* returns the cycles done */
+int m68k_interpret(c68k_struc *c, int cycles);      /* the same, one instruction after the other */
 void m68k_irq(c68k_struc *c, int level);
 void m68k_map(c68k_struc *c, int first, int last, void *mem, int mode);   /* pages; mode 1: read, 2: write; the memory repeats after its size */
 void m68k_set_pc(c68k_struc *c, u32 pc);

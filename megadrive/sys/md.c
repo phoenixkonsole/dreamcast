@@ -69,16 +69,37 @@ void z80_write(u32 a, u32 v) {
 	if ((a & 0xFF00) == 0x7F00) { if ((a & 0x1C) == 0x10) psg_write(v); else vdp_write(a & 0x1E, v | v << 8); }
 }
 /* ---- cartridge */
+/* A small memory on two wires (24C02 to 24C16), as in some sports games: bit 0 at 200000 is the clock, bit 0 at 200001 the data.
+ * Two changes of the data while the clock is up are start and stop, everything else goes bit by bit, the ninth is the answer */
+static struct { u8 scl, sda, out, bits, in, step; u16 at; } wire;      /* step: 0 nothing, 1 which one, 2 where, 3 write, 4 read */
+static void wires(int scl, int sda) {
+	if (scl && wire.scl) { if (wire.sda && !sda) { wire.step = 1; wire.bits = 0; wire.out = 1; } else if (!wire.sda && sda) { wire.step = 0; wire.out = 1; } }
+	else if (scl && wire.step) { if (wire.bits < 8 && wire.step != 4) wire.in = wire.in << 1 | sda; if (wire.bits == 8 && wire.step == 4 && sda) wire.step = 0; wire.bits++; }      /* up: a bit is taken */
+	else if (!scl && wire.scl && wire.step) {          /* down: the next one is put there */
+		if (wire.bits == 9) wire.bits = 0;
+		if (wire.step == 4) { if (wire.bits < 8) wire.out = md.sram[wire.at] >> (7 - wire.bits) & 1; else { wire.out = 1; wire.at = (wire.at & 0x700) | (wire.at + 1 & 255); } }
+		else if (wire.bits < 8) { wire.out = 1; if (!wire.bits && wire.step == 5) { wire.step = 4; wire.out = md.sram[wire.at] >> 7; } }
+		else {
+			wire.out = 0;
+			if (wire.step == 1) { if (wire.in >> 4 != 10) { wire.step = 0; wire.out = 1; } else { wire.at = (wire.in & 14) << 7 | (wire.at & 255); wire.step = wire.in & 1 ? 5 : 2; } }
+			else if (wire.step == 2) { wire.at = (wire.at & 0x700) | wire.in; wire.step = 3; }
+			else if (wire.step == 3) { if (md.sram[wire.at] != wire.in) { md.sram[wire.at] = wire.in; md.sram_dirty = 1; } wire.at = (wire.at & 0x7F8) | (wire.at + 1 & 7); }
+		}
+	}
+	wire.scl = scl; wire.sda = sda;
+}
 static void map_rom(void) {
 	int pages = md.kind & MD_CD ? 0 : 64;
 	for (int i = 0; i < pages; i++) {
 		u32 at = md.rom_size > 0x400000 ? (u32)io.bank[i >> 3] << 19 | (i & 7) << 16 : (u32)i << 16;
 		int sram = md.sram && md.sram_on && (u32)i >= md.sram_start >> 16 && (u32)i <= md.sram_end >> 16;
+		if (md.eeprom && i == 0x20) sram = 1;
 		m68k_map(&cpu_main, i, i, at < md.rom_size && !sram ? md.rom + at : NULL, 1); m68k_map(&cpu_main, i, i, NULL, 2);
 	}
 	if (md.kind & MD_32X) mars_vectors();
 }
 static u32 cart_read(u32 a) {                     /* a byte where no page is mapped */
+	if (md.eeprom) return (a & ~1) == 0x200000 ? a & 1 ? wire.out & wire.sda : wire.scl : a < md.rom_size ? md.rom[a ^ 1] : 0xFF;
 	if (md.sram && a >= md.sram_start && a <= md.sram_end && (md.sram_on || md.rom_size <= md.sram_start)) return md.sram[a - md.sram_start];
 	return a < md.rom_size ? md.rom[a ^ 1] : 0xFF;
 }
@@ -123,6 +144,7 @@ static void md_write8(u32 a, u32 v) {
 	}
 	if (md.kind & MD_CD && a < 0x800000) { cd_main_write(a, v, 1); return; }
 	if (md.kind & MD_32X && (a >= 0x840000 && a < 0xA00000 || a < 0x400000 && mars_main_write(a, v, 1))) { if (a >= 0x840000) mars_main_write(a, v, 1); return; }
+	if (md.eeprom) { if ((a & ~1) == 0x200000) { if (a & 1) wires(wire.scl, v & 1); else wires(v & 1, wire.sda); } return; }
 	if (md.sram && a >= md.sram_start && a <= md.sram_end) { if (md.sram[a - md.sram_start] != (u8)v) { md.sram[a - md.sram_start] = v; md.sram_dirty = 1; } }
 }
 static void md_write16(u32 a, u32 v) {
@@ -154,7 +176,9 @@ void md_frame(void) {
 		} else if (line == vdp.lines) {
 			vdp.status |= 8; if (--hint < 0) { vdp.hint_pending = 1; vdp_irq(); }
 			if (md.kind & MD_32X) mars_vblank(1);
-			over += m68k_run(&cpu_main, 100); vdp.status |= 0x80; vdp.vint_pending = 1; vdp_irq(); over -= 0;
+			/* who has waited for the picture's end goes on now, and is interrupted right after: one by one here, a whole translated block would
+			 * bring a program much further than it ever gets */
+			over += cpu_main.hle ? m68k_run(&cpu_main, 100) : m68k_interpret(&cpu_main, 100); vdp.status |= 0x80; vdp.vint_pending = 1; vdp_irq(); over -= 0;
 			md.line_start += 0; md_sync_z80(); z80.irq = 1;
 			int n = 388 - (over - 100); md.line_start += over; over = 0; if (n > 0) { int d = m68k_run(&cpu_main, n); over = d - n; md.line_start += n; } else { over = -n; md.line_start = (line + 1) * md.cycles; }
 			if (md.kind & MD_CD) cd_line(md.cycles);
@@ -197,12 +221,13 @@ int md_start(u8 *rom, u32 size, int kind) {
 	cpu_main.Read_Byte = md_read8; cpu_main.Read_Word = md_read16; cpu_main.Write_Byte = md_write8; cpu_main.Write_Word = md_write16;
 	cpu_main.Interrupt_CallBack = vdp_ack;
 	for (int i = 0xE0; i < 0x100; i++) m68k_map(&cpu_main, i, i, md_ram, 3);
-	free(md.sram); md.sram = NULL; md.sram_dirty = 0;
+	free(md.sram); md.sram = NULL; md.sram_dirty = md.eeprom = 0; memset(&wire, 0, sizeof wire); wire.out = 1;
 	if (rom) {
 		if (size < 0x200) return -1;
 		region();
 		if (rom[0x1B0 ^ 1] == 'R' && rom[0x1B1 ^ 1] == 'A') {
 			md.sram_start = rom32(rom, 0x1B4) & 0xFFFFFF; md.sram_end = (rom32(rom, 0x1B8) & 0xFFFFFF) | 1;
+			if (rom[0x1B2 ^ 1] == 0xE8 && md.sram_start == 0x200000 && md.sram_end == 0x200001) { md.eeprom = 1; md.sram_end = 0x2007FF; }
 			if (md.sram_end > md.sram_start && md.sram_end - md.sram_start < 0x20000) { md.sram = malloc(md.sram_end - md.sram_start + 1); memset(md.sram, 0xFF, md.sram_end - md.sram_start + 1); }
 		}
 	}
@@ -218,7 +243,7 @@ static void cpu_state(State *s, c68k_struc *c) {
 void md_state(State *s) {
 	int load = s->mode == STATE_LOAD; state(s, md_memory, md.kind & MD_CD ? MEMORY : 0x10000); if (md.sram) state(s, md.sram, md.sram_end - md.sram_start + 1); state(s, z80_ram, 0x2000);
 	if (load) { m68k_touch(md_memory, MEMORY); md.sram_dirty = md.sram != NULL; }
-	STATE(s, io); STATE(s, over); STATE(s, md.sram_on); STATE(s, md.frame); STATE(s, md.line); STATE(s, md.line_start); STATE(s, md.cycles); STATE(s, md.z80_bus); STATE(s, md.z80_reset); STATE(s, md.z80_at); STATE(s, md.z80_bank);
+	STATE(s, io); STATE(s, wire); STATE(s, over); STATE(s, md.sram_on); STATE(s, md.frame); STATE(s, md.line); STATE(s, md.line_start); STATE(s, md.cycles); STATE(s, md.z80_bus); STATE(s, md.z80_reset); STATE(s, md.z80_at); STATE(s, md.z80_bank);
 	STATE(s, z80); vdp_state(s); fm_state(s); psg_state(s);
 	if (!(md.kind & MD_CD) && load) map_rom();
 	if (md.kind & MD_CD) cd_state(s);
