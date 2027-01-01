@@ -136,6 +136,7 @@ static inline void lohi(s64 lo, s64 hi) { cpu.mlo = (u32)lo; cpu.mlo_hi = (u32)(
 static inline int fr(void) { return cpu.cop0[C0_STATUS] >> 26 & 1; }
 static inline u32 *fw(int n) { return fr() ? &FPR(cpu, n).w[0] : &FPR(cpu, n & 30).w[n & 1]; }
 static inline float *fs(int n) { return (float *)fw(n); }
+u32 cpu_float(int n) { return *fw(n); }                 /* the bits of a register of the FPU */
 static inline double *fd(int n) { return &FPR(cpu, (fr() ? n : n & 30)).f; }
 static inline u64 *fl(int n) { return &FPR(cpu, (fr() ? n : n & 30)).d; }
 

@@ -62,14 +62,14 @@ u32 mem_phys(u32 a, int write) {
 /* Programs at translated addresses. What was made from a page stays when its entry is replaced by another one: a real N64
  * would only stop to put the same one in again. When it comes back from somewhere else, what was made from it goes. When
  * something else is loaded to its place that goes too, as always; new translations are only made from what the TLB has now */
-static u32 last_page, last_place, code_page[2048]; static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
-static void tlb_forget(void) { memset(seen, 0, sizeof seen); memset(wrote, 0, sizeof wrote); last_page = 0; }
+static struct { u32 page, place; } last[16]; static u32 code_page[2048];      /* last: what the TLB has now, by the page */ static int mapped; static void nothing(u32 a) { (void)a; } void (*cpu_moved)(u32) = nothing;
+static void tlb_forget(void) { memset(seen, 0, sizeof seen); memset(wrote, 0, sizeof wrote); memset(last, 0, sizeof last); }
 /* Each page can be at four places of the list: programs with pages at 0x7000A000 and 0x7F00A000 would lose one for the other all the time */
 #define CODE_SET(a) (((a) >> 12) * 0x9E3779B1u >> 23 << 2)
 static u32 *code_seen(u32 a) { u32 *c = &code_page[CODE_SET(a)]; for (int w = 0; w < 4; w++) if (c[w] && !((c[w] ^ a) >> 12)) return &c[w]; return NULL; }
 static u32 *code_new(u32 a) {
 	static int next; u32 *c = &code_page[CODE_SET(a)]; for (int w = 0; w < 4; w++) if (!c[w]) return &c[w];
-	c += next++ & 3; u32 f = *c << 12 & 0x7FF000; *c = 0; cpu_moved(f); return c;
+	c += next++ & 3; u32 f = *c << 12 & 0x7FF000; *c = 0; memset(last, 0, sizeof last); cpu_moved(f); return c;
 }
 static void code_check(int i, u32 *c) {             /* does the new entry i have this page somewhere else? */
 	u32 lo, p = found(i, *c & ~4095u, &lo);
@@ -79,11 +79,11 @@ u32 mem_code(u32 pc) {
 	if ((pc & 0xC0000000) == 0x80000000) { pc &= 0x1FFFFFFF; return pc + 8 < rdram_size ? pc : ~0u; }
 	if (!mapped) return ~0u;
 	u32 page = pc >> 12 << 12 | 0x800;
-	if (last_page == page) return last_place | (pc & 4095);
+	typeof(&last[0]) l = &last[pc >> 12 & 15]; if (l->page == page) return l->place | (pc & 4095);
 	u32 lo, p = ~0u; for (int i = 0; i < 32 && p == ~0u; i++) p = found(i, pc, &lo);
 	if (p == ~0u || !(lo & 2) || p >= rdram_size) return ~0u;
 	u32 *c = code_seen(pc); if (!c) c = code_new(pc); else if (*c != (page | p >> 12)) cpu_moved(*c << 12 & 0x7FF000);
-	last_page = page; last_place = p & ~4095u; *c = page | p >> 12; return p;
+	l->page = page; l->place = p & ~4095u; *c = page | p >> 12; return p;
 }
 /* Large pages above 0xC0000000 are put into the MMU of this machine, then translated programs get at them without a call.
  * Only pieces of 1 MB for reading and writing; everything else goes through mem_phys */

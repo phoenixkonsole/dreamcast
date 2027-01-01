@@ -634,9 +634,10 @@ static u32 my_look;                                 /* draw_looks after the look
 /* what the combiner amounts to in the last modes */
 typedef struct { u32 comb[2], prim, env, rest; } Mode;
 static struct { Mode mode; float m[4][4], k[4][4]; u8 variant, inverse, tex, t1; } modes[32];
-static void prepare(int tile, int textured, int shaded, int rect) {
-	Look *l = &st.look; int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
-	memset(&st, 0, sizeof st); st.tile = tile; l->tex = -1; stamp++; my_look = draw_looks - 1; bright = shaded != 0;
+/* what the combiner does with the texture and the light; gives which textures it reads, and that of the second cycle << 8 */
+static int prepare_mode(int tile, int textured, int shaded) {
+	int tex = 0, texa = 0, texrgb = 0, shade = 0, t1 = 0, cyc = CYCLE;
+	memset(&st, 0, sizeof st); st.tile = tile; st.look.tex = -1; bright = shaded != 0;
 	rgba(rdp.prim, c_prim); rgba(rdp.env, c_env);
 	if (cyc == CYC_COPY) { tex = texrgb = 1; for (int c = 0; c < 4; c++) st.m[c][0] = 1; }
 	else {
@@ -684,6 +685,16 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		modes[slot].mode = mo; memcpy(modes[slot].m, st.m, sizeof st.m); memcpy(modes[slot].k, st.k, sizeof st.k); modes[slot].variant = st.variant; modes[slot].inverse = st.inverse; modes[slot].tex = tex; modes[slot].t1 = t1;
 	known:;
 	}
+	return tex | t1 << 8;
+}
+static void prepare(int tile, int textured, int shaded, int rect) {
+	/* mostly only the texture is another one than the last time: then all the rest is, too, but for what depends on its alpha */
+	static struct { u32 key[10]; int mode; u8 variant, inverse, have; __typeof__(st) st[4]; } pre;
+	const u32 key[10] = { rdp.hi, rdp.lo, rdp.comb[0], rdp.comb[1], rdp.prim, rdp.env, rdp.fog, rdp.lod, rdp.minlod, tile | !!textured << 8 | !!shaded << 9 | 1 << 10 }; u32 other = 0; for (int i = 0; i < 10; i++) other |= key[i] ^ pre.key[i];
+	Look *l = &st.look; const int cyc = CYCLE, first = tile; int mode, kind = 0; stamp++; my_look = draw_looks - 1;
+	if (!other) { mode = pre.mode; if (!(mode & 255)) { st = pre.st[0]; rdp.dirty = 0; return; } st.variant = pre.variant; st.inverse = pre.inverse; bright = shaded != 0; }
+	else { mode = prepare_mode(tile, textured, shaded); memcpy(pre.key, key, sizeof key); pre.mode = mode; pre.variant = st.variant; pre.inverse = st.inverse; pre.have = 0; }
+	const int tex = mode & 255; int t1 = mode >> 8;
 	if (tex) {
 		u32 hs = 0; if (st.variant == 2) { u32 p, e, l; combine_reads(&p, &e, &l); hs = rdp.comb[0] ^ rdp.comb[1] * 7 ^ (rdp.prim & p) * 13 ^ (rdp.env & e) * 17 ^ (rdp.lod & l) * 0x10001 ^ cyc << 28 ^ !shaded << 16; }
 		hash_state = hash_base = hs;
@@ -705,7 +716,10 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 			settle(); sums(&tmem[at], n, &x, &y); grain = mean(a, x ^ y * 5); grained = 1; hash_state ^= grain * 0x5005 + 1; hash_base ^= grain * 0x5005 + 1; tile = second;
 		} }
 		float bx, by; struct Buf *b = buf_hi ? buf_tile(&rdp.tile[tile], &bx, &by) : NULL;
-		st.tex = b ? &shot_tex : texture(tile, st.variant, st.inverse, t2); grained = 0;
+		const Tex *const now = b ? &shot_tex : texture(tile, st.variant, st.inverse, t2); grained = 0;
+		kind = b || !now ? -1 : (now->cut != 0) | (now->blend != 0) << 1;
+		const int again = !other && kind >= 0 && pre.have >> kind & 1; if (again) st = pre.st[kind]; else if (!other) prepare_mode(first, textured, shaded);
+		st.tex = now;
 		if (st.tex) {
 			const Tile *t = &rdp.tile[tile]; float half = (rdp.hi >> 12 & 3) && cyc != CYC_COPY ? .5f : 0;
 			static const float shift[16] = { 1, 1 / 2.f, 1 / 4.f, 1 / 8.f, 1 / 16.f, 1 / 32.f, 1 / 64.f, 1 / 128.f, 1 / 256.f, 1 / 512.f, 1 / 1024.f, 32, 16, 8, 4, 2 };
@@ -718,6 +732,7 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 				if (st.variant || st.inverse) { memset(st.m, 0, sizeof st.m); memset(st.k, 0, sizeof st.k); for (int c = 0; c < 3; c++) st.m[c][0] = 1; st.k[3][0] = 1; st.variant = st.inverse = 0; }
 			}
 			if (cut_w) l->clamp_u = 1, l->flip_u = 0; if (cut_h) l->clamp_v = 1, l->flip_v = 0; st.cut = cut_w | cut_h;
+			if (again) { rdp.dirty = 0; return; }
 		}
 	}
 	/* the blender */
@@ -760,6 +775,7 @@ static void prepare(int tile, int textured, int shaded, int rect) {
 		if (st.textured && !l->texalpha) { *q++ = st.k[3][0]; *q++ = st.k[3][2]; }
 		if (st.textured && l->offset) for (int c = 0; c < 3; c++) for (int s = 0; s < 3; s++) *q++ = st.k[c][s];
 	}
+	if (kind >= 0) { pre.st[kind] = st; pre.have |= 1 << kind; }
 	rdp.dirty = 0;
 }
 
@@ -1287,7 +1303,13 @@ static void load_block(int n, int sl, int tl, int sh, int dxt) {
 	if (words > 512) words = 512;
 	if (a & 3) {                                    /* starts inside a word: byte by byte */
 		settle(); if (at + words * 2 > 512) pal_lost();
-		if (a + words * 8 + 4 <= rdram_size) { for (int i = 0; i < words; i++, line += dxt) load_shifted(at + i * 2, line >> 11 & 1, a + i * 8, 2); return; }
+		if (a + words * 8 + 4 <= rdram_size) {
+			for (int i = 0; i < words; ) {          /* as many at once as belong to the same line */
+				int k = 0; const u32 odd = line >> 11 & 1; do k++, line += dxt; while (i + k < words && (line >> 11 & 1) == odd);
+				load_shifted(at + i * 2, odd, a + i * 8, k * 2); i += k;
+			}
+			return;
+		}
 		for (int i = 0; i < words * 8 && a + i < rdram_size; i++) { int odd = line >> 11 & 1; TB((at * 4 + i) ^ (odd ? 4 : 0)) = RAM8(a + i); if ((i & 7) == 7) line += dxt; }
 		return;
 	}
